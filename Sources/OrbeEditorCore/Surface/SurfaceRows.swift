@@ -42,8 +42,8 @@ public enum LeadingMarkLine: Equatable, Sendable {
 
 /// 差し込んだ行の出どころ——差し込んだ行が指す行の本文と役割の写しを持つもの（diff の古い側の版）。面は並びを置いたときと、
 /// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は、
-/// 出どころが同じ間（同一性と写しの版が同じ間）は変わらない（変わるなら、別の出どころか、版を進めた写しで並びを置き直す）
-/// ——面は、同じ出どころの行の折り返しを覚えて使い回す。
+/// 出どころが同じ（同じ参照の）間は変わらない（変わるなら、別の出どころで並びを置き直す）——面は、同じ出どころの行の
+/// 折り返しを覚えて使い回す。
 @MainActor
 public protocol SurfaceRowSource: AnyObject {
   var rowSourceContent: SurfaceContent { get }
