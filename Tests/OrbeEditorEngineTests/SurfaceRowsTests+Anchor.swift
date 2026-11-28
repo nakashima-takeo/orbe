@@ -11,12 +11,13 @@ extension SurfaceRowsTests {
   /// 境 `boundaries`（既定は境 0 と境 5——行 4 の後）を持つ、ミニマップを出さない 20 行の面。
   private func anchored(_ text: String? = nil, at boundaries: [Int] = [0, 5]) throws -> Opened {
     let opened = try open(text ?? rows(20), size: CGSize(width: 600, height: 400))
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
-    opened.surface.setRows(
-      SurfaceRows(
-        insertions: boundaries.map {
-          RowInsertion(line: $0, content: .lines([InsertedLine()]))
-        }))
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows:
+        SurfaceRows(
+          insertions: boundaries.map {
+            RowInsertion(line: $0, content: .lines([InsertedLine()]))
+          }))
     return opened
   }
 

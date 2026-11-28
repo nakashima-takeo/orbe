@@ -191,8 +191,7 @@ final class DiffRowsTests: OrbeTestCase {
       registry: LanguageRegistry(
         queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent()))
     addTeardownBlock { _ = document }
-    surface.setPresentation(DiffStyle.side)
-    surface.setRows(rows)
+    surface.setPresentation(DiffStyle.side, rows: rows)
     return surface
   }
 }

@@ -13,17 +13,10 @@ struct SurfaceLook {
   static let code = SurfaceLook(
     presentation: .code, rows: SurfaceRows(), hunkLimit: LineDiff.gutter)
 
-  /// 面 `surface`（と、それを持つ文書 `document`）に載せる。同じ値の押し直しは面と文書が何もしない。並びは構成の後に置く
-  /// （差し込みはミニマップを出さない構成の面にだけ置ける）。外すときは逆に並びを先に外す。
+  /// 面 `surface`（と、それを持つ文書 `document`）に載せる。同じ値の押し直しは面と文書が何もしない。
   @MainActor
   func apply(to surface: any TextSurface, document: EditorDocument?) {
-    if presentation.showsMinimap {
-      surface.setRows(rows)
-      surface.setPresentation(presentation)
-    } else {
-      surface.setPresentation(presentation)
-      surface.setRows(rows)
-    }
+    surface.setPresentation(presentation, rows: rows)
     document?.hunkLimit = hunkLimit
   }
 }

@@ -29,7 +29,8 @@ extension FramePerfTests {
     let opened = try attach(
       Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot)
     let surface = opened.surface
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
+    surface.setPresentation(
+      Self.pullRequestPresentation(columns: 2, wraps: wraps), rows: SurfaceRows())
     let recorder = SurfaceZonesTests.MarkRecorder()
     var rows = Self.pullRequestInlineRows(
       lineCount: opened.document.text.lineCount, source: source, oneHunk: true)

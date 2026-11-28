@@ -96,7 +96,7 @@ final class EditorLineMarksTests: OrbeTestCase {
     let ground = hosted.ground
     let document = hosted.document
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation())
+    surface.setPresentation(SurfacePresentation(), rows: SurfaceRows())
     let dot = bodyX + 3.5 * cell
     waitDrawn { !self.isBlack(try self.rgb(ground, dot, self.rowMidY(2))) }
 

@@ -109,7 +109,8 @@ final class LineWrapPerfTests: EngineTestCase {
         let median = times.dropFirst().sorted()[times.count / 2 - 1]
         print(
           "PERF-WRAP resize", label, "bytes", text.utf8.count, "units", text.utf16.count,
-          "wraps", surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
+          "wraps", surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median),
+          "max",
           String(format: "%.2f", times.dropFirst().max() ?? 0))
         XCTAssertLessThanOrEqual(
           median, label == "format-characters" ? 33 : 16,
@@ -141,11 +142,12 @@ final class LineWrapPerfTests: EngineTestCase {
           let opened = try open(body, name: "a.txt", size: CGSize(width: 1200, height: 800))
           let surface = opened.surface
           let rowSource = DocumentRowSource(old.document)
-          surface.setPresentation(FramePerfTests.diffPresentation(columns: 2, wraps: true))
-          surface.setRows(
-            Self.interleavedRows(
-              bodyLines: opened.document.text.lineCount, source: rowSource,
-              deletedFile: removedShare == 1))
+          surface.setPresentation(
+            FramePerfTests.diffPresentation(columns: 2, wraps: true),
+            rows:
+              Self.interleavedRows(
+                bodyLines: opened.document.text.lineCount, source: rowSource,
+                deletedFile: removedShare == 1))
           var times: [Double] = []
           for step in 0..<11 {
             let width = CGFloat(1200 - (step % 2) * 40)

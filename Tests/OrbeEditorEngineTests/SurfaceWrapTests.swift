@@ -117,11 +117,11 @@ final class SurfaceWrapTests: EngineTestCase {
     _ = surface.snapshot()
     let top = surface.viewport.top
     XCTAssertGreaterThan(top.offset, 0, "前提: 続きの段が先頭に見える")
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     _ = surface.snapshot()
     XCTAssertNil(surface.rows.wrapping)
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返さない面でも同じ行")
-    surface.setPresentation(.code)
+    surface.setPresentation(.code, rows: SurfaceRows())
     _ = surface.snapshot()
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返す面に戻っても同じ行")
   }
@@ -129,9 +129,9 @@ final class SurfaceWrapTests: EngineTestCase {
   /// 折り返さない構成（diff）の面と、上限を超える本文は折り返さない。上限をまたげば、その場で切り替わる。
   func testNonWrappingPresentationsAndHugeTexts() throws {
     let opened = try opened()
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     XCTAssertNil(opened.surface.rows.wrapping, "折り返さない構成")
-    opened.surface.setPresentation(.code)
+    opened.surface.setPresentation(.code, rows: SurfaceRows())
     XCTAssertNotNil(opened.surface.rows.wrapping)
     let huge = String(repeating: "x ", count: MetalTextSurface.wrapLimit / 2 + 1)
     opened.surface.replaceAll(with: huge)

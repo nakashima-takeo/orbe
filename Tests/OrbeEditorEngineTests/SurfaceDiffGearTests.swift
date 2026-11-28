@@ -30,15 +30,15 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
     let code = surface.surfaceLayout.column
-    surface.setPresentation(inline)
-    surface.setRows(SurfaceRows(spans: [LineSpan(line: 0, otherNumber: 123_456)]))
+    surface.setPresentation(
+      inline, rows: SurfaceRows(spans: [LineSpan(line: 0, otherNumber: 123_456)]))
     let config = surface.config
     let wide = ceil(config.numberWidth(123_456 + 20)) + config.gutterTrailingInset
     XCTAssertGreaterThan(wide, config.gutterWidth, "前提: もう一方の番号は最小の幅に収まらない")
     let own = max(config.gutterWidth, ceil(config.numberWidth(21)) + config.gutterTrailingInset)
     XCTAssertEqual(surface.surfaceLayout.column, wide + own + 18)
     XCTAssertEqual(surface.surfaceLayout.text.minX, wide + own + 18)
-    surface.setPresentation(.code)
+    surface.setPresentation(.code, rows: SurfaceRows())
     XCTAssertEqual(surface.surfaceLayout.column, code, "コードの構成に戻せる")
   }
 
@@ -47,11 +47,12 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testOtherNumbersStayWhenLinesAreAddedAbove() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
-    surface.setRows(
-      SurfaceRows(spans: [
-        LineSpan(line: 0, otherNumber: 1), LineSpan(line: 5, style: 0, otherNumber: 40),
-      ]))
+    surface.setPresentation(
+      inline,
+      rows:
+        SurfaceRows(spans: [
+          LineSpan(line: 0, otherNumber: 1), LineSpan(line: 5, style: 0, otherNumber: 40),
+        ]))
     let text = opened.document.text
     surface.selectedRange = NSRange(location: text.lineStart(2), length: 0)
     surface.textView.insertText("new\n")
@@ -68,8 +69,8 @@ final class SurfaceDiffGearTests: EngineTestCase {
     var presentation = inline
     presentation.numberWidth = 30
     presentation.numberTrailing = 4
-    surface.setPresentation(presentation)
-    surface.setRows(SurfaceRows(spans: [LineSpan(line: 0, otherNumber: 1)]))
+    surface.setPresentation(
+      presentation, rows: SurfaceRows(spans: [LineSpan(line: 0, otherNumber: 1)]))
     let config = surface.config
     let own = max(30, ceil(config.numberWidth(21)) + 4)
     XCTAssertEqual(surface.surfaceLayout.gutter.own, own)
@@ -84,7 +85,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let lines = (0..<20).map { "let v\($0) = \($0)" }.joined(separator: "\n") + "\n"
     let opened = try open(lines, size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let source = InsertedText()
     let removed = source.lines(["first", "let gone = 1"], style: 0)
     _ = source.setRole(.keyword, line: 1)
@@ -139,9 +140,9 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let removed = source.lines(["let gone = 1"], style: 0)
     var presentation = inline
     presentation.numbersOwnLines = false
-    surface.setPresentation(presentation)
-    surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 0, content: .lines(removed))], source: source))
+    let rows = SurfaceRows(
+      insertions: [RowInsertion(line: 0, content: .lines(removed))], source: source)
+    surface.setPresentation(presentation, rows: rows)
     let config = surface.config
     let layout = surface.surfaceLayout
     let split = layout.gutter.other ?? 0
@@ -156,7 +157,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let shot = try pixelShot(opened)
     XCTAssertTrue(inked(shot, 0...split, row: 0), "差し込んだ行の左の列に出どころの番号")
     XCTAssertFalse(inked(shot, own, row: 1), "文書の行に番号は無い")
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: rows)
     XCTAssertTrue(inked(try pixelShot(opened), own, row: 1), "前提: 描く面なら文書の行に番号")
   }
 
@@ -164,7 +165,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testInsertedLinesShowWhitespaceDots() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let source = InsertedText()
     let lines = source.lines(["a    b"])
     surface.setRows(
@@ -184,7 +185,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testSourceRolesRedrawTheInsertedLines() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let source = InsertedText()
     let lines = source.lines(["let gone = 1"])
     surface.setRows(
@@ -209,7 +210,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testReplacingTheSourceRedrawsTheInsertedLines() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let colored = InsertedText()
     let lines = colored.lines(["let gone = 1"])
     _ = colored.setRole(.keyword, line: 0)
@@ -234,7 +235,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testClickingTheNumbersOfAnInsertedLineSelectsNothing() throws {
     let opened = try hosted(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let source = InsertedText()
     surface.setRows(
       SurfaceRows(
@@ -261,10 +262,10 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testChangingTheColumnsAsksZonesAgain() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
     let zone = BoxZone(height: 40)
-    surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 3, content: .zone(zone))]))
-    surface.setPresentation(inline)
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 3, content: .zone(zone))])
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: rows)
+    surface.setPresentation(inline, rows: rows)
     XCTAssertEqual(zone.widths.last, surface.surfaceLayout.text.width)
     XCTAssertLessThan(zone.widths.last ?? 0, zone.widths.first ?? 0)
   }
@@ -274,7 +275,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testAZonePlacedAfterAWidthChangeWithoutZonesIsAskedAtTheFinalWidth() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let zone = BoxZone(height: 40)
     let short = [LineSpan(line: 0, otherNumber: 1)]
     let long = [LineSpan(line: 0, otherNumber: 123_456)]
@@ -293,7 +294,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   func testRegrowingAZoneKeepsTheLineSpans() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
-    surface.setPresentation(inline)
+    surface.setPresentation(inline, rows: SurfaceRows())
     let zone = BoxZone(height: 40)
     let spans = [LineSpan(line: 0, otherNumber: 123_456), LineSpan(line: 2, style: 0)]
     surface.setRows(

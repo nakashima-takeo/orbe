@@ -14,7 +14,7 @@ final class SurfaceRowsTests: EngineTestCase {
   /// ミニマップを出さない面に `count` 行（行 i は「row i 」と x の並び）。
   func openRows(_ count: Int = 80) throws -> Opened {
     let opened = try open(rows(count), size: size)
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }
 
@@ -204,7 +204,7 @@ final class SurfaceRowsTests: EngineTestCase {
       opened.surface.surfaceLayout.rightColumnWidth, EngineTestCase.overviewStyle().scrollbar.width)
     _ = opened.surface.snapshot()
     XCTAssertNil(opened.surface.placementBox.read(), "ミニマップを組まない")
-    opened.surface.setPresentation(.code)
+    opened.surface.setPresentation(.code, rows: SurfaceRows())
     XCTAssertGreaterThan(
       opened.surface.surfaceLayout.rightColumnWidth, EngineTestCase.overviewStyle().scrollbar.width)
   }

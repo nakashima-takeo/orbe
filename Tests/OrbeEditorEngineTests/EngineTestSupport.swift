@@ -101,7 +101,7 @@ class EngineTestCase: XCTestCase {
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
     surface.view.appearance = NSAppearance(named: .darkAqua)
-    if !wraps { surface.setPresentation(SurfacePresentation()) }
+    if !wraps { surface.setPresentation(SurfacePresentation(), rows: SurfaceRows()) }
     surface.viewStateDidChange(size: size, scale: scale, visible: false)
     if waitForColors { XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30)) }
     return Opened(document: document, surface: surface)

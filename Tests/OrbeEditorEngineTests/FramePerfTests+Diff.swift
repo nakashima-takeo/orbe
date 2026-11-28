@@ -30,8 +30,9 @@ extension FramePerfTests {
       text: Self.swiftSource(bytes: 1_000_000)
     ) { opened in
       let lineCount = opened.document.text.lineCount
-      opened.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: wraps))
-      opened.surface.setRows(Self.inlineRows(lineCount: lineCount, source: source))
+      opened.surface.setPresentation(
+        Self.diffPresentation(columns: 2, wraps: wraps),
+        rows: Self.inlineRows(lineCount: lineCount, source: source))
       opened.surface.isEditable = false
     }
   }
@@ -47,8 +48,9 @@ extension FramePerfTests {
       label: "wrapped-paragraphs diff inline", text: Self.paragraphs(length: 2_000, bytes: 200_000)
     ) { opened in
       let lineCount = opened.document.text.lineCount
-      opened.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: true))
-      opened.surface.setRows(Self.paragraphRows(lineCount: lineCount, source: source))
+      opened.surface.setPresentation(
+        Self.diffPresentation(columns: 2, wraps: true),
+        rows: Self.paragraphRows(lineCount: lineCount, source: source))
       opened.surface.isEditable = false
     }
   }
@@ -59,8 +61,8 @@ extension FramePerfTests {
     let old = try open(Self.swiftSource(bytes: 1_000_000))
     let source = DocumentRowSource(old.document)
     _ = try measure(label: "1MB deleted file diff inline", text: "") { opened in
-      opened.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: true))
-      opened.surface.setRows(Self.deletedFileRows(source: source))
+      opened.surface.setPresentation(
+        Self.diffPresentation(columns: 2, wraps: true), rows: Self.deletedFileRows(source: source))
       opened.surface.isEditable = false
     }
   }
@@ -70,9 +72,10 @@ extension FramePerfTests {
     let left = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
     let right = try attach(text)
     for (index, opened) in [left, right].enumerated() {
-      opened.surface.setPresentation(Self.diffPresentation(columns: 1))
-      opened.surface.setRows(
-        Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
+      opened.surface.setPresentation(
+        Self.diffPresentation(columns: 1),
+        rows:
+          Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
@@ -105,17 +108,19 @@ extension FramePerfTests {
     let text = Self.swiftSource(bytes: 1_000_000)
     let old = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
     let inline = try attach(text)
-    inline.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: false))
-    inline.surface.setRows(
-      Self.inlineRows(
-        lineCount: inline.document.text.lineCount, source: DocumentRowSource(old.document)))
+    inline.surface.setPresentation(
+      Self.diffPresentation(columns: 2, wraps: false),
+      rows:
+        Self.inlineRows(
+          lineCount: inline.document.text.lineCount, source: DocumentRowSource(old.document)))
     _ = gateStrokes(inline, scenario: "typing", label: "1MB diff inline", stroke: Self.type)
 
     let right = try attach(text)
     for (index, opened) in [old, right].enumerated() {
-      opened.surface.setPresentation(Self.diffPresentation(columns: 1))
-      opened.surface.setRows(
-        Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
+      opened.surface.setPresentation(
+        Self.diffPresentation(columns: 1),
+        rows:
+          Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
     }
     old.surface.isEditable = false
     old.surface.shareScroll(with: right.surface)
@@ -128,19 +133,21 @@ extension FramePerfTests {
     let text = Self.swiftSource(bytes: 1_000_000)
     let old = try open(text.replacingOccurrences(of: "Item", with: "Old"))
     let swift = try attach(text)
-    swift.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: true))
-    swift.surface.setRows(
-      Self.inlineRows(
-        lineCount: swift.document.text.lineCount, source: DocumentRowSource(old.document)))
+    swift.surface.setPresentation(
+      Self.diffPresentation(columns: 2, wraps: true),
+      rows:
+        Self.inlineRows(
+          lineCount: swift.document.text.lineCount, source: DocumentRowSource(old.document)))
     _ = gateStrokes(swift, scenario: "typing", label: "1MB wrapped diff inline", stroke: Self.type)
 
     let paragraphs = Self.paragraphs(length: 5_000, bytes: 200_000)
     let oldParagraphs = try open(paragraphs.replacingOccurrences(of: "段", with: "行"))
     let markdown = try attach(paragraphs)
     let lineCount = markdown.document.text.lineCount
-    markdown.surface.setPresentation(Self.diffPresentation(columns: 2, wraps: true))
-    markdown.surface.setRows(
-      Self.paragraphRows(lineCount: lineCount, source: DocumentRowSource(oldParagraphs.document)))
+    markdown.surface.setPresentation(
+      Self.diffPresentation(columns: 2, wraps: true),
+      rows:
+        Self.paragraphRows(lineCount: lineCount, source: DocumentRowSource(oldParagraphs.document)))
     let added = lineCount / 2 / 16 * 16 + 14
     let body = markdown.document.text
     _ = gateStrokes(

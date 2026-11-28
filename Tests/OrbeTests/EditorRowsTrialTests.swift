@@ -164,7 +164,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     let surface = try engine(document)
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
     surface.setRows(SurfaceRows(insertions: insertions, source: Self.removedLines))

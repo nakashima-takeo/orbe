@@ -31,7 +31,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("menu.swift", Self.source), as: .pinned)
     catchUp(document)
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let thread = SampleThreadZone.sample(line: 2, id: "reply")
     thread.surface = surface
     surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))

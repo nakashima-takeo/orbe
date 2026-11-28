@@ -33,7 +33,7 @@ extension SurfaceZonesTests {
   private func fuzz(seed: UInt64, steps: Int) throws -> Bool {
     let original = rows(12)
     let opened = try open(original, size: CGSize(width: 600, height: 400), waitForColors: false)
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let window = host(opened, size: CGSize(width: 600, height: 400))
     defer { window.contentView = nil }
     let surface = opened.surface

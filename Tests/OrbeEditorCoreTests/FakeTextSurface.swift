@@ -90,7 +90,7 @@ final class FakeTextSurface: TextSurface {
 
   func focus(_ field: ZoneTextField) {}
 
-  func setPresentation(_ presentation: SurfacePresentation) {}
+  func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {}
 
   var isEditable = true
 

@@ -213,7 +213,7 @@ final class RenderLoopTests: EngineTestCase {
   func testZoneImagesBeyondTheAtlasStillLetTheLoopStop() throws {
     let opened = try open(text)
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
     // 上限に近い画像を、頁に収まる数より 1 枚多く（大きさを変えて、別々の画素にする）。
     let images = (0...(4 * ImageAtlas.maximumPages)).map { i -> ZoneElement in

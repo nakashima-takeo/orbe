@@ -47,7 +47,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       let source = RevisionDocument(
         text: old, name: url, registry: LanguageRegistry(queriesRoot: nil))
       surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
-      surface.setPresentation(DiffStyle.inline)
+      surface.setPresentation(DiffStyle.inline, rows: SurfaceRows())
       started = CACurrentMediaTime()
       var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
       rows.source = source
@@ -82,7 +82,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let revision = RevisionDocument(
       text: source, name: url, registry: LanguageRegistry(queriesRoot: nil))
     surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
-    surface.setPresentation(DiffStyle.pullRequestInline)
+    surface.setPresentation(DiffStyle.pullRequestInline, rows: SurfaceRows())
     let place = { (notes: DiffRows.Notes) -> Double in
       let started = CACurrentMediaTime()
       var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope), notes: notes)

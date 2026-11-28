@@ -64,7 +64,7 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
       lines, size: CGSize(width: 800, height: 400), style: style, waitForColors: false)
     var presentation = SurfacePresentation.code
     presentation.showsMarks = false
-    opened.surface.setPresentation(presentation)
+    opened.surface.setPresentation(presentation, rows: SurfaceRows())
     opened.document.baseline = lines.replacingOccurrences(of: "line 5\n", with: "")
     XCTAssertTrue(opened.document.waitUntilCaughtUp())
     let shot = try pixelShot(opened)
@@ -211,7 +211,7 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
       (0..<200).map { "line \($0)\n" }.joined(), size: CGSize(width: 800, height: 400),
       style: style)
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let rope = opened.document.text
     surface.setHighlights([NSRange(location: rope.lineStart(100), length: 4)], for: .findMatch)
     surface.selectedRange = NSRange(location: rope.lineStart(150), length: 0)

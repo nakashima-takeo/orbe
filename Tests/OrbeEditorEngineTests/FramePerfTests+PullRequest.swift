@@ -55,9 +55,10 @@ extension FramePerfTests {
       label: "1MB pr inline", text: Self.swiftSource(bytes: 1_000_000), wraps: wraps,
       pointer: Self.pointerSpot
     ) { opened in
-      opened.surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-      opened.surface.setRows(
-        Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
+      opened.surface.setPresentation(
+        Self.pullRequestPresentation(columns: 2, wraps: wraps),
+        rows:
+          Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
       opened.surface.isEditable = false
     }
   }
@@ -69,8 +70,8 @@ extension FramePerfTests {
     let right = try attach(text, wraps: wraps, pointer: Self.pointerSpot)
     let rows = Self.pullRequestSideRows(lineCount: right.document.text.lineCount)
     for (opened, laid) in [(left, rows.left), (right, rows.right)] {
-      opened.surface.setPresentation(Self.pullRequestPresentation(columns: 1, wraps: wraps))
-      opened.surface.setRows(laid)
+      opened.surface.setPresentation(
+        Self.pullRequestPresentation(columns: 1, wraps: wraps), rows: laid)
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
@@ -115,9 +116,10 @@ extension FramePerfTests {
     let opened = try attach(
       Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot)
     let surface = opened.surface
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-    surface.setRows(
-      Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
+    surface.setPresentation(
+      Self.pullRequestPresentation(columns: 2, wraps: wraps),
+      rows:
+        Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
     surface.isEditable = false
     surface.scroll(to: RowPosition(line: opened.document.text.lineCount / 2))
     waitUntilIdle(surface)
@@ -213,8 +215,7 @@ extension FramePerfTests {
     rows.insertions.insert(
       RowInsertion(line: middle, content: .zone(thread)),
       at: rows.insertions.firstIndex { $0.line > middle } ?? rows.insertions.count)
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-    surface.setRows(rows)
+    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps), rows: rows)
     surface.isEditable = false
     surface.updateFocus(true)
     surface.focus(field)

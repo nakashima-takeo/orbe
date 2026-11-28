@@ -2,16 +2,31 @@ import AppKit
 import OrbeEditorCore
 
 /// 縦の並びの差し込みと文書の行の見え方と表示の構成（契約）。並びを変えるのは取引の中だけで、確定するときに見えている先頭の
-/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。
+/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びを一緒に置けば、1 つの
+/// 取引で確定する。
 extension MetalTextSurface {
   func setRows(_ rows: SurfaceRows) {
+    precondition(
+      rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+    placeRows(rows)
+  }
+
+  func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
+    precondition(
+      rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+    transact {
+      placePresentation(presentation)
+      placeRows(rows)
+    }
+  }
+
+  /// 並びを置く（取引の中で。同じ並びなら何もしない）。
+  private func placeRows(_ rows: SurfaceRows) {
     let insertions = rows.insertions
     guard
       !holds(insertions) || rows.spans != self.rows.spans || rows.source !== rowSource
         || rows.leadingMarkTarget !== leadingMarkTarget
     else { return }
-    precondition(
-      insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
     // 差し込みの多い並び（1MB の diff で数千）を打鍵のたびに置き直しうるので、契約の検査は 1 回の走査で一時の列を作らずに行う。
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
     precondition(
@@ -73,9 +88,9 @@ extension MetalTextSurface {
     write { $0.rowSourceContent = content }
   }
 
-  func setPresentation(_ presentation: SurfacePresentation) {
+  /// 表示の構成を置く（取引の中で。同じ構成なら何もしない）。
+  private func placePresentation(_ presentation: SurfacePresentation) {
     guard presentation != self.presentation else { return }
-    precondition(!presentation.showsMinimap || rows.isEmpty, "差し込みのある面ではミニマップを出さない")
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
