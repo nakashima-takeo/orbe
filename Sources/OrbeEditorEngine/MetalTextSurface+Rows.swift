@@ -8,19 +8,18 @@ extension MetalTextSurface {
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
       rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+    let placesPresentation = presentation != self.presentation
+    let placesRows = !holds(rows)
+    guard placesPresentation || placesRows else { return }
     transact {
-      placePresentation(presentation)
-      placeRows(rows)
+      if placesPresentation { placePresentation(presentation) }
+      if placesRows { placeRows(rows) }
     }
   }
 
-  /// 並びを置く（取引の中で。同じ並びなら何もしない）。
+  /// 並びを置く（取引の中で）。
   private func placeRows(_ rows: SurfaceRows) {
     let insertions = rows.insertions
-    guard
-      !holds(insertions) || rows.spans != self.rows.spans || rows.source !== rowSource
-        || rows.leadingMarkTarget !== leadingMarkTarget
-    else { return }
     // 差し込みの多い並び（1MB の diff で数千）を打鍵のたびに置き直しうるので、契約の検査は 1 回の走査で一時の列を作らずに行う。
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
     precondition(
@@ -108,9 +107,8 @@ extension MetalTextSurface {
     write { $0.rowSourceContent = content }
   }
 
-  /// 表示の構成を置く（取引の中で。同じ構成なら何もしない）。
+  /// 表示の構成を置く（取引の中で）。
   private func placePresentation(_ presentation: SurfacePresentation) {
-    guard presentation != self.presentation else { return }
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
@@ -165,6 +163,12 @@ extension MetalTextSurface {
       }
     }
     return true
+  }
+
+  /// 今の並びが `rows` と同じか。比べるのは 4 つ——差し込み、区間の見え方、出どころ、`leadingMarkTarget`。
+  private func holds(_ rows: SurfaceRows) -> Bool {
+    rows.source === rowSource && rows.leadingMarkTarget === leadingMarkTarget
+      && rows.spans == self.rows.spans && holds(rows.insertions)
   }
 
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
