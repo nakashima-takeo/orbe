@@ -13,15 +13,16 @@ enum DiffStyle {
   static let threadOverride = 0
   static let draftOverride = 1
 
-  /// インライン——番号 2 列（旧・新）・記号の列・印の列なし・ミニマップなし。値は 1 度だけ作る（色の値の同一性で面が
-  /// 同じ構成の押し直しを見分ける）。
+  /// インライン——番号 2 列（旧・新）・記号の列・印の列なし・ミニマップなし・本文の区画の幅で折り返す（削除行も）。値は
+  /// 1 度だけ作る（色の値の同一性で面が同じ構成の押し直しを見分ける）。
   static let inline =
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingInline,
-      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles)
+      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles,
+      wraps: true)
 
-  /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし。
+  /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし・折り返さない。
   static let side =
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
