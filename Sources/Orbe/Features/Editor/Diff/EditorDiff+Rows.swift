@@ -134,14 +134,15 @@ extension EditorDiff {
     return surface
   }
 
-  /// 初めて並びを置いたときに、最初の変更区間が見える位置へ送る——区間の上の文脈の行の上端（区間が先頭の行からなら、
-  /// その前の差し込みの頭）から、区間の新しい側の終わりの行の上端（区間の削除行・詰め物を含む。末尾の区間なら並びの
-  /// 終わり）までを、中央から、収まらなければ区間の先頭を上端に見せる。
+  /// 初めて並びを置いたときに、最初の変更区間が見える位置へ送る。見せる範囲は、区間の上の文脈の行の最後の段の上端
+  /// （区間が先頭の行から始まるなら、その前の差し込みの頭）から、区間の新しい側の終わりの行の上端（区間の削除行・詰め物を
+  /// 含む。末尾の区間なら並びの終わり）まで。範囲が見えている高さに収まれば範囲の先頭の段を中央に、収まらなければ範囲の
+  /// 先頭を上端に置く。
   private func revealFirstChange(on surface: any TextSurface) {
     guard let first = currentRows?.hunks.first else { return }
     let lines = first.newLines
     surface.reveal(
-      from: lines.lowerBound > 0 ? RowPosition(line: lines.lowerBound - 1) : .head(of: 0),
+      from: lines.lowerBound > 0 ? .lastSegment(of: lines.lowerBound - 1) : .head(of: 0),
       to: RowPosition(line: lines.upperBound), policy: .center)
   }
 }

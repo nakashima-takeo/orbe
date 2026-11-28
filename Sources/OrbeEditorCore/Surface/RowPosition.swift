@@ -16,4 +16,9 @@ public struct RowPosition: Hashable, Sendable {
   public static func head(of line: Int) -> RowPosition {
     RowPosition(line: line, offset: .min)
   }
+
+  /// 文書の行 `line` の最後の段（折り返していなければ行の上端）。
+  public static func lastSegment(of line: Int) -> RowPosition {
+    RowPosition(line: line, offset: .max)
+  }
 }
