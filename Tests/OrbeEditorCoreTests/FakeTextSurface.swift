@@ -82,8 +82,6 @@ final class FakeTextSurface: TextSurface {
 
   func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal) {}
 
-  func setRows(_ rows: SurfaceRows) {}
-
   func rowSourceRolesDidChange(_ ranges: IndexSet) {}
 
   func redrawZone(_ zone: SurfaceZone) {}

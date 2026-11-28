@@ -118,6 +118,11 @@ extension MetalTextSurface {
     flush()
     return material.read()
   }
+
+  /// 今の表示の構成のまま、並びを置き直す。
+  func setRows(_ rows: SurfaceRows) {
+    setPresentation(presentation, rows: rows)
+  }
 }
 
 /// 撮った絵（不透明な地に描いた 2x の 1 コマ）を pt で引く。

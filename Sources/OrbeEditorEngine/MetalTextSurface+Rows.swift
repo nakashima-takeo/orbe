@@ -2,15 +2,9 @@ import AppKit
 import OrbeEditorCore
 
 /// 縦の並びの差し込みと文書の行の見え方と表示の構成（契約）。並びを変えるのは取引の中だけで、確定するときに見えている先頭の
-/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びを一緒に置けば、1 つの
+/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びは一緒に置き、1 つの
 /// 取引で確定する。
 extension MetalTextSurface {
-  func setRows(_ rows: SurfaceRows) {
-    precondition(
-      rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
-    placeRows(rows)
-  }
-
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
       rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")

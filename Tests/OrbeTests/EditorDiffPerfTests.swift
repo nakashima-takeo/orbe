@@ -59,7 +59,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       ).apply(to: surface, document: document)
       surface.flush()
       started = CACurrentMediaTime()
-      surface.setRows(rows(hunks))
+      surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
       surface.flush()
       let place = CACurrentMediaTime() - started
       print(
@@ -95,7 +95,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       let started = CACurrentMediaTime()
       var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope), notes: notes)
       rows.source = revision
-      surface.setRows(rows)
+      surface.setPresentation(DiffStyle.pullRequestInline, rows: rows)
       surface.flush()
       return CACurrentMediaTime() - started
     }

@@ -256,7 +256,7 @@ private final class SideRowsToggle: NSObject {
     for (surface, base) in zip(surfaces, rows) {
       var next = base
       if padded { next.insertions.insert(RowInsertion(line: 1, content: .lines(pads)), at: 0) }
-      surface.setRows(next)
+      surface.setPresentation(surface.presentation, rows: next)
     }
   }
 }
