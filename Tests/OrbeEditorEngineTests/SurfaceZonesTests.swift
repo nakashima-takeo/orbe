@@ -10,7 +10,7 @@ import XCTest
 /// 幅を変えても高さが絵に合わない・ボタンが効かない。
 @MainActor
 final class SurfaceZonesTests: EngineTestCase {
-  private let size = CGSize(width: 600, height: 400)
+  let size = CGSize(width: 600, height: 400)
 
   /// ミニマップを出さない面を窓に載せる（`count` 行）。
   func hostedRows(_ count: Int = 80, long: Bool = false) throws -> Opened {

@@ -119,4 +119,31 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
       surface.rows.wrap(of: now)?.segment(containing: head), now.segment, "読んでいた字の段が先頭")
     XCTAssertGreaterThan(now.segment, top.segment, "前提: 狭くなって段が増えた")
   }
+
+  /// 折り返した削除行の地は全部の段に出て、記号と出どころの行の番号は 1 段目にだけ出る。
+  func testARemovedLineShowsItsGroundOnEverySegmentAndItsGearOnTheFirst() throws {
+    let opened = try opened("short\n", removed: [long("w")], at: 0)
+    let surface = opened.surface
+    let wrap = try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 0))
+    XCTAssertGreaterThanOrEqual(wrap.segments, 2)
+    let shot = try pixelShot(opened)
+    let config = surface.config
+    let layout = surface.surfaceLayout
+    let middle = { (segment: Int) in config.topInset + (CGFloat(segment) + 0.5) * config.lineHeight
+    }
+    func inked(_ x: ClosedRange<CGFloat>, _ y: CGFloat, _ test: ([Int]) -> Bool) -> Bool {
+      stride(from: x.lowerBound, to: x.upperBound, by: 0.5).contains { test(shot.rgb($0, y)) }
+    }
+    let isRed = { (rgb: [Int]) in abs(rgb[0] - 128) <= 2 && rgb[1] < 4 && rgb[2] < 4 }
+    let sign = (layout.column - 18)...layout.column
+    let other = 0...(layout.gutter.other ?? 0)
+    let number = { (rgb: [Int]) in rgb[1] > 60 }
+    for segment in 0..<wrap.segments {
+      XCTAssertTrue(isRed(shot.rgb(0.5, middle(segment))), "段 \(segment) に地")
+      XCTAssertEqual(inked(sign, middle(segment)) { $0[2] > 150 }, segment == 0, "段 \(segment) の記号")
+      XCTAssertEqual(inked(other, middle(segment), number), segment == 0, "段 \(segment) の番号")
+    }
+    let text = (layout.text.minX + 1)...(layout.text.minX + 60)
+    XCTAssertTrue(inked(text, middle(1)) { $0[1] > 60 }, "続きの段に字")
+  }
 }
