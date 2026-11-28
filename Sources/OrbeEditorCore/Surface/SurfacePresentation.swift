@@ -64,16 +64,25 @@ public struct SurfacePresentation: Equatable {
 /// 詰め物）を知らない。字は型に依らず構文の色で描く。
 public struct LineStyle: Equatable {
   /// 行の地（行番号の列の左端から面の右端——縦スクロールバーの列の下——まで）。
-  public var background: NSColor?
+  public var background: LineBackground?
   /// 記号の列に描く字と、その色（色が無ければ行番号の色）。
   public var sign: String?
   public var signColor: NSColor?
 
-  public init(background: NSColor? = nil, sign: String? = nil, signColor: NSColor? = nil) {
+  public init(background: LineBackground? = nil, sign: String? = nil, signColor: NSColor? = nil) {
     self.background = background
     self.sign = sign
     self.signColor = signColor
   }
+}
+
+/// 行の地——単色か、斜線の模様かの、どちらか 1 つ（地の色の上に斜線を重ねる地は無い）。
+public enum LineBackground: Equatable {
+  case color(NSColor)
+  /// 右上がりの斜線（45 度）。地は塗らない。`width` は線の太さ、`spacing` は線から次の線までの間隔で、どちらも線に直角の
+  /// 向きに測る（pt）。模様は、縦は本文の縦の位置に、横は面の左端に付く——スクロールすると本文と一緒に動き、上下に続く
+  /// 行で線がつながる。
+  case hatch(color: NSColor, width: CGFloat, spacing: CGFloat)
 }
 
 /// 行の上書き——行の型（地と記号）とは別に、行の地と頭の線の色だけを替える（記号は行の型のまま）。色は名前つき

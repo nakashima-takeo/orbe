@@ -11,13 +11,31 @@ struct GlyphInstance {
   var pad: UInt32 = 0
 }
 
-/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角。シェーダの `Shape` と同じ並び。
+/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形。`pattern` は斜線の模様（→ `hatch`）。
+/// シェーダの `Shape` と同じ並び。
 struct ShapeInstance {
   var rect: SIMD4<Float>
   var color: UInt32
   var radius: Float
   var kind: UInt32
-  var pad: UInt32 = 0
+  var pattern: UInt32 = 0
+
+  /// 斜線の横の周期の上限（px。`pattern` の 12 ビットに収める）。
+  static let hatchPeriodLimit = 4095
+
+  /// 斜線で塗る矩形——画素 (x, y)（矩形の左上から）が線になるのは、`(x + y + 起点のずれ)` を横の周期 `period` で割った
+  /// 余りが、線の横の幅 `width` より小さいとき。起点のずれは、矩形の左上の「面の横の位置 + 本文の縦の位置 `contentTop`」
+  /// を周期で割った余りで、ここで計算して添える（本文の縦の位置は大きな数になりうるので、シェーダの単精度では足さない）。
+  /// `pattern` は下位から、起点のずれ 12 ビット・横の周期 12 ビット・線の横の幅 8 ビット。
+  static func hatch(
+    rect: SIMD4<Float>, contentTop: Double, color: UInt32, period: Int, width: Int
+  ) -> ShapeInstance {
+    let origin = Int(rect.x) + Int(contentTop)
+    let offset = ((origin % period) + period) % period
+    return ShapeInstance(
+      rect: rect, color: color, radius: 0, kind: 2,
+      pattern: UInt32(offset) | UInt32(period) << 12 | UInt32(width) << 24)
+  }
 }
 
 /// 1 コマの中身を組み立てる（描画スレッドだけ。配列は面ごとに使い回す）。重ねる順は `Renderer.encode` が持つ。

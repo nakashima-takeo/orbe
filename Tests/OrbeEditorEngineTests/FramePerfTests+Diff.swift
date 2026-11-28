@@ -152,7 +152,7 @@ extension FramePerfTests {
     }
   }
 
-  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の地）の構成（`wraps` は折り返す構成か）。
+  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の斜線）の構成（`wraps` は折り返す構成か）。
   static func diffPresentation(columns: Int, wraps: Bool = false) -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: columns, numberWidth: 44, numberTrailing: 6,
@@ -160,15 +160,15 @@ extension FramePerfTests {
       wraps: wraps)
   }
 
-  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の地）。
+  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の斜線）。
   static let diffLineStyles = [
     LineStyle(
-      background: NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12), sign: "+",
+      background: .color(NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12)), sign: "+",
       signColor: .systemBlue),
     LineStyle(
-      background: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12), sign: "−",
+      background: .color(NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12)), sign: "−",
       signColor: .systemOrange),
-    LineStyle(background: NSColor(white: 1, alpha: 0.02)),
+    LineStyle(background: .hatch(color: NSColor(white: 0.55, alpha: 0.3), width: 1, spacing: 6)),
   ]
 
   /// 8 行ごとに、6 行の文脈の区間と、出どころの 3 行を指す削除の差し込みと、2 行の追加の区間。

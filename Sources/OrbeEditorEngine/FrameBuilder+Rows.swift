@@ -33,7 +33,8 @@ extension FrameBuilder {
       let style = c.palette.lineStyle(span?.style)
       let override = lineOverride(
         span?.override, row: .document(item.row), group: span?.markGroup, range: range, c)
-      drawLineBackground(override?.background ?? style?.background, top: top, bottom: bottom, c)
+      drawLineBackground(
+        override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
       if span?.markGroup != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
       if let style, item.segment == 0 {
         drawSign(style, baseline: top + baseline, cache: cache, source, c)
@@ -86,13 +87,20 @@ extension FrameBuilder {
     return c.palette.lineOverride(override)
   }
 
-  /// 行の地を、行番号の列の左端から面の右端（縦スクロールバーの列の下）まで塗る（切り取りは上端の余白の下）。
-  func drawLineBackground(_ color: FrameColor?, top: Double, bottom: Double, _ c: Context) {
-    guard let color else { return }
-    lineBackgrounds.append(
-      ShapeInstance(
-        rect: SIMD4(0, Float(top), Float(c.g.width), Float(bottom - top)), color: color.packed,
-        radius: 0, kind: 0))
+  /// 行の地を、行番号の列の左端から面の右端（縦スクロールバーの列の下）まで塗る（切り取りは上端の余白の下）。斜線の
+  /// 模様は、本文の縦の位置に付ける。
+  func drawLineBackground(_ fill: LineFill?, top: Double, bottom: Double, _ c: Context) {
+    guard let fill else { return }
+    let rect = SIMD4(0, Float(top), Float(c.g.width), Float(bottom - top))
+    switch fill {
+    case .color(let color):
+      lineBackgrounds.append(ShapeInstance(rect: rect, color: color.packed, radius: 0, kind: 0))
+    case .hatch(let color, let period, let width):
+      lineBackgrounds.append(
+        ShapeInstance.hatch(
+          rect: rect, contentTop: top - c.g.top + c.g.scrollY, color: color.packed,
+          period: period, width: width))
+    }
   }
 
   /// 印を出せる行の頭の線を、頭の列の左端に行の上端から下端まで描く（色は `color`、無ければ頭の印の色。続く行の線は 1 本に
@@ -161,7 +169,8 @@ extension FrameBuilder {
     let override = lineOverride(
       inserted.override, row: .inserted(block: block, line: line), group: group,
       range: source.material.leadingMark?.range, c)
-    drawLineBackground(override?.background ?? style?.background, top: top, bottom: bottom, c)
+    drawLineBackground(
+      override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
     if group != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
     let headVisible = top + g.lineHeight > g.top
     if let style, headVisible {

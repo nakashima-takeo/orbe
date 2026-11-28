@@ -40,15 +40,19 @@ enum DiffStyle {
     return presentation
   }
 
-  /// 追加（diff.added の地と ＋）・削除（diff.removed の地と −）・詰め物（淡い塗り）。
+  /// 追加（diff.added の地と ＋）・削除（diff.removed の地と −）・詰め物（斜線の模様）。
   private static let lineStyles: [LineStyle] =
     [
       LineStyle(
-        background: Theme.Color.editorDiffAddedRow, sign: "+", signColor: Theme.Color.diffAdded),
+        background: .color(Theme.Color.editorDiffAddedRow), sign: "+",
+        signColor: Theme.Color.diffAdded),
       LineStyle(
-        background: Theme.Color.editorDiffRemovedRow, sign: "−",
+        background: .color(Theme.Color.editorDiffRemovedRow), sign: "−",
         signColor: Theme.Color.diffRemoved),
-      LineStyle(background: EditorStyle.fill(Theme.Opacity.editorDiffPad)),
+      LineStyle(
+        background: .hatch(
+          color: Theme.Color.editorDiffHatch, width: Theme.Layout.editorDiffHatchLine,
+          spacing: Theme.Layout.editorDiffHatchSpacing)),
     ]
 
   /// スレッドのある行（地は accent の α `editorPrThreadRow`）と、書いている範囲（地は accent の α `editorPrDraftRow`、頭の線は

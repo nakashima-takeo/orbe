@@ -19,7 +19,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
-      lineStyles: [LineStyle(background: red, sign: "+", signColor: blue)])
+      lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)])
   }
 
   /// 字の色が鍵語（`EngineTestCase.style` の keyword）か。

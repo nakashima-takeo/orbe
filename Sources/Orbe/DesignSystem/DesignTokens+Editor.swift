@@ -27,6 +27,9 @@ extension Theme.Color {
   /// diff の追加・削除の行の地（diff.added / diff.removed の α `editorDiffRow`）。
   static let editorDiffAddedRow = diffAdded.withAlphaComponent(Theme.Opacity.editorDiffRow)
   static let editorDiffRemovedRow = diffRemoved.withAlphaComponent(Theme.Opacity.editorDiffRow)
+  /// 並列の diff の、左右を揃えるための空き（詰め物）の斜線。textMuted の α `editorDiffHatch`。
+  static let editorDiffHatch = editorDynA(
+    light: 0x8d85a3, dark: 0x8b8397, alpha: Theme.Opacity.editorDiffHatch)
   /// 上のバーの画面の切り替えの溝の地と、溝・選んだ項目に落とす影の色（見本の `--sunk`・`--inset`）。
   static let editorBarGroove = editorDynAB(light: (0x3a3151, 0.05), dark: (0x08060c, 0.32))
   static let editorBarInset = editorDynAB(light: (0x3a3151, 0.14), dark: (0x000000, 0.4))
@@ -279,6 +282,9 @@ extension Theme.Layout {
   static let editorDiffNumberTrailingInline: CGFloat = 6
   static let editorDiffNumberTrailingSide: CGFloat = 8
   static let editorDiffSign: CGFloat = 18
+  /// 並列の diff の、左右を揃えるための空きの斜線——線の太さと、線から次の線までの間隔（線に直角の向きに測る）。
+  static let editorDiffHatchLine: CGFloat = 1
+  static let editorDiffHatchSpacing: CGFloat = 6
   /// diff を並列で見せる本体の幅の下限（これ未満はインライン）。
   static let editorDiffSideWidth: CGFloat = 1000
   /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・未保存の丸・
@@ -369,8 +375,8 @@ extension Theme.Opacity {
   static let editorTreeOpenBorder: Double = 0.05
   /// diff の追加・削除の行の地の不透明度（構文色が地の上で読める濃さ）。
   static let editorDiffRow: CGFloat = 0.12
-  /// diff の詰め物の行の地（塗りの α）と、並列の 2 面の境（hairline の α）。
-  static let editorDiffPad: Double = 0.02
+  /// 並列の diff の、左右を揃えるための空きの斜線の不透明度と、並列の 2 面の境（hairline の α）。
+  static let editorDiffHatch: CGFloat = 0.3
   static let editorDiffDivider: Double = 0.07
   /// 差分のファイルの見出しの地（`surfaceInk` の α）・下端の線と区切り線（hairline の α）。
   static let editorDiffHeaderGround: Double = 0.035

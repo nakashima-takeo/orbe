@@ -19,7 +19,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
-      lineStyles: [LineStyle(background: red, sign: "+", signColor: blue)], wraps: true)
+      lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)], wraps: true)
   }
 
   /// 語が並ぶ長い行。
