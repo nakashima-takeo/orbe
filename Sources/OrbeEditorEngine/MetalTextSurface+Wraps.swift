@@ -154,25 +154,36 @@ extension MetalTextSurface {
     return LineWraps(lines: lines)
   }
 
-  /// 差し込みの列 `insertions` の差し込んだ行が指す、写し `text` の行の UTF-8 のバイト数の合計（行の終わりの改行を含む。
-  /// 続く行はまとめて引く）。
+  /// 差し込みの列 `insertions` の差し込んだ行が指す、写し `text` の行の UTF-8 のバイト数の合計（行の終わりの改行を含む）。
+  /// 続く行は 1 つの区間にまとめ、区間が出どころの行の昇順に並べば（インラインの diff の削除行）、区間の両端の行頭を、
+  /// 本文の写しを前から 1 度だけ辿って引く。
   static func insertedBytes(_ insertions: [RowInsertion], in text: TextRope?) -> Int {
     guard let text else { return 0 }
-    var total = 0
-    var run: Range<Int>?
+    var ends: [Int] = []
+    var ascending = true
     for insertion in insertions {
       guard case .lines(let lines) = insertion.content else { continue }
       for line in lines {
         guard let row = line.line else { continue }
-        if let current = run, current.upperBound == row {
-          run = current.lowerBound..<row + 1
-        } else {
-          if let current = run { total += text.utf8Length(ofRows: current) }
-          run = row..<row + 1
+        if let last = ends.last, last == row {
+          ends[ends.count - 1] = row + 1
+          continue
         }
+        if let last = ends.last, last > row { ascending = false }
+        ends.append(row)
+        ends.append(row + 1)
       }
     }
-    if let current = run { total += text.utf8Length(ofRows: current) }
+    guard ascending else {
+      return stride(from: 0, to: ends.count, by: 2).reduce(0) {
+        $0 + text.utf8Length(ofRows: ends[$1]..<ends[$1 + 1])
+      }
+    }
+    let starts = text.utf8Starts(ofAscendingRows: ends)
+    var total = 0
+    for index in stride(from: 0, to: starts.count, by: 2) {
+      total += starts[index + 1] - starts[index]
+    }
     return total
   }
 }
