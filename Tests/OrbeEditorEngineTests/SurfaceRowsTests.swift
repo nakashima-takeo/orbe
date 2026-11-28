@@ -94,13 +94,14 @@ final class SurfaceRowsTests: EngineTestCase {
     surface.flush()
     let offset = surface.scrollPosition.y - surface.rows.y(ofLine: 30)
     let viewport = surface.viewport
-    surface.setRows(placed([insert(["a", "b", "c"], at: 10)]))
+    let above = insert(["a", "b", "c"], at: 10)
+    let below = insert(["d"], at: 70)
+    surface.setRows(placed([above]))
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y - surface.rows.y(ofLine: 30), offset, accuracy: 1e-9)
     XCTAssertEqual(surface.viewport, viewport, "見えている範囲は同じ")
     let top = surface.scrollPosition.y
-    surface.setRows(
-      placed([insert(["a", "b", "c"], at: 10), insert(["d"], at: 70)]))
+    surface.setRows(placed([above, below]))
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y, top, "下の差し込みでは動かない")
     surface.setRows(SurfaceRows())

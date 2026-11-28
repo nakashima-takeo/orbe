@@ -28,10 +28,11 @@ extension SurfaceRowsTests {
     let surface = opened.surface
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y, 0, "前提: 先頭")
-    surface.setRows(placed([insert(["a", "b", "c"], at: 0)]))
+    let lines = inserted.lines(["a", "b", "c", "d", "e"])
+    surface.setRows(placed([RowInsertion(line: 0, content: .lines(Array(lines[..<3])))]))
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y, 0)
-    surface.setRows(placed([insert(["a", "b", "c", "d", "e"], at: 0)]))
+    surface.setRows(placed([RowInsertion(line: 0, content: .lines(lines))]))
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y, 0, "伸ばしても")
   }
