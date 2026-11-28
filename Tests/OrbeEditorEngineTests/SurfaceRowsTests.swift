@@ -6,7 +6,8 @@ import XCTest
 
 /// 差し込み（文書に無い行）のある面——描く位置・当たり・スクロールの範囲と操作・見えている先頭の文書の行の保持・面自身の
 /// 編集での境の追従。壊れると、差し込みの下の本文や行番号や印が差し込みに重なる、差し込んだ行を押すと別の行に当たる、
-/// diff を取り直すたびに画面が跳ねる、打鍵で差し込みが別の行へずれる。
+/// diff を取り直すたびに画面が跳ねる、打鍵で差し込みが別の行へずれる、diff の中で打つたびに、見た目の変わらないコマを
+/// 描き直す。
 @MainActor
 final class SurfaceRowsTests: EngineTestCase {
   let size = CGSize(width: 600, height: 400)
@@ -107,6 +108,28 @@ final class SurfaceRowsTests: EngineTestCase {
     surface.setRows(SurfaceRows())
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.y - surface.rows.y(ofLine: 30), offset, accuracy: 1e-9)
+  }
+
+  /// 同じ表示の構成と並びを置き直しても材料を書かない（diff の面には、打鍵と行差分の到着のたびに同じ見え方が置き直される）。
+  /// 構成だけ、または並びだけが違えば材料を書く。
+  func testPlacingTheSamePresentationAndRowsAgainDoesNotWrite() throws {
+    let opened = try openRows()
+    let surface = opened.surface
+    let presentation = SurfacePresentation(showsMinimap: false)
+    let rows = placed([insert(["a"], at: 3)])
+    surface.setPresentation(presentation, rows: rows)
+    let revision = surface.drawn.revision
+    surface.setPresentation(presentation, rows: rows)
+    XCTAssertEqual(surface.drawn.revision, revision, "同じ構成と並び")
+    var numbered = presentation
+    numbered.numberColumns = 2
+    surface.setPresentation(numbered, rows: rows)
+    let restyled = surface.drawn.revision
+    XCTAssertGreaterThan(restyled, revision, "構成だけが違う")
+    XCTAssertEqual(surface.presentation, numbered)
+    surface.setPresentation(numbered, rows: SurfaceRows())
+    XCTAssertGreaterThan(surface.drawn.revision, restyled, "並びだけが違う")
+    XCTAssertTrue(surface.rows.boundaries.isEmpty)
   }
 
   /// 端の外へ引っ張っている最中に上で差し込みが増えても、端に収めずに弾みが続き（最終行からの位置は保つ）、離せば新しい
