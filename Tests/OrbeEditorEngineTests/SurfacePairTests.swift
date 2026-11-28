@@ -19,7 +19,7 @@ final class SurfacePairTests: EngineTestCase {
       lineStyles: [
         LineStyle(background: .hatch(color: .white, width: 1, spacing: 6)),
         LineStyle(background: .color(NSColor(srgbRed: 0.5, green: 0, blue: 0, alpha: 1))),
-      ], gapStyle: 0, wraps: true)
+      ], gapStyle: 0)
   }
 
   /// `lengths` の長さ（字の数）の行を並べた本文。
@@ -136,6 +136,35 @@ final class SurfacePairTests: EngineTestCase {
     }
     assertPaired(both)
     XCTAssertGreaterThan(items(both.left)[1][0], 3, "前提: 狭くなって段が増えた")
+  }
+
+  /// 折り返すかは 2 面の字の量の和で決まり、片方で打って和が上限をまたぐと、打っていない面も同じ確定で切り替わる。
+  /// 和だけが上限を超えている 2 面は、共にするのをやめると、それぞれ自分の字の量で折り返す。
+  func testThePairSwitchesWrappingTogetherWhenTheSumCrossesTheLimit() throws {
+    let texts = (text([150, 10, 10]), text([10, 150, 10]))
+    let style = Self.style(wrapLimit: texts.0.utf8.count + texts.1.utf8.count + 3)
+    let both = (
+      left: try open(texts.0, size: size, style: style),
+      right: try open(texts.1, size: size, style: style)
+    )
+    let (left, right) = (both.left.surface, both.right.surface)
+    for surface in [left, right] { surface.setPresentation(side, rows: SurfaceRows()) }
+    right.shareScroll(with: left)
+    XCTAssertNotNil(left.rows.wrapping, "前提: 和が上限以下なら折り返す")
+    assertPaired(both)
+    right.selectedRange = NSRange(location: both.right.document.text.lineStart(2), length: 0)
+    right.textView.insertText("over")
+    XCTAssertNil(right.rows.wrapping, "和が上限を超えた")
+    XCTAssertNil(left.rows.wrapping, "打っていない面も、同じ確定で折り返しを外す")
+    right.textView.deleteBackward(nil)
+    XCTAssertNotNil(right.rows.wrapping)
+    XCTAssertNotNil(left.rows.wrapping, "和が上限以下に戻れば、2 面とも折り返す")
+    assertPaired(both)
+    right.textView.insertText("r")
+    XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
+    right.stopSharingScroll()
+    XCTAssertNotNil(left.rows.wrapping, "自分の字の量は上限以下")
+    XCTAssertNotNil(right.rows.wrapping)
   }
 
   /// 共にするのをやめるか、相手が閉じると、項目の高さは段の数に戻る。

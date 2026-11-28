@@ -14,11 +14,15 @@ class EngineTestCase: XCTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
   }
 
-  /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。
-  static func style() -> TextSurfaceStyle {
+  /// 見本の見え方の、折り返す字の量の上限（Orbe の既定と同じ値）。
+  static let wrapLimit = 2_400_000
+
+  /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。`wrapLimit` は折り返す字の量の上限。
+  static func style(wrapLimit: Int = EngineTestCase.wrapLimit) -> TextSurfaceStyle {
     let text = NSColor(srgbRed: 0.8, green: 0.8, blue: 0.8, alpha: 1)
     return TextSurfaceStyle(
-      font: .monospacedSystemFont(ofSize: 12, weight: .regular), lineHeight: 18, topInset: 4,
+      font: .monospacedSystemFont(ofSize: 12, weight: .regular), lineHeight: 18,
+      wrapLimit: wrapLimit, topInset: 4,
       textColor: text, backgroundColor: NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1),
       caretColor: .white, caretSize: CGSize(width: 1.5, height: 14),
       selectionColor: NSColor(srgbRed: 0.15, green: 0.31, blue: 0.47, alpha: 1),
@@ -85,7 +89,7 @@ class EngineTestCase: XCTestCase {
   }
 
   /// `text` を `name` のファイルとして開き、面を結んで `size` の大きさを与える（窓には載せない）。`wraps` が false なら、
-  /// 折り返さない構成（横にスクロールする面）にする。
+  /// 折り返す字の量の上限が 0 の見え方で作る（どの本文も折り返さず、横にスクロールする面）。
   func open(
     _ text: String, name: String = "a.swift", size: CGSize = CGSize(width: 800, height: 600),
     scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true,
@@ -96,12 +100,13 @@ class EngineTestCase: XCTestCase {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url)
-    let surface = MetalTextSurface(style: style ?? Self.style(), omittedLabel: { "+\($0)" })
+    var style = style ?? Self.style()
+    if !wraps { style.wrapLimit = 0 }
+    let surface = MetalTextSurface(style: style, omittedLabel: { "+\($0)" })
     let document = EditorDocument(
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
     surface.view.appearance = NSAppearance(named: .darkAqua)
-    if !wraps { surface.setPresentation(SurfacePresentation(), rows: SurfaceRows()) }
     surface.viewStateDidChange(size: size, scale: scale, visible: false)
     if waitForColors { XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30)) }
     return Opened(document: document, surface: surface)

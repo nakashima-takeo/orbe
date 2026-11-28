@@ -55,7 +55,7 @@ final class FramePerfTests: EngineTestCase {
   /// 文書の場面）。
   func testLongLines() throws {
     _ = try measure(
-      label: "long-lines", text: Self.longLines(count: 300, length: 12_000), wraps: false,
+      label: "long-lines", text: Self.longLines(count: 300, length: 12_000),
       frameLimit: HeadlessDriver.period * 1000, gatesLateCommits: false)
   }
 
@@ -80,15 +80,15 @@ final class FramePerfTests: EngineTestCase {
     XCTAssertEqual(totals.lateCommits, 0, "描画スレッドは刻みに間に合う")
   }
 
-  /// ドラッグとはじき、端への引っ張りを、main への負荷の有り無しで回して関門にかける。`wraps` は面を折り返す構成で開くか、
+  /// ドラッグとはじき、端への引っ張りを、main への負荷の有り無しで回して関門にかける。
   /// `frameLimit` は全部のコマの CPU の p99 の上限（ms。行を組版しなかったコマは常に 2ms）、`gatesLateCommits` は描画
   /// スレッド自身が落とすコマ 0 を関門にするか、`pointer` は面の上に置いておくポインタ（→ `attach`）。負荷なしのドラッグと
   /// はじきの 1 コマの CPU の中央値（ms）を返す。スクロールの出来事 1 回の main の仕事は記録して示す。
   func measure(
-    label: String, text: String, wraps: Bool = true, frameLimit: Double = 2,
+    label: String, text: String, frameLimit: Double = 2,
     gatesLateCommits: Bool = true, pointer: CGPoint? = nil, prepare: (Opened) -> Void = { _ in }
   ) throws -> Double {
-    let opened = try attach(text, wraps: wraps, pointer: pointer)
+    let opened = try attach(text, pointer: pointer)
     prepare(opened)
     waitUntilIdle(opened.surface)
     let surface = opened.surface
@@ -126,14 +126,14 @@ final class FramePerfTests: EngineTestCase {
     return median
   }
 
-  /// 本文 `text` を開いて描画スレッドに結ぶ。`wraps` は面を折り返す構成で開くか。`pointer` を与えれば、面を画面に出さない
+  /// 本文 `text` を開いて描画スレッドに結ぶ。`pointer` を与えれば、面を画面に出さない
   /// 窓に載せ、窓のポインタをその点（面の view の座標）に置く（ポインタの下の行を引き直す場面）。窓に載せると view の
   /// display link を結ぶので、窓に載せてから描画スレッドを計測の刻みに結び直す。`size` は面の大きさ。
   func attach(
-    _ text: String, holdsPresents: Bool = false, wraps: Bool = true, pointer: CGPoint? = nil,
+    _ text: String, holdsPresents: Bool = false, pointer: CGPoint? = nil,
     size: CGSize = CGSize(width: 800, height: 600)
   ) throws -> Opened {
-    let opened = try open(text, size: size, waitForColors: true, wraps: wraps)
+    let opened = try open(text, size: size, waitForColors: true)
     if let pointer {
       let window = PointerWindow(
         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],

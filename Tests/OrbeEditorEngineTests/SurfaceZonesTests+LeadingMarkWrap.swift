@@ -16,8 +16,7 @@ extension SurfaceZonesTests {
     let opened = try open(body, name: "a.txt", size: size)
     _ = host(opened, size: size)
     let surface = opened.surface
-    var presentation = Self.presentation
-    presentation.wraps = true
+    let presentation = Self.presentation
     let source = InsertedText()
     var inserted = source.lines([words])
     inserted[0].markGroup = 0

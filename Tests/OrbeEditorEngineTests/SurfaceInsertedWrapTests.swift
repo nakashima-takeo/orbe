@@ -19,7 +19,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
-      lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)], wraps: true)
+      lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)])
   }
 
   /// 語が並ぶ長い行。
@@ -66,7 +66,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   /// 離れた 2 つの変更区間の削除行の間にある、指していない行は数えない。
   func testTheLimitCountsTheBodyAndTheRemovedLines() throws {
     let line = long("w")
-    let huge = String(repeating: "x", count: MetalTextSurface.wrapLimit)
+    let huge = String(repeating: "x", count: Self.wrapLimit)
     let opened = try opened("\(line)\nshort\n", removed: [huge, line])
     let surface = opened.surface
     XCTAssertNil(surface.rows.wrapping, "本文と削除行の合計が上限を超える")

@@ -77,7 +77,7 @@ extension EditorDiffPerfTests {
     }
     for (label, bytes) in sizes {
       XCTAssertEqual(
-        bytes * 2 > MetalTextSurface.wrapLimit, label == "over", "前提: 左右の合計と上限")
+        bytes * 2 > EditorStyle.wrapLimit, label == "over", "前提: 左右の合計と上限")
       let key = EditorDiff.Key(root: repo.root, path: "\(label).swift", kind: .workingTree)
       let name = "open side \(bytes / 1000)KB each \(label) the limit after files"
       reportTimes(name, try openAfterFiles(tab, window, key, name))

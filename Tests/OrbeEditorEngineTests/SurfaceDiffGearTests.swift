@@ -138,10 +138,8 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let words = (0..<60).map { "w\($0)" }.joined(separator: " ")
     let opened = try open("\(words)\nshort\n", name: "a.txt", size: size)
     let surface = opened.surface
-    var wrapping = inline
-    wrapping.wraps = true
     surface.setPresentation(
-      wrapping,
+      inline,
       rows: SurfaceRows(spans: [LineSpan(line: 0, style: 0, otherNumber: 7), LineSpan(line: 1)]))
     let wrap = try XCTUnwrap(surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す")
     XCTAssertGreaterThanOrEqual(wrap.segments, 2)

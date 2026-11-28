@@ -20,8 +20,7 @@ enum DiffStyle {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingInline,
-      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles,
-      wraps: true)
+      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles)
 
   /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし・その面の本文の区画の幅で折り返す。面が左右を
   /// 揃えるために作る空きには、詰め物の型を当てる。
@@ -29,7 +28,7 @@ enum DiffStyle {
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: lineStyles, gapStyle: pad, wraps: true)
+      lineStyles: lineStyles, gapStyle: pad)
 
   /// PR の diff のインラインと並列の片側——ほかの diff の構成に、行の頭のコメントの印と、行の上書きを足したもの。
   static let pullRequestInline = commenting(inline)

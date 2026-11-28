@@ -7,10 +7,17 @@ enum EditorStyle {
   /// 印のバーと三角の不透明度（diff 色の 0.85）。
   private static let markAlpha: CGFloat = 0.85
 
+  /// 折り返す字の量の上限（UTF-8 のバイト数）。窓の幅を変えたときに全部の行を折り返し直す main の 1 回の仕事が、
+  /// 和文・ASCII の本文で 1 コマ（16ms）に収まる大きさ（書式文字が字の 3 つに 1 つを占める本文は、上限のすぐ下で 2 コマ
+  /// （33ms）まで）。字の数でなくバイト数で数えるのは、折り返しの字 1 つあたりの手間が和文の字で重く、バイト数の方が字の
+  /// 数より手間に近い物差しだから（手間は揃わない——同じバイト数で、和文の Markdown は ASCII の Swift の約 1.8 倍かかる）。
+  static let wrapLimit = 2_400_000
+
   static func make() -> TextSurfaceStyle {
     TextSurfaceStyle(
       font: Theme.Typography.editorCode,
       lineHeight: Theme.Typography.editorLineHeight,
+      wrapLimit: wrapLimit,
       topInset: Theme.Space.tick,
       textColor: Theme.Color.editorText,
       backgroundColor: Theme.Color.bgBase,
@@ -165,15 +172,16 @@ struct EditorSurfaces {
   }
 
   /// 本物の面を、指定の根の queries で組む。打ち切った行の印の文言は面を作る時点の UI の言語（`language`）で、印の数の
-  /// 書き方は面を作る時点の地域で決まる。
+  /// 書き方は面を作る時点の地域で決まる。`style` は面を作るときの見え方（省けば `EditorStyle.make`）。
   init(
-    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault }
+    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault },
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
   ) {
     self.init(
       registry: LanguageRegistry(queriesRoot: queriesRoot),
       make: {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
-        return makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { label($0) })
+        return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
       prepare: prepareMetalTextEngine, language: language,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })

@@ -14,7 +14,7 @@ final class SurfaceZonesTests: EngineTestCase {
 
   /// ミニマップを出さない面を窓に載せる（`count` 行）。
   func hostedRows(_ count: Int = 80, long: Bool = false) throws -> Opened {
-    let opened = try open(rows(count, width: long ? 400 : 10), size: size)
+    let opened = try open(rows(count, width: long ? 400 : 10), size: size, wraps: !long)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     _ = host(opened, size: size)
     return opened

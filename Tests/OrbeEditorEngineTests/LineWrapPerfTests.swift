@@ -79,7 +79,7 @@ final class LineWrapPerfTests: EngineTestCase {
   /// 関門は 16ms。書式文字の本文だけは 33ms（2 コマ）——今の作りで、上限のすぐ下が 1 コマをわずかに越える。守るのは、
   /// 箱の幅を組まずに ASCII の字の幅の和で引き、箱と ASCII だけの行で字ごとの字体と幅の表を引かないこと。
   func testResizingDocumentsAroundTheLimit() throws {
-    let limit = MetalTextSurface.wrapLimit
+    let limit = Self.wrapLimit
     let scenes = [
       (
         "japanese-markdown",
@@ -124,7 +124,7 @@ final class LineWrapPerfTests: EngineTestCase {
   /// 古い側の全部の行を削除行として本文の行の間に 1 行ずつ差し込んだ diff と、消したファイル（本文は空で、古い側の全部の行が
   /// 削除行）。本文は日本語の Markdown（spec の写し）と ASCII の Swift。関門は 16ms。
   func testResizingInlineDiffsAroundTheLimit() throws {
-    let limit = MetalTextSurface.wrapLimit
+    let limit = Self.wrapLimit
     let sources = [
       (
         "japanese-markdown",
@@ -143,7 +143,7 @@ final class LineWrapPerfTests: EngineTestCase {
           let surface = opened.surface
           let rowSource = DocumentRowSource(old.document)
           surface.setPresentation(
-            FramePerfTests.diffPresentation(columns: 2, wraps: true),
+            FramePerfTests.diffPresentation(columns: 2),
             rows:
               Self.interleavedRows(
                 bodyLines: opened.document.text.lineCount, source: rowSource,
@@ -177,7 +177,7 @@ final class LineWrapPerfTests: EngineTestCase {
   /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII。構成は製品の並列と同じく、
   /// 折り返すかを指定しない。関門は 16ms。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
-    let limit = MetalTextSurface.wrapLimit
+    let limit = Self.wrapLimit
     let sources = [
       (
         "japanese-markdown",
@@ -210,8 +210,8 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に続けて変えた 1 回の main の
-  /// 仕事を測って関門にかける。`over` は左右の合計が上限を超える大きさか。
+  /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に、1 つの取引で変えた
+  /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。`over` は左右の合計が上限を超える大きさか。
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
@@ -219,7 +219,7 @@ final class LineWrapPerfTests: EngineTestCase {
     let left = try open(diff.old ?? "", name: "old.txt", size: size)
     let right = try open(diff.new ?? "", name: "new.txt", size: size)
     let total = left.document.text.utf8Length + right.document.text.utf8Length
-    XCTAssertEqual(total > MetalTextSurface.wrapLimit, over, "前提: \(label): 左右の合計と上限")
+    XCTAssertEqual(total > Self.wrapLimit, over, "前提: \(label): 左右の合計と上限")
     let rows = FramePerfTests.sideRows(
       diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
     left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
@@ -237,9 +237,11 @@ final class LineWrapPerfTests: EngineTestCase {
     for step in 0..<11 {
       let width = size.width - CGFloat(step % 2) * 20
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      for opened in [left, right] {
-        opened.surface.viewStateDidChange(
-          size: CGSize(width: width, height: size.height), scale: 2, visible: false)
+      transactMetalTextSurfaces {
+        for opened in [left, right] {
+          opened.surface.viewStateDidChange(
+            size: CGSize(width: width, height: size.height), scale: 2, visible: false)
+        }
       }
       times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
     }

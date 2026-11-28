@@ -65,7 +65,7 @@ extension FramePerfTests {
   /// 新しいファイル（左は全部が詰め物）の、上限に近い大きさ（2.3MB）の日本語の段落の先頭で Enter を打つ。
   func testTypingAtTheHeadOfASideBySideNewFileDiff() throws {
     let text = Self.paragraphs(length: 500, bytes: 2_300_000)
-    XCTAssertLessThan(text.utf8.count, MetalTextSurface.wrapLimit, "前提: 上限より小さい")
+    XCTAssertLessThan(text.utf8.count, Self.wrapLimit, "前提: 上限より小さい")
     let lines = TextRope(text).lineCount
     let (left, right) = try attachSide(
       SideDiff(old: nil, new: text, hunks: [LineHunk(old: 0..<0, new: 0..<lines)]))
@@ -121,7 +121,7 @@ extension FramePerfTests {
   static func sidePresentation(absent: Bool = false) -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numbersOwnLines: !absent, numberWidth: 44, numberTrailing: 6,
-      showsMarks: false, lineStyles: diffLineStyles)
+      showsMarks: false, lineStyles: diffLineStyles, gapStyle: 2)
   }
 
   /// 行差分の区間 `hunks` の、古い側 `old` 行・新しい側 `new` 行（その版に無い側は 0 行）の並列の並び——区間の左に型

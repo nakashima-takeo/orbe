@@ -63,7 +63,7 @@ extension FramePerfTests {
       lines, period: 12, change: { $0 + comment },
       added: { ["let added\($0) = \($0)", ""] })
     let total = (diff.old?.utf8.count ?? 0) + (diff.new?.utf8.count ?? 0)
-    XCTAssertGreaterThan(total, MetalTextSurface.wrapLimit, "前提: 左右の合計が上限を超える")
+    XCTAssertGreaterThan(total, Self.wrapLimit, "前提: 左右の合計が上限を超える")
     try scrollSideBySide("over-limit diff side", diff, sideways: true)
   }
 

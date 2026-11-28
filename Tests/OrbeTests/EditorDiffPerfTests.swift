@@ -100,8 +100,10 @@ final class EditorDiffPerfTests: OrbeTestCase {
     right.flush()
     let started = CACurrentMediaTime()
     let rows = DiffRows.side(hunks, old: sides.old, new: sides.new)
-    left.setPresentation(DiffStyle.side, rows: rows.left)
-    right.setPresentation(DiffStyle.side, rows: rows.right)
+    transactMetalTextSurfaces {
+      left.setPresentation(DiffStyle.side, rows: rows.left)
+      right.setPresentation(DiffStyle.side, rows: rows.right)
+    }
     left.flush()
     right.flush()
     let place = CACurrentMediaTime() - started
