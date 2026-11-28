@@ -7,7 +7,8 @@ import XCTest
 /// 折り返す面の差し込んだ行（インラインの diff の削除行）——本文と同じ決まり・同じ幅で段に折り返し、行の地は全部の段に、
 /// 番号と記号は 1 段目にだけ出る。折り返すかは、本文と差し込んだ行が指す出どころの行の合計で決まり、本文と差し込んだ行は
 /// いつも揃って折り返すか、揃って折り返さない。壊れると、長い削除行の右が隠れる・削除行の下の行が重なる・削除行の続きの段に
-/// 番号が重なる・窓の幅を変えると削除行の途中を読んでいた位置が飛ぶ・大きな diff で本文だけが折り返す。
+/// 番号が重なる・窓の幅を変えると削除行の途中を読んでいた位置が飛ぶ・大きな diff で本文だけが折り返す・古い側が替わった後も
+/// 削除行が前の中身の段の数で並ぶ。
 @MainActor
 final class SurfaceInsertedWrapTests: EngineTestCase {
   private let size = CGSize(width: 420, height: 300)
@@ -101,6 +102,34 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   private func remembered(_ surface: MetalTextSurface) -> Set<Int> {
     let slots = surface.inserted.wraps?.slots ?? []
     return Set(slots.indices.filter { slots[$0] >= 0 })
+  }
+
+  /// 削除行の段の数は、いま指している出どころの行の中身で決まる。次のどちらの場合も、削除行は置き直した後の中身で折り返し
+  /// 直り、すぐ下の文書の行は、その段の数だけ下に来る。一つは、出どころは同じで、その本文の別の行を指す並びに置き直す場合。
+  /// もう一つは、指す行の番号は同じで、出どころが別のものに替わる場合（古い側の本文だけが替わり、行差分の形が同じ diff）。
+  func testRemovedLinesFollowTheSourceLinesTheyPointAt() throws {
+    let opened = try open("short\n", name: "a.txt", size: size)
+    _ = host(opened, size: size)
+    let surface = opened.surface
+    let lineHeight = Double(surface.config.lineHeight)
+    let source = InsertedText()
+    let lines = source.lines([long("w"), "gone"], style: 0)
+    let rows = { (line: InsertedLine, source: InsertedText) in
+      SurfaceRows(insertions: [RowInsertion(line: 0, content: .lines([line]))], source: source)
+    }
+    surface.setPresentation(inline, rows: rows(lines[0], source))
+    let wrapped = try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 0), "前提: 長い削除行は折り返す")
+    let tall = Double(wrapped.segments) * lineHeight
+    XCTAssertEqual(surface.rows.y(ofLine: 0), tall)
+    surface.setRows(rows(lines[1], source))
+    XCTAssertEqual(surface.rows.y(ofLine: 0), lineHeight, "短い行を指す削除行は 1 段")
+    surface.setRows(rows(lines[0], source))
+    XCTAssertEqual(surface.rows.y(ofLine: 0), tall, "長い行を指し直した削除行は、初めに置いたときと同じ段の数に戻る")
+    let replaced = InsertedText()
+    surface.setRows(rows(replaced.lines(["gone"], style: 0)[0], replaced))
+    XCTAssertEqual(
+      surface.rows.y(ofLine: 0), lineHeight, "出どころが替わった削除行は、指す行の番号が同じでも、新しい出どころの中身の段の数になる")
+    withExtendedLifetime(source) {}
   }
 
   /// 窓の幅を変えると、削除行の途中の段を先頭に読んでいても、その段の頭の字が先頭に見える段に残る。
