@@ -148,16 +148,19 @@ extension FramePerfTests {
       Self.diffPresentation(columns: 2, wraps: true),
       rows:
         Self.paragraphRows(lineCount: lineCount, source: DocumentRowSource(oldParagraphs.document)))
-    let added = lineCount / 2 / 16 * 16 + 14
+    // 中ほどの塊（12 行の文脈の区間・削除の差し込み・4 行の追加の区間）の頭。
+    let period = lineCount / 2 / 16 * 16
+    let added = period + 14
+    XCTAssertEqual(markdown.surface.rows.style(ofLine: added), 0, "前提: 追加の行")
+    XCTAssertNil(markdown.surface.rows.style(ofLine: period), "前提: 文脈の行")
     let body = markdown.document.text
     _ = gateStrokes(
       markdown, scenario: "typing", label: "wrapped-paragraphs diff added line",
       caret: body.lineStart(added) + body.contentRange(ofRow: added).length / 2,
       stroke: Self.type)
-    let context = lineCount / 2 / 16 * 16 + 16
     _ = gateStrokes(
       markdown, scenario: "typing", label: "wrapped-paragraphs diff context line",
-      caret: markdown.document.text.lineStart(context) + 4, stroke: Self.typeWithEnter)
+      caret: markdown.document.text.lineStart(period) + 4, stroke: Self.typeWithEnter)
   }
 
   /// 打鍵 `k`——10 打鍵に 1 回は Enter、それ以外は `type` と同じ。
