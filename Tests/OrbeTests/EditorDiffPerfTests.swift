@@ -301,7 +301,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
   }
 }
 
-/// diff を開くまでの計測と、長い行の日本語の段落の本文。
+/// diff を開くまでの計測。
 extension EditorDiffPerfTests {
   /// 作業ツリー diff を開いてから、最初の変更区間が見える位置に決まり（`placement` が `placed`）、その並びを出し終えるまでの
   /// main のスレッドの CPU 時間（壁時計は参考）。本文は 1MB の Swift の変更が数十か所の diff・1 行が数千字の日本語の段落の

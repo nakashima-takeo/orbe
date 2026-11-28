@@ -70,7 +70,7 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 差し込んだ行だけを数えた段は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
+  /// 差し込んだ行だけを数えた座標は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
   /// 差し込みの中の位置は、その下の差し込んだ行の頭になる（壊れると、スレッドを置いた削除行の塊の中で面を作り直したとき、
   /// 先頭が絵の高さの段数だけ前の削除行へずれる）。
   func testALineRowCountsOnlyTheInsertedLinesOfTheBlock() {
@@ -98,7 +98,7 @@ final class RowLayoutTests: XCTestCase {
       rows.position(ofLineRow: LineRow(line: 4, offset: -1)), RowPosition(line: 4, offset: -1))
   }
 
-  /// 行高で割り切れない高さの絵の差し込みがあっても、差し込んだ行だけを数えた段は浮動小数の誤差で隣の行に化けない。
+  /// 行高で割り切れない高さの絵の差し込みがあっても、差し込んだ行だけを数えた座標は浮動小数の誤差で隣の行に化けない。
   func testALineRowSurvivesFractionalZoneHeights() {
     for heights in [[40.0], [96, 125.4]] {
       var rows = RowLayout(lineHeight: lineHeight)

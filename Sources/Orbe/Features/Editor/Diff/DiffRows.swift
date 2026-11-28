@@ -133,7 +133,7 @@ enum DiffRows {
     )
   }
 
-  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた段 → `TextSurface.lineRow(of:)`）から
+  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた座標 → `TextSurface.lineRow(of:)`）から
   /// `count` 段の中に出る古い側の行を含む範囲——先頭の段の次に出る古い側の行から `count` 行（インラインに出る古い側の行は
   /// 単調に増え、1 段に高々 1 行）。
   static func oldLines(from top: LineRow, count: Int, _ hunks: [LineHunk]) -> ClosedRange<Int> {
