@@ -28,18 +28,18 @@ final class LineWrapsTests: XCTestCase {
 
   func testSegmentsAndLinesRoundTrip() {
     let wraps = Self.wraps([1, 3, 1, 1, 2, 1])
-    XCTAssertEqual(wraps.segmentCount, 9)
-    XCTAssertEqual((0...6).map(wraps.segments(before:)), [0, 1, 4, 5, 6, 8, 9])
-    XCTAssertEqual(wraps.segments(before: 8), 11, "行の数より後ろは 1 行 1 段")
+    XCTAssertEqual(wraps.height, 9)
+    XCTAssertEqual((0...6).map(wraps.height(before:)), [0, 1, 4, 5, 6, 8, 9])
+    XCTAssertEqual(wraps.height(before: 8), 11, "行の数より後ろは 1 行 1 段")
     let expected: [(Int, Int)] = [
       (0, 0), (1, 0), (1, 1), (1, 2), (2, 0), (3, 0), (4, 0), (4, 1), (5, 0),
     ]
     for (segment, pair) in expected.enumerated() {
-      let found = wraps.line(atSegment: segment)
-      XCTAssertEqual([found.line, found.segment], [pair.0, pair.1], "段 \(segment)")
+      let found = wraps.line(atHeight: segment)
+      XCTAssertEqual([found.line, found.offset], [pair.0, pair.1], "段 \(segment)")
     }
-    XCTAssertEqual(wraps.line(atSegment: 11).line, 8)
-    XCTAssertEqual(wraps.line(atSegment: -2).line, -2)
+    XCTAssertEqual(wraps.line(atHeight: 11).line, 8)
+    XCTAssertEqual(wraps.line(atHeight: -2).line, -2)
   }
 
   /// 置き換えは前後の 1 段の行の続きとまとめ、行の数が変わってよい。
@@ -62,7 +62,7 @@ final class LineWrapsTests: XCTestCase {
       line < 400 && line % 13 == 0 ? 3 : line % 7 == 0 ? 2 : 1
     }
     XCTAssertEqual(Self.counts(many), reference)
-    XCTAssertEqual(many.segmentCount, reference.reduce(0, +))
+    XCTAssertEqual(many.height, reference.reduce(0, +))
   }
 
   /// 置き換えの列をまとめて当てると、区間ごとに後ろから当てたのと同じ木になる——区間が多いときの組み直しも、少ないときの

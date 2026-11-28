@@ -151,14 +151,14 @@ extension EditCommands {
     return (from.row + 1, 0)
   }
 
-  /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。差し込みの上なら進む向きの先の
-  /// 段（ページより高い塊を飛び越える）。
+  /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。行の高さのうち段の数を超える
+  /// 所なら、その行の最後の段。差し込みの上なら進む向きの先の段（ページより高い塊を飛び越える）。
   private static func paged(
     from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout
   ) -> (row: Int, segment: Int) {
     let y = rows.y(ofSegment: from.segment, line: from.row) + Double(lines) * rows.lineHeight
     switch rows.item(atY: y) {
-    case .line(let line, let segment): return (line, segment)
+    case .line(let line, let segment): return (line, rows.textSegment(segment, line: line))
     case .block(let index):
       guard lines < 0 else { return (rows.boundaries[index], 0) }
       let line = rows.boundaries[index] - 1

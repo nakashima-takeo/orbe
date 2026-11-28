@@ -217,8 +217,8 @@ private struct MinimapDecorations {
     for bar in marks.bars {
       let color = bar.kind == .added ? palette.minimapAdded : palette.minimapModified
       let span =
-        layout.segments(
-          before: bar.rows.lowerBound)..<layout.segments(
+        layout.height(
+          before: bar.rows.lowerBound)..<layout.height(
           before: bar.rows.upperBound + 1)
       for row in span.clamped(to: placement.lines) {
         fill(
@@ -226,7 +226,7 @@ private struct MinimapDecorations {
       }
     }
     for boundary in marks.deletions {
-      let row = max(0, layout.segments(before: boundary) - 1)
+      let row = max(0, layout.height(before: boundary) - 1)
       guard placement.lines.contains(row) else { continue }
       fill(
         x: x, y: placement.y(ofLine: row), width: width, height: MinimapLayout.lineHeight,
@@ -283,9 +283,12 @@ private struct MinimapRows {
   /// ミニマップの段 `row` の頭の、今の本文のオフセット。
   static func start(ofRow row: Int, text: TextRope, layout: RowLayout) -> Int {
     guard let wraps = layout.wrapping?.lines else { return text.lineStart(row) }
-    let found = wraps.line(atSegment: row)
-    return text.lineStart(found.line)
-      + (layout.wrap(ofLine: found.line)?.start(of: found.segment) ?? 0)
+    let found = wraps.line(atHeight: row)
+    let wrap = layout.wrap(ofLine: found.line)
+    guard found.offset < (wrap?.segments ?? 1) else {
+      return found.line + 1 < text.lineCount ? text.lineStart(found.line + 1) : text.length
+    }
+    return text.lineStart(found.line) + (wrap?.start(of: found.offset) ?? 0)
   }
 
   /// オフセット `offset` を含むミニマップの段（折り返さない面は `TextRope.row(containing:)` と同じ答え）。
@@ -294,7 +297,7 @@ private struct MinimapRows {
       offset < tail.start(tail.heads.starts.count - 1)
     else {
       let line = text.row(containing: offset)
-      return layout.segments(before: line)
+      return layout.height(before: line)
         + layout.segment(containing: offset - text.lineStart(line), line: line)
     }
     var chunk = 0

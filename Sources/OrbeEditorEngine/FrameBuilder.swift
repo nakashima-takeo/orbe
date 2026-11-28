@@ -109,12 +109,12 @@ final class FrameBuilder {
       top + rows.y(ofLine: row, scale: scale).rounded() - scrollY
     }
 
-    /// 文書の行の段 `segment` の上端の y（段の数を指せば、行の下端）。
+    /// 文書の行の上端から `segment` 段下の所の上端の y。
     func segmentTop(_ row: Int, _ segment: Int) -> Double {
       top + rows.y(ofSegment: segment, line: row, scale: scale).rounded() - scrollY
     }
 
-    /// 文書の行の下端の y（最後の段の下端。その行の下の差し込みは含めない）。
+    /// 文書の行の字の下端の y（最後の段の下端。その行の下の差し込みは含めない）。
     func rowBottom(_ row: Int) -> Double { segmentTop(row, rows.segments(ofLine: row)) }
 
     /// 塊 `index`（絵の差し込み）の上端の y。
@@ -122,11 +122,11 @@ final class FrameBuilder {
       top + rows.top(ofBlock: index, scale: scale).rounded() - scrollY
     }
 
-    /// 塊 `index` の中の `line` 行目の段 `segment` の上端の y（行の段の数を指せば、行の下端）。
+    /// 塊 `index` の中の `line` 行目の上端から `segment` 段下の所の上端の y。
     func insertedTop(block index: Int, line: Int, segment: Int = 0) -> Double {
-      let segments = rows.insertedSegments(before: line, inBlock: index) + segment
+      let units = rows.insertedHeight(before: line, inBlock: index) + segment
       return top
-        + (rows.top(ofBlock: index, scale: scale) + Double(segments) * lineHeight).rounded()
+        + (rows.top(ofBlock: index, scale: scale) + Double(units) * lineHeight).rounded()
         - scrollY
     }
 

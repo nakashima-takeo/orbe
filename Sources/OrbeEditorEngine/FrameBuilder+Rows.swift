@@ -153,7 +153,8 @@ extension FrameBuilder {
     let g = c.g
     let (block, line) = item
     let top = g.insertedTop(block: block, line: line)
-    let bottom = g.insertedTop(block: block, line: line + 1)
+    let bottom = g.insertedTop(
+      block: block, line: line, segment: g.rows.segments(ofInserted: line, inBlock: block))
     guard bottom > g.top else { return }
     let style = c.palette.lineStyle(inserted.style)
     let group = inserted.line == nil ? nil : inserted.markGroup

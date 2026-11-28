@@ -13,16 +13,16 @@ extension RowLayout {
 
   // MARK: - 縦の並びの中の位置
 
-  /// 縦の位置 `y` にある所を、縦の並びの中の位置で（段の粒度。`lineCount` 行の文書）。文書の行の中ならその行と行の中の段
-  /// （範囲に収める——先頭より上は先頭の行の段 0、最後の行より下は最後の行の最後の段）、塊の中なら塊の下の文書の行（最終行の
-  /// 後の塊なら行数）と、その上端からの負の段。段の境のわずかに上は境の段とみなす（`item(atY:)` と同じ許容）。
+  /// 縦の位置 `y` にある所を、縦の並びの中の位置で（段の粒度。`lineCount` 行の文書）。文書の行の中ならその行と、行の上端
+  /// から何段下か（範囲に収める——先頭より上は先頭の行の段 0、最後の行より下は最後の行の高さの最後の段）、塊の中なら塊の
+  /// 下の文書の行（最終行の後の塊なら行数）と、その上端からの負の段。段の境のわずかに上は境の段とみなす（`item(atY:)` と同じ許容）。
   func position(atY y: Double, lineCount: Int) -> RowPosition {
     switch item(atY: y) {
     case .line(let line, let segment):
       guard line >= 0 else { return RowPosition(line: 0) }
       let last = max(0, lineCount - 1)
       guard line <= last else {
-        return RowPosition(line: last, offset: segments(ofLine: last) - 1)
+        return RowPosition(line: last, offset: height(ofLine: last) - 1)
       }
       return RowPosition(line: line, offset: segment)
     case .block(let index):
@@ -32,14 +32,14 @@ extension RowLayout {
     }
   }
 
-  /// 位置の上端（表示の単位。`lineCount` 行の文書）。行は `0...lineCount` に収め、行の中の段は行の段の数に、差し込みの中を
+  /// 位置の上端（表示の単位。`lineCount` 行の文書）。行は `0...lineCount` に収め、行の中の段は行の高さで、差し込みの中を
   /// 指す負の段は、その差し込みの頭で止める。
   func unit(of position: RowPosition, lineCount: Int) -> Double {
     let line = min(max(0, position.line), lineCount)
     let top = unit(ofLine: line)
     guard position.offset < 0 else {
-      let segments = line < lineCount ? segments(ofLine: line) : 1
-      return top + Double(min(position.offset, segments - 1))
+      let height = line < lineCount ? height(ofLine: line) : 1
+      return top + Double(min(position.offset, height - 1))
     }
     let inserted = (prefix[blocks(above: line)] - prefix[blocks(above: line - 1)]) / lineHeight
     return top + max(Double(position.offset), -inserted)
@@ -53,7 +53,7 @@ extension RowLayout {
     switch item(atY: position) {
     case .line(let raw, let rawSegment):
       let line = min(raw, max(0, lineCount - 1))
-      let segment = line < raw ? segments(ofLine: line) - 1 : rawSegment
+      let segment = line < raw ? height(ofLine: line) - 1 : rawSegment
       let top = y(ofSegment: segment, line: line)
       return unit(ofLine: line) + Double(segment)
         + min(max((position - top) / lineHeight, 0), 1)

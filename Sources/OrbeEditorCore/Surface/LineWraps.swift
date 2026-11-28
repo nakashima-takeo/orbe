@@ -34,13 +34,13 @@ public struct WrappedLine: Equatable, Sendable {
   }
 }
 
-/// 行ごとの折り返し——行ごとの段の始まりと続きの段の字下げを、要約つきの木に載せたもの（行と段の索引。何の幅で計算したかは
-/// 持たない）。木の要素は、折り返した行 1 つか、1 段の行が続く範囲 1 つ（何行続いても要素 1 つにまとめるので、コードの
-/// 文書では木は小さいまま）。値として写せて、別のスレッドから読める。行と段の行き来は木の深さに比例する。木
-/// （`SummaryTree`）と同じモジュールに置く——木の操作が要素の型に特殊化される（他のモジュールから使うと、特殊化されない
-/// 汎用の経路で走り、探索と置き換えが数倍遅い）。
+/// 行ごとの折り返し——行ごとの段の始まりと続きの段の字下げと、行の高さ（行高を 1 とする。段の数以上）を、要約つきの木に
+/// 載せたもの（行と高さの索引。何の幅で計算したかは持たない）。木の要素は、折り返した行 1 つか、1 段の行が続く範囲 1 つ
+/// （何行続いても要素 1 つにまとめるので、コードの文書では木は小さいまま）。値として写せて、別のスレッドから読める。行と
+/// 高さの行き来は木の深さに比例する。木（`SummaryTree`）と同じモジュールに置く——木の操作が要素の型に特殊化される（他の
+/// モジュールから使うと、特殊化されない汎用の経路で走り、探索と置き換えが数倍遅い）。
 public struct LineWraps: Sendable {
-  /// 木の要素の中身——折り返した行 1 つか、1 段の行が続く数。
+  /// 木の要素の中身——折り返した行 1 つ（高さは段の数）か、1 段で高さ 1 の行が続く数。
   enum Kind: Sendable {
     case wrapped(WrappedLine)
     case plain(Int)
@@ -54,21 +54,21 @@ public struct LineWraps: Sendable {
     init(_ kind: Kind) {
       self.kind = kind
       switch kind {
-      case .wrapped(let line): summary = Summary(lines: 1, segments: line.segments)
-      case .plain(let count): summary = Summary(lines: count, segments: count)
+      case .wrapped(let line): summary = Summary(lines: 1, height: line.segments)
+      case .plain(let count): summary = Summary(lines: count, height: count)
       }
     }
   }
 
-  /// 要素の要約——文書の行の数と段の数。
+  /// 要素の要約——文書の行の数と、高さの合計。
   struct Summary: TreeSummary {
     var lines: Int
-    var segments: Int
+    var height: Int
 
-    static let zero = Summary(lines: 0, segments: 0)
+    static let zero = Summary(lines: 0, height: 0)
 
     static func + (lhs: Summary, rhs: Summary) -> Summary {
-      Summary(lines: lhs.lines + rhs.lines, segments: lhs.segments + rhs.segments)
+      Summary(lines: lhs.lines + rhs.lines, height: lhs.height + rhs.height)
     }
   }
 
@@ -79,17 +79,25 @@ public struct LineWraps: Sendable {
     tree = SummaryTree(Self.elements(lines))
   }
 
-  /// 行の数と、段の合計。
+  /// 行の数と、高さの合計。
   public var lineCount: Int { tree.summary.lines }
-  public var segmentCount: Int { tree.summary.segments }
+  public var height: Int { tree.summary.height }
 
-  /// 行 `line` より上の段の数。行の数より後ろの行は、1 行を 1 段として数え足す（負の行はそのまま）。
-  public func segments(before line: Int) -> Int {
+  /// 行 `line` より上の行の高さの合計。行の数より後ろの行は、1 行を高さ 1 として数え足す（負の行はそのまま）。
+  public func height(before line: Int) -> Int {
     guard line > 0 else { return line }
-    guard line < lineCount else { return segmentCount + line - lineCount }
+    guard line < lineCount else { return height + line - lineCount }
     let (index, before) = tree.locate(line, by: \.lines)
-    if case .plain = tree[index].kind { return before.segments + line - before.lines }
-    return before.segments
+    if case .plain = tree[index].kind { return before.height + line - before.lines }
+    return before.height
+  }
+
+  /// 行 `line` の高さ（行の外なら 1）。
+  public func height(ofLine line: Int) -> Int {
+    guard line >= 0, line < lineCount else { return 1 }
+    let (index, _) = tree.locate(line, by: \.lines)
+    if case .plain = tree[index].kind { return 1 }
+    return tree[index].summary.height
   }
 
   /// 行 `line` の折り返し（1 段の行と、行の外なら nil）。
@@ -100,15 +108,15 @@ public struct LineWraps: Sendable {
     return nil
   }
 
-  /// 上から `segment` 番目の段（0 始まり）の行と、その行の中の段。段の合計より後ろは、1 段を 1 行として数え足した
-  /// 行の段 0（負の段は、その数の行の段 0）。
-  public func line(atSegment segment: Int) -> (line: Int, segment: Int) {
-    guard segment >= 0 else { return (segment, 0) }
-    guard segment < segmentCount else { return (lineCount + segment - segmentCount, 0) }
-    let (index, before) = tree.locate(segment, by: \.segments)
+  /// 上から高さ `unit`（0 始まり）の所にある行と、その行の上端からの高さ。高さの合計より後ろは、高さ 1 を 1 行として
+  /// 数え足した行の頭（負の高さは、その数の行の頭）。
+  public func line(atHeight unit: Int) -> (line: Int, offset: Int) {
+    guard unit >= 0 else { return (unit, 0) }
+    guard unit < height else { return (lineCount + unit - height, 0) }
+    let (index, before) = tree.locate(unit, by: \.height)
     switch tree[index].kind {
-    case .plain: return (before.lines + segment - before.segments, 0)
-    case .wrapped: return (before.lines, segment - before.segments)
+    case .plain: return (before.lines + unit - before.height, 0)
+    case .wrapped: return (before.lines, unit - before.height)
     }
   }
 

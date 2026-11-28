@@ -160,7 +160,7 @@ extension RowLayout {
         group.delta == 0
         && (single
           ? old == nil
-          : wraps.segments(before: lines.upperBound) - wraps.segments(before: lines.lowerBound)
+          : wraps.height(before: lines.upperBound) - wraps.height(before: lines.lowerBound)
             == lines.count)
       if !plain { edits.append((lines, [WrappedLine?](repeating: nil, count: count))) }
     }
