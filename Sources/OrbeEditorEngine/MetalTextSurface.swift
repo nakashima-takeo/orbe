@@ -61,9 +61,10 @@ final class MetalTextSurface: TextSurface {
   var rows: RowLayout
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
-  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手（どちらも並びと一緒に置く）。
+  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、出どころから引いたもの（→ `InsertedSource`。どれも並びと一緒に置く）。
   weak var rowSource: (any SurfaceRowSource)?
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  var inserted = InsertedSource()
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
   var leadingMarkDrag: LeadingMarkDrag?
@@ -78,8 +79,7 @@ final class MetalTextSurface: TextSurface {
   let painter = ZonePainter()
   /// 入力欄の場（入力欄の id で引く）と、場に振る通し番号。
   var fields: [AnyHashable: EditingSite] = [:]
-  /// 取引の中で、どの絵の差し込みも描いていない場になりえた入力欄（作った・描き直した絵から消えた・描いていた絵の差し込みを
-  /// 外した。取引の終わりに、どの絵の差し込みも描いていなければ閉じる）。
+  /// 取引の中で、どの絵の差し込みも描いていない場になりえた入力欄（取引の終わりに、どの絵の差し込みも描いていなければ閉じる）。
   var unplacedFields: Set<AnyHashable> = []
   var nextFieldSerial = 0
   /// 主（→ `Primary`）と、絵の差し込みの文が主の間の、その文の選択。

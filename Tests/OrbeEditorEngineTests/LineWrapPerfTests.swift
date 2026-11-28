@@ -158,6 +158,8 @@ final class LineWrapPerfTests: EngineTestCase {
           }
           let median = times.dropFirst().sorted()[times.count / 2 - 1]
           let total = opened.document.text.utf8Length + old.document.text.utf8Length
+          XCTAssertEqual(
+            surface.rows.wrapping != nil, total <= limit, "前提: 合計が上限以下の diff だけ折り返す")
           print(
             "PERF-WRAP resize diff", label, shape, "bytes", total, "wraps",
             surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median), "max",

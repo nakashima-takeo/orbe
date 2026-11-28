@@ -56,30 +56,58 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
+      let keepsLines =
+        rows.source === rowSource && sourceContent?.version == inserted.content?.version
+        && holdsInsertedLines(insertions)
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
       syncZones(zoneList)
-      let lineHeight = Double(config.lineHeight)
+      if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
+      inserted.content = sourceContent
+      let wrapping = self.rows.wrapping
       self.rows.replace(
         insertions.map { insertion in
           switch insertion.content {
           case .lines(let lines):
-            RowLayout.Block(
-              line: insertion.line, height: Double(lines.count) * lineHeight,
-              content: .lines(lines))
+            RowLayout.Block(line: insertion.line, content: .lines(lines))
           case .zone(let zone):
             RowLayout.Block(
-              line: insertion.line,
-              height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)),
-              content: .zone(ObjectIdentifier(zone)))
+              line: insertion.line, content: .zone(ObjectIdentifier(zone)),
+              height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)))
           case .gap(let zone):
             RowLayout.Block(
-              line: insertion.line, height: gapHeight(ObjectIdentifier(zone)),
-              content: .gap(ObjectIdentifier(zone)))
+              line: insertion.line, content: .gap(ObjectIdentifier(zone)),
+              height: gapHeight(ObjectIdentifier(zone)))
           }
-        }, spans: rows.spans)
+        }, spans: rows.spans, wrapping: keepsLines ? wrapping : nil)
+      wrapInsertedLines(continuing: wrapping, keepsLines: keepsLines)
     }
+  }
+
+  /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
+  /// 上書きは問わない——差し込んだ行の折り返しは指す行だけで決まる）。
+  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+    let contents = rows.contents
+    var block = 0
+    var offset = 0
+    var count = 0
+    for insertion in insertions {
+      guard case .lines(let lines) = insertion.content else { continue }
+      for line in lines {
+        while block < contents.count {
+          if case .lines(let laid) = contents[block], offset < laid.count { break }
+          block += 1
+          offset = 0
+        }
+        guard block < contents.count, case .lines(let laid) = contents[block],
+          laid[offset].line == line.line
+        else { return false }
+        offset += 1
+        count += 1
+      }
+    }
+    return count == rows.insertedCount
   }
 
   /// 出どころの役割が変わった。写しを引き直して材料に置く（差し込んだ行の色は描くたびに写しから引くので、置けば描き直る）。
@@ -160,22 +188,23 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行の段か、塊の中なら差し込んだ行。絵の
-  /// 差し込みか空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
-  /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた段で引き当てる
-  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行の段は、段の頭の字を
-  /// 含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない。見えている高さが無いか、文書の先頭（位置 0）に
-  /// いれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。
+  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか
+  /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
+  /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
+  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
+  /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
+  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。
   func keepFirstVisibleLine(from before: RowLayout, lineCount: Int) {
     let (position, limits) = scrollState()
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
-    let first = before.position(atY: top, lineCount: lineCount)
-    let row = before.lineRow(of: first)
+    let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
     var now = rows.unit(ofLineRow: row)
-    if first.offset > 0, first.line < lineCount {
-      let head = before.wrap(ofLine: first.line)?.start(of: first.offset) ?? 0
-      now = rows.unit(ofLine: first.line) + Double(rows.segment(containing: head, line: first.line))
+    if row.segment > 0 {
+      let head = before.wrap(of: row)?.start(of: row.segment) ?? 0
+      let item = LineRow(line: row.line, offset: row.offset)
+      let segment = rows.wrap(of: item)?.segment(containing: head) ?? 0
+      now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }
     let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
     guard dy != 0 else { return }
@@ -197,24 +226,16 @@ extension MetalTextSurface {
   /// 位置を描いたことのない並びとの差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く。
   func settleGaps(keepingFirstVisibleLine: Bool = true) {
     guard rows.hasGaps else { return }
-    let current = rows
-    var changed = false
-    let blocks = current.contents.indices.map { index -> RowLayout.Block in
-      var height = current.heights[index]
-      if case .gap(let zone) = current.contents[index] {
-        let mirrored = gapHeight(zone)
-        if mirrored != height {
-          height = mirrored
-          changed = true
-        }
-      }
-      return RowLayout.Block(
-        line: current.boundaries[index], height: height, content: current.contents[index])
+    var changed: [Int: Double] = [:]
+    for (index, content) in rows.contents.enumerated() {
+      guard case .gap(let zone) = content else { continue }
+      let mirrored = gapHeight(zone)
+      if mirrored != rows.heights[index] { changed[index] = mirrored }
     }
-    guard changed else { return }
+    guard !changed.isEmpty else { return }
     transact {
       if keepingFirstVisibleLine { noteRowsChange() }
-      rows.replace(blocks, spans: current.spans)
+      rows.setHeights(changed)
     }
   }
 }

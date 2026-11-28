@@ -41,8 +41,9 @@ public enum LeadingMarkLine: Equatable, Sendable {
 }
 
 /// 差し込んだ行の出どころ——差し込んだ行が指す行の本文と役割の写しを持つもの（diff の古い側の版）。面は並びを置いたときと、
-/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は
-/// 並びを置いてから置き直すまで変わらない（変わるなら、新しい出どころで並びを置き直す）。
+/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は、
+/// 出どころが同じ間（同一性と写しの版が同じ間）は変わらない（変わるなら、別の出どころか、版を進めた写しで並びを置き直す）
+/// ——面は、同じ出どころの行の折り返しを覚えて使い回す。
 @MainActor
 public protocol SurfaceRowSource: AnyObject {
   var rowSourceContent: SurfaceContent { get }
@@ -82,7 +83,8 @@ public struct RowInsertion: Equatable {
   public var content: Content
 
   public enum Content: Equatable {
-    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描くが、選べず、写せず、当たらない。
+    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描く（折り返す面では、本文と同じ
+    /// 決まり・同じ幅で段に折り返す）が、選べず、写せず、当たらない。
     case lines([InsertedLine])
     /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く（→ `SurfaceZone`）。
     case zone(SurfaceZone)

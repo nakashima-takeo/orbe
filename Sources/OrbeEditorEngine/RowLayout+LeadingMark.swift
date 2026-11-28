@@ -2,7 +2,8 @@ import Foundation
 import OrbeEditorCore
 
 /// 行の頭の印を出せる行（→ `SurfacePresentation.leadingMark`）。y から印を出せる行と組を引く所・行の上端と下端・引いて
-/// 作る範囲の端を辿る所は、どれもここにある。印の行は、文書の行も差し込んだ行も、行そのもの（段ではない）で数える。
+/// 作る範囲の端を辿る所は、どれもここにある。印の行は、文書の行も差し込んだ行も、行そのもの（段ではない）で数える——
+/// 折り返した行のどの段の y も、その行。
 extension RowLayout {
   /// y にある、印を出せる行（`lineCount` 行の文書。出せない行・塊の絵の差し込みと空きの上なら nil）。
   func markSpot(atY y: Double, lineCount: Int) -> LeadingMarkSpot? {
@@ -14,8 +15,8 @@ extension RowLayout {
     case .block(let index):
       guard case .lines(let lines) = contents[index], !lines.isEmpty else { return nil }
       return spot(
-        of: .inserted(block: index, line: insertedLine(atY: y, block: index, count: lines.count)),
-        lineCount: lineCount)
+        of: .inserted(block: index, line: inserted(atY: y, block: index).line), lineCount: lineCount
+      )
     }
   }
 
@@ -36,7 +37,7 @@ extension RowLayout {
     }
   }
 
-  /// 行 `row` の上端と下端（`scale` を掛けた単位。文書の行は最後の段の下端まで、差し込んだ行は行 1 つ分）。
+  /// 行 `row` の上端と下端（`scale` を掛けた単位。どちらの行も最後の段の下端まで）。
   func extent(of row: LeadingMarkRow, scale: Double = 1) -> (top: Double, bottom: Double) {
     switch row {
     case .document(let line):
@@ -45,8 +46,10 @@ extension RowLayout {
         y(ofSegment: segments(ofLine: line), line: line, scale: scale)
       )
     case .inserted(let block, let offset):
-      let top = top(ofBlock: block, scale: scale) + Double(offset) * lineHeight * scale
-      return (top, top + lineHeight * scale)
+      let top =
+        top(ofBlock: block, scale: scale)
+        + Double(insertedSegments(before: offset, inBlock: block)) * lineHeight * scale
+      return (top, top + Double(segments(ofInserted: offset, inBlock: block)) * lineHeight * scale)
     }
   }
 
@@ -111,17 +114,9 @@ extension RowLayout {
     case .line(let line, _):
       return order(.document(line))
     case .block(let index):
-      var offset = 0
-      if case .lines(let lines) = contents[index], !lines.isEmpty {
-        offset = insertedLine(atY: y, block: index, count: lines.count)
-      }
-      return MarkOrder(line: boundaries[index], kind: 0, block: index, row: offset)
+      return MarkOrder(
+        line: boundaries[index], kind: 0, block: index, row: inserted(atY: y, block: index).line)
     }
-  }
-
-  /// 差し込んだ行 `count` 行の塊 `index` の、y にある行（塊の行に収める）。
-  private func insertedLine(atY y: Double, block index: Int, count: Int) -> Int {
-    min(max(0, Int(((y - top(ofBlock: index)) / lineHeight).rounded(.down))), count - 1)
   }
 
   /// 並びの順で隣り合う、組の同じ行のまとまり——文書の行の区間（どの行も同じ区間の中で、間に塊が無い）か、差し込んだ行

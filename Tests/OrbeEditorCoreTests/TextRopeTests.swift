@@ -116,6 +116,20 @@ final class TextRopeTests: XCTestCase {
     }
   }
 
+  /// 行の区間の UTF-8 のバイト数は、区間の行（行の終わりの改行を含む）を UTF-8 にしたバイト数と同じ——塊をまたぐ区間でも、
+  /// 行の数を越える行は本文の終わりまで（インラインの diff の折り返す字の量に、削除行の分を足すのに使う）。
+  func testUTF8LengthOfRowsCountsTheRowsWithTheirNewlines() {
+    let lines = (0..<400).map { "\($0) a é 漢字 😀" }
+    let rope = TextRope(lines.joined(separator: "\n"))
+    let bytes = { (rows: Range<Int>) in
+      rows.reduce(0) { $0 + lines[$1].utf8.count + ($1 + 1 < lines.count ? 1 : 0) }
+    }
+    for rows in [0..<1, 3..<4, 10..<250, 0..<400, 399..<400, 5..<5] {
+      XCTAssertEqual(rope.utf8Length(ofRows: rows), bytes(rows), "\(rows)")
+    }
+    XCTAssertEqual(rope.utf8Length(ofRows: 0..<9_999), rope.utf8Length, "行の数を越える行は本文の終わり")
+  }
+
   /// 置換の中身は UTF-16 の単位のまま入る——サロゲートの対の片割れも化けずに残り、戻せば元の対になる。編集の絞り込みも
   /// 片割れを単位のまま運ぶ。
   func testReplacingWithUnitsKeepsALoneSurrogate() {

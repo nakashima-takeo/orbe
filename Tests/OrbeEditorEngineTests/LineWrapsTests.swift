@@ -18,7 +18,8 @@ final class LineWrapsTests: XCTestCase {
 
   /// 行ごとの段の数 `counts` の、本文の版 0 の折り返しの状態。
   private static func wrapping(_ counts: [Int]) -> RowLayout.Wrapping {
-    RowLayout.Wrapping(width: 100, tabWidth: 28, version: 0, lines: wraps(counts))
+    RowLayout.Wrapping(
+      width: 100, tabWidth: 28, version: 0, lines: wraps(counts), inserted: LineWraps(lines: []))
   }
 
   private static func counts(_ wraps: LineWraps) -> [Int] {

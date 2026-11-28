@@ -21,7 +21,8 @@ extension SurfaceMinimapTests {
       rows.setWrapping(
         RowLayout.Wrapping(
           width: 100, tabWidth: 28, version: 0,
-          lines: LineWraps(lines: [wrapped] + Array(repeating: nil, count: 400))))
+          lines: LineWraps(lines: [wrapped] + Array(repeating: nil, count: 400)),
+          inserted: LineWraps(lines: [])))
       return rows
     }
     let drop = { (edits: [RowEdit], rows: RowLayout) -> Set<Int> in

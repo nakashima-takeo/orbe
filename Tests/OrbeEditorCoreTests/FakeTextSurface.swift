@@ -69,11 +69,13 @@ final class FakeTextSurface: TextSurface {
   func scroll(to position: RowPosition) {}
 
   func lineRow(of position: RowPosition) -> LineRow {
-    LineRow(line: position.line, offset: position.offset)
+    position.offset < 0
+      ? LineRow(line: position.line, offset: position.offset)
+      : LineRow(line: position.line, segment: position.offset)
   }
 
   func position(ofLineRow row: LineRow) -> RowPosition {
-    RowPosition(line: row.line, offset: row.offset)
+    RowPosition(line: row.line, offset: row.offset < 0 ? row.offset : row.segment)
   }
 
   func reveal(from: RowPosition, to: RowPosition, policy: TextReveal) {}

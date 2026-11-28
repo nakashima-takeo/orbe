@@ -5,10 +5,11 @@ import OrbeEditorCore
 /// 折り返す面の折り返しの状態（→ `Wrapping`）。行 ↔ y の式はここにだけあり、描画・スクロールの範囲・面のスクロール
 /// 操作・当たり・IME の矩形・ドラッグ・俯瞰がどれもこれを呼ぶ。
 ///
-/// 文書の行は 1 つ以上の段からなり（折り返さない行は 1 段）、段の高さは行高。文書の行 `r` の上端は
-/// `（r より上の段の数）× 行高 + （r より上の塊の高さの合計）`。塊は境の昇順に並び、高さの累積を持つので、行 ↔ y は
-/// 塊の数の対数（と折り返しの木の深さ）で引ける。差し込みも折り返しも無ければどの式も `行 × 行高` と同じ浮動小数の計算に
-/// なる（差し込みの無い、折り返さない面の位置と画素は変わらない）。
+/// 文書の行と差し込んだ行は 1 つ以上の段からなり（折り返さない行と、何も指さない差し込んだ行は 1 段）、段の高さは行高。
+/// 文書の行 `r` の上端は `（r より上の段の数）× 行高 + （r より上の塊の高さの合計）`。差し込んだ行の列の塊の高さは、
+/// その行の段の合計 × 行高。塊は境の昇順に並び、高さの累積を持つので、行 ↔ y は塊の数の対数（と折り返しの木の深さ）で
+/// 引ける。差し込みも折り返しも無ければどの式も `行 × 行高` と同じ浮動小数の計算になり、折り返さない面の差し込んだ行の
+/// 列の塊は `行の数 × 行高`（折り返さない面の位置と画素は変わらない）。
 ///
 /// 文書の行の区間の見え方（行の型と、2 列の面の左の列の「もう一方の番号」）も並びと一緒に持ち、差し込みの境と同じ規則で
 /// 面自身の編集に追従させる。
@@ -38,6 +39,9 @@ struct RowLayout: Sendable {
   private(set) var boundaries: [Int] = []
   private(set) var heights: [Double] = []
   private(set) var contents: [Content] = []
+  /// 塊 `i` より前の差し込んだ行の数（塊をまたいで上から数えた、塊の最初の差し込んだ行の番号）と、差し込んだ行の合計。
+  private(set) var insertedStarts: [Int] = []
+  private(set) var insertedCount = 0
   /// 塊 `i` より前の塊の高さの合計（`prefix[i]`。要素は塊の数 + 1）。
   private(set) var prefix: [Double] = [0]
   /// 絵の差し込みを持つか・相手と同じ高さの空きを持つか。
@@ -64,22 +68,33 @@ struct RowLayout: Sendable {
   /// 項目と段の境のわずかに上を境とみなす許容（行高に対する割合）。
   static let slack = 1e-9
 
-  /// 塊 1 つ——境（文書の行 `line` の前）・高さ（pt）・中身。
+  /// 塊 1 つ——境（文書の行 `line` の前）・中身・高さ（pt。絵の差し込みと空きの高さ。差し込んだ行の列の高さは、並びが
+  /// 段の合計から出すので渡さない）。
   struct Block {
     var line: Int
-    var height: Double
     var content: Content
+    var height: Double = 0
   }
 
-  /// 塊の列（境の昇順）と文書の行の区間（始まりの昇順）で並びを置き直す。
-  mutating func replace(_ blocks: [Block], spans: [LineSpan]) {
+  /// 塊の列（境の昇順）と文書の行の区間（始まりの昇順）で並びを置き直す。`wrapping` は置いた後の折り返しの状態（nil なら
+  /// 折り返さない）——折り返すなら、その差し込んだ行の木は新しい塊の列の差し込んだ行のもの。
+  mutating func replace(_ blocks: [Block], spans: [LineSpan], wrapping: Wrapping?) {
     self.spans = spans
     boundaries = blocks.map(\.line)
     heights = blocks.map(\.height)
     contents = blocks.map(\.content)
-    prefix = [0]
-    prefix.reserveCapacity(blocks.count + 1)
-    for height in heights { prefix.append(prefix[prefix.count - 1] + height) }
+    insertedStarts = []
+    insertedStarts.reserveCapacity(blocks.count)
+    var inserted = 0
+    for content in contents {
+      insertedStarts.append(inserted)
+      if case .lines(let lines) = content { inserted += lines.count }
+    }
+    insertedCount = inserted
+    precondition(
+      wrapping.map { $0.inserted.lineCount == inserted } ?? true, "差し込んだ行の木は塊の列の差し込んだ行のもの")
+    self.wrapping = wrapping
+    settleHeights()
     zoneBlocks = [:]
     for (index, content) in contents.enumerated() {
       if case .zone(let id) = content { zoneBlocks[id] = index }
@@ -199,40 +214,6 @@ struct RowLayout: Sendable {
     return low..<end
   }
 
-  // MARK: - 縦の端
-
-  /// 最後の項目の上端——縦のスクロールの端。最終行の後に塊が無ければ最終行の最後の段の上端。塊があれば、その下端から 1 行の
-  /// 高さ上（差し込んだ行なら最後の行の上端。絵の差し込みなら、その下端の 1 行が画面の最上段に来る所で、行より高い絵の
-  /// 差し込みの下側まで送れる）。
-  func lastTop(lineCount: Int) -> Double {
-    guard let index = trailingBlock(lineCount: lineCount) else {
-      return y(ofSegment: segments(ofLine: lineCount - 1) - 1, line: lineCount - 1)
-    }
-    return top(ofBlock: index) + max(0, heights[index] - lineHeight)
-  }
-
-  /// 最後の項目の上端（表示の単位。差し込みが無ければ最終行の最後の段）。
-  func lastUnit(lineCount: Int) -> Double {
-    guard let index = trailingBlock(lineCount: lineCount) else {
-      return unit(ofLine: lineCount - 1) + Double(segments(ofLine: lineCount - 1) - 1)
-    }
-    return unit(ofBlock: index) + max(0, heights[index] - lineHeight) / lineHeight
-  }
-
-  /// 最後の項目の上端 + 1（表示の単位。差し込みが無ければ行数）——スクロールバーと印の写像の入力。
-  func contentLines(lineCount: Int) -> Double { lastUnit(lineCount: lineCount) + 1 }
-
-  /// 全体の高さ（最後の項目の下端）。
-  func totalHeight(lineCount: Int) -> Double {
-    Double(segments(before: lineCount)) * lineHeight + prefix[prefix.count - 1]
-  }
-
-  /// 最終行の後の最後の塊（無ければ nil）。
-  private func trailingBlock(lineCount: Int) -> Int? {
-    guard let last = boundaries.last, last >= lineCount else { return nil }
-    return boundaries.count - 1
-  }
-
   // MARK: - 面自身の編集
 
   /// 面自身の編集の束 `edits`（どれも編集前の本文 `before` の座標で、重ならない）の後の行へ、境と区間の始まりをずらす。境 r
@@ -281,31 +262,6 @@ struct RowLayout: Sendable {
 
   // MARK: - 文書の行の見え方
 
-  /// 文書の行 `line` を含む区間の番号（最初の区間より上なら nil）。
-  func span(containing line: Int) -> Int? {
-    var low = 0
-    var high = spans.count
-    while low < high {
-      let mid = (low + high) / 2
-      if spans[mid].line <= line { low = mid + 1 } else { high = mid }
-    }
-    return low > 0 ? low - 1 : nil
-  }
-
-  /// 文書の行 `line` の行の型の番号。
-  func style(ofLine line: Int) -> Int? { span(containing: line).flatMap { spans[$0].style } }
-
-  /// 文書の行 `line` を含む区間（最初の区間より上なら nil）。
-  func lineSpan(ofLine line: Int) -> LineSpan? { span(containing: line).map { spans[$0] } }
-
-  /// 文書の行 `line` のもう一方の番号。
-  func otherNumber(ofLine line: Int) -> Int? {
-    guard let index = span(containing: line), let number = spans[index].otherNumber else {
-      return nil
-    }
-    return number + line - spans[index].line
-  }
-
   /// 2 列の面の左の列に描く番号の最も大きいもの（`lineCount` 行の文書。無ければ 0）。
   func otherNumberMax(lineCount: Int) -> Int {
     guard let last = spans.last, let number = last.otherNumber, lineCount > last.line else {
@@ -329,21 +285,53 @@ struct RowLayout: Sendable {
   }
 }
 
-/// 折り返しの状態を置く・面自身の編集に追従させる（→ `RowLayout.shift`）。
+/// 折り返しの状態を置く・面自身の編集に追従させる（→ `RowLayout.shift`）・絵の差し込みと空きの高さを置き直す。
 extension RowLayout {
-  /// 折り返しの状態——何に対して計算したか（折り返しの幅とタブの刻み（pt）と本文の写しの版）と、文書の行ごとの折り返し。
-  /// 何に対して計算したかは、この値だけが持つ。
+  /// 折り返しの状態——何に対して計算したか（折り返しの幅とタブの刻み（pt）と本文の写しの版）と、文書の行ごとの折り返しと、
+  /// 差し込んだ行ごとの折り返し（塊をまたいで上から数えた番号で引く。何も指さない差し込んだ行は 1 段）。何に対して計算
+  /// したかは、この値だけが持つ。本文と差し込んだ行の片方だけが折り返す並びは無い。
   struct Wrapping: Sendable {
     let width: Double
     let tabWidth: Double
     var version: Int
     var lines: LineWraps
+    var inserted: LineWraps
   }
 
-  /// 折り返しの状態を置く（nil なら折り返さない）。
+  /// 折り返しの状態を置く（nil なら折り返さない。折り返すなら、差し込んだ行の木は今の塊の列の差し込んだ行のもの）。
   mutating func setWrapping(_ wrapping: Wrapping?) {
+    precondition(
+      wrapping.map { $0.inserted.lineCount == insertedCount } ?? true,
+      "差し込んだ行の木は塊の列の差し込んだ行のもの")
     self.wrapping = wrapping
+    settleHeights()
     version += 1
+  }
+
+  /// 絵の差し込みと空きの塊の高さを置き直す（塊の番号 → 高さ。差し込んだ行の列と折り返しは引き継ぐ）。
+  mutating func setHeights(_ changed: [Int: Double]) {
+    guard !changed.isEmpty else { return }
+    for (index, height) in changed {
+      if case .lines = contents[index] { preconditionFailure("差し込んだ行の列の高さは段の合計で決まる") }
+      heights[index] = height
+    }
+    settlePrefix()
+    version += 1
+  }
+
+  /// 差し込んだ行の列の塊の高さを、段の合計 × 行高（折り返さなければ行の数 × 行高）にし、高さの累積を出し直す。
+  private mutating func settleHeights() {
+    for index in contents.indices {
+      guard case .lines(let lines) = contents[index] else { continue }
+      heights[index] = Double(segments(inBlock: index, lines: lines.count)) * lineHeight
+    }
+    settlePrefix()
+  }
+
+  private mutating func settlePrefix() {
+    prefix = [0]
+    prefix.reserveCapacity(heights.count + 1)
+    for height in heights { prefix.append(prefix[prefix.count - 1] + height) }
   }
 
   /// 編集 `changes`（編集前の本文 `before` の座標。昇順）が掛かる行を 1 段の行に置き換え、折り返しを待つ行として返す。同じ

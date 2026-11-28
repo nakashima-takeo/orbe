@@ -1,0 +1,122 @@
+import AppKit
+import OrbeEditorCore
+import XCTest
+
+@testable import OrbeEditorEngine
+
+/// 折り返す面の差し込んだ行（インラインの diff の削除行）——本文と同じ決まり・同じ幅で段に折り返し、行の地は全部の段に、
+/// 番号と記号は 1 段目にだけ出る。折り返すかは、本文と差し込んだ行が指す出どころの行の合計で決まり、本文と差し込んだ行は
+/// いつも揃って折り返すか、揃って折り返さない。壊れると、長い削除行の右が隠れる・削除行の下の行が重なる・削除行の続きの段に
+/// 番号が重なる・窓の幅を変えると削除行の途中を読んでいた位置が飛ぶ・大きな diff で本文だけが折り返す。
+@MainActor
+final class SurfaceInsertedWrapTests: EngineTestCase {
+  private let size = CGSize(width: 420, height: 300)
+  private let red = NSColor(srgbRed: 0.5, green: 0, blue: 0, alpha: 1)
+  private let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+
+  /// インラインの diff の構成（折り返す）——番号 2 列・記号の列 18・型 0（地・記号）。
+  private var inline: SurfacePresentation {
+    SurfacePresentation(
+      showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
+      lineStyles: [LineStyle(background: red, sign: "+", signColor: blue)], wraps: true)
+  }
+
+  /// 語が並ぶ長い行。
+  private func long(_ tag: String, words: Int = 40) -> String {
+    (0..<words).map { "\(tag)\($0)" }.joined(separator: " ")
+  }
+
+  /// 本文 `body` を開き、行 `line` の前に出どころの行 `removed`（型 0）の差し込みを置いた面。
+  private func opened(
+    _ body: String, removed: [String], at line: Int = 1
+  ) throws -> Opened {
+    let opened = try open(body, name: "a.txt", size: size)
+    _ = host(opened, size: size)
+    let source = InsertedText()
+    let lines = source.lines(removed, style: 0)
+    opened.surface.setPresentation(
+      inline,
+      rows: SurfaceRows(
+        insertions: [RowInsertion(line: line, content: .lines(lines + [InsertedLine(style: 0)]))],
+        source: source))
+    _ = opened.surface.snapshot()
+    return opened
+  }
+
+  /// 削除行は、本文の行と同じ決まり・同じ幅で段に分かれ（同じ中身なら同じ段の始まりと字下げ）、塊の高さは段の合計。何も
+  /// 指さない差し込んだ行は 1 段。面は横の範囲を持たない。
+  func testRemovedLinesWrapLikeTheBody() throws {
+    let line = "  " + long("w")
+    let opened = try opened("\(line)\nshort\n", removed: [line])
+    let rows = opened.surface.rows
+    let body = try XCTUnwrap(rows.wrap(ofLine: 0), "前提: 本文の行は折り返す")
+    let removed = try XCTUnwrap(rows.wrap(ofInserted: 0, inBlock: 0), "削除行も折り返す")
+    XCTAssertEqual(removed, body, "同じ中身の行は同じ段")
+    XCTAssertGreaterThan(removed.indent, 0, "続きの段は行頭の空白の幅だけ字下げ")
+    XCTAssertEqual(rows.segments(ofInserted: 1, inBlock: 0), 1, "詰め物は 1 段")
+    XCTAssertEqual(
+      rows.heights[0], Double(removed.segments + 1) * Double(opened.surface.config.lineHeight))
+    XCTAssertEqual(opened.surface.scrollState().limits.maximum.x, 0, "横の範囲を持たない")
+    XCTAssertNotNil(opened.surface.drawn.rows.wrap(ofInserted: 0, inBlock: 0), "描画スレッドにも届く")
+  }
+
+  /// 折り返すかは、本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計で決まる。合計が上限を超える並びを置けば、
+  /// 本文も差し込んだ行も折り返さず、合計が上限以下の並びに置き直せば、どちらも折り返す。
+  func testTheLimitCountsTheBodyAndTheRemovedLines() throws {
+    let line = long("w")
+    let huge = String(repeating: "x", count: MetalTextSurface.wrapLimit)
+    let opened = try opened("\(line)\nshort\n", removed: [huge, line])
+    let surface = opened.surface
+    XCTAssertNil(surface.rows.wrapping, "本文と削除行の合計が上限を超える")
+    let source = InsertedText()
+    let lines = source.lines([huge, line], style: 0)
+    surface.setRows(
+      SurfaceRows(
+        insertions: [RowInsertion(line: 1, content: .lines([lines[1]]))], source: source))
+    XCTAssertNotNil(surface.rows.wrap(ofLine: 0), "指す行が上限以下なら本文も折り返す")
+    XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "削除行も折り返す")
+  }
+
+  /// 差し込んだ行の折り返しは、出どころの行ごとに覚え、指さなくなった行の分も持ち続ける。幅が変われば捨てて組み直す。
+  func testRemovedLineWrapsAreRememberedPerSourceLine() throws {
+    let line = long("w")
+    let opened = try open("\(line)\nshort\n", name: "a.txt", size: size)
+    _ = host(opened, size: size)
+    let surface = opened.surface
+    let source = InsertedText()
+    let lines = source.lines([line, long("v"), long("u")], style: 0)
+    let rows = { (picked: [InsertedLine]) in
+      SurfaceRows(insertions: [RowInsertion(line: 1, content: .lines(picked))], source: source)
+    }
+    surface.setPresentation(inline, rows: rows([lines[0], lines[1]]))
+    surface.setRows(rows([lines[2]]))
+    XCTAssertEqual(surface.inserted.wraps.map { Set($0.lines.keys) }, [0, 1, 2])
+    XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0))
+    surface.viewStateDidChange(
+      size: CGSize(width: 360, height: size.height), scale: 2, visible: false)
+    XCTAssertEqual(surface.inserted.wraps.map { Set($0.lines.keys) }, [2], "幅が変われば組み直す")
+  }
+
+  /// 窓の幅を変えると、削除行の途中の段を先頭に読んでいても、その段の頭の字が先頭に見える段に残る。
+  func testResizingKeepsTheFirstVisibleCharacterOfARemovedLine() throws {
+    let body = (0..<30).map { "line \($0)" }.joined(separator: "\n")
+    let removed = (0..<6).map { long("r\($0)x", words: 60) }
+    let opened = try opened(body, removed: removed, at: 20)
+    let surface = opened.surface
+    let rows = surface.rows
+    let target = LineRow(line: 20, offset: -5, segment: 2)
+    surface.scroll(to: rows.position(ofLineRow: target))
+    _ = surface.snapshot()
+    let top = surface.lineRow(of: surface.viewport.top)
+    XCTAssertEqual(top, target, "前提: 削除行の 3 段目が先頭")
+    let head = try XCTUnwrap(rows.wrap(of: top)).start(of: top.segment)
+    surface.viewStateDidChange(
+      size: CGSize(width: 340, height: size.height), scale: 2, visible: false)
+    _ = surface.snapshot()
+    let now = surface.lineRow(of: surface.viewport.top)
+    XCTAssertEqual([now.line, now.offset], [top.line, top.offset], "同じ削除行")
+    XCTAssertEqual(
+      surface.rows.wrap(of: now)?.segment(containing: head), now.segment, "読んでいた字の段が先頭")
+    XCTAssertGreaterThan(now.segment, top.segment, "前提: 狭くなって段が増えた")
+  }
+}

@@ -26,10 +26,15 @@ extension TextRope {
       var utf8 = 0
       for (position, unit) in units.enumerated() {
         if unit == 0x0A { newlines.append(UInt16(position)) }
-        utf8 += unit < 0x80 ? 1 : unit < 0x800 || UTF16.isSurrogate(unit) ? 2 : 3
+        utf8 += Self.utf8Width(unit)
       }
       self.newlines = newlines
       summary = Summary(utf16: units.count, utf8: utf8, newlines: newlines.count)
+    }
+
+    /// UTF-16 の単位 1 つを UTF-8 にしたときのバイト数（サロゲートは片割れごとに 2 バイト）。
+    static func utf8Width(_ unit: UInt16) -> Int {
+      unit < 0x80 ? 1 : unit < 0x800 || UTF16.isSurrogate(unit) ? 2 : 3
     }
 
     /// 塊の中で `local` より前にある `\n` の数。

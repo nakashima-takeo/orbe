@@ -161,26 +161,18 @@ extension MetalTextSurface {
     }
   }
 
-  /// 載せる側が描いた絵の高さで並びを組み直す（見えている先頭の行は確定で保つ）。
+  /// 載せる側が描いた絵の高さで並びの高さを置き直す（差し込んだ行の列と折り返しは引き継ぎ、見えている先頭の行は確定で保つ）。
   private func applyZoneHeights() {
     zoneHeightsChanged = false
-    let current = rows
-    var changed = false
-    let blocks = current.contents.indices.map { index -> RowLayout.Block in
-      let content = current.contents[index]
-      var height = current.heights[index]
-      if case .zone(let id) = content, let entry = zones[id] {
-        let zoneHeight = Double(max(0, entry.picture.height))
-        if zoneHeight != height {
-          height = zoneHeight
-          changed = true
-        }
-      }
-      return RowLayout.Block(line: current.boundaries[index], height: height, content: content)
+    var changed: [Int: Double] = [:]
+    for (index, content) in rows.contents.enumerated() {
+      guard case .zone(let id) = content, let entry = zones[id] else { continue }
+      let height = Double(max(0, entry.picture.height))
+      if height != rows.heights[index] { changed[index] = height }
     }
-    guard changed else { return }
+    guard !changed.isEmpty else { return }
     noteRowsChange()
-    rows.replace(blocks, spans: current.spans)
+    rows.setHeights(changed)
   }
 
   /// 取引の中で並びが変わる（取引の前の並びを、見えている先頭の行を保つ起点として覚える）。
