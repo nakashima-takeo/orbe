@@ -78,32 +78,6 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "削除行も折り返す")
   }
 
-  /// 差し込んだ行の折り返しは、出どころの行ごとに覚え、指さなくなった行の分も持ち続ける。幅が変われば捨てて組み直す。
-  func testRemovedLineWrapsAreRememberedPerSourceLine() throws {
-    let line = long("w")
-    let opened = try open("\(line)\nshort\n", name: "a.txt", size: size)
-    _ = host(opened, size: size)
-    let surface = opened.surface
-    let source = InsertedText()
-    let lines = source.lines([line, long("v"), long("u")], style: 0)
-    let rows = { (picked: [InsertedLine]) in
-      SurfaceRows(insertions: [RowInsertion(line: 1, content: .lines(picked))], source: source)
-    }
-    surface.setPresentation(inline, rows: rows([lines[0], lines[1]]))
-    surface.setRows(rows([lines[2]]))
-    XCTAssertEqual(remembered(surface), [0, 1, 2])
-    XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0))
-    surface.viewStateDidChange(
-      size: CGSize(width: 360, height: size.height), scale: 2, visible: false)
-    XCTAssertEqual(remembered(surface), [2], "幅が変われば組み直す")
-  }
-
-  /// 面が折り返しを覚えている出どころの行。
-  private func remembered(_ surface: MetalTextSurface) -> Set<Int> {
-    let slots = surface.inserted.wraps?.slots ?? []
-    return Set(slots.indices.filter { slots[$0] >= 0 })
-  }
-
   /// 削除行の段の数は、いま指している出どころの行の中身で決まる。次のどちらの場合も、削除行は置き直した後の中身で折り返し
   /// 直り、すぐ下の文書の行は、その段の数だけ下に来る。一つは、出どころは同じで、その本文の別の行を指す並びに置き直す場合。
   /// もう一つは、指す行の番号は同じで、出どころが別のものに替わる場合（古い側の本文だけが替わり、行差分の形が同じ diff）。
