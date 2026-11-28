@@ -271,7 +271,7 @@ final class MouseSelection: NSObject {
       autoscroll(.above(surface.config.topInset - point.y))
     } else if point.y > view.bounds.height {
       autoscroll(.below(point.y - view.bounds.height))
-    } else if point.x < column || point.x > area.maxX, surface.rows.wraps == nil {
+    } else if point.x < column || point.x > area.maxX, surface.rows.wrapping == nil {
       let lineEnd = point.x > area.maxX
       guard site?.isBody == true else {
         stopAutoscroll()

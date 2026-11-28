@@ -183,7 +183,7 @@ extension FrameBuilder {
     let ranges = mapped.ranges.count == lines.count ? mapped.ranges : nil
     return lines.indices.map { index in
       let span = lines[index]
-      guard rows.wraps != nil else {
+      guard rows.wrapping != nil else {
         return CGFloat(
           rows.unit(ofLine: span.lowerBound))..<CGFloat(
             rows.unit(ofLine: span.upperBound) + 1)

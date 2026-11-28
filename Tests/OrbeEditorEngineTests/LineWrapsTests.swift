@@ -13,8 +13,12 @@ final class LineWrapsTests: XCTestCase {
 
   /// 行ごとの段の数 `counts` の折り返し。
   private static func wraps(_ counts: [Int]) -> LineWraps {
-    LineWraps(
-      width: 100, tabWidth: 28, version: 0, lines: counts.map { $0 > 1 ? wrapped($0) : nil })
+    LineWraps(lines: counts.map { $0 > 1 ? wrapped($0) : nil })
+  }
+
+  /// 行ごとの段の数 `counts` の、本文の版 0 の折り返しの状態。
+  private static func wrapping(_ counts: [Int]) -> RowLayout.Wrapping {
+    RowLayout.Wrapping(width: 100, tabWidth: 28, version: 0, lines: wraps(counts))
   }
 
   private static func counts(_ wraps: LineWraps) -> [Int] {
@@ -82,7 +86,7 @@ final class LineWrapsTests: XCTestCase {
   /// 折り返した行の段は表示の単位の 1 段で、行の上端・段の上端・y にある段・位置が段の単位になる。
   func testRowLayoutCountsSegments() {
     var rows = RowLayout(lineHeight: 10)
-    rows.setWraps(Self.wraps([1, 3, 1]))
+    rows.setWrapping(Self.wrapping([1, 3, 1]))
     XCTAssertEqual(rows.y(ofLine: 2), 40)
     XCTAssertEqual(rows.y(ofSegment: 2, line: 1), 30)
     XCTAssertEqual(rows.item(atY: 25), .line(1, segment: 1))
@@ -97,24 +101,24 @@ final class LineWrapsTests: XCTestCase {
   func testShiftUnwrapsTheEditedLines() throws {
     let before = TextRope("a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nc")
     var rows = RowLayout(lineHeight: 10)
-    rows.setWraps(Self.wraps([1, 3, 1]))
+    rows.setWrapping(Self.wrapping([1, 3, 1]))
     let version = rows.version
     let unwrapped = try XCTUnwrap(
       rows.shift(
         [TextEdit(range: NSRange(location: 1, length: 0), replacement: "\nx")], in: before))
     XCTAssertEqual(unwrapped.lines, [0..<2])
-    XCTAssertEqual(rows.wraps?.lineCount, 4)
+    XCTAssertEqual(rows.wrapping?.lines.lineCount, 4)
     rows.rewrap(unwrapped, version: 1) { lines, _ in lines.map { $0 == 1 ? Self.wrapped(2) : nil } }
     XCTAssertEqual((0..<4).map(rows.segments(ofLine:)), [1, 2, 3, 1])
     XCTAssertNotEqual(rows.version, version)
-    XCTAssertEqual(rows.wraps?.version, 1, "折り返しは計算した本文の版を持つ")
+    XCTAssertEqual(rows.wrapping?.version, 1, "折り返しは計算した本文の版を持つ")
   }
 
   /// 折り返していた行が、行の数を変えない編集で 1 段に戻れば、その行の折り返しは外れ、版が進む。
   func testAWrappedLineThatAnEditFitsOnOneSegmentLosesItsWrap() throws {
     let before = TextRope("a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nc")
     var rows = RowLayout(lineHeight: 10)
-    rows.setWraps(Self.wraps([1, 3, 1]))
+    rows.setWrapping(Self.wrapping([1, 3, 1]))
     let version = rows.version
     let unwrapped = try XCTUnwrap(
       rows.shift([TextEdit(range: NSRange(location: 3, length: 20), replacement: "")], in: before))

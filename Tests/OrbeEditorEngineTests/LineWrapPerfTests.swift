@@ -97,7 +97,7 @@ final class LineWrapPerfTests: EngineTestCase {
         let text = Self.prefix(source, bytes: bytes)
         let opened = try open(text, name: "a.txt", size: CGSize(width: 1200, height: 800))
         let surface = opened.surface
-        XCTAssertEqual(surface.rows.wraps != nil, bytes <= limit, "前提: 上限までの文書だけ折り返す")
+        XCTAssertEqual(surface.rows.wrapping != nil, bytes <= limit, "前提: 上限までの文書だけ折り返す")
         var times: [Double] = []
         for step in 0..<11 {
           let width = CGFloat(1200 - (step % 2) * 40)
@@ -109,7 +109,7 @@ final class LineWrapPerfTests: EngineTestCase {
         let median = times.dropFirst().sorted()[times.count / 2 - 1]
         print(
           "PERF-WRAP resize", label, "bytes", text.utf8.count, "units", text.utf16.count,
-          "wraps", surface.rows.wraps != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
+          "wraps", surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
           String(format: "%.2f", times.dropFirst().max() ?? 0))
         XCTAssertLessThanOrEqual(
           median, label == "format-characters" ? 33 : 16,
@@ -158,7 +158,7 @@ final class LineWrapPerfTests: EngineTestCase {
           let total = opened.document.text.utf8Length + old.document.text.utf8Length
           print(
             "PERF-WRAP resize diff", label, shape, "bytes", total, "wraps",
-            surface.rows.wraps != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
+            surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
             String(format: "%.2f", times.dropFirst().max() ?? 0))
           XCTAssertLessThanOrEqual(
             median, 16, "\(label) \(shape) \(bytes) バイト: 幅を変えた 1 回の main の仕事")

@@ -68,7 +68,7 @@ extension FrameBuilder {
     overlays.draw(item.overlay, item.laid, rowTop: top, line.pen)
     drawHighlights(item, source.material.highlights, rowTop: top, window: visible.offsets, line)
     let width = drawText(item.laid, at: (item.head, top), visible, roles: &roles, line)
-    if c.g.rows.wraps == nil { longestLine = max(longestLine, width) }
+    if c.g.rows.wrapping == nil { longestLine = max(longestLine, width) }
   }
 
   /// 行の上書き——引いている範囲（`range`）の、組 `group` を持つ行なら引いている範囲の上書き、そうでなければ行の上書き

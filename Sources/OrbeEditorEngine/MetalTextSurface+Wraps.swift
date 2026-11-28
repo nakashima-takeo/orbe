@@ -44,29 +44,29 @@ extension MetalTextSurface {
     let text = content.text
     let tabWidth = Double(config.tabWidth(columns: indentation.unit))
     guard wraps(text), let width = wrapWidth(lineCount: text.lineCount) else {
-      guard rows.wraps != nil else { return nil }
+      guard rows.wrapping != nil else { return nil }
       let before = rows
-      rows.setWraps(nil)
+      rows.setWrapping(nil)
       return before
     }
-    if let current = rows.wraps, current.width == width, current.tabWidth == tabWidth,
-      current.lineCount == text.lineCount, current.version == content.version
+    if let current = rows.wrapping, current.width == width, current.tabWidth == tabWidth,
+      current.lines.lineCount == text.lineCount, current.version == content.version
     {
       return nil
     }
     let before = rows
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
-    rows.setWraps(
-      LineWraps(
+    rows.setWrapping(
+      RowLayout.Wrapping(
         width: width, tabWidth: tabWidth, version: content.version,
-        lines: LineWrap.wrap(rows: 0..<text.lineCount, in: text, metrics)))
+        lines: LineWraps(lines: LineWrap.wrap(rows: 0..<text.lineCount, in: text, metrics))))
     return before
   }
 
   /// 面自身の編集の束を当てた後の写し `content` で、折り返しを待つ行 `unwrapped`（`RowLayout.shift` が返したもの）を
   /// 折り返し直す。
   func rewrapEdited(_ content: SurfaceContent, _ unwrapped: RowLayout.Unwrapped) {
-    guard let width = rows.wraps?.width, let tabWidth = rows.wraps?.tabWidth else { return }
+    guard let width = rows.wrapping?.width, let tabWidth = rows.wrapping?.tabWidth else { return }
     let text = content.text
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
     rows.rewrap(unwrapped, version: content.version) {

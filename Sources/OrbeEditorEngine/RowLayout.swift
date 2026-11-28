@@ -2,7 +2,7 @@ import Foundation
 import OrbeEditorCore
 
 /// 面の縦の並び——文書の行と、行の境ごとの差し込みの塊（差し込んだ行の列か、絵の差し込みか、相手と同じ高さの空き）と、
-/// 折り返す面の行ごとの折り返し（`LineWraps`）。行 ↔ y の式はここにだけあり、描画・スクロールの範囲・面のスクロール
+/// 折り返す面の折り返しの状態（→ `Wrapping`）。行 ↔ y の式はここにだけあり、描画・スクロールの範囲・面のスクロール
 /// 操作・当たり・IME の矩形・ドラッグ・俯瞰がどれもこれを呼ぶ。
 ///
 /// 文書の行は 1 つ以上の段からなり（折り返さない行は 1 段）、段の高さは行高。文書の行 `r` の上端は
@@ -52,8 +52,8 @@ struct RowLayout: Sendable {
   /// 差し込んだ行が指す出どころの行の番号と、最後の区間より前の区間の行のもう一方の番号の、最も大きいもの（無ければ 0）。最後の区間は
   /// 行数で決まるので、問われたときに足す（→ `otherNumberMax`）。
   private var settledNumberMax = 0
-  /// 行ごとの折り返し（折り返さない面は nil）。
-  private(set) var wraps: LineWraps?
+  /// 折り返しの状態（折り返さない面は nil）。
+  private(set) var wrapping: Wrapping?
   /// 作り変えるたびに進む（並びから作るキャッシュの鍵）。
   private(set) var version = 0
 
@@ -110,13 +110,13 @@ struct RowLayout: Sendable {
   func blocks(above line: Int) -> Int { Self.count(boundaries, atOrBelow: line) }
 
   /// 文書の行 `line` より上の段の数（折り返しが無ければ行の数）。
-  func segments(before line: Int) -> Int { wraps?.segments(before: line) ?? line }
+  func segments(before line: Int) -> Int { wrapping?.lines.segments(before: line) ?? line }
 
   /// 文書の行 `line` の段の数。
-  func segments(ofLine line: Int) -> Int { wraps?.wrap(ofLine: line)?.segments ?? 1 }
+  func segments(ofLine line: Int) -> Int { wrapping?.lines.wrap(ofLine: line)?.segments ?? 1 }
 
   /// 文書の行 `line` の折り返し（1 段の行なら nil）。
-  func wrap(ofLine line: Int) -> WrappedLine? { wraps?.wrap(ofLine: line) }
+  func wrap(ofLine line: Int) -> WrappedLine? { wrapping?.lines.wrap(ofLine: line) }
 
   /// 文書の行 `line` の上端。
   func y(ofLine line: Int, scale: Double = 1) -> Double {
@@ -158,7 +158,7 @@ struct RowLayout: Sendable {
       return .block(low - 1)
     }
     let segment = Int(((y - prefix[low] * scale) / (lineHeight * scale)).rounded(.down))
-    guard let wraps else { return .line(segment, segment: 0) }
+    guard let wraps = wrapping?.lines else { return .line(segment, segment: 0) }
     let found = wraps.line(atSegment: segment)
     return .line(found.line, segment: found.segment)
   }
@@ -244,7 +244,9 @@ struct RowLayout: Sendable {
   /// 折り返す面では、編集が掛かる行の折り返しを 1 段の行に置き換え、その行（編集の後の行）を折り返しを待つ行として返す——
   /// 束を当てた後の本文で `rewrap` に渡して計算し直す。折り返さない面では nil。
   mutating func shift(_ edits: [TextEdit], in before: TextRope) -> Unwrapped? {
-    guard !boundaries.isEmpty || !spans.isEmpty || wraps != nil, !edits.isEmpty else { return nil }
+    guard !boundaries.isEmpty || !spans.isEmpty || wrapping != nil, !edits.isEmpty else {
+      return nil
+    }
     let sorted = edits.sorted { $0.range.location < $1.range.location }
     // 編集の始まりと終わりの行を、本文を前から 1 度辿って引く（複数カーソルの打鍵で、編集ごとに木を引かない）。
     let ends = before.rows(
@@ -260,7 +262,7 @@ struct RowLayout: Sendable {
         start: edit.range.location, end: NSMaxRange(edit.range), rows: rows,
         delta: edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } - (rows.count - 1))
     }
-    let unwrapped = wraps != nil ? unwrap(changes, in: before) : nil
+    let unwrapped = wrapping != nil ? unwrap(changes, in: before) : nil
     guard !boundaries.isEmpty || !spans.isEmpty else { return unwrapped }
     let shift = LineShift(changes: changes, before: before)
     var moved = shift.apply(to: &boundaries)
@@ -327,11 +329,20 @@ struct RowLayout: Sendable {
   }
 }
 
-/// 行ごとの折り返しを置く・面自身の編集に追従させる（→ `RowLayout.shift`）。
+/// 折り返しの状態を置く・面自身の編集に追従させる（→ `RowLayout.shift`）。
 extension RowLayout {
-  /// 行ごとの折り返しを置く（nil なら折り返さない）。
-  mutating func setWraps(_ wraps: LineWraps?) {
-    self.wraps = wraps
+  /// 折り返しの状態——何に対して計算したか（折り返しの幅とタブの刻み（pt）と本文の写しの版）と、文書の行ごとの折り返し。
+  /// 何に対して計算したかは、この値だけが持つ。
+  struct Wrapping: Sendable {
+    let width: Double
+    let tabWidth: Double
+    var version: Int
+    var lines: LineWraps
+  }
+
+  /// 折り返しの状態を置く（nil なら折り返さない）。
+  mutating func setWrapping(_ wrapping: Wrapping?) {
+    self.wrapping = wrapping
     version += 1
   }
 
@@ -340,15 +351,15 @@ extension RowLayout {
   /// 食い違う折り返しは捨てて nil を返す（取引の確定で全部を計算し直す）。木は持ち場で書き換える——手元に写しを持つと、
   /// 木の経路を写し直す。
   private mutating func unwrap(_ changes: [LineChange], in before: TextRope) -> Unwrapped? {
-    guard let lineCount = wraps?.lineCount else { return nil }
+    guard let lineCount = wrapping?.lines.lineCount else { return nil }
     guard lineCount == before.lineCount else {
-      setWraps(nil)
+      setWrapping(nil)
       return nil
     }
     var unwrapped = Unwrapped()
     var edits: [(lines: Range<Int>, with: [WrappedLine?])] = []
     planUnwrap(changes, in: before, into: &unwrapped, &edits)
-    wraps?.replace(edits)
+    wrapping?.lines.replace(edits)
     unwrapped.changed = !edits.isEmpty
     return unwrapped
   }
@@ -359,14 +370,14 @@ extension RowLayout {
   mutating func rewrap(
     _ unwrapped: Unwrapped, version: Int, _ wrap: (Range<Int>, LineWrap.Resume?) -> [WrappedLine?]
   ) {
-    guard wraps != nil else { return }
+    guard wrapping != nil else { return }
     var edits: [(lines: Range<Int>, with: [WrappedLine?])] = []
     for (range, resume) in zip(unwrapped.lines, unwrapped.resumes) {
       let lines = wrap(range, resume)
       if lines.contains(where: { $0 != nil }) { edits.append((range, lines)) }
     }
-    wraps?.replace(edits)
-    wraps?.version = version
+    wrapping?.lines.replace(edits)
+    wrapping?.version = version
     if unwrapped.changed || !edits.isEmpty { self.version += 1 }
   }
 }

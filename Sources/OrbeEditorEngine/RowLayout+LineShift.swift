@@ -142,7 +142,7 @@ extension RowLayout {
     _ changes: [LineChange], in before: TextRope, into unwrapped: inout Unwrapped,
     _ edits: inout [(lines: Range<Int>, with: [WrappedLine?])]
   ) {
-    guard let wraps else { return }
+    guard let wraps = wrapping?.lines else { return }
     var shifted = 0
     for group in LineGroup.of(changes) {
       let lines = group.rows.lowerBound..<(group.rows.upperBound + 1)

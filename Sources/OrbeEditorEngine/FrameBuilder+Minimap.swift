@@ -76,7 +76,7 @@ extension FrameBuilder {
     cells.beginFrame(
       MinimapCells.Key(
         columns: columns, heads: max(columns, limit) + 2, tabSize: c.tabColumns,
-        wrapWidth: rows.wraps?.width, cell: Double(c.config.cell)))
+        wrapWidth: rows.wrapping?.width, cell: Double(c.config.cell)))
     minimap.uniforms = MinimapUniforms(
       origin: SIMD2(Float(x) + Float(MinimapLine.gutter) * factor, 0),
       cell: SIMD2(Float(scale) * factor, Float(2 * scale) * factor),
@@ -282,7 +282,7 @@ private struct MinimapRows {
 
   /// ミニマップの段 `row` の頭の、今の本文のオフセット。
   static func start(ofRow row: Int, text: TextRope, layout: RowLayout) -> Int {
-    guard let wraps = layout.wraps else { return text.lineStart(row) }
+    guard let wraps = layout.wrapping?.lines else { return text.lineStart(row) }
     let found = wraps.line(atSegment: row)
     return text.lineStart(found.line)
       + (layout.wrap(ofLine: found.line)?.start(of: found.segment) ?? 0)

@@ -34,9 +34,9 @@ public struct WrappedLine: Equatable, Sendable {
   }
 }
 
-/// 行ごとの折り返し——文書の行ごとの段の始まりと続きの段の字下げを、要約つきの木に載せたもの。木の要素は、折り返した行 1 つか、
-/// 1 段の行が続く範囲 1 つ（何行続いても要素 1 つにまとめるので、コードの文書では木は小さいまま）。値として写せて、別の
-/// スレッドから読める。行と段の行き来は木の深さに比例する。木（`SummaryTree`）と同じモジュールに置く——木の操作が要素の
+/// 行ごとの折り返し——行ごとの段の始まりと続きの段の字下げを、要約つきの木に載せたもの（行と段の索引。何の幅で計算したかは
+/// 持たない）。木の要素は、折り返した行 1 つか、1 段の行が続く範囲 1 つ（何行続いても要素 1 つにまとめるので、コードの文書では
+/// 木は小さいまま）。値として写せて、別のスレッドから読める。行と段の行き来は木の深さに比例する。木（`SummaryTree`）と同じモジュールに置く——木の操作が要素の
 /// 型に特殊化される（他のモジュールから使うと、特殊化されない汎用の経路で走り、探索と置き換えが数倍遅い）。
 public struct LineWraps: Sendable {
   /// 木の要素の中身——折り返した行 1 つか、1 段の行が続く数。
@@ -71,26 +71,18 @@ public struct LineWraps: Sendable {
     }
   }
 
-  /// 計算に使った折り返しの幅とタブの刻み（pt）。
-  public let width: Double
-  public let tabWidth: Double
-  /// 計算に使った本文の写しの版。
-  public var version: Int
   private(set) var tree: SummaryTree<Element>
 
-  /// 本文の写しの版 `version` の、行ごとの折り返し `lines`（1 段の行は nil）から組む。
-  public init(width: Double, tabWidth: Double, version: Int, lines: [WrappedLine?]) {
-    self.width = width
-    self.tabWidth = tabWidth
-    self.version = version
+  /// 行ごとの折り返し `lines`（1 段の行は nil）から組む。
+  public init(lines: [WrappedLine?]) {
     tree = SummaryTree(Self.elements(lines))
   }
 
-  /// 文書の行の数と、段の合計。
+  /// 行の数と、段の合計。
   public var lineCount: Int { tree.summary.lines }
   public var segmentCount: Int { tree.summary.segments }
 
-  /// 文書の行 `line` より上の段の数。行の数より後ろの行は、1 行を 1 段として数え足す（負の行はそのまま）。
+  /// 行 `line` より上の段の数。行の数より後ろの行は、1 行を 1 段として数え足す（負の行はそのまま）。
   public func segments(before line: Int) -> Int {
     guard line > 0 else { return line }
     guard line < lineCount else { return segmentCount + line - lineCount }
@@ -99,7 +91,7 @@ public struct LineWraps: Sendable {
     return before.segments
   }
 
-  /// 文書の行 `line` の折り返し（1 段の行と、文書の行の外なら nil）。
+  /// 行 `line` の折り返し（1 段の行と、行の外なら nil）。
   public func wrap(ofLine line: Int) -> WrappedLine? {
     guard line >= 0, line < lineCount else { return nil }
     let (index, _) = tree.locate(line, by: \.lines)
@@ -107,7 +99,7 @@ public struct LineWraps: Sendable {
     return nil
   }
 
-  /// 上から `segment` 番目の段（0 始まり）の文書の行と、その行の中の段。段の合計より後ろは、1 段を 1 行として数え足した
+  /// 上から `segment` 番目の段（0 始まり）の行と、その行の中の段。段の合計より後ろは、1 段を 1 行として数え足した
   /// 行の段 0（負の段は、その数の行の段 0）。
   public func line(atSegment segment: Int) -> (line: Int, segment: Int) {
     guard segment >= 0 else { return (segment, 0) }
@@ -119,7 +111,7 @@ public struct LineWraps: Sendable {
     }
   }
 
-  /// 文書の行の区間 `lines` を、行ごとの折り返し `replacement`（1 段の行は nil）に置き換える（行の数が変わってよい）。前後に
+  /// 行の区間 `lines` を、行ごとの折り返し `replacement`（1 段の行は nil）に置き換える（行の数が変わってよい）。前後に
   /// 続く 1 段の行の要素は、置き換えた要素と 1 つにまとめる——打鍵のたびに、1 段の行の続きが細かく割れていかない。
   public mutating func replace(_ lines: Range<Int>, with replacement: [WrappedLine?]) {
     precondition(lines.lowerBound >= 0 && lines.upperBound <= lineCount, "行の区間が木の外")
@@ -138,7 +130,7 @@ public struct LineWraps: Sendable {
     tree.replaceSubrange(first..<end, with: builder.elements)
   }
 
-  /// 置き換えの列 `edits`（文書の行の区間は今の木の行で、昇順で重ならない）をまとめて当てる。区間の数が要素の数に比べて
+  /// 置き換えの列 `edits`（行の区間は今の木の行で、昇順で重ならない）をまとめて当てる。区間の数が要素の数に比べて
   /// 多ければ（複数カーソルの打鍵）、要素を前から 1 度だけ読んで木を組み直す——区間ごとの置き換えは、1 区間ごとに木の
   /// 経路を写す。区間が少なければ、区間ごとに置き換える（組み直しは要素の数に比例する）。
   public mutating func replace(_ edits: [(lines: Range<Int>, with: [WrappedLine?])]) {

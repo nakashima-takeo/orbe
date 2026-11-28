@@ -18,10 +18,10 @@ extension SurfaceMinimapTests {
       var rows = RowLayout(lineHeight: 18)
       let starts = (1..<firstLineSegments).map { Int32($0 * 10) }
       let wrapped = WrappedLine(starts: starts, indent: 0, ends: starts)
-      rows.setWraps(
-        LineWraps(
-          width: 100, tabWidth: 28, version: 0, lines: [wrapped] + Array(repeating: nil, count: 400)
-        ))
+      rows.setWrapping(
+        RowLayout.Wrapping(
+          width: 100, tabWidth: 28, version: 0,
+          lines: LineWraps(lines: [wrapped] + Array(repeating: nil, count: 400))))
       return rows
     }
     let drop = { (edits: [RowEdit], rows: RowLayout) -> Set<Int> in
