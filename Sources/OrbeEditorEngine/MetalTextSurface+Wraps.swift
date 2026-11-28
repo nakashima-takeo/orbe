@@ -126,8 +126,9 @@ extension MetalTextSurface {
     return result
   }
 
-  /// `insertedWraps` の、行の数に比例する仕事（覚えを引く・覚えに無い続く行をまとめて `wrap` で計算して覚える・木を組む）。
-  /// 行ごとの仕事を閉包に渡さない——main の閉包は呼ぶたびに実行の文脈を確かめるので、行の数だけ呼ぶと重い。
+  /// `insertedWraps` の、行の数に比例する仕事（覚えを引く・覚えに無い、続く行をまとめて `wrap` で計算して覚える・木を
+  /// 組む）。行ごとの仕事を閉包に渡さない——main に隔離された閉包は、呼ぶたびに main で呼ばれたかを確かめる（動的な
+  /// 隔離の確かめ）ので、行の数だけ呼ぶと重い。
   private nonisolated static func insertedWraps(
     _ contents: [RowLayout.Content], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
   ) -> LineWraps {

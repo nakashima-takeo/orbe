@@ -16,14 +16,15 @@ extension TextRope {
 
   struct Chunk: TreeElement {
     let units: ContiguousArray<UInt16>
-    /// 塊の中の `\n` の位置（昇順）と、その前を UTF-8 にしたときのバイト数（同じ順）。行とオフセット・UTF-8 の位置の
-    /// 変換で塊を読み直さない。
+    /// 塊の中の `\n` の位置（UTF-16 の単位で数えた位置。昇順）と、塊の頭からその `\n` の手前までを UTF-8 にしたときの
+    /// バイト数（同じ順）。行とオフセットの変換と、行と UTF-8 の位置の変換で、塊を読み直さない。
     let newlines: ContiguousArray<UInt16>
     let newlinesUTF8: ContiguousArray<UInt16>
     let summary: Summary
 
     init(_ units: ContiguousArray<UInt16>) {
-      // UTF-8 の位置は、単位 1 つが 3 バイト以下なので塊の上限（`chunkCapacity`）の 3 倍以下で、UInt16 に収まる。
+      // UTF-16 の単位 1 つは UTF-8 で 3 バイト以下なので、UTF-8 の位置は塊の上限（`chunkCapacity`）の 3 倍以下で、
+      // UInt16 に収まる。
       precondition(units.count <= TextRope.chunkCapacity, "塊は chunkCapacity 単位以下")
       self.units = units
       var newlines = ContiguousArray<UInt16>()
