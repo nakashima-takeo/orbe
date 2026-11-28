@@ -39,6 +39,34 @@ extension EditorDiffTests {
     XCTAssertNil(try engine(diff.newSurface).rows.wrapping, "並列は折り返さない")
   }
 
+  /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面には触れない（見え方を戻すと、見えない面が全部の
+  /// 行を折り返し直す）。その文書を Files で見せたときに、コードの見え方になる。
+  func testMovingToAnotherDiffLeavesTheHiddenDocumentsSurfaceAlone() throws {
+    for name in ["a.txt", "b.txt"] {
+      try repo.write(name, longLines(6).joined(separator: "\n") + "\n")
+    }
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
+    for name in ["a.txt", "b.txt"] {
+      try repo.write(name, (["changed"] + longLines(6)).joined(separator: "\n") + "\n")
+    }
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let first = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    waitRows(first, "前提: 並びが届く") { $0.style(ofLine: 0) == DiffStyle.added }
+    let surface = try engine(document.surface)
+    surface.flush()
+    let version = surface.rows.version
+    let second = try tab.group.editor.openDiff(id("b.txt", .workingTree))
+    XCTAssertTrue(tab.group.view.editor.diff === second, "前提: 本体は次のファイルの diff")
+    XCTAssertNil(first.presented)
+    XCTAssertEqual(surface.rows.version, version, "見せなくなった面の並びと折り返しに触れない")
+    XCTAssertEqual(document.hunkLimit, LineDiff.gutter, "行差分の上限はガターの上限に戻る")
+    tab.group.editor.show(document)
+    XCTAssertEqual(surface.presentation, .code)
+    XCTAssertTrue(surface.rows.isEmpty)
+  }
+
   /// インラインのステージ済み diff で、折り返した削除行や文脈の行の途中の段を読んでいる間に index が変わって面が作り
   /// 直されても、同じ HEAD の行の同じ段が上端に残る。
   func testAStagedDiffKeepsTheSegmentBeingReadInsideAWrappedLine() throws {

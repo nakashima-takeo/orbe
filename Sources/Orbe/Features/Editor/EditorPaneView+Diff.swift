@@ -42,7 +42,7 @@ extension EditorPaneView {
     }
   }
 
-  /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面はコードの見え方に戻る）。
+  /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面の見え方は、次に見せる側が載せる）。
   func hideDiff(_ diff: EditorDiff) {
     diff.onPresentationChange = nil
     diff.comments?.endReveal()

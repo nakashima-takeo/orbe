@@ -112,14 +112,14 @@ final class EditorDiff {
     return document?.surface ?? newRevisionSurface
   }
 
-  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書をコードの見え方に戻し、今の文書の
+  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書のハンクを追うのをやめ、今の文書の
   /// ハンクを追う（見せていれば）。面が替わるので古い側の面も閉じ、pane に置き直させる。新しい側で並びを置けるように
   /// なるまで、中身は「読み込み中」（本体に何も出さない。開くときと同じ）——文書が無くなって版の本文に替わるときも同じ。
   private func documentDidSwitch(from previous: EditorDocument?) {
     dropOldSurface()
     surfacesChanged = true
     content = .loading
-    if presented != nil, let previous { restoreCode(previous) }
+    if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     document.onHunksChange = { [weak self] in self?.sourcesDidChange() }
     document.hunkLimit = Self.hunkLimit
@@ -181,25 +181,25 @@ final class EditorDiff {
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ（スクロールの共有が外れる）、文書の面にコードの見え方を戻し、文書のハンクを
-  /// 追うのをやめる（次に見せるときに今の版で作り直す）。
+  /// 見せるのをやめる——古い側の面を閉じ（スクロールの共有が外れる）、文書のハンクを追うのをやめる（次に見せるときに
+  /// 今の版で作り直す）。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
     stale = true
     dropOldSurface()
-    if let document { restoreCode(document) }
+    if let document { release(document) }
   }
 
-  /// 文書の面をコードの見え方に戻し、文書のハンクを追うのをやめる。
-  private func restoreCode(_ document: EditorDocument) {
+  /// 文書のハンクを追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は戻さない——
+  /// 次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
+  private func release(_ document: EditorDocument) {
     document.onHunksChange = nil
-    SurfaceLook.code.apply(to: document.surface, document: document)
+    document.hunkLimit = LineDiff.gutter
   }
 
   /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。新しい
-  /// 側の面とスクロールを共にするのを、先にやめる（残る面に次の見え方を載せる前に、対の高さと折り返すかを自分だけのものに
-  /// 戻す）。
+  /// 側の面とスクロールを共にするのを、先にやめる（残る面の対の高さと折り返すかを、次の見え方を載せる前に戻す）。
   private func dropOldSurface() {
     oldSurface?.stopSharingScroll()
     old?.detach()
