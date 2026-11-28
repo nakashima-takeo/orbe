@@ -8,7 +8,8 @@ import XCTest
 
 /// diff を開いたときの位置——最初の変更区間を削除行まで含めて見せ、開いた時点に追いついた並びで 1 回だけ送る。壊れると、
 /// 削除だけの変更の削除行が画面の外に切れる・変更の無い diff が後から跳ぶ・エージェントが書いた直後の diff が変更へ
-/// 送られない・最初の変更へ送る前の画面で色を待ってしまい、送った先が無色で出る。
+/// 送られない・最初の変更へ送る前の画面で色を待ってしまい、送った先が無色で出る・変更のすぐ上の長い行が画面を埋めて、
+/// 開いたときに最初の変更が見えない。
 extension EditorDiffTests {
   /// 最初の変更区間が削除だけなら、上の文脈の行から削除行の終わりまでを見せる——中ほどの区間は収まれば中央に置いて
   /// 最後の削除行まで見え、末尾の区間も削除行まで見える。インラインでも並列（右の詰め物）でも同じ。
@@ -41,6 +42,28 @@ extension EditorDiffTests {
         tab.group.editor.closeDiff(on: .changes)
       }
     }
+  }
+
+  /// 最初の変更区間の上の文脈の行が、見えている高さより高く折り返していても、開いたときに変更区間（削除行と追加の行）が
+  /// 画面に入る——見せる範囲は、文脈の行の最後の段から始まる。
+  func testAFirstChangeBelowATallWrappedContextLineOpensInView() throws {
+    let tall = (0..<900).map { "w\($0)" }.joined(separator: " ")
+    try repo.write("tall.txt", "\(tall)\nold\nend\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "tall"]).isSuccess)
+    try repo.write("tall.txt", "\(tall)\nnew\nend\n")
+    let (tab, _) = tab()
+    let diff = try tab.group.editor.openDiff(id("tall.txt", .workingTree))
+    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
+    let surface = try engine(diff.newSurface)
+    surface.flush()
+    let (first, visible) = surface.viewportLines
+    let rows = surface.rows
+    XCTAssertGreaterThan(
+      Double(rows.segments(ofLine: 0)), Double(visible), "前提: 上の文脈の行は見えている高さより高い")
+    XCTAssertEqual(removedLines(rows), [1], "前提: 行 1 の前に削除行")
+    XCTAssertGreaterThanOrEqual(rows.unit(ofBlock: 0), Double(first), "削除行の上端が見える")
+    XCTAssertLessThanOrEqual(rows.unit(ofLine: 1) + 1, Double(first + visible), "追加の行の下端まで見える")
   }
 
   /// 変更の無い状態で開いた diff は、後から変更が現れても見えている位置が動かない（開いている文書と共有する面も動かない）。
