@@ -321,9 +321,17 @@ extension RowLayout {
 
   /// 差し込んだ行の列の塊の高さを、段の合計 × 行高（折り返さなければ行の数 × 行高）にし、高さの累積を出し直す。
   private mutating func settleHeights() {
+    var segmentsBefore = 0
     for index in contents.indices {
       guard case .lines(let lines) = contents[index] else { continue }
-      heights[index] = Double(segments(inBlock: index, lines: lines.count)) * lineHeight
+      guard let inserted = wrapping?.inserted else {
+        heights[index] = Double(lines.count) * lineHeight
+        continue
+      }
+      // 塊の頭の段の数は前の塊の終わりの段の数と同じなので、木は塊ごとに 1 度だけ引く。
+      let end = inserted.segments(before: insertedStarts[index] + lines.count)
+      heights[index] = Double(end - segmentsBefore) * lineHeight
+      segmentsBefore = end
     }
     settlePrefix()
   }

@@ -90,11 +90,17 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     }
     surface.setPresentation(inline, rows: rows([lines[0], lines[1]]))
     surface.setRows(rows([lines[2]]))
-    XCTAssertEqual(surface.inserted.wraps.map { Set($0.lines.keys) }, [0, 1, 2])
+    XCTAssertEqual(remembered(surface), [0, 1, 2])
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0))
     surface.viewStateDidChange(
       size: CGSize(width: 360, height: size.height), scale: 2, visible: false)
-    XCTAssertEqual(surface.inserted.wraps.map { Set($0.lines.keys) }, [2], "幅が変われば組み直す")
+    XCTAssertEqual(remembered(surface), [2], "幅が変われば組み直す")
+  }
+
+  /// 面が折り返しを覚えている出どころの行。
+  private func remembered(_ surface: MetalTextSurface) -> Set<Int> {
+    let slots = surface.inserted.wraps?.slots ?? []
+    return Set(slots.indices.filter { slots[$0] >= 0 })
   }
 
   /// 窓の幅を変えると、削除行の途中の段を先頭に読んでいても、その段の頭の字が先頭に見える段に残る。
