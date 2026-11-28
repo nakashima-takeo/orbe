@@ -11,6 +11,15 @@ public func makeMetalTextSurface(
   return MetalTextSurface(style: style, omittedLabel: omittedLabel)
 }
 
+/// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は、どれも `body` の
+/// 終わりに 1 回だけ、まとめて確定する（入れ子なら、一番外側の終わり）。表示の構成と並びを置く・面の枠を置く・スクロールを
+/// 共にする、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と見えている範囲は、確定の
+/// 前の値——並びから位置を計算して置く仕事は、確定の後に行う `then` に渡す（入れ子なら、一番外側の確定の後）。
+@MainActor
+public func transactMetalTextSurfaces(_ body: () -> Void, then: (() -> Void)? = nil) {
+  SurfaceTransactions.perform(body, then: then)
+}
+
 /// Metal の装置を取り、描画スレッドを起こし、シェーダをコンパイルする——どれも裏で行い、呼び手を待たせない（何度呼んで
 /// もよい。装置が無ければ何もしない）。最初の面を出すときにこれらの待ち（合わせて数十 ms）を見せないよう、面が要りそうに
 /// なった時点で呼ぶ。済む前に面が要れば、面を作る・描くのは済んでから。

@@ -175,4 +175,14 @@ final class ScrollCore: Sendable {
     joined.syncLimits()
     state = OSAllocatedUnfairLock(initialState: joined)
   }
+
+  /// 共にしていた状態 `shared` から、面 `member` だけの状態を作る——物理は引き継ぎ、範囲はその面の寄与だけにする。
+  init(splitting shared: ScrollState, member: Int) {
+    var own = shared
+    own.members = [shared.members[member]]
+    own.seals = []
+    own.syncLimits()
+    own.moved()
+    state = OSAllocatedUnfairLock(initialState: own)
+  }
 }

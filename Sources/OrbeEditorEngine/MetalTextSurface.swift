@@ -57,8 +57,10 @@ final class MetalTextSurface: TextSurface {
   var pending = Pending()
   /// 押された強調の地（同じ列の押し直しを書かない）。
   private var highlights = Highlights()
-  /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）。
+  /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）と、材料への書き込みに積んだ並びの版
+  /// （まだ積んでいなければ nil）。
   var rows: RowLayout
+  var writtenRows: Int?
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
   /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、出どころから引いたもの（→ `InsertedSource`。どれも並びと一緒に置く）。
@@ -131,8 +133,6 @@ final class MetalTextSurface: TextSurface {
         config: config, notify: notify)
     }
     appearanceDidChange()
-    let rows = rows
-    write { $0.rows = rows }
   }
 
   isolated deinit {
@@ -320,26 +320,6 @@ final class MetalTextSurface: TextSurface {
     RenderThread.shared.perform { renderer in
       for id in ids { renderer.wake(id) }
     }
-  }
-
-  /// スクロールの状態を `other` と共にする。位置はこの面のものを引き継ぎ、先に結んだ面はこの面だけになる。
-  func shareScroll(with other: any TextSurface) {
-    guard let other = other as? MetalTextSurface, other !== self else {
-      preconditionFailure("スクロールを共にできるのは、同じエンジンの別の面だけ")
-    }
-    precondition(partner == nil && other.partner == nil, "いまスクロールを共にしていない面どうしで結ぶ")
-    flush()
-    other.flush()
-    scroll.share(with: other.scroll)
-    partner = other
-    other.partner = self
-    leadsScroll = true
-    other.leadsScroll = false
-    settleGaps()
-    other.settleGaps(keepingFirstVisibleLine: false)
-    wake()
-    refreshViewport()
-    other.refreshViewport()
   }
 
   // MARK: - 焦点と撮影
