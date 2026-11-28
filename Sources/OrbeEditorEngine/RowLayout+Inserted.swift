@@ -34,9 +34,14 @@ extension RowLayout {
     let raw = ((y - top(ofBlock: block, scale: scale)) / (lineHeight * scale) + Self.slack)
       .rounded(.down)
     let local = min(max(0, Int(raw)), total - 1)
-    guard let inserted = wrapping?.inserted else { return (local, 0) }
+    return inserted(atSegment: local, block: block)
+  }
+
+  /// 差し込んだ行の列の塊 `block` の、上から `segment` 番目の段の行と、その中の段。
+  func inserted(atSegment segment: Int, block: Int) -> (line: Int, segment: Int) {
+    guard let inserted = wrapping?.inserted else { return (segment, 0) }
     let start = insertedStarts[block]
-    let found = inserted.line(atSegment: inserted.segments(before: start) + local)
+    let found = inserted.line(atSegment: inserted.segments(before: start) + segment)
     return (found.line - start, found.segment)
   }
 }

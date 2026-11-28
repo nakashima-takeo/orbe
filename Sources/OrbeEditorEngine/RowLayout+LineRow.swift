@@ -98,14 +98,6 @@ extension RowLayout {
     return nil
   }
 
-  /// 差し込んだ行の列の塊 `block` の、上から `segment` 番目の段の行と、その中の段。
-  private func inserted(atSegment segment: Int, block: Int) -> (line: Int, segment: Int) {
-    guard let inserted = wrapping?.inserted else { return (segment, 0) }
-    let start = insertedStarts[block]
-    let found = inserted.line(atSegment: inserted.segments(before: start) + segment)
-    return (found.line - start, found.segment)
-  }
-
   /// 塊 `range` の差し込んだ行の数。
   private func insertedLines(in range: Range<Int>) -> Int {
     range.reduce(0) { count, index in
