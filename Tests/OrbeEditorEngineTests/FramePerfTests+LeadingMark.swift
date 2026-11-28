@@ -57,9 +57,10 @@ extension FramePerfTests {
     XCTAssertEqual(recorder.lines.count, 1, "前提: 印を押して引き、離した")
     XCTAssertGreaterThan(surface.scrollPosition.y, before, "前提: 引いている間に自動スクロールした")
     let scrolled = totals(surface)
-    report("1MB pr mark drag", "drag", scrolled)
+    let label = wraps ? "1MB wrapped pr mark drag" : "1MB pr mark drag"
+    report(label, "drag", scrolled)
     print(
-      "PERF-FRAMES 1MB pr mark drag main CPU p50", Self.ms(Self.quantile(cpu, 0.5)), "p99",
+      "PERF-FRAMES", label, "main CPU p50", Self.ms(Self.quantile(cpu, 0.5)), "p99",
       Self.ms(Self.quantile(cpu, 0.99)), "/ events", cpu.count)
     XCTAssertLessThanOrEqual(Self.quantile(cpu, 0.99), 1, "引く 1 回の main の仕事")
   }

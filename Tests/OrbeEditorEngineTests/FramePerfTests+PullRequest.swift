@@ -52,8 +52,8 @@ extension FramePerfTests {
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     _ = try measure(
-      label: "1MB pr inline", text: Self.swiftSource(bytes: 1_000_000), wraps: wraps,
-      pointer: Self.pointerSpot
+      label: wraps ? "1MB wrapped pr inline" : "1MB pr inline",
+      text: Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot
     ) { opened in
       opened.surface.setPresentation(
         Self.pullRequestPresentation(columns: 2, wraps: wraps),
@@ -135,12 +135,13 @@ extension FramePerfTests {
     reset(surface)
     let moves = movePointer(surface, window, through: points)
     waitUntilIdle(surface)
-    report("1MB pr pointer", "moves", totals(surface))
+    let label = wraps ? "1MB wrapped pr pointer" : "1MB pr pointer"
+    report(label, "moves", totals(surface))
     let changed = moves.filter(\.changed).map(\.cpu).sorted()
     let same = moves.filter { !$0.changed }.map(\.cpu).sorted()
     let all = moves.map(\.cpu).sorted()
     print(
-      "PERF-FRAMES 1MB pr pointer move main CPU p50", Self.ms(Self.quantile(all, 0.5)), "p99",
+      "PERF-FRAMES", label, "move main CPU p50", Self.ms(Self.quantile(all, 0.5)), "p99",
       Self.ms(Self.quantile(all, 0.99)), "/ row changed", changed.count, "p50",
       Self.ms(Self.quantile(changed, 0.5)), "p99", Self.ms(Self.quantile(changed, 0.99)),
       "/ same row", same.count, "p50", Self.ms(Self.quantile(same, 0.5)), "p99",
@@ -221,7 +222,7 @@ extension FramePerfTests {
     surface.focus(field)
     surface.reveal(
       NSRange(location: opened.document.text.lineStart(middle), length: 0), policy: .center)
-    gateFieldStrokes(surface, label: "zone-field 1MB pr")
+    gateFieldStrokes(surface, label: wraps ? "zone-field 1MB wrapped pr" : "zone-field 1MB pr")
     XCTAssertEqual(field.text.length, 120, "打鍵は入力欄に入る")
   }
 
