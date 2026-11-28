@@ -24,18 +24,17 @@ public struct TextRope: Sendable {
   public var utf8Length: Int { chunks.summary.utf8 }
 
   /// 行の区間 `rows`（行頭から次の区間の行頭まで。行の数を越える行は本文の終わり）を UTF-8 にしたときのバイト数（数え方は
-  /// `utf8Length` と同じ）。塊の要約を引くので、本文の大きさに依らない（区間の両端の塊を 1 つずつ読む）。
+  /// `utf8Length` と同じ）。塊の要約と、塊の中の改行の UTF-8 の位置を引くので、木の深さに比例する（塊の中を読まない）。
   public func utf8Length(ofRows rows: Range<Int>) -> Int {
-    utf8Offset(lineStart(rows.upperBound)) - utf8Offset(lineStart(rows.lowerBound))
+    utf8Start(ofRow: rows.upperBound) - utf8Start(ofRow: rows.lowerBound)
   }
 
-  /// オフセット `offset` より前を UTF-8 にしたときのバイト数。
-  private func utf8Offset(_ offset: Int) -> Int {
-    guard let (index, before) = chunk(containing: offset) else { return 0 }
-    let units = chunks[index].units
-    return units[..<min(units.count, max(0, offset - before.utf16))].reduce(before.utf8) {
-      $0 + Chunk.utf8Width($1)
-    }
+  /// 行 `row` の行頭より前を UTF-8 にしたときのバイト数（行の数を越える行は本文の全部）。
+  private func utf8Start(ofRow row: Int) -> Int {
+    guard row > 0 else { return 0 }
+    guard row < lineCount else { return utf8Length }
+    let (index, before) = chunks.locate(row - 1, by: \.newlines)
+    return before.utf8 + Int(chunks[index].newlinesUTF8[row - 1 - before.newlines]) + 1
   }
 
   /// 行の数（本文が改行で終わるときの末尾の空行を含む）。
