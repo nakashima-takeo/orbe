@@ -7,9 +7,9 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。1MB の Swift の大きな書き換え
-/// ——編集の数が diff の上限の近く・上限越え・全行——で、裏の行差分の時間（上限の値の根拠）と、並びを作って面に置く main の
-/// 仕事（diff を開く・取り直すとき）を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。結果は `PERF` で
-/// 始まる行に出す。
+/// ——編集の数が diff の上限の近く・上限越え・全行——で、裏の行差分の時間（上限の値の根拠）と、取り直した並びを作って、
+/// 並びの在る面に置き直す main の仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は
+/// `testOpeningAWorkingTreeDiff` が測る。結果は `PERF` で始まる行に出す。
 @MainActor
 final class EditorDiffPerfTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -47,11 +47,19 @@ final class EditorDiffPerfTests: OrbeTestCase {
       let source = RevisionDocument(
         text: old, name: url, registry: LanguageRegistry(queriesRoot: nil))
       surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
-      surface.setPresentation(DiffStyle.inline, rows: SurfaceRows())
+      let rows = { (hunks: [LineHunk]) -> SurfaceRows in
+        var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
+        rows.source = source
+        return rows
+      }
+      // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
+      SurfaceLook(
+        presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)),
+        hunkLimit: EditorDiff.hunkLimit
+      ).apply(to: surface, document: document)
+      surface.flush()
       started = CACurrentMediaTime()
-      var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
-      rows.source = source
-      surface.setRows(rows)
+      surface.setRows(rows(hunks))
       surface.flush()
       let place = CACurrentMediaTime() - started
       print(
@@ -348,36 +356,5 @@ extension EditorDiffPerfTests {
         "median", String(format: "%.1f", cpu.sorted()[1]), "/ wall ms (参考)",
         wall.map { String(format: "%.1f", $0) })
     }
-  }
-
-  /// 1 行がおよそ `length` 字の日本語と英数字の段落と空の行を交互に、`bytes` を超えるまで並べた本文（段落ごとに中身を変える）。
-  static func paragraphs(length: Int, bytes: Int) -> String {
-    let phrases = [
-      "テキスト面は、行ごとの折り返しを縦の並びに載せる。", "The wrap width is the text area minus one cell. ",
-      "続きの段は、行頭の空白の幅だけ字下げする。", "句読点と閉じ括弧は段の頭に来ない。",
-      "`LineWrap` は字ごとの幅を足して段を分ける。", "削除行も、本文と同じ幅で段に分ける。",
-    ]
-    var text = ""
-    var row = 0
-    while text.utf8.count < bytes {
-      var line = "\(row). "
-      var k = row
-      while line.count < length {
-        line += phrases[k % phrases.count]
-        k = (k * 31 + 7) % 1_000_003
-      }
-      text += line + "\n\n"
-      row += 1
-    }
-    return text
-  }
-
-  /// 本文 `text`（→ `paragraphs`）の段落のうち `every` 個に 1 個の、真ん中に語を足した本文。
-  static func changingParagraphs(_ text: String, every: Int) -> String {
-    text.components(separatedBy: "\n").enumerated().map { index, line in
-      guard index % 2 == 0, (index / 2) % every == 1 else { return line }
-      let middle = line.index(line.startIndex, offsetBy: line.count / 2)
-      return line[..<middle] + "（変えた所）" + line[middle...]
-    }.joined(separator: "\n")
   }
 }
