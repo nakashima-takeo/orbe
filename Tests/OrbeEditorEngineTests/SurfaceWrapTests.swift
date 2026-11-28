@@ -107,7 +107,7 @@ final class SurfaceWrapTests: EngineTestCase {
       "読んでいた字の段が先頭に見える")
   }
 
-  /// 折り返す構成と折り返さない構成（diff）を行き来しても、先頭に見えていた段を含む文書の行が、切り替えた後も先頭に見える。
+  /// 折り返す構成と折り返さない構成（並列の diff）を行き来しても、先頭に見えていた段を含む文書の行が、切り替えた後も先頭に見える。
   func testSwitchingThePresentationKeepsTheFirstVisibleLine() throws {
     let text = (0..<60).map { line in (0..<30).map { "w\(line)x\($0)" }.joined(separator: " ") }
       .joined(separator: "\n")
@@ -126,7 +126,7 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返す面に戻っても同じ行")
   }
 
-  /// 折り返さない構成（diff）の面と、上限を超える本文は折り返さない。上限をまたげば、その場で切り替わる。
+  /// 折り返さない構成（並列の diff）の面と、上限を超える本文は折り返さない。上限をまたげば、その場で切り替わる。
   func testNonWrappingPresentationsAndHugeTexts() throws {
     let opened = try opened()
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
