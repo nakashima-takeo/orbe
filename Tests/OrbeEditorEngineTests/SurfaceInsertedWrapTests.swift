@@ -62,7 +62,8 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   }
 
   /// 折り返すかは、本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計で決まる。合計が上限を超える並びを置けば、
-  /// 本文も差し込んだ行も折り返さず、合計が上限以下の並びに置き直せば、どちらも折り返す。
+  /// 本文も差し込んだ行も折り返さず、合計が上限以下の並びに置き直せば、どちらも折り返す。数えるのは指している行だけで、
+  /// 離れた 2 つの変更区間の削除行の間にある、指していない行は数えない。
   func testTheLimitCountsTheBodyAndTheRemovedLines() throws {
     let line = long("w")
     let huge = String(repeating: "x", count: MetalTextSurface.wrapLimit)
@@ -70,12 +71,16 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     let surface = opened.surface
     XCTAssertNil(surface.rows.wrapping, "本文と削除行の合計が上限を超える")
     let source = InsertedText()
-    let lines = source.lines([huge, line], style: 0)
+    let lines = source.lines([line, huge, line], style: 0)
     surface.setRows(
       SurfaceRows(
-        insertions: [RowInsertion(line: 1, content: .lines([lines[1]]))], source: source))
-    XCTAssertNotNil(surface.rows.wrap(ofLine: 0), "指す行が上限以下なら本文も折り返す")
+        insertions: [
+          RowInsertion(line: 0, content: .lines([lines[0]])),
+          RowInsertion(line: 1, content: .lines([lines[2]])),
+        ], source: source))
+    XCTAssertNotNil(surface.rows.wrap(ofLine: 0), "指す行の合計が上限以下なら本文も折り返す")
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "削除行も折り返す")
+    XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 1), "2 つ目の区間の削除行も折り返す")
   }
 
   /// 削除行の段の数は、いま指している出どころの行の中身で決まる。次のどちらの場合も、削除行は置き直した後の中身で折り返し
