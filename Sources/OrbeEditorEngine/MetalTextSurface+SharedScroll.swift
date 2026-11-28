@@ -20,14 +20,23 @@ extension MetalTextSurface {
         leadsScroll = true
         other.leadsScroll = false
         other.transaction?.adoptsPosition = true
+        transaction?.unpaired.all = true
         settleGaps()
         other.settleGaps()
       }
     }
   }
 
+  /// スクロールを共にしていた相手の面が閉じた——相手と同じ高さの空きの高さを 0 にし、項目の高さを段の数へ戻す。
+  func partnerDidClose() {
+    transact {
+      transaction?.leftPartner = true
+      settleGaps()
+    }
+  }
+
   /// スクロールを共にするのをやめる（共にしていなければ何もしない）。どちらの面も、今の位置から、自分の範囲だけで動く。
-  /// 2 面の 1 つの取引で行い、相手と同じ高さの空きは高さ 0 に移り、見えている範囲は、その確定で知らせ直す。
+  /// 2 面の 1 つの取引で行い、相手と同じ高さの空きは高さが 0 になり、見えている範囲は、その確定で知らせ直す。
   func stopSharingScroll() {
     guard let other = partner else { return }
     transact {
@@ -38,6 +47,8 @@ extension MetalTextSurface {
         other.partner = nil
         leadsScroll = false
         other.leadsScroll = false
+        transaction?.leftPartner = true
+        other.transaction?.leftPartner = true
         settleGaps()
         other.settleGaps()
       }

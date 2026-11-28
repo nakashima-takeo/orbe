@@ -35,15 +35,20 @@ public struct WrappedLine: Equatable, Sendable {
 }
 
 /// 行ごとの折り返し——行ごとの段の始まりと続きの段の字下げと、行の高さ（行高を 1 とする。段の数以上）を、要約つきの木に
-/// 載せたもの（行と高さの索引。何の幅で計算したかは持たない）。木の要素は、折り返した行 1 つか、1 段の行が続く範囲 1 つ
-/// （何行続いても要素 1 つにまとめるので、コードの文書では木は小さいまま）。値として写せて、別のスレッドから読める。行と
-/// 高さの行き来は木の深さに比例する。木（`SummaryTree`）と同じモジュールに置く——木の操作が要素の型に特殊化される（他の
-/// モジュールから使うと、特殊化されない汎用の経路で走り、探索と置き換えが数倍遅い）。
+/// 載せたもの（行と高さの索引。何の幅で計算したかは持たない）。木の要素は、1 段で高さ 1 の行が続く範囲 1 つ（何行続いても
+/// 要素 1 つにまとめるので、コードの文書では木は小さいまま）か、折り返した行 1 つか、高さが段の数を超える行 1 つ。値として
+/// 写せて、別のスレッドから読める。行と高さの行き来は木の深さに比例する。木（`SummaryTree`）と同じモジュールに置く——
+/// 木の操作が要素の型に特殊化される（他のモジュールから使うと、特殊化されない汎用の経路で走り、探索と置き換えが数倍遅い）。
+///
+/// 高さが段の数を超えるのは、`setHeights` で書いた行だけ（スクロールを共にする相手の面の、同じ順番の項目に揃える）。
+/// 折り返しを置き換えた行（`replace`）の高さは、段の数に戻る。
 public struct LineWraps: Sendable {
-  /// 木の要素の中身——折り返した行 1 つ（高さは段の数）か、1 段で高さ 1 の行が続く数。
+  /// 木の要素の中身——折り返した行 1 つ（高さは段の数）か、1 段で高さ 1 の行が続く数か、高さが段の数を超える行 1 つ
+  /// （折り返し——1 段なら nil——と高さ）。
   enum Kind: Sendable {
     case wrapped(WrappedLine)
     case plain(Int)
+    case tall(WrappedLine?, height: Int)
   }
 
   /// 木の要素。
@@ -56,6 +61,7 @@ public struct LineWraps: Sendable {
       switch kind {
       case .wrapped(let line): summary = Summary(lines: 1, height: line.segments)
       case .plain(let count): summary = Summary(lines: count, height: count)
+      case .tall(_, let height): summary = Summary(lines: 1, height: height)
       }
     }
   }
@@ -79,9 +85,10 @@ public struct LineWraps: Sendable {
     tree = SummaryTree(Self.elements(lines))
   }
 
-  /// 行の数と、高さの合計。
+  /// 行の数と、高さの合計と、木の要素の数。
   public var lineCount: Int { tree.summary.lines }
   public var height: Int { tree.summary.height }
+  public var elementCount: Int { tree.count }
 
   /// 行 `line` より上の行の高さの合計。行の数より後ろの行は、1 行を高さ 1 として数え足す（負の行はそのまま）。
   public func height(before line: Int) -> Int {
@@ -104,8 +111,11 @@ public struct LineWraps: Sendable {
   public func wrap(ofLine line: Int) -> WrappedLine? {
     guard line >= 0, line < lineCount else { return nil }
     let (index, _) = tree.locate(line, by: \.lines)
-    if case .wrapped(let wrapped) = tree[index].kind { return wrapped }
-    return nil
+    switch tree[index].kind {
+    case .wrapped(let wrapped): return wrapped
+    case .tall(let wrapped, _): return wrapped
+    case .plain: return nil
+    }
   }
 
   /// 上から高さ `unit`（0 始まり）の所にある行と、その行の上端からの高さ。高さの合計より後ろは、高さ 1 を 1 行として
@@ -116,7 +126,7 @@ public struct LineWraps: Sendable {
     let (index, before) = tree.locate(unit, by: \.height)
     switch tree[index].kind {
     case .plain: return (before.lines + unit - before.height, 0)
-    case .wrapped: return (before.lines, unit - before.height)
+    case .wrapped, .tall: return (before.lines, unit - before.height)
     }
   }
 
@@ -161,6 +171,42 @@ public struct LineWraps: Sendable {
     tree = SummaryTree(builder.elements)
   }
 
+  /// 行の高さを書く（`edits` は行の昇順で、高さは行の段の数以上）。書くのは、最初の行から最後の行までの要素を 1 度
+  /// 読んで組み直した、1 回の置き換え。
+  public mutating func setHeights(_ edits: [(line: Int, height: Int)]) {
+    guard let head = edits.first, let tail = edits.last else { return }
+    precondition(head.line >= 0 && tail.line < lineCount, "行が木の外")
+    var first = tree.locate(head.line, by: \.lines).index
+    var end = tree.locate(tail.line, by: \.lines).index + 1
+    if first > 0, isPlain(first - 1) { first -= 1 }
+    if end < tree.count, isPlain(end) { end += 1 }
+    var line = tree.prefix(upTo: first).lines
+    let last = end < tree.count ? tree.prefix(upTo: end).lines : lineCount
+    var builder = Builder()
+    var reader = Reader(tree.elements(from: first))
+    for edit in edits {
+      reader.take(edit.line - line, into: &builder)
+      builder.append(reader.line(), height: edit.height)
+      line = edit.line + 1
+    }
+    reader.take(last - line, into: &builder)
+    tree.replaceSubrange(first..<end, with: builder.elements)
+  }
+
+  /// どの行の高さも、段の数に戻す（高さが段の数を超える行が無ければ、木を変えない）。
+  public mutating func resetHeights() {
+    var elements = tree.elements(from: 0)
+    var isTall = false
+    while let element = elements.next(), !isTall {
+      if case .tall = element.kind { isTall = true }
+    }
+    guard isTall else { return }
+    var builder = Builder()
+    var reader = Reader(tree.elements(from: 0))
+    for _ in 0..<lineCount { builder.append(reader.line()) }
+    tree = SummaryTree(builder.elements)
+  }
+
   private func isPlain(_ index: Int) -> Bool {
     if case .plain = tree[index].kind { return true }
     return false
@@ -185,6 +231,15 @@ public struct LineWraps: Sendable {
       guard let line else { return plain += 1 }
       flush()
       done.append(Element(.wrapped(line)))
+    }
+
+    /// 高さ `height`（段の数以上）の行を足す。
+    mutating func append(_ line: WrappedLine?, height: Int) {
+      let segments = line?.segments ?? 1
+      precondition(height >= segments, "行の高さは段の数以上")
+      guard height > segments else { return append(line) }
+      flush()
+      done.append(Element(.tall(line, height: height)))
     }
 
     private mutating func flush() {
@@ -213,6 +268,20 @@ public struct LineWraps: Sendable {
       read(count, into: &builder, copies: true)
     }
 
+    /// 次の 1 行の折り返し（1 段の行は nil）を読む。
+    mutating func line() -> WrappedLine? {
+      if left == 0, let element = iterator.next() {
+        current = element.kind
+        left = element.summary.lines
+      }
+      left -= 1
+      switch current {
+      case .wrapped(let line): return line
+      case .tall(let line, _): return line
+      case .plain, nil: return nil
+      }
+    }
+
     /// 次の `count` 行を読み飛ばす。
     mutating func skip(_ count: Int) {
       var unused = Builder()
@@ -232,11 +301,52 @@ public struct LineWraps: Sendable {
           switch current {
           case .wrapped(let line): builder.append(line)
           case .plain: builder.append(plain: taken)
+          case .tall(let line, let height): builder.append(line, height: height)
           case nil: break
           }
         }
         left -= taken
         count -= taken
+      }
+    }
+  }
+}
+
+extension LineWraps {
+  /// 行を前から読む口——今の行から続く、同じ形の行のまとまり（1 段で高さ 1 の行の続きは、その残りの数。ほかの行は 1 行
+  /// ずつ）の、行の数・段の数・高さ。行の終わりでは行の数が 0。
+  public struct Cursor {
+    private var iterator: SummaryTree<Element>.Elements
+    public private(set) var count = 0
+    public private(set) var segments = 1
+    public private(set) var height = 1
+
+    /// 行 `line`（`0...行の数`）から読む。
+    public init(_ wraps: LineWraps, from line: Int) {
+      guard line < wraps.lineCount else {
+        iterator = wraps.tree.elements(from: wraps.tree.count)
+        return
+      }
+      let (index, before) = wraps.tree.locate(line, by: \.lines)
+      iterator = wraps.tree.elements(from: index)
+      load()
+      if count > 1 { count -= line - before.lines }
+    }
+
+    /// `lines` 行（今のまとまりの行の数以下）進む。
+    public mutating func advance(_ lines: Int) {
+      count -= lines
+      if count == 0 { load() }
+    }
+
+    private mutating func load() {
+      guard let element = iterator.next() else { return count = 0 }
+      count = element.summary.lines
+      height = count == 1 ? element.summary.height : 1
+      switch element.kind {
+      case .plain: segments = 1
+      case .wrapped(let line): segments = line.segments
+      case .tall(let line, _): segments = line?.segments ?? 1
       }
     }
   }

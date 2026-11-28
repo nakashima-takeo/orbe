@@ -85,6 +85,8 @@ struct FramePalette: Equatable, Sendable {
   var lineOverrides: [OverrideInk]
   /// 行の頭の印の線の色（構成が印を持たなければ nil）。
   var leadingMark: FrameColor?
+  /// 面が行を揃えるために作る空きの地（構成が当てる行の型の地。無ければ nil）。
+  var gap: LineFill?
 
   /// 役割 `role` の字の色（役割が無ければ本文の色）。
   func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
@@ -147,6 +149,7 @@ struct FramePalette: Equatable, Sendable {
       OverrideInk(background: line.background.map(resolve), mark: line.markColor.map(resolve))
     }
     leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
+    gap = lineStyle(presentation.gapStyle)?.background
   }
 }
 

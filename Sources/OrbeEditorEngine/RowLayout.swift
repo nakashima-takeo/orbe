@@ -188,42 +188,6 @@ struct RowLayout: Sendable {
     return .line(found.line, segment: found.offset)
   }
 
-  /// y にある文書の行。塊の上なら次の文書の行（最終行の後の塊なら行数）。範囲に収めない。
-  func line(atY y: Double, scale: Double = 1) -> Int {
-    switch item(atY: y, scale: scale) {
-    case .line(let line, _): line
-    case .block(let index): boundaries[index]
-    }
-  }
-
-  /// y の範囲 `from...to` に掛かる文書の行（行数 `lineCount` の文書。無ければ nil）。
-  func lines(from: Double, to: Double, lineCount: Int, scale: Double = 1) -> ClosedRange<Int>? {
-    let first = max(0, line(atY: from, scale: scale))
-    let last: Int
-    switch item(atY: to, scale: scale) {
-    case .line(let line, _): last = min(lineCount - 1, line)
-    case .block(let index): last = min(lineCount - 1, boundaries[index] - 1)
-    }
-    return first <= last ? first...last : nil
-  }
-
-  /// y の範囲 `from..<to` に掛かる塊の番号。
-  func blocks(from: Double, to: Double, scale: Double = 1) -> Range<Int> {
-    var low = 0
-    var high = boundaries.count
-    while low < high {
-      let mid = (low + high) / 2
-      if top(ofBlock: mid, scale: scale) + heights[mid] * scale <= from {
-        low = mid + 1
-      } else {
-        high = mid
-      }
-    }
-    var end = low
-    while end < boundaries.count, top(ofBlock: end, scale: scale) < to { end += 1 }
-    return low..<end
-  }
-
   // MARK: - 面自身の編集
 
   /// 面自身の編集の束 `edits`（どれも編集前の本文 `before` の座標で、重ならない）の後の行へ、境と区間の始まりをずらす。境 r
@@ -326,6 +290,41 @@ extension RowLayout {
       heights[index] = height
     }
     settlePrefix()
+    version += 1
+  }
+
+  /// 項目の高さ（行高を 1 とする。項目の段の数以上）を書く——文書の行 `lines` と、差し込んだ行 `inserted`（塊をまたいで
+  /// 上から数えた番号）。どちらも昇順。差し込んだ行の高さを書いた塊は、高さを出し直し、そこから下の高さの累積だけを直す。
+  mutating func setItemHeights(
+    lines: [(line: Int, height: Int)], inserted: [(line: Int, height: Int)]
+  ) {
+    guard wrapping != nil, !lines.isEmpty || !inserted.isEmpty else { return }
+    wrapping?.lines.setHeights(lines)
+    version += 1
+    guard let first = inserted.first else { return }
+    wrapping?.inserted.setHeights(inserted)
+    guard let wraps = wrapping?.inserted else { return }
+    // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
+    var block = Self.count(insertedStarts, atOrBelow: first.line) - 1
+    let start = block
+    var settled = -1
+    for edit in inserted {
+      while block + 1 < contents.count, insertedStarts[block + 1] <= edit.line { block += 1 }
+      guard block != settled, case .lines(let run) = contents[block] else { continue }
+      settled = block
+      let head = insertedStarts[block]
+      heights[block] =
+        Double(wraps.height(before: head + run.count) - wraps.height(before: head)) * lineHeight
+    }
+    for index in start..<heights.count { prefix[index + 1] = prefix[index] + heights[index] }
+  }
+
+  /// どの項目の高さも、段の数に戻す。
+  mutating func resetItemHeights() {
+    guard wrapping != nil else { return }
+    wrapping?.lines.resetHeights()
+    wrapping?.inserted.resetHeights()
+    settleHeights()
     version += 1
   }
 

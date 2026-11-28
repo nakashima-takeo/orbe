@@ -31,6 +31,10 @@ public struct SurfacePresentation: Equatable {
   public var lineOverrides: [LineOverride]
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
+  /// 面が、スクロールを共にする相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
+  /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字を持たない段）と、相手と同じ高さの空き
+  /// （`RowInsertion.Content.gap`）。塗るのは型の地だけ。
+  public var gapStyle: Int?
   /// 文書の行と差し込んだ行を本文の区画の幅で折り返すか。折り返す面は横の範囲を持たない。字の量がとても多い面は、折り返す
   /// 構成でも折り返さない（→ `TextSurface.setPresentation`）。
   public var wraps: Bool
@@ -40,7 +44,7 @@ public struct SurfacePresentation: Equatable {
     numberWidth: CGFloat? = nil,
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
-    leadingMark: LeadingMark? = nil, wraps: Bool = false
+    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, wraps: Bool = false
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -53,6 +57,7 @@ public struct SurfacePresentation: Equatable {
     self.lineStyles = lineStyles
     self.lineOverrides = lineOverrides
     self.leadingMark = leadingMark
+    self.gapStyle = gapStyle
     self.wraps = wraps
   }
 

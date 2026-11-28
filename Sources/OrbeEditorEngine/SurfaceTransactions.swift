@@ -10,8 +10,10 @@ import OrbeEditorCore
 ///   一番外側の `perform` の終わりに確定する。
 ///
 /// 確定は、決まった順で行う——絵の差し込みを今に合わせる（載せる側を呼ぶ。その中で開いた取引は、同じ確定に入る）→ 各面の
-/// 折り返しを写しと幅に揃える → 各面の位置と範囲と材料の書き込みを決める → 最後に、各面が載せる側と入力の仕組みへ知らせる。
-/// 折り返しを揃えてから知らせるまでの間は、面の外を呼ばない。知らせへの反応で開く取引は、次の確定になる。
+/// 折り返しを写しと幅に揃える（スクロールを共にする 2 面は、折り返すかが揃う）→ スクロールを共にする 2 面の、対の項目の
+/// 高さを揃える → 各面の位置と範囲と材料の書き込みを決める → 最後に、各面が載せる側と入力の仕組みへ知らせる。折り返しを
+/// 揃えてから知らせるまでの間は、面の外を呼ばない。知らせへの反応で開く取引は、次の確定になる。スクロールを共にする
+/// 相手の面は、取引の中で触れられていなくても、折り返すかか対の高さが変われば、同じ確定に入る。
 @MainActor
 enum SurfaceTransactions {
   /// `perform` の入れ子の深さ（確定が絵の差し込みを合わせている間も 1 つ深い）。
@@ -67,7 +69,14 @@ enum SurfaceTransactions {
   private static func commit(_ ready: [MetalTextSurface]) {
     committing += 1
     defer { committing -= 1 }
-    let surfaces = settleZones(ready)
+    var surfaces = settleZones(ready)
+    // 相手の面の字の量が変わって、折り返すかが変わる面を加える。
+    for surface in surfaces {
+      guard let partner = surface.partner, partner.transaction == nil, partner.wrappingIsStale
+      else { continue }
+      partner.openTransaction()
+      surfaces.append(partner)
+    }
     var closings: [Closing] = []
     for surface in ordered(surfaces) {
       guard let finished = surface.closeTransaction() else { continue }
@@ -76,21 +85,86 @@ enum SurfaceTransactions {
           surface: surface, finished: finished,
           rewrapped: surface.settleWraps(surface.currentContent)))
     }
-    let announcements = closings.map { $0.surface.settle($0.finished, rewrapped: $0.rewrapped) }
+    pair(&closings)
+    let announcements = closings.map { closing in
+      closing.surface.settle(
+        closing.finished, rewrapped: closing.rewrapped, partner: closing.partner)
+    }
     for (closing, announcement) in zip(closings, announcements) {
       if let announcement { closing.surface.announce(announcement) }
     }
   }
 
-  /// 確定する面 1 つ——閉じた取引と、折り返しを置き直したときの、置き直す前の縦の並び。
+  /// 確定する面 1 つ——閉じた取引、折り返しを置き直したときの置き直す前の縦の並び、スクロールを共にする相手の面の
+  /// 取引の前と今の縦の並び（対を揃えた後に置く）。
   private struct Closing {
     let surface: MetalTextSurface
-    let finished: Transaction
+    var finished: Transaction
     let rewrapped: RowLayout?
+
+    /// 取引の中で、見えている先頭の所を保つ起点になる並びを持つ（差し込みの高さか、全部の行の折り返しが変わった）。
+    var isAnchored: Bool { finished.anchor != nil || rewrapped != nil }
+    var partner: PartnerRows?
   }
 
-  /// 確定する面 `ready` の絵の差し込みを今に合わせ、その間に確定を待ち始めた面を加えた、確定する面の列を返す。絵を問う・
-  /// 入力欄の場を閉じる・相手の面の空きを揃える、の中で開いた取引は、同じ確定に入る。合わせた後に触れられた面は、もう
+  /// スクロールを共にする 2 面の、対の項目の高さを揃える（組ごとに 1 回）。取引の無かった相手の面は、高さが変われば、
+  /// 確定する面に加える。片方の面が、見えている先頭の所を保つ起点を持つなら、揃えて高さが変わっただけのもう片方の面も、
+  /// 揃える前の並びを起点にして保つ（前の確定で決めて、まだ出していないずらしを、同じ並びの変化の分だけ直す）。面自身の
+  /// 編集で対の高さが変わっただけの確定では、どちらの面も保たない。共にするのをやめた面は、項目の高さを段の数へ戻す。
+  private static func pair(_ closings: inout [Closing]) {
+    for index in closings.indices {
+      let surface = closings[index].surface
+      let finished = closings[index].finished
+      guard let partner = surface.partner else {
+        if finished.leftPartner, closings[index].rewrapped == nil {
+          surface.rows.resetItemHeights()
+        }
+        continue
+      }
+      let other = closings.firstIndex { $0.surface === partner }
+      // 組は、先に出てきた面の番で 1 回だけ揃える。
+      if let other, other < index { continue }
+      let before = (surface.rows, partner.rows)
+      surface.pair(
+        with: partner,
+        changes: (changes(closings[index]), other.map { changes(closings[$0]) } ?? Unpaired()))
+      closings[index].partner = PartnerRows(
+        before: other.map { origin(closings[$0], before.1) } ?? before.1, now: partner.rows)
+      let mine = PartnerRows(before: origin(closings[index], before.0), now: surface.rows)
+      let anchored = closings[index].isAnchored
+      if let other {
+        closings[other].partner = mine
+        if closings[other].isAnchored, !anchored, surface.rows.version != before.0.version {
+          closings[index].finished.anchor = before.0
+        }
+        if anchored, !closings[other].isAnchored, partner.rows.version != before.1.version {
+          closings[other].finished.anchor = before.1
+        }
+      } else if partner.rows.version != before.1.version {
+        partner.openTransaction()
+        if var finished = partner.closeTransaction() {
+          if anchored { finished.anchor = before.1 }
+          closings.append(
+            Closing(surface: partner, finished: finished, rewrapped: nil, partner: mine))
+        }
+      }
+    }
+  }
+
+  /// 確定する面の、取引の中の変化——全部の行を折り返し直したか、折り返しを外したなら、全部。
+  private static func changes(_ closing: Closing) -> Unpaired {
+    var unpaired = closing.finished.unpaired
+    if closing.rewrapped != nil { unpaired.all = true }
+    return unpaired
+  }
+
+  /// 確定する面の、取引の前の縦の並び（`paired` は、対を揃える直前の並び）。
+  private static func origin(_ closing: Closing, _ paired: RowLayout) -> RowLayout {
+    closing.finished.anchor ?? closing.rewrapped ?? paired
+  }
+
+  /// 確定する面 `ready` の絵の差し込みを今に合わせ、その間に確定を待ち始めた面を加えた、確定する面の列を返す。絵を問う処理、
+  /// 入力欄の場を閉じる処理、相手の面の空きを揃える処理のどれかの中で開いた取引は、同じ確定に入る。合わせた後に触れられた面は、もう
   /// 一度合わせる。
   private static func settleZones(_ ready: [MetalTextSurface]) -> [MetalTextSurface] {
     depth += 1

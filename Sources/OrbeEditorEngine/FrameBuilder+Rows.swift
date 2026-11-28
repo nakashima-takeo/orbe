@@ -2,10 +2,10 @@ import Foundation
 import OrbeEditorCore
 
 /// 見えている縦の並び——文書の行（行の型の地・本文・装備・選択・強調・行番号・記号・印・頭の線）と差し込んだ行（行の型の
-/// 地・出どころの行の字と空白の点・番号・記号・頭の線）と絵の差し込み（→ `FrameBuilder+Zones`）。行の上書きか、引いている
-/// 範囲の上書きのある行は、地と頭の線をその色で描く（記号は行の型のまま）。折り返した行（文書の行と差し込んだ行）では、
-/// 行の地と頭の線は行の全部の段に、行番号と記号は 1 段目にだけ出し、字・装備（・文書の行の選択と強調）は段ごとに、続きの
-/// 段は字下げの分だけ右に描く。
+/// 地・出どころの行の字と空白の点・番号・記号・頭の線）と絵の差し込み（→ `FrameBuilder+Zones`）と、面が行を揃えるために
+/// 作る空き（→ `FrameBuilder+Gaps`）。行の上書きか、引いている範囲の上書きのある行は、地と頭の線をその色で描く（記号は
+/// 行の型のまま）。折り返した行（文書の行と差し込んだ行）では、行の地は行の全部の段に、頭の線は行の高さの全部に、行番号と
+/// 記号は 1 段目にだけ出し、字・装備（・文書の行の選択と強調）は段ごとに、続きの段は字下げの分だけ右に描く。
 extension FrameBuilder {
   /// 縦の並びで見えている項目を描く。
   func drawRows(_ source: Source, _ content: SurfaceContent, cache: LineLayoutCache, _ c: Context) {
@@ -20,6 +20,7 @@ extension FrameBuilder {
       let visibleRows = rows.lines(
         from: g.scrollY, to: bottom, lineCount: content.text.lineCount, scale: g.scale)
     else { return cache.endFrame() }
+    drawBlankSegments(visibleRows, source, c)
     let baseline = (Double(c.config.baseline) * g.scale).rounded()
     let numberFont = c.fonts.id(c.config.gutterFont)
     let laid = layRows(visibleRows, source, text: content.text, cache: cache, c)
@@ -75,7 +76,7 @@ extension FrameBuilder {
 
   /// 行の上書き——引いている範囲（`range`）の、組 `group` を持つ行なら引いている範囲の上書き、そうでなければ行の上書き
   /// `override`（無ければ nil）。
-  private func lineOverride(
+  func lineOverride(
     _ override: Int?, row: LeadingMarkRow, group: Int?,
     range: (first: LeadingMarkRow, last: LeadingMarkRow)?, _ c: Context
   ) -> OverrideInk? {
@@ -138,12 +139,13 @@ extension FrameBuilder {
 
   /// 見えている塊 `blocks` のうち、差し込んだ行の行の型の地と記号と、出どころの行の字（出どころの役割の色）と空白の点と、
   /// 2 列の面の左の列の番号を置く（強調の地・選択の地・キャレット・URL の下線は無い——選べない行だから）。塊の中は、見えている
-  /// 最初の差し込んだ行から描く（消したファイルの塊は数万行になる）。
+  /// 最初の差し込んだ行から描く（消したファイルの塊は数万行になる）。相手と同じ高さの空きには、空きの地を置く。
   private func drawInsertedLines(
     _ blocks: Range<Int>, _ source: Source, cache: LineLayoutCache, _ c: Context
   ) {
     let g = c.g
     for index in blocks {
+      if case .gap = g.rows.contents[index] { drawGap(block: index, c) }
       guard case .lines(let lines) = g.rows.contents[index], !lines.isEmpty else { continue }
       let first = g.rows.inserted(atY: g.scrollY, block: index, scale: g.scale).line
       for offset in first..<lines.count {
@@ -153,7 +155,8 @@ extension FrameBuilder {
     }
   }
 
-  /// 塊 `block` の `line` 行目の差し込んだ行 `inserted`——地と頭の線は行の全部の段に、記号と番号は 1 段目に置く。
+  /// 塊 `block` の `line` 行目の差し込んだ行 `inserted`——地は行の全部の段に、頭の線は行の高さの全部に、記号と番号は
+  /// 1 段目に置く。行の高さのうち段の数を超える分には、空きの地を置く。
   private func drawInsertedLine(
     _ inserted: InsertedLine, at item: (block: Int, line: Int), _ source: Source,
     cache: LineLayoutCache, _ c: Context
@@ -163,7 +166,8 @@ extension FrameBuilder {
     let top = g.insertedTop(block: block, line: line)
     let bottom = g.insertedTop(
       block: block, line: line, segment: g.rows.segments(ofInserted: line, inBlock: block))
-    guard bottom > g.top else { return }
+    let end = g.insertedTop(block: block, line: line + 1)
+    guard end > g.top else { return }
     let style = c.palette.lineStyle(inserted.style)
     let group = inserted.line == nil ? nil : inserted.markGroup
     let override = lineOverride(
@@ -171,7 +175,8 @@ extension FrameBuilder {
       range: source.material.leadingMark?.range, c)
     drawLineBackground(
       override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
-    if group != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
+    if end > bottom { drawLineBackground(c.palette.gap, top: bottom, bottom: end, c) }
+    if group != nil { drawMarkLine(override?.mark, top: top, bottom: end, c) }
     let headVisible = top + g.lineHeight > g.top
     if let style, headVisible {
       let baseline = (Double(c.config.baseline) * g.scale).rounded()

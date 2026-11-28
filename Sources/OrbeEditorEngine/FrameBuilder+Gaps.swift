@@ -1,0 +1,35 @@
+import Foundation
+import OrbeEditorCore
+
+/// 面が、スクロールを共にする相手の面と行を揃えるために作る空き——文書の行の高さのうち段の数を超える分（字を持たない段）と、
+/// 相手と同じ高さの空きの塊。表示の構成が当てる行の型の地（→ `SurfacePresentation.gapStyle`）で塗る。行の型の地と行の
+/// 上書きの地は、字の段にだけ出る。印を出せる行の頭の線は、字を持たない段にも通す。
+extension FrameBuilder {
+  /// 見えている文書の行 `visible` の、字を持たない段に、空きの地と頭の線を置く（字の段が画面の外にある行にも置く）。
+  func drawBlankSegments(_ visible: ClosedRange<Int>, _ source: Source, _ c: Context) {
+    let g = c.g
+    guard g.rows.wrapping != nil else { return }
+    let range = source.material.leadingMark?.range
+    for row in visible {
+      let segments = g.rows.segments(ofLine: row)
+      let height = g.rows.height(ofLine: row)
+      guard height > segments else { continue }
+      let top = g.segmentTop(row, segments)
+      let bottom = g.segmentTop(row, height)
+      drawLineBackground(c.palette.gap, top: top, bottom: bottom, c)
+      guard let span = g.rows.lineSpan(ofLine: row), span.markGroup != nil else { continue }
+      let override = lineOverride(
+        span.override, row: .document(row), group: span.markGroup, range: range, c)
+      drawMarkLine(override?.mark, top: top, bottom: bottom, c)
+    }
+  }
+
+  /// 相手と同じ高さの空きの塊 `index` に、空きの地を置く。
+  func drawGap(block index: Int, _ c: Context) {
+    let g = c.g
+    let top = g.blockTop(index)
+    let end = g.rows.top(ofBlock: index, scale: g.scale) + g.rows.heights[index] * g.scale
+    let bottom = g.top + end.rounded() - g.scrollY
+    if bottom > top { drawLineBackground(c.palette.gap, top: top, bottom: bottom, c) }
+  }
+}

@@ -139,7 +139,7 @@ final class MetalTextSurface: TextSurface {
     let id = id
     scroll.leave()
     RenderThread.shared.perform { $0.detach(id) }
-    partner?.settleGaps()
+    partner?.partnerDidClose()
   }
 
   // MARK: - 選択と編集（契約）

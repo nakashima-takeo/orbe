@@ -4,6 +4,14 @@ import OrbeEditorCore
 /// 差し込んだ行の高さと段——塊の中の行の上端・y にある行と段・行の折り返し。どれも折り返しの状態の差し込んだ行の木を引く
 /// （木の深さに比例）。折り返さない面では、差し込んだ行はどれも 1 段で高さ 1。
 extension RowLayout {
+  /// 差し込んだ行（塊をまたいで上から）。
+  var insertedLines: some Sequence<InsertedLine> {
+    contents.lazy.compactMap { content -> [InsertedLine]? in
+      if case .lines(let lines) = content { return lines }
+      return nil
+    }.joined()
+  }
+
   /// 塊 `block` の中の、差し込んだ行 `line` より上の行の高さの合計（行高を 1 とする。折り返さなければ `line`）。
   func insertedHeight(before line: Int, inBlock block: Int) -> Int {
     guard let inserted = wrapping?.inserted else { return line }

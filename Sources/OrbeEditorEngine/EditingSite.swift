@@ -154,6 +154,7 @@ final class EditingSite {
     precondition(change != nil, "場の文の変化は取引の中でだけ渡す")
     guard let before = currentContent?.text else { return nil }
     let unwrapped = isBody ? surface.rows.shift(batch.edits, in: before) : nil
+    if let unwrapped { surface.noteEdited(unwrapped, linesBefore: before.lineCount) }
     source.apply(batch.edits)
     guard let content = source.content else { return nil }
     change?.content = content
