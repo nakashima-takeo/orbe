@@ -79,27 +79,7 @@ extension FramePerfTests {
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
-    waitUntilIdle(left.surface)
-    waitUntilIdle(right.surface)
-    print("PERF-FRAMES 1MB diff side lines", right.document.text.lineCount)
-    for loaded in [false, true] {
-      let name = loaded ? "main-load" : "no-load"
-      if loaded { startLoad() }
-      for driven in [left, right] {
-        reset(left.surface)
-        reset(right.surface)
-        runDrag([driven.surface], seconds: 3, speed: 2400)
-        runFlick(driven.surface, peak: 6000)
-        waitUntilIdle(left.surface)
-        waitUntilIdle(right.surface)
-        let side = driven.surface === left.surface ? "driven-left" : "driven-right"
-        report("1MB diff side left", "\(name) \(side)", totals(left.surface))
-        report("1MB diff side right", "\(name) \(side)", totals(right.surface))
-        XCTAssertEqual(left.surface.scrollPosition, right.surface.scrollPosition, "2 面は同じ位置")
-      }
-      load?.invalidate()
-      load = nil
-    }
+    scrollSideBySide("1MB diff side", left: left, right: right)
   }
 
   /// diff の見え方を載せた編集できる 1MB の面での打鍵——インラインは削除の差し込みと行の型、並列の右は詰め物とスクロールの
@@ -176,17 +156,20 @@ extension FramePerfTests {
   static func diffPresentation(columns: Int, wraps: Bool = false) -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: columns, numberWidth: 44, numberTrailing: 6,
-      signWidth: columns == 2 ? 18 : 0, showsMarks: false,
-      lineStyles: [
-        LineStyle(
-          background: NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12), sign: "+",
-          signColor: .systemBlue),
-        LineStyle(
-          background: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12), sign: "−",
-          signColor: .systemOrange),
-        LineStyle(background: NSColor(white: 1, alpha: 0.02)),
-      ], wraps: wraps)
+      signWidth: columns == 2 ? 18 : 0, showsMarks: false, lineStyles: diffLineStyles,
+      wraps: wraps)
   }
+
+  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の地）。
+  static let diffLineStyles = [
+    LineStyle(
+      background: NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12), sign: "+",
+      signColor: .systemBlue),
+    LineStyle(
+      background: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12), sign: "−",
+      signColor: .systemOrange),
+    LineStyle(background: NSColor(white: 1, alpha: 0.02)),
+  ]
 
   /// 8 行ごとに、6 行の文脈の区間と、出どころの 3 行を指す削除の差し込みと、2 行の追加の区間。
   static func inlineRows(lineCount: Int, source: DocumentRowSource) -> SurfaceRows {

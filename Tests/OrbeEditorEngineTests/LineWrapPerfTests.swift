@@ -171,6 +171,86 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
+  /// 並列の diff で、左右の本文の UTF-8 のバイト数の合計が上限のすぐ下・すぐ上の大きさのとき、窓の幅を変えた 1 回の main の
+  /// 仕事——スクロールを共にする 2 面の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
+  /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
+  /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII。構成は製品の並列と同じく、
+  /// 折り返すかを指定しない。関門は 16ms。
+  func testResizingSideBySideDiffsAroundTheLimit() throws {
+    let limit = MetalTextSurface.wrapLimit
+    let sources = [
+      (
+        "japanese-markdown",
+        try FramePerfTests.copies(of: "docs/spec/editor/code.md", bytes: limit)
+          .components(separatedBy: "\n")
+      ),
+      ("ascii-swift", FramePerfTests.swiftSource(bytes: limit).components(separatedBy: "\n")),
+    ]
+    for (bytes, over) in [(limit - 1_000, false), (limit + 1_000, true)] {
+      var scenes = sources.map { label, lines in
+        (
+          label,
+          FramePerfTests.periodicDiff(
+            lines, period: 8, bytes: bytes, overshoot: over, change: { $0 + " changed" },
+            added: { ["added line \($0)", ""] })
+        )
+      }
+      let count = bytes / 128 + (over ? 1 : 0)
+      scenes.append(
+        (
+          "one-and-two-segments",
+          FramePerfTests.SideDiff(
+            old: FramePerfTests.asciiLines(count: count, length: 30).joined(separator: "\n"),
+            new: FramePerfTests.asciiLines(count: count, length: 96).joined(separator: "\n"),
+            hunks: [LineHunk(old: 0..<count, new: 0..<count)])
+        ))
+      for (label, diff) in scenes {
+        try measureSideResize(label, diff, over: over)
+      }
+    }
+  }
+
+  /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に続けて変えた 1 回の main の
+  /// 仕事を測って関門にかける。`over` は左右の合計が上限を超える大きさか。
+  private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
+    throws
+  {
+    let size = FramePerfTests.sideSize
+    let left = try open(diff.old ?? "", name: "old.txt", size: size)
+    let right = try open(diff.new ?? "", name: "new.txt", size: size)
+    let total = left.document.text.utf8Length + right.document.text.utf8Length
+    XCTAssertEqual(total > MetalTextSurface.wrapLimit, over, "前提: \(label): 左右の合計と上限")
+    let rows = FramePerfTests.sideRows(
+      diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
+    left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
+    right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
+    right.surface.shareScroll(with: left.surface)
+    if label == "one-and-two-segments" {
+      for (opened, expected) in [(left, 1), (right, 2)] {
+        let text = opened.document.text
+        XCTAssertEqual(
+          Set(FramePerfTests.segments(of: text, rows: 0..<text.lineCount, on: opened.surface)),
+          [expected], "前提: \(label): 片側の行はどれも \(expected) 段")
+      }
+    }
+    var times: [Double] = []
+    for step in 0..<11 {
+      let width = size.width - CGFloat(step % 2) * 20
+      let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      for opened in [left, right] {
+        opened.surface.viewStateDidChange(
+          size: CGSize(width: width, height: size.height), scale: 2, visible: false)
+      }
+      times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
+    }
+    let median = times.dropFirst().sorted()[times.count / 2 - 1]
+    print(
+      "PERF-WRAP resize diff side", label, "bytes", total, "wraps",
+      left.surface.rows.wrapping != nil, right.surface.rows.wrapping != nil, "cpu-ms p50",
+      String(format: "%.2f", median), "max", String(format: "%.2f", times.dropFirst().max() ?? 0))
+    XCTAssertLessThanOrEqual(median, 16, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事")
+  }
+
   /// 古い側の全部の行を削除行にした並び——`deletedFile` なら先頭の境に塊 1 つ、そうでなければ本文の行 `k` の前に古い側の
   /// 行 `k` を 1 行ずつ（本文の行より多い古い側の行は、最終行の後にまとめる）。
   private static func interleavedRows(

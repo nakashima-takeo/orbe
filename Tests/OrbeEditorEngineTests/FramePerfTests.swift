@@ -128,15 +128,15 @@ final class FramePerfTests: EngineTestCase {
 
   /// 本文 `text` を開いて描画スレッドに結ぶ。`wraps` は面を折り返す構成で開くか。`pointer` を与えれば、面を画面に出さない
   /// 窓に載せ、窓のポインタをその点（面の view の座標）に置く（ポインタの下の行を引き直す場面）。窓に載せると view の
-  /// display link を結ぶので、窓に載せてから描画スレッドを計測の刻みに結び直す。
+  /// display link を結ぶので、窓に載せてから描画スレッドを計測の刻みに結び直す。`size` は面の大きさ。
   func attach(
-    _ text: String, holdsPresents: Bool = false, wraps: Bool = true, pointer: CGPoint? = nil
+    _ text: String, holdsPresents: Bool = false, wraps: Bool = true, pointer: CGPoint? = nil,
+    size: CGSize = CGSize(width: 800, height: 600)
   ) throws -> Opened {
-    let opened = try open(
-      text, size: CGSize(width: 800, height: 600), waitForColors: true, wraps: wraps)
+    let opened = try open(text, size: size, waitForColors: true, wraps: wraps)
     if let pointer {
       let window = PointerWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.borderless],
+        contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
         backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       window.answersAsKey = true
@@ -144,8 +144,7 @@ final class FramePerfTests: EngineTestCase {
       window.pointer = opened.surface.textView.convert(pointer, to: nil)
       pointerWindows.append(window)
     }
-    opened.surface.viewStateDidChange(
-      size: CGSize(width: 800, height: 600), scale: 2, visible: true)
+    opened.surface.viewStateDidChange(size: size, scale: 2, visible: true)
     driver.bind(opened.surface.id, holdsPresents: holdsPresents)
     let id = opened.surface.id
     RenderThread.shared.performAndWait { $0.slot(id)?.recorder.keepsTotals = true }
@@ -184,6 +183,7 @@ final class FramePerfTests: EngineTestCase {
     var at: Double
     var phase: ScrollInput.Phase = .none
     var momentum: ScrollInput.Phase = .none
+    var dx: Double = 0
     var dy: Double = 0
   }
 
@@ -248,7 +248,7 @@ final class FramePerfTests: EngineTestCase {
       for input in inputs {
         while CACurrentMediaTime() < start + input.at { usleep(200) }
         let event = ScrollInput(
-          timestamp: CACurrentMediaTime(), delta: SIMD2(0, input.dy), precise: true,
+          timestamp: CACurrentMediaTime(), delta: SIMD2(input.dx, input.dy), precise: true,
           phase: input.phase, momentum: input.momentum)
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
