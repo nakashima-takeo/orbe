@@ -202,6 +202,9 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(
       rows.position(ofLineRow: LineRow(line: 2, offset: -1, segment: 5)),
       rows.position(ofLineRow: LineRow(line: 2, offset: -1)), "1 段の行の段は 0 で止まる")
+    XCTAssertEqual(
+      rows.position(ofLineRow: LineRow(line: 3, segment: 4)), RowPosition(line: 3),
+      "文書の行を指す座標を位置に直すと、行の中の段がその行の段の数以上なら、最後の段になる")
     rows.setHeights([1: 45])
     XCTAssertEqual(rows.heights, [4 * lineHeight, 45, lineHeight], "差し込んだ行の段は引き継ぐ")
     rows.setWrapping(nil)
