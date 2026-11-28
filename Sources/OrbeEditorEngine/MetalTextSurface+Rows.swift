@@ -198,8 +198,7 @@ extension MetalTextSurface {
     var now = rows.unit(ofLineRow: row)
     if row.segment > 0 {
       let head = before.wrap(of: row)?.start(of: row.segment) ?? 0
-      let item = LineRow(line: row.line, offset: row.offset)
-      let segment = rows.wrap(of: item)?.segment(containing: head) ?? 0
+      let segment = rows.wrap(of: row)?.segment(containing: head) ?? 0
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }
     let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight

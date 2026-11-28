@@ -255,10 +255,10 @@ final class Renderer {
   /// 持たないので、横の位置を寄せない。
   func begin(_ slot: SurfaceSlot, _ material: FrameMaterial) -> Bool {
     guard let content = material.content else { return false }
-    let wraps = material.rows.wrapping
+    let wrapping = material.rows.wrapping
     slot.lines.beginFrame(
-      version: content.version, tabColumns: material.tabColumns, wrapWidth: wraps?.width)
-    guard wraps == nil else { return false }
+      version: content.version, tabColumns: material.tabColumns, wrapWidth: wrapping?.width)
+    guard wrapping == nil else { return false }
     guard let reveal = material.reveal, reveal.serial != slot.revealed else { return false }
     slot.revealed = reveal.serial
     let text = content.text

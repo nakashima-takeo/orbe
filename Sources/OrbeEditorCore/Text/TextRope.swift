@@ -73,7 +73,7 @@ public struct TextRope: Sendable {
 
   /// 減らないオフセットの列の行を、塊を前から辿って出す。
   private struct RowCursor {
-    private(set) var chunks: SummaryTree<Chunk>.Elements
+    private var chunks: SummaryTree<Chunk>.Elements
     private var current: Chunk?
     /// 今の塊の先頭のオフセットと、その前の改行の数。
     private var chunkStart = 0
