@@ -6,9 +6,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// インラインの diff の折り返し——追加の行・文脈の行・削除行のどれも本文の区画の幅で折り返し、並列は折り返さない。面を
-/// 作り直しても、折り返した行の途中の段を読んでいた位置が上端に残る。壊れると、長い行の diff で右が隠れる・index が
-/// 変わるたびに読んでいた段から行の頭へ跳ぶ。
+/// diff の折り返し——インラインは、追加の行・文脈の行・削除行のどれも本文の区画の幅で折り返す。並列は、左右の面が
+/// それぞれの幅で折り返し、対の行の高さが揃う。面を作り直しても、折り返した行の途中の段を読んでいた位置が上端に残る。
+/// 壊れると、長い行の diff で右が隠れる・並列の左右の行がずれる・index が変わるたびに読んでいた段から行の頭へ跳ぶ。
 extension EditorDiffTests {
   /// 語が並ぶ長い行 `count` 行（行ごとに中身を変える）。
   private func longLines(_ count: Int) -> [String] {
@@ -17,14 +17,15 @@ extension EditorDiffTests {
     }
   }
 
-  /// インラインは、文書の行と削除行の両方が折り返し、横の範囲を持たない。並列に替えると折り返さない。
+  /// インラインは、文書の行と削除行の両方が折り返し、横の範囲を持たない。並列に替えると、左右の面がそれぞれの幅で
+  /// 折り返し、対の行の上端が左右で揃い、片側にしか無い行の反対側の詰め物は、その行と同じ高さになる。
   func testAnInlineDiffWrapsBothTheBodyAndTheRemovedLines() throws {
     let lines = longLines(6)
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     var changed = lines
-    changed[2] = "rewritten " + lines[2]
+    changed[2] = "rewritten " + lines[2] + " " + lines[2]
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
@@ -34,9 +35,27 @@ extension EditorDiffTests {
     XCTAssertNotNil(surface.rows.wrap(ofLine: 0), "文脈の行")
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "削除行")
     XCTAssertEqual(surface.scrollState().limits.maximum.x, 0, "横の範囲を持たない")
+    try repo.write("long.txt", (changed + ["added " + lines[0]]).joined(separator: "\n") + "\n")
+    waitRows(diff, "前提: 足した行が並びに入る") { $0.style(ofLine: 6) == DiffStyle.added }
     resize(window, width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil }, "並列に替わる")
-    XCTAssertNil(try engine(diff.newSurface).rows.wrapping, "並列は折り返さない")
+    let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
+    right.flush()
+    XCTAssertEqual(left.material.read().rows.version, left.rows.version, "作った左の面の並びが、描く材料に出る")
+    for side in [left, right] {
+      XCTAssertNotNil(side.rows.wrap(ofLine: 0), "並列も折り返す")
+      XCTAssertEqual(side.scrollState().limits.maximum.x, 0, "横の範囲を持たない")
+    }
+    XCTAssertGreaterThan(
+      right.rows.segments(ofLine: 2), left.rows.segments(ofLine: 2), "前提: 書き換えた行は、右の方が段が多い")
+    XCTAssertEqual(left.rows.height(ofLine: 2), right.rows.segments(ofLine: 2), "左の行は、右の行の高さ")
+    for line in 0...5 {
+      XCTAssertEqual(left.rows.unit(ofLine: line), right.rows.unit(ofLine: line), "行 \(line) の上端")
+    }
+    XCTAssertEqual(left.rows.unit(ofBlock: 0), right.rows.unit(ofLine: 6), "詰め物の上端は、足した行の上端")
+    XCTAssertEqual(left.rows.unit(ofLine: 6), right.rows.unit(ofLine: 7), "詰め物の下の行")
+    XCTAssertEqual(
+      left.rows.height(ofInserted: 0, inBlock: 0), right.rows.segments(ofLine: 6), "詰め物は、足した行の高さ")
   }
 
   /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面には触れない（見え方を戻すと、見えない面が全部の

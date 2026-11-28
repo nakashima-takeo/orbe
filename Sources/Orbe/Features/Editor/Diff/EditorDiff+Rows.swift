@@ -64,23 +64,29 @@ extension EditorDiff {
   }
 
   /// 面に初めて見せる位置へ送る——位置を決めた後に作り直した面なら前の面で先頭に見えていた所、まだなら、開いた時点に
-  /// 追いついた並びで 1 回だけ最初の変更区間（無ければ送らない）。どちらも見えている高さで決まる位置なので、面がまだ大きさを
-  /// 持たない（本体に置いた直後の配置の前）なら送らず、大きさが決まって見えている範囲が変わったとき（`viewportDidChange`）に
-  /// 送る。初めての位置を決めたら pane へ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、その
+  /// 追いついた並びで 1 回だけ最初の変更区間（無ければ送らない）。どちらも見えている高さと、並列なら左右の対の高さで
+  /// 決まる位置なので、見せている面のどれかがまだ大きさを持たないなら送らず、大きさが決まって見えている範囲が変わった
+  /// とき（`viewportDidChange`）に送る。初めての位置を決めたら pane へ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、その
   /// 配置で色を待たせる。
   func placeFirstView(on surface: any TextSurface) {
     switch placement {
     case .placed:
-      guard surface.viewport.visibleLines > 0 else { return }
+      guard surfacesAreSized else { return }
       carryTop(to: surface)
     case .catchingUp, .sizing:
       guard placement == .sizing || isCaughtUp else { return }
       placement = .sizing
-      guard surface.viewport.visibleLines > 0 else { return }
+      guard surfacesAreSized else { return }
       placement = .placed
       revealFirstChange(on: surface)
       onPresentationChange?()
     }
+  }
+
+  /// 見せている面（並列なら左右とも）が大きさを持っている。
+  private var surfacesAreSized: Bool {
+    guard newSurface?.viewport.visibleLines ?? 0 > 0 else { return false }
+    return presented != .side || oldSurface?.viewport.visibleLines ?? 0 > 0
   }
 
   /// 並びが開いた時点に追いついている。条件は 3 つ——中身を見せられて並びがある、出どころが待つと答えておらず裏の行差分も

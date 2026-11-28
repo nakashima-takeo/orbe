@@ -2,7 +2,8 @@ import AppKit
 import OrbeEditorCore
 
 /// diff の面の表示の構成と行の型（色は `Theme` のトークン）。行の型の番号は `DiffRows` が指す。字は型に依らず構文の色で、
-/// 追加・削除は行の地と記号の列の ＋ / − で見分ける。
+/// 追加・削除は行の地と記号の列の ＋ / − で見分ける。並列で、左右の行を揃えるためだけに在る所——詰め物・対の行より
+/// 段が少ない行の下の、字の無い段・スレッドの反対側の空き——は、どれも詰め物の型の斜線で出る。
 enum DiffStyle {
   /// 行の型の番号。
   static let added = 0
@@ -22,12 +23,13 @@ enum DiffStyle {
       signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles,
       wraps: true)
 
-  /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし・折り返さない。
+  /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし・その面の本文の区画の幅で折り返す。面が左右を
+  /// 揃えるために作る空きには、詰め物の型を当てる。
   static let side =
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: lineStyles)
+      lineStyles: lineStyles, gapStyle: pad, wraps: true)
 
   /// PR の diff のインラインと並列の片側——ほかの diff の構成に、行の頭のコメントの印と、行の上書きを足したもの。
   static let pullRequestInline = commenting(inline)

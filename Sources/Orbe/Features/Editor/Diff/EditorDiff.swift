@@ -215,7 +215,7 @@ final class EditorDiff {
     onPresentationChange?()
   }
 
-  /// 新しい側の面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
+  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
@@ -243,8 +243,7 @@ final class EditorDiff {
   // MARK: - 作り直し
 
   /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。面を作り直す・見え方を載せる・結ぶ・
-  /// pane へ面が替わったと知らせる（pane はその中で面を本体に載せて枠を置く）、は面への 1 つの取引にまとめる——新しい面が
-  /// 枠を持たない半端な組で確定しない。
+  /// pane へ知らせる（pane はその中で面を載せて枠を置く）、は面への 1 つの取引にまとめる（半端な組で確定しない）。
   private func refresh() {
     surfaces.transact {
       stale = false
@@ -360,6 +359,7 @@ final class EditorDiff {
       guard let self else { return }
       (document?.surface ?? newRevisionSurface)?.rowSourceRolesDidChange(ranges)
     }
+    revision.onViewportChange = { [weak self] in self?.viewportDidChange() }
     revision.onFocusChange = { [weak self] focused in self?.onFocusChange?(focused) }
     revision.onUserInput = { [weak self] in self?.userDidInput() }
     old = revision
