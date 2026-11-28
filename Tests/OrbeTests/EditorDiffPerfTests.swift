@@ -113,9 +113,10 @@ final class EditorDiffPerfTests: OrbeTestCase {
 
   /// 作業ツリー diff の中の打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・文書と、diff を含む Orbe の
   /// 配り先が戻るまでの main のスレッドの CPU 時間。1MB の Swift で、変更が数十か所の普通の diff と、編集の数が上限に近い
-  /// diff を、インラインと並列で、変えていない行に字と Enter（行の数を変える）を打って測る。普通の diff は p99 1ms 以下、
-  /// 上限に近い diff は記録する。プロセスで最初の 1 打鍵（入力の仕組みの初期化を含む）は数えないので、測る前に別の文書で
-  /// 打つ。開いた文書の最初の打鍵は、未保存への切り替わり（セッションの知らせから面の組み直しまで）を 1 回だけ含み、
+  /// diff を、インラインと並列で、変えていない行に字と Enter（行の数を変える）を打って測る。1 行が数千字の日本語の段落の
+  /// diff は、インラインで、変えた段落（折り返した追加の行）の途中と、段落の半分を変えた diff（長い削除行が並ぶ）の変えて
+  /// いない段落に打つ。上限に近い diff は記録し、ほかは p99 1ms 以下。プロセスで最初の 1 打鍵（入力の仕組みの初期化を
+  /// 含む）は数えないので、測る前に別の文書で打つ。開いた文書の最初の打鍵は、未保存への切り替わり（セッションの知らせから面の組み直しまで）を 1 回だけ含み、
   /// ほかの部分も 2 打鍵目以降の 2〜5 倍かかって 0.38〜3ms になる（2 打鍵目以降は普通の diff で 1ms 未満）ので、
   /// `diff keystroke-main` から外して（関門も、上限に近い diff の記録も、外した後の値で見る）参考に別に出す。
   func testTypingInAWorkingTreeDiff() throws {
@@ -127,22 +128,34 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let changing = { (every: Int) in
       lines.enumerated().map { $0 % every == 3 ? $1 + " // changed" : $1 }.joined(separator: "\n")
     }
+    let paragraphs = Self.paragraphs(length: 5_000, bytes: 400_000)
     let repo = try TempGitRepo()
     try repo.write("big.swift", source)
+    try repo.write("big.md", paragraphs)
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "big"]).isSuccess)
-    for (label, working, gated) in [
-      ("1MB diff tens of changes", changing(1000), true),
-      ("1MB diff edits near the bound", changing(9), false),
-    ] {
-      try repo.write("big.swift", working)
-      for mode in [EditorDiff.Mode.inline, .side] {
-        let name = "\(label) \(mode)"
-        let cpu = try typeInWorkingTreeDiff(repo, mode: mode, name)
+    let both: [EditorDiff.Mode] = [.inline, .side]
+    let cases = [
+      TypingCase("1MB diff tens of changes", "big.swift", changing(1000), modes: both),
+      TypingCase(
+        "1MB diff edits near the bound", "big.swift", changing(9), modes: both, gated: false),
+      TypingCase(
+        "long-line markdown diff in a changed line", "big.md",
+        Self.changingParagraphs(paragraphs, every: 10), target: .changed),
+      TypingCase(
+        "long-line markdown diff with many removed lines", "big.md",
+        Self.changingParagraphs(paragraphs, every: 2)),
+    ]
+    for item in cases {
+      try repo.write(item.file, item.working)
+      for mode in item.modes {
+        let name = "\(item.label) \(mode)"
+        let cpu = try typeInWorkingTreeDiff(
+          repo, file: item.file, target: item.target, mode: mode, name)
         let steady = Array(cpu.dropFirst())
         print("PERF", name, "diff first-keystroke-main (参考)", String(format: "%.3f", cpu[0]))
         reportPerf(name, "diff keystroke-main", steady, digits: 3)
-        guard gated else { continue }
+        guard item.gated else { continue }
         let sorted = steady.sorted()
         XCTAssertLessThanOrEqual(
           sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.99))], 1,
@@ -151,11 +164,39 @@ final class EditorDiffPerfTests: OrbeTestCase {
     }
   }
 
-  /// `repo` の big.swift の作業ツリー diff を見せ方 `mode` で開き、変えていない行に字と Enter を打って、打鍵ごとの main の
+  /// 打鍵の場面 1 つ——名前・ファイル・作業ツリーの本文・打つ行・見せ方・関門にかけるか。
+  struct TypingCase {
+    let label: String
+    let file: String
+    let working: String
+    let target: Target
+    let modes: [EditorDiff.Mode]
+    let gated: Bool
+
+    init(
+      _ label: String, _ file: String, _ working: String, target: Target = .unchanged,
+      modes: [EditorDiff.Mode] = [.inline], gated: Bool = true
+    ) {
+      self.label = label
+      self.file = file
+      self.working = working
+      self.target = target
+      self.modes = modes
+      self.gated = gated
+    }
+  }
+
+  /// 打つ行——変えていない行の頭から 4 字か、変えた行（追加の行）の真ん中。
+  enum Target {
+    case unchanged
+    case changed
+  }
+
+  /// `repo` のファイル `file` の作業ツリー diff を見せ方 `mode` で開き、`target` の行に字と Enter を打って、打鍵ごとの main の
   /// スレッドの CPU 時間（ms）を返す。後の計測に裏の仕事を残さない——文書が追いついてから diff を閉じ、pane を窓から外して
   /// 根のサービス（監視と git）を放す。
   private func typeInWorkingTreeDiff(
-    _ repo: TempGitRepo, mode: EditorDiff.Mode, _ name: String
+    _ repo: TempGitRepo, file: String, target: Target, mode: EditorDiff.Mode, _ name: String
   ) throws -> [Double] {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let tab = TerminalTab.alone(
@@ -165,7 +206,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     tab.group.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    let key = EditorDiff.Key(root: repo.root, path: "big.swift", kind: .workingTree)
+    let key = EditorDiff.Key(root: repo.root, path: file, kind: .workingTree)
     defer {
       tab.group.editor.closeDiff(on: .changes)
       window.orderOut(nil)
@@ -181,15 +222,11 @@ final class EditorDiffPerfTests: OrbeTestCase {
     window.makeFirstResponder(surface.responder)
     let text = document.text
     var row = text.lineCount / 3 + 1
-    let line = { (row: Int) in
-      text.substring(
-        NSRange(location: text.lineStart(row), length: text.lineEnd(row) - text.lineStart(row))
-      ).trimmingCharacters(in: .newlines)
-    }
-    while line(row).hasSuffix(" // changed") { row += 1 }
-    XCTAssertFalse(
-      document.hunks.contains { $0.newLines.contains(row) }, "\(name): 前提: 打つのは変えていない行")
-    let caret = text.lineStart(row) + 4
+    let changed = { (row: Int) in document.hunks.contains { $0.newLines.contains(row) } }
+    let blank = { (row: Int) in text.contentRange(ofRow: row).length == 0 }
+    while changed(row) != (target == .changed) || blank(row) { row += 1 }
+    let caret =
+      text.lineStart(row) + (target == .changed ? text.contentRange(ofRow: row).length / 2 : 4)
     surface.selectedRange = NSRange(location: caret, length: 0)
     surface.reveal(NSRange(location: caret, length: 0), policy: .center)
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
@@ -253,5 +290,94 @@ final class EditorDiffPerfTests: OrbeTestCase {
       }
     }
     return result
+  }
+}
+
+/// diff を開くまでの計測と、長い行の日本語の段落の本文。
+extension EditorDiffPerfTests {
+  /// 作業ツリー diff を開いてから、最初の変更区間が見える位置に決まり（`placement` が `placed`）、その並びを出し終えるまでの
+  /// main のスレッドの CPU 時間（壁時計は参考）。本文は 1MB の Swift の変更が数十か所の diff・1 行が数千字の日本語の段落の
+  /// diff・消した 1MB の Swift の 3 つで、インラインで 3 回ずつ開く。記録して、基準と比べる。
+  func testOpeningAWorkingTreeDiff() throws {
+    let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
+    let lines = source.components(separatedBy: "\n")
+    let paragraphs = Self.paragraphs(length: 5_000, bytes: 400_000)
+    let repo = try TempGitRepo()
+    try repo.write("big.swift", source)
+    try repo.write("big.md", paragraphs)
+    try repo.write("gone.swift", source)
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "big"]).isSuccess)
+    try repo.write(
+      "big.swift",
+      lines.enumerated().map { $0 % 1000 == 3 ? $1 + " // changed" : $1 }.joined(separator: "\n"))
+    try repo.write("big.md", Self.changingParagraphs(paragraphs, every: 10))
+    try FileManager.default.removeItem(at: repo.url("gone.swift"))
+    let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+    let tab = TerminalTab.alone(
+      cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
+    let window = mountEditor(tab, width: 1200, height: 800)
+    tab.group.view.editor.configure(
+      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
+      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
+    defer {
+      window.orderOut(nil)
+      window.contentView = nil
+    }
+    for (label, path) in [
+      ("1MB diff tens of changes", "big.swift"), ("long-line markdown diff", "big.md"),
+      ("1MB deleted file diff", "gone.swift"),
+    ] {
+      var cpu: [Double] = []
+      var wall: [Double] = []
+      for _ in 0..<3 {
+        let key = EditorDiff.Key(root: repo.root, path: path, kind: .workingTree)
+        let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
+        let diff = try tab.group.editor.openDiff(key)
+        pumpMain(
+          until: { diff.content == .ready && diff.placement == .placed }, timeout: 60,
+          "\(label): 並びが出る")
+        (diff.newSurface as? MetalTextSurface)?.flush()
+        cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6)
+        wall.append((CACurrentMediaTime() - began.1) * 1000)
+        if let document = diff.document { XCTAssertTrue(pumpUntilCaughtUp(document)) }
+        tab.group.editor.closeDiff(on: .changes)
+      }
+      print(
+        "PERF diff open", label, "main CPU ms", cpu.map { String(format: "%.1f", $0) },
+        "median", String(format: "%.1f", cpu.sorted()[1]), "/ wall ms (参考)",
+        wall.map { String(format: "%.1f", $0) })
+    }
+  }
+
+  /// 1 行がおよそ `length` 字の日本語と英数字の段落と空の行を交互に、`bytes` を超えるまで並べた本文（段落ごとに中身を変える）。
+  static func paragraphs(length: Int, bytes: Int) -> String {
+    let phrases = [
+      "テキスト面は、行ごとの折り返しを縦の並びに載せる。", "The wrap width is the text area minus one cell. ",
+      "続きの段は、行頭の空白の幅だけ字下げする。", "句読点と閉じ括弧は段の頭に来ない。",
+      "`LineWrap` は字ごとの幅を足して段を分ける。", "削除行も、本文と同じ幅で段に分ける。",
+    ]
+    var text = ""
+    var row = 0
+    while text.utf8.count < bytes {
+      var line = "\(row). "
+      var k = row
+      while line.count < length {
+        line += phrases[k % phrases.count]
+        k = (k * 31 + 7) % 1_000_003
+      }
+      text += line + "\n\n"
+      row += 1
+    }
+    return text
+  }
+
+  /// 本文 `text`（→ `paragraphs`）の段落のうち `every` 個に 1 個の、真ん中に語を足した本文。
+  static func changingParagraphs(_ text: String, every: Int) -> String {
+    text.components(separatedBy: "\n").enumerated().map { index, line in
+      guard index % 2 == 0, (index / 2) % every == 1 else { return line }
+      let middle = line.index(line.startIndex, offsetBy: line.count / 2)
+      return line[..<middle] + "（変えた所）" + line[middle...]
+    }.joined(separator: "\n")
   }
 }

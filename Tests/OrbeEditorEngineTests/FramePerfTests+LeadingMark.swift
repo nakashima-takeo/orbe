@@ -9,10 +9,14 @@ import os
 /// 行の頭の印を引く計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。PR の diff の構成の面（→
 /// `FramePerfTests+PullRequest`）で、印を押して下へ引き、面の下端の外で自動スクロールさせてから離す。関門は、引く 1 回の
 /// main の仕事 p99 1ms・1 コマの CPU の p99 2ms 未満・描画スレッド自身が落とすコマ 0。壊れると、範囲を引く間に範囲の地が
-/// ポインタに遅れ、自動スクロールのコマが落ちる。構成は `wraps` で折り返す面にもできる。
+/// ポインタに遅れ、自動スクロールのコマが落ちる。構成は `wraps` で折り返す面にもでき、折り返す構成でも測る。
 extension FramePerfTests {
   func testDraggingTheLeadingMark() throws {
     try measureLeadingMarkDrag(wraps: false)
+  }
+
+  func testDraggingTheLeadingMarkOfAWrappedDiff() throws {
+    try measureLeadingMarkDrag(wraps: true)
   }
 
   /// 止まったインラインの PR の diff（全部の行が 1 つのハンク）で、先頭に見えている行の印を押し、1 回 3pt ずつ実機の刻みで

@@ -13,10 +13,22 @@ import os
 /// 打鍵は、同じ並びの絵の差し込みの入力欄に打つ。関門は印を持たない diff の場面と同じ（1 コマの CPU の p99 2ms 未満・描画
 /// スレッド自身が落とすコマ 0・止まっている間の起床 0・移動と打鍵 1 回の main の仕事 p99 1ms・打鍵→present の中央値
 /// 12.5ms と p95 17ms）。壊れると、PR の diff でスクロールのコマが落ち、ポインタを動かすと main が詰まり、返信の欄に打った字が
-/// 遅れて出る。構成は `wraps` で折り返す面にもできる。
+/// 遅れて出る。構成は `wraps` で折り返す面にもでき、インラインの場面は折り返す構成でも測る。
 extension FramePerfTests {
   func testPullRequestDiffInline() throws {
     try measurePullRequestInline(wraps: false)
+  }
+
+  func testWrappedPullRequestDiffInline() throws {
+    try measurePullRequestInline(wraps: true)
+  }
+
+  func testPointerMovesOverAWrappedPullRequestDiff() throws {
+    try measurePointerMoves(wraps: true)
+  }
+
+  func testTypingIntoAZoneFieldOfAWrappedPullRequestDiff() throws {
+    try measurePullRequestFieldTyping(wraps: true)
   }
 
   func testPullRequestDiffSideBySide() throws {
