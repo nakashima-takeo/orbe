@@ -102,21 +102,18 @@ extension MetalTextSurface {
 
   /// 塊の中身の列 `contents` の差し込んだ行ごとの折り返し（上から。何も指さない行と、出どころの写しが無い行は 1 段）。
   /// 並びを置いたときに引いた出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み
-  /// `tabWidth` で計算して覚える。覚えの鍵（出どころの同一性と写しの版・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
+  /// `tabWidth` で計算して覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
   func insertedWraps(_ contents: [RowLayout.Content], width: Double, tabWidth: Double) -> LineWraps
   {
     guard let content = inserted.content else {
-      var plain = SourceWraps(
-        source: nil, version: 0, width: width, tabWidth: tabWidth, lineCount: 0)
+      var plain = SourceWraps(source: nil, width: width, tabWidth: tabWidth, lineCount: 0)
       return Self.insertedWraps(contents, memo: &plain) { _ in [] }
     }
     var memo = inserted.wraps
     inserted.wraps = nil
-    if memo?.matches(rowSource, version: content.version, width: width, tabWidth: tabWidth) != true
-    {
+    if memo?.matches(rowSource, width: width, tabWidth: tabWidth) != true {
       memo = SourceWraps(
-        source: rowSource, version: content.version, width: width, tabWidth: tabWidth,
-        lineCount: content.text.lineCount)
+        source: rowSource, width: width, tabWidth: tabWidth, lineCount: content.text.lineCount)
     }
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
     let result = Self.insertedWraps(contents, memo: &memo!) {
@@ -198,14 +195,13 @@ struct InsertedSource {
   var wraps: SourceWraps?
 }
 
-/// 差し込んだ行が指す出どころの行ごとの折り返しの覚え（main だけが持つ）——出どころ（同一性と写しの版）と、折り返しの幅・
-/// タブの刻みに対して計算したもの。出どころの写しの本文は、並びを置き直すまで変わらない（→ `SurfaceRowSource`）ので、
+/// 差し込んだ行が指す出どころの行ごとの折り返しの覚え（main だけが持つ）——出どころ（同一性）と、折り返しの幅・
+/// タブの刻みに対して計算したもの。出どころの写しの本文は、出どころが同じ間は変わらない（→ `SurfaceRowSource`）ので、
 /// 鍵が同じ間は、行の折り返しも変わらない。指さなくなった行の分も、鍵が変わるまで持つ。出どころの行の番号で引く列で
 /// 持つ（行の数だけ引いて足すので、表を引くより軽い。量は出どころの行の数で抑えられる）。
 struct SourceWraps {
   /// 出どころ（弱く持つ——出どころが無くなれば、鍵は合わない）。
   weak var source: AnyObject?
-  let version: Int
   let width: Double
   let tabWidth: Double
   /// 出どころの行ごとの覚え——まだ計算していない（`unknown`）か、計算している途中（`pending`）か、1 段（`plain`）か、
@@ -217,18 +213,16 @@ struct SourceWraps {
   static let pending: Int32 = -1
   static let plain = Int32.max
 
-  init(source: AnyObject?, version: Int, width: Double, tabWidth: Double, lineCount: Int) {
+  init(source: AnyObject?, width: Double, tabWidth: Double, lineCount: Int) {
     self.source = source
-    self.version = version
     self.width = width
     self.tabWidth = tabWidth
     slots = ContiguousArray(repeating: Self.unknown, count: lineCount)
   }
 
-  /// 覚えの鍵が、出どころ `source` の版 `version`・幅 `width`・タブの刻み `tabWidth` と同じか（出どころが無ければ合わない）。
-  func matches(_ source: AnyObject?, version: Int, width: Double, tabWidth: Double) -> Bool {
-    source != nil && self.source === source && self.version == version && self.width == width
-      && self.tabWidth == tabWidth
+  /// 覚えの鍵が、出どころ `source`・幅 `width`・タブの刻み `tabWidth` と同じか（出どころが無ければ合わない）。
+  func matches(_ source: AnyObject?, width: Double, tabWidth: Double) -> Bool {
+    source != nil && self.source === source && self.width == width && self.tabWidth == tabWidth
   }
 
   /// 出どころの行 `row` をまだ計算していなければ、計算している途中にして true を返す。

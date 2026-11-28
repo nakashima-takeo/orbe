@@ -56,9 +56,7 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
-      let keepsLines =
-        rows.source === rowSource && sourceContent?.version == inserted.content?.version
-        && holdsInsertedLines(insertions)
+      let keepsLines = rows.source === rowSource && holdsInsertedLines(insertions)
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
