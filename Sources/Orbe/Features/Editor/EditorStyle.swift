@@ -136,16 +136,32 @@ struct EditorSurfaces {
   let prepare: @MainActor () -> Void
   /// 面の上に描く文言（打ち切った行の印・PR のスレッド）の言語。
   let language: @MainActor () -> Language
+  /// いくつかの面への操作を 1 つの取引にまとめる口（→ `transact`）。
+  private let batch: @MainActor (() -> Void, (() -> Void)?) -> Void
 
   init(
     registry: LanguageRegistry, make: @escaping @MainActor () -> (any TextSurface)?,
     prepare: @escaping @MainActor () -> Void = {},
-    language: @escaping @MainActor () -> Language = { .systemDefault }
+    language: @escaping @MainActor () -> Language = { .systemDefault },
+    batch: @escaping @MainActor (() -> Void, (() -> Void)?) -> Void = { body, then in
+      body()
+      then?()
+    }
   ) {
     self.registry = registry
     self.make = make
     self.prepare = prepare
     self.language = language
+    self.batch = batch
+  }
+
+  /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は、どれも `body` の
+  /// 終わりに 1 回だけ、まとめて確定する（入れ子なら、一番外側の終わり）。見え方を載せる・面の枠を置く・スクロールを
+  /// 共にする、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と見えている範囲は、
+  /// 確定の前の値——並びから位置を計算して置く仕事は、確定の後に行う `then` に渡す（入れ子なら、一番外側の確定の後）。
+  @MainActor
+  func transact(_ body: () -> Void, then: (() -> Void)? = nil) {
+    batch(body, then)
   }
 
   /// 本物の面を、指定の根の queries で組む。打ち切った行の印の文言は面を作る時点の UI の言語（`language`）で、印の数の
@@ -159,7 +175,8 @@ struct EditorSurfaces {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
         return makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { label($0) })
       },
-      prepare: prepareMetalTextEngine, language: language)
+      prepare: prepareMetalTextEngine, language: language,
+      batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }
 
   /// queries は `.app` の同梱物（`BundledResources.root` 直下の資源バンドル）から解く。

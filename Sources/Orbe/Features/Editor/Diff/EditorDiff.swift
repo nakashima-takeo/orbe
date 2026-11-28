@@ -158,12 +158,14 @@ final class EditorDiff {
   /// 見せ方 `mode` で見せる——古い側・新しい側の本文と並びを今の版に合わせ、面に diff の見え方を載せる。並列なら古い側の
   /// 面を作り、新しい側の面とスクロールを共にする。初めて見せるときは最初の変更区間へ送る。
   func present(_ mode: Mode) {
-    let switching = presented != nil && presented != mode
-    if switching { dropOldSurface() }
-    presented = mode
-    document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
-    document?.hunkLimit = Self.hunkLimit
-    if stale { refresh() } else { applyRows() }
+    surfaces.transact {
+      let switching = presented != nil && presented != mode
+      if switching { dropOldSurface() }
+      presented = mode
+      document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+      document?.hunkLimit = Self.hunkLimit
+      if stale { refresh() } else { applyRows() }
+    }
   }
 
   /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。古い側の版の文書・新しい側の版の文書・作業
@@ -195,8 +197,11 @@ final class EditorDiff {
     SurfaceLook.code.apply(to: document.surface, document: document)
   }
 
-  /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。
+  /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。新しい
+  /// 側の面とスクロールを共にするのを、先にやめる（残る面に次の見え方を載せる前に、対の高さと折り返すかを自分だけのものに
+  /// 戻す）。
   private func dropOldSurface() {
+    oldSurface?.stopSharingScroll()
     old?.detach()
     guard oldSurface != nil else { return }
     oldSurface = nil
@@ -237,17 +242,21 @@ final class EditorDiff {
 
   // MARK: - 作り直し
 
-  /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。
+  /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。面を作り直す・見え方を載せる・結ぶ・
+  /// pane へ面が替わったと知らせる（pane はその中で面を本体に載せて枠を置く）、は面への 1 つの取引にまとめる——新しい面が
+  /// 枠を持たない半端な組で確定しない。
   private func refresh() {
-    stale = false
-    let next = resolve()
-    if next != content {
-      content = next
-      if next != .ready { dropOldSurface() }
-      surfacesChanged = true
+    surfaces.transact {
+      stale = false
+      let next = resolve()
+      if next != content {
+        content = next
+        if next != .ready { dropOldSurface() }
+        surfacesChanged = true
+      }
+      applyRows()
+      settleSurfaces()
     }
-    applyRows()
-    settleSurfaces()
   }
 
   /// 出どころの答えに従って、両側と並びを今の材料に合わせ、中身を決める。実行中の行差分の依頼は、出どころが答えた両側の
@@ -308,13 +317,15 @@ final class EditorDiff {
         guard let self, revisionsComputing == texts else { return }
         revisionsComputing = nil
         pending = false
-        swapRevisions(texts, lineDiff: true) { _, _ in hunks }
-        if content != .ready {
-          content = .ready
-          surfacesChanged = true
+        surfaces.transact {
+          self.swapRevisions(texts, lineDiff: true) { _, _ in hunks }
+          if self.content != .ready {
+            self.content = .ready
+            self.surfacesChanged = true
+          }
+          self.applyRows()
+          self.settleSurfaces()
         }
-        applyRows()
-        settleSurfaces()
       }
     }
   }

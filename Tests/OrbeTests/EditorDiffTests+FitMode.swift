@@ -8,7 +8,10 @@ import XCTest
 /// diff の見せ方は本体の幅で決まる——窓の幅・左の列の開閉のどちらで本体の幅が変わっても見せ方が替わり、面が見えていない間に
 /// 幅が変わっても、見えたときの幅で決まる。PR のコメントの欄で打っている最中に替わっても、欄は主のまま残る。
 ///
-/// 壊れると何が起きるか: 広い窓でもインラインのまま・狭い窓でも並列のまま。制御 API で開いた diff や、⌘E で閉じている間に
+/// 並列の左右の面は、本体の幅が偶数でも奇数でも同じ幅で、面を本体に載せた確定の後は、配置をやり直しても枠が変わらない。
+///
+/// 壊れると何が起きるか: 広い窓でもインラインのまま・狭い窓でも並列のまま。並列の左右で、同じ中身の行が違う位置で折れる。
+/// diff を開くたびに、面が全幅と半分の幅で 2 回折り返す。制御 API で開いた diff や、⌘E で閉じている間に
 /// 窓の幅が変わった diff が、幅に合わない見せ方で出る。⌘B で左の列を閉じただけで、古い側の行にあるスレッドの返信の欄から
 /// 焦点が外れて続きの打鍵が捨てられたり、開いただけの新しいコメントの欄が消えたりする。
 extension EditorDiffTests {
@@ -25,6 +28,26 @@ extension EditorDiffTests {
     pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
     pane.sidebar.setOpen(true)
     pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "インライン")
+  }
+
+  /// 並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わった配置の後は、
+  /// もう一度配置しても、面の枠は変わらない（面を載せる所と配置が、同じ式で枠を置く）。
+  func testTheTwoSidesHaveTheSameWidth() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    let (tab, window) = tab(width: Self.sideWidth)
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    for width in [Self.sideWidth, Self.sideWidth + 1] {
+      resize(window, width: width)
+      pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
+      let frames = pane.diffSurfaces(diff).map(\.view.frame)
+      XCTAssertEqual(frames[0].width, frames[1].width, "窓の幅 \(width)")
+      XCTAssertEqual(frames[1].minX - frames[0].maxX, Theme.Stroke.hairline, "境の線")
+      XCTAssertLessThanOrEqual(pane.bodyRect.maxX - frames[1].maxX, 1, "余りは右端の 1pt まで")
+      pane.needsLayout = true
+      pane.layoutSubtreeIfNeeded()
+      XCTAssertEqual(pane.diffSurfaces(diff).map(\.view.frame), frames)
+    }
   }
 
   /// 面が見えていない間に開いた diff と、見えていない間に本体の幅が変わった diff は、面が見えたときの本体の幅で見せ方が

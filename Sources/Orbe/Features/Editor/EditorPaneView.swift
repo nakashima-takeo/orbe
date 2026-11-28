@@ -333,6 +333,8 @@ final class EditorPaneView: NSView {
 
   /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめて面の
   /// 見え方をコードへ戻す）、新しい本体を載せる（文書の面にはコードの見え方を、diff には今の見せ方の見え方を載せる）。
+  /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
+  /// 折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
   /// `prepareBodyIfVisible`）。検索を新しい文書に結び直し（同じ needle で敷き直すだけ）、文書が無くなれば欄は閉じる。
   /// 文書の知らせは、本体で編集する文書へ結び直す（→ `bindEditedDocument`）。
@@ -342,18 +344,20 @@ final class EditorPaneView: NSView {
   func show(_ next: EditorBody) {
     guard !next.isSame(as: body) else { return }
     let hadFocusInside = focusIsInBody
-    unbind(body)
-    body = next
-    switch next {
-    case .document(let document):
-      SurfaceLook.code.apply(to: document.surface, document: document)
-      install(document.surface)
-    case .diff(let diff):
-      showDiff(diff)
-      closeSearch()
-    case .empty:
-      closeSearch()
+    transactSurfaces {
+      unbind(body)
+      body = next
+      switch next {
+      case .document(let document):
+        SurfaceLook.code.apply(to: document.surface, document: document)
+        install(document.surface)
+      case .diff(let diff):
+        showDiff(diff)
+      case .empty: break
+      }
+      placeBodySurfaces()
     }
+    if document == nil { closeSearch() }
     search.bind(document)
     occurrences.bind(document)
     bindEditedDocument()

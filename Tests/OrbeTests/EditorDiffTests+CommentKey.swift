@@ -91,6 +91,46 @@ extension EditorDiffTests {
     XCTAssertTrue(shows(draft), "開いている欄に焦点を入れても、欄の全部が見える")
   }
 
+  /// 行の頭の「＋」を押して離すと（面は、自分の取引の中で受け手へ知らせる）、開いた欄の入力欄が主になり、欄の全部が
+  /// 見えている範囲に入る。
+  func testPressingTheLeadingMarkFocusesAndShowsTheNewDraft() throws {
+    try assertPressingTheLeadingMarkOpensAVisibleDraft(width: 900, presents: .inline)
+  }
+
+  /// 並列でも、行の頭の「＋」を押して離すと、開いた欄の入力欄が主になり、欄の全部が見えている範囲に入る。
+  func testPressingTheLeadingMarkInASideBySideDiffFocusesAndShowsTheNewDraft() throws {
+    try assertPressingTheLeadingMarkOpensAVisibleDraft(width: Self.sideWidth, presents: .side)
+  }
+
+  private func assertPressingTheLeadingMarkOpensAVisibleDraft(
+    width: CGFloat, presents mode: EditorDiff.Mode
+  ) throws {
+    let tall = (0..<1500).map { "w\($0)" }.joined(separator: " ")
+    let (diff, tab) = try commentedTab(
+      Remote(), edit: { try self.repo.write("a.txt", "one\n\(tall)\nthree\nfour\n") })
+    let window = try XCTUnwrap(tab.group.view.editor.window)
+    window.setContentSize(NSSize(width: width, height: 800))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    surface.flush()
+    let lineCount = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text).lineCount
+    let spot = try XCTUnwrap(surface.rows.spot(of: .document(1), lineCount: lineCount))
+    surface.beginLeadingMarkDrag(spot)
+    surface.finishLeadingMarkDrag()
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
+    XCTAssertTrue(draft.isFieldPrimary, "開いた欄の入力欄が主")
+    surface.flush()
+    let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(draft)))
+    let lineHeight = surface.rows.lineHeight
+    let (first, visible) = surface.viewportLines
+    let top = surface.rows.top(ofBlock: block)
+    XCTAssertGreaterThanOrEqual(top, Double(first) * lineHeight - 0.5)
+    XCTAssertLessThanOrEqual(
+      top + surface.rows.heights[block], Double(first + visible) * lineHeight + 0.5, "欄の全部が見える")
+  }
+
   /// 欄で打っている間は、c を扱わない（字として欄に入る）。
   func testCIsTypedIntoACommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
