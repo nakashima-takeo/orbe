@@ -179,4 +179,39 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.firstResponder === wsBTab.surface, "select による別 WS 遷移で端末に焦点")
     XCTAssertFalse(wc.browserView.focusIsInside, "select 後の syncCurrentWorkspace で奪い返さない")
   }
+
+  /// `WindowController.setBrowserMode` による `.sheet ⇄ .full` 切替中、ツールバー URL 欄編集中でも
+  /// 中間で `NSWindow` へ焦点落下せずブラウザ内へ焦点を保つ。
+  @MainActor
+  func testSetBrowserModeWhileEditingURLPreservesFocusWithoutIntermediateDrop() throws {
+    let window = OrbeWindowFake()
+    let wc = try restore(
+      [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [Self.plain])],
+      window: window)
+    window.isKey = true
+    let originalHandler = window.onFirstResponderChange
+    var focusDrops: [String] = []
+    window.onFirstResponderChange = { responder in
+      originalHandler?(responder)
+      if !wc.browserView.focusIsInside {
+        focusDrops.append(String(describing: responder))
+      }
+    }
+
+    wc.setBrowserMode(.sheet, animated: false)
+    for (nextMode, label) in [(BrowserMode.full, ".sheet → .full"), (.sheet, ".full → .sheet")] {
+      wc.browserView.beginURLEditing()
+      flush(window)
+      pumpMain(
+        until: {
+          (window.firstResponder as? NSTextView)?.isDescendant(of: wc.browserView.barHost) == true
+        }, "\(label): ツールバー URL 欄に焦点")
+      focusDrops.removeAll()
+      wc.setBrowserMode(nextMode, animated: false)
+      flush(window)
+      XCTAssertFalse(wc.browserView.isEditingURL, "\(label): URL 編集を終了する")
+      XCTAssertTrue(wc.browserView.focusIsInside, "\(label): ブラウザ内に焦点を保つ")
+      XCTAssertEqual(focusDrops, [], "\(label): 途中で NSWindow へ焦点落下しない")
+    }
+  }
 }

@@ -176,23 +176,41 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(displayChangeCount, 1, "未 materialize URL タブ切替で onActiveDisplayChange は 1 回のみ発火")
     let runtime = try XCTUnwrap(browser.mountedRuntime)
 
-    // ポップオーバー表示中に KVO 状態更新が来ても焦点が背後 WKWebView へ奪われない。
+    // 1. ポップオーバー表示中に KVO 状態更新が来ても onActiveDisplayChange を再発火せず焦点を奪わない。
     browser.openPopover(.profile)
     XCTAssertTrue(window.firstResponder === browser)
     runtime.isLoading = true
     runtime.estimatedProgress = 0.5
-    session.onActiveRuntimeStateChange?(runtime)
+    runtime.notifyStateChange()
+    XCTAssertEqual(displayChangeCount, 1, "KVO 状態更新は onActiveDisplayChange を再発火しない")
     XCTAssertTrue(browser.toolbar.isLoading, "ツールバー投影は更新される")
     XCTAssertEqual(browser.toolbar.estimatedProgress, 0.5, accuracy: 0.001)
     XCTAssertTrue(window.firstResponder === browser, "KVO 状態更新でポップオーバーから焦点を奪わない")
     browser.closePopover()
 
-    // URL 編集中に KVO 状態更新が来ても field editor 焦点を奪わない。
-    let editor = try beginAndFocusURLField(in: hosted)
+    // 2. 狭幅オーバーレイ表示中に KVO 状態更新が来ても onActiveDisplayChange を再発火せず背後へ奪わない。
+    browser.setSheetRatio(0.40)  // 400pt < 520pt
+    hosted.stage.layoutSubtreeIfNeeded()
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay)
+    XCTAssertTrue(window.firstResponder === browser)
     runtime.isLoading = false
-    runtime.estimatedProgress = 1.0
-    session.onActiveRuntimeStateChange?(runtime)
+    runtime.estimatedProgress = 0.75
+    runtime.notifyStateChange()
+    XCTAssertEqual(displayChangeCount, 1, "狭幅オーバーレイ中も onActiveDisplayChange を再発火しない")
     XCTAssertFalse(browser.toolbar.isLoading)
+    XCTAssertEqual(browser.toolbar.estimatedProgress, 0.75, accuracy: 0.001)
+    XCTAssertTrue(window.firstResponder === browser, "KVO 状態更新で狭幅オーバーレイから焦点を奪わない")
+    browser.toggleSidebar()
+
+    // 3. URL 編集中に KVO 状態更新が来ても field editor 焦点を奪わない。
+    let editor = try beginAndFocusURLField(in: hosted)
+    runtime.isLoading = true
+    runtime.estimatedProgress = 0.9
+    runtime.notifyStateChange()
+    XCTAssertEqual(displayChangeCount, 1, "URL 編集中も onActiveDisplayChange を再発火しない")
+    XCTAssertTrue(browser.toolbar.isLoading)
+    XCTAssertEqual(browser.toolbar.estimatedProgress, 0.9, accuracy: 0.001)
     XCTAssertTrue(window.firstResponder === editor, "KVO 状態更新で URL 編集中の焦点を奪わない")
   }
 
@@ -235,4 +253,97 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(browser.effectiveSidebarOverlay)
     XCTAssertTrue(browser.sheetView.isHidden)
   }
+
+  /// 共有 field editor を使う `NSTextField` 同士で直接フォーカス遷移したとき、`firstResponder` の
+  /// インスタンスが同一でもホスト変化を検知して `onFirstResponderChange` を発火し、
+  /// ブラウザ焦点状態が境界を跨いで正しく同期される。
+  func testSharedFieldEditorDirectTransitionNotifiesFirstResponderChange() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let underlayField = NSTextField(frame: NSRect(x: 20, y: 20, width: 120, height: 24))
+    hosted.underlay.addSubview(underlayField)
+
+    var notifications = 0
+    window.onFirstResponderChange = { _ in
+      notifications += 1
+      browser.setFocused(window.isKeyWindow && browser.focusIsInside)
+    }
+
+    browser.setMode(.sheet, animated: false)
+    let urlEditor = try beginAndFocusURLField(in: hosted)
+    XCTAssertTrue(urlEditor.isFieldEditor)
+    XCTAssertTrue(browser.isBrowserFocused)
+
+    // 1. ブラウザ内ツールバー URL 欄 → 下層 NSTextField への直接遷移。
+    notifications = 0
+    XCTAssertTrue(window.makeFirstResponder(underlayField))
+    let underlayEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertTrue(underlayEditor === urlEditor, "前提: 共有 field editor が使い回される")
+    XCTAssertGreaterThanOrEqual(notifications, 1, "共有 field editor のホスト変化で通知が発火する")
+    XCTAssertFalse(browser.isBrowserFocused, "下層入力欄への直接遷移でブラウザ焦点が外れる")
+
+    // 2. 下層 NSTextField → ブラウザ内新タブ NSTextField への直接遷移。
+    let newTabField = try XCTUnwrap(findPopoverTextField(in: browser.newTabHost))
+    notifications = 0
+    XCTAssertTrue(window.makeFirstResponder(newTabField))
+    XCTAssertTrue(window.firstResponder === urlEditor, "前提: 同一共有 field editor のまま")
+    XCTAssertGreaterThanOrEqual(notifications, 1, "ブラウザ内入力欄への直接遷移でも通知が発火する")
+    XCTAssertTrue(browser.isBrowserFocused, "ブラウザ内入力欄への直接遷移でブラウザ焦点が戻る")
+
+    // 3. 同一ホストへの再 makeFirstResponder では余計な通知を発火しない。
+    notifications = 0
+    XCTAssertTrue(window.makeFirstResponder(newTabField))
+    XCTAssertEqual(notifications, 0, "同一ホスト維持時は重複通知しない")
+  }
+
+  /// `OrbeWindow.selectNextKeyView` / `selectPreviousKeyView` は `sender` ではなく常に
+  /// `firstResponder` を境界判定起点とし、`firstResponder` 非 `NSView` 時の抜け道漏洩も
+  /// 境界外 `sender` 渡しによる境界内遷移の誤遮断も起こさない。
+  func testOrbeWindowSelectKeyViewUsesFirstResponderInsteadOfSender() throws {
+    let window = OrbeWindowFake()
+    window.isReleasedWhenClosed = false
+    window.isKey = true
+    holdUntilTestEnds(window)
+    addTeardownBlock { MainActor.assumeIsolated { window.contentView = nil } }
+
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let boundary = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 300))
+    let insideA = KeyLoopProbeView(frame: NSRect(x: 10, y: 200, width: 100, height: 24))
+    let insideB = KeyLoopProbeView(frame: NSRect(x: 10, y: 150, width: 100, height: 24))
+    let outside = KeyLoopProbeView(frame: NSRect(x: 240, y: 200, width: 100, height: 24))
+    boundary.addSubview(insideA)
+    boundary.addSubview(insideB)
+    root.addSubview(boundary)
+    root.addSubview(outside)
+    window.contentView = root
+    insideA.nextKeyView = insideB
+    insideB.nextKeyView = outside
+    outside.nextKeyView = insideA
+    window.initialFirstResponder = outside
+    window.keyViewContainmentBoundary = { boundary }
+
+    // 1. firstResponder == window（非 NSView）では境界内 sender を渡しても initialFirstResponder（境界外）へ漏れない。
+    XCTAssertTrue(window.makeFirstResponder(nil))
+    XCTAssertTrue(window.firstResponder === window)
+    window.selectNextKeyView(insideA)
+    XCTAssertTrue(window.firstResponder === window, "selectNextKeyView は境界内 sender を抜け道にしない")
+    window.selectPreviousKeyView(insideB)
+    XCTAssertTrue(window.firstResponder === window, "selectPreviousKeyView も境界内 sender を抜け道にしない")
+
+    // 2. firstResponder == insideA（境界内遷移合法）では境界外 sender を渡しても誤遮断されない。
+    XCTAssertTrue(window.makeFirstResponder(insideA))
+    window.selectNextKeyView(outside)
+    XCTAssertTrue(
+      window.firstResponder === insideB,
+      "firstResponder 起点の合法な境界内前方遷移を境界外 sender で誤遮断しない")
+
+    window.selectPreviousKeyView(outside)
+    XCTAssertTrue(
+      window.firstResponder === insideA,
+      "firstResponder 起点の合法な境界内後方遷移を境界外 sender で誤遮断しない")
+  }
+}
+
+private final class KeyLoopProbeView: NSView {
+  override var acceptsFirstResponder: Bool { true }
 }

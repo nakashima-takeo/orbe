@@ -265,4 +265,107 @@ extension BrowserLayerViewTests {
     for event in paletteEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
     XCTAssertTrue(commands.isEmpty)
   }
+
+  /// ツールバー URL 欄編集中に `.sheet ⇄ .full` を切り替えても（`setMode` 直接・`toolbar.onToggleFull`）、
+  /// `barHost` 同期退避により焦点が `NSWindow` へ落下せずブラウザ内へ留まる。
+  func testModeToggleWhileEditingURLKeepsFocusInsideBrowserWithoutDropping() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    var focusDrops: [String] = []
+    window.onFirstResponderChange = { responder in
+      let focused = window.isKeyWindow && browser.focusIsInside
+      browser.setFocused(focused)
+      if !focused { focusDrops.append(String(describing: responder)) }
+    }
+    browser.onRequestModeChange = { next, animated in
+      browser.setMode(next, animated: animated)
+    }
+
+    browser.setMode(.sheet, animated: false)
+    _ = try beginAndFocusURLField(in: hosted)
+    focusDrops.removeAll()
+    browser.setMode(.full, animated: false)
+    flush(window)
+    XCTAssertFalse(browser.isEditingURL)
+    XCTAssertTrue(browser.focusIsInside, ".sheet → .full で焦点がブラウザ内に留まる")
+    XCTAssertEqual(focusDrops, [], ".sheet → .full 途中で NSWindow へ落下しない")
+
+    _ = try beginAndFocusURLField(in: hosted)
+    focusDrops.removeAll()
+    browser.setMode(.sheet, animated: false)
+    flush(window)
+    XCTAssertFalse(browser.isEditingURL)
+    XCTAssertTrue(browser.focusIsInside, ".full → .sheet で焦点がブラウザ内に留まる")
+    XCTAssertEqual(focusDrops, [], ".full → .sheet 途中で NSWindow へ落下しない")
+
+    _ = try beginAndFocusURLField(in: hosted)
+    focusDrops.removeAll()
+    browser.toolbar.onToggleFull()
+    flush(window)
+    XCTAssertEqual(browser.mode, .full)
+    XCTAssertFalse(browser.isEditingURL)
+    XCTAssertTrue(browser.focusIsInside, "toolbar.onToggleFull でも焦点がブラウザ内に留まる")
+    XCTAssertEqual(focusDrops, [], "toolbar.onToggleFull 途中で NSWindow へ落下しない")
+  }
+
+  /// 新タブ「最近閉じたタブ」と `⌘⇧T` は現在スペースと同一プロファイル由来の履歴だけを対象とし、
+  /// 別プロファイル空間では非露出・不発・非消去を保ち、元プロファイルへ戻れば復元できる。
+  func testNewTabRecentlyClosedAndCommandShiftTIsolateProfiles() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/secret": "<!doctype html><title>Secret</title><p>s</p>"
+    ])
+    defer { server.stop() }
+    let secretURL = server.url(for: "/secret")
+    let freePersonal = session.store.freeSpaces[0]
+    let freeWork = session.store.freeSpaces[1]
+
+    browser.setMode(.full, animated: false)
+    func measureWindowHeight() throws -> CGFloat {
+      let size = NSSize(width: 1000, height: 100)
+      window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
+      hosted.stage.frame = NSRect(origin: .zero, size: size)
+      hosted.stage.layoutSubtreeIfNeeded()
+      flush(window)
+      let sv = try XCTUnwrap(firstScrollView(in: browser.newTabHost))
+      return try XCTUnwrap(sv.documentView).bounds.height
+    }
+
+    // 基準: work スペースで履歴 0 件時の新タブ本文高さを測る。
+    XCTAssertTrue(session.selectSpace(.free(freeWork.id)))
+    let emptyWorkHeight = try measureWindowHeight()
+    XCTAssertGreaterThan(emptyWorkHeight, 100, "前提: 新タブ本文の実高さを観測できている")
+
+    let tab = try XCTUnwrap(
+      session.openTab(in: freePersonal.id, section: .today, url: secretURL, title: "Secret"))
+    XCTAssertTrue(session.closeTab(tab.id, recordClosed: true))
+
+    // work スペースの新タブ画面では personal 履歴が描画されず、⌘⇧T も不発（編集・空タブ維持）。
+    XCTAssertTrue(session.selectSpace(.free(freeWork.id)))
+    let workHeightWithPrivateHistory = try measureWindowHeight()
+    XCTAssertEqual(
+      workHeightWithPrivateHistory, emptyWorkHeight, accuracy: 0.5,
+      "他プロファイルの閉じたタブ履歴は新タブ画面へ描画しない")
+
+    browser.openNewTab()
+    let emptyWorkTab = try XCTUnwrap(session.store.activeTab)
+    let urlEditor = try beginAndFocusURLField(in: hosted)
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("T", [.command, .shift])))
+    XCTAssertEqual(session.store.activeSpaceSelection, .free(freeWork.id))
+    XCTAssertNotNil(session.store.tab(id: emptyWorkTab.id), "不発 ⌘⇧T では空タブを掃除しない")
+    XCTAssertTrue(browser.isEditingURL)
+    XCTAssertTrue(window.firstResponder === urlEditor)
+    browser.cancelURLEditing()
+
+    // personal スペースへ戻ると新タブ画面へ表示され、⌘⇧T で元スペースへ復元できる。
+    XCTAssertTrue(session.selectSpace(.free(freePersonal.id)))
+    let personalHeight = try measureWindowHeight()
+    XCTAssertGreaterThan(
+      personalHeight, emptyWorkHeight + 20, "同一プロファイルへ戻ると最近閉じたタブが表示される")
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("T", [.command, .shift])))
+    XCTAssertEqual(session.store.activeTab?.url, secretURL)
+    XCTAssertEqual(session.store.activeSpaceSelection, .free(freePersonal.id))
+  }
 }

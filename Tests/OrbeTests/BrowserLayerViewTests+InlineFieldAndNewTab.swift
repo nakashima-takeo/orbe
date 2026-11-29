@@ -108,15 +108,15 @@ extension BrowserLayerViewTests {
     nextTurn()
     XCTAssertTrue(window.firstResponder === browser, "session.openTab 直接呼び出しは入力欄へ自動フォーカスしない")
 
-    // 3. openNewTab() 直後に beginURLEditing() が入ると canFocusInput が偽になり URL 欄焦点を奪わない。
-    browser.openNewTab()
-    browser.beginURLEditing()
+    // 3. ツールバー URL 欄編集中は canFocusInput の !isEditingURL ガードにより新タブ focusToken で奪われない。
+    let urlEditor = try beginAndFocusURLField(in: hosted)
+    browser.newTabModel.focusToken &+= 1
     flush(window)
     nextTurn()
     XCTAssertTrue(browser.isEditingURL)
     XCTAssertTrue(
-      (window.firstResponder as? NSTextView)?.isDescendant(of: browser.barHost) == true,
-      "openNewTab() 直後の beginURLEditing() でツールバー URL 欄の焦点を新タブ欄が奪わない")
+      window.firstResponder === urlEditor,
+      "ツールバー URL 欄編集確定後に新タブ focusToken が進んでも焦点を奪わない")
     browser.cancelURLEditing()
 
     // 4. 非空 TODAY タブはクイックアクセス選択・最近閉じたタブ復元のいずれでも掃除しない。
@@ -185,6 +185,116 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(
       window.firstResponder === browser,
       "非表示フィールドの focusToken 更新では !isHiddenOrHasHiddenAncestor によりゴースト焦点を奪わない")
+  }
+
+  /// 単体 `BrowserInlineTextField` は隣接キービューがあっても実 `Tab` / `Shift+Tab` を消費し、
+  /// `onBlur` を誤発火せず焦点と編集中テキストを維持する。
+  func testInlineTextFieldConsumesTabAndBacktabWithoutBlurOrFocusEscape() throws {
+    let hosted = hostBrowser()
+    let window = hosted.window
+    window.autorecalculatesKeyViewLoop = true
+
+    let model = TokenProbeModel()
+    var blurCount = 0
+    let fieldHost = NSHostingView(
+      rootView: TokenInlineFieldProbeView(model: model, onBlur: { blurCount += 1 }))
+    fieldHost.frame = NSRect(x: 20, y: 20, width: 200, height: 30)
+    let neighbor = NSTextField(frame: NSRect(x: 240, y: 20, width: 120, height: 24))
+    hosted.underlay.addSubview(fieldHost)
+    hosted.underlay.addSubview(neighbor)
+    hosted.stage.layoutSubtreeIfNeeded()
+    window.recalculateKeyViewLoop()
+
+    let field = try XCTUnwrap(findPopoverTextField(in: fieldHost))
+    XCTAssertNotNil(field.nextValidKeyView, "前提: 再計算後の前方キービュー辺が存在する")
+    XCTAssertNotNil(field.previousValidKeyView, "前提: 再計算後の後方キービュー辺が存在する")
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    replaceAll("draft-url", in: editor)
+
+    let tab = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+      isARepeat: false, keyCode: 48)!
+    let backtab = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [.shift],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "\u{19}", charactersIgnoringModifiers: "\u{19}",
+      isARepeat: false, keyCode: 48)!
+
+    deliverKeyDown(tab, to: window)
+    XCTAssertEqual(blurCount, 0, "Tab で onBlur が発火しない")
+    XCTAssertTrue(window.firstResponder === editor, "Tab で隣接キービューへ逃げない")
+    XCTAssertEqual(editor.string, "draft-url", "Tab で編集中テキストを壊さない")
+
+    deliverKeyDown(backtab, to: window)
+    XCTAssertEqual(blurCount, 0, "Shift+Tab で onBlur が発火しない")
+    XCTAssertTrue(window.firstResponder === editor, "Shift+Tab で隣接キービューへ逃げない")
+    XCTAssertEqual(editor.string, "draft-url", "Shift+Tab で編集中テキストを壊さない")
+  }
+
+  /// ツールバー URL 欄編集中に新タブ中央 URL ボックスの左アイコン部・上余白を実クリックすると、
+  /// ツールバー編集を終了し焦点落下なしで新タブ中央 URL 入力欄へ焦点が移る。
+  func testNewTabInputBoxIconAndPaddingClickTransfersFocusFromToolbarURLEditing() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    var focusDrops: [String] = []
+    window.onFirstResponderChange = { responder in
+      let focused = window.isKeyWindow && browser.focusIsInside
+      browser.setFocused(focused)
+      if !focused { focusDrops.append(String(describing: responder)) }
+    }
+    browser.setMode(.sheet, animated: false)
+    placeOffscreen(window)
+    flush(window)
+
+    let field = try XCTUnwrap(findPopoverTextField(in: browser.newTabHost))
+    let fieldRect = field.convert(field.bounds, to: nil)
+    XCTAssertLessThan(
+      fieldRect.height, Theme.Layout.browserNewTabInputHeight - 10,
+      "前提: NSTextField の上下にクリック余白が存在する")
+
+    let clickPoints: [(point: NSPoint, label: String)] = [
+      (NSPoint(x: fieldRect.minX - 16, y: fieldRect.midY), "左アイコン部"),
+      (NSPoint(x: fieldRect.midX, y: fieldRect.maxY + 8), "上余白"),
+    ]
+    for item in clickPoints {
+      _ = try beginAndFocusURLField(in: hosted)
+      XCTAssertTrue(browser.isEditingURL)
+      focusDrops.removeAll()
+
+      clickWindowPoint(item.point, in: window)
+      flush(window)
+      nextTurn()
+      XCTAssertFalse(browser.isEditingURL, "\(item.label) クリックでツールバー URL 編集が終了する")
+      XCTAssertTrue(
+        (window.firstResponder as? NSTextView)?.isDescendant(of: browser.newTabHost) == true,
+        "\(item.label) クリックで新タブ中央 URL 入力欄へ焦点が移る")
+      XCTAssertTrue(browser.newTabModel.isInputFocused)
+      XCTAssertEqual(focusDrops, [], "\(item.label) クリック途中で NSWindow へ焦点落下しない")
+    }
+  }
+
+  /// 非フォーカス右シートからの `openNewTab()` は成功時・`session.openTab` 失敗時のいずれも
+  /// 同一ターンで同期 `focusBrowser()` し、下層へ焦点を残さない。
+  func testOpenNewTabFromUnfocusedSheetFocusesBrowserSynchronously() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let outsider = NSTextField(frame: NSRect(x: 20, y: 20, width: 100, height: 24))
+    hosted.underlay.addSubview(outsider)
+    browser.setMode(.sheet, animated: false)
+    XCTAssertTrue(window.makeFirstResponder(outsider))
+    XCTAssertFalse(browser.focusIsInside, "前提: 下層に焦点")
+
+    browser.sidebarActions.onOpenNewTab()
+    XCTAssertTrue(window.firstResponder === browser, "openNewTab() 直後に同期でブラウザへ焦点を移す")
+    XCTAssertTrue(browser.focusIsInside)
+    flush(window)
+    nextTurn()
+    XCTAssertTrue(
+      (window.firstResponder as? NSTextView)?.isDescendant(of: browser.newTabHost) == true,
+      "次ターンで新タブ中央入力欄へ焦点が移る")
   }
 }
 
