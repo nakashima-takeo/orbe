@@ -80,8 +80,9 @@ extension PrCommentPicture {
     return right
   }
 
-  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。本文には、組んだ本文の層をメタの行の下に
-  /// 置く。編集しているコメントは、本文の代わりに編集の欄を置く。高さを返す。
+  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。メタの行の右の「編集」「削除」はいつも
+  /// 全部を出し、左の並び（書いた人・時刻・未送信の札）は、その左端の手前までに収める（→ `meta`）。本文には、組んだ本文の
+  /// 層をメタの行の下に置く。編集しているコメントは、本文の代わりに編集の欄を置く。高さを返す。
   static func comment(
     _ entry: Entry, in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
@@ -100,8 +101,12 @@ extension PrCommentPicture {
     let left = avatar.maxX + Size.editorPrThreadAvatarGap
     let right = frame.maxX - 1 - Size.editorPrThreadPadX
     let metaHeight = Fonts.editorPrThreadHead.pointSize * Fonts.editorPrThreadBodyLineHeight
-    meta(comment, at: CGPoint(x: left, y: top), height: metaHeight, &canvas)
-    commentControls(entry, at: CGPoint(x: right, y: top + metaHeight / 2), &canvas)
+    let controls = commentControls(
+      entry, at: CGPoint(x: right, y: top + metaHeight / 2), &canvas)
+    let limit = controls < right ? controls - Size.editorPrThreadMetaGap : right
+    meta(
+      comment, in: CGRect(x: left, y: top, width: max(0, limit - left), height: metaHeight),
+      &canvas)
     var y = top + metaHeight
     if let composer = entry.editing {
       y += editor(
@@ -114,28 +119,42 @@ extension PrCommentPicture {
     return max(size, y - top)
   }
 
-  /// メタの行: 書いた人（11 semibold）・時刻（11 tertiary）・未送信の札（字 10・枠 1・角丸 3）。
+  /// メタの行（矩形 `area` の左端から）: 書いた人（11 semibold）・時刻（11 tertiary）・未送信の札（字 10・枠 1・角丸 3）。
+  /// `area` の幅に収まらなければ、書いた人（末尾を省き、1 字も入らなければ出さない）・時刻・未送信の札の順に譲る（時刻を
+  /// 出せない幅では、書いた人も出さない）。
   private static func meta(
-    _ comment: GitHubPullRequestReview.Comment, at origin: CGPoint, height: CGFloat,
-    _ canvas: inout PrCommentCanvas
+    _ comment: GitHubPullRequestReview.Comment, in area: CGRect, _ canvas: inout PrCommentCanvas
   ) {
     let small = Fonts.editorPrThreadHead
-    let baseline = PrCommentStyle.baseline(top: origin.y, height: height, font: small)
-    var x = origin.x
-    if let author = comment.author {
-      canvas.label(
-        author, font: Fonts.editorPrThreadAuthor, color: Ink.textPrimary, x: x,
-        baseline: baseline)
-      x += PrCommentStyle.width(author, Fonts.editorPrThreadAuthor) + Size.editorPrThreadMetaGap
-    }
+    let baseline = PrCommentStyle.baseline(top: area.minY, height: area.height, font: small)
+    let gap = Size.editorPrThreadMetaGap
     let language = canvas.state.language
     let when = ElapsedText.ago(comment.createdAt, now: Date(), language: language)
-    canvas.label(when, font: small, color: Ink.editorTertiary, x: x, baseline: baseline)
-    x += PrCommentStyle.width(when, small) + Size.editorPrThreadMetaGap
-    guard comment.isPending else { return }
     let badge = Fonts.editorPrThreadBadge
     let label = L10n.string(.editorPrThreadPending, language)
     let width = PrCommentStyle.width(label, badge) + 8 + 2
+    var room = area.width
+    let showsBadge = comment.isPending && room >= width
+    if showsBadge { room -= width + gap }
+    let whenWidth = PrCommentStyle.width(when, small)
+    let showsWhen = room >= whenWidth
+    if showsWhen { room -= whenWidth + gap }
+    var x = area.minX
+    if showsWhen,
+      let author = comment.author.flatMap({
+        fitted($0, font: Fonts.editorPrThreadAuthor, width: room)
+      })
+    {
+      canvas.label(
+        author, font: Fonts.editorPrThreadAuthor, color: Ink.textPrimary, x: x,
+        baseline: baseline)
+      x += PrCommentStyle.width(author, Fonts.editorPrThreadAuthor) + gap
+    }
+    if showsWhen {
+      canvas.label(when, font: small, color: Ink.editorTertiary, x: x, baseline: baseline)
+      x += whenWidth + gap
+    }
+    guard showsBadge else { return }
     canvas.elements.append(
       .box(
         ZoneBox(

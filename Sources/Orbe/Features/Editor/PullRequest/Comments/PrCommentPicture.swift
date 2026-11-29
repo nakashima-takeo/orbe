@@ -220,6 +220,13 @@ enum PrCommentPicture {
   /// 畳んだ頭に出す本文の先頭の、字（Unicode のスカラー）の数の上限（組む字を本文の長さに依らず抑える）。
   private static let summaryLimit = 200
 
+  /// `string` を幅 `width` に収めたもの（収まらなければ末尾を省く）。省いても 1 字も入らなければ nil。
+  static func fitted(_ string: String, font: NSFont, width: CGFloat) -> String? {
+    let cut = truncated(string, font: font, width: width)
+    guard !cut.isEmpty, cut != "…", PrCommentStyle.width(cut, font) <= width else { return nil }
+    return cut
+  }
+
   /// `string` が幅 `width` に収まらなければ、収まる所で切って「…」を付ける。
   static func truncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard width > 0 else { return "" }
