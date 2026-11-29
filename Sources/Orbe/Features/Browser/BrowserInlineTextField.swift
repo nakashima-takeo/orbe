@@ -11,9 +11,11 @@ struct BrowserInlineTextField: NSViewRepresentable {
   var font: NSFont = Theme.Typography.browserURL
   var focusToken = 0
   var selectAllOnFocus = true
+  var clearOnCommit = false
   var canFocus: () -> Bool = { true }
   var onFocusChange: ((Bool) -> Void)?
   var onCommit: (String) -> Bool
+  var onShiftCommit: ((String) -> Bool)?
   var onCancel: () -> Void
   var onBlur: () -> Void = {}
 
@@ -39,9 +41,11 @@ struct BrowserInlineTextField: NSViewRepresentable {
   func updateNSView(_ nsView: NSTextField, context: Context) {
     let coordinator = context.coordinator
     coordinator.onTextChange = { text = $0 }
+    coordinator.clearOnCommit = clearOnCommit
     coordinator.canFocus = canFocus
     coordinator.onFocusChange = onFocusChange
     coordinator.onCommit = onCommit
+    coordinator.onShiftCommit = onShiftCommit
     coordinator.onCancel = onCancel
     coordinator.onBlur = onBlur
     nsView.placeholderString = placeholder
@@ -88,20 +92,25 @@ struct BrowserInlineTextField: NSViewRepresentable {
   }
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(
+    let coordinator = Coordinator(
       onTextChange: { text = $0 },
       canFocus: canFocus,
       onFocusChange: onFocusChange,
       onCommit: onCommit,
+      onShiftCommit: onShiftCommit,
       onCancel: onCancel,
       onBlur: onBlur)
+    coordinator.clearOnCommit = clearOnCommit
+    return coordinator
   }
 
   final class Coordinator: NSObject, NSTextFieldDelegate {
     var onTextChange: (String) -> Void
+    var clearOnCommit = false
     var canFocus: () -> Bool
     var onFocusChange: ((Bool) -> Void)?
     var onCommit: (String) -> Bool
+    var onShiftCommit: ((String) -> Bool)?
     var onCancel: () -> Void
     var onBlur: () -> Void
     var lastFocusToken = 0
@@ -113,6 +122,7 @@ struct BrowserInlineTextField: NSViewRepresentable {
       canFocus: @escaping () -> Bool,
       onFocusChange: ((Bool) -> Void)?,
       onCommit: @escaping (String) -> Bool,
+      onShiftCommit: ((String) -> Bool)?,
       onCancel: @escaping () -> Void,
       onBlur: @escaping () -> Void
     ) {
@@ -120,6 +130,7 @@ struct BrowserInlineTextField: NSViewRepresentable {
       self.canFocus = canFocus
       self.onFocusChange = onFocusChange
       self.onCommit = onCommit
+      self.onShiftCommit = onShiftCommit
       self.onCancel = onCancel
       self.onBlur = onBlur
     }
@@ -154,7 +165,19 @@ struct BrowserInlineTextField: NSViewRepresentable {
       }
       if commandSelector == #selector(NSResponder.insertNewline(_:)) {
         endedExplicitly = true
-        if !onCommit(control.stringValue) {
+        let isShift = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+        let accepted =
+          if isShift, let onShiftCommit {
+            onShiftCommit(control.stringValue)
+          } else {
+            onCommit(control.stringValue)
+          }
+        if accepted && clearOnCommit {
+          control.stringValue = ""
+          textView.string = ""
+          onTextChange("")
+          endedExplicitly = false
+        } else if !accepted {
           endedExplicitly = false
         }
         return true

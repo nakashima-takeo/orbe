@@ -12,12 +12,14 @@ final class BrowserSidebarActions {
   var onSelectSpace: (BrowserActiveSpaceSelection) -> Void = { _ in }
   var onOpenCreateSpace: () -> Void = {}
   var onOpenEditSpace: (UUID, Bool) -> Void = { _, _ in }
+  var onOpenDownloads: () -> Void = {}
 }
 
 /// Arc 式の 256px 左サイドバー骨格。
-/// ヘッダ（スペース名＋プロファイルピル）・スクロール領域（最上部スロット → `PINNED` → `TODAY` → `+ 新しいタブ`）・下端スペース切替バーで構成する。
+/// ヘッダ（スペース名＋プロファイルピル）・スクロール領域（最上部スロット → `PINNED` → `TODAY` → `+ 新しいタブ`）・進行中ダウンロードカード・下端スペース切替バーで構成する。
 struct BrowserSidebarRoot: View {
   let store: BrowserStore
+  let downloadManager: BrowserDownloadManager
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
   let actions: BrowserSidebarActions
@@ -25,6 +27,7 @@ struct BrowserSidebarRoot: View {
   var body: some View {
     let activeSpace = store.activeSpace
     let activeTabId = activeSpace.flatMap { store.activeTabId(in: $0.id) }
+    let activeDownloads = downloadManager.activeDownloads
 
     VStack(spacing: 0) {
       if let activeSpace {
@@ -32,6 +35,12 @@ struct BrowserSidebarRoot: View {
         tabList(space: activeSpace, activeTabId: activeTabId)
       } else {
         Spacer(minLength: 0)
+      }
+      if !activeDownloads.isEmpty {
+        BrowserSidebarDownloadCard(
+          activeItems: activeDownloads,
+          localization: localization,
+          onTap: actions.onOpenDownloads)
       }
       switcherBar
     }

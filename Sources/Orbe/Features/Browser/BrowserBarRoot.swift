@@ -23,10 +23,13 @@ struct BrowserBarRoot: View {
   }
 
   private var toolbarRow: some View {
-    BrowserToolbarLayout(
+    let controlsHidden = model.isEditingURL
+    return BrowserToolbarLayout(
       spacing: Theme.Layout.browserBarGap,
       urlMarginX: Theme.Layout.browserURLMarginX,
-      urlPeekMinWidth: Theme.Layout.browserURLPeekMinWidth
+      urlPeekMinWidth: Theme.Layout.browserURLPeekMinWidth,
+      urlConsoleMinWidth: Theme.Layout.browserURLConsoleMinWidth,
+      isEditingURL: model.isEditingURL
     ) {
       BrowserIconButton(
         glyph: BrowserGlyphs.sidebar,
@@ -35,6 +38,8 @@ struct BrowserBarRoot: View {
         tooltip: localization.string(.browserBarToggleSidebar),
         action: model.onToggleSidebar
       )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
       BrowserIconButton(
         glyph: BrowserGlyphs.back,
         isEnabled: model.canGoBack,
@@ -42,6 +47,8 @@ struct BrowserBarRoot: View {
         tooltip: localization.string(.browserBarBack),
         action: model.onBack
       )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
       BrowserIconButton(
         glyph: BrowserGlyphs.forward,
         isEnabled: model.canGoForward,
@@ -49,6 +56,8 @@ struct BrowserBarRoot: View {
         tooltip: localization.string(.browserBarForward),
         action: model.onForward
       )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
       BrowserIconButton(
         glyph: model.isLoading ? BrowserGlyphs.stop : BrowserGlyphs.reload,
         isEnabled: model.canReloadOrStop,
@@ -56,12 +65,25 @@ struct BrowserBarRoot: View {
         tooltip: localization.string(model.isLoading ? .browserBarStop : .browserBarReload),
         action: model.onReloadOrStop
       )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
       BrowserURLBar(model: model, localization: localization)
         .browserToolbarURL()
       if model.mode == .full && model.isPeeking {
         BrowserFullPeekPill(underlay: model.peekUnderlay, localization: localization)
+          .opacity(controlsHidden ? 0 : 1)
+          .allowsHitTesting(!controlsHidden)
           .browserToolbarPeekPill()
       }
+      BrowserConsoleToolbarButton(
+        errorCount: model.consoleErrorCount,
+        isActive: model.isConsoleOpen,
+        tooltip: localization.string(.browserBarConsole),
+        action: model.onToggleConsole
+      )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
+      .browserToolbarOptionalButton()
       BrowserIconButton(
         glyph: BrowserGlyphs.sheetToggle,
         isEnabled: true,
@@ -70,9 +92,23 @@ struct BrowserBarRoot: View {
           model.mode == .sheet ? .browserBarSwitchToFull : .browserBarSwitchToSheet),
         action: model.onToggleFull
       )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
+      BrowserIconButton(
+        glyph: BrowserGlyphs.more,
+        isEnabled: true,
+        isActive: model.isMoreMenuOpen,
+        tooltip: localization.string(.browserBarMore),
+        action: model.onToggleMoreMenu
+      )
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
     }
     .padding(.leading, Theme.Layout.browserBarLeading)
-    .padding(.trailing, Theme.Layout.browserBarTrailing)
+    .padding(
+      .trailing,
+      model.isEditingURL ? Theme.Layout.browserBarLeading : Theme.Layout.browserBarTrailing
+    )
     .frame(height: Theme.Layout.browserBar - Theme.Stroke.hairline)
     .opacity(model.isInteractiveFocused ? 1 : Theme.Opacity.browserBarInactive)
     .animation(.easeOut(duration: Theme.Motion.quick), value: model.isInteractiveFocused)
@@ -211,6 +247,57 @@ private struct BrowserURLBar: View {
         .lineLimit(1)
         .truncationMode(.tail)
     }
+  }
+}
+
+/// ツールバーの Console / Network 開閉ボタン。エラー件数が 1 件以上のときだけ赤バッジ（上限 `99+`）を併記する。
+private struct BrowserConsoleToolbarButton: View {
+  let errorCount: Int
+  let isActive: Bool
+  let tooltip: String
+  let action: () -> Void
+  @State private var isHovered = false
+
+  var body: some View {
+    HStack(spacing: 5) {
+      BrowserGlyphView(
+        glyph: BrowserGlyphs.console,
+        size: 13,
+        color: isActive || isHovered ? Color.theme.textPrimary : Color.theme.textSecondary)
+      if errorCount > 0 {
+        Text(errorCount > 99 ? "99+" : "\(errorCount)")
+          .font(Font.theme.browserConsoleBadge)
+          .foregroundStyle(Color.theme.danger)
+          .padding(.horizontal, 4)
+          .frame(minWidth: 15, minHeight: 15)
+          .background(Capsule().fill(Color.theme.browserConsoleBadgeBg))
+      }
+    }
+    .padding(.horizontal, errorCount > 0 ? 7 : 0)
+    .frame(
+      minWidth: Theme.Layout.browserIconButton,
+      minHeight: Theme.Layout.browserIconButton,
+      maxHeight: Theme.Layout.browserIconButton
+    )
+    .background(
+      RoundedRectangle(cornerRadius: Theme.Layout.browserIconButtonRadius)
+        .fill(backgroundColor)
+    )
+    .fixedSize()
+    .contentShape(Rectangle())
+    .onHover { isHovered = $0 }
+    .onTapGesture(perform: action)
+    .help(tooltip)
+  }
+
+  private var backgroundColor: Color {
+    if isActive {
+      return Color.theme.surfaceInk.opacity(Theme.Opacity.browserButtonActive)
+    }
+    if isHovered {
+      return Color.theme.surfaceInk.opacity(Theme.Opacity.browserButtonHover)
+    }
+    return .clear
   }
 }
 

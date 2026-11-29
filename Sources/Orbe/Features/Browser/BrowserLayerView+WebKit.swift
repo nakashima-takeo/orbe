@@ -12,12 +12,19 @@ extension BrowserLayerView {
       let isNowNavigated = next?.hasNavigated ?? false
       newTabHost.isHidden = isNowNavigated
       syncToolbar(from: next)
+      syncConsoleState()
+      syncActiveJSDialog()
       if wasEmpty && isNowNavigated && mode.isOpen && focusIsInside && !isEditingURL {
         focusBrowser()
       }
       return
     }
     let wasFocused = focusIsInside
+    let leavingWebView = mountedRuntime?.webView
+    mountedRuntime?.dialogQueue.cancelAll()
+    if findController.isOpen {
+      closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
+    }
     if isEditingURL {
       endURLEditingKeepingFocus()
     }
@@ -45,6 +52,8 @@ extension BrowserLayerView {
       newTabModel.inputText = ""
     }
     syncToolbar(from: next)
+    syncConsoleState()
+    syncActiveJSDialog()
     if mode.isOpen && wasFocused {
       focusBrowser()
     }
@@ -55,6 +64,7 @@ extension BrowserLayerView {
     guard mountedRuntime === runtime else { return }
     newTabHost.isHidden = runtime.hasNavigated
     syncToolbar(from: runtime)
+    syncConsoleState()
   }
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
@@ -122,14 +132,19 @@ extension BrowserLayerView {
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)
   }
 
-  /// 明示確定（Enter）。有効な URL なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。無効なら編集欄に留まる。
+  /// 明示確定（Enter）。HTTP(S) URL 遷移または Google 検索なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。
+  /// 空入力や非 HTTP(S) スキーム明示入力は拒否して編集欄に留める。
   func commitURLEditing(_ text: String) -> Bool {
-    guard let url = BrowserURLInput.resolve(text) else {
+    let targetURL: URL
+    switch BrowserURLInput.resolveInput(text) {
+    case .navigate(let url), .search(let url, _):
+      targetURL = url
+    case .rejected:
       NSSound.beep()
       return false
     }
     endURLEditingKeepingFocus()
-    if session.load(url) {
+    if session.load(targetURL) {
       closeSidebarOverlay(focusingBrowser: false)
     }
     focusBrowser()
