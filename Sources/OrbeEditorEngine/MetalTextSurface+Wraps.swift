@@ -72,7 +72,7 @@ extension MetalTextSurface {
         width: width, tabWidth: tabWidth, version: content.version,
         lines: LineWraps(lines: LineWrap.wrap(rows: 0..<text.lineCount, in: text, metrics)),
         inserted: LineWraps(
-          lines: insertedWraps(rows.insertedLines, width: width, tabWidth: tabWidth))))
+          lines: insertedWraps(rows.insertedSources, width: width, tabWidth: tabWidth))))
     return before
   }
 
@@ -88,24 +88,27 @@ extension MetalTextSurface {
   }
 
   /// 並びを置き直すとき（取引の中）に引き継ぐ折り返しの状態——置き直す前の状態 `previous` の差し込んだ行の木の、
-  /// 変わっていない先頭の `kept.head` 行と末尾の `kept.tail` 行を高さごと引き継ぎ、間だけを、置き直す差し込んだ行の列の塊
-  /// `blocks` の、間の行の今の幅の折り返しに置き換える。折り返す字の量が上限を超えたら nil（確定で全部を組み直す）。
+  /// 変わっていない先頭の `kept.head` 行と末尾の `kept.tail` 行を高さごと引き継ぎ、間だけを、置き直す差し込みの列
+  /// `insertions` の、間の行の今の幅の折り返しに置き換える。折り返す字の量が上限を超えたら nil（確定で全部を組み直す）。
   func wrapping(
-    continuing previous: RowLayout.Wrapping?, placing blocks: LineBlocks, kept: KeptInserted
+    continuing previous: RowLayout.Wrapping?, placing insertions: [RowInsertion], kept: KeptInserted
   ) -> RowLayout.Wrapping? {
     guard var next = previous, let text = bodySite.sourceContent?.text, wraps(text) else {
       return nil
     }
     let replaced = kept.head..<(next.inserted.lineCount - kept.tail)
-    var middle: [InsertedLine] = []
-    var before = 0
     let end = kept.items - kept.itemsBefore + replaced.upperBound
-    for block in blocks where before < end {
-      let (from, to) = (max(kept.head, before), min(end, before + block.lines.count))
-      if from < to { middle += block.lines[(from - before)..<(to - before)] }
-      before += block.lines.count
+    guard kept.head < end || !replaced.isEmpty else { return next }
+    var middle: [Int] = []
+    var before = 0
+    for insertion in insertions where before < end {
+      guard case .lines(let lines) = insertion.content else { continue }
+      let (from, to) = (max(kept.head, before), min(end, before + lines.count))
+      if from < to {
+        for line in lines[(from - before)..<(to - before)] { middle.append(line.line ?? -1) }
+      }
+      before += lines.count
     }
-    guard !middle.isEmpty || !replaced.isEmpty else { return next }
     next.inserted.replace(
       replaced, with: insertedWraps(middle, width: next.width, tabWidth: next.tabWidth))
     return next
@@ -121,16 +124,14 @@ extension MetalTextSurface {
     }
   }
 
-  /// 差し込んだ行 `lines` ごとの折り返し（何も指さない行と、出どころの写しが無い行は 1 段）。並びを置いたときに引いた
+  /// 差し込んだ行ごとの折り返し——`sources` は、行が指す出どころの行（何も指さない行は −1。その行と、出どころの写しが
+  /// 無い行は 1 段）。並びを置いたときに引いた
   /// 出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み `tabWidth` で計算して
   /// 覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
-  func insertedWraps(
-    _ lines: some Sequence<InsertedLine>, width: Double, tabWidth: Double
-  ) -> [WrappedLine?] {
-    let contents = lines.map(\.line)
+  func insertedWraps(_ sources: [Int], width: Double, tabWidth: Double) -> [WrappedLine?] {
     guard let content = inserted.content else {
       var plain = SourceWraps(source: nil, width: width, tabWidth: tabWidth, lineCount: 0)
-      return Self.insertedWraps(contents, memo: &plain) { _ in [] }
+      return Self.insertedWraps(sources, memo: &plain) { _ in [] }
     }
     var memo = inserted.wraps
     inserted.wraps = nil
@@ -139,7 +140,7 @@ extension MetalTextSurface {
         source: rowSource, width: width, tabWidth: tabWidth, lineCount: content.text.lineCount)
     }
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
-    let result = Self.insertedWraps(contents, memo: &memo!) {
+    let result = Self.insertedWraps(sources, memo: &memo!) {
       LineWrap.wrap(rows: $0, in: content.text, metrics)
     }
     inserted.wraps = memo
@@ -150,16 +151,12 @@ extension MetalTextSurface {
   /// 行をまとめて `wrap` で計算して覚える）。行ごとの仕事を閉包に渡さない——main に隔離された閉包は、呼ぶたびに main で
   /// 呼ばれたかを確かめる（動的な隔離の確かめ）ので、行の数だけ呼ぶと重い。
   private nonisolated static func insertedWraps(
-    _ sources: [Int?], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
+    _ sources: [Int], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
   ) -> [WrappedLine?] {
-    var rows: [Int] = []
-    rows.reserveCapacity(sources.count)
-    for source in sources {
-      if let row = source, row < memo.slots.count { rows.append(row) } else { rows.append(-1) }
-    }
+    let slots = memo.slots.count
     var start = -1
     var end = -1
-    for row in rows where row >= 0 && memo.claim(row) {
+    for row in sources where row >= 0 && row < slots && memo.claim(row) {
       if row == end {
         end += 1
         continue
@@ -169,8 +166,8 @@ extension MetalTextSurface {
     }
     if start >= 0 { memo.remember(start..<end, wrap(start..<end)) }
     var lines: [WrappedLine?] = []
-    lines.reserveCapacity(rows.count)
-    for row in rows { lines.append(row >= 0 ? memo.wrap(ofLine: row) : nil) }
+    lines.reserveCapacity(sources.count)
+    for row in sources { lines.append(row >= 0 && row < slots ? memo.wrap(ofLine: row) : nil) }
     return lines
   }
 

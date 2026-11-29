@@ -51,15 +51,14 @@ extension MetalTextSurface {
       }
       let sameSource = rows.source === rowSource
       let keepsLines = sameSource && holdsInsertedLines(insertions)
-      let lineBlocks = Self.lineBlocks(insertions)
-      let kept = keptInserted(placing: lineBlocks, lineCount: lineCount, sameSource: sameSource)
+      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
       syncZones(zoneList)
       if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
       inserted.content = sourceContent
-      let wrapping = wrapping(continuing: self.rows.wrapping, placing: lineBlocks, kept: kept)
+      let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
       self.rows.replace(blocks(insertions), spans: rows.spans, wrapping: wrapping)
       dropStaleWrapping()
       if partner != nil, self.rows.wrapping != nil {
@@ -85,17 +84,6 @@ extension MetalTextSurface {
           height: gapHeight(ObjectIdentifier(zone)))
       }
     }
-  }
-
-  /// 差し込みの列 `insertions` の、差し込んだ行の列の塊（空の塊を除く）。
-  private static func lineBlocks(_ insertions: [RowInsertion]) -> LineBlocks {
-    var result: LineBlocks = []
-    for insertion in insertions {
-      if case .lines(let lines) = insertion.content, !lines.isEmpty {
-        result.append((insertion.line, lines))
-      }
-    }
-    return result
   }
 
   /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
