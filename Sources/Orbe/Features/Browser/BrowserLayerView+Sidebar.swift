@@ -20,18 +20,21 @@ extension BrowserLayerView {
     toolbar.onBack = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
+      self.closeSidebarOverlay(focusingBrowser: false)
       self.goBack()
       self.focusBrowser()
     }
     toolbar.onForward = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
+      self.closeSidebarOverlay(focusingBrowser: false)
       self.goForward()
       self.focusBrowser()
     }
     toolbar.onReloadOrStop = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
+      self.closeSidebarOverlay(focusingBrowser: false)
       self.reloadOrStop()
       self.focusBrowser()
     }
@@ -88,6 +91,7 @@ extension BrowserLayerView {
       return self.mode.isOpen && !self.hasNavigated && !self.isPopoverOpen
         && !self.isSidebarOverlay && !self.isEditingURL
     }
+    newTabActions.onTapInputBox = { [weak self] in self?.handleNewTabInputBoxTap() }
     newTabActions.onCommitURL = { [weak self] text in self?.commitNewTabURL(text) ?? false }
     newTabActions.onCancelInput = { [weak self] in self?.cancelNewTabURL() }
     newTabActions.onSelectQuickAccess = { [weak self] tabId in self?.selectQuickAccessTab(tabId) }
@@ -108,7 +112,7 @@ extension BrowserLayerView {
   func prepareForToolbarAction(endingURLEditing: Bool) {
     closePopover()
     if endingURLEditing {
-      endURLEditingExternally()
+      endURLEditingKeepingFocus()
     }
   }
 
@@ -160,8 +164,7 @@ extension BrowserLayerView {
 
   func openPopover(_ next: BrowserPopoverState) {
     guard mode.isOpen else { return }
-    reclaimFocusToSelfIfInside(barHost)
-    endURLEditingExternally()
+    endURLEditingKeepingFocus()
     reclaimFocusToSelfIfInside(contentView)
     reclaimFocusToSelfIfInside(popoverHost)
     popoverModel.state = next
@@ -182,17 +185,16 @@ extension BrowserLayerView {
 
   func openNewTab() {
     guard mode.isOpen else { return }
-    let wasEditing = isEditingAnyURL
     closePopover()
-    reclaimFocusToSelfIfInside(barHost)
-    endURLEditingExternally()
+    endURLEditingKeepingFocus()
     if isSidebarOverlay {
       closeSidebarOverlay(focusingBrowser: false)
     }
     guard session.openTab(section: .today, url: nil, activate: true) != nil else {
-      if wasEditing { focusBrowser() }
+      focusBrowser()
       return
     }
+    focusBrowser()
     newTabModel.inputText = ""
     newTabModel.focusToken = max(1, newTabModel.focusToken &+ 1)
   }
@@ -202,23 +204,21 @@ extension BrowserLayerView {
     guard mode.isOpen else { return }
     guard let tab = session.store.activeTab, tab.section == .today else { return }
     closePopover()
-    reclaimFocusToSelfIfInside(barHost)
+    endURLEditingKeepingFocus()
     reclaimFocusToSelfIfInside(newTabHost)
-    endURLEditingExternally()
     _ = session.closeTab(tab.id, recordClosed: true)
     focusBrowser()
   }
 
-  /// `⌘⇧T` 専用: 復元可能な履歴が無ければ編集も焦点も変えない真の無動作。
-  /// 復元成功時は新タブ画面の一覧クリックと同様に未遷移 `TODAY` 空タブを自動掃除する。
+  /// `⌘⇧T` 専用: 復元可能な履歴が無ければ編集・焦点・狭幅オーバーレイを変えない真の無動作。
+  /// 復元成功時は狭幅オーバーレイも閉じ、新タブ画面の一覧クリックと同様に未遷移 `TODAY` 空タブを自動掃除する。
   func reopenClosedTabFromShortcut() {
     guard mode.isOpen else { return }
     guard session.store.nextReopenableClosedTab() != nil else { return }
     let wasEditing = isEditingAnyURL
     closePopover()
-    reclaimFocusToSelfIfInside(barHost)
+    endURLEditingKeepingFocus()
     reclaimFocusToSelfIfInside(newTabHost)
-    endURLEditingExternally()
     let emptyTabId = reusableEmptyTodayTabId(excluding: nil)
     guard session.reopenClosedTab() != nil else {
       if wasEditing { focusBrowser() }
@@ -227,6 +227,7 @@ extension BrowserLayerView {
     if let emptyTabId {
       _ = session.closeTab(emptyTabId, recordClosed: false)
     }
+    closeSidebarOverlay(focusingBrowser: false)
     focusBrowser()
   }
 
@@ -298,9 +299,16 @@ extension BrowserLayerView {
     focusBrowser()
   }
 
+  func handleNewTabInputBoxTap() {
+    guard !newTabModel.isInputFocused else { return }
+    closePopover()
+    endURLEditingKeepingFocus()
+    newTabModel.focusToken = max(1, newTabModel.focusToken &+ 1)
+  }
+
   func handleNewTabBackgroundTap() {
     closePopover()
-    endURLEditingExternally()
+    endURLEditingKeepingFocus()
     focusBrowser()
   }
 

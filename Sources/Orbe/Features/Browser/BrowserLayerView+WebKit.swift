@@ -19,8 +19,7 @@ extension BrowserLayerView {
     }
     let wasFocused = focusIsInside
     if isEditingURL {
-      reclaimFocusToSelfIfInside(barHost)
-      endURLEditingExternally()
+      endURLEditingKeepingFocus()
     }
     if mountedRuntime !== next {
       reclaimFocusToSelfIfInside(contentView)
@@ -86,7 +85,7 @@ extension BrowserLayerView {
   // MARK: - 遷移操作（session へ委譲）
 
   func load(_ url: URL) {
-    session.load(url)
+    _ = session.load(url)
   }
 
   func loadHTMLString(_ html: String, baseURL: URL?) {
@@ -101,7 +100,8 @@ extension BrowserLayerView {
     session.goForward()
   }
 
-  func reloadPage() {
+  @discardableResult
+  func reloadPage() -> Bool {
     session.reloadPage()
   }
 
@@ -118,26 +118,34 @@ extension BrowserLayerView {
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)
   }
 
-  /// 明示確定（Enter）。有効な URL なら遷移して編集を閉じ `focusTarget` へ戻す。無効なら編集欄に留まる。
+  /// 明示確定（Enter）。有効な URL なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。無効なら編集欄に留まる。
   func commitURLEditing(_ text: String) -> Bool {
     guard let url = BrowserURLInput.resolve(text) else {
       NSSound.beep()
       return false
     }
-    toolbar.isEditingURL = false
-    load(url)
+    endURLEditingKeepingFocus()
+    if session.load(url) {
+      closeSidebarOverlay(focusingBrowser: false)
+    }
     focusBrowser()
     return true
   }
 
   /// 明示取消（Esc）。編集を閉じて `focusTarget` へ戻す。
   func cancelURLEditing() {
-    toolbar.isEditingURL = false
-    toolbar.editingText = toolbar.rawURL
+    endURLEditingKeepingFocus()
     focusBrowser()
   }
 
-  /// 外因終了（blur・`⌘B` 閉鎖・ボタン押下・モード変更）。焦点は動かさず編集状態のみ解除する。
+  /// ツールバー URL 欄編集中にブラウザ内へ焦点を保ったまま編集を終了する。
+  /// 入力欄の破棄前に `barHost` 配下から同期退避し、`NSWindow` への一時的な焦点落下を防ぐ。
+  func endURLEditingKeepingFocus() {
+    reclaimFocusToSelfIfInside(barHost)
+    endURLEditingExternally()
+  }
+
+  /// 外因終了（blur・`⌘B` 閉鎖・下層譲り）。焦点は動かさず編集状態のみ解除する。
   func endURLEditingExternally() {
     guard toolbar.isEditingURL else { return }
     toolbar.isEditingURL = false

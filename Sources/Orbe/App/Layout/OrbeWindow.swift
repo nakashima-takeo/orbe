@@ -17,6 +17,7 @@ class OrbeWindow: NSWindow {
 
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
+  private weak var outerPreviousFieldEditorHost: NSView?
 
   /// 主窓の大きさとスタイルで作る。
   convenience init() {
@@ -38,14 +39,18 @@ class OrbeWindow: NSWindow {
   override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
     if makeFirstResponderDepth == 0 {
       outerPreviousResponder = firstResponder
+      outerPreviousFieldEditorHost = Self.fieldEditorHost(of: firstResponder)
     }
     makeFirstResponderDepth += 1
     let changed = super.makeFirstResponder(responder)
     makeFirstResponderDepth -= 1
     if makeFirstResponderDepth == 0 {
       let previous = outerPreviousResponder
+      let previousHost = outerPreviousFieldEditorHost
       outerPreviousResponder = nil
-      if firstResponder !== previous {
+      outerPreviousFieldEditorHost = nil
+      let currentHost = Self.fieldEditorHost(of: firstResponder)
+      if firstResponder !== previous || currentHost !== previousHost {
         onFirstResponderChange?(firstResponder)
       }
     }
@@ -63,33 +68,29 @@ class OrbeWindow: NSWindow {
   }
 
   override func selectNextKeyView(_ sender: Any?) {
-    let origin = (sender as? NSView) ?? (firstResponder as? NSView)
-    guard allowKeyViewTransition(from: origin, following: true) else { return }
+    guard allowKeyViewTransition(from: firstResponder as? NSView, following: true) else { return }
     super.selectNextKeyView(sender)
   }
 
   override func selectPreviousKeyView(_ sender: Any?) {
-    let origin = (sender as? NSView) ?? (firstResponder as? NSView)
-    guard allowKeyViewTransition(from: origin, following: false) else { return }
+    guard allowKeyViewTransition(from: firstResponder as? NSView, following: false) else { return }
     super.selectPreviousKeyView(sender)
   }
 
   private func allowKeyViewTransition(from origin: NSView?, following: Bool) -> Bool {
     guard let boundary = keyViewContainmentBoundary?() else { return true }
     guard let origin else { return false }
-    let start: NSView
-    if let textView = origin as? NSTextView, textView.isFieldEditor,
-      let host = textView.delegate as? NSView
-    {
-      start = host
-    } else {
-      start = origin
-    }
+    let start = Self.fieldEditorHost(of: origin) ?? origin
     let candidate = following ? start.nextValidKeyView : start.previousValidKeyView
     guard let candidate else { return false }
     guard candidate === boundary || candidate.isDescendant(of: boundary) else { return false }
     if start !== boundary && candidate === boundary { return false }
     return true
+  }
+
+  private static func fieldEditorHost(of responder: NSResponder?) -> NSView? {
+    guard let textView = responder as? NSTextView, textView.isFieldEditor else { return nil }
+    return textView.delegate as? NSView
   }
 
   override func sendEvent(_ event: NSEvent) {

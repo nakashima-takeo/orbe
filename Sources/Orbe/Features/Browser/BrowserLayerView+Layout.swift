@@ -32,9 +32,58 @@ struct BrowserSidebarLayout: Equatable {
   }
 }
 
-/// `BrowserLayerView` の幾何配置・外観追従・フェードアニメーション。
+/// `BrowserLayerView` のビュー構成・幾何配置・外観追従・フェードアニメーション。
 extension BrowserLayerView {
   private static let fadeKey = "browserFade"
+
+  func assembleViews() {
+    for view in [
+      leftVeilView, sheetView, leftBorderLine, barGround, belowBar, belowGround,
+      contentView, sidebarScrim, sidebarContainer, sidebarGround, sidebarBorder, peekRailView,
+    ] {
+      view.wantsLayer = true
+      view.autoresizingMask = []
+    }
+    sheetView.clipsToBounds = false
+    sheetView.layer?.masksToBounds = false
+    belowBar.clipsToBounds = true
+    contentView.clipsToBounds = true
+    sidebarContainer.clipsToBounds = false
+    sidebarContainer.layer?.masksToBounds = false
+    for host in [barHost, newTabHost, sidebarHost, popoverHost, snapBadgeHost] as [NSView] {
+      host.wantsLayer = true
+      host.layer?.isOpaque = false
+      host.autoresizingMask = []
+    }
+    barHost.clipsToBounds = true
+    barHost.layer?.masksToBounds = true
+    popoverHost.isHidden = true
+    resizeHandle.autoresizingMask = []
+    resizeHandle.coordinateView = self
+
+    addSubview(leftVeilView)
+    addSubview(sheetView)
+    addSubview(peekRailView)
+
+    sheetView.addSubview(leftBorderLine)
+    sheetView.addSubview(barGround)
+    sheetView.addSubview(belowBar)
+    sheetView.addSubview(barHost)
+    sheetView.addSubview(resizeHandle)
+    sheetView.addSubview(snapBadgeHost)
+
+    belowBar.addSubview(belowGround)
+    belowBar.addSubview(contentView)
+    belowBar.addSubview(sidebarScrim)
+    belowBar.addSubview(sidebarContainer)
+    belowBar.addSubview(popoverHost)
+
+    contentView.addSubview(newTabHost)
+
+    sidebarContainer.addSubview(sidebarGround)
+    sidebarContainer.addSubview(sidebarHost)
+    sidebarContainer.addSubview(sidebarBorder)
+  }
 
   override func layout() {
     super.layout()

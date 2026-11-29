@@ -12,6 +12,7 @@ import SwiftUI
 /// 新しいタブ画面から `BrowserLayerView` への一方向コールバック束。
 final class BrowserNewTabActions {
   var canFocusInput: () -> Bool = { true }
+  var onTapInputBox: () -> Void = {}
   var onCommitURL: (String) -> Bool = { _ in false }
   var onCancelInput: () -> Void = {}
   var onSelectQuickAccess: (UUID) -> Void = { _ in }
@@ -137,10 +138,7 @@ struct BrowserNewTabView: View {
           lineWidth: 1.5)
     )
     .contentShape(Rectangle())
-    .onTapGesture {
-      guard !model.isInputFocused else { return }
-      model.focusToken = max(1, model.focusToken &+ 1)
-    }
+    .onTapGesture(perform: actions.onTapInputBox)
   }
 
   // MARK: - クイックアクセス（Favorites＋PINNED 最大 8 件）

@@ -114,7 +114,9 @@ extension BrowserLayerView {
       closeActiveTodayTab()
     case .reload:
       guard !isEditingAnyURL else { return }
-      reloadPage()
+      if reloadPage() {
+        closeSidebarOverlay(focusingBrowser: true)
+      }
     case .reopenClosedTab:
       reopenClosedTabFromShortcut()
     case .toggleSidebar:
@@ -137,7 +139,7 @@ extension BrowserLayerView {
 
   func dragDidStart() {
     closePopover()
-    endURLEditingExternally()
+    endURLEditingKeepingFocus()
     focusBrowser()
     let session = BrowserResizeSession(initialRatio: sheetRatio, containerWidth: bounds.width)
     resizeSession = session

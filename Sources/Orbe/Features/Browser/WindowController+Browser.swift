@@ -31,14 +31,7 @@ extension WindowController {
     }
     window.keyViewContainmentBoundary = { [weak self] in
       guard let self, self.model.overlay == .none else { return nil }
-      guard self.browserMode == .full || self.browserView.ownsKeyRouting else { return nil }
-      if self.browserView.isPopoverOpen { return self.browserView.popoverHost }
-      if let webView = self.browserView.webView, self.browserView.hasNavigated,
-        !self.browserView.isEditingAnyURL, !self.browserView.isSidebarOverlay
-      {
-        return webView
-      }
-      return self.browserView
+      return self.browserView.keyViewContainmentBoundary
     }
     browserView.onWindowCommand = { [weak self] command in
       self?.handleWindowCommand(command)
@@ -90,7 +83,6 @@ extension WindowController {
   private func applyBrowserMode(_ next: BrowserMode, animated: Bool) {
     browserMode = next
     optionHold.interrupt()
-    browserView.endURLEditingExternally()
     browserView.setMode(next, animated: animated)
   }
 
