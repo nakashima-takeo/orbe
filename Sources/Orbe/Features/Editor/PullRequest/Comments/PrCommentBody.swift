@@ -144,7 +144,7 @@ private struct Parts {
 
   /// 提案の段 `block`（`index` 番目）を上端 `y` に置き、高さを返す——枠（角丸 8・枠 1）の中に、頭（高さ 24 の「提案」）と、
   /// 直した後の行（行の高さ 18・追加の地。行番号の列と ＋ の列は、折り返した行の最初の段にだけ出す）。行番号の列は、提案の
-  /// 最初の行の番号が在るときだけ出す。行を消す提案（`deletes`）は、頭だけの枠。
+  /// 最初の行の番号が在るときだけ出す。行を消す提案（`deletes`）は、頭（「提案: 行を削除」）だけの枠。
   private mutating func suggestion(
     _ block: PrCommentBlock, deletes: Bool, index: Int, top y: CGFloat
   ) -> CGFloat {
@@ -162,8 +162,7 @@ private struct Parts {
     let height = head + CGFloat(rows.count) * lineHeight
     let radius = Size.editorPrSuggestionRadius
     suggestionHead(
-      CGRect(x: frame.minX, y: y, width: frame.width, height: head),
-      bottomRadius: rows.isEmpty ? radius : 0)
+      CGRect(x: frame.minX, y: y, width: frame.width, height: head), deletes: deletes)
     if let typeset {
       elements.append(
         .box(
@@ -196,13 +195,14 @@ private struct Parts {
     return height
   }
 
-  /// 提案の段の頭（「提案」。上の 2 角は枠の角丸、下の 2 角は `bottomRadius`）を `band` に置く。
-  private mutating func suggestionHead(_ band: CGRect, bottomRadius: CGFloat) {
+  /// 提案の段の頭を `band` に置く。直した後の行が続く提案は「提案」（上の 2 角だけ枠の角丸）、行を消す提案（`deletes`）は
+  /// 「提案: 行を削除」（頭だけの枠なので、4 角とも枠の角丸）。
+  private mutating func suggestionHead(_ band: CGRect, deletes: Bool) {
+    let radius = Size.editorPrSuggestionRadius
     elements.append(
       .box(
         ZoneBox(
-          frame: band,
-          radius: .init(top: Size.editorPrSuggestionRadius, bottom: bottomRadius),
+          frame: band, radius: .init(top: radius, bottom: deletes ? radius : 0),
           fill: EditorStyle.fill(Theme.Opacity.editorPrSuggestionHead))))
     let font = Fonts.editorPrSuggestionHead
     elements.append(
@@ -213,8 +213,9 @@ private struct Parts {
             y: PrCommentStyle.baseline(top: band.minY, height: band.height, font: font)),
           runs: [
             ZoneTextRun(
-              L10n.string(.editorPrSuggestion, suggestion.language), font: font,
-              color: Ink.textMuted)
+              L10n.string(
+                deletes ? .editorPrSuggestionDelete : .editorPrSuggestion, suggestion.language),
+              font: font, color: Ink.textMuted)
           ])))
   }
 

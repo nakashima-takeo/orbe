@@ -91,6 +91,7 @@ extension L10n {
     ),
     .editorPrThreadDeleted: ("このスレッドは GitHub から削除されました", "This thread was deleted on GitHub"),
     .editorPrSuggestion: ("提案", "Suggestion"),
+    .editorPrSuggestionDelete: ("提案: 行を削除", "Suggestion: delete lines"),
     .editorPrCommentEdit: ("編集", "Edit"),
     .editorPrCommentDelete: ("削除", "Delete"),
     .editorPrCommentSave: ("保存", "Save"),
