@@ -14,8 +14,8 @@ extension MetalTextSurface {
     precondition(!isClosed && !other.isClosed, "閉じた面は結べない")
     transact {
       other.transact {
-        flush()
-        other.flush()
+        flushPending()
+        other.flushPending()
         scroll.share(with: other.scroll)
         partner = other
         other.partner = self

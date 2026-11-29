@@ -5,12 +5,12 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 項目の高さのうち段の数を超える分（字を持たない段）——面が作る空きの地で塗られ、行の型の地は字の段にだけ出て、押せば
+/// 項目の高さのうち段の数を超える分（字の無い段）——面が作る空きの地で塗られ、行の型の地は字の段にだけ出て、押せば
 /// その行の最後の段に当たり、先頭に見えているときに折り返しが変わっても、相手の面の字を手がかりに同じ所が残る。壊れると、
 /// 短い行の下の空きが追加・削除の色で塗られて行が長く見える・空きを押すとキャレットが別の行へ飛ぶ・幅を変えると、長い行の
 /// 途中を読んでいた並列の差分が、行の頭へ戻る。
 extension SurfacePairTests {
-  /// 字を持たない段と、詰め物の高さの全部と、相手と同じ高さの空きは、空きの地（斜線）。行の型の地は字の段だけ。
+  /// 字の無い段と、詰め物の高さの全部と、相手と同じ高さの空きは、空きの地（斜線）。行の型の地は字の段だけ。
   func testBlankSegmentsPadsAndGapsDrawTheGapFill() throws {
     let both = try pair(text([10, 10, 10]), text([10, 160, 10, 160]))
     let (left, right) = (both.left.surface, both.right.surface)
@@ -25,7 +25,7 @@ extension SurfacePairTests {
     assertPaired(both)
     let rows = left.rows
     XCTAssertGreaterThan(rows.height(ofInserted: 0, inBlock: 0), 2, "前提: 詰め物が、相手の折り返した行の高さ")
-    XCTAssertGreaterThan(rows.height(ofLine: 2), 2, "前提: 型のある短い行の下に、字を持たない段")
+    XCTAssertGreaterThan(rows.height(ofLine: 2), 2, "前提: 型のある短い行の下に、字の無い段")
     let shot = try pixelShot(both.left)
     let config = left.config
     let xs = 500..<600
@@ -52,17 +52,17 @@ extension SurfacePairTests {
     XCTAssertTrue(hatched(pad + 1), "詰め物の、相手の行に揃えた高さ")
     let styled = rows.unit(ofLine: 2)
     XCTAssertEqual(count(styled).red, xs.count, "行の型の地は字の段")
-    XCTAssertTrue(hatched(styled + 1), "字を持たない段は、行の型の地ではなく空きの地")
+    XCTAssertTrue(hatched(styled + 1), "字の無い段は、行の型の地ではなく空きの地")
     XCTAssertTrue(hatched(rows.unit(ofBlock: 1) + 0.5), "相手と同じ高さの空き")
     XCTAssertEqual(count(rows.unit(ofLine: 0)).other, 0, "前提: 型の無い 1 段の行は塗らない")
   }
 
-  /// 字を持たない段を押すと、その行の最後の段の、押した横の位置の字（字より右なら行末）に当たる。字を持たない段の上には、
+  /// 字の無い段を押すと、その行の最後の段の、押した横の位置の字（字より右なら行末）に当たる。字の無い段の上には、
   /// 点の下の字が無い。
   func testPressingABlankSegmentHitsTheLinesLastSegment() throws {
     let both = try pair(text([10, 10]), text([160, 10]))
     let left = both.left.surface
-    XCTAssertGreaterThan(left.rows.height(ofLine: 0), 2, "前提: 字を持たない段が在る")
+    XCTAssertGreaterThan(left.rows.height(ofLine: 0), 2, "前提: 字の無い段が在る")
     let config = left.config
     let column = left.surfaceLayout.column
     let blank = config.topInset + config.lineHeight * 1.5
@@ -76,7 +76,7 @@ extension SurfacePairTests {
       "前提: 字の段の上には、点の下の字が在る")
   }
 
-  /// 先頭に見えている段が、自分の面では字を持たない段（字は相手の面の長い行の途中）のとき、幅を変えて折り返しが変わっても、
+  /// 先頭に見えている段が、自分の面では字の無い段（字は相手の面の長い行の途中）のとき、幅を変えて折り返しが変わっても、
   /// 2 面とも、相手の面で読んでいた字の段が先頭に残る。
   func testABlankSegmentAtTheTopFollowsThePartnersText() throws {
     let lines = [10, 10, 10, 10, 10, 600] + [Int](repeating: 10, count: 40)
@@ -89,7 +89,7 @@ extension SurfacePairTests {
     right.scroll(to: RowPosition(line: 5, offset: 6))
     right.flush()
     XCTAssertEqual(left.viewport.top, RowPosition(line: 5, offset: 6), "前提: 左の面は長い行の途中")
-    XCTAssertEqual(right.viewport.top, RowPosition(line: 5, offset: 6), "前提: 右の面は字を持たない段")
+    XCTAssertEqual(right.viewport.top, RowPosition(line: 5, offset: 6), "前提: 右の面は字の無い段")
     let head = wrap.start(of: 6)
     transactMetalTextSurfaces {
       for surface in [left, right] {

@@ -135,9 +135,7 @@ extension MetalTextSurface {
   /// 前から変わったか画像を持つ材料を外したなら、どの材料も指さない画像の覚えを手放す。どれも、幅が変わらず、描き直した絵の
   /// 高さと画像が変わらない取引（スクロール・打鍵・ホバー）では、置いている絵の差し込みと入力欄の数に比例する仕事をしない。
   func settleZones() {
-    guard !zones.isEmpty || !unplacedFields.isEmpty || zonesResized || zoneImagesChanged else {
-      return
-    }
+    guard zonesNeedSettling else { return }
     let width = zoneWidth
     if settledZoneWidth != width {
       settledZoneWidth = width

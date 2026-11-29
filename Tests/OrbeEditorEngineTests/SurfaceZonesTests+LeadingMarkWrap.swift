@@ -16,13 +16,12 @@ extension SurfaceZonesTests {
     let opened = try open(body, name: "a.txt", size: size)
     _ = host(opened, size: size)
     let surface = opened.surface
-    let presentation = Self.presentation
     let source = InsertedText()
     var inserted = source.lines([words])
     inserted[0].markGroup = 0
     let target = MarkRecorder()
     surface.setPresentation(
-      presentation,
+      Self.presentation,
       rows: SurfaceRows(
         insertions: [RowInsertion(line: 2, content: .lines(inserted))],
         spans: [LineSpan(line: 0, markGroup: 0)], source: source, leadingMarkTarget: target))

@@ -32,7 +32,7 @@ public struct SurfacePresentation: Equatable {
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
   /// 面が、スクロールを共にする相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
-  /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字を持たない段）と、相手と同じ高さの空き
+  /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字の無い段）と、相手と同じ高さの空き
   /// （`RowInsertion.Content.gap`）。塗るのは型の地だけ。
   public var gapStyle: Int?
 

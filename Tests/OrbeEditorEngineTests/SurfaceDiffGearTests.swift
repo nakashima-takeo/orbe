@@ -132,7 +132,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(layout.gutter.other, max(config.gutterWidth, ceil(config.numberWidth(21)) + 16))
   }
 
-  /// 折り返す構成の面で、型のある文書の行（インラインの diff の追加の行）が折り返すと、地は全部の段に出て、記号と番号（行の
+  /// 折り返す面で、型のある文書の行（インラインの diff の追加の行）が折り返すと、地は全部の段に出て、記号と番号（行の
   /// 番号・もう一方の番号）は 1 段目にだけ出る。
   func testAWrappedStyledLineShowsItsGroundOnEverySegmentAndItsGearOnTheFirst() throws {
     let words = (0..<60).map { "w\($0)" }.joined(separator: " ")

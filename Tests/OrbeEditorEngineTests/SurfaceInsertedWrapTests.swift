@@ -15,7 +15,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
   private let red = NSColor(srgbRed: 0.5, green: 0, blue: 0, alpha: 1)
   private let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
 
-  /// インラインの diff の構成（折り返す）——番号 2 列・記号の列 18・型 0（地・記号）。
+  /// インラインの diff の構成——番号 2 列・記号の列 18・型 0（地・記号）。
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
