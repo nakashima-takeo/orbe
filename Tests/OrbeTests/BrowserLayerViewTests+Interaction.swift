@@ -149,13 +149,16 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(
       browser.performKeyEquivalent(with: .key("T", [.command, .shift])),
       "⌘⇧T は閉じたタブ復元として消費")
-    XCTAssertTrue(commands.isEmpty, "ブラウザ固有 5 キーは onWindowCommand を呼ばない")
+    XCTAssertTrue(
+      browser.performKeyEquivalent(with: .key("C", [.command, .shift])),
+      "⌘⇧C はクリーン URL コピーとして消費")
+    XCTAssertTrue(commands.isEmpty, "ブラウザ固有キーは onWindowCommand を呼ばない")
 
-    // 安全遷移系（availableWithoutTabs 6 コマンド＋⌘⇧←/→ 含む全 ChromeAction 転送群）を上位転送する。
+    // 安全遷移系（availableWithoutTabs 5 コマンド＋⌘⇧←/→ 含む ChromeAction 転送群）を上位転送する。
     for event in [
       NSEvent.key("e"), .key("F", [.command, .shift]), .key("}", [.command, .shift]),
       .key("{", [.command, .shift]), .key("E", [.command, .shift]),
-      .key("S", [.command, .shift]), .key("C", [.command, .shift]),
+      .key("S", [.command, .shift]),
       .key("A", [.command, .shift]), .key("X", [.command, .shift]),
       .key(","), .key("h"),
       specialKey(.rightArrow, keyCode: 124, flags: [.command, .shift], in: window),
@@ -165,7 +168,7 @@ extension BrowserLayerViewTests {
       commands,
       [
         .toggleEditorFace, .findInProject, .nextTab, .prevTab, .openEditor,
-        .switchWorkspace, .launchDefaultAgent, .showAgentPalette, .showTaskPalette,
+        .switchWorkspace, .showAgentPalette, .showTaskPalette,
         .showSettings, .toggleHelp, .nextTab, .prevTab,
       ])
     commands.removeAll()
@@ -280,7 +283,7 @@ extension BrowserLayerViewTests {
     deliverKeyDown(cmdShiftLeft, to: window)
     XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: fullLength))
 
-    replaceAll("not a url", in: editor)
+    replaceAll("javascript:alert(1)", in: editor)
     deliverKeyDown(browserKeyEvent("\r", keyCode: 36, in: window), to: window)
     XCTAssertTrue(browser.isEditingURL, "不正入力の Enter は編集欄に留まる")
     XCTAssertEqual(finishCount, 1, "不正入力では遷移しない")

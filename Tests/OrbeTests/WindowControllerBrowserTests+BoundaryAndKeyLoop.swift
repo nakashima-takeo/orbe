@@ -89,27 +89,27 @@ extension WindowControllerBrowserTests {
   private func assertEditingAndPopoverKeyLoopContainment(
     in wc: WindowController, window: OrbeWindow
   ) throws {
-    // ツールバー URL 編集中: 実キー配送で isEditingURL 維持 + API 経路で browserView 内に封じ込め。
+    // ツールバー URL 編集中: 実キー配送で isEditingURL 維持 + API 経路で barHost 内に封じ込め。
     wc.browserView.beginURLEditing()
     let urlEditor = try waitEditor(in: wc.browserView.barHost, window: window, "ツールバー URL 欄に焦点")
-    XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView)
+    XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.barHost)
     deliverTabAndBacktab(in: window) { key in
       XCTAssertTrue(wc.browserView.isEditingURL, "URL 編集中の \(key) で編集が終了しない")
       XCTAssertTrue(window.firstResponder === urlEditor, "URL 編集中の \(key) で焦点維持")
     }
-    try assertKeyViewStaysInside(wc.browserView, in: window, label: "ツールバー URL 編集中")
+    try assertKeyViewStaysInside(wc.browserView.barHost, in: window, label: "ツールバー URL 編集中")
     wc.browserView.cancelURLEditing()
 
-    // 新タブ入力欄編集中: 実キー配送で isInputFocused 維持 + API 経路で browserView 内に封じ込め。
+    // 新タブ入力欄編集中: 実キー配送で isInputFocused 維持 + API 経路で newTabHost 内に封じ込め。
     wc.browserView.openNewTab()
     let newTabEditor = try waitEditor(
       in: wc.browserView.newTabHost, window: window, "新タブ入力欄に焦点")
-    XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView)
+    XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.newTabHost)
     deliverTabAndBacktab(in: window) { key in
       XCTAssertTrue(wc.browserView.newTabModel.isInputFocused, "新タブ編集中の \(key) で焦点維持")
       XCTAssertTrue(window.firstResponder === newTabEditor, "新タブ編集中の \(key) で焦点維持")
     }
-    try assertKeyViewStaysInside(wc.browserView, in: window, label: "新タブ入力欄編集中")
+    try assertKeyViewStaysInside(wc.browserView.newTabHost, in: window, label: "新タブ入力欄編集中")
 
     // ポップオーバーフォーム入力中: 境界は popoverHost で背面・下層へ漏れない。
     wc.browserView.openPopover(.createSpace)
@@ -299,12 +299,12 @@ extension WindowControllerBrowserTests {
     XCTAssertNil(wc.statusModel.editingIndex)
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("w")))
 
-    // availableWithoutTabs 6 コマンド: 通常焦点時は全 6 オーバーレイを起動し、URL 編集中・ポップオーバー中は抑止。
-    try assertAvailableWithoutTabsSixCommands(in: wc, window: window)
+    // availableWithoutTabs のパレット転送 5 コマンド（⌘⇧C はブラウザ側コピー）: 通常焦点時は起動、入力・ポップオーバー中は抑止。
+    try assertAvailableWithoutTabsPaletteCommands(in: wc, window: window)
   }
 
   @MainActor
-  private func assertAvailableWithoutTabsSixCommands(
+  private func assertAvailableWithoutTabsPaletteCommands(
     in wc: WindowController, window: OrbeWindow
   ) throws {
     struct PaletteCase {
@@ -314,7 +314,6 @@ extension WindowControllerBrowserTests {
     }
     let cases: [PaletteCase] = [
       PaletteCase(event: .key("S", [.command, .shift]), overlay: .workspacePalette, label: "⌘⇧S"),
-      PaletteCase(event: .key("C", [.command, .shift]), overlay: .agentPalette, label: "⌘⇧C"),
       PaletteCase(event: .key("A", [.command, .shift]), overlay: .agentPalette, label: "⌘⇧A"),
       PaletteCase(event: .key("X", [.command, .shift]), overlay: .taskPalette, label: "⌘⇧X"),
       PaletteCase(event: .key(","), overlay: .settingsPalette, label: "⌘,"),
@@ -330,7 +329,12 @@ extension WindowControllerBrowserTests {
       nextTurn()
     }
 
-    // URL 編集中（ツールバー）は 6 キーとも抑止され overlay == .none のまま。
+    // ⌘⇧C はブラウザ焦点時にクリーン URL コピーとして消費し、エージェントパレットは起動しない。
+    wc.browserView.focusBrowser()
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("C", [.command, .shift])))
+    XCTAssertEqual(wc.presentedOverlay, .none, "⌘⇧C はブラウザ側コピーとして処理しパレットを起動しない")
+
+    // URL 編集中（ツールバー）は 5 キーとも抑止され overlay == .none のまま。
     wc.browserView.beginURLEditing()
     flush(window)
     pumpMain(
@@ -344,7 +348,7 @@ extension WindowControllerBrowserTests {
     }
     wc.browserView.cancelURLEditing()
 
-    // ポップオーバー表示中も 6 キーとも抑止され overlay == .none のまま。
+    // ポップオーバー表示中も 5 キーとも抑止され overlay == .none のまま。
     wc.browserView.openPopover(.profile)
     for item in cases {
       XCTAssertTrue(

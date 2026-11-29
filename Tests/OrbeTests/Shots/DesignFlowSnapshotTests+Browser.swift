@@ -53,6 +53,7 @@ extension DesignFlowSnapshotTests {
     try captureFullAndPeek(
       window: window, stage: stage, faces: scene.group.view, browser: browser, idx: &idx)
     try captureSidebarPopoverAndNewTab(window: window, stage: stage, browser: browser, idx: &idx)
+    try captureBrowserTools(window: window, stage: stage, browser: browser, idx: &idx)
   }
 
   /// サイドバー（自由・ローカル）・プロファイルポップオーバー・新しいタブ画面・360pt 狭幅オーバーレイを撮る。
@@ -294,7 +295,7 @@ extension DesignFlowSnapshotTests {
     browser.setPeeking(false, animated: false)
   }
 
-  private func loadBrowserFixturePage(in browser: BrowserLayerView) {
+  func loadBrowserFixturePage(in browser: BrowserLayerView) {
     var finished = false
     browser.onNavigationFinish = { finished = true }
     browser.loadHTMLString(
@@ -306,7 +307,7 @@ extension DesignFlowSnapshotTests {
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
   }
 
-  private func writeBrowserShot(
+  func writeBrowserShot(
     stage: NSView, browser: BrowserLayerView, captureWeb: Bool, idx: inout Int, label: String
   ) throws {
     stage.layoutSubtreeIfNeeded()
@@ -318,7 +319,11 @@ extension DesignFlowSnapshotTests {
       stage.layoutSubtreeIfNeeded()
       RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
-    defer { browser.clearWebSnapshot() }
+    defer {
+      if captureWeb {
+        browser.clearWebSnapshot()
+      }
+    }
     let rep = try XCTUnwrap(stage.bitmapImageRepForCachingDisplay(in: stage.bounds))
     stage.cacheDisplay(in: stage.bounds, to: rep)
     let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))

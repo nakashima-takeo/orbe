@@ -10,60 +10,55 @@ import XCTest
 /// 最小右シート幅・極狭閉じプレビュー幅で 5 ボタンが左クリップされず、幅不足の全面めくりで
 /// 案内ピルだけが 0×0 に畳まれることを検証する。
 extension BrowserLayerViewTests {
-  /// 右シート最小幅（240pt）でも 5 つの操作ボタンがツールバー領域内に収まり、全面 Peek の狭幅では
-  /// 案内ピルが先に省略されてボタンが切れない。
+  /// 右シート最小幅（240pt）でも主要 6 ボタンと URL 欄が収まり（Console は 0×0 へ退避）、
+  /// URL 編集時は全幅展開し、全面 Peek の狭幅では案内ピルが先に省略されてボタンが切れない。
   func testToolbarFitsAllActionButtonsAtMinimumSheetWidthAndDropsPeekPillWhenNarrow() throws {
-    let leftSpan =
-      Theme.Layout.browserBarLeading + Theme.Layout.browserIconButton * 4
-      + Theme.Layout.browserBarGap * 4
-    let rightSpan =
-      Theme.Layout.browserBarTrailing + Theme.Layout.browserIconButton + Theme.Layout.browserBarGap
+    let leading = Theme.Layout.browserBarLeading
+    let trailing = Theme.Layout.browserBarTrailing
+    let button = Theme.Layout.browserIconButton
+    let gap = Theme.Layout.browserBarGap
+    let leftSpan = leading + button * 4 + gap * 4
+    let rightTwoSpan = trailing + button * 2 + gap * 2
 
-    // 1. 800pt 窓の最小右シート（240pt）で URL 欄が左右 5 ボタン領域を侵食せず収まる。
+    // 1. 240pt 最小右シート幅（非編集中）: Console が 0×0 へ退避し、主要 6 ボタンと URL 欄が収まる。
+    let frames240 = measureToolbarLayout(
+      width: BrowserResizeSession.closeThresholdWidth, showsPeekPill: false)
+    let url240 = try XCTUnwrap(frames240["url"])
+    XCTAssertGreaterThanOrEqual(url240.minX, leftSpan, "240pt 右シートで左 4 ボタン側へはみ出さない")
+    XCTAssertLessThanOrEqual(
+      url240.maxX, BrowserResizeSession.closeThresholdWidth - rightTwoSpan,
+      "240pt 右シートで右端 2 ボタンを押し出さない")
+    XCTAssertGreaterThan(url240.width, 30, "240pt 右シートでも URL 欄幅を確保する")
+    XCTAssertEqual(frames240["console"]?.size, .zero, "240pt 右シートでは Console ボタンを 0×0 へ畳む")
+    XCTAssertLessThanOrEqual(
+      frames240["more"]?.maxX ?? 999, BrowserResizeSession.closeThresholdWidth - trailing + 0.5)
+
+    // 2. 実 BrowserBarRoot の URL 編集中は他ボタンを畳み、ツールバー全幅へ展開する。
     let sheetHosted = hostBrowser()
     sheetHosted.browser.setMode(.sheet, animated: false)
     sheetHosted.browser.setSheetRatio(BrowserResizeSession.minRatio)
-    let rect240 = try measureEditingURLField(in: sheetHosted, width: 800)
+    let editingRect240 = try measureEditingURLField(in: sheetHosted, width: 800)
     XCTAssertEqual(
       sheetHosted.browser.sheetView.frame.width, BrowserResizeSession.closeThresholdWidth,
       accuracy: 0.5)
-    XCTAssertGreaterThanOrEqual(rect240.minX, leftSpan, "240pt 右シートで左 4 ボタン側へはみ出さない")
+    XCTAssertEqual(
+      editingRect240.minX, leading + Theme.Layout.browserURLPadLeading, accuracy: 1.0,
+      "URL 編集中は左端余白まで全幅展開する")
+    XCTAssertEqual(
+      editingRect240.maxX,
+      BrowserResizeSession.closeThresholdWidth - leading - Theme.Layout.browserURLPadTrailing,
+      accuracy: 1.0, "URL 編集中は右端余白まで全幅展開する")
+
+    // 3. 全面 Peek: 広幅（600pt）では案内ピルと Console が並び、狭幅（320pt）では案内ピルを先に省略する。
+    let wide = measureToolbarLayout(width: 600, showsPeekPill: true)
+    let narrow = measureToolbarLayout(width: 320, showsPeekPill: true)
+    XCTAssertEqual(wide["pill"]?.width ?? 0, 96, accuracy: 0.5, "600pt 全面 Peek では案内ピルを表示する")
+    XCTAssertEqual(wide["console"]?.width ?? 0, button, accuracy: 0.5)
+    XCTAssertEqual(narrow["pill"]?.size, .zero, "320pt 全面 Peek では案内ピルを先に 0×0 へ畳む")
+    XCTAssertGreaterThanOrEqual(
+      narrow["url"]?.minX ?? -1, leftSpan, "320pt 全面 Peek で左 4 ボタン側へはみ出さない")
     XCTAssertLessThanOrEqual(
-      rect240.maxX, BrowserResizeSession.closeThresholdWidth - rightSpan,
-      "240pt 右シートで右端の全面切替ボタンを押し出さない")
-
-    // 短い URL での理想幅も 240pt を超えない。
-    let compactModel = BrowserToolbarModel()
-    compactModel.mode = .sheet
-    compactModel.displayURL = BrowserDisplayURL(
-      host: "a", path: "", isSecure: false, raw: "http://a")
-    let compactIdeal = NSHostingView(
-      rootView: BrowserBarRoot(
-        model: compactModel, localization: sheetHosted.browser.localization)
-    ).fittingSize.width
-    XCTAssertLessThanOrEqual(
-      compactIdeal, BrowserResizeSession.closeThresholdWidth,
-      "通常ツールバーは 240pt 以下の幅に収められる")
-
-    // 2. 全面 Peek: 広幅（600pt）では案内ピル分だけ右側余白が広がり、狭幅（320pt）ではピルを省略して収める。
-    let wideHosted = hostBrowser()
-    wideHosted.browser.setMode(.full, animated: false)
-    wideHosted.browser.setPeekUnderlay(.editor)
-    wideHosted.browser.setPeeking(true, animated: false)
-    let wideRect = try measureEditingURLField(in: wideHosted, width: 600)
-
-    let narrowHosted = hostBrowser()
-    narrowHosted.browser.setMode(.full, animated: false)
-    narrowHosted.browser.setPeekUnderlay(.editor)
-    narrowHosted.browser.setPeeking(true, animated: false)
-    let narrowRect = try measureEditingURLField(in: narrowHosted, width: 320)
-
-    XCTAssertGreaterThan(
-      (600 - wideRect.maxX) - (320 - narrowRect.maxX), 50,
-      "広幅（600pt）では案内ピルが並び、狭幅（320pt）では案内ピルが省略されて右側専有幅が大きく縮む")
-    XCTAssertGreaterThanOrEqual(narrowRect.minX, leftSpan, "320pt 全面 Peek で左 4 ボタン側へはみ出さない")
-    XCTAssertLessThanOrEqual(
-      narrowRect.maxX, 320 - rightSpan, "320pt 全面 Peek で右端の切替ボタンを押し出さない")
+      narrow["more"]?.maxX ?? 999, 320 - trailing + 0.5, "320pt 全面 Peek で右端ボタンを押し出さない")
   }
 
   /// 全面表示で URL 欄を本物の `BrowserInlineTextField`（field editor＋IME 未確定文字あり）で編集中に、
@@ -128,28 +123,28 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(frames120["reload"]?.minX ?? -1, leading + (button + gap) * 3, accuracy: 0.5)
     XCTAssertEqual(frames120["url"]?.width ?? -1, 0, accuracy: 0.5, "極狭幅では URL 欄は幅 0 に畳まれる")
 
-    // 2. 実 BrowserBarRoot の 120pt 配置でも URL 欄が幅 0・左詰め位置を保つ。
+    // 2. 実 BrowserBarRoot の 120pt で URL 編集開始時は全幅展開して入力欄幅を確保する。
     let ultraHosted = hostBrowser()
     ultraHosted.browser.setMode(.full, animated: false)
     let barRect120 = try measureEditingURLField(in: ultraHosted, width: 120)
-    let leftFourEnd = leading + button * 4 + gap * 4
     XCTAssertEqual(
-      barRect120.minX, leftFourEnd + Theme.Layout.browserURLPadLeading, accuracy: 0.5,
-      "実 BrowserBarRoot の 120pt で左詰めを保つ")
-    XCTAssertEqual(barRect120.width, 0, accuracy: 0.5, "実 BrowserBarRoot の 120pt で URL 欄幅は 0")
+      barRect120.minX, leading + Theme.Layout.browserURLPadLeading, accuracy: 1.0,
+      "実 BrowserBarRoot の 120pt URL 編集時は左余白から展開する")
+    XCTAssertGreaterThan(barRect120.width, 60, "実 BrowserBarRoot の 120pt URL 編集時は入力幅を確保する")
 
-    // 3. 全面めくり: 広幅（600pt）ではピル表示＋URL >= 120pt、狭幅（280pt）ではピル 0×0＋5 ボタン健全。
+    // 3. 全面めくり: 広幅（600pt）ではピル表示＋URL >= 120pt、狭幅（280pt）ではピル 0×0＋6 ボタン健全。
     let wide = measureToolbarLayout(width: 600, showsPeekPill: true)
     XCTAssertEqual(wide["pill"]?.width ?? 0, 96, accuracy: 0.5, "広幅では Peek ピルが理想幅で並ぶ")
     XCTAssertGreaterThanOrEqual(wide["url"]?.width ?? 0, Theme.Layout.browserURLPeekMinWidth)
-    XCTAssertLessThanOrEqual(wide["toggle"]?.maxX ?? 999, 600 - trailing + 0.5)
+    XCTAssertLessThanOrEqual(wide["more"]?.maxX ?? 999, 600 - trailing + 0.5)
 
     let tight = measureToolbarLayout(width: 280, showsPeekPill: true)
     XCTAssertEqual(tight["sidebar"]?.minX ?? -1, leading, accuracy: 0.5)
     XCTAssertEqual(tight["pill"]?.size, .zero, "幅不足の全面めくりでは Peek ピルを 0×0 に畳む")
-    XCTAssertGreaterThan(tight["url"]?.width ?? 0, 100, "ピル省略後の残余幅を URL 欄へ配分する")
+    XCTAssertGreaterThan(tight["url"]?.width ?? 0, 70, "ピル省略後の残余幅を URL 欄へ配分する")
     XCTAssertEqual(tight["toggle"]?.width ?? 0, button, accuracy: 0.5)
-    XCTAssertLessThanOrEqual(tight["toggle"]?.maxX ?? 999, 280 - trailing + 0.5)
+    XCTAssertEqual(tight["more"]?.width ?? 0, button, accuracy: 0.5)
+    XCTAssertLessThanOrEqual(tight["more"]?.maxX ?? 999, 280 - trailing + 0.5)
   }
 
   /// IPv4・数値 IPv6・RTL 文字を含むホストにアラビア語／ヘブライ語の RTL パスを与えても、
@@ -313,7 +308,12 @@ extension BrowserLayerViewTests {
           .browserToolbarPeekPill()
           .overlay { ToolbarLayoutProbe(id: "pill", store: store) }
       }
+      Color.clear
+        .frame(width: btn, height: btn)
+        .browserToolbarOptionalButton()
+        .overlay { ToolbarLayoutProbe(id: "console", store: store) }
       ToolbarLayoutProbe(id: "toggle", store: store).frame(width: btn, height: btn)
+      ToolbarLayoutProbe(id: "more", store: store).frame(width: btn, height: btn)
     }
     .padding(.leading, Theme.Layout.browserBarLeading)
     .padding(.trailing, Theme.Layout.browserBarTrailing)

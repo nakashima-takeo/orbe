@@ -33,14 +33,17 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(browser.toolbar.displayURL?.host, "docs.orbe.dev")
     XCTAssertEqual(browser.toolbar.displayURL?.isSecure, true)
 
-    // JS alert / confirm / prompt は実シートを出さず即座にキャンセル応答を返す。
+    // JS alert / confirm / prompt は実シートを出さずビュー内オーバーレイで受け取り、応答すればハングしない。
     var dialogResult: String?
     webView.evaluateJavaScript(
       "(() => { alert('a'); return JSON.stringify({c: confirm('b'), p: prompt('c', 'd')}); })()"
-    ) { value, _ in
-      dialogResult = value as? String
+    ) { value, _ in dialogResult = value as? String }
+    let dm = browser.dialogModel
+    for respond in [dm.confirmCurrent, dm.cancelCurrent, dm.cancelCurrent] {
+      pumpMain(until: { dm.request != nil }, timeout: 5, "JS ダイアログ提示")
+      respond()
     }
-    pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログがハングせず即応答する")
+    pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログ応答完了")
     XCTAssertEqual(dialogResult, #"{"c":false,"p":null}"#)
 
     // target="_blank"（新規ウィンドウ要求）は別窓を出さず同一 webView で開く。
