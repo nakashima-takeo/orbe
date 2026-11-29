@@ -1,9 +1,89 @@
 import AppKit
 import QuartzCore
 
-/// `BrowserLayerView` の幾何配置・外観追従・フェードアニメーション。
+/// サイドバーの横並び ⇄ 狭幅オーバーレイ幾何の純粋計算。
+struct BrowserSidebarLayout: Equatable {
+  let isVisible: Bool
+  let isOverlay: Bool
+  let sidebarFrame: NSRect
+  let contentFrame: NSRect
+  let scrimFrame: NSRect
+
+  static func compute(belowBounds: NSRect, isSidebarOpen: Bool) -> BrowserSidebarLayout {
+    guard isSidebarOpen, belowBounds.width > 0 else {
+      return BrowserSidebarLayout(
+        isVisible: false, isOverlay: false,
+        sidebarFrame: .zero, contentFrame: belowBounds, scrimFrame: .zero)
+    }
+    let isOverlay = belowBounds.width < Theme.Layout.browserSidebarInlineThreshold
+    let sidebarWidth = min(Theme.Layout.browserSidebarWidth, belowBounds.width)
+    let sidebarFrame = NSRect(x: 0, y: 0, width: sidebarWidth, height: belowBounds.height)
+    if isOverlay {
+      return BrowserSidebarLayout(
+        isVisible: true, isOverlay: true,
+        sidebarFrame: sidebarFrame, contentFrame: belowBounds, scrimFrame: belowBounds)
+    }
+    let contentFrame = NSRect(
+      x: sidebarWidth, y: 0,
+      width: max(0, belowBounds.width - sidebarWidth), height: belowBounds.height)
+    return BrowserSidebarLayout(
+      isVisible: true, isOverlay: false,
+      sidebarFrame: sidebarFrame, contentFrame: contentFrame, scrimFrame: .zero)
+  }
+}
+
+/// `BrowserLayerView` のビュー構成・幾何配置・外観追従・フェードアニメーション。
 extension BrowserLayerView {
   private static let fadeKey = "browserFade"
+
+  func assembleViews() {
+    for view in [
+      leftVeilView, sheetView, leftBorderLine, barGround, belowBar, belowGround,
+      contentView, sidebarScrim, sidebarContainer, sidebarGround, sidebarBorder, peekRailView,
+    ] {
+      view.wantsLayer = true
+      view.autoresizingMask = []
+    }
+    sheetView.clipsToBounds = false
+    sheetView.layer?.masksToBounds = false
+    belowBar.clipsToBounds = true
+    contentView.clipsToBounds = true
+    sidebarContainer.clipsToBounds = false
+    sidebarContainer.layer?.masksToBounds = false
+    for host in [barHost, newTabHost, sidebarHost, popoverHost, snapBadgeHost] as [NSView] {
+      host.wantsLayer = true
+      host.layer?.isOpaque = false
+      host.autoresizingMask = []
+    }
+    barHost.clipsToBounds = true
+    barHost.layer?.masksToBounds = true
+    popoverHost.isHidden = true
+    resizeHandle.autoresizingMask = []
+    resizeHandle.coordinateView = self
+
+    addSubview(leftVeilView)
+    addSubview(sheetView)
+    addSubview(peekRailView)
+
+    sheetView.addSubview(leftBorderLine)
+    sheetView.addSubview(barGround)
+    sheetView.addSubview(belowBar)
+    sheetView.addSubview(barHost)
+    sheetView.addSubview(resizeHandle)
+    sheetView.addSubview(snapBadgeHost)
+
+    belowBar.addSubview(belowGround)
+    belowBar.addSubview(contentView)
+    belowBar.addSubview(sidebarScrim)
+    belowBar.addSubview(sidebarContainer)
+    belowBar.addSubview(popoverHost)
+
+    contentView.addSubview(newTabHost)
+
+    sidebarContainer.addSubview(sidebarGround)
+    sidebarContainer.addSubview(sidebarHost)
+    sidebarContainer.addSubview(sidebarBorder)
+  }
 
   override func layout() {
     super.layout()
@@ -29,13 +109,43 @@ extension BrowserLayerView {
       x: 0, y: barH, width: sheetWidth, height: max(0, sheetView.bounds.height - barH))
     belowBar.frame = belowRect
     belowGround.frame = belowBar.bounds
-    webView?.frame = belowBar.bounds
-    emptyOverlay.frame = belowBar.bounds
-    snapshotOverlay?.frame = belowBar.bounds
+    layoutBelowBarSubtree()
 
     resizeHandle.frame = NSRect(
       x: 0, y: 0, width: Theme.Layout.browserResizeHandleWidth, height: sheetView.bounds.height)
     layoutSnapBadge()
+  }
+
+  private func layoutBelowBarSubtree() {
+    let sidebarLayout = BrowserSidebarLayout.compute(
+      belowBounds: belowBar.bounds, isSidebarOpen: effectiveSidebarOpen)
+    contentView.frame = sidebarLayout.contentFrame
+    webView?.frame = contentView.bounds
+    newTabHost.frame = contentView.bounds
+    snapshotOverlay?.frame = contentView.bounds
+
+    sidebarScrim.frame = sidebarLayout.scrimFrame
+    sidebarScrim.isHidden = !sidebarLayout.isOverlay
+    sidebarContainer.isHidden = !sidebarLayout.isVisible
+    sidebarContainer.frame = sidebarLayout.sidebarFrame
+    sidebarGround.frame = sidebarContainer.bounds
+    sidebarHost.frame = sidebarContainer.bounds
+    sidebarBorder.frame = NSRect(
+      x: max(0, sidebarContainer.bounds.width - Theme.Stroke.hairline), y: 0,
+      width: Theme.Stroke.hairline, height: sidebarContainer.bounds.height)
+    sidebarContainer.layer?.shadowPath = CGPath(rect: sidebarContainer.bounds, transform: nil)
+
+    popoverHost.frame = belowBar.bounds
+    popoverHost.isHidden = !isPopoverOpen
+
+    if mode.isOpen && !lastLayoutWasSidebarOverlay && sidebarLayout.isOverlay {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.isSidebarOverlay else { return }
+        self.reclaimFocusToSelfIfInside(self.contentView)
+      }
+    }
+    lastLayoutWasSidebarOverlay = mode.isOpen && sidebarLayout.isOverlay
+    syncSidebarShadow(isOverlay: sidebarLayout.isOverlay)
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -50,7 +160,7 @@ extension BrowserLayerView {
     }
   }
 
-  private func currentSheetWidth() -> CGFloat {
+  func currentSheetWidth() -> CGFloat {
     switch mode {
     case .full:
       return bounds.width
@@ -60,7 +170,7 @@ extension BrowserLayerView {
       }
       return BrowserResizeSession.sheetWidth(ratio: sheetRatio, containerWidth: bounds.width)
     case .closed:
-      if case .sheet(let closingWidth?) = fade {
+      if case .sheet(let closingWidth?, _) = fade {
         return min(bounds.width, closingWidth)
       }
       return BrowserResizeSession.sheetWidth(ratio: sheetRatio, containerWidth: bounds.width)
@@ -100,6 +210,7 @@ extension BrowserLayerView {
       guard let self, generation == fadeGeneration else { return }
       fade = nil
       applyPresentation()
+      needsLayout = true
     }
     layer.add(animation, forKey: Self.fadeKey)
     CATransaction.commit()
@@ -122,7 +233,9 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    emptyOverlay.isHidden = hasNavigated
+    newTabHost.isHidden = hasNavigated
+    popoverHost.isHidden = !isPopoverOpen
+    toolbar.isSidebarOpen = effectiveSidebarOpen
     syncFocusAppearance()
   }
 
@@ -137,6 +250,9 @@ extension BrowserLayerView {
       let base = Theme.Color.bgBase.cgColor
       barGround.layer?.backgroundColor = base
       belowGround.layer?.backgroundColor = base
+      sidebarGround.layer?.backgroundColor = Theme.Color.browserSidebarBg.cgColor
+      sidebarBorder.layer?.backgroundColor = Theme.Color.browserBarBorder.cgColor
+      sidebarScrim.layer?.backgroundColor = Theme.Color.browserSidebarScrim.cgColor
       leftVeilView.layer?.backgroundColor = Theme.Color.browserLeftVeil.cgColor
       peekRailView.layer?.backgroundColor = Theme.Color.browserPeekRail.cgColor
       let borderColor =
@@ -151,6 +267,18 @@ extension BrowserLayerView {
       let showShadow = mode == .sheet && !isPeeking
       sheetView.layer?.shadowOpacity = showShadow ? shadow.opacity : 0
       webView?.underPageBackgroundColor = Theme.Color.bgBase
+    }
+    syncSidebarShadow(isOverlay: effectiveSidebarOverlay)
+  }
+
+  private func syncSidebarShadow(isOverlay: Bool) {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      let shadow = Theme.Color.browserSidebarShadow(dark: isDark)
+      sidebarContainer.layer?.shadowColor = shadow.color.cgColor
+      sidebarContainer.layer?.shadowOffset = shadow.offset
+      sidebarContainer.layer?.shadowRadius = shadow.radius
+      sidebarContainer.layer?.shadowOpacity = isOverlay ? shadow.opacity : 0
     }
   }
 

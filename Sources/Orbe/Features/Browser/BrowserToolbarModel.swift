@@ -3,10 +3,12 @@ import Foundation
 /// 36px ブラウザツールバーの観測モデル。`BrowserLayerView` が書き、SwiftUI `BrowserBarRoot` が読む。
 @Observable final class BrowserToolbarModel {
   var mode: BrowserMode = .closed
+  var isSidebarOpen = false
   var displayURL: BrowserDisplayURL?
   var rawURL = ""
   var canGoBack = false
   var canGoForward = false
+  var canReloadOrStop = false
   var isLoading = false
   var estimatedProgress = 0.0
   /// ツールバー子要素を通常濃度（1.0）で描くか。false のとき子要素だけ 0.68 へ落ち着かせる。
@@ -18,6 +20,7 @@ import Foundation
   /// インライン URL 編集の開始ごとに進めるトークン。入力欄のフォーカス＋全選択を 1 回だけ起動する。
   var editSessionToken = 0
 
+  var onToggleSidebar: () -> Void = {}
   var onBack: () -> Void = {}
   var onForward: () -> Void = {}
   var onReloadOrStop: () -> Void = {}
