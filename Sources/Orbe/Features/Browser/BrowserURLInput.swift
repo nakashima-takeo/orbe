@@ -24,6 +24,9 @@ enum BrowserURLInput {
       scheme == "http" || scheme == "https",
       let host = url.host, !host.isEmpty
     else { return false }
+    if let port = url.port, !(1...65535).contains(port) {
+      return false
+    }
     return true
   }
 
@@ -208,12 +211,9 @@ enum BrowserURLInput {
     guard !trimmed.isEmpty else { return nil }
     guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
 
-    let lower = trimmed.lowercased()
-    if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+    if let scheme = explicitAuthorityScheme(in: trimmed) {
+      guard scheme == "http" || scheme == "https" else { return nil }
       return validatedHTTPURL(from: trimmed)
-    }
-    if trimmed.contains("://") {
-      return nil
     }
     if hasNonHTTPColonScheme(trimmed) {
       return nil
@@ -229,6 +229,9 @@ enum BrowserURLInput {
       let host = components.host, !host.isEmpty,
       let url = components.url
     else { return nil }
+    if let port = components.port, !(1...65535).contains(port) {
+      return nil
+    }
     return url
   }
 

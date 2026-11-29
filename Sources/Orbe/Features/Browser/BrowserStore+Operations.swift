@@ -269,7 +269,10 @@ extension BrowserStore {
   // MARK: - Site zooms
 
   func siteZoomPercent(profileId: UUID, host: String) -> Int {
-    siteZooms[BrowserSiteZoomKey(profileId: profileId, host: host)] ?? BrowserZoom.defaultPercent
+    let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedHost.isEmpty else { return BrowserZoom.defaultPercent }
+    return siteZooms[BrowserSiteZoomKey(profileId: profileId, host: trimmedHost)]
+      ?? BrowserZoom.defaultPercent
   }
 
   /// プロファイル×ホスト別の表示倍率を永続化する。既定 100% へ戻したときは疎表現として行を削除する。
