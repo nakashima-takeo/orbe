@@ -61,11 +61,11 @@ final class MinimapCells {
   /// 変わらないので、それらの編集の最も上の行の段から後ろを捨てる。
   func receive(_ edits: [RowEdit], rows: RowLayout) {
     defer { seen = rows }
-    guard rows.wraps != nil else { return receiveLines(edits) }
+    guard rows.wrapping != nil else { return receiveLines(edits) }
     guard !edits.isEmpty else { return }
     let structural = edits.contains { edit in
       guard !edit.rolesOnly else { return false }
-      guard edit.inserted == edit.rows.count, let seen, seen.wraps != nil else { return true }
+      guard edit.inserted == edit.rows.count, let seen, seen.wrapping != nil else { return true }
       return [edit.rows.lowerBound, edit.rows.upperBound].contains {
         seen.segments(before: $0) != rows.segments(before: $0)
       }
@@ -105,7 +105,7 @@ final class MinimapCells {
 
   /// ミニマップの段の数（`rows` は縦の並び。折り返さない面は文書の行の数）。
   static func count(text: TextRope, rows: RowLayout) -> Int {
-    rows.wraps?.segmentCount ?? text.lineCount
+    rows.wrapping?.lines.segmentCount ?? text.lineCount
   }
 
   /// チャンク `index`（ミニマップの段の中にあること。覚えていなければ作る）。
@@ -203,7 +203,7 @@ struct MinimapHeads {
 
   /// ミニマップの段 `range`（`rows` の縦の並びで。折り返さない面は文書の行）の先頭を読む。`cell` は本文の 1 桁の幅。
   init(_ range: Range<Int>, text: TextRope, rows: RowLayout, limit: Int, cell: Double) {
-    guard let wraps = rows.wraps else {
+    guard let wraps = rows.wrapping?.lines else {
       let heads = text.lineHeads(range, limit: limit)
       starts = heads.starts
       var units = ContiguousArray<UInt16>()

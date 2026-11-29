@@ -83,6 +83,8 @@ final class PrCommentZone: SurfaceZone {
   private var links: [String: [Int: URL]] = [:]
   /// 最後に組んだ開いた絵の、コメントごとの縦の範囲（コメントの id → 絵の座標の上端〜下端。畳んだ絵・欄なら空）。
   private(set) var commentSpans: [String: Range<CGFloat>] = [:]
+  /// 最後に組んだ絵の高さ。
+  private(set) var pictureHeight: CGFloat = 0
   /// 本文を裏で組み終えて描き直した。
   var onTypeset: (PrCommentZone) -> Void = { _ in }
   private let bodies = PrCommentBodies()
@@ -213,6 +215,7 @@ final class PrCommentZone: SurfaceZone {
     }
     links = composed.links
     commentSpans = composed.comments
+    pictureHeight = composed.picture.height
     return composed.picture
   }
 }

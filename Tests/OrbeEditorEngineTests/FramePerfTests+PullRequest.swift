@@ -13,10 +13,22 @@ import os
 /// 打鍵は、同じ並びの絵の差し込みの入力欄に打つ。関門は印を持たない diff の場面と同じ（1 コマの CPU の p99 2ms 未満・描画
 /// スレッド自身が落とすコマ 0・止まっている間の起床 0・移動と打鍵 1 回の main の仕事 p99 1ms・打鍵→present の中央値
 /// 12.5ms と p95 17ms）。壊れると、PR の diff でスクロールのコマが落ち、ポインタを動かすと main が詰まり、返信の欄に打った字が
-/// 遅れて出る。構成は `wraps` で折り返す面にもできる。
+/// 遅れて出る。構成は `wraps` で折り返す面にもでき、インラインの場面は折り返す構成でも測る。
 extension FramePerfTests {
   func testPullRequestDiffInline() throws {
     try measurePullRequestInline(wraps: false)
+  }
+
+  func testWrappedPullRequestDiffInline() throws {
+    try measurePullRequestInline(wraps: true)
+  }
+
+  func testPointerMovesOverAWrappedPullRequestDiff() throws {
+    try measurePointerMoves(wraps: true)
+  }
+
+  func testTypingIntoAZoneFieldOfAWrappedPullRequestDiff() throws {
+    try measurePullRequestFieldTyping(wraps: true)
   }
 
   func testPullRequestDiffSideBySide() throws {
@@ -40,12 +52,13 @@ extension FramePerfTests {
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     _ = try measure(
-      label: "1MB pr inline", text: Self.swiftSource(bytes: 1_000_000), wraps: wraps,
-      pointer: Self.pointerSpot
+      label: wraps ? "1MB wrapped pr inline" : "1MB pr inline",
+      text: Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot
     ) { opened in
-      opened.surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-      opened.surface.setRows(
-        Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
+      opened.surface.setPresentation(
+        Self.pullRequestPresentation(columns: 2, wraps: wraps),
+        rows:
+          Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
       opened.surface.isEditable = false
     }
   }
@@ -57,8 +70,8 @@ extension FramePerfTests {
     let right = try attach(text, wraps: wraps, pointer: Self.pointerSpot)
     let rows = Self.pullRequestSideRows(lineCount: right.document.text.lineCount)
     for (opened, laid) in [(left, rows.left), (right, rows.right)] {
-      opened.surface.setPresentation(Self.pullRequestPresentation(columns: 1, wraps: wraps))
-      opened.surface.setRows(laid)
+      opened.surface.setPresentation(
+        Self.pullRequestPresentation(columns: 1, wraps: wraps), rows: laid)
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
@@ -103,9 +116,10 @@ extension FramePerfTests {
     let opened = try attach(
       Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot)
     let surface = opened.surface
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-    surface.setRows(
-      Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
+    surface.setPresentation(
+      Self.pullRequestPresentation(columns: 2, wraps: wraps),
+      rows:
+        Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
     surface.isEditable = false
     surface.scroll(to: RowPosition(line: opened.document.text.lineCount / 2))
     waitUntilIdle(surface)
@@ -121,12 +135,13 @@ extension FramePerfTests {
     reset(surface)
     let moves = movePointer(surface, window, through: points)
     waitUntilIdle(surface)
-    report("1MB pr pointer", "moves", totals(surface))
+    let label = wraps ? "1MB wrapped pr pointer" : "1MB pr pointer"
+    report(label, "moves", totals(surface))
     let changed = moves.filter(\.changed).map(\.cpu).sorted()
     let same = moves.filter { !$0.changed }.map(\.cpu).sorted()
     let all = moves.map(\.cpu).sorted()
     print(
-      "PERF-FRAMES 1MB pr pointer move main CPU p50", Self.ms(Self.quantile(all, 0.5)), "p99",
+      "PERF-FRAMES", label, "move main CPU p50", Self.ms(Self.quantile(all, 0.5)), "p99",
       Self.ms(Self.quantile(all, 0.99)), "/ row changed", changed.count, "p50",
       Self.ms(Self.quantile(changed, 0.5)), "p99", Self.ms(Self.quantile(changed, 0.99)),
       "/ same row", same.count, "p50", Self.ms(Self.quantile(same, 0.5)), "p99",
@@ -201,14 +216,13 @@ extension FramePerfTests {
     rows.insertions.insert(
       RowInsertion(line: middle, content: .zone(thread)),
       at: rows.insertions.firstIndex { $0.line > middle } ?? rows.insertions.count)
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps))
-    surface.setRows(rows)
+    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps), rows: rows)
     surface.isEditable = false
     surface.updateFocus(true)
     surface.focus(field)
     surface.reveal(
       NSRange(location: opened.document.text.lineStart(middle), length: 0), policy: .center)
-    gateFieldStrokes(surface, label: "zone-field 1MB pr")
+    gateFieldStrokes(surface, label: wraps ? "zone-field 1MB wrapped pr" : "zone-field 1MB pr")
     XCTAssertEqual(field.text.length, 120, "打鍵は入力欄に入る")
   }
 

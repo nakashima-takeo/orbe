@@ -23,7 +23,7 @@ final class SurfaceZoneFramesTests: EngineTestCase {
     let opened = try open(
       lines.joined(separator: "\n") + "\n", size: CGSize(width: 500, height: 400))
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let magenta = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
     surface.setRows(
       SurfaceRows(

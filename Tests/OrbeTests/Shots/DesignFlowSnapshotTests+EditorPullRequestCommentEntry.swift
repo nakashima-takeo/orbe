@@ -9,7 +9,8 @@ import XCTest
 /// PR の diff のコメントの入口の flow（`testEditorPrComments` から撮る）。
 extension DesignFlowSnapshotTests {
   /// コメントの入口（`editor_pr_comment_entry`。dark と light）: 行の頭の線 → 行に乗せた ＋ → 削除行から追加の行へ引いて
-  /// いる範囲 → 離して開いた範囲の欄 → 範囲のスレッド → 左の列を閉じた並列の、左の面の ＋。
+  /// いる範囲 → 離して開いた範囲の欄 → 範囲のスレッド → 左の列を閉じた並列の、左の面の ＋ → 左の列を開き直した
+  /// インラインの、折り返した削除行の 2 段目に乗せた ＋（線は全部の段、＋ は 1 段目）。
   func renderEntry(queriesRoot: URL) throws {
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
@@ -31,7 +32,7 @@ extension DesignFlowSnapshotTests {
       steps: [
         ("lines", steps.open), ("hover", steps.hover), ("drag", steps.drag),
         ("range_draft", steps.release), ("range_thread", steps.rangeThread),
-        ("side_hover", steps.sideHover),
+        ("side_hover", steps.sideHover), ("wrapped_hover", steps.wrappedHover),
       ])
   }
 
@@ -159,6 +160,21 @@ private struct EntrySteps {
     left.scroll(to: RowPosition(line: 4))
     settle()
     point(left, at: rowPoint(left, row: 9, x: 300))
+    settle()
+  }
+
+  /// 左の列を開き直してインラインに戻し、README.md の diff の、折り返した削除行（古い側の行 3）の 2 段目に乗せる。
+  func wrappedHover() {
+    scene.pane.sidebar.setOpen(true)
+    let pane = scene.pane
+    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 1 } ?? false }, "インラインになる")
+    scene.openDiff("README.md")
+    settle()
+    guard let surface, let head = insertedPoint(surface, boundary: 2, line: 0, x: 300) else {
+      return XCTFail("前提: 削除行がある")
+    }
+    XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "前提: 削除行は折り返す")
+    point(surface, at: CGPoint(x: head.x, y: head.y + surface.config.lineHeight))
     settle()
   }
 }

@@ -18,7 +18,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
     let a = try open(rows(left), size: size)
     let b = try open(rows(right, width: rightWidth), size: size)
     for opened in [a, b] {
-      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     }
     a.surface.shareScroll(with: b.surface)
     return (a, b)
@@ -140,10 +140,10 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 面が閉じれば外れ、残った面の範囲は自分の本文だけで決まる。
   func testClosingOneSurfaceDetachesIt() throws {
     let a = try open(rows(30), size: size)
-    a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    a.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     do {
       let b = try open(rows(300), size: size)
-      b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       a.surface.shareScroll(with: b.surface)
       a.surface.flush()
       XCTAssertGreaterThan(
@@ -161,7 +161,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   func testASurfaceLeftAloneSharesAgain() throws {
     func surface(_ lines: Int) throws -> Opened {
       let opened = try open(rows(lines), size: size)
-      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       return opened
     }
     func end(_ opened: Opened) -> Double {
@@ -196,13 +196,13 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 一方の面が閉じれば、刻みを止めていた残った面も起き、狭まった自分の範囲に収めた位置を描く。
   func testClosingOneSurfaceRedrawsTheOther() throws {
     let a = try open(rows(30), size: size)
-    a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    a.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let period = HeadlessDriver.period
     var t = (CACurrentMediaTime() / period).rounded(.up) * period
     let clock: ManualClock
     do {
       let b = try open(rows(300), size: size)
-      b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       a.surface.shareScroll(with: b.surface)
       clock = bindManually((a, b)).0
       a.surface.scroll(toFirstLine: 250)

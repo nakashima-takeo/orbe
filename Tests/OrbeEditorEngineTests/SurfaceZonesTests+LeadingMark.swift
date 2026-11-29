@@ -54,7 +54,7 @@ extension SurfaceZonesTests {
   func marked() throws -> Marked {
     let opened = try hostedRows()
     let surface = opened.surface
-    surface.setPresentation(Self.presentation)
+    surface.setPresentation(Self.presentation, rows: SurfaceRows())
     let source = InsertedText()
     var inserted = source.lines(["- a", "- b", "- c"])
     inserted[0].markGroup = 0
@@ -221,7 +221,7 @@ extension SurfaceZonesTests {
   func testDraggingIntoTheBlankBelowTheContentKeepsTheRangeDownward() throws {
     let opened = try hostedRows(8)
     let surface = opened.surface
-    surface.setPresentation(Self.presentation)
+    surface.setPresentation(Self.presentation, rows: SurfaceRows())
     let source = InsertedText()
     var inserted = source.lines(["- a", "- b"])
     inserted[0].markGroup = 0
@@ -278,7 +278,7 @@ extension SurfaceZonesTests {
     window.contentView = surface.view
     surface.viewStateDidChange(size: CGSize(width: 600, height: 400), scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
-    surface.setPresentation(Self.presentation)
+    surface.setPresentation(Self.presentation, rows: SurfaceRows())
     let markable = [LineSpan(line: 0, markGroup: 0)]
     surface.setRows(SurfaceRows(spans: markable))
     window.pointer = surface.textView.convert(rowPoint(surface, row: 4), to: nil)
@@ -304,9 +304,10 @@ extension SurfaceZonesTests {
     window.contentView = surface.view
     surface.viewStateDidChange(size: size, scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
-    surface.setPresentation(Self.presentation)
-    surface.setRows(
-      SurfaceRows(spans: [LineSpan(line: 0, markGroup: 0)], leadingMarkTarget: MarkRecorder()))
+    surface.setPresentation(
+      Self.presentation,
+      rows:
+        SurfaceRows(spans: [LineSpan(line: 0, markGroup: 0)], leadingMarkTarget: MarkRecorder()))
     let pointer = surface.textView.pointer
 
     try mouse(opened, .leftMouseDown, at: rowPoint(surface, row: 2, x: 12))

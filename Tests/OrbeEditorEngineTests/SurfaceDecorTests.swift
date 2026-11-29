@@ -104,9 +104,10 @@ final class SurfaceDecorTests: EngineTestCase {
     let field = ZoneTextField(id: "reply", style: ThreadZone.fieldStyle())
     let thread = ThreadZone(comment: "返信の入力欄つきのスレッド。", field: field)
     thread.surface = opened.surface
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
-    opened.surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows:
+        SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
     opened.surface.focus(field)
     XCTAssertEqual(opened.surface.primary, .field("reply"), "前提: 打鍵の行き先は入力欄")
 

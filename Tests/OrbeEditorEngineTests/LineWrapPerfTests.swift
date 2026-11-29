@@ -6,9 +6,9 @@ import XCTest
 
 /// 行の折り返しの時間の計測（main の CPU 時間）。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンで変わる）。release で
 /// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
-/// （UTF-8 のバイト数）の前後の文書で幅を変えた 1 回の main の仕事（全部の行の折り返しを含む）16ms 以下（書式文字の密度を
-/// 上限に置いた本文は 33ms 以下）、字ごとの字体と幅の表が空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を
-/// 折り返す 50ms 以下。
+/// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
+/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、字ごとの字体と幅の表が空のときに、字の種類が
+/// 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -97,7 +97,7 @@ final class LineWrapPerfTests: EngineTestCase {
         let text = Self.prefix(source, bytes: bytes)
         let opened = try open(text, name: "a.txt", size: CGSize(width: 1200, height: 800))
         let surface = opened.surface
-        XCTAssertEqual(surface.rows.wraps != nil, bytes <= limit, "前提: 上限までの文書だけ折り返す")
+        XCTAssertEqual(surface.rows.wrapping != nil, bytes <= limit, "前提: 上限までの文書だけ折り返す")
         var times: [Double] = []
         for step in 0..<11 {
           let width = CGFloat(1200 - (step % 2) * 40)
@@ -109,13 +109,85 @@ final class LineWrapPerfTests: EngineTestCase {
         let median = times.dropFirst().sorted()[times.count / 2 - 1]
         print(
           "PERF-WRAP resize", label, "bytes", text.utf8.count, "units", text.utf16.count,
-          "wraps", surface.rows.wraps != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
+          "wraps", surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median),
+          "max",
           String(format: "%.2f", times.dropFirst().max() ?? 0))
         XCTAssertLessThanOrEqual(
           median, label == "format-characters" ? 33 : 16,
           "\(label) \(bytes) バイト: 幅を変えた 1 回の main の仕事")
       }
     }
+  }
+
+  /// 折り返すインラインの diff で、本文と削除行の UTF-8 のバイト数の合計が上限の半分・すぐ下・すぐ上の大きさのとき、窓の
+  /// 幅を変えた 1 回の main の仕事（取引の確定で、本文と削除行の全部の行を折り返し直す）。形は 2 つ——本文と古い側が半分ずつで、
+  /// 古い側の全部の行を削除行として本文の行の間に 1 行ずつ差し込んだ diff と、消したファイル（本文は空で、古い側の全部の行が
+  /// 削除行）。本文は日本語の Markdown（spec の写し）と ASCII の Swift。関門は 16ms。
+  func testResizingInlineDiffsAroundTheLimit() throws {
+    let limit = MetalTextSurface.wrapLimit
+    let sources = [
+      (
+        "japanese-markdown",
+        try FramePerfTests.copies(of: "docs/spec/editor/code.md", bytes: limit * 2)
+      ),
+      ("ascii-swift", FramePerfTests.swiftSource(bytes: limit * 2)),
+    ]
+    for (label, source) in sources {
+      let changed = source.replacingOccurrences(of: "e", with: "E")
+      for (shape, removedShare) in [("interleaved", 0.5), ("deleted-file", 1.0)] {
+        for bytes in [limit / 2, limit - 1_000, limit + 1_000] {
+          let removed = Int(Double(bytes) * removedShare)
+          let old = try open(Self.prefix(changed, bytes: removed), name: "old.txt")
+          let body = Self.prefix(source, bytes: bytes - removed)
+          let opened = try open(body, name: "a.txt", size: CGSize(width: 1200, height: 800))
+          let surface = opened.surface
+          let rowSource = DocumentRowSource(old.document)
+          surface.setPresentation(
+            FramePerfTests.diffPresentation(columns: 2, wraps: true),
+            rows:
+              Self.interleavedRows(
+                bodyLines: opened.document.text.lineCount, source: rowSource,
+                deletedFile: removedShare == 1))
+          var times: [Double] = []
+          for step in 0..<11 {
+            let width = CGFloat(1200 - (step % 2) * 40)
+            let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            surface.viewStateDidChange(
+              size: CGSize(width: width, height: 800), scale: 2, visible: false)
+            times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
+          }
+          let median = times.dropFirst().sorted()[times.count / 2 - 1]
+          let total = opened.document.text.utf8Length + old.document.text.utf8Length
+          XCTAssertEqual(
+            surface.rows.wrapping != nil, total <= limit, "前提: 合計が上限以下の diff だけ折り返す")
+          print(
+            "PERF-WRAP resize diff", label, shape, "bytes", total, "wraps",
+            surface.rows.wrapping != nil, "cpu-ms p50", String(format: "%.2f", median), "max",
+            String(format: "%.2f", times.dropFirst().max() ?? 0))
+          XCTAssertLessThanOrEqual(
+            median, 16, "\(label) \(shape) \(bytes) バイト: 幅を変えた 1 回の main の仕事")
+        }
+      }
+    }
+  }
+
+  /// 古い側の全部の行を削除行にした並び——`deletedFile` なら先頭の境に塊 1 つ、そうでなければ本文の行 `k` の前に古い側の
+  /// 行 `k` を 1 行ずつ（本文の行より多い古い側の行は、最終行の後にまとめる）。
+  private static func interleavedRows(
+    bodyLines: Int, source: DocumentRowSource, deletedFile: Bool
+  ) -> SurfaceRows {
+    let count = source.rowSourceContent.text.lineCount
+    guard !deletedFile else { return FramePerfTests.deletedFileRows(source: source) }
+    var insertions = (0..<min(count, bodyLines)).map {
+      RowInsertion(line: $0, content: .lines([InsertedLine(line: $0, style: 1)]))
+    }
+    if count > bodyLines {
+      insertions.append(
+        RowInsertion(
+          line: bodyLines,
+          content: .lines((bodyLines..<count).map { InsertedLine(line: $0, style: 1) })))
+    }
+    return SurfaceRows(insertions: insertions, source: source)
   }
 
   /// `text` の先頭から、UTF-8 で `bytes` バイトを超えない最も長い部分。

@@ -252,10 +252,13 @@
         try git(["commit", "-qm", subject])
       }
       let registry = "final class HookRegistry {\n  var hooks: [String] = []\n"
+      // README の段落は、インラインの diff で折り返す長さ。
+      let readmeTail =
+        "知らせは描画の 1 コマの間に何度も届くので、同じ種類の知らせが続けば最後の 1 つに畳み、種類の違う知らせが挟まったら順序を保ったまま積む。畳んだ数は、描画の負荷の目安として記録に残す。"
       try commit(
         "agent: hooks を導入",
         [
-          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを描画へ渡す。\n"),
+          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを描画へ渡す。\(readmeTail)\n"),
           ("src/agent/StateHooks.swift", EditorDiffFixtures.original),
           ("src/agent/HookRegistry.swift", registry + "}\n"),
         ])
@@ -271,7 +274,7 @@
         "StateHooksTests: testCoalesceSkipsUnrelated",
         [
           ("src/agent/HookRegistry.swift", registry + "  var order: [Int] = []\n}\n"),
-          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを、畳んでから描画へ渡す。\n"),
+          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを、畳んでから描画へ渡す。\(readmeTail)\n"),
         ])
       return base
     }

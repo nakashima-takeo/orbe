@@ -22,10 +22,10 @@ struct ShapeInstance {
 
 /// 1 コマの中身を組み立てる（描画スレッドだけ。配列は面ごとに使い回す）。重ねる順は `Renderer.encode` が持つ。
 ///
-/// 行の位置は上端の余白 + 縦の並び（`RowLayout`。差し込みも折り返しも無ければ行 × 行高）。折り返した行は段ごとに、main が
-/// 縦の並びに載せた段の始まりで分けて組み、続きの段は字下げの分だけ右に置く。見えている段と差し込んだ行だけその場で組版し
-/// （キャッシュする）、字の色は段ごとに、横に見えている字の区間の役割を役割の並びから引いて決める（長い行でも行全体の
-/// 役割は引かない）。スクロール量は装置の画素に揃える（字がにじまない）。
+/// 行の位置は上端の余白 + 縦の並び（`RowLayout`。差し込みも折り返しも無ければ行 × 行高）。折り返した行（文書の行と
+/// 差し込んだ行）は段ごとに、main が縦の並びに載せた段の始まりで分けて組み、続きの段は字下げの分だけ右に置く。見えている
+/// 段と差し込んだ行だけその場で組版し（キャッシュする）、字の色は段ごとに、横に見えている字の区間の役割を役割の並びから
+/// 引いて決める（長い行でも行全体の役割は引かない）。スクロール量は装置の画素に揃える（字がにじまない）。
 final class FrameBuilder {
   private(set) var text: [[GlyphInstance]] = []
   private(set) var color: [[GlyphInstance]] = []
@@ -122,9 +122,11 @@ final class FrameBuilder {
       top + rows.top(ofBlock: index, scale: scale).rounded() - scrollY
     }
 
-    /// 塊 `index` の中の `line` 行目の上端の y。
-    func insertedTop(block index: Int, line: Int) -> Double {
-      top + (rows.top(ofBlock: index, scale: scale) + Double(line) * lineHeight).rounded()
+    /// 塊 `index` の中の `line` 行目の段 `segment` の上端の y（行の段の数を指せば、行の下端）。
+    func insertedTop(block index: Int, line: Int, segment: Int = 0) -> Double {
+      let segments = rows.insertedSegments(before: line, inBlock: index) + segment
+      return top
+        + (rows.top(ofBlock: index, scale: scale) + Double(segments) * lineHeight).rounded()
         - scrollY
     }
 

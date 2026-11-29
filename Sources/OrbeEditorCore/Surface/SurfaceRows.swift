@@ -1,8 +1,8 @@
 import Foundation
 
-/// 面の縦の並びに、文書の行と行の間へ差し込むもの（→ `TextSurface.setRows`）と、文書の行の見え方。差し込みは行に数えない
-/// 描画で、本文にも undo にも載らない——行番号・選択・編集は、文書の行だけを見る（見えている範囲は縦の並びの中の位置で
-/// 表す。→ `TextViewport`）。
+/// 面の縦の並びに、文書の行と行の間へ差し込むもの（→ `TextSurface.setPresentation(_:rows:)`）と、文書の行の見え方。
+/// 差し込みは行に数えない描画で、本文にも undo にも載らない——行番号・選択・編集は、文書の行だけを見る（見えている範囲は
+/// 縦の並びの中の位置で表す。→ `TextViewport`）。
 public struct SurfaceRows {
   /// 境の昇順の差し込みの列。同じ境の差し込みは、列の順に上から並ぶ。
   public var insertions: [RowInsertion]
@@ -41,8 +41,9 @@ public enum LeadingMarkLine: Equatable, Sendable {
 }
 
 /// 差し込んだ行の出どころ——差し込んだ行が指す行の本文と役割の写しを持つもの（diff の古い側の版）。面は並びを置いたときと、
-/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は
-/// 並びを置いてから置き直すまで変わらない（変わるなら、新しい出どころで並びを置き直す）。
+/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は、
+/// 出どころが同じ（同じ参照の）間は変わらない（変わるなら、別の出どころで並びを置き直す）——面は、同じ出どころの行の
+/// 折り返しを覚えて使い回す。
 @MainActor
 public protocol SurfaceRowSource: AnyObject {
   var rowSourceContent: SurfaceContent { get }
@@ -82,7 +83,8 @@ public struct RowInsertion: Equatable {
   public var content: Content
 
   public enum Content: Equatable {
-    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描くが、選べず、写せず、当たらない。
+    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描く（折り返す面では、本文と同じ
+    /// 決まり・同じ幅で段に折り返す）が、選べず、写せず、当たらない。
     case lines([InsertedLine])
     /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く（→ `SurfaceZone`）。
     case zone(SurfaceZone)

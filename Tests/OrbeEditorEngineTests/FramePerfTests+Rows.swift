@@ -55,8 +55,9 @@ extension FramePerfTests {
     insertions.insert(
       RowInsertion(line: middle, content: .zone(thread)),
       at: insertions.firstIndex { $0.line > middle } ?? insertions.count)
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
-    surface.setRows(SurfaceRows(insertions: insertions, source: source))
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows: SurfaceRows(insertions: insertions, source: source))
     surface.updateFocus(true)
     surface.focus(field)
     surface.reveal(
@@ -199,7 +200,7 @@ extension FramePerfTests {
   /// ミニマップを出さない構成にし、差し込みの列（→ `rowInsertions`）を置く。
   static func insertRows(_ opened: Opened) {
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let source = InsertedText()
     surface.setRows(
       SurfaceRows(

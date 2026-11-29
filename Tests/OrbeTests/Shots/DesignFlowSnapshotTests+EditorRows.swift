@@ -70,15 +70,16 @@ private struct RowsFlow {
     let source = TextRowSource(
       "// removed header\n  private var cache: [Int: Int] = [:]\n  // removed\n// removed footer")
     let removed = { (lines: [Int]) in lines.map { InsertedLine(line: $0) } }
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
-    surface.setRows(
-      SurfaceRows(
-        insertions: [
-          RowInsertion(line: 0, content: .lines(removed([0]))),
-          RowInsertion(line: 6, content: .lines(removed([1, 2]))),
-          RowInsertion(line: 40, content: .zone(thread)),
-          RowInsertion(line: document.text.lineCount, content: .lines(removed([3]))),
-        ], source: source))
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows:
+        SurfaceRows(
+          insertions: [
+            RowInsertion(line: 0, content: .lines(removed([0]))),
+            RowInsertion(line: 6, content: .lines(removed([1, 2]))),
+            RowInsertion(line: 40, content: .zone(thread)),
+            RowInsertion(line: document.text.lineCount, content: .lines(removed([3]))),
+          ], source: source))
     settle()
   }
 

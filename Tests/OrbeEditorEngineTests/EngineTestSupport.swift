@@ -101,7 +101,7 @@ class EngineTestCase: XCTestCase {
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
     surface.view.appearance = NSAppearance(named: .darkAqua)
-    if !wraps { surface.setPresentation(SurfacePresentation()) }
+    if !wraps { surface.setPresentation(SurfacePresentation(), rows: SurfaceRows()) }
     surface.viewStateDidChange(size: size, scale: scale, visible: false)
     if waitForColors { XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30)) }
     return Opened(document: document, surface: surface)
@@ -117,6 +117,11 @@ extension MetalTextSurface {
   var drawn: FrameMaterial {
     flush()
     return material.read()
+  }
+
+  /// 今の表示の構成のまま、並びを置き直す。
+  func setRows(_ rows: SurfaceRows) {
+    setPresentation(presentation, rows: rows)
   }
 }
 
@@ -191,27 +196,36 @@ extension SurfaceConfig {
 }
 
 /// 差し込んだ行の出どころ（テスト）。`lines` で字の行を足し、その行を指す差し込んだ行を返す。役割は持たない（本文の色）。
+/// 字の行を足せるのは、面が写しを引く前だけ——出どころの写しの本文は、出どころが同じ間は変わらない（→ `SurfaceRowSource`）。
+/// 並びを置いた後に別の本文を見せるなら、別の出どころを作る。
 @MainActor
 final class InsertedText: SurfaceRowSource {
   private var texts: [String] = []
-  private(set) var rowSourceContent = SurfaceContent(
-    text: TextRope(""), roles: RoleRuns(length: 0), version: 0)
+  private var content = SurfaceContent(text: TextRope(""), roles: RoleRuns(length: 0), version: 0)
+  /// 写しを引かれたか。
+  private var isRead = false
+
+  var rowSourceContent: SurfaceContent {
+    isRead = true
+    return content
+  }
 
   func lines(_ added: [String], style: Int? = nil) -> [InsertedLine] {
+    precondition(!isRead, "写しを引かれた出どころの本文は変えない（別の出どころを作る）")
     let first = texts.count
     texts += added
     let text = TextRope(texts.joined(separator: "\n"))
-    rowSourceContent = SurfaceContent(text: text, roles: RoleRuns(length: text.length), version: 0)
+    content = SurfaceContent(text: text, roles: RoleRuns(length: text.length), version: 0)
     return added.indices.map { InsertedLine(line: first + $0, style: style) }
   }
 
   /// 行 `line` の中身全体に役割 `role` を置き、役割の変わった区間を返す（面へは知らせない）。
   func setRole(_ role: SyntaxRole, line: Int) -> IndexSet {
-    let text = rowSourceContent.text
-    var roles = rowSourceContent.roles
+    let text = content.text
+    var roles = content.roles
     let range = NSRange(location: text.lineStart(line), length: texts[line].utf16.count)
     let changed = roles.replace(range, with: [HighlightSpan(range: range, role: role)])
-    rowSourceContent = SurfaceContent(text: text, roles: roles, version: 0)
+    content = SurfaceContent(text: text, roles: roles, version: 0)
     return changed
   }
 }

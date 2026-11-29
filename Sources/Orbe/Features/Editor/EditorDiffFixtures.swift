@@ -4,10 +4,10 @@
   import SwiftUI
 
   /// diff の flow fixture。凍結したコードの断片を渡された置き場の git リポジトリにコミットし、作業ツリー・index で
-  /// 書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）と、削除の多い区間・ステージした
-  /// rename・ステージしたバイナリ・新しいファイル（未追跡の改行で終わらない本文と、ステージした改行で終わる本文）・作業ツリーで
-  /// 消したファイル（短いものと、見えている高さより長いもの）を起こす。開くのは撮る側（`open_diff` と同じ連の口
-  /// `TabGroup.openDiff`——開いた行を左の列で選び、Changes の画面を選ぶ）。
+  /// 書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）と、削除の多い区間・長い行の段落を
+  /// 書き換えた Markdown・ステージした rename・ステージしたバイナリ・新しいファイル（未追跡の改行で終わらない本文と、
+  /// ステージした改行で終わる本文）・作業ツリーで消したファイル（短いものと、見えている高さより長いもの）を起こす。
+  /// 開くのは撮る側（`open_diff` と同じ連の口 `TabGroup.openDiff`——開いた行を左の列で選び、Changes の画面を選ぶ）。
   /// 版の本文は git の子プロセス後に、色とハンクは裏の仕事の後に届くので、撮る側は diff の中身が揃うのを待つ。
   enum EditorDiffFixtures {
     /// コミットする断片（構文色の 8 つの役割——鍵語・制御・型・関数・文字列・コメント・変数・約物——が削除と追加の行に
@@ -82,6 +82,31 @@
 
       """
 
+    /// 長い行の段落と、字下げした長い箇条を持つ Markdown（作業ツリーで 2 つ目の段落と箇条を書き換える）。
+    static let design = """
+      # 知らせの畳み方
+
+      エージェントの状態の知らせは、描画の 1 コマの間に何度も届く。届いた順に全部を描くと、描画が遅れて見えるうえに、\
+      途中の状態は利用者の目に留まらない。そこで、知らせは描画の前に溜め、同じ種類の知らせが続けば最後の 1 つに畳んでから、\
+      まとめて渡す。
+
+      畳むのは、同じ種類の知らせが続くときだけにする。種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、\
+      利用者が見る状態の移り変わりが、実際の順と食い違うからである。
+
+        - 畳んだ知らせの数は数えておき、描画の負荷の目安として出す。数は 1 コマごとに 0 に戻し、溜まり続けていないかを\
+      見張るのに使う。
+
+      """
+
+    /// `design` の作業ツリーの書き換え（2 つ目の段落と箇条）。
+    static var designEdited: String {
+      design.replacingOccurrences(
+        of: "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
+        with: "種類の違う知らせが間に挟まったら、そこで畳むのをやめて新しく積み始める——順序を入れ替えると、"
+      ).replacingOccurrences(
+        of: "数は 1 コマごとに 0 に戻し、", with: "数はコマごとに 0 に戻し、溜めた時間とあわせて記録に残し、")
+    }
+
     /// 削除の多い区間を持つ断片（作業ツリーで中ほどの 18 行を消す）。
     static let legacy = (0..<40).map { index in
       index % 5 == 0
@@ -124,6 +149,7 @@
       try write("Sources/HookBuffer.swift", original)
       try write("Sources/Legacy.swift", "enum Legacy {\n\(legacy)\n}\n")
       try write("docs/notes.md", "# メモ\n\n- 知らせは描画の前に畳む\n")
+      try write("docs/design.md", design)
       try write("Sources/RetiredHooks.swift", retired)
       try write("Sources/RetiredTable.swift", "enum RetiredTable {\n\(legacy)\n}\n")
       let git = FixtureGit(directory: dir)
@@ -133,6 +159,7 @@
       try git(["add", "-A"])
       try git(["commit", "-qm", "gallery"])
       try write("Sources/HookBuffer.swift", edited)
+      try write("docs/design.md", designEdited)
       let kept = legacy.split(separator: "\n", omittingEmptySubsequences: false)
       try write(
         "Sources/Legacy.swift",

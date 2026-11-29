@@ -47,21 +47,29 @@ extension PrCommentLayer {
   // MARK: - 新しいコメントの欄
 
   /// 範囲 `range`（0 始まり）の終わりの行の下に新しいコメントの欄を開き、焦点を入れる（同じ範囲に送れる欄が開いていれば焦点
-  /// だけ入れる）。範囲の両端がコメントできる行で、同じまとまりに入るときだけ開き（まとまりをまだ求めていない間は開かない）、
-  /// 開いたか焦点を入れたなら true。欄を開く口はここだけで、行の頭の印の知らせとキー c がここを呼ぶ。
+  /// だけ入れる）。どちらでも、欄が見えていなければ、見えるところまで最小限にスクロールする。範囲の両端がコメントできる
+  /// 行で、同じまとまりに入るときだけ開き（まとまりをまだ求めていない間は開かない）、開いたか焦点を入れたなら true。欄を
+  /// 開く口はここだけで、行の頭の印の知らせとキー c がここを呼ぶ。
   @discardableResult
   func openDraft(_ range: DiffLineRange) -> Bool {
     guard let placed, commentableHunks(placed.ends)?.holds(range) == true else { return false }
     if let draft = drafts.first(where: { $0.range == range && !$0.isGone }) {
-      draft.zone.surface?.focus(draft.zone.field)
+      focusAndReveal(draft.zone)
       return true
     }
     let spot = PullRequestState.CommentSpot(range: range, ends: placed.ends, basis: placed.shown)
     let draft = makeDraft(state.issueCommentSerial(), at: spot, text: "")
     drafts.append(draft)
     onRowsChange()
-    draft.zone.surface?.focus(draft.zone.field)
+    focusAndReveal(draft.zone)
     return true
+  }
+
+  /// 新しいコメントの欄 `zone` の入力欄に焦点を入れ、欄の絵の全部が見えるところまで、最小限にスクロールする。
+  private func focusAndReveal(_ zone: PrCommentZone) {
+    guard let surface = zone.surface else { return }
+    surface.focus(zone.field)
+    surface.reveal(zone, from: 0, to: zone.pictureHeight, policy: .minimal)
   }
 
   /// 新しいコメントの欄を閉じ、その書きかけを消す（「取り消す」・空の欄から焦点が外れた）。

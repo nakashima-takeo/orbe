@@ -11,7 +11,7 @@ public struct TextRope: Sendable {
   static let maximumChunk = 1024
   static let minimumChunk = 512
 
-  private var chunks: SummaryTree<Chunk>
+  private(set) var chunks: SummaryTree<Chunk>
 
   public init(_ string: String = "") {
     chunks = SummaryTree(Self.chunked(ContiguousArray(string.utf16)[...]))

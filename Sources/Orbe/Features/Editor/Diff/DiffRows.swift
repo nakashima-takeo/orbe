@@ -133,7 +133,7 @@ enum DiffRows {
     )
   }
 
-  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた段 → `TextSurface.lineRow(of:)`）から
+  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた座標 → `TextSurface.lineRow(of:)`）から
   /// `count` 段の中に出る古い側の行を含む範囲——先頭の段の次に出る古い側の行から `count` 行（インラインに出る古い側の行は
   /// 単調に増え、1 段に高々 1 行）。
   static func oldLines(from top: LineRow, count: Int, _ hunks: [LineHunk]) -> ClosedRange<Int> {
@@ -141,16 +141,17 @@ enum DiffRows {
     return start...(start + max(0, count))
   }
 
-  /// 縦の並びの中の位置の、古い側に付けた錨——古い側の行 `line`（`0...古い側の行数`）の段と、その上に並ぶ追加の行の段の数
-  /// `added`（0 以下。古い側の行に揃わない追加の行を指すとき）。古い側が変わらず新しい側が変わる作り直しで、読んでいた
-  /// 位置を引き継ぐ。
+  /// 縦の並びの中の位置の、古い側に付けた錨——古い側の行 `line`（`0...古い側の行数`）の項目と、その上に並ぶ追加の行の数
+  /// `added`（0 以下。古い側の行に揃わない追加の行を指すとき）と、その項目の中の段 `segment`（折り返した行の途中の段）。
+  /// 古い側が変わらず新しい側が変わる作り直しで、読んでいた位置を引き継ぐ。
   struct Anchor: Equatable {
     let line: Int
     let added: Int
+    var segment = 0
   }
 
-  /// 新しい側の面の位置 `top`（差し込んだ行だけを数えた段 → `TextSurface.lineRow(of:)`）を、行差分 `hunks` の並び（`side`
-  /// なら並列の右、そうでなければインライン）で古い側の錨に直す。
+  /// 新しい側の面の位置 `top`（差し込んだ行だけを数えた座標 → `TextSurface.lineRow(of:)`）を、行差分 `hunks` の並び（`side`
+  /// なら並列の右、そうでなければインライン）で古い側の錨に直す。項目の中の段は錨に運ぶ（差し込みの頭で止めたときは段 0）。
   static func anchor(at top: LineRow, _ hunks: [LineHunk], side: Bool) -> Anchor {
     var shift = 0
     for hunk in hunks {
@@ -158,51 +159,62 @@ enum DiffRows {
       if side {
         // 区間の段 r は、左の古い行 old.lowerBound + r と右の新しい行 new.lowerBound + r に揃う。右の詰め物は区間の後ろ。
         if top.line == new.upperBound, top.offset < 0, old.count > new.count {
-          let row = new.count + max(0, old.count - new.count + top.offset)
-          return Anchor(line: old.lowerBound + row, added: 0)
+          let pad = old.count - new.count + top.offset
+          return Anchor(
+            line: old.lowerBound + new.count + max(0, pad), added: 0,
+            segment: pad >= 0 ? top.segment : 0)
         }
         if top.line < new.lowerBound { break }
         if top.line < new.upperBound {
           let row = top.line - new.lowerBound
           return row < old.count
-            ? Anchor(line: old.lowerBound + row, added: 0)
-            : Anchor(line: old.upperBound, added: row - new.count)
+            ? Anchor(line: old.lowerBound + row, added: 0, segment: top.segment)
+            : Anchor(line: old.upperBound, added: row - new.count, segment: top.segment)
         }
       } else {
         if top.line < new.lowerBound { break }
         if top.line == new.lowerBound, top.offset < 0, !old.isEmpty {
-          return Anchor(line: old.lowerBound + max(0, old.count + top.offset), added: 0)
+          let row = old.count + top.offset
+          return Anchor(
+            line: old.lowerBound + max(0, row), added: 0, segment: row >= 0 ? top.segment : 0)
         }
         if top.line < new.upperBound {
-          return Anchor(line: old.upperBound, added: top.line - new.upperBound)
+          return Anchor(
+            line: old.upperBound, added: top.line - new.upperBound, segment: top.segment)
         }
       }
       shift = old.upperBound - new.upperBound
     }
-    return Anchor(line: max(0, top.line + shift), added: 0)
+    let line = top.line + shift
+    return Anchor(line: max(0, line), added: 0, segment: line >= 0 ? top.segment : 0)
   }
 
-  /// 古い側の錨 `anchor` を、行差分 `hunks` の並びの新しい側の面の位置（差し込んだ行だけを数えた段）に戻す
-  /// （`anchor(at:_:side:)` の逆）。錨の追加の行が新しい並びに無ければ、同じ区間の頭に寄せる。
+  /// 古い側の錨 `anchor` を、行差分 `hunks` の並びの新しい側の面の位置（差し込んだ行だけを数えた座標）に戻す
+  /// （`anchor(at:_:side:)` の逆）。錨の追加の行が新しい並びに無ければ、同じ区間の頭（段 0）に寄せる。
   static func lineRow(of anchor: Anchor, _ hunks: [LineHunk], side: Bool) -> LineRow {
+    let segment = anchor.segment
     var shift = 0
     for hunk in hunks {
       let (old, new) = (hunk.oldLines, hunk.newLines)
       if anchor.line < old.lowerBound { break }
       if anchor.line < old.upperBound {
         let row = anchor.line - old.lowerBound
-        guard side else { return LineRow(line: new.lowerBound, offset: row - old.count) }
+        guard side else {
+          return LineRow(line: new.lowerBound, offset: row - old.count, segment: segment)
+        }
         return row < new.count
-          ? LineRow(line: new.lowerBound + row)
-          : LineRow(line: new.upperBound, offset: row - old.count)
+          ? LineRow(line: new.lowerBound + row, segment: segment)
+          : LineRow(line: new.upperBound, offset: row - old.count, segment: segment)
       }
       if anchor.line == old.upperBound, anchor.added < 0, !new.isEmpty {
         let first = side ? new.lowerBound + min(old.count, new.count) : new.lowerBound
-        return LineRow(line: max(first, new.upperBound + anchor.added))
+        let line = new.upperBound + anchor.added
+        return line >= first ? LineRow(line: line, segment: segment) : LineRow(line: first)
       }
       shift = new.upperBound - old.upperBound
     }
-    return LineRow(line: max(0, anchor.line + shift))
+    let line = anchor.line + shift
+    return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
   }
 
   /// 区間の始まりの昇順の列。同じ行に重ねて置けば後の方を残し、面の行の外（`limit` 以上）は置かない。

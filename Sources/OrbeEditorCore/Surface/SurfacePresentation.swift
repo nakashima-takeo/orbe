@@ -31,8 +31,8 @@ public struct SurfacePresentation: Equatable {
   public var lineOverrides: [LineOverride]
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
-  /// 文書の行を本文の区画の幅で折り返すか。折り返す面は横の範囲を持たない。とても大きい文書は、折り返す構成でも
-  /// 折り返さない（→ `TextSurface`）。
+  /// 文書の行と差し込んだ行を本文の区画の幅で折り返すか。折り返す面は横の範囲を持たない。字の量がとても多い面は、折り返す
+  /// 構成でも折り返さない（→ `TextSurface.setPresentation`）。
   public var wraps: Bool
 
   public init(

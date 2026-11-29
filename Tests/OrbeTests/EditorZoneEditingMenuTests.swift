@@ -31,10 +31,11 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("menu.swift", Self.source), as: .pinned)
     catchUp(document)
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
     let thread = SampleThreadZone.sample(line: 2, id: "reply")
     thread.surface = surface
-    surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows: SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
     surface.textView.pasteboard = NSPasteboard(name: .init("orbe-test-\(UUID().uuidString)"))
     window.makeFirstResponder(surface.responder)
     surface.flush()

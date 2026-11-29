@@ -155,7 +155,7 @@ final class EditorSearchTests: OrbeTestCase {
     let pane = hosted.pane
     let document = hosted.document
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation())
+    surface.setPresentation(SurfacePresentation(), rows: SurfaceRows())
     // 横は描画スレッドが区間の行を組んで寄せる——撮影はその場で出してコマを組む。
     let x = { () -> Double in
       _ = surface.snapshot()
