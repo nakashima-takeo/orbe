@@ -46,19 +46,49 @@ extension BrowserLayerViewTests {
     flush(window)
     _ = try waitPopoverEditor(in: hosted, "削除前の編集フォーム入力欄に焦点")
     focusDrops.removeAll()
-    let formDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(formDoc, x: formDoc.bounds.midX, fromBottom: 24), in: window)
+    try clickPopover(.spaceFormDeleteAction, in: hosted)
 
     XCTAssertEqual(browser.popoverState, .editSpace(targetSpace.id, confirmingDelete: true))
     XCTAssertFalse(browser.popoverHost.isHidden, "onBeforeFormUnmount で連鎖閉鎖しない")
     XCTAssertTrue(browser.isBrowserFocused)
     XCTAssertEqual(focusDrops, [], "OrbeWindow 再入ガードにより中間で NSWindow へ落ちない")
 
-    let confirmDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(
-      pointInDoc(confirmDoc, x: confirmDoc.bounds.maxX - 32, fromBottom: 24), in: window)
+    try clickPopover(.spaceDeleteConfirmButton, in: hosted)
     XCTAssertFalse(browser.isPopoverOpen, "確認画面の削除クリックで閉じる")
     XCTAssertNil(session.store.space(id: targetSpace.id), "自由スペースが削除される")
+  }
+
+  /// 自由スペース編集フォームで下書きを変更したまま閉じずに別スペース編集・新規作成へ切り替えても、
+  /// `BrowserSpacePopover` 自身の `.id(editingSpace?.id)` により前スペースの下書きが残留しない。
+  func testSpacePopoverResetsDraftWhenSwitchingSpacesWithoutClosing() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    let spaceA = session.store.freeSpaces[0]
+    let spaceB = session.store.freeSpaces[1]
+
+    browser.sidebarActions.onOpenEditSpace(spaceA.id, false)
+    flush(window)
+    let editorA = try waitPopoverEditor(in: hosted, "スペース A 編集入力欄に焦点")
+    replaceAll("未保存の下書き", in: editorA)
+
+    browser.sidebarActions.onOpenEditSpace(spaceB.id, false)
+    flush(window)
+    XCTAssertEqual(
+      findPopoverTextField(in: browser.popoverHost)?.stringValue, spaceB.name,
+      "別スペースへ直接切り替えても前スペースの下書きが残留しない")
+    let editorB = try waitPopoverEditor(in: hosted, "スペース B 編集入力欄に焦点")
+    XCTAssertEqual(editorB.string, spaceB.name)
+
+    browser.sidebarActions.onOpenCreateSpace()
+    flush(window)
+    XCTAssertEqual(
+      findPopoverTextField(in: browser.popoverHost)?.stringValue, "",
+      "新規作成へ直接切り替えても前スペース名が残留しない")
+    let createEditor = try waitPopoverEditor(in: hosted, "新規作成入力欄に焦点")
+    XCTAssertEqual(createEditor.string, "")
   }
 
   private func assertSpaceRenameAndProfileSwap(
@@ -89,10 +119,8 @@ extension BrowserLayerViewTests {
     browser.sidebarActions.onOpenEditSpace(spaceId, false)
     flush(window)
     _ = try waitPopoverEditor(in: hosted, "プロファイル変更前の編集フォーム入力欄に焦点")
-    let swapDoc = try popoverDocumentView(in: browser)
-    let rowsFromBottom = CGFloat(session.store.profiles.count - 1 - otherIndex) * 30
-    clickWindowPoint(
-      pointInDoc(swapDoc, x: swapDoc.bounds.midX, fromBottom: 108 + rowsFromBottom), in: window)
+    try clickPopover(
+      .spaceFormProfileOption(index: otherIndex, total: session.store.profiles.count), in: hosted)
     deliverKeyDown(popoverKey("\r", keyCode: 36, in: window), to: window)
     flush(window)
     XCTAssertEqual(session.store.space(id: spaceId)?.profileId, otherProfile.id)
@@ -106,10 +134,12 @@ extension BrowserLayerViewTests {
     let now = Date()
     let pub = BrowserProfile(
       id: UUID(), name: "work", color: .blue, mcpAllowed: true, position: 0, createdAt: now)
+    let pubB = BrowserProfile(
+      id: UUID(), name: "team", color: .purple, mcpAllowed: true, position: 1, createdAt: now)
     let privA = BrowserProfile(
-      id: UUID(), name: "privA", color: .green, mcpAllowed: false, position: 1, createdAt: now)
+      id: UUID(), name: "privA", color: .green, mcpAllowed: false, position: 2, createdAt: now)
     let privB = BrowserProfile(
-      id: UUID(), name: "privB", color: .amber, mcpAllowed: false, position: 2, createdAt: now)
+      id: UUID(), name: "privB", color: .amber, mcpAllowed: false, position: 3, createdAt: now)
 
     XCTAssertEqual(
       BrowserProfilePopover.defaultReassignProfileId(for: privA, candidates: [pub, privB]),
@@ -124,19 +154,34 @@ extension BrowserLayerViewTests {
     let l10n = LocalizationStore(language: .ja)
     let warningHeight = deleteSectionHeight(
       target: privA, candidates: [pub], hasReferencingSpaces: true, localization: l10n)
-    let noWarningNoRefHeight = deleteSectionHeight(
-      target: privA, candidates: [pub], hasReferencingSpaces: false, localization: l10n)
     let noWarningPrivateHeight = deleteSectionHeight(
       target: privA, candidates: [privB], hasReferencingSpaces: true, localization: l10n)
     XCTAssertGreaterThan(
       warningHeight, noWarningPrivateHeight + 12,
       "非公開→公開付け替え時は MCP 公開範囲拡大警告が表示される")
-    XCTAssertGreaterThan(warningHeight, noWarningNoRefHeight + 12)
+
+    // hasReferencingSpaces == false 同士で比較し、reassignPicker 消失差にマスクされず警告非表示を検証する。
+    let noRefToPublicHeight = deleteSectionHeight(
+      target: privA, candidates: [pub], hasReferencingSpaces: false, localization: l10n)
+    let noRefToPrivateHeight = deleteSectionHeight(
+      target: privA, candidates: [privB], hasReferencingSpaces: false, localization: l10n)
+    XCTAssertEqual(
+      noRefToPublicHeight, noRefToPrivateHeight, accuracy: 0.5,
+      "参照スペース 0 件時は非公開→公開でも MCP 公開警告を表示しない")
+
+    // 公開→公開付け替えも公開→非公開と高さ一致し警告を表示しない（!target.mcpAllowed ガード）。
+    let publicToPublicHeight = deleteSectionHeight(
+      target: pub, candidates: [pubB], hasReferencingSpaces: true, localization: l10n)
+    let publicToPrivateHeight = deleteSectionHeight(
+      target: pub, candidates: [privB], hasReferencingSpaces: true, localization: l10n)
+    XCTAssertEqual(
+      publicToPublicHeight, publicToPrivateHeight, accuracy: 0.5,
+      "公開プロファイル削除の公開→公開付け替えでは MCP 公開警告を表示しない")
   }
 
   /// プロファイルポップオーバー実画面で MCP トグル、フォーム戻る遷移（`onBeforeFormUnmount` 連鎖閉鎖なし）、
   /// 新規作成（非公開既定・空白名拒否・現在スペース非自動割当・既存 WebView 非破棄）、および
-  /// 非公開プロファイルの削除確認→非公開候補付け替え削除を通しで検証する。
+  /// 非公開プロファイルの削除確認→公開候補を飛ばした非公開候補付け替え削除を通しで検証する。
   func testProfilePopoverMCPToggleBackCreateNonAutoAssignAndPrivateDeleteFlow() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
@@ -162,21 +207,20 @@ extension BrowserLayerViewTests {
 
     // メイン画面の MCP トグル行実クリックで現在プロファイルの mcpAllowed が反転する。
     let initialMCP = try XCTUnwrap(session.store.profile(id: activeProfileBefore)?.mcpAllowed)
-    let toggleDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(toggleDoc, x: toggleDoc.bounds.midX, fromTop: 78), in: window)
+    try clickPopover(.profileMCPToggle, in: hosted)
     XCTAssertEqual(session.store.profile(id: activeProfileBefore)?.mcpAllowed, !initialMCP)
-    clickWindowPoint(pointInDoc(toggleDoc, x: toggleDoc.bounds.midX, fromTop: 78), in: window)
+    try clickPopover(.profileMCPToggle, in: hosted)
     XCTAssertEqual(session.store.profile(id: activeProfileBefore)?.mcpAllowed, initialMCP)
 
-    // 「新しいプロファイルを作成…」→ フォーム → 戻るクリックで連鎖閉鎖しない。
-    let mainDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(mainDoc, x: mainDoc.bounds.midX, fromBottom: 20), in: window)
+    // 「新しいプロファイルを作成…」→ フォーム → 戻るクリックでフォーム破棄＋焦点退避し連鎖閉鎖しない。
+    try clickPopover(.profileCreateAction, in: hosted)
     _ = try waitPopoverEditor(in: hosted, "プロファイル作成フォーム入力欄に焦点")
 
-    let backDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(backDoc, x: backDoc.bounds.minX + 24, fromTop: 24), in: window)
+    try clickPopover(.profileFormBackButton, in: hosted)
     XCTAssertEqual(browser.popoverState, .profile, "戻る操作の onBeforeFormUnmount で連鎖閉鎖しない")
     XCTAssertFalse(browser.popoverHost.isHidden)
+    XCTAssertTrue(window.firstResponder === browser, "戻る遷移で browser へ焦点退避される")
+    XCTAssertNil(findPopoverTextField(in: browser.popoverHost), "戻る遷移でフォームがアンマウントされる")
 
     try assertProfileCreateAndPrivateDeleteFlow(
       hosted: hosted, activeProfileBefore: activeProfileBefore, runtimeBefore: runtimeBefore)
@@ -187,8 +231,7 @@ extension BrowserLayerViewTests {
   ) throws {
     let (window, browser) = (hosted.window, hosted.browser)
     let session = browser.session
-    let mainDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(mainDoc, x: mainDoc.bounds.midX, fromBottom: 20), in: window)
+    try clickPopover(.profileCreateAction, in: hosted)
     let editor = try waitPopoverEditor(in: hosted, "プロファイル新規作成入力欄に焦点")
 
     replaceAll("   ", in: editor)
@@ -206,31 +249,92 @@ extension BrowserLayerViewTests {
       "新規プロファイル作成は現在スペースへ自動割当しない")
     XCTAssertTrue(browser.mountedRuntime === runtimeBefore, "自動割当しないため既存 WebView 非破棄")
 
-    // vault（非公開）を割当て、他非公開（personal）がある状態で削除確認→削除すると非公開へ付け替えられる。
+    // 先頭 personal（非公開）を削除対象にすると候補列が [work(公開), vault(非公開)] になり、
+    // 公開先頭 candidates.first を飛ばして非公開 vault へ付け替えられることを実画面で判別できる。
     let activeSpace = try XCTUnwrap(session.store.activeSpace)
-    XCTAssertTrue(session.setSpaceProfile(activeSpace.id, profileId: vault.id))
-    let personal = try XCTUnwrap(
-      session.store.profiles.first { !$0.mcpAllowed && $0.id != vault.id })
+    let personal = session.store.profiles[0]
+    XCTAssertEqual(
+      session.store.profiles.map(\.mcpAllowed), [false, true, false],
+      "前提: 先頭 personal 削除時の候補列が [公開, 非公開] になる")
+    XCTAssertTrue(session.setSpaceProfile(activeSpace.id, profileId: personal.id))
     flush(window)
-    let listDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(listDoc, x: listDoc.bounds.maxX - 22, fromBottom: 60), in: window)
-    _ = try waitPopoverEditor(in: hosted, "vault 編集フォーム入力欄に焦点")
+    try clickPopover(
+      .profileEditButton(index: 0, total: session.store.profiles.count), in: hosted)
+    _ = try waitPopoverEditor(in: hosted, "personal 編集フォーム入力欄に焦点")
 
-    let editDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(pointInDoc(editDoc, x: editDoc.bounds.midX, fromBottom: 22), in: window)
+    try clickPopover(.profileFormDeleteAction, in: hosted)
     XCTAssertEqual(browser.popoverState, .profile, "削除確認遷移の onBeforeFormUnmount で連鎖閉鎖しない")
     XCTAssertFalse(browser.popoverHost.isHidden)
+    XCTAssertTrue(window.firstResponder === browser, "削除確認遷移で browser へ焦点退避される")
+    XCTAssertNil(findPopoverTextField(in: browser.popoverHost), "削除確認遷移でフォームがアンマウントされる")
 
-    let deleteDoc = try popoverDocumentView(in: browser)
-    clickWindowPoint(
-      pointInDoc(deleteDoc, x: deleteDoc.bounds.maxX - 32, fromBottom: 24), in: window)
-    XCTAssertNil(session.store.profile(id: vault.id), "削除確定で vault プロファイルが消える")
+    try clickPopover(.profileDeleteConfirmButton, in: hosted)
+    XCTAssertNil(session.store.profile(id: personal.id), "削除確定で personal プロファイルが消える")
     XCTAssertEqual(
-      session.store.space(id: activeSpace.id)?.profileId, personal.id,
-      "非公開プロファイル削除時の既定付け替え先は公開ではなく非公開プロファイルが選ばれる")
+      session.store.space(id: activeSpace.id)?.profileId, vault.id,
+      "非公開プロファイル削除時の既定付け替え先は公開先頭ではなく非公開プロファイルが選ばれる")
   }
 
   // MARK: - 補助
+
+  private enum PopoverClickTarget {
+    case spaceFormDeleteAction
+    case spaceDeleteConfirmButton
+    case spaceFormProfileOption(index: Int, total: Int)
+    case profileMCPToggle
+    case profileCreateAction
+    case profileFormBackButton
+    case profileEditButton(index: Int, total: Int)
+    case profileFormDeleteAction
+    case profileDeleteConfirmButton
+  }
+
+  /// ポップオーバー内の名前付き操作対象を `Theme.Layout` / `Theme.Space` ベースの幾何座標でクリックする。
+  private func clickPopover(_ target: PopoverClickTarget, in hosted: Hosted) throws {
+    let doc = try popoverDocumentView(in: hosted.browser)
+    let row = Theme.Layout.browserSidebarRow
+    let actionButtonH: CGFloat = 28
+    let profileOptionStep: CGFloat = 30
+    let dividerH = Theme.Stroke.hairline + Theme.Space.tick * 2
+    let point: NSPoint
+    switch target {
+    case .spaceFormDeleteAction:
+      point = pointInDoc(doc, x: doc.bounds.midX, fromBottom: Theme.Space.beat + row / 2)
+    case .spaceDeleteConfirmButton:
+      point = pointInDoc(
+        doc, x: doc.bounds.maxX - (Theme.Space.beat + 20),
+        fromBottom: Theme.Space.beat + actionButtonH / 2)
+    case .spaceFormProfileOption(let index, let total):
+      let footerH =
+        Theme.Space.beat + row + (Theme.Stroke.hairline + 4) + Theme.Space.step * 3
+        + (actionButtonH + 2)
+      let offset = footerH + CGFloat(total - 1 - index) * profileOptionStep + actionButtonH / 2
+      point = pointInDoc(doc, x: doc.bounds.midX, fromBottom: offset)
+    case .profileMCPToggle:
+      // ヘッダ（note + 2 行 + step）+ divider の直下にある MCP トグル行の中央。
+      point = pointInDoc(doc, x: doc.bounds.midX, fromTop: 78)
+    case .profileCreateAction:
+      point = pointInDoc(doc, x: doc.bounds.midX, fromBottom: Theme.Space.note + row / 2)
+    case .profileFormBackButton:
+      let backButtonSize: CGFloat = 22
+      point = pointInDoc(
+        doc, x: doc.bounds.minX + Theme.Space.note * 2 + backButtonSize / 2,
+        fromTop: Theme.Space.note + Theme.Space.tick + backButtonSize / 2)
+    case .profileEditButton(let index, let total):
+      let editButtonInset: CGFloat = Theme.Space.note + 5 + 11
+      let offset =
+        Theme.Space.note + row + dividerH + CGFloat(total - 1 - index) * row + row / 2
+      point = pointInDoc(doc, x: doc.bounds.maxX - editButtonInset, fromBottom: offset)
+    case .profileFormDeleteAction:
+      point = pointInDoc(
+        doc, x: doc.bounds.midX, fromBottom: Theme.Space.note + Theme.Space.tick + row / 2)
+    case .profileDeleteConfirmButton:
+      point = pointInDoc(
+        doc, x: doc.bounds.maxX - (Theme.Space.note * 2 + 20),
+        fromBottom: Theme.Space.note + Theme.Space.tick + actionButtonH / 2)
+    }
+    clickWindowPoint(point, in: hosted.window)
+  }
 
   private func deleteSectionHeight(
     target: BrowserProfile, candidates: [BrowserProfile],
