@@ -78,6 +78,8 @@ final class PullRequestState {
   var submissionFailure: GitHubFailure?
   /// スレッドへの返信の書きかけと、新しいコメントの書きかけ（→ `PullRequestState+CommentDrafts`）。
   @ObservationIgnored var commentDrafts = CommentDrafts()
+  /// 編集の書きかけがあるコメントの id（書きかけの出入りで変わり、打鍵では変わらない。レビューのポップアップが読む）。
+  var editedComments: Set<String> = []
   @ObservationIgnored var commentDraftsObservers: [WeakCommentDraftsObserver] = []
   /// レビューへの書き込みが走っている対象と、順番を待っている対象。
   var reviewWriteTargets: Set<ReviewTarget> = []

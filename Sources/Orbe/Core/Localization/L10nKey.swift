@@ -670,6 +670,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrWriteTimedOut
   case editorPrReview
   case editorPrReviewPending
+  case editorPrReviewEditing
   case editorPrReviewButtonPending
   case editorPrReviewOverall
   case editorPrReviewApprove

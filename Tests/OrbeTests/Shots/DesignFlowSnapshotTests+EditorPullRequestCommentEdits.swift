@@ -10,9 +10,9 @@ import XCTest
 /// 提案つきのコメントのスレッド）。面を付けた窓の中で dark と light を撮る（面の中の確認は、窓から外れるとキャンセルに
 /// なる）。
 /// - `editor_pr_comment_edits`: 1 行の札（1 行と範囲）と提案の枠（1 行と複数行）・自分の送信済みのコメントの「編集」「削除」→
-///   札の「編集」のホバー → 札の「編集」でカード → カードで直す →「保存」で札に戻る → 範囲の札を押して開く → 送信済みの
-///   コメントの「削除」の確認 → 開いたスレッドの中の編集の欄 → 保存の失敗 → 編集しているコメントが GitHub から消えた姿 →
-///   未送信のコメントの「削除」。
+///   札の「編集」のホバー → 札の「編集」でカード → カードで直す → レビューのポップアップの「編集中」の札 →「保存」で札に
+///   戻る → 範囲の札を押して開く → 送信済みのコメントの「削除」の確認 → 開いたスレッドの中の編集の欄 → 保存の失敗 →
+///   編集しているコメントが GitHub から消えた姿 → 未送信のコメントの「削除」。
 extension DesignFlowSnapshotTests {
   func testEditorPrCommentEdits() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -31,6 +31,7 @@ extension DesignFlowSnapshotTests {
         ("banner_hover", steps.hoverBannerEdit),
         ("card", steps.editBanner),
         ("card_typed", steps.typeInCard),
+        ("review_editing", steps.openReview),
         ("saved", steps.saveCard),
         ("expanded", steps.expandBanner),
         ("confirm", steps.deleteSubmitted),
@@ -97,7 +98,19 @@ private struct CommentEditSteps {
     settle()
   }
 
+  /// 保存していない編集があるまま、レビューのポップアップを開く（未送信のコメントの行に「編集中」の札が出る）。
+  func openReview() {
+    let review = scene.pane.reviewPopup
+    pumpMain(until: { review.canOpen }, "レビューのやりとりが届く")
+    review.toggle()
+    pumpMain(until: { review.isOpen }, "ポップアップが開く")
+  }
+
+  /// ポップアップを閉じて、カードの「保存」を押す。
   func saveCard() {
+    let review = scene.pane.reviewPopup
+    review.toggle()
+    pumpMain(until: { !review.isOpen }, "ポップアップが閉じる")
     press("T_own_line", .save(comment: "C_10"))
   }
 

@@ -109,6 +109,7 @@ extension PullRequestState {
     guard commentDrafts.threads[thread.id]?.edits[comment.id] == nil else { return }
     commentDrafts.threads[thread.id, default: ThreadDraft(thread: thread, spot: spot)]
       .edits[comment.id] = EditDraft(body: Self.editableBody(comment.body), comment: comment)
+    refreshEditedComments()
     notifyCommentDrafts()
   }
 
@@ -134,7 +135,14 @@ extension PullRequestState {
     if let draft = commentDrafts.threads[thread], draft.reply == nil, draft.edits.isEmpty {
       commentDrafts.threads[thread] = nil
     }
+    refreshEditedComments()
     notifyCommentDrafts()
+  }
+
+  /// 編集の書きかけがあるコメントの集まり（`editedComments`）を、書きかけに合わせる。
+  private func refreshEditedComments() {
+    let edited = Set(commentDrafts.threads.values.flatMap(\.edits.keys))
+    if edited != editedComments { editedComments = edited }
   }
 
   /// 読めたレビューのやりとり `review` の値で、スレッドの書きかけが持つスレッドの値と、編集の書きかけが持つコメントの値を

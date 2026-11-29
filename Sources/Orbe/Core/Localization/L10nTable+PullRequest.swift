@@ -106,6 +106,7 @@ extension L10n {
     ),
     .editorPrReview: ("レビュー", "Review"),
     .editorPrReviewPending: ("未送信のコメント %lld", "Pending comments: %lld"),
+    .editorPrReviewEditing: ("編集中", "Editing"),
     .editorPrReviewButtonPending: (
       "レビュー、未送信のコメント %lld", "Review, pending comments: %lld"
     ),
