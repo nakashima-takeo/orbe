@@ -124,8 +124,9 @@ extension MetalTextSurface {
         InsertedReader(new.count, step: 1) { Self.lines(new, $0) }, limit: shorter, fromEnd: false),
       tail: 0
     )
-    // 先頭からの突き合わせが短い方の全部に届いたら、末尾からは読まない。
-    if longest.head < shorter {
+    // 置き直す前と後で、数も、境も、指す行も同じなら、末尾からは読まない。数が違えば、先頭からの突き合わせが短い方の
+    // 全部に届いても読む——増減した行（詰め物）をどこで分けるかを、末尾からの数で決める。
+    if longest.head < shorter || counts.0 != counts.1 {
       longest.tail = Self.common(
         InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
         InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
