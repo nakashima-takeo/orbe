@@ -8,7 +8,7 @@ import XCTest
 /// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
 /// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
 /// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限の前後の並列の diff で幅を変えた
-/// 1 回が、同じ 2 面をスクロールを共にせずに変えた 1 回に 1ms を足した値以下（対を揃える分）、字ごとの字体と幅の表が
+/// 1 回の、同じ 2 面をスクロールを共にせずに変えた 1 回との差が 1ms 以下（対を揃える分）、字ごとの字体と幅の表が
 /// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
@@ -231,16 +231,23 @@ final class LineWrapPerfTests: EngineTestCase {
           [expected], "前提: \(label): 片側の行はどれも \(expected) 段")
       }
     }
-    let together = Self.resizeTimes([left, right])
-    let separate = Self.resizeTimes([alone.left, alone.right])
+    // 共にする 2 面と共にしない 2 面を、1 回ずつ交互に変える（機械の負荷の揺れを、差に乗せない）。
+    var together: [Double] = []
+    var separate: [Double] = []
+    for step in 0..<11 {
+      together.append(Self.resize([left, right], step: step))
+      separate.append(Self.resize([alone.left, alone.right], step: step))
+    }
+    let median = { (times: [Double]) in times.dropFirst().sorted()[times.count / 2 - 1] }
+    let extra = median(zip(together, separate).map { $0 - $1 })
     print(
       "PERF-WRAP resize diff side", label, "bytes", total, "wraps",
       left.surface.rows.wrapping != nil, right.surface.rows.wrapping != nil, "cpu-ms p50",
-      String(format: "%.2f", together.median), "max", String(format: "%.2f", together.max),
-      "unshared p50", String(format: "%.2f", separate.median))
+      String(format: "%.2f", median(together)), "max",
+      String(format: "%.2f", together.dropFirst().max() ?? 0), "unshared p50",
+      String(format: "%.2f", median(separate)), "extra p50", String(format: "%.2f", extra))
     XCTAssertLessThanOrEqual(
-      together.median, separate.median + 1,
-      "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事（スクロールを共にしない 2 面との差）")
+      extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、スクロールを共にしない 2 面との差")
   }
 
   /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と並びを載せる（`shared`
@@ -259,23 +266,19 @@ final class LineWrapPerfTests: EngineTestCase {
     return (left, right)
   }
 
-  /// 面 `surfaces` の枠を、1360 の窓の幅と交互に、1 つの取引で変えた 1 回の main の CPU 時間（ms）の、中央値と最大
-  /// （最初の 1 回を除く）。
-  private static func resizeTimes(_ surfaces: [Opened]) -> (median: Double, max: Double) {
+  /// 面 `surfaces` の枠を、1 つの取引で、`step` 回めの幅（窓 1400 と 1360 の並列の片側の幅を交互に）へ変えた 1 回の
+  /// main の CPU 時間（ms）。
+  private static func resize(_ surfaces: [Opened], step: Int) -> Double {
     let size = FramePerfTests.sideSize
-    var times: [Double] = []
-    for step in 0..<11 {
-      let width = size.width - CGFloat(step % 2) * 20
-      let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      transactMetalTextSurfaces {
-        for opened in surfaces {
-          opened.surface.viewStateDidChange(
-            size: CGSize(width: width, height: size.height), scale: 2, visible: false)
-        }
+    let width = size.width - CGFloat(step % 2) * 20
+    let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    transactMetalTextSurfaces {
+      for opened in surfaces {
+        opened.surface.viewStateDidChange(
+          size: CGSize(width: width, height: size.height), scale: 2, visible: false)
       }
-      times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
     }
-    return (times.dropFirst().sorted()[times.count / 2 - 1], times.dropFirst().max() ?? 0)
+    return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
   }
 
   /// 古い側の全部の行を削除行にした並び——`deletedFile` なら先頭の境に塊 1 つ、そうでなければ本文の行 `k` の前に古い側の
