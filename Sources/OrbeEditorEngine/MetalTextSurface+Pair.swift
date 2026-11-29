@@ -121,10 +121,10 @@ extension MetalTextSurface {
     let longest = (
       head: Self.common(
         InsertedReader(old.count, step: 1) { Self.lines(old, laid, $0) },
-        InsertedReader(new.count, step: 1) { Self.lines(new, $0) }, limit: shorter),
+        InsertedReader(new.count, step: 1) { Self.lines(new, $0) }, limit: shorter, fromEnd: false),
       tail: Self.common(
         InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
-        InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter)
+        InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
     )
     var head = longest.head
     if longest.head + longest.tail > shorter, let first = partner?.transaction?.unpaired.first {
@@ -169,32 +169,52 @@ extension MetalTextSurface {
     private let count: Int
     private var index: Int
     private var boundary = 0
-    private var lines: [InsertedLine] = []
-    private var offset = 0
+    private var lines: ArraySlice<InsertedLine> = []
 
     init(_ count: Int, step: Int, block: @escaping (Int) -> (line: Int, lines: [InsertedLine])?) {
       (self.count, self.step, self.block) = (count, step, block)
       index = step > 0 ? -1 : count
     }
 
-    /// 次の差し込んだ行の、境と指す行（無ければ nil）。
-    mutating func next() -> (boundary: Int, source: Int?)? {
-      while offset < 0 || offset >= lines.count {
+    /// 今の塊の境と、その塊のまだ読んでいない行（無ければ nil）。
+    mutating func run() -> (boundary: Int, lines: ArraySlice<InsertedLine>)? {
+      while lines.isEmpty {
         index += step
         guard index >= 0, index < count else { return nil }
         guard let found = block(index) else { continue }
-        (boundary, lines) = found
-        offset = step > 0 ? 0 : lines.count - 1
+        (boundary, lines) = (found.line, found.lines[...])
       }
-      defer { offset += step }
-      return (boundary, lines[offset].line)
+      return (boundary, lines)
+    }
+
+    /// 読む向きに `count` 行進む。
+    mutating func advance(_ count: Int) {
+      lines = step > 0 ? lines.dropFirst(count) : lines.dropLast(count)
     }
   }
 
-  /// 2 つの差し込んだ行の列が、読む向きに続けて同じ（境と指す行）数（`limit` まで）。
-  private static func common(_ a: InsertedReader, _ b: InsertedReader, limit: Int) -> Int {
+  /// 2 つの差し込んだ行の列が、読む向きに続けて同じ（境と指す行）数（`limit` まで）。塊ごとに、行を続けて比べる。
+  private static func common(
+    _ a: InsertedReader, _ b: InsertedReader, limit: Int, fromEnd: Bool
+  ) -> Int {
     var (a, b, count) = (a, b, 0)
-    while count < limit, let x = a.next(), let y = b.next(), x == y { count += 1 }
+    while count < limit, let x = a.run(), let y = b.run(), x.boundary == y.boundary {
+      let length = min(x.lines.count, y.lines.count, limit - count)
+      var same = 0
+      if fromEnd {
+        let (endX, endY) = (x.lines.endIndex - 1, y.lines.endIndex - 1)
+        while same < length, x.lines[endX - same].line == y.lines[endY - same].line { same += 1 }
+      } else {
+        let (startX, startY) = (x.lines.startIndex, y.lines.startIndex)
+        while same < length, x.lines[startX + same].line == y.lines[startY + same].line {
+          same += 1
+        }
+      }
+      count += same
+      guard same == length else { break }
+      a.advance(same)
+      b.advance(same)
+    }
     return count
   }
 
