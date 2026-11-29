@@ -79,13 +79,14 @@ extension MetalTextSurface {
   var wrapBytes: Int { (currentContent?.text.utf8Length ?? 0) + inserted.bytes }
 
   /// 面自身の編集で、行の折り返しを待つ行 `unwrapped` ができた（`RowLayout.shift` の直後。`before` は編集の前の行の数）。
-  /// 行の数が変わらなければ、その行の項目を、変われば、編集した行から上と下の変わっていない項目の数を数える。
+  /// どのまとまりも行の数を変えなければ、その行の項目を、変えるまとまりが在れば（間の項目の番号がずれる）、編集した行から
+  /// 上と下の変わっていない項目の数を数える。
   func noteEdited(_ unwrapped: RowLayout.Unwrapped, linesBefore before: Int) {
     guard partner != nil, let lines = rows.wrapping?.lines.lineCount,
       let first = unwrapped.lines.first, let last = unwrapped.lines.last
     else { return }
     let count = rows.itemCount
-    guard lines != before else {
+    guard unwrapped.shiftsLines else {
       for range in unwrapped.lines {
         transaction?.unpaired.note(
           rows.itemIndex(ofLine: range.lowerBound)..<rows.itemIndex(ofLine: range.upperBound),
