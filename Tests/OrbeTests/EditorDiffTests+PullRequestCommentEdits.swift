@@ -273,6 +273,29 @@ extension EditorDiffTests {
     XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
+  /// 編集している間に、読み直しでコメントの本文が変わったら、編集の欄は、読み直した本文と比べる——欄の本文が読み直した
+  /// 本文と同じなら保存できず、違えば保存できる。
+  func testAnEditIsComparedWithTheBodyReadLast() throws {
+    let remote = Remote()
+    remote.threads = [editableThread(pending: false)]
+    let (diff, surface) = try commentedDiff(remote)
+    let layer = try XCTUnwrap(diff.comments)
+    let zone = try XCTUnwrap(layer.zone(thread: "T"))
+    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
+    zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
+    let editor = try XCTUnwrap(zone.editors["own"]?.composer)
+    surface.replaceText(of: editor.field, with: "ほかで直した本文")
+    XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")), "前提: 元の本文と違う間は保存できる")
+
+    let changed = editableThread(pending: false, body: "ほかで直した本文")
+    remote.threads = [changed]
+    layer.state.reload()
+    pumpMain(until: { zone.subject == .thread(changed) }, "本文が変わったスレッドを読み直す")
+    XCTAssertFalse(controls(of: zone).contains(.save(comment: "own")), "読み直した本文と同じなら保存できない")
+    surface.replaceText(of: editor.field, with: "さらに直した本文")
+    XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")))
+  }
+
   /// 自分の未送信のコメント 1 つだけのスレッドは、畳んで 1 行の札で出る（押せる場所は、札の全体と「編集」「削除」）。札の
   /// 「編集」でカードに替わって入力欄に焦点が入り、「取り消す」で札に戻る——選んだ姿（畳む）は変わらない。札を押すと開いた
   /// スレッドになり、「折りたたむ」で札に戻る。コメントが増えて札の条件を外れたら、開いた姿になる。

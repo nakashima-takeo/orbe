@@ -131,10 +131,11 @@ extension PrCommentPicture {
     let language = canvas.state.language
     let when = ElapsedText.ago(comment.createdAt, now: Date(), language: language)
     let badge = Fonts.editorPrThreadBadge
-    let label = L10n.string(.editorPrThreadPending, language)
-    let width = PrCommentStyle.width(label, badge) + 8 + 2
+    // 未送信の札の文言と幅を引くのは、未送信のコメントだけ。
+    let pending = comment.isPending ? L10n.string(.editorPrThreadPending, language) : nil
+    let width = pending.map { PrCommentStyle.width($0, badge) + 8 + 2 } ?? 0
     var room = area.width
-    let showsBadge = comment.isPending && room >= width
+    let showsBadge = pending != nil && room >= width
     if showsBadge { room -= width + gap }
     let whenWidth = PrCommentStyle.width(when, small)
     let showsWhen = room >= whenWidth
@@ -154,13 +155,13 @@ extension PrCommentPicture {
       canvas.label(when, font: small, color: Ink.editorTertiary, x: x, baseline: baseline)
       x += whenWidth + gap
     }
-    guard showsBadge else { return }
+    guard showsBadge, let pending else { return }
     canvas.elements.append(
       .box(
         ZoneBox(
           frame: CGRect(x: x, y: baseline - 11, width: width, height: 15), radius: 3,
           stroke: .init(color: Ink.editorPrPendingBorder, width: 1))))
-    canvas.label(label, font: badge, color: Ink.editorCaution, x: x + 5, baseline: baseline)
+    canvas.label(pending, font: badge, color: Ink.editorCaution, x: x + 5, baseline: baseline)
   }
 
   /// 返信の行（高さ 26 と改行ごとに 1 行・左右の余白 12・間 8）: 返信欄と、右に `buttons`（左から順）。高さを返す。

@@ -201,7 +201,8 @@ final class PrCommentZone: SurfaceZone {
   }
 
   /// 編集の欄を、編集の書きかけ `edits`（コメントの id ごと）に合わせる——無い欄は書きかけの本文で作り、在る欄には本文と
-  /// コメントの値を置き、書きかけの無くなった欄は外す。欄の本文は置くだけで、書きかけへは書き戻さない。
+  /// コメントの値を置き、書きかけの無くなった欄は外す。欄の本文は置くだけで、書きかけへは書き戻さない。比較元の本文を
+  /// 作るのは、欄を作るときと、コメントの値が変わったときだけ（打鍵のたびの配り直しで、本文の全部をたどらない）。
   func setEdits(_ edits: [String: PullRequestState.EditDraft]) {
     var changed = false
     for id in Array(editors.keys) where edits[id] == nil {
@@ -209,17 +210,17 @@ final class PrCommentZone: SurfaceZone {
       changed = true
     }
     for (id, edit) in edits {
-      let original = PullRequestState.editableBody(edit.comment.body)
       if let editor = editors[id] {
         editor.composer.setText(edit.body, on: surface)
-        editor.composer.original = original
         if editor.comment != edit.comment {
+          editor.composer.original = PullRequestState.editableBody(edit.comment.body)
           editors[id]?.comment = edit.comment
           changed = true
         }
       } else {
         let composer = PrCommentComposer(
-          fieldID: "edit:\(id)", text: edit.body, original: original,
+          fieldID: "edit:\(id)", text: edit.body,
+          original: PullRequestState.editableBody(edit.comment.body),
           style: PrCommentStyle.editField)
         wire(composer, editing: id)
         editors[id] = Editor(composer: composer, comment: edit.comment)
@@ -320,6 +321,7 @@ final class PrCommentZone: SurfaceZone {
       PrCommentPicture.Entry(
         comment: $0, body: bodies[$0.id], editing: editors[$0.id]?.composer, isGone: false)
     }
+    guard !editors.isEmpty else { return entries }
     let read = Set(thread.comments.map(\.id))
     let gone = editors.values.filter { !read.contains($0.comment.id) }
       .sorted { ($0.comment.createdAt, $0.comment.id) < ($1.comment.createdAt, $1.comment.id) }
