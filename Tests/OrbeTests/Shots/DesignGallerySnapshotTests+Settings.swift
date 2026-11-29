@@ -13,11 +13,24 @@ extension DesignGallerySnapshotTests {
   func renderSettingsPaletteSnapshots(dir: URL, cardSize: NSSize) throws {
     // root は WS 上書きありで撮る＝「（この WS では …）」注記（muted 補足）が主値より弱く読めるか、
     // 選択行の tint 塗りの上でも読めるかを両 appearance で見る。
-    let settingsRoot = settingsPaletteModel(overrideFontSize: 16, overrideTheme: .dark)
+    let settingsRoot = settingsPaletteModel(
+      overrideFontSize: 16, overrideTheme: .dark,
+      claudeCommand: "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions",
+      overrideClaudeCommand: "claude")
     let rootStage = NSSize(width: 500, height: 520)
     try writePNG(
       paletteSnapshot(settingsRoot.render, canvas: rootStage), size: rootStage,
       name: "palette_settings_root.png", dir: dir)
+
+    // root の「エージェントの起動コマンド」行を選んだ状態（選択 tint の上での要約＋WS 上書き注記の可読性）。
+    let settingsRootAgentCmd = settingsPaletteModel(
+      overrideFontSize: 16, overrideTheme: .dark,
+      claudeCommand: "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions",
+      overrideClaudeCommand: "claude")
+    settingsRootAgentCmd.render.selected = agentLaunchCommandsRow(in: settingsRootAgentCmd)
+    try writePNG(
+      paletteSnapshot(settingsRootAgentCmd.render, canvas: rootStage), size: rootStage,
+      name: "palette_settings_root_agent_cmd.png", dir: dir)
 
     // 設定行の下端（この後に言語行が続く）。一覧は上限 320 で内部スクロールに入るため、音量からの
     // 末尾の行は選択をそこへ置かないと画に出ない。stepper の行（音量・表示時間・自動化の保持）が
@@ -80,7 +93,76 @@ extension DesignGallerySnapshotTests {
         name: "palette_settings_root_automation\(language == .ja ? "" : "_en").png", dir: dir)
     }
 
+    try renderAgentLaunchCommandSnapshots(dir: dir)
     try renderPaletteFitSnapshots(dir: dir)
+  }
+
+  /// エージェントの起動コマンド編集画面（案 2）の全状態（通常カスタム・警告・エラー・WS 上書き・低窓収まり）。
+  private func renderAgentLaunchCommandSnapshots(dir: URL) throws {
+    let stage = NSSize(width: 500, height: 480)
+    let longClaude = "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions"
+
+    // 通常カスタム: 長いコマンドの 2 行折り返し・塗り丸・新規/再開プレビュー＋--resume <id> チップ。
+    let custom = settingsPaletteModel(claudeCommand: longClaude)
+    drillIntoAgentLaunchCommands(custom)
+    try writePNG(
+      paletteSnapshot(custom.render, canvas: stage), size: stage,
+      name: "palette_settings_agent_cmd_custom.png", dir: dir)
+
+    // 警告状態: codex の --no-daemon 欠落・警告バナー・未保存輪ドット＋「未保存」バッジ。
+    let warning = settingsPaletteModel(claudeCommand: longClaude)
+    drillIntoAgentLaunchCommands(warning)
+    warning.agentLaunchCommandEditor?.selectTab("codex")
+    warning.agentLaunchCommandEditor?.currentDraft = "codex --full-auto"
+    try writePNG(
+      paletteSnapshot(warning.render, canvas: stage), size: stage,
+      name: "palette_settings_agent_cmd_warning.png", dir: dir)
+
+    // エラー状態: 未閉じ引用符・赤枠・エラーバナー・減光プレビュー＋「構文エラー」。
+    let syntaxError = settingsPaletteModel()
+    drillIntoAgentLaunchCommands(syntaxError)
+    syntaxError.agentLaunchCommandEditor?.currentDraft = "claude --model \"opus"
+    try writePNG(
+      paletteSnapshot(syntaxError.render, canvas: stage), size: stage,
+      name: "palette_settings_agent_cmd_error.png", dir: dir)
+
+    // workspace スコープ上書き: 「この workspace · 上書き」ピル・「✓ 保存済み」バッジ・グローバル値併記。
+    let workspace = settingsPaletteModel(
+      claudeCommand: "claude --dangerously-skip-permissions")
+    workspace.render.selected = 0
+    workspace.render.onActivate()  // workspace スコープへ
+    drillIntoAgentLaunchCommands(workspace)
+    workspace.agentLaunchCommandEditor?.currentDraft = "claude"
+    workspace.agentLaunchCommandEditor?.confirm()
+    try writePNG(
+      paletteSnapshot(workspace.render, canvas: stage), size: stage,
+      name: "palette_settings_agent_cmd_workspace.png", dir: dir)
+
+    // 低い窓での収まり: PaletteOverlay 経由でタブバー固定＋本文スクロール＋フッター維持。
+    let lowStages: [(name: String, stage: NSSize)] = [
+      ("palette_fit_agent_cmd_low", NSSize(width: 640, height: 360)),
+      ("palette_fit_agent_cmd_tiny", NSSize(width: 640, height: 270)),
+    ]
+    for (name, lowStage) in lowStages {
+      let low = settingsPaletteModel(claudeCommand: longClaude)
+      drillIntoAgentLaunchCommands(low)
+      low.agentLaunchCommandEditor?.selectTab("codex")
+      low.agentLaunchCommandEditor?.currentDraft = "codex --full-auto"
+      try writePNG(
+        paletteOverlaySnapshot(low.render, canvas: lowStage), size: lowStage,
+        name: "\(name).png", dir: dir)
+    }
+  }
+
+  private func agentLaunchCommandsRow(in settings: SettingsPaletteModel) -> Int {
+    settings.rootRows.firstIndex {
+      if case .agentLaunchCommands = $0 { true } else { false }
+    } ?? 0
+  }
+
+  private func drillIntoAgentLaunchCommands(_ settings: SettingsPaletteModel) {
+    settings.render.selected = agentLaunchCommandsRow(in: settings)
+    settings.render.onActivate()
   }
 
   /// 低い窓での収まり。**最も背の高い面（通知音＝セグメント＋一文＋多数行）を overlay ごと**
@@ -117,7 +199,8 @@ extension DesignGallerySnapshotTests {
   private func settingsPaletteModel(
     overrideFontSize: Int? = nil, overrideTheme: ThemeMode? = nil,
     notificationSound: AgentSoundChoice? = nil, customDone: CustomSoundSource? = nil,
-    overrideNotificationDuration: Int? = nil, language: Language = .ja
+    overrideNotificationDuration: Int? = nil, claudeCommand: String? = nil,
+    overrideClaudeCommand: String? = nil, language: Language = .ja
   ) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
@@ -125,11 +208,13 @@ extension DesignGallerySnapshotTests {
     global[SettingKeys.backgroundBlur] = false
     global[SettingKeys.cursorStyleBlink] = false
     global[SettingKeys.defaultAgent] = "claude"
+    global[SettingKeys.agentCommandClaude] = claudeCommand
     global[SettingKeys.notificationSound] = notificationSound
     global[SettingKeys.notificationSoundCustomDone] = customDone
     var override = SettingsLayer()
     override[SettingKeys.fontSize] = overrideFontSize
     override[SettingKeys.theme] = overrideTheme
+    override[SettingKeys.agentCommandClaude] = overrideClaudeCommand
     override[SettingKeys.menuBarNotificationDuration] = overrideNotificationDuration
     return SettingsPaletteModel(
       values: ScopedSettingsValues(global: global, override: override),

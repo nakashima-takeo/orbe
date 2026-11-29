@@ -241,4 +241,52 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// Settings パレット エージェントの起動コマンド: root → 潜る → ⇥ で codex タブへ → 警告表示
+  /// → エラーで確定拒否 → 修正して ↵ 確定（留まり・保存済み）→ リセット → Esc で root 戻り選択復元。
+  func testSettingsPaletteAgentCommands() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.fontSize] = 14
+    global[SettingKeys.backgroundOpacity] = 90
+    global[SettingKeys.backgroundBlur] = false
+    global[SettingKeys.cursorStyleBlink] = false
+    global[SettingKeys.defaultAgent] = "claude"
+    global[SettingKeys.agentCommandClaude] =
+      "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions"
+    let settings = SettingsPaletteModel(
+      values: ScopedSettingsValues(global: global),
+      fontNames: ["Menlo", "Monaco", "SF Mono"],
+      agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: .ja))
+    let stage = NSSize(width: 500, height: 480)
+    let rowIndex =
+      settings.rootRows.firstIndex {
+        if case .agentLaunchCommands = $0 { true } else { false }
+      } ?? 0
+    try flow(
+      "settings_palette_agent_commands", size: stage,
+      render: { paletteSnapshot(settings.render, canvas: stage) },
+      steps: [
+        ("root", { settings.render.selected = rowIndex }),
+        ("enter", { settings.render.onActivate() }),
+        ("tab_codex", { _ = settings.render.onTab() }),
+        ("warning", { settings.agentLaunchCommandEditor?.currentDraft = "codex --full-auto" }),
+        (
+          "error_reject",
+          {
+            settings.agentLaunchCommandEditor?.currentDraft = "codex --model \"gpt-5"
+            settings.agentLaunchCommandEditor?.confirm()
+          }
+        ),
+        (
+          "confirm_saved",
+          {
+            settings.agentLaunchCommandEditor?.currentDraft = "codex --no-daemon --full-auto"
+            settings.agentLaunchCommandEditor?.confirm()
+          }
+        ),
+        ("reset", { settings.agentLaunchCommandEditor?.reset() }),
+        ("back_root", { settings.render.onEscape() }),
+      ])
+  }
+
 }
