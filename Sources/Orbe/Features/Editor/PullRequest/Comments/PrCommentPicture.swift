@@ -55,7 +55,6 @@ enum PrCommentPicture {
   }
 
   /// 箱の形——外の空き（上・右・下。左は本文の区画の左端）・角丸・地・枠・影。
-  @MainActor
   struct Shell {
     let top: CGFloat
     let right: CGFloat
