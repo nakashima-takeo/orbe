@@ -176,8 +176,9 @@ final class AgentCatalog {
 
   /// 起動するコマンド文字列。
   /// - `.detected(path)`: 解決済みの絶対パスで直接起動し、直後に `requiredArguments`・`arguments`・`firstInput` を置く。
-  /// - `.custom(command, _)`: `requiredArguments` は自動付与せず `/bin/sh -c '<command> "$@"' _ <extraArgs...>` として
+  /// - `.custom(command, _)`: `requiredArguments` は自動付与せず `/bin/sh -c -- '<command> "$@"' _ <extraArgs...>` として
   ///   合成する（macOS の libghostty が組む `exec -l` が子コマンドの `argv[0]` へ掛かるのを避けつつ、
+  ///   `-` 始まりのコマンド文字列が `/bin/sh` のオプションと誤認されないよう `--` を挟み、
   ///   環境変数前置・ラッパー・`"$@"` 経由の安全引数受け渡しを 1 経路で成立させる）。
   static func startCommand(
     _ agent: ResolvedAgent, arguments: [String] = [], firstInput: String? = nil
@@ -192,7 +193,9 @@ final class AgentCatalog {
     case .custom(let command, _):
       let script = command + " \"$@\""
       let extraArgs = arguments + inputArgs
-      return (["/bin/sh", "-c", ShellWord.quoted(script), "_"] + extraArgs.map(ShellWord.quoted))
+      return
+        (["/bin/sh", "-c", "--", ShellWord.quoted(script), "_"]
+        + extraArgs.map(ShellWord.quoted))
         .joined(separator: " ")
     }
   }

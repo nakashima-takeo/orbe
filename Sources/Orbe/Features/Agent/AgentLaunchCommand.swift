@@ -5,7 +5,7 @@ import Foundation
 /// 検証は 2 段に分ける:
 /// 1. 同期字句検査（`inspect` / `normalizeAndCheckSyntax`）— 打鍵ごとのライブ診断と永続読出で使う
 ///    （外部プロセスを起こさない）。
-/// 2. 保存時最終裏取り（`validateForSave`）— 第 1 段を通過した値に対して `/bin/sh -n -c '<cmd> "$@"'` を
+/// 2. 保存時最終裏取り（`validateForSave`）— 第 1 段を通過した値に対して `/bin/sh -n -c -- '<cmd> "$@"'` を
 ///    実行し、1 行制御構文など POSIX sh の文法エラーを保存前に塞ぐ（パレット確定・`config_set` 専用）。
 enum AgentLaunchCommand {
   /// 保存・確定を拒否する構文エラー。
@@ -95,7 +95,7 @@ enum AgentLaunchCommand {
   }
 
   /// 保存時の 2 段構文検証（パレット確定・`config_set` 専用）。
-  /// 第 1 段の同期検査を通過した値にだけ `/bin/sh -n -c '<cmd> "$@"'` で POSIX sh 構文を最終裏取りする。
+  /// 第 1 段の同期検査を通過した値にだけ `/bin/sh -n -c -- '<cmd> "$@"'` で POSIX sh 構文を最終裏取りする。
   static func validateForSave(_ raw: String) -> Result<String, SyntaxError> {
     switch normalizeAndCheckSyntax(raw) {
     case .failure(let error):
@@ -105,11 +105,12 @@ enum AgentLaunchCommand {
     }
   }
 
-  /// `/bin/sh -n -c '<cmd> "$@"'` による実行なしの POSIX sh 構文検査。
+  /// `/bin/sh -n -c -- '<cmd> "$@"'` による実行なしの POSIX sh 構文検査。
+  /// `--` を挟み、`-` で始まるコマンド文字列が `/bin/sh` のオプションとして誤認されるのを防ぐ。
   static func checkShellSyntax(_ normalized: String, timeout: TimeInterval = 2.0) -> Bool {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-n", "-c", normalized + " \"$@\""]
+    process.arguments = ["-n", "-c", "--", normalized + " \"$@\""]
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
@@ -160,8 +161,18 @@ private extension AgentLaunchCommand {
   static func validateTokens(_ tokens: [Token]) -> SyntaxError? {
     guard !tokens.isEmpty else { return .empty }
     if let opError = validateOperatorsAndGroups(tokens) { return opError }
-    if case .rparen = tokens.last { return .trailingCompoundEnd(")") }
+    let trimmed = trimmingTrailingRedirects(tokens)
+    if case .rparen = trimmed.last { return .trailingCompoundEnd(")") }
     return validateLastSimpleCommand(tokens)
+  }
+
+  /// 末尾に連なるリダイレクト（`.redirectOp` + 対象 `.word`）を除いたトークン列を返す。
+  static func trimmingTrailingRedirects(_ tokens: [Token]) -> ArraySlice<Token> {
+    var end = tokens.count
+    while end >= 2, case .word = tokens[end - 1], case .redirectOp = tokens[end - 2] {
+      end -= 2
+    }
+    return tokens[..<end]
   }
 
   static func validateOperatorsAndGroups(_ tokens: [Token]) -> SyntaxError? {
@@ -196,7 +207,7 @@ private extension AgentLaunchCommand {
     case .rparen:
       state.parenDepth -= 1
       if state.parenDepth < 0 { return .shellSyntax }
-      state.atCommandStart = false
+      state.atCommandStart = true
     case .word(let w):
       let afterRedirect: Bool
       if case .redirectOp = prev { afterRedirect = true } else { afterRedirect = false }
@@ -208,6 +219,7 @@ private extension AgentLaunchCommand {
   static func validateControlOperator(
     _ op: String, at index: Int, count: Int, prev: Token?
   ) -> SyntaxError? {
+    if op == ";;" { return .consecutiveOperator(op) }
     if index == 0 { return .consecutiveOperator(op) }
     if case .controlOp = prev { return .consecutiveOperator(op) }
     if case .lparen = prev { return .consecutiveOperator(op) }
@@ -224,13 +236,15 @@ private extension AgentLaunchCommand {
     return nil
   }
 
-  /// 最後の単純コマンド（最後の制御演算子・`(` より後）から、前置予約語・環境変数代入・リダイレクトを除いた
+  /// 最後の単純コマンド（最後の制御演算子・`(`・`)` より後）から、前置予約語・環境変数代入・リダイレクトを除いた
   /// 実行語と引数のトークン列を取り出す。
   static func lastSimpleCommandWords(from tokens: [Token]) -> [WordToken] {
     var start = 0
     for i in tokens.indices {
-      if case .controlOp = tokens[i] { start = i + 1 }
-      if case .lparen = tokens[i] { start = i + 1 }
+      switch tokens[i] {
+      case .controlOp, .lparen, .rparen: start = i + 1
+      case .word, .redirectOp: break
+      }
     }
     var result: [WordToken] = []
     var i = start
