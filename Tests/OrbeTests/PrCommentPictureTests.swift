@@ -96,8 +96,9 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// 末尾を省いた文は、どの幅でも、幅を超えず、「…」を付けて収まるいちばん長い先頭を残す。「…」しか入らない幅では「…」
-  /// だけ、それも入らない幅では空になる。`fitted` が nil を返すのは、1 字も残せない幅だけ。
+  /// 幅に収まる文は、省かずにそのまま返す。末尾を省いた文は、どの幅でも、「…」を付けて幅に収まる先頭のうち、いちばん
+  /// 長いものを残す。「…」しか入らない幅では「…」だけ、それも入らない幅では空になる。`fitted` が nil を返すのは、1 字も
+  /// 残せない幅だけ。
   func testATruncatedStringKeepsTheLongestPrefixThatFits() {
     let fonts = [Theme.Typography.editorPrBanner, Theme.Typography.editorPrBannerAuthor]
     let strings = [
@@ -113,6 +114,7 @@ final class PrCommentPictureTests: OrbeTestCase {
           let context = "「\(string)」幅 \(limit) → 「\(cut)」"
           XCTAssertLessThanOrEqual(width(cut), limit, "幅を超えない: \(context)")
           let fitted = PrCommentPicture.fitted(string, font: font, width: limit)
+          if width(string) <= limit { XCTAssertEqual(cut, string, "収まる文は省かない: \(context)") }
           guard cut != string else {
             XCTAssertEqual(fitted, string, context)
             continue
@@ -134,8 +136,10 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// 札の幅を 1 ずつ狭めていくと、本文の先頭 1 行と書いた人のそれぞれについて、残る字の数は、減るだけで増えない（途中の幅でだけ消えて、
-  /// それより狭い幅でまた出ることがない）。広い幅では、本文の先頭が出ている。どの幅でも、「編集」「削除」に字が掛からない。
+  /// 札の幅を、本文の全部が出る幅から 1 ずつ狭めていくと、本文の先頭 1 行と書いた人のそれぞれについて、残る字の数は、減る
+  /// だけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。消えるのは、残る字が 1 字まで減った後
+  /// だけ（まだ字を残せる幅では消えない）。どの幅でも、「編集」「削除」に字が掛からない。始める幅は、字の幅から決める
+  /// （字の幅はテストを回す Mac で違うので、決まった幅で本文の全部が出るとは限らない）。
   func testABannerNeverDropsItsTextAtAWidthBetweenWiderAndNarrowerOnesThatShowIt() throws {
     let own = GitHubPullRequestReview.Comment(
       id: "own", author: "nakatake-long-login",
@@ -156,16 +160,26 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
     let body = PrCommentPicture.firstLine(own.body)
     let author = try XCTUnwrap(own.author)
-    var wider = (body: body.count, author: author.count)
-    for width in stride(from: CGFloat(900), through: 240, by: -1) {
+    // 本文の全部の幅に、本文のほかの並び（書いた人・札・「編集」「削除」）が収まる幅を足した幅から始める。
+    let start = (900 + PrCommentStyle.width(body, Theme.Typography.editorPrBanner)).rounded(.up)
+    let widest = banner.picture(width: start)
+    var wider = (body: kept(widest, body), author: kept(widest, author))
+    XCTAssertEqual(wider.body, body.count, "前提: 幅 \(start) では本文の全部が出る")
+    XCTAssertEqual(wider.author, author.count, "前提: 幅 \(start) では書いた人の全部が出る")
+    for width in stride(from: start - 1, through: 240, by: -1) {
       let picture = banner.picture(width: width)
       let now = (body: kept(picture, body), author: kept(picture, author))
       XCTAssertLessThanOrEqual(now.body, wider.body, "幅 \(width): 本文が、1 つ広い幅より長く出ている")
       XCTAssertLessThanOrEqual(now.author, wider.author, "幅 \(width): 書いた人が、1 つ広い幅より長く出ている")
-      if width >= 600 { XCTAssertGreaterThan(now.body, 0, "幅 \(width): 本文の先頭が出る") }
+      if now.body == 0 {
+        XCTAssertLessThanOrEqual(wider.body, 1, "幅 \(width): 本文が、まだ字を残せる幅で消えた")
+      }
+      if now.author == 0 {
+        XCTAssertLessThanOrEqual(wider.author, 1, "幅 \(width): 書いた人が、まだ字を残せる幅で消えた")
+      }
       assertEditAndDeleteAreClear(picture, "札・幅 \(width)")
       wider = now
     }
-    XCTAssertEqual(kept(banner.picture(width: 900), body), body.count, "前提: 広い幅では本文の全部が出る")
+    XCTAssertEqual(wider.body, 0, "前提: いちばん狭い幅では、本文は出ない（消える所を通っている）")
   }
 }
