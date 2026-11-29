@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の幅の覚え。
+/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の組みと幅の覚え。
 @MainActor
 enum PrCommentStyle {
   static let field = ZoneTextField.Style(
@@ -47,23 +47,35 @@ enum PrCommentStyle {
     }
   }
 
-  /// 字の連なり 1 つの幅（行末の空白を除く）。字体ごとに覚える——頭の文言・書いた人・時刻は数が限られ、ホバーの描き直しの
-  /// たびに字を組まない。
-  static func width(_ string: String, _ font: NSFont) -> CGFloat {
-    let key = WidthKey(string: string, font: font.fontName, size: font.pointSize)
-    if let width = widths[key] { return width }
-    let width = ZoneTextLayout.width([ZoneTextRun(string, font: font, color: .black)])
-    widths[key] = width
-    return width
+  /// 字の連なり 1 つを 1 行に組む（折り返さない）。スレッドの絵の、描き直しのたびに作り直す層の字は、ここだけで組む。
+  static func line(_ string: String, _ font: NSFont) -> ZoneTextLayout.TypesetLine {
+    typesetCount += 1
+    return ZoneTextLayout.line([ZoneTextRun(string, font: font, color: .black)])
   }
 
-  private struct WidthKey: Hashable {
+  /// `line` が字を組んだ回数（計測）。
+  private(set) static var typesetCount = 0
+
+  /// 字の連なり 1 つの幅（行末の空白を除く）。字と字体ごとに、最近使ったものを覚える——ホバーや打鍵の描き直しのたびに
+  /// 字を組まない。
+  static func width(_ string: String, _ font: NSFont) -> CGFloat {
+    widths.value(for: TextKey(string, font)) { line(string, font).width }
+  }
+
+  /// 覚えの鍵——字の連なりと字体。
+  struct TextKey: Hashable {
     let string: String
     let font: String
     let size: CGFloat
+
+    init(_ string: String, _ font: NSFont) {
+      self.string = string
+      self.font = font.fontName
+      size = font.pointSize
+    }
   }
 
-  private static var widths: [WidthKey: CGFloat] = [:]
+  private static var widths = RecentMemo<TextKey, CGFloat>(limit: 1024)
 
   /// 高さ `height` の行の中で、字を縦の中央に置く基線（CSS の行の半分の余白と同じ）。
   nonisolated static func baseline(top: CGFloat, height: CGFloat, font: NSFont) -> CGFloat {

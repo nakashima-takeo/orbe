@@ -182,4 +182,56 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
     XCTAssertEqual(wider.body, 0, "前提: いちばん狭い幅では、本文は出ない（消える所を通っている）")
   }
+
+  /// 絵 `picture` の字の行の文。
+  private func labels(of picture: ZonePicture) -> [String] {
+    picture.layers.flatMap { $0.layer.elements }.compactMap { element in
+      guard case .text(let text) = element else { return nil }
+      return text.runs.map(\.string).joined()
+    }
+  }
+
+  /// スレッドと欄の絵は、同じ幅で描き直しても（ホバー・欄の行の数の変化）、字を組まない——字の幅と、末尾を省いた結果は、
+  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだ頭の帯・1 行の札・カード・新しい
+  /// コメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
+  /// コメントの数に比例する）。
+  func testARedrawAtTheSameWidthTypesetsNothing() {
+    let own = comment("own", pending: true)
+    let thread = zone([own, comment("sent", pending: false), comment("other", pending: false)])
+    thread.failure = String(repeating: "書き込めませんでした。", count: 20)
+    let collapsed = zone([comment("first", pending: false), comment("second", pending: false)])
+    collapsed.isCollapsed = true
+    let banner = zone([own])
+    banner.isCollapsed = true
+    let card = zone([own])
+    card.isCollapsed = true
+    card.setEdits(["own": PullRequestState.EditDraft(body: own.body, comment: own)])
+    let draft = PrCommentZone(subject: .draft(1), lines: .at(.new, 4), fieldID: "draft:1")
+    let zones = [
+      "開いたスレッド": thread, "畳んだ頭の帯": collapsed, "1 行の札": banner, "カード": card,
+      "新しいコメントの欄": draft,
+    ]
+    for (name, zone) in zones {
+      zone.language = .ja
+      let field = zone.editors["own"]?.composer ?? zone.composer
+      for width: CGFloat in [240, 320, 900] {
+        _ = zone.picture(width: width)
+        pumpMain(until: { !zone.isTypesetting }, "本文を組み終える")
+        let first = zone.picture(width: width)
+        if zone === thread, width == 240 {
+          XCTAssertTrue(
+            labels(of: first).contains { $0.hasSuffix("…") }, "前提: 狭い幅では、末尾を省いた字がある")
+        }
+        let typeset = PrCommentStyle.typesetCount
+        zone.zone(.entered(PrCommentControl.delete(comment: "own")))
+        _ = zone.picture(width: width)
+        field.setText("1 行目\n2 行目", on: nil)
+        _ = zone.picture(width: width)
+        XCTAssertEqual(
+          PrCommentStyle.typesetCount - typeset, 0, "\(name)・幅 \(width): 描き直しで字を組んだ回数")
+        zone.zone(.exited(PrCommentControl.delete(comment: "own")))
+        field.setText("", on: nil)
+      }
+    }
+  }
 }

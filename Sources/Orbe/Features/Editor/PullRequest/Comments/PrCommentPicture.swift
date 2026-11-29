@@ -227,11 +227,18 @@ enum PrCommentPicture {
 
   /// `string` が幅 `width` に収まらなければ、末尾を省いて「…」を付ける。残すのは、「…」を付けた幅が `width` に収まる、
   /// いちばん長い先頭（字の塊の境で切る）。1 字も残せなければ「…」だけ、「…」も収まらなければ空の文字列。返す文字列の
-  /// 幅は `width` を超えない。
+  /// 幅は `width` を超えない。収まるかは覚えた幅で確かめ、省いた結果は、字と字体と幅ごとに、最近使ったものを覚える
+  /// ——同じ幅の描き直しでは字を組まない。
   static func truncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard width > 0 else { return "" }
-    let line = ZoneTextLayout.line([ZoneTextRun(string, font: font, color: .black)])
-    guard line.width > width else { return string }
+    guard PrCommentStyle.width(string, font) > width else { return string }
+    return cuts.value(for: CutKey(text: PrCommentStyle.TextKey(string, font), width: width)) {
+      cut(string, font: font, width: width)
+    }
+  }
+
+  /// 幅 `width` に収まらない `string` の、末尾を省いたもの（→ `truncated`）。
+  private static func cut(_ string: String, font: NSFont, width: CGFloat) -> String {
     let fits = { (end: String.Index) in
       PrCommentStyle.width(String(string[..<end]) + ellipsis, font) <= width
     }
@@ -240,13 +247,22 @@ enum PrCommentPicture {
     let ends = Array(string.indices)
     let guess = string.utf16.index(
       string.utf16.startIndex,
-      offsetBy: line.offset(atX: max(0, width - PrCommentStyle.width(ellipsis, font))))
+      offsetBy: PrCommentStyle.line(string, font).offset(
+        atX: max(0, width - PrCommentStyle.width(ellipsis, font))))
     var cut = ends.lastIndex { $0 <= guess } ?? 0
     while cut > 0, !fits(ends[cut]) { cut -= 1 }
     while cut + 1 < ends.count, fits(ends[cut + 1]) { cut += 1 }
     guard cut > 0 || fits(ends[0]) else { return "" }
     return String(string[..<ends[cut]]) + ellipsis
   }
+
+  /// 末尾を省いた結果の覚えの鍵——字の連なりと字体と幅。
+  private struct CutKey: Hashable {
+    let text: PrCommentStyle.TextKey
+    let width: CGFloat
+  }
+
+  private static var cuts = RecentMemo<CutKey, String>(limit: 256)
 
   private static let ellipsis = "…"
 }
