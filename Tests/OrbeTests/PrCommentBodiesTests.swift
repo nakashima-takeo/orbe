@@ -59,11 +59,12 @@ final class PrCommentBodiesTests: OrbeTestCase {
     }
     let numbered = PrCommentBody.make(
       source, comment: "C", suggestion: .init(line: 54, language: .ja), width: 400)
-    XCTAssertEqual(labels(numbered), ["提案", "54", "+", "55", "+"])
+    let head = L10n.string(.editorPrSuggestion, .ja)
+    XCTAssertEqual(labels(numbered), [head, "54", "+", "55", "+"])
     XCTAssertEqual(numbered.layer.texts.map(\.typeset.content.string), ["let b = 2\nlet c = 3"])
     let plain = PrCommentBody.make(
       source, comment: "C", suggestion: .init(line: nil, language: .ja), width: 400)
-    XCTAssertEqual(labels(plain), ["提案", "+", "+"])
+    XCTAssertEqual(labels(plain), [head, "+", "+"])
 
     XCTAssertFalse(numbered.matches(source, .init(line: 60, language: .ja)))
     let prose = PrCommentBody.make(
