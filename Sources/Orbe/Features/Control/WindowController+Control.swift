@@ -39,16 +39,24 @@ extension WindowController: ControlTarget {
       })
   }
 
-  /// 検出済みエージェント CLI を列挙する（制御 API の list_agents）。source は
-  /// AgentLauncher が保持する canonical な AgentCatalog の検出結果（新規検出は起こさない）。
-  /// 検出未完了なら agents は空でそのまま空配列を返す。
-  func controlListAgents() -> [[String: Any]] {
-    Self.agentRows(agentLauncher.detectedAgents)
+  /// 対象 workspace（省略時はアクティブ WS）で利用可能なエージェントを列挙する（制御 API の list_agents）。
+  /// PATH 検出 ∪ その workspace の実効カスタム起動コマンドで解決する。未知 workspaceId は -32004。
+  func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    let target: Workspace
+    if let workspaceId {
+      guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      target = ws
+    } else {
+      target = current
+    }
+    return .success(Self.agentRows(availableAgents(in: target)))
   }
 
-  /// AgentCLI を list_agents の JSON 行（command＋絶対 path）へ写す純関数（検出源に依らず固定）。
-  static func agentRows(_ agents: [AgentCLI]) -> [[String: Any]] {
-    agents.map { ["command": $0.command, "path": $0.path] }
+  /// ResolvedAgent を list_agents の JSON 行（command・path・launchCommand?）へ写す純関数。
+  static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
+    agents.map(\.controlDict)
   }
 
   /// タブを id で解決する（全 workspace の tabs を走査）。
@@ -209,20 +217,21 @@ extension WindowController: ControlTarget {
   /// 対象 workspace 上書き層を重ねて解決する（全設定 WS 可）。default-agent の domain は検出済み一覧を動的に差す。
   /// workspaceId 指定でその WS の上書きを、未指定はアクティブ WS の上書きを重ねる。未知 id は -32004。
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
-    let override: SettingsLayer?
+    let targetWorkspace: Workspace
     if let workspaceId {
       guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
         return .failure(ControlError(code: -32004, message: "workspace not found"))
       }
-      override = ws.settingsOverride
+      targetWorkspace = ws
     } else {
-      override = current.settingsOverride
+      targetWorkspace = current
     }
     let global = settingsStore.global
+    let available = availableAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
-        descriptor: $0, global: global, override: override,
-        detectedAgents: agentLauncher.detectedCommands)
+        descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
+        detectedAgents: available)
     }
     return .success(["settings": rows])
   }
@@ -280,6 +289,8 @@ extension WindowController: ControlTarget {
       return json
     case .pathTemplate:
       return ["placeholders": WorktreePathTemplate.placeholders]
+    case .launchCommand(let agent):
+      return ["default": AgentLaunchCommand.defaultCommand(for: agent)]
     }
   }
 
@@ -310,7 +321,7 @@ extension WindowController: ControlTarget {
       target = ws
     }
     applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
-    return .success(["ok": true, "key": key, "value": value, "scope": scope])
+    return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
   // MARK: - workspace（作成・改名・削除）

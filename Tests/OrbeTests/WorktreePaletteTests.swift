@@ -10,9 +10,9 @@ final class WorktreePaletteTests: OrbeTestCase {
   /// provider の初回 rebuild と同じ順（ロード完了 → 行 → 選択の当て直し）で組む。
   func makeModel(
     _ input: WorktreePaletteSectionBuilder.Input = .designSample,
-    agents: [AgentCLI] = [
-      AgentCLI(command: "claude", path: "/bin/claude"),
-      AgentCLI(command: "codex", path: "/bin/codex"),
+    agents: [ResolvedAgent] = [
+      ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")),
+      ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")),
     ]
   ) -> WorktreePaletteModel {
     let model = WorktreePaletteModel()
@@ -45,9 +45,9 @@ final class WorktreePaletteTests: OrbeTestCase {
 
   /// 並びは既定の agent、shell、残りの agent（検出順）。初期は既定の agent。
   func testTargetsPutDefaultFirstThenShellThenOthers() {
-    let codex = AgentCLI(command: "codex", path: "/bin/codex")
-    let claude = AgentCLI(command: "claude", path: "/bin/claude")
-    let agy = AgentCLI(command: "agy", path: "/bin/agy")
+    let codex = ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex"))
+    let claude = ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude"))
+    let agy = ResolvedAgent(command: "agy", source: .detected(path: "/bin/agy"))
     let p = WorktreePaletteModel()
     p.setTargets(agents: [codex, claude, agy], defaultCommand: "claude")
     XCTAssertEqual(p.targets, [.agent(claude), .shell, .agent(codex), .agent(agy)])
@@ -59,8 +59,8 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = WorktreePaletteModel()
     p.setTargets(
       agents: [
-        AgentCLI(command: "codex", path: "/bin/codex"),
-        AgentCLI(command: "claude", path: "/bin/claude"),
+        ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")),
+        ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")),
       ], defaultCommand: "missing")
     XCTAssertEqual(p.selectedTargetName, "codex", "既定が検出に無ければ検出順の先頭")
   }

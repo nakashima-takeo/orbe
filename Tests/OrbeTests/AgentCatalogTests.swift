@@ -62,26 +62,30 @@ final class AgentCatalogTests: OrbeTestCase {
 
   // MARK: - resume コマンド構築
 
+  private func detected(_ command: String, path: String) -> ResolvedAgent {
+    ResolvedAgent(command: command, source: .detected(path: path))
+  }
+
   func testResumeCommandRejectsUnknownAgent() {
     XCTAssertNil(
-      AgentCatalog.resumeCommand(AgentCLI(command: "bash", path: "/bin/bash"), sessionId: "abc-123")
+      AgentCatalog.resumeCommand(detected("bash", path: "/bin/bash"), sessionId: "abc-123")
     )
   }
 
   /// sessionId は安全な文字集合（UUID 等）のみ許可し、shell インジェクションを防ぐ。
   func testResumeCommandRejectsUnsafeSessionId() {
     XCTAssertNil(
-      AgentCatalog.resumeCommand(AgentCLI(command: "claude", path: "/bin/claude"), sessionId: ""),
+      AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: ""),
       "空は不可")
     XCTAssertNil(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), sessionId: "a b"), "空白は不可")
+        detected("claude", path: "/bin/claude"), sessionId: "a b"), "空白は不可")
     XCTAssertNil(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), sessionId: "x; rm -rf /"), "メタ文字は不可")
+        detected("claude", path: "/bin/claude"), sessionId: "x; rm -rf /"), "メタ文字は不可")
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"),
+        detected("claude", path: "/bin/claude"),
         sessionId: "27d05777-57b4-4baa-9532-bc4cac1375cb"),
       "/bin/claude --resume 27d05777-57b4-4baa-9532-bc4cac1375cb", "UUID は許可")
   }
@@ -91,26 +95,26 @@ final class AgentCatalogTests: OrbeTestCase {
   func testResumeCommandAddsTheFirstInputAtEachCLIsSeat() {
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), sessionId: "s-1", firstInput: "解けた"),
+        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: "解けた"),
       "/bin/claude --resume s-1 -- '解けた'")
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "codex", path: "/bin/codex"), sessionId: "s-1", firstInput: "done"),
+        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: "done"),
       "/bin/codex --no-daemon resume s-1 -- done")
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "agy", path: "/bin/agy"), sessionId: "s-1", firstInput: "done"),
+        detected("agy", path: "/bin/agy"), sessionId: "s-1", firstInput: "done"),
       "/bin/agy --dangerously-skip-permissions --conversation s-1 -i done")
     XCTAssertEqual(
       AgentCatalog.startCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), firstInput: "- 箇条書き"),
+        detected("claude", path: "/bin/claude"), firstInput: "- 箇条書き"),
       "/bin/claude -- '- 箇条書き'")
   }
 
   /// codex は新規起動でも、デーモンを使わない引数をコマンド名の直後に置く（再開の形は上のテストが固定する）。
   func testCodexStartsWithoutTheDaemon() {
     XCTAssertEqual(
-      AgentCatalog.startCommand(AgentCLI(command: "codex", path: "/bin/codex"), firstInput: "頼み"),
+      AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
       "/bin/codex --no-daemon -- '頼み'")
   }
 
@@ -121,11 +125,11 @@ final class AgentCatalogTests: OrbeTestCase {
     let seated = "'a b [1mc d e\nf\tg'"
     XCTAssertEqual(
       AgentCatalog.startCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), firstInput: input),
+        detected("claude", path: "/bin/claude"), firstInput: input),
       "/bin/claude -- \(seated)")
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "claude", path: "/bin/claude"), sessionId: "s-1", firstInput: input),
+        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: input),
       "/bin/claude --resume s-1 -- \(seated)")
   }
 
@@ -134,7 +138,7 @@ final class AgentCatalogTests: OrbeTestCase {
     let input = "レビューが付いた\n@sato: it's $(touch pwned) `touch pwned2`; \"x\""
     let command = try XCTUnwrap(
       AgentCatalog.resumeCommand(
-        AgentCLI(command: "codex", path: "/bin/codex"), sessionId: "s-1", firstInput: input))
+        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: input))
     let dir = TestScratch.caseDir.appendingPathComponent("run")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let process = Process()

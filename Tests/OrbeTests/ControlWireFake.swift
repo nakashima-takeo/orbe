@@ -169,7 +169,10 @@ final class FakeControlTarget: ControlTarget {
     if let failure = domainFailure { return .failure(failure) }
     return .success(tabs)
   }
-  func controlListAgents() -> [[String: Any]] { agents }
+  func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(agents)
+  }
 
   func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool)
     -> Result<Int, ControlError>
@@ -206,7 +209,7 @@ final class FakeControlTarget: ControlTarget {
     return .success(
       AgentLaunch(
         tabId: tabId, workspaceId: Self.workspaceId,
-        agent: AgentCLI(command: command, path: "/fake/bin/\(command)")))
+        agent: ResolvedAgent(command: command, source: .detected(path: "/fake/bin/\(command)"))))
   }
 
   /// 送信が引き起こす遷移の代役。実経路では hook → `report_agent` → main hop → didSet → emit と

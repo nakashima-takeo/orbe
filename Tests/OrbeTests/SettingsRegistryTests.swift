@@ -17,6 +17,10 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.cursorStyleBlink).key, "cursor-style-blink")
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).key, "theme")
     XCTAssertEqual(SettingsRegistry.descriptor(.defaultAgent).key, "default-agent")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.agentCommandClaude).key, "agent-command-claude")
+    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).key, "agent-command-codex")
+    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).key, "agent-command-agy")
     XCTAssertEqual(SettingsRegistry.descriptor(.fontFamily).key, "font-family")
     XCTAssertEqual(SettingsRegistry.descriptor(.tabTitleFontFamily).key, "tab-title-font-family")
     XCTAssertEqual(SettingsRegistry.descriptor(.emojiFont).key, "emoji-font")
@@ -109,6 +113,9 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentStateIcons).domain.typeName, "map")
     XCTAssertEqual(SettingsRegistry.descriptor(.worktreeDir).domain.typeName, "string")
+    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandClaude).domain.typeName, "string")
+    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).domain.typeName, "string")
+    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).domain.typeName, "string")
     XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }
@@ -141,10 +148,11 @@ final class SettingsRegistryTests: OrbeTestCase {
         }
       case .drillIn:
         switch d.domain {
-        case .enumeration, .stringMap, .pathTemplate: break
+        case .enumeration, .stringMap, .pathTemplate, .launchCommand: break
         default:
           return XCTFail(
-            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate 必須")
+            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand 必須"
+          )
         }
       }
     }

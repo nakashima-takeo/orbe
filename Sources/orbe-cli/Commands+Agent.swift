@@ -6,7 +6,7 @@ import Foundation
 // MARK: - usage
 
 let agentUsageLines = [
-  "orb agent list [--json]",
+  "orb agent list [--workspace <id|current>] [--json]",
   "orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>]"
     + " [--timeout-ms <ms>] [--json]",
   "orb agent resume <agent> <session-id> [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]",
@@ -14,14 +14,16 @@ let agentUsageLines = [
 ]
 
 let agentUsage = """
-  orb agent — list, launch and talk to the detected agent CLIs
+  orb agent — list, launch and talk to the available agent CLIs
 
   USAGE:
   \(usageBlock(agentUsageLines))
 
-  spawn / resume open a new tab that runs the agent the way the GUI does, with
-  the login shell PATH injected: spawn execs the resolved absolute path, resume
-  runs the agent's own resume form and lets that PATH resolve the name.
+  list shows agents available in the target workspace (detected on PATH or
+  configured with a custom agent-command-* setting). spawn / resume open a new
+  tab that runs the agent the way the GUI does, with the login shell PATH
+  injected (direct exec of the resolved absolute path by default, or via
+  /bin/sh -c when a custom launch command is configured for that workspace).
   <agent> defaults to the target
   workspace's effective default-agent. --workspace opens in that workspace
   **without bringing it to the front**; use `orb tab focus <tab>` to go there.
@@ -72,20 +74,30 @@ func runAgent(_ args: [String]) -> Never {
   }
 }
 
-/// 検出済みエージェントを列挙する。検出ゼロはエラーにしない（`list_agents` は空配列を返す契約）。
+/// 対象 workspace で利用可能なエージェントを列挙する。利用可能ゼロはエラーにしない（空配列を返す契約）。
 private func agentList(_ rest: [String]) -> Never {
   if hasHelp(rest) {
     print(agentUsage)
     exit(0)
   }
-  rejectLeftovers(rest, positionals: 0)
-  let result = callOrExit("list_agents", [:])
+  var args = rest
+  let workspaceId = takeWorkspaceId(&args)
+  rejectLeftovers(args, positionals: 0)
+  var params: [String: Any] = [:]
+  if let workspaceId { params["workspaceId"] = workspaceId }
+  let result = callOrExit("list_agents", params)
   if wantJSON {
     printJSON(result)
   } else {
     let agents = (result as? [String: Any])?["agents"] as? [[String: Any]] ?? []
     for agent in agents {
-      print("\(agent["command"] as? String ?? "?")\t\(agent["path"] as? String ?? "")")
+      let command = agent["command"] as? String ?? "?"
+      let path = agent["path"] as? String
+      if let launchCommand = agent["launchCommand"] as? String {
+        print("\(command)\t\(path ?? "-")\t\(launchCommand)")
+      } else {
+        print("\(command)\t\(path ?? "")")
+      }
     }
   }
   exit(0)

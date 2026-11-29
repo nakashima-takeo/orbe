@@ -5,8 +5,8 @@ protocol ControlTarget: ControlTaskTarget, ControlAutomationTarget, ControlBoard
   func controlListWorkspaces() -> [[String: Any]]
   /// タブを列挙する。workspaceId 指定でその workspace のタブだけ。未知 id は -32004。
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
-  /// 検出済みエージェント CLI を列挙する（読み取り専用）。検出未完了なら空配列（エラーにしない）。
-  func controlListAgents() -> [[String: Any]]
+  /// 指定 workspace（省略時はアクティブ WS）で利用可能なエージェントを列挙する（読み取り専用）。未知 id は -32004。
+  func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlResolveTab(_ id: Int) -> TerminalTab?
   /// 新タブをアクティブ（または指定の）workspace に開き、新タブ ID を返す。`selects` が偽なら選ばずに起こす。未知 id は -32004。
   func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool)

@@ -2,8 +2,8 @@ import Foundation
 
 /// 秘書の係が窓に頼むこと。
 protocol SecretaryHost: AnyObject {
-  /// 検出済みの claude。
-  var secretaryClaude: AgentCLI? { get }
+  /// Home workspace で起動可能な claude（PATH 検出またはカスタム起動コマンド）。
+  var secretaryClaude: ResolvedAgent? { get }
   /// 各 CLI へ登録した同梱プラグインの名前（自動化のスキルを名指しするため）。同梱の無い起動では nil。
   var secretaryPluginName: String? { get }
   /// Home に新しいタブで `command` を起こし、開いている画面を閉じて Home へ切り替え、そのタブを選ぶ。起こせなければ false。

@@ -1,9 +1,45 @@
 import Foundation
 
-/// 検出されたエージェント CLI。path は解決済み絶対パス（起動にもこれを使う）。
+/// 検出されたエージェント CLI。path は解決済み絶対パス（非対話実行・プラグイン登録にも使う）。
 struct AgentCLI: Equatable {
   let command: String
   let path: String
+}
+
+/// ある workspace で起動可能なエージェント 1 件。
+/// 起動源を直和型で持ち、PATH 検出とカスタム起動コマンドの双方が欠ける不正状態を型で禁止する。
+struct ResolvedAgent: Equatable {
+  enum Source: Equatable {
+    case detected(path: String)
+    case custom(command: String, detectedPath: String?)
+  }
+
+  let command: String
+  let source: Source
+
+  var detectedPath: String? {
+    switch source {
+    case .detected(let path): path
+    case .custom(_, let path): path
+    }
+  }
+
+  var customCommand: String? {
+    switch source {
+    case .detected: nil
+    case .custom(let command, _): command
+    }
+  }
+
+  /// 制御 API（`list_agents` / `spawn_agent` / `resume_agent` / `start_task`）の `agent` オブジェクト。
+  var controlDict: [String: Any] {
+    var dict: [String: Any] = [
+      "command": command,
+      "path": detectedPath.map { $0 as Any } ?? NSNull(),
+    ]
+    if let customCommand { dict["launchCommand"] = customCommand }
+    return dict
+  }
 }
 
 /// インストール済みエージェント CLI（claude / codex / agy）の検出。
@@ -112,36 +148,63 @@ final class AgentCatalog {
       && sessionId.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
   }
 
-  /// 会話を再開するコマンド文字列（`/bin/sh -c` 経由）。新規起動と同じく解決済みの絶対パスで起動し、`<resumeFlag> <sessionId>`
-  /// を引数に置く。未対応の agent、または安全な文字集合（UUID 等）に収まらない sessionId は nil（呼び出し側が素のシェルへ
-  /// fallback）。
-  static func resumeCommand(_ agent: AgentCLI, sessionId: String, firstInput: String? = nil)
-    -> String?
+  /// 対象 workspace の実効設定を重ねた利用可能エージェント一覧（順序は `supported`）。
+  /// カスタム起動コマンドが設定済みなら PATH 未検出でも含める。
+  static func availableAgents(detected: [AgentCLI], settings: EffectiveSettings) -> [ResolvedAgent]
   {
+    supported.compactMap { command in
+      let detectedPath = detected.first { $0.command == command }?.path
+      if let custom = settings.agentLaunchCommand(for: command) {
+        return ResolvedAgent(
+          command: command, source: .custom(command: custom, detectedPath: detectedPath))
+      }
+      if let detectedPath {
+        return ResolvedAgent(command: command, source: .detected(path: detectedPath))
+      }
+      return nil
+    }
+  }
+
+  /// 会話を再開するコマンド文字列。未対応の agent、または安全な文字集合（UUID 等）に収まらない
+  /// sessionId は nil（呼び出し側が素のシェルへ fallback）。
+  static func resumeCommand(
+    _ agent: ResolvedAgent, sessionId: String, firstInput: String? = nil
+  ) -> String? {
     guard isSafeSessionId(sessionId), let profile = profile(agent.command) else { return nil }
     return startCommand(agent, arguments: [profile.resumeFlag, sessionId], firstInput: firstInput)
   }
 
-  /// 起動するコマンド文字列（`/bin/sh -c` 経由）。実行ファイルは解決済みの絶対パスで起動し、直後に `requiredArguments`、
-  /// 続けて `arguments` を置く。`firstInput` があれば、会話の最初の入力としてその CLI の席に添える。引数と入力は 1 つずつ
-  /// シェルの単語として引用する。
-  static func startCommand(_ agent: AgentCLI, arguments: [String] = [], firstInput: String? = nil)
-    -> String
-  {
+  /// 起動するコマンド文字列。
+  /// - `.detected(path)`: 解決済みの絶対パスで直接起動し、直後に `requiredArguments`・`arguments`・`firstInput` を置く。
+  /// - `.custom(command, _)`: `requiredArguments` は自動付与せず `/bin/sh -c '<command> "$@"' _ <extraArgs...>` として
+  ///   合成する（macOS の libghostty が組む `exec -l` が子コマンドの `argv[0]` へ掛かるのを避けつつ、
+  ///   環境変数前置・ラッパー・`"$@"` 経由の安全引数受け渡しを 1 経路で成立させる）。
+  static func startCommand(
+    _ agent: ResolvedAgent, arguments: [String] = [], firstInput: String? = nil
+  ) -> String {
     let known = profile(agent.command)
-    let input = known.map { firstInputWords($0, firstInput) } ?? []
-    return
-      ([ShellWord.quoted(agent.path)]
-      + ((known?.requiredArguments ?? []) + arguments).map(ShellWord.quoted) + input)
-      .joined(separator: " ")
+    let inputArgs = known.map { firstInputArguments($0, firstInput) } ?? []
+    switch agent.source {
+    case .detected(let path):
+      return ([path] + (known?.requiredArguments ?? []) + arguments + inputArgs)
+        .map(ShellWord.quoted)
+        .joined(separator: " ")
+    case .custom(let command, _):
+      let script = command + " \"$@\""
+      let extraArgs = arguments + inputArgs
+      return (["/bin/sh", "-c", ShellWord.quoted(script), "_"] + extraArgs.map(ShellWord.quoted))
+        .joined(separator: " ")
+    }
   }
 
-  private static func firstInputWords(_ profile: AgentProfile, _ firstInput: String?) -> [String] {
+  private static func firstInputArguments(_ profile: AgentProfile, _ firstInput: String?)
+    -> [String]
+  {
     guard let firstInput else { return [] }
-    let word = ShellWord.quoted(seated(firstInput))
+    let text = seated(firstInput)
     switch profile.firstInput {
-    case .trailing: return ["--", word]
-    case .flag(let flag): return [flag, word]
+    case .trailing: return ["--", text]
+    case .flag(let flag): return [flag, text]
     }
   }
 

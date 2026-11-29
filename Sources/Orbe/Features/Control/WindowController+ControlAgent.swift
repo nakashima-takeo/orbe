@@ -54,11 +54,11 @@ extension WindowController {
   /// `spawn_agent` / `resume_agent` が共有する解決結果（起動先 workspace と起動する agent）。
   private struct AgentLaunchTarget {
     let workspaceIndex: Int
-    let agent: AgentCLI
+    let agent: ResolvedAgent
   }
 
-  /// 対象 workspace と agent を解決する。workspaceId 未知は -32004、未検出 command は -32602、
-  /// デフォルトが解けない（検出ゼロ）は -32000。
+  /// 対象 workspace と agent を解決する。workspaceId 未知は -32004、未検出・未設定 command は -32602、
+  /// デフォルトが解けない（利用可能ゼロ）は -32000。
   private func resolveAgentLaunch(command: String?, workspaceId: UUID?) -> Result<
     AgentLaunchTarget, ControlError
   > {
@@ -72,21 +72,17 @@ extension WindowController {
       index = activeWorkspace
     }
 
+    let ws = workspaces[index]
+    let available = availableAgents(in: ws)
     if let command {
-      guard let agent = agentLauncher.detectedAgents.first(where: { $0.command == command }) else {
+      guard let agent = available.first(where: { $0.command == command }) else {
         return .failure(
           ControlError(code: -32602, message: "agent not detected: \(command)"))
       }
       return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
     }
 
-    let configured = settingsStore.effective(override: workspaces[index].settingsOverride)[
-      SettingKeys.defaultAgent]
-    guard
-      let resolved = AgentLauncher.resolveDefault(
-        configured: configured, detected: agentLauncher.detectedCommands),
-      let agent = agentLauncher.detectedAgents.first(where: { $0.command == resolved })
-    else {
+    guard let agent = resolveDefaultAgent(in: ws) else {
       return .failure(ControlError(code: -32000, message: "no agent detected"))
     }
     return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
