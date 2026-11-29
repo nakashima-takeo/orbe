@@ -23,23 +23,36 @@ extension WindowController {
   /// 既存セッションを resume してエージェントを新タブで起こす（制御 API の resume_agent）。再開は休眠のタブの起床と
   /// 同じ組み立て（`openResumedTab`）を通る。その会話が既に生きているタブで
   /// 開いていれば、新しく起こさずそのタブを返す（同じ会話を 2 つの claude が同時に書くと記録が混ざる）。
+  /// 既存ライブタブ再利用時はそのタブが所属する workspace の実効設定から `agent` を解決し、
+  /// 応答の `workspaceId` と `agent` を常に同一 workspace 由来に揃える。
   func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
     -> Result<AgentLaunch, ControlError>
   {
-    resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
-      guard AgentCatalog.isSafeSessionId(sessionId) else {
-        return .failure(ControlError(code: -32602, message: "invalid sessionId"))
-      }
-      let session = AgentSession(command: target.agent.command, sessionId: sessionId)
-      if let open = store.allTabs().first(where: {
-        !$0.tab.isDormant && $0.tab.agentSlot.session == session
-      }) {
-        let state = open.tab.agentState
-        return .success(
-          AgentLaunch(
-            tabId: open.tab.id, workspaceId: workspaces[open.workspaceIndex].id,
-            agent: target.agent, readyAsOpened: state == "idle" || state == "done"))
-      }
+    guard AgentCatalog.isSafeSessionId(sessionId) else {
+      return .failure(ControlError(code: -32602, message: "invalid sessionId"))
+    }
+    guard AgentCatalog.profile(command) != nil else {
+      return .failure(ControlError(code: -32602, message: "agent not detected: \(command)"))
+    }
+    if let workspaceId, !workspaces.contains(where: { $0.id == workspaceId }) {
+      return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+
+    let session = AgentSession(command: command, sessionId: sessionId)
+    if let open = store.allTabs().first(where: {
+      !$0.tab.isDormant && $0.tab.agentSlot.session == session
+    }) {
+      let openWorkspace = workspaces[open.workspaceIndex]
+      let resolved = availableAgents(in: openWorkspace).first { $0.command == command }
+      let state = open.tab.agentState
+      return .success(
+        AgentLaunch(
+          tabId: open.tab.id, workspaceId: openWorkspace.id,
+          command: command, agent: resolved,
+          readyAsOpened: state == "idle" || state == "done"))
+    }
+
+    return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
       guard
         let opened = openResumedTab(
           session, workspaceIndex: target.workspaceIndex, cwd: cwd)
