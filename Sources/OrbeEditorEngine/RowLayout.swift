@@ -135,17 +135,15 @@ struct RowLayout: Sendable {
   /// 文書の行 `line` の段の数。
   func segments(ofLine line: Int) -> Int { wrapping?.lines.segments(ofLine: line) ?? 1 }
 
-  /// 字の無い段（項目の高さのうち、段の数を超える分）を持つ項目が在る。
-  var hasBlankSegments: Bool {
-    wrapping.map { $0.lines.hasBlankSegments || $0.inserted.hasBlankSegments } ?? false
-  }
-
-  /// 文書の行 `line` の、字の無い段の数。
-  func blankSegments(ofLine line: Int) -> Int { wrapping?.lines.blankSegments(ofLine: line) ?? 0 }
-
   /// 文書の行 `line` の上端から `segment` 段下の所の字を引く段（行の段の数で止める）。
   func textSegment(_ segment: Int, line: Int) -> Int {
     min(max(0, segment), segments(ofLine: line) - 1)
+  }
+
+  /// 折り返し `wrap`（1 段の項目は nil）の項目の、上端から `offset` 段下の所が字の段なら、その段の番号。字の無い段
+  /// （項目の段の数以上）なら nil——字の無い段の番号で、段の始まりを引かない。
+  static func textSegment(_ offset: Int, in wrap: WrappedLine?) -> Int? {
+    offset < (wrap?.segments ?? 1) ? offset : nil
   }
 
   /// 文書の行 `line` の折り返し（1 段の行なら nil）。

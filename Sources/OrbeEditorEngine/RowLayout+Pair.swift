@@ -5,6 +5,14 @@ import OrbeEditorCore
 /// 2 面とも折り返しているとき、対の項目の高さを、段の多い方に揃える（項目の数が違えば、短い方の数までが対を持ち、残りは
 /// 高さ = 段の数）。揃えた高さは導いた値で、2 つの縦の並びの折り返しの木に書く——書くのは `pair` だけ。
 extension RowLayout {
+  /// 字の無い段（項目の高さのうち、段の数を超える分）を持つ項目が在る。
+  var hasBlankSegments: Bool {
+    wrapping.map { $0.lines.hasBlankSegments || $0.inserted.hasBlankSegments } ?? false
+  }
+
+  /// 文書の行 `line` の、字の無い段の数。
+  func blankSegments(ofLine line: Int) -> Int { wrapping?.lines.blankSegments(ofLine: line) ?? 0 }
+
   /// 項目の数（折り返さない並びでは、対を持たないので 0）。
   var itemCount: Int { wrapping.map { $0.lines.lineCount + insertedCount } ?? 0 }
 

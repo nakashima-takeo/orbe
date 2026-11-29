@@ -63,8 +63,8 @@ extension MetalTextSurface {
     let column = surfaceLayout.column
     let y = Double(point.y - config.topInset) + p.y
     guard point.x >= column, point.y >= config.topInset,
-      case .line(let row, let segment) = rows.item(atY: y), (0..<text.lineCount).contains(row),
-      segment < rows.segments(ofLine: row)
+      case .line(let row, let offset) = rows.item(atY: y), (0..<text.lineCount).contains(row),
+      let segment = RowLayout.textSegment(offset, in: rows.wrap(ofLine: row))
     else { return nil }
     let piece = geometry.stops(segment, row: row)
     let x = CGFloat(Double(point.x - column) + p.x) - piece.indent

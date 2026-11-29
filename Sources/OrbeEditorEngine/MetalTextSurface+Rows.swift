@@ -214,8 +214,8 @@ extension MetalTextSurface {
       let item = LineRow(line: row.line, offset: row.offset)
       var segment = row.segment
       let wrap = before.wrap(of: item)
-      if row.segment < wrap?.segments ?? 1 {
-        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: row.segment) ?? 0) ?? 0
+      if let own = RowLayout.textSegment(row.segment, in: wrap) {
+        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
       } else if let partner,
         let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
         row.segment < old.count, let head = old.wrap?.start(of: row.segment),

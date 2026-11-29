@@ -237,9 +237,10 @@ struct MinimapHeads {
       }
       let wrap = rows.wrap(ofLine: line)
       let segment = found.offset
-      // 行の段の数を超える段は字を持たない（行の終わりの、空の段）。
+      // 字の無い段は、行の終わりの、空の段。
       let start =
-        segment < (wrap?.segments ?? 1) ? lineStart + (wrap?.start(of: segment) ?? 0) : lineEnd
+        RowLayout.textSegment(segment, in: wrap).map { lineStart + (wrap?.start(of: $0) ?? 0) }
+        ?? lineEnd
       var end = lineEnd
       if let wrap, segment + 1 < wrap.segments {
         end = lineStart + wrap.start(of: segment + 1)
