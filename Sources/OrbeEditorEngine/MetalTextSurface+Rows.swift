@@ -50,8 +50,8 @@ extension MetalTextSurface {
         publishLeadingMark()
       }
       let sameSource = rows.source === rowSource
-      let keepsLines = sameSource && holdsInsertedLines(insertions)
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
+      let keepsLines = sameSource && (kept.isWhole || holdsInsertedLines(insertions))
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }

@@ -118,22 +118,28 @@ extension MetalTextSurface {
     }
     let shorter = min(counts.0, counts.1)
     let (old, laid) = (rows.boundaries, rows.contents)
-    let longest = (
+    var longest = (
       head: Self.common(
         InsertedReader(old.count, step: 1) { Self.lines(old, laid, $0) },
         InsertedReader(new.count, step: 1) { Self.lines(new, $0) }, limit: shorter, fromEnd: false),
-      tail: Self.common(
+      tail: 0
+    )
+    // 先頭からの突き合わせが短い方の全部に届いたら、末尾からは読まない。
+    if longest.head < shorter {
+      longest.tail = Self.common(
         InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
         InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
-    )
+    }
     var head = longest.head
     if longest.head + longest.tail > shorter, let first = partner?.transaction?.unpaired.first {
       head = min(longest.head, max(shorter - longest.tail, Self.insertedCount(before: first, new)))
     }
     let tail = min(longest.tail, shorter - head)
+    let isWhole = head == counts.0 && head == counts.1
     guard partner != nil else {
       return KeptInserted(
-        head: head, tail: tail, itemHead: 0, itemTail: 0, itemsBefore: items.0, items: items.1)
+        head: head, tail: tail, isWhole: isWhole, itemHead: 0, itemTail: 0, itemsBefore: items.0,
+        items: items.1)
     }
     let above = min(
       rows.boundary(ofInserted: head) ?? lineCount, Self.boundary(of: head, new) ?? lineCount)
@@ -142,7 +148,7 @@ extension MetalTextSurface {
       Self.boundary(of: counts.1 - tail - 1, new) ?? 0)
     let itemHead = head + above
     return KeptInserted(
-      head: head, tail: tail, itemHead: itemHead,
+      head: head, tail: tail, isWhole: isWhole, itemHead: itemHead,
       itemTail: max(0, min(tail + lineCount - below, min(items.0, items.1) - itemHead)),
       itemsBefore: items.0, items: items.1)
   }
@@ -258,6 +264,8 @@ struct KeptInserted {
   /// 差し込んだ行の木から引き継ぐ、先頭と末尾の行の数。
   var head: Int
   var tail: Int
+  /// 差し込んだ行の全部を引き継ぐ（置き直す前と後で、数も、境も、指す行も同じ）。
+  var isWhole = false
   /// 項目の列の、変わっていない先頭と末尾の数と、置き直す前と後の項目の数。
   var itemHead: Int
   var itemTail: Int
