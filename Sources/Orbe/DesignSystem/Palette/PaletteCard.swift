@@ -81,6 +81,7 @@ struct PaletteCard: View {
         if let customBody = model.customBody, customBodyMaxHeight > 0 {
           ScrollView {
             customBody
+              .environment(\.paletteFocusToken, model.focusToken)
           }
           .frame(maxHeight: customBodyMaxHeight)
           .fixedSize(horizontal: false, vertical: true)

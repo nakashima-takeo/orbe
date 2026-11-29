@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// 設定パレット「エージェントの起動コマンド」編集画面（案 2）の本文ビュー。
+/// 設定パレット「エージェントの起動コマンド」編集画面の本文ビュー。
 /// 上部のセグメントバーと低窓スクロール器は `PaletteCard` が所有し、ここは編集フォーム本体のみを描く。
 struct AgentLaunchCommandEditorView: View {
   @Bindable var editor: AgentLaunchCommandEditorModel
-  let palette: PaletteModel
   @Environment(\.localization) private var l10n
+  @Environment(\.paletteFocusToken) private var focusToken
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
@@ -104,19 +104,11 @@ struct AgentLaunchCommandEditorView: View {
           editor.scope == .global
             ? .settingsAgentCmdPlaceholderGlobal
             : .settingsAgentCmdPlaceholderWs),
-        focusToken: palette.focusToken,
+        focusToken: focusToken,
         activeTabKey: editor.activeAgent,
         syncRevision: editor.syncRevision,
         onFocusChange: { editor.isFieldFocused = $0 },
         onCommit: { editor.confirm() },
-        onTab: {
-          editor.cycleTab(forward: true)
-          return true
-        },
-        onBacktab: {
-          editor.cycleTab(forward: false)
-          return true
-        },
         onEscape: { editor.onDismiss() }
       )
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 設定パレット「エージェントの起動コマンド」編集画面（案 2）の組み立てと chrome 同期。
+/// 設定パレット「エージェントの起動コマンド」編集画面の組み立てと chrome 同期。
 /// 編集状態は `AgentLaunchCommandEditorModel` へ閉じ、ここはパレットのヘッダピル・ヒント・
 /// `customBody`・`assign` 配線だけを担う。
 extension SettingsPaletteModel {
@@ -31,22 +31,22 @@ extension SettingsPaletteModel {
     render.breadcrumb = localization.string(.settingsAgentCmdBreadcrumb)
     render.placeholder = ""
     render.rows = []
-    render.customBody = AnyView(AgentLaunchCommandEditorView(editor: editor, palette: render))
+    render.customBody = AnyView(AgentLaunchCommandEditorView(editor: editor))
     syncAgentLaunchCommandChrome()
   }
 
   /// ヘッダ右端のスコープピル・セグメントタブ・フッターヒントを表示中タブの最新状態へ同期する。
   func syncAgentLaunchCommandChrome() {
     guard case .agentLaunchCommands = mode, let editor = agentLaunchCommandEditor else { return }
-    render.segments = editor.tabs.map { tab in
+    render.segments = AgentCatalog.supported.map { command in
       let indicator: PaletteModel.SegmentIndicator =
-        switch editor.indicator(for: tab.command) {
+        switch editor.indicator(for: command) {
         case .none: .none
         case .saved: .saved
         case .dirty: .dirty
         }
       return PaletteModel.Segment(
-        label: tab.command, indicator: indicator, active: tab.command == editor.activeAgent)
+        label: command, indicator: indicator, active: command == editor.activeAgent)
     }
     switch editor.scope {
     case .global:

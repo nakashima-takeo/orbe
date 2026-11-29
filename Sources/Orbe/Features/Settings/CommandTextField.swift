@@ -12,8 +12,6 @@ struct CommandTextField: NSViewRepresentable {
   var syncRevision = 0
   let onFocusChange: (Bool) -> Void
   let onCommit: () -> Void
-  let onTab: () -> Bool
-  let onBacktab: () -> Bool
   let onEscape: () -> Void
 
   static let maxLines = 4
@@ -27,6 +25,13 @@ struct CommandTextField: NSViewRepresentable {
     context.coordinator.textView = textView
     textView.delegate = context.coordinator
     textView.allowsNewlines = false
+    textView.smartInsertDeleteEnabled = false
+    textView.isAutomaticSpellingCorrectionEnabled = false
+    textView.isGrammarCheckingEnabled = false
+    textView.isAutomaticTextCompletionEnabled = false
+    textView.inlinePredictionType = .no
+    textView.mathExpressionCompletionType = .no
+    textView.writingToolsBehavior = .none
     textView.placeholderColor = Theme.Color.textMuted
     textView.placeholder = placeholder
     textView.onFocus = { [weak coordinator = context.coordinator] focused in
@@ -44,12 +49,6 @@ struct CommandTextField: NSViewRepresentable {
     }
     textView.onCommit = { [weak coordinator = context.coordinator] in
       coordinator?.field.onCommit()
-    }
-    textView.onTab = { [weak coordinator = context.coordinator] in
-      coordinator?.field.onTab() ?? false
-    }
-    textView.onBacktab = { [weak coordinator = context.coordinator] in
-      coordinator?.field.onBacktab() ?? false
     }
     textView.onEscape = { [weak coordinator = context.coordinator] in
       coordinator?.field.onEscape()

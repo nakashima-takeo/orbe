@@ -112,9 +112,9 @@ final class MessageTextViewTests: OrbeTestCase {
     XCTAssertEqual(field.string, "fix", "打った文は残る")
   }
 
-  /// 単一行モード（`allowsNewlines = false`）では ⇧↵・⌃↵・合成改行で改行が入らず、修飾なし ↵ は
-  /// 非リピート時のみ `onCommit` を呼ぶ。`onTab` / `onBacktab` は未変換時だけ消費し、IME 変換中は誤爆しない。
-  func testSingleLineModeBlocksNewlinesAndRoutesCommitTabAndBacktabUnlessComposing() throws {
+  /// 単一行モード（`allowsNewlines = false`）では ⇧↵・⌃↵・⌥↵・段落区切り・合成改行で改行が入らず、
+  /// 修飾なし ↵ は非リピート時のみ `onCommit` を呼ぶ。
+  func testSingleLineModeBlocksNewlinesAndRoutesCommit() throws {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -127,17 +127,7 @@ final class MessageTextViewTests: OrbeTestCase {
     field.string = "claude"
 
     var commits = 0
-    var tabs = 0
-    var backtabs = 0
     field.onCommit = { commits += 1 }
-    field.onTab = {
-      tabs += 1
-      return true
-    }
-    field.onBacktab = {
-      backtabs += 1
-      return true
-    }
 
     func key(
       _ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = [], repeat r: Bool = false
@@ -156,30 +146,14 @@ final class MessageTextViewTests: OrbeTestCase {
     try key(36, "\r", [.shift])
     field.insertLineBreak(nil)
     field.insertNewline(nil)
-    XCTAssertEqual(field.string, "claude", "⇧↵・⌃↵・合成改行は改行を入れない")
+    field.insertNewlineIgnoringFieldEditor(nil)
+    field.insertParagraphSeparator(nil)
+    XCTAssertEqual(field.string, "claude", "⇧↵・⌃↵・⌥↵・段落区切り・合成改行は改行を入れない")
     XCTAssertEqual(commits, 0)
 
     try key(36, "\r", repeat: true)
     XCTAssertEqual(commits, 0, "キーリピートの ↵ は確定しない")
     try key(36, "\r")
     XCTAssertEqual(commits, 1, "修飾なし ↵ で確定する")
-
-    try key(48, "\t")
-    try key(48, "\u{19}", [.shift])
-    XCTAssertEqual(tabs, 1)
-    XCTAssertEqual(backtabs, 1)
-    XCTAssertEqual(field.string, "claude", "消費した Tab / Shift+Tab は文字を入れない")
-
-    field.setMarkedText(
-      "かん", selectedRange: NSRange(location: 2, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    field.insertTab(nil)
-    XCTAssertEqual(tabs, 1, "IME 変換中は onTab を誤発火しない")
-
-    field.setMarkedText(
-      "かん", selectedRange: NSRange(location: 2, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    field.insertBacktab(nil)
-    XCTAssertEqual(backtabs, 1, "IME 変換中は onBacktab を誤発火しない")
   }
 }

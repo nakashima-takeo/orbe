@@ -97,7 +97,7 @@ extension DesignGallerySnapshotTests {
     try renderPaletteFitSnapshots(dir: dir)
   }
 
-  /// エージェントの起動コマンド編集画面（案 2）の全状態（通常カスタム・警告・エラー・WS 上書き・低窓収まり）。
+  /// エージェントの起動コマンド編集画面の全状態（通常カスタム・警告・エラー・WS 上書き・低窓収まり）。
   private func renderAgentLaunchCommandSnapshots(dir: URL) throws {
     let stage = NSSize(width: 500, height: 480)
     let longClaude = "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions"

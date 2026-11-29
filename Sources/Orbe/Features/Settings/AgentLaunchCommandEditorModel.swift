@@ -1,15 +1,10 @@
 import Foundation
 import Observation
 
-/// 設定パレット「エージェントの起動コマンド」編集画面（案 2）の観測可能状態。
+/// 設定パレット「エージェントの起動コマンド」編集画面の観測可能状態。
 /// 3 エージェント（`claude` / `codex` / `agy`）の下書き・基準値・ライブ診断・確定フィードバックを
 /// 1 か所に閉じ、`AgentLaunchCommandEditorView` が直接観測する。
 @Observable final class AgentLaunchCommandEditorModel {
-  struct AgentTab: Identifiable, Equatable {
-    let command: String
-    var id: String { command }
-  }
-
   enum TabIndicator: Equatable {
     case none
     case saved
@@ -22,7 +17,6 @@ import Observation
     case resetToInherited
   }
 
-  let tabs: [AgentTab] = AgentCatalog.supported.map(AgentTab.init)
   let scope: SettingsScope
   var activeAgent: String
   var globalCommands: [String: String]
@@ -38,9 +32,6 @@ import Observation
   /// モデル側から下書きを明示的に差し替えた世代（リセット・確定時の正規化など）。
   /// IME 変換中でも変換中テキストを破棄して入力欄へ確実に反映させるために使う。
   var syncRevision = 0
-  /// 保存時の構文検証（本番は `AgentLaunchCommand.validateForSave`、テストで差し替え可能）。
-  @ObservationIgnored var validator: (String) -> Result<String, AgentLaunchCommand.SyntaxError> =
-    AgentLaunchCommand.validateForSave
   @ObservationIgnored var onApply: (SettingChange) -> Void = { _ in }
   /// ヘッダスコープピルなどカード chrome の再同期通知。
   @ObservationIgnored var onStateChanged: () -> Void = {}
@@ -100,7 +91,12 @@ import Observation
   func hasSavedValue(for agent: String) -> Bool { savedCommand(for: agent) != nil }
 
   func isDirty(for agent: String) -> Bool {
-    (drafts[agent] ?? "") != (baselines[agent] ?? "")
+    let draft = drafts[agent] ?? ""
+    let baseline = baselines[agent] ?? ""
+    if AgentLaunchCommand.containsControlCharacter(draft) {
+      return draft != baseline
+    }
+    return AgentLaunchCommand.trimASCIISpaces(draft) != baseline
   }
 
   func indicator(for agent: String) -> TabIndicator {
@@ -169,6 +165,7 @@ import Observation
   }
 
   /// ↵ 確定。妥当なら現在タブの設定を即保存（または空確定で解除）して画面に留まる。
+  /// 前後 ASCII スペース除去後に基準値と一致する場合は書き込まず、入力欄だけ正規化して留まる。
   /// 構文エラーなら保存せずエラー表示のまま留まる。
   func confirm() {
     guard let key = SettingKeys.agentLaunchCommand(for: activeAgent) else { return }
@@ -178,14 +175,19 @@ import Observation
     }
     guard isDirty(for: activeAgent) else {
       saveError = nil
+      normalizeDraftToBaselineIfNeeded()
       return
     }
-    switch validator(currentDraft) {
+    switch AgentLaunchCommand.validateForSave(currentDraft) {
     case .failure(let error):
       saveError = error
       feedback = nil
     case .success(let normalized):
       saveError = nil
+      guard normalized != baselines[activeAgent] else {
+        normalizeDraftToBaselineIfNeeded()
+        return
+      }
       setStoredValue(normalized, for: activeAgent)
       onApply(SettingChange(key, normalized))
       baselines[activeAgent] = normalized
@@ -194,6 +196,14 @@ import Observation
       feedback = .saved
       onStateChanged()
     }
+  }
+
+  private func normalizeDraftToBaselineIfNeeded() {
+    let baseline = baselines[activeAgent] ?? ""
+    guard drafts[activeAgent] != baseline else { return }
+    drafts[activeAgent] = baseline
+    syncRevision &+= 1
+    onStateChanged()
   }
 
   /// リセットボタン押下。現在スコープの保存値を解除して下書きを新しい基準値へ戻す。
