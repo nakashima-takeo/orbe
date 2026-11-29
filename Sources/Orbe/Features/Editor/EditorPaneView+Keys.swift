@@ -68,7 +68,7 @@ extension EditorPaneView {
       default: saveEdited()
       }
       return true
-    case .terminal:
+    case .terminal, .browser:
       return true
     case .eachFace:
       guard action == .find else { return super.performKeyEquivalent(with: event) }

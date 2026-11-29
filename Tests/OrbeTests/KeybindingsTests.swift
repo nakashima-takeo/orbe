@@ -53,12 +53,16 @@ final class KeybindingsTests: OrbeTestCase {
     }
     XCTAssertNil(Keybindings.chromeAction(for: .key("D", [.command, .shift])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("H", [.command, .shift])))
-    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」。
+    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」、⌘⌥I のみブラウザ Console 開閉として受理する。
     XCTAssertNil(Keybindings.chromeAction(for: .key("h", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("e", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key(",", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("S", [.command, .shift, .option])))
+    XCTAssertNil(Keybindings.chromeAction(for: .key("I", [.command, .shift, .option])))
+    XCTAssertNil(Keybindings.chromeAction(for: .key("i", [.command, .option, .control])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("f", [.command, .control])))
+    XCTAssertEqual(
+      Keybindings.chromeAction(for: .key("i", [.command, .option])), .browserToggleConsole)
   }
 
   /// ChromeHostingView は window レベルでタブ非依存 window コマンド（availableWithoutTabs）だけを
@@ -99,9 +103,11 @@ final class KeybindingsTests: OrbeTestCase {
     ",": "<", ".": ">", "/": "?",
   ]
 
-  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を ⌘（＋⇧）で押した出来事。文字を持たないキーは nil。
-  private func event(key id: String, shift: Bool) -> [NSEvent] {
-    let flags: NSEvent.ModifierFlags = shift ? [.command, .shift] : .command
+  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を ⌘（＋⇧/⌥）で押した出来事。文字を持たないキーは nil。
+  private func event(key id: String, shift: Bool, option: Bool = false) -> [NSEvent] {
+    var flags: NSEvent.ModifierFlags = .command
+    if shift { flags.insert(.shift) }
+    if option { flags.insert(.option) }
     switch id {
     case "left": return [arrow(.leftArrow, flags)]
     case "right": return [arrow(.rightArrow, flags)]
@@ -125,14 +131,19 @@ final class KeybindingsTests: OrbeTestCase {
     case "↵": return .key("\r", [])
     default:
       let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
-      return event(key: main, shift: row.combo.contains("shift")).first ?? .key("", .command)
+      return event(
+        key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt")
+      ).first ?? .key("", .command)
     }
   }
 
-  /// キーボードの全キーを ⌘ と ⌘⇧ で押して、chrome が先取りした操作の集合。
+  /// キーボードの全キーを ⌘・⌘⇧・⌘⌥ で押して、chrome が先取りした操作の集合。
   private func takenFromKeyboard() -> Set<ChromeAction> {
     let keys = HelpCatalog.keyboard.flatMap { $0 }.map(\.id)
-    let events = keys.flatMap { event(key: $0, shift: false) + event(key: $0, shift: true) }
+    let events = keys.flatMap {
+      event(key: $0, shift: false) + event(key: $0, shift: true)
+        + event(key: $0, shift: false, option: true)
+    }
     return Set(events.compactMap { Keybindings.chromeAction(for: $0) })
   }
 }
