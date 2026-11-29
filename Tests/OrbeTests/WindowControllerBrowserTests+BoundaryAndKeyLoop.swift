@@ -163,7 +163,7 @@ extension WindowControllerBrowserTests {
   }
 
   @MainActor
-  private func assertKeyViewStaysInside(
+  func assertKeyViewStaysInside(
     _ boundary: NSView, allowingHost: NSView? = nil, in window: OrbeWindow, label: String
   ) throws {
     window.recalculateKeyViewLoop()

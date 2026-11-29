@@ -213,7 +213,7 @@ extension BrowserLayerViewTests {
   }
 
   /// 新タブ入力欄編集中・ポップオーバー非フォーム表示中・ポップオーバーフォーム編集中の
-  /// `⌘⇧←` / `⌘⇧→` 境界 3 分岐と、URL 編集中・ポップオーバー中の `availableWithoutTabs` 6 キー抑止を守る。
+  /// `⌘⇧←` / `⌘⇧→` 境界 3 分岐と、URL 編集中・ポップオーバー中の `availableWithoutTabs` 5 キー＋`⌘⇧C` 抑止を守る。
   func testCommandShiftArrowsInNewTabAndPopoverAndPaletteKeysSuppressed() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)

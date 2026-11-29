@@ -1,0 +1,328 @@
+import AppKit
+import OrbeTestSupport
+import WebKit
+import XCTest
+
+@testable import Orbe
+
+/// `BrowserLayerView` のページ操作ツール統合——URL 全幅編集と Google 検索・`⌘⌥I` での編集終了と焦点復帰・
+/// ユーティリティポップオーバー（`⋯`/ダウンロード）の連続操作とキーボード実行後の WebView 焦点復帰・
+/// Find バー（`⌘F`/`Enter`/`Shift+Enter`）・Console ドロワー（評価欄・タブ切替退避・赤バッジ）・
+/// ビュー内 JS ダイアログ（提示ゲート・キュー連続遷移焦点・割り込みキャンセル）を守る。
+///
+/// 壊れると何が起きるか。URL 編集中に `⌘⌥I` を押しても全幅編集が解除されず焦点が迷子になる、
+/// `⋯`/ダウンロードからショートカット実行後にページ操作が効かなくなる、Console→Network 切替で
+/// ブラウザ焦点が外れる、あるいは JS ダイアログのキュー連続遷移や割り込み解除が機能しない。
+extension BrowserLayerViewTests {
+  /// ツールバー URL 欄・新タブ欄からの Google 検索解決（狭幅オーバーレイ閉鎖含む）、URL 編集中ボタン非ヒット、
+  /// および URL 編集中 `⌘⌥I` で URL 編集を終了してブラウザ本体へ焦点を揃える契約を守る。
+  func testURLSearchResolutionHitBlockingAndCommandOptionIFocusContract() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/home": "<!doctype html><title>Home</title><p>home</p>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    loadAndWait(browser, url: server.url(for: "/home"))
+
+    // 1. URL 編集中は背後に畳まれた他ボタン（左端サイドバーボタン等）へ実クリックが通らない。
+    placeOffscreen(window)
+    browser.beginURLEditing()
+    flush(window)
+    let sidebarBefore = browser.isSidebarOpen
+    clickWindowPoint(NSPoint(x: 20, y: stageSize.height - 18), in: window)
+    XCTAssertEqual(browser.isSidebarOpen, sidebarBefore, "URL 編集中は畳まれたサイドバーボタンが反応しない")
+
+    // 2. URL 編集中に ⌘⌥I を押すと、URL 編集を終了し Console を開いて焦点が WebView へ揃う。
+    browser.beginURLEditing()
+    flush(window)
+    XCTAssertTrue(browser.isEditingURL)
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("i", [.command, .option])))
+    flush(window)
+    XCTAssertFalse(browser.isEditingURL, "⌘⌥I でツールバー URL 編集を終了する")
+    XCTAssertTrue(browser.consoleModel.isOpen)
+    XCTAssertTrue(window.firstResponder === browser.webView, "⌘⌥I 後に WebView へ焦点を揃える")
+
+    // 3. ツールバー URL 欄と新タブ欄で通常語句を確定すると Google 検索 URL へ遷移要求される（狭幅オーバーレイも閉じる）。
+    browser.setMode(.sheet, animated: false)
+    browser.setSheetRatio(0.40)
+    hosted.stage.layoutSubtreeIfNeeded()
+    browser.setSidebarOpen(true)
+    XCTAssertTrue(browser.isSidebarOverlay, "前提: 狭幅オーバーレイ表示中")
+    XCTAssertTrue(browser.commitURLEditing("swift concurrency"))
+    XCTAssertFalse(browser.isSidebarOpen, "検索確定で狭幅オーバーレイが閉じる")
+    XCTAssertEqual(
+      browser.session.activeRuntime?.lastRequestedURL?.absoluteString,
+      "https://www.google.com/search?q=swift%20concurrency")
+
+    browser.openNewTab()
+    XCTAssertFalse(browser.commitNewTabURL("javascript: alert(1)"), "危険スキームは新タブでも拒否")
+    XCTAssertTrue(browser.commitNewTabURL("Error: 404"))
+    XCTAssertEqual(
+      browser.session.activeRuntime?.lastRequestedURL?.absoluteString,
+      "https://www.google.com/search?q=Error:%20404")
+  }
+
+  /// `⋯` メニューの連続操作（表示倍率・ピン留め切替は維持）、ユーティリティポップオーバーから
+  /// キーボード実行した操作後の `WKWebView` 焦点復帰、ダウンロードトグル、設定転送、トースト非対話を守る。
+  func testUtilityPopoversContinuousActionsAndKeyboardFocusRestoration() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/article": "<!doctype html><title>Art</title><p>body</p>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    var windowCommands: [WindowCommand] = []
+    browser.onWindowCommand = { windowCommands.append($0) }
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    let tracked = URL(string: "\(server.url(for: "/article").absoluteString)?id=7&utm_source=x")!
+    loadAndWait(browser, url: tracked)
+    let webView = try XCTUnwrap(browser.webView)
+    let fake = try XCTUnwrap(browser.session.services as? BrowserToolsServicesFake)
+
+    // 1. ⋯ メニュー表示中の ⌘+/-/0 とピン留め切替はメニューを閉じずに連続実行できる。
+    browser.toggleMoreMenuPopover()
+    XCTAssertEqual(browser.popoverState, .moreMenu)
+    XCTAssertTrue(window.firstResponder === browser, "前提: ポップオーバー表示中は self へ焦点退避")
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("+")))
+    XCTAssertEqual(browser.popoverState, .moreMenu, "⋯ 表示中の ⌘+ はメニューを維持する")
+    XCTAssertEqual(browser.session.activeZoomPercent, 110)
+
+    browser.popoverModel.moreMenuActions.onTogglePin()
+    XCTAssertEqual(browser.popoverState, .moreMenu, "ピン留め切替もメニューを維持する")
+    XCTAssertEqual(browser.session.store.activeTab?.section, .pinned)
+    XCTAssertNotNil(browser.toastModel.message)
+    XCTAssertNil(
+      browser.toastHost.hitTest(NSPoint(x: 10, y: 10)), "トーストオーバーレイは完全に非対話")
+
+    // 2. ⋯ メニューからキーボードで ⌘⇧C / ⌘P / ⌘⇧O を実行すると閉鎖＋WebView へ焦点が戻る。
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("C", [.command, .shift])))
+    XCTAssertNil(browser.popoverState)
+    XCTAssertTrue(window.firstResponder === webView, "⌘⇧C 実行後に WebView へ焦点が戻る")
+    XCTAssertEqual(fake.copiedTexts.last, "\(server.url(for: "/article").absoluteString)?id=7")
+
+    browser.toggleMoreMenuPopover()
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("p")))
+    XCTAssertNil(browser.popoverState)
+    XCTAssertTrue(window.firstResponder === webView, "⌘P 実行後に WebView へ焦点が戻る")
+    XCTAssertEqual(fake.printedWebViewIds.last, ObjectIdentifier(webView))
+
+    // 3. ダウンロード一覧の ⌘J トグル閉鎖と、開中からの ⌘+ 実行後の WebView 焦点復帰。
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("j")))
+    XCTAssertEqual(browser.popoverState, .downloads)
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("j")))
+    XCTAssertNil(browser.popoverState)
+    XCTAssertTrue(window.firstResponder === webView, "⌘J トグル閉鎖後に WebView へ焦点が戻る")
+
+    browser.openDownloadsPopover()
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("+")))
+    XCTAssertNil(browser.popoverState, "ダウンロード一覧中の ⌘+ は閉じて実行する")
+    XCTAssertTrue(window.firstResponder === webView, "閉鎖＋実行後に WebView へ焦点が戻る")
+    XCTAssertEqual(browser.session.activeZoomPercent, 125)
+
+    // 4. ⋯ → 設定… はメニューを閉じて .showSettings を上位転送する。
+    browser.toggleMoreMenuPopover()
+    browser.popoverModel.moreMenuActions.onOpenSettings()
+    XCTAssertNil(browser.popoverState)
+    XCTAssertEqual(windowCommands, [.showSettings])
+  }
+
+  /// Find バー（`⌘F`・`Enter`/`Shift+Enter` 循環・タブ切替閉鎖）と Console ドロワー
+  /// （評価欄・`selectConsoleTab(.network)` 退避による焦点維持・`contentStage`/`contentView` 分離）を守る。
+  func testFindBarAndConsoleDrawerUIIntegrationAndTabSwitchFocusReclaim() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/p": "<!doctype html><body><p>alpha one, alpha two, alpha three</p></body>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+
+    // 未遷移タブでは ⌘F 不発。
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("f")))
+    XCTAssertFalse(browser.findController.isOpen, "未遷移タブでは Find バーを開かない")
+
+    loadAndWait(browser, url: server.url(for: "/p"))
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("f")))
+    flush(window)
+    XCTAssertTrue(browser.findController.isOpen)
+    let findEditor = try waitFieldEditor(in: browser.findBarHost, window: window, "Find 入力欄")
+
+    // 即時検索 + 実キー配送の Enter / Shift+Enter で次・前へ循環する。
+    browser.findController.updateQuery("alpha")
+    pumpMain(until: { browser.findController.totalMatches == 3 }, timeout: 5, "3 件一致")
+    XCTAssertEqual(browser.findController.displayCurrentNumber, 1)
+    deliverKeyDown(plainKey("\r", keyCode: 36, in: window), to: window)
+    pumpMain(until: { browser.findController.displayCurrentNumber == 2 }, timeout: 5, "Enter で次へ")
+    deliverKeyDown(plainKey("\r", keyCode: 36, flags: [.shift], in: window), to: window)
+    pumpMain(
+      until: { browser.findController.displayCurrentNumber == 1 }, timeout: 5, "Shift+Enter で前へ")
+    _ = findEditor
+
+    // Console 併用時の contentStage / contentView 分離＋Console 評価欄フォーカス中の Network 切替退避。
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("i", [.command, .option])))
+    flush(window)
+    XCTAssertFalse(browser.contentView.frame.intersects(browser.findBarHost.frame))
+    XCTAssertFalse(browser.contentView.frame.intersects(browser.consoleDrawerHost.frame))
+    assertConsoleEvalAndNetworkTabFocusReclaim(browser: browser, window: window)
+
+    // タブ切替で Find バーが自動閉鎖される。
+    browser.openNewTab()
+    XCTAssertFalse(browser.findController.isOpen, "タブ切替で Find バーが閉じる")
+    XCTAssertTrue(browser.findBarHost.isHidden)
+  }
+
+  /// ビュー内 JS ダイアログの提示拒否条件、同一タブの 2 件連続キュー遷移時の `jsDialogHost` 焦点維持、
+  /// `Return`/`Esc`/抑止チェック、および割り込み操作による待機ダイアログ即時キャンセルを守る。
+  func testInViewJSDialogGatingQueueFocusTransitionAndInterruptCancellations() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/dlg": "<!doctype html><body><p>dialog</p></body>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    loadAndWait(browser, url: server.url(for: "/dlg"))
+    let runtime = try XCTUnwrap(browser.session.activeRuntime)
+
+    // 1. 提示可否ゲート: 通常ページ中のみ true、めくり・ポップオーバー・URL 編集中・閉鎖中は false。
+    XCTAssertTrue(browser.canPresentJSDialog(forTab: runtime.tabId))
+    browser.setPeeking(true, animated: false)
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId))
+    browser.setPeeking(false, animated: false)
+    browser.toggleMoreMenuPopover()
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId))
+    browser.closePopover()
+    browser.beginURLEditing()
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId))
+    browser.cancelURLEditing()
+
+    // 2. 1 件目提示中でも同一タブの 2 件目キュー積みを許可し、1 件目応答で 2 件目へ切り替わり jsDialogHost に焦点維持。
+    var r1: BrowserJSDialogResponse?
+    var r2: BrowserJSDialogResponse?
+    var r3: BrowserJSDialogResponse?
+    runtime.dialogQueue.enqueue(kind: .confirm(message: "one"), originHost: "127.0.0.1") { r1 = $0 }
+    XCTAssertTrue(browser.hasActiveJSDialog)
+    XCTAssertTrue(
+      browser.canPresentJSDialog(forTab: runtime.tabId),
+      "1 件目提示中でも同一タブの待機キュー追加を許可する")
+    runtime.dialogQueue.enqueue(kind: .confirm(message: "two"), originHost: "127.0.0.1") { r2 = $0 }
+    runtime.dialogQueue.enqueue(kind: .alert(message: "three"), originHost: "127.0.0.1") { r3 = $0 }
+    XCTAssertTrue(window.firstResponder === browser.jsDialogHost)
+
+    // 非入力中 Return で 1 件目確定 → 2 件目へ遷移し jsDialogHost へ再フォーカスされる。
+    XCTAssertTrue(browser.performKeyEquivalent(with: plainKey("\r", keyCode: 36, in: window)))
+    XCTAssertEqual(r1, .ok(promptText: nil))
+    XCTAssertTrue(browser.hasActiveJSDialog)
+    XCTAssertEqual(browser.dialogModel.request?.kind, .confirm(message: "two"))
+    XCTAssertTrue(
+      window.firstResponder === browser.jsDialogHost,
+      "連続遷移した 2 件目のダイアログでも jsDialogHost へ焦点が維持される")
+
+    // Esc で 2 件目取消 → 3 件目提示中にポップオーバー開始の割り込みで 3 件目が即キャンセル。
+    XCTAssertTrue(browser.performKeyEquivalent(with: plainKey("\u{1B}", keyCode: 53, in: window)))
+    XCTAssertEqual(r2, .cancel)
+    XCTAssertEqual(browser.dialogModel.request?.kind, .alert(message: "three"))
+    browser.toggleMoreMenuPopover()
+    XCTAssertEqual(r3, .cancel, "ポップオーバー開始で待機中ダイアログを即キャンセルする")
+    XCTAssertFalse(browser.hasActiveJSDialog)
+    browser.closePopover()
+
+    // 3. ⌘B 閉鎖・タブ切替・ドラッグ開始での割り込みキャンセル。
+    assertJSDialogInterruptCancellations(browser: browser, runtime: runtime)
+  }
+
+  // MARK: - 補助
+
+  private func assertConsoleEvalAndNetworkTabFocusReclaim(
+    browser: BrowserLayerView, window: OrbeWindowFake
+  ) {
+    var droppedOutsideBrowser = false
+    window.onFirstResponderChange = { responder in
+      guard let view = responder as? NSView else {
+        droppedOutsideBrowser = true
+        return
+      }
+      if !(view === browser || view.isDescendant(of: browser)) {
+        droppedOutsideBrowser = true
+      }
+    }
+    browser.consoleModel.evalFocusToken &+= 1
+    flush(window)
+    pumpMain(
+      until: {
+        (window.firstResponder as? NSTextView)?.isDescendant(of: browser.consoleDrawerHost) == true
+      }, timeout: 5, "Console 評価欄に焦点")
+
+    // 評価欄 Enter で実行＆入力クリア。
+    let evalResult = browser.evaluateConsoleInput("1 + 2")
+    XCTAssertTrue(evalResult)
+    XCTAssertEqual(browser.consoleModel.evalText, "")
+
+    // 評価欄フォーカス中に Network タブへ切り替えても、破棄前退避により焦点が NSWindow へ落下しない。
+    browser.selectConsoleTab(.network)
+    flush(window)
+    XCTAssertFalse(droppedOutsideBrowser, "Console→Network タブ切替でブラウザ焦点が落下しない")
+    XCTAssertTrue(browser.focusIsInside)
+    XCTAssertFalse(browser.isEditingConsoleEval)
+  }
+
+  private func assertJSDialogInterruptCancellations(
+    browser: BrowserLayerView, runtime: BrowserTabRuntime
+  ) {
+    var cancelledByPeek = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "peek"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByPeek = true }
+    }
+    browser.setPeeking(true, animated: false)
+    XCTAssertTrue(cancelledByPeek, "めくり開始で待機ダイアログを即キャンセル")
+    browser.setPeeking(false, animated: false)
+
+    var cancelledByDrag = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "drag"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByDrag = true }
+    }
+    browser.dragDidStart()
+    browser.dragDidEnd(cancelled: true)
+    XCTAssertTrue(cancelledByDrag, "ドラッグ開始で待機ダイアログを即キャンセル")
+
+    var cancelledByCommandB = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "close"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByCommandB = true }
+    }
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("b")))
+    XCTAssertTrue(cancelledByCommandB, "⌘B で待機ダイアログを即キャンセル")
+  }
+
+  private func loadAndWait(_ browser: BrowserLayerView, url: URL) {
+    var finished = false
+    browser.onNavigationFinish = { finished = true }
+    browser.load(url)
+    pumpMain(until: { finished }, timeout: 5, "\(url.path) 読込完了")
+  }
+
+  private func waitFieldEditor(in host: NSView, window: NSWindow, _ label: String) throws
+    -> NSTextView
+  {
+    flush(window)
+    pumpMain(
+      until: { (window.firstResponder as? NSTextView)?.isDescendant(of: host) == true },
+      timeout: 5, label)
+    return try XCTUnwrap(window.firstResponder as? NSTextView)
+  }
+
+  private func plainKey(
+    _ chars: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow
+  ) -> NSEvent {
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: flags,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: chars, charactersIgnoringModifiers: chars,
+      isARepeat: false, keyCode: keyCode)!
+  }
+}

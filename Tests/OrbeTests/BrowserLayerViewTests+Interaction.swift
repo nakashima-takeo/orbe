@@ -114,8 +114,8 @@ extension BrowserLayerViewTests {
 
   // MARK: - キー分類と URL 編集中ガード
 
-  /// ブラウザ焦点中は安全遷移系のみ上位転送し、⌘T/⌘W/⌘R/⌘⇧T/⌘S はブラウザ操作として実行、
-  /// 端末ズーム・エディター専用・⌘F は無動作消費する。
+  /// ブラウザ焦点中は安全遷移系のみ上位転送し、ブラウザ固有キー（⌘T/W/R/⇧T/S/L/J/⇧O/⌥I/F/+/−/0/P/⇧C）は
+  /// ブラウザ操作として消費、エディター専用（⌘⇧B）は無動作消費する。
   /// URL 編集中は ⌘R・遷移系・⌘⇧[/] を抑止しつつ ⌘S（サイドバー開閉）・⌘⇧←/→ のテキスト選択を維持し、
   /// ⌘T / ⌘B は編集終了のうえブラウザ操作として実行し、焦点外は素通しする。
   func testPerformKeyEquivalentClassifiesChromeKeysAndGuardsURLEditing() {
@@ -126,13 +126,13 @@ extension BrowserLayerViewTests {
     browser.setMode(.sheet, animated: false)
     browser.focusBrowser()
 
-    // 背後誤爆防止: 端末ズーム・エディター専用・⌘F は消費して上位へ流さない。
-    let blocked: [NSEvent] = [
+    // 背後誤爆防止: エディター専用（⌘⇧B）は無動作消費、共有昇格キー（⌘+/-/0/P/F）はブラウザ操作として消費。
+    let browserConsumed: [NSEvent] = [
       .key("+"), .key("-"), .key("0"),
       .key("B", [.command, .shift]), .key("p"), .key("f"),
     ]
-    for event in blocked { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
-    XCTAssertTrue(commands.isEmpty, "遮断キーは onWindowCommand を呼ばない")
+    for event in browserConsumed { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
+    XCTAssertTrue(commands.isEmpty, "遮断・ブラウザツールキーは onWindowCommand を呼ばない")
 
     // ⌘T / ⌘W / ⌘R / ⌘⇧T / ⌘S はブラウザ固有操作として消費し、onWindowCommand を呼ばない。
     XCTAssertFalse(browser.isSidebarOpen, "前提: 右シート既定はサイドバー閉")
