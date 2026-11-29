@@ -88,7 +88,7 @@ struct BrowserResizeSession: Equatable {
   }
 
   static func clampRatio(_ ratio: CGFloat) -> CGFloat {
-    min(maxRatio, max(minRatio, ratio))
+    CGFloat(BrowserPersistence.clampSheetRatio(Double(ratio)))
   }
 
   /// ウィンドウ幅と記憶比率から右シート幅を算出する。狭幅ウィンドウでも破綻させない。

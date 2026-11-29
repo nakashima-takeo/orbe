@@ -26,15 +26,9 @@ import Observation
   private(set) var unavailableReason: String?
   var available: Bool { database != nil }
 
-  struct InitialDefaultFreeSpace {
-    let id: UUID
-    let key: L10nKey
-    let seededName: String
-  }
-
   @ObservationIgnored private var nextInMemoryClosedTabId: Int64
   /// 初回シードで投入された既定自由スペースの初期状態（初回言語選択確定時の未変更同期に使う）。
-  @ObservationIgnored var initialDefaultFreeSpaces: [InitialDefaultFreeSpace] = []
+  @ObservationIgnored private(set) var initialDefaultFreeSpaces: [BrowserSeededFreeSpace]
 
   init(
     opening: BrowserPersistence.Opening,
@@ -42,18 +36,18 @@ import Observation
     now: Date = Date()
   ) {
     let initial: BrowserMemory
-    let seededLanguage: Language?
     switch opening {
     case .opened(let opened):
       database = opened.database
       unavailableReason = nil
       initial = opened.memory
-      seededLanguage = opened.seededLanguage
+      initialDefaultFreeSpaces = opened.seededFreeSpaces
     case .refused(let reason):
       database = nil
       unavailableReason = reason
-      initial = BrowserMemory.makeDefaultSeed(language: language, now: now)
-      seededLanguage = language
+      let seed = BrowserMemory.makeDefaultSeed(language: language, now: now)
+      initial = seed.memory
+      initialDefaultFreeSpaces = seed.seededFreeSpaces
     }
     profiles = initial.profiles
     spaces = initial.spaces
@@ -64,15 +58,6 @@ import Observation
     sheetRatioBps = initial.sheetRatioBps
     pendingStoreRemovals = initial.pendingStoreRemovals
     nextInMemoryClosedTabId = (initial.closedTabs.map(\.id).max() ?? 0) + 1
-    if let seededLanguage {
-      let seededFree = initial.spaces.filter { $0.kind == .free }.sorted(by: Self.spaceOrder)
-      if seededFree.count == BrowserMemory.defaultFreeSpaceSpecs.count {
-        initialDefaultFreeSpaces = zip(seededFree, BrowserMemory.defaultFreeSpaceSpecs).map {
-          InitialDefaultFreeSpace(
-            id: $0.id, key: $1.key, seededName: L10n.string($1.key, seededLanguage))
-        }
-      }
-    }
   }
 
   static func open(language: Language = .systemDefault, now: Date = Date()) -> BrowserStore {
@@ -85,10 +70,17 @@ import Observation
   }
 
   func updateCurrentWorkspaceState(id: UUID?, name: String?) {
+    let changed = currentWorkspaceId != id
     currentWorkspaceId = id
     if let name {
       currentWorkspaceName = name
+    } else if changed {
+      currentWorkspaceName = ""
     }
+  }
+
+  func clearInitialDefaultFreeSpaces() {
+    initialDefaultFreeSpaces.removeAll()
   }
 
   var memory: BrowserMemory {
@@ -182,18 +174,24 @@ import Observation
     }
   }
 
-  /// 現在のコンテキストで復元可能な閉じたタブ一覧（最新順。生存自由スペースまたは現在 workspace のローカルスペース由来）。
+  /// 現在のコンテキストで復元可能な閉じたタブ一覧（最新順。現在のアクティブスペースと同一プロファイルに属する
+  /// 生存自由スペースまたは現在 workspace のローカルスペース由来）。
   func reopenableClosedTabs(limit: Int? = nil) -> [BrowserClosedTab] {
-    let freeIds = Set(spaces.filter { $0.kind == .free }.map(\.id))
+    guard let activeProfileId = activeSpace?.profileId else { return [] }
     let localId = currentLocalSpace?.id
-    let visible = closedTabs.filter { entry in
-      freeIds.contains(entry.originalSpaceId) || entry.originalSpaceId == localId
-    }
+    let eligibleSpaceIds = Set(
+      spaces.compactMap { space -> UUID? in
+        guard space.profileId == activeProfileId else { return nil }
+        guard space.kind == .free || space.id == localId else { return nil }
+        return space.id
+      })
+    let visible = closedTabs.filter { eligibleSpaceIds.contains($0.originalSpaceId) }
     guard let limit else { return visible }
     return Array(visible.prefix(max(0, limit)))
   }
 
-  /// 現在のコンテキストで復元可能な最新の閉じたタブ（生存自由スペースまたは現在 workspace のローカルスペース由来）。
+  /// 現在のコンテキストで復元可能な最新の閉じたタブ（現在のアクティブスペースと同一プロファイルに属する
+  /// 生存自由スペースまたは現在 workspace のローカルスペース由来）。
   func nextReopenableClosedTab() -> BrowserClosedTab? {
     reopenableClosedTabs(limit: 1).first
   }

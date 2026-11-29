@@ -48,6 +48,9 @@ final class BrowserDataStoreRegistry {
   }
 
   static func defaultRemover(_ profileId: UUID, completion: @escaping (Bool) -> Void) {
+    // WebKit 未初期化状態での `remove(forIdentifier:)` は `WebKit::InitializeWebKit2()` 未実行により
+    // 完了ディスパッチで SIGSEGV する。削除実行時のみ軽量に WebKit2 を初期化する。
+    _ = WKWebViewConfiguration()
     WKWebsiteDataStore.remove(forIdentifier: profileId) { error in
       DispatchQueue.main.async {
         if let error {

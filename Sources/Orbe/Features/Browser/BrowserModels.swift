@@ -125,8 +125,31 @@ enum BrowserStoreCommitResult<T> {
 
 extension BrowserStoreCommitResult: Equatable where T: Equatable {}
 
+/// 初回シードで投入された既定自由スペースの初期状態（初回言語選択確定時の未変更同期に使う）。
+struct BrowserSeededFreeSpace: Equatable, Sendable {
+  let id: UUID
+  let key: L10nKey
+  let seededName: String
+}
+
 /// `BrowserStore` が保持する永続対象メモリスナップショット。
 struct BrowserMemory: Equatable {
+  enum DefaultProfileKind: Equatable, Sendable {
+    case personal
+    case work
+  }
+
+  struct DefaultFreeSpaceSpec: Equatable, Sendable {
+    let icon: BrowserSpaceIcon
+    let key: L10nKey
+    let profile: DefaultProfileKind
+  }
+
+  struct DefaultSeed: Equatable {
+    let memory: BrowserMemory
+    let seededFreeSpaces: [BrowserSeededFreeSpace]
+  }
+
   var profiles: [BrowserProfile]
   var spaces: [BrowserSpace]
   var tabs: [BrowserTab]
@@ -136,14 +159,14 @@ struct BrowserMemory: Equatable {
   var sheetRatioBps: Int
   var pendingStoreRemovals: [BrowserPendingStoreRemoval]
 
-  static let defaultFreeSpaceSpecs: [(icon: BrowserSpaceIcon, key: L10nKey)] = [
-    (.person, .browserDefaultSpacePersonal),
-    (.briefcase, .browserDefaultSpaceWork),
-    (.search, .browserDefaultSpaceResearch),
+  static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
+    DefaultFreeSpaceSpec(icon: .person, key: .browserDefaultSpacePersonal, profile: .personal),
+    DefaultFreeSpaceSpec(icon: .briefcase, key: .browserDefaultSpaceWork, profile: .work),
+    DefaultFreeSpaceSpec(icon: .search, key: .browserDefaultSpaceResearch, profile: .work),
   ]
 
   /// 初回起動時および DB 利用不可時の既定構成を組む（プロファイル 2 種・自由スペース 3 種・初期選択 `.local`）。
-  static func makeDefaultSeed(language: Language, now: Date) -> BrowserMemory {
+  static func makeDefaultSeed(language: Language, now: Date) -> DefaultSeed {
     let createdAt = BrowserPersistence.storedInstant(now)
     let personal = BrowserProfile(
       id: UUID(), name: "personal", color: .green, mcpAllowed: false, position: 0,
@@ -151,14 +174,19 @@ struct BrowserMemory: Equatable {
     let work = BrowserProfile(
       id: UUID(), name: "work", color: .blue, mcpAllowed: true, position: 1,
       createdAt: createdAt)
-    let profileIds = [personal.id, work.id, work.id]
-    let freeSpaces = zip(Self.defaultFreeSpaceSpecs, profileIds).enumerated().map { idx, pair in
-      BrowserSpace(
-        id: UUID(), kind: .free, workspaceId: nil,
-        name: L10n.string(pair.0.key, language), icon: pair.0.icon,
-        profileId: pair.1, position: idx, createdAt: createdAt)
+    var freeSpaces: [BrowserSpace] = []
+    var seededFreeSpaces: [BrowserSeededFreeSpace] = []
+    for (idx, spec) in Self.defaultFreeSpaceSpecs.enumerated() {
+      let id = UUID()
+      let name = L10n.string(spec.key, language)
+      let profileId = spec.profile == .personal ? personal.id : work.id
+      freeSpaces.append(
+        BrowserSpace(
+          id: id, kind: .free, workspaceId: nil, name: name, icon: spec.icon,
+          profileId: profileId, position: idx, createdAt: createdAt))
+      seededFreeSpaces.append(BrowserSeededFreeSpace(id: id, key: spec.key, seededName: name))
     }
-    return BrowserMemory(
+    let memory = BrowserMemory(
       profiles: [personal, work],
       spaces: freeSpaces,
       tabs: [],
@@ -167,5 +195,6 @@ struct BrowserMemory: Equatable {
       activeSpaceSelection: .local,
       sheetRatioBps: BrowserPersistence.defaultSheetRatioBps,
       pendingStoreRemovals: [])
+    return DefaultSeed(memory: memory, seededFreeSpaces: seededFreeSpaces)
   }
 }

@@ -6,18 +6,22 @@ final class BrowserDatabase {
   struct Opened {
     let database: BrowserDatabase
     let memory: BrowserMemory
-    let seededLanguage: Language?
+    let seededFreeSpaces: [BrowserSeededFreeSpace]
 
-    init(database: BrowserDatabase, memory: BrowserMemory, seededLanguage: Language? = nil) {
+    init(
+      database: BrowserDatabase,
+      memory: BrowserMemory,
+      seededFreeSpaces: [BrowserSeededFreeSpace] = []
+    ) {
       self.database = database
       self.memory = memory
-      self.seededLanguage = seededLanguage
+      self.seededFreeSpaces = seededFreeSpaces
     }
   }
 
   struct Loaded {
     let memory: BrowserMemory
-    let seededLanguage: Language?
+    let seededFreeSpaces: [BrowserSeededFreeSpace]
   }
 
   let db: SQLiteDatabase

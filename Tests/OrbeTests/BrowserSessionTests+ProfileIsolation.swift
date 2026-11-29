@@ -320,7 +320,7 @@ extension BrowserSessionTests {
       opening: .opened(
         BrowserDatabase.Opened(
           database: BrowserDatabase(rawDB), memory: loaded.memory,
-          seededLanguage: loaded.seededLanguage)))
+          seededFreeSpaces: loaded.seededFreeSpaces)))
     var failedCalls = 0
     let failSession = BrowserSession(
       store: store,

@@ -39,7 +39,7 @@ enum BrowserPersistence {
         BrowserDatabase.Opened(
           database: BrowserDatabase(opened.database),
           memory: opened.contents.memory,
-          seededLanguage: opened.contents.seededLanguage))
+          seededFreeSpaces: opened.contents.seededFreeSpaces))
     case .refused(let reason):
       return .refused("browser database is unavailable: the database \(reason)")
     }

@@ -13,11 +13,11 @@ extension BrowserDatabase {
     let database = BrowserDatabase(db)
     if try database.isCompletelyEmpty() {
       let seed = BrowserMemory.makeDefaultSeed(language: language, now: now)
-      try database.writeSeed(seed)
-      return Loaded(memory: seed, seededLanguage: language)
+      try database.writeSeed(seed.memory)
+      return Loaded(memory: seed.memory, seededFreeSpaces: seed.seededFreeSpaces)
     }
     try database.verifyForeignKeys()
-    return Loaded(memory: try database.readAll(), seededLanguage: nil)
+    return Loaded(memory: try database.readAll(), seededFreeSpaces: [])
   }
 
   private func isCompletelyEmpty() throws -> Bool {

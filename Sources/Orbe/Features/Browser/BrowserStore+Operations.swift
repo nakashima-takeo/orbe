@@ -122,7 +122,7 @@ extension BrowserStore {
       updates.append((idx, updated))
     }
     guard !updates.isEmpty else {
-      initialDefaultFreeSpaces.removeAll()
+      clearInitialDefaultFreeSpaces()
       return noopResult(())
     }
     let result = commit { db, draft in
@@ -132,7 +132,7 @@ extension BrowserStore {
       }
     }
     if result.didSucceed {
-      initialDefaultFreeSpaces.removeAll()
+      clearInitialDefaultFreeSpaces()
     }
     return result
   }

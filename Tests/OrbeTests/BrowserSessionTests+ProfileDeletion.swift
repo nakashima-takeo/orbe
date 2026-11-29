@@ -242,7 +242,7 @@ extension BrowserSessionTests {
       opening: .opened(
         BrowserDatabase.Opened(
           database: BrowserDatabase(corruptDB), memory: loaded.memory,
-          seededLanguage: loaded.seededLanguage)))
+          seededFreeSpaces: loaded.seededFreeSpaces)))
     let brokenSession = BrowserSession(store: corruptStore)
     brokenSession.start(initialWorkspaceId: wsA, workspaceName: "alpha")
     XCTAssertTrue(corruptStore.available)
@@ -289,7 +289,7 @@ extension BrowserSessionTests {
       opening: .opened(
         BrowserDatabase.Opened(
           database: BrowserDatabase(rawDB), memory: loaded.memory,
-          seededLanguage: loaded.seededLanguage)))
+          seededFreeSpaces: loaded.seededFreeSpaces)))
     let session = BrowserSession(store: store)
     session.start(initialWorkspaceId: wsId, workspaceName: "ws")
     let browser = makeHostedLayer(session: session).browser

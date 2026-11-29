@@ -188,7 +188,7 @@ extension BrowserStoreTests {
       opening: .opened(
         BrowserDatabase.Opened(
           database: BrowserDatabase(rawDB), memory: loaded.memory,
-          seededLanguage: loaded.seededLanguage)))
+          seededFreeSpaces: loaded.seededFreeSpaces)))
 
     XCTAssertTrue(store.setCurrentWorkspace(wsA, name: "alpha", now: Self.baseTime).didSucceed)
     let failed = store.setCurrentWorkspace(wsFail, name: "broken", now: Self.baseTime)
