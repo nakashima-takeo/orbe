@@ -65,6 +65,7 @@ final class PrCommentComposer {
   private static func canSubmit(_ text: String, original: String?) -> Bool {
     guard PullRequestState.hasText(text) else { return false }
     guard let original else { return true }
+    // UTF-16 の単位で比べる（String の == は正準等価で比べ、字の並びだけを直した本文を同じとみなす）。
     return !original.utf16.elementsEqual(text.utf16)
   }
 
