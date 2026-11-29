@@ -57,12 +57,15 @@ final class BrowserLayerViewTests: OrbeTestCase {
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
     }
-    NSApp.postEvent(make(.leftMouseUp), atStart: false)
+    let up = make(.leftMouseUp)
+    NSApp.postEvent(up, atStart: false)
     NSApp.sendEvent(make(.leftMouseDown))
-    if let pending = NSApp.nextEvent(
-      matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+    // macOS 26 ではキューを経た離上イベントの座標が画面外窓の画面座標へ置き換わり SwiftUI タップが外れるため、
+    // 取り出したイベントは破棄して元の窓座標を保つ `up` を直接配送する。
+    if NSApp.nextEvent(
+      matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) != nil
     {
-      NSApp.sendEvent(pending)
+      NSApp.sendEvent(up)
     }
     flush(window)
   }
