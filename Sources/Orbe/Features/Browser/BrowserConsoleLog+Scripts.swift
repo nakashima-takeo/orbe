@@ -80,6 +80,17 @@ extension BrowserConsoleLog {
     return desc.contains("syntaxerror") || desc.contains("unexpected")
   }
 
+  static func isUnsupportedResultTypeError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    return nsError.domain == WKError.errorDomain
+      && nsError.code == WKError.Code.javaScriptResultTypeIsUnsupported.rawValue
+  }
+
+  static func normalizedDocumentURL(_ url: URL) -> URL? {
+    guard BrowserURLInput.isValidHTTPNavigationURL(url) else { return nil }
+    return BrowserTabRuntime.normalizedURLWithoutFragment(url)
+  }
+
   static func formatEvalError(_ error: Error) -> String {
     let nsError = error as NSError
     if let jsMessage = nsError.userInfo["WKJavaScriptExceptionMessage"] as? String,
@@ -92,6 +103,7 @@ extension BrowserConsoleLog {
 
   static func formatNativeResult(_ value: Any?) -> String {
     guard let value else { return "undefined" }
+    if value is Void { return "undefined" }
     if value is NSNull { return "null" }
     if let str = value as? String { return "\"\(str)\"" }
     if let num = value as? NSNumber {
@@ -148,7 +160,11 @@ extension BrowserConsoleLog {
         }
       };
 
-      post({ kind: "documentStart", docId });
+      post({
+        kind: "documentStart",
+        docId,
+        url: typeof location !== "undefined" ? String(location.href || "") : ""
+      });
 
       for (const level of ["log", "info", "debug", "warn", "error"]) {
         const orig = console[level];

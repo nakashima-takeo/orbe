@@ -81,13 +81,23 @@ final class BrowserConsoleLog {
   static let maxEntries = 500
   static let maxMessageLength = 2048
   static let maxSourceLength = 512
+  private static let maxRetiredDocIds = 256
+
+  private enum CommitPhase {
+    case idle
+    case committedAwaitingDocumentStart(normalizedURL: URL?)
+    case documentStartAwaitingCommit
+  }
 
   private(set) var entries: [BrowserConsoleEntry] = []
   private(set) var networkEntries: [BrowserNetworkEntry] = []
   private(set) var errorCount = 0
 
   @ObservationIgnored private var activeDocId: String?
-  @ObservationIgnored private var documentStartSeenSinceLastCommit = false
+  @ObservationIgnored private var commitPhase: CommitPhase = .idle
+  @ObservationIgnored private var retiredDocIds: Set<String> = []
+  @ObservationIgnored private var retiredDocIdOrder: [String] = []
+  @ObservationIgnored private var documentGeneration: UInt64 = 0
   @ObservationIgnored private let now: () -> Date
   @ObservationIgnored var onChange: (() -> Void)?
 
@@ -115,8 +125,25 @@ final class BrowserConsoleLog {
 
     switch kind {
     case "documentStart":
+      guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
+      let incomingNormalized = (dict["url"] as? String)
+        .flatMap(URL.init(string:))
+        .flatMap(Self.normalizedDocumentURL)
+      retireCurrentDocIdIfNeeded()
       activeDocId = docId
-      documentStartSeenSinceLastCommit = true
+      documentGeneration &+= 1
+      switch commitPhase {
+      case .committedAwaitingDocumentStart(let committedNormalized):
+        if let committedNormalized, let incomingNormalized,
+          committedNormalized != incomingNormalized
+        {
+          commitPhase = .documentStartAwaitingCommit
+        } else {
+          commitPhase = .idle
+        }
+      case .idle, .documentStartAwaitingCommit:
+        commitPhase = .documentStartAwaitingCommit
+      }
       resetBuffers()
     case "console":
       guard accepts(docId: docId) else { return }
@@ -138,12 +165,15 @@ final class BrowserConsoleLog {
 
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
   /// `documentStart` 受領済み新文書の初期エラーは消さない。
-  func handleDidCommit() {
-    if documentStartSeenSinceLastCommit {
-      documentStartSeenSinceLastCommit = false
+  func handleDidCommit(url: URL? = nil) {
+    if case .documentStartAwaitingCommit = commitPhase {
+      commitPhase = .idle
       return
     }
-    activeDocId = nil
+    retireCurrentDocIdIfNeeded()
+    documentGeneration &+= 1
+    commitPhase = .committedAwaitingDocumentStart(
+      normalizedURL: url.flatMap(Self.normalizedDocumentURL))
     resetBuffers()
   }
 
@@ -199,11 +229,16 @@ final class BrowserConsoleLog {
       completion?()
       return
     }
+    let startGeneration = documentGeneration
+    let startDocId = activeDocId
     appendConsoleEntry(level: .evalInput, message: code)
     let wrapped = Self.wrappedEvalScript(for: code)
     webView.evaluateJavaScript(wrapped, in: nil, in: .page) { [weak self, weak webView] result in
       DispatchQueue.main.async {
-        guard let self else {
+        guard let self,
+          self.documentGeneration == startGeneration,
+          self.activeDocId == startDocId
+        else {
           completion?()
           return
         }
@@ -213,7 +248,9 @@ final class BrowserConsoleLog {
           completion?()
         case .failure(let error):
           if let webView, Self.isParseSyntaxError(error) {
-            self.evaluateRawFallback(code, in: webView, completion: completion)
+            self.evaluateRawFallback(
+              code, in: webView, expectedGeneration: startGeneration, expectedDocId: startDocId,
+              completion: completion)
           } else {
             self.appendConsoleEntry(
               level: .evalError, message: Self.formatEvalError(error))
@@ -227,11 +264,24 @@ final class BrowserConsoleLog {
   // MARK: - 内部補助
 
   private func accepts(docId: String) -> Bool {
-    if activeDocId == nil {
-      activeDocId = docId
-      return true
+    if let activeDocId {
+      return activeDocId == docId
     }
-    return activeDocId == docId
+    guard !retiredDocIds.contains(docId) else { return false }
+    activeDocId = docId
+    return true
+  }
+
+  private func retireCurrentDocIdIfNeeded() {
+    guard let current = activeDocId else { return }
+    activeDocId = nil
+    if retiredDocIds.insert(current).inserted {
+      retiredDocIdOrder.append(current)
+      if retiredDocIdOrder.count > Self.maxRetiredDocIds {
+        let oldest = retiredDocIdOrder.removeFirst()
+        retiredDocIds.remove(oldest)
+      }
+    }
   }
 
   private func resetBuffers() {
@@ -271,11 +321,15 @@ final class BrowserConsoleLog {
   }
 
   private func evaluateRawFallback(
-    _ code: String, in webView: WKWebView, completion: (() -> Void)?
+    _ code: String, in webView: WKWebView, expectedGeneration: UInt64, expectedDocId: String?,
+    completion: (() -> Void)?
   ) {
     webView.evaluateJavaScript(code, in: nil, in: .page) { [weak self] result in
       DispatchQueue.main.async {
-        guard let self else {
+        guard let self,
+          self.documentGeneration == expectedGeneration,
+          self.activeDocId == expectedDocId
+        else {
           completion?()
           return
         }
@@ -283,7 +337,11 @@ final class BrowserConsoleLog {
         case .success(let value):
           self.appendConsoleEntry(level: .evalResult, message: Self.formatNativeResult(value))
         case .failure(let error):
-          self.appendConsoleEntry(level: .evalError, message: Self.formatEvalError(error))
+          if Self.isUnsupportedResultTypeError(error) {
+            self.appendConsoleEntry(level: .evalResult, message: "undefined")
+          } else {
+            self.appendConsoleEntry(level: .evalError, message: Self.formatEvalError(error))
+          }
         }
         completion?()
       }

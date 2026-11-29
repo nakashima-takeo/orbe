@@ -154,7 +154,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       committedTargetURL = updated ? currentItem?.url : (meta?.latestURL ?? currentItem?.url)
     }
 
-    consoleLog.handleDidCommit()
+    consoleLog.handleDidCommit(url: committedTargetURL)
     dialogQueue.resetForNewDocument()
     applyCommittedTargetURL(
       committedTargetURL, wasLocalHTML: wasLocalHTML,
