@@ -31,10 +31,25 @@ extension BrowserStoreTests {
       store.displayName(for: localA, fallbackLocalName: "Local"), "Local",
       "現在でない workspace のローカルスペースへ currentWorkspaceName を誤適用しない")
 
+    // 同一 workspace への name == nil 呼び出しは既存名を維持し、別 workspace / nil への切替時はリセットする。
+    _ = store.setCurrentWorkspace(wsB, name: nil, now: t0)
+    XCTAssertEqual(
+      store.displayName(for: localB, fallbackLocalName: "Local"), "orbe",
+      "同一 workspace への name == nil 再同期では既存表示名を維持する")
+    _ = store.setCurrentWorkspace(wsA, name: nil, now: t0)
+    XCTAssertEqual(store.currentWorkspaceName, "", "別 workspace への name == nil 切替で旧名をリセットする")
+    XCTAssertEqual(
+      store.displayName(for: localA, fallbackLocalName: "Local"), "Local",
+      "別 workspace 切替後に旧 workspace 名が残留しない")
+
     _ = store.setCurrentWorkspace(wsB, name: "   ", now: t0)
     XCTAssertEqual(
       store.displayName(for: localB, fallbackLocalName: "Local"), "Local",
       "currentWorkspaceName が空白のみのときはフォールバックへ降りる")
+
+    _ = store.setCurrentWorkspace(wsB, name: "keep", now: t0)
+    store.updateCurrentWorkspaceState(id: nil, name: nil)
+    XCTAssertEqual(store.currentWorkspaceName, "", "id == nil へのクリアでも表示名をリセットする")
 
     var namedLocal = localA
     namedLocal.name = "stored-name"
@@ -225,6 +240,14 @@ extension BrowserStoreTests {
           "Custom",
           L10n.string(.browserDefaultSpaceResearch, .ja),
         ])
+      XCTAssertTrue(store.syncDefaultFreeSpaceNames(to: .en).didSucceed)
+      XCTAssertEqual(
+        store.freeSpaces.map(\.name),
+        [
+          L10n.string(.browserDefaultSpacePersonal, .ja),
+          "Custom",
+          L10n.string(.browserDefaultSpaceResearch, .ja),
+        ], "初回同期完了後は同一起動内の再呼び出しでも上書きしない")
     }
 
     let reopened = openStore(language: .en, now: t0.addingTimeInterval(60))
@@ -236,5 +259,63 @@ extension BrowserStoreTests {
     XCTAssertEqual(reopened.freeSpaces.map(\.name), expected)
     XCTAssertTrue(reopened.syncDefaultFreeSpaceNames(to: .en).didSucceed)
     XCTAssertEqual(reopened.freeSpaces.map(\.name), expected, "非シード起動後は既定スペース名を変更しない")
+  }
+
+  /// `reopenableClosedTabs` と `reopenClosedTab` は現在スペースと同一プロファイル由来の履歴だけを対象とし、
+  /// 別プロファイル履歴は非露出かつ非消去で、元プロファイルのスペースへ戻れば復元できる。
+  func testReopenableClosedTabsAndReopenIsolateProfilesWithoutDeletingHistory() throws {
+    let t0 = Self.baseTime
+    let wsA = UUID()
+    let wsB = UUID()
+    let store = openStore(now: t0)
+    let freePersonal = store.freeSpaces[0]
+    let freeWork = store.freeSpaces[1]
+    let freeResearch = store.freeSpaces[2]
+    let localOther = try XCTUnwrap(store.setCurrentWorkspace(wsB, now: t0).value)
+    let localCurrent = try XCTUnwrap(store.setCurrentWorkspace(wsA, now: t0).value)
+
+    func openAndClose(_ spaceId: UUID, path: String, offset: TimeInterval) throws {
+      let tab = try XCTUnwrap(
+        store.openTab(in: spaceId, url: url(path), title: path, activate: false, now: t0).value)
+      XCTAssertTrue(
+        store.closeTab(tab.id, recordClosed: true, now: t0.addingTimeInterval(offset)).didPersist)
+    }
+
+    try openAndClose(localOther.id, path: "/other-local", offset: 1)
+    try openAndClose(freeWork.id, path: "/work", offset: 2)
+    try openAndClose(freeResearch.id, path: "/research", offset: 3)
+    try openAndClose(localCurrent.id, path: "/current-local", offset: 4)
+    try openAndClose(freePersonal.id, path: "/private", offset: 5)
+
+    // work 所属（.local / 仕事）では personal 履歴が露出せず ID 直指定も拒否される。
+    XCTAssertEqual(store.activeSpaceSelection, .local)
+    XCTAssertEqual(
+      store.reopenableClosedTabs().map(\.url),
+      [url("/current-local"), url("/research"), url("/work")],
+      "別プロファイルと他 workspace ローカルの履歴は露出しない")
+    let privateEntry = try XCTUnwrap(store.closedTabs.first { $0.url == url("/private") })
+    XCTAssertNil(
+      store.reopenClosedTab(id: privateEntry.id, now: t0.addingTimeInterval(10)).value ?? nil,
+      "別プロファイル履歴の ID 直指定は拒否する")
+
+    // work 履歴をすべて復元した後の追加 reopen は nil で、personal スペースへ強制切替しない。
+    XCTAssertEqual(
+      store.reopenClosedTab(now: t0.addingTimeInterval(11)).value??.url, url("/current-local"))
+    XCTAssertEqual(
+      store.reopenClosedTab(now: t0.addingTimeInterval(12)).value??.url, url("/research"))
+    XCTAssertEqual(store.reopenClosedTab(now: t0.addingTimeInterval(13)).value??.url, url("/work"))
+    XCTAssertNil(store.reopenClosedTab(now: t0.addingTimeInterval(14)).value ?? nil)
+    XCTAssertEqual(store.activeSpaceSelection, .free(freeWork.id))
+    XCTAssertTrue(
+      store.closedTabs.contains { $0.id == privateEntry.id }, "他プロファイル履歴は消去せず保持する")
+
+    // personal 所属スペースへ戻ると personal 履歴が再び対象となり元スペースへ復元できる。
+    XCTAssertTrue(store.selectSpace(.free(freePersonal.id)).didPersist)
+    XCTAssertEqual(store.reopenableClosedTabs().map(\.url), [url("/private")])
+    let restored = try XCTUnwrap(
+      store.reopenClosedTab(now: t0.addingTimeInterval(15)).value ?? nil)
+    XCTAssertEqual(restored.url, url("/private"))
+    XCTAssertEqual(restored.spaceId, freePersonal.id)
+    XCTAssertEqual(store.activeSpaceSelection, .free(freePersonal.id))
   }
 }

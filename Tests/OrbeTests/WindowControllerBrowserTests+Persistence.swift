@@ -149,10 +149,11 @@ extension WindowControllerBrowserTests {
       XCTAssertNotNil(
         wc.browserSession.updateFreeSpace(renamed.id, name: "カスタム調査", icon: renamed.icon))
 
-      wc.showFirstRunFlow()
-      XCTAssertEqual(wc.model.overlay, .languageSelect, "preferredLanguage 未設定で初回言語選択が出る")
+      XCTAssertEqual(wc.model.overlay, .languageSelect, "preferredLanguage 未設定で init が自動提示する")
       let langSelect = try XCTUnwrap(wc.model.languageSelect)
-      langSelect.onConfirm(targetLang)
+      langSelect.selected = try XCTUnwrap(Language.allCases.firstIndex(of: targetLang))
+      langSelect.activate()
+      XCTAssertNil(wc.model.languageSelect, "activate() 確定後に言語選択画面を閉じる")
 
       let targetL10n = LocalizationStore(language: targetLang)
       let expected = [

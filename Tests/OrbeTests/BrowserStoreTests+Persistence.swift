@@ -305,7 +305,7 @@ extension BrowserStoreTests {
   // MARK: - トランザクション巻き戻しと運転中破損
 
   /// 非破損エラーのトランザクション失敗は DB・メモリ双方を巻き戻して接続を維持し、
-  /// 運転中の `SQLiteError.isBroken` 検知は原本を残したまま非永続モードへ移行して通知する。
+  /// 運転中の `SQLiteError.isBroken` 検知は原本を残したまま非永続モードへ移行し `unavailableReason` を記録する。
   func testTransactionRollbackAndRuntimeCorruptionFallbackToInMemory() throws {
     let preservedURL = url("/before-fault")
     let rolledBackURL = url("/rolled-back")
@@ -352,5 +352,42 @@ extension BrowserStoreTests {
     let reopened = openStore()
     XCTAssertTrue(reopened.available)
     XCTAssertEqual(reopened.tabs.map(\.url), [preservedURL], "ロールバック分も非永続分も原本 DB へ残らない")
+  }
+
+  // MARK: - シート幅比率クランプと bps 変換
+
+  /// `BrowserPersistence` のシート幅比率クランプ・bps 変換は上下限（28%〜84%）と境界値を守り、
+  /// 非有限値（`.nan` / `±.infinity`）でもクラッシュせず既定比率（52%）へフォールバックする。
+  func testSheetRatioClampAndBpsConversionHandleBoundsAndNonFiniteValues() {
+    let minR = BrowserPersistence.minSheetRatio
+    let maxR = BrowserPersistence.maxSheetRatio
+    let defR = BrowserPersistence.defaultSheetRatio
+    let minBps = BrowserPersistence.minSheetRatioBps
+    let maxBps = BrowserPersistence.maxSheetRatioBps
+    let defBps = BrowserPersistence.defaultSheetRatioBps
+    for (input, expected) in [
+      (-1.0, minR), (0.2799, minR), (minR, minR), (0.60, 0.60), (maxR, maxR), (0.8401, maxR),
+    ] {
+      XCTAssertEqual(BrowserPersistence.clampSheetRatio(input), expected)
+    }
+    for bad in [Double.nan, .infinity, -.infinity] {
+      XCTAssertEqual(BrowserPersistence.clampSheetRatio(bad), defR)
+      XCTAssertEqual(BrowserPersistence.ratioBps(from: bad), defBps)
+    }
+    for (input, expected) in [
+      (-100, minBps), (minBps - 1, minBps), (minBps, minBps), (5200, 5200), (maxBps, maxBps),
+      (maxBps + 1, maxBps),
+    ] {
+      XCTAssertEqual(BrowserPersistence.clampSheetRatioBps(input), expected)
+    }
+    XCTAssertEqual(BrowserPersistence.ratioBps(from: 0.10), minBps)
+    XCTAssertEqual(BrowserPersistence.ratioBps(from: 0.52346), 5235)
+    XCTAssertEqual(BrowserPersistence.ratioBps(from: 0.95), maxBps)
+    XCTAssertEqual(BrowserPersistence.ratio(fromBps: 1000), minR, accuracy: 0.0001)
+    XCTAssertEqual(BrowserPersistence.ratio(fromBps: 5200), defR, accuracy: 0.0001)
+    XCTAssertEqual(BrowserPersistence.ratio(fromBps: 9999), maxR, accuracy: 0.0001)
+    let store = BrowserStore.inMemory()
+    XCTAssertEqual(store.setSheetRatio(0.10).value ?? 0, minR, accuracy: 0.0001)
+    XCTAssertEqual(store.setSheetRatio(.nan).value ?? 0, defR, accuracy: 0.0001)
   }
 }

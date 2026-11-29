@@ -64,4 +64,20 @@ final class BrowserResizeSessionTests: OrbeTestCase {
     XCTAssertEqual(close, .snapClose(width: 140))
     XCTAssertEqual(session.commit(), .close(preservedRatio: 0.52))
   }
+
+  /// `clampRatio` と初期化・幅算出は上下限（28%〜84%）を守り、非有限値（`.nan` / `±.infinity`）は
+  /// `BrowserPersistence` と同じ既定比率（52%）へフォールバックする。
+  func testClampRatioHandlesBoundsAndNonFiniteFallback() {
+    XCTAssertEqual(BrowserResizeSession.clampRatio(0.10), BrowserResizeSession.minRatio)
+    XCTAssertEqual(BrowserResizeSession.clampRatio(0.95), BrowserResizeSession.maxRatio)
+    XCTAssertEqual(BrowserResizeSession.clampRatio(.nan), BrowserResizeSession.defaultRatio)
+    XCTAssertEqual(BrowserResizeSession.clampRatio(.infinity), BrowserResizeSession.defaultRatio)
+    XCTAssertEqual(BrowserResizeSession.clampRatio(-.infinity), BrowserResizeSession.defaultRatio)
+
+    let session = BrowserResizeSession(initialRatio: .nan, containerWidth: 1000)
+    XCTAssertEqual(session.startRatio, BrowserResizeSession.defaultRatio)
+    XCTAssertEqual(
+      BrowserResizeSession.sheetWidth(ratio: .nan, containerWidth: 1000),
+      520, accuracy: 0.5)
+  }
 }
