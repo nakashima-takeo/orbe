@@ -13,6 +13,36 @@ extension BrowserConsoleLog {
   static func wrappedEvalScript(for code: String) -> String {
     """
     (() => {
+    \(evalFormattersSource)
+      try {
+        const __v = (
+    \(code)
+        );
+        return { ok: true, text: __fmt(__v) };
+      } catch (e) {
+        return {
+          ok: false,
+          text: __fmtErr(e)
+        };
+      }
+    })()
+    """
+  }
+
+  private static let jsErrorFormatterBody = """
+        if (!e || typeof e !== "object") return String(e);
+        const name = e.name ? String(e.name) : "Error";
+        const msg = e.message ? String(e.message) : "";
+        const head = msg ? `${name}: ${msg}` : name;
+        const stack = typeof e.stack === "string" ? e.stack.trim() : "";
+        if (!stack) return head;
+        return stack.startsWith(head) || (msg && stack.includes(msg)) ? stack : `${head}\\n${stack}`;
+    """
+
+  private static let evalFormattersSource = """
+      const __fmtErr = (e) => {
+    \(jsErrorFormatterBody)
+      };
       const __fmt = (v, d = 0, seen = new WeakSet()) => {
         if (v === undefined) return "undefined";
         if (v === null) return "null";
@@ -20,7 +50,7 @@ extension BrowserConsoleLog {
         if (t === "string") return d === 0 ? JSON.stringify(v) : JSON.stringify(v);
         if (t === "number" || t === "boolean" || t === "symbol" || t === "bigint") return String(v);
         if (t === "function") return `[Function${v.name ? ": " + v.name : ""}]`;
-        if (v instanceof Error) return v.stack || `${v.name}: ${v.message}`;
+        if (v instanceof Error) return __fmtErr(v);
         if (typeof Element !== "undefined" && v instanceof Element) {
           const id = v.id ? "#" + v.id : "";
           const cls = typeof v.className === "string" && v.className.trim()
@@ -51,20 +81,7 @@ extension BrowserConsoleLog {
         if (Object.keys(v).length > 25) pairs.push("…");
         return `{ ${pairs.join(", ")} }`;
       };
-      try {
-        const __v = (
-    \(code)
-        );
-        return { ok: true, text: __fmt(__v) };
-      } catch (e) {
-        return {
-          ok: false,
-          text: (e && (e.stack || `${e.name || "Error"}: ${e.message || ""}`)) || String(e)
-        };
-      }
-    })()
     """
-  }
 
   static func isParseSyntaxError(_ error: Error) -> Bool {
     let nsError = error as NSError
@@ -102,23 +119,30 @@ extension BrowserConsoleLog {
   }
 
   static func formatNativeResult(_ value: Any?) -> String {
-    guard let value else { return "undefined" }
-    if value is Void { return "undefined" }
-    if value is NSNull { return "null" }
-    if let str = value as? String { return "\"\(str)\"" }
-    if let num = value as? NSNumber {
+    guard let raw = value, let unwrapped = unwrapOptional(raw) else { return "undefined" }
+    if unwrapped is Void { return "undefined" }
+    if unwrapped is NSNull { return "null" }
+    if let str = unwrapped as? String { return "\"\(str)\"" }
+    if let num = unwrapped as? NSNumber {
       if CFGetTypeID(num) == CFBooleanGetTypeID() {
         return num.boolValue ? "true" : "false"
       }
       return num.stringValue
     }
-    if JSONSerialization.isValidJSONObject(value),
-      let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+    if JSONSerialization.isValidJSONObject(unwrapped),
+      let data = try? JSONSerialization.data(withJSONObject: unwrapped, options: [.sortedKeys]),
       let json = String(data: data, encoding: .utf8)
     {
       return json
     }
-    return String(describing: value)
+    return String(describing: unwrapped)
+  }
+
+  private static func unwrapOptional(_ value: Any) -> Any? {
+    let mirror = Mirror(reflecting: value)
+    guard mirror.displayStyle == .optional else { return value }
+    guard let child = mirror.children.first else { return nil }
+    return unwrapOptional(child.value)
   }
 
   private static let bootstrapSource = """
@@ -132,6 +156,9 @@ extension BrowserConsoleLog {
           if (h) h.postMessage(payload);
         } catch (_) {}
       };
+      const fmtErr = (e) => {
+    \(jsErrorFormatterBody)
+      };
       const fmt = (v, d = 0, seen = new WeakSet()) => {
         if (v === undefined) return "undefined";
         if (v === null) return "null";
@@ -139,7 +166,7 @@ extension BrowserConsoleLog {
         if (t === "string") return d === 0 ? v : JSON.stringify(v);
         if (t === "number" || t === "boolean" || t === "symbol" || t === "bigint") return String(v);
         if (t === "function") return `[Function${v.name ? ": " + v.name : ""}]`;
-        if (v instanceof Error) return v.stack || `${v.name}: ${v.message}`;
+        if (v instanceof Error) return fmtErr(v);
         if (typeof Element !== "undefined" && v instanceof Element) {
           const id = v.id ? "#" + v.id : "";
           const cls = typeof v.className === "string" && v.className.trim()
@@ -180,8 +207,7 @@ extension BrowserConsoleLog {
 
       window.addEventListener("error", (ev) => {
         const err = ev && ev.error;
-        const msg = (err && (err.stack || `${err.name || "Error"}: ${err.message || ""}`))
-          || (ev && ev.message) || "Uncaught error";
+        const msg = err ? fmtErr(err) : ((ev && ev.message) || "Uncaught error");
         const src = ev && ev.filename ? `${ev.filename}:${ev.lineno || 0}:${ev.colno || 0}` : "";
         post({ kind: "console", docId, level: "error", message: String(msg), source: src });
       });
