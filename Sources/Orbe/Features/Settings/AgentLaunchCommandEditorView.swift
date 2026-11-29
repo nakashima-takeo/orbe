@@ -1,82 +1,22 @@
 import SwiftUI
 
 /// 設定パレット「エージェントの起動コマンド」編集画面（案 2）の本文ビュー。
-/// 上部に共有 `PaletteSegmentBar` を固定し、下のフォーム本体を低窓時のみスクロール可能にする。
+/// 上部のセグメントバーと低窓スクロール器は `PaletteCard` が所有し、ここは編集フォーム本体のみを描く。
 struct AgentLaunchCommandEditorView: View {
   @Bindable var editor: AgentLaunchCommandEditorModel
   let palette: PaletteModel
   @Environment(\.localization) private var l10n
-  @Environment(\.paletteCustomBodyMaxHeight) private var maxBodyHeight
-  @State private var segmentBarHeight: CGFloat = 0
-
-  private var scrollMaxHeight: CGFloat {
-    guard let maxBodyHeight else { return .infinity }
-    return max(0, maxBodyHeight - segmentBarHeight)
-  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      segmentBar
-        .background(
-          GeometryReader { proxy in
-            Color.clear.preference(key: SegmentBarHeightKey.self, value: proxy.size.height)
-          })
-
-      if scrollMaxHeight > 0 {
-        ScrollView {
-          VStack(alignment: .leading, spacing: Theme.Space.beat) {
-            headingRow
-            commandInputBox
-            diagnosticBanner
-            previewCard
-          }
-          .padding(.horizontal, Theme.Space.bar)
-          .padding(.top, Theme.Space.tick)
-          .padding(.bottom, Theme.Space.bar)
-        }
-        .frame(maxHeight: scrollMaxHeight)
-        .fixedSize(horizontal: false, vertical: true)
-        .scrollIndicators(.automatic)
-      }
+    VStack(alignment: .leading, spacing: Theme.Space.beat) {
+      headingRow
+      commandInputBox
+      diagnosticBanner
+      previewCard
     }
-    .onPreferenceChange(SegmentBarHeightKey.self) { segmentBarHeight = $0 }
-  }
-
-  // MARK: - セグメントタブ
-
-  private var segmentBar: some View {
-    PaletteSegmentBar(
-      items: editor.tabs,
-      isActive: { $0.command == editor.activeAgent },
-      onSelect: { _, tab in editor.selectTab(tab.command) },
-      label: { tab, _ in
-        HStack(spacing: Theme.Space.note) {
-          Text(tab.command)
-          tabIndicatorView(editor.indicator(for: tab.command))
-        }
-      }
-    )
     .padding(.horizontal, Theme.Space.bar)
-    .padding(.top, Theme.Space.beat)
-    .padding(.bottom, Theme.Space.step)
-  }
-
-  @ViewBuilder
-  private func tabIndicatorView(_ indicator: AgentLaunchCommandEditorModel.TabIndicator)
-    -> some View
-  {
-    switch indicator {
-    case .none:
-      EmptyView()
-    case .saved:
-      Circle()
-        .fill(Color.theme.accentPrimary)
-        .frame(width: 5, height: 5)
-    case .dirty:
-      Circle()
-        .strokeBorder(Color.theme.stateWaiting, lineWidth: 1.3)
-        .frame(width: 5, height: 5)
-    }
+    .padding(.top, Theme.Space.tick)
+    .padding(.bottom, Theme.Space.bar)
   }
 
   // MARK: - 見出し行
@@ -84,7 +24,7 @@ struct AgentLaunchCommandEditorView: View {
   private var headingRow: some View {
     HStack(spacing: Theme.Space.step) {
       Text(l10n.format(.settingsAgentCmdHeading, editor.activeAgent))
-        .font(Font.theme.body)
+        .font(Font.theme.codeSmall)
         .foregroundStyle(Color.theme.textSecondary)
 
       statusBadge
@@ -100,7 +40,7 @@ struct AgentLaunchCommandEditorView: View {
         editor.reset()
       }
       .buttonStyle(.plain)
-      .font(Font.theme.meta)
+      .font(Font.theme.codeSmall)
       .foregroundStyle(Color.theme.accentPrimary)
       .opacity(editor.canReset ? 1 : Theme.Opacity.disabled)
       .disabled(!editor.canReset)
@@ -142,8 +82,13 @@ struct AgentLaunchCommandEditorView: View {
 
   private var inputBorderColor: Color {
     if editor.displayedError != nil { return Color.theme.danger }
-    if editor.isFieldFocused { return Color.theme.accentPrimary.opacity(0.5) }
+    if editor.isFieldFocused { return Color.theme.accentPrimary.opacity(0.65) }
     return Color.theme.inputBorder
+  }
+
+  private var inputBorderWidth: CGFloat {
+    if editor.displayedError != nil || editor.isFieldFocused { return 1.25 }
+    return Theme.Stroke.hairline
   }
 
   private var commandInputBox: some View {
@@ -151,7 +96,7 @@ struct AgentLaunchCommandEditorView: View {
       Text("❯")
         .font(Font.theme.code)
         .foregroundStyle(Color.theme.accentPrimary)
-        .padding(.top, 2)
+        .frame(height: CommandTextField.metrics.height)
 
       CommandTextField(
         text: $editor.currentDraft,
@@ -175,11 +120,11 @@ struct AgentLaunchCommandEditorView: View {
       )
     }
     .padding(.horizontal, Theme.Space.beat)
-    .padding(.vertical, Theme.Space.step + Theme.Space.hair)
+    .padding(.vertical, Theme.Space.step)
     .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.inputWash))
     .overlay(
       RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(inputBorderColor, lineWidth: Theme.Stroke.hairline))
+        .strokeBorder(inputBorderColor, lineWidth: inputBorderWidth))
   }
 
   // MARK: - 診断バナー（エラー優先・複数警告は縦並び）
@@ -187,14 +132,15 @@ struct AgentLaunchCommandEditorView: View {
   @ViewBuilder private var diagnosticBanner: some View {
     if let error = editor.displayedError {
       HStack(alignment: .top, spacing: Theme.Space.step) {
-        MarkGlyph(kind: .errorCircle, width: 14, color: Color.theme.danger)
-          .padding(.top, 2)
+        MarkGlyph(kind: .errorCircle, width: 13, color: Color.theme.danger)
+          .padding(.top, 1)
         Text(editor.errorMessage(error, l10n: l10n))
-          .font(Font.theme.body)
+          .font(Font.theme.bodySmall)
+          .lineSpacing(3)
           .foregroundStyle(Color.theme.danger)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .padding(.vertical, Theme.Space.step + Theme.Space.hair)
+      .padding(.vertical, Theme.Space.step)
       .padding(.horizontal, Theme.Space.beat)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintRed))
@@ -205,16 +151,17 @@ struct AgentLaunchCommandEditorView: View {
       VStack(alignment: .leading, spacing: Theme.Space.note) {
         ForEach(Array(editor.displayedWarnings.enumerated()), id: \.offset) { _, warning in
           HStack(alignment: .top, spacing: Theme.Space.step) {
-            MarkGlyph(kind: .warning, width: 14, color: Color.theme.stateWaiting)
-              .padding(.top, 2)
+            MarkGlyph(kind: .warning, width: 13, color: Color.theme.stateWaiting)
+              .padding(.top, 1)
             Text(editor.warningMessage(warning, l10n: l10n))
-              .font(Font.theme.body)
+              .font(Font.theme.bodySmall)
+              .lineSpacing(3)
               .foregroundStyle(Color.theme.textPrimary)
               .fixedSize(horizontal: false, vertical: true)
           }
         }
       }
-      .padding(.vertical, Theme.Space.step + Theme.Space.hair)
+      .padding(.vertical, Theme.Space.step)
       .padding(.horizontal, Theme.Space.beat)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintWaiting))
@@ -242,29 +189,42 @@ struct AgentLaunchCommandEditorView: View {
       }
 
       VStack(alignment: .leading, spacing: Theme.Space.note) {
-        previewRow(label: l10n.string(.settingsAgentCmdPreviewNew)) {
-          Text(editor.previewCommand)
-            .font(Font.theme.codeSmall)
-            .foregroundStyle(Color.theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
+        Grid(
+          alignment: .leadingFirstTextBaseline,
+          horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.note
+        ) {
+          GridRow {
+            Text(l10n.string(.settingsAgentCmdPreviewNew))
+              .font(Font.theme.meta)
+              .foregroundStyle(Color.theme.textMuted)
+            Text(editor.previewCommand)
+              .font(Font.theme.codeSmall)
+              .foregroundStyle(Color.theme.textSecondary)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
 
-        previewRow(label: l10n.string(.settingsAgentCmdPreviewResume)) {
-          ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.note) {
-              Text(editor.previewCommand)
-                .font(Font.theme.codeSmall)
-                .foregroundStyle(Color.theme.textSecondary)
-                .lineLimit(1)
-              resumeChip
+          GridRow {
+            Text(l10n.string(.settingsAgentCmdPreviewResume))
+              .font(Font.theme.meta)
+              .foregroundStyle(Color.theme.textMuted)
+            ViewThatFits(in: .horizontal) {
+              HStack(alignment: .firstTextBaseline, spacing: Theme.Space.note) {
+                Text(editor.previewCommand)
+                  .font(Font.theme.codeSmall)
+                  .foregroundStyle(Color.theme.textSecondary)
+                  .lineLimit(1)
+                resumeChip
+              }
+              VStack(alignment: .leading, spacing: Theme.Space.tick) {
+                Text(editor.previewCommand)
+                  .font(Font.theme.codeSmall)
+                  .foregroundStyle(Color.theme.textSecondary)
+                  .fixedSize(horizontal: false, vertical: true)
+                resumeChip
+              }
             }
-            VStack(alignment: .leading, spacing: Theme.Space.tick) {
-              Text(editor.previewCommand)
-                .font(Font.theme.codeSmall)
-                .foregroundStyle(Color.theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-              resumeChip
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
         }
 
@@ -297,19 +257,6 @@ struct AgentLaunchCommandEditorView: View {
         .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
   }
 
-  private func previewRow<Content: View>(label: String, @ViewBuilder content: () -> Content)
-    -> some View
-  {
-    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.beat) {
-      Text(label)
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .frame(width: 36, alignment: .leading)
-      content()
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-  }
-
   private var resumeChip: some View {
     Text(editor.resumeArgsHint)
       .font(Font.theme.codeSmall)
@@ -319,9 +266,4 @@ struct AgentLaunchCommandEditorView: View {
       .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Color.theme.tintAccent))
       .fixedSize()
   }
-}
-
-private struct SegmentBarHeightKey: PreferenceKey {
-  static let defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

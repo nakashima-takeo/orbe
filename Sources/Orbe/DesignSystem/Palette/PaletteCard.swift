@@ -15,7 +15,7 @@ struct PaletteCard: View {
   /// **既定値は持たせない**——`.infinity` の逃げ道を作ると「窓を見ない呼び出し」が残る。
   let maxHeight: CGFloat
   @FocusState private var focus: PaletteFocus?
-  /// chrome（ヘッダ・セグメント・一文・ヒント）の実測高。リスト上限から差し引く。
+  /// chrome（ヘッダ・セグメント・一文・ヒント）の実測高。リスト・カスタム本文の上限から差し引く。
   @State private var chromeHeight: CGFloat = 0
 
   /// 行リストの見た目の高さ上限（px）。これを超える行は内部スクロールへ。コンポーネント局所の定数
@@ -78,13 +78,14 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        // カスタム本文が指定されている間は行リストの代わりに描画し、高さ上限を Environment 経由で渡す。
-        if let customBody = model.customBody {
-          if customBodyMaxHeight > 0 {
+        if let customBody = model.customBody, customBodyMaxHeight > 0 {
+          ScrollView {
             customBody
-              .environment(\.paletteCustomBodyMaxHeight, customBodyMaxHeight)
-              .frame(maxHeight: customBodyMaxHeight)
           }
+          .frame(maxHeight: customBodyMaxHeight)
+          .fixedSize(horizontal: false, vertical: true)
+          .clipped()
+          .scrollIndicators(.automatic)
         } else if !model.rows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
             ScrollView {
@@ -175,7 +176,8 @@ struct PaletteCard: View {
 
   /// リスト直上の全幅セグメント（共有 `PaletteSegmentBar` を利用）。
   private var segmentBar: some View {
-    PaletteSegmentBar(
+    let isCustom = model.customBody != nil
+    return PaletteSegmentBar(
       items: model.segments,
       isActive: { $0.active },
       onSelect: { index, _ in model.onTapSegment(index) },
@@ -185,12 +187,23 @@ struct PaletteCard: View {
             StatusGlyphView(kind: glyph, size: 12)
           }
           Text(segment.label)
+          segmentIndicatorView(segment.indicator)
         }
       }
     )
-    .padding(.horizontal, Theme.Space.step)
-    .padding(.top, Theme.Space.step)
-    .padding(.bottom, Theme.Space.hair)
+    .padding(.horizontal, isCustom ? Theme.Space.bar : Theme.Space.step)
+    .padding(.top, isCustom ? Theme.Space.beat : Theme.Space.step)
+    .padding(.bottom, isCustom ? Theme.Space.step : Theme.Space.hair)
+  }
+
+  @ViewBuilder
+  private func segmentIndicatorView(_ indicator: PaletteModel.SegmentIndicator) -> some View {
+    switch indicator {
+    case .none: EmptyView()
+    case .saved: Circle().fill(Color.theme.accentPrimary).frame(width: 5, height: 5)
+    case .dirty:
+      Circle().strokeBorder(Color.theme.stateWaiting, lineWidth: 1.3).frame(width: 5, height: 5)
+    }
   }
 
   /// リスト直上の一文。キー割当ではなくこの面の前提を言い切るので、フッターのヒントとは別に置く。
@@ -328,18 +341,6 @@ struct PaletteCard: View {
     if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
     return row.dimmed ? .dormant : .normal
-  }
-}
-
-private struct PaletteCustomBodyMaxHeightKey: EnvironmentKey {
-  static let defaultValue: CGFloat? = nil
-}
-
-extension EnvironmentValues {
-  /// `PaletteCard` が `customBody` へ渡す縦方向の上限（chrome 高を差し引いた残り）。
-  var paletteCustomBodyMaxHeight: CGFloat? {
-    get { self[PaletteCustomBodyMaxHeightKey.self] }
-    set { self[PaletteCustomBodyMaxHeightKey.self] = newValue }
   }
 }
 

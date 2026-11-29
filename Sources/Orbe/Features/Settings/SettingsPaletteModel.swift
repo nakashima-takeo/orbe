@@ -203,7 +203,7 @@ import SwiftUI
     render.onSelectionChanged = { [weak self] _ in self?.previewSelectedRow() }
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
-    render.onTapSegment = { [weak self] i in self?.selectPreviewEvent(i) }
+    render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
     rebuild()
     render.place(1)  // スコープ行（index 0）でなく先頭の設定行（フォントサイズ）を初期選択にする
   }
@@ -212,6 +212,21 @@ import SwiftUI
   var isNotificationSoundMode: Bool {
     if case .notificationSound = mode { return true }
     return false
+  }
+
+  /// セグメントクリックのモード別ディスパッチ（通知音は試聴対象切替・起動コマンドはエージェント切替）。
+  private func tapSegment(_ index: Int) {
+    switch mode {
+    case .notificationSound:
+      selectPreviewEvent(index)
+    case .agentLaunchCommands:
+      guard let editor = agentLaunchCommandEditor, editor.tabs.indices.contains(index) else {
+        return
+      }
+      editor.selectTab(editor.tabs[index].command)
+    default:
+      break
+    }
   }
 
   /// first responder を現在のモードへ移す（focusToken を進め、SwiftUI が描画後に focus を確定する）。

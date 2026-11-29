@@ -70,7 +70,7 @@ import Observation
     self.drafts = initialBaselines
   }
 
-  /// 表示中タブの下書き文字列。編集すると保存時エラーと直前フィードバックをクリアする。
+  /// 表示中タブの下書き文字列。編集すると保存時エラーと直前フィードバックをクリアし chrome へ通知する。
   var currentDraft: String {
     get { drafts[activeAgent] ?? "" }
     set {
@@ -78,6 +78,7 @@ import Observation
       drafts[activeAgent] = newValue
       saveError = nil
       feedback = nil
+      onStateChanged()
     }
   }
 

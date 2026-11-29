@@ -17,7 +17,7 @@ struct CommandTextField: NSViewRepresentable {
 
   static let maxLines = 4
   static let metrics = MessageTextView.Metrics(
-    font: Theme.Typography.code, height: 22, lineHeight: 19, leading: 0, trailing: 0)
+    font: Theme.Typography.code, height: 20, lineHeight: 20, leading: 0, trailing: 0)
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 

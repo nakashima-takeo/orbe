@@ -35,9 +35,19 @@ extension SettingsPaletteModel {
     syncAgentLaunchCommandChrome()
   }
 
-  /// ヘッダ右端のスコープピルとフッターヒントを表示中タブの最新状態へ同期する。
+  /// ヘッダ右端のスコープピル・セグメントタブ・フッターヒントを表示中タブの最新状態へ同期する。
   func syncAgentLaunchCommandChrome() {
     guard case .agentLaunchCommands = mode, let editor = agentLaunchCommandEditor else { return }
+    render.segments = editor.tabs.map { tab in
+      let indicator: PaletteModel.SegmentIndicator =
+        switch editor.indicator(for: tab.command) {
+        case .none: .none
+        case .saved: .saved
+        case .dirty: .dirty
+        }
+      return PaletteModel.Segment(
+        label: tab.command, indicator: indicator, active: tab.command == editor.activeAgent)
+    }
     switch editor.scope {
     case .global:
       render.headerPills = [
