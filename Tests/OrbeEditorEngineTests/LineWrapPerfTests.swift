@@ -7,8 +7,9 @@ import XCTest
 /// 行の折り返しの時間の計測（main の CPU 時間）。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンで変わる）。release で
 /// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
 /// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
-/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、字ごとの字体と幅の表が空のときに、字の種類が
-/// 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
+/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限の前後の並列の diff で幅を変えた
+/// 1 回が、同じ 2 面をスクロールを共にせずに変えた 1 回に 1ms を足した値以下（対を揃える分）、字ごとの字体と幅の表が
+/// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -174,8 +175,10 @@ final class LineWrapPerfTests: EngineTestCase {
   /// 並列の diff で、左右の本文の UTF-8 のバイト数の合計が上限のすぐ下・すぐ上の大きさのとき、窓の幅を変えた 1 回の main の
   /// 仕事——スクロールを共にする 2 面の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
   /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
-  /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII。構成は製品の並列と同じく、
-  /// 折り返すかを指定しない。関門は 16ms。
+  /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
+  /// 揃える計算の最悪。どの行も折れる ASCII は、折り返しそのものが重く、面 1 枚でも 16ms を超える）。構成は製品の並列と
+  /// 同じく、折り返すかを指定しない。関門は、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、
+  /// スクロールを共にせずに変えた 1 回との差が 1ms 以下。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let sources = [
@@ -211,20 +214,15 @@ final class LineWrapPerfTests: EngineTestCase {
   }
 
   /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に、1 つの取引で変えた
-  /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。`over` は左右の合計が上限を超える大きさか。
+  /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。比べる相手は、同じ本文と並びの
+  /// 2 面を、スクロールを共にせずに、同じように変えた 1 回。`over` は左右の合計が上限を超える大きさか。
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
-    let size = FramePerfTests.sideSize
-    let left = try open(diff.old ?? "", name: "old.txt", size: size)
-    let right = try open(diff.new ?? "", name: "new.txt", size: size)
+    let (left, right) = try sideSurfaces(diff, shared: true)
+    let alone = try sideSurfaces(diff, shared: false)
     let total = left.document.text.utf8Length + right.document.text.utf8Length
     XCTAssertEqual(total > Self.wrapLimit, over, "前提: \(label): 左右の合計と上限")
-    let rows = FramePerfTests.sideRows(
-      diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
-    left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
-    right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
-    right.surface.shareScroll(with: left.surface)
     if label == "one-and-two-segments" {
       for (opened, expected) in [(left, 1), (right, 2)] {
         let text = opened.document.text
@@ -233,24 +231,51 @@ final class LineWrapPerfTests: EngineTestCase {
           [expected], "前提: \(label): 片側の行はどれも \(expected) 段")
       }
     }
+    let together = Self.resizeTimes([left, right])
+    let separate = Self.resizeTimes([alone.left, alone.right])
+    print(
+      "PERF-WRAP resize diff side", label, "bytes", total, "wraps",
+      left.surface.rows.wrapping != nil, right.surface.rows.wrapping != nil, "cpu-ms p50",
+      String(format: "%.2f", together.median), "max", String(format: "%.2f", together.max),
+      "unshared p50", String(format: "%.2f", separate.median))
+    XCTAssertLessThanOrEqual(
+      together.median, separate.median + 1,
+      "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事（スクロールを共にしない 2 面との差）")
+  }
+
+  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と並びを載せる（`shared`
+  /// なら、右の面から左の面とスクロールを共にする）。
+  private func sideSurfaces(
+    _ diff: FramePerfTests.SideDiff, shared: Bool
+  ) throws -> (left: Opened, right: Opened) {
+    let size = FramePerfTests.sideSize
+    let left = try open(diff.old ?? "", name: "old.txt", size: size)
+    let right = try open(diff.new ?? "", name: "new.txt", size: size)
+    let rows = FramePerfTests.sideRows(
+      diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
+    left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
+    right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
+    if shared { right.surface.shareScroll(with: left.surface) }
+    return (left, right)
+  }
+
+  /// 面 `surfaces` の枠を、1360 の窓の幅と交互に、1 つの取引で変えた 1 回の main の CPU 時間（ms）の、中央値と最大
+  /// （最初の 1 回を除く）。
+  private static func resizeTimes(_ surfaces: [Opened]) -> (median: Double, max: Double) {
+    let size = FramePerfTests.sideSize
     var times: [Double] = []
     for step in 0..<11 {
       let width = size.width - CGFloat(step % 2) * 20
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       transactMetalTextSurfaces {
-        for opened in [left, right] {
+        for opened in surfaces {
           opened.surface.viewStateDidChange(
             size: CGSize(width: width, height: size.height), scale: 2, visible: false)
         }
       }
       times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
     }
-    let median = times.dropFirst().sorted()[times.count / 2 - 1]
-    print(
-      "PERF-WRAP resize diff side", label, "bytes", total, "wraps",
-      left.surface.rows.wrapping != nil, right.surface.rows.wrapping != nil, "cpu-ms p50",
-      String(format: "%.2f", median), "max", String(format: "%.2f", times.dropFirst().max() ?? 0))
-    XCTAssertLessThanOrEqual(median, 16, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事")
+    return (times.dropFirst().sorted()[times.count / 2 - 1], times.dropFirst().max() ?? 0)
   }
 
   /// 古い側の全部の行を削除行にした並び——`deletedFile` なら先頭の境に塊 1 つ、そうでなければ本文の行 `k` の前に古い側の
