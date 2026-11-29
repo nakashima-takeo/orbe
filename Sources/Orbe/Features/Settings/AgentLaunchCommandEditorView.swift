@@ -106,6 +106,7 @@ struct AgentLaunchCommandEditorView: View {
             : .settingsAgentCmdPlaceholderWs),
         focusToken: palette.focusToken,
         activeTabKey: editor.activeAgent,
+        syncRevision: editor.syncRevision,
         onFocusChange: { editor.isFieldFocused = $0 },
         onCommit: { editor.confirm() },
         onTab: {

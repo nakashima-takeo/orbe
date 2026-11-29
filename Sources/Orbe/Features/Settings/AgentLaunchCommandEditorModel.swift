@@ -35,6 +35,9 @@ import Observation
   var feedback: Feedback?
   /// 入力欄が first responder を持っているか（枠のフォーカス表示用）。
   var isFieldFocused = false
+  /// モデル側から下書きを明示的に差し替えた世代（リセット・確定時の正規化など）。
+  /// IME 変換中でも変換中テキストを破棄して入力欄へ確実に反映させるために使う。
+  var syncRevision = 0
   /// 保存時の構文検証（本番は `AgentLaunchCommand.validateForSave`、テストで差し替え可能）。
   @ObservationIgnored var validator: (String) -> Result<String, AgentLaunchCommand.SyntaxError> =
     AgentLaunchCommand.validateForSave
@@ -187,6 +190,7 @@ import Observation
       onApply(SettingChange(key, normalized))
       baselines[activeAgent] = normalized
       drafts[activeAgent] = normalized
+      syncRevision &+= 1
       feedback = .saved
       onStateChanged()
     }
@@ -212,6 +216,7 @@ import Observation
     let nextBaseline = fallbackCommand(for: activeAgent)
     baselines[activeAgent] = nextBaseline
     drafts[activeAgent] = nextBaseline
+    syncRevision &+= 1
     onStateChanged()
   }
 

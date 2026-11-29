@@ -9,6 +9,7 @@ struct CommandTextField: NSViewRepresentable {
   let placeholder: String
   let focusToken: Int
   let activeTabKey: String
+  var syncRevision = 0
   let onFocusChange: (Bool) -> Void
   let onCommit: () -> Void
   let onTab: () -> Bool
@@ -47,9 +48,7 @@ struct CommandTextField: NSViewRepresentable {
       coordinator?.field.onEscape()
     }
     textView.setAccessibilityLabel(placeholder)
-    textView.replaceDiscardingUndo(with: text)
-    let end = (text as NSString).length
-    textView.setSelectedRange(NSRange(location: end, length: 0))
+    context.coordinator.syncFromModel(text, in: textView)
 
     let scroll = MessageScrollView()
     scroll.documentView = textView
@@ -70,22 +69,21 @@ struct CommandTextField: NSViewRepresentable {
     textView.placeholder = placeholder
 
     let switchedTab = coordinator.lastActiveTabKey != activeTabKey
-    if switchedTab {
+    let revised = coordinator.lastSyncRevision != syncRevision
+    let externalTextChanged = text != coordinator.lastSyncedText
+    if switchedTab || revised || externalTextChanged {
       coordinator.lastActiveTabKey = activeTabKey
-      if textView.hasMarkedText() { textView.confirmComposition() }
-      textView.replaceDiscardingUndo(with: text)
-      let end = (text as NSString).length
-      textView.setSelectedRange(NSRange(location: end, length: 0))
+      coordinator.lastSyncRevision = syncRevision
+      coordinator.syncFromModel(text, in: textView)
     } else if textView.string != text, !textView.hasMarkedText() {
-      textView.replaceDiscardingUndo(with: text)
-      let end = (text as NSString).length
-      textView.setSelectedRange(NSRange(location: end, length: 0))
+      coordinator.syncFromModel(text, in: textView)
     }
 
     if coordinator.lastFocusToken != focusToken {
       coordinator.lastFocusToken = focusToken
+      let moveCaretToEnd = switchedTab || revised
       DispatchQueue.main.async { [weak coordinator] in
-        coordinator?.focusTextView(moveCaretToEnd: switchedTab)
+        coordinator?.focusTextView(moveCaretToEnd: moveCaretToEnd)
       }
     }
   }
@@ -105,21 +103,41 @@ struct CommandTextField: NSViewRepresentable {
     weak var textView: MessageTextView?
     var lastFocusToken: Int
     var lastActiveTabKey: String
+    var lastSyncRevision: Int
+    var lastSyncedText: String
+    var isSyncing = false
     private let undo = UndoManager()
 
     init(_ field: CommandTextField) {
       self.field = field
       self.lastFocusToken = field.focusToken
       self.lastActiveTabKey = field.activeTabKey
+      self.lastSyncRevision = field.syncRevision
+      self.lastSyncedText = field.text
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
     func textDidChange(_ notification: Notification) {
-      guard let textView = notification.object as? NSTextView else { return }
+      guard !isSyncing, let textView = notification.object as? NSTextView else { return }
+      lastSyncedText = textView.string
       if field.text != textView.string {
         field.text = textView.string
       }
+    }
+
+    /// モデル側の文字列で入力欄を置き換える。同期中は `textDidChange` からの書き戻しを遮断し、
+    /// IME 変換中であっても変換中テキストを破棄して新タブ・リセット後の文字列へ確実に揃える。
+    func syncFromModel(_ text: String, in textView: MessageTextView) {
+      isSyncing = true
+      defer { isSyncing = false }
+      if textView.hasMarkedText() {
+        textView.confirmComposition()
+      }
+      textView.replaceDiscardingUndo(with: text)
+      let end = (text as NSString).length
+      textView.setSelectedRange(NSRange(location: end, length: 0))
+      lastSyncedText = text
     }
 
     func focusTextView(moveCaretToEnd: Bool) {
