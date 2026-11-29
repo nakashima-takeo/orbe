@@ -10,63 +10,23 @@ struct BrowserSpacePopover: View {
   let mode: Mode
   let session: BrowserSession
   let localization: LocalizationStore
-  let onRequestDeleteConfirm: ((UUID) -> Void)?
+  var onRequestDeleteConfirm: ((UUID) -> Void)?
   let onDismiss: () -> Void
-
-  @State private var draftName: String
-  @State private var draftIcon: BrowserSpaceIcon
-  @State private var draftProfileId: UUID?
-  @State private var nameFocusToken: Int
   @Environment(\.chromeFontResolver) private var fontResolver
 
   private var store: BrowserStore { session.store }
-  private static let selectableIcons = BrowserSpaceIcon.allCases.filter { $0 != .local }
-
-  init(
-    mode: Mode,
-    session: BrowserSession,
-    localization: LocalizationStore,
-    onRequestDeleteConfirm: ((UUID) -> Void)? = nil,
-    onDismiss: @escaping () -> Void
-  ) {
-    self.mode = mode
-    self.session = session
-    self.localization = localization
-    self.onRequestDeleteConfirm = onRequestDeleteConfirm
-    self.onDismiss = onDismiss
-    switch mode {
-    case .create:
-      _draftName = State(initialValue: "")
-      _draftIcon = State(initialValue: .globe)
-      _draftProfileId = State(
-        initialValue: session.store.activeSpace?.profileId ?? session.store.profiles.first?.id)
-      _nameFocusToken = State(initialValue: 1)
-    case .edit(let spaceId, let confirmingDelete):
-      if !confirmingDelete, let space = session.store.space(id: spaceId) {
-        _draftName = State(initialValue: space.name)
-        _draftIcon = State(initialValue: space.icon == .local ? .globe : space.icon)
-        _draftProfileId = State(initialValue: space.profileId)
-        _nameFocusToken = State(initialValue: 1)
-      } else {
-        _draftName = State(initialValue: "")
-        _draftIcon = State(initialValue: .globe)
-        _draftProfileId = State(initialValue: nil)
-        _nameFocusToken = State(initialValue: 0)
-      }
-    }
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.step) {
       switch mode {
       case .create:
-        formBody(editingSpace: nil)
+        formView(editingSpace: nil)
       case .edit(let spaceId, let confirmingDelete):
         if let space = store.space(id: spaceId), space.kind == .free {
           if confirmingDelete {
             deleteConfirmBody(space: space)
           } else {
-            formBody(editingSpace: space)
+            formView(editingSpace: space)
           }
         }
       }
@@ -74,15 +34,100 @@ struct BrowserSpacePopover: View {
     .padding(Theme.Space.beat)
   }
 
-  // MARK: - 作成／編集フォーム
+  private func formView(editingSpace: BrowserSpace?) -> some View {
+    BrowserSpaceFormBody(
+      editingSpace: editingSpace,
+      session: session,
+      localization: localization,
+      onRequestDeleteConfirm: editingSpace == nil ? nil : onRequestDeleteConfirm,
+      onDismiss: onDismiss
+    )
+    .id(editingSpace?.id)
+  }
 
-  private func formBody(editingSpace: BrowserSpace?) -> some View {
-    let resolvedProfileId = draftProfileId ?? defaultProfileId(for: editingSpace)
+  // MARK: - 削除確認画面
+
+  private func deleteConfirmBody(space: BrowserSpace) -> some View {
+    let tabCount = store.tabs(in: space.id).count
+    let messageKey: L10nKey =
+      tabCount == 1 ? .browserSpaceDeleteMessageOne : .browserSpaceDeleteMessageOther
+    return VStack(alignment: .leading, spacing: Theme.Space.step) {
+      Text(localization.string(.browserSpaceDeleteTitle))
+        .font(Font.theme.browserPopoverTitle)
+        .foregroundStyle(Color.theme.textPrimary)
+      fontResolver.text(
+        localization.format(messageKey, space.name, tabCount),
+        base: Theme.Typography.browserSidebarAction
+      )
+      .font(Font.theme.browserSidebarAction)
+      .foregroundStyle(Color.theme.textSecondary)
+      .fixedSize(horizontal: false, vertical: true)
+      HStack(spacing: Theme.Space.step) {
+        Spacer(minLength: 0)
+        BrowserPopoverActionButton(
+          title: localization.string(.browserActionCancel),
+          style: .secondary,
+          action: onDismiss)
+        BrowserPopoverActionButton(
+          title: localization.string(.browserActionDelete),
+          style: .danger,
+          action: {
+            if session.deleteFreeSpace(space.id) {
+              onDismiss()
+            }
+          })
+      }
+      .padding(.top, Theme.Space.tick)
+    }
+  }
+}
+
+/// 自由スペース作成・編集フォーム本体。親から `.id(editingSpace?.id)` で対象ごとに独立初期化する。
+private struct BrowserSpaceFormBody: View {
+  let editingSpace: BrowserSpace?
+  let session: BrowserSession
+  let localization: LocalizationStore
+  let onRequestDeleteConfirm: ((UUID) -> Void)?
+  let onDismiss: () -> Void
+
+  @State private var draftName: String
+  @State private var draftIcon: BrowserSpaceIcon
+  @State private var draftProfileId: UUID?
+
+  private var store: BrowserStore { session.store }
+  private static let selectableIcons = BrowserSpaceIcon.allCases.filter { $0 != .local }
+
+  init(
+    editingSpace: BrowserSpace?,
+    session: BrowserSession,
+    localization: LocalizationStore,
+    onRequestDeleteConfirm: ((UUID) -> Void)?,
+    onDismiss: @escaping () -> Void
+  ) {
+    self.editingSpace = editingSpace
+    self.session = session
+    self.localization = localization
+    self.onRequestDeleteConfirm = onRequestDeleteConfirm
+    self.onDismiss = onDismiss
+    if let editingSpace {
+      _draftName = State(initialValue: editingSpace.name)
+      _draftIcon = State(initialValue: editingSpace.icon == .local ? .globe : editingSpace.icon)
+      _draftProfileId = State(initialValue: editingSpace.profileId)
+    } else {
+      _draftName = State(initialValue: "")
+      _draftIcon = State(initialValue: .globe)
+      _draftProfileId = State(
+        initialValue: session.store.activeSpace?.profileId ?? session.store.profiles.first?.id)
+    }
+  }
+
+  var body: some View {
+    let resolvedProfileId = draftProfileId ?? defaultProfileId
     let canSave =
       !draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && resolvedProfileId != nil
 
-    return VStack(alignment: .leading, spacing: Theme.Space.step) {
+    VStack(alignment: .leading, spacing: Theme.Space.step) {
       Text(
         localization.string(
           editingSpace == nil ? .browserSpaceCreateTitle : .browserSpaceEditTitle)
@@ -94,14 +139,13 @@ struct BrowserSpacePopover: View {
         label: localization.string(.browserSpaceNameLabel),
         text: $draftName,
         placeholder: localization.string(.browserSpaceNamePlaceholder),
-        focusToken: nameFocusToken,
-        onCommit: { _ in save(editingSpace: editingSpace, profileId: resolvedProfileId) },
+        focusToken: 1,
+        onCommit: { _ in save(profileId: resolvedProfileId) },
         onCancel: onDismiss)
 
       iconPickerSection
       profilePickerSection(selectedId: resolvedProfileId)
-      formActionButtons(
-        editingSpace: editingSpace, canSave: canSave, profileId: resolvedProfileId)
+      formActionButtons(canSave: canSave, profileId: resolvedProfileId)
 
       if let editingSpace, let onRequestDeleteConfirm {
         Rectangle()
@@ -147,9 +191,7 @@ struct BrowserSpacePopover: View {
     }
   }
 
-  private func formActionButtons(
-    editingSpace: BrowserSpace?, canSave: Bool, profileId: UUID?
-  ) -> some View {
+  private func formActionButtons(canSave: Bool, profileId: UUID?) -> some View {
     HStack(spacing: Theme.Space.step) {
       Spacer(minLength: 0)
       BrowserPopoverActionButton(
@@ -161,48 +203,10 @@ struct BrowserSpacePopover: View {
           editingSpace == nil ? .browserActionCreate : .browserActionSave),
         style: .primary,
         isEnabled: canSave,
-        action: { _ = save(editingSpace: editingSpace, profileId: profileId) })
+        action: { _ = save(profileId: profileId) })
     }
     .padding(.top, 2)
   }
-
-  // MARK: - 削除確認画面
-
-  private func deleteConfirmBody(space: BrowserSpace) -> some View {
-    let tabCount = store.tabs(in: space.id).count
-    let messageKey: L10nKey =
-      tabCount == 1 ? .browserSpaceDeleteMessageOne : .browserSpaceDeleteMessageOther
-    return VStack(alignment: .leading, spacing: Theme.Space.step) {
-      Text(localization.string(.browserSpaceDeleteTitle))
-        .font(Font.theme.browserPopoverTitle)
-        .foregroundStyle(Color.theme.textPrimary)
-      fontResolver.text(
-        localization.format(messageKey, space.name, tabCount),
-        base: Theme.Typography.browserSidebarAction
-      )
-      .font(Font.theme.browserSidebarAction)
-      .foregroundStyle(Color.theme.textSecondary)
-      .fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: Theme.Space.step) {
-        Spacer(minLength: 0)
-        BrowserPopoverActionButton(
-          title: localization.string(.browserActionCancel),
-          style: .secondary,
-          action: onDismiss)
-        BrowserPopoverActionButton(
-          title: localization.string(.browserActionDelete),
-          style: .danger,
-          action: {
-            if session.deleteFreeSpace(space.id) {
-              onDismiss()
-            }
-          })
-      }
-      .padding(.top, Theme.Space.tick)
-    }
-  }
-
-  // MARK: - 補助
 
   private func iconOption(_ icon: BrowserSpaceIcon) -> some View {
     let selected = draftIcon == icon
@@ -228,11 +232,11 @@ struct BrowserSpacePopover: View {
     .onTapGesture { draftIcon = icon }
   }
 
-  private func defaultProfileId(for editingSpace: BrowserSpace?) -> UUID? {
+  private var defaultProfileId: UUID? {
     editingSpace?.profileId ?? store.activeSpace?.profileId ?? store.profiles.first?.id
   }
 
-  private func save(editingSpace: BrowserSpace?, profileId: UUID?) -> Bool {
+  private func save(profileId: UUID?) -> Bool {
     let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, let profileId else { return false }
     if let editingSpace {

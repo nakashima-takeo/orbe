@@ -62,7 +62,6 @@ struct BrowserPopoverOverlayRoot: View {
 
         if let state = model.state, let placement {
           popoverCard(for: state, placement: placement)
-            .id(state)
         }
       }
       .frame(width: proxy.size.width, height: proxy.size.height)
@@ -149,7 +148,6 @@ private struct BrowserMaxHeightLayout: Layout {
 struct BrowserPopoverProfileOptionRow: View {
   let profile: BrowserProfile
   let isSelected: Bool
-  var usePrimaryTextWhenUnselected = false
   let action: () -> Void
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -160,10 +158,7 @@ struct BrowserPopoverProfileOptionRow: View {
         .frame(width: Theme.Layout.browserSidebarDot, height: Theme.Layout.browserSidebarDot)
       fontResolver.text(profile.name, base: Theme.Typography.browserSidebarTab)
         .font(Font.theme.browserSidebarTab)
-        .foregroundStyle(
-          isSelected || usePrimaryTextWhenUnselected
-            ? Color.theme.textPrimary : Color.theme.textSecondary
-        )
+        .foregroundStyle(isSelected ? Color.theme.textPrimary : Color.theme.textSecondary)
         .lineLimit(1)
         .truncationMode(.tail)
       if !profile.mcpAllowed {

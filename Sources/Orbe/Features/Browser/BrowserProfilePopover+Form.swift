@@ -183,7 +183,6 @@ struct BrowserProfileDeleteSection: View {
         BrowserPopoverProfileOptionRow(
           profile: candidate,
           isSelected: candidate.id == selectedId,
-          usePrimaryTextWhenUnselected: true,
           action: { reassignProfileId = candidate.id })
       }
     }

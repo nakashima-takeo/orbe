@@ -15,8 +15,7 @@ final class BrowserSidebarActions {
 }
 
 /// Arc 式の 256px 左サイドバー骨格。
-/// ヘッダ（スペース名＋プロファイルピル）・最上部スロット（自由: Favorites 4 列 / ローカル: 将来 LIVE 枠）・
-/// スクロール領域（`PINNED` → `TODAY` → `+ 新しいタブ`）・下端スペース切替バーで構成する。
+/// ヘッダ（スペース名＋プロファイルピル）・スクロール領域（最上部スロット → `PINNED` → `TODAY` → `+ 新しいタブ`）・下端スペース切替バーで構成する。
 struct BrowserSidebarRoot: View {
   let store: BrowserStore
   let localization: LocalizationStore
