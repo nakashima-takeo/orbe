@@ -99,6 +99,36 @@ struct BrowserPendingStoreRemoval: Equatable, Sendable {
   let queuedAt: Date
 }
 
+/// 表示倍率の定義済み段階と計算（プロファイル×ホスト単位で永続化）。
+enum BrowserZoom {
+  static let steps: [Int] = [50, 67, 75, 85, 90, 100, 110, 125, 150, 175, 200]
+  static let defaultPercent = 100
+  static let minPercent = 50
+  static let maxPercent = 200
+
+  static func clamp(_ percent: Int) -> Int {
+    min(maxPercent, max(minPercent, percent))
+  }
+
+  static func stepIn(from current: Int) -> Int {
+    steps.first { $0 > current } ?? maxPercent
+  }
+
+  static func stepOut(from current: Int) -> Int {
+    steps.last { $0 < current } ?? minPercent
+  }
+
+  static func pageZoom(for percent: Int) -> Double {
+    Double(clamp(percent)) / 100.0
+  }
+}
+
+/// プロファイル×正規化ホスト（ポート付き）の表示倍率キー。
+struct BrowserSiteZoomKey: Hashable, Sendable {
+  let profileId: UUID
+  let host: String
+}
+
 /// `BrowserStore` の単一書き込み経路の結果 3 態。
 enum BrowserStoreCommitResult<T> {
   case persisted(T)
@@ -158,6 +188,7 @@ struct BrowserMemory: Equatable {
   var activeSpaceSelection: BrowserActiveSpaceSelection
   var sheetRatioBps: Int
   var pendingStoreRemovals: [BrowserPendingStoreRemoval]
+  var siteZooms: [BrowserSiteZoomKey: Int] = [:]
 
   private static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
     DefaultFreeSpaceSpec(icon: .person, key: .browserDefaultSpacePersonal, profile: .personal),
@@ -198,7 +229,8 @@ struct BrowserMemory: Equatable {
       closedTabs: [],
       activeSpaceSelection: .local,
       sheetRatioBps: BrowserPersistence.defaultSheetRatioBps,
-      pendingStoreRemovals: [])
+      pendingStoreRemovals: [],
+      siteZooms: [:])
     return DefaultSeed(memory: memory, seededFreeSpaces: seededFreeSpaces)
   }
 }

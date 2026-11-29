@@ -17,6 +17,7 @@ import Observation
   private(set) var activeSpaceSelection: BrowserActiveSpaceSelection
   private(set) var sheetRatioBps: Int
   private(set) var pendingStoreRemovals: [BrowserPendingStoreRemoval]
+  private(set) var siteZooms: [BrowserSiteZoomKey: Int]
   /// 現在のアクティブ workspace ID（ランタイム同期値。永続化しない）。
   private(set) var currentWorkspaceId: UUID?
   /// 現在のアクティブ workspace 表示名（ランタイム同期値。永続化しない）。
@@ -57,6 +58,7 @@ import Observation
     activeSpaceSelection = initial.activeSpaceSelection
     sheetRatioBps = initial.sheetRatioBps
     pendingStoreRemovals = initial.pendingStoreRemovals
+    siteZooms = initial.siteZooms
     nextInMemoryClosedTabId = (initial.closedTabs.map(\.id).max() ?? 0) + 1
   }
 
@@ -92,7 +94,8 @@ import Observation
       closedTabs: closedTabs,
       activeSpaceSelection: activeSpaceSelection,
       sheetRatioBps: sheetRatioBps,
-      pendingStoreRemovals: pendingStoreRemovals)
+      pendingStoreRemovals: pendingStoreRemovals,
+      siteZooms: siteZooms)
   }
 
   // MARK: - 導出クエリ
@@ -259,6 +262,7 @@ import Observation
     if next.pendingStoreRemovals != pendingStoreRemovals {
       pendingStoreRemovals = next.pendingStoreRemovals
     }
+    if next.siteZooms != siteZooms { siteZooms = next.siteZooms }
     if let maxClosed = closedTabs.map(\.id).max(), maxClosed >= nextInMemoryClosedTabId {
       nextInMemoryClosedTabId = maxClosed + 1
     }

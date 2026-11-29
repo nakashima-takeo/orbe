@@ -1,5 +1,12 @@
 import Foundation
 
+/// ツールバー URL 欄・新タブ入力欄からの入力解決結果。
+enum BrowserInputResolution: Equatable, Sendable {
+  case navigate(URL)
+  case search(URL, query: String)
+  case rejected
+}
+
 /// ツールバーの URL 欄に表示する分解済み URL。ホスト部とパス部を 2 トーンで描き分ける。
 struct BrowserDisplayURL: Equatable {
   let host: String
@@ -77,6 +84,122 @@ enum BrowserURLInput {
   }
 
   private static let hexDigits: [Character] = Array("0123456789ABCDEF")
+
+  /// 利用者が入力した文字列を HTTP(S) URL 遷移・Google 検索・拒否のいずれかへ解決する。
+  /// 非 HTTP(S) の明示スキームや危険・予約スキーム接頭辞は検索へ流さず `.rejected` として遮断する。
+  static func resolveInput(_ raw: String) -> BrowserInputResolution {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return .rejected }
+
+    if let schemePrefix = explicitAuthorityScheme(in: trimmed) {
+      guard schemePrefix == "http" || schemePrefix == "https",
+        trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+        let url = validatedHTTPURL(from: trimmed)
+      else { return .rejected }
+      return .navigate(url)
+    }
+
+    let lower = trimmed.lowercased()
+    if blockedColonSchemePrefixes.contains(where: { lower.hasPrefix($0) }) {
+      return .rejected
+    }
+    let hasWhitespace = trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
+    if !hasWhitespace && hasNonHTTPColonScheme(trimmed) {
+      return .rejected
+    }
+    if !hasWhitespace, let url = resolve(trimmed) {
+      return .navigate(url)
+    }
+    guard let search = searchURL(for: trimmed) else { return .rejected }
+    return .search(search, query: trimmed)
+  }
+
+  /// Google 検索 URL を組み立てる。クエリ値内の `+` / `&` / `=` / `#` 等も安全にパーセントエンコードする。
+  static func searchURL(for query: String) -> URL? {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty,
+      let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: searchQueryValueAllowed)
+    else { return nil }
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = "www.google.com"
+    components.path = "/search"
+    components.percentEncodedQuery = "q=\(encoded)"
+    return components.url
+  }
+
+  /// コピー用に追跡パラメータのみを除去した URL を返す。除去対象が 0 件なら元 URL を無変更で返す。
+  static func cleanURLForCopy(_ url: URL) -> URL {
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      let rawQuery = components.percentEncodedQuery, !rawQuery.isEmpty
+    else { return url }
+    let segments = rawQuery.split(separator: "&", omittingEmptySubsequences: false)
+    var kept: [Substring] = []
+    var removedAny = false
+    for segment in segments {
+      let rawName = segment.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)[0]
+      let decodedName = (String(rawName).removingPercentEncoding ?? String(rawName)).lowercased()
+      if isTrackingQueryParameter(decodedName) {
+        removedAny = true
+      } else {
+        kept.append(segment)
+      }
+    }
+    guard removedAny else { return url }
+    components.percentEncodedQuery = kept.isEmpty ? nil : kept.joined(separator: "&")
+    return components.url ?? url
+  }
+
+  /// 表示・表示倍率保存用のポート付き正規化ホストキー（HTTP(S) のみ）。
+  /// 既定ポート（http=80, https=443）は省略し、IPv6 リテラルは角括弧付きへ正規化する。
+  static func siteHostKey(for url: URL?) -> String? {
+    guard let url, isValidHTTPNavigationURL(url),
+      let scheme = url.scheme?.lowercased(),
+      let host = url.host, !host.isEmpty
+    else { return nil }
+    let lowerHost = host.lowercased()
+    let formattedHost =
+      lowerHost.contains(":") && !lowerHost.hasPrefix("[") ? "[\(lowerHost)]" : lowerHost
+    let defaultPort = scheme == "https" ? 443 : 80
+    if let port = url.port, port > 0, port != defaultPort {
+      return "\(formattedHost):\(port)"
+    }
+    return formattedHost
+  }
+
+  private static let blockedColonSchemePrefixes: [String] = [
+    "javascript:", "data:", "file:", "vbscript:", "blob:", "about:",
+    "mailto:", "tel:", "view-source:", "chrome:", "safari:", "webkit:",
+  ]
+
+  private static let trackingQueryPrefixes: [String] = [
+    "utm_", "mc_", "hsa_", "oly_", "pk_", "mtm_",
+  ]
+
+  private static let trackingQueryNames: Set<String> = [
+    "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid",
+    "twclid", "ttclid", "li_fat_id", "yclid", "igshid", "igsh",
+    "si", "spm", "ref_src", "ref_url", "_hsenc", "_hsmi",
+    "mkt_tok", "vero_id", "wickedid", "s_cid",
+  ]
+
+  private static let searchQueryValueAllowed: CharacterSet = {
+    var allowed = CharacterSet.urlQueryAllowed
+    allowed.remove(charactersIn: "+&=#%")
+    return allowed
+  }()
+
+  private static func isTrackingQueryParameter(_ lowerName: String) -> Bool {
+    if trackingQueryNames.contains(lowerName) { return true }
+    return trackingQueryPrefixes.contains { lowerName.hasPrefix($0) }
+  }
+
+  private static func explicitAuthorityScheme(in input: String) -> String? {
+    guard let range = input.range(of: "://") else { return nil }
+    let prefix = input[..<range.lowerBound]
+    guard isSchemeSyntax(prefix) else { return nil }
+    return prefix.lowercased()
+  }
 
   /// 利用者が入力した文字列を HTTP(S) URL へ正規化する。
   /// 非 HTTP(S) スキームや空白を含む語句など URL にならない文字列は `nil` を返す。

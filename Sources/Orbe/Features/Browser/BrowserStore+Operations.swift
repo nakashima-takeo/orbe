@@ -60,6 +60,7 @@ extension BrowserStore {
         draft.spaces[i].profileId = fallbackProfileId
       }
       draft.closedTabs.removeAll { reassignedSpaceIds.contains($0.originalSpaceId) }
+      draft.siteZooms = draft.siteZooms.filter { $0.key.profileId != id }
       draft.profiles.removeAll { $0.id == id }
       for i in draft.profiles.indices where draft.profiles[i].position != i {
         draft.profiles[i].position = i
@@ -262,6 +263,38 @@ extension BrowserStore {
       try db?.updateSheetRatioBps(bps)
       draft.sheetRatioBps = bps
       return normalized
+    }
+  }
+
+  // MARK: - Site zooms
+
+  func siteZoomPercent(profileId: UUID, host: String) -> Int {
+    siteZooms[BrowserSiteZoomKey(profileId: profileId, host: host)] ?? BrowserZoom.defaultPercent
+  }
+
+  /// プロファイル×ホスト別の表示倍率を永続化する。既定 100% へ戻したときは疎表現として行を削除する。
+  func setSiteZoom(
+    profileId: UUID, host: String, zoomPercent: Int, now: Date = Date()
+  ) -> BrowserStoreCommitResult<Int> {
+    let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedHost.isEmpty, profiles.contains(where: { $0.id == profileId }) else {
+      return .failed
+    }
+    let clamped = BrowserZoom.clamp(zoomPercent)
+    let key = BrowserSiteZoomKey(profileId: profileId, host: trimmedHost)
+    let current = siteZooms[key] ?? BrowserZoom.defaultPercent
+    guard clamped != current else { return noopResult(clamped) }
+    return commit { db, draft in
+      if clamped == BrowserZoom.defaultPercent {
+        try db?.deleteSiteZoom(profileId: profileId, host: trimmedHost)
+        draft.siteZooms.removeValue(forKey: key)
+      } else {
+        try db?.upsertSiteZoom(
+          profileId: profileId, host: trimmedHost, zoomPercent: clamped,
+          updatedAt: BrowserPersistence.storedInstant(now))
+        draft.siteZooms[key] = clamped
+      }
+      return clamped
     }
   }
 }
