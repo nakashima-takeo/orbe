@@ -129,7 +129,7 @@ extension PrCommentPicture {
     let baseline = PrCommentStyle.baseline(top: area.minY, height: area.height, font: small)
     let gap = Size.editorPrThreadMetaGap
     let language = canvas.state.language
-    let when = ElapsedText.ago(comment.createdAt, now: Date(), language: language)
+    let when = PrCommentStyle.ago(comment.createdAt, language)
     let badge = Fonts.editorPrThreadBadge
     // 未送信の札の文言と幅を引くのは、未送信のコメントだけ。
     let pending = comment.isPending ? L10n.string(.editorPrThreadPending, language) : nil

@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の組みと幅の覚え。
+/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の組みと幅の覚え・相対時刻の文の覚え。
 @MainActor
 enum PrCommentStyle {
   static let field = ZoneTextField.Style(
@@ -76,6 +76,23 @@ enum PrCommentStyle {
   }
 
   private static var widths = RecentMemo<TextKey, CGFloat>(limit: 1024)
+
+  /// 時刻 `date` の、今から見た相対時刻の文（「12分前」）。経った分の数と言語ごとに、最近使ったものを覚える——描き直しの
+  /// たびに文を組み立てない。
+  static func ago(_ date: Date, _ language: Language) -> String {
+    let now = Date()
+    let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+    return agos.value(for: AgoKey(minutes: minutes, language: language)) {
+      ElapsedText.ago(date, now: now, language: language)
+    }
+  }
+
+  private struct AgoKey: Hashable {
+    let minutes: Int
+    let language: Language
+  }
+
+  private static var agos = RecentMemo<AgoKey, String>(limit: 256)
 
   /// 高さ `height` の行の中で、字を縦の中央に置く基線（CSS の行の半分の余白と同じ）。
   nonisolated static func baseline(top: CGFloat, height: CGFloat, font: NSFont) -> CGFloat {

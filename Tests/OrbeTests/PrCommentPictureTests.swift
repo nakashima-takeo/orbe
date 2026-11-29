@@ -183,6 +183,22 @@ final class PrCommentPictureTests: OrbeTestCase {
     XCTAssertEqual(wider.body, 0, "前提: いちばん狭い幅では、本文は出ない（消える所を通っている）")
   }
 
+  /// コメントの相対時刻の文は、覚えを通しても、経った長さから組み立てた文と同じ——分・時間・日の境の前後でも、言語を
+  /// 替えても。壊れると、コメントの時刻が、別の長さや別の言語の文で出る。
+  func testARememberedRelativeTimeMatchesTheElapsedText() {
+    let day: TimeInterval = 24 * 60 * 60
+    for language in [Language.ja, .en] {
+      for elapsed: TimeInterval in [10, 59, 61, 3540, 3599, 3601, day - 1, day + 1, 3 * day + 5] {
+        let date = Date(timeIntervalSinceNow: -elapsed)
+        for _ in 0..<2 {
+          XCTAssertEqual(
+            PrCommentStyle.ago(date, language),
+            ElapsedText.ago(date, now: Date(), language: language), "\(language)・\(elapsed) 秒前")
+        }
+      }
+    }
+  }
+
   /// 絵 `picture` の字の行の文。
   private func labels(of picture: ZonePicture) -> [String] {
     picture.layers.flatMap { $0.layer.elements }.compactMap { element in
