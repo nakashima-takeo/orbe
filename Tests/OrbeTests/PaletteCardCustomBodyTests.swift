@@ -17,6 +17,8 @@ final class PaletteCardCustomBodyTests: PaletteCardWindowTestCase {
   private let kTab: UInt16 = 48
   private let kEsc: UInt16 = 53
   private let kLeft: UInt16 = 123
+  private let kDown: UInt16 = 125
+  private let kUp: UInt16 = 126
 
   private func makeSettingsPalette(
     global: SettingsLayer = SettingsLayer()
@@ -156,17 +158,72 @@ final class PaletteCardCustomBodyTests: PaletteCardWindowTestCase {
     XCTAssertTrue(applied.isEmpty, "改行を含む貼り付け後は確定を拒否する")
   }
 
-  /// `CommandTextField` は長いコマンドで最大 4 行まで伸長し、4 行を超えてもそれ以上伸びない。
+  /// `customBody` 表示中の `↑` / `↓` はカード器のリスト移動へ吸われず、折り返し入力欄の行間移動として届く。
+  func testCustomBodyPassesUpAndDownArrowsToWrappedTextView() throws {
+    let (settings, window) = makeSettingsPalette()
+    var upCalls = 0
+    var downCalls = 0
+    let origUp = settings.render.onUp
+    let origDown = settings.render.onDown
+    settings.render.onUp = {
+      upCalls += 1
+      origUp()
+    }
+    settings.render.onDown = {
+      downCalls += 1
+      origDown()
+    }
+
+    let (editor, textView) = try openAgentLaunchCommands(settings, in: window)
+    editor.currentDraft = Array(repeating: "very-long-option", count: 14).joined(separator: " ")
+    flush(window)
+
+    let endLoc = textView.selectedRange().location
+    XCTAssertGreaterThan(endLoc, 100, "前提: 折り返しが発生する長さで末尾にキャレットがある")
+
+    send(kUp, "\u{F700}", to: window)
+    let afterUp = textView.selectedRange().location
+    XCTAssertLessThan(afterUp, endLoc, "↑ が入力欄へ素通しされ上の折り返し行へ移動する")
+    XCTAssertEqual(upCalls, 0, "customBody 表示中はカード器の onUp を発火しない")
+
+    send(kDown, "\u{F701}", to: window)
+    let afterDown = textView.selectedRange().location
+    XCTAssertGreaterThan(afterDown, afterUp, "↓ が入力欄へ素通しされ下の折り返し行へ戻る")
+    XCTAssertEqual(downCalls, 0, "customBody 表示中はカード器の onDown を発火しない")
+  }
+
+  /// `CommandTextField` はコマンド文字列を変質させる自動引用符・ダッシュ・スペル・補完・Writing Tools を全て無効にする。
+  func testCommandTextFieldDisablesAutomaticTextInterventions() throws {
+    let (settings, window) = makeSettingsPalette()
+    let (_, textView) = try openAgentLaunchCommands(settings, in: window)
+
+    XCTAssertFalse(textView.isAutomaticQuoteSubstitutionEnabled)
+    XCTAssertFalse(textView.isAutomaticDashSubstitutionEnabled)
+    XCTAssertFalse(textView.isAutomaticTextReplacementEnabled)
+    XCTAssertFalse(textView.smartInsertDeleteEnabled)
+    XCTAssertFalse(textView.isAutomaticSpellingCorrectionEnabled)
+    XCTAssertFalse(textView.isGrammarCheckingEnabled)
+    XCTAssertFalse(textView.isAutomaticTextCompletionEnabled)
+    XCTAssertEqual(textView.inlinePredictionType, .no)
+    XCTAssertEqual(textView.mathExpressionCompletionType, .no)
+    XCTAssertEqual(textView.writingToolsBehavior, .none)
+  }
+
+  /// `CommandTextField` は実 SwiftUI レイアウト（`sizeThatFits`）経由で最大 4 行（80pt）まで伸長し、
+  /// 4 行を超えてもそれ以上伸びない。
   func testCommandTextFieldHeightCapsAtFourLines() throws {
     let (settings, window) = makeSettingsPalette()
     let (editor, textView) = try openAgentLaunchCommands(settings, in: window)
+    let scroll = try XCTUnwrap(textView.enclosingScrollView)
 
-    let oneLine = textView.fittingHeight(width: 200, maxLines: CommandTextField.maxLines)
-    editor.currentDraft = Array(repeating: "very-long-option", count: 20).joined(separator: " ")
+    XCTAssertEqual(scroll.frame.height, 20, accuracy: 0.5, "1 行時は実レイアウト高 20pt")
+
+    editor.currentDraft = Array(repeating: "very-long-option", count: 30).joined(separator: " ")
     flush(window)
-    let capped = textView.fittingHeight(width: 200, maxLines: CommandTextField.maxLines)
+    XCTAssertEqual(scroll.frame.height, 80, accuracy: 0.5, "4 行（80pt）で上限に達する")
 
-    XCTAssertEqual(oneLine, 20, accuracy: 0.5, "1 行時は 20pt")
-    XCTAssertEqual(capped, 80, accuracy: 0.5, "4 行（80pt）で上限に達する")
+    editor.currentDraft = Array(repeating: "very-long-option", count: 80).joined(separator: " ")
+    flush(window)
+    XCTAssertEqual(scroll.frame.height, 80, accuracy: 0.5, "さらに長くしても 80pt を超えない")
   }
 }

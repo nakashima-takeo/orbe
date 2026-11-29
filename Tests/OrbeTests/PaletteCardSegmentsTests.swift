@@ -14,9 +14,6 @@ import XCTest
 /// 壊れるのは描画パスだけ。**実 `NSWindow` に本物の `PaletteCard` を載せ、実キーで戻る**ここだけが掴む。
 @MainActor
 final class PaletteCardSegmentsTests: PaletteCardWindowTestCase {
-  /// 設定パレット root での通知音行（worktree の作成場所の次）。
-  private let soundRow = 13
-
   private func model() -> SettingsPaletteModel {
     SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: ["claude"],
@@ -26,9 +23,9 @@ final class PaletteCardSegmentsTests: PaletteCardWindowTestCase {
   /// 通知音サブパレットまで潜り、リスト直上のセグメントを**実際に描かせた**窓を返す。
   /// 描かせるところまでやらないと `ForEach` の子が生成されず、欠陥のあるコードでも落ちない
   /// ＝テストが何も守らなくなる。
-  private func drillIntoSound(_ p: SettingsPaletteModel) -> NSWindow {
+  private func drillIntoSound(_ p: SettingsPaletteModel) throws -> NSWindow {
     let window = mount(p.render)
-    p.render.selected = soundRow
+    p.render.selected = try XCTUnwrap(p.rootRowIndex(for: .notificationSound))
     p.render.onActivate()
     flush(window)
     XCTAssertEqual(
@@ -37,9 +34,9 @@ final class PaletteCardSegmentsTests: PaletteCardWindowTestCase {
   }
 
   /// ↓↓ で試聴してから ↵ で確定して戻る（ユーザー報告の手順そのもの）。
-  func testActivateAfterPreviewingDoesNotCrash() {
+  func testActivateAfterPreviewingDoesNotCrash() throws {
     let p = model()
-    let window = drillIntoSound(p)
+    let window = try drillIntoSound(p)
 
     let startRow = p.render.selected
     send(125, "\u{F701}", to: window)  // ↓
