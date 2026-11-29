@@ -1,0 +1,136 @@
+import AppKit
+import SwiftUI
+
+/// 1 行コマンド編集用の自動折り返し入力欄（`MessageTextView` ベース）。
+/// 最大 4 行まで伸長し、それを超えると内部スクロールへ移る。`allowsNewlines = false`・自動置換無効で、
+/// `focusToken` と `activeTabKey` を監視してフォーカス維持とタブ切替時のキャレット末尾配置を担う。
+struct CommandTextField: NSViewRepresentable {
+  @Binding var text: String
+  let placeholder: String
+  let focusToken: Int
+  let activeTabKey: String
+  let onFocusChange: (Bool) -> Void
+  let onCommit: () -> Void
+  let onTab: () -> Bool
+  let onBacktab: () -> Bool
+  let onEscape: () -> Void
+
+  static let maxLines = 4
+  static let metrics = MessageTextView.Metrics(
+    font: Theme.Typography.code, height: 22, lineHeight: 19, leading: 0, trailing: 0)
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeNSView(context: Context) -> NSScrollView {
+    let textView = MessageTextView(metrics: Self.metrics)
+    context.coordinator.textView = textView
+    textView.delegate = context.coordinator
+    textView.allowsNewlines = false
+    textView.placeholderColor = Theme.Color.textMuted
+    textView.placeholder = placeholder
+    textView.onFocus = { [weak coordinator = context.coordinator] focused in
+      coordinator?.field.onFocusChange(focused)
+    }
+    textView.onWindow = { [weak coordinator = context.coordinator] in
+      coordinator?.focusTextView(moveCaretToEnd: true)
+    }
+    textView.onCommit = { [weak coordinator = context.coordinator] in
+      coordinator?.field.onCommit()
+    }
+    textView.onTab = { [weak coordinator = context.coordinator] in
+      coordinator?.field.onTab() ?? false
+    }
+    textView.onBacktab = { [weak coordinator = context.coordinator] in
+      coordinator?.field.onBacktab() ?? false
+    }
+    textView.onEscape = { [weak coordinator = context.coordinator] in
+      coordinator?.field.onEscape()
+    }
+    textView.setAccessibilityLabel(placeholder)
+    textView.replaceDiscardingUndo(with: text)
+    let end = (text as NSString).length
+    textView.setSelectedRange(NSRange(location: end, length: 0))
+
+    let scroll = MessageScrollView()
+    scroll.documentView = textView
+    scroll.drawsBackground = false
+    scroll.borderType = .noBorder
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.scrollerStyle = .overlay
+    scroll.hasHorizontalScroller = false
+    textView.autoresizingMask = [.width]
+    return scroll
+  }
+
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    let coordinator = context.coordinator
+    coordinator.field = self
+    guard let textView = scroll.documentView as? MessageTextView else { return }
+    textView.placeholder = placeholder
+
+    let switchedTab = coordinator.lastActiveTabKey != activeTabKey
+    if switchedTab {
+      coordinator.lastActiveTabKey = activeTabKey
+      if textView.hasMarkedText() { textView.confirmComposition() }
+      textView.replaceDiscardingUndo(with: text)
+      let end = (text as NSString).length
+      textView.setSelectedRange(NSRange(location: end, length: 0))
+    } else if textView.string != text, !textView.hasMarkedText() {
+      textView.replaceDiscardingUndo(with: text)
+      let end = (text as NSString).length
+      textView.setSelectedRange(NSRange(location: end, length: 0))
+    }
+
+    if coordinator.lastFocusToken != focusToken {
+      coordinator.lastFocusToken = focusToken
+      DispatchQueue.main.async { [weak coordinator] in
+        coordinator?.focusTextView(moveCaretToEnd: switchedTab)
+      }
+    }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context)
+    -> CGSize?
+  {
+    let width = proposal.width ?? scroll.frame.width
+    guard let textView = scroll.documentView as? MessageTextView else { return nil }
+    return CGSize(
+      width: width, height: textView.fittingHeight(width: width, maxLines: Self.maxLines))
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var field: CommandTextField
+    weak var textView: MessageTextView?
+    var lastFocusToken: Int
+    var lastActiveTabKey: String
+    private let undo = UndoManager()
+
+    init(_ field: CommandTextField) {
+      self.field = field
+      self.lastFocusToken = field.focusToken
+      self.lastActiveTabKey = field.activeTabKey
+    }
+
+    func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+    func textDidChange(_ notification: Notification) {
+      guard let textView = notification.object as? NSTextView else { return }
+      if field.text != textView.string {
+        field.text = textView.string
+      }
+    }
+
+    func focusTextView(moveCaretToEnd: Bool) {
+      guard let textView, let window = textView.window else { return }
+      if window.firstResponder !== textView {
+        window.makeFirstResponder(textView)
+      }
+      if moveCaretToEnd {
+        let end = (textView.string as NSString).length
+        textView.setSelectedRange(NSRange(location: end, length: 0))
+      }
+    }
+  }
+}

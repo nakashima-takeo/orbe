@@ -25,43 +25,56 @@ extension SettingsPaletteModel {
       ]
       return
     }
-    render.rows = visibleRootRows.map { row in
-      switch row {
-      case .scope:
-        return PaletteModel.RowItem(
-          label: localization.string(.settingsScopeWord) + "  " + values.scopeLabel(localization),
-          chevron: false)
-      case .setting(let d):
-        let inherited = values.scope == .workspace && !values.isOverriddenByWorkspace(d.id)
-        // workspace スコープ: 未上書きは「（継承）」＋淡色。global スコープ: WS が上書き中の行は
-        // 画面に効いている値を注記する（淡色にはしない——ここでの ↵ の着地点は global 値のまま）。
-        let note =
-          inherited
-          ? localization.string(.settingsInheritedNote)
-          : values.workspaceOverrideNote(d, localization)
-        return PaletteModel.RowItem(
-          label: localization.string(d.labelKey) + "  " + rootValueDisplay(d), chevron: d.isDrillIn,
-          inherited: inherited, detail: note)
-      case .language:
-        return PaletteModel.RowItem(
-          label: localization.string(.settingsLanguageLabel) + "  "
-            + localization.language.displayName,
-          chevron: true)
-      case .update:
-        return PaletteModel.RowItem(
-          label: localization.string(.settingsUpdateLabel) + "  v"
-            + (update?.currentVersion ?? ""),
-          chevron: true)
-      case .cmdTapPermission:
-        // 権限状態は設定値ではない（読み取り表示のみ）。未許可のときは補足に再起動の注記を出す。
-        let granted = cmdTapPermissionGranted?() == true
-        return PaletteModel.RowItem(
-          label: localization.string(.settingsGlobalCmdTapLabel) + "  "
-            + localization.string(
-              granted ? .settingsGlobalCmdTapGranted : .settingsGlobalCmdTapDenied),
-          chevron: false,
-          detail: granted ? nil : localization.string(.settingsGlobalCmdTapRestartNote))
-      }
+    render.rows = visibleRootRows.map(makeRootRowItem)
+  }
+
+  private func makeRootRowItem(_ row: RootRow) -> PaletteModel.RowItem {
+    switch row {
+    case .scope:
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsScopeWord) + "  " + values.scopeLabel(localization),
+        chevron: false)
+    case .setting(let d):
+      let inherited = values.scope == .workspace && !values.isOverriddenByWorkspace(d.id)
+      // workspace スコープ: 未上書きは「（継承）」＋淡色。global スコープ: WS が上書き中の行は
+      // 画面に効いている値を注記する（淡色にはしない——ここでの ↵ の着地点は global 値のまま）。
+      let note =
+        inherited
+        ? localization.string(.settingsInheritedNote)
+        : values.workspaceOverrideNote(d, localization)
+      return PaletteModel.RowItem(
+        label: localization.string(d.labelKey) + "  " + rootValueDisplay(d), chevron: d.isDrillIn,
+        inherited: inherited, detail: note)
+    case .agentLaunchCommands:
+      let inherited =
+        values.scope == .workspace && values.workspaceOverriddenAgentLaunchCommands.isEmpty
+      let note =
+        inherited
+        ? localization.string(.settingsInheritedNote)
+        : values.agentLaunchCommandsWorkspaceOverrideNote(localization)
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsAgentCmds) + "  "
+          + values.agentLaunchCommandsSummary(localization),
+        chevron: true, inherited: inherited, detail: note)
+    case .language:
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsLanguageLabel) + "  "
+          + localization.language.displayName,
+        chevron: true)
+    case .update:
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsUpdateLabel) + "  v"
+          + (update?.currentVersion ?? ""),
+        chevron: true)
+    case .cmdTapPermission:
+      // 権限状態は設定値ではない（読み取り表示のみ）。未許可のときは補足に再起動の注記を出す。
+      let granted = cmdTapPermissionGranted?() == true
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsGlobalCmdTapLabel) + "  "
+          + localization.string(
+            granted ? .settingsGlobalCmdTapGranted : .settingsGlobalCmdTapDenied),
+        chevron: false,
+        detail: granted ? nil : localization.string(.settingsGlobalCmdTapRestartNote))
     }
   }
 
@@ -70,6 +83,7 @@ extension SettingsPaletteModel {
     switch row {
     case .scope: return localization.string(.settingsScopeWord)
     case .setting(let d): return localization.string(d.labelKey)
+    case .agentLaunchCommands: return localization.string(.settingsAgentCmds)
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
     case .cmdTapPermission: return localization.string(.settingsGlobalCmdTapLabel)

@@ -74,7 +74,8 @@ final class AgentIconTests: OrbeTestCase {
     var applied: (SettingChange, SettingsScope)?
     p.onApply = { applied = ($0, $1) }
 
-    p.render.selected = 10  // エージェントアイコン行（root index 10）
+    let iconsRow = p.rootRowIndex(for: .agentStateIcons)!
+    p.render.selected = iconsRow
     p.render.onActivate()  // → 状態一覧
     XCTAssertEqual(p.render.breadcrumb, "‹ エージェントアイコン")
     XCTAssertEqual(p.render.rows.count, 5, "5 状態一覧")
@@ -102,7 +103,7 @@ final class AgentIconTests: OrbeTestCase {
   func testIconSubpaletteHighlightsCurrentSymbol() {
     let working = AgentStateIcon.curatedSymbols[.working] ?? []
     let p = paletteModel(agentStateIcons: [.working: working[0]])
-    p.render.selected = 10
+    p.render.selected = p.rootRowIndex(for: .agentStateIcons)!
     p.render.onActivate()  // 状態一覧
     p.render.selected = 0
     p.render.onActivate()  // working のアイコン候補
@@ -115,7 +116,8 @@ final class AgentIconTests: OrbeTestCase {
   @MainActor
   func testBackNavigationIsOneLevelAtATime() {
     let p = paletteModel()
-    p.render.selected = 10
+    let iconsRow = p.rootRowIndex(for: .agentStateIcons)!
+    p.render.selected = iconsRow
     p.render.onActivate()  // 状態一覧
     p.render.selected = 1  // waiting
     p.render.onActivate()  // アイコン候補
@@ -125,7 +127,7 @@ final class AgentIconTests: OrbeTestCase {
     XCTAssertEqual(p.render.selected, 1, "潜った waiting 状態行へ復元")
     p.render.onEscape()  // esc → root
     XCTAssertNil(p.render.breadcrumb)
-    XCTAssertEqual(p.render.selected, 10, "潜った root 行（エージェントアイコン）へ復元")
+    XCTAssertEqual(p.render.selected, iconsRow, "潜った root 行（エージェントアイコン）へ復元")
   }
 
   // MARK: - helpers

@@ -61,9 +61,9 @@ extension DesignFlowSnapshotTests {
         ),
         (
           "font",
-          {  // フォント行（index 7）で潜る（先頭＝既定行・全行に ●／2 スペースのプレフィクス）
+          {  // フォント行で潜る（先頭＝既定行・全行に ●／2 スペースのプレフィクス）
             settings.render.onEscape()  // agent → root
-            settings.render.selected = 7
+            settings.render.selected = settings.rootRowIndex(for: .fontFamily) ?? 0
             settings.render.onActivate()  // root → font
           }
         ),
@@ -108,7 +108,7 @@ extension DesignFlowSnapshotTests {
         (
           "font",
           {  // WS スコープの font サブ（先頭＝継承行・長名フォントの収まり）
-            settings.render.selected = 7
+            settings.render.selected = settings.rootRowIndex(for: .fontFamily) ?? 0
             settings.render.onActivate()
           }
         ),
@@ -132,8 +132,8 @@ extension DesignFlowSnapshotTests {
         ("root", {}),
         (
           "sound",
-          {  // 通知音行（index 12）で潜る（入場では鳴らない＝EQ は出ない・セグメントは「完了」）
-            settings.render.selected = 12
+          {  // 通知音行で潜る（入場では鳴らない＝EQ は出ない・セグメントは「完了」）
+            settings.render.selected = settings.rootRowIndex(for: .notificationSound) ?? 0
             settings.render.onActivate()
           }
         ),
@@ -192,7 +192,7 @@ extension DesignFlowSnapshotTests {
           // EQ が root の行にも出る
           settings.render.onEscape()  // カスタム設定サブ → 通知音サブ
           settings.render.onActivate()  // カスタム行を確定 → root へ
-          settings.render.selected = 13
+          settings.render.selected = settings.rootRowIndex(for: .notificationSoundVolume) ?? 0
           _ = settings.render.onRight()
         }
       ),

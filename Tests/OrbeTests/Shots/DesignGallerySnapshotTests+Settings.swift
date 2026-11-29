@@ -23,13 +23,14 @@ extension DesignGallerySnapshotTests {
     // 末尾の行は選択をそこへ置かないと画に出ない。stepper の行（音量・表示時間・自動化の保持）が
     // 同じ「ラベル␣␣値＋単位」で並ぶか、最長になる WS 上書き注記つきの行が 500 幅に収まるかを見る。
     let settingsTail = settingsPaletteModel(overrideNotificationDuration: 180)
-    settingsTail.render.selected = SettingsRegistry.rootOrder.count  // 設定行の末尾（scope 行が 0）
+    settingsTail.render.selected =
+      settingsTail.rootRowIndex(for: .automationEventRetentionDays) ?? 0
     try writePNG(
       paletteSnapshot(settingsTail.render, canvas: rootStage), size: rootStage,
       name: "palette_settings_root_tail.png", dir: dir)
 
     let settingsTheme = settingsPaletteModel()
-    settingsTheme.render.selected = 5  // テーマ行
+    settingsTheme.render.selected = settingsTheme.rootRowIndex(for: .theme) ?? 0
     settingsTheme.render.onActivate()  // 潜る → Auto/Dark/Light の固定3択・● が実効値 Auto
     try writePNG(
       paletteSnapshot(settingsTheme.render, canvas: cardSize), size: cardSize,
@@ -45,7 +46,7 @@ extension DesignGallerySnapshotTests {
     let settingsSound = settingsPaletteModel(
       notificationSound: .custom, customDone: importedSource)
     settingsSound.schedulePreviewEnd = { _, _ in }
-    settingsSound.render.selected = 12  // 通知音行
+    settingsSound.render.selected = settingsSound.rootRowIndex(for: .notificationSound) ?? 0
     settingsSound.render.onActivate()  // 潜る（● はカスタム行＝入場の着地もそこ）
     settingsSound.render.place(12)  // 一度離れる（入場行のままでは選択が動かず試聴が起きない）
     settingsSound.render.onDown()  // ↓ でカスタム行へ戻って試聴 → この行に EQ・補足・● が揃う
@@ -59,7 +60,8 @@ extension DesignGallerySnapshotTests {
     let settingsSoundCustom = settingsPaletteModel(
       notificationSound: .custom, customDone: importedSource)
     settingsSoundCustom.schedulePreviewEnd = { _, _ in }
-    settingsSoundCustom.render.selected = 12
+    settingsSoundCustom.render.selected =
+      settingsSoundCustom.rootRowIndex(for: .notificationSound) ?? 0
     settingsSoundCustom.render.onActivate()  // 通知音サブ
     settingsSoundCustom.render.selected = 13  // カスタム行
     _ = settingsSoundCustom.render.onRight()  // カスタム設定サブ
@@ -72,7 +74,7 @@ extension DesignGallerySnapshotTests {
     for language in [Language.ja, .en] {
       let automation = settingsPaletteModel(language: language)
       automation.render.selected =
-        (SettingsRegistry.rootOrder.firstIndex { $0.id == .automationEventRetentionDays } ?? 0) + 1
+        automation.rootRowIndex(for: .automationEventRetentionDays) ?? 0
       try writePNG(
         paletteSnapshot(automation.render, canvas: rootStage), size: rootStage,
         name: "palette_settings_root_automation\(language == .ja ? "" : "_en").png", dir: dir)
@@ -98,7 +100,7 @@ extension DesignGallerySnapshotTests {
       let sound = settingsPaletteModel(
         notificationSound: .preset(.glass), customDone: importedSource)
       sound.schedulePreviewEnd = { _, _ in }
-      sound.render.selected = 12  // 通知音行
+      sound.render.selected = sound.rootRowIndex(for: .notificationSound) ?? 0
       sound.render.onActivate()  // 潜る
       try writePNG(
         paletteOverlaySnapshot(sound.render, canvas: stage), size: stage, name: "\(name).png",
