@@ -263,7 +263,7 @@ final class PrCommentLayer {
   /// 起点に追い始める（追っていればそのまま）。どの層でも同じ起点なので、同じ行に出る。返信の書きかけが無ければ追わずに false。
   private func startHolding(_ id: String, _ zone: PrCommentZone) -> Bool {
     if held[id] != nil { return true }
-    guard let spot = state.commentDrafts.replies[id]?.spot else { return false }
+    guard let spot = state.commentDrafts.threads[id]?.spot else { return false }
     zone.isCollapsed = false
     held[id] = PrCommentPlacement(zone: zone, origin: spot)
     return true

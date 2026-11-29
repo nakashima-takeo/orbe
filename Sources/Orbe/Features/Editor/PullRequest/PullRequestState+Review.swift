@@ -1,6 +1,7 @@
 import Foundation
 
-/// レビューのやりとり——スレッドと未送信のレビューを読み、書き込み（スレッドの追加・返信・解決・レビューの送信）を PR ごとに
+/// レビューのやりとり——スレッドと未送信のレビューを読み、書き込み（スレッドの追加・返信・解決・コメントの本文の更新と
+/// 削除・レビューの送信）を PR ごとに
 /// 1 つずつ順に送る。書き込みは、レスポンスが届いた後にレビューのやりとりを読み直し、その読み直しのレスポンスが届いて初めて
 /// 終わる（結果は、書き込みを頼んだ呼び出し元へ 1 回だけ返す）。書き込みのレスポンスより前に出した読みのレスポンスは、GitHub が
 /// 書き込みを受ける前の状態を返しうるので取り込まない。受け付けた書き込みは、見ている者がいなくなっても最後まで順に送る
@@ -81,10 +82,39 @@ extension PullRequestState {
   func sendReply(
     to thread: String, resolve: Bool, completion: @escaping (GitHubReviewWriteResult) -> Void
   ) -> Bool {
-    guard let draft = commentDrafts.replies[thread] else { return false }
-    let write = GitHubReviewWrite.reply(thread: thread, body: draft.body, resolve: resolve)
+    guard let body = commentDrafts.threads[thread]?.reply else { return false }
+    let write = GitHubReviewWrite.reply(thread: thread, body: body, resolve: resolve)
     return enqueueReview(write, target: .thread(thread)) { [weak self] result in
       if result.failure == nil || result.replied { self?.removeReply(to: thread) }
+      completion(result)
+    }
+  }
+
+  /// スレッド `thread` のコメント `comment` の編集の書きかけを、そのコメントの本文として送る（未送信のレビューに積まず、
+  /// その場で反映される）。受け付けるのは、中身とレビューのやりとりが読めていて、同じスレッドへの書き込みが走っていない
+  /// とき（版の揃いは問わない——行を渡さない）。編集の書きかけが無ければ受け付けない。通ったら、編集の書きかけを消してから
+  /// `completion` を呼ぶ。
+  @discardableResult
+  func sendEdit(
+    of comment: String, in thread: String,
+    completion: @escaping (GitHubReviewWriteResult) -> Void
+  ) -> Bool {
+    guard let edit = commentDrafts.threads[thread]?.edits[comment] else { return false }
+    let write = GitHubReviewWrite.updateComment(comment, body: edit.body)
+    return enqueueReview(write, target: .thread(thread)) { [weak self] result in
+      if result.failure == nil { self?.removeEdit(of: comment, in: thread) }
+      completion(result)
+    }
+  }
+
+  /// スレッド `thread` のコメント `comment` を削除する（その場で反映される）。受け付けの条件は `sendEdit` と同じで、
+  /// 書きかけを要らない。通ったら、そのコメントの編集の書きかけを消してから `completion` を呼ぶ。
+  @discardableResult
+  func deleteComment(
+    _ comment: String, in thread: String, completion: @escaping (GitHubReviewWriteResult) -> Void
+  ) -> Bool {
+    enqueueReview(.deleteComment(comment), target: .thread(thread)) { [weak self] result in
+      if result.failure == nil { self?.removeEdit(of: comment, in: thread) }
       completion(result)
     }
   }
@@ -148,7 +178,7 @@ extension PullRequestState {
         switch result {
         case .success(let read):
           review = read
-          refreshReplyThreads(from: read)
+          refreshThreadDrafts(from: read)
           reviewOrder = order
           reviewFailure = nil
           pendingReviewID = read.pendingReview?.id

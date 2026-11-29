@@ -12,7 +12,7 @@ extension PrCommentLayer {
   func makeZone(_ thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange) -> PrCommentZone {
     let zone = PrCommentZone(
       subject: .thread(thread), lines: lines, fieldID: "thread:\(thread.id)",
-      text: state.commentDrafts.replies[thread.id]?.body ?? "")
+      text: state.commentDrafts.threads[thread.id]?.reply ?? "")
     zone.isCollapsed = thread.isResolved && !zone.hasText && revealRequest?.thread != thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
@@ -105,8 +105,8 @@ extension PrCommentLayer {
   /// （置けるかは並びが決め、置けなければ書きかけの欄の位置から行を追う）、新しいコメントは書きかけの欄の位置に欄を開く。
   func adoptDrafts() {
     let stored = state.commentDrafts
-    for reply in stored.replies.values where adopts(reply) {
-      _ = makeZone(reply.thread, lines: GitHubLineRange(reply.spot.range))
+    for draft in stored.threads.values where adopts(draft) {
+      _ = makeZone(draft.thread, lines: GitHubLineRange(draft.spot.range))
     }
     let comments = stored.comments.filter { adopts($0.key, $0.value) }
     guard !comments.isEmpty else { return }
@@ -116,8 +116,8 @@ extension PrCommentLayer {
     drafts.sort { ($0.zone.draftSerial ?? 0) < ($1.zone.draftSerial ?? 0) }
   }
 
-  private func adopts(_ reply: PullRequestState.ReplyDraft) -> Bool {
-    reply.thread.path == path && threads[reply.thread.id] == nil
+  private func adopts(_ draft: PullRequestState.ThreadDraft) -> Bool {
+    draft.thread.path == path && threads[draft.thread.id] == nil
   }
 
   private func adopts(_ serial: Int, _ comment: PullRequestState.CommentDraft) -> Bool {
@@ -134,12 +134,13 @@ extension PrCommentLayer: PullRequestCommentDraftsObserver {
     let stored = state.commentDrafts
     var changed = false
     for (id, zone) in threads {
-      if let reply = stored.replies[id] {
-        zone.setText(reply.body)
-        continue
+      let draft = stored.threads[id]
+      if let reply = draft?.reply {
+        zone.setText(reply)
+      } else if zone.hasText {
+        zone.setText("")
       }
-      if zone.hasText { zone.setText("") }
-      if !zone.isFieldPrimary, release(id, zone) { changed = true }
+      if draft == nil, !zone.isFieldPrimary, release(id, zone) { changed = true }
     }
     for draft in drafts {
       guard let serial = draft.zone.draftSerial else { continue }
@@ -151,7 +152,7 @@ extension PrCommentLayer: PullRequestCommentDraftsObserver {
       }
     }
     let adopting =
-      stored.replies.values.contains { adopts($0) }
+      stored.threads.values.contains { adopts($0) }
       || stored.comments.contains { adopts($0.key, $0.value) }
     if changed || adopting { onRowsChange() }
   }
