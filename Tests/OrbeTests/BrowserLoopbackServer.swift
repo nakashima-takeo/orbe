@@ -127,6 +127,11 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
   enum Route: Sendable {
     /// 200 OK で全本文を返して接続を閉じる通常応答。
     case html(String)
+    /// 任意のステータス・Content-Type・追加ヘッダ・バイナリ本文を返す応答（CSP・500・text/plain・DL 用）。
+    case response(status: String, contentType: String, headers: [(String, String)] = [], body: Data)
+    /// 指定バイト数だけ先に送って接続を保留するバイナリ応答（進行中ダウンロードのキャンセル検証用）。
+    case partialBinary(
+      contentType: String, headers: [(String, String)] = [], head: Data, totalLength: Int)
     /// 302 Found リダイレクト応答（`Cache-Control: no-store` 付き）。
     case redirect(String)
     /// リクエスト受理後に応答を返さず接続を保留する（暫定遷移の検証用）。
@@ -248,6 +253,20 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
     case .html(let body):
       sendHTML(body, status: "200 OK", to: fd)
       Darwin.close(fd)
+    case .response(let status, let contentType, let headers, let body):
+      let extra = headers.map { "\($0.0): \($0.1)\r\n" }.joined()
+      let header =
+        "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\n\(extra)"
+        + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+      writeAll(Data(header.utf8) + body, to: fd)
+      Darwin.close(fd)
+    case .partialBinary(let contentType, let headers, let head, let totalLength):
+      let extra = headers.map { "\($0.0): \($0.1)\r\n" }.joined()
+      let header =
+        "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n\(extra)"
+        + "Content-Length: \(max(head.count, totalLength))\r\nConnection: close\r\n\r\n"
+      writeAll(Data(header.utf8) + head, to: fd)
+      holdOrClose(fd)
     case .redirect(let location):
       let header =
         "HTTP/1.1 302 Found\r\nLocation: \(location)\r\n"
