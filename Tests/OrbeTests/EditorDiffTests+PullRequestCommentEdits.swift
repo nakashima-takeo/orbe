@@ -124,4 +124,52 @@ extension EditorDiffTests {
     confirmations.first?.1()
     XCTAssertEqual(remote.writes, [.deleteComment("own"), .deleteComment("own")])
   }
+
+  /// 自分の未送信のコメント 1 つだけのスレッドは、畳んで 1 行の札で出る（押せる場所は、札の全体と「編集」「削除」）。札の
+  /// 「編集」でカードに替わって入力欄に焦点が入り、「取り消す」で札に戻る——選んだ姿（畳む）は変わらない。札を押すと開いた
+  /// スレッドになり、「折りたたむ」で札に戻る。コメントが増えて札の条件を外れたら、開いた姿になる。
+  func testAnOwnPendingCommentIsABannerThatBecomesACardWhileEditing() throws {
+    let own = GitHubPullRequestReview.Comment(
+      id: "own", author: "you", body: "本文", createdAt: Date(timeIntervalSince1970: 100),
+      isPending: true, canEdit: true, canDelete: true)
+    let thread = { (comments: [GitHubPullRequestReview.Comment]) in
+      GitHubPullRequestReview.Thread(
+        id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
+        canResolve: true, canUnresolve: false, comments: comments)
+    }
+    let remote = Remote()
+    remote.threads = [thread([own])]
+    let (diff, surface) = try commentedDiff(remote)
+    let layer = try XCTUnwrap(diff.comments)
+    let zone = try XCTUnwrap(layer.zone(thread: "T"))
+    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
+    let banner: Set<PrCommentControl> = [.expand, .edit(comment: "own"), .delete(comment: "own")]
+    XCTAssertTrue(zone.isCollapsed, "初めて見るときに畳んで出す")
+    XCTAssertEqual(Set(controls(of: zone)), banner)
+
+    zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
+    let editor = try XCTUnwrap(zone.editors["own"]?.composer)
+    XCTAssertTrue(zone.isCollapsed, "編集を始めても、選んだ姿は変わらない")
+    XCTAssertEqual(
+      Set(controls(of: zone)), [.delete(comment: "own"), .cancelEdit(comment: "own")],
+      "カード: 頭の「削除」と「取り消す」（直していない間は保存できない）")
+    XCTAssertEqual(surface.primary, .field(editor.field.id), "カードの入力欄に焦点が入る")
+
+    zone.zone(.pressed(PrCommentControl.cancelEdit(comment: "own")))
+    XCTAssertEqual(Set(controls(of: zone)), banner, "札に戻る")
+
+    zone.zone(.pressed(PrCommentControl.expand))
+    XCTAssertFalse(zone.isCollapsed)
+    XCTAssertTrue(controls(of: zone).contains(.collapse))
+    XCTAssertTrue(controls(of: zone).contains(.edit(comment: "own")), "開いたスレッドのコメントの行にも出る")
+    zone.zone(.pressed(PrCommentControl.collapse))
+    XCTAssertEqual(Set(controls(of: zone)), banner, "「折りたたむ」で札に戻る")
+
+    let reply = GitHubPullRequestReview.Comment(
+      id: "theirs", author: "octocat", body: "返信", createdAt: Date(timeIntervalSince1970: 200),
+      isPending: false)
+    remote.threads = [thread([own, reply])]
+    layer.state.reload()
+    pumpMain(until: { !zone.isCollapsed }, "札の条件を外れたスレッドは、開いた姿になる")
+  }
 }

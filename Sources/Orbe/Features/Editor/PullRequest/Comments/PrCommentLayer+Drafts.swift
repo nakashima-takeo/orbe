@@ -7,8 +7,8 @@ import Foundation
 extension PrCommentLayer {
   // MARK: - スレッド
 
-  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る（返信の書きかけのあるスレッドと、開くよう
-  /// 頼まれたスレッドは、解決済みでも開いて出す）。
+  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。解決済みのスレッドと、1 行の札に
+  /// なるスレッドは、畳んで出す（返信の書きかけのあるスレッドと、開くよう頼まれたスレッドは、開いて出す）。
   func makeZone(_ thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange) -> PrCommentZone {
     let draft = state.commentDrafts.threads[thread.id]
     let zone = PrCommentZone(
@@ -16,7 +16,8 @@ extension PrCommentLayer {
       text: draft?.reply ?? "")
     zone.setEdits(draft?.edits ?? [:])
     zone.isCollapsed =
-      thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
+      (thread.isResolved || PrCommentZone.isBanner(thread)) && !zone.composer.hasText
+      && revealRequest?.thread != thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
     zone.onEditChange = { [weak self] zone, comment in self?.editDidChange(zone, comment) }

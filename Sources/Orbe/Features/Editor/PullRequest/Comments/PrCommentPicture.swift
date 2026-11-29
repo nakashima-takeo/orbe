@@ -10,7 +10,8 @@ import OrbeEditorCore
 /// スレッドは頭の帯だけ（4 角とも丸い）で、「行 N」の後に最初のコメントの書いた人と本文の先頭 1 行を出す。新しいコメントの欄は、
 /// 箱から頭とコメントの列を除いた形（返信欄・「レビューに追加」・「取り消す」）で、範囲の欄だけ、箱の中の最初の行（高さ 26）に
 /// 「N〜M 行にコメント」を出す。書き込めない間（欄の行を移している・行が現在の diff に無い）は「レビューに追加」を押せない
-/// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。
+/// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。自分の未送信のコメント 1 つだけのスレッドの畳んだ
+/// 姿は、1 行の札と、編集している間のカード（→ `PrCommentPicture+Banner`）。
 @MainActor
 enum PrCommentPicture {
   /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・文言の言語）。入力欄ごとの
@@ -51,16 +52,36 @@ enum PrCommentPicture {
     case whole
   }
 
+  /// 箱の形——外の空き（上・右・下。左は本文の区画の左端）・角丸・地・枠・影。
+  @MainActor
+  struct Shell {
+    let top: CGFloat
+    let right: CGFloat
+    let bottom: CGFloat
+    let radius: CGFloat
+    let fill: NSColor
+    var stroke: ZoneBox.Stroke?
+    var shadow: ZoneBox.Shadow?
+
+    /// スレッドと新しいコメントの欄の箱。
+    static let thread = Shell(
+      top: Size.editorPrThreadTop, right: Size.editorPrThreadRight,
+      bottom: Size.editorPrThreadBottom, radius: Size.editorPrThreadRadius,
+      fill: Theme.Color.editorPrThreadGround,
+      stroke: .init(color: Theme.Color.editorPrThreadBorder, width: 1),
+      shadow: .init(
+        color: Theme.Color.editorPrThreadShadow, offset: Size.editorPrThreadShadowY,
+        blur: Size.editorPrThreadShadowBlur))
+  }
+
   private typealias Size = Theme.Layout
 
   /// 箱の最小の幅。
   private static let minimumWidth: CGFloat = 240
 
-  /// 幅 `width`（本文の区画の幅）の箱の矩形（高さは 0）。
-  private static func box(_ width: CGFloat) -> CGRect {
-    CGRect(
-      x: 0, y: Size.editorPrThreadTop, width: max(minimumWidth, width - Size.editorPrThreadRight),
-      height: 0)
+  /// 幅 `width`（本文の区画の幅）の、形 `shell` の箱の矩形（高さは 0）。
+  static func box(_ width: CGFloat, _ shell: Shell = .thread) -> CGRect {
+    CGRect(x: 0, y: shell.top, width: max(minimumWidth, width - shell.right), height: 0)
   }
 
   /// 幅 `width` のスレッドの本文の幅（箱の枠と左右の余白、アバターとその後の空きを除く）。

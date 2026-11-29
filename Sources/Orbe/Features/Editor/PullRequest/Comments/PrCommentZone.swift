@@ -21,12 +21,14 @@ enum PrCommentControl: Hashable {
   case save(comment: String)
   /// 編集の欄の「取り消す」。
   case cancelEdit(comment: String)
+  /// 1 行の札の全体（開く）。
+  case expand
   /// 本文のリンク（コメントの id と、そのコメントの本文の層の中の通し番号）。
   case link(comment: String, index: Int)
 }
 
 /// diff の行の下に置く、スレッド 1 つか新しいコメントの欄 1 つの絵の差し込み。中身（スレッドの値・書き込みの最中か・失敗の文・
-/// 畳んでいるか・編集の欄）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
+/// 畳むを選んでいるか・編集の欄）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
 /// `PrCommentPicture` が中身と幅から組む。コメントの本文の層は裏で組み、幅ごとに覚える（→ `PrCommentBodies`）——描き直しは
 /// 本文の層を同じ参照のまま絵に置くので、面は本文の層を写し直さない。本文を打つ入力欄は欄の部品（`PrCommentComposer`）が持つ
 /// ——返信か新しいコメントの欄 1 つ（`composer`）と、編集しているコメントごとの欄（`editors`）。載せる層が、欄の本文を PR ごとの
@@ -65,7 +67,7 @@ final class PrCommentZone: SurfaceZone {
   /// 人がコメント（id）の編集の欄の本文を変えた。
   var onEditChange: (PrCommentZone, String) -> Void = { _, _ in }
 
-  /// 畳むを選んでいる。編集の欄が在る間は、畳むを選んでいても開いた姿で出す（畳んだ頭の帯には入力欄を置けない）。
+  /// 畳むを選んでいる。絵の姿は、この値と、編集の欄が在るかどうかから決まる（→ `form(of:)`）。
   var isCollapsed = false {
     didSet { if isCollapsed != oldValue { redraw() } }
   }
@@ -73,9 +75,16 @@ final class PrCommentZone: SurfaceZone {
   var isWriting = false {
     didSet { if isWriting != oldValue { redraw() } }
   }
-  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。
+  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。1 行の札には文を出す所が無いので、札になっている間に
+  /// 失敗の文が置かれたら、開いた姿にする。
   var failure: String? {
-    didSet { if failure != oldValue { redraw() } }
+    didSet {
+      guard failure != oldValue else { return }
+      if failure != nil, case .thread(let thread) = subject, case .banner = form(of: thread) {
+        isCollapsed = false
+      }
+      redraw()
+    }
   }
   /// 欄の下に出す、置き場所の文（無ければ nil）。
   var notice: PrCommentNotice? {
@@ -144,11 +153,47 @@ final class PrCommentZone: SurfaceZone {
     }
   }
 
-  /// スレッドの値を置き換える（中身が変われば描き直す）。
+  /// スレッドの値を置き換える（中身が変われば描き直す）。1 行の札になるスレッドが、その条件を外れたら（未送信でなくなった・
+  /// コメントが増えた）、開いた姿にする——送ったコメントのスレッドを、畳んだ頭の帯で残さない。
   func update(_ subject: Subject) {
     guard subject != self.subject else { return }
+    let wasBanner = isBanner
     self.subject = subject
+    if wasBanner, !isBanner { isCollapsed = false }
     redraw()
+  }
+
+  /// 1 行の札になるスレッドか——コメントが 1 つで、それが未送信で、自分のもの（編集か削除ができる）。
+  static func isBanner(_ thread: GitHubPullRequestReview.Thread) -> Bool {
+    guard thread.comments.count == 1, let comment = thread.comments.first else { return false }
+    return comment.isPending && (comment.canEdit || comment.canDelete)
+  }
+
+  private var isBanner: Bool {
+    guard case .thread(let thread) = subject else { return false }
+    return Self.isBanner(thread)
+  }
+
+  /// スレッドの絵の姿。
+  private enum Form {
+    /// 1 行の札（自分の未送信のコメント 1 つだけのスレッドの、書き終えた姿）。
+    case banner(GitHubPullRequestReview.Comment)
+    /// カード（同じスレッドの、書いている姿）。
+    case card(GitHubPullRequestReview.Comment, PrCommentComposer)
+    /// 畳んだ頭の帯。
+    case collapsed
+    case expanded
+  }
+
+  /// スレッド `thread` の絵の姿——畳むを選んでいるかどうかと、編集の欄が在るかどうかから決める。畳むを選んでいて編集の欄が無ければ、畳んだ
+  /// 姿（1 行の札になるスレッドは札、ほかは頭の帯）。畳むを選んでいて編集の欄が在れば、札になるスレッドはカード、ほかは開いた
+  /// 姿（畳んだ頭の帯には入力欄を置けない）。開くを選んでいれば、開いた姿。
+  private func form(of thread: GitHubPullRequestReview.Thread) -> Form {
+    guard isCollapsed else { return .expanded }
+    let own = Self.isBanner(thread) ? thread.comments.first : nil
+    if editors.isEmpty { return own.map { .banner($0) } ?? .collapsed }
+    if let own, let editor = editors[own.id] { return .card(own, editor.composer) }
+    return .expanded
   }
 
   /// 編集の欄を、編集の書きかけ `edits`（コメントの id ごと）に合わせる——無い欄は書きかけの本文で作り、在る欄には本文と
@@ -238,16 +283,23 @@ final class PrCommentZone: SurfaceZone {
     switch subject {
     case .draft:
       composed = PrCommentPicture.draft(composer, state, width: width)
-    case .thread(let thread) where isCollapsed && editors.isEmpty:
-      composed = PrCommentPicture.collapsed(thread, state, width: width)
     case .thread(let thread):
-      let bodies = bodies.bodies(
-        thread.comments.map { ($0.id, $0.body) },
-        suggestion: .init(line: suggestionLine, language: language),
-        width: PrCommentPicture.bodyWidth(width))
-      composed = PrCommentPicture.expanded(
-        thread, entries: entries(of: thread, bodies: bodies), composer: composer, state,
-        width: width)
+      switch form(of: thread) {
+      case .banner(let comment):
+        composed = PrCommentPicture.banner(comment, state, width: width)
+      case .card(let comment, let editor):
+        composed = PrCommentPicture.card(comment, editor, state, width: width)
+      case .collapsed:
+        composed = PrCommentPicture.collapsed(thread, state, width: width)
+      case .expanded:
+        let bodies = bodies.bodies(
+          thread.comments.map { ($0.id, $0.body) },
+          suggestion: .init(line: suggestionLine, language: language),
+          width: PrCommentPicture.bodyWidth(width))
+        composed = PrCommentPicture.expanded(
+          thread, entries: entries(of: thread, bodies: bodies), composer: composer, state,
+          width: width)
+      }
     }
     links = composed.links
     commentSpans = composed.comments

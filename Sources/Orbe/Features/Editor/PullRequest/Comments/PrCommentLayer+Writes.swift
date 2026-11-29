@@ -8,6 +8,8 @@ extension PrCommentLayer {
     switch (zone.subject, control) {
     case (.thread, .collapse):
       zone.isCollapsed.toggle()
+    case (.thread, .expand):
+      zone.isCollapsed = false
     case (.thread(let thread), .resolve):
       write(from: zone, replying: false) {
         state.writeReview(.setResolved(thread: thread.id, !thread.isResolved), completion: $0)
