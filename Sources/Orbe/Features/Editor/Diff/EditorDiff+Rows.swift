@@ -7,8 +7,8 @@ extension EditorDiff {
   /// 取る。文書のハンクが変わるたびに呼ばれ（編集でハンクをずらしたときは、その編集の知らせの中で）、同じ並びの押し直しは
   /// 面が何もしない。見え方を載せる・結ぶ・コメントの層が絵の差し込みを置いた面へ写す、は面への 1 つの取引にまとめ、面が
   /// 確定した後に、コメントの層が入力欄の主の行き先を決め、並びから位置を決めて置く（初めての位置決め・位置の引き継ぎ・
-  /// スレッドを見せる頼み・見えている削除行）。
-  func applyRows() {
+  /// スレッドを見せる頼み・見えている削除行）。`settled` は、その後に行う仕事（見え方を載せなかったときは行わない）。
+  func applyRows(then settled: (() -> Void)? = nil) {
     guard let mode = presented, content == .ready, let surface = newSurface, let old,
       let (hunks, newSide) = currentRows
     else { return }
@@ -45,10 +45,12 @@ extension EditorDiff {
     } then: { [weak self] in
       guard let self else { return }
       comments?.settlePlacing()
-      guard presented == mode, newSurface === surface else { return }
-      placeFirstView(on: surface)
-      revealRequestedThread()
-      sendVisibleRemovedLines(on: surface)
+      if presented == mode, newSurface === surface {
+        placeFirstView(on: surface)
+        revealRequestedThread()
+        sendVisibleRemovedLines(on: surface)
+      }
+      settled?()
     }
   }
 

@@ -78,7 +78,7 @@ final class EditorDiff {
       case .document(let previous): self?.documentDidSwitch(from: previous)
       }
     }
-    comments?.onRowsChange = { [weak self] in self?.applyRows() }
+    comments?.onRowsChange = { [weak self] in self?.applyRows(then: $0) }
     comments?.onRevealChange = { [weak self] in self?.revealRequestedThread() }
   }
 

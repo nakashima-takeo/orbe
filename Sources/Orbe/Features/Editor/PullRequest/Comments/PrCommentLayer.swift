@@ -17,8 +17,9 @@ final class PrCommentLayer {
   /// diff の根の worktree の今の PR（答えを読むだけで、見ている者にはならない——見ているのは PR のパネル）。未送信のレビューを
   /// 送れるのは、その PR を出すパネルだけ。
   private let current: BranchPullRequest
-  /// 並びを置き直させる（スレッドの出入り・新しいコメントの欄の開閉・印を出せる行が分かった）。
-  var onRowsChange: () -> Void = {}
+  /// 並びを置き直させる（スレッドの出入り・新しいコメントの欄の開閉・印を出せる行が分かった）。`then` は、置き直した面が
+  /// 確定した後に行う仕事（置き直さなかったときは行わない）。
+  var onRowsChange: (_ then: (() -> Void)?) -> Void = { _ in }
   let language: () -> Language
   var threads: [String: PrCommentZone] = [:]
   /// スレッドを最後に置いた所（返信の書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。
@@ -40,13 +41,14 @@ final class PrCommentLayer {
   /// 並びを置いている間（注記を渡してから、置いた面が確定するまで）の、注記に載せた絵の差し込みと、主のまま別の面へ
   /// 移った絵の差し込みと、その間に入力欄の主が外れた絵の差し込み。並びを置き直すと、前の面は並びから外れた入力欄の場を
   /// 閉じて主を本文へ戻す。欄が別の面へ移っただけなら移った先で主のまま残すので、この間の「主が外れた」はその場で
-  /// 扱わず、置いた面が確定してから決める（→ `settlePlacing`）。
+  /// 扱わず、置いた面が確定してから決める（→ `settlePlacing`）。この間に主が外れるのは、並びを置き直したことによる
+  /// ものだけ——層が主を動かすのは、面が確定した後（→ `openDraft`）。
   private var placing: Placing?
 
   private struct Placing {
     var zones: [PrCommentZone]
-    var moved: [PrCommentZone] = []
-    var lost: [PrCommentZone] = []
+    var moved: [PrCommentZone]
+    var lost: [PrCommentZone]
   }
   private weak var oldSurface: (any TextSurface)?
   /// スレッドの絵を 1 分ごとに描き直させる（コメントの相対時刻を、時の経過に合わせて進める）。
@@ -113,6 +115,7 @@ final class PrCommentLayer {
   /// 置かない。
   func notes(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
     let notes = compose(shown: shown)
+    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主を持ち越す（行き先を決めるのは、確定の後の 1 回）。
     placing = Placing(
       zones: notes.zones.compactMap { $0.zone as? PrCommentZone }, moved: placing?.moved ?? [],
       lost: placing?.lost ?? [])
@@ -189,7 +192,7 @@ final class PrCommentLayer {
     let shown = current.shown
     for placement in following {
       placement.follow(ends, shown: shown, commentable: commentable) { [weak self] in
-        self?.onRowsChange()
+        self?.onRowsChange(nil)
       }
       if let serial = placement.zone.draftSerial {
         placement.zone.notice = placement.isGone ? .lineGone : nil
@@ -332,7 +335,7 @@ final class PrCommentLayer {
     switch zone.subject {
     case .thread(let thread):
       guard release(thread.id, zone) else { return }
-      onRowsChange()
+      onRowsChange(nil)
     case .draft:
       guard !zone.isWriting else { return }
       closeDraft(zone)
@@ -362,7 +365,7 @@ final class PrCommentLayer {
       ) { [weak self] hunks in
         guard let self, commentable?.ends == ends else { return }
         commentable = (ends, hunks ?? GitDiffHunkLines(hunks: []))
-        onRowsChange()
+        onRowsChange(nil)
       }
     }
     guard let found = commentable?.hunks else { return nil }
