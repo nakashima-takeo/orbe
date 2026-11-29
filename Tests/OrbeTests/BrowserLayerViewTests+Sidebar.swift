@@ -302,13 +302,12 @@ extension BrowserLayerViewTests {
       }, "+ 新しいタブ で新タブ入力欄へ焦点が当たる")
   }
 
-  /// 狭幅オーバーレイ表示中、本文遷移・復帰（URL 確定遷移・戻る/進む/再読込/停止ボタン・実行あり `⌘R`・
-  /// `⌘T`・実復元あり `⌘⇧T`）では自動閉鎖して本体へ焦点を戻し、無効 URL・不発 `⌘R`・不発 `⌘⇧T`・
-  /// タブ閉鎖（`⌘W` / サイドバー閉鎖）では開いたまま維持する。
+  /// 狭幅オーバーレイ表示中、本文遷移・復帰（URL 確定遷移・戻る/進むボタン・実行あり再読込/停止ボタン・
+  /// 実行あり `⌘R`・`⌘T`・実復元あり `⌘⇧T`）では自動閉鎖して本体へ焦点を戻し、無効 URL・不発 `⌘R`・
+  /// 不発 `⌘⇧T`・タブ閉鎖（`⌘W` / サイドバー閉鎖）では開いたまま維持する。
   func testSidebarOverlayAutoClosesOnNavigationAndReopenAndStaysOpenOnNoOpsAndCloseTab() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
-    let session = browser.session
     let server = try LocalLoopbackHTTPServer(routes: [
       "/p1": "<!doctype html><title>P1</title><p>1</p>",
       "/p2": "<!doctype html><title>P2</title><p>2</p>",
@@ -336,8 +335,11 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("T", [.command, .shift])))
     XCTAssertTrue(browser.isSidebarOverlay, "履歴 0 件の不発 ⌘⇧T ではオーバーレイ維持")
 
-    // 2. 有効 URL 確定遷移・戻る/進む/再読込ボタン・実実行 ⌘R でオーバーレイ自動閉鎖＋WKWebView 焦点。
+    // 2. 編集中からの有効 URL 確定遷移・戻る/進む/再読込ボタン・実実行 ⌘R で自動閉鎖＋WKWebView 焦点。
+    _ = try beginAndFocusURLField(in: hosted)
+    XCTAssertTrue(browser.isEditingURL, "前提: ツールバー URL 欄編集中")
     XCTAssertTrue(browser.commitURLEditing(url1.absoluteString))
+    XCTAssertFalse(browser.isEditingURL, "有効 URL 確定遷移で URL 編集を終了する")
     XCTAssertFalse(browser.isSidebarOpen, "有効 URL 確定遷移で狭幅オーバーレイを閉じる")
     pumpMain(until: { finishes >= 1 }, timeout: 5, "P1 読込完了")
     XCTAssertTrue(window.firstResponder === browser.webView)
@@ -357,15 +359,27 @@ extension BrowserLayerViewTests {
       XCTAssertTrue(window.firstResponder === browser.webView, "\(label) 後に WKWebView へ焦点復帰")
     }
 
-    // 3. ⌘T で自動閉鎖、タブ閉鎖（⌘W / サイドバー）では維持、実復元あり ⌘⇧T で自動閉鎖。
+    // 3. ⌘T で自動閉鎖、タブ閉鎖（⌘W / サイドバー閉鎖）では維持、実復元あり ⌘⇧T で自動閉鎖。
+    try assertOverlayCloseTabAndReopen(in: hosted, url1: url1, url2: url2)
+  }
+
+  private func assertOverlayCloseTabAndReopen(in hosted: Hosted, url1: URL, url2: URL) throws {
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
     browser.toggleSidebar()
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("t")))
     XCTAssertFalse(browser.isSidebarOpen, "⌘T で狭幅オーバーレイを自動閉鎖する")
-    let closedSeed = try XCTUnwrap(session.openTab(section: .today, url: url1, activate: true))
+    let closedBySidebar = try XCTUnwrap(
+      session.openTab(section: .today, url: url2, activate: false))
+    let closedByShortcut = try XCTUnwrap(
+      session.openTab(section: .today, url: url1, activate: true))
     browser.toggleSidebar()
+    browser.sidebarActions.onCloseTab(closedBySidebar.id)
+    XCTAssertNil(session.store.tab(id: closedBySidebar.id))
+    XCTAssertTrue(browser.isSidebarOverlay, "サイドバーのタブ閉鎖（onCloseTab）でも狭幅オーバーレイを維持")
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("w")))
-    XCTAssertNil(session.store.tab(id: closedSeed.id))
-    XCTAssertTrue(browser.isSidebarOverlay, "タブ閉鎖では狭幅オーバーレイを開いたまま保つ")
+    XCTAssertNil(session.store.tab(id: closedByShortcut.id))
+    XCTAssertTrue(browser.isSidebarOverlay, "⌘W のタブ閉鎖でも狭幅オーバーレイを開いたまま保つ")
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("T", [.command, .shift])))
     XCTAssertFalse(browser.isSidebarOpen, "実復元あり ⌘⇧T で狭幅オーバーレイを自動閉鎖する")
     XCTAssertEqual(session.store.activeTab?.url, url1)

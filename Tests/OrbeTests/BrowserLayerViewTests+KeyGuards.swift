@@ -323,7 +323,7 @@ extension BrowserLayerViewTests {
     let freeWork = session.store.freeSpaces[1]
 
     browser.setMode(.full, animated: false)
-    func measureWindowHeight() throws -> CGFloat {
+    func measureNewTabContentHeight() throws -> CGFloat {
       let size = NSSize(width: 1000, height: 100)
       window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
       hosted.stage.frame = NSRect(origin: .zero, size: size)
@@ -335,7 +335,7 @@ extension BrowserLayerViewTests {
 
     // 基準: work スペースで履歴 0 件時の新タブ本文高さを測る。
     XCTAssertTrue(session.selectSpace(.free(freeWork.id)))
-    let emptyWorkHeight = try measureWindowHeight()
+    let emptyWorkHeight = try measureNewTabContentHeight()
     XCTAssertGreaterThan(emptyWorkHeight, 100, "前提: 新タブ本文の実高さを観測できている")
 
     let tab = try XCTUnwrap(
@@ -344,7 +344,7 @@ extension BrowserLayerViewTests {
 
     // work スペースの新タブ画面では personal 履歴が描画されず、⌘⇧T も不発（編集・空タブ維持）。
     XCTAssertTrue(session.selectSpace(.free(freeWork.id)))
-    let workHeightWithPrivateHistory = try measureWindowHeight()
+    let workHeightWithPrivateHistory = try measureNewTabContentHeight()
     XCTAssertEqual(
       workHeightWithPrivateHistory, emptyWorkHeight, accuracy: 0.5,
       "他プロファイルの閉じたタブ履歴は新タブ画面へ描画しない")
@@ -361,7 +361,7 @@ extension BrowserLayerViewTests {
 
     // personal スペースへ戻ると新タブ画面へ表示され、⌘⇧T で元スペースへ復元できる。
     XCTAssertTrue(session.selectSpace(.free(freePersonal.id)))
-    let personalHeight = try measureWindowHeight()
+    let personalHeight = try measureNewTabContentHeight()
     XCTAssertGreaterThan(
       personalHeight, emptyWorkHeight + 20, "同一プロファイルへ戻ると最近閉じたタブが表示される")
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("T", [.command, .shift])))

@@ -6,7 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// 非フォーカス右シートからのサイドバー操作焦点揃え、広幅横並び閉鎖時の新タブ入力保護、
-/// およびサイドバーヘッダのプロファイルピル非圧迫・Favorites 多数×低高ウィンドウでのスクロール到達性を守る。
+/// サイドバーヘッダのプロファイルピル非圧迫・Favorites 多数×低高ウィンドウでのスクロール到達性、
+/// 狭幅オーバーレイ＋URL 編集中アクティブタブ再クリック、および再読込/停止ボタン契約を守る。
 ///
 /// 壊れると何が起きるか。下層端末に焦点がある状態でサイドバーを開いても `Esc` で閉じられない、
 /// ホバー `×` や `Clear · 12h` の後も下層へ打鍵が抜ける、広幅で新タブ入力欄編集中に `⌘S` で
@@ -216,5 +217,161 @@ extension BrowserLayerViewTests {
     if let sv = view as? NSScrollView { result.append(sv) }
     for sub in view.subviews { result.append(contentsOf: collectScrollViews(in: sub)) }
     return result
+  }
+
+  // MARK: - 狭幅オーバーレイ中のアクティブタブ再クリックと再読込/停止契約
+
+  /// 狭幅オーバーレイ表示中かつツールバー URL 欄編集中にサイドバーで現在アクティブなタブを再クリックすると、
+  /// URL 編集を終了してオーバーレイを閉じ、焦点落下なしでブラウザ本体へ焦点を戻す。
+  func testSidebarOverlayActiveTabReclickEndsURLEditingAndReturnsFocusToBody() throws {
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
+    var focusDrops: [String] = []
+    window.onFirstResponderChange = { responder in
+      let focused = window.isKeyWindow && browser.focusIsInside
+      browser.setFocused(focused)
+      if !focused { focusDrops.append(String(describing: responder)) }
+    }
+
+    let server = try LocalLoopbackHTTPServer(routes: ["/active": "<title>Active</title><p>ok</p>"])
+    defer { server.stop() }
+    var finishes = 0
+    browser.onNavigationFinish = { finishes += 1 }
+    browser.setSheetRatio(0.40)  // 400pt < 520pt
+    browser.setMode(.sheet, animated: false)
+    browser.load(server.url(for: "/active"))
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "アクティブタブ読込完了")
+    let activeTab = try XCTUnwrap(session.store.activeTab)
+
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay, "前提: 狭幅オーバーレイ表示中")
+    _ = try beginAndFocusURLField(in: hosted)
+    XCTAssertTrue(browser.isEditingURL, "前提: ツールバー URL 欄編集中")
+    focusDrops.removeAll()
+
+    browser.sidebarActions.onSelectTab(activeTab.id)
+    XCTAssertFalse(browser.isEditingURL, "アクティブタブ再クリックで URL 編集を終了する")
+    XCTAssertFalse(browser.isSidebarOpen, "アクティブタブ再クリックで狭幅オーバーレイを閉じる")
+    XCTAssertTrue(window.firstResponder === browser.webView, "狭幅オーバーレイ閉鎖後に WKWebView へ焦点復帰")
+    XCTAssertEqual(focusDrops, [], "URL 編集終了・オーバーレイ閉鎖途中で NSWindow へ焦点落下しない")
+  }
+
+  /// 再読込 / 停止ボタンの有効状態（`canReloadOrStop`）・`reloadOrStop()` 戻り値・狭幅オーバーレイ開閉が、
+  /// 未遷移空タブ・未 materialize URL タブ・遷移済みタブ・読み込み中・初回遷移失敗の全状態で仕様と一致する。
+  func testReloadOrStopEnabledStateAndOverlayCloseAcrossTabStates() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/ok": .html("<!doctype html><title>OK</title><p>ok</p>"),
+      "/hang": .hang,
+    ])
+    defer { server.stop() }
+    let okURL = server.url(for: "/ok")
+
+    // 1. 未 materialize の URL 付きアクティブタブ（閉鎖中）では canReloadOrStop == true。
+    let closedHost = hostBrowser()
+    let unmaterialized = try XCTUnwrap(
+      closedHost.browser.session.openTab(section: .today, url: okURL, activate: true))
+    XCTAssertEqual(closedHost.browser.session.store.activeTab?.id, unmaterialized.id)
+    XCTAssertNil(closedHost.browser.mountedRuntime, "前提: 閉鎖中は未 materialize")
+    XCTAssertTrue(closedHost.browser.toolbar.canReloadOrStop, "未 materialize URL タブは再読込可能")
+
+    // 2. 未遷移空タブ: 無効状態・実ボタン押下不発・reloadOrStop() == false・狭幅オーバーレイ維持。
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setSheetRatio(0.40)  // 400pt < 520pt
+    browser.setMode(.sheet, animated: false)
+    placeOffscreen(window)
+    flush(window)
+
+    XCTAssertFalse(browser.toolbar.canReloadOrStop, "未遷移空タブでは再読込/停止ボタンが無効")
+    XCTAssertFalse(browser.reloadOrStop(), "未遷移空タブでは reloadOrStop() が false")
+    browser.openPopover(.profile)
+    clickWindowPoint(reloadButtonWindowPoint(in: browser), in: window)
+    XCTAssertTrue(browser.isPopoverOpen, "無効な再読込ボタンの実クリックは onReloadOrStop を発火しない")
+    browser.closePopover()
+
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay)
+    browser.toolbar.onReloadOrStop()
+    XCTAssertTrue(browser.isSidebarOverlay, "未遷移空タブで onReloadOrStop() を呼んでもオーバーレイを維持")
+    browser.toggleSidebar()
+
+    _ = try prepareEmptyRuntimeForObservation(in: browser)
+    XCTAssertFalse(browser.toolbar.canReloadOrStop, "未遷移ランタイムでも canReloadOrStop は false")
+    XCTAssertFalse(browser.reloadOrStop(), "未遷移ランタイムでも reloadOrStop() は false")
+
+    // 3. 遷移済みタブ: 有効状態・実ボタン押下でオーバーレイ閉鎖＋再読込・reloadOrStop() == true。
+    var finishes = 0
+    browser.onNavigationFinish = { finishes += 1 }
+    browser.load(okURL)
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "遷移済みページ読込完了")
+    XCTAssertTrue(browser.toolbar.canReloadOrStop, "遷移済みタブでは canReloadOrStop が true")
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay)
+    clickWindowPoint(reloadButtonWindowPoint(in: browser), in: window)
+    XCTAssertFalse(browser.isSidebarOpen, "有効な再読込ボタンの実クリックで狭幅オーバーレイを閉じる")
+    XCTAssertTrue(window.firstResponder === browser.webView, "再読込ボタン後に WKWebView へ焦点復帰")
+    pumpMain(until: { finishes >= 2 }, timeout: 5, "実ボタンクリックによる再読込完了")
+    XCTAssertTrue(browser.reloadOrStop(), "遷移済みタブの reloadOrStop() は true を返す")
+    pumpMain(until: { finishes >= 3 }, timeout: 5, "reloadOrStop() による再読込完了")
+
+    // 4. 読み込み中（停止）および初回遷移失敗（要求 URL 再試行）。
+    try assertReloadOrStopDuringLoadingAndInitialFailure(
+      in: hosted, hangURL: server.url(for: "/hang"))
+  }
+
+  private func assertReloadOrStopDuringLoadingAndInitialFailure(
+    in hosted: Hosted, hangURL: URL
+  ) throws {
+    let (window, browser) = (hosted.window, hosted.browser)
+
+    // 読み込み中: canReloadOrStop == true、停止実行で狭幅オーバーレイ閉鎖＋読み込み停止。
+    browser.load(hangURL)
+    pumpMain(
+      until: {
+        browser.toolbar.isLoading
+          && browser.mountedRuntime?.pendingNavigation?.didStartProvisional == true
+      }, timeout: 5, "読み込み中状態へ遷移")
+    XCTAssertTrue(browser.toolbar.canReloadOrStop, "読み込み中は停止可能として canReloadOrStop が true")
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay)
+    browser.toolbar.onReloadOrStop()
+    XCTAssertFalse(browser.isSidebarOpen, "読み込み中の停止ボタンで狭幅オーバーレイを閉じる")
+    XCTAssertTrue(window.firstResponder === browser.webView, "停止後に WKWebView へ焦点復帰")
+    pumpMain(
+      until: { !browser.isProvisionalNavigation && browser.webView?.isLoading == false },
+      timeout: 5, "読み込み中の停止操作で進行中ナビゲーションが停止する")
+
+    // 初回遷移失敗（要求 URL あり）: canReloadOrStop == true、再試行で狭幅オーバーレイ閉鎖＋読込成功。
+    let freshHosted = hostBrowser()
+    let (freshWindow, fresh) = (freshHosted.window, freshHosted.browser)
+    fresh.setSheetRatio(0.40)
+    fresh.setMode(.sheet, animated: false)
+    let closedPort = try LocalLoopbackHTTPServer.reserveClosedPort()
+    let retryURL = URL(string: "http://127.0.0.1:\(closedPort)/retry")!
+    try loadAndWaitForInitialFailure(retryURL, in: fresh, "初回遷移失敗完了")
+    XCTAssertNil(fresh.committedURL)
+    XCTAssertNil(fresh.webView?.url)
+    XCTAssertFalse(fresh.toolbar.isLoading)
+    XCTAssertEqual(fresh.lastRequestedURL, retryURL)
+    XCTAssertTrue(fresh.toolbar.canReloadOrStop, "初回遷移失敗後も要求 URL があり canReloadOrStop が true")
+
+    let retryServer = try LocalLoopbackHTTPServer(
+      port: closedPort, routes: ["/retry": "<!doctype html><title>Retry</title><p>ok</p>"])
+    defer { retryServer.stop() }
+    fresh.toggleSidebar()
+    XCTAssertTrue(fresh.isSidebarOverlay)
+    fresh.toolbar.onReloadOrStop()
+    XCTAssertFalse(fresh.isSidebarOpen, "初回遷移失敗後の再読込ボタンで狭幅オーバーレイを閉じる")
+    XCTAssertTrue(freshWindow.firstResponder === fresh.webView, "再試行後に WKWebView へ焦点復帰")
+    pumpMain(until: { fresh.committedURL == retryURL }, timeout: 5, "要求 URL の再試行で読込成功")
+  }
+
+  private func reloadButtonWindowPoint(in browser: BrowserLayerView) -> NSPoint {
+    let x =
+      Theme.Layout.browserBarLeading
+      + (Theme.Layout.browserIconButton + Theme.Layout.browserBarGap) * 3
+      + Theme.Layout.browserIconButton / 2
+    return browser.barHost.convert(NSPoint(x: x, y: browser.barHost.bounds.midY), to: nil)
   }
 }

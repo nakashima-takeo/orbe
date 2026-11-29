@@ -6,8 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// 新タブ画面背景余白への実クリック焦点到達、非空タブの非掃除、`session.openTab` 非フォーカス、
-/// 非変換 `Esc` 取消、`openNewTab()` 直後の `beginURLEditing()` 非奪取、および `BrowserInlineTextField` の
-/// 編集中 `focusToken` 非破棄・非表示ゴースト焦点ガードを守る。
+/// 非変換 `Esc` 取消、ツールバー URL 編集中における新タブ `focusToken` の非奪取、および
+/// `BrowserInlineTextField` の編集中 `focusToken` 非破棄・非表示ゴースト焦点ガードを守る。
 extension BrowserLayerViewTests {
   /// `BrowserNewTabView` の背景余白への実マウスクリックが `ScrollView` に遮られず `onTapBackground` へ届き、
   /// 非フォーカス右シートからでも新タブ入力欄編集中からでもブラウザ層へ焦点が移る。
@@ -68,7 +68,7 @@ extension BrowserLayerViewTests {
 
   /// `session.openTab` 直接呼び出しでは中央入力欄へ自動フォーカスせず、非空 `TODAY` タブは
   /// クイックアクセス／復元で掃除されず、新タブ入力欄の非変換 `Esc` で `cancelNewTabURL()` が動く。
-  /// また `openNewTab()` 直後に `beginURLEditing()` が入ってもツールバー URL 編集を奪わない。
+  /// またツールバー URL 欄編集中に新タブ `focusToken` が進んでも焦点を奪われない。
   func testNewTabDirectOpenCancelEscNonEmptyProtectionAndToolbarEditingPrecedence() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
@@ -276,17 +276,20 @@ extension BrowserLayerViewTests {
     }
   }
 
-  /// 非フォーカス右シートからの `openNewTab()` は成功時・`session.openTab` 失敗時のいずれも
-  /// 同一ターンで同期 `focusBrowser()` し、下層へ焦点を残さない。
+  /// 非フォーカス右シートからの `openNewTab()`（成功時・`session.openTab` 失敗時）および
+  /// 新タブ中央 URL ボックスクリック（`onTapInputBox`）は、いずれも同一ターンで同期
+  /// `focusBrowser()` し、下層へ焦点を残さない。
   func testOpenNewTabFromUnfocusedSheetFocusesBrowserSynchronously() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
     let outsider = NSTextField(frame: NSRect(x: 20, y: 20, width: 100, height: 24))
     hosted.underlay.addSubview(outsider)
     browser.setMode(.sheet, animated: false)
+
+    // 1. openNewTab() 成功経路: 同一ターンで同期 focusBrowser()、次ターンで新タブ中央入力欄へ焦点。
     XCTAssertTrue(window.makeFirstResponder(outsider))
     XCTAssertFalse(browser.focusIsInside, "前提: 下層に焦点")
-
     browser.sidebarActions.onOpenNewTab()
     XCTAssertTrue(window.firstResponder === browser, "openNewTab() 直後に同期でブラウザへ焦点を移す")
     XCTAssertTrue(browser.focusIsInside)
@@ -295,6 +298,35 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(
       (window.firstResponder as? NSTextView)?.isDescendant(of: browser.newTabHost) == true,
       "次ターンで新タブ中央入力欄へ焦点が移る")
+
+    // 2. 新タブ中央 URL ボックスのアイコン・余白クリック（onTapInputBox）: 同一ターンで同期 focusBrowser()。
+    XCTAssertTrue(window.makeFirstResponder(outsider))
+    XCTAssertFalse(browser.focusIsInside, "前提: 下層に焦点")
+    XCTAssertFalse(browser.newTabModel.isInputFocused, "前提: 新タブ入力欄は非フォーカス")
+    browser.newTabActions.onTapInputBox()
+    XCTAssertTrue(
+      window.firstResponder === browser,
+      "非フォーカス右シートからの onTapInputBox() で同一ターンにブラウザへ焦点を移す")
+    XCTAssertTrue(browser.focusIsInside)
+    flush(window)
+    nextTurn()
+    XCTAssertTrue(
+      (window.firstResponder as? NSTextView)?.isDescendant(of: browser.newTabHost) == true,
+      "次ターンで新タブ中央入力欄へ焦点が移る")
+
+    // 3. session.openTab 失敗経路（activeSpace == nil）でも同一ターンで同期 focusBrowser() する。
+    let wsId = try XCTUnwrap(session.store.currentWorkspaceId)
+    XCTAssertTrue(session.selectSpace(.local))
+    session.removeLocalSpace(for: wsId)
+    XCTAssertNil(session.store.activeSpace, "前提: activeSpace == nil で session.openTab が失敗する")
+    XCTAssertTrue(window.makeFirstResponder(outsider))
+    XCTAssertFalse(browser.focusIsInside, "前提: 下層に焦点")
+    browser.sidebarActions.onOpenNewTab()
+    XCTAssertNil(session.store.activeTab, "activeSpace == nil のため新規タブは作成されない")
+    XCTAssertTrue(
+      window.firstResponder === browser,
+      "session.openTab 失敗時も同一ターンで同期 focusBrowser() し下層へ焦点を残さない")
+    XCTAssertTrue(browser.focusIsInside)
   }
 }
 

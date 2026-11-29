@@ -120,7 +120,8 @@ extension BrowserLayerViewTests {
     flush(window)
     _ = try waitPopoverEditor(in: hosted, "プロファイル変更前の編集フォーム入力欄に焦点")
     try clickPopover(
-      .spaceFormProfileOption(index: otherIndex, total: session.store.profiles.count), in: hosted)
+      .spaceEditFormProfileOption(index: otherIndex, total: session.store.profiles.count),
+      in: hosted)
     deliverKeyDown(popoverKey("\r", keyCode: 36, in: window), to: window)
     flush(window)
     XCTAssertEqual(session.store.space(id: spaceId)?.profileId, otherProfile.id)
@@ -280,7 +281,7 @@ extension BrowserLayerViewTests {
   private enum PopoverClickTarget {
     case spaceFormDeleteAction
     case spaceDeleteConfirmButton
-    case spaceFormProfileOption(index: Int, total: Int)
+    case spaceEditFormProfileOption(index: Int, total: Int)
     case profileMCPToggle
     case profileCreateAction
     case profileFormBackButton
@@ -294,7 +295,8 @@ extension BrowserLayerViewTests {
     let doc = try popoverDocumentView(in: hosted.browser)
     let row = Theme.Layout.browserSidebarRow
     let actionButtonH: CGFloat = 28
-    let profileOptionStep: CGFloat = 30
+    let profileOptionH: CGFloat = 28
+    let profileOptionStep = profileOptionH + 2
     let dividerH = Theme.Stroke.hairline + Theme.Space.tick * 2
     let point: NSPoint
     switch target {
@@ -304,11 +306,11 @@ extension BrowserLayerViewTests {
       point = pointInDoc(
         doc, x: doc.bounds.maxX - (Theme.Space.beat + 20),
         fromBottom: Theme.Space.beat + actionButtonH / 2)
-    case .spaceFormProfileOption(let index, let total):
+    case .spaceEditFormProfileOption(let index, let total):
       let footerH =
         Theme.Space.beat + row + (Theme.Stroke.hairline + 4) + Theme.Space.step * 3
         + (actionButtonH + 2)
-      let offset = footerH + CGFloat(total - 1 - index) * profileOptionStep + actionButtonH / 2
+      let offset = footerH + CGFloat(total - 1 - index) * profileOptionStep + profileOptionH / 2
       point = pointInDoc(doc, x: doc.bounds.midX, fromBottom: offset)
     case .profileMCPToggle:
       // ヘッダ（note + 2 行 + step）+ divider の直下にある MCP トグル行の中央。
