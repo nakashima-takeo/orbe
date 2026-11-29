@@ -8,21 +8,36 @@ import XCTest
 /// PR の diff の、自分のコメントの編集と削除。PR の中身とレビューのやりとりは差し替えの構造体が答える。
 ///
 /// 壊れると何が起きるか: 人のコメントに「編集」「削除」が出る。「編集」を押しても欄が出ない・焦点が入らない。直していない本文を
-/// 保存できる。保存が通っても欄が残る・通らなかったのに書きかけが消える。送信済みのコメントが確認なしに消える。
+/// 保存できる。保存が通っても欄が残る・通らなかったのに書きかけが消える。送信済みのコメントが確認なしに消える。送信済みの
+/// コメントの「削除」を押しても、確認が出ないので消せない。直している途中で diff を閉じて開き直すと、直した字が欄に出ない。
+/// 直しているコメントが GitHub から消えると、直した字が画面から消え、編集を取り消せない。
 extension EditorDiffTests {
-  /// スレッド T（新しい側の行 3）——自分のコメント `own`（編集と削除ができる）と、人の返信。
-  func editableThread(pending: Bool, body: String = "元の本文") -> GitHubPullRequestReview.Thread {
+  /// 自分のコメント `own`（編集と削除ができる）。
+  private func own(pending: Bool, body: String = "元の本文") -> GitHubPullRequestReview.Comment {
+    .init(
+      id: "own", author: "you", body: body, createdAt: Date(timeIntervalSince1970: 100),
+      isPending: pending, canEdit: true, canDelete: true)
+  }
+
+  /// 人の返信 `theirs`。
+  private var theirs: GitHubPullRequestReview.Comment {
+    .init(
+      id: "theirs", author: "octocat", body: "返信", createdAt: Date(timeIntervalSince1970: 200),
+      isPending: false)
+  }
+
+  /// スレッド T（新しい側の行 3）——コメントは `comments`。
+  private func thread(_ comments: [GitHubPullRequestReview.Comment])
+    -> GitHubPullRequestReview.Thread
+  {
     GitHubPullRequestReview.Thread(
       id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
-      canResolve: true, canUnresolve: false,
-      comments: [
-        .init(
-          id: "own", author: "you", body: body, createdAt: Date(timeIntervalSince1970: 100),
-          isPending: pending, canEdit: true, canDelete: true),
-        .init(
-          id: "theirs", author: "octocat", body: "返信", createdAt: Date(timeIntervalSince1970: 200),
-          isPending: false),
-      ])
+      canResolve: true, canUnresolve: false, comments: comments)
+  }
+
+  /// スレッド T——自分のコメント `own` と、人の返信。
+  func editableThread(pending: Bool, body: String = "元の本文") -> GitHubPullRequestReview.Thread {
+    thread([own(pending: pending, body: body), theirs])
   }
 
   /// 絵の差し込み `zone` の今の絵の、押せる場所。
@@ -34,7 +49,8 @@ extension EditorDiffTests {
   }
 
   /// 「編集」「削除」は自分のコメントにだけ出る。「編集」を押すと、編集の欄が出て、改行を LF に揃えた本文が入り、焦点も入る。その
-  /// コメントの行は「削除」だけになる。直していない間は保存できず、直して ⌘↵ で本文の更新を書き、通れば欄が消える。
+  /// コメントの行は「削除」だけになる。直していない間と、空白と改行だけにした間は保存できず、直して ⌘↵ で本文の更新を書き、
+  /// 通れば欄が消える。
   func testEditingAnOwnCommentSavesTheChangedBody() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: true, body: "1 行目\r\n2 行目")]
@@ -55,6 +71,10 @@ extension EditorDiffTests {
     XCTAssertTrue(controls(of: zone).contains(.delete(comment: "own")))
     XCTAssertFalse(controls(of: zone).contains(.save(comment: "own")), "直していない間は保存できない")
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
+    XCTAssertEqual(remote.writes, [])
+    surface.replaceText(of: editor.field, with: " \n")
+    XCTAssertFalse(controls(of: zone).contains(.save(comment: "own")), "空白と改行だけの間は保存できない")
+    editor.field.didSubmit?(editor.field)
     XCTAssertEqual(remote.writes, [])
 
     surface.replaceText(of: editor.field, with: "直した本文")
@@ -93,20 +113,20 @@ extension EditorDiffTests {
     XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
-  /// 未送信のコメントの削除は、押すとそのまま書く。送信済みのコメントの削除は、確認を求め、確定すると書く。
+  /// 未送信のコメントの削除は、押すとそのまま書く。送信済みのコメントの削除は、面の中の確認を出し、確定すると書く。
   func testDeletingAsksForConfirmationOnlyForSubmittedComments() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: true)]
-    let (diff, surface) = try commentedDiff(remote)
+    let (diff, tab) = try commentedTab(remote)
+    let surface = try engine(diff.newSurface)
     let layer = try XCTUnwrap(diff.comments)
     let zone = try XCTUnwrap(layer.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    var confirmations: [(EditorConfirmContent, () -> Void)] = []
-    layer.onConfirm = { confirmations.append(($0, $1)) }
+    let confirm = tab.group.view.editor.confirm
 
     zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
     XCTAssertEqual(remote.writes, [.deleteComment("own")], "未送信のコメントは確認なし")
-    XCTAssertTrue(confirmations.isEmpty)
+    XCTAssertFalse(confirm.isShown)
 
     remote.threads = [editableThread(pending: false)]
     layer.state.reload()
@@ -117,28 +137,77 @@ extension EditorDiffTests {
       }, "送信済みのコメントとして読み直す")
     zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
     XCTAssertEqual(remote.writes.count, 1, "確定するまで書かない")
-    XCTAssertEqual(confirmations.count, 1)
     XCTAssertTrue(
       [Language.ja, .en].map { L10n.string(.editorPrCommentDeleteTitle, $0) }
-        .contains(confirmations.first?.0.title ?? ""))
-    confirmations.first?.1()
+        .contains(confirm.content?.title ?? ""), "面の中の確認が出る")
+    confirm.confirm()
     XCTAssertEqual(remote.writes, [.deleteComment("own"), .deleteComment("own")])
+  }
+
+  /// 編集の書きかけは、diff を閉じて同じファイルを開き直すと、同じコメントの編集の欄に出る。自分の未送信のコメント 1 つだけの
+  /// スレッドは、カードで出る。
+  func testAnEditDraftSurvivesClosingTheDiff() throws {
+    let remote = Remote()
+    remote.threads = [thread([own(pending: true)])]
+    let (diff, tab) = try commentedTab(remote)
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    let zone = try XCTUnwrap(layer.zone(thread: "T"))
+    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
+    zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
+    surface.replaceText(of: try XCTUnwrap(zone.editors["own"]).composer.field, with: "直しかけ")
+
+    tab.group.editor.closeDiff(on: .pullRequest)
+    let (reopened, _) = try open(layer.state, into: tab)
+    let next = try XCTUnwrap(reopened.comments?.zone(thread: "T"))
+    let nextSurface = try engine(reopened.newSurface)
+    pumpMain(
+      until: { nextSurface.rows.block(ofZone: ObjectIdentifier(next)) != nil },
+      "開き直した diff にスレッドが置かれる")
+    XCTAssertFalse(next === zone, "前提: 開き直した diff は別の絵の差し込みを持つ")
+    XCTAssertEqual(next.editors["own"]?.composer.text, "直しかけ")
+    XCTAssertEqual(
+      Set(controls(of: next)),
+      [.delete(comment: "own"), .save(comment: "own"), .cancelEdit(comment: "own")],
+      "カード: 頭の「削除」と「保存」「取り消す」")
+  }
+
+  /// スレッドは残り、編集しているコメントだけが GitHub から消えたら、編集の欄は直した字ごと残り、保存できない（⌘↵ も
+  /// 受け付けない）。「取り消す」で消える。
+  func testAnEditOfACommentGoneFromGitHubStaysButCannotBeSaved() throws {
+    let remote = Remote()
+    remote.threads = [editableThread(pending: false)]
+    let (diff, surface) = try commentedDiff(remote)
+    let layer = try XCTUnwrap(diff.comments)
+    let zone = try XCTUnwrap(layer.zone(thread: "T"))
+    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
+    zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
+    let editor = try XCTUnwrap(zone.editors["own"]?.composer)
+    surface.replaceText(of: editor.field, with: "直しかけ")
+    XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")), "前提: 消える前は保存できる")
+
+    remote.threads = [thread([theirs])]
+    layer.state.reload()
+    pumpMain(until: { zone.subject == .thread(self.thread([self.theirs])) }, "コメントが消えたスレッドを読み直す")
+    XCTAssertEqual(zone.editors["own"]?.composer.text, "直しかけ")
+    let shown = controls(of: zone)
+    XCTAssertTrue(shown.contains(.cancelEdit(comment: "own")), "編集の欄は残る")
+    XCTAssertFalse(shown.contains(.save(comment: "own")))
+    XCTAssertFalse(shown.contains(.delete(comment: "own")))
+    editor.field.didSubmit?(editor.field)
+    XCTAssertEqual(remote.writes, [], "消えたコメントへは書かない")
+
+    zone.zone(.pressed(PrCommentControl.cancelEdit(comment: "own")))
+    XCTAssertTrue(zone.editors.isEmpty)
+    XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
   /// 自分の未送信のコメント 1 つだけのスレッドは、畳んで 1 行の札で出る（押せる場所は、札の全体と「編集」「削除」）。札の
   /// 「編集」でカードに替わって入力欄に焦点が入り、「取り消す」で札に戻る——選んだ姿（畳む）は変わらない。札を押すと開いた
   /// スレッドになり、「折りたたむ」で札に戻る。コメントが増えて札の条件を外れたら、開いた姿になる。
   func testAnOwnPendingCommentIsABannerThatBecomesACardWhileEditing() throws {
-    let own = GitHubPullRequestReview.Comment(
-      id: "own", author: "you", body: "本文", createdAt: Date(timeIntervalSince1970: 100),
-      isPending: true, canEdit: true, canDelete: true)
-    let thread = { (comments: [GitHubPullRequestReview.Comment]) in
-      GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
-        canResolve: true, canUnresolve: false, comments: comments)
-    }
     let remote = Remote()
-    remote.threads = [thread([own])]
+    remote.threads = [thread([own(pending: true)])]
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
     let zone = try XCTUnwrap(layer.zone(thread: "T"))
@@ -165,10 +234,7 @@ extension EditorDiffTests {
     zone.zone(.pressed(PrCommentControl.collapse))
     XCTAssertEqual(Set(controls(of: zone)), banner, "「折りたたむ」で札に戻る")
 
-    let reply = GitHubPullRequestReview.Comment(
-      id: "theirs", author: "octocat", body: "返信", createdAt: Date(timeIntervalSince1970: 200),
-      isPending: false)
-    remote.threads = [thread([own, reply])]
+    remote.threads = [editableThread(pending: true)]
     layer.state.reload()
     pumpMain(until: { !zone.isCollapsed }, "札の条件を外れたスレッドは、開いた姿になる")
   }
