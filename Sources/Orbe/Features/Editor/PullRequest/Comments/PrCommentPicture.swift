@@ -219,22 +219,34 @@ enum PrCommentPicture {
   /// 畳んだ頭に出す本文の先頭の、字（Unicode のスカラー）の数の上限（組む字を本文の長さに依らず抑える）。
   private static let summaryLimit = 200
 
-  /// `string` を幅 `width` に収めたもの（収まらなければ末尾を省く）。省いても 1 字も入らなければ nil。
+  /// `string` を幅 `width` に収めたもの（収まらなければ末尾を省く）。省いて 1 字も残らなければ nil。
   static func fitted(_ string: String, font: NSFont, width: CGFloat) -> String? {
     let cut = truncated(string, font: font, width: width)
-    guard !cut.isEmpty, cut != "…", PrCommentStyle.width(cut, font) <= width else { return nil }
-    return cut
+    return cut.isEmpty || cut == ellipsis ? nil : cut
   }
 
-  /// `string` が幅 `width` に収まらなければ、収まる所で切って「…」を付ける。
+  /// `string` が幅 `width` に収まらなければ、末尾を省いて「…」を付ける。残すのは、「…」を付けた幅が `width` に収まる、
+  /// いちばん長い先頭（字の塊の境で切る）。1 字も残せなければ「…」だけ、「…」も収まらなければ空の文字列。返す文字列の
+  /// 幅は `width` を超えない。
   static func truncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard width > 0 else { return "" }
     let line = ZoneTextLayout.line([ZoneTextRun(string, font: font, color: .black)])
     guard line.width > width else { return string }
-    let ellipsis = "…"
-    let end = line.offset(atX: max(0, width - PrCommentStyle.width(ellipsis, font)))
-    let utf16 = string.utf16
-    let index = utf16.index(utf16.startIndex, offsetBy: end)
-    return String(string[..<index]) + ellipsis
+    let fits = { (end: String.Index) in
+      PrCommentStyle.width(String(string[..<end]) + ellipsis, font) <= width
+    }
+    // 切る所の見当は、幅から「…」の幅を引いた位置にいちばん近い字の境目に付け、そこから実際の幅で前後へ合わせる（見当が
+    // ずれるのは、境目への丸めと、「…」との間の詰めがあるため）。
+    let ends = Array(string.indices)
+    let guess = string.utf16.index(
+      string.utf16.startIndex,
+      offsetBy: line.offset(atX: max(0, width - PrCommentStyle.width(ellipsis, font))))
+    var cut = ends.lastIndex { $0 <= guess } ?? 0
+    while cut > 0, !fits(ends[cut]) { cut -= 1 }
+    while cut + 1 < ends.count, fits(ends[cut + 1]) { cut += 1 }
+    guard cut > 0 || fits(ends[0]) else { return "" }
+    return String(string[..<ends[cut]]) + ellipsis
   }
+
+  private static let ellipsis = "…"
 }
