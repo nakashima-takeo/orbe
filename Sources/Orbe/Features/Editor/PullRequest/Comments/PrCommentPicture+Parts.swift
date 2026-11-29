@@ -5,7 +5,7 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// スレッドの絵の部品——頭・コメント・本文・返信の行・失敗の文。
+/// スレッドの絵の部品——頭・コメント・本文・返信の行・入力欄の箱・失敗の文。
 extension PrCommentPicture {
   /// 頭の右の押せる文言。
   private struct HeadControl {
@@ -80,12 +80,12 @@ extension PrCommentPicture {
     return right
   }
 
-  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。本文は、組んだ本文の層 `body` をメタの行の
-  /// 下に置く。高さを返す。
+  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。本文には、組んだ本文の層をメタの行の下に
+  /// 置く。編集しているコメントは、本文の代わりに編集の欄を置く。高さを返す。
   static func comment(
-    _ comment: GitHubPullRequestReview.Comment, _ body: PrCommentBody?, in frame: CGRect,
-    top: CGFloat, _ canvas: inout PrCommentCanvas
+    _ entry: Entry, in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
+    let comment = entry.comment
     let size = Size.editorPrThreadAvatar
     let avatar = CGRect(
       x: frame.minX + 1 + Size.editorPrThreadPadX, y: top, width: size, height: size)
@@ -98,10 +98,16 @@ extension PrCommentPicture {
       x: avatar.midX - PrCommentStyle.width(initials, avatarFont) / 2,
       baseline: PrCommentStyle.baseline(top: avatar.minY, height: size, font: avatarFont))
     let left = avatar.maxX + Size.editorPrThreadAvatarGap
+    let right = frame.maxX - 1 - Size.editorPrThreadPadX
     let metaHeight = Fonts.editorPrThreadHead.pointSize * Fonts.editorPrThreadBodyLineHeight
     meta(comment, at: CGPoint(x: left, y: top), height: metaHeight, &canvas)
+    commentControls(entry, at: CGPoint(x: right, y: top + metaHeight / 2), &canvas)
     var y = top + metaHeight
-    if let body {
+    if let composer = entry.editing {
+      y += editor(
+        entry, composer, in: CGRect(x: left, y: y, width: max(0, right - left), height: 0),
+        &canvas)
+    } else if let body = entry.body {
       canvas.place(body, comment: comment.id, at: CGPoint(x: left, y: y))
       y += body.height
     }
@@ -140,9 +146,10 @@ extension PrCommentPicture {
 
   /// 返信の行（高さ 26 と改行ごとに 1 行・左右の余白 12・間 8）: 返信欄と、右に `buttons`（左から順）。高さを返す。
   static func reply(
-    _ field: ZoneTextField, buttons: [PrCommentControl], in frame: CGRect, top: CGFloat,
+    _ composer: PrCommentComposer, buttons: [PrCommentControl], in frame: CGRect, top: CGFloat,
     _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
+    let field = composer.field
     let lineHeight = field.style.lineHeight
     let control = Size.editorPrThreadControl
     let height = control + CGFloat(field.lineCount - 1) * lineHeight
@@ -151,14 +158,26 @@ extension PrCommentPicture {
     for button in buttons.reversed() {
       let sends = button != .cancel
       let enabled =
-        !writing && (!sends || canvas.state.canSend)
-        && (button != .add || canvas.state.hasText)
+        !writing && (!sends || canvas.state.canSend) && (button != .add || composer.hasText)
       right -= self.button(button, enabled: enabled, right: right, top: top, &canvas)
       right -= Size.editorPrThreadGap
     }
     let left = frame.minX + 1 + Size.editorPrThreadPadX
-    let input = CGRect(x: left, y: top, width: max(0, right - left), height: height)
-    let focused = canvas.state.isFieldPrimary && !writing
+    fieldBox(
+      composer, in: CGRect(x: left, y: top, width: max(0, right - left), height: height),
+      padY: (control - lineHeight) / 2, placeholder: .editorPrThreadReplyPlaceholder, &canvas)
+    return height
+  }
+
+  /// 入力欄の箱（角丸 4・沈んだ地・枠 1。入力欄が主の間は焦点の枠）を `input` に敷き、左右の余白 8・上の余白 `padY` の所に
+  /// 入力欄の中身を置く。空の入力欄には、`placeholder` の文言を出す。
+  static func fieldBox(
+    _ composer: PrCommentComposer, in input: CGRect, padY: CGFloat, placeholder: L10nKey?,
+    _ canvas: inout PrCommentCanvas
+  ) {
+    let field = composer.field
+    let writing = canvas.state.isWriting
+    let focused = composer.isPrimary && !writing
     canvas.elements.append(
       .box(
         ZoneBox(
@@ -167,41 +186,55 @@ extension PrCommentPicture {
             color: canvas.enabled(
               focused ? Ink.editorPrFieldFocus : EditorStyle.hairline(0.10), !writing),
             width: 1))))
+    let lineHeight = field.style.lineHeight
     let text = CGRect(
-      x: input.minX + 1 + Size.editorPrThreadFieldPadX,
-      y: input.minY + (control - lineHeight) / 2,
+      x: input.minX + 1 + Size.editorPrThreadFieldPadX, y: input.minY + padY,
       width: max(0, input.width - 2 - Size.editorPrThreadFieldPadX * 2),
       height: CGFloat(field.lineCount) * lineHeight)
-    let font = field.style.font
-    if field.string.isEmpty {
+    if let placeholder, field.string.isEmpty {
+      let font = field.style.font
       canvas.label(
-        L10n.string(.editorPrThreadReplyPlaceholder, canvas.state.language), font: font,
-        color: Ink.editorTertiary, x: text.minX,
+        L10n.string(placeholder, canvas.state.language), font: font, color: Ink.editorTertiary,
+        x: text.minX,
         baseline: PrCommentStyle.baseline(top: text.minY, height: lineHeight, font: font))
     }
-    if writing {
-      // 書き込みの最中は入力欄を置かず（打てない）、本文を押せない姿の字で描く。
-      for (row, string) in field.string.components(separatedBy: "\n").enumerated() {
-        canvas.label(
-          string, font: font, color: canvas.enabled(field.style.textColor, false), x: text.minX,
-          baseline: PrCommentStyle.baseline(
-            top: text.minY + CGFloat(row) * lineHeight, height: lineHeight, font: font))
-      }
-    } else {
-      canvas.elements.append(.field(ZoneField(frame: text, field: field)))
-    }
-    return height
+    fieldContent(field, in: text, &canvas)
   }
 
-  /// 返信の行のボタン 1 つ（高さ 26・左右の余白 10・角丸 4）を右端 `right` に置き、幅を返す。「レビューに追加」は accent の地、
+  /// 入力欄 `field` の中身を矩形 `text` に置く。書き込みの最中は入力欄を置かず（打てない）、入力欄の本文を押せない姿の字で描く。
+  static func fieldContent(
+    _ field: ZoneTextField, in text: CGRect, _ canvas: inout PrCommentCanvas
+  ) {
+    guard canvas.state.isWriting else {
+      canvas.elements.append(.field(ZoneField(frame: text, field: field)))
+      return
+    }
+    let font = field.style.font
+    let lineHeight = field.style.lineHeight
+    for (row, string) in field.string.components(separatedBy: "\n").enumerated() {
+      canvas.label(
+        string, font: font, color: canvas.enabled(field.style.textColor, false), x: text.minX,
+        baseline: PrCommentStyle.baseline(
+          top: text.minY + CGFloat(row) * lineHeight, height: lineHeight, font: font))
+    }
+  }
+
+  /// 欄のボタン 1 つ（高さ 26・左右の余白 10・角丸 4）を右端 `right` に置き、幅を返す。「レビューに追加」「保存」は accent の地のボタン、
   /// ほかは枠のボタン（ホバーで fill .06 の地）。
-  private static func button(
+  static func button(
     _ button: PrCommentControl, enabled: Bool, right: CGFloat, top: CGFloat,
     _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
-    let primary = button == .add
+    let primary: Bool
+    let key: L10nKey
+    switch button {
+    case .add: (primary, key) = (true, .editorPrThreadAdd)
+    case .save: (primary, key) = (true, .editorPrCommentSave)
+    case .resolveReply: (primary, key) = (false, .editorPrThreadResolveReply)
+    default: (primary, key) = (false, .editorPrThreadCancel)
+    }
     let font = primary ? Fonts.editorPrThreadPrimaryButton : Fonts.editorPrThreadButton
-    let label = L10n.string(buttonLabel(button), canvas.state.language)
+    let label = L10n.string(key, canvas.state.language)
     let width = PrCommentStyle.width(label, font) + Size.editorPrThreadButtonPadX * 2
     let rect = CGRect(
       x: right - width, y: top, width: width, height: Size.editorPrThreadControl)
@@ -251,13 +284,5 @@ extension PrCommentPicture {
       font: font, color: color, x: left,
       baseline: PrCommentStyle.baseline(top: top, height: height, font: font))
     return height + Size.editorPrThreadListPadY
-  }
-
-  private static func buttonLabel(_ control: PrCommentControl) -> L10nKey {
-    switch control {
-    case .add: .editorPrThreadAdd
-    case .resolveReply: .editorPrThreadResolveReply
-    default: .editorPrThreadCancel
-    }
   }
 }

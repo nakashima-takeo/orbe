@@ -91,6 +91,14 @@ extension L10n {
     ),
     .editorPrThreadDeleted: ("このスレッドは GitHub から削除されました", "This thread was deleted on GitHub"),
     .editorPrSuggestion: ("提案", "Suggestion"),
+    .editorPrCommentEdit: ("編集", "Edit"),
+    .editorPrCommentDelete: ("削除", "Delete"),
+    .editorPrCommentSave: ("保存", "Save"),
+    .editorPrCommentDeleted: ("このコメントは GitHub から削除されました", "This comment was deleted on GitHub"),
+    .editorPrCommentDeleteTitle: ("コメントを削除しますか？", "Delete this comment?"),
+    .editorPrCommentDeleteMessage: (
+      "GitHub からも消えます。元に戻せません。", "It is also removed from GitHub. This can’t be undone."
+    ),
     .editorPrWriteTimedOut: (
       "GitHub の応答がありません。反映されたかは GitHub で確かめてください",
       "GitHub didn’t respond. Check on GitHub whether it was applied"

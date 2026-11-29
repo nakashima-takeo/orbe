@@ -5,26 +5,34 @@ import OrbeEditorCore
 ///
 /// 箱は本文の区画の左端から始まり、右に 16、上に 4、下に 8 の空きを持つ（角丸 6・枠 1・影 0 10 30）。開いたスレッドは、頭（高さ
 /// 26 と下縁 1。上の 2 角だけ丸い。「行 N」（範囲なら「行 N〜M」）・状態・「解決」・「折りたたむ」）・コメントの列（アバターの
-/// 頭文字の円・書いた人と時刻と未送信の札・本文）・返信の行（返信欄・「レビューに追加」・「解決して返信」）・失敗の文。畳んだ
+/// 頭文字の円・書いた人と時刻と未送信の札・自分のコメントの「編集」「削除」・本文。編集しているコメントは、本文の代わりに
+/// 編集の欄）・返信の行（返信欄・「レビューに追加」・「解決して返信」）・失敗の文。畳んだ
 /// スレッドは頭の帯だけ（4 角とも丸い）で、「行 N」の後に最初のコメントの書いた人と本文の先頭 1 行を出す。新しいコメントの欄は、
 /// 箱から頭とコメントの列を除いた形（返信欄・「レビューに追加」・「取り消す」）で、範囲の欄だけ、箱の中の最初の行（高さ 26）に
 /// 「N〜M 行にコメント」を出す。書き込めない間（欄の行を移している・行が現在の diff に無い）は「レビューに追加」を押せない
 /// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。
 @MainActor
 enum PrCommentPicture {
-  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・入力欄が主か・失敗の文・置き場所の文・書き込めるか・入力欄に字が
-  /// あるか・文言の言語）。
+  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・文言の言語）。入力欄ごとの
+  /// 状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
   struct State {
     let lines: GitHubLineRange
     let hovered: PrCommentControl?
     let isWriting: Bool
-    let isFieldPrimary: Bool
     let failure: String?
     let notice: PrCommentNotice?
-    /// 書き込める（→ `PrCommentZone.canSend`）と、入力欄に空白と改行のほかの字がある。
+    /// 書き込める（→ `PrCommentZone.canSend`）。
     let canSend: Bool
-    let hasText: Bool
     let language: Language
+  }
+
+  /// 開いたスレッドに並べるコメント 1 件——コメントの値と、組んだ本文の層（まだ組んでいなければ nil）と、編集しているなら
+  /// その欄の部品と、GitHub から消えたコメントか（編集の欄だけを残している）。
+  struct Entry {
+    let comment: GitHubPullRequestReview.Comment
+    var body: PrCommentBody?
+    let editing: PrCommentComposer?
+    let isGone: Bool
   }
 
   /// 組んだ絵と、その絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）と、開いたスレッドのコメントごとの
@@ -69,8 +77,8 @@ enum PrCommentPicture {
   // MARK: - 開いたスレッド
 
   static func expanded(
-    _ thread: GitHubPullRequestReview.Thread, bodies: [String: PrCommentBody],
-    field: ZoneTextField, _ state: State, width: CGFloat
+    _ thread: GitHubPullRequestReview.Thread, entries: [Entry], composer: PrCommentComposer,
+    _ state: State, width: CGFloat
   ) -> Composed {
     var canvas = PrCommentCanvas(state: state)
     let frame = box(width)
@@ -78,17 +86,17 @@ enum PrCommentPicture {
     header(thread, collapsed: false, in: frame, top: y, &canvas)
     y += Size.editorPrThreadHead + 1 + Size.editorPrThreadListPadY
     var spans: [String: Range<CGFloat>] = [:]
-    for (index, comment) in thread.comments.enumerated() {
+    for (index, entry) in entries.enumerated() {
       if index > 0 { y += Size.editorPrThreadCommentGap }
       let top = y
-      y += self.comment(comment, bodies[comment.id], in: frame, top: y, &canvas)
-      spans[comment.id] = top..<y
+      y += comment(entry, in: frame, top: y, &canvas)
+      spans[entry.comment.id] = top..<y
     }
     y += Size.editorPrThreadListPadY
     if thread.canReply {
       let resolves = !thread.isResolved && thread.canResolve
       y += reply(
-        field, buttons: resolves ? [.add, .resolveReply] : [.add], in: frame, top: y, &canvas)
+        composer, buttons: resolves ? [.add, .resolveReply] : [.add], in: frame, top: y, &canvas)
       y += Size.editorPrThreadListPadY
     }
     y += notice(in: frame, top: y, &canvas)
@@ -123,7 +131,7 @@ enum PrCommentPicture {
 
   // MARK: - 新しいコメントの欄
 
-  static func draft(field: ZoneTextField, _ state: State, width: CGFloat) -> Composed {
+  static func draft(_ composer: PrCommentComposer, _ state: State, width: CGFloat) -> Composed {
     var canvas = PrCommentCanvas(state: state)
     let frame = box(width)
     var y = frame.minY + 1
@@ -137,7 +145,7 @@ enum PrCommentPicture {
     } else {
       y += Size.editorPrThreadListPadY
     }
-    y += reply(field, buttons: [.add, .cancel], in: frame, top: y, &canvas)
+    y += reply(composer, buttons: [.add, .cancel], in: frame, top: y, &canvas)
     y += Size.editorPrThreadListPadY
     y += notice(in: frame, top: y, &canvas)
     y += failure(in: frame, top: y, &canvas)

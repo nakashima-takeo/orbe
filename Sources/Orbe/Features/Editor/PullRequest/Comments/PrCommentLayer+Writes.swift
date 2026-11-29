@@ -1,8 +1,8 @@
 import Foundation
 
-/// PR のコメントの層の押下と書き込み——送る前に確かめてから、スレッドへの返信・解決と新しいスレッドを PR ごとの状態へ頼む。
-/// 返信と新しいスレッドの本文は PR ごとの書きかけから送られ、通った書きかけは状態が消す（どの層の欄も空になる・閉じる）。
-/// 層が受けるのは失敗だけで、頼んだ絵の差し込みに失敗の文を出す。
+/// PR のコメントの層の押下と書き込み——送る前に確かめてから、スレッドへの返信と解決、自分のコメントの編集と削除、新しい
+/// スレッドを PR ごとの状態へ頼む。返信・編集・新しいスレッドの本文は PR ごとの書きかけから送られ、通った書きかけは状態が消す
+/// （どの層の欄も空になる・閉じる）。層が受けるのは失敗だけで、頼んだ絵の差し込みに失敗の文を出す。
 extension PrCommentLayer {
   func press(_ control: PrCommentControl, in zone: PrCommentZone) {
     switch (zone.subject, control) {
@@ -13,12 +13,12 @@ extension PrCommentLayer {
         state.writeReview(.setResolved(thread: thread.id, !thread.isResolved), completion: $0)
       }
     case (.thread(let thread), .add):
-      guard zone.hasText else { return }
+      guard zone.composer.hasText else { return }
       write(from: zone, replying: true) {
         state.sendReply(to: thread.id, resolve: false, completion: $0)
       }
     case (.thread(let thread), .resolveReply):
-      if zone.hasText {
+      if zone.composer.hasText {
         write(from: zone, replying: true) {
           state.sendReply(to: thread.id, resolve: true, completion: $0)
         }
@@ -27,8 +27,22 @@ extension PrCommentLayer {
           state.writeReview(.setResolved(thread: thread.id, true), completion: $0)
         }
       }
+    case (.thread(let thread), .edit(let comment)):
+      beginEdit(comment, of: thread, in: zone)
+    case (.thread(let thread), .save(let comment)):
+      guard zone.editors[comment]?.composer.canSubmit == true,
+        thread.comments.contains(where: { $0.id == comment })
+      else { return }
+      write(from: zone, replying: false) {
+        state.sendEdit(of: comment, in: thread.id, completion: $0)
+      }
+    case (.thread(let thread), .cancelEdit(let comment)):
+      guard !zone.isWriting else { return }
+      state.removeEdit(of: comment, in: thread.id)
+    case (.thread(let thread), .delete(let comment)):
+      delete(comment, of: thread, in: zone)
     case (.draft(let serial), .add):
-      guard zone.hasText, !zone.isWriting, zone.canSend,
+      guard zone.composer.hasText, !zone.isWriting, zone.canSend,
         let draft = drafts.first(where: { $0.zone === zone })
       else { return }
       send(serial, draft)
@@ -37,6 +51,43 @@ extension PrCommentLayer {
       closeDraft(zone)
     default: return
     }
+  }
+
+  /// スレッド `thread` のコメント `id` の編集を始める——編集の書きかけを作り（どの層にも編集の欄が出る）、この絵の編集の欄に
+  /// 焦点を入れ、欄が見えるところまで最小限にスクロールする。編集の書きかけが在れば、焦点を入れるだけ。
+  private func beginEdit(
+    _ id: String, of thread: GitHubPullRequestReview.Thread, in zone: PrCommentZone
+  ) {
+    guard let comment = thread.comments.first(where: { $0.id == id }), comment.canEdit,
+      zone.canSend, !zone.isWriting, let spot = spot(ofThread: thread.id)
+    else { return }
+    state.beginEdit(of: comment, in: thread, from: spot)
+    guard let composer = zone.editors[id]?.composer else { return }
+    focusAndReveal(zone, composer, span: zone.commentSpans[id])
+  }
+
+  /// スレッド `thread` のコメント `id` の削除を頼む。未送信のコメントはそのまま頼み、送信済みのコメントは確認を出して、確定されたら
+  /// 頼む（確定までにスレッドの状態が変わっていれば、頼むときに確かめ直す）。
+  private func delete(
+    _ id: String, of thread: GitHubPullRequestReview.Thread, in zone: PrCommentZone
+  ) {
+    guard let comment = thread.comments.first(where: { $0.id == id }), comment.canDelete,
+      zone.canSend, !zone.isWriting
+    else { return }
+    let request = { [weak self, weak zone] in
+      guard let self, let zone else { return }
+      write(from: zone, replying: false) {
+        self.state.deleteComment(id, in: thread.id, completion: $0)
+      }
+    }
+    guard !comment.isPending else { return request() }
+    let language = language()
+    let delete = L10n.string(.editorPrCommentDelete, language)
+    onConfirm(
+      EditorConfirmContent(
+        title: L10n.string(.editorPrCommentDeleteTitle, language),
+        message: L10n.string(.editorPrCommentDeleteMessage, language), confirmTitle: delete,
+        label: delete), request)
   }
 
   /// スレッドへの書き込みを `request` で頼む。同じスレッドへの書き込みが走っていれば何もしない（2 回押しても 1 回）。削除された

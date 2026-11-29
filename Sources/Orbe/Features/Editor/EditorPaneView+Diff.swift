@@ -17,6 +17,10 @@ extension EditorPaneView {
       refreshHeader()
       needsLayout = true
     }
+    diff.onConfirm = { [weak self, weak diff] content, action in
+      guard let self, let diff, self.diff === diff else { return }
+      confirm.show(content, confirm: action)
+    }
     diff.present(fittingDiffMode)
     installDiffSurfaces(diff)
   }
@@ -36,6 +40,7 @@ extension EditorPaneView {
   /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面はコードの見え方に戻る）。
   func hideDiff(_ diff: EditorDiff) {
     diff.onPresentationChange = nil
+    diff.onConfirm = nil
     diff.comments?.endReveal()
     observeDiff(diff, false)
     for view in diffViews { view.removeFromSuperview() }

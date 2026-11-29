@@ -1,11 +1,18 @@
 import AppKit
 import OrbeEditorCore
 
-/// PR のコメントの絵の見え方——返信欄の見え方・行の頭のコメントの印・短い字の幅の覚え。
+/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の幅の覚え。
 @MainActor
 enum PrCommentStyle {
   static let field = ZoneTextField.Style(
     font: Theme.Typography.editorPrReplyField, lineHeight: Theme.Typography.editorPrReplyFieldLine,
+    textColor: Theme.Color.textPrimary, caretColor: Theme.Color.accentBright,
+    selectionColor: Theme.Color.editorPrFieldSelection,
+    inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)
+
+  /// 編集の欄の入力欄の見え方（字 12.5・行の高さ 20）。
+  static let editField = ZoneTextField.Style(
+    font: Theme.Typography.editorPrEditField, lineHeight: Theme.Typography.editorPrEditFieldLine,
     textColor: Theme.Color.textPrimary, caretColor: Theme.Color.accentBright,
     selectionColor: Theme.Color.editorPrFieldSelection,
     inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)

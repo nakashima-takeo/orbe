@@ -130,7 +130,7 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(3), to: .document(3))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 3)))
-    surface.replaceText(of: draft.field, with: "書きかけ")
+    surface.replaceText(of: draft.composer.field, with: "書きかけ")
     XCTAssertTrue(repo.git(["switch", "-q", "main"]).isSuccess)
     pumpMain(until: { !layer.isCurrentPullRequest }, "前提: ブランチを切り替えると今の PR でなくなる")
 
@@ -139,7 +139,7 @@ extension EditorDiffTests {
     XCTAssertTrue(
       [Language.ja, .en].map { L10n.string(.editorPrThreadNotCurrent, $0) }.contains(draft.failure),
       "送れる所を告げる")
-    XCTAssertEqual(draft.text, "書きかけ")
+    XCTAssertEqual(draft.composer.text, "書きかけ")
   }
 
   /// 新しい側の行 3 のスレッドは文書の行 3 の下に置かれ、その行の地はスレッドのある行の型になる。変更の前後 3 行は印を出せ、
@@ -220,8 +220,8 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
-    XCTAssertEqual(surface.primary, .field(draft.field.id), "欄に焦点が入る")
-    surface.replaceText(of: draft.field, with: "直す")
+    XCTAssertEqual(surface.primary, .field(draft.composer.field.id), "欄に焦点が入る")
+    surface.replaceText(of: draft.composer.field, with: "直す")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("\r")))
     pumpMain(until: { layer.draft(at: .at(.new, 1)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
@@ -238,7 +238,7 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .source(2), to: .source(2))
     let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)), "削除行「three」の下に開く")
-    surface.replaceText(of: draft.field, with: "消した行")
+    surface.replaceText(of: draft.composer.field, with: "消した行")
     draft.zone(.pressed(PrCommentControl.add))
     pumpMain(until: { layer.draft(at: .at(.old, 2)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
@@ -260,11 +260,11 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(0), to: .document(0))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 0)))
-    surface.replaceText(of: draft.field, with: "残る")
+    surface.replaceText(of: draft.composer.field, with: "残る")
     draft.zone(.pressed(PrCommentControl.add))
     pumpMain(until: { draft.failure != nil }, "失敗が届く")
     XCTAssertIdentical(layer.draft(at: .at(.new, 0)), draft)
-    XCTAssertEqual(draft.text, "残る")
+    XCTAssertEqual(draft.composer.text, "残る")
     XCTAssertFalse(draft.isWriting)
   }
 
@@ -273,12 +273,13 @@ extension EditorDiffTests {
     let (diff, surface) = try commentedDiff(Remote())
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(0), to: .document(0))
-    surface.replaceText(of: try XCTUnwrap(layer.draft(at: .at(.new, 0))).field, with: " \n")
+    surface.replaceText(
+      of: try XCTUnwrap(layer.draft(at: .at(.new, 0))).composer.field, with: " \n")
     surface.selectedRange = NSRange(location: 0, length: 0)
     XCTAssertNil(layer.draft(at: .at(.new, 0)), "空白と改行だけの欄は閉じる")
     layer.surface(surface, didMarkFrom: .document(0), to: .document(0))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 0)))
-    surface.replaceText(of: draft.field, with: "書きかけ")
+    surface.replaceText(of: draft.composer.field, with: "書きかけ")
     surface.selectedRange = NSRange(location: 0, length: 0)
     XCTAssertIdentical(layer.draft(at: .at(.new, 0)), draft, "本文のある欄は残る")
   }
@@ -295,7 +296,7 @@ extension EditorDiffTests {
     let (diff, _) = try commentedDiff(remote)
     let thread = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { thread.surface != nil }, "スレッドが置かれる")
-    try XCTUnwrap(thread.surface).replaceText(of: thread.field, with: " \n")
+    try XCTUnwrap(thread.surface).replaceText(of: thread.composer.field, with: " \n")
     thread.zone(.pressed(PrCommentControl.add))
     thread.zone(.pressed(PrCommentControl.resolveReply))
     pumpMain(until: { !remote.writes.isEmpty }, "解決が届く")
@@ -338,7 +339,7 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
-    surface.replaceText(of: draft.field, with: "一度だけ")
+    surface.replaceText(of: draft.composer.field, with: "一度だけ")
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertTrue(draft.isWriting)
     draft.zone(.pressed(PrCommentControl.add))

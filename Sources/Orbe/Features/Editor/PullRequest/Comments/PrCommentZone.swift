@@ -13,15 +13,24 @@ enum PrCommentControl: Hashable {
   case resolveReply
   /// 新しいコメントの欄の「取り消す」。
   case cancel
+  /// コメントの「編集」。
+  case edit(comment: String)
+  /// コメントの「削除」。
+  case delete(comment: String)
+  /// 編集の欄の「保存」。
+  case save(comment: String)
+  /// 編集の欄の「取り消す」。
+  case cancelEdit(comment: String)
   /// 本文のリンク（コメントの id と、そのコメントの本文の層の中の通し番号）。
   case link(comment: String, index: Int)
 }
 
 /// diff の行の下に置く、スレッド 1 つか新しいコメントの欄 1 つの絵の差し込み。中身（スレッドの値・書き込みの最中か・失敗の文・
-/// 畳んでいるか）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
+/// 畳んでいるか・編集の欄）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
 /// `PrCommentPicture` が中身と幅から組む。コメントの本文の層は裏で組み、幅ごとに覚える（→ `PrCommentBodies`）——描き直しは
-/// 本文の層を同じ参照のまま絵に置くので、面は本文の層を写し直さない。返信・新しいコメントの本文は入力欄（`field`）に打ち、
-/// 載せる層が PR ごとの書きかけと同期する（→ `PrCommentLayer+Drafts`）。
+/// 本文の層を同じ参照のまま絵に置くので、面は本文の層を写し直さない。本文を打つ入力欄は欄の部品（`PrCommentComposer`）が持つ
+/// ——返信か新しいコメントの欄 1 つ（`composer`）と、編集しているコメントごとの欄（`editors`）。載せる層が、欄の本文を PR ごとの
+/// 書きかけと同期する（→ `PrCommentLayer+Drafts`）。
 @MainActor
 final class PrCommentZone: SurfaceZone {
   enum Subject: Equatable {
@@ -30,7 +39,16 @@ final class PrCommentZone: SurfaceZone {
     case draft(Int)
   }
 
-  let field: ZoneTextField
+  /// 編集の欄——欄の部品と、編集しているコメントの最後に読めた値。
+  struct Editor {
+    let composer: PrCommentComposer
+    var comment: GitHubPullRequestReview.Comment
+  }
+
+  /// 返信欄か、新しいコメントの欄。
+  let composer: PrCommentComposer
+  /// コメントの id → 編集の欄（載せる層が、PR ごとの編集の書きかけに合わせて出し入れする → `setEdits`）。
+  private(set) var editors: [String: Editor] = [:]
   private(set) var subject: Subject
   /// 付いた行の範囲。
   var lines: GitHubLineRange {
@@ -40,11 +58,14 @@ final class PrCommentZone: SurfaceZone {
   weak var surface: (any TextSurface)?
   /// 押せる場所が押された。
   var onPress: (PrCommentZone, PrCommentControl) -> Void = { _, _ in }
-  /// 入力欄が主になった・外れた。
-  var onFieldFocus: (PrCommentZone, Bool) -> Void = { _, _ in }
-  /// 人が入力欄の本文を変えた（`setText` で置いた本文は知らせない）。
+  /// 絵の中の入力欄が主になった・外れた。
+  var onFieldFocus: (PrCommentZone, PrCommentComposer, Bool) -> Void = { _, _, _ in }
+  /// 人が返信欄か新しいコメントの欄の本文を変えた（`setText` で置いた本文は知らせない）。
   var onTextChange: (PrCommentZone) -> Void = { _ in }
+  /// 人がコメント（id）の編集の欄の本文を変えた。
+  var onEditChange: (PrCommentZone, String) -> Void = { _, _ in }
 
+  /// 畳むを選んでいる。編集の欄が在る間は、畳むを選んでいても開いた姿で出す（畳んだ頭の帯には入力欄を置けない）。
   var isCollapsed = false {
     didSet { if isCollapsed != oldValue { redraw() } }
   }
@@ -67,8 +88,6 @@ final class PrCommentZone: SurfaceZone {
   /// 書き込める——欄の行を移している最中でなく、置き場所の文が書き込みを止めるもの（行が現在の diff に無い・スレッドが
   /// 削除された）でない。
   var canSend: Bool { !isLineMoving && notice?.stopsWriting != true }
-  /// 入力欄に、空白と改行のほかの字がある。
-  var hasText: Bool { PullRequestState.hasText(text) }
   /// スレッドの最初のコメントの時刻（同じ所のスレッドの並び順。欄なら最も古い）。
   var firstCommentTime: Date {
     guard case .thread(let thread) = subject else { return .distantPast }
@@ -84,49 +103,44 @@ final class PrCommentZone: SurfaceZone {
     return start.side == .new && lines.end.side == .new ? start.line : nil
   }
   private(set) var hovered: PrCommentControl?
-  private(set) var isFieldPrimary = false
   /// 最後に組んだ絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）。
   private var links: [String: [Int: URL]] = [:]
-  /// 最後に組んだ開いた絵の、コメントごとの縦の範囲（コメントの id → 絵の座標の上端〜下端。畳んだ絵・欄なら空）。
+  /// 最後に組んだ開いた絵の、コメントごとの縦の範囲（コメントの id → 絵の座標の上端〜下端。ほかの姿の絵・欄なら空）。
   private(set) var commentSpans: [String: Range<CGFloat>] = [:]
   /// 最後に組んだ絵の高さ。
   private(set) var pictureHeight: CGFloat = 0
   /// 本文を裏で組み終えて描き直した。
   var onTypeset: (PrCommentZone) -> Void = { _ in }
   private let bodies = PrCommentBodies()
-  /// 入力欄の行の数と、空か（字が無いか）と、空白と改行のほかの字が無いか（どれかが変わったときだけ描き直す）。
-  private var fieldShape: FieldShape
-  /// `setText` が本文を置いている最中。
-  private var isSettingText = false
 
-  private struct FieldShape: Equatable {
-    let lines: Int
-    let empty: Bool
-    let blank: Bool
-  }
-
-  /// 入力欄の本文の初期値を `text` にする。
+  /// 返信欄か新しいコメントの欄の本文の初期値を `text` にする。
   init(subject: Subject, lines: GitHubLineRange, fieldID: String, text: String = "") {
     self.subject = subject
     self.lines = lines
-    field = ZoneTextField(id: fieldID, text: text, style: PrCommentStyle.field)
-    fieldShape = FieldShape(
-      lines: field.lineCount, empty: text.isEmpty, blank: !PullRequestState.hasText(text))
-    field.didChange = { [weak self] field in self?.fieldDidChange(field) }
-    field.didChangePrimary = { [weak self] _, primary in
-      guard let self else { return }
-      isFieldPrimary = primary
-      redraw()
-      onFieldFocus(self, primary)
-    }
-    field.didSubmit = { [weak self] _ in
-      guard let self else { return }
-      onPress(self, .add)
-    }
+    composer = PrCommentComposer(fieldID: fieldID, text: text, style: PrCommentStyle.field)
+    wire(composer, editing: nil)
     bodies.done = { [weak self] in
       guard let self else { return }
       redraw()
       onTypeset(self)
+    }
+  }
+
+  /// 欄の部品 `composer` の知らせを結ぶ（`comment` は、編集の欄なら編集しているコメントの id）。
+  private func wire(_ composer: PrCommentComposer, editing comment: String?) {
+    composer.onShapeChange = { [weak self] in self?.redraw() }
+    composer.onFocus = { [weak self] composer, primary in
+      guard let self else { return }
+      redraw()
+      onFieldFocus(self, composer, primary)
+    }
+    composer.onTextChange = { [weak self] _ in
+      guard let self else { return }
+      if let comment { onEditChange(self, comment) } else { onTextChange(self) }
+    }
+    composer.onSubmit = { [weak self] _ in
+      guard let self else { return }
+      onPress(self, comment.map { .save(comment: $0) } ?? .add)
     }
   }
 
@@ -137,11 +151,47 @@ final class PrCommentZone: SurfaceZone {
     redraw()
   }
 
+  /// 編集の欄を、編集の書きかけ `edits`（コメントの id ごと）に合わせる——無い欄は書きかけの本文で作り、在る欄には本文と
+  /// コメントの値を置き、書きかけの無くなった欄は外す。欄の本文は置くだけで、書きかけへは書き戻さない。
+  func setEdits(_ edits: [String: PullRequestState.EditDraft]) {
+    var changed = false
+    for id in Array(editors.keys) where edits[id] == nil {
+      editors[id] = nil
+      changed = true
+    }
+    for (id, edit) in edits {
+      let original = PullRequestState.editableBody(edit.comment.body)
+      if let editor = editors[id] {
+        editor.composer.setText(edit.body, on: surface)
+        editor.composer.original = original
+        if editor.comment != edit.comment {
+          editors[id]?.comment = edit.comment
+          changed = true
+        }
+      } else {
+        let composer = PrCommentComposer(
+          fieldID: "edit:\(id)", text: edit.body, original: original,
+          style: PrCommentStyle.editField)
+        wire(composer, editing: id)
+        editors[id] = Editor(composer: composer, comment: edit.comment)
+        changed = true
+      }
+    }
+    if changed { redraw() }
+  }
+
   /// 本文を裏で組んでいる（覚えから絵を組めるようになるまで、仮の絵を返す）。
   var isTypesetting: Bool { bodies.isTypesetting }
 
-  /// 入力欄の今の本文。
-  var text: String { field.string }
+  /// 絵の中の入力欄のうち、主の入力欄を持つ欄の部品（どの入力欄も主でなければ nil）。
+  var primaryComposer: PrCommentComposer? {
+    composer.isPrimary ? composer : editors.values.first(where: \.composer.isPrimary)?.composer
+  }
+
+  /// 欄の部品 `composer` が、この絵の欄（返信欄か新しいコメントの欄・編集の欄）か。
+  func holds(_ composer: PrCommentComposer) -> Bool {
+    composer === self.composer || editors.values.contains { $0.composer === composer }
+  }
 
   /// スレッドの絵なら、そのスレッドの id。
   var threadID: String? {
@@ -155,31 +205,8 @@ final class PrCommentZone: SurfaceZone {
     return serial
   }
 
-  /// 入力欄の本文を `text` にする（同じなら何もしない）。載せる層が PR ごとの書きかけを欄へ反映するための口で、
-  /// `onTextChange` は呼ばない（反映した本文を書きかけへ書き戻さない）。
-  func setText(_ text: String) {
-    guard field.string != text else { return }
-    isSettingText = true
-    defer { isSettingText = false }
-    if let surface {
-      surface.replaceText(of: field, with: text)
-    } else {
-      field.apply([
-        TextEdit(range: NSRange(location: 0, length: field.text.length), replacement: text)
-      ])
-    }
-  }
-
   func redraw() {
     surface?.redrawZone(self)
-  }
-
-  private func fieldDidChange(_ field: ZoneTextField) {
-    if !isSettingText { onTextChange(self) }
-    let shape = FieldShape(lines: field.lineCount, empty: field.string.isEmpty, blank: !hasText)
-    guard shape != fieldShape else { return }
-    fieldShape = shape
-    redraw()
   }
 
   // MARK: - 絵の差し込み
@@ -205,13 +232,13 @@ final class PrCommentZone: SurfaceZone {
 
   func picture(width: CGFloat) -> ZonePicture {
     let state = PrCommentPicture.State(
-      lines: lines, hovered: hovered, isWriting: isWriting, isFieldPrimary: isFieldPrimary,
-      failure: failure, notice: notice, canSend: canSend, hasText: hasText, language: language)
+      lines: lines, hovered: hovered, isWriting: isWriting, failure: failure, notice: notice,
+      canSend: canSend, language: language)
     let composed: PrCommentPicture.Composed
     switch subject {
     case .draft:
-      composed = PrCommentPicture.draft(field: field, state, width: width)
-    case .thread(let thread) where isCollapsed:
+      composed = PrCommentPicture.draft(composer, state, width: width)
+    case .thread(let thread) where isCollapsed && editors.isEmpty:
       composed = PrCommentPicture.collapsed(thread, state, width: width)
     case .thread(let thread):
       let bodies = bodies.bodies(
@@ -219,12 +246,35 @@ final class PrCommentZone: SurfaceZone {
         suggestion: .init(line: suggestionLine, language: language),
         width: PrCommentPicture.bodyWidth(width))
       composed = PrCommentPicture.expanded(
-        thread, bodies: bodies, field: field, state, width: width)
+        thread, entries: entries(of: thread, bodies: bodies), composer: composer, state,
+        width: width)
     }
     links = composed.links
     commentSpans = composed.comments
     pictureHeight = composed.picture.height
     return composed.picture
+  }
+
+  /// 開いたスレッド `thread` の絵に並べるコメント——読めたコメントの列（組んだ本文の層 `bodies` を付ける）に、編集の欄が
+  /// 残っている、GitHub から消えたコメントを、時刻の順の位置へ足したもの。
+  private func entries(
+    of thread: GitHubPullRequestReview.Thread, bodies: [String: PrCommentBody]
+  ) -> [PrCommentPicture.Entry] {
+    var entries = thread.comments.map {
+      PrCommentPicture.Entry(
+        comment: $0, body: bodies[$0.id], editing: editors[$0.id]?.composer, isGone: false)
+    }
+    let read = Set(thread.comments.map(\.id))
+    let gone = editors.values.filter { !read.contains($0.comment.id) }
+      .sorted { ($0.comment.createdAt, $0.comment.id) < ($1.comment.createdAt, $1.comment.id) }
+    for editor in gone {
+      let index =
+        entries.firstIndex { $0.comment.createdAt > editor.comment.createdAt } ?? entries.endIndex
+      entries.insert(
+        PrCommentPicture.Entry(comment: editor.comment, editing: editor.composer, isGone: true),
+        at: index)
+    }
+    return entries
   }
 }
 
@@ -232,7 +282,7 @@ final class PrCommentZone: SurfaceZone {
 enum PrCommentNotice: Equatable {
   /// 新しいコメントの欄の行が現在の diff に無い（送れない）。
   case lineGone
-  /// スレッドが現在の diff の行に付いていない（返信と解決は送れる。行を渡さないので GitHub は受ける）。
+  /// スレッドが現在の diff の行に付いていない（返信・解決・編集・削除は送れる。行を渡さないので GitHub は受ける）。
   case detached
   /// スレッドが GitHub から削除された（送れない）。
   case deleted

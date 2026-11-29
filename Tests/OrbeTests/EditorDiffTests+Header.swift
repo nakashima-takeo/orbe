@@ -210,7 +210,7 @@ extension EditorDiffTests {
         y: body.minY + Theme.Layout.editorDiffHeader / 2))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === surface.responder, "焦点は面のまま")
-    XCTAssertEqual(surface.primary, .field(draft.field.id), "欄が主のまま")
+    XCTAssertEqual(surface.primary, .field(draft.composer.field.id), "欄が主のまま")
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft, "空の欄は閉じない")
   }
 }

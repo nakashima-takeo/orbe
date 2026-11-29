@@ -28,7 +28,7 @@ extension EditorDiffPerfTests {
     pumpMain(until: { !zone.isTypesetting }, "スレッドの本文を組み終える")
     surface.reveal(zone, from: 0, to: zone.pictureHeight, policy: .minimal)
     opened.window.makeFirstResponder(surface.responder)
-    surface.focus(zone.field)
+    surface.focus(zone.composer.field)
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     var cpu: [Double] = []
     for key in Array("let value = compute(offset) ok").map(String.init) + ["\r", "x", "\r"] {
@@ -37,7 +37,7 @@ extension EditorDiffPerfTests {
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
-    XCTAssertEqual(zone.text, "let value = compute(offset) ok\nx\n", "前提: 打った字が返信欄に入る")
+    XCTAssertEqual(zone.composer.text, "let value = compute(offset) ok\nx\n", "前提: 打った字が返信欄に入る")
     let name = "1MB pr diff reply field"
     let steady = Array(cpu.dropFirst())
     print("PERF", name, "pr comment first-keystroke-main (参考)", String(format: "%.3f", cpu[0]))

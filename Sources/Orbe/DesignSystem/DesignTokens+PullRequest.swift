@@ -83,6 +83,9 @@ extension Theme.Typography {
   /// 返信欄の字（sans 12）と、その 1 行の高さ（pt）。
   static let editorPrReplyField = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let editorPrReplyFieldLine: CGFloat = 16
+  /// 編集の欄の字（sans 12.5）と、その 1 行の高さ（pt。行高 1.6）。
+  static let editorPrEditField = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let editorPrEditFieldLine: CGFloat = 20
   /// 提案の段の頭（mono 10.5）。行の字は本文のコードブロックと、行番号はエディターの行番号と同じ字を使う。
   static let editorPrSuggestionHead = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// レビューのポップアップ: 区分の見出し（sans 10.5 semibold）、全体へのコメント欄（sans 12.5。
@@ -130,6 +133,12 @@ extension Theme.Layout {
   static let editorPrBodyCodeRadius: CGFloat = 4
   static let editorPrInlineCodePad: CGFloat = 4
   static let editorPrInlineCodeRadius: CGFloat = 3
+  /// コメントのメタの行に並べる「編集」「削除」（字のボタン → `editorTextButton`）の間 2 と、編集の欄（入力欄の上下の
+  /// 余白 4・本文の所の上の空き 4 と下の空き 8）。
+  static let editorPrCommentButtonGap: CGFloat = 2
+  static let editorPrEditFieldPadY: CGFloat = 4
+  static let editorPrEditTop: CGFloat = 4
+  static let editorPrEditBottom: CGFloat = 8
   /// 提案の段——枠の角丸 8、頭（高さ 24・左右の余白 10）、行の高さ 18、行番号の列（幅 40・右の余白 8）、＋ の列（幅 20）。
   static let editorPrSuggestionRadius: CGFloat = 8
   static let editorPrSuggestionHead: CGFloat = 24
