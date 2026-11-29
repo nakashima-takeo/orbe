@@ -349,7 +349,7 @@ final class EditorPaneView: NSView {
       body = next
       switch next {
       case .document(let document):
-        SurfaceLook.code.apply(to: document.surface, document: document)
+        SurfaceLook.code.apply(to: document.surface)
         install(document.surface)
       case .diff(let diff):
         showDiff(diff)

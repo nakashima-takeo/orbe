@@ -54,10 +54,9 @@ final class EditorDiffPerfTests: OrbeTestCase {
         return rows
       }
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
-      SurfaceLook(
-        presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)),
-        hunkLimit: EditorDiff.hunkLimit
-      ).apply(to: surface, document: document)
+      SurfaceLook(presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)))
+        .apply(to: surface)
+      document.hunkLimit = EditorDiff.hunkLimit
       surface.flush()
       started = CACurrentMediaTime()
       surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
@@ -91,10 +90,9 @@ final class EditorDiffPerfTests: OrbeTestCase {
       surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2, visible: false)
     }
     let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
-    SurfaceLook(presentation: DiffStyle.side, rows: earlier.left, hunkLimit: EditorDiff.hunkLimit)
-      .apply(to: left, document: nil)
-    SurfaceLook(presentation: DiffStyle.side, rows: earlier.right, hunkLimit: EditorDiff.hunkLimit)
-      .apply(to: right, document: document)
+    SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
+    SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
+    document.hunkLimit = EditorDiff.hunkLimit
     right.shareScroll(with: left)
     left.flush()
     right.flush()

@@ -23,7 +23,7 @@ extension EditorDiff {
         look(
           comments == nil ? DiffStyle.inline : DiffStyle.pullRequestInline, rows,
           absent: newSide.isAbsent
-        ).apply(to: surface, document: document)
+        ).apply(to: surface)
       case .side:
         var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: notes)
         rows.left.leadingMarkTarget = comments
@@ -31,10 +31,10 @@ extension EditorDiff {
         let presentation = comments == nil ? DiffStyle.side : DiffStyle.pullRequestSide
         left = oldSurface ?? makeOldSurface()
         if let left {
-          look(presentation, rows.left, absent: oldSide.isAbsent).apply(to: left, document: nil)
+          look(presentation, rows.left, absent: oldSide.isAbsent).apply(to: left)
         }
         look(presentation, rows.right, absent: newSide.isAbsent)
-          .apply(to: surface, document: document)
+          .apply(to: surface)
         if let left, oldSurface == nil {
           oldSurface = left
           surface.shareScroll(with: left)
@@ -141,7 +141,7 @@ extension EditorDiff {
   ) -> SurfaceLook {
     var presentation = presentation
     presentation.numbersOwnLines = !absent
-    return SurfaceLook(presentation: presentation, rows: rows, hunkLimit: Self.hunkLimit)
+    return SurfaceLook(presentation: presentation, rows: rows)
   }
 
   private func makeOldSurface() -> (any TextSurface)? {
