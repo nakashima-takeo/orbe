@@ -28,6 +28,9 @@ extension BrowserLayerView {
         && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
         && !self.isEditingURL
     }
+    consoleActions.onBeforeEvalUnmount = { [weak self] in
+      self?.reclaimConsoleEvalFocus()
+    }
     consoleActions.onClear = { [weak self] in
       guard let self else { return }
       self.mountedRuntime?.consoleLog.clear()
@@ -97,11 +100,15 @@ extension BrowserLayerView {
 
   func setConsoleOpen(_ open: Bool, focusingBrowser: Bool = true) {
     guard mode.isOpen else { return }
-    session.cancelActiveTabDialogs()
-    closePopover()
-    guard consoleModel.isOpen != open else { return }
+    prepareForToolbarAction(endingURLEditing: true)
+    guard consoleModel.isOpen != open else {
+      if focusingBrowser {
+        focusBrowser()
+      }
+      return
+    }
     if !open {
-      reclaimFocusToSelfIfInside(consoleDrawerHost)
+      reclaimConsoleEvalFocus()
     }
     consoleModel.isOpen = open
     toolbar.isConsoleOpen = open
@@ -109,9 +116,17 @@ extension BrowserLayerView {
     syncConsoleState()
     needsLayout = true
     layoutSubtreeIfNeeded()
-    if focusingBrowser && !isEditingAnyChromeInput {
+    if focusingBrowser {
       focusBrowser()
     }
+  }
+
+  func selectConsoleTab(_ tab: BrowserConsoleTab) {
+    guard consoleModel.activeTab != tab else { return }
+    if consoleModel.activeTab == .console {
+      reclaimConsoleEvalFocus()
+    }
+    consoleModel.activeTab = tab
   }
 
   func evaluateConsoleInput(_ raw: String) -> Bool {
@@ -125,15 +140,23 @@ extension BrowserLayerView {
   }
 
   func cancelConsoleEval() {
+    reclaimConsoleEvalFocus()
+    focusBrowser()
+  }
+
+  func reclaimConsoleEvalFocus() {
     reclaimFocusToSelfIfInside(consoleDrawerHost)
     consoleModel.isEvalFocused = false
-    focusBrowser()
   }
 
   func syncConsoleState() {
     let runtime = mountedRuntime
+    let nextCanEvaluate = runtime?.hasNavigated ?? false
+    if consoleModel.canEvaluate && !nextCanEvaluate {
+      reclaimConsoleEvalFocus()
+    }
     consoleModel.activeLog = runtime?.consoleLog
-    consoleModel.canEvaluate = runtime?.hasNavigated ?? false
+    consoleModel.canEvaluate = nextCanEvaluate
     let profile = session.activeProfileId.flatMap { session.store.profile(id: $0) }
     consoleModel.mcpAllowed = profile?.mcpAllowed ?? false
     toolbar.consoleErrorCount = runtime?.consoleLog.errorCount ?? 0
@@ -144,28 +167,32 @@ extension BrowserLayerView {
 
   func canPresentJSDialog(forTab tabId: UUID) -> Bool {
     guard mode.isOpen, !isPeeking, displayedTabId == tabId else { return false }
-    return interactionContext.allowsJSDialogPresentation
+    let context = interactionContext
+    if context == .jsDialog {
+      return !isPopoverOpen && !isSidebarOverlay && !isEditingAnyChromeInput
+    }
+    return context.allowsJSDialogPresentation
   }
 
   func syncActiveJSDialog() {
+    let previous = dialogModel.request
     let next = mountedRuntime?.dialogQueue.current
-    let wasShowing = hasActiveJSDialog
-    dialogModel.present(next)
-    let isShowing = hasActiveJSDialog
-    jsDialogHost.isHidden = !isShowing
-    if isShowing && !wasShowing {
-      reclaimFocusToSelfIfInside(contentStage)
-      needsLayout = true
-      layoutSubtreeIfNeeded()
-      if case .prompt = next?.kind {
-        // prompt は BrowserInlineTextField の focusToken が入力欄へ焦点を運ぶ。
-      } else {
-        window?.makeFirstResponder(jsDialogHost)
-      }
-    } else if !isShowing && wasShowing {
+    guard previous?.id != next?.id else { return }
+    let wasShowing = previous != nil
+    let willShow = next != nil
+
+    if wasShowing {
       reclaimFocusToSelfIfInside(jsDialogHost)
-      needsLayout = true
-      layoutSubtreeIfNeeded()
+    }
+    if willShow && !wasShowing {
+      reclaimFocusToSelfIfInside(contentStage)
+    }
+    dialogModel.present(next)
+    jsDialogHost.isHidden = !willShow
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    if willShow {
+      window?.makeFirstResponder(jsDialogHost)
     }
   }
 }

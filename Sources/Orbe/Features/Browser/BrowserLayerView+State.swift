@@ -53,7 +53,7 @@ extension BrowserLayerView {
     findController.isOpen && (findController.isInputFocused || isTextEditorInside(findBarHost))
   }
   var isEditingConsoleEval: Bool {
-    consoleModel.isOpen
+    consoleModel.isOpen && consoleModel.activeTab == .console
       && (consoleModel.isEvalFocused || isTextEditorInside(consoleDrawerHost))
   }
   var isEditingAnyChromeInput: Bool {

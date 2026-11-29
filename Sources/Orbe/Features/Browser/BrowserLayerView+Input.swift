@@ -96,8 +96,17 @@ extension BrowserLayerView {
       handleBrowserKeyAction(browserAction, keepingPopover: true)
       return true
     case .closePopoverAndExecute:
+      let previousFindToken = findController.focusToken
+      let previousNewTabToken = newTabModel.focusToken
       closePopover()
       handleBrowserKeyAction(browserAction, keepingPopover: false)
+      let movedToChromeInput =
+        isEditingAnyChromeInput
+        || findController.focusToken != previousFindToken
+        || newTabModel.focusToken != previousNewTabToken
+      if !isPopoverOpen && !hasActiveJSDialog && !movedToChromeInput {
+        focusBrowser()
+      }
       return true
     case .execute:
       handleBrowserKeyAction(browserAction, keepingPopover: false)

@@ -103,19 +103,20 @@ final class BrowserJSDialogQueue {
 
   func respondToCurrent(_ response: BrowserJSDialogResponse, suppressFurther: Bool = false) {
     guard let active = current else { return }
-    current = nil
+    var dropped: [BrowserJSDialogRequest] = []
     if suppressFurther {
       suppressDialogsForCurrentDocument = true
-    }
-    active.complete(response)
-    if suppressFurther {
-      let dropped = pending
+      dropped = pending
       pending.removeAll()
-      for req in dropped {
-        req.complete(.cancel)
-      }
+      current = nil
     } else if !pending.isEmpty {
       current = pending.removeFirst()
+    } else {
+      current = nil
+    }
+    active.complete(response)
+    for req in dropped {
+      req.complete(.cancel)
     }
     onChange?()
   }

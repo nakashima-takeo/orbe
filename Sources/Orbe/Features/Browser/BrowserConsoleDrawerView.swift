@@ -27,6 +27,7 @@ final class BrowserConsoleDrawerModel {
 /// Console / Network ドロワーから `BrowserLayerView` への一方向コールバック束。
 final class BrowserConsoleDrawerActions {
   var canFocusEval: () -> Bool = { true }
+  var onBeforeEvalUnmount: () -> Void = {}
   var onClear: () -> Void = {}
   var onOpenSafariInspector: () -> Void = {}
   var onClose: () -> Void = {}
@@ -229,7 +230,13 @@ struct BrowserConsoleDrawerView: View {
               ? Color.theme.surfaceInk.opacity(Theme.Opacity.browserButtonActive) : .clear)
       )
       .contentShape(Rectangle())
-      .onTapGesture { model.activeTab = tab }
+      .onTapGesture {
+        guard model.activeTab != tab else { return }
+        if model.activeTab == .console {
+          actions.onBeforeEvalUnmount()
+        }
+        model.activeTab = tab
+      }
   }
 
   private func filterChip(_ filter: BrowserConsoleFilter, title: String) -> some View {

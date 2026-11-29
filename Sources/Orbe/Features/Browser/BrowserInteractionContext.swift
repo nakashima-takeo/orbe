@@ -91,7 +91,7 @@ enum BrowserInteractionContext: Equatable, Sendable {
   }
 
   var allowsJSDialogPresentation: Bool {
-    self == .page
+    self == .page || self == .jsDialog
   }
 
   func focusTarget(hasNavigatedWebView: Bool) -> FocusTargetKind {
