@@ -140,12 +140,6 @@ struct RowLayout: Sendable {
     min(max(0, segment), segments(ofLine: line) - 1)
   }
 
-  /// 折り返し `wrap`（1 段の項目は nil）の項目の、上端から `offset` 段下の所が字の段なら、その段の番号。字の無い段
-  /// （項目の段の数以上）なら nil——字の無い段の番号で、段の始まりを引かない。
-  static func textSegment(_ offset: Int, in wrap: WrappedLine?) -> Int? {
-    offset < (wrap?.segments ?? 1) ? offset : nil
-  }
-
   /// 文書の行 `line` の折り返し（1 段の行なら nil）。
   func wrap(ofLine line: Int) -> WrappedLine? { wrapping?.lines.wrap(ofLine: line) }
 
@@ -310,18 +304,10 @@ extension RowLayout {
     version += 1
     guard let first = inserted.first, let last = inserted.last else { return }
     wrapping?.inserted.setBlankSegments(inserted)
-    guard let wraps = wrapping?.inserted else { return }
     // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
     let start = Self.count(insertedStarts, atOrBelow: first.lines.lowerBound) - 1
-    var block = start
-    while block < contents.count, insertedStarts[block] < last.lines.upperBound {
-      if case .lines(let run) = contents[block] {
-        let head = insertedStarts[block]
-        heights[block] =
-          Double(wraps.height(before: head + run.count) - wraps.height(before: head)) * lineHeight
-      }
-      block += 1
-    }
+    let end = Self.count(insertedStarts, atOrBelow: last.lines.upperBound - 1)
+    settleLineHeights(ofBlocks: start..<end)
     for index in start..<heights.count { prefix[index + 1] = prefix[index] + heights[index] }
   }
 
@@ -336,19 +322,34 @@ extension RowLayout {
 
   /// 差し込んだ行の列の塊の高さを、行の高さの合計 × 行高（折り返さなければ行の数 × 行高）にし、高さの累積を出し直す。
   private mutating func settleHeights() {
-    var heightBefore = 0
-    for index in contents.indices {
-      guard case .lines(let lines) = contents[index] else { continue }
-      guard let inserted = wrapping?.inserted else {
-        heights[index] = Double(lines.count) * lineHeight
-        continue
-      }
-      // 塊の頭までの高さは前の塊の終わりまでの高さと同じなので、木は塊ごとに 1 度だけ引く。
-      let end = inserted.height(before: insertedStarts[index] + lines.count)
-      heights[index] = Double(end - heightBefore) * lineHeight
-      heightBefore = end
-    }
+    settleLineHeights(ofBlocks: 0..<contents.count)
     settlePrefix()
+  }
+
+  /// 塊 `blocks` のうち、差し込んだ行の列の塊の高さを出し直す。折り返していれば、差し込んだ行の木を、最初の塊の頭から
+  /// 前へ 1 度読む（塊ごとには木を引かない）。
+  private mutating func settleLineHeights(ofBlocks blocks: Range<Int>) {
+    guard let first = blocks.first else { return }
+    guard let inserted = wrapping?.inserted else {
+      for index in blocks {
+        if case .lines(let lines) = contents[index] {
+          heights[index] = Double(lines.count) * lineHeight
+        }
+      }
+      return
+    }
+    var cursor = LineWraps.Cursor(inserted, from: insertedStarts[first])
+    for index in blocks {
+      guard case .lines(let lines) = contents[index] else { continue }
+      var (left, height) = (lines.count, 0)
+      while left > 0, cursor.count > 0 {
+        let taken = min(left, cursor.count)
+        height += taken * cursor.height
+        cursor.advance(taken)
+        left -= taken
+      }
+      heights[index] = Double(height) * lineHeight
+    }
   }
 
   private mutating func settlePrefix() {

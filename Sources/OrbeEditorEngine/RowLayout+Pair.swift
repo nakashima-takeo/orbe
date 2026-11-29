@@ -13,6 +13,12 @@ extension RowLayout {
   /// 文書の行 `line` の、字の無い段の数。
   func blankSegments(ofLine line: Int) -> Int { wrapping?.lines.blankSegments(ofLine: line) ?? 0 }
 
+  /// 折り返し `wrap`（1 段の項目は nil）の項目の、上端から `offset` 段下の所が字の段なら、その段の番号。字の無い段
+  /// （項目の段の数以上）なら nil——字の無い段の番号で、段の始まりを引かない。
+  static func textSegment(_ offset: Int, in wrap: WrappedLine?) -> Int? {
+    offset < (wrap?.segments ?? 1) ? offset : nil
+  }
+
   /// 項目の数（折り返さない並びでは、対を持たないので 0）。
   var itemCount: Int { wrapping.map { $0.lines.lineCount + insertedCount } ?? 0 }
 
