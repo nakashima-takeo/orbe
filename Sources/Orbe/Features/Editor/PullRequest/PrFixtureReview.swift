@@ -4,9 +4,10 @@
   /// PR のパネルと PR の diff の gallery / flow の、差し替えの GitHub のレビューのやりとり。StateHooks.swift の新しい側の行 12
   /// （you の未送信のコメントと、もう 1 人の返信）のスレッドに、新しい側の行 14〜16 の範囲のスレッド・古い側の行の Markdown
   /// 入りのスレッド・解決済みのスレッド・今の diff に置けないスレッド・README.md のスレッドを足した姿を答える。書き込みは GitHub と同じく次の読みに出る
-  /// （返信・解決・新しいスレッドは未送信のレビューに積み、送信で公開する）。`writes` で、書き込みの答えを返さない（書き込みの
-  /// 最中を撮る）・失敗を返す、に替えられる。返さずにおいた答えは `release` でその時の答え方で返す。`viewerIsAuthor` で、自分の
-  /// PR の答えに替えられる。
+  /// （返信・新しいスレッドは未送信のレビューに積み、送信で公開する。解決・コメントの本文の更新・コメントの削除は、その場で
+  /// 反映する）。`writes` で、書き込みの答えを返さない（書き込みの最中を撮る）・失敗を返す、に替えられる。返さずにおいた答えは
+  /// `release` でその時の答え方で返す。`viewerIsAuthor` で、自分の PR の答えに替えられる。`showOwnComments` で、自分の
+  /// コメント（1 行の札になるスレッド・送信済みのコメント）と提案つきのコメントのスレッドの答えに替えられる。
   final class PrFixtureReview {
     enum Writes {
       case succeed
@@ -60,7 +61,7 @@
             .init(
               id: "C_1", author: "you",
               body: "tail だけ見ると、間に別種のイベントが挟まったときに畳み損ねない？ `merges(event)` の前に種別チェックが要る気がする。",
-              createdAt: ago(5), isPending: true),
+              createdAt: ago(5), isPending: true, canEdit: true, canDelete: true),
             .init(
               id: "C_2", author: "claude",
               body:
@@ -106,6 +107,54 @@
               isPending: false)
           ]),
       ]
+    }
+
+    /// 自分のコメントと提案つきのコメントのスレッド——自分の未送信のコメント 1 つだけのスレッド（行 10 と、行 12〜13 の
+    /// 範囲）・1 行の提案つきの人のコメント（行 15）・複数行の提案つきの、自分の送信済みのコメントと人の返信（行 16〜17）。
+    private static func ownThreads(now: Date) -> [GitHubPullRequestReview.Thread] {
+      let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
+      let own = { (id: String, body: String, minutes: Double, pending: Bool) in
+        GitHubPullRequestReview.Comment(
+          id: id, author: "you", body: body, createdAt: ago(minutes), isPending: pending,
+          canEdit: true, canDelete: true)
+      }
+      return [
+        Self.thread(
+          "T_own_line", lines: Self.at(10), [own("C_10", "queue の優先度は指定しなくてよい？", 8, true)]),
+        Self.thread(
+          "T_own_range",
+          lines: GitHubLineRange(
+            start: GitHubLine(side: .new, line: 12), end: GitHubLine(side: .new, line: 13)),
+          [own("C_11", "同じ種別のイベントだけを畳む条件は、tail を置き換える前のここで確かめておきたいです。", 6, true)]),
+        Self.thread(
+          "T_suggest", lines: Self.at(15),
+          [
+            .init(
+              id: "C_12", author: "octocat",
+              body: "append の前に、上限を渡しておきませんか。\n\n```suggestion\n"
+                + "        self.buffer.append(event, limit: 64)\n```",
+              createdAt: ago(40), isPending: false)
+          ]),
+        Self.thread(
+          "T_suggest_range",
+          lines: GitHubLineRange(
+            start: GitHubLine(side: .new, line: 16), end: GitHubLine(side: .new, line: 17)),
+          [
+            own(
+              "C_13",
+              "通知は main でまとめて出す形にしたいです。\n\n```suggestion\n      }\n"
+                + "      DispatchQueue.main.async {\n        self.renderer.notify(.hooksDidEmit)\n"
+                + "      }\n```", 30, false),
+            .init(
+              id: "C_14", author: "claude", body: "main へ寄せる形に直します。", createdAt: ago(25),
+              isPending: false),
+          ]),
+      ]
+    }
+
+    /// 答えるスレッドを、自分のコメントと提案つきのコメントのスレッドに替える。
+    func showOwnComments() {
+      threads = Self.ownThreads(now: Date())
     }
 
     private static func thread(
@@ -174,22 +223,41 @@
         }
       case .submit:
         pendingID = nil
-        threads = threads.map { thread in
-          Self.thread(
-            thread.id, path: thread.path, lines: thread.lines,
-            resolved: thread.isResolved,
-            thread.comments.map {
-              .init(
-                id: $0.id, author: $0.author, body: $0.body, createdAt: $0.createdAt,
-                isPending: false)
-            })
-        }
+        rewriteComments { Self.comment($0, isPending: false) }
+      case .updateComment(let id, let body):
+        rewriteComments { $0.id == id ? Self.comment($0, body: body) : $0 }
+      case .deleteComment(let id):
+        rewriteComments { $0.id == id ? nil : $0 }
+        threads.removeAll { $0.comments.isEmpty }
+        if !threads.flatMap(\.comments).contains(where: \.isPending) { pendingID = nil }
       }
+    }
+
+    /// どのスレッドのコメントも `rewrite` の答えに替える（nil ならそのコメントを除く）。
+    private func rewriteComments(
+      _ rewrite: (GitHubPullRequestReview.Comment) -> GitHubPullRequestReview.Comment?
+    ) {
+      threads = threads.map { thread in
+        Self.thread(
+          thread.id, path: thread.path, lines: thread.lines, resolved: thread.isResolved,
+          thread.comments.compactMap(rewrite))
+      }
+    }
+
+    /// コメント `comment` の、本文か未送信かを替えた値。
+    private static func comment(
+      _ comment: GitHubPullRequestReview.Comment, body: String? = nil, isPending: Bool? = nil
+    ) -> GitHubPullRequestReview.Comment {
+      .init(
+        id: comment.id, author: comment.author, body: body ?? comment.body,
+        createdAt: comment.createdAt, isPending: isPending ?? comment.isPending,
+        canEdit: comment.canEdit, canDelete: comment.canDelete)
     }
 
     private func comment(_ body: String) -> GitHubPullRequestReview.Comment {
       .init(
-        id: "C_written_\(serial)", author: "you", body: body, createdAt: Date(), isPending: true)
+        id: "C_written_\(serial)", author: "you", body: body, createdAt: Date(), isPending: true,
+        canEdit: true, canDelete: true)
     }
 
     private func update(

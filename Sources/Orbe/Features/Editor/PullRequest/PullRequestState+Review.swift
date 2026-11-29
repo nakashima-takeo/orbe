@@ -165,10 +165,11 @@ extension PullRequestState {
     }
   }
 
-  /// 書き込みの対象。新しいスレッドは nil（書きかけから送る `sendComment` は、その書きかけを対象として自分で渡す）。
+  /// 書き込みの対象。新しいスレッドと、コメントの本文の更新・削除は nil（スレッドを名指ししない書き込み。対象は、頼む口が
+  /// 自分で渡す）。
   private static func target(of write: GitHubReviewWrite) -> ReviewTarget? {
     switch write {
-    case .addThread: nil
+    case .addThread, .updateComment, .deleteComment: nil
     case .reply(let thread, _, _), .setResolved(let thread, _): .thread(thread)
     case .submit: .submission
     }

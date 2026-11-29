@@ -376,7 +376,7 @@ private final class ReviewWriteRun {
 
   private static func target(of write: GitHubReviewWrite) -> String? {
     switch write {
-    case .addThread: nil
+    case .addThread, .updateComment, .deleteComment: nil
     case .reply(let thread, _, _), .setResolved(let thread, _): thread
     case .submit: "submit"
     }

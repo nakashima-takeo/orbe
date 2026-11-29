@@ -46,7 +46,7 @@ extension GitHubCLI {
   }
 }
 
-/// レビューへの書き込み。どれも未送信のレビューに積む（解決と、その取り消しと、レビューの送信を除く）。
+/// レビューへの書き込み。新しいスレッドと返信は、未送信のレビューに積む。ほかは、その場で反映される。
 enum GitHubReviewWrite: Equatable {
   /// 行の範囲 `lines` に新しいスレッドを付ける。`commit` は、行の番号を数えた diff の PR の先頭のコミット。未送信のレビューが
   /// 無ければ、作るレビューをこのコミットに結ぶ。在れば使わない（足すスレッドの入力にコミットの欄が無く、行は GitHub が
@@ -60,6 +60,10 @@ enum GitHubReviewWrite: Equatable {
   /// 未送信のレビューが無ければ、作って送るレビューを、レビューのやりとりを読んだ時点の先頭のコミットに結ぶ（承認を、
   /// 利用者が見ていないコミットに付けない）。在れば、送信の入力にコミットの欄が無いので結ばない。
   case submit(GitHubReviewEvent, body: String)
+  /// コメントの本文を `body` に書き換える（未送信のコメントも、送信済みのコメントも）。
+  case updateComment(String, body: String)
+  /// コメントを削除する。
+  case deleteComment(String)
 }
 
 /// レビューへの書き込みの結果。
@@ -131,6 +135,12 @@ struct GitHubReviewWriting {
           .submitNew(pullRequest: pullRequest, commit: reviewedCommit, event: event, body: body)
         }
       return finish(send(mutation).map { _ in nil }, else: pendingReview)
+    case .updateComment(let comment, let body):
+      return finish(
+        send(.updateComment(comment, body: body)).map { _ in pendingReview }, else: pendingReview)
+    case .deleteComment(let comment):
+      return finish(
+        send(.deleteComment(comment)).map { _ in pendingReview }, else: pendingReview)
     }
   }
 
@@ -159,7 +169,7 @@ struct GitHubReviewWriting {
   }
 }
 
-/// レビューの mutation 1 回分。レスポンスは、エイリアス `m` の下にある値 1 つの `id` だけを読む（通ったかと、作ったものの ID）。
+/// レビューの mutation 1 回分。レスポンスは、エイリアス `m` の下にある値の最初の `id` だけを読む（通ったかと、作ったものの ID）。
 enum GitHubReviewMutation {
   struct Thread {
     let path: String
@@ -177,6 +187,9 @@ enum GitHubReviewMutation {
   case submit(review: String, event: GitHubReviewEvent, body: String)
   /// 未送信のレビューが無いときの送信（作って、すぐ送る）。レビューを `commit` に結ぶ。
   case submitNew(pullRequest: String, commit: String, event: GitHubReviewEvent, body: String)
+  case updateComment(String, body: String)
+  /// 答えには、消したコメントと、それが属したレビューを問う（どちらかの ID が載れば通った）。
+  case deleteComment(String)
 
   /// どの mutation も同じ引数で、リクエストの本文は標準入力から読ませる。
   static let arguments = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
@@ -239,6 +252,18 @@ enum GitHubReviewMutation {
           Input("pr", "ID!", "pullRequestId", .string(pullRequest)),
           Input("commit", "GitObjectID!", "commitOID", .string(commit)),
         ], event: event, body: body)
+    case .updateComment(let comment, let body):
+      return (
+        "mutation($comment:ID!,$body:String!){m:updatePullRequestReviewComment("
+          + "input:{pullRequestReviewCommentId:$comment,body:$body}){pullRequestReviewComment{id}}}",
+        ["comment": .string(comment), "body": .string(body)]
+      )
+    case .deleteComment(let comment):
+      return (
+        "mutation($comment:ID!){m:deletePullRequestReviewComment(input:{id:$comment})"
+          + "{pullRequestReviewComment{id} pullRequestReview{id}}}",
+        ["comment": .string(comment)]
+      )
     }
   }
 

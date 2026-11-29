@@ -44,6 +44,22 @@ struct GitHubPullRequestReview: Equatable {
     let createdAt: Date
     /// 未送信のレビューのコメント（レビューを送信するまで他の人に見えない）。
     let isPending: Bool
+    /// 自分が書いたコメントで、GitHub が本文の更新・削除を許す（人のコメントは、GitHub が許しても偽）。
+    let canEdit: Bool
+    let canDelete: Bool
+
+    init(
+      id: String, author: String?, body: String, createdAt: Date, isPending: Bool,
+      canEdit: Bool = false, canDelete: Bool = false
+    ) {
+      self.id = id
+      self.author = author
+      self.body = body
+      self.createdAt = createdAt
+      self.isPending = isPending
+      self.canEdit = canEdit
+      self.canDelete = canDelete
+    }
   }
 
   struct Thread: Equatable {
@@ -85,7 +101,8 @@ enum GitHubReviewQuery {
   private static let threadsFields =
     "nodes{id isResolved isOutdated path line diffSide startLine startDiffSide subjectType "
     + "viewerCanResolve viewerCanUnresolve "
-    + "viewerCanReply comments(first:\(pageSize)){nodes{id author{login} body createdAt state}}} "
+    + "viewerCanReply comments(first:\(pageSize)){nodes{id author{login} body createdAt state "
+    + "viewerDidAuthor viewerCanUpdate viewerCanDelete}}} "
     + "pageInfo{hasNextPage endCursor}"
 
   /// 1 ページ目。PR の先頭のコミット・自分が作者か・未送信のレビューと、スレッドの先頭のページ。GitHub は未送信の
@@ -225,18 +242,22 @@ extension GitHubPullRequestReview.Thread: Decodable {
 
 extension GitHubPullRequestReview.Comment: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, author, body, createdAt, state
+    case id, author, body, createdAt, state, viewerDidAuthor, viewerCanUpdate, viewerCanDelete
   }
 
   private struct Author: Decodable { let login: String? }
 
+  /// 編集と削除は、自分が書いたコメントだけに許す——リポジトリの管理者には、GitHub が人のコメントの更新・削除も許す。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
+    let isOwn = try c.decode(Bool.self, forKey: .viewerDidAuthor)
     self.init(
       id: try c.decode(String.self, forKey: .id),
       author: try c.decodeIfPresent(Author.self, forKey: .author)?.login,
       body: try c.decode(String.self, forKey: .body),
       createdAt: try Date(c.decode(String.self, forKey: .createdAt), strategy: .iso8601),
-      isPending: try c.decode(String.self, forKey: .state) == "PENDING")
+      isPending: try c.decode(String.self, forKey: .state) == "PENDING",
+      canEdit: try isOwn && c.decode(Bool.self, forKey: .viewerCanUpdate),
+      canDelete: try isOwn && c.decode(Bool.self, forKey: .viewerCanDelete))
   }
 }
