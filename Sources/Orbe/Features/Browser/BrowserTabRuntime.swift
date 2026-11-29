@@ -187,13 +187,20 @@ final class BrowserTabRuntime: NSObject {
     return false
   }
 
-  func reloadOrStop() {
-    guard !isInvalidated, hasNavigated else { return }
+  var canReloadOrStop: Bool {
+    guard !isInvalidated, hasNavigated else { return false }
+    if isLoading || webView.isLoading { return true }
+    return committedPage != nil || lastRequestedURL != nil || webView.url != nil
+  }
+
+  @discardableResult
+  func reloadOrStop() -> Bool {
+    guard !isInvalidated, hasNavigated else { return false }
     if isLoading || webView.isLoading {
       webView.stopLoading()
-    } else {
-      _ = reloadPage()
+      return true
     }
+    return reloadPage()
   }
 
   private func syncNavigationStateIfValid() {

@@ -63,6 +63,7 @@ extension BrowserLayerView {
       toolbar.displayURL = runtime.displayURL
       toolbar.canGoBack = runtime.canGoBack
       toolbar.canGoForward = runtime.canGoForward
+      toolbar.canReloadOrStop = runtime.canReloadOrStop
       toolbar.isLoading = runtime.isLoading
       toolbar.estimatedProgress = runtime.estimatedProgress
     } else if let url = session.store.activeTab?.url {
@@ -70,6 +71,7 @@ extension BrowserLayerView {
       toolbar.displayURL = BrowserURLInput.display(url, isSecure: false)
       toolbar.canGoBack = false
       toolbar.canGoForward = false
+      toolbar.canReloadOrStop = true
       toolbar.isLoading = false
       toolbar.estimatedProgress = 0
     } else {
@@ -77,6 +79,7 @@ extension BrowserLayerView {
       toolbar.displayURL = nil
       toolbar.canGoBack = false
       toolbar.canGoForward = false
+      toolbar.canReloadOrStop = false
       toolbar.isLoading = false
       toolbar.estimatedProgress = 0
     }
@@ -105,7 +108,8 @@ extension BrowserLayerView {
     session.reloadPage()
   }
 
-  func reloadOrStop() {
+  @discardableResult
+  func reloadOrStop() -> Bool {
     session.reloadOrStop()
   }
 

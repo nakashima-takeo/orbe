@@ -39,7 +39,7 @@ extension BrowserSession {
 
     autoreleasepool {
       withDetachedRuntimes(Array(targetTabIds)) {
-        syncVisibilityAndDisplay(touchingLeavingTab: false)
+        syncActiveDisplay()
       }
       dataStores.releaseCache(for: profileId)
     }
@@ -222,5 +222,6 @@ extension BrowserSession {
   func goForward() { activeRuntime?.goForward() }
   @discardableResult
   func reloadPage() -> Bool { activeRuntime?.reloadPage() ?? false }
-  func reloadOrStop() { activeRuntime?.reloadOrStop() }
+  @discardableResult
+  func reloadOrStop() -> Bool { activeRuntime?.reloadOrStop() ?? false }
 }

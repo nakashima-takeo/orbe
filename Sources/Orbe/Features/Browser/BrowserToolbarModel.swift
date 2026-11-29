@@ -8,6 +8,7 @@ import Foundation
   var rawURL = ""
   var canGoBack = false
   var canGoForward = false
+  var canReloadOrStop = false
   var isLoading = false
   var estimatedProgress = 0.0
   /// ツールバー子要素を通常濃度（1.0）で描くか。false のとき子要素だけ 0.68 へ落ち着かせる。

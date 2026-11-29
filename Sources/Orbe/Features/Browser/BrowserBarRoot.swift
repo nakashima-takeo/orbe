@@ -51,7 +51,7 @@ struct BrowserBarRoot: View {
       )
       BrowserIconButton(
         glyph: model.isLoading ? BrowserGlyphs.stop : BrowserGlyphs.reload,
-        isEnabled: true,
+        isEnabled: model.canReloadOrStop,
         isActive: false,
         tooltip: localization.string(model.isLoading ? .browserBarStop : .browserBarReload),
         action: model.onReloadOrStop

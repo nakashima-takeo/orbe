@@ -134,12 +134,12 @@ struct BrowserSeededFreeSpace: Equatable, Sendable {
 
 /// `BrowserStore` が保持する永続対象メモリスナップショット。
 struct BrowserMemory: Equatable {
-  enum DefaultProfileKind: Equatable, Sendable {
+  private enum DefaultProfileKind: Sendable {
     case personal
     case work
   }
 
-  struct DefaultFreeSpaceSpec: Equatable, Sendable {
+  private struct DefaultFreeSpaceSpec: Sendable {
     let icon: BrowserSpaceIcon
     let key: L10nKey
     let profile: DefaultProfileKind
@@ -159,7 +159,7 @@ struct BrowserMemory: Equatable {
   var sheetRatioBps: Int
   var pendingStoreRemovals: [BrowserPendingStoreRemoval]
 
-  static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
+  private static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
     DefaultFreeSpaceSpec(icon: .person, key: .browserDefaultSpacePersonal, profile: .personal),
     DefaultFreeSpaceSpec(icon: .briefcase, key: .browserDefaultSpaceWork, profile: .work),
     DefaultFreeSpaceSpec(icon: .search, key: .browserDefaultSpaceResearch, profile: .work),
@@ -179,7 +179,11 @@ struct BrowserMemory: Equatable {
     for (idx, spec) in Self.defaultFreeSpaceSpecs.enumerated() {
       let id = UUID()
       let name = L10n.string(spec.key, language)
-      let profileId = spec.profile == .personal ? personal.id : work.id
+      let profileId: UUID =
+        switch spec.profile {
+        case .personal: personal.id
+        case .work: work.id
+        }
       freeSpaces.append(
         BrowserSpace(
           id: id, kind: .free, workspaceId: nil, name: name, icon: spec.icon,

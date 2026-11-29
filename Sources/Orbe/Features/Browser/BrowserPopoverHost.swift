@@ -3,7 +3,7 @@ import SwiftUI
 
 /// `BrowserLayerView.belowBar` 内に 1 つだけ表示されるビュー内ポップオーバーの状態。
 /// `NSPopover` / `NSAlert` を使わず、`ScreenIsolation` と `visual-check` を構造上守る。
-enum BrowserPopoverState: Equatable, Hashable {
+enum BrowserPopoverState: Equatable {
   case profile
   case createSpace
   case editSpace(UUID, confirmingDelete: Bool)

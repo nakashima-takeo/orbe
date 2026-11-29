@@ -34,8 +34,9 @@ extension BrowserLayerView {
     toolbar.onReloadOrStop = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
-      self.closeSidebarOverlay(focusingBrowser: false)
-      self.reloadOrStop()
+      if self.reloadOrStop() {
+        self.closeSidebarOverlay(focusingBrowser: false)
+      }
       self.focusBrowser()
     }
     toolbar.onToggleFull = { [weak self] in
@@ -233,12 +234,10 @@ extension BrowserLayerView {
 
   func selectTabFromSidebar(_ tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.selectTab(tabId)
-    if isSidebarOverlay {
-      closeSidebarOverlay(focusingBrowser: true)
-    } else {
-      focusBrowser()
-    }
+    closeSidebarOverlay(focusingBrowser: false)
+    focusBrowser()
   }
 
   func closeTabFromSidebar(_ tabId: UUID) {
@@ -303,6 +302,7 @@ extension BrowserLayerView {
     guard !newTabModel.isInputFocused else { return }
     closePopover()
     endURLEditingKeepingFocus()
+    focusBrowser()
     newTabModel.focusToken = max(1, newTabModel.focusToken &+ 1)
   }
 
