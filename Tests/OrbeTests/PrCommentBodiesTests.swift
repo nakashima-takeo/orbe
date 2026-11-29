@@ -47,6 +47,30 @@ final class PrCommentBodiesTests: OrbeTestCase {
     XCTAssertEqual(bodies.bodies([edited], width: 300)[comment.id]?.source, edited.body)
   }
 
+  /// 提案の段は、頭の「提案」と、直した後の行ごとの行番号（提案の最初の行から）と ＋ を持つ。行番号の材料が無ければ、行番号を
+  /// 出さない。行番号の材料が変われば、提案を持つ本文だけを組み直す。
+  func testASuggestionBlockNumbersItsLinesFromTheFirstLine() throws {
+    let source = "```suggestion\nlet b = 2\nlet c = 3\n```"
+    let labels = { (body: PrCommentBody) -> [String] in
+      body.layer.elements.compactMap { element -> String? in
+        guard case .text(let line) = element else { return nil }
+        return line.runs.map(\.string).joined()
+      }
+    }
+    let numbered = PrCommentBody.make(
+      source, comment: "C", suggestion: .init(line: 54, language: .ja), width: 400)
+    XCTAssertEqual(labels(numbered), ["提案", "54", "+", "55", "+"])
+    XCTAssertEqual(numbered.layer.texts.map(\.typeset.content.string), ["let b = 2\nlet c = 3"])
+    let plain = PrCommentBody.make(
+      source, comment: "C", suggestion: .init(line: nil, language: .ja), width: 400)
+    XCTAssertEqual(labels(plain), ["提案", "+", "+"])
+
+    XCTAssertFalse(numbered.matches(source, .init(line: 60, language: .ja)))
+    let prose = PrCommentBody.make(
+      "提案の無い本文", comment: "C", suggestion: .init(line: 54, language: .ja), width: 400)
+    XCTAssertTrue(prose.matches("提案の無い本文", .init(line: 60, language: .ja)))
+  }
+
   /// スレッドの絵を描き直しても（ホバー）、組み終えた本文の層は同じ参照のまま置く（面が層を写し直さず、長い本文でも描き直しが
   /// 本文の長さに比例しない）。
   func testARedrawnThreadKeepsTheSameBodyLayer() throws {

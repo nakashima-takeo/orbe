@@ -659,6 +659,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadLineGone
   case editorPrThreadDetached
   case editorPrThreadDeleted
+  case editorPrSuggestion
   case editorPrWriteTimedOut
   case editorPrReview
   case editorPrReviewPending

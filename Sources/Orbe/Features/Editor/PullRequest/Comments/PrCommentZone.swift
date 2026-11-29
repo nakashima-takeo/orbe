@@ -77,6 +77,12 @@ final class PrCommentZone: SurfaceZone {
   var language: Language = .systemDefault {
     didSet { if language != oldValue { redraw() } }
   }
+  /// 提案の段の最初の行の番号——付いた行の範囲の始まりの行。新しい側の行に付いていなければ（古い側の行・側をまたぐ範囲）
+  /// nil。
+  private var suggestionLine: Int? {
+    let start = lines.start ?? lines.end
+    return start.side == .new && lines.end.side == .new ? start.line : nil
+  }
   private(set) var hovered: PrCommentControl?
   private(set) var isFieldPrimary = false
   /// 最後に組んだ絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）。
@@ -209,7 +215,9 @@ final class PrCommentZone: SurfaceZone {
       composed = PrCommentPicture.collapsed(thread, state, width: width)
     case .thread(let thread):
       let bodies = bodies.bodies(
-        thread.comments.map { ($0.id, $0.body) }, width: PrCommentPicture.bodyWidth(width))
+        thread.comments.map { ($0.id, $0.body) },
+        suggestion: .init(line: suggestionLine, language: language),
+        width: PrCommentPicture.bodyWidth(width))
       composed = PrCommentPicture.expanded(
         thread, bodies: bodies, field: field, state, width: width)
     }

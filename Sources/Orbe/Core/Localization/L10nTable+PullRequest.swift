@@ -90,6 +90,7 @@ extension L10n {
       "このスレッドは現在の diff の行に付いていません", "This thread isn’t on a line of the current diff"
     ),
     .editorPrThreadDeleted: ("このスレッドは GitHub から削除されました", "This thread was deleted on GitHub"),
+    .editorPrSuggestion: ("提案", "Suggestion"),
     .editorPrWriteTimedOut: (
       "GitHub の応答がありません。反映されたかは GitHub で確かめてください",
       "GitHub didn’t respond. Check on GitHub whether it was applied"

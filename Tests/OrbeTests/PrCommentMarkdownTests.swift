@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// コメントの本文の Markdown を絵の段へ変換する。壊れると、インラインコードの地や太字が付かない・リンクが押せない・箇条書きや
-/// 引用の字下げが崩れる・描かない記法（表・HTML・suggestion）の字が欠ける・書いた字が別の字に化ける・深い入れ子の本文
+/// 引用の字下げが崩れる・描かない記法（表・HTML）の字が欠ける・提案が記号つきの字のまま出る・書いた字が別の字に化ける・深い入れ子の本文
 /// 1 つでアプリが落ちる・本文のリンクから手元のアプリやファイルが開く。
 @MainActor
 final class PrCommentMarkdownTests: OrbeTestCase {
@@ -48,8 +48,7 @@ final class PrCommentMarkdownTests: OrbeTestCase {
     XCTAssertEqual(blocks[5].text.string, "let a = 1")
   }
 
-  /// 描かない記法は、書かれた字のまま段落になる（表・HTML の段・suggestion のコードブロック）。字は 1 つも欠けない（日本語の
-  /// 行の後でも）。
+  /// 描かない記法は、書かれた字のまま段落になる（表・HTML の段）。字は 1 つも欠けない（日本語の行の後でも）。
   func testUnsupportedSyntaxKeepsItsWrittenText() {
     let table = "| a | b |\n| - | - |\n| 1 | 2 |"
     XCTAssertEqual(PrCommentMarkdown.blocks(table).map(\.text.string), [table])
@@ -58,13 +57,28 @@ final class PrCommentMarkdownTests: OrbeTestCase {
       "CRLF の表も同じ字")
     XCTAssertEqual(
       PrCommentMarkdown.blocks("説明の段落\n\n" + table).map(\.text.string), ["説明の段落", table])
-    let suggestion = "```suggestion\nlet b = 2\n```"
-    XCTAssertEqual(PrCommentMarkdown.blocks(suggestion).map(\.text.string), [suggestion])
     XCTAssertEqual(
       PrCommentMarkdown.blocks("前 <b>太</b> 後").map(\.text.string), ["前 <b>太</b> 後"])
     XCTAssertEqual(
       PrCommentMarkdown.blocks("画像 ![図](https://example.com/a.png) の後").map(\.text.string),
       ["画像 ![図](https://example.com/a.png) の後"])
+  }
+
+  /// 情報文字列が `suggestion` のコードブロックは、直した後の行を持つ提案の段になる（引用の中でも）。中身の無い提案は、行を
+  /// 消す提案。ほかの情報文字列のコードブロックは、コードの段のまま。
+  func testASuggestionFenceBecomesASuggestionBlock() {
+    let blocks = PrCommentMarkdown.blocks(
+      "直すなら\n\n```suggestion\nlet b = 2\nlet c = 3\n```\n\n> ```suggestion\n> ```\n\n```swift\nlet a = 1\n```"
+    )
+    XCTAssertEqual(
+      blocks.map(\.kind),
+      [.text, .suggestion(deletes: false), .suggestion(deletes: true), .code])
+    XCTAssertEqual(blocks[1].text.string, "let b = 2\nlet c = 3")
+    XCTAssertEqual(blocks[2].text.string, "")
+    XCTAssertEqual(blocks[2].quoteBars.count, 1, "引用の中の提案は、引用の線を持つ")
+    XCTAssertEqual(
+      PrCommentMarkdown.blocks("```suggestion\n\n```").map(\.kind), [.suggestion(deletes: false)],
+      "空の 1 行に直す提案は、行を消す提案と分ける")
   }
 
   /// 書いた字は GitHub と同じく化けない（smart punctuation を付けない）。1 つの改行は改行のまま。
