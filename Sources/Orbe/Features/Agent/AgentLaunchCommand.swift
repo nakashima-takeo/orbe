@@ -133,7 +133,9 @@ enum AgentLaunchCommand {
 
 private extension AgentLaunchCommand {
   static let compoundEndReservedWords: Set<String> = ["}", "fi", "done", "esac"]
-  static let commandPrefixWords: Set<String> = ["!", "then", "do", "else", "elif", "{"]
+  static let commandPrefixWords: Set<String> = [
+    "!", "if", "while", "until", "then", "do", "else", "elif", "{",
+  ]
 
   struct GroupScanState {
     var parenDepth = 0
@@ -146,8 +148,10 @@ private extension AgentLaunchCommand {
         braceDepth += 1
       } else if atCommandStart, w.isPlain, w.raw == "}", braceDepth > 0 {
         braceDepth -= 1
-        atCommandStart = false
-      } else if atCommandStart, w.isPlain, commandPrefixWords.contains(w.raw) {
+        atCommandStart = true
+      } else if atCommandStart, w.isPlain,
+        commandPrefixWords.contains(w.raw) || compoundEndReservedWords.contains(w.raw)
+      {
         atCommandStart = true
       } else if atCommandStart, w.isAssignment {
         atCommandStart = true
