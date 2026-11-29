@@ -14,6 +14,8 @@ final class BrowserSession {
   let store: BrowserStore
   let dataStores: BrowserDataStoreRegistry
   let cleaner: BrowserTabCleaner
+  let downloadManager: BrowserDownloadManager
+  let services: BrowserToolsServing
   let now: () -> Date
   let scheduleStoreRemoval: StoreRemovalScheduler
   var storeRemovalRetryDelays: [TimeInterval] = defaultStoreRemovalRetryDelays
@@ -32,6 +34,10 @@ final class BrowserSession {
   /// 同一アクティブランタイムの KVO・遷移状態更新通知（ツールバー投影のみ）。
   var onActiveRuntimeStateChange: ((BrowserTabRuntime) -> Void)?
   var onActiveNavigationFinish: (() -> Void)?
+  var onActiveDocumentCommit: ((BrowserTabRuntime) -> Void)?
+  var onActiveConsoleChange: ((BrowserTabRuntime) -> Void)?
+  var onActiveDialogChange: ((BrowserTabRuntime) -> Void)?
+  var canPresentJSDialogForTab: ((UUID) -> Bool)?
 
   var activeRuntime: BrowserTabRuntime? {
     store.activeTab.flatMap { runtimes[$0.id] }
@@ -41,6 +47,8 @@ final class BrowserSession {
     store: BrowserStore,
     dataStores: BrowserDataStoreRegistry? = nil,
     cleaner: BrowserTabCleaner? = nil,
+    downloadManager: BrowserDownloadManager? = nil,
+    services: BrowserToolsServing? = nil,
     now: @escaping () -> Date = Date.init,
     scheduleStoreRemoval: @escaping StoreRemovalScheduler = BrowserSession.defaultScheduleRemoval
   ) {
@@ -50,6 +58,8 @@ final class BrowserSession {
     self.dataStores =
       dataStores
       ?? BrowserDataStoreRegistry(isIsolated: { StateDir.isIsolated || !store.available })
+    self.downloadManager = downloadManager ?? BrowserDownloadManager(now: now)
+    self.services = services ?? BrowserToolsServices.make()
     let resolvedCleaner = cleaner ?? BrowserTabCleaner(now: now)
     self.cleaner = resolvedCleaner
     resolvedCleaner.nextFireDate = { [weak self] in
@@ -64,12 +74,14 @@ final class BrowserSession {
 
   deinit {
     let cleaner = self.cleaner
+    let downloadManager = self.downloadManager
     let runtimes = self.runtimes
     let cancelRemoval = self.cancelScheduledStoreRemoval
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         cancelRemoval?()
         cleaner.stop()
+        downloadManager.cancelAll()
         for runtime in runtimes.values {
           runtime.invalidate()
         }
@@ -134,6 +146,8 @@ final class BrowserSession {
     isStarted = false
     cancelScheduledStoreRemoval?()
     cancelScheduledStoreRemoval = nil
+    downloadManager.cancelAll()
+    cancelAllPendingDialogs()
     cleaner.stop()
   }
 
@@ -236,6 +250,7 @@ final class BrowserSession {
       guard let self, self.store.activeTab?.id == tab.id else { return }
       self.onActiveNavigationFinish?()
     }
+    wireRuntimeToolHooks(runtime, initialURL: tab.url)
     runtimes[tab.id] = runtime
     return runtime
   }

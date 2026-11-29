@@ -38,6 +38,7 @@ extension BrowserSession {
     guard result.didSucceed else { return false }
 
     autoreleasepool {
+      downloadManager.cancelAndPurge(profileId: profileId)
       withDetachedRuntimes(Array(targetTabIds)) {
         syncActiveDisplay()
       }
