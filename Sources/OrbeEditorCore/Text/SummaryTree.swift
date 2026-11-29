@@ -1,17 +1,5 @@
-/// 和を取れる要約（ゼロと加算）。木の節は子の要約の和を持ち、位置の探索は要約の成分で節を下る。
-public protocol TreeSummary: Sendable, Equatable {
-  static var zero: Self { get }
-  static func + (lhs: Self, rhs: Self) -> Self
-}
-
 extension TreeSummary {
   static func += (lhs: inout Self, rhs: Self) { lhs = lhs + rhs }
-}
-
-/// 木に載せる要素。要素ごとに要約を持つ。
-public protocol TreeElement {
-  associatedtype Summary: TreeSummary
-  var summary: Summary { get }
 }
 
 /// 要約付きの B 木。葉は要素の列、節は子の列と要約の和を持つ。値として写すのは O(1) で、変更は根から葉までの経路だけを
@@ -125,7 +113,7 @@ public struct SummaryTree<Element: TreeElement> {
   /// 木の節。不変条件: 共有されている節（参照が 2 つ以上）は変更しない——変更は `isKnownUniquelyReferenced` で一意と
   /// 確かめた節か、作ったばかりの節にだけ行う。これで、値として写した木（別のスレッドへ渡した写しを含む）から見える節は
   /// 決して変わらず、ロックなしで読める。コンパイラはこの規律を見られないので `@unchecked Sendable` とする。
-  final class Node: @unchecked Sendable {
+  fileprivate final class Node: @unchecked Sendable {
     /// 葉は 0。
     let height: Int
     private(set) var count: Int
@@ -307,6 +295,62 @@ public struct SummaryTree<Element: TreeElement> {
     var node = node
     while node.height > 0 && node.children.count == 1 { node = node.children[0] }
     return node
+  }
+
+  // MARK: - 前向きの読み
+
+  /// 葉までの経路を積んで、要素を前向きに返す。今の葉の要素は手元に持ち、葉を移るときだけ経路を辿る。
+  public struct Elements: Sequence, IteratorProtocol {
+    /// 葉より上の経路（節と、次に降りる子の番号）。
+    private var stack: [(node: Node, next: Int)] = []
+    private var leaf: [Element] = []
+    private var position = 0
+
+    fileprivate init(root: Node, from index: Int) {
+      guard index < root.count else { return }
+      stack.reserveCapacity(root.height)
+      var node = root
+      var index = index
+      while node.height > 0 {
+        for (position, child) in node.children.enumerated() {
+          if index < child.count {
+            stack.append((node, position + 1))
+            node = child
+            break
+          }
+          index -= child.count
+        }
+      }
+      leaf = node.elements
+      position = index
+    }
+
+    public mutating func next() -> Element? {
+      while position >= leaf.count {
+        guard let top = stack.last else { return nil }
+        if top.next < top.node.children.count {
+          stack[stack.count - 1].next += 1
+          var node = top.node.children[top.next]
+          while node.height > 0 {
+            stack.append((node, 1))
+            node = node.children[0]
+          }
+          leaf = node.elements
+          position = 0
+        } else {
+          stack.removeLast()
+        }
+      }
+      position += 1
+      return leaf[position - 1]
+    }
+
+    /// 次の要素の要約。今の葉の中では、要素を写さずに読む（葉を移るときだけ `next` を通る）。
+    public mutating func nextSummary() -> Summary? {
+      guard position < leaf.count else { return next()?.summary }
+      position += 1
+      return leaf[position - 1].summary
+    }
   }
 }
 
