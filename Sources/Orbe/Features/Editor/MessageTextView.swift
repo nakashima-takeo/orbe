@@ -30,10 +30,19 @@ final class MessageTextView: NSTextView {
   var placeholder = "" {
     didSet { if placeholder != oldValue, string.isEmpty { needsDisplay = true } }
   }
+  var placeholderColor: NSColor = Theme.Color.editorTertiary {
+    didSet { if placeholderColor != oldValue, string.isEmpty { needsDisplay = true } }
+  }
+  /// 改行入力を許すか。false にすると単一行モード（自動折り返しのみ・⇧↵ や ⌃↵ で改行しない）。
+  var allowsNewlines = true
   var onFocus: ((Bool) -> Void)?
   var onWindow: (() -> Void)?
   /// 修飾の無い ↵ を押した（何も入れない）。無ければ ↵ は改行。
   var onCommit: (() -> Void)?
+  /// 変換中でない ⇥ を押した。true を返すと消費する。
+  var onTab: (() -> Bool)?
+  /// 変換中でない ⇧⇥ を押した。true を返すと消費する。
+  var onBacktab: (() -> Bool)?
   /// 変換中の字が変わった（変換が始まった・変わった・終わった。終われば空）。
   var onComposition: ((String) -> Void)?
   /// 変換中でない esc を押した。無ければ esc は標準の命令のまま。
@@ -160,7 +169,7 @@ final class MessageTextView: NSTextView {
     super.draw(dirtyRect)
     guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
     let placeholderAttributes: [NSAttributedString.Key: Any] = [
-      .font: metrics.font, .foregroundColor: Theme.Color.editorTertiary,
+      .font: metrics.font, .foregroundColor: placeholderColor,
     ]
     let origin = textContainerOrigin
     let line = NSAttributedString(string: placeholder, attributes: placeholderAttributes)
@@ -190,7 +199,18 @@ final class MessageTextView: NSTextView {
       if !press.isARepeat { onCommit() }
       return
     }
+    guard allowsNewlines else { return }
     super.insertNewline(sender)
+  }
+
+  override func insertTab(_ sender: Any?) {
+    if !hasMarkedText(), let onTab, onTab() { return }
+    super.insertTab(sender)
+  }
+
+  override func insertBacktab(_ sender: Any?) {
+    if !hasMarkedText(), let onBacktab, onBacktab() { return }
+    super.insertBacktab(sender)
   }
 
   /// 欄の文字列の全体。置き換えた文字列は欄の属性（`attributes`）をとる（テキスト面の既定では、置き換えた文字列は前の文字列の
@@ -216,6 +236,7 @@ final class MessageTextView: NSTextView {
 
   /// ⌃↵。標準の行区切り（U+2028）はメッセージに見えない字を入れるので、改行にする。
   override func insertLineBreak(_ sender: Any?) {
+    guard allowsNewlines else { return }
     super.insertNewline(sender)
   }
 

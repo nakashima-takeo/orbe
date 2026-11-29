@@ -16,7 +16,9 @@ struct PaletteCardKeyCapture: ViewModifier {
       .focusEffectDisabled()
       .focused(focus, equals: .card)
       // 矢印は単一の catch-all に集約し ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
+      // customBody が載っている間は上下矢印もカスタム本文内の入力欄へ素通しする。
       .onKeyPress { press in
+        guard model.customBody == nil else { return .ignored }
         switch press.key {
         case .upArrow:
           if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
@@ -29,20 +31,23 @@ struct PaletteCardKeyCapture: ViewModifier {
         }
       }
       .onKeyPress(.leftArrow) {
-        guard !model.fieldVisible else { return .ignored }
+        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
         model.onLeft(); return .handled
       }
       .onKeyPress(.rightArrow) {
-        guard !model.fieldVisible else { return .ignored }
+        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
         _ = model.onRight(); return .handled
       }
       .onKeyPress(.return) {
-        guard !model.fieldVisible else { return .ignored }
+        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
         model.onActivate(); return .handled
       }
-      // ⇥ は受け手のあるモード（通知音サブパレットの試聴対象）だけが消費し、それ以外は
-      // .ignored で AppKit の focus 移動へ返す（既存パレットの挙動を変えない）。
-      .onKeyPress(.tab) { model.onTab() ? .handled : .ignored }
+      // ⇥ / ⇧⇥ は受け手のあるモードだけが消費し、それ以外は .ignored で AppKit へ返す。
+      .onKeyPress(keys: [.tab]) { press in
+        (press.modifiers.contains(.shift) ? model.onBacktab() : model.onTab())
+          ? .handled : .ignored
+      }
+      .onKeyPress(.backtab) { model.onBacktab() ? .handled : .ignored }
       .onKeyPress(.escape) {
         model.onEscape(); return .handled
       }

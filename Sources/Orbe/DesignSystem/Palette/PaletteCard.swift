@@ -37,10 +37,15 @@ struct PaletteCard: View {
     Self.listMaxHeight(maxHeight: maxHeight, chromeHeight: chromeHeight)
   }
 
-  /// セグメント外枠 9 / セグメント 6。`Theme.Radius` の格子（3/4/8/10/12/16）に無い固有の実寸なので
-  /// `capHeight` と同じくコンポーネント局所の定数にする（グローバルトークンは足さない）。
-  private let segmentRowRadius: CGFloat = 9
-  private let segmentRadius: CGFloat = 6
+  /// カスタム本文（`model.customBody`）に許される高さ上限。行リスト用の `capHeight = 320` を掛けず、
+  /// 窓上限から chrome 高を引いた残り全体を使う。
+  static func customBodyMaxHeight(maxHeight: CGFloat, chromeHeight: CGFloat) -> CGFloat {
+    max(0, maxHeight - chromeHeight)
+  }
+
+  private var customBodyMaxHeight: CGFloat {
+    Self.customBodyMaxHeight(maxHeight: maxHeight, chromeHeight: chromeHeight)
+  }
 
   var body: some View {
     // 面の濃度だけ model.surface（panel .72 / attention は popup .90）で変え、
@@ -73,10 +78,14 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        // 行ゼロ（入力欄だけのプロンプト＝改名・ディレクトリ・タブ改名）では行リストごと描かない。
-        // 描くと 6pt パディングの空帯がヘッダ罫線と hint 罫線に挟まれ、中身ゼロの帯に見える。
-        // 窓が低すぎてリストの取り分が 0 になったときも同じ理由で帯ごと畳む。
-        if !model.rows.isEmpty, listMaxHeight > 0 {
+        // カスタム本文が指定されている間は行リストの代わりに描画し、高さ上限を Environment 経由で渡す。
+        if let customBody = model.customBody {
+          if customBodyMaxHeight > 0 {
+            customBody
+              .environment(\.paletteCustomBodyMaxHeight, customBodyMaxHeight)
+              .frame(maxHeight: customBodyMaxHeight)
+          }
+        } else if !model.rows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
             ScrollView {
               VStack(spacing: 0) {
@@ -144,7 +153,11 @@ struct PaletteCard: View {
     // `simultaneousGesture` は子のジェスチャと競合せず同時に成立するため、行のタップ挙動は変わらない。
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) {
-      focus = model.fieldVisible ? .field : .card
+      if model.customBody != nil {
+        focus = nil
+      } else {
+        focus = model.fieldVisible ? .field : .card
+      }
     }
   }
 
@@ -160,32 +173,21 @@ struct PaletteCard: View {
     Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
   }
 
-  /// リスト直上の全幅セグメント。地は 2 段目タブ行と同じ `tabRowBg`、選択は他のパレット行と同じ選択塗り。
-  /// `ForEach` へは値で渡す（`headerPills` と同じ理由——配列が空へ縮む更新パスで添字読みは範囲外になる）。
-  /// index はクロージャへ値で閉じ込め、評価時に配列へ添字で戻らない。
+  /// リスト直上の全幅セグメント（共有 `PaletteSegmentBar` を利用）。
   private var segmentBar: some View {
-    HStack(spacing: Theme.Space.tick) {
-      ForEach(Array(model.segments.enumerated()), id: \.element.id) { index, segment in
+    PaletteSegmentBar(
+      items: model.segments,
+      isActive: { $0.active },
+      onSelect: { index, _ in model.onTapSegment(index) },
+      label: { segment, _ in
         HStack(spacing: Theme.Space.note) {
           if let glyph = segment.glyph {
             StatusGlyphView(kind: glyph, size: 12)
           }
           Text(segment.label)
         }
-        .font(Font.theme.chrome)
-        .foregroundStyle(segment.active ? Color.theme.textPrimary : Color.theme.textMuted)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 5)
-        .background(
-          RoundedRectangle(cornerRadius: segmentRadius)
-            .fill(segment.active ? Color.theme.selectionFill : Color.clear)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { model.onTapSegment(index) }
       }
-    }
-    .padding(Theme.Space.tick)
-    .background(RoundedRectangle(cornerRadius: segmentRowRadius).fill(Color.theme.tabRowBg))
+    )
     .padding(.horizontal, Theme.Space.step)
     .padding(.top, Theme.Space.step)
     .padding(.bottom, Theme.Space.hair)
@@ -234,19 +236,21 @@ struct PaletteCard: View {
         .frame(maxWidth: model.fieldVisible ? .infinity : 0)
         .opacity(model.fieldVisible ? 1 : 0)
         .allowsHitTesting(model.fieldVisible)
-      // ヘッダ右端の表示専用ピル（Attention の `⌘⌘`）。opt-in（空の既存パレットは従来どおり
-      // ヘッダ行だけ）。開くキーのような面の素性だけを出し、操作の案内はフッター（hint）が持つ。
+      // ヘッダ右端の表示専用ピル（Attention の `⌘⌘`・設定編集のスコープ表示）。opt-in。
       if !model.headerPills.isEmpty {
-        HStack(spacing: Theme.Space.step) {
+        HStack(spacing: Theme.Space.note) {
           ForEach(model.headerPills) { pill in
-            Text(pill.label).foregroundStyle(Color.theme.textMuted)
+            Text(pill.label)
+              .font(Font.theme.meta)
+              .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
+              .padding(.horizontal, Theme.Space.step)
+              .padding(.vertical, Theme.Space.hair)
+              .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.sm)
+                  .fill(pill.accent ? Color.theme.tintAccent : Color.theme.smallPillFill))
           }
         }
-        .font(Font.theme.meta)
-        .padding(.horizontal, Theme.Space.step)
-        .padding(.vertical, Theme.Space.hair)
-        .background(
-          RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Color.theme.smallPillFill))
+        .padding(.leading, Theme.Space.step)
       }
     }
     .padding(.horizontal, Theme.Space.span)
@@ -324,6 +328,18 @@ struct PaletteCard: View {
     if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
     return row.dimmed ? .dormant : .normal
+  }
+}
+
+private struct PaletteCustomBodyMaxHeightKey: EnvironmentKey {
+  static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+  /// `PaletteCard` が `customBody` へ渡す縦方向の上限（chrome 高を差し引いた残り）。
+  var paletteCustomBodyMaxHeight: CGFloat? {
+    get { self[PaletteCustomBodyMaxHeightKey.self] }
+    set { self[PaletteCustomBodyMaxHeightKey.self] = newValue }
   }
 }
 
