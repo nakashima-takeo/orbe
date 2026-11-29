@@ -30,7 +30,14 @@ struct CommandTextField: NSViewRepresentable {
     textView.placeholderColor = Theme.Color.textMuted
     textView.placeholder = placeholder
     textView.onFocus = { [weak coordinator = context.coordinator] focused in
-      coordinator?.field.onFocusChange(focused)
+      guard let coordinator else { return }
+      if coordinator.isUpdatingView {
+        DispatchQueue.main.async { [weak coordinator] in
+          coordinator?.field.onFocusChange(focused)
+        }
+      } else {
+        coordinator.field.onFocusChange(focused)
+      }
     }
     textView.onWindow = { [weak coordinator = context.coordinator] in
       coordinator?.focusTextView(moveCaretToEnd: true)
@@ -64,6 +71,8 @@ struct CommandTextField: NSViewRepresentable {
 
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     let coordinator = context.coordinator
+    coordinator.isUpdatingView = true
+    defer { coordinator.isUpdatingView = false }
     coordinator.field = self
     guard let textView = scroll.documentView as? MessageTextView else { return }
     textView.placeholder = placeholder
@@ -82,8 +91,20 @@ struct CommandTextField: NSViewRepresentable {
     if coordinator.lastFocusToken != focusToken {
       coordinator.lastFocusToken = focusToken
       let moveCaretToEnd = switchedTab || revised
-      DispatchQueue.main.async { [weak coordinator] in
-        coordinator?.focusTextView(moveCaretToEnd: moveCaretToEnd)
+      if let window = textView.window {
+        let neededFocus = window.firstResponder !== textView
+        coordinator.focusTextView(moveCaretToEnd: moveCaretToEnd)
+        if neededFocus {
+          // 直前に PaletteCard が @FocusState を nil へ落とした反映が同一フレーム末尾で走る場合に備え、
+          // 次 tick でも外れていれば first responder のみ取り戻す。
+          DispatchQueue.main.async { [weak coordinator] in
+            coordinator?.focusTextView(moveCaretToEnd: false)
+          }
+        }
+      } else {
+        DispatchQueue.main.async { [weak coordinator] in
+          coordinator?.focusTextView(moveCaretToEnd: moveCaretToEnd)
+        }
       }
     }
   }
@@ -106,6 +127,7 @@ struct CommandTextField: NSViewRepresentable {
     var lastSyncRevision: Int
     var lastSyncedText: String
     var isSyncing = false
+    var isUpdatingView = false
     private let undo = UndoManager()
 
     init(_ field: CommandTextField) {

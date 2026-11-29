@@ -155,7 +155,10 @@ struct PaletteCard: View {
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) {
       if model.customBody != nil {
-        focus = nil
+        // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
+        // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
+        // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
+        if focus == .field { focus = nil }
       } else {
         focus = model.fieldVisible ? .field : .card
       }
