@@ -15,7 +15,7 @@ extension PrCommentPicture {
   }
 
   /// 頭（高さ 26・左右の余白 12・間 8）: 左に「行 N」、右から「折りたたむ」か「展開」、「解決」か「解決を取り消す」、状態。
-  /// 右の部品の左端を返す。
+  /// 畳むを選んでも姿が変わらない間、「折りたたむ」は押せない姿。右の部品の左端を返す。
   @discardableResult
   static func header(
     _ thread: GitHubPullRequestReview.Thread, collapsed: Bool, in frame: CGRect, top: CGFloat,
@@ -32,7 +32,7 @@ extension PrCommentPicture {
     var controls = [
       HeadControl(
         control: .collapse, key: collapsed ? .editorPrThreadExpand : .editorPrThreadCollapse,
-        enabled: true)
+        enabled: collapsed || state.canCollapse)
     ]
     if thread.isResolved, thread.canUnresolve {
       controls.append(

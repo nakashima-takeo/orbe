@@ -174,6 +174,10 @@ final class PrCommentZone: SurfaceZone {
     return Self.isBanner(thread)
   }
 
+  /// 畳むを選ぶと姿が変わる。編集の欄が在る、札にならないスレッドは、畳むを選んでも開いた姿のまま（→ `form(of:)`）なので、
+  /// 「折りたたむ」を押せない姿にする。
+  private var canCollapse: Bool { editors.isEmpty || isBanner }
+
   /// スレッドの絵の姿。
   private enum Form {
     /// 1 行の札（自分の未送信のコメント 1 つだけのスレッドの、書き終えた姿）。
@@ -278,7 +282,7 @@ final class PrCommentZone: SurfaceZone {
   func picture(width: CGFloat) -> ZonePicture {
     let state = PrCommentPicture.State(
       lines: lines, hovered: hovered, isWriting: isWriting, failure: failure, notice: notice,
-      canSend: canSend, language: language)
+      canSend: canSend, canCollapse: canCollapse, language: language)
     let composed: PrCommentPicture.Composed
     switch subject {
     case .draft:

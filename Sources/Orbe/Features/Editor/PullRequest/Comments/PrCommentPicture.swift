@@ -14,8 +14,8 @@ import OrbeEditorCore
 /// 姿は、1 行の札と、編集している間のカード（→ `PrCommentPicture+Banner`）。
 @MainActor
 enum PrCommentPicture {
-  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・文言の言語）。入力欄ごとの
-  /// 状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
+  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・畳めるか・文言の言語）。
+  /// 入力欄ごとの状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
   struct State {
     let lines: GitHubLineRange
     let hovered: PrCommentControl?
@@ -24,6 +24,8 @@ enum PrCommentPicture {
     let notice: PrCommentNotice?
     /// 書き込める（→ `PrCommentZone.canSend`）。
     let canSend: Bool
+    /// 畳むを選ぶと姿が変わる（→ `PrCommentZone.canCollapse`）。
+    let canCollapse: Bool
     let language: Language
   }
 
