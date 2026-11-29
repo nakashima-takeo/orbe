@@ -63,28 +63,27 @@ extension RowLayout {
       var (inA, inB) = (
         ItemCursor(a, from: range.lowerBound), ItemCursor(b, from: range.lowerBound)
       )
-      var (editsA, editsB) = (ItemHeights(), ItemHeights())
+      var (editsA, editsB) = (BlankEdits(), BlankEdits())
       while inA.index < range.upperBound, inA.count > 0 || inB.count > 0 {
-        // 揃っているまとまり（1 段で高さ 1 の項目の続きどうし・相手の無い、高さが段の数の項目の続き）は、まとめて飛ばす。
-        var run = 1
+        // まとまり（同じ形の項目の続き）どうしは、短い方の数だけ、まとめて揃える。相手の無い項目は、高さを段の数にする。
+        var run: Int
         if inA.count > 0, inB.count > 0 {
+          run = min(inA.count, inB.count, range.upperBound - inA.index)
           let height = max(inA.segments, inB.segments)
-          if height == 1, inA.height == 1, inB.height == 1 { run = min(inA.count, inB.count) }
-          editsA.note(inA, height)
-          editsB.note(inB, height)
+          editsA.note(inA, run, height)
+          editsB.note(inB, run, height)
         } else if inA.count > 0 {
-          if inA.height == inA.segments { run = inA.count }
-          editsA.note(inA, inA.segments)
+          run = min(inA.count, range.upperBound - inA.index)
+          editsA.note(inA, run, inA.segments)
         } else {
-          if inB.height == inB.segments { run = inB.count }
-          editsB.note(inB, inB.segments)
+          run = min(inB.count, range.upperBound - inA.index)
+          editsB.note(inB, run, inB.segments)
         }
-        run = min(run, range.upperBound - inA.index)
         inA.advance(run)
         inB.advance(run)
       }
-      a.setItemHeights(lines: editsA.lines, inserted: editsA.inserted)
-      b.setItemHeights(lines: editsB.lines, inserted: editsB.inserted)
+      a.setBlankSegments(lines: editsA.lines, inserted: editsA.inserted)
+      b.setBlankSegments(lines: editsB.lines, inserted: editsB.inserted)
     }
   }
 
@@ -93,18 +92,30 @@ extension RowLayout {
     wrapping.map { $0.lines.elementCount + $0.inserted.elementCount } ?? 0
   }
 
-  /// 書く高さ——文書の行と、差し込んだ行（どちらも昇順に積む）。
-  private struct ItemHeights {
-    var lines: [(line: Int, height: Int)] = []
-    var inserted: [(line: Int, height: Int)] = []
+  /// 書く字の無い段の数——文書の行と、差し込んだ行（塊をまたいで上から数えた番号）の、区間と数（どちらも昇順に積む。
+  /// 同じ数の区間が続けば、1 つにまとめる）。
+  private struct BlankEdits {
+    var lines: [(lines: Range<Int>, blank: Int)] = []
+    var inserted: [(lines: Range<Int>, blank: Int)] = []
 
-    /// `cursor` の今の項目の高さが `height` でなければ、書く高さに積む。
-    mutating func note(_ cursor: ItemCursor, _ height: Int) {
+    /// `cursor` の今の項目から `count` 個の高さが `height` でなければ、書く数に積む。
+    mutating func note(_ cursor: ItemCursor, _ count: Int, _ height: Int) {
       guard cursor.height != height else { return }
+      let blank = height - cursor.segments
       if cursor.isInserted {
-        inserted.append((cursor.inserted, height))
+        Self.append(cursor.inserted..<cursor.inserted + count, blank, to: &inserted)
       } else {
-        lines.append((cursor.line, height))
+        Self.append(cursor.line..<cursor.line + count, blank, to: &lines)
+      }
+    }
+
+    private static func append(
+      _ lines: Range<Int>, _ blank: Int, to runs: inout [(lines: Range<Int>, blank: Int)]
+    ) {
+      if let last = runs.last, last.blank == blank, last.lines.upperBound == lines.lowerBound {
+        runs[runs.count - 1].lines = last.lines.lowerBound..<lines.upperBound
+      } else {
+        runs.append((lines, blank))
       }
     }
   }

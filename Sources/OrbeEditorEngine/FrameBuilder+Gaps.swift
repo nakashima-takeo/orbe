@@ -1,21 +1,22 @@
 import Foundation
 import OrbeEditorCore
 
-/// 面が、スクロールを共にする相手の面と行を揃えるために作る空き——文書の行の高さのうち段の数を超える分（字を持たない段）と、
+/// 面が、スクロールを共にする相手の面と行を揃えるために作る空き——文書の行の高さのうち段の数を超える分（字の無い段）と、
 /// 相手と同じ高さの空きの塊。表示の構成が当てる行の型の地（→ `SurfacePresentation.gapStyle`）で塗る。行の型の地と行の
-/// 上書きの地は、字の段にだけ出る。印を出せる行の頭の線は、字を持たない段にも通す。
+/// 上書きの地は、字の段にだけ出る。印を出せる行の頭の線は、字の無い段にも通す。
 extension FrameBuilder {
-  /// 見えている文書の行 `visible` の、字を持たない段に、空きの地と頭の線を置く（字の段が画面の外にある行にも置く）。
+  /// 見えている文書の行 `visible` の、字の無い段に、空きの地と頭の線を置く（字の段が画面の外にある行にも置く）。
+  /// 字の無い段を持つ項目が無い並び（スクロールを共にしない面）では、何もしない。
   func drawBlankSegments(_ visible: ClosedRange<Int>, _ source: Source, _ c: Context) {
     let g = c.g
-    guard g.rows.wrapping != nil else { return }
+    guard g.rows.hasBlankSegments else { return }
     let range = source.material.leadingMark?.range
     for row in visible {
+      let blank = g.rows.blankSegments(ofLine: row)
+      guard blank > 0 else { continue }
       let segments = g.rows.segments(ofLine: row)
-      let height = g.rows.height(ofLine: row)
-      guard height > segments else { continue }
       let top = g.segmentTop(row, segments)
-      let bottom = g.segmentTop(row, height)
+      let bottom = g.segmentTop(row, segments + blank)
       drawLineBackground(c.palette.gap, top: top, bottom: bottom, c)
       guard let span = g.rows.lineSpan(ofLine: row), span.markGroup != nil else { continue }
       let override = lineOverride(

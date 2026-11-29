@@ -190,23 +190,25 @@ final class RowLayoutPairTests: XCTestCase {
   /// 並び `rows` の文書の行 `changed` を、見本 `sample` の段の数に折り返し直した並び（ほかの項目の高さは引き継ぐ）。
   private func rewrapped(_ rows: RowLayout, to sample: Sample, changed: Set<Int>) -> RowLayout {
     var result = layout(sample)
-    var lines: [(line: Int, height: Int)] = []
+    var lines: [(lines: Range<Int>, blank: Int)] = []
     for line in sample.lines.indices where !changed.contains(line) {
       if rows.height(ofLine: line) != sample.lines[line] {
-        lines.append((line, rows.height(ofLine: line)))
+        lines.append((line..<line + 1, rows.height(ofLine: line) - sample.lines[line]))
       }
     }
-    var inserted: [(line: Int, height: Int)] = []
+    var inserted: [(lines: Range<Int>, blank: Int)] = []
     for block in 0..<rows.count {
       guard case .lines(let run) = rows.contents[block] else { continue }
       for offset in run.indices {
         let height = rows.height(ofInserted: offset, inBlock: block)
-        if height != rows.segments(ofInserted: offset, inBlock: block) {
-          inserted.append((rows.insertedStarts[block] + offset, height))
+        let segments = rows.segments(ofInserted: offset, inBlock: block)
+        if height != segments {
+          let line = rows.insertedStarts[block] + offset
+          inserted.append((line..<line + 1, height - segments))
         }
       }
     }
-    result.setItemHeights(lines: lines, inserted: inserted)
+    result.setBlankSegments(lines: lines, inserted: inserted)
     return result
   }
 

@@ -133,7 +133,15 @@ struct RowLayout: Sendable {
   func height(ofLine line: Int) -> Int { wrapping?.lines.height(ofLine: line) ?? 1 }
 
   /// 文書の行 `line` の段の数。
-  func segments(ofLine line: Int) -> Int { wrapping?.lines.wrap(ofLine: line)?.segments ?? 1 }
+  func segments(ofLine line: Int) -> Int { wrapping?.lines.segments(ofLine: line) ?? 1 }
+
+  /// 字の無い段（項目の高さのうち、段の数を超える分）を持つ項目が在る。
+  var hasBlankSegments: Bool {
+    wrapping.map { $0.lines.hasBlankSegments || $0.inserted.hasBlankSegments } ?? false
+  }
+
+  /// 文書の行 `line` の、字の無い段の数。
+  func blankSegments(ofLine line: Int) -> Int { wrapping?.lines.blankSegments(ofLine: line) ?? 0 }
 
   /// 文書の行 `line` の上端から `segment` 段下の所の字を引く段（行の段の数で止める）。
   func textSegment(_ segment: Int, line: Int) -> Int {
@@ -293,28 +301,28 @@ extension RowLayout {
     version += 1
   }
 
-  /// 項目の高さ（行高を 1 とする。項目の段の数以上）を書く——文書の行 `lines` と、差し込んだ行 `inserted`（塊をまたいで
-  /// 上から数えた番号）。どちらも昇順。差し込んだ行の高さを書いた塊は、高さを出し直し、そこから下の高さの累積だけを直す。
-  mutating func setItemHeights(
-    lines: [(line: Int, height: Int)], inserted: [(line: Int, height: Int)]
+  /// 項目の字の無い段の数（項目の高さのうち、段の数を超える分）を書く——文書の行 `lines` と、差し込んだ行 `inserted`
+  /// （塊をまたいで上から数えた番号）の、区間と、その区間のどの項目にも置く数。どちらも昇順で重ならない。差し込んだ行に
+  /// 書いた塊は、高さを出し直し、そこから下の高さの累積だけを直す。
+  mutating func setBlankSegments(
+    lines: [(lines: Range<Int>, blank: Int)], inserted: [(lines: Range<Int>, blank: Int)]
   ) {
     guard wrapping != nil, !lines.isEmpty || !inserted.isEmpty else { return }
-    wrapping?.lines.setHeights(lines)
+    wrapping?.lines.setBlankSegments(lines)
     version += 1
-    guard let first = inserted.first else { return }
-    wrapping?.inserted.setHeights(inserted)
+    guard let first = inserted.first, let last = inserted.last else { return }
+    wrapping?.inserted.setBlankSegments(inserted)
     guard let wraps = wrapping?.inserted else { return }
     // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
-    var block = Self.count(insertedStarts, atOrBelow: first.line) - 1
-    let start = block
-    var settled = -1
-    for edit in inserted {
-      while block + 1 < contents.count, insertedStarts[block + 1] <= edit.line { block += 1 }
-      guard block != settled, case .lines(let run) = contents[block] else { continue }
-      settled = block
-      let head = insertedStarts[block]
-      heights[block] =
-        Double(wraps.height(before: head + run.count) - wraps.height(before: head)) * lineHeight
+    let start = Self.count(insertedStarts, atOrBelow: first.lines.lowerBound) - 1
+    var block = start
+    while block < contents.count, insertedStarts[block] < last.lines.upperBound {
+      if case .lines(let run) = contents[block] {
+        let head = insertedStarts[block]
+        heights[block] =
+          Double(wraps.height(before: head + run.count) - wraps.height(before: head)) * lineHeight
+      }
+      block += 1
     }
     for index in start..<heights.count { prefix[index + 1] = prefix[index] + heights[index] }
   }
