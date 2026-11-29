@@ -133,8 +133,8 @@ final class SettingsRegistryTests: OrbeTestCase {
   }
 
   /// activation と domain の整合を `all` 走査で固定する（項目追加時の誤宣言を test 時に捕捉する不変条件）。
-  /// stepper→intRange / toggle→toggle / drillIn→enumeration|stringMap|pathTemplate。ここが緑でないと
-  /// runtime で stepperDomain の preconditionFailure・toggle の bool 変換失敗を招く。
+  /// stepper→intRange / toggle→toggle / drillIn→enumeration|stringMap|pathTemplate|launchCommand。
+  /// ここが緑でないと runtime で stepperDomain の preconditionFailure・toggle の bool 変換失敗を招く。
   func testActivationAndDomainAgreeForEverySetting() {
     for d in SettingsRegistry.all {
       switch d.activation {

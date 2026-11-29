@@ -174,4 +174,44 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
       "既定コマンドと同じ文字列でも WS 上書きとして明示保存する")
     XCTAssertTrue(editor.hasSavedValue(for: "claude"))
   }
+
+  /// 前後 ASCII スペースのみの差分は `isDirty`・インジケータに立てず、`confirm()` は書き込まず基準値へ整形する。
+  /// 制御文字を含む場合は未変更扱いせず `isDirty` と `.controlCharacter` エラーを立てる。
+  func testSurroundingASCIISpacesOnlyStayCleanAndNormalizeOnConfirmWithoutApplying() {
+    let editor = AgentLaunchCommandEditorModel(
+      scope: .global, initialAgent: "claude",
+      globalCommands: ["codex": "SAVED=1 codex --no-daemon"], workspaceCommands: [:])
+    var applied: [SettingChange] = []
+    editor.onApply = { applied.append($0) }
+
+    editor.currentDraft = "  claude  "
+    XCTAssertFalse(editor.isDirty(for: "claude"), "前後スペースのみの差分は dirty にしない")
+    XCTAssertEqual(editor.indicator(for: "claude"), .none)
+    XCTAssertFalse(editor.canReset)
+
+    let revBefore = editor.syncRevision
+    editor.confirm()
+    XCTAssertTrue(applied.isEmpty, "前後スペースのみ差分の確定は onApply を呼ばない")
+    XCTAssertEqual(editor.currentDraft, "claude", "確定で入力欄だけ基準値へ正規化する")
+    XCTAssertNotEqual(editor.syncRevision, revBefore, "正規化で syncRevision を進める")
+    XCTAssertNil(editor.feedback)
+
+    // 保存済みタブでも前後スペースだけは dirty へ化けず .saved のまま、確定で正規化のみ行う。
+    editor.selectTab("codex")
+    editor.currentDraft = "  SAVED=1 codex --no-daemon  "
+    XCTAssertFalse(editor.isDirty(for: "codex"))
+    XCTAssertEqual(editor.indicator(for: "codex"), .saved)
+    let codexRev = editor.syncRevision
+    editor.confirm()
+    XCTAssertTrue(applied.isEmpty)
+    XCTAssertEqual(editor.currentDraft, "SAVED=1 codex --no-daemon")
+    XCTAssertNotEqual(editor.syncRevision, codexRev)
+
+    // 制御文字はスペースのみの無変更扱いへ畳まない。
+    editor.selectTab("claude")
+    editor.currentDraft = "claude\n"
+    XCTAssertTrue(editor.isDirty(for: "claude"))
+    XCTAssertEqual(editor.indicator(for: "claude"), .dirty)
+    XCTAssertEqual(editor.displayedError, .controlCharacter)
+  }
 }

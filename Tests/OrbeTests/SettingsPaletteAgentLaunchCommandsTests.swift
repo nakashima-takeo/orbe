@@ -55,12 +55,20 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     globalPalette.render.onQueryChange()
     XCTAssertEqual(globalPalette.render.rows.count, 1)
     XCTAssertTrue(globalPalette.render.rows[0].label.contains("エージェントの起動コマンド"))
+
+    for valueText in ["カスタム", "G=1"] {
+      globalPalette.render.query = valueText
+      globalPalette.render.onQueryChange()
+      XCTAssertEqual(globalPalette.render.rows.count, 1, "現在値文字列は絞り込みにヒットしない: \(valueText)")
+      XCTAssertFalse(globalPalette.render.rows[0].enabled, "0 件情報行になる: \(valueText)")
+    }
   }
 
-  /// 潜り→未保存下書き→Esc 戻りで下書きが破棄され、元の行へ選択が戻る。
-  /// 集約行より後ろの設定行（例: フォント）からの戻り位置もずれない。
+  /// 潜り→未保存下書き→Esc 戻りで下書きと chrome 装飾が破棄され、元の行へ選択が戻る。
+  /// 絞り込み後の潜り・戻りや、集約行より後ろの設定行（例: フォント）からの戻り位置もずれない。
   func testDrillInAndEscapeDiscardDraftsAndRestoreSelectionAcrossRootRows() {
     let p = makePalette()
+    let totalRootRows = p.render.rows.count
     let cmdIdx = p.rootRowIndex(for: .defaultAgent)! + 1
     p.render.selected = cmdIdx
     p.render.onActivate()
@@ -73,7 +81,21 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     p.render.onEscape()
     XCTAssertNil(p.agentLaunchCommandEditor, "Esc で下書きを破棄する")
     XCTAssertNil(p.render.customBody)
+    XCTAssertTrue(p.render.headerPills.isEmpty, "root 復帰後はヘッダスコープピルを消す")
+    XCTAssertTrue(p.render.segments.isEmpty, "root 復帰後はセグメントを消す")
     XCTAssertEqual(p.render.selected, cmdIdx, "元の起動コマンド行へ選択を復元する")
+
+    // 絞り込み中（selected = 0）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
+    p.render.query = "起動コマンド"
+    p.render.onQueryChange()
+    XCTAssertEqual(p.render.rows.count, 1)
+    p.render.selected = 0
+    p.render.onActivate()
+    XCTAssertNotNil(p.agentLaunchCommandEditor)
+    p.render.onEscape()
+    XCTAssertEqual(p.render.query, "")
+    XCTAssertEqual(p.render.rows.count, totalRootRows, "全 root 行が復元される")
+    XCTAssertEqual(p.render.selected, cmdIdx, "絞り込み前インデックスではなく起動コマンド行へ戻る")
 
     // 集約行の後ろにあるフォント行でも戻り位置がずれない。
     let fontIdx = p.rootRowIndex(for: .fontFamily)!
@@ -172,11 +194,38 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertEqual(ws.agentLaunchCommandEditor?.activeAgent, "codex")
     XCTAssertTrue(ws.render.onBacktab(), "編集画面の Shift+Tab は消費して前タブへ戻る")
     XCTAssertEqual(ws.agentLaunchCommandEditor?.activeAgent, "claude")
+
+    ws.render.onTapSegment(2)
+    XCTAssertEqual(ws.agentLaunchCommandEditor?.activeAgent, "agy", "セグメントクリックでタブを切り替える")
+    XCTAssertTrue(ws.render.segments[2].active)
+    ws.render.onTapSegment(99)
+    XCTAssertEqual(ws.agentLaunchCommandEditor?.activeAgent, "agy", "範囲外セグメント index で落ちず維持する")
     ws.render.onEscape()
 
     let soundIdx = ws.rootRowIndex(for: .notificationSound)!
     ws.render.selected = soundIdx
     ws.render.onActivate()
     XCTAssertFalse(ws.render.onBacktab(), "通知音サブパレットの Shift+Tab は非消費を維持")
+  }
+
+  /// `.agentLaunchCommands` へ潜った状態のまま Esc を通らずパレットを閉じた（破棄した）とき、
+  /// `customBody` 経由の循環参照でモデル一式がリークしない。
+  func testClosingWithoutEscapeReleasesPaletteAndEditorWithoutRetainCycle() {
+    weak var weakSettings: SettingsPaletteModel?
+    weak var weakRender: PaletteModel?
+    weak var weakEditor: AgentLaunchCommandEditorModel?
+    autoreleasepool {
+      let p = makePalette()
+      weakSettings = p
+      weakRender = p.render
+      p.render.selected = p.rootRowIndex(for: .defaultAgent)! + 1
+      p.render.onActivate()
+      weakEditor = p.agentLaunchCommandEditor
+      XCTAssertNotNil(weakEditor)
+      XCTAssertNotNil(p.render.customBody)
+    }
+    XCTAssertNil(weakSettings, "SettingsPaletteModel が循環参照でリークしない")
+    XCTAssertNil(weakRender, "PaletteModel が customBody 経由の循環参照でリークしない")
+    XCTAssertNil(weakEditor, "AgentLaunchCommandEditorModel がリークしない")
   }
 }

@@ -137,4 +137,46 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       AgentLaunchCommand.validateForSave("-custom-wrapper"), .success("-custom-wrapper"),
       "`--` により先頭 `-` のコマンドが /bin/sh のオプションに誤認されない")
   }
+
+  /// ANSI-C クォート（`$'...'`）の正常・二重引用符内非解釈・未閉じ拒否と、
+  /// `if`/`while`/`until` 直後や `}`/`fi` 複合終端後のコマンド先頭判定（`{` 開き検出）を検証する。
+  func testAnsiCQuotesAndCompoundGroupHeadDetection() {
+    let validCases = [
+      "FOO=$'it\\'s ok' claude",
+      "FOO=$'slash\\\\' claude",
+      "FOO=$'a#b && c' claude",
+      "echo \"$'single\" claude",
+      "DIR=$(echo $'it\\'s ok') claude",
+    ]
+    for raw in validCases {
+      let inspection = AgentLaunchCommand.inspect(raw, agent: "claude")
+      XCTAssertNil(inspection.error, "正当な ANSI-C クォートまたは二重引用符内 $' を誤拒否: \(raw)")
+      XCTAssertEqual(inspection.warnings, [], "単一コマンドに不要な警告: \(raw)")
+    }
+
+    for unclosed in ["claude $'unclosed", "claude $'escaped\\'", "claude $'trailing\\"] {
+      XCTAssertEqual(
+        AgentLaunchCommand.normalizeAndCheckSyntax(unclosed), .failure(.unclosedSingleQuote),
+        "未閉じ ANSI-C クォートを拒否: \(unclosed)")
+    }
+
+    let unclosedGroups = [
+      "if { claude",
+      "while { claude",
+      "until { claude",
+      "{ echo 1; } { claude",
+      "if true; then echo 1; fi { claude",
+    ]
+    for raw in unclosedGroups {
+      XCTAssertEqual(
+        AgentLaunchCommand.normalizeAndCheckSyntax(raw), .failure(.unclosedGroup("{")),
+        "予約語・複合終端直後の未閉じ `{` を検出する: \(raw)")
+    }
+
+    for closed in ["{ echo 1; } && claude", "if { true; }; then echo 1; fi && claude"] {
+      let inspection = AgentLaunchCommand.inspect(closed, agent: "claude")
+      XCTAssertNil(inspection.error, "閉じた複合グループ後の実行語を受理する: \(closed)")
+      XCTAssertEqual(inspection.warnings, [.compoundCommand], closed)
+    }
+  }
 }
