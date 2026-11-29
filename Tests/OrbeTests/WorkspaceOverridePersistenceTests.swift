@@ -57,4 +57,20 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     XCTAssertEqual(override[SettingKeys.theme], .dark, "健全な他項目は生存する")
     XCTAssertEqual(override[SettingKeys.defaultAgent], "codex", "健全な他項目は生存する")
   }
+
+  /// workspace 上書き層の `agent-command-*` は不正な 1 キーだけ脱落し健全な他エージェントは残る。
+  /// 不正キーだけの層は空になり `nil`（継承）へ畳まれる。
+  func testWorkspaceAgentLaunchCommandOverrideDropsOnlyInvalidKeyAndCollapsesEmptyLayer() throws {
+    try writeOverrideJSON(
+      #"{"agent-command-claude":"  ENV=1 claude  ","agent-command-codex":"codex 'unclosed"}"#)
+    let loaded = try XCTUnwrap(WorkspacePersistence.load())
+    let override = try XCTUnwrap(loaded.workspaces[0].settingsOverride)
+    XCTAssertEqual(override[SettingKeys.agentCommandClaude], "ENV=1 claude")
+    XCTAssertNil(override[SettingKeys.agentCommandCodex], "未閉じ引用符の 1 キーだけ落ちる")
+
+    try writeOverrideJSON(#"{"agent-command-claude":"   "}"#)
+    let collapsed = try XCTUnwrap(WorkspacePersistence.load())
+    XCTAssertNil(
+      collapsed.workspaces[0].settingsOverride, "不正キーだけで層が空になったら nil（継承）へ畳む")
+  }
 }

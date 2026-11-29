@@ -116,6 +116,9 @@ final class FakeControlTarget: ControlTarget {
   private(set) var configSets: [ConfigSet] = []
   private(set) var configLists: [UUID?] = []
   private(set) var tabLists: [UUID?] = []
+  private(set) var agentLists: [UUID?] = []
+  /// 立てると `spawn_agent` / `resume_agent` が既定の `.detected` の代わりにこの `AgentLaunch` を返す。
+  var customAgentLaunch: ((Int, String) -> AgentLaunch)?
   private(set) var createdWorkspaces: [CreatedWorkspace] = []
   private(set) var renamedWorkspaces: [RenamedWorkspace] = []
   private(set) var workspaceRoots: [WorkspaceRoot] = []
@@ -170,6 +173,7 @@ final class FakeControlTarget: ControlTarget {
     return .success(tabs)
   }
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    agentLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
     return .success(agents)
   }
@@ -206,6 +210,7 @@ final class FakeControlTarget: ControlTarget {
     AgentLaunch, ControlError
   > {
     if let failure = domainFailure { return .failure(failure) }
+    if let customAgentLaunch { return .success(customAgentLaunch(tabId, command)) }
     return .success(
       AgentLaunch(
         tabId: tabId, workspaceId: Self.workspaceId,

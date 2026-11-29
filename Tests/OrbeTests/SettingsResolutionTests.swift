@@ -187,4 +187,35 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertNil(
       SettingChange(key: "font-family", jsonValue: "__no_such_font__"), "catalog 外 family")
   }
+
+  /// エージェント起動コマンド 3 キーはエージェント単位で独立して上書き解決され、
+  /// 書き込み時は前後 ASCII スペースを正規化し、空文字・型不一致・第 1 段/第 2 段構文違反を拒否し、null で解除する。
+  func testAgentLaunchCommandSettingsOverrideIndependentlyAndValidateOnWrite() {
+    var global = SettingsLayer()
+    global[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
+    global[SettingKeys.agentCommandCodex] = "codex --no-daemon"
+    var override = SettingsLayer()
+    override[SettingKeys.agentCommandCodex] = "mise exec -- codex --no-daemon"
+
+    let eff = EffectiveSettings(global.overlaid(with: override))
+    XCTAssertEqual(eff.agentLaunchCommand(for: "claude"), "CLAUDE_CONFIG_DIR=~/.work claude")
+    XCTAssertEqual(eff.agentLaunchCommand(for: "codex"), "mise exec -- codex --no-daemon")
+    XCTAssertNil(eff.agentLaunchCommand(for: "agy"))
+    XCTAssertNil(eff.agentLaunchCommand(for: "unknown"))
+
+    XCTAssertEqual(
+      SettingChange(key: "agent-command-claude", jsonValue: "  FOO=1 claude  "),
+      SettingChange(SettingKeys.agentCommandClaude, "FOO=1 claude"),
+      "前後の ASCII スペースを正規化して受理する")
+    XCTAssertEqual(
+      SettingChange(key: "agent-command-codex", jsonValue: NSNull()),
+      SettingChange(id: .agentCommandCodex, value: nil),
+      "null は解除として受理する")
+
+    for bad: Any in ["", "   ", 123, "claude 'unclosed", "claude ;; echo", "if true; then claude"] {
+      XCTAssertNil(
+        SettingChange(key: "agent-command-claude", jsonValue: bad),
+        "空文字・型不一致・第 1 段/第 2 段構文違反は拒否する: \(bad)")
+    }
+  }
 }
