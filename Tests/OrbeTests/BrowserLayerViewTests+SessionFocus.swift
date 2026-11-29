@@ -310,17 +310,25 @@ extension BrowserLayerViewTests {
     let boundary = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 300))
     let insideA = KeyLoopProbeView(frame: NSRect(x: 10, y: 200, width: 100, height: 24))
     let insideB = KeyLoopProbeView(frame: NSRect(x: 10, y: 150, width: 100, height: 24))
-    let outside = KeyLoopProbeView(frame: NSRect(x: 240, y: 200, width: 100, height: 24))
+    let outsideA = KeyLoopProbeView(frame: NSRect(x: 240, y: 200, width: 100, height: 24))
+    let outsideB = KeyLoopProbeView(frame: NSRect(x: 240, y: 150, width: 100, height: 24))
     boundary.addSubview(insideA)
     boundary.addSubview(insideB)
     root.addSubview(boundary)
-    root.addSubview(outside)
+    root.addSubview(outsideA)
+    root.addSubview(outsideB)
     window.contentView = root
+    // 4 頂点循環にして outsideA.nextValidKeyView == outsideB / outsideB.previousValidKeyView == outsideA
+    // （ともに境界外）を作り、sender 起点の回帰時にケース 2 が必ず誤遮断で落ちるようにする。
     insideA.nextKeyView = insideB
-    insideB.nextKeyView = outside
-    outside.nextKeyView = insideA
-    window.initialFirstResponder = outside
+    insideB.nextKeyView = outsideA
+    outsideA.nextKeyView = outsideB
+    outsideB.nextKeyView = insideA
+    window.initialFirstResponder = outsideA
     window.keyViewContainmentBoundary = { boundary }
+    XCTAssertTrue(outsideA.nextValidKeyView === outsideB, "前提: outsideA の次候補は境界外 outsideB")
+    XCTAssertTrue(
+      outsideB.previousValidKeyView === outsideA, "前提: outsideB の前候補は境界外 outsideA")
 
     // 1. firstResponder == window（非 NSView）では境界内 sender を渡しても initialFirstResponder（境界外）へ漏れない。
     XCTAssertTrue(window.makeFirstResponder(nil))
@@ -330,14 +338,15 @@ extension BrowserLayerViewTests {
     window.selectPreviousKeyView(insideB)
     XCTAssertTrue(window.firstResponder === window, "selectPreviousKeyView も境界内 sender を抜け道にしない")
 
-    // 2. firstResponder == insideA（境界内遷移合法）では境界外 sender を渡しても誤遮断されない。
+    // 2. firstResponder == insideA/insideB（境界内遷移合法）では境界外 sender を渡しても誤遮断されない。
     XCTAssertTrue(window.makeFirstResponder(insideA))
-    window.selectNextKeyView(outside)
+    window.selectNextKeyView(outsideA)
     XCTAssertTrue(
       window.firstResponder === insideB,
       "firstResponder 起点の合法な境界内前方遷移を境界外 sender で誤遮断しない")
 
-    window.selectPreviousKeyView(outside)
+    XCTAssertTrue(window.makeFirstResponder(insideB))
+    window.selectPreviousKeyView(outsideB)
     XCTAssertTrue(
       window.firstResponder === insideA,
       "firstResponder 起点の合法な境界内後方遷移を境界外 sender で誤遮断しない")

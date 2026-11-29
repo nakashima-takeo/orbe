@@ -93,9 +93,10 @@ extension WindowControllerBrowserTests {
     wc.browserView.beginURLEditing()
     let urlEditor = try waitEditor(in: wc.browserView.barHost, window: window, "ツールバー URL 欄に焦点")
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView)
-    deliverTabAndBacktab(in: window)
-    XCTAssertTrue(wc.browserView.isEditingURL, "URL 編集中の Tab / Shift+Tab で編集が終了しない")
-    XCTAssertTrue(window.firstResponder === urlEditor)
+    deliverTabAndBacktab(in: window) { key in
+      XCTAssertTrue(wc.browserView.isEditingURL, "URL 編集中の \(key) で編集が終了しない")
+      XCTAssertTrue(window.firstResponder === urlEditor, "URL 編集中の \(key) で焦点維持")
+    }
     try assertKeyViewStaysInside(wc.browserView, in: window, label: "ツールバー URL 編集中")
     wc.browserView.cancelURLEditing()
 
@@ -104,9 +105,10 @@ extension WindowControllerBrowserTests {
     let newTabEditor = try waitEditor(
       in: wc.browserView.newTabHost, window: window, "新タブ入力欄に焦点")
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView)
-    deliverTabAndBacktab(in: window)
-    XCTAssertTrue(wc.browserView.newTabModel.isInputFocused, "新タブ編集中の Tab / Shift+Tab で焦点維持")
-    XCTAssertTrue(window.firstResponder === newTabEditor)
+    deliverTabAndBacktab(in: window) { key in
+      XCTAssertTrue(wc.browserView.newTabModel.isInputFocused, "新タブ編集中の \(key) で焦点維持")
+      XCTAssertTrue(window.firstResponder === newTabEditor, "新タブ編集中の \(key) で焦点維持")
+    }
     try assertKeyViewStaysInside(wc.browserView, in: window, label: "新タブ入力欄編集中")
 
     // ポップオーバーフォーム入力中: 境界は popoverHost で背面・下層へ漏れない。
@@ -115,14 +117,13 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.popoverHost)
     try assertKeyViewStaysInside(wc.browserView.popoverHost, in: window, label: "ポップオーバーフォーム編集中")
 
-    // .profile ポップオーバーメイン画面: 境界は popoverHost、背面 contentView / barHost / 下層へ漏れない。
+    // .profile ポップオーバーメイン画面: 境界は popoverHost（非編集中ホスト browserView のみ許容）。
     wc.browserView.openPopover(.profile)
     flush(window)
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.popoverHost)
     XCTAssertTrue(window.firstResponder === wc.browserView)
-    try assertNoEscapeToBackdrops(
-      boundary: wc.browserView.popoverHost, in: window,
-      forbidden: [wc.browserView.contentView, wc.browserView.barHost, wc.model.content],
+    try assertKeyViewStaysInside(
+      wc.browserView.popoverHost, allowingHost: wc.browserView, in: window,
       label: "ポップオーバーメイン画面")
     wc.browserView.closePopover()
   }
@@ -137,11 +138,10 @@ extension WindowControllerBrowserTests {
     wc.browserView.toggleSidebar()
     XCTAssertTrue(wc.browserView.isSidebarOverlay, "前提: 狭幅オーバーレイ表示中")
 
-    // 1. 狭幅オーバーレイ非編集中: 境界は sidebarContainer で暗幕背面（newTabHost / contentView / 下層）へ漏れない。
+    // 1. 狭幅オーバーレイ非編集中: 境界は sidebarContainer（非編集中ホスト browserView のみ許容）。
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.sidebarContainer)
-    try assertNoEscapeToBackdrops(
-      boundary: wc.browserView.sidebarContainer, in: window,
-      forbidden: [wc.browserView.contentView, wc.browserView.barHost, wc.model.content],
+    try assertKeyViewStaysInside(
+      wc.browserView.sidebarContainer, allowingHost: wc.browserView, in: window,
       label: "狭幅オーバーレイ非編集中")
     XCTAssertFalse(wc.browserView.isEditingNewTabURL, "暗幕背面の newTabHost へ貫通していない")
 
@@ -150,9 +150,10 @@ extension WindowControllerBrowserTests {
     let overlayURLEditor = try waitEditor(
       in: wc.browserView.barHost, window: window, "狭幅オーバーレイ URL 欄に焦点")
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.barHost)
-    deliverTabAndBacktab(in: window)
-    XCTAssertTrue(wc.browserView.isEditingURL)
-    XCTAssertTrue(window.firstResponder === overlayURLEditor)
+    deliverTabAndBacktab(in: window) { key in
+      XCTAssertTrue(wc.browserView.isEditingURL, "狭幅オーバーレイ URL 編集中の \(key) で編集維持")
+      XCTAssertTrue(window.firstResponder === overlayURLEditor, "狭幅オーバーレイ URL 編集中の \(key) で焦点維持")
+    }
     try assertKeyViewStaysInside(wc.browserView.barHost, in: window, label: "狭幅オーバーレイ URL 編集中")
     wc.browserView.cancelURLEditing()
 
@@ -162,67 +163,43 @@ extension WindowControllerBrowserTests {
   }
 
   @MainActor
-  private func assertKeyViewStaysInside(_ boundary: NSView, in window: OrbeWindow, label: String)
-    throws
-  {
+  private func assertKeyViewStaysInside(
+    _ boundary: NSView, allowingHost: NSView? = nil, in window: OrbeWindow, label: String
+  ) throws {
     window.recalculateKeyViewLoop()
     let start = try XCTUnwrap(fieldEditorHost(in: window), "\(label): 起点ビュー取得")
     assertOutboundKeyViewEdgeExists(from: start, outside: boundary, label: label)
 
     for _ in 0..<3 {
       window.selectNextKeyView(nil)
-      assertResponderInside(boundary, in: window, label: "\(label) selectNextKeyView")
+      assertResponderInside(
+        boundary, allowingHost: allowingHost, in: window, label: "\(label) selectNextKeyView")
       window.selectPreviousKeyView(nil)
-      assertResponderInside(boundary, in: window, label: "\(label) selectPreviousKeyView")
+      assertResponderInside(
+        boundary, allowingHost: allowingHost, in: window, label: "\(label) selectPreviousKeyView")
       if let host = fieldEditorHost(in: window) {
         window.selectKeyView(following: host)
-        assertResponderInside(boundary, in: window, label: "\(label) selectKeyView(following:)")
+        assertResponderInside(
+          boundary, allowingHost: allowingHost, in: window,
+          label: "\(label) selectKeyView(following:)")
         window.selectKeyView(preceding: host)
-        assertResponderInside(boundary, in: window, label: "\(label) selectKeyView(preceding:)")
+        assertResponderInside(
+          boundary, allowingHost: allowingHost, in: window,
+          label: "\(label) selectKeyView(preceding:)")
       }
-      deliverTabAndBacktab(in: window)
-      assertResponderInside(boundary, in: window, label: "\(label) Tab/Shift+Tab")
+      deliverTabAndBacktab(in: window) { key in
+        assertResponderInside(
+          boundary, allowingHost: allowingHost, in: window, label: "\(label) \(key)")
+      }
     }
   }
 
   @MainActor
-  private func assertNoEscapeToBackdrops(
-    boundary: NSView, in window: OrbeWindow,
-    forbidden: [NSView], label: String
-  ) throws {
-    window.recalculateKeyViewLoop()
-    let start = try XCTUnwrap(fieldEditorHost(in: window), "\(label): 起点ビュー取得")
-    assertOutboundKeyViewEdgeExists(from: start, outside: boundary, label: label)
-    func check(_ step: String) {
-      guard let responder = window.firstResponder as? NSView else {
-        return XCTFail("\(label) \(step): firstResponder が NSView でなくなった")
-      }
-      for area in forbidden {
-        XCTAssertFalse(
-          responder === area || responder.isDescendant(of: area),
-          "\(label) \(step): 禁止領域(\(type(of: area)))へ焦点が漏洩した")
-      }
-    }
-    for _ in 0..<2 {
-      window.selectNextKeyView(nil)
-      check("selectNextKeyView")
-      window.selectPreviousKeyView(nil)
-      check("selectPreviousKeyView")
-      if let host = fieldEditorHost(in: window) {
-        window.selectKeyView(following: host)
-        check("selectKeyView(following:)")
-        window.selectKeyView(preceding: host)
-        check("selectKeyView(preceding:)")
-      }
-      deliverTabAndBacktab(in: window)
-      check("Tab/Shift+Tab")
-    }
-  }
-
-  @MainActor
-  private func deliverTabAndBacktab(in window: OrbeWindow) {
+  private func deliverTabAndBacktab(in window: OrbeWindow, verify: (String) -> Void) {
     deliverKeyDown(keyEvent("\t", keyCode: 48, in: window), to: window)
+    verify("Tab")
     deliverKeyDown(keyEvent("\u{19}", keyCode: 48, flags: [.shift], in: window), to: window)
+    verify("Shift+Tab")
   }
 
   @MainActor
@@ -255,12 +232,17 @@ extension WindowControllerBrowserTests {
   }
 
   @MainActor
-  private func assertResponderInside(_ boundary: NSView, in window: OrbeWindow, label: String) {
+  private func assertResponderInside(
+    _ boundary: NSView, allowingHost: NSView? = nil, in window: OrbeWindow, label: String
+  ) {
     guard let responder = window.firstResponder as? NSView else {
       return XCTFail("\(label): firstResponder が NSView のまま境界内に留まる")
     }
+    let allowed =
+      responder === boundary || responder.isDescendant(of: boundary)
+      || (allowingHost != nil && responder === allowingHost)
     XCTAssertTrue(
-      responder === boundary || responder.isDescendant(of: boundary),
+      allowed,
       "\(label): firstResponder(\(type(of: responder))) が境界(\(type(of: boundary)))の外へ漏洩した")
   }
 
