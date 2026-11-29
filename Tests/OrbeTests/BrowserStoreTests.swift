@@ -117,6 +117,12 @@ final class BrowserStoreTests: OrbeTestCase {
     XCTAssertEqual(store.activeTabId(in: customSpace.id), pin.id)
     XCTAssertTrue(store.selectSpace(.free(customSpace.id)).didPersist)
     XCTAssertEqual(store.setSheetRatio(0.95).value ?? 0, 0.84, accuracy: 0.0001, "上限へ丸めて保存")
+    for (pid, host, zoom) in [
+      (work.id, "localhost:5173", 125), (customProfile.id, "docs.orbe.dev", 90),
+    ] {
+      XCTAssertTrue(
+        store.setSiteZoom(profileId: pid, host: host, zoomPercent: zoom, now: t0).didPersist)
+    }
     return (store.memory, disposable.id)
   }
 
@@ -147,6 +153,7 @@ final class BrowserStoreTests: OrbeTestCase {
     XCTAssertEqual(actual.sheetRatioBps, expected.sheetRatioBps, file: file, line: line)
     XCTAssertEqual(
       actual.pendingStoreRemovals, expected.pendingStoreRemovals, file: file, line: line)
+    XCTAssertEqual(actual.siteZooms, expected.siteZooms, file: file, line: line)
   }
 
   // MARK: - ドメイン不変条件・タブ移動・次選択

@@ -92,6 +92,55 @@ final class KeybindingsTests: OrbeTestCase {
     _ = view.performKeyEquivalent(with: .key("r"))
     XCTAssertEqual(
       handled, [.showWorktreePalette], "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
+
+    for browserOnly in [
+      NSEvent.key("l"), .key("j"), .key("O", [.command, .shift]), .key("i", [.command, .option]),
+    ] {
+      _ = view.performKeyEquivalent(with: browserOnly)
+    }
+    XCTAssertEqual(
+      handled, [.showWorktreePalette], "ブラウザ所有 4 キーは 0 タブ時でも window レベルで横取りしない")
+  }
+
+  /// ブラウザ所有 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は `owner == .browser` かつ `windowCommand == nil` であり、
+  /// 共有キー 6 種（⌘F・⌘+・⌘-・⌘0・⌘P・⌘⇧C）はブラウザ焦点時のみ `.browser(...)` へ振り分けられる。
+  func testBrowserOwnedKeysAndSharedToolRouting() {
+    struct BrowserOwnedCase {
+      let event: NSEvent
+      let action: ChromeAction
+      let browserAction: BrowserKeyAction
+    }
+    let browserOwned: [BrowserOwnedCase] = [
+      .init(event: .key("l"), action: .browserFocusAddressBar, browserAction: .focusAddressBar),
+      .init(event: .key("j"), action: .browserDownloads, browserAction: .toggleDownloads),
+      .init(
+        event: .key("O", [.command, .shift]), action: .browserOpenExternal,
+        browserAction: .openExternal),
+      .init(
+        event: .key("i", [.command, .option]), action: .browserToggleConsole,
+        browserAction: .toggleConsole),
+    ]
+    for item in browserOwned {
+      let action = Keybindings.chromeAction(for: item.event)
+      XCTAssertEqual(action, item.action)
+      XCTAssertEqual(action?.owner, .browser)
+      XCTAssertNil(action?.windowCommand)
+      XCTAssertEqual(action?.browserRouting, .browser(item.browserAction))
+    }
+
+    let sharedPromoted: [(ChromeAction, BrowserKeyAction)] = [
+      (.find, .find),
+      (.increaseFontSize, .zoomIn),
+      (.decreaseFontSize, .zoomOut),
+      (.resetFontSize, .resetZoom),
+      (.toggleEditorItemList, .printPage),
+      (.launchDefaultAgent, .copyCleanURL),
+    ]
+    for (action, expectedBrowserAction) in sharedPromoted {
+      XCTAssertNotEqual(action.owner, .browser)
+      XCTAssertEqual(action.browserRouting, .browser(expectedBrowserAction))
+    }
+    XCTAssertEqual(ChromeAction.toggleEditorSidebar.browserRouting, .block)
   }
 
   // MARK: - 補助
