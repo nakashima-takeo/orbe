@@ -15,10 +15,10 @@ import XCTest
 ///
 /// 重要: 実 NSWindow に SurfaceView を接続するため libghostty ランタイムを起動する（GhosttyKit 必須）。
 final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
-  private let wsAId = UUID()
-  private let wsBId = UUID()
+  let wsAId = UUID()
+  let wsBId = UUID()
 
-  private func launch(
+  func launch(
     wsAOverride: SettingsLayer? = nil,
     wsBOverride: SettingsLayer? = nil,
     wsBTabs: [TabState] = []
