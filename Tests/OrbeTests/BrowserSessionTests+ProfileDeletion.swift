@@ -251,7 +251,8 @@ extension BrowserSessionTests {
   // MARK: - 運転中破損後の .local 継続と DB コミット失敗時のランタイム非破棄
 
   /// 運転中 DB 破損が `syncCurrentWorkspace` の瞬間に起きて非永続転落しても 1 回再同期で `.local` が
-  /// 機能継続し、`setSpaceProfile` / `removeLocalSpace` の DB 書込失敗時は既存ランタイムを破棄しない。
+  /// 機能継続し、`deleteProfile` / `setSpaceProfile` / `removeLocalSpace` の DB 書込失敗時は
+  /// 既存ランタイムとキャッシュを破棄しない。
   func testRuntimeCorruptionResyncsLocalAndCommitFailureKeepsRuntimesAlive() throws {
     // 1. syncCurrentWorkspace 実行中の SQLITE_CORRUPT で非永続転落しても即 1 回再同期し .local が継続する。
     let wsA = UUID()
@@ -285,11 +286,11 @@ extension BrowserSessionTests {
     XCTAssertEqual(corruptStore.currentWorkspaceName, "beta")
     XCTAssertNotNil(corruptStore.localSpace(for: wsB))
 
-    // 2. setSpaceProfile / removeLocalSpace の DB コミット失敗時は既存ランタイムを破棄しない。
-    try assertDBFailurePreservesRuntimesOnSetSpaceProfileAndRemoveLocalSpace()
+    // 2. deleteProfile / setSpaceProfile / removeLocalSpace の DB コミット失敗時は既存ランタイムを破棄しない。
+    try assertDBFailurePreservesRuntimesOnDeleteProfileSetSpaceAndRemoveLocal()
   }
 
-  private func assertDBFailurePreservesRuntimesOnSetSpaceProfileAndRemoveLocalSpace() throws {
+  private func assertDBFailurePreservesRuntimesOnDeleteProfileSetSpaceAndRemoveLocal() throws {
     let originalOverride = BrowserPersistence.folderOverride
     defer { BrowserPersistence.folderOverride = originalOverride }
     let folder = TestScratch.caseDir.appendingPathComponent("fail-ops/browser", isDirectory: true)
@@ -301,13 +302,11 @@ extension BrowserSessionTests {
       _ = seeded.setCurrentWorkspace(wsId, name: "ws", now: Self.baseTime)
     }
     let rawDB = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+    // 先に block_profile_delete だけを張り、deleteProfile が UPDATE spaces を経て
+    // DELETE FROM profiles 段で失敗・ロールバックする経路を踏む。
     try rawDB.exec(
       """
       PRAGMA foreign_keys = ON;
-      CREATE TRIGGER block_space_update BEFORE UPDATE OF profile_id ON spaces
-      BEGIN SELECT RAISE(ABORT, 'blocked-update'); END;
-      CREATE TRIGGER block_space_delete BEFORE DELETE ON spaces
-      BEGIN SELECT RAISE(ABORT, 'blocked-delete'); END;
       CREATE TRIGGER block_profile_delete BEFORE DELETE ON profiles
       BEGIN SELECT RAISE(ABORT, 'blocked-profile-delete'); END;
       """)
@@ -336,6 +335,18 @@ extension BrowserSessionTests {
       session.dataStores.store(for: victimProfileId) === cachedStoreBefore,
       "deleteProfile の DB 失敗時にデータストアキャッシュを破棄しない")
     XCTAssertNotNil(store.profile(id: victimProfileId))
+    XCTAssertEqual(
+      store.space(id: localSpace.id)?.profileId, victimProfileId,
+      "DELETE FROM profiles 段のロールバックで先行 UPDATE spaces も元へ戻る")
+
+    // 後続の setSpaceProfile / removeLocalSpace 失敗検証用トリガーを追加する。
+    try rawDB.exec(
+      """
+      CREATE TRIGGER block_space_update BEFORE UPDATE OF profile_id ON spaces
+      BEGIN SELECT RAISE(ABORT, 'blocked-update'); END;
+      CREATE TRIGGER block_space_delete BEFORE DELETE ON spaces
+      BEGIN SELECT RAISE(ABORT, 'blocked-delete'); END;
+      """)
 
     XCTAssertFalse(session.setSpaceProfile(localSpace.id, profileId: otherProfile.id))
     XCTAssertFalse(runtime.isInvalidated, "setSpaceProfile の DB 失敗時にランタイムを破棄しない")

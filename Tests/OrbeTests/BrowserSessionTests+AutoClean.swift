@@ -86,8 +86,7 @@ extension BrowserSessionTests {
     let ttl = BrowserStore.todayTabTTL
     var clock = Self.baseTime
     var armed: (date: Date, fire: () -> Void)?
-    let wsA = UUID()
-    let wsB = UUID()
+    let (wsA, wsB) = (UUID(), UUID())
     let store = openPersistentStore(now: clock)
     let cleaner = BrowserTabCleaner(
       now: { clock },
@@ -98,8 +97,7 @@ extension BrowserSessionTests {
     let session = BrowserSession(store: store, cleaner: cleaner, now: { clock })
     session.start(initialWorkspaceId: wsA)
 
-    let free0 = store.freeSpaces[0]
-    let free1 = store.freeSpaces[1]
+    let (free0, free1) = (store.freeSpaces[0], store.freeSpaces[1])
     let tabFree0 = try XCTUnwrap(session.openTab(in: free0.id, section: .today, activate: true))
     clock = Self.baseTime.addingTimeInterval(120)
     let tabFree0Bg = try XCTUnwrap(session.openTab(in: free0.id, section: .today, activate: false))
@@ -156,22 +154,24 @@ extension BrowserSessionTests {
     XCTAssertTrue(store.selectTab(tabFree1Fresh.id).didPersist)
     XCTAssertTrue(store.selectSpace(.free(free0.id)).didPersist)
 
+    let pair =
+      "testClosedSwitchesDoNotExtendTodayTabLastActiveAt の対: "
+      + "これが待たずに成り立たなくなれば相手の検証時点も成り立たない"
+    func assertTouched(_ tabId: UUID, _ label: String, line: UInt = #line) {
+      XCTAssertEqual(
+        store.tab(id: tabId)?.lastActiveAt, ctx.clock(), "\(label) (\(pair))", line: line)
+    }
+
     ctx.advanceClock(600)
     XCTAssertTrue(ctx.session.selectSpace(.free(free1.id)))
-    let pair = "testClosedSwitchesDoNotExtendTodayTabLastActiveAt の対"
-    XCTAssertEqual(
-      store.tab(id: ctx.tabFree0Id)?.lastActiveAt, ctx.clock(), "selectSpace 離脱側 (\(pair))")
-    XCTAssertEqual(
-      store.tab(id: tabFree1Fresh.id)?.lastActiveAt, ctx.clock(), "selectSpace 切替先 (\(pair))")
+    assertTouched(ctx.tabFree0Id, "selectSpace 離脱側")
+    assertTouched(tabFree1Fresh.id, "selectSpace 切替先")
 
     ctx.advanceClock(600)
     XCTAssertTrue(ctx.session.selectTab(tabFree1Second.id))
-    XCTAssertEqual(
-      store.tab(id: tabFree1Fresh.id)?.lastActiveAt, ctx.clock(), "selectTab 離脱側 (\(pair))")
-    XCTAssertEqual(
-      store.tab(id: tabFree1Second.id)?.lastActiveAt, ctx.clock(), "selectTab 切替先 (\(pair))")
+    assertTouched(tabFree1Fresh.id, "selectTab 離脱側")
+    assertTouched(tabFree1Second.id, "selectTab 切替先")
 
-    let ttl = BrowserStore.todayTabTTL
     let localATab = try XCTUnwrap(
       ctx.session.openTab(in: ctx.localAId, section: .today, activate: true))
     ctx.session.syncCurrentWorkspace(ctx.wsB)
@@ -180,8 +180,8 @@ extension BrowserSessionTests {
       ctx.session.openTab(in: localB.id, section: .today, activate: true))
     ctx.advanceClock(600)
     ctx.session.syncCurrentWorkspace(ctx.wsA)
-    XCTAssertEqual(store.tab(id: localBTab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で離脱側を更新")
-    XCTAssertEqual(store.tab(id: localATab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で新表示側を更新")
+    assertTouched(localBTab.id, "ローカル WS 切替で離脱側を更新")
+    assertTouched(localATab.id, "ローカル WS 切替で新表示側を更新")
 
     ctx.advanceClock(1800)
     ctx.session.setBrowserOpen(false)
@@ -190,7 +190,7 @@ extension BrowserSessionTests {
     XCTAssertNotNil(ctx.armedDate(), "閉鎖で保護が外れ壁時計タイマーが再予約される")
     XCTAssertTrue(ctx.session.sweepExpiredTodayTabs().isEmpty, "閉鎖直後は消えない")
 
-    ctx.advanceClock(ttl)
+    ctx.advanceClock(BrowserStore.todayTabTTL)
     XCTAssertTrue(
       ctx.session.sweepExpiredTodayTabs().contains(localATab.id), "閉鎖中はアクティブでも 12h で整理")
   }
@@ -198,21 +198,22 @@ extension BrowserSessionTests {
   /// ブラウザ閉鎖中のタブ切替・スペース切替・workspace 切替では `lastActiveAt` を一切延命しない。
   func testClosedSwitchesDoNotExtendTodayTabLastActiveAt() throws {
     var clock = Self.baseTime
-    let wsA = UUID()
-    let wsB = UUID()
+    let (wsA, wsB) = (UUID(), UUID())
     let store = openPersistentStore(now: clock)
     let session = BrowserSession(
-      store: store,
-      cleaner: BrowserTabCleaner(now: { clock }, arm: { _, _ in {} }),
+      store: store, cleaner: BrowserTabCleaner(now: { clock }, arm: { _, _ in {} }),
       now: { clock })
     session.start(initialWorkspaceId: wsA)
 
-    let free0 = store.freeSpaces[0]
-    let free1 = store.freeSpaces[1]
+    let (free0, free1) = (store.freeSpaces[0], store.freeSpaces[1])
     let tab0 = try XCTUnwrap(session.openTab(in: free0.id, section: .today, activate: true))
     let tab1 = try XCTUnwrap(session.openTab(in: free1.id, section: .today, activate: false))
     let localA = try XCTUnwrap(store.localSpace(for: wsA))
     let localTab = try XCTUnwrap(session.openTab(in: localA.id, section: .today, activate: false))
+    XCTAssertTrue(store.selectTab(localTab.id).didPersist)
+    XCTAssertTrue(store.selectSpace(.free(free0.id)).didPersist)
+    XCTAssertEqual(
+      store.activeTabBySpace[localA.id], localTab.id, "前提: localA のアクティブタブに localTab を登録")
     XCTAssertFalse(session.isBrowserOpen, "前提: ブラウザ閉鎖中")
 
     clock = Self.baseTime.addingTimeInterval(7200)

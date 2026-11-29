@@ -249,7 +249,9 @@ extension BrowserSessionTests {
       nextTurn()
       XCTAssertEqual(
         removerCalls, [victimId],
-        "次ターンで OS ストア削除が起動する（ここが待たずに成り立たなければ否定テスト 4 箇所の検証時点も成り立たない）")
+        "次ターンで OS ストア削除が起動する（これが待たずに成り立たなくなれば "
+          + "testDynamicIsolationEngagesImmediatelyWhenStoreBecomesUnavailable / "
+          + "testProfileDeletionSkipsOSRemovalWhenIsolatedInMemoryOrDBCommitFailed の検証時点も成り立たない）")
       let obs = try XCTUnwrap(observations.first)
       XCTAssertTrue(obs.mountedIsNil, "OS ストア削除時点で BrowserLayerView のマウント解除済み")
       XCTAssertTrue(obs.runtimesEmpty, "OS ストア削除時点で session.runtimes から解放済み")
