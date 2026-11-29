@@ -42,12 +42,23 @@ enum SurfaceTransactions {
   /// 面 `surface` の一番外側の `transact` が終わった。
   static func finished(_ surface: MetalTextSurface) {
     running -= 1
+    guard !surface.isClosed else {
+      surface.discardTransaction()
+      return settle()
+    }
     if depth == 0, held.isEmpty, surface.partner == nil, commitAlone(surface) {
       return runFollowUps()
     }
     surface.transaction?.held = true
     held.append(surface)
     settle()
+  }
+
+  /// 閉じた面 `surface` の、確定を待っている取引を捨てる。
+  static func forget(_ surface: MetalTextSurface) {
+    guard surface.transaction?.held == true else { return }
+    held.removeAll { $0 === surface }
+    surface.discardTransaction()
   }
 
   /// 確定できる面を確定し、進んでいる取引も確定も無くなったら、確定の後の仕事を行う。
@@ -138,7 +149,7 @@ enum SurfaceTransactions {
   /// スクロールを共にする 2 面の、対の項目の高さを揃える（組ごとに 1 回）。取引の無かった相手の面は、高さが変われば、
   /// 確定する面に加える。片方の面が、見えている先頭の所を保つ起点を持つなら、揃えて高さが変わっただけのもう片方の面も、
   /// 揃える前の並びを起点にして保つ（前の確定で決めて、まだ出していないずらしを、同じ並びの変化の分だけ直す）。面自身の
-  /// 編集で対の高さが変わっただけの確定では、どちらの面も保たない。共にするのをやめた面は、項目の高さを段の数へ戻す。
+  /// 編集で対の高さが変わっただけの確定では、どちらの面も保たない。相手を失った面（相手が閉じた）は、項目の高さを段の数へ戻す。
   private static func pair(_ closings: inout [Closing]) {
     for index in closings.indices {
       let surface = closings[index].surface

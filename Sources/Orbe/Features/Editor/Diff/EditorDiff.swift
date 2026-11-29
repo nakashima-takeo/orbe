@@ -199,9 +199,9 @@ final class EditorDiff {
   }
 
   /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。新しい
-  /// 側の面とスクロールを共にするのを、先にやめる（残る面の対の高さと折り返すかを、次の見え方を載せる前に戻す）。
+  /// 側の面とのスクロールの共有が、ここで外れる（残る面の対の高さと折り返すかを、次の見え方を載せる前に戻す）。
   private func dropOldSurface() {
-    oldSurface?.stopSharingScroll()
+    oldSurface?.close()
     old?.detach()
     guard oldSurface != nil else { return }
     oldSurface = nil

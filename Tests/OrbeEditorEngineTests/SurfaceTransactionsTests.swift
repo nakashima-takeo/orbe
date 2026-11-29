@@ -6,7 +6,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 面の取引をまとめて確定する——載せる側がまとめた操作の中の面は、操作の終わりに 1 回だけ確定し、スクロールを共にする
-/// 2 面は取引を共にし、共にするのをやめた面は自分の範囲だけで動く。壊れると、差分を開くたびに全部の行を何度も折り返して
+/// 2 面は取引を共にし、相手が閉じた面は自分の範囲だけで動く。壊れると、差分を開くたびに全部の行を何度も折り返して
 /// 待たされる、並列の差分で片側だけが先に確定して左右の行がずれたコマが出る、インラインに替えた後も古い側の面の長さまで
 /// スクロールできる。
 @MainActor
@@ -118,9 +118,10 @@ final class SurfaceTransactionsTests: EngineTestCase {
     }
   }
 
-  /// 共にするのをやめると、片方の指はもう片方を動かさず、範囲は自分の本文だけになり、相手と同じ高さの空きは 0 に移る
-  /// （空きより下を見ていた面は、見えている先頭の行を保つ）。やめた面どうしは結び直せる。
-  func testStoppingSeparatesTheSurfaces() throws {
+  /// 片方の面を閉じると、スクロールの共有が外れる——残った面は、範囲が自分の本文だけになり、相手と同じ高さの空きは高さが
+  /// 0 になる（空きより下を見ていた面は、見えている先頭の行を保つ）。閉じた面の指は、残った面を動かさない。残った面は、
+  /// 別の面と結び直せる。
+  func testClosingASurfaceLeavesItsPartnerOnItsOwn() throws {
     let (a, b) = try pair()
     let box = BoxZone(height: 45)
     a.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
@@ -128,22 +129,21 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertEqual(b.surface.drawn.rows.heights, [45], "前提: 空きは相手の絵の高さ")
     finger(a.surface, 1, -180)
     XCTAssertEqual(b.surface.scrollPosition.y, 180, "前提: 共にしている間は一緒に動く")
-    a.surface.stopSharingScroll()
+    a.surface.close()
     XCTAssertNil(a.surface.partner)
     XCTAssertNil(b.surface.partner)
     XCTAssertEqual(b.surface.drawn.rows.heights, [0])
-    XCTAssertEqual(a.surface.scrollPosition.y, 180, "今の位置から動く")
     XCTAssertEqual(b.surface.scrollPosition.y, 135, "空きが無くなった分だけ上がり、同じ行が先頭に残る")
     finger(a.surface, 2, -90)
-    XCTAssertEqual(a.surface.scrollPosition.y, 270)
-    XCTAssertEqual(b.surface.scrollPosition.y, 135)
+    XCTAssertEqual(b.surface.scrollPosition.y, 135, "閉じた面の指は、残った面を動かさない")
     b.surface.scroll(toFirstLine: 1_000)
     b.surface.flush()
     XCTAssertEqual(
-      b.surface.scrollPosition.y, b.surface.rows.lastTop(lineCount: 121), "短い面は自分の最後の行まで")
-    a.surface.stopSharingScroll()
-    b.surface.shareScroll(with: a.surface)
+      b.surface.scrollPosition.y, b.surface.rows.lastTop(lineCount: 121), "残った面は自分の最後の行まで")
+    let c = try open(rows(200), size: size)
+    c.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+    b.surface.shareScroll(with: c.surface)
     b.surface.flush()
-    XCTAssertEqual(a.surface.scrollPosition, b.surface.scrollPosition)
+    XCTAssertEqual(c.surface.scrollPosition, b.surface.scrollPosition)
   }
 }

@@ -25,6 +25,8 @@ final class MetalTextSurface: TextSurface {
   /// スクロールを共にする相手と、自分が先に結んだ面か（→ `shareScroll`）。
   weak var partner: MetalTextSurface?
   var leadsScroll = false
+  /// 閉じた（→ `close`）。閉じた面の取引は確定しない。
+  var isClosed = false
   /// 最後に描いたミニマップの配置（描画スレッドが書く）。
   let placementBox = MinimapPlacementBox()
   let style: TextSurfaceStyle

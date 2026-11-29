@@ -6,7 +6,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// スクロールを共にする、折り返す 2 面（並列の差分）——上から同じ順番の項目の高さが、段の多い方に揃い、片方で打てば
-/// 同じ確定でもう片方の高さも変わり、共にするのをやめれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
+/// 同じ確定でもう片方の高さも変わり、相手が閉じれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
 /// ずれる・打つたびに片側だけが 1 コマ遅れて動く・インラインに替えた後も、行の下に字の無い段が残る。
 @MainActor
 final class SurfacePairTests: EngineTestCase {
@@ -139,7 +139,7 @@ final class SurfacePairTests: EngineTestCase {
   }
 
   /// 折り返すかは 2 面の字の量の和で決まり、片方で打って和が上限をまたぐと、打っていない面も同じ確定で切り替わる。
-  /// 和だけが上限を超えている 2 面は、共にするのをやめると、それぞれ自分の字の量で折り返す。
+  /// 和だけが上限を超えている 2 面は、片方を閉じると、残った面が自分の字の量で折り返す（閉じた面は折り返し直さない）。
   func testThePairSwitchesWrappingTogetherWhenTheSumCrossesTheLimit() throws {
     let texts = (text([150, 10, 10]), text([10, 150, 10]))
     let style = Self.style(wrapLimit: texts.0.utf8.count + texts.1.utf8.count + 3)
@@ -162,25 +162,26 @@ final class SurfacePairTests: EngineTestCase {
     assertPaired(both)
     right.textView.insertText("r")
     XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
-    right.stopSharingScroll()
-    XCTAssertNotNil(left.rows.wrapping, "自分の字の量は上限以下")
-    XCTAssertNotNil(right.rows.wrapping)
+    right.close()
+    XCTAssertNotNil(left.rows.wrapping, "残った面の字の量は上限以下")
+    XCTAssertNil(right.rows.wrapping, "閉じた面は、折り返し直さない")
   }
 
-  /// 共にするのをやめるか、相手が閉じると、項目の高さは段の数に戻る。
-  func testLeavingThePartnerRestoresTheHeights() throws {
-    var both: (left: Opened, right: Opened)? = try pair(text([10, 150, 10]), text([120, 10, 10]))
-    let right = try XCTUnwrap(both).right
+  /// 相手の面を閉じるか、相手の面が手放されると、残った面の項目の高さは段の数に戻る。
+  func testLosingThePartnerRestoresTheHeights() throws {
+    let both = try pair(text([10, 150, 10]), text([120, 10, 10]))
+    let right = both.right
     XCTAssertNotEqual(items(right).map { $0[0] }, items(right).map { $0[1] }, "前提: 揃えた高さが在る")
-    right.surface.stopSharingScroll()
+    both.left.surface.close()
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
-    if let left = both?.left {
-      XCTAssertEqual(items(left).map { $0[0] }, items(left).map { $0[1] })
-      right.surface.shareScroll(with: left.surface)
+    var next: Opened? = try open(text([10, 150, 10]), size: size)
+    if let next {
+      next.surface.setPresentation(side, rows: SurfaceRows())
+      right.surface.shareScroll(with: next.surface)
     }
     XCTAssertNotEqual(items(right).map { $0[0] }, items(right).map { $0[1] }, "前提: 結び直せば揃う")
-    both = nil
-    pumpMain(until: { right.surface.partner == nil }, "前提: 相手が閉じれば外れる")
+    next = nil
+    pumpMain(until: { right.surface.partner == nil }, "前提: 相手が手放されれば外れる")
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
   }
 }

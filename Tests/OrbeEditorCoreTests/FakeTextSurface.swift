@@ -95,7 +95,7 @@ final class FakeTextSurface: TextSurface {
   var isEditable = true
 
   func shareScroll(with other: any TextSurface) {}
-  func stopSharingScroll() {}
+  func close() {}
 
   func setHighlights(_ ranges: [NSRange], for kind: TextHighlightKind) {}
 

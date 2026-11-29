@@ -39,7 +39,7 @@ struct Transaction {
   var held = false
   /// 取引の中で、対を揃え直す項目（スクロールを共にしている間だけ数える）。
   var unpaired = Unpaired()
-  /// この取引で、スクロールを共にするのをやめた（確定で、項目の高さを段の数へ戻す）。
+  /// この取引で、スクロールを共にする相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
   var leftPartner = false
   /// この取引で、後から結んだ面としてスクロールを共にし始めた——引き継いだ位置で描いたことのない並びなので、見えている
   /// 先頭の所を保たない（保つと、その差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く）。
@@ -85,6 +85,12 @@ extension MetalTextSurface {
   func openTransaction() {
     transaction = Transaction(focused: focused, primary: primary)
     bodySite.change = SiteChange(bodySite.editor)
+  }
+
+  /// 取引を、確定せずに捨てる（閉じた面）。
+  func discardTransaction() {
+    transaction = nil
+    bodySite.change = nil
   }
 
   /// 確定を待っている取引を閉じて返す（無ければ nil）。場の差分は `settle` まで残す。

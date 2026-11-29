@@ -1,7 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// スクロールを共にする・やめる（契約）。結ぶのも外すのも 2 面の 1 つの取引で行い、見えている範囲は、その確定で知らせ直す。
+/// スクロールを共にする・面を閉じる（契約）。結ぶのは 2 面の 1 つの取引で、閉じて共有が外れるのは残る面の取引で行い、
+/// 見えている範囲は、その確定で知らせ直す。
 extension MetalTextSurface {
   /// スクロールの状態を `other` と共にする。位置はこの面のものを引き継ぎ、先に結んだ面はこの面だけになる。2 面の 1 つの
   /// 取引で行い、見えている範囲は、その確定で知らせ直す。
@@ -10,6 +11,7 @@ extension MetalTextSurface {
       preconditionFailure("スクロールを共にできるのは、同じエンジンの別の面だけ")
     }
     precondition(partner == nil && other.partner == nil, "いまスクロールを共にしていない面どうしで結ぶ")
+    precondition(!isClosed && !other.isClosed, "閉じた面は結べない")
     transact {
       other.transact {
         flush()
@@ -35,23 +37,23 @@ extension MetalTextSurface {
     }
   }
 
-  /// スクロールを共にするのをやめる（共にしていなければ何もしない）。どちらの面も、今の位置から、自分の範囲だけで動く。
-  /// 2 面の 1 つの取引で行い、相手と同じ高さの空きは高さが 0 になり、見えている範囲は、その確定で知らせ直す。
-  func stopSharingScroll() {
+  /// 面を閉じる。この面の取引は、この後は確定しない（確定を待っていた取引も捨てる——手放す面で、全部の行を折り返し
+  /// 直さない）。スクロールを共にしていれば、残る面の取引で共有を外す——残る面は、今の位置から、自分の範囲だけで動き、
+  /// 相手と同じ高さの空きは高さが 0 になり、見えている範囲は、その確定で知らせ直す。
+  func close() {
+    guard !isClosed else { return }
+    isClosed = true
+    SurfaceTransactions.forget(self)
     guard let other = partner else { return }
-    transact {
-      other.transact {
-        flushPending()
-        scroll.unshare(other.scroll)
-        partner = nil
-        other.partner = nil
-        leadsScroll = false
-        other.leadsScroll = false
-        transaction?.leftPartner = true
-        other.transaction?.leftPartner = true
-        settleGaps()
-        other.settleGaps()
-      }
+    other.transact {
+      flushPending()
+      scroll.unshare(other.scroll)
+      partner = nil
+      other.partner = nil
+      leadsScroll = false
+      other.leadsScroll = false
+      other.transaction?.leftPartner = true
+      other.settleGaps()
     }
   }
 }
