@@ -42,6 +42,9 @@ enum SurfaceTransactions {
   /// 面 `surface` の一番外側の `transact` が終わった。
   static func finished(_ surface: MetalTextSurface) {
     running -= 1
+    if depth == 0, held.isEmpty, surface.partner == nil, commitAlone(surface) {
+      return runFollowUps()
+    }
     surface.transaction?.held = true
     held.append(surface)
     settle()
@@ -52,8 +55,33 @@ enum SurfaceTransactions {
     guard depth == 0 else { return }
     let ready = takeReady()
     if !ready.isEmpty { commit(ready) }
+    runFollowUps()
+  }
+
+  /// 進んでいる取引も確定も無ければ、確定の後の仕事を行う。
+  private static func runFollowUps() {
     guard running == 0, held.isEmpty, committing == 0 else { return }
     while !followUps.isEmpty { followUps.removeFirst()() }
+  }
+
+  /// 確定の単位が面 1 枚（スクロールを共にせず、まとめた操作の外に居る面）なら、その面だけを確定して true——`commit` と
+  /// 同じ順を、面の列を作らずに行う（打鍵のたびに通る道）。絵の差し込みを合わせる間に、確定を待つ面ができたか、合わせ直しが
+  /// 残ったか、スクロールを共にし始めたなら false（まとめて確定する道が、続きを行う）。
+  private static func commitAlone(_ surface: MetalTextSurface) -> Bool {
+    committing += 1
+    defer { committing -= 1 }
+    depth += 1
+    surface.settleZones()
+    depth -= 1
+    guard held.isEmpty, !surface.zonesNeedSettling, surface.partner == nil,
+      let finished = surface.closeTransaction()
+    else { return false }
+    let rewrapped = surface.settleWraps(surface.currentContent)
+    if finished.leftPartner, rewrapped == nil { surface.rows.resetItemHeights() }
+    if let announcement = surface.settle(finished, rewrapped: rewrapped, partner: nil) {
+      surface.announce(announcement)
+    }
+    return true
   }
 
   /// 確定を待っている面のうち、スクロールを共にする相手の取引が進んでいないもの。
