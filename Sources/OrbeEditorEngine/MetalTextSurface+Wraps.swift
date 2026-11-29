@@ -87,15 +87,17 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びを置き直すとき（取引の中）に引き継ぐ折り返しの状態——置き直す前の状態 `previous` の差し込んだ行の木の、
-  /// 変わっていない先頭の `kept.head` 行と末尾の `kept.tail` 行を高さごと引き継ぎ、間だけを、置き直す差し込みの列
-  /// `insertions` の、間の行の今の幅の折り返しに置き換える。折り返す字の量が上限を超えたら nil（確定で全部を組み直す）。
+  /// 並びを置き直すとき（取引の中）に引き継ぐ折り返しの状態——置き直す前の状態 `previous` の差し込んだ行の木の、全部
+  /// （`kept.isWhole`）か、変わっていない先頭の `kept.head` 行と末尾の `kept.tail` 行を高さごと引き継ぎ、間だけを、
+  /// 置き直す差し込みの列 `insertions` の、間の行の今の幅の折り返しに置き換える。折り返す字の量が上限を超えたら nil
+  /// （確定で全部を組み直す）。
   func wrapping(
     continuing previous: RowLayout.Wrapping?, placing insertions: [RowInsertion], kept: KeptInserted
   ) -> RowLayout.Wrapping? {
     guard var next = previous, let text = bodySite.sourceContent?.text, wraps(text) else {
       return nil
     }
+    guard !kept.isWhole else { return next }
     let replaced = kept.head..<(next.inserted.lineCount - kept.tail)
     let end = kept.items - kept.itemsBefore + replaced.upperBound
     guard kept.head < end || !replaced.isEmpty else { return next }

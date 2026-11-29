@@ -51,7 +51,7 @@ extension MetalTextSurface {
       }
       let sameSource = rows.source === rowSource
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
-      let keepsLines = sameSource && (kept.isWhole || holdsInsertedLines(insertions))
+      let keepsLines = kept.isWhole
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
@@ -88,7 +88,7 @@ extension MetalTextSurface {
 
   /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
   /// 上書きは問わない——差し込んだ行の折り返しは指す行だけで決まる）。
-  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+  func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
     let contents = rows.contents
     var block = 0
     var offset = 0
