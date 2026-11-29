@@ -158,4 +158,95 @@ final class AgentCatalogTests: OrbeTestCase {
       try FileManager.default.contentsOfDirectory(atPath: dir.path), [],
       "入力の中のコマンドは走らない")
   }
+
+  // MARK: - 利用可能集合・カスタム起動コマンド合成
+
+  /// 利用可能集合は PATH 検出と WS 実効カスタム設定の和集合を supported 順で返し、
+  /// controlDict は PATH 未検出時 `path: NSNull()`・カスタム時のみ `launchCommand` を載せる。
+  func testAvailableAgentsMergesDetectedAndCustomInSupportedOrderWithControlDictContract() {
+    var layer = SettingsLayer()
+    layer[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
+    layer[SettingKeys.agentCommandAgy] = "mise exec -- agy --dangerously-skip-permissions"
+    let detected = [
+      AgentCLI(command: "agy", path: "/opt/bin/agy"),
+      AgentCLI(command: "codex", path: "/opt/bin/codex"),
+    ]
+
+    let available = AgentCatalog.availableAgents(
+      detected: detected, settings: EffectiveSettings(layer))
+
+    XCTAssertEqual(
+      available,
+      [
+        ResolvedAgent(
+          command: "claude",
+          source: .custom(command: "CLAUDE_CONFIG_DIR=~/.work claude", detectedPath: nil)),
+        ResolvedAgent(command: "codex", source: .detected(path: "/opt/bin/codex")),
+        ResolvedAgent(
+          command: "agy",
+          source: .custom(
+            command: "mise exec -- agy --dangerously-skip-permissions",
+            detectedPath: "/opt/bin/agy")),
+      ])
+
+    let claudeDict = available[0].controlDict
+    XCTAssertEqual(claudeDict["command"] as? String, "claude")
+    XCTAssertTrue(claudeDict["path"] is NSNull, "PATH 未検出カスタムは path: null")
+    XCTAssertEqual(claudeDict["launchCommand"] as? String, "CLAUDE_CONFIG_DIR=~/.work claude")
+
+    let codexDict = available[1].controlDict
+    XCTAssertEqual(codexDict["path"] as? String, "/opt/bin/codex")
+    XCTAssertNil(codexDict["launchCommand"], "未設定時は launchCommand キーを出さない")
+
+    let agyDict = available[2].controlDict
+    XCTAssertEqual(agyDict["path"] as? String, "/opt/bin/agy")
+    XCTAssertEqual(
+      agyDict["launchCommand"] as? String, "mise exec -- agy --dangerously-skip-permissions")
+  }
+
+  /// カスタム起動コマンドは必須引数を自動強制せず `/bin/sh -c --` で実行され、環境変数前置・単引用符・
+  /// 再開引数・最初の入力（コマンド置換文字入り）が子コマンドへ安全に届く。不正 sessionId は nil。
+  func testCustomStartAndResumeRunThroughShPassingEnvAndExtraArgsSafely() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("custom-run")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dump = dir.appendingPathComponent("dump.sh")
+    try Data(
+      "#!/bin/sh\nprintf 'ENV=%s\\n' \"$ORBE_TEST_ENV\"\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n"
+        .utf8
+    )
+    .write(to: dump)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dump.path)
+
+    let customCodex = ResolvedAgent(
+      command: "codex",
+      source: .custom(
+        command: "ORBE_TEST_ENV='it'\"'\"'s ok' '\(dump.path)' --custom", detectedPath: nil))
+    XCTAssertNil(
+      AgentCatalog.resumeCommand(customCodex, sessionId: "bad;id"),
+      "カスタム設定でも不正 sessionId は拒否する")
+
+    let firstInput = "確認: $(touch pwned) `touch pwned2`; 'quote'"
+    let command = try XCTUnwrap(
+      AgentCatalog.resumeCommand(customCodex, sessionId: "s-1", firstInput: firstInput))
+    XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), "先頭は -- 付き /bin/sh -c: \(command)")
+
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", command]
+    process.currentDirectoryURL = dir
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+
+    XCTAssertEqual(process.terminationStatus, 0)
+    let output = String(bytes: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+    XCTAssertEqual(
+      output,
+      "ENV=it's ok\n[--custom]\n[resume]\n[s-1]\n[--]\n[\(firstInput)]\n",
+      "必須引数 --no-daemon は自動強制されず、環境変数と追加引数がそのまま子へ届く")
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dump.sh"],
+      "firstInput 内のコマンド置換は実行されない")
+  }
 }

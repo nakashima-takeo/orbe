@@ -126,4 +126,23 @@ final class AgentPaletteTests: OrbeTestCase {
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "潜り先が消えたら一覧へ戻り、Enter は起動として働く")
   }
+
+  /// 初回検出中（`detecting == true`）でも、カスタム起動コマンド等により利用可能エージェントが
+  /// 1 件以上あれば検出中表示を出さず即座に一覧を表示して起動できる。空のときだけ検出中表示になる。
+  func testDetectingShowsListImmediatelyWhenCustomAgentIsAlreadyAvailable() {
+    let custom = ResolvedAgent(
+      command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil))
+    let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
+    var launched: ResolvedAgent?
+    p.onLaunch = { launched = $0 }
+    p.detecting = true
+
+    p.setAgents([], defaultCommand: nil)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "利用可能ゼロかつ検出中だけ情報行を出す")
+
+    p.setAgents([custom], defaultCommand: "claude")
+    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "カスタム設定済みなら検出中でも一覧を出す")
+    key(p, kReturn)
+    XCTAssertEqual(launched, custom, "検出中でもカスタム設定済みエージェントを即起動できる")
+  }
 }
