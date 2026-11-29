@@ -13,7 +13,7 @@ struct PrCommentBody: Sendable {
   /// いなければ nil で、行番号の列を出さない）と、頭の文言の言語。
   struct Suggestion: Sendable, Equatable {
     var line: Int?
-    var language = Language.systemDefault
+    var language: Language
   }
 
   let source: String

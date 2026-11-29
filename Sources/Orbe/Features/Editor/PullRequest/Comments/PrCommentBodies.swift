@@ -31,7 +31,7 @@ final class PrCommentBodies {
   /// 本文の幅 `width` と提案の段の材料 `suggestion` で組んだコメント `comments` の本文。覚えに無いコメントは裏で組み始め、
   /// その間はほかの幅で組んだ同じ本文を返す（どの幅でも組んでいなければ返さない）。返した本文の幅が `width` と違うことがある。
   func bodies(
-    _ comments: [Comment], suggestion: PrCommentBody.Suggestion = .init(), width: CGFloat
+    _ comments: [Comment], suggestion: PrCommentBody.Suggestion, width: CGFloat
   ) -> [String: PrCommentBody] {
     if widths.last != width, let used = widths.firstIndex(of: width) {
       widths.append(widths.remove(at: used))

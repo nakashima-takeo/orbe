@@ -9,10 +9,12 @@ import XCTest
 @MainActor
 final class PrCommentBodiesTests: OrbeTestCase {
   private let comment = (id: "C", body: "折り返す長さの本文。折り返す長さの本文。折り返す長さの本文。")
+  /// 提案の段の材料（行番号なし）。
+  private let unnumbered = PrCommentBody.Suggestion(line: nil, language: .ja)
 
   /// 幅 `width` で問い、組み終えるまで待つ。
   private func typeset(_ bodies: PrCommentBodies, width: CGFloat) {
-    _ = bodies.bodies([comment], width: width)
+    _ = bodies.bodies([comment], suggestion: unnumbered, width: width)
     pumpMain(until: { !bodies.isTypesetting }, "幅 \(width) で組み終える")
   }
 
@@ -21,13 +23,13 @@ final class PrCommentBodiesTests: OrbeTestCase {
   func testARecentlyUsedWidthStaysAfterNewWidths() {
     let bodies = PrCommentBodies()
     for width: CGFloat in [100, 200, 300] { typeset(bodies, width: width) }
-    _ = bodies.bodies([comment], width: 100)
+    _ = bodies.bodies([comment], suggestion: unnumbered, width: 100)
     XCTAssertFalse(bodies.isTypesetting, "覚えた幅は組み直さない")
     typeset(bodies, width: 400)
 
-    _ = bodies.bodies([comment], width: 100)
+    _ = bodies.bodies([comment], suggestion: unnumbered, width: 100)
     XCTAssertFalse(bodies.isTypesetting, "使い直した幅は、新しい幅を組んでも捨てない")
-    _ = bodies.bodies([comment], width: 200)
+    _ = bodies.bodies([comment], suggestion: unnumbered, width: 200)
     XCTAssertTrue(bodies.isTypesetting, "使ってから最も時の経った幅は捨てる")
   }
 
@@ -36,15 +38,18 @@ final class PrCommentBodiesTests: OrbeTestCase {
     let bodies = PrCommentBodies()
     typeset(bodies, width: 100)
 
-    let lent = try XCTUnwrap(bodies.bodies([comment], width: 300)[comment.id])
+    let lent = try XCTUnwrap(
+      bodies.bodies([comment], suggestion: unnumbered, width: 300)[comment.id])
     XCTAssertTrue(bodies.isTypesetting)
     XCTAssertEqual(lent.source, comment.body)
     pumpMain(until: { !bodies.isTypesetting }, "幅 300 で組み終える")
 
     let edited = (id: comment.id, body: "書き換えた本文")
-    XCTAssertNil(bodies.bodies([edited], width: 300)[comment.id])
+    XCTAssertNil(bodies.bodies([edited], suggestion: unnumbered, width: 300)[comment.id])
     pumpMain(until: { !bodies.isTypesetting }, "書き換えた本文を組み終える")
-    XCTAssertEqual(bodies.bodies([edited], width: 300)[comment.id]?.source, edited.body)
+    XCTAssertEqual(
+      bodies.bodies([edited], suggestion: unnumbered, width: 300)[comment.id]?.source,
+      edited.body)
   }
 
   /// 提案の段は、頭の「提案」と、直した後の行ごとの行番号（提案の最初の行から）と ＋ を持つ。行番号の材料が無ければ、行番号を
