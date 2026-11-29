@@ -18,7 +18,8 @@ extension BrowserSession {
   }
 
   /// プロファイル削除の厳密順序:
-  /// 対象 WebView 全解放・アンマウント完了 → 隔離キャッシュ解放 → DB 削除（`.persisted` のみ OS ストア削除）。
+  /// DB コミット（付け替え・履歴消去・削除待ち記録）→ 対象 WebView 全解放・アンマウントと
+  /// 隔離キャッシュ解放完了 → `.persisted` かつ非隔離のみ OS ストア削除を非同期予約。
   @discardableResult
   func deleteProfile(_ profileId: UUID, reassigningTo fallbackProfileId: UUID) -> Bool {
     guard store.profiles.count > 1,
@@ -32,19 +33,16 @@ extension BrowserSession {
     for (tabId, runtime) in runtimes where runtime.profileId == profileId {
       targetTabIds.insert(tabId)
     }
-    autoreleasepool {
-      let detached = detachRuntimes(Array(targetTabIds))
-      syncActiveDisplay(allowMaterialize: false)
-      invalidateDetachedRuntimes(detached)
-      dataStores.releaseCache(for: profileId)
-    }
 
     let result = store.deleteProfile(profileId, reassigningTo: fallbackProfileId, now: now())
-    if case .failed = result {
-      syncActiveDisplay()
-      return false
+    guard result.didSucceed else { return false }
+
+    autoreleasepool {
+      withDetachedRuntimes(Array(targetTabIds)) {
+        syncVisibilityAndDisplay(touchingLeavingTab: false)
+      }
+      dataStores.releaseCache(for: profileId)
     }
-    syncActiveDisplay()
     if case .persisted = result, !dataStores.isIsolated {
       scheduleDrainPendingStoreRemovals(delay: 0)
     }
@@ -78,9 +76,9 @@ extension BrowserSession {
     guard store.setSpaceProfile(spaceId, profileId: profileId).didSucceed else {
       return false
     }
-    let detached = detachRuntimes(tabIds)
-    syncActiveDisplay()
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes(tabIds) {
+      syncActiveDisplay()
+    }
     return true
   }
 
@@ -88,9 +86,9 @@ extension BrowserSession {
   func deleteFreeSpace(_ id: UUID) -> Bool {
     let result = store.deleteFreeSpace(id)
     guard let removedTabIds = result.value else { return false }
-    let detached = detachRuntimes(removedTabIds)
-    syncVisibilityAndDisplay(touchingLeavingTab: false)
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes(removedTabIds) {
+      syncVisibilityAndDisplay(touchingLeavingTab: false)
+    }
     return true
   }
 
@@ -140,9 +138,9 @@ extension BrowserSession {
     guard store.closeTab(tabId, recordClosed: recordClosed, now: now()).didSucceed else {
       return false
     }
-    let detached = detachRuntimes([tabId])
-    syncVisibilityAndDisplay(touchingLeavingTab: false)
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes([tabId]) {
+      syncVisibilityAndDisplay(touchingLeavingTab: false)
+    }
     return true
   }
 
@@ -151,9 +149,9 @@ extension BrowserSession {
     guard let resolvedSpaceId = spaceId ?? store.activeSpace?.id,
       let removed = store.clearTodayTabs(in: resolvedSpaceId, now: now()).value
     else { return [] }
-    let detached = detachRuntimes(removed)
-    syncVisibilityAndDisplay(touchingLeavingTab: false)
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes(removed) {
+      syncVisibilityAndDisplay(touchingLeavingTab: false)
+    }
     return removed
   }
 
@@ -173,21 +171,25 @@ extension BrowserSession {
       ).value
     else { return [] }
     if !removed.isEmpty {
-      let detached = detachRuntimes(removed)
-      syncVisibilityAndDisplay(touchingLeavingTab: false)
-      invalidateDetachedRuntimes(detached)
+      withDetachedRuntimes(removed) {
+        syncVisibilityAndDisplay(touchingLeavingTab: false)
+      }
     }
     return removed
   }
 
   // MARK: - アクティブタブへの遷移操作
 
-  func load(_ url: URL) {
+  @discardableResult
+  func load(_ url: URL) -> Bool {
     let initialURL = BrowserURLInput.isValidHTTPNavigationURL(url) ? url : nil
-    guard let runtime = prepareActiveRuntimeForNavigation(initialURL: initialURL) else { return }
+    guard let runtime = prepareActiveRuntimeForNavigation(initialURL: initialURL) else {
+      return false
+    }
     runtime.load(url, notify: false)
     onActiveDisplayChange?(runtime)
     cleaner.recount()
+    return true
   }
 
   func loadHTMLString(_ html: String, baseURL: URL?) {
@@ -218,6 +220,7 @@ extension BrowserSession {
 
   func goBack() { activeRuntime?.goBack() }
   func goForward() { activeRuntime?.goForward() }
-  func reloadPage() { activeRuntime?.reloadPage() }
+  @discardableResult
+  func reloadPage() -> Bool { activeRuntime?.reloadPage() ?? false }
   func reloadOrStop() { activeRuntime?.reloadOrStop() }
 }

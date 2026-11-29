@@ -3,7 +3,7 @@ import Foundation
 /// 内蔵ブラウザのランタイム調停層。
 /// `BrowserStore`・materialize 済み `BrowserTabRuntime` プール・`BrowserDataStoreRegistry`・
 /// `BrowserTabCleaner` を束ね、遅延 materialize・表示ライフサイクル連動の `lastActiveAt` 更新・
-/// プロファイル削除時の解放先行順序を保証する。
+/// 2 段階解放とプロファイル削除時の OS ストア削除順序を保証する。
 @MainActor
 final class BrowserSession {
   typealias StoreRemovalScheduler =
@@ -114,12 +114,12 @@ final class BrowserSession {
       syncCurrentWorkspace(initialWorkspaceId, name: workspaceName)
       return
     }
-    let detached =
-      store.pruneExpiredTodayTabs(now: now(), protectedTabId: nil).value.map(detachRuntimes) ?? []
+    let expiredIds = store.pruneExpiredTodayTabs(now: now(), protectedTabId: nil).value ?? []
     isStarted = true
-    _ = syncWorkspaceIntoStore(initialWorkspaceId, name: workspaceName)
-    syncVisibilityAndDisplay(touchingLeavingTab: false)
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes(expiredIds) {
+      _ = syncWorkspaceIntoStore(initialWorkspaceId, name: workspaceName)
+      syncVisibilityAndDisplay(touchingLeavingTab: false)
+    }
     drainPendingStoreRemovals()
     cleaner.start()
   }
@@ -158,9 +158,9 @@ final class BrowserSession {
 
   func removeLocalSpace(for workspaceId: UUID) {
     guard let removedTabIds = store.removeLocalSpace(for: workspaceId).value else { return }
-    let detached = detachRuntimes(removedTabIds)
-    syncVisibilityAndDisplay(touchingLeavingTab: false)
-    invalidateDetachedRuntimes(detached)
+    withDetachedRuntimes(removedTabIds) {
+      syncVisibilityAndDisplay(touchingLeavingTab: false)
+    }
   }
 
   // MARK: - 表示状態・シート幅比率
@@ -195,10 +195,10 @@ final class BrowserSession {
   }
 
   /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
-  func syncActiveDisplay(allowMaterialize: Bool = true) {
+  func syncActiveDisplay() {
     let activeTab = store.activeTab
     var target = activeTab.flatMap { runtimes[$0.id] }
-    if target == nil, allowMaterialize, isBrowserOpen,
+    if target == nil, isBrowserOpen,
       let tab = activeTab, let url = tab.url,
       let runtime = materializeRuntime(for: tab)
     {
@@ -240,15 +240,16 @@ final class BrowserSession {
     return runtime
   }
 
-  /// 指定タブのランタイムを辞書から切り離して返す（表示同期完了まで `superview` と強参照を維持する）。
-  func detachRuntimes(_ tabIds: [UUID]) -> [BrowserTabRuntime] {
-    tabIds.compactMap { runtimes.removeValue(forKey: $0) }
-  }
-
-  func invalidateDetachedRuntimes(_ detached: [BrowserTabRuntime]) {
-    for runtime in detached {
-      runtime.invalidate()
+  /// 指定タブのランタイムを辞書から切り離して `body`（表示同期等）を実行し、
+  /// 完了後に必ず `invalidate()` する（2 段階解放の順序と実行を構造上保証する）。
+  func withDetachedRuntimes(_ tabIds: [UUID], _ body: () -> Void) {
+    let detached = tabIds.compactMap { runtimes.removeValue(forKey: $0) }
+    defer {
+      for runtime in detached {
+        runtime.invalidate()
+      }
     }
+    body()
   }
 
   func scheduleDrainPendingStoreRemovals(delay: TimeInterval) {

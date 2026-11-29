@@ -161,15 +161,16 @@ final class BrowserTabRuntime: NSObject {
         initialBackForwardItem: initialItem))
   }
 
-  func reloadPage() {
-    guard !isInvalidated, hasNavigated else { return }
+  @discardableResult
+  func reloadPage() -> Bool {
+    guard !isInvalidated, hasNavigated else { return false }
     if committedPage == nil, let url = lastRequestedURL {
       load(url)
-      return
+      return true
     }
     if let committed = committedPage, !committed.isLocalHTML, webView.url != committed.url {
       load(committed.url)
-      return
+      return true
     }
     let initialItem = webView.backForwardList.currentItem
     if webView.url != nil, let navigation = webView.reload() {
@@ -178,9 +179,12 @@ final class BrowserTabRuntime: NSObject {
           navigation: navigation, requestedURL: webView.url ?? committedPage?.url,
           isLocalHTML: committedPage?.isLocalHTML ?? false,
           initialBackForwardItem: initialItem))
+      return true
     } else if let url = lastRequestedURL {
       load(url)
+      return true
     }
+    return false
   }
 
   func reloadOrStop() {
@@ -188,7 +192,7 @@ final class BrowserTabRuntime: NSObject {
     if isLoading || webView.isLoading {
       webView.stopLoading()
     } else {
-      reloadPage()
+      _ = reloadPage()
     }
   }
 

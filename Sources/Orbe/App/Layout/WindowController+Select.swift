@@ -65,6 +65,8 @@ extension WindowController {
     if store.hasBoard(ws) { projectBoardWidgets() }
     // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
     if model.overlay == .none { focusSelection() }
+    // 下層へ譲る経路で `focusSelection()` により実 `firstResponder` を先に下層へ移してから
+    // 同期しないと、`mountRuntime` が焦点をブラウザへ奪い返す。
     MainActor.assumeIsolated {
       browserSession.syncCurrentWorkspace(ws.id, name: ws.name)
     }
