@@ -5,8 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// PR のパネルの gallery。fixture は本物の git の場と、PR #131 を答える差し替えの出どころで、StateHooks.swift を選んだ姿
-/// （幅 1100 と、上のバーが PR の札を譲る幅 760）、その PR の diff のスレッド、PR が無いとき・表示できないとき（gh が認証
-/// されていない）・問い合わせが失敗したときの本体と左の列を dark / light で撮る。
+/// （幅 1100 と、上のバーが PR の札を譲る幅 760）、その PR の diff のスレッド、自分のコメント（1 行の札・「編集」「削除」）と
+/// 提案の枠のスレッド、PR が無いとき・表示できないとき（gh が認証されていない）・問い合わせが失敗したときの本体と左の列を
+/// dark / light で撮る。
 extension DesignGallerySnapshotTests {
   func renderEditorPullRequestSnapshots(dir: URL) throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -27,6 +28,16 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       scene.view, size: NSSize(width: 1100, height: 760), name: "editor_pr_comments.png", dir: dir,
       until: { scene.isReady && scene.isDiffReady })
+    let own = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    defer { own.cleanup() }
+    own.review.showOwnComments()
+    own.warmUp()
+    pumpMain(until: { own.isReady }, "PR の中身と帯が揃う")
+    own.openDiff()
+    pumpMain(until: { own.isDiffReady }, "PR の diff と、自分のコメントのスレッドが揃う")
+    try writePNG(
+      own.view, size: NSSize(width: 1100, height: 900), name: "editor_pr_own_comments.png",
+      dir: dir, until: { own.isReady && own.isDiffReady })
     let none = try PrFixtures.scene(
       .noPullRequest(published: true), queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { none.cleanup() }
