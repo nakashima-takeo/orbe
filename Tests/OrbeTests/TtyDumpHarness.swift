@@ -220,6 +220,10 @@ extension OrbeTestCase {
   /// 実 `WindowController` を `window` で作り、0 タブの workspace に dump のタブを開く。controller の寿命は
   /// 返す `TtyDumpTab` が持つ——テストのローカル束縛が終わると window ごと畳まれ、タブと python が落ちる。
   func dump(_ mode: TtyDumpTab.Mode, window: OrbeWindow = OrbeWindow()) throws -> TtyDumpTab {
+    // 初回言語選択モーダル（`languageSelect`）の提示と遅延フォーカス再確定を抑止する。
+    if AppStatePersistence.load()?.preferredLanguage == nil {
+      AppStatePersistence.update { $0.preferredLanguage = Language.ja.rawValue }
+    }
     let fixture = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
