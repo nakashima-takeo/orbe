@@ -173,9 +173,10 @@ let tools: [[String: Any]] =
       (
         "description",
         "既存セッションを再開する形でエージェントを新タブで起こす（claude --resume / codex resume / agy --conversation）。"
-          + "起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は spawn_agent と同じで、"
-          + "対象 workspace は前面化しない。sessionId の出所は spawn_agent の agentSessionId か "
-          + "list_tabs の agentSessionId。"
+          + "既に同じ会話が生きたタブにあれば新規起動せずそのタブ（所属 workspace の workspaceId・agent、再解決不能時は"
+          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は"
+          + " spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
+          + " agentSessionId。"
       ),
       (
         "inputSchema",

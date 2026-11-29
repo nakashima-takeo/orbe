@@ -127,7 +127,7 @@ extension WindowController {
       detected: agentLauncher.detectedAgents, settings: settings)
     guard
       let command = AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], detected: available.map(\.command))
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
     else { return nil }
     return available.first { $0.command == command }
   }

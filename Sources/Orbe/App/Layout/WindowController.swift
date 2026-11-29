@@ -186,7 +186,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.appModel = model
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
-    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで agent の絶対パスを起こす。
+    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
     agentLauncher.onLaunch = { [weak self] agent, env in
       guard let self else { return }
       self.openTab(

@@ -26,7 +26,7 @@ extension WindowController {
     let command =
       request.agent
       ?? AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], detected: available.map(\.command))
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
     guard let agent = available.first(where: { $0.command == command }) else {
       return completion(
         .failure(ControlError(code: -32602, message: "agent not detected: \(command ?? "none")")))

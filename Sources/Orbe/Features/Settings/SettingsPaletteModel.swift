@@ -170,7 +170,7 @@ import SwiftUI
   /// 実際に起動される default agent。`AgentLauncher` と同一規則で現在スコープの実効値から解決する
   /// （生値が未設定・未検出でも利用可能先頭へフォールバック）。root 表示・サブの ●・初期ハイライトがこの 1 つを読む。
   var resolvedAgent: String? {
-    AgentLauncher.resolveDefault(configured: values.effDefaultAgent, detected: agents)
+    AgentLauncher.resolveDefault(configured: values.effDefaultAgent, available: agents)
   }
 
   init(
@@ -220,10 +220,9 @@ import SwiftUI
     case .notificationSound:
       selectPreviewEvent(index)
     case .agentLaunchCommands:
-      guard let editor = agentLaunchCommandEditor, editor.tabs.indices.contains(index) else {
-        return
-      }
-      editor.selectTab(editor.tabs[index].command)
+      guard let editor = agentLaunchCommandEditor, AgentCatalog.supported.indices.contains(index)
+      else { return }
+      editor.selectTab(AgentCatalog.supported[index])
     default:
       break
     }

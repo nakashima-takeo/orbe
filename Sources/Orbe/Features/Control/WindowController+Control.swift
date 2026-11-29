@@ -231,7 +231,7 @@ extension WindowController: ControlTarget {
     let rows = SettingsRegistry.all.map {
       Self.configRow(
         descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
-        detectedAgents: available)
+        availableAgents: available)
     }
     return .success(["settings": rows])
   }
@@ -240,7 +240,7 @@ extension WindowController: ControlTarget {
   /// scope は「override があれば workspace／global が持てば global／どちらも無ければ default（既定値）」。
   static func configRow(
     descriptor d: SettingDescriptor, global: SettingsLayer, override: SettingsLayer?,
-    detectedAgents: [String]
+    availableAgents: [String]
   ) -> [String: Any] {
     let overrideVal = override?.value(d.id)
     let globalVal = global.value(d.id)
@@ -251,7 +251,7 @@ extension WindowController: ControlTarget {
       "value": jsonValue(effective),
       "scope": scope,
       "type": d.domain.typeName,
-      "domain": domainJSON(d, detectedAgents: detectedAgents),
+      "domain": domainJSON(d, availableAgents: availableAgents),
     ]
   }
 
@@ -266,8 +266,9 @@ extension WindowController: ControlTarget {
     }
   }
 
-  /// descriptor の domain を control の domain JSON へ。enum の値域は defaultAgent だけ検出済み一覧を動的に差す。
-  private static func domainJSON(_ d: SettingDescriptor, detectedAgents: [String]) -> [String: Any]
+  /// descriptor の domain を control の domain JSON へ。enum の値域は defaultAgent だけ対象 workspace の利用可能一覧を動的に差す。
+  private static func domainJSON(_ d: SettingDescriptor, availableAgents: [String])
+    -> [String: Any]
   {
     switch d.domain {
     case .intRange(let range, let step, let unit):
@@ -277,7 +278,7 @@ extension WindowController: ControlTarget {
     case .toggle:
       return ["values": [true, false]]
     case .enumeration(let values):
-      return ["values": d.id == .defaultAgent ? detectedAgents : values()]
+      return ["values": d.id == .defaultAgent ? availableAgents : values()]
     case .stringMap(let allowedKeys):
       // map の key は descriptor が名乗る（住人が agentStateIcons 1 つだった頃の固定応答にしない）。
       // curated symbol は状態アイコンだけの語彙なので、その項目のときにだけ添える。

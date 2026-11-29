@@ -36,7 +36,7 @@ final class AgentLauncher {
     catalog.refresh()  // アプリ起動時の 1 回
   }
 
-  /// Cmd+Shift+C。デフォルトエージェントを起動（検出ゼロならパレットの空状態を見せる）。
+  /// Cmd+Shift+C。デフォルトエージェントを起動（利用可能なエージェントがゼロならパレットの空状態を見せる）。
   func launchDefault() {
     guard let agent = resolvedDefault() else {
       showPalette()
@@ -76,15 +76,15 @@ final class AgentLauncher {
   /// 書込に一本化する（起動パレット Cmd+Shift+A・オンボーディングが呼ぶ。これらは WS 文脈を持たない）。
   func setDefault(_ command: String) { onSetDefault?(command) }
 
-  /// 設定パレット用の検出済み（インストール済み）agent コマンド一覧。起動パレット（Cmd+Shift+A）と
-  /// 同じ検出結果を共有し、未導入 agent を default に選べないようにする（表示と実起動の乖離を断つ）。
+  /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
+  /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
   var detectedCommands: [String] { catalog.agents.map(\.command) }
 
-  /// 検出済み agent（command＋解決済み絶対 path）一覧（PATH 上の実体）。
+  /// PATH 上で検出済みの agent（command＋解決済み絶対 path）一覧。
   /// 検出未完了なら空配列。
   var detectedAgents: [AgentCLI] { catalog.agents }
 
-  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ カスタム起動コマンド）。
+  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
   var availableAgents: [ResolvedAgent] {
     availableAgentsProvider?()
       ?? catalog.agents.map { ResolvedAgent(command: $0.command, source: .detected(path: $0.path)) }
@@ -93,16 +93,16 @@ final class AgentLauncher {
   /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
-  /// デフォルト解決の規則（SSOT）: 設定値が利用可能ならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
+  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
   /// 実起動（launchDefault）・起動パレットの ●・設定パレットの ●/ハイライトが同じこの 1 規則を読む
   /// （「現在のデフォルト」のキーを 1 つに保つ）。
-  static func resolveDefault(configured: String?, detected: [String]) -> String? {
-    detected.first(where: { $0 == configured }) ?? detected.first
+  static func resolveDefault(configured: String?, available: [String]) -> String? {
+    available.first(where: { $0 == configured }) ?? available.first
   }
 
   /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口。
   var resolvedDefaultCommand: String? {
-    Self.resolveDefault(configured: configuredDefault?(), detected: availableAgents.map(\.command))
+    Self.resolveDefault(configured: configuredDefault?(), available: availableAgents.map(\.command))
   }
 
   /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される agent）。
@@ -110,7 +110,7 @@ final class AgentLauncher {
     let available = availableAgents
     guard
       let command = Self.resolveDefault(
-        configured: configuredDefault?(), detected: available.map(\.command))
+        configured: configuredDefault?(), available: available.map(\.command))
     else { return nil }
     return available.first { $0.command == command }
   }
@@ -238,15 +238,14 @@ final class AgentLauncher {
   ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
     guard let sessionId = session.sessionId else { return nil }
-    let detectedPath = AgentCatalog.resolve(in: env["PATH"] ?? "").first(where: {
-      $0.command == session.command
-    })?.path
     let agent: ResolvedAgent
     if let customCommand {
       agent = ResolvedAgent(
         command: session.command,
-        source: .custom(command: customCommand, detectedPath: detectedPath))
-    } else if let detectedPath {
+        source: .custom(command: customCommand, detectedPath: nil))
+    } else if let detectedPath = AgentCatalog.resolve(in: env["PATH"] ?? "").first(where: {
+      $0.command == session.command
+    })?.path {
       agent = ResolvedAgent(command: session.command, source: .detected(path: detectedPath))
     } else {
       return nil
