@@ -6,13 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff のコメントの入力欄への打鍵の計測。
+/// PR の diff のコメントの入力欄（返信欄と編集の欄）への打鍵の計測。
 extension EditorDiffPerfTests {
-  /// PR の diff の、本物のスレッドの絵の返信欄への打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・入力欄・
+  /// PR の diff の、本物のスレッドの絵の入力欄への打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・入力欄・
   /// スレッドの絵・コメントの層・PR ごとの書きかけの配り先が戻るまでの main のスレッドの CPU 時間。1MB の Swift の変更が
-  /// 数十か所の PR の diff（インライン）で、Markdown 入りのコメント 3 件のスレッドの返信欄に、字と Enter（欄の行の数を変える）を
-  /// 打って測る。p99 1ms 以下。欄の最初の打鍵は、書きかけを作る 1 回を含むので、`pr comment keystroke-main` から外して
-  /// 参考に別に出す。
+  /// 数十か所の PR の diff（インライン）で、Markdown 入りのコメント 3 件のスレッドの返信欄と、「編集」を押して出した編集の欄に、
+  /// 字と Enter（欄の行の数を変える）を打って測る。どちらも p99 1ms 以下。欄の最初の打鍵は、返信欄では書きかけを作る 1 回を
+  /// 含むので、どちらの欄でも `pr comment keystroke-main` から外して参考に別に出す。
   func testTypingInAPullRequestCommentField() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.responder.keyDown(with: .key("/", []))
@@ -29,16 +29,31 @@ extension EditorDiffPerfTests {
     surface.reveal(zone, from: 0, to: zone.pictureHeight, policy: .minimal)
     opened.window.makeFirstResponder(surface.responder)
     surface.focus(zone.composer.field)
+    typeKeys(on: surface, "1MB pr diff reply field")
+    XCTAssertEqual(zone.composer.text, Self.typed.joined(), "前提: 打った字が返信欄に入る")
+
+    zone.zone(.pressed(PrCommentControl.edit(comment: "comment-1")))
+    let editor = try XCTUnwrap(zone.editors["comment-1"]?.composer)
+    XCTAssertTrue(editor.isPrimary, "前提: 編集の欄に焦点が入る")
+    typeKeys(on: surface, "1MB pr diff edit field")
+    XCTAssertTrue(editor.text.contains(Self.typed.joined()), "前提: 打った字が編集の欄に入る")
+  }
+
+  /// 打つキーの列——字と、Enter（欄の行の数を変える）。
+  private static let typed =
+    Array("let value = compute(offset) ok").map(String.init) + ["\n", "x", "\n"]
+
+  /// 面 `surface` の主の入力欄に `typed` を打ち、打鍵ごとの main のスレッドの CPU 時間を、場面の名前 `name` で出して、
+  /// p99 1ms 以下を確かめる（最初の打鍵は外して、参考に別に出す）。
+  private func typeKeys(on surface: any TextSurface, _ name: String) {
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     var cpu: [Double] = []
-    for key in Array("let value = compute(offset) ok").map(String.init) + ["\r", "x", "\r"] {
+    for key in Self.typed {
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      surface.responder.keyDown(with: .key(key, []))
+      surface.responder.keyDown(with: .key(key == "\n" ? "\r" : key, []))
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
-    XCTAssertEqual(zone.composer.text, "let value = compute(offset) ok\nx\n", "前提: 打った字が返信欄に入る")
-    let name = "1MB pr diff reply field"
     let steady = Array(cpu.dropFirst())
     print("PERF", name, "pr comment first-keystroke-main (参考)", String(format: "%.3f", cpu[0]))
     reportPerf(name, "pr comment keystroke-main", steady, digits: 3)
@@ -128,7 +143,7 @@ extension EditorDiffPerfTests {
       writeReview: { _, _, _, _, _ in })
   }
 
-  /// 最初の変更の行（新しい側の行 4）に付いた、Markdown 入りのコメント 3 件のスレッド。
+  /// 最初の変更の行（新しい側の行 4）に付いた、Markdown 入りのコメント 3 件のスレッド。2 件目は、自分が編集できるコメント。
   private static var thread: GitHubPullRequestReview.Thread {
     let body = """
       **畳む条件**は `merges(event)` の前に確かめる。
@@ -146,7 +161,8 @@ extension EditorDiffPerfTests {
       comments: (0..<3).map {
         GitHubPullRequestReview.Comment(
           id: "comment-\($0)", author: "octocat", body: body,
-          createdAt: Date(timeIntervalSince1970: Double($0) * 60), isPending: false)
+          createdAt: Date(timeIntervalSince1970: Double($0) * 60), isPending: false,
+          canEdit: $0 == 1, canDelete: $0 == 1)
       })
   }
 }
