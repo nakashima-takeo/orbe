@@ -1,0 +1,148 @@
+import Foundation
+import WebKit
+
+/// `BrowserSession` のツール系操作（表示倍率同期・サイトデータ消去・クリーン URL コピー・外部起動・ダイアログ制御）。
+extension BrowserSession {
+  func wireRuntimeToolHooks(_ runtime: BrowserTabRuntime, initialURL: URL?) {
+    if let initialURL {
+      applyStoredZoom(for: initialURL, to: runtime)
+    }
+    runtime.onDidCommitDocument = { [weak self, weak runtime] url in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
+      self.applyStoredZoom(for: url, to: runtime)
+      if self.store.activeTab?.id == runtime.tabId {
+        self.onActiveDocumentCommit?(runtime)
+      }
+    }
+    runtime.onConsoleChange = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.store.activeTab?.id == runtime.tabId
+      else { return }
+      self.onActiveConsoleChange?(runtime)
+    }
+    runtime.onDialogChange = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.store.activeTab?.id == runtime.tabId
+      else { return }
+      self.onActiveDialogChange?(runtime)
+    }
+    runtime.onDownloadRequested = { [weak self, weak runtime] download, suggestedName in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else {
+        download.cancel(nil)
+        return
+      }
+      self.downloadManager.attach(
+        download, profileId: runtime.profileId, suggestedName: suggestedName)
+    }
+    runtime.canPresentJSDialog = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
+    }
+  }
+
+  /// 現在アクティブタブの有効な HTTP(S) URL。未遷移・空タブ時は `nil`。
+  var activeHTTPURL: URL? {
+    let candidate =
+      activeRuntime?.committedURL ?? activeRuntime?.lastRequestedURL
+      ?? store.activeTab?.url
+    return BrowserURLInput.isValidHTTPNavigationURL(candidate) ? candidate : nil
+  }
+
+  var activeProfileId: UUID? {
+    if let runtime = activeRuntime { return runtime.profileId }
+    if let tab = store.activeTab { return store.profileId(forTab: tab.id) }
+    return store.activeSpace?.profileId
+  }
+
+  var activeSiteHostKey: String? {
+    BrowserURLInput.siteHostKey(for: activeHTTPURL)
+  }
+
+  var activeZoomPercent: Int {
+    guard let profileId = activeProfileId, let host = activeSiteHostKey else {
+      return BrowserZoom.defaultPercent
+    }
+    return store.siteZoomPercent(profileId: profileId, host: host)
+  }
+
+  /// プロファイル×ホスト別の表示倍率を永続化し、同一プロファイルかつ同一ホストの全ランタイムへ即時反映する。
+  @discardableResult
+  func setActiveSiteZoom(_ percent: Int) -> Int? {
+    guard let profileId = activeProfileId, let host = activeSiteHostKey else { return nil }
+    let result = store.setSiteZoom(
+      profileId: profileId, host: host, zoomPercent: percent, now: now())
+    guard let applied = result.value else { return nil }
+    for runtime in runtimes.values where runtime.profileId == profileId {
+      if BrowserURLInput.siteHostKey(for: runtime.committedURL ?? runtime.webView.url) == host {
+        runtime.applyZoomPercent(applied)
+      }
+    }
+    return applied
+  }
+
+  @discardableResult
+  func zoomInActiveSite() -> Int? {
+    setActiveSiteZoom(BrowserZoom.stepIn(from: activeZoomPercent))
+  }
+
+  @discardableResult
+  func zoomOutActiveSite() -> Int? {
+    setActiveSiteZoom(BrowserZoom.stepOut(from: activeZoomPercent))
+  }
+
+  @discardableResult
+  func resetActiveSiteZoom() -> Int? {
+    setActiveSiteZoom(BrowserZoom.defaultPercent)
+  }
+
+  /// 現在ページの URL から追跡パラメータを除去してクリップボードへ書き、コピーした URL を返す。
+  @discardableResult
+  func copyActiveCleanURL() -> URL? {
+    guard let url = activeHTTPURL else { return nil }
+    let clean = BrowserURLInput.cleanURLForCopy(url)
+    services.copyToPasteboard(clean.absoluteString)
+    return clean
+  }
+
+  /// 現在ページの URL を既定外部ブラウザで開く。
+  @discardableResult
+  func openActivePageExternally() -> URL? {
+    guard let url = activeHTTPURL else { return nil }
+    guard services.openExternalURL(url) else { return nil }
+    return url
+  }
+
+  /// アクティブタブのプロファイルに限定し、現在サイトの WebKit レコードおよび Cookie を削除して完了時にホスト名を返す。
+  func clearSiteDataForActiveTab(completion: @escaping @MainActor (String?) -> Void) {
+    guard let profileId = activeProfileId,
+      let url = activeHTTPURL,
+      let targetHost = BrowserSiteDataMatcher.targetHost(for: url)
+    else {
+      completion(nil)
+      return
+    }
+    let displayHost = BrowserURLInput.siteHostKey(for: url) ?? targetHost
+    dataStores.clearSiteData(for: profileId, targetHost: targetHost) { ok in
+      completion(ok ? displayHost : nil)
+    }
+  }
+
+  func cancelActiveTabDialogs() {
+    activeRuntime?.dialogQueue.cancelAll()
+  }
+
+  func cancelAllPendingDialogs() {
+    for runtime in runtimes.values {
+      runtime.dialogQueue.cancelAll()
+    }
+  }
+
+  private func applyStoredZoom(for url: URL?, to runtime: BrowserTabRuntime) {
+    if let host = BrowserURLInput.siteHostKey(for: url) {
+      let percent = store.siteZoomPercent(profileId: runtime.profileId, host: host)
+      runtime.applyZoomPercent(percent)
+    } else {
+      runtime.applyZoomPercent(BrowserZoom.defaultPercent)
+    }
+  }
+}

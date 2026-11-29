@@ -89,8 +89,8 @@ extension BrowserLayerView {
 
     newTabActions.canFocusInput = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && !self.hasNavigated && !self.isPopoverOpen
-        && !self.isSidebarOverlay && !self.isEditingURL
+      return self.mode.isOpen && !self.hasNavigated && !self.hasActiveJSDialog
+        && !self.isPopoverOpen && !self.isSidebarOverlay && !self.isEditingURL
     }
     newTabActions.onTapInputBox = { [weak self] in self?.handleNewTabInputBoxTap() }
     newTabActions.onCommitURL = { [weak self] text in self?.commitNewTabURL(text) ?? false }
@@ -111,6 +111,7 @@ extension BrowserLayerView {
   }
 
   func prepareForToolbarAction(endingURLEditing: Bool) {
+    session.cancelActiveTabDialogs()
     closePopover()
     if endingURLEditing {
       endURLEditingKeepingFocus()
@@ -138,11 +139,11 @@ extension BrowserLayerView {
     }
     toolbar.isSidebarOpen = isSidebarOpen
     if open && isSidebarOverlay {
-      reclaimFocusToSelfIfInside(contentView)
+      reclaimFocusToSelfIfInside(contentStage)
     }
     needsLayout = true
     layoutSubtreeIfNeeded()
-    if focusingBrowser && !isEditingAnyURL {
+    if focusingBrowser && !isEditingAnyChromeInput {
       focusBrowser()
     }
   }
@@ -165,10 +166,12 @@ extension BrowserLayerView {
 
   func openPopover(_ next: BrowserPopoverState) {
     guard mode.isOpen else { return }
+    session.cancelActiveTabDialogs()
     endURLEditingKeepingFocus()
-    reclaimFocusToSelfIfInside(contentView)
+    reclaimFocusToSelfIfInside(contentStage)
     reclaimFocusToSelfIfInside(popoverHost)
     popoverModel.state = next
+    toolbar.isMoreMenuOpen = next == .moreMenu
     popoverHost.isHidden = false
     needsLayout = true
     layoutSubtreeIfNeeded()
@@ -179,6 +182,7 @@ extension BrowserLayerView {
     guard popoverState != nil else { return }
     reclaimFocusToSelfIfInside(popoverHost)
     popoverModel.state = nil
+    toolbar.isMoreMenuOpen = false
     popoverHost.isHidden = true
   }
 
@@ -265,11 +269,15 @@ extension BrowserLayerView {
   }
 
   func commitNewTabURL(_ text: String) -> Bool {
-    guard let url = BrowserURLInput.resolve(text) else {
+    let targetURL: URL
+    switch BrowserURLInput.resolveInput(text) {
+    case .navigate(let url), .search(let url, _):
+      targetURL = url
+    case .rejected:
       NSSound.beep()
       return false
     }
-    load(url)
+    load(targetURL)
     focusBrowser()
     return true
   }

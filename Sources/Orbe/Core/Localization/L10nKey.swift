@@ -1049,6 +1049,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatWorkspaceTabs
   case helpCatAgents
   case helpCatTerminal
+  case helpCatBrowser
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1091,6 +1092,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontLarger
   case helpShortcutFontSmaller
   case helpShortcutFontReset
+  case helpShortcutBrowserFocusAddressBar
+  case helpShortcutBrowserDownloads
+  case helpShortcutBrowserOpenExternal
+  case helpShortcutBrowserToggleConsole
 
   // MARK: - Browser（内蔵ブラウザ・L10nTable+Browser）
   case browserBarToggleSidebar
@@ -1168,4 +1173,67 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserNewTabTitle
   case browserNewTabQuickAccess
   case browserNewTabRecentlyClosed
+  case browserBarConsole
+  case browserBarMore
+  case browserMoreZoomLabel
+  case browserMoreZoomOutTooltip
+  case browserMoreZoomResetTooltip
+  case browserMoreZoomInTooltip
+  case browserMoreCopyURL
+  case browserMoreFindInPage
+  case browserMorePin
+  case browserMoreUnpin
+  case browserMoreAlreadyFavorite
+  case browserMorePrint
+  case browserMoreSiteSection
+  case browserMoreClearSiteData
+  case browserMoreClearSiteDataNote
+  case browserMoreOpenInNamedBrowser
+  case browserMoreOpenInExternalBrowser
+  case browserMoreDownloads
+  case browserMoreSettings
+  case browserFindPlaceholder
+  case browserFindNoMatch
+  case browserFindPreviousTooltip
+  case browserFindNextTooltip
+  case browserFindCloseTooltip
+  case browserConsoleTabConsole
+  case browserConsoleTabNetwork
+  case browserConsoleFilterAll
+  case browserConsoleFilterErrors
+  case browserConsoleFilterWarnings
+  case browserConsoleClearTooltip
+  case browserConsoleInspector
+  case browserConsoleCloseTooltip
+  case browserConsoleEmpty
+  case browserNetworkEmpty
+  case browserConsoleEvalPlaceholder
+  case browserConsoleMCPAllowed
+  case browserConsoleMCPBlocked
+  case browserNetworkAborted
+  case browserDownloadsTitle
+  case browserDownloadsEmpty
+  case browserDownloadsClearCompleted
+  case browserDownloadsOpenFolder
+  case browserDownloadsRevealTooltip
+  case browserDownloadsCancelTooltip
+  case browserDownloadsStateCompleted
+  case browserDownloadsStateCancelled
+  case browserDownloadsStateFailed
+  case browserDownloadsCardMore
+  case browserDialogTitleAlert
+  case browserDialogTitleConfirm
+  case browserDialogTitlePrompt
+  case browserDialogSuppress
+  case browserDialogOK
+  case browserToastCopiedURL
+  case browserToastPinned
+  case browserToastUnpinned
+  case browserToastClearedSiteData
+  case browserToastOpenedExternalNamed
+  case browserToastOpenedExternal
+  case browserToastInspectorGuide
+  case browserToastDownloadStarted
+  case browserToastDownloadCompleted
+  case browserToastDownloadFailed
 }

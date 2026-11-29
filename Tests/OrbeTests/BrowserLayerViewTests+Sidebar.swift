@@ -33,9 +33,9 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(browser.isSidebarOpen, "初期状態: 右シートはサイドバー閉")
     XCTAssertTrue(browser.sidebarContainer.isHidden)
     XCTAssertTrue(browser.sidebarScrim.isHidden)
-    XCTAssertEqual(browser.contentView.frame.origin.x, 0, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.origin.x, 0, accuracy: 0.5)
     XCTAssertEqual(
-      browser.contentView.frame.width, browser.belowBar.bounds.width, accuracy: 0.5)
+      browser.contentStage.frame.width, browser.belowBar.bounds.width, accuracy: 0.5)
 
     browser.setMode(.full, animated: false)
     XCTAssertTrue(browser.isSidebarOpen, "初期状態: 全面はサイドバー開")
@@ -43,23 +43,23 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(browser.sidebarContainer.isHidden)
     XCTAssertTrue(browser.sidebarScrim.isHidden)
     XCTAssertEqual(browser.sidebarContainer.frame.width, sidebarW, accuracy: 0.5)
-    XCTAssertEqual(browser.contentView.frame.origin.x, sidebarW, accuracy: 0.5)
-    XCTAssertEqual(browser.contentView.frame.width, 1000 - sidebarW, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.origin.x, sidebarW, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.width, 1000 - sidebarW, accuracy: 0.5)
     XCTAssertEqual(browser.sidebarContainer.layer?.shadowOpacity ?? -1, 0, accuracy: 0.001)
 
     // 2. 閾値境界: 520pt は横並び、519pt はオーバーレイ（本文全幅＋暗幕＋右落ち影）、200pt は幅クランプ。
     resizeStage(in: hosted, width: threshold)
     XCTAssertFalse(browser.isSidebarOverlay, "520pt ちょうどは横並び")
     XCTAssertTrue(browser.sidebarScrim.isHidden)
-    XCTAssertEqual(browser.contentView.frame.origin.x, sidebarW, accuracy: 0.5)
-    XCTAssertEqual(browser.contentView.frame.width, threshold - sidebarW, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.origin.x, sidebarW, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.width, threshold - sidebarW, accuracy: 0.5)
 
     resizeStage(in: hosted, width: threshold - 1)
     XCTAssertTrue(browser.isSidebarOverlay, "519pt は狭幅オーバーレイ")
     XCTAssertFalse(browser.sidebarScrim.isHidden)
     XCTAssertEqual(browser.sidebarContainer.frame.width, sidebarW, accuracy: 0.5)
-    XCTAssertEqual(browser.contentView.frame.origin.x, 0, accuracy: 0.5, "オーバーレイ時は本文幅不変")
-    XCTAssertEqual(browser.contentView.frame.width, threshold - 1, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.origin.x, 0, accuracy: 0.5, "オーバーレイ時は本文幅不変")
+    XCTAssertEqual(browser.contentStage.frame.width, threshold - 1, accuracy: 0.5)
     XCTAssertGreaterThan(browser.sidebarContainer.layer?.shadowOpacity ?? 0, 0)
 
     resizeStage(in: hosted, width: 200)
@@ -326,7 +326,7 @@ extension BrowserLayerViewTests {
 
     // 1. 不発操作（無効 URL・未遷移 ⌘R・履歴 0 件 ⌘⇧T）ではオーバーレイ維持。
     _ = try beginAndFocusURLField(in: hosted)
-    XCTAssertFalse(browser.commitURLEditing("not a url"))
+    XCTAssertFalse(browser.commitURLEditing("javascript:alert(1)"))
     XCTAssertTrue(browser.isSidebarOverlay, "無効 URL 確定失敗ではオーバーレイ維持")
     XCTAssertTrue(browser.isEditingURL)
     browser.cancelURLEditing()

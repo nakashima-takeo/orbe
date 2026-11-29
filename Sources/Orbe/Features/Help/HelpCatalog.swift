@@ -78,6 +78,14 @@ enum HelpCatalog {
         Row(key: "⌘-", label: .helpShortcutFontSmaller, combo: ["cmd", "-"]),
         Row(key: "⌘0", label: .helpShortcutFontReset, combo: ["cmd", "0"]),
       ]),
+    Group(
+      title: .helpCatBrowser,
+      rows: [
+        Row(key: "⌘L", label: .helpShortcutBrowserFocusAddressBar, combo: ["cmd", "l"]),
+        Row(key: "⌘J", label: .helpShortcutBrowserDownloads, combo: ["cmd", "j"]),
+        Row(key: "⌘⇧O", label: .helpShortcutBrowserOpenExternal, combo: ["cmd", "shift", "o"]),
+        Row(key: "⌘⌥I", label: .helpShortcutBrowserToggleConsole, combo: ["cmd", "opt", "i"]),
+      ]),
   ]
 
   /// トップビュー（基本操作）に出す厳選セット（カテゴリ → 表示キー列）。

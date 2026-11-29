@@ -181,6 +181,9 @@ enum TestIsolation {
     AutomationPersistence.folderOverride = dir.appendingPathComponent(
       "automations", isDirectory: true)
     BrowserPersistence.folderOverride = dir.appendingPathComponent("browser", isDirectory: true)
+    BrowserDownloadManager.directoryOverride = dir.appendingPathComponent(
+      "downloads", isDirectory: true)
+    BrowserToolsServices.makeOverride = { BrowserToolsServicesFake() }
 
     // 同梱リソースの探索根。既定は Xcode の bin を指しており空でも中立でもないため、管理下の
     // 空ディレクトリを用意する（層1 の `orbe-defaults.conf` は不在になる）。テストが同梱物を

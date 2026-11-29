@@ -8,6 +8,8 @@ final class BrowserTabRuntime: NSObject {
   let tabId: UUID
   let profileId: UUID
   let webView: WKWebView
+  let consoleLog = BrowserConsoleLog()
+  let dialogQueue = BrowserJSDialogQueue()
 
   private(set) var isInvalidated = false
   var hasNavigated = false
@@ -30,6 +32,11 @@ final class BrowserTabRuntime: NSObject {
   var onCommittedNavigation: ((URL, String?) -> Void)?
   var onTitleChange: ((String) -> Void)?
   var onNavigationFinish: (() -> Void)?
+  var onDidCommitDocument: ((URL?) -> Void)?
+  var onConsoleChange: (() -> Void)?
+  var onDialogChange: (() -> Void)?
+  var onDownloadRequested: ((WKDownload, String?) -> Void)?
+  var canPresentJSDialog: (() -> Bool)?
 
   private var kvoObservations: [NSKeyValueObservation] = []
 
@@ -39,10 +46,26 @@ final class BrowserTabRuntime: NSObject {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = dataStore
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
+    config.userContentController.addUserScript(BrowserConsoleLog.makeBootstrapScript())
     let view = WKWebView(frame: .zero, configuration: config)
     view.autoresizingMask = [.width, .height]
+    view.isInspectable = true
     self.webView = view
     super.init()
+    let messageHandler = WeakScriptMessageHandler { [weak self] message in
+      guard let self, !self.isInvalidated else { return }
+      self.consoleLog.handleScriptMessage(message.body)
+    }
+    config.userContentController.add(
+      messageHandler, contentWorld: .page, name: BrowserConsoleLog.messageHandlerName)
+    consoleLog.onChange = { [weak self] in
+      guard let self, !self.isInvalidated else { return }
+      self.onConsoleChange?()
+    }
+    dialogQueue.onChange = { [weak self] in
+      guard let self, !self.isInvalidated else { return }
+      self.onDialogChange?()
+    }
     view.navigationDelegate = self
     view.uiDelegate = self
     kvoObservations = [
@@ -80,11 +103,24 @@ final class BrowserTabRuntime: NSObject {
     }
   }
 
+  func applyZoomPercent(_ percent: Int) {
+    guard !isInvalidated else { return }
+    let target = BrowserZoom.pageZoom(for: percent)
+    if abs(webView.pageZoom - target) > 0.0001 {
+      webView.pageZoom = target
+    }
+  }
+
   func invalidate() {
     guard !isInvalidated else { return }
     isInvalidated = true
+    dialogQueue.cancelAll()
     for obs in kvoObservations { obs.invalidate() }
     kvoObservations.removeAll()
+    let controller = webView.configuration.userContentController
+    controller.removeScriptMessageHandler(
+      forName: BrowserConsoleLog.messageHandlerName, contentWorld: .page)
+    controller.removeAllUserScripts()
     webView.stopLoading()
     webView.navigationDelegate = nil
     webView.uiDelegate = nil
@@ -95,6 +131,13 @@ final class BrowserTabRuntime: NSObject {
     onCommittedNavigation = nil
     onTitleChange = nil
     onNavigationFinish = nil
+    onDidCommitDocument = nil
+    onConsoleChange = nil
+    onDialogChange = nil
+    onDownloadRequested = nil
+    canPresentJSDialog = nil
+    consoleLog.onChange = nil
+    dialogQueue.onChange = nil
   }
 
   // MARK: - 遷移操作

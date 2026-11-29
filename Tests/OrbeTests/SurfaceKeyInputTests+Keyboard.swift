@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 
 @testable import Orbe
@@ -52,5 +53,16 @@ extension SurfaceKeyInputTests {
   func testCommandSIsNotSwallowedByChromeAndReachesTheTerminal() throws {
     let dump = try dump(.kitty)
     assertTyped(.commandS, arrives: "\u{1b}[115;9u", in: dump)
+  }
+
+  /// 端末焦点のブラウザ所有キー（⌘L・⌘J）は chrome 先取りに奪われず ghostty へ素通しされる。
+  func testBrowserOwnedKeysAreNotSwallowedByChromeAndReachTheTerminal() throws {
+    let commandL = PhysicalKey(
+      keyCode: kVK_ANSI_L, characters: "l", unmodified: "l", modifiers: .command)
+    let commandJ = PhysicalKey(
+      keyCode: kVK_ANSI_J, characters: "j", unmodified: "j", modifiers: .command)
+    let dump = try dump(.kitty)
+    assertTyped(commandL, arrives: "\u{1b}[108;9u", in: dump)
+    assertTyped(commandJ, arrives: "\u{1b}[106;9u", in: dump)
   }
 }

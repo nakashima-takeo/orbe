@@ -254,6 +254,27 @@ final class BrowserDatabase {
       "DELETE FROM pending_store_removals WHERE store_id = ?", [.text(storeId.uuidString)])
   }
 
+  func upsertSiteZoom(profileId: UUID, host: String, zoomPercent: Int, updatedAt: Date) throws {
+    try db.run(
+      """
+      INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(profile_id, host) DO UPDATE SET
+        zoom_percent = excluded.zoom_percent,
+        updated_at = excluded.updated_at
+      """,
+      [
+        .text(profileId.uuidString), .text(host), .integer(Int64(zoomPercent)),
+        Self.instant(updatedAt),
+      ])
+  }
+
+  func deleteSiteZoom(profileId: UUID, host: String) throws {
+    try db.run(
+      "DELETE FROM site_zooms WHERE profile_id = ? AND host = ?",
+      [.text(profileId.uuidString), .text(host)])
+  }
+
   // MARK: - Helpers
 
   static func instant(_ date: Date) -> SQLiteValue {

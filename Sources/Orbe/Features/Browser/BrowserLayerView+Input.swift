@@ -23,6 +23,12 @@ extension BrowserLayerView {
   override func keyDown(with event: NSEvent) {
     if isPlainEscape(event) {
       dismissOverlayOnEscape()
+      return
+    }
+    if interactionContext == .jsDialog, isPlainReturn(event),
+      !isTextEditorInside(jsDialogHost)
+    {
+      dialogModel.confirmCurrent()
     }
   }
 
@@ -42,6 +48,12 @@ extension BrowserLayerView {
     if isPlainEscape(event) {
       return handleEscapeKeyEquivalent(event)
     }
+    if interactionContext == .jsDialog, isPlainReturn(event),
+      !isTextEditorInside(jsDialogHost)
+    {
+      dialogModel.confirmCurrent()
+      return true
+    }
     guard let action = Keybindings.chromeAction(for: event) else {
       return super.performKeyEquivalent(with: event)
     }
@@ -49,38 +61,80 @@ extension BrowserLayerView {
   }
 
   private func routeChromeAction(_ action: ChromeAction, event: NSEvent) -> Bool {
+    let context = interactionContext
     switch action.browserRouting {
     case .window(.toggleBrowser):
+      session.cancelAllPendingDialogs()
       closePopover()
+      closeFindBar(focusingBrowser: false)
       endURLEditingExternally()
       onWindowCommand?(.toggleBrowser)
       return true
     case .browser(let browserAction):
-      if isPopoverOpen { return true }
-      handleBrowserKeyAction(browserAction)
-      return true
+      return routeBrowserAction(browserAction, in: context)
     case .window(let command):
-      return routeWindowCommand(command, event: event)
+      return routeWindowCommand(command, event: event, in: context)
     case .block:
       return true
     case .passthrough:
+      if context == .jsDialog { return true }
       return super.performKeyEquivalent(with: event)
     }
   }
 
-  private func routeWindowCommand(_ command: WindowCommand, event: NSEvent) -> Bool {
-    let isArrow = event.specialKey == .leftArrow || event.specialKey == .rightArrow
-    if (command == .nextTab || command == .prevTab) && isArrow {
-      if isPopoverOpen {
-        return isTextEditorInside(popoverHost) ? super.performKeyEquivalent(with: event) : true
+  private func routeBrowserAction(
+    _ browserAction: BrowserKeyAction, in context: BrowserInteractionContext
+  ) -> Bool {
+    switch context.disposition(for: browserAction) {
+    case .consume:
+      return true
+    case .toggleClosePopover:
+      closePopover()
+      focusBrowser()
+      return true
+    case .keepPopoverAndExecute:
+      handleBrowserKeyAction(browserAction, keepingPopover: true)
+      return true
+    case .closePopoverAndExecute:
+      let previousFindToken = findController.focusToken
+      let previousNewTabToken = newTabModel.focusToken
+      closePopover()
+      handleBrowserKeyAction(browserAction, keepingPopover: false)
+      let movedToChromeInput =
+        isEditingAnyChromeInput
+        || findController.focusToken != previousFindToken
+        || newTabModel.focusToken != previousNewTabToken
+      if !isPopoverOpen && !hasActiveJSDialog && !movedToChromeInput {
+        focusBrowser()
       }
-      if isEditingAnyURL {
-        return super.performKeyEquivalent(with: event)
-      }
+      return true
+    case .execute:
+      handleBrowserKeyAction(browserAction, keepingPopover: false)
+      return true
     }
-    if isPopoverOpen || isEditingAnyURL { return true }
-    onWindowCommand?(command)
-    return true
+  }
+
+  private func routeWindowCommand(
+    _ command: WindowCommand, event: NSEvent, in context: BrowserInteractionContext
+  ) -> Bool {
+    let isArrow = event.specialKey == .leftArrow || event.specialKey == .rightArrow
+    let isArrowTabSwitch = (command == .nextTab || command == .prevTab) && isArrow
+    switch context.disposition(
+      for: command, isArrowTabSwitch: isArrowTabSwitch,
+      isTextEditorInPopover: isTextEditorInside(popoverHost))
+    {
+    case .consume:
+      return true
+    case .passthroughToTextEditor:
+      return super.performKeyEquivalent(with: event)
+    case .closePopoverAndForward:
+      closePopover()
+      onWindowCommand?(command)
+      return true
+    case .forward:
+      onWindowCommand?(command)
+      return true
+    }
   }
 
   private func handleEscapeKeyEquivalent(_ event: NSEvent) -> Bool {
@@ -90,30 +144,61 @@ extension BrowserLayerView {
 
   @discardableResult
   private func dismissOverlayOnEscape() -> Bool {
-    if isPopoverOpen {
+    switch interactionContext {
+    case .jsDialog:
+      dialogModel.cancelCurrent()
+      return true
+    case .formPopover, .utilityPopover:
       closePopover()
       focusBrowser()
       return true
-    }
-    if isSidebarOverlay && !isEditingAnyURL {
+    case .sidebarOverlay(let editingToolbarURL):
+      if editingToolbarURL {
+        guard !isTextEditorInside(barHost) else { return false }
+        cancelURLEditing()
+        return true
+      }
       closeSidebarOverlay(focusingBrowser: true)
       return true
+    case .chromeTextInput(let kind):
+      return dismissChromeInputOnEscapeIfNotInEditor(kind)
+    case .page:
+      if findController.isOpen {
+        closeFindBar(focusingBrowser: true)
+        return true
+      }
+      return false
     }
-    if isEditingURL && !isTextEditorInside(barHost) {
-      cancelURLEditing()
-      return true
-    }
-    return false
   }
 
-  private func handleBrowserKeyAction(_ action: BrowserKeyAction) {
+  private func dismissChromeInputOnEscapeIfNotInEditor(_ kind: BrowserChromeTextInputKind) -> Bool {
+    switch kind {
+    case .toolbarURL:
+      guard !isTextEditorInside(barHost) else { return false }
+      cancelURLEditing()
+      return true
+    case .find:
+      guard !isTextEditorInside(findBarHost) else { return false }
+      closeFindBar(focusingBrowser: true)
+      return true
+    case .consoleEval:
+      guard !isTextEditorInside(consoleDrawerHost) else { return false }
+      cancelConsoleEval()
+      return true
+    case .newTab:
+      guard !isTextEditorInside(newTabHost) else { return false }
+      cancelNewTabURL()
+      return true
+    }
+  }
+
+  private func handleBrowserKeyAction(_ action: BrowserKeyAction, keepingPopover: Bool) {
     switch action {
     case .newTab:
       openNewTab()
     case .closeTab:
       closeActiveTodayTab()
     case .reload:
-      guard !isEditingAnyURL else { return }
       if reloadPage() {
         closeSidebarOverlay(focusingBrowser: true)
       }
@@ -121,6 +206,26 @@ extension BrowserLayerView {
       reopenClosedTabFromShortcut()
     case .toggleSidebar:
       toggleSidebar()
+    case .focusAddressBar:
+      beginURLEditing()
+    case .find:
+      openFindBar()
+    case .zoomIn:
+      zoomIn(keepingPopover: keepingPopover)
+    case .zoomOut:
+      zoomOut(keepingPopover: keepingPopover)
+    case .resetZoom:
+      resetZoom(keepingPopover: keepingPopover)
+    case .copyCleanURL:
+      copyCleanURL()
+    case .printPage:
+      printActivePage()
+    case .openExternal:
+      openActivePageExternally()
+    case .toggleDownloads:
+      toggleDownloadsPopover()
+    case .toggleConsole:
+      toggleConsoleDrawer()
     }
   }
 
@@ -130,7 +235,14 @@ extension BrowserLayerView {
     return event.keyCode == 53 || event.charactersIgnoringModifiers == "\u{1B}"
   }
 
-  private func isTextEditorInside(_ container: NSView) -> Bool {
+  private func isPlainReturn(_ event: NSEvent) -> Bool {
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    guard modifiers.isEmpty else { return false }
+    return event.keyCode == 36 || event.keyCode == 76
+      || event.charactersIgnoringModifiers == "\r"
+  }
+
+  func isTextEditorInside(_ container: NSView) -> Bool {
     guard let editor = window?.firstResponder as? NSTextView else { return false }
     return editor.isDescendant(of: container)
   }
@@ -138,6 +250,7 @@ extension BrowserLayerView {
   // MARK: - ドラッグリサイズ
 
   func dragDidStart() {
+    session.cancelActiveTabDialogs()
     closePopover()
     endURLEditingKeepingFocus()
     focusBrowser()
