@@ -13,7 +13,7 @@ import XCTest
 extension EditorDiffTests {
   /// PR の feat に a.txt を `text` にするコミットを足し、PR の状態を読み直して、diff が新しい先頭の版を見せ終えるのを待つ
   /// （待つ間、main の 1 周ごとに `observe` を呼ぶ）。
-  private func push(
+  func push(
     _ text: String, _ remote: Remote, _ diff: EditorDiff, observe: () -> Void = {}
   ) throws {
     try repo.write("a.txt", text)
