@@ -163,6 +163,7 @@ extension BrowserSessionTests {
     XCTAssertEqual(directRemoved, false, "隔離状態の removePersistentStore は即座に false で打ち切る")
     XCTAssertEqual(removedIds, [], "隔離状態の removePersistentStore は remover を呼ばない")
     XCTAssertTrue(session.deleteProfile(p1.id, reassigningTo: p0.id))
+    nextTurn()
     XCTAssertEqual(removedIds, [], "非永続モードのプロファイル削除では OS ストア削除を呼ばない")
   }
 
@@ -174,7 +175,7 @@ extension BrowserSessionTests {
     let delegateIsNil: Bool
   }
 
-  /// プロファイル削除は対象 `WKWebView` の全解放・アンマウント完了後に DB 削除し、
+  /// プロファイル削除は DB コミット完了後に対象 `WKWebView` を全解放・アンマウントしてから、
   /// `.persisted` かつ非隔離時のみ OS ストア削除を実行する。削除失敗時はキューに残り次回起動で再試行する。
   func testProfileDeletionReleasesWebViewsBeforeRemovalAndRetriesPendingQueueOnRestart() throws {
     let wsId = UUID()
@@ -246,7 +247,9 @@ extension BrowserSessionTests {
       isolated = false
       XCTAssertTrue(session.deleteProfile(victimId, reassigningTo: survivorId))
       nextTurn()
-      XCTAssertEqual(removerCalls, [victimId])
+      XCTAssertEqual(
+        removerCalls, [victimId],
+        "次ターンで OS ストア削除が起動する（ここが待たずに成り立たなければ否定テスト 4 箇所の検証時点も成り立たない）")
       let obs = try XCTUnwrap(observations.first)
       XCTAssertTrue(obs.mountedIsNil, "OS ストア削除時点で BrowserLayerView のマウント解除済み")
       XCTAssertTrue(obs.runtimesEmpty, "OS ストア削除時点で session.runtimes から解放済み")
@@ -275,6 +278,7 @@ extension BrowserSessionTests {
     XCTAssertTrue(
       isolatedSession.deleteProfile(
         persistentStore.profiles[1].id, reassigningTo: persistentStore.profiles[0].id))
+    nextTurn()
     XCTAssertEqual(isolatedCalls, 0, "隔離モードでは OS 削除を呼ばない")
 
     // 2. .inMemory モード: DB 非接続では OS 削除を呼ばない。
@@ -291,6 +295,7 @@ extension BrowserSessionTests {
     memSession.start(initialWorkspaceId: UUID())
     XCTAssertTrue(
       memSession.deleteProfile(memStore.profiles[1].id, reassigningTo: memStore.profiles[0].id))
+    nextTurn()
     XCTAssertEqual(inMemoryCalls, 0, ".inMemory 結果では OS 削除を呼ばない")
 
     // 3. DB 書込失敗（.failed）: トリガーで DELETE を失敗させ、削除中止かつ OS 削除不実行を確認。
@@ -333,6 +338,7 @@ extension BrowserSessionTests {
     failSession.start(initialWorkspaceId: UUID())
 
     XCTAssertFalse(failSession.deleteProfile(victimId, reassigningTo: survivorId))
+    nextTurn()
     XCTAssertEqual(failedCalls, 0, "DB 書込失敗（.failed）時は OS ストア削除を一切呼ばない")
     XCTAssertNotNil(store.profile(id: victimId), "失敗時はメモリからも削除しない")
   }

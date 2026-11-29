@@ -127,57 +127,66 @@ extension BrowserSessionTests {
     XCTAssertNotNil(store.tab(id: tabFree0.id), "開放中かつ表示中のアクティブ 1 枚は保護される")
     XCTAssertNil(armed, "保護タブ以外に残存 TODAY が無いため開放中は再予約しない")
 
-    // 3. 開放中の selectSpace で離脱側・切替先双方を更新する（閉鎖中非延命テストの対の肯定検証）。
-    let tabFree1Fresh = try XCTUnwrap(
-      session.openTab(in: free1.id, section: .today, activate: false))
-    XCTAssertTrue(store.selectTab(tabFree1Fresh.id).didPersist)
-    XCTAssertTrue(store.selectSpace(.free(free0.id)).didPersist)
-    clock = clock.addingTimeInterval(600)
-    XCTAssertTrue(session.selectSpace(.free(free1.id)))
-    XCTAssertEqual(
-      store.tab(id: tabFree0.id)?.lastActiveAt, clock,
-      "開放中の selectSpace で離脱側を更新（これが待たずに成り立たなければ testClosedSwitchesDoNotExtendTodayTabLastActiveAt も成り立たない）"
-    )
-    XCTAssertEqual(
-      store.tab(id: tabFree1Fresh.id)?.lastActiveAt, clock,
-      "開放中の selectSpace で切替先を更新（testClosedSwitchesDoNotExtendTodayTabLastActiveAt の対）")
-
-    // 4. .local 表示中の workspace 切替と閉鎖直前の更新・保護解除後の壁時計再予約。
-    try assertLocalSwitchAndCloseTimerRearm(
-      LocalSwitchRearmContext(
-        session: session, store: store, wsA: wsA, wsB: wsB, localAId: localA.id,
+    // 3. 開放中の selectSpace・selectTab・.local WS 切替の更新と閉鎖直前更新・壁時計再予約。
+    try assertOpenSwitchesAndCloseTimerRearm(
+      OpenSwitchContext(
+        session: session, wsA: wsA, wsB: wsB, localAId: localA.id, tabFree0Id: tabFree0.id,
         clock: { clock }, advanceClock: { clock = clock.addingTimeInterval($0) },
         armedDate: { armed?.date }))
   }
 
-  private struct LocalSwitchRearmContext {
+  private struct OpenSwitchContext {
     let session: BrowserSession
-    let store: BrowserStore
     let wsA: UUID
     let wsB: UUID
     let localAId: UUID
+    let tabFree0Id: UUID
     let clock: () -> Date
     let advanceClock: (TimeInterval) -> Void
     let armedDate: () -> Date?
   }
 
-  private func assertLocalSwitchAndCloseTimerRearm(_ ctx: LocalSwitchRearmContext) throws {
+  private func assertOpenSwitchesAndCloseTimerRearm(_ ctx: OpenSwitchContext) throws {
+    let store = ctx.session.store
+    let (free0, free1) = (store.freeSpaces[0], store.freeSpaces[1])
+    let tabFree1Fresh = try XCTUnwrap(
+      ctx.session.openTab(in: free1.id, section: .today, activate: false))
+    let tabFree1Second = try XCTUnwrap(
+      ctx.session.openTab(in: free1.id, section: .today, activate: false))
+    XCTAssertTrue(store.selectTab(tabFree1Fresh.id).didPersist)
+    XCTAssertTrue(store.selectSpace(.free(free0.id)).didPersist)
+
+    ctx.advanceClock(600)
+    XCTAssertTrue(ctx.session.selectSpace(.free(free1.id)))
+    let pair = "testClosedSwitchesDoNotExtendTodayTabLastActiveAt の対"
+    XCTAssertEqual(
+      store.tab(id: ctx.tabFree0Id)?.lastActiveAt, ctx.clock(), "selectSpace 離脱側 (\(pair))")
+    XCTAssertEqual(
+      store.tab(id: tabFree1Fresh.id)?.lastActiveAt, ctx.clock(), "selectSpace 切替先 (\(pair))")
+
+    ctx.advanceClock(600)
+    XCTAssertTrue(ctx.session.selectTab(tabFree1Second.id))
+    XCTAssertEqual(
+      store.tab(id: tabFree1Fresh.id)?.lastActiveAt, ctx.clock(), "selectTab 離脱側 (\(pair))")
+    XCTAssertEqual(
+      store.tab(id: tabFree1Second.id)?.lastActiveAt, ctx.clock(), "selectTab 切替先 (\(pair))")
+
     let ttl = BrowserStore.todayTabTTL
     let localATab = try XCTUnwrap(
       ctx.session.openTab(in: ctx.localAId, section: .today, activate: true))
     ctx.session.syncCurrentWorkspace(ctx.wsB)
-    let localB = try XCTUnwrap(ctx.store.localSpace(for: ctx.wsB))
+    let localB = try XCTUnwrap(store.localSpace(for: ctx.wsB))
     let localBTab = try XCTUnwrap(
       ctx.session.openTab(in: localB.id, section: .today, activate: true))
     ctx.advanceClock(600)
     ctx.session.syncCurrentWorkspace(ctx.wsA)
-    XCTAssertEqual(ctx.store.tab(id: localBTab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で離脱側を更新")
-    XCTAssertEqual(ctx.store.tab(id: localATab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で新表示側を更新")
+    XCTAssertEqual(store.tab(id: localBTab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で離脱側を更新")
+    XCTAssertEqual(store.tab(id: localATab.id)?.lastActiveAt, ctx.clock(), "ローカル WS 切替で新表示側を更新")
 
     ctx.advanceClock(1800)
     ctx.session.setBrowserOpen(false)
     let closeTime = ctx.clock()
-    XCTAssertEqual(ctx.store.tab(id: localATab.id)?.lastActiveAt, closeTime, "閉鎖直前に表示中タブを更新")
+    XCTAssertEqual(store.tab(id: localATab.id)?.lastActiveAt, closeTime, "閉鎖直前に表示中タブを更新")
     XCTAssertNotNil(ctx.armedDate(), "閉鎖で保護が外れ壁時計タイマーが再予約される")
     XCTAssertTrue(ctx.session.sweepExpiredTodayTabs().isEmpty, "閉鎖直後は消えない")
 

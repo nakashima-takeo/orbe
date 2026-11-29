@@ -110,33 +110,48 @@ extension BrowserSessionTests {
 
     var isolated = false
     var pendingCallbacks: [(id: UUID, done: (Bool) -> Void)] = []
-    var scheduled: [@MainActor () -> Void] = []
+    var scheduled: [ScheduledRemoval] = []
+    var cursor = 0
+    func runActiveScheduled() {
+      while cursor < scheduled.count {
+        let entry = scheduled[cursor]
+        cursor += 1
+        if !entry.cancelled { entry.work() }
+      }
+    }
     let registry = BrowserDataStoreRegistry(
       isIsolated: { isolated },
       remover: { id, done in pendingCallbacks.append((id, done)) })
     let session = BrowserSession(
       store: store, dataStores: registry,
-      scheduleStoreRemoval: { _, work in
-        scheduled.append(work)
-        return {}
+      scheduleStoreRemoval: { delay, work in
+        let idx = scheduled.count
+        scheduled.append(ScheduledRemoval(delay: delay, work: work))
+        return { scheduled[idx].cancelled = true }
       })
     session.start(initialWorkspaceId: UUID())
 
-    // 1. p1 削除開始（非同期保留中）に p2 削除＋手動 drain を重ねても同時実行は 1 件のまま。
+    // 1. p1 削除開始（非同期保留中）に p2 削除の予約ワークと手動 drain を消化しても直列化され、
+    //    p1 完了時点で初めて処理中追加分 p2 の再ドレインが新規予約される。
     XCTAssertTrue(session.deleteProfile(p1.id, reassigningTo: survivor.id))
-    scheduled.removeFirst()()
+    runActiveScheduled()
     XCTAssertEqual(pendingCallbacks.map(\.id), [p1.id])
 
     XCTAssertTrue(session.deleteProfile(p2.id, reassigningTo: survivor.id))
+    runActiveScheduled()
     session.drainPendingStoreRemovals()
-    XCTAssertEqual(pendingCallbacks.count, 1, "実行中は重複起動せず直列化する")
+    XCTAssertEqual(pendingCallbacks.count, 1, "実行中は予約ワーク消化・手動 drain とも直列化する")
+    XCTAssertTrue(scheduled[cursor...].allSatisfy(\.cancelled), "前提: 完了前に未消化の有効予約は残っていない")
 
-    // p1 完了で処理中追加分 p2 の再ドレインが予約され、実行すると p2 が消化される。
     pendingCallbacks.removeFirst().done(true)
-    XCTAssertFalse(scheduled.isEmpty, "処理中追加分があれば次パスを再予約する")
-    while !scheduled.isEmpty { scheduled.removeFirst()() }
+    XCTAssertEqual(
+      scheduled[cursor...].filter { !$0.cancelled }.count, 1,
+      "処理中追加分があれば p1 完了後に次パスを再予約する")
+    runActiveScheduled()
     XCTAssertEqual(pendingCallbacks.map(\.id), [p2.id], "処理中追加分 p2 を再ドレインする")
-    pendingCallbacks.removeFirst().done(true)
+    let p2Callback = try XCTUnwrap(pendingCallbacks.first)
+    pendingCallbacks.removeFirst()
+    p2Callback.done(true)
     XCTAssertTrue(store.pendingStoreRemovals.isEmpty)
 
     // 2. 2 件連続キューの 1 件目処理途中で隔離へ転落すると、2 件目の remover を呼ばず中断する。
@@ -197,9 +212,19 @@ extension BrowserSessionTests {
       "document.cookie = 'secret=1; path=/'; localStorage.setItem('secret', '1'); 'ok'",
       in: oldViewA)
 
-    // doomed を work へ付け替え削除 → 両スペースの旧ランタイム破棄・tabA 再 materialize・履歴消去。
+    // doomed を work へ付け替え削除 → 単回表示同期で両スペースの旧ランタイム破棄・tabA 再 materialize・履歴消去。
+    let originalDisplayChange = session.onActiveDisplayChange
+    var displayProfilesDuringDelete: [UUID?] = []
+    session.onActiveDisplayChange = { runtime in
+      displayProfilesDuringDelete.append(runtime?.profileId)
+      originalDisplayChange?(runtime)
+    }
     let beforeDelete = finishes
     XCTAssertTrue(session.deleteProfile(doomed.id, reassigningTo: work.id))
+    session.onActiveDisplayChange = originalDisplayChange
+    XCTAssertEqual(
+      displayProfilesDuringDelete, [work.id],
+      "URL 付きアクティブタブのプロファイル削除は nil 経由の 2 重通知にせず新プロファイルで 1 回のみ表示同期する")
     XCTAssertTrue(oldRuntimeA.isInvalidated, "アクティブスペースの旧ランタイムを破棄")
     XCTAssertTrue(oldRuntimeB.isInvalidated, "非アクティブ 2 つ目スペースの旧ランタイムも一括破棄")
     XCTAssertNil(session.runtimes[tabB.id], "非アクティブスペースは遅延 materialize のまま")
@@ -283,6 +308,8 @@ extension BrowserSessionTests {
       BEGIN SELECT RAISE(ABORT, 'blocked-update'); END;
       CREATE TRIGGER block_space_delete BEFORE DELETE ON spaces
       BEGIN SELECT RAISE(ABORT, 'blocked-delete'); END;
+      CREATE TRIGGER block_profile_delete BEFORE DELETE ON profiles
+      BEGIN SELECT RAISE(ABORT, 'blocked-profile-delete'); END;
       """)
     let loaded = try BrowserDatabase.loadOrSeed(rawDB, language: .ja, now: Self.baseTime)
     let store = BrowserStore(
@@ -298,6 +325,17 @@ extension BrowserSessionTests {
     let runtime = try XCTUnwrap(browser.mountedRuntime)
     let localSpace = try XCTUnwrap(store.localSpace(for: wsId))
     let otherProfile = try XCTUnwrap(store.profiles.first { $0.id != localSpace.profileId })
+    let victimProfileId = localSpace.profileId
+    let cachedStoreBefore = session.dataStores.store(for: victimProfileId)
+
+    XCTAssertFalse(session.deleteProfile(victimProfileId, reassigningTo: otherProfile.id))
+    XCTAssertFalse(runtime.isInvalidated, "deleteProfile の DB 失敗時に既存ランタイムを破棄しない")
+    XCTAssertTrue(session.runtimes[runtime.tabId] === runtime)
+    XCTAssertTrue(browser.mountedRuntime === runtime)
+    XCTAssertTrue(
+      session.dataStores.store(for: victimProfileId) === cachedStoreBefore,
+      "deleteProfile の DB 失敗時にデータストアキャッシュを破棄しない")
+    XCTAssertNotNil(store.profile(id: victimProfileId))
 
     XCTAssertFalse(session.setSpaceProfile(localSpace.id, profileId: otherProfile.id))
     XCTAssertFalse(runtime.isInvalidated, "setSpaceProfile の DB 失敗時にランタイムを破棄しない")
