@@ -190,7 +190,6 @@ struct ThemeFonts {
   let editorPrOverviewLines = Font(Theme.Typography.editorPrOverviewLines as CTFont)
   let editorPrOverviewTitle = Font(Theme.Typography.editorPrOverviewTitle as CTFont)
   let editorPrAvatar = Font(Theme.Typography.editorPrAvatar as CTFont)
-  let editorPrOverviewDescription = Font(Theme.Typography.editorPrOverviewDescription as CTFont)
 }
 
 extension NSFont {

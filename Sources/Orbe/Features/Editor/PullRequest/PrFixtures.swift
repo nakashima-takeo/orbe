@@ -224,8 +224,7 @@
       return GitHubPullRequestContent(
         nodeID: "PR_131", number: 131, title: "StateHooks: emit(coalesce:) で renderer への通知を統一",
         url: "https://github.com/orbe/orbe/pull/131", isDraft: false, state: .open,
-        body: "renderer への通知経路を applyEmit から StateHooks.emit(_:coalesce:) に統一する。"
-          + "連続する AgentEvent は EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。",
+        body: description,
         author: "claude", baseRefName: "main", headRefName: branch, baseCommit: base,
         headCommit: headCommit(answer, dir: dir), commitCount: commits.count,
         commits: commits.map {
@@ -236,6 +235,39 @@
         files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) },
         additions: lines.additions, deletions: lines.deletions)
     }
+
+    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ、長い
+    /// 説明）。
+    private static let description = """
+      ## 概要
+
+      renderer への通知経路を `applyEmit` から `StateHooks.emit(_:coalesce:)` に統一する。連続する **AgentEvent** は \
+      EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。詳しくは [設計メモ](https://github.com/orbe/orbe/issues/120) を参照。
+
+      ## 変更点
+
+      - `StateHooks.emit` に `coalesce` を足す
+      - `EmitBuffer` に tail merge を足す
+        1. 同じ種類の知らせは最後の 1 つに畳む
+        2. 種類が違えば順序を保ったまま積む
+      - ~~applyEmit~~ は消す
+
+      > 描画は最新の状態だけを見せればよい。畳んだ数は、描画の負荷の目安として記録に残す。
+
+      ```swift
+      func emit(_ event: AgentEvent, coalesce: Bool = true) {
+        if coalesce, let last = buffer.tail, last.merges(event) {
+          buffer.replaceTail(with: last.merged(event))
+        } else {
+          buffer.append(event)
+        }
+      }
+      ```
+
+      | 種類 | 畳む |
+      |---|---|
+      | progress | する |
+      """
 
     /// main に 1 件、`branch` に 3 件。main のコミットを返す。
     private static func makeRepository(_ dir: URL) throws -> String {

@@ -72,7 +72,7 @@ private struct PrOverviewContent: View {
 }
 
 /// 概要のページ（デザインの見本の `.ov`。余白 20 24 16 22・最大幅 940・左寄せ）: 頭の行・題・ブランチの行、開いていれば
-/// 説明の全文。
+/// 説明の全文（コメントの本文と同じ Markdown の描き方）。
 private struct PrOverviewPage: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
@@ -96,16 +96,7 @@ private struct PrOverviewPage: View {
         PrOverviewBranches(panel: panel, content: content)
           .padding(.top, 10)
         if panel.isDescriptionOpen, !content.body.isEmpty {
-          Text(content.body)
-            .font(Font.theme.editorPrOverviewDescription)
-            .lineSpacing(
-              Theme.Typography.editorPrOverviewDescription.extraLeading(
-                lineHeight: Theme.Typography.editorPrOverviewDescriptionLineHeight)
-            )
-            .foregroundStyle(Color.theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .padding(.top, 12)
+          PrMarkdownView(source: content.body).padding(.top, 12)
         }
       }
       .padding(.top, Theme.Layout.editorPrOverviewTop)

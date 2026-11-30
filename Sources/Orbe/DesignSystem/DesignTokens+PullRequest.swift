@@ -13,7 +13,7 @@ extension Theme.Typography {
   static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrProgress = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// PR の概要。頭の行とブランチの行（mono 11.5）・状態の札（mono 11 semibold）・追加と削除の行数（mono 11）・題（sans 24
-  /// semibold。行の高さ 1.25・字間 −.015em）・頭文字の丸（sans 9 semibold）・説明の本文（sans 12.5。行の高さ 1.6）。
+  /// semibold。行の高さ 1.25・字間 −.015em）・頭文字の丸（sans 9 semibold）。説明の本文はコメントの本文と同じ字を使う。
   static let editorPrOverviewMeta = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let editorPrOverviewPill = NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
   static let editorPrOverviewLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -21,8 +21,6 @@ extension Theme.Typography {
   static let editorPrOverviewTitleLineHeight: CGFloat = 1.25
   static let editorPrOverviewTitleTracking: CGFloat = -0.36
   static let editorPrAvatar = NSFont.systemFont(ofSize: 9, weight: .semibold)
-  static let editorPrOverviewDescription = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-  static let editorPrOverviewDescriptionLineHeight: CGFloat = 1.6
 }
 
 extension Theme.Layout {
