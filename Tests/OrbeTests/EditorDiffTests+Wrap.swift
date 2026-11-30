@@ -8,7 +8,9 @@ import XCTest
 
 /// diff の折り返し——インラインは、追加の行・文脈の行・削除行のどれも本文の区画の幅で折り返す。並列は、左右の面が
 /// それぞれの幅で折り返し、対の行の高さが揃う。面を作り直しても、折り返した行の途中の段を読んでいた位置が上端に残る。
-/// 壊れると、長い行の diff で右が隠れる・並列の左右の行がずれる・index が変わるたびに読んでいた段から行の頭へ跳ぶ。
+/// 次のファイルの diff へ移っても、見せなくなる文書の面には触れない。壊れると、長い行の diff で右が隠れる・並列の左右の
+/// 行がずれる・index が変わるたびに読んでいた段から行の頭へ跳ぶ・変更ファイルの一覧で次のファイルへ移るたびに、前の
+/// ファイルの面が全部の行を折り返し直して待たされる。
 extension EditorDiffTests {
   /// 語が並ぶ長い行 `count` 行（行ごとに中身を変える）。
   private func longLines(_ count: Int) -> [String] {
@@ -19,7 +21,7 @@ extension EditorDiffTests {
 
   /// インラインは、文書の行と削除行の両方が折り返し、横の範囲を持たない。並列に替えると、左右の面がそれぞれの幅で
   /// 折り返し、対の行の上端が左右で揃い、片側にしか無い行の反対側の詰め物は、その行と同じ高さになる。
-  func testAnInlineDiffWrapsBothTheBodyAndTheRemovedLines() throws {
+  func testADiffWrapsInlineAndAlignsThePairsSideBySide() throws {
     let lines = longLines(6)
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -60,6 +62,9 @@ extension EditorDiffTests {
 
   /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面には触れない（見え方を戻すと、見えない面が全部の
   /// 行を折り返し直す）。その文書を Files で見せたときに、コードの見え方になる。
+  ///
+  /// 「触れない」は、外す側が見え方を載せ直すとこのテストが落ちることを確かめて入れた。依っている前提は、次の diff を見せる呼び出しの
+  /// 中で面の取引が確定すること（直後に確かめる）。面の取引を確定する経路を変えたときは、確かめ直す。
   func testMovingToAnotherDiffLeavesTheHiddenDocumentsSurfaceAlone() throws {
     for name in ["a.txt", "b.txt"] {
       try repo.write(name, longLines(6).joined(separator: "\n") + "\n")
