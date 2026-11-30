@@ -283,10 +283,10 @@ final class EditorDiffTests: OrbeTestCase {
 
     resize(window, width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil && diffSurfaceCount(pane) == 2 }, "並列の 2 面")
-    weak var closed: MetalTextSurface?
+    var held: MetalTextSurface? = try engine(diff.oldSurface)
+    weak var closed = held
     try {
-      let left = try engine(diff.oldSurface)
-      closed = left
+      let left = try XCTUnwrap(held)
       XCTAssertTrue(left.partner === right, "スクロールを共にする")
       XCTAssertEqual(right.presentation, DiffStyle.side)
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)
@@ -297,8 +297,11 @@ final class EditorDiffTests: OrbeTestCase {
     }()
 
     resize(window, width: Self.sideWidth - 1)
-    pumpMain(until: { diff.oldSurface == nil && closed == nil }, "古い側の面は閉じる")
+    pumpMain(until: { diff.oldSurface == nil }, "古い側の面を手放す")
+    XCTAssertNil(held?.partner, "手放す面は、閉じて共有を外す")
     XCTAssertNil(right.partner, "共有が外れる")
+    held = nil
+    pumpMain(until: { closed == nil }, "古い側の面は閉じる")
     XCTAssertEqual(right.presentation, DiffStyle.inline)
     right.flush()
     XCTAssertEqual(right.viewport.top, first)
