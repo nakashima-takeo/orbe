@@ -77,6 +77,25 @@ extension BrowserStoreTests {
     XCTAssertEqual(reopened.externalHandoffHosts, ["::1"])
   }
 
+  /// 非永続フォールバック中（DB 非接続）の自動転送ホスト登録・noop・解除と、不正ホスト解除拒否を守る。
+  func testExternalHandoffHostInMemoryModeAndInvalidDisable() {
+    let store = BrowserStore.inMemory(language: .ja)
+    XCTAssertEqual(
+      store.setExternalHandoffHost("  Example.COM. ", enabled: true, now: Self.baseTime),
+      .inMemory(true))
+    XCTAssertEqual(
+      store.setExternalHandoffHost("example.com", enabled: true, now: Self.baseTime),
+      .inMemory(true))
+    XCTAssertTrue(store.isExternalHandoffHost("example.com"))
+    XCTAssertEqual(
+      store.setExternalHandoffHost("example.com", enabled: false, now: Self.baseTime),
+      .inMemory(false))
+    XCTAssertFalse(store.isExternalHandoffHost("example.com"))
+    XCTAssertEqual(store.setExternalHandoffHost("   ", enabled: false, now: Self.baseTime), .failed)
+    XCTAssertEqual(
+      store.setExternalHandoffHost("example.com:8080", enabled: false, now: Self.baseTime), .failed)
+  }
+
   /// 版 2 スキーマ（`site_zooms` あり・`external_handoff_hosts` 不在・`user_version = 2`）を
   /// 退避せず無損失で版 3 へ移行し、既存データと新テーブルの読み書きが成り立つ。
   func testVersion2DatabaseMigratesLosslesslyToVersion3() throws {
@@ -164,6 +183,9 @@ extension BrowserStoreTests {
         "INSERT INTO external_handoff_hosts (host, created_at) VALUES ('example.com.', 1)", [])
     }
     for (name, badHost) in [
+      ("noncanonical-handoff-leading-dot", ".example.com"),
+      ("noncanonical-handoff-ipv6-brackets", "[::1]"),
+      ("invalid-handoff-tab", "\t"),
       ("invalid-handoff-port", "example.com:8080"),
       ("invalid-handoff-ipv6-port", "[::1]:8080"),
       ("invalid-handoff-nested-brackets", "[[::1]]"),
