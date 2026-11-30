@@ -23,15 +23,17 @@ extension SurfaceView {
 
   private func mousePos(_ point: NSPoint, flags: NSEvent.ModifierFlags, linkAware: Bool) {
     guard let surface = surfacePtr else { return }
-    let mods = linkAware ? ghosttyLinkAwareMods(flags) : ghosttyMods(flags)
-    if linkAware, lastSentMouseMods != mods, !ghostty_surface_mouse_captured(surface) {
+    let captured = ghostty_surface_mouse_captured(surface)
+    let useLinkAware = linkAware && !captured
+    let mods = useLinkAware ? ghosttyLinkAwareMods(flags) : ghosttyMods(flags)
+    if useLinkAware, lastSentMouseMods != mods {
       // libghostty は同一セル静止中の修飾変化で `link_point` キャッシュをスキップするため、
       // 非マウスキャプチャ時のみ負座標でキャッシュを無効化してから実座標を再送する。
       ghostty_surface_mouse_pos(surface, -1, -1, mods)
     }
     // ghostty は top-left 原点を期待。NSView は bottom-left なので y を反転。
     ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mods)
-    lastSentMouseMods = mods
+    lastSentMouseMods = captured ? nil : mods
   }
 
   override func mouseMoved(with event: NSEvent) { mousePos(event, linkAware: true) }
@@ -39,7 +41,9 @@ extension SurfaceView {
 
   override func flagsChanged(with event: NSEvent) {
     super.flagsChanged(with: event)
-    guard !hasMarkedText(), let window else { return }
+    guard !hasMarkedText(), let window, let surface = surfacePtr,
+      !ghostty_surface_mouse_captured(surface)
+    else { return }
     let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
     guard bounds.contains(point) else { return }
     mousePos(point, flags: event.modifierFlags, linkAware: true)
@@ -77,17 +81,22 @@ extension SurfaceView {
     window?.makeFirstResponder(self)
     mousePos(event, linkAware: true)
     guard let surface = surfacePtr else { return }
-    _ = ghostty_surface_mouse_button(
-      surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, ghosttyLinkAwareMods(event.modifierFlags))
+    let captured = ghostty_surface_mouse_captured(surface)
+    let mods =
+      captured ? ghosttyMods(event.modifierFlags) : ghosttyLinkAwareMods(event.modifierFlags)
+    _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
   }
 
   override func mouseUp(with event: NSEvent) {
     mousePos(event, linkAware: true)
     guard let surface = surfacePtr else { return }
-    isHandlingForceExternalClick = Self.isForceExternalLinkModifiers(event.modifierFlags)
+    let captured = ghostty_surface_mouse_captured(surface)
+    let mods =
+      captured ? ghosttyMods(event.modifierFlags) : ghosttyLinkAwareMods(event.modifierFlags)
+    isHandlingForceExternalClick =
+      !captured && Self.isForceExternalLinkModifiers(event.modifierFlags)
     defer { isHandlingForceExternalClick = false }
-    _ = ghostty_surface_mouse_button(
-      surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, ghosttyLinkAwareMods(event.modifierFlags))
+    _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
   }
 
   // 右・その他ボタンも surface へ橋渡しする。マウスレポート有効な TUI（tmux/vim/htop）で

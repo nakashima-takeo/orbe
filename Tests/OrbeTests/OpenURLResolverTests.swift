@@ -100,4 +100,87 @@ final class OpenURLResolverTests: OrbeTestCase {
       view.ghosttyMods([.command, .option, .shift]),
       "他修飾が混ざる場合は変換しない")
   }
+
+  /// 端末アプリがマウスキャプチャ中は `⌘⌥` の `.option` を削らず生の修飾を渡し、
+  /// 静止 `flagsChanged` によるマウス位置送信を抑止し、`lastSentMouseMods` を `nil` に保つ。
+  func testSurfaceViewMouseCapturePreservesModifiersAndSuppressesStaticFlagsChanged() throws {
+    let window = OrbeWindowFake()
+    let dump = try dump(.mouseReport, window: window)
+    window.isKey = true
+    window.layoutIfNeeded()
+
+    let surface = dump.tab.surface
+    let ptr = try XCTUnwrap(surface.surfacePtr)
+    XCTAssertTrue(ghostty_surface_mouse_captured(ptr), "前提: 端末アプリがマウスをキャプチャ中")
+
+    let localCenter = NSPoint(x: surface.bounds.midX, y: surface.bounds.midY)
+    let winCenter = surface.convert(localCenter, to: nil)
+    window.pointer = winCenter
+    XCTAssertTrue(window.makeFirstResponder(surface))
+
+    // 1. キャプチャ中の flagsChanged はマウス位置を送らない（直後のキー 'a' が割り込み無しで届く）。
+    surface.lastSentMouseMods = GHOSTTY_MODS_SUPER
+    let flagsEvent = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .flagsChanged, location: .zero, modifierFlags: [.command, .option],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58))
+    surface.flagsChanged(with: flagsEvent)
+    PhysicalKey.a.type(into: surface)
+    XCTAssertEqual(
+      dump.next(), TtyDumpTab.hex("a"), "マウスキャプチャ中の flagsChanged はマウスレポートを送らない")
+
+    // 2. mouseMoved に ⌘⌥ を渡すと .option（SGR Meta ビット = 8）が削られず届き、lastSentMouseMods が nil になる。
+    let moveEvent = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .mouseMoved, location: winCenter, modifierFlags: [.command, .option],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 1, clickCount: 0, pressure: 0))
+    surface.mouseMoved(with: moveEvent)
+    XCTAssertNil(surface.lastSentMouseMods, "キャプチャ中は lastSentMouseMods を nil にして解除後再評価させる")
+    let moveCode = try parseSGRMouseCode(fromHex: try XCTUnwrap(dump.next()))
+    XCTAssertEqual(moveCode.suffix, "M")
+    XCTAssertNotEqual(moveCode.button & 8, 0, "mouseMoved で .option（Meta ビット）が削られない")
+
+    // 3. mouseDown / mouseUp に ⌘⌥ を渡しても .option がそのまま届き、isHandlingForceExternalClick も立たない。
+    let downEvent = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: winCenter, modifierFlags: [.command, .option],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 2, clickCount: 1, pressure: 1))
+    surface.mouseDown(with: downEvent)
+    let downCode = try parseSGRMouseCode(fromHex: try XCTUnwrap(dump.next()))
+    XCTAssertEqual(downCode.suffix, "M")
+    XCTAssertEqual(downCode.button & 3, 0, "左ボタン press")
+    XCTAssertNotEqual(downCode.button & 8, 0, "mouseDown で .option（Meta ビット）が削られない")
+
+    let upEvent = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseUp, location: winCenter, modifierFlags: [.command, .option],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 3, clickCount: 1, pressure: 0))
+    surface.mouseUp(with: upEvent)
+    XCTAssertFalse(surface.isHandlingForceExternalClick)
+    XCTAssertNil(surface.lastSentMouseMods)
+    let upCode = try parseSGRMouseCode(fromHex: try XCTUnwrap(dump.next()))
+    XCTAssertEqual(upCode.suffix, "m")
+    XCTAssertEqual(upCode.button & 3, 0, "左ボタン release")
+    XCTAssertNotEqual(upCode.button & 8, 0, "mouseUp で .option（Meta ビット）が削られない")
+  }
+
+  private func parseSGRMouseCode(fromHex hex: String) throws -> (button: Int, suffix: Character) {
+    var bytes: [UInt8] = []
+    var idx = hex.startIndex
+    while idx < hex.endIndex {
+      let next = hex.index(idx, offsetBy: 2)
+      bytes.append(try XCTUnwrap(UInt8(hex[idx..<next], radix: 16)))
+      idx = next
+    }
+    let decoded = try XCTUnwrap(String(bytes: bytes, encoding: .utf8))
+    XCTAssertTrue(decoded.hasPrefix("\u{1b}[<"), "SGR マウスシーケンスであること: \(decoded)")
+    let body = decoded.dropFirst(3)
+    let suffix = try XCTUnwrap(body.last)
+    let buttonText = try XCTUnwrap(body.dropLast().split(separator: ";").first)
+    return (try XCTUnwrap(Int(buttonText)), suffix)
+  }
 }
