@@ -196,8 +196,8 @@ struct PrLineCounts: View {
 
 /// ブランチの行（`.ovb`。間 8・mono 11.5・muted）: 先頭のブランチの札 → ベースのブランチの札・手元とのずれ（数え終わって
 /// いれば）・区切り・「説明を表示」（説明が空なら出さない）。ずれの文は省かない。幅に収まらなければ、先にブランチの名前の
-/// 中ほどを省き、名前を読める最小の幅（`TruncatingSlot` と同じく先頭 1 文字＋…）まで縮めても入らなければ、ずれを次の行へ
-/// 送る（次の行のずれの文は折り返す）。
+/// 中ほどを省き、名前を読める下限（上のバーの札と同じ字数）まで縮めても入らなければ、ずれを次の行へ送る（次の行のずれの
+/// 文は折り返す）。
 private struct PrOverviewBranches: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
@@ -207,13 +207,13 @@ private struct PrOverviewBranches: View {
     let drift = panel.pullRequest.drift
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 8) {
-        branches(shrinkable: true)
+        branches
         if let drift { PrDriftNote(drift: drift).fixedSize().padding(.leading, 6) }
         descriptionToggle
       }
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 8) {
-          branches(shrinkable: false)
+          branches
           descriptionToggle
         }
         if let drift {
@@ -226,14 +226,13 @@ private struct PrOverviewBranches: View {
     .lineLimit(1)
   }
 
-  /// 先頭のブランチの札 → ベースのブランチの札。`shrinkable` なら、札の理想の幅を名前を読める最小の幅にする（1 行に入るかを
-  /// 名前を縮めた幅で決める）。
-  @ViewBuilder private func branches(shrinkable: Bool) -> some View {
-    PrBranchChip(name: content.headRefName, glyph: EditorGlyphs.prBranch, shrinkable: shrinkable)
+  /// 先頭のブランチの札 → ベースのブランチの札。
+  @ViewBuilder private var branches: some View {
+    PrBranchChip(name: content.headRefName, glyph: EditorGlyphs.prBranch)
     EditorGlyphView(
       glyph: EditorGlyphs.arrowRight, size: Theme.Layout.editorPrOverviewGlyph,
       color: Color.theme.textMuted)
-    PrBranchChip(name: content.baseRefName, glyph: nil, shrinkable: shrinkable)
+    PrBranchChip(name: content.baseRefName, glyph: nil)
   }
 
   @ViewBuilder private var descriptionToggle: some View {
@@ -249,11 +248,10 @@ private struct PrOverviewBranches: View {
 }
 
 /// ブランチの札（`.bch`。高さ 22・左右 8・角丸 6・地 ink .07・字 primary・印 12 muted と間 5）。名前は、幅に収まらなければ
-/// 中ほどを省く。`shrinkable` なら、名前の理想の幅は、名前を読める最小の幅（先頭 1 文字＋…）。
+/// 中ほどを省き、上のバーの札と同じ読める下限より縮めない。
 private struct PrBranchChip: View {
   let name: String
   let glyph: EditorGlyphs.Glyph?
-  let shrinkable: Bool
   @Environment(\.colorScheme) private var scheme
 
   private static let groundAlpha = 0.07
@@ -264,10 +262,9 @@ private struct PrBranchChip: View {
         EditorGlyphView(
           glyph: glyph, size: Theme.Layout.editorPrOverviewGlyph, color: Color.theme.textMuted)
       }
-      Text(name)
-        .foregroundStyle(Color.theme.textPrimary)
-        .truncationMode(.middle)
-        .frame(idealWidth: shrinkable ? readableWidth : nil)
+      EditorReadableName(name, prefixLength: Theme.Layout.editorBarChipReadablePrefix) {
+        Text($0).foregroundStyle(Color.theme.textPrimary)
+      }
     }
     .padding(.horizontal, Theme.Layout.editorPrBranchChipPadX)
     .frame(height: Theme.Layout.editorPrBranchChip)
@@ -275,13 +272,6 @@ private struct PrBranchChip: View {
       RoundedRectangle(cornerRadius: Theme.Layout.editorPrBranchChipRadius)
         .fill(EditorInk(scheme).fill(Self.groundAlpha))
     )
-  }
-
-  private var readableWidth: CGFloat {
-    ceil(
-      (String(name.prefix(1)) + "…" as NSString).size(withAttributes: [
-        .font: Theme.Typography.editorPrOverviewMeta
-      ]).width)
   }
 }
 
