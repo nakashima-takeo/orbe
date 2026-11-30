@@ -7,9 +7,10 @@ import XCTest
 /// 行の折り返しの時間の計測（main の CPU 時間）。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンで変わる）。release で
 /// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
 /// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
-/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限の前後の並列の diff で幅を変えた
-/// 1 回の、同じ 2 面をスクロールを共にせずに変えた 1 回との差が 1ms 以下（対を揃える分）、字ごとの字体と幅の表が
-/// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
+/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限のすぐ下の並列の diff で幅を変えた
+/// 1 回の main の仕事が 16ms 以下（どの行も折れる ASCII を除く）、かつ同じ 2 面をスクロールを共にせずに変えた 1 回との差が
+/// 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が空のときに、字の種類が 1,000 前後の
+/// 日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -176,9 +177,11 @@ final class LineWrapPerfTests: EngineTestCase {
   /// 仕事——スクロールを共にする 2 面の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
   /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
   /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
-  /// 揃える計算の最悪。どの行も折れる ASCII は、折り返しそのものが重く、面 1 枚でも 16ms を超える）。構成は製品の並列と
-  /// 同じ。関門は、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに変えた 1 回
-  /// との差が 1ms 以下。
+  /// 揃える計算の最悪）。構成は製品の並列と同じ。関門は場面で分かれる。すぐ下では、2 面とも折り返し、幅を変えた 1 回が
+  /// 16ms 以下（どの行も折れる ASCII は、折り返しそのものが重く、この場面で 16ms を超えたので外す）であり、スクロールを
+  /// 共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに変えた 1 回との差——が 1ms 以下。
+  /// すぐ上では、2 面とも折り返さない（対を揃える仕事が無い。折り返さない面の幅を変える手間は、
+  /// `testResizingDocumentsAroundTheLimit` の上限のすぐ上の文書が守る）。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let sources = [
@@ -215,14 +218,23 @@ final class LineWrapPerfTests: EngineTestCase {
 
   /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に、1 つの取引で変えた
   /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。比べる相手は、同じ本文と並びの
-  /// 2 面を、スクロールを共にせずに、同じように変えた 1 回。`over` は左右の合計が上限を超える大きさか。
+  /// 2 面を、スクロールを共にせずに、同じように変えた 1 回。`over`（左右の合計が上限を超える大きさ）なら、2 面が折り返さない
+  /// ことだけを確かめ、測らない。
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
     let (left, right) = try sideSurfaces(diff, shared: true)
-    let alone = try sideSurfaces(diff, shared: false)
     let total = left.document.text.utf8Length + right.document.text.utf8Length
     XCTAssertEqual(total > Self.wrapLimit, over, "前提: \(label): 左右の合計と上限")
+    for opened in [left, right] {
+      XCTAssertEqual(
+        opened.surface.rows.wrapping != nil, !over, "\(label) \(total) バイト: 合計が上限以下の 2 面だけ折り返す")
+    }
+    guard !over else { return }
+    let alone = try sideSurfaces(diff, shared: false)
+    for opened in [alone.left, alone.right] {
+      XCTAssertNotNil(opened.surface.rows.wrapping, "前提: \(label): スクロールを共にしない 2 面も折り返す")
+    }
     if label == "one-and-two-segments" {
       for (opened, expected) in [(left, 1), (right, 2)] {
         let text = opened.document.text
@@ -246,6 +258,10 @@ final class LineWrapPerfTests: EngineTestCase {
       String(format: "%.2f", median(together)), "max",
       String(format: "%.2f", together.dropFirst().max() ?? 0), "unshared p50",
       String(format: "%.2f", median(separate)), "extra p50", String(format: "%.2f", extra))
+    if label != "one-and-two-segments" {
+      XCTAssertLessThanOrEqual(
+        median(together), 16, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事")
+    }
     XCTAssertLessThanOrEqual(
       extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、スクロールを共にしない 2 面との差")
   }
