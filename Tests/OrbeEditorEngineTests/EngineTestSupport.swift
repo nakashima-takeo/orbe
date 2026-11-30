@@ -14,7 +14,8 @@ class EngineTestCase: XCTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
   }
 
-  /// 見本の見え方の、折り返す字の量の上限（Orbe の既定と同じ値）。
+  /// 見本の見え方の、折り返す字の量の上限。Orbe の既定（`EditorStyle.wrapLimit`）と同じ値で、上限の前後の大きさの関門
+  /// （`LineWrapPerfTests`）が、製品の上限を確かめる。
   static let wrapLimit = 2_400_000
 
   /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。`wrapLimit` は折り返す字の量の上限。

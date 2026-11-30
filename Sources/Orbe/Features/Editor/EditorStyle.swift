@@ -11,6 +11,7 @@ enum EditorStyle {
   /// 和文・ASCII の本文で 1 コマ（16ms）に収まる大きさ（書式文字が字の 3 つに 1 つを占める本文は、上限のすぐ下で 2 コマ
   /// （33ms）まで）。字の数でなくバイト数で数えるのは、折り返しの字 1 つあたりの手間が和文の字で重く、バイト数の方が字の
   /// 数より手間に近い物差しだから（手間は揃わない——同じバイト数で、和文の Markdown は ASCII の Swift の約 1.8 倍かかる）。
+  /// この大きさを確かめる関門（`LineWrapPerfTests`）は、同じ値を `EngineTestCase.wrapLimit` に持つ。変えるときは両方を変える。
   static let wrapLimit = 2_400_000
 
   static func make() -> TextSurfaceStyle {
