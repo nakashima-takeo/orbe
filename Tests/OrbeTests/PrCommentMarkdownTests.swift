@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// コメントの本文の Markdown を絵の段へ変換する。壊れると、インラインコードの地や太字が付かない・リンクが押せない・箇条書きや
-/// 引用の字下げが崩れる・描かない記法（表・HTML）の字が欠ける・提案が記号つきの字のまま出る・書いた字が別の字に化ける・深い入れ子の本文
+/// 引用の字下げが崩れる・描かない記法（表・HTML）の字が欠ける・GitHub で見えない HTML のコメントが出る・提案が記号つきの字のまま出る・書いた字が別の字に化ける・深い入れ子の本文
 /// 1 つでアプリが落ちる・本文のリンクから手元のアプリやファイルが開く。
 @MainActor
 final class PrCommentMarkdownTests: OrbeTestCase {
@@ -62,6 +62,19 @@ final class PrCommentMarkdownTests: OrbeTestCase {
     XCTAssertEqual(
       PrCommentMarkdown.blocks("画像 ![図](https://example.com/a.png) の後").map(\.text.string),
       ["画像 ![図](https://example.com/a.png) の後"])
+  }
+
+  /// HTML のコメントは出さない（GitHub でも見えない）——コメントだけの段は段ごと、段の中のコメントだけの行は行ごと、文の
+  /// 中のコメントはその字だけを除く。閉じていないコメントは本文の末尾まで。ほかの HTML は書かれた字のまま。
+  func testHTMLCommentsAreLeftOut() {
+    XCTAssertEqual(
+      PrCommentMarkdown.blocks("## 概要\n<!-- 変更の説明 -->\n\n本文\n\n<!--\n複数行\n-->").map(\.text.string),
+      ["概要", "本文"])
+    XCTAssertEqual(
+      PrCommentMarkdown.blocks("<details>\n<!-- 隠す -->\n<summary>要約</summary>").map(\.text.string),
+      ["<details>\n<summary>要約</summary>"])
+    XCTAssertEqual(PrCommentMarkdown.blocks("前 <!-- 注 --> 後").map(\.text.string), ["前  後"])
+    XCTAssertEqual(PrCommentMarkdown.blocks("前\n\n<!-- 閉じない\n\n後").map(\.text.string), ["前"])
   }
 
   /// 情報文字列が `suggestion` のコードブロックは、直した後の行を持つ提案の段になる（引用の中でも）。中身の無い提案は、行を

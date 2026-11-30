@@ -45,6 +45,35 @@ extension PrCommentMarkdown {
     return lines.joined(separator: "\n")
   }
 
+  /// HTML の字 `html` から、HTML のコメント（`<!--` から `-->` まで。閉じていなければ末尾まで）を除いた字。コメントを除いて
+  /// 空白だけになった行は、行ごと除く。
+  static func withoutHTMLComments(_ html: String) -> String {
+    var lines: [String] = []
+    var line = ""
+    var lineHadComment = false
+    func finishLine() {
+      if !lineHadComment || !line.allSatisfy(\.isWhitespace) { lines.append(line) }
+      line = ""
+      lineHadComment = false
+    }
+    var rest = html[...]
+    while true {
+      let open = rest.range(of: "<!--")
+      let text = rest[..<(open?.lowerBound ?? rest.endIndex)]
+      for (index, piece) in text.split(separator: "\n", omittingEmptySubsequences: false)
+        .enumerated()
+      {
+        if index > 0 { finishLine() }
+        line += piece
+      }
+      guard let open else { break }
+      lineHadComment = true
+      rest = rest[open.upperBound...].range(of: "-->").map { rest[$0.upperBound...] } ?? ""
+    }
+    finishLine()
+    return lines.joined(separator: "\n")
+  }
+
   // MARK: - cmark の値
 
   static func typeName(_ node: Node) -> String {
