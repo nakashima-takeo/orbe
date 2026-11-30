@@ -5,8 +5,12 @@ import XCTest
 
 /// Apple Handoff 公開ポリシー（`BrowserHandoffActivityPolicy`）と
 /// 本番窓口（`SystemBrowserHandoffPublisher`）の隔離・差分更新・取り下げ契約を守る。
+///
+/// 壊れると何が起きるか。ローカル開発 URL や資格情報付き URL・ローカル HTML が他 Apple デバイスへ
+/// 漏れる、テストや隔離起動から実機 iPhone へ Handoff 広告が飛ぶ、または URL 変更・閉鎖後も
+/// 古いページのアクティビティが OS 側へ残留する。
 final class BrowserHandoffPublisherTests: OrbeTestCase {
-  func testPolicyEnforcesVisibilityLocalHostCredentialsAndTitleSanitization() {
+  func testPolicyEnforcesVisibilityLocalHTMLAndTitleSanitization() {
     let publicURL = URL(string: "https://docs.orbe.dev/guide?x=1")!
     let page = BrowserHandoffPageContext(
       url: publicURL, isLocalHTML: false, title: "  Orbe\u{202E}\nGuide  ")
@@ -18,12 +22,15 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
         pageContext: page),
       BrowserHandoffActivityPayload(url: publicURL, title: "Orbe Guide"))
 
-    // タイトル空なら nil。
-    XCTAssertEqual(
-      BrowserHandoffActivityPolicy.resolve(
-        isWindowKey: true, hasOverlay: false, isBrowserOpen: true, isBrowserPeeking: false,
-        pageContext: BrowserHandoffPageContext(url: publicURL, isLocalHTML: false, title: "   ")),
-      BrowserHandoffActivityPayload(url: publicURL, title: nil))
+    // 空白のみ・制御文字のみのタイトルは nil。
+    for emptyTitle in ["   ", "\u{202E}\u{0007}\n\t"] {
+      XCTAssertEqual(
+        BrowserHandoffActivityPolicy.resolve(
+          isWindowKey: true, hasOverlay: false, isBrowserOpen: true, isBrowserPeeking: false,
+          pageContext: BrowserHandoffPageContext(
+            url: publicURL, isLocalHTML: false, title: emptyTitle)),
+        BrowserHandoffActivityPayload(url: publicURL, title: nil))
+    }
 
     // 窓非前面・オーバーレイ・ブラウザ閉鎖・めくり・ローカル HTML・未確定 nil はすべて非公開。
     XCTAssertNil(
@@ -54,22 +61,33 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
 
   func testPolicyExcludesCredentialsAndLocalOnlyHostsWhileAllowingPublicHosts() {
     for blocked in [
+      "file:///tmp/index.html",
+      "about:blank",
+      "ftp://docs.orbe.dev/",
+      "http://docs.orbe.dev:0/",
       "https://user:pass@docs.orbe.dev/",
       "https://user@docs.orbe.dev/",
+      "https://:pass@docs.orbe.dev/",
       "https://@docs.orbe.dev/",
       "http://localhost:5173/",
+      "http://LOCALHOST./",
       "http://api.localhost:3000/",
+      "http://api.localhost./",
       "http://.local/",
       "http://local/",
       "http://.local:8080/",
       "http://macbook.local:8080/",
+      "http://macbook.local./",
       "http://127.0.0.1:8080/",
       "http://127.42.0.1/",
       "http://0.0.0.0:3000/",
       "http://[::1]:5173/",
+      "http://[::1%25lo0]/",
       "http://[::]:8080/",
       "http://[::ffff:127.0.0.1]:8080/",
+      "http://[::ffff:7f00:1]:8080/",
       "http://[::ffff:0.0.0.0]:8080/",
+      "http://[::ffff:0:0]:8080/",
     ] {
       let url = URL(string: blocked)!
       XCTAssertNil(
@@ -81,8 +99,13 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
 
     for allowed in [
       "https://docs.orbe.dev/",
+      "https://notlocalhost.com/",
+      "https://example.local.com/",
+      "http://126.255.255.255/",
+      "http://128.0.0.0/",
       "http://192.168.1.20:3000/",
       "http://[2001:db8::1]/",
+      "http://[::ffff:192.168.1.1]/",
     ] {
       let url = URL(string: allowed)!
       XCTAssertNotNil(
@@ -98,21 +121,18 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
     let urlA = URL(string: "https://docs.orbe.dev/a")!
     let urlB = URL(string: "https://docs.orbe.dev/b")!
 
-    // 1. 隔離起動ガード: isIsolated == true のときはアクティビティを一切作らない。
-    var isolatedActivations = 0
-    let isolatedPublisher = SystemBrowserHandoffPublisher(
-      isIsolated: { true },
-      activate: { _ in isolatedActivations += 1 })
-    isolatedPublisher.update(BrowserHandoffActivityPayload(url: urlA, title: "A"))
-    XCTAssertNil(isolatedPublisher.currentActivity)
-    XCTAssertEqual(isolatedActivations, 0)
-
-    // 2. 非隔離時の状態機械（初回作成 → 同値無操作 → タイトル更新のみ → URL 変更で差し替え → nil 取り下げ）。
+    // 1. 隔離起動ガード: isIsolated == true では公開せず、稼働中の反転時も即座に取り下げる。
+    var isolated = true
     var activated: [NSUserActivity] = []
     let publisher = SystemBrowserHandoffPublisher(
-      isIsolated: { false },
+      isIsolated: { isolated },
       activate: { activated.append($0) })
+    publisher.update(BrowserHandoffActivityPayload(url: urlA, title: "A"))
+    XCTAssertNil(publisher.currentActivity)
+    XCTAssertTrue(activated.isEmpty)
 
+    // 2. 非隔離時の状態機械（初回作成 → 同値無操作 → タイトル更新・消去 → URL 変更で差し替え）。
+    isolated = false
     publisher.update(BrowserHandoffActivityPayload(url: urlA, title: nil))
     let first = publisher.currentActivity
     XCTAssertNotNil(first)
@@ -124,17 +144,21 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
     XCTAssertEqual(first?.isEligibleForPublicIndexing, false)
     XCTAssertEqual(activated.count, 1)
 
-    // 同値更新は無操作。
     publisher.update(BrowserHandoffActivityPayload(url: urlA, title: nil))
-    XCTAssertEqual(activated.count, 1)
+    XCTAssertEqual(activated.count, 1, "同値更新は無操作")
 
-    // 同一 URL でタイトル遅延到着 → 既存 activity を維持したまま title 更新。
+    first?.needsSave = false
     publisher.update(BrowserHandoffActivityPayload(url: urlA, title: "Page A"))
     XCTAssertTrue(publisher.currentActivity === first)
     XCTAssertEqual(first?.title, "Page A")
+    XCTAssertEqual(first?.needsSave, true, "同一 URL タイトル更新時は needsSave を立てる")
     XCTAssertEqual(activated.count, 1)
 
-    // URL 変化で新規 activity へ差し替え。
+    publisher.update(BrowserHandoffActivityPayload(url: urlA, title: nil))
+    XCTAssertTrue(publisher.currentActivity === first)
+    XCTAssertNil(first?.title)
+    XCTAssertEqual(activated.count, 1)
+
     publisher.update(BrowserHandoffActivityPayload(url: urlB, title: "Page B"))
     let second = publisher.currentActivity
     XCTAssertNotNil(second)
@@ -143,9 +167,22 @@ final class BrowserHandoffPublisherTests: OrbeTestCase {
     XCTAssertEqual(second?.title, "Page B")
     XCTAssertEqual(activated.count, 2)
 
-    // nil で取り下げ。
+    // 3. nil・再公開・直接 invalidate・稼働中の隔離反転すべてで正しく取り下げ／再作成される。
     publisher.update(nil)
     XCTAssertNil(publisher.currentActivity)
     XCTAssertNil(publisher.currentPayload)
+
+    publisher.update(BrowserHandoffActivityPayload(url: urlB, title: "Page B"))
+    XCTAssertFalse(publisher.currentActivity === second, "取り下げ後の同 URL 再公開は新規 activity を起こす")
+    XCTAssertEqual(activated.count, 3)
+
+    publisher.invalidate()
+    XCTAssertNil(publisher.currentActivity)
+    publisher.update(BrowserHandoffActivityPayload(url: urlA, title: "Again"))
+    XCTAssertEqual(activated.count, 4)
+    isolated = true
+    publisher.update(BrowserHandoffActivityPayload(url: urlA, title: "Blocked"))
+    XCTAssertNil(publisher.currentActivity, "隔離状態へ転じたら既存 activity も取り下げる")
+    XCTAssertEqual(activated.count, 4)
   }
 }
