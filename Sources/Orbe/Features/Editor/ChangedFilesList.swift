@@ -181,7 +181,6 @@ final class ChangedFilesList: EditorItemListOwner {
 
   func itemListCommit(_ id: AnyHashable) -> EditorItemListOutcome {
     if id == PrChangedFilesRows.overview {
-      pane.pullRequest.select(.overview)
       pane.showOverview()
     } else if let key = id.base as? EditorDiff.Key {
       pane.openScmDiff(key, .commit)

@@ -74,8 +74,9 @@ extension EditorPaneView {
     pullRequest.diffPath = diff?.id.path
   }
 
-  /// 本体を PR の概要にする（PR の diff を閉じる）。焦点は動かさない。
+  /// 本体を PR の概要にし（PR の diff を閉じる）、左の列で「概要」の行を選ぶ。焦点は動かさない。
   func showOverview() {
+    pullRequest.select(.overview)
     group?.editor.closeDiff(on: .pullRequest)
   }
 
