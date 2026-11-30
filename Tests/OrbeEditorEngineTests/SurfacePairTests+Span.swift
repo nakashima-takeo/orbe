@@ -33,6 +33,41 @@ extension SurfacePairTests {
     assertPaired(both)
   }
 
+  /// 2 本のカーソルで離れた 2 行に字を打ち、同じ取引で、差し込みの変わらない並び（区間の見え方だけが変わる）を 2 面に
+  /// 置き直しても、揃え直す対は打った 2 行だけ（間の対は辿らない）。
+  func testPlacingUnchangedInsertionsRealignsOnlyTheLinesEditedWithTwoCursors() throws {
+    let lengths = Array(repeating: 10, count: 400)
+    let both = try pair(text(lengths), text(lengths))
+    let (left, right) = (both.left.surface, both.right.surface)
+    let pads = [RowInsertion(line: 350, content: .lines([InsertedLine(style: 0)]))]
+    left.setRows(SurfaceRows(insertions: pads))
+    right.setRows(SurfaceRows(insertions: pads))
+    let lines = both.right.document.text
+    right.inputScope {
+      right.editor.select(
+        CursorList(Cursor(lines.lineStart(5)), others: [Cursor(lines.lineStart(300))]),
+        reveal: .none)
+    }
+    let changed = SurfaceRows(
+      insertions: pads,
+      spans: [
+        LineSpan(line: 5, style: 1), LineSpan(line: 6), LineSpan(line: 300, style: 1),
+        LineSpan(line: 301),
+      ])
+    var span: RowLayout.PairSpan?
+    right.input {
+      right.editor.perform(.insert("x"))
+      left.setRows(changed)
+      right.setRows(changed)
+      span = Unpaired.span(
+        right.transaction?.unpaired ?? Unpaired(), left.transaction?.unpaired ?? Unpaired(),
+        counts: (right.rows.itemCount, left.rows.itemCount))
+    }
+    XCTAssertEqual(right.cursorSelections.count, 2, "前提: 2 本のカーソルで打った")
+    XCTAssertEqual(span, .items([5..<6, 300..<301]))
+    assertPaired(both)
+  }
+
   /// 詰め物を 1 つ足す置き直しは、足した項目から、項目の数の増減が左右で同じ所までを揃え直す（打った行より上と、
   /// 足した詰め物より下の対は、前と同じ 2 項目のまま）。
   func testPlacingAnAddedPadRealignsUpToThePad() throws {

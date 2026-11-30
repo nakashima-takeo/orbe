@@ -25,8 +25,9 @@ struct Unpaired {
   }
 
   /// 項目の列が、先頭の `head` 個と末尾の `tail` 個を残して入れ替わった。`before` は入れ替わる前の項目の数、`count` は今の数。
+  /// 何も入れ替わっていなければ（数が同じで、残した数が全部に届く）、区間の列を畳まない。
   mutating func note(head: Int, tail: Int, before: Int, count: Int) {
-    guard !all else { return }
+    guard !all, head + tail < count || before != count else { return }
     var (head, tail) = (head, tail)
     if let kept { (head, tail) = (min(head, kept.head), min(tail, kept.tail)) }
     for range in ranges {
