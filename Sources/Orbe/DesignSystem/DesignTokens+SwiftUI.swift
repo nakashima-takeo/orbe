@@ -91,6 +91,7 @@ struct ThemeColors {
   // エディター面（空状態）
   let editorGhost = Color(nsColor: Theme.Color.editorGhost)
   let editorListSelection = Color(nsColor: Theme.Color.editorListSelection)
+  let editorSidebarGround = Color(nsColor: Theme.Color.editorSidebarGround)
   let editorIcon = Color(nsColor: Theme.Color.editorIcon)
   let editorText = Color(nsColor: Theme.Color.editorText)
   let editorTertiary = Color(nsColor: Theme.Color.editorTertiary)

@@ -55,6 +55,8 @@ extension Theme.Color {
   /// エディターの一覧（左の列の行・PR のパネルの切り替え・一覧の器）の選択の地（accent の α。dark .17・light .13）。焦点の
   /// 有無で変えない。
   static let editorListSelection = editorDynAB(light: (0x6d43d8, 0.13), dark: (0x9068f0, 0.17))
+  /// 左の列のパネルの地（沈み面。dark は暗幕の基色の .32、light は ink の .05）。
+  static let editorSidebarGround = editorDynAB(light: (0x3a3151, 0.05), dark: (0x08060c, 0.32))
   /// 検索の一致の地（editor.findMatchHighlightBackground）。ミニマップの一致も同じ色。
   static let editorFindMatch = editorDynA(light: 0xea5c00, dark: 0xea5c00, alpha: 0.33)
   /// 現在の一致の地（editor.findMatchBackground）。不透明で選択の地の上に描く。

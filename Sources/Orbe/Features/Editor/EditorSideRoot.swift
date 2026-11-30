@@ -49,12 +49,11 @@ struct EditorSideRoot: View {
   }
 }
 
-/// 左の列のパネルの器: 上から積む中身と右の hairline。地は沈み面、ぼかしは持たない。
+/// 左の列のパネルの器: 上から積む中身と右の hairline。地は沈み面（`editorSidebarGround`）、ぼかしは持たない。
 struct EditorSidebarPanel<Content: View>: View {
   @ViewBuilder let content: Content
   @Environment(\.colorScheme) private var scheme
 
-  private var sunkAlpha: Double { 0.45 }
   private var hairlineAlpha: Double { 0.07 }
 
   var body: some View {
@@ -65,7 +64,7 @@ struct EditorSidebarPanel<Content: View>: View {
       Rectangle().fill(ink.hairline(hairlineAlpha)).frame(width: Theme.Stroke.hairline)
     }
     .frame(maxHeight: .infinity)
-    .background(ink.sunk(sunkAlpha))
+    .background(Color.theme.editorSidebarGround)
   }
 }
 
