@@ -294,19 +294,19 @@ extension RowLayout {
   }
 
   /// 項目の字の無い段の数（項目の高さのうち、段の数を超える分）を書く——文書の行 `lines` と、差し込んだ行 `inserted`
-  /// （塊をまたいで上から数えた番号）の、区間と、その区間のどの項目にも置く数。どちらも昇順で重ならない。差し込んだ行に
-  /// 書いた塊は、高さを出し直し、そこから下の高さの累積だけを直す。
+  /// （塊をまたいで上から数えた番号）の区間を、それぞれの続きの列（上から。行の数の合計は区間の長さ）に置き換える。前と
+  /// 違う項目が在れば版を進め、差し込んだ行が変わっていれば、その塊の高さを出し直して、そこから下の高さの累積を直す。
   mutating func setBlankSegments(
-    lines: [(lines: Range<Int>, blank: Int)], inserted: [(lines: Range<Int>, blank: Int)]
+    lines: Range<Int>, _ lineRuns: [BlankRun], inserted: Range<Int>, _ insertedRuns: [BlankRun]
   ) {
-    guard wrapping != nil, !lines.isEmpty || !inserted.isEmpty else { return }
-    wrapping?.lines.setBlankSegments(lines)
+    let changedLines = wrapping?.lines.setBlankSegments(lines, lineRuns) ?? false
+    let changedInserted = wrapping?.inserted.setBlankSegments(inserted, insertedRuns) ?? false
+    guard changedLines || changedInserted else { return }
     version += 1
-    guard let first = inserted.first, let last = inserted.last else { return }
-    wrapping?.inserted.setBlankSegments(inserted)
+    guard changedInserted else { return }
     // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
-    let start = Self.count(insertedStarts, atOrBelow: first.lines.lowerBound) - 1
-    let end = Self.count(insertedStarts, atOrBelow: last.lines.upperBound - 1)
+    let start = Self.count(insertedStarts, atOrBelow: inserted.lowerBound) - 1
+    let end = Self.count(insertedStarts, atOrBelow: inserted.upperBound - 1)
     settleLineHeights(ofBlocks: start..<end)
     for index in start..<heights.count { prefix[index + 1] = prefix[index] + heights[index] }
   }

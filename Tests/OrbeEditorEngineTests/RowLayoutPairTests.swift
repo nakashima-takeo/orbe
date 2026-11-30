@@ -190,26 +190,38 @@ final class RowLayoutPairTests: XCTestCase {
   /// 並び `rows` の文書の行 `changed` を、見本 `sample` の段の数に折り返し直した並び（ほかの項目の高さは引き継ぐ）。
   private func rewrapped(_ rows: RowLayout, to sample: Sample, changed: Set<Int>) -> RowLayout {
     var result = layout(sample)
-    var lines: [(lines: Range<Int>, blank: Int)] = []
-    for line in sample.lines.indices where !changed.contains(line) {
-      if rows.height(ofLine: line) != sample.lines[line] {
-        lines.append((line..<line + 1, rows.height(ofLine: line) - sample.lines[line]))
-      }
+    let lines = sample.lines.indices.map { line in
+      BlankRun(
+        lines: 1, each: changed.contains(line) ? 0 : rows.height(ofLine: line) - sample.lines[line])
     }
-    var inserted: [(lines: Range<Int>, blank: Int)] = []
+    var inserted: [BlankRun] = []
     for block in 0..<rows.count {
       guard case .lines(let run) = rows.contents[block] else { continue }
       for offset in run.indices {
-        let height = rows.height(ofInserted: offset, inBlock: block)
-        let segments = rows.segments(ofInserted: offset, inBlock: block)
-        if height != segments {
-          let line = rows.insertedStarts[block] + offset
-          inserted.append((line..<line + 1, height - segments))
-        }
+        inserted.append(
+          BlankRun(
+            lines: 1,
+            each: rows.height(ofInserted: offset, inBlock: block)
+              - rows.segments(ofInserted: offset, inBlock: block)))
       }
     }
-    result.setBlankSegments(lines: lines, inserted: inserted)
+    result.setBlankSegments(
+      lines: 0..<lines.count, lines, inserted: 0..<inserted.count, inserted)
     return result
+  }
+
+  /// 揃っている対を揃え直しても、並びは変わらない（版を進めない——進めると、打鍵のたびに、変わっていない並びを
+  /// 描画スレッドへ渡し直し、見えている先頭の行を保つ仕事が走る）。
+  func testRealigningAlignedPairsLeavesTheLayoutsUnchanged() {
+    let left = Sample(lines: [1, 3, 1, 2, 1], blocks: [(2, [1, 1]), (4, nil)])
+    let right = Sample(lines: [2, 1, 4, 1, 1, 3, 1], blocks: [(1, [2])])
+    var (a, b) = (layout(left), layout(right))
+    RowLayout.pair(&a, &b, .all)
+    let versions = (a.version, b.version)
+    RowLayout.pair(&a, &b, .all)
+    RowLayout.pair(&a, &b, .items([1..<4]))
+    XCTAssertEqual(a.version, versions.0)
+    XCTAssertEqual(b.version, versions.1)
   }
 
   /// どちらかが折り返していなければ対は無く、折り返している方の高さは段の数に戻る。
