@@ -2,16 +2,6 @@ import SwiftUI
 
 /// PR のパネル・上のバー・レビューのポップアップの印。
 extension EditorGlyphs {
-  /// open の PR（stroke 1.4）。
-  static let pullRequest = Glyph(viewBox: 16, stroke: 1.4) { k in
-    var path = pullRequestBranches(k)
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
-    path.move(to: p(9.2, 4.6))
-    path.addLine(to: p(7.4, 6.4))
-    path.addLine(to: p(9.2, 8.2))
-    return [(path, 1)]
-  }
-
   /// リスト表示（stroke 1.3）。
   static let viewAsList = Glyph(viewBox: 16, stroke: 1.3) { k in
     var path = Path()
@@ -95,22 +85,5 @@ extension EditorGlyphs {
     path.addLine(to: CGPoint(x: 6.5 * k, y: 11.5 * k))
     path.addLine(to: CGPoint(x: 12.5 * k, y: 4.5 * k))
     return [(path, 1)]
-  }
-
-  /// PR の印の 3 つの点と、2 本の枝。
-  private static func pullRequestBranches(_ k: CGFloat) -> Path {
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
-    var path = Path()
-    for (x, y) in [(4.5, 4.0), (4.5, 12.0), (11.5, 12.0)] as [(CGFloat, CGFloat)] {
-      path.addEllipse(
-        in: CGRect(x: (x - 1.4) * k, y: (y - 1.4) * k, width: 2.8 * k, height: 2.8 * k))
-    }
-    path.move(to: p(4.5, 5.4))
-    path.addLine(to: p(4.5, 10.6))
-    path.move(to: p(11.5, 10.6))
-    path.addLine(to: p(11.5, 8))
-    path.addArc(tangent1End: p(11.5, 6.4), tangent2End: p(9.9, 6.4), radius: 1.6 * k)
-    path.addLine(to: p(7.5, 6.4))
-    return path
   }
 }
