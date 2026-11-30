@@ -90,7 +90,7 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     -> String
   {
     #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)","#
-      + #""committedDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
+      + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
   }
 
   private func file(_ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED")
@@ -156,7 +156,7 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertEqual(content.commits.first?.headline, "m c1")
     XCTAssertEqual(content.commits.map(\.author), ["me", "Bot", "me", "me"], "アカウントが無ければ書かれた名前")
     XCTAssertEqual(
-      content.commits.first?.committedAt, try Date("2026-11-30T10:00:00Z", strategy: .iso8601))
+      content.commits.first?.authoredAt, try Date("2026-11-30T10:00:00Z", strategy: .iso8601))
     XCTAssertEqual(content.additions, 312)
     XCTAssertEqual(content.deletions, 148)
     XCTAssertEqual(

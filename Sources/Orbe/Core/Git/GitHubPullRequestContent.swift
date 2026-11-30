@@ -19,8 +19,8 @@ struct GitHubPullRequestContent: Equatable {
     let headline: String
     /// 作者（GitHub のアカウントの login。アカウントに結び付かないコミットはコミットに書かれた名前。どちらも無ければ nil）。
     var author: String?
-    /// コミットの時刻（GitHub の committedDate）。
-    var committedAt: Date?
+    /// 作者の時刻（GitHub の authoredDate。rebase や amend で書き直しても変わらない）。
+    var authoredAt: Date?
   }
 
   struct File: Equatable {
@@ -70,7 +70,7 @@ enum GitHubPullRequestQuery {
   }
 
   private static let commitsFields =
-    "nodes{commit{oid messageHeadline committedDate author{name user{login}}}} "
+    "nodes{commit{oid messageHeadline authoredDate author{name user{login}}}} "
     + "pageInfo{hasNextPage endCursor}"
   private static let filesFields =
     "nodes{path changeType viewerViewedState} pageInfo{hasNextPage endCursor}"
@@ -207,10 +207,10 @@ private struct CommitAuthor: Decodable {
   let user: User?
 }
 
-/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline committedDate author{name user{login}}}}`）。
+/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline authoredDate author{name user{login}}}}`）。
 extension GitHubPullRequestContent.Commit: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case commit, oid, messageHeadline, committedDate, author
+    case commit, oid, messageHeadline, authoredDate, author
   }
 
   init(from decoder: Decoder) throws {
@@ -221,7 +221,7 @@ extension GitHubPullRequestContent.Commit: Decodable {
       oid: try c.decode(String.self, forKey: .oid),
       headline: try c.decode(String.self, forKey: .messageHeadline),
       author: author?.user?.login ?? author?.name.flatMap { $0.isEmpty ? nil : $0 },
-      committedAt: try c.decodeIfPresent(String.self, forKey: .committedDate).flatMap {
+      authoredAt: try c.decodeIfPresent(String.self, forKey: .authoredDate).flatMap {
         try? Date($0, strategy: .iso8601)
       })
   }

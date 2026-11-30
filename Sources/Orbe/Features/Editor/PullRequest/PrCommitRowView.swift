@@ -59,7 +59,7 @@ final class PrCommitRowView: ListRowView {
   {
     var parts = [String(commit.oid.prefix(7))]
     if let author = commit.author { parts.append(author) }
-    if let date = commit.committedAt {
+    if let date = commit.authoredAt {
       parts.append(ElapsedText.ago(date, now: now, language: language))
     }
     return parts.joined(separator: " · ")

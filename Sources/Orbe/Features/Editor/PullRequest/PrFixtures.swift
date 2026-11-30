@@ -230,7 +230,7 @@
         commits: commits.map {
           .init(
             oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline,
-            author: $0.author, committedAt: $0.committedAt)
+            author: $0.author, authoredAt: $0.authoredAt)
         },
         files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) },
         additions: lines.additions, deletions: lines.deletions)
@@ -334,7 +334,7 @@
           let fields = line.split(separator: "\t", maxSplits: 1)
           return .init(
             oid: String(fields[0]), headline: String(fields[1]), author: "claude",
-            committedAt: epoch.addingTimeInterval(-(offset < ages.count ? ages[offset] : 0)))
+            authoredAt: epoch.addingTimeInterval(-(offset < ages.count ? ages[offset] : 0)))
         }
     }
 
