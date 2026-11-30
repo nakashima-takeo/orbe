@@ -50,7 +50,7 @@ enum WorktreePaletteMode: Equatable {
 
 /// ⇥ 巡回で選ぶ起動先。解決した worktree で agent を走らせるか、素の shell を開くか。
 enum WorktreePaletteTarget: Equatable {
-  case agent(AgentCLI)
+  case agent(ResolvedAgent)
   case shell
 
   /// ボタン・フッターに出す名前。agent は raw command、shell はリテラル（技術語で日英同一）。

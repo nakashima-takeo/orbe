@@ -41,7 +41,7 @@ import SwiftUI
 
   // ドリル遷移（drillIn/returnTo*）を `SettingsPaletteModel+Navigation` へ分離するため internal。
   enum Mode {
-    case root, font, tabTitleFont, emojiFont, theme, agent, agentStates,
+    case root, font, tabTitleFont, emojiFont, theme, agent, agentLaunchCommands, agentStates,
       agentIcon(AgentStateIcon.Kind), worktreeDirPresets, worktreeDirCustom, language, update,
       notificationSound, notificationSoundCustom
   }
@@ -52,16 +52,24 @@ import SwiftUI
   enum RootRow {
     case scope
     case setting(SettingDescriptor)
+    case agentLaunchCommands  // デフォルトエージェント直下の集約行（3 エージェントを起動コマンド編集画面へ）。
     case language  // レジストリ非経由の特別行（UI 言語のドリルイン）。末尾固定。
     case update  // レジストリ非経由の特別行（アップデートのドリルイン）。言語の後ろ・末尾固定。
     case cmdTapPermission  // グローバル ⌘⌘（メニューバー）の権限状態行。設定値ではない（読み取り表示のみ）。
   }
 
-  // ドリル復元（drillIn が全行 index を引く）で `+Navigation` が使うため internal。
+  // ドリル復元で `+Navigation` が使うため internal。
   let rootOrder = SettingsRegistry.rootOrder
   var rootRows: [RootRow] {
-    [.scope] + rootOrder.map { .setting($0) } + [.language] + (update == nil ? [] : [.update])
-      + (cmdTapPermissionGranted == nil ? [] : [.cmdTapPermission])
+    var rows: [RootRow] = [.scope]
+    for descriptor in rootOrder {
+      rows.append(.setting(descriptor))
+      if descriptor.id == .defaultAgent { rows.append(.agentLaunchCommands) }
+    }
+    rows.append(.language)
+    if update != nil { rows.append(.update) }
+    if cmdTapPermissionGranted != nil { rows.append(.cmdTapPermission) }
+    return rows
   }
   /// 絞り込み後に実際に表示している root 行（選択 index → 行の対応）。クエリ空なら `rootRows` 全行。
   var visibleRootRows: [RootRow] = []
@@ -125,6 +133,9 @@ import SwiftUI
   /// 消さない（読みたい理由が、読もうと動いた瞬間に消えないため）。
   var customSoundError: String?
 
+  /// エージェント起動コマンド編集画面の状態。入場時に構築し、離脱（Esc）で破棄する。
+  var agentLaunchCommandEditor: AgentLaunchCommandEditorModel?
+
   /// 設定値の解決モデル（global 層・workspace 上書き層・現在スコープ・表示の語彙）。
   var values: ScopedSettingsValues
   /// アップデートの状態モデル（nil＝アップデート面なし。テスト・provider 無し環境では行ごと出さない）。
@@ -132,7 +143,8 @@ import SwiftUI
   let fontNames: [String]
   /// 全 family（等幅制限なし）。タブタイトルフォントサブパレットの列挙が使う。
   let allFontNames: [String]
-  let agents: [String]  // 検出済み agent コマンド（起動パレットと同じ検出結果）
+  /// PATH で検出されたエージェント一覧（起動パレットと同じ検出結果）。
+  let detectedAgents: [String]
   /// グローバル ⌘⌘（背面 global monitor）の権限判定。nil＝行を出さない（テスト・gallery の既定）。
   /// 開くたびに評価する（System Settings で付与して戻った直後の再表示に追従）。
   let cmdTapPermissionGranted: (() -> Bool)?
@@ -145,10 +157,20 @@ import SwiftUI
   var fontRows: [String] = []
   var fontDefaultRowVisible = false
 
+  /// 編集中スコープで利用可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
+  /// 同じパレット内で起動コマンドを設定・解除した直後に `デフォルトエージェント` 候補へ反映される。
+  var agents: [String] {
+    let supported = AgentCatalog.supported.filter { command in
+      detectedAgents.contains(command) || values.effAgentLaunchCommand(for: command) != nil
+    }
+    let extras = detectedAgents.filter { !AgentCatalog.supported.contains($0) }
+    return supported + extras
+  }
+
   /// 実際に起動される default agent。`AgentLauncher` と同一規則で現在スコープの実効値から解決する
-  /// （生値が未設定・未検出でも検出先頭へフォールバック）。root 表示・サブの ●・初期ハイライトがこの 1 つを読む。
+  /// （生値が未設定・未検出でも利用可能先頭へフォールバック）。root 表示・サブの ●・初期ハイライトがこの 1 つを読む。
   var resolvedAgent: String? {
-    AgentLauncher.resolveDefault(configured: values.effDefaultAgent, detected: agents)
+    AgentLauncher.resolveDefault(configured: values.effDefaultAgent, available: agents)
   }
 
   init(
@@ -160,7 +182,7 @@ import SwiftUI
     self.update = update
     self.fontNames = fontNames
     self.allFontNames = allFontNames
-    self.agents = agents
+    self.detectedAgents = agents
     self.localization = localization
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
     render.onScrimTap = { [weak self] in self?.onDismiss() }
@@ -179,8 +201,9 @@ import SwiftUI
     render.onDelete = { [weak self] in self?.deleteKey() }
     render.onQueryChange = { [weak self] in self?.queryChanged() }
     render.onSelectionChanged = { [weak self] _ in self?.previewSelectedRow() }
-    render.onTab = { [weak self] in self?.togglePreviewEvent() ?? false }
-    render.onTapSegment = { [weak self] i in self?.selectPreviewEvent(i) }
+    render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
+    render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
+    render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
     rebuild()
     render.place(1)  // スコープ行（index 0）でなく先頭の設定行（フォントサイズ）を初期選択にする
   }
@@ -189,6 +212,20 @@ import SwiftUI
   var isNotificationSoundMode: Bool {
     if case .notificationSound = mode { return true }
     return false
+  }
+
+  /// セグメントクリックのモード別ディスパッチ（通知音は試聴対象切替・起動コマンドはエージェント切替）。
+  private func tapSegment(_ index: Int) {
+    switch mode {
+    case .notificationSound:
+      selectPreviewEvent(index)
+    case .agentLaunchCommands:
+      guard let editor = agentLaunchCommandEditor, AgentCatalog.supported.indices.contains(index)
+      else { return }
+      editor.selectTab(AgentCatalog.supported[index])
+    default:
+      break
+    }
   }
 
   /// first responder を現在のモードへ移す（focusToken を進め、SwiftUI が描画後に focus を確定する）。
@@ -223,6 +260,8 @@ import SwiftUI
     currentRowIndex = nil
     render.segments = []
     render.caption = ""
+    render.customBody = nil
+    render.headerPills = []
     switch mode {
     case .root: rebuildRoot()
     case .font: rebuildFont()
@@ -230,6 +269,7 @@ import SwiftUI
     case .emojiFont: rebuildEmojiFont()
     case .theme: rebuildTheme()
     case .agent: rebuildAgent()
+    case .agentLaunchCommands: rebuildAgentLaunchCommands()
     case .agentStates: rebuildAgentStates()
     case .agentIcon(let kind): rebuildAgentIcon(kind: kind)
     case .worktreeDirPresets: rebuildWorktreeDirPresets()

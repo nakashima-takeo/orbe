@@ -2,10 +2,10 @@ import Foundation
 import OrbeEditorCore
 
 /// PR の diff のコメントの層——PR ごとの状態のスレッドを diff の行の下に置き、行の頭の印から新しいコメントの欄を開き、
-/// 返信・解決・新しいスレッドの書き込みを PR ごとの状態へ頼む。PR の diff 1 つに 1 つ。
+/// 返信・解決・新しいスレッド・自分のコメントの編集と削除の書き込みを PR ごとの状態へ頼む。PR の diff 1 つに 1 つ。
 ///
-/// 返信と新しいコメントの書きかけは PR ごとの状態が持ち、層はそれを欄へ反映して、打った本文を書き戻す（→
-/// `PrCommentLayer+Drafts`）。層が持つのは見せ方——スレッドの id → 絵の差し込み、開いている新しいコメントの欄と、返信の
+/// 返信・編集・新しいコメントの書きかけは PR ごとの状態が持ち、層はそれを欄へ反映して、打った本文を書き戻す（→
+/// `PrCommentLayer+Drafts`）。層が持つのは見せ方——スレッドの id → 絵の差し込み、開いている新しいコメントの欄と、
 /// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所（`PrCommentPlacement`）、畳んでいるか、失敗の文。絵の
 /// 差し込みはスレッドの id で使い回すので、読み直し・並びの置き直し・インライン ⇄ 並列をまたいで同じ欄が残る。スレッドを
 /// 置くのは、diff が見せている両端の先頭のコミットで読んだスレッドだけ（古い版の行に付けない）。書き込みの失敗は頼んだ層へ
@@ -20,11 +20,13 @@ final class PrCommentLayer {
   /// 並びを置き直させる（スレッドの出入り・新しいコメントの欄の開閉・印を出せる行が分かった）。`then` は、置き直した面が
   /// 確定した後に行う仕事（置き直さなかったときは行わない）。
   var onRowsChange: (_ then: (() -> Void)?) -> Void = { _ in }
+  /// 確認を頼む（送信済みのコメントの削除。確定したら、渡した処理を行わせる）。
+  var onConfirm: (EditorConfirmContent, @escaping () -> Void) -> Void = { _, _ in }
   let language: () -> Language
   var threads: [String: PrCommentZone] = [:]
-  /// スレッドを最後に置いた所（返信の書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。
+  /// スレッドを最後に置いた所（スレッドの書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。
   var lastPlaced: [String: PullRequestState.CommentSpot] = [:]
-  /// 返信の書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所。
+  /// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所。
   var held: [String: PrCommentPlacement] = [:]
   /// 新しいコメントの欄（書きかけの通し番号の順。開いた順でもある）。
   var drafts: [PrCommentPlacement] = []
@@ -39,20 +41,24 @@ final class PrCommentLayer {
   /// 最後に並びへ注記を渡した両端とその両側の本文、並列の古い側の面（インラインでは nil）。
   private(set) var placed: Placed?
   /// 並びを置いている間（注記を渡してから、置いた面が確定するまで）の、注記に載せた絵の差し込みと、主のまま別の面へ
-  /// 移った絵の差し込みと、その間に入力欄の主が外れた絵の差し込み。並びを置き直すと、前の面は並びから外れた入力欄の場を
-  /// 閉じて主を本文へ戻す。欄が別の面へ移っただけなら移った先で主のまま残すので、この間の「主が外れた」はその場で
-  /// 扱わず、置いた面が確定してから決める（→ `settlePlacing`）。この間に主が外れるのは、並びを置き直したことによる
-  /// ものだけ——層が主を動かすのは、面が確定した後（→ `openDraft`）。
-  private var placing: Placing?
-
-  private struct Placing {
-    var zones: [PrCommentZone]
-    var moved: [PrCommentZone]
-    var lost: [PrCommentZone]
-  }
-  private weak var oldSurface: (any TextSurface)?
+  /// 移った欄と、その間に入力欄の主が外れた欄。並びを置き直すと、前の面は並びから外れた入力欄の場を閉じて主を本文へ
+  /// 戻す。欄が別の面へ移っただけなら移った先で主のまま残すので、この間の「主が外れた」はその場で扱わず、置いた面が
+  /// 確定してから決める（→ `settlePlacing`）。この間に主が外れるのは、並びを置き直したことによるものだけ——層が主を
+  /// 動かすのは、面が確定した後（→ `openDraft`）。
+  var placing: Placing?
+  weak var oldSurface: (any TextSurface)?
   /// スレッドの絵を 1 分ごとに描き直させる（コメントの相対時刻を、時の経過に合わせて進める）。
   private var clock: Timer?
+
+  /// 絵の差し込みと、その中の欄 1 つ。
+  typealias Field = (zone: PrCommentZone, composer: PrCommentComposer)
+
+  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄（→ `placing`）。
+  struct Placing {
+    var zones: [PrCommentZone]
+    var moved: [Field]
+    var lost: [Field]
+  }
 
   /// diff の両端と両側の本文。
   struct Placed: Equatable {
@@ -109,7 +115,7 @@ final class PrCommentLayer {
 
   /// diff が見せている両側の本文 `shown` の並びに混ぜる注記。PR ごとの書きかけのうち層にまだ無いものを欄にし、スレッドの値と
   /// 書き込みの最中かを絵の差し込みへ写し、見せている両端の先頭のコミットで読んだスレッドのうち今の diff に置けるもの
-  /// （`PullRequestState.placement` が置けると答えるもの）と、行を追う欄（新しいコメントの欄と、返信の書きかけを持ったまま置けなくなったスレッド）を
+  /// （`PullRequestState.placement` が置けると答えるもの）と、行を追う欄（新しいコメントの欄と、書きかけを持ったまま置けなくなったスレッド）を
   /// 置く。行を導いた両端が見せている両端と違う欄は、欄の起点から今の版の行を導き始める。見せている本文が前に注記を渡した本文のままなら、そのときの
   /// 両端で置く（出どころが新しい両端の本文を読み終えても、diff がそれを見せるまでは前の両端）。両端が分からなければ何も
   /// 置かない。
@@ -140,6 +146,7 @@ final class PrCommentLayer {
     let markable = commentableHunks(ends)
     notes.commentable = markable ?? DiffRows.CommentHunks()
     adoptDrafts()
+    for (id, zone) in threads { zone.setEdits(state.commentDrafts.threads[id]?.edits ?? [:]) }
     // diff が見せている両端が PR の今の両端でない間（PR への push・ベースの付け替えを読んで、両端を求め直し、diff が
     // 新しい両端の本文を読み終えるまで）は、古い側の行のスレッドを前の並びに置かない（GitHub は古い側の行を今の
     // マージベースの diff の行として読む）——置き方の決まりが答える（→ `PullRequestState.placement`・`kept`）。
@@ -177,7 +184,7 @@ final class PrCommentLayer {
     return notes
   }
 
-  /// 行を追う欄（返信の書きかけを持ったまま置けなくなったスレッドと、新しいコメントの欄）を、diff が見せている両端と本文
+  /// 行を追う欄（書きかけを持ったまま置けなくなったスレッドと、新しいコメントの欄）を、diff が見せている両端と本文
   /// `current` に合わせて置く。
   private func placeFollowing(
     _ current: Placed, commentable: DiffRows.CommentHunks?, language: Language,
@@ -208,7 +215,7 @@ final class PrCommentLayer {
 
   /// レビューのやりとりが、diff が見せている先頭と違う先頭を読んだ間（PR への push を読み、diff が新しい両端を見せるまで）は、
   /// 残すと置き方が答えるスレッド（`PullRequestState.keepsPlacement`）を、diff が見せている本文 `current` で最後に置いた行に
-  /// 残す。ほかのスレッドと返信の書きかけは、置かない（書きかけがあれば、書きかけの欄の位置から行を追う）。
+  /// 残す。ほかのスレッドは、置かない（書きかけがあれば、書きかけの欄の位置から行を追う）。
   private func keepPlaced(
     _ current: Placed, language: Language, in notes: inout DiffRows.Notes
   ) {
@@ -250,8 +257,8 @@ final class PrCommentLayer {
     return DiffLineRange(start: nil, end: range.end)
   }
 
-  /// 今の diff に置けないスレッド `thread` に返信の書きかけがあれば、書きかけの欄の位置から行を追う（返信と解決は送れる）。
-  /// 書きかけが無ければ置かない。
+  /// 今の diff に置けないスレッド `thread` に書きかけ（返信か編集）があれば、書きかけの欄の位置から行を追う（返信・解決・
+  /// 編集・削除は送れる）。書きかけが無ければ置かない。
   private func hold(_ thread: GitHubPullRequestReview.Thread) {
     guard let zone = threads[thread.id], startHolding(thread.id, zone) else { return }
     zone.notice = .detached
@@ -259,8 +266,8 @@ final class PrCommentLayer {
     zone.isWriting = state.isWritingReview(.thread(thread.id))
   }
 
-  /// レビューのやりとりから消えたスレッド `id` を手放す。返信の書きかけがあれば、書きかけの欄の位置から行を追って残し、削除
-  /// された旨を出して送れない姿にする（書きかけを空にして焦点が外れたら手放す）。
+  /// レビューのやりとりから消えたスレッド `id` を手放す。書きかけがあれば、書きかけの欄の位置から行を追って残し、削除
+  /// された旨を出して送れない姿にする（書きかけが無くなって焦点が外れたら手放す）。
   private func forget(_ id: String, _ zone: PrCommentZone) {
     guard startHolding(id, zone) else {
       threads[id] = nil
@@ -271,78 +278,18 @@ final class PrCommentLayer {
     zone.notice = .deleted
   }
 
-  /// スレッド `id` の絵の差し込み `zone` を、返信の書きかけの欄の位置（書きかけを作ったときにスレッドが置かれていた位置）を
-  /// 起点に追い始める（追っていればそのまま）。どの層でも同じ起点なので、同じ行に出る。返信の書きかけが無ければ追わずに false。
+  /// スレッド `id` の絵の差し込み `zone` を、スレッドの書きかけの欄の位置（書きかけを作ったときにスレッドが置かれていた位置）を
+  /// 起点に追い始める（追っていればそのまま）。どの層でも同じ起点なので、同じ行に出る。書きかけが無ければ追わずに false。
+  /// 畳んでいても開く（欄と置き場所の文を出す）。
   private func startHolding(_ id: String, _ zone: PrCommentZone) -> Bool {
     if held[id] != nil { return true }
-    guard let spot = state.commentDrafts.replies[id]?.spot else { return false }
+    guard let draft = state.commentDrafts.threads[id] else { return false }
     zone.isCollapsed = false
-    held[id] = PrCommentPlacement(zone: zone, origin: spot)
+    held[id] = PrCommentPlacement(zone: zone, origin: draft.spot)
     return true
   }
 
-  /// 並びを置いた面を絵の差し込みへ写す（`old` は並列の古い側の面。インラインなら nil で、どの差し込みも `new` に置く）。
-  /// 面に並びを置く取引の中で呼ぶ——入力欄の主の行き先は、面が確定した後に決める（→ `settlePlacing`）。
-  func place(old: (any TextSurface)?, new: any TextSurface) {
-    oldSurface = old
-    func put(_ zone: PrCommentZone, on surface: any TextSurface) {
-      if zone.isFieldPrimary, zone.surface !== surface { placing?.moved.append(zone) }
-      zone.surface = surface
-    }
-    for zone in threads.values {
-      guard case .thread(let thread) = zone.subject else { continue }
-      put(zone, on: thread.side == .old ? old ?? new : new)
-    }
-    for placement in Array(held.values) + drafts {
-      put(placement.zone, on: placement.version == .old ? old ?? new : new)
-    }
-  }
-
-  /// 並びを置いた面が確定した後に呼ぶ（前の面が、並びから外れた入力欄の場を閉じ終えている）。並びに載せた入力欄が、主の
-  /// まま別の面へ移った・置く間に主が外れたなら、置いた面で主にする（push を読んだ面の作り直し・見せ方の切り替え）。
-  /// 並びに載らなかった入力欄の、置く間に外れた主は、ここで外れたものとして扱う。
-  func settlePlacing() {
-    guard let placing else { return }
-    self.placing = nil
-    for zone in placing.moved + placing.lost {
-      if placing.zones.contains(where: { $0 === zone }) {
-        zone.surface?.focus(zone.field)
-      } else if !zone.isFieldPrimary {
-        fieldDidLoseFocus(zone)
-      }
-    }
-  }
-
-  /// 主の入力欄が居る面（主の入力欄が無ければ nil）。
-  var primaryFieldSurface: (any TextSurface)? {
-    (Array(threads.values) + drafts.map(\.zone)).first(where: \.isFieldPrimary)?.surface
-  }
-
-  /// 絵の差し込み `zone` の入力欄が主になった・外れた。並びを置いている間に外れた主は、置いた面が分かるまで取っておく。
-  func fieldFocusDidChange(_ zone: PrCommentZone, primary: Bool) {
-    guard !primary else { return }
-    guard placing == nil else {
-      placing?.lost.append(zone)
-      return
-    }
-    fieldDidLoseFocus(zone)
-  }
-
-  /// 絵の差し込み `zone` の入力欄の主が外れた。空の新しいコメントの欄は閉じ、置けなくなった・削除されたスレッドは、返信の
-  /// 書きかけを空にして主が外れたら手放す。
-  private func fieldDidLoseFocus(_ zone: PrCommentZone) {
-    guard !zone.hasText else { return }
-    switch zone.subject {
-    case .thread(let thread):
-      guard release(thread.id, zone) else { return }
-      onRowsChange(nil)
-    case .draft:
-      guard !zone.isWriting else { return }
-      closeDraft(zone)
-    }
-  }
-
-  /// スレッド `thread` の絵の差し込み（無ければ、返信の書きかけの本文で作る）。
+  /// スレッド `thread` の絵の差し込み（無ければ、スレッドの書きかけで作る）。
   private func zone(for thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange)
     -> PrCommentZone
   {

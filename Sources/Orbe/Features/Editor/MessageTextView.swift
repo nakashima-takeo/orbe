@@ -30,6 +30,11 @@ final class MessageTextView: NSTextView {
   var placeholder = "" {
     didSet { if placeholder != oldValue, string.isEmpty { needsDisplay = true } }
   }
+  var placeholderColor: NSColor = Theme.Color.editorTertiary {
+    didSet { if placeholderColor != oldValue, string.isEmpty { needsDisplay = true } }
+  }
+  /// 改行入力を許すか。false にすると単一行モード（自動折り返しのみ・⇧↵ や ⌃↵ で改行しない）。
+  var allowsNewlines = true
   var onFocus: ((Bool) -> Void)?
   var onWindow: (() -> Void)?
   /// 修飾の無い ↵ を押した（何も入れない）。無ければ ↵ は改行。
@@ -160,7 +165,7 @@ final class MessageTextView: NSTextView {
     super.draw(dirtyRect)
     guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
     let placeholderAttributes: [NSAttributedString.Key: Any] = [
-      .font: metrics.font, .foregroundColor: Theme.Color.editorTertiary,
+      .font: metrics.font, .foregroundColor: placeholderColor,
     ]
     let origin = textContainerOrigin
     let line = NSAttributedString(string: placeholder, attributes: placeholderAttributes)
@@ -190,7 +195,20 @@ final class MessageTextView: NSTextView {
       if !press.isARepeat { onCommit() }
       return
     }
+    guard allowsNewlines else { return }
     super.insertNewline(sender)
+  }
+
+  /// ⌥↵ などのフィールドエディタ無視改行。単一行モードでは改行を入れない。
+  override func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+    guard allowsNewlines else { return }
+    super.insertNewlineIgnoringFieldEditor(sender)
+  }
+
+  /// 段落区切り（⌃O など）。単一行モードでは改行を入れない。
+  override func insertParagraphSeparator(_ sender: Any?) {
+    guard allowsNewlines else { return }
+    super.insertParagraphSeparator(sender)
   }
 
   /// 欄の文字列の全体。置き換えた文字列は欄の属性（`attributes`）をとる（テキスト面の既定では、置き換えた文字列は前の文字列の
@@ -216,6 +234,7 @@ final class MessageTextView: NSTextView {
 
   /// ⌃↵。標準の行区切り（U+2028）はメッセージに見えない字を入れるので、改行にする。
   override func insertLineBreak(_ sender: Any?) {
+    guard allowsNewlines else { return }
     super.insertNewline(sender)
   }
 

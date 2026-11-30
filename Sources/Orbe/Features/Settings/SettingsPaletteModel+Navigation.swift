@@ -19,19 +19,37 @@ extension SettingsPaletteModel {
       .notificationSoundCustomWaitingSameAsDone, .menuBarNotificationDuration, .scmAutoFetch,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
       return .root  // stepper/toggle であって drillIn でない
-    case .notificationSoundCustomDone, .notificationSoundCustomWaiting:
-      // root に行を持たず、カスタム設定サブの中でだけ編集される（`SettingsRegistry.nonRootIDs`）
-      // ——潜る先は「行の ↵ が開くファイル選択」であってサブパレットではない。
+    case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
+      .agentCommandClaude, .agentCommandCodex, .agentCommandAgy:
+      // root に行を持たない（`SettingsRegistry.nonRootIDs`）。
       return .root
     }
   }
 
-  /// root 設定行から font/theme/agent/状態一覧/worktreeDir サブパレットへ潜る。戻り時に選択を復元するため、
-  /// 潜った設定の全行 rootRows 上の index（＝scope 行の分 +1）を覚える。絞り込み中の `render.selected` は
-  /// visibleRootRows の部分集合を指すため、それでなく行の同一性（SettingID）から全行 index を引く。
+  /// 全行 `rootRows` の中で指定した設定項目の index を返す。
+  func rootRowIndex(for id: SettingID) -> Int? {
+    rootRows.firstIndex {
+      if case .setting(let d) = $0 { return d.id == id }
+      return false
+    }
+  }
+
+  /// root 設定行からサブパレットへ潜る。戻り時に選択を復元するため、
+  /// 潜った設定の全行 `rootRows` 上の index を行の同一性（SettingID）から引く。
   func drillIn(_ id: SettingID) {
-    rootRowBeforeDrill = rootOrder.firstIndex { $0.id == id }.map { $0 + 1 } ?? rootRowBeforeDrill
+    rootRowBeforeDrill = rootRowIndex(for: id) ?? rootRowBeforeDrill
     setMode(drillMode(for: id))
+  }
+
+  /// root の「エージェントの起動コマンド」行から編集画面へ潜る。
+  func drillIntoAgentLaunchCommands() {
+    rootRowBeforeDrill =
+      rootRows.firstIndex {
+        if case .agentLaunchCommands = $0 { return true }
+        return false
+      } ?? rootRowBeforeDrill
+    prepareAgentLaunchCommandEditor()
+    setMode(.agentLaunchCommands)
   }
 
   /// worktreeDir のプリセット一覧から「カスタム…」でテキスト入力へ潜る（テキスト入力は最終手段）。

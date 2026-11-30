@@ -48,7 +48,7 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex"])
     XCTAssertEqual(p.render.selected, 0)
     XCTAssertEqual(
-      AgentLauncher.resolveDefault(configured: nil, detected: ["claude", "codex"]), "claude",
+      AgentLauncher.resolveDefault(configured: nil, available: ["claude", "codex"]), "claude",
       "起動側の解決規則と同じキー")
   }
 

@@ -111,4 +111,49 @@ final class MessageTextViewTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === field, "フォーカスは欄に残る")
     XCTAssertEqual(field.string, "fix", "打った文は残る")
   }
+
+  /// 単一行モード（`allowsNewlines = false`）では ⇧↵・⌃↵・⌥↵・段落区切り・合成改行で改行が入らず、
+  /// 修飾なし ↵ は非リピート時のみ `onCommit` を呼ぶ。
+  func testSingleLineModeBlocksNewlinesAndRoutesCommit() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    let field = field()
+    field.allowsNewlines = false
+    field.frame = NSRect(x: 0, y: 0, width: 300, height: 30)
+    window.contentView?.addSubview(field)
+    holdUntilTestEnds(window)
+    window.makeFirstResponder(field)
+    field.string = "claude"
+
+    var commits = 0
+    field.onCommit = { commits += 1 }
+
+    func key(
+      _ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = [], repeat r: Bool = false
+    )
+      throws
+    {
+      let event = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: chars, charactersIgnoringModifiers: chars,
+          isARepeat: r, keyCode: code))
+      deliverKeyDown(event, to: window)
+    }
+
+    try key(36, "\r", [.shift])
+    field.insertLineBreak(nil)
+    field.insertNewline(nil)
+    field.insertNewlineIgnoringFieldEditor(nil)
+    field.insertParagraphSeparator(nil)
+    XCTAssertEqual(field.string, "claude", "⇧↵・⌃↵・⌥↵・段落区切り・合成改行は改行を入れない")
+    XCTAssertEqual(commits, 0)
+
+    try key(36, "\r", repeat: true)
+    XCTAssertEqual(commits, 0, "キーリピートの ↵ は確定しない")
+    try key(36, "\r")
+    XCTAssertEqual(commits, 1, "修飾なし ↵ で確定する")
+  }
 }

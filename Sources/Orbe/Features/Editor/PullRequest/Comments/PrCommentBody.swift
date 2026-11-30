@@ -5,10 +5,20 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// コメントの本文を本文の幅で組んだもの——組んだ本文の字（同じコメントでも本文が変われば組み直す）と、本文の層（原点は本文の
-/// 左上）と、層の高さと、リンクの行き先（本文の中のリンクの押せる場所の通し番号 → URL）。裏のスレッドで組み、main へ渡す。
+/// コメントの本文を本文の幅で組んだもの——組んだ本文の字と提案の段の材料（同じコメントでも、本文が変わるか、提案の段を持つ本文で
+/// 材料が変われば組み直す）と、本文の層（原点は本文の左上）と、層の高さと、リンクの行き先（本文の中のリンクの押せる場所の
+/// 通し番号 → URL）。裏のスレッドで組み、main へ渡す。
 struct PrCommentBody: Sendable {
+  /// 提案の段を組む材料（スレッドごと）——最初の行の番号（スレッドの範囲の始まりの行。スレッドが新しい側の行に付いて
+  /// いなければ nil で、行番号の列を出さない）と、頭の文言の言語。
+  struct Suggestion: Sendable, Equatable {
+    var line: Int?
+    var language: Language
+  }
+
   let source: String
+  /// 組んだときの提案の段の材料（提案の段が無ければ nil）。
+  let suggestion: Suggestion?
   let layer: ZoneLayer
   let height: CGFloat
   let links: [Int: URL]
@@ -17,10 +27,12 @@ struct PrCommentBody: Sendable {
   static let lineHeight = Fonts.editorPrThreadBody.pointSize * Fonts.editorPrThreadBodyLineHeight
 
   /// コメント `comment` の本文 `source` を段に変換し、本文の幅 `width` で段を組んで層にする（純関数。どのスレッドからも
-  /// 呼べる）。段の列は字 12・行高 1.6・段の間 6 で、引用の線は、次の段が同じ引用の線を持てば段の間も引く。仕事は本文の
-  /// 長さに比例する。
-  static func make(_ source: String, comment: String, width: CGFloat) -> PrCommentBody {
-    var parts = Parts(comment: comment, width: width)
+  /// 呼べる）。段の列は字 12・行高 1.6・段の間 6 で、引用の線は、次の段が同じ引用の線を持てば段の間も引く。提案の段は
+  /// 材料 `suggestion` で組む。仕事は本文の長さに比例する。
+  static func make(
+    _ source: String, comment: String, suggestion: Suggestion, width: CGFloat
+  ) -> PrCommentBody {
+    var parts = Parts(comment: comment, suggestion: suggestion, width: width)
     let blocks = PrCommentMarkdown.blocks(source)
     var y: CGFloat = 0
     for (index, block) in blocks.enumerated() {
@@ -29,8 +41,15 @@ struct PrCommentBody: Sendable {
       y += parts.add(block, index: index, top: y, joining: next)
     }
     return PrCommentBody(
-      source: source, layer: ZoneLayer(elements: parts.elements, texts: parts.texts), height: y,
+      source: source,
+      suggestion: blocks.contains(where: \.kind.isSuggestion) ? suggestion : nil,
+      layer: ZoneLayer(elements: parts.elements, texts: parts.texts), height: y,
       links: parts.links)
+  }
+
+  /// 本文 `source` を、提案の段の材料 `suggestion` で組んだものか（違えば組み直す）。
+  func matches(_ source: String, _ suggestion: Suggestion) -> Bool {
+    self.source == source && (self.suggestion == nil || self.suggestion == suggestion)
   }
 
   /// 段の字の左端の、本文の左端からの距離（字下げと、コードブロックの左の余白）。
@@ -42,18 +61,25 @@ struct PrCommentBody: Sendable {
   static func wrapWidth(of block: PrCommentBlock, in width: CGFloat) -> CGFloat {
     max(1, width - block.indent - (block.kind == .code ? Size.editorPrBodyCodePad * 2 : 0))
   }
+
+  /// 提案の段の、字の左端の、段の左端からの距離——行番号の列（`numbered` のときだけ）と ＋ の列の幅。
+  static func suggestionTextLeft(numbered: Bool) -> CGFloat {
+    (numbered ? Size.editorPrSuggestionNumber : 0) + Size.editorPrSuggestionSign
+  }
 }
 
 /// 本文の層の要素と選べる文を積む（座標は本文の左上から）。
 private struct Parts {
   let comment: String
+  let suggestion: PrCommentBody.Suggestion
   let width: CGFloat
   var elements: [ZoneElement] = []
   var texts: [ZoneText] = []
   var links: [Int: URL] = [:]
 
-  init(comment: String, width: CGFloat) {
+  init(comment: String, suggestion: PrCommentBody.Suggestion, width: CGFloat) {
     self.comment = comment
+    self.suggestion = suggestion
     self.width = width
   }
 
@@ -61,11 +87,12 @@ private struct Parts {
   mutating func add(
     _ block: PrCommentBlock, index: Int, top y: CGFloat, joining next: [PrCommentBlock.QuoteBar]
   ) -> CGFloat {
-    let lineHeight = PrCommentBody.lineHeight
-    let typeset = ZoneTextLayout.typeset(
-      block.text, width: PrCommentBody.wrapWidth(of: block, in: width))
-    let pad = block.kind == .code ? Size.editorPrBodyCodePad : 0
-    let height = CGFloat(max(1, typeset.lines.count)) * lineHeight + pad * 2
+    let height: CGFloat
+    if case .suggestion(let deletes) = block.kind {
+      height = suggestion(block, deletes: deletes, index: index, top: y)
+    } else {
+      height = text(block, index: index, top: y)
+    }
     for bar in block.quoteBars {
       let joins = next.contains(bar)
       elements.append(
@@ -76,6 +103,16 @@ private struct Parts {
               height: height + (joins ? Size.editorPrBodyBlockGap : 0)),
             fill: EditorStyle.hairline(0.12))))
     }
+    return height
+  }
+
+  /// 字の段かコードの段 `block`（`index` 番目）を上端 `y` に置き、高さを返す。
+  private mutating func text(_ block: PrCommentBlock, index: Int, top y: CGFloat) -> CGFloat {
+    let lineHeight = PrCommentBody.lineHeight
+    let typeset = ZoneTextLayout.typeset(
+      block.text, width: PrCommentBody.wrapWidth(of: block, in: width))
+    let pad = block.kind == .code ? Size.editorPrBodyCodePad : 0
+    let height = CGFloat(max(1, typeset.lines.count)) * lineHeight + pad * 2
     if block.kind == .code {
       elements.append(
         .box(
@@ -103,6 +140,107 @@ private struct Parts {
         id: "\(comment)#\(index)", typeset: typeset,
         origins: baselines.map { CGPoint(x: left, y: $0) }))
     return height
+  }
+
+  /// 提案の段 `block`（`index` 番目）を上端 `y` に置き、高さを返す——枠（角丸 8・枠 1）の中に、頭（高さ 24 の「提案」）と、
+  /// 直した後の行（行の高さ 18・追加の地。行番号の列と ＋ の列は、折り返した行の最初の段にだけ出す）。行番号の列は、提案の
+  /// 最初の行の番号が在るときだけ出す。行を消す提案（`deletes`）は、頭（「提案: 行を削除」）だけの枠。
+  private mutating func suggestion(
+    _ block: PrCommentBlock, deletes: Bool, index: Int, top y: CGFloat
+  ) -> CGFloat {
+    let head = Size.editorPrSuggestionHead
+    let lineHeight = Size.editorPrSuggestionLine
+    let frame = CGRect(x: block.indent, y: y, width: max(0, width - block.indent), height: 0)
+    let textLeft = PrCommentBody.suggestionTextLeft(numbered: suggestion.line != nil)
+    let source = block.text.string as NSString
+    let typeset =
+      deletes
+      ? nil
+      : ZoneTextLayout.typeset(
+        block.text, width: max(1, frame.width - textLeft - Size.editorPrBodyCodePad))
+    let rows = typeset?.lines ?? []
+    let height = head + CGFloat(rows.count) * lineHeight
+    let radius = Size.editorPrSuggestionRadius
+    suggestionHead(
+      CGRect(x: frame.minX, y: y, width: frame.width, height: head), deletes: deletes)
+    if let typeset {
+      elements.append(
+        .box(
+          ZoneBox(
+            frame: CGRect(
+              x: frame.minX, y: y + head, width: frame.width,
+              height: CGFloat(rows.count) * lineHeight),
+            radius: .init(top: 0, bottom: radius), fill: Ink.editorPrSuggestionRow)))
+      let font = Fonts.editorPrThreadCode
+      let tops = rows.indices.map { y + head + CGFloat($0) * lineHeight }
+      let baselines = tops.map { PrCommentStyle.baseline(top: $0, height: lineHeight, font: font) }
+      var line = suggestion.line
+      for (row, typesetLine) in rows.enumerated() {
+        let start = typesetLine.range.location
+        guard start == 0 || source.character(at: start - 1) == 0x0A else { continue }
+        gutter(line: line, left: frame.minX, baseline: baselines[row])
+        line = line.map { $0 + 1 }
+      }
+      texts.append(
+        ZoneText(
+          id: "\(comment)#\(index)", typeset: typeset,
+          origins: baselines.map { CGPoint(x: frame.minX + textLeft, y: $0) }))
+    }
+    let border = EditorStyle.hairline(Theme.Opacity.editorPrSuggestionBorder)
+    elements.append(
+      .box(
+        ZoneBox(
+          frame: CGRect(x: frame.minX, y: y, width: frame.width, height: height),
+          radius: .init(radius), stroke: .init(color: border, width: 1))))
+    return height
+  }
+
+  /// 提案の段の頭を `band` に置く。直した後の行が続く提案は「提案」（上の 2 角だけ枠の角丸）、行を消す提案（`deletes`）は
+  /// 「提案: 行を削除」（頭だけの枠なので、4 角とも枠の角丸）。
+  private mutating func suggestionHead(_ band: CGRect, deletes: Bool) {
+    let radius = Size.editorPrSuggestionRadius
+    elements.append(
+      .box(
+        ZoneBox(
+          frame: band, radius: .init(top: radius, bottom: deletes ? radius : 0),
+          fill: EditorStyle.fill(Theme.Opacity.editorPrSuggestionHead))))
+    let font = Fonts.editorPrSuggestionHead
+    elements.append(
+      .text(
+        ZoneTextLine(
+          origin: CGPoint(
+            x: band.minX + Size.editorPrSuggestionHeadPadX,
+            y: PrCommentStyle.baseline(top: band.minY, height: band.height, font: font)),
+          runs: [
+            ZoneTextRun(
+              L10n.string(
+                deletes ? .editorPrSuggestionDelete : .editorPrSuggestion, suggestion.language),
+              font: font, color: Ink.textMuted)
+          ])))
+  }
+
+  /// 提案の行の頭——行番号 `line`（在れば。列の幅 40・右寄せ・右の余白 8）と ＋（列の幅 20・中央）を、段の左端 `left` から
+  /// 基線 `baseline` に置く。
+  private mutating func gutter(line: Int?, left: CGFloat, baseline: CGFloat) {
+    var x = left
+    if let line {
+      let font = Fonts.editorLineNumber
+      let run = ZoneTextRun("\(line)", font: font, color: Ink.editorLineNumber)
+      x += Size.editorPrSuggestionNumber
+      elements.append(
+        .text(
+          ZoneTextLine(
+            origin: CGPoint(
+              x: x - Size.editorPrSuggestionNumberPad - ZoneTextLayout.width([run]), y: baseline),
+            runs: [run])))
+    }
+    let sign = ZoneTextRun("+", font: Fonts.editorPrThreadCode, color: Ink.diffAdded)
+    elements.append(
+      .text(
+        ZoneTextLine(
+          origin: CGPoint(
+            x: x + (Size.editorPrSuggestionSign - ZoneTextLayout.width([sign])) / 2, y: baseline),
+          runs: [sign])))
   }
 
   /// 段の見え方ごとの飾り——インラインコードの地（余白込み・角丸 3）、取り消し線、リンクの押せる場所。飾る見え方だけを文の
@@ -190,77 +328,5 @@ private struct Parts {
                 height: PrCommentBody.lineHeight))))
       }
     }
-  }
-}
-
-/// 本文の幅ごとに組んだコメントの本文を覚え、無ければ裏で組む（→ code.md の「載せる側の作り方」）。絵を問われた幅の覚えが
-/// 無い間は、ほかの幅で組んだ同じ本文（仮の層）で絵を組ませ、組み終えたら `done` で描き直させる。覚える幅は最近使った数個だけ。
-@MainActor
-final class PrCommentBodies {
-  /// コメントの id と本文。
-  typealias Comment = (id: String, body: String)
-
-  private var byWidth: [CGFloat: [String: PrCommentBody]] = [:]
-  /// 覚えた幅（使った時が古い順）。
-  private var widths: [CGFloat] = []
-  /// 裏で組んでいる幅と、組み終えた後に組みたい幅。
-  private var typesetting: CGFloat?
-  private var wanted: (width: CGFloat, comments: [Comment])?
-  /// 組み終えた（覚えから絵を組めるようになった）。
-  var done: () -> Void = {}
-
-  private static let keptWidths = 3
-
-  /// 裏で組んでいる。
-  var isTypesetting: Bool { typesetting != nil }
-
-  /// 本文の幅 `width` で組んだコメント `comments` の本文。覚えに無いコメントは裏で組み始め、その間はほかの幅で組んだ同じ
-  /// 本文を返す（どの幅でも組んでいなければ返さない）。返した本文の幅が `width` と違うことがある。
-  func bodies(_ comments: [Comment], width: CGFloat) -> [String: PrCommentBody] {
-    if widths.last != width, let used = widths.firstIndex(of: width) {
-      widths.append(widths.remove(at: used))
-    }
-    let known = byWidth[width] ?? [:]
-    let missing = comments.filter { known[$0.id]?.source != $0.body }
-    guard !missing.isEmpty else { return known }
-    request(missing, width: width)
-    var result = known
-    for comment in missing {
-      result[comment.id] = widths.reversed().lazy.compactMap { [byWidth] in
-        byWidth[$0]?[comment.id]
-      }.first { $0.source == comment.body }
-    }
-    return result
-  }
-
-  private func request(_ comments: [Comment], width: CGFloat) {
-    guard typesetting == nil else {
-      wanted = (width, comments)
-      return
-    }
-    typesetting = width
-    Task.detached(priority: .userInitiated) { [weak self] in
-      let bodies = comments.map {
-        ($0.id, PrCommentBody.make($0.body, comment: $0.id, width: width))
-      }
-      await MainActor.run { [weak self] in self?.store(bodies, width: width) }
-    }
-  }
-
-  private func store(_ bodies: [(String, PrCommentBody)], width: CGFloat) {
-    typesetting = nil
-    if byWidth[width] == nil {
-      widths.append(width)
-      if widths.count > Self.keptWidths { byWidth[widths.removeFirst()] = nil }
-    }
-    for (id, body) in bodies { byWidth[width, default: [:]][id] = body }
-    let next = wanted
-    wanted = nil
-    if let next {
-      let known = byWidth[next.width] ?? [:]
-      let missing = next.comments.filter { known[$0.id]?.source != $0.body }
-      if !missing.isEmpty { request(missing, width: next.width) }
-    }
-    done()
   }
 }

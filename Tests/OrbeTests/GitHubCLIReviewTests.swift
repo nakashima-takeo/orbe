@@ -10,11 +10,11 @@ import XCTest
 /// 出る・`@` で始まる本文がファイルの中身に化ける・長い本文が切れる。未送信のレビューが無いときのスレッドの追加で、空の未送信の
 /// レビューが GitHub に残る。書き込みが読みと同じ短い上限で打ち切られ、届いたか分からない書き込みが増える。
 final class GitHubCLIReviewTests: OrbeTestCase {
-  private var dir: URL!
-  private let id = GitHubItemID(repo: "o/2048", number: 7)!
+  var dir: URL!
+  let id = GitHubItemID(repo: "o/2048", number: 7)!
 
   /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`、書き込みは標準入力の mutation の名前から `create`・`thread`・
-  /// `reply`・`resolve`・`unresolve`・`submit`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に
+  /// `reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に
   /// 残す。答えは種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":
   /// "<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印 `<種類>.waiting.<k>` を置いて、
   /// 合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
@@ -48,6 +48,8 @@ final class GitHubCLIReviewTests: OrbeTestCase {
           *unresolveReviewThread*) kind=unresolve ;;
           *resolveReviewThread*) kind=resolve ;;
           *submitPullRequestReview*) kind=submit ;;
+          *updatePullRequestReviewComment*) kind=update ;;
+          *deletePullRequestReviewComment*) kind=delete ;;
           *) kind=create ;;
         esac
       else
@@ -76,17 +78,17 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     ShellPATH.shared = ShellPATH(probe: { "\(path):/usr/bin:/bin" })
   }
 
-  private func serve(_ kind: String, _ text: String) throws {
+  func serve(_ kind: String, _ text: String) throws {
     try text.write(to: dir.appendingPathComponent(kind), atomically: true, encoding: .utf8)
   }
 
-  private func calls() -> [String] {
+  func calls() -> [String] {
     let text = try? String(contentsOf: dir.appendingPathComponent("calls.log"), encoding: .utf8)
     return text?.split(separator: "\n").map(String.init) ?? []
   }
 
   /// n 回目の呼び出しの argv と、標準入力の JSON の変数。
-  private func call(_ n: Int) throws -> (argv: [String], variables: [String: Any]) {
+  func call(_ n: Int) throws -> (argv: [String], variables: [String: Any]) {
     let argv = try String(contentsOf: dir.appendingPathComponent("argv.\(n)"), encoding: .utf8)
       .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
     let input = try Data(contentsOf: dir.appendingPathComponent("in.\(n)"))
@@ -96,36 +98,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
 
   // MARK: - 読み
 
-  private func thread(
-    _ id: String, line: String = "3", side: String = "RIGHT", subject: String = "LINE",
-    outdated: Bool = false
-  )
-    -> String
-  {
-    #"{"id":"\#(id)","isResolved":false,"isOutdated":\#(outdated),"path":"a.swift","line":\#(line),"#
-      + #""diffSide":"\#(side)","#
-      + #""subjectType":"\#(subject)","viewerCanResolve":true,"viewerCanUnresolve":false,"#
-      + #""viewerCanReply":true,"comments":{"nodes":[{"id":"C\#(id)","author":{"login":"you"},"#
-      + #""body":"b","createdAt":"2026-11-17T01:02:03Z","state":"PENDING"},{"id":"D\#(id)","#
-      + #""author":null,"body":"c","createdAt":"2026-11-17T02:00:00Z","state":"SUBMITTED"}]}}"#
-  }
-
-  private func threads(_ nodes: [String], next cursor: String?) -> String {
-    #"{"nodes":[\#(nodes.joined(separator: ","))],"pageInfo":{"hasNextPage":\#(cursor != nil),"#
-      + #""endCursor":"\#(cursor ?? "end")"}}"#
-  }
-
-  private func firstPage(head: String = "h1", _ page: String) -> String {
-    #"{"data":{"repository":{"pullRequest":{"headRefOid":"\#(head)","#
-      + #""viewerDidAuthor":true,"reviews":{"nodes":[{"id":"R1","#
-      + #""comments":{"totalCount":2}}]},"reviewThreads":\#(page)}}}}"#
-  }
-
-  private func nextPage(head: String = "h1", _ page: String) -> String {
-    #"{"data":{"repository":{"pullRequest":{"headRefOid":"\#(head)","reviewThreads":\#(page)}}}}"#
-  }
-
-  private func read() -> Result<GitHubPullRequestReview, GitHubFailure>? {
+  func read() -> Result<GitHubPullRequestReview, GitHubFailure>? {
     var result: Result<GitHubPullRequestReview, GitHubFailure>?
     let done = expectation(description: "pullRequestReview")
     GitHubCLI().pullRequestReview(id) {
@@ -196,7 +169,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
 
   // MARK: - 書き込み
 
-  private func write(
+  func write(
     _ write: GitHubReviewWrite, pendingReview: String?
   ) -> GitHubReviewWriteResult? {
     var result: GitHubReviewWriteResult?

@@ -208,7 +208,7 @@ private struct CommentSteps {
     diff?.comments?.openDraft(.at(.new, 7))
     settle()
     guard let draft = diff?.comments?.draft(at: .at(.new, 7)) else { return XCTFail("前提: 欄が開く") }
-    surface?.replaceText(of: draft.field, with: "queue の label は定数に寄せたい")
+    surface?.replaceText(of: draft.composer.field, with: "queue の label は定数に寄せたい")
     settle()
   }
 
@@ -228,7 +228,7 @@ private struct CommentSteps {
     surface?.scroll(toFirstLine: 11)
     scene.review.writes = .fail(.unreachable)
     guard let thread = zone("T_coalesce") else { return XCTFail("前提: 既定のスレッド") }
-    thread.surface?.replaceText(of: thread.field, with: "了解。それなら OK")
+    thread.surface?.replaceText(of: thread.composer.field, with: "了解。それなら OK")
     thread.zone(.pressed(PrCommentControl.add))
     settle()
   }
@@ -245,9 +245,9 @@ private struct CommentSteps {
     settle()
   }
 
-  /// 左の列を閉じる（本体が並列の境の値より広くなる）。
+  /// 前の段で畳んだスレッドを開き、左の列を閉じる（本体が並列の境の値より広くなる）。
   func side() {
-    zone("T_coalesce")?.zone(.pressed(PrCommentControl.collapse))
+    zone("T_coalesce")?.zone(.pressed(PrCommentControl.expand))
     scene.pane.sidebar.setOpen(false)
     let pane = scene.pane
     pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")
@@ -302,7 +302,7 @@ private struct CommentSteps {
     diff?.comments?.openDraft(.at(.new, 6))
     settle()
     guard let draft = diff?.comments?.draft(at: .at(.new, 6)) else { return XCTFail("前提: 欄が開く") }
-    surface?.replaceText(of: draft.field, with: "label は bundle id から作りたい")
+    surface?.replaceText(of: draft.composer.field, with: "label は bundle id から作りたい")
     let rewritten = EditorDiffFixtures.edited.replacingOccurrences(
       of: "\"orbe.hooks\"", with: "\"orbe.agent.hooks\"")
     XCTAssertNoThrow(try scene.push(rewritten, subject: "StateHooks: queue の label を改める"))

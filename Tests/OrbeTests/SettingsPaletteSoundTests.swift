@@ -11,8 +11,8 @@ import XCTest
 /// そちらもここの駆動台（`model` / `capture*` / `drillIn`）を使う。
 @MainActor
 final class SettingsPaletteSoundTests: OrbeTestCase {
-  let soundRow = 12
-  let volumeRow = 13  // `rootOrder` で通知音行の次
+  var soundRow: Int { model().rootRowIndex(for: .notificationSound)! }
+  var volumeRow: Int { model().rootRowIndex(for: .notificationSoundVolume)! }
 
   /// 通知音サブの「カスタム」行（12 案の次＝末尾）。
   let customRow = 13

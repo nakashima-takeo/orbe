@@ -1,34 +1,48 @@
 import Foundation
 
-/// PR のコメントの層と、PR ごとの書きかけ——書きかけを欄へ反映し（無い欄は作る）、打った本文を書き戻し、ほかの層が書いた
-/// 変化を自分の欄へ合わせる。書きかけへ書くのは人が欄を打ったときだけで、書きかけを欄へ反映しても書きかけへは書き戻さない。
+/// PR のコメントの層と、PR ごとの書きかけ（返信・編集・新しいコメント）——書きかけを欄へ反映し（無い欄は作る）、打った本文を
+/// 書き戻し、ほかの層が書いた変化を自分の欄へ合わせる。書きかけへ書くのは人が欄を打ったときだけで、書きかけを欄へ反映しても書きかけへは書き戻さない。
 /// 欄の位置を書くのは書きかけを作るときだけで、行を追った結果は書かない（欄の起点から各層がその都度導く）。空白と改行だけの欄の本文
 /// （開いただけの新しいコメントの欄を含む）は層だけが持ち、ほかの字が入った時点で書きかけになる。
 extension PrCommentLayer {
   // MARK: - スレッド
 
-  /// スレッド `thread` の絵の差し込みを、返信の書きかけの本文で作る（書きかけのある欄と、開くよう頼まれたスレッドは、解決済み
-  /// でも開いて出す）。
+  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。解決済みのスレッドは、畳んで
+  /// 出す（返信の書きかけのあるスレッドと、開くよう頼まれたスレッドは、開いて出す）。
   func makeZone(_ thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange) -> PrCommentZone {
+    let draft = state.commentDrafts.threads[thread.id]
     let zone = PrCommentZone(
       subject: .thread(thread), lines: lines, fieldID: "thread:\(thread.id)",
-      text: state.commentDrafts.replies[thread.id]?.body ?? "")
-    zone.isCollapsed = thread.isResolved && !zone.hasText && revealRequest?.thread != thread.id
+      text: draft?.reply ?? "")
+    zone.setEdits(draft?.edits ?? [:])
+    zone.isCollapsed =
+      thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
-    zone.onFieldFocus = { [weak self] zone, primary in
-      self?.fieldFocusDidChange(zone, primary: primary)
+    zone.onEditChange = { [weak self] zone, comment in self?.editDidChange(zone, comment) }
+    zone.onFieldFocus = { [weak self] zone, composer, primary in
+      self?.fieldFocusDidChange(zone, composer, primary: primary)
     }
     zone.onTypeset = { [weak self] zone in self?.zoneDidTypeset(zone) }
     threads[thread.id] = zone
     return zone
   }
 
+  /// スレッド `id` の書きかけを作るときの欄の位置——行を追っていればその起点、そうでなければ最後に置いた所。
+  func spot(ofThread id: String) -> PullRequestState.CommentSpot? {
+    held[id]?.origin ?? lastPlaced[id]
+  }
+
   private func replyDidChange(_ zone: PrCommentZone) {
-    guard case .thread(let thread) = zone.subject,
-      let spot = held[thread.id]?.origin ?? lastPlaced[thread.id]
-    else { return }
-    state.writeReply(zone.text, to: thread, from: spot)
+    guard case .thread(let thread) = zone.subject, let spot = spot(ofThread: thread.id) else {
+      return
+    }
+    state.writeReply(zone.composer.text, to: thread, from: spot)
+  }
+
+  private func editDidChange(_ zone: PrCommentZone, _ comment: String) {
+    guard let thread = zone.threadID, let editor = zone.editors[comment] else { return }
+    state.writeEdit(editor.composer.text, of: comment, in: thread)
   }
 
   /// 行を追っているスレッド `id` の絵の差し込み `zone` を手放す（追っていなければ false）。削除されたスレッドは、絵の差し込みごと
@@ -55,24 +69,28 @@ extension PrCommentLayer {
   func openDraft(_ range: DiffLineRange) -> Bool {
     guard let placed, commentableHunks(placed.ends)?.holds(range) == true else { return false }
     if let draft = drafts.first(where: { $0.range == range && !$0.isGone }) {
-      focusAndReveal(draft.zone)
+      focusAndReveal(draft.zone, draft.zone.composer)
       return true
     }
     let spot = PullRequestState.CommentSpot(range: range, ends: placed.ends, basis: placed.shown)
     let draft = makeDraft(state.issueCommentSerial(), at: spot, text: "")
     drafts.append(draft)
-    onRowsChange { [weak self] in self?.focusAndReveal(draft.zone) }
+    onRowsChange { [weak self] in self?.focusAndReveal(draft.zone, draft.zone.composer) }
     return true
   }
 
-  /// 新しいコメントの欄 `zone` の入力欄に焦点を入れ、欄の絵の全部が見えるところまで、最小限にスクロールする。
-  private func focusAndReveal(_ zone: PrCommentZone) {
+  /// 絵の差し込み `zone` の欄の部品 `composer` の入力欄に焦点を入れ、絵の縦の範囲 `span`（無ければ絵の全部）が見えるところまで、
+  /// 最小限にスクロールする。
+  func focusAndReveal(
+    _ zone: PrCommentZone, _ composer: PrCommentComposer, span: Range<CGFloat>? = nil
+  ) {
     guard let surface = zone.surface else { return }
-    surface.focus(zone.field)
-    surface.reveal(zone, from: 0, to: zone.pictureHeight, policy: .minimal)
+    surface.focus(composer.field)
+    let span = span ?? 0..<zone.pictureHeight
+    surface.reveal(zone, from: span.lowerBound, to: span.upperBound, policy: .minimal)
   }
 
-  /// 新しいコメントの欄を閉じ、その書きかけを消す（「取り消す」・空の欄から焦点が外れた）。
+  /// 新しいコメントの欄を閉じ、その書きかけを消す（「キャンセル」・空の欄から焦点が外れた）。
   func closeDraft(_ zone: PrCommentZone) {
     guard let index = drafts.firstIndex(where: { $0.zone === zone }) else { return }
     drafts.remove(at: index)
@@ -91,22 +109,22 @@ extension PrCommentLayer {
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self, weak draft] zone in
       guard let self, let draft else { return }
-      state.writeComment(serial, path: path, body: zone.text, from: draft.origin)
+      state.writeComment(serial, path: path, body: zone.composer.text, from: draft.origin)
     }
-    zone.onFieldFocus = { [weak self] zone, primary in
-      self?.fieldFocusDidChange(zone, primary: primary)
+    zone.onFieldFocus = { [weak self] zone, composer, primary in
+      self?.fieldFocusDidChange(zone, composer, primary: primary)
     }
     return draft
   }
 
   // MARK: - 書きかけの反映
 
-  /// このファイルの書きかけのうち、層にまだ無いものを欄にする——返信は絵の差し込みを作り
+  /// このファイルの書きかけのうち、層にまだ無いものを欄にする——スレッドの書きかけは絵の差し込みを作り
   /// （置けるかは並びが決め、置けなければ書きかけの欄の位置から行を追う）、新しいコメントは書きかけの欄の位置に欄を開く。
   func adoptDrafts() {
     let stored = state.commentDrafts
-    for reply in stored.replies.values where adopts(reply) {
-      _ = makeZone(reply.thread, lines: GitHubLineRange(reply.spot.range))
+    for draft in stored.threads.values where adopts(draft) {
+      _ = makeZone(draft.thread, lines: GitHubLineRange(draft.spot.range))
     }
     let comments = stored.comments.filter { adopts($0.key, $0.value) }
     guard !comments.isEmpty else { return }
@@ -116,8 +134,8 @@ extension PrCommentLayer {
     drafts.sort { ($0.zone.draftSerial ?? 0) < ($1.zone.draftSerial ?? 0) }
   }
 
-  private func adopts(_ reply: PullRequestState.ReplyDraft) -> Bool {
-    reply.thread.path == path && threads[reply.thread.id] == nil
+  private func adopts(_ draft: PullRequestState.ThreadDraft) -> Bool {
+    draft.thread.path == path && threads[draft.thread.id] == nil
   }
 
   private func adopts(_ serial: Int, _ comment: PullRequestState.CommentDraft) -> Bool {
@@ -126,32 +144,35 @@ extension PrCommentLayer {
 }
 
 /// ほかの層（か状態）が書いた変化を自分の欄へ合わせる。
-/// 返信の欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えたら、その欄を空にする。行を追っている欄は、焦点が無ければ手放す。
-/// 新しいコメントの欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えていれば、閉じる（送った・取り消した・ほかの場所で空にした）。
+/// 返信の欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えたら、その欄を空にする。編集の欄は、編集の書きかけに
+/// 合わせて出し入れし、本文を置く。行を追っている絵は、スレッドの書きかけが無くなって焦点も無ければ手放す。
+/// 新しいコメントの欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えていれば、閉じる（送った・キャンセルした・ほかの場所で空にした）。
 /// 層にまだ無い書きかけがあれば、並びを置き直させて欄にする。
 extension PrCommentLayer: PullRequestCommentDraftsObserver {
   func pullRequestCommentDraftsDidChange(_ state: PullRequestState) {
     let stored = state.commentDrafts
     var changed = false
     for (id, zone) in threads {
-      if let reply = stored.replies[id] {
-        zone.setText(reply.body)
-        continue
+      let draft = stored.threads[id]
+      if let reply = draft?.reply {
+        zone.composer.setText(reply, on: zone.surface)
+      } else if zone.composer.hasText {
+        zone.composer.setText("", on: zone.surface)
       }
-      if zone.hasText { zone.setText("") }
-      if !zone.isFieldPrimary, release(id, zone) { changed = true }
+      zone.setEdits(draft?.edits ?? [:])
+      if draft == nil, zone.primaryComposer == nil, release(id, zone) { changed = true }
     }
     for draft in drafts {
       guard let serial = draft.zone.draftSerial else { continue }
       if let comment = stored.comments[serial] {
-        draft.zone.setText(comment.body)
-      } else if draft.zone.hasText {
+        draft.zone.composer.setText(comment.body, on: draft.zone.surface)
+      } else if draft.zone.composer.hasText {
         drafts.removeAll { $0 === draft }
         changed = true
       }
     }
     let adopting =
-      stored.replies.values.contains { adopts($0) }
+      stored.threads.values.contains { adopts($0) }
       || stored.comments.contains { adopts($0.key, $0.value) }
     if changed || adopting { onRowsChange(nil) }
   }

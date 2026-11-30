@@ -54,6 +54,42 @@ struct ScopedSettingsValues {
   var effTheme: ThemeMode { effective[SettingKeys.theme] }
   var effDefaultAgent: String? { effective[SettingKeys.defaultAgent] }
   var effWorktreeDir: String { effective[SettingKeys.worktreeDir] }
+
+  /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
+  func effAgentLaunchCommand(for command: String) -> String? {
+    effective.agentLaunchCommand(for: command)
+  }
+
+  /// global 層に保存された指定エージェントのカスタム起動コマンド（未設定は nil）。
+  func globalAgentLaunchCommand(for command: String) -> String? {
+    SettingKeys.agentLaunchCommand(for: command).flatMap { global[$0] }
+  }
+
+  /// アクティブ workspace 上書き層に保存された指定エージェントのカスタム起動コマンド（未設定は nil）。
+  func workspaceAgentLaunchCommand(for command: String) -> String? {
+    SettingKeys.agentLaunchCommand(for: command).flatMap { override[$0] }
+  }
+
+  /// アクティブ workspace が起動コマンドを上書きしているエージェント一覧（`AgentCatalog.supported` 順）。
+  var workspaceOverriddenAgentLaunchCommands: [String] {
+    AgentCatalog.supported.filter { workspaceAgentLaunchCommand(for: $0) != nil }
+  }
+
+  /// root の「エージェントの起動コマンド」行の現在値要約（編集中スコープの実効設定から算出）。
+  func agentLaunchCommandsSummary(_ l10n: LocalizationStore) -> String {
+    let custom = AgentCatalog.supported.filter { effAgentLaunchCommand(for: $0) != nil }
+    guard !custom.isEmpty else { return l10n.string(.settingsAgentCmdDefault) }
+    return l10n.format(.settingsAgentCmdCustom, custom.joined(separator: ", "))
+  }
+
+  /// global スコープでアクティブ WS が起動コマンドを上書きしているときの注記。
+  func agentLaunchCommandsWorkspaceOverrideNote(_ l10n: LocalizationStore) -> String? {
+    guard scope == .global else { return nil }
+    let overridden = workspaceOverriddenAgentLaunchCommands
+    guard !overridden.isEmpty else { return nil }
+    return l10n.format(
+      .settingsAgentCmdWsOverrideNote, overridden.joined(separator: ", "))
+  }
   var effNotificationSound: AgentSoundChoice { effective[SettingKeys.notificationSound] }
   var effNotificationSoundEnabled: Bool { effective[SettingKeys.notificationSoundEnabled] }
   var effNotificationSoundVolume: Int { effective[SettingKeys.notificationSoundVolume] }

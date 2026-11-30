@@ -16,7 +16,8 @@ let startTaskTools: [[String: Any]] = [
         + "無いリポジトリは「repository mismatch」で拒否される。prompt は agent の最初の入力になる"
         + "（Home のタスクではタスクの ID とタイトルに添えて渡す。詳細は agent が list_tasks で読む）。作業場ができてタブを開いた時点で返り、"
         + "agent の準備は待たない。返り値は task・workdir・created（作業場を新しく作ったか）・tabId・workspaceId・"
-        + "agent{command,path}、リポジトリのタスクなら repo と branch。"
+        + "agent{command,path,launchCommand?}（path は PATH 未検出時 null・launchCommand はカスタム起動コマンド設定時のみ）、"
+        + "リポジトリのタスクなら repo と branch。"
     ),
     (
       "inputSchema",

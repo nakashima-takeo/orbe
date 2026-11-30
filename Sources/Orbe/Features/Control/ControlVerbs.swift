@@ -35,7 +35,7 @@ extension ControlServer {
   static let verbs: [String: ControlVerb] = [
     "list_workspaces": ControlVerb(.window(listWorkspaces)),
     "list_tabs": ControlVerb(["workspaceId": .workspaceId], .window(listTabs)),
-    "list_agents": ControlVerb(.window(listAgents)),
+    "list_agents": ControlVerb(["workspaceId": .workspaceId], .window(listAgents)),
     "get_tab_text": ControlVerb(["tabId": .int, "scrollback": .bool], .window(getTabText)),
     "send_text": ControlVerb(["tabId": .int, "text": .string], .window(sendText)),
     "send_key": ControlVerb(["tabId": .int, "key": .string], .window(sendKey)),

@@ -35,9 +35,11 @@ extension WindowController {
       tasks: taskStore, githubItems: .shared, agents: worktreeAgents, task: task?.id)
     if let task { readHomeTaskFolder(task, p, binding) }
     guard let provider = makeWorktreePaletteProvider(p, binding) else { return }
-    p.setTargets(
-      agents: agentLauncher.detectedAgents,
-      defaultCommand: agentLauncher.resolvedDefaultCommand)
+    if let workspace = binding.workspace {
+      p.setTargets(
+        agents: availableAgents(in: workspace),
+        defaultCommand: resolveDefaultAgent(in: workspace)?.command)
+    }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
 
     // クロージャは兄弟パレット同様 [weak self] のみとし、p/provider は self.model 経由で辿る
@@ -131,6 +133,9 @@ extension WindowController {
       return
     }
     binding.workspace = opened
+    p.setTargets(
+      agents: availableAgents(in: opened),
+      defaultCommand: resolveDefaultAgent(in: opened)?.command)
     model.worktreePaletteProvider?.detach()
     p.discardRepositoryFacts()
     let provider = makeWorktreePaletteProvider(p, binding)

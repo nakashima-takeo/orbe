@@ -40,7 +40,8 @@ extension WindowController {
     let state = TabState(
       cwd: cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: workspaces[workspaceIndex]))
+    let ws = workspaces[workspaceIndex]
+    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
     if let firstInput { tab.addWakeInput(firstInput) }
     let opened = place(tab, workspaceIndex: workspaceIndex, selects: true)
     refreshAgentSessionTabs()
@@ -111,5 +112,23 @@ extension WindowController {
     tab.group.materialize()
     model.content.addSubview(view)  // viewDidMoveToWindow → createSurface
     view.removeFromSuperview()  // detach。surface は生存
+  }
+
+  /// 指定 workspace で起動可能なエージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
+  func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
+  }
+
+  /// 指定 workspace の実効デフォルトエージェント。
+  func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    let available = AgentCatalog.availableAgents(
+      detected: agentLauncher.detectedAgents, settings: settings)
+    guard
+      let command = AgentLauncher.resolveDefault(
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
+    else { return nil }
+    return available.first { $0.command == command }
   }
 }

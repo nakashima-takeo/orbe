@@ -121,7 +121,7 @@ extension EditorDiffTests {
     surface.beginLeadingMarkDrag(spot)
     surface.finishLeadingMarkDrag()
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
-    XCTAssertTrue(draft.isFieldPrimary, "開いた欄の入力欄が主")
+    XCTAssertTrue(draft.composer.isPrimary, "開いた欄の入力欄が主")
     surface.flush()
     let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(draft)))
     let lineHeight = surface.rows.lineHeight
@@ -164,14 +164,14 @@ extension EditorDiffTests {
     }
     try press(1)
     let written = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
-    surface.replaceText(of: written.field, with: "残る")
-    XCTAssertTrue(written.isFieldPrimary, "前提: 字のある欄の入力欄が主")
+    surface.replaceText(of: written.composer.field, with: "残る")
+    XCTAssertTrue(written.composer.isPrimary, "前提: 字のある欄の入力欄が主")
     try press(3)
-    XCTAssertEqual(layer.draft(at: .at(.new, 3))?.isFieldPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertEqual(layer.draft(at: .at(.new, 3))?.composer.isPrimary, true, "開いた欄の入力欄が主")
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), written, "字のある欄は残る")
-    XCTAssertFalse(written.isFieldPrimary, "字のある欄の入力欄は主でなくなる")
+    XCTAssertFalse(written.composer.isPrimary, "字のある欄の入力欄は主でなくなる")
     try press(0)
-    XCTAssertEqual(layer.draft(at: .at(.new, 0))?.isFieldPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertEqual(layer.draft(at: .at(.new, 0))?.composer.isPrimary, true, "開いた欄の入力欄が主")
     XCTAssertNil(layer.draft(at: .at(.new, 3)), "空の欄は閉じる")
   }
 

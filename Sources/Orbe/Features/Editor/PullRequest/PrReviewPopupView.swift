@@ -22,7 +22,8 @@ struct PrReviewPopupView: View {
         let pending = state.review?.pendingReview?.commentCount ?? 0
         if pending > 0 {
           section(l10n.format(.editorPrReviewPending, pending)) {
-            PrPendingCommentList(popup: popup, comments: state.pendingComments)
+            PrPendingCommentList(
+              popup: popup, comments: state.pendingComments, edited: state.editedComments)
           }
         }
         if state.outdatedThreadCount > 0 {
@@ -128,15 +129,19 @@ private struct PrPopupLink: View {
   }
 }
 
-/// 未送信のコメントの行のリスト（6 行まで見せ、越える分はスクロールする）。
+/// 未送信のコメントの行のリスト（6 行まで見せ、越える分はスクロールする）。`edited` は、保存していない編集がある
+/// コメントの id。
 private struct PrPendingCommentList: View {
   let popup: PrReviewPopup
   let comments: [PullRequestState.PendingComment]
+  let edited: Set<String>
 
   var body: some View {
     let rows = VStack(spacing: 0) {
       ForEach(comments, id: \.id) { comment in
-        PrPendingCommentRow(comment: comment) { popup.press(comment) }
+        PrPendingCommentRow(comment: comment, isEdited: edited.contains(comment.id)) {
+          popup.press(comment)
+        }
       }
     }
     if comments.count > Theme.Layout.editorPrPopupRows {
@@ -150,11 +155,14 @@ private struct PrPendingCommentList: View {
 }
 
 /// 未送信のコメントの行（高さ 26・左右の余白 8・角丸 6・左右へ 6 はみ出す）: 場所の札 `ファイル名:行`（mono 11.5・accentBright・
-/// 地 accent .2）と本文の先頭の 1 行（textSecondary。収まらなければ末尾を省く）。今の diff に置けない行は弱い色。ホバーで地。
+/// 地 accent .2）と本文の先頭の 1 行（textSecondary。収まらなければ末尾を省く）。保存していない編集があるコメントは、右端に
+/// 「編集中」の札（一覧の行の状態を示す札と同じ形）。今の diff に置けない行は弱い色。ホバーで地。
 private struct PrPendingCommentRow: View {
   let comment: PullRequestState.PendingComment
+  let isEdited: Bool
   let action: () -> Void
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.localization) private var l10n
   @State private var hovered = false
 
   var body: some View {
@@ -178,6 +186,7 @@ private struct PrPendingCommentRow: View {
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: 0)
+      if isEdited { EditorTag(text: l10n.string(.editorPrReviewEditing)) }
     }
     .padding(.horizontal, Theme.Layout.editorPrPopupRowPadX)
     .frame(height: Theme.Layout.editorPrPopupRow)

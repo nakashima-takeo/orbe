@@ -69,10 +69,14 @@ let tools: [[String: Any]] =
       readOnlyAnnotation,
       (
         "description",
-        "検出済みのエージェント CLI（claude / codex / agy）を列挙する。各要素は command と解決済み絶対 path。"
-          + "spawn_agent の command に渡す候補源。検出未完了なら空配列を返す。"
+        "対象 workspace で利用可能なエージェント（claude / codex / agy。PATH 検出またはカスタム起動コマンド設定済み）を列挙する。"
+          + "各要素は command・path（PATH 未検出時は null）・launchCommand（カスタム起動コマンド設定時のみ）。"
+          + "spawn_agent の command に渡す候補源。利用可能なものが無ければ空配列を返す。"
       ),
-      ("inputSchema", schema([:])),
+      (
+        "inputSchema",
+        schema(["workspaceId": strProp("この workspace の実効設定で解決する（省略時アクティブ。未知 id はエラー）")])
+      ),
     ]),
     obj([
       ("name", "get_tab_text"),
@@ -135,10 +139,11 @@ let tools: [[String: Any]] =
       ("name", "spawn_agent"),
       (
         "description",
-        "検出済みエージェントを新タブで起こす。GUI の起動と同じ経路（解決済み絶対パス・login shell の PATH 注入）"
+        "対象 workspace で利用可能なエージェント（PATH 検出またはカスタム起動コマンド設定済み）を新タブで起こす。"
+          + "GUI の起動と同じ経路（未設定時は解決済み絶対パス、カスタム設定時は /bin/sh -c・login shell の PATH 注入）"
           + "を通るので、シェルの PATH に依存する子プロセスも動く。command 省略時は対象 workspace の実効デフォルト。"
           + "workspaceId を指定してもその workspace は**前面化しない**（手元の画面は動かない）。"
-          + "戻り値は tabId / workspaceId / agent{command,path} / ready / seq。idle を報告できる"
+          + "戻り値は tabId / workspaceId / agent{command,path,launchCommand?} / ready / seq。idle を報告できる"
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
           + "返すので、続けて prompt_agent を送れる。ready:false は prompt を送れる保証が無い——codex / agy は"
           + "idle を報告できず即返り、時間切れ（timedOut:true）はタブは開いたが報告がまだ来ていない。"
@@ -168,9 +173,10 @@ let tools: [[String: Any]] =
       (
         "description",
         "既存セッションを再開する形でエージェントを新タブで起こす（claude --resume / codex resume / agy --conversation）。"
-          + "起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は spawn_agent と同じで、"
-          + "対象 workspace は前面化しない。sessionId の出所は spawn_agent の agentSessionId か "
-          + "list_tabs の agentSessionId。"
+          + "既に同じ会話が生きたタブにあれば新規起動せずそのタブ（所属 workspace の workspaceId・agent、再解決不能時は"
+          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は"
+          + " spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
+          + " agentSessionId。"
       ),
       (
         "inputSchema",

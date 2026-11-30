@@ -63,6 +63,8 @@ final class EditorDiff {
   var carried: Carried?
   /// PR の diff のコメントの層（ほかの種類の diff には無い）。
   let comments: PrCommentLayer?
+  /// コメントの層が確認を頼んだ（見せている間、pane が面の中の確認の器で出す）。
+  var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
 
   init(
     id: Key, source: any EditorDiffSource, surfaces: EditorSurfaces,
@@ -80,6 +82,7 @@ final class EditorDiff {
     }
     comments?.onRowsChange = { [weak self] in self?.applyRows(then: $0) }
     comments?.onRevealChange = { [weak self] in self?.revealRequestedThread() }
+    comments?.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
   }
 
   /// 種類の出どころで開く。作業ツリー diff は `documents`（セッション）から新しい側の文書を引く。テキスト面を作れなければ
@@ -102,9 +105,6 @@ final class EditorDiff {
 
   /// 新しい側の文書（出どころが新しい側に文書を使っていなければ nil）。
   var document: EditorDocument? { source.document }
-
-  /// 主の入力欄（PR のコメントの返信・新しいコメントの欄）が居る面（無ければ nil）。
-  var primaryFieldSurface: (any TextSurface)? { comments?.primaryFieldSurface }
 
   /// 新しい側の面（作業ツリーなら文書の面、ほかは diff が持つ面。中身が見せられなければ nil）。
   var newSurface: (any TextSurface)? {

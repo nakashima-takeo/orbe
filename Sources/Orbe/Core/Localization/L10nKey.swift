@@ -571,6 +571,45 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomErrUnreadable
   case settingsSoundCustomErrSilent
   case settingsSoundCustomErrStorage
+  case settingsAgentCmds
+  case settingsAgentCmdBreadcrumb
+  case settingsAgentCmdDefault
+  case settingsAgentCmdCustom
+  case settingsAgentCmdWsOverrideNote
+  case settingsAgentCmdHeading
+  case settingsAgentCmdScopeOverride
+  case settingsAgentCmdResetDefault
+  case settingsAgentCmdResetInherited
+  case settingsAgentCmdBadgeUnsaved
+  case settingsAgentCmdBadgeSaved
+  case settingsAgentCmdBadgeResetDefault
+  case settingsAgentCmdBadgeResetInherited
+  case settingsAgentCmdHintGlobal
+  case settingsAgentCmdHintWorkspace
+  case settingsAgentCmdPlaceholderGlobal
+  case settingsAgentCmdPlaceholderWs
+  case settingsAgentCmdPreviewTitle
+  case settingsAgentCmdPreviewSyntaxError
+  case settingsAgentCmdPreviewNew
+  case settingsAgentCmdPreviewResume
+  case settingsAgentCmdPreviewFooter
+  case settingsAgentCmdPreviewGlobal
+  case settingsAgentCmdErrControlChar
+  case settingsAgentCmdErrSingleQuote
+  case settingsAgentCmdErrDoubleQuote
+  case settingsAgentCmdErrSubstitution
+  case settingsAgentCmdErrGroup
+  case settingsAgentCmdErrHeredoc
+  case settingsAgentCmdErrTrailingSlash
+  case settingsAgentCmdErrComment
+  case settingsAgentCmdErrConsecutiveOp
+  case settingsAgentCmdErrTrailingOp
+  case settingsAgentCmdErrCompoundEnd
+  case settingsAgentCmdErrNoCommand
+  case settingsAgentCmdErrShellSyntax
+  case settingsAgentCmdWarnNoDaemon
+  case settingsAgentCmdWarnSkipPerms
+  case settingsAgentCmdWarnCompound
 
   // MARK: - Search バー
   case searchPlaceholder
@@ -648,20 +687,26 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadResolved
   case editorPrThreadResolve
   case editorPrThreadUnresolve
-  case editorPrThreadCollapse
-  case editorPrThreadExpand
   case editorPrThreadAdd
   case editorPrThreadResolveReply
-  case editorPrThreadCancel
   case editorPrThreadReplyPlaceholder
   case editorPrThreadNotReady
   case editorPrThreadNotCurrent
   case editorPrThreadLineGone
   case editorPrThreadDetached
   case editorPrThreadDeleted
+  case editorPrSuggestion
+  case editorPrSuggestionDelete
+  case editorPrCommentEdit
+  case editorPrCommentDelete
+  case editorPrCommentSave
+  case editorPrCommentDeleted
+  case editorPrCommentDeleteTitle
+  case editorPrCommentDeleteMessage
   case editorPrWriteTimedOut
   case editorPrReview
   case editorPrReviewPending
+  case editorPrReviewEditing
   case editorPrReviewButtonPending
   case editorPrReviewOverall
   case editorPrReviewApprove
@@ -951,6 +996,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTabTitleFontSystemName
   case settingsTheme
   case settingsDefaultAgent
+  case settingsAgentCommandClaude
+  case settingsAgentCommandCodex
+  case settingsAgentCommandAgy
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink

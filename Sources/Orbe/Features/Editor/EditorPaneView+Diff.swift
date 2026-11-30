@@ -18,6 +18,10 @@ extension EditorPaneView {
       refreshHeader()
       needsLayout = true
     }
+    diff.onConfirm = { [weak self, weak diff] content, action in
+      guard let self, let diff, self.diff === diff else { return }
+      confirm.show(content, confirm: action)
+    }
     diff.present(fittingDiffMode)
     installDiffSurfaces(diff)
   }
@@ -34,7 +38,7 @@ extension EditorPaneView {
       installDiffSurfaces(diff, restoringFocus: false)
     } then: { [weak self, weak diff] in
       guard let self, let diff, self.diff === diff else { return }
-      let fieldOnLeft = diff.primaryFieldSurface.map { $0 === diff.oldSurface } == true
+      let fieldOnLeft = diff.comments?.primaryFieldSurface.map { $0 === diff.oldSurface } == true
       diffFocusesLeft = mode == .side && fieldOnLeft
       if hadFocus, window?.firstResponder !== focusTarget {
         window?.makeFirstResponder(focusTarget)
@@ -45,6 +49,7 @@ extension EditorPaneView {
   /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面の見え方は、次に見せる側が載せる）。
   func hideDiff(_ diff: EditorDiff) {
     diff.onPresentationChange = nil
+    diff.onConfirm = nil
     diff.comments?.endReveal()
     observeDiff(diff, false)
     for view in diffViews { view.removeFromSuperview() }
