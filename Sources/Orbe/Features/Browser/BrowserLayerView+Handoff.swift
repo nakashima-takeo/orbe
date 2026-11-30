@@ -14,7 +14,11 @@ extension BrowserLayerView {
       self?.openActiveHandoffInApp()
     }
     handoffActions.onToggleAlwaysExternal = { [weak self] in
-      self?.toggleActiveExternalHandoff()
+      guard let self else { return }
+      self.closePopover()
+      self.endURLEditingKeepingFocus()
+      self.toggleActiveExternalHandoff()
+      self.focusBrowser()
     }
     handoffActions.onReturnToUnderlyingPage = { [weak self] in
       self?.returnToUnderlyingPageFromHandoff()

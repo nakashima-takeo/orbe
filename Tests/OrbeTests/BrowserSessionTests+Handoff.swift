@@ -141,6 +141,37 @@ extension BrowserSessionTests {
     try assertCrossOriginPopupDoesNotBypassToExternalHandoff(
       session: session, tabId: tab2.id, extURL: extURL, fakeServices: fakeServices,
       finishes: { finishes })
+
+    // 4. 裏ページなし（hasUnderlyingPage == false）の案内カード表示中は goBack() が裏ランタイムへフォールスルーしない。
+    try assertGoBackDoesNotFallThroughWhenHandoffHasNoUnderlyingPage(
+      session: session, originServer: originServer, extURL: extURL, finishes: { finishes })
+  }
+
+  private func assertGoBackDoesNotFallThroughWhenHandoffHasNoUnderlyingPage(
+    session: BrowserSession, originServer: LocalLoopbackHTTPServer, extURL: URL,
+    finishes: () -> Int
+  ) throws {
+    let tab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let firstURL = originServer.url(for: "/home")
+    let secondURL = originServer.url(for: "/home?step=2")
+
+    let beforeFirst = finishes()
+    XCTAssertTrue(session.load(firstURL))
+    pumpMain(until: { finishes() > beforeFirst }, timeout: 5, "1 ページ目読込")
+    let beforeSecond = finishes()
+    XCTAssertTrue(session.load(secondURL))
+    pumpMain(until: { finishes() > beforeSecond }, timeout: 5, "2 ページ目読込")
+    let runtime = try XCTUnwrap(session.runtimes[tab.id])
+    XCTAssertTrue(runtime.canGoBack, "前提: 裏ランタイムは戻る履歴を持つ")
+
+    session.handoffStates[tab.id] = BrowserHandoffState(
+      url: extURL, host: "localhost", openedExternally: true, hasUnderlyingPage: false,
+      isPendingBackgroundRedirect: false)
+    session.goBack()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    XCTAssertEqual(session.activeHandoffState?.url, extURL, "裏ページなしカードは goBack() で閉じない")
+    XCTAssertEqual(
+      runtime.committedURL, secondURL, "案内カード表示中の goBack() は裏ランタイムへフォールスルーしない")
   }
 
   private func assertTargetBlankAndBackgroundRedirect(

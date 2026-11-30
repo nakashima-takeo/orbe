@@ -20,8 +20,8 @@ extension BrowserLayerView {
     if isEditingURL {
       endURLEditingKeepingFocus()
     }
+    reclaimFocusToSelfIfInside(contentView)
     if mountedRuntime !== next {
-      reclaimFocusToSelfIfInside(contentView)
       mountedRuntime?.webView.removeFromSuperview()
       mountedRuntime = next
     }
@@ -60,8 +60,10 @@ extension BrowserLayerView {
       if findController.isOpen {
         closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
       }
-      reclaimFocusToSelfIfInside(contentView)
       clearWebSnapshot()
+    }
+    if isNowShowingCard || wasShowingCard || (wasEmpty && isNowNavigated) {
+      reclaimFocusToSelfIfInside(contentView)
     }
     syncContentVisibility(for: next)
     syncToolbar(from: next)

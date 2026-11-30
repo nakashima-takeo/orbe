@@ -256,7 +256,10 @@ extension BrowserSession {
   }
 
   func goBack() {
-    if dismissActiveHandoffCard() { return }
+    guard activeHandoffState == nil else {
+      _ = dismissActiveHandoffCard()
+      return
+    }
     activeRuntime?.goBack()
   }
 
