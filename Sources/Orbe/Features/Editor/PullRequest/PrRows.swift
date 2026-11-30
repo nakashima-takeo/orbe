@@ -35,16 +35,19 @@ struct PrLayout {
     case file(path: String, change: GitHubPullRequestContent.Change, depth: Int)
   }
 
-  static let empty = PrLayout(items: [])
+  static let empty = PrLayout(items: [], matchCount: 0)
 
   let items: [Item]
+  /// 絞り込みの条件に合ったファイルの数（残したファイルとフォルダの開閉に依らない）。
+  let matchCount: Int
   /// 同一性 → 行。連なりの行は、覆っているどの段のパスからも引ける。
   let index: [PrRowID: Int]
   /// 変更ファイルの行（「概要」の行の下のフォルダとファイル）の番号。
   let filesRows: Range<Int>
 
-  init(items: [Item]) {
+  init(items: [Item], matchCount: Int) {
     self.items = items
+    self.matchCount = matchCount
     var index: [PrRowID: Int] = [:]
     for (row, item) in items.enumerated() {
       switch item {
@@ -150,13 +153,18 @@ struct PrLayout {
     matches: (GitHubPullRequestContent.File) -> Bool, keep: String?,
     isClosed: (String) -> Bool
   ) -> PrLayout {
-    let files = ordered.filter { $0.path == keep || matches($0) }
+    var matchCount = 0
+    let files = ordered.filter { file in
+      let matched = matches(file)
+      if matched { matchCount += 1 }
+      return matched || file.path == keep
+    }
     var items: [Item] = [.overview]
     items +=
       asTree
       ? tree(files, isClosed: isClosed)
       : files.map { .file(path: $0.path, change: $0.change, depth: 0) }
-    return PrLayout(items: items)
+    return PrLayout(items: items, matchCount: matchCount)
   }
 
   /// ツリーの並び `ordered` に、フォルダの行を挟む。フォルダの配下のファイルは並びの中で続くので、前のファイルとの共通の

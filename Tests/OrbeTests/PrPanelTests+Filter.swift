@@ -8,7 +8,7 @@ import XCTest
 /// 開閉）を既定に戻すこと。
 ///
 /// 壊れると何が起きるか: PR の画面を出しても左の列で何も選ばれていない。コミットへ切り替えても、消えた列に焦点が残る。
-/// 絞り込みがディレクトリの名前にも掛かる。「未確認だけ」の間に `v` を押すと、見ているファイルの行が足元から消え、続けて
+/// 絞り込みがディレクトリの名前にも掛かる。合うファイルがあるのに「一致するファイルがありません。」が出る。「未確認だけ」の間に `v` を押すと、見ているファイルの行が足元から消え、続けて
 /// 押したチェックが別の行に当たる。ブランチを切り替えて別の PR になっても、前の PR の絞り込みやコミットの切り替えが残り、
 /// 次の PR の変更ファイルが一部しか見えない。
 extension PrPanelTests {
@@ -77,6 +77,22 @@ extension PrPanelTests {
     XCTAssertNotNil(panel.layout.index[.file("src/b.swift")], "本体のファイルは残る")
     panel.diffPath = nil
     XCTAssertNil(panel.layout.index[.file("src/b.swift")], "本体がほかへ移ると消える")
+  }
+
+  /// 「一致するファイルがありません。」は、条件に合うファイルの有無で決まる——合うファイルを本体に出していても、合う
+  /// ファイルのフォルダを畳んでも出さず、本体のファイルを残しているだけの間は出す。
+  func testNoMatchesFollowsTheMatchingFilesNotTheShownRows() throws {
+    _ = try shown()
+    panel.setFilterText("x.swift")
+    panel.diffPath = "src/a/x.swift"
+    XCTAssertFalse(panel.matchesNothing, "合うファイルを本体に出している")
+    panel.toggleFolder(at: try row(.folder("src/a")), in: panel.layout)
+    XCTAssertNil(panel.layout.index[.file("src/a/x.swift")], "前提: 合うファイルのフォルダを畳む")
+    XCTAssertFalse(panel.matchesNothing, "合うファイルのフォルダを畳んでいる")
+
+    panel.setFilterText("zzz")
+    XCTAssertNotNil(panel.layout.index[.file("src/a/x.swift")], "前提: 本体のファイルは残る")
+    XCTAssertTrue(panel.matchesNothing, "本体のファイルを残しているだけ")
   }
 
   /// worktree の今の PR が替わると、左の列の切り替え（変更ファイルかコミットか）・絞り込み・フォルダの開閉・説明の開閉は

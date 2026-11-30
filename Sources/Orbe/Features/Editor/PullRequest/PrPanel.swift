@@ -204,12 +204,7 @@ final class PrPanel {
   }
 
   /// 絞り込みに合うファイルが 1 つも無い（本体のファイルを残しているだけの間を含む）。
-  var matchesNothing: Bool {
-    filter.isActive
-      && !layout.items.contains {
-        if case .file(let path, _, _) = $0 { path != diffPath } else { false }
-      }
-  }
+  var matchesNothing: Bool { filter.isActive && layout.matchCount == 0 }
 
   /// コミットの列が読み直す版。
   var commitsVersion: Int { builtVersion }
