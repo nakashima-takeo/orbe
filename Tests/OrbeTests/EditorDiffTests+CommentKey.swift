@@ -6,12 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の画面のキー c——焦点のある差分の面の本文の、キャレットの行か選択の行の範囲に、新しいコメントの欄を開く。コメントの欄で
-/// 打っている間は字として入る。
+/// PR の画面のキー c と行の頭の「＋」——キー c は、焦点のある差分の面の本文の、キャレットの行か選択の行の範囲に、新しい
+/// コメントの欄を開く。コメントの欄で打っている間は字として入る。「＋」は、その行に欄を開き、開いた欄の入力欄を主にする。
 ///
 /// 壊れると何が起きるか: マウスなしではコメントを始められない。返信を打っている最中に c を打つと欄が開いて字が入らない。選択の
 /// 最後の行の次の行頭まで選んだときに、1 行多い範囲の欄が開く。折り返した高い行で欄を開くと、欄が画面の外に開いて、何も
-/// 起きなかったように見える。
+/// 起きなかったように見える。「＋」で開いた欄に焦点が入らず、打っても字が入らない。別の欄が主のときに「＋」を押すと、
+/// 開いた欄がすぐ閉じ、焦点が前の欄へ戻る。
 extension EditorDiffTests {
   /// キャレットの行に 1 行の欄が、選択があればその行の範囲の欄が開く（選択が行頭で終わっていれば、その行は含めない）。
   func testCOpensADraftOnTheCaretLineOrTheSelectedLines() throws {
@@ -129,6 +130,28 @@ extension EditorDiffTests {
     XCTAssertGreaterThanOrEqual(top, Double(first) * lineHeight - 0.5)
     XCTAssertLessThanOrEqual(
       top + surface.rows.heights[block], Double(first + visible) * lineHeight + 0.5, "欄の全部が見える")
+  }
+
+  /// 空の欄の入力欄が主のまま、別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、空の欄は閉じる。
+  func testPressingTheLeadingMarkWhileAnEmptyDraftIsPrimaryMovesToTheNewDraft() throws {
+    let (diff, tab) = try commentedTab(Remote())
+    let window = try XCTUnwrap(tab.group.view.editor.window)
+    window.setContentSize(NSSize(width: 900, height: 800))
+    window.contentView?.layoutSubtreeIfNeeded()
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    surface.flush()
+    let lineCount = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text).lineCount
+    let press = { (line: Int) throws in
+      let spot = try XCTUnwrap(surface.rows.spot(of: .document(line), lineCount: lineCount))
+      surface.beginLeadingMarkDrag(spot)
+      surface.finishLeadingMarkDrag()
+    }
+    try press(1)
+    XCTAssertEqual(layer.draft(at: .at(.new, 1))?.isFieldPrimary, true, "前提: 空の欄の入力欄が主")
+    try press(3)
+    XCTAssertEqual(layer.draft(at: .at(.new, 3))?.isFieldPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertNil(layer.draft(at: .at(.new, 1)), "空の欄は閉じる")
   }
 
   /// 欄で打っている間は、c を扱わない（字として欄に入る）。
