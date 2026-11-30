@@ -68,6 +68,34 @@ extension SurfacePairTests {
     assertPaired(both)
   }
 
+  /// 新しいファイルの並列（左は全部が詰め物）の先頭で Enter を打ち、同じ取引で左の詰め物を 1 つ増やして置き直しても、
+  /// 揃え直す対は打った所だけ（増えた詰め物を末尾に足したことにして、末尾までの対を辿らない）。
+  func testPlacingAnAddedPadAtTheHeadOfANewFileRealignsOnlyTheHead() throws {
+    let count = 40
+    let both = try pair("", text(Array(repeating: 10, count: count)))
+    let (left, right) = (both.left.surface, both.right.surface)
+    let pads = { (count: Int) in
+      SurfaceRows(
+        insertions: [
+          RowInsertion(
+            line: 0, content: .lines(Array(repeating: InsertedLine(style: 0), count: count)))
+        ])
+    }
+    left.setRows(pads(count - 1))
+    right.selectedRange = NSRange(location: 0, length: 0)
+    var span: RowLayout.PairSpan?
+    right.input {
+      right.editor.perform(.insert("\n"))
+      left.setRows(pads(count))
+      right.setRows(SurfaceRows())
+      span = Unpaired.span(
+        right.transaction?.unpaired ?? Unpaired(), left.transaction?.unpaired ?? Unpaired(),
+        counts: (right.rows.itemCount, left.rows.itemCount))
+    }
+    XCTAssertEqual(span, .items([0..<2]))
+    assertPaired(both)
+  }
+
   /// 詰め物を 1 つ足す置き直しは、足した項目から、項目の数の増減が左右で同じ所までを揃え直す（打った行より上と、
   /// 足した詰め物より下の対は、前と同じ 2 項目のまま）。
   func testPlacingAnAddedPadRealignsUpToThePad() throws {
