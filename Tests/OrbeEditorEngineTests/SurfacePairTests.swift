@@ -29,10 +29,12 @@ final class SurfacePairTests: EngineTestCase {
     }.joined(separator: "\n")
   }
 
-  /// 左右の本文を開いて、折り返す並列の構成にして結んだ 2 面（右が先に結んだ面）。
-  func pair(_ left: String, _ right: String) throws -> (left: Opened, right: Opened) {
-    let a = try open(left, size: size)
-    let b = try open(right, size: size)
+  /// 左右の本文を開いて、折り返す並列の構成にして結んだ 2 面（右が先に結んだ面）。`style` は 2 面の見え方。
+  func pair(
+    _ left: String, _ right: String, style: TextSurfaceStyle? = nil
+  ) throws -> (left: Opened, right: Opened) {
+    let a = try open(left, size: size, style: style)
+    let b = try open(right, size: size, style: style)
     for opened in [a, b] { opened.surface.setPresentation(side, rows: SurfaceRows()) }
     b.surface.shareScroll(with: a.surface)
     return (a, b)
@@ -125,6 +127,24 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertEqual(left.rows.unit(ofLine: 4), right.rows.unit(ofLine: 5))
   }
 
+  /// 複数のカーソルで、行が減る編集と増える編集を一度に打ち、全体の行の数が変わらなくても、2 か所の間の対は揃う。
+  func testEditsThatRemoveAndAddLinesAtOnceKeepThePairsBetweenAligned() throws {
+    // 離れた 2 か所だけを揃え、間の対を辿らない長さの本文。
+    let lengths = (0..<40).flatMap { _ in [10, 150, 10, 90, 10, 150, 40, 10, 200, 10] }
+    let both = try pair(text(lengths.reversed()), text(lengths))
+    let right = both.right.surface
+    let text = both.right.document.text
+    let joining = NSRange(
+      location: text.lineStart(1) + 5, length: text.lineStart(3) + 2 - (text.lineStart(1) + 5))
+    right.inputScope {
+      right.editor.select(
+        CursorList(.selecting(joining), others: [Cursor(text.lineStart(7) + 3)]), reveal: .none)
+    }
+    right.textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertEqual(both.right.document.text.lineCount, text.lineCount, "前提: 行の数は打ち消し合って同じ")
+    assertPaired(both)
+  }
+
   /// 幅を変えると、2 面とも折り返し直して揃え直す。
   func testResizingBothSurfacesRealigns() throws {
     let both = try pair(text([10, 150, 10, 60]), text([120, 10, 10, 200]))
@@ -143,13 +163,8 @@ final class SurfacePairTests: EngineTestCase {
   func testThePairSwitchesWrappingTogetherWhenTheSumCrossesTheLimit() throws {
     let texts = (text([150, 10, 10]), text([10, 150, 10]))
     let style = Self.style(wrapLimit: texts.0.utf8.count + texts.1.utf8.count + 3)
-    let both = (
-      left: try open(texts.0, size: size, style: style),
-      right: try open(texts.1, size: size, style: style)
-    )
+    let both = try pair(texts.0, texts.1, style: style)
     let (left, right) = (both.left.surface, both.right.surface)
-    for surface in [left, right] { surface.setPresentation(side, rows: SurfaceRows()) }
-    right.shareScroll(with: left)
     XCTAssertNotNil(left.rows.wrapping, "前提: 和が上限以下なら折り返す")
     assertPaired(both)
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(2), length: 0)
