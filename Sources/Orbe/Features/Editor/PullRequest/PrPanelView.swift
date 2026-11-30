@@ -78,7 +78,7 @@ struct PrPanelView: View {
 }
 
 /// 切り替え（padding 8 8 6・間 2）: 「変更ファイル N」「コミット N」。ボタンは高さ 24・左右 9・角丸 6・sans 12.5 medium と
-/// 数 mono 10.5。出している側は地 selectionFill・字 primary、ほかは字 muted。
+/// 数 mono 10.5。出している側は地 editorListSelection・字 primary、ほかは字 muted。
 private struct PrPanelTabs: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
@@ -122,7 +122,7 @@ private struct PrPanelTab: View {
     .frame(height: Theme.Layout.editorPrTab)
     .background(
       RoundedRectangle(cornerRadius: Theme.Layout.editorPrTabRadius)
-        .fill(isOn ? Color(nsColor: Theme.Color.selectionFill) : .clear)
+        .fill(isOn ? Color.theme.editorListSelection : .clear)
     )
     .contentShape(Rectangle())
     .onHover { hovering = $0 }

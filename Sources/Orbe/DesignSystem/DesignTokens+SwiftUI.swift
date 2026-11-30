@@ -90,6 +90,7 @@ struct ThemeColors {
   let tintAccent = Color(nsColor: Theme.Color.tintAccent)
   // エディター面（空状態）
   let editorGhost = Color(nsColor: Theme.Color.editorGhost)
+  let editorListSelection = Color(nsColor: Theme.Color.editorListSelection)
   let editorIcon = Color(nsColor: Theme.Color.editorIcon)
   let editorText = Color(nsColor: Theme.Color.editorText)
   let editorTertiary = Color(nsColor: Theme.Color.editorTertiary)
