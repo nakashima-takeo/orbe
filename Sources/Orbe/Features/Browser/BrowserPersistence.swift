@@ -2,11 +2,14 @@ import Foundation
 
 /// 内蔵ブラウザの永続入口。state の `browser/` フォルダの SQLite DB（`StateDatabase`）を開く。
 enum BrowserPersistence {
-  static let version: Int32 = 2
+  static let version: Int32 = 3
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(BrowserDatabase.siteZoomsTableSQL)
-    }
+    },
+    StateDatabase.Migration(from: 2) { db in
+      try db.exec(BrowserDatabase.externalHandoffHostsTableSQL)
+    },
   ]
 
   static let defaultSheetRatioBps = 5200

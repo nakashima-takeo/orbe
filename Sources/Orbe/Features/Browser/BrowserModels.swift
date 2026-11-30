@@ -129,6 +129,15 @@ struct BrowserSiteZoomKey: Hashable, Sendable {
   let host: String
 }
 
+/// 外部ブラウザ自動転送時の本文領域案内カード状態（タブ単位の揮発表示状態）。
+struct BrowserHandoffState: Equatable, Sendable {
+  let url: URL
+  let host: String
+  var openedExternally: Bool
+  let hasUnderlyingPage: Bool
+  var isPendingBackgroundRedirect: Bool
+}
+
 /// `BrowserStore` の単一書き込み経路の結果 3 態。
 enum BrowserStoreCommitResult<T> {
   case persisted(T)
@@ -189,6 +198,7 @@ struct BrowserMemory: Equatable {
   var sheetRatioBps: Int
   var pendingStoreRemovals: [BrowserPendingStoreRemoval]
   var siteZooms: [BrowserSiteZoomKey: Int] = [:]
+  var externalHandoffHosts: Set<String> = []
 
   private static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
     DefaultFreeSpaceSpec(icon: .person, key: .browserDefaultSpacePersonal, profile: .personal),
@@ -230,7 +240,8 @@ struct BrowserMemory: Equatable {
       activeSpaceSelection: .local,
       sheetRatioBps: BrowserPersistence.defaultSheetRatioBps,
       pendingStoreRemovals: [],
-      siteZooms: [:])
+      siteZooms: [:],
+      externalHandoffHosts: [])
     return DefaultSeed(memory: memory, seededFreeSpaces: seededFreeSpaces)
   }
 }
