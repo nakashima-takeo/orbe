@@ -1,7 +1,3 @@
-extension TreeSummary {
-  static func += (lhs: inout Self, rhs: Self) { lhs = lhs + rhs }
-}
-
 /// 要約付きの B 木。葉は要素の列、節は子の列と要約の和を持つ。値として写すのは O(1) で、変更は根から葉までの経路だけを
 /// 写す——写しは変わらないので、要素が Sendable なら別のスレッドへ渡してロックなしで読める。すべての葉は同じ深さにあり、
 /// 根を除く節の子（葉の要素）の数は `minimumFanout...maximumFanout`。
@@ -11,7 +7,7 @@ public struct SummaryTree<Element: TreeElement> {
   static var maximumFanout: Int { 16 }
   static var minimumFanout: Int { 8 }
 
-  private var root: Node
+  private(set) var root: Node
 
   public init(_ elements: some Collection<Element>) {
     root = Self.build(Array(elements))
@@ -87,11 +83,6 @@ public struct SummaryTree<Element: TreeElement> {
     return before
   }
 
-  /// `index` 番目から前向きに要素を読む（1 要素あたり償却 O(1)）。
-  public func elements(from index: Int) -> Elements {
-    Elements(root: root, from: index)
-  }
-
   /// 要素の区間を置き換える。区間が 1 つの葉の中に収まり、置き換えた葉の要素の数が範囲に収まるときは、その葉までの経路を
   /// 写すだけで済む（打鍵の多く）。それ以外は切り分けて繋ぎ直す（O(log n + k)）。
   public mutating func replaceSubrange(_ range: Range<Int>, with elements: some Collection<Element>)
@@ -113,7 +104,7 @@ public struct SummaryTree<Element: TreeElement> {
   /// 木の節。不変条件: 共有されている節（参照が 2 つ以上）は変更しない——変更は `isKnownUniquelyReferenced` で一意と
   /// 確かめた節か、作ったばかりの節にだけ行う。これで、値として写した木（別のスレッドへ渡した写しを含む）から見える節は
   /// 決して変わらず、ロックなしで読める。コンパイラはこの規律を見られないので `@unchecked Sendable` とする。
-  fileprivate final class Node: @unchecked Sendable {
+  final class Node: @unchecked Sendable {
     /// 葉は 0。
     let height: Int
     private(set) var count: Int
@@ -295,98 +286,6 @@ public struct SummaryTree<Element: TreeElement> {
     var node = node
     while node.height > 0 && node.children.count == 1 { node = node.children[0] }
     return node
-  }
-
-  // MARK: - 前向きの読み
-
-  /// 葉までの経路を積んで、要素を前向きに返す。今の葉の要素は手元に持ち、葉を移るときだけ経路を辿る。
-  public struct Elements: Sequence, IteratorProtocol {
-    /// 葉より上の経路（節と、次に降りる子の番号）。
-    private var stack: [(node: Node, next: Int)] = []
-    private var leaf: [Element] = []
-    private var position = 0
-
-    fileprivate init(root: Node, from index: Int) {
-      guard index < root.count else { return }
-      stack.reserveCapacity(root.height)
-      var node = root
-      var index = index
-      while node.height > 0 {
-        for (position, child) in node.children.enumerated() {
-          if index < child.count {
-            stack.append((node, position + 1))
-            node = child
-            break
-          }
-          index -= child.count
-        }
-      }
-      leaf = node.elements
-      position = index
-    }
-
-    public mutating func next() -> Element? {
-      while position >= leaf.count {
-        guard let top = stack.last else { return nil }
-        if top.next < top.node.children.count {
-          stack[stack.count - 1].next += 1
-          var node = top.node.children[top.next]
-          while node.height > 0 {
-            stack.append((node, 1))
-            node = node.children[0]
-          }
-          leaf = node.elements
-          position = 0
-        } else {
-          stack.removeLast()
-        }
-      }
-      position += 1
-      return leaf[position - 1]
-    }
-
-    /// 次の要素の要約。今の葉の中では、要素を写さずに読む（葉を移るときだけ `next` を通る）。
-    public mutating func nextSummary() -> Summary? {
-      guard position < leaf.count else { return next()?.summary }
-      position += 1
-      return leaf[position - 1].summary
-    }
-  }
-}
-
-extension SummaryTree {
-  /// 要約で枝を刈りながら、要素を前から訪れる。`enter(before, summary)` が false の部分木（と要素）は読まない——`before`
-  /// はその部分木より前の要素の要約の和。`visit(index, before, element)` が false を返したら止める。
-  public func visit(
-    entering enter: (Summary, Summary) -> Bool, _ visit: (Int, Summary, Element) -> Bool
-  ) {
-    var index = 0
-    var before = Summary.zero
-    _ = Self.visit(root, &index, &before, enter, visit)
-  }
-
-  /// 続けるなら true。
-  private static func visit(
-    _ node: Node, _ index: inout Int, _ before: inout Summary,
-    _ enter: (Summary, Summary) -> Bool, _ visit: (Int, Summary, Element) -> Bool
-  ) -> Bool {
-    if node.height == 0 {
-      for element in node.elements {
-        if enter(before, element.summary), !visit(index, before, element) { return false }
-        before += element.summary
-        index += 1
-      }
-      return true
-    }
-    for child in node.children {
-      if enter(before, child.summary) {
-        if !Self.visit(child, &index, &before, enter, visit) { return false }
-      } else {
-        before += child.summary
-        index += child.count
-      }
-    }
-    return true
   }
 }
 

@@ -9,3 +9,7 @@ public protocol TreeElement {
   associatedtype Summary: TreeSummary
   var summary: Summary { get }
 }
+
+extension TreeSummary {
+  static func += (lhs: inout Self, rhs: Self) { lhs = lhs + rhs }
+}
