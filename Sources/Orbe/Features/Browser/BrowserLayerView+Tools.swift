@@ -177,6 +177,14 @@ extension BrowserLayerView {
     }
   }
 
+  func prepareForExternalNavigation() {
+    session.cancelActiveTabDialogs()
+    closePopover()
+    endURLEditingKeepingFocus()
+    closeFindBar(focusingBrowser: false)
+    closeSidebarOverlay(focusingBrowser: false)
+  }
+
   func showToast(_ message: String, duration: TimeInterval = 2.4) {
     toastModel.show(message, duration: duration)
   }

@@ -89,6 +89,10 @@ final class SurfaceView: NSView {
   var pendingScrollMods = ghostty_input_scroll_mods_t()
   /// flush の多重スケジュール防止フラグ。同一 tick の N 回受理を 1 回の flush に畳む。
   var scrollFlushScheduled = false
+  /// 左 `mouseUp` で `⌘⌥+クリック` を libghostty へ渡している同期実行中のみ true。
+  var isHandlingForceExternalClick = false
+  /// 直前に `ghostty_surface_mouse_pos` へ送った修飾値。静止ポインタでの修飾変化再評価に使う。
+  var lastSentMouseMods: ghostty_input_mods_e?
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
   func scrollToRow(_ row: Int) {

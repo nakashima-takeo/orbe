@@ -219,6 +219,33 @@ extension BrowserSession {
     return ensureRuntime(for: tab)
   }
 
+  /// 端末リンク由来の URL を開くため、現在スペースの空 `TODAY` タブ再利用または新規 `TODAY` タブ作成を行う。
+  /// ブラウザ閉鎖状態から呼ぶ場合は表示同期・WebKit 生成を行わず、`setBrowserMode(.sheet)` 側の同期に委ねる。
+  @discardableResult
+  func prepareTerminalURLTab(_ url: URL) -> BrowserTab? {
+    guard BrowserURLInput.isValidHTTPNavigationURL(url), let space = store.activeSpace else {
+      return nil
+    }
+    if let active = store.activeTab(in: space.id),
+      active.section == .today,
+      active.url == nil,
+      runtimes[active.id] == nil
+    {
+      return store.updateTabNavigation(active.id, url: url, title: nil, now: now()).value
+    }
+    return store.openTab(
+      in: space.id, section: .today, url: url, activate: true, now: now()
+    ).value
+  }
+
+  /// ブラウザ開放中に端末リンク由来の URL をタブ準備して読み込む。
+  @discardableResult
+  func openTerminalURLWhileOpen(_ url: URL) -> BrowserTab? {
+    guard let tab = prepareTerminalURLTab(url) else { return nil }
+    syncVisibilityAndDisplay()
+    return tab
+  }
+
   func goBack() { activeRuntime?.goBack() }
   func goForward() { activeRuntime?.goForward() }
   @discardableResult

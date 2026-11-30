@@ -120,19 +120,38 @@ extension Ghostty {
       raw = ""
     }
     guard !raw.isEmpty else { return true }
+    let surf = surface(of: target)
+    let forceExternal: Bool =
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          surf.flatMap { self.view(for: $0) }?.isHandlingForceExternalClick ?? false
+        }
+      } else {
+        false
+      }
     guard kind == .osc8 else {
-      DispatchQueue.main.async { OpenURL.open(kind: kind, url: OpenURL.resolve(raw)) }
+      DispatchQueue.main.async { [weak self] in
+        let view = surf.flatMap { self?.view(for: $0) }
+        let controller = view?.window?.delegate as? WindowController
+        let openWebURL: ((URL) -> Void)? = controller.map { wc in
+          { url in wc.openTerminalWebURL(url, forceExternal: forceExternal) }
+        }
+        OpenURL.open(kind: kind, url: OpenURL.resolve(raw), openWebURL: openWebURL)
+      }
       return true
     }
-    let surf = surface(of: target)
     DispatchQueue.main.async { [weak self] in
       let view = surf.flatMap { self?.view(for: $0) }
       let language = view?.localization?.language ?? .systemDefault
+      let controller = view?.window?.delegate as? WindowController
+      let openWebURL: ((URL) -> Void)? = controller.map { wc in
+        { url in wc.openTerminalWebURL(url, forceExternal: forceExternal) }
+      }
       let link = UntrustedLink(raw)
       let decision = link.decision
       switch decision {
       case .allow(let target):
-        target.open()
+        target.open(openWebURL: openWebURL)
       case .confirm(let url):
         UntrustedLinkAlert.confirm(
           url, display: link.displayString(for: decision), language: language, in: view?.window)

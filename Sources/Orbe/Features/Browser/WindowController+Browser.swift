@@ -41,6 +41,36 @@ extension WindowController {
     }
   }
 
+  /// 端末リンククリック由来の HTTP(S) URL を共通ルータで振り分け、内蔵ブラウザまたは既定外部ブラウザで開く。
+  func openTerminalWebURL(_ url: URL, forceExternal: Bool = false) {
+    MainActor.assumeIsolated {
+      guard
+        let decision = BrowserURLRouter.route(
+          url: url,
+          source: .terminal(forceExternal: forceExternal),
+          externalHosts: browserSession.store.externalHandoffHosts,
+          bypassedHosts: [])
+      else { return }
+      switch decision {
+      case .externalDirect(let targetURL, _), .externalWithCard(let targetURL, _):
+        _ = browserSession.services.openExternalURL(targetURL)
+      case .inApp(let targetURL):
+        if browserMode == .closed {
+          guard browserSession.prepareTerminalURLTab(targetURL) != nil else { return }
+          setBrowserMode(.sheet, animated: true)
+        } else {
+          browserView.prepareForExternalNavigation()
+          guard browserSession.openTerminalURLWhileOpen(targetURL) != nil else { return }
+          browserWasFocused = true
+          if model.overlay == .none {
+            browserView.focusBrowser()
+          }
+          syncBrowserFocusVisual()
+        }
+      }
+    }
+  }
+
   /// `⌘B`。フォーカス位置を問わず純粋トグルで開閉する（閉 → 右シート、右シート・全面 → 閉）。
   func toggleBrowser() {
     setBrowserMode(browserMode.isOpen ? .closed : .sheet, animated: true)
