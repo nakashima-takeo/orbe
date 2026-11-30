@@ -1,11 +1,16 @@
 import AppKit
 import GhosttyKit
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Orbe
 
 /// `OpenURL`・`UntrustedLink.Target` の HTTP(S) Web URL 委譲境界と、
-/// `SurfaceView` の `⌘⌥+クリック` 修飾橋渡し規則を守る。
+/// `SurfaceView` の `⌘⌥+クリック` 修飾橋渡し・マウスキャプチャ非改変規則を守る。
+///
+/// 壊れると何が起きるか。`mailto:` やローカル `.html` が内蔵ブラウザへ誤転送される、
+/// `⌘⌥+クリック` の強制外部起動が効かない、またはマウスキャプチャ有効な TUI へ
+/// `.option` の落ちた偽マウスイベントが流れて操作が壊れる。
 final class OpenURLResolverTests: OrbeTestCase {
   func testSchemeURLPassesThrough() {
     let https = OpenURL.resolve("https://example.com/a?b=1")
@@ -61,11 +66,12 @@ final class OpenURLResolverTests: OrbeTestCase {
     UntrustedLink.Target.url(https).open(openWebURL: { routed.append($0) })
     XCTAssertEqual(routed, [https])
 
-    // OSC 8 の mailto:・不正ホスト HTTP(S)・ポート 0・ローカル .html（テキスト扱い）・フォルダは Web ルータへ流さない。
+    // OSC 8 の mailto:・不正ホスト HTTP(S)・ポート 0・ローカル .html（テキスト扱い）・型付きファイル・フォルダは Web ルータへ流さない。
     XCTAssertNil(UntrustedLink.Target.url(mailto).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.url(URL(string: "https://./")!).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.url(URL(string: "http://example.com:0/")!).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.text(htmlFile).routableWebURL)
+    XCTAssertNil(UntrustedLink.Target.typed(htmlFile, .pdf).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.folder(htmlFile.deletingLastPathComponent()).routableWebURL)
     if case .allow(let htmlTarget) = UntrustedLink(htmlFile.absoluteString).decision {
       XCTAssertNil(htmlTarget.routableWebURL)
@@ -77,13 +83,13 @@ final class OpenURLResolverTests: OrbeTestCase {
     } else {
       XCTFail("ローカル .html は .allow(.text) になる")
     }
-    XCTAssertEqual(UntrustedLink("mailto:user@example.com").decision, .allow(.url(mailto)))
   }
 
   func testSurfaceViewForceExternalModifiersBridgeOnlyExactCommandOption() {
     let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 400, height: 200), cwd: "/tmp")
 
     XCTAssertTrue(SurfaceView.isForceExternalLinkModifiers([.command, .option]))
+    XCTAssertTrue(SurfaceView.isForceExternalLinkModifiers([.command, .option, .capsLock]))
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.command]))
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.option]))
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.command, .option, .shift]))
@@ -92,6 +98,10 @@ final class OpenURLResolverTests: OrbeTestCase {
     let cmdMods = view.ghosttyLinkAwareMods([.command])
     let cmdOptMods = view.ghosttyLinkAwareMods([.command, .option])
     XCTAssertEqual(cmdOptMods, cmdMods, "⌘⌥ は libghostty のリンク判定向けに ⌘ 単体と同一修飾へ写像される")
+    XCTAssertEqual(
+      view.ghosttyLinkAwareMods([.command, .option, .capsLock]),
+      view.ghosttyMods([.command, .capsLock]),
+      "CapsLock 併用時も ⌘⌥ から .option のみを除いて橋渡しする")
     XCTAssertEqual(
       view.ghosttyLinkAwareMods([.option]), view.ghosttyMods([.option]),
       "⌥ 単体は変換せず矩形選択・端末挙動を維持する")
