@@ -38,12 +38,14 @@ enum BrowserHandoffActivityPolicy {
       title: sanitizedTitle.isEmpty ? nil : sanitizedTitle)
   }
 
-  /// 他デバイスから到達不能なローカル専用ホスト（`localhost`・`*.localhost`・`*.local`・loopback・unspecified）を判定する。
+  /// 他デバイスから到達不能なローカル専用ホスト（`localhost`・`*.localhost`・`local`・`*.local`・loopback・unspecified）を判定する。
   static func isLocalOnlyHost(_ rawHost: String) -> Bool {
     let normalized = BrowserURLInput.normalizeDomain(rawHost)
     guard !normalized.isEmpty else { return true }
     let host = normalized.split(separator: "%", maxSplits: 1).first.map(String.init) ?? normalized
-    if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") {
+    if host == "localhost" || host.hasSuffix(".localhost")
+      || host == "local" || host.hasSuffix(".local")
+    {
       return true
     }
     var ipv4 = in_addr()

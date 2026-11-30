@@ -135,6 +135,10 @@ extension WindowController {
   /// 前面ウィンドウ・オーバーレイ・めくり・ブラウザ開閉・確定済みページ状態から Apple Handoff の公開を同期する。
   func syncBrowserHandoffActivity() {
     MainActor.assumeIsolated {
+      guard browserSession.isStarted else {
+        browserHandoffPublisher.invalidate()
+        return
+      }
       let payload = BrowserHandoffActivityPolicy.resolve(
         isWindowKey: window.isKeyWindow,
         hasOverlay: model.overlay != .none,

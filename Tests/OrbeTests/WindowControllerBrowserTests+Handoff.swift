@@ -103,11 +103,21 @@ extension WindowControllerBrowserTests {
     wc.setBrowserMode(.full, animated: false)
     XCTAssertEqual(publisher.currentPayload?.url, publicURL, "再開放で再公開")
 
-    // 停止時に invalidate が呼ばれる。
+    // 停止時に invalidate が呼ばれ、その後に遅延通知や key 復帰が走っても再公開されない。
     let prevInvalidates = publisher.invalidateCount
+    let prevHistoryCount = publisher.history.count
     wc.stopBrowserSession()
     XCTAssertEqual(publisher.invalidateCount, prevInvalidates + 1)
     XCTAssertNil(publisher.currentPayload)
-    _ = runtime
+
+    window.isKey = false
+    window.isKey = true
+    wc.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: window))
+    wc.model.overlay = .help
+    wc.model.overlay = .none
+    wc.browserView.syncActiveRuntimeState(runtime)
+    XCTAssertNil(publisher.currentPayload, "stopBrowserSession 後は Apple Handoff を再公開しない")
+    XCTAssertEqual(
+      publisher.history.count, prevHistoryCount, "stop 後の同期では update せず invalidate に留める")
   }
 }
