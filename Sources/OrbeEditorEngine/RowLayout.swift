@@ -30,7 +30,7 @@ struct RowLayout: Sendable {
   }
 
   /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
-  /// ときは `textSegment` で止める）か、塊。
+  /// ときは `clampedTextSegment` で止める）か、塊。
   enum Item: Equatable {
     case line(Int, segment: Int)
     case block(Int)
@@ -136,7 +136,7 @@ struct RowLayout: Sendable {
   func segments(ofLine line: Int) -> Int { wrapping?.lines.segments(ofLine: line) ?? 1 }
 
   /// 文書の行 `line` の上端から `segment` 段下の所の字を引く段（行の段の数で止める）。
-  func textSegment(_ segment: Int, line: Int) -> Int {
+  func clampedTextSegment(_ segment: Int, line: Int) -> Int {
     min(max(0, segment), segments(ofLine: line) - 1)
   }
 

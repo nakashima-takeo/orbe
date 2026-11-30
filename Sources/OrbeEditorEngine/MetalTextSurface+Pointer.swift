@@ -47,7 +47,7 @@ extension MetalTextSurface {
     let row = max(0, line)
     let x = CGFloat(Double(point.x - column) + p.x)
     let found = env.geometry.column(
-      atX: x, row: row, segment: line < 0 ? 0 : rows.textSegment(segment, line: row))
+      atX: x, row: row, segment: line < 0 ? 0 : rows.clampedTextSegment(segment, line: row))
     return PointerHit(
       area: area, row: row, offset: text.lineStart(row) + found.column, upstream: found.upstream)
   }

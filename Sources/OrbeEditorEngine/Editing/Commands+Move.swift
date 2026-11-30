@@ -160,8 +160,10 @@ extension EditCommands {
     let y = rows.y(ofSegment: from.segment, line: from.row) + Double(lines) * rows.lineHeight
     switch rows.item(atY: y) {
     case .line(let line, let segment):
-      if lines > 0, segment >= rows.segments(ofLine: line) { return (line + 1, 0) }
-      return (line, rows.textSegment(segment, line: line))
+      if lines > 0, RowLayout.textSegment(segment, in: rows.wrap(ofLine: line)) == nil {
+        return (line + 1, 0)
+      }
+      return (line, rows.clampedTextSegment(segment, line: line))
     case .block(let index):
       guard lines < 0 else { return (rows.boundaries[index], 0) }
       let line = rows.boundaries[index] - 1
