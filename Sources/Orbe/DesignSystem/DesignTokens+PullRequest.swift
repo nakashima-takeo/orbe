@@ -50,10 +50,6 @@ extension Theme.Color {
   static let editorPrFieldSelectionInactive = accentPrimary.withAlphaComponent(0.18)
   /// 未送信の札の枠（editorCaution の α .4）。
   static let editorPrPendingBorder = editorCaution.withAlphaComponent(0.4)
-  /// 1 行の札の地（accent の α .1）、「未送信」の札の枠（待ちの色の α .5）、行の札の地（accent の α .15）。
-  static let editorPrBannerGround = accentPrimary.withAlphaComponent(0.1)
-  static let editorPrPendingTagBorder = stateWaiting.withAlphaComponent(0.5)
-  static let editorPrLineRefGround = accentPrimary.withAlphaComponent(0.15)
   /// 提案の段の行の地（追加の色の α .05）。
   static let editorPrSuggestionRow = diffAdded.withAlphaComponent(0.05)
 
@@ -90,12 +86,6 @@ extension Theme.Typography {
   /// 編集の欄の字（sans 12.5）と、その 1 行の高さ（pt。行高 1.6）。
   static let editorPrEditField = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let editorPrEditFieldLine: CGFloat = 20
-  /// 1 行の札の字（sans 12。書いた人は semibold）とアバターの頭文字（sans 9.5 semibold）、行の札（mono 11）。「未送信」の
-  /// 札は、面のほかの札と同じ字（`editorTag`）を使う。
-  static let editorPrBanner = NSFont.systemFont(ofSize: 12, weight: .regular)
-  static let editorPrBannerAuthor = NSFont.systemFont(ofSize: 12, weight: .semibold)
-  static let editorPrBannerAvatar = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
-  static let editorPrLineRef = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   /// 提案の段の頭（mono 10.5）。行の字は本文のコードブロックと、行番号はエディターの行番号と同じ字を使う。
   static let editorPrSuggestionHead = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// レビューのポップアップ: 区分の見出し（sans 10.5 semibold）、全体へのコメント欄（sans 12.5。
@@ -149,19 +139,6 @@ extension Theme.Layout {
   static let editorPrEditFieldPadY: CGFloat = 4
   static let editorPrEditTop: CGFloat = 4
   static let editorPrEditBottom: CGFloat = 8
-  /// 1 行の札（外の空き 上 5・右 14・下 7・高さ 32・角丸 8・左の余白 8 と右の余白 6・間 8）、アバター 18、「未送信」の札の
-  /// 高さ 18 と行の札の高さ 15（左右の余白と角丸は、面のほかの札と同じ `editorTagPadX`・`editorTagRadius`）。
-  static let editorPrBannerTop: CGFloat = 5
-  static let editorPrBannerRight: CGFloat = 14
-  static let editorPrBannerBottom: CGFloat = 7
-  static let editorPrBanner: CGFloat = 32
-  static let editorPrBannerRadius: CGFloat = 8
-  static let editorPrBannerPadLeading: CGFloat = 8
-  static let editorPrBannerPadTrailing: CGFloat = 6
-  static let editorPrBannerGap: CGFloat = 8
-  static let editorPrBannerAvatar: CGFloat = 18
-  static let editorPrPendingTag: CGFloat = 18
-  static let editorPrLineRef: CGFloat = 15
   /// 提案の段——枠の角丸 8、頭（高さ 24・左右の余白 10）、行の高さ 18、行番号の列（幅 40・右の余白 8）、＋ の列（幅 20）。
   static let editorPrSuggestionRadius: CGFloat = 8
   static let editorPrSuggestionHead: CGFloat = 24

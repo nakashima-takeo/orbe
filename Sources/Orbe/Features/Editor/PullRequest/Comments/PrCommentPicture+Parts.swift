@@ -7,15 +7,10 @@ private typealias Fonts = Theme.Typography
 
 /// スレッドの絵の部品——頭・コメント・本文・返信の行・入力欄の箱・失敗の文。
 extension PrCommentPicture {
-  /// 頭の右の押せる文言。
-  private struct HeadControl {
-    let control: PrCommentControl
-    let key: L10nKey
-    let enabled: Bool
-  }
-
-  /// 頭（高さ 26・左右の余白 12・間 8）: 左に「行 N」、右から「折りたたむ」か「展開」、「解決」か「解決を取り消す」、状態。
-  /// 畳むを選んでも姿が変わらない間、「折りたたむ」は押せない姿。右の部品の左端を返す。
+  /// 頭（高さ 26・左右の余白 12・間 8）: 左に「行 N」、右から「解決」か「解決を取り消す」、状態。頭の、「解決」より左の所は、
+  /// 押すと畳む（畳んだ頭の帯では、押すと開く）。この押せる場所は、畳むを選んでも姿が変わらない間（→
+  /// `PrCommentZone.canCollapse`）は置かない。「解決」の所は、押せない姿の間も、この押せる場所に入れない（押せない
+  /// 「解決」を押した押下で、畳まない・開かない）。右の部品（「解決」と状態）の左端を返す。
   @discardableResult
   static func header(
     _ thread: GitHubPullRequestReview.Thread, collapsed: Bool, in frame: CGRect, top: CGFloat,
@@ -29,35 +24,30 @@ extension PrCommentPicture {
       lineLabel(state), font: font, color: Ink.editorText,
       x: frame.minX + 1 + Size.editorPrThreadPadX, baseline: baseline)
     var right = frame.maxX - 1 - Size.editorPrThreadPadX
-    var controls = [
-      HeadControl(
-        control: .collapse, key: collapsed ? .editorPrThreadExpand : .editorPrThreadCollapse,
-        enabled: collapsed || state.canCollapse)
-    ]
-    if thread.isResolved, thread.canUnresolve {
-      controls.append(
-        HeadControl(
-          control: .resolve, key: .editorPrThreadUnresolve,
-          enabled: !state.isWriting && state.canSend))
-    } else if !thread.isResolved, thread.canResolve {
-      controls.append(
-        HeadControl(
-          control: .resolve, key: .editorPrThreadResolve,
-          enabled: !state.isWriting && state.canSend))
-    }
-    for item in controls {
-      let label = L10n.string(item.key, state.language)
+    var foldRight = frame.maxX
+    let resolve: L10nKey? =
+      thread.isResolved
+      ? (thread.canUnresolve ? .editorPrThreadUnresolve : nil)
+      : (thread.canResolve ? .editorPrThreadResolve : nil)
+    if let resolve {
+      let enabled = !state.isWriting && state.canSend
+      let label = L10n.string(resolve, state.language)
       let width = PrCommentStyle.width(label, font)
       right -= width
-      let hovered = item.enabled && state.hovered == item.control
+      let hovered = enabled && state.hovered == .resolve
       canvas.label(
         label, font: font,
-        color: canvas.enabled(hovered ? Ink.editorText : Ink.textMuted, item.enabled),
-        x: right, baseline: baseline)
-      if item.enabled {
-        canvas.button(item.control, CGRect(x: right - 2, y: top, width: width + 4, height: height))
-      }
+        color: canvas.enabled(hovered ? Ink.editorText : Ink.textMuted, enabled), x: right,
+        baseline: baseline)
+      let area = CGRect(x: right - 2, y: top, width: width + 4, height: height)
+      if enabled { canvas.button(.resolve, area) }
+      foldRight = area.minX
       right -= Size.editorPrThreadGap
+    }
+    if collapsed || state.canCollapse {
+      canvas.button(
+        collapsed ? .expand : .collapse,
+        CGRect(x: frame.minX, y: top, width: foldRight - frame.minX, height: height))
     }
     let mono = Fonts.editorPrThreadStatus
     let monoBaseline = PrCommentStyle.baseline(top: top, height: height, font: mono)

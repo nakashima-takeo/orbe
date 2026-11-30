@@ -648,8 +648,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadResolved
   case editorPrThreadResolve
   case editorPrThreadUnresolve
-  case editorPrThreadCollapse
-  case editorPrThreadExpand
   case editorPrThreadAdd
   case editorPrThreadResolveReply
   case editorPrThreadReplyPlaceholder

@@ -4,14 +4,14 @@ import OrbeEditorCore
 /// スレッドと新しいコメントの欄の絵を組む（中身・状態・幅 → 絵の純関数）。
 ///
 /// 箱は本文の区画の左端から始まり、右に 16、上に 4、下に 8 の空きを持つ（角丸 6・枠 1・影 0 10 30）。開いたスレッドは、頭（高さ
-/// 26 と下縁 1。上の 2 角だけ丸い。「行 N」（範囲なら「行 N〜M」）・状態・「解決」・「折りたたむ」）・コメントの列（アバターの
+/// 26 と下縁 1。上の 2 角だけ丸い。「行 N」（範囲なら「行 N〜M」）・状態・「解決」。頭の行を押すと畳む）・コメントの列（アバターの
 /// 頭文字の円・書いた人と時刻と未送信の札・自分のコメントの「編集」「削除」・本文。編集しているコメントは、本文の代わりに
 /// 編集の欄）・返信の行（返信欄・「レビューに追加」・「解決して返信」）・失敗の文。畳んだ
 /// スレッドは頭の帯だけ（4 角とも丸い）で、「行 N」の後に最初のコメントの書いた人と本文の先頭 1 行を出す。新しいコメントの欄は、
 /// 箱から頭とコメントの列を除いた形（返信欄・「レビューに追加」・「キャンセル」）で、範囲の欄だけ、箱の中の最初の行（高さ 26）に
 /// 「N〜M 行にコメント」を出す。書き込めない間（欄の行を移している・行が現在の diff に無い）は「レビューに追加」を押せない
-/// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。自分の未送信のコメント 1 つだけのスレッドの畳んだ
-/// 姿は、1 行の札（→ `PrCommentPicture+Banner`）。
+/// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。畳んだ姿の頭の帯は、開いた姿の頭と同じ所に同じ
+/// 部品を置く（開け閉めで頭が動かない）。
 @MainActor
 enum PrCommentPicture {
   /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・畳めるか・文言の言語）。
@@ -54,35 +54,16 @@ enum PrCommentPicture {
     case whole
   }
 
-  /// 箱の形——外の空き（上・右・下。左は本文の区画の左端）・角丸・地・枠・影。
-  struct Shell {
-    let top: CGFloat
-    let right: CGFloat
-    let bottom: CGFloat
-    let radius: CGFloat
-    let fill: NSColor
-    var stroke: ZoneBox.Stroke?
-    var shadow: ZoneBox.Shadow?
-
-    /// スレッドと新しいコメントの欄の箱。
-    static let thread = Shell(
-      top: Size.editorPrThreadTop, right: Size.editorPrThreadRight,
-      bottom: Size.editorPrThreadBottom, radius: Size.editorPrThreadRadius,
-      fill: Theme.Color.editorPrThreadGround,
-      stroke: .init(color: Theme.Color.editorPrThreadBorder, width: 1),
-      shadow: .init(
-        color: Theme.Color.editorPrThreadShadow, offset: Size.editorPrThreadShadowY,
-        blur: Size.editorPrThreadShadowBlur))
-  }
-
   private typealias Size = Theme.Layout
 
   /// 箱の最小の幅。
   private static let minimumWidth: CGFloat = 240
 
-  /// 幅 `width`（本文の区画の幅）の、形 `shell` の箱の矩形（高さは 0）。
-  static func box(_ width: CGFloat, _ shell: Shell = .thread) -> CGRect {
-    CGRect(x: 0, y: shell.top, width: max(minimumWidth, width - shell.right), height: 0)
+  /// 幅 `width`（本文の区画の幅）の箱の矩形（高さは 0）。
+  private static func box(_ width: CGFloat) -> CGRect {
+    CGRect(
+      x: 0, y: Size.editorPrThreadTop, width: max(minimumWidth, width - Size.editorPrThreadRight),
+      height: 0)
   }
 
   /// 幅 `width` のスレッドの本文の幅（箱の枠と左右の余白、アバターとその後の空きを除く）。
@@ -130,6 +111,8 @@ enum PrCommentPicture {
 
   // MARK: - 畳んだスレッド
 
+  /// 畳んだスレッド——頭の帯だけ。頭の部品は、開いた姿の頭と同じ所に置き、「行 N」の後の空いている所に、最初のコメントの
+  /// 書いた人と本文の先頭 1 行を出す（収まらなければ末尾を省き、本文、書いた人の順に譲る。1 字も入らなければ出さない）。
   static func collapsed(_ thread: GitHubPullRequestReview.Thread, _ state: State, width: CGFloat)
     -> Composed
   {
@@ -143,10 +126,11 @@ enum PrCommentPicture {
         frame.minX + 1 + Size.editorPrThreadPadX
         + PrCommentStyle.width(lineLabel(state), font) + Size.editorPrThreadGap
       let summary = [first.author, firstLine(first.body)].compactMap { $0 }.joined(separator: " ")
-      canvas.label(
-        truncated(summary, font: font, width: right - Size.editorPrThreadGap - left), font: font,
-        color: Theme.Color.textMuted, x: left,
-        baseline: PrCommentStyle.baseline(top: top, height: Size.editorPrThreadHead, font: font))
+      if let text = fitted(summary, font: font, width: right - Size.editorPrThreadGap - left) {
+        canvas.label(
+          text, font: font, color: Theme.Color.textMuted, x: left,
+          baseline: PrCommentStyle.baseline(top: top, height: Size.editorPrThreadHead, font: font))
+      }
     }
     return canvas.finish(frame, bottom: top + Size.editorPrThreadHead + 1, head: .whole)
   }

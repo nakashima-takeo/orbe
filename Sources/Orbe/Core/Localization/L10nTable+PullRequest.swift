@@ -72,8 +72,6 @@ extension L10n {
     .editorPrThreadResolved: ("解決済み", "Resolved"),
     .editorPrThreadResolve: ("解決", "Resolve"),
     .editorPrThreadUnresolve: ("解決を取り消す", "Unresolve"),
-    .editorPrThreadCollapse: ("折りたたむ", "Collapse"),
-    .editorPrThreadExpand: ("展開", "Expand"),
     .editorPrThreadAdd: ("レビューに追加", "Add to Review"),
     .editorPrThreadResolveReply: ("解決して返信", "Reply and Resolve"),
     .editorPrThreadReplyPlaceholder: ("返信", "Reply"),

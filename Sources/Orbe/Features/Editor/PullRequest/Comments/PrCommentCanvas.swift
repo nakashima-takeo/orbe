@@ -50,21 +50,23 @@ struct PrCommentCanvas {
     elements = []
   }
 
-  /// 箱 `shell`（地・枠・影）と頭の帯（無ければ帯なし）を下に敷き、絵にする。`bottom` は箱の下端。
-  mutating func finish(
-    _ frame: CGRect, bottom: CGFloat, head: PrCommentPicture.Head?,
-    shell: PrCommentPicture.Shell = .thread
-  ) -> PrCommentPicture.Composed {
+  /// 箱（地・枠・影）と頭の帯（無ければ帯なし）を下に敷き、絵にする。`bottom` は箱の下端。
+  mutating func finish(_ frame: CGRect, bottom: CGFloat, head: PrCommentPicture.Head?)
+    -> PrCommentPicture.Composed
+  {
     close()
     let outer = CGRect(
       x: frame.minX, y: frame.minY, width: frame.width, height: bottom - frame.minY)
     let inner = outer.insetBy(dx: 1, dy: 1)
-    let radius = shell.radius
+    let radius = Theme.Layout.editorPrThreadRadius
     var ground: [ZoneElement] = [
       .box(
         ZoneBox(
-          frame: outer, radius: .init(radius), fill: shell.fill, stroke: shell.stroke,
-          shadow: shell.shadow))
+          frame: outer, radius: .init(radius), fill: Theme.Color.editorPrThreadGround,
+          stroke: .init(color: Theme.Color.editorPrThreadBorder, width: 1),
+          shadow: .init(
+            color: Theme.Color.editorPrThreadShadow, offset: Theme.Layout.editorPrThreadShadowY,
+            blur: Theme.Layout.editorPrThreadShadowBlur)))
     ]
     switch head {
     case .top:
@@ -87,7 +89,7 @@ struct PrCommentCanvas {
     }
     return PrCommentPicture.Composed(
       picture: ZonePicture(
-        height: outer.maxY + shell.bottom,
+        height: outer.maxY + Theme.Layout.editorPrThreadBottom,
         layers: [(.zero, ZoneLayer(elements: ground))] + layers),
       links: links)
   }

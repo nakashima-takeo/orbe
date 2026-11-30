@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// スレッドの絵の、狭い幅での並び。壊れると、コメントの行の左の並び（書いた人・時刻・「未送信」）が「編集」「削除」に重なって
-/// 読めなくなり、重なった所を押すと「削除」が当たって、未送信のコメントが確認なしに消える。1 行の札の字が、札の外へ
-/// はみ出す。
+/// 読めなくなり、重なった所を押すと「削除」が当たって、未送信のコメントが確認なしに消える。畳んだスレッドの頭の字が、
+/// 頭の状態や「解決」に重なる。開け閉めで頭の部品が動く。押せない「解決」を押して、スレッドが畳まれる。
 @MainActor
 final class PrCommentPictureTests: OrbeTestCase {
   private func comment(_ id: String, pending: Bool) -> GitHubPullRequestReview.Comment {
@@ -87,51 +87,97 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// 絵 `picture` の押せる場所。
-  private func controls(of picture: ZonePicture) -> [PrCommentControl] {
-    picture.layers.flatMap { $0.layer.elements }.compactMap { element in
-      guard case .button(let button) = element else { return nil }
-      return button.id.base as? PrCommentControl
+  /// 絵 `picture` の押せる場所と、その矩形。
+  private func buttons(of picture: ZonePicture) -> [PrCommentControl: CGRect] {
+    var buttons: [PrCommentControl: CGRect] = [:]
+    for (origin, layer) in picture.layers {
+      for case .button(let button) in layer.elements {
+        guard let control = button.id.base as? PrCommentControl else { continue }
+        buttons[control] = button.frame.offsetBy(dx: origin.x, dy: origin.y)
+      }
+    }
+    return buttons
+  }
+
+  /// 絵 `picture` の字の行——文と、左端と基線の点と、幅。
+  private struct Label: Equatable {
+    let string: String
+    let origin: CGPoint
+    let width: CGFloat
+  }
+
+  private func texts(of picture: ZonePicture) -> [Label] {
+    picture.layers.flatMap { placed in
+      placed.layer.elements.compactMap { element -> Label? in
+        guard case .text(let text) = element else { return nil }
+        return Label(
+          string: text.runs.map(\.string).joined(),
+          origin: CGPoint(x: placed.origin.x + text.origin.x, y: placed.origin.y + text.origin.y),
+          width: ZoneTextLayout.width(text.runs))
+      }
     }
   }
 
-  /// 絵 `picture` の字の行の右端のうち、いちばん右のもの。
-  private func textRight(of picture: ZonePicture) -> CGFloat {
-    picture.layers.flatMap { placed in
-      placed.layer.elements.compactMap { element -> CGFloat? in
-        guard case .text(let text) = element else { return nil }
-        return placed.origin.x + text.origin.x + ZoneTextLayout.width(text.runs)
-      }
-    }.max() ?? 0
+  /// 開いたスレッドの頭を押すと畳み、畳んだスレッドの頭を押すと開く。頭の部品（「行 N」・状態・「解決」）は、開いた姿と
+  /// 畳んだ姿で同じ所に在り、押せる場所も同じ矩形。その矩形は「解決」に重ならず、「解決」が押せない姿の間も「解決」の
+  /// 所へ広がらない（押せない「解決」を押しても、畳まない・開かない）。
+  func testTheHeaderIsTheSameOpenAndCollapsedAndFoldsWhereItIsNotResolve() throws {
+    let zone = zone([comment("own", pending: true), comment("sent", pending: false)])
+    zone.language = .ja
+    let open = zone.picture(width: 600)
+    zone.isCollapsed = true
+    let collapsed = zone.picture(width: 600)
+    let fold = try XCTUnwrap(buttons(of: open)[.collapse], "開いた頭は、押すと畳む")
+    XCTAssertEqual(buttons(of: collapsed)[.expand], fold, "畳んだ頭は、同じ所を押すと開く")
+    XCTAssertNil(buttons(of: open)[.expand])
+    XCTAssertNil(buttons(of: collapsed)[.collapse])
+    let resolve = try XCTUnwrap(buttons(of: open)[.resolve])
+    XCTAssertEqual(buttons(of: collapsed)[.resolve], resolve, "「解決」は同じ所に在る")
+    XCTAssertFalse(fold.intersects(resolve), "畳む・開く場所は「解決」に重ならない")
+    let head = texts(of: open).filter { $0.origin.y < fold.maxY }
+    XCTAssertEqual(head.count, 3, "前提: 開いた頭の字は、「行 N」・状態・「解決」")
+    for label in head {
+      XCTAssertTrue(texts(of: collapsed).contains(label), "「\(label.string)」は、畳んでも同じ所に在る")
+    }
+
+    for isCollapsed in [false, true] {
+      zone.isCollapsed = isCollapsed
+      zone.isWriting = true
+      let writing = buttons(of: zone.picture(width: 600))
+      XCTAssertNil(writing[.resolve], "前提: 書き込みの最中は「解決」を押せない")
+      XCTAssertEqual(
+        writing[isCollapsed ? .expand : .collapse], fold, "押せない「解決」の所は、畳む・開く場所にならない")
+      zone.isWriting = false
+    }
   }
 
-  /// 畳んだ 1 行の札の押せる場所は、札の全体（開く）だけ。畳んで札になっているスレッドに編集の欄が届いたら（同じ PR の
-  /// diff をほかの所で開いて「編集」を押した）、開いた姿で編集の欄を出し、「折りたたむ」は押せない。編集の欄が無くなれば、
-  /// 札に戻る。
-  func testACollapsedBannerOnlyOpensAndShowsAnArrivingEditInTheOpenThread() {
+  /// 畳んだスレッドの頭には「編集」「削除」が出ない。畳んだスレッドに編集の欄が届いたら（同じ PR の diff をほかの所で
+  /// 開いて「編集」を押した）、開いた姿で編集の欄を出し、頭を押しても畳めない。編集の欄が無くなれば、畳んだ姿に戻る。
+  func testACollapsedThreadShowsAnArrivingEditInTheOpenThread() {
     let own = comment("own", pending: true)
     let zone = zone([own])
     zone.language = .ja
     zone.isCollapsed = true
-    XCTAssertEqual(controls(of: zone.picture(width: 600)), [.expand], "札の押せる場所は、開くだけ")
+    XCTAssertEqual(Set(buttons(of: zone.picture(width: 600)).keys), [.expand, .resolve])
 
     zone.setEdits(["own": PullRequestState.EditDraft(body: "直しかけ", comment: own)])
-    let editing = Set(controls(of: zone.picture(width: 600)))
+    let editing = Set(buttons(of: zone.picture(width: 600)).keys)
     XCTAssertTrue(
       editing.isSuperset(of: [.save(comment: "own"), .cancelEdit(comment: "own")]),
       "開いた姿で編集の欄が出る")
     XCTAssertFalse(editing.contains(.expand))
-    XCTAssertFalse(editing.contains(.collapse), "編集の欄が在る間は「折りたたむ」を押せない")
+    XCTAssertFalse(editing.contains(.collapse), "編集の欄が在る間は、頭を押しても畳めない")
 
     zone.setEdits([:])
-    XCTAssertEqual(controls(of: zone.picture(width: 600)), [.expand], "編集の欄が無くなれば、札に戻る")
+    XCTAssertEqual(
+      Set(buttons(of: zone.picture(width: 600)).keys), [.expand, .resolve], "編集の欄が無くなれば、畳んだ姿に戻る")
   }
 
   /// 幅に収まる文は、省かずにそのまま返す。末尾を省いた文は、どの幅でも、「…」を付けて幅に収まる先頭のうち、いちばん
   /// 長いものを残す。「…」しか入らない幅では「…」だけ、それも入らない幅では空になる。`fitted` が nil を返すのは、1 字も
   /// 残せない幅だけ。
   func testATruncatedStringKeepsTheLongestPrefixThatFits() {
-    let fonts = [Theme.Typography.editorPrBanner, Theme.Typography.editorPrBannerAuthor]
+    let fonts = [Theme.Typography.editorPrThreadHead, Theme.Typography.editorPrThreadAuthor]
     let strings = [
       "同じ種別のイベントだけを畳む条件は、tail を置き換える前のここで確かめておきたいです。",
       "a-rather-long-login-name", "WAVE AVATAR fi ffl To Ty", "絵文字 👍🏽🇯🇵 と e\u{301}\u{301} の後",
@@ -167,53 +213,53 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// 札の幅を、本文の全部が出る幅から 1 ずつ狭めていくと、本文の先頭 1 行と書いた人のそれぞれについて、残る字の数は、減る
-  /// だけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。消えるのは、残る字が 1 字まで減った後
-  /// だけ（まだ字を残せる幅では消えない）。どの幅でも、字は札の右端を越えない。始める幅は、字の幅から決める
-  /// （字の幅はテストを回す Mac で違うので、決まった幅で本文の全部が出るとは限らない）。
-  func testABannerNeverDropsItsTextAtAWidthBetweenWiderAndNarrowerOnesThatShowIt() throws {
+  /// 畳んだスレッドの幅を、頭の要約（最初のコメントの書いた人と本文の先頭 1 行）の全部が出る幅から 1 ずつ狭めていくと、
+  /// 要約の残る字の数は、減るだけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。出なくなると
+  /// したら、残る字が 1 字まで減った後だけ。どの幅でも、要約は頭のほかの字（「行 N」・状態・「解決」）に重ならない。
+  /// 始める幅は、字の幅から決める（字の幅はテストを回す Mac で違うので、決まった幅で要約の全部が出るとは限らない）。
+  func testACollapsedSummaryNeverDropsAtAWidthBetweenWiderAndNarrowerOnesThatShowIt() throws {
     let own = GitHubPullRequestReview.Comment(
       id: "own", author: "nakatake-long-login",
       body: "同じ種別のイベントだけを畳む条件は、tail を置き換える前のここで確かめておきたいです。",
       createdAt: Date(timeIntervalSince1970: 100), isPending: true, canEdit: true, canDelete: true)
-    let banner = zone([own])
-    banner.language = .ja
-    banner.isCollapsed = true
-    /// 絵の字のうち、`whole` の先頭に当たるもの（末尾を省いたものを含む）の、残した字の数（出ていなければ 0）。
-    let kept = { (picture: ZonePicture, whole: String) -> Int in
-      picture.layers.flatMap { $0.layer.elements }.compactMap { element -> Int? in
-        guard case .text(let text) = element else { return nil }
-        let string = text.runs.map(\.string).joined()
-        if string == whole { return whole.count }
-        guard string.hasSuffix("…"), whole.hasPrefix(string.dropLast()) else { return nil }
-        return string.count - 1
-      }.max() ?? 0
+    let thread = zone([own])
+    thread.language = .ja
+    thread.isCollapsed = true
+    let summary = try XCTUnwrap(own.author) + " " + PrCommentPicture.firstLine(own.body)
+    /// 絵の字のうち、要約に当たるもの（末尾を省いたものを含む。出ていなければ nil）。
+    let shown = { (picture: ZonePicture) -> Label? in
+      self.texts(of: picture).first {
+        $0.string == summary
+          || ($0.string.hasSuffix("…") && summary.hasPrefix($0.string.dropLast()))
+      }
     }
-    let body = PrCommentPicture.firstLine(own.body)
-    let author = try XCTUnwrap(own.author)
-    // 本文の全部の幅に、本文のほかの並び（書いた人・「未送信」の札・行の札）が収まる幅を足した幅から始める。
-    let start = (900 + PrCommentStyle.width(body, Theme.Typography.editorPrBanner)).rounded(.up)
-    let widest = banner.picture(width: start)
-    var wider = (body: kept(widest, body), author: kept(widest, author))
-    XCTAssertEqual(wider.body, body.count, "前提: 幅 \(start) では本文の全部が出る")
-    XCTAssertEqual(wider.author, author.count, "前提: 幅 \(start) では書いた人の全部が出る")
+    let kept = { (label: Label?) -> Int in
+      guard let label else { return 0 }
+      return label.string == summary ? summary.count : label.string.count - 1
+    }
+    let start =
+      (900 + PrCommentStyle.width(summary, Theme.Typography.editorPrThreadHead)).rounded(.up)
+    var wider = kept(shown(thread.picture(width: start)))
+    XCTAssertEqual(wider, summary.count, "前提: 幅 \(start) では要約の全部が出る")
     for width in stride(from: start - 1, through: 240, by: -1) {
-      let picture = banner.picture(width: width)
-      let now = (body: kept(picture, body), author: kept(picture, author))
-      XCTAssertLessThanOrEqual(now.body, wider.body, "幅 \(width): 本文が、1 つ広い幅より長く出ている")
-      XCTAssertLessThanOrEqual(now.author, wider.author, "幅 \(width): 書いた人が、1 つ広い幅より長く出ている")
-      if now.body == 0 {
-        XCTAssertLessThanOrEqual(wider.body, 1, "幅 \(width): 本文が、まだ字を残せる幅で消えた")
+      let picture = thread.picture(width: width)
+      let label = shown(picture)
+      let now = kept(label)
+      XCTAssertLessThanOrEqual(now, wider, "幅 \(width): 要約が、1 つ広い幅より長く出ている")
+      if now == 0 {
+        XCTAssertLessThanOrEqual(wider, 1, "幅 \(width): 要約が、まだ字を残せる幅で消えた")
       }
-      if now.author == 0 {
-        XCTAssertLessThanOrEqual(wider.author, 1, "幅 \(width): 書いた人が、まだ字を残せる幅で消えた")
+      if let label {
+        for other in texts(of: picture) where other != label {
+          XCTAssertTrue(
+            label.origin.x + label.width <= other.origin.x
+              || other.origin.x + other.width <= label.origin.x,
+            "幅 \(width): 要約が「\(other.string)」に重なる")
+        }
       }
-      XCTAssertLessThanOrEqual(
-        textRight(of: picture), max(240, width - Theme.Layout.editorPrBannerRight),
-        "幅 \(width): 字が札の右端を越える")
       wider = now
     }
-    XCTAssertEqual(wider.body, 0, "前提: いちばん狭い幅では、本文は出ない（消える所を通っている）")
+    XCTAssertLessThan(wider, summary.count, "前提: いちばん狭い幅では、要約の末尾を省いている")
   }
 
   /// コメントの相対時刻の文は、覚えを通しても、経った長さから組み立てた文と同じ——分・時間・日の境の前後でも、言語を
@@ -241,8 +287,8 @@ final class PrCommentPictureTests: OrbeTestCase {
   }
 
   /// スレッドと欄の絵は、同じ幅で描き直しても（ホバー・欄の行の数の変化）、字を組まない——字の幅と、末尾を省いた結果は、
-  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだ頭の帯・1 行の札・編集の
-  /// 欄のあるスレッド・新しいコメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
+  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだスレッド・編集の欄の
+  /// あるスレッド・新しいコメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
   /// コメントの数に比例する）。
   func testARedrawAtTheSameWidthTypesetsNothing() {
     let own = comment("own", pending: true)
@@ -250,14 +296,12 @@ final class PrCommentPictureTests: OrbeTestCase {
     thread.failure = String(repeating: "書き込めませんでした。", count: 20)
     let collapsed = zone([comment("first", pending: false), comment("second", pending: false)])
     collapsed.isCollapsed = true
-    let banner = zone([own])
-    banner.isCollapsed = true
     let editing = zone([own, comment("sent", pending: false)])
     editing.setEdits(["own": PullRequestState.EditDraft(body: own.body, comment: own)])
     let draft = PrCommentZone(subject: .draft(1), lines: .at(.new, 4), fieldID: "draft:1")
     let zones = [
-      "開いたスレッド": thread, "畳んだ頭の帯": collapsed, "1 行の札": banner,
-      "編集の欄のあるスレッド": editing, "新しいコメントの欄": draft,
+      "開いたスレッド": thread, "畳んだスレッド": collapsed, "編集の欄のあるスレッド": editing,
+      "新しいコメントの欄": draft,
     ]
     for (name, zone) in zones {
       zone.language = .ja

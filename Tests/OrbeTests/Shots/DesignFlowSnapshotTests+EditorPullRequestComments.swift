@@ -247,7 +247,7 @@ private struct CommentSteps {
 
   /// 左の列を閉じる（本体が並列の境の値より広くなる）。
   func side() {
-    zone("T_coalesce")?.zone(.pressed(PrCommentControl.collapse))
+    zone("T_coalesce")?.zone(.pressed(PrCommentControl.expand))
     scene.pane.sidebar.setOpen(false)
     let pane = scene.pane
     pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")

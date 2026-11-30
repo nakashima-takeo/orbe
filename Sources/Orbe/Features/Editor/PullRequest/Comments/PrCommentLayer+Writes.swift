@@ -7,7 +7,7 @@ extension PrCommentLayer {
   func press(_ control: PrCommentControl, in zone: PrCommentZone) {
     switch (zone.subject, control) {
     case (.thread, .collapse):
-      zone.isCollapsed.toggle()
+      zone.isCollapsed = true
     case (.thread, .expand):
       zone.isCollapsed = false
     case (.thread(let thread), .resolve):
