@@ -17,6 +17,7 @@ final class BrowserLayerView: NSView {
   let snapBadge = BrowserSnapBadgeModel()
   let newTabModel = BrowserNewTabModel()
   let newTabActions = BrowserNewTabActions()
+  let handoffActions = BrowserHandoffCardActions()
   let sidebarActions = BrowserSidebarActions()
   let popoverModel = BrowserPopoverModel()
   let findController = BrowserFindController()
@@ -38,6 +39,7 @@ final class BrowserLayerView: NSView {
   let contentView = BrowserFlippedView()
   let consoleDrawerHost: BrowserConsoleDrawerHost
   let newTabHost: BrowserNewTabHost
+  let handoffHost: BrowserHandoffCardHost
   let sidebarScrim = BrowserSidebarScrimView()
   let sidebarContainer = BrowserFlippedView()
   let sidebarGround = NSView()
@@ -117,6 +119,10 @@ final class BrowserLayerView: NSView {
       rootView: BrowserNewTabView(
         model: newTabModel, session: resolvedSession, localization: localization,
         fontResolver: fontResolver, actions: newTabActions))
+    handoffHost = BrowserHandoffCardHost(
+      rootView: BrowserHandoffCardView(
+        session: resolvedSession, localization: localization, fontResolver: fontResolver,
+        actions: handoffActions))
     sidebarHost = BrowserSidebarHost(
       rootView: BrowserSidebarRoot(
         store: resolvedSession.store, downloadManager: resolvedSession.downloadManager,
@@ -137,6 +143,7 @@ final class BrowserLayerView: NSView {
     wireCallbacks()
     wireSidebarAndPopoverCallbacks()
     wireToolCallbacks()
+    wireHandoffCardCallbacks()
     wireFindConsoleDialogCallbacks()
     wireSession()
     observeLocalization()

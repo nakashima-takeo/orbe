@@ -114,6 +114,22 @@ extension BrowserGlyphs {
     return [Part(path: path, fills: false, opacity: 1)]
   }
 
+  /// 外部ブラウザへ自動転送（枠＋右上矢印）。
+  static let externalTransfer = Glyph(viewBox: 16, stroke: 1.45) { k in
+    var path = Path()
+    path.move(to: CGPoint(x: 6.5 * k, y: 3.5 * k))
+    path.addLine(to: CGPoint(x: 12.5 * k, y: 3.5 * k))
+    path.addLine(to: CGPoint(x: 12.5 * k, y: 9.5 * k))
+    path.move(to: CGPoint(x: 12.5 * k, y: 3.5 * k))
+    path.addLine(to: CGPoint(x: 6 * k, y: 10 * k))
+    path.move(to: CGPoint(x: 10.5 * k, y: 9.5 * k))
+    path.addLine(to: CGPoint(x: 10.5 * k, y: 12.5 * k))
+    path.addLine(to: CGPoint(x: 3.5 * k, y: 12.5 * k))
+    path.addLine(to: CGPoint(x: 3.5 * k, y: 5.5 * k))
+    path.addLine(to: CGPoint(x: 6.5 * k, y: 5.5 * k))
+    return [Part(path: path, fills: false, opacity: 1)]
+  }
+
   /// ダウンロード（下矢印＋受け皿）。
   static let download = Glyph(viewBox: 16, stroke: 1.5) { k in
     var path = Path()

@@ -152,7 +152,7 @@ extension BrowserLayerView {
       closePopover()
       focusBrowser()
       return true
-    case .sidebarOverlay(let editingToolbarURL):
+    case .sidebarOverlay(let editingToolbarURL, _):
       if editingToolbarURL {
         guard !isTextEditorInside(barHost) else { return false }
         cancelURLEditing()
@@ -160,8 +160,14 @@ extension BrowserLayerView {
       }
       closeSidebarOverlay(focusingBrowser: true)
       return true
-    case .chromeTextInput(let kind):
+    case .chromeTextInput(let kind, _):
       return dismissChromeInputOnEscapeIfNotInEditor(kind)
+    case .handoffCard:
+      if session.dismissActiveHandoffCard() {
+        focusBrowser()
+        return true
+      }
+      return false
     case .page:
       if findController.isOpen {
         closeFindBar(focusingBrowser: true)

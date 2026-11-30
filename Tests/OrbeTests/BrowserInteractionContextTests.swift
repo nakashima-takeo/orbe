@@ -10,12 +10,12 @@ import XCTest
 /// フォームポップオーバーのキー保護が混ざる、URL 編集中にズームや再読込が暴発する、
 /// あるいは狭幅右シートで Console ドロワーが本文を潰して領域外へはみ出す。
 final class BrowserInteractionContextTests: OrbeTestCase {
-  /// 6 段階の優先順位と、JS ダイアログ提示可否（`.page` と `.jsDialog` のみ許可）を守る。
+  /// 7 段階の優先順位と、JS ダイアログ提示可否（`.page` と `.jsDialog` のみ許可）を守る。
   func testPriorityResolutionAndJSDialogPresentationGate() {
     var s = BrowserInteractionContext.Snapshot(
       hasActiveJSDialog: true, popoverState: .profile, isSidebarOverlay: true,
       isEditingToolbarURL: true, isEditingFind: true, isEditingConsoleEval: true,
-      isEditingNewTabURL: true)
+      isEditingNewTabURL: true, isShowingHandoffCard: true)
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
     XCTAssertTrue(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
 
@@ -24,29 +24,81 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
 
     s.popoverState = .moreMenu
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .utilityPopover(.moreMenu))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .utilityPopover(.moreMenu, overHandoffCard: true))
     XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
 
     s.popoverState = .downloads
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .utilityPopover(.downloads))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .utilityPopover(.downloads, overHandoffCard: true))
 
     s.popoverState = nil
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .sidebarOverlay(editingToolbarURL: true))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s),
+      .sidebarOverlay(editingToolbarURL: true, overHandoffCard: true))
     XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
 
     s.isSidebarOverlay = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .chromeTextInput(.toolbarURL))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .chromeTextInput(.toolbarURL, overHandoffCard: true))
     XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
 
     s.isEditingToolbarURL = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .chromeTextInput(.find))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .chromeTextInput(.find, overHandoffCard: true))
     s.isEditingFind = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .chromeTextInput(.consoleEval))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .chromeTextInput(.consoleEval, overHandoffCard: true))
     s.isEditingConsoleEval = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .chromeTextInput(.newTab))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(s), .chromeTextInput(.newTab, overHandoffCard: true))
     s.isEditingNewTabURL = false
+    XCTAssertEqual(BrowserInteractionContext.resolve(s), .handoffCard)
+    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    s.isShowingHandoffCard = false
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .page)
     XCTAssertTrue(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+  }
+
+  /// 案内カード表示中（直上ポップオーバー・狭幅オーバーレイ・クローム入力欄を含む）は
+  /// ページ依存 6 ショートカットを構造的に `.consume` とし、URL 依存・ブラウザ操作は維持する。
+  func testHandoffCardSuppressesPageOnlyShortcutsAcrossLayeredContexts() {
+    let pageOnly: [BrowserKeyAction] = [.zoomIn, .zoomOut, .resetZoom, .find, .printPage, .reload]
+    let handoffContexts: [BrowserInteractionContext] = [
+      .handoffCard,
+      .utilityPopover(.moreMenu, overHandoffCard: true),
+      .utilityPopover(.downloads, overHandoffCard: true),
+      .sidebarOverlay(editingToolbarURL: false, overHandoffCard: true),
+      .sidebarOverlay(editingToolbarURL: true, overHandoffCard: true),
+      .chromeTextInput(.toolbarURL, overHandoffCard: true),
+      .chromeTextInput(.consoleEval, overHandoffCard: true),
+    ]
+    for ctx in handoffContexts {
+      for action in pageOnly {
+        XCTAssertEqual(
+          ctx.disposition(for: action), .consume,
+          "\(ctx) では \(action) を構造的に .consume とする")
+      }
+    }
+
+    // URL 依存・ブラウザ系は案内カード上で有効。
+    XCTAssertEqual(BrowserInteractionContext.handoffCard.disposition(for: .copyCleanURL), .execute)
+    XCTAssertEqual(BrowserInteractionContext.handoffCard.disposition(for: .openExternal), .execute)
+    XCTAssertEqual(
+      BrowserInteractionContext.handoffCard.disposition(for: .focusAddressBar), .execute)
+    XCTAssertEqual(
+      BrowserInteractionContext.utilityPopover(.moreMenu, overHandoffCard: true)
+        .disposition(for: .openExternal),
+      .closePopoverAndExecute)
+    XCTAssertEqual(
+      BrowserInteractionContext.utilityPopover(.downloads, overHandoffCard: true)
+        .disposition(for: .toggleDownloads),
+      .toggleClosePopover)
+    XCTAssertEqual(
+      BrowserInteractionContext.handoffCard.focusTarget(hasNavigatedWebView: true), .selfLayer)
+    XCTAssertEqual(
+      BrowserInteractionContext.handoffCard.containmentBoundary(hasNavigatedWebView: true),
+      .selfLayer)
   }
 
   /// フォーム vs ユーティリティポップオーバー、URL/新タブ vs Find/Console 入力のキー裁定・`Tab` 境界差を守る。

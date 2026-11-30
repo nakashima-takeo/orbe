@@ -64,7 +64,7 @@ extension BrowserLayerView {
   // MARK: - ページ内検索バー（⌘F）
 
   func openFindBar() {
-    guard mode.isOpen, let webView, hasNavigated else { return }
+    guard mode.isOpen, session.hasLiveWebPage, let webView, hasNavigated else { return }
     session.cancelActiveTabDialogs()
     closePopover()
     endURLEditingKeepingFocus()
@@ -131,7 +131,9 @@ extension BrowserLayerView {
 
   func evaluateConsoleInput(_ raw: String) -> Bool {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let runtime = mountedRuntime, runtime.hasNavigated else {
+    guard !trimmed.isEmpty, !isShowingHandoffCard, let runtime = mountedRuntime,
+      runtime.hasNavigated
+    else {
       return false
     }
     consoleModel.evalText = ""
@@ -151,7 +153,7 @@ extension BrowserLayerView {
 
   func syncConsoleState() {
     let runtime = mountedRuntime
-    let nextCanEvaluate = runtime?.hasNavigated ?? false
+    let nextCanEvaluate = !isShowingHandoffCard && (runtime?.hasNavigated ?? false)
     if consoleModel.canEvaluate && !nextCanEvaluate {
       reclaimConsoleEvalFocus()
     }

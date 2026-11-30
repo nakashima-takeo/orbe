@@ -10,6 +10,7 @@ final class BrowserMoreMenuActions {
   var onTogglePin: () -> Void = {}
   var onPrint: () -> Void = {}
   var onClearSiteData: () -> Void = {}
+  var onToggleAlwaysExternal: () -> Void = {}
   var onOpenExternal: () -> Void = {}
   var onOpenDownloads: () -> Void = {}
   var onOpenSettings: () -> Void = {}
@@ -27,24 +28,31 @@ struct BrowserMoreMenuPopover: View {
 
   var body: some View {
     let activeURL = session.activeHTTPURL
-    let hasPage = activeURL != nil
+    let hasURL = activeURL != nil
+    let hasLivePage = session.hasLiveWebPage
+    let hasUnderlyingHandoffPage = session.activeHandoffState?.hasUnderlyingPage ?? false
     let activeTab = store.activeTab
     let activeProfile = session.activeProfileId.flatMap { store.profile(id: $0) }
-    let hostLabel =
-      session.activeSiteHostKey ?? localization.string(.browserNewTabTitle)
+    let hostLabel = session.activeSiteHostKey ?? localization.string(.browserNewTabTitle)
+    let isAlwaysExternal =
+      session.activeHandoffDomain.map { store.isExternalHandoffHost($0) } ?? false
     let zoomPercent = session.activeZoomPercent
     let activeDownloadsCount = session.downloadManager.activeDownloads.count
 
     VStack(alignment: .leading, spacing: 0) {
       siteIdentityHeader(host: hostLabel, profile: activeProfile)
-      zoomRow(zoomPercent: zoomPercent, isEnabled: hasPage)
+      zoomRow(zoomPercent: zoomPercent, isEnabled: hasLivePage)
       dividerLine
 
-      pageActionRows(hasPage: hasPage, activeTab: activeTab)
+      pageActionRows(
+        hasURL: hasURL,
+        hasLivePage: hasLivePage,
+        hasUnderlyingHandoffPage: hasUnderlyingHandoffPage,
+        activeTab: activeTab)
       dividerLine
 
       sectionLabel(localization.string(.browserMoreSiteSection))
-      siteSettingRows(hasPage: hasPage)
+      siteSettingRows(hasURL: hasURL, isAlwaysExternal: isAlwaysExternal)
       dividerLine
 
       utilityRows(activeDownloadsCount: activeDownloadsCount)
@@ -128,22 +136,25 @@ struct BrowserMoreMenuPopover: View {
   }
 
   @ViewBuilder
-  private func pageActionRows(hasPage: Bool, activeTab: BrowserTab?) -> some View {
+  private func pageActionRows(
+    hasURL: Bool, hasLivePage: Bool, hasUnderlyingHandoffPage: Bool, activeTab: BrowserTab?
+  ) -> some View {
     BrowserMoreActionRow(
       glyph: BrowserGlyphs.copy,
       title: localization.string(.browserMoreCopyURL),
       shortcut: "⌘⇧C",
-      isEnabled: hasPage,
+      isEnabled: hasURL,
       action: actions.onCopyURL)
 
     BrowserMoreActionRow(
       glyph: BrowserGlyphs.find,
       title: localization.string(.browserMoreFindInPage),
       shortcut: "⌘F",
-      isEnabled: hasPage,
+      isEnabled: hasLivePage,
       action: actions.onFindInPage)
 
-    let pinState = resolvePinState(activeTab: activeTab, hasPage: hasPage)
+    let pinState = resolvePinState(
+      activeTab: activeTab, hasURL: hasURL, hasUnderlyingHandoffPage: hasUnderlyingHandoffPage)
     BrowserMoreActionRow(
       glyph: BrowserGlyphs.pin,
       title: localization.string(pinState.titleKey),
@@ -154,22 +165,42 @@ struct BrowserMoreMenuPopover: View {
       glyph: BrowserGlyphs.print,
       title: localization.string(.browserMorePrint),
       shortcut: "⌘P",
-      isEnabled: hasPage,
+      isEnabled: hasLivePage,
       action: actions.onPrint)
   }
 
   @ViewBuilder
-  private func siteSettingRows(hasPage: Bool) -> some View {
+  private func siteSettingRows(hasURL: Bool, isAlwaysExternal: Bool) -> some View {
+    let browserName = session.services.defaultExternalBrowserName()
+
     BrowserMoreActionRow(
       glyph: BrowserGlyphs.trash,
       title: localization.string(.browserMoreClearSiteData),
       subtitle: localization.string(.browserMoreClearSiteDataNote),
       isDanger: true,
-      isEnabled: hasPage,
+      isEnabled: hasURL,
       action: actions.onClearSiteData)
 
+    let alwaysExternalSubtitle: String =
+      if isAlwaysExternal {
+        if let browserName {
+          localization.format(.browserMoreAlwaysExternalOnNamed, browserName)
+        } else {
+          localization.string(.browserMoreAlwaysExternalOnGeneric)
+        }
+      } else {
+        localization.string(.browserMoreAlwaysExternalOff)
+      }
+    BrowserMoreToggleRow(
+      glyph: BrowserGlyphs.externalTransfer,
+      title: localization.string(.browserMoreAlwaysExternal),
+      subtitle: alwaysExternalSubtitle,
+      isOn: isAlwaysExternal,
+      isEnabled: hasURL,
+      action: actions.onToggleAlwaysExternal)
+
     let externalTitle: String =
-      if let browserName = session.services.defaultExternalBrowserName() {
+      if let browserName {
         localization.format(.browserMoreOpenInNamedBrowser, browserName)
       } else {
         localization.string(.browserMoreOpenInExternalBrowser)
@@ -178,7 +209,7 @@ struct BrowserMoreMenuPopover: View {
       glyph: BrowserGlyphs.external,
       title: externalTitle,
       shortcut: "⌘⇧O",
-      isEnabled: hasPage,
+      isEnabled: hasURL,
       action: actions.onOpenExternal)
   }
 
@@ -200,10 +231,10 @@ struct BrowserMoreMenuPopover: View {
       action: actions.onOpenSettings)
   }
 
-  private func resolvePinState(activeTab: BrowserTab?, hasPage: Bool)
-    -> (titleKey: L10nKey, isEnabled: Bool)
-  {
-    guard let activeTab, hasPage else {
+  private func resolvePinState(
+    activeTab: BrowserTab?, hasURL: Bool, hasUnderlyingHandoffPage: Bool
+  ) -> (titleKey: L10nKey, isEnabled: Bool) {
+    guard let activeTab, hasURL, !hasUnderlyingHandoffPage else {
       return (.browserMorePin, false)
     }
     switch activeTab.section {
@@ -231,103 +262,5 @@ struct BrowserMoreMenuPopover: View {
       .frame(height: Theme.Stroke.hairline)
       .padding(.horizontal, Theme.Space.note)
       .padding(.vertical, Theme.Space.tick)
-  }
-}
-
-private struct BrowserZoomSegmentButton<Content: View>: View {
-  var minWidth: CGFloat = 26
-  let isEnabled: Bool
-  let tooltip: String
-  let action: () -> Void
-  @ViewBuilder let content: () -> Content
-  @State private var isHovered = false
-
-  var body: some View {
-    content()
-      .frame(minWidth: minWidth, minHeight: 22, maxHeight: 22)
-      .padding(.horizontal, 4)
-      .background(
-        RoundedRectangle(cornerRadius: 5)
-          .fill(isHovered && isEnabled ? Color.theme.surfaceInk.opacity(0.10) : .clear)
-      )
-      .opacity(isEnabled ? 1 : Theme.Opacity.browserButtonDisabled)
-      .contentShape(Rectangle())
-      .onHover { isHovered = $0 }
-      .onTapGesture {
-        guard isEnabled else { return }
-        action()
-      }
-      .help(tooltip)
-  }
-}
-
-private struct BrowserMoreActionRow: View {
-  let glyph: BrowserGlyphs.Glyph
-  let title: String
-  var subtitle: String?
-  var badgeCount: Int?
-  var shortcut: String?
-  var isDanger = false
-  let isEnabled: Bool
-  let action: () -> Void
-  @State private var isHovered = false
-
-  var body: some View {
-    HStack(spacing: 9) {
-      BrowserGlyphView(glyph: glyph, size: 13, color: iconColor)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(title)
-          .font(Font.theme.browserSidebarTab)
-          .foregroundStyle(titleColor)
-          .lineLimit(1)
-          .truncationMode(.tail)
-        if let subtitle {
-          Text(subtitle)
-            .font(Font.theme.browserSidebarProfilePill)
-            .foregroundStyle(Color.theme.textMuted)
-            .lineLimit(1)
-        }
-      }
-      Spacer(minLength: Theme.Space.tick)
-      if let badgeCount {
-        Text("\(badgeCount)")
-          .font(Font.theme.browserConsoleBadge)
-          .foregroundStyle(Color.theme.onAccent)
-          .padding(.horizontal, 5)
-          .frame(minWidth: 16, minHeight: 16)
-          .background(Capsule().fill(Color.theme.accentPrimary))
-      }
-      if let shortcut {
-        EditorKeyCap(content: .text(shortcut))
-      }
-    }
-    .padding(.horizontal, 9)
-    .padding(.vertical, subtitle == nil ? 6 : 7)
-    .background(
-      RoundedRectangle(cornerRadius: Theme.Radius.row)
-        .fill(backgroundColor)
-    )
-    .opacity(isEnabled ? 1 : Theme.Opacity.browserButtonDisabled)
-    .contentShape(Rectangle())
-    .onHover { isHovered = $0 }
-    .onTapGesture {
-      guard isEnabled else { return }
-      action()
-    }
-  }
-
-  private var iconColor: Color {
-    if isDanger && isHovered && isEnabled { return Color.theme.danger }
-    return isHovered && isEnabled ? Color.theme.textPrimary : Color.theme.textMuted
-  }
-
-  private var titleColor: Color {
-    if isDanger && isHovered && isEnabled { return Color.theme.danger }
-    return isHovered && isEnabled ? Color.theme.textPrimary : Color.theme.textSecondary
-  }
-
-  private var backgroundColor: Color {
-    guard isHovered && isEnabled else { return .clear }
-    return isDanger ? Color.theme.danger.opacity(0.14) : Color.theme.selectionFill
   }
 }

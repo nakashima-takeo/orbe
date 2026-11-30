@@ -48,6 +48,8 @@ extension BrowserLayerView {
   }
 
   var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
+  var isShowingHandoffCard: Bool { session.activeHandoffState != nil }
+  var hasLiveWebView: Bool { !isShowingHandoffCard && webView != nil && hasNavigated }
   var hasActiveJSDialog: Bool { dialogModel.request != nil }
   var isEditingFind: Bool {
     findController.isOpen && (findController.isInputFocused || isTextEditorInside(findBarHost))
@@ -76,14 +78,13 @@ extension BrowserLayerView {
         isEditingToolbarURL: isEditingURL,
         isEditingFind: isEditingFind,
         isEditingConsoleEval: isEditingConsoleEval,
-        isEditingNewTabURL: isEditingNewTabURL))
+        isEditingNewTabURL: isEditingNewTabURL,
+        isShowingHandoffCard: isShowingHandoffCard))
   }
 
   /// ブラウザ内の焦点の宛先。`BrowserInteractionContext` から網羅導出する。
   var focusTarget: NSView {
-    switch interactionContext.focusTarget(
-      hasNavigatedWebView: mountedRuntime?.hasNavigated ?? false)
-    {
+    switch interactionContext.focusTarget(hasNavigatedWebView: hasLiveWebView) {
     case .jsDialog: jsDialogHost
     case .selfLayer: self
     case .webView: mountedRuntime?.webView ?? self
@@ -93,9 +94,7 @@ extension BrowserLayerView {
   /// キービュー循環（`Tab` / `Shift+Tab`）を封じ込めるブラウザ内部の境界ビュー。
   var keyViewContainmentBoundary: NSView? {
     guard mode == .full || ownsKeyRouting else { return nil }
-    switch interactionContext.containmentBoundary(
-      hasNavigatedWebView: webView != nil && hasNavigated)
-    {
+    switch interactionContext.containmentBoundary(hasNavigatedWebView: hasLiveWebView) {
     case .jsDialog: return jsDialogHost
     case .popover: return popoverHost
     case .toolbar: return barHost

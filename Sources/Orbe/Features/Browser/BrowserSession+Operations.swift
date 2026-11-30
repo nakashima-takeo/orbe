@@ -183,6 +183,12 @@ extension BrowserSession {
 
   @discardableResult
   func load(_ url: URL) -> Bool {
+    if let handled = tryHandleExternalHandoffOnLoad(url) {
+      return handled
+    }
+    if let tabId = store.activeTab?.id {
+      handoffStates.removeValue(forKey: tabId)
+    }
     let initialURL = BrowserURLInput.isValidHTTPNavigationURL(url) ? url : nil
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: initialURL) else {
       return false
@@ -194,6 +200,9 @@ extension BrowserSession {
   }
 
   func loadHTMLString(_ html: String, baseURL: URL?) {
+    if let tabId = store.activeTab?.id {
+      handoffStates.removeValue(forKey: tabId)
+    }
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: nil) else { return }
     runtime.loadHTMLString(html, baseURL: baseURL, notify: false)
     onActiveDisplayChange?(runtime)
@@ -246,10 +255,25 @@ extension BrowserSession {
     return tab
   }
 
-  func goBack() { activeRuntime?.goBack() }
-  func goForward() { activeRuntime?.goForward() }
+  func goBack() {
+    if dismissActiveHandoffCard() { return }
+    activeRuntime?.goBack()
+  }
+
+  func goForward() {
+    guard activeHandoffState == nil else { return }
+    activeRuntime?.goForward()
+  }
+
   @discardableResult
-  func reloadPage() -> Bool { activeRuntime?.reloadPage() ?? false }
+  func reloadPage() -> Bool {
+    guard hasLiveWebPage else { return false }
+    return activeRuntime?.reloadPage() ?? false
+  }
+
   @discardableResult
-  func reloadOrStop() -> Bool { activeRuntime?.reloadOrStop() ?? false }
+  func reloadOrStop() -> Bool {
+    guard hasLiveWebPage else { return false }
+    return activeRuntime?.reloadOrStop() ?? false
+  }
 }

@@ -39,6 +39,7 @@ extension BrowserLayerView {
       self.clearActiveSiteData()
       self.focusBrowser()
     }
+    more.onToggleAlwaysExternal = { [weak self] in self?.toggleActiveExternalHandoff() }
     more.onOpenExternal = { [weak self] in
       guard let self else { return }
       self.closePopover()
@@ -138,7 +139,11 @@ extension BrowserLayerView {
   }
 
   func toggleActiveTabPin() {
-    guard mode.isOpen, let tab = session.store.activeTab, session.activeHTTPURL != nil else {
+    guard mode.isOpen,
+      let tab = session.store.activeTab,
+      session.activeHTTPURL != nil,
+      !(session.activeHandoffState?.hasUnderlyingPage ?? false)
+    else {
       return
     }
     switch tab.section {
@@ -156,7 +161,7 @@ extension BrowserLayerView {
   }
 
   func printActivePage() {
-    guard mode.isOpen, let webView, session.activeHTTPURL != nil else { return }
+    guard mode.isOpen, session.hasLiveWebPage, let webView else { return }
     session.services.printPage(webView: webView, in: window)
   }
 

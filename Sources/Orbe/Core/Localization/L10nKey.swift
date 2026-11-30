@@ -1188,10 +1188,29 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserMoreSiteSection
   case browserMoreClearSiteData
   case browserMoreClearSiteDataNote
+  case browserMoreAlwaysExternal
+  case browserMoreAlwaysExternalOnNamed
+  case browserMoreAlwaysExternalOnGeneric
+  case browserMoreAlwaysExternalOff
   case browserMoreOpenInNamedBrowser
   case browserMoreOpenInExternalBrowser
   case browserMoreDownloads
   case browserMoreSettings
+  case browserHandoffBadge
+  case browserHandoffTitleOpenedNamed
+  case browserHandoffTitleOpenedGeneric
+  case browserHandoffTitleWaitingNamed
+  case browserHandoffTitleWaitingGeneric
+  case browserHandoffTitleDisabled
+  case browserHandoffDescOpenedOn
+  case browserHandoffDescOpenedOff
+  case browserHandoffDescWaitingNamed
+  case browserHandoffDescWaitingGeneric
+  case browserHandoffDescDisabled
+  case browserHandoffRuleSubtitle
+  case browserHandoffOpenInAppOnce
+  case browserHandoffOpenInApp
+  case browserHandoffReturnToPage
   case browserFindPlaceholder
   case browserFindNoMatch
   case browserFindPreviousTooltip
@@ -1232,6 +1251,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserToastClearedSiteData
   case browserToastOpenedExternalNamed
   case browserToastOpenedExternal
+  case browserToastAlwaysExternalEnabledNamed
+  case browserToastAlwaysExternalEnabledGeneric
+  case browserToastAlwaysExternalDisabled
   case browserToastInspectorGuide
   case browserToastDownloadStarted
   case browserToastDownloadCompleted
