@@ -201,8 +201,8 @@ final class PullRequestPaneTests: OrbeTestCase {
     }
   }
 
-  /// 列・絞り込みの欄・レビューのポップアップの全体へのコメント欄のどれかに焦点がある間に、パネルを出したまま PR が無くなる場合と、パネルを隠す
-  /// 場合のどちらでも、焦点は面の本文へ戻る（窓へ落ちない）。
+  /// 列・絞り込みの欄・レビューのポップアップの全体へのコメント欄のどれかに焦点がある間に、パネルを出したまま PR が
+  /// 無くなる場合と、パネルを隠す場合のどちらでも、焦点は面の本文へ戻る（窓へ落ちない）。
   func testTheFocusInThePanelReturnsToTheBodyWhenThePanelGoesAwayOrHides() throws {
     for area in Area.allCases {
       gitHub.open = true
@@ -227,7 +227,8 @@ final class PullRequestPaneTests: OrbeTestCase {
     }
   }
 
-  /// cd で根が変われば、前の根の PR を見るのをやめ、列・絞り込みの欄・全体へのコメント欄にあった焦点は本文へ戻り、新しい根の PR を見る。
+  /// cd で根が変われば、前の根の PR を見るのをやめ、列・絞り込みの欄・全体へのコメント欄にあった焦点は本文へ戻り、
+  /// 新しい根の PR を見る。
   ///
   /// 新しい根のパネルが焦点を奪わないことは、待たずに確かめる。前提は、列へ焦点を入れる経路が、どれも走る時点で焦点の要求
   /// （`focusRequest`）を見直すことと、要求を出すのが明示の呼び出しだけであること。根を変える処理の終わりで新しい根のパネルが
