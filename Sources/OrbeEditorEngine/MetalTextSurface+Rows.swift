@@ -51,7 +51,7 @@ extension MetalTextSurface {
       }
       let sameSource = rows.source === rowSource
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
-      let keepsLines = kept.isWhole
+      let keepsLines = kept.lines == .whole
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }

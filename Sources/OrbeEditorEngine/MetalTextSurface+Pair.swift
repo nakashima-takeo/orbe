@@ -115,7 +115,8 @@ extension MetalTextSurface {
     let items = (lineCount + counts.0, lineCount + counts.1)
     guard sameSource else {
       return KeptInserted(
-        head: 0, tail: 0, itemHead: 0, itemTail: 0, itemsBefore: items.0, items: items.1)
+        lines: .ends(head: 0, tail: 0), itemHead: 0, itemTail: 0, itemsBefore: items.0,
+        items: items.1)
     }
     let shorter = min(counts.0, counts.1)
     let old = LaidBlocks(boundaries: rows.boundaries, contents: rows.contents)
@@ -125,14 +126,13 @@ extension MetalTextSurface {
     // 数も、境も、指す行も同じなら、項目の列は何も変わらない——先頭から数えても、末尾から数えても、全部が変わっていない。
     if same, longest.head == counts.0 {
       return KeptInserted(
-        head: counts.0, tail: 0, isWhole: true, itemHead: items.0, itemTail: items.0,
-        itemsBefore: items.0, items: items.1)
+        lines: .whole, itemHead: items.0, itemTail: items.0, itemsBefore: items.0, items: items.1)
     }
     let isWhole = same && holdsInsertedLines(new)
     guard rows.wrapping != nil, partner != nil || !isWhole else {
       return KeptInserted(
-        head: 0, tail: 0, isWhole: isWhole, itemHead: 0, itemTail: 0, itemsBefore: items.0,
-        items: items.1)
+        lines: isWhole ? .whole : .ends(head: 0, tail: 0), itemHead: 0, itemTail: 0,
+        itemsBefore: items.0, items: items.1)
     }
     // 数が違えば、先頭からの突き合わせが短い方の全部に届いていても、末尾からも読む——増減した行（詰め物）をどこで
     // 分けるかを、末尾からの数で決める。
@@ -144,8 +144,8 @@ extension MetalTextSurface {
     let tail = min(longest.tail, shorter - head)
     guard partner != nil else {
       return KeptInserted(
-        head: head, tail: tail, isWhole: isWhole, itemHead: 0, itemTail: 0, itemsBefore: items.0,
-        items: items.1)
+        lines: isWhole ? .whole : .ends(head: head, tail: tail), itemHead: 0, itemTail: 0,
+        itemsBefore: items.0, items: items.1)
     }
     let above = min(
       rows.boundary(ofInserted: head) ?? lineCount, Self.boundary(of: head, new) ?? lineCount)
@@ -154,7 +154,7 @@ extension MetalTextSurface {
       Self.boundary(of: counts.1 - tail - 1, new) ?? 0)
     let itemHead = head + above
     return KeptInserted(
-      head: head, tail: tail, isWhole: isWhole, itemHead: itemHead,
+      lines: isWhole ? .whole : .ends(head: head, tail: tail), itemHead: itemHead,
       itemTail: max(0, min(tail + lineCount - below, min(items.0, items.1) - itemHead)),
       itemsBefore: items.0, items: items.1)
   }
@@ -221,11 +221,15 @@ extension MetalTextSurface {
 
 /// 並びを置き直すときに引き継ぐ範囲（→ `MetalTextSurface.keptInserted`）。
 struct KeptInserted {
-  /// 差し込んだ行の木から引き継ぐ、先頭と末尾の行の数。
-  var head: Int
-  var tail: Int
-  /// 差し込んだ行の全部を引き継ぐ（置き直す前と後で、数も、指す行の順も同じ。境は違ってよい）。
-  var isWhole = false
+  /// 差し込んだ行の木から引き継ぐ行。
+  enum Lines: Equatable {
+    /// 全部（置き直す前と後で、数も、指す行の順も同じ。境は違ってよい）。
+    case whole
+    /// 先頭の `head` 行と末尾の `tail` 行。
+    case ends(head: Int, tail: Int)
+  }
+
+  var lines: Lines
   /// 項目の列の、変わっていない先頭と末尾の数（項目の列が何も変わらなければ、どちらも全部）と、置き直す前と後の項目の数。
   var itemHead: Int
   var itemTail: Int
