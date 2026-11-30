@@ -4,11 +4,13 @@ import XCTest
 @testable import Orbe
 
 /// PR のパネルの「概要」の行・切り替え・絞り込み——最初の「概要」の選択、コミットへの切り替えで消える列の焦点、字と
-/// 「未確認だけ」の絞り込みと、本体のファイルの行を残すこと。
+/// 「未確認だけ」の絞り込みと、本体のファイルの行を残すこと。PR が替わったら、左の列の見せ方（切り替え・絞り込み・
+/// 開閉）を既定に戻すこと。
 ///
 /// 壊れると何が起きるか: PR の画面を出しても左の列で何も選ばれていない。コミットへ切り替えても、消えた列に焦点が残る。
 /// 絞り込みがディレクトリの名前にも掛かる。「未確認だけ」の間に `v` を押すと、見ているファイルの行が足元から消え、続けて
-/// 押したチェックが別の行に当たる。
+/// 押したチェックが別の行に当たる。ブランチを切り替えて別の PR になっても、前の PR の絞り込みやコミットの切り替えが残り、
+/// 次の PR の変更ファイルが一部しか見えない。
 extension PrPanelTests {
   /// 行の組が初めてできたとき、本体に PR の diff が無く、何も選んでいなければ「概要」の行を選ぶ。本体に diff があれば選ばない。
   func testTheOverviewRowIsSelectedWhenTheRowsFirstAppear() throws {
@@ -75,5 +77,31 @@ extension PrPanelTests {
     XCTAssertNotNil(panel.layout.index[.file("src/b.swift")], "本体のファイルは残る")
     panel.diffPath = nil
     XCTAssertNil(panel.layout.index[.file("src/b.swift")], "本体がほかへ移ると消える")
+  }
+
+  /// worktree の今の PR が替わると、左の列の切り替え（変更ファイルかコミットか）・絞り込み・フォルダの開閉・説明の開閉は
+  /// 既定に戻り、次の PR の変更ファイルが全部並ぶ。
+  func testAnotherPullRequestStartsFromTheDefaultView() throws {
+    let previous = try shown()
+    panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
+    panel.setFilterText("md")
+    panel.toggleUnviewedOnly()
+    panel.isDescriptionOpen = true
+    panel.show(.commits)
+
+    number = 10
+    panel.refresh()
+    pumpMain(
+      until: {
+        self.panel.state.map { $0 !== previous } ?? false && !self.panel.layout.items.isEmpty
+      },
+      "前提: 次の PR の行が組まれる")
+    XCTAssertEqual(panel.tab, .files)
+    XCTAssertEqual(panel.filter, PrFilter())
+    XCTAssertEqual(
+      Set(
+        panel.layout.items.compactMap { if case .file(let path, _, _) = $0 { path } else { nil } }),
+      ["src/a/x.swift", "src/a/y.swift", "src/b.swift", "README.md"])
+    XCTAssertFalse(panel.isDescriptionOpen)
   }
 }
