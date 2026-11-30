@@ -118,13 +118,9 @@ extension MetalTextSurface {
         head: 0, tail: 0, itemHead: 0, itemTail: 0, itemsBefore: items.0, items: items.1)
     }
     let shorter = min(counts.0, counts.1)
-    let (old, laid) = (rows.boundaries, rows.contents)
-    var longest = (
-      head: Self.common(
-        InsertedReader(old.count, step: 1) { Self.lines(old, laid, $0) },
-        InsertedReader(new.count, step: 1) { Self.lines(new, $0) }, limit: shorter, fromEnd: false),
-      tail: 0
-    )
+    let old = LaidBlocks(boundaries: rows.boundaries, contents: rows.contents)
+    let placed = PlacedBlocks(insertions: new)
+    var longest = (head: commonInserted(old, placed, step: 1, limit: shorter), tail: 0)
     let same = counts.0 == counts.1
     // 数も、境も、指す行も同じなら、項目の列は何も変わらない——先頭から数えても、末尾から数えても、全部が変わっていない。
     if same, longest.head == counts.0 {
@@ -140,9 +136,7 @@ extension MetalTextSurface {
     }
     // 数が違えば、先頭からの突き合わせが短い方の全部に届いていても、末尾からも読む——増減した行（詰め物）をどこで
     // 分けるかを、末尾からの数で決める。
-    longest.tail = Self.common(
-      InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
-      InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
+    longest.tail = commonInserted(old, placed, step: -1, limit: shorter)
     var head = longest.head
     if longest.head + longest.tail > shorter, let first = partner?.transaction?.unpaired.first {
       head = min(longest.head, max(shorter - longest.tail, Self.insertedCount(before: first, new)))
@@ -163,77 +157,6 @@ extension MetalTextSurface {
       head: head, tail: tail, isWhole: isWhole, itemHead: itemHead,
       itemTail: max(0, min(tail + lineCount - below, min(items.0, items.1) - itemHead)),
       itemsBefore: items.0, items: items.1)
-  }
-
-  /// 塊 `index` の境と、差し込んだ行の列（行の塊でなければ nil）。
-  private static func lines(
-    _ boundaries: [Int], _ contents: [RowLayout.Content], _ index: Int
-  ) -> (line: Int, lines: [InsertedLine])? {
-    if case .lines(let lines) = contents[index] { return (boundaries[index], lines) }
-    return nil
-  }
-
-  private static func lines(
-    _ insertions: [RowInsertion], _ index: Int
-  ) -> (line: Int, lines: [InsertedLine])? {
-    if case .lines(let lines) = insertions[index].content { return (insertions[index].line, lines) }
-    return nil
-  }
-
-  /// 差し込んだ行を、塊をまたいで前から（`step` が −1 なら後ろから）読む口。塊の配列は、塊を移るときだけ引く。
-  private struct InsertedReader {
-    private let block: (Int) -> (line: Int, lines: [InsertedLine])?
-    private let step: Int
-    private let count: Int
-    private var index: Int
-    private var boundary = 0
-    private var lines: ArraySlice<InsertedLine> = []
-
-    init(_ count: Int, step: Int, block: @escaping (Int) -> (line: Int, lines: [InsertedLine])?) {
-      (self.count, self.step, self.block) = (count, step, block)
-      index = step > 0 ? -1 : count
-    }
-
-    /// 今の塊の境と、その塊のまだ読んでいない行（無ければ nil）。
-    mutating func run() -> (boundary: Int, lines: ArraySlice<InsertedLine>)? {
-      while lines.isEmpty {
-        index += step
-        guard index >= 0, index < count else { return nil }
-        guard let found = block(index) else { continue }
-        (boundary, lines) = (found.line, found.lines[...])
-      }
-      return (boundary, lines)
-    }
-
-    /// 読む向きに `count` 行進む。
-    mutating func advance(_ count: Int) {
-      lines = step > 0 ? lines.dropFirst(count) : lines.dropLast(count)
-    }
-  }
-
-  /// 2 つの差し込んだ行の列が、読む向きに続けて同じ（境と指す行）数（`limit` まで）。塊ごとに、行を続けて比べる。
-  private static func common(
-    _ a: InsertedReader, _ b: InsertedReader, limit: Int, fromEnd: Bool
-  ) -> Int {
-    var (a, b, count) = (a, b, 0)
-    while count < limit, let x = a.run(), let y = b.run(), x.boundary == y.boundary {
-      let length = min(x.lines.count, y.lines.count, limit - count)
-      var same = 0
-      if fromEnd {
-        let (endX, endY) = (x.lines.endIndex - 1, y.lines.endIndex - 1)
-        while same < length, x.lines[endX - same].line == y.lines[endY - same].line { same += 1 }
-      } else {
-        let (startX, startY) = (x.lines.startIndex, y.lines.startIndex)
-        while same < length, x.lines[startX + same].line == y.lines[startY + same].line {
-          same += 1
-        }
-      }
-      count += same
-      guard same == length else { break }
-      a.advance(same)
-      b.advance(same)
-    }
-    return count
   }
 
   /// 差し込みの列 `insertions` の、上から `index` 番目の差し込んだ行の境（その行が無ければ nil）。
@@ -283,4 +206,93 @@ struct KeptInserted {
   var itemTail: Int
   var itemsBefore: Int
   var items: Int
+}
+
+/// 差し込みの塊の列——塊 `index` の境と、差し込んだ行の列（行の塊でなければ nil）。
+private protocol InsertedBlocks {
+  var count: Int { get }
+  func lines(at index: Int) -> (boundary: Int, lines: [InsertedLine])?
+}
+
+/// 今の並びの塊の列。
+private struct LaidBlocks: InsertedBlocks {
+  let boundaries: [Int]
+  let contents: [RowLayout.Content]
+
+  var count: Int { boundaries.count }
+
+  func lines(at index: Int) -> (boundary: Int, lines: [InsertedLine])? {
+    if case .lines(let lines) = contents[index] { return (boundaries[index], lines) }
+    return nil
+  }
+}
+
+/// 置き直す差し込みの列。
+private struct PlacedBlocks: InsertedBlocks {
+  let insertions: [RowInsertion]
+
+  var count: Int { insertions.count }
+
+  func lines(at index: Int) -> (boundary: Int, lines: [InsertedLine])? {
+    if case .lines(let lines) = insertions[index].content { return (insertions[index].line, lines) }
+    return nil
+  }
+}
+
+/// 差し込んだ行を、塊をまたいで前から（`step` が −1 なら後ろから）読む口。塊の列は、塊を移るときだけ引く。
+private struct InsertedReader<Blocks: InsertedBlocks> {
+  private let blocks: Blocks
+  private let step: Int
+  private var index: Int
+  private var lines: [InsertedLine] = []
+  /// 今の塊の境と、その塊のまだ読んでいない行の範囲。
+  private(set) var boundary = 0
+  private(set) var unread = 0..<0
+
+  init(_ blocks: Blocks, step: Int) {
+    (self.blocks, self.step) = (blocks, step)
+    index = step > 0 ? -1 : blocks.count
+  }
+
+  /// まだ読んでいない行を持つ塊まで進む（尽きたら false）。
+  mutating func load() -> Bool {
+    while unread.isEmpty {
+      index += step
+      guard index >= 0, index < blocks.count else { return false }
+      guard let found = blocks.lines(at: index) else { continue }
+      (boundary, lines, unread) = (found.boundary, found.lines, found.lines.indices)
+    }
+    return true
+  }
+
+  /// 読む向きに `offset` 行先の行が指す出どころの行。
+  func source(_ offset: Int) -> Int? {
+    lines[step > 0 ? unread.lowerBound + offset : unread.upperBound - 1 - offset].line
+  }
+
+  /// 読む向きに `count` 行進む。
+  mutating func advance(_ count: Int) {
+    unread =
+      step > 0
+      ? (unread.lowerBound + count)..<unread.upperBound
+      : unread.lowerBound..<(unread.upperBound - count)
+  }
+}
+
+/// 2 つの塊の列の差し込んだ行が、読む向き（`step` が 1 なら先頭から、−1 なら末尾から）に続けて同じ（境と指す行）数
+/// （`limit` まで）。塊ごとに、行を続けて比べる。
+private func commonInserted<A: InsertedBlocks, B: InsertedBlocks>(
+  _ a: A, _ b: B, step: Int, limit: Int
+) -> Int {
+  var (x, y, count) = (InsertedReader(a, step: step), InsertedReader(b, step: step), 0)
+  while count < limit, x.load(), y.load(), x.boundary == y.boundary {
+    let length = min(x.unread.count, y.unread.count, limit - count)
+    var same = 0
+    while same < length, x.source(same) == y.source(same) { same += 1 }
+    count += same
+    guard same == length else { break }
+    x.advance(same)
+    y.advance(same)
+  }
+  return count
 }
