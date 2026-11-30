@@ -15,6 +15,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let model: AppShellModel
   let browserSession: BrowserSession
   let browserView: BrowserLayerView
+  let browserHandoffPublisher = WindowController.makeBrowserHandoffPublisher()
   var browserMode: BrowserMode = .closed
   /// overlay・改名欄から戻す先がブラウザ層かを記憶する（見た目の焦点判定には使わない）。
   var browserWasFocused = false
@@ -369,12 +370,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     consumeVisibleTabDone()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
-    syncBrowserFocusVisual()
+    browserWindowDidBecomeKey()
   }
 
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
-    browserView.windowDidResignKey()
+    browserWindowDidResignKey()
   }
 
   // chrome の前面／退いた姿は key でなく main で決める（Orbe のメニューやダイアログが key の間も窓は前面）。

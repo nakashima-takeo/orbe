@@ -45,6 +45,7 @@ extension BrowserLayerView {
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
+    onHandoffContextChange?()
     if mode.isOpen && wasFocused {
       focusBrowser()
     }
@@ -66,6 +67,7 @@ extension BrowserLayerView {
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
+    onHandoffContextChange?()
     if mode.isOpen && focusIsInside && !isEditingURL {
       if (wasEmpty && isNowNavigated && !isNowShowingCard) || (wasShowingCard != isNowShowingCard) {
         focusBrowser()
@@ -79,6 +81,7 @@ extension BrowserLayerView {
     syncContentVisibility(for: runtime)
     syncToolbar(from: runtime)
     syncConsoleState()
+    onHandoffContextChange?()
   }
 
   func syncContentVisibility(for runtime: BrowserTabRuntime?) {

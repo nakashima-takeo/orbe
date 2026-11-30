@@ -94,6 +94,7 @@ final class BrowserLayerView: NSView {
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onRequestModeChange: ((BrowserMode, Bool) -> Void)?
   var onNavigationFinish: (() -> Void)?
+  var onHandoffContextChange: (() -> Void)?
 
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }

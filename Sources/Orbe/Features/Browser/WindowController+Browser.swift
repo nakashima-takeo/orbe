@@ -8,6 +8,12 @@ extension WindowController {
     }
   }
 
+  static func makeBrowserHandoffPublisher() -> BrowserHandoffPublishing {
+    MainActor.assumeIsolated {
+      BrowserHandoffPublisher.make()
+    }
+  }
+
   func startBrowserSession() {
     MainActor.assumeIsolated {
       browserSession.start(initialWorkspaceId: current.id, workspaceName: current.name)
@@ -21,10 +27,13 @@ extension WindowController {
   }
 
   func stopBrowserSession(flushingActiveTab: Bool = false) {
-    MainActor.assumeIsolated { browserSession.stop(flushingActiveTab: flushingActiveTab) }
+    MainActor.assumeIsolated {
+      browserHandoffPublisher.invalidate()
+      browserSession.stop(flushingActiveTab: flushingActiveTab)
+    }
   }
 
-  /// `BrowserLayerView` と `OrbeWindow` のフォーカス監視を配線する。
+  /// `BrowserLayerView` と `OrbeWindow` のフォーカス監視・Apple Handoff 同期を配線する。
   func wireBrowser() {
     window.onFirstResponderChange = { [weak self] responder in
       self?.firstResponderDidChange(responder)
@@ -33,11 +42,17 @@ extension WindowController {
       guard let self, self.model.overlay == .none else { return nil }
       return self.browserView.keyViewContainmentBoundary
     }
+    model.onOverlayChange = { [weak self] in
+      self?.syncBrowserHandoffActivity()
+    }
     browserView.onWindowCommand = { [weak self] command in
       self?.handleWindowCommand(command)
     }
     browserView.onRequestModeChange = { [weak self] mode, animated in
       self?.setBrowserMode(mode, animated: animated)
+    }
+    browserView.onHandoffContextChange = { [weak self] in
+      self?.syncBrowserHandoffActivity()
     }
   }
 
@@ -114,6 +129,20 @@ extension WindowController {
     browserMode = next
     optionHold.interrupt()
     browserView.setMode(next, animated: animated)
+    syncBrowserHandoffActivity()
+  }
+
+  /// 前面ウィンドウ・オーバーレイ・めくり・ブラウザ開閉・確定済みページ状態から Apple Handoff の公開を同期する。
+  func syncBrowserHandoffActivity() {
+    MainActor.assumeIsolated {
+      let payload = BrowserHandoffActivityPolicy.resolve(
+        isWindowKey: window.isKeyWindow,
+        hasOverlay: model.overlay != .none,
+        isBrowserOpen: browserMode.isOpen,
+        isBrowserPeeking: browserPeeking,
+        pageContext: browserView.handoffPageContext)
+      browserHandoffPublisher.update(payload)
+    }
   }
 
   /// `OrbeWindow.makeFirstResponder` 成功後の同期通知。
@@ -127,6 +156,18 @@ extension WindowController {
       }
     }
     syncBrowserFocusVisual()
+  }
+
+  /// 窓がキーになったときのブラウザ層同期（フォーカス見た目と Apple Handoff）。
+  func browserWindowDidBecomeKey() {
+    syncBrowserFocusVisual()
+    syncBrowserHandoffActivity()
+  }
+
+  /// 窓がキーを失ったときのブラウザ層同期（URL 編集終了・ツールバー退避・Apple Handoff 取り下げ）。
+  func browserWindowDidResignKey() {
+    browserView.windowDidResignKey()
+    syncBrowserHandoffActivity()
   }
 
   /// 窓の key 状態と実 first responder からブラウザ層の見た目（影・左層ベール・ツールバー減光）を同期する。

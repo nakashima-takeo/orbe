@@ -43,7 +43,13 @@ import SwiftUI
   var windowIsMain = false
 
   /// 前面 overlay の種別と、その描画状態（@Observable モデル）。提示元が立て下げる。
-  var overlay: Overlay = .none
+  var overlay: Overlay = .none {
+    didSet {
+      if overlay != oldValue { onOverlayChange?() }
+    }
+  }
+  /// overlay の開閉・種別変化を 1 箇所で受け取る通知口（Apple Handoff 同期用）。
+  @ObservationIgnored var onOverlayChange: (() -> Void)?
   var languageSelect: LanguageSelectModel?
   var workspacePalette: WorkspacePaletteModel?
   var workspaceCreate: WorkspaceCreateModel?

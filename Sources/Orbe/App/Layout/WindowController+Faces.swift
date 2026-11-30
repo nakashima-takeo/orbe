@@ -114,6 +114,7 @@ extension WindowController {
     browserView.setPeekUnderlay(browserPeekUnderlay)
     browserView.setPeeking(browserPeeking, animated: animated)
     consumeVisibleTabDone()
+    syncBrowserHandoffActivity()
   }
 
   /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）no-op。
