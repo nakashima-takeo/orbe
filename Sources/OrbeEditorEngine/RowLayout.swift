@@ -306,8 +306,10 @@ extension RowLayout {
     settlePrefix()
   }
 
-  /// 塊 `blocks` のうち、差し込んだ行の列の塊の高さを出し直す。折り返していれば、差し込んだ行の木を、最初の塊の頭から
-  /// 前へ 1 度読む（塊ごとには木を引かない）。
+  /// 塊 `blocks` のうち、差し込んだ行の列の塊の高さを出し直す。折り返していれば、差し込んだ行の木を、最初の塊の先頭から
+  /// 順に 1 度走査する——ただし、行の数が `readLimit` を超える塊は、塊の末尾より上の行の高さの合計と、先頭より上の行の高さの
+  /// 合計の差（木を 2 回引く）で出し、読む口（`LineWraps.Cursor`）を塊の末尾に置き直す（詰め物の行だけの塊のように、行ごとに字の
+  /// 無い段の数が違う長い塊を、行ごとに走査しない）。
   private mutating func settleLineHeights(ofBlocks blocks: Range<Int>) {
     guard let first = blocks.first else { return }
     guard let inserted = wrapping?.inserted else {
@@ -321,16 +323,25 @@ extension RowLayout {
     var cursor = LineWraps.Cursor(inserted, from: insertedStarts[first])
     for index in blocks {
       guard case .lines(let lines) = contents[index] else { continue }
-      var (left, height) = (lines.count, 0)
+      if lines.count > Self.readLimit {
+        heights[index] = Double(height(inBlock: index, lines: lines.count)) * lineHeight
+        cursor = LineWraps.Cursor(inserted, from: insertedStarts[index] + lines.count)
+        continue
+      }
+      var (left, sum) = (lines.count, 0)
       while left > 0, cursor.count > 0 {
         let taken = min(left, cursor.count)
-        height += taken * cursor.height
+        sum += taken * cursor.height
         cursor.advance(taken)
         left -= taken
       }
-      heights[index] = Double(height) * lineHeight
+      heights[index] = Double(sum) * lineHeight
     }
   }
+
+  /// 塊の高さを、行を先頭から走査して出す行の数の上限——走査の 1 歩（約 170 命令）と、高さの合計を木から 2 回引き、
+  /// 読む口を置き直す手間（約 5,000 命令）の比から決めた値。
+  static let readLimit = 32
 
   private mutating func settlePrefix() {
     prefix = [0]

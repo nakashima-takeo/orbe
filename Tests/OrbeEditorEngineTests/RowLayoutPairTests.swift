@@ -210,6 +210,43 @@ final class RowLayoutPairTests: XCTestCase {
     return result
   }
 
+  /// 差し込んだ行の塊の高さは、塊の項目の高さの和 × 行高——これは、行の数が `readLimit` 以下の塊（行を先頭から走査して出す）でも、
+  /// 超える塊（高さの合計を木から引いた差で出す）でも、並びを置いたときにも対を揃えたときにも成り立つ。壊れると、詰め物の行だけの
+  /// 長い塊（新しいファイルの並列の左）より下で、行の上端がスクロールを共にする相手の面の行とずれる。
+  func testBlockHeightsAreTheSameOnBothSidesOfTheReadLimit() {
+    let limit = RowLayout.readLimit
+    var random = Random(state: 31)
+    let counts = [limit - 1, limit, limit + 1, 3 * limit + 5]
+    // 左は、行の数が `readLimit` の前後の、差し込んだ行の塊を並べる。右は、同じ順番の項目に段の数のばらばらな行を並べる
+    // （揃えると、左の差し込んだ行が、行ごとに違う数の字の無い段を持つ）。
+    let left = Sample(
+      lines: [1, 2, 1, 1, 3],
+      blocks: counts.enumerated().map { index, count in
+        (index + 1, (0..<count).map { _ in random.segments() })
+      })
+    let right = Sample(
+      lines: (0..<(left.segments.count + 4)).map { _ in random.next(3) == 0 ? 1 : 1 + random.next(5)
+      })
+    var (a, b) = (layout(left), layout(right))
+    assertBlockHeights(a, "置いたとき")
+    RowLayout.pair(&a, &b, .all)
+    assertPaired(a, b, (left, right), "揃えたとき")
+    assertBlockHeights(a, "揃えたとき")
+  }
+
+  /// 並び `rows` の差し込んだ行の塊の高さが、塊の項目の高さの和 × 行高。
+  private func assertBlockHeights(
+    _ rows: RowLayout, _ message: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for block in 0..<rows.count {
+      guard case .lines(let run) = rows.contents[block] else { continue }
+      let sum = run.indices.reduce(0) { $0 + rows.height(ofInserted: $1, inBlock: block) }
+      XCTAssertEqual(
+        rows.heights[block], Double(sum) * lineHeight, "\(message): 塊 \(block)（\(run.count) 行）",
+        file: file, line: line)
+    }
+  }
+
   /// 揃っている対を揃え直しても、並びは変わらない（版を進めない——進めると、打鍵のたびに、変わっていない並びを
   /// 描画スレッドへ渡し直し、見えている先頭の行を保つ仕事が走る）。
   func testRealigningAlignedPairsLeavesTheLayoutsUnchanged() {
