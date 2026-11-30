@@ -4,19 +4,47 @@ import Foundation
 struct AgentLaunch {
   let tabId: Int
   let workspaceId: UUID
-  let agent: AgentCLI
+  let command: String
+  /// 対象 workspace で解決できたエージェント。既存ライブタブ再利用時にその workspace でカスタム解除かつ
+  /// PATH 未検出となり再解決できない場合のみ nil（wire 応答では `{command, path: null}` となる）。
+  let agent: ResolvedAgent?
   /// 再開する会話が既に生きているタブで開いていて、新しく起こさずそのタブを返したとき、今 prompt を送れるか
   /// （idle / done を報告しているか）。新しく起こしたなら nil（最初の idle を待つ）。
   var readyAsOpened: Bool?
   /// 会話の最初の入力を添えて起こしたか。agent はすぐその入力に取り掛かるので、idle を報告しても prompt を送れない。
   var startedWithInput = false
 
-  /// `{tabId, workspaceId, agent:{command, path}, ready}`。`ready` はエージェントが
+  init(
+    tabId: Int, workspaceId: UUID, agent: ResolvedAgent,
+    readyAsOpened: Bool? = nil, startedWithInput: Bool = false
+  ) {
+    self.tabId = tabId
+    self.workspaceId = workspaceId
+    self.command = agent.command
+    self.agent = agent
+    self.readyAsOpened = readyAsOpened
+    self.startedWithInput = startedWithInput
+  }
+
+  init(
+    tabId: Int, workspaceId: UUID, command: String, agent: ResolvedAgent?,
+    readyAsOpened: Bool? = nil, startedWithInput: Bool = false
+  ) {
+    self.tabId = tabId
+    self.workspaceId = workspaceId
+    self.command = command
+    self.agent = agent
+    self.readyAsOpened = readyAsOpened
+    self.startedWithInput = startedWithInput
+  }
+
+  /// `{tabId, workspaceId, agent:{command, path, launchCommand?}, ready}`。`ready` はエージェントが
   /// 最初の idle を報告し、prompt を送れるか（最初の入力を添えて起こしたなら常に偽）。
   func toDict(ready: Bool) -> [String: Any] {
-    [
+    let agentDict: [String: Any] = agent?.controlDict ?? ["command": command, "path": NSNull()]
+    return [
       "tabId": tabId, "workspaceId": workspaceId.uuidString,
-      "agent": ["command": agent.command, "path": agent.path],
+      "agent": agentDict,
       "ready": ready && !startedWithInput,
     ]
   }
@@ -94,7 +122,7 @@ extension ControlServer {
           conn.respond(id: id, result: .failure(error))
         case .success(let launched) where launched.readyAsOpened != nil:
           conn.respond(id: id, result: .success(launched.toDict(ready: launched.readyAsOpened!)))
-        case .success(let launched) where AgentCatalog.reportsIdleOnStart(launched.agent.command):
+        case .success(let launched) where AgentCatalog.reportsIdleOnStart(launched.command):
           conn.arm(
             id: id, purpose: .agentReady(tabId: launched.tabId, launch: launched),
             timeoutMs: timeoutMs)

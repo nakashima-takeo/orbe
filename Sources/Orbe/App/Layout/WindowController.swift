@@ -186,7 +186,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.appModel = model
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
-    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで agent の絶対パスを起こす。
+    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
     agentLauncher.onLaunch = { [weak self] agent, env in
       guard let self else { return }
       self.openTab(
@@ -255,8 +255,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     scheduleSave()
   }
 
-  /// AgentLauncher の default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
+  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
   private func configureAgentDefaults() {
+    agentLauncher.availableAgentsProvider = { [weak self] in
+      guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
+      return self.availableAgents(in: self.current)
+    }
     agentLauncher.configuredDefault = { [weak self] in
       self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
     }

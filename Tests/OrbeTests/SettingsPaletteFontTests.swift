@@ -9,9 +9,12 @@ import XCTest
 /// workspace は継承先の global 値）を名乗る。● と初期ハイライトが乗り得る。
 @MainActor
 extension SettingsPaletteTests {
-  /// root からフォント行（index 7）まで ↓ で降りる。
+  /// root のフォント行 index（エージェントの起動コマンド行の直後）。
+  private var fontRow: Int { rootRow(.fontFamily) }
+
+  /// root からフォント行まで ↓ で降りる。
   private func moveToFontRow(_ p: SettingsPaletteModel) {
-    for _ in 0..<6 { p.render.onDown() }
+    for _ in 0..<(fontRow - 1) { p.render.onDown() }
   }
 
   /// font サブの既定行ラベル（既定の実フォント名が読める）。ja ストアで本番と同じ文字列を組む。
@@ -24,14 +27,14 @@ extension SettingsPaletteTests {
 
   func testRootShowsCurrentFont() {
     let p = model(fontFamily: "Menlo")
-    XCTAssertTrue(p.render.rows[7].label.contains("Menlo"))
+    XCTAssertTrue(p.render.rows[fontRow].label.contains("Menlo"))
   }
 
   /// 完了条件 4・5: 未設定でも root から既定の実フォント名が読める（「（既定）」で終わらない）。
   func testRootFontDefaultWhenUnset() {
     let p = model()
-    XCTAssertTrue(p.render.rows[7].label.contains(SettingsRegistry.defaultFontFamily))
-    XCTAssertTrue(p.render.rows[7].label.contains(defaultFontLabel), "font サブの既定行と同じ文字列")
+    XCTAssertTrue(p.render.rows[fontRow].label.contains(SettingsRegistry.defaultFontFamily))
+    XCTAssertTrue(p.render.rows[fontRow].label.contains(defaultFontLabel), "font サブの既定行と同じ文字列")
   }
 
   func testFontFilterAndApply() {
@@ -44,7 +47,7 @@ extension SettingsPaletteTests {
     let applied = captureApply(p)
     p.render.onActivate()  // Enter で確定
     XCTAssertEqual(applied()?.fontFamily, "Monaco")
-    XCTAssertTrue(p.render.rows[7].label.contains("Monaco"), "root へ戻りフォント行が更新される")
+    XCTAssertTrue(p.render.rows[fontRow].label.contains("Monaco"), "root へ戻りフォント行が更新される")
   }
 
   func testFontDrillInWithRightArrowCaseInsensitive() {
@@ -133,7 +136,7 @@ extension SettingsPaletteTests {
   func testFontResetRowLabelFollowsScopeLandingValue() {
     let p = model(
       fontFamily: "Menlo", fontNames: ["Menlo", "Monaco"], scope: .workspace)
-    p.render.selected = 7  // フォント行（workspace スコープは agent 行が無効で ↓ 回数が変わるため直接置く）
+    p.render.selected = fontRow
     p.render.onActivate()  // font へ（WS 上書き無し＝実効値は global の Menlo）
     XCTAssertEqual(
       p.render.rows.map(\.label), ["  グローバルを継承（Menlo）", "● Menlo", "  Monaco"],
@@ -147,7 +150,7 @@ extension SettingsPaletteTests {
   /// global も未設定なら、workspace の解除行は既定チェーンの実フォント名へ着地する。
   func testFontResetRowLabelInWorkspaceWithUnsetGlobal() {
     let p = model(fontFamily: nil, fontNames: ["Menlo"], scope: .workspace)
-    p.render.selected = 7  // フォント行（同上）
+    p.render.selected = fontRow
     p.render.onActivate()
     XCTAssertEqual(p.render.rows[0].label, "● グローバルを継承（\(SettingsRegistry.defaultFontFamily)）")
     XCTAssertEqual(p.render.selected, 0, "未設定なら解除行が現在値")
@@ -169,7 +172,7 @@ extension SettingsPaletteTests {
     p.render.onActivate()  // 既定行を確定
     XCTAssertNil(appliedFamily, "fontFamily=nil を適用（gui.conf から font-family 行が消える）")
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
-    XCTAssertTrue(p.render.rows[7].label.contains(defaultFontLabel), "フォント表示は既定（実フォント名）へ戻る")
+    XCTAssertTrue(p.render.rows[fontRow].label.contains(defaultFontLabel), "フォント表示は既定（実フォント名）へ戻る")
   }
 
   /// 絞り込み中（入力非空）は既定行を出さない。未設定なら現在値の行も無いので選択は先頭のまま。

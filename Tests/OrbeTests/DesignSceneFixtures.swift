@@ -149,7 +149,9 @@ enum DesignSceneFixtures {
   /// worktree パレットの起動先（claude 既定 / shell / codex / agy）。
   private static func setDesignTargets(_ model: WorktreePaletteModel) {
     model.setTargets(
-      agents: ["claude", "codex", "agy"].map { AgentCLI(command: $0, path: "/usr/bin/\($0)") },
+      agents: ["claude", "codex", "agy"].map {
+        ResolvedAgent(command: $0, source: .detected(path: "/usr/bin/\($0)"))
+      },
       defaultCommand: "claude")
   }
 

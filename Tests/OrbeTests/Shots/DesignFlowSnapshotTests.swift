@@ -69,9 +69,9 @@ final class DesignFlowSnapshotTests: ShotTestCase {
   /// 状態は本物のアクションが生む（render は AgentPaletteModel.render を撮る）。
   func testPaletteDrill() throws {
     let agents = [
-      AgentCLI(command: "claude", path: "/usr/local/bin/claude"),
-      AgentCLI(command: "codex", path: "/usr/local/bin/codex"),
-      AgentCLI(command: "agy", path: "/usr/local/bin/agy"),
+      ResolvedAgent(command: "claude", source: .detected(path: "/usr/local/bin/claude")),
+      ResolvedAgent(command: "codex", source: .detected(path: "/usr/local/bin/codex")),
+      ResolvedAgent(command: "agy", source: .detected(path: "/usr/local/bin/agy")),
     ]
     let palette = AgentPaletteModel()
     try flow(

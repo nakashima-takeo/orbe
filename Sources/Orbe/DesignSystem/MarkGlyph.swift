@@ -21,6 +21,10 @@ enum MarkGlyphKind: Equatable {
   case openOut
   /// 左向きの矢印。viewBox 10×8。
   case arrowLeft
+  /// 警告（三角＋感嘆符）。viewBox 12×12。
+  case warning
+  /// エラー（円＋斜めの十字）。viewBox 12×12。
+  case errorCircle
 
   fileprivate var box: CGSize {
     switch self {
@@ -29,6 +33,7 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
+    case .warning, .errorCircle: CGSize(width: 12, height: 12)
     }
   }
 
@@ -36,6 +41,7 @@ enum MarkGlyphKind: Equatable {
     switch self {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray: 1.3
+    case .warning, .errorCircle: 1.25
     case .openOut, .arrowLeft: 1.2
     }
   }
@@ -55,16 +61,35 @@ enum MarkGlyphKind: Equatable {
       ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
+    case .warning, .errorCircle: return []
     }
   }
 
-  /// viewBox の座標を `k` 倍した折れ線と、その線の描き方。
+  /// viewBox の座標を `k` 倍したパスと、その線の描き方。
   fileprivate func stroke(scale k: CGFloat) -> (path: Path, style: StrokeStyle) {
     var path = Path()
-    for line in strokes {
-      guard let first = line.first else { continue }
-      path.move(to: CGPoint(x: first.x * k, y: first.y * k))
-      for point in line.dropFirst() { path.addLine(to: CGPoint(x: point.x * k, y: point.y * k)) }
+    switch self {
+    case .warning:
+      path.move(to: CGPoint(x: 6 * k, y: 1.5 * k))
+      path.addLine(to: CGPoint(x: 10.8 * k, y: 10.2 * k))
+      path.addLine(to: CGPoint(x: 1.2 * k, y: 10.2 * k))
+      path.closeSubpath()
+      path.move(to: CGPoint(x: 6 * k, y: 4.7 * k))
+      path.addLine(to: CGPoint(x: 6 * k, y: 7.1 * k))
+      path.move(to: CGPoint(x: 6 * k, y: 8.7 * k))
+      path.addLine(to: CGPoint(x: 6 * k, y: 8.75 * k))
+    case .errorCircle:
+      path.addEllipse(in: CGRect(x: 1.2 * k, y: 1.2 * k, width: 9.6 * k, height: 9.6 * k))
+      path.move(to: CGPoint(x: 4.1 * k, y: 4.1 * k))
+      path.addLine(to: CGPoint(x: 7.9 * k, y: 7.9 * k))
+      path.move(to: CGPoint(x: 7.9 * k, y: 4.1 * k))
+      path.addLine(to: CGPoint(x: 4.1 * k, y: 7.9 * k))
+    default:
+      for line in strokes {
+        guard let first = line.first else { continue }
+        path.move(to: CGPoint(x: first.x * k, y: first.y * k))
+        for point in line.dropFirst() { path.addLine(to: CGPoint(x: point.x * k, y: point.y * k)) }
+      }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
   }

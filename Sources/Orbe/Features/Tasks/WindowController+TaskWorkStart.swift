@@ -22,11 +22,12 @@ extension WindowController {
             message: "task \(task.id) has no workspace; attach one with update_task first")))
     }
     let settings = settingsStore.effective(override: workspace.settingsOverride)
+    let available = availableAgents(in: workspace)
     let command =
       request.agent
       ?? AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], detected: agentLauncher.detectedCommands)
-    guard let agent = agentLauncher.detectedAgents.first(where: { $0.command == command }) else {
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
+    guard let agent = available.first(where: { $0.command == command }) else {
       return completion(
         .failure(ControlError(code: -32602, message: "agent not detected: \(command ?? "none")")))
     }
@@ -99,7 +100,7 @@ extension WindowController {
   /// 消えていれば、タブは起こさない。作業場がほかのタスクのもの（付け替えは人の ⌘T だけ）か、作業中・入力待ちの
   /// agent がいる（2 体目を起こさず、そのタブへ `prompt_agent` で頼む）なら拒む。
   private func beginTaskWork(
-    _ taskId: Int, in workspaceId: UUID, at workplace: TaskWorkplace, agent: AgentCLI,
+    _ taskId: Int, in workspaceId: UUID, at workplace: TaskWorkplace, agent: ResolvedAgent,
     firstInput: String?
   ) -> Result<Any, ControlError> {
     guard let worktree = TaskWorktree(directory: workplace.path) else {
@@ -137,7 +138,7 @@ extension WindowController {
     var result: [String: Any] = [
       "task": taskJSON(task), "workdir": worktree.path, "created": workplace.created,
       "tabId": opened.tabId, "workspaceId": opened.workspaceId.uuidString,
-      "agent": ["command": agent.command, "path": agent.path],
+      "agent": agent.controlDict,
     ]
     if let repo = workplace.repo { result["repo"] = repo }
     if let branch = worktree.currentBranch { result["branch"] = branch }

@@ -105,4 +105,35 @@ final class SettingsPersistenceTests: OrbeTestCase {
       layer[SettingKeys.notificationSoundVolume], 5,
       "手書きの音量 0 も下限へ——ここが丸めるので、鳴らす判断は音量を見なくてよい")
   }
+
+  /// エージェント起動コマンドは canonical key で往復し、読出時は前後 ASCII スペースを正規化し、
+  /// 第 1 段違反・型不一致の 1 キーだけを落として同層の他キーを守る。第 1 段を通る POSIX 構文誤りは
+  /// 読出時に `/bin/sh -n` を起こさず通す（起動時永続読出で外部プロセスを起動しない契約）。
+  func testAgentLaunchCommandsRoundTripAndDropOnlyMalformedKeysWithoutInvokingSh() throws {
+    var layer = SettingsLayer()
+    layer[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
+    layer[SettingKeys.agentCommandCodex] = "mise exec -- codex --no-daemon"
+    layer[SettingKeys.agentCommandAgy] = "agy --dangerously-skip-permissions"
+    SettingsPersistence.saveGlobal(layer)
+    XCTAssertEqual(SettingsPersistence.loadGlobal(), layer)
+
+    try Data(
+      """
+      {"version":1,"values":{
+        "font-size":16,
+        "agent-command-claude":"  FOO=1 claude  ",
+        "agent-command-codex":"codex ;; bad",
+        "agent-command-agy":"if true; then agy"
+      }}
+      """.utf8
+    ).write(to: settingsFile())
+    let loaded = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(loaded[SettingKeys.fontSize], 16, "健全な他設定は落ちない")
+    XCTAssertEqual(
+      loaded[SettingKeys.agentCommandClaude], "FOO=1 claude", "読出時に前後スペースを正規化する")
+    XCTAssertNil(loaded[SettingKeys.agentCommandCodex], "第 1 段違反の 1 キーだけ落ちる")
+    XCTAssertEqual(
+      loaded[SettingKeys.agentCommandAgy], "if true; then agy",
+      "永続読出は第 1 段同期検査のみで /bin/sh -n 外部プロセスを起動しない")
+  }
 }

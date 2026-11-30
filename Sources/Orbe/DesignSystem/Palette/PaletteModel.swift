@@ -86,19 +86,29 @@ import SwiftUI
   /// （同一セット内で `label` が一意であることがこの型の前提）。
   struct HeaderPill: Identifiable {
     var label: String
+    /// 強調表示（workspace 上書きピルなど）。true で `tintAccent` 地＋`accentBright` 文字。
+    var accent = false
     var id: String { label }
   }
 
   /// ヘッダ右端の表示専用ピル（Attention の `⌘⌘` バッジ）。空で出さない＝opt-in（`hintKeys` と同じ規律）。
   var headerPills: [HeaderPill] = []
 
-  /// リスト直上の全幅セグメント 1 枚（通知音サブパレットの試聴対象「完了 | 入力待ち」）。
+  /// セグメント上の状態インジケータ（保存済み塗り丸・未保存輪ドット）。
+  enum SegmentIndicator: Equatable {
+    case none
+    case saved
+    case dirty
+  }
+
+  /// リスト直上の全幅セグメント 1 枚（通知音サブパレット・エージェント起動コマンド編集画面）。
   /// `HeaderPill` と同じ理由で `Identifiable`・`id` は `label`（`active` が反転しても identity が
   /// 変わらず `Text` が再マウントされない）。
-  /// `glyph` を view でなくデータで持つのは、寸法と状態色の解決を DS 側に残すため。
+  /// `glyph` / `indicator` を view でなくデータで持つのは、寸法と状態色の解決を DS 側に残すため。
   struct Segment: Identifiable {
     var label: String
     var glyph: AgentStateIcon.Kind?
+    var indicator: SegmentIndicator = .none
     var active: Bool
     var id: String { label }
   }
@@ -110,6 +120,10 @@ import SwiftUI
 
   /// リスト直上の一文（`segments` があればその下）。面の前提を言い切る補足。空で出さない＝opt-in。
   var caption = ""
+  /// 行リストの代わりにカード本文へ差し込むカスタムビュー。非 nil の間、`PaletteCard` と
+  /// `PaletteCardKeyCapture` はフォーカス・矢印/↵ キー捕捉・高さ上限（行リスト用 `capHeight` 非適用）を
+  /// カスタム本文へ委譲する。nil で通常の行リスト。
+  var customBody: AnyView?
   var hint = ""
 
   /// フッターヒントのキー付きセグメント 1 件（`HeaderPill` と同じ理由で `Identifiable`・`id` は `key`）。
@@ -167,9 +181,10 @@ import SwiftUI
   var onEscape: () -> Void = {}
   /// filter 入力欄が空のときの ⌫ で届く。設定パレットが workspace の上書きの解除に結ぶ。
   var onDelete: () -> Void = {}
-  /// ⇥ の意味。true を返すとキーを消費（通知音サブパレットの試聴対象の反転）。既定は非消費＝
-  /// 他パレットは従来どおり ⇥ に反応しない。
+  /// ⇥ の意味。true を返すとキーを消費（通知音サブパレットの試聴対象の反転・編集タブ切替）。既定は非消費。
   var onTab: () -> Bool = { false }
+  /// ⇧⇥ の意味。true を返すとキーを消費。既定は非消費。
+  var onBacktab: () -> Bool = { false }
 
   /// enabled な行だけを巡る選択移動（情報行は飛ばす）。
   func move(_ d: Int) {

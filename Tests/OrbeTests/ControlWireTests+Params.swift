@@ -43,7 +43,7 @@ extension ControlWireTests {
     return [
       ("list_workspaces", [:]),
       ("list_tabs", ["workspaceId": ws]),
-      ("list_agents", [:]),
+      ("list_agents", ["workspaceId": ws]),
       ("get_tab_text", ["tabId": tab]),
       ("send_text", ["tabId": tab, "text": "hello"]),
       ("send_key", ["tabId": tab, "key": "ctrl+c"]),

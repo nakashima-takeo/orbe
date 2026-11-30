@@ -112,4 +112,32 @@ final class SecretaryTests: OrbeTestCase {
     XCTAssertNil(wc.board.refusal, "何も出さない")
     XCTAssertEqual(automation.requestText, " \n ", "欄はそのまま")
   }
+
+  /// PATH 未検出でも Home の実効 `agent-command-claude` があれば秘書を起動でき、
+  /// 他 WS だけに設定された `agent-command-claude` は Home の秘書へ漏れない。
+  func testHomeCustomClaudeCommandLaunchesWithoutPathAndIgnoresOtherWorkspaceOverride() throws {
+    let wc = try launch(stage: false)
+    let mainId = wc.workspaces[0].id
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "OTHER_WS=1 claude",
+      scope: "workspace", workspaceId: mainId
+    ).get()
+    XCTAssertThrowsError(try wc.secretary.ask("漏れないこと", from: .palette)) {
+      XCTAssertEqual($0 as? Secretary.Refusal, .claudeMissing, "他 WS の上書きは Home に効かない")
+    }
+
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "HOME_SECRETARY=1 my-claude",
+      scope: "workspace", workspaceId: homeId
+    ).get()
+    try wc.secretary.ask("議事録をまとめて", from: .palette)
+    let tab = try XCTUnwrap(try homeTabs(wc).first)
+    let command = try XCTUnwrap(tab.surface.initialCommand)
+    XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
+    XCTAssertTrue(
+      command.contains("HOME_SECRETARY=1 my-claude \"$@\"")
+        && command.contains("--append-system-prompt")
+        && command.hasSuffix(" -- '依頼: 議事録をまとめて'"),
+      "Home のカスタム起動コマンドへ役目と依頼が $@ 経由で渡る: \(command)")
+  }
 }

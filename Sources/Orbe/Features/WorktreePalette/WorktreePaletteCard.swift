@@ -330,7 +330,8 @@ struct WorktreePaletteCard: View {
   #Preview("worktree パレット — sample") {
     let model = WorktreePaletteModel()
     model.setTargets(
-      agents: [AgentCLI(command: "claude", path: "/usr/bin/claude")], defaultCommand: "claude")
+      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      defaultCommand: "claude")
     model.hasLoadedOnce = true
     model.sections = WorktreePaletteSectionBuilder.build(.designSample)
     model.restoreSelection(matching: nil)
@@ -344,7 +345,8 @@ struct WorktreePaletteCard: View {
   #Preview("worktree パレット — skeleton") {
     let model = WorktreePaletteModel()
     model.setTargets(
-      agents: [AgentCLI(command: "claude", path: "/usr/bin/claude")], defaultCommand: "claude")
+      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      defaultCommand: "claude")
     return ZStack {
       BackgroundGlow()
       WorktreePaletteOverlay(model: model)

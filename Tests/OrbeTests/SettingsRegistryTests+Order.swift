@@ -27,9 +27,10 @@ extension SettingsRegistryTests {
     XCTAssertEqual(
       SettingsRegistry.nonRootIDs,
       [
+        .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
         .notificationSoundCustomDone, .notificationSoundCustomWaiting,
         .notificationSoundCustomWaitingSameAsDone,
-      ], "root に出さないのは、カスタム設定サブでだけ編集する音源 3 件だけ")
+      ], "root に出さないのは、集約・奥のサブ面でだけ編集する項目だけ")
     XCTAssertEqual(
       Set(SettingsRegistry.rootOrder.map(\.id)), allIDs.subtracting(SettingsRegistry.nonRootIDs),
       "rootOrder は非掲載を除く全 case をちょうど覆う")

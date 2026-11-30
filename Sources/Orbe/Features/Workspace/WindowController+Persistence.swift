@@ -22,7 +22,7 @@ extension WindowController {
       for (tab, key) in zip(state.tabs, keys) {
         let group =
           group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
-        ws.tabs.append(makeTab(from: tab, group: group))
+        ws.tabs.append(makeTab(from: tab, group: group, in: ws))
       }
       // 0タブ（休眠）workspace はそのまま残す。アクティブ化（切替・下の activateCurrent）はボードか空表示
       // で、シェルは自動起動しない。背景の休眠 workspace も空のまま keep する。ボードを持つかは Home を知る
@@ -44,11 +44,15 @@ extension WindowController {
 
   /// TabState 1 枚から、所属の連 `group` のタブを起こして配線する。起動時復元（restore）・`restoreDormantTab`・`openResumedTab` の共通経路
   /// ——agent 付きは休眠チケットのまま起こし、resume 解決（と解決不能時の素シェル化）は
-  /// タブ起床時に走る（`TerminalTab.recordMaterializationStarted`）。ここは resolver を渡すだけ。会話の再開の組み立ては
-  /// すべてこの resolver を通る。
-  func makeTab(from state: TabState, group: TabGroup) -> TerminalTab {
-    let resume: TerminalTab.ResumeSpawn = { [agentLauncher] session, input in
-      agentLauncher.resumeSpawn(for: session, firstInput: input)
+  /// タブ起床時に走る（`TerminalTab.recordMaterializationStarted`）。起床時点で所属 workspace の最新実効設定から
+  /// カスタム起動コマンドを引いて渡す。会話の再開の組み立てはすべてこの resolver を通る。
+  func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> TerminalTab {
+    let resume: TerminalTab.ResumeSpawn = { [weak self, weak workspace] session, input in
+      guard let self else { return nil }
+      let custom = self.settingsStore.effective(override: workspace?.settingsOverride)
+        .agentLaunchCommand(for: session.command)
+      return self.agentLauncher.resumeSpawn(
+        for: session, customCommand: custom, firstInput: input)
     }
     return wire(TerminalTab(restoring: state, group: group, resumeSpawn: resume))
   }
@@ -60,9 +64,9 @@ extension WindowController {
   /// （空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態になるので、`wakeUnselected` と
   /// 同じく描いて見せる。
   func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef {
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: workspaces[index]))
-    _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     let ws = workspaces[index]
+    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
+    _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     if index == activeWorkspace, ws.selectedTab === tab {
       renderSelection()
     } else {
