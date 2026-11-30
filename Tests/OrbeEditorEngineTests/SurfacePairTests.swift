@@ -199,4 +199,23 @@ final class SurfacePairTests: EngineTestCase {
     pumpMain(until: { right.surface.partner == nil }, "前提: 相手が手放されれば外れる")
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
   }
+
+  /// 相手が閉じて確定を待つ取引を持った面は、まとめた操作の中で手放せば、操作の終わりを待たずに手放され、確定しない
+  /// （手放す面で、全部の行を折り返し直さない）。
+  func testReleasingASurfaceDropsItsHeldTransaction() throws {
+    let left = try open(text([10, 150, 10]), size: size)
+    left.surface.setPresentation(side, rows: SurfaceRows())
+    var right: MetalTextSurface? = MetalTextSurface(
+      style: Self.style(), omittedLabel: { "+\($0)" })
+    right?.viewStateDidChange(size: size, scale: 2, visible: false)
+    right?.setPresentation(side, rows: SurfaceRows())
+    right?.shareScroll(with: left.surface)
+    weak var released = right
+    transactMetalTextSurfaces {
+      left.surface.close()
+      XCTAssertEqual(released?.transaction?.held, true, "前提: 残る面は、確定を待つ取引を持つ")
+      right = nil
+      XCTAssertNil(released, "確定を待つ取引を持っていても、手放した面は、操作の終わりを待たずに無くなる")
+    }
+  }
 }

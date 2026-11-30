@@ -20,8 +20,9 @@ enum SurfaceTransactions {
   private static var depth = 0
   /// 一番外側の `transact` が進んでいる面の数。
   private static var running = 0
-  /// 一番外側の `transact` が終わり、確定を待っている面。
-  private static var held: [MetalTextSurface] = []
+  /// 一番外側の `transact` が終わり、確定を待っている面（弱く持つ——確定を待つ間に手放された面は、閉じた面と同じに
+  /// 確定しない）。
+  private static var held: [HeldSurface] = []
   /// 確定の後に行う仕事（積んだ順）と、進んでいる確定の数。
   private static var followUps: [() -> Void] = []
   private static var committing = 0
@@ -46,18 +47,18 @@ enum SurfaceTransactions {
       surface.discardTransaction()
       return settle()
     }
-    if depth == 0, held.isEmpty, surface.partner == nil, commitAlone(surface) {
+    if depth == 0, nothingHeld, surface.partner == nil, commitAlone(surface) {
       return runFollowUps()
     }
     surface.transaction?.held = true
-    held.append(surface)
+    held.append(HeldSurface(surface: surface))
     settle()
   }
 
   /// 閉じた面 `surface` の、確定を待っている取引を捨てる。
   static func forget(_ surface: MetalTextSurface) {
     guard surface.transaction?.held == true else { return }
-    held.removeAll { $0 === surface }
+    held.removeAll { $0.surface == nil || $0.surface === surface }
     surface.discardTransaction()
   }
 
@@ -71,7 +72,7 @@ enum SurfaceTransactions {
 
   /// 進んでいる取引も確定も無ければ、確定の後の仕事を行う。
   private static func runFollowUps() {
-    guard running == 0, held.isEmpty, committing == 0 else { return }
+    guard running == 0, nothingHeld, committing == 0 else { return }
     while !followUps.isEmpty { followUps.removeFirst()() }
   }
 
@@ -84,7 +85,7 @@ enum SurfaceTransactions {
     depth += 1
     surface.settleZones()
     depth -= 1
-    guard held.isEmpty, !surface.zonesNeedSettling, surface.partner == nil,
+    guard nothingHeld, !surface.zonesNeedSettling, surface.partner == nil,
       let finished = surface.closeTransaction()
     else { return false }
     let rewrapped = surface.settleWraps(surface.currentContent)
@@ -95,14 +96,24 @@ enum SurfaceTransactions {
     return true
   }
 
+  /// 確定を待っている面が無い（手放された面は数えない）。
+  private static var nothingHeld: Bool { !held.contains { $0.surface != nil } }
+
   /// 確定を待っている面のうち、スクロールを共にする相手の取引が進んでいないもの。
   private static func takeReady() -> [MetalTextSurface] {
-    let ready = held.filter { surface in
+    let ready = held.compactMap(\.surface).filter { surface in
       surface.scrollGroup.allSatisfy { $0.transaction?.held ?? true }
     }
     guard !ready.isEmpty else { return [] }
-    held.removeAll { surface in ready.contains { $0 === surface } }
+    held.removeAll { entry in
+      entry.surface.map { surface in ready.contains { $0 === surface } } ?? true
+    }
     return ready
+  }
+
+  /// 確定を待っている面を弱く持つ箱。
+  private struct HeldSurface {
+    weak var surface: MetalTextSurface?
   }
 
   private static func commit(_ ready: [MetalTextSurface]) {
