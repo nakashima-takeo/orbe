@@ -109,7 +109,16 @@ extension DesignFlowSnapshotTests {
           panel.click(.overview)
         }
       ),
-      ("description", { panel.isDescriptionOpen = true }),
+      (
+        "description",
+        {
+          panel.isDescriptionOpen = true
+          // 説明の段の列は裏で変換するので、撮る前に変換し終えるのを待つ。
+          let body = panel.state?.content?.body ?? ""
+          Task { await panel.pullRequestDescription.convert(body) }
+          pumpMain(until: { panel.pullRequestDescription.blocks(of: body) != nil }, "説明の段の列")
+        }
+      ),
       ("focus", { pane.toggleSidebar() }),
     ]
   }

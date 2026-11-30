@@ -96,7 +96,9 @@ private struct PrOverviewPage: View {
         PrOverviewBranches(panel: panel, content: content)
           .padding(.top, 10)
         if panel.isDescriptionOpen, !content.body.isEmpty {
-          PrMarkdownView(source: content.body).padding(.top, 12)
+          PrMarkdownView(blocks: panel.pullRequestDescription.blocks(of: content.body) ?? [])
+            .padding(.top, 12)
+            .task(id: content.body) { await panel.pullRequestDescription.convert(content.body) }
         }
       }
       .padding(.top, Theme.Layout.editorPrOverviewTop)
