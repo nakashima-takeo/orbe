@@ -126,19 +126,23 @@ extension MetalTextSurface {
       tail: 0
     )
     let same = counts.0 == counts.1
-    let isWhole = same && (longest.head == counts.0 || holdsInsertedLines(new))
+    // 数も、境も、指す行も同じなら、項目の列は何も変わらない——先頭から数えても、末尾から数えても、全部が変わっていない。
+    if same, longest.head == counts.0 {
+      return KeptInserted(
+        head: counts.0, tail: 0, isWhole: true, itemHead: items.0, itemTail: items.0,
+        itemsBefore: items.0, items: items.1)
+    }
+    let isWhole = same && holdsInsertedLines(new)
     guard rows.wrapping != nil, partner != nil || !isWhole else {
       return KeptInserted(
         head: 0, tail: 0, isWhole: isWhole, itemHead: 0, itemTail: 0, itemsBefore: items.0,
         items: items.1)
     }
-    // 置き直す前と後で、数も、境も、指す行も同じなら、末尾からは読まない。数が違えば、先頭からの突き合わせが短い方の
-    // 全部に届いても読む——増減した行（詰め物）をどこで分けるかを、末尾からの数で決める。
-    if longest.head < shorter || !same {
-      longest.tail = Self.common(
-        InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
-        InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
-    }
+    // 数が違えば、先頭からの突き合わせが短い方の全部に届いていても、末尾からも読む——増減した行（詰め物）をどこで
+    // 分けるかを、末尾からの数で決める。
+    longest.tail = Self.common(
+      InsertedReader(old.count, step: -1) { Self.lines(old, laid, $0) },
+      InsertedReader(new.count, step: -1) { Self.lines(new, $0) }, limit: shorter, fromEnd: true)
     var head = longest.head
     if longest.head + longest.tail > shorter, let first = partner?.transaction?.unpaired.first {
       head = min(longest.head, max(shorter - longest.tail, Self.insertedCount(before: first, new)))
@@ -274,7 +278,7 @@ struct KeptInserted {
   var tail: Int
   /// 差し込んだ行の全部を引き継ぐ（置き直す前と後で、数も、指す行の順も同じ。境は違ってよい）。
   var isWhole = false
-  /// 項目の列の、変わっていない先頭と末尾の数と、置き直す前と後の項目の数。
+  /// 項目の列の、変わっていない先頭と末尾の数（項目の列が何も変わらなければ、どちらも全部）と、置き直す前と後の項目の数。
   var itemHead: Int
   var itemTail: Int
   var itemsBefore: Int
