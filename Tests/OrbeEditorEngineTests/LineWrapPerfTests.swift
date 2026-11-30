@@ -8,9 +8,9 @@ import XCTest
 /// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
 /// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
 /// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限のすぐ下の並列の diff で幅を変えた
-/// 1 回の main の仕事が 16ms 以下（どの行も折れる ASCII を除く）、かつ同じ 2 面をスクロールを共にせずに変えた 1 回との差が
-/// 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が空のときに、字の種類が 1,000 前後の
-/// 日本語の Markdown の全部の行を折り返す 50ms 以下。
+/// 1 回の main の仕事が 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` を除く）、かつ同じ 2 面を
+/// スクロールを共にせずに変えた 1 回との差が 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が
+/// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -178,8 +178,9 @@ final class LineWrapPerfTests: EngineTestCase {
   /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
   /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
   /// 揃える計算の最悪）。構成は製品の並列と同じ。関門は場面で分かれる。すぐ下では、2 面とも折り返し、幅を変えた 1 回が
-  /// 16ms 以下（どの行も折れる ASCII は、折り返しそのものが重く、この場面で 16ms を超えたので外す）であり、スクロールを
-  /// 共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに変えた 1 回との差——が 1ms 以下。
+  /// 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` は、折り返しそのものが重く、この場面で 16ms
+  /// を超えたので外す）であり、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに
+  /// 変えた 1 回との差——が 1ms 以下。
   /// すぐ上では、2 面とも折り返さない（対を揃える仕事が無い。折り返さない面の幅を変える手間は、
   /// `testResizingDocumentsAroundTheLimit` の上限のすぐ上の文書が守る）。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
