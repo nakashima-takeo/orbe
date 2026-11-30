@@ -281,18 +281,18 @@ private struct PrDriftNote: View {
   let drift: BranchPullRequest.Drift
   @Environment(\.localization) private var l10n
 
-  private static let lineHeight = NSLayoutManager().defaultLineHeight(
-    for: Theme.Typography.editorPrOverviewMeta)
-
   var body: some View {
     let inSync = drift == .inSync
     let color = inSync ? Color.theme.success : Color(nsColor: Theme.Color.editorCaution)
     HStack(alignment: .top, spacing: 5) {
-      EditorGlyphView(
-        glyph: inSync ? EditorGlyphs.checkedOut : EditorGlyphs.warning,
-        size: Theme.Layout.editorPrOverviewGlyph, color: color
-      )
-      .frame(height: Self.lineHeight)
+      // 文の 1 行と同じ高さの見えない字と重ね、印を 1 行目の中央に置く。
+      ZStack {
+        Text(verbatim: " ").hidden().accessibilityHidden(true)
+        EditorGlyphView(
+          glyph: inSync ? EditorGlyphs.checkedOut : EditorGlyphs.warning,
+          size: Theme.Layout.editorPrOverviewGlyph, color: color
+        )
+      }
       Text(PrPanelText.drift(drift, l10n))
     }
     .foregroundStyle(color)
