@@ -39,7 +39,7 @@ struct RowListMetrics {
   /// 行 `row` の上端。
   func top(of row: Int) -> CGFloat {
     if let uniform { return CGFloat(row) * uniform }
-    return tops[min(max(0, row), count)]
+    return tops[row]
   }
 
   /// 行 `row` の高さ。
