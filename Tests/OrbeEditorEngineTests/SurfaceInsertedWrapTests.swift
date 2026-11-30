@@ -111,6 +111,44 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     withExtendedLifetime(source) {}
   }
 
+  /// 削除行の塊の間の行だけが替わる並び・間に行が増える並びに置き直しても、どの削除行も、同じ並びを初めて置いた面と同じ
+  /// 段に折り返す（替わらない先頭と末尾の行の折り返しは、その行のもののまま）。
+  func testReplacingRemovedLinesInTheMiddleOfABlockWrapsEachLikeAFreshPlacement() throws {
+    let source = InsertedText()
+    let removed = source.lines(
+      [
+        long("a", words: 50), "b", long("c", words: 90), long("x", words: 30),
+        long("y", words: 130),
+      ], style: 0)
+    let (a, b, c, x, y) = (removed[0], removed[1], removed[2], removed[3], removed[4])
+    let rows = { (lines: [InsertedLine]) in
+      SurfaceRows(insertions: [RowInsertion(line: 1, content: .lines(lines))], source: source)
+    }
+    let placed = { (lines: [InsertedLine]) throws -> RowLayout in
+      let opened = try self.open("one\ntwo\n", name: "a.txt", size: self.size)
+      _ = self.host(opened, size: self.size)
+      opened.surface.setPresentation(self.inline, rows: rows(lines))
+      return opened.surface.rows
+    }
+    let wraps = { (rows: RowLayout, count: Int) in
+      (0..<count).map { rows.wrap(ofInserted: $0, inBlock: 0) }
+    }
+    let opened = try open("one\ntwo\n", name: "a.txt", size: size)
+    _ = host(opened, size: size)
+    let surface = opened.surface
+    surface.setPresentation(inline, rows: rows([a, b, c]))
+    for lines in [[a, x, c], [a, x, y, c]] {
+      surface.setRows(rows(lines))
+      let expected = try placed(lines)
+      XCTAssertEqual(
+        Set(wraps(expected, lines.count).map { $0?.segments ?? 1 }).count, lines.count,
+        "前提: 削除行ごとに段の数が違う")
+      XCTAssertEqual(
+        wraps(surface.rows, lines.count), wraps(expected, lines.count), "\(lines.count) 行")
+      XCTAssertEqual(surface.rows.y(ofLine: 1), expected.y(ofLine: 1), "\(lines.count) 行: 塊の高さ")
+    }
+  }
+
   /// 窓の幅を変えると、削除行の途中の段を先頭に読んでいても、その段の頭の字が先頭に見える段に残る。
   func testResizingKeepsTheFirstVisibleCharacterOfARemovedLine() throws {
     let body = (0..<30).map { "line \($0)" }.joined(separator: "\n")
