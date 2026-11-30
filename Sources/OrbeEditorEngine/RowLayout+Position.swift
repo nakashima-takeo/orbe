@@ -11,6 +11,26 @@ extension RowLayout {
   /// 文書の行 `line` の段の下端（表示の単位。行の下の差し込みは含めない）。
   func unit(endOfLine line: Int) -> Double { unit(ofLine: line) + Double(segments(ofLine: line)) }
 
+  /// y にある項目。文書の行は範囲に収めない——先頭より上は負の行、最後の項目より下は行数以上の行（どちらも段 0）。項目と
+  /// 段の上端のわずかに上は、その項目・段とみなす——上端に置いた y が、行と y の間の丸め（表示の単位との行き来・端数の
+  /// 高さの累積）で上の項目に化けない。y から項目・行・位置を引く道はどれもここを通る。
+  func item(atY y: Double, scale: Double = 1) -> Item {
+    let y = y + lineHeight * scale * Self.slack
+    var low = 0
+    var high = boundaries.count
+    while low < high {
+      let mid = (low + high) / 2
+      if top(ofBlock: mid, scale: scale) <= y { low = mid + 1 } else { high = mid }
+    }
+    if low > 0, y < top(ofBlock: low - 1, scale: scale) + heights[low - 1] * scale {
+      return .block(low - 1)
+    }
+    let unit = Int(((y - prefix[low] * scale) / (lineHeight * scale)).rounded(.down))
+    guard let wraps = wrapping?.lines else { return .line(unit, segment: 0) }
+    let found = wraps.line(atHeight: unit)
+    return .line(found.line, segment: found.offset)
+  }
+
   /// y にある文書の行。塊の上なら次の文書の行（最終行の後の塊なら行数）。範囲に収めない。
   func line(atY y: Double, scale: Double = 1) -> Int {
     switch item(atY: y, scale: scale) {

@@ -168,26 +168,6 @@ struct RowLayout: Sendable {
     Double(height(before: boundaries[index])) + prefix[index] / lineHeight
   }
 
-  /// y にある項目。文書の行は範囲に収めない——先頭より上は負の行、最後の項目より下は行数以上の行（どちらも段 0）。項目と
-  /// 段の上端のわずかに上は、その項目・段とみなす——上端に置いた y が、行と y の間の丸め（表示の単位との行き来・端数の
-  /// 高さの累積）で上の項目に化けない。y から項目・行・位置を引く道はどれもここを通る。
-  func item(atY y: Double, scale: Double = 1) -> Item {
-    let y = y + lineHeight * scale * Self.slack
-    var low = 0
-    var high = boundaries.count
-    while low < high {
-      let mid = (low + high) / 2
-      if top(ofBlock: mid, scale: scale) <= y { low = mid + 1 } else { high = mid }
-    }
-    if low > 0, y < top(ofBlock: low - 1, scale: scale) + heights[low - 1] * scale {
-      return .block(low - 1)
-    }
-    let unit = Int(((y - prefix[low] * scale) / (lineHeight * scale)).rounded(.down))
-    guard let wraps = wrapping?.lines else { return .line(unit, segment: 0) }
-    let found = wraps.line(atHeight: unit)
-    return .line(found.line, segment: found.offset)
-  }
-
   // MARK: - 面自身の編集
 
   /// 面自身の編集の束 `edits`（どれも編集前の本文 `before` の座標で、重ならない）の後の行へ、境と区間の始まりをずらす。境 r
