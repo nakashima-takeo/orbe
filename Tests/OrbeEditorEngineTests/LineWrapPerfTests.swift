@@ -177,8 +177,8 @@ final class LineWrapPerfTests: EngineTestCase {
   /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
   /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
   /// 揃える計算の最悪。どの行も折れる ASCII は、折り返しそのものが重く、面 1 枚でも 16ms を超える）。構成は製品の並列と
-  /// 同じく、折り返すかを指定しない。関門は、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、
-  /// スクロールを共にせずに変えた 1 回との差が 1ms 以下。
+  /// 同じ。関門は、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに変えた 1 回
+  /// との差が 1ms 以下。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let sources = [

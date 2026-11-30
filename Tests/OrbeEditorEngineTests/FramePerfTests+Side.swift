@@ -5,10 +5,10 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 並列の diff の面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）の、本文・並び・打鍵の場面。面は
-/// 窓 1400 の並列の片側と同じ大きさで開き、構成は製品の並列の構成（`DiffStyle.side`）と同じく、折り返すかを指定しない。並びは
-/// 行差分の区間から、製品の並列の並び（`DiffRows.side`）と同じ規則で作る。打鍵は右の面で打ち、関門は `testTypingInDiff` の
-/// 並列の右と同じ（打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。壊れると、折り返した行の多い
-/// 並列の diff の中で打った字が遅れて出る。
+/// 窓 1400 の並列の片側と同じ大きさで開き、構成は製品の並列の構成（`DiffStyle.side`）と同じ。並びは行差分の区間から、製品の
+/// 並列の並び（`DiffRows.side`）と同じ規則で作る。打鍵は右の面で打ち、関門は `testTypingInDiff` の並列の右と同じ（打鍵→
+/// present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。壊れると、折り返した行の多い並列の diff の中で
+/// 打った字が遅れて出る。
 extension FramePerfTests {
   /// 窓 1400 の並列の片側の面の大きさ。
   static let sideSize = CGSize(width: 568, height: 700)
@@ -116,12 +116,11 @@ extension FramePerfTests {
     var hunks: [LineHunk]
   }
 
-  /// 並列の片側の構成——番号 1 列・記号の列なし・印の列なし・ミニマップなしで、行の型は `diffPresentation` と同じ。`absent`
-  /// はその版に無い側（番号を描かない）。
+  /// 並列の片側の構成（→ `diffPresentation(columns: 1)`）。`absent` はその版に無い側（番号を描かない）。
   static func sidePresentation(absent: Bool = false) -> SurfacePresentation {
-    SurfacePresentation(
-      showsMinimap: false, numbersOwnLines: !absent, numberWidth: 44, numberTrailing: 6,
-      showsMarks: false, lineStyles: diffLineStyles, gapStyle: 2)
+    var presentation = diffPresentation(columns: 1)
+    presentation.numbersOwnLines = !absent
+    return presentation
   }
 
   /// 行差分の区間 `hunks` の、古い側 `old` 行・新しい側 `new` 行（その版に無い側は 0 行）の並列の並び——区間の左に型

@@ -51,8 +51,8 @@ final class FramePerfTests: EngineTestCase {
     XCTAssertLessThanOrEqual(large, small * 2, "1MB の 1 コマの CPU の中央値は 200KB の 2 倍以内")
   }
 
-  /// 10000 字を越える行が並ぶ文書（minified の JSON・source map のような）を、折り返さない面で（差分の面と、上限を越えた
-  /// 文書の場面）。
+  /// 10000 字を越える行が並ぶ文書（minified の JSON・source map のような）の、折り返す字の量の上限を越えた文書
+  /// （折り返さない面）。
   func testLongLines() throws {
     _ = try measure(
       label: "long-lines", text: Self.longLines(count: 300, length: 12_000),
