@@ -7,7 +7,8 @@ import XCTest
 
 /// スクロールを共にする、折り返す 2 面（並列の差分）——上から同じ順番の項目の高さが、段の多い方に揃い、片方で打てば
 /// 同じ確定でもう片方の高さも変わり、相手が閉じれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
-/// ずれる・打つたびに片側だけが 1 コマ遅れて動く・インラインに替えた後も、行の下に字の無い段が残る。
+/// ずれる・打つたびに片側だけが 1 コマ遅れて動く・インラインに替えた後も、行の下に字の無い段が残る・並列の差分から
+/// 離れるときや版が変わるときに、手放す面が全部の行を折り返し直して待たされる。
 @MainActor
 final class SurfacePairTests: EngineTestCase {
   let size = CGSize(width: 400, height: 300)
@@ -159,7 +160,8 @@ final class SurfacePairTests: EngineTestCase {
   }
 
   /// 折り返すかは 2 面の字の量の和で決まり、片方で打って和が上限をまたぐと、打っていない面も同じ確定で切り替わる。
-  /// 和だけが上限を超えている 2 面は、片方を閉じると、残った面が自分の字の量で折り返す（閉じた面は折り返し直さない）。
+  /// 和だけが上限を超えている 2 面は、片方を閉じると、残った面が自分の字の量で折り返す。閉じた面は、まとめた操作の中で
+  /// 確定を待っていた取引も、閉じた後に開いた取引も確定しない（折り返し直さない）。
   func testThePairSwitchesWrappingTogetherWhenTheSumCrossesTheLimit() throws {
     let texts = (text([150, 10, 10]), text([10, 150, 10]))
     let style = Self.style(wrapLimit: texts.0.utf8.count + texts.1.utf8.count + 3)
@@ -177,9 +179,14 @@ final class SurfacePairTests: EngineTestCase {
     assertPaired(both)
     right.textView.insertText("r")
     XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
-    right.close()
+    transactMetalTextSurfaces {
+      right.viewStateDidChange(size: size, scale: 2, visible: false)
+      right.close()
+    }
     XCTAssertNotNil(left.rows.wrapping, "残った面の字の量は上限以下")
-    XCTAssertNil(right.rows.wrapping, "閉じた面は、折り返し直さない")
+    XCTAssertNil(right.rows.wrapping, "閉じた面は、確定を待っていた取引を確定しない")
+    right.viewStateDidChange(size: size, scale: 2, visible: false)
+    XCTAssertNil(right.rows.wrapping, "閉じた後に開いた取引も確定しない")
   }
 
   /// 相手の面を閉じるか、相手の面が手放されると、残った面の項目の高さは段の数に戻る。
