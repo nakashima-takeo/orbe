@@ -85,6 +85,12 @@ struct EditorBarRoot: View {
       itemButton(help: .editorBarChangedFiles) {
         EditorCurrentDiffLabel(header: subject.header(scm: scm))
       }
+    case .overview:
+      itemButton(help: .editorBarChangedFiles) {
+        Text(localization.string(.editorPrOverview))
+          .font(Font.theme.editorItemButtonName)
+          .foregroundStyle(Color.theme.textPrimary)
+      }
     }
   }
 

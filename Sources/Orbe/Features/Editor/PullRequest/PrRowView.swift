@@ -1,7 +1,8 @@
 import AppKit
 
-/// PR のパネルの列の 1 行（区分の見出し・欠けの行・コミット・フォルダ・ファイル）を描く。文字は CoreText の行で持ち、
-/// 中身が変わったときだけ組み直す。行の中の部品（確認済みのチェック・ツリー / リストの印）は位置を `control(at:)` で答える。
+/// PR のパネルの変更ファイルの列の 1 行（「概要」・フォルダ・ファイル）を描く。行は列の左右に 6 の余白を置いた角丸の枠で、
+/// 選択と hover の地もその枠に描く。文字は CoreText の行で持ち、中身が変わったときだけ組み直す。行の中の部品（確認済みの
+/// チェック）は位置を `control(at:)` で答える。
 final class PrRowView: ListRowView {
   /// 確認済みのチェックの姿。
   enum Check: Equatable {
@@ -9,51 +10,37 @@ final class PrRowView: ListRowView {
   }
 
   enum Content {
-    case section(Section)
-    case note(TextLine)
-    case commit(message: TextLine, sha: TextLine)
+    case overview(TextLine)
     case folder(Folder)
     case file(File)
-  }
-
-  struct Section {
-    let isOpen: Bool
-    let label: TextLine
-    /// コミットの件数のバッジ（変更ファイルの見出しは nil）。
-    let count: TextLine?
-    /// 変更ファイルの見出しの「N/M 確認済み」と、ツリーで見せているか（変更ファイルの見出しだけ）。
-    let viewed: TextLine?
-    let asTree: Bool?
   }
 
   struct Folder {
     let check: Check
     let depth: Int
     let isOpen: Bool
+    /// 連なりの前の段（`/` で終わる。1 段のフォルダは nil）と、最後の段の名前。
+    let prefix: TextLine?
     let name: TextLine
-    let count: TextLine
-    let dimmed: Bool
+    /// チェックの説明（「3/5 確認済み」）。
+    let viewed: String
   }
 
   struct File {
     let check: Check
     let depth: Int
-    let chip: FileChip
-    let chipText: TextLine
     let name: TextLine
     let directory: TextLine?
     let badge: TextLine
     let badgeKind: GitStatus.Badge
     /// コメントの数（無ければ nil）。
     let comments: TextLine?
-    let dimmed: Bool
+    let isViewed: Bool
   }
 
   private(set) var content: Content?
   /// 描いている中身の同一性（同じなら組み直さない）。
   private var key: Key?
-  /// 部品の説明の文（ツリー表示・リスト表示）。
-  private var helps: [PrControl: String] = [:]
 
   /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み）。
   static func prepare(for appearance: NSAppearance) {
@@ -61,10 +48,9 @@ final class PrRowView: ListRowView {
     _ = ScmRowColors.of(appearance)
     _ = PrRowColors.of(appearance)
     TextLine.prepare([
-      Theme.Typography.editorScmSection, Theme.Typography.editorScmCount,
-      Theme.Typography.editorScmFile, Theme.Typography.editorScmDirectory,
-      Theme.Typography.editorScmCommit, Theme.Typography.editorPrCount,
-      Theme.Typography.editorBadge,
+      Theme.Typography.editorPrRowName, Theme.Typography.editorPrFolder,
+      Theme.Typography.editorScmDirectory, Theme.Typography.editorPrCount,
+      Theme.Typography.editorPrBadge,
     ])
   }
 
@@ -74,71 +60,70 @@ final class PrRowView: ListRowView {
     guard key != self.key else { return }
     self.key = key
     content = Self.content(item, facts, language, emoji)
-    helps = Self.helps(language)
     setAccessibilityLabel(Self.label(item, facts, language))
     needsDisplay = true
   }
 
   // MARK: - 寸法
 
+  /// 行の地の枠（列の左右に余白を置いた角丸の枠。「概要」の行は、下の空きを除く）。
+  var groundRect: NSRect {
+    let inset = Theme.Layout.editorPrRowInset
+    return NSRect(
+      x: inset, y: 0, width: max(0, bounds.width - inset * 2),
+      height: min(bounds.height, Theme.Layout.editorPrRow))
+  }
+
   /// 確認済みのチェックの枠（フォルダ・ファイル）。
   func checkRect() -> NSRect? {
+    let depth: Int
     switch content {
-    case .folder, .file:
-      let size = Theme.Layout.editorPrCheckbox
-      return NSRect(x: 12, y: snap(bounds.midY - size / 2), width: size, height: size)
+    case .folder(let folder): depth = folder.depth
+    case .file(let file): depth = file.depth
     default: return nil
     }
+    let size = Theme.Layout.editorPrCheckbox
+    let x = Self.leading + CGFloat(depth + 1) * Theme.Layout.editorPrGuide + 4
+    return NSRect(x: x, y: snap(groundRect.midY - size / 2), width: size, height: size)
   }
 
-  /// 変更ファイルの見出しの「ツリー表示」「リスト表示」の枠。
-  func toggleRects() -> [(PrControl, NSRect)] {
-    guard case .section(let section) = content, section.asTree != nil else { return [] }
-    let size = Theme.Layout.editorPrViewToggle
-    let list = NSRect(
-      x: bounds.width - 12 - size, y: snap(bounds.midY - size / 2), width: size, height: size)
-    let tree = list.offsetBy(dx: -(size + 1), dy: 0)
-    return [(.tree, tree), (.list, list)]
-  }
+  /// 字下げの線とシェブロンが始まる位置（地の枠の左端から 6）。
+  static let leading = Theme.Layout.editorPrRowInset + 6
 
   override func control(at point: NSPoint) -> ListRowControl? {
-    if let rect = checkRect(), rect.insetBy(dx: -3, dy: -3).contains(point) {
-      return ListRowControl(id: PrControl.viewed.rawValue, frame: rect, isEnabled: true)
-    }
-    return toggleRects().first { $0.1.contains(point) }.map {
-      ListRowControl(id: $0.0.rawValue, frame: $0.1, isEnabled: true)
-    }
+    guard let rect = checkRect(), rect.insetBy(dx: -3, dy: -3).contains(point) else { return nil }
+    return ListRowControl(id: PrControl.viewed.rawValue, frame: rect, isEnabled: true)
   }
 
   override func help(at point: NSPoint) -> String? {
-    toggleRects().first { $0.1.contains(point) }.flatMap { helps[$0.0] }
+    guard case .folder(let folder) = content, control(at: point) != nil else { return nil }
+    return folder.viewed
   }
 
-  /// ポインタが乗っている部分が変わったときだけ描き直す（行の地・印の地）。
+  /// ポインタが乗っている行が変わったときだけ描き直す（行の地）。
   override func pointerDidChange(from old: NSPoint?) {
-    let hovered = { (point: NSPoint?) -> (row: Bool, toggle: Int?) in
-      guard let point else { return (false, nil) }
-      return (self.bounds.contains(point), self.toggleRects().firstIndex { $0.1.contains(point) })
-    }
-    if hovered(old) != hovered(pointer) { needsDisplay = true }
+    let ground = groundRect
+    let inside = { (point: NSPoint?) in point.map(ground.contains) ?? false }
+    if inside(old) != inside(pointer) { needsDisplay = true }
   }
 
-  var isHovered: Bool {
-    guard let pointer else { return false }
-    return bounds.contains(pointer)
-  }
+  var isHovered: Bool { pointer.map(groundRect.contains) ?? false }
 
   // MARK: - 描画
+
+  override func drawSelection(_ color: CGColor, in context: CGContext) {
+    fill(groundRect, radius: Theme.Layout.editorPrRowRadius, color, in: context)
+  }
 
   override func drawContent(_ colors: RowColors, in context: CGContext) {
     let pr = PrRowColors.of(effectiveAppearance)
     let scm = ScmRowColors.of(effectiveAppearance)
+    if isHovered, !isSelected {
+      fill(groundRect, radius: Theme.Layout.editorPrRowRadius, scm.fileHover, in: context)
+    }
     switch content {
-    case .section(let section): draw(section, colors, scm, pr, in: context)
-    case .note(let text):
-      text.draw(at: 20, top: top(text), width: max(0, bounds.width - 32), colors.tertiary, context)
-    case .commit(let message, let sha): draw(message: message, sha: sha, colors, pr, in: context)
-    case .folder(let folder): draw(folder, colors, scm, pr, in: context)
+    case .overview(let name): draw(overview: name, colors, in: context)
+    case .folder(let folder): draw(folder, colors, pr, in: context)
     case .file(let file): draw(file, colors, scm, pr, in: context)
     case nil: break
     }
@@ -148,34 +133,29 @@ final class PrRowView: ListRowView {
 /// PR のパネルの行だけが使う色（行に共通の色は `RowColors`、ソース管理と同じ色は `ScmRowColors`）。外観ごとに 1 度だけ解いて
 /// 使い回す。
 struct PrRowColors {
-  /// コミットの点（accentBright）。
-  let dot: CGColor
-  /// 字下げの線（hairline .08）。
+  /// 字下げの線とコミットの線（hairline .15）。
   let guide: CGColor
-  /// チェックの付いた地と枠（accent）・レ点と横線（accentCheckStroke）・付いていない枠（hairline .22）と地（sunk .25）。
+  /// チェックの付いた地（accent）・レ点と横線（accentCheckStroke）・付いていない枠（ink .28）と地。
   let checkOn: CGColor
   let checkMark: CGColor
   let checkBorder: CGColor
   let checkGround: CGColor
-  /// 選んでいる「ツリー表示」「リスト表示」の地（fill .10）と印（chromeText）。
-  let toggleOn: CGColor
-  let toggleOnGlyph: CGColor
-  /// ファイルの行のコメントの数と印（accentBright）。
+  /// ファイルの行のコメントの数と印（stateWaiting）。
   let comments: CGColor
+  /// コミットの点の中の地（左の列の地と同じ色で、線を隠す）。
+  let commitDotGround: CGColor
 
   @MainActor private static let resolved = PerAppearance { PrRowColors() }
 
   @MainActor static func of(_ appearance: NSAppearance) -> PrRowColors { resolved(appearance) }
 
   private init() {
-    dot = Theme.Color.accentBright.cgColor
-    guide = EditorStyle.hairline(0.08).cgColor
+    guide = EditorStyle.hairline(0.15).cgColor
     checkOn = Theme.Color.accentPrimary.cgColor
     checkMark = Theme.Color.accentCheckStroke.cgColor
-    checkBorder = EditorStyle.hairline(0.22).cgColor
-    checkGround = EditorStyle.sunk(0.25).cgColor
-    toggleOn = EditorStyle.fill(0.10).cgColor
-    toggleOnGlyph = Theme.Color.textPrimary.cgColor
-    comments = Theme.Color.accentBright.cgColor
+    checkBorder = Theme.Color.surfaceInk.withAlphaComponent(0.28).cgColor
+    checkGround = Theme.Color.editorPrCheckGround.cgColor
+    comments = Theme.Color.stateWaiting.cgColor
+    commitDotGround = Theme.Color.editorPrCommitDotGround.cgColor
   }
 }

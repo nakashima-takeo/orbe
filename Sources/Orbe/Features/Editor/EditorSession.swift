@@ -61,11 +61,12 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 本体——画面の中身。Files は今の文書、Changes は Changes の diff、PR は PR の diff（無ければ空）。
+  /// 本体——画面の中身。Files は今の文書、Changes は Changes の diff（無ければ空）、PR は PR の diff（無ければ概要）。
   var body: EditorBody {
     switch screen {
     case .files: activeDocument.map(EditorBody.document) ?? .empty
-    case .changes, .pullRequest: diff(on: screen).map(EditorBody.diff) ?? .empty
+    case .changes: changesDiff.map(EditorBody.diff) ?? .empty
+    case .pullRequest: pullRequestDiff.map(EditorBody.diff) ?? .overview
     }
   }
 
@@ -74,7 +75,7 @@ final class EditorSession {
     switch body {
     case .document(let document): document
     case .diff(let diff): diff.document
-    case .empty: nil
+    case .overview, .empty: nil
     }
   }
 
@@ -324,8 +325,7 @@ final class EditorSession {
 
   // MARK: - 根と連
 
-  /// 連の根が替わった。diff は「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面と
-  /// 文書は保つ）。
+  /// 連の根が替わった。diff は「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面・文書は保つ）。
   func rootDidChange(defaultScreen: EditorScreen) {
     releaseDiffs()
     self.defaultScreen = defaultScreen

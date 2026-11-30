@@ -67,39 +67,55 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 }
 
-/// PR の変更ファイルの一覧の行の組——見出しの行（「変更ファイル N」）と、変更ファイルを PR のパネルの今の表示（ツリーか
-/// リスト）の並びに置いた列。行 0 が見出し、行 i + 1 がファイル i。確認済みは作った時点の写しで、確認済みのファイルは名前を
-/// 弱い色にする。同一性は、その行の PR の diff の識別（`EditorDiff.Key`）。
+/// PR の変更ファイルの一覧の行の組——「概要」の行、見出しの行（「変更ファイル N」）と、変更ファイルを PR のパネルの今の表示
+/// （ツリーかリスト）の並びに置いた列。行 0 が「概要」、行 1 が見出し、行 i + 2 がファイル i。確認済みは作った時点の写しで、
+/// 確認済みのファイルは名前を弱い色にする。同一性は、「概要」の行は `overview`、ファイルの行はその行の PR の diff の識別
+/// （`EditorDiff.Key`）。
 struct PrChangedFilesRows: EditorItemListRows {
+  /// 「概要」の行の同一性。
+  struct Overview: Hashable {}
+
+  static let overview = AnyHashable(Overview())
+
   let root: String
   let state: PullRequestState
   /// 変更ファイルの並び（PR ごとの状態が持つ、ツリーかリストの並び）。
   let order: PrChangedFiles.Order
   let viewed: PullRequestState.ViewedSnapshot
+  let overviewTitle: String
   let title: String
 
-  var count: Int { order.files.count + 1 }
+  var count: Int { order.files.count + 2 }
 
   func row(at index: Int) -> EditorItemListRow {
-    guard index > 0 else { return .heading(title: title, count: order.files.count, key: nil) }
-    let file = order.files[index - 1]
-    return .file(
-      .changed(
-        file.path, root: root, badge: GitStatus.Badge(file.change),
-        isDimmed: viewed.contains(file.path)))
+    switch index {
+    case 0: return .action(overviewTitle)
+    case 1: return .heading(title: title, count: order.files.count, key: nil)
+    default:
+      let file = order.files[index - 2]
+      return .file(
+        .changed(
+          file.path, root: root, badge: GitStatus.Badge(file.change),
+          isDimmed: viewed.contains(file.path)))
+    }
   }
 
   func id(at index: Int) -> AnyHashable? {
-    guard index > 0 else { return nil }
-    return EditorDiff.Key(
-      root: root, path: order.files[index - 1].path, kind: .pullRequest(state))
+    switch index {
+    case 0: return Self.overview
+    case 1: return nil
+    default:
+      return EditorDiff.Key(
+        root: root, path: order.files[index - 2].path, kind: .pullRequest(state))
+    }
   }
 
   func index(of id: AnyHashable) -> Int? {
+    if id == Self.overview { return 0 }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
       key.kind == .pullRequest(state)
     else { return nil }
-    return order.index[key.path].map { $0 + 1 }
+    return order.index[key.path].map { $0 + 2 }
   }
 }
 
@@ -117,9 +133,10 @@ extension EditorItemListRow.File {
   }
 }
 
-/// 変更ファイルの一覧を一覧の器に載せる側。中身は、本体の diff の種類で決まる——Changes はソース管理パネルの状態の 2 区分、
-/// PR は diff が持つ PR ごとの状態の変更ファイル。行を決めたら（↵・クリック）、その diff を開いて本文へフォーカスを移す（左の列の一覧でも、
-/// その行が選ばれる）。詳細は持たない。
+/// 変更ファイルの一覧を一覧の器に載せる側。中身は、今の画面で決まる——Changes はソース管理パネルの状態の 2 区分、PR は
+/// worktree の今の PR の「概要」と変更ファイル。ファイルの行を決めたら（↵・クリック）、その diff を開いて本文へフォーカスを
+/// 移し（左の列の一覧でも、その行が選ばれる）、「概要」の行を決めたら、本体を概要にする（左の列の一覧でも「概要」の行が
+/// 選ばれる）。詳細は持たない。
 @MainActor
 final class ChangedFilesList: EditorItemListOwner {
   private unowned let pane: EditorPaneView
@@ -128,17 +145,19 @@ final class ChangedFilesList: EditorItemListOwner {
     self.pane = pane
   }
 
-  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）。
+  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が概要なら「概要」の行。
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
-    let shown = pane.diff?.id
+    var shown = pane.diff.map { AnyHashable($0.id) }
     let rows: any EditorItemListRows
-    if let shown, case .pullRequest(let state) = shown.kind {
+    if pane.group?.editor.screen == .pullRequest, let state = pane.pullRequest.state {
       rows = PrChangedFilesRows(
-        root: shown.root, state: state,
+        root: pane.pullRequest.root, state: state,
         order: state.changedFiles.order(asTree: pane.pullRequest.asTree),
         viewed: state.viewedSnapshot,
+        overviewTitle: L10n.string(.editorPrOverview, language),
         title: L10n.string(.editorPrFiles, language))
+      if case .overview = pane.body { shown = PrChangedFilesRows.overview }
     } else {
       rows = ScmChangedFilesRows(
         root: pane.scm.root, changes: pane.scm.changes,
@@ -147,7 +166,7 @@ final class ChangedFilesList: EditorItemListOwner {
           .changes: L10n.string(.editorScmChanges, language),
         ])
     }
-    let selected = shown.flatMap { rows.index(of: $0) == nil ? nil : AnyHashable($0) }
+    let selected = shown.flatMap { rows.index(of: $0) == nil ? nil : $0 }
     return EditorItemListContent(
       rows: rows, initialSelection: selected,
       hints: [
@@ -161,7 +180,12 @@ final class ChangedFilesList: EditorItemListOwner {
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }
 
   func itemListCommit(_ id: AnyHashable) -> EditorItemListOutcome {
-    if let key = id.base as? EditorDiff.Key { pane.openScmDiff(key, .commit) }
+    if id == PrChangedFilesRows.overview {
+      pane.pullRequest.select(.overview)
+      pane.showOverview()
+    } else if let key = id.base as? EditorDiff.Key {
+      pane.openScmDiff(key, .commit)
+    }
     return .close
   }
 

@@ -28,12 +28,12 @@ extension PullRequestPaneTests {
   }
 
   /// PR の画面へ切り替えたとき、今の PR の答えか中身をまだ読んでいる間は面が焦点を預かり、読めて行が出た時点で列に焦点が
-  /// 入る（同時に自動で開く diff は焦点を取らない）。中身の読みに失敗した後で出し直したときも、読み直している間は預かる。
+  /// 入る（本体は概要で、焦点を取らない）。中身の読みに失敗した後で出し直したときも、読み直している間は預かる。
   func testSwitchingToThePullRequestWhileItIsReadFocusesTheListOnceItsRowsArrive() throws {
     func listGetsTheFocus(_ hosted: Hosted, _ message: String) {
       gitHub.release()
-      pumpMain(
-        until: { hosted.pane.diff != nil && hosted.window.firstResponder === hosted.list }, message)
+      pumpMain(until: { hosted.window.firstResponder === hosted.list }, message)
+      guard case .overview = hosted.pane.body else { return XCTFail("\(message): 本体は概要") }
     }
 
     gitHub.holdsLookups = true
@@ -76,10 +76,8 @@ extension PullRequestPaneTests {
     gitHub.open = true
     hosted.pane.pullRequest.refresh()
     pumpMain(
-      until: {
-        hosted.list.window != nil && hosted.pane.diff != nil
-          && !hosted.pane.pullRequest.focusRequest
-      }, "前提: PR が現れて列と diff が出る")
+      until: { hosted.list.window != nil && !hosted.pane.pullRequest.focusRequest },
+      "前提: PR が現れて列が出る")
     XCTAssertFalse(hosted.window.firstResponder === hosted.list, "現れた PR の列は焦点を取らない")
   }
 }

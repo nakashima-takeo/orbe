@@ -13,10 +13,10 @@ struct EditorSideRoot: View {
   /// ソース管理の変更の列とグラフの列（検索結果の列と同じく pane が持つ）。
   let scmList: RowList<ScmListSource>
   let scmGraphList: RowList<ScmGraphSource>
-  /// PR のパネルの状態と列と列の頭（ソース管理と同じく pane が持つ）。
+  /// PR のパネルの状態と、変更ファイルの列とコミットの列（ソース管理と同じく pane が持つ）。
   let pullRequest: PrPanel
   let pullRequestList: RowList<PrListSource>
-  let pullRequestHeader: PrDescriptionHeader
+  let pullRequestCommitList: RowList<PrCommitListSource>
   /// 開閉とグラフの枠の高さの持ち主（pane と同じ 1 つ。写しを挟まない）。
   let sidebar: EditorSidebarState
   let localization: LocalizationStore
@@ -36,7 +36,9 @@ struct EditorSideRoot: View {
         case .sourceControl:
           ScmPanelView(panel: scm, list: scmList, graphList: scmGraphList, sidebar: sidebar)
         case .pullRequest:
-          PrPanelView(panel: pullRequest, list: pullRequestList, header: pullRequestHeader)
+          PrPanelView(
+            panel: pullRequest, list: pullRequestList, commitList: pullRequestCommitList,
+            focusBody: shell.focusBody)
         }
       }
     }

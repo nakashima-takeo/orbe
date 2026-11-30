@@ -253,14 +253,11 @@ final class PullRequestPaneTests: OrbeTestCase {
   func testSwitchingTheLanguageRereadsTheVisibleRows() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
-    let header = { (language: Language) in
-      L10n.string(.editorPrFiles, language) + ", "
-        + L10n.format(.editorPrViewedCount, language, 0, 2)
-    }
+    let header = { (language: Language) in L10n.string(.editorPrOverview, language) }
     let labels = { self.rowViews(in: hosted.list).compactMap { $0.accessibilityLabel() } }
     let before = hosted.pane.localization.language
     let after: Language = before == .ja ? .en : .ja
-    pumpMain(until: { labels().contains(header(before)) }, "前提: 見出しの行が見えている")
+    pumpMain(until: { labels().contains(header(before)) }, "前提: 「概要」の行が見えている")
 
     hosted.pane.localization.language = after
     pumpMain(until: { labels().contains(header(after)) }, "切り替えた言語で読み直す")

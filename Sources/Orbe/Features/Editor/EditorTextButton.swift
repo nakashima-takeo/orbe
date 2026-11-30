@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 字のボタン（デザインの見本の `.gb`）。字の前に印、後ろにキーの札を任意で置く。幅は中身で決まり、縮まず・折り返さず・
+/// 字のボタン（デザインの見本の `.gb`）。字の前に印、後ろに印（▾ など）とキーの札を任意で置く。幅は中身で決まり、縮まず・折り返さず・
 /// 省略しない。押してもフォーカスを求めない（first responder を動かすかは `action` が決める）。ツールチップと VoiceOver の
 /// 名前は、`help` を渡さなければ字から付く。
 struct EditorTextButton: View {
@@ -12,6 +12,7 @@ struct EditorTextButton: View {
 
   let title: String
   var glyph: EditorGlyphs.Glyph?
+  var trailingGlyph: EditorGlyphs.Glyph?
   var key: EditorKeyCap.Content?
   var style = Style.plain
   var isEnabled = true
@@ -21,7 +22,8 @@ struct EditorTextButton: View {
 
   var body: some View {
     EditorTextButtonFace(
-      title: title, glyph: glyph, key: key, style: style, isLit: hovering && isEnabled
+      title: title, glyph: glyph, trailingGlyph: trailingGlyph, key: key, style: style,
+      isLit: hovering && isEnabled
     )
     .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
     .contentShape(Rectangle())
@@ -39,6 +41,7 @@ struct EditorTextButton: View {
 private struct EditorTextButtonFace: View {
   let title: String
   let glyph: EditorGlyphs.Glyph?
+  let trailingGlyph: EditorGlyphs.Glyph?
   let key: EditorKeyCap.Content?
   let style: EditorTextButton.Style
   let isLit: Bool
@@ -52,6 +55,10 @@ private struct EditorTextButtonFace: View {
       Text(title)
         .font(Font.theme.editorTextButton)
         .foregroundStyle(ink)
+      if let trailingGlyph {
+        EditorGlyphView(glyph: trailingGlyph, size: Theme.Layout.editorTextButtonGlyph, color: ink)
+          .padding(.leading, Theme.Layout.editorTextButtonGap)
+      }
       if let key {
         EditorKeyCap(content: key)
           .padding(.leading, Theme.Layout.editorTextButtonKeyGap)
@@ -172,7 +179,8 @@ struct EditorLargeButton: View {
         EditorTextButton(title: "確認済みにする", key: .text("v"), style: style) {}
         EditorTextButton(title: "端末を表示", key: .glyph(EditorGlyphs.optionKey), style: style) {}
         EditorTextButtonFace(
-          title: "確認済みにする", glyph: nil, key: .text("v"), style: style, isLit: true)
+          title: "確認済みにする", glyph: nil, trailingGlyph: nil, key: .text("v"), style: style,
+          isLit: true)
         EditorTextButton(
           title: "ファイルを開く", glyph: EditorGlyphs.openFile, style: style, isEnabled: false
         ) {}
