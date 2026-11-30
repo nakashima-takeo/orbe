@@ -17,17 +17,9 @@ struct BrowserDisplayURL: Equatable {
 
 /// URL 欄の表示分解と入力正規化（純粋関数）。
 enum BrowserURLInput {
-  /// HTTP(S) スキームかつ非空ホストを持つナビゲーション可能な URL かを判定する。
+  /// HTTP(S) スキームかつ有効なホスト・ポートを持つナビゲーション可能な URL かを判定する。
   static func isValidHTTPNavigationURL(_ url: URL?) -> Bool {
-    guard let url,
-      let scheme = url.scheme?.lowercased(),
-      scheme == "http" || scheme == "https",
-      let host = url.host, !host.isEmpty
-    else { return false }
-    if let port = url.port, !(1...65535).contains(port) {
-      return false
-    }
-    return true
+    normalizedHost(for: url) != nil
   }
 
   /// URL をホスト部とパス部へ分解する。`about:blank` 等の空ページは `nil`。
@@ -227,7 +219,8 @@ enum BrowserURLInput {
       let scheme = components.scheme?.lowercased(),
       scheme == "http" || scheme == "https",
       let host = components.host, !host.isEmpty,
-      let url = components.url
+      let url = components.url,
+      isValidHTTPNavigationURL(url)
     else { return nil }
     if let port = components.port, !(1...65535).contains(port) {
       return nil
@@ -308,25 +301,5 @@ enum BrowserURLInput {
       !part.isEmpty && part.allSatisfy(\.isASCII) && part.allSatisfy(\.isNumber)
         && (0...255).contains(Int(part) ?? -1)
     }
-  }
-}
-
-extension BrowserURLInput {
-  /// ドメイン／ホスト表記をポート無し・小文字・IPv6 角括弧除去・先頭および末尾ドット除去へ正規化する。
-  static func normalizeDomain(_ raw: String) -> String {
-    var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if value.hasPrefix("["), value.hasSuffix("]"), value.count >= 2 {
-      value = String(value.dropFirst().dropLast())
-    }
-    while value.hasPrefix(".") { value.removeFirst() }
-    while value.hasSuffix(".") { value.removeLast() }
-    return value
-  }
-
-  /// HTTP(S) URL からポート無しの正規化ホストを抽出する。非 HTTP(S) や不正ポートは `nil`。
-  static func normalizedHost(for url: URL?) -> String? {
-    guard let url, isValidHTTPNavigationURL(url), let host = url.host else { return nil }
-    let normalized = normalizeDomain(host)
-    return normalized.isEmpty ? nil : normalized
   }
 }

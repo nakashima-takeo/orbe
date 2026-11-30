@@ -21,8 +21,14 @@ extension BrowserStoreTests {
       (personalId, workId) = (store.profiles[0].id, store.profiles[1].id)
       extraSpaceId = try XCTUnwrap(store.freeSpaces.first).id
 
-      XCTAssertFalse(store.setExternalHandoffHost("   ", enabled: true, now: t0).didSucceed)
-      XCTAssertFalse(store.setExternalHandoffHost("...", enabled: true, now: t0).didSucceed)
+      for invalid in [
+        "   ", "...", "[[::1]]", ".[::1].", "[ example.com ]", "[   ]",
+        "example.com:8080", "[::1]:8080", "a b", "https://example.com", "a..b.com",
+      ] {
+        XCTAssertFalse(
+          store.setExternalHandoffHost(invalid, enabled: true, now: t0).didSucceed,
+          "不正ホストを登録させない: \(invalid)")
+      }
 
       XCTAssertEqual(
         store.setExternalHandoffHost("  WWW.Netflix.COM. ", enabled: true, now: t0),
@@ -156,6 +162,18 @@ extension BrowserStoreTests {
     try assertQuarantined(caseName: "noncanonical-handoff-trailing-dot") { raw, _ in
       try raw.run(
         "INSERT INTO external_handoff_hosts (host, created_at) VALUES ('example.com.', 1)", [])
+    }
+    for (name, badHost) in [
+      ("invalid-handoff-port", "example.com:8080"),
+      ("invalid-handoff-ipv6-port", "[::1]:8080"),
+      ("invalid-handoff-nested-brackets", "[[::1]]"),
+      ("invalid-handoff-space", "a b"),
+      ("invalid-handoff-uri", "https://example.com"),
+    ] {
+      try assertQuarantined(caseName: name) { raw, _ in
+        try raw.run(
+          "INSERT INTO external_handoff_hosts (host, created_at) VALUES (?, 1)", [.text(badHost)])
+      }
     }
     try assertQuarantined(caseName: "orphan-handoff-only") { raw, _ in
       try raw.exec(

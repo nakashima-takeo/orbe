@@ -47,6 +47,9 @@ final class OpenURLResolverTests: OrbeTestCase {
     XCTAssertFalse(OpenURL.shouldRouteToWebURL(kind: .html, url: mailto))
     XCTAssertFalse(OpenURL.shouldRouteToWebURL(kind: .html, url: file))
     XCTAssertFalse(OpenURL.shouldRouteToWebURL(kind: .text, url: file))
+    // ドットのみの不正ホストは共通ルータで無言ドロップさせず入口で除外する。
+    XCTAssertFalse(OpenURL.shouldRouteToWebURL(kind: .html, url: URL(string: "https://./")!))
+    XCTAssertFalse(OpenURL.shouldRouteToWebURL(kind: .html, url: URL(string: "https://../")!))
   }
 
   func testUntrustedLinkTargetRoutesOnlyHTTPURLToInjectedHandler() throws {
@@ -58,8 +61,10 @@ final class OpenURLResolverTests: OrbeTestCase {
     UntrustedLink.Target.url(https).open(openWebURL: { routed.append($0) })
     XCTAssertEqual(routed, [https])
 
-    // OSC 8 の mailto: とローカル .html（テキスト扱い）・フォルダは Web ルータへ流さない。
+    // OSC 8 の mailto:・不正ホスト HTTP(S)・ポート 0・ローカル .html（テキスト扱い）・フォルダは Web ルータへ流さない。
     XCTAssertNil(UntrustedLink.Target.url(mailto).routableWebURL)
+    XCTAssertNil(UntrustedLink.Target.url(URL(string: "https://./")!).routableWebURL)
+    XCTAssertNil(UntrustedLink.Target.url(URL(string: "http://example.com:0/")!).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.text(htmlFile).routableWebURL)
     XCTAssertNil(UntrustedLink.Target.folder(htmlFile.deletingLastPathComponent()).routableWebURL)
     if case .allow(let htmlTarget) = UntrustedLink(htmlFile.absoluteString).decision {
