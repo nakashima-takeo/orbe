@@ -183,6 +183,31 @@ extension MetalTextSurface {
     return before
   }
 
+  /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
+  /// 上書きは問わない——差し込んだ行の折り返しは指す行だけで決まる）。
+  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+    let contents = rows.contents
+    var block = 0
+    var offset = 0
+    var count = 0
+    for insertion in insertions {
+      guard case .lines(let lines) = insertion.content else { continue }
+      for line in lines {
+        while block < contents.count {
+          if case .lines(let laid) = contents[block], offset < laid.count { break }
+          block += 1
+          offset = 0
+        }
+        guard block < contents.count, case .lines(let laid) = contents[block],
+          laid[offset].line == line.line
+        else { return false }
+        offset += 1
+        count += 1
+      }
+    }
+    return count == rows.insertedCount
+  }
+
   /// 確定で、スクロールを共にする相手の面 `other` と、対の項目の高さを揃える。`changes` は 2 面の、取引の中の変化
   /// （取引の無い面は、変化なし）。
   func pair(with other: MetalTextSurface, changes: (Unpaired, Unpaired)) {
