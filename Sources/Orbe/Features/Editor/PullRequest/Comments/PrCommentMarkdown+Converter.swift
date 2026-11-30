@@ -91,18 +91,15 @@ extension PrCommentMarkdown {
       case CMARK_NODE_CODE_BLOCK:
         let code = PrCommentMarkdown.literal(node)
         let body = code.hasSuffix("\n") ? String(code.dropLast()) : code
-        if PrCommentMarkdown.string(cmark_node_get_fence_info(node)) == "suggestion" {
-          appendText("```suggestion\n" + code + "```")
-        } else {
-          var text = ZoneStyledText()
-          text.append(
-            body,
-            PrCommentMarkdown.style(Theme.Typography.editorPrThreadCode, Theme.Color.editorText))
-          emit(
-            PrCommentBlock(
-              kind: .code, indent: context.indent, quoteBars: context.quoteBars, markers: [],
-              text: text, links: [:], strikes: []))
-        }
+        let suggests = PrCommentMarkdown.string(cmark_node_get_fence_info(node)) == "suggestion"
+        var text = ZoneStyledText()
+        text.append(
+          body,
+          PrCommentMarkdown.style(Theme.Typography.editorPrThreadCode, Theme.Color.editorText))
+        emit(
+          PrCommentBlock(
+            kind: suggests ? .suggestion(deletes: code.isEmpty) : .code, indent: context.indent,
+            quoteBars: context.quoteBars, markers: [], text: text, links: [:], strikes: []))
         return false
       case CMARK_NODE_FOOTNOTE_DEFINITION:
         // 定義の始まりの桁は中身の始まりなので、ラベルの字を足して書かれた字に戻す。

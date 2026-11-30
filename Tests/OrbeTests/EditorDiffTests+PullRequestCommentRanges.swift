@@ -26,7 +26,7 @@ extension EditorDiffTests {
       return nil
     }.flatMap { $0 }
     XCTAssertEqual(removed.map(\.override), [DiffStyle.draftOverride], "削除行も書いている範囲の地")
-    surface.replaceText(of: draft.field, with: "範囲")
+    surface.replaceText(of: draft.composer.field, with: "範囲")
     draft.zone(.pressed(PrCommentControl.add))
     pumpMain(until: { layer.draft(at: range) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(

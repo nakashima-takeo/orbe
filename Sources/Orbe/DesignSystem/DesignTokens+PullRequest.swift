@@ -50,6 +50,8 @@ extension Theme.Color {
   static let editorPrFieldSelectionInactive = accentPrimary.withAlphaComponent(0.18)
   /// 未送信の札の枠（editorCaution の α .4）。
   static let editorPrPendingBorder = editorCaution.withAlphaComponent(0.4)
+  /// 提案の段の行の地（追加の色の α .05）。
+  static let editorPrSuggestionRow = diffAdded.withAlphaComponent(0.05)
 
   /// `DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ。外観ごとに色と α が違う色。
   private static func prDynAB(light: (Int, CGFloat), dark: (Int, CGFloat)) -> NSColor {
@@ -81,6 +83,11 @@ extension Theme.Typography {
   /// 返信欄の字（sans 12）と、その 1 行の高さ（pt）。
   static let editorPrReplyField = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let editorPrReplyFieldLine: CGFloat = 16
+  /// 編集の欄の字（sans 12.5）と、その 1 行の高さ（pt。行高 1.6）。
+  static let editorPrEditField = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let editorPrEditFieldLine: CGFloat = 20
+  /// 提案の段の頭（mono 10.5）。行の字は本文のコードブロックと、行番号はエディターの行番号と同じ字を使う。
+  static let editorPrSuggestionHead = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// レビューのポップアップ: 区分の見出し（sans 10.5 semibold）、全体へのコメント欄（sans 12.5。
   /// 1 行の高さ 20）、未送信のコメントの行（sans 12）とその場所の札（mono 11.5）、種類（sans 12。選んだ種類は semibold）。
   static let editorPrPopupHeading = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
@@ -126,6 +133,20 @@ extension Theme.Layout {
   static let editorPrBodyCodeRadius: CGFloat = 4
   static let editorPrInlineCodePad: CGFloat = 4
   static let editorPrInlineCodeRadius: CGFloat = 3
+  /// コメントのメタの行に並べる「編集」「削除」（字のボタン → `editorTextButton`）の間 2 と、編集の欄（入力欄の上下の
+  /// 余白 4・本文の所の上の空き 4 と下の空き 8）。
+  static let editorPrCommentButtonGap: CGFloat = 2
+  static let editorPrEditFieldPadY: CGFloat = 4
+  static let editorPrEditTop: CGFloat = 4
+  static let editorPrEditBottom: CGFloat = 8
+  /// 提案の段——枠の角丸 8、頭（高さ 24・左右の余白 10）、行の高さ 18、行番号の列（幅 40・右の余白 8）、＋ の列（幅 20）。
+  static let editorPrSuggestionRadius: CGFloat = 8
+  static let editorPrSuggestionHead: CGFloat = 24
+  static let editorPrSuggestionHeadPadX: CGFloat = 10
+  static let editorPrSuggestionLine: CGFloat = 18
+  static let editorPrSuggestionNumber: CGFloat = 40
+  static let editorPrSuggestionNumberPad: CGFloat = 8
+  static let editorPrSuggestionSign: CGFloat = 20
   /// 行の頭のコメントの印——頭の列の幅 24・線の幅 3・＋ の地 16×16 と角丸 4・中の ＋ の長さ 10 と線の幅 1.5。
   static let editorPrMarkColumn: CGFloat = 24
   static let editorPrMarkLineWidth: CGFloat = 3
@@ -164,6 +185,9 @@ extension Theme.Layout {
 }
 
 extension Theme.Opacity {
+  /// 提案の段の頭の地（`surfaceInk` の α）と枠（`borderInk` の α）。
+  static let editorPrSuggestionHead: Double = 0.045
+  static let editorPrSuggestionBorder: Double = 0.15
   /// レビューのポップアップ: 全体へのコメント欄の地（`surfaceInk` の α）と、欄・種類の枠（`surfaceInk` の α）、選んだ種類の
   /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は stateWaiting の α）、場所の札の地（accent の α）、下端の帯の地と
   /// 上の線（帯の色の α）。

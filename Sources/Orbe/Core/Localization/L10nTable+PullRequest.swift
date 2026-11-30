@@ -72,11 +72,8 @@ extension L10n {
     .editorPrThreadResolved: ("解決済み", "Resolved"),
     .editorPrThreadResolve: ("解決", "Resolve"),
     .editorPrThreadUnresolve: ("解決を取り消す", "Unresolve"),
-    .editorPrThreadCollapse: ("折りたたむ", "Collapse"),
-    .editorPrThreadExpand: ("展開", "Expand"),
     .editorPrThreadAdd: ("レビューに追加", "Add to Review"),
     .editorPrThreadResolveReply: ("解決して返信", "Reply and Resolve"),
-    .editorPrThreadCancel: ("取り消す", "Cancel"),
     .editorPrThreadReplyPlaceholder: ("返信", "Reply"),
     .editorPrThreadNotReady: (
       "PR の最新の内容を読み込んでから、もう一度お試しください", "Try again after the latest pull request is loaded"
@@ -90,12 +87,23 @@ extension L10n {
       "このスレッドは現在の diff の行に付いていません", "This thread isn’t on a line of the current diff"
     ),
     .editorPrThreadDeleted: ("このスレッドは GitHub から削除されました", "This thread was deleted on GitHub"),
+    .editorPrSuggestion: ("提案", "Suggestion"),
+    .editorPrSuggestionDelete: ("提案: 行を削除", "Suggestion: delete lines"),
+    .editorPrCommentEdit: ("編集", "Edit"),
+    .editorPrCommentDelete: ("削除", "Delete"),
+    .editorPrCommentSave: ("保存", "Save"),
+    .editorPrCommentDeleted: ("このコメントは GitHub から削除されました", "This comment was deleted on GitHub"),
+    .editorPrCommentDeleteTitle: ("コメントを削除しますか？", "Delete this comment?"),
+    .editorPrCommentDeleteMessage: (
+      "GitHub からも消えます。元に戻せません。", "It is also removed from GitHub. This can’t be undone."
+    ),
     .editorPrWriteTimedOut: (
       "GitHub の応答がありません。反映されたかは GitHub で確かめてください",
       "GitHub didn’t respond. Check on GitHub whether it was applied"
     ),
     .editorPrReview: ("レビュー", "Review"),
     .editorPrReviewPending: ("未送信のコメント %lld", "Pending comments: %lld"),
+    .editorPrReviewEditing: ("編集中", "Editing"),
     .editorPrReviewButtonPending: (
       "レビュー、未送信のコメント %lld", "Review, pending comments: %lld"
     ),

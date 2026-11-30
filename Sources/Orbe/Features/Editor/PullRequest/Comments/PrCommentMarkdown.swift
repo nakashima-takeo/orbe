@@ -3,12 +3,19 @@ import OrbeEditorCore
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// コメントの本文の段 1 つ——段落・見出し・箇条書きの項目の段・引用の中の段は字の段、コードブロックはコードの段。どの
-/// スレッドへも渡せる値。
+/// コメントの本文の段 1 つ——段落・見出し・箇条書きの項目の段・引用の中の段は字の段、コードブロックはコードの段、情報文字列が
+/// `suggestion` のコードブロックは提案の段。どのスレッドへも渡せる値。
 struct PrCommentBlock: Sendable, Equatable {
   enum Kind: Sendable, Equatable {
     case text
     case code
+    /// 提案（直した後の行）。`deletes` は、直した後の行が 1 つも無い（行を消す提案）。
+    case suggestion(deletes: Bool)
+
+    var isSuggestion: Bool {
+      if case .suggestion = self { return true }
+      return false
+    }
   }
 
   /// 引用の線——x（本文の左端から）と、どの引用のものか（同じ引用の続く段の間で線を繋ぐ）。
@@ -38,8 +45,8 @@ struct PrCommentBlock: Sendable, Equatable {
 }
 
 /// コメントの本文（GitHub の Markdown）を段の列に変換する（純関数。どのスレッドからも呼べる）。描くのは段落・インライン
-/// コード・太字・斜体・取り消し線・リンク（本文に直接書いた http(s) の URL を含む）・コードブロック・箇条書き・引用・見出し
-/// までで、ほかの記法（表・画像・HTML・suggestion・脚注など）は書かれた字のまま段落かインラインの字にする——GitHub が見せる
+/// コード・太字・斜体・取り消し線・リンク（本文に直接書いた http(s) の URL を含む）・コードブロック・提案・箇条書き・引用・見出し
+/// までで、ほかの記法（表・画像・HTML・脚注など）は書かれた字のまま段落かインラインの字にする——GitHub が見せる
 /// 字は欠けない。脚注は cmark-gfm が見せる形で出す——参照は書かれたラベルのまま、定義は本文の末尾に参照された順で出し、
 /// 参照されない定義と同じラベルの 2 つ目の定義は出さない。
 ///

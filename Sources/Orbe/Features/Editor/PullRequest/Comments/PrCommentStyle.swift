@@ -1,11 +1,18 @@
 import AppKit
 import OrbeEditorCore
 
-/// PR のコメントの絵の見え方——返信欄の見え方・行の頭のコメントの印・短い字の幅の覚え。
+/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の組みと幅の覚え・相対時刻の文の覚え。
 @MainActor
 enum PrCommentStyle {
   static let field = ZoneTextField.Style(
     font: Theme.Typography.editorPrReplyField, lineHeight: Theme.Typography.editorPrReplyFieldLine,
+    textColor: Theme.Color.textPrimary, caretColor: Theme.Color.accentBright,
+    selectionColor: Theme.Color.editorPrFieldSelection,
+    inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)
+
+  /// 編集の欄の入力欄の見え方（字 12.5・行の高さ 20）。
+  static let editField = ZoneTextField.Style(
+    font: Theme.Typography.editorPrEditField, lineHeight: Theme.Typography.editorPrEditFieldLine,
     textColor: Theme.Color.textPrimary, caretColor: Theme.Color.accentBright,
     selectionColor: Theme.Color.editorPrFieldSelection,
     inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)
@@ -40,23 +47,52 @@ enum PrCommentStyle {
     }
   }
 
-  /// 字の連なり 1 つの幅（行末の空白を除く）。字体ごとに覚える——頭の文言・書いた人・時刻は数が限られ、ホバーの描き直しの
-  /// たびに字を組まない。
-  static func width(_ string: String, _ font: NSFont) -> CGFloat {
-    let key = WidthKey(string: string, font: font.fontName, size: font.pointSize)
-    if let width = widths[key] { return width }
-    let width = ZoneTextLayout.width([ZoneTextRun(string, font: font, color: .black)])
-    widths[key] = width
-    return width
+  /// 字の連なり 1 つを 1 行に組む（折り返さない）。スレッドの絵の、描き直しのたびに作り直す層の字は、ここだけで組む。
+  static func line(_ string: String, _ font: NSFont) -> ZoneTextLayout.TypesetLine {
+    typesetCount += 1
+    return ZoneTextLayout.line([ZoneTextRun(string, font: font, color: .black)])
   }
 
-  private struct WidthKey: Hashable {
+  /// `line` が字を組んだ回数（計測）。
+  private(set) static var typesetCount = 0
+
+  /// 字の連なり 1 つの幅（行末の空白を除く）。字と字体ごとに、最近使ったものを覚える——ホバーや打鍵の描き直しのたびに
+  /// 字を組まない。
+  static func width(_ string: String, _ font: NSFont) -> CGFloat {
+    widths.value(for: TextKey(string, font)) { line(string, font).width }
+  }
+
+  /// 覚えの鍵——字の連なりと字体。
+  struct TextKey: Hashable {
     let string: String
     let font: String
     let size: CGFloat
+
+    init(_ string: String, _ font: NSFont) {
+      self.string = string
+      self.font = font.fontName
+      size = font.pointSize
+    }
   }
 
-  private static var widths: [WidthKey: CGFloat] = [:]
+  private static var widths = RecentMemo<TextKey, CGFloat>(limit: 1024)
+
+  /// 時刻 `date` の、今から見た相対時刻の文（「12分前」）。経った分の数と言語ごとに、最近使ったものを覚える——描き直しの
+  /// たびに文を組み立てない。
+  static func ago(_ date: Date, _ language: Language) -> String {
+    let now = Date()
+    let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+    return agos.value(for: AgoKey(minutes: minutes, language: language)) {
+      ElapsedText.ago(date, now: now, language: language)
+    }
+  }
+
+  private struct AgoKey: Hashable {
+    let minutes: Int
+    let language: Language
+  }
+
+  private static var agos = RecentMemo<AgoKey, String>(limit: 256)
 
   /// 高さ `height` の行の中で、字を縦の中央に置く基線（CSS の行の半分の余白と同じ）。
   nonisolated static func baseline(top: CGFloat, height: CGFloat, font: NSFont) -> CGFloat {

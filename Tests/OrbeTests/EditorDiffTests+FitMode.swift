@@ -60,19 +60,19 @@ extension EditorDiffTests {
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { right.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: 削除行の下に置かれる")
     window.makeFirstResponder(right.textView)
-    right.focus(zone.field)
-    right.replaceText(of: zone.field, with: "返信")
+    right.focus(zone.composer.field)
+    right.replaceText(of: zone.composer.field, with: "返信")
 
     resize(window, width: Self.sideWidth)
     let left = try engine(diff.oldSurface)
-    XCTAssertEqual(left.primary, .field(zone.field.id), "左の面で主のまま")
+    XCTAssertEqual(left.primary, .field(zone.composer.field.id), "左の面で主のまま")
     XCTAssertTrue(window.firstResponder === left.textView, "窓の焦点も左の面")
-    left.replaceText(of: zone.field, with: "返信の続き")
-    XCTAssertEqual(zone.text, "返信の続き")
+    left.replaceText(of: zone.composer.field, with: "返信の続き")
+    XCTAssertEqual(zone.composer.text, "返信の続き")
 
     resize(window, width: 900)
     XCTAssertNil(diff.oldSurface)
-    XCTAssertEqual(right.primary, .field(zone.field.id), "インラインに戻れば右の面で主")
+    XCTAssertEqual(right.primary, .field(zone.composer.field.id), "インラインに戻れば右の面で主")
     XCTAssertTrue(window.firstResponder === right.textView)
   }
 
@@ -87,7 +87,7 @@ extension EditorDiffTests {
 
     resize(window, width: Self.sideWidth)
     XCTAssertIdentical(layer.draft(at: .at(.old, 2)), draft, "欄は閉じない")
-    XCTAssertEqual(try engine(diff.oldSurface).primary, .field(draft.field.id))
+    XCTAssertEqual(try engine(diff.oldSurface).primary, .field(draft.composer.field.id))
     XCTAssertEqual(right.primary, .body)
   }
 
@@ -102,10 +102,10 @@ extension EditorDiffTests {
 
     resize(window, width: Self.sideWidth)
     XCTAssertNotNil(diff.oldSurface, "前提: 並列")
-    XCTAssertEqual(right.primary, .field(draft.field.id))
+    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
     XCTAssertTrue(window.firstResponder === right.textView)
     resize(window, width: 900)
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft)
-    XCTAssertEqual(right.primary, .field(draft.field.id))
+    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
   }
 }
