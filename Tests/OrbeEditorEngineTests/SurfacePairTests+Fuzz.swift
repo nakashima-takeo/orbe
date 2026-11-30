@@ -5,8 +5,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 折り返す並列の 2 面に、打鍵・行の増減・並びの置き直し・幅の変更・絵の差し込みの高さの変化を乱数の順で当てても、どの
-/// 確定の後も、対の項目の高さは 2 面とも段の多い方で、変わった範囲だけを揃えた並びは、全部を揃え直しても変わらない。
+/// 折り返す並列の 2 面に、打鍵・行の増減・並びの置き直し・行の増減と 2 面の並びの置き直しを 1 つの取引で当てる手（並列の
+/// 差分で行の数を変える打鍵）・幅の変更・絵の差し込みの高さの変化を乱数の順で当てても、どの確定の後も、対の項目の高さは
+/// 2 面とも段の多い方で、変わった範囲だけを揃えた並びは、全部を揃え直しても変わらない。
 /// 壊れると「ある順の操作でだけ」左右の行がずれたまま残る・打つたびにずれが下へ溜まっていく。
 extension SurfacePairTests {
   private static let seeds: [UInt64] = [0x14d, 0x9, 0x2f]
@@ -36,7 +37,7 @@ extension SurfacePairTests {
       for index in 0..<steps {
         let label = "seed \(hexSeed) step \(index)"
         let passed = Fuzz.step(self, label) {
-          step(Int.random(in: 0..<9, using: &generator), both, zone, &generator)
+          step(Int.random(in: 0..<10, using: &generator), both, zone, &generator)
           assertPaired(both, label)
           for opened in [both.left, both.right] {
             let surface = opened.surface
@@ -109,17 +110,59 @@ extension SurfacePairTests {
       }
       surface.setRows(SurfaceRows(insertions: insertions))
     case 7:
-      let width = CGFloat(Int.random(in: 240..<520, using: &generator))
-      transactMetalTextSurfaces {
-        for surface in [left, right] {
-          surface.viewStateDidChange(
-            size: CGSize(width: width, height: 300), scale: 2, visible: false)
-        }
-      }
+      resize([left, right], width: CGFloat(Int.random(in: 240..<520, using: &generator)))
+    case 8:
+      placeBothAfterShiftingLines(both, line: line, &generator)
     default:
       zone.height = CGFloat(Int.random(in: 0..<90, using: &generator))
       left.redrawZone(zone)
       right.scroll(toFirstLine: CGFloat(Int.random(in: 0..<40, using: &generator)))
+    }
+  }
+
+  /// 2 面の幅を、1 つの取引で `width` に変える。
+  private func resize(_ surfaces: [MetalTextSurface], width: CGFloat) {
+    transactMetalTextSurfaces {
+      for surface in surfaces {
+        surface.viewStateDidChange(
+          size: CGSize(width: width, height: 300), scale: 2, visible: false)
+      }
+    }
+  }
+
+  /// 右の面で行を足すか消し、同じ取引で、2 面に詰め物の並びを置き直す。詰め物の数は、2 面の項目の数が揃う並びと、
+  /// 食い違う並びの両方を出す。
+  private func placeBothAfterShiftingLines(
+    _ both: (left: Opened, right: Opened), line: Int, _ generator: inout SplitMix
+  ) {
+    let (left, right) = (both.left.surface, both.right.surface)
+    let text = both.right.document.text
+    let content = text.contentRange(ofRow: line)
+    let adds = text.lineCount < 4 || line + 1 == text.lineCount || Bool.random(using: &generator)
+    right.selectedRange =
+      adds
+      ? NSRange(location: NSMaxRange(content), length: 0)
+      : NSRange(location: content.location, length: text.lineStart(line + 1) - content.location)
+    let pads = { (lineCount: Int, count: Int, generator: inout SplitMix) in
+      var lines: [Int: Int] = [:]
+      for _ in 0..<count {
+        lines[Int.random(in: 0...lineCount, using: &generator), default: 0] += 1
+      }
+      return lines.sorted { $0.key < $1.key }.map {
+        RowInsertion(
+          line: $0.key, content: .lines(Array(repeating: InsertedLine(style: 0), count: $0.value)))
+      }
+    }
+    right.input {
+      right.editor.perform(adds ? .insert("\nnew line") : .deleteSelection)
+      let lines = (both.left.document.text.lineCount, both.right.document.text.lineCount)
+      let extra = Int.random(in: 0..<3, using: &generator)
+      var counts = (max(0, lines.1 - lines.0) + extra, max(0, lines.0 - lines.1) + extra)
+      if Int.random(in: 0..<3, using: &generator) == 0 {
+        counts.0 += Int.random(in: 1..<3, using: &generator)
+      }
+      left.setRows(SurfaceRows(insertions: pads(lines.0, counts.0, &generator)))
+      right.setRows(SurfaceRows(insertions: pads(lines.1, counts.1, &generator)))
     }
   }
 }
