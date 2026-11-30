@@ -75,16 +75,9 @@ final class PrCommentZone: SurfaceZone {
   var isWriting = false {
     didSet { if isWriting != oldValue { redraw() } }
   }
-  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。1 行の札には文を出す所が無いので、札になっている間に
-  /// 失敗の文が置かれたら、開いた姿にする。
+  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。
   var failure: String? {
-    didSet {
-      guard failure != oldValue else { return }
-      if failure != nil, case .thread(let thread) = subject, case .banner = form(of: thread) {
-        isCollapsed = false
-      }
-      redraw()
-    }
+    didSet { if failure != oldValue { redraw() } }
   }
   /// 欄の下に出す、置き場所の文（無ければ nil）。
   var notice: PrCommentNotice? {
@@ -174,30 +167,26 @@ final class PrCommentZone: SurfaceZone {
     return Self.isBanner(thread)
   }
 
-  /// 畳むを選ぶと姿が変わる。編集の欄が在る、札にならないスレッドは、畳むを選んでも開いた姿のまま（→ `form(of:)`）なので、
+  /// 畳むを選ぶと姿が変わる。編集の欄が在るスレッドは、畳むを選んでも開いた姿のまま（→ `form(of:)`）なので、
   /// 「折りたたむ」を押せない姿にする。
-  private var canCollapse: Bool { editors.isEmpty || isBanner }
+  private var canCollapse: Bool { editors.isEmpty }
 
   /// スレッドの絵の姿。
   private enum Form {
     /// 1 行の札（自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿）。
     case banner(GitHubPullRequestReview.Comment)
-    /// カード（同じスレッドを畳んだまま、編集している姿）。
-    case card(GitHubPullRequestReview.Comment, PrCommentComposer)
     /// 畳んだ頭の帯。
     case collapsed
     case expanded
   }
 
-  /// スレッド `thread` の絵の姿——畳むを選んでいるかどうかと、編集の欄が在るかどうかから決める。畳むを選んでいて編集の欄が無ければ、畳んだ
-  /// 姿（1 行の札になるスレッドは札、ほかは頭の帯）。畳むを選んでいて編集の欄が在れば、札になるスレッドはカード、ほかは開いた
-  /// 姿（畳んだ頭の帯には入力欄を置けない）。開くを選んでいれば、開いた姿。
+  /// スレッド `thread` の絵の姿——畳むを選んでいるかどうかと、編集の欄が在るかどうかから決める。畳むを選んでいて編集の欄が
+  /// 無ければ、畳んだ姿（1 行の札になるスレッドは札、ほかは頭の帯）。編集の欄が在れば、畳むを選んでいても開いた姿（畳んだ
+  /// 姿には入力欄を置けない）。開くを選んでいれば、開いた姿。
   private func form(of thread: GitHubPullRequestReview.Thread) -> Form {
-    guard isCollapsed else { return .expanded }
-    let own = Self.isBanner(thread) ? thread.comments.first : nil
-    if editors.isEmpty { return own.map { .banner($0) } ?? .collapsed }
-    if let own, let editor = editors[own.id] { return .card(own, editor.composer) }
-    return .expanded
+    guard isCollapsed, editors.isEmpty else { return .expanded }
+    guard Self.isBanner(thread), let own = thread.comments.first else { return .collapsed }
+    return .banner(own)
   }
 
   /// 編集の欄を、編集の書きかけ `edits`（コメントの id ごと）に合わせる——無い欄は書きかけの本文で作り、在る欄には本文と
@@ -292,8 +281,6 @@ final class PrCommentZone: SurfaceZone {
       switch form(of: thread) {
       case .banner(let comment):
         composed = PrCommentPicture.banner(comment, state, width: width)
-      case .card(let comment, let editor):
-        composed = PrCommentPicture.card(comment, editor, state, width: width)
       case .collapsed:
         composed = PrCommentPicture.collapsed(thread, state, width: width)
       case .expanded:

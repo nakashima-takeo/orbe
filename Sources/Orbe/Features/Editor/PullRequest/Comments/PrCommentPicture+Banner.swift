@@ -5,29 +5,18 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿——1 行の札と、編集している間のカード。
+/// 自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿——1 行の札。
 extension PrCommentPicture.Shell {
   /// 1 行の札（外の空き 上 5・右 14・下 7・角丸 8・accent の薄い地。枠と影は無い）。
   static let banner = PrCommentPicture.Shell(
     top: Size.editorPrBannerTop, right: Size.editorPrBannerRight, bottom: Size.editorPrBannerBottom,
     radius: Size.editorPrBannerRadius, fill: Ink.editorPrBannerGround)
-
-  /// カード（外の空き 上 6・右 14・下 9・角丸 10・スレッドの箱と同じ地・枠 1・影 0 10 26）。
-  static let card = PrCommentPicture.Shell(
-    top: Size.editorPrCardTop, right: Size.editorPrCardRight, bottom: Size.editorPrCardBottom,
-    radius: Size.editorPrCardRadius, fill: Ink.editorPrThreadGround,
-    stroke: .init(color: Ink.editorPrCardBorder, width: 1),
-    shadow: .init(
-      color: Ink.editorPrCardShadow, offset: Size.editorPrCardShadowY,
-      blur: Size.editorPrCardShadowBlur))
 }
 
 extension PrCommentPicture {
-  /// 1 行の札（高さ 32・左の余白 8 と右の余白 6・間 8・字 12）: 右に「編集」「削除」（GitHub から削除されたスレッドには
-  /// 出さない）、左から、アバター・書いた人・「未送信」の札・行の札・本文の先頭 1 行。「編集」「削除」はいつも全部を出し、
-  /// 左の並びは、「編集」「削除」の左端の手前までに収める（→ `identity`。本文の先頭 1 行は、並びの全部が入ったときだけ、
-  /// 残った幅で末尾を省いて出す）。スレッドを開く押せる場所は、札の左端から「編集」「削除」の左端まで（「編集」「削除」と
-  /// 重ねない）。
+  /// 1 行の札（高さ 32・左の余白 8 と右の余白 6・間 8・字 12）: 左から、アバター・書いた人・「未送信」の札・行の札・本文の
+  /// 先頭 1 行。札の幅に収まらなければ、本文の先頭 1 行（末尾を省く。アバターから行の札までの並びの全部が、省かずに
+  /// 入ったときだけ出す）から譲る（→ `identity`）。札の全体が、スレッドを開く押せる場所。
   static func banner(
     _ comment: GitHubPullRequestReview.Comment, _ state: State, width: CGFloat
   ) -> Composed {
@@ -35,33 +24,12 @@ extension PrCommentPicture {
     let frame = box(width, .banner)
     let row = CGRect(
       x: frame.minX, y: frame.minY, width: frame.width, height: Size.editorPrBanner)
-    let gap = Size.editorPrBannerGap
-    let enabled = !state.isWriting && state.canSend
-    var right = row.maxX - Size.editorPrBannerPadTrailing
-    var buttonsLeft = row.maxX
-    if comment.canDelete, state.notice != .deleted {
-      right -= textButton(
-        .delete(comment: comment.id), .editorPrCommentDelete, enabled: enabled,
-        at: CGPoint(x: right, y: row.midY), &canvas)
-      buttonsLeft = right
-      right -= gap
-    }
-    if comment.canEdit, state.notice != .deleted {
-      right -= textButton(
-        .edit(comment: comment.id), .editorPrCommentEdit, enabled: enabled,
-        at: CGPoint(x: right, y: row.midY), &canvas)
-      buttonsLeft = right
-      right -= gap
-    }
-    canvas.button(
-      .expand,
-      CGRect(x: row.minX, y: row.minY, width: buttonsLeft - row.minX, height: row.height))
+    canvas.button(.expand, row)
+    let right = row.maxX - Size.editorPrBannerPadTrailing
     let (left, isWhole) = identity(
-      comment, authorFont: Fonts.editorPrBannerAuthor,
-      in: (row.minX + Size.editorPrBannerPadLeading)..<right, midY: row.midY, &canvas)
+      comment, in: (row.minX + Size.editorPrBannerPadLeading)..<right, midY: row.midY, &canvas)
     let font = Fonts.editorPrBanner
-    let room = (buttonsLeft < row.maxX ? right - gap : right) - left
-    if isWhole, let text = fitted(firstLine(comment.body), font: font, width: room) {
+    if isWhole, let text = fitted(firstLine(comment.body), font: font, width: right - left) {
       canvas.label(
         text, font: font, color: Ink.textPrimary, x: left,
         baseline: PrCommentStyle.baseline(top: row.minY, height: row.height, font: font))
@@ -69,62 +37,17 @@ extension PrCommentPicture {
     return canvas.finish(frame, bottom: row.maxY, head: nil, shell: .banner)
   }
 
-  /// カード: 頭（高さ 32 と下の線 1。左の余白 12 と右の余白 8。アバター・書いた人・「未送信」の札・行の札、右に「削除」。
-  /// 左の並びは、「削除」の左端の手前までに収める → `identity`）、
-  /// 本文の欄（余白 10 12・高さ 46 以上。欄の部品 `composer` の入力欄を置く）、右寄せの「保存」「キャンセル」、置き場所の文、
-  /// 失敗の文。
-  static func card(
-    _ comment: GitHubPullRequestReview.Comment, _ composer: PrCommentComposer, _ state: State,
-    width: CGFloat
-  ) -> Composed {
-    var canvas = PrCommentCanvas(state: state)
-    let frame = box(width, .card)
-    let head = CGRect(
-      x: frame.minX, y: frame.minY, width: frame.width, height: Size.editorPrCardHead)
-    var right = head.maxX - Size.editorPrCardHeadPadTrailing
-    if comment.canDelete, state.notice != .deleted {
-      right -= textButton(
-        .delete(comment: comment.id), .editorPrCommentDelete,
-        enabled: !state.isWriting && state.canSend, at: CGPoint(x: right, y: head.midY),
-        &canvas)
-      right -= Size.editorPrBannerGap
-    }
-    _ = identity(
-      comment, authorFont: Fonts.editorPrCardAuthor,
-      in: (head.minX + Size.editorPrCardHeadPadLeading)..<right, midY: head.midY, &canvas)
-    canvas.elements.append(
-      .box(
-        ZoneBox(
-          frame: CGRect(x: head.minX + 1, y: head.maxY - 1, width: head.width - 2, height: 1),
-          fill: EditorStyle.hairline(0.08))))
-    var y = head.maxY
-    let field = composer.field
-    let lines = CGFloat(field.lineCount) * field.style.lineHeight
-    fieldContent(
-      field,
-      in: CGRect(
-        x: frame.minX + Size.editorPrCardBodyPadX, y: y + Size.editorPrCardBodyPadY,
-        width: max(0, frame.width - Size.editorPrCardBodyPadX * 2), height: lines), &canvas)
-    y += max(Size.editorPrCardBody, lines + Size.editorPrCardBodyPadY * 2)
-    y += editButtons(
-      Entry(comment: comment, editing: composer, isGone: false), composer,
-      right: frame.maxX - 1 - Size.editorPrThreadPadX, top: y, &canvas)
-    y += Size.editorPrThreadListPadY
-    y += notice(in: frame, top: y, &canvas)
-    y += failure(in: frame, top: y, &canvas)
-    return canvas.finish(frame, bottom: y, head: nil, shell: .card)
-  }
-
-  /// 書いた人の並び——アバター（18 の丸・頭文字）・書いた人（字体 `authorFont`）・「未送信」の札（字 10.5・待ちの色・枠 1・
-  /// 角丸 4）・行の札（等幅 11・accent の明るい色・accent の薄い地・角丸 4）を、x の範囲 `span` の左端から間 8 で、縦の中央
-  /// `midY` に並べる。範囲に収まらなければ、書いた人（末尾を省き、1 字も入らなければ出さない）・行の札・「未送信」の札の順に
+  /// 書いた人の並び——アバター（18 の丸・頭文字）・書いた人・「未送信」の札（字 10.5・待ちの色・枠 1・角丸 4）・行の札
+  /// （等幅 11・accent の明るい色・accent の薄い地・角丸 4）を、x の範囲 `span` の左端から間 8 で、縦の中央 `midY` に
+  /// 並べる。範囲に収まらなければ、書いた人（末尾を省き、1 字も入らなければ出さない）・行の札・「未送信」の札の順に
   /// 譲る（先に譲るものが残っている間は、後のものを譲らない——行の札を出せない幅では、書いた人も出さない）。次の部品の
   /// 左端と、並びの全部が省かずに入ったかを返す。
   private static func identity(
-    _ comment: GitHubPullRequestReview.Comment, authorFont: NSFont, in span: Range<CGFloat>,
-    midY: CGFloat, _ canvas: inout PrCommentCanvas
+    _ comment: GitHubPullRequestReview.Comment, in span: Range<CGFloat>, midY: CGFloat,
+    _ canvas: inout PrCommentCanvas
   ) -> (next: CGFloat, isWhole: Bool) {
     let gap = Size.editorPrBannerGap
+    let authorFont = Fonts.editorPrBannerAuthor
     let baseline = { (height: CGFloat, font: NSFont) in
       PrCommentStyle.baseline(top: midY - height / 2, height: height, font: font)
     }

@@ -11,9 +11,9 @@ import XCTest
 /// 保存できる。保存が通っても欄が残る・通らなかったのに書きかけが消える。送信済みのコメントが確認なしに消える。送信済みの
 /// コメントの「削除」を押しても、確認が出ないので消せない。直している途中で diff を閉じて開き直すと、直した字が欄に出ない。
 /// 直しているコメントが GitHub から消えると、直した字が画面から消え、編集をキャンセルできない。編集の欄が在って畳めない
-/// スレッドの「折りたたむ」を押せて、保存やキャンセルの後に、選んでいない姿に替わる。札から頼んだ削除が通らなくても、失敗の
-/// 文が出ない。送信したコメントが、「未送信」と書いた札のまま残る。push で置けなくなったスレッドのカードが、開いた姿に
-/// 替わる。GitHub から消えたスレッドのコメントへ、編集の書きかけを保存として送る。自分の未送信のコメント 1 つだけの
+/// スレッドの「折りたたむ」を押せて、保存やキャンセルの後に、選んでいない姿に替わる。畳んだ 1 行の札から、開かずに
+/// コメントを消せる。送信したコメントが、「未送信」と書いた札のまま残る。push で置けなくなったスレッドの編集の欄が、
+/// 書きかけごと消える。GitHub から消えたスレッドのコメントへ、編集の書きかけを保存として送る。自分の未送信のコメント 1 つだけの
 /// スレッドが、初めて見るときに畳まれて出て、書いたコメントを読むのに開く手間が要る。
 extension EditorDiffTests {
   /// 自分のコメント `own`（編集と削除ができる）。
@@ -94,8 +94,8 @@ extension EditorDiffTests {
     XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
-  /// 保存が通らなければ、失敗の文が出て、編集の書きかけと欄が残る。「キャンセル」で欄が消える。人の返信が付いたスレッドは、
-  /// 編集の欄が在る間は畳めないので「折りたたむ」を押せず、欄が消えると押せる。
+  /// 保存が通らなければ、失敗の文が出て、編集の書きかけと欄が残る。「キャンセル」で欄が消える。編集の欄が在る間は
+  /// 畳めないので「折りたたむ」を押せず、欄が消えると押せる。
   func testAFailedSaveKeepsTheEditAndCancelRemovesIt() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: false)]
@@ -120,49 +120,37 @@ extension EditorDiffTests {
     XCTAssertTrue(controls(of: zone).contains(.collapse), "欄が消えると「折りたたむ」を押せる")
   }
 
-  /// 1 行の札は、札から頼んだ削除が通らなければ、開いた姿になる（札には失敗の文を出す所が無い）。レビューを送信して
-  /// コメントが未送信でなくなったときも、開いた姿になる（送ったコメントを、札で残さない）。
-  func testABannerOpensWhenItsDeleteFailsOrItsCommentIsSubmitted() throws {
+  /// 畳んで 1 行の札にしたスレッドは、レビューを送信してコメントが未送信でなくなったら、開いた姿になる（送ったコメントの
+  /// スレッドを、畳んだ頭の帯で残さない）。
+  func testABannerOpensWhenItsCommentIsSubmitted() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
     let zone = try XCTUnwrap(layer.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    let banner: Set<PrCommentControl> = [.expand, .edit(comment: "own"), .delete(comment: "own")]
     zone.zone(.pressed(PrCommentControl.collapse))
-    XCTAssertEqual(Set(controls(of: zone)), banner, "前提: 畳んで札にする")
+    XCTAssertEqual(controls(of: zone), [.expand], "前提: 畳んで札にする")
 
-    remote.failure = .unreachable
-    zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
-    pumpMain(until: { zone.failure != nil }, "削除の失敗が届く")
-    XCTAssertTrue(controls(of: zone).contains(.collapse), "開いた姿になる")
-
-    zone.zone(.pressed(PrCommentControl.collapse))
-    XCTAssertEqual(Set(controls(of: zone)), banner, "前提: 札に戻す")
     remote.threads = [thread([own(pending: false)])]
     layer.state.reload()
     pumpMain(
       until: { self.controls(of: zone).contains(.collapse) }, "未送信でなくなったスレッドは、開いた姿になる")
   }
 
-  /// 畳んだまま編集している（カードの）、自分の未送信のコメント 1 つだけのスレッドが push で今の diff に置けなくなっても、カードの
-  /// まま書きかけごと残り、行に付いていない旨を出したまま保存を送れる（本文の更新は行を渡さないので GitHub は受ける）。
-  /// GitHub からスレッドが消えると、書きかけは残り、削除された旨を出して送れない姿になる。
-  func testACardWithAnEditDraftStaysACardWhenItsThreadCannotBePlaced() throws {
+  /// 編集の書きかけだけを持つスレッドが push で今の diff に置けなくなっても、編集の欄は書きかけごと残り、行に付いて
+  /// いない旨を出したまま保存を送れる（本文の更新は行を渡さないので GitHub は受ける）。GitHub からスレッドが消えると、
+  /// 書きかけは残り、削除された旨を出して送れない姿になる。
+  func testAnEditDraftStaysWhenItsThreadCannotBePlaced() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
     let (diff, surface) = try commentedDiff(remote)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    zone.zone(.pressed(PrCommentControl.collapse))
     zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
     let editor = try XCTUnwrap(zone.editors["own"]?.composer)
     surface.replaceText(of: editor.field, with: "直しかけ")
-    let card: Set<PrCommentControl> = [
-      .delete(comment: "own"), .save(comment: "own"), .cancelEdit(comment: "own"),
-    ]
-    XCTAssertEqual(Set(controls(of: zone)), card, "前提: カードで出る")
+    XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")), "前提: 保存できる")
 
     remote.threads = [thread([own(pending: true)], line: nil)]
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
@@ -170,7 +158,7 @@ extension EditorDiffTests {
     pumpMain(
       until: { next.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "置けなくなったスレッドが残る")
     XCTAssertEqual(zone.notice, .detached)
-    XCTAssertEqual(Set(controls(of: zone)), card, "カードのまま")
+    XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")), "編集の欄が残り、保存できる")
     XCTAssertEqual(editor.text, "直しかけ")
     remote.failure = .unreachable
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
@@ -182,7 +170,7 @@ extension EditorDiffTests {
     try XCTUnwrap(diff.comments).state.reload()
     pumpMain(until: { zone.notice == .deleted }, "消えたスレッドの書きかけが残る")
     XCTAssertEqual(editor.text, "直しかけ")
-    XCTAssertEqual(Set(controls(of: zone)), [.cancelEdit(comment: "own")], "カードのまま、送れない姿")
+    XCTAssertEqual(Set(controls(of: zone)), [.cancelEdit(comment: "own")], "編集の欄は残り、送れない姿")
     editor.field.didSubmit?(editor.field)
     XCTAssertEqual(remote.writes.count, 1, "消えたスレッドへは書かない")
   }
@@ -218,8 +206,7 @@ extension EditorDiffTests {
     XCTAssertEqual(remote.writes, [.deleteComment("own"), .deleteComment("own")])
   }
 
-  /// 編集の書きかけは、diff を閉じて同じファイルを開き直すと、同じコメントの編集の欄に出る。自分の未送信のコメント 1 つだけの
-  /// スレッドも、畳んで編集していたかに依らず、開いた姿で出る（畳むかどうかの選択は、diff を閉じると残らない）。
+  /// 編集の書きかけは、diff を閉じて同じファイルを開き直すと、同じコメントの編集の欄に出る。
   func testAnEditDraftSurvivesClosingTheDiff() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
@@ -228,10 +215,8 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     let zone = try XCTUnwrap(layer.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    zone.zone(.pressed(PrCommentControl.collapse))
     zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
     surface.replaceText(of: try XCTUnwrap(zone.editors["own"]).composer.field, with: "直しかけ")
-    XCTAssertFalse(controls(of: zone).contains(.collapse), "前提: 畳んだまま編集している（カード）")
 
     tab.group.editor.closeDiff(on: .pullRequest)
     let (reopened, _) = try open(layer.state, into: tab)
@@ -245,8 +230,8 @@ extension EditorDiffTests {
     let shown = Set(controls(of: next))
     XCTAssertTrue(
       shown.isSuperset(of: [
-        .collapse, .delete(comment: "own"), .save(comment: "own"), .cancelEdit(comment: "own"),
-      ]), "開いた姿: 頭の「折りたたむ」と、コメントの行の「削除」と、編集の欄の「保存」「キャンセル」")
+        .delete(comment: "own"), .save(comment: "own"), .cancelEdit(comment: "own"),
+      ]), "コメントの行の「削除」と、編集の欄の「保存」「キャンセル」")
   }
 
   /// スレッドは残り、編集しているコメントだけが GitHub から消えたら、編集の欄は直した字ごと残り、保存できない（⌘↵ も
@@ -303,10 +288,10 @@ extension EditorDiffTests {
   }
 
   /// 自分の未送信のコメント 1 つだけのスレッドは、初めて見るときに、開いた姿で出る（コメントの行の右に「編集」「削除」）。
-  /// 「折りたたむ」で 1 行の札になる（押せる場所は、札の全体と「編集」「削除」）。札の「編集」でカードに替わって入力欄に
-  /// 焦点が入り、「キャンセル」で札に戻る——選んだ姿（畳む）は変わらない。札を押すと開いたスレッドになる。コメントが増えて
-  /// 札の条件を外れたら、開いた姿になる。
-  func testAnOwnPendingCommentOpensAndCollapsesIntoABannerThatBecomesACardWhileEditing() throws {
+  /// 「折りたたむ」で 1 行の札になり、札の押せる場所は、札の全体（開く）だけ。札を押すと開いたスレッドになる。開いた
+  /// スレッドの「編集」で、その場に編集の欄が出て焦点が入り、欄が在る間は「折りたたむ」を押せない。「キャンセル」で欄が
+  /// 消える。畳んだ札は、コメントが増えて札の条件を外れたら、開いた姿になる。
+  func testAnOwnPendingCommentOpensAndCollapsesIntoABannerThatOnlyOpens() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
     let (diff, surface) = try commentedDiff(remote)
@@ -319,26 +304,21 @@ extension EditorDiffTests {
         .collapse, .edit(comment: "own"), .delete(comment: "own"),
       ]), "開いたスレッドのコメントの行に「編集」「削除」が出る")
 
-    let banner: Set<PrCommentControl> = [.expand, .edit(comment: "own"), .delete(comment: "own")]
     zone.zone(.pressed(PrCommentControl.collapse))
-    XCTAssertEqual(Set(controls(of: zone)), banner, "「折りたたむ」で札になる")
+    XCTAssertEqual(controls(of: zone), [.expand], "「折りたたむ」で札になり、札は開くだけ")
+    zone.zone(.pressed(PrCommentControl.expand))
+    XCTAssertFalse(zone.isCollapsed, "札を押すと開く")
 
     zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
     let editor = try XCTUnwrap(zone.editors["own"]?.composer)
-    XCTAssertTrue(zone.isCollapsed, "編集を始めても、選んだ姿は変わらない")
-    XCTAssertEqual(
-      Set(controls(of: zone)), [.delete(comment: "own"), .cancelEdit(comment: "own")],
-      "カード: 頭の「削除」と「キャンセル」（直していない間は保存できない）")
-    XCTAssertEqual(surface.primary, .field(editor.field.id), "カードの入力欄に焦点が入る")
-
+    XCTAssertEqual(surface.primary, .field(editor.field.id), "編集の欄に焦点が入る")
+    XCTAssertTrue(controls(of: zone).contains(.cancelEdit(comment: "own")))
+    XCTAssertFalse(controls(of: zone).contains(.collapse), "編集の欄が在る間は「折りたたむ」を押せない")
     zone.zone(.pressed(PrCommentControl.cancelEdit(comment: "own")))
-    XCTAssertEqual(Set(controls(of: zone)), banner, "札に戻る")
+    XCTAssertTrue(zone.editors.isEmpty, "「キャンセル」で編集の欄が消える")
 
-    zone.zone(.pressed(PrCommentControl.expand))
-    XCTAssertFalse(zone.isCollapsed, "札を押すと開く")
-    XCTAssertTrue(controls(of: zone).contains(.collapse))
     zone.zone(.pressed(PrCommentControl.collapse))
-    XCTAssertEqual(Set(controls(of: zone)), banner, "前提: 札に戻す")
+    XCTAssertEqual(controls(of: zone), [.expand], "前提: 札に戻す")
 
     remote.threads = [editableThread(pending: true)]
     layer.state.reload()

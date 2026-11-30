@@ -4,8 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// スレッドの絵の、狭い幅での並び。壊れると、札・カード・コメントの行の左の並び（書いた人・「未送信」・行・本文）が
-/// 「編集」「削除」に重なって読めなくなり、重なった所を押すと「削除」が当たって、未送信のコメントが確認なしに消える。
+/// スレッドの絵の、狭い幅での並び。壊れると、コメントの行の左の並び（書いた人・時刻・「未送信」）が「編集」「削除」に重なって
+/// 読めなくなり、重なった所を押すと「削除」が当たって、未送信のコメントが確認なしに消える。1 行の札の字が、札の外へ
+/// はみ出す。
 @MainActor
 final class PrCommentPictureTests: OrbeTestCase {
   private func comment(_ id: String, pending: Bool) -> GitHubPullRequestReview.Comment {
@@ -77,23 +78,53 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// 狭い幅でも、札・カード・開いたスレッドのコメントの行の「編集」「削除」に、左の並びの字と、スレッドを開く押せる場所が
-  /// 重ならない。
+  /// 狭い幅でも、開いたスレッドのコメントの行の「編集」「削除」に、左の並びの字と、ほかの押せる場所が重ならない。
   func testEditAndDeleteStayClearOfTheLeftSideAtNarrowWidths() {
     for width: CGFloat in [200, 254, 280, 320, 400, 900] {
-      let banner = zone([comment("own", pending: true)])
-      banner.language = .ja
-      banner.isCollapsed = true
-      assertEditAndDeleteAreClear(banner.picture(width: width), "札・幅 \(width)")
-
-      let own = comment("own", pending: true)
-      banner.setEdits(["own": PullRequestState.EditDraft(body: own.body, comment: own)])
-      assertEditAndDeleteAreClear(banner.picture(width: width), "カード・幅 \(width)")
-
       let thread = zone([comment("own", pending: true), comment("sent", pending: false)])
       thread.language = .ja
       assertEditAndDeleteAreClear(thread.picture(width: width), "コメントの行・幅 \(width)")
     }
+  }
+
+  /// 絵 `picture` の押せる場所。
+  private func controls(of picture: ZonePicture) -> [PrCommentControl] {
+    picture.layers.flatMap { $0.layer.elements }.compactMap { element in
+      guard case .button(let button) = element else { return nil }
+      return button.id.base as? PrCommentControl
+    }
+  }
+
+  /// 絵 `picture` の字の行の右端のうち、いちばん右のもの。
+  private func textRight(of picture: ZonePicture) -> CGFloat {
+    picture.layers.flatMap { placed in
+      placed.layer.elements.compactMap { element -> CGFloat? in
+        guard case .text(let text) = element else { return nil }
+        return placed.origin.x + text.origin.x + ZoneTextLayout.width(text.runs)
+      }
+    }.max() ?? 0
+  }
+
+  /// 畳んだ 1 行の札の押せる場所は、札の全体（開く）だけ。畳んで札になっているスレッドに編集の欄が届いたら（同じ PR の
+  /// diff をほかの所で開いて「編集」を押した）、開いた姿で編集の欄を出し、「折りたたむ」は押せない。編集の欄が無くなれば、
+  /// 札に戻る。
+  func testACollapsedBannerOnlyOpensAndShowsAnArrivingEditInTheOpenThread() {
+    let own = comment("own", pending: true)
+    let zone = zone([own])
+    zone.language = .ja
+    zone.isCollapsed = true
+    XCTAssertEqual(controls(of: zone.picture(width: 600)), [.expand], "札の押せる場所は、開くだけ")
+
+    zone.setEdits(["own": PullRequestState.EditDraft(body: "直しかけ", comment: own)])
+    let editing = Set(controls(of: zone.picture(width: 600)))
+    XCTAssertTrue(
+      editing.isSuperset(of: [.save(comment: "own"), .cancelEdit(comment: "own")]),
+      "開いた姿で編集の欄が出る")
+    XCTAssertFalse(editing.contains(.expand))
+    XCTAssertFalse(editing.contains(.collapse), "編集の欄が在る間は「折りたたむ」を押せない")
+
+    zone.setEdits([:])
+    XCTAssertEqual(controls(of: zone.picture(width: 600)), [.expand], "編集の欄が無くなれば、札に戻る")
   }
 
   /// 幅に収まる文は、省かずにそのまま返す。末尾を省いた文は、どの幅でも、「…」を付けて幅に収まる先頭のうち、いちばん
@@ -138,7 +169,7 @@ final class PrCommentPictureTests: OrbeTestCase {
 
   /// 札の幅を、本文の全部が出る幅から 1 ずつ狭めていくと、本文の先頭 1 行と書いた人のそれぞれについて、残る字の数は、減る
   /// だけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。消えるのは、残る字が 1 字まで減った後
-  /// だけ（まだ字を残せる幅では消えない）。どの幅でも、「編集」「削除」に字が掛からない。始める幅は、字の幅から決める
+  /// だけ（まだ字を残せる幅では消えない）。どの幅でも、字は札の右端を越えない。始める幅は、字の幅から決める
   /// （字の幅はテストを回す Mac で違うので、決まった幅で本文の全部が出るとは限らない）。
   func testABannerNeverDropsItsTextAtAWidthBetweenWiderAndNarrowerOnesThatShowIt() throws {
     let own = GitHubPullRequestReview.Comment(
@@ -160,7 +191,7 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
     let body = PrCommentPicture.firstLine(own.body)
     let author = try XCTUnwrap(own.author)
-    // 本文の全部の幅に、本文のほかの並び（書いた人・札・「編集」「削除」）が収まる幅を足した幅から始める。
+    // 本文の全部の幅に、本文のほかの並び（書いた人・「未送信」の札・行の札）が収まる幅を足した幅から始める。
     let start = (900 + PrCommentStyle.width(body, Theme.Typography.editorPrBanner)).rounded(.up)
     let widest = banner.picture(width: start)
     var wider = (body: kept(widest, body), author: kept(widest, author))
@@ -177,7 +208,9 @@ final class PrCommentPictureTests: OrbeTestCase {
       if now.author == 0 {
         XCTAssertLessThanOrEqual(wider.author, 1, "幅 \(width): 書いた人が、まだ字を残せる幅で消えた")
       }
-      assertEditAndDeleteAreClear(picture, "札・幅 \(width)")
+      XCTAssertLessThanOrEqual(
+        textRight(of: picture), max(240, width - Theme.Layout.editorPrBannerRight),
+        "幅 \(width): 字が札の右端を越える")
       wider = now
     }
     XCTAssertEqual(wider.body, 0, "前提: いちばん狭い幅では、本文は出ない（消える所を通っている）")
@@ -208,8 +241,8 @@ final class PrCommentPictureTests: OrbeTestCase {
   }
 
   /// スレッドと欄の絵は、同じ幅で描き直しても（ホバー・欄の行の数の変化）、字を組まない——字の幅と、末尾を省いた結果は、
-  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだ頭の帯・1 行の札・カード・新しい
-  /// コメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
+  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだ頭の帯・1 行の札・編集の
+  /// 欄のあるスレッド・新しいコメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
   /// コメントの数に比例する）。
   func testARedrawAtTheSameWidthTypesetsNothing() {
     let own = comment("own", pending: true)
@@ -219,13 +252,12 @@ final class PrCommentPictureTests: OrbeTestCase {
     collapsed.isCollapsed = true
     let banner = zone([own])
     banner.isCollapsed = true
-    let card = zone([own])
-    card.isCollapsed = true
-    card.setEdits(["own": PullRequestState.EditDraft(body: own.body, comment: own)])
+    let editing = zone([own, comment("sent", pending: false)])
+    editing.setEdits(["own": PullRequestState.EditDraft(body: own.body, comment: own)])
     let draft = PrCommentZone(subject: .draft(1), lines: .at(.new, 4), fieldID: "draft:1")
     let zones = [
-      "開いたスレッド": thread, "畳んだ頭の帯": collapsed, "1 行の札": banner, "カード": card,
-      "新しいコメントの欄": draft,
+      "開いたスレッド": thread, "畳んだ頭の帯": collapsed, "1 行の札": banner,
+      "編集の欄のあるスレッド": editing, "新しいコメントの欄": draft,
     ]
     for (name, zone) in zones {
       zone.language = .ja

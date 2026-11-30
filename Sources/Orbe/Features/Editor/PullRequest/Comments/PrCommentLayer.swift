@@ -267,11 +267,11 @@ final class PrCommentLayer {
 
   /// スレッド `id` の絵の差し込み `zone` を、スレッドの書きかけの欄の位置（書きかけを作ったときにスレッドが置かれていた位置）を
   /// 起点に追い始める（追っていればそのまま）。どの層でも同じ起点なので、同じ行に出る。書きかけが無ければ追わずに false。
-  /// 返信の書きかけが在れば、畳んでいても開く（返信欄と置き場所の文を出す）。
+  /// 畳んでいても開く（欄と置き場所の文を出す）。
   private func startHolding(_ id: String, _ zone: PrCommentZone) -> Bool {
     if held[id] != nil { return true }
     guard let draft = state.commentDrafts.threads[id] else { return false }
-    if draft.reply != nil { zone.isCollapsed = false }
+    zone.isCollapsed = false
     held[id] = PrCommentPlacement(zone: zone, origin: draft.spot)
     return true
   }

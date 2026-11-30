@@ -10,9 +10,9 @@ import XCTest
 /// 提案つきのコメントのスレッド）。面を付けた窓の中で dark と light を撮る（面の中の確認は、窓から外れるとキャンセルに
 /// なる）。
 /// - `editor_pr_comment_edits`: 自分の未送信のコメントのスレッドの開いた姿（1 行と範囲）と提案の枠（1 行と複数行）・自分の
-///   送信済みのコメントの「編集」「削除」→「折りたたむ」で 1 行の札 → 札の「編集」のホバー → 札の「編集」でカード →
-///   カードで直す → レビューのポップアップの「編集中」の札 →「保存」で札に戻る → 範囲の札を押して開く → 送信済みの
-///   コメントの「削除」の確認 → 開いたスレッドの中の編集の欄 → 保存の失敗 → 編集しているコメントが GitHub から消えた姿 →
+///   送信済みのコメントの「編集」「削除」→ 未送信のコメントの「編集」のホバー →「編集」で編集の欄 → 欄で直す → レビューの
+///   ポップアップの「編集中」の札 →「保存」で欄が消える →「折りたたむ」で 1 行の札 → 範囲の札を押して開く → 送信済みの
+///   コメントの「削除」の確認 → 送信済みのコメントの編集の欄 → 保存の失敗 → 編集しているコメントが GitHub から消えた姿 →
 ///   未送信のコメントの「削除」。
 extension DesignFlowSnapshotTests {
   func testEditorPrCommentEdits() throws {
@@ -29,12 +29,12 @@ extension DesignFlowSnapshotTests {
       appearances: [true, false],
       steps: [
         ("opened", steps.open),
-        ("banners", steps.collapseOwn),
-        ("banner_hover", steps.hoverBannerEdit),
-        ("card", steps.editBanner),
-        ("card_typed", steps.typeInCard),
+        ("edit_hover", steps.hoverEdit),
+        ("editing_pending", steps.editPending),
+        ("typed", steps.typeInEditor),
         ("review_editing", steps.openReview),
-        ("saved", steps.saveCard),
+        ("saved", steps.saveEdit),
+        ("banners", steps.collapseOwn),
         ("expanded", steps.expandBanner),
         ("confirm", steps.deleteSubmitted),
         ("editing", steps.editSubmitted),
@@ -80,25 +80,19 @@ private struct CommentEditSteps {
     settle()
   }
 
-  /// 自分の未送信のコメントのスレッド 2 つを「折りたたむ」で畳む（1 行の札になる）。
-  func collapseOwn() {
-    press("T_own_line", .collapse)
-    press("T_own_range", .collapse)
-  }
-
-  func hoverBannerEdit() {
+  func hoverEdit() {
     zone("T_own_line")?.zone(.entered(PrCommentControl.edit(comment: "C_10")))
     settle()
   }
 
-  func editBanner() {
+  func editPending() {
     zone("T_own_line")?.zone(.exited(PrCommentControl.edit(comment: "C_10")))
     press("T_own_line", .edit(comment: "C_10"))
   }
 
-  func typeInCard() {
+  func typeInEditor() {
     guard let zone = zone("T_own_line"), let editor = zone.editors["C_10"]?.composer else {
-      return XCTFail("前提: カードの編集の欄")
+      return XCTFail("前提: 編集の欄")
     }
     zone.surface?.replaceText(
       of: editor.field,
@@ -114,12 +108,18 @@ private struct CommentEditSteps {
     pumpMain(until: { review.isOpen }, "ポップアップが開く")
   }
 
-  /// ポップアップを閉じて、カードの「保存」を押す。
-  func saveCard() {
+  /// ポップアップを閉じて、編集の欄の「保存」を押す。
+  func saveEdit() {
     let review = scene.pane.reviewPopup
     review.toggle()
     pumpMain(until: { !review.isOpen }, "ポップアップが閉じる")
     press("T_own_line", .save(comment: "C_10"))
+  }
+
+  /// 自分の未送信のコメントのスレッド 2 つを「折りたたむ」で畳む（1 行の札になる）。
+  func collapseOwn() {
+    press("T_own_line", .collapse)
+    press("T_own_range", .collapse)
   }
 
   func expandBanner() {
