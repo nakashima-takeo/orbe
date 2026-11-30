@@ -22,6 +22,7 @@ extension DesignFlowSnapshotTests {
     try flow(
       "editor_scm", size: NSSize(width: 1100, height: 640), render: { shown },
       until: { panel.isHeadPushed != nil || panel.branch?.commit == nil },
+      appearances: [true, false],
       steps: panelSteps(scene) + branchSteps(scene) + [
         ("not_managed", { shown = AnyView(plain.view) })
       ])

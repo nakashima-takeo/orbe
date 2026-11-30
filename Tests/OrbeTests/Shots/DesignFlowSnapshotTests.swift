@@ -24,23 +24,6 @@ final class DesignFlowSnapshotTests: ShotTestCase {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   }
 
-  /// アクションを 1 つ呼んでから現状の view を撮る、を順に繰り返し連番 PNG を書く。
-  /// `name_<NN>_<label>.png` で出力。fixture と違い、状態はアクションが生む（壊れたら画に出る）。
-  /// `ready` は各手順で窓に載せた後に待つ条件（→ `renderPNG`）。
-  /// 分割した拡張ファイル（+Settings / +Update）からも使うため internal。
-  func flow<V: View>(
-    _ name: String, size: NSSize, render: () -> V,
-    until ready: (() -> Bool)? = nil, steps: [(label: String, action: () -> Void)]
-  ) throws {
-    for (idx, step) in steps.enumerated() {
-      step.action()
-      let data = try XCTUnwrap(renderPNG(render(), size: size, dark: true, until: ready))
-      let url = dir.appendingPathComponent(String(format: "%@_%02d_%@.png", name, idx, step.label))
-      try data.write(to: url)
-      print("[flow] wrote \(url.path)")
-    }
-  }
-
   // MARK: - 各 flow
 
   /// パレット選択移動: 本物の move() が enabled 行だけ巡回し情報行を飛ばす過程を撮る。
@@ -359,4 +342,28 @@ final class DesignFlowSnapshotTests: ShotTestCase {
       ])
   }
 
+}
+
+extension DesignFlowSnapshotTests {
+  /// アクションを 1 つ呼んでから現状の view を撮る、を順に繰り返し連番 PNG を書く。
+  /// `name_<NN>_<label>.png` で出力（`appearances` に light を含めれば、light は `_light` を付けた名前で続けて撮る）。
+  /// fixture と違い、状態はアクションが生む（壊れたら画に出る）。
+  /// `ready` は各手順で窓に載せた後に待つ条件（→ `renderPNG`）。
+  /// 分割した拡張ファイル（+Settings / +Update）からも使うため internal。
+  func flow<V: View>(
+    _ name: String, size: NSSize, render: () -> V,
+    until ready: (() -> Bool)? = nil, appearances: [Bool] = [true],
+    steps: [(label: String, action: () -> Void)]
+  ) throws {
+    for (idx, step) in steps.enumerated() {
+      step.action()
+      for dark in appearances {
+        let data = try XCTUnwrap(renderPNG(render(), size: size, dark: dark, until: ready))
+        let url = dir.appendingPathComponent(
+          String(format: "%@_%02d_%@%@.png", name, idx, step.label, dark ? "" : "_light"))
+        try data.write(to: url)
+        print("[flow] wrote \(url.path)")
+      }
+    }
+  }
 }

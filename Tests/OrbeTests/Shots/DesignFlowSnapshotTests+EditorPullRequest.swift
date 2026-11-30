@@ -32,6 +32,7 @@ extension DesignFlowSnapshotTests {
     try flow(
       "editor_pr", size: NSSize(width: 1100, height: 640), render: { current.view },
       until: { current.isReady && (current.pane.diff == nil || current.isDiffReady) },
+      appearances: [true, false],
       steps: prPanelSteps(scene) + prOverviewSteps(scene) + prAnswerSteps(switchTo))
   }
 
