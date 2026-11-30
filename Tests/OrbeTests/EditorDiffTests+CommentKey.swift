@@ -12,7 +12,7 @@ import XCTest
 /// 壊れると何が起きるか: マウスなしではコメントを始められない。返信を打っている最中に c を打つと欄が開いて字が入らない。選択の
 /// 最後の行の次の行頭まで選んだときに、1 行多い範囲の欄が開く。折り返した高い行で欄を開くと、欄が画面の外に開いて、何も
 /// 起きなかったように見える。「＋」で開いた欄に焦点が入らず、打っても字が入らない。別の欄が主のときに「＋」を押すと、
-/// 開いた欄がすぐ閉じ、焦点が前の欄へ戻る。
+/// 開いた欄がすぐ閉じ、焦点が前の欄へ戻る・前の欄に打った字が欄ごと消える。
 extension EditorDiffTests {
   /// キャレットの行に 1 行の欄が、選択があればその行の範囲の欄が開く（選択が行頭で終わっていれば、その行は含めない）。
   func testCOpensADraftOnTheCaretLineOrTheSelectedLines() throws {
@@ -132,12 +132,27 @@ extension EditorDiffTests {
       top + surface.rows.heights[block], Double(first + visible) * lineHeight + 0.5, "欄の全部が見える")
   }
 
-  /// 空の欄の入力欄が主のまま、別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、空の欄は閉じる。
-  func testPressingTheLeadingMarkWhileAnEmptyDraftIsPrimaryMovesToTheNewDraft() throws {
+  /// 欄の入力欄が主のまま、別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、空なら
+  /// 閉じる。
+  func testPressingTheLeadingMarkWhileADraftIsPrimaryMovesToTheNewDraft() throws {
+    try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(width: 900, presents: .inline)
+  }
+
+  /// 並列でも、欄の入力欄が主のまま別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、
+  /// 空なら閉じる。
+  func testPressingTheLeadingMarkInASideBySideDiffWhileADraftIsPrimaryMovesToTheNewDraft() throws {
+    try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(
+      width: Self.sideWidth, presents: .side)
+  }
+
+  private func assertPressingTheLeadingMarkMovesFromThePrimaryDraft(
+    width: CGFloat, presents mode: EditorDiff.Mode
+  ) throws {
     let (diff, tab) = try commentedTab(Remote())
     let window = try XCTUnwrap(tab.group.view.editor.window)
-    window.setContentSize(NSSize(width: 900, height: 800))
+    window.setContentSize(NSSize(width: width, height: 800))
     window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
     let surface = try engine(diff.newSurface)
     let layer = try XCTUnwrap(diff.comments)
     surface.flush()
@@ -148,10 +163,16 @@ extension EditorDiffTests {
       surface.finishLeadingMarkDrag()
     }
     try press(1)
-    XCTAssertEqual(layer.draft(at: .at(.new, 1))?.isFieldPrimary, true, "前提: 空の欄の入力欄が主")
+    let written = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
+    surface.replaceText(of: written.field, with: "残る")
+    XCTAssertTrue(written.isFieldPrimary, "前提: 字のある欄の入力欄が主")
     try press(3)
     XCTAssertEqual(layer.draft(at: .at(.new, 3))?.isFieldPrimary, true, "開いた欄の入力欄が主")
-    XCTAssertNil(layer.draft(at: .at(.new, 1)), "空の欄は閉じる")
+    XCTAssertIdentical(layer.draft(at: .at(.new, 1)), written, "字のある欄は残る")
+    XCTAssertFalse(written.isFieldPrimary, "字のある欄の入力欄は主でなくなる")
+    try press(0)
+    XCTAssertEqual(layer.draft(at: .at(.new, 0))?.isFieldPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertNil(layer.draft(at: .at(.new, 3)), "空の欄は閉じる")
   }
 
   /// 欄で打っている間は、c を扱わない（字として欄に入る）。
