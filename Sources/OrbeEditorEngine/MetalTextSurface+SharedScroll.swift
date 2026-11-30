@@ -52,8 +52,7 @@ extension MetalTextSurface {
       other.partner = nil
       leadsScroll = false
       other.leadsScroll = false
-      other.transaction?.leftPartner = true
-      other.settleGaps()
+      other.partnerDidClose()
     }
   }
 }
