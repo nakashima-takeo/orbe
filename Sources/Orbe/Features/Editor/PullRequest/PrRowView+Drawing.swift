@@ -24,7 +24,6 @@ extension PrRowView {
     var x = drawGuides(folder.depth, pr, in: context)
     let chevron = Theme.Layout.editorPrGuide
     drawChevron(at: x, size: chevron, open: folder.isOpen, colors.muted, in: context)
-    x += chevron
     x = drawCheck(folder.check, pr, in: context)
     let right = groundRect.maxX - 8
     if let prefix = folder.prefix {
