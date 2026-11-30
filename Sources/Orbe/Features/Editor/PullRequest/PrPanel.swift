@@ -25,8 +25,8 @@ final class PrPanel {
   private(set) var tab = Tab.files
   /// 概要の「説明を表示」が開いている。
   var isDescriptionOpen = false
-  /// 概要の説明を段の列にしたもの。
-  let pullRequestDescription = PrDescription()
+  /// 概要の説明を段の列にしたもの（PR が替わると作り直す）。
+  private(set) var pullRequestDescription = PrDescription()
   private(set) var filter = PrFilter()
   /// フォルダの開閉——絞り込んでいない間の畳んだフォルダと、絞り込みの間だけの畳んだフォルダ（条件が変わると空になる）。
   private(set) var closedFolders: Set<String> = []
@@ -191,6 +191,7 @@ final class PrPanel {
     filterClosedFolders = []
     selection = nil
     isDescriptionOpen = false
+    pullRequestDescription = PrDescription()
     return true
   }
 

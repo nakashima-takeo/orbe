@@ -78,6 +78,8 @@ private struct PrOverviewPage: View {
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
 
+  private var description: PrDescription { panel.pullRequestDescription }
+
   var body: some View {
     ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 0) {
@@ -95,10 +97,10 @@ private struct PrOverviewPage: View {
           .padding(.top, 8)
         PrOverviewBranches(panel: panel, content: content)
           .padding(.top, 10)
-        if panel.isDescriptionOpen, !content.body.isEmpty {
-          PrMarkdownView(blocks: panel.pullRequestDescription.blocks(of: content.body) ?? [])
+        if panel.isDescriptionOpen, !description.isEmpty(content.body) {
+          PrMarkdownView(blocks: description.blocks ?? [])
             .padding(.top, 12)
-            .task(id: content.body) { await panel.pullRequestDescription.convert(content.body) }
+            .task(id: content.body) { await description.convert(content.body) }
         }
       }
       .padding(.top, Theme.Layout.editorPrOverviewTop)
@@ -235,7 +237,7 @@ private struct PrOverviewBranches: View {
   }
 
   @ViewBuilder private var descriptionToggle: some View {
-    if !content.body.isEmpty {
+    if !panel.pullRequestDescription.isEmpty(content.body) {
       EditorBarSeparator()
       EditorTextButton(
         title: l10n.string(

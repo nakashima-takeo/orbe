@@ -31,7 +31,13 @@ extension DesignFlowSnapshotTests {
     }
     try flow(
       "editor_pr", size: NSSize(width: 1100, height: 640), render: { current.view },
-      until: { current.isReady && (current.pane.diff == nil || current.isDiffReady) },
+      until: {
+        current.isReady && (current.pane.diff == nil || current.isDiffReady)
+          && (!current.panel.isDescriptionOpen
+            || current.panel.state?.content.map {
+              $0.body.isEmpty || current.panel.pullRequestDescription.isConverted($0.body)
+            } ?? true)
+      },
       appearances: [true, false],
       steps: prPanelSteps(scene) + prOverviewSteps(scene) + prAnswerSteps(switchTo))
   }
@@ -109,16 +115,7 @@ extension DesignFlowSnapshotTests {
           panel.click(.overview)
         }
       ),
-      (
-        "description",
-        {
-          panel.isDescriptionOpen = true
-          // 説明の段の列は裏で変換するので、撮る前に変換し終えるのを待つ。
-          let body = panel.state?.content?.body ?? ""
-          Task { await panel.pullRequestDescription.convert(body) }
-          pumpMain(until: { panel.pullRequestDescription.blocks(of: body) != nil }, "説明の段の列")
-        }
-      ),
+      ("description", { panel.isDescriptionOpen = true }),
       ("focus", { pane.toggleSidebar() }),
     ]
   }
