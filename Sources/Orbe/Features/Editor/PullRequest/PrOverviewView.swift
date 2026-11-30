@@ -193,41 +193,65 @@ struct PrLineCounts: View {
 }
 
 /// ブランチの行（`.ovb`。間 8・mono 11.5・muted）: 先頭のブランチの札 → ベースのブランチの札・手元とのずれ（数え終わって
-/// いれば）・区切り・「説明を表示」（説明が空なら出さない）。ブランチの名前は、幅に収まらなければ中ほどを省く。
+/// いれば）・区切り・「説明を表示」（説明が空なら出さない）。ずれの文は省かない。幅に収まらなければ、先にブランチの名前の
+/// 中ほどを省き、名前を読める最小の幅（`TruncatingSlot` と同じく先頭 1 文字＋…）まで縮めても入らなければ、ずれを次の行へ
+/// 送る（次の行のずれの文は折り返す）。
 private struct PrOverviewBranches: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: 8) {
-      PrBranchChip(name: content.headRefName, glyph: EditorGlyphs.prBranch)
-      EditorGlyphView(
-        glyph: EditorGlyphs.arrowRight, size: Theme.Layout.editorPrOverviewGlyph,
-        color: Color.theme.textMuted)
-      PrBranchChip(name: content.baseRefName, glyph: nil)
-      if let drift = panel.pullRequest.drift {
-        PrDriftNote(drift: drift).padding(.leading, 6)
+    let drift = panel.pullRequest.drift
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        branches(shrinkable: true)
+        if let drift { PrDriftNote(drift: drift).fixedSize().padding(.leading, 6) }
+        descriptionToggle
       }
-      if !content.body.isEmpty {
-        EditorBarSeparator()
-        EditorTextButton(
-          title: l10n.string(
-            panel.isDescriptionOpen ? .editorPrHideDescription : .editorPrShowDescription),
-          trailingGlyph: EditorGlyphs.chevronDown
-        ) { panel.isDescriptionOpen.toggle() }
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 8) {
+          branches(shrinkable: false)
+          descriptionToggle
+        }
+        if let drift {
+          PrDriftNote(drift: drift).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
       }
     }
     .font(Font.theme.editorPrOverviewMeta)
     .foregroundStyle(Color.theme.textMuted)
     .lineLimit(1)
   }
+
+  /// 先頭のブランチの札 → ベースのブランチの札。`shrinkable` なら、札の理想の幅を名前を読める最小の幅にする（1 行に入るかを
+  /// 名前を縮めた幅で決める）。
+  @ViewBuilder private func branches(shrinkable: Bool) -> some View {
+    PrBranchChip(name: content.headRefName, glyph: EditorGlyphs.prBranch, shrinkable: shrinkable)
+    EditorGlyphView(
+      glyph: EditorGlyphs.arrowRight, size: Theme.Layout.editorPrOverviewGlyph,
+      color: Color.theme.textMuted)
+    PrBranchChip(name: content.baseRefName, glyph: nil, shrinkable: shrinkable)
+  }
+
+  @ViewBuilder private var descriptionToggle: some View {
+    if !content.body.isEmpty {
+      EditorBarSeparator()
+      EditorTextButton(
+        title: l10n.string(
+          panel.isDescriptionOpen ? .editorPrHideDescription : .editorPrShowDescription),
+        trailingGlyph: EditorGlyphs.chevronDown
+      ) { panel.isDescriptionOpen.toggle() }
+    }
+  }
 }
 
-/// ブランチの札（`.bch`。高さ 22・左右 8・角丸 6・地 ink .07・字 primary・印 12 muted と間 5）。
+/// ブランチの札（`.bch`。高さ 22・左右 8・角丸 6・地 ink .07・字 primary・印 12 muted と間 5）。名前は、幅に収まらなければ
+/// 中ほどを省く。`shrinkable` なら、名前の理想の幅は、名前を読める最小の幅（先頭 1 文字＋…）。
 private struct PrBranchChip: View {
   let name: String
   let glyph: EditorGlyphs.Glyph?
+  let shrinkable: Bool
   @Environment(\.colorScheme) private var scheme
 
   private static let groundAlpha = 0.07
@@ -241,6 +265,7 @@ private struct PrBranchChip: View {
       Text(name)
         .foregroundStyle(Color.theme.textPrimary)
         .truncationMode(.middle)
+        .frame(idealWidth: shrinkable ? readableWidth : nil)
     }
     .padding(.horizontal, Theme.Layout.editorPrBranchChipPadX)
     .frame(height: Theme.Layout.editorPrBranchChip)
@@ -248,25 +273,35 @@ private struct PrBranchChip: View {
       RoundedRectangle(cornerRadius: Theme.Layout.editorPrBranchChipRadius)
         .fill(EditorInk(scheme).fill(Self.groundAlpha))
     )
-    .layoutPriority(1)
+  }
+
+  private var readableWidth: CGFloat {
+    ceil(
+      (String(name.prefix(1)) + "…" as NSString).size(withAttributes: [
+        .font: Theme.Typography.editorPrOverviewMeta
+      ]).width)
   }
 }
 
 /// 手元とのずれ（`.okt`。間 5）: 一致は success の字とレ点（12・線 2）、未 push・未取得・数えない違いは注意の色と警告の印。
-/// 先行と遅れの両方があれば、2 つの文を「・」でつなぐ。
+/// 先行と遅れの両方があれば、2 つの文を「・」でつなぐ。文を折り返すとき、印は 1 行目に揃える。
 private struct PrDriftNote: View {
   let drift: BranchPullRequest.Drift
   @Environment(\.localization) private var l10n
 
+  private static let lineHeight = NSLayoutManager().defaultLineHeight(
+    for: Theme.Typography.editorPrOverviewMeta)
+
   var body: some View {
     let inSync = drift == .inSync
     let color = inSync ? Color.theme.success : Color(nsColor: Theme.Color.editorCaution)
-    HStack(spacing: 5) {
+    HStack(alignment: .top, spacing: 5) {
       EditorGlyphView(
         glyph: inSync ? EditorGlyphs.checkedOut : EditorGlyphs.warning,
-        size: Theme.Layout.editorPrOverviewGlyph, color: color)
+        size: Theme.Layout.editorPrOverviewGlyph, color: color
+      )
+      .frame(height: Self.lineHeight)
       Text(PrPanelText.drift(drift, l10n))
-        .truncationMode(.tail)
     }
     .foregroundStyle(color)
   }
