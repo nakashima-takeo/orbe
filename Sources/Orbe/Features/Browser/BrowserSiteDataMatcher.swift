@@ -6,22 +6,12 @@ import Foundation
 enum BrowserSiteDataMatcher {
   /// HTTP(S) URL からサイトデータ消去用の正規化ホスト（ポート無し・小文字・IPv6 角括弧なし）を抽出する。
   static func targetHost(for url: URL?) -> String? {
-    guard let url, BrowserURLInput.isValidHTTPNavigationURL(url), let host = url.host else {
-      return nil
-    }
-    let normalized = normalizeDomain(host)
-    return normalized.isEmpty ? nil : normalized
+    BrowserURLInput.normalizedHost(for: url)
   }
 
   /// ドメイン／ホスト表記を小文字・IPv6 角括弧除去・先頭および末尾ドット除去へ正規化する。
   static func normalizeDomain(_ raw: String) -> String {
-    var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if value.hasPrefix("["), value.hasSuffix("]"), value.count >= 2 {
-      value = String(value.dropFirst().dropLast())
-    }
-    while value.hasPrefix(".") { value.removeFirst() }
-    while value.hasSuffix(".") { value.removeLast() }
-    return value
+    BrowserURLInput.normalizeDomain(raw)
   }
 
   /// `WKWebsiteDataRecord.displayName` が対象ホストと一致するか（完全一致または親・子ドメイン境界一致）。

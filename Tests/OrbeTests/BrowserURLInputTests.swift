@@ -30,6 +30,9 @@ final class BrowserURLInputTests: OrbeTestCase {
     let rejected = [
       "http:///only-path",
       "https://",
+      "https://./",
+      "https://../",
+      "https://a..b.com/",
       "about:blank",
       "file:///etc/passwd",
       "javascript:alert(1)",

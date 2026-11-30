@@ -115,10 +115,56 @@ extension L10n {
     .browserMoreSiteSection: ("このサイトの設定", "Site Settings"),
     .browserMoreClearSiteData: ("このサイトのデータを消去", "Clear Site Data"),
     .browserMoreClearSiteDataNote: ("Cookie・ストレージのみ", "Cookies and storage only"),
+    .browserMoreAlwaysExternal: ("常に外部ブラウザで開く", "Always Open in External Browser"),
+    .browserMoreAlwaysExternalOnNamed: (
+      "次回から %@ へ自動転送", "Auto-open in %@ next time"
+    ),
+    .browserMoreAlwaysExternalOnGeneric: (
+      "次回から外部ブラウザへ自動転送", "Auto-open in external browser next time"
+    ),
+    .browserMoreAlwaysExternalOff: ("Orbe 内で開く（既定）", "Open in Orbe (default)"),
     .browserMoreOpenInNamedBrowser: ("%@ で開く", "Open in %@"),
     .browserMoreOpenInExternalBrowser: ("外部ブラウザで開く", "Open in External Browser"),
     .browserMoreDownloads: ("ダウンロード", "Downloads"),
     .browserMoreSettings: ("設定…", "Settings…"),
+    .browserHandoffBadge: ("外部ブラウザへ転送 · %@", "External Handoff · %@"),
+    .browserHandoffTitleOpenedNamed: ("%@ で開きました", "Opened in %@"),
+    .browserHandoffTitleOpenedGeneric: ("外部ブラウザで開きました", "Opened in External Browser"),
+    .browserHandoffTitleWaitingNamed: (
+      "このサイトは %@ で開く設定です", "This site is set to open in %@"
+    ),
+    .browserHandoffTitleWaitingGeneric: (
+      "このサイトは外部ブラウザで開く設定です",
+      "This site is set to open in an external browser"
+    ),
+    .browserHandoffTitleDisabled: (
+      "このドメインの自動転送をオフにしました",
+      "Automatic handoff turned off for this domain"
+    ),
+    .browserHandoffDescOpenedOn: (
+      "このドメインは常に外部ブラウザで開く設定になっています。",
+      "This domain is set to always open in your external browser."
+    ),
+    .browserHandoffDescOpenedOff: (
+      "このドメインの自動転送をオフにしました。",
+      "Automatic handoff is now off for this domain."
+    ),
+    .browserHandoffDescWaitingNamed: (
+      "自動では開かずに待機しています。%@ で開くか、今回だけ Orbe 内で開けます。",
+      "Waiting without opening automatically. Open in %@, or open in Orbe this time."
+    ),
+    .browserHandoffDescWaitingGeneric: (
+      "自動では開かずに待機しています。外部ブラウザで開くか、今回だけ Orbe 内で開けます。",
+      "Waiting without opening automatically. Open in your external browser, or open in Orbe this time."
+    ),
+    .browserHandoffDescDisabled: (
+      "次回から Orbe 内で開きます。下のボタンから今すぐこのページを開けます。",
+      "Future visits will open in Orbe. Use the button below to open this page now."
+    ),
+    .browserHandoffRuleSubtitle: ("ドメイン単位の自動転送ルール", "Domain auto-handoff rule"),
+    .browserHandoffOpenInAppOnce: ("今回だけ Orbe 内で開く", "Open in Orbe This Time"),
+    .browserHandoffOpenInApp: ("Orbe 内で開く", "Open in Orbe"),
+    .browserHandoffReturnToPage: ("元のページに戻る", "Return to Previous Page"),
     .browserFindPlaceholder: ("ページ内を検索…", "Find in page…"),
     .browserFindNoMatch: ("一致なし", "No matches"),
     .browserFindPreviousTooltip: ("前の一致 (⇧⏎)", "Previous match (⇧⏎)"),
@@ -169,6 +215,16 @@ extension L10n {
     ),
     .browserToastOpenedExternalNamed: ("%@ で開きました", "Opened in %@"),
     .browserToastOpenedExternal: ("外部ブラウザで開きました", "Opened in external browser"),
+    .browserToastAlwaysExternalEnabledNamed: (
+      "%@ は次回から %@ で開きます", "%@ will open in %@ next time"
+    ),
+    .browserToastAlwaysExternalEnabledGeneric: (
+      "%@ は次回から外部ブラウザで開きます",
+      "%@ will open in your external browser next time"
+    ),
+    .browserToastAlwaysExternalDisabled: (
+      "%@ の自動転送をオフにしました", "Turned off automatic handoff for %@"
+    ),
     .browserToastInspectorGuide: (
       "Safari の「開発」メニューから接続できます", "Connect from Safari's Develop menu"
     ),

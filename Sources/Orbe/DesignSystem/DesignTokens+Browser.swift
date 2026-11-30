@@ -72,6 +72,14 @@ extension Theme.Color {
     light: (0xa07f0c, 1), dark: (0xe2cd6d, 1))
   static let browserDialogScrim = browserDynAB(
     light: (0x3a3151, 0.22), dark: (0x0a080e, 0.48))
+  static let browserHandoffCardBg = browserDynAB(
+    light: (0xffffff, 1), dark: (0x1e1a26, 1))
+  static let browserHandoffCardBorder = browserDynAB(
+    light: (0x6e5aaa, 0.22), dark: (0xc7b9eb, 0.15))
+  static let browserHandoffBadgeBg = browserDynAB(
+    light: (0xa07f0c, 0.14), dark: (0xe2cd6d, 0.15))
+  static let browserHandoffRuleFill = browserDynAB(
+    light: (0x3a3151, 0.045), dark: (0xffffff, 0.045))
 
   /// 右シート左落ち影仕様をフォーカス状態と外観から解決する。
   static func browserShadow(focused: Bool, dark: Bool) -> Theme.BrowserShadowSpec {
@@ -160,6 +168,9 @@ extension Theme.Typography {
   static let browserZoomValue = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
   /// JS ダイアログ見出し。
   static let browserDialogTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
+  /// 外部転送案内カード見出し・バッジ。
+  static let browserHandoffTitle = NSFont.systemFont(ofSize: 16, weight: .semibold)
+  static let browserHandoffBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
 }
 
 extension Theme.Layout {
@@ -250,7 +261,7 @@ extension Theme.Layout {
   static let browserDialogMaxWidth: CGFloat = 420
   static let browserDialogRadius: CGFloat = 14
 
-  /// 新しいタブ画面幾何。
+  /// 新しいタブ画面・外部転送案内カード幾何。
   static let browserNewTabMaxWidth: CGFloat = 520
   static let browserNewTabInputHeight: CGFloat = 42
   static let browserNewTabInputRadius: CGFloat = 11
@@ -258,6 +269,11 @@ extension Theme.Layout {
   static let browserNewTabTileWidth: CGFloat = 72
   static let browserNewTabTileHeight: CGFloat = 64
   static let browserNewTabTileChip: CGFloat = 24
+  static let browserHandoffCardMaxWidth: CGFloat = 460
+  static let browserHandoffCardRadius: CGFloat = 16
+  static let browserHandoffRuleRadius: CGFloat = 10
+  static let browserHandoffButtonHeight: CGFloat = 32
+  static let browserHandoffNarrowThreshold: CGFloat = 420
 }
 
 extension Theme.Opacity {
@@ -307,6 +323,10 @@ extension ThemeColors {
   var browserConsoleRowWarnBg: Color { Color(nsColor: Theme.Color.browserConsoleRowWarnBg) }
   var browserConsoleWarn: Color { Color(nsColor: Theme.Color.browserConsoleWarn) }
   var browserDialogScrim: Color { Color(nsColor: Theme.Color.browserDialogScrim) }
+  var browserHandoffCardBg: Color { Color(nsColor: Theme.Color.browserHandoffCardBg) }
+  var browserHandoffCardBorder: Color { Color(nsColor: Theme.Color.browserHandoffCardBorder) }
+  var browserHandoffBadgeBg: Color { Color(nsColor: Theme.Color.browserHandoffBadgeBg) }
+  var browserHandoffRuleFill: Color { Color(nsColor: Theme.Color.browserHandoffRuleFill) }
 }
 
 extension ThemeFonts {
@@ -332,4 +352,6 @@ extension ThemeFonts {
   var browserConsoleTab: Font { Font(Theme.Typography.browserConsoleTab as CTFont) }
   var browserZoomValue: Font { Font(Theme.Typography.browserZoomValue as CTFont) }
   var browserDialogTitle: Font { Font(Theme.Typography.browserDialogTitle as CTFont) }
+  var browserHandoffTitle: Font { Font(Theme.Typography.browserHandoffTitle as CTFont) }
+  var browserHandoffBadge: Font { Font(Theme.Typography.browserHandoffBadge as CTFont) }
 }

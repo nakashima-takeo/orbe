@@ -21,6 +21,8 @@ final class BrowserSession {
   var storeRemovalRetryDelays: [TimeInterval] = defaultStoreRemovalRetryDelays
 
   var runtimes: [UUID: BrowserTabRuntime] = [:]
+  let handoffStateStore = BrowserHandoffStateStore()
+  var bypassedHandoffHostsByTab: [UUID: Set<String>] = [:]
   private(set) var isStarted = false
   private(set) var isBrowserOpen = false
 
@@ -196,6 +198,7 @@ final class BrowserSession {
     let previous = visibleTabId
     let next = isBrowserOpen ? store.activeTab?.id : nil
     if previous != next {
+      clearTransientHandoffOnLeave(previous)
       if touchingLeavingTab, let previous {
         _ = store.touchTabActive(previous, now: current)
       }
@@ -211,13 +214,23 @@ final class BrowserSession {
   /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
   func syncActiveDisplay() {
     let activeTab = store.activeTab
+    if let tab = activeTab {
+      reconcilePendingBackgroundHandoff(for: tab)
+      if handoffStates[tab.id] != nil {
+        onActiveDisplayChange?(runtimes[tab.id])
+        return
+      }
+    }
     var target = activeTab.flatMap { runtimes[$0.id] }
-    if target == nil, isBrowserOpen,
-      let tab = activeTab, let url = tab.url,
-      let runtime = materializeRuntime(for: tab)
-    {
-      runtime.load(url, notify: false)
-      target = runtime
+    if target == nil, isBrowserOpen, let tab = activeTab, let url = tab.url {
+      if makePassiveHandoffIfNeeded(for: tab, url: url) {
+        onActiveDisplayChange?(nil)
+        return
+      }
+      if let runtime = materializeRuntime(for: tab) {
+        runtime.load(url, notify: false)
+        target = runtime
+      }
     }
     onActiveDisplayChange?(target)
   }
@@ -238,12 +251,12 @@ final class BrowserSession {
       self.onActiveRuntimeStateChange?(runtime)
     }
     runtime.onCommittedNavigation = { [weak self] url, title in
-      guard let self else { return }
+      guard let self, self.handoffStates[tab.id] == nil else { return }
       _ = self.store.updateTabNavigation(tab.id, url: url, title: title, now: self.now())
       self.cleaner.recount()
     }
     runtime.onTitleChange = { [weak self] title in
-      guard let self else { return }
+      guard let self, self.handoffStates[tab.id] == nil else { return }
       _ = self.store.updateTabTitle(tab.id, title: title)
     }
     runtime.onNavigationFinish = { [weak self] in
@@ -258,6 +271,7 @@ final class BrowserSession {
   /// 指定タブのランタイムを辞書から切り離して `body`（表示同期等）を実行し、
   /// 完了後に必ず `invalidate()` する（2 段階解放の順序と実行を構造上保証する）。
   func withDetachedRuntimes(_ tabIds: [UUID], _ body: () -> Void) {
+    clearHandoffAndBypass(for: tabIds)
     let detached = tabIds.compactMap { runtimes.removeValue(forKey: $0) }
     defer {
       for runtime in detached {

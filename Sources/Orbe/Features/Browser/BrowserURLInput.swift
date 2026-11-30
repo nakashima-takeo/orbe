@@ -17,17 +17,9 @@ struct BrowserDisplayURL: Equatable {
 
 /// URL 欄の表示分解と入力正規化（純粋関数）。
 enum BrowserURLInput {
-  /// HTTP(S) スキームかつ非空ホストを持つナビゲーション可能な URL かを判定する。
+  /// HTTP(S) スキームかつ有効なホスト・ポートを持つナビゲーション可能な URL かを判定する。
   static func isValidHTTPNavigationURL(_ url: URL?) -> Bool {
-    guard let url,
-      let scheme = url.scheme?.lowercased(),
-      scheme == "http" || scheme == "https",
-      let host = url.host, !host.isEmpty
-    else { return false }
-    if let port = url.port, !(1...65535).contains(port) {
-      return false
-    }
-    return true
+    normalizedHost(for: url) != nil
   }
 
   /// URL をホスト部とパス部へ分解する。`about:blank` 等の空ページは `nil`。
@@ -227,7 +219,8 @@ enum BrowserURLInput {
       let scheme = components.scheme?.lowercased(),
       scheme == "http" || scheme == "https",
       let host = components.host, !host.isEmpty,
-      let url = components.url
+      let url = components.url,
+      isValidHTTPNavigationURL(url)
     else { return nil }
     if let port = components.port, !(1...65535).contains(port) {
       return nil

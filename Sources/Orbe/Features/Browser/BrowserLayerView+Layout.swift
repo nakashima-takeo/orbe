@@ -53,7 +53,7 @@ extension BrowserLayerView {
     sidebarContainer.clipsToBounds = false
     sidebarContainer.layer?.masksToBounds = false
     for host in [
-      barHost, findBarHost, consoleDrawerHost, newTabHost, sidebarHost, popoverHost,
+      barHost, findBarHost, consoleDrawerHost, newTabHost, handoffHost, sidebarHost, popoverHost,
       jsDialogHost, toastHost, snapBadgeHost,
     ] as [NSView] {
       host.wantsLayer = true
@@ -64,6 +64,7 @@ extension BrowserLayerView {
     barHost.layer?.masksToBounds = true
     findBarHost.isHidden = true
     consoleDrawerHost.isHidden = true
+    handoffHost.isHidden = true
     popoverHost.isHidden = true
     jsDialogHost.isHidden = true
     resizeHandle.autoresizingMask = []
@@ -93,6 +94,7 @@ extension BrowserLayerView {
     contentStage.addSubview(consoleDrawerHost)
 
     contentView.addSubview(newTabHost)
+    contentView.addSubview(handoffHost)
 
     sidebarContainer.addSubview(sidebarGround)
     sidebarContainer.addSubview(sidebarHost)
@@ -143,6 +145,7 @@ extension BrowserLayerView {
     contentView.frame = viewportLayout.webFrame
     webView?.frame = contentView.bounds
     newTabHost.frame = contentView.bounds
+    handoffHost.frame = contentView.bounds
     snapshotOverlay?.frame = contentView.bounds
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     consoleDrawerHost.frame = viewportLayout.consoleFrame
@@ -262,7 +265,10 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    newTabHost.isHidden = hasNavigated
+    let showingCard = isShowingHandoffCard
+    handoffHost.isHidden = !showingCard
+    newTabHost.isHidden = showingCard || hasNavigated
+    webView?.isHidden = showingCard
     findBarHost.isHidden = !findController.isOpen
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     popoverHost.isHidden = !isPopoverOpen

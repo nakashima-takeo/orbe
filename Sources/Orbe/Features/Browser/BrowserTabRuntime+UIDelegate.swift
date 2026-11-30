@@ -8,14 +8,15 @@ extension BrowserTabRuntime: WKUIDelegate {
   ) -> WKWebView? {
     guard !isInvalidated,
       navigationAction.targetFrame == nil,
-      BrowserURLInput.isValidHTTPNavigationURL(navigationAction.request.url),
+      let url = navigationAction.request.url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
       navigationAction.sourceFrame.isMainFrame
         || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
     else { return nil }
-    let url = navigationAction.request.url
-    if let url {
-      lastRequestedURL = url
+    if shouldInterceptMainFrameNavigation?(url) == true {
+      return nil
     }
+    lastRequestedURL = url
     let initialItem = webView.backForwardList.currentItem
     let allowsSameDocument = allowsSameDocumentLoadCompletion(to: url, in: webView)
     let navigation = webView.load(navigationAction.request)

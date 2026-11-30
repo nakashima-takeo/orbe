@@ -22,6 +22,7 @@ extension DesignFlowSnapshotTests {
     try captureConsoleDrawerShots(window: window, stage: stage, browser: browser, idx: &idx)
     try captureDownloadsShot(window: window, stage: stage, browser: browser, idx: &idx)
     try captureJSDialogShots(window: window, stage: stage, browser: browser, idx: &idx)
+    try captureHandoffCardShots(window: window, stage: stage, browser: browser, idx: &idx)
   }
 
   /// 1. URL 欄編集中・全幅展開（右シート狭幅 Dark）。
@@ -58,6 +59,8 @@ extension DesignFlowSnapshotTests {
         stage: stage, browser: browser, captureWeb: true, idx: &idx,
         label: "more_menu_\(suffix)")
     }
+    try captureMoreMenuAlwaysExternalOnShots(
+      window: window, stage: stage, browser: browser, idx: &idx)
     browser.closePopover()
     browser.resetZoom()
     window.appearance = NSAppearance(named: .darkAqua)

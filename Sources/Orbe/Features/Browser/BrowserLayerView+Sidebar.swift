@@ -89,8 +89,9 @@ extension BrowserLayerView {
 
     newTabActions.canFocusInput = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && !self.hasNavigated && !self.hasActiveJSDialog
-        && !self.isPopoverOpen && !self.isSidebarOverlay && !self.isEditingURL
+      return self.mode.isOpen && !self.isShowingHandoffCard && !self.hasNavigated
+        && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
+        && !self.isEditingURL
     }
     newTabActions.onTapInputBox = { [weak self] in self?.handleNewTabInputBoxTap() }
     newTabActions.onCommitURL = { [weak self] text in self?.commitNewTabURL(text) ?? false }

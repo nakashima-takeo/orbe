@@ -5,6 +5,7 @@ extension BrowserDatabase {
   private static let allTables = [
     "profiles", "spaces", "tabs", "space_active_tabs",
     "closed_tabs", "browser_meta", "pending_store_removals", "site_zooms",
+    "external_handoff_hosts",
   ]
 
   /// 完全空 DB なら初回シードを 1 トランザクションで投入し、既存行があれば `foreign_key_check` と構造検査を通して読む。
@@ -65,6 +66,7 @@ extension BrowserDatabase {
     let (activeSpaceSelection, sheetRatioBps) = try readMeta(spaceById: spaceById)
     let pendingStoreRemovals = try readPendingStoreRemovals(excluding: profileIds)
     let siteZooms = try readSiteZooms(validProfileIds: profileIds)
+    let externalHandoffHosts = try readExternalHandoffHosts()
     return BrowserMemory(
       profiles: profiles,
       spaces: spaces,
@@ -74,7 +76,8 @@ extension BrowserDatabase {
       activeSpaceSelection: activeSpaceSelection,
       sheetRatioBps: sheetRatioBps,
       pendingStoreRemovals: pendingStoreRemovals,
-      siteZooms: siteZooms)
+      siteZooms: siteZooms,
+      externalHandoffHosts: externalHandoffHosts)
   }
 
   /// SQLite の `TEXT` 比較は `BINARY` であり全書き込みが大文字 `UUID.uuidString` を使うため、
@@ -315,6 +318,24 @@ extension BrowserDatabase {
     for (key, percent) in rows {
       guard result.updateValue(percent, forKey: key) == nil else {
         throw Self.corrupt("duplicate site_zooms key")
+      }
+    }
+    return result
+  }
+
+  private func readExternalHandoffHosts() throws -> Set<String> {
+    var result: Set<String> = []
+    let rows = try db.select("SELECT host FROM external_handoff_hosts", []) { s -> String in
+      guard let host = s.text(at: 0), !host.isEmpty,
+        BrowserURLInput.normalizeDomain(host) == host
+      else {
+        throw Self.corrupt("invalid external_handoff_hosts row")
+      }
+      return host
+    }
+    for host in rows {
+      guard result.insert(host).inserted else {
+        throw Self.corrupt("duplicate external_handoff_hosts host")
       }
     }
     return result

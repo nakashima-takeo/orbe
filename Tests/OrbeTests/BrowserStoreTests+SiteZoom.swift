@@ -107,9 +107,9 @@ extension BrowserStoreTests {
     XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "localhost:3000"), 100)
   }
 
-  /// 版 1 スキーマ（`site_zooms` 不在・`user_version = 1`）の実 DB を開いたとき、
-  /// 退避せず既存全データを無損失で維持したまま版 2 へ移行し、`site_zooms` の読み書きができる。
-  func testVersion1DatabaseMigratesLosslesslyToVersion2() throws {
+  /// 版 1 スキーマ（`site_zooms`・`external_handoff_hosts` 不在・`user_version = 1`）の実 DB を開いたとき、
+  /// 退避せず既存全データを無損失で維持したまま現行版へ移行し、`site_zooms` と `external_handoff_hosts` の読み書きができる。
+  func testVersion1DatabaseMigratesLosslesslyToCurrentVersion() throws {
     let t0 = Self.baseTime
     let seed = Version1Seed(
       profileId: UUID(), spaceId: UUID(), tabId: UUID(), pendingId: UUID(),
@@ -128,18 +128,22 @@ extension BrowserStoreTests {
       XCTAssertEqual(migrated.closedTabs.map(\.url), [seed.closedURL])
       XCTAssertEqual(migrated.pendingStoreRemovals.map(\.storeId), [seed.pendingId])
       XCTAssertEqual(migrated.sheetRatioBps, 6000)
+      XCTAssertTrue(migrated.externalHandoffHosts.isEmpty)
       XCTAssertTrue(
         migrated.setSiteZoom(
           profileId: seed.profileId, host: "docs.orbe.dev", zoomPercent: 125, now: t0
         ).didPersist)
+      XCTAssertTrue(
+        migrated.setExternalHandoffHost("www.netflix.com", enabled: true, now: t0).didPersist)
     }
 
     let version = try rawDatabase().select("PRAGMA user_version", []) { $0.int(at: 0) }.first
-    XCTAssertEqual(version, 2, "マイグレーション後は user_version == 2")
+    XCTAssertEqual(version, Int(BrowserPersistence.version), "マイグレーション後は最新 user_version")
 
     let reopened = openStore(language: .ja, now: t0.addingTimeInterval(60))
     XCTAssertTrue(reopened.available)
     XCTAssertEqual(reopened.siteZoomPercent(profileId: seed.profileId, host: "docs.orbe.dev"), 125)
+    XCTAssertTrue(reopened.isExternalHandoffHost("www.netflix.com"))
   }
 
   /// `site_zooms` の SQLite CHECK 制約（100・範囲外・空ホスト）と、破損行（FK 違反・小文字 UUID・
@@ -222,8 +226,9 @@ extension BrowserStoreTests {
     let folder = try browserFolder()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let db = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
-    let v1Schema = BrowserDatabase.schema.replacingOccurrences(
-      of: BrowserDatabase.siteZoomsTableSQL, with: "")
+    let v1Schema = BrowserDatabase.schema
+      .replacingOccurrences(of: BrowserDatabase.siteZoomsTableSQL, with: "")
+      .replacingOccurrences(of: BrowserDatabase.externalHandoffHostsTableSQL, with: "")
     try db.exec("PRAGMA foreign_keys = ON;")
     try db.exec(v1Schema)
     try db.run(

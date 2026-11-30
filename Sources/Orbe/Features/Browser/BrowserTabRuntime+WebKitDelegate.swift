@@ -21,6 +21,11 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     }
     if isMainOrNew {
       if scheme == "http" || scheme == "https" {
+        if isMainFrame, let url, shouldInterceptMainFrameNavigation?(url) == true {
+          clearUnstartedPendingNavigationIfMatching(url)
+          decisionHandler(.cancel)
+          return
+        }
         decisionHandler(.allow)
       } else if isMainFrame,
         navigationAction.navigationType == .other,

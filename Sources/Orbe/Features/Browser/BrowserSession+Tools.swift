@@ -38,14 +38,31 @@ extension BrowserSession {
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
     }
+    runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      return self.handleWebKitMainFrameNavigation(url, for: runtime)
+    }
   }
 
-  /// 現在アクティブタブの有効な HTTP(S) URL。未遷移・空タブ時は `nil`。
+  /// 現在アクティブタブの有効な HTTP(S) URL。案内カード表示中はカードの転送先 URL を返す。
   var activeHTTPURL: URL? {
+    if let handoff = activeHandoffState {
+      return BrowserURLInput.isValidHTTPNavigationURL(handoff.url) ? handoff.url : nil
+    }
     let candidate =
       activeRuntime?.committedURL ?? activeRuntime?.lastRequestedURL
       ?? store.activeTab?.url
     return BrowserURLInput.isValidHTTPNavigationURL(candidate) ? candidate : nil
+  }
+
+  /// 案内カード非表示かつ有効な HTTP(S) Web ページを表示しているか（倍率・検索・印刷・再読込の単一ガード）。
+  var hasLiveWebPage: Bool {
+    activeHandoffState == nil && activeHTTPURL != nil
+  }
+
+  /// 外部ブラウザ自動転送ルールの対象となるポート無し正規化ホスト。
+  var activeHandoffDomain: String? {
+    BrowserURLInput.normalizedHost(for: activeHTTPURL)
   }
 
   var activeProfileId: UUID? {
@@ -68,7 +85,9 @@ extension BrowserSession {
   /// プロファイル×ホスト別の表示倍率を永続化し、同一プロファイルかつ同一ホストの全ランタイムへ即時反映する。
   @discardableResult
   func setActiveSiteZoom(_ percent: Int) -> Int? {
-    guard let profileId = activeProfileId, let host = activeSiteHostKey else { return nil }
+    guard hasLiveWebPage, let profileId = activeProfileId, let host = activeSiteHostKey else {
+      return nil
+    }
     let result = store.setSiteZoom(
       profileId: profileId, host: host, zoomPercent: percent, now: now())
     guard let applied = result.value else { return nil }
@@ -104,11 +123,15 @@ extension BrowserSession {
     return clean
   }
 
-  /// 現在ページの URL を既定外部ブラウザで開く。
+  /// 現在ページの URL を既定外部ブラウザで開く。案内カード表示中は送出成功時に `openedExternally` を更新する。
   @discardableResult
   func openActivePageExternally() -> URL? {
     guard let url = activeHTTPURL else { return nil }
     guard services.openExternalURL(url) else { return nil }
+    if let tabId = store.activeTab?.id, var state = handoffStates[tabId], !state.openedExternally {
+      state.openedExternally = true
+      handoffStates[tabId] = state
+    }
     return url
   }
 

@@ -3,20 +3,12 @@ import WebKit
 
 /// `BrowserLayerView` のアクティブ `BrowserTabRuntime` マウント・ツールバー投影・遷移委譲・URL インライン編集。
 extension BrowserLayerView {
-  /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・ツールバー・焦点を同期する。
+  /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・外部転送案内カード・ツールバー・焦点を同期する。
   func mountRuntime(_ next: BrowserTabRuntime?) {
     let nextSpaceId = session.store.activeSpace?.id
     let nextTabId = session.store.activeTab?.id
     if mountedRuntime === next && displayedSpaceId == nextSpaceId && displayedTabId == nextTabId {
-      let wasEmpty = !newTabHost.isHidden
-      let isNowNavigated = next?.hasNavigated ?? false
-      newTabHost.isHidden = isNowNavigated
-      syncToolbar(from: next)
-      syncConsoleState()
-      syncActiveJSDialog()
-      if wasEmpty && isNowNavigated && mode.isOpen && focusIsInside && !isEditingURL {
-        focusBrowser()
-      }
+      syncSameDisplayedTab(next)
       return
     }
     let wasFocused = focusIsInside
@@ -28,8 +20,8 @@ extension BrowserLayerView {
     if isEditingURL {
       endURLEditingKeepingFocus()
     }
+    reclaimFocusToSelfIfInside(contentView)
     if mountedRuntime !== next {
-      reclaimFocusToSelfIfInside(contentView)
       mountedRuntime?.webView.removeFromSuperview()
       mountedRuntime = next
     }
@@ -43,32 +35,79 @@ extension BrowserLayerView {
         next.webView.autoresizingMask = [.width, .height]
         contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
       }
-      newTabHost.isHidden = next.hasNavigated
       if !next.hasNavigated {
         newTabModel.inputText = ""
       }
     } else {
-      newTabHost.isHidden = false
       newTabModel.inputText = ""
     }
+    syncContentVisibility(for: next)
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
+    onHandoffContextChange?()
     if mode.isOpen && wasFocused {
       focusBrowser()
+    }
+  }
+
+  private func syncSameDisplayedTab(_ next: BrowserTabRuntime?) {
+    let wasEmpty = !newTabHost.isHidden
+    let wasShowingCard = !handoffHost.isHidden
+    let isNowShowingCard = isShowingHandoffCard
+    let isNowNavigated = next?.hasNavigated ?? false
+    if isNowShowingCard {
+      if findController.isOpen {
+        closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
+      }
+      clearWebSnapshot()
+    }
+    if isNowShowingCard || wasShowingCard || (wasEmpty && isNowNavigated) {
+      reclaimFocusToSelfIfInside(contentView)
+    }
+    syncContentVisibility(for: next)
+    syncToolbar(from: next)
+    syncConsoleState()
+    syncActiveJSDialog()
+    onHandoffContextChange?()
+    if mode.isOpen && focusIsInside && !isEditingURL {
+      if (wasEmpty && isNowNavigated && !isNowShowingCard) || (wasShowingCard != isNowShowingCard) {
+        focusBrowser()
+      }
     }
   }
 
   /// 同一アクティブランタイムの KVO・遷移状態変化をツールバーと表示状態へ投影する（焦点は動かさない）。
   func syncActiveRuntimeState(_ runtime: BrowserTabRuntime) {
     guard mountedRuntime === runtime else { return }
-    newTabHost.isHidden = runtime.hasNavigated
+    syncContentVisibility(for: runtime)
     syncToolbar(from: runtime)
     syncConsoleState()
+    onHandoffContextChange?()
+  }
+
+  func syncContentVisibility(for runtime: BrowserTabRuntime?) {
+    let showingCard = isShowingHandoffCard
+    handoffHost.isHidden = !showingCard
+    if showingCard {
+      newTabHost.isHidden = true
+      runtime?.webView.isHidden = true
+      return
+    }
+    runtime?.webView.isHidden = false
+    newTabHost.isHidden = runtime?.hasNavigated ?? false
   }
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
-    if let runtime {
+    if let handoff = session.activeHandoffState {
+      toolbar.rawURL = handoff.url.absoluteString
+      toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
+      toolbar.canGoBack = handoff.hasUnderlyingPage
+      toolbar.canGoForward = false
+      toolbar.canReloadOrStop = false
+      toolbar.isLoading = false
+      toolbar.estimatedProgress = 0
+    } else if let runtime {
       toolbar.rawURL = runtime.rawURL
       toolbar.displayURL = runtime.displayURL
       toolbar.canGoBack = runtime.canGoBack
@@ -115,12 +154,14 @@ extension BrowserLayerView {
 
   @discardableResult
   func reloadPage() -> Bool {
-    session.reloadPage()
+    guard session.hasLiveWebPage else { return false }
+    return session.reloadPage()
   }
 
   @discardableResult
   func reloadOrStop() -> Bool {
-    session.reloadOrStop()
+    guard session.hasLiveWebPage else { return false }
+    return session.reloadOrStop()
   }
 
   // MARK: - URL インライン編集

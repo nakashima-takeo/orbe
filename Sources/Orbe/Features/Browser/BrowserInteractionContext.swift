@@ -15,14 +15,16 @@ enum BrowserUtilityPopoverKind: Equatable, Sendable {
 }
 
 /// ブラウザ層（Z=2）の最前面対話文脈を表す単一優先度モデル。
-/// 優先順: `.jsDialog` > `.formPopover` > `.utilityPopover` > `.sidebarOverlay` > `.chromeTextInput` > `.page`。
+/// 優先順: `.jsDialog` > `.formPopover` > `.utilityPopover` > `.sidebarOverlay` > `.chromeTextInput`
+/// > `.handoffCard` > `.page`。
 /// 焦点先・`Tab` 循環境界・JS ダイアログ提示可否・キー裁定・`Esc` 解除順をすべてここから網羅導出する。
 enum BrowserInteractionContext: Equatable, Sendable {
   case jsDialog
   case formPopover
-  case utilityPopover(BrowserUtilityPopoverKind)
-  case sidebarOverlay(editingToolbarURL: Bool)
-  case chromeTextInput(BrowserChromeTextInputKind)
+  case utilityPopover(BrowserUtilityPopoverKind, overHandoffCard: Bool = false)
+  case sidebarOverlay(editingToolbarURL: Bool, overHandoffCard: Bool = false)
+  case chromeTextInput(BrowserChromeTextInputKind, overHandoffCard: Bool = false)
+  case handoffCard
   case page
 
   enum FocusTargetKind: Equatable, Sendable {
@@ -66,6 +68,7 @@ enum BrowserInteractionContext: Equatable, Sendable {
     var isEditingFind = false
     var isEditingConsoleEval = false
     var isEditingNewTabURL = false
+    var isShowingHandoffCard = false
   }
 
   static func resolve(_ snapshot: Snapshot) -> BrowserInteractionContext {
@@ -75,18 +78,29 @@ enum BrowserInteractionContext: Equatable, Sendable {
       case .profile, .createSpace, .editSpace:
         return .formPopover
       case .moreMenu:
-        return .utilityPopover(.moreMenu)
+        return .utilityPopover(.moreMenu, overHandoffCard: snapshot.isShowingHandoffCard)
       case .downloads:
-        return .utilityPopover(.downloads)
+        return .utilityPopover(.downloads, overHandoffCard: snapshot.isShowingHandoffCard)
       }
     }
     if snapshot.isSidebarOverlay {
-      return .sidebarOverlay(editingToolbarURL: snapshot.isEditingToolbarURL)
+      return .sidebarOverlay(
+        editingToolbarURL: snapshot.isEditingToolbarURL,
+        overHandoffCard: snapshot.isShowingHandoffCard)
     }
-    if snapshot.isEditingToolbarURL { return .chromeTextInput(.toolbarURL) }
-    if snapshot.isEditingFind { return .chromeTextInput(.find) }
-    if snapshot.isEditingConsoleEval { return .chromeTextInput(.consoleEval) }
-    if snapshot.isEditingNewTabURL { return .chromeTextInput(.newTab) }
+    if snapshot.isEditingToolbarURL {
+      return .chromeTextInput(.toolbarURL, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingFind {
+      return .chromeTextInput(.find, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingConsoleEval {
+      return .chromeTextInput(.consoleEval, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingNewTabURL {
+      return .chromeTextInput(.newTab, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isShowingHandoffCard { return .handoffCard }
     return .page
   }
 
@@ -98,9 +112,11 @@ enum BrowserInteractionContext: Equatable, Sendable {
     switch self {
     case .jsDialog:
       return .jsDialog
-    case .formPopover, .utilityPopover, .sidebarOverlay:
+    case .formPopover, .utilityPopover, .sidebarOverlay, .handoffCard:
       return .selfLayer
-    case .chromeTextInput, .page:
+    case .chromeTextInput(_, let overHandoffCard):
+      return (!overHandoffCard && hasNavigatedWebView) ? .webView : .selfLayer
+    case .page:
       return hasNavigatedWebView ? .webView : .selfLayer
     }
   }
@@ -111,15 +127,17 @@ enum BrowserInteractionContext: Equatable, Sendable {
       return .jsDialog
     case .formPopover, .utilityPopover:
       return .popover
-    case .sidebarOverlay(let editingToolbarURL):
+    case .sidebarOverlay(let editingToolbarURL, _):
       return editingToolbarURL ? .toolbar : .sidebar
-    case .chromeTextInput(let kind):
+    case .chromeTextInput(let kind, _):
       switch kind {
       case .toolbarURL: return .toolbar
       case .newTab: return .newTab
       case .find: return .findBar
       case .consoleEval: return .consoleDrawer
       }
+    case .handoffCard:
+      return .selfLayer
     case .page:
       return hasNavigatedWebView ? .webView : .selfLayer
     }
@@ -129,25 +147,39 @@ enum BrowserInteractionContext: Equatable, Sendable {
     switch self {
     case .jsDialog, .formPopover:
       return .consume
-    case .utilityPopover(.moreMenu):
+    case .utilityPopover(.moreMenu, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
       switch action {
       case .zoomIn, .zoomOut, .resetZoom:
         return .keepPopoverAndExecute
       default:
         return .closePopoverAndExecute
       }
-    case .utilityPopover(.downloads):
+    case .utilityPopover(.downloads, let overHandoffCard):
       if action == .toggleDownloads {
         return .toggleClosePopover
       }
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
       return .closePopoverAndExecute
-    case .sidebarOverlay(let editingToolbarURL):
+    case .sidebarOverlay(let editingToolbarURL, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
       if editingToolbarURL {
         return textInputDisposition(for: action, input: .toolbarURL)
       }
       return .execute
-    case .chromeTextInput(let input):
+    case .chromeTextInput(let input, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
       return textInputDisposition(for: action, input: input)
+    case .handoffCard:
+      return Self.requiresLiveWebPage(action) ? .consume : .execute
     case .page:
       return .execute
     }
@@ -166,15 +198,25 @@ enum BrowserInteractionContext: Equatable, Sendable {
       return .consume
     case .utilityPopover:
       return .closePopoverAndForward
-    case .sidebarOverlay(let editingToolbarURL):
+    case .sidebarOverlay(let editingToolbarURL, _):
       if editingToolbarURL {
         return isArrowTabSwitch ? .passthroughToTextEditor : .consume
       }
       return .forward
     case .chromeTextInput:
       return isArrowTabSwitch ? .passthroughToTextEditor : .consume
-    case .page:
+    case .handoffCard, .page:
       return .forward
+    }
+  }
+
+  private static func requiresLiveWebPage(_ action: BrowserKeyAction) -> Bool {
+    switch action {
+    case .zoomIn, .zoomOut, .resetZoom, .find, .printPage, .reload:
+      true
+    case .newTab, .closeTab, .reopenClosedTab, .toggleSidebar, .focusAddressBar,
+      .copyCleanURL, .openExternal, .toggleDownloads, .toggleConsole:
+      false
     }
   }
 

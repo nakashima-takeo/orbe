@@ -32,10 +32,19 @@ enum OpenURL {
     return URL(filePath: expanded)
   }
 
+  /// `openWebURL` へ委譲すべき HTTP(S) Web URL かを判定する（`kind == .text` や非 HTTP(S) は除外）。
+  static func shouldRouteToWebURL(kind: Kind, url: URL) -> Bool {
+    kind != .text && BrowserURLInput.isValidHTTPNavigationURL(url)
+  }
+
   /// 解決した URL を macOS の作法で開く（メインスレッドで呼ぶこと）。
-  /// text は既定テキストエディタ（拡張子既定 → プレーンテキスト既定の順）、
-  /// それ以外は URL の既定アプリで開く。
-  static func open(kind: Kind, url: URL) {
+  /// `kind != .text` かつ有効な HTTP(S) URL で `openWebURL` が渡されているときはそちらへ委譲し、
+  /// text は既定テキストエディタ（拡張子既定 → プレーンテキスト既定の順）、それ以外は URL の既定アプリで開く。
+  static func open(kind: Kind, url: URL, openWebURL: ((URL) -> Void)? = nil) {
+    if let openWebURL, shouldRouteToWebURL(kind: kind, url: url) {
+      openWebURL(url)
+      return
+    }
     if kind == .text,
       let editor = NSWorkspace.shared.defaultApplicationURL(forExtension: url.pathExtension)
         ?? NSWorkspace.shared.defaultTextEditor
