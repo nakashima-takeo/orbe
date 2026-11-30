@@ -145,12 +145,15 @@ final class ChangedFilesList: EditorItemListOwner {
     self.pane = pane
   }
 
-  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が概要なら「概要」の行。
+  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が概要なら「概要」の行。PR の行は worktree の
+  /// 今の PR の状態から組み、今の PR を読み直している間は、本体の PR の diff の状態から組む。
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
     var shown = pane.diff.map { AnyHashable($0.id) }
     let rows: any EditorItemListRows
-    if pane.group?.editor.screen == .pullRequest, let state = pane.pullRequest.state {
+    if pane.group?.editor.screen == .pullRequest,
+      let state = pane.pullRequest.state ?? shownPullRequestState
+    {
       rows = PrChangedFilesRows(
         root: pane.pullRequest.root, state: state,
         order: state.changedFiles.order(asTree: pane.pullRequest.asTree),
@@ -175,6 +178,12 @@ final class ChangedFilesList: EditorItemListOwner {
         EditorItemListHint(
           key: .text("esc"), label: L10n.string(.editorItemListClose, language)),
       ])
+  }
+
+  /// 本体の PR の diff の PR ごとの状態。
+  private var shownPullRequestState: PullRequestState? {
+    guard case .pullRequest(let state)? = pane.diff?.id.kind else { return nil }
+    return state
   }
 
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }

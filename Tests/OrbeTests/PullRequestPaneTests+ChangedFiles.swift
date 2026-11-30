@@ -12,7 +12,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。左の列を閉じた PR の画面で、別のファイルの差分へ移れない・概要へ戻れない。左の列を開いているときと
 /// 閉じているときで「次のファイル」が違う。一覧で確認済みかどうかが読めない・古いまま。一覧から選んだファイルと、左の列で
-/// 選ばれているファイルが食い違う。
+/// 選ばれているファイルが食い違う。ブランチを切り替えた直後の一覧に作業ツリーの変更が並び、決めると Changes の画面へ移る。
 extension PullRequestPaneTests {
   func testTheChangedFilesListOpensThePullRequestDiffAndShowsTheViewedFiles() throws {
     let hosted = host(try registeredRoot())
@@ -109,6 +109,34 @@ extension PullRequestPaneTests {
     XCTAssertEqual(hosted.pane.diff?.id.path, "src/a.swift")
     XCTAssertFalse(panel.closedFolders.contains("src"), "閉じたフォルダを開く")
     XCTAssertEqual(panel.selection, .file("src/a.swift"), "左の列でもそのファイルの行を選ぶ")
+  }
+
+  /// ブランチを切り替えて今の PR を読み直している間も、開いたままの一覧は本体の PR の diff の PR の行を出す（作業ツリーの
+  /// 変更の行に替わらない）。
+  func testTheChangedFilesListKeepsThePullRequestRowsWhileThePullRequestIsRead() throws {
+    let root = try registeredRoot()
+    let hosted = host(root)
+    shownWithRows(hosted)
+    openDiff("src/a.swift", hosted)
+    hosted.pane.toggleSidebar()
+    pumpMain(until: { hosted.pane.shell.currentItem != nil }, "左の列を閉じるとボタンが出る")
+    hosted.pane.shell.toggleItemList()
+    let itemList = hosted.pane.itemList
+    let overview = EditorItemListRow.action(
+      L10n.string(.editorPrOverview, hosted.pane.localization.language))
+    let firstRow = { itemList.content.flatMap { $0.rows.count > 0 ? $0.rows.row(at: 0) : nil } }
+    XCTAssertEqual(firstRow(), overview, "前提: PR の行")
+
+    gitHub.holdsLookups = true
+    try GitFixtureTemplate.git(["switch", "-q", "-c", "other"], in: root)
+    let files = RootFiles.shared(for: root)
+    pumpMain(until: { files.status?.branch?.name == "other" }, "前提: 切り替えを知る")
+    XCTAssertEqual(hosted.pane.pullRequest.pullRequest.answer, .reading, "前提: 今の PR を読み直している")
+    XCTAssertTrue(itemList.isOpen)
+    XCTAssertEqual(firstRow(), overview, "読み直しの間も PR の行")
+    XCTAssertEqual(itemList.selection, hosted.pane.diff.map { AnyHashable($0.id) })
+    gitHub.holdsLookups = false
+    gitHub.release()
   }
 
   /// 上のバーの一覧を開き、名前 `name` のファイルの行を押す（製品の押下と同じ入口）。
