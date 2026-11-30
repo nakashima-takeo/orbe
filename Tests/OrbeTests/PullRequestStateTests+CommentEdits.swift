@@ -41,7 +41,7 @@ extension PullRequestStateTests {
     return state
   }
 
-  /// 編集の書きかけは、改行を LF に揃えた今の本文で始まり、本文を空にしても残る。「取り消す」で消え、返信も編集も無くなった
+  /// 編集の書きかけは、改行を LF に揃えた今の本文で始まり、本文を空にしても残る。「キャンセル」で消え、返信も編集も無くなった
   /// スレッドの書きかけは無くなる。
   func testAnEditDraftStartsFromTheBodyWithLineFeedsAndStaysWhenEmptied() {
     let state = editingState()

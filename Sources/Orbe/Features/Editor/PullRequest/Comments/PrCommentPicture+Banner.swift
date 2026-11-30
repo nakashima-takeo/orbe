@@ -5,7 +5,7 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿——書き終えた姿の 1 行の札と、書いている姿のカード。
+/// 自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿——1 行の札と、編集している間のカード。
 extension PrCommentPicture.Shell {
   /// 1 行の札（外の空き 上 5・右 14・下 7・角丸 8・accent の薄い地。枠と影は無い）。
   static let banner = PrCommentPicture.Shell(
@@ -71,7 +71,7 @@ extension PrCommentPicture {
 
   /// カード: 頭（高さ 32 と下の線 1。左の余白 12 と右の余白 8。アバター・書いた人・「未送信」の札・行の札、右に「削除」。
   /// 左の並びは、「削除」の左端の手前までに収める → `identity`）、
-  /// 本文の欄（余白 10 12・高さ 46 以上。欄の部品 `composer` の入力欄を置く）、右寄せの「保存」「取り消す」、置き場所の文、
+  /// 本文の欄（余白 10 12・高さ 46 以上。欄の部品 `composer` の入力欄を置く）、右寄せの「保存」「キャンセル」、置き場所の文、
   /// 失敗の文。
   static func card(
     _ comment: GitHubPullRequestReview.Comment, _ composer: PrCommentComposer, _ state: State,

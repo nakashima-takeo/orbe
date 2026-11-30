@@ -11,7 +11,7 @@ enum PrCommentControl: Hashable {
   case add
   /// 「解決して返信」。
   case resolveReply
-  /// 新しいコメントの欄の「取り消す」。
+  /// 新しいコメントの欄の「キャンセル」。
   case cancel
   /// コメントの「編集」。
   case edit(comment: String)
@@ -19,7 +19,7 @@ enum PrCommentControl: Hashable {
   case delete(comment: String)
   /// 編集の欄の「保存」。
   case save(comment: String)
-  /// 編集の欄の「取り消す」。
+  /// 編集の欄の「キャンセル」。
   case cancelEdit(comment: String)
   /// 1 行の札の全体（開く）。
   case expand
@@ -180,9 +180,9 @@ final class PrCommentZone: SurfaceZone {
 
   /// スレッドの絵の姿。
   private enum Form {
-    /// 1 行の札（自分の未送信のコメント 1 つだけのスレッドの、書き終えた姿）。
+    /// 1 行の札（自分の未送信のコメント 1 つだけのスレッドの、畳んだ姿）。
     case banner(GitHubPullRequestReview.Comment)
-    /// カード（同じスレッドの、書いている姿）。
+    /// カード（同じスレッドを畳んだまま、編集している姿）。
     case card(GitHubPullRequestReview.Comment, PrCommentComposer)
     /// 畳んだ頭の帯。
     case collapsed

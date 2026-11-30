@@ -9,10 +9,11 @@ import XCTest
 /// PR のコメントの編集と削除・1 行の札・提案の枠の flow（fixture は `PrFixtures` と、`PrFixtureReview` の自分のコメントと
 /// 提案つきのコメントのスレッド）。面を付けた窓の中で dark と light を撮る（面の中の確認は、窓から外れるとキャンセルに
 /// なる）。
-/// - `editor_pr_comment_edits`: 1 行の札（1 行と範囲）と提案の枠（1 行と複数行）・自分の送信済みのコメントの「編集」「削除」→
-///   札の「編集」のホバー → 札の「編集」でカード → カードで直す → レビューのポップアップの「編集中」の札 →「保存」で札に
-///   戻る → 範囲の札を押して開く → 送信済みのコメントの「削除」の確認 → 開いたスレッドの中の編集の欄 → 保存の失敗 →
-///   編集しているコメントが GitHub から消えた姿 → 未送信のコメントの「削除」。
+/// - `editor_pr_comment_edits`: 自分の未送信のコメントのスレッドの開いた姿（1 行と範囲）と提案の枠（1 行と複数行）・自分の
+///   送信済みのコメントの「編集」「削除」→「折りたたむ」で 1 行の札 → 札の「編集」のホバー → 札の「編集」でカード →
+///   カードで直す → レビューのポップアップの「編集中」の札 →「保存」で札に戻る → 範囲の札を押して開く → 送信済みの
+///   コメントの「削除」の確認 → 開いたスレッドの中の編集の欄 → 保存の失敗 → 編集しているコメントが GitHub から消えた姿 →
+///   未送信のコメントの「削除」。
 extension DesignFlowSnapshotTests {
   func testEditorPrCommentEdits() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -27,7 +28,8 @@ extension DesignFlowSnapshotTests {
       scene.pane, name: "editor_pr_comment_edits", dir: previewDir("flows"),
       appearances: [true, false],
       steps: [
-        ("banners", steps.open),
+        ("opened", steps.open),
+        ("banners", steps.collapseOwn),
         ("banner_hover", steps.hoverBannerEdit),
         ("card", steps.editBanner),
         ("card_typed", steps.typeInCard),
@@ -76,6 +78,12 @@ private struct CommentEditSteps {
     settle()
     surface?.scroll(toFirstLine: 7)
     settle()
+  }
+
+  /// 自分の未送信のコメントのスレッド 2 つを「折りたたむ」で畳む（1 行の札になる）。
+  func collapseOwn() {
+    press("T_own_line", .collapse)
+    press("T_own_range", .collapse)
   }
 
   func hoverBannerEdit() {

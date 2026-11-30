@@ -56,7 +56,7 @@ extension EditorDiffTests {
       [.addThread(path: "a.txt", lines: .at(.new, 5), commit: remote.head, body: "書きかけ")])
   }
 
-  /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「取り消す」で閉じる。
+  /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「キャンセル」で閉じる。
   func testAPushThatRewritesTheLineKeepsTheDraftButStopsItsWrite() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)

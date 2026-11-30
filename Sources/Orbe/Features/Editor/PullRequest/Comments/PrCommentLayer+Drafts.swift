@@ -7,8 +7,8 @@ import Foundation
 extension PrCommentLayer {
   // MARK: - スレッド
 
-  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。解決済みのスレッドと、1 行の札に
-  /// なるスレッドは、畳んで出す（返信の書きかけのあるスレッドと、開くよう頼まれたスレッドは、開いて出す）。
+  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。解決済みのスレッドは、畳んで
+  /// 出す（返信の書きかけのあるスレッドと、開くよう頼まれたスレッドは、開いて出す）。
   func makeZone(_ thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange) -> PrCommentZone {
     let draft = state.commentDrafts.threads[thread.id]
     let zone = PrCommentZone(
@@ -16,8 +16,7 @@ extension PrCommentLayer {
       text: draft?.reply ?? "")
     zone.setEdits(draft?.edits ?? [:])
     zone.isCollapsed =
-      (thread.isResolved || PrCommentZone.isBanner(thread)) && !zone.composer.hasText
-      && revealRequest?.thread != thread.id
+      thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
     zone.onEditChange = { [weak self] zone, comment in self?.editDidChange(zone, comment) }
@@ -91,7 +90,7 @@ extension PrCommentLayer {
     surface.reveal(zone, from: span.lowerBound, to: span.upperBound, policy: .minimal)
   }
 
-  /// 新しいコメントの欄を閉じ、その書きかけを消す（「取り消す」・空の欄から焦点が外れた）。
+  /// 新しいコメントの欄を閉じ、その書きかけを消す（「キャンセル」・空の欄から焦点が外れた）。
   func closeDraft(_ zone: PrCommentZone) {
     guard let index = drafts.firstIndex(where: { $0.zone === zone }) else { return }
     drafts.remove(at: index)
@@ -147,7 +146,7 @@ extension PrCommentLayer {
 /// ほかの層（か状態）が書いた変化を自分の欄へ合わせる。
 /// 返信の欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えたら、その欄を空にする。編集の欄は、編集の書きかけに
 /// 合わせて出し入れし、本文を置く。行を追っている絵は、スレッドの書きかけが無くなって焦点も無ければ手放す。
-/// 新しいコメントの欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えていれば、閉じる（送った・取り消した・ほかの場所で空にした）。
+/// 新しいコメントの欄は、本文を置く。空白と改行のほかの字がある欄の書きかけが消えていれば、閉じる（送った・キャンセルした・ほかの場所で空にした）。
 /// 層にまだ無い書きかけがあれば、並びを置き直させて欄にする。
 extension PrCommentLayer: PullRequestCommentDraftsObserver {
   func pullRequestCommentDraftsDidChange(_ state: PullRequestState) {

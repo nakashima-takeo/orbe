@@ -62,7 +62,7 @@ extension PrCommentPicture {
   }
 
   /// 編集の欄（コメントの本文の代わり。`area` の上端から、その幅で置く）: 上の空き 4、入力欄の箱（上下の余白 4・行の
-  /// 高さ 20）、間 8、右寄せの「保存」「取り消す」、下の空き 8。コメントが GitHub から消えていれば、ボタンの下にその旨の
+  /// 高さ 20）、間 8、右寄せの「保存」「キャンセル」、下の空き 8。コメントが GitHub から消えていれば、ボタンの下にその旨の
   /// 文を出す。高さを返す。
   static func editor(
     _ entry: Entry, _ composer: PrCommentComposer, in area: CGRect,
@@ -91,7 +91,7 @@ extension PrCommentPicture {
     return y + Size.editorPrEditBottom - top
   }
 
-  /// 編集の欄の「保存」「取り消す」（右端 `right` に右寄せ・上端 `top`）。「保存」は、欄の本文が送れて（空白と改行のほかの字が
+  /// 編集の欄の「保存」「キャンセル」（右端 `right` に右寄せ・上端 `top`）。「保存」は、欄の本文が送れて（空白と改行のほかの字が
   /// 在り、元の本文と違う）、コメントが GitHub に在り、書き込める間だけ押せる。高さを返す。
   static func editButtons(
     _ entry: Entry, _ composer: PrCommentComposer, right: CGFloat, top: CGFloat,

@@ -36,7 +36,7 @@ extension EditorDiffTests {
   }
 
   /// 返信と新しいコメントの書きかけは、diff を閉じて同じファイルを開き直すと、同じスレッドの返信欄と、同じ行の欄に出る。
-  /// 「取り消す」で閉じた欄の書きかけは出ない。
+  /// 「キャンセル」で閉じた欄の書きかけは出ない。
   func testDraftsSurviveClosingTheDiff() throws {
     let remote = Remote()
     remote.threads = [replyable]

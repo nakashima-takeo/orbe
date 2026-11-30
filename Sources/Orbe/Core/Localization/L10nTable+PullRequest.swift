@@ -76,7 +76,6 @@ extension L10n {
     .editorPrThreadExpand: ("展開", "Expand"),
     .editorPrThreadAdd: ("レビューに追加", "Add to Review"),
     .editorPrThreadResolveReply: ("解決して返信", "Reply and Resolve"),
-    .editorPrThreadCancel: ("取り消す", "Cancel"),
     .editorPrThreadReplyPlaceholder: ("返信", "Reply"),
     .editorPrThreadNotReady: (
       "PR の最新の内容を読み込んでから、もう一度お試しください", "Try again after the latest pull request is loaded"

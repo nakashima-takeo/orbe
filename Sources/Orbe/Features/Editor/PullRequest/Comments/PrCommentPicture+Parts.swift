@@ -251,7 +251,7 @@ extension PrCommentPicture {
     case .add: (primary, key) = (true, .editorPrThreadAdd)
     case .save: (primary, key) = (true, .editorPrCommentSave)
     case .resolveReply: (primary, key) = (false, .editorPrThreadResolveReply)
-    default: (primary, key) = (false, .editorPrThreadCancel)
+    default: (primary, key) = (false, .commonCancel)
     }
     let font = primary ? Fonts.editorPrThreadPrimaryButton : Fonts.editorPrThreadButton
     let label = L10n.string(key, canvas.state.language)
