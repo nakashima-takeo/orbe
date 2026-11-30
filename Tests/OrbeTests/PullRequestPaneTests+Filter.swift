@@ -34,4 +34,14 @@ extension PullRequestPaneTests {
         return panel.layout.index[.file("b.swift")] == nil
       }, "本体が概要へ移ると消える")
   }
+
+  /// PR のパネルの絞り込みの欄（PR の画面の左の列の、ただ 1 つの入力欄）。
+  func filterField(_ hosted: Hosted) throws -> NSView {
+    func fields(in view: NSView) -> [NSView] {
+      (view is EditorTextField.Field ? [view] : []) + view.subviews.flatMap(fields(in:))
+    }
+    let found = fields(in: hosted.pane.sideHost)
+    XCTAssertEqual(found.count, 1, "前提: 左の列の入力欄は絞り込みの欄だけ")
+    return try XCTUnwrap(found.first)
+  }
 }

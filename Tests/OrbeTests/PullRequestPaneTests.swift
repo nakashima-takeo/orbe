@@ -185,9 +185,10 @@ final class PullRequestPaneTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "現れても焦点を奪わない")
   }
 
-  /// 焦点を置く場所——PR のパネルの列か、レビューのポップアップの全体へのコメント欄。
+  /// 焦点を置く場所——PR のパネルの列か、絞り込みの欄か、レビューのポップアップの全体へのコメント欄。
   private enum Area: CaseIterable {
     case list
+    case filterField
     case reviewField
   }
 
@@ -195,11 +196,12 @@ final class PullRequestPaneTests: OrbeTestCase {
   private func focus(_ area: Area, in hosted: Hosted) throws {
     switch area {
     case .list: hosted.window.makeFirstResponder(hosted.list)
+    case .filterField: hosted.window.makeFirstResponder(try filterField(hosted))
     case .reviewField: _ = try openReview(hosted)
     }
   }
 
-  /// 列かレビューのポップアップの全体へのコメント欄に焦点がある間に、パネルを出したまま PR が無くなる場合と、パネルを隠す
+  /// 列・絞り込みの欄・レビューのポップアップの全体へのコメント欄のどれかに焦点がある間に、パネルを出したまま PR が無くなる場合と、パネルを隠す
   /// 場合のどちらでも、焦点は面の本文へ戻る（窓へ落ちない）。
   func testTheFocusInThePanelReturnsToTheBodyWhenThePanelGoesAwayOrHides() throws {
     for area in Area.allCases {
@@ -225,7 +227,7 @@ final class PullRequestPaneTests: OrbeTestCase {
     }
   }
 
-  /// cd で根が変われば、前の根の PR を見るのをやめ、列か全体へのコメント欄にあった焦点は本文へ戻り、新しい根の PR を見る。
+  /// cd で根が変われば、前の根の PR を見るのをやめ、列・絞り込みの欄・全体へのコメント欄にあった焦点は本文へ戻り、新しい根の PR を見る。
   ///
   /// 新しい根のパネルが焦点を奪わないことは、待たずに確かめる。前提は、列へ焦点を入れる経路が、どれも走る時点で焦点の要求
   /// （`focusRequest`）を見直すことと、要求を出すのが明示の呼び出しだけであること。根を変える処理の終わりで新しい根のパネルが
