@@ -8,6 +8,8 @@ import XCTest
 @MainActor
 extension SettingsPaletteTests {
 
+  private var tabTitleFontRow: Int { rootRow(.tabTitleFontFamily) }
+
   private func tabTitleModel(
     tabTitleFontFamily: String? = nil, allFontNames: [String] = ["Helvetica", "Menlo"],
     scope: SettingsScope = .global, override: SettingsLayer = SettingsLayer()
@@ -23,21 +25,21 @@ extension SettingsPaletteTests {
   /// root のタブタイトルフォント行は未設定で「既定（システム等幅）」を出す。
   func testRootShowsTabTitleFontDefaultWhenUnset() {
     let p = tabTitleModel()
-    XCTAssertTrue(p.render.rows[8].label.contains("タブタイトルのフォント"))
-    XCTAssertTrue(p.render.rows[8].label.contains("既定（システム等幅）"))
-    XCTAssertTrue(p.render.rows[8].chevron, "drillIn 行")
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("タブタイトルのフォント"))
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("既定（システム等幅）"))
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].chevron, "drillIn 行")
   }
 
   /// 設定済みなら root に family 名がそのまま出る。
   func testRootShowsTabTitleFontValue() {
     let p = tabTitleModel(tabTitleFontFamily: "Helvetica")
-    XCTAssertTrue(p.render.rows[8].label.contains("Helvetica"))
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("Helvetica"))
   }
 
   /// 潜ると解除行＋全 family（等幅制限なし）。未設定は解除行に ● と初期ハイライト。
   func testTabTitleFontDrillInShowsAllFamiliesWithResetRow() {
     let p = tabTitleModel()
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     XCTAssertEqual(p.render.breadcrumb, "‹ タブタイトルのフォント")
     XCTAssertTrue(p.render.fieldIsFilter, "絞り込み入力欄あり（font サブと同基盤）")
@@ -50,7 +52,7 @@ extension SettingsPaletteTests {
   /// 絞り込み → ↵ で任意 family（可変幅含む）が単一代入で届き、root 表示が追従する。
   func testTabTitleFontFilterAndApply() {
     let p = tabTitleModel()
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     p.render.query = "helv"
     p.render.onQueryChange()
@@ -58,14 +60,14 @@ extension SettingsPaletteTests {
     let applied = captureApply(p)
     p.render.onActivate()
     XCTAssertEqual(applied()?[SettingKeys.tabTitleFontFamily], "Helvetica")
-    XCTAssertEqual(p.render.selected, 8, "適用後はタブタイトルフォント行へ選択を復元")
-    XCTAssertTrue(p.render.rows[8].label.contains("Helvetica"))
+    XCTAssertEqual(p.render.selected, tabTitleFontRow, "適用後はタブタイトルフォント行へ選択を復元")
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("Helvetica"))
   }
 
   /// 設定済みで潜ると ● と初期ハイライトがその family 行に乗る。
   func testTabTitleFontSetMarksNameRow() {
     let p = tabTitleModel(tabTitleFontFamily: "Menlo")
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     XCTAssertEqual(
       p.render.rows.map(\.label), ["  既定（システム等幅）", "  Helvetica", "● Menlo"])
@@ -75,7 +77,7 @@ extension SettingsPaletteTests {
   /// 解除行の ↵ で nil 代入（既定のシステム等幅へ戻す）。
   func testTabTitleFontResetRowAppliesNil() {
     let p = tabTitleModel(tabTitleFontFamily: "Menlo")
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     var appliedFamily: String? = "SENTINEL"
     p.onApply = { change, _ in
@@ -87,13 +89,13 @@ extension SettingsPaletteTests {
     p.render.selected = 0
     p.render.onActivate()
     XCTAssertNil(appliedFamily, "解除＝nil 代入")
-    XCTAssertTrue(p.render.rows[8].label.contains("既定（システム等幅）"), "root 表示は既定へ戻る")
+    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("既定（システム等幅）"), "root 表示は既定へ戻る")
   }
 
   /// workspace スコープの解除行は「その ↵ が着地する値」＝継承先の global 値を名乗る。
   func testTabTitleFontResetRowLabelFollowsScopeLandingValue() {
     let p = tabTitleModel(tabTitleFontFamily: "Menlo", scope: .workspace)
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     XCTAssertEqual(p.render.rows[0].label, "  グローバルを継承（Menlo）", "継承先の global 値を出す")
   }
@@ -102,7 +104,7 @@ extension SettingsPaletteTests {
   /// パレットは壊れない（● はどこにも出ない・選択は先頭）。
   func testTabTitleFontUnresolvableSavedValueShowsNoMarker() {
     let p = tabTitleModel(tabTitleFontFamily: "存在しないファミリ名")
-    p.render.selected = 8
+    p.render.selected = tabTitleFontRow
     p.render.onActivate()
     XCTAssertEqual(
       p.render.rows.map(\.label), ["  既定（システム等幅）", "  Helvetica", "  Menlo"],

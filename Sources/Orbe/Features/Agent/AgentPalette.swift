@@ -2,27 +2,27 @@ import SwiftUI
 
 /// Cmd+Shift+A で開くエージェント起動パレットの状態機械（ドリルイン式）。
 ///
-/// - 一覧: 検出済みエージェント CLI を ↑↓ で選択、Enter で新タブ起動、
+/// - 一覧: アクティブ workspace で利用可能なエージェント（PATH 検出 ∪ 実効カスタム起動コマンド）を ↑↓ で選択、Enter で新タブ起動、
 ///   → で詳細メニューに潜る、← / Esc で閉じる。● はデフォルト（Cmd+Shift+C の起動対象）。
 ///   breadcrumb を供給しないため、カードはヘッダなしで行リストから始まる。
 /// - 詳細メニュー（デフォルトに設定）: 「‹ <コマンド>」ヘッダ。Enter で実行して一覧へ戻る、
 ///   ← か Esc で一覧へ戻る。
-/// - 検出ゼロのときは情報行だけを出す（空状態）。
+/// - 利用可能なエージェントがゼロのときは情報行だけを出す（空状態）。
 ///
 /// 描画は `PaletteOverlay`/`PaletteCard`（`AppShell` の `.overlay` が compose）。入力欄を持たず、
 /// カード自身が `.focusable()` でキーを捕捉する。本モデルが意味を駆動し `render` へ立て下げる。
 @Observable final class AgentPaletteModel {
-  var onLaunch: ((AgentCLI) -> Void)?
-  var onSetDefault: ((AgentCLI) -> Void)?
+  var onLaunch: ((ResolvedAgent) -> Void)?
+  var onSetDefault: ((ResolvedAgent) -> Void)?
   var onDismiss: (() -> Void)?
 
-  /// CLI 検出が未完了か（初回検出 in-flight 中に開いたとき、空状態でなく検出中を見せる）。
+  /// CLI 検出が未完了か（初回検出 in-flight 中に開いたとき、利用可能エージェントがまだ空なら検出中を見せる）。
   var detecting = false { didSet { rebuild() } }
 
   let render = PaletteModel()
-  private var agents: [AgentCLI] = []
+  private var agents: [ResolvedAgent] = []
   private var defaultCommand: String?
-  private var submenuAgent: AgentCLI?  // nil = 一覧
+  private var submenuAgent: ResolvedAgent?  // nil = 一覧
   /// 現在言語（提示元 AgentLauncher が所有ストアを渡す。preview/test の既定は systemDefault）。
   private let localization: LocalizationStore
 
@@ -50,9 +50,9 @@ import SwiftUI
   /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { render.focus() }
 
-  /// 検出結果とデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
+  /// 利用可能エージェントとデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
   /// （開いたまま裏の再検出が届いたときの再読込にも使う）。
-  func setAgents(_ agents: [AgentCLI], defaultCommand: String?) {
+  func setAgents(_ agents: [ResolvedAgent], defaultCommand: String?) {
     self.agents = agents
     self.defaultCommand = defaultCommand
     if let command = submenuAgent?.command {
@@ -68,7 +68,7 @@ import SwiftUI
       render.breadcrumb = "‹ " + agent.command
       render.hint = localization.string(.wsPaletteHintSubmenu)
       render.rows = [PaletteModel.RowItem(label: localization.string(.agentPaletteSetDefault))]
-    } else if detecting {
+    } else if detecting && agents.isEmpty {
       render.breadcrumb = nil
       render.hint = localization.string(.onboardingHintDetecting)
       render.rows = [

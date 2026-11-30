@@ -39,16 +39,24 @@ extension WindowController: ControlTarget {
       })
   }
 
-  /// 検出済みエージェント CLI を列挙する（制御 API の list_agents）。source は
-  /// AgentLauncher が保持する canonical な AgentCatalog の検出結果（新規検出は起こさない）。
-  /// 検出未完了なら agents は空でそのまま空配列を返す。
-  func controlListAgents() -> [[String: Any]] {
-    Self.agentRows(agentLauncher.detectedAgents)
+  /// 対象 workspace（省略時はアクティブ WS）で利用可能なエージェントを列挙する（制御 API の list_agents）。
+  /// PATH 検出 ∪ その workspace の実効カスタム起動コマンドで解決する。未知 workspaceId は -32004。
+  func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    let target: Workspace
+    if let workspaceId {
+      guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      target = ws
+    } else {
+      target = current
+    }
+    return .success(Self.agentRows(availableAgents(in: target)))
   }
 
-  /// AgentCLI を list_agents の JSON 行（command＋絶対 path）へ写す純関数（検出源に依らず固定）。
-  static func agentRows(_ agents: [AgentCLI]) -> [[String: Any]] {
-    agents.map { ["command": $0.command, "path": $0.path] }
+  /// ResolvedAgent を list_agents の JSON 行（command・path・launchCommand?）へ写す純関数。
+  static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
+    agents.map(\.controlDict)
   }
 
   /// タブを id で解決する（全 workspace の tabs を走査）。
@@ -209,20 +217,21 @@ extension WindowController: ControlTarget {
   /// 対象 workspace 上書き層を重ねて解決する（全設定 WS 可）。default-agent の domain は検出済み一覧を動的に差す。
   /// workspaceId 指定でその WS の上書きを、未指定はアクティブ WS の上書きを重ねる。未知 id は -32004。
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
-    let override: SettingsLayer?
+    let targetWorkspace: Workspace
     if let workspaceId {
       guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
         return .failure(ControlError(code: -32004, message: "workspace not found"))
       }
-      override = ws.settingsOverride
+      targetWorkspace = ws
     } else {
-      override = current.settingsOverride
+      targetWorkspace = current
     }
     let global = settingsStore.global
+    let available = availableAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
-        descriptor: $0, global: global, override: override,
-        detectedAgents: agentLauncher.detectedCommands)
+        descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
+        availableAgents: available)
     }
     return .success(["settings": rows])
   }
@@ -231,7 +240,7 @@ extension WindowController: ControlTarget {
   /// scope は「override があれば workspace／global が持てば global／どちらも無ければ default（既定値）」。
   static func configRow(
     descriptor d: SettingDescriptor, global: SettingsLayer, override: SettingsLayer?,
-    detectedAgents: [String]
+    availableAgents: [String]
   ) -> [String: Any] {
     let overrideVal = override?.value(d.id)
     let globalVal = global.value(d.id)
@@ -242,7 +251,7 @@ extension WindowController: ControlTarget {
       "value": jsonValue(effective),
       "scope": scope,
       "type": d.domain.typeName,
-      "domain": domainJSON(d, detectedAgents: detectedAgents),
+      "domain": domainJSON(d, availableAgents: availableAgents),
     ]
   }
 
@@ -257,8 +266,9 @@ extension WindowController: ControlTarget {
     }
   }
 
-  /// descriptor の domain を control の domain JSON へ。enum の値域は defaultAgent だけ検出済み一覧を動的に差す。
-  private static func domainJSON(_ d: SettingDescriptor, detectedAgents: [String]) -> [String: Any]
+  /// descriptor の domain を control の domain JSON へ。enum の値域は defaultAgent だけ対象 workspace の利用可能一覧を動的に差す。
+  private static func domainJSON(_ d: SettingDescriptor, availableAgents: [String])
+    -> [String: Any]
   {
     switch d.domain {
     case .intRange(let range, let step, let unit):
@@ -268,7 +278,7 @@ extension WindowController: ControlTarget {
     case .toggle:
       return ["values": [true, false]]
     case .enumeration(let values):
-      return ["values": d.id == .defaultAgent ? detectedAgents : values()]
+      return ["values": d.id == .defaultAgent ? availableAgents : values()]
     case .stringMap(let allowedKeys):
       // map の key は descriptor が名乗る（住人が agentStateIcons 1 つだった頃の固定応答にしない）。
       // curated symbol は状態アイコンだけの語彙なので、その項目のときにだけ添える。
@@ -280,6 +290,8 @@ extension WindowController: ControlTarget {
       return json
     case .pathTemplate:
       return ["placeholders": WorktreePathTemplate.placeholders]
+    case .launchCommand(let agent):
+      return ["default": AgentLaunchCommand.defaultCommand(for: agent)]
     }
   }
 
@@ -310,7 +322,7 @@ extension WindowController: ControlTarget {
       target = ws
     }
     applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
-    return .success(["ok": true, "key": key, "value": value, "scope": scope])
+    return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
   // MARK: - workspace（作成・改名・削除）

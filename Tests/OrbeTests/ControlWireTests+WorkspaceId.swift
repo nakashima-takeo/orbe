@@ -17,7 +17,8 @@ extension ControlWireTests {
     XCTAssertEqual(
       Set(verbs.map(\.method)),
       [
-        "list_tabs", "spawn", "spawn_agent", "resume_agent", "activate_workspace", "config_list",
+        "list_tabs", "list_agents", "spawn", "spawn_agent", "resume_agent", "activate_workspace",
+        "config_list",
         "config_set",
         "rename_workspace", "set_workspace_root", "remove_workspace", "list_tasks", "add_task",
         "update_task", "list_board_widgets", "add_board_widget", "remove_board_widget",

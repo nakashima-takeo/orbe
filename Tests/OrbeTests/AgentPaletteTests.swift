@@ -7,10 +7,14 @@ import XCTest
 /// 入力欄を持たず常にカードがキーを捕捉する＝keyCode→意味メソッドの写像でモデルを駆動する。
 @MainActor
 final class AgentPaletteTests: OrbeTestCase {
-  private let claude = AgentCLI(command: "claude", path: "/opt/homebrew/bin/claude")
-  private let codex = AgentCLI(command: "codex", path: "/opt/homebrew/bin/codex")
+  private let claude = ResolvedAgent(
+    command: "claude", source: .detected(path: "/opt/homebrew/bin/claude"))
+  private let codex = ResolvedAgent(
+    command: "codex", source: .detected(path: "/opt/homebrew/bin/codex"))
 
-  private func palette(_ agents: [AgentCLI], default command: String? = nil) -> AgentPaletteModel {
+  private func palette(_ agents: [ResolvedAgent], default command: String? = nil)
+    -> AgentPaletteModel
+  {
     let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
     p.setAgents(agents, defaultCommand: command)
     return p
@@ -34,7 +38,7 @@ final class AgentPaletteTests: OrbeTestCase {
 
   func testEnterLaunchesFirstAgent() {
     let p = palette([claude, codex])
-    var launched: AgentCLI?
+    var launched: ResolvedAgent?
     p.onLaunch = { launched = $0 }
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "Enter は選択中（先頭）のエージェントを起動")
@@ -42,7 +46,7 @@ final class AgentPaletteTests: OrbeTestCase {
 
   func testMoveDownThenEnterLaunchesSecond() {
     let p = palette([claude, codex])
-    var launched: AgentCLI?
+    var launched: ResolvedAgent?
     p.onLaunch = { launched = $0 }
     key(p, kDown)
     key(p, kReturn)
@@ -53,8 +57,8 @@ final class AgentPaletteTests: OrbeTestCase {
 
   func testRightThenEnterSetsDefaultAndReturnsToList() {
     let p = palette([claude, codex])
-    var setDefault: AgentCLI?
-    var launched: AgentCLI?
+    var setDefault: ResolvedAgent?
+    var launched: ResolvedAgent?
     p.onSetDefault = { setDefault = $0 }
     p.onLaunch = { launched = $0 }
     key(p, kDown)  // codex を選択
@@ -68,7 +72,7 @@ final class AgentPaletteTests: OrbeTestCase {
   func testLeftOrEscFromSubmenuReturnsToList() {
     let p = palette([claude, codex])
     var dismissed = false
-    var launched: AgentCLI?
+    var launched: ResolvedAgent?
     p.onDismiss = { dismissed = true }
     p.onLaunch = { launched = $0 }
     XCTAssertNil(p.render.breadcrumb, "ルートは breadcrumb なし（ヘッダを描かない）")
@@ -97,8 +101,8 @@ final class AgentPaletteTests: OrbeTestCase {
 
   func testEmptyStateSwallowsEnterAndDrillButEscDismisses() {
     let p = palette([])
-    var launched: AgentCLI?
-    var setDefault: AgentCLI?
+    var launched: ResolvedAgent?
+    var setDefault: ResolvedAgent?
     var dismissed = false
     p.onLaunch = { launched = $0 }
     p.onSetDefault = { setDefault = $0 }
@@ -114,12 +118,31 @@ final class AgentPaletteTests: OrbeTestCase {
   func testReloadWhileSubmenuAgentDisappearedReturnsToList() {
     // 開いたまま裏の再検出が届き、潜っていた対象が消えたら一覧へ戻る。
     let p = palette([claude, codex])
-    var launched: AgentCLI?
+    var launched: ResolvedAgent?
     p.onLaunch = { launched = $0 }
     key(p, kDown)
     key(p, kRight)  // codex の詳細へ
     p.setAgents([claude], defaultCommand: "claude")  // 再検出で codex が消えた
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "潜り先が消えたら一覧へ戻り、Enter は起動として働く")
+  }
+
+  /// 初回検出中（`detecting == true`）でも、カスタム起動コマンド等により利用可能エージェントが
+  /// 1 件以上あれば検出中表示を出さず即座に一覧を表示して起動できる。空のときだけ検出中表示になる。
+  func testDetectingShowsListImmediatelyWhenCustomAgentIsAlreadyAvailable() {
+    let custom = ResolvedAgent(
+      command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil))
+    let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
+    var launched: ResolvedAgent?
+    p.onLaunch = { launched = $0 }
+    p.detecting = true
+
+    p.setAgents([], defaultCommand: nil)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "利用可能ゼロかつ検出中だけ情報行を出す")
+
+    p.setAgents([custom], defaultCommand: "claude")
+    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "カスタム設定済みなら検出中でも一覧を出す")
+    key(p, kReturn)
+    XCTAssertEqual(launched, custom, "検出中でもカスタム設定済みエージェントを即起動できる")
   }
 }

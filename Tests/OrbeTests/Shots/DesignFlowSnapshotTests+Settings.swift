@@ -61,9 +61,9 @@ extension DesignFlowSnapshotTests {
         ),
         (
           "font",
-          {  // フォント行（index 7）で潜る（先頭＝既定行・全行に ●／2 スペースのプレフィクス）
+          {  // フォント行で潜る（先頭＝既定行・全行に ●／2 スペースのプレフィクス）
             settings.render.onEscape()  // agent → root
-            settings.render.selected = 7
+            settings.render.selected = settings.rootRowIndex(for: .fontFamily) ?? 0
             settings.render.onActivate()  // root → font
           }
         ),
@@ -108,7 +108,7 @@ extension DesignFlowSnapshotTests {
         (
           "font",
           {  // WS スコープの font サブ（先頭＝継承行・長名フォントの収まり）
-            settings.render.selected = 7
+            settings.render.selected = settings.rootRowIndex(for: .fontFamily) ?? 0
             settings.render.onActivate()
           }
         ),
@@ -132,8 +132,8 @@ extension DesignFlowSnapshotTests {
         ("root", {}),
         (
           "sound",
-          {  // 通知音行（index 12）で潜る（入場では鳴らない＝EQ は出ない・セグメントは「完了」）
-            settings.render.selected = 12
+          {  // 通知音行で潜る（入場では鳴らない＝EQ は出ない・セグメントは「完了」）
+            settings.render.selected = settings.rootRowIndex(for: .notificationSound) ?? 0
             settings.render.onActivate()
           }
         ),
@@ -192,7 +192,7 @@ extension DesignFlowSnapshotTests {
           // EQ が root の行にも出る
           settings.render.onEscape()  // カスタム設定サブ → 通知音サブ
           settings.render.onActivate()  // カスタム行を確定 → root へ
-          settings.render.selected = 13
+          settings.render.selected = settings.rootRowIndex(for: .notificationSoundVolume) ?? 0
           _ = settings.render.onRight()
         }
       ),
@@ -238,6 +238,54 @@ extension DesignFlowSnapshotTests {
             settings.render.onActivate()
           }
         ),
+      ])
+  }
+
+  /// Settings パレット エージェントの起動コマンド: root → 潜る → ⇥ で codex タブへ → 警告表示
+  /// → エラーで確定拒否 → 修正して ↵ 確定（留まり・保存済み）→ リセット → Esc で root 戻り選択復元。
+  func testSettingsPaletteAgentCommands() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.fontSize] = 14
+    global[SettingKeys.backgroundOpacity] = 90
+    global[SettingKeys.backgroundBlur] = false
+    global[SettingKeys.cursorStyleBlink] = false
+    global[SettingKeys.defaultAgent] = "claude"
+    global[SettingKeys.agentCommandClaude] =
+      "CLAUDE_CONFIG_DIR=~/.claude-work claude --dangerously-skip-permissions"
+    let settings = SettingsPaletteModel(
+      values: ScopedSettingsValues(global: global),
+      fontNames: ["Menlo", "Monaco", "SF Mono"],
+      agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: .ja))
+    let stage = NSSize(width: 500, height: 480)
+    let rowIndex =
+      settings.rootRows.firstIndex {
+        if case .agentLaunchCommands = $0 { true } else { false }
+      } ?? 0
+    try flow(
+      "settings_palette_agent_commands", size: stage,
+      render: { paletteSnapshot(settings.render, canvas: stage) },
+      steps: [
+        ("root", { settings.render.selected = rowIndex }),
+        ("enter", { settings.render.onActivate() }),
+        ("tab_codex", { _ = settings.render.onTab() }),
+        ("warning", { settings.agentLaunchCommandEditor?.currentDraft = "codex --full-auto" }),
+        (
+          "error_reject",
+          {
+            settings.agentLaunchCommandEditor?.currentDraft = "codex --model \"gpt-5"
+            settings.agentLaunchCommandEditor?.confirm()
+          }
+        ),
+        (
+          "confirm_saved",
+          {
+            settings.agentLaunchCommandEditor?.currentDraft = "codex --no-daemon --full-auto"
+            settings.agentLaunchCommandEditor?.confirm()
+          }
+        ),
+        ("reset", { settings.agentLaunchCommandEditor?.reset() }),
+        ("back_root", { settings.render.onEscape() }),
       ])
   }
 

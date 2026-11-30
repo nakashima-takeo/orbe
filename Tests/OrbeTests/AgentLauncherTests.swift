@@ -95,4 +95,44 @@ final class AgentLauncherTests: OrbeTestCase {
     XCTAssertEqual(model.overlay, .none, "登録のためのオンボーディングを出さない")
     XCTAssertNil(model.onboarding)
   }
+
+  /// `resumeSpawn` はカスタム起動コマンド指定時に PATH 未検出でも `/bin/sh -c --` 形式で再開コマンドを組み、
+  /// 未指定かつ PATH 未検出なら nil（素のシェルへフォールバック）を返す。
+  func testResumeSpawnUsesCustomCommandEvenWhenNotOnPath() throws {
+    let launcher = AgentLauncher()
+    let session = AgentSession(command: "claude", sessionId: "sess-1")
+
+    XCTAssertNil(
+      launcher.resumeSpawn(for: session, customCommand: nil),
+      "PATH 未検出かつカスタム未設定は再開不能で nil")
+
+    let spawned = try XCTUnwrap(
+      launcher.resumeSpawn(
+        for: session, customCommand: "ENV=1 my-claude", firstInput: "続き"))
+    XCTAssertTrue(spawned.command.hasPrefix("/bin/sh -c -- "), spawned.command)
+    XCTAssertTrue(spawned.command.contains("ENV=1 my-claude \"$@\""), spawned.command)
+    XCTAssertTrue(spawned.command.contains("--resume sess-1 -- '続き'"), spawned.command)
+  }
+
+  /// `launchDefault` は注入された `availableAgentsProvider`（カスタム設定のみの未検出エージェント含む）と
+  /// `configuredDefault` から解決した `ResolvedAgent` を `onLaunch` へ渡す。
+  func testLaunchDefaultUsesAvailableAgentsProviderIncludingCustomOnlyAgent() {
+    let launcher = AgentLauncher()
+    let customAgy = ResolvedAgent(
+      command: "agy", source: .custom(command: "mise exec -- agy", detectedPath: nil))
+    let customClaude = ResolvedAgent(
+      command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil))
+    launcher.availableAgentsProvider = { [customClaude, customAgy] }
+    launcher.configuredDefault = { "agy" }
+
+    var launched: ResolvedAgent?
+    launcher.onLaunch = { agent, _ in launched = agent }
+
+    launcher.launchDefault()
+    XCTAssertEqual(launched, customAgy, "設定値が利用可能集合にあればそれを起動")
+
+    launcher.configuredDefault = { "codex" }
+    launcher.launchDefault()
+    XCTAssertEqual(launched, customClaude, "設定値が利用不可なら利用可能集合の先頭へフォールバック")
+  }
 }

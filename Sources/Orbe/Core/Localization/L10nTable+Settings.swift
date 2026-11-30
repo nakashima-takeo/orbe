@@ -83,6 +83,111 @@ extension L10n {
     .settingsSoundCustomErrStorage: (
       "音源を保存できませんでした", "Couldn't save the imported sound"
     ),
+    .settingsAgentCmds: ("エージェントの起動コマンド", "Agent launch commands"),
+    .settingsAgentCmdBreadcrumb: ("‹ エージェントの起動コマンド", "‹ Agent launch commands"),
+    .settingsAgentCmdDefault: ("既定", "Default"),
+    .settingsAgentCmdCustom: ("カスタム（%@）", "Custom (%@)"),
+    .settingsAgentCmdWsOverrideNote: (
+      "（この WS では %@ を上書き）", "(this workspace overrides %@)"
+    ),
+    .settingsAgentCmdHeading: ("%@ の起動コマンド", "%@ launch command"),
+    .settingsAgentCmdScopeOverride: ("この workspace · 上書き", "This workspace · Override"),
+    .settingsAgentCmdResetDefault: ("既定に戻す", "Reset to default"),
+    .settingsAgentCmdResetInherited: ("グローバル継承に戻す", "Reset to inherited"),
+    .settingsAgentCmdBadgeUnsaved: ("未保存", "Unsaved"),
+    .settingsAgentCmdBadgeSaved: ("保存済み", "Saved"),
+    .settingsAgentCmdBadgeResetDefault: ("既定に戻しました", "Reset to default"),
+    .settingsAgentCmdBadgeResetInherited: ("継承に戻しました", "Reset to inherited"),
+    .settingsAgentCmdHintGlobal: (
+      "⇥ エージェント切替   ↵ 確定   空で ↵ 既定に戻す   esc 戻る",
+      "⇥ Switch agent   ↵ Apply   Empty ↵ Reset to default   esc Back"
+    ),
+    .settingsAgentCmdHintWorkspace: (
+      "⇥ エージェント切替   ↵ 確定   空で ↵ 継承に戻す   esc 戻る",
+      "⇥ Switch agent   ↵ Apply   Empty ↵ Reset to inherited   esc Back"
+    ),
+    .settingsAgentCmdPlaceholderGlobal: (
+      "空のまま確定すると既定に戻ります", "Confirm empty to reset to default"
+    ),
+    .settingsAgentCmdPlaceholderWs: (
+      "空のまま確定するとグローバル継承に戻ります", "Confirm empty to reset to inherited"
+    ),
+    .settingsAgentCmdPreviewTitle: ("実行プレビュー", "Execution preview"),
+    .settingsAgentCmdPreviewSyntaxError: ("構文エラー", "Syntax error"),
+    .settingsAgentCmdPreviewNew: ("新規", "New"),
+    .settingsAgentCmdPreviewResume: ("再開", "Resume"),
+    .settingsAgentCmdPreviewFooter: (
+      "既定: %@ · /bin/sh で実行（エイリアス・関数は非展開）",
+      "Default: %@ · Runs via /bin/sh (aliases & functions not expanded)"
+    ),
+    .settingsAgentCmdPreviewGlobal: ("グローバル: %@", "Global: %@"),
+    .settingsAgentCmdErrControlChar: (
+      "改行や制御文字は含められません。1 行のコマンドとして入力してください。",
+      "Control characters and newlines are not allowed. Enter a single-line command."
+    ),
+    .settingsAgentCmdErrSingleQuote: (
+      "引用符 ' が閉じていません。修正してから確定してください。",
+      "Unclosed single quote ('). Fix it before confirming."
+    ),
+    .settingsAgentCmdErrDoubleQuote: (
+      "引用符 \" が閉じていません。修正してから確定してください。",
+      "Unclosed double quote (\"). Fix it before confirming."
+    ),
+    .settingsAgentCmdErrSubstitution: (
+      "%@ が閉じていません。修正してから確定してください。",
+      "Unclosed %@. Fix it before confirming."
+    ),
+    .settingsAgentCmdErrGroup: (
+      "%@ が閉じていません。修正してから確定してください。",
+      "Unclosed %@. Fix it before confirming."
+    ),
+    .settingsAgentCmdErrHeredoc: (
+      "ヒアドキュメント（<<）は 1 行の起動コマンドでは使えません。",
+      "Heredocs (<<) cannot be used in a single-line launch command."
+    ),
+    .settingsAgentCmdErrTrailingSlash: (
+      "末尾の単独 \\ は引き続く引数を壊します。取り除いてください。",
+      "A trailing unescaped \\ breaks appended arguments. Remove it."
+    ),
+    .settingsAgentCmdErrComment: (
+      "引用符外の # はコメントになり、再開引数や入力が渡らなくなります。",
+      "An unquoted # starts a comment and drops appended arguments."
+    ),
+    .settingsAgentCmdErrConsecutiveOp: (
+      "演算子 %@ の位置が不正です。コマンド構文を修正してください。",
+      "Unexpected operator %@. Fix the command syntax."
+    ),
+    .settingsAgentCmdErrTrailingOp: (
+      "末尾の %@ に続くコマンドまたは対象が不足しています。",
+      "Missing command or target after trailing %@."
+    ),
+    .settingsAgentCmdErrCompoundEnd: (
+      "末尾が %@ で終わる構文には再開引数や入力を連結できません。",
+      "Commands ending with %@ cannot receive appended arguments."
+    ),
+    .settingsAgentCmdErrNoCommand: (
+      "実行するコマンド名がありません。環境変数やリダイレクトの後ろにコマンドを指定してください。",
+      "No command to execute. Specify a command after variable assignments or redirections."
+    ),
+    .settingsAgentCmdErrShellSyntax: (
+      "/bin/sh の構文エラーがあります。コマンド構文を確認してください。",
+      "Invalid /bin/sh command syntax. Check the command."
+    ),
+    .settingsAgentCmdWarnNoDaemon: (
+      "--no-daemon が含まれていません。共有デーモン経由になると、状態報告と MCP が別のタブに紐付くことがあります（このまま確定できます）。",
+      "--no-daemon is missing. Via the shared daemon, status reports and MCP may attach to "
+        + "another tab (you can still confirm)."
+    ),
+    .settingsAgentCmdWarnSkipPerms: (
+      "--dangerously-skip-permissions が含まれていません。1 手ごとの確認待ちが Orbe の状態表示に反映されないことがあります（このまま確定できます）。",
+      "--dangerously-skip-permissions is missing. Per-step confirmation prompts may not appear "
+        + "in Orbe's status indicator (you can still confirm)."
+    ),
+    .settingsAgentCmdWarnCompound: (
+      "複合コマンド（; / && / || / | / &）が含まれています。再開引数や最初の入力は末尾のコマンドにだけ渡されます（このまま確定できます）。",
+      "Compound command (; / && / || / | / &) detected. Resume arguments and initial input are "
+        + "passed only to the final command (you can still confirm)."
+    ),
 
     // MARK: Settings registry
     .settingsFontSize: ("フォントサイズ", "Font Size"),
@@ -94,6 +199,9 @@ extension L10n {
     .settingsTabTitleFontSystemName: ("システム等幅", "System monospace"),
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
+    .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
+    .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
+    .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),
     .settingsBackgroundOpacity: ("背景の不透明度", "Background Opacity"),
     .settingsBackgroundBlur: ("背景のブラー", "Background Blur"),
     .settingsCursorBlink: ("カーソルの点滅", "Cursor Blink"),
