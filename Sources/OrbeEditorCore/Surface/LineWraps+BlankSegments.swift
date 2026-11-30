@@ -30,8 +30,9 @@ extension LineWraps {
   /// 行 `line`（`0..<行の数`）より上の、字の無い段の数の合計。
   func blankSegments(before line: Int) -> Int {
     guard let blanks else { return 0 }
-    let (index, before) = blanks.locate(line, by: \.lines)
-    return before.blank + (line - before.lines) * blanks[index].each
+    let found = blanks.locateElement(line, by: \.lines)
+    let each = found.summary.blank / found.summary.lines
+    return found.before.blank + (line - found.before.lines) * each
   }
 
   /// 行 `lines` の字の無い段の数を、続きの列 `runs`（上から。行の数の合計は `lines` の長さ）に置き換える。前と違う行が

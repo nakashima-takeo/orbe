@@ -49,6 +49,34 @@ final class SummaryTreeTests: XCTestCase {
     }
   }
 
+  /// 打鍵のような小さな置き換え（1 つの葉の中で、根からその葉までの経路だけを写す変更）を深い木に繰り返し、要素の探索・
+  /// 前の和と、見つけた要素の要約を配列と照合する。壊れると、節が子ごとに持つ数と要約が古いまま残り、探索が違う要素を
+  /// 返す（文書の行の頭のオフセットや、行の段の数がずれる）。
+  func testSmallReplacementsKeepTheLookupsInStep() {
+    var generator = SeededGenerator(seed: 41)
+    var reference = (0..<20_000).map { $0 % 5 }
+    var tree = SummaryTree(reference.map(Item.init))
+    for step in 0..<3_000 {
+      let lower = Int.random(in: 0...reference.count, using: &generator)
+      let removed = Int.random(in: 0...min(3, reference.count - lower), using: &generator)
+      let values = (0..<Int.random(in: 0...3, using: &generator)).map { _ in
+        Int.random(in: 0...4, using: &generator)
+      }
+      reference.replaceSubrange(lower..<(lower + removed), with: values)
+      tree.replaceSubrange(lower..<(lower + removed), with: values.map(Item.init))
+      if step % 300 == 299 { assertMatches(tree, reference, &generator) }
+    }
+  }
+
+  /// 和が全体以上の位置を探すと、番号は要素の数、前の和は全体の和、要素の要約はゼロの要約になる。
+  func testLocatingPastTheEndFindsNoElement() {
+    let tree = SummaryTree([3, 0, 4].map(Item.init))
+    let found = tree.locateElement(7, by: \.sum)
+    XCTAssertEqual(found.index, 3)
+    XCTAssertEqual(found.before, Totals(count: 3, sum: 7))
+    XCTAssertEqual(found.summary, .zero)
+  }
+
   private func assertMatches(
     _ tree: SummaryTree<Item>, _ reference: [Int], _ generator: inout SeededGenerator,
     file: StaticString = #filePath, line: UInt = #line
@@ -71,6 +99,15 @@ final class SummaryTreeTests: XCTestCase {
       let found = tree.locate(position, by: \.sum)
       XCTAssertEqual(found.index, expected, "和 \(position) を含む要素", file: file, line: line)
       XCTAssertEqual(found.before.sum, sums[expected], file: file, line: line)
+      let element = tree.locateElement(position, by: \.sum)
+      XCTAssertEqual(element.index, expected, "和 \(position) を含む要素", file: file, line: line)
+      XCTAssertEqual(element.before, found.before, file: file, line: line)
+      XCTAssertEqual(
+        element.summary, Item(value: reference[expected]).summary, "見つけた要素の要約",
+        file: file, line: line)
+      let counted = tree.locateElement(index, by: \.count)
+      XCTAssertEqual(counted.index, index, "数 \(index) を含む要素", file: file, line: line)
+      XCTAssertEqual(counted.before.sum, sums[index], file: file, line: line)
     }
     let start = Int.random(in: 0..<reference.count, using: &generator)
     var indices: [Int] = []

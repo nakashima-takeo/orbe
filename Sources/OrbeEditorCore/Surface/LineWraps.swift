@@ -113,16 +113,15 @@ public struct LineWraps: Sendable {
   /// 行 `line` の段の数（行の外なら 1）。
   public func segments(ofLine line: Int) -> Int {
     guard line >= 0, line < lineCount else { return 1 }
-    if case .wrapped(let wrapped) = tree[tree.locate(line, by: \.lines).index].kind {
-      return wrapped.segments
-    }
-    return 1
+    let element = tree.locateElement(line, by: \.lines).summary
+    return element.lines == 1 ? element.segments : 1
   }
 
   /// 行 `line` の字の無い段の数（行の外なら 0）。
   public func blankSegments(ofLine line: Int) -> Int {
     guard let blanks, line >= 0, line < lineCount else { return 0 }
-    return blanks[blanks.locate(line, by: \.lines).index].each
+    let run = blanks.locateElement(line, by: \.lines).summary
+    return run.blank / run.lines
   }
 
   /// 行 `line` の折り返し（1 段の行と、行の外なら nil）。
@@ -207,18 +206,20 @@ public struct LineWraps: Sendable {
 
   /// 行 `line`（`0..<行の数`）より上の段の数。
   private func segments(before line: Int) -> Int {
-    let (index, before) = tree.locate(line, by: \.lines)
-    if case .plain = tree[index].kind { return before.segments + line - before.lines }
-    return before.segments
+    // 折り返した行の要素は 1 行で、その行の頭では `line == before.lines`——1 段の行の続きの要素と同じ式になる。
+    let before = tree.locate(line, by: \.lines).before
+    return before.segments + line - before.lines
   }
 
   /// 上から `segment` 番目の段（`0..<段の合計`）の行と、その行の中の段。
   private func line(atSegment segment: Int) -> (line: Int, offset: Int) {
-    let (index, before) = tree.locate(segment, by: \.segments)
-    switch tree[index].kind {
-    case .plain: return (before.lines + segment - before.segments, 0)
-    case .wrapped: return (before.lines, segment - before.segments)
+    let found = tree.locateElement(segment, by: \.segments)
+    let before = found.before
+    // 1 段の行の続きは段の数が行の数と同じで、折り返した行の要素は 1 行で 2 段以上。
+    guard found.summary.segments > found.summary.lines else {
+      return (before.lines + segment - before.segments, 0)
     }
+    return (before.lines, segment - before.segments)
   }
 
   /// 行ごとの折り返しの列を、1 段の行の続きをまとめた要素の列にする。
