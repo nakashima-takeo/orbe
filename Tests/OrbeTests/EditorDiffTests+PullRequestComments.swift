@@ -268,6 +268,36 @@ extension EditorDiffTests {
     XCTAssertFalse(draft.isWriting)
   }
 
+  /// 畳んだスレッドの頭の「解決を取り消す」が通らなければ、スレッドが開き、開いた姿に失敗の文が出る（畳んだ姿には失敗の文を
+  /// 出す所が無い）。
+  func testAFailedWriteFromACollapsedThreadOpensItToShowTheFailure() throws {
+    let remote = Remote()
+    remote.failure = .unreachable
+    remote.threads = [
+      GitHubPullRequestReview.Thread(
+        id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: true, canReply: true,
+        canResolve: false, canUnresolve: true,
+        comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
+    ]
+    let (diff, _) = try commentedDiff(remote)
+    let thread = try XCTUnwrap(diff.comments?.zone(thread: "T"))
+    pumpMain(until: { thread.surface != nil }, "スレッドが置かれる")
+    XCTAssertTrue(thread.isCollapsed, "前提: 解決済みのスレッドは畳んで出る")
+
+    thread.zone(.pressed(PrCommentControl.resolve))
+    pumpMain(until: { thread.failure != nil }, "失敗が届く")
+    XCTAssertEqual(remote.writes, [.setResolved(thread: "T", false)])
+    XCTAssertFalse(thread.isCollapsed, "失敗の文を出すために開く")
+    XCTAssertTrue(controls(of: thread).contains(.collapse), "開いた姿の絵になる")
+    let failure = try XCTUnwrap(thread.failure)
+    let elements = thread.picture(width: 600).layers.flatMap { $0.layer.elements }
+    let drawn = elements.compactMap { element -> String? in
+      guard case .text(let text) = element else { return nil }
+      return text.runs.map(\.string).joined()
+    }
+    XCTAssertTrue(drawn.contains { !$0.isEmpty && failure.hasPrefix($0) }, "失敗の文が絵に出る")
+  }
+
   /// 空の欄（空白と改行だけの欄も空とみなす）から焦点が外れたら欄は閉じ、本文がある欄は焦点が外れても開いたまま。
   func testAnEmptyDraftClosesWhenItLosesFocus() throws {
     let (diff, surface) = try commentedDiff(Remote())

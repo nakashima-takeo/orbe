@@ -21,7 +21,7 @@ enum PrCommentControl: Hashable {
   case save(comment: String)
   /// 編集の欄の「キャンセル」。
   case cancelEdit(comment: String)
-  /// 畳んだ姿——頭の帯と 1 行の札——の行（開く）。
+  /// 畳んだスレッドの頭の行（開く）。
   case expand
   /// 本文のリンク（コメントの id と、そのコメントの本文の層の中の通し番号）。
   case link(comment: String, index: Int)
@@ -75,9 +75,13 @@ final class PrCommentZone: SurfaceZone {
   var isWriting = false {
     didSet { if isWriting != oldValue { redraw() } }
   }
-  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。
+  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。畳んだ姿には失敗の文を出す所が無いので、失敗が届いたら開く。
   var failure: String? {
-    didSet { if failure != oldValue { redraw() } }
+    didSet {
+      guard failure != oldValue else { return }
+      if failure != nil { isCollapsed = false }
+      redraw()
+    }
   }
   /// 欄の下に出す、置き場所の文（無ければ nil）。
   var notice: PrCommentNotice? {
@@ -245,7 +249,7 @@ final class PrCommentZone: SurfaceZone {
     switch subject {
     case .draft:
       composed = PrCommentPicture.draft(composer, state, width: width)
-    case .thread(let thread) where isCollapsed && editors.isEmpty:
+    case .thread(let thread) where isCollapsed && canCollapse:
       composed = PrCommentPicture.collapsed(thread, state, width: width)
     case .thread(let thread):
       let bodies = bodies.bodies(

@@ -245,7 +245,7 @@ private struct CommentSteps {
     settle()
   }
 
-  /// 左の列を閉じる（本体が並列の境の値より広くなる）。
+  /// 前の段で畳んだスレッドを開き、左の列を閉じる（本体が並列の境の値より広くなる）。
   func side() {
     zone("T_coalesce")?.zone(.pressed(PrCommentControl.expand))
     scene.pane.sidebar.setOpen(false)
