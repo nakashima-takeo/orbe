@@ -99,6 +99,22 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertEqual(
       BrowserInteractionContext.handoffCard.containmentBoundary(hasNavigatedWebView: true),
       .selfLayer)
+    XCTAssertEqual(
+      BrowserInteractionContext.handoffCard.disposition(
+        for: .showSettings, isArrowTabSwitch: false, isTextEditorInPopover: false),
+      .forward)
+    XCTAssertEqual(
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+        .focusTarget(hasNavigatedWebView: true),
+      .selfLayer)
+    XCTAssertEqual(
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+        .disposition(for: .openExternal),
+      .consume)
+    XCTAssertEqual(
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+        .disposition(for: .focusAddressBar),
+      .execute)
   }
 
   /// フォーム vs ユーティリティポップオーバー、URL/新タブ vs Find/Console 入力のキー裁定・`Tab` 境界差を守る。

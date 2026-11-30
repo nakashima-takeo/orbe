@@ -86,6 +86,11 @@ extension BrowserLayerViewTests {
     ] {
       XCTAssertTrue(browser.performKeyEquivalent(with: event))
     }
+    // メニュー・ツールバー・セッション直接入口でも hasLiveWebPage ガードが効く。
+    XCTAssertNil(browser.session.setActiveSiteZoom(125))
+    browser.openFindBar()
+    browser.printActivePage()
+    XCTAssertFalse(browser.reloadPage())
     XCTAssertTrue(browser.session.store.siteZooms.isEmpty, "案内カード上で site_zooms を汚染しない")
     XCTAssertFalse(browser.findController.isOpen)
     XCTAssertTrue(fake.printedWebViewIds.isEmpty)
@@ -239,5 +244,116 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(browser.isEditingURL, "案内カードトグルは URL 編集を終了する")
     XCTAssertTrue(session.store.isExternalHandoffHost("www.netflix.com"))
     XCTAssertTrue(window.firstResponder === browser)
+  }
+
+  /// 裏ページなしの案内カードでは `canGoBack == false`・`Esc` 素通し・ピン留め有効・`⌘L` 編集と別 URL 確定・
+  /// 未 materialize カードでのサイトデータ消去・「今回だけ Orbe 内で開く」（狭幅オーバーレイ自動閉鎖）が成り立ち、
+  /// Console 評価欄フォーカス中のカード出現でも焦点が `NSWindow` へ落ちないことを守る。
+  func testHandoffCardWithoutUnderlyingPagePinURLEditOpenInAppAndConsoleFocusReclaim() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/watch": "<!doctype html><title>Watch</title><p>w</p>",
+      "/origin": "<!doctype html><title>Origin</title><p>o</p>",
+    ])
+    defer { server.stop() }
+    let watchURL = server.url(for: "/watch")
+    let originURL = server.url(for: "/origin")
+    let externalURL = URL(string: "https://www.netflix.com/watch/7")!
+
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    XCTAssertTrue(session.setExternalHandoffHost("www.netflix.com", enabled: true))
+
+    // 1. 裏ページなしカード: canGoBack == false・Esc 素通し・ピン留め有効・サイトデータ消去は転送先ホストで動作。
+    browser.load(externalURL)
+    XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertFalse(browser.toolbar.canGoBack, "裏ページなしでは戻る無効")
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+      isARepeat: false, keyCode: 53)!
+    XCTAssertFalse(browser.performKeyEquivalent(with: esc), "裏ページなしカードの Esc は素通し")
+    XCTAssertTrue(browser.isShowingHandoffCard)
+
+    browser.toggleActiveTabPin()
+    XCTAssertEqual(session.store.activeTab?.section, .pinned, "裏ページなしカードはピン留め有効")
+    browser.toggleActiveTabPin()
+    XCTAssertEqual(session.store.activeTab?.section, .today)
+
+    var clearedHost: String?
+    session.clearSiteDataForActiveTab { clearedHost = $0 }
+    pumpMain(until: { clearedHost != nil }, timeout: 5, "未 materialize 案内カードでサイトデータ消去完了")
+    XCTAssertEqual(clearedHost, "www.netflix.com")
+
+    // 2. ⌘L 編集開始でカード URL が入り Esc でカード維持、別 URL 確定でカード解除＋通常遷移。
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("l")))
+    XCTAssertTrue(browser.isEditingURL)
+    XCTAssertEqual(browser.toolbar.editingText, externalURL.absoluteString)
+    XCTAssertTrue(browser.performKeyEquivalent(with: esc))
+    XCTAssertFalse(browser.isEditingURL)
+    XCTAssertTrue(browser.isShowingHandoffCard)
+
+    var finishes = 0
+    browser.onNavigationFinish = { finishes += 1 }
+    XCTAssertTrue(browser.commitURLEditing(originURL.absoluteString))
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "別 URL 確定でカード解除し読込完了")
+    XCTAssertFalse(browser.isShowingHandoffCard)
+
+    // 3. Console 評価欄フォーカス中のカード出現での焦点保護と、狭幅オーバーレイ上の onOpenInApp 動作。
+    try assertConsoleFocusReclaimAndNarrowOpenInApp(
+      hosted: hosted, watchURL: watchURL, externalURL: externalURL, finishes: { finishes })
+  }
+
+  private func assertConsoleFocusReclaimAndNarrowOpenInApp(
+    hosted: Hosted, watchURL: URL, externalURL: URL, finishes: () -> Int
+  ) throws {
+    let (window, browser) = (hosted.window, hosted.browser)
+    let session = browser.session
+    var focusDropResponders: [String] = []
+    window.onFirstResponderChange = { responder in
+      let focused = window.isKeyWindow && browser.focusIsInside
+      browser.setFocused(focused)
+      if !focused { focusDropResponders.append(String(describing: responder)) }
+    }
+
+    browser.setConsoleOpen(true, focusingBrowser: false)
+    browser.consoleModel.evalFocusToken &+= 1
+    flush(window)
+    pumpMain(
+      until: {
+        (window.firstResponder as? NSTextView)?.isDescendant(of: browser.consoleDrawerHost) == true
+      }, timeout: 5, "前提: Console 評価欄に焦点")
+    focusDropResponders.removeAll()
+
+    browser.load(externalURL)
+    flush(window)
+    XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertFalse(browser.consoleModel.isEvalFocused, "Console 評価欄無効化時にフォーカス状態を解除する")
+    XCTAssertEqual(focusDropResponders, [], "Console 評価欄無効化時に焦点が NSWindow へ落ちない")
+    XCTAssertTrue(window.firstResponder === browser)
+    browser.setConsoleOpen(false, focusingBrowser: false)
+
+    // 狭幅右シートでオーバーレイサイドバー表示中に onOpenInApp を実行 → オーバーレイ閉鎖＋実読込完了。
+    XCTAssertTrue(session.setExternalHandoffHost("127.0.0.1", enabled: true))
+    browser.setMode(.sheet, animated: false)
+    browser.setSheetRatio(0.42)
+    window.setContentSize(NSSize(width: 960, height: 640))
+    window.contentView?.layoutSubtreeIfNeeded()
+    browser.load(watchURL)
+    browser.setSidebarOpen(true)
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertTrue(browser.isSidebarOverlay, "前提: 狭幅オーバーレイ表示中")
+
+    let beforeInApp = finishes()
+    XCTAssertEqual(session.activeHandoffState?.url, watchURL, "前提: watchURL の案内カード表示中")
+    browser.handoffActions.onOpenInApp()
+    pumpMain(until: { finishes() > beforeInApp }, timeout: 5, "カードから Orbe 内で読込完了")
+    XCTAssertFalse(browser.isShowingHandoffCard)
+    XCTAssertFalse(browser.isSidebarOverlay, "onOpenInApp 後に狭幅オーバーレイを自動で閉じる")
+    XCTAssertTrue(window.firstResponder === browser.webView)
   }
 }
