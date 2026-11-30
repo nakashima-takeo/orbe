@@ -6,7 +6,7 @@ import XCTest
 /// 行ごとの折り返しの木と、縦の並びの段の式。壊れると、折り返した面で行・キャレット・当たりが別の段の位置に出る、打鍵で
 /// 段の数が変わった後の行の位置がずれる。
 final class LineWrapsTests: XCTestCase {
-  private static func wrapped(_ segments: Int) -> WrappedLine {
+  static func wrapped(_ segments: Int) -> WrappedLine {
     let starts = (1..<segments).map { Int32($0 * 10) }
     return WrappedLine(starts: starts, indent: 0, ends: starts.map { $0 + 1 })
   }
