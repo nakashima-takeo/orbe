@@ -53,7 +53,8 @@ struct BrowserMoreActionRow: View {
           Text(subtitle)
             .font(Font.theme.browserSidebarProfilePill)
             .foregroundStyle(Color.theme.textMuted)
-            .lineLimit(1)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
       Spacer(minLength: Theme.Space.tick)
