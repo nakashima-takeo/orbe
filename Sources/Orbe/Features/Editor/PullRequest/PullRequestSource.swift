@@ -38,6 +38,12 @@ struct PullRequestSource {
       _ write: GitHubReviewWrite, _ nodeID: String, _ pendingReview: String?,
       _ reviewedCommit: String, _ completion: @escaping (GitHubReviewWriteResult) -> Void
     ) -> Void
+  /// PR のレビューとチェックの結果（→ `GitHubCLI.pullRequestResults`）。
+  var results:
+    (
+      _ id: GitHubItemID,
+      _ completion: @escaping (Result<GitHubPullRequestResults, GitHubFailure>) -> Void
+    ) -> Void
 
   static func gh(_ cli: GitHubCLI = .shared, cache: GitHubCache = .shared) -> PullRequestSource {
     PullRequestSource(
@@ -52,6 +58,7 @@ struct PullRequestSource {
       writeReview: {
         cli.writeReview(
           $0, pullRequest: $1, pendingReview: $2, reviewedCommit: $3, completion: $4)
-      })
+      },
+      results: { cli.pullRequestResults($0, completion: $1) })
   }
 }

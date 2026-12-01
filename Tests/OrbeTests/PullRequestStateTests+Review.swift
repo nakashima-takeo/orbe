@@ -255,4 +255,18 @@ extension PullRequestStateTests {
     XCTAssertEqual(gitHub.reviewWrites.first?.write, .submit(.approve, body: ""))
     XCTAssertEqual(gitHub.reviewWrites.first?.reviewedCommit, seen)
   }
+
+  /// 送信が通ると、レビューとチェックの結果を読み直す（自分の承認で、全体の判定が変わる）。
+  func testASubmittedReviewReadsTheResultsAgain() throws {
+    let (_, state) = try submittableState()
+    gitHub.results = .success(
+      GitHubPullRequestResults(
+        headCommit: "h", decision: .approved, opinions: [.init(author: "me", verdict: .approved)],
+        unreadOpinions: 0, checkCounts: .init(), checks: [], unreadChecks: 0))
+    state.reviewDraft.event = .approve
+    XCTAssertTrue(state.submitReview { _ in })
+
+    gitHub.finishReviewWrite()
+    pumpMain(until: { state.results?.decision == .approved }, "送信が通ると、結果を読み直す")
+  }
 }

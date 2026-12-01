@@ -8,8 +8,8 @@
   /// HookRegistry.swift と README.md の変更）。変更ファイル 5・確認済み 3・コミット 3（デザインの見本と同じ数）。PR の先頭と
   /// コミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、手元とのずれは「この worktree でチェックアウト済み」になる。
   /// 追加と削除の行数は、手元の git が数えた値を答える。
-  /// レビューのやりとりは `PrFixtureReview` が答える。出どころは面より先に根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に
-  /// 作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
+  /// レビューのやりとりは `PrFixtureReview` が、レビューとチェックの結果は `PrFixtureResults` が答える。出どころは面より先に
+  /// 根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
   enum PrFixtures {
     static let branch = "feature/agent-hooks"
 
@@ -38,6 +38,8 @@
       let directory: URL
       /// 差し替えの GitHub のレビューのやりとり（書き込みの答え方を変えられる）。
       let review: PrFixtureReview
+      /// 差し替えの GitHub のレビューとチェックの結果（答える姿を変えられる）。
+      let results: PrFixtureResults
       /// 差し替えの GitHub が中身の読みと確認済みの書き込みに返す失敗（失敗の札を撮る）。
       let faults: Faults
       var group: TabGroup { tab.group }
@@ -45,10 +47,14 @@
       var panel: PrPanel { pane.pullRequest }
       private var warmWindow: NSWindow?
 
-      init(tab: TerminalTab, directory: URL, review: PrFixtureReview, faults: Faults) {
+      init(
+        tab: TerminalTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
+        faults: Faults
+      ) {
         self.tab = tab
         self.directory = directory
         self.review = review
+        self.results = results
         self.faults = faults
       }
 
@@ -67,12 +73,14 @@
         warmWindow = window
       }
 
-      /// 答えが出た（PR なら中身と手元とのずれまで揃った）。
+      /// 答えが出た（PR なら中身と手元とのずれ、レビューのやりとりと結果の答えまで揃った）。
       var isReady: Bool {
         switch panel.pullRequest.answer {
         case .reading: false
         case .pullRequest(let state):
           state.content != nil && panel.pullRequest.drift != nil && !panel.layout.items.isEmpty
+            && (state.review != nil || state.reviewFailure != nil)
+            && (state.results != nil || state.resultsFailure != nil)
         case .noPullRequest(let creation): creation.published != .checking
         case .unavailable: true
         }
@@ -113,9 +121,12 @@
       if case .defaultBranch = answer { try FixtureGit(directory: dir)(["switch", "-q", "main"]) }
       let root = GitWorktreeRoot.root(of: dir.path)
       let review = PrFixtureReview(head: { headCommit(answer, dir: dir) })
+      let results = PrFixtureResults(head: { headCommit(answer, dir: dir) })
       let faults = Faults()
       _ = BranchPullRequest.shared(
-        for: root, source: source(answer, base: base, dir: dir, review: review, faults: faults))
+        for: root,
+        source: source(
+          answer, base: base, dir: dir, answers: (review, results), faults: faults))
       let group = TabGroup(
         key: root, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
       var settings = SettingsLayer()
@@ -125,16 +136,18 @@
       group.view.add(terminal: tab.terminal)
       group.view.show(terminal: tab.terminal)
       group.editor.selectScreen(.pullRequest)
-      return Scene(tab: tab, directory: dir, review: review, faults: faults)
+      return Scene(tab: tab, directory: dir, review: review, results: results, faults: faults)
     }
 
     private static let me = GitHubRepoName(nameWithOwner: "orbe/orbe")
 
     /// 差し替えの出どころ。確認済みの書き込みは覚えておき、読み直しの答えに載せる（GitHub と同じく、書いた値が次の読み直しに
-    /// 出る）。レビューのやりとりは `review` が答える。
+    /// 出る）。レビューのやりとりと、レビューとチェックの結果は `answers` が答える。
     private static func source(
-      _ answer: Answer, base: String, dir: URL, review: PrFixtureReview, faults: Faults
+      _ answer: Answer, base: String, dir: URL,
+      answers: (review: PrFixtureReview, results: PrFixtureResults), faults: Faults
     ) -> PullRequestSource {
+      let review = answers.review
       let ref = GitHubBranchRef(repo: me, branch: branch)
       let found: GitHubBranchPullRequests.Branch
       switch answer {
@@ -179,7 +192,8 @@
           if let failure = review.readFailure { return completion(.failure(failure)) }
           completion(.success(review.read()))
         },
-        writeReview: { write, _, _, _, completion in review.write(write, completion: completion) })
+        writeReview: { write, _, _, _, completion in review.write(write, completion: completion) },
+        results: { _, completion in completion(answers.results.read()) })
     }
 
     /// PR の先頭のコミット（`notFetched` なら手元に無いコミット）。
@@ -343,6 +357,16 @@
         }
     }
 
+    private struct PrPane: NSViewRepresentable {
+      let pane: EditorPaneView
+
+      func makeNSView(context: Context) -> EditorPaneView { pane }
+
+      func updateNSView(_ view: EditorPaneView, context: Context) {}
+    }
+  }
+
+  extension PrFixtures {
     /// `base` から手元の HEAD までの、ファイルごとの追加と削除の行数（git の数え方）。
     private static func lineCounts(since base: String, in dir: URL) -> [String: GitLineCounts] {
       let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
@@ -359,14 +383,6 @@
     private static func revision(_ name: String, in dir: URL) -> String {
       let output = GitRunner.shared.runSync(["rev-parse", name], cwd: dir.path)
       return (String(bytes: output.stdout, encoding: .utf8) ?? "").trimmingCharacters(in: .newlines)
-    }
-
-    private struct PrPane: NSViewRepresentable {
-      let pane: EditorPaneView
-
-      func makeNSView(context: Context) -> EditorPaneView { pane }
-
-      func updateNSView(_ view: EditorPaneView, context: Context) {}
     }
   }
 #endif

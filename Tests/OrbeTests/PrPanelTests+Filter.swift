@@ -95,7 +95,7 @@ extension PrPanelTests {
     XCTAssertTrue(panel.matchesNothing, "本体のファイルを残しているだけ")
   }
 
-  /// worktree の今の PR が替わると、左の列の切り替え（変更ファイルかコミットか）・絞り込み・フォルダの開閉・説明の開閉は
+  /// worktree の今の PR が替わると、左の列の切り替え（変更ファイルかコミットか）・絞り込み・フォルダの開閉・説明の開閉・チェックの一覧の開閉は
   /// 既定に戻り、次の PR の変更ファイルが全部並ぶ。
   func testAnotherPullRequestStartsFromTheDefaultView() throws {
     let previous = try shown()
@@ -103,6 +103,7 @@ extension PrPanelTests {
     panel.setFilterText("md")
     panel.toggleUnviewedOnly()
     panel.isDescriptionOpen = true
+    panel.isChecksOpen = true
     panel.show(.commits)
 
     number = 10
@@ -119,5 +120,6 @@ extension PrPanelTests {
         panel.layout.items.compactMap { if case .file(let path, _, _) = $0 { path } else { nil } }),
       ["src/a/x.swift", "src/a/y.swift", "src/b.swift", "README.md"])
     XCTAssertFalse(panel.isDescriptionOpen)
+    XCTAssertFalse(panel.isChecksOpen)
   }
 }

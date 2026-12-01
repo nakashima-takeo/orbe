@@ -1,7 +1,8 @@
 import Foundation
 
-/// スレッドの置き方——スレッドを diff に置けるかの決まり（1 つ）と、それから導く未送信のコメントの一覧・今の diff に置けない
-/// 未解決のスレッドの数・ファイルごとのコメント数。コメントの層・ポップアップ・PR の一覧のどれもが、この決まりを読む。
+/// スレッドの置き方——スレッドを diff に置けるかの決まり（1 つ）と、それから導く未送信のコメントの一覧・未解決のスレッドの
+/// 一覧と解決済みの数・今の diff に置けない未解決のスレッドの数・ファイルごとのコメント数。コメントの層・ポップアップ・PR の
+/// 一覧・概要のどれもが、この決まりを読む。
 extension PullRequestState {
   /// スレッドを diff に置けるか。「まだ分からない」は、読みが走っている間（両端を求めている・版を揃える読みを待っている）
   /// だけで、これ以上読まない間は置けないと答える。
@@ -9,7 +10,8 @@ extension PullRequestState {
   /// 「まだ分からない」の間は、前に決まった答えを保つ（コメントの層は前に置いた絵を残し、導いた値は前の答えを使う →
   /// `Placements`）。前に決まった答えが無ければ、読む側ごとに次のように扱う（ここだけに書く）:
   /// - コメントの層: 置かない（決まるまで待つ。返信の書きかけがあれば行を追う欄に残す）。
-  /// - ポップアップの未送信のコメントの一覧: 置けるとみなす（押せば diff を開き、置かれたら見せる）。
+  /// - ポップアップの未送信のコメントの一覧・概要の未解決のスレッドの一覧: 置けるとみなす（押せば diff を開き、置かれたら
+  ///   見せる）。
   /// - 今の diff に置けない未解決のスレッドの数: 数えない。
   /// - PR の一覧のファイルの行のコメント数: 数えない。
   enum Placement: Equatable {
@@ -72,6 +74,21 @@ extension PullRequestState {
     let isPlaceable: Bool
   }
 
+  /// 未解決のスレッド 1 つ——スレッドの場所と、最初のコメントの書いた人・本文の先頭の 1 行・時刻。
+  struct UnresolvedThread: Equatable {
+    let thread: String
+    /// 最初のコメントの id。
+    let comment: String
+    let path: String
+    /// スレッドが付いた行の範囲。行を持たないスレッドなら nil。
+    let lines: GitHubLineRange?
+    let author: String?
+    let firstLine: String
+    let createdAt: Date
+    /// 今の diff に置ける（置き方が「まだ分からない」間は、置けるとみなす）。
+    let isPlaceable: Bool
+  }
+
   /// 置き方の材料——最後に読めたレビューのやりとり・中身の先頭・diff の両端の様子・GitHub が答えた変更ファイル・揃える読みを
   /// やめているか。
   struct PlacementInputs {
@@ -123,6 +140,9 @@ extension PullRequestState {
     /// 最後に読めたレビューのやりとりの、未送信のコメント。並びはパスの順 → 終わりの行の順（行を持たないものはそのファイルの最後）→
     /// 書いた時刻の順。
     let pendingComments: [PendingComment]
+    /// 最後に読めたレビューのやりとりの、未解決のスレッド（並びは未送信のコメントと同じ）と、解決済みのスレッドの数。
+    let unresolvedThreads: [UnresolvedThread]
+    let resolvedThreadCount: Int
     /// 今の diff に置けない未解決のスレッドの数。
     let outdatedThreadCount: Int
     /// ファイルごとの、今の diff に置けるスレッドのコメントの総数。
@@ -131,7 +151,19 @@ extension PullRequestState {
     let answers: [String: PlacementAnswer]
 
     static let empty = Placements(
-      pendingComments: [], outdatedThreadCount: 0, commentCounts: [:], answers: [:])
+      pendingComments: [], unresolvedThreads: [], resolvedThreadCount: 0, outdatedThreadCount: 0,
+      commentCounts: [:], answers: [:])
+
+    /// 一覧の並び——パスの順 → 終わりの行の順（行を持たないものはそのファイルの最後）→ 書いた時刻の順。
+    private static func precedes(
+      _ a: (thread: GitHubPullRequestReview.Thread, comment: GitHubPullRequestReview.Comment),
+      _ b: (thread: GitHubPullRequestReview.Thread, comment: GitHubPullRequestReview.Comment)
+    ) -> Bool {
+      if a.thread.path != b.thread.path { return a.thread.path < b.thread.path }
+      let (x, y) = (a.thread.lines?.end.line, b.thread.lines?.end.line)
+      if x != y { return (x ?? .max) < (y ?? .max) }
+      return (a.comment.createdAt, a.comment.id) < (b.comment.createdAt, b.comment.id)
+    }
 
     init(_ inputs: PlacementInputs, previous: Placements) {
       let threads = inputs.review?.threads ?? []
@@ -160,16 +192,22 @@ extension PullRequestState {
       let found = threads.flatMap { thread in
         thread.comments.filter(\.isPending).map { (thread: thread, comment: $0) }
       }
-      pendingComments = found.sorted { a, b in
-        if a.thread.path != b.thread.path { return a.thread.path < b.thread.path }
-        let (x, y) = (a.thread.lines?.end.line, b.thread.lines?.end.line)
-        if x != y { return (x ?? .max) < (y ?? .max) }
-        return (a.comment.createdAt, a.comment.id) < (b.comment.createdAt, b.comment.id)
-      }.map { thread, comment in
+      pendingComments = found.sorted(by: Self.precedes).map { thread, comment in
         PendingComment(
           id: comment.id, thread: thread.id, path: thread.path, lines: thread.lines,
           body: comment.body, isPlaceable: placement(thread) != .unplaceable)
       }
+      unresolvedThreads = threads.compactMap { thread in
+        guard !thread.isResolved, let first = thread.comments.first else { return nil }
+        return (thread: thread, comment: first)
+      }.sorted(by: Self.precedes).map { thread, comment in
+        UnresolvedThread(
+          thread: thread.id, comment: comment.id, path: thread.path, lines: thread.lines,
+          author: comment.author,
+          firstLine: comment.body.split(whereSeparator: \.isNewline).first.map(String.init) ?? "",
+          createdAt: comment.createdAt, isPlaceable: placement(thread) != .unplaceable)
+      }
+      resolvedThreadCount = threads.count(where: \.isResolved)
       outdatedThreadCount = threads.count { !$0.isResolved && placement($0) == .unplaceable }
       var counts: [String: Int] = [:]
       for thread in threads where placement(thread) == .placeable {
@@ -180,10 +218,13 @@ extension PullRequestState {
     }
 
     private init(
-      pendingComments: [PendingComment], outdatedThreadCount: Int, commentCounts: [String: Int],
+      pendingComments: [PendingComment], unresolvedThreads: [UnresolvedThread],
+      resolvedThreadCount: Int, outdatedThreadCount: Int, commentCounts: [String: Int],
       answers: [String: PlacementAnswer]
     ) {
       self.pendingComments = pendingComments
+      self.unresolvedThreads = unresolvedThreads
+      self.resolvedThreadCount = resolvedThreadCount
       self.outdatedThreadCount = outdatedThreadCount
       self.commentCounts = commentCounts
       self.answers = answers

@@ -336,6 +336,24 @@ enum PrPanelText {
     l10n.format(.editorPrReviewReadFailed, text(failure, empty: .editorPrFailedRead, l10n.language))
   }
 
+  /// スレッドの場所 `ファイル名:行`（範囲なら `ファイル名:始まりの行-終わりの行`。番号はスレッドの頭と同じ規則で、側をまたぐ
+  /// 範囲だけ差分の記号 − ＋ を付ける。行を持たなければ `ファイル名`）。レビューのポップアップの場所の札と、概要の未解決の
+  /// スレッドの行が使う。
+  @MainActor
+  static func place(_ path: String, _ lines: GitHubLineRange?) -> String {
+    let name = (path as NSString).lastPathComponent
+    guard let lines else { return name }
+    guard lines.start != nil else { return "\(name):\(lines.end.line)" }
+    let (start, end) = PrCommentPicture.lineNumbers(lines)
+    return "\(name):\(start)-\(end)"
+  }
+
+  /// レビューとチェックの結果の読みの失敗の文。
+  static func resultsReadFailure(_ failure: GitHubFailure, _ l10n: LocalizationStore) -> String {
+    l10n.format(
+      .editorPrResultsReadFailed, text(failure, empty: .editorPrFailedRead, l10n.language))
+  }
+
   /// レビューへの書き込み（コメント・返信・解決・レビューの送信）の失敗の文。時間切れは、GitHub に届いていたかもしれないことを
   /// 告げる。
   static func writeFailure(_ failure: GitHubFailure, _ language: Language) -> String {

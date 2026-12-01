@@ -190,6 +190,30 @@ extension PrPanelTests {
     XCTAssertEqual(state.pendingComments.map(\.isPlaceable), [false])
   }
 
+  /// 概要の未解決のスレッドの「表示」は、今の diff に置けるスレッドなら面にその場所を開くよう頼み、置けないスレッド
+  /// （ファイル単位）なら GitHub の PR を開く。
+  func testShowingAnUnplaceableThreadOpensThePullRequestOnGitHub() throws {
+    threads = [
+      thread("T_line", path: "README.md", line: 2, comments: 1),
+      thread("T_file", path: "README.md", line: nil, comments: 1),
+    ]
+    let state = try reviewed()
+    var opened: [URL] = []
+    var revealed: [String] = []
+    panel.onOpenURL = { opened.append($0) }
+    panel.onRevealThread = { revealed.append($0.thread) }
+    let unresolved = state.placements.unresolvedThreads
+
+    panel.showThread(try XCTUnwrap(unresolved.first { $0.thread == "T_line" }))
+    XCTAssertEqual(revealed, ["T_line"], "置けるスレッドは、その場所を開くよう頼む")
+    XCTAssertEqual(opened, [], "置けるスレッドではブラウザを開かない")
+
+    panel.showThread(try XCTUnwrap(unresolved.first { $0.thread == "T_file" }))
+    XCTAssertEqual(revealed, ["T_line"], "置けないスレッドは、場所を開くよう頼まない")
+    XCTAssertEqual(
+      opened, [URL(string: "https://github.com/me/r/pull/\(number)")], "GitHub の PR を開く")
+  }
+
   private func thread(
     _ id: String, path: String, line: Int?, comments: Int, resolved: Bool = false,
     side: GitHubDiffSide = .new, pending: Bool = false

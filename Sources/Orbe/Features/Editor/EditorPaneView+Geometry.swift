@@ -94,12 +94,13 @@ extension EditorPaneView {
     }
   }
 
-  /// 本体（文書の面・diff の面・文字だけの器・PR の概要）の矩形——バーの下、左の列の右。
+  /// 本体（文書の面・diff の面・文字だけの器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
+  /// 満たなければ、面の右端に幅 0 で置く（面の外に置かない）。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
+    let left = min(sideWidth, bounds.width)
     return NSRect(
-      x: sideWidth, y: top, width: max(0, bounds.width - sideWidth),
-      height: max(0, bounds.height - top))
+      x: left, y: top, width: bounds.width - left, height: max(0, bounds.height - top))
   }
 
   /// 置き場の矩形——右端は面の右端から 12、上端はバーの下端から 6、幅は失敗の札の最大幅（面が狭ければ面の幅 − 24）、
@@ -142,6 +143,11 @@ extension EditorPaneView {
       host.layer?.isOpaque = false
       host.autoresizingMask = []
       (host === barHost ? self : belowBar).addSubview(host)
+    }
+    // 左の列と本体の host は、中身を自分の枠の中だけに描く（NSView は既定で枠の外へも描く）——中身の最小の幅が枠より
+    // 広くても、隣の区画の上に描かない。見出しの host は、帯の下の影を含む高さを持つので、切っても影は残る。
+    for host in [sideHost, faceHost, overviewHost, headerHost] as [NSView] {
+      host.clipsToBounds = true
     }
     sidebarHandle.autoresizingMask = []
     belowBar.addSubview(sidebarHandle)

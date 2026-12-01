@@ -4,7 +4,7 @@ import Foundation
 /// GitHub に通らない・レビューを送信できない——ごとに 1 枚。
 struct PrFailureCard {
   enum Kind: Hashable {
-    /// 中身の読み・今のブランチの PR の引き直し・レビューのやりとりの読みの失敗（3 つをまとめて 1 枚にする）。
+    /// 中身の読み・今のブランチの PR の引き直し・レビューのやりとりの読み・結果の読みの失敗（4 つをまとめて 1 枚にする）。
     case reading
     case viewed
     case submission
@@ -22,8 +22,8 @@ struct PrFailureCard {
 @MainActor
 enum PrFailureCards {
   /// 上から出す順の札——読めていない・確認済み・送信。読めていない札の文は、読みの失敗のうち、中身・引き直し・レビューの
-  /// やりとりの順で最初のもので、× は知らせを閉じる（→ `BranchPullRequest+ReadingFailure`）。送信の札は、ポップアップが開いている間は出さない
-  /// （ポップアップの下端の帯に出す）。
+  /// やりとり・結果の順で最初のもので、× は知らせを閉じる（→ `BranchPullRequest+ReadingFailure`）。送信の札は、
+  /// ポップアップが開いている間は出さない（ポップアップの下端の帯に出す）。
   static func cards(
     of pullRequest: BranchPullRequest, reviewIsOpen: Bool, _ l10n: LocalizationStore
   ) -> [PrFailureCard] {
@@ -57,6 +57,7 @@ enum PrFailureCards {
     if let failure = state.contentFailure { return PrPanelText.contentFailure(failure, l10n) }
     if let failure = pullRequest.lookupFailure { return PrPanelText.unavailable(failure, l10n) }
     if let failure = state.reviewFailure { return PrPanelText.reviewReadFailure(failure, l10n) }
+    if let failure = state.resultsFailure { return PrPanelText.resultsReadFailure(failure, l10n) }
     return nil
   }
 

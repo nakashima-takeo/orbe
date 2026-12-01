@@ -38,7 +38,10 @@ struct EditorBarRoot: View {
       EditorSidebarToggle(isOpen: sidebar.isOpen, action: shell.toggleSidebar)
       EditorScreenSwitch(
         selection: shell.panel.screen, changesCount: scm.count,
-        pullRequestNumber: pullRequest.state?.key.id.number, select: shell.selectScreen
+        pullRequestNumber: pullRequest.state?.key.id.number,
+        pullRequestFailing: shell.panel.screen == .pullRequest
+          && (pullRequest.state?.results?.checkCounts[.failed] ?? 0) > 0,
+        select: shell.selectScreen
       )
       .fixedSize()
       if let item = shell.currentItem { currentItem(item) }
@@ -154,11 +157,14 @@ struct EditorSidebarToggle: View {
 
 /// 画面の切り替え: 溝（padding 2・gap 2・radius 9・地 sunk・内側の影）に `Changes <件数>`・`PR <#番号>`・`Files` の 3 項目
 /// （高さ 24・padding 0 11・radius 7）。選んでいる項目は地 ink .11 と上縁の明かり・下の影で浮かせ、件数・番号の字を accent にする。
-/// 件数は 0 なら出さない（1000 以上は「999+」）。番号は今のブランチに open の PR があるときだけ。
+/// 件数は 0 なら出さない（1000 以上は「999+」）。番号は今のブランチに open の PR があるときだけ。PR の項目は、失敗した
+/// チェックが在る間（`pullRequestFailing`）、番号の後ろに 6 の丸（danger）を出し、読み上げの名前に「チェックに失敗があります」を
+/// 足す。
 struct EditorScreenSwitch: View {
   let selection: EditorScreen
   let changesCount: Int
   let pullRequestNumber: Int?
+  var pullRequestFailing = false
   let select: (EditorScreen) -> Void
   @Environment(\.localization) private var l10n
 
@@ -168,7 +174,9 @@ struct EditorScreenSwitch: View {
   var body: some View {
     HStack(spacing: 2) {
       item(.changes, .editorScreenChanges, count: countText)
-      item(.pullRequest, .editorScreenPullRequest, count: pullRequestNumber.map { "#\($0)" })
+      item(
+        .pullRequest, .editorScreenPullRequest, count: pullRequestNumber.map { "#\($0)" },
+        failing: pullRequestFailing)
       item(.files, .editorScreenFiles, count: nil)
     }
     .padding(2)
@@ -190,9 +198,12 @@ struct EditorScreenSwitch: View {
     return changesCount > Self.countLimit ? "\(Self.countLimit)+" : "\(changesCount)"
   }
 
-  private func item(_ screen: EditorScreen, _ label: L10nKey, count: String?) -> some View {
+  private func item(
+    _ screen: EditorScreen, _ label: L10nKey, count: String?, failing: Bool = false
+  ) -> some View {
     EditorScreenItem(
-      label: l10n.string(label), count: count, isSelected: selection == screen
+      label: l10n.string(label), count: count,
+      failure: failing ? l10n.string(.editorPrChecksFailing) : nil, isSelected: selection == screen
     ) { select(screen) }
   }
 }
@@ -200,6 +211,8 @@ struct EditorScreenSwitch: View {
 private struct EditorScreenItem: View {
   let label: String
   let count: String?
+  /// 失敗の印の読み上げの名前（nil なら印を出さない）。
+  let failure: String?
   let isSelected: Bool
   let action: () -> Void
 
@@ -215,6 +228,10 @@ private struct EditorScreenItem: View {
         Text(count)
           .font(Font.theme.editorBarCount)
           .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.textMuted)
+      }
+      if failure != nil {
+        Circle().fill(Color.theme.danger)
+          .frame(width: Theme.Layout.editorBarFailureDot, height: Theme.Layout.editorBarFailureDot)
       }
     }
     .lineLimit(1)
@@ -235,6 +252,8 @@ private struct EditorScreenItem: View {
     }
     .contentShape(Rectangle())
     .onTapGesture(perform: action)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel([label, count, failure].compactMap { $0 }.joined(separator: " "))
   }
 }
 
