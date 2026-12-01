@@ -132,10 +132,6 @@ extension Theme.Typography {
   static let editorKeyCap = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
   /// 字のボタンの字（sans 11.5）。
   static let editorTextButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
-  /// 差分のファイルの見出しのパス（mono 12。ファイル名は semibold）と状態の字（mono 10.5 semibold）。
-  static let editorDiffHeaderPath = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-  static let editorDiffHeaderName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
-  static let editorDiffHeaderBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   /// 上のバーの今の項目のボタン——親のパス（mono 12）と名前（mono 12 semibold）。
   static let editorItemButtonPath = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let editorItemButtonName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
@@ -294,18 +290,6 @@ extension Theme.Layout {
   /// 並列の diff の、片側の面の最小幅と、左右の面の境（hairline）に置くドラッグの当たりの幅。
   static let editorDiffSideMinWidth: CGFloat = 160
   static let editorDiffDividerHandle: CGFloat = 4
-  /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・未保存の丸・
-  /// 状態の字の幅・区切り線の高さとその左右の空き・下の影が帯の下にはみ出す高さ。
-  static let editorDiffHeader: CGFloat = 32
-  static let editorDiffHeaderGap: CGFloat = 8
-  static let editorDiffHeaderLeading: CGFloat = 12
-  static let editorDiffHeaderLeadingPullRequest: CGFloat = 18
-  static let editorDiffHeaderTrailing: CGFloat = 12
-  static let editorDiffHeaderDot: CGFloat = 7
-  static let editorDiffHeaderBadge: CGFloat = 12
-  static let editorDiffHeaderDivider: CGFloat = 16
-  static let editorDiffHeaderDividerInset: CGFloat = 6
-  static let editorDiffHeaderShadow: CGFloat = 14
   /// 本体の右端の縦スクロールバー（印を載せる。VS Code の verticalScrollbarSize）。
   static let editorScrollbar: CGFloat = 14
   /// 本文の区画の下端の横スクロールバーの高さ（VS Code の horizontalScrollbarSize）。
@@ -385,10 +369,6 @@ extension Theme.Opacity {
   /// 並列の diff の、左右を揃えるための空きの斜線の不透明度と、並列の 2 面の境（hairline の α）。
   static let editorDiffHatch: CGFloat = 0.3
   static let editorDiffDivider: Double = 0.07
-  /// 差分のファイルの見出しの地（`surfaceInk` の α）・下端の線と区切り線（hairline の α）。
-  static let editorDiffHeaderGround: Double = 0.035
-  static let editorDiffHeaderLine: Double = 0.07
-  static let editorDiffHeaderDivider: Double = 0.15
 }
 
 extension Theme.Motion {
