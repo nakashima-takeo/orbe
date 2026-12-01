@@ -1,11 +1,60 @@
 import Foundation
-import Observation
 
 /// ビュー内 JS ダイアログの種別。
 enum BrowserJSDialogKind: Equatable, Sendable {
+  static let maxTextLength = 2048
+
   case alert(message: String)
   case confirm(message: String)
   case prompt(message: String, defaultText: String)
+
+  var sanitized: BrowserJSDialogKind {
+    switch self {
+    case .alert(let message):
+      .alert(message: Self.sanitizeText(message, preservingNewlines: true))
+    case .confirm(let message):
+      .confirm(message: Self.sanitizeText(message, preservingNewlines: true))
+    case .prompt(let message, let defaultText):
+      .prompt(
+        message: Self.sanitizeText(message, preservingNewlines: true),
+        defaultText: Self.sanitizeText(defaultText, preservingNewlines: false))
+    }
+  }
+
+  /// Bidi 書式文字と制御文字を除去し、文字数上限と O(1) 走査上限へ収める。
+  /// 本文では改行 `\n`（および行・段落区切りの `\n` 正規化）のみ保持し、単一行入力では除去する。
+  static func sanitizeText(
+    _ raw: String, limit: Int = maxTextLength, preservingNewlines: Bool
+  ) -> String {
+    guard limit > 0, !raw.isEmpty else { return "" }
+    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
+    var result = ""
+    result.reserveCapacity(min(raw.utf8.count, maxScanned))
+    var count = 0
+    var scanned = 0
+    for scalar in raw.unicodeScalars {
+      if count >= limit || scanned >= maxScanned { break }
+      scanned += 1
+      let props = scalar.properties
+      if props.isBidiControl { continue }
+      switch props.generalCategory {
+      case .control:
+        if preservingNewlines && scalar == "\n" {
+          result.unicodeScalars.append(scalar)
+          count += 1
+        }
+      case .lineSeparator, .paragraphSeparator:
+        if preservingNewlines {
+          result.append("\n")
+          count += 1
+        }
+      default:
+        result.unicodeScalars.append(scalar)
+        count += 1
+      }
+    }
+    return result
+  }
 }
 
 /// ビュー内 JS ダイアログへの応答。
@@ -14,27 +63,28 @@ enum BrowserJSDialogResponse: Equatable, Sendable {
   case cancel
 }
 
+/// ビュー内 JS ダイアログの UI 表示用スナップショット（`WKUIDelegate` 完了トークンを保持しない値型）。
+struct BrowserJSDialogPresentation: Equatable, Identifiable, Sendable {
+  let id: UUID
+  let kind: BrowserJSDialogKind
+  let originHost: String?
+  let showsSuppressOption: Bool
+}
+
 /// `WKUIDelegate` の `completionHandler` を必ず 1 回だけ呼び出す単一実行トークン。
 /// 明示応答されず破棄されても `deinit` でキャンセル応答し、WebKit の未応答クラッシュを防ぐ。
 @MainActor
-final class BrowserJSDialogRequest: Identifiable {
-  let id = UUID()
-  let kind: BrowserJSDialogKind
-  let originHost: String
-  let showsSuppressOption: Bool
+private final class BrowserJSDialogRequest {
+  let presentation: BrowserJSDialogPresentation
 
   private var isCompleted = false
   private var onComplete: (@MainActor (BrowserJSDialogResponse) -> Void)?
 
   init(
-    kind: BrowserJSDialogKind,
-    originHost: String,
-    showsSuppressOption: Bool,
+    presentation: BrowserJSDialogPresentation,
     onComplete: @escaping @MainActor (BrowserJSDialogResponse) -> Void
   ) {
-    self.kind = kind
-    self.originHost = originHost
-    self.showsSuppressOption = showsSuppressOption
+    self.presentation = presentation
     self.onComplete = onComplete
   }
 
@@ -62,38 +112,39 @@ final class BrowserJSDialogRequest: Identifiable {
 }
 
 /// タブ単位の JS ダイアログキューと同一文書内連続ダイアログ抑止状態。
-@Observable @MainActor
+@MainActor
 final class BrowserJSDialogQueue {
   static let maxQueuedCount = 4
 
-  private(set) var current: BrowserJSDialogRequest?
+  var current: BrowserJSDialogPresentation? { activeRequest?.presentation }
   private(set) var suppressDialogsForCurrentDocument = false
 
-  @ObservationIgnored private var pending: [BrowserJSDialogRequest] = []
-  @ObservationIgnored private var documentDialogCount = 0
-  @ObservationIgnored var onChange: (() -> Void)?
-
-  var hasActiveDialog: Bool { current != nil }
+  private var activeRequest: BrowserJSDialogRequest?
+  private var pending: [BrowserJSDialogRequest] = []
+  private var documentDialogCount = 0
+  var onChange: (() -> Void)?
 
   @discardableResult
   func enqueue(
     kind: BrowserJSDialogKind,
-    originHost: String,
+    originHost: String?,
     onComplete: @escaping @MainActor (BrowserJSDialogResponse) -> Void
   ) -> Bool {
-    let queuedCount = (current != nil ? 1 : 0) + pending.count
+    let queuedCount = (activeRequest != nil ? 1 : 0) + pending.count
     guard !suppressDialogsForCurrentDocument, queuedCount < Self.maxQueuedCount else {
       onComplete(.cancel)
       return false
     }
     documentDialogCount += 1
-    let request = BrowserJSDialogRequest(
-      kind: kind,
-      originHost: originHost,
-      showsSuppressOption: documentDialogCount >= 2,
-      onComplete: onComplete)
-    if current == nil {
-      current = request
+    let normalizedOrigin = originHost.flatMap { $0.isEmpty ? nil : $0 }
+    let presentation = BrowserJSDialogPresentation(
+      id: UUID(),
+      kind: kind.sanitized,
+      originHost: normalizedOrigin,
+      showsSuppressOption: documentDialogCount >= 2)
+    let request = BrowserJSDialogRequest(presentation: presentation, onComplete: onComplete)
+    if activeRequest == nil {
+      activeRequest = request
     } else {
       pending.append(request)
     }
@@ -102,17 +153,17 @@ final class BrowserJSDialogQueue {
   }
 
   func respondToCurrent(_ response: BrowserJSDialogResponse, suppressFurther: Bool = false) {
-    guard let active = current else { return }
+    guard let active = activeRequest else { return }
     var dropped: [BrowserJSDialogRequest] = []
     if suppressFurther {
       suppressDialogsForCurrentDocument = true
       dropped = pending
       pending.removeAll()
-      current = nil
+      activeRequest = nil
     } else if !pending.isEmpty {
-      current = pending.removeFirst()
+      activeRequest = pending.removeFirst()
     } else {
-      current = nil
+      activeRequest = nil
     }
     active.complete(response)
     for req in dropped {
@@ -122,8 +173,8 @@ final class BrowserJSDialogQueue {
   }
 
   func cancelAll() {
-    let active = current
-    current = nil
+    let active = activeRequest
+    activeRequest = nil
     let dropped = pending
     pending.removeAll()
     active?.complete(.cancel)

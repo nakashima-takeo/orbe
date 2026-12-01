@@ -203,8 +203,11 @@ extension L10n {
     .browserDownloadsStateFailed: ("失敗", "Failed"),
     .browserDownloadsCardMore: ("ほか %lld 件", "+%lld more"),
     .browserDialogTitleAlert: ("%@ からのメッセージ", "Message from %@"),
+    .browserDialogTitleAlertGeneric: ("このページからのメッセージ", "Message from this page"),
     .browserDialogTitleConfirm: ("%@ からの確認", "Confirm from %@"),
+    .browserDialogTitleConfirmGeneric: ("このページからの確認", "Confirmation from this page"),
     .browserDialogTitlePrompt: ("%@ からの入力要求", "Prompt from %@"),
+    .browserDialogTitlePromptGeneric: ("このページからの入力", "Input requested by this page"),
     .browserDialogSuppress: (
       "このページの追加ダイアログを抑止", "Prevent additional dialogs from this page"
     ),

@@ -164,9 +164,20 @@ extension BrowserTabRuntime {
     }
   }
 
+  static func urlsMatchNormalized(_ lhs: URL?, _ rhs: URL?) -> Bool {
+    if lhs == rhs { return true }
+    guard let lhs, let rhs,
+      let lhsNormalized = normalizedURLWithoutFragment(lhs),
+      let rhsNormalized = normalizedURLWithoutFragment(rhs)
+    else { return false }
+    return lhsNormalized == rhsNormalized && lhs.fragment == rhs.fragment
+  }
+
   func clearUnstartedPendingNavigationIfMatching(_ url: URL?) {
     guard let pending = pendingNavigation, !pending.didStartProvisional else { return }
-    guard pending.requestedURL == nil || pending.requestedURL == url else { return }
+    guard pending.requestedURL == nil || Self.urlsMatchNormalized(pending.requestedURL, url) else {
+      return
+    }
     if let navigation = pending.navigation {
       navigationMetadata.removeValue(for: navigation)
     }

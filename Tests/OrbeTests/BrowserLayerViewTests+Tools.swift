@@ -190,8 +190,18 @@ extension BrowserLayerViewTests {
     loadAndWait(browser, url: server.url(for: "/dlg"))
     let runtime = try XCTUnwrap(browser.session.activeRuntime)
 
-    // 1. 提示可否ゲート: 通常ページ中のみ true、めくり・ポップオーバー・URL 編集中・閉鎖中は false。
+    // 1. 提示可否ゲート: 通常ページ＋焦点＋キーウィンドウ＋ホストオーバーレイなしのみ true。
     XCTAssertTrue(browser.canPresentJSDialog(forTab: runtime.tabId))
+    window.isKey = false
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId), "非キーウィンドウでは拒否")
+    window.isKey = true
+    var hostOverlay = true
+    browser.isHostOverlayPresented = { hostOverlay }
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId), "前面オーバーレイ表示中は拒否")
+    hostOverlay = false
+    window.makeFirstResponder(hosted.underlay)
+    XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId), "ブラウザ非焦点時は拒否")
+    browser.focusBrowser()
     browser.setPeeking(true, animated: false)
     XCTAssertFalse(browser.canPresentJSDialog(forTab: runtime.tabId))
     browser.setPeeking(false, animated: false)
@@ -219,7 +229,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.performKeyEquivalent(with: plainKey("\r", keyCode: 36, in: window)))
     XCTAssertEqual(r1, .ok(promptText: nil))
     XCTAssertTrue(browser.hasActiveJSDialog)
-    XCTAssertEqual(browser.dialogModel.request?.kind, .confirm(message: "two"))
+    XCTAssertEqual(browser.dialogModel.presentation?.kind, .confirm(message: "two"))
     XCTAssertTrue(
       window.firstResponder === browser.jsDialogHost,
       "連続遷移した 2 件目のダイアログでも jsDialogHost へ焦点が維持される")
@@ -227,14 +237,14 @@ extension BrowserLayerViewTests {
     // Esc で 2 件目取消 → 3 件目提示中にポップオーバー開始の割り込みで 3 件目が即キャンセル。
     XCTAssertTrue(browser.performKeyEquivalent(with: plainKey("\u{1B}", keyCode: 53, in: window)))
     XCTAssertEqual(r2, .cancel)
-    XCTAssertEqual(browser.dialogModel.request?.kind, .alert(message: "three"))
+    XCTAssertEqual(browser.dialogModel.presentation?.kind, .alert(message: "three"))
     browser.toggleMoreMenuPopover()
     XCTAssertEqual(r3, .cancel, "ポップオーバー開始で待機中ダイアログを即キャンセルする")
     XCTAssertFalse(browser.hasActiveJSDialog)
     browser.closePopover()
 
-    // 3. ⌘B 閉鎖・タブ切替・ドラッグ開始での割り込みキャンセル。
-    assertJSDialogInterruptCancellations(browser: browser, runtime: runtime)
+    // 3. 抑止チェック結線・非ユーザー応答キャンセル後の WebView 焦点復帰・割り込みキャンセル。
+    assertJSDialogInterruptCancellations(browser: browser, runtime: runtime, window: window)
   }
 
   // MARK: - 補助
@@ -273,15 +283,38 @@ extension BrowserLayerViewTests {
   }
 
   private func assertJSDialogInterruptCancellations(
-    browser: BrowserLayerView, runtime: BrowserTabRuntime
+    browser: BrowserLayerView, runtime: BrowserTabRuntime, window: OrbeWindowFake
   ) {
+    browser.focusBrowser()
     var cancelledByPeek = false
     runtime.dialogQueue.enqueue(kind: .alert(message: "peek"), originHost: "127.0.0.1") {
       if $0 == .cancel { cancelledByPeek = true }
     }
+    XCTAssertTrue(window.firstResponder === browser.jsDialogHost)
     browser.setPeeking(true, animated: false)
     XCTAssertTrue(cancelledByPeek, "めくり開始で待機ダイアログを即キャンセル")
+    XCTAssertTrue(
+      window.firstResponder === runtime.webView,
+      "非ユーザー応答キャンセル後に firstResponder が BrowserLayerView へ取り残されず WebView へ戻る")
     browser.setPeeking(false, animated: false)
+
+    // setFocused(false) および windowDidResignKey() で待機中ダイアログを即時キャンセル。
+    browser.setFocused(true)
+    var cancelledByUnfocus = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "blur"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByUnfocus = true }
+    }
+    browser.setFocused(false)
+    XCTAssertTrue(cancelledByUnfocus, "非焦点化で待機ダイアログを即キャンセル")
+
+    browser.setFocused(true)
+    var cancelledByResignKey = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "resign"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByResignKey = true }
+    }
+    browser.windowDidResignKey()
+    XCTAssertTrue(cancelledByResignKey, "ウィンドウ非キー化で待機ダイアログを即キャンセル")
+    browser.setFocused(true)
 
     var cancelledByDrag = false
     runtime.dialogQueue.enqueue(kind: .alert(message: "drag"), originHost: "127.0.0.1") {
@@ -290,6 +323,28 @@ extension BrowserLayerViewTests {
     browser.dragDidStart()
     browser.dragDidEnd(cancelled: true)
     XCTAssertTrue(cancelledByDrag, "ドラッグ開始で待機ダイアログを即キャンセル")
+
+    // タブ切替による割り込みキャンセル。
+    var cancelledByTabSwitch = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "switch"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByTabSwitch = true }
+    }
+    let otherTab = browser.session.openTab(section: .today, url: nil, activate: true)
+    XCTAssertTrue(cancelledByTabSwitch, "タブ切替で旧タブの待機ダイアログを即キャンセル")
+    if let otherTab { _ = browser.session.closeTab(otherTab.id, recordClosed: false) }
+    _ = browser.session.selectTab(runtime.tabId)
+    browser.focusBrowser()
+
+    // 抑止チェック結線: suppressFurther = true で確定すると後続が即キャンセルされる。
+    var suppressedAfter = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "s1"), originHost: "127.0.0.1") { _ in }
+    browser.dialogModel.suppressFurther = true
+    browser.dialogModel.confirmCurrent()
+    runtime.dialogQueue.enqueue(kind: .alert(message: "s2"), originHost: "127.0.0.1") {
+      if $0 == .cancel { suppressedAfter = true }
+    }
+    XCTAssertTrue(suppressedAfter, "抑止チェック結線により同一文書の後続ダイアログが即キャンセルされる")
+    runtime.dialogQueue.resetForNewDocument()
 
     var cancelledByCommandB = false
     runtime.dialogQueue.enqueue(kind: .alert(message: "close"), originHost: "127.0.0.1") {

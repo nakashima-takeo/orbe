@@ -5,36 +5,30 @@ import XCTest
 
 @testable import Orbe
 
-/// JS ダイアログ実行トークン・キュー（単一応答・`deinit` 保険・上限 4・連続抑止・同期再入耐性）と、
-/// `BrowserSession` のツール連携（サイト別表示倍率同期・クリーン URL コピー・外部起動・
-/// プロファイル限定サイトデータ消去）を守る。
+/// JS ダイアログキュー（単一応答・`deinit` 保険・上限 4・連続抑止・サニタイズ・オリジン導出・
+/// 同期再入耐性・`WKUIDelegate` 実結線・ライフサイクル解放）と、`BrowserSession` のツール連携
+/// （サイト別表示倍率同期・空タブ初回適用・クリーン URL コピー・外部起動・プロファイル限定サイトデータ消去）を守る。
 ///
 /// 壊れると何が起きるか。`WKUIDelegate` の `completionHandler` 未呼出や二重呼出でクラッシュする、
-/// 連続ダイアログを抑止できない、同一サイトの開済みタブ間で倍率がずれる、あるいはサイトデータ消去で
-/// 別プロファイルのログイン状態や `localStorage` が巻き添えになる。
+/// クロスオリジン iframe や長大本文で偽装・フリーズする、連続ダイアログを抑止できない、
+/// 同一サイトの開済みタブ間で倍率がずれる、あるいはサイトデータ消去で別プロファイルが巻き添えになる。
 @MainActor
 final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
-  /// `BrowserJSDialogRequest` の単一応答・`deinit` キャンセル保険、および `BrowserJSDialogQueue` の
-  /// 上限 4・2 件目以降抑止オプション・抑止による一括キャンセル・`onComplete` 内同期再入耐性を守る。
-  func testJSDialogRequestSingleShotDeinitSafetyAndQueueRulesWithReentrancy() {
-    // 1. 単一実行と deinit 安全網。
-    var calls: [BrowserJSDialogResponse] = []
-    let req = BrowserJSDialogRequest(
-      kind: .alert(message: "hi"), originHost: "a.test", showsSuppressOption: false
-    ) { calls.append($0) }
-    req.complete(.ok(promptText: nil))
-    req.complete(.cancel)
-    XCTAssertEqual(calls, [.ok(promptText: nil)], "2 回目以降の complete は無視する")
-
-    var deinitCancelled = false
+  /// `BrowserJSDialogQueue` の単一応答・`deinit` キャンセル保険・上限 4・2 件目以降抑止・
+  /// `onComplete` 内同期再入耐性・2,048 文字上限＆Bidi/制御文字サニタイズ・モデル状態遷移を守る。
+  func testJSDialogQueueRulesDeinitSafetySanitizationAndOverlayModel() {
+    // 1. キュー破棄時の deinit 安全網（active + pending 全件が 1 回ずつ .cancel）。
+    var activeCalls: [BrowserJSDialogResponse] = []
+    var pendingCalls: [BrowserJSDialogResponse] = []
     autoreleasepool {
-      _ = BrowserJSDialogRequest(
-        kind: .confirm(message: "drop"), originHost: "a.test", showsSuppressOption: false
-      ) { if $0 == .cancel { deinitCancelled = true } }
+      let dropped = BrowserJSDialogQueue()
+      dropped.enqueue(kind: .confirm(message: "a"), originHost: "a.test") { activeCalls.append($0) }
+      dropped.enqueue(kind: .alert(message: "b"), originHost: "a.test") { pendingCalls.append($0) }
     }
-    XCTAssertTrue(deinitCancelled, "未応答のまま破棄されると deinit で自動キャンセルする")
+    XCTAssertEqual(activeCalls, [.cancel], "未応答の active が deinit で自動キャンセルする")
+    XCTAssertEqual(pendingCalls, [.cancel], "未応答の pending も deinit で自動キャンセルする")
 
-    // 2. キュー上限 4・2 件目以降の showsSuppressOption・抑止有効化・resetForNewDocument。
+    // 2. 上限 4・2 件目以降 showsSuppressOption・抑止有効化・resetForNewDocument・同期再入耐性。
     let queue = BrowserJSDialogQueue()
     var results: [Int: BrowserJSDialogResponse] = [:]
     for i in 1...4 {
@@ -45,25 +39,23 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
       queue.enqueue(kind: .alert(message: "m5"), originHost: "a.test") { results[5] = $0 },
       "5 件目は上限超過で即キャンセル")
     XCTAssertEqual(results[5], .cancel)
-    XCTAssertEqual(queue.current?.showsSuppressOption, false, "1 件目は抑止チェックなし")
+    XCTAssertEqual(queue.current?.showsSuppressOption, false)
 
     queue.respondToCurrent(.ok(promptText: nil), suppressFurther: false)
     XCTAssertEqual(results[1], .ok(promptText: nil))
-    XCTAssertEqual(queue.current?.showsSuppressOption, true, "同一文書 2 件目以降は抑止チェックあり")
+    XCTAssertEqual(queue.current?.showsSuppressOption, true)
 
     queue.respondToCurrent(.ok(promptText: nil), suppressFurther: true)
     XCTAssertEqual(results[2], .ok(promptText: nil))
-    XCTAssertEqual(results[3], .cancel, "抑止有効化で待機中の後続も即キャンセル")
+    XCTAssertEqual(results[3], .cancel)
     XCTAssertEqual(results[4], .cancel)
     XCTAssertNil(queue.current)
     XCTAssertFalse(
       queue.enqueue(kind: .alert(message: "m6"), originHost: "a.test") { results[6] = $0 })
     XCTAssertEqual(results[6], .cancel)
-
     queue.resetForNewDocument()
     XCTAssertFalse(queue.suppressDialogsForCurrentDocument)
 
-    // 3. onComplete 内で同期 enqueue しても新 current が上書きされない（再入耐性）。
     var reentrantCompleted = false
     queue.enqueue(kind: .alert(message: "first"), originHost: "a.test") { _ in
       queue.enqueue(kind: .alert(message: "reentrant"), originHost: "a.test") { _ in
@@ -72,14 +64,77 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     }
     queue.respondToCurrent(.ok(promptText: nil))
     XCTAssertEqual(queue.current?.kind, .alert(message: "reentrant"))
-    XCTAssertFalse(reentrantCompleted, "同期再入したダイアログが上書き破棄されていない")
+    XCTAssertFalse(reentrantCompleted)
     queue.cancelAll()
     XCTAssertTrue(reentrantCompleted)
   }
 
+  /// 本文・`defaultText` の 2,048 文字上限と Bidi・制御文字サニタイズ、発信元オリジン導出、
+  /// および `BrowserJSDialogOverlayModel` の `defaultText` / `suppressFurther` 遷移を守る。
+  func testJSDialogSanitizationOriginFormattingAndOverlayModelState() {
+    let queue = BrowserJSDialogQueue()
+    let longMessage =
+      "line1\r\nline2\u{202E}rtl\u{0000}\u{0007}" + String(repeating: "x", count: 5000)
+    let longDefault = "val\n\t\u{202E}ok" + String(repeating: "y", count: 5000)
+    queue.enqueue(
+      kind: .prompt(message: longMessage, defaultText: longDefault), originHost: ""
+    ) { _ in }
+    let current = queue.current
+    XCTAssertNil(current?.originHost, "空オリジンは汎用表示のため nil へ正規化する")
+    if case .prompt(let msg, let def)? = current?.kind {
+      XCTAssertEqual(msg.unicodeScalars.count, BrowserJSDialogKind.maxTextLength)
+      XCTAssertTrue(msg.hasPrefix("line1\nline2rtl"), "message は改行 \\n を保ち Bidi・制御文字を除去する")
+      XCTAssertFalse(msg.contains("\u{202E}"))
+      XCTAssertFalse(msg.contains("\u{0000}"))
+      XCTAssertEqual(def.unicodeScalars.count, BrowserJSDialogKind.maxTextLength)
+      XCTAssertTrue(def.hasPrefix("valok"), "defaultText は改行・タブ・Bidi を除去する")
+    } else {
+      XCTFail("prompt presentation が生成されていない")
+    }
+    queue.cancelAll()
+
+    // WKSecurityOrigin 導出: 非既定ポート保持・既定ポート省略・IPv6 整形・opaque/非 HTTP の nil。
+    XCTAssertEqual(
+      BrowserTabRuntime.dialogOriginHost(protocol: "https", host: "Example.COM.", port: 443),
+      "example.com")
+    XCTAssertEqual(
+      BrowserTabRuntime.dialogOriginHost(protocol: "http", host: "127.0.0.1", port: 8080),
+      "127.0.0.1:8080")
+    XCTAssertEqual(
+      BrowserTabRuntime.dialogOriginHost(protocol: "http", host: "::1", port: 3000),
+      "[::1]:3000")
+    XCTAssertEqual(
+      BrowserTabRuntime.dialogOriginHost(protocol: "https", host: "[::1]", port: 443),
+      "[::1]")
+    XCTAssertNil(BrowserTabRuntime.dialogOriginHost(protocol: "", host: "", port: 0))
+    XCTAssertNil(BrowserTabRuntime.dialogOriginHost(protocol: "null", host: "", port: 0))
+    XCTAssertNil(BrowserTabRuntime.dialogOriginHost(protocol: "file", host: "localhost", port: 0))
+
+    // BrowserJSDialogOverlayModel の defaultText / suppressFurther 伝播と次ダイアログ切替時のリセット。
+    let model = BrowserJSDialogOverlayModel()
+    var recorded: [(BrowserJSDialogResponse, Bool)] = []
+    model.onRespond = { recorded.append(($0, $1)) }
+    let p1 = BrowserJSDialogPresentation(
+      id: UUID(), kind: .prompt(message: "q", defaultText: "init"),
+      originHost: "a.test", showsSuppressOption: true)
+    let p2 = BrowserJSDialogPresentation(
+      id: UUID(), kind: .confirm(message: "c"), originHost: nil, showsSuppressOption: true)
+    model.present(p1)
+    XCTAssertEqual(model.promptText, "init")
+    XCTAssertFalse(model.suppressFurther)
+    model.promptText = "edited"
+    model.suppressFurther = true
+    model.confirmCurrent()
+    XCTAssertEqual(recorded.last?.0, .ok(promptText: "edited"))
+    XCTAssertEqual(recorded.last?.1, true)
+    model.present(p2)
+    XCTAssertEqual(model.promptText, "")
+    XCTAssertFalse(model.suppressFurther, "別ダイアログ提示時に suppressFurther をリセットする")
+  }
+
   /// `BrowserSession+Tools` でサイト別表示倍率（同一プロファイル同サイト 2 タブ即時同期・
-  /// 他プロファイル/他ポート独立・遷移時切替）、クリーン URL コピー、外部起動、および
-  /// 実 `WKWebView` でのプロファイル限定サイトデータ（Cookie + `localStorage`）消去を守る。
+  /// 空タブ初回 `load` 即時適用・他プロファイル/他ポート独立・遷移時切替）、クリーン URL コピー、
+  /// 外部起動（空タブ拒否含む）、および実 `WKWebView` でのプロファイル限定サイトデータ消去を守る。
   func testSessionToolsSyncSiteZoomCleanCopyExternalOpenAndProfileScopedSiteDataClear() throws {
     let page = "<!doctype html><html><body><p>site</p></body></html>"
     let serverA = try LocalLoopbackHTTPServer(routes: ["/p1": page, "/p2": page])
@@ -93,6 +148,13 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     session.start(initialWorkspaceId: UUID())
     session.setBrowserOpen(true)
     defer { session.stop(flushingActiveTab: false) }
+
+    // 0. 空タブでは copyActiveCleanURL / openActivePageExternally が nil を返し外部サービスを呼ばない。
+    XCTAssertNotNil(session.openTab(url: nil))
+    XCTAssertNil(session.copyActiveCleanURL())
+    XCTAssertNil(session.openActivePageExternally())
+    XCTAssertTrue(fake.copiedTexts.isEmpty)
+    XCTAssertTrue(fake.openedExternalURLs.isEmpty)
 
     let personal = store.profiles[0]
     let work = store.profiles[1]
@@ -116,13 +178,22 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertEqual(pOtherPort.webView.pageZoom, 1.0, accuracy: 0.001, "別ポートへは波及しない")
     XCTAssertEqual(wTab1.webView.pageZoom, 1.0, accuracy: 0.001, "別プロファイルへは波及しない")
 
+    // 空タブからの初回 load でも更新済み URL が ensureRuntime へ渡り、起動時点で保存済み 125% が即適用される。
+    _ = try XCTUnwrap(session.openTab(url: nil))
+    XCTAssertTrue(session.load(serverA.url(for: "/p1")))
+    let freshRuntime = try XCTUnwrap(session.activeRuntime)
+    XCTAssertEqual(
+      freshRuntime.webView.pageZoom, 1.25, accuracy: 0.001,
+      "空タブからの初回 load で didCommit 前に保存済み倍率が適用される")
+    session.selectTab(pTab1.tabId)
+
     // 別サイトへ遷移すると 100% へ戻り、元のサイトへ戻ると保存済み 125% が再適用される。
     loadAndWait(pTab1, url: serverB.url(for: "/other"))
     XCTAssertEqual(pTab1.webView.pageZoom, 1.0, accuracy: 0.001)
     loadAndWait(pTab1, url: serverA.url(for: "/p1"))
     XCTAssertEqual(pTab1.webView.pageZoom, 1.25, accuracy: 0.001)
 
-    // 3. クリーン URL コピーと外部ブラウザ起動（非 HTTP 拒否含む）。
+    // 3. クリーン URL コピーと外部ブラウザ起動。
     let tracked = URL(
       string: "\(serverA.url(for: "/p1").absoluteString)?keep=1&utm_source=x&fbclid=y#top")!
     loadAndWait(pTab1, url: tracked)
@@ -131,7 +202,6 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertEqual(fake.copiedTexts.last, copied?.absoluteString)
     XCTAssertEqual(session.openActivePageExternally(), tracked)
     XCTAssertEqual(fake.openedExternalURLs.last, tracked)
-    XCTAssertFalse(fake.openExternalURL(URL(string: "file:///etc/hosts")!), "非 HTTP URL は拒否")
 
     // 4. プロファイル限定サイトデータ消去: personal だけ Cookie + localStorage が消え、work は無傷。
     assertProfileScopedSiteDataClear(session: session, personalTab: pTab1, workTab: wTab1)
@@ -152,28 +222,33 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     pumpMain(until: { clearedHost != nil }, timeout: 5, "personal のサイトデータ消去完了")
     XCTAssertNotNil(clearedHost)
 
-    // 同一 WebView で再読込後、personal の Cookie/localStorage は消え work は残る。
+    // 消去直後の確認: personal の Cookie/localStorage は消え work は残る。
     XCTAssertEqual(evalString(personalTab.webView, "document.cookie"), "")
     XCTAssertEqual(evalString(personalTab.webView, "localStorage.getItem('k') ?? ''"), "")
     XCTAssertTrue(evalString(workTab.webView, "document.cookie").contains("sid=work"))
     XCTAssertEqual(evalString(workTab.webView, "localStorage.getItem('k')"), "w")
   }
 
-  private func openAndLoad(_ session: BrowserSession, url: URL) throws -> BrowserTabRuntime {
+  func openAndLoad(_ session: BrowserSession, url: URL) throws -> BrowserTabRuntime {
     let tab = try XCTUnwrap(session.openTab(url: nil))
     let runtime = try XCTUnwrap(session.materializeRuntime(for: tab))
     loadAndWait(runtime, url: url)
     return runtime
   }
 
-  private func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
+  func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
     var finished = false
-    runtime.onNavigationFinish = { finished = true }
+    let previous = runtime.onNavigationFinish
+    runtime.onNavigationFinish = {
+      previous?()
+      finished = true
+    }
+    defer { runtime.onNavigationFinish = previous }
     runtime.load(url)
     pumpMain(until: { finished }, timeout: 5, "\(url.absoluteString) 読込完了")
   }
 
-  private func evalJS(_ webView: WKWebView, _ script: String) {
+  func evalJS(_ webView: WKWebView, _ script: String) {
     var done = false
     webView.evaluateJavaScript(script, in: nil, in: .page) { _ in
       DispatchQueue.main.async { done = true }
@@ -181,7 +256,7 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     pumpMain(until: { done }, timeout: 5, "JS 実行完了")
   }
 
-  private func evalString(_ webView: WKWebView, _ expr: String) -> String {
+  func evalString(_ webView: WKWebView, _ expr: String) -> String {
     var result: String?
     webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
       DispatchQueue.main.async {

@@ -210,11 +210,15 @@ extension BrowserSession {
   }
 
   private func prepareActiveRuntimeForNavigation(initialURL: URL?) -> BrowserTabRuntime? {
-    let tab: BrowserTab
+    var tab: BrowserTab
     if let existing = store.activeTab {
       tab = existing
-      if existing.url == nil, let initialURL {
-        _ = store.updateTabNavigation(existing.id, url: initialURL, title: nil, now: now())
+      if existing.url == nil, let initialURL,
+        let updated = store.updateTabNavigation(
+          existing.id, url: initialURL, title: nil, now: now()
+        ).value
+      {
+        tab = updated
       }
     } else {
       guard let space = store.activeSpace,

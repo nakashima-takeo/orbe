@@ -50,6 +50,12 @@ extension BrowserLayerView {
       self?.cancelConsoleEval()
     }
 
+    dialogModel.canFocusPrompt = { [weak self] in
+      guard let self else { return false }
+      return self.mode.isOpen && !self.isPeeking && self.focusIsInside
+        && self.window?.isKeyWindow == true && !(self.isHostOverlayPresented?() ?? false)
+        && self.interactionContext == .jsDialog
+    }
     dialogModel.onRespond = { [weak self] response, suppress in
       guard let self else { return }
       self.reclaimFocusToSelfIfInside(self.jsDialogHost)
@@ -166,24 +172,26 @@ extension BrowserLayerView {
   // MARK: - ビュー内 JS ダイアログ
 
   func canPresentJSDialog(forTab tabId: UUID) -> Bool {
-    guard mode.isOpen, !isPeeking, displayedTabId == tabId else { return false }
+    guard mode.isOpen, !isPeeking, displayedTabId == tabId,
+      focusIsInside, window?.isKeyWindow == true,
+      !(isHostOverlayPresented?() ?? false)
+    else { return false }
     let context = interactionContext
     if context == .jsDialog {
       return !isPopoverOpen && !isSidebarOverlay && !isEditingAnyChromeInput
+        && !isShowingHandoffCard
     }
     return context.allowsJSDialogPresentation
   }
 
   func syncActiveJSDialog() {
-    let previous = dialogModel.request
+    let previous = dialogModel.presentation
     let next = mountedRuntime?.dialogQueue.current
     guard previous?.id != next?.id else { return }
     let wasShowing = previous != nil
     let willShow = next != nil
 
-    if wasShowing {
-      reclaimFocusToSelfIfInside(jsDialogHost)
-    }
+    let reclaimed = wasShowing && reclaimFocusToSelfIfInside(jsDialogHost)
     if willShow && !wasShowing {
       reclaimFocusToSelfIfInside(contentStage)
     }
@@ -192,7 +200,15 @@ extension BrowserLayerView {
     needsLayout = true
     layoutSubtreeIfNeeded()
     if willShow {
-      window?.makeFirstResponder(jsDialogHost)
+      if focusIsInside && window?.isKeyWindow == true && !(isHostOverlayPresented?() ?? false) {
+        window?.makeFirstResponder(jsDialogHost)
+      } else {
+        session.cancelActiveTabDialogs()
+      }
+    } else if wasShowing && reclaimed && mode.isOpen && interactionContext == .page
+      && !(isHostOverlayPresented?() ?? false)
+    {
+      focusBrowser()
     }
   }
 }

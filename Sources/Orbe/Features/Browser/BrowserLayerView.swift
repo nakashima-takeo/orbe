@@ -95,6 +95,8 @@ final class BrowserLayerView: NSView {
   var onRequestModeChange: ((BrowserMode, Bool) -> Void)?
   var onNavigationFinish: (() -> Void)?
   var onHandoffContextChange: (() -> Void)?
+  /// ウィンドウ前面にパレット等のホストオーバーレイが出ているかを問い合わせる。
+  var isHostOverlayPresented: (() -> Bool)?
 
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }

@@ -263,7 +263,7 @@ final class BrowserSession {
       guard let self, self.store.activeTab?.id == tab.id else { return }
       self.onActiveNavigationFinish?()
     }
-    wireRuntimeToolHooks(runtime, initialURL: tab.url)
+    wireRuntimeToolHooks(runtime, initialURL: store.tab(id: tab.id)?.url ?? tab.url)
     runtimes[tab.id] = runtime
     return runtime
   }

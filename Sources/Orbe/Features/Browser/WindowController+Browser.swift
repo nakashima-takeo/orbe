@@ -42,8 +42,9 @@ extension WindowController {
       guard let self, self.model.overlay == .none else { return nil }
       return self.browserView.keyViewContainmentBoundary
     }
-    model.onOverlayChange = { [weak self] in
-      self?.syncBrowserHandoffActivity()
+    browserView.isHostOverlayPresented = { [weak self] in
+      guard let self else { return false }
+      return self.model.overlay != .none
     }
     browserView.onWindowCommand = { [weak self] command in
       self?.handleWindowCommand(command)

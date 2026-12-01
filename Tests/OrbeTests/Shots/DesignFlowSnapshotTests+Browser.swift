@@ -12,10 +12,11 @@ extension DesignFlowSnapshotTests {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try EditorShellFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     let size = NSSize(width: 1100, height: 640)
-    let window = NSWindow(
+    let window = OrbeWindowFake(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
+    window.isKey = true
     window.appearance = NSAppearance(named: .darkAqua)
 
     let session = BrowserSession.inMemory(language: .ja, workspaceName: "orbe")

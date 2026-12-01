@@ -175,6 +175,7 @@ extension DesignFlowSnapshotTests {
     browser.setMode(.full, animated: false)
     browser.setSidebarOpen(false)
     browser.setFocused(true)
+    browser.focusBrowser()
     stage.layoutSubtreeIfNeeded()
     let webView = try XCTUnwrap(browser.webView)
 
@@ -196,14 +197,14 @@ extension DesignFlowSnapshotTests {
       scriptFinished = true
     }
 
-    pumpMain(until: { browser.dialogModel.request != nil }, timeout: 5, "prompt ダイアログ提示")
+    pumpMain(until: { browser.dialogModel.presentation != nil }, timeout: 5, "prompt ダイアログ提示")
     try writeBrowserShot(
       stage: stage, browser: browser, captureWeb: false, idx: &idx,
       label: "js_dialog_prompt_dark")
     browser.dialogModel.confirmCurrent()
 
     pumpMain(
-      until: { browser.dialogModel.request?.showsSuppressOption == true },
+      until: { browser.dialogModel.presentation?.showsSuppressOption == true },
       timeout: 5, "2 件目 confirm ダイアログ提示")
     try writeBrowserShot(
       stage: stage, browser: browser, captureWeb: false, idx: &idx,

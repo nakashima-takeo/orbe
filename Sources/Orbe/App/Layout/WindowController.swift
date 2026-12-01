@@ -255,6 +255,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       guard let self, self.store.moveSegment(containing: from, to: to) else { return }
       self.tabsDidReorder()
     }
+    model.onOverlayChange = { [weak self] in self?.overlayDidChange() }
   }
 
   /// ⌥ だけの長押しの判定へ、成立の条件と成立・終わりの知らせ先を配線する。
@@ -386,7 +387,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   func windowDidResignMain(_ notification: Notification) {
     model.windowIsMain = window.isMainWindow
   }
-
 }
 
 extension AutomationWorkspaces {

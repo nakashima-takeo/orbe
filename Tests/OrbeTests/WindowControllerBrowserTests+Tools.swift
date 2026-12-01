@@ -177,6 +177,26 @@ extension WindowControllerBrowserTests {
     promptEditor.unmarkText()
     wc.browserView.dialogModel.cancelCurrent()
     XCTAssertEqual(promptResult, .cancel)
+
+    // 前面オーバーレイ出現時は overlayDidChange() ハブが待機中ダイアログを即時キャンセルする。
+    var cancelledByOverlay = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "ov"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByOverlay = true }
+    }
+    XCTAssertTrue(wc.browserView.hasActiveJSDialog)
+    wc.showHelp()
+    XCTAssertTrue(cancelledByOverlay, "前面オーバーレイ出現で待機中 JS ダイアログを即キャンセルする")
+    XCTAssertFalse(wc.browserView.hasActiveJSDialog)
+    wc.dismissPalette()
+    wc.browserView.focusBrowser()
+
+    // 右シート表示中に端末へ焦点があるときは、背後 Web ページの JS ダイアログ提示を拒否し端末焦点を奪わない。
+    wc.setBrowserMode(.sheet, animated: false)
+    let termSurface = try XCTUnwrap(wc.activeTab?.surface)
+    XCTAssertTrue(window.makeFirstResponder(termSurface))
+    XCTAssertFalse(wc.browserView.canPresentJSDialog(forTab: runtime.tabId))
+    XCTAssertTrue(window.firstResponder === termSurface)
+    wc.setBrowserMode(.full, animated: false)
   }
 
   @MainActor

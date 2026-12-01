@@ -7,14 +7,14 @@ import XCTest
 
 /// 本物の `WKWebView` とローカルループバック TCP/HTTP サーバー（外部通信ゼロ）で、
 /// スキーム制限（`decidePolicyFor`）・ポップアップ遮断と同一オリジン iframe 許可（`createWebViewWith`）・
-/// JS ダイアログ即応答・初回失敗後の `⌘R` / 再読込復帰を守る。
+/// ビュー内 JS ダイアログ応答・初回失敗後の `⌘R` / 再読込復帰を守る。
 extension BrowserLayerViewTests {
-  /// ローカル HTML 遷移後の焦点移行・JS ダイアログの非モーダル即キャンセル応答・
-  /// `target="_blank"` 同一面遷移を本物の `WKWebView` で確かめる。
+  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 同一面遷移を確かめる。
   func testWebKitIntegrationLocalHTMLDialogsAndPopup() throws {
     let hosted = hostBrowser()
     let browser = hosted.browser
     browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
 
     let server = try LocalLoopbackHTTPServer(routes: [
       "/page1.html": "<!doctype html><a id='go' href='/page2.html' target='_blank'>go</a>",
@@ -40,7 +40,7 @@ extension BrowserLayerViewTests {
     ) { value, _ in dialogResult = value as? String }
     let dm = browser.dialogModel
     for respond in [dm.confirmCurrent, dm.cancelCurrent, dm.cancelCurrent] {
-      pumpMain(until: { dm.request != nil }, timeout: 5, "JS ダイアログ提示")
+      pumpMain(until: { dm.presentation != nil }, timeout: 5, "JS ダイアログ提示")
       respond()
     }
     pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログ応答完了")

@@ -193,13 +193,15 @@ extension BrowserSession {
   /// 案内カードから対象ページを Orbe 内で開く（ルール ON 中は当該タブに限り対象ホストをバイパス登録する）。
   @discardableResult
   func openActiveHandoffInApp() -> Bool {
-    guard let tab = store.activeTab, let state = handoffStates[tab.id] else { return false }
+    guard var tab = store.activeTab, let state = handoffStates[tab.id] else { return false }
     handoffStates.removeValue(forKey: tab.id)
     if store.isExternalHandoffHost(state.host) {
       bypassedHandoffHostsByTab[tab.id, default: []].insert(state.host)
     }
-    if tab.url == nil {
-      _ = store.updateTabNavigation(tab.id, url: state.url, title: nil, now: now())
+    if tab.url == nil,
+      let updated = store.updateTabNavigation(tab.id, url: state.url, title: nil, now: now()).value
+    {
+      tab = updated
     }
     guard let runtime = ensureRuntime(for: tab) else { return false }
     runtime.load(state.url, notify: false)

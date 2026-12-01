@@ -28,20 +28,36 @@ extension BrowserTabRuntime: WKUIDelegate {
     return nil
   }
 
-  private func dialogOriginHost(for frame: WKFrameInfo) -> String {
-    if let host = BrowserURLInput.siteHostKey(for: frame.request.url ?? committedURL ?? webView.url)
-    {
-      return host
-    }
-    let securityHost = frame.securityOrigin.host
-    return securityHost.isEmpty ? "this page" : securityHost
+  /// `WKSecurityOrigin` から JS ダイアログ見出し用の発信元ホスト表記を導出する。
+  /// HTTP(S) 以外のスキーム・不透明オリジン・不正ホスト／ポート時は `nil` を返す。
+  static func dialogOriginHost(protocol scheme: String, host: String, port: Int) -> String? {
+    let lowerScheme = scheme.lowercased()
+    guard lowerScheme == "http" || lowerScheme == "https",
+      port == 0 || (1...65535).contains(port)
+    else { return nil }
+    let normalized = BrowserURLInput.normalizeDomain(host)
+    guard !normalized.isEmpty else { return nil }
+    let formattedHost = normalized.contains(":") ? "[\(normalized)]" : normalized
+    let defaultPort = lowerScheme == "https" ? 443 : 80
+    let withPort = port > 0 && port != defaultPort ? "\(formattedHost):\(port)" : formattedHost
+    return BrowserURLInput.sanitizeForDisplay(withPort)
+  }
+
+  private func canHandleJSDialog(initiatedBy frame: WKFrameInfo) -> Bool {
+    guard !isInvalidated, canPresentJSDialog?() == true else { return false }
+    return frame.isMainFrame || isSameOriginAsMainFrame(frame.securityOrigin)
+  }
+
+  private func dialogOriginHost(for frame: WKFrameInfo) -> String? {
+    let origin = frame.securityOrigin
+    return Self.dialogOriginHost(protocol: origin.protocol, host: origin.host, port: origin.port)
   }
 
   func webView(
     _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void
   ) {
-    guard !isInvalidated, canPresentJSDialog?() == true else {
+    guard canHandleJSDialog(initiatedBy: frame) else {
       completionHandler()
       return
     }
@@ -56,7 +72,7 @@ extension BrowserTabRuntime: WKUIDelegate {
     _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
   ) {
-    guard !isInvalidated, canPresentJSDialog?() == true else {
+    guard canHandleJSDialog(initiatedBy: frame) else {
       completionHandler(false)
       return
     }
@@ -75,7 +91,7 @@ extension BrowserTabRuntime: WKUIDelegate {
     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor (String?) -> Void
   ) {
-    guard !isInvalidated, canPresentJSDialog?() == true else {
+    guard canHandleJSDialog(initiatedBy: frame) else {
       completionHandler(nil)
       return
     }

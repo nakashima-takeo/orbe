@@ -48,7 +48,7 @@ import SwiftUI
       if overlay != oldValue { onOverlayChange?() }
     }
   }
-  /// overlay の開閉・種別変化を 1 箇所で受け取る通知口（Apple Handoff 同期用）。
+  /// overlay の開閉・種別変化を 1 箇所で受け取る通知口。
   @ObservationIgnored var onOverlayChange: (() -> Void)?
   var languageSelect: LanguageSelectModel?
   var workspacePalette: WorkspacePaletteModel?

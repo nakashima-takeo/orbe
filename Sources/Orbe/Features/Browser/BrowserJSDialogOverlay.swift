@@ -5,15 +5,16 @@ import SwiftUI
 /// ビュー内 JS ダイアログオーバーレイの観測モデル。
 @Observable @MainActor
 final class BrowserJSDialogOverlayModel {
-  var request: BrowserJSDialogRequest?
+  var presentation: BrowserJSDialogPresentation?
   var promptText = ""
   var suppressFurther = false
   var focusToken = 0
-  var onRespond: (BrowserJSDialogResponse, Bool) -> Void = { _, _ in }
+  @ObservationIgnored var canFocusPrompt: () -> Bool = { true }
+  @ObservationIgnored var onRespond: (BrowserJSDialogResponse, Bool) -> Void = { _, _ in }
 
-  func present(_ next: BrowserJSDialogRequest?) {
-    if request?.id == next?.id { return }
-    request = next
+  func present(_ next: BrowserJSDialogPresentation?) {
+    if presentation?.id == next?.id { return }
+    presentation = next
     suppressFurther = false
     if case .prompt(_, let defaultText) = next?.kind {
       promptText = defaultText
@@ -24,8 +25,8 @@ final class BrowserJSDialogOverlayModel {
   }
 
   func confirmCurrent() {
-    guard let request else { return }
-    switch request.kind {
+    guard let presentation else { return }
+    switch presentation.kind {
     case .alert, .confirm:
       onRespond(.ok(promptText: nil), suppressFurther)
     case .prompt:
@@ -34,7 +35,7 @@ final class BrowserJSDialogOverlayModel {
   }
 
   func cancelCurrent() {
-    guard request != nil else { return }
+    guard presentation != nil else { return }
     onRespond(.cancel, suppressFurther)
   }
 }
@@ -49,8 +50,8 @@ struct BrowserJSDialogOverlay: View {
       Color.theme.browserDialogScrim
         .contentShape(Rectangle())
 
-      if let request = model.request {
-        dialogCard(for: request)
+      if let presentation = model.presentation {
+        dialogCard(for: presentation)
           .padding(Theme.Space.bar)
       }
     }
@@ -58,17 +59,18 @@ struct BrowserJSDialogOverlay: View {
     .environment(\.localization, localization)
   }
 
-  private func dialogCard(for request: BrowserJSDialogRequest) -> some View {
+  private func dialogCard(for presentation: BrowserJSDialogPresentation) -> some View {
     GlassPanel(level: .popup, cornerRadius: Theme.Layout.browserDialogRadius) {
       VStack(alignment: .leading, spacing: Theme.Space.beat) {
-        Text(titleText(for: request))
+        Text(titleText(for: presentation))
           .font(Font.theme.browserDialogTitle)
           .foregroundStyle(Color.theme.textPrimary)
           .lineLimit(1)
           .truncationMode(.tail)
+          .environment(\.layoutDirection, .leftToRight)
 
         ScrollView(.vertical) {
-          Text(messageText(for: request))
+          Text(messageText(for: presentation))
             .font(Font.theme.browserSidebarTab)
             .foregroundStyle(Color.theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,27 +80,27 @@ struct BrowserJSDialogOverlay: View {
         .frame(maxHeight: 160)
         .fixedSize(horizontal: false, vertical: true)
 
-        if case .prompt = request.kind {
-          promptField(for: request)
+        if case .prompt = presentation.kind {
+          promptField(for: presentation)
         }
-        if request.showsSuppressOption {
+        if presentation.showsSuppressOption {
           suppressCheckboxRow
         }
-        actionButtons(for: request)
+        actionButtons(for: presentation)
       }
       .padding(Theme.Space.bar)
       .frame(maxWidth: Theme.Layout.browserDialogMaxWidth)
     }
   }
 
-  private func promptField(for request: BrowserJSDialogRequest) -> some View {
+  private func promptField(for presentation: BrowserJSDialogPresentation) -> some View {
     BrowserInlineTextField(
       text: $model.promptText,
       placeholder: "",
       font: Theme.Typography.browserSidebarTab,
       focusToken: model.focusToken,
       selectAllOnFocus: true,
-      canFocus: { model.request?.id == request.id },
+      canFocus: { model.presentation?.id == presentation.id && model.canFocusPrompt() },
       onCommit: { _ in
         model.confirmCurrent()
         return true
@@ -121,10 +123,10 @@ struct BrowserJSDialogOverlay: View {
     )
   }
 
-  private func actionButtons(for request: BrowserJSDialogRequest) -> some View {
+  private func actionButtons(for presentation: BrowserJSDialogPresentation) -> some View {
     HStack(spacing: Theme.Space.step) {
       Spacer(minLength: 0)
-      if case .alert = request.kind {
+      if case .alert = presentation.kind {
         EmptyView()
       } else {
         BrowserPopoverActionButton(
@@ -167,19 +169,29 @@ struct BrowserJSDialogOverlay: View {
     .onTapGesture { model.suppressFurther.toggle() }
   }
 
-  private func titleText(for request: BrowserJSDialogRequest) -> String {
-    switch request.kind {
+  private func titleText(for presentation: BrowserJSDialogPresentation) -> String {
+    if let originHost = presentation.originHost {
+      switch presentation.kind {
+      case .alert:
+        return localization.format(.browserDialogTitleAlert, originHost)
+      case .confirm:
+        return localization.format(.browserDialogTitleConfirm, originHost)
+      case .prompt:
+        return localization.format(.browserDialogTitlePrompt, originHost)
+      }
+    }
+    switch presentation.kind {
     case .alert:
-      localization.format(.browserDialogTitleAlert, request.originHost)
+      return localization.string(.browserDialogTitleAlertGeneric)
     case .confirm:
-      localization.format(.browserDialogTitleConfirm, request.originHost)
+      return localization.string(.browserDialogTitleConfirmGeneric)
     case .prompt:
-      localization.format(.browserDialogTitlePrompt, request.originHost)
+      return localization.string(.browserDialogTitlePromptGeneric)
     }
   }
 
-  private func messageText(for request: BrowserJSDialogRequest) -> String {
-    switch request.kind {
+  private func messageText(for presentation: BrowserJSDialogPresentation) -> String {
+    switch presentation.kind {
     case .alert(let message), .confirm(let message), .prompt(let message, _):
       return message
     }

@@ -1241,8 +1241,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserDownloadsStateFailed
   case browserDownloadsCardMore
   case browserDialogTitleAlert
+  case browserDialogTitleAlertGeneric
   case browserDialogTitleConfirm
+  case browserDialogTitleConfirmGeneric
   case browserDialogTitlePrompt
+  case browserDialogTitlePromptGeneric
   case browserDialogSuppress
   case browserDialogOK
   case browserToastCopiedURL

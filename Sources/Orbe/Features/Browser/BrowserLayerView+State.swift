@@ -59,7 +59,7 @@ extension BrowserLayerView {
     return BrowserHandoffPageContext(
       url: committed.url, isLocalHTML: committed.isLocalHTML, title: runtime.title)
   }
-  var hasActiveJSDialog: Bool { dialogModel.request != nil }
+  var hasActiveJSDialog: Bool { dialogModel.presentation != nil }
   var isEditingFind: Bool {
     findController.isOpen && (findController.isInputFocused || isTextEditorInside(findBarHost))
   }
@@ -178,6 +178,7 @@ extension BrowserLayerView {
     guard focused != wasFocused else { return }
     isBrowserFocused = focused
     if wasFocused && !focused {
+      session.cancelActiveTabDialogs()
       closePopover()
     }
     syncFocusAppearance()
@@ -191,6 +192,7 @@ extension BrowserLayerView {
   func windowDidResignKey() {
     resizeHandle.cancelDragIfNeeded()
     isSheetHovered = false
+    session.cancelActiveTabDialogs()
     setFocused(false)
   }
 

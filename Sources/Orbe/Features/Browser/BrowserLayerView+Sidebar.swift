@@ -103,12 +103,14 @@ extension BrowserLayerView {
 
   // MARK: - 焦点退避とツールバー前処理
 
-  /// 破棄・被覆されるコンテナ配下に `firstResponder` があれば同期で `BrowserLayerView` 自身へ退避する。
-  func reclaimFocusToSelfIfInside(_ container: NSView) {
-    guard let responder = window?.firstResponder as? NSView,
+  /// 破棄・被覆されるコンテナ配下に `firstResponder` があれば同期で `BrowserLayerView` 自身へ退避し、退避できたかを返す。
+  @discardableResult
+  func reclaimFocusToSelfIfInside(_ container: NSView) -> Bool {
+    guard let window,
+      let responder = window.firstResponder as? NSView,
       responder === container || responder.isDescendant(of: container)
-    else { return }
-    window?.makeFirstResponder(self)
+    else { return false }
+    return window.makeFirstResponder(self)
   }
 
   func prepareForToolbarAction(endingURLEditing: Bool) {
