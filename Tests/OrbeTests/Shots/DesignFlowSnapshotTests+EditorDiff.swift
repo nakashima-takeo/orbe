@@ -8,7 +8,8 @@ import XCTest
 
 /// diff の flow（fixture は `EditorDiffFixtures`——本物のコード片の git リポジトリ。開くのは `open_diff` と同じ連の口）。
 /// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light、長い行の段落を
-/// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は折り返さない）、削除の多い区間、表示できない一文、
+/// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は左右それぞれの幅で折り返して、対の行の高さを揃える——
+/// 段の少ない側の行の下の字の無い段と、足した長い段落の反対側の詰め物は斜線。dark / light）、削除の多い区間、表示できない一文、
 /// 新しいファイル・消したファイル（版が無い側は 0 行。見えている高さより長く消したファイルは削除行の頭から開く）、diff の
 /// 中で編集して未保存にした文書がタブ行に残ったまま別の diff へ移った姿を撮る。
 extension DesignFlowSnapshotTests {
@@ -30,9 +31,11 @@ extension DesignFlowSnapshotTests {
           }
         ),
         ("long_lines_side", { stage.select(.side) }),
+        ("long_lines_side_light", { stage.window.appearance = NSAppearance(named: .aqua) }),
         (
           "staged_inline",
           {
+            stage.window.appearance = NSAppearance(named: .darkAqua)
             stage.select(.inline)
             try stage.open("docs/guide.md", .staged)
           }

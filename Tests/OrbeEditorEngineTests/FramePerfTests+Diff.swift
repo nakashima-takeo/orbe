@@ -6,34 +6,37 @@ import XCTest
 
 /// diff の面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。インラインは 1MB の文書に、8 行
 /// ごとに別の 1MB の版（構文の色つき）の 3 行を指す削除の差し込みを置き（約 1.6 万行）、行の型の地と記号を付ける。並列は
-/// 1MB の 2 面に詰め物の差し込みを置き、スクロールを共にして片側だけに指を流す。関門は本文だけのときと同じ（1 コマの CPU の
+/// 1MB の 2 面に詰め物の差し込みを置き、スクロールを共にして左右それぞれに指を流す。関門は本文だけのときと同じ（1 コマの CPU の
 /// p99 2ms 未満・描画スレッド自身が落とすコマ 0）。打鍵は、同じ差し込みを置いた編集できる面（インラインと並列の右）で、
-/// コードの面の打鍵と同じ関門にかける。インラインは、折り返さない構成（並列と上限を超えた diff の道）と折り返す構成の
-/// 両方で測り、折り返す構成には、追加・文脈・削除行のどれも長い日本語の段落の diff と、消した大きなファイル（全部が削除行）を
-/// 足す。壊れると、削除行の多い diff や並列の diff でスクロールのコマが落ちる・diff の中で打った字が遅れて出る。
+/// コードの面の打鍵と同じ関門にかける。インラインは、折り返す字の量の上限を超えた diff（折り返さない面。3MB）と、上限
+/// 以下の diff（折り返す面）の両方で測り、折り返す面には、追加・文脈・削除行のどれも長い日本語の段落の diff と、消した
+/// 大きなファイル（全部が削除行）を足す。壊れると、削除行の多い diff や並列の diff でスクロールのコマが落ちる・diff の中で打った字が遅れて出る。
 extension FramePerfTests {
-  func testDiffInline() throws {
-    try measureDiffInline(wraps: false)
+  func testDiffInlineOverTheLimit() throws {
+    try measureDiffInline(bytes: Self.overLimitBytes)
   }
 
   func testWrappedDiffInline() throws {
-    try measureDiffInline(wraps: true)
+    try measureDiffInline(bytes: 1_000_000)
   }
 
-  /// 1MB の Swift のインラインの diff のスクロール（`wraps` は折り返す構成か）。
-  func measureDiffInline(wraps: Bool) throws {
-    let old = try open(
-      Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
+  /// 折り返す字の量の上限を超える diff の、本文の大きさ（古い側も同じ大きさ）。
+  static let overLimitBytes = 3_000_000
+
+  /// `bytes` の Swift のインラインの diff のスクロール（上限を超える大きさなら、折り返さない面）。
+  func measureDiffInline(bytes: Int) throws {
+    let old = try open(Self.swiftSource(bytes: bytes).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     _ = try measure(
-      label: wraps ? "1MB wrapped diff inline" : "1MB diff inline",
-      text: Self.swiftSource(bytes: 1_000_000)
+      label: bytes > Self.wrapLimit ? "3MB diff inline over the limit" : "1MB wrapped diff inline",
+      text: Self.swiftSource(bytes: bytes)
     ) { opened in
       let lineCount = opened.document.text.lineCount
       opened.surface.setPresentation(
-        Self.diffPresentation(columns: 2, wraps: wraps),
+        Self.diffPresentation(columns: 2),
         rows: Self.inlineRows(lineCount: lineCount, source: source))
       opened.surface.isEditable = false
+      XCTAssertEqual(opened.surface.rows.wrapping == nil, bytes > Self.wrapLimit, "前提: 上限と折り返し")
     }
   }
 
@@ -49,7 +52,7 @@ extension FramePerfTests {
     ) { opened in
       let lineCount = opened.document.text.lineCount
       opened.surface.setPresentation(
-        Self.diffPresentation(columns: 2, wraps: true),
+        Self.diffPresentation(columns: 2),
         rows: Self.paragraphRows(lineCount: lineCount, source: source))
       opened.surface.isEditable = false
     }
@@ -62,7 +65,7 @@ extension FramePerfTests {
     let source = DocumentRowSource(old.document)
     _ = try measure(label: "1MB deleted file diff inline", text: "") { opened in
       opened.surface.setPresentation(
-        Self.diffPresentation(columns: 2, wraps: true), rows: Self.deletedFileRows(source: source))
+        Self.diffPresentation(columns: 2), rows: Self.deletedFileRows(source: source))
       opened.surface.isEditable = false
     }
   }
@@ -79,42 +82,27 @@ extension FramePerfTests {
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
-    waitUntilIdle(left.surface)
-    waitUntilIdle(right.surface)
-    print("PERF-FRAMES 1MB diff side lines", right.document.text.lineCount)
-    for loaded in [false, true] {
-      let name = loaded ? "main-load" : "no-load"
-      if loaded { startLoad() }
-      for driven in [left, right] {
-        reset(left.surface)
-        reset(right.surface)
-        runDrag([driven.surface], seconds: 3, speed: 2400)
-        runFlick(driven.surface, peak: 6000)
-        waitUntilIdle(left.surface)
-        waitUntilIdle(right.surface)
-        let side = driven.surface === left.surface ? "driven-left" : "driven-right"
-        report("1MB diff side left", "\(name) \(side)", totals(left.surface))
-        report("1MB diff side right", "\(name) \(side)", totals(right.surface))
-        XCTAssertEqual(left.surface.scrollPosition, right.surface.scrollPosition, "2 面は同じ位置")
-      }
-      load?.invalidate()
-      load = nil
-    }
+    scrollSideBySide("1MB diff side", left: left, right: right)
   }
 
-  /// diff の見え方を載せた編集できる 1MB の面での打鍵——インラインは削除の差し込みと行の型、並列の右は詰め物とスクロールの
-  /// 共有。関門はコードの面の打鍵と同じ（打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。
+  /// diff の見え方を載せた編集できる面での打鍵——インラインは、折り返す字の量の上限を超える 3MB の diff（折り返さない面）の
+  /// 削除の差し込みと行の型、並列の右は、1MB の折り返す 2 面の詰め物とスクロールの共有。関門はコードの面の打鍵と同じ
+  /// （打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。
   func testTypingInDiff() throws {
-    let text = Self.swiftSource(bytes: 1_000_000)
-    let old = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
-    let inline = try attach(text)
+    let huge = Self.swiftSource(bytes: Self.overLimitBytes)
+    let hugeOld = try open(huge.replacingOccurrences(of: "Item", with: "Old"))
+    let inline = try attach(huge)
     inline.surface.setPresentation(
-      Self.diffPresentation(columns: 2, wraps: false),
+      Self.diffPresentation(columns: 2),
       rows:
         Self.inlineRows(
-          lineCount: inline.document.text.lineCount, source: DocumentRowSource(old.document)))
-    _ = gateStrokes(inline, scenario: "typing", label: "1MB diff inline", stroke: Self.type)
+          lineCount: inline.document.text.lineCount, source: DocumentRowSource(hugeOld.document)))
+    XCTAssertNil(inline.surface.rows.wrapping, "前提: 上限を超える diff は折り返さない")
+    _ = gateStrokes(
+      inline, scenario: "typing", label: "3MB diff inline over the limit", stroke: Self.type)
 
+    let text = Self.swiftSource(bytes: 1_000_000)
+    let old = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
     let right = try attach(text)
     for (index, opened) in [old, right].enumerated() {
       opened.surface.setPresentation(
@@ -134,7 +122,7 @@ extension FramePerfTests {
     let old = try open(text.replacingOccurrences(of: "Item", with: "Old"))
     let swift = try attach(text)
     swift.surface.setPresentation(
-      Self.diffPresentation(columns: 2, wraps: true),
+      Self.diffPresentation(columns: 2),
       rows:
         Self.inlineRows(
           lineCount: swift.document.text.lineCount, source: DocumentRowSource(old.document)))
@@ -145,7 +133,7 @@ extension FramePerfTests {
     let markdown = try attach(paragraphs)
     let lineCount = markdown.document.text.lineCount
     markdown.surface.setPresentation(
-      Self.diffPresentation(columns: 2, wraps: true),
+      Self.diffPresentation(columns: 2),
       rows:
         Self.paragraphRows(lineCount: lineCount, source: DocumentRowSource(oldParagraphs.document)))
     // 中ほどの塊（12 行の文脈の区間・削除の差し込み・4 行の追加の区間）の頭。
@@ -172,21 +160,25 @@ extension FramePerfTests {
     }
   }
 
-  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の地）の構成（`wraps` は折り返す構成か）。
-  static func diffPresentation(columns: Int, wraps: Bool = false) -> SurfacePresentation {
+  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の斜線）の構成。番号 1 列の構成（並列の片側）は、面が
+  /// 作る空きに詰め物の型を当てる。
+  static func diffPresentation(columns: Int) -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: columns, numberWidth: 44, numberTrailing: 6,
-      signWidth: columns == 2 ? 18 : 0, showsMarks: false,
-      lineStyles: [
-        LineStyle(
-          background: NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12), sign: "+",
-          signColor: .systemBlue),
-        LineStyle(
-          background: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12), sign: "−",
-          signColor: .systemOrange),
-        LineStyle(background: NSColor(white: 1, alpha: 0.02)),
-      ], wraps: wraps)
+      signWidth: columns == 2 ? 18 : 0, showsMarks: false, lineStyles: diffLineStyles,
+      gapStyle: columns == 1 ? 2 : nil)
   }
+
+  /// 行の型 0（追加の地と記号）・1（削除の地と記号）・2（詰め物の斜線）。
+  static let diffLineStyles = [
+    LineStyle(
+      background: .color(NSColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.12)), sign: "+",
+      signColor: .systemBlue),
+    LineStyle(
+      background: .color(NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 0.12)), sign: "−",
+      signColor: .systemOrange),
+    LineStyle(background: .hatch(color: NSColor(white: 0.55, alpha: 0.3), width: 1, spacing: 6)),
+  ]
 
   /// 8 行ごとに、6 行の文脈の区間と、出どころの 3 行を指す削除の差し込みと、2 行の追加の区間。
   static func inlineRows(lineCount: Int, source: DocumentRowSource) -> SurfaceRows {

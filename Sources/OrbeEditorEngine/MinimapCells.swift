@@ -8,7 +8,8 @@ struct MinimapCellInstance {
   var role: UInt32
 }
 
-/// ミニマップの段（縮図の 1 段。折り返す面では本文の 1 段、折り返さない面では文書の行 1 つ）を、チャンク（64 段）ごとに
+/// ミニマップの段（縮図の 1 段。折り返す面では縦の並びの 1 段——行の高さが段の数を超える分は、字の無い段——、折り返さない
+/// 面では文書の行 1 つ）を、チャンク（64 段）ごとに
 /// 覚える（描画スレッドだけ）——段の頭と描ける桁ぶんの段の先頭（`MinimapHeads`）と、そこから Core の
 /// `MinimapLine.forEachCell` で作った「桁・段・字形・役割」の字の列。字の列は描くコマがその命令の列の instance の buffer へ
 /// 写し、字形の表と色の表を引くシェーダが描く——色を覚えないので外観が変わっても作り直さない。装飾の区間の段と x も同じ段の
@@ -67,18 +68,18 @@ final class MinimapCells {
       guard !edit.rolesOnly else { return false }
       guard edit.inserted == edit.rows.count, let seen, seen.wrapping != nil else { return true }
       return [edit.rows.lowerBound, edit.rows.upperBound].contains {
-        seen.segments(before: $0) != rows.segments(before: $0)
+        seen.height(before: $0) != rows.height(before: $0)
       }
     }
     if structural {
       let first = edits.map(\.rows.lowerBound).min()!
-      let chunk = rows.segments(before: first) / Self.lines
+      let chunk = rows.height(before: first) / Self.lines
       entries = entries.filter { $0.key < chunk }
       return
     }
     for edit in edits {
-      let first = rows.segments(before: edit.rows.lowerBound) / Self.lines
-      let last = max(first, (rows.segments(before: edit.rows.upperBound) - 1) / Self.lines)
+      let first = rows.height(before: edit.rows.lowerBound) / Self.lines
+      let last = max(first, (rows.height(before: edit.rows.upperBound) - 1) / Self.lines)
       entries = entries.filter { $0.key < first || $0.key > last }
     }
   }
@@ -105,7 +106,7 @@ final class MinimapCells {
 
   /// ミニマップの段の数（`rows` は縦の並び。折り返さない面は文書の行の数）。
   static func count(text: TextRope, rows: RowLayout) -> Int {
-    rows.wrapping?.lines.segmentCount ?? text.lineCount
+    rows.wrapping?.lines.height ?? text.lineCount
   }
 
   /// チャンク `index`（ミニマップの段の中にあること。覚えていなければ作る）。
@@ -228,17 +229,21 @@ struct MinimapHeads {
     var lineStart = 0
     var lineEnd = 0
     for index in range {
-      let found = wraps.line(atSegment: index)
+      let found = wraps.line(atHeight: index)
       if found.line != line {
         line = found.line
         lineStart = text.lineStart(line)
         lineEnd = line + 1 < text.lineCount ? text.lineStart(line + 1) : text.length
       }
       let wrap = rows.wrap(ofLine: line)
-      let start = lineStart + (wrap?.start(of: found.segment) ?? 0)
+      let segment = found.offset
+      // 字の無い段は、行の終わりの、空の段。
+      let start =
+        RowLayout.textSegment(segment, in: wrap).map { lineStart + (wrap?.start(of: $0) ?? 0) }
+        ?? lineEnd
       var end = lineEnd
-      if let wrap, found.segment + 1 < wrap.segments {
-        end = lineStart + wrap.start(of: found.segment + 1)
+      if let wrap, segment + 1 < wrap.segments {
+        end = lineStart + wrap.start(of: segment + 1)
       }
       starts.append(start)
       ends.append(end)
@@ -246,7 +251,7 @@ struct MinimapHeads {
         contentsOf: text.units(in: NSRange(location: start, length: min(end - start, limit))))
       bounds.append(units.count)
       indents.append(
-        found.segment > 0 ? Int((Double(wrap?.indent ?? 0) / max(cell, 1)).rounded()) : 0)
+        segment > 0 && start < end ? Int((Double(wrap?.indent ?? 0) / max(cell, 1)).rounded()) : 0)
     }
     starts.append(ends.last ?? text.length)
     self.starts = starts

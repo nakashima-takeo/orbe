@@ -3,45 +3,55 @@ import OrbeEditorCore
 
 /// 並び——見せている見せ方の見え方を面に載せる。
 extension EditorDiff {
-  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。作業ツリーの文書は diff の上限で行差分を
-  /// 取る。文書のハンクが変わるたびに呼ばれ（編集でハンクをずらしたときは、その編集の知らせの中で）、同じ並びの押し直しは
-  /// 面が何もしない。
-  func applyRows() {
+  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。
+  /// 文書のハンクが変わるたびに呼ばれ（編集でハンクをずらしたときは、その編集の知らせの中で）、同じ並びの押し直しは
+  /// 面が何もしない。見え方を載せる・結ぶ・コメントの層が絵の差し込みを置いた面へ写す、は面への 1 つの取引にまとめ、面が
+  /// 確定した後に、コメントの層が入力欄の主の行き先を決め、並びから位置を決めて置く（初めての位置決め・位置の引き継ぎ・
+  /// スレッドを見せる頼み・見えている削除行）。`settled` は、その後に行う仕事（見え方を載せなかったときは行わない）。
+  func applyRows(then settled: (() -> Void)? = nil) {
     guard let mode = presented, content == .ready, let surface = newSurface, let old,
       let (hunks, newSide) = currentRows
     else { return }
     let notes = comments?.notes(shown: revisionHunksSides?.texts) ?? DiffRows.Notes()
-    switch mode {
-    case .inline:
-      var rows = DiffRows.inline(hunks, new: newSide, notes: notes)
-      rows.source = old
-      rows.leadingMarkTarget = comments
-      look(
-        comments == nil ? DiffStyle.inline : DiffStyle.pullRequestInline, rows,
-        absent: newSide.isAbsent
-      ).apply(to: surface, document: document)
-      comments?.place(old: nil, new: surface)
-    case .side:
-      var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: notes)
-      rows.left.leadingMarkTarget = comments
-      rows.right.leadingMarkTarget = comments
-      let presentation = comments == nil ? DiffStyle.side : DiffStyle.pullRequestSide
-      let left = oldSurface ?? makeOldSurface()
-      if let left {
-        look(presentation, rows.left, absent: oldSide.isAbsent).apply(to: left, document: nil)
+    var left: (any TextSurface)?
+    surfaces.transact {
+      switch mode {
+      case .inline:
+        var rows = DiffRows.inline(hunks, new: newSide, notes: notes)
+        rows.source = old
+        rows.leadingMarkTarget = comments
+        look(
+          comments == nil ? DiffStyle.inline : DiffStyle.pullRequestInline, rows,
+          absent: newSide.isAbsent
+        ).apply(to: surface)
+      case .side:
+        var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: notes)
+        rows.left.leadingMarkTarget = comments
+        rows.right.leadingMarkTarget = comments
+        let presentation = comments == nil ? DiffStyle.side : DiffStyle.pullRequestSide
+        left = oldSurface ?? makeOldSurface()
+        if let left {
+          look(presentation, rows.left, absent: oldSide.isAbsent).apply(to: left)
+        }
+        look(presentation, rows.right, absent: newSide.isAbsent)
+          .apply(to: surface)
+        if let left, oldSurface == nil {
+          oldSurface = left
+          surface.shareScroll(with: left)
+          surfacesChanged = true
+        }
       }
-      look(presentation, rows.right, absent: newSide.isAbsent)
-        .apply(to: surface, document: document)
       comments?.place(old: left, new: surface)
-      if let left, oldSurface == nil {
-        oldSurface = left
-        surface.shareScroll(with: left)
-        surfacesChanged = true
+    } then: { [weak self] in
+      guard let self else { return }
+      comments?.settlePlacing()
+      if presented == mode, newSurface === surface {
+        placeFirstView(on: surface)
+        revealRequestedThread()
+        sendVisibleRemovedLines(on: surface)
       }
+      settled?()
     }
-    placeFirstView(on: surface)
-    revealRequestedThread()
-    sendVisibleRemovedLines(on: surface)
   }
 
   /// インラインなら、新しい側の面 `surface` に見えている削除行（古い側の行）を古い側の文書へ渡し、その色を先に作らせる。
@@ -56,23 +66,29 @@ extension EditorDiff {
   }
 
   /// 面に初めて見せる位置へ送る——位置を決めた後に作り直した面なら前の面で先頭に見えていた所、まだなら、開いた時点に
-  /// 追いついた並びで 1 回だけ最初の変更区間（無ければ送らない）。どちらも見えている高さで決まる位置なので、面がまだ大きさを
-  /// 持たない（本体に置いた直後の配置の前）なら送らず、大きさが決まって見えている範囲が変わったとき（`viewportDidChange`）に
-  /// 送る。初めての位置を決めたら pane へ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、その
+  /// 追いついた並びで 1 回だけ最初の変更区間（無ければ送らない）。どちらも見えている高さと、並列なら左右の対の高さで
+  /// 決まる位置なので、見せている面のどれかがまだ大きさを持たないなら送らず、大きさが決まって見えている範囲が変わった
+  /// とき（`viewportDidChange`）に送る。初めての位置を決めたら pane へ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、その
   /// 配置で色を待たせる。
   func placeFirstView(on surface: any TextSurface) {
     switch placement {
     case .placed:
-      guard surface.viewport.visibleLines > 0 else { return }
+      guard surfacesAreSized else { return }
       carryTop(to: surface)
     case .catchingUp, .sizing:
       guard placement == .sizing || isCaughtUp else { return }
       placement = .sizing
-      guard surface.viewport.visibleLines > 0 else { return }
+      guard surfacesAreSized else { return }
       placement = .placed
       revealFirstChange(on: surface)
       onPresentationChange?()
     }
+  }
+
+  /// 見せている面（並列なら左右とも）が大きさを持っている。
+  private var surfacesAreSized: Bool {
+    guard newSurface?.viewport.visibleLines ?? 0 > 0 else { return false }
+    return presented != .side || oldSurface?.viewport.visibleLines ?? 0 > 0
   }
 
   /// 並びが開いた時点に追いついている。条件は 3 つ——中身を見せられて並びがある、出どころが待つと答えておらず裏の行差分も
@@ -125,7 +141,7 @@ extension EditorDiff {
   ) -> SurfaceLook {
     var presentation = presentation
     presentation.numbersOwnLines = !absent
-    return SurfaceLook(presentation: presentation, rows: rows, hunkLimit: Self.hunkLimit)
+    return SurfaceLook(presentation: presentation, rows: rows)
   }
 
   private func makeOldSurface() -> (any TextSurface)? {

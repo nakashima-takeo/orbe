@@ -61,7 +61,8 @@ extension PrCommentLayer {
   // MARK: - 新しいコメントの欄
 
   /// 範囲 `range`（0 始まり）の終わりの行の下に新しいコメントの欄を開き、焦点を入れる（同じ範囲に送れる欄が開いていれば焦点
-  /// だけ入れる）。どちらでも、欄が見えていなければ、見えるところまで最小限にスクロールする。範囲の両端がコメントできる
+  /// だけ入れる）。どちらでも、欄が見えていなければ、見えるところまで最小限にスクロールする。開いた欄に焦点を入れるのは、
+  /// 欄を載せた面が確定した後——それまで主だった別の欄は、そこで焦点が外れたものとして扱う。範囲の両端がコメントできる
   /// 行で、同じまとまりに入るときだけ開き（まとまりをまだ求めていない間は開かない）、開いたか焦点を入れたなら true。欄を
   /// 開く口はここだけで、行の頭の印の知らせとキー c がここを呼ぶ。
   @discardableResult
@@ -74,8 +75,7 @@ extension PrCommentLayer {
     let spot = PullRequestState.CommentSpot(range: range, ends: placed.ends, basis: placed.shown)
     let draft = makeDraft(state.issueCommentSerial(), at: spot, text: "")
     drafts.append(draft)
-    onRowsChange()
-    focusAndReveal(draft.zone, draft.zone.composer)
+    onRowsChange { [weak self] in self?.focusAndReveal(draft.zone, draft.zone.composer) }
     return true
   }
 
@@ -95,7 +95,7 @@ extension PrCommentLayer {
     guard let index = drafts.firstIndex(where: { $0.zone === zone }) else { return }
     drafts.remove(at: index)
     if let serial = zone.draftSerial { state.removeComment(serial) }
-    onRowsChange()
+    onRowsChange(nil)
   }
 
   /// 通し番号 `serial` の新しいコメントの欄を、位置 `spot` に本文 `text` で作る。
@@ -174,6 +174,6 @@ extension PrCommentLayer: PullRequestCommentDraftsObserver {
     let adopting =
       stored.threads.values.contains { adopts($0) }
       || stored.comments.contains { adopts($0.key, $0.value) }
-    if changed || adopting { onRowsChange() }
+    if changed || adopting { onRowsChange(nil) }
   }
 }

@@ -139,6 +139,7 @@ extension EditorDiffTests {
     let next = try engine(diff.newSurface)
     pumpMain(
       until: { next.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "置けなくなったスレッドが残る")
+    XCTAssertEqual(next.primary, .field(editor.field.id), "作り直した面で編集の欄が主のまま")
     XCTAssertEqual(zone.notice, .detached)
     XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")), "編集の欄が残り、保存できる")
     XCTAssertEqual(editor.text, "直しかけ")

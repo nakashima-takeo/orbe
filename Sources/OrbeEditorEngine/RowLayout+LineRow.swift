@@ -2,7 +2,7 @@ import Foundation
 import OrbeEditorCore
 
 /// 差し込んだ行だけを数えた座標（`LineRow`）——行の前の塊の中の位置を、絵の差し込みと空きの高さを数えずに表す（絵の差し込みの
-/// 高さが変わっても、同じ差し込んだ行を指す）。項目（文書の行か差し込んだ行）の中の段も持つ。
+/// 高さが変わっても、同じ差し込んだ行を指す）。項目（文書の行か差し込んだ行）の上端から何段下かも持つ（項目の高さで止まる）。
 extension RowLayout {
   /// 位置 `position` を、差し込んだ行だけを数えた座標に直す（絵の差し込みと空きの高さを数えない）。位置が絵の差し込みか空きの
   /// 中なら、その下の差し込んだ行（無ければ文書の行）の頭。文書の行の中（段が 0 以上）ならその行の段。
@@ -18,13 +18,13 @@ extension RowLayout {
     var (top, before) = (0.0, 0)
     for index in range {
       if case .lines(let run) = contents[index] {
-        let segments = segments(inBlock: index, lines: run.count)
-        if fromTop < top + Double(segments) {
-          let found = inserted(atSegment: Int(fromTop - top), block: index)
+        let height = height(inBlock: index, lines: run.count)
+        if fromTop < top + Double(height) {
+          let found = inserted(atHeight: Int(fromTop - top), block: index)
           return LineRow(
             line: position.line, offset: before + found.line - lines, segment: found.segment)
         }
-        top += Double(segments)
+        top += Double(height)
         before += run.count
       } else {
         let height = heights[index] / lineHeight
@@ -38,21 +38,21 @@ extension RowLayout {
   }
 
   /// 差し込んだ行だけを数えた座標 `row` の位置（`lineRow(of:)` の逆）。差し込んだ行の番号が塊の差し込んだ行の数を超えれば、
-  /// 塊の最初の差し込んだ行。段は項目の段の数で止める。段は行の上端からの整数の表示の単位なので、その段の中に入る最も上の
+  /// 塊の最初の差し込んだ行。段は項目の高さで止める。段は行の上端からの整数の表示の単位なので、その段の中に入る最も上の
   /// 段にする。
   func position(ofLineRow row: LineRow) -> RowPosition {
     guard row.offset < 0 else {
-      return RowPosition(line: row.line, offset: min(row.segment, segments(ofLine: row.line) - 1))
+      return RowPosition(line: row.line, offset: min(row.segment, height(ofLine: row.line) - 1))
     }
     let offset = (unit(ofLineRow: row) - unit(ofLine: row.line) - Self.slack).rounded(.up)
     return RowPosition(line: row.line, offset: Int(offset))
   }
 
   /// 差し込んだ行だけを数えた座標 `row` の上端（表示の単位。端数の高さの絵の差し込みの下でも、その段の上端そのもの）。段は
-  /// 項目の段の数で止める。
+  /// 項目の高さで止める。
   func unit(ofLineRow row: LineRow) -> Double {
     guard row.offset < 0 else {
-      return unit(ofLine: row.line) + Double(min(row.segment, segments(ofLine: row.line) - 1))
+      return unit(ofLine: row.line) + Double(min(row.segment, height(ofLine: row.line) - 1))
     }
     let range = blocks(above: row.line - 1)..<blocks(above: row.line)
     let head =
@@ -64,10 +64,10 @@ extension RowLayout {
       if case .lines(let run) = contents[index] {
         if target < before + run.count {
           let line = target - before
-          let segment = min(row.segment, segments(ofInserted: line, inBlock: index) - 1)
-          return top + Double(insertedSegments(before: line, inBlock: index) + segment)
+          let segment = min(row.segment, height(ofInserted: line, inBlock: index) - 1)
+          return top + Double(insertedHeight(before: line, inBlock: index) + segment)
         }
-        top += Double(segments(inBlock: index, lines: run.count))
+        top += Double(height(inBlock: index, lines: run.count))
         before += run.count
       } else {
         top += heights[index] / lineHeight

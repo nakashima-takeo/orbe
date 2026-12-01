@@ -6,6 +6,9 @@ public struct TextSurfaceStyle {
   public var font: NSFont
   /// 行の高さ（pt）。フォントの自然な行高に依らず固定する。
   public var lineHeight: CGFloat
+  /// 折り返す字の量の上限（UTF-8 のバイト数）。面は、本文と、差し込んだ行が指す出どころの行のバイト数の合計
+  /// （スクロールを共にする 2 面では、2 面の和）がこの値以下の間だけ、行を本文の区画の幅で折り返す。
+  public var wrapLimit: Int
   /// 本文の上端の余白。
   public var topInset: CGFloat
   /// 役割を持たない文字の色。
@@ -195,7 +198,7 @@ public struct TextSurfaceStyle {
   }
 
   public init(
-    font: NSFont, lineHeight: CGFloat, topInset: CGFloat, textColor: NSColor,
+    font: NSFont, lineHeight: CGFloat, wrapLimit: Int, topInset: CGFloat, textColor: NSColor,
     backgroundColor: NSColor, caretColor: NSColor, caretSize: CGSize, selectionColor: NSColor,
     inactiveSelectionColor: NSColor, gutterFont: NSFont, gutterTextColor: NSColor,
     gutterWidth: CGFloat, gutterTrailingInset: CGFloat,
@@ -204,6 +207,7 @@ public struct TextSurfaceStyle {
   ) {
     self.font = font
     self.lineHeight = lineHeight
+    self.wrapLimit = wrapLimit
     self.topInset = topInset
     self.textColor = textColor
     self.backgroundColor = backgroundColor

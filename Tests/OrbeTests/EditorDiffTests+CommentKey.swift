@@ -6,12 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の画面のキー c——焦点のある差分の面の本文の、キャレットの行か選択の行の範囲に、新しいコメントの欄を開く。コメントの欄で
-/// 打っている間は字として入る。
+/// PR の画面のキー c と行の頭の「＋」——キー c は、焦点のある差分の面の本文の、キャレットの行か選択の行の範囲に、新しい
+/// コメントの欄を開く。コメントの欄で打っている間は字として入る。「＋」は、その行に欄を開き、開いた欄の入力欄を主にする。
 ///
 /// 壊れると何が起きるか: マウスなしではコメントを始められない。返信を打っている最中に c を打つと欄が開いて字が入らない。選択の
 /// 最後の行の次の行頭まで選んだときに、1 行多い範囲の欄が開く。折り返した高い行で欄を開くと、欄が画面の外に開いて、何も
-/// 起きなかったように見える。
+/// 起きなかったように見える。「＋」で開いた欄に焦点が入らず、打っても字が入らない。別の欄が主のときに「＋」を押すと、
+/// 開いた欄がすぐ閉じ、焦点が前の欄へ戻る・前の欄に打った字が欄ごと消える。
 extension EditorDiffTests {
   /// キャレットの行に 1 行の欄が、選択があればその行の範囲の欄が開く（選択が行頭で終わっていれば、その行は含めない）。
   func testCOpensADraftOnTheCaretLineOrTheSelectedLines() throws {
@@ -89,6 +90,89 @@ extension EditorDiffTests {
     XCTAssertFalse(shows(draft), "前提: 先頭へ戻すと欄は見えない")
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     XCTAssertTrue(shows(draft), "開いている欄に焦点を入れても、欄の全部が見える")
+  }
+
+  /// 行の頭の「＋」を押して離すと（面は、自分の取引の中で受け手へ知らせる）、開いた欄の入力欄が主になり、欄の全部が
+  /// 見えている範囲に入る。
+  func testPressingTheLeadingMarkFocusesAndShowsTheNewDraft() throws {
+    try assertPressingTheLeadingMarkOpensAVisibleDraft(width: 900, presents: .inline)
+  }
+
+  /// 並列でも、行の頭の「＋」を押して離すと、開いた欄の入力欄が主になり、欄の全部が見えている範囲に入る。
+  func testPressingTheLeadingMarkInASideBySideDiffFocusesAndShowsTheNewDraft() throws {
+    try assertPressingTheLeadingMarkOpensAVisibleDraft(width: Self.sideWidth, presents: .side)
+  }
+
+  private func assertPressingTheLeadingMarkOpensAVisibleDraft(
+    width: CGFloat, presents mode: EditorDiff.Mode
+  ) throws {
+    let tall = (0..<1500).map { "w\($0)" }.joined(separator: " ")
+    let (diff, tab) = try commentedTab(
+      Remote(), edit: { try self.repo.write("a.txt", "one\n\(tall)\nthree\nfour\n") })
+    let window = try XCTUnwrap(tab.group.view.editor.window)
+    window.setContentSize(NSSize(width: width, height: 800))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    surface.flush()
+    let lineCount = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text).lineCount
+    let spot = try XCTUnwrap(surface.rows.spot(of: .document(1), lineCount: lineCount))
+    surface.beginLeadingMarkDrag(spot)
+    surface.finishLeadingMarkDrag()
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
+    XCTAssertTrue(draft.composer.isPrimary, "開いた欄の入力欄が主")
+    surface.flush()
+    let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(draft)))
+    let lineHeight = surface.rows.lineHeight
+    let (first, visible) = surface.viewportLines
+    let top = surface.rows.top(ofBlock: block)
+    XCTAssertGreaterThanOrEqual(top, Double(first) * lineHeight - 0.5)
+    XCTAssertLessThanOrEqual(
+      top + surface.rows.heights[block], Double(first + visible) * lineHeight + 0.5, "欄の全部が見える")
+  }
+
+  /// 欄の入力欄が主のまま、別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、空なら
+  /// 閉じる。
+  func testPressingTheLeadingMarkWhileADraftIsPrimaryMovesToTheNewDraft() throws {
+    try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(width: 900, presents: .inline)
+  }
+
+  /// 並列でも、欄の入力欄が主のまま別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、
+  /// 空なら閉じる。
+  func testPressingTheLeadingMarkInASideBySideDiffWhileADraftIsPrimaryMovesToTheNewDraft() throws {
+    try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(
+      width: Self.sideWidth, presents: .side)
+  }
+
+  private func assertPressingTheLeadingMarkMovesFromThePrimaryDraft(
+    width: CGFloat, presents mode: EditorDiff.Mode
+  ) throws {
+    let (diff, tab) = try commentedTab(Remote())
+    let window = try XCTUnwrap(tab.group.view.editor.window)
+    window.setContentSize(NSSize(width: width, height: 800))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    surface.flush()
+    let lineCount = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text).lineCount
+    let press = { (line: Int) throws in
+      let spot = try XCTUnwrap(surface.rows.spot(of: .document(line), lineCount: lineCount))
+      surface.beginLeadingMarkDrag(spot)
+      surface.finishLeadingMarkDrag()
+    }
+    try press(1)
+    let written = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
+    surface.replaceText(of: written.composer.field, with: "残る")
+    XCTAssertTrue(written.composer.isPrimary, "前提: 字のある欄の入力欄が主")
+    try press(3)
+    XCTAssertEqual(layer.draft(at: .at(.new, 3))?.composer.isPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertIdentical(layer.draft(at: .at(.new, 1)), written, "字のある欄は残る")
+    XCTAssertFalse(written.composer.isPrimary, "字のある欄の入力欄は主でなくなる")
+    try press(0)
+    XCTAssertEqual(layer.draft(at: .at(.new, 0))?.composer.isPrimary, true, "開いた欄の入力欄が主")
+    XCTAssertNil(layer.draft(at: .at(.new, 3)), "空の欄は閉じる")
   }
 
   /// 欄で打っている間は、c を扱わない（字として欄に入る）。
