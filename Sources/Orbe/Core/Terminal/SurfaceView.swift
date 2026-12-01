@@ -99,6 +99,9 @@ final class SurfaceView: NSView {
   var leftMouseDownPoint: NSPoint?
   /// 現在の左ボタン押下が非キャプチャ `⌘⌥` リンククリック候補として継続中か。
   var leftMouseDownForceExternal = false
+  /// 直前のマウス位置送信でポインタがビューポート内にあったか（前面ビュー遮蔽時の 1 回限り解除に使う）。
+  var hasPointerInViewport = false
+  private var isSurfaceFocused = false
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
   func scrollToRow(_ row: Int) {
@@ -130,10 +133,9 @@ final class SurfaceView: NSView {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
     guard let win = window else {
-      isLeftMouseDown = false
-      leftMouseDownPoint = nil
-      leftMouseDownForceExternal = false
+      resetLeftMouseDownState()
       lastSentMouseMods = nil
+      hasPointerInViewport = false
       syncOcclusion()  // デタッチ（WS 切替）。不可視を送って描画を止める。
       // 祖先ごと外されると AppKit は resignFirstResponder を呼ばずに first responder を窓へ移すので、ここで導き直す。
       syncFocus()
@@ -239,6 +241,13 @@ final class SurfaceView: NSView {
     syncColorScheme()  // システムのライト/ダーク切替に追従
   }
 
+  override func viewDidHide() {
+    super.viewDidHide()
+    resetLeftMouseDownState()
+    lastSentMouseMods = nil
+    hasPointerInViewport = false
+  }
+
   deinit {
     windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
     if let surface {
@@ -296,10 +305,15 @@ final class SurfaceView: NSView {
 
   private func setSurfaceFocus(_ focused: Bool) {
     guard let surface else { return }
+    let wasFocused = isSurfaceFocused
+    isSurfaceFocused = focused
     ghostty_surface_set_focus(surface, focused)
-    if !focused {
+    if wasFocused && !focused {
+      let wasLeftMouseDown = isLeftMouseDown
+      resetLeftMouseDownState()
       lastSentMouseMods = nil
-      if !isLeftMouseDown, NSEvent.pressedMouseButtons == 0,
+      hasPointerInViewport = false
+      if !wasLeftMouseDown, NSEvent.pressedMouseButtons == 0,
         !ghostty_surface_mouse_captured(surface)
       {
         ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
@@ -308,7 +322,7 @@ final class SurfaceView: NSView {
   }
 
   /// 端末へ伝えるフォーカス（first responder かつ窓が key）を今の事実から導いて送る。
-  /// 同値の再送は libghostty が無視するので差分は持たない。
+  /// 喪失遷移時のホバー解除は `isSurfaceFocused` 差分ゲートで 1 回だけ行う。
   private func syncFocus() {
     setSurfaceFocus(window?.isKeyWindow == true && window?.firstResponder === self)
   }
@@ -322,18 +336,6 @@ final class SurfaceView: NSView {
     // この最中は window.firstResponder がまだ自分なので、導かずに false を送る。
     setSurfaceFocus(false)
     return super.resignFirstResponder()
-  }
-
-  // MARK: - 修飾キー変換
-
-  func ghosttyMods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {
-    var m: UInt32 = 0
-    if flags.contains(.shift) { m |= GHOSTTY_MODS_SHIFT.rawValue }
-    if flags.contains(.control) { m |= GHOSTTY_MODS_CTRL.rawValue }
-    if flags.contains(.option) { m |= GHOSTTY_MODS_ALT.rawValue }
-    if flags.contains(.command) { m |= GHOSTTY_MODS_SUPER.rawValue }
-    if flags.contains(.capsLock) { m |= GHOSTTY_MODS_CAPS.rawValue }
-    return ghostty_input_mods_e(rawValue: m)
   }
 
   // MARK: - surface バインディング
