@@ -191,8 +191,8 @@ private struct PrReviewerChip: View {
 }
 
 /// チェックの行: いちばん重い様子の数を値に、ほかの数と、失敗が在れば最初の失敗したチェックの名前（太字）と
-/// 「所要時間 · ワークフローの名前」を詳細に出す（詳細は省かずに 1 行に並べ、幅に収まらなければ右で切れる）。右端に「ログを表示」（失敗したチェックの URL が在るときだけ）と
-/// 「すべて表示」（チェックが在るときだけ）。
+/// 「所要時間 · ワークフローの名前」を詳細に出す（詳細は省かずに 1 行に並べ、幅に収まらなければ右で切れる）。右端に
+/// 「ログを表示」（失敗したチェックの URL が web かメールの行き先のときだけ）と「すべて表示」（チェックが在るときだけ）。
 private struct PrChecksStatus: View {
   let panel: PrPanel
   let results: GitHubPullRequestResults
@@ -218,7 +218,9 @@ private struct PrChecksStatus: View {
     .fixedSize()
     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .clipped()
-    if counts.headline == .failed, let url = failed?.url.flatMap(URL.init(string:)) {
+    if counts.headline == .failed,
+      let url = failed?.url.flatMap({ UntrustedLink($0, localHosts: []).webURL })
+    {
       EditorTextButton(title: l10n.string(.editorPrViewLog), style: .filled) {
         panel.onOpenURL(url)
       }
@@ -275,8 +277,8 @@ private struct PrMutedDot: View {
 }
 
 /// 「すべて表示」で開くチェックの一覧（行の高さ 32。値の列に揃える）: 行ごとに、様子の印・名前・「所要時間 · ワークフローの
-/// 名前」・「ログを表示」（URL が在るときだけ）。並びは失敗 → 実行中 → 成功 → スキップ。読んでいないチェックが在れば、最後に
-/// 「ほか N 件」（押すと GitHub のチェックのページ）。
+/// 名前」・「ログを表示」（URL が web かメールの行き先のときだけ）。並びは失敗 → 実行中 → 成功 → スキップ。読んでいない
+/// チェックが在れば、最後に「ほか N 件」（押すと GitHub のチェックのページ）。
 private struct PrCheckList: View {
   let panel: PrPanel
   let results: GitHubPullRequestResults
@@ -291,7 +293,7 @@ private struct PrCheckList: View {
             color: PrCheckText.color(check.state))
           PrCheckName(check: check)
           Spacer(minLength: 0)
-          if let url = check.url.flatMap(URL.init(string:)) {
+          if let url = check.url.flatMap({ UntrustedLink($0, localHosts: []).webURL }) {
             EditorTextButton(title: l10n.string(.editorPrViewLog)) { panel.onOpenURL(url) }
           }
         }
