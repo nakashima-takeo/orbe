@@ -324,6 +324,14 @@ extension BrowserFindControllerTests {
     stepAndWait(controller, forward: true)
     XCTAssertEqual(controller.totalMatches, 1, "手動実行ならクロスオリジン先でも検索できる")
 
+    // step 完了で確定した lastSearchOrigin により、同一オリジン runtimeA2 の再 open で自動再検索が発火する。
+    controller.close()
+    controller.open(for: runtimeA2.webView, committedURL: runtimeA2.committedURL)
+    pumpMain(
+      until: { controller.totalMatches == 1 && controller.hasSettledResult }, timeout: 5,
+      "step で確定したオリジンと一致する再 open で自動再検索が発火する")
+    XCTAssertTrue(hasHighlights(in: runtimeA2.webView))
+
     controller.close()
     controller.open(for: runtimeA1.webView, committedURL: runtimeA1.committedURL)
     XCTAssertFalse(hasHighlights(in: runtimeA1.webView), "別オリジンタブ再 open でも自動検索しない")

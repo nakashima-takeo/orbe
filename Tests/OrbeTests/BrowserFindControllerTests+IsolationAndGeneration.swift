@@ -223,13 +223,23 @@ extension BrowserFindControllerTests {
     runtimeB: BrowserTabRuntime,
     runtimeSandbox: BrowserTabRuntime
   ) {
-    // 1. 同一文書での進行中手動検索は、完了前の handleDidFinish で破棄されず正常に反映される。
+    // 1. 同一文書での進行中手動検索（updateQuery・findNext）は、完了前の handleDidFinish で破棄されない。
     controller.open(for: runtimeB.webView, committedURL: runtimeB.committedURL)
     var manualDone = false
     controller.updateQuery("needle") { manualDone = true }
     XCTAssertFalse(manualDone, "前提: 手動検索の完了前に同一文書の handleDidFinish が到着する")
     controller.handleDidFinish(for: runtimeB.webView, committedURL: runtimeB.committedURL)
     pumpMain(until: { manualDone }, timeout: 5, "同一文書 handleDidFinish 後も手動検索が完走する")
+    XCTAssertEqual(controller.totalMatches, 1)
+    XCTAssertTrue(controller.hasSettledResult)
+    XCTAssertTrue(hasHighlights(in: runtimeB.webView))
+
+    controller.handleDidCommit(for: runtimeB.webView)
+    var stepDone = false
+    controller.findNext { stepDone = true }
+    XCTAssertFalse(stepDone, "前提: 手動 step の完了前に同一文書の handleDidFinish が到着する")
+    controller.handleDidFinish(for: runtimeB.webView, committedURL: runtimeB.committedURL)
+    pumpMain(until: { stepDone }, timeout: 5, "同一文書 handleDidFinish 後も手動 step が完走する")
     XCTAssertEqual(controller.totalMatches, 1)
     XCTAssertTrue(controller.hasSettledResult)
     XCTAssertTrue(hasHighlights(in: runtimeB.webView))

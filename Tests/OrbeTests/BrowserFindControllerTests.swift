@@ -214,18 +214,24 @@ final class BrowserFindControllerTests: OrbeTestCase {
   }
 
   func hasHighlights(in webView: WKWebView) -> Bool {
-    var result: Bool?
     let checkScript =
       "return Boolean(CSS.highlights && "
       + "(CSS.highlights.has('orbe-find-all') || CSS.highlights.has('orbe-find-current')));"
+    return evalBoolInFindWorld(webView, checkScript, description: "highlights 状態取得")
+  }
+
+  func evalBoolInFindWorld(
+    _ webView: WKWebView, _ script: String, description: String = "Find 隔離ワールド真偽評価"
+  ) -> Bool {
+    var result: Bool?
     webView.callAsyncJavaScript(
-      checkScript, arguments: [:], in: nil, in: BrowserFindController.world
+      script, arguments: [:], in: nil, in: BrowserFindController.world
     ) { res in
       DispatchQueue.main.async {
         if case .success(let val) = res, let b = val as? Bool { result = b } else { result = false }
       }
     }
-    pumpMain(until: { result != nil }, timeout: 5, "highlights 状態取得")
+    pumpMain(until: { result != nil }, timeout: 5, description)
     return result ?? false
   }
 

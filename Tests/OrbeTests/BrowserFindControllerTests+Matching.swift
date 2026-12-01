@@ -199,7 +199,8 @@ extension BrowserFindControllerTests {
     let html = """
       <!doctype html><html><body>
         <div id='rev'><span slot='first'>alpha</span><span slot='second'>beta</span></div>
-        <p>beta</p><p>beta</p>
+        <div id='rev-step'><span slot='first'>step-b</span><span slot='second'>step-a</span></div>
+        <p>step-astep-b</p><p>step-astep-b</p>
         <div id='manual'><span id='m1'>m-first</span><span id='m2'>m-second</span></div>
         <div id='split'>
           <span slot='a'>left</span><span>unprojected-mid</span><span slot='b'>right</span>
@@ -209,6 +210,8 @@ extension BrowserFindControllerTests {
         <script>
           const rev = document.getElementById('rev').attachShadow({ mode: 'open' });
           rev.innerHTML = '<slot name="second"></slot><slot name="first"></slot>';
+          const revStep = document.getElementById('rev-step').attachShadow({ mode: 'open' });
+          revStep.innerHTML = '<slot name="second"></slot><slot name="first"></slot>';
           const man = document.getElementById('manual').attachShadow({
             mode: 'open', slotAssignment: 'manual'
           });
@@ -248,14 +251,14 @@ extension BrowserFindControllerTests {
       XCTAssertEqual(controller.totalMatches, expected, "\(query): \(reason)")
     }
 
-    // 逆順投影後に他の一致へ stepAndWait で正常進行できる（collapsed による 0 巻き戻しがない）。
-    updateQueryAndWait(controller, "beta")
-    XCTAssertEqual(controller.totalMatches, 3)
+    // 逆順投影境界と同じ語が後続通常 DOM にあるとき、collapsed Range を混入させず stepAndWait で進行できる。
+    updateQueryAndWait(controller, "step-astep-b")
+    XCTAssertEqual(controller.totalMatches, 2, "逆順投影の collapsed Range が先頭一致として混入しない")
     XCTAssertEqual(controller.displayCurrentNumber, 1)
     stepAndWait(controller, forward: true)
-    XCTAssertEqual(controller.displayCurrentNumber, 2)
+    XCTAssertEqual(controller.displayCurrentNumber, 2, "collapsed による 1 巻き戻しなく 2 件目へ進む")
     stepAndWait(controller, forward: true)
-    XCTAssertEqual(controller.displayCurrentNumber, 3)
+    XCTAssertEqual(controller.displayCurrentNumber, 1, "末尾から先頭へ循環する")
   }
 
   /// `stepScript` が 0 件後の遅延描画・`collapsed` Range・Shadow Host 切断による
@@ -312,18 +315,5 @@ extension BrowserFindControllerTests {
     XCTAssertEqual(controller.totalMatches, 0, "!isConnected 検知で再構築される")
     XCTAssertTrue(controller.hasSettledResult)
     XCTAssertFalse(hasHighlights(in: runtime.webView))
-  }
-
-  func evalBoolInFindWorld(_ webView: WKWebView, _ script: String) -> Bool {
-    var result: Bool?
-    webView.callAsyncJavaScript(
-      script, arguments: [:], in: nil, in: BrowserFindController.world
-    ) { res in
-      DispatchQueue.main.async {
-        if case .success(let val) = res, let b = val as? Bool { result = b } else { result = false }
-      }
-    }
-    pumpMain(until: { result != nil }, timeout: 5, "Find 隔離ワールド真偽評価")
-    return result ?? false
   }
 }
