@@ -109,6 +109,21 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     XCTAssertNil(surface.leftMouseDownPoint)
     XCTAssertFalse(surface.leftMouseDownForceExternal)
     XCTAssertFalse(surface.isHandlingForceExternalClick)
+
+    // 3pt 以内の通常クリック解放経路（mouseDown → 2pt 手ブレ → mouseUp）でも .option 橋渡しで解放し全フラグ復帰する。
+    surface.mouseDown(
+      with: try makeMouseEvent(
+        .leftMouseDown, at: startWinPoint, flags: [.command, .option], in: window))
+    surface.mouseUp(
+      with: try makeMouseEvent(
+        .leftMouseUp, at: jitterPoint, flags: [.command, .option], in: window))
+    XCTAssertEqual(
+      surface.lastSentMouseMods, GHOSTTY_MODS_SUPER,
+      "3pt 以内の強制外部クリック解放時は .option を抜いた ⌘ 修飾を libghostty へ渡す")
+    XCTAssertFalse(surface.isLeftMouseDown)
+    XCTAssertNil(surface.leftMouseDownPoint)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertFalse(surface.isHandlingForceExternalClick)
   }
 
   /// `Ghostty.handleAction(OPEN_URL)` が通常の正規表現 URL・`isHandlingForceExternalClick` 同期キャプチャ後の

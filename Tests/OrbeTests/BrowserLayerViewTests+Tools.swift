@@ -180,7 +180,7 @@ extension BrowserLayerViewTests {
     flush(window)
     XCTAssertFalse(browser.contentView.frame.intersects(browser.findBarHost.frame))
     XCTAssertFalse(browser.contentView.frame.intersects(browser.consoleDrawerHost.frame))
-    assertConsoleEvalAndNetworkTabFocusReclaim(browser: browser, window: window)
+    try assertConsoleEvalAndNetworkTabFocusReclaim(browser: browser, window: window)
 
     // タブ切替で Find バーが自動閉鎖される。
     browser.openNewTab()
@@ -263,28 +263,32 @@ extension BrowserLayerViewTests {
 
   private func assertConsoleEvalAndNetworkTabFocusReclaim(
     browser: BrowserLayerView, window: OrbeWindowFake
-  ) {
+  ) throws {
     var droppedOutsideBrowser = false
     window.onFirstResponderChange = { responder in
-      guard let view = responder as? NSView else {
+      guard let view = responder as? NSView, view === browser || view.isDescendant(of: browser)
+      else {
         droppedOutsideBrowser = true
         return
       }
-      if !(view === browser || view.isDescendant(of: browser)) {
-        droppedOutsideBrowser = true
-      }
     }
     browser.consoleModel.evalFocusToken &+= 1
-    flush(window)
+    let evalEditor = try waitFieldEditor(
+      in: browser.consoleDrawerHost, window: window, "Console 評価欄に焦点")
+
+    // 実 NSTextView への入力＋Enter 確定で JS 評価実行とクリアが結線されている。
+    replaceAll("1 + 2", in: evalEditor)
+    deliverKeyDown(plainKey("\r", keyCode: 36, in: window), to: window)
+    XCTAssertEqual(evalEditor.string, "", "Console 評価欄の Enter 確定で field editor が即時クリアされる")
+    XCTAssertEqual(browser.consoleModel.evalText, "")
+    XCTAssertTrue(window.firstResponder === evalEditor, "Enter 確定後も連続評価のため評価欄に留まる")
     pumpMain(
       until: {
-        (window.firstResponder as? NSTextView)?.isDescendant(of: browser.consoleDrawerHost) == true
-      }, timeout: 5, "Console 評価欄に焦点")
-
-    // 評価欄 Enter で実行＆入力クリア。
-    let evalResult = browser.evaluateConsoleInput("1 + 2")
-    XCTAssertTrue(evalResult)
-    XCTAssertEqual(browser.consoleModel.evalText, "")
+        browser.mountedRuntime?.consoleLog.entries.contains {
+          $0.level == .evalResult && $0.message == "3"
+        } == true
+      },
+      timeout: 5, "Console 評価欄の Enter 確定で評価結果 3 が記録される")
 
     // 評価欄フォーカス中に Network タブへ切り替えても、破棄前退避により焦点が NSWindow へ落下しない。
     browser.selectConsoleTab(.network)
@@ -383,7 +387,7 @@ extension BrowserLayerViewTests {
     return try XCTUnwrap(window.firstResponder as? NSTextView)
   }
 
-  private func plainKey(
+  func plainKey(
     _ chars: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow
   ) -> NSEvent {
     NSEvent.keyEvent(

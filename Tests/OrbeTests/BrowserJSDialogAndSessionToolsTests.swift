@@ -69,13 +69,14 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertTrue(reentrantCompleted)
   }
 
-  /// 本文・`defaultText` の 2,048 文字上限と Bidi・制御文字サニタイズ、発信元オリジン導出、
-  /// および `BrowserJSDialogOverlayModel` の `defaultText` / `suppressFurther` 遷移を守る。
+  /// 本文・`defaultText` の 2,048 文字上限と Bidi・制御文字・行区切りサニタイズ、走査打ち切り、
+  /// 発信元オリジン導出、および `BrowserJSDialogOverlayModel` の状態遷移を守る。
   func testJSDialogSanitizationOriginFormattingAndOverlayModelState() {
     let queue = BrowserJSDialogQueue()
     let longMessage =
-      "line1\r\nline2\u{202E}rtl\u{0000}\u{0007}" + String(repeating: "x", count: 5000)
-    let longDefault = "val\n\t\u{202E}ok" + String(repeating: "y", count: 5000)
+      "line1\r\nline2\u{2028}sep1\u{2029}sep2\u{202E}rtl\u{0000}\u{0007}"
+      + String(repeating: "x", count: 5000)
+    let longDefault = "val\n\t\u{2028}\u{2029}\u{202E}ok" + String(repeating: "y", count: 5000)
     queue.enqueue(
       kind: .prompt(message: longMessage, defaultText: longDefault), originHost: ""
     ) { _ in }
@@ -83,16 +84,29 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertNil(current?.originHost, "空オリジンは汎用表示のため nil へ正規化する")
     if case .prompt(let msg, let def)? = current?.kind {
       XCTAssertEqual(msg.unicodeScalars.count, BrowserJSDialogKind.maxTextLength)
-      XCTAssertTrue(msg.hasPrefix("line1\nline2rtl"), "message は改行 \\n を保ち Bidi・制御文字を除去する")
+      XCTAssertTrue(
+        msg.hasPrefix("line1\nline2\nsep1\nsep2rtl"),
+        "message は CR/LF/LS/PS を \\n へ統一し Bidi・制御文字を除去する")
       XCTAssertFalse(msg.contains("\u{202E}"))
       XCTAssertFalse(msg.contains("\u{0000}"))
       XCTAssertEqual(def.unicodeScalars.count, BrowserJSDialogKind.maxTextLength)
-      XCTAssertTrue(def.hasPrefix("valok"), "defaultText は改行・タブ・Bidi を除去する")
+      XCTAssertTrue(def.hasPrefix("valok"), "defaultText は改行・タブ・LS/PS・Bidi を除去する")
     } else {
       XCTFail("prompt presentation が生成されていない")
     }
     queue.cancelAll()
 
+    // Bidi 連打が limit * 4 を超えた時点で走査を打ち切り、後続文字列で CPU を消費しない。
+    let bidiFlood =
+      String(repeating: "\u{202E}", count: BrowserJSDialogKind.maxTextLength * 4 + 10) + "tail"
+    queue.enqueue(kind: .alert(message: bidiFlood), originHost: "a.test") { _ in }
+    XCTAssertEqual(queue.current?.kind, .alert(message: ""))
+    queue.cancelAll()
+
+    assertDialogOriginFormattingAndOverlayModel()
+  }
+
+  private func assertDialogOriginFormattingAndOverlayModel() {
     // WKSecurityOrigin 導出: 非既定ポート保持・既定ポート省略・IPv6 整形・opaque/非 HTTP の nil。
     XCTAssertEqual(
       BrowserTabRuntime.dialogOriginHost(protocol: "https", host: "Example.COM.", port: 443),
@@ -110,7 +124,7 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertNil(BrowserTabRuntime.dialogOriginHost(protocol: "null", host: "", port: 0))
     XCTAssertNil(BrowserTabRuntime.dialogOriginHost(protocol: "file", host: "localhost", port: 0))
 
-    // BrowserJSDialogOverlayModel の defaultText / suppressFurther 伝播と次ダイアログ切替時のリセット。
+    // BrowserJSDialogOverlayModel の confirm / cancel / suppressFurther 伝播と nil 時無操作。
     let model = BrowserJSDialogOverlayModel()
     var recorded: [(BrowserJSDialogResponse, Bool)] = []
     model.onRespond = { recorded.append(($0, $1)) }
@@ -130,6 +144,15 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     model.present(p2)
     XCTAssertEqual(model.promptText, "")
     XCTAssertFalse(model.suppressFurther, "別ダイアログ提示時に suppressFurther をリセットする")
+    model.suppressFurther = true
+    model.cancelCurrent()
+    XCTAssertEqual(recorded.last?.0, .cancel)
+    XCTAssertEqual(recorded.last?.1, true)
+    let countBeforeNil = recorded.count
+    model.present(nil)
+    model.confirmCurrent()
+    model.cancelCurrent()
+    XCTAssertEqual(recorded.count, countBeforeNil, "未提示時は confirmCurrent / cancelCurrent が無操作")
   }
 
   /// `BrowserSession+Tools` でサイト別表示倍率（同一プロファイル同サイト 2 タブ即時同期・
@@ -149,12 +172,8 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     session.setBrowserOpen(true)
     defer { session.stop(flushingActiveTab: false) }
 
-    // 0. 空タブでは copyActiveCleanURL / openActivePageExternally が nil を返し外部サービスを呼ばない。
-    XCTAssertNotNil(session.openTab(url: nil))
-    XCTAssertNil(session.copyActiveCleanURL())
-    XCTAssertNil(session.openActivePageExternally())
-    XCTAssertTrue(fake.copiedTexts.isEmpty)
-    XCTAssertTrue(fake.openedExternalURLs.isEmpty)
+    // 0. 空タブ・非 HTTP（file:// 拒否 / about:blank）・案内カード中の BrowserSession ツール境界ガード。
+    try assertNonHTTPAndEmptyTabToolsRejected(session: session, fake: fake)
 
     let personal = store.profiles[0]
     let work = store.profiles[1]
@@ -205,6 +224,54 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
 
     // 4. プロファイル限定サイトデータ消去: personal だけ Cookie + localStorage が消え、work は無傷。
     assertProfileScopedSiteDataClear(session: session, personalTab: pTab1, workTab: wTab1)
+  }
+
+  private func assertNonHTTPAndEmptyTabToolsRejected(
+    session: BrowserSession, fake: BrowserToolsServicesFake
+  ) throws {
+    let assertAllToolsNil: (String) -> Void = { context in
+      XCTAssertNil(session.copyActiveCleanURL(), "\(context): クリーン URL コピー拒否")
+      XCTAssertNil(session.openActivePageExternally(), "\(context): 外部起動拒否")
+      XCTAssertNil(session.setActiveSiteZoom(125), "\(context): サイト倍率変更拒否")
+      var clearCallbackCalled = false
+      var clearResult: String? = "sentinel"
+      session.clearSiteDataForActiveTab {
+        clearCallbackCalled = true
+        clearResult = $0
+      }
+      XCTAssertTrue(clearCallbackCalled, "\(context): clearSiteData は同期 nil 応答する")
+      XCTAssertNil(clearResult, "\(context): サイトデータ消去拒否")
+      XCTAssertFalse(session.reloadPage(), "\(context): reloadPage 拒否")
+      XCTAssertFalse(session.reloadOrStop(), "\(context): reloadOrStop 拒否")
+    }
+
+    // 1. 空タブおよび非 HTTP URL（file://）のロード要求後。
+    let emptyTab = try XCTUnwrap(session.openTab(url: nil))
+    assertAllToolsNil("空タブ")
+    _ = session.load(URL(string: "file:///etc/hosts")!)
+    XCTAssertNil(session.activeHTTPURL, "file:// ロード要求でも activeHTTPURL は nil のまま")
+    assertAllToolsNil("file:// ロード要求後")
+
+    // 2. 実 WKWebView が baseURL なし about:blank ローカル HTML を表示している状態。
+    let runtime = try XCTUnwrap(session.materializeRuntime(for: emptyTab))
+    var htmlFinished = false
+    runtime.onNavigationFinish = { htmlFinished = true }
+    runtime.loadHTMLString("<p>local-only</p>", baseURL: nil)
+    pumpMain(until: { htmlFinished }, timeout: 5, "about:blank ローカル HTML 読込完了")
+    runtime.onNavigationFinish = nil
+    assertAllToolsNil("about:blank ローカル HTML")
+    XCTAssertTrue(fake.copiedTexts.isEmpty)
+    XCTAssertTrue(fake.openedExternalURLs.isEmpty)
+
+    // 3. 外部転送案内カード表示中: hasLiveWebPage == false のため倍率・再読込は拒否される。
+    XCTAssertTrue(session.setExternalHandoffHost("handoff.example", enabled: true))
+    XCTAssertTrue(session.load(URL(string: "https://handoff.example/watch?utm_source=x")!))
+    XCTAssertNotNil(session.activeHandoffState, "前提: 案内カードが表示中")
+    XCTAssertFalse(session.hasLiveWebPage)
+    XCTAssertNil(session.setActiveSiteZoom(125), "案内カード表示中はサイト倍率変更を拒否する")
+    XCTAssertFalse(session.reloadPage(), "案内カード表示中は再読込を拒否する")
+    XCTAssertTrue(session.closeTab(emptyTab.id, recordClosed: false))
+    XCTAssertTrue(session.setExternalHandoffHost("handoff.example", enabled: false))
   }
 
   private func assertProfileScopedSiteDataClear(

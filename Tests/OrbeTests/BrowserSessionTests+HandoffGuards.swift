@@ -11,7 +11,6 @@ import XCTest
 private final class HandoffDownloadPolicySpy: NSObject, WKNavigationDelegate {
   weak var target: BrowserTabRuntime?
   var actionDecisions: [(url: URL?, policy: WKNavigationActionPolicy)] = []
-  var responseDecisions: [(url: URL?, policy: WKNavigationResponsePolicy)] = []
 
   init(target: BrowserTabRuntime) {
     self.target = target
@@ -36,15 +35,11 @@ private final class HandoffDownloadPolicySpy: NSObject, WKNavigationDelegate {
     _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
     decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
   ) {
-    let url = navigationResponse.response.url
     guard let target else {
       decisionHandler(.cancel)
       return
     }
-    target.webView(webView, decidePolicyFor: navigationResponse) { policy in
-      self.responseDecisions.append((url: url, policy: policy))
-      decisionHandler(policy)
-    }
+    target.webView(webView, decidePolicyFor: navigationResponse, decisionHandler: decisionHandler)
   }
 
   func webView(

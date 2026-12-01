@@ -125,10 +125,27 @@ extension BrowserLayerViewTests {
       "https://www.netflix.com/path",
       "偽ドメイン風の userinfo も除去する")
 
+    let withPasswordOnly = try XCTUnwrap(URL(string: "https://:secret@www.netflix.com/path"))
+    XCTAssertEqual(
+      BrowserHandoffCardView.sanitizedDisplayURL(withPasswordOnly),
+      "https://www.netflix.com/path",
+      "password のみの userinfo も除去する")
+
+    let withEmptyUserInfo = try XCTUnwrap(URL(string: "https://@www.netflix.com/path"))
+    XCTAssertEqual(
+      BrowserHandoffCardView.sanitizedDisplayURL(withEmptyUserInfo),
+      "https://www.netflix.com/path",
+      "空の userinfo (@) も除去する")
+
     let withBidi = try XCTUnwrap(URL(string: "https://www.netflix.com/a%E2%80%AEb"))
-    let sanitized = BrowserHandoffCardView.sanitizedDisplayURL(withBidi)
-    XCTAssertFalse(sanitized.unicodeScalars.contains("\u{202E}"))
-    XCTAssertTrue(sanitized.hasPrefix("https://www.netflix.com/"))
+    XCTAssertEqual(
+      BrowserHandoffCardView.sanitizedDisplayURL(withBidi),
+      "https://www.netflix.com/a%E2%80%AEb",
+      "パーセントエンコード済み Bidi はそのまま保持し生制御文字へ戻さない")
+    XCTAssertEqual(
+      BrowserURLInput.sanitizeForDisplay("https://www.netflix.com/a\u{202E}b\u{200E}c\u{0007}"),
+      "https://www.netflix.com/a%E2%80%AEb%E2%80%8Ec%07",
+      "生 Bidi・制御文字は表示用サニタイズで確実にパーセントエンコードされる")
   }
 
   /// 案内カード表示中にアニメーション付き閉鎖（`setMode(.closed, animated: true)`）すると、

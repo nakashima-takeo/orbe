@@ -14,6 +14,7 @@ extension BrowserJSDialogAndSessionToolsTests {
     ])
     let mainServer = try LocalLoopbackHTTPServer(routes: [
       "/main": Self.mainIframeDialogHTML(crossURL: crossServer.url(for: "/cross").absoluteString),
+      "/same": Self.sameIframeDialogHTML,
       "/next": "<!doctype html><p>next</p>",
     ])
     defer { crossServer.stop(); mainServer.stop() }
@@ -26,25 +27,28 @@ extension BrowserJSDialogAndSessionToolsTests {
     session.canPresentJSDialogForTab = { _ in canPresent }
     defer { session.stop(flushingActiveTab: false) }
 
-    let runtime = try openAndLoad(session, url: mainServer.url(for: "/main"))
+    let mainURL = mainServer.url(for: "/main")
+    let expectedOrigin = BrowserURLInput.siteHostKey(for: mainURL)
+    let runtime = try openAndLoad(session, url: mainURL)
 
-    // 1. 提示不可時は実 WKUIDelegate 経由で即キャンセル応答する。
+    // 1. 提示不可時は実 WKUIDelegate 経由で alert / confirm / prompt の 3 種すべてを即キャンセル応答する。
     let deniedResult = evalString(
       runtime.webView,
-      "JSON.stringify({ c: confirm('no'), p: prompt('no', 'd') })")
-    XCTAssertEqual(deniedResult, #"{"c":false,"p":null}"#, "提示不可時は即キャンセル応答する")
+      "JSON.stringify({ a: (alert('no'), true), c: confirm('no'), p: prompt('no', 'd') })")
+    XCTAssertEqual(deniedResult, #"{"a":true,"c":false,"p":null}"#, "提示不可時は 3 種とも即キャンセル応答する")
+    XCTAssertNil(runtime.dialogQueue.current)
 
-    // 2. 提示許可中でもクロスオリジン・sandbox(opaque) iframe は即キャンセル応答する。
+    // 2. 提示許可中でもクロスオリジン・sandbox(opaque) iframe は 3 種即遮断し、対の同一オリジン iframe は許可。
     canPresent = true
     assertCrossOriginAndSandboxIframesBlocked(in: runtime)
+    assertSameOriginIframeConfirmAllowed(in: runtime, expectedOrigin: expectedOrigin)
 
     // 3. メインフレームの confirm OK (true) と prompt OK (編集文字列) の実応答。
-    assertMainFrameConfirmAndPromptOK(
-      in: runtime, expectedOrigin: BrowserURLInput.siteHostKey(for: mainServer.url(for: "/main")))
+    assertMainFrameConfirmAndPromptOK(in: runtime, expectedOrigin: expectedOrigin)
 
-    // 4. ライフサイクル境界（didCommit / stop）と未開始 pendingNavigation の正規化一致。
-    assertLifecycleAndNormalizedPendingMatch(
-      session: session, runtime: runtime, nextURL: mainServer.url(for: "/next"))
+    // 4. 4 ライフサイクル境界（didCommit・WebContent 異常終了・invalidate・stop）と未開始正規化一致。
+    try assertLifecycleAndNormalizedPendingMatch(
+      session: session, runtime: runtime, mainURL: mainURL, nextURL: mainServer.url(for: "/next"))
   }
 
   private func assertCrossOriginAndSandboxIframesBlocked(in runtime: BrowserTabRuntime) {
@@ -61,11 +65,30 @@ extension BrowserJSDialogAndSessionToolsTests {
       }, timeout: 5, "クロスオリジン・sandbox iframe の即時キャンセル応答")
     XCTAssertEqual(
       evalString(runtime.webView, "JSON.stringify(window.__msgs.cross)"),
-      #"{"c":false,"p":null}"#, "クロスオリジン iframe のダイアログを遮断する")
+      #"{"a":true,"c":false,"p":null}"#, "クロスオリジン iframe の 3 種ダイアログを遮断する")
     XCTAssertEqual(
       evalString(runtime.webView, "JSON.stringify(window.__msgs.sand)"),
-      #"{"c":false,"p":null}"#, "sandbox opaque iframe のダイアログを遮断する")
+      #"{"a":true,"c":false,"p":null}"#, "sandbox opaque iframe の 3 種ダイアログを遮断する")
     XCTAssertNil(runtime.dialogQueue.current)
+  }
+
+  private func assertSameOriginIframeConfirmAllowed(
+    in runtime: BrowserTabRuntime, expectedOrigin: String?
+  ) {
+    runtime.webView.evaluateJavaScript(
+      "document.getElementById('same').contentWindow.postMessage('go', '*')",
+      completionHandler: nil)
+    pumpMain(until: { runtime.dialogQueue.current != nil }, timeout: 5, "同一オリジン iframe confirm 提示")
+    XCTAssertEqual(runtime.dialogQueue.current?.originHost, expectedOrigin)
+    runtime.dialogQueue.respondToCurrent(.ok(promptText: nil))
+    pumpMain(
+      until: {
+        self.evalString(runtime.webView, "JSON.stringify(window.__msgs.same ?? null)") != "null"
+      },
+      timeout: 5, "同一オリジン iframe confirm 応答到達")
+    XCTAssertEqual(
+      evalString(runtime.webView, "JSON.stringify(window.__msgs.same)"),
+      #"{"c":true}"#, "対の確かめ: 同一オリジン iframe の confirm は許可され OK 応答が届く")
   }
 
   private func assertMainFrameConfirmAndPromptOK(
@@ -85,21 +108,64 @@ extension BrowserJSDialogAndSessionToolsTests {
   }
 
   private func assertLifecycleAndNormalizedPendingMatch(
-    session: BrowserSession, runtime: BrowserTabRuntime, nextURL: URL
-  ) {
+    session: BrowserSession, runtime: BrowserTabRuntime, mainURL: URL, nextURL: URL
+  ) throws {
+    // 1. didCommit: 待機中 active + pending の両方を .cancel 解放し、別文書遷移で抑止フラグもリセットする。
+    var didCommitCancelled: [BrowserJSDialogResponse] = []
+    runtime.dialogQueue.enqueue(kind: .alert(message: "c1"), originHost: "127.0.0.1") {
+      didCommitCancelled.append($0)
+    }
+    runtime.dialogQueue.enqueue(kind: .confirm(message: "c2"), originHost: "127.0.0.1") {
+      didCommitCancelled.append($0)
+    }
+    loadAndWait(runtime, url: nextURL)
+    XCTAssertEqual(didCommitCancelled, [.cancel, .cancel], "didCommit で待機ダイアログ全件を解放する")
+    XCTAssertNil(runtime.dialogQueue.current)
+
     runtime.dialogQueue.enqueue(kind: .alert(message: "s"), originHost: "127.0.0.1") { _ in }
     runtime.dialogQueue.respondToCurrent(.ok(promptText: nil), suppressFurther: true)
     XCTAssertTrue(runtime.dialogQueue.suppressDialogsForCurrentDocument)
-    loadAndWait(runtime, url: nextURL)
+    loadAndWait(runtime, url: mainURL)
     XCTAssertFalse(
       runtime.dialogQueue.suppressDialogsForCurrentDocument, "別文書 didCommit で抑止がリセットされる")
 
-    var cancelledByStop = false
-    runtime.dialogQueue.enqueue(kind: .alert(message: "stop"), originHost: "127.0.0.1") {
-      if $0 == .cancel { cancelledByStop = true }
+    // 2. WebContent 異常終了: active + pending を即解放する。
+    var terminatedCancelled: [BrowserJSDialogResponse] = []
+    runtime.dialogQueue.enqueue(kind: .alert(message: "t1"), originHost: "127.0.0.1") {
+      terminatedCancelled.append($0)
+    }
+    runtime.dialogQueue.enqueue(kind: .alert(message: "t2"), originHost: "127.0.0.1") {
+      terminatedCancelled.append($0)
+    }
+    runtime.webViewWebContentProcessDidTerminate(runtime.webView)
+    XCTAssertEqual(
+      terminatedCancelled, [.cancel, .cancel], "WebContent 異常終了で待機ダイアログ全件を解放する")
+    XCTAssertNil(runtime.dialogQueue.current)
+
+    // 3. runtime.invalidate()（タブ閉鎖経由）: active + pending を即解放する。
+    let extraRuntime = try openAndLoad(session, url: nextURL)
+    var closedCancelled: [BrowserJSDialogResponse] = []
+    extraRuntime.dialogQueue.enqueue(kind: .alert(message: "i1"), originHost: "127.0.0.1") {
+      closedCancelled.append($0)
+    }
+    extraRuntime.dialogQueue.enqueue(kind: .alert(message: "i2"), originHost: "127.0.0.1") {
+      closedCancelled.append($0)
+    }
+    XCTAssertTrue(session.closeTab(extraRuntime.tabId, recordClosed: false))
+    XCTAssertEqual(
+      closedCancelled, [.cancel, .cancel], "タブ閉鎖（invalidate）で待機ダイアログ全件を解放する")
+    XCTAssertNil(extraRuntime.dialogQueue.current)
+
+    // 4. session.stop: 残存タブの active + pending を即解放する。
+    var stopCancelled: [BrowserJSDialogResponse] = []
+    runtime.dialogQueue.enqueue(kind: .alert(message: "stop1"), originHost: "127.0.0.1") {
+      stopCancelled.append($0)
+    }
+    runtime.dialogQueue.enqueue(kind: .alert(message: "stop2"), originHost: "127.0.0.1") {
+      stopCancelled.append($0)
     }
     session.stop(flushingActiveTab: false)
-    XCTAssertTrue(cancelledByStop, "session.stop で待機中ダイアログを解放する")
+    XCTAssertEqual(stopCancelled, [.cancel, .cancel], "session.stop で待機中ダイアログ全件を解放する")
 
     XCTAssertTrue(
       BrowserTabRuntime.urlsMatchNormalized(
@@ -115,8 +181,17 @@ extension BrowserJSDialogAndSessionToolsTests {
   private static let crossIframeDialogHTML = """
     <!doctype html><script>
     window.addEventListener('message', () => {
-      const res = { c: confirm('cross'), p: prompt('cross', 'x') };
+      const res = { a: (alert('cross'), true), c: confirm('cross'), p: prompt('cross', 'x') };
       parent.postMessage(JSON.stringify({ from: 'cross', res }), '*');
+    });
+    </script>
+    """
+
+  private static let sameIframeDialogHTML = """
+    <!doctype html><script>
+    window.addEventListener('message', () => {
+      const res = { c: confirm('same') };
+      parent.postMessage(JSON.stringify({ from: 'same', res }), '*');
     });
     </script>
     """
@@ -125,10 +200,11 @@ extension BrowserJSDialogAndSessionToolsTests {
     """
     <!doctype html>
     <iframe id="cross" src="\(crossURL)"></iframe>
+    <iframe id="same" src="/same"></iframe>
     <iframe id="sand" sandbox="allow-scripts allow-modals" srcdoc="
       <script>
       window.addEventListener('message', () => {
-        const res = { c: confirm('sand'), p: prompt('sand', 's') };
+        const res = { a: (alert('sand'), true), c: confirm('sand'), p: prompt('sand', 's') };
         parent.postMessage(JSON.stringify({ from: 'sand', res }), '*');
       });
       </script>"></iframe>

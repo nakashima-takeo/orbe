@@ -299,7 +299,7 @@ extension WindowControllerBrowserTests {
     XCTAssertNil(wc.statusModel.editingIndex)
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("w")))
 
-    // availableWithoutTabs のパレット転送 5 コマンド（⌘⇧C はブラウザ側コピー）: 通常焦点時は起動、入力・ポップオーバー中は抑止。
+    // availableWithoutTabs のパレット転送 5 コマンド（⌘⇧C はブラウザ側コピー）: 通常焦点時・URL 編集中は起動、ポップオーバー中は抑止。
     try assertAvailableWithoutTabsPaletteCommands(in: wc, window: window)
   }
 

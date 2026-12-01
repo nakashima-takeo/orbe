@@ -127,7 +127,7 @@ extension WindowControllerBrowserTests {
   private func assertFindAndConsoleKeyLoopAndIME(in wc: WindowController, window: OrbeWindowFake)
     throws
   {
-    // 1. Find バー編集中: 境界 findBarHost ＋ IME 変換中 ⌘B 素通し。
+    // 1. Find バー編集中: 境界 findBarHost ＋ IME 変換中 ⌘B / Esc 素通し。
     XCTAssertTrue(window.performKeyEquivalent(with: .key("f")))
     let findEditor = try waitEditor(in: wc.browserView.findBarHost, window: window, "Find 欄に焦点")
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.findBarHost)
@@ -156,6 +156,8 @@ extension WindowControllerBrowserTests {
       window.performKeyEquivalent(with: .key("b")), "Console 評価欄 IME 変換中は ⌘B を素通し")
     XCTAssertFalse(window.performKeyEquivalent(with: esc), "Console 評価欄 IME 変換中は Esc を素通し")
     XCTAssertEqual(wc.browserMode, .full, "Console 評価欄の IME 変換中は ⌘B でブラウザを閉じない")
+    XCTAssertTrue(window.firstResponder === evalEditor, "Console 評価欄の IME 変換中は Esc で焦点を失わない")
+    XCTAssertTrue(wc.browserView.isEditingConsoleEval)
     evalEditor.unmarkText()
     wc.browserView.setConsoleOpen(false, focusingBrowser: true)
   }
@@ -173,7 +175,7 @@ extension WindowControllerBrowserTests {
     wc.browserView.closePopover()
     wc.browserView.focusBrowser()
 
-    // 4. JS ダイアログ (prompt): 境界 jsDialogHost ＋ IME 変換中 ⌘B 素通し。
+    // 4. JS ダイアログ (prompt): 境界 jsDialogHost ＋ IME 変換中 ⌘B / Esc 素通し。
     let runtime = try XCTUnwrap(wc.browserSession.activeRuntime)
     var promptResult: BrowserJSDialogResponse?
     runtime.dialogQueue.enqueue(
@@ -194,7 +196,15 @@ extension WindowControllerBrowserTests {
     wc.browserView.dialogModel.cancelCurrent()
     XCTAssertEqual(promptResult, .cancel)
 
-    // 前面オーバーレイ出現時は overlayDidChange() ハブが待機中ダイアログを即時キャンセルする。
+    // 5. 実窓配線での JS ダイアログ抑止・即キャンセル（前面オーバーレイ・非キー窓・端末焦点・実 WKWebView）。
+    try assertRealWindowJSDialogSuppressionAndCancellation(in: wc, window: window, runtime: runtime)
+  }
+
+  @MainActor
+  private func assertRealWindowJSDialogSuppressionAndCancellation(
+    in wc: WindowController, window: OrbeWindowFake, runtime: BrowserTabRuntime
+  ) throws {
+    // 前面オーバーレイ出現: 待機中ダイアログを即キャンセルし、focusBrowser() で WebView へ焦点を戻さない。
     var cancelledByOverlay = false
     runtime.dialogQueue.enqueue(kind: .alert(message: "ov"), originHost: "127.0.0.1") {
       if $0 == .cancel { cancelledByOverlay = true }
@@ -203,14 +213,46 @@ extension WindowControllerBrowserTests {
     wc.showHelp()
     XCTAssertTrue(cancelledByOverlay, "前面オーバーレイ出現で待機中 JS ダイアログを即キャンセルする")
     XCTAssertFalse(wc.browserView.hasActiveJSDialog)
+    XCTAssertTrue(
+      window.firstResponder !== runtime.webView,
+      "前面オーバーレイ表示中は focusBrowser() で WebView へ焦点を戻さない")
+    XCTAssertFalse(wc.browserView.canPresentJSDialog(forTab: runtime.tabId))
     wc.dismissPalette()
-    wc.browserView.focusBrowser()
+    nextTurn()
 
-    // 右シート表示中に端末へ焦点があるときは、背後 Web ページの JS ダイアログ提示を拒否し端末焦点を奪わない。
+    // 右シート＋ブラウザ焦点から非キー窓化（didResignKeyNotification）で即キャンセル・提示拒否。
     wc.setBrowserMode(.sheet, animated: false)
+    wc.browserView.focusBrowser()
+    var cancelledByResignKey = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "nokey"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByResignKey = true }
+    }
+    window.isKey = false
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+    XCTAssertTrue(cancelledByResignKey, "実窓 didResignKeyNotification で待機中ダイアログを即キャンセルする")
+    XCTAssertFalse(wc.browserView.canPresentJSDialog(forTab: runtime.tabId))
+    window.isKey = true
+
+    // 右シート＋ブラウザ焦点で端末側をクリック（firstResponder 移動）すると即キャンセルし端末焦点を奪い返さない。
+    wc.browserView.focusBrowser()
+    var cancelledByTermFocus = false
+    runtime.dialogQueue.enqueue(kind: .alert(message: "blur"), originHost: "127.0.0.1") {
+      if $0 == .cancel { cancelledByTermFocus = true }
+    }
     let termSurface = try XCTUnwrap(wc.activeTab?.surface)
     XCTAssertTrue(window.makeFirstResponder(termSurface))
+    XCTAssertTrue(cancelledByTermFocus, "端末焦点移動で待機中ダイアログを即キャンセルする")
+    XCTAssertTrue(window.firstResponder === termSurface, "キャンセル時にブラウザへ焦点を奪い返さない")
     XCTAssertFalse(wc.browserView.canPresentJSDialog(forTab: runtime.tabId))
+
+    // 端末焦点のまま背後 Web ページが confirm / prompt を呼んでも即キャンセル応答し端末焦点を奪わない。
+    var bgResult: String?
+    runtime.webView.evaluateJavaScript(
+      "JSON.stringify({ c: confirm('bg'), p: prompt('bg', 'd') })"
+    ) { value, _ in DispatchQueue.main.async { bgResult = value as? String } }
+    pumpMain(until: { bgResult != nil }, timeout: 5, "端末焦点中の背後 confirm/prompt が即キャンセル応答する")
+    XCTAssertEqual(bgResult, #"{"c":false,"p":null}"#)
+    XCTAssertFalse(wc.browserView.hasActiveJSDialog)
     XCTAssertTrue(window.firstResponder === termSurface)
     wc.setBrowserMode(.full, animated: false)
   }

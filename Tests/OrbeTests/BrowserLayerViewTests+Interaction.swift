@@ -116,8 +116,8 @@ extension BrowserLayerViewTests {
 
   /// ブラウザ焦点中は安全遷移系のみ上位転送し、ブラウザ固有キー（⌘T/W/R/⇧T/S/L/J/⇧O/⌥I/F/+/−/0/P/⇧C）は
   /// ブラウザ操作として消費、エディター専用（⌘⇧B）は無動作消費する。
-  /// URL 編集中は ⌘R・遷移系・⌘⇧[/] を抑止しつつ ⌘S（サイドバー開閉）・⌘⇧←/→ のテキスト選択を維持し、
-  /// ⌘T / ⌘B は編集終了のうえブラウザ操作として実行し、焦点外は素通しする。
+  /// URL 編集中は ⌘R を抑止しつつ ⌘S（サイドバー開閉）・⌘⇧←/→ のテキスト選択を維持し、
+  /// 文字編集と衝突しない遷移系（⌘E / ⌘⇧[/]）および ⌘T / ⌘B は編集終了のうえ実行し、焦点外は素通しする。
   func testPerformKeyEquivalentClassifiesChromeKeysAndGuardsURLEditing() {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
