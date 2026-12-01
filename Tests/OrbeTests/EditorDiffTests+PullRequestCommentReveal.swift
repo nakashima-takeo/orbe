@@ -7,7 +7,8 @@ import XCTest
 
 /// レビューのポップアップの未送信のコメントの行から、その場所へ移る——ポップアップが閉じ、PR の一覧でそのファイルの行を選び、
 /// そのファイルの PR の diff が本体に出て焦点が本文へ移る。スレッドを置いたら、その行と押したコメントが見える位置に来て、
-/// 畳んだスレッドが開く。見せる頼みは、利用者が diff を操作したら捨てる。PR の中身とレビューのやりとりは差し替えの構造体が答える。
+/// 畳んだスレッドが開く。概要の未解決のスレッドの「表示」も同じ所へ移る。見せる頼みは、利用者が diff を操作したら捨てる。PR の
+/// 中身とレビューのやりとりは差し替えの構造体が答える。
 ///
 /// 壊れると何が起きるか: 未送信のコメントの行を押しても、別のファイルの diff のままになる。diff の先頭（最初の変更区間）に出て、
 /// コメントの行を探し直すことになる。解決済みで畳んだスレッドが畳まれたままで、コメントが見えない。同じファイルの diff を
@@ -64,6 +65,33 @@ extension EditorDiffTests {
     XCTAssertTrue(pane.diff === diff, "前提: 同じ diff のまま")
     XCTAssertTrue(shows(surface, line: 79), "置いてあるスレッドなら、押したその場で行 80 へ動く")
     XCTAssertEqual(diff.comments?.zone(thread: "T_mid")?.isCollapsed, false, "置いてある畳んだスレッドが開く")
+  }
+
+  /// 概要の未解決のスレッドの「表示」も同じ所へ移る——ほかのファイルの diff から、そのファイルの diff の行 150 が見える所へ。
+  func testShowingAnUnresolvedThreadFromTheOverviewRevealsItsLine() throws {
+    var lines = (1...200).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
+    let remote = Remote()
+    remote.threads = [pendingThread("T_far", line: 150)]
+    let opened = try commentedTab(remote) {
+      lines[2] = "THREE"
+      try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+      try self.repo.write("b.txt", "b\n")
+      XCTAssertTrue(self.repo.git(["add", "b.txt"]).isSuccess)
+    }
+    let pane = opened.tab.group.view.editor
+    let state = try XCTUnwrap(pane.pullRequest.state)
+    _ = try open(state, path: "b.txt", into: opened.tab)
+    XCTAssertEqual(pane.diff?.id.path, "b.txt", "前提: ほかのファイルの diff を見ている")
+
+    pane.overviewRoot().onReveal(
+      try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_far" }))
+    let diff = try XCTUnwrap(pane.diff)
+    XCTAssertEqual(diff.id.path, "a.txt", "そのファイルの diff が出る")
+    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "位置を決める")
+    let surface = try engine(diff.newSurface)
+    pumpMain(until: { self.shows(surface, line: 149) }, "行 150 が見える")
   }
 
   /// 古い側の行のコメントの行を押すと、古い版の行の位置へ移る。古い版の行 11〜110 の 100 行を新しい 50 行に置き換えた PR で、
