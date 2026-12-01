@@ -126,15 +126,19 @@ public struct SummaryTree<Element: TreeElement> {
   /// 決して変わらず、ロックなしで読める。コンパイラはこの規律を見られないので `@unchecked Sendable` とする。
   ///
   /// 子ごとの数と要約を、子とは別に 1 つの列（`parts`）に持つ——探索は、降りる子の節以外には触れず、この列を
-  /// 読む（子の節のプロパティを読むたびに、参照カウントと排他性の検査が掛かる）。
+  /// 読む（子の節を読むたびに、参照カウントが掛かる）。
+  ///
+  /// 変わるプロパティは、読み書きのたびに行う動的な排他性の検査を外す（`@exclusivity(unchecked)`）。上の不変条件により、
+  /// 変える節を持っているのはそれを変えている呼び手だけなので、同じ節への読み書きは重ならない。この不変条件は `splice` が
+  /// 確かめる（debug）。
   final class Node: @unchecked Sendable {
     /// 葉は 0。
     let height: Int
-    private(set) var count: Int
-    private(set) var summary: Summary
-    var children: [Node]
-    var elements: [Element]
-    private(set) var parts: [Part]
+    @exclusivity(unchecked) private(set) var count: Int
+    @exclusivity(unchecked) private(set) var summary: Summary
+    @exclusivity(unchecked) var children: [Node]
+    @exclusivity(unchecked) var elements: [Element]
+    @exclusivity(unchecked) private(set) var parts: [Part]
 
     init(elements: [Element]) {
       height = 0
@@ -198,6 +202,7 @@ public struct SummaryTree<Element: TreeElement> {
 
   private static func splice(_ node: inout Node, _ range: Range<Int>, _ new: [Element]) {
     if !isKnownUniquelyReferenced(&node) { node = node.copy() }
+    assert(isKnownUniquelyReferenced(&node), "変える節は参照が一意")
     if node.height == 0 {
       node.elements.replaceSubrange(range, with: new)
     } else {
