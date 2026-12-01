@@ -169,6 +169,8 @@ final class BrowserURLInputTests: OrbeTestCase {
       "[::1]:",
       "3com.com.:0",
       "3com.com.:8080",
+      "example.com.:0",
+      "example.com.:8080",
       "127.0.0.1.:0",
       "123:456@example.com",
     ]

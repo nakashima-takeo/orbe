@@ -141,7 +141,20 @@ extension BrowserLayerViewTests {
       XCTAssertFalse(
         browser.performKeyEquivalent(with: event), "prompt テキスト入力中は編集キーを素通しする")
     }
-    XCTAssertTrue(commands.isEmpty, "prompt テキスト入力中の ⌘⇧←/→ でタブ切替を発火しない")
+    let consumedInPrompt: [NSEvent] = [
+      .key("}", [.command, .shift]), .key("{", [.command, .shift]),
+      .key(","), .key("S", [.command, .shift]),
+      .key("+"), .key("r"), .key("j"),
+    ]
+    for event in consumedInPrompt {
+      XCTAssertTrue(
+        browser.performKeyEquivalent(with: event),
+        "prompt 入力中は非矢印タブ切替・上位コマンド・ブラウザ操作キーを無動作消費する")
+    }
+    XCTAssertTrue(commands.isEmpty, "prompt テキスト入力中のコマンドでタブ切替や上位操作を発火しない")
+    XCTAssertFalse(browser.isPopoverOpen)
+    XCTAssertEqual(browser.session.activeZoomPercent, BrowserZoom.defaultPercent)
+    XCTAssertFalse(browser.isProvisionalNavigation)
     deliverKeyDown(cmdShiftLeft, to: window)
     XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: len), "⌘⇧← で行頭選択できる")
     browser.dialogModel.cancelCurrent()
@@ -276,6 +289,8 @@ extension BrowserLayerViewTests {
       host.frame = NSRect(x: 0, y: 0, width: 320, height: 220)
 
       let evilHost = "accounts.google.com.session-verification-very-long-prefix.evil.example:8443"
+      let altPrefixHost =
+        "zzzzzzzz.yyyyyy.com.session-verification-very-long-prefix.evil.example:8443"
       let goodHost = "accounts.google.com.session-verification-very-long-prefix.good.example:8443"
       model.present(
         BrowserJSDialogPresentation(
@@ -287,10 +302,19 @@ extension BrowserLayerViewTests {
       model.present(
         BrowserJSDialogPresentation(
           id: UUID(), kind: .prompt(message: "m", defaultText: ""),
+          originHost: altPrefixHost, showsSuppressOption: false))
+      let altPrefixRep = try renderDialogSnapshot(host)
+
+      model.present(
+        BrowserJSDialogPresentation(
+          id: UUID(), kind: .prompt(message: "m", defaultText: ""),
           originHost: goodHost, showsSuppressOption: false))
       let goodRep = try renderDialogSnapshot(host)
 
       XCTAssertFalse(bitmapDiffers(evilRep, evilRepAgain), "\(language): 同一状態の再描画は決定的")
+      XCTAssertFalse(
+        bitmapDiffers(evilRep, altPrefixRep),
+        "\(language): 先頭サブドメインのみの差分は省略域に収まり描画へ現れない（.head 省略）")
       XCTAssertTrue(
         bitmapDiffers(evilRep, goodRep),
         "\(language): 先頭省略（.head）により末尾の登録ドメイン差分が描画に現れる")

@@ -163,18 +163,20 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertEqual(BrowserInteractionContext.jsDialog.disposition(for: .zoomIn), .consume)
     XCTAssertEqual(
       BrowserInteractionContext.formPopover.disposition(for: .toggleDownloads), .consume)
-    XCTAssertEqual(
-      BrowserInteractionContext.formPopover.disposition(
-        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: true),
-      .passthroughToTextEditor)
-    XCTAssertEqual(
-      BrowserInteractionContext.jsDialog.disposition(
-        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: true),
-      .passthroughToTextEditor)
-    XCTAssertEqual(
-      BrowserInteractionContext.jsDialog.disposition(
-        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: false),
-      .consume)
+    for modal in [BrowserInteractionContext.jsDialog, .formPopover] {
+      XCTAssertEqual(
+        modal.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: true),
+        .passthroughToTextEditor)
+      XCTAssertEqual(
+        modal.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: false),
+        .consume)
+      XCTAssertEqual(
+        modal.disposition(for: .nextTab, isArrowTabSwitch: false, isTextEditorInModal: true),
+        .consume)
+      XCTAssertEqual(
+        modal.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInModal: true),
+        .consume)
+    }
 
     // 3. クローム入力 4 種: Find/Console 評価のみズーム許可、URL/新タブはズーム抑止。4 種とも ⌘R/P/⇧C/⇧O は抑止。
     //    上位 WindowCommand は ⌘⇧←/→ のみ素通し、文字編集と衝突しない上位コマンドは転送（toolbarURL は編集終了付き）。
