@@ -73,7 +73,7 @@ struct PrOverviewStatus: View {
 }
 
 /// 状態の表の行（`.str`。最小の高さ 40・間 12・左 14 右 10・sans 12.5・textSecondary）: 項目名（`.stl`。幅 64・sans 11.5・
-/// muted）と、値と詳細。
+/// muted）と、値と詳細。表が狭ければ詳細が先に縮み、項目名・値・ボタンも入らなければ、行の右端で切れる。
 private struct PrStatusRow<Content: View>: View {
   let label: String
   @ViewBuilder let content: () -> Content
@@ -92,7 +92,11 @@ private struct PrStatusRow<Content: View>: View {
     .lineLimit(1)
     .padding(.leading, Theme.Layout.editorPrStatusPadLeading)
     .padding(.trailing, Theme.Layout.editorPrStatusPadTrailing)
-    .frame(maxWidth: .infinity, minHeight: Theme.Layout.editorPrStatusRow, alignment: .leading)
+    .frame(
+      minWidth: 0, maxWidth: .infinity, minHeight: Theme.Layout.editorPrStatusRow,
+      alignment: .leading
+    )
+    .clipped()
   }
 }
 
@@ -139,7 +143,7 @@ private struct PrReviewStatus: View {
       }
     }
     .fixedSize()
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .clipped()
   }
 
@@ -187,7 +191,7 @@ private struct PrReviewerChip: View {
 }
 
 /// チェックの行: いちばん重い様子の数を値に、ほかの数と、失敗が在れば最初の失敗したチェックの名前（太字）と
-/// 「所要時間 · ワークフローの名前」を詳細に出す。右端に「ログを表示」（失敗したチェックの URL が在るときだけ）と
+/// 「所要時間 · ワークフローの名前」を詳細に出す（詳細は省かずに 1 行に並べ、幅に収まらなければ右で切れる）。右端に「ログを表示」（失敗したチェックの URL が在るときだけ）と
 /// 「すべて表示」（チェックが在るときだけ）。
 private struct PrChecksStatus: View {
   let panel: PrPanel
@@ -211,7 +215,8 @@ private struct PrChecksStatus: View {
         }
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .fixedSize()
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .clipped()
     if counts.headline == .failed, let url = failed?.url.flatMap(URL.init(string:)) {
       EditorTextButton(title: l10n.string(.editorPrViewLog), style: .filled) {
@@ -315,7 +320,9 @@ private struct PrCheckList: View {
           + Theme.Layout.editorPrStatusGap
       )
       .padding(.trailing, Theme.Layout.editorPrStatusPadTrailing)
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       .frame(height: Theme.Layout.editorPrCheckRow)
+      .clipped()
   }
 }
 

@@ -81,12 +81,15 @@ private struct PrThreadRow: View {
       .truncationMode(.tail)
       .padding(.leading, Theme.Layout.editorPrTodoBodyLeading)
       .padding(.trailing, Theme.Layout.editorPrTodoBodyTrailing)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       EditorTextButton(title: l10n.string(.editorPrShowThread), style: .filled, action: show)
     }
     .padding(.vertical, Theme.Layout.editorPrTodoPadY)
     .padding(.horizontal, Theme.Layout.editorPrTodoPadX)
-    .frame(maxWidth: .infinity, minHeight: Theme.Layout.editorPrTodoRow, alignment: .leading)
+    .frame(
+      minWidth: 0, maxWidth: .infinity, minHeight: Theme.Layout.editorPrTodoRow, alignment: .leading
+    )
+    .clipped()
     .background(
       RoundedRectangle(cornerRadius: Theme.Layout.editorPrTodoRadius)
         .fill(Color.theme.surfaceInk.opacity(Theme.Opacity.editorPrStatusGround))

@@ -76,7 +76,8 @@ private struct PrOverviewContent: View {
 }
 
 /// 概要のページ（デザインの見本の `.ov`。余白 20 24 16 22・最大幅 940・左寄せ）: 頭の行・題・ブランチの行、開いていれば
-/// 説明の全文（コメントの本文と同じ Markdown の描き方）、「状態」の表、未解決のスレッドの一覧。
+/// 説明の全文（コメントの本文と同じ Markdown の描き方）、「状態」の表、未解決のスレッドの一覧。ページは本体の幅で組み、
+/// それより広くならない——1 行に収まらない行は、行の右端で切れる（本体が狭いときも、左の列の上や本体の外へ描かない）。
 private struct PrOverviewPage: View {
   let panel: PrPanel
   let state: PullRequestState
@@ -115,15 +116,15 @@ private struct PrOverviewPage: View {
       .padding(.trailing, Theme.Layout.editorPrOverviewTrailing)
       .padding(.bottom, Theme.Layout.editorPrOverviewBottom)
       .padding(.leading, Theme.Layout.editorPrOverviewLeading)
-      .frame(maxWidth: Theme.Layout.editorPrOverviewMaxWidth, alignment: .leading)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(minWidth: 0, maxWidth: Theme.Layout.editorPrOverviewMaxWidth, alignment: .leading)
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
   }
 }
 
 /// 頭の行（`.ovm`。間 8・mono 11.5・muted）: 状態の札・`#番号`・作者（頭文字の丸と名前）・「コミット N」・追加と削除の
 /// 行数。区切りは `·`。幅に収まらなければ右で切る。
-private struct PrOverviewMeta: View {
+struct PrOverviewMeta: View {
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
 
@@ -147,7 +148,7 @@ private struct PrOverviewMeta: View {
     .foregroundStyle(Color.theme.textMuted)
     .lineLimit(1)
     .fixedSize()
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .clipped()
   }
 }
@@ -205,8 +206,8 @@ struct PrLineCounts: View {
 /// ブランチの行（`.ovb`。間 8・mono 11.5・muted）: 先頭のブランチの札 → ベースのブランチの札・手元とのずれ（数え終わって
 /// いれば）・区切り・「説明を表示」（説明が空なら出さない）。ずれの文は省かない。幅に収まらなければ、先にブランチの名前の
 /// 中ほどを省き、名前を読める下限（上のバーの札と同じ字数）まで縮めても入らなければ、ずれを次の行へ送る（次の行のずれの
-/// 文は折り返す）。
-private struct PrOverviewBranches: View {
+/// 文は折り返す）。ブランチの札と「説明を表示」がそれでも入らなければ、その行の右端で切れる。
+struct PrOverviewBranches: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
@@ -224,6 +225,8 @@ private struct PrOverviewBranches: View {
           branches
           descriptionToggle
         }
+        .frame(minWidth: 0, alignment: .leading)
+        .clipped()
         if let drift {
           PrDriftNote(drift: drift).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }

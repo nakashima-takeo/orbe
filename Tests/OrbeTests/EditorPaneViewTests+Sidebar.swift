@@ -245,6 +245,30 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     settled(324, "開けば記憶の幅で戻る")
   }
 
+  /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
+  /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まり、左の列と本体の host は中身を自分の枠の中だけに
+  /// 描く——中身の最小の幅が枠より広くても、隣の区画の上に描かない。
+  func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
+    let tab = TerminalTab.alone(
+      cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.group.view.editor
+    let window = hostEditor(tab, width: 1100)
+    for width in [1100, 800, 640, 520, 360, 240, 161, 120, 40, 0] as [CGFloat] {
+      window.setContentSize(NSSize(width: width, height: 400))
+      tab.group.view.layoutSubtreeIfNeeded()
+      let body = pane.bodyRect
+      XCTAssertGreaterThanOrEqual(body.width, 0, "幅 \(width): 本体の幅は負にならない")
+      XCTAssertLessThanOrEqual(pane.sideHost.frame.maxX, body.minX, "幅 \(width): 左の列は本体に重ならない")
+      for host in [pane.faceHost, pane.overviewHost, pane.headerHost] as [NSView] {
+        XCTAssertGreaterThanOrEqual(host.frame.minX, body.minX, "幅 \(width): 本体の host は本体の左端の内側")
+        XCTAssertLessThanOrEqual(host.frame.maxX, pane.bounds.maxX, "幅 \(width): 本体の host は面の右端の内側")
+      }
+    }
+    for host in [pane.sideHost, pane.faceHost, pane.overviewHost, pane.headerHost] as [NSView] {
+      XCTAssertTrue(host.clipsToBounds, "\(type(of: host)) は中身を枠の中だけに描く")
+    }
+  }
+
   /// SwiftUI の中身（エクスプローラーの地と右の hairline）が pane の決めた表示幅を埋めているかを描画で見る。
   /// pane の矩形が動いても中身が固定幅のままなら、右の線が古い位置に残り、新しい境には地しか無い。
   private func assertSidebarContentFills(_ pane: EditorPaneView, width: CGFloat) throws {
