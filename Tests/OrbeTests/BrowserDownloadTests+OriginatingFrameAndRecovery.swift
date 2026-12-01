@@ -27,19 +27,20 @@ extension BrowserDownloadTests {
 
     let mainURL = mainServer.url(for: "/main")
     loadPageAndWait(runtime, url: mainURL)
-    let respDownloadsBefore = spy.responseDownloadCount
-
-    // 1. クロスオリジン iframe の window.top.location 応答ダウンロード: didBecome へ実到達した上で即遮断。
-    runtime.webView.evaluateJavaScript(
-      "document.getElementById('cross').contentWindow.postMessage('go', '*')",
-      completionHandler: nil)
-    pumpMain(
-      until: { spy.responseDownloadCount > respDownloadsBefore }, timeout: 6,
-      "前提: クロスオリジン iframe の top 遷移が navigationResponse:didBecome へ実到達する")
-    XCTAssertTrue(
-      holds(for: 0.2) { session.downloadManager.items.isEmpty },
-      "クロスオリジン iframe 起点の応答ダウンロードは originatingFrame 検証で即キャンセルされ保存されない")
-    XCTAssertEqual(runtime.committedURL, mainURL)
+    // 1. クロスオリジンおよび不透明 sandbox iframe の window.top.location 応答ダウンロードは即遮断。
+    for (frameId, label) in [("cross", "クロスオリジン"), ("sand", "不透明 sandbox")] {
+      let before = spy.responseDownloadCount
+      runtime.webView.evaluateJavaScript(
+        "document.getElementById('\(frameId)').contentWindow.postMessage('go', '*')",
+        completionHandler: nil)
+      pumpMain(
+        until: { spy.responseDownloadCount > before }, timeout: 6,
+        "前提: \(label) iframe の top 遷移が navigationResponse:didBecome へ実到達する")
+      XCTAssertTrue(
+        holds(for: 0.2) { session.downloadManager.items.isEmpty },
+        "\(label) iframe 起点の応答ダウンロードは originatingFrame 検証で即キャンセルされ保存されない")
+      XCTAssertEqual(runtime.committedURL, mainURL)
+    }
 
     // 2. 対の確かめ: 同一オリジン iframe からの window.top.location 応答ダウンロードは許可され保存完了する。
     runtime.webView.evaluateJavaScript(
@@ -70,25 +71,33 @@ extension BrowserDownloadTests {
     session.setBrowserOpen(true)
     defer { session.stop(flushingActiveTab: false) }
 
-    // 1. アクティブ空 TODAY タブ復帰: onActiveDisplayChange(nil) が発火し、直後の端末リンクで同タブを再利用。
+    // 1. アクティブ空 TODAY タブ復帰: onActiveDisplayChange(nil) が 2 段階解放順序で発火し、直後の端末リンクで同タブを再利用。
     let tabA = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    var initialRuntimeA: BrowserTabRuntime?
     var activeDisplayNotifiedNil = false
     var activeDisplayPreservedChrome = false
+    var detachedBeforeInvalidate = false
     session.onActiveDisplayChange = { runtime, preservingChrome in
       if runtime == nil {
         activeDisplayNotifiedNil = true
         activeDisplayPreservedChrome = preservingChrome
+        detachedBeforeInvalidate =
+          session.runtimes[tabA.id] == nil && initialRuntimeA?.isInvalidated == false
       }
     }
     var dlCount = 0
     session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
     session.load(server.url(for: "/dl"))
-    let initialRuntimeA = try XCTUnwrap(session.activeRuntime)
+    initialRuntimeA = try XCTUnwrap(session.activeRuntime)
     pumpMain(
-      until: { dlCount == 1 && session.runtimes[tabA.id] == nil && initialRuntimeA.isInvalidated },
-      timeout: 8, "アクティブ空タブ復帰と 2 段階解放が完了する")
+      until: {
+        dlCount == 1 && session.runtimes[tabA.id] == nil && initialRuntimeA?.isInvalidated == true
+      }, timeout: 8, "アクティブ空タブ復帰と 2 段階解放が完了する")
     XCTAssertTrue(activeDisplayNotifiedNil, "アクティブ空タブ復帰で onActiveDisplayChange(nil) が発火する")
     XCTAssertTrue(activeDisplayPreservedChrome, "空タブダウンロード復帰はクローム対話維持フラグを立てる")
+    XCTAssertTrue(
+      detachedBeforeInvalidate, "onActiveDisplayChange(nil) 通知時は辞書切り離し済みかつ旧ランタイム未破棄")
+    XCTAssertEqual(initialRuntimeA?.isInvalidated, true, "通知完了後に旧ランタイムが invalidate される")
     XCTAssertNil(store.tab(id: tabA.id)?.url)
 
     let countBeforeTerminal = store.tabs.count
@@ -102,19 +111,66 @@ extension BrowserDownloadTests {
       "再利用された空タブで遷移先ページが読み込まれる")
 
     // 2. 非アクティブ空 TODAY タブ復帰: ランタイム解放と URL クリアは行いつつ onActiveDisplayChange を発火しない。
+    try assertInactiveEmptyTodayDownloadRecovery(
+      session: session, store: store, dlURL: server.url(for: "/dl"), dlCount: { dlCount })
+
+    // 3. 端末リンク起点（transientEmptyTabIds）2 経路: 開放中の空タブ・閉鎖中の非空タブからのダウンロード復帰。
+    try assertTerminalLinkTransientEmptyTabDownloadRecovery(
+      session: session, store: store, dlURL: server.url(for: "/dl"), destURL: destURL,
+      dlCount: { dlCount })
+  }
+
+  private func assertInactiveEmptyTodayDownloadRecovery(
+    session: BrowserSession, store: BrowserStore, dlURL: URL, dlCount: () -> Int
+  ) throws {
     let tabB = try XCTUnwrap(session.openTab(url: nil, activate: true))
-    session.load(server.url(for: "/dl"))
+    let countBefore = dlCount()
+    session.load(dlURL)
     let runtimeB = try XCTUnwrap(session.runtimes[tabB.id])
     let tabC = try XCTUnwrap(session.openTab(url: nil, activate: true))
     var bgDisplayChangeCount = 0
     session.onActiveDisplayChange = { _, _ in bgDisplayChangeCount += 1 }
     pumpMain(
-      until: { dlCount == 2 && session.runtimes[tabB.id] == nil && runtimeB.isInvalidated },
-      timeout: 8, "非アクティブ空タブの復帰と 2 段階解放が完了する")
+      until: {
+        dlCount() == countBefore + 1 && session.runtimes[tabB.id] == nil && runtimeB.isInvalidated
+      }, timeout: 8, "非アクティブ空タブの復帰と 2 段階解放が完了する")
     nextTurn()
     XCTAssertEqual(bgDisplayChangeCount, 0, "非アクティブ空タブ復帰では onActiveDisplayChange を発火しない")
     XCTAssertNil(store.tab(id: tabB.id)?.url)
     XCTAssertEqual(store.activeTab?.id, tabC.id)
+  }
+
+  private func assertTerminalLinkTransientEmptyTabDownloadRecovery(
+    session: BrowserSession, store: BrowserStore, dlURL: URL, destURL: URL, dlCount: () -> Int
+  ) throws {
+    // (1) ブラウザ開放中の空 TODAY タブからの openTerminalURLWhileOpen(dlURL) で空タブ復帰・2 段階解放。
+    let openEmpty = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let countBeforeOpen = dlCount()
+    let openPrepared = try XCTUnwrap(session.openTerminalURLWhileOpen(dlURL))
+    XCTAssertEqual(openPrepared.id, openEmpty.id)
+    let openRuntime = try XCTUnwrap(session.runtimes[openEmpty.id])
+    pumpMain(
+      until: {
+        dlCount() == countBeforeOpen + 1 && session.runtimes[openEmpty.id] == nil
+          && openRuntime.isInvalidated
+      }, timeout: 8, "開放中空タブからの端末リンク起点ダウンロード復帰")
+    XCTAssertNil(store.tab(id: openEmpty.id)?.url, "開放中の端末リンク起点 DL で DB URL をクリアする")
+
+    // (2) ブラウザ閉鎖中の非空タブからの prepareTerminalURLTab(dlURL) → setBrowserOpen(true) で空タブ復帰。
+    let nonEmpty = try XCTUnwrap(session.openTab(url: destURL, activate: true))
+    session.setBrowserOpen(false)
+    let countBeforeClosed = dlCount()
+    let prepared = try XCTUnwrap(session.prepareTerminalURLTab(dlURL))
+    XCTAssertNotEqual(prepared.id, nonEmpty.id, "非空タブ上では新規 TODAY タブを作成する")
+    XCTAssertNil(session.runtimes[prepared.id], "閉鎖中はランタイムを遅延生成しない")
+    session.setBrowserOpen(true)
+    let closedRuntime = try XCTUnwrap(session.runtimes[prepared.id])
+    pumpMain(
+      until: {
+        dlCount() == countBeforeClosed + 1 && session.runtimes[prepared.id] == nil
+          && closedRuntime.isInvalidated
+      }, timeout: 8, "閉鎖中非空タブからの端末リンク起点ダウンロード復帰")
+    XCTAssertNil(store.tab(id: prepared.id)?.url, "閉鎖中の端末リンク起点 DL で DB URL をクリアする")
   }
 
   /// 未生成 `PINNED` / `Favorites` / 既存 URL 付き `TODAY` タブおよび案内カード表示中タブでの
@@ -161,6 +217,9 @@ extension BrowserDownloadTests {
           timeout: 8, "\(expectedTitle) の初回ダウンロード完了")
         XCTAssertEqual(store.tab(id: tabId)?.url, dlURL, "\(expectedTitle) の URL を消去しない")
         XCTAssertEqual(store.tab(id: tabId)?.title, expectedTitle, "\(expectedTitle) のタイトルを消去しない")
+        XCTAssertEqual(rt.lastRequestedURL, dlURL)
+        XCTAssertEqual(rt.rawURL, dlURL.absoluteString)
+        XCTAssertTrue(rt.canReloadOrStop)
         XCTAssertTrue(session.runtimes[tabId] === rt)
       }
     }
@@ -207,6 +266,8 @@ extension BrowserDownloadTests {
     XCTAssertEqual(
       store.tab(id: tab.id)?.url, extURL, "案内カード表示中のダウンロード終了で転送先 URL を消去しない")
     XCTAssertEqual(session.activeHandoffState?.url, extURL)
+    XCTAssertEqual(runtime.lastRequestedURL, extURL)
+    XCTAssertEqual(runtime.rawURL, extURL.absoluteString)
   }
 
   private func makeTopLocationDownloadServers() throws -> (
@@ -233,6 +294,8 @@ extension BrowserDownloadTests {
         <!doctype html><body>
           <iframe id='cross' sandbox='allow-scripts allow-top-navigation allow-same-origin'
             src='\(crossOrigin)/cross-top'></iframe>
+          <iframe id='sand' sandbox='allow-scripts allow-top-navigation'
+            src='/same-top'></iframe>
           <iframe id='same' src='/same-top'></iframe>
         </body>
         """),

@@ -61,8 +61,7 @@ extension BrowserDownloadTests {
 
     // 2. カスタムスキーム <a download>（shouldPerformDownload == true）と file:// 表示不能 MIME の
     //    allowedDownloadSchemes 遮断が本番 decidePolicyFor へ実到達して .cancel される。
-    try assertCustomSchemeActionDownloadBlockedByAllowlist(
-      runtime: runtime, manager: session.downloadManager)
+    try assertCustomSchemeActionDownloadBlockedByAllowlist(manager: session.downloadManager)
     try assertFileOriginDownloadBlockedBySchemeAllowlist(
       runtime: runtime, spy: spy, manager: session.downloadManager)
   }
@@ -245,16 +244,26 @@ extension BrowserDownloadTests {
   /// テスト用 `WKURLSchemeHandler` 登録済みの一時 `WKWebView` でカスタムスキーム同一オリジン `<a download>` の
   /// `shouldPerformDownload == true` を実発火させ、本番 `decidePolicyFor` の `allowedDownloadSchemes` 遮断を守る。
   private func assertCustomSchemeActionDownloadBlockedByAllowlist(
-    runtime: BrowserTabRuntime, manager: BrowserDownloadManager
+    manager: BrowserDownloadManager
   ) throws {
+    let isolatedRuntime = BrowserTabRuntime(
+      tabId: UUID(), profileId: UUID(), dataStore: .nonPersistent())
+    isolatedRuntime.onDownloadRequested = { download, name in
+      manager.attach(download, profileId: isolatedRuntime.profileId, suggestedName: name)
+    }
     let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
     let handler = CustomSchemeDownloadHandler()
     config.setURLSchemeHandler(handler, forURLScheme: "orbe-test")
     let customWebView = WKWebView(
       frame: NSRect(x: 0, y: 0, width: 320, height: 240), configuration: config)
-    let customSpy = BrowserNavigationPolicySpy(target: runtime)
+    let customSpy = BrowserNavigationPolicySpy(target: isolatedRuntime)
     customWebView.navigationDelegate = customSpy
-    defer { customWebView.navigationDelegate = nil }
+    defer {
+      customWebView.stopLoading()
+      customWebView.navigationDelegate = nil
+      isolatedRuntime.invalidate()
+    }
 
     let pageURL = URL(string: "orbe-test://host/index.html")!
     customSpy.overrideActionPolicy = { action in
