@@ -124,7 +124,7 @@ private struct PrOverviewPage: View {
 
 /// 頭の行（`.ovm`。間 8・mono 11.5・muted）: 状態の札・`#番号`・作者（頭文字の丸と名前）・「コミット N」・追加と削除の
 /// 行数。区切りは `·`。幅に収まらなければ右で切る。
-struct PrOverviewMeta: View {
+private struct PrOverviewMeta: View {
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
 
@@ -207,7 +207,7 @@ struct PrLineCounts: View {
 /// いれば）・区切り・「説明を表示」（説明が空なら出さない）。ずれの文は省かない。幅に収まらなければ、先にブランチの名前の
 /// 中ほどを省き、名前を読める下限（上のバーの札と同じ字数）まで縮めても入らなければ、ずれを次の行へ送る（次の行のずれの
 /// 文は折り返す）。ブランチの札と「説明を表示」がそれでも入らなければ、その行の右端で切れる。
-struct PrOverviewBranches: View {
+private struct PrOverviewBranches: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
