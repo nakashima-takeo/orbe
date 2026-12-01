@@ -149,11 +149,10 @@ extension BrowserDownloadTests {
     let openPrepared = try XCTUnwrap(session.openTerminalURLWhileOpen(dlURL))
     XCTAssertEqual(openPrepared.id, openEmpty.id)
     let openRuntime = try XCTUnwrap(session.runtimes[openEmpty.id])
-    pumpMain(
-      until: {
-        dlCount() == countBeforeOpen + 1 && session.runtimes[openEmpty.id] == nil
-          && openRuntime.isInvalidated
-      }, timeout: 8, "開放中空タブからの端末リンク起点ダウンロード復帰")
+    waitForEmptyTabDownloadRecovery(
+      session: session, runtime: openRuntime,
+      expectedDownloadCount: countBeforeOpen + 1, dlCount: dlCount,
+      "開放中空タブからの端末リンク起点ダウンロード復帰")
     XCTAssertNil(store.tab(id: openEmpty.id)?.url, "開放中の端末リンク起点 DL で DB URL をクリアする")
 
     // (2) ブラウザ閉鎖中の非空タブからの prepareTerminalURLTab(dlURL) → setBrowserOpen(true) で空タブ復帰。
@@ -165,11 +164,10 @@ extension BrowserDownloadTests {
     XCTAssertNil(session.runtimes[prepared.id], "閉鎖中はランタイムを遅延生成しない")
     session.setBrowserOpen(true)
     let closedRuntime = try XCTUnwrap(session.runtimes[prepared.id])
-    pumpMain(
-      until: {
-        dlCount() == countBeforeClosed + 1 && session.runtimes[prepared.id] == nil
-          && closedRuntime.isInvalidated
-      }, timeout: 8, "閉鎖中非空タブからの端末リンク起点ダウンロード復帰")
+    waitForEmptyTabDownloadRecovery(
+      session: session, runtime: closedRuntime,
+      expectedDownloadCount: countBeforeClosed + 1, dlCount: dlCount,
+      "閉鎖中非空タブからの端末リンク起点ダウンロード復帰")
     XCTAssertNil(store.tab(id: prepared.id)?.url, "閉鎖中の端末リンク起点 DL で DB URL をクリアする")
   }
 

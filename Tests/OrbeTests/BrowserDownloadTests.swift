@@ -216,4 +216,21 @@ final class BrowserDownloadTests: OrbeTestCase {
     XCTAssertEqual(finished.state, .completed)
     XCTAssertEqual(finished.receivedBytes, Int64(payload.count))
   }
+
+  func waitForEmptyTabDownloadRecovery(
+    session: BrowserSession, runtime: BrowserTabRuntime,
+    expectedDownloadCount: Int, dlCount: () -> Int, _ label: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let tabId = runtime.tabId
+    pumpMain(
+      until: {
+        dlCount() == expectedDownloadCount && session.runtimes[tabId] == nil
+          && runtime.isInvalidated
+      }, timeout: 8,
+      "\(label) (dlCount=\(dlCount())/\(expectedDownloadCount), "
+        + "hasRuntime=\(session.runtimes[tabId] != nil), isInvalidated=\(runtime.isInvalidated), "
+        + "isLoading=\(runtime.isLoading), items=\(session.downloadManager.items.count))",
+      file: file, line: line)
+  }
 }
