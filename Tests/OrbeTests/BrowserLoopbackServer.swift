@@ -330,9 +330,14 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
 final class HangingLoopbackServer: @unchecked Sendable {
   private let lock = NSLock()
   private var clients: [Int32] = []
+  private var _acceptedCount = 0
   private var stopped = false
   private let listener: LoopbackListener
   let port: UInt16
+
+  var acceptedCount: Int {
+    lock.withLock { _acceptedCount }
+  }
 
   init() throws {
     let created = try LoopbackListener(label: "dev.orbe.test.hang-loopback", port: 0)
@@ -359,6 +364,7 @@ final class HangingLoopbackServer: @unchecked Sendable {
   private func acceptClient(_ client: Int32) {
     let shouldClose: Bool = lock.withLock {
       if stopped { return true }
+      _acceptedCount += 1
       clients.append(client)
       return false
     }

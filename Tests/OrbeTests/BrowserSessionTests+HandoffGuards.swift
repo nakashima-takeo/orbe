@@ -5,64 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ダウンロード判定（`navigationAction`・`navigationResponse`・`didBecome`）を `BrowserTabRuntime` へ転送しつつ
-/// 下されたポリシーを記録するイベント駆動スパイ。
-@MainActor
-private final class HandoffDownloadPolicySpy: NSObject, WKNavigationDelegate {
-  weak var target: BrowserTabRuntime?
-  var actionDecisions: [(url: URL?, policy: WKNavigationActionPolicy)] = []
-
-  init(target: BrowserTabRuntime) {
-    self.target = target
-  }
-
-  func webView(
-    _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
-  ) {
-    let url = navigationAction.request.url
-    guard let target else {
-      decisionHandler(.cancel)
-      return
-    }
-    target.webView(webView, decidePolicyFor: navigationAction) { policy in
-      self.actionDecisions.append((url: url, policy: policy))
-      decisionHandler(policy)
-    }
-  }
-
-  func webView(
-    _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
-    decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
-  ) {
-    guard let target else {
-      decisionHandler(.cancel)
-      return
-    }
-    target.webView(webView, decidePolicyFor: navigationResponse, decisionHandler: decisionHandler)
-  }
-
-  func webView(
-    _ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload
-  ) {
-    target?.webView(webView, navigationAction: navigationAction, didBecome: download)
-  }
-
-  func webView(
-    _ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload
-  ) {
-    target?.webView(webView, navigationResponse: navigationResponse, didBecome: download)
-  }
-
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    target?.webView(webView, didCommit: navigation)
-  }
-
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    target?.webView(webView, didFinish: navigation)
-  }
-}
-
 /// 外部転送案内カード表示中のダウンロード遮断・自動外部起動ゲート・未コミットランタイム 2 段階解放・
 /// 確定済み裏ページのサブリソース保護および離脱無損失復帰・`deleteProfile` の一時バイパス消去を守る。
 extension BrowserSessionTests {
@@ -93,7 +35,7 @@ extension BrowserSessionTests {
     pumpMain(until: { finishes >= 1 }, timeout: 5, "元ページ読込完了")
 
     let runtime = try XCTUnwrap(session.activeRuntime)
-    let spy = HandoffDownloadPolicySpy(target: runtime)
+    let spy = BrowserNavigationPolicySpy(target: runtime)
     runtime.webView.navigationDelegate = spy
     defer { runtime.webView.navigationDelegate = runtime }
 
@@ -250,11 +192,12 @@ extension BrowserSessionTests {
     // 2. 確定済み裏ページの進行中 fetch をカード出現で中断せず、タブ離脱・閉鎖→再開放でも無損失維持する。
     try assertUnderlyingSubresourceAndLosslessReturn(
       session: session, originURL: originServer.url(for: "/home"),
-      hangPort: hangServer.port, extURL: extURL, spareTabId: secondTab.id)
+      hangServer: hangServer, extURL: extURL, spareTabId: secondTab.id)
   }
 
   private func assertUnderlyingSubresourceAndLosslessReturn(
-    session: BrowserSession, originURL: URL, hangPort: UInt16, extURL: URL, spareTabId: UUID
+    session: BrowserSession, originURL: URL, hangServer: HangingLoopbackServer, extURL: URL,
+    spareTabId: UUID
   ) throws {
     var finishes = 0
     session.onActiveNavigationFinish = { finishes += 1 }
@@ -263,20 +206,27 @@ extension BrowserSessionTests {
     pumpMain(until: { finishes >= 1 }, timeout: 5, "確定済み裏ページ読込完了")
     let runtime = try XCTUnwrap(session.activeRuntime)
 
-    // 遅延サブリソース読み込みとページ内マーカーを設定してから外部転送カードを表示する。
+    // 遅延サブリソース読み込みとページ内マーカーを設定し、サーバー接続到達を確認してからカードを表示する。
     let script = """
-      window.__marker = 'alive';
-      window.__aborted = false;
-      fetch('http://127.0.0.1:\(hangPort)/slow', { mode: 'no-cors' })
-        .catch(() => { window.__aborted = true; });
+      (() => {
+        window.__marker = 'alive';
+        window.__aborted = false;
+        fetch('http://127.0.0.1:\(hangServer.port)/slow', { mode: 'no-cors' })
+          .catch(() => { window.__aborted = true; });
+        return 'started';
+      })()
       """
-    runtime.webView.evaluateJavaScript(script)
-    nextTurn()
+    XCTAssertEqual(try evalJSString(script, in: runtime.webView), "started")
+    pumpMain(
+      until: { hangServer.acceptedCount >= 1 }, timeout: 5,
+      "前提: 進行中 fetch が HangingLoopbackServer へ接続到達している")
 
     XCTAssertTrue(session.load(extURL))
     XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, true)
     XCTAssertTrue(
-      holds(for: 0.2) { self.evalBool("window.__aborted === true", in: runtime.webView) == false },
+      holds(for: 0.2) {
+        (try? self.evalJSString("String(window.__aborted)", in: runtime.webView)) == "false"
+      },
       "確定済み裏ページへの案内カード表示で進行中サブリソースを stopLoading しない")
 
     // タブ離脱およびブラウザ閉鎖→再開放でカードだけ消え、同一 WKWebView と JS 状態が無損失で残る。
@@ -284,35 +234,20 @@ extension BrowserSessionTests {
     XCTAssertTrue(session.selectTab(homeTab.id))
     XCTAssertNil(session.activeHandoffState)
     XCTAssertTrue(session.runtimes[homeTab.id] === runtime, "タブ離脱後も同一ランタイムを保持")
-    XCTAssertEqual(evalString("window.__marker", in: runtime.webView), "alive")
+    XCTAssertEqual(try evalJSString("window.__marker", in: runtime.webView), "alive")
 
     XCTAssertTrue(session.load(extURL))
     session.setBrowserOpen(false)
     session.setBrowserOpen(true)
     XCTAssertNil(session.activeHandoffState, "裏ページありカード閉鎖→再開放後は元ページへ戻る")
     XCTAssertTrue(session.runtimes[homeTab.id] === runtime, "閉鎖→再開放後も同一ランタイムを保持")
-    XCTAssertEqual(evalString("window.__marker", in: runtime.webView), "alive")
-  }
+    XCTAssertEqual(try evalJSString("window.__marker", in: runtime.webView), "alive")
 
-  private func evalBool(_ expr: String, in webView: WKWebView) -> Bool {
-    var result = false
-    var done = false
-    webView.evaluateJavaScript(expr) { value, _ in
-      result = (value as? Bool) ?? false
-      done = true
-    }
-    _ = waitUntil(2) { done }
-    return result
-  }
-
-  private func evalString(_ expr: String, in webView: WKWebView) -> String? {
-    var result: String?
-    var done = false
-    webView.evaluateJavaScript(expr) { value, _ in
-      result = value as? String
-      done = true
-    }
-    _ = waitUntil(2) { done }
-    return result
+    // 対の確かめ: stopLoading() を実行すると接続中のサブリソース fetch が中断されて __aborted === true になる。
+    runtime.webView.stopLoading()
+    pumpMain(
+      until: {
+        (try? self.evalJSString("String(window.__aborted)", in: runtime.webView)) == "true"
+      }, timeout: 5, "対の確かめ: stopLoading() で進行中 fetch が中断される")
   }
 }

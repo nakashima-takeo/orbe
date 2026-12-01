@@ -42,23 +42,8 @@ extension BrowserLayerViewTests {
     flush(window)
     XCTAssertTrue(browser.isShowingHandoffCard)
 
-    // onTapBackground: ポップオーバーと URL 編集を閉じてブラウザへ焦点を戻す。
-    browser.openPopover(.moreMenu)
-    browser.beginURLEditing()
-    browser.handoffActions.onTapBackground()
-    XCTAssertNil(browser.popoverState, "背景タップでポップオーバーを閉じる")
-    XCTAssertFalse(browser.isEditingURL, "背景タップで URL 編集を終了する")
-    XCTAssertTrue(window.firstResponder === browser)
-
-    // onOpenExternal: ポップオーバー・URL 編集を片付けて外部起動する。
-    let extBefore = fake.openedExternalURLs.count
-    browser.openPopover(.moreMenu)
-    browser.beginURLEditing()
-    browser.handoffActions.onOpenExternal()
-    XCTAssertNil(browser.popoverState, "外部再送でポップオーバーを閉じる")
-    XCTAssertFalse(browser.isEditingURL, "外部再送で URL 編集を終了する")
-    XCTAssertEqual(fake.openedExternalURLs.count, extBefore + 1)
-    XCTAssertEqual(fake.openedExternalURLs.last, externalURL)
+    assertHandoffBackgroundAndExternalCleanup(
+      browser: browser, window: window, fake: fake, externalURL: externalURL)
 
     // onReturnToUnderlyingPage: 狭幅オーバーレイも閉じて裏 WebView へ焦点を戻す。
     browser.setSidebarOpen(true)
@@ -69,6 +54,39 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(browser.isShowingHandoffCard)
     XCTAssertFalse(browser.isSidebarOverlay, "裏ページ復帰で狭幅オーバーレイを自動で閉じる")
     XCTAssertTrue(window.firstResponder === webView, "裏ページ復帰で WebView へ焦点を戻す")
+  }
+
+  private func assertHandoffBackgroundAndExternalCleanup(
+    browser: BrowserLayerView, window: NSWindow, fake: BrowserToolsServicesFake, externalURL: URL
+  ) {
+    // onTapBackground: ポップオーバー閉鎖と URL 編集終了を独立ステップ＋前提アサートで検証する。
+    browser.openPopover(.moreMenu)
+    XCTAssertEqual(browser.popoverState, .moreMenu, "前提: ポップオーバー表示中")
+    browser.handoffActions.onTapBackground()
+    XCTAssertNil(browser.popoverState, "背景タップでポップオーバーを閉じる")
+    XCTAssertTrue(window.firstResponder === browser)
+
+    browser.beginURLEditing()
+    XCTAssertTrue(browser.isEditingURL, "前提: URL 編集中")
+    browser.handoffActions.onTapBackground()
+    XCTAssertFalse(browser.isEditingURL, "背景タップで URL 編集を終了する")
+    XCTAssertTrue(window.firstResponder === browser)
+
+    // onOpenExternal: ポップオーバー閉鎖と URL 編集終了を独立ステップ＋前提アサートで検証する。
+    let extBefore = fake.openedExternalURLs.count
+    browser.openPopover(.moreMenu)
+    XCTAssertEqual(browser.popoverState, .moreMenu, "前提: 外部再送前にポップオーバー表示中")
+    browser.handoffActions.onOpenExternal()
+    XCTAssertNil(browser.popoverState, "外部再送でポップオーバーを閉じる")
+    XCTAssertEqual(fake.openedExternalURLs.count, extBefore + 1)
+    XCTAssertEqual(fake.openedExternalURLs.last, externalURL)
+
+    browser.beginURLEditing()
+    XCTAssertTrue(browser.isEditingURL, "前提: 外部再送前に URL 編集中")
+    browser.handoffActions.onOpenExternal()
+    XCTAssertFalse(browser.isEditingURL, "外部再送で URL 編集を終了する")
+    XCTAssertEqual(fake.openedExternalURLs.count, extBefore + 2)
+    XCTAssertEqual(fake.openedExternalURLs.last, externalURL)
   }
 
   private func assertStandaloneHandoffBackgroundClick(externalURL: URL) {
@@ -170,10 +188,58 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.newTabHost.isHidden, "閉鎖フェード中に新タブ画面へ切り替わらない")
     XCTAssertEqual(
       browser.toolbar.displayURL?.host, "www.netflix.com", "閉鎖フェード中はツールバー表示も凍結する")
+    XCTAssertFalse(browser.toolbar.canReloadOrStop, "閉鎖フェード中は canReloadOrStop も false に凍結する")
 
     pumpMain(until: { !browser.isFading }, timeout: 2, "閉鎖フェード完了")
     XCTAssertNil(browser.handoffCardModel.frozenState, "フェード完了後に凍結を解除する")
     XCTAssertTrue(browser.handoffHost.isHidden)
     XCTAssertTrue(browser.sheetView.isHidden)
+
+    // 確定済み裏ページ上にカードを重ねた閉鎖フェード: 凍結中は裏 WebView とツールバーが戻らず、完了後に復元される。
+    try assertUnderlyingPageClosingFadeFreezesAndRestores(
+      browser: browser, window: window, externalURL: externalURL)
+  }
+
+  private func assertUnderlyingPageClosingFadeFreezesAndRestores(
+    browser: BrowserLayerView, window: NSWindow, externalURL: URL
+  ) throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/origin": "<!doctype html><title>Origin</title><p>ok</p>"
+    ])
+    defer { server.stop() }
+    let originURL = server.url(for: "/origin")
+
+    browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
+    _ = browser.session.openTab(url: nil, activate: true)
+    var finishes = 0
+    browser.onNavigationFinish = { finishes += 1 }
+    browser.load(originURL)
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "確定済み裏ページの読込完了")
+    let webView = try XCTUnwrap(browser.webView)
+
+    browser.load(externalURL)
+    flush(window)
+    XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertTrue(webView.isHidden, "前提: カード表示中は裏 WebView が隠れている")
+    XCTAssertEqual(browser.toolbar.displayURL?.host, "www.netflix.com")
+    XCTAssertFalse(browser.toolbar.canReloadOrStop)
+
+    browser.setMode(.closed, animated: true)
+    XCTAssertTrue(browser.isFading, "前提: 裏ページありの閉鎖フェード開始")
+    XCTAssertNotNil(browser.handoffCardModel.frozenState)
+    XCTAssertFalse(browser.handoffHost.isHidden, "閉鎖フェード中はカード表示を凍結する")
+    XCTAssertTrue(webView.isHidden, "閉鎖フェード中は裏 WebView が一瞬露出しない")
+    XCTAssertEqual(
+      browser.toolbar.displayURL?.host, "www.netflix.com",
+      "閉鎖フェード中は裏ページ URL へ戻らず転送先 URL に凍結する")
+    XCTAssertFalse(browser.toolbar.canReloadOrStop, "閉鎖フェード中は再読込ボタンも凍結する")
+
+    pumpMain(until: { !browser.isFading }, timeout: 2, "裏ページあり閉鎖フェード完了")
+    XCTAssertNil(browser.handoffCardModel.frozenState)
+    XCTAssertTrue(browser.handoffHost.isHidden)
+    XCTAssertFalse(webView.isHidden, "フェード完了後に裏 WebView 表示を復元する")
+    XCTAssertEqual(browser.toolbar.rawURL, originURL.absoluteString, "フェード完了後に裏ページ URL を復元する")
+    XCTAssertTrue(browser.toolbar.canReloadOrStop, "フェード完了後に canReloadOrStop を復元する")
   }
 }

@@ -258,4 +258,121 @@ extension WindowControllerBrowserTests {
     XCTAssertEqual(fake.openedExternalURLs, [externalURL])
     XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, true)
   }
+
+  /// ページ由来自動転送（`.pageNavigation`）はブラウザ非焦点・ポップオーバー開・URL 欄編集・
+  /// JS ダイアログ表示中・狭幅オーバーレイ表示中では外部起動せず受動待機カードへ留め、
+  /// ブラウザ焦点かつ割り込みなし、および明示遷移（`.explicitLoad`）では自動起動することを守る。
+  @MainActor
+  func testHandoffPageNavigationAutoOpenGuardedByFocusAndChromeInterrupts() throws {
+    let extServer = try LocalLoopbackHTTPServer(routes: [
+      "/ext": "<!doctype html><title>Ext</title><p>ext</p>"
+    ])
+    let extURL = URL(string: "http://localhost:\(extServer.port)/ext")!
+    let originServer = try LocalLoopbackHTTPServer(responses: [
+      "/origin": .html("<!doctype html><title>Origin</title><p>ok</p>"),
+      "/jump": .redirect(extURL.absoluteString),
+    ])
+    defer {
+      extServer.stop()
+      originServer.stop()
+    }
+
+    let (window, wc) = try makeTerminalLinkController(caseName: "handoff-page-nav-gate")
+    window.setContentSize(NSSize(width: 960, height: 640))
+    window.isKey = true
+    wc.setBrowserMode(.sheet, animated: false)
+    layout(wc)
+    let fake = try XCTUnwrap(wc.browserSession.services as? BrowserToolsServicesFake)
+    XCTAssertTrue(wc.browserSession.setExternalHandoffHost("localhost", enabled: true))
+
+    var finishes = 0
+    wc.browserView.onNavigationFinish = { finishes += 1 }
+    wc.browserView.load(originServer.url(for: "/origin"))
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "元ページ読込完了")
+    let runtime = try XCTUnwrap(wc.browserSession.activeRuntime)
+    let jumpURL = originServer.url(for: "/jump")
+
+    try assertPageNavigationInterruptGuards(
+      wc: wc, window: window, runtime: runtime, fake: fake, jumpURL: jumpURL)
+
+    // 対の確かめ 1: ブラウザ焦点かつ割り込みなしならページ由来 302 は自動起動する。
+    wc.browserView.focusBrowser()
+    let countBeforeAllow = fake.openedExternalURLs.count
+    runtime.load(jumpURL)
+    pumpMain(until: { wc.browserSession.activeHandoffState != nil }, timeout: 5, "通常 302 でカード表示")
+    XCTAssertEqual(fake.openedExternalURLs.count, countBeforeAllow + 1)
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, true)
+    _ = wc.browserSession.dismissActiveHandoffCard()
+
+    // 対の確かめ 2: 端末焦点中でも明示遷移（.explicitLoad）は外部起動する。
+    let termSurface = try XCTUnwrap(wc.activeTab?.surface)
+    XCTAssertTrue(window.makeFirstResponder(termSurface))
+    XCTAssertTrue(wc.browserSession.load(extURL))
+    XCTAssertEqual(fake.openedExternalURLs.count, countBeforeAllow + 2)
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, true)
+  }
+
+  @MainActor
+  private func assertPageNavigationInterruptGuards(
+    wc: WindowController, window: OrbeWindowFake, runtime: BrowserTabRuntime,
+    fake: BrowserToolsServicesFake, jumpURL: URL
+  ) throws {
+    let assertPassive: (String, () -> Void, () -> Void) -> Void = { label, setup, teardown in
+      let countBefore = fake.openedExternalURLs.count
+      setup()
+      runtime.load(jumpURL)
+      pumpMain(
+        until: { wc.browserSession.activeHandoffState != nil }, timeout: 5,
+        "\(label): ページ由来 302 で案内カードが出る")
+      XCTAssertEqual(
+        fake.openedExternalURLs.count, countBefore, "\(label): ページ由来自動転送で外部起動しない")
+      XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, false, label)
+      teardown()
+      _ = wc.browserSession.dismissActiveHandoffCard()
+    }
+
+    let termSurface = try XCTUnwrap(wc.activeTab?.surface)
+    assertPassive(
+      "ブラウザ非焦点（端末焦点中）",
+      {
+        XCTAssertTrue(window.makeFirstResponder(termSurface))
+        XCTAssertFalse(wc.browserView.focusIsInside)
+      }, { wc.browserView.focusBrowser() })
+
+    assertPassive(
+      "ポップオーバー表示中",
+      {
+        wc.browserView.focusBrowser()
+        wc.browserView.openPopover(.profile)
+      }, { wc.browserView.closePopover() })
+
+    assertPassive(
+      "URL 欄編集中",
+      {
+        wc.browserView.focusBrowser()
+        wc.browserView.beginURLEditing()
+      }, { wc.browserView.cancelURLEditing() })
+
+    var dialogCancelled = false
+    assertPassive(
+      "JS ダイアログ表示中",
+      {
+        wc.browserView.focusBrowser()
+        runtime.dialogQueue.enqueue(kind: .alert(message: "wait"), originHost: "127.0.0.1") {
+          if $0 == .cancel { dialogCancelled = true }
+        }
+        XCTAssertTrue(wc.browserView.hasActiveJSDialog, "前提: 302 発火前に JS ダイアログ表示中")
+      }, {})
+    XCTAssertTrue(dialogCancelled, "カード出現時に JS ダイアログはキャンセルされるが外部自動起動は抑止済み")
+
+    assertPassive(
+      "狭幅オーバーレイ表示中",
+      {
+        wc.browserView.focusBrowser()
+        wc.browserView.setSheetRatio(0.42)
+        wc.browserView.setSidebarOpen(true)
+        layout(wc)
+        XCTAssertTrue(wc.browserView.isSidebarOverlay)
+      }, { wc.browserView.setSidebarOpen(false) })
+  }
 }

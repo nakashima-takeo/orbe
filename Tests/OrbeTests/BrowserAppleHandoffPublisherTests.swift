@@ -68,6 +68,8 @@ final class BrowserAppleHandoffPublisherTests: OrbeTestCase {
       "http://docs.orbe.dev:0/",
       "https://user:pass@docs.orbe.dev/",
       "https://user@docs.orbe.dev/",
+      "https://caf%E9@docs.orbe.dev/",
+      "https://:caf%E9@docs.orbe.dev/",
       "https://:pass@docs.orbe.dev/",
       "https://@docs.orbe.dev/",
       "http://localhost:5173/",
