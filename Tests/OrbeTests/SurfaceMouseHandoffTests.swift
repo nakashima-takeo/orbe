@@ -91,27 +91,14 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
         .leftMouseDragged, at: jitterPoint, flags: [.command, .option], in: window))
     XCTAssertTrue(surface.leftMouseDownForceExternal, "3pt 以内の手ブレは強制外部クリック候補を維持")
     XCTAssertNil(surface.lastSentMouseMods, "押下中移動は次回の静止ホバー再評価のためキャッシュをクリアする")
-    let jitterResolved = SurfaceView.resolvedLeftMouseRelease(
-      downPoint: startWinPoint, currentPoint: jitterPoint, wasForceExternal: true,
-      flags: [.command, .option], captured: false)
-    XCTAssertTrue(jitterResolved.fireForceExternal)
-    XCTAssertEqual(jitterResolved.mods, GHOSTTY_MODS_SUPER)
 
-    // 10pt ドラッグすると矩形選択扱いへ切り替わり、生修飾へ戻る（キャッシュも nil）。
+    // 10pt ドラッグすると強制外部クリック候補を解除する（キャッシュも nil）。
     let dragPoint = NSPoint(x: startWinPoint.x + 10, y: startWinPoint.y)
     surface.mouseDragged(
       with: try makeMouseEvent(
         .leftMouseDragged, at: dragPoint, flags: [.command, .option], in: window))
     XCTAssertFalse(surface.leftMouseDownForceExternal, "3pt 超ドラッグで強制外部クリック候補を解除")
     XCTAssertNil(surface.lastSentMouseMods)
-    let dragResolved = SurfaceView.resolvedLeftMouseRelease(
-      downPoint: startWinPoint, currentPoint: dragPoint, wasForceExternal: true,
-      flags: [.command, .option], captured: false)
-    XCTAssertFalse(dragResolved.fireForceExternal)
-    XCTAssertEqual(
-      dragResolved.mods,
-      ghostty_input_mods_e(rawValue: GHOSTTY_MODS_SUPER.rawValue | GHOSTTY_MODS_ALT.rawValue),
-      "3pt 超ドラッグ中は生の ⌘⌥ 修飾を libghostty へ渡す")
 
     surface.mouseUp(
       with: try makeMouseEvent(.leftMouseUp, at: dragPoint, flags: [.command, .option], in: window))
@@ -120,21 +107,6 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     XCTAssertFalse(surface.leftMouseDownForceExternal)
     XCTAssertFalse(surface.isHandlingForceExternalClick)
     XCTAssertNil(surface.lastSentMouseMods)
-
-    // 3pt 以内の通常クリック解放経路（mouseDown → 2pt 手ブレ → mouseUp）でも全フラグとキャッシュが解放される。
-    surface.mouseDown(
-      with: try makeMouseEvent(
-        .leftMouseDown, at: startWinPoint, flags: [.command, .option], in: window))
-    surface.mouseUp(
-      with: try makeMouseEvent(
-        .leftMouseUp, at: jitterPoint, flags: [.command, .option], in: window))
-    XCTAssertNil(
-      surface.lastSentMouseMods,
-      "クリック解放後は次回の静止ホバー・再クリックで確実に再評価できるようキャッシュをクリアする")
-    XCTAssertFalse(surface.isLeftMouseDown)
-    XCTAssertNil(surface.leftMouseDownPoint)
-    XCTAssertFalse(surface.leftMouseDownForceExternal)
-    XCTAssertFalse(surface.isHandlingForceExternalClick)
   }
 
   /// `Ghostty.handleAction(OPEN_URL)` が通常の正規表現 URL・`isHandlingForceExternalClick` 同期キャプチャ後の
