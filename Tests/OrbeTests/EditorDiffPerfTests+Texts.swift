@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// diff の計測の本文と区間——長い行の日本語の段落と、取り直す前の区間の列。
+/// diff の計測の本文と区間——長い行の日本語の段落とその書き換え・ASCII の行・取り直す前の区間の列。
 extension EditorDiffPerfTests {
   /// 取り直す前の区間の列——区間が 2 つ以上なら、10 個に 1 個を除いたもの（取り直すと、その区間の削除行が加わる）。1 つ
   /// なら、真ん中で 2 つに割ったもの（取り直すと、同じ削除行のまま区間の形だけが変わる）。
@@ -46,5 +46,41 @@ extension EditorDiffPerfTests {
       let middle = line.index(line.startIndex, offsetBy: line.count / 2)
       return line[..<middle] + "（変えた所）" + line[middle...]
     }.joined(separator: "\n")
+  }
+
+  /// 本文 `text`（→ `paragraphs`）の段落のうち `every` 個に 2 個の続く段落（と、その後の空の行）を消した本文。
+  static func removingParagraphs(_ text: String, every: Int) -> String {
+    text.components(separatedBy: "\n").enumerated()
+      .filter { index, _ in ![7, 8].contains((index / 2) % every) }
+      .map(\.element).joined(separator: "\n")
+  }
+
+  /// 本文 `text`（→ `paragraphs`）の 1/4 と 3/4 の位置の段落の頭に、語 `marker` を足した本文。
+  static func marking(_ text: String) -> String {
+    var lines = text.components(separatedBy: "\n")
+    for index in [lines.count / 4 / 2 * 2, lines.count * 3 / 4 / 2 * 2] {
+      lines[index] = "marker " + lines[index]
+    }
+    return lines.joined(separator: "\n")
+  }
+
+  /// 行の列 `lines` の `every` 行ごとの後に、行 `added`（何番目の足した行かを受ける）を足した本文。
+  static func adding(_ added: (Int) -> String, every: Int, to lines: [String]) -> String {
+    lines.enumerated().flatMap { index, line in
+      index % every == every - 1 ? [line, added(index / every)] : [line]
+    }.joined(separator: "\n")
+  }
+
+  /// 長さ `length` の ASCII の行（Swift の宣言の形）を `count` 行。
+  static func asciiLines(count: Int, length: Int) -> [String] {
+    (0..<count).map { row in
+      var line = "let row\(row) = compute(offset: \(row))"
+      var k = row
+      while line.count < length {
+        line += " + value\(k % 97)"
+        k += 1
+      }
+      return String(line.prefix(length))
+    }
   }
 }

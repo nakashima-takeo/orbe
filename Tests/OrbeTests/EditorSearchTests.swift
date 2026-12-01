@@ -23,10 +23,12 @@ final class EditorSearchTests: OrbeTestCase {
     let window: NSWindow
   }
 
-  func host(_ text: String, name: String = "s.txt") throws -> Hosted {
+  /// `wraps` が false なら、折り返す字の量の上限が 0 の見え方の面（横にスクロールする）で開く。
+  func host(_ text: String, name: String = "s.txt", wraps: Bool = true) throws -> Hosted {
     let tab = TerminalTab.alone(
       cwd: TestScratch.caseDir.path,
-      editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      editorSurfaces: EditorSurfaces(
+        queriesRoot: nil, style: wraps ? EditorStyle.make : EditorStyle.unwrapped))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 700)
     window.appearance = NSAppearance(named: .darkAqua)
@@ -148,14 +150,14 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(row(hosted, document.surface.selectedRange.location), 59)
   }
 
-  /// 折り返さない構成の面で、縦に見えていても横に隠れている一致は、横だけ寄せて見せる（縦は動かない）。左端へ戻る一致では
+  /// 折り返さない面で、縦に見えていても横に隠れている一致は、横だけ寄せて見せる（縦は動かない）。左端へ戻る一致では
   /// 横も戻る。
   func testAMatchHiddenToTheRightIsRevealedByScrollingSideways() throws {
-    let hosted = try host("x" + String(repeating: " ", count: 200) + "needle\nneedle\n")
+    let hosted = try host(
+      "x" + String(repeating: " ", count: 200) + "needle\nneedle\n", wraps: false)
     let pane = hosted.pane
     let document = hosted.document
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation(), rows: SurfaceRows())
     // 横は描画スレッドが区間の行を組んで寄せる——撮影はその場で出してコマを組む。
     let x = { () -> Double in
       _ = surface.snapshot()

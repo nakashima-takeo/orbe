@@ -13,50 +13,38 @@ import os
 /// 打鍵は、同じ並びの絵の差し込みの入力欄に打つ。関門は印を持たない diff の場面と同じ（1 コマの CPU の p99 2ms 未満・描画
 /// スレッド自身が落とすコマ 0・止まっている間の起床 0・移動と打鍵 1 回の main の仕事 p99 1ms・打鍵→present の中央値
 /// 12.5ms と p95 17ms）。壊れると、PR の diff でスクロールのコマが落ち、ポインタを動かすと main が詰まり、返信の欄に打った字が
-/// 遅れて出る。構成は `wraps` で折り返す面にもでき、インラインの場面は折り返す構成でも測る。
+/// 遅れて出る。
 extension FramePerfTests {
-  func testPullRequestDiffInline() throws {
-    try measurePullRequestInline(wraps: false)
-  }
-
   func testWrappedPullRequestDiffInline() throws {
-    try measurePullRequestInline(wraps: true)
+    try measurePullRequestInline()
   }
 
   func testPointerMovesOverAWrappedPullRequestDiff() throws {
-    try measurePointerMoves(wraps: true)
+    try measurePointerMoves()
   }
 
   func testTypingIntoAZoneFieldOfAWrappedPullRequestDiff() throws {
-    try measurePullRequestFieldTyping(wraps: true)
+    try measurePullRequestFieldTyping()
   }
 
   func testPullRequestDiffSideBySide() throws {
-    try measurePullRequestSide(wraps: false)
-  }
-
-  func testPointerMovesOverAPullRequestDiff() throws {
-    try measurePointerMoves(wraps: false)
-  }
-
-  func testTypingIntoAZoneFieldOfAPullRequestDiff() throws {
-    try measurePullRequestFieldTyping(wraps: false)
+    try measurePullRequestSide()
   }
 
   /// 面の上に置いておくポインタ（本文の区画の中ほど）。
   static let pointerSpot = CGPoint(x: 300, y: 300)
 
   /// インラインの PR の diff をポインタを面の上に置いたままスクロールする（`measure` の場面と関門）。
-  func measurePullRequestInline(wraps: Bool) throws {
+  func measurePullRequestInline() throws {
     let old = try open(
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     _ = try measure(
-      label: wraps ? "1MB wrapped pr inline" : "1MB pr inline",
-      text: Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot
+      label: "1MB wrapped pr inline", text: Self.swiftSource(bytes: 1_000_000),
+      pointer: Self.pointerSpot
     ) { opened in
       opened.surface.setPresentation(
-        Self.pullRequestPresentation(columns: 2, wraps: wraps),
+        Self.pullRequestPresentation(columns: 2),
         rows:
           Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
       opened.surface.isEditable = false
@@ -64,14 +52,14 @@ extension FramePerfTests {
   }
 
   /// 並列の PR の diff を、右の面の上にポインタを置いたまま、左右それぞれに指を流してスクロールする。
-  func measurePullRequestSide(wraps: Bool) throws {
+  func measurePullRequestSide() throws {
     let text = Self.swiftSource(bytes: 1_000_000)
-    let left = try attach(text.replacingOccurrences(of: "Item", with: "Old"), wraps: wraps)
-    let right = try attach(text, wraps: wraps, pointer: Self.pointerSpot)
+    let left = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
+    let right = try attach(text, pointer: Self.pointerSpot)
     let rows = Self.pullRequestSideRows(lineCount: right.document.text.lineCount)
     for (opened, laid) in [(left, rows.left), (right, rows.right)] {
       opened.surface.setPresentation(
-        Self.pullRequestPresentation(columns: 1, wraps: wraps), rows: laid)
+        Self.pullRequestPresentation(columns: 1), rows: laid)
       opened.surface.isEditable = false
     }
     left.surface.shareScroll(with: right.surface)
@@ -109,15 +97,15 @@ extension FramePerfTests {
 
   /// 止まったインラインの PR の diff の上で、ポインタを 1 回 3pt ずつ（6 回に 1 回ほど行をまたぐ）、実機の刻み（約 5.7ms）で
   /// 上下に動かす。移動 1 回の main の仕事（行が変わった回・変わらない回）と、1 コマの CPU を関門にかける。
-  func measurePointerMoves(wraps: Bool) throws {
+  func measurePointerMoves() throws {
     let old = try open(
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     let opened = try attach(
-      Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot)
+      Self.swiftSource(bytes: 1_000_000), pointer: Self.pointerSpot)
     let surface = opened.surface
     surface.setPresentation(
-      Self.pullRequestPresentation(columns: 2, wraps: wraps),
+      Self.pullRequestPresentation(columns: 2),
       rows:
         Self.pullRequestInlineRows(lineCount: opened.document.text.lineCount, source: source))
     surface.isEditable = false
@@ -135,7 +123,7 @@ extension FramePerfTests {
     reset(surface)
     let moves = movePointer(surface, window, through: points)
     waitUntilIdle(surface)
-    let label = wraps ? "1MB wrapped pr pointer" : "1MB pr pointer"
+    let label = "1MB wrapped pr pointer"
     report(label, "moves", totals(surface))
     let changed = moves.filter(\.changed).map(\.cpu).sorted()
     let same = moves.filter { !$0.changed }.map(\.cpu).sorted()
@@ -201,11 +189,11 @@ extension FramePerfTests {
   }
 
   /// PR の diff の並びの中ほどのスレッドの返信の入力欄に打つ（`gateFieldStrokes` の関門）。
-  func measurePullRequestFieldTyping(wraps: Bool) throws {
+  func measurePullRequestFieldTyping() throws {
     let old = try open(
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
-    let opened = try attach(Self.swiftSource(bytes: 1_000_000), wraps: wraps)
+    let opened = try attach(Self.swiftSource(bytes: 1_000_000))
     let surface = opened.surface
     let field = ZoneTextField(id: "perf-reply", style: ThreadZone.fieldStyle())
     let thread = ThreadZone(comment: "打つ返信。", field: field)
@@ -216,13 +204,13 @@ extension FramePerfTests {
     rows.insertions.insert(
       RowInsertion(line: middle, content: .zone(thread)),
       at: rows.insertions.firstIndex { $0.line > middle } ?? rows.insertions.count)
-    surface.setPresentation(Self.pullRequestPresentation(columns: 2, wraps: wraps), rows: rows)
+    surface.setPresentation(Self.pullRequestPresentation(columns: 2), rows: rows)
     surface.isEditable = false
     surface.updateFocus(true)
     surface.focus(field)
     surface.reveal(
       NSRange(location: opened.document.text.lineStart(middle), length: 0), policy: .center)
-    gateFieldStrokes(surface, label: wraps ? "zone-field 1MB wrapped pr" : "zone-field 1MB pr")
+    gateFieldStrokes(surface, label: "zone-field 1MB wrapped pr")
     XCTAssertEqual(field.text.length, 120, "打鍵は入力欄に入る")
   }
 
@@ -239,14 +227,13 @@ extension FramePerfTests {
 
   /// diff の構成（→ `diffPresentation`）に、行の頭のコメントの印と、行の上書き（0 はスレッドのある行、1 は書いている範囲）を
   /// 足したもの。
-  static func pullRequestPresentation(columns: Int, wraps: Bool) -> SurfacePresentation {
+  static func pullRequestPresentation(columns: Int) -> SurfacePresentation {
     var presentation = diffPresentation(columns: columns)
     presentation.lineOverrides = [
       LineOverride(background: threadGround),
       LineOverride(background: draftGround, markColor: .systemPurple),
     ]
     presentation.leadingMark = pullRequestMark
-    presentation.wraps = wraps
     return presentation
   }
 

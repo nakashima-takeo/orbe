@@ -1,23 +1,28 @@
 import AppKit
 import OrbeEditorCore
 
-/// 行ごとの折り返し——表示の構成が折り返す構成で、本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計が上限以下
-/// なら、文書の行と差し込んだ行の全部の折り返しを main が同期で計算し、縦の並びに載せる。全部を計算し直すのは、取引の確定で
+/// 行ごとの折り返し——本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計（スクロールを共にする 2 面では、
+/// 2 面の和）が、面を作ったときの見え方の上限（`TextSurfaceStyle.wrapLimit`）以下なら、文書の行と差し込んだ行の全部の
+/// 折り返しを main が同期で計算し、縦の並びに載せる。スクロールを共にする 2 面は、折り返すかが揃う。全部を計算し直すのは、取引の確定で
 /// 本文の版・折り返しの幅・タブの刻みのどれかが、載せた折り返しと違うとき（文書と結んだ・本文を丸ごと置き換えた・大きさや
 /// 行番号の列の桁や表示の構成が変わった・字下げの作法が変わった）と、並びを置き直して、折り返しを引き継げなかったとき。
 /// 面自身の編集は、変わった文書の行だけを、その取引の中で計算し直す。差し込んだ行の折り返しは、出どころの行ごとに覚え
 /// （→ `SourceWraps`）、並びを置き直すたびには計算し直さない。
 extension MetalTextSurface {
-  /// 折り返す字の量の上限（UTF-8 のバイト数）。窓の幅を変えたときに全部の行を折り返し直す main の 1 回の仕事が、
-  /// 和文・ASCII の本文で 1 コマ（16ms）に収まる大きさ（書式文字が字の 3 つに 1 つを占める本文は、上限のすぐ下で 2 コマ
-  /// （33ms）まで）。字の数でなくバイト数で数えるのは、折り返しの字 1 つあたりの手間が和文の字で重く、バイト数の方が字の
-  /// 数より手間に近い物差しだから（手間は揃わない——同じバイト数で、和文の Markdown は ASCII の Swift の約 1.8 倍かかる）。
-  static let wrapLimit = 2_400_000
-
-  /// 本文 `text` の面を折り返すか——表示の構成が折り返す構成で、本文と、今の並びの差し込んだ行が指す出どころの行の UTF-8 の
-  /// バイト数の合計が上限以下。
+  /// 本文 `text` の面を折り返すか——本文と、今の並びの差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計に、
+  /// スクロールを共にする相手の面の同じ合計を足した量が、上限（相手が居れば、2 面の上限の小さい方）以下。
   func wraps(_ text: TextRope) -> Bool {
-    presentation.wraps && text.utf8Length + inserted.bytes <= Self.wrapLimit
+    let limit = min(style.wrapLimit, partner?.style.wrapLimit ?? .max)
+    return text.utf8Length + inserted.bytes + (partner?.wrapBytes ?? 0) <= limit
+  }
+
+  /// 折り返しているかが、今の字の量と食い違っている（スクロールを共にする相手の面の字の量が変わって、合計が上限を
+  /// またいだ）。
+  var wrappingIsStale: Bool {
+    guard let text = currentContent?.text else { return false }
+    let wrapped = rows.wrapping != nil
+    guard wraps(text) != wrapped else { return false }
+    return wrapped || wrapWidth(lineCount: text.lineCount) != nil
   }
 
   /// 折り返しの幅（本文の区画の幅から半角 1 字ぶんを引いた幅。区画が幅を持たなければ nil）。
@@ -66,7 +71,8 @@ extension MetalTextSurface {
       RowLayout.Wrapping(
         width: width, tabWidth: tabWidth, version: content.version,
         lines: LineWraps(lines: LineWrap.wrap(rows: 0..<text.lineCount, in: text, metrics)),
-        inserted: insertedWraps(rows.contents, width: width, tabWidth: tabWidth)))
+        inserted: LineWraps(
+          lines: insertedWraps(rows.insertedSources, width: width, tabWidth: tabWidth))))
     return before
   }
 
@@ -81,34 +87,52 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びを置き直した後（取引の中）、置き直す前の折り返しの状態 `previous` を引き継ぐ——差し込んだ行の列と出どころが
-  /// 変わらなければ（`keepsLines`）差し込んだ行の木もそのまま、変われば今の幅で差し込んだ行の木を組み直す。上限を超えたか、
-  /// 幅・タブの刻みが今の面のものと合わなくなっていれば（行番号の列の桁が変わった・同じ取引で表示の構成が替わった）、
-  /// 折り返しを外す（確定で全部を組み直す）。どの時点でも、並びは全部が折り返しているか、全部が折り返していないかの
-  /// どちらか。
-  func wrapInsertedLines(continuing previous: RowLayout.Wrapping?, keepsLines: Bool) {
-    guard let previous else { return }
-    guard let text = bodySite.sourceContent?.text, wraps(text),
-      wrapWidth(lineCount: text.lineCount) == previous.width, wrapTabWidth == previous.tabWidth
-    else {
-      if rows.wrapping != nil { rows.setWrapping(nil) }
-      return
+  /// 並びを置き直すとき（取引の中）に引き継ぐ折り返しの状態——置き直す前の状態 `previous` の差し込んだ行の木の、全部か、
+  /// 変わっていない先頭と末尾の行（`kept.lines`）を高さごと引き継ぎ、間だけを、置き直す差し込みの列 `insertions` の、
+  /// 間の行の今の幅の折り返しに置き換える。折り返す字の量が上限を超えたら nil（確定で全部を組み直す）。
+  func wrapping(
+    continuing previous: RowLayout.Wrapping?, placing insertions: [RowInsertion], kept: KeptInserted
+  ) -> RowLayout.Wrapping? {
+    guard var next = previous, let text = bodySite.sourceContent?.text, wraps(text) else {
+      return nil
     }
-    guard !keepsLines else { return }
-    var next = previous
-    next.inserted = insertedWraps(
-      rows.contents, width: previous.width, tabWidth: previous.tabWidth)
-    rows.setWrapping(next)
+    guard case .ends(let head, let tail) = kept.lines else { return next }
+    let replaced = head..<(next.inserted.lineCount - tail)
+    let end = kept.items - kept.itemsBefore + replaced.upperBound
+    guard head < end || !replaced.isEmpty else { return next }
+    var middle: [Int] = []
+    var before = 0
+    for insertion in insertions where before < end {
+      guard case .lines(let lines) = insertion.content else { continue }
+      let (from, to) = (max(head, before), min(end, before + lines.count))
+      if from < to {
+        for line in lines[(from - before)..<(to - before)] { middle.append(line.line ?? -1) }
+      }
+      before += lines.count
+    }
+    next.inserted.replace(
+      replaced, with: insertedWraps(middle, width: next.width, tabWidth: next.tabWidth))
+    return next
   }
 
-  /// 塊の中身の列 `contents` の差し込んだ行ごとの折り返し（上から。何も指さない行と、出どころの写しが無い行は 1 段）。
-  /// 並びを置いたときに引いた出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み
-  /// `tabWidth` で計算して覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
-  func insertedWraps(_ contents: [RowLayout.Content], width: Double, tabWidth: Double) -> LineWraps
-  {
+  /// 並びを置き直した後（取引の中）、幅・タブの刻みが今の面のものと合わなくなっていれば（行番号の列の桁が変わった・同じ
+  /// 取引で表示の構成が替わった）、折り返しを外す（確定で全部を組み直す）。どの時点でも、並びは全部が折り返しているか、
+  /// 全部が折り返していないかのどちらか。
+  func dropStaleWrapping() {
+    guard let wrapping = rows.wrapping, let text = bodySite.sourceContent?.text else { return }
+    if wrapWidth(lineCount: text.lineCount) != wrapping.width || wrapTabWidth != wrapping.tabWidth {
+      rows.setWrapping(nil)
+    }
+  }
+
+  /// 差し込んだ行ごとの折り返し——`sources` は、行が指す出どころの行（何も指さない行は −1。その行と、出どころの写しが
+  /// 無い行は 1 段）。並びを置いたときに引いた
+  /// 出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み `tabWidth` で計算して
+  /// 覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
+  func insertedWraps(_ sources: [Int], width: Double, tabWidth: Double) -> [WrappedLine?] {
     guard let content = inserted.content else {
       var plain = SourceWraps(source: nil, width: width, tabWidth: tabWidth, lineCount: 0)
-      return Self.insertedWraps(contents, memo: &plain) { _ in [] }
+      return Self.insertedWraps(sources, memo: &plain) { _ in [] }
     }
     var memo = inserted.wraps
     inserted.wraps = nil
@@ -117,28 +141,23 @@ extension MetalTextSurface {
         source: rowSource, width: width, tabWidth: tabWidth, lineCount: content.text.lineCount)
     }
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
-    let result = Self.insertedWraps(contents, memo: &memo!) {
+    let result = Self.insertedWraps(sources, memo: &memo!) {
       LineWrap.wrap(rows: $0, in: content.text, metrics)
     }
     inserted.wraps = memo
     return result
   }
 
-  /// `insertedWraps` の、行の数に比例する仕事（覚えを引く・覚えに無い、続く行をまとめて `wrap` で計算して覚える・木を
-  /// 組む）。行ごとの仕事を閉包に渡さない——main に隔離された閉包は、呼ぶたびに main で呼ばれたかを確かめる（動的な
-  /// 隔離の確かめ）ので、行の数だけ呼ぶと重い。
+  /// `insertedWraps` の、行の数に比例する仕事（差し込んだ行が指す出どころの行 `sources` の覚えを引く・覚えに無い、続く
+  /// 行をまとめて `wrap` で計算して覚える）。行ごとの仕事を閉包に渡さない——main に隔離された閉包は、呼ぶたびに main で
+  /// 呼ばれたかを確かめる（動的な隔離の確かめ）ので、行の数だけ呼ぶと重い。
   private nonisolated static func insertedWraps(
-    _ contents: [RowLayout.Content], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
-  ) -> LineWraps {
-    var rows: [Int] = []
-    for case .lines(let lines) in contents {
-      for line in lines {
-        if let row = line.line, row < memo.slots.count { rows.append(row) } else { rows.append(-1) }
-      }
-    }
+    _ sources: [Int], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
+  ) -> [WrappedLine?] {
+    let slots = memo.slots.count
     var start = -1
     var end = -1
-    for row in rows where row >= 0 && memo.claim(row) {
+    for row in sources where row >= 0 && row < slots && memo.claim(row) {
       if row == end {
         end += 1
         continue
@@ -148,9 +167,9 @@ extension MetalTextSurface {
     }
     if start >= 0 { memo.remember(start..<end, wrap(start..<end)) }
     var lines: [WrappedLine?] = []
-    lines.reserveCapacity(rows.count)
-    for row in rows { lines.append(row >= 0 ? memo.wrap(ofLine: row) : nil) }
-    return LineWraps(lines: lines)
+    lines.reserveCapacity(sources.count)
+    for row in sources { lines.append(row >= 0 && row < slots ? memo.wrap(ofLine: row) : nil) }
+    return lines
   }
 
   /// 差し込みの列 `insertions` の差し込んだ行が指す、写し `text` の行の UTF-8 のバイト数の合計（行の終わりの改行を含む）。

@@ -163,10 +163,12 @@ extension EditorPaneView {
   }
 
   override func layout() {
-    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。
-    fitDiffMode()
-    document?.surface.view.frame = bodyRect
-    if let diff { layoutDiff(diff) }
+    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方を
+    // 替える・面の枠を置く、は面への 1 つの取引にまとめる。
+    transactSurfaces {
+      fitDiffMode()
+      placeBodySurfaces()
+    }
     super.layout()
     let sideWidth = self.sideWidth
     let bar = Theme.Layout.editorBar
@@ -212,13 +214,29 @@ extension EditorPaneView {
     }
   }
 
-  /// 面を本体に載せる。境の当たり（hairline を跨ぐ 4pt）の右 1pt は本体と重なり、見出しの影は面の上端に掛かるので、テキスト
-  /// 面はどちらよりも下。
+  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ 4pt）の右 1pt は本体と重なり、見出しの
+  /// 影は面の上端に掛かるので、テキスト面はどちらよりも下。
   func install(_ surface: any TextSurface) {
     surface.host = self
     let view = surface.view
     view.autoresizingMask = []
-    view.frame = belowHeaderRect
     belowBar.addSubview(view, positioned: .below, relativeTo: headerHost)
+  }
+
+  /// 本体の面の枠を置く 1 か所——文書の面は本体の矩形、diff の面は見出しの下（→ `layoutDiff`）。面を本体に載せる所と
+  /// 配置が、どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
+  func placeBodySurfaces() {
+    document?.surface.view.frame = bodyRect
+    if let diff { layoutDiff(diff) }
+  }
+
+  /// 本体の面への操作を、1 つの取引にまとめる（→ `EditorSurfaces.transact`）。
+  func transactSurfaces(_ body: () -> Void, then: (() -> Void)? = nil) {
+    guard let surfaces = group?.editor.surfaces else {
+      body()
+      then?()
+      return
+    }
+    surfaces.transact(body, then: then)
   }
 }

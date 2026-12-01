@@ -5,11 +5,12 @@ import OrbeEditorCore
 /// 折り返す面の折り返しの状態（→ `Wrapping`）。行 ↔ y の式はここにだけあり、描画・スクロールの範囲・面のスクロール
 /// 操作・当たり・IME の矩形・ドラッグ・俯瞰がどれもこれを呼ぶ。
 ///
-/// 文書の行と差し込んだ行は 1 つ以上の段からなり（折り返さない行と、何も指さない差し込んだ行は 1 段）、段の高さは行高。
-/// 文書の行 `r` の上端は `（r より上の段の数）× 行高 + （r より上の塊の高さの合計）`。差し込んだ行の列の塊の高さは、
-/// その行の段の合計 × 行高。塊は境の昇順に並び、高さの累積を持つので、行 ↔ y は塊の数の対数（と折り返しの木の深さ）で
-/// 引ける。差し込みも折り返しも無ければどの式も `行 × 行高` と同じ浮動小数の計算になり、折り返さない面の差し込んだ行の
-/// 列の塊は `行の数 × 行高`（折り返さない面の位置と画素は変わらない）。
+/// 文書の行と差し込んだ行（項目）は 1 つ以上の段からなり（折り返さない行と、何も指さない差し込んだ行は 1 段）、段の高さは
+/// 行高。項目の高さは、行高を 1 として、段の数以上の整数（→ `LineWraps`）。縦の位置は高さで、字は段で引く——
+/// 文書の行 `r` の上端は `（r より上の行の高さの合計）× 行高 + （r より上の塊の高さの合計）`。差し込んだ行の列の塊の
+/// 高さは、その行の高さの合計 × 行高。塊は境の昇順に並び、高さの累積を持つので、行 ↔ y は塊の数の対数（と折り返しの木の
+/// 深さ）で引ける。差し込みも折り返しも無ければどの式も `行 × 行高` と同じ浮動小数の計算になり、折り返さない面の
+/// 差し込んだ行の列の塊は `行の数 × 行高`（折り返さない面の位置と画素は変わらない）。
 ///
 /// 文書の行の区間の見え方（行の型と、2 列の面の左の列の「もう一方の番号」）も並びと一緒に持ち、差し込みの境と同じ規則で
 /// 面自身の編集に追従させる。
@@ -28,7 +29,8 @@ struct RowLayout: Sendable {
     case gap(ObjectIdentifier)
   }
 
-  /// 縦の位置にあるもの——文書の行（とその中の段）か、塊。
+  /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
+  /// ときは `clampedTextSegment` で止める）か、塊。
   enum Item: Equatable {
     case line(Int, segment: Int)
     case block(Int)
@@ -69,7 +71,7 @@ struct RowLayout: Sendable {
   static let slack = 1e-9
 
   /// 塊 1 つ——境（文書の行 `line` の前）・中身・高さ（pt。絵の差し込みと空きの高さ。差し込んだ行の列の高さは、並びが
-  /// 段の合計から出すので渡さない）。
+  /// 行の高さの合計から出すので渡さない）。
   struct Block {
     var line: Int
     var content: Content
@@ -124,94 +126,46 @@ struct RowLayout: Sendable {
   /// 境が `line` 以下の塊の数（文書の行 `line` より上にある塊の数）。
   func blocks(above line: Int) -> Int { Self.count(boundaries, atOrBelow: line) }
 
-  /// 文書の行 `line` より上の段の数（折り返しが無ければ行の数）。
-  func segments(before line: Int) -> Int { wrapping?.lines.segments(before: line) ?? line }
+  /// 文書の行 `line` より上の行の高さの合計（行高を 1 とする。折り返しが無ければ行の数）。
+  func height(before line: Int) -> Int { wrapping?.lines.height(before: line) ?? line }
+
+  /// 文書の行 `line` の高さ（行高を 1 とする。段の数以上）。
+  func height(ofLine line: Int) -> Int { wrapping?.lines.height(ofLine: line) ?? 1 }
 
   /// 文書の行 `line` の段の数。
-  func segments(ofLine line: Int) -> Int { wrapping?.lines.wrap(ofLine: line)?.segments ?? 1 }
+  func segments(ofLine line: Int) -> Int { wrapping?.lines.segments(ofLine: line) ?? 1 }
+
+  /// 文書の行 `line` の上端から `segment` 段下の所の字を引く段（行の段の数で止める）。
+  func clampedTextSegment(_ segment: Int, line: Int) -> Int {
+    min(max(0, segment), segments(ofLine: line) - 1)
+  }
 
   /// 文書の行 `line` の折り返し（1 段の行なら nil）。
   func wrap(ofLine line: Int) -> WrappedLine? { wrapping?.lines.wrap(ofLine: line) }
 
   /// 文書の行 `line` の上端。
   func y(ofLine line: Int, scale: Double = 1) -> Double {
-    Double(segments(before: line)) * (lineHeight * scale) + prefix[blocks(above: line)] * scale
+    Double(height(before: line)) * (lineHeight * scale) + prefix[blocks(above: line)] * scale
   }
 
-  /// 文書の行 `line` の段 `segment` の上端。
+  /// 文書の行 `line` の上端から `segment` 段下の所の上端。
   func y(ofSegment segment: Int, line: Int, scale: Double = 1) -> Double {
     y(ofLine: line, scale: scale) + Double(segment) * (lineHeight * scale)
   }
 
   /// 塊 `index` の上端。
   func top(ofBlock index: Int, scale: Double = 1) -> Double {
-    Double(segments(before: boundaries[index])) * (lineHeight * scale) + prefix[index] * scale
+    Double(height(before: boundaries[index])) * (lineHeight * scale) + prefix[index] * scale
   }
 
   /// 文書の行 `line` の上端（表示の単位——行高を 1 とする縦の位置）。
   func unit(ofLine line: Int) -> Double {
-    Double(segments(before: line)) + prefix[blocks(above: line)] / lineHeight
+    Double(height(before: line)) + prefix[blocks(above: line)] / lineHeight
   }
 
   /// 塊 `index` の上端（表示の単位）。
   func unit(ofBlock index: Int) -> Double {
-    Double(segments(before: boundaries[index])) + prefix[index] / lineHeight
-  }
-
-  /// y にある項目。文書の行は範囲に収めない——先頭より上は負の行、最後の項目より下は行数以上の行（どちらも段 0）。項目と
-  /// 段の上端のわずかに上は、その項目・段とみなす——上端に置いた y が、行と y の間の丸め（表示の単位との行き来・端数の
-  /// 高さの累積）で上の項目に化けない。y から項目・行・位置を引く道はどれもここを通る。
-  func item(atY y: Double, scale: Double = 1) -> Item {
-    let y = y + lineHeight * scale * Self.slack
-    var low = 0
-    var high = boundaries.count
-    while low < high {
-      let mid = (low + high) / 2
-      if top(ofBlock: mid, scale: scale) <= y { low = mid + 1 } else { high = mid }
-    }
-    if low > 0, y < top(ofBlock: low - 1, scale: scale) + heights[low - 1] * scale {
-      return .block(low - 1)
-    }
-    let segment = Int(((y - prefix[low] * scale) / (lineHeight * scale)).rounded(.down))
-    guard let wraps = wrapping?.lines else { return .line(segment, segment: 0) }
-    let found = wraps.line(atSegment: segment)
-    return .line(found.line, segment: found.segment)
-  }
-
-  /// y にある文書の行。塊の上なら次の文書の行（最終行の後の塊なら行数）。範囲に収めない。
-  func line(atY y: Double, scale: Double = 1) -> Int {
-    switch item(atY: y, scale: scale) {
-    case .line(let line, _): line
-    case .block(let index): boundaries[index]
-    }
-  }
-
-  /// y の範囲 `from...to` に掛かる文書の行（行数 `lineCount` の文書。無ければ nil）。
-  func lines(from: Double, to: Double, lineCount: Int, scale: Double = 1) -> ClosedRange<Int>? {
-    let first = max(0, line(atY: from, scale: scale))
-    let last: Int
-    switch item(atY: to, scale: scale) {
-    case .line(let line, _): last = min(lineCount - 1, line)
-    case .block(let index): last = min(lineCount - 1, boundaries[index] - 1)
-    }
-    return first <= last ? first...last : nil
-  }
-
-  /// y の範囲 `from..<to` に掛かる塊の番号。
-  func blocks(from: Double, to: Double, scale: Double = 1) -> Range<Int> {
-    var low = 0
-    var high = boundaries.count
-    while low < high {
-      let mid = (low + high) / 2
-      if top(ofBlock: mid, scale: scale) + heights[mid] * scale <= from {
-        low = mid + 1
-      } else {
-        high = mid
-      }
-    }
-    var end = low
-    while end < boundaries.count, top(ofBlock: end, scale: scale) < to { end += 1 }
-    return low..<end
+    Double(height(before: boundaries[index])) + prefix[index] / lineHeight
   }
 
   // MARK: - 面自身の編集
@@ -312,29 +266,82 @@ extension RowLayout {
   mutating func setHeights(_ changed: [Int: Double]) {
     guard !changed.isEmpty else { return }
     for (index, height) in changed {
-      if case .lines = contents[index] { preconditionFailure("差し込んだ行の列の高さは段の合計で決まる") }
+      if case .lines = contents[index] { preconditionFailure("差し込んだ行の列の高さは行の高さの合計で決まる") }
       heights[index] = height
     }
     settlePrefix()
     version += 1
   }
 
-  /// 差し込んだ行の列の塊の高さを、段の合計 × 行高（折り返さなければ行の数 × 行高）にし、高さの累積を出し直す。
+  /// 項目の字の無い段の数（項目の高さのうち、段の数を超える分）を書く——文書の行 `lines` と、差し込んだ行 `inserted`
+  /// （塊をまたいで上から数えた番号）の区間を、それぞれの続きの列（上から。行の数の合計は区間の長さ）に置き換える。前と
+  /// 違う項目が在れば版を進め、差し込んだ行が変わっていれば、その塊の高さを出し直して、そこから下の高さの累積を直す。
+  mutating func setBlankSegments(
+    lines: Range<Int>, _ lineRuns: [BlankRun], inserted: Range<Int>, _ insertedRuns: [BlankRun]
+  ) {
+    let changedLines = wrapping?.lines.setBlankSegments(lines, lineRuns) ?? false
+    let changedInserted = wrapping?.inserted.setBlankSegments(inserted, insertedRuns) ?? false
+    guard changedLines || changedInserted else { return }
+    version += 1
+    guard changedInserted else { return }
+    // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
+    let start = Self.count(insertedStarts, atOrBelow: inserted.lowerBound) - 1
+    let end = Self.count(insertedStarts, atOrBelow: inserted.upperBound - 1)
+    settleLineHeights(ofBlocks: start..<end)
+    for index in start..<heights.count { prefix[index + 1] = prefix[index] + heights[index] }
+  }
+
+  /// どの項目の高さも、段の数に戻す。
+  mutating func resetItemHeights() {
+    guard wrapping != nil else { return }
+    wrapping?.lines.resetHeights()
+    wrapping?.inserted.resetHeights()
+    settleHeights()
+    version += 1
+  }
+
+  /// 差し込んだ行の列の塊の高さを、行の高さの合計 × 行高（折り返さなければ行の数 × 行高）にし、高さの累積を出し直す。
   private mutating func settleHeights() {
-    var segmentsBefore = 0
-    for index in contents.indices {
-      guard case .lines(let lines) = contents[index] else { continue }
-      guard let inserted = wrapping?.inserted else {
-        heights[index] = Double(lines.count) * lineHeight
-        continue
-      }
-      // 塊の頭の段の数は前の塊の終わりの段の数と同じなので、木は塊ごとに 1 度だけ引く。
-      let end = inserted.segments(before: insertedStarts[index] + lines.count)
-      heights[index] = Double(end - segmentsBefore) * lineHeight
-      segmentsBefore = end
-    }
+    settleLineHeights(ofBlocks: 0..<contents.count)
     settlePrefix()
   }
+
+  /// 塊 `blocks` のうち、差し込んだ行の列の塊の高さを出し直す。折り返していれば、差し込んだ行の木を、最初の塊の先頭から
+  /// 順に 1 度走査する——ただし、行の数が `readLimit` を超える塊は、塊の末尾より上の行の高さの合計と、先頭より上の行の高さの
+  /// 合計の差（木を 2 回引く）で出し、読む口（`LineWraps.Cursor`）を塊の末尾に置き直す（詰め物の行だけの塊のように、行ごとに字の
+  /// 無い段の数が違う長い塊を、行ごとに走査しない）。
+  private mutating func settleLineHeights(ofBlocks blocks: Range<Int>) {
+    guard let first = blocks.first else { return }
+    guard let inserted = wrapping?.inserted else {
+      for index in blocks {
+        if case .lines(let lines) = contents[index] {
+          heights[index] = Double(lines.count) * lineHeight
+        }
+      }
+      return
+    }
+    var cursor = LineWraps.Cursor(inserted, from: insertedStarts[first])
+    for index in blocks {
+      guard case .lines(let lines) = contents[index] else { continue }
+      if lines.count > Self.readLimit {
+        heights[index] = Double(height(inBlock: index, lines: lines.count)) * lineHeight
+        cursor = LineWraps.Cursor(inserted, from: insertedStarts[index] + lines.count)
+        continue
+      }
+      var (left, sum) = (lines.count, 0)
+      while left > 0, cursor.count > 0 {
+        let taken = min(left, cursor.count)
+        sum += taken * cursor.height
+        cursor.advance(taken)
+        left -= taken
+      }
+      heights[index] = Double(sum) * lineHeight
+    }
+  }
+
+  /// 塊の高さを、行を先頭から走査して出す行の数の上限——走査の 1 歩（約 170 命令）と、高さの合計を木から 2 回引き、
+  /// 読む口を置き直す手間（約 5,000 命令）の比から決めた値。
+  static let readLimit = 32
 
   private mutating func settlePrefix() {
     prefix = [0]

@@ -6,7 +6,8 @@ import simd
 /// 面の取引——入力の出来事 1 つ（打鍵・マウスの出来事・IME の呼び出しの一連）で起きたことを、取引の終わりに 1 回だけ確定し、
 /// 出す前の状態（→ `Pending`）に積む。出来事の中で呼ばれたコマンドは同じ取引に入り、外側の取引が 1 回だけ確定する（編集の
 /// 状態と文書はその場で変わる——出来事の中で続く呼び出しは、それを読み返せる）。箱へ書いて描画スレッドを起こすのは確定の
-/// その場ではなく、出す 1 か所（→ `flush`）。
+/// その場ではなく、出す 1 か所（→ `flush`）。確定は、スクロールを共にする相手の面の取引と、載せる側がまとめた操作の中の
+/// ほかの面の取引と、まとめて行う（→ `SurfaceTransactions`）。
 ///
 /// 取引は面のもの（材料への書き込み・置く位置・打鍵の時刻・焦点と主）で、場の差分（取引の前の状態・写し・変わった行）は
 /// 場ごとに持つ（→ `SiteChange`）。入力欄の打鍵も面の 1 つの取引で、入力欄の知らせの中で載せる側が絵の差し込みを
@@ -34,8 +35,15 @@ struct Transaction {
   var anchor: RowLayout?
   /// 取引の中で触れた入力欄の場（本文の場はいつも確定する）。
   var touched: [EditingSite] = []
-  /// 取引の前の縦の並びの版。
-  let rowsVersion: Int
+  /// 一番外側の `transact` が終わり、確定を待っている（→ `SurfaceTransactions`）。
+  var held = false
+  /// 取引の中で、対を揃え直す項目（スクロールを共にしている間だけ数える）。
+  var unpaired = Unpaired()
+  /// この取引で、スクロールを共にする相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
+  var leftPartner = false
+  /// この取引で、後から結んだ面としてスクロールを共にし始めた——引き継いだ位置で描いたことのない並びなので、見えている
+  /// 先頭の所を保たない（保つと、その差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く）。
+  var adoptsPosition = false
   /// 取引の前の焦点と主。
   let focused: Bool
   let primary: Primary
@@ -46,26 +54,23 @@ extension MetalTextSurface {
   var currentContent: SurfaceContent? { bodySite.currentContent }
 
   /// 取引の中で `body` を行う。取引の中から呼ばれれば同じ取引に入り（位置・打鍵の時刻は後から頼んだものが勝つ）、そうで
-  /// なければ取引を開き、終わりに絵の差し込みを今の幅に合わせ（→ `settleZones`）、1 回だけ確定して出す前の状態に積む。
-  /// `body` の間に文書から届く知らせ（行の印・役割の変化）と材料への書き込みは控えるだけにする。打鍵の中の IME の呼び
-  /// 出しは打鍵の取引に入り、描くのは打鍵の後の 1 状態だけ。場の見せ方・測り直しは場の取引（`EditingSite.transact`）で
-  /// 頼む。
+  /// なければ取引を開き、終わりに 1 回だけ確定して出す前の状態に積む（確定は `SurfaceTransactions` が、まとめる相手の
+  /// 面と一緒に行う——まとめる相手が居なければ、ここで確定する）。`body` の間に文書から届く知らせ（行の印・役割の変化）と
+  /// 材料への書き込みは控えるだけにする。打鍵の中の IME の呼び出しは打鍵の取引に入り、描くのは打鍵の後の 1 状態だけ。
+  /// 場の見せ方・測り直しは場の取引（`EditingSite.transact`）で頼む。
   func transact(
     scrollTo: SIMD2<Double>? = nil, keystroke: Double? = nil, _ body: () -> Void = {}
   ) {
     let opens = transaction == nil
     if opens {
-      transaction = Transaction(rowsVersion: rows.version, focused: focused, primary: primary)
-      bodySite.change = SiteChange(bodySite.editor)
+      openTransaction()
+      SurfaceTransactions.began()
     }
     if let scrollTo { transaction?.scrollTo = scrollTo }
     if let keystroke { transaction?.keystroke = keystroke }
     body()
     guard opens else { return }
-    settleZones()
-    guard let finished = transaction else { return }
-    transaction = nil
-    commit(finished)
+    SurfaceTransactions.finished(self)
   }
 
   /// 描く材料の欄を書く（取引の終わりの書き込みにまとめる）。
@@ -76,13 +81,35 @@ extension MetalTextSurface {
   /// 本文の場は主で、面に焦点がある。
   var bodyFocused: Bool { focused && primary == .body }
 
-  /// 取引を確定する——縦の並びの差し込みの高さ（見えている先頭の行を保つずらし）・範囲・見せ方の縦の位置・材料の
-  /// 書き込み（写し・行の印・変わった行・縦の並び・カーソル・入力欄・打鍵の時刻・横の「見えるところまで」）を出す前の
-  /// 状態に積み、選択と見えている範囲を知らせる。箱へは出す 1 か所（`flush`）が位置を先・材料を後の順で 1 回で書く。
-  private func commit(_ finished: Transaction) {
-    guard let change = bodySite.change else { return }
+  /// 取引を開く（取引の前の状態を控える）。
+  func openTransaction() {
+    transaction = Transaction(focused: focused, primary: primary)
+    bodySite.change = SiteChange(bodySite.editor)
+  }
+
+  /// 取引を、確定せずに捨てる（閉じた面）。
+  func discardTransaction() {
+    transaction = nil
+    bodySite.change = nil
+  }
+
+  /// 確定を待っている取引を閉じて返す（無ければ nil）。場の差分は `settle` まで残す。
+  func closeTransaction() -> Transaction? {
+    guard let finished = transaction else { return nil }
+    transaction = nil
+    return finished
+  }
+
+  /// 閉じた取引を確定する——縦の並びの差し込みの高さか折り返し（`rewrapped` は、折り返しを置き直したときの、置き直す前の
+  /// 並び）が変わっていれば、見えている先頭の行を保つずらし・範囲・見せ方の縦の位置・材料の書き込み（写し・行の印・
+  /// 変わった行・縦の並び・カーソル・入力欄・打鍵の時刻・横の「見えるところまで」）を出す前の状態に積む。箱へは出す
+  /// 1 か所（`flush`）が位置を先・材料を後の順で 1 回で書く。面の外は呼ばず、載せる側と入力の仕組みへ知らせること
+  /// （→ `announce`）を返す。
+  func settle(
+    _ finished: Transaction, rewrapped: RowLayout?, partner: PartnerRows?
+  ) -> Announcement? {
+    guard let change = bodySite.change else { return nil }
     // 見せる区間は、置き直した後の縦の並びの段で求める。
-    let rewrapped = settleWraps(change.content ?? currentContent)
     let span =
       finished.reveal == .none
       ? nil
@@ -97,7 +124,7 @@ extension MetalTextSurface {
     let text = change.content?.text ?? currentContent?.text
     if change.remeasure, let content = change.content { pending.remeasure = content.version }
     let lineCount = text?.lineCount ?? 1
-    settleRows(finished, lineCount: lineCount, rewrapped: rewrapped)
+    settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
     pending.limits = limits(lineCount: lineCount)
     if let p = position(after: finished, span: span) {
       pending.position = p
@@ -111,7 +138,7 @@ extension MetalTextSurface {
     pending.writes.append(bodyWrite(change, finished, restarts: restarts))
     commitFields(finished, refocused: refocused)
     flushLater()
-    announce(
+    return Announcement(
       selectionChanged: cursors.selections != change.cursors.selections
         || editor.state.continuation != change.continuation,
       composing: composing || primarySite?.editor.isComposing == true)
@@ -208,23 +235,29 @@ extension MetalTextSurface {
     return palette
   }
 
-  /// 取引の中で変わった縦の並びを確定する——差し込みの高さか、行ごとの折り返し（`rewrapped` は、折り返しを置き直したときの、置き直す前の並び）が
-  /// 変わっていれば（位置を頼んだ取引でなければ）見えている先頭の所を同じ位置に保ち、変わった並びを材料への書き込みに積む。
-  private func settleRows(_ finished: Transaction, lineCount: Int, rewrapped: RowLayout?) {
-    if let before = finished.anchor ?? rewrapped, finished.scrollTo == nil {
+  /// 取引の中で変わった縦の並びを確定する——差し込みの高さか、行ごとの折り返し（`rewrapped` は、折り返しを置き直したときの、
+  /// 置き直す前の並び）が変わっていれば（位置を頼んだ取引と、後から結んで位置を引き継いだ取引でなければ）見えている先頭の
+  /// 所を同じ位置に保ち、変わった並びを材料への書き込みに積む。
+  private func settleRows(
+    _ finished: Transaction, lineCount: Int, rewrapped: RowLayout?, partner: PartnerRows?
+  ) {
+    if let before = finished.anchor ?? rewrapped, finished.scrollTo == nil,
+      !finished.adoptsPosition
+    {
       pending.anchored = true
-      keepFirstVisibleLine(from: before, lineCount: lineCount)
+      keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
     }
-    guard rows.version != finished.rowsVersion else { return }
+    guard rows.version != writtenRows else { return }
+    writtenRows = rows.version
     let rows = rows
     pending.writes.append { $0.rows = rows }
   }
 
   /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲・変換中なら文字の座標。
-  private func announce(selectionChanged: Bool, composing: Bool) {
-    if selectionChanged { delegate?.surfaceDidChangeSelection(self) }
+  func announce(_ announcement: Announcement) {
+    if announcement.selectionChanged { delegate?.surfaceDidChangeSelection(self) }
     refreshViewport()
-    if composing { inputMethodCoordinatesDidChange() }
+    if announcement.composing { inputMethodCoordinatesDidChange() }
   }
 
   /// 変換の文字の座標が変わった（候補窓を追従させる）。変換中と変換の終わりだけ知らせる。選択の変化の知らせ
@@ -233,6 +266,18 @@ extension MetalTextSurface {
   func inputMethodCoordinatesDidChange() {
     primarySite?.inputMethodCoordinatesDidChange()
   }
+}
+
+/// スクロールを共にする相手の面の、取引の前と今の縦の並び（見えていた先頭の段の字が、相手の面の項目に在るときに引く）。
+struct PartnerRows {
+  let before: RowLayout
+  let now: RowLayout
+}
+
+/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か。
+struct Announcement {
+  var selectionChanged: Bool
+  var composing: Bool
 }
 
 /// 絵の差し込み `zone` の中の縦の範囲（絵の座標、pt）。

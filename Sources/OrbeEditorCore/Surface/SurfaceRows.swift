@@ -90,7 +90,8 @@ public struct RowInsertion: Equatable {
     case zone(SurfaceZone)
     /// スクロールを共にする相手の面（→ `TextSurface.shareScroll`）に置いた絵の差し込みと同じ高さの空き（並列の diff の、
     /// スレッドの反対側）。高さは面が相手の絵の高さから解き、相手の絵の高さが変わった取引の中で揃える。相手が無い間と、
-    /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、何も描かず、選べず、当たらない。
+    /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、表示の構成が当てる行の型の地
+    /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。
     case gap(SurfaceZone)
 
     public static func == (lhs: Content, rhs: Content) -> Bool {

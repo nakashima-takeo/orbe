@@ -4,6 +4,12 @@ import OrbeEditorCore
 /// diff の本体——インラインなら新しい側の面 1 枚、並列なら左右 2 面と境の線（1px）、表示できないなら理由の一文（空状態と
 /// 同じ器）。見え方の付け外しは diff の `present` / `dismiss`。見せ方は本体の幅で決まる。
 extension EditorPaneView {
+  /// 本体が diff なら、その diff。
+  var diff: EditorDiff? {
+    if case .diff(let diff) = body { return diff }
+    return nil
+  }
+
   /// 本体の今の幅での見せ方。
   var fittingDiffMode: EditorDiff.Mode { EditorDiff.Mode(bodyWidth: bodyRect.width) }
 
@@ -13,6 +19,7 @@ extension EditorPaneView {
     diff.onPresentationChange = { [weak self, weak diff] in
       guard let self, let diff, self.diff === diff else { return }
       installDiffSurfaces(diff)
+      placeBodySurfaces()
       refreshNotice()
       refreshHeader()
       needsLayout = true
@@ -26,18 +33,26 @@ extension EditorPaneView {
   }
 
   /// 見せている diff の見せ方を本体の幅に合わせる（配置の最初に呼ぶ）。面が見えていない間は見せ直さず、見えたときの配置で
-  /// 合わせる。見せ直したら、主の入力欄が居る面を焦点の行き先にし（並列でなくなれば右へ戻す）、面の view を入れ替える——
-  /// 焦点が本体にあれば、入れ替えがその行き先へ移す。
+  /// 合わせる。見せ直して面の view を入れ替え、面が確定した後（コメントの層が、入力欄を置いた面へ写した後）に、主の
+  /// 入力欄が居る面を焦点の行き先にし（並列でなくなれば右へ戻す）、焦点が本体にあったなら、その行き先へ移す。
   func fitDiffMode() {
     let mode = fittingDiffMode
     guard let diff, isFaceVisible, let presented = diff.presented, presented != mode else { return }
-    diff.present(mode)
-    let fieldOnLeft = diff.primaryFieldSurface.map { $0 === diff.oldSurface } == true
-    diffFocusesLeft = mode == .side && fieldOnLeft
-    installDiffSurfaces(diff)
+    let hadFocus = focusIsInBody
+    transactSurfaces {
+      diff.present(mode)
+      installDiffSurfaces(diff, restoringFocus: false)
+    } then: { [weak self, weak diff] in
+      guard let self, let diff, self.diff === diff else { return }
+      let fieldOnLeft = diff.comments?.primaryFieldSurface.map { $0 === diff.oldSurface } == true
+      diffFocusesLeft = mode == .side && fieldOnLeft
+      if hadFocus, window?.firstResponder !== focusTarget {
+        window?.makeFirstResponder(focusTarget)
+      }
+    }
   }
 
-  /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面はコードの見え方に戻る）。
+  /// diff を本体から外す——面を外し、知らせを解き、見せるのをやめる（文書の面の見え方は、次に見せる側が載せる）。
   func hideDiff(_ diff: EditorDiff) {
     diff.onPresentationChange = nil
     diff.onConfirm = nil
@@ -58,8 +73,8 @@ extension EditorPaneView {
 
   /// diff の面を本体に置き直す（並列の古い側の面ができた・中身が見せられるようになった・表示できなくなった）。本体に
   /// 置いている面の view を覚えておき、今見せる面に無いものを外す——表示できなくなった diff は面を出さないので、理由の
-  /// 一文を面が覆わない。
-  func installDiffSurfaces(_ diff: EditorDiff) {
+  /// 一文を面が覆わない。焦点が本体にあったなら、`restoringFocus` のとき、今の行き先へ移す。
+  func installDiffSurfaces(_ diff: EditorDiff, restoringFocus: Bool = true) {
     observeDiff(diff, true)
     bindEditedDocument()
     let surfaces = diffSurfaces(diff)
@@ -78,7 +93,7 @@ extension EditorPaneView {
       diffDivider.removeFromSuperview()
     }
     paintDiffDivider()
-    if hadFocus, window?.firstResponder !== focusTarget {
+    if restoringFocus, hadFocus, window?.firstResponder !== focusTarget {
       window?.makeFirstResponder(focusTarget)
     }
   }
@@ -91,7 +106,8 @@ extension EditorPaneView {
     }
   }
 
-  /// diff の面の矩形——見出しの下（並列なら左右に 1px の境を挟んで等分）。
+  /// diff の面の矩形——見出しの下（並列なら、1px の境を挟んで左右に同じ幅。同じ幅にして余る 1pt は右端に残す——幅が
+  /// 違うと、同じ中身の行が左右で違う位置で折れる）。
   func layoutDiff(_ diff: EditorDiff) {
     let rect = belowHeaderRect
     let surfaces = diffSurfaces(diff)
@@ -100,12 +116,11 @@ extension EditorPaneView {
       return
     }
     let line = Theme.Stroke.hairline
-    let left = ((rect.width - line) / 2).rounded(.down)
-    surfaces[0].view.frame = NSRect(x: rect.minX, y: rect.minY, width: left, height: rect.height)
-    diffDivider.frame = NSRect(x: rect.minX + left, y: rect.minY, width: line, height: rect.height)
+    let side = ((rect.width - line) / 2).rounded(.down)
+    surfaces[0].view.frame = NSRect(x: rect.minX, y: rect.minY, width: side, height: rect.height)
+    diffDivider.frame = NSRect(x: rect.minX + side, y: rect.minY, width: line, height: rect.height)
     surfaces[1].view.frame = NSRect(
-      x: rect.minX + left + line, y: rect.minY, width: rect.width - left - line,
-      height: rect.height)
+      x: rect.minX + side + line, y: rect.minY, width: side, height: rect.height)
   }
 
   /// diff の面の焦点の知らせを結ぶ（新しい側の文書の知らせは、本体で編集する文書として `bindEditedDocument` が結ぶ）。

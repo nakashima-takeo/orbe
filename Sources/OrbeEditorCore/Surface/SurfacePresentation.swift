@@ -31,16 +31,17 @@ public struct SurfacePresentation: Equatable {
   public var lineOverrides: [LineOverride]
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
-  /// 文書の行と差し込んだ行を本文の区画の幅で折り返すか。折り返す面は横の範囲を持たない。字の量がとても多い面は、折り返す
-  /// 構成でも折り返さない（→ `TextSurface.setPresentation`）。
-  public var wraps: Bool
+  /// 面が、スクロールを共にする相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
+  /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字の無い段）と、相手と同じ高さの空き
+  /// （`RowInsertion.Content.gap`）。塗るのは型の地だけ。
+  public var gapStyle: Int?
 
   public init(
     showsMinimap: Bool = true, numberColumns: Int = 1, numbersOwnLines: Bool = true,
     numberWidth: CGFloat? = nil,
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
-    leadingMark: LeadingMark? = nil, wraps: Bool = false
+    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -53,27 +54,36 @@ public struct SurfacePresentation: Equatable {
     self.lineStyles = lineStyles
     self.lineOverrides = lineOverrides
     self.leadingMark = leadingMark
-    self.wraps = wraps
+    self.gapStyle = gapStyle
   }
 
-  /// コードの面の構成（折り返す）。
-  public static var code: SurfacePresentation { SurfacePresentation(wraps: true) }
+  /// コードの面の構成。
+  public static var code: SurfacePresentation { SurfacePresentation() }
 }
 
 /// 行の型——行の見え方。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。面は型の意味（追加・削除・
 /// 詰め物）を知らない。字は型に依らず構文の色で描く。
 public struct LineStyle: Equatable {
   /// 行の地（行番号の列の左端から面の右端——縦スクロールバーの列の下——まで）。
-  public var background: NSColor?
+  public var background: LineBackground?
   /// 記号の列に描く字と、その色（色が無ければ行番号の色）。
   public var sign: String?
   public var signColor: NSColor?
 
-  public init(background: NSColor? = nil, sign: String? = nil, signColor: NSColor? = nil) {
+  public init(background: LineBackground? = nil, sign: String? = nil, signColor: NSColor? = nil) {
     self.background = background
     self.sign = sign
     self.signColor = signColor
   }
+}
+
+/// 行の地——単色か、斜線の模様かの、どちらか 1 つ（地の色の上に斜線を重ねる地は無い）。
+public enum LineBackground: Equatable {
+  case color(NSColor)
+  /// 右上がりの斜線（45 度）。地は塗らない。`width` は線の太さ、`spacing` は線から次の線までの間隔で、どちらも線に直角の
+  /// 向きに測る（pt）。模様は、縦は本文の縦の位置に、横は面の左端に付く——スクロールすると本文と一緒に動き、上下に続く
+  /// 行で線がつながる。
+  case hatch(color: NSColor, width: CGFloat, spacing: CGFloat)
 }
 
 /// 行の上書き——行の型（地と記号）とは別に、行の地と頭の線の色だけを替える（記号は行の型のまま）。色は名前つき

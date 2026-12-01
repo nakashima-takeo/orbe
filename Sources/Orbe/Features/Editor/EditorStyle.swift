@@ -7,10 +7,19 @@ enum EditorStyle {
   /// 印のバーと三角の不透明度（diff 色の 0.85）。
   private static let markAlpha: CGFloat = 0.85
 
+  /// 折り返す字の量の上限（UTF-8 のバイト数）。窓の幅を変えたときに全部の行を折り返し直す main の 1 回の仕事が、関門で
+  /// 測る本文——和文の Markdown（spec の写し）と、短い行を連ねた ASCII の Swift——で 1 コマ（16ms）に収まる大きさ（書式
+  /// 文字が字の 3 つに 1 つを占める本文は、上限のすぐ下で 2 コマ（33ms）まで）。
+  /// 字の数でなくバイト数で数えるのは、折り返しの字 1 つあたりの手間が和文の字で重く、バイト数の方が字の
+  /// 数より手間に近い物差しだから（手間は揃わない——同じバイト数で、和文の Markdown は ASCII の Swift の約 1.8 倍かかる）。
+  /// この大きさを確かめる関門（`LineWrapPerfTests`）は、同じ値を `EngineTestCase.wrapLimit` に持つ。変えるときは両方を変える。
+  static let wrapLimit = 2_400_000
+
   static func make() -> TextSurfaceStyle {
     TextSurfaceStyle(
       font: Theme.Typography.editorCode,
       lineHeight: Theme.Typography.editorLineHeight,
+      wrapLimit: wrapLimit,
       topInset: Theme.Space.tick,
       textColor: Theme.Color.editorText,
       backgroundColor: Theme.Color.bgBase,
@@ -136,30 +145,49 @@ struct EditorSurfaces {
   let prepare: @MainActor () -> Void
   /// 面の上に描く文言（打ち切った行の印・PR のスレッド）の言語。
   let language: @MainActor () -> Language
+  /// いくつかの面への操作を 1 つの取引にまとめる口（→ `transact`）。
+  private let batch: @MainActor (() -> Void, (() -> Void)?) -> Void
 
   init(
     registry: LanguageRegistry, make: @escaping @MainActor () -> (any TextSurface)?,
     prepare: @escaping @MainActor () -> Void = {},
-    language: @escaping @MainActor () -> Language = { .systemDefault }
+    language: @escaping @MainActor () -> Language = { .systemDefault },
+    batch: @escaping @MainActor (() -> Void, (() -> Void)?) -> Void = { body, then in
+      body()
+      then?()
+    }
   ) {
     self.registry = registry
     self.make = make
     self.prepare = prepare
     self.language = language
+    self.batch = batch
+  }
+
+  /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は（閉じた面を
+  /// 除き）、どれも `body` の終わりに 1 回だけ、まとめて確定する（入れ子なら、一番外側の終わり）。見え方を載せる・面の枠を
+  /// 置く・スクロールを共にする、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と
+  /// 見えている範囲は、確定の前の値——並びから位置を計算して置く仕事は、確定の後に行う `then` に渡す（入れ子なら、一番
+  /// 外側の確定の後）。
+  @MainActor
+  func transact(_ body: () -> Void, then: (() -> Void)? = nil) {
+    batch(body, then)
   }
 
   /// 本物の面を、指定の根の queries で組む。打ち切った行の印の文言は面を作る時点の UI の言語（`language`）で、印の数の
-  /// 書き方は面を作る時点の地域で決まる。
+  /// 書き方は面を作る時点の地域で決まる。`style` は面を作るときの見え方（省けば `EditorStyle.make`）。
   init(
-    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault }
+    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault },
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
   ) {
     self.init(
       registry: LanguageRegistry(queriesRoot: queriesRoot),
       make: {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
-        return makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { label($0) })
+        return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
-      prepare: prepareMetalTextEngine, language: language)
+      prepare: prepareMetalTextEngine, language: language,
+      batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }
 
   /// queries は `.app` の同梱物（`BundledResources.root` 直下の資源バンドル）から解く。
