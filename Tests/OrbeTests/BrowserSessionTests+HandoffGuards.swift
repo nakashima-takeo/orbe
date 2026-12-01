@@ -149,7 +149,7 @@ extension BrowserSessionTests {
 
     // 1. canAutoOpenExternalURL == false: 明示 load と WebKit 302 の双方で無断外部起動せず受動待機カードになる。
     var allowAutoOpen = false
-    session.canAutoOpenExternalURL = { allowAutoOpen }
+    session.canAutoOpenExternalURL = { _ in allowAutoOpen }
     XCTAssertTrue(session.load(extURL))
     XCTAssertTrue(fake.openedExternalURLs.isEmpty, "自動起動禁止時は load で外部ブラウザを起動しない")
     XCTAssertEqual(session.activeHandoffState?.openedExternally, false)

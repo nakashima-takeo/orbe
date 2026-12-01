@@ -116,7 +116,7 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tab.id, targetURL: targetURL, host: host, runtime: runtimes[tab.id],
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isBrowserOpen,
-        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true))
+        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true, trigger: .explicitLoad))
     return true
   }
 
@@ -142,7 +142,7 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tabId, targetURL: targetURL, host: host, runtime: runtime,
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isActiveVisible,
-        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false))
+        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false, trigger: .pageNavigation))
     return true
   }
 
@@ -155,9 +155,13 @@ extension BrowserSession {
     let isActiveVisible: Bool
     let needsURLUpdate: Bool
     let alwaysNotifyDisplay: Bool
+    let trigger: ExternalAutoOpenTrigger
   }
 
   private func activateExternalHandoffCard(_ activation: HandoffCardActivation) {
+    // JS ダイアログ表示中フラグを cancelAll() で消す前に自動起動可否を確定する。
+    let canAutoOpen =
+      activation.isActiveVisible && (canAutoOpenExternalURL?(activation.trigger) ?? true)
     if activation.needsURLUpdate {
       _ = store.updateTabNavigation(
         activation.tabId, url: activation.targetURL, title: nil, now: now())
@@ -168,7 +172,6 @@ extension BrowserSession {
       }
       runtime.dialogQueue.cancelAll()
     }
-    let canAutoOpen = activation.isActiveVisible && (canAutoOpenExternalURL?() ?? true)
     let openedExternally = canAutoOpen ? services.openExternalURL(activation.targetURL) : false
     handoffStates[activation.tabId] = BrowserHandoffState(
       url: activation.targetURL,

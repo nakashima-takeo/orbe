@@ -41,8 +41,14 @@ final class BrowserSession {
   var onActiveConsoleChange: ((BrowserTabRuntime) -> Void)?
   var onActiveDialogChange: ((BrowserTabRuntime) -> Void)?
   var canPresentJSDialogForTab: ((UUID) -> Bool)?
-  /// アクティブタブの遷移時に既定外部ブラウザを自動起動してよいか（前面キー窓・オーバーレイなし・非めくり）。
-  var canAutoOpenExternalURL: (() -> Bool)?
+  /// 外部ブラウザ自動転送のトリガー種別（利用者の明示遷移とページ由来遷移で自動起動条件を分ける）。
+  enum ExternalAutoOpenTrigger: Equatable, Sendable {
+    case explicitLoad
+    case pageNavigation
+  }
+
+  /// アクティブタブの遷移時に既定外部ブラウザを自動起動してよいか。
+  var canAutoOpenExternalURL: ((ExternalAutoOpenTrigger) -> Bool)?
 
   var activeRuntime: BrowserTabRuntime? {
     store.activeTab.flatMap { runtimes[$0.id] }

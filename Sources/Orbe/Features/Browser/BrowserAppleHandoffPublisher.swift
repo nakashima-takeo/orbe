@@ -26,8 +26,8 @@ enum BrowserAppleHandoffActivityPolicy {
     guard isWindowKey, !hasOverlay, isBrowserOpen, !isBrowserPeeking,
       let page = pageContext,
       !page.isLocalHTML,
-      page.url.user == nil,
-      page.url.password == nil,
+      page.url.user(percentEncoded: true) == nil,
+      page.url.password(percentEncoded: true) == nil,
       let host = BrowserURLInput.normalizedHost(for: page.url),
       !isLocalOnlyHost(host)
     else { return nil }

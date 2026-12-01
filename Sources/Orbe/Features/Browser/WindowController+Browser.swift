@@ -47,9 +47,20 @@ extension WindowController {
       return self.model.overlay != .none
     }
     MainActor.assumeIsolated {
-      browserSession.canAutoOpenExternalURL = { [weak self] in
-        guard let self else { return false }
-        return self.window.isKeyWindow && self.model.overlay == .none && !self.browserPeeking
+      browserSession.canAutoOpenExternalURL = { [weak self] trigger in
+        guard let self,
+          self.window.isKeyWindow, self.model.overlay == .none, !self.browserPeeking
+        else { return false }
+        switch trigger {
+        case .explicitLoad:
+          return true
+        case .pageNavigation:
+          return self.browserView.focusIsInside
+            && !self.browserView.isPopoverOpen
+            && !self.browserView.isEditingAnyChromeInput
+            && !self.browserView.hasActiveJSDialog
+            && !self.browserView.isSidebarOverlay
+        }
       }
     }
     browserView.onWindowCommand = { [weak self] command in
