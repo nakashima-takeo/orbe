@@ -139,19 +139,19 @@ final class RootFiles {
     guard let index = observations.firstIndex(where: { $0.observer === observer }) else { return }
     let added = !versions.subtracting(observations[index].versions).isEmpty
     observations[index].versions = versions
-    dropUnwantedVersions()
+    dropUnwanted()
     if added { requestVersionRefresh() }
   }
 
   func removeObserver(_ observer: RootFilesObserver) {
     observations.removeAll { !$0.isLive || $0.observer === observer }
-    dropUnwantedVersions()
+    dropUnwanted()
   }
 
   private func prune() {
     guard observations.contains(where: { !$0.isLive }) else { return }
     observations.removeAll { !$0.isLive }
-    dropUnwantedVersions()
+    dropUnwanted()
   }
 
   /// 生きている観測者だけ（死んだ要素は次の観測者の出入りで `prune` が捨てる）。読む側は必ずここを通る。
@@ -173,7 +173,7 @@ final class RootFiles {
     live.reduce(into: Set<CountedDiff>()) { $0.formUnion($1.counted) }
   }
 
-  private func dropUnwantedVersions() {
+  private func dropUnwanted() {
     let wanted = interests
     versions = versions.filter { wanted.contains($0.key) }
     blobFailures = blobFailures.filter { wanted.contains($0.key) }
@@ -374,7 +374,7 @@ final class RootFiles {
 
   private func finish(changed: [Version], waiters: [() -> Void]) {
     // 連鎖の最中に関心が消えた版（取り始めたときの集合で走り切る）を書き戻さない。
-    dropUnwantedVersions()
+    dropUnwanted()
     for observation in live {
       for version in changed where observation.versions.contains(version) {
         observation.observer.rootFiles(self, versionDidChange: version)

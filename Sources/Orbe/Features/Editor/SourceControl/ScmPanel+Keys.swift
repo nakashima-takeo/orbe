@@ -59,7 +59,7 @@ extension ScmPanel {
     changes.file(in: rowID(of: key).section, path: key.path)
   }
 
-  /// diff `key` の追加と削除の行数（根のサービスが、本体に出している diff について数えた値。まだ数えていなければ nil）。
+  /// diff `key` の追加と削除の行数（根のサービスが、開いている Changes の diff について数えた値。まだ数えていなければ nil）。
   func lineCounts(of key: EditorDiff.Key) -> GitLineCounts? {
     liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, staged: key.kind == .staged)]
   }

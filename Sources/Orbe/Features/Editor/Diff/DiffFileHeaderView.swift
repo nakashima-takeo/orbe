@@ -104,7 +104,9 @@ private struct DiffFileHeaderBar: View {
           .foregroundStyle(badge.color)
           .frame(width: Theme.Layout.editorDiffHeaderBadge)
       }
-      if let lineCounts { DiffFileHeaderLines(counts: lineCounts) }
+      if let lineCounts, lineCounts.added > 0 || lineCounts.deleted > 0 {
+        DiffFileHeaderLines(counts: lineCounts)
+      }
       Rectangle().fill(EditorInk(scheme).hairline(Theme.Opacity.editorDiffHeaderDivider))
         .frame(width: Theme.Stroke.hairline, height: Theme.Layout.editorDiffHeaderDivider)
         .padding(.horizontal, Theme.Layout.editorDiffHeaderDividerInset)
@@ -233,8 +235,8 @@ extension EditorDiff.Kind {
 #if DEBUG
   enum DiffFileHeaderFixtures {
     /// 見出しを、面の地（bgBase）の上に並べる——Changes の状態の字 M・A・U・C（未保存の丸・ディスクが変わったの丸・印なし）と
-    /// 追加と削除の行数（両方・追加だけ・削除だけ・桁の多い数・出さない姿）、押せない「ファイルを開く」、狭い幅で頭から
-    /// 省いたパス、PR の確認済みの前と後。gallery が dark / light を撮る。
+    /// 追加と削除の行数（両方・追加だけ・削除だけ・桁の多い数・まだ数えていない姿と両方 0 の姿）、押せない「ファイルを開く」、
+    /// 狭い幅で頭から省いたパス、PR の確認済みの前と後。gallery が dark / light を撮る。
     @MainActor static func gallery() -> some View {
       VStack(alignment: .leading, spacing: 8) {
         bar(
@@ -246,6 +248,7 @@ extension EditorDiff.Kind {
         bar(changes("Sources/Orbe/Features/Editor/EditorOverlay.swift", .added), lines: (118, 0))
         bar(changes("docs/spec/editor/faces.md", .untracked), lines: (1_204, 0))
         bar(changes("Sources/Orbe/App/AppShell.swift", .conflicted))
+        bar(changes("Sources/Orbe/App/AppShell.swift", .modified), lines: (0, 0))
         bar(
           changes("Sources/Orbe/Terminal/Retired.swift", .modified, opens: false), lines: (0, 84))
         bar(
@@ -305,6 +308,6 @@ extension EditorDiff.Kind {
   }
 
   #Preview("DiffFileHeader") {
-    DiffFileHeaderFixtures.gallery().frame(width: 820, height: 520)
+    DiffFileHeaderFixtures.gallery().frame(width: 820, height: 600)
   }
 #endif

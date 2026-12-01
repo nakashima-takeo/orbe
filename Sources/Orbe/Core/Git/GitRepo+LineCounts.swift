@@ -20,9 +20,12 @@ enum GitFileDiff: Equatable {
 /// 明示し、外部 diff・textconv・色を使わせない。`diff.relative` に依らず worktree の全体を数える。バイナリのファイルは 0 行と
 /// 数える。
 extension GitRepo {
-  /// 観測なので index を書き換えない（作業ツリーの差分は stat の情報を index へ書き戻し、サブモジュールの中の status も
-  /// 同じく書く——利用者の git が index.lock で落ちる）。
-  private static let diffCommand = ["--no-optional-locks", "diff"]
+  /// 観測なので index を書き換えない（書き換えると利用者の git が index.lock で落ちる）。作業ツリーの差分は stat の情報を
+  /// index へ書き戻す。これを `diff.autoRefreshIndex` で止める（`--no-optional-locks` では止まらない）。サブモジュールの
+  /// 中の status の書き戻しは `--no-optional-locks` で止める。
+  private static let diffCommand = [
+    "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", "diff",
+  ]
   private static let numstatOptions = [
     "--numstat", "-z", "--diff-algorithm=myers", "--no-relative", "--ignore-submodules=none",
     "--no-ext-diff", "--no-textconv", "--no-color",
