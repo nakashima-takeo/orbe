@@ -162,6 +162,15 @@ extension BrowserFindControllerTests {
         <div style='content-visibility:hidden'><p style='visibility:visible'>skipme cv-hidden</p></div>
         <div style='content-visibility:auto'>keepme cv-auto</div>
         <span style='display:inline;content-visibility:hidden'>keepme cv-inline</span>
+        <ruby style='content-visibility:hidden'>
+          keepme cv-ruby<rt style='content-visibility:hidden'>keepme cv-rt</rt>
+        </ruby>
+        <svg width='40' height='20' style='content-visibility:hidden'>
+          <text x='0' y='15'>skipme cv-outer-svg</text>
+        </svg>
+        <svg width='40' height='20'>
+          <svg style='content-visibility:hidden'><text x='0' y='15'>keepme cv-nested-svg</text></svg>
+        </svg>
         <div style='visibility:hidden'>skipme vis-parent<span style='visibility:visible'>keepme vis-child</span></div>
       </body></html>
       """
@@ -180,8 +189,8 @@ extension BrowserFindControllerTests {
 
     updateQueryAndWait(controller, "keepme")
     XCTAssertEqual(
-      controller.totalMatches, 7,
-      "可視 SVG・details・content-visibility:auto/非適用 inline・visibility 再可視化子孫のみ一致する")
+      controller.totalMatches, 10,
+      "可視 SVG・details・content-visibility:auto/非適用 inline/ruby/nested-svg・visibility 再可視化子孫のみ一致する")
   }
 
   /// `<slot>` の逆順投影・`slotAssignment: "manual"` 逆順・異／同 `<slot>` 非連続割当で

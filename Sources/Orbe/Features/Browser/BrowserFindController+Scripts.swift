@@ -54,7 +54,9 @@ extension BrowserFindController {
       "inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "ruby", "ruby-text", "contents"
     ]);
     const NON_CV_HIDDEN_DISPLAYS = new Set([
-      "inline", "contents", "table", "inline-table", "table-cell",
+      "inline", "contents", "ruby", "ruby-base", "ruby-text",
+      "ruby-base-container", "ruby-text-container",
+      "table", "inline-table", "table-cell",
       "table-row", "table-row-group", "table-header-group", "table-footer-group"
     ]);
     const STYLE_CSS = `
@@ -162,8 +164,12 @@ extension BrowserFindController {
           if (SKIP_TAGS.has(tag)) return;
           let cs = null;
           try { cs = getComputedStyle(node); } catch (_) {}
+          const isOuterSVG = tag === "svg"
+            && (!node.parentElement
+              || node.parentElement.namespaceURI !== "http://www.w3.org/2000/svg");
           if (node.hidden || (cs && (cs.display === "none"
-            || (cs.contentVisibility === "hidden" && !NON_CV_HIDDEN_DISPLAYS.has(cs.display))))) return;
+            || (cs.contentVisibility === "hidden"
+              && (isOuterSVG || !NON_CV_HIDDEN_DISPLAYS.has(cs.display)))))) return;
           const nextVisible = cs ? cs.visibility === "visible" : visible;
           const nextWS = (cs && cs.whiteSpace) || ws;
           if (tag === "br" || tag === "hr") {

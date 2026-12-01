@@ -54,14 +54,20 @@ extension BrowserFindControllerTests {
       serverA: serverA, serverB: serverB)
     assertCSPSandboxOpaqueOriginIsolation(
       controller: controller, runtimeA: runtimeA, runtimeSandbox: runtimeSandbox, serverA: serverA)
+    assertTrailingDotFQDNOriginConsistencyAndIsolation(
+      controller: controller, profileId: profileId, registry: registry, serverA: serverA)
   }
 
-  /// `open(for:committedURL:)` の別対象・`nil` 切替および `handleDidFinish(for:committedURL:)` の
-  /// `!canAutoSearch` 経路が `findGeneration` を進め、進行中検索の遅延応答を確実に破棄することを守る。
+  /// `open(for:committedURL:)` の別対象・`nil` 切替および別文書遷移後の `handleDidFinish` で
+  /// `findGeneration` を進めて進行中検索を破棄しつつ、同一文書の手動検索は維持することを守る。
   func testFindOpenAndHandleDidFinishDiscardInFlightSearchByBumpingGeneration() throws {
     let many = String(repeating: "needle ", count: BrowserFindController.maxMatches + 20)
-    let serverA = try LocalLoopbackHTTPServer(routes: [
-      "/many": "<!doctype html><body><p>\(many)</p></body>"
+    let serverA = try LocalLoopbackHTTPServer(responses: [
+      "/many": .html("<!doctype html><body><p>\(many)</p></body>"),
+      "/sandbox": .response(
+        status: "200 OK", contentType: "text/html; charset=utf-8",
+        headers: [("Content-Security-Policy", "sandbox allow-scripts")],
+        body: Data("<!doctype html><body><p>needle in sandbox</p></body>".utf8)),
     ])
     let serverB = try LocalLoopbackHTTPServer(routes: [
       "/b": "<!doctype html><body><p>needle</p></body>"
@@ -75,12 +81,15 @@ extension BrowserFindControllerTests {
     let profileId = UUID()
     let runtimeA = makeRuntime(profileId: profileId, registry: registry)
     let runtimeB = makeRuntime(profileId: profileId, registry: registry)
+    let runtimeSandbox = makeRuntime(profileId: profileId, registry: registry)
     defer {
       runtimeA.invalidate()
       runtimeB.invalidate()
+      runtimeSandbox.invalidate()
     }
     loadAndWait(runtimeA, url: serverA.url(for: "/many"))
     loadAndWait(runtimeB, url: serverB.url(for: "/b"))
+    loadAndWait(runtimeSandbox, url: serverA.url(for: "/sandbox"))
 
     let controller = BrowserFindController()
 
@@ -104,15 +113,9 @@ extension BrowserFindControllerTests {
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertFalse(controller.hasSettledResult)
 
-    // 3. handleDidFinish の !canAutoSearch 経路（手動検索直後は lastSearchOrigin == nil）で旧応答を破棄する。
-    var staleFinishDone = false
-    controller.updateQuery("needle") { staleFinishDone = true }
-    XCTAssertFalse(staleFinishDone, "前提: 非同期手動検索の完了前に handleDidFinish を発行する")
-    controller.handleDidFinish(for: runtimeB.webView, committedURL: runtimeB.committedURL)
-    pumpMain(until: { staleFinishDone }, timeout: 5, "handleDidFinish 後の旧検索完了を待つ")
-    XCTAssertEqual(controller.totalMatches, 0)
-    XCTAssertFalse(controller.hasSettledResult)
-    XCTAssertFalse(hasHighlights(in: runtimeB.webView))
+    assertHandleDidFinishManualPreservationAndCrossOriginDiscard(
+      controller: controller, runtimeA: runtimeA, runtimeB: runtimeB,
+      runtimeSandbox: runtimeSandbox)
   }
 
   // MARK: - 補助
@@ -209,6 +212,93 @@ extension BrowserFindControllerTests {
     XCTAssertTrue(evalBoolInFindWorld(runtimeA.webView, "return true;"))
     nextTurn()
     XCTAssertFalse(hasHighlights(in: runtimeA.webView), "不透明オリジンでの検索結果から通常ページへ自動検索しない")
+    XCTAssertEqual(controller.totalMatches, 0)
+    XCTAssertFalse(controller.hasSettledResult)
+    controller.close()
+  }
+
+  private func assertHandleDidFinishManualPreservationAndCrossOriginDiscard(
+    controller: BrowserFindController,
+    runtimeA: BrowserTabRuntime,
+    runtimeB: BrowserTabRuntime,
+    runtimeSandbox: BrowserTabRuntime
+  ) {
+    // 1. 同一文書での進行中手動検索は、完了前の handleDidFinish で破棄されず正常に反映される。
+    controller.open(for: runtimeB.webView, committedURL: runtimeB.committedURL)
+    var manualDone = false
+    controller.updateQuery("needle") { manualDone = true }
+    XCTAssertFalse(manualDone, "前提: 手動検索の完了前に同一文書の handleDidFinish が到着する")
+    controller.handleDidFinish(for: runtimeB.webView, committedURL: runtimeB.committedURL)
+    pumpMain(until: { manualDone }, timeout: 5, "同一文書 handleDidFinish 後も手動検索が完走する")
+    XCTAssertEqual(controller.totalMatches, 1)
+    XCTAssertTrue(controller.hasSettledResult)
+    XCTAssertTrue(hasHighlights(in: runtimeB.webView))
+
+    // 2. CSP sandbox ページで手動検索完了後の同一文書 handleDidFinish でも結果とハイライトを維持する。
+    controller.open(for: runtimeSandbox.webView, committedURL: runtimeSandbox.committedURL)
+    updateQueryAndWait(controller, "needle")
+    XCTAssertEqual(controller.totalMatches, 1)
+    XCTAssertTrue(hasHighlights(in: runtimeSandbox.webView))
+    controller.handleDidFinish(
+      for: runtimeSandbox.webView, committedURL: runtimeSandbox.committedURL)
+    XCTAssertTrue(evalBoolInFindWorld(runtimeSandbox.webView, "return true;"))
+    XCTAssertEqual(controller.totalMatches, 1, "CSP sandbox の完了済み手動検索を消去しない")
+    XCTAssertTrue(controller.hasSettledResult)
+    XCTAssertTrue(hasHighlights(in: runtimeSandbox.webView))
+
+    // 3. 自動検索進行中（hasManualSearchInCurrentDocument == false）の別オリジン handleDidFinish は破棄する。
+    controller.open(for: runtimeA.webView, committedURL: runtimeA.committedURL)
+    updateQueryAndWait(controller, "needle")
+    controller.close()
+    controller.open(for: runtimeA.webView, committedURL: runtimeA.committedURL)
+    controller.handleDidFinish(for: runtimeA.webView, committedURL: runtimeB.committedURL)
+    XCTAssertTrue(evalBoolInFindWorld(runtimeA.webView, "return true;"))
+    nextTurn()
+    XCTAssertEqual(controller.totalMatches, 0, "別オリジン handleDidFinish で自動検索の遅延応答を破棄する")
+    XCTAssertFalse(controller.hasSettledResult)
+    XCTAssertFalse(hasHighlights(in: runtimeA.webView))
+  }
+
+  private func assertTrailingDotFQDNOriginConsistencyAndIsolation(
+    controller: BrowserFindController,
+    profileId: UUID,
+    registry: BrowserDataStoreRegistry,
+    serverA: LocalLoopbackHTTPServer
+  ) {
+    let runtimeDot1 = makeRuntime(profileId: profileId, registry: registry)
+    let runtimeDot2 = makeRuntime(profileId: profileId, registry: registry)
+    let runtimeNoDot = makeRuntime(profileId: profileId, registry: registry)
+    defer {
+      runtimeDot1.invalidate()
+      runtimeDot2.invalidate()
+      runtimeNoDot.invalidate()
+    }
+    let dotURL = URL(string: "http://localhost.:\(serverA.port)/a")!
+    let noDotURL = URL(string: "http://localhost:\(serverA.port)/a")!
+    loadAndWait(runtimeDot1, url: dotURL)
+    loadAndWait(runtimeDot2, url: dotURL)
+    loadAndWait(runtimeNoDot, url: noDotURL)
+    XCTAssertEqual(
+      evalBool(runtimeDot1.webView, "window.origin === 'http://localhost.:\(serverA.port)'"),
+      true, "前提: 末尾ドット付き FQDN は window.origin に末尾ドットを保持する")
+
+    // 末尾ドット付き FQDN での手動検索後、同一オリジン別タブでは自動再検索が成功する。
+    controller.open(for: runtimeDot1.webView, committedURL: runtimeDot1.committedURL)
+    updateQueryAndWait(controller, "needle")
+    XCTAssertEqual(controller.totalMatches, 1)
+    controller.close()
+    controller.open(for: runtimeDot2.webView, committedURL: runtimeDot2.committedURL)
+    pumpMain(
+      until: { controller.hasSettledResult && controller.totalMatches == 1 }, timeout: 5,
+      "末尾ドット付き FQDN 間の同一オリジン自動再検索が成立する")
+    XCTAssertTrue(hasHighlights(in: runtimeDot2.webView))
+
+    // 末尾ドット無しホストは別オリジンであり自動再検索しない。
+    controller.close()
+    controller.open(for: runtimeNoDot.webView, committedURL: runtimeNoDot.committedURL)
+    XCTAssertTrue(evalBoolInFindWorld(runtimeNoDot.webView, "return true;"))
+    nextTurn()
+    XCTAssertFalse(hasHighlights(in: runtimeNoDot.webView), "末尾ドット有無の別オリジンへ越境しない")
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertFalse(controller.hasSettledResult)
   }

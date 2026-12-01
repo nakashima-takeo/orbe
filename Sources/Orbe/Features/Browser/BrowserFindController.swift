@@ -29,10 +29,10 @@ final class BrowserFindController {
     let host: String
     let port: Int
 
+    @MainActor
     var serialized: String {
       let formattedHost = host.contains(":") ? "[\(host)]" : host
-      let defaultPort = scheme == "https" ? 443 : 80
-      if port == defaultPort {
+      if port == BrowserTabRuntime.effectivePort(scheme: scheme, port: nil) {
         return "\(scheme)://\(formattedHost)"
       }
       return "\(scheme)://\(formattedHost):\(port)"
@@ -52,6 +52,7 @@ final class BrowserFindController {
   @ObservationIgnored private var findGeneration = 0
   @ObservationIgnored private var lastSearchDataStore: DataStoreKey?
   @ObservationIgnored private var lastSearchOrigin: SearchOrigin?
+  @ObservationIgnored private var hasManualSearchInCurrentDocument = false
 
   var displayCurrentNumber: Int {
     totalMatches > 0 ? currentMatchIndex + 1 : 0
@@ -63,6 +64,7 @@ final class BrowserFindController {
       return
     }
     findGeneration &+= 1
+    hasManualSearchInCurrentDocument = false
     if let prev = activeWebView, prev !== webView {
       clearHighlights(in: prev)
     }
@@ -104,11 +106,13 @@ final class BrowserFindController {
   func handleDidCommit(for webView: WKWebView) {
     guard activeWebView === webView else { return }
     findGeneration &+= 1
+    hasManualSearchInCurrentDocument = false
     resetMatchCounts()
   }
 
   func handleDidFinish(for webView: WKWebView, committedURL: URL?) {
     guard isOpen, activeWebView === webView, !query.isEmpty else { return }
+    if hasManualSearchInCurrentDocument { return }
     if let expectedOrigin = autoSearchOrigin(in: webView, committedURL: committedURL) {
       performSearch(expectedOrigin: expectedOrigin)
     } else {
@@ -124,6 +128,7 @@ final class BrowserFindController {
       clearHighlights(in: target)
     }
     findGeneration &+= 1
+    hasManualSearchInCurrentDocument = false
     isOpen = false
     isInputFocused = false
     activeWebView = nil
@@ -156,12 +161,13 @@ final class BrowserFindController {
 
   private static func origin(for url: URL?) -> SearchOrigin? {
     guard let url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
       let scheme = url.scheme?.lowercased(),
-      scheme == "http" || scheme == "https",
-      let host = BrowserURLInput.normalizedHost(for: url),
+      let rawHost = url.host,
       let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: url.port)
     else { return nil }
-    return SearchOrigin(scheme: scheme, host: host, port: port)
+    return SearchOrigin(
+      scheme: scheme, host: BrowserTabRuntime.normalizedOriginHost(rawHost), port: port)
   }
 
   private static func origin(fromScriptOrigin rawOrigin: String?) -> SearchOrigin? {
@@ -182,6 +188,7 @@ final class BrowserFindController {
       return
     }
     guard !query.isEmpty else {
+      hasManualSearchInCurrentDocument = false
       resetMatchCounts()
       clearHighlights(in: webView)
       completion?()
@@ -192,6 +199,7 @@ final class BrowserFindController {
     }
     let isManualSearch = expectedOrigin == nil
     if isManualSearch {
+      hasManualSearchInCurrentDocument = true
       lastSearchDataStore = DataStoreKey(webView.configuration.websiteDataStore)
       lastSearchOrigin = nil
     }
@@ -224,6 +232,7 @@ final class BrowserFindController {
     if totalMatches == 0 {
       hasSettledResult = false
     }
+    hasManualSearchInCurrentDocument = true
     lastSearchDataStore = DataStoreKey(webView.configuration.websiteDataStore)
     lastSearchOrigin = nil
     let args: [String: Any] = ["query": query, "delta": delta, "limit": Self.maxMatches]
