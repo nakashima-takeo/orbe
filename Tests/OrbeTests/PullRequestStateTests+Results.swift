@@ -5,8 +5,8 @@ import XCTest
 
 /// PR ごとの状態が持つレビューとチェックの結果——PR の中身を読み直すきっかけで、見ている間だけ読み、読めなければ前の結果を
 /// 残して失敗を持ち、前と同じ答えでは変化を知らせない。結果の読みがまだ見ていない PR の先頭を読んだら、中身とレビューの
-/// やりとりを 1 回だけ読み直す。レビューの送信の後の読み直しは `+Review` が、いつ定期に読むかは `PrResultsScheduleTests` が
-/// 守る。GitHub は差し替えの構造体が答える。
+/// やりとりと結果を 1 回だけ読み直す。レビューの送信の後の読み直しは `+Review` が、いつ定期に読むかは
+/// `PrResultsScheduleTests` が守る。GitHub は差し替えの構造体が答える。
 ///
 /// 壊れると何が起きるか: 誰も見ていない PR の結果を問い合わせる。読んでいる間の push で来た読み直しが捨てられ、push の前の
 /// コミットのチェックの数と赤い点が次のきっかけまで残る。通信が切れた瞬間に概要の「状態」の 2 行が消える・回復しても失敗の札が
@@ -92,15 +92,15 @@ extension PullRequestStateTests {
       checkCounts: GitHubPullRequestResults.CheckCounts(), checks: [], unreadChecks: 0)
   }
 
-  /// 結果が、中身と違うまだ見ていない先頭を読んだら、中身とレビューのやりとりを読み直す。GitHub の中身の答えが古いままでも、
-  /// 同じ先頭について読み直すのは 1 回だけ。
+  /// 結果が、中身と違うまだ見ていない先頭を読んだら、中身とレビューのやりとりと結果を読み直す。GitHub の中身の答えが
+  /// 古いままでも、同じ先頭について読み直すのは 1 回だけ。
   func testAnUnseenHeadInTheResultsRereadsTheContentOnce() {
     gitHub.content = .success(content(head: "a"))
     gitHub.results = .success(results(head: "b"))
     _ = watched()
     XCTAssertEqual(gitHub.contentReads, 2, "見始めの 1 回と、先頭 b に気づいた 1 回")
     XCTAssertEqual(gitHub.reviewReads, 2)
-    XCTAssertEqual(gitHub.resultsReads, 2)
+    XCTAssertEqual(gitHub.resultsReads, 2, "読み直しは reload を通るので、結果も読み直す")
   }
 
   /// 結果のほうが古い答え（中身が先に新しい先頭を読んでいた）なら、前の先頭へ戻す読み直しを出さない。
@@ -124,6 +124,20 @@ extension PullRequestStateTests {
     state.reload()
     gitHub.answerContent()
     XCTAssertEqual(gitHub.contentReads, 2, "見始めと、きっかけの 1 回ずつ")
+  }
+
+  /// 中身を読んでいる間に結果が中身と違う先頭を読み、中身の答えが古い先頭のままなら、中身の答えが届いてから読み直す。
+  func testTheResultsHeadUnseenByTheContentBeingReadRereadsAfterIt() {
+    gitHub.content = .success(content(head: "a"))
+    gitHub.results = .success(results(head: "a"))
+    let state = watched()
+    gitHub.results = .success(results(head: "b"))
+    gitHub.answersAtOnce = false
+    state.reload()
+    gitHub.answerContent()
+    XCTAssertEqual(
+      gitHub.contentReads, 3,
+      "見始めの 1 回と、きっかけの 1 回と、中身の答えが先頭 a のまま届いた後に、結果の先頭 b に気づいた 1 回")
   }
 
   private func watched() -> PullRequestState {
