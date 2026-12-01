@@ -67,4 +67,9 @@ struct EffectiveSettings {
 
   /// 型消去のまま 1 項目を読む（control の generic 経路）。未設定は nil。
   func value(_ id: SettingID) -> SettingValue? { layer.value(id) }
+
+  /// 指定エージェントのカスタム起動コマンド（未設定または未知コマンドは nil）。
+  func agentLaunchCommand(for command: String) -> String? {
+    SettingKeys.agentLaunchCommand(for: command).flatMap { self[$0] }
+  }
 }

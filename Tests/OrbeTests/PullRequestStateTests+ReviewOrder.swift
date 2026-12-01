@@ -88,7 +88,7 @@ private final class ReviewWriteRun {
   private var head = "h0"
   private var previousHead: String?
   private var pushes = 0
-  /// 次に送る書き込みが名指しすべき保留中のレビュー（最後に取り込んだ読みか、その後の書き込みの応答で分かったもの）。
+  /// 次に送る書き込みが名指しすべき未送信のレビュー（最後に取り込んだ読みか、その後の書き込みの応答で分かったもの）。
   private var pendingReview: String?
   /// 今の操作で届いた読みを出した時点の `writeAnswers`（読みの応答を返す操作の間だけ）。
   private var answeringReadIssuedAt: Int?
@@ -174,11 +174,11 @@ private final class ReviewWriteRun {
       .reply(thread: "T1", body: "x", resolve: false), .setResolved(thread: "T1", true),
       .reply(thread: "T2", body: "x", resolve: true),
       .addThread(
-        path: "a", side: .new, line: 1, commit: random.next(below: 2) == 0 ? seen : head, body: "x"),
+        path: "a", lines: .at(.new, 1), commit: random.next(below: 2) == 0 ? seen : head, body: "x"),
     ]
     let write = writes[random.next(below: writes.count)]
     let expected: Bool
-    if case .addThread(_, _, _, let commit, _) = write {
+    if case .addThread(_, _, let commit, _) = write {
       expected = commit == seen
     } else {
       let target = Self.target(of: write)
@@ -209,18 +209,18 @@ private final class ReviewWriteRun {
       pendingReview: pending.map { .init(id: $0, commentCount: 1) },
       threads: [
         .init(
-          id: "r\(tag)", path: "a", side: .new, line: 1, isResolved: false, canReply: true,
+          id: "r\(tag)", path: "a", lines: .at(.new, 1), isResolved: false, canReply: true,
           canResolve: true, canUnresolve: false, comments: [])
       ])
     gitHub.review = failing ? .failure(.unreachable) : .success(read)
     log.append("answerRead(\(failing ? "失敗" : read.headCommit))")
-    let before = (state.review, state.reviewFailure, state.failure)
+    let before = (state.review, state.reviewFailure, state.contentFailure)
     let current = issuedAt == writeAnswers
     readIssuedAt = nil
     answeringReadIssuedAt = issuedAt
     gitHub.answerReview()
     answeringReadIssuedAt = nil
-    if state.failure != before.2 {
+    if state.contentFailure != before.2 {
       violation = "レビューのやりとりの読みが、中身の失敗を変えた"
     } else if !current {
       if state.review != before.0 || state.reviewFailure != before.1 {
@@ -245,9 +245,10 @@ private final class ReviewWriteRun {
     log.append("answerContent(\(failing ? "失敗" : read.headCommit))")
     let before = state.content
     gitHub.answerContent()
-    if failing, state.content != before || state.failure != .read(.unreachable) {
+    if failing, state.content != before || state.contentFailure != .unreachable {
       violation = "中身の読みが失敗したのに、前に読めた中身を残したまま失敗を持っていない"
-    } else if !failing, state.content?.headCommit != read.headCommit || state.failure != nil {
+    } else if !failing, state.content?.headCommit != read.headCommit || state.contentFailure != nil
+    {
       violation = "中身が読めたのに、取り込まれていない、または前の失敗が消えていない"
     }
   }
@@ -317,7 +318,7 @@ private final class ReviewWriteRun {
   }
 
   /// 操作の後の状態。読みは見ている者がいる間だけ出て、中身とレビューのやりとりはそれぞれ 1 本ずつ。答えが一貫している種では、
-  /// 読みが出尽くしたら先頭が揃っている。書き込みは 1 本ずつ受け付けた順に送られ、保留中のレビューと、受け付けた時点の先頭の
+  /// 読みが出尽くしたら先頭が揃っている。書き込みは 1 本ずつ受け付けた順に送られ、未送信のレビューと、受け付けた時点の先頭の
   /// コミットを正しく名指しする。走っている対象は、結果を返していない書き込みの対象。
   private func check() {
     guard violation == nil else { return }
@@ -356,7 +357,7 @@ private final class ReviewWriteRun {
     guard index == sent else { return nil }
     sent += 1
     guard sending.pendingReview == pendingReview else {
-      return "保留中のレビューを \(pendingReview ?? "無し") でなく \(sending.pendingReview ?? "無し") と名指しした"
+      return "未送信のレビューを \(pendingReview ?? "無し") でなく \(sending.pendingReview ?? "無し") と名指しした"
     }
     guard sending.reviewedCommit == accepted[index].reviewedCommit else {
       return "受け付けた時点の先頭 \(accepted[index].reviewedCommit) でなく \(sending.reviewedCommit) を添えた"
@@ -375,7 +376,7 @@ private final class ReviewWriteRun {
 
   private static func target(of write: GitHubReviewWrite) -> String? {
     switch write {
-    case .addThread: nil
+    case .addThread, .updateComment, .deleteComment: nil
     case .reply(let thread, _, _), .setResolved(let thread, _): thread
     case .submit: "submit"
     }

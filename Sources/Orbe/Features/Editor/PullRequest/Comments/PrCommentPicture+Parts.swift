@@ -5,17 +5,12 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// スレッドの絵の部品——頭・コメント・本文・返信の行・失敗の文。
+/// スレッドの絵の部品——頭・コメント・本文・返信の行・入力欄の箱・失敗の文。
 extension PrCommentPicture {
-  /// 頭の右の押せる文言。
-  private struct HeadControl {
-    let control: PrCommentControl
-    let key: L10nKey
-    let enabled: Bool
-  }
-
-  /// 頭（高さ 26・左右の余白 12・間 8）: 左に「行 N」、右から「折りたたむ」か「展開」、「解決」か「解決を取り消す」、状態。
-  /// 右の部品の左端を返す。
+  /// 頭（高さ 26・左右の余白 12・間 8）: 左に「行 N」、右から「解決」か「解決を取り消す」、状態。頭の、「解決」より左の所は、
+  /// 押すと畳む（畳んだ頭の帯では、押すと開く）。この押せる場所は、畳むを選んでも姿が変わらない間（→
+  /// `PrCommentZone.canCollapse`）は置かない。「解決」の所は、押せない姿の間も、この押せる場所に入れない（押せない
+  /// 「解決」を押した押下で、畳まない・開かない）。右の部品（「解決」と状態）の左端を返す。
   @discardableResult
   static func header(
     _ thread: GitHubPullRequestReview.Thread, collapsed: Bool, in frame: CGRect, top: CGFloat,
@@ -29,35 +24,30 @@ extension PrCommentPicture {
       lineLabel(state), font: font, color: Ink.editorText,
       x: frame.minX + 1 + Size.editorPrThreadPadX, baseline: baseline)
     var right = frame.maxX - 1 - Size.editorPrThreadPadX
-    var controls = [
-      HeadControl(
-        control: .collapse, key: collapsed ? .editorPrThreadExpand : .editorPrThreadCollapse,
-        enabled: true)
-    ]
-    if thread.isResolved, thread.canUnresolve {
-      controls.append(
-        HeadControl(
-          control: .resolve, key: .editorPrThreadUnresolve,
-          enabled: !state.isWriting && state.canSend))
-    } else if !thread.isResolved, thread.canResolve {
-      controls.append(
-        HeadControl(
-          control: .resolve, key: .editorPrThreadResolve,
-          enabled: !state.isWriting && state.canSend))
-    }
-    for item in controls {
-      let label = L10n.string(item.key, state.language)
+    var foldRight = frame.maxX
+    let resolve: L10nKey? =
+      thread.isResolved
+      ? (thread.canUnresolve ? .editorPrThreadUnresolve : nil)
+      : (thread.canResolve ? .editorPrThreadResolve : nil)
+    if let resolve {
+      let enabled = !state.isWriting && state.canSend
+      let label = L10n.string(resolve, state.language)
       let width = PrCommentStyle.width(label, font)
       right -= width
-      let hovered = item.enabled && state.hovered == item.control
+      let hovered = enabled && state.hovered == .resolve
       canvas.label(
         label, font: font,
-        color: canvas.enabled(hovered ? Ink.editorText : Ink.textMuted, item.enabled),
-        x: right, baseline: baseline)
-      if item.enabled {
-        canvas.button(item.control, CGRect(x: right - 2, y: top, width: width + 4, height: height))
-      }
+        color: canvas.enabled(hovered ? Ink.editorText : Ink.textMuted, enabled), x: right,
+        baseline: baseline)
+      let area = CGRect(x: right - 2, y: top, width: width + 4, height: height)
+      if enabled { canvas.button(.resolve, area) }
+      foldRight = area.minX
       right -= Size.editorPrThreadGap
+    }
+    if collapsed || state.canCollapse {
+      canvas.button(
+        collapsed ? .expand : .collapse,
+        CGRect(x: frame.minX, y: top, width: foldRight - frame.minX, height: height))
     }
     let mono = Fonts.editorPrThreadStatus
     let monoBaseline = PrCommentStyle.baseline(top: top, height: height, font: mono)
@@ -80,12 +70,13 @@ extension PrCommentPicture {
     return right
   }
 
-  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。本文は、組んだ本文の層 `body` をメタの行の
-  /// 下に置く。高さを返す。
+  /// コメント 1 件（アバター 20 と中身の間 10。メタの行は字 11・行高 1.6、間 6）。メタの行の右の「編集」「削除」はいつも
+  /// 全部を出し、左の並び（書いた人・時刻・未送信の札）は、その左端の手前までに収める（→ `meta`）。本文には、組んだ本文の
+  /// 層をメタの行の下に置く。編集しているコメントは、本文の代わりに編集の欄を置く。高さを返す。
   static func comment(
-    _ comment: GitHubPullRequestReview.Comment, _ body: PrCommentBody?, in frame: CGRect,
-    top: CGFloat, _ canvas: inout PrCommentCanvas
+    _ entry: Entry, in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
+    let comment = entry.comment
     let size = Size.editorPrThreadAvatar
     let avatar = CGRect(
       x: frame.minX + 1 + Size.editorPrThreadPadX, y: top, width: size, height: size)
@@ -98,51 +89,77 @@ extension PrCommentPicture {
       x: avatar.midX - PrCommentStyle.width(initials, avatarFont) / 2,
       baseline: PrCommentStyle.baseline(top: avatar.minY, height: size, font: avatarFont))
     let left = avatar.maxX + Size.editorPrThreadAvatarGap
+    let right = frame.maxX - 1 - Size.editorPrThreadPadX
     let metaHeight = Fonts.editorPrThreadHead.pointSize * Fonts.editorPrThreadBodyLineHeight
-    meta(comment, at: CGPoint(x: left, y: top), height: metaHeight, &canvas)
+    let controls = commentControls(
+      entry, at: CGPoint(x: right, y: top + metaHeight / 2), &canvas)
+    let limit = controls < right ? controls - Size.editorPrThreadMetaGap : right
+    meta(
+      comment, in: CGRect(x: left, y: top, width: max(0, limit - left), height: metaHeight),
+      &canvas)
     var y = top + metaHeight
-    if let body {
+    if let composer = entry.editing {
+      y += editor(
+        entry, composer, in: CGRect(x: left, y: y, width: max(0, right - left), height: 0),
+        &canvas)
+    } else if let body = entry.body {
       canvas.place(body, comment: comment.id, at: CGPoint(x: left, y: y))
       y += body.height
     }
     return max(size, y - top)
   }
 
-  /// メタの行: 書いた人（11 semibold）・時刻（11 tertiary）・保留中の札（字 10・枠 1・角丸 3）。
+  /// メタの行（矩形 `area` の左端から）: 書いた人（11 semibold）・時刻（11 tertiary）・未送信の札（字 10・枠 1・角丸 3）。
+  /// `area` の幅に収まらなければ、書いた人（末尾を省き、1 字も入らなければ出さない）・時刻・未送信の札の順に譲る（時刻を
+  /// 出せない幅では、書いた人も出さない）。
   private static func meta(
-    _ comment: GitHubPullRequestReview.Comment, at origin: CGPoint, height: CGFloat,
-    _ canvas: inout PrCommentCanvas
+    _ comment: GitHubPullRequestReview.Comment, in area: CGRect, _ canvas: inout PrCommentCanvas
   ) {
     let small = Fonts.editorPrThreadHead
-    let baseline = PrCommentStyle.baseline(top: origin.y, height: height, font: small)
-    var x = origin.x
-    if let author = comment.author {
+    let baseline = PrCommentStyle.baseline(top: area.minY, height: area.height, font: small)
+    let gap = Size.editorPrThreadMetaGap
+    let language = canvas.state.language
+    let when = PrCommentStyle.ago(comment.createdAt, language)
+    let badge = Fonts.editorPrThreadBadge
+    // 未送信の札の文言と幅を引くのは、未送信のコメントだけ。
+    let pending = comment.isPending ? L10n.string(.editorPrThreadPending, language) : nil
+    let width = pending.map { PrCommentStyle.width($0, badge) + 8 + 2 } ?? 0
+    var room = area.width
+    let showsBadge = pending != nil && room >= width
+    if showsBadge { room -= width + gap }
+    let whenWidth = PrCommentStyle.width(when, small)
+    let showsWhen = room >= whenWidth
+    if showsWhen { room -= whenWidth + gap }
+    var x = area.minX
+    if showsWhen,
+      let author = comment.author.flatMap({
+        fitted($0, font: Fonts.editorPrThreadAuthor, width: room)
+      })
+    {
       canvas.label(
         author, font: Fonts.editorPrThreadAuthor, color: Ink.textPrimary, x: x,
         baseline: baseline)
-      x += PrCommentStyle.width(author, Fonts.editorPrThreadAuthor) + Size.editorPrThreadMetaGap
+      x += PrCommentStyle.width(author, Fonts.editorPrThreadAuthor) + gap
     }
-    let language = canvas.state.language
-    let when = ElapsedText.ago(comment.createdAt, now: Date(), language: language)
-    canvas.label(when, font: small, color: Ink.editorTertiary, x: x, baseline: baseline)
-    x += PrCommentStyle.width(when, small) + Size.editorPrThreadMetaGap
-    guard comment.isPending else { return }
-    let badge = Fonts.editorPrThreadBadge
-    let label = L10n.string(.editorPrThreadPending, language)
-    let width = PrCommentStyle.width(label, badge) + 8 + 2
+    if showsWhen {
+      canvas.label(when, font: small, color: Ink.editorTertiary, x: x, baseline: baseline)
+      x += whenWidth + gap
+    }
+    guard showsBadge, let pending else { return }
     canvas.elements.append(
       .box(
         ZoneBox(
           frame: CGRect(x: x, y: baseline - 11, width: width, height: 15), radius: 3,
           stroke: .init(color: Ink.editorPrPendingBorder, width: 1))))
-    canvas.label(label, font: badge, color: Ink.editorCaution, x: x + 5, baseline: baseline)
+    canvas.label(pending, font: badge, color: Ink.editorCaution, x: x + 5, baseline: baseline)
   }
 
   /// 返信の行（高さ 26 と改行ごとに 1 行・左右の余白 12・間 8）: 返信欄と、右に `buttons`（左から順）。高さを返す。
   static func reply(
-    _ field: ZoneTextField, buttons: [PrCommentControl], in frame: CGRect, top: CGFloat,
+    _ composer: PrCommentComposer, buttons: [PrCommentControl], in frame: CGRect, top: CGFloat,
     _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
+    let field = composer.field
     let lineHeight = field.style.lineHeight
     let control = Size.editorPrThreadControl
     let height = control + CGFloat(field.lineCount - 1) * lineHeight
@@ -151,14 +168,26 @@ extension PrCommentPicture {
     for button in buttons.reversed() {
       let sends = button != .cancel
       let enabled =
-        !writing && (!sends || canvas.state.canSend)
-        && (button != .add || canvas.state.hasText)
+        !writing && (!sends || canvas.state.canSend) && (button != .add || composer.hasText)
       right -= self.button(button, enabled: enabled, right: right, top: top, &canvas)
       right -= Size.editorPrThreadGap
     }
     let left = frame.minX + 1 + Size.editorPrThreadPadX
-    let input = CGRect(x: left, y: top, width: max(0, right - left), height: height)
-    let focused = canvas.state.isFieldPrimary && !writing
+    fieldBox(
+      composer, in: CGRect(x: left, y: top, width: max(0, right - left), height: height),
+      padY: (control - lineHeight) / 2, placeholder: .editorPrThreadReplyPlaceholder, &canvas)
+    return height
+  }
+
+  /// 入力欄の箱（角丸 4・沈んだ地・枠 1。入力欄が主の間は焦点の枠）を `input` に敷き、左右の余白 8・上の余白 `padY` の所に
+  /// 入力欄の中身を置く。空の入力欄には、`placeholder` の文言を出す。
+  static func fieldBox(
+    _ composer: PrCommentComposer, in input: CGRect, padY: CGFloat, placeholder: L10nKey?,
+    _ canvas: inout PrCommentCanvas
+  ) {
+    let field = composer.field
+    let writing = canvas.state.isWriting
+    let focused = composer.isPrimary && !writing
     canvas.elements.append(
       .box(
         ZoneBox(
@@ -167,41 +196,55 @@ extension PrCommentPicture {
             color: canvas.enabled(
               focused ? Ink.editorPrFieldFocus : EditorStyle.hairline(0.10), !writing),
             width: 1))))
+    let lineHeight = field.style.lineHeight
     let text = CGRect(
-      x: input.minX + 1 + Size.editorPrThreadFieldPadX,
-      y: input.minY + (control - lineHeight) / 2,
+      x: input.minX + 1 + Size.editorPrThreadFieldPadX, y: input.minY + padY,
       width: max(0, input.width - 2 - Size.editorPrThreadFieldPadX * 2),
       height: CGFloat(field.lineCount) * lineHeight)
-    let font = field.style.font
-    if field.string.isEmpty {
+    if let placeholder, field.string.isEmpty {
+      let font = field.style.font
       canvas.label(
-        L10n.string(.editorPrThreadReplyPlaceholder, canvas.state.language), font: font,
-        color: Ink.editorTertiary, x: text.minX,
+        L10n.string(placeholder, canvas.state.language), font: font, color: Ink.editorTertiary,
+        x: text.minX,
         baseline: PrCommentStyle.baseline(top: text.minY, height: lineHeight, font: font))
     }
-    if writing {
-      // 書き込みの最中は入力欄を置かず（打てない）、本文を押せない姿の字で描く。
-      for (row, string) in field.string.components(separatedBy: "\n").enumerated() {
-        canvas.label(
-          string, font: font, color: canvas.enabled(field.style.textColor, false), x: text.minX,
-          baseline: PrCommentStyle.baseline(
-            top: text.minY + CGFloat(row) * lineHeight, height: lineHeight, font: font))
-      }
-    } else {
-      canvas.elements.append(.field(ZoneField(frame: text, field: field)))
-    }
-    return height
+    fieldContent(field, in: text, &canvas)
   }
 
-  /// 返信の行のボタン 1 つ（高さ 26・左右の余白 10・角丸 4）を右端 `right` に置き、幅を返す。「レビューに追加」は accent の地、
+  /// 入力欄 `field` の中身を矩形 `text` に置く。書き込みの最中は入力欄を置かず（打てない）、入力欄の本文を押せない姿の字で描く。
+  static func fieldContent(
+    _ field: ZoneTextField, in text: CGRect, _ canvas: inout PrCommentCanvas
+  ) {
+    guard canvas.state.isWriting else {
+      canvas.elements.append(.field(ZoneField(frame: text, field: field)))
+      return
+    }
+    let font = field.style.font
+    let lineHeight = field.style.lineHeight
+    for (row, string) in field.string.components(separatedBy: "\n").enumerated() {
+      canvas.label(
+        string, font: font, color: canvas.enabled(field.style.textColor, false), x: text.minX,
+        baseline: PrCommentStyle.baseline(
+          top: text.minY + CGFloat(row) * lineHeight, height: lineHeight, font: font))
+    }
+  }
+
+  /// 欄のボタン 1 つ（高さ 26・左右の余白 10・角丸 4）を右端 `right` に置き、幅を返す。「レビューに追加」「保存」は accent の地のボタン、
   /// ほかは枠のボタン（ホバーで fill .06 の地）。
-  private static func button(
+  static func button(
     _ button: PrCommentControl, enabled: Bool, right: CGFloat, top: CGFloat,
     _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
-    let primary = button == .add
+    let primary: Bool
+    let key: L10nKey
+    switch button {
+    case .add: (primary, key) = (true, .editorPrThreadAdd)
+    case .save: (primary, key) = (true, .editorPrCommentSave)
+    case .resolveReply: (primary, key) = (false, .editorPrThreadResolveReply)
+    default: (primary, key) = (false, .commonCancel)
+    }
     let font = primary ? Fonts.editorPrThreadPrimaryButton : Fonts.editorPrThreadButton
-    let label = L10n.string(buttonLabel(button), canvas.state.language)
+    let label = L10n.string(key, canvas.state.language)
     let width = PrCommentStyle.width(label, font) + Size.editorPrThreadButtonPadX * 2
     let rect = CGRect(
       x: right - width, y: top, width: width, height: Size.editorPrThreadControl)
@@ -251,13 +294,5 @@ extension PrCommentPicture {
       font: font, color: color, x: left,
       baseline: PrCommentStyle.baseline(top: top, height: height, font: font))
     return height + Size.editorPrThreadListPadY
-  }
-
-  private static func buttonLabel(_ control: PrCommentControl) -> L10nKey {
-    switch control {
-    case .add: .editorPrThreadAdd
-    case .resolveReply: .editorPrThreadResolveReply
-    default: .editorPrThreadCancel
-    }
   }
 }

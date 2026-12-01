@@ -123,9 +123,9 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertNil(applied())
   }
 
-  /// root での設定行の index（先頭のスコープ行の分 +1）。行の同一性から引く。
+  /// root での設定行の index（全行 `rootRows` の中から行の同一性で引く）。
   func rootRow(_ id: SettingID) -> Int {
-    SettingsRegistry.rootOrder.firstIndex { $0.id == id }! + 1
+    model().rootRowIndex(for: id)!
   }
 
   /// stepper の値域と刻みは spec の合意値（不透明度 20–100%、表示時間 5–180 秒・5 秒刻み）。

@@ -50,23 +50,11 @@ final class BrowserLayerViewTests: OrbeTestCase {
   }
 
   /// 窓座標（原点は左下）の 1 点を実 NSEvent のマウス押下・離上でクリック配送する（事前に `placeOffscreen` が必要）。
-  func clickWindowPoint(_ point: NSPoint, in window: NSWindow) {
-    let make = { (type: NSEvent.EventType) in
-      NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
-    }
-    let up = make(.leftMouseUp)
-    NSApp.postEvent(up, atStart: false)
-    NSApp.sendEvent(make(.leftMouseDown))
-    // macOS 26 ではキューを経た離上イベントの座標が画面外窓の画面座標へ置き換わり SwiftUI タップが外れるため、
-    // 取り出したイベントは破棄して元の窓座標を保つ `up` を直接配送する。
-    if NSApp.nextEvent(
-      matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) != nil
-    {
-      NSApp.sendEvent(up)
-    }
+  func clickWindowPoint(
+    _ point: NSPoint, in window: NSWindow,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    deliverClick(at: point, in: window, file: file, line: line)
     flush(window)
   }
 

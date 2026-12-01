@@ -2,6 +2,16 @@ import AppKit
 
 /// 面の可視性——ツリー・プロジェクト検索・ソース管理パネル・PR のパネルが根のサービスを握る寿命と、本体の diff を見る寿命。
 extension EditorPaneView {
+  /// 窓から外れる前に、面の中の確認をキャンセルで閉じ、ポップアップを閉じる（閉じる直前の知らせの中で、中身はまだ窓に
+  /// 居る）。
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil {
+      confirm.close(.faceHidden)
+      popup.close(.faceHidden)
+    }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil { itemList.close(.faceHidden) }
@@ -12,6 +22,8 @@ extension EditorPaneView {
   override func viewDidHide() {
     super.viewDidHide()
     itemList.close(.faceHidden)
+    popup.close(.faceHidden)
+    confirm.close(.faceHidden)
     updateLiveness()
   }
 
@@ -32,6 +44,8 @@ extension EditorPaneView {
     scm.isLive = live
     updatePanelsShown()
     updateDiffWatching()
+    // 隠れた面の diff は、見せるよう頼まれたスレッドを後から見せない（出し直したときに画面を動かさない）。
+    if !live { diff?.comments?.endReveal() }
     if live { group?.editor.prepareSurfaces() }
     reconcileWithLists()
     needsLayout = true
@@ -41,7 +55,8 @@ extension EditorPaneView {
   var isFaceVisible: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
 
   /// ソース管理の一覧が行を組むか（面が見えていて、画面が Changes）と、PR のパネルが worktree の今の PR を追うか（面が
-  /// 見えている間。上のバーの番号）と中身も読むか（面が見えていて、画面が PR）を写す。左の列を閉じていても同じ——Changes・
+  /// 見えている間。上のバーの番号）と中身も読むか（面が見えていて、画面が PR）と、エクスプローラーが出ているか（面が見えて
+  /// いて、左の列が開いていて、Files の左の列がエクスプローラー）を写す。左の列を閉じていても同じ——Changes・
   /// PR の画面で本体に自動で開く行を決めるのに一覧が要る。
   func updatePanelsShown() {
     let visible = isFaceVisible
@@ -50,6 +65,7 @@ extension EditorPaneView {
     if !visible { pullRequest.isShown = false }
     pullRequest.isTracking = visible
     pullRequest.isShown = visible && screen == .pullRequest
+    tree.isExplorerShown = visible && sidebar.isOpen && shell.panel == .files
   }
 
   /// 本体の diff を、面が見えている間だけ見る（PR の diff はこの間だけ PR ごとの状態を見る）。替われば前の diff を見終わる。

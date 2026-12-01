@@ -13,12 +13,15 @@ import XCTest
 final class SurfaceSharedScrollTests: EngineTestCase {
   private let size = CGSize(width: 400, height: 300)
 
-  /// 行数の違う 2 面（左が長い）を結んだもの。右の行の幅は `rightWidth`。
-  func pair(left: Int = 200, right: Int = 120, rightWidth: Int = 60) throws -> (Opened, Opened) {
-    let a = try open(rows(left), size: size)
-    let b = try open(rows(right, width: rightWidth), size: size)
+  /// 行数の違う 2 面（左が長い）を結んだもの。右の行の幅は `rightWidth`（既定の幅では、右の行は折り返す）。`wraps` が
+  /// false なら、どちらも折り返さない面（横にスクロールする）。
+  func pair(
+    left: Int = 200, right: Int = 120, rightWidth: Int = 60, wraps: Bool = true
+  ) throws -> (Opened, Opened) {
+    let a = try open(rows(left), size: size, wraps: wraps)
+    let b = try open(rows(right, width: rightWidth), size: size, wraps: wraps)
     for opened in [a, b] {
-      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     }
     a.surface.shareScroll(with: b.surface)
     return (a, b)
@@ -40,9 +43,10 @@ final class SurfaceSharedScrollTests: EngineTestCase {
     finger(a.surface, 1.02, 100, .changed)
     XCTAssertEqual(a.surface.scrollPosition.y, 200)
     XCTAssertEqual(b.surface.scrollPosition, a.surface.scrollPosition)
-    XCTAssertEqual(
-      b.surface.viewport.top, RowPosition(line: Int(200 / 18)),
-      "動かしていない面の見えている範囲も知らせ直す")
+    let top = a.surface.rows.position(atY: 200, lineCount: a.document.text.lineCount)
+    XCTAssertGreaterThan(top.offset, 0, "前提: 折り返した行の途中が先頭に見える")
+    XCTAssertEqual(a.surface.viewport.top, top)
+    XCTAssertEqual(b.surface.viewport.top, top, "動かしていない面の見えている範囲も知らせ直す")
   }
 
   /// 短い面のスクロールバーも共にする範囲で写す——長い面だけが続く所まで送っても、つまみはトラックの下端に描かれ（はみ出さ
@@ -71,7 +75,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 縦の範囲は長い方の面の端まで——短い面も長い面の最後の行まで送れ、End も長い面の End と同じ所へ行く。横の範囲は長い
   /// 行の面の端まで。
   func testTheRangeIsTheLargerOfTheTwo() throws {
-    let (a, b) = try pair()
+    let (a, b) = try pair(wraps: false)
     _ = a.surface.snapshot()
     _ = b.surface.snapshot()
     let longest = a.surface.rows.lastTop(lineCount: a.document.text.lineCount)
@@ -124,7 +128,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 同じ周に両面の差し込みを置き直しても、見えている先頭の行を保つずらしは 1 回だけ（両面が揃ったまま跳ねない）。
   func testRowsReplacedInTheSameCycleShiftOnce() throws {
     let (a, b) = try pair()
-    a.surface.scroll(toFirstLine: 50)
+    a.surface.scroll(to: RowPosition(line: 50))
     a.surface.flush()
     let before = a.surface.scrollPosition.y
     let lines = (0..<3).map { _ in InsertedLine() }
@@ -140,10 +144,10 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 面が閉じれば外れ、残った面の範囲は自分の本文だけで決まる。
   func testClosingOneSurfaceDetachesIt() throws {
     let a = try open(rows(30), size: size)
-    a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    a.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     do {
       let b = try open(rows(300), size: size)
-      b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       a.surface.shareScroll(with: b.surface)
       a.surface.flush()
       XCTAssertGreaterThan(
@@ -161,7 +165,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   func testASurfaceLeftAloneSharesAgain() throws {
     func surface(_ lines: Int) throws -> Opened {
       let opened = try open(rows(lines), size: size)
-      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       return opened
     }
     func end(_ opened: Opened) -> Double {
@@ -196,13 +200,13 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   /// 一方の面が閉じれば、刻みを止めていた残った面も起き、狭まった自分の範囲に収めた位置を描く。
   func testClosingOneSurfaceRedrawsTheOther() throws {
     let a = try open(rows(30), size: size)
-    a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    a.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let period = HeadlessDriver.period
     var t = (CACurrentMediaTime() / period).rounded(.up) * period
     let clock: ManualClock
     do {
       let b = try open(rows(300), size: size)
-      b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+      b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
       a.surface.shareScroll(with: b.surface)
       clock = bindManually((a, b)).0
       a.surface.scroll(toFirstLine: 250)
@@ -335,7 +339,7 @@ extension SurfaceSharedScrollTests {
   /// キャレットへの横の寄せ（描画スレッドが行を組んで決める位置）は、刻みを止めていた相手の面も起こす——相手が古い横の位置
   /// のまま止まらない。
   func testAHorizontalRevealWakesThePausedPartner() throws {
-    let (a, b) = try pair()
+    let (a, b) = try pair(wraps: false)
     let clocks = bindManually((a, b))
     let period = HeadlessDriver.period
     var t = (CACurrentMediaTime() / period).rounded(.up) * period

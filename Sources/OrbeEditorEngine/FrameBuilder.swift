@@ -11,21 +11,39 @@ struct GlyphInstance {
   var pad: UInt32 = 0
 }
 
-/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角。シェーダの `Shape` と同じ並び。
+/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形。`pattern` は斜線の模様（→ `hatch`）。
+/// シェーダの `Shape` と同じ並び。
 struct ShapeInstance {
   var rect: SIMD4<Float>
   var color: UInt32
   var radius: Float
   var kind: UInt32
-  var pad: UInt32 = 0
+  var pattern: UInt32 = 0
+
+  /// 斜線の横の周期の上限（px。`pattern` の 12 ビットに収める）。
+  static let hatchPeriodLimit = 4095
+
+  /// 斜線で塗る矩形——画素 (x, y)（矩形の左上から）が線になるのは、`(x + y + 起点のずれ)` を横の周期 `period` で割った
+  /// 余りが、線の横の幅 `width` より小さいとき。起点のずれは、矩形の左上の「面の横の位置 + 本文の縦の位置 `contentTop`」
+  /// を周期で割った余りで、ここで計算して添える（本文の縦の位置は大きな数になりうるので、シェーダの単精度では足さない）。
+  /// `pattern` は下位から、起点のずれ 12 ビット・横の周期 12 ビット・線の横の幅 8 ビット。
+  static func hatch(
+    rect: SIMD4<Float>, contentTop: Double, color: UInt32, period: Int, width: Int
+  ) -> ShapeInstance {
+    let origin = Int(rect.x) + Int(contentTop)
+    let offset = ((origin % period) + period) % period
+    return ShapeInstance(
+      rect: rect, color: color, radius: 0, kind: 2,
+      pattern: UInt32(offset) | UInt32(period) << 12 | UInt32(width) << 24)
+  }
 }
 
 /// 1 コマの中身を組み立てる（描画スレッドだけ。配列は面ごとに使い回す）。重ねる順は `Renderer.encode` が持つ。
 ///
-/// 行の位置は上端の余白 + 縦の並び（`RowLayout`。差し込みが無ければ行 × 行高）で、折り返さない。見えている行と差し込んだ
-/// 行だけその場で組版し（キャッシュする）、字の色は
-/// 行ごとに、横に見えている字の区間の役割を役割の並びから引いて決める（長い行でも行全体の役割は引かない）。スクロール量
-/// は装置の画素に揃える（字がにじまない）。
+/// 行の位置は上端の余白 + 縦の並び（`RowLayout`。差し込みも折り返しも無ければ行 × 行高）。折り返した行（文書の行と
+/// 差し込んだ行）は段ごとに、main が縦の並びに載せた段の始まりで分けて組み、続きの段は字下げの分だけ右に置く。見えている
+/// 段と差し込んだ行だけその場で組版し（キャッシュする）、字の色は段ごとに、横に見えている字の区間の役割を役割の並びから
+/// 引いて決める（長い行でも行全体の役割は引かない）。スクロール量は装置の画素に揃える（字がにじまない）。
 final class FrameBuilder {
   private(set) var text: [[GlyphInstance]] = []
   private(set) var color: [[GlyphInstance]] = []
@@ -59,7 +77,7 @@ final class FrameBuilder {
   var zoneBoxes: [BoxInstance] = []
   var zoneImages: [[GlyphInstance]] = []
   var zoneSelectionShapes: [ShapeInstance] = []
-  /// 行の右端の印の画像（画像の地図の頁ごと。本文の字の上に描く）。
+  /// 行の頭の印の絵の画像（画像の地図の頁ごと。行番号の列の切り取りの中で、行番号と頭の線の上に描く）。
   var markImages: [[GlyphInstance]] = []
   /// 見えている入力欄の層。
   var fieldLayers: [FieldLayer] = []
@@ -109,20 +127,31 @@ final class FrameBuilder {
       top + rows.y(ofLine: row, scale: scale).rounded() - scrollY
     }
 
-    /// 文書の行の下端の y（その行の下の差し込みは含めない）。
-    func rowBottom(_ row: Int) -> Double {
-      top + (rows.y(ofLine: row, scale: scale) + lineHeight).rounded() - scrollY
+    /// 文書の行の上端から `segment` 段下の所の上端の y。
+    func segmentTop(_ row: Int, _ segment: Int) -> Double {
+      top + rows.y(ofSegment: segment, line: row, scale: scale).rounded() - scrollY
     }
+
+    /// 文書の行の字の下端の y（最後の段の下端。その行の下の差し込みは含めない）。
+    func rowBottom(_ row: Int) -> Double { segmentTop(row, rows.segments(ofLine: row)) }
 
     /// 塊 `index`（絵の差し込み）の上端の y。
     func blockTop(_ index: Int) -> Double {
       top + rows.top(ofBlock: index, scale: scale).rounded() - scrollY
     }
 
-    /// 塊 `index` の中の `line` 行目の上端の y。
-    func insertedTop(block index: Int, line: Int) -> Double {
-      top + (rows.top(ofBlock: index, scale: scale) + Double(line) * lineHeight).rounded()
+    /// 塊 `index` の中の `line` 行目の上端から `segment` 段下の所の上端の y。
+    func insertedTop(block index: Int, line: Int, segment: Int = 0) -> Double {
+      let units = rows.insertedHeight(before: line, inBlock: index) + segment
+      return top
+        + (rows.top(ofBlock: index, scale: scale) + Double(units) * lineHeight).rounded()
         - scrollY
+    }
+
+    /// 印の行 `row` の上端と下端の y。
+    func extent(of row: LeadingMarkRow) -> (top: Double, bottom: Double) {
+      let found = rows.extent(of: row, scale: scale)
+      return (top + found.top.rounded() - scrollY, top + found.bottom.rounded() - scrollY)
     }
   }
 
@@ -141,10 +170,26 @@ final class FrameBuilder {
     /// ⌘ を押している間の本文の上のポインタ（px）。焦点が無ければ nil。
     let linkPointer: SIMD2<Double>?
     /// 本文の行に重ねるもの（選択・キャレット・未確定の文字・落とす位置）の筆。
-    let pen: OverlayPen
+    var pen: OverlayPen
     let fonts: FontRegistry
-    /// 行番号の列の中の配置。
+    /// 行番号の列の中の配置と、表示の構成のうち配置と描き方に効くもの。
     let gutter: GutterColumns
+    let arrangement: SurfaceArrangement
+    /// 続きの段の字下げ（px）。
+    var indent: Double = 0
+
+    /// 本文の行頭の x（px。横の送りを引き、続きの段では字下げを足したもの）。
+    var originX: Double { g.column - g.scrollX + indent }
+
+    /// 段の字下げ `indent`（pt）だけ右に描く文脈。
+    func indented(_ indent: Float) -> Context {
+      guard indent != 0 else { return self }
+      var context = self
+      let shift = Double(indent) * g.scale
+      context.indent += shift
+      context.pen.originX += shift
+      return context
+    }
   }
 
   /// 1 コマを組む元。
@@ -208,11 +253,10 @@ final class FrameBuilder {
       top: (Double(config.topInset) * s).rounded(), lineHeight: Double(config.lineHeight) * s,
       column: (Double(layout.column) * s).rounded(),
       textRight: (Double(layout.text.maxX) * s).rounded(), rows: rows)
-    let tabColumns = source.material.tabColumns
     let focused = source.material.caret.focused
     let c = Context(
       g: g, palette: palette, focused: focused, atlas: source.atlas, config: config,
-      tabColumns: tabColumns, roles: content.roles,
+      tabColumns: source.material.tabColumns, roles: content.roles,
       linkPointer: source.material.linkPointer.map { SIMD2(Double($0.x) * s, Double($0.y) * s) },
       pen: OverlayPen(
         originX: g.column - g.scrollX, lineHeight: g.lineHeight,
@@ -220,7 +264,8 @@ final class FrameBuilder {
         caretSize: config.caretSize, focused: focused, selection: palette.selection,
         inactiveSelection: palette.inactiveSelection, caret: palette.caret,
         activeClause: palette.text.color, markedUnderline: palette.markedUnderline,
-        markedBackground: palette.markedBackground), fonts: fonts, gutter: layout.gutter)
+        markedBackground: palette.markedBackground), fonts: fonts, gutter: layout.gutter,
+      arrangement: source.material.arrangement)
     textScissor = Self.scissor(x: g.column, y: g.top, width: g.textRight - g.column, g)
     gutterScissor = Self.scissor(x: 0, y: g.top, width: g.column, g)
     zoneScissor = Self.scissor(x: 0, y: g.top, width: g.textRight, g)
@@ -236,50 +281,10 @@ final class FrameBuilder {
     drawRows(source, content, cache: cache, c)
   }
 
-  /// 見えている行を組む（組版のキャッシュのコマはここで終える）。行頭はロープを 1 度辿って引き、前のコマで描いていない
-  /// 行だけ中身を読む。
-  func layRows(
-    _ rows: ClosedRange<Int>, _ source: Source, text: TextRope, cache: LineLayoutCache,
-    fonts: FontRegistry
-  ) -> [RowInFrame] {
-    var result: [RowInFrame] = []
-    result.reserveCapacity(rows.count)
-    let starts = text.lineStarts(rows.lowerBound..<(rows.upperBound + 1))
-    var overlays = CaretOverlays(
-      source.material.caret, drop: source.material.drop, caretVisible: source.caretVisible,
-      text: text, from: starts[0])
-    let highlights = source.material.highlights
-    let lastRow = text.lineCount - 1
-    for (index, row) in rows.enumerated() {
-      let start = starts[index]
-      let end = starts[index + 1]
-      let overlay = overlays.next(row: row, line: start..<end)
-      let highlighted = highlights.touches(start..<max(end, start + 1))
-      let laid = cache.line(
-        row: row,
-        source: { LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text) },
-        tabColumns: source.material.tabColumns, config: source.config, fonts: fonts,
-        carets: overlay.needsCarets || highlighted)
-      result.append(RowInFrame(row: row, start: start, end: end, laid: laid, overlay: overlay))
-    }
-    cache.endFrame()
-    return result
-  }
-
   /// 本文が右にまだ続く（横に隠れている部分がある）か。
   static func clipsRight(_ source: Source) -> Bool {
     let maximum = source.limits.maximum.x
     return min(max(0, source.position.x), maximum) < maximum - 0.5 / Double(source.material.scale)
-  }
-
-  /// このコマで描く行 1 つ。
-  struct RowInFrame {
-    let row: Int
-    /// 行頭と次の行頭のオフセット。
-    let start: Int
-    let end: Int
-    let laid: LaidOutLine
-    let overlay: RowOverlays
   }
 
   /// 横に見えている字——グリフの番号の区間と、その字の行内の位置の範囲（見えている字が無ければ nil）。行番号の列の下に
@@ -291,7 +296,7 @@ final class FrameBuilder {
 
   func visibleGlyphs(_ line: LaidOutLine, _ c: Context) -> VisibleGlyphs {
     let g = c.g
-    let originX = g.column - g.scrollX
+    let originX = c.originX
     let leftmost = Float((g.column - originX) / g.scale - Double(c.config.cell) * 4)
     let rightmost = Float((g.textRight - originX) / g.scale)
     let from = Self.lowerBound(line.xs, leftmost)

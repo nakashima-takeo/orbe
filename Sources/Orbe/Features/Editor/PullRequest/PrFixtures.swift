@@ -4,11 +4,12 @@
 
   /// PR のパネルの gallery / flow の fixture。渡された置き場に本物の git の場を作り、GitHub の代わりに差し替えの出どころが
   /// PR #131 のレビュー用 fixture（pr・commits・files・確認済みファイル・スレッド）を答える——main に 1 件、main から切った
-  /// ブランチ `feature/agent-hooks` に 3 件（StateHooks.swift の変更・EmitBuffer.swift の追加・HookRegistry.swift と
-  /// README.md の変更）。PR の先頭とコミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、帯は「この worktree で
-  /// チェックアウト済み」になる。
-  /// レビューのやりとりは `PrFixtureReview` が答える。出どころは面より先に根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に
-  /// 作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
+  /// ブランチ `feature/agent-hooks` に 3 件（StateHooks.swift の変更・EmitBuffer.swift と docs/spec/hooks.md の追加・
+  /// HookRegistry.swift と README.md の変更）。変更ファイル 5・確認済み 3・コミット 3（デザインの見本と同じ数）。PR の先頭と
+  /// コミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、手元とのずれは「この worktree でチェックアウト済み」になる。
+  /// 追加と削除の行数は、手元の git が数えた値を答える。
+  /// レビューのやりとりは `PrFixtureReview` が、レビューとチェックの結果は `PrFixtureResults` が答える。出どころは面より先に
+  /// 根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
   enum PrFixtures {
     static let branch = "feature/agent-hooks"
 
@@ -37,15 +38,24 @@
       let directory: URL
       /// 差し替えの GitHub のレビューのやりとり（書き込みの答え方を変えられる）。
       let review: PrFixtureReview
+      /// 差し替えの GitHub のレビューとチェックの結果（答える姿を変えられる）。
+      let results: PrFixtureResults
+      /// 差し替えの GitHub が中身の読みと確認済みの書き込みに返す失敗（失敗の札を撮る）。
+      let faults: Faults
       var group: TabGroup { tab.group }
       var pane: EditorPaneView { group.view.editor }
       var panel: PrPanel { pane.pullRequest }
       private var warmWindow: NSWindow?
 
-      init(tab: TerminalTab, directory: URL, review: PrFixtureReview) {
+      init(
+        tab: TerminalTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
+        faults: Faults
+      ) {
         self.tab = tab
         self.directory = directory
         self.review = review
+        self.results = results
+        self.faults = faults
       }
 
       func cleanup() {
@@ -63,12 +73,14 @@
         warmWindow = window
       }
 
-      /// 答えが出た（PR なら中身と帯まで揃った）。
+      /// 答えが出た（PR なら中身と手元とのずれ、レビューのやりとりと結果の答えまで揃った）。
       var isReady: Bool {
         switch panel.pullRequest.answer {
         case .reading: false
         case .pullRequest(let state):
           state.content != nil && panel.pullRequest.drift != nil && !panel.layout.items.isEmpty
+            && (state.review != nil || state.reviewFailure != nil)
+            && (state.results != nil || state.resultsFailure != nil)
         case .noPullRequest(let creation): creation.published != .checking
         case .unavailable: true
         }
@@ -109,8 +121,12 @@
       if case .defaultBranch = answer { try FixtureGit(directory: dir)(["switch", "-q", "main"]) }
       let root = GitWorktreeRoot.root(of: dir.path)
       let review = PrFixtureReview(head: { headCommit(answer, dir: dir) })
+      let results = PrFixtureResults(head: { headCommit(answer, dir: dir) })
+      let faults = Faults()
       _ = BranchPullRequest.shared(
-        for: root, source: source(answer, base: base, dir: dir, review: review))
+        for: root,
+        source: source(
+          answer, base: base, dir: dir, answers: (review, results), faults: faults))
       let group = TabGroup(
         key: root, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
       var settings = SettingsLayer()
@@ -120,16 +136,18 @@
       group.view.add(terminal: tab.terminal)
       group.view.show(terminal: tab.terminal)
       group.editor.selectScreen(.pullRequest)
-      return Scene(tab: tab, directory: dir, review: review)
+      return Scene(tab: tab, directory: dir, review: review, results: results, faults: faults)
     }
 
     private static let me = GitHubRepoName(nameWithOwner: "orbe/orbe")
 
     /// 差し替えの出どころ。確認済みの書き込みは覚えておき、読み直しの答えに載せる（GitHub と同じく、書いた値が次の読み直しに
-    /// 出る）。レビューのやりとりは `review` が答える。
+    /// 出る）。レビューのやりとりと、レビューとチェックの結果は `answers` が答える。
     private static func source(
-      _ answer: Answer, base: String, dir: URL, review: PrFixtureReview
+      _ answer: Answer, base: String, dir: URL,
+      answers: (review: PrFixtureReview, results: PrFixtureResults), faults: Faults
     ) -> PullRequestSource {
+      let review = answers.review
       let ref = GitHubBranchRef(repo: me, branch: branch)
       let found: GitHubBranchPullRequests.Branch
       switch answer {
@@ -158,19 +176,24 @@
         },
         branchExists: { _, completion in completion(.success(published)) },
         content: { _, completion in
+          if let failure = faults.content { return completion(.failure(failure)) }
           completion(
             .success(
-              content(
-                base: base, head: headCommit(answer, dir: dir),
-                commits: commits(since: base, in: dir),
-                viewed: viewed.paths, answer: answer)))
+              content(base: base, dir: dir, viewed: viewed.paths, answer: answer)))
         },
         setViewed: { value, paths, _, completion in
+          if let failure = faults.viewed {
+            return completion(GitHubViewedWrite(written: [], failure: failure))
+          }
           if value { viewed.paths.formUnion(paths) } else { viewed.paths.subtract(paths) }
           completion(GitHubViewedWrite(written: paths, failure: nil))
         },
-        review: { _, completion in completion(.success(review.read())) },
-        writeReview: { write, _, _, _, completion in review.write(write, completion: completion) })
+        review: { _, completion in
+          if let failure = review.readFailure { return completion(.failure(failure)) }
+          completion(.success(review.read()))
+        },
+        writeReview: { write, _, _, _, completion in review.write(write, completion: completion) },
+        results: { _, completion in completion(answers.results.read()) })
     }
 
     /// PR の先頭のコミット（`notFetched` なら手元に無いコミット）。
@@ -179,17 +202,28 @@
       return revision("HEAD", in: dir)
     }
 
-    /// 差し替えの GitHub の確認済みのパス（EmitBuffer.swift と HookRegistry.swift が確認済みから始まる）。
+    /// 差し替えの GitHub が返す失敗（nil なら通す）。
+    final class Faults {
+      /// 中身の読みに返す失敗。
+      var content: GitHubFailure?
+      /// 確認済みの書き込みに返す失敗。
+      var viewed: GitHubFailure?
+    }
+
+    /// 差し替えの GitHub の確認済みのパス（EmitBuffer.swift・HookRegistry.swift・hooks.md が確認済みから始まる）。
     private final class Viewed {
-      var paths: Set<String> = ["src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift"]
+      var paths: Set<String> = [
+        "src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift", "docs/spec/hooks.md",
+      ]
     }
 
     /// fixture の PR #131 の中身。答え方が `emoji` なら、コミットの題と README の名前に絵文字を混ぜ、`noFiles` なら、変更
     /// ファイルを空にする。
-    private static func content(
-      base: String, head: String, commits: [GitHubPullRequestContent.Commit], viewed: Set<String>,
-      answer: Answer
-    ) -> GitHubPullRequestContent {
+    private static func content(base: String, dir: URL, viewed: Set<String>, answer: Answer)
+      -> GitHubPullRequestContent
+    {
+      let commits = commits(since: base, in: dir)
+      let lines = lineCounts(since: base, in: dir)
       let emoji: Bool = if case .emoji = answer { true } else { false }
       let files: [(String, GitHubPullRequestContent.Change)] =
         if case .noFiles = answer {
@@ -197,22 +231,62 @@
         } else {
           [
             ("src/agent/StateHooks.swift", .modified), ("src/agent/EmitBuffer.swift", .added),
-            ("src/agent/HookRegistry.swift", .modified),
+            ("src/agent/HookRegistry.swift", .modified), ("docs/spec/hooks.md", .added),
             (emoji ? "📝 README.md" : "README.md", .modified),
           ]
         }
       return GitHubPullRequestContent(
         nodeID: "PR_131", number: 131, title: "StateHooks: emit(coalesce:) で renderer への通知を統一",
         url: "https://github.com/orbe/orbe/pull/131", isDraft: false, state: .open,
-        body: "renderer への通知経路を applyEmit から StateHooks.emit(_:coalesce:) に統一する。"
-          + "連続する AgentEvent は EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。",
+        body: description,
         author: "claude", baseRefName: "main", headRefName: branch, baseCommit: base,
-        headCommit: head, commitCount: commits.count,
+        headCommit: headCommit(answer, dir: dir), commitCount: commits.count,
         commits: commits.map {
-          .init(oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline)
+          .init(
+            oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline,
+            author: $0.author, authoredAt: $0.authoredAt)
         },
-        files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) })
+        files: files.map {
+          .init(
+            path: $0.0, change: $0.1, isViewed: viewed.contains($0.0),
+            additions: lines[$0.0]?.added ?? 0, deletions: lines[$0.0]?.deleted ?? 0)
+        },
+        additions: lines.values.reduce(0) { $0 + $1.added },
+        deletions: lines.values.reduce(0) { $0 + $1.deleted })
     }
+
+    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ、長い
+    /// 説明）。
+    private static let description = """
+      ## 概要
+
+      renderer への通知経路を `applyEmit` から `StateHooks.emit(_:coalesce:)` に統一する。連続する **AgentEvent** は \
+      EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。詳しくは [設計メモ](https://github.com/orbe/orbe/issues/120) を参照。
+
+      ## 変更点
+
+      - `StateHooks.emit` に `coalesce` を足す
+      - `EmitBuffer` に tail merge を足す
+        1. 同じ種類の知らせは最後の 1 つに畳む
+        2. 種類が違えば順序を保ったまま積む
+      - ~~applyEmit~~ は消す
+
+      > 描画は最新の状態だけを見せればよい。畳んだ数は、描画の負荷の目安として記録に残す。
+
+      ```swift
+      func emit(_ event: AgentEvent, coalesce: Bool = true) {
+        if coalesce, let last = buffer.tail, last.merges(event) {
+          buffer.replaceTail(with: last.merged(event))
+        } else {
+          buffer.append(event)
+        }
+      }
+      ```
+
+      | 種類 | 畳む |
+      |---|---|
+      | progress | する |
+      """
 
     /// main に 1 件、`branch` に 3 件。main のコミットを返す。
     private static func makeRepository(_ dir: URL) throws -> String {
@@ -233,10 +307,13 @@
         try git(["commit", "-qm", subject])
       }
       let registry = "final class HookRegistry {\n  var hooks: [String] = []\n"
+      // README の段落は、インラインの diff で折り返す長さ。
+      let readmeTail =
+        "知らせは描画の 1 コマの間に何度も届くので、同じ種類の知らせが続けば最後の 1 つに畳み、種類の違う知らせが挟まったら順序を保ったまま積む。畳んだ数は、描画の負荷の目安として記録に残す。"
       try commit(
         "agent: hooks を導入",
         [
-          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを描画へ渡す。\n"),
+          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを描画へ渡す。\(readmeTail)\n"),
           ("src/agent/StateHooks.swift", EditorDiffFixtures.original),
           ("src/agent/HookRegistry.swift", registry + "}\n"),
         ])
@@ -247,31 +324,37 @@
         [("src/agent/StateHooks.swift", EditorDiffFixtures.edited)])
       try commit(
         "EmitBuffer: tail merge を追加",
-        [("src/agent/EmitBuffer.swift", "final class EmitBuffer {\n  var tail: Int?\n}\n")])
+        [
+          ("src/agent/EmitBuffer.swift", "final class EmitBuffer {\n  var tail: Int?\n}\n"),
+          ("docs/spec/hooks.md", "# hooks\n\n知らせは EmitBuffer の tail で畳んでから描画へ渡す。\n"),
+        ])
       try commit(
         "StateHooksTests: testCoalesceSkipsUnrelated",
         [
           ("src/agent/HookRegistry.swift", registry + "  var order: [Int] = []\n}\n"),
-          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを、畳んでから描画へ渡す。\n"),
+          ("README.md", "# agent hooks\n\nエージェントの状態の知らせを、畳んでから描画へ渡す。\(readmeTail)\n"),
         ])
       return base
     }
 
-    /// `base` から手元の HEAD までのコミット（古い順）。
+    /// コミットの時刻の基準（読み直しのたびに中身が変わらないよう、プロセスで 1 つ）。
+    private static let epoch = Date()
+
+    /// `base` から手元の HEAD までのコミット（古い順）。作者は claude、時刻は見本と同じく、古い順に 3 日前・昨日・2 時間前
+    /// （4 件目からは今）。
     private static func commits(
       since base: String, in dir: URL
     ) -> [GitHubPullRequestContent.Commit] {
       let output = GitRunner.shared.runSync(
         ["log", "--reverse", "--format=%H%x09%s", "\(base)..HEAD"], cwd: dir.path)
-      return (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n").map {
-        let fields = $0.split(separator: "\t", maxSplits: 1)
-        return .init(oid: String(fields[0]), headline: String(fields[1]))
-      }
-    }
-
-    private static func revision(_ name: String, in dir: URL) -> String {
-      let output = GitRunner.shared.runSync(["rev-parse", name], cwd: dir.path)
-      return (String(bytes: output.stdout, encoding: .utf8) ?? "").trimmingCharacters(in: .newlines)
+      let ages: [TimeInterval] = [3 * 86_400, 86_400 + 3_600, 2 * 3_600]
+      return (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n")
+        .enumerated().map { offset, line in
+          let fields = line.split(separator: "\t", maxSplits: 1)
+          return .init(
+            oid: String(fields[0]), headline: String(fields[1]), author: "claude",
+            authoredAt: epoch.addingTimeInterval(-(offset < ages.count ? ages[offset] : 0)))
+        }
     }
 
     private struct PrPane: NSViewRepresentable {
@@ -280,6 +363,26 @@
       func makeNSView(context: Context) -> EditorPaneView { pane }
 
       func updateNSView(_ view: EditorPaneView, context: Context) {}
+    }
+  }
+
+  extension PrFixtures {
+    /// `base` から手元の HEAD までの、ファイルごとの追加と削除の行数（git の数え方）。
+    private static func lineCounts(since base: String, in dir: URL) -> [String: GitLineCounts] {
+      let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
+      var counts: [String: GitLineCounts] = [:]
+      for line in (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n") {
+        let fields = line.split(separator: "\t", maxSplits: 2)
+        guard fields.count == 3 else { continue }
+        counts[String(fields[2])] = GitLineCounts(
+          added: Int(fields[0]) ?? 0, deleted: Int(fields[1]) ?? 0)
+      }
+      return counts
+    }
+
+    private static func revision(_ name: String, in dir: URL) -> String {
+      let output = GitRunner.shared.runSync(["rev-parse", name], cwd: dir.path)
+      return (String(bytes: output.stdout, encoding: .utf8) ?? "").trimmingCharacters(in: .newlines)
     }
   }
 #endif

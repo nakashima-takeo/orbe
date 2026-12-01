@@ -40,7 +40,8 @@ extension WindowController {
     let state = TabState(
       cwd: cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: workspaces[workspaceIndex]))
+    let ws = workspaces[workspaceIndex]
+    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
     if let firstInput { tab.addWakeInput(firstInput) }
     let opened = place(tab, workspaceIndex: workspaceIndex, selects: true)
     refreshAgentSessionTabs()
@@ -111,5 +112,37 @@ extension WindowController {
     tab.group.materialize()
     model.content.addSubview(view)  // viewDidMoveToWindow → createSurface
     view.removeFromSuperview()  // detach。surface は生存
+  }
+
+  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
+  func configureAgentDefaults() {
+    agentLauncher.availableAgentsProvider = { [weak self] in
+      guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
+      return self.availableAgents(in: self.current)
+    }
+    agentLauncher.configuredDefault = { [weak self] in
+      self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
+    }
+    agentLauncher.onSetDefault = { [weak self] command in
+      self?.applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: .global)
+    }
+  }
+
+  /// 指定 workspace で起動可能なエージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
+  func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
+  }
+
+  /// 指定 workspace の実効デフォルトエージェント。
+  func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    let available = AgentCatalog.availableAgents(
+      detected: agentLauncher.detectedAgents, settings: settings)
+    guard
+      let command = AgentLauncher.resolveDefault(
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
+    else { return nil }
+    return available.first { $0.command == command }
   }
 }

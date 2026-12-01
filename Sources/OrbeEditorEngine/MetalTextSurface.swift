@@ -25,6 +25,8 @@ final class MetalTextSurface: TextSurface {
   /// スクロールを共にする相手と、自分が先に結んだ面か（→ `shareScroll`）。
   weak var partner: MetalTextSurface?
   var leadsScroll = false
+  /// 閉じた（→ `close`）。閉じた面の取引は確定しない。
+  var isClosed = false
   /// 最後に描いたミニマップの配置（描画スレッドが書く）。
   let placementBox = MinimapPlacementBox()
   let style: TextSurfaceStyle
@@ -57,14 +59,22 @@ final class MetalTextSurface: TextSurface {
   var pending = Pending()
   /// 押された強調の地（同じ列の押し直しを書かない）。
   private var highlights = Highlights()
-  /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）。
+  /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）と、材料への書き込みに積んだ並びの版
+  /// （まだ積んでいなければ nil）。
   var rows: RowLayout
-  /// 差し込んだ行の出どころと、行の右端の印の押下の受け手（どちらも並びと一緒に置く）。
+  var writtenRows: Int?
+  /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
+  private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
+  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、出どころから引いたもの（→ `InsertedSource`。どれも並びと一緒に置く）。
   weak var rowSource: (any SurfaceRowSource)?
-  weak var trailingMarkTarget: (any SurfaceTrailingMarkTarget)?
-  /// ポインタの下の、印を出せる行と、表示の構成の印の絵を描いた材料（通常・印の上）。
-  var trailingMarkHover: TrailingMarkHover?
-  var trailingMarkLooks: (normal: ZoneMaterial, hovered: ZoneMaterial)?
+  weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  var inserted = InsertedSource()
+  /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
+  var leadingMarkHover: LeadingMarkSpot?
+  var leadingMarkDrag: LeadingMarkDrag?
+  /// 印を押してから離すまで（引く操作を知らせずに終えた後も、離すまでは絵を出さない）。
+  var leadingMarkHeld = false
+  var leadingMarkLook: ZoneMaterial?
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -73,8 +83,7 @@ final class MetalTextSurface: TextSurface {
   let painter = ZonePainter()
   /// 入力欄の場（入力欄の id で引く）と、場に振る通し番号。
   var fields: [AnyHashable: EditingSite] = [:]
-  /// 取引の中で、どの絵の差し込みも描いていない場になりえた入力欄（作った・描き直した絵から消えた・描いていた絵の差し込みを
-  /// 外した。取引の終わりに、どの絵の差し込みも描いていなければ閉じる）。
+  /// 取引の中で、どの絵の差し込みも描いていない場になりえた入力欄（取引の終わりに、どの絵の差し込みも描いていなければ閉じる）。
   var unplacedFields: Set<AnyHashable> = []
   var nextFieldSerial = 0
   /// 主（→ `Primary`）と、絵の差し込みの文が主の間の、その文の選択。
@@ -126,15 +135,13 @@ final class MetalTextSurface: TextSurface {
         config: config, notify: notify)
     }
     appearanceDidChange()
-    let rows = rows
-    write { $0.rows = rows }
   }
 
   isolated deinit {
     let id = id
     scroll.leave()
     RenderThread.shared.perform { $0.detach(id) }
-    partner?.settleGaps()
+    partner?.partnerDidClose()
   }
 
   // MARK: - 選択と編集（契約）
@@ -261,14 +268,14 @@ final class MetalTextSurface: TextSurface {
   /// 外観・色空間・倍率で色を解き直して置く。
   func appearanceDidChange() {
     let palette = FramePalette(
-      style: style, lineStyles: presentation.lineStyles, appearance: textView.effectiveAppearance,
+      style: style, presentation: presentation, appearance: textView.effectiveAppearance,
       space: space, scale: scale)
     write { $0.palette = palette }
     zonesAppearanceDidChange()
-    if presentation.trailingMark != nil {
+    if presentation.leadingMark != nil {
       transact {
-        paintTrailingMark()
-        publishTrailingMark()
+        paintLeadingMark()
+        publishLeadingMark()
       }
     }
   }
@@ -315,26 +322,6 @@ final class MetalTextSurface: TextSurface {
     RenderThread.shared.perform { renderer in
       for id in ids { renderer.wake(id) }
     }
-  }
-
-  /// スクロールの状態を `other` と共にする。位置はこの面のものを引き継ぎ、先に結んだ面はこの面だけになる。
-  func shareScroll(with other: any TextSurface) {
-    guard let other = other as? MetalTextSurface, other !== self else {
-      preconditionFailure("スクロールを共にできるのは、同じエンジンの別の面だけ")
-    }
-    precondition(partner == nil && other.partner == nil, "いまスクロールを共にしていない面どうしで結ぶ")
-    flush()
-    other.flush()
-    scroll.share(with: other.scroll)
-    partner = other
-    other.partner = self
-    leadsScroll = true
-    other.leadsScroll = false
-    settleGaps()
-    other.settleGaps(keepingFirstVisibleLine: false)
-    wake()
-    refreshViewport()
-    other.refreshViewport()
   }
 
   // MARK: - 焦点と撮影

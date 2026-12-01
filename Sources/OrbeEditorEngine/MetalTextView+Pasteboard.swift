@@ -125,7 +125,7 @@ extension MetalTextView {
     guard let surface, let host = surface.host, overview.area(at: point) == nil else { return nil }
     let target = surface.target(at: point)
     switch target {
-    case .button, .trailingMark: return nil
+    case .button, .leadingMark: return nil
     default: break
     }
     surface.input {
@@ -150,7 +150,7 @@ extension MetalTextView {
         surface.setPrimary(.zoneText)
       case .zoneSpace:
         surface.setPrimary(.body)
-      case .button, .trailingMark:
+      case .button, .leadingMark:
         break
       }
     }
@@ -171,7 +171,9 @@ extension MetalTextView {
     let inside =
       selection.length > 0 && hit.offset >= selection.location
       && hit.offset <= NSMaxRange(selection)
-    if !inside { site.editor.select(CursorList(Cursor(hit.offset)), reveal: .none) }
+    if !inside {
+      site.editor.select(CursorList(Cursor(hit.offset, upstream: hit.upstream)), reveal: .none)
+    }
   }
 
   /// AppKit が開く直前に足す項目のうち、AutoFill を取り除く（Writing Tools はメニューに足させない。サービスは残す）。

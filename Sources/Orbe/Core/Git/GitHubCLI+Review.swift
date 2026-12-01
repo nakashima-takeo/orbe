@@ -26,7 +26,7 @@ extension GitHubCLI {
     }
   }
 
-  /// レビューへの書き込み 1 つを、PR `nodeID` に送る。`pendingReview` は送る前に分かっている自分の保留中のレビュー。
+  /// レビューへの書き込み 1 つを、PR `nodeID` に送る。`pendingReview` は送る前に分かっている自分の未送信のレビュー。
   /// `reviewedCommit` は、利用者が見ていたレビューのやりとりを読んだ時点の PR の先頭のコミット。書き込みが何回の呼び出しに
   /// なるかは `GitHubReviewWriting` が決める。
   func writeReview(
@@ -46,25 +46,29 @@ extension GitHubCLI {
   }
 }
 
-/// レビューへの書き込み。どれも保留中のレビューに積む（解決と、その取り消しと、レビューの送信を除く）。
+/// レビューへの書き込み。新しいスレッドと返信は、未送信のレビューに積む。ほかは、その場で反映される。
 enum GitHubReviewWrite: Equatable {
-  /// 行 `line` に新しいスレッドを付ける。`commit` は、行の番号を数えた diff の PR の先頭のコミット。保留中のレビューが
+  /// 行の範囲 `lines` に新しいスレッドを付ける。`commit` は、行の番号を数えた diff の PR の先頭のコミット。未送信のレビューが
   /// 無ければ、作るレビューをこのコミットに結ぶ。在れば使わない（足すスレッドの入力にコミットの欄が無く、行は GitHub が
   /// 決めるコミットの diff の行として読まれる）。
-  case addThread(path: String, side: GitHubDiffSide, line: Int, commit: String, body: String)
+  case addThread(path: String, lines: GitHubLineRange, commit: String, body: String)
   /// スレッドに返信する。`resolve` なら、返信が通った後にスレッドを解決する。
   case reply(thread: String, body: String, resolve: Bool)
   /// スレッドを解決する（偽なら解決を取り消す）。
   case setResolved(thread: String, Bool)
-  /// レビューを送信する（保留中のコメントがあれば、まとめて公開する）。`body` が空なら全体へのコメントを付けない。
-  /// 保留中のレビューが無ければ、作って送るレビューを、レビューのやりとりを読んだ時点の先頭のコミットに結ぶ（承認を、
+  /// レビューを送信する（未送信のコメントがあれば、まとめて公開する）。`body` が空なら全体へのコメントを付けない。
+  /// 未送信のレビューが無ければ、作って送るレビューを、レビューのやりとりを読んだ時点の先頭のコミットに結ぶ（承認を、
   /// 利用者が見ていないコミットに付けない）。在れば、送信の入力にコミットの欄が無いので結ばない。
   case submit(GitHubReviewEvent, body: String)
+  /// コメントの本文を `body` に書き換える（未送信のコメントも、送信済みのコメントも）。
+  case updateComment(String, body: String)
+  /// コメントを削除する。
+  case deleteComment(String)
 }
 
 /// レビューへの書き込みの結果。
 struct GitHubReviewWriteResult: Equatable {
-  /// 書き込みの後の自分の保留中のレビュー（分かった限り。送信が通れば nil）。
+  /// 書き込みの後の自分の未送信のレビュー（分かった限り。送信が通れば nil）。
   let pendingReview: String?
   /// 通らなかった呼び出しがあれば、その失敗の種類。失敗した呼び出しより後の呼び出しは送らない。
   let failure: GitHubFailure?
@@ -78,8 +82,8 @@ struct GitHubReviewWriteResult: Equatable {
   }
 }
 
-/// 書き込み 1 つを、GraphQL の mutation の呼び出しに分けて順に送る。保留中のレビューがあればその ID を名指しする。無いときの
-/// スレッドの追加は、レビューの作成と最初のスレッドを 1 回の呼び出しで送る（スレッドが通らなければ、空の保留中のレビューを
+/// 書き込み 1 つを、GraphQL の mutation の呼び出しに分けて順に送る。未送信のレビューがあればその ID を名指しする。無いときの
+/// スレッドの追加は、レビューの作成と最初のスレッドを 1 回の呼び出しで送る（スレッドが通らなければ、空の未送信のレビューを
 /// GitHub に残さない）。無いときの返信は、レビューを作ってから返信する。
 struct GitHubReviewWriting {
   let cli: GitHubCLI
@@ -90,8 +94,8 @@ struct GitHubReviewWriting {
 
   func write(_ write: GitHubReviewWrite) -> GitHubReviewWriteResult {
     switch write {
-    case .addThread(let path, let side, let line, let commit, let body):
-      let thread = GitHubReviewMutation.Thread(path: path, side: side, line: line, body: body)
+    case .addThread(let path, let lines, let commit, let body):
+      let thread = GitHubReviewMutation.Thread(path: path, lines: lines, body: body)
       guard let review = pendingReview else {
         return finish(
           send(.createReview(pullRequest: pullRequest, commit: commit, thread: thread)).map { $0 },
@@ -131,10 +135,16 @@ struct GitHubReviewWriting {
           .submitNew(pullRequest: pullRequest, commit: reviewedCommit, event: event, body: body)
         }
       return finish(send(mutation).map { _ in nil }, else: pendingReview)
+    case .updateComment(let comment, let body):
+      return finish(
+        send(.updateComment(comment, body: body)).map { _ in pendingReview }, else: pendingReview)
+    case .deleteComment(let comment):
+      return finish(
+        send(.deleteComment(comment)).map { _ in pendingReview }, else: pendingReview)
     }
   }
 
-  /// 通れば、その後の保留中のレビュー。通らなければ `fallback`（送る前に分かっていたもの）。
+  /// 通れば、その後の未送信のレビュー。通らなければ `fallback`（送る前に分かっていたもの）。
   private func finish(
     _ sent: Result<String?, GitHubFailure>, else fallback: String?
   ) -> GitHubReviewWriteResult {
@@ -159,16 +169,15 @@ struct GitHubReviewWriting {
   }
 }
 
-/// レビューの mutation 1 回分。レスポンスは、エイリアス `m` の下にある値 1 つの `id` だけを読む（通ったかと、作ったものの ID）。
+/// レビューの mutation 1 回分。レスポンスは、エイリアス `m` の下にある値の最初の `id` だけを読む（通ったかと、作ったものの ID）。
 enum GitHubReviewMutation {
   struct Thread {
     let path: String
-    let side: GitHubDiffSide
-    let line: Int
+    let lines: GitHubLineRange
     let body: String
   }
 
-  /// 保留中のレビューを作り、レビューをコミット `commit`（利用者が見ていた先頭）に結ぶ（`thread` があれば、最初のスレッドも
+  /// 未送信のレビューを作り、レビューをコミット `commit`（利用者が見ていた先頭）に結ぶ（`thread` があれば、最初のスレッドも
   /// 1 回で付ける。スレッドの行は、そのコミットの diff の行として読まれる）。送信の `event` は渡さない（渡すと作った時点で
   /// 送信になる）。
   case createReview(pullRequest: String, commit: String, thread: Thread?)
@@ -176,8 +185,11 @@ enum GitHubReviewMutation {
   case reply(thread: String, review: String, body: String)
   case setResolved(thread: String, Bool)
   case submit(review: String, event: GitHubReviewEvent, body: String)
-  /// 保留中のレビューが無いときの送信（作って、すぐ送る）。レビューを `commit` に結ぶ。
+  /// 未送信のレビューが無いときの送信（作って、すぐ送る）。レビューを `commit` に結ぶ。
   case submitNew(pullRequest: String, commit: String, event: GitHubReviewEvent, body: String)
+  case updateComment(String, body: String)
+  /// 答えには、消したコメントと、それが属したレビューを問う（どちらかの ID が載れば通った）。
+  case deleteComment(String)
 
   /// どの mutation も同じ引数で、リクエストの本文は標準入力から読ませる。
   static let arguments = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
@@ -195,8 +207,11 @@ enum GitHubReviewMutation {
       var fields = ["pullRequestId:$pr", "commitOID:$commit"]
       var variables: [String: Value] = ["pr": .string(pullRequest), "commit": .string(commit)]
       if let thread {
-        declarations += ["$path:String!", "$line:Int!", "$side:DiffSide!", "$body:String!"]
-        fields.append("threads:[{path:$path,line:$line,side:$side,body:$body}]")
+        declarations +=
+          ["$path:String!", "$line:Int!", "$side:DiffSide!"]
+          + Self.startDeclarations(thread) + ["$body:String!"]
+        fields.append(
+          "threads:[{path:$path,line:$line,side:$side,\(Self.startFields(thread))body:$body}]")
         variables.merge(Self.variables(thread)) { $1 }
       }
       return (
@@ -204,10 +219,13 @@ enum GitHubReviewMutation {
           + "\(fields.joined(separator: ","))}){pullRequestReview{id}}}", variables
       )
     case .addThread(let review, let thread):
+      let declarations =
+        (["$review:ID!", "$path:String!", "$line:Int!", "$side:DiffSide!"]
+        + Self.startDeclarations(thread) + ["$body:String!"]).joined(separator: ",")
       return (
-        "mutation($review:ID!,$path:String!,$line:Int!,$side:DiffSide!,$body:String!)"
+        "mutation(\(declarations))"
           + "{m:addPullRequestReviewThread(input:{pullRequestReviewId:$review,path:$path,"
-          + "line:$line,side:$side,body:$body}){thread{id}}}",
+          + "line:$line,side:$side,\(Self.startFields(thread))body:$body}){thread{id}}}",
         Self.variables(thread).merging(["review": .string(review)]) { $1 }
       )
     case .reply(let thread, let review, let body):
@@ -234,6 +252,18 @@ enum GitHubReviewMutation {
           Input("pr", "ID!", "pullRequestId", .string(pullRequest)),
           Input("commit", "GitObjectID!", "commitOID", .string(commit)),
         ], event: event, body: body)
+    case .updateComment(let comment, let body):
+      return (
+        "mutation($comment:ID!,$body:String!){m:updatePullRequestReviewComment("
+          + "input:{pullRequestReviewCommentId:$comment,body:$body}){pullRequestReviewComment{id}}}",
+        ["comment": .string(comment), "body": .string(body)]
+      )
+    case .deleteComment(let comment):
+      return (
+        "mutation($comment:ID!){m:deletePullRequestReviewComment(input:{id:$comment})"
+          + "{pullRequestReviewComment{id} pullRequestReview{id}}}",
+        ["comment": .string(comment)]
+      )
     }
   }
 
@@ -258,12 +288,27 @@ enum GitHubReviewMutation {
       .compactMap { $0?.id }.first
   }
 
+  /// スレッドの変数（行は終わりの行。始まりの行は、範囲のスレッドだけが持つ）。
   private static func variables(_ thread: Thread) -> [String: Value] {
-    [
-      "path": .string(thread.path), "line": .int(thread.line),
-      "side": .string(thread.side.rawValue),
+    var variables: [String: Value] = [
+      "path": .string(thread.path), "line": .int(thread.lines.end.line),
+      "side": .string(thread.lines.end.side.rawValue),
       "body": .string(thread.body),
     ]
+    if let start = thread.lines.start {
+      variables["startLine"] = .int(start.line)
+      variables["startSide"] = .string(start.side.rawValue)
+    }
+    return variables
+  }
+
+  /// 範囲のスレッドの、始まりの行の変数の宣言と入力の欄（1 行のスレッドなら無い）。
+  private static func startDeclarations(_ thread: Thread) -> [String] {
+    thread.lines.start == nil ? [] : ["$startLine:Int!", "$startSide:DiffSide!"]
+  }
+
+  private static func startFields(_ thread: Thread) -> String {
+    thread.lines.start == nil ? "" : "startLine:$startLine,startSide:$startSide,"
   }
 
   /// mutation の入力の欄 1 つと、それに渡す変数。

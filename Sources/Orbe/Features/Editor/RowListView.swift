@@ -2,7 +2,9 @@ import AppKit
 
 /// 行を並べる列（`RowList` の文書）。行は数万になりうるので、見えている行の数＋1 本の枠だけを持ち、行 r を枠
 /// r mod 本数 に割り当てて使い回す——送って描き直すのは新しく見えた行だけで、行の数が変わっても列の高さを変えるだけ
-/// （行ごとの仕事をしない）。行はどれも同じ高さ（`rowHeight`）。既定では最後の行の下に行 1 つ分の空きを持つ——末尾まで
+/// （行ごとの仕事をしない）。行の高さは既定でどれも同じ（`rowHeight`）で、源が行ごとの高さを答えれば行ごとに違う。行の
+/// 位置と当たりは、組を読み直したときに作る寸法（`RowListMetrics`）から引き、枠の本数はいちばん低い行の高さで決める。
+/// 既定では最後の行の下に行 1 つ分（`rowHeight`）の空きを持つ——末尾まで
 /// 送っても最後の行が下端に付かない（VS Code の一覧と同じ）。空きは文書の内側なので、ホイール・つまみ・End のどれでも届き、
 /// 押しても行は無い。高さを行の数に合わせる列（浮く一覧）は空きを持たない（`trailingSpace`）。
 ///
@@ -15,9 +17,6 @@ import AppKit
 /// 部品の押下に源が錨を返せば、留める行の上端を押した行の窓の中の高さに合わせ続け、押し続けの守りを張る
 /// （→ `RowListAnchor`・`RowListPressGuard`）。上へは原点が 0 に着くまでしか送らず、下へ送りきれなければ文書の下に一時の
 /// 空きを足して収める。外せば空きを取り、原点を範囲に収める。
-///
-/// 頭（`RowListHeader`）を持てば、最初の行の上に置き、行と一緒に送る。頭の高さは中身と列の幅で決まり、行の位置は頭の高さ
-/// だけ下がる。頭は行ではないので、行の番号・選択・キーの対象にならず、押下は頭の view が受ける。
 final class RowListView<Source: RowListSource>: NSView {
   let source: Source
   let rowHeight: CGFloat
@@ -26,8 +25,10 @@ final class RowListView<Source: RowListSource>: NSView {
   var emoji: NSFont?
   /// 描いている行の組（`reloadRows` で源から写す）。問いと操作はすべてこれで渡す。
   private var drawn: Source.Rows
+  /// 行の並びの寸法（`reloadRows` で源から作る）。
+  private var metrics: RowListMetrics
   /// 列の高さを決めた行の数（`reloadRows` で源から写す）。
-  private(set) var rowCount = 0
+  var rowCount: Int { metrics.count }
   /// 留める行と、その上端を合わせる窓の中の高さ。
   private var anchor: (rows: RowListAnchor<Source.Selection>, windowY: CGFloat)?
   /// 錨のための一時の空き（文書の下）。
@@ -37,9 +38,6 @@ final class RowListView<Source: RowListSource>: NSView {
   /// ポインタが列の中に居るか（入った・中で動いた・押したで立ち、出た・外で動いた・窓に載り直したで下りる）。
   private var pointerIsInside = false
   private var slots: [Source.RowView] = []
-  /// 最初の行の上に置く頭と、その高さ（頭が無ければ 0。→ `setHeader`・`headerDidChange`）。
-  var header: (any RowListHeader)?
-  var headerHeight: CGFloat = 0
 
   /// 選んでいる行の番号（源の選択を写したもの）。
   var selectedRow: Int? {
@@ -55,6 +53,7 @@ final class RowListView<Source: RowListSource>: NSView {
     self.rowHeight = rowHeight
     self.trailingSpace = trailingSpace
     drawn = source.rows
+    metrics = RowListMetrics(uniform: rowHeight, count: 0)
     super.init(frame: .zero)
     setAccessibilityElement(true)
     setAccessibilityRole(.list)
@@ -77,13 +76,16 @@ final class RowListView<Source: RowListSource>: NSView {
 
   // MARK: - 行
 
-  /// 行の組を写し直し、行の数・高さ・中身を読み直す。見えている行の枠は捨てずに中身だけを差し替える。錨があれば、留める行を
+  /// 行の組を写し直し、行の数・高さ（行の並びの寸法）・中身を読み直す。見えている行の枠は捨てずに中身だけを差し替える。錨があれば、留める行を
   /// 押した行の高さへ送る。前の写しは裏で手放す（列が最後の持ち主になりうるので、数万行の組の解放を main に載せない）。
   func reloadRows() {
     let previous = drawn
     drawn = source.rows
     DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
-    rowCount = source.rowCount(in: drawn)
+    let count = source.rowCount(in: drawn)
+    metrics =
+      source.rowHeights(in: drawn).map { RowListMetrics(heights: $0, fallback: rowHeight) }
+      ?? RowListMetrics(uniform: rowHeight, count: count)
     holdAnchor()
     resizeDocument()
     layoutRows()
@@ -95,13 +97,10 @@ final class RowListView<Source: RowListSource>: NSView {
     source.row(of: selection, in: drawn)
   }
 
-  /// 行の高さの和（最後の行の下の空きと一時の空きを含まない）。
-  private var rowsHeight: CGFloat { CGFloat(rowCount) * rowHeight }
+  /// 行と最後の行の下の空きの高さの和（一時の空きを含まない）。
+  private var contentHeight: CGFloat { metrics.total + (trailingSpace ? rowHeight : 0) }
 
-  /// 頭・行・最後の行の下の空きの高さの和（一時の空きを含まない）。
-  private var contentHeight: CGFloat { headerHeight + rowsHeight + (trailingSpace ? rowHeight : 0) }
-
-  /// 文書の高さ（頭・行・最後の行の下の空き・一時の空き）。
+  /// 文書の高さ（行・最後の行の下の空き・一時の空き）。
   func resizeDocument() {
     let height = contentHeight + bottomSpace
     guard frame.height != height else { return }
@@ -112,13 +111,13 @@ final class RowListView<Source: RowListSource>: NSView {
     guard width != frame.width else { return }
     setFrameSize(NSSize(width: width, height: frame.height))
     for slot in slots { slot.setFrameSize(NSSize(width: width, height: slot.frame.height)) }
-    headerDidChange()
   }
 
   /// 見えている行に枠を割り当てて描かせる（行が見えなくなった枠は隠す）。
   func layoutRows() {
     let visible = visibleRect
-    let capacity = Int((max(visible.height, rowHeight) / rowHeight).rounded(.up)) + 1
+    let lowest = metrics.minHeight
+    let capacity = Int((max(visible.height, lowest) / lowest).rounded(.up)) + 1
     while slots.count < capacity {
       let slot = source.makeRowView()
       slot.frame = NSRect(x: 0, y: 0, width: bounds.width, height: rowHeight)
@@ -126,7 +125,7 @@ final class RowListView<Source: RowListSource>: NSView {
       slots.append(slot)
     }
     let count = shownCount
-    let first = min(Int(max(0, visible.minY - headerHeight) / rowHeight), count)
+    let first = min(metrics.row(at: max(0, visible.minY)) ?? count, count)
     var shown = Set<Int>()
     var row = first
     while row < count {
@@ -225,13 +224,11 @@ final class RowListView<Source: RowListSource>: NSView {
 
   func rect(ofRow row: Int) -> NSRect {
     NSRect(
-      x: 0, y: headerHeight + CGFloat(row) * rowHeight, width: bounds.width, height: rowHeight)
+      x: 0, y: metrics.top(of: row), width: bounds.width, height: metrics.height(of: row))
   }
 
   private func row(at point: NSPoint) -> Int? {
-    guard point.y >= headerHeight else { return nil }
-    let row = Int((point.y - headerHeight) / rowHeight)
-    return row < shownCount ? row : nil
+    metrics.row(at: point.y).flatMap { $0 < shownCount ? $0 : nil }
   }
 
   /// 見えている行 `row` の枠。
@@ -381,9 +378,7 @@ final class RowListView<Source: RowListSource>: NSView {
     slots.filter { $0.row != nil }.sorted { $0.row! < $1.row! }
   }
 
-  override func accessibilityChildren() -> [Any]? {
-    (header.map { [$0] } ?? []) + (accessibilityRows() ?? [])
-  }
+  override func accessibilityChildren() -> [Any]? { accessibilityRows() }
 
   override func accessibilityVisibleRows() -> [Any]? { accessibilityRows() }
 

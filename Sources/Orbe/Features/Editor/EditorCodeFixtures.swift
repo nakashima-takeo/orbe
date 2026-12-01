@@ -52,7 +52,7 @@
 
       """
 
-    /// タブでインデントした断片（Go）。タブの幅と長い行の横スクロールを flow が撮る。
+    /// タブでインデントした断片（Go）。タブの幅と、長い行の続きの段が行頭のタブの幅だけ字下げされる姿を flow が撮る。
     static let tabbed = """
       package main
 
@@ -61,7 +61,7 @@
       func main() {
       \tfor i := 0; i < 3; i++ {
       \t\tif i%2 == 0 {
-      \t\t\tfmt.Println("even", i, "https://go.dev/doc/effective_go#for", "keeps the line past the pane edge")
+      \t\t\tfmt.Println("even", i, "https://go.dev/doc/effective_go#for", "continues on the next segment")
 
       \t\t\tcontinue
       \t\t}
@@ -139,8 +139,11 @@
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
-    @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
+    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。`style` は面を作るときの見え方。
+    @MainActor static func scene(
+      queriesRoot: URL, in place: URL,
+      style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+    ) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-code-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -159,7 +162,7 @@
       try Data(longEdited.utf8).write(to: longURL)
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
-        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
+        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }, style: style))
       group.editor.selectScreen(.files)
       let document = try group.editor.open(url, as: .pinned)
       return Scene(group: group, document: document, directory: dir)

@@ -17,6 +17,10 @@ struct GitHubPullRequestContent: Equatable {
     let oid: String
     /// コミットメッセージの 1 行目。
     let headline: String
+    /// 作者（GitHub のアカウントの login。アカウントに結び付かないコミットはコミットに書かれた名前。どちらも無ければ nil）。
+    var author: String?
+    /// 作者の時刻（GitHub の authoredDate。rebase や amend で書き直しても変わらない）。
+    var authoredAt: Date?
   }
 
   struct File: Equatable {
@@ -24,6 +28,9 @@ struct GitHubPullRequestContent: Equatable {
     let change: Change
     /// 確認済み（GitHub の Viewed）。確認済みだったが後の push で外れたファイルは偽。
     let isViewed: Bool
+    /// 追加と削除の行数（GitHub が数えた値。バイナリのファイルは 0）。
+    var additions = 0
+    var deletions = 0
   }
 
   /// GraphQL の node ID（確認済みの書き込みが名指しする）。
@@ -48,6 +55,9 @@ struct GitHubPullRequestContent: Equatable {
   /// PR のコミット。GitHub が返す新しい側の 250 件まで。
   var commits: [Commit]
   var files: [File]
+  /// PR 全体の追加と削除の行数（GitHub が数えた値）。
+  var additions = 0
+  var deletions = 0
 }
 
 /// PR の中身の問い合わせの引数と、答えの読み方。コミットと変更ファイルは `pageSize` 件ずつのページで読み、1 ページを
@@ -63,16 +73,18 @@ enum GitHubPullRequestQuery {
   }
 
   private static let commitsFields =
-    "nodes{commit{oid messageHeadline}} pageInfo{hasNextPage endCursor}"
+    "nodes{commit{oid messageHeadline authoredDate author{name user{login}}}} "
+    + "pageInfo{hasNextPage endCursor}"
   private static let filesFields =
-    "nodes{path changeType viewerViewedState} pageInfo{hasNextPage endCursor}"
+    "nodes{path changeType viewerViewedState additions deletions} "
+    + "pageInfo{hasNextPage endCursor}"
 
   /// 1 ページ目。PR の値と、コミット・変更ファイルの先頭のページ。
   static func firstPageArguments(_ id: GitHubItemID) -> [String] {
     arguments(
       id,
       fields: "id number title url isDraft state body author{login} baseRefName headRefName "
-        + "baseRefOid headRefOid commits(first:\(pageSize)){totalCount \(commitsFields)} "
+        + "baseRefOid headRefOid additions deletions commits(first:\(pageSize)){totalCount \(commitsFields)} "
         + "files(first:\(pageSize)){\(filesFields)}", after: nil)
   }
 
@@ -123,7 +135,8 @@ enum GitHubPullRequestQuery {
         isDraft: node.isDraft, state: state, body: node.body, author: node.author?.login,
         baseRefName: node.baseRefName, headRefName: node.headRefName,
         baseCommit: node.baseRefOid, headCommit: node.headRefOid,
-        commitCount: node.commits.totalCount, commits: node.commits.nodes, files: node.files.nodes)
+        commitCount: node.commits.totalCount, commits: node.commits.nodes, files: node.files.nodes,
+        additions: node.additions, deletions: node.deletions)
       commits = node.commits.pageInfo
       files = node.files.pageInfo
     }
@@ -171,6 +184,8 @@ private struct FirstNode: Decodable {
   let headRefName: String
   let baseRefOid: String
   let headRefOid: String
+  let additions: Int
+  let deletions: Int
   let commits: CountedCommits
   let files: GitHubPage<GitHubPullRequestContent.File>
 }
@@ -189,24 +204,36 @@ private struct NextNode: Decodable {
   let files: GitHubPage<GitHubPullRequestContent.File>?
 }
 
-/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline}}`）。
+/// コミットの作者（`author{name user{login}}`。アカウントに結び付かなければ `user` が無い）。
+private struct CommitAuthor: Decodable {
+  struct User: Decodable { let login: String }
+  let name: String?
+  let user: User?
+}
+
+/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline authoredDate author{name user{login}}}}`）。
 extension GitHubPullRequestContent.Commit: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case commit, oid, messageHeadline
+    case commit, oid, messageHeadline, authoredDate, author
   }
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self).nestedContainer(
       keyedBy: CodingKeys.self, forKey: .commit)
+    let author = try c.decodeIfPresent(CommitAuthor.self, forKey: .author)
     self.init(
       oid: try c.decode(String.self, forKey: .oid),
-      headline: try c.decode(String.self, forKey: .messageHeadline))
+      headline: try c.decode(String.self, forKey: .messageHeadline),
+      author: author?.user?.login ?? author?.name.flatMap { $0.isEmpty ? nil : $0 },
+      authoredAt: try c.decodeIfPresent(String.self, forKey: .authoredDate).flatMap {
+        try? Date($0, strategy: .iso8601)
+      })
   }
 }
 
 extension GitHubPullRequestContent.File: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case path, changeType, viewerViewedState
+    case path, changeType, viewerViewedState, additions, deletions
   }
 
   /// Orbe が知らない変化の種類（GitHub が今後足すもの）は「変更」として読む（一覧ごと読めなくしない）。
@@ -216,6 +243,8 @@ extension GitHubPullRequestContent.File: Decodable {
       path: try c.decode(String.self, forKey: .path),
       change: GitHubPullRequestContent.Change(
         rawValue: try c.decode(String.self, forKey: .changeType)) ?? .modified,
-      isViewed: try c.decodeIfPresent(String.self, forKey: .viewerViewedState) == "VIEWED")
+      isViewed: try c.decodeIfPresent(String.self, forKey: .viewerViewedState) == "VIEWED",
+      additions: try c.decode(Int.self, forKey: .additions),
+      deletions: try c.decode(Int.self, forKey: .deletions))
   }
 }

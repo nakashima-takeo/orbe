@@ -8,6 +8,24 @@ enum GitHubDiffSide: String, Equatable {
   case new = "RIGHT"
 }
 
+/// GitHub の diff の 1 行——側と、その側の版の行（1 始まり）。
+struct GitHubLine: Hashable {
+  let side: GitHubDiffSide
+  let line: Int
+}
+
+/// GitHub の diff の行の範囲（スレッドが付いた行）——終わりの行と、始まりの行（1 行なら nil。GitHub の `line`・`side` が
+/// 終わり、`startLine`・`startSide` が始まり）。作る口は 1 つで、始まりと終わりが同じ行なら始まりを持たない。
+struct GitHubLineRange: Hashable {
+  let start: GitHubLine?
+  let end: GitHubLine
+
+  init(start: GitHubLine?, end: GitHubLine) {
+    self.start = start == end ? nil : start
+    self.end = end
+  }
+}
+
 /// レビューの種類（GitHub の `PullRequestReviewEvent`）。
 enum GitHubReviewEvent: String, Equatable {
   case approve = "APPROVE"
@@ -15,7 +33,7 @@ enum GitHubReviewEvent: String, Equatable {
   case requestChanges = "REQUEST_CHANGES"
 }
 
-/// PR のレビューのやりとり（GitHub 上の一時点のもの）——行に付いたスレッド、自分の保留中のレビュー。
+/// PR のレビューのやりとり（GitHub 上の一時点のもの）——行に付いたスレッド、自分の未送信のレビュー。
 struct GitHubPullRequestReview: Equatable {
   struct Comment: Equatable {
     let id: String
@@ -24,22 +42,40 @@ struct GitHubPullRequestReview: Equatable {
     /// 本文（書かれた Markdown のまま）。
     let body: String
     let createdAt: Date
-    /// 保留中のレビューのコメント（レビューを送信するまで他の人に見えない）。
+    /// 未送信のレビューのコメント（レビューを送信するまで他の人に見えない）。
     let isPending: Bool
+    /// 自分が書いたコメントで、GitHub が本文の更新・削除を許す（人のコメントは、GitHub が許しても偽）。
+    let canEdit: Bool
+    let canDelete: Bool
+
+    init(
+      id: String, author: String?, body: String, createdAt: Date, isPending: Bool,
+      canEdit: Bool = false, canDelete: Bool = false
+    ) {
+      self.id = id
+      self.author = author
+      self.body = body
+      self.createdAt = createdAt
+      self.isPending = isPending
+      self.canEdit = canEdit
+      self.canDelete = canDelete
+    }
   }
 
   struct Thread: Equatable {
     let id: String
     let path: String
-    let side: GitHubDiffSide
-    /// 付いた行（その側の版の行。1 始まり）。今の diff に置けない（古い版に付いた・ファイル単位）なら nil。
-    let line: Int?
+    /// 付いた行の範囲。今の diff に置けない（古い版に付いた・ファイル単位）なら nil。
+    let lines: GitHubLineRange?
     let isResolved: Bool
     let canReply: Bool
     let canResolve: Bool
     let canUnresolve: Bool
     /// 古い順に 100 件まで。
     let comments: [Comment]
+
+    /// 付いた行の範囲の、終わりの行の側（行を持たなければ新しい側）。
+    var side: GitHubDiffSide { lines?.end.side ?? .new }
   }
 
   struct PendingReview: Equatable {
@@ -51,7 +87,7 @@ struct GitHubPullRequestReview: Equatable {
   let viewerIsAuthor: Bool
   /// 読んだ時点の PR の先頭のコミット。
   let headCommit: String
-  /// 自分の保留中のレビュー。無ければ nil。
+  /// 自分の未送信のレビュー。無ければ nil。
   let pendingReview: PendingReview?
   var threads: [Thread]
 }
@@ -63,11 +99,13 @@ enum GitHubReviewQuery {
   static let pageSize = 100
 
   private static let threadsFields =
-    "nodes{id isResolved isOutdated path line diffSide subjectType viewerCanResolve viewerCanUnresolve "
-    + "viewerCanReply comments(first:\(pageSize)){nodes{id author{login} body createdAt state}}} "
+    "nodes{id isResolved isOutdated path line diffSide startLine startDiffSide subjectType "
+    + "viewerCanResolve viewerCanUnresolve "
+    + "viewerCanReply comments(first:\(pageSize)){nodes{id author{login} body createdAt state "
+    + "viewerDidAuthor viewerCanUpdate viewerCanDelete}}} "
     + "pageInfo{hasNextPage endCursor}"
 
-  /// 1 ページ目。PR の先頭のコミット・自分が作者か・保留中のレビューと、スレッドの先頭のページ。GitHub は保留中の
+  /// 1 ページ目。PR の先頭のコミット・自分が作者か・未送信のレビューと、スレッドの先頭のページ。GitHub は未送信の
   /// レビューを書いた本人にしか返さないので、載るのは自分のもの（多くて 1 つ）だけとして、作者で絞らずに読む。
   static func firstPageArguments(_ id: GitHubItemID) -> [String] {
     arguments(
@@ -141,7 +179,7 @@ private struct NextPayload: Decodable { let repository: RepositoryNode<NextNode>
 
 private struct TotalCount: Decodable { let totalCount: Int }
 
-/// 保留中のレビュー（`reviews(states:[PENDING])` の 1 項目）。
+/// 未送信のレビュー（`reviews(states:[PENDING])` の 1 項目）。
 private struct PendingNode: Decodable {
   let id: String
   let comments: TotalCount
@@ -162,8 +200,8 @@ private struct NextNode: Decodable {
 
 extension GitHubPullRequestReview.Thread: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, isResolved, isOutdated, path, line, diffSide, subjectType, viewerCanResolve
-    case viewerCanUnresolve
+    case id, isResolved, isOutdated, path, line, diffSide, startLine, startDiffSide, subjectType
+    case viewerCanResolve, viewerCanUnresolve
     case viewerCanReply, comments
   }
 
@@ -171,17 +209,29 @@ extension GitHubPullRequestReview.Thread: Decodable {
 
   /// 古い版に付いた（outdated の）スレッド・ファイル単位のスレッド・Orbe が知らない側のスレッドは、行を持たない（今の diff に
   /// 置けない）として読む。outdated は行の値が残っていても置かない（GitHub の diff でも古い版の行のスレッドとして扱われる）。
-  /// 知らない側でも一覧ごと読めなくしない。
+  /// 知らない側でも一覧ごと読めなくしない。始まりの行は、終わりの行を持つスレッドだけが持ち、始まりの側が Orbe の知らない
+  /// 側なら持たない（1 行のスレッドとして読む）。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
-    let side = GitHubDiffSide(rawValue: try c.decodeIfPresent(String.self, forKey: .diffSide) ?? "")
+    let side = { (key: CodingKeys) in
+      GitHubDiffSide(rawValue: try c.decodeIfPresent(String.self, forKey: key) ?? "")
+    }
     let isLine =
       try c.decodeIfPresent(String.self, forKey: .subjectType) != "FILE"
       && !(c.decodeIfPresent(Bool.self, forKey: .isOutdated) ?? false)
+    var lines: GitHubLineRange?
+    if isLine, let endSide = try side(.diffSide),
+      let end = try c.decodeIfPresent(Int.self, forKey: .line)
+    {
+      let start = try c.decodeIfPresent(Int.self, forKey: .startLine)
+      let startSide = try side(.startDiffSide)
+      lines = GitHubLineRange(
+        start: start.flatMap { line in startSide.map { GitHubLine(side: $0, line: line) } },
+        end: GitHubLine(side: endSide, line: end))
+    }
     self.init(
       id: try c.decode(String.self, forKey: .id), path: try c.decode(String.self, forKey: .path),
-      side: side ?? .new,
-      line: side != nil && isLine ? try c.decodeIfPresent(Int.self, forKey: .line) : nil,
+      lines: lines,
       isResolved: try c.decode(Bool.self, forKey: .isResolved),
       canReply: try c.decode(Bool.self, forKey: .viewerCanReply),
       canResolve: try c.decode(Bool.self, forKey: .viewerCanResolve),
@@ -192,18 +242,22 @@ extension GitHubPullRequestReview.Thread: Decodable {
 
 extension GitHubPullRequestReview.Comment: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, author, body, createdAt, state
+    case id, author, body, createdAt, state, viewerDidAuthor, viewerCanUpdate, viewerCanDelete
   }
 
   private struct Author: Decodable { let login: String? }
 
+  /// 編集と削除は、自分が書いたコメントだけに許す——リポジトリの管理者には、GitHub が人のコメントの更新・削除も許す。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
+    let isOwn = try c.decode(Bool.self, forKey: .viewerDidAuthor)
     self.init(
       id: try c.decode(String.self, forKey: .id),
       author: try c.decodeIfPresent(Author.self, forKey: .author)?.login,
       body: try c.decode(String.self, forKey: .body),
       createdAt: try Date(c.decode(String.self, forKey: .createdAt), strategy: .iso8601),
-      isPending: try c.decode(String.self, forKey: .state) == "PENDING")
+      isPending: try c.decode(String.self, forKey: .state) == "PENDING",
+      canEdit: try isOwn && c.decode(Bool.self, forKey: .viewerCanUpdate),
+      canDelete: try isOwn && c.decode(Bool.self, forKey: .viewerCanDelete))
   }
 }

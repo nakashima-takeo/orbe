@@ -101,14 +101,15 @@ extension SurfaceSharedScrollTests {
   /// 相手が後から付けば空きは相手の絵の高さになり、相手が閉じれば 0 に戻る。
   func testTheGapFollowsThePartnerJoiningAndLeaving() throws {
     let b = try open(rows(120), size: CGSize(width: 400, height: 300))
-    b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let box = BoxZone(height: 45)
     b.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .gap(box))]))
     XCTAssertEqual(b.surface.drawn.rows.heights, [0], "相手が無い間は 0")
     do {
       let a = try open(rows(200), size: CGSize(width: 400, height: 300))
-      a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
-      a.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
+      a.surface.setPresentation(
+        SurfacePresentation(showsMinimap: false),
+        rows: SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
       a.surface.shareScroll(with: b.surface)
       XCTAssertEqual(b.surface.drawn.rows.heights, [45], "相手が付けば相手の絵の高さ")
     }
@@ -137,8 +138,8 @@ extension SurfaceSharedScrollTests {
         later.append(RowInsertion(line: 10, content: .zone(right)))
       }
       for (opened, insertions) in [(a, first), (b, later)] {
-        opened.surface.setPresentation(SurfacePresentation(showsMinimap: false))
-        opened.surface.setRows(SurfaceRows(insertions: insertions))
+        opened.surface.setPresentation(
+          SurfacePresentation(showsMinimap: false), rows: SurfaceRows(insertions: insertions))
       }
       a.surface.scroll(to: top)
       a.surface.flush()
@@ -148,13 +149,14 @@ extension SurfaceSharedScrollTests {
       XCTAssertEqual(b.surface.viewport.top, top, "\(name): 後から結ぶ面")
     }
     let b = try open(rows(120), size: CGSize(width: 400, height: 300))
-    b.surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    b.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     let box = BoxZone(height: 45)
     b.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .gap(box))]))
     do {
       let a = try open(rows(200), size: CGSize(width: 400, height: 300))
-      a.surface.setPresentation(SurfacePresentation(showsMinimap: false))
-      a.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
+      a.surface.setPresentation(
+        SurfacePresentation(showsMinimap: false),
+        rows: SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
       a.surface.shareScroll(with: b.surface)
       a.surface.scroll(to: top)
       a.surface.flush()

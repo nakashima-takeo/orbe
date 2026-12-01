@@ -32,7 +32,7 @@ extension EditorPaneView {
     showsSearchPanel && focusIsInSidebar && projectSearch.focusedArea != nil
   }
 
-  /// ⌘⇧F の種——押した時点の焦点がテキスト面で、選択が 1 行以内の非空ならその文字列、⌘F のバーの入力欄ならその
+  /// ⌘⇧F の種——押した時点の焦点がテキスト面で、選択が 1 行以内の非空ならその文字列、ファイル内検索の欄ならその
   /// 検索語。焦点が既に検索パネルにあれば種なし（キャレットの語は使わない。VS Code の `seedWithNearestWord` の既定）。
   /// 選択がプロジェクト検索の置いた選択のままでも種なし（結果を見て回った後の ⌘⇧F で、一致の字を検索語に入れて検索し直さない）。
   func projectSearchSeed() -> String? {
@@ -47,7 +47,7 @@ extension EditorPaneView {
       let text = document.text.substring(selection)
       return text.contains(where: \.isNewline) ? nil : text
     }
-    if let searchBar, responder.isDescendant(of: searchBar), !search.needle.isEmpty {
+    if findField.isFocused, !search.needle.isEmpty {
       return search.needle
     }
     return nil
@@ -58,7 +58,6 @@ extension EditorPaneView {
     showSearchPanel()
     if let seed { projectSearch.seed(seed) }
     projectSearch.requestFocus(.field)
-    selectSearchFieldText()
     pushFindGround()
   }
 
@@ -67,14 +66,6 @@ extension EditorPaneView {
     filesPanel = .search
     group?.editor.selectScreen(.files)
     sidebar.setOpen(true)
-  }
-
-  /// 入力欄に焦点があれば検索語を全選択する（焦点がこれから入るなら、入るときに AppKit が全選択する）。
-  private func selectSearchFieldText() {
-    guard projectSearch.focusedArea == .field,
-      let editor = window?.firstResponder as? NSTextView, editor.isDescendant(of: sideHost)
-    else { return }
-    editor.selectAll(nil)
   }
 
   /// 一致を `opening` の開き方で開く——文書を開いて Files の画面で見せてから、一致を選択に置き、その行を中央へ（見えていても送る。
@@ -104,12 +95,13 @@ extension EditorPaneView {
     pushFindGround()
   }
 
-  /// アプリがイベントを配る手前で見る口（窓に付いている間だけ）。F4 / ⇧F4 と PR の画面のキー v を拾う——修飾の無いキーは
+  /// アプリがイベントを配る手前で見る口（窓に付いている間だけ）。F4 / ⇧F4 と PR の画面のキー v・c を拾う——修飾の無いキーは
   /// key equivalent として pane に届かずテキスト面の keyDown へ直行するので（テキスト面の契約は変えない）。結果の列の外を押したら、
   /// 待っている ↑↓ の開きを捨てる——人の注意が結果から移ったので、後から前の選択が開いて押したものを入れ替えない（焦点が
   /// 列に残る押下——上のバーのボタンなど——も含む）。一覧の器が開いていて、器と今の項目のボタンの外を押したら、器を閉じて
-  /// フォーカスを本体へ戻してから、押下をそのまま通す（押した先は今までどおり働く）。⌥ で透かしている間の押下では閉じない
-  /// （透かしている間のクリックはエディターに届かない）。
+  /// フォーカスを本体へ戻してから、押下をそのまま通す（押した先は今までどおり働く）。ポップアップも同じで、置き場に並んでいる
+  /// 物と右端の主な操作のボタンの外を押したら閉じて、開く前の場所へフォーカスを戻す。⌥ で透かしている間の押下では閉じない
+  /// （透かしている間のクリックはエディターに届かない）。面の中の確認が出ている間は、キーを拾わない（確認の host へ届ける）。
   func updateEventMonitor() {
     if window == nil {
       eventMonitor.map(NSEvent.removeMonitor)
@@ -123,7 +115,10 @@ extension EditorPaneView {
           pressWillArrive(event)
           return event
         }
-        return handleStepKey(event) || handleViewedKey(event) ? nil : event
+        if keyRepeatIsSwallowed(event) { return nil }
+        guard !confirm.isShown else { return event }
+        return handleStepKey(event) || handleViewedKey(event) || handleCommentKey(event)
+          ? nil : event
       }
     }
   }
@@ -140,6 +135,7 @@ extension EditorPaneView {
   func pressWillArrive(_ event: NSEvent) {
     guard !isPeekingOverlay() else { return }
     if itemList.isOpen, !isPeeking, !pressIsOnItemList(event) { itemList.close(.outsidePress) }
+    if popup.isOpen, !isPeeking, !pressIsOnDock(event) { popup.close(.outsidePress) }
     if !press(event, isIn: searchResults) { projectSearch.navigation.drop() }
     if !press(event, isIn: scmList) { scm.navigation.drop() }
     if !press(event, isIn: pullRequestList) { pullRequest.navigation.drop() }

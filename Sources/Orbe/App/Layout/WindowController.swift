@@ -201,7 +201,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.appModel = model
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
-    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで agent の絶対パスを起こす。
+    // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
     agentLauncher.onLaunch = { [weak self] agent, env in
       guard let self else { return }
       self.openTab(
@@ -271,16 +271,6 @@ final class WindowController: NSObject, NSWindowDelegate {
     if statusModel.editingIndex != nil { endTabRename() }
     refreshChrome()
     scheduleSave()
-  }
-
-  /// AgentLauncher の default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
-  private func configureAgentDefaults() {
-    agentLauncher.configuredDefault = { [weak self] in
-      self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
-    }
-    agentLauncher.onSetDefault = { [weak self] command in
-      self?.applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: .global)
-    }
   }
 
   // MARK: - タブ（アクティブ workspace 内）

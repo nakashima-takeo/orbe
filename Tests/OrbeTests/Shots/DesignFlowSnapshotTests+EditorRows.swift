@@ -5,7 +5,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差し込みの flow（fixture は gallery と同じ `EditorCodeFixtures` の長い文書）。ミニマップを出さない構成の本物の
+/// 差し込みの flow（fixture は gallery と同じ `EditorCodeFixtures` の長い文書）。折り返す字の量の上限を 0 にした見え方の
+/// 面（どの本文も折り返さず、横にスクロールする——上限を超えた文書と同じ面）で、ミニマップを出さない構成の本物の
 /// コードに、文書に無い行（先頭の前・途中・最終行の後）と試しのスレッド（枠・影・頭・アバター・折り
 /// 返す日本語の本文とインラインコード・関連コミット・返信の入力欄と 2 つのボタン）を置き、次を撮る。下の行・行番号・git
 /// の印が差し込みの高さだけ下がること。縦に送るとスレッドが本文と一緒に動き、上端の影がスレッドの上に出ること。ボタンの
@@ -14,7 +15,7 @@ import XCTest
 /// 来ること。light の外観のスレッド。
 extension DesignFlowSnapshotTests {
   func testEditorRows() throws {
-    let (scene, document) = try longScene()
+    let (scene, document) = try longScene(style: EditorStyle.unwrapped)
     defer { scene.cleanup() }
     let flow = RowsFlow(surface: try engine(document), document: document) {
       self.settleFades(scene.pane)
@@ -70,15 +71,16 @@ private struct RowsFlow {
     let source = TextRowSource(
       "// removed header\n  private var cache: [Int: Int] = [:]\n  // removed\n// removed footer")
     let removed = { (lines: [Int]) in lines.map { InsertedLine(line: $0) } }
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
-    surface.setRows(
-      SurfaceRows(
-        insertions: [
-          RowInsertion(line: 0, content: .lines(removed([0]))),
-          RowInsertion(line: 6, content: .lines(removed([1, 2]))),
-          RowInsertion(line: 40, content: .zone(thread)),
-          RowInsertion(line: document.text.lineCount, content: .lines(removed([3]))),
-        ], source: source))
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows:
+        SurfaceRows(
+          insertions: [
+            RowInsertion(line: 0, content: .lines(removed([0]))),
+            RowInsertion(line: 6, content: .lines(removed([1, 2]))),
+            RowInsertion(line: 40, content: .zone(thread)),
+            RowInsertion(line: document.text.lineCount, content: .lines(removed([3]))),
+          ], source: source))
     settle()
   }
 

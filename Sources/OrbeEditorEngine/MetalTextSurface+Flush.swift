@@ -36,12 +36,15 @@ struct LimitsUpdate: Equatable, Sendable {
   var lineHeight: Double
   var viewport: SIMD2<Double>
   var cell: Double
+  /// 行を折り返している（横の範囲を持たない）。
+  var wraps: Bool
 
   func apply(to limits: inout ScrollPhysics.Limits) {
     limits.lastTop = lastTop
     limits.lineHeight = lineHeight
     limits.viewport = viewport
     limits.cell = cell
+    limits.wraps = wraps
   }
 }
 
@@ -77,9 +80,16 @@ extension MetalTextSurface {
   /// スクロールを共にする面は一緒に出す——②を両面ぶん 1 つの鍵の中で置き（両面の版に組む位置を同時に残す）、並びが変わった
   /// 面のずらしは先に結んだ面のものだけを、置く位置は後に置いた面のものだけを当て、両面の見えている範囲を知らせ直す。
   func flush() {
+    guard flushPending(), partner != nil else { return }
+    for surface in scrollGroup { surface.refreshViewport() }
+  }
+
+  /// 出す前の状態を箱へ書いて描画スレッドを起こす（見えている範囲は知らせ直さない）。書いたら true。
+  @discardableResult
+  func flushPending() -> Bool {
     let group = scrollGroup
     for surface in group { FlushScheduler.shared.cancel(surface) }
-    guard group.contains(where: { !$0.pending.isEmpty }) else { return }
+    guard group.contains(where: { !$0.pending.isEmpty }) else { return false }
     let outs = group.map { surface in
       let out = surface.pending
       surface.pending = Pending()
@@ -111,8 +121,7 @@ extension MetalTextSurface {
       precondition(written == revision, "描く材料の箱を書くのは main の出す 1 か所だけ")
     }
     wake()
-    guard group.count > 1 else { return }
-    for surface in group { surface.refreshViewport() }
+    return true
   }
 
   /// 一緒に出す面——自分と、スクロールを共にする相手（先に結んだ面が先）。

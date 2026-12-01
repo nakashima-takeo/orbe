@@ -17,7 +17,12 @@ extension WindowController {
     {
       return nil
     }
-    guard agentLauncher.detectedAgents.contains(where: { $0.command == conversation.command })
+    let targetWorkspace =
+      [conversation.workspace, task.workspace]
+      .compactMap { id in id.flatMap { uid in workspaces.first { $0.id == uid } } }
+      .first ?? current
+    guard
+      availableAgents(in: targetWorkspace).contains(where: { $0.command == conversation.command })
     else { return .agentMissing }
     var isDirectory: ObjCBool = false
     guard let directory = condition.directory,

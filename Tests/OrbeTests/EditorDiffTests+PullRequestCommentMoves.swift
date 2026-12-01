@@ -13,7 +13,7 @@ import XCTest
 extension EditorDiffTests {
   /// PR の feat に a.txt を `text` にするコミットを足し、PR の状態を読み直して、diff が新しい先頭の版を見せ終えるのを待つ
   /// （待つ間、main の 1 周ごとに `observe` を呼ぶ）。
-  private func push(
+  func push(
     _ text: String, _ remote: Remote, _ diff: EditorDiff, observe: () -> Void = {}
   ) throws {
     try repo.write("a.txt", text)
@@ -41,38 +41,38 @@ extension EditorDiffTests {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
-    layer.surface(surface, didPressTrailingMarkOn: .document(3))
-    let draft = try XCTUnwrap(layer.draft(.new, line: 3))
-    surface.replaceText(of: draft.field, with: "書きかけ")
+    layer.surface(surface, didMarkFrom: .document(3), to: .document(3))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 3)))
+    surface.replaceText(of: draft.composer.field, with: "書きかけ")
 
     try push("zero\none\ntwo\nTHREE\nfour\n", remote, diff)
-    XCTAssertIdentical(layer.draft(.new, line: 4), draft, "行「four」は 1 行下へ移った")
-    XCTAssertEqual(draft.text, "書きかけ")
+    XCTAssertIdentical(layer.draft(at: .at(.new, 4)), draft, "行「four」は 1 行下へ移った")
+    XCTAssertEqual(draft.composer.text, "書きかけ")
     XCTAssertNil(draft.notice)
     draft.zone(.pressed(PrCommentControl.add))
-    pumpMain(until: { layer.draft(.new, line: 4) == nil }, "通れば欄が閉じる")
+    pumpMain(until: { layer.draft(at: .at(.new, 4)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", side: .new, line: 5, commit: remote.head, body: "書きかけ")])
+      [.addThread(path: "a.txt", lines: .at(.new, 5), commit: remote.head, body: "書きかけ")])
   }
 
-  /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「取り消す」で閉じる。
+  /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「キャンセル」で閉じる。
   func testAPushThatRewritesTheLineKeepsTheDraftButStopsItsWrite() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
-    layer.surface(surface, didPressTrailingMarkOn: .document(2))
-    let draft = try XCTUnwrap(layer.draft(.new, line: 2))
-    surface.replaceText(of: draft.field, with: "書きかけ")
+    layer.surface(surface, didMarkFrom: .document(2), to: .document(2))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 2)))
+    surface.replaceText(of: draft.composer.field, with: "書きかけ")
 
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
-    XCTAssertIdentical(layer.draft(.new, line: 2), draft, "書き換えられた区間の終わりの行の下に残る")
-    XCTAssertEqual(draft.text, "書きかけ")
+    XCTAssertIdentical(layer.draft(at: .at(.new, 2)), draft, "書き換えられた区間の終わりの行の下に残る")
+    XCTAssertEqual(draft.composer.text, "書きかけ")
     XCTAssertEqual(draft.notice, .lineGone)
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [], "行が現在の diff に無い欄は送れない")
     draft.zone(.pressed(PrCommentControl.cancel))
-    XCTAssertNil(layer.draft(.new, line: 2))
+    XCTAssertNil(layer.draft(at: .at(.new, 2)))
   }
 
   /// ベースの付け替えで先頭のコミットが同じまま古い側の版が替わっても、古い側の欄は書きかけごと新しい版の同じ行へ移り、
@@ -86,9 +86,9 @@ extension EditorDiffTests {
       try self.repo.write("a.txt", "zero\none\ntwo\nTHREE\nfour\n")
     }
     let layer = try XCTUnwrap(diff.comments)
-    layer.openDraft(.old, line: 1)
-    let draft = try XCTUnwrap(layer.draft(.old, line: 1))
-    try XCTUnwrap(draft.surface).replaceText(of: draft.field, with: "古い側")
+    layer.openDraft(.at(.old, 1))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.old, 1)))
+    try XCTUnwrap(draft.surface).replaceText(of: draft.composer.field, with: "古い側")
 
     let content = try XCTUnwrap(remote.content)
     remote.content = GitHubPullRequestContent(
@@ -100,13 +100,13 @@ extension EditorDiffTests {
     pumpMain(
       until: { self.text(diff.old) == "one\ntwo\nthree\nfour\n" && layer.isSettled },
       "付け替えたベースの版と、欄の行の移しが揃う")
-    XCTAssertIdentical(layer.draft(.old, line: 0), draft, "行「one」は 1 行上へ移った")
+    XCTAssertIdentical(layer.draft(at: .at(.old, 0)), draft, "行「one」は 1 行上へ移った")
     XCTAssertNil(draft.notice)
     draft.zone(.pressed(PrCommentControl.add))
-    pumpMain(until: { layer.draft(.old, line: 0) == nil }, "通れば欄が閉じる")
+    pumpMain(until: { layer.draft(at: .at(.old, 0)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", side: .old, line: 1, commit: remote.head, body: "古い側")])
+      [.addThread(path: "a.txt", lines: .at(.old, 1), commit: remote.head, body: "古い側")])
   }
 
   /// 欄が行を数えた diff の両端が PR の今の両端でない間（ベースの付け替えを読んだ後、両端を求め終えるまで・求められない
@@ -115,9 +115,9 @@ extension EditorDiffTests {
     let remote = Remote()
     let (diff, _) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
-    layer.openDraft(.old, line: 1)
-    let draft = try XCTUnwrap(layer.draft(.old, line: 1))
-    try XCTUnwrap(draft.surface).replaceText(of: draft.field, with: "古い側")
+    layer.openDraft(.at(.old, 1))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.old, 1)))
+    try XCTUnwrap(draft.surface).replaceText(of: draft.composer.field, with: "古い側")
 
     let content = try XCTUnwrap(remote.content)
     remote.content = GitHubPullRequestContent(
@@ -142,7 +142,8 @@ extension EditorDiffTests {
     let remote = Remote()
     let thread = { (line: Int?) in
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .new, line: line, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: line.map { .at(.new, $0) }, isResolved: false,
+        canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     }
@@ -150,7 +151,7 @@ extension EditorDiffTests {
     let (diff, surface) = try commentedDiff(remote)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    surface.replaceText(of: zone.field, with: "返信の書きかけ")
+    surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
 
     remote.threads = [thread(nil)]
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
@@ -158,12 +159,12 @@ extension EditorDiffTests {
     pumpMain(
       until: { next.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "置けなくなったスレッドが残る")
     XCTAssertEqual(zone.notice, .detached)
-    XCTAssertEqual(zone.text, "返信の書きかけ")
+    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
 
     remote.threads = []
     try XCTUnwrap(diff.comments).state.reload()
     pumpMain(until: { zone.notice == .deleted }, "消えたスレッドの書きかけが残る")
-    XCTAssertEqual(zone.text, "返信の書きかけ")
+    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
     XCTAssertNotNil(next.rows.block(ofZone: ObjectIdentifier(zone)))
     zone.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [], "消えたスレッドへは書かない")
@@ -175,14 +176,14 @@ extension EditorDiffTests {
     let remote = Remote()
     remote.threads = [
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .new, line: 3, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     ]
     let (diff, surface) = try commentedDiff(remote)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    surface.replaceText(of: zone.field, with: "返信の書きかけ")
+    surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
 
     var vanished = false
     try push("one\ntwo\nTHREE\nfour\nfive\n", remote, diff) {
@@ -190,7 +191,7 @@ extension EditorDiffTests {
       if surface.rows.block(ofZone: ObjectIdentifier(zone)) == nil { vanished = true }
     }
     XCTAssertFalse(vanished, "push を読んで diff が新しい版を見せるまでの間も、スレッドは並びから外れない")
-    XCTAssertEqual(zone.text, "返信の書きかけ")
+    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
   }
 
   /// 返信欄に焦点と書きかけを持つスレッドで、そのファイルを変える push を読んで面が作り直されても、新しい面でも返信欄が
@@ -217,7 +218,7 @@ extension EditorDiffTests {
   private func assertAPushKeepsTheReplyFocused(side: Bool, pushed: String, line: Int) throws {
     let thread = { (line: Int) in
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .new, line: line, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: .at(.new, line), isResolved: false, canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     }
@@ -228,17 +229,17 @@ extension EditorDiffTests {
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
     window.makeFirstResponder(surface.textView)
-    surface.focus(zone.field)
-    surface.replaceText(of: zone.field, with: "返信の書きかけ")
+    surface.focus(zone.composer.field)
+    surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
 
     remote.threads = [thread(line)]
     try push(pushed, remote, diff)
     pumpMain(until: { diff.carried == nil }, "位置を引き継ぎ終える")
     let after = try engine(diff.newSurface)
     XCTAssertFalse(after === surface, "前提: 新しい側の面が作り直された")
-    XCTAssertEqual(after.primary, .field(zone.field.id))
+    XCTAssertEqual(after.primary, .field(zone.composer.field.id))
     XCTAssertTrue(window.firstResponder === after.textView)
-    XCTAssertEqual(zone.text, "返信の書きかけ")
+    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
   }
 
   /// 並列で、古い側の行のスレッドより下を読んでいる間に push があって新しい側の面が作り直されても、見えている先頭の行は
@@ -251,7 +252,7 @@ extension EditorDiffTests {
     let remote = Remote()
     remote.threads = [
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .old, line: 53, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: .at(.old, 53), isResolved: false, canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [
           .init(
@@ -289,7 +290,8 @@ extension EditorDiffTests {
     let remote = Remote()
     let thread = { (line: Int?) in
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .new, line: line, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: line.map { .at(.new, $0) }, isResolved: false,
+        canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     }
@@ -297,7 +299,7 @@ extension EditorDiffTests {
     let (diff, surface) = try commentedDiff(remote)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    surface.replaceText(of: zone.field, with: "返信")
+    surface.replaceText(of: zone.composer.field, with: "返信")
     remote.threads = [thread(nil)]
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
     pumpMain(until: { zone.notice == .detached }, "置けなくなったスレッドが残る")
@@ -319,9 +321,9 @@ extension EditorDiffTests {
       try self.repo.write("a.txt", head.joined(separator: "\n") + "\n")
     }
     let layer = try XCTUnwrap(diff.comments)
-    layer.openDraft(.old, line: 53)
-    let draft = try XCTUnwrap(layer.draft(.old, line: 53))
-    before.replaceText(of: draft.field, with: "書きかけ")
+    layer.openDraft(.at(.old, 53))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.old, 53)))
+    before.replaceText(of: draft.composer.field, with: "書きかけ")
     pumpMain(until: { draft.surface != nil && layer.isSettled }, "4 本目の削除行の下に欄")
     let reading = LineRow(line: 50, offset: -4)
     before.flush()

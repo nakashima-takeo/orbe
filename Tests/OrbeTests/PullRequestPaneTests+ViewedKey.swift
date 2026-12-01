@@ -16,7 +16,7 @@ extension PullRequestPaneTests {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
     pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 列に焦点")
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が自動で開く")
+    openDiff("src/a.swift", hosted)
     let state = try XCTUnwrap(hosted.pane.pullRequest.state)
     let shown = try XCTUnwrap(hosted.pane.diff).id.path
     let selected = shown == "b.swift" ? "src/a.swift" : "b.swift"
@@ -29,8 +29,7 @@ extension PullRequestPaneTests {
     XCTAssertFalse(state.isViewed(shown))
     XCTAssertTrue(hosted.window.firstResponder === hosted.list, "焦点は列のまま")
 
-    pumpMain(until: { self.messageField(in: hosted.pane) != nil }, "前提: 全体へのコメント欄")
-    hosted.window.makeFirstResponder(try XCTUnwrap(messageField(in: hosted.pane)))
+    _ = try openReview(hosted)
     XCTAssertFalse(hosted.pane.handleViewedKey(.key("v", [])), "欄では字として入る")
     XCTAssertTrue(state.isViewed(selected))
   }
@@ -39,7 +38,7 @@ extension PullRequestPaneTests {
   func testVWhileThePaneHoldsTheFocusForTheListDoesNothing() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が自動で開く")
+    openDiff("src/a.swift", hosted)
     let state = try XCTUnwrap(hosted.pane.pullRequest.state)
     let shown = try XCTUnwrap(hosted.pane.diff).id.path
     hosted.pane.switchScreen(.files)

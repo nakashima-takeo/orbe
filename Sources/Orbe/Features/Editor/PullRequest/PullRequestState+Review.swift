@@ -1,6 +1,7 @@
 import Foundation
 
-/// レビューのやりとり——スレッドと保留中のレビューを読み、書き込み（スレッドの追加・返信・解決・レビューの送信）を PR ごとに
+/// レビューのやりとり——スレッドと未送信のレビューを読み、書き込み（スレッドの追加・返信・解決・コメントの本文の更新と
+/// 削除・レビューの送信）を PR ごとに
 /// 1 つずつ順に送る。書き込みは、レスポンスが届いた後にレビューのやりとりを読み直し、その読み直しのレスポンスが届いて初めて
 /// 終わる（結果は、書き込みを頼んだ呼び出し元へ 1 回だけ返す）。書き込みのレスポンスより前に出した読みのレスポンスは、GitHub が
 /// 書き込みを受ける前の状態を返しうるので取り込まない。受け付けた書き込みは、見ている者がいなくなっても最後まで順に送る
@@ -34,15 +35,15 @@ extension PullRequestState {
   /// ファイル `path` が rename かの判定が、GitHub（中身のファイルの列）と手元の diff の両端 `ends` で同じか。違えば、古い側の
   /// 行の対応が GitHub と手元で変わる。
   func agreesOnRename(of path: String, _ ends: DiffEnds) -> Bool {
-    (changedFiles.change(of: path) == .renamed) == (ends.renames[path] != nil)
+    Self.agreesOnRename(of: path, changedFiles, ends)
   }
 
-  /// スレッド `thread` を、両端 `ends` の diff の行に置けるか——今の diff の行に付いていて、古い側の行なら rename の判定が
-  /// GitHub と手元で同じ。古い側の行のスレッドで両端が分からなければ、決められない（nil）。
-  func canPlace(_ thread: GitHubPullRequestReview.Thread, in ends: DiffEnds?) -> Bool? {
-    guard thread.line != nil else { return false }
-    guard thread.side == .old else { return true }
-    return ends.map { agreesOnRename(of: thread.path, $0) }
+  /// rename の判定の決まり（1 つ）——変更ファイル `files`（GitHub の答え）でファイル `path` が rename か、と、手元の diff の
+  /// 両端 `ends` で rename か、が同じ。置き方と、新しいコメントの印を古い側の行に出すかが、これを読む。
+  nonisolated static func agreesOnRename(
+    of path: String, _ files: PrChangedFiles, _ ends: DiffEnds
+  ) -> Bool {
+    (files.change(of: path) == .renamed) == (ends.renames[path] != nil)
   }
 
   /// 今の PR の diff の両端——求め終えていて、その先頭が中身の先頭と同じとき（求めている・求められない・中身が新しい先頭を
@@ -81,25 +82,54 @@ extension PullRequestState {
   func sendReply(
     to thread: String, resolve: Bool, completion: @escaping (GitHubReviewWriteResult) -> Void
   ) -> Bool {
-    guard let draft = commentDrafts.replies[thread] else { return false }
-    let write = GitHubReviewWrite.reply(thread: thread, body: draft.body, resolve: resolve)
+    guard let body = commentDrafts.threads[thread]?.reply else { return false }
+    let write = GitHubReviewWrite.reply(thread: thread, body: body, resolve: resolve)
     return enqueueReview(write, target: .thread(thread)) { [weak self] result in
       if result.failure == nil || result.replied { self?.removeReply(to: thread) }
       completion(result)
     }
   }
 
-  /// 通し番号 `serial` の新しいコメントの書きかけを、頼んだ層が導いた側 `side`・行 `line`（0 始まり）・両端 `ends` で示す位置に
+  /// スレッド `thread` のコメント `comment` の編集の書きかけを、そのコメントの本文として送る（未送信のレビューに積まず、
+  /// その場で反映される）。受け付けるのは、中身とレビューのやりとりが読めていて、同じスレッドへの書き込みが走っていない
+  /// とき（版の揃いは問わない——行を渡さない）。編集の書きかけが無ければ受け付けない。通ったら、編集の書きかけを消してから
+  /// `completion` を呼ぶ。
+  @discardableResult
+  func sendEdit(
+    of comment: String, in thread: String,
+    completion: @escaping (GitHubReviewWriteResult) -> Void
+  ) -> Bool {
+    guard let edit = commentDrafts.threads[thread]?.edits[comment] else { return false }
+    let write = GitHubReviewWrite.updateComment(comment, body: edit.body)
+    return enqueueReview(write, target: .thread(thread)) { [weak self] result in
+      if result.failure == nil { self?.removeEdit(of: comment, in: thread) }
+      completion(result)
+    }
+  }
+
+  /// スレッド `thread` のコメント `comment` を削除する（その場で反映される）。受け付けの条件は `sendEdit` と同じで、
+  /// 書きかけを要らない。通ったら、そのコメントの編集の書きかけを消してから `completion` を呼ぶ。
+  @discardableResult
+  func deleteComment(
+    _ comment: String, in thread: String, completion: @escaping (GitHubReviewWriteResult) -> Void
+  ) -> Bool {
+    enqueueReview(.deleteComment(comment), target: .thread(thread)) { [weak self] result in
+      if result.failure == nil { self?.removeEdit(of: comment, in: thread) }
+      completion(result)
+    }
+  }
+
+  /// 通し番号 `serial` の新しいコメントの書きかけを、頼んだ層が導いた行の範囲 `range`（0 始まり）・両端 `ends` で示す位置に
   /// 新しいスレッドとして送る。`ends` が PR の今の diff の両端（`diffEnds`）と同じときだけ受け付け、新しいスレッドを `ends` の先頭のコミットに結んで書く。ほかの
   /// 受け付けの条件は `writeReview` と同じで、書きかけが無ければ受け付けない。通ったら書きかけを消してから `completion` を呼ぶ。
   @discardableResult
   func sendComment(
-    _ serial: Int, side: GitHubDiffSide, line: Int, ends: DiffEnds,
+    _ serial: Int, range: DiffLineRange, ends: DiffEnds,
     completion: @escaping (GitHubReviewWriteResult) -> Void
   ) -> Bool {
     guard let draft = commentDrafts.comments[serial], ends == diffEnds else { return false }
     let write = GitHubReviewWrite.addThread(
-      path: draft.path, side: side, line: line + 1, commit: ends.head, body: draft.body)
+      path: draft.path, lines: GitHubLineRange(range), commit: ends.head, body: draft.body)
     return enqueueReview(write, target: .comment(serial)) { [weak self] result in
       if result.failure == nil { self?.removeComment(serial) }
       completion(result)
@@ -111,7 +141,7 @@ extension PullRequestState {
     completion: @escaping (GitHubReviewWriteResult) -> Void
   ) -> Bool {
     guard let content, let review else { return false }
-    if case .addThread(_, _, _, let commit, _) = write, commit != review.headCommit { return false }
+    if case .addThread(_, _, let commit, _) = write, commit != review.headCommit { return false }
     if case .submit = write, !isReviewAligned { return false }
     if let target {
       guard !reviewWriteTargets.contains(target) else { return false }
@@ -148,7 +178,7 @@ extension PullRequestState {
         switch result {
         case .success(let read):
           review = read
-          refreshReplyThreads(from: read)
+          refreshThreadDrafts(from: read)
           reviewOrder = order
           reviewFailure = nil
           pendingReviewID = read.pendingReview?.id
@@ -165,10 +195,11 @@ extension PullRequestState {
     }
   }
 
-  /// 書き込みの対象。新しいスレッドは nil（書きかけから送る `sendComment` は、その書きかけを対象として自分で渡す）。
+  /// 書き込みの対象。新しいスレッドと、コメントの本文の更新・削除は nil（スレッドを名指ししない書き込み。対象は、頼む口が
+  /// 自分で渡す）。
   private static func target(of write: GitHubReviewWrite) -> ReviewTarget? {
     switch write {
-    case .addThread: nil
+    case .addThread, .updateComment, .deleteComment: nil
     case .reply(let thread, _, _), .setResolved(let thread, _): .thread(thread)
     case .submit: .submission
     }

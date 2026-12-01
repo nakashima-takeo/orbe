@@ -4,17 +4,12 @@ import XCTest
 @testable import Orbe
 
 /// PR のパネルの行——字は中身の同一性が変わったときだけ組み、描く事実（確認済みの数・ツリーかリストか・言語）のどれが
-/// 変わっても組み直す。
+/// 変わっても組み直す。フォルダの行は、連なりの段を前の段と最後の段に分けて描く。
 ///
-/// 壊れると何が起きるか: チェックを押しても行の印や「N/M 確認済み」が前の数のまま。言語を切り替えても見出しが前の言語の
-/// まま。リストにしてもファイルの行にディレクトリが出ない。
+/// 壊れると何が起きるか: チェックを押しても行の印が前の姿のまま。言語を切り替えても「概要」の行が前の言語のまま。リストに
+/// してもファイルの行にディレクトリが出ない。連なりの行の名前が最後の段だけになる。
 @MainActor
 final class PrRowViewTests: OrbeTestCase {
-  private func viewedHeader(_ viewed: Int, of count: Int, _ language: Language) -> String {
-    L10n.string(.editorPrFiles, language) + ", "
-      + L10n.format(.editorPrViewedCount, language, viewed, count)
-  }
-
   private func check(_ view: PrRowView) -> PrRowView.Check? {
     switch view.content {
     case .folder(let folder)?: folder.check
@@ -23,29 +18,27 @@ final class PrRowViewTests: OrbeTestCase {
     }
   }
 
-  /// 変更ファイルの見出しは、確認済みの数・言語・ツリーかリストかのどれが変わっても組み直す。
-  func testTheFilesHeaderIsRebuiltWhenAFactItShowsChanges() {
+  /// 「概要」の行は、言語が変われば組み直す。
+  func testTheOverviewRowIsRebuiltWhenTheLanguageChanges() {
     let view = PrRowView(frame: .zero)
-    let header = PrLayout.Item.section(.files, isOpen: true, count: 3)
-    view.show(header, facts: .init(viewed: 1, asTree: true), language: .ja, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), viewedHeader(1, of: 3, .ja))
-
-    view.show(header, facts: .init(viewed: 2, asTree: true), language: .ja, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), viewedHeader(2, of: 3, .ja), "確認済みの数")
-    view.show(header, facts: .init(viewed: 2, asTree: true), language: .en, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), viewedHeader(2, of: 3, .en), "言語")
-    view.show(header, facts: .init(viewed: 2, asTree: false), language: .en, emoji: nil)
-    guard case .section(let section)? = view.content else { return XCTFail("見出し") }
-    XCTAssertEqual(section.asTree, false, "ツリーかリストか")
+    view.show(.overview, facts: .init(viewed: 0, asTree: true), language: .ja, emoji: nil)
+    XCTAssertEqual(view.accessibilityLabel(), L10n.string(.editorPrOverview, .ja))
+    view.show(.overview, facts: .init(viewed: 0, asTree: true), language: .en, emoji: nil)
+    XCTAssertEqual(view.accessibilityLabel(), L10n.string(.editorPrOverview, .en))
   }
 
   /// フォルダとファイルの行は、確認済みが変わればチェックの姿を組み直す。ファイルの行は、リストにすればディレクトリを出す。
+  /// 連なりの行は、前の段と最後の段を分けて持ち、チェックの説明に「済/全」を出す。
   func testFolderAndFileRowsAreRebuiltWhenTheirViewedOrViewChanges() {
     let view = PrRowView(frame: .zero)
     let folder = PrLayout.Item.folder(
-      path: "src", depth: 0, isOpen: true, files: ["src/a", "src/b"])
+      path: "src/agent", names: ["src", "agent"], depth: 0, isOpen: true,
+      files: ["src/agent/a", "src/agent/b"])
     view.show(folder, facts: .init(viewed: 1, asTree: true), language: .ja, emoji: nil)
     XCTAssertEqual(check(view), .partial)
+    guard case .folder(let row)? = view.content else { return XCTFail("フォルダの行") }
+    XCTAssertNotNil(row.prefix, "前の段")
+    XCTAssertEqual(row.viewed, L10n.format(.editorPrViewedCount, .ja, 1, 2))
     view.show(folder, facts: .init(viewed: 2, asTree: true), language: .ja, emoji: nil)
     XCTAssertEqual(check(view), .on, "配下が全部確認済み")
 
@@ -55,19 +48,7 @@ final class PrRowViewTests: OrbeTestCase {
     view.show(file, facts: .init(viewed: 1, asTree: true), language: .ja, emoji: nil)
     XCTAssertEqual(check(view), .on, "確認済みにした")
     view.show(file, facts: .init(viewed: 1, asTree: false), language: .ja, emoji: nil)
-    guard case .file(let row)? = view.content else { return XCTFail("ファイルの行") }
-    XCTAssertNotNil(row.directory, "リストならディレクトリを出す")
-  }
-
-  /// 変更ファイルの見出しは、ファイルの数と確認済みの数の組が違えば組み直す（並べた数字が同じ組でも）。
-  func testTheFilesHeaderTellsTheFileCountAndTheViewedCountApart() {
-    let view = PrRowView(frame: .zero)
-    view.show(
-      .section(.files, isOpen: true, count: 12), facts: .init(viewed: 10, asTree: true),
-      language: .ja, emoji: nil)
-    view.show(
-      .section(.files, isOpen: true, count: 121), facts: .init(viewed: 0, asTree: true),
-      language: .ja, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), viewedHeader(0, of: 121, .ja))
+    guard case .file(let fileRow)? = view.content else { return XCTFail("ファイルの行") }
+    XCTAssertNotNil(fileRow.directory, "リストならディレクトリを出す")
   }
 }

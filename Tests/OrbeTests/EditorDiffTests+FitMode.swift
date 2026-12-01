@@ -8,7 +8,10 @@ import XCTest
 /// diff の見せ方は本体の幅で決まる——窓の幅・左の列の開閉のどちらで本体の幅が変わっても見せ方が替わり、面が見えていない間に
 /// 幅が変わっても、見えたときの幅で決まる。PR のコメントの欄で打っている最中に替わっても、欄は主のまま残る。
 ///
-/// 壊れると何が起きるか: 広い窓でもインラインのまま・狭い窓でも並列のまま。制御 API で開いた diff や、⌘E で閉じている間に
+/// 並列の左右の面は、本体の幅が偶数でも奇数でも同じ幅で、面を本体に載せた確定の後は、配置をやり直しても枠が変わらない。
+///
+/// 壊れると何が起きるか: 広い窓でもインラインのまま・狭い窓でも並列のまま。並列の左右で、同じ中身の行が違う位置で折れる。
+/// diff を開くたびに、面が全幅と半分の幅で 2 回折り返す。制御 API で開いた diff や、⌘E で閉じている間に
 /// 窓の幅が変わった diff が、幅に合わない見せ方で出る。⌘⇧B で左の列を閉じただけで、古い側の行にあるスレッドの返信の欄から
 /// 焦点が外れて続きの打鍵が捨てられたり、開いただけの新しいコメントの欄が消えたりする。
 extension EditorDiffTests {
@@ -25,6 +28,26 @@ extension EditorDiffTests {
     pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
     pane.sidebar.setOpen(true)
     pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "インライン")
+  }
+
+  /// 並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わった配置の後は、
+  /// もう一度配置しても、面の枠は変わらない（面を載せる所と配置が、同じ式で枠を置く）。
+  func testTheTwoSidesHaveTheSameWidth() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    let (tab, window) = tab(width: Self.sideWidth)
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    for width in [Self.sideWidth, Self.sideWidth + 1] {
+      resize(window, width: width)
+      pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
+      let frames = pane.diffSurfaces(diff).map(\.view.frame)
+      XCTAssertEqual(frames[0].width, frames[1].width, "窓の幅 \(width)")
+      XCTAssertEqual(frames[1].minX - frames[0].maxX, Theme.Stroke.hairline, "境の線")
+      XCTAssertLessThanOrEqual(pane.bodyRect.maxX - frames[1].maxX, 1, "余りは右端の 1pt まで")
+      pane.needsLayout = true
+      pane.layoutSubtreeIfNeeded()
+      XCTAssertEqual(pane.diffSurfaces(diff).map(\.view.frame), frames)
+    }
   }
 
   /// 面が見えていない間に開いた diff と、見えていない間に本体の幅が変わった diff は、面が見えたときの本体の幅で見せ方が
@@ -51,7 +74,7 @@ extension EditorDiffTests {
     let remote = Remote()
     remote.threads = [
       GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", side: .old, line: 3, isResolved: false, canReply: true,
+        id: "T", path: "a.txt", lines: .at(.old, 3), isResolved: false, canReply: true,
         canResolve: true, canUnresolve: false,
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     ]
@@ -60,19 +83,19 @@ extension EditorDiffTests {
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { right.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: 削除行の下に置かれる")
     window.makeFirstResponder(right.textView)
-    right.focus(zone.field)
-    right.replaceText(of: zone.field, with: "返信")
+    right.focus(zone.composer.field)
+    right.replaceText(of: zone.composer.field, with: "返信")
 
     resize(window, width: Self.sideWidth)
     let left = try engine(diff.oldSurface)
-    XCTAssertEqual(left.primary, .field(zone.field.id), "左の面で主のまま")
+    XCTAssertEqual(left.primary, .field(zone.composer.field.id), "左の面で主のまま")
     XCTAssertTrue(window.firstResponder === left.textView, "窓の焦点も左の面")
-    left.replaceText(of: zone.field, with: "返信の続き")
-    XCTAssertEqual(zone.text, "返信の続き")
+    left.replaceText(of: zone.composer.field, with: "返信の続き")
+    XCTAssertEqual(zone.composer.text, "返信の続き")
 
     resize(window, width: 900)
     XCTAssertNil(diff.oldSurface)
-    XCTAssertEqual(right.primary, .field(zone.field.id), "インラインに戻れば右の面で主")
+    XCTAssertEqual(right.primary, .field(zone.composer.field.id), "インラインに戻れば右の面で主")
     XCTAssertTrue(window.firstResponder === right.textView)
   }
 
@@ -82,12 +105,12 @@ extension EditorDiffTests {
     let window = try XCTUnwrap(right.textView.window)
     let layer = try XCTUnwrap(diff.comments)
     window.makeFirstResponder(right.textView)
-    layer.surface(right, didPressTrailingMarkOn: .source(2))
-    let draft = try XCTUnwrap(layer.draft(.old, line: 2))
+    layer.surface(right, didMarkFrom: .source(2), to: .source(2))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)))
 
     resize(window, width: Self.sideWidth)
-    XCTAssertIdentical(layer.draft(.old, line: 2), draft, "欄は閉じない")
-    XCTAssertEqual(try engine(diff.oldSurface).primary, .field(draft.field.id))
+    XCTAssertIdentical(layer.draft(at: .at(.old, 2)), draft, "欄は閉じない")
+    XCTAssertEqual(try engine(diff.oldSurface).primary, .field(draft.composer.field.id))
     XCTAssertEqual(right.primary, .body)
   }
 
@@ -97,15 +120,15 @@ extension EditorDiffTests {
     let window = try XCTUnwrap(right.textView.window)
     let layer = try XCTUnwrap(diff.comments)
     window.makeFirstResponder(right.textView)
-    layer.surface(right, didPressTrailingMarkOn: .document(1))
-    let draft = try XCTUnwrap(layer.draft(.new, line: 1))
+    layer.surface(right, didMarkFrom: .document(1), to: .document(1))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     resize(window, width: Self.sideWidth)
     XCTAssertNotNil(diff.oldSurface, "前提: 並列")
-    XCTAssertEqual(right.primary, .field(draft.field.id))
+    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
     XCTAssertTrue(window.firstResponder === right.textView)
     resize(window, width: 900)
-    XCTAssertIdentical(layer.draft(.new, line: 1), draft)
-    XCTAssertEqual(right.primary, .field(draft.field.id))
+    XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft)
+    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
   }
 }

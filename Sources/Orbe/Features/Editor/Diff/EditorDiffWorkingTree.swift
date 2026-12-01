@@ -32,7 +32,9 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     working = try readWorkingTree()
     // 監視の知らせより先に開いても（エージェントが書いた直後の open_diff）、書いた中身で始める。
     document?.reconcileWithDisk()
-    files.addObserver(self, versions: [RootFiles.Version(path: id.path, revision: .index)])
+    files.addObserver(
+      self, versions: [RootFiles.Version(path: id.path, revision: .index)],
+      counted: [RootFiles.CountedDiff(path: id.path, staged: false)])
     catchUp = RootFilesCatchUp(files) { [weak self] in self?.onChange?(.material) }
   }
 
@@ -112,7 +114,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
 
   // MARK: - 作業ツリーの姿
 
-  /// 作業ツリーの姿を読み直し、新しい側の文書を合わせる。文書が替われば、前の文書をコードの見え方に戻して手放す。
+  /// 作業ツリーの姿を読み直し、新しい側の文書を合わせる。文書が替われば、前の文書を手放す。
   /// 今の文書が未保存なら、作業ツリーの姿が変わっても手放さず新しい側のまま——未保存の本文を確認なしに失わない（開いている
   /// 文書が、消えたファイルの未保存の本文を保つのと同じ）。読み直しは保留のまま残し、未保存でなくなった後の作り直しで
   /// 行う。読み直しでテキスト面を作れなければ、ファイルを読めないとして表示できない。

@@ -9,9 +9,7 @@ import XCTest
 extension SettingsPaletteTests {
   /// 表示時間行の index（scope 行が 0 なので設定行は +1）。行の同一性から引く——末尾決め打ちだと、
   /// 次に設定を 1 つ足した瞬間に無関係な行を指し、このファイル全体が原因の読めない失敗を出す。
-  private var durationRow: Int {
-    SettingsRegistry.rootOrder.firstIndex { $0.id == .menuBarNotificationDuration }! + 1
-  }
+  private var durationRow: Int { rootRow(.menuBarNotificationDuration) }
 
   /// 表示時間行は既定 40 秒を単位つきで出し、chevron を持たない（stepper）。
   func testMenuBarNotificationDurationRowAppearsWithDefault() {

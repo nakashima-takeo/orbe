@@ -6,8 +6,8 @@ enum EditorItemListRow: Equatable {
   /// 見出しの行（選べない）。題・数・右端のキーの札。
   case heading(title: String, count: Int, key: String?)
   case file(File)
-  /// 操作の行。
-  case action(String)
+  /// 操作の行。題・右端のキーの札。選べない操作の行は、押せない姿で描く。
+  case action(String, key: String? = nil)
 
   struct File: Equatable {
     let chip: FileChip
@@ -45,6 +45,12 @@ extension EditorItemListRow.Mark {
     } else {
       self = document.isDirty ? .unsaved : .none
     }
+  }
+
+  /// 閉じられる行の印——文書の印に「印が無ければ ×」を足したもの。⌘P の一覧の行と、ツリーの開いている文書の行が使う。
+  @MainActor static func closable(_ document: EditorDocument) -> Self {
+    let mark = Self(document)
+    return mark == .none ? .close : mark
   }
 }
 
@@ -98,25 +104,6 @@ protocol EditorItemListOwner: AnyObject {
 /// 器を持つ pane が `onOpen` / `onClose` / `onResize` で受ける。
 @MainActor @Observable
 final class EditorItemList {
-  /// 閉じたきっかけ。本体の行き先へフォーカスを戻すかは、きっかけで決まる（その時点の first responder では決めない）。
-  enum Dismissal {
-    case escape
-    case toggle
-    case owner
-    case itemGone
-    case outsidePress
-    /// フォーカスが一覧の外へ移った（first responder が替わる途中に届くので、フォーカスを動かさない）。
-    case focusLeft
-    case faceHidden
-
-    var returnsFocus: Bool {
-      switch self {
-      case .escape, .toggle, .owner, .itemGone, .outsidePress: true
-      case .focusLeft, .faceHidden: false
-      }
-    }
-  }
-
   private(set) var isOpen = false
   /// 今の中身（一覧か詳細）。
   private(set) var content: EditorItemListContent?
@@ -133,9 +120,11 @@ final class EditorItemList {
   /// 開いた（pane が器を出して置き、行の列へフォーカスを移す）。
   @ObservationIgnored var onOpen: () -> Void = {}
   /// 閉じた（引数は本体の行き先へフォーカスを戻すか）。
-  @ObservationIgnored var onClose: (Bool) -> Void = { _ in }
+  @ObservationIgnored var onClose: (EditorDismissal) -> Void = { _ in }
   /// 行の数が変わった（pane が器の高さを置き直す）。
   @ObservationIgnored var onResize: () -> Void = {}
+  /// 行の列へフォーカスを入れる要求（行の列が窓に載っていなければ、載った時点で当てる）。
+  @ObservationIgnored private(set) var wantsFocus = false
 
   /// 下の案内。
   var hints: [EditorItemListHint] { content?.hints ?? [] }
@@ -157,13 +146,25 @@ final class EditorItemList {
 
   /// 閉じる口。先に閉じた状態にしてから知らせる（知らせの中でフォーカスが動き、行の列がフォーカスを失った知らせで
   /// ここへ戻っても何もしない）。
-  func close(_ dismissal: Dismissal) {
+  func close(_ dismissal: EditorDismissal) {
     guard isOpen else { return }
     isOpen = false
     owner = nil
     detail = nil
     selection = nil
-    onClose(dismissal.returnsFocus)
+    wantsFocus = false
+    onClose(dismissal)
+  }
+
+  /// 行の列へフォーカスを入れる（行の列が窓に載っていなければ、載った時点で当てる）。器を SwiftUI の中に載せる持ち主が、
+  /// 開いた後に呼ぶ——行の列が窓に載る時点を、持ち主が決められないため。
+  func requestFocus() {
+    wantsFocus = true
+    list.list.applyFocusRequest()
+  }
+
+  func focusRequestDidApply() {
+    wantsFocus = false
   }
 
   /// 持ち主が変わった。詳細に入っていれば詳細の中身を引き直し、作れなければ一覧へ戻る。一覧なら一覧の中身を引き直す。選択は

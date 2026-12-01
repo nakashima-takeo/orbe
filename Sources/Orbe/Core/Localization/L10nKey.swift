@@ -52,6 +52,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case elapsedMinutes
   case elapsedHours
   case elapsedDays
+  case durationSeconds
+  case durationMinutes
+  case durationHours
 
   // MARK: - Agent（共有: 状態名・検出無し）
   case agentNotFoundCLI
@@ -571,6 +574,45 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomErrUnreadable
   case settingsSoundCustomErrSilent
   case settingsSoundCustomErrStorage
+  case settingsAgentCmds
+  case settingsAgentCmdBreadcrumb
+  case settingsAgentCmdDefault
+  case settingsAgentCmdCustom
+  case settingsAgentCmdWsOverrideNote
+  case settingsAgentCmdHeading
+  case settingsAgentCmdScopeOverride
+  case settingsAgentCmdResetDefault
+  case settingsAgentCmdResetInherited
+  case settingsAgentCmdBadgeUnsaved
+  case settingsAgentCmdBadgeSaved
+  case settingsAgentCmdBadgeResetDefault
+  case settingsAgentCmdBadgeResetInherited
+  case settingsAgentCmdHintGlobal
+  case settingsAgentCmdHintWorkspace
+  case settingsAgentCmdPlaceholderGlobal
+  case settingsAgentCmdPlaceholderWs
+  case settingsAgentCmdPreviewTitle
+  case settingsAgentCmdPreviewSyntaxError
+  case settingsAgentCmdPreviewNew
+  case settingsAgentCmdPreviewResume
+  case settingsAgentCmdPreviewFooter
+  case settingsAgentCmdPreviewGlobal
+  case settingsAgentCmdErrControlChar
+  case settingsAgentCmdErrSingleQuote
+  case settingsAgentCmdErrDoubleQuote
+  case settingsAgentCmdErrSubstitution
+  case settingsAgentCmdErrGroup
+  case settingsAgentCmdErrHeredoc
+  case settingsAgentCmdErrTrailingSlash
+  case settingsAgentCmdErrComment
+  case settingsAgentCmdErrConsecutiveOp
+  case settingsAgentCmdErrTrailingOp
+  case settingsAgentCmdErrCompoundEnd
+  case settingsAgentCmdErrNoCommand
+  case settingsAgentCmdErrShellSyntax
+  case settingsAgentCmdWarnNoDaemon
+  case settingsAgentCmdWarnSkipPerms
+  case settingsAgentCmdWarnCompound
 
   // MARK: - Search バー
   case searchPlaceholder
@@ -592,8 +634,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmNoChangesLead
   case editorPrNone
   case editorPrNoneLead
-  case editorPrNoFiles
-  case editorPrNoFilesLead
   case editorPrUnavailableTitle
 
   // MARK: - Editor 面（diff）
@@ -610,21 +650,27 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffPullRequestUnrelated
 
   // MARK: - Editor 面（PR）
-  case editorPrTitle
   case editorPrRefresh
   case editorPrOpenOnGitHub
+  case editorPrBarChip
   case editorPrInSync
   case editorPrUnpushed
   case editorPrUnfetched
   case editorPrHeadDiffers
-  case editorPrDescription
   case editorPrCommits
   case editorPrFiles
   case editorPrViewedCount
   case editorPrMarkViewed
   case editorPrUnmarkViewed
-  case editorPrTreeView
   case editorPrListView
+  case editorPrUnviewedOnly
+  case editorPrCommentedOnly
+  case editorPrOverview
+  case editorPrOpenState
+  case editorPrDraftState
+  case editorPrCommitTotal
+  case editorPrShowDescription
+  case editorPrHideDescription
   case editorPrOlderCommitsHidden
   case editorPrCreate
   case editorPrPublishFirst
@@ -641,25 +687,34 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrFailedRead
   case editorPrFailedWrite
   case editorPrThreadLine
+  case editorPrThreadLines
+  case editorPrDraftLines
   case editorPrThreadPending
   case editorPrThreadResolved
   case editorPrThreadResolve
   case editorPrThreadUnresolve
-  case editorPrThreadCollapse
-  case editorPrThreadExpand
   case editorPrThreadAdd
   case editorPrThreadResolveReply
-  case editorPrThreadCancel
   case editorPrThreadReplyPlaceholder
   case editorPrThreadNotReady
   case editorPrThreadNotCurrent
   case editorPrThreadLineGone
   case editorPrThreadDetached
   case editorPrThreadDeleted
+  case editorPrSuggestion
+  case editorPrSuggestionDelete
+  case editorPrCommentEdit
+  case editorPrCommentDelete
+  case editorPrCommentSave
+  case editorPrCommentDeleted
+  case editorPrCommentDeleteTitle
+  case editorPrCommentDeleteMessage
   case editorPrWriteTimedOut
   case editorPrReview
   case editorPrReviewPending
-  case editorPrReviewPlaceholder
+  case editorPrReviewEditing
+  case editorPrReviewButtonPending
+  case editorPrReviewOverall
   case editorPrReviewApprove
   case editorPrReviewComment
   case editorPrReviewRequestChanges
@@ -668,8 +723,34 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrReviewStoppedAligning
   case editorPrReviewNoDiff
   case editorPrReviewReadFailed
+  case editorPrViewedFailed
+  case editorPrViewedTimedOut
+  case editorPrSubmitFailed
+  case editorPrSubmitTimedOut
   case editorPrOutdatedThreads
   case editorPrCommentCount
+  case editorPrStatus
+  case editorPrChecks
+  case editorPrApproved
+  case editorPrChangesRequested
+  case editorPrReviewRequired
+  case editorPrNoReviews
+  case editorPrMoreReviewers
+  case editorPrChecksFailed
+  case editorPrChecksRunning
+  case editorPrChecksSucceeded
+  case editorPrChecksSkipped
+  case editorPrNoChecks
+  case editorPrMoreChecks
+  case editorPrViewLog
+  case editorPrShowAllChecks
+  case editorPrCollapseChecks
+  case editorPrChecksFailing
+  case editorPrResultsUnavailable
+  case editorPrResultsReadFailed
+  case editorPrUnresolvedThreads
+  case editorPrResolvedThreads
+  case editorPrShowThread
 
   // MARK: - Editor 面（骨: 上のバー）
   case editorScreenChanges
@@ -678,6 +759,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorBarHideSidebar
   case editorBarShowSidebar
   case editorBarShowTerminal
+  case editorFindPlaceholder
   case editorBarOpenFiles
   case editorBarChangedFiles
   case editorItemUnsaved
@@ -696,12 +778,19 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorOpenFilesKeepOpen
   case editorOpenFilesCloseFile
 
+  // MARK: - Editor 面（骨: 上のバーの右下の置き場）
+  case editorDockCardClose
+
   // MARK: - Editor 面（骨: エクスプローラー）
-  case editorExplorerTitle
   case editorNewFile
   case editorNewFolder
   case editorCollapseAll
   case editorExpandAll
+  case editorFilterPlaceholder
+  case editorFilterNoMatches
+  case editorFilterTooManyMatches
+  case editorFilterTooManyFiles
+  case editorFilterListFailed
 
   // MARK: - Editor 面（プロジェクト検索）
   case editorSearchTitle
@@ -726,10 +815,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmStaged
   case editorScmChanges
   case editorScmGraph
-  case editorScmPlaceholderBranch
   case editorScmPlaceholder
   case editorScmCommit
+  case editorScmStagedDetail
+  case editorScmCommitWithStaged
   case editorScmSync
+  case editorScmSyncUpstreamGone
   case editorScmPublish
   case editorScmMoreActions
   case editorScmCommitActions
@@ -765,9 +856,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmDiscardTitleOne
   case editorScmDiscardTitleOther
   case editorScmDiscardMessage
+  case editorScmDiscardMessageWithTrash
   case editorScmDiscardToTrashOne
   case editorScmDiscardToTrashOther
   case editorScmDiscardConfirm
+  case editorScmFailureCard
   case editorScmFailureAuthentication
   case editorScmFailureHostKey
   case editorScmFailurePushRejected
@@ -776,6 +869,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmFailureDetached
   case editorScmFailureUndoDetached
   case editorScmFailureNoUpstream
+  case editorScmFailureUpstreamGone
   case editorScmFailureNoPushDestination
   case editorScmFailureHeadPushed
   case editorScmFailureShallow
@@ -930,6 +1024,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTabTitleFontSystemName
   case settingsTheme
   case settingsDefaultAgent
+  case settingsAgentCommandClaude
+  case settingsAgentCommandCodex
+  case settingsAgentCommandAgy
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink

@@ -150,8 +150,7 @@ extension EditorRowsTrialTests {
     let toggle = SideRowsToggle(surfaces: panes.map(\.surface), rows: rows)
     window.contentView = SideBySideView(surfaces: panes.map(\.surface), toggle: toggle)
     for (pane, rows) in zip(panes, rows) {
-      pane.surface.setPresentation(DiffStyle.side)
-      pane.surface.setRows(rows)
+      pane.surface.setPresentation(DiffStyle.side, rows: rows)
       pane.surface.isEditable = false
     }
     panes[1].surface.shareScroll(with: panes[0].surface)
@@ -257,7 +256,7 @@ private final class SideRowsToggle: NSObject {
     for (surface, base) in zip(surfaces, rows) {
       var next = base
       if padded { next.insertions.insert(RowInsertion(line: 1, content: .lines(pads)), at: 0) }
-      surface.setRows(next)
+      surface.setPresentation(surface.presentation, rows: next)
     }
   }
 }

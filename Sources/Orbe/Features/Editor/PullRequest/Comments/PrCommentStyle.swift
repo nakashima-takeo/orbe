@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// PR のコメントの絵の見え方——返信欄の見え方・コメント追加の印の絵・短い字の幅の覚え。
+/// PR のコメントの絵の見え方——返信欄と編集の欄の見え方・行の頭のコメントの印・短い字の組みと幅の覚え・相対時刻の文の覚え。
 @MainActor
 enum PrCommentStyle {
   static let field = ZoneTextField.Style(
@@ -10,57 +10,89 @@ enum PrCommentStyle {
     selectionColor: Theme.Color.editorPrFieldSelection,
     inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)
 
-  /// 行の右端のコメント追加の印（18×18・角丸 3・中の ＋ 11、線 1.4）。通常は tertiary の ＋ を不透明度 .6、ポインタが印の
-  /// 上にあれば tint(accent, .16) の地に accentBright の ＋。
-  nonisolated(unsafe) static let trailingMark: TrailingMark = {
-    let size = Theme.Layout.editorPrMark
-    return TrailingMark(
-      size: CGSize(width: size, height: size), inset: Theme.Layout.editorPrMarkInset,
-      image: markImage(ground: nil, glyph: Theme.Color.editorTertiary.withAlphaComponent(0.6)),
-      hoveredImage: markImage(
-        ground: Theme.Color.editorPrMarkHover, glyph: Theme.Color.accentBright))
+  /// 編集の欄の入力欄の見え方（字 12.5・行の高さ 20）。
+  static let editField = ZoneTextField.Style(
+    font: Theme.Typography.editorPrEditField, lineHeight: Theme.Typography.editorPrEditFieldLine,
+    textColor: Theme.Color.textPrimary, caretColor: Theme.Color.accentBright,
+    selectionColor: Theme.Color.editorPrFieldSelection,
+    inactiveSelectionColor: Theme.Color.editorPrFieldSelectionInactive)
+
+  /// 行の頭のコメントの印——頭の列 24・線 3（accent の α .55）と、ポインタの下の行の ＋（16×16・角丸 4・地 accent・中の ＋
+  /// 10、線 1.5）。引いている範囲は、書いている範囲の上書き。
+  nonisolated(unsafe) static let leadingMark: LeadingMark = {
+    let size = Theme.Layout.editorPrMarkButton
+    return LeadingMark(
+      width: Theme.Layout.editorPrMarkColumn, lineWidth: Theme.Layout.editorPrMarkLineWidth,
+      lineColor: Theme.Color.editorPrMarkLine, size: CGSize(width: size, height: size),
+      image: markImage(), dragOverride: DiffStyle.draftOverride)
   }()
 
-  private nonisolated static func markImage(ground: NSColor?, glyph: NSColor) -> NSImage {
-    let size = Theme.Layout.editorPrMark
+  private nonisolated static func markImage() -> NSImage {
+    let size = Theme.Layout.editorPrMarkButton
     return NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
-      if let ground {
-        ground.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-      }
-      let glyphSize = Theme.Layout.editorPrMarkGlyph
-      let k = glyphSize / 16
-      let origin = CGPoint(x: rect.midX - glyphSize / 2, y: rect.midY - glyphSize / 2)
+      Theme.Color.accentPrimary.setFill()
+      let radius = Theme.Layout.editorPrMarkButtonRadius
+      NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+      let half = Theme.Layout.editorPrMarkPlus / 2
       let path = NSBezierPath()
-      path.move(to: CGPoint(x: origin.x + 8 * k, y: origin.y + 4 * k))
-      path.line(to: CGPoint(x: origin.x + 8 * k, y: origin.y + 12 * k))
-      path.move(to: CGPoint(x: origin.x + 4 * k, y: origin.y + 8 * k))
-      path.line(to: CGPoint(x: origin.x + 12 * k, y: origin.y + 8 * k))
-      path.lineWidth = 1.4 * k
+      path.move(to: CGPoint(x: rect.midX, y: rect.midY - half))
+      path.line(to: CGPoint(x: rect.midX, y: rect.midY + half))
+      path.move(to: CGPoint(x: rect.midX - half, y: rect.midY))
+      path.line(to: CGPoint(x: rect.midX + half, y: rect.midY))
+      path.lineWidth = Theme.Layout.editorPrMarkPlusStroke
       path.lineCapStyle = .round
-      glyph.setStroke()
+      Theme.Color.accentCheckStroke.setStroke()
       path.stroke()
       return true
     }
   }
 
-  /// 字の連なり 1 つの幅（行末の空白を除く）。字体ごとに覚える——頭の文言・書いた人・時刻は数が限られ、ホバーの描き直しの
-  /// たびに字を組まない。
-  static func width(_ string: String, _ font: NSFont) -> CGFloat {
-    let key = WidthKey(string: string, font: font.fontName, size: font.pointSize)
-    if let width = widths[key] { return width }
-    let width = ZoneTextLayout.width([ZoneTextRun(string, font: font, color: .black)])
-    widths[key] = width
-    return width
+  /// 字の連なり 1 つを 1 行に組む（折り返さない）。スレッドの絵の、描き直しのたびに作り直す層の字は、ここだけで組む。
+  static func line(_ string: String, _ font: NSFont) -> ZoneTextLayout.TypesetLine {
+    typesetCount += 1
+    return ZoneTextLayout.line([ZoneTextRun(string, font: font, color: .black)])
   }
 
-  private struct WidthKey: Hashable {
+  /// `line` が字を組んだ回数（計測）。
+  private(set) static var typesetCount = 0
+
+  /// 字の連なり 1 つの幅（行末の空白を除く）。字と字体ごとに、最近使ったものを覚える——ホバーや打鍵の描き直しのたびに
+  /// 字を組まない。
+  static func width(_ string: String, _ font: NSFont) -> CGFloat {
+    widths.value(for: TextKey(string, font)) { line(string, font).width }
+  }
+
+  /// 覚えの鍵——字の連なりと字体。
+  struct TextKey: Hashable {
     let string: String
     let font: String
     let size: CGFloat
+
+    init(_ string: String, _ font: NSFont) {
+      self.string = string
+      self.font = font.fontName
+      size = font.pointSize
+    }
   }
 
-  private static var widths: [WidthKey: CGFloat] = [:]
+  private static var widths = RecentMemo<TextKey, CGFloat>(limit: 1024)
+
+  /// 時刻 `date` の、今から見た相対時刻の文（「12分前」）。経った分の数と言語ごとに、最近使ったものを覚える——描き直しの
+  /// たびに文を組み立てない。
+  static func ago(_ date: Date, _ language: Language) -> String {
+    let now = Date()
+    let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+    return agos.value(for: AgoKey(minutes: minutes, language: language)) {
+      ElapsedText.ago(date, now: now, language: language)
+    }
+  }
+
+  private struct AgoKey: Hashable {
+    let minutes: Int
+    let language: Language
+  }
+
+  private static var agos = RecentMemo<AgoKey, String>(limit: 256)
 
   /// 高さ `height` の行の中で、字を縦の中央に置く基線（CSS の行の半分の余白と同じ）。
   nonisolated static func baseline(top: CGFloat, height: CGFloat, font: NSFont) -> CGFloat {

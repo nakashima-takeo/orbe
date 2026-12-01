@@ -1,8 +1,8 @@
 @testable import Orbe
 
 @MainActor
-/// 差し替えの構造体の相手——中身とレビューのやりとりの答えと、確認済みとレビューへの書き込みの完了を、テストが好きな順に
-/// 返す。
+/// 差し替えの構造体の相手——中身とレビューのやりとりと結果の答えと、確認済みとレビューへの書き込みの完了を、テストが好きな
+/// 順に返す。
 final class PullRequestFakeGitHub {
   var content: Result<GitHubPullRequestContent, GitHubFailure> = .failure(.reason(""))
   private(set) var contentRequests: [(Result<GitHubPullRequestContent, GitHubFailure>) -> Void] =
@@ -22,6 +22,13 @@ final class PullRequestFakeGitHub {
   /// レビューのやりとりの問い合わせの回数。
   private(set) var reviewReads = 0
   private(set) var reviewWrites: [PullRequestFakeReviewWrite] = []
+  /// レビューとチェックの結果の答え。
+  var results: Result<GitHubPullRequestResults, GitHubFailure> = .failure(.reason(""))
+  private(set) var resultsRequests: [(Result<GitHubPullRequestResults, GitHubFailure>) -> Void] = []
+  /// 結果の問い合わせに、すぐ答えるか（偽なら `answerResults` まで待つ）。
+  var answersResultsAtOnce = true
+  /// 結果の問い合わせの回数。
+  private(set) var resultsReads = 0
 
   var source: PullRequestSource {
     PullRequestSource(
@@ -47,7 +54,15 @@ final class PullRequestFakeGitHub {
           PullRequestFakeReviewWrite(
             write: write, pendingReview: pendingReview, reviewedCommit: reviewedCommit,
             done: completion))
+      },
+      results: { [unowned self] _, completion in
+        resultsReads += 1
+        if answersResultsAtOnce { completion(results) } else { resultsRequests.append(completion) }
       })
+  }
+
+  func answerResults() {
+    resultsRequests.removeFirst()(results)
   }
 
   func answerReview() {
@@ -62,7 +77,7 @@ final class PullRequestFakeGitHub {
           pendingReview: nil, threads: []))
   }
 
-  /// 最初のレビューへの書き込みを、その後の保留中のレビューが `pendingReview`（省けば送る前のまま）として返す。
+  /// 最初のレビューへの書き込みを、その後の未送信のレビューが `pendingReview`（省けば送る前のまま）として返す。
   func finishReviewWrite(pendingReview: String?? = .none, failure: GitHubFailure? = nil) {
     let write = reviewWrites.removeFirst()
     write.done(
@@ -84,7 +99,7 @@ final class PullRequestFakeGitHub {
 /// 差し替えの構造体が受けたレビューへの書き込み 1 回。
 struct PullRequestFakeReviewWrite {
   let write: GitHubReviewWrite
-  /// 送る前に分かっていた保留中のレビュー。
+  /// 送る前に分かっていた未送信のレビュー。
   let pendingReview: String?
   /// 利用者が見ていたレビューのやりとりを読んだ時点の PR の先頭のコミット。
   let reviewedCommit: String

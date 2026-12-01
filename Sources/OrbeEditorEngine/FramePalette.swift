@@ -80,8 +80,13 @@ struct FramePalette: Equatable, Sendable {
   var selectionOccurrenceInactive: FrameColor
   var wordOccurrence: FrameColor
   var overview: OverviewPalette
-  /// 行の型（表示の構成の `lineStyles` の番号で引く）。
+  /// 行の型と行の上書き（表示の構成の `lineStyles`・`lineOverrides` の番号で引く）。
   var lineStyles: [LineInk]
+  var lineOverrides: [OverrideInk]
+  /// 行の頭の印の線の色（構成が印を持たなければ nil）。
+  var leadingMark: FrameColor?
+  /// 面が行を揃えるために作る空きの地（構成が当てる行の型の地。無ければ nil）。
+  var gap: LineFill?
 
   /// 役割 `role` の字の色（役割が無ければ本文の色）。
   func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
@@ -92,13 +97,19 @@ struct FramePalette: Equatable, Sendable {
     return lineStyles[style]
   }
 
+  /// 行の上書き `override` の色（上書きが無いか、構成の上書きの外を指していれば nil）。
+  func lineOverride(_ override: Int?) -> OverrideInk? {
+    guard let override, lineOverrides.indices.contains(override) else { return nil }
+    return lineOverrides[override]
+  }
+
   /// NSTextView の既定の未確定の地（外観で解く動的な色）。
   @MainActor private static let markedBackgroundColor =
     NSTextView().markedTextAttributes?[.backgroundColor] as? NSColor ?? .systemYellow
 
   @MainActor
   init(
-    style: TextSurfaceStyle, lineStyles: [LineStyle], appearance: NSAppearance,
+    style: TextSurfaceStyle, presentation: SurfacePresentation, appearance: NSAppearance,
     space: CGColorSpace, scale: CGFloat
   ) {
     let resolve = { FrameColor($0, appearance: appearance, space: space) }
@@ -124,17 +135,52 @@ struct FramePalette: Equatable, Sendable {
     wordOccurrence = resolve(style.highlights.wordOccurrence)
     overview = OverviewPalette(style.overview, appearance: appearance, space: space)
     let gutterText = gutterText
-    self.lineStyles = lineStyles.map { line in
+    lineStyles = presentation.lineStyles.map { line in
       LineInk(
-        background: line.background.map(resolve), sign: line.sign,
-        signInk: line.signColor.map(ink) ?? gutterText)
+        background: line.background.map { background in
+          switch background {
+          case .color(let color): .color(resolve(color))
+          case .hatch(let color, let width, let spacing):
+            LineFill.hatch(resolve(color), width: width, spacing: spacing, scale: scale)
+          }
+        }, sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
     }
+    lineOverrides = presentation.lineOverrides.map { line in
+      OverrideInk(background: line.background.map(resolve), mark: line.markColor.map(resolve))
+    }
+    leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
+    gap = lineStyle(presentation.gapStyle)?.background
+  }
+}
+
+/// 行の上書きを外観で解いた色——行の地と頭の線の色。
+struct OverrideInk: Equatable, Sendable {
+  var background: FrameColor?
+  var mark: FrameColor?
+}
+
+/// 行の地を外観と倍率で解いたもの——単色か、斜線の模様。
+enum LineFill: Equatable, Sendable {
+  case color(FrameColor)
+  /// 斜線——線の色と、装置の画素の格子の上の模様（横の周期 `period` と、線の横の幅 `width`。px）。
+  case hatch(FrameColor, period: Int, width: Int)
+
+  /// 線に直角の向きに測った太さ `width` と間隔 `spacing`（pt）の斜線を、倍率 `scale` の画素の格子の上の整数の模様にする
+  /// （45 度の線は、横に √2 倍の幅と周期を持つ）。整数にするのは、どの線も同じ画素の並びにするため——直角の間隔のまま
+  /// 画素に載せると、横の周期が無理数になり、線ごとに太さと濃さが揃わない。
+  static func hatch(_ color: FrameColor, width: CGFloat, spacing: CGFloat, scale: CGFloat)
+    -> LineFill
+  {
+    let across = scale * 2.squareRoot()
+    let period = min(max(1, Int((spacing * across).rounded())), ShapeInstance.hatchPeriodLimit)
+    let line = min(max(1, Int((width * across).rounded())), min(period, 255))
+    return .hatch(color, period: period, width: line)
   }
 }
 
 /// 行の型を外観で解いた色——行の地・記号の字とその色。
 struct LineInk: Equatable, Sendable {
-  var background: FrameColor?
+  var background: LineFill?
   var sign: String?
   var signInk: InkColor
 }

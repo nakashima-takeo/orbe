@@ -16,7 +16,7 @@ extension PullRequestStateTests {
       viewerIsAuthor: false, headCommit: head, pendingReview: nil,
       threads: threads.map {
         .init(
-          id: $0, path: "a", side: .new, line: 1, isResolved: false, canReply: true,
+          id: $0, path: "a", lines: .at(.new, 1), isResolved: false, canReply: true,
           canResolve: true, canUnresolve: false, comments: [])
       })
   }
@@ -86,7 +86,7 @@ extension PullRequestStateTests {
     XCTAssertEqual(reads, before + 4)
     XCTAssertNotNil(state.threads(at: "h1"))
     XCTAssertTrue(
-      state.writeReview(.addThread(path: "a", side: .new, line: 1, commit: "h1", body: "x")) { _ in
+      state.writeReview(.addThread(path: "a", lines: .at(.new, 1), commit: "h1", body: "x")) { _ in
       })
   }
 
@@ -135,14 +135,14 @@ extension PullRequestStateTests {
     gitHub.review = .success(review(head: "h3"))
     gitHub.answerReview()
     XCTAssertEqual(reads, before + 3, "揃える 2 本の後は読まない")
-    XCTAssertEqual(state.failure, .read(.unreachable))
+    XCTAssertEqual(state.contentFailure, .unreachable)
 
     gitHub.content = .success(content(head: "h3"))
     state.reload()
     gitHub.answerReview()
     XCTAssertEqual(state.content?.headCommit, "h3")
     XCTAssertEqual(state.review?.headCommit, "h3")
-    XCTAssertNil(state.failure)
+    XCTAssertNil(state.contentFailure)
   }
 
   /// 中身とレビューのやりとりの問い合わせにすぐ答えが返っても、push の後の読み直しで中身とレビューのやりとりが同じ先頭を
@@ -179,11 +179,11 @@ extension PullRequestStateTests {
   func testANewThreadOnAnotherHeadIsRefused() {
     let state = readState()
     XCTAssertFalse(
-      state.writeReview(.addThread(path: "a", side: .new, line: 1, commit: "h2", body: "x")) { _ in
+      state.writeReview(.addThread(path: "a", lines: .at(.new, 1), commit: "h2", body: "x")) { _ in
       })
     XCTAssertTrue(gitHub.reviewWrites.isEmpty)
     XCTAssertTrue(
-      state.writeReview(.addThread(path: "a", side: .new, line: 1, commit: "h", body: "x")) { _ in }
+      state.writeReview(.addThread(path: "a", lines: .at(.new, 1), commit: "h", body: "x")) { _ in }
     )
   }
 
@@ -254,5 +254,19 @@ extension PullRequestStateTests {
     pumpMain(until: { gitHub.reviewWrites.count == 1 }, "積んだ送信を送る")
     XCTAssertEqual(gitHub.reviewWrites.first?.write, .submit(.approve, body: ""))
     XCTAssertEqual(gitHub.reviewWrites.first?.reviewedCommit, seen)
+  }
+
+  /// 送信が通ると、レビューとチェックの結果を読み直す（自分の承認で、全体の判定が変わる）。
+  func testASubmittedReviewReadsTheResultsAgain() throws {
+    let (_, state) = try submittableState()
+    gitHub.results = .success(
+      GitHubPullRequestResults(
+        headCommit: "h", decision: .approved, opinions: [.init(author: "me", verdict: .approved)],
+        unreadOpinions: 0, checkCounts: .init(), checks: [], unreadChecks: 0))
+    state.reviewDraft.event = .approve
+    XCTAssertTrue(state.submitReview { _ in })
+
+    gitHub.finishReviewWrite()
+    pumpMain(until: { state.results?.decision == .approved }, "送信が通ると、結果を読み直す")
   }
 }

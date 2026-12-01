@@ -5,6 +5,11 @@ import simd
 
 /// スクロール——指の出来事、main の操作（区間を見せる・俯瞰の操作の位置）、取引の見せ方、スクロールだけのキー。
 extension MetalTextSurface {
+  /// 利用者が面を操作した（スクロール・押下・打鍵）ことを載せる側へ知らせる。
+  func userDidInput() {
+    delegate?.surfaceDidReceiveUserInput(self)
+  }
+
   /// 指のスクロールの始まりと終わりを IME にも知らせる（候補窓・音声入力の印をスクロールの間は隠し、終わりで置き直す）。
   func scrollWheel(_ event: NSEvent) {
     let context = textView.inputContext
@@ -95,6 +100,17 @@ extension MetalTextSurface {
     }
   }
 
+  func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal) {
+    guard let text = currentContent?.text, let block = rows.block(ofZone: ObjectIdentifier(zone))
+    else { return }
+    let line = min(max(0, rows.boundaries[block]), text.lineCount - 1)
+    bodySite.transact(
+      reveal: .showing(policy), of: NSRange(location: text.lineStart(line), length: 0)
+    ) {
+      transaction?.revealingZone = ZoneSpan(zone: ObjectIdentifier(zone), top: top, bottom: bottom)
+    }
+  }
+
   // MARK: - スクロールだけのキー（キャレットは動かない）
 
   /// PageUp・PageDown——見えている高さから 1 行を残した量ずつ。
@@ -168,7 +184,7 @@ extension MetalTextSurface {
     return LimitsUpdate(
       lastTop: rows.lastTop(lineCount: lineCount), lineHeight: Double(config.lineHeight),
       viewport: SIMD2(Double(text.width), Double(max(0, text.height - config.topInset))),
-      cell: Double(config.cell))
+      cell: Double(config.cell), wraps: rows.wrapping != nil)
   }
 
   /// 今の区画の配置（出す前の写しの行の数で）。

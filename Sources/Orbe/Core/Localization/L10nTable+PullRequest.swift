@@ -3,10 +3,6 @@ import Foundation
 /// エディター面の PR のパネルと PR の diff の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let pullRequestTable: [L10nKey: (ja: String, en: String)] = [
-    .editorPrNoFiles: ("変更ファイルなし", "No Files Changed"),
-    .editorPrNoFilesLead: (
-      "このプルリクエストで変更されたファイルはありません。", "This pull request doesn’t change any files."
-    ),
     .editorDiffNowherePullRequest: ("PR のどちらの側にもありません", "Not in either side of the PR"),
     .editorDiffPullRequestCommitsMissing: (
       "PR のコミットを取得できないため、差分を表示できません",
@@ -16,23 +12,29 @@ extension L10n {
       "ベースブランチと共通のコミットがないため、差分を表示できません",
       "Can’t show the diff because the PR shares no commits with its base branch"
     ),
-    .editorPrTitle: ("プルリクエスト", "Pull Request"),
     .editorPrRefresh: ("再読込", "Refresh"),
     .editorPrOpenOnGitHub: ("GitHub で開く", "Open on GitHub"),
+    .editorPrBarChip: ("プルリクエスト #%lld、%@ → %@", "Pull request #%lld, %@ → %@"),
     .editorPrInSync: ("この worktree でチェックアウト済み", "Checked out in this worktree"),
     .editorPrUnpushed: ("未 push のコミットが %lld 件あります", "Unpushed commits: %lld"),
     .editorPrUnfetched: ("PR に未取得のコミットが %lld 件あります", "Commits in the PR not fetched: %lld"),
     .editorPrHeadDiffers: (
       "この worktree の HEAD は PR の先頭と違います", "This worktree’s HEAD differs from the PR’s head"
     ),
-    .editorPrDescription: ("説明", "Description"),
     .editorPrCommits: ("コミット", "Commits"),
     .editorPrFiles: ("変更ファイル", "Files Changed"),
     .editorPrViewedCount: ("%lld/%lld 確認済み", "%lld/%lld viewed"),
     .editorPrMarkViewed: ("確認済みにする", "Mark as viewed"),
     .editorPrUnmarkViewed: ("確認済みを外す", "Unmark as viewed"),
-    .editorPrTreeView: ("ツリー表示", "View as Tree"),
     .editorPrListView: ("リスト表示", "View as List"),
+    .editorPrUnviewedOnly: ("未確認のファイルだけを表示", "Show Only Unviewed Files"),
+    .editorPrCommentedOnly: ("コメントのあるファイルだけを表示", "Show Only Files with Comments"),
+    .editorPrOverview: ("概要", "Overview"),
+    .editorPrOpenState: ("オープン", "Open"),
+    .editorPrDraftState: ("下書き", "Draft"),
+    .editorPrCommitTotal: ("コミット %lld", "%lld commits"),
+    .editorPrShowDescription: ("説明を表示", "Show Description"),
+    .editorPrHideDescription: ("説明を隠す", "Hide Description"),
     .editorPrOlderCommitsHidden: ("古いコミット %lld 件は表示していません", "Older commits not shown: %lld"),
     .editorPrCreate: ("プルリクエストを作成", "Create Pull Request"),
     .editorPrPublishFirst: ("先にブランチを公開してください", "Publish the branch first"),
@@ -65,15 +67,14 @@ extension L10n {
     .editorPrFailedRead: ("GitHub から取得できませんでした", "Couldn’t fetch from GitHub"),
     .editorPrFailedWrite: ("GitHub に反映できませんでした", "Couldn’t update GitHub"),
     .editorPrThreadLine: ("行 %lld", "Line %lld"),
-    .editorPrThreadPending: ("保留中", "Pending"),
+    .editorPrThreadLines: ("行 %@〜%@", "Lines %@–%@"),
+    .editorPrDraftLines: ("%@〜%@ 行にコメント", "Comment on lines %@–%@"),
+    .editorPrThreadPending: ("未送信", "Pending"),
     .editorPrThreadResolved: ("解決済み", "Resolved"),
     .editorPrThreadResolve: ("解決", "Resolve"),
     .editorPrThreadUnresolve: ("解決を取り消す", "Unresolve"),
-    .editorPrThreadCollapse: ("折りたたむ", "Collapse"),
-    .editorPrThreadExpand: ("展開", "Expand"),
     .editorPrThreadAdd: ("レビューに追加", "Add to Review"),
     .editorPrThreadResolveReply: ("解決して返信", "Reply and Resolve"),
-    .editorPrThreadCancel: ("取り消す", "Cancel"),
     .editorPrThreadReplyPlaceholder: ("返信", "Reply"),
     .editorPrThreadNotReady: (
       "PR の最新の内容を読み込んでから、もう一度お試しください", "Try again after the latest pull request is loaded"
@@ -87,13 +88,27 @@ extension L10n {
       "このスレッドは現在の diff の行に付いていません", "This thread isn’t on a line of the current diff"
     ),
     .editorPrThreadDeleted: ("このスレッドは GitHub から削除されました", "This thread was deleted on GitHub"),
+    .editorPrSuggestion: ("提案", "Suggestion"),
+    .editorPrSuggestionDelete: ("提案: 行を削除", "Suggestion: delete lines"),
+    .editorPrCommentEdit: ("編集", "Edit"),
+    .editorPrCommentDelete: ("削除", "Delete"),
+    .editorPrCommentSave: ("保存", "Save"),
+    .editorPrCommentDeleted: ("このコメントは GitHub から削除されました", "This comment was deleted on GitHub"),
+    .editorPrCommentDeleteTitle: ("コメントを削除しますか？", "Delete this comment?"),
+    .editorPrCommentDeleteMessage: (
+      "GitHub からも消えます。元に戻せません。", "It is also removed from GitHub. This can’t be undone."
+    ),
     .editorPrWriteTimedOut: (
       "GitHub の応答がありません。反映されたかは GitHub で確かめてください",
       "GitHub didn’t respond. Check on GitHub whether it was applied"
     ),
     .editorPrReview: ("レビュー", "Review"),
-    .editorPrReviewPending: ("保留中のコメント %lld", "Pending comments: %lld"),
-    .editorPrReviewPlaceholder: ("全体へのコメント（任意）", "Overall comment (optional)"),
+    .editorPrReviewPending: ("未送信のコメント %lld", "Pending comments: %lld"),
+    .editorPrReviewEditing: ("編集中", "Editing"),
+    .editorPrReviewButtonPending: (
+      "レビュー、未送信のコメント %lld", "Review, pending comments: %lld"
+    ),
+    .editorPrReviewOverall: ("全体へのコメント", "Overall Comment"),
     .editorPrReviewApprove: ("承認", "Approve"),
     .editorPrReviewComment: ("コメント", "Comment"),
     .editorPrReviewRequestChanges: ("変更を依頼", "Request Changes"),
@@ -109,10 +124,44 @@ extension L10n {
       "PR の diff を表示できないため、送信できません。再読込するか、GitHub で送信してください",
       "Can’t submit because the pull request diff can’t be shown. Refresh, or submit on GitHub"
     ),
+    .editorPrViewedFailed: ("確認済みを反映できませんでした（%@）", "Couldn’t update Viewed (%@)"),
+    .editorPrViewedTimedOut: (
+      "確認済みの書き込みに GitHub の応答がありません。GitHub の今の値を読み直します",
+      "GitHub didn’t respond to the Viewed update. Reloading the current state from GitHub"
+    ),
+    .editorPrSubmitFailed: ("レビューを送信できませんでした（%@）", "Couldn’t submit the review (%@)"),
+    .editorPrSubmitTimedOut: (
+      "レビューの送信に GitHub の応答がありません。反映されたかは GitHub で確かめてください",
+      "GitHub didn’t respond to the review submission. Check on GitHub whether it went through."
+    ),
     .editorPrReviewReadFailed: (
       "レビューのコメントを読み込めません（%@）", "Couldn’t load review comments (%@)"
     ),
     .editorPrCommentCount: ("コメント %lld 件", "Comments: %lld"),
+    .editorPrStatus: ("状態", "Status"),
+    .editorPrChecks: ("チェック", "Checks"),
+    .editorPrApproved: ("承認済み", "Approved"),
+    .editorPrChangesRequested: ("修正依頼", "Changes requested"),
+    .editorPrReviewRequired: ("レビュー待ち", "Review required"),
+    .editorPrNoReviews: ("レビューなし", "No reviews"),
+    .editorPrMoreReviewers: ("ほか %lld 人", "%lld more"),
+    .editorPrChecksFailed: ("失敗 %lld", "%lld failing"),
+    .editorPrChecksRunning: ("実行中 %lld", "%lld running"),
+    .editorPrChecksSucceeded: ("成功 %lld", "%lld successful"),
+    .editorPrChecksSkipped: ("スキップ %lld", "%lld skipped"),
+    .editorPrNoChecks: ("チェックなし", "No checks"),
+    .editorPrMoreChecks: ("ほか %lld 件", "%lld more"),
+    .editorPrViewLog: ("ログを表示", "View Log"),
+    .editorPrShowAllChecks: ("すべて表示", "Show All"),
+    .editorPrCollapseChecks: ("折りたたむ", "Collapse"),
+    .editorPrChecksFailing: ("チェックに失敗があります", "Checks failing"),
+    .editorPrResultsUnavailable: ("取得できません", "Unavailable"),
+    .editorPrResultsReadFailed: (
+      "レビューとチェックの結果を読み込めません（%@）", "Couldn’t load reviews and checks (%@)"
+    ),
+    .editorPrUnresolvedThreads: ("未解決のスレッド", "Unresolved Threads"),
+    .editorPrResolvedThreads: ("解決済み %lld", "%lld resolved"),
+    .editorPrShowThread: ("表示", "Show"),
     .editorPrOutdatedThreads: (
       "現在の diff に表示できない未解決のスレッド %lld 件",
       "Unresolved threads not in the current diff: %lld"

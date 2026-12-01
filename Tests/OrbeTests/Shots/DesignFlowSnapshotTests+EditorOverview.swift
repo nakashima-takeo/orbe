@@ -16,10 +16,13 @@ import XCTest
 /// 載せたまま撮る——撮るたびに載せ直すと、面は窓から外れたときにポインタとドラッグの状態を捨てる（押したまま窓から外れた
 /// 面には離す出来事が届かない）ので、手順をまたぐドラッグとホバーが続かない。
 extension DesignFlowSnapshotTests {
-  func codeScene() throws -> EditorCodeFixtures.Scene {
+  func codeScene(
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+  ) throws -> EditorCodeFixtures.Scene {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では文書を開けない")
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    return try EditorCodeFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    return try EditorCodeFixtures.scene(
+      queriesRoot: queriesRoot, in: TestScratch.caseDir, style: style)
   }
 
   /// 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。
@@ -54,8 +57,10 @@ extension DesignFlowSnapshotTests {
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
   }
 
-  func longScene() throws -> (EditorCodeFixtures.Scene, EditorDocument) {
-    let scene = try codeScene()
+  func longScene(
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+  ) throws -> (EditorCodeFixtures.Scene, EditorDocument) {
+    let scene = try codeScene(style: style)
     let long = try scene.group.editor.open(
       scene.directory.appendingPathComponent("Long.swift"), as: .pinned)
     pumpMain(
@@ -156,11 +161,11 @@ extension DesignFlowSnapshotTests {
         pane,
         [
           ("open", {}),
-          ("cmd_f", { pane.showSearch() }),  // 本文の右上（ミニマップの左）にバー。キャレットの語が種
+          ("cmd_f", { pane.showSearch() }),  // 上のバーの今のファイルのボタンの右に欄。キャレットの語が種
           (
             "typed",
             {  // needle → 全一致に地、現在の一致は不透明の地とその行の薄い地。ミニマップとスクロールバーの中央レーンにも出る
-              pane.searchBar?.needle = "starts"
+              pane.findField.model?.needle = "starts"
               pane.search.setNeedle("starts")
             }
           ),

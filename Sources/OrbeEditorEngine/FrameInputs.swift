@@ -144,6 +144,8 @@ struct CaretMaterial: Equatable, Sendable {
   var selections: [NSRange] = []
   /// キャレットのオフセット（昇順。描画は見えている行のものだけを二分探索で引く）。
   var carets: [Int] = []
+  /// 付きのあるキャレットのオフセット（昇順。折り返した行の段の境なら、上の段の終わりに描く）。
+  var upstream: [Int] = []
   /// 選択の無いカーソルの位置（昇順。ミニマップがその行を出す）。
   var collapsed: [Int] = []
   /// 点滅の起点（`CACurrentMediaTime`）。キャレットが動くたびに置き直し、表示から始める。
@@ -266,8 +268,8 @@ struct FrameMaterial: Sendable {
   var fields: [Int: FieldMaterial] = [:]
   /// 絵の差し込みの文の選択の地（絵の差し込みの文が主の間だけ）。
   var zoneSelection: ZoneSelectionMaterial?
-  /// 行の右端の印（ポインタが印を出せる行に乗っている間だけ）。
-  var trailingMark: TrailingMarkMaterial?
+  /// 行の頭の印の絵と引いている範囲（ポインタが印を出せる行に乗っているか、引いている間だけ）。
+  var leadingMark: LeadingMarkMaterial?
   /// 本文の選択の地とキャレット。`focused` は「本文が主で、面に焦点がある」。
   var caret = CaretMaterial()
   /// まだ解いていないかもしれない横の「見えるところまで」（本文を変えて見せない取引は、古い区間を捨てる）。

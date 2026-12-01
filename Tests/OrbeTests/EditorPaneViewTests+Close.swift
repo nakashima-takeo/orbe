@@ -96,7 +96,8 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
       repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]).isSuccess)
     let silent = PullRequestSource(
       branchPullRequests: { _, _, _ in }, branchExists: { _, _ in }, content: { _, _ in },
-      setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in })
+      setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+      results: { _, _ in })
     _ = BranchPullRequest.shared(for: GitWorktreeRoot.root(of: repo.root), source: silent)
     let state = PullRequestState.shared(
       for: PullRequestState.Key(

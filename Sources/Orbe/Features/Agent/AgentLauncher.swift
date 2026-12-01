@@ -9,11 +9,14 @@ final class AgentLauncher {
   /// 現在言語ホルダー（起動パレット・オンボーディングの文言引き）。WindowController が所有ストアを注入する。
   var localization = LocalizationStore(language: .systemDefault)
   /// 新タブでの起動依頼（エージェントと、引き継ぐ追加環境変数）。
-  var onLaunch: ((AgentCLI, [String: String]) -> Void)?
+  var onLaunch: ((ResolvedAgent, [String: String]) -> Void)?
   /// パレット/オンボーディングを閉じた通知（フォーカス返却用）。
   var onDismissPalette: (() -> Void)?
+  /// アクティブ WS で利用可能なエージェント（PATH 検出 ∪ カスタム起動コマンド）を返す provider。WindowController が注入。
+  /// 未注入時は生の PATH 検出結果（`.detected`）へフォールバックする。
+  var availableAgentsProvider: (() -> [ResolvedAgent])?
   /// アクティブ WS の実効 default agent（生値・未設定/未検出もあり得る）を返す provider。WindowController が注入。
-  /// 実際に起動される default は resolvedDefaultCommand（検出結果へ解決）。
+  /// 実際に起動される default は resolvedDefaultCommand（利用可能エージェントへ解決）。
   var configuredDefault: (() -> String?)?
   /// default agent を global スコープの設定変更として書く窓口。WindowController が注入（store 経由に一本化）。
   var onSetDefault: ((String) -> Void)?
@@ -33,7 +36,7 @@ final class AgentLauncher {
     catalog.refresh()  // アプリ起動時の 1 回
   }
 
-  /// Cmd+Shift+C。デフォルトエージェントを起動（検出ゼロならパレットの空状態を見せる）。
+  /// Cmd+Shift+C。デフォルトエージェントを起動（利用可能なエージェントがゼロならパレットの空状態を見せる）。
   func launchDefault() {
     guard let agent = resolvedDefault() else {
       showPalette()
@@ -73,37 +76,47 @@ final class AgentLauncher {
   /// 書込に一本化する（起動パレット Cmd+Shift+A・オンボーディングが呼ぶ。これらは WS 文脈を持たない）。
   func setDefault(_ command: String) { onSetDefault?(command) }
 
-  /// 設定パレット用の検出済み（インストール済み）agent コマンド一覧。起動パレット（Cmd+Shift+A）と
-  /// 同じ検出結果を共有し、未導入 agent を default に選べないようにする（表示と実起動の乖離を断つ）。
+  /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
+  /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
   var detectedCommands: [String] { catalog.agents.map(\.command) }
 
-  /// 検出済み agent（command＋解決済み絶対 path）一覧。制御 API `list_agents` が
-  /// アプリの canonical な検出結果をそのまま露出する窓口（新規 AgentCatalog を起こさない）。
+  /// PATH 上で検出済みの agent（command＋解決済み絶対 path）一覧。
   /// 検出未完了なら空配列。
   var detectedAgents: [AgentCLI] { catalog.agents }
+
+  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
+  var availableAgents: [ResolvedAgent] {
+    availableAgentsProvider?()
+      ?? catalog.agents.map { ResolvedAgent(command: $0.command, source: .detected(path: $0.path)) }
+  }
 
   /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
-  /// デフォルト解決の規則（SSOT）: 設定値が検出済みならそれ、無ければ検出順（claude>codex>agy）の先頭。
+  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
   /// 実起動（launchDefault）・起動パレットの ●・設定パレットの ●/ハイライトが同じこの 1 規則を読む
   /// （「現在のデフォルト」のキーを 1 つに保つ）。
-  static func resolveDefault(configured: String?, detected: [String]) -> String? {
-    detected.first(where: { $0 == configured }) ?? detected.first
+  static func resolveDefault(configured: String?, available: [String]) -> String? {
+    available.first(where: { $0 == configured }) ?? available.first
   }
 
-  /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口（設定パレット・worktree パレットが読む）。
+  /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口。
   var resolvedDefaultCommand: String? {
-    Self.resolveDefault(configured: configuredDefault?(), detected: detectedCommands)
+    Self.resolveDefault(configured: configuredDefault?(), available: availableAgents.map(\.command))
   }
 
   /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される agent）。
-  private func resolvedDefault() -> AgentCLI? {
-    catalog.agents.first { $0.command == resolvedDefaultCommand }
+  private func resolvedDefault() -> ResolvedAgent? {
+    let available = availableAgents
+    guard
+      let command = Self.resolveDefault(
+        configured: configuredDefault?(), available: available.map(\.command))
+    else { return nil }
+    return available.first { $0.command == command }
   }
 
   /// 環境には解決済みの PATH を渡す（エージェントの子プロセスにも検出時と同じ解決を保証）。
-  private func launch(_ agent: AgentCLI) {
+  private func launch(_ agent: ResolvedAgent) {
     onLaunch?(agent, launchEnvironment)
   }
 
@@ -218,19 +231,27 @@ final class AgentLauncher {
   }
 
   /// 永続から復元した agent セッションを resume 起動の (command, env) に解決する（`firstInput` は会話の最初の入力）。
-  /// CLI はタブへ渡すのと同じ PATH で絶対パスへ解く——裸の名前だと、端末がログインの形で起動したとき argv[0] が
-  /// `-<名前>` になり、argv[0] で振り分ける shim（mise など）が解けない。未対応 agent・その PATH に CLI が無ければ nil
-  /// （呼び出し側は素のシェルで復元）。
-  func resumeSpawn(for session: AgentSession, firstInput: String? = nil)
-    -> (command: String, env: [String: String])?
-  {
+  /// `customCommand` が指定されていれば PATH 未検出でも `.custom` で再開する。未指定ならタブへ渡すのと同じ
+  /// PATH で絶対パスへ解く。未対応 agent・解決不能なら nil（呼び出し側は素のシェルで復元）。
+  func resumeSpawn(
+    for session: AgentSession, customCommand: String? = nil, firstInput: String? = nil
+  ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
-    guard let sessionId = session.sessionId,
-      let agent = AgentCatalog.resolve(in: env["PATH"] ?? "").first(where: {
-        $0.command == session.command
-      }),
-      let command = AgentCatalog.resumeCommand(
-        agent, sessionId: sessionId, firstInput: firstInput)
+    guard let sessionId = session.sessionId else { return nil }
+    let agent: ResolvedAgent
+    if let customCommand {
+      agent = ResolvedAgent(
+        command: session.command,
+        source: .custom(command: customCommand, detectedPath: nil))
+    } else if let detectedPath = AgentCatalog.resolve(in: env["PATH"] ?? "").first(where: {
+      $0.command == session.command
+    })?.path {
+      agent = ResolvedAgent(command: session.command, source: .detected(path: detectedPath))
+    } else {
+      return nil
+    }
+    guard
+      let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId, firstInput: firstInput)
     else { return nil }
     return (command, env)
   }
@@ -248,7 +269,7 @@ final class AgentLauncher {
   }
 
   private func reloadPalette() {
-    appModel?.agentPalette?.setAgents(catalog.agents, defaultCommand: resolvedDefaultCommand)
+    appModel?.agentPalette?.setAgents(availableAgents, defaultCommand: resolvedDefaultCommand)
   }
 
   private func dismissPalette() {

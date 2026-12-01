@@ -145,8 +145,8 @@ final class DiffRowsTests: OrbeTestCase {
   }
 
   /// 古い側が変わらず新しい側が変わる作り直しで、見えている位置は同じ古い側の行（同じ段）へ引き継ぐ——インラインの
-  /// 削除行・追加の行・文脈、並列の右の詰め物と古い側より長い追加の段。読んでいた追加の行が新しい並びに無ければ、同じ区間の
-  /// 頭。壊れると、index が変わるたびに読んでいた所から跳ぶ。
+  /// 削除行・追加の行・文脈（どれも折り返した行の途中の段を含む）、並列の右の詰め物と古い側より長い追加の段。読んでいた
+  /// 追加の行が新しい並びに無ければ、同じ区間の頭（段 0）。壊れると、index が変わるたびに読んでいた所から跳ぶ。
   func testAPositionIsCarriedAcrossANewSideThroughTheOldSide() {
     let (old, new) = sample
     let before = hunks(old, new)
@@ -159,6 +159,9 @@ final class DiffRowsTests: OrbeTestCase {
       LineRow(line: 5): LineRow(line: 8),
       LineRow(line: 10): LineRow(line: 13),
       LineRow(line: 12): LineRow(line: 15),
+      LineRow(line: 2, offset: -2, segment: 3): LineRow(line: 5, offset: -2, segment: 3),
+      LineRow(line: 4, segment: 2): LineRow(line: 7, segment: 2),
+      LineRow(line: 10, segment: 1): LineRow(line: 13, segment: 1),
     ]
     for (top, moved) in inline {
       XCTAssertEqual(carry(top, before, before, false), top, "同じ並びなら同じ位置: \(top)")
@@ -181,6 +184,9 @@ final class DiffRowsTests: OrbeTestCase {
     let fewer = hunks(old, lines(["a", "", "add 0", "add 1", "ctx", "}", "end"]))
     XCTAssertEqual(
       carry(LineRow(line: 3), before, fewer, false), LineRow(line: 2), "無くなった追加の行は同じ区間の頭")
+    XCTAssertEqual(
+      carry(LineRow(line: 4, segment: 2), before, fewer, false), LineRow(line: 2),
+      "無くなった追加の行の途中の段も、同じ区間の頭の段 0")
   }
 
   private func surface(_ text: String, _ rows: SurfaceRows) throws -> MetalTextSurface {
@@ -191,8 +197,7 @@ final class DiffRowsTests: OrbeTestCase {
       registry: LanguageRegistry(
         queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent()))
     addTeardownBlock { _ = document }
-    surface.setPresentation(DiffStyle.side)
-    surface.setRows(rows)
+    surface.setPresentation(DiffStyle.side, rows: rows)
     return surface
   }
 }

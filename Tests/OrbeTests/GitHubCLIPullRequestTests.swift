@@ -86,14 +86,19 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       + #""endCursor":"\#(cursor ?? "end")"}}"#
   }
 
-  private func commit(_ oid: String) -> String {
-    #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)"}}"#
-  }
-
-  private func file(_ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED")
+  private func commit(_ oid: String, author: String = #"{"name":"N","user":{"login":"me"}}"#)
     -> String
   {
-    #"{"path":"\#(path)","changeType":"\#(change)","viewerViewedState":"\#(viewed)"}"#
+    #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)","#
+      + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
+  }
+
+  private func file(
+    _ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED",
+    lines: (Int, Int) = (0, 0)
+  ) -> String {
+    #"{"path":"\#(path)","changeType":"\#(change)","viewerViewedState":"\#(viewed)","#
+      + #""additions":\#(lines.0),"deletions":\#(lines.1)}"#
   }
 
   /// 1 ページ目。コミットの列には総数（`commitCount`）を足す。
@@ -105,7 +110,8 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     return #"{"data":{"repository":{"pullRequest":{"id":"PR_1","number":7,"title":"t","#
       + #""url":"https://github.com/o/2048/pull/7","isDraft":true,"state":"OPEN","body":"b","#
       + #""author":\#(author),"baseRefName":"main","headRefName":"feat","baseRefOid":"b1","#
-      + #""headRefOid":"\#(head)","commits":\#(counted),"files":\#(files)}}}}"#
+      + #""headRefOid":"\#(head)","additions":312,"deletions":148,"commits":\#(counted),"#
+      + #""files":\#(files)}}}}"#
   }
 
   private func nextPage(head: String = "h1", _ connection: String, _ page: String) -> String {
@@ -125,18 +131,24 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
   }
 
   /// 続きのページを最後まで読むと、PR の値と全件のコミット・変更ファイルが揃う。確認済みは「確認済み」だけが真で、後の push で
-  /// 外れたもの（DISMISSED）は偽。Orbe が知らない変化の種類は「変更」として読み、一覧ごと読めなくしない。
+  /// 外れたもの（DISMISSED）は偽。Orbe が知らない変化の種類は「変更」として読み、一覧ごと読めなくしない。変更ファイルごとの
+  /// 追加と削除の行数は、GitHub が数えた値のまま。
   func testEveryPageIsReadIntoOneContent() throws {
     try serve(
       "first",
       firstPage(
-        commits: page([commit("c1")], next: "C1"),
-        files: page([file("a", "ADDED", "VIEWED"), file("b", "RENAMED", "DISMISSED")], next: "F1"),
+        commits: page(
+          [commit("c1"), commit("c1b", author: #"{"name":"Bot","user":null}"#)], next: "C1"),
+        files: page(
+          [file("a", "ADDED", "VIEWED", lines: (72, 0)), file("b", "RENAMED", "DISMISSED")],
+          next: "F1"),
         author: "null", commitCount: 300))
     try serve("commits-C1", nextPage("commits", page([commit("c2")], next: "C2")))
     try serve("commits-C2", nextPage("commits", page([commit("c3")], next: nil)))
     try serve(
-      "files-F1", nextPage("files", page([file("c", "CHANGED"), file("d", "NEW_KIND")], next: nil)))
+      "files-F1",
+      nextPage(
+        "files", page([file("c", "CHANGED", lines: (6, 2)), file("d", "NEW_KIND")], next: nil)))
 
     let content = try XCTUnwrap(read()).get()
 
@@ -146,31 +158,38 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertNil(content.author, "消えたアカウント")
     XCTAssertEqual(content.baseCommit, "b1")
     XCTAssertEqual(content.headCommit, "h1")
-    XCTAssertEqual(content.commits.map(\.oid), ["c1", "c2", "c3"])
+    XCTAssertEqual(content.commits.map(\.oid), ["c1", "c1b", "c2", "c3"])
     XCTAssertEqual(content.commitCount, 300, "GitHub が返さない古い側のコミットも総数に入る")
     XCTAssertEqual(content.commits.first?.headline, "m c1")
+    XCTAssertEqual(content.commits.map(\.author), ["me", "Bot", "me", "me"], "アカウントが無ければ書かれた名前")
+    XCTAssertEqual(
+      content.commits.first?.authoredAt, try Date("2026-11-30T10:00:00Z", strategy: .iso8601))
+    XCTAssertEqual(content.additions, 312)
+    XCTAssertEqual(content.deletions, 148)
     XCTAssertEqual(
       content.files,
       [
-        .init(path: "a", change: .added, isViewed: true),
+        .init(path: "a", change: .added, isViewed: true, additions: 72),
         .init(path: "b", change: .renamed, isViewed: false),
-        .init(path: "c", change: .typeChanged, isViewed: false),
+        .init(path: "c", change: .typeChanged, isViewed: false, additions: 6, deletions: 2),
         .init(path: "d", change: .modified, isViewed: false),
       ])
   }
 
   /// owner・name・カーソル・PR の ID・パスは文字列のまま（`-f`）渡す——`-F` は数字だけの名前を整数に変えて PR を読めなく
   /// し、`@` で始まるパスをファイルの中身に置き換える。ホストは認証確認と同じ github.com を名指しする。この渡し方は、中身の読みとレビューの
-  /// やりとりの読みで同じ。
+  /// やりとりの読みと、レビューとチェックの結果の読みで同じ。
   func testValuesArePassedAsStringsToGitHubDotCom() throws {
     let read = GitHubPullRequestQuery.firstPageArguments(id)
     let write = GitHubViewedMutation.arguments(true, paths: ["@a", "2048"], pullRequest: "PR_1")
     let review = GitHubReviewQuery.firstPageArguments(id)
     let reviewPage = GitHubReviewQuery.nextPageArguments(id, after: "123")
+    let results = GitHubResultsQuery.arguments(id)
 
     for (arguments, values) in [
       (read, ["owner=o", "name=2048"]), (write, ["pr=PR_1", "p0=@a", "p1=2048"]),
       (review, ["owner=o", "name=2048"]), (reviewPage, ["owner=o", "name=2048", "after=123"]),
+      (results, ["owner=o", "name=2048"]),
     ] {
       XCTAssertEqual(Array(arguments.prefix(4)), ["api", "graphql", "--hostname", "github.com"])
       for value in values {

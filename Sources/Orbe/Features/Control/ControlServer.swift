@@ -227,8 +227,10 @@ final class ControlServer {
     target.controlListTabs(workspaceId: try p.optionalWorkspaceId()).map { ["tabs": $0] }
   }
 
-  static func listAgents(_ target: ControlTarget, _: ControlParams) -> Result<Any, ControlError> {
-    .success(["agents": target.controlListAgents()])
+  static func listAgents(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
+    -> Result<Any, ControlError>
+  {
+    target.controlListAgents(workspaceId: try p.optionalWorkspaceId()).map { ["agents": $0] }
   }
 
   /// `select` は省略で選ぶ。

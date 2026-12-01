@@ -32,9 +32,13 @@ enum DiffRows {
 
   /// インライン——新しい側の面に、区間の削除行を「古い側の行を指す差し込み」として区間の新しい側の始まりの境に置き、追加の
   /// 区間に型「追加」、文脈の区間に旧番号の始まりを渡す（差し込みの出どころは呼び手が添える）。注記（`notes`）があれば、絵の
-  /// 差し込みを行の下に置き、印を出せる行とスレッドのある行の型を付ける——新しい側の行の絵はその行の後（次の区間の削除行より
-  /// 上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の塊を割る）、文脈の行なら対応する新しい側の行の後。
+  /// 差し込みを行の下に置き、コメントできる行に印の組（まとまりの番号。同じまとまりの削除行と新しい側の行は同じ組）を、
+  /// 地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）に上書きを付ける——新しい側の行の絵はその行の
+  /// 後（次の区間の削除行より上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の塊を割る）、文脈の行なら対応する新しい
+  /// 側の行の後。
   static func inline(_ hunks: [LineHunk], new: Side, notes: Notes = Notes()) -> SurfaceRows {
+    let covered = notes.overrides.map { inlineLines(of: $0.range, hunks) }
+    let removedOverrides = resolve(notes.overrides, covered, side: .old)
     var spans = Spans(limit: new.lines)
     var runs: [Int: [InsertedLine]] = [:]
     var oldNext = 0
@@ -44,10 +48,10 @@ enum DiffRows {
       if block.new.lowerBound > newNext { spans.add(newNext, otherNumber: oldNext + 1) }
       if !block.old.isEmpty {
         runs[block.new.lowerBound] = block.old.map { line in
-          let threaded = notes.threads.old.contains(line)
-          return InsertedLine(
-            line: line, style: threaded ? DiffStyle.thread(DiffStyle.removed) : DiffStyle.removed,
-            allowsTrailingMark: contains(notes.commentable.old, line))
+          InsertedLine(
+            line: line, style: DiffStyle.removed,
+            markGroup: notes.commentable.index(of: line, .old),
+            override: override(of: line, in: removedOverrides))
         }
       }
       if !block.new.isEmpty { spans.add(block.new.lowerBound, style: DiffStyle.added) }
@@ -70,21 +74,17 @@ enum DiffRows {
       }
       if let slot { slots.add(.zone(zone.zone), at: slot) }
     }
-    let threaded = notes.threads.new.union(
-      notes.threads.old.compactMap { line in
-        if case .context(let new) = row(ofOld: line, hunks) { return new }
-        return nil
-      })
     return SurfaceRows(
       insertions: slots.insertions(runs: runs),
       spans: refine(
-        spans.items, lines: new.lines, commentable: notes.commentable.new, threads: threaded))
+        spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
+        overrides: resolve(notes.overrides, covered, side: .new)))
   }
 
   /// 並列の左（古い側）と右（新しい側）——文脈は両側とも型なし。区間は両側の同じ行から始め、左は型「削除」、右は型「追加」で、
   /// 削除と追加の数の差だけ短い側の区間の後ろに詰め物（何も指さない差し込み・型「詰め物」）を置く。注記（`notes`）があれば、
   /// 古い側の行の絵は左、新しい側の行の絵は右の、その行の後に置き、反対側の同じ段の後（詰め物の塊の途中を含む）に相手と同じ
-  /// 高さの空きを置く。
+  /// 高さの空きを置く。地を替える範囲は、範囲が覆う行（→ `coveredLines`）の古い側を左、新しい側を右の行に付ける。
   static func side(_ hunks: [LineHunk], old: Side, new: Side, notes: Notes = Notes()) -> (
     left: SurfaceRows, right: SurfaceRows
   ) {
@@ -106,6 +106,7 @@ enum DiffRows {
       left.spans.add(block.old.upperBound)
       right.spans.add(block.new.upperBound)
     }
+    let covered = notes.overrides.map { coveredLines(of: $0.range, hunks) }
     var slots = (left: Slots(), right: Slots())
     for zone in notes.zones {
       guard let (own, other) = sideSlots(zone, hunks, old: old, new: new) else { continue }
@@ -122,17 +123,17 @@ enum DiffRows {
       SurfaceRows(
         insertions: slots.left.insertions(runs: left.runs),
         spans: refine(
-          left.spans.items, lines: old.lines, commentable: notes.commentable.old,
-          threads: notes.threads.old)),
+          left.spans.items, lines: old.lines, commentable: notes.commentable.ranges(.old),
+          overrides: resolve(notes.overrides, covered, side: .old))),
       SurfaceRows(
         insertions: slots.right.insertions(runs: right.runs),
         spans: refine(
-          right.spans.items, lines: new.lines, commentable: notes.commentable.new,
-          threads: notes.threads.new))
+          right.spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
+          overrides: resolve(notes.overrides, covered, side: .new)))
     )
   }
 
-  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた段 → `TextSurface.lineRow(of:)`）から
+  /// インラインで、新しい側の面の見えている先頭 `top`（差し込んだ行だけを数えた座標 → `TextSurface.lineRow(of:)`）から
   /// `count` 段の中に出る古い側の行を含む範囲——先頭の段の次に出る古い側の行から `count` 行（インラインに出る古い側の行は
   /// 単調に増え、1 段に高々 1 行）。
   static func oldLines(from top: LineRow, count: Int, _ hunks: [LineHunk]) -> ClosedRange<Int> {
@@ -140,16 +141,17 @@ enum DiffRows {
     return start...(start + max(0, count))
   }
 
-  /// 縦の並びの中の位置の、古い側に付けた錨——古い側の行 `line`（`0...古い側の行数`）の段と、その上に並ぶ追加の行の段の数
-  /// `added`（0 以下。古い側の行に揃わない追加の行を指すとき）。古い側が変わらず新しい側が変わる作り直しで、読んでいた
-  /// 位置を引き継ぐ。
+  /// 縦の並びの中の位置の、古い側に付けた錨——古い側の行 `line`（`0...古い側の行数`）の項目と、その上に並ぶ追加の行の数
+  /// `added`（0 以下。古い側の行に揃わない追加の行を指すとき）と、その項目の中の段 `segment`（折り返した行の途中の段）。
+  /// 古い側が変わらず新しい側が変わる作り直しで、読んでいた位置を引き継ぐ。
   struct Anchor: Equatable {
     let line: Int
     let added: Int
+    var segment = 0
   }
 
-  /// 新しい側の面の位置 `top`（差し込んだ行だけを数えた段 → `TextSurface.lineRow(of:)`）を、行差分 `hunks` の並び（`side`
-  /// なら並列の右、そうでなければインライン）で古い側の錨に直す。
+  /// 新しい側の面の位置 `top`（差し込んだ行だけを数えた座標 → `TextSurface.lineRow(of:)`）を、行差分 `hunks` の並び（`side`
+  /// なら並列の右、そうでなければインライン）で古い側の錨に直す。項目の中の段は錨に運ぶ（差し込みの頭で止めたときは段 0）。
   static func anchor(at top: LineRow, _ hunks: [LineHunk], side: Bool) -> Anchor {
     var shift = 0
     for hunk in hunks {
@@ -157,61 +159,62 @@ enum DiffRows {
       if side {
         // 区間の段 r は、左の古い行 old.lowerBound + r と右の新しい行 new.lowerBound + r に揃う。右の詰め物は区間の後ろ。
         if top.line == new.upperBound, top.offset < 0, old.count > new.count {
-          let row = new.count + max(0, old.count - new.count + top.offset)
-          return Anchor(line: old.lowerBound + row, added: 0)
+          let pad = old.count - new.count + top.offset
+          return Anchor(
+            line: old.lowerBound + new.count + max(0, pad), added: 0,
+            segment: pad >= 0 ? top.segment : 0)
         }
         if top.line < new.lowerBound { break }
         if top.line < new.upperBound {
           let row = top.line - new.lowerBound
           return row < old.count
-            ? Anchor(line: old.lowerBound + row, added: 0)
-            : Anchor(line: old.upperBound, added: row - new.count)
+            ? Anchor(line: old.lowerBound + row, added: 0, segment: top.segment)
+            : Anchor(line: old.upperBound, added: row - new.count, segment: top.segment)
         }
       } else {
         if top.line < new.lowerBound { break }
         if top.line == new.lowerBound, top.offset < 0, !old.isEmpty {
-          return Anchor(line: old.lowerBound + max(0, old.count + top.offset), added: 0)
+          let row = old.count + top.offset
+          return Anchor(
+            line: old.lowerBound + max(0, row), added: 0, segment: row >= 0 ? top.segment : 0)
         }
         if top.line < new.upperBound {
-          return Anchor(line: old.upperBound, added: top.line - new.upperBound)
+          return Anchor(
+            line: old.upperBound, added: top.line - new.upperBound, segment: top.segment)
         }
       }
       shift = old.upperBound - new.upperBound
     }
-    return Anchor(line: max(0, top.line + shift), added: 0)
+    let line = top.line + shift
+    return Anchor(line: max(0, line), added: 0, segment: line >= 0 ? top.segment : 0)
   }
 
-  /// 古い側の錨 `anchor` を、行差分 `hunks` の並びの新しい側の面の位置（差し込んだ行だけを数えた段）に戻す
-  /// （`anchor(at:_:side:)` の逆）。錨の追加の行が新しい並びに無ければ、同じ区間の頭に寄せる。
+  /// 古い側の錨 `anchor` を、行差分 `hunks` の並びの新しい側の面の位置（差し込んだ行だけを数えた座標）に戻す
+  /// （`anchor(at:_:side:)` の逆）。錨の追加の行が新しい並びに無ければ、同じ区間の頭（段 0）に寄せる。
   static func lineRow(of anchor: Anchor, _ hunks: [LineHunk], side: Bool) -> LineRow {
+    let segment = anchor.segment
     var shift = 0
     for hunk in hunks {
       let (old, new) = (hunk.oldLines, hunk.newLines)
       if anchor.line < old.lowerBound { break }
       if anchor.line < old.upperBound {
         let row = anchor.line - old.lowerBound
-        guard side else { return LineRow(line: new.lowerBound, offset: row - old.count) }
+        guard side else {
+          return LineRow(line: new.lowerBound, offset: row - old.count, segment: segment)
+        }
         return row < new.count
-          ? LineRow(line: new.lowerBound + row)
-          : LineRow(line: new.upperBound, offset: row - old.count)
+          ? LineRow(line: new.lowerBound + row, segment: segment)
+          : LineRow(line: new.upperBound, offset: row - old.count, segment: segment)
       }
       if anchor.line == old.upperBound, anchor.added < 0, !new.isEmpty {
         let first = side ? new.lowerBound + min(old.count, new.count) : new.lowerBound
-        return LineRow(line: max(first, new.upperBound + anchor.added))
+        let line = new.upperBound + anchor.added
+        return line >= first ? LineRow(line: line, segment: segment) : LineRow(line: first)
       }
       shift = new.upperBound - old.upperBound
     }
-    return LineRow(line: max(0, anchor.line + shift))
-  }
-
-  /// 昇順の重ならない区間の列 `ranges` のどれかが `line` を含む。
-  static func contains(_ ranges: [Range<Int>], _ line: Int) -> Bool {
-    var (low, high) = (0, ranges.count)
-    while low < high {
-      let mid = (low + high) / 2
-      if ranges[mid].upperBound <= line { low = mid + 1 } else { high = mid }
-    }
-    return low < ranges.count && ranges[low].contains(line)
+    let line = anchor.line + shift
+    return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
   }
 
   /// 区間の始まりの昇順の列。同じ行に重ねて置けば後の方を残し、面の行の外（`limit` 以上）は置かない。

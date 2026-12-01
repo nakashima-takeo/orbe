@@ -50,10 +50,15 @@ extension EditorPaneView {
   }
 
   /// 左の列の中身を、今の画面と Files の左の列の中身に合わせる（セッションの変化と、Files の左の列の中身の変化で呼ぶ）。
+  /// 画面が替われば、面の中の確認をキャンセルで閉じ、ポップアップを閉じる。
   func syncPanel() {
     let next = EditorShellModel.Panel(screen: group?.editor.screen ?? .files, files: filesPanel)
     guard next != shell.panel else { return }
     let held = panelHoldingFocus
+    if next.screen != shell.panel.screen {
+      confirm.close(.itemGone)
+      popup.close(.itemGone)
+    }
     shell.panel = next
     sidebarDidChange(held: held)
   }
@@ -77,45 +82,53 @@ extension EditorPaneView {
     refreshCurrentItem()
   }
 
-  /// 焦点を持っている左の列のパネル（検索パネル・ソース管理パネルの入力欄か列、PR のパネルの列か全体へのコメント欄）。
+  /// 焦点を持っている左の列のパネル（エクスプローラーの絞り込みの欄か行内入力、検索パネルの入力欄か列、ソース管理パネルの列、
+  /// PR のパネルの絞り込みの欄か列）。
   var panelHoldingFocus: EditorShellModel.Panel? {
     switch shell.panel {
-    case .files: return nil
+    case .files: return tree.explorerFocus != nil ? .files : nil
     case .search: return focusIsInSearchPanel ? .search : nil
     case .sourceControl: return focusIsInSourceControl ? .sourceControl : nil
-    case .pullRequest: return focusIsInPullRequest ? .pullRequest : nil
+    case .pullRequest:
+      return focusIsInPullRequest || pullRequest.isFilterFocused ? .pullRequest : nil
     }
   }
 
-  /// 本体（文書の面・diff の面・文字だけの器）の矩形——バーの下、左の列の右。
+  /// 本体（文書の面・diff の面・文字だけの器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
+  /// 満たなければ、面の右端に幅 0 で置く（面の外に置かない）。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
+    let left = min(sideWidth, bounds.width)
     return NSRect(
-      x: sideWidth, y: top, width: max(0, bounds.width - sideWidth),
-      height: max(0, bounds.height - top))
+      x: left, y: top, width: bounds.width - left, height: max(0, bounds.height - top))
+  }
+
+  /// 置き場の矩形——右端は面の右端から 12、上端はバーの下端から 6、幅は失敗の札の最大幅（面が狭ければ面の幅 − 24）、
+  /// 高さはバーより下いっぱいから下の余白を引いた高さ。
+  var dockRect: NSRect {
+    let trailing = Theme.Layout.editorDockTrailing
+    let width = max(0, min(Theme.Layout.editorDockWidth, bounds.width - trailing * 2))
+    let top = Theme.Layout.editorBar + Theme.Layout.editorDockTop
+    return NSRect(
+      x: bounds.width - trailing - width, y: top, width: width,
+      height: max(0, bounds.height - top - Theme.Layout.editorDockBottom))
+  }
+
+  /// 本体の上端の帯（差分の見出し）の高さ。本体が diff でなければ 0。
+  var bodyBandHeight: CGFloat {
+    diff == nil ? 0 : min(Theme.Layout.editorDiffHeader, bodyRect.height)
   }
 
   /// 本体のうち見出しの下の矩形（diff の面・文字だけの器を置く）。本体が diff でなければ本体の矩形そのもの。
   var belowHeaderRect: NSRect {
-    let header = diff == nil ? 0 : min(Theme.Layout.editorDiffHeader, bodyRect.height)
+    let header = bodyBandHeight
     let body = bodyRect
     return NSRect(
       x: body.minX, y: body.minY + header, width: body.width, height: body.height - header)
   }
 
-  /// 焦点の文書の面の右列（ミニマップ ＋ 縦スクロールバー）の幅。本体より広くはならない。文書が無ければ 0。
-  var rightColumnWidth: CGFloat {
-    min(bodyRect.width, document?.surface.rightColumnWidth ?? 0)
-  }
-
-  /// 検索バーの右端を、右列の左 `beat` に置く（右列の幅は本体の幅と行番号の列の桁で変わる）。
-  func placeSearchBar() {
-    let constant = -(rightColumnWidth + Theme.Space.beat)
-    if searchBarTrailing?.constant != constant { searchBarTrailing?.constant = constant }
-  }
-
-  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・見出し・境の当たり。本体の面は見出しの
-  /// 下に、検索バーは後から一番上に足す）・上のバー。
+  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・PR の概要・見出し・境の当たり・置き場。
+  /// 本体の面は見出しの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
   func assembleViews() {
     for view in [barGround, belowGround, belowBar] {
       view.wantsLayer = true
@@ -124,26 +137,38 @@ extension EditorPaneView {
     addSubview(barGround)
     addSubview(belowBar)
     belowBar.addSubview(belowGround)
-    for host in [sideHost, faceHost, headerHost, barHost] as [NSView] {
+    for host in [sideHost, faceHost, overviewHost, headerHost, barHost] as [NSView] {
       // SwiftUI 背景の alpha を窓まで通す（透過時に不透明ラスタで塞がない）。
       host.wantsLayer = true
       host.layer?.isOpaque = false
       host.autoresizingMask = []
       (host === barHost ? self : belowBar).addSubview(host)
     }
+    // 左の列と本体の host は、中身を自分の枠の中だけに描く（NSView は既定で枠の外へも描く）——中身の最小の幅が枠より
+    // 広くても、隣の区画の上に描かない。見出しの host は、帯の下の影を含む高さを持つので、切っても影は残る。
+    for host in [sideHost, faceHost, overviewHost, headerHost] as [NSView] {
+      host.clipsToBounds = true
+    }
     sidebarHandle.autoresizingMask = []
     belowBar.addSubview(sidebarHandle)
+    dockHost.wantsLayer = true
+    dockHost.layer?.isOpaque = false
+    dockHost.autoresizingMask = []
+    belowBar.addSubview(dockHost)
+    confirmHost.autoresizingMask = []
+    confirmHost.isHidden = true
+    addSubview(confirmHost)
     diffDivider.wantsLayer = true
     diffDivider.autoresizingMask = []
   }
 
   override func layout() {
-    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。
-    fitDiffMode()
-    // 面の大きさが右列の幅を決め、検索バーの制約はその幅から置く——制約は super.layout() が当てるので、その前に置く。
-    document?.surface.view.frame = bodyRect
-    if let diff { layoutDiff(diff) }
-    placeSearchBar()
+    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方を
+    // 替える・面の枠を置く、は面への 1 つの取引にまとめる。
+    transactSurfaces {
+      fitDiffMode()
+      placeBodySurfaces()
+    }
     super.layout()
     let sideWidth = self.sideWidth
     let bar = Theme.Layout.editorBar
@@ -154,6 +179,7 @@ extension EditorPaneView {
     belowGround.frame = NSRect(x: 0, y: bar, width: bounds.width, height: below)
     sideHost.frame = NSRect(x: 0, y: bar, width: min(sideWidth, bounds.width), height: below)
     faceHost.frame = belowHeaderRect
+    overviewHost.frame = bodyRect
     // 見出しの host は、帯の下にはみ出す影の分だけ高い（影の範囲は押下を素通しする）。
     headerHost.frame = NSRect(
       x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width,
@@ -166,7 +192,9 @@ extension EditorPaneView {
     sidebarHandle.frame = NSRect(
       x: sideWidth - Theme.Stroke.hairline - Theme.Layout.editorSidebarHandle / 2, y: bar,
       width: Theme.Layout.editorSidebarHandle, height: below)
+    layoutDock()
     layoutItemList()
+    confirmHost.frame = bounds
     // 待ちは本体の面の枠を置き終えた後に通す——文書は見えている範囲が、diff は最初の位置が、枠で決まる。
     prepareBodyIfVisible()
   }
@@ -182,17 +210,33 @@ extension EditorPaneView {
     switch body {
     case .document(let document): document.prepareToShow()
     case .diff(let diff): diff.prepareToShow()
-    case .empty: break
+    case .overview, .empty: break
     }
   }
 
-  /// 面を本体に載せる。境の当たり（hairline を跨ぐ 4pt）の右 1pt は本体と重なり、見出しの影は面の上端に掛かるので、テキスト
-  /// 面はどちらよりも下。検索バーは後から足すので面の上。
+  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ 4pt）の右 1pt は本体と重なり、見出しの
+  /// 影は面の上端に掛かるので、テキスト面はどちらよりも下。
   func install(_ surface: any TextSurface) {
     surface.host = self
     let view = surface.view
     view.autoresizingMask = []
-    view.frame = belowHeaderRect
     belowBar.addSubview(view, positioned: .below, relativeTo: headerHost)
+  }
+
+  /// 本体の面の枠を置く 1 か所——文書の面は本体の矩形、diff の面は見出しの下（→ `layoutDiff`）。面を本体に載せる所と
+  /// 配置が、どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
+  func placeBodySurfaces() {
+    document?.surface.view.frame = bodyRect
+    if let diff { layoutDiff(diff) }
+  }
+
+  /// 本体の面への操作を、1 つの取引にまとめる（→ `EditorSurfaces.transact`）。
+  func transactSurfaces(_ body: () -> Void, then: (() -> Void)? = nil) {
+    guard let surfaces = group?.editor.surfaces else {
+      body()
+      then?()
+      return
+    }
+    surfaces.transact(body, then: then)
   }
 }

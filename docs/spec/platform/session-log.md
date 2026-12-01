@@ -1,7 +1,7 @@
 ---
 title: エージェントセッションの寿命ログ
 description: 同一性（CLI 名 + session_id）の始まりと終わりを追記型の agent-sessions.jsonl に記録し、消えたタブを休眠チケットとして戻せるようにする
-updated: 2026-10-11
+updated: 2026-11-30
 ---
 
 # エージェントセッションの寿命ログ
@@ -18,7 +18,7 @@ updated: 2026-10-11
 - `closed` … その同一性が**終わった時**。終わり方（`origin`）は 5 値。
   - `agent` — エージェント自身が終えた。hook の `clear` 報告、または同一タブ内での session_id の切替（旧 id に `closed(agent)`、新 id に `opened`）。hook が終了理由を渡す CLI では `reason`（claude の SessionEnd が渡す `clear` / `logout` / `prompt_input_exit` / `other` 等）を添える。
   - `gesture` / `process` / `controlAPI` — 同一性を持ったままタブが外れた。人のジェスチャ（⌘W・タブ行の中クリック・workspace パレットからの workspace 削除）／プロセス終了（シェル exit・kill・クラッシュ）／制御 API（`close_tab`・`remove_workspace`）。休眠チケットのまま外れた場合も同じ。
-  - `unresolved` — 休眠チケットの起床で resume を組み立てられず（CLI 未検出・不正な id）、Orbe が素のシェルとして起こした。
+  - `unresolved` — 休眠チケットの起床で resume を組み立てられず（CLI 未検出かつカスタム起動コマンド未設定・不正な id）、Orbe が素のシェルとして起こした。
 - `closed` だけが `title`（閉じた時点のタブ表示名。[chrome](../chrome/chrome.md) のタブバーと同じ導出）を持つ。人がセッションを見分ける手掛かりは閉じた時点の名前であり、`opened` の時点は既定名しか無いため。タイトルは同一性の属性ではなく閉じた時点の写しで、途中の変更履歴は持たない。
 
 1 つの `opened` に `closed` は高々 1 つ。`opened` があって `closed` が無い同一性が「今生きている」。例外は 1 つ——休眠チケットが起床できずに `unresolved`、または休眠のまま外れて `gesture` / `controlAPI` で終わる場合は、`opened` を挟まない `closed` が続く（復元して起こさずに閉じる、を繰り返せば何本でも。チケットは復元で戻った時点では起きておらず、`opened` は起床時にしか付かないため）。

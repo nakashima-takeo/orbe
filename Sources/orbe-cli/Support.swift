@@ -223,8 +223,8 @@ func takeWorkspaceTarget(_ args: inout [String], positionals: Int) -> WorkspaceT
   return .active
 }
 
-/// `tab list` / `tab new` / `agent spawn` / `agent resume` の `--workspace <id>`（値必須）を
-/// 抜き取る。フラグ自体が無ければ nil。この 4 つが `--workspace` を取る唯一の tab / agent
+/// `tab list` / `tab new` / `agent list` / `agent spawn` / `agent resume` の `--workspace <id>`
+/// （値必須）を抜き取る。フラグ自体が無ければ nil。この 5 つが `--workspace` を取る唯一の tab / agent
 /// コマンドで、他は残余として usage エラーになる。bare（値なし）も解決できない値も usage
 /// エラー——bare を黙ってアクティブ扱いにすると、絞り込みも開く先も指定と無関係に決まる。
 ///

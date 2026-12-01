@@ -147,4 +147,209 @@
       func updateNSView(_ view: EditorPaneView, context: Context) {}
     }
   }
+  /// 上のバーの部品と、3 つの画面の姿の並び（見本の Main・PullRequest・Files の部品を、バーの行と共通の部品で組んだもの）。
+  /// gallery が部品の姿と幅ごとの姿を、flow が幅を狭めていく並びを撮る。
+  extension EditorShellFixtures {
+    /// 部品の姿——中ほどの札（ブランチ名の札・同期のボタンの姿〔数つき・ネット操作中・upstream の ref が無い・ブランチを公開〕・
+    /// PR の札・名前を省略したブランチ名の札）・26 角のボタン（ふつう・押された姿）・右端のボタン（「コミット」の添え書きつき・
+    /// 開いている・添え書きなし、固定の添えつき）。Changes の部品は本物。
+    @MainActor static func barParts() -> some View {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 8) {
+          branchChip
+          pullRequestChip
+          branchChip.frame(width: 120)
+        }
+        HStack(spacing: 8) {
+          syncButton(upstream: .init(name: "origin/feat", divergence: .init(ahead: 2, behind: 1)))
+          syncButton(
+            upstream: .init(name: "origin/feat", divergence: .init(ahead: 2, behind: 1)),
+            isNetworking: true)
+          syncButton(upstream: .init(name: "origin/feat", divergence: nil))
+          syncButton(upstream: nil)
+        }
+        HStack(spacing: 8) {
+          EditorBarIconButton(glyph: EditorGlyphs.sidebarToggle, help: "ツリーを開く") {}
+          EditorBarIconButton(
+            glyph: EditorGlyphs.sidebarToggle, isPressed: true, help: "ツリーを閉じる"
+          ) {}
+          EditorBarIconButton(glyph: EditorGlyphs.refresh, help: "再読込") {}
+          EditorBarIconButton(glyph: EditorGlyphs.openFile, help: "GitHub で開く") {}
+        }
+        HStack(spacing: 8) {
+          commitButton(isOpen: false)
+          commitButton(isOpen: true)
+          ScmCommitButton(counts: nil, isOpen: false, toggle: {})
+        }
+        HStack(spacing: 8) {
+          reviewButton(isOpen: false)
+          reviewButton(isOpen: true)
+        }
+      }
+      .padding(16)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(Color.theme.bgBase)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    }
+
+    /// 画面 `screen` の姿の上のバーを、幅 `widths` ごとに上から並べる（左の列を開いた姿）。
+    @MainActor static func bars(_ screen: EditorScreen, widths: [CGFloat]) -> some View {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(widths, id: \.self) { width in
+          bar(screen).frame(width: width)
+        }
+      }
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(Color.theme.bgBase)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    }
+
+    /// Files の画面の上のバーの、ファイル内検索の欄の姿を上から並べる（幅 1100。左の列を開いた姿）——一致あり・仮の文書つき・
+    /// 一致なし・フォーカスなし・検索語が空。
+    @MainActor static func filesFindBars() -> some View {
+      VStack(alignment: .leading, spacing: 8) {
+        bar(.files, field: findModel("isEditorOpen", selected: 2, total: 3))
+        bar(
+          .files, file: previewFile, field: findModel("isEditorOpen", selected: nil, total: 3))
+        bar(.files, field: findModel("isEditorOpne", selected: nil, total: 0))
+        bar(.files, field: findModel("isEditorOpen", selected: 2, total: 3, focused: false))
+        bar(.files, field: findModel("", selected: nil, total: nil))
+      }
+      .frame(width: 1100)
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(Color.theme.bgBase)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    }
+
+    /// ファイル内検索の欄の状態（件数は面と同じく、位置が無ければ `?/全体`）。
+    @MainActor private static func findModel(
+      _ needle: String, selected: Int?, total: Int?, focused: Bool = true
+    ) -> SearchBarModel {
+      let model = SearchBarModel()
+      model.showsUnknownPosition = true
+      model.needle = needle
+      model.focused = focused
+      model.updateCount(selected: selected, total: total)
+      return model
+    }
+
+    /// 画面 `screen` の姿の上のバー。Changes はブランチ名の札・同期・コミット、PR は PR の札・再読込・GitHub で開く・
+    /// レビュー、Files は今のファイルのボタン（仮の文書なら「プレビュー」の札と「開いたままにする」つき）・ファイル内検索の欄
+    /// （`field` を渡さなければ、一致ありでフォーカスのある姿）。
+    @MainActor static func bar(
+      _ screen: EditorScreen, file: EditorShellModel.CurrentFile = currentFile,
+      field: SearchBarModel? = nil
+    ) -> some View {
+      EditorBarRow {
+        EditorSidebarToggle(isOpen: true) {}
+        EditorScreenSwitch(
+          selection: screen, changesCount: 6, pullRequestNumber: 214, select: { _ in }
+        )
+        .fixedSize()
+        switch screen {
+        case .changes:
+          HStack(spacing: EditorBarRoot.spacing) {
+            EditorBarSeparator()
+            branchChip
+          }
+          .editorBarPart(drops: .chip, grows: .chipWide)
+          syncButton(upstream: .init(name: "origin/feat", divergence: .init(ahead: 2, behind: 1)))
+        case .pullRequest:
+          HStack(spacing: EditorBarRoot.spacing) {
+            EditorBarSeparator()
+            pullRequestChip
+          }
+          .editorBarPart(drops: .chip, grows: .chipWide)
+          EditorBarIconButton(glyph: EditorGlyphs.refresh, help: "再読込") {}
+          EditorBarIconButton(glyph: EditorGlyphs.openFile, help: "GitHub で開く") {}
+        case .files:
+          HStack(spacing: EditorBarRoot.spacing) {
+            EditorBarSeparator()
+            EditorItemButton(
+              isOpen: false, help: "開いているファイルの一覧", action: {},
+              label: { EditorCurrentFileLabel(file: file) })
+          }
+          .editorBarPart(grows: .itemWide)
+          if file.isPreview {
+            EditorTag(text: "プレビュー")
+            EditorTextButton(title: "開いたままにする", style: .filled) {}
+          }
+          EditorBarFindField(model: field ?? findModel("isEditorOpen", selected: 2, total: 3))
+        }
+        EditorPeekHint(isPeeking: false).editorBarPart(.trailing, drops: .hint)
+        switch screen {
+        case .changes: commitButton(isOpen: false)
+        case .pullRequest: reviewButton(isOpen: false)
+        case .files: EmptyView()
+        }
+      }
+    }
+
+    private static let currentFile = EditorShellModel.CurrentFile(
+      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
+      directory: "App/Layout/", name: "AppShell.swift", isPreview: false, mark: .unsaved,
+      showsKeepOpenKey: false)
+
+    private static let previewFile = EditorShellModel.CurrentFile(
+      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
+      directory: "App/Layout/", name: "AppShell.swift", isPreview: true, mark: .none,
+      showsKeepOpenKey: false)
+
+    /// ブランチ名の札（広い姿は名前の全体、狭い姿は名前を省略）。
+    @MainActor private static var branchChip: some View {
+      ScmBranchChip(label: "feat/editor-overlay")
+    }
+
+    /// upstream が `upstream` のブランチ `feat/editor-overlay` の同期のボタン。
+    @MainActor private static func syncButton(
+      upstream: GitStatus.Upstream?, isNetworking: Bool = false
+    ) -> some View {
+      let branch = GitStatus.Branch(name: "feat/editor-overlay", commit: "0", upstream: upstream)
+      return ScmSyncState(branch: branch, isNetworking: isNetworking).map {
+        ScmSyncButton(state: $0, sync: {}, publish: {})
+      }
+    }
+
+    /// PR の札（広い姿は「→ ベース」つき、次に名前の全体、狭い姿は名前を省略）。
+    @MainActor private static var pullRequestChip: some View {
+      EditorBarChip(
+        help: "プルリクエストを選ぶ", action: {},
+        content: {
+          Text("#214").foregroundStyle(Color.theme.textMuted)
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Layout.editorBarChipGap) {
+              Text("feat/editor-overlay")
+              EditorGlyphView(
+                glyph: EditorGlyphs.arrowRight, size: 12, color: Color.theme.textMuted)
+              Text("main").foregroundStyle(Color.theme.textMuted)
+            }
+            .fixedSize()
+            EditorReadableName(
+              "feat/editor-overlay", prefixLength: Theme.Layout.editorBarChipReadablePrefix,
+              truncation: .tail
+            ) { Text($0) }
+          }
+          EditorGlyphView(
+            glyph: EditorGlyphs.chevronDown, size: 12, color: Color.theme.textMuted)
+        })
+    }
+
+    @MainActor private static func commitButton(isOpen: Bool) -> some View {
+      ScmCommitButton(counts: GitLineCounts(added: 125, deleted: 3), isOpen: isOpen, toggle: {})
+    }
+
+    @MainActor private static func reviewButton(isOpen: Bool) -> some View {
+      EditorBarActionButton(
+        title: "レビュー", isOpen: isOpen, help: "レビュー、未送信のコメント 1", action: {},
+        badge: {
+          HStack(spacing: 3) {
+            EditorGlyphView(
+              glyph: EditorGlyphs.comment, size: 12, color: Color.theme.stateWaiting)
+            Text("1").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.stateWaiting)
+          }
+        })
+    }
+  }
 #endif

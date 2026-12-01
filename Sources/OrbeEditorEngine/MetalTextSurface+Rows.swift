@@ -2,16 +2,24 @@ import AppKit
 import OrbeEditorCore
 
 /// 縦の並びの差し込みと文書の行の見え方と表示の構成（契約）。並びを変えるのは取引の中だけで、確定するときに見えている先頭の
-/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。
+/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びは一緒に置き、1 つの
+/// 取引で確定する。
 extension MetalTextSurface {
-  func setRows(_ rows: SurfaceRows) {
-    let insertions = rows.insertions
-    guard
-      !holds(insertions) || rows.spans != self.rows.spans || rows.source !== rowSource
-        || rows.trailingMarkTarget !== trailingMarkTarget
-    else { return }
+  func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
-      insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+      rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+    let placesPresentation = presentation != self.presentation
+    let placesRows = !holds(rows)
+    guard placesPresentation || placesRows else { return }
+    transact {
+      if placesPresentation { placePresentation(presentation) }
+      if placesRows { placeRows(rows) }
+    }
+  }
+
+  /// 並びを置く（取引の中で）。
+  private func placeRows(_ rows: SurfaceRows) {
+    let insertions = rows.insertions
     // 差し込みの多い並び（1MB の diff で数千）を打鍵のたびに置き直しうるので、契約の検査は 1 回の走査で一時の列を作らずに行う。
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
     precondition(
@@ -36,29 +44,45 @@ extension MetalTextSurface {
     precondition(zonesAreUnique, "同じ絵の差し込みは並びに 1 度だけ置く")
     transact {
       noteRowsChange()
+      cancelLeadingMarkDrag()
+      if leadingMarkHover != nil {
+        leadingMarkHover = nil
+        publishLeadingMark()
+      }
+      let sameSource = rows.source === rowSource
+      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
+      let keepsLines = kept.lines == .whole
       rowSource = rows.source
-      trailingMarkTarget = rows.trailingMarkTarget
+      leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
       syncZones(zoneList)
-      let lineHeight = Double(config.lineHeight)
-      self.rows.replace(
-        insertions.map { insertion in
-          switch insertion.content {
-          case .lines(let lines):
-            RowLayout.Block(
-              line: insertion.line, height: Double(lines.count) * lineHeight,
-              content: .lines(lines))
-          case .zone(let zone):
-            RowLayout.Block(
-              line: insertion.line,
-              height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)),
-              content: .zone(ObjectIdentifier(zone)))
-          case .gap(let zone):
-            RowLayout.Block(
-              line: insertion.line, height: gapHeight(ObjectIdentifier(zone)),
-              content: .gap(ObjectIdentifier(zone)))
-          }
-        }, spans: rows.spans)
+      if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
+      inserted.content = sourceContent
+      let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
+      self.rows.replace(blocks(insertions), spans: rows.spans, wrapping: wrapping)
+      dropStaleWrapping()
+      if partner != nil, self.rows.wrapping != nil {
+        transaction?.unpaired.note(
+          head: kept.itemHead, tail: kept.itemTail, before: kept.itemsBefore, count: kept.items)
+      }
+    }
+  }
+
+  /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。
+  private func blocks(_ insertions: [RowInsertion]) -> [RowLayout.Block] {
+    insertions.map { insertion in
+      switch insertion.content {
+      case .lines(let lines):
+        RowLayout.Block(line: insertion.line, content: .lines(lines))
+      case .zone(let zone):
+        RowLayout.Block(
+          line: insertion.line, content: .zone(ObjectIdentifier(zone)),
+          height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)))
+      case .gap(let zone):
+        RowLayout.Block(
+          line: insertion.line, content: .gap(ObjectIdentifier(zone)),
+          height: gapHeight(ObjectIdentifier(zone)))
+      }
     }
   }
 
@@ -68,21 +92,27 @@ extension MetalTextSurface {
     write { $0.rowSourceContent = content }
   }
 
-  func setPresentation(_ presentation: SurfacePresentation) {
-    guard presentation != self.presentation else { return }
-    precondition(!presentation.showsMinimap || rows.isEmpty, "差し込みのある面ではミニマップを出さない")
-    let restyles = presentation.lineStyles != self.presentation.lineStyles
-    let previousMark = self.presentation.trailingMark
+  /// 表示の構成を置く（取引の中で）。
+  private func placePresentation(_ presentation: SurfacePresentation) {
+    let restyles =
+      presentation.lineStyles != self.presentation.lineStyles
+      || presentation.lineOverrides != self.presentation.lineOverrides
+      || presentation.gapStyle != self.presentation.gapStyle
+      || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
+    let previousMark = self.presentation.leadingMark
     transact {
       self.presentation = presentation
       let arrangement = SurfaceArrangement(presentation)
       self.arrangement = arrangement
       write { $0.arrangement = arrangement }
       if restyles { appearanceDidChange() }
-      if presentation.trailingMark != previousMark {
-        paintTrailingMark()
-        if presentation.trailingMark == nil { trailingMarkHover = nil }
-        publishTrailingMark()
+      if presentation.leadingMark != previousMark {
+        paintLeadingMark()
+        if presentation.leadingMark == nil {
+          leadingMarkHover = nil
+          cancelLeadingMarkDrag()
+        }
+        publishLeadingMark()
       }
     }
   }
@@ -121,6 +151,12 @@ extension MetalTextSurface {
     return true
   }
 
+  /// 今の並びが `rows` と同じか。比べるのは 4 つ——差し込み、区間の見え方、出どころ、`leadingMarkTarget`。
+  private func holds(_ rows: SurfaceRows) -> Bool {
+    rows.source === rowSource && rows.leadingMarkTarget === leadingMarkTarget
+      && rows.spans == self.rows.spans && holds(rows.insertions)
+  }
+
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
   private func holds(_ insertions: [RowInsertion]) -> Bool {
     guard insertions.map(\.line) == rows.boundaries else { return false }
@@ -134,17 +170,37 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の行（文書の行か、塊の中なら差し込んだ行。絵の
-  /// 差し込みか空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
-  /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた段で引き当てる
-  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。見えている高さが無いか、
-  /// 文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。
-  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int) {
+  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか
+  /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
+  /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
+  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
+  /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
+  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
+  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、スクロールを共にする相手の面
+  /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
+  /// 含む段を引く（引けなければ、同じ段の番号）。
+  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
     let (position, limits) = scrollState()
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
     let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
-    let dy = (rows.unit(ofLineRow: row) - before.unit(ofLineRow: row)) * rows.lineHeight
+    var now = rows.unit(ofLineRow: row)
+    if row.segment > 0 {
+      let item = LineRow(line: row.line, offset: row.offset)
+      var segment = row.segment
+      let wrap = before.wrap(of: item)
+      if let own = RowLayout.textSegment(row.segment, in: wrap) {
+        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
+      } else if let partner,
+        let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
+        row.segment < old.count, let head = old.wrap?.start(of: row.segment),
+        let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
+      {
+        segment = new.wrap?.segment(containing: head) ?? 0
+      }
+      now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
+    }
+    let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
     guard dy != 0 else { return }
     if let placed = pending.position {
       pending.position = SIMD2(placed.x, placed.y + dy)
@@ -159,29 +215,19 @@ extension MetalTextSurface {
   }
 
   /// 相手と同じ高さの空きを、相手の今の絵の高さに揃える（相手の絵の差し込みの出入りと高さの変化・相手が付いた・外れた）。
-  /// 変われば取引の中で並びを組み直す。`keepingFirstVisibleLine` なら見えている先頭の行を確定で保つ——今の位置で
-  /// 描いたことのない並び（後から結んで、相手の位置を引き継いだ面の並び）から揃えるときは保たない。保つと、引き継いだ
-  /// 位置を描いたことのない並びとの差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く。
-  func settleGaps(keepingFirstVisibleLine: Bool = true) {
+  /// 変われば取引の中で並びを組み直し、見えている先頭の行を確定で保つ。
+  func settleGaps() {
     guard rows.hasGaps else { return }
-    let current = rows
-    var changed = false
-    let blocks = current.contents.indices.map { index -> RowLayout.Block in
-      var height = current.heights[index]
-      if case .gap(let zone) = current.contents[index] {
-        let mirrored = gapHeight(zone)
-        if mirrored != height {
-          height = mirrored
-          changed = true
-        }
-      }
-      return RowLayout.Block(
-        line: current.boundaries[index], height: height, content: current.contents[index])
+    var changed: [Int: Double] = [:]
+    for (index, content) in rows.contents.enumerated() {
+      guard case .gap(let zone) = content else { continue }
+      let mirrored = gapHeight(zone)
+      if mirrored != rows.heights[index] { changed[index] = mirrored }
     }
-    guard changed else { return }
+    guard !changed.isEmpty else { return }
     transact {
-      if keepingFirstVisibleLine { noteRowsChange() }
-      rows.replace(blocks, spans: current.spans)
+      noteRowsChange()
+      rows.setHeights(changed)
     }
   }
 }

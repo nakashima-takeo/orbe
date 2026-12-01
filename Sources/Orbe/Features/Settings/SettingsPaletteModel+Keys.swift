@@ -28,6 +28,8 @@ extension SettingsPaletteModel {
       guard agents.indices.contains(render.selected) else { return }
       assign(SettingChange(SettingKeys.defaultAgent, agents[render.selected]))
       returnToRoot()
+    case .agentLaunchCommands:
+      agentLaunchCommandEditor?.confirm()
     case .agentStates:
       guard AgentStateIcon.Kind.allCases.indices.contains(render.selected) else { return }
       drillIntoState(AgentStateIcon.Kind.allCases[render.selected])
@@ -66,6 +68,7 @@ extension SettingsPaletteModel {
       case .toggle: toggleValue(d)
       case .drillIn: drillIn(d.id)
       }
+    case .agentLaunchCommands: drillIntoAgentLaunchCommands()
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
     case .cmdTapPermission: onOpenAccessibilitySettings()  // 権限あり時も System Settings を開くだけ
@@ -101,12 +104,13 @@ extension SettingsPaletteModel {
         case .toggle: toggleValue(d)
         case .drillIn: break
         }
-      case .language, .update, .cmdTapPermission: break  // drillIn 行と同じく ← は無反応
+      case .agentLaunchCommands, .language, .update, .cmdTapPermission: break
       }
     case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
       .language, .update, .notificationSound:
       returnToRoot()
-    case .worktreeDirCustom: break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
+    case .worktreeDirCustom, .agentLaunchCommands:
+      break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
     case .agentIcon: returnToStates()  // 1 段ずつ浅く（アイコン候補→状態一覧）
     case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
     }
@@ -147,6 +151,7 @@ extension SettingsPaletteModel {
       case .toggle: toggleValue(d)
       case .drillIn: drillIn(d.id)
       }
+    case .agentLaunchCommands: drillIntoAgentLaunchCommands()
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
     case .cmdTapPermission: onOpenAccessibilitySettings()
@@ -155,14 +160,41 @@ extension SettingsPaletteModel {
   }
 
   /// ⌫＝workspace スコープの上書き行を解除して global 継承へ戻す（root のみ）。
+  /// 「エージェントの起動コマンド」行では、その workspace で上書き中の全エージェントを一括解除する。
   func deleteKey() {
     guard case .root = mode, values.scope == .workspace,
-      visibleRootRows.indices.contains(render.selected),
-      case .setting(let d) = visibleRootRows[render.selected],
-      values.isOverriddenByWorkspace(d.id)
+      visibleRootRows.indices.contains(render.selected)
     else { return }
-    assign(values.clearChange(for: d.id))
-    rebuild()
+    switch visibleRootRows[render.selected] {
+    case .setting(let d):
+      guard values.isOverriddenByWorkspace(d.id) else { return }
+      assign(values.clearChange(for: d.id))
+      rebuild()
+    case .agentLaunchCommands:
+      let overridden = values.workspaceOverriddenAgentLaunchCommands
+      guard !overridden.isEmpty else { return }
+      for command in overridden {
+        if let key = SettingKeys.agentLaunchCommand(for: command) {
+          assign(SettingChange(key, nil))
+        }
+      }
+      rebuild()
+    case .scope, .language, .update, .cmdTapPermission:
+      break
+    }
+  }
+
+  /// ⇥ / ⇧⇥ の分岐（通知音サブの試聴対象反転・エージェント起動コマンド編集のタブ切替）。
+  func handleTab(forward: Bool) -> Bool {
+    switch mode {
+    case .notificationSound:
+      return forward ? togglePreviewEvent() : false
+    case .agentLaunchCommands:
+      agentLaunchCommandEditor?.cycleTab(forward: forward)
+      return true
+    default:
+      return false
+    }
   }
 
   /// スコープを反転して root を再構築する。
@@ -177,6 +209,9 @@ extension SettingsPaletteModel {
     case .root: onDismiss()
     case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
       .language, .update, .notificationSound:
+      returnToRoot()
+    case .agentLaunchCommands:
+      agentLaunchCommandEditor = nil
       returnToRoot()
     case .agentIcon: returnToStates()  // 1 段ずつ浅く
     case .worktreeDirCustom: returnToWorktreeDirPresets()  // 同上（カスタム入力→プリセット一覧）

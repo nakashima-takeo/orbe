@@ -1,8 +1,8 @@
 import Foundation
 
-/// 面の縦の並びに、文書の行と行の間へ差し込むもの（→ `TextSurface.setRows`）と、文書の行の見え方。差し込みは行に数えない
-/// 描画で、本文にも undo にも載らない——行番号・選択・編集は、文書の行だけを見る（見えている範囲は縦の並びの中の位置で
-/// 表す。→ `TextViewport`）。
+/// 面の縦の並びに、文書の行と行の間へ差し込むもの（→ `TextSurface.setPresentation(_:rows:)`）と、文書の行の見え方。
+/// 差し込みは行に数えない描画で、本文にも undo にも載らない——行番号・選択・編集は、文書の行だけを見る（見えている範囲は
+/// 縦の並びの中の位置で表す。→ `TextViewport`）。
 public struct SurfaceRows {
   /// 境の昇順の差し込みの列。同じ境の差し込みは、列の順に上から並ぶ。
   public var insertions: [RowInsertion]
@@ -10,36 +10,40 @@ public struct SurfaceRows {
   public var spans: [LineSpan]
   /// 差し込んだ行が指す行の出どころ（行を指す差し込んだ行が無ければ nil でよい）。
   public var source: (any SurfaceRowSource)?
-  /// 行の右端の印の押下を受けるもの（面は弱く持つ。並びを置き直せば、置き直した並びの受け手だけが受ける）。
-  public var trailingMarkTarget: (any SurfaceTrailingMarkTarget)?
+  /// 行の頭の印の知らせを受けるもの（面は弱く持つ。並びを置き直せば、置き直した並びの受け手だけが受ける）。
+  public var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
 
   public init(
     insertions: [RowInsertion] = [], spans: [LineSpan] = [], source: (any SurfaceRowSource)? = nil,
-    trailingMarkTarget: (any SurfaceTrailingMarkTarget)? = nil
+    leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil
   ) {
     self.insertions = insertions
     self.spans = spans
     self.source = source
-    self.trailingMarkTarget = trailingMarkTarget
+    self.leadingMarkTarget = leadingMarkTarget
   }
 }
 
-/// 行の右端の印（→ `SurfacePresentation.trailingMark`）の押下を受けるもの。
+/// 行の頭の印（→ `SurfacePresentation.leadingMark`）の知らせを受けるもの。
 @MainActor
-public protocol SurfaceTrailingMarkTarget: AnyObject {
-  /// 行 `line` の印が押された（押して、同じ印の上で離した）。
-  func surface(_ surface: any TextSurface, didPressTrailingMarkOn line: TrailingMarkLine)
+public protocol SurfaceLeadingMarkTarget: AnyObject {
+  /// 印を押して離した——並びの順で最初の行 `first` から最後の行 `last` まで（押して離しただけなら、2 つは同じ行。引いた
+  /// なら、押した行と、最後にポインタの下に在った同じ組の行）。離した所が印の外でも知らせる。引いている間に並びを置き
+  /// 直されたら、知らせない。
+  func surface(
+    _ surface: any TextSurface, didMarkFrom first: LeadingMarkLine, to last: LeadingMarkLine)
 }
 
-/// 印を押した行——文書の行か、差し込んだ行が指す出どころの行（どちらも 0 始まり）。
-public enum TrailingMarkLine: Equatable, Sendable {
+/// 印の行——文書の行か、差し込んだ行が指す出どころの行（どちらも 0 始まり）。
+public enum LeadingMarkLine: Equatable, Sendable {
   case document(Int)
   case source(Int)
 }
 
 /// 差し込んだ行の出どころ——差し込んだ行が指す行の本文と役割の写しを持つもの（diff の古い側の版）。面は並びを置いたときと、
-/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は
-/// 並びを置いてから置き直すまで変わらない（変わるなら、新しい出どころで並びを置き直す）。
+/// 出どころの役割が変わったと知らされたとき（`TextSurface.rowSourceRolesDidChange`）に写しを引いて描く。写しの本文は、
+/// 出どころが同じ（同じ参照の）間は変わらない（変わるなら、別の出どころで並びを置き直す）——面は、同じ出どころの行の
+/// 折り返しを覚えて使い回す。
 @MainActor
 public protocol SurfaceRowSource: AnyObject {
   var rowSourceContent: SurfaceContent { get }
@@ -54,16 +58,20 @@ public struct LineSpan: Equatable, Sendable {
   public var style: Int?
   /// 区間の始まりの行の「もう一方の番号」（2 列の面の左の列。区間の中の行 r は `otherNumber + (r − line)`。nil なら描かない）。
   public var otherNumber: Int?
-  /// 区間の行に、ポインタが乗ったとき行の右端の印を出すか。
-  public var allowsTrailingMark: Bool
+  /// 区間の行の、行の頭の印の組（nil なら印を出さない）。引いて作る範囲は、同じ組の行の中に収まる。
+  public var markGroup: Int?
+  /// 行の上書き（`SurfacePresentation.lineOverrides` の番号。nil なら上書きなし）。
+  public var override: Int?
 
   public init(
-    line: Int, style: Int? = nil, otherNumber: Int? = nil, allowsTrailingMark: Bool = false
+    line: Int, style: Int? = nil, otherNumber: Int? = nil, markGroup: Int? = nil,
+    override: Int? = nil
   ) {
     self.line = line
     self.style = style
     self.otherNumber = otherNumber
-    self.allowsTrailingMark = allowsTrailingMark
+    self.markGroup = markGroup
+    self.override = override
   }
 }
 
@@ -75,13 +83,15 @@ public struct RowInsertion: Equatable {
   public var content: Content
 
   public enum Content: Equatable {
-    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描くが、選べず、写せず、当たらない。
+    /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描く（折り返す面では、本文と同じ
+    /// 決まり・同じ幅で段に折り返す）が、選べず、写せず、当たらない。
     case lines([InsertedLine])
     /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く（→ `SurfaceZone`）。
     case zone(SurfaceZone)
     /// スクロールを共にする相手の面（→ `TextSurface.shareScroll`）に置いた絵の差し込みと同じ高さの空き（並列の diff の、
     /// スレッドの反対側）。高さは面が相手の絵の高さから解き、相手の絵の高さが変わった取引の中で揃える。相手が無い間と、
-    /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、何も描かず、選べず、当たらない。
+    /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、表示の構成が当てる行の型の地
+    /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。
     case gap(SurfaceZone)
 
     public static func == (lhs: Content, rhs: Content) -> Bool {
@@ -107,12 +117,15 @@ public struct InsertedLine: Equatable, Sendable {
   public var line: Int?
   /// 行の型（`SurfacePresentation.lineStyles` の番号。nil なら型なし）。
   public var style: Int?
-  /// ポインタが乗ったとき行の右端の印を出すか（出どころの行を指す行だけが出せる）。
-  public var allowsTrailingMark: Bool
+  /// 行の頭の印の組（nil なら印を出さない。出どころの行を指す行だけが出せる）。
+  public var markGroup: Int?
+  /// 行の上書き（`SurfacePresentation.lineOverrides` の番号。nil なら上書きなし）。
+  public var override: Int?
 
-  public init(line: Int? = nil, style: Int? = nil, allowsTrailingMark: Bool = false) {
+  public init(line: Int? = nil, style: Int? = nil, markGroup: Int? = nil, override: Int? = nil) {
     self.line = line
     self.style = style
-    self.allowsTrailingMark = allowsTrailingMark
+    self.markGroup = markGroup
+    self.override = override
   }
 }

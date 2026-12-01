@@ -164,10 +164,11 @@ final class EditorRowsTrialTests: OrbeTestCase {
     let surface = try engine(document)
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
-    surface.setRows(SurfaceRows(insertions: insertions, source: Self.removedLines))
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows: SurfaceRows(insertions: insertions, source: Self.removedLines))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     window.makeFirstResponder(surface.responder)

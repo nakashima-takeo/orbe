@@ -89,7 +89,7 @@ final class RenderLoopTests: EngineTestCase {
 
   /// 見えている幅より長い行がある文書を開いても、最初に長さを測ったことによる横の範囲の変化ではつまみを出さない。
   func testOpeningADocumentWithALongLineDoesNotShowTheThumb() throws {
-    let opened = try open(String(repeating: "x", count: 400) + "\n" + text)
+    let opened = try open(String(repeating: "x", count: 400) + "\n" + text, wraps: false)
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
     driver.bind(surface.id)
@@ -213,7 +213,7 @@ final class RenderLoopTests: EngineTestCase {
   func testZoneImagesBeyondTheAtlasStillLetTheLoopStop() throws {
     let opened = try open(text)
     let surface = opened.surface
-    surface.setPresentation(SurfacePresentation(showsMinimap: false))
+    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
     // 上限に近い画像を、頁に収まる数より 1 枚多く（大きさを変えて、別々の画素にする）。
     let images = (0...(4 * ImageAtlas.maximumPages)).map { i -> ZoneElement in

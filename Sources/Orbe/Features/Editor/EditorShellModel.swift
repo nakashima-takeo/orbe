@@ -32,10 +32,12 @@ final class EditorShellModel {
   }
 
   /// 上のバーの今の項目——今の項目のボタンが示す対象。Files の画面で今の文書があるとき、そのファイル。Changes・PR の画面で
-  /// 左の列を閉じていて、本体が diff のとき、その diff（差分のファイルの見出しの写しと同じ値）。
+  /// 左の列を閉じていて、本体が diff のとき、その diff（差分のファイルの見出しの写しと同じ値）。PR の画面で左の列を閉じていて、
+  /// 本体が概要で、PR の中身が読めているとき、概要。
   enum CurrentItem: Equatable {
     case file(CurrentFile)
     case diff(DiffFileHeaderRoot.Subject)
+    case overview
   }
 
   /// 今の項目のファイルの写し（ボタンに出すもの）。
@@ -57,6 +59,9 @@ final class EditorShellModel {
   var panel = Panel.files
   /// 器が透かしている（上のバーの「⌥ 端末を表示」を押している間の姿にする）。
   var isPeeking = false
+  /// 本体の上端の帯（差分の見出し）の高さ。帯が無ければ 0。書くのは pane だけ（置き直すたびに）。置き場は、札を帯の下から
+  /// 並べるために、これを読む。
+  var bodyBandHeight: CGFloat = 0
   /// 今の項目（無ければボタンを出さない）。書くのは pane だけで、ボタンの表示・⌘P・一覧の器の開閉が同じ値を読む。
   var currentItem: CurrentItem?
 
@@ -64,6 +69,10 @@ final class EditorShellModel {
   @ObservationIgnored var createFile: () -> Void = {}
   @ObservationIgnored var createDirectory: () -> Void = {}
   @ObservationIgnored var collapseAll: () -> Void = {}
+  /// ツリーの開いている行の × で、文書を閉じる（未保存なら確認が出る）。枠は押した × の枠（左の列の host の座標）。
+  @ObservationIgnored var closeDocument: (URL, CGRect) -> Void = { _, _ in }
+  /// フォーカスを本体の行き先へ移す（空の絞り込みの欄の esc）。
+  @ObservationIgnored var focusBody: () -> Void = {}
   /// 上のバーで画面を選んだ。
   @ObservationIgnored var selectScreen: (EditorScreen) -> Void = { _ in }
   /// 上のバーの左端で左の列を開閉した。
@@ -74,6 +83,9 @@ final class EditorShellModel {
   @ObservationIgnored var keepOpen: () -> Void = {}
   /// 今の項目のボタンの枠（バーの座標）が変わった。pane の幾何の入力で、写しには書かない。
   @ObservationIgnored var itemButtonFrameDidChange: (CGRect) -> Void = { _ in }
+  /// 右端の主な操作のボタン（印）の枠（バーの座標）が変わった。ボタンが消えたら nil。pane の外の押下の判定の入力で、写しには
+  /// 書かない。
+  @ObservationIgnored var actionButtonFrameDidChange: (UUID, CGRect?) -> Void = { _, _ in }
   /// 行内入力の入力欄が焦点を失った（その世代）。別の view へ移ったなら pane が取り消し、窓へ落ちたなら
   /// pane が預かる。
   @ObservationIgnored var inlineInputLostFocus: (Int) -> Void = { _ in }

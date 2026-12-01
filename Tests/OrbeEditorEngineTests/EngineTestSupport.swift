@@ -14,11 +14,16 @@ class EngineTestCase: XCTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
   }
 
-  /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。
-  static func style() -> TextSurfaceStyle {
+  /// 見本の見え方の、折り返す字の量の上限。Orbe の既定（`EditorStyle.wrapLimit`）と同じ値で、上限の前後の大きさの関門
+  /// （`LineWrapPerfTests`）が、製品の上限を確かめる。
+  static let wrapLimit = 2_400_000
+
+  /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。`wrapLimit` は折り返す字の量の上限。
+  static func style(wrapLimit: Int = EngineTestCase.wrapLimit) -> TextSurfaceStyle {
     let text = NSColor(srgbRed: 0.8, green: 0.8, blue: 0.8, alpha: 1)
     return TextSurfaceStyle(
-      font: .monospacedSystemFont(ofSize: 12, weight: .regular), lineHeight: 18, topInset: 4,
+      font: .monospacedSystemFont(ofSize: 12, weight: .regular), lineHeight: 18,
+      wrapLimit: wrapLimit, topInset: 4,
       textColor: text, backgroundColor: NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1),
       caretColor: .white, caretSize: CGSize(width: 1.5, height: 14),
       selectionColor: NSColor(srgbRed: 0.15, green: 0.31, blue: 0.47, alpha: 1),
@@ -84,17 +89,21 @@ class EngineTestCase: XCTestCase {
     let surface: MetalTextSurface
   }
 
-  /// `text` を `name` のファイルとして開き、面を結んで `size` の大きさを与える（窓には載せない）。
+  /// `text` を `name` のファイルとして開き、面を結んで `size` の大きさを与える（窓には載せない）。`wraps` が false なら、
+  /// 折り返す字の量の上限が 0 の見え方で作る（どの本文も折り返さず、横にスクロールする面）。
   func open(
     _ text: String, name: String = "a.swift", size: CGSize = CGSize(width: 800, height: 600),
-    scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true
+    scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true,
+    wraps: Bool = true
   ) throws -> Opened {
     let url = TestScratch.caseDir.appendingPathComponent(UUID().uuidString).appendingPathComponent(
       name)
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url)
-    let surface = MetalTextSurface(style: style ?? Self.style(), omittedLabel: { "+\($0)" })
+    var style = style ?? Self.style()
+    if !wraps { style.wrapLimit = 0 }
+    let surface = MetalTextSurface(style: style, omittedLabel: { "+\($0)" })
     let document = EditorDocument(
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
@@ -114,6 +123,11 @@ extension MetalTextSurface {
   var drawn: FrameMaterial {
     flush()
     return material.read()
+  }
+
+  /// 今の表示の構成のまま、並びを置き直す。
+  func setRows(_ rows: SurfaceRows) {
+    setPresentation(presentation, rows: rows)
   }
 }
 
@@ -188,27 +202,36 @@ extension SurfaceConfig {
 }
 
 /// 差し込んだ行の出どころ（テスト）。`lines` で字の行を足し、その行を指す差し込んだ行を返す。役割は持たない（本文の色）。
+/// 字の行を足せるのは、面が写しを引く前だけ——出どころの写しの本文は、出どころが同じ間は変わらない（→ `SurfaceRowSource`）。
+/// 並びを置いた後に別の本文を見せるなら、別の出どころを作る。
 @MainActor
 final class InsertedText: SurfaceRowSource {
   private var texts: [String] = []
-  private(set) var rowSourceContent = SurfaceContent(
-    text: TextRope(""), roles: RoleRuns(length: 0), version: 0)
+  private var content = SurfaceContent(text: TextRope(""), roles: RoleRuns(length: 0), version: 0)
+  /// 写しを引かれたか。
+  private var isRead = false
+
+  var rowSourceContent: SurfaceContent {
+    isRead = true
+    return content
+  }
 
   func lines(_ added: [String], style: Int? = nil) -> [InsertedLine] {
+    precondition(!isRead, "写しを引かれた出どころの本文は変えない（別の出どころを作る）")
     let first = texts.count
     texts += added
     let text = TextRope(texts.joined(separator: "\n"))
-    rowSourceContent = SurfaceContent(text: text, roles: RoleRuns(length: text.length), version: 0)
+    content = SurfaceContent(text: text, roles: RoleRuns(length: text.length), version: 0)
     return added.indices.map { InsertedLine(line: first + $0, style: style) }
   }
 
   /// 行 `line` の中身全体に役割 `role` を置き、役割の変わった区間を返す（面へは知らせない）。
   func setRole(_ role: SyntaxRole, line: Int) -> IndexSet {
-    let text = rowSourceContent.text
-    var roles = rowSourceContent.roles
+    let text = content.text
+    var roles = content.roles
     let range = NSRange(location: text.lineStart(line), length: texts[line].utf16.count)
     let changed = roles.replace(range, with: [HighlightSpan(range: range, role: role)])
-    rowSourceContent = SurfaceContent(text: text, roles: roles, version: 0)
+    content = SurfaceContent(text: text, roles: roles, version: 0)
     return changed
   }
 }

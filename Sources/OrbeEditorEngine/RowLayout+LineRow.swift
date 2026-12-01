@@ -1,25 +1,30 @@
 import Foundation
 import OrbeEditorCore
 
-/// 差し込んだ行だけを数えた段——行の前の塊の中の位置を、絵の差し込みと空きの高さを数えずに表す（絵の差し込みの高さが
-/// 変わっても、同じ差し込んだ行を指す）。
+/// 差し込んだ行だけを数えた座標（`LineRow`）——行の前の塊の中の位置を、絵の差し込みと空きの高さを数えずに表す（絵の差し込みの
+/// 高さが変わっても、同じ差し込んだ行を指す）。項目（文書の行か差し込んだ行）の上端から何段下かも持つ（項目の高さで止まる）。
 extension RowLayout {
-  /// 位置 `position` を、行の前の塊のうち差し込んだ行だけを数えた段に直す（絵の差し込みと空きの高さを数えない）。位置が
-  /// 絵の差し込みか空きの中なら、その下の差し込んだ行（無ければ文書の行）の頭。文書の行の中（段が 0 以上）ならそのまま。
+  /// 位置 `position` を、差し込んだ行だけを数えた座標に直す（絵の差し込みと空きの高さを数えない）。位置が絵の差し込みか空きの
+  /// 中なら、その下の差し込んだ行（無ければ文書の行）の頭。文書の行の中（段が 0 以上）ならその行の段。
   func lineRow(of position: RowPosition) -> LineRow {
-    guard position.offset < 0 else { return LineRow(line: position.line, offset: position.offset) }
+    guard position.offset < 0 else {
+      return LineRow(line: position.line, segment: position.offset)
+    }
     let range = blocks(above: position.line - 1)..<blocks(above: position.line)
     let total = (prefix[range.upperBound] - prefix[range.lowerBound]) / lineHeight
     let lines = insertedLines(in: range)
-    // 高さの和は別々の浮動小数の和なので、行の頭を少し越えた所とみなして、端数で上の行に化けないようにする。
+    // 高さの和は別々の浮動小数の和なので、段の頭を少し越えた所とみなして、端数で上の段に化けないようにする。
     let fromTop = max(0, total + max(Double(position.offset), -total)) + Self.slack
     var (top, before) = (0.0, 0)
     for index in range {
       if case .lines(let run) = contents[index] {
-        if fromTop < top + Double(run.count) {
-          return LineRow(line: position.line, offset: before + Int(fromTop - top) - lines)
+        let height = height(inBlock: index, lines: run.count)
+        if fromTop < top + Double(height) {
+          let found = inserted(atHeight: Int(fromTop - top), block: index)
+          return LineRow(
+            line: position.line, offset: before + found.line - lines, segment: found.segment)
         }
-        top += Double(run.count)
+        top += Double(height)
         before += run.count
       } else {
         let height = heights[index] / lineHeight
@@ -32,32 +37,65 @@ extension RowLayout {
     return LineRow(line: position.line)
   }
 
-  /// 差し込んだ行だけを数えた段 `row` の位置（`lineRow(of:)` の逆）。段が塊の差し込んだ行の数を超えれば、塊の最初の
-  /// 差し込んだ行。段は行の上端からの整数の表示の単位なので、その差し込んだ行の中に入る最も上の段にする。
+  /// 差し込んだ行だけを数えた座標 `row` の位置（`lineRow(of:)` の逆）。差し込んだ行の番号が塊の差し込んだ行の数を超えれば、
+  /// 塊の最初の差し込んだ行。段は項目の高さで止める。段は行の上端からの整数の表示の単位なので、その段の中に入る最も上の
+  /// 段にする。
   func position(ofLineRow row: LineRow) -> RowPosition {
-    guard row.offset < 0 else { return RowPosition(line: row.line, offset: row.offset) }
+    guard row.offset < 0 else {
+      return RowPosition(line: row.line, offset: min(row.segment, height(ofLine: row.line) - 1))
+    }
     let offset = (unit(ofLineRow: row) - unit(ofLine: row.line) - Self.slack).rounded(.up)
     return RowPosition(line: row.line, offset: Int(offset))
   }
 
-  /// 差し込んだ行だけを数えた段 `row` の上端（表示の単位。端数の高さの絵の差し込みの下でも、その行の上端そのもの）。
+  /// 差し込んだ行だけを数えた座標 `row` の上端（表示の単位。端数の高さの絵の差し込みの下でも、その段の上端そのもの）。段は
+  /// 項目の高さで止める。
   func unit(ofLineRow row: LineRow) -> Double {
-    guard row.offset < 0 else { return unit(ofLine: row.line) + Double(row.offset) }
+    guard row.offset < 0 else {
+      return unit(ofLine: row.line) + Double(min(row.segment, height(ofLine: row.line) - 1))
+    }
     let range = blocks(above: row.line - 1)..<blocks(above: row.line)
     let head =
       unit(ofLine: row.line) - (prefix[range.upperBound] - prefix[range.lowerBound]) / lineHeight
-    let target = max(0, insertedLines(in: range) + max(row.offset, -insertedLines(in: range)))
+    let count = insertedLines(in: range)
+    let target = max(0, count + max(row.offset, -count))
     var (top, before) = (head, 0)
     for index in range {
       if case .lines(let run) = contents[index] {
-        if target < before + run.count { return top + Double(target - before) }
-        top += Double(run.count)
+        if target < before + run.count {
+          let line = target - before
+          let segment = min(row.segment, height(ofInserted: line, inBlock: index) - 1)
+          return top + Double(insertedHeight(before: line, inBlock: index) + segment)
+        }
+        top += Double(height(inBlock: index, lines: run.count))
         before += run.count
       } else {
         top += heights[index] / lineHeight
       }
     }
     return unit(ofLine: row.line)
+  }
+
+  /// 座標 `row` が指す項目の折り返し（1 段の行なら nil）。
+  func wrap(of row: LineRow) -> WrappedLine? {
+    guard row.offset < 0 else { return wrap(ofLine: row.line) }
+    guard let (block, line) = inserted(of: row) else { return nil }
+    return wrap(ofInserted: line, inBlock: block)
+  }
+
+  /// 座標 `row`（`offset` が負）が指す差し込んだ行の塊と、塊の中の行（行の前に差し込んだ行が無ければ nil）。差し込んだ行の
+  /// 番号が差し込んだ行の数を超えれば、最初の差し込んだ行。
+  private func inserted(of row: LineRow) -> (block: Int, line: Int)? {
+    let range = blocks(above: row.line - 1)..<blocks(above: row.line)
+    let count = insertedLines(in: range)
+    let target = max(0, count + max(row.offset, -count))
+    var before = 0
+    for index in range {
+      guard case .lines(let run) = contents[index] else { continue }
+      if target < before + run.count { return (index, target - before) }
+      before += run.count
+    }
+    return nil
   }
 
   /// 塊 `range` の差し込んだ行の数。

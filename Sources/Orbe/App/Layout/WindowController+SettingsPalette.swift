@@ -18,7 +18,7 @@ extension WindowController {
       values: values,
       fontNames: FontCatalog.names(),
       allFontNames: FontCatalog.allNames(),  // タブタイトルフォント用（等幅制限なし）
-      agents: agentLauncher.detectedCommands,  // 検出済みのみ（起動パレットと同じ検出結果）
+      agents: agentLauncher.detectedCommands,  // PATH 検出済み（カスタム設定分はパレット内 values から動的合成）
       localization: localization,
       update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted })
