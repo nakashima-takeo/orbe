@@ -30,6 +30,7 @@ final class BrowserConsoleLog {
   private(set) var errorCount = 0
 
   @ObservationIgnored private var activeDocId: String?
+  @ObservationIgnored private var committedOrigin: OriginKey?
   @ObservationIgnored private var commitPhase: CommitPhase = .idle
   @ObservationIgnored private var retiredDocIds: Set<String> = []
   @ObservationIgnored private var retiredDocIdOrder: [String] = []
@@ -56,12 +57,21 @@ final class BrowserConsoleLog {
   func handleScriptMessage(_ message: WKScriptMessage) {
     guard message.name == Self.messageHandlerName, message.frameInfo.isMainFrame else { return }
     handleScriptPayload(
-      message.body, senderOrigin: Self.normalizedOrigin(from: message.frameInfo.securityOrigin))
+      message.body,
+      senderOrigin: Self.normalizedOrigin(from: message.frameInfo.securityOrigin),
+      webViewOrigin: Self.normalizedOrigin(from: message.webView?.url),
+      frameURL: message.frameInfo.request.url)
   }
 
   /// 検証済み送信元オリジンを伴うペイロードを Console / Network バッファへ反映する。
-  func handleScriptPayload(_ body: Any, senderOrigin: OriginKey? = nil) {
-    guard let dict = body as? [String: Any],
+  func handleScriptPayload(
+    _ body: Any,
+    senderOrigin: OriginKey? = nil,
+    webViewOrigin: OriginKey? = nil,
+    frameURL: URL? = nil
+  ) {
+    guard acceptsSenderOrigin(senderOrigin, webViewOrigin: webViewOrigin),
+      let dict = body as? [String: Any],
       let kind = dict["kind"] as? String,
       let docId = dict["docId"] as? String,
       !docId.isEmpty, docId.utf8.count <= Self.maxDocIdUTF8Bytes
@@ -70,8 +80,8 @@ final class BrowserConsoleLog {
     switch kind {
     case "documentStart":
       guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
-      let incomingNormalized = (dict["url"] as? String)
-        .flatMap(URL.init(string:))
+      let incomingNormalized =
+        (frameURL ?? (dict["url"] as? String).flatMap(URL.init(string:)))
         .flatMap(Self.normalizedDocumentURL)
       retireCurrentDocIdIfNeeded()
       activeDocId = docId
@@ -107,9 +117,10 @@ final class BrowserConsoleLog {
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
   /// `documentStart` 受領済み新文書とオリジンが一致する場合のみ初期エラーを保持する。
   func handleDidCommit(url: URL? = nil) {
+    let nextOrigin = Self.normalizedOrigin(from: url)
+    committedOrigin = nextOrigin
     if case .documentStartAwaitingCommit(let origin) = commitPhase {
-      let committedOrigin = Self.normalizedOrigin(from: url)
-      if let origin, let committedOrigin, origin == committedOrigin {
+      if let origin, let nextOrigin, origin == nextOrigin {
         commitPhase = .idle
         return
       }
@@ -209,6 +220,14 @@ final class BrowserConsoleLog {
   }
 
   // MARK: - 内部補助
+
+  private func acceptsSenderOrigin(
+    _ senderOrigin: OriginKey?, webViewOrigin: OriginKey?
+  ) -> Bool {
+    guard committedOrigin != nil || webViewOrigin != nil else { return true }
+    guard let senderOrigin else { return false }
+    return senderOrigin == committedOrigin || senderOrigin == webViewOrigin
+  }
 
   private func accepts(docId: String) -> Bool {
     if let activeDocId {
@@ -329,7 +348,8 @@ extension BrowserConsoleLog {
     guard limit > 0, !raw.isEmpty else { return "" }
     let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
     var result = ""
-    result.reserveCapacity(min(raw.utf8.count, maxScanned))
+    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    result.reserveCapacity(min(capacityHint, maxScanned))
     var count = 0
     var scanned = 0
     for scalar in raw.unicodeScalars {

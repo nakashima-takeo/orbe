@@ -95,16 +95,7 @@ final class BrowserConsoleLogTests: OrbeTestCase {
       senderOrigin: evilOrigin)
     XCTAssertTrue(log.entries.isEmpty, "クリアされた偽装 docId は引退済みになる")
 
-    // senderOrigin 解決不能（nil）でも安全側クリアする。
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "nil-origin", "url": victimURL.absoluteString],
-      senderOrigin: nil)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "nil-origin", "level": "error", "message": "opaque-err"],
-      senderOrigin: nil)
-    log.handleDidCommit(url: victimURL)
-    XCTAssertTrue(log.entries.isEmpty)
-    XCTAssertEqual(log.errorCount, 0)
+    assertNilOriginRejectedAfterCommitAndClearedPreCommit(log: log, victimURL: victimURL)
 
     // 2. 非スクリプト文書完了（handleNavigationSettled）後に同一 URL へ再遷移し documentStart が先着しても保持。
     let sameURL = URL(string: "http://127.0.0.1:8000/dynamic")!
@@ -132,6 +123,33 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     log.handleDidCommit(url: sameURL)
     XCTAssertTrue(log.entries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
+  }
+
+  private func assertNilOriginRejectedAfterCommitAndClearedPreCommit(
+    log: BrowserConsoleLog, victimURL: URL
+  ) {
+    // コミット済みオリジン確定後に届く senderOrigin 解決不能（nil）は入口で拒否する。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "nil-after", "url": victimURL.absoluteString],
+      senderOrigin: nil)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "nil-after", "level": "error", "message": "x"],
+      senderOrigin: nil)
+    XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 初回コミット前に先着した senderOrigin 解決不能（nil）も didCommit で安全側クリアする。
+    let preCommitLog = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+    preCommitLog.handleScriptPayload(
+      ["kind": "documentStart", "docId": "nil-origin", "url": victimURL.absoluteString],
+      senderOrigin: nil)
+    preCommitLog.handleScriptPayload(
+      ["kind": "console", "docId": "nil-origin", "level": "error", "message": "opaque-err"],
+      senderOrigin: nil)
+    XCTAssertEqual(preCommitLog.errorCount, 1)
+    preCommitLog.handleDidCommit(url: victimURL)
+    XCTAssertTrue(preCommitLog.entries.isEmpty)
+    XCTAssertEqual(preCommitLog.errorCount, 0)
   }
 
   /// Console/Network 各 500 件上限の古い順破棄、`errorCount > 0` 事前条件付きの `clear()`、

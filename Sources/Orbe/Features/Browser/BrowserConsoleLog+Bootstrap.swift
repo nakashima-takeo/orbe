@@ -37,8 +37,24 @@ extension BrowserConsoleLog {
     \(bootstrapFormatter)
 
       postDocumentStart();
+      let bfcacheState = 0; // 0: idle, 1: persisted-hidden, 2: rotated-at-visibility
+      window.addEventListener("pagehide", (ev) => {
+        if (ev && ev.persisted) bfcacheState = 1;
+      }, true);
+      document.addEventListener("visibilitychange", () => {
+        if (bfcacheState === 1 && document.visibilityState === "visible") {
+          bfcacheState = 2;
+          docId = makeDocId();
+          postDocumentStart();
+        }
+      }, true);
       window.addEventListener("pageshow", (ev) => {
         if (!ev || !ev.persisted) return;
+        if (bfcacheState === 2) {
+          bfcacheState = 0;
+          return;
+        }
+        bfcacheState = 0;
         docId = makeDocId();
         postDocumentStart();
       }, true);
@@ -162,63 +178,78 @@ extension BrowserConsoleLog {
 
       if (typeof XMLHttpRequest !== "undefined") {
         const meta = new WeakMap();
-        const cleanups = new WeakMap();
-        const detachListeners = (xhr) => {
-          const fn = cleanups.get(xhr);
-          if (fn) {
-            cleanups.delete(xhr);
-            try { fn(); } catch (_) {}
-          }
+        const active = new WeakMap();
+        const attached = new WeakSet();
+        const reportState = (state, status, statusText, aborted) => {
+          if (!state || state.reported) return;
+          state.reported = true;
+          try {
+            const durationMs = Math.round(performance.now() - state.started);
+            post({
+              kind: "network", docId: state.docId, transport: "xhr", method: state.method,
+              url: state.url, status, statusText, durationMs, aborted, opaque: false
+            });
+          } catch (_) {}
+        };
+        const ensureAttached = (xhr) => {
+          if (attached.has(xhr)) return;
+          attached.add(xhr);
+          const finish = (statusFn, textFn, aborted) => {
+            if (xhr.readyState !== 4) return;
+            const state = active.get(xhr);
+            if (!state || state.reported) return;
+            active.delete(xhr);
+            reportState(state, statusFn(), textFn(), aborted);
+          };
+          xhr.addEventListener("load", () => finish(
+            () => xhr.status || 0,
+            () => xhr.statusText || "",
+            false
+          ));
+          xhr.addEventListener("error", () => finish(() => 0, () => "Network error", false));
+          xhr.addEventListener("timeout", () => finish(() => 0, () => "Timeout", false));
+          xhr.addEventListener("abort", () => finish(() => 0, () => "aborted", true));
         };
         const origOpen = XMLHttpRequest.prototype.open;
         const origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
-          detachListeners(this);
+          ensureAttached(this);
+          const prev = active.get(this);
+          if (prev && !prev.reported) {
+            try {
+              if (this.readyState === 4 && this.status > 0) {
+                active.delete(this);
+                reportState(prev, this.status, this.statusText || "", false);
+              }
+            } catch (_) {}
+          }
           try {
             meta.set(this, {
               method: safeTagStr(method || "GET").toUpperCase(),
               url: safeTagStr(url || "")
             });
           } catch (_) {}
-          return origOpen.apply(this, arguments);
+          const res = origOpen.apply(this, arguments);
+          if (prev && active.get(this) === prev) {
+            active.delete(this);
+          }
+          return res;
         };
         XMLHttpRequest.prototype.send = function () {
-          detachListeners(this);
+          ensureAttached(this);
           const info = meta.get(this) || { method: "GET", url: "" };
-          const reqDocId = docId;
-          const started = performance.now();
-          let reported = false;
-          const onLoad = () => report(this.status || 0, this.statusText || "", false);
-          const onError = () => report(0, "Network error", false);
-          const onTimeout = () => report(0, "Timeout", false);
-          const onAbort = () => report(0, "aborted", true);
-          const cleanup = () => {
-            this.removeEventListener("load", onLoad);
-            this.removeEventListener("error", onError);
-            this.removeEventListener("timeout", onTimeout);
-            this.removeEventListener("abort", onAbort);
+          const state = {
+            docId,
+            method: info.method,
+            url: info.url,
+            started: performance.now(),
+            reported: false
           };
-          const report = (status, statusText, aborted) => {
-            if (reported) return;
-            reported = true;
-            detachListeners(this);
-            try {
-              const durationMs = Math.round(performance.now() - started);
-              post({
-                kind: "network", docId: reqDocId, transport: "xhr", method: info.method,
-                url: info.url, status, statusText, durationMs, aborted, opaque: false
-              });
-            } catch (_) {}
-          };
-          cleanups.set(this, cleanup);
-          this.addEventListener("load", onLoad);
-          this.addEventListener("error", onError);
-          this.addEventListener("timeout", onTimeout);
-          this.addEventListener("abort", onAbort);
+          active.set(this, state);
           try {
             return origSend.apply(this, arguments);
           } catch (err) {
-            detachListeners(this);
+            if (active.get(this) === state) active.delete(this);
             throw err;
           }
         };

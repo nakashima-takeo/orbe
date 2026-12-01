@@ -29,7 +29,8 @@ enum BrowserJSDialogKind: Equatable, Sendable {
     guard limit > 0, !raw.isEmpty else { return "" }
     let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
     var result = ""
-    result.reserveCapacity(min(raw.utf8.count, maxScanned))
+    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    result.reserveCapacity(min(capacityHint, maxScanned))
     var count = 0
     var scanned = 0
     for scalar in raw.unicodeScalars {

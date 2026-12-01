@@ -190,10 +190,7 @@ struct BrowserConsoleDrawerView: View {
   }
 
   private var isMCPAllowed: Bool {
-    let profileId =
-      store.activeTab.flatMap { store.profileId(forTab: $0.id) }
-      ?? store.activeSpace?.profileId
-    return profileId.flatMap { store.profile(id: $0)?.mcpAllowed } ?? false
+    store.activeSpace.flatMap { store.profile(id: $0.profileId)?.mcpAllowed } ?? false
   }
 
   private var footerBar: some View {
