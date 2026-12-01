@@ -85,11 +85,11 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       download.cancel(nil)
       return
     }
-    if navigationAction.targetFrame?.isMainFrame == true {
-      markPendingNavigationConvertedToDownload()
-    }
     let fallback = BrowserDownloadPath.fallbackFilename(for: navigationAction.request.url)
     onDownloadRequested?(download, fallback)
+    if navigationAction.targetFrame?.isMainFrame == true {
+      finishUncommittedDownloadConversion(in: webView)
+    }
   }
 
   func webView(
@@ -101,12 +101,15 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     }
     guard isAllowedSameOriginFrame(download.originatingFrame) else {
       download.cancel(nil)
+      if navigationResponse.isForMainFrame {
+        finishUncommittedDownloadConversion(in: webView)
+      }
       return
     }
-    if navigationResponse.isForMainFrame {
-      markPendingNavigationConvertedToDownload()
-    }
     onDownloadRequested?(download, navigationResponse.response.suggestedFilename)
+    if navigationResponse.isForMainFrame {
+      finishUncommittedDownloadConversion(in: webView)
+    }
   }
 
   func webView(
@@ -271,21 +274,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     withError error: Error
   ) {
     guard !isInvalidated else { return }
-    if let navigation {
-      navigationMetadata.removeValue(for: navigation)
-    }
-    guard let pending = pendingNavigation, pending.matches(navigation) else {
-      syncWebViewStatus()
-      notifyStateChange()
-      return
-    }
-    pendingNavigation = nil
-    if committedPage == nil, pending.didConvertToDownload {
-      handleUncommittedDownloadFailure(in: webView)
-      return
-    }
-    restoreLastRequestedURLToCommitted()
-    syncNavigationState()
+    handleProvisionalNavigationFailure(navigation, error: error, in: webView)
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
