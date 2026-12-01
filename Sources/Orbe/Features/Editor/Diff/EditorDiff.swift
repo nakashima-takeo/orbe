@@ -80,7 +80,7 @@ final class EditorDiff {
       case .document(let previous): self?.documentDidSwitch(from: previous)
       }
     }
-    comments?.onRowsChange = { [weak self] in self?.applyRows() }
+    comments?.onRowsChange = { [weak self] in self?.applyRows(then: $0) }
     comments?.onRevealChange = { [weak self] in self?.revealRequestedThread() }
     comments?.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
   }
@@ -106,23 +106,20 @@ final class EditorDiff {
   /// 新しい側の文書（出どころが新しい側に文書を使っていなければ nil）。
   var document: EditorDocument? { source.document }
 
-  /// 主の入力欄（PR のコメントの返信・新しいコメントの欄）が居る面（無ければ nil）。
-  var primaryFieldSurface: (any TextSurface)? { comments?.primaryFieldSurface }
-
   /// 新しい側の面（作業ツリーなら文書の面、ほかは diff が持つ面。中身が見せられなければ nil）。
   var newSurface: (any TextSurface)? {
     guard content == .ready else { return nil }
     return document?.surface ?? newRevisionSurface
   }
 
-  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書をコードの見え方に戻し、今の文書の
+  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書のハンクを追うのをやめ、今の文書の
   /// ハンクを追う（見せていれば）。面が替わるので古い側の面も閉じ、pane に置き直させる。新しい側で並びを置けるように
   /// なるまで、中身は「読み込み中」（本体に何も出さない。開くときと同じ）——文書が無くなって版の本文に替わるときも同じ。
   private func documentDidSwitch(from previous: EditorDocument?) {
     dropOldSurface()
     surfacesChanged = true
     content = .loading
-    if presented != nil, let previous { restoreCode(previous) }
+    if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     document.onHunksChange = { [weak self] in self?.sourcesDidChange() }
     document.hunkLimit = Self.hunkLimit
@@ -161,12 +158,14 @@ final class EditorDiff {
   /// 見せ方 `mode` で見せる——古い側・新しい側の本文と並びを今の版に合わせ、面に diff の見え方を載せる。並列なら古い側の
   /// 面を作り、新しい側の面とスクロールを共にする。初めて見せるときは最初の変更区間へ送る。
   func present(_ mode: Mode) {
-    let switching = presented != nil && presented != mode
-    if switching { dropOldSurface() }
-    presented = mode
-    document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
-    document?.hunkLimit = Self.hunkLimit
-    if stale { refresh() } else { applyRows() }
+    surfaces.transact {
+      let switching = presented != nil && presented != mode
+      if switching { dropOldSurface() }
+      presented = mode
+      document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+      document?.hunkLimit = Self.hunkLimit
+      if stale { refresh() } else { applyRows() }
+    }
   }
 
   /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。古い側の版の文書・新しい側の版の文書・作業
@@ -182,24 +181,27 @@ final class EditorDiff {
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ（スクロールの共有が外れる）、文書の面にコードの見え方を戻し、文書のハンクを
-  /// 追うのをやめる（次に見せるときに今の版で作り直す）。
+  /// 見せるのをやめる——古い側の面を閉じ（スクロールの共有が外れる）、文書のハンクを追うのをやめる（次に見せるときに
+  /// 今の版で作り直す）。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
     stale = true
     dropOldSurface()
-    if let document { restoreCode(document) }
+    if let document { release(document) }
   }
 
-  /// 文書の面をコードの見え方に戻し、文書のハンクを追うのをやめる。
-  private func restoreCode(_ document: EditorDocument) {
+  /// 文書のハンクを追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は戻さない——
+  /// 次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
+  private func release(_ document: EditorDocument) {
     document.onHunksChange = nil
-    SurfaceLook.code.apply(to: document.surface, document: document)
+    document.hunkLimit = LineDiff.gutter
   }
 
-  /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。
+  /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。新しい
+  /// 側の面とのスクロールの共有が、ここで外れる（残る面の対の高さと折り返すかを、次の見え方を載せる前に戻す）。
   private func dropOldSurface() {
+    oldSurface?.close()
     old?.detach()
     guard oldSurface != nil else { return }
     oldSurface = nil
@@ -213,7 +215,7 @@ final class EditorDiff {
     onPresentationChange?()
   }
 
-  /// 新しい側の面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
+  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
@@ -240,17 +242,20 @@ final class EditorDiff {
 
   // MARK: - 作り直し
 
-  /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。
+  /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。面を作り直す・見え方を載せる・結ぶ・
+  /// pane へ知らせる（pane はその中で面を載せて枠を置く）、は面への 1 つの取引にまとめる（半端な組で確定しない）。
   private func refresh() {
-    stale = false
-    let next = resolve()
-    if next != content {
-      content = next
-      if next != .ready { dropOldSurface() }
-      surfacesChanged = true
+    surfaces.transact {
+      stale = false
+      let next = resolve()
+      if next != content {
+        content = next
+        if next != .ready { dropOldSurface() }
+        surfacesChanged = true
+      }
+      applyRows()
+      settleSurfaces()
     }
-    applyRows()
-    settleSurfaces()
   }
 
   /// 出どころの答えに従って、両側と並びを今の材料に合わせ、中身を決める。実行中の行差分の依頼は、出どころが答えた両側の
@@ -311,13 +316,15 @@ final class EditorDiff {
         guard let self, revisionsComputing == texts else { return }
         revisionsComputing = nil
         pending = false
-        swapRevisions(texts, lineDiff: true) { _, _ in hunks }
-        if content != .ready {
-          content = .ready
-          surfacesChanged = true
+        surfaces.transact {
+          self.swapRevisions(texts, lineDiff: true) { _, _ in hunks }
+          if self.content != .ready {
+            self.content = .ready
+            self.surfacesChanged = true
+          }
+          self.applyRows()
+          self.settleSurfaces()
         }
-        applyRows()
-        settleSurfaces()
       }
     }
   }
@@ -352,6 +359,7 @@ final class EditorDiff {
       guard let self else { return }
       (document?.surface ?? newRevisionSurface)?.rowSourceRolesDidChange(ranges)
     }
+    revision.onViewportChange = { [weak self] in self?.viewportDidChange() }
     revision.onFocusChange = { [weak self] focused in self?.onFocusChange?(focused) }
     revision.onUserInput = { [weak self] in self?.userDidInput() }
     old = revision

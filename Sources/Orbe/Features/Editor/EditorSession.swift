@@ -23,7 +23,7 @@ final class EditorSession {
     case pinned
   }
 
-  private let surfaces: EditorSurfaces
+  let surfaces: EditorSurfaces
   /// 人か制御 API が選んだ画面（選ぶまでは nil）。
   private(set) var chosenScreen: EditorScreen?
   /// 選ぶまでの画面（連が根から決める）。

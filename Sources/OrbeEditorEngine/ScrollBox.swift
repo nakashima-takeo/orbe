@@ -72,6 +72,19 @@ final class ScrollBox: Sendable {
     other.link.withLock { $0 = Link(core: core, member: 1) }
   }
 
+  /// `other` とスクロールの状態を共にするのをやめる。どちらの箱も、今の物理を引き継いだ、自分の面だけの状態を持つ（範囲は
+  /// 自分の面の寄与だけになり、位置はその範囲に収まる）。
+  func unshare(_ other: ScrollBox) {
+    let mine = link.withLock { $0 }
+    let theirs = other.link.withLock { $0 }
+    precondition(mine.core === theirs.core, "スクロールの状態を共にしている箱どうしで外す")
+    let state = mine.core.state.withLock { $0 }
+    link.withLock { $0 = Link(core: ScrollCore(splitting: state, member: mine.member), member: 0) }
+    other.link.withLock {
+      $0 = Link(core: ScrollCore(splitting: state, member: theirs.member), member: 0)
+    }
+  }
+
   /// 面が閉じた。範囲の寄与を外し（残った面の位置は残った範囲に収める）、共にする相手を起こさなくする。
   func leave() {
     with { s, m in

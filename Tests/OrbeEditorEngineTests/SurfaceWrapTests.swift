@@ -107,38 +107,30 @@ final class SurfaceWrapTests: EngineTestCase {
       "読んでいた字の段が先頭に見える")
   }
 
-  /// 折り返す構成と折り返さない構成（並列の diff）を行き来しても、先頭に見えていた段を含む文書の行が、切り替えた後も先頭に見える。
-  func testSwitchingThePresentationKeepsTheFirstVisibleLine() throws {
+  /// 折り返す字の量が上限を超える本文は折り返さない。打って上限をまたげば、その場で切り替わり、先頭に見えていた段を
+  /// 含む文書の行が、切り替えた後も先頭に見える。
+  func testCrossingTheLimitSwitchesWrappingAndKeepsTheFirstVisibleLine() throws {
     let text = (0..<60).map { line in (0..<30).map { "w\(line)x\($0)" }.joined(separator: " ") }
       .joined(separator: "\n")
-    let opened = try opened(text)
+    let opened = try open(
+      text, name: "a.txt", size: size, style: Self.style(wrapLimit: text.utf8.count + 3))
+    _ = host(opened, size: size)
     let surface = opened.surface
     surface.scroll(toFirstLine: 37)
     _ = surface.snapshot()
     let top = surface.viewport.top
     XCTAssertGreaterThan(top.offset, 0, "前提: 続きの段が先頭に見える")
-    surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+    surface.selectedRange = NSRange(
+      location: opened.document.text.lineStart(top.line + 1), length: 0)
+    surface.textView.insertText("over")
     _ = surface.snapshot()
-    XCTAssertNil(surface.rows.wrapping)
+    XCTAssertNil(surface.rows.wrapping, "上限を超えた本文")
+    XCTAssertGreaterThan(surface.scrollState().limits.maximum.x, 0, "横にスクロールする面になる")
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返さない面でも同じ行")
-    surface.setPresentation(.code, rows: SurfaceRows())
+    surface.textView.deleteBackward(nil)
     _ = surface.snapshot()
+    XCTAssertNotNil(surface.rows.wrapping, "上限以下に戻れば折り返す")
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返す面に戻っても同じ行")
-  }
-
-  /// 折り返さない構成（並列の diff）の面と、上限を超える本文は折り返さない。上限をまたげば、その場で切り替わる。
-  func testNonWrappingPresentationsAndHugeTexts() throws {
-    let opened = try opened()
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
-    XCTAssertNil(opened.surface.rows.wrapping, "折り返さない構成")
-    opened.surface.setPresentation(.code, rows: SurfaceRows())
-    XCTAssertNotNil(opened.surface.rows.wrapping)
-    let huge = String(repeating: "x ", count: MetalTextSurface.wrapLimit / 2 + 1)
-    opened.surface.replaceAll(with: huge)
-    XCTAssertNil(opened.surface.rows.wrapping, "上限を超えた本文")
-    opened.surface.selectedRange = NSRange(location: 0, length: 4)
-    opened.surface.editor.perform(.deleteSelection)
-    XCTAssertNotNil(opened.surface.rows.wrapping, "上限以下に戻れば折り返す")
   }
 
   /// 貼り付けで本文が上限を越え、折り返しを外す取引でも、貼り終えた位置のキャレットが見える（見せる位置を、外した後の並びで
@@ -147,7 +139,7 @@ final class SurfaceWrapTests: EngineTestCase {
     let opened = try opened(String(repeating: "s\n", count: 60_000))
     XCTAssertNotNil(opened.surface.rows.wrapping, "前提: 上限より小さい本文は折り返す")
     let line = String(repeating: "word ", count: 30) + "\n"
-    let paste = String(repeating: line, count: MetalTextSurface.wrapLimit / line.utf8.count + 1)
+    let paste = String(repeating: line, count: Self.wrapLimit / line.utf8.count + 1)
     opened.surface.selectedRange = NSRange(location: 0, length: 0)
     opened.surface.responder.insertText(paste)
     XCTAssertNil(opened.surface.rows.wrapping, "前提: 上限を越えて折り返さない")

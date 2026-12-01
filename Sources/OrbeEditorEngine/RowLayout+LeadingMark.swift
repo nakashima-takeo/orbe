@@ -3,7 +3,7 @@ import OrbeEditorCore
 
 /// 行の頭の印を出せる行（→ `SurfacePresentation.leadingMark`）。y から印を出せる行と組を引く所・行の上端と下端・引いて
 /// 作る範囲の端を辿る所は、どれもここにある。印の行は、文書の行も差し込んだ行も、行そのもの（段ではない）で数える——
-/// 折り返した行のどの段の y も、その行。
+/// 行の高さの中のどの y も、その行。
 extension RowLayout {
   /// y にある、印を出せる行（`lineCount` 行の文書。出せない行・塊の絵の差し込みと空きの上なら nil）。
   func markSpot(atY y: Double, lineCount: Int) -> LeadingMarkSpot? {
@@ -37,19 +37,19 @@ extension RowLayout {
     }
   }
 
-  /// 行 `row` の上端と下端（`scale` を掛けた単位。どちらの行も最後の段の下端まで）。
+  /// 行 `row` の上端と下端（`scale` を掛けた単位。どちらの行も、行の高さの下端まで）。
   func extent(of row: LeadingMarkRow, scale: Double = 1) -> (top: Double, bottom: Double) {
     switch row {
     case .document(let line):
       return (
         y(ofLine: line, scale: scale),
-        y(ofSegment: segments(ofLine: line), line: line, scale: scale)
+        y(ofSegment: height(ofLine: line), line: line, scale: scale)
       )
     case .inserted(let block, let offset):
       let top =
         top(ofBlock: block, scale: scale)
-        + Double(insertedSegments(before: offset, inBlock: block)) * lineHeight * scale
-      return (top, top + Double(segments(ofInserted: offset, inBlock: block)) * lineHeight * scale)
+        + Double(insertedHeight(before: offset, inBlock: block)) * lineHeight * scale
+      return (top, top + Double(height(ofInserted: offset, inBlock: block)) * lineHeight * scale)
     }
   }
 

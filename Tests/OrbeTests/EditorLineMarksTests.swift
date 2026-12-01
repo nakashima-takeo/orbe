@@ -29,13 +29,15 @@ final class EditorLineMarksTests: OrbeTestCase {
     let window: NSWindow
   }
 
-  func host(_ text: String, size: NSSize = NSSize(width: 400, height: 200)) throws
-    -> Hosted
-  {
+  /// `wraps` が false なら、折り返す字の量の上限が 0 の見え方の面（横にスクロールする）で開く。
+  func host(
+    _ text: String, size: NSSize = NSSize(width: 400, height: 200), wraps: Bool = true
+  ) throws -> Hosted {
     let url = try caseFile("marks-\(UUID().uuidString).swift", text)
     let session = EditorSession(
       surfaces: EditorSurfaces(
-        queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent()),
+        queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent(),
+        style: wraps ? EditorStyle.make : EditorStyle.unwrapped),
       defaultScreen: .files)
     let document = try session.open(url, as: .pinned)
     let ground = Ground(frame: NSRect(origin: .zero, size: size))
@@ -88,15 +90,14 @@ final class EditorLineMarksTests: OrbeTestCase {
     pumpMain(until: { (try? condition()) ?? false }, timeout: 5, "描かれる", file: file, line: line)
   }
 
-  /// 横にスクロールしても本文の装備は行に付いてくる（折り返さない構成の面で）。長い行で横スクロールが起き、印は行番号の
+  /// 横にスクロールしても本文の装備は行に付いてくる（折り返さない面で）。長い行で横スクロールが起き、印は行番号の
   /// 列にあるので無事な一方、点だけが置き去りになる壊れ方を守る。
   func testDecorationsFollowHorizontalScrolling() throws {
     let long = String(repeating: "x", count: 100) + "  " + String(repeating: "x", count: 100)
-    let hosted = try host("a\n  b  c \(long)\n")
+    let hosted = try host("a\n  b  c \(long)\n", wraps: false)
     let ground = hosted.ground
     let document = hosted.document
     let surface = try engine(document)
-    surface.setPresentation(SurfacePresentation(), rows: SurfaceRows())
     let dot = bodyX + 3.5 * cell
     waitDrawn { !self.isBlack(try self.rgb(ground, dot, self.rowMidY(2))) }
 

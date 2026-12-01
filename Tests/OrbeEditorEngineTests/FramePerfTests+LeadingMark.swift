@@ -9,28 +9,24 @@ import os
 /// 行の頭の印を引く計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。PR の diff の構成の面（→
 /// `FramePerfTests+PullRequest`）で、印を押して下へ引き、面の下端の外で自動スクロールさせてから離す。関門は、引く 1 回の
 /// main の仕事 p99 1ms・1 コマの CPU の p99 2ms 未満・描画スレッド自身が落とすコマ 0。壊れると、範囲を引く間に範囲の地が
-/// ポインタに遅れ、自動スクロールのコマが落ちる。構成は `wraps` で折り返す面にもでき、折り返す構成でも測る。
+/// ポインタに遅れ、自動スクロールのコマが落ちる。
 extension FramePerfTests {
-  func testDraggingTheLeadingMark() throws {
-    try measureLeadingMarkDrag(wraps: false)
-  }
-
   func testDraggingTheLeadingMarkOfAWrappedDiff() throws {
-    try measureLeadingMarkDrag(wraps: true)
+    try measureLeadingMarkDrag()
   }
 
   /// 止まったインラインの PR の diff（全部の行が 1 つのハンク）で、先頭に見えている行の印を押し、1 回 3pt ずつ実機の刻みで
   /// 下へ引き、面の下端の外で 1 秒、自動スクロールの刻みを進めてから離す。引く 1 回（移動と自動スクロールの刻み）の main
   /// の仕事・1 コマの CPU・描画スレッド自身が落とすコマを関門にかける。
-  func measureLeadingMarkDrag(wraps: Bool) throws {
+  func measureLeadingMarkDrag() throws {
     let old = try open(
       Self.swiftSource(bytes: 1_000_000).replacingOccurrences(of: "Item", with: "Old"))
     let source = DocumentRowSource(old.document)
     let opened = try attach(
-      Self.swiftSource(bytes: 1_000_000), wraps: wraps, pointer: Self.pointerSpot)
+      Self.swiftSource(bytes: 1_000_000), pointer: Self.pointerSpot)
     let surface = opened.surface
     surface.setPresentation(
-      Self.pullRequestPresentation(columns: 2, wraps: wraps), rows: SurfaceRows())
+      Self.pullRequestPresentation(columns: 2), rows: SurfaceRows())
     let recorder = SurfaceZonesTests.MarkRecorder()
     var rows = Self.pullRequestInlineRows(
       lineCount: opened.document.text.lineCount, source: source, oneHunk: true)
@@ -57,7 +53,7 @@ extension FramePerfTests {
     XCTAssertEqual(recorder.lines.count, 1, "前提: 印を押して引き、離した")
     XCTAssertGreaterThan(surface.scrollPosition.y, before, "前提: 引いている間に自動スクロールした")
     let scrolled = totals(surface)
-    let label = wraps ? "1MB wrapped pr mark drag" : "1MB pr mark drag"
+    let label = "1MB wrapped pr mark drag"
     report(label, "drag", scrolled)
     print(
       "PERF-FRAMES", label, "main CPU p50", Self.ms(Self.quantile(cpu, 0.5)), "p99",

@@ -49,56 +49,41 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
-      let keepsLines = rows.source === rowSource && holdsInsertedLines(insertions)
+      let sameSource = rows.source === rowSource
+      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
+      let keepsLines = kept.lines == .whole
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
       write { $0.rowSourceContent = sourceContent }
       syncZones(zoneList)
       if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
       inserted.content = sourceContent
-      let wrapping = self.rows.wrapping
-      self.rows.replace(
-        insertions.map { insertion in
-          switch insertion.content {
-          case .lines(let lines):
-            RowLayout.Block(line: insertion.line, content: .lines(lines))
-          case .zone(let zone):
-            RowLayout.Block(
-              line: insertion.line, content: .zone(ObjectIdentifier(zone)),
-              height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)))
-          case .gap(let zone):
-            RowLayout.Block(
-              line: insertion.line, content: .gap(ObjectIdentifier(zone)),
-              height: gapHeight(ObjectIdentifier(zone)))
-          }
-        }, spans: rows.spans, wrapping: keepsLines ? wrapping : nil)
-      wrapInsertedLines(continuing: wrapping, keepsLines: keepsLines)
+      let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
+      self.rows.replace(blocks(insertions), spans: rows.spans, wrapping: wrapping)
+      dropStaleWrapping()
+      if partner != nil, self.rows.wrapping != nil {
+        transaction?.unpaired.note(
+          head: kept.itemHead, tail: kept.itemTail, before: kept.itemsBefore, count: kept.items)
+      }
     }
   }
 
-  /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
-  /// 上書きは問わない——差し込んだ行の折り返しは指す行だけで決まる）。
-  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
-    let contents = rows.contents
-    var block = 0
-    var offset = 0
-    var count = 0
-    for insertion in insertions {
-      guard case .lines(let lines) = insertion.content else { continue }
-      for line in lines {
-        while block < contents.count {
-          if case .lines(let laid) = contents[block], offset < laid.count { break }
-          block += 1
-          offset = 0
-        }
-        guard block < contents.count, case .lines(let laid) = contents[block],
-          laid[offset].line == line.line
-        else { return false }
-        offset += 1
-        count += 1
+  /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。
+  private func blocks(_ insertions: [RowInsertion]) -> [RowLayout.Block] {
+    insertions.map { insertion in
+      switch insertion.content {
+      case .lines(let lines):
+        RowLayout.Block(line: insertion.line, content: .lines(lines))
+      case .zone(let zone):
+        RowLayout.Block(
+          line: insertion.line, content: .zone(ObjectIdentifier(zone)),
+          height: Double(max(0, zones[ObjectIdentifier(zone)]?.picture.height ?? 0)))
+      case .gap(let zone):
+        RowLayout.Block(
+          line: insertion.line, content: .gap(ObjectIdentifier(zone)),
+          height: gapHeight(ObjectIdentifier(zone)))
       }
     }
-    return count == rows.insertedCount
   }
 
   /// 出どころの役割が変わった。写しを引き直して材料に置く（差し込んだ行の色は描くたびに写しから引くので、置けば描き直る）。
@@ -112,6 +97,7 @@ extension MetalTextSurface {
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
+      || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
     let previousMark = self.presentation.leadingMark
     transact {
@@ -189,16 +175,29 @@ extension MetalTextSurface {
   /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
   /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
   /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
-  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。
-  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int) {
+  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
+  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、スクロールを共にする相手の面
+  /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
+  /// 含む段を引く（引けなければ、同じ段の番号）。
+  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
     let (position, limits) = scrollState()
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
     let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
     var now = rows.unit(ofLineRow: row)
     if row.segment > 0 {
-      let head = before.wrap(of: row)?.start(of: row.segment) ?? 0
-      let segment = rows.wrap(of: row)?.segment(containing: head) ?? 0
+      let item = LineRow(line: row.line, offset: row.offset)
+      var segment = row.segment
+      let wrap = before.wrap(of: item)
+      if let own = RowLayout.textSegment(row.segment, in: wrap) {
+        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
+      } else if let partner,
+        let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
+        row.segment < old.count, let head = old.wrap?.start(of: row.segment),
+        let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
+      {
+        segment = new.wrap?.segment(containing: head) ?? 0
+      }
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }
     let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
@@ -216,10 +215,8 @@ extension MetalTextSurface {
   }
 
   /// 相手と同じ高さの空きを、相手の今の絵の高さに揃える（相手の絵の差し込みの出入りと高さの変化・相手が付いた・外れた）。
-  /// 変われば取引の中で並びを組み直す。`keepingFirstVisibleLine` なら見えている先頭の行を確定で保つ——今の位置で
-  /// 描いたことのない並び（後から結んで、相手の位置を引き継いだ面の並び）から揃えるときは保たない。保つと、引き継いだ
-  /// 位置を描いたことのない並びとの差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く。
-  func settleGaps(keepingFirstVisibleLine: Bool = true) {
+  /// 変われば取引の中で並びを組み直し、見えている先頭の行を確定で保つ。
+  func settleGaps() {
     guard rows.hasGaps else { return }
     var changed: [Int: Double] = [:]
     for (index, content) in rows.contents.enumerated() {
@@ -229,7 +226,7 @@ extension MetalTextSurface {
     }
     guard !changed.isEmpty else { return }
     transact {
-      if keepingFirstVisibleLine { noteRowsChange() }
+      noteRowsChange()
       rows.setHeights(changed)
     }
   }

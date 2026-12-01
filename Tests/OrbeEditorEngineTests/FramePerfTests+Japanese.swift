@@ -22,13 +22,13 @@ extension FramePerfTests {
       label: "symbols-after-japanese", text: Self.symbolsAfterJapanese(bytes: 200_000))
   }
 
-  /// 数千字の行を含む日本語の Markdown を、折り返さない面で（差分の面と、上限を越えた文書の場面）。長い行は 1 行まるごと
+  /// 数千字の行を含む日本語の Markdown の、折り返す字の量の上限を越えた文書（折り返さない面）。長い行は 1 行まるごと
   /// 組むので、`testLongLines` と同じく、全部のコマの CPU の p99 は 1 刻み未満だけを関門にし、描画スレッド自身が落とす
   /// コマは記録して示すだけ。
-  func testLongJapaneseMarkdown() throws {
+  func testLongJapaneseMarkdownOverTheLimit() throws {
+    let text = try Self.copies(of: "docs/design/design-system.md", bytes: Self.wrapLimit + 100_000)
     _ = try measure(
-      label: "long-japanese-markdown",
-      text: Self.copies(of: "docs/design/design-system.md", bytes: 200_000), wraps: false,
+      label: "long-japanese-markdown over the limit", text: text,
       frameLimit: HeadlessDriver.period * 1000, gatesLateCommits: false)
   }
 

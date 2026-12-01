@@ -8,8 +8,9 @@ import XCTest
 
 /// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。1MB の Swift の大きな書き換え
 /// ——編集の数が diff の上限の近く・上限越え・全行——で、裏の行差分の時間（上限の値の根拠）と、取り直した並びを作って、
-/// 並びの在る面に置き直す main の仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は
-/// `testOpeningAWorkingTreeDiff` が測る。結果は `PERF` で始まる行に出す。
+/// 並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の
+/// 仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が替わる
+/// 1 回は `EditorDiffPerfTests+Side*.swift` が測る。結果は `PERF` で始まる行に出す。
 @MainActor
 final class EditorDiffPerfTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -53,10 +54,9 @@ final class EditorDiffPerfTests: OrbeTestCase {
         return rows
       }
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
-      SurfaceLook(
-        presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)),
-        hunkLimit: EditorDiff.hunkLimit
-      ).apply(to: surface, document: document)
+      SurfaceLook(presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)))
+        .apply(to: surface)
+      document.hunkLimit = EditorDiff.hunkLimit
       surface.flush()
       started = CACurrentMediaTime()
       surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
@@ -67,7 +67,48 @@ final class EditorDiffPerfTests: OrbeTestCase {
         hunks.count, "(gutter limit", gutter.count, ") background line diff", ms(background),
         "main rows place", ms(place), "insertions", surface.rows.count)
       withExtendedLifetime((document, source)) {}
+      try placeSideRows(label, old: old, new: new, hunks: hunks)
     }
+  }
+
+  /// 並列の 2 面（古い側の版の文書の左と、文書の右。右から左とスクロールを共にする）に、取り直す前の並びを構成と一緒に
+  /// 置いておき、取り直した並び（区間 `hunks`）を 2 面に置き直して出す main の時間を記録する。
+  private func placeSideRows(_ label: String, old: String, new: String, hunks: [LineHunk]) throws {
+    let url = try caseFile("\(UUID().uuidString).swift", new)
+    let registry = LanguageRegistry(queriesRoot: nil)
+    let style = EditorStyle.make()
+    let right = try XCTUnwrap(
+      makeMetalTextSurface(style: style, omittedLabel: { "\($0)" }) as? MetalTextSurface)
+    let left = try XCTUnwrap(
+      makeMetalTextSurface(style: style, omittedLabel: { "\($0)" }) as? MetalTextSurface)
+    let document = EditorDocument(
+      url: url, contents: try EditorDocument.read(url), surface: right, registry: registry)
+    let revision = RevisionDocument(text: old, name: url, registry: registry)
+    revision.attach(left)
+    let sides = (old: DiffRows.Side(TextRope(old)), new: DiffRows.Side(document.text))
+    for surface in [left, right] {
+      surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2, visible: false)
+    }
+    let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
+    SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
+    SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
+    document.hunkLimit = EditorDiff.hunkLimit
+    right.shareScroll(with: left)
+    left.flush()
+    right.flush()
+    let started = CACurrentMediaTime()
+    let rows = DiffRows.side(hunks, old: sides.old, new: sides.new)
+    transactMetalTextSurfaces {
+      left.setPresentation(DiffStyle.side, rows: rows.left)
+      right.setPresentation(DiffStyle.side, rows: rows.right)
+    }
+    left.flush()
+    right.flush()
+    let place = CACurrentMediaTime() - started
+    print(
+      "PERF diff", label, "side main rows place", ms(place), "insertions", left.rows.count, "/",
+      right.rows.count)
+    withExtendedLifetime((document, revision)) {}
   }
 
   /// PR の注記つきの並びを置く 1 回——1MB の Swift の 100 行ごとの書き換え（ハンク数百）に、ハンクの行を印を出せる行にし、
@@ -158,16 +199,11 @@ final class EditorDiffPerfTests: OrbeTestCase {
       try repo.write(item.file, item.working)
       for mode in item.modes {
         let name = "\(item.label) \(mode)"
+        let target = item.target
         let cpu = try typeInWorkingTreeDiff(
-          repo, file: item.file, target: item.target, mode: mode, name)
-        let steady = Array(cpu.dropFirst())
-        print("PERF", name, "diff first-keystroke-main (参考)", String(format: "%.3f", cpu[0]))
-        reportPerf(name, "diff keystroke-main", steady, digits: 3)
-        guard item.gated else { continue }
-        let sorted = steady.sorted()
-        XCTAssertLessThanOrEqual(
-          sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.99))], 1,
-          "\(name): 打鍵 1 回の main のスレッドの CPU 時間の p99")
+          repo, file: item.file, mode: mode,
+          Strokes(place: { Self.caret(in: $0, target: target) }, keys: Self.typingKeys), name)
+        reportKeystrokes(name, cpu, gated: item.gated)
       }
     }
   }
@@ -198,55 +234,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
   enum Target {
     case unchanged
     case changed
-  }
-
-  /// `repo` のファイル `file` の作業ツリー diff を見せ方 `mode` で開き、`target` の行に字と Enter を打って、打鍵ごとの main の
-  /// スレッドの CPU 時間（ms）を返す。後の計測に裏の仕事を残さない——文書が追いついてから diff を閉じ、pane を窓から外して
-  /// 根のサービス（監視と git）を放す。
-  private func typeInWorkingTreeDiff(
-    _ repo: TempGitRepo, file: String, target: Target, mode: EditorDiff.Mode, _ name: String
-  ) throws -> [Double] {
-    let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
-      cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
-    // 左の列を開いた窓で、本体の幅が並列の境の値より狭い（インライン）・広い（並列）。
-    let window = mountEditor(tab, width: mode == .side ? 1400 : 1200, height: 800)
-    tab.group.view.editor.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    let key = EditorDiff.Key(root: repo.root, path: file, kind: .workingTree)
-    defer {
-      tab.group.editor.closeDiff(on: .changes)
-      window.orderOut(nil)
-      window.contentView = nil
-    }
-    let diff = try tab.group.editor.openDiff(key)
-    pumpMain(
-      until: { diff.content == .ready && diff.placement == .placed }, timeout: 60,
-      "\(name): 並びが出る")
-    let document = try XCTUnwrap(diff.document)
-    XCTAssertTrue(pumpUntilCaughtUp(document))
-    let surface = document.surface
-    window.makeFirstResponder(surface.responder)
-    let text = document.text
-    var row = text.lineCount / 3 + 1
-    let changed = { (row: Int) in document.hunks.contains { $0.newLines.contains(row) } }
-    let blank = { (row: Int) in text.contentRange(ofRow: row).length == 0 }
-    while changed(row) != (target == .changed) || blank(row) { row += 1 }
-    let caret =
-      text.lineStart(row) + (target == .changed ? text.contentRange(ofRow: row).length / 2 : 4)
-    surface.selectedRange = NSRange(location: caret, length: 0)
-    surface.reveal(NSRange(location: caret, length: 0), policy: .center)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-    var cpu: [Double] = []
-    for key in Array("let value = compute(offset) ok").map(String.init) + ["\r", "x", "\r"] {
-      let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      surface.responder.keyDown(with: .key(key, []))
-      cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
-      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-    }
-    XCTAssertTrue(pumpUntilCaughtUp(document))
-    return cpu
   }
 
   private func ms(_ seconds: Double) -> String { String(format: "%.1fms", seconds * 1000) }
@@ -321,13 +308,7 @@ extension EditorDiffPerfTests {
       lines.enumerated().map { $0 % 1000 == 3 ? $1 + " // changed" : $1 }.joined(separator: "\n"))
     try repo.write("big.md", Self.changingParagraphs(paragraphs, every: 10))
     try FileManager.default.removeItem(at: repo.url("gone.swift"))
-    let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
-      cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
-    let window = mountEditor(tab, width: 1200, height: 800)
-    tab.group.view.editor.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
+    let (tab, window) = diffWindow(repo, width: 1200)
     defer {
       window.orderOut(nil)
       window.contentView = nil

@@ -19,7 +19,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
-      lineStyles: [LineStyle(background: red, sign: "+", signColor: blue)])
+      lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)])
   }
 
   /// 字の色が鍵語（`EngineTestCase.style` の keyword）か。
@@ -132,16 +132,14 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(layout.gutter.other, max(config.gutterWidth, ceil(config.numberWidth(21)) + 16))
   }
 
-  /// 折り返す構成の面で、型のある文書の行（インラインの diff の追加の行）が折り返すと、地は全部の段に出て、記号と番号（行の
+  /// 折り返す面で、型のある文書の行（インラインの diff の追加の行）が折り返すと、地は全部の段に出て、記号と番号（行の
   /// 番号・もう一方の番号）は 1 段目にだけ出る。
   func testAWrappedStyledLineShowsItsGroundOnEverySegmentAndItsGearOnTheFirst() throws {
     let words = (0..<60).map { "w\($0)" }.joined(separator: " ")
     let opened = try open("\(words)\nshort\n", name: "a.txt", size: size)
     let surface = opened.surface
-    var wrapping = inline
-    wrapping.wraps = true
     surface.setPresentation(
-      wrapping,
+      inline,
       rows: SurfaceRows(spans: [LineSpan(line: 0, style: 0, otherNumber: 7), LineSpan(line: 1)]))
     let wrap = try XCTUnwrap(surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す")
     XCTAssertGreaterThanOrEqual(wrap.segments, 2)

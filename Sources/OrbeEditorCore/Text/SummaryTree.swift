@@ -1,19 +1,3 @@
-/// 和を取れる要約（ゼロと加算）。木の節は子の要約の和を持ち、位置の探索は要約の成分で節を下る。
-public protocol TreeSummary: Sendable, Equatable {
-  static var zero: Self { get }
-  static func + (lhs: Self, rhs: Self) -> Self
-}
-
-extension TreeSummary {
-  static func += (lhs: inout Self, rhs: Self) { lhs = lhs + rhs }
-}
-
-/// 木に載せる要素。要素ごとに要約を持つ。
-public protocol TreeElement {
-  associatedtype Summary: TreeSummary
-  var summary: Summary { get }
-}
-
 /// 要約付きの B 木。葉は要素の列、節は子の列と要約の和を持つ。値として写すのは O(1) で、変更は根から葉までの経路だけを
 /// 写す——写しは変わらないので、要素が Sendable なら別のスレッドへ渡してロックなしで読める。すべての葉は同じ深さにあり、
 /// 根を除く節の子（葉の要素）の数は `minimumFanout...maximumFanout`。
@@ -23,7 +7,7 @@ public struct SummaryTree<Element: TreeElement> {
   static var maximumFanout: Int { 16 }
   static var minimumFanout: Int { 8 }
 
-  private var root: Node
+  private(set) var root: Node
 
   public init(_ elements: some Collection<Element>) {
     root = Self.build(Array(elements))
@@ -40,13 +24,13 @@ public struct SummaryTree<Element: TreeElement> {
     var node = root
     var index = index
     while node.height > 0 {
-      for child in node.children {
-        if index < child.count {
-          node = child
-          break
-        }
-        index -= child.count
+      let parts = node.parts
+      var child = 0
+      while index >= parts[child].count {
+        index -= parts[child].count
+        child += 1
       }
+      node = node.children[child]
     }
     return node.elements[index]
   }
@@ -55,28 +39,43 @@ public struct SummaryTree<Element: TreeElement> {
   /// 要約の和。`position` が全体の和以上なら（`count`、全体の和）。`metric` は要約の単調な成分であること。
   public func locate(_ position: Int, by metric: (Summary) -> Int) -> (index: Int, before: Summary)
   {
-    guard position < metric(root.summary) else { return (root.count, root.summary) }
+    let found = locateElement(position, by: metric)
+    return (found.index, found.before)
+  }
+
+  /// `locate` と同じ探索で見つけた要素——番号と、その前の要素の要約の和と、要素の要約（`position` が全体の和以上なら
+  /// ゼロの要約）。
+  public struct Located {
+    public let index: Int
+    public let before: Summary
+    public let summary: Summary
+  }
+
+  /// `locate` と同じ探索で、見つけた要素の要約も返す。
+  public func locateElement(_ position: Int, by metric: (Summary) -> Int) -> Located {
+    guard position < metric(root.summary) else {
+      return Located(index: root.count, before: root.summary, summary: .zero)
+    }
     var node = root
     var index = 0
     var before = Summary.zero
-    while node.height > 0 {
-      for child in node.children {
-        let through = before + child.summary
-        if metric(through) > position {
-          node = child
-          break
-        }
+    while true {
+      let parts = node.parts
+      // 節の最後の子には、比べずに入る（節の和は `position` を超えるので、答えはその子の中に在る）。
+      let last = node.height > 0 ? parts.count - 1 : parts.count
+      var child = 0
+      while child < last {
+        let through = before + parts[child].summary
+        if metric(through) > position { break }
         before = through
-        index += child.count
+        index += parts[child].count
+        child += 1
       }
+      guard node.height > 0 else {
+        return Located(index: index, before: before, summary: parts[child].summary)
+      }
+      node = node.children[child]
     }
-    for element in node.elements {
-      let through = before + element.summary
-      if metric(through) > position { break }
-      before = through
-      index += 1
-    }
-    return (index, before)
   }
 
   /// `index` 番目より前の要素の要約の和。
@@ -85,23 +84,17 @@ public struct SummaryTree<Element: TreeElement> {
     var node = root
     var index = index
     var before = Summary.zero
-    while node.height > 0 {
-      for child in node.children {
-        if index < child.count {
-          node = child
-          break
-        }
-        before += child.summary
-        index -= child.count
+    while true {
+      let parts = node.parts
+      var child = 0
+      while index >= parts[child].count {
+        before += parts[child].summary
+        index -= parts[child].count
+        child += 1
       }
+      guard node.height > 0 else { return before }
+      node = node.children[child]
     }
-    for element in node.elements[..<index] { before += element.summary }
-    return before
-  }
-
-  /// `index` 番目から前向きに要素を読む（1 要素あたり償却 O(1)）。
-  public func elements(from index: Int) -> Elements {
-    Elements(root: root, from: index)
   }
 
   /// 要素の区間を置き換える。区間が 1 つの葉の中に収まり、置き換えた葉の要素の数が範囲に収まるときは、その葉までの経路を
@@ -122,31 +115,47 @@ public struct SummaryTree<Element: TreeElement> {
 
   // MARK: - 節
 
+  /// 節の子（葉なら要素）1 つの、要素の数と要約。
+  struct Part {
+    let count: Int
+    let summary: Summary
+  }
+
   /// 木の節。不変条件: 共有されている節（参照が 2 つ以上）は変更しない——変更は `isKnownUniquelyReferenced` で一意と
   /// 確かめた節か、作ったばかりの節にだけ行う。これで、値として写した木（別のスレッドへ渡した写しを含む）から見える節は
   /// 決して変わらず、ロックなしで読める。コンパイラはこの規律を見られないので `@unchecked Sendable` とする。
-  fileprivate final class Node: @unchecked Sendable {
+  ///
+  /// 子ごとの数と要約を、子とは別に 1 つの列（`parts`）に持つ——探索は、降りる子の節以外には触れず、この列を
+  /// 読む（子の節を読むたびに、参照カウントが掛かる）。
+  ///
+  /// 変わるプロパティは、読み書きのたびに行う動的な排他性の検査を外す（`@exclusivity(unchecked)`）。上の不変条件により、
+  /// 変える節を持っているのはそれを変えている呼び手だけなので、同じ節への読み書きは重ならない。この不変条件は `splice` が
+  /// 確かめる（debug）。
+  final class Node: @unchecked Sendable {
     /// 葉は 0。
     let height: Int
-    private(set) var count: Int
-    private(set) var summary: Summary
-    var children: [Node]
-    var elements: [Element]
+    @exclusivity(unchecked) private(set) var count: Int
+    @exclusivity(unchecked) private(set) var summary: Summary
+    @exclusivity(unchecked) var children: [Node]
+    @exclusivity(unchecked) var elements: [Element]
+    @exclusivity(unchecked) private(set) var parts: [Part]
 
     init(elements: [Element]) {
       height = 0
       self.elements = elements
       children = []
+      parts = elements.map { Part(count: 1, summary: $0.summary) }
       count = elements.count
-      summary = elements.reduce(.zero) { $0 + $1.summary }
+      summary = parts.reduce(.zero) { $0 + $1.summary }
     }
 
     init(children: [Node]) {
       height = children[0].height + 1
       self.children = children
       elements = []
-      count = children.reduce(0) { $0 + $1.count }
-      summary = children.reduce(.zero) { $0 + $1.summary }
+      parts = children.map { Part(count: $0.count, summary: $0.summary) }
+      count = parts.reduce(0) { $0 + $1.count }
+      summary = parts.reduce(.zero) { $0 + $1.summary }
     }
 
     private init(copying node: Node) {
@@ -155,6 +164,7 @@ public struct SummaryTree<Element: TreeElement> {
       summary = node.summary
       children = node.children
       elements = node.elements
+      parts = node.parts
     }
 
     func copy() -> Node { Node(copying: self) }
@@ -165,15 +175,14 @@ public struct SummaryTree<Element: TreeElement> {
     /// 根でない位置に置いてよい大きさか。
     var isValidChild: Bool { fanout >= SummaryTree.minimumFanout }
 
-    /// 子（要素）を変えた後に、数と要約を出し直す。
+    /// 子（要素）を変えた後に、子ごとの数と要約、節自身の数と要約を出し直す。
     func recompute() {
-      if height == 0 {
-        count = elements.count
-        summary = elements.reduce(.zero) { $0 + $1.summary }
-      } else {
-        count = children.reduce(0) { $0 + $1.count }
-        summary = children.reduce(.zero) { $0 + $1.summary }
-      }
+      parts =
+        height == 0
+        ? elements.map { Part(count: 1, summary: $0.summary) }
+        : children.map { Part(count: $0.count, summary: $0.summary) }
+      count = parts.reduce(0) { $0 + $1.count }
+      summary = parts.reduce(.zero) { $0 + $1.summary }
     }
   }
 
@@ -193,6 +202,7 @@ public struct SummaryTree<Element: TreeElement> {
 
   private static func splice(_ node: inout Node, _ range: Range<Int>, _ new: [Element]) {
     if !isKnownUniquelyReferenced(&node) { node = node.copy() }
+    assert(isKnownUniquelyReferenced(&node), "変える節は参照が一意")
     if node.height == 0 {
       node.elements.replaceSubrange(range, with: new)
     } else {
@@ -307,91 +317,6 @@ public struct SummaryTree<Element: TreeElement> {
     var node = node
     while node.height > 0 && node.children.count == 1 { node = node.children[0] }
     return node
-  }
-
-  // MARK: - 前向きの読み
-
-  /// 葉までの経路を積んで、要素を前向きに返す。今の葉の要素は手元に持ち、葉を移るときだけ経路を辿る。
-  public struct Elements: Sequence, IteratorProtocol {
-    /// 葉より上の経路（節と、次に降りる子の番号）。
-    private var stack: [(node: Node, next: Int)] = []
-    private var leaf: [Element] = []
-    private var position = 0
-
-    fileprivate init(root: Node, from index: Int) {
-      guard index < root.count else { return }
-      stack.reserveCapacity(root.height)
-      var node = root
-      var index = index
-      while node.height > 0 {
-        for (position, child) in node.children.enumerated() {
-          if index < child.count {
-            stack.append((node, position + 1))
-            node = child
-            break
-          }
-          index -= child.count
-        }
-      }
-      leaf = node.elements
-      position = index
-    }
-
-    public mutating func next() -> Element? {
-      while position >= leaf.count {
-        guard let top = stack.last else { return nil }
-        if top.next < top.node.children.count {
-          stack[stack.count - 1].next += 1
-          var node = top.node.children[top.next]
-          while node.height > 0 {
-            stack.append((node, 1))
-            node = node.children[0]
-          }
-          leaf = node.elements
-          position = 0
-        } else {
-          stack.removeLast()
-        }
-      }
-      position += 1
-      return leaf[position - 1]
-    }
-  }
-}
-
-extension SummaryTree {
-  /// 要約で枝を刈りながら、要素を前から訪れる。`enter(before, summary)` が false の部分木（と要素）は読まない——`before`
-  /// はその部分木より前の要素の要約の和。`visit(index, before, element)` が false を返したら止める。
-  public func visit(
-    entering enter: (Summary, Summary) -> Bool, _ visit: (Int, Summary, Element) -> Bool
-  ) {
-    var index = 0
-    var before = Summary.zero
-    _ = Self.visit(root, &index, &before, enter, visit)
-  }
-
-  /// 続けるなら true。
-  private static func visit(
-    _ node: Node, _ index: inout Int, _ before: inout Summary,
-    _ enter: (Summary, Summary) -> Bool, _ visit: (Int, Summary, Element) -> Bool
-  ) -> Bool {
-    if node.height == 0 {
-      for element in node.elements {
-        if enter(before, element.summary), !visit(index, before, element) { return false }
-        before += element.summary
-        index += 1
-      }
-      return true
-    }
-    for child in node.children {
-      if enter(before, child.summary) {
-        if !Self.visit(child, &index, &before, enter, visit) { return false }
-      } else {
-        before += child.summary
-        index += child.count
-      }
-    }
-    return true
   }
 }
 
