@@ -9,7 +9,8 @@ import XCTest
 /// 描画で見る。
 ///
 /// 壊れると何が起きるか。狭い面で左の列の表示幅が切り詰まらないと本体が潰れる。中身が固定幅を持つと境の線が
-/// 古い位置に残る。切り詰め中に境を掴むと記憶の幅が黙って書き換わり永続する。
+/// 古い位置に残る。切り詰め中に境を掴むと記憶の幅が黙って書き換わり永続する。本体の中身が本体より広いと、左の列の上に
+/// はみ出して描く。
 @MainActor
 final class EditorPaneViewSidebarTests: OrbeTestCase {
   /// 上のバーの高さと、左の列の既定の幅に右の hairline を足した幅。
@@ -246,8 +247,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   }
 
   /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
-  /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まり、左の列と本体の host は中身を自分の枠の中だけに
-  /// 描く——中身の最小の幅が枠より広くても、隣の区画の上に描かない。
+  /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まる。
   func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
     let tab = TerminalTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -264,9 +264,40 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
         XCTAssertLessThanOrEqual(host.frame.maxX, pane.bounds.maxX, "幅 \(width): 本体の host は面の右端の内側")
       }
     }
-    for host in [pane.sideHost, pane.faceHost, pane.overviewHost, pane.headerHost] as [NSView] {
-      XCTAssertTrue(host.clipsToBounds, "\(type(of: host)) は中身を枠の中だけに描く")
+  }
+
+  /// 本体の中身の最小の幅が本体より広くても、左の列の上に描かない——Changes で差分を開いた面を、差分の見出しの帯が本体に
+  /// 収まらない幅で描いても、見出しの高さの左の列の区画は、見出しを隠して描いた絵と同じ。
+  func testContentWiderThanTheBodyNeverDrawsOverTheSidebar() throws {
+    let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+    let scene = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    defer { scene.cleanup() }
+    scene.warmUp()
+    pumpMain(until: { scene.isReady }, "前提: 行・グラフ・HEAD の push 済みが揃う")
+    let path = "src/agent/StateHooks.swift"
+    scene.panel.click(ScmRowID(section: .changes, path: path))
+    pumpMain(until: { scene.pane.showsDiff(of: path) }, "前提: 変更の diff が出る")
+    let pane = scene.pane
+    pane.window?.setContentSize(NSSize(width: 360, height: 640))
+    pane.layoutSubtreeIfNeeded()
+    let header = pane.headerHost
+    let band = header.frame
+    let side = pane.sideHost.frame
+    let differs = { () throws -> NSPoint? in
+      header.isHidden = true
+      let without = try PaneProbe(pane)
+      header.isHidden = false
+      let with = try PaneProbe(pane)
+      for y in stride(from: band.minY, to: band.maxY, by: 1) {
+        for x in stride(from: side.minX, to: side.maxX, by: 1)
+        where !PaneProbe.same(try with.rgb(x, y: y), try without.rgb(x, y: y)) {
+          return NSPoint(x: x, y: y)
+        }
+      }
+      return nil
     }
+    _ = try probe(pane) { _ in try differs() == nil }
+    XCTAssertNil(try differs(), "見出しを左の列の区画に描く")
   }
 
   /// SwiftUI の中身（エクスプローラーの地と右の hairline）が pane の決めた表示幅を埋めているかを描画で見る。
