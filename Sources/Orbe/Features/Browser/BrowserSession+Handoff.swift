@@ -71,6 +71,7 @@ extension BrowserSession {
         externalHosts: store.externalHandoffHosts,
         bypassedHosts: bypassed)
     else { return false }
+    transientEmptyTabIds.remove(tab.id)
     handoffStates[tab.id] = BrowserHandoffState(
       url: targetURL,
       host: host,

@@ -168,27 +168,28 @@ extension BrowserDownloadTests {
       var dlDone = false
       session.downloadManager.onDownloadCompleted = { _ in dlDone = true }
       session.load(server.url(for: "/dl"))
-      let runtime = try XCTUnwrap(session.activeRuntime)
+      let initialRuntime = try XCTUnwrap(session.activeRuntime)
       pumpMain(
-        until: { dlDone && !runtime.isProvisionalNavigation && !runtime.hasNavigated }, timeout: 8,
-        "空タブ初回ダウンロード後に未遷移へ完全リセットされる")
+        until: { dlDone && session.activeRuntime == nil && initialRuntime.isInvalidated },
+        timeout: 8, "空タブ初回ダウンロード後にランタイムが 2 段階解放され未遷移へ戻る")
       nextTurn()
-      XCTAssertFalse(runtime.hasNavigated)
-      XCTAssertEqual(runtime.rawURL, "")
-      XCTAssertNil(runtime.displayURL)
-      XCTAssertNil(runtime.lastRequestedURL)
-      XCTAssertFalse(runtime.canReloadOrStop)
+      XCTAssertNil(session.activeRuntime)
+      XCTAssertTrue(initialRuntime.isInvalidated)
       XCTAssertNil(store.tab(id: tabId)?.url, "Store のタブ URL も nil へ戻る")
       XCTAssertEqual(store.tab(id: tabId)?.title, "")
 
       // 対の確かめ: コミット済みページからダウンロードしても元ページ状態はリセットされない。
       let homeURL = server.url(for: "/home")
-      loadPageAndWait(runtime, url: homeURL)
+      session.load(homeURL)
+      let homeRuntime = try XCTUnwrap(session.activeRuntime)
+      pumpMain(
+        until: { homeRuntime.committedURL == homeURL && !homeRuntime.isLoading }, timeout: 6,
+        "通常ページへの遷移完了")
       dlDone = false
       session.load(server.url(for: "/dl"))
-      pumpMain(until: { dlDone && !runtime.isLoading }, timeout: 8, "既存ページ上のダウンロード完了")
-      XCTAssertTrue(runtime.hasNavigated)
-      XCTAssertEqual(runtime.committedURL, homeURL)
+      pumpMain(until: { dlDone && !homeRuntime.isLoading }, timeout: 8, "既存ページ上のダウンロード完了")
+      XCTAssertTrue(homeRuntime.hasNavigated)
+      XCTAssertEqual(homeRuntime.committedURL, homeURL)
       XCTAssertEqual(store.tab(id: tabId)?.url, homeURL)
     }
 

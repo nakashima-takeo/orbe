@@ -21,6 +21,7 @@ final class BrowserSession {
   var storeRemovalRetryDelays: [TimeInterval] = defaultStoreRemovalRetryDelays
 
   var runtimes: [UUID: BrowserTabRuntime] = [:]
+  var transientEmptyTabIds: Set<UUID> = []
   let handoffStateStore = BrowserHandoffStateStore()
   var bypassedHandoffHostsByTab: [UUID: Set<String>] = [:]
   private(set) var isStarted = false
@@ -241,15 +242,21 @@ final class BrowserSession {
     onActiveDisplayChange?(target)
   }
 
-  func ensureRuntime(for tab: BrowserTab) -> BrowserTabRuntime? {
+  func ensureRuntime(
+    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+  ) -> BrowserTabRuntime? {
     if let existing = runtimes[tab.id] { return existing }
-    return materializeRuntime(for: tab)
+    return materializeRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
-  func materializeRuntime(for tab: BrowserTab) -> BrowserTabRuntime? {
+  func materializeRuntime(
+    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+  ) -> BrowserTabRuntime? {
     guard let profileId = store.profileId(forTab: tab.id) else { return nil }
     let runtime = BrowserTabRuntime(
       tabId: tab.id, profileId: profileId, dataStore: dataStores.store(for: profileId))
+    runtime.startedFromEmptyTab =
+      (transientEmptyTabIds.remove(tab.id) != nil) || startedFromEmptyTab
     runtime.onStateChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
         self.store.activeTab?.id == runtime.tabId
@@ -277,6 +284,7 @@ final class BrowserSession {
   /// 指定タブのランタイムを辞書から切り離して `body`（表示同期等）を実行し、
   /// 完了後に必ず `invalidate()` する（2 段階解放の順序と実行を構造上保証する）。
   func withDetachedRuntimes(_ tabIds: [UUID], _ body: () -> Void) {
+    transientEmptyTabIds.subtract(tabIds)
     clearHandoffAndBypass(for: tabIds)
     let detached = tabIds.compactMap { runtimes.removeValue(forKey: $0) }
     defer {

@@ -13,7 +13,6 @@ extension BrowserTabRuntime {
     let requestedURL: URL?
     let isLocalHTML: Bool
     var isSuperseded = false
-    var didConvertToDownload = false
     var latestURL: URL?
     weak var initialBackForwardItem: WKBackForwardListItem?
     var initialBackForwardURL: URL?
@@ -159,9 +158,37 @@ extension BrowserTabRuntime {
     guard var pending = pendingNavigation else { return }
     pending.didConvertToDownload = true
     pendingNavigation = pending
-    if let navigation = pending.navigation {
-      navigationMetadata.update(for: navigation) { $0.didConvertToDownload = true }
+  }
+
+  /// 未到達タブの遷移がダウンロードへ切り替わった際の復帰処理。
+  /// セッション側が空 `TODAY` タブ復帰を受理し 2 段階解放した場合は即終了し、
+  /// 許可外では保存済み URL を維持したまま読み込み状態のみ解除する。
+  func handleUncommittedDownloadFailure(in webView: WKWebView) {
+    if let handler = onEmptyTabDownloadConverted {
+      if handler() { return }
+    } else if startedFromEmptyTab {
+      hasNavigated = false
+      lastRequestedURL = nil
+      rawURL = ""
+      displayURL = nil
+      title = ""
+      canGoBack = false
+      canGoForward = false
+      isLoading = false
+      estimatedProgress = 0
+      notifyStateChange()
+      return
     }
+    let preservedURL = storedTabURL?() ?? lastRequestedURL
+    lastRequestedURL = preservedURL
+    if let preservedURL {
+      applyURLState(preservedURL, isSecure: false)
+    }
+    canGoBack = webView.canGoBack
+    canGoForward = webView.canGoForward
+    isLoading = false
+    estimatedProgress = 0
+    notifyStateChange()
   }
 
   static func urlsMatchNormalized(_ lhs: URL?, _ rhs: URL?) -> Bool {

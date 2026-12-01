@@ -99,6 +99,14 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       download.cancel(nil)
       return
     }
+    let originatingFrame = download.originatingFrame
+    let isAllowedOrigin =
+      originatingFrame.isMainFrame
+      || isSameOriginAsMainFrame(originatingFrame.securityOrigin)
+    guard isAllowedOrigin else {
+      download.cancel(nil)
+      return
+    }
     if navigationResponse.isForMainFrame {
       markPendingNavigationConvertedToDownload()
     }
@@ -223,6 +231,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
   ) {
     let previousCommittedURL = committedPage?.url
     if let url = committedTargetURL, url.scheme?.lowercased() != "about" {
+      startedFromEmptyTab = false
       committedPage = CommittedPage(url: url, isLocalHTML: wasLocalHTML)
       if isCurrentPending {
         lastRequestedURL = wasLocalHTML ? nil : url
@@ -266,25 +275,17 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     withError error: Error
   ) {
     guard !isInvalidated else { return }
-    let meta = navigation.flatMap { navigationMetadata.removeValue(for: $0) }
+    if let navigation {
+      navigationMetadata.removeValue(for: navigation)
+    }
     guard let pending = pendingNavigation, pending.matches(navigation) else {
       syncWebViewStatus()
       notifyStateChange()
       return
     }
     pendingNavigation = nil
-    let convertedToDownload = pending.didConvertToDownload || meta?.didConvertToDownload == true
-    if committedPage == nil, convertedToDownload {
-      hasNavigated = false
-      lastRequestedURL = nil
-      rawURL = ""
-      displayURL = nil
-      title = ""
-      isLoading = false
-      estimatedProgress = 0
-      onEmptyTabDownloadConverted?()
-      syncWebViewStatus()
-      notifyStateChange()
+    if committedPage == nil, pending.didConvertToDownload {
+      handleUncommittedDownloadFailure(in: webView)
       return
     }
     restoreLastRequestedURLToCommitted()

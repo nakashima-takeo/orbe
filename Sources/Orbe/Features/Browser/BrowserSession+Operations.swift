@@ -211,14 +211,16 @@ extension BrowserSession {
 
   private func prepareActiveRuntimeForNavigation(initialURL: URL?) -> BrowserTabRuntime? {
     var tab: BrowserTab
+    var startedFromEmptyTab = false
     if let existing = store.activeTab {
       tab = existing
-      if existing.url == nil, let initialURL,
-        let updated = store.updateTabNavigation(
+      if existing.url == nil, let initialURL {
+        startedFromEmptyTab = existing.section == .today && runtimes[existing.id] == nil
+        if let updated = store.updateTabNavigation(
           existing.id, url: initialURL, title: nil, now: now()
-        ).value
-      {
-        tab = updated
+        ).value {
+          tab = updated
+        }
       }
     } else {
       guard let space = store.activeSpace,
@@ -227,9 +229,10 @@ extension BrowserSession {
         ).value
       else { return nil }
       tab = created
+      startedFromEmptyTab = initialURL != nil
       if isBrowserOpen { visibleTabId = created.id }
     }
-    return ensureRuntime(for: tab)
+    return ensureRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
   /// 端末リンク由来の URL を開くため、現在スペースの空 `TODAY` タブ再利用または新規 `TODAY` タブ作成を行う。
@@ -239,16 +242,23 @@ extension BrowserSession {
     guard BrowserURLInput.isValidHTTPNavigationURL(url), let space = store.activeSpace else {
       return nil
     }
+    let prepared: BrowserTab?
     if let active = store.activeTab(in: space.id),
       active.section == .today,
       active.url == nil,
       runtimes[active.id] == nil
     {
-      return store.updateTabNavigation(active.id, url: url, title: nil, now: now()).value
+      prepared = store.updateTabNavigation(active.id, url: url, title: nil, now: now()).value
+    } else {
+      prepared =
+        store.openTab(
+          in: space.id, section: .today, url: url, activate: true, now: now()
+        ).value
     }
-    return store.openTab(
-      in: space.id, section: .today, url: url, activate: true, now: now()
-    ).value
+    if let prepared {
+      transientEmptyTabIds.insert(prepared.id)
+    }
+    return prepared
   }
 
   /// ブラウザ開放中に端末リンク由来の URL をタブ準備して読み込む。

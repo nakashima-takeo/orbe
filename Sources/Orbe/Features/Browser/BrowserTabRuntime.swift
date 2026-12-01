@@ -13,6 +13,7 @@ final class BrowserTabRuntime: NSObject {
 
   private(set) var isInvalidated = false
   var hasNavigated = false
+  var startedFromEmptyTab = false
   var committedPage: CommittedPage?
   var committedURL: URL? { committedPage?.url }
   var lastRequestedURL: URL?
@@ -36,7 +37,8 @@ final class BrowserTabRuntime: NSObject {
   var onConsoleChange: (() -> Void)?
   var onDialogChange: (() -> Void)?
   var onDownloadRequested: ((WKDownload, String?) -> Void)?
-  var onEmptyTabDownloadConverted: (() -> Void)?
+  var onEmptyTabDownloadConverted: (() -> Bool)?
+  var storedTabURL: (() -> URL?)?
   var canStartDownload: (() -> Bool)?
   var canPresentJSDialog: (() -> Bool)?
   /// メインフレーム遷移および同一オリジン検証済み `createWebViewWith` を外部転送または裏遷移遮断で抑止するか。
@@ -140,6 +142,7 @@ final class BrowserTabRuntime: NSObject {
     onDialogChange = nil
     onDownloadRequested = nil
     onEmptyTabDownloadConverted = nil
+    storedTabURL = nil
     canStartDownload = nil
     canPresentJSDialog = nil
     shouldInterceptMainFrameNavigation = nil

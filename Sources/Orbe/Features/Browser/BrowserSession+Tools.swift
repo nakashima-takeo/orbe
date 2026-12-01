@@ -52,13 +52,26 @@ extension BrowserSession {
       self.downloadManager.attach(
         download, profileId: runtime.profileId, suggestedName: suggestedName)
     }
+    runtime.storedTabURL = { [weak self, weak runtime] in
+      guard let self, let runtime else { return nil }
+      return self.store.tab(id: runtime.tabId)?.url
+    }
     runtime.onEmptyTabDownloadConverted = { [weak self, weak runtime] in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
+      guard let self, let runtime,
+        self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil,
+        runtime.startedFromEmptyTab,
+        self.store.tab(id: runtime.tabId)?.section == .today
+      else { return false }
       _ = self.store.clearTabNavigation(runtime.tabId, now: self.now())
       self.cleaner.recount()
-      if self.store.activeTab?.id == runtime.tabId {
-        self.onActiveDisplayChange?(runtime)
+      let isActive = self.store.activeTab?.id == runtime.tabId
+      self.withDetachedRuntimes([runtime.tabId]) {
+        if isActive {
+          self.syncActiveDisplay()
+        }
       }
+      return true
     }
   }
 
