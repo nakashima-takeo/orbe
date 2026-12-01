@@ -1,13 +1,18 @@
 import Foundation
 
-/// PR のパネルの列の選択・キー・押下（ソース管理の変更の列と同じ型。→ `PrListSource`）。コミットの行と欠けの行は
-/// 選べず押せない。
+/// PR のパネルの変更ファイルの列の選択・キー・押下（ソース管理の変更の列と同じ型。→ `PrListSource`）。
 extension PrPanel {
-  /// 選んだファイル行の PR の diff を開く（見出し・フォルダ・選択なしは開かない）。
+  /// 選んだ行を本体に出す——ファイル行ならその PR の diff を開き、「概要」の行なら概要を出す（フォルダ・選択なしは何も
+  /// しない）。
   func openSelection(_ opening: ScmPanel.Opening) {
     navigation.drop()
-    guard case .file(let path)? = selection, let key = diffKey(of: path) else { return }
-    onOpenDiff(key, opening)
+    switch selection {
+    case .overview?: onShowOverview()
+    case .file(let path)?:
+      guard let key = diffKey(of: path) else { return }
+      onOpenDiff(key, opening)
+    default: break
+    }
   }
 
   /// 変更ファイル `path` の、今の PR の diff（PR が無ければ nil）。
@@ -15,67 +20,54 @@ extension PrPanel {
     state.map { EditorDiff.Key(root: root, path: path, kind: .pullRequest($0)) }
   }
 
-  /// 本体に自動で開く変更ファイル——選んでいるファイル行、無ければ先頭のファイル行のパス（ファイル行が無ければ nil）。
-  var fileToOpen: String? {
-    if case .file(let path)? = selection, layout.index[.file(path)] != nil { return path }
-    for row in layout.items.indices {
-      if case .file(let path) = layout.id(at: row) { return path }
-    }
-    return nil
-  }
-
-  /// ↑↓: 選べる行を順に渡る。未選択なら先頭の選べる行。ファイル行へ動けば diff を開く（間引く）。
+  /// ↑↓: 行を順に渡る。未選択なら先頭の行。ファイル行か「概要」の行へ動けば本体に出す（間引く）。
   func moveSelection(by delta: Int, isRepeat: Bool, in layout: PrLayout) {
-    let selectable = layout.items.indices.filter { layout.id(at: $0).isSelectable }
-    guard !selectable.isEmpty else { return }
+    guard !layout.items.isEmpty else { return }
     let before = selection
-    if let selection, let current = layout.index[selection],
-      let position = selectable.firstIndex(of: current)
-    {
-      let next = position + delta
-      if selectable.indices.contains(next) { select(layout.id(at: selectable[next])) }
+    if let selection, let current = layout.index[selection] {
+      let next = current + delta
+      if layout.items.indices.contains(next) { select(layout.id(at: next)) }
     } else {
-      select(layout.id(at: selectable[0]))
+      select(layout.id(at: 0))
     }
-    if selection != before, case .file? = selection { navigation.didNavigate(isRepeat: isRepeat) }
+    guard selection != before else { return }
+    switch selection {
+    case .file?, .overview?: navigation.didNavigate(isRepeat: isRepeat)
+    default: break
+    }
   }
 
-  /// ←: 開いた見出し・フォルダなら畳み、そうでなければ親（フォルダか区分の見出し）へ動く。
+  /// ←: 開いたフォルダなら畳み、そうでなければ親のフォルダへ動く（いちばん上の段・「概要」の行では何もしない）。
   func moveLeft(in layout: PrLayout) {
-    switch selection {
-    case .section(let section)? where isOpen(section): toggle(section)
-    case .folder(let path)? where !closedFolders.contains(path): toggleFolder(path)
-    case .folder(let path)?, .file(let path)?: select(parent(of: path, in: layout))
-    default: break
+    guard let selection, let row = layout.index[selection] else { return }
+    switch layout.items[row] {
+    case .folder(_, _, _, let isOpen, _) where isOpen: toggleFolder(at: row, in: layout)
+    case .folder, .file:
+      if let parent = layout.parent(of: row) { select(layout.id(at: parent)) }
+    case .overview: break
     }
   }
 
-  /// →: 畳んだ見出し・フォルダなら開き、開いていれば最初の子の行へ動く（ファイル行なら diff を開く）。
+  /// →: 畳んだフォルダなら開き、開いていれば最初の子の行へ動く（ファイル行なら diff を開く）。
   func moveRight(isRepeat: Bool, in layout: PrLayout) {
-    switch selection {
-    case .section(let section)? where !isOpen(section): toggle(section)
-    case .folder(let path)? where closedFolders.contains(path): toggleFolder(path)
-    case .section?, .folder?:
-      guard let current = selection.flatMap({ layout.index[$0] }),
-        let child = layout.items.indices.first(where: {
-          $0 > current && layout.id(at: $0).isSelectable
-        })
-      else { return }
-      let id = layout.id(at: child)
-      guard isChild(id, of: selection, in: layout) else { return }
-      select(id)
-      if case .file = id { navigation.didNavigate(isRepeat: isRepeat) }
-    default: break
-    }
+    guard let selection, let row = layout.index[selection],
+      case .folder(_, _, let depth, let isOpen, _) = layout.items[row]
+    else { return }
+    guard isOpen else { return toggleFolder(at: row, in: layout) }
+    let child = row + 1
+    guard layout.items.indices.contains(child), layout.depth(at: child) > depth else { return }
+    let id = layout.id(at: child)
+    select(id)
+    if case .file = id { navigation.didNavigate(isRepeat: isRepeat) }
   }
 
-  /// Enter: ファイル行は普通に開いて本文へ、見出し・フォルダは開閉。
-  func activateSelection() {
-    switch selection {
-    case .section(let section)?: toggle(section)
-    case .folder(let path)?: toggleFolder(path)
-    case .file?: openSelection(.commit)
-    default: break
+  /// Enter: ファイル行は開いて本文へ、フォルダは開閉、「概要」は概要を出す。
+  func activateSelection(in layout: PrLayout) {
+    guard let selection, let row = layout.index[selection] else { return }
+    switch layout.items[row] {
+    case .folder: toggleFolder(at: row, in: layout)
+    case .file: openSelection(.commit)
+    case .overview: openSelection(.browse)
     }
   }
 
@@ -83,60 +75,43 @@ extension PrPanel {
 
   func click(_ row: Int, in layout: PrLayout) {
     guard row < layout.items.count else { return }
+    select(layout.id(at: row))
     switch layout.items[row] {
-    case .section(let section, _, _):
-      select(.section(section))
-      toggle(section)
-    case .folder(let path, _, _, _):
-      select(.folder(path))
-      toggleFolder(path)
-    case .file(let path, _, _):
-      select(.file(path))
-      openSelection(.browse)
-    case .commit, .olderCommits: break
+    case .folder: toggleFolder(at: row, in: layout)
+    case .file, .overview: openSelection(.browse)
     }
   }
 
   func doubleClick(_ row: Int, in layout: PrLayout) {
-    guard row < layout.items.count, case .file(let path, _, _) = layout.items[row] else { return }
-    select(.file(path))
+    guard row < layout.items.count, case .file = layout.items[row] else { return }
+    select(layout.id(at: row))
     openSelection(.commit)
   }
 
-  /// 行の中の部品を押した。チェックは確認済みの切り替え（フォルダは配下をまとめて）、変更ファイルの見出しの印はツリーと
-  /// リストの切り替え。行のクリックにはならない。
-  func press(_ row: Int, _ control: PrControl, in layout: PrLayout) {
-    guard row < layout.items.count else { return }
+  /// 行の中の部品を押した。チェックは確認済みの切り替え（フォルダは配下をまとめて）。行のクリックにはならない。押した行と
+  /// 後継の行（その行と配下の後の、最初の変更ファイルの行。無ければ前の行）を錨として返す——絞り込みで押した行が消えても、
+  /// 同じ位置で続けて押すと次の行が次々に処理され、後継が尽きた後にポインタの下へ来た行は働かない。
+  @discardableResult
+  func press(_ row: Int, _ control: PrControl, in layout: PrLayout) -> RowListAnchor<PrRowID>? {
+    guard row < layout.items.count else { return nil }
     switch (layout.items[row], control) {
     case (.file(let path, _, _), .viewed): toggleViewed(path)
-    case (.folder(_, _, _, let files), .viewed): toggleViewed(folder: files)
-    case (.section(.files, _, _), .tree):
-      onViewAsTree(true)
-      rebuild()
-    case (.section(.files, _, _), .list):
-      onViewAsTree(false)
-      rebuild()
-    default: break
+    case (.folder(_, _, _, _, let files), .viewed): toggleViewed(folder: files)
+    default: return nil
     }
+    return RowListAnchor(pressed: layout.id(at: row), successor: successor(of: row, in: layout))
   }
 
-  // MARK: - 木の上の位置
-
-  /// パス `path` の親の行（ツリーならフォルダ、無ければ変更ファイルの見出し）。
-  private func parent(of path: String, in layout: PrLayout) -> PrRowID {
-    let directory = (path as NSString).deletingLastPathComponent
-    if !directory.isEmpty, layout.index[.folder(directory)] != nil { return .folder(directory) }
-    return .section(.files)
-  }
-
-  /// `id` が `parent`（見出しかフォルダ）の直下の行か。
-  private func isChild(_ id: PrRowID, of parent: PrRowID?, in layout: PrLayout) -> Bool {
-    switch (parent, id) {
-    case (.section(.files)?, .folder), (.section(.files)?, .file): true
-    case (.folder(let folder)?, .folder(let path)), (.folder(let folder)?, .file(let path)):
-      path.hasPrefix(folder + "/")
-    default: false
+  /// 行 `row` と配下を除いた後継の行（後ろの最初の変更ファイルの行、無ければ前の変更ファイルの行。無ければ nil）。
+  private func successor(of row: Int, in layout: PrLayout) -> PrRowID? {
+    let depth = layout.depth(at: row)
+    var next = row + 1
+    if case .folder = layout.items[row] {
+      while next < layout.items.count, layout.depth(at: next) > depth { next += 1 }
     }
+    if next < layout.items.count { return layout.id(at: next) }
+    let previous = row - 1
+    return layout.filesRows.contains(previous) ? layout.id(at: previous) : nil
   }
 }
 
@@ -144,6 +119,4 @@ extension PrPanel {
 enum PrControl: Int {
   /// 確認済みのチェック（ファイル・フォルダ）。
   case viewed
-  /// 変更ファイルの見出しの「ツリー表示」「リスト表示」。
-  case tree, list
 }

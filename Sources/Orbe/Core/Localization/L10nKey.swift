@@ -631,8 +631,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmNoChangesLead
   case editorPrNone
   case editorPrNoneLead
-  case editorPrNoFiles
-  case editorPrNoFilesLead
   case editorPrUnavailableTitle
 
   // MARK: - Editor 面（diff）
@@ -649,7 +647,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffPullRequestUnrelated
 
   // MARK: - Editor 面（PR）
-  case editorPrTitle
   case editorPrRefresh
   case editorPrOpenOnGitHub
   case editorPrBarChip
@@ -657,14 +654,20 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrUnpushed
   case editorPrUnfetched
   case editorPrHeadDiffers
-  case editorPrDescription
   case editorPrCommits
   case editorPrFiles
   case editorPrViewedCount
   case editorPrMarkViewed
   case editorPrUnmarkViewed
-  case editorPrTreeView
   case editorPrListView
+  case editorPrUnviewedOnly
+  case editorPrCommentedOnly
+  case editorPrOverview
+  case editorPrOpenState
+  case editorPrDraftState
+  case editorPrCommitTotal
+  case editorPrShowDescription
+  case editorPrHideDescription
   case editorPrOlderCommitsHidden
   case editorPrCreate
   case editorPrPublishFirst

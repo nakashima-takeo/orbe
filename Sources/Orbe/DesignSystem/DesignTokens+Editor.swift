@@ -12,9 +12,7 @@ extension Theme.Color {
   static let editorText = editorDyn(light: 0x4d4368, dark: 0xcdc7e2)
   /// 三次の文字。`textTertiary` は `textMuted` の別名なので別値を持つ。
   static let editorTertiary = editorDyn(light: 0xaca4bd, dark: 0x6d667a)
-  /// 説明文の段——PR の説明（editorText と textMuted の間）。
-  static let editorProse = editorDyn(light: 0x6d647f, dark: 0xa9a2b5)
-  /// 注意の黄——検索の一致の地・PR のパネルの手元とのずれと未送信の印。
+  /// 注意の黄——検索の一致の地・PR の概要の手元とのずれ・未送信の印。
   /// dark は conflict と偶然同値だが light が違い、git 競合でもない。
   static let editorCaution = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
   /// danger の地の上の字（大きい字のボタンの「破棄」）。
@@ -52,6 +50,12 @@ extension Theme.Color {
   static let editorSelection = editorDyn(light: 0xadd6ff, dark: 0x264f78)
   /// 焦点の無い面の選択の地（editor.inactiveSelectionBackground）。
   static let editorSelectionInactive = editorDyn(light: 0xe5ebf1, dark: 0x3a3d41)
+  /// エディターの一覧（左の列の行・PR のパネルの切り替え・一覧の器）の選択の地（accent の α。dark .17・light .13）。焦点の
+  /// 有無で変えない。
+  static let editorListSelection = editorDynAB(
+    light: (OrbePalette.Chrome.accentLight, 0.13), dark: (OrbePalette.Chrome.accentDark, 0.17))
+  /// 左の列のパネルの地（沈み面。dark は暗幕の基色の .32、light は ink の .05）。
+  static let editorSidebarGround = editorDynAB(light: (0x3a3151, 0.05), dark: (0x08060c, 0.32))
   /// 検索の一致の地（editor.findMatchHighlightBackground）。ミニマップの一致も同じ色。
   static let editorFindMatch = editorDynA(light: 0xea5c00, dark: 0xea5c00, alpha: 0.33)
   /// 現在の一致の地（editor.findMatchBackground）。不透明で選択の地の上に描く。

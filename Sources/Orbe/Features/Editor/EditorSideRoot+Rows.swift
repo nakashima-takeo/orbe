@@ -92,7 +92,7 @@ struct TreeRowView: View {
     let isOpen = row.mark != nil && !row.isSelected
     let fill: Color =
       row.isSelected
-      ? Color.theme.selectionFill
+      ? Color.theme.editorListSelection
       : isOpen
         ? Color.theme.surfaceInk.opacity(Theme.Opacity.editorTreeOpen)
         : hovering ? ink.fill(Theme.Opacity.editorTreeHover) : .clear

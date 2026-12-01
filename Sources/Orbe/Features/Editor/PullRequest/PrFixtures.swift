@@ -4,9 +4,10 @@
 
   /// PR のパネルの gallery / flow の fixture。渡された置き場に本物の git の場を作り、GitHub の代わりに差し替えの出どころが
   /// PR #131 のレビュー用 fixture（pr・commits・files・確認済みファイル・スレッド）を答える——main に 1 件、main から切った
-  /// ブランチ `feature/agent-hooks` に 3 件（StateHooks.swift の変更・EmitBuffer.swift の追加・HookRegistry.swift と
-  /// README.md の変更）。PR の先頭とコミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、帯は「この worktree で
-  /// チェックアウト済み」になる。
+  /// ブランチ `feature/agent-hooks` に 3 件（StateHooks.swift の変更・EmitBuffer.swift と docs/spec/hooks.md の追加・
+  /// HookRegistry.swift と README.md の変更）。変更ファイル 5・確認済み 3・コミット 3（デザインの見本と同じ数）。PR の先頭と
+  /// コミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、手元とのずれは「この worktree でチェックアウト済み」になる。
+  /// 追加と削除の行数は、手元の git が数えた値を答える。
   /// レビューのやりとりは `PrFixtureReview` が答える。出どころは面より先に根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に
   /// 作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
   enum PrFixtures {
@@ -66,7 +67,7 @@
         warmWindow = window
       }
 
-      /// 答えが出た（PR なら中身と帯まで揃った）。
+      /// 答えが出た（PR なら中身と手元とのずれまで揃った）。
       var isReady: Bool {
         switch panel.pullRequest.answer {
         case .reading: false
@@ -165,10 +166,7 @@
           if let failure = faults.content { return completion(.failure(failure)) }
           completion(
             .success(
-              content(
-                base: base, head: headCommit(answer, dir: dir),
-                commits: commits(since: base, in: dir),
-                viewed: viewed.paths, answer: answer)))
+              content(base: base, dir: dir, viewed: viewed.paths, answer: answer)))
         },
         setViewed: { value, paths, _, completion in
           if let failure = faults.viewed {
@@ -198,17 +196,20 @@
       var viewed: GitHubFailure?
     }
 
-    /// 差し替えの GitHub の確認済みのパス（EmitBuffer.swift と HookRegistry.swift が確認済みから始まる）。
+    /// 差し替えの GitHub の確認済みのパス（EmitBuffer.swift・HookRegistry.swift・hooks.md が確認済みから始まる）。
     private final class Viewed {
-      var paths: Set<String> = ["src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift"]
+      var paths: Set<String> = [
+        "src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift", "docs/spec/hooks.md",
+      ]
     }
 
     /// fixture の PR #131 の中身。答え方が `emoji` なら、コミットの題と README の名前に絵文字を混ぜ、`noFiles` なら、変更
     /// ファイルを空にする。
-    private static func content(
-      base: String, head: String, commits: [GitHubPullRequestContent.Commit], viewed: Set<String>,
-      answer: Answer
-    ) -> GitHubPullRequestContent {
+    private static func content(base: String, dir: URL, viewed: Set<String>, answer: Answer)
+      -> GitHubPullRequestContent
+    {
+      let commits = commits(since: base, in: dir)
+      let lines = lineCounts(since: base, in: dir)
       let emoji: Bool = if case .emoji = answer { true } else { false }
       let files: [(String, GitHubPullRequestContent.Change)] =
         if case .noFiles = answer {
@@ -216,22 +217,57 @@
         } else {
           [
             ("src/agent/StateHooks.swift", .modified), ("src/agent/EmitBuffer.swift", .added),
-            ("src/agent/HookRegistry.swift", .modified),
+            ("src/agent/HookRegistry.swift", .modified), ("docs/spec/hooks.md", .added),
             (emoji ? "📝 README.md" : "README.md", .modified),
           ]
         }
       return GitHubPullRequestContent(
         nodeID: "PR_131", number: 131, title: "StateHooks: emit(coalesce:) で renderer への通知を統一",
         url: "https://github.com/orbe/orbe/pull/131", isDraft: false, state: .open,
-        body: "renderer への通知経路を applyEmit から StateHooks.emit(_:coalesce:) に統一する。"
-          + "連続する AgentEvent は EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。",
+        body: description,
         author: "claude", baseRefName: "main", headRefName: branch, baseCommit: base,
-        headCommit: head, commitCount: commits.count,
+        headCommit: headCommit(answer, dir: dir), commitCount: commits.count,
         commits: commits.map {
-          .init(oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline)
+          .init(
+            oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline,
+            author: $0.author, authoredAt: $0.authoredAt)
         },
-        files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) })
+        files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) },
+        additions: lines.additions, deletions: lines.deletions)
     }
+
+    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ、長い
+    /// 説明）。
+    private static let description = """
+      ## 概要
+
+      renderer への通知経路を `applyEmit` から `StateHooks.emit(_:coalesce:)` に統一する。連続する **AgentEvent** は \
+      EmitBuffer の tail で畳み込み、メニューバー側の再描画回数を抑える。詳しくは [設計メモ](https://github.com/orbe/orbe/issues/120) を参照。
+
+      ## 変更点
+
+      - `StateHooks.emit` に `coalesce` を足す
+      - `EmitBuffer` に tail merge を足す
+        1. 同じ種類の知らせは最後の 1 つに畳む
+        2. 種類が違えば順序を保ったまま積む
+      - ~~applyEmit~~ は消す
+
+      > 描画は最新の状態だけを見せればよい。畳んだ数は、描画の負荷の目安として記録に残す。
+
+      ```swift
+      func emit(_ event: AgentEvent, coalesce: Bool = true) {
+        if coalesce, let last = buffer.tail, last.merges(event) {
+          buffer.replaceTail(with: last.merged(event))
+        } else {
+          buffer.append(event)
+        }
+      }
+      ```
+
+      | 種類 | 畳む |
+      |---|---|
+      | progress | する |
+      """
 
     /// main に 1 件、`branch` に 3 件。main のコミットを返す。
     private static func makeRepository(_ dir: URL) throws -> String {
@@ -269,7 +305,10 @@
         [("src/agent/StateHooks.swift", EditorDiffFixtures.edited)])
       try commit(
         "EmitBuffer: tail merge を追加",
-        [("src/agent/EmitBuffer.swift", "final class EmitBuffer {\n  var tail: Int?\n}\n")])
+        [
+          ("src/agent/EmitBuffer.swift", "final class EmitBuffer {\n  var tail: Int?\n}\n"),
+          ("docs/spec/hooks.md", "# hooks\n\n知らせは EmitBuffer の tail で畳んでから描画へ渡す。\n"),
+        ])
       try commit(
         "StateHooksTests: testCoalesceSkipsUnrelated",
         [
@@ -279,16 +318,38 @@
       return base
     }
 
-    /// `base` から手元の HEAD までのコミット（古い順）。
+    /// コミットの時刻の基準（読み直しのたびに中身が変わらないよう、プロセスで 1 つ）。
+    private static let epoch = Date()
+
+    /// `base` から手元の HEAD までのコミット（古い順）。作者は claude、時刻は見本と同じく、古い順に 3 日前・昨日・2 時間前
+    /// （4 件目からは今）。
     private static func commits(
       since base: String, in dir: URL
     ) -> [GitHubPullRequestContent.Commit] {
       let output = GitRunner.shared.runSync(
         ["log", "--reverse", "--format=%H%x09%s", "\(base)..HEAD"], cwd: dir.path)
-      return (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n").map {
-        let fields = $0.split(separator: "\t", maxSplits: 1)
-        return .init(oid: String(fields[0]), headline: String(fields[1]))
+      let ages: [TimeInterval] = [3 * 86_400, 86_400 + 3_600, 2 * 3_600]
+      return (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n")
+        .enumerated().map { offset, line in
+          let fields = line.split(separator: "\t", maxSplits: 1)
+          return .init(
+            oid: String(fields[0]), headline: String(fields[1]), author: "claude",
+            authoredAt: epoch.addingTimeInterval(-(offset < ages.count ? ages[offset] : 0)))
+        }
+    }
+
+    /// `base` から手元の HEAD までの追加と削除の行数（git の数え方）。
+    private static func lineCounts(since base: String, in dir: URL) -> (
+      additions: Int, deletions: Int
+    ) {
+      let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
+      var counts = (additions: 0, deletions: 0)
+      for line in (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n") {
+        let fields = line.split(separator: "\t")
+        counts.additions += fields.first.flatMap { Int($0) } ?? 0
+        counts.deletions += fields.dropFirst().first.flatMap { Int($0) } ?? 0
       }
+      return counts
     }
 
     private static func revision(_ name: String, in dir: URL) -> String {

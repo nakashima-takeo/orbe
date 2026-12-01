@@ -33,7 +33,10 @@ extension RowListTests {
     var label = "row"
     /// 部品の押下で渡された組の版。
     private(set) var pressedVersions: [Int] = []
+    /// 行ごとの高さ（nil なら列の行の高さ）。
+    var heights: [CGFloat]?
 
+    func rowHeights(in rows: SourceRows) -> [CGFloat]? { heights }
     func makeRowView() -> Row { Row(frame: .zero) }
     func show(_ row: Int, of rows: SourceRows, in view: Row, emoji: NSFont?) {
       if row >= rowCount { outOfRange += 1 }

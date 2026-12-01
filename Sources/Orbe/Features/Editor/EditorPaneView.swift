@@ -43,6 +43,8 @@ final class EditorPaneView: NSView {
   }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
+  /// PR の概要（本体が概要の間だけ見せ、隠すだけで壊さない）。
+  let overviewHost: NSHostingView<PrOverviewRoot>
   /// 差分のファイルの見出し（本体が diff の間だけ出す）。
   let headerHost: DiffFileHeaderHost
   /// 本体（セッションが画面から導いた中身）。
@@ -82,10 +84,10 @@ final class EditorPaneView: NSView {
   /// ソース管理の変更の列とグラフの列（検索結果の列と同じく、パネルが隠れている間も持つ）。
   private(set) var scmList: RowList<ScmListSource>
   private(set) var scmGraphList: RowList<ScmGraphSource>
-  /// PR のパネルの状態と列と列の頭（面ごと。根が変われば作り直す）。
+  /// PR のパネルの状態と、変更ファイルの列とコミットの列（面ごと。根が変われば作り直す）。
   private(set) var pullRequest: PrPanel
   private(set) var pullRequestList: RowList<PrListSource>
-  private(set) var pullRequestHeader = PrDescriptionHeader(frame: .zero)
+  private(set) var pullRequestCommitList: RowList<PrCommitListSource>
   /// レビューのポップアップの持ち主（面ごと。根が変われば作り直す）。
   private(set) var reviewPopup: PrReviewPopup
   /// 一覧の器（今の項目のボタンに付いて浮く一覧）と、その地と下の案内の host。器の行の列と host は、開いている間だけ
@@ -158,8 +160,8 @@ final class EditorPaneView: NSView {
     self.scmGraphList = scmGraphList
     let pullRequest = PrPanel(root: root, source: .gh())
     self.pullRequest = pullRequest
-    let pullRequestList = Self.pullRequestList(pullRequest)
-    self.pullRequestList = pullRequestList
+    pullRequestList = Self.pullRequestList(pullRequest)
+    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
     let reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     self.reviewPopup = reviewPopup
     barHost = EditorBarHost(
@@ -172,10 +174,10 @@ final class EditorPaneView: NSView {
       rootView: EditorSideRoot(
         shell: shell, tree: tree, search: projectSearch, searchResults: searchResults, scm: scm,
         scmList: scmList, scmGraphList: scmGraphList, pullRequest: pullRequest,
-        pullRequestList: pullRequestList, pullRequestHeader: pullRequestHeader, sidebar: sidebar,
-        localization: localization, fontResolver: fontResolver))
-    faceHost = NSHostingView(
-      rootView: EditorFaceRoot(localization: localization, scm: scm, pullRequest: pullRequest))
+        pullRequestList: pullRequestList, pullRequestCommitList: pullRequestCommitList,
+        sidebar: sidebar, localization: localization, fontResolver: fontResolver))
+    faceHost = NSHostingView(rootView: EditorFaceRoot(localization: localization, scm: scm))
+    overviewHost = Self.overviewHost(pullRequest)
     headerHost = DiffFileHeaderHost(
       rootView: DiffFileHeaderRoot(localization: localization, scm: scm))
     itemListHost = EditorItemListHost(
@@ -232,9 +234,10 @@ final class EditorPaneView: NSView {
     sideHost.rootView = EditorSideRoot(
       shell: shell, tree: tree, search: projectSearch, searchResults: searchResults, scm: scm,
       scmList: scmList, scmGraphList: scmGraphList, pullRequest: pullRequest,
-      pullRequestList: pullRequestList, pullRequestHeader: pullRequestHeader, sidebar: sidebar,
-      localization: localization, fontResolver: fontResolver)
+      pullRequestList: pullRequestList, pullRequestCommitList: pullRequestCommitList,
+      sidebar: sidebar, localization: localization, fontResolver: fontResolver)
     faceHost.rootView = faceRoot(faceContent)
+    overviewHost.rootView = overviewRoot()
     headerHost.rootView = headerRoot(headerSubject)
     itemListHost.rootView = EditorItemListRoot(
       itemList: itemList, localization: localization, fontResolver: fontResolver,
@@ -270,6 +273,7 @@ final class EditorPaneView: NSView {
       revealedDocument = active
       if let active { tree.reveal(active) }
     }
+    syncPullRequestDiffPath()
     reconcileWithLists()
     refreshCurrentItem()
     refreshOpenMarks()
@@ -315,12 +319,12 @@ final class EditorPaneView: NSView {
     scmList = Self.scmList(scm)
     scmGraphList = Self.scmGraphList(scm)
     wireSourceControl()
-    if focusIsInPullRequest { reclaimSidebarFocus() }
+    if focusIsInPullRequest || pullRequest.isFilterFocused { reclaimSidebarFocus() }
     pullRequest.isShown = false
     pullRequest.isTracking = false
     pullRequest = PrPanel(root: root, source: .gh())
     pullRequestList = Self.pullRequestList(pullRequest)
-    pullRequestHeader = PrDescriptionHeader(frame: .zero)
+    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
     reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     wirePullRequest()
     projectSearch.setRoot(root, searchNow: showsSearchPanel && projectSearch.isLive)
@@ -351,7 +355,7 @@ final class EditorPaneView: NSView {
     case .diff(let diff):
       showDiff(diff)
       closeSearch()
-    case .empty:
+    case .overview, .empty:
       closeSearch()
     }
     search.bind(document)
@@ -388,7 +392,7 @@ final class EditorPaneView: NSView {
       document.surface.setHighlights([], for: .currentFindMatch)
     case .diff(let diff):
       hideDiff(diff)
-    case .empty: break
+    case .overview, .empty: break
     }
   }
 }

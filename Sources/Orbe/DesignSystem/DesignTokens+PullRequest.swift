@@ -1,31 +1,76 @@
 import AppKit
 
 extension Theme.Typography {
-  /// PR のパネル。頭の題（sans 13）・作者とブランチの段（mono 10.5）・帯（sans 11）・説明の本文（sans 11.5）・
-  /// コミットの短い sha とフォルダの「済/全」と「N/M 確認済み」（mono 10.5）・作成の入口の下の 1 行（mono 11）。
-  /// 行の見出し・ファイル名・ディレクトリ・コミットの題・バッジは、ソース管理と同じ字を使う。
-  static let editorPrTitle = NSFont.systemFont(ofSize: 13, weight: .regular)
-  static let editorPrMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  static let editorPrBand = NSFont.systemFont(ofSize: 11, weight: .regular)
-  static let editorPrDescription = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・行の名前とコミットの題（sans 12.5）・フォルダの名前
+  /// （mono 11.5）・バッジの字（mono 10.5 semibold）・コメントの数とコミットのメタの行と進み具合（mono 10.5）。ディレクトリは
+  /// ソース管理と同じ字を使う。
+  static let editorPrTab = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+  static let editorPrTabCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+  static let editorPrRowName = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let editorPrFolder = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   static let editorPrCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  /// 頭の題の行の高さ（倍率）と、説明の本文の行の高さ（倍率）。
-  static let editorPrTitleLineHeight: CGFloat = 1.4
-  static let editorPrDescriptionLineHeight: CGFloat = 1.6
+  static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+  static let editorPrProgress = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+  /// PR の概要。頭の行とブランチの行（mono 11.5）・状態の札（mono 11 semibold）・追加と削除の行数（mono 11）・題（sans 24
+  /// semibold。行の高さ 1.25・字間 −.015em）・頭文字の丸（sans 9 semibold）。説明の本文はコメントの本文と同じ字を使う。
+  static let editorPrOverviewMeta = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrOverviewPill = NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
+  static let editorPrOverviewLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  static let editorPrOverviewTitle = NSFont.systemFont(ofSize: 24, weight: .semibold)
+  static let editorPrOverviewTitleLineHeight: CGFloat = 1.25
+  static let editorPrOverviewTitleTracking: CGFloat = -0.36
+  static let editorPrAvatar = NSFont.systemFont(ofSize: 9, weight: .semibold)
 }
 
 extension Theme.Layout {
-  /// PR のパネル。確認済みのチェック・字下げの線の幅とその後の空き・「ツリー表示」「リスト表示」の印の枠・帯の
-  /// 1 行のときの高さ（折り返せば伸びる）・説明の本文の行の数。
+  /// PR のパネルの左の列。切り替え（高さ 24・左右 9・角丸 6・間 2）、絞り込みの欄（高さ 26）とボタン（24 角・角丸 6・印 14）、
+  /// 進み具合の棒（高さ 3・角丸 2）。
+  static let editorPrTab: CGFloat = 24
+  static let editorPrTabPadX: CGFloat = 9
+  static let editorPrTabRadius: CGFloat = 6
+  static let editorPrFilterField: CGFloat = 26
+  static let editorPrFilterButton: CGFloat = 24
+  static let editorPrProgressBar: CGFloat = 3
+  /// 変更ファイルの列とコミットの列の行。行の地の左右の余白 6・角丸 6、行の高さ 24（「概要」の行は下の空き 4 を含めて 28、
+  /// コミットの行は 2 段で 44）、行の印 14・コメントの数の印 12、バッジの字の幅 12、確認済みのチェック 14（角丸 4）、字下げの
+  /// 線の段の幅 14、コミットの点 8。
+  static let editorPrRowInset: CGFloat = 6
+  static let editorPrRowRadius: CGFloat = 6
+  static let editorPrRow: CGFloat = 24
+  static let editorPrOverviewRow: CGFloat = 28
+  static let editorPrCommitRow: CGFloat = 44
+  static let editorPrRowGlyph: CGFloat = 14
+  static let editorPrRowCommentGlyph: CGFloat = 12
+  static let editorPrBadge: CGFloat = 12
   static let editorPrCheckbox: CGFloat = 14
-  static let editorPrGuide: CGFloat = 8
-  static let editorPrGuideGap: CGFloat = 6
-  static let editorPrViewToggle: CGFloat = 18
-  static let editorPrBand: CGFloat = 24
-  static let editorPrDescriptionLines = 3
+  static let editorPrCheckboxRadius: CGFloat = 4
+  static let editorPrGuide: CGFloat = 14
+  static let editorPrCommitDot: CGFloat = 8
+  /// PR の概要。余白（上 20・右 24・下 16・左 22）と最大幅 940、状態の札（高さ 20・左右 9・点 6）、頭文字の丸 16、ブランチの札
+  /// （高さ 22・左右 8・角丸 6・印 12）。
+  static let editorPrOverviewTop: CGFloat = 20
+  static let editorPrOverviewTrailing: CGFloat = 24
+  static let editorPrOverviewBottom: CGFloat = 16
+  static let editorPrOverviewLeading: CGFloat = 22
+  static let editorPrOverviewMaxWidth: CGFloat = 940
+  static let editorPrPill: CGFloat = 20
+  static let editorPrPillPadX: CGFloat = 9
+  static let editorPrPillDot: CGFloat = 6
+  static let editorPrAvatar: CGFloat = 16
+  static let editorPrBranchChip: CGFloat = 22
+  static let editorPrBranchChipPadX: CGFloat = 8
+  static let editorPrBranchChipRadius: CGFloat = 6
+  static let editorPrOverviewGlyph: CGFloat = 12
   /// 上のバーの印（PR の札のブランチ名の間の →・「レビュー」のボタンの吹き出し）の大きさと、ボタンの印と数の間。
   static let editorPrBarGlyph: CGFloat = 12
   static let editorPrBarCountGap: CGFloat = 3
+}
+
+extension Theme.Color {
+  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）と、コミットの点の中の地（左の列の地）。
+  static let editorPrCheckGround = prDynAB(light: (0x3a3151, 0.03), dark: (0x000000, 0.16))
+  static let editorPrCommitDotGround = prDynAB(light: (0xf3f1f8, 1), dark: (0x14121a, 1))
 }
 
 /// PR のコメント（スレッド・行の頭のコメントの印）とレビューのポップアップ。半透明の面はエディター共通の換算

@@ -90,6 +90,8 @@ struct ThemeColors {
   let tintAccent = Color(nsColor: Theme.Color.tintAccent)
   // エディター面（空状態）
   let editorGhost = Color(nsColor: Theme.Color.editorGhost)
+  let editorListSelection = Color(nsColor: Theme.Color.editorListSelection)
+  let editorSidebarGround = Color(nsColor: Theme.Color.editorSidebarGround)
   let editorIcon = Color(nsColor: Theme.Color.editorIcon)
   let editorText = Color(nsColor: Theme.Color.editorText)
   let editorTertiary = Color(nsColor: Theme.Color.editorTertiary)
@@ -179,9 +181,15 @@ struct ThemeFonts {
   // エディター面のソース管理
   let editorScmSection = Font(Theme.Typography.editorScmSection as CTFont)
   // エディター面の PR のパネル
-  let editorPrTitle = Font(Theme.Typography.editorPrTitle as CTFont)
-  let editorPrMeta = Font(Theme.Typography.editorPrMeta as CTFont)
-  let editorPrBand = Font(Theme.Typography.editorPrBand as CTFont)
+  let editorPrTab = Font(Theme.Typography.editorPrTab as CTFont)
+  let editorPrTabCount = Font(Theme.Typography.editorPrTabCount as CTFont)
+  let editorPrProgress = Font(Theme.Typography.editorPrProgress as CTFont)
+  // エディター面の PR の概要
+  let editorPrOverviewMeta = Font(Theme.Typography.editorPrOverviewMeta as CTFont)
+  let editorPrOverviewPill = Font(Theme.Typography.editorPrOverviewPill as CTFont)
+  let editorPrOverviewLines = Font(Theme.Typography.editorPrOverviewLines as CTFont)
+  let editorPrOverviewTitle = Font(Theme.Typography.editorPrOverviewTitle as CTFont)
+  let editorPrAvatar = Font(Theme.Typography.editorPrAvatar as CTFont)
 }
 
 extension NSFont {

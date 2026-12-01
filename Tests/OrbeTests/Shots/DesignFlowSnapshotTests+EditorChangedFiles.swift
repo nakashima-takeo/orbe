@@ -22,20 +22,23 @@ extension DesignFlowSnapshotTests {
       steps: changedFilesSteps(pane))
   }
 
-  /// PR: README.md を確認済みにして、左の列を閉じる → 押す（確認済みの行は弱い色）→ ↓ → ↵。
+  /// PR: README.md を確認済みにして、本体が概要のまま左の列を閉じる（「概要」のボタン）→ 押す（先頭の「概要」の行が選ばれ、
+  /// 確認済みの行は弱い色）→ ↓ → ↵（その diff が本体に出る）→ もう一度押す → ↑ → ↵（概要へ戻る）。
   func testEditorPrChangedFiles() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
     scene.warmUp()
-    pumpMain(until: { scene.isReady }, "PR の中身と帯が揃う")
-    scene.openDiff()
-    pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
+    pumpMain(until: { scene.isReady }, "PR の中身と手元とのずれが揃う")
     scene.panel.toggleViewed("README.md")
     let pane = scene.pane
     try renderInPlace(
       pane, name: "editor_pr_changed_files", dir: previewDir("flows"), appearances: [true, false],
-      steps: changedFilesSteps(pane))
+      steps: changedFilesSteps(pane) + [
+        ("list_again", { pane.shell.toggleItemList() }),
+        ("up", { self.listKey(pane, Self.arrow(.upArrow)) }),
+        ("overview", { self.listKey(pane, "\r") }),
+      ])
   }
 
   private func changedFilesSteps(_ pane: EditorPaneView) -> [(label: String, action: () -> Void)] {

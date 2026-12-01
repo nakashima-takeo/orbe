@@ -106,8 +106,10 @@ extension PrCommentMarkdown {
         appendText("[^" + PrCommentMarkdown.literal(node) + "]: " + raw(node))
         return cmark_node_first_child(node) != nil
       case CMARK_NODE_HTML_BLOCK:
-        let html = PrCommentMarkdown.literal(node)
-        appendText(html.hasSuffix("\n") ? String(html.dropLast()) : html)
+        let literal = PrCommentMarkdown.literal(node)
+        let html = PrCommentMarkdown.withoutHTMLComments(
+          literal.hasSuffix("\n") ? String(literal.dropLast()) : literal)
+        if !html.isEmpty { appendText(html) }
         return false
       case CMARK_NODE_BLOCK_QUOTE:
         var inner = context
@@ -169,7 +171,7 @@ extension PrCommentMarkdown {
         add("[^" + PrCommentMarkdown.literal(cmark_node_parent_footnote_def(node)) + "]")
         return false
       case CMARK_NODE_HTML_INLINE:
-        add(PrCommentMarkdown.literal(node))
+        add(PrCommentMarkdown.withoutHTMLComments(PrCommentMarkdown.literal(node)))
         return false
       default:
         if PrCommentMarkdown.typeName(node) == "strikethrough" {

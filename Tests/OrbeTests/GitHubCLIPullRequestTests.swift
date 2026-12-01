@@ -86,8 +86,11 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       + #""endCursor":"\#(cursor ?? "end")"}}"#
   }
 
-  private func commit(_ oid: String) -> String {
-    #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)"}}"#
+  private func commit(_ oid: String, author: String = #"{"name":"N","user":{"login":"me"}}"#)
+    -> String
+  {
+    #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)","#
+      + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
   }
 
   private func file(_ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED")
@@ -105,7 +108,8 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     return #"{"data":{"repository":{"pullRequest":{"id":"PR_1","number":7,"title":"t","#
       + #""url":"https://github.com/o/2048/pull/7","isDraft":true,"state":"OPEN","body":"b","#
       + #""author":\#(author),"baseRefName":"main","headRefName":"feat","baseRefOid":"b1","#
-      + #""headRefOid":"\#(head)","commits":\#(counted),"files":\#(files)}}}}"#
+      + #""headRefOid":"\#(head)","additions":312,"deletions":148,"commits":\#(counted),"#
+      + #""files":\#(files)}}}}"#
   }
 
   private func nextPage(head: String = "h1", _ connection: String, _ page: String) -> String {
@@ -130,7 +134,8 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     try serve(
       "first",
       firstPage(
-        commits: page([commit("c1")], next: "C1"),
+        commits: page(
+          [commit("c1"), commit("c1b", author: #"{"name":"Bot","user":null}"#)], next: "C1"),
         files: page([file("a", "ADDED", "VIEWED"), file("b", "RENAMED", "DISMISSED")], next: "F1"),
         author: "null", commitCount: 300))
     try serve("commits-C1", nextPage("commits", page([commit("c2")], next: "C2")))
@@ -146,9 +151,14 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertNil(content.author, "消えたアカウント")
     XCTAssertEqual(content.baseCommit, "b1")
     XCTAssertEqual(content.headCommit, "h1")
-    XCTAssertEqual(content.commits.map(\.oid), ["c1", "c2", "c3"])
+    XCTAssertEqual(content.commits.map(\.oid), ["c1", "c1b", "c2", "c3"])
     XCTAssertEqual(content.commitCount, 300, "GitHub が返さない古い側のコミットも総数に入る")
     XCTAssertEqual(content.commits.first?.headline, "m c1")
+    XCTAssertEqual(content.commits.map(\.author), ["me", "Bot", "me", "me"], "アカウントが無ければ書かれた名前")
+    XCTAssertEqual(
+      content.commits.first?.authoredAt, try Date("2026-11-30T10:00:00Z", strategy: .iso8601))
+    XCTAssertEqual(content.additions, 312)
+    XCTAssertEqual(content.deletions, 148)
     XCTAssertEqual(
       content.files,
       [
