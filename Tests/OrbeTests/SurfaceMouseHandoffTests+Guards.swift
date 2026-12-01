@@ -1,0 +1,291 @@
+import AppKit
+import GhosttyKit
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `SurfaceView+Mouse` の 2 周目修正ガード——`resolvedMouseMods` / `resolvedLeftMouseRelease` の
+/// 3pt 距離判定と生修飾維持 3 経路、非 `linkAware` 経路の `lastSentMouseMods` 非汚染、
+/// `setSurfaceFocus` 差分ゲート（裏タブ非干渉）、異常離脱後の左押下張り付き解消、
+/// `flagsChanged` の `isKeyWindow && firstResponder === self` 遮断（`SearchBar` 非貫通）、
+/// および前面ビュー遮蔽時の `mouseMoved` / `mouseEntered` 保護と初回解除を守る。
+extension SurfaceMouseHandoffTests {
+  /// 純関数 `resolvedMouseMods` / `resolvedLeftMouseRelease` と実 `SurfaceView` で、
+  /// `mouseUp` 側の 3pt 距離判定および `fireForceExternal == false` 時の生修飾維持 3 経路を守る。
+  @MainActor
+  func testResolvedMouseModsAndLeftMouseReleasePreserveRawModsAcrossThreePaths() throws {
+    let rawCmdOpt = ghostty_input_mods_e(
+      rawValue: GHOSTTY_MODS_SUPER.rawValue | GHOSTTY_MODS_ALT.rawValue)
+
+    // 1. resolvedMouseMods: linkAware && !captured のみ ⌘⌥ → ⌘ へ橋渡しし、他は生修飾を維持。
+    XCTAssertEqual(
+      SurfaceView.resolvedMouseMods(flags: [.command, .option], linkAware: true, captured: false),
+      GHOSTTY_MODS_SUPER)
+    XCTAssertEqual(
+      SurfaceView.resolvedMouseMods(flags: [.command, .option], linkAware: false, captured: false),
+      rawCmdOpt, "linkAware == false では生の ⌘⌥ を維持する")
+    XCTAssertEqual(
+      SurfaceView.resolvedMouseMods(flags: [.command, .option], linkAware: true, captured: true),
+      rawCmdOpt, "マウスキャプチャ中は生の ⌘⌥ を維持する")
+
+    // 2. resolvedLeftMouseRelease: 3 経路（ドラッグ後・mouseDragged なし 10pt 離れ・非 ⌘⌥ 押下→⌘⌥ 解放）。
+    let origin = NSPoint(x: 100, y: 100)
+    let withinBoundary = SurfaceView.resolvedLeftMouseRelease(
+      downPoint: origin, currentPoint: NSPoint(x: 103, y: 100), wasForceExternal: true,
+      flags: [.command, .option], captured: false)
+    XCTAssertTrue(withinBoundary.fireForceExternal, "3pt ちょうどは強制外部クリックを維持")
+    XCTAssertEqual(withinBoundary.mods, GHOSTTY_MODS_SUPER)
+
+    let path1PostDrag = SurfaceView.resolvedLeftMouseRelease(
+      downPoint: origin, currentPoint: NSPoint(x: 110, y: 100), wasForceExternal: false,
+      flags: [.command, .option], captured: false)
+    XCTAssertFalse(path1PostDrag.fireForceExternal)
+    XCTAssertEqual(path1PostDrag.mods, rawCmdOpt, "経路 1: ドラッグ解除後 mouseUp は生修飾を維持")
+
+    let path2DirectJump = SurfaceView.resolvedLeftMouseRelease(
+      downPoint: origin, currentPoint: NSPoint(x: 110, y: 100), wasForceExternal: true,
+      flags: [.command, .option], captured: false)
+    XCTAssertFalse(path2DirectJump.fireForceExternal, "経路 2: mouseDragged なしの 10pt 離れ mouseUp を解除")
+    XCTAssertEqual(path2DirectJump.mods, rawCmdOpt, "経路 2: 3pt 超 mouseUp は生修飾を維持")
+
+    let path3NonCmdOptDown = SurfaceView.resolvedLeftMouseRelease(
+      downPoint: origin, currentPoint: origin, wasForceExternal: false,
+      flags: [.command, .option], captured: false)
+    XCTAssertFalse(path3NonCmdOptDown.fireForceExternal, "経路 3: 非 ⌘⌥ 押下→⌘⌥ 解放は強制外部発火しない")
+    XCTAssertEqual(path3NonCmdOptDown.mods, rawCmdOpt, "経路 3: 非 ⌘⌥ 押下→⌘⌥ 解放も生修飾を維持")
+
+    // 3. 実 SurfaceView: 経路 2（mouseDragged なし 10pt 離れ）・経路 3（無修飾押下→⌘⌥ 解放）＋非 linkAware 非汚染。
+    try assertRealSurfaceNonLinkAwareAndDirectReleasePaths()
+  }
+
+  /// `setSurfaceFocus` 差分ゲート（裏タブ・非フォーカス端末のホバー非破棄）と、
+  /// 異常離脱 4 経路（`viewDidHide`・フォーカス喪失・`mouseMoved`・デタッチ）での左押下張り付き解消を守る。
+  @MainActor
+  func testFocusDiffGateProtectsBackgroundTabsAndAbnormalExitsClearLeftPress() throws {
+    let (window, wc) = try makeController(caseName: "surface-focus-stuck", tabCount: 2)
+    window.setContentSize(NSSize(width: 1000, height: 640))
+    window.isKey = true
+    window.contentView?.layoutSubtreeIfNeeded()
+
+    let tab0 = wc.current.tabs[0]
+    let tab1 = wc.current.tabs[1]
+    let surface0 = tab0.surface
+    let surface1 = tab1.surface
+    // tab1 も一度表示して実 surface を生成させたうえで tab0 へ戻し、生きた裏タブ（surfacePtr != nil）にする。
+    wc.select(.tab(tab1), inWorkspaceAt: 0)
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertNotNil(surface1.surfacePtr, "前提: 裏タブ1 の libghostty surface が生成済み")
+    XCTAssertTrue(surface1.window === window, "前提: 裏タブ1 が窓に接続されたまま保持されている")
+    wc.select(.tab(tab0), inWorkspaceAt: 0)
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertTrue(window.makeFirstResponder(surface0))
+    let leftPoint = surface0.convert(NSPoint(x: 80, y: surface0.bounds.midY), to: nil)
+
+    // 1. 差分ゲート: 前面タブ0 のキー喪失でタブ0 はクリアされるが、非フォーカス裏タブ1 は非干渉。
+    window.pointer = leftPoint
+    surface0.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertEqual(surface0.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    surface1.lastSentMouseMods = GHOSTTY_MODS_SUPER
+    surface1.hasPointerInViewport = true
+
+    window.isKey = false
+    XCTAssertNil(surface0.lastSentMouseMods, "フォーカス喪失した前面タブはホバーキャッシュをクリア")
+    XCTAssertEqual(
+      surface1.lastSentMouseMods, GHOSTTY_MODS_SUPER, "focused: false→false の裏タブはキャッシュ非干渉")
+    XCTAssertTrue(surface1.hasPointerInViewport, "focused: false→false の裏タブは viewport 状態も非干渉")
+    window.isKey = true
+
+    // 2. 異常離脱 4 経路での左押下張り付き解消（viewDidHide / フォーカス喪失 / mouseMoved / デタッチ）。
+    try assertAbnormalExitsResetLeftMouseDown(surface: surface0, at: leftPoint, in: window, wc: wc)
+  }
+
+  /// `flagsChanged` の `isKeyWindow && firstResponder === self` 遮断（`SearchBar` 入力中非貫通）と、
+  /// 前面ビュー遮蔽時の `mouseMoved` / `mouseEntered` 保護および初回限りホバー解除を守る。
+  @MainActor
+  func testFlagsChangedFocusGateAndFrontViewPointerProtection() throws {
+    let (window, wc) = try makeController(caseName: "surface-flags-front-view")
+    window.setContentSize(NSSize(width: 1000, height: 640))
+    window.isKey = true
+    window.contentView?.layoutSubtreeIfNeeded()
+
+    let surface = try XCTUnwrap(wc.activeTab?.surface)
+    XCTAssertTrue(window.makeFirstResponder(surface))
+    let leftPoint = surface.convert(NSPoint(x: 80, y: surface.bounds.midY), to: nil)
+    let rightPoint = surface.convert(
+      NSPoint(x: surface.bounds.maxX - 80, y: surface.bounds.midY), to: nil)
+    window.pointer = leftPoint
+
+    // 1. 非キー窓での flagsChanged は遮断される。
+    surface.lastSentMouseMods = nil
+    window.isKey = false
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertNil(surface.lastSentMouseMods, "非キー窓の flagsChanged は通さない")
+    window.isKey = true
+
+    // 2. SearchBar 入力中は responder chain 経由で SurfaceView.flagsChanged へ届いても遮断される。
+    surface.showSearch()
+    window.contentView?.layoutSubtreeIfNeeded()
+    let bar = try XCTUnwrap(surface.searchBar)
+    pumpMain(
+      until: { (window.firstResponder as? NSTextView)?.isDescendant(of: bar) == true },
+      timeout: 5, "SearchBar 入力欄へ焦点が入る")
+    let searchEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    surface.lastSentMouseMods = nil
+    searchEditor.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertNil(surface.lastSentMouseMods, "SearchBar 入力中の flagsChanged が背後端末へ貫通しない")
+    bar.onClose?()
+    XCTAssertTrue(window.makeFirstResponder(surface))
+
+    // 3. 右シート前面遮蔽時の mouseMoved / mouseEntered 保護と初回限りホバー解除。
+    try assertFrontViewPointerProtection(
+      surface: surface, leftPoint: leftPoint, rightPoint: rightPoint, in: window, wc: wc)
+  }
+
+  @MainActor
+  private func assertFrontViewPointerProtection(
+    surface: SurfaceView, leftPoint: NSPoint, rightPoint: NSPoint, in window: OrbeWindowFake,
+    wc: WindowController
+  ) throws {
+    wc.setBrowserMode(.sheet, animated: false)
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertTrue(window.contentView?.hitTest(leftPoint) === surface, "前提: 左側は裸の端末領域")
+    XCTAssertTrue(window.contentView?.hitTest(rightPoint) !== surface, "前提: 右側は前面右シートに遮蔽")
+
+    surface.mouseMoved(
+      with: try makeMouseEvent(.mouseMoved, at: leftPoint, flags: [.command], in: window))
+    XCTAssertTrue(surface.hasPointerInViewport)
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+
+    // 前面ビュー上へ移動した初回のみ hasPointerInViewport を落としてホバーキャッシュをクリアする。
+    surface.mouseMoved(
+      with: try makeMouseEvent(.mouseMoved, at: rightPoint, flags: [.command], in: window))
+    XCTAssertFalse(surface.hasPointerInViewport, "前面ビューへ移った初回で viewport 内フラグを落とす")
+    XCTAssertNil(surface.lastSentMouseMods, "前面ビューへ移った初回でホバーキャッシュをクリアする")
+
+    // 2 回目以降の遮蔽 mouseMoved は初回済みのため何もしない（毎フレーム mutex 取得しない）。
+    surface.lastSentMouseMods = GHOSTTY_MODS_SUPER
+    surface.mouseMoved(
+      with: try makeMouseEvent(.mouseMoved, at: rightPoint, flags: [], in: window))
+    XCTAssertFalse(surface.hasPointerInViewport)
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "遮蔽継続中の 2 回目以降は再解除しない")
+
+    // 前面ビュー上の mouseEntered は貫通しない（裸領域の mouseEntered は通過する対）。
+    surface.lastSentMouseMods = nil
+    surface.mouseEntered(
+      with: try makeEnterEvent(at: rightPoint, flags: [.command], in: window))
+    XCTAssertFalse(surface.hasPointerInViewport, "前面ビュー遮蔽時の mouseEntered は貫通しない")
+    XCTAssertNil(surface.lastSentMouseMods)
+
+    surface.mouseEntered(
+      with: try makeEnterEvent(at: leftPoint, flags: [.command, .option], in: window))
+    XCTAssertTrue(surface.hasPointerInViewport, "対の確かめ: 裸領域の mouseEntered は通過する")
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+  }
+
+  private func makeEnterEvent(
+    at point: NSPoint, flags: NSEvent.ModifierFlags, in window: NSWindow
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.enterExitEvent(
+        with: .mouseEntered, location: point, modifierFlags: flags,
+        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 1, trackingNumber: 1, userData: nil))
+  }
+
+  // MARK: - 補助
+
+  @MainActor
+  private func assertRealSurfaceNonLinkAwareAndDirectReleasePaths() throws {
+    let (window, wc) = try makeController(caseName: "surface-mouse-paths")
+    window.setContentSize(NSSize(width: 1000, height: 640))
+    window.isKey = true
+    window.contentView?.layoutSubtreeIfNeeded()
+    let surface = try XCTUnwrap(wc.activeTab?.surface)
+    XCTAssertTrue(window.makeFirstResponder(surface))
+    let start = surface.convert(NSPoint(x: 80, y: surface.bounds.midY), to: nil)
+    let far = NSPoint(x: start.x + 10, y: start.y)
+
+    // 非 linkAware 経路（⌘+右クリック）で lastSentMouseMods を汚染しない（nil へリセット）。
+    window.pointer = start
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    surface.rightMouseDown(
+      with: try makeMouseEvent(.rightMouseDown, at: start, flags: [.command], in: window))
+    XCTAssertNil(surface.lastSentMouseMods, "非 linkAware の ⌘+右クリックでキャッシュを汚染しない")
+
+    // 経路 2: mouseDragged を経ない 10pt 離れ mouseDown→mouseUp で状態とキャッシュを完全解放する。
+    surface.mouseDown(
+      with: try makeMouseEvent(.leftMouseDown, at: start, flags: [.command, .option], in: window))
+    XCTAssertTrue(surface.leftMouseDownForceExternal, "前提: mouseUp 突入時点で候補フラグが立っている")
+    surface.mouseUp(
+      with: try makeMouseEvent(.leftMouseUp, at: far, flags: [.command, .option], in: window))
+    XCTAssertFalse(surface.isLeftMouseDown)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertFalse(surface.isHandlingForceExternalClick)
+    XCTAssertNil(surface.lastSentMouseMods)
+
+    // 経路 3: 無修飾 mouseDown → ⌘⌥ mouseUp でもキャッシュを汚染しない。
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: start, flags: [], in: window))
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    surface.mouseUp(
+      with: try makeMouseEvent(.leftMouseUp, at: start, flags: [.command, .option], in: window))
+    XCTAssertFalse(surface.isLeftMouseDown)
+    XCTAssertFalse(surface.isHandlingForceExternalClick)
+    XCTAssertNil(surface.lastSentMouseMods, "無修飾押下→押下中 ⌘⌥ での mouseUp はキャッシュを汚染しない")
+  }
+
+  @MainActor
+  private func assertAbnormalExitsResetLeftMouseDown(
+    surface: SurfaceView, at point: NSPoint, in window: OrbeWindowFake, wc: WindowController
+  ) throws {
+    let press: () throws -> Void = {
+      XCTAssertTrue(window.makeFirstResponder(surface))
+      surface.mouseDown(
+        with: try self.makeMouseEvent(
+          .leftMouseDown, at: point, flags: [.command, .option], in: window))
+      XCTAssertTrue(surface.isLeftMouseDown)
+      XCTAssertTrue(surface.leftMouseDownForceExternal)
+    }
+
+    // 1. viewDidHide による解放（非キー状態で押下＝isSurfaceFocused == false でも viewDidHide 単独で解消する）。
+    window.isKey = false
+    surface.mouseDown(
+      with: try makeMouseEvent(.leftMouseDown, at: point, flags: [.command, .option], in: window))
+    XCTAssertTrue(surface.isLeftMouseDown, "前提: 非キー押下状態")
+    surface.isHidden = true
+    XCTAssertFalse(surface.isLeftMouseDown, "viewDidHide 単独で左押下張り付きを解消する")
+    XCTAssertNil(surface.leftMouseDownPoint)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertNil(surface.lastSentMouseMods)
+    XCTAssertFalse(surface.hasPointerInViewport)
+    surface.isHidden = false
+    window.isKey = true
+
+    // 2. フォーカス喪失（非キー窓化）による解放。
+    try press()
+    window.isKey = false
+    XCTAssertFalse(surface.isLeftMouseDown, "フォーカス喪失で左押下張り付きを解消する")
+    XCTAssertNil(surface.leftMouseDownPoint)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertNil(surface.lastSentMouseMods)
+    window.isKey = true
+
+    // 3. mouseMoved 先頭の非押下検知による解放とホバー再開。
+    try press()
+    surface.mouseMoved(
+      with: try makeMouseEvent(.mouseMoved, at: point, flags: [.command], in: window))
+    XCTAssertFalse(surface.isLeftMouseDown, "mouseMoved で取り残された左押下を解消する")
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "解消直後にホバー修飾が再開される")
+
+    // 4. ウィンドウデタッチ（WS 切替）による解放。
+    try press()
+    wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
+    XCTAssertNil(surface.window, "前提: WS 切替でデタッチされている")
+    XCTAssertFalse(surface.isLeftMouseDown, "デタッチで左押下張り付きを解消する")
+    XCTAssertNil(surface.leftMouseDownPoint)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertNil(surface.lastSentMouseMods)
+    XCTAssertFalse(surface.hasPointerInViewport)
+  }
+}

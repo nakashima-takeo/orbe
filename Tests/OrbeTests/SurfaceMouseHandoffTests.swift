@@ -200,15 +200,18 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
   }
 
   @MainActor
-  private func makeController(caseName: String) throws -> (OrbeWindowFake, WindowController) {
+  func makeController(caseName: String, tabCount: Int = 1) throws -> (
+    OrbeWindowFake, WindowController
+  ) {
     let dir = TestScratch.caseDir.appendingPathComponent(caseName, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let tabs = (0..<max(1, tabCount)).map { _ in
+      TabState(cwd: dir.path, agent: nil, explicitTitle: nil)
+    }
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
-        WorkspaceState(
-          name: "main", rootPath: dir.path, activeTab: 0,
-          tabs: [TabState(cwd: dir.path, agent: nil, explicitTitle: nil)])
+        WorkspaceState(name: "main", rootPath: dir.path, activeTab: 0, tabs: tabs)
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let window = OrbeWindowFake()
@@ -218,7 +221,7 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     return (window, wc)
   }
 
-  private func makeFlagsEvent(
+  func makeFlagsEvent(
     _ flags: NSEvent.ModifierFlags, in window: NSWindow
   ) throws -> NSEvent {
     try XCTUnwrap(
@@ -228,7 +231,7 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
         characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58))
   }
 
-  private func makeMouseEvent(
+  func makeMouseEvent(
     _ type: NSEvent.EventType, at point: NSPoint, flags: NSEvent.ModifierFlags, in window: NSWindow
   ) throws -> NSEvent {
     try XCTUnwrap(
