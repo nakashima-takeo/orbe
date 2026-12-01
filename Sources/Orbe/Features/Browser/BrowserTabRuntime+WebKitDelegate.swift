@@ -231,12 +231,14 @@ extension BrowserTabRuntime: WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
     syncNavigationState()
     onNavigationFinish?()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
     syncNavigationState()
   }
 
@@ -267,6 +269,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
     dialogQueue.cancelAll()
     pendingNavigation = nil
     navigationMetadata.removeAll()

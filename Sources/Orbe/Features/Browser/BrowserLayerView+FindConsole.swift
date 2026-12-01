@@ -28,8 +28,8 @@ extension BrowserLayerView {
         && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
         && !self.isEditingURL
     }
-    consoleActions.onBeforeEvalUnmount = { [weak self] in
-      self?.reclaimConsoleEvalFocus()
+    consoleActions.onSelectTab = { [weak self] tab in
+      self?.selectConsoleTab(tab)
     }
     consoleActions.onClear = { [weak self] in
       guard let self else { return }
@@ -159,8 +159,6 @@ extension BrowserLayerView {
     }
     consoleModel.activeLog = runtime?.consoleLog
     consoleModel.canEvaluate = nextCanEvaluate
-    let profile = session.activeProfileId.flatMap { session.store.profile(id: $0) }
-    consoleModel.mcpAllowed = profile?.mcpAllowed ?? false
     toolbar.consoleErrorCount = runtime?.consoleLog.errorCount ?? 0
     toolbar.isConsoleOpen = consoleModel.isOpen
   }

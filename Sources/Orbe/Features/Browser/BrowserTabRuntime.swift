@@ -56,9 +56,9 @@ final class BrowserTabRuntime: NSObject {
     super.init()
     let messageHandler = WeakScriptMessageHandler { [weak self] message in
       guard let self, !self.isInvalidated else { return }
-      self.consoleLog.handleScriptMessage(message.body)
+      self.consoleLog.handleScriptMessage(message)
     }
-    config.userContentController.add(
+    view.configuration.userContentController.add(
       messageHandler, contentWorld: .page, name: BrowserConsoleLog.messageHandlerName)
     consoleLog.onChange = { [weak self] in
       guard let self, !self.isInvalidated else { return }

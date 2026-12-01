@@ -115,7 +115,8 @@ final class BrowserLayerView: NSView {
         controller: findController, localization: localization, actions: findBarActions))
     consoleDrawerHost = BrowserConsoleDrawerHost(
       rootView: BrowserConsoleDrawerView(
-        model: consoleModel, localization: localization, actions: consoleActions))
+        model: consoleModel, store: resolvedSession.store, localization: localization,
+        actions: consoleActions))
     newTabHost = BrowserNewTabHost(
       rootView: BrowserNewTabView(
         model: newTabModel, session: resolvedSession, localization: localization,

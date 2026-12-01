@@ -19,7 +19,6 @@ final class BrowserConsoleDrawerModel {
   var evalFocusToken = 0
   var isEvalFocused = false
   var canEvaluate = false
-  var mcpAllowed = false
   /// 現在アクティブタブの Console ログ（タブ切替ごとに差し替える）。
   var activeLog: BrowserConsoleLog?
 }
@@ -27,7 +26,7 @@ final class BrowserConsoleDrawerModel {
 /// Console / Network ドロワーから `BrowserLayerView` への一方向コールバック束。
 final class BrowserConsoleDrawerActions {
   var canFocusEval: () -> Bool = { true }
-  var onBeforeEvalUnmount: () -> Void = {}
+  var onSelectTab: (BrowserConsoleTab) -> Void = { _ in }
   var onClear: () -> Void = {}
   var onOpenSafariInspector: () -> Void = {}
   var onClose: () -> Void = {}
@@ -38,6 +37,7 @@ final class BrowserConsoleDrawerActions {
 /// 軽量 Console / Network ドロワー（広幅は右側 368pt、狭幅は下部配置）。
 struct BrowserConsoleDrawerView: View {
   @Bindable var model: BrowserConsoleDrawerModel
+  let store: BrowserStore
   let localization: LocalizationStore
   let actions: BrowserConsoleDrawerActions
 
@@ -75,7 +75,7 @@ struct BrowserConsoleDrawerView: View {
       HStack(spacing: Theme.Space.tick) {
         tabButton(.console, title: localization.string(.browserConsoleTabConsole))
         tabButton(.network, title: localization.string(.browserConsoleTabNetwork))
-        Spacer(minLength: Theme.Space.tick)
+        Spacer(minLength: 0)
         BrowserConsoleIconButton(
           glyph: BrowserGlyphs.clearLogs,
           tooltip: localization.string(.browserConsoleClearTooltip),
@@ -189,20 +189,28 @@ struct BrowserConsoleDrawerView: View {
     }
   }
 
+  private var isMCPAllowed: Bool {
+    let profileId =
+      store.activeTab.flatMap { store.profileId(forTab: $0.id) }
+      ?? store.activeSpace?.profileId
+    return profileId.flatMap { store.profile(id: $0)?.mcpAllowed } ?? false
+  }
+
   private var footerBar: some View {
-    VStack(spacing: 0) {
+    let mcpAllowed = isMCPAllowed
+    return VStack(spacing: 0) {
       Rectangle()
         .fill(Color.theme.browserBarBorder)
         .frame(height: Theme.Stroke.hairline)
 
       HStack(spacing: Theme.Space.note) {
         BrowserGlyphView(
-          glyph: model.mcpAllowed ? BrowserGlyphs.shield : BrowserGlyphs.lock,
+          glyph: mcpAllowed ? BrowserGlyphs.shield : BrowserGlyphs.lock,
           size: 11,
-          color: model.mcpAllowed ? Color.theme.success : Color.theme.textMuted)
+          color: mcpAllowed ? Color.theme.success : Color.theme.textMuted)
         Text(
           localization.string(
-            model.mcpAllowed ? .browserConsoleMCPAllowed : .browserConsoleMCPBlocked)
+            mcpAllowed ? .browserConsoleMCPAllowed : .browserConsoleMCPBlocked)
         )
         .font(Font.theme.browserSidebarProfilePill)
         .foregroundStyle(Color.theme.textMuted)
@@ -221,6 +229,7 @@ struct BrowserConsoleDrawerView: View {
     return Text(title)
       .font(Font.theme.browserConsoleTab)
       .foregroundStyle(selected ? Color.theme.textPrimary : Color.theme.textMuted)
+      .lineLimit(1)
       .padding(.horizontal, 9)
       .frame(height: 24)
       .background(
@@ -229,13 +238,10 @@ struct BrowserConsoleDrawerView: View {
             selected
               ? Color.theme.surfaceInk.opacity(Theme.Opacity.browserButtonActive) : .clear)
       )
+      .layoutPriority(1)
       .contentShape(Rectangle())
       .onTapGesture {
-        guard model.activeTab != tab else { return }
-        if model.activeTab == .console {
-          actions.onBeforeEvalUnmount()
-        }
-        model.activeTab = tab
+        actions.onSelectTab(tab)
       }
   }
 

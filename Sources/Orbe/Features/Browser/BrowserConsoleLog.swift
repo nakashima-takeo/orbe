@@ -2,78 +2,6 @@ import Foundation
 import Observation
 import WebKit
 
-/// Console タブのログ種別。
-enum BrowserConsoleLevel: String, Equatable, Sendable {
-  case log
-  case info
-  case debug
-  case warn
-  case error
-  case evalInput
-  case evalResult
-  case evalError
-}
-
-/// Console タブのフィルタ条件。
-enum BrowserConsoleFilter: String, CaseIterable, Equatable, Sendable {
-  case all
-  case errors
-  case warnings
-}
-
-/// Console ログ 1 行。
-struct BrowserConsoleEntry: Identifiable, Equatable, Sendable {
-  let id: UUID
-  let level: BrowserConsoleLevel
-  let message: String
-  let source: String
-  let timestamp: Date
-  let countsTowardErrorBadge: Bool
-}
-
-/// Network ログ 1 行（`fetch` / `XMLHttpRequest`）。
-struct BrowserNetworkEntry: Identifiable, Equatable, Sendable {
-  let id: UUID
-  let transport: String
-  let method: String
-  let url: String
-  let status: Int
-  let statusText: String
-  let durationMs: Int
-  let aborted: Bool
-  let timestamp: Date
-
-  var isFailureError: Bool {
-    !aborted && (status == 0 || status >= 500)
-  }
-
-  var isClientError: Bool {
-    !aborted && (400..<500).contains(status)
-  }
-}
-
-/// `WKUserContentController` がハンドラを強参照して循環リークするのを防ぐ弱参照プロキシ。
-final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
-  private let handler: @MainActor (WKScriptMessage) -> Void
-
-  init(handler: @escaping @MainActor (WKScriptMessage) -> Void) {
-    self.handler = handler
-    super.init()
-  }
-
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) {
-    if Thread.isMainThread {
-      MainActor.assumeIsolated { handler(message) }
-    } else {
-      DispatchQueue.main.async { [handler] in
-        handler(message)
-      }
-    }
-  }
-}
-
 /// タブ単位の Console / Network ログと JS 評価・文書世代（`docId`）管理。
 @Observable @MainActor
 final class BrowserConsoleLog {
@@ -81,12 +9,20 @@ final class BrowserConsoleLog {
   static let maxEntries = 500
   static let maxMessageLength = 2048
   static let maxSourceLength = 512
+  static let maxDocIdUTF8Bytes = 128
+  static let maxMethodLength = 32
   private static let maxRetiredDocIds = 256
+
+  struct OriginKey: Equatable, Sendable {
+    let scheme: String
+    let host: String
+    let port: Int
+  }
 
   private enum CommitPhase {
     case idle
     case committedAwaitingDocumentStart(normalizedURL: URL?)
-    case documentStartAwaitingCommit
+    case documentStartAwaitingCommit(origin: OriginKey?)
   }
 
   private(set) var entries: [BrowserConsoleEntry] = []
@@ -116,11 +52,19 @@ final class BrowserConsoleLog {
     }
   }
 
-  /// `WKScriptMessage` のペイロードを検証して Console / Network バッファへ反映する。
-  func handleScriptMessage(_ body: Any) {
+  /// メインフレーム由来の `WKScriptMessage` のみを受理し、送信元オリジン付きでバッファへ反映する。
+  func handleScriptMessage(_ message: WKScriptMessage) {
+    guard message.name == Self.messageHandlerName, message.frameInfo.isMainFrame else { return }
+    handleScriptPayload(
+      message.body, senderOrigin: Self.normalizedOrigin(from: message.frameInfo.securityOrigin))
+  }
+
+  /// 検証済み送信元オリジンを伴うペイロードを Console / Network バッファへ反映する。
+  func handleScriptPayload(_ body: Any, senderOrigin: OriginKey? = nil) {
     guard let dict = body as? [String: Any],
       let kind = dict["kind"] as? String,
-      let docId = dict["docId"] as? String, !docId.isEmpty
+      let docId = dict["docId"] as? String,
+      !docId.isEmpty, docId.utf8.count <= Self.maxDocIdUTF8Bytes
     else { return }
 
     switch kind {
@@ -137,24 +81,21 @@ final class BrowserConsoleLog {
         if let committedNormalized, let incomingNormalized,
           committedNormalized != incomingNormalized
         {
-          commitPhase = .documentStartAwaitingCommit
+          commitPhase = .documentStartAwaitingCommit(origin: senderOrigin)
         } else {
           commitPhase = .idle
         }
       case .idle, .documentStartAwaitingCommit:
-        commitPhase = .documentStartAwaitingCommit
+        commitPhase = .documentStartAwaitingCommit(origin: senderOrigin)
       }
       resetBuffers()
     case "console":
       guard accepts(docId: docId) else { return }
       let rawLevel = (dict["level"] as? String ?? "log").lowercased()
       let level = Self.consoleLevel(from: rawLevel)
-      let message = Self.sanitize(
-        dict["message"] as? String ?? "", limit: Self.maxMessageLength)
-      let source = Self.sanitize(
-        dict["source"] as? String ?? "", limit: Self.maxSourceLength)
-      appendConsoleEntry(
-        level: level, message: message, source: source, countsTowardErrorBadge: level == .error)
+      let message = dict["message"] as? String ?? ""
+      let source = dict["source"] as? String ?? ""
+      appendConsoleEntry(level: level, message: message, source: source)
     case "network":
       guard accepts(docId: docId) else { return }
       recordNetworkPayload(dict)
@@ -164,11 +105,14 @@ final class BrowserConsoleLog {
   }
 
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
-  /// `documentStart` 受領済み新文書の初期エラーは消さない。
+  /// `documentStart` 受領済み新文書とオリジンが一致する場合のみ初期エラーを保持する。
   func handleDidCommit(url: URL? = nil) {
-    if case .documentStartAwaitingCommit = commitPhase {
-      commitPhase = .idle
-      return
+    if case .documentStartAwaitingCommit(let origin) = commitPhase {
+      let committedOrigin = Self.normalizedOrigin(from: url)
+      if let origin, let committedOrigin, origin == committedOrigin {
+        commitPhase = .idle
+        return
+      }
     }
     retireCurrentDocIdIfNeeded()
     documentGeneration &+= 1
@@ -177,27 +121,30 @@ final class BrowserConsoleLog {
     resetBuffers()
   }
 
+  /// 遷移完了・失敗・WebContent 終了時に未到達の `documentStart` 待ちを `.idle` へ収束させる。
+  func handleNavigationSettled() {
+    if case .committedAwaitingDocumentStart = commitPhase {
+      commitPhase = .idle
+    }
+  }
+
   /// 利用者操作によるクリア（現在タブのログと赤バッジを 0 に戻す）。
   func clear() {
     resetBuffers()
   }
 
-  /// 視覚確認・テスト用にログを直接追加する。
-  func appendConsoleEntry(
-    level: BrowserConsoleLevel, message: String, source: String = "",
-    countsTowardErrorBadge: Bool = false
-  ) {
+  /// 視覚確認・テスト用にログを直接追加する。赤エラーバッジは `.error` のみへ累計加算する。
+  func appendConsoleEntry(level: BrowserConsoleLevel, message: String, source: String = "") {
     let entry = BrowserConsoleEntry(
       id: UUID(), level: level,
       message: Self.sanitize(message, limit: Self.maxMessageLength),
       source: Self.sanitize(source, limit: Self.maxSourceLength),
-      timestamp: now(),
-      countsTowardErrorBadge: countsTowardErrorBadge)
+      timestamp: now())
     entries.append(entry)
     if entries.count > Self.maxEntries {
       entries.removeFirst(entries.count - Self.maxEntries)
     }
-    if countsTowardErrorBadge {
+    if level == .error {
       errorCount += 1
     }
     onChange?()
@@ -212,8 +159,7 @@ final class BrowserConsoleLog {
     if entry.isFailureError {
       let summary = Self.networkFailureMessage(entry)
       let source = "\(entry.transport) · \(entry.durationMs)ms"
-      appendConsoleEntry(
-        level: .error, message: summary, source: source, countsTowardErrorBadge: true)
+      appendConsoleEntry(level: .error, message: summary, source: source)
     } else {
       onChange?()
     }
@@ -232,7 +178,8 @@ final class BrowserConsoleLog {
     let startGeneration = documentGeneration
     let startDocId = activeDocId
     appendConsoleEntry(level: .evalInput, message: code)
-    let wrapped = Self.wrappedEvalScript(for: code)
+    let stripped = Self.stripTrailingSemicolons(code)
+    let wrapped = Self.wrappedEvalScript(for: stripped.isEmpty ? code : stripped)
     webView.evaluateJavaScript(wrapped, in: nil, in: .page) { [weak self, weak webView] result in
       DispatchQueue.main.async {
         guard let self,
@@ -295,17 +242,25 @@ final class BrowserConsoleLog {
   }
 
   private func recordNetworkPayload(_ dict: [String: Any]) {
-    let transport = (dict["transport"] as? String ?? "fetch").lowercased()
-    let method = (dict["method"] as? String ?? "GET").uppercased()
+    let rawTransport = (dict["transport"] as? String ?? "").lowercased()
+    guard rawTransport == "fetch" || rawTransport == "xhr" else { return }
+    let rawMethod = dict["method"] as? String ?? "GET"
+    let cleanedMethod = Self.sanitize(rawMethod, limit: Self.maxMethodLength)
+      .replacingOccurrences(of: "\n", with: "")
+      .replacingOccurrences(of: "\t", with: "")
+      .trimmingCharacters(in: .whitespaces)
+      .uppercased()
+    let method = cleanedMethod.isEmpty ? "GET" : cleanedMethod
     let url = Self.sanitize(dict["url"] as? String ?? "", limit: Self.maxSourceLength)
     let status = (dict["status"] as? NSNumber)?.intValue ?? 0
     let statusText = Self.sanitize(dict["statusText"] as? String ?? "", limit: 128)
     let durationMs = max(0, (dict["durationMs"] as? NSNumber)?.intValue ?? 0)
     let aborted = (dict["aborted"] as? NSNumber)?.boolValue ?? false
+    let isOpaque = (dict["opaque"] as? NSNumber)?.boolValue ?? false
     let entry = BrowserNetworkEntry(
-      id: UUID(), transport: transport, method: method, url: url,
+      id: UUID(), transport: rawTransport, method: method, url: url,
       status: status, statusText: statusText, durationMs: durationMs,
-      aborted: aborted, timestamp: now())
+      aborted: aborted, isOpaque: isOpaque, timestamp: now())
     appendNetworkEntry(entry)
   }
 
@@ -338,7 +293,7 @@ final class BrowserConsoleLog {
           self.appendConsoleEntry(level: .evalResult, message: Self.formatNativeResult(value))
         case .failure(let error):
           if Self.isUnsupportedResultTypeError(error) {
-            self.appendConsoleEntry(level: .evalResult, message: "undefined")
+            self.appendConsoleEntry(level: .evalResult, message: "[Unserializable value]")
           } else {
             self.appendConsoleEntry(level: .evalError, message: Self.formatEvalError(error))
           }
@@ -347,8 +302,10 @@ final class BrowserConsoleLog {
       }
     }
   }
+}
 
-  private static func consoleLevel(from raw: String) -> BrowserConsoleLevel {
+extension BrowserConsoleLog {
+  static func consoleLevel(from raw: String) -> BrowserConsoleLevel {
     switch raw {
     case "error": .error
     case "warn": .warn
@@ -358,7 +315,7 @@ final class BrowserConsoleLog {
     }
   }
 
-  private static func networkFailureMessage(_ entry: BrowserNetworkEntry) -> String {
+  static func networkFailureMessage(_ entry: BrowserNetworkEntry) -> String {
     if entry.status == 0 {
       let detail = entry.statusText.isEmpty ? "Network error" : entry.statusText
       return "\(entry.method) \(entry.url) — \(detail)"
@@ -367,13 +324,17 @@ final class BrowserConsoleLog {
     return "\(entry.method) \(entry.url) \(entry.status)\(suffix)"
   }
 
-  /// Bidi 書式文字と制御文字（改行 `\n`・タブ `\t` は維持）を除去し、文字数上限へ収める。
+  /// Bidi 書式文字と制御文字（改行 `\n`・タブ `\t` は維持）を除去し、文字数上限と走査上限へ収める。
   static func sanitize(_ raw: String, limit: Int) -> String {
+    guard limit > 0, !raw.isEmpty else { return "" }
+    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
     var result = ""
-    result.reserveCapacity(min(raw.count, limit))
+    result.reserveCapacity(min(raw.utf8.count, maxScanned))
     var count = 0
+    var scanned = 0
     for scalar in raw.unicodeScalars {
-      if count >= limit { break }
+      if count >= limit || scanned >= maxScanned { break }
+      scanned += 1
       let props = scalar.properties
       if props.isBidiControl { continue }
       switch props.generalCategory {

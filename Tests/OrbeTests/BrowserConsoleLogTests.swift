@@ -21,14 +21,16 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     let page1URL = URL(string: "http://127.0.0.1:8000/page1")!
     let plainURL = URL(string: "http://127.0.0.1:8000/plain.txt")!
 
+    let localOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
+
     // 1. 通常 HTML: didCommit 先着 → documentStart 後着 → エラー記録。
     log.handleDidCommit(url: page1URL)
-    log.handleScriptMessage([
-      "kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString,
-    ])
-    log.handleScriptMessage([
-      "kind": "console", "docId": "doc-1", "level": "error", "message": "err-1",
-    ])
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      senderOrigin: localOrigin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-1", "level": "error", "message": "err-1"],
+      senderOrigin: localOrigin)
     XCTAssertEqual(log.entries.count, 1)
     XCTAssertEqual(log.errorCount, 1)
 
@@ -36,22 +38,22 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     log.handleDidCommit(url: plainURL)
     XCTAssertTrue(log.entries.isEmpty, "非スクリプト文書への didCommit で旧ログを消す")
     XCTAssertEqual(log.errorCount, 0, "非スクリプト文書への didCommit で赤バッジを 0 へ戻す")
-    log.handleScriptMessage([
-      "kind": "console", "docId": "doc-1", "level": "error", "message": "late-err",
-    ])
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-1", "level": "error", "message": "late-err"],
+      senderOrigin: localOrigin)
     XCTAssertTrue(log.entries.isEmpty, "引退済み docId の遅延メッセージは再採用しない")
-    log.handleScriptMessage([
-      "kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString,
-    ])
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      senderOrigin: localOrigin)
     XCTAssertTrue(log.entries.isEmpty, "引退済み docId の documentStart も無視する")
 
     // 3. documentStart 先着 → 初期エラー記録 → didCommit 後着: 新文書の初期エラーを消さない。
-    log.handleScriptMessage([
-      "kind": "documentStart", "docId": "doc-2", "url": "http://127.0.0.1:8000/page2",
-    ])
-    log.handleScriptMessage([
-      "kind": "console", "docId": "doc-2", "level": "error", "message": "boot-err",
-    ])
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-2", "url": "http://127.0.0.1:8000/page2"],
+      senderOrigin: localOrigin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-2", "level": "error", "message": "boot-err"],
+      senderOrigin: localOrigin)
     log.handleDidCommit(url: URL(string: "http://127.0.0.1:8000/page2")!)
     XCTAssertEqual(log.entries.map(\.message), ["boot-err"], "新文書の初期エラーは didCommit で消さない")
     XCTAssertEqual(log.errorCount, 1)
@@ -72,7 +74,7 @@ final class BrowserConsoleLogTests: OrbeTestCase {
 
     log.appendConsoleEntry(level: .info, message: "i")
     log.appendConsoleEntry(level: .warn, message: "w")
-    log.appendConsoleEntry(level: .error, message: "e", countsTowardErrorBadge: true)
+    log.appendConsoleEntry(level: .error, message: "e")
     log.appendConsoleEntry(level: .evalError, message: "ee")
     XCTAssertEqual(log.filteredEntries(filter: .all).count, 4)
     XCTAssertEqual(log.filteredEntries(filter: .warnings).map(\.message), ["w"])

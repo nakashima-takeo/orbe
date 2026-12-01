@@ -106,12 +106,13 @@ struct BrowserNetworkLogRow: View {
 
   private var statusBadgeText: String {
     if entry.aborted { return localization.string(.browserNetworkAborted) }
+    if entry.isOpaque { return "OPAQUE" }
     if entry.status == 0 { return "ERR" }
     return "\(entry.status)"
   }
 
   private var statusColor: Color {
-    if entry.aborted { return Color.theme.textMuted }
+    if entry.aborted || entry.isOpaque { return Color.theme.textMuted }
     if entry.isFailureError { return Color.theme.danger }
     if entry.isClientError { return Color.theme.browserConsoleWarn }
     return Color.theme.success
@@ -135,6 +136,7 @@ struct BrowserConsoleInspectorButton: View {
         .font(Font.theme.browserConsoleTab)
         .foregroundStyle(isHovered ? Color.theme.textPrimary : Color.theme.textSecondary)
         .lineLimit(1)
+        .truncationMode(.tail)
       BrowserGlyphView(
         glyph: BrowserGlyphs.externalArrow, size: 10,
         color: isHovered ? Color.theme.textPrimary : Color.theme.textMuted)
@@ -145,10 +147,10 @@ struct BrowserConsoleInspectorButton: View {
       RoundedRectangle(cornerRadius: 5)
         .fill(isHovered ? Color.theme.surfaceInk.opacity(0.08) : .clear)
     )
-    .fixedSize()
     .contentShape(Rectangle())
     .onHover { isHovered = $0 }
     .onTapGesture(perform: action)
+    .help(title)
   }
 }
 

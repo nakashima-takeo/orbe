@@ -225,7 +225,7 @@ extension DesignFlowSnapshotTests {
       source: "http.ts:118")
     log.appendConsoleEntry(
       level: .error, message: "TypeError: Cannot read properties of undefined (reading 'cursor')",
-      source: "editor-bridge.ts:89", countsTowardErrorBadge: true)
+      source: "editor-bridge.ts:89")
     log.appendNetworkEntry(
       BrowserNetworkEntry(
         id: UUID(), transport: "fetch", method: "GET", url: "/api/v2/workspaces",
