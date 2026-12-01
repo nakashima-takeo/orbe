@@ -3,6 +3,17 @@ import OrbeEditorCore
 
 /// 一覧と新規作成。
 extension RootFiles {
+  struct Entry: Equatable {
+    let name: String
+    let url: URL
+    /// symlink は辿らない（リンク自体の種類）。
+    let isDirectory: Bool
+  }
+
+  enum Error: Swift.Error, Equatable {
+    case alreadyExists(URL)
+  }
+
   /// 名前 `name` の項目を一覧に出すか。`.git` は、フォルダでもファイル（worktree・サブモジュールの印や、壊れた `.git`）でも
   /// 出さない。ツリーの一覧・連なりの先読み・絞り込みの対象の走査が、この 1 つの判定で数える。
   nonisolated static func isListed(_ name: String) -> Bool {

@@ -13,7 +13,8 @@ final class EditorDiffStaged: EditorDiffSource {
   init(id: EditorDiff.Key) {
     self.id = id
     files = RootFiles.shared(for: id.root)
-    files.addObserver(self, versions: interests)
+    files.addObserver(
+      self, versions: interests, counted: [RootFiles.CountedDiff(path: id.path, staged: true)])
     catchUp = RootFilesCatchUp(files) { [weak self] in self?.onChange?(.material) }
   }
 

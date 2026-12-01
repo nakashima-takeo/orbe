@@ -12,17 +12,27 @@ extension EditorPaneView {
       mark: diff.document.map(EditorItemListRow.Mark.init) ?? .none)
   }
 
-  /// 見出しの見え隠れと写しを本体に合わせる（写しが変わらなければ root を替えない）。
-  func refreshHeader() {
-    let subject = headerSubject
-    headerHost.isHidden = subject == nil
-    if headerHost.rootView.subject != subject { headerHost.rootView = headerRoot(subject) }
+  /// 見出しに行数を出すか（表示できない diff では出さない）。
+  private var headerShowsLineCounts: Bool {
+    if case .unavailable? = diff?.content { return false }
+    return true
   }
 
-  func headerRoot(_ subject: DiffFileHeaderRoot.Subject?) -> DiffFileHeaderRoot {
+  /// 見出しの見え隠れと写しを本体に合わせる（写しが変わらなければ root を替えない）。
+  func refreshHeader() {
+    let next = headerRoot()
+    headerHost.isHidden = next.subject == nil
+    let root = headerHost.rootView
+    guard root.subject != next.subject || root.showsLineCounts != next.showsLineCounts else {
+      return
+    }
+    headerHost.rootView = next
+  }
+
+  func headerRoot() -> DiffFileHeaderRoot {
     DiffFileHeaderRoot(
-      localization: localization, subject: subject, scm: scm,
-      openFile: { [weak self] in self?.openHeaderFile() },
+      localization: localization, subject: headerSubject, showsLineCounts: headerShowsLineCounts,
+      scm: scm, openFile: { [weak self] in self?.openHeaderFile() },
       toggleViewed: { [weak self] in self?.toggleHeaderViewed() })
   }
 

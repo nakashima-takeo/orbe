@@ -40,6 +40,13 @@ struct PrChangedFiles {
     list.index[path].map { list.files[$0].change }
   }
 
+  /// ファイル `path` の追加と削除の行数（変更ファイルに無ければ nil）。
+  func lineCounts(of path: String) -> GitLineCounts? {
+    list.index[path].map {
+      GitLineCounts(added: list.files[$0].additions, deleted: list.files[$0].deletions)
+    }
+  }
+
   /// フォルダの木の 1 段。
   private final class Folder {
     var folders: [String: Folder] = [:]
