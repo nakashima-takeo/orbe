@@ -12,7 +12,7 @@ final class ColumnResizeHandle: NSView {
   var shownWidth: () -> CGFloat = { 0 }
   /// ポインタが求める左の区画の幅。
   var onDrag: ((CGFloat) -> Void)?
-  /// 押していたマウスのボタンを離した。
+  /// 掴みを離した。
   var onRelease: (() -> Void)?
   /// ダブルクリックした（nil なら 2 回目の押下も掴みになる）。
   var onDoubleClick: (() -> Void)?
