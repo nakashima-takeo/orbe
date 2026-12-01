@@ -138,6 +138,48 @@ final class BrowserURLInputTests: OrbeTestCase {
     }
   }
 
+  /// スキーム省略＋コロン入力で、単ラベル ASCII ホスト＋有効ポートは `http://` 遷移を維持しつつ、
+  /// 時刻・比率・非 ASCII・末尾ドット付きホスト・括弧 IPv6 非数値ポートは拒否せず検索へ流す。
+  func testResolveSchemelessPortDistinguishesHostsFromTimesRatiosAndNonASCII() {
+    for (input, expected) in [
+      ("dev:3000", "http://dev:3000"),
+      ("dev:3000/api", "http://dev:3000/api"),
+    ] {
+      XCTAssertEqual(
+        BrowserURLInput.resolveInput(input), .navigate(URL(string: expected)!), "入力: \(input)")
+    }
+
+    for input in ["dev:0", "dev:65536", "localhost:0", "localhost:99999", "user:pass@example.com"] {
+      XCTAssertEqual(
+        BrowserURLInput.resolveInput(input), .rejected, "拒否すべき入力が受理された: \(input)")
+    }
+
+    let searchCases = [
+      "12:00",
+      "0:00",
+      "23:00",
+      "12:30",
+      "1:0",
+      "2:0",
+      "3:2",
+      "エラー:0",
+      "エラー:30",
+      "問題:99999",
+      "[::1]:abc",
+      "[::1]:",
+      "3com.com.:0",
+      "3com.com.:8080",
+      "127.0.0.1.:0",
+      "123:456@example.com",
+    ]
+    for input in searchCases {
+      if case .search = BrowserURLInput.resolveInput(input) {
+        continue
+      }
+      XCTFail("検索へフォールバックすべき入力: \(input)")
+    }
+  }
+
   /// URL をホスト部とパス部へ分解し、`about:blank` 等の空ページは nil としてプレースホルダへ落とす。
   func testDisplaySplitsHostAndPathAndOmitsBlankPages() {
     XCTAssertNil(BrowserURLInput.display(nil))

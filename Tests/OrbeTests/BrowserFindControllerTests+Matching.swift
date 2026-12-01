@@ -22,7 +22,7 @@ extension BrowserFindControllerTests {
         </p>
         <pre id='code'>foo   bar
       baz</pre>
-        <div id='preline' style='white-space:pre-line'>one   two\nthree\r\nfour</div>
+        <div id='preline' style='white-space:pre-line'>one   two\nthree&#13;\nfour&#13;five</div>
       </body></html>
       """
     let server = try LocalLoopbackHTTPServer(routes: ["/ws": html])
@@ -57,13 +57,22 @@ extension BrowserFindControllerTests {
     updateQueryAndWait(controller, "bar baz")
     XCTAssertEqual(controller.totalMatches, 0, "<pre> の改行をスペースへ畳まない")
 
-    // white-space: pre-line: 行内連続空白は折り畳むが、LF / CRLF はグループ境界で跨がない。
-    updateQueryAndWait(controller, "one two")
-    XCTAssertEqual(controller.totalMatches, 1)
-    updateQueryAndWait(controller, "two three")
-    XCTAssertEqual(controller.totalMatches, 0, "pre-line の LF を跨いで一致しない")
-    updateQueryAndWait(controller, "three four")
-    XCTAssertEqual(controller.totalMatches, 0, "pre-line の CRLF を跨いで一致しない")
+    // white-space: pre-line: DOM に残る CR を前提確認したうえで、LF / CRLF / 単独 CR を跨がない。
+    XCTAssertTrue(
+      evalBool(
+        runtime.webView, "document.getElementById('preline').firstChild.nodeValue.includes('\\r')"),
+      "前提: DOM 上の pre-line テキストノードに CR が残存している")
+    for (query, expected, reason) in [
+      ("one two", 1, "行内連続空白は折り畳む"),
+      ("two three", 0, "pre-line の LF を跨いで一致しない"),
+      ("three four", 0, "pre-line の CRLF を跨いで一致しない"),
+      ("four five", 0, "pre-line の単独 CR を跨いで一致しない"),
+      ("four", 1, "CRLF 後続語自体は一致する"),
+      ("five", 1, "単独 CR 後続語自体は一致する"),
+    ] {
+      updateQueryAndWait(controller, query)
+      XCTAssertEqual(controller.totalMatches, expected, "\(query): \(reason)")
+    }
   }
 
   /// インライン Shadow host の tree scope 境界分断、ネスト `<slot>` 投影、
@@ -150,6 +159,10 @@ extension BrowserFindControllerTests {
         <video>skipme video</video>
         <object>skipme object</object>
         <template><p>skipme template</p></template>
+        <div style='content-visibility:hidden'><p style='visibility:visible'>skipme cv-hidden</p></div>
+        <div style='content-visibility:auto'>keepme cv-auto</div>
+        <span style='display:inline;content-visibility:hidden'>keepme cv-inline</span>
+        <div style='visibility:hidden'>skipme vis-parent<span style='visibility:visible'>keepme vis-child</span></div>
       </body></html>
       """
     let server = try LocalLoopbackHTTPServer(routes: ["/exclude": html])
@@ -163,15 +176,81 @@ extension BrowserFindControllerTests {
     controller.open(for: runtime.webView, committedURL: runtime.committedURL)
 
     updateQueryAndWait(controller, "skipme")
-    XCTAssertEqual(controller.totalMatches, 0, "不可視・フォールバック要素は一切ヒットしない")
+    XCTAssertEqual(controller.totalMatches, 0, "不可視・content-visibility:hidden・フォールバック要素は一致しない")
 
     updateQueryAndWait(controller, "keepme")
     XCTAssertEqual(
-      controller.totalMatches, 4,
-      "可視 SVG <text>・閉 <details> の第 1 <summary>・開 <details> の summary/本文のみ一致する")
+      controller.totalMatches, 7,
+      "可視 SVG・details・content-visibility:auto/非適用 inline・visibility 再可視化子孫のみ一致する")
   }
 
-  /// `stepScript` が 0 件後の遅延描画・`collapsed` Range・親部分木切断で確実に再構築することを守る。
+  /// `<slot>` の逆順投影・`slotAssignment: "manual"` 逆順・異／同 `<slot>` 非連続割当で
+  /// グループを分断し、`collapsed` Range 混入や別スロット誤ハイライトを防ぐことを守る。
+  func testFindSlotReverseOrderManualAssignmentAndNonContiguousBoundaries() throws {
+    let html = """
+      <!doctype html><html><body>
+        <div id='rev'><span slot='first'>alpha</span><span slot='second'>beta</span></div>
+        <p>beta</p><p>beta</p>
+        <div id='manual'><span id='m1'>m-first</span><span id='m2'>m-second</span></div>
+        <div id='split'>
+          <span slot='a'>left</span><span>unprojected-mid</span><span slot='b'>right</span>
+          <span slot='s1'>part1</span><span slot='other'>other-vis</span><span slot='s1'>part2</span>
+          <span slot='s2'>join</span><span slot='s2'>ed</span>
+        </div>
+        <script>
+          const rev = document.getElementById('rev').attachShadow({ mode: 'open' });
+          rev.innerHTML = '<slot name="second"></slot><slot name="first"></slot>';
+          const man = document.getElementById('manual').attachShadow({
+            mode: 'open', slotAssignment: 'manual'
+          });
+          man.innerHTML = '<slot id="ms"></slot>';
+          man.getElementById('ms').assign(
+            document.getElementById('m2'), document.getElementById('m1'));
+          const sp = document.getElementById('split').attachShadow({ mode: 'open' });
+          sp.innerHTML =
+            '<slot name="a"></slot><slot name="b"></slot>'
+            + '<slot name="s1"></slot><slot name="other"></slot><slot name="s2"></slot>';
+        </script>
+      </body></html>
+      """
+    let server = try LocalLoopbackHTTPServer(routes: ["/slots": html])
+    defer { server.stop() }
+
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+    loadAndWait(runtime, url: server.url(for: "/slots"))
+
+    let controller = BrowserFindController()
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
+
+    for (query, expected, reason) in [
+      ("betaalpha", 0, "名前付き <slot> 逆順投影境界で collapsed Range を作らない"),
+      ("m-secondm-first", 0, "slotAssignment: manual 逆順割当で collapsed Range を作らない"),
+      ("m-second", 1, "manual 逆順の先頭投影は一致する"),
+      ("m-first", 1, "manual 逆順の後続投影は一致する"),
+      ("leftright", 0, "別 <slot> 間の未投影 Light DOM 越しに連結しない"),
+      ("part1part2", 0, "同一 <slot> 内の非連続割当で間にある別スロットを包含しない"),
+      ("part1", 1, "非連続割当の前要素自体は一致する"),
+      ("part2", 1, "非連続割当の後要素自体は一致する"),
+      ("other-vis", 1, "間に挟まった別スロット要素自体は一致する"),
+      ("joined", 1, "同一 <slot> 内の連続割当は通常どおり連結一致する"),
+    ] {
+      updateQueryAndWait(controller, query)
+      XCTAssertEqual(controller.totalMatches, expected, "\(query): \(reason)")
+    }
+
+    // 逆順投影後に他の一致へ stepAndWait で正常進行できる（collapsed による 0 巻き戻しがない）。
+    updateQueryAndWait(controller, "beta")
+    XCTAssertEqual(controller.totalMatches, 3)
+    XCTAssertEqual(controller.displayCurrentNumber, 1)
+    stepAndWait(controller, forward: true)
+    XCTAssertEqual(controller.displayCurrentNumber, 2)
+    stepAndWait(controller, forward: true)
+    XCTAssertEqual(controller.displayCurrentNumber, 3)
+  }
+
+  /// `stepScript` が 0 件後の遅延描画・`collapsed` Range・Shadow Host 切断による
+  /// 非 `collapsed` かつ `!isConnected` な Range で確実に再構築することを守る。
   func testFindStepRebuildsAfterDelayedRenderCollapsedAndDisconnectedSubtree() throws {
     let server = try LocalLoopbackHTTPServer(routes: [
       "/dyn": "<!doctype html><html><body><div id='root'></div></body></html>"
@@ -191,8 +270,12 @@ extension BrowserFindControllerTests {
     // 1. 0 件後に要素が遅延描画されたら Enter（findNext）で再構築して一致を拾う。
     evalVoid(
       runtime.webView,
-      "document.getElementById('root').innerHTML = "
-        + "'<p id=\"d1\">alpha</p><div id=\"wrap\"><p>alpha</p></div>';")
+      """
+      const root = document.getElementById('root');
+      root.innerHTML = '<p id="d1">alpha</p><div id="sh-host"></div>';
+      const sr = document.getElementById('sh-host').attachShadow({ mode: 'open' });
+      sr.innerHTML = '<p>alpha</p>';
+      """)
     stepAndWait(controller, forward: true)
     XCTAssertEqual(controller.totalMatches, 2, "0 件後の遅延描画を再構築して拾う")
     XCTAssertEqual(controller.displayCurrentNumber, 1)
@@ -204,11 +287,34 @@ extension BrowserFindControllerTests {
     XCTAssertEqual(controller.totalMatches, 1, "collapsed Range 検知で再構築される")
     XCTAssertEqual(controller.displayCurrentNumber, 1)
 
-    // 3. 祖先コンテナごと切断され Range が非 collapsed のまま非接続になっても再構築して 0 件へ落とす。
-    evalVoid(runtime.webView, "document.getElementById('wrap').remove();")
+    // 3. Shadow Host 切断で Range が非 collapsed かつ !isConnected になっても再構築して 0 件へ落とす。
+    evalVoid(runtime.webView, "document.getElementById('sh-host').remove();")
+    XCTAssertTrue(
+      evalBoolInFindWorld(
+        runtime.webView,
+        """
+        const st = globalThis.__orbeFind;
+        if (!st || st.ranges.length !== 1) return false;
+        const r = st.ranges[0];
+        return !r.startContainer.isConnected && !r.endContainer.isConnected && !r.collapsed;
+        """),
+      "前提: Shadow Host 削除直後は非 collapsed かつ !isConnected な Range が残っている")
     stepAndWait(controller, forward: true)
-    XCTAssertEqual(controller.totalMatches, 0, "部分木切断検知で再構築される")
+    XCTAssertEqual(controller.totalMatches, 0, "!isConnected 検知で再構築される")
     XCTAssertTrue(controller.hasSettledResult)
     XCTAssertFalse(hasHighlights(in: runtime.webView))
+  }
+
+  func evalBoolInFindWorld(_ webView: WKWebView, _ script: String) -> Bool {
+    var result: Bool?
+    webView.callAsyncJavaScript(
+      script, arguments: [:], in: nil, in: BrowserFindController.world
+    ) { res in
+      DispatchQueue.main.async {
+        if case .success(let val) = res, let b = val as? Bool { result = b } else { result = false }
+      }
+    }
+    pumpMain(until: { result != nil }, timeout: 5, "Find 隔離ワールド真偽評価")
+    return result ?? false
   }
 }

@@ -42,18 +42,6 @@ final class BrowserSiteDataTests: OrbeTestCase {
       BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "app.example.com"))
     XCTAssertFalse(
       BrowserSiteDataMatcher.matchesRecordDisplayName("sub.example.com", targetHost: "example.com"))
-    XCTAssertEqual(
-      BrowserSiteDataMatcher.matchingRecordDisplayNames(
-        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "alice.github.io"),
-      ["alice.github.io"])
-    XCTAssertEqual(
-      BrowserSiteDataMatcher.matchingRecordDisplayNames(
-        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "sub.alice.github.io"),
-      ["alice.github.io"])
-    XCTAssertEqual(
-      BrowserSiteDataMatcher.matchingRecordDisplayNames(
-        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "github.io"),
-      ["github.io"])
     XCTAssertTrue(BrowserSiteDataMatcher.matchesRecordDisplayName("[::1]", targetHost: "::1"))
     XCTAssertFalse(
       BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "notexample.com"))
@@ -74,6 +62,40 @@ final class BrowserSiteDataTests: OrbeTestCase {
       BrowserSiteDataMatcher.matchesCookieDomain("a.example.com", targetHost: "b.example.com"))
     XCTAssertFalse(
       BrowserSiteDataMatcher.matchesCookieDomain(".example.com", targetHost: "badexample.com"))
+  }
+
+  /// マルチレベル Public Suffix（`github.io` 等）配下で子方向巻き込みを拒否し、
+  /// 完全一致優先・次点で最長の複数ラベル親一致のみを選ぶことを守る。
+  func testSiteDataMatcherSelectsExactOrLongestParentWithoutChildSweep() {
+    XCTAssertFalse(
+      BrowserSiteDataMatcher.matchesRecordDisplayName("alice.github.io", targetHost: "github.io"),
+      "親ホスト消去で独立子サイトレコードを巻き込まない")
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["alice.github.io", "bob.github.io"], targetHost: "github.io"),
+      [], "完全一致が無い親ホスト消去で子サイトレコードへフォールバックしない")
+
+    let records = ["github.io", "alice.github.io", "bob.github.io"]
+    let reversedRecords = Array(records.reversed())
+    for list in [records, reversedRecords] {
+      XCTAssertEqual(
+        BrowserSiteDataMatcher.matchingRecordDisplayNames(list, targetHost: "alice.github.io"),
+        ["alice.github.io"], "完全一致が存在するとき親レコードを巻き込まない")
+      XCTAssertEqual(
+        BrowserSiteDataMatcher.matchingRecordDisplayNames(list, targetHost: "sub.alice.github.io"),
+        ["alice.github.io"], "完全一致が無いサブドメインは最長の親一致のみを選ぶ")
+      XCTAssertEqual(
+        BrowserSiteDataMatcher.matchingRecordDisplayNames(list, targetHost: "github.io"),
+        ["github.io"], "親ホスト自身の完全一致のみを選び子サイトを巻き込まない")
+    }
+
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["github.io", "alice.github.io", "ALICE.github.io."], targetHost: "sub.alice.github.io"),
+      ["alice.github.io", "ALICE.github.io."], "同一最長親名のレコードはすべて対象に含める")
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["dev"], targetHost: "orbe.dev"),
+      [], "単ラベルレコードは親一致の対象外")
   }
 
   /// 単ラベルホスト（`dev` 等）の双方向非一致と、先頭ドットなし host-only Cookie・IPv6 境界を守る。
