@@ -3,21 +3,24 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの面ごとの見せ方（`PrPanel`）——出している間だけ worktree の今の PR を見ること、列のキー（↑↓ は選べる行だけを
-/// 渡り、ファイル行なら PR の diff を仮の文書として開く。← → はフォルダと区分の開閉と親・子への移動。Enter はファイル行を
-/// 普通の文書として開き、フォルダと見出しは開閉。押し続けた ↑↓ は離すまで開かない）、選択の選び直し、フォルダのチェック。
-/// GitHub は差し替えの構造体が答え、git は一時リポジトリで実際に問う。
+/// PR のパネルの面ごとの見せ方（`PrPanel`）——出している間だけ worktree の今の PR を見ること、列のキー（↑↓ は行を渡り、
+/// ファイル行なら PR の diff を仮の文書として開き、「概要」の行なら概要を出す。← → はフォルダの開閉と親・子への移動。Enter は
+/// ファイル行を普通の文書として開き、フォルダは開閉。押し続けた ↑↓ は離すまで開かない）、選択の選び直し、フォルダの
+/// チェック（「概要」の行・切り替え・絞り込みは `+Filter`）。GitHub は差し替えの構造体が答え、git は一時リポジトリで実際に
+/// 問う。
 ///
-/// 壊れると何が起きるか: パネルを隠しても GitHub に問い合わせ続ける・出しても PR が出ない。↓ がコミットの行に止まる・
-/// フォルダへ動いただけで diff が開く。← で親へ戻れない。畳んだ後や、選んでいた行が読み直しで消えた後の ↑↓ が列の先頭へ
-/// 飛ぶ。Enter でファイルが普通の文書として開かない。↓ を押し続けると 1 行ごとに diff を開く・Enter や本文へ移った後に、待って
-/// いた前の行の diff が開く。一部だけ確認済みのフォルダのチェックを押すと、付けるはずが配下の確認済みを全部外す。
+/// 壊れると何が起きるか: パネルを隠しても GitHub に問い合わせ続ける・出しても PR が出ない。フォルダへ動いただけで diff が
+/// 開く。← で親へ戻れない。畳んだ後や、選んでいた行が読み直しで消えた後の ↑↓ が列の先頭へ飛ぶ。Enter でファイルが普通の
+/// 文書として開かない。↓ を押し続けると 1 行ごとに diff を開く・Enter や本文へ移った後に、待っていた前の行の diff が開く。
+/// 一部だけ確認済みのフォルダのチェックを押すと、付けるはずが配下の確認済みを全部外す。
 @MainActor
 final class PrPanelTests: OrbeTestCase {
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
   var panel: PrPanel!
   private var writes: [(viewed: Bool, paths: Set<String>)] = []
   private var opened: [(key: EditorDiff.Key, opening: ScmPanel.Opening)] = []
+  /// 概要を出した回数。
+  var overviews = 0
   private let me = GitHubRepoName(nameWithOwner: "me/r")
   /// 変更ファイル（テストが書き換えて、次の読み直しに答えさせる）。src/a/x.swift だけが確認済み。
   private var files = ["src/a/x.swift", "src/a/y.swift", "src/b.swift", "README.md"]
@@ -56,6 +59,7 @@ final class PrPanelTests: OrbeTestCase {
     reviewHead = head
     writes = []
     opened = []
+    overviews = 0
     asTree = true
     open = true
     panel = PrPanel(root: repo.root, source: source)
@@ -63,6 +67,7 @@ final class PrPanelTests: OrbeTestCase {
     panel.onViewAsTree = { [unowned self] in asTree = $0 }
     panel.navigation.delay.schedule = { _, fire in fire() }
     panel.onOpenDiff = { [unowned self] key, opening in opened.append((key, opening)) }
+    panel.onShowOverview = { [unowned self] in overviews += 1 }
   }
 
   override func tearDown() {
@@ -71,18 +76,18 @@ final class PrPanelTests: OrbeTestCase {
   }
 
   /// 面が見えていて PR の画面を出している姿にする（追ってから中身も読む）。
-  private func show(_ panel: PrPanel) {
+  func show(_ panel: PrPanel) {
     panel.isTracking = true
     panel.isShown = true
   }
 
   /// 面が隠れた姿にする（中身を読むのをやめてから追うのをやめる）。
-  private func hide(_ panel: PrPanel) {
+  func hide(_ panel: PrPanel) {
     panel.isShown = false
     panel.isTracking = false
   }
 
-  private var source: PullRequestSource {
+  var source: PullRequestSource {
     let ref = GitHubBranchRef(repo: me, branch: "feat")
     return PullRequestSource(
       branchPullRequests: { [unowned self] _, branch, completion in
@@ -165,7 +170,7 @@ final class PrPanelTests: OrbeTestCase {
     return try XCTUnwrap(panel.state)
   }
 
-  private func row(_ id: PrRowID) throws -> Int {
+  func row(_ id: PrRowID) throws -> Int {
     try XCTUnwrap(panel.layout.index[id], "\(id) の行")
   }
 
@@ -183,30 +188,31 @@ final class PrPanelTests: OrbeTestCase {
 
   // MARK: - キー
 
-  /// ↓ は未選択なら先頭から、区分の見出し・フォルダ・ファイル行だけを順に渡り（コミットの行は飛ばす）、末尾で止まる。
-  /// ファイル行へ動いたときだけ、その PR の diff を仮の文書として開く。
-  func testDownCrossesOnlySelectableRowsAndPreviewsTheFilesItReaches() throws {
+  /// ↓ は「概要」の行から、フォルダ・ファイル行を順に渡り、末尾で止まる。ファイル行へ動いたときだけ、その PR の diff を
+  /// 仮の文書として開き、「概要」の行へ戻ると概要を出す。
+  func testDownCrossesTheRowsAndPreviewsTheFilesItReaches() throws {
     let state = try shown()
+    panel.select(nil)
     var visited: [PrRowID?] = []
-    for _ in 0..<9 {
+    for _ in 0..<8 {
       panel.moveSelection(by: 1, isRepeat: false, in: panel.layout)
       visited.append(panel.selection)
     }
     XCTAssertEqual(
       visited,
       [
-        .section(.commits), .section(.files), .folder("src"), .folder("src/a"),
-        .file("src/a/x.swift"), .file("src/a/y.swift"), .file("src/b.swift"), .file("README.md"),
-        .file("README.md"),
+        .overview, .folder("src"), .folder("src/a"), .file("src/a/x.swift"),
+        .file("src/a/y.swift"), .file("src/b.swift"), .file("README.md"), .file("README.md"),
       ])
     XCTAssertEqual(
       opened.map(\.key.path), ["src/a/x.swift", "src/a/y.swift", "src/b.swift", "README.md"],
-      "見出しとフォルダでは開かない")
+      "フォルダでは開かない")
     XCTAssertTrue(opened.allSatisfy { $0.key.kind == .pullRequest(state) && $0.opening == .browse })
+    XCTAssertEqual(overviews, 1, "「概要」の行へ動くと概要を出す")
   }
 
-  /// ← はファイル・フォルダから親のフォルダへ、開いたフォルダなら畳み、一番上のフォルダからは変更ファイルの見出しへ。
-  /// → は畳んだフォルダを開き、開いたフォルダなら最初の子へ動く（ファイルなら仮の文書として開く）。
+  /// ← はファイル・フォルダから親のフォルダへ、開いたフォルダなら畳み、一番上の段からは動かない。→ は畳んだフォルダを
+  /// 開き、開いたフォルダなら最初の子へ動く（ファイルなら仮の文書として開く）。
   func testLeftAndRightWalkUpAndDownTheTree() throws {
     _ = try shown()
     panel.select(.file("src/a/y.swift"))
@@ -217,10 +223,9 @@ final class PrPanelTests: OrbeTestCase {
     }
     XCTAssertEqual(
       walked,
-      [.folder("src/a"), .folder("src/a"), .folder("src"), .folder("src"), .section(.files)])
+      [.folder("src/a"), .folder("src/a"), .folder("src"), .folder("src"), .folder("src")])
     XCTAssertEqual(panel.closedFolders, ["src", "src/a"], "開いたフォルダは ← で畳む")
 
-    panel.select(.folder("src"))
     walked = []
     for _ in 0..<4 {
       panel.moveRight(isRepeat: false, in: panel.layout)
@@ -232,8 +237,8 @@ final class PrPanelTests: OrbeTestCase {
     XCTAssertEqual(opened.map(\.key.path), ["src/a/x.swift"], "ファイルへ動いたときだけ開く")
   }
 
-  /// Enter はファイル行を普通の文書として開き、フォルダと区分の見出しは開閉するだけで開かない。
-  func testEnterOpensAFileForGoodAndTogglesFoldersAndHeaders() throws {
+  /// Enter はファイル行を普通の文書として開き、フォルダは開閉するだけで開かず、「概要」の行は概要を出す。
+  func testEnterOpensAFileForGoodAndTogglesFolders() throws {
     _ = try shown()
     let list = PrListSource(panel: panel)
     let enter = RowListKey(action: .enter, isRepeat: false)
@@ -246,10 +251,11 @@ final class PrPanelTests: OrbeTestCase {
     panel.select(.folder("src"))
     list.perform(enter, in: panel.layout)
     XCTAssertEqual(panel.closedFolders, ["src"], "フォルダは畳む")
-    panel.select(.section(.commits))
+    XCTAssertEqual(opened.count, 1, "フォルダでは開かない")
+
+    panel.select(.overview)
     list.perform(enter, in: panel.layout)
-    XCTAssertFalse(panel.isOpen(.commits), "見出しは畳む")
-    XCTAssertEqual(opened.count, 1, "フォルダと見出しでは開かない")
+    XCTAssertEqual(overviews, 1)
   }
 
   /// ↓ を押し続けると、押し始めの行はすぐ開き、押している間は開かず、離したら最後の行を開く。
@@ -289,26 +295,20 @@ final class PrPanelTests: OrbeTestCase {
     }
   }
 
-  /// 選択はいつも見えている行にある——フォルダを畳めば、その下の選択（ファイルでもフォルダでも）はそのフォルダへ、
-  /// 区分を畳めば、その下の選択は区分の見出しへ移る。
+  /// 選択はいつも見えている行にある——フォルダを畳めば、その下の選択（ファイルでもフォルダでも）はそのフォルダへ移る。
   func testCollapsingMovesAHiddenSelectionToTheCollapsedRow() throws {
     _ = try shown()
     panel.select(.file("src/a/x.swift"))
-    panel.toggleFolder("src")
+    panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
     XCTAssertEqual(panel.selection, .folder("src"), "下のファイル")
-    panel.toggleFolder("src")
+    panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
 
     panel.select(.folder("src/a"))
-    panel.toggleFolder("src")
+    panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
     XCTAssertEqual(panel.selection, .folder("src"), "下のフォルダ")
-    panel.toggleFolder("src")
-
-    panel.select(.file("README.md"))
-    panel.toggle(.files)
-    XCTAssertEqual(panel.selection, .section(.files), "区分の下")
   }
 
-  /// 読み直しで選んでいた行が PR から消えれば、変更ファイルの区分の同じ位置の行（無ければ最後の行）を選び、区分に行が
+  /// 読み直しで選んでいた行が PR から消えれば、変更ファイルの行の同じ位置の行（無ければ最後の行）を選び、変更ファイルの行が
   /// 無くなれば選択を外す。消えた行を選び直しても開かない。
   func testARowThatLeavesThePullRequestHandsTheSelectionToTheRowInItsPlace() throws {
     _ = try shown()
@@ -321,7 +321,7 @@ final class PrPanelTests: OrbeTestCase {
     XCTAssertEqual(panel.selection, .file("src/b.swift"), "同じ位置に行が無ければ最後の行")
 
     reload(files: [])
-    XCTAssertNil(panel.selection, "区分に行が無ければ外す")
+    XCTAssertNil(panel.selection, "変更ファイルの行が無ければ外す")
     XCTAssertTrue(opened.isEmpty, "選び直しでは開かない")
   }
 
@@ -340,17 +340,17 @@ final class PrPanelTests: OrbeTestCase {
     XCTAssertEqual(closings, 1, "列が消える前に 1 回知らせる")
   }
 
-  /// 見出しの切り替えでリストにすれば、その場で行を組み直す。消えたフォルダの選択は配下の最初のファイルへ移り、ファイルの
+  /// リスト表示のボタンでリストにすれば、その場で行を組み直す。消えたフォルダの選択は配下の最初のファイルへ移り、ファイルの
   /// 選択はツリーに戻してもそのまま。
   func testSwitchingToTheListRebuildsTheRowsAtOnce() throws {
     _ = try shown()
     panel.select(.folder("src/a"))
-    panel.press(try row(.section(.files)), .list, in: panel.layout)
+    panel.toggleViewAsTree()
     XCTAssertFalse(asTree, "アプリ全体の選択へ書く")
     XCTAssertNil(panel.layout.index[.folder("src")], "リストにはフォルダの行が無い")
     XCTAssertEqual(panel.selection, .file("src/a/x.swift"), "配下の最初のファイル")
 
-    panel.press(try row(.section(.files)), .tree, in: panel.layout)
+    panel.toggleViewAsTree()
     XCTAssertNotNil(panel.layout.index[.folder("src")], "ツリーに戻す")
     XCTAssertEqual(panel.selection, .file("src/a/x.swift"), "ファイルの選択はそのまま")
   }

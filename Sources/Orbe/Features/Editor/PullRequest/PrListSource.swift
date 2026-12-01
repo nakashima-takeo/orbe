@@ -1,12 +1,12 @@
 import AppKit
 
-/// PR のパネルの列の源——`PrPanel` の行の組を行の列（`RowList`）へ渡し、列の操作をパネルの操作へ届ける。行の確認済みは、
-/// 描くたびに PR ごとの状態から読む。
+/// PR のパネルの変更ファイルの列の源——`PrPanel` の行の組を行の列（`RowList`）へ渡し、列の操作をパネルの操作へ届ける。行の
+/// 確認済みは、描くたびに PR ごとの状態から読む。「概要」の行は下に 4 の空きを持つ高さ 28、ほかの行は 24。
 ///
-/// キーと焦点はソース管理の変更の列と同じ型: ↑↓ は区分の見出し・フォルダ・ファイル行を渡ってファイル行なら PR の diff を
-/// 開き（押している間は開かず、離したら開く）、← → は見出しとフォルダの開閉と親・子への移動、Enter はファイル行を開いて
-/// 本文へ（見出し・フォルダは開閉）、Esc は選択を外す。ファイル行のシングルクリックは選んで開き、ダブルクリックは開いて
-/// 本文へ。見出し・フォルダのクリックは開閉。コミットの行は押せない。
+/// キーと焦点はソース管理の変更の列と同じ型: ↑↓ は「概要」・フォルダ・ファイル行を渡って、ファイル行なら PR の diff を、
+/// 「概要」なら概要を本体に出し（押している間は出さず、離したら出す）、← → はフォルダの開閉と親・子への移動、Enter は
+/// ファイル行を開いて本文へ（フォルダは開閉、「概要」は概要を出す）、Esc は選択を外す。ファイル行のシングルクリックは選んで
+/// 開き、ダブルクリックは開いて本文へ。フォルダのクリックは開閉。
 final class PrListSource: RowListSource {
   let panel: PrPanel
   /// 行の文言の言語（列を載せる view が環境から写す）。
@@ -19,6 +19,12 @@ final class PrListSource: RowListSource {
   var rows: PrLayout { panel.layout }
 
   func rowCount(in layout: PrLayout) -> Int { layout.items.count }
+
+  func rowHeights(in layout: PrLayout) -> [CGFloat]? {
+    layout.items.map {
+      $0 == .overview ? Theme.Layout.editorPrOverviewRow : Theme.Layout.editorPrRow
+    }
+  }
 
   func makeRowView() -> PrRowView { PrRowView(frame: .zero) }
 
@@ -45,7 +51,7 @@ final class PrListSource: RowListSource {
     case .down: panel.moveSelection(by: 1, isRepeat: key.isRepeat, in: layout)
     case .left: panel.moveLeft(in: layout)
     case .right: panel.moveRight(isRepeat: key.isRepeat, in: layout)
-    case .enter: panel.activateSelection()
+    case .enter: panel.activateSelection(in: layout)
     case .escape: panel.select(nil)
     }
   }
@@ -58,8 +64,7 @@ final class PrListSource: RowListSource {
 
   func press(_ row: Int, control: Int, in layout: PrLayout) -> RowListAnchor<PrRowID>? {
     guard let control = PrControl(rawValue: control) else { return nil }
-    panel.press(row, control, in: layout)
-    return nil
+    return panel.press(row, control, in: layout)
   }
 
   func select(_ row: Int, in layout: PrLayout) {
@@ -73,10 +78,9 @@ final class PrListSource: RowListSource {
     let state = panel.state
     let viewed =
       switch item {
-      case .section(.files, _, _): state?.viewedCount.viewed ?? 0
-      case .folder(_, _, _, let files): panel.viewedCount(of: files)
+      case .folder(_, _, _, _, let files): panel.viewedCount(of: files)
       case .file(let path, _, _): state?.isViewed(path) == true ? 1 : 0
-      case .section(.commits, _, _), .olderCommits, .commit: 0
+      case .overview: 0
       }
     let comments = if case .file(let path, _, _) = item { panel.commentCount(of: path) } else { 0 }
     return PrRowView.Facts(viewed: viewed, asTree: panel.asTree, comments: comments)

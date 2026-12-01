@@ -16,7 +16,7 @@ extension PullRequestPaneTests {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
     pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 列に焦点")
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が自動で開く")
+    openDiff("src/a.swift", hosted)
     let state = try XCTUnwrap(hosted.pane.pullRequest.state)
     let shown = try XCTUnwrap(hosted.pane.diff).id.path
     let selected = shown == "b.swift" ? "src/a.swift" : "b.swift"
@@ -38,7 +38,7 @@ extension PullRequestPaneTests {
   func testVWhileThePaneHoldsTheFocusForTheListDoesNothing() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が自動で開く")
+    openDiff("src/a.swift", hosted)
     let state = try XCTUnwrap(hosted.pane.pullRequest.state)
     let shown = try XCTUnwrap(hosted.pane.diff).id.path
     hosted.pane.switchScreen(.files)

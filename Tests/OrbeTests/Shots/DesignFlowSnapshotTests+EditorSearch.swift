@@ -20,6 +20,7 @@ extension DesignFlowSnapshotTests {
     let search = pane.projectSearch
     try flow(
       "editor_search", size: NSSize(width: 1100, height: 640), render: { scene.view },
+      appearances: [true, false],
       steps: [
         ("command_shift_f", { pane.showProjectSearch(seed: pane.projectSearchSeed()) }),
         (

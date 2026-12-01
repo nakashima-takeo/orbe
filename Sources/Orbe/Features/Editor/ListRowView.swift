@@ -1,6 +1,6 @@
 import AppKit
 
-/// 行の列（`RowListView`）の行の view の基底。行の番号と選択（地は selectionFill。焦点の有無で色を変えない。地の形は派生が
+/// 行の列（`RowListView`）の行の view の基底。行の番号と選択（地は editorListSelection。焦点の有無で色を変えない。地の形は派生が
 /// `drawSelection` で決める——既定は行の全面）とポインタの位置を持ち、VoiceOver には行（AX の row）として何行目か・選択を渡す。中身は派生が `drawContent` で描き、中身の文字列（AX の
 /// ラベル）も派生が渡す。押下は列が受ける（行は素通し）——行の中に押せる部品を置く派生は、その位置を `control(at:)` で答える。
 class ListRowView: NSView {

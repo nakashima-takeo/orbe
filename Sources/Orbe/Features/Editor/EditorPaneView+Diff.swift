@@ -4,6 +4,12 @@ import OrbeEditorCore
 /// diff の本体——インラインなら新しい側の面 1 枚、並列なら左右 2 面と境の線（1px）、表示できないなら理由の一文（空状態と
 /// 同じ器）。見え方の付け外しは diff の `present` / `dismiss`。見せ方は本体の幅で決まる。
 extension EditorPaneView {
+  /// 本体が diff なら、その diff。
+  var diff: EditorDiff? {
+    if case .diff(let diff) = body { return diff }
+    return nil
+  }
+
   /// 本体の今の幅での見せ方。
   var fittingDiffMode: EditorDiff.Mode { EditorDiff.Mode(bodyWidth: bodyRect.width) }
 
@@ -122,27 +128,30 @@ extension EditorPaneView {
     diff.onFocusChange = on ? { [weak self] _ in self?.focusDidChange() } : nil
   }
 
-  /// 本体に文字だけを出す器（空・使えないときの表示・表示できない diff の一文・読み込み中の diff）の見え隠れと中身。
+  /// 本体に文字だけを出す器（空・使えないときの表示・表示できない diff の一文・読み込み中の diff）と、PR の概要の host の
+  /// 見え隠れと中身。
   func refreshNotice() {
     switch body {
-    case .document: faceHost.isHidden = true
+    case .document, .overview: faceHost.isHidden = true
     case .diff(let diff): faceHost.isHidden = diff.content == .ready
     case .empty: faceHost.isHidden = false
     }
+    let showsOverview = if case .overview = body { true } else { false }
+    if overviewHost.isHidden == showsOverview { overviewHost.isHidden = !showsOverview }
     let content = faceContent
     if faceHost.rootView.content != content { faceHost.rootView = faceRoot(content) }
   }
 
-  /// 器の root。空・使えないときの表示は今の一覧の状態を読み、ボタンの外を押せば面が焦点を取る。
+  /// 器の root。空・使えないときの表示は今のソース管理パネルの状態を読む。
   func faceRoot(_ content: EditorFaceRoot.Content) -> EditorFaceRoot {
-    EditorFaceRoot(
-      localization: localization, content: content, scm: scm, pullRequest: pullRequest
-    ) { [weak self] in self?.focusEditor() }
+    EditorFaceRoot(localization: localization, content: content, scm: scm)
   }
 
-  /// 器に出すもの。本体が空なら、その画面の空・使えないときの表示。
+  /// 器に出すもの。本体が空なら、その画面（Files か Changes）の空・使えないときの表示。
   var faceContent: EditorFaceRoot.Content {
-    guard case .diff(let diff) = body else { return .empty(group?.editor.screen ?? .files) }
+    guard case .diff(let diff) = body else {
+      return .empty(group?.editor.screen == .changes ? .changes : .files)
+    }
     switch diff.content {
     case .ready, .loading: return .blank
     case .unavailable(.notText): return .notice(.editorDiffNotText)
@@ -189,10 +198,11 @@ extension EditorPaneView {
   /// 今の PR に合わせる 1 か所。きっかけは、セッションの変化（画面が替わった・diff が閉じた）・面の可視性の変化・一覧の行の
   /// 組み直し・一覧の状態の変化・worktree の今の PR の答えの変化。
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
-  /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる。
+  /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（本体は新しい PR の概要になる）。
   /// - 開いた diff の行を待っていれば、行ができたときに選ぶ。
-  /// - 面が見えていて、今の画面（Changes・PR）に diff が無く、一覧にファイルの行があれば、選んでいる行（ファイルの行でなければ
-  ///   先頭のファイルの行）を開く。画面は選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。
+  /// - 面が見えていて、画面が Changes で diff が無く、一覧にファイルの行があれば、選んでいる行（ファイルの行でなければ
+  ///   先頭のファイルの行）を開く。画面は選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の
+  ///   画面は diff が無ければ概要を出すので、開かない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
@@ -210,14 +220,9 @@ extension EditorPaneView {
         diffAwaitingRow = nil
       }
     }
-    guard isFaceVisible, session.diff(on: session.screen) == nil else { return }
-    let key: EditorDiff.Key?
-    switch session.screen {
-    case .changes: key = scm.rowToOpen.flatMap(scm.diffKey(of:))
-    case .pullRequest: key = pullRequest.fileToOpen.flatMap(pullRequest.diffKey(of:))
-    case .files: key = nil
-    }
-    guard let key else { return }
+    guard isFaceVisible, session.screen == .changes, session.changesDiff == nil,
+      let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
+    else { return }
     try? openDiff(key)
   }
 

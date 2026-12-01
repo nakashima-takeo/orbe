@@ -83,17 +83,18 @@ extension EditorPaneView {
   }
 
   /// 焦点を持っている左の列のパネル（エクスプローラーの絞り込みの欄か行内入力、検索パネルの入力欄か列、ソース管理パネルの列、
-  /// PR のパネルの列）。
+  /// PR のパネルの絞り込みの欄か列）。
   var panelHoldingFocus: EditorShellModel.Panel? {
     switch shell.panel {
     case .files: return tree.explorerFocus != nil ? .files : nil
     case .search: return focusIsInSearchPanel ? .search : nil
     case .sourceControl: return focusIsInSourceControl ? .sourceControl : nil
-    case .pullRequest: return focusIsInPullRequest ? .pullRequest : nil
+    case .pullRequest:
+      return focusIsInPullRequest || pullRequest.isFilterFocused ? .pullRequest : nil
     }
   }
 
-  /// 本体（文書の面・diff の面・文字だけの器）の矩形——バーの下、左の列の右。
+  /// 本体（文書の面・diff の面・文字だけの器・PR の概要）の矩形——バーの下、左の列の右。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
     return NSRect(
@@ -125,8 +126,8 @@ extension EditorPaneView {
       x: body.minX, y: body.minY + header, width: body.width, height: body.height - header)
   }
 
-  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・見出し・境の当たり・置き場。本体の面は
-  /// 見出しの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
+  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・PR の概要・見出し・境の当たり・置き場。
+  /// 本体の面は見出しの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
   func assembleViews() {
     for view in [barGround, belowGround, belowBar] {
       view.wantsLayer = true
@@ -135,7 +136,7 @@ extension EditorPaneView {
     addSubview(barGround)
     addSubview(belowBar)
     belowBar.addSubview(belowGround)
-    for host in [sideHost, faceHost, headerHost, barHost] as [NSView] {
+    for host in [sideHost, faceHost, overviewHost, headerHost, barHost] as [NSView] {
       // SwiftUI 背景の alpha を窓まで通す（透過時に不透明ラスタで塞がない）。
       host.wantsLayer = true
       host.layer?.isOpaque = false
@@ -172,6 +173,7 @@ extension EditorPaneView {
     belowGround.frame = NSRect(x: 0, y: bar, width: bounds.width, height: below)
     sideHost.frame = NSRect(x: 0, y: bar, width: min(sideWidth, bounds.width), height: below)
     faceHost.frame = belowHeaderRect
+    overviewHost.frame = bodyRect
     // 見出しの host は、帯の下にはみ出す影の分だけ高い（影の範囲は押下を素通しする）。
     headerHost.frame = NSRect(
       x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width,
@@ -202,7 +204,7 @@ extension EditorPaneView {
     switch body {
     case .document(let document): document.prepareToShow()
     case .diff(let diff): diff.prepareToShow()
-    case .empty: break
+    case .overview, .empty: break
     }
   }
 

@@ -17,7 +17,7 @@ extension EditorPaneView {
   }
 
   /// 焦点の行き先。文書の本体ならそのテキスト面、diff の本体なら見せている面（並列なら最後に焦点のあった側、既定は右）、
-  /// 面が無ければ自分。
+  /// 面が無ければ（概要・空を含む）自分。
   var focusTarget: NSView {
     switch body {
     case .document(let document): return document.surface.responder
@@ -25,18 +25,18 @@ extension EditorPaneView {
       let surfaces = diffSurfaces(diff)
       let surface = diffFocusesLeft ? surfaces.first : surfaces.last
       return surface?.responder ?? self
-    case .empty: return self
+    case .overview, .empty: return self
     }
   }
 
   override var acceptsFirstResponder: Bool { true }
 
-  /// 文字だけの器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。ボタンを出しうる表示（PR の
-  /// 画面の空・使えないときの表示）だけは器が受け、ボタンの外の押下で面が焦点を取る。骨の host は自分で受ける。
+  /// 文字だけの器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。骨の host と PR の概要の host
+  /// は自分で受ける（概要は、ボタンの外の押下で面が焦点を取る）。
   override func hitTest(_ point: NSPoint) -> NSView? {
     let hit = super.hitTest(point)
     guard !faceHost.isHidden, let hit, hit.isDescendant(of: faceHost) else { return hit }
-    return faceHost.rootView.content == .empty(.pullRequest) ? hit : self
+    return self
   }
 
   override func mouseDown(with event: NSEvent) {

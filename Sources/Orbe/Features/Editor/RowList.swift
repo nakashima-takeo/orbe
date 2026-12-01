@@ -20,6 +20,9 @@ protocol RowListSource: AnyObject {
   func rowCount(in rows: Rows) -> Int
   /// 枠を 1 つ作る。列は見えている行の数＋1 本まで作って使い回す。
   func makeRowView() -> RowView
+  /// 行ごとの高さ（行の組の行の数と同じ長さ）。nil なら、どの行も列の行の高さ（`RowList` に渡した高さ）。列は組を読み直す
+  /// たびに 1 回だけ問う。
+  func rowHeights(in rows: Rows) -> [CGFloat]?
   /// 枠 `view` に行 `row` の中身を写す。列は並べるたび（送るたびを含む）に見えている全行について呼ぶので、中身が
   /// 前と同じなら描き直さない。
   /// `emoji` は chrome の絵文字の字体（ユーザー由来の名前に充てる）。
@@ -56,6 +59,7 @@ protocol RowListSource: AnyObject {
 
 extension RowListSource {
   var acceptsFocus: Bool { true }
+  func rowHeights(in rows: Rows) -> [CGFloat]? { nil }
   func press(_ row: Int, control: Int, in rows: Rows) -> RowListAnchor<Selection>? { nil }
 }
 
@@ -177,18 +181,6 @@ final class RowList<Source: RowListSource>: NSScrollView {
     }
     guard let row = list.row(of: selection) else { return }
     if centered { list.scrollRowToCenter(row) } else { list.scrollRowToVisible(row) }
-  }
-
-  /// 最初の行の上に置く頭を `header` にする（nil なら外す）。頭はスクロールで行と一緒に動く。
-  func setHeader(_ header: (any RowListHeader)?) {
-    list.setHeader(header)
-    scrollbar.reflect(metrics)
-  }
-
-  /// 頭の中身が変わって高さが変わりうるときに、持ち主が呼ぶ。列が頭の高さを測り直し、行の位置を置き直す。
-  func headerDidChange() {
-    list.headerDidChange()
-    scrollbar.reflect(metrics)
   }
 
   override func tile() {

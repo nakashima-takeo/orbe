@@ -8,7 +8,8 @@ import XCTest
 /// 書きかけが消える・成功した後も書きかけと選んだ種類が残る・古い版の行のスレッドをコメント数に数える・今の diff に出せない
 /// スレッドに気づけない・空白だけのレビューを公開できる・diff で見ていないコミットに承認が付く・解決済みの置けないスレッドが
 /// 件数を埋める・GitHub の rename の判定が替わった後も、置けない未送信のコメントの行を押すと diff の別の行へ移る・diff を表示
-/// できない PR で、未送信のコメントの行が押せる姿のまま、押すと diff の置けない場所へ移ろうとする・コメント数と置けない数が誤る。
+/// できない PR で、未送信のコメントの行が押せる姿のまま、押すと diff の置けない場所へ移ろうとする・コメント数と置けない数が誤る・
+/// 「コメントのあるだけ」で、コメントのあるファイルが消える。スレッドが増えても列が古いまま。
 extension PrPanelTests {
   /// 「コメント」「変更を依頼」は本文も未送信のコメントも無ければ送れず、「承認」は空でも送れる。送信が成功すれば書きかけは空になり種類は
   /// 「コメント」に戻る。成功しなければ書きかけと種類が残り、失敗を保持する。
@@ -66,6 +67,25 @@ extension PrPanelTests {
     XCTAssertEqual(panel.commentCount(of: "src/b.swift"), 1)
     XCTAssertEqual(panel.commentCount(of: "src/a/x.swift"), 0)
     XCTAssertEqual(state.outdatedThreadCount, 1)
+  }
+
+  /// 「コメントのあるだけ」の間は、今の diff に置けるスレッドのあるファイルと、その親のフォルダだけが残る。スレッドが
+  /// 増えれば、PR の状態を読み直した後に行を組み直す。
+  func testCommentedOnlyKeepsTheFilesWithPlaceableThreads() throws {
+    threads = [
+      thread("T1", path: "src/b.swift", line: 1, comments: 1),
+      thread("T2", path: "README.md", line: nil, comments: 1),
+    ]
+    let state = try reviewed()
+    panel.toggleCommentedOnly()
+    let ids = { self.panel.layout.items.indices.map(self.panel.layout.id(at:)) }
+    XCTAssertEqual(ids(), [.overview, .folder("src"), .file("src/b.swift")], "置けないスレッドは数えない")
+
+    threads.append(thread("T3", path: "README.md", line: 2, comments: 1))
+    state.reload()
+    pumpMain(
+      until: { ids() == [.overview, .folder("src"), .file("src/b.swift"), .file("README.md")] },
+      "増えたスレッドのファイルが残る")
   }
 
   /// 空白と改行だけの全体へのコメントは空とみなす——「コメント」は送れず、「承認」は本文なしで送る。

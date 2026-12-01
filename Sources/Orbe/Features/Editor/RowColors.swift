@@ -13,7 +13,7 @@ struct RowColors {
   let text: CGColor
   /// `editor.tertiary`。
   let tertiary: CGColor
-  /// 選択の地 `selectionFill`（焦点の有無で変えない）。
+  /// 選択の地 `editorListSelection`（焦点の有無で変えない）。
   let selection: CGColor
   private let chips: [ChipTint: (text: CGColor, ground: CGColor)]
 
@@ -27,7 +27,7 @@ struct RowColors {
     muted = Theme.Color.textMuted.cgColor
     text = Theme.Color.editorText.cgColor
     tertiary = Theme.Color.editorTertiary.cgColor
-    selection = Theme.Color.selectionFill.cgColor
+    selection = Theme.Color.editorListSelection.cgColor
     var chips: [ChipTint: (text: CGColor, ground: CGColor)] = [
       .mono: (primary, EditorStyle.fill(FileChipView.groundAlpha).cgColor)
     ]

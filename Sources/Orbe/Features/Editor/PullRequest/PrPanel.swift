@@ -1,35 +1,57 @@
 import AppKit
 
-/// PR のパネルの面ごとの状態——worktree の今の PR（`BranchPullRequest`）を見ること、列の行の組、区分・フォルダ・説明の
-/// 開閉、選択、列の焦点、ファイルごとのコメント数の覚え。PR の事実（どの PR か・中身・確認済み・両端）は 2 つの状態が持ち、ここは見せ方だけ。
+/// PR のパネルの面ごとの状態——worktree の今の PR（`BranchPullRequest`）を見ること、左の列の切り替え（変更ファイルか
+/// コミットか）、変更ファイルの列とコミットの列の行の組、フォルダの開閉、絞り込み、選択、列の焦点、概要の開閉。PR の事実
+/// （どの PR か・中身・確認済み・両端）は 2 つの状態が持ち、ここは見せ方だけ。
 ///
 /// 面が見えている間（`isTracking`）は worktree の今の PR がどの PR かを追い（上のバーの番号）、PR の画面を出している間
-/// （`isShown`。左の列を閉じていても）は PR の中身も読む——GitHub に問い合わせるのは、このどちらかの間だけ。列の行は、
-/// PR の中身・ツリーかリストか・開閉で決まり、そのどれかが変わったときに 1 か所（`rebuild`）で組み直す（確認済みは描くときに
-/// 状態から読む）。選択は常に見えている行にある——組み直した後に選んでいた行が無ければ、そこで選び直す（ソース管理の
-/// 変更の列と同じ）。区分とフォルダの開閉・選択は面ごとで永続しない。ツリーかリストかはアプリ全体で 1 つ
-/// （`EditorSidebarState`）。
+/// （`isShown`。左の列を閉じていても）は PR の中身も読む——GitHub に問い合わせるのは、このどちらかの間だけ。変更ファイルの
+/// 列の行は、PR の中身・ツリーかリストか・開閉・絞り込み・本体の PR の diff のファイルで決まり、そのどれかが変わったときに
+/// 1 か所（`rebuild`）で組み直す（確認済みとコメントの数は、絞り込みの条件に使う間だけ元になる。描くときは状態から読む）。
+/// 選択は常に見えている行にある——組み直した後に選んでいた行が無ければ、そこで選び直す。切り替え・開閉・絞り込み・選択・
+/// 概要の開閉は面ごとで永続せず、PR が替わると既定に戻る。ツリーかリストかはアプリ全体で 1 つ（`EditorSidebarState`）。
 @MainActor @Observable
 final class PrPanel {
+  /// 左の列の切り替え。
+  enum Tab {
+    case files
+    case commits
+  }
+
   /// 根（正準形）。
   let root: String
   /// worktree の今の PR。
   let pullRequest: BranchPullRequest
-  /// 説明が開いている。
-  var isDescriptionOpen = true
-  private(set) var closed: Set<PrSection> = []
+  private(set) var tab = Tab.files
+  /// 概要の「説明を表示」が開いている。
+  var isDescriptionOpen = false
+  /// 概要の説明を段の列にしたもの（PR が替わると作り直す）。
+  private(set) var pullRequestDescription = PrDescription()
+  private(set) var filter = PrFilter()
+  /// フォルダの開閉——絞り込んでいない間の畳んだフォルダと、絞り込みの間だけの畳んだフォルダ（条件が変わると空になる）。
   private(set) var closedFolders: Set<String> = []
-  /// 今の行の組（PR が無い・中身がまだ無ければ空）。
+  private(set) var filterClosedFolders: Set<String> = []
+  /// 本体に出ている PR の diff のファイル（絞り込みに掛けずに残す）。
+  var diffPath: String? {
+    didSet { if diffPath != oldValue { rebuild() } }
+  }
+  /// 今の変更ファイルの列の行の組（PR が無い・中身がまだ無ければ空）。
   private(set) var layout = PrLayout.empty
+  /// 今のコミットの列の行の組。
+  private(set) var commitLayout = PrCommitLayout.empty
   private(set) var selection: PrRowID?
   private(set) var isListFocused = false
+  /// 絞り込みの欄に焦点がある。
+  var isFilterFocused = false
   /// 焦点を入れる要求（当てたら外す）。
   private(set) var focusRequest = false
 
-  /// 列が消える直前（行の組が空になる。まだ窓に居るうち）。焦点がパネルの列にあれば、面の本文へ移す。
+  /// 列が消える直前（行の組が空になる・コミットへ切り替える。まだ窓に居るうち）。焦点がパネルの列にあれば、面の本文へ移す。
   @ObservationIgnored var onFocusWillClose: () -> Void = {}
   /// 行の diff を開く。
   @ObservationIgnored var onOpenDiff: (EditorDiff.Key, ScmPanel.Opening) -> Void = { _, _ in }
+  /// 本体を概要にする（PR の diff を閉じる）。
+  @ObservationIgnored var onShowOverview: () -> Void = {}
   /// worktree の今の PR が替わった・その PR の状態が変わった（行の組を組み直した後）。
   @ObservationIgnored var onPullRequestChange: () -> Void = {}
   /// 列の状態（`listState`）が変わった（変わった後の main の回で知らせる）。
@@ -44,12 +66,18 @@ final class PrPanel {
   /// 行の組の元（同じ元なら組み直さない）と、組み直した回数。
   @ObservationIgnored private var builtFrom: LayoutKey?
   private var builtVersion = 0
+  /// 見せ方を合わせている PR ごとの状態（替わったら見せ方を既定に戻す）。
+  @ObservationIgnored private var shownState: ObjectIdentifier?
 
   private struct LayoutKey: Equatable {
     let content: GitHubPullRequestContent?
     let asTree: Bool
-    let closed: Set<PrSection>
     let closedFolders: Set<String>
+    let filter: PrFilter
+    let keep: String?
+    /// 絞り込みの条件に使う間だけの、確認済みの版とファイルごとのコメントの数。
+    let viewedVersion: Int?
+    let commentCounts: [String: Int]?
   }
 
   /// 面が見えている間 true。立てると worktree の今の PR がどの PR かを追い始め、知らせを受ける。下ろすとやめる（先に
@@ -97,14 +125,15 @@ final class PrPanel {
 
   // MARK: - 行
 
-  /// 行の組を、元（PR の中身・ツリーかリストか・開閉）が変わっていれば組み直し、選んでいた行が無くなっていれば選び直す
-  /// ——畳んで隠れたなら、見えている祖先（畳んだフォルダか区分の見出し）へ、消えたなら変更ファイルの区分の同じ位置の行へ
-  /// （開かない）。行の組が空になる（PR が無くなった・替わって中身がまだ無い）と列が消えるので、その前に知らせ、当てる列の
-  /// 無い焦点の要求を捨てる（残すと、後で列が現れた瞬間に焦点を奪う）。
+  /// 行の組を、元が変わっていれば組み直し、選んでいた行が無くなっていれば選び直す——畳んで隠れたなら見えている祖先の
+  /// フォルダへ、消えたなら変更ファイルの行の同じ位置の行へ（開かない）。PR が替わっていれば、先に見せ方を既定に戻す。
+  /// 行の組が空になる（PR が無くなった・替わって中身がまだ無い）と列が消えるので、その前に知らせ、当てる列の無い焦点の
+  /// 要求を捨てる（残すと、後で列が現れた瞬間に焦点を奪う）。行の組が初めてできたとき、本体に PR の diff が無く、何も
+  /// 選んでいなければ、「概要」の行を選ぶ。
   func rebuild() {
+    let reset = resetIfPullRequestChanged()
     let content = state?.content
-    let key = LayoutKey(
-      content: content, asTree: asTree, closed: closed, closedFolders: closedFolders)
+    let key = layoutKey(content)
     guard key != builtFrom else { return }
     builtFrom = key
     let previous = layout
@@ -112,24 +141,58 @@ final class PrPanel {
       if !previous.items.isEmpty { onFocusWillClose() }
       focusRequest = false
     }
-    layout =
-      content.map {
-        PrLayout.build(
-          $0, files: state?.changedFiles ?? .empty, asTree: key.asTree, closed: closed,
-          closedFolders: closedFolders)
-      } ?? .empty
+    layout = content.map { buildLayout($0, key) } ?? .empty
+    commitLayout = content.map(PrCommitLayout.init) ?? .empty
     builtVersion += 1
+    if previous.items.isEmpty || reset, !layout.items.isEmpty, selection == nil, diffPath == nil {
+      selection = .overview
+    }
     guard let selection, layout.index[selection] == nil else { return }
-    self.selection = layout.reselect(selection, from: previous, isCollapsed: isCollapsed)
+    self.selection = layout.reselect(selection, from: previous) { [self] row in
+      if case .folder(_, _, _, let isOpen, _) = layout.items[row] { !isOpen } else { false }
+    }
   }
 
-  /// 行 `id`（区分の見出しかフォルダ）が畳まれている。
-  private func isCollapsed(_ id: PrRowID) -> Bool {
-    switch id {
-    case .section(let section): closed.contains(section)
-    case .folder(let path): closedFolders.contains(path)
-    case .commit, .olderCommits, .file: false
-    }
+  private func layoutKey(_ content: GitHubPullRequestContent?) -> LayoutKey {
+    LayoutKey(
+      content: content, asTree: asTree,
+      closedFolders: filter.isActive ? filterClosedFolders : closedFolders, filter: filter,
+      keep: filter.isActive ? diffPath : nil,
+      viewedVersion: filter.unviewedOnly ? state?.viewedVersion : nil,
+      commentCounts: filter.commentedOnly ? state?.placements.commentCounts : nil)
+  }
+
+  private func buildLayout(_ content: GitHubPullRequestContent, _ key: LayoutKey) -> PrLayout {
+    let files = state?.changedFiles ?? .empty
+    let viewed = state?.viewedSnapshot
+    let counts = state?.placements.commentCounts ?? [:]
+    let filter = key.filter
+    return PrLayout.build(
+      files.order(asTree: key.asTree).files, asTree: key.asTree,
+      matches: { file in
+        if filter.unviewedOnly, viewed?.contains(file.path) == true { return false }
+        if filter.commentedOnly, counts[file.path, default: 0] == 0 { return false }
+        guard !filter.text.isEmpty else { return true }
+        let name = (file.path as NSString).lastPathComponent
+        return name.range(of: filter.text, options: .caseInsensitive) != nil
+      }, keep: key.keep, isClosed: key.closedFolders.contains)
+  }
+
+  /// worktree の今の PR の状態が替わっていれば、見せ方（切り替え・絞り込み・開閉・選択・概要の開閉）を既定に戻す（戻せば true）。
+  private func resetIfPullRequestChanged() -> Bool {
+    let current = state.map(ObjectIdentifier.init)
+    guard current != shownState else { return false }
+    let hadState = shownState != nil
+    shownState = current
+    guard hadState else { return false }
+    tab = .files
+    filter = PrFilter()
+    closedFolders = []
+    filterClosedFolders = []
+    selection = nil
+    isDescriptionOpen = false
+    pullRequestDescription = PrDescription()
+    return true
   }
 
   /// 列が読み直す版——行の組・確認済み・ファイルごとのコメントの数が変わるたびに変わる（確認済みとコメントの数は行を
@@ -143,34 +206,83 @@ final class PrPanel {
     return hasher.finalize()
   }
 
-  // MARK: - 開閉・選択・焦点
+  /// 絞り込みに合うファイルが 1 つも無い（本体のファイルを残しているだけの間を含む）。
+  var matchesNothing: Bool { filter.isActive && layout.matchCount == 0 }
 
-  func isOpen(_ section: PrSection) -> Bool { !closed.contains(section) }
+  /// コミットの列が読み直す版。
+  var commitsVersion: Int { builtVersion }
 
-  func toggle(_ section: PrSection) {
-    if closed.remove(section) == nil { closed.insert(section) }
+  // MARK: - 切り替え・絞り込み
+
+  /// 左の列の切り替えを `tab` にする。変更ファイルの列に焦点があれば、コミットへ切り替える前に本文へ移し、まだ列に届いて
+  /// いない焦点の要求を捨てる。
+  func show(_ tab: Tab) {
+    guard tab != self.tab else { return }
+    if tab == .commits {
+      onFocusWillClose()
+      focusRequest = false
+      navigation.drop()
+    }
+    self.tab = tab
+  }
+
+  /// 絞り込みの字を `text` にする。
+  func setFilterText(_ text: String) {
+    update { $0.text = text }
+  }
+
+  func toggleUnviewedOnly() {
+    update { $0.unviewedOnly.toggle() }
+  }
+
+  func toggleCommentedOnly() {
+    update { $0.commentedOnly.toggle() }
+  }
+
+  /// 絞り込みの条件を変える。条件が変われば、絞り込みの間の開閉を全部開いた形に戻す（条件を全部外すと、絞り込む前の開閉に
+  /// 戻る）。
+  private func update(_ change: (inout PrFilter) -> Void) {
+    var next = filter
+    change(&next)
+    guard next != filter else { return }
+    filter = next
+    filterClosedFolders = []
     rebuild()
   }
 
-  func toggleFolder(_ path: String) {
-    if closedFolders.remove(path) == nil { closedFolders.insert(path) }
+  /// ツリーかリストかを切り替える（アプリ全体の選択へ書く）。
+  func toggleViewAsTree() {
+    onViewAsTree(!asTree)
+    rebuild()
+  }
+
+  // MARK: - 開閉・選択・焦点
+
+  /// 行 `row`（フォルダ）の開閉を切り替える——開いていれば、いちばん深いパスを畳み、畳んでいれば、覆っている段をどれも開く。
+  func toggleFolder(at row: Int, in layout: PrLayout) {
+    guard row < layout.items.count,
+      case .folder(let path, let names, _, let isOpen, _) =
+        layout.items[row]
+    else { return }
+    let covered = PrLayout.coveredPaths(path, levels: names.count)
+    if filter.isActive {
+      if isOpen { filterClosedFolders.insert(path) } else { filterClosedFolders.subtract(covered) }
+    } else {
+      if isOpen { closedFolders.insert(path) } else { closedFolders.subtract(covered) }
+    }
     rebuild()
   }
 
   func select(_ id: PrRowID?) {
-    guard id?.isSelectable ?? true else { return }
     selection = id
   }
 
-  /// 変更ファイル `path` の行の祖先（変更ファイルの区分と、ツリーならフォルダ）を開いて組み直し、行が組に在れば選ぶ（中身が
-  /// まだ無い・変更ファイルに無ければ選ばない）。選んだら true。
+  /// 変更ファイル `path` の行の祖先のフォルダを開いて組み直し、行が組に在れば選ぶ（中身がまだ無い・変更ファイルに無い・
+  /// 絞り込みで外れていれば選ばない）。選んだら true。
   func reveal(file path: String) -> Bool {
-    for ancestor in PrLayout.ancestors(of: .file(path)) {
-      switch ancestor {
-      case .section(let section): closed.remove(section)
-      case .folder(let folder): closedFolders.remove(folder)
-      case .commit, .olderCommits, .file: break
-      }
+    for case .folder(let folder) in PrLayout.ancestors(of: .file(path)) {
+      closedFolders.remove(folder)
+      filterClosedFolders.remove(folder)
     }
     rebuild()
     guard layout.index[.file(path)] != nil else { return false }
@@ -178,17 +290,19 @@ final class PrPanel {
     return true
   }
 
-  /// 列の状態。行があればある。無ければ、worktree の今の PR の答えを読んでいる・PR があってその中身を読んでいる間は
-  /// これから来る、それ以外（PR が無い・表示できない・中身が無く読んでもいない）は無い。
+  /// 列の状態。コミットを出している間は無い。変更ファイルの行があればある。無ければ、worktree の今の PR の答えを読んで
+  /// いる・PR があってその中身を読んでいる間はこれから来る、それ以外（PR が無い・表示できない・中身が無く読んでもいない）は
+  /// 無い。
   var listState: EditorListState {
+    if tab == .commits { return .none }
     if !layout.items.isEmpty { return .rows }
     if case .reading = pullRequest.answer { return .coming }
     return state?.isReading == true ? .coming : .none
   }
 
-  /// 列の状態を観測し、`reported` から変わったら知らせる。状態を決める値（行の組・worktree の今の PR の答え・PR の中身を
-  /// 読んでいるか）はどれも観測するので、どの道で変わってもここが知らせる——答えが「読んでいる」から「PR が無い」「表示
-  /// できない」へ変わっても、PR の状態は替わらないので、worktree の今の PR の知らせは出ない。
+  /// 列の状態を観測し、`reported` から変わったら知らせる。状態を決める値（切り替え・行の組・worktree の今の PR の答え・PR の
+  /// 中身を読んでいるか）はどれも観測するので、どの道で変わってもここが知らせる——答えが「読んでいる」から「PR が無い」
+  /// 「表示できない」へ変わっても、PR の状態は替わらないので、worktree の今の PR の知らせは出ない。
   private func observeListState(_ reported: EditorListState) {
     withObservationTracking {
       _ = listState
@@ -218,6 +332,7 @@ final class PrPanel {
   func panelDidHide() {
     navigation.drop()
     isListFocused = false
+    isFilterFocused = false
     focusRequest = false
   }
 
@@ -274,7 +389,7 @@ final class PrPanel {
   }
 }
 
-/// worktree の今の PR が替わった・その PR の状態が変わったら、行の組を組み直す（中身が同じなら組み直さない）。
+/// worktree の今の PR が替わった・その PR の状態が変わったら、行の組を組み直す（元が同じなら組み直さない）。
 extension PrPanel: BranchPullRequestObserver {
   func branchPullRequestDidChange(_ pullRequest: BranchPullRequest) {
     rebuild()
