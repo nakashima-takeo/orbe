@@ -24,13 +24,13 @@ struct GitHubPullRequestResults: Equatable {
 
     static func < (a: CheckState, b: CheckState) -> Bool { a.rawValue < b.rawValue }
 
-    /// GitHub の状態の値（チェックの `CheckStatusState`・`CheckConclusionState`、コミットの状態の `StatusState`）を 4 つに
-    /// 分ける。Orbe が知らない値はスキップの側に数える（一覧ごと読めなくしない）。
+    /// GitHub の状態の値（チェックの数の `CheckRunState`・チェックの結論の `CheckConclusionState`、コミットの状態の
+    /// `StatusState`）を 4 つに分ける。Orbe が知らない値はスキップの側に数える（一覧ごと読めなくしない）。
     init(_ value: String) {
       switch value {
       case "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED":
         self = .failed
-      case "IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "REQUESTED", "EXPECTED":
+      case "IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "EXPECTED":
         self = .running
       case "SUCCESS": self = .succeeded
       default: self = .skipped

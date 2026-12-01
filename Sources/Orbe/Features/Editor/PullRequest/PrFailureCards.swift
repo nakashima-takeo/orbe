@@ -22,8 +22,8 @@ struct PrFailureCard {
 @MainActor
 enum PrFailureCards {
   /// 上から出す順の札——読めていない・確認済み・送信。読めていない札の文は、読みの失敗のうち、中身・引き直し・レビューの
-  /// やりとり・結果の順で最初のもので、× は知らせを閉じる（→ `BranchPullRequest+ReadingFailure`）。送信の札は、ポップアップが開いている間は出さない
-  /// （ポップアップの下端の帯に出す）。
+  /// やりとり・結果の順で最初のもので、× は知らせを閉じる（→ `BranchPullRequest+ReadingFailure`）。送信の札は、
+  /// ポップアップが開いている間は出さない（ポップアップの下端の帯に出す）。
   static func cards(
     of pullRequest: BranchPullRequest, reviewIsOpen: Bool, _ l10n: LocalizationStore
   ) -> [PrFailureCard] {

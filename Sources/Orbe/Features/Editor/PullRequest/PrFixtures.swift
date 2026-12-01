@@ -8,8 +8,8 @@
   /// HookRegistry.swift と README.md の変更）。変更ファイル 5・確認済み 3・コミット 3（デザインの見本と同じ数）。PR の先頭と
   /// コミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、手元とのずれは「この worktree でチェックアウト済み」になる。
   /// 追加と削除の行数は、手元の git が数えた値を答える。
-  /// レビューのやりとりは `PrFixtureReview` が、レビューとチェックの結果は `PrFixtureResults` が答える。出どころは面より先に根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に
-  /// 作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
+  /// レビューのやりとりは `PrFixtureReview` が、レビューとチェックの結果は `PrFixtureResults` が答える。出どころは面より先に
+  /// 根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
   enum PrFixtures {
     static let branch = "feature/agent-hooks"
 

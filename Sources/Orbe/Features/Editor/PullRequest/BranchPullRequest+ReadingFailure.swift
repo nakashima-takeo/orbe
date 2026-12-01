@@ -1,10 +1,9 @@
 import Foundation
 
 /// 「GitHub から読めていない」知らせ——4 つの読み（今のブランチの PR の引き直し・PR の中身・レビューのやりとり・レビューと
-/// チェックの結果）の失敗を
-/// まとめた 1 つの知らせと、人がそれを閉じた印。印は知らせの単位で worktree の今の PR が、閉じたときの PR に結んで持つ
-/// （今の PR が替われば効かない。PR の head のブランチを取り出せる worktree は 1 つなので、同じ PR を出す面はどれも同じ印を
-/// 読む）。
+/// チェックの結果）の失敗をまとめた 1 つの知らせと、人がそれを閉じた印。印は知らせの単位で worktree の今の PR が、閉じた
+/// ときの PR に結んで持つ（今の PR が替われば効かない。PR の head のブランチを取り出せる worktree は 1 つなので、同じ PR を
+/// 出す面はどれも同じ印を読む）。
 extension BranchPullRequest {
   /// 人が今の PR の「GitHub から読めていない」知らせを閉じている。
   var isReadingFailureDismissed: Bool {
