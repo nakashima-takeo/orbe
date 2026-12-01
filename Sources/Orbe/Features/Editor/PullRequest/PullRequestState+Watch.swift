@@ -38,6 +38,18 @@ extension PullRequestState {
     guard let fetchRemote, let content else { return nil }
     return "refs/remotes/\(fetchRemote)/\(content.baseRefName)"
   }
+
+  /// 結果を読んだ時点の PR の先頭のコミットが、中身の先頭と違い、まだ見ていない先頭なら、中身とレビューのやりとりを読み直す
+  /// （PR への push）。同じ先頭については 1 回だけ。中身を読んでいる間は、その答えが届いてから見比べる。見ていない先頭に
+  /// 限るのは、結果のほうが古い答えだったとき（中身が先に新しい先頭を読んでいた）に、前の先頭へ戻す読み直しを出さないため。
+  /// 版を揃える読みには入れない（結果の読みの食い違いで、スレッドを置けない・レビューを送れない理由を立てない）。
+  func followResultsHead() {
+    guard !isReading, let content, let head = results?.headCommit, head != content.headCommit,
+      !seenHeads.contains(head)
+    else { return }
+    seenHeads.insert(head)
+    reload()
+  }
 }
 
 /// リモート追跡の ref が動いたかもしれない——この PR の追跡 ref の値が変わっていたときだけ読み直す。
