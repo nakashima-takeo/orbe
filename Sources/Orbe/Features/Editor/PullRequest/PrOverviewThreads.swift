@@ -5,8 +5,6 @@ import SwiftUI
 struct PrOverviewThreads: View {
   let panel: PrPanel
   let state: PullRequestState
-  /// 今の diff に置けるスレッドの「表示」を押した（面が、そのファイルの差分を開いてスレッドを見せる）。
-  let onReveal: (PullRequestState.UnresolvedThread) -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
@@ -22,7 +20,7 @@ struct PrOverviewThreads: View {
           TimelineView(.everyMinute) { timeline in
             VStack(alignment: .leading, spacing: Theme.Layout.editorPrTodoGap) {
               ForEach(placements.unresolvedThreads, id: \.thread) { thread in
-                PrThreadRow(thread: thread, now: timeline.date) { press(thread) }
+                PrThreadRow(thread: thread, now: timeline.date) { panel.showThread(thread) }
               }
             }
           }
@@ -30,13 +28,6 @@ struct PrOverviewThreads: View {
         }
       }
     }
-  }
-
-  /// 「表示」を押した。今の diff に置ける行ならその場所を開き、置けない行なら GitHub の PR を開く（レビューのポップアップの
-  /// 未送信のコメントの行と同じ決まり）。
-  private func press(_ thread: PullRequestState.UnresolvedThread) {
-    guard thread.isPlaceable else { return panel.openOnGitHub() }
-    onReveal(thread)
   }
 }
 

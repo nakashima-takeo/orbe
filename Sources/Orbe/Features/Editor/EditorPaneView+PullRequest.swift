@@ -20,19 +20,20 @@ extension EditorPaneView {
         fontResolver: ChromeFontResolver()))
   }
 
-  /// 概要の host の中身。ボタンの外を押すと、面が焦点を取る。未解決のスレッドの「表示」で、その場所へ移る。
+  /// 概要の host の中身。ボタンの外を押すと、面が焦点を取る。
   func overviewRoot() -> PrOverviewRoot {
     PrOverviewRoot(
       panel: pullRequest, localization: localization, fontResolver: fontResolver,
-      onPress: { [weak self] in self?.focusEditor() },
-      onReveal: { [weak self] in self?.reveal(path: $0.path, thread: $0.thread, comment: $0.comment)
-      })
+      onPress: { [weak self] in self?.focusEditor() })
   }
 
   func wirePullRequest() {
     overviewHost.rootView = overviewRoot()
     pullRequest.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
     pullRequest.onShowOverview = { [weak self] in self?.showOverview() }
+    pullRequest.onRevealThread = { [weak self] in
+      self?.reveal(path: $0.path, thread: $0.thread, comment: $0.comment)
+    }
     pullRequest.onPullRequestChange = { [weak self] in
       self?.syncPullRequestDiffPath()
       self?.reviewPopup.pullRequestDidChange()
@@ -91,8 +92,8 @@ extension EditorPaneView {
   }
 
   /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——そのパスの PR の diff を、左の列の行を Enter で
-  /// 開くのと同じ口で開き（行を選び、本文へ焦点を移す）、コメントの層に、そのスレッドを開いて、置いたらその行と押した
-  /// コメントを見せるよう頼む。
+  /// 開くのと同じ口で開き（行を選び、本文へ焦点を移す）、コメントの層に、そのスレッドを開いて、置いたらその行と
+  /// コメント `comment` を見せるよう頼む。
   private func reveal(path: String, thread: String, comment: String) {
     guard let key = pullRequest.diffKey(of: path) else { return }
     if pullRequest.reveal(file: path) {

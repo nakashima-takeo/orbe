@@ -12,11 +12,9 @@ struct PrOverviewRoot: View {
   let fontResolver: ChromeFontResolver
   /// ボタンの外を押した（pane が焦点を取る）。
   var onPress: () -> Void = {}
-  /// 未解決のスレッドの、今の diff に置ける行の「表示」を押した（pane がその場所を開く）。
-  var onReveal: (PullRequestState.UnresolvedThread) -> Void = { _ in }
 
   var body: some View {
-    PrOverviewContent(panel: panel, onReveal: onReveal)
+    PrOverviewContent(panel: panel)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .contentShape(Rectangle())
       .onTapGesture(perform: onPress)
@@ -27,7 +25,6 @@ struct PrOverviewRoot: View {
 
 private struct PrOverviewContent: View {
   let panel: PrPanel
-  let onReveal: (PullRequestState.UnresolvedThread) -> Void
   @Environment(\.localization) private var l10n
 
   /// 案内の一文とボタンの間。
@@ -56,7 +53,7 @@ private struct PrOverviewContent: View {
         lead: PrPanelText.unavailable(reason, l10n))
     case .pullRequest(let state):
       if let content = state.content {
-        PrOverviewPage(panel: panel, state: state, content: content, onReveal: onReveal)
+        PrOverviewPage(panel: panel, state: state, content: content)
           .id(ObjectIdentifier(state))
       } else if let failure = PrPanelText.failure(of: panel, state, l10n) {
         failed(failure)
@@ -82,7 +79,6 @@ private struct PrOverviewPage: View {
   let panel: PrPanel
   let state: PullRequestState
   let content: GitHubPullRequestContent
-  let onReveal: (PullRequestState.UnresolvedThread) -> Void
   @Environment(\.localization) private var l10n
 
   private var description: PrDescription { panel.pullRequestDescription }
@@ -110,7 +106,7 @@ private struct PrOverviewPage: View {
             .task(id: content.body) { await description.convert(content.body) }
         }
         PrOverviewStatus(panel: panel, state: state)
-        PrOverviewThreads(panel: panel, state: state, onReveal: onReveal)
+        PrOverviewThreads(panel: panel, state: state)
       }
       .padding(.top, Theme.Layout.editorPrOverviewTop)
       .padding(.trailing, Theme.Layout.editorPrOverviewTrailing)

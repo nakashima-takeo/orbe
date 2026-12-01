@@ -56,7 +56,7 @@ extension DesignFlowSnapshotTests {
               $0.path == PrFixtureReview.path
             })
           else { return XCTFail("StateHooks.swift の未解決のスレッド") }
-          scene.pane.overviewRoot().onReveal(thread)
+          scene.panel.showThread(thread)
           pumpMain(until: { scene.isDiffReady }, "スレッドの差分が開く")
         }
       ),

@@ -53,6 +53,8 @@ final class PrPanel {
   @ObservationIgnored var onOpenDiff: (EditorDiff.Key, ScmPanel.Opening) -> Void = { _, _ in }
   /// 本体を概要にする（PR の diff を閉じる）。
   @ObservationIgnored var onShowOverview: () -> Void = {}
+  /// 概要の未解決のスレッドの、今の diff に置ける行の「表示」を押した（面が、そのファイルの差分を開いてスレッドを見せる）。
+  @ObservationIgnored var onRevealThread: (PullRequestState.UnresolvedThread) -> Void = { _ in }
   /// worktree の今の PR が替わった・その PR の状態が変わった（行の組を組み直した後）。
   @ObservationIgnored var onPullRequestChange: () -> Void = {}
   /// 列の状態（`listState`）が変わった（変わった後の main の回で知らせる）。
@@ -346,27 +348,6 @@ final class PrPanel {
     state?.placements.commentCounts[path] ?? 0
   }
 
-  // MARK: - 確認済み
-
-  /// ファイル `path` の確認済みを切り替える。
-  func toggleViewed(_ path: String) {
-    guard let state else { return }
-    state.setViewed(!state.isViewed(path), paths: [path])
-  }
-
-  /// フォルダの配下 `files` をまとめて切り替える——全部が確認済みなら全部外し、そうでなければ全部付ける。
-  func toggleViewed(folder files: [String]) {
-    guard let state else { return }
-    let all = files.allSatisfy(state.isViewed)
-    state.setViewed(!all, paths: files)
-  }
-
-  /// 配下 `files` の確認済みの数。
-  func viewedCount(of files: [String]) -> Int {
-    guard let state else { return 0 }
-    return files.count(where: state.isViewed)
-  }
-
   // MARK: - 道具
 
   /// 再読込——読みの失敗の閉じた印を外し、今のブランチの PR を引き直し、PR があればその中身も読み直す。
@@ -380,6 +361,13 @@ final class PrPanel {
   func openOnGitHub() {
     guard let url = state?.content.flatMap({ URL(string: $0.url) }) else { return }
     onOpenURL(url)
+  }
+
+  /// 概要の未解決のスレッドの「表示」を押した。今の diff に置ける行ならその場所を開くよう面へ頼み、置けない行なら GitHub の
+  /// PR を開く（レビューのポップアップの未送信のコメントの行と同じ決まり）。
+  func showThread(_ thread: PullRequestState.UnresolvedThread) {
+    guard thread.isPlaceable else { return openOnGitHub() }
+    onRevealThread(thread)
   }
 
   /// PR の作成ページをブラウザで開く（ブランチが GitHub に無いと確かめられた間は押せない）。

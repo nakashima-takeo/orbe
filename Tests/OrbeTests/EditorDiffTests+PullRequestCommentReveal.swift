@@ -85,7 +85,7 @@ extension EditorDiffTests {
     _ = try open(state, path: "b.txt", into: opened.tab)
     XCTAssertEqual(pane.diff?.id.path, "b.txt", "前提: ほかのファイルの diff を見ている")
 
-    pane.overviewRoot().onReveal(
+    pane.pullRequest.showThread(
       try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_far" }))
     let diff = try XCTUnwrap(pane.diff)
     XCTAssertEqual(diff.id.path, "a.txt", "そのファイルの diff が出る")
