@@ -127,7 +127,7 @@ final class PrPanelTests: OrbeTestCase {
           completion(GitHubReviewWriteResult(pendingReview: pending, failure: reviewFailure))
         }
         if holdsReviewWrites { heldReviewWrites.append(answer) } else { answer() }
-      })
+      }, results: { _, _ in })
   }
 
   private var content: GitHubPullRequestContent {

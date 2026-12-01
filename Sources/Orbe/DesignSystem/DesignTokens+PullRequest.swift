@@ -21,6 +21,21 @@ extension Theme.Typography {
   static let editorPrOverviewTitleLineHeight: CGFloat = 1.25
   static let editorPrOverviewTitleTracking: CGFloat = -0.36
   static let editorPrAvatar = NSFont.systemFont(ofSize: 9, weight: .semibold)
+  /// 概要の区分の見出し（sans 12.5 semibold）と数（mono 11 medium）と右端の字（sans 11.5）、状態の表の行（sans 12.5）と
+  /// 項目名（sans 11.5）・値（sans 12.5 semibold）・強めた字（sans 12.5 medium）・レビュアーの札の状態（sans 11.5）、
+  /// 未解決のスレッドの行の本文（sans 13。書いた人は semibold）・場所と時刻（mono 11）・頭文字の丸（sans 11 semibold）。
+  static let editorPrSection = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+  static let editorPrSectionCount = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+  static let editorPrSectionNote = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrStatusRow = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let editorPrStatusLabel = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrStatusValue = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+  static let editorPrStatusStrong = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+  static let editorPrReviewerState = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrTodoText = NSFont.systemFont(ofSize: 13, weight: .regular)
+  static let editorPrTodoAuthor = NSFont.systemFont(ofSize: 13, weight: .semibold)
+  static let editorPrTodoPlace = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  static let editorPrTodoAvatar = NSFont.systemFont(ofSize: 11, weight: .semibold)
 }
 
 extension Theme.Layout {
@@ -62,6 +77,43 @@ extension Theme.Layout {
   static let editorPrBranchChipPadX: CGFloat = 8
   static let editorPrBranchChipRadius: CGFloat = 6
   static let editorPrOverviewGlyph: CGFloat = 12
+  /// 概要の区分の見出し（上 16・最小の高さ 24・間 8）、状態の表（上 8・角丸 10・行の最小の高さ 40・間 12・左 14 右 10・
+  /// 項目名の幅 64・値の幅 152 と印との間 7・印 13・詳細の間 8）、レビュアーの札（高さ 22・左 3 右 10・間 6）、チェックの一覧の
+  /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・上下 6・左右 10・角丸 10・間 8・頭文字の丸 26・
+  /// 本文の左 4 右 6・2 行目の上 1・書いた人の後 8・1 行目の高さ 18・2 行目の高さ 16）。
+  static let editorPrSectionTop: CGFloat = 16
+  static let editorPrSection: CGFloat = 24
+  static let editorPrSectionGap: CGFloat = 8
+  static let editorPrStatusTop: CGFloat = 8
+  static let editorPrStatusRadius: CGFloat = 10
+  static let editorPrStatusRow: CGFloat = 40
+  static let editorPrStatusGap: CGFloat = 12
+  static let editorPrStatusPadLeading: CGFloat = 14
+  static let editorPrStatusPadTrailing: CGFloat = 10
+  static let editorPrStatusLabel: CGFloat = 64
+  static let editorPrStatusValue: CGFloat = 152
+  static let editorPrStatusValueGap: CGFloat = 7
+  static let editorPrStatusGlyph: CGFloat = 13
+  static let editorPrStatusDetailGap: CGFloat = 8
+  static let editorPrReviewerChip: CGFloat = 22
+  static let editorPrReviewerChipPadLeading: CGFloat = 3
+  static let editorPrReviewerChipPadTrailing: CGFloat = 10
+  static let editorPrReviewerChipGap: CGFloat = 6
+  static let editorPrCheckRow: CGFloat = 32
+  static let editorPrTodoTop: CGFloat = 8
+  static let editorPrTodoGap: CGFloat = 4
+  static let editorPrTodoRow: CGFloat = 48
+  static let editorPrTodoPadY: CGFloat = 6
+  static let editorPrTodoPadX: CGFloat = 10
+  static let editorPrTodoRadius: CGFloat = 10
+  static let editorPrTodoRowGap: CGFloat = 8
+  static let editorPrTodoAvatar: CGFloat = 26
+  static let editorPrTodoBodyLeading: CGFloat = 4
+  static let editorPrTodoBodyTrailing: CGFloat = 6
+  static let editorPrTodoLineGap: CGFloat = 1
+  static let editorPrTodoAuthorGap: CGFloat = 8
+  static let editorPrTodoTextLine: CGFloat = 18
+  static let editorPrTodoPlaceLine: CGFloat = 16
   /// 上のバーの印（PR の札のブランチ名の間の →・「レビュー」のボタンの吹き出し）の大きさと、ボタンの印と数の間。
   static let editorPrBarGlyph: CGFloat = 12
   static let editorPrBarCountGap: CGFloat = 3
@@ -71,6 +123,8 @@ extension Theme.Color {
   /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）と、コミットの点の中の地（左の列の地）。
   static let editorPrCheckGround = prDynAB(light: (0x3a3151, 0.03), dark: (0x000000, 0.16))
   static let editorPrCommitDotGround = prDynAB(light: (0xf3f1f8, 1), dark: (0x14121a, 1))
+  /// 概要の状態の表の行の間の線。
+  static let editorPrStatusLine = prDynAB(light: (0x6e5aaa, 0.14), dark: (0xffdcb4, 0.08))
 }
 
 /// PR のコメント（スレッド・行の頭のコメントの印）とレビューのポップアップ。半透明の面はエディター共通の換算
@@ -230,6 +284,9 @@ extension Theme.Layout {
 }
 
 extension Theme.Opacity {
+  /// 概要の状態の表と未解決のスレッドの行の地、レビュアーの札の地（どれも `surfaceInk` の α）。
+  static let editorPrStatusGround: Double = 0.045
+  static let editorPrReviewerChip: Double = 0.07
   /// 提案の段の頭の地（`surfaceInk` の α）と枠（`borderInk` の α）。
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15

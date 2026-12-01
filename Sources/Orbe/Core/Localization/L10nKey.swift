@@ -52,6 +52,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case elapsedMinutes
   case elapsedHours
   case elapsedDays
+  case durationSeconds
+  case durationMinutes
+  case durationHours
 
   // MARK: - Agent（共有: 状態名・検出無し）
   case agentNotFoundCLI
@@ -726,6 +729,29 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrSubmitTimedOut
   case editorPrOutdatedThreads
   case editorPrCommentCount
+  case editorPrStatus
+  case editorPrChecks
+  case editorPrApproved
+  case editorPrChangesRequested
+  case editorPrReviewRequired
+  case editorPrNoReviews
+  case editorPrNoDecision
+  case editorPrMoreReviewers
+  case editorPrChecksFailed
+  case editorPrChecksRunning
+  case editorPrChecksSucceeded
+  case editorPrChecksSkipped
+  case editorPrNoChecks
+  case editorPrMoreChecks
+  case editorPrViewLog
+  case editorPrShowAllChecks
+  case editorPrCollapseChecks
+  case editorPrChecksFailing
+  case editorPrResultsUnavailable
+  case editorPrResultsReadFailed
+  case editorPrUnresolvedThreads
+  case editorPrResolvedThreads
+  case editorPrShowThread
 
   // MARK: - Editor 面（骨: 上のバー）
   case editorScreenChanges

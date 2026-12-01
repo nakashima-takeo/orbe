@@ -23,8 +23,9 @@ final class PrPanel {
   /// worktree の今の PR。
   let pullRequest: BranchPullRequest
   private(set) var tab = Tab.files
-  /// 概要の「説明を表示」が開いている。
+  /// 概要の「説明を表示」と「すべて表示」（チェックの一覧）が開いている。
   var isDescriptionOpen = false
+  var isChecksOpen = false
   /// 概要の説明を段の列にしたもの（PR が替わると作り直す）。
   private(set) var pullRequestDescription = PrDescription()
   private(set) var filter = PrFilter()
@@ -191,6 +192,7 @@ final class PrPanel {
     filterClosedFolders = []
     selection = nil
     isDescriptionOpen = false
+    isChecksOpen = false
     pullRequestDescription = PrDescription()
     return true
   }

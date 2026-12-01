@@ -98,7 +98,7 @@ extension EditorDiffTests {
             completion(GitHubReviewWriteResult(pendingReview: pending, failure: remote.failure))
           }
           if remote.holds { remote.held.append(answer) } else { answer() }
-        }))
+        }, results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     // 面が作る PR のパネルより先に、根の worktree の今の PR を差し替えの出どころで登録する（本物の gh を呼ばない）。
     _ = BranchPullRequest.shared(for: repo.root, source: state.source)

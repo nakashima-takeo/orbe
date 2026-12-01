@@ -65,6 +65,9 @@ enum L10n {
     .elapsedMinutes: ("%lld分", "%lldm"),
     .elapsedHours: ("%lld時間", "%lldh"),
     .elapsedDays: ("%lld日", "%lldd"),
+    .durationSeconds: ("%lld 秒", "%llds"),
+    .durationMinutes: ("%lld 分 %lld 秒", "%lldm %llds"),
+    .durationHours: ("%lld 時間 %lld 分", "%lldh %lldm"),
 
     // MARK: Agent（共有）
     .agentNotFoundCLI: (

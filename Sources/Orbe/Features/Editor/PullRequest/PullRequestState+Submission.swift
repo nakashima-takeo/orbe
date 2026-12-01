@@ -64,7 +64,8 @@ extension PullRequestState {
 
   /// 書きかけを送る（欄の変換中の字は、呼び出し側が先に確定しておく）。送れなければ何もせず false を返す（2 回押しても
   /// 送信は 1 回）。
-  /// 受け付けたら前の送信の失敗を消し、終わったときに `completion` へ「成功したか」を 1 回返す。
+  /// 受け付けたら前の送信の失敗を消し、終わったときに `completion` へ「成功したか」を 1 回返す。通ったら、結果を読み直す（自分の
+  /// 承認や修正依頼で、全体の判定が変わる）。
   @discardableResult
   func submitReview(completion: @escaping (Bool) -> Void) -> Bool {
     guard canSubmitReview(composing: "") else { return false }
@@ -76,6 +77,7 @@ extension PullRequestState {
         self?.submissionFailure = failure
       } else {
         self?.reviewDraft = ReviewDraft()
+        self?.resultsReader.reload()
       }
       completion(result.failure == nil)
     }

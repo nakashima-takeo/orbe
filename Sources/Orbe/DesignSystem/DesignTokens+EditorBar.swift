@@ -38,6 +38,8 @@ extension Theme.Layout {
   static let editorBarFindWidth: CGFloat = 290
   static let editorBarFindMinWidth: CGFloat = 180
   static let editorBarFindCountTrailing: CGFloat = 6
+  /// 画面の切り替えの PR の項目の、失敗したチェックが在る印の丸の大きさ。
+  static let editorBarFailureDot: CGFloat = 6
 }
 
 extension Theme.Opacity {

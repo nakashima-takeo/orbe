@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// PR のパネルとレビューのポップアップの結線——行から PR の diff か概要を本体に出す・ツリーかリストかのアプリ全体の選択・
-/// 焦点・パネルの中のキー（列の ⌘↑）・未送信のコメントの行からその場所へ移る。
+/// 焦点・パネルの中のキー（列の ⌘↑）・未送信のコメントの行と、概要の未解決のスレッドの行からその場所へ移る。
 extension EditorPaneView {
   static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
     RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorPrRow)
@@ -20,11 +20,13 @@ extension EditorPaneView {
         fontResolver: ChromeFontResolver()))
   }
 
-  /// 概要の host の中身。ボタンの外を押すと、面が焦点を取る。
+  /// 概要の host の中身。ボタンの外を押すと、面が焦点を取る。未解決のスレッドの「表示」で、その場所へ移る。
   func overviewRoot() -> PrOverviewRoot {
     PrOverviewRoot(
       panel: pullRequest, localization: localization, fontResolver: fontResolver,
-      onPress: { [weak self] in self?.focusEditor() })
+      onPress: { [weak self] in self?.focusEditor() },
+      onReveal: { [weak self] in self?.reveal(path: $0.path, thread: $0.thread, comment: $0.comment)
+      })
   }
 
   func wirePullRequest() {
@@ -47,7 +49,9 @@ extension EditorPaneView {
     pullRequest.onViewAsTree = { [weak self] asTree in
       self?.sidebar.setPullRequestFilesAsTree(asTree)
     }
-    reviewPopup.onReveal = { [weak self] comment in self?.reveal(comment) }
+    reviewPopup.onReveal = { [weak self] in
+      self?.reveal(path: $0.path, thread: $0.thread, comment: $0.id)
+    }
   }
 
   /// PR のパネルが見えている（左の列が開いていて、PR のパネルを出している）。
@@ -86,16 +90,17 @@ extension EditorPaneView {
       && (pullRequest.isListFocused || heldListFocus == .pullRequest)
   }
 
-  /// 未送信のコメント `comment` の場所へ移る——そのパスの PR の diff を、左の列の行を Enter で開くのと同じ口で開き（行を
-  /// 選び、本文へ焦点を移す）、コメントの層に、そのスレッドを開いて、置いたらその行と押したコメントを見せるよう頼む。
-  private func reveal(_ comment: PullRequestState.PendingComment) {
-    guard let key = pullRequest.diffKey(of: comment.path) else { return }
-    if pullRequest.reveal(file: comment.path) {
+  /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——そのパスの PR の diff を、左の列の行を Enter で
+  /// 開くのと同じ口で開き（行を選び、本文へ焦点を移す）、コメントの層に、そのスレッドを開いて、置いたらその行と押した
+  /// コメントを見せるよう頼む。
+  private func reveal(path: String, thread: String, comment: String) {
+    guard let key = pullRequest.diffKey(of: path) else { return }
+    if pullRequest.reveal(file: path) {
       pullRequest.openSelection(.commit)
     } else {
       openScmDiff(key, .commit)
     }
     guard let diff, diff.id == key else { return }
-    diff.comments?.requestReveal(thread: comment.thread, comment: comment.id)
+    diff.comments?.requestReveal(thread: thread, comment: comment)
   }
 }

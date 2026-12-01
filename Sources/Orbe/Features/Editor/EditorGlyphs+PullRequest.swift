@@ -78,6 +78,18 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
+  /// 概要の状態の表の値の印（stroke 2）——修正依頼（変更を依頼と同じ形）・失敗（× `m4 4 8 8M12 4l-8 8`）・実行中（4 分の 3 の
+  /// 円 `M8 2a6 6 0 1 0 6 6`）。承認と成功はチェックアウト済みの印を使う。
+  static let changesRequestedStatus = Glyph(viewBox: 16, stroke: 2, parts: requestChanges.parts)
+  static let checksFailed = Glyph(viewBox: 16, stroke: 2, parts: close.parts)
+  static let checksRunning = Glyph(viewBox: 16, stroke: 2) { k in
+    var path = Path()
+    path.addArc(
+      center: CGPoint(x: 8 * k, y: 8 * k), radius: 6 * k, startAngle: .degrees(-90),
+      endAngle: .degrees(0), clockwise: true)
+    return [(path, 1)]
+  }
+
   /// チェックアウト済み（`m3.5 8.5 3 3 6-7`。stroke 2）。
   static let checkedOut = Glyph(viewBox: 16, stroke: 2) { k in
     var path = Path()

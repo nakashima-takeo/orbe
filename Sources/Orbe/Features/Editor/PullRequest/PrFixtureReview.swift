@@ -152,6 +152,48 @@
       ]
     }
 
+    /// 概要のスレッド——デザインの見本の概要と同じ数（未解決 2・解決済み 4）。未解決は、sora の StateHooks.swift の新しい側の
+    /// 行 12 と、ren の README.md の行 3。
+    private static func overviewThreads(now: Date) -> [GitHubPullRequestReview.Thread] {
+      let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
+      let one = { (id: String, author: String, body: String, minutes: Double) in
+        GitHubPullRequestReview.Comment(
+          id: id, author: author, body: body, createdAt: ago(minutes), isPending: false)
+      }
+      return [
+        Self.thread(
+          "T_sora", lines: Self.at(12),
+          [one("C_20", "sora", "別の種類の知らせが間に挟まったときの順序を、テストで固定したいです。", 12)]),
+        Self.thread(
+          "T_ren", path: "README.md", lines: Self.at(3),
+          [one("C_21", "ren", "「畳んでから」の意味を、1 文で補ったほうが読みやすいと思います。", 60)]),
+        Self.thread(
+          "T_done_1", lines: Self.at(22), resolved: true,
+          [one("C_22", "claude", "数は描画の負荷の目安として残します。", 60 * 26)]),
+        Self.thread(
+          "T_done_2", lines: Self.at(14), resolved: true,
+          [one("C_23", "octocat", "else の側も tail を更新します。", 60 * 25)]),
+        Self.thread(
+          "T_done_3", path: "src/agent/HookRegistry.swift", lines: Self.at(2), resolved: true,
+          [one("C_24", "ren", "hooks の並びは登録した順で足ります。", 60 * 24)]),
+        Self.thread(
+          "T_done_4", path: "docs/spec/hooks.md", lines: Self.at(3), resolved: true,
+          [one("C_25", "sora", "仕様の文を、実装の名前に合わせました。", 60 * 23)]),
+      ]
+    }
+
+    /// 答えるスレッドを、概要のスレッドに替える。
+    func showOverviewThreads() {
+      threads = Self.overviewThreads(now: Date())
+    }
+
+    /// 答えるスレッドを、どれも解決済みにする。
+    func resolveAll() {
+      threads = threads.map {
+        Self.thread($0.id, path: $0.path, lines: $0.lines, resolved: true, $0.comments)
+      }
+    }
+
     /// 答えるスレッドを、自分のコメントと提案つきのコメントのスレッドに替える。
     func showOwnComments() {
       threads = Self.ownThreads(now: Date())

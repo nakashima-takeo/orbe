@@ -7,10 +7,10 @@ protocol PullRequestStateObserver: AnyObject {
 }
 
 /// PR ごとの状態——最後に読めた中身、確認済み（GitHub が返した値と、書いている途中の値）、レビューのやりとり、コメントの
-/// 書きかけ、diff の両端、最後の失敗。手元のリポジトリ（`git-common-dir`）と PR の同一性ごとに 1 つで、アプリが動いている間
+/// 書きかけ、diff の両端、レビューとチェックの結果（結果の係）、最後の失敗。手元のリポジトリ（`git-common-dir`）と PR の同一性ごとに 1 つで、アプリが動いている間
 /// 持つ。PR のパネルと PR の diff が同じものを見るので、確認済みと書きかけが面やウインドウで食い違わない。
 ///
-/// GitHub に問い合わせるのは見ている者（`beginWatching`）がいる間だけ。中身とレビューのやりとりを読み直すきっかけは、誰も見ていない状態から
+/// GitHub に問い合わせるのは見ている者（`beginWatching`）がいる間だけ。中身とレビューのやりとりと結果を読み直すきっかけは、誰も見ていない状態から
 /// 見ている者が現れた・`reload`・PR のリポジトリで Orbe の中のネット操作が終わった・PR の先頭のブランチかベースブランチの
 /// 追跡 ref の値が前と変わった、のどれか（→ `PullRequestState+Watch`）。読んでいる間に次の読み直しが来たら、終わった後に
 /// 1 回だけ読み直す。読み直しに失敗しても、前に読めた中身は残す。
@@ -65,6 +65,8 @@ final class PullRequestState {
   @ObservationIgnored var writes: [ViewedWrite] = []
   @ObservationIgnored var isWriting = false
 
+  /// レビューとチェックの結果の係。
+  @ObservationIgnored let resultsReader: PrResultsReader
   /// 最後に読めたレビューのやりとり（→ `PullRequestState+Review`）。
   var review: GitHubPullRequestReview? { didSet { refreshPlacements() } }
   /// 置き方から導いた値（→ `PullRequestState+Placement`）と、デバッグのビルドで、その材料が作り直す前に変わった印。
@@ -146,6 +148,8 @@ final class PullRequestState {
   private init(key: Key, source: PullRequestSource) {
     self.key = key
     self.source = source
+    resultsReader = PrResultsReader { completion in source.results(key.id, completion) }
+    resultsReader.onChange = { [weak self] in self?.notify() }
   }
 
   // MARK: - 結び付け・観測
@@ -179,6 +183,7 @@ final class PullRequestState {
   func beginWatching() {
     watchers += 1
     guard watchers == 1 else { return }
+    resultsReader.isWatched = true
     observe()
     reload()
     resolveBounds()
@@ -188,14 +193,20 @@ final class PullRequestState {
   func endWatching() {
     guard watchers > 0 else { return }
     watchers -= 1
-    if watchers == 0 { unobserve() }
+    guard watchers == 0 else { return }
+    resultsReader.isWatched = false
+    unobserve()
   }
 
   var isWatched: Bool { watchers > 0 }
 
+  /// 最後に読めたレビューとチェックの結果と、その読みの最後の失敗（→ `PrResultsReader`）。
+  var results: GitHubPullRequestResults? { resultsReader.results }
+  var resultsFailure: GitHubFailure? { resultsReader.failure }
+
   // MARK: - 中身
 
-  /// 中身とレビューのやりとりを読み直す（見ている者がいるときだけ）。両端が求まらなかったなら、求め直す。
+  /// 中身とレビューのやりとりと結果を読み直す（見ている者がいるときだけ）。両端が求まらなかったなら、求め直す。
   func reload() {
     guard isWatched else { return }
     if case .failed = bounds { bounds = .none }
@@ -205,6 +216,7 @@ final class PullRequestState {
     }
     // 新しいきっかけでは、先頭のコミットを揃える読み直しを最初から数える。
     alignment = .idle
+    resultsReader.reload()
     startReading()
   }
 

@@ -37,7 +37,8 @@ extension EditorDiffTests {
       for: GitWorktreeRoot.root(of: repo.root),
       source: PullRequestSource(
         branchPullRequests: { _, _, _ in }, branchExists: { _, _ in }, content: { _, _ in },
-        setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in }))
+        setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+        results: { _, _ in }))
     let hosted = tab()
     hosted.0.group.editor.selectScreen(.pullRequest)
     return hosted
@@ -55,7 +56,8 @@ extension EditorDiffTests {
           reply.requests += 1
           completion(reply.content.map { .success($0) } ?? .failure(.reason("")))
         },
-        setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in }))
+        setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+        results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     return state
   }

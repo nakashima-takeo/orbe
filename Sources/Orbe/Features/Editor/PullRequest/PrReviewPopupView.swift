@@ -154,7 +154,7 @@ private struct PrPendingCommentList: View {
   }
 }
 
-/// 未送信のコメントの行（高さ 26・左右の余白 8・角丸 6・左右へ 6 はみ出す）: 場所の札 `ファイル名:行`（mono 11.5・accentBright・
+/// 未送信のコメントの行（高さ 26・左右の余白 8・角丸 6・左右へ 6 はみ出す）: 場所の札（`PrPanelText.place`。mono 11.5・accentBright・
 /// 地 accent .2）と本文の先頭の 1 行（textSecondary。収まらなければ末尾を省く）。保存していない編集があるコメントは、右端に
 /// 「編集中」の札（一覧の行の状態を示す札と同じ形）。今の diff に置けない行は弱い色。ホバーで地。
 private struct PrPendingCommentRow: View {
@@ -168,7 +168,7 @@ private struct PrPendingCommentRow: View {
   var body: some View {
     let placeable = comment.isPlaceable
     HStack(spacing: Theme.Layout.editorPrPopupRowGap) {
-      Text(place)
+      Text(PrPanelText.place(comment.path, comment.lines))
         .font(Font(Theme.Typography.editorPrPopupRef))
         .foregroundStyle(placeable ? Color.theme.accentBright : Color.theme.textMuted)
         .lineLimit(1)
@@ -200,16 +200,6 @@ private struct PrPendingCommentRow: View {
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
     .onTapGesture(perform: action)
-  }
-
-  /// `ファイル名:行`（範囲なら `ファイル名:始まりの行-終わりの行`。番号はスレッドの頭と同じ規則で、側をまたぐ範囲だけ
-  /// 差分の記号 − ＋ を付ける。行を持たなければ `ファイル名`）。
-  private var place: String {
-    let name = (comment.path as NSString).lastPathComponent
-    guard let lines = comment.lines else { return name }
-    guard lines.start != nil else { return "\(name):\(lines.end.line)" }
-    let (start, end) = PrCommentPicture.lineNumbers(lines)
-    return "\(name):\(start)-\(end)"
   }
 
   private var firstLine: String {
