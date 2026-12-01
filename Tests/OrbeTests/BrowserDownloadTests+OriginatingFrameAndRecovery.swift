@@ -1,0 +1,249 @@
+import Foundation
+import OrbeTestSupport
+import WebKit
+import XCTest
+
+@testable import Orbe
+
+/// 応答ダウンロードの遷移元オリジン検証（`WKDownload.originatingFrame`）、
+/// 空 `TODAY` タブ初回ダウンロード復帰の `onActiveDisplayChange` 発火と 2 段階解放後の端末リンク再利用、
+/// および未生成 `PINNED` / `Favorites` / URL 付き `TODAY` タブ・案内カード表示中タブの URL/タイトル保全を守る。
+extension BrowserDownloadTests {
+  /// クロスオリジン iframe からの `window.top.location` 応答ダウンロードを `WKDownload.originatingFrame` で
+  /// 即時キャンセル遮断し、同一オリジン iframe からの応答ダウンロードは許可完了する対を守る。
+  func testRealWebViewBlocksCrossOriginIframeTopLocationDownloadWhileAllowingSameOrigin() throws {
+    let (mainServer, crossServer) = try makeTopLocationDownloadServers()
+    defer {
+      crossServer.stop()
+      mainServer.stop()
+    }
+
+    let (session, runtime) = try makeActiveSessionWithRuntime()
+    defer { session.stop(flushingActiveTab: false) }
+    let spy = BrowserNavigationPolicySpy(target: runtime)
+    runtime.webView.navigationDelegate = spy
+    var completed: [BrowserDownloadItem] = []
+    session.downloadManager.onDownloadCompleted = { completed.append($0) }
+
+    let mainURL = mainServer.url(for: "/main")
+    loadPageAndWait(runtime, url: mainURL)
+    let respDownloadsBefore = spy.responseDownloadCount
+
+    // 1. クロスオリジン iframe の window.top.location 応答ダウンロード: didBecome へ実到達した上で即遮断。
+    runtime.webView.evaluateJavaScript(
+      "document.getElementById('cross').contentWindow.postMessage('go', '*')",
+      completionHandler: nil)
+    pumpMain(
+      until: { spy.responseDownloadCount > respDownloadsBefore }, timeout: 6,
+      "前提: クロスオリジン iframe の top 遷移が navigationResponse:didBecome へ実到達する")
+    XCTAssertTrue(
+      holds(for: 0.2) { session.downloadManager.items.isEmpty },
+      "クロスオリジン iframe 起点の応答ダウンロードは originatingFrame 検証で即キャンセルされ保存されない")
+    XCTAssertEqual(runtime.committedURL, mainURL)
+
+    // 2. 対の確かめ: 同一オリジン iframe からの window.top.location 応答ダウンロードは許可され保存完了する。
+    runtime.webView.evaluateJavaScript(
+      "document.getElementById('same').contentWindow.postMessage('go', '*')",
+      completionHandler: nil)
+    pumpMain(
+      until: { completed.contains { $0.filename == "same-top.bin" } }, timeout: 8,
+      "同一オリジン iframe からの top 遷移応答ダウンロードは許可され保存完了する")
+    let saved = try XCTUnwrap(completed.first { $0.filename == "same-top.bin" })
+    XCTAssertEqual(try Data(contentsOf: XCTUnwrap(saved.destinationURL)), Data("same-top-ok".utf8))
+  }
+
+  /// 空 `TODAY` タブ初回ダウンロード復帰でアクティブ時のみ `onActiveDisplayChange(nil)` が発火し、
+  /// 非アクティブ時は発火せず、`runtimes[tabId] == nil` 解放直後の端末リンクで空タブ再利用が効くことを守る。
+  func testEmptyTodayDownloadRecoveryNotifiesOnlyWhenActiveAndReusesTabForTerminalLink() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"empty-rec.bin\"")],
+        body: Data("ok".utf8)),
+      "/dest": .html("<!doctype html><title>Dest</title><p>reused</p>"),
+    ])
+    defer { server.stop() }
+
+    let store = BrowserStore.inMemory(language: .ja)
+    let session = BrowserSession(store: store)
+    session.start(initialWorkspaceId: UUID())
+    session.setBrowserOpen(true)
+    defer { session.stop(flushingActiveTab: false) }
+
+    // 1. アクティブ空 TODAY タブ復帰: onActiveDisplayChange(nil) が発火し、直後の端末リンクで同タブを再利用。
+    let tabA = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    var activeDisplayNotifiedNil = false
+    session.onActiveDisplayChange = { runtime in
+      if runtime == nil { activeDisplayNotifiedNil = true }
+    }
+    var dlCount = 0
+    session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
+    session.load(server.url(for: "/dl"))
+    let initialRuntimeA = try XCTUnwrap(session.activeRuntime)
+    pumpMain(
+      until: { dlCount == 1 && session.runtimes[tabA.id] == nil && initialRuntimeA.isInvalidated },
+      timeout: 8, "アクティブ空タブ復帰と 2 段階解放が完了する")
+    XCTAssertTrue(activeDisplayNotifiedNil, "アクティブ空タブ復帰で onActiveDisplayChange(nil) が発火する")
+    XCTAssertNil(store.tab(id: tabA.id)?.url)
+
+    let countBeforeTerminal = store.tabs.count
+    let destURL = server.url(for: "/dest")
+    let reused = try XCTUnwrap(session.openTerminalURLWhileOpen(destURL))
+    XCTAssertEqual(reused.id, tabA.id, "空タブ復帰直後の端末リンクで新規タブを増やさず同タブを再利用する")
+    XCTAssertEqual(store.tabs.count, countBeforeTerminal)
+    let reusedRuntime = try XCTUnwrap(session.runtimes[tabA.id])
+    pumpMain(
+      until: { reusedRuntime.committedURL == destURL && !reusedRuntime.isLoading }, timeout: 6,
+      "再利用された空タブで遷移先ページが読み込まれる")
+
+    // 2. 非アクティブ空 TODAY タブ復帰: ランタイム解放と URL クリアは行いつつ onActiveDisplayChange を発火しない。
+    let tabB = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    session.load(server.url(for: "/dl"))
+    let runtimeB = try XCTUnwrap(session.runtimes[tabB.id])
+    let tabC = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    var bgDisplayChangeCount = 0
+    session.onActiveDisplayChange = { _ in bgDisplayChangeCount += 1 }
+    pumpMain(
+      until: { dlCount == 2 && session.runtimes[tabB.id] == nil && runtimeB.isInvalidated },
+      timeout: 8, "非アクティブ空タブの復帰と 2 段階解放が完了する")
+    nextTurn()
+    XCTAssertEqual(bgDisplayChangeCount, 0, "非アクティブ空タブ復帰では onActiveDisplayChange を発火しない")
+    XCTAssertNil(store.tab(id: tabB.id)?.url)
+    XCTAssertEqual(store.activeTab?.id, tabC.id)
+  }
+
+  /// 未生成 `PINNED` / `Favorites` / 既存 URL 付き `TODAY` タブおよび案内カード表示中タブでの
+  /// 初回ダウンロードで、保存済み URL・タイトルが DB から消去されないことを守る。
+  func testUnmaterializedPinnedFavoritesTodayAndHandoffTabsPreserveURLOnInitialDownload() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"keep-url.bin\"")],
+        body: Data("payload".utf8))
+    ])
+    defer { server.stop() }
+    let dlURL = server.url(for: "/dl")
+
+    let savedIds: [(UUID, String)]
+    do {
+      let store = BrowserStore.open(language: .ja)
+      XCTAssertTrue(store.available, "前提: 実 SQLite ストアが開かれている")
+      let session = BrowserSession(store: store)
+      session.start(initialWorkspaceId: UUID())
+      defer { session.stop(flushingActiveTab: false) }
+      let freeSpace = try XCTUnwrap(store.freeSpaces.first)
+      XCTAssertTrue(session.selectSpace(.free(freeSpace.id)))
+
+      // 閉鎖中に未生成タブ 3 種（PINNED / Favorites / URL 付き TODAY）を作成してからブラウザを開く。
+      let pinned = try XCTUnwrap(
+        session.openTab(section: .pinned, url: dlURL, title: "Saved Pin", activate: false))
+      let favorite = try XCTUnwrap(
+        session.openTab(section: .favorite, url: dlURL, title: "Saved Fav", activate: false))
+      let savedToday = try XCTUnwrap(
+        session.openTab(section: .today, url: dlURL, title: "Saved Today", activate: false))
+      savedIds = [
+        (pinned.id, "Saved Pin"), (favorite.id, "Saved Fav"), (savedToday.id, "Saved Today"),
+      ]
+      session.setBrowserOpen(true)
+
+      var dlCount = 0
+      session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
+      for (index, (tabId, expectedTitle)) in savedIds.enumerated() {
+        XCTAssertTrue(session.selectTab(tabId))
+        let rt = try XCTUnwrap(session.runtimes[tabId])
+        pumpMain(
+          until: { dlCount == index + 1 && !rt.isLoading && !rt.isProvisionalNavigation },
+          timeout: 8, "\(expectedTitle) の初回ダウンロード完了")
+        XCTAssertEqual(store.tab(id: tabId)?.url, dlURL, "\(expectedTitle) の URL を消去しない")
+        XCTAssertEqual(store.tab(id: tabId)?.title, expectedTitle, "\(expectedTitle) のタイトルを消去しない")
+        XCTAssertTrue(session.runtimes[tabId] === rt)
+      }
+    }
+    let reopened = BrowserStore.open(language: .ja)
+    XCTAssertTrue(reopened.available)
+    for (tabId, expectedTitle) in savedIds {
+      XCTAssertEqual(reopened.tab(id: tabId)?.url, dlURL, "DB 再読込後も \(expectedTitle) の URL が残る")
+      XCTAssertEqual(reopened.tab(id: tabId)?.title, expectedTitle)
+    }
+
+    try assertHandoffCardPreventsEmptyTabDownloadClear(dlURL: dlURL)
+  }
+
+  // MARK: - 補助
+
+  private func assertHandoffCardPreventsEmptyTabDownloadClear(dlURL: URL) throws {
+    let store = BrowserStore.inMemory(language: .ja)
+    let fake = BrowserToolsServicesFake()
+    let session = BrowserSession(store: store, services: fake)
+    session.start(initialWorkspaceId: UUID())
+    session.setBrowserOpen(true)
+    defer { session.stop(flushingActiveTab: false) }
+
+    XCTAssertTrue(session.setExternalHandoffHost("handoff.example", enabled: true))
+    let extURL = URL(string: "https://handoff.example/item")!
+    let tab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+
+    session.load(dlURL)
+    let runtime = try XCTUnwrap(session.runtimes[tab.id])
+    var handoffTriggeredDuringConvert = false
+    let originalOnDownloadRequested = runtime.onDownloadRequested
+    runtime.onDownloadRequested = { download, name in
+      originalOnDownloadRequested?(download, name)
+      if !handoffTriggeredDuringConvert {
+        handoffTriggeredDuringConvert = true
+        // didBecome 到達後・didFailProvisionalNavigation 到達前に同タブへ外部転送カードを立てる。
+        _ = session.load(extURL)
+      }
+    }
+    pumpMain(
+      until: { handoffTriggeredDuringConvert && !runtime.isProvisionalNavigation }, timeout: 8,
+      "ダウンロード切替中の案内カード遷移と provisional 終了が完了する")
+    nextTurn()
+    XCTAssertEqual(
+      store.tab(id: tab.id)?.url, extURL, "案内カード表示中のダウンロード終了で転送先 URL を消去しない")
+    XCTAssertEqual(session.activeHandoffState?.url, extURL)
+  }
+
+  private func makeTopLocationDownloadServers() throws -> (
+    LocalLoopbackHTTPServer, LocalLoopbackHTTPServer
+  ) {
+    let crossServer = try LocalLoopbackHTTPServer(responses: [
+      "/cross-top": .html(
+        """
+        <!doctype html><body><script>
+          window.addEventListener('message', (e) => {
+            if (e.data === 'go') window.top.location = location.origin + '/cross-top-dl';
+          });
+        </script></body>
+        """),
+      "/cross-top-dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"cross-top.bin\"")],
+        body: Data("cross-top-evil".utf8)),
+    ])
+    let crossOrigin = "http://127.0.0.1:\(crossServer.port)"
+    let mainServer = try LocalLoopbackHTTPServer(responses: [
+      "/main": .html(
+        """
+        <!doctype html><body>
+          <iframe id='cross' sandbox='allow-scripts allow-top-navigation allow-same-origin'
+            src='\(crossOrigin)/cross-top'></iframe>
+          <iframe id='same' src='/same-top'></iframe>
+        </body>
+        """),
+      "/same-top": .html(
+        """
+        <!doctype html><body><script>
+          window.addEventListener('message', (e) => {
+            if (e.data === 'go') window.top.location = '/same-top-dl';
+          });
+        </script></body>
+        """),
+      "/same-top-dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"same-top.bin\"")],
+        body: Data("same-top-ok".utf8)),
+    ])
+    return (mainServer, crossServer)
+  }
+}

@@ -133,7 +133,7 @@ extension BrowserDownloadTests {
     XCTAssertEqual(completed[2].receivedBytes, Int64(expectedChunkData.count))
     XCTAssertEqual(try Data(contentsOf: XCTUnwrap(completed[2].destinationURL)), expectedChunkData)
 
-    // KVO 非同期更新より先に downloadDidFinish が到達しても保存先ファイルサイズで確定する（#57）。
+    // KVO 非同期更新より先に downloadDidFinish が到達しても保存先ファイルサイズで確定する。
     try assertChunkedFinishResolvesFileSizeAheadOfKVO(
       session: session, runtime: runtime, url: server.url(for: "/chunked-race"))
   }
@@ -155,9 +155,11 @@ extension BrowserDownloadTests {
     defer { server.stop() }
 
     // 1. 空タブ（実 SQLite Store）で session.load(dlURL) → ダウンロード切替後に全状態と DB URL が完全リセット。
+    let dlURL = server.url(for: "/dl")
     let tabId: UUID
     do {
       let store = BrowserStore.open(language: .ja)
+      XCTAssertTrue(store.available, "前提: 実 SQLite ストアが開かれている")
       let session = BrowserSession(store: store)
       session.start(initialWorkspaceId: UUID())
       session.setBrowserOpen(true)
@@ -167,7 +169,9 @@ extension BrowserDownloadTests {
       tabId = tab.id
       var dlDone = false
       session.downloadManager.onDownloadCompleted = { _ in dlDone = true }
-      session.load(server.url(for: "/dl"))
+      session.load(dlURL)
+      XCTAssertEqual(
+        store.tab(id: tabId)?.url, dlURL, "前提: 遷移開始直後は一時的に dlURL が DB へ書き込まれる")
       let initialRuntime = try XCTUnwrap(session.activeRuntime)
       pumpMain(
         until: { dlDone && session.activeRuntime == nil && initialRuntime.isInvalidated },
@@ -177,24 +181,38 @@ extension BrowserDownloadTests {
       XCTAssertTrue(initialRuntime.isInvalidated)
       XCTAssertNil(store.tab(id: tabId)?.url, "Store のタブ URL も nil へ戻る")
       XCTAssertEqual(store.tab(id: tabId)?.title, "")
-
-      // 対の確かめ: コミット済みページからダウンロードしても元ページ状態はリセットされない。
-      let homeURL = server.url(for: "/home")
-      session.load(homeURL)
-      let homeRuntime = try XCTUnwrap(session.activeRuntime)
-      pumpMain(
-        until: { homeRuntime.committedURL == homeURL && !homeRuntime.isLoading }, timeout: 6,
-        "通常ページへの遷移完了")
-      dlDone = false
-      session.load(server.url(for: "/dl"))
-      pumpMain(until: { dlDone && !homeRuntime.isLoading }, timeout: 8, "既存ページ上のダウンロード完了")
-      XCTAssertTrue(homeRuntime.hasNavigated)
-      XCTAssertEqual(homeRuntime.committedURL, homeURL)
-      XCTAssertEqual(store.tab(id: tabId)?.url, homeURL)
     }
+    let reopened = BrowserStore.open(language: .ja)
+    XCTAssertTrue(reopened.available, "再読込した SQLite ストアが開ける")
+    XCTAssertNil(reopened.tab(id: tabId)?.url, "再起動後の DB でも空タブ URL は NULL のまま")
+    XCTAssertEqual(reopened.tab(id: tabId)?.title, "", "再起動後の DB でもタイトルは空のまま")
 
-    // 2. 空タブからの 302 非 HTTP 遮断では lastRequestedURL / canReloadOrStop が維持され再読込で復帰できる。
+    // 2. 対の確かめ: コミット済みページからダウンロードしても元ページ状態はリセットされない。
+    try assertCommittedPageDownloadPreservesState(server: server, dlURL: dlURL)
+
+    // 3. 空タブからの 302 非 HTTP 遮断では lastRequestedURL / canReloadOrStop が維持され再読込で復帰できる。
     try assertNonHTTPRedirectPreservesInitialRetry(server: server)
+  }
+
+  private func assertCommittedPageDownloadPreservesState(
+    server: LocalLoopbackHTTPServer, dlURL: URL
+  ) throws {
+    let (session, _) = try makeActiveSessionWithRuntime()
+    defer { session.stop(flushingActiveTab: false) }
+    let homeTabId = try XCTUnwrap(session.store.activeTab?.id)
+    let homeURL = server.url(for: "/home")
+    session.load(homeURL)
+    let homeRuntime = try XCTUnwrap(session.activeRuntime)
+    pumpMain(
+      until: { homeRuntime.committedURL == homeURL && !homeRuntime.isLoading }, timeout: 6,
+      "通常ページへの遷移完了")
+    var dlDone = false
+    session.downloadManager.onDownloadCompleted = { _ in dlDone = true }
+    session.load(dlURL)
+    pumpMain(until: { dlDone && !homeRuntime.isLoading }, timeout: 8, "既存ページ上のダウンロード完了")
+    XCTAssertTrue(homeRuntime.hasNavigated)
+    XCTAssertEqual(homeRuntime.committedURL, homeURL)
+    XCTAssertEqual(session.store.tab(id: homeTabId)?.url, homeURL)
   }
 
   /// 進行中ダウンロードの個別キャンセル・完了消去、プロファイル削除時の対象プロファイル限定

@@ -25,7 +25,6 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
   var decisions: [(url: URL?, policy: WKNavigationActionPolicy)] = []
   var actionDecisions: [ActionDecision] = []
   var responseDecisions: [ResponseDecision] = []
-  var actionDownloadCount = 0
   var responseDownloadCount = 0
   var provisionalStartCount = 0
   var redirectCount = 0
@@ -99,7 +98,6 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
   func webView(
     _ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload
   ) {
-    actionDownloadCount += 1
     target?.webView(webView, navigationAction: navigationAction, didBecome: download)
   }
 

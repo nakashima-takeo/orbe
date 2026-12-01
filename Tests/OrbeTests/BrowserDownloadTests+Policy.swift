@@ -59,7 +59,10 @@ extension BrowserDownloadTests {
     nextTurn()
     XCTAssertEqual(session.downloadManager.items.count, countBeforeBlocked)
 
-    // 2. 同一オリジン file:// 上の <a download>: shouldPerformDownload == true で allowedDownloadSchemes 遮断へ実到達。
+    // 2. カスタムスキーム <a download>（shouldPerformDownload == true）と file:// 表示不能 MIME の
+    //    allowedDownloadSchemes 遮断が本番 decidePolicyFor へ実到達して .cancel される。
+    try assertCustomSchemeActionDownloadBlockedByAllowlist(
+      runtime: runtime, manager: session.downloadManager)
     try assertFileOriginDownloadBlockedBySchemeAllowlist(
       runtime: runtime, spy: spy, manager: session.downloadManager)
   }
@@ -239,8 +242,49 @@ extension BrowserDownloadTests {
     XCTAssertEqual(completed().count, countBeforeInline)
   }
 
-  /// `file://` ページの表示不能ファイル（`navigationResponse` 経路）および `<a download>`（`navigationAction` 経路）を
-  /// 本番 `decidePolicyFor` へ実到達させ、`allowedDownloadSchemes` 遮断が `.cancel` を返すことを守る。
+  /// テスト用 `WKURLSchemeHandler` 登録済みの一時 `WKWebView` でカスタムスキーム同一オリジン `<a download>` の
+  /// `shouldPerformDownload == true` を実発火させ、本番 `decidePolicyFor` の `allowedDownloadSchemes` 遮断を守る。
+  private func assertCustomSchemeActionDownloadBlockedByAllowlist(
+    runtime: BrowserTabRuntime, manager: BrowserDownloadManager
+  ) throws {
+    let config = WKWebViewConfiguration()
+    let handler = CustomSchemeDownloadHandler()
+    config.setURLSchemeHandler(handler, forURLScheme: "orbe-test")
+    let customWebView = WKWebView(
+      frame: NSRect(x: 0, y: 0, width: 320, height: 240), configuration: config)
+    let customSpy = BrowserNavigationPolicySpy(target: runtime)
+    customWebView.navigationDelegate = customSpy
+    defer { customWebView.navigationDelegate = nil }
+
+    let pageURL = URL(string: "orbe-test://host/index.html")!
+    customSpy.overrideActionPolicy = { action in
+      if !action.shouldPerformDownload, action.request.url == pageURL {
+        return .allow
+      }
+      return nil
+    }
+    defer { customSpy.overrideActionPolicy = nil }
+
+    customWebView.load(URLRequest(url: pageURL))
+    pumpMain(
+      until: { customSpy.commitCount >= 1 && customWebView.title == "CustomOrigin" },
+      timeout: 6, "カスタムスキーム検証ページの読込完了")
+
+    let countBefore = manager.items.count
+    clickElement("custom-dl", in: customWebView)
+    pumpMain(
+      until: {
+        customSpy.actionDecisions.contains {
+          $0.url?.scheme == "orbe-test" && $0.url?.lastPathComponent == "secret.bin"
+            && $0.shouldPerformDownload && $0.policy == .cancel
+        }
+      }, timeout: 5, "カスタムスキーム <a download> が shouldPerformDownload == true で .cancel される")
+    nextTurn()
+    XCTAssertEqual(manager.items.count, countBefore)
+  }
+
+  /// `file://` ページの表示不能ファイル（`navigationResponse` 経路）を本番 `decidePolicyFor` へ実到達させ、
+  /// `allowedDownloadSchemes` 遮断が `.cancel` を返すことを守る。
   private func assertFileOriginDownloadBlockedBySchemeAllowlist(
     runtime: BrowserTabRuntime, spy: BrowserNavigationPolicySpy, manager: BrowserDownloadManager
   ) throws {
@@ -251,7 +295,6 @@ extension BrowserDownloadTests {
     let pageURL = localDir.appendingPathComponent("index.html")
     let html = """
       <!doctype html><html><head><title>FileOrigin</title></head><body>
-        <a id='file-dl' href='secret.orbeunknown' download='secret.bin'>file</a>
         <a id='bin-nav' href='secret.orbeunknown'>bin</a>
       </body></html>
       """
@@ -280,17 +323,7 @@ extension BrowserDownloadTests {
       timeout: 6, "file:// 検証ページの読込完了")
 
     let countBefore = manager.items.count
-    // 1. file:// ページ上の <a download>: decidePolicyFor navigationAction へ実到達し .cancel。
-    clickElement("file-dl", in: runtime.webView)
-    pumpMain(
-      until: {
-        spy.actionDecisions.contains {
-          $0.url?.scheme == "file" && $0.url?.lastPathComponent == "secret.orbeunknown"
-            && $0.policy == .cancel
-        }
-      }, timeout: 5, "file:// <a download> が decidePolicyFor navigationAction で .cancel される")
-
-    // 2. file:// の表示不能 MIME 応答: decidePolicyFor navigationResponse の allowedDownloadSchemes で .cancel。
+    // file:// の表示不能 MIME 応答: decidePolicyFor navigationResponse の allowedDownloadSchemes で .cancel。
     allowBinNavigation = true
     clickElement("bin-nav", in: runtime.webView)
     pumpMain(
@@ -304,4 +337,27 @@ extension BrowserDownloadTests {
     nextTurn()
     XCTAssertEqual(manager.items.count, countBefore)
   }
+}
+
+private final class CustomSchemeDownloadHandler: NSObject, WKURLSchemeHandler {
+  private let pageHTML = """
+    <!doctype html><html><head><title>CustomOrigin</title></head><body>
+      <a id='custom-dl' href='orbe-test://host/secret.bin' download='secret.bin'>dl</a>
+    </body></html>
+    """
+
+  func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+    let url = urlSchemeTask.request.url ?? URL(string: "orbe-test://host/index.html")!
+    let isPage = url.path == "/index.html"
+    let data = isPage ? Data(pageHTML.utf8) : Data("secret".utf8)
+    let mimeType = isPage ? "text/html" : "application/octet-stream"
+    let response = URLResponse(
+      url: url, mimeType: mimeType, expectedContentLength: data.count,
+      textEncodingName: isPage ? "utf-8" : nil)
+    urlSchemeTask.didReceive(response)
+    urlSchemeTask.didReceive(data)
+    urlSchemeTask.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 }
