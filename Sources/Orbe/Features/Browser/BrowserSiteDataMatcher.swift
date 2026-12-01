@@ -15,15 +15,6 @@ enum BrowserSiteDataMatcher {
     BrowserURLInput.normalizeDomain(raw)
   }
 
-  /// `WKWebsiteDataRecord.displayName` が対象ホストと一致するか（完全一致、または複数ラベル親ドメインの境界一致）。
-  static func matchesRecordDisplayName(_ displayName: String, targetHost: String) -> Bool {
-    let record = normalizeDomain(displayName)
-    let target = normalizeDomain(targetHost)
-    guard !record.isEmpty, !target.isEmpty else { return false }
-    if target == record { return true }
-    return record.contains(".") && target.hasSuffix(".\(record)")
-  }
-
   /// `WKWebsiteDataRecord` 配列から消去対象レコードを選ぶ。
   /// 完全一致レコードが存在すればそれだけを返し、無い場合のみ複数ラベル親ドメイン一致のうち最長のものを返す。
   static func matchingRecords(

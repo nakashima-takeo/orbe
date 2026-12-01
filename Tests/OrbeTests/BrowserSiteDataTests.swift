@@ -15,7 +15,7 @@ import XCTest
 /// あるいは他プロファイルのログインセッションが消える。
 @MainActor
 final class BrowserSiteDataTests: OrbeTestCase {
-  /// ポート除去・IPv6 非括弧・先頭ドット拒否/単一末尾ドット除去、レコード親方向一致・最長優先、Cookie 親→子一致を守る。
+  /// ポート除去・IPv6 非括弧・先頭ドット拒否/単一末尾ドット除去、レコード親方向一致、Cookie 親→子一致を守る。
   func testSiteDataMatcherNormalizesDomainsAndEnforcesBoundarySemantics() {
     XCTAssertEqual(
       BrowserSiteDataMatcher.targetHost(for: URL(string: "http://LOCALHOST:5173/app")), "localhost")
@@ -38,17 +38,28 @@ final class BrowserSiteDataTests: OrbeTestCase {
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("[]"), "")
 
     // WebKit データレコード: 完全一致または複数ラベル親ドメインへの境界一致のみ許可し、子方向・非境界 suffix を拒否する。
-    XCTAssertTrue(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "app.example.com"))
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("sub.example.com", targetHost: "example.com"))
-    XCTAssertTrue(BrowserSiteDataMatcher.matchesRecordDisplayName("[::1]", targetHost: "::1"))
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "notexample.com"))
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName(
-        "evil-example.com", targetHost: "example.com"))
-    XCTAssertFalse(BrowserSiteDataMatcher.matchesRecordDisplayName("", targetHost: "example.com"))
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["example.com"], targetHost: "app.example.com"),
+      ["example.com"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["sub.example.com"], targetHost: "example.com"),
+      [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["[::1]"], targetHost: "::1"),
+      ["[::1]"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["example.com"], targetHost: "notexample.com"),
+      [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["evil-example.com"], targetHost: "example.com"),
+      [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames([""], targetHost: "example.com"),
+      [])
 
     // Cookie: 先頭ドット付きドメイン Cookie は親→子境界一致、子→親・兄弟・非境界は拒否する。
     XCTAssertTrue(
@@ -67,9 +78,10 @@ final class BrowserSiteDataTests: OrbeTestCase {
   /// マルチレベル Public Suffix（`github.io` 等）配下で子方向巻き込みを拒否し、
   /// 完全一致優先・次点で最長の複数ラベル親一致のみを選ぶことを守る。
   func testSiteDataMatcherSelectsExactOrLongestParentWithoutChildSweep() {
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("alice.github.io", targetHost: "github.io"),
-      "親ホスト消去で独立子サイトレコードを巻き込まない")
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["alice.github.io"], targetHost: "github.io"),
+      [], "親ホスト消去で独立子サイトレコードを巻き込まない")
     XCTAssertEqual(
       BrowserSiteDataMatcher.matchingRecordDisplayNames(
         ["alice.github.io", "bob.github.io"], targetHost: "github.io"),
@@ -101,15 +113,21 @@ final class BrowserSiteDataTests: OrbeTestCase {
   /// 単ラベルホスト（`dev` 等）の双方向非一致と、先頭ドットなし host-only Cookie・IPv6 境界を守る。
   func testSiteDataMatcherIsolatesSingleLabelAndHostOnlyCookies() {
     // 単ラベルホストはレコード・Cookie とも完全一致のみ許可し、同名 TLD 配下とは双方向で非一致。
-    XCTAssertTrue(BrowserSiteDataMatcher.matchesRecordDisplayName("dev", targetHost: "dev"))
-    XCTAssertFalse(BrowserSiteDataMatcher.matchesRecordDisplayName("dev", targetHost: "orbe.dev"))
-    XCTAssertFalse(BrowserSiteDataMatcher.matchesRecordDisplayName("orbe.dev", targetHost: "dev"))
-    XCTAssertTrue(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("localhost", targetHost: "localhost"))
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("localhost", targetHost: "app.localhost"))
-    XCTAssertFalse(
-      BrowserSiteDataMatcher.matchesRecordDisplayName("app.localhost", targetHost: "localhost"))
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["dev"], targetHost: "dev"), ["dev"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["dev"], targetHost: "orbe.dev"), [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["orbe.dev"], targetHost: "dev"), [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["localhost"], targetHost: "localhost"),
+      ["localhost"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["localhost"], targetHost: "app.localhost"),
+      [])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(["app.localhost"], targetHost: "localhost"),
+      [])
 
     XCTAssertTrue(BrowserSiteDataMatcher.matchesCookieDomain("dev", targetHost: "dev"))
     XCTAssertTrue(BrowserSiteDataMatcher.matchesCookieDomain(".dev", targetHost: "dev"))

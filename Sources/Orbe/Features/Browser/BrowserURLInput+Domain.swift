@@ -94,7 +94,7 @@ extension BrowserURLInput {
     return normalized.isEmpty ? nil : normalized
   }
 
-  /// 小文字化済み文字列が正当な IPv6 リテラル（RFC 6874 のゾーン識別子付きを含む）かを検証する。
+  /// 小文字化済み文字列が正当な IPv6 リテラル（ゾーン識別子（`%en0` 等）付きを含む）かを検証する。
   private static func isValidIPv6Literal(_ value: String) -> Bool {
     let scalars = value.unicodeScalars
     guard !scalars.isEmpty, scalars.first != ".", scalars.last != ".",

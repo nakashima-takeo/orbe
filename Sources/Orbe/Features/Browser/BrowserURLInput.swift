@@ -237,7 +237,7 @@ enum BrowserURLInput {
     if isLocalOrIPv4Host(lowerHost) {
       return navigateWithScheme("http", input: input)
     }
-    return lowerHost.contains(".") ? navigateWithScheme("https", input: input) : .search
+    return navigateWithScheme("https", input: input)
   }
 
   private static func resolveBracketedSchemeless(
