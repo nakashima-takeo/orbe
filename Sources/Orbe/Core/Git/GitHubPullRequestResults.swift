@@ -45,7 +45,7 @@ struct GitHubPullRequestResults: Equatable {
     let state: CheckState
     /// チェックのページ。
     let url: String?
-    /// 終わったチェックの所要時間（秒）。実行中・時刻の無いチェックは nil。
+    /// 終わったチェックの所要時間（秒）。実行中・結論がスキップ・時刻の無いチェックは nil。
     let duration: Int?
   }
 
@@ -196,7 +196,8 @@ private struct CheckNode: Decodable {
 
   let check: GitHubPullRequestResults.Check
 
-  /// チェックは、終わっていなければ実行中、終わっていれば結論で分ける。所要時間は、始まりと終わりの時刻が両方在るときだけ。
+  /// チェックは、終わっていなければ実行中、終わっていれば結論で分ける。所要時間は、始まりと終わりの時刻が両方在り、結論が
+  /// スキップでないときだけ（中立・古いで終わったチェックは持つ）。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     if try c.decode(String.self, forKey: .typename) == "StatusContext" {
@@ -214,7 +215,9 @@ private struct CheckNode: Decodable {
     let state: GitHubPullRequestResults.CheckState =
       status == "COMPLETED" ? .init(conclusion ?? "") : .running
     var duration: Int?
-    if state != .running, let start = try time(.startedAt), let end = try time(.completedAt) {
+    if state != .running, conclusion != "SKIPPED", let start = try time(.startedAt),
+      let end = try time(.completedAt)
+    {
       duration = max(0, Int(end.timeIntervalSince(start).rounded()))
     }
     check = .init(
