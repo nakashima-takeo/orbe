@@ -42,7 +42,7 @@ struct BrowserFindBarView: View {
           },
           onCancel: actions.onClose
         )
-        .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
         matchCountLabel
 
@@ -88,7 +88,7 @@ struct BrowserFindBarView: View {
           .foregroundStyle(Color.theme.textMuted)
           .monospacedDigit()
           .fixedSize()
-      } else {
+      } else if controller.hasSettledResult {
         Text(localization.string(.browserFindNoMatch))
           .font(Font.theme.browserSidebarProfilePill)
           .foregroundStyle(Color.theme.danger)

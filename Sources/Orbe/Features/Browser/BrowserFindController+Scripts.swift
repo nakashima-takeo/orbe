@@ -2,19 +2,54 @@ import Foundation
 
 /// `BrowserFindController` が隔離 `WKContentWorld` で実行する CSS Custom Highlight API 検索スクリプト。
 extension BrowserFindController {
+  private static let cleanupHelper = """
+    const cleanupFind = () => {
+      try {
+        if (typeof CSS !== "undefined" && CSS.highlights) {
+          CSS.highlights.delete("orbe-find-all");
+          CSS.highlights.delete("orbe-find-current");
+        }
+      } catch (_) {}
+      try {
+        const sheet = globalThis.__orbeFindSheet;
+        if (sheet) {
+          const removeFrom = (root) => {
+            try {
+              if (root && "adoptedStyleSheets" in root && root.adoptedStyleSheets.includes(sheet)) {
+                root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet);
+              }
+            } catch (_) {}
+          };
+          removeFrom(document);
+          const refs = globalThis.__orbeFindRootRefs;
+          if (Array.isArray(refs)) {
+            for (const ref of refs) {
+              const r = ref && typeof ref.deref === "function" ? ref.deref() : null;
+              if (r && r !== document) removeFrom(r);
+            }
+          }
+        }
+      } catch (_) {}
+      globalThis.__orbeFindRootRefs = null;
+      globalThis.__orbeFindRootSet = null;
+      globalThis.__orbeFindSheet = null;
+      globalThis.__orbeFind = null;
+    };
+    """
+
   static let clearScript = """
-    try {
-      if (typeof CSS !== "undefined" && CSS.highlights) {
-        CSS.highlights.delete("orbe-find-all");
-        CSS.highlights.delete("orbe-find-current");
-      }
-    } catch (_) {}
-    globalThis.__orbeFind = null;
+    \(cleanupHelper)
+    cleanupFind();
     return { total: 0, currentIndex: 0, truncated: false };
     """
 
   private static let coreHelpers = """
-    const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "TITLE", "HEAD"]);
+    \(cleanupHelper)
+    const SKIP_TAGS = new Set([
+      "script", "style", "noscript", "template", "textarea",
+      "title", "head", "desc", "defs", "metadata",
+      "select", "iframe", "canvas", "audio", "video", "object"
+    ]);
     const INLINE_DISPLAYS = new Set([
       "inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "ruby", "ruby-text", "contents"
     ]);
@@ -22,6 +57,14 @@ extension BrowserFindController {
       ::highlight(orbe-find-all) { background-color: #ffe484; color: #1a1721; }
       ::highlight(orbe-find-current) { background-color: #f59e0b; color: #ffffff; }
     `;
+    const elemName = (el) => el.localName || (el.tagName ? el.tagName.toLowerCase() : "");
+    const ensurePageHideCleanup = () => {
+      if (globalThis.__orbeFindPageHideBound) return;
+      globalThis.__orbeFindPageHideBound = true;
+      try {
+        window.addEventListener("pagehide", () => { cleanupFind(); });
+      } catch (_) {}
+    };
     const ensureStyle = (root) => {
       try {
         if (!root || !("adoptedStyleSheets" in root)) return;
@@ -34,124 +77,142 @@ extension BrowserFindController {
         if (!root.adoptedStyleSheets.includes(sheet)) {
           root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
         }
+        if (!globalThis.__orbeFindRootSet) {
+          globalThis.__orbeFindRootSet = new WeakSet();
+          globalThis.__orbeFindRootRefs = [];
+        }
+        if (!globalThis.__orbeFindRootSet.has(root)) {
+          globalThis.__orbeFindRootSet.add(root);
+          globalThis.__orbeFindRootRefs.push(new WeakRef(root));
+        }
       } catch (_) {}
-    };
-    const isHiddenElement = (el) => {
-      if (el.hidden) return true;
-      try {
-        const cs = getComputedStyle(el);
-        return cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse";
-      } catch (_) {
-        return false;
-      }
-    };
-    const isBlockBoundary = (el) => {
-      if (el.tagName === "BR" || el.tagName === "HR") return true;
-      try {
-        const display = getComputedStyle(el).display;
-        return !INLINE_DISPLAYS.has(display);
-      } catch (_) {
-        return true;
-      }
     };
     const collectGroups = () => {
       ensureStyle(document);
       const groups = [];
       let current = [];
+      let currentRoot = null;
       const flush = () => {
         if (current.length > 0) {
           groups.push(current);
           current = [];
         }
+        currentRoot = null;
       };
-      const walk = (node) => {
-        if (!node) return;
-        if (node.nodeType === Node.TEXT_NODE) {
-          if (node.nodeValue && node.nodeValue.length > 0) current.push(node);
-          return;
-        }
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          if (SKIP_TAGS.has(node.tagName) || isHiddenElement(node)) return;
-          const block = isBlockBoundary(node);
-          if (block) flush();
-          if (node.shadowRoot) {
-            ensureStyle(node.shadowRoot);
-            for (const child of node.shadowRoot.childNodes) walk(child);
-            flush();
+      const pushSegment = (node, start, end, ws, root) => {
+        if (end <= start) return;
+        if (current.length > 0 && currentRoot !== root) flush();
+        currentRoot = root;
+        current.push({ node, start, end, ws });
+      };
+      const pushText = (node, ws) => {
+        const val = node.nodeValue;
+        if (!val || val.length === 0) return;
+        const root = node.getRootNode ? node.getRootNode() : document;
+        if (ws === "pre-line") {
+          let segStart = 0;
+          for (let i = 0; i < val.length; i++) {
+            const c = val.charCodeAt(i);
+            if (c === 10 || c === 13) {
+              pushSegment(node, segStart, i, ws, root);
+              flush();
+              if (c === 13 && i + 1 < val.length && val.charCodeAt(i + 1) === 10) i++;
+              segStart = i + 1;
+            }
           }
-          for (const child of node.childNodes) walk(child);
+          pushSegment(node, segStart, val.length, ws, root);
+          return;
+        }
+        pushSegment(node, 0, val.length, ws, root);
+      };
+      const walk = (node, visible, ws) => {
+        if (!node) return;
+        const nt = node.nodeType;
+        if (nt === Node.TEXT_NODE) {
+          if (visible) pushText(node, ws);
+          return;
+        }
+        if (nt === Node.ELEMENT_NODE) {
+          const tag = elemName(node);
+          if (SKIP_TAGS.has(tag)) return;
+          let cs = null;
+          try { cs = getComputedStyle(node); } catch (_) {}
+          if (node.hidden || (cs && cs.display === "none")) return;
+          const nextVisible = cs ? cs.visibility === "visible" : visible;
+          const nextWS = (cs && cs.whiteSpace) || ws;
+          if (tag === "br" || tag === "hr") {
+            flush();
+            return;
+          }
+          const block = cs ? !INLINE_DISPLAYS.has(cs.display) : true;
+          if (block) flush();
+          if (tag === "details" && !node.open) {
+            for (const child of node.childNodes) {
+              if (child.nodeType === Node.ELEMENT_NODE && elemName(child) === "summary") {
+                walk(child, nextVisible, nextWS);
+                break;
+              }
+            }
+            if (block) flush();
+            return;
+          }
+          if (node.shadowRoot) {
+            flush();
+            ensureStyle(node.shadowRoot);
+            for (const child of node.shadowRoot.childNodes) walk(child, nextVisible, nextWS);
+            flush();
+            return;
+          }
+          if (tag === "slot" && typeof node.assignedNodes === "function") {
+            const assigned = node.assignedNodes({ flatten: false });
+            const targets = assigned.length > 0 ? assigned : node.childNodes;
+            for (const child of targets) walk(child, nextVisible, nextWS);
+            if (block) flush();
+            return;
+          }
+          for (const child of node.childNodes) walk(child, nextVisible, nextWS);
           if (block) flush();
           return;
         }
-        if (node.nodeType === Node.DOCUMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
-          for (const child of node.childNodes) walk(child);
+        if (nt === Node.DOCUMENT_NODE || nt === Node.DOCUMENT_FRAGMENT_NODE) {
+          for (const child of node.childNodes) walk(child, visible, ws);
           flush();
         }
       };
-      walk(document.body || document.documentElement);
+      walk(document.body || document.documentElement, true, "normal");
       flush();
       return groups;
     };
-    const findInGroups = (needle, limit) => {
-      const lowerNeedle = needle.toLowerCase();
-      if (!lowerNeedle) return { ranges: [], truncated: false };
-      const groups = collectGroups();
-      const ranges = [];
-      let truncated = false;
-      for (const nodes of groups) {
-        let lowerBuf = "";
-        const mapNode = [];
-        const mapOffset = [];
-        const mapEndOffset = [];
-        for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
-          const text = nodes[nIdx].nodeValue || "";
-          for (let i = 0; i < text.length; i++) {
-            const low = text[i].toLowerCase();
-            for (let j = 0; j < low.length; j++) {
-              lowerBuf += low[j];
-              mapNode.push(nIdx);
-              mapOffset.push(i);
-              mapEndOffset.push(i + 1);
-            }
-          }
-        }
-        let pos = 0;
-        while (pos <= lowerBuf.length - lowerNeedle.length) {
-          const found = lowerBuf.indexOf(lowerNeedle, pos);
-          if (found === -1) break;
-          if (ranges.length >= limit) {
-            truncated = true;
-            return { ranges, truncated };
-          }
-          const endIdx = found + lowerNeedle.length - 1;
-          const range = document.createRange();
-          range.setStart(nodes[mapNode[found]], mapOffset[found]);
-          range.setEnd(nodes[mapNode[endIdx]], mapEndOffset[endIdx]);
-          ranges.push(range);
-          pos = found + lowerNeedle.length;
-        }
-      }
-      return { ranges, truncated };
+    \(matchingHelpers)
+    const composedParent = (node) => {
+      if (!node) return null;
+      if (node.assignedSlot) return node.assignedSlot;
+      const parent = node.parentNode;
+      if (!parent) return null;
+      if (parent.nodeType === Node.DOCUMENT_FRAGMENT_NODE && parent.host) return parent.host;
+      return parent;
     };
     const scrollRangeIntoView = (range) => {
       try {
-        const rect = range.getBoundingClientRect();
+        let rect = range.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) return;
-        let container = range.startContainer.nodeType === Node.ELEMENT_NODE
-          ? range.startContainer : range.startContainer.parentElement;
-        while (container && container !== document.body && container !== document.documentElement) {
-          const cs = getComputedStyle(container);
-          if ((cs.overflowY === "auto" || cs.overflowY === "scroll")
-            && container.scrollHeight > container.clientHeight) {
-            const cRect = container.getBoundingClientRect();
-            if (rect.top < cRect.top + 8 || rect.bottom > cRect.bottom - 8) {
-              const targetTop = container.scrollTop + (rect.top - cRect.top)
-                - (container.clientHeight - rect.height) / 2;
-              container.scrollTo({ top: Math.max(0, targetTop), behavior: "instant" });
+        let node = range.startContainer.nodeType === Node.ELEMENT_NODE
+          ? range.startContainer : composedParent(range.startContainer);
+        while (node && node !== document.body && node !== document.documentElement && node !== document) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            const cs = getComputedStyle(node);
+            if ((cs.overflowY === "auto" || cs.overflowY === "scroll")
+              && node.scrollHeight > node.clientHeight) {
+              const cRect = node.getBoundingClientRect();
+              if (rect.top < cRect.top + 8 || rect.bottom > cRect.bottom - 8) {
+                const targetTop = node.scrollTop + (rect.top - cRect.top)
+                  - (node.clientHeight - rect.height) / 2;
+                node.scrollTo({ top: Math.max(0, targetTop), behavior: "instant" });
+                rect = range.getBoundingClientRect();
+              }
             }
-            return;
           }
-          container = container.parentElement;
+          node = composedParent(node);
         }
         if (rect.top < 12 || rect.bottom > window.innerHeight - 12) {
           const targetY = window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
@@ -179,6 +240,7 @@ extension BrowserFindController {
 
   static let searchScript = """
     \(coreHelpers)
+    ensurePageHideCleanup();
     const { ranges, truncated } = findInGroups(String(query || ""), Number(limit || 2000));
     const currentIndex = 0;
     globalThis.__orbeFind = { query: String(query || ""), ranges, currentIndex, truncated };
@@ -189,10 +251,12 @@ extension BrowserFindController {
 
   static let stepScript = """
     \(coreHelpers)
+    ensurePageHideCleanup();
     let state = globalThis.__orbeFind;
     const targetQuery = String(query || "");
     const needsRebuild = !state || state.query !== targetQuery
-      || state.ranges.some((r) => !r.startContainer.isConnected);
+      || state.ranges.length === 0
+      || state.ranges.some((r) => !r.startContainer.isConnected || !r.endContainer.isConnected || r.collapsed);
     if (needsRebuild) {
       const { ranges, truncated } = findInGroups(targetQuery, Number(limit || 2000));
       state = { query: targetQuery, ranges, currentIndex: 0, truncated };

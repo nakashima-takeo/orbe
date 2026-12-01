@@ -73,8 +73,8 @@ extension DesignFlowSnapshotTests {
     browser.setMode(.full, animated: false)
     browser.setSidebarOpen(false)
     browser.setFocused(true)
-    browser.findController.query = "Sync"
     browser.openFindBar()
+    browser.findController.updateQuery("Sync")
     pumpMain(until: { browser.findController.totalMatches == 5 }, timeout: 5, "⌘F 初回検索完了")
     var stepDone = false
     browser.findController.findNext { stepDone = true }
