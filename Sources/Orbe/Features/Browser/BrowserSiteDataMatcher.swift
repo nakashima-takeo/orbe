@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 /// サイトデータ消去用のホスト正規化と WebKit レコード・RFC 6265 Cookie 照合器。
 /// 表示倍率用のポート付きキー（`BrowserURLInput.siteHostKey`）とは分離し、
@@ -20,9 +21,48 @@ enum BrowserSiteDataMatcher {
     let target = normalizeDomain(targetHost)
     guard !record.isEmpty, !target.isEmpty else { return false }
     if target == record { return true }
-    if record.contains("."), target.hasSuffix(".\(record)") { return true }
-    if target.contains("."), record.hasSuffix(".\(target)") { return true }
-    return false
+    return record.contains(".") && target.hasSuffix(".\(record)")
+  }
+
+  /// `WKWebsiteDataRecord` 配列から消去対象レコードを選ぶ。
+  /// 完全一致レコードが存在すればそれだけを返し、無い場合のみ複数ラベル親ドメイン一致のうち最長のものを返す。
+  static func matchingRecords(
+    _ records: [WKWebsiteDataRecord], targetHost: String
+  ) -> [WKWebsiteDataRecord] {
+    selectMatchingRecords(records, targetHost: targetHost, displayName: \.displayName)
+  }
+
+  /// 表示名配列から消去対象の表示名を選ぶ（完全一致優先、次点で最長の複数ラベル親ドメイン一致）。
+  static func matchingRecordDisplayNames(
+    _ displayNames: [String], targetHost: String
+  ) -> [String] {
+    selectMatchingRecords(displayNames, targetHost: targetHost, displayName: { $0 })
+  }
+
+  private static func selectMatchingRecords<Record>(
+    _ records: [Record], targetHost: String, displayName: (Record) -> String
+  ) -> [Record] {
+    let target = normalizeDomain(targetHost)
+    guard !target.isEmpty else { return [] }
+    var exact: [Record] = []
+    var longestLength = 0
+    var longestParents: [Record] = []
+    for item in records {
+      let record = normalizeDomain(displayName(item))
+      guard !record.isEmpty else { continue }
+      if record == target {
+        exact.append(item)
+      } else if exact.isEmpty, record.contains("."), target.hasSuffix(".\(record)") {
+        let length = record.count
+        if length > longestLength {
+          longestLength = length
+          longestParents = [item]
+        } else if length == longestLength {
+          longestParents.append(item)
+        }
+      }
+    }
+    return exact.isEmpty ? longestParents : exact
   }
 
   /// `HTTPCookie.domain` が対象ホストに適用されるか。

@@ -15,7 +15,7 @@ import XCTest
 /// あるいは他プロファイルのログインセッションが消える。
 @MainActor
 final class BrowserSiteDataTests: OrbeTestCase {
-  /// ポート除去・IPv6 非括弧・先頭ドット拒否/単一末尾ドット除去、レコード双方向一致、Cookie 親→子一致を守る。
+  /// ポート除去・IPv6 非括弧・先頭ドット拒否/単一末尾ドット除去、レコード親方向一致・最長優先、Cookie 親→子一致を守る。
   func testSiteDataMatcherNormalizesDomainsAndEnforcesBoundarySemantics() {
     XCTAssertEqual(
       BrowserSiteDataMatcher.targetHost(for: URL(string: "http://LOCALHOST:5173/app")), "localhost")
@@ -37,11 +37,23 @@ final class BrowserSiteDataTests: OrbeTestCase {
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("..."), "")
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("[]"), "")
 
-    // WebKit データレコード: 複数ラベル親の双方向ドット境界一致のみ許可し、非境界 suffix を拒否する。
+    // WebKit データレコード: 完全一致または複数ラベル親ドメインへの境界一致のみ許可し、子方向・非境界 suffix を拒否する。
     XCTAssertTrue(
       BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "app.example.com"))
-    XCTAssertTrue(
+    XCTAssertFalse(
       BrowserSiteDataMatcher.matchesRecordDisplayName("sub.example.com", targetHost: "example.com"))
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "alice.github.io"),
+      ["alice.github.io"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "sub.alice.github.io"),
+      ["alice.github.io"])
+    XCTAssertEqual(
+      BrowserSiteDataMatcher.matchingRecordDisplayNames(
+        ["github.io", "alice.github.io", "bob.github.io"], targetHost: "github.io"),
+      ["github.io"])
     XCTAssertTrue(BrowserSiteDataMatcher.matchesRecordDisplayName("[::1]", targetHost: "::1"))
     XCTAssertFalse(
       BrowserSiteDataMatcher.matchesRecordDisplayName("example.com", targetHost: "notexample.com"))

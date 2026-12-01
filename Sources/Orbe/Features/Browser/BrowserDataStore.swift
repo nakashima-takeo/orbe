@@ -64,9 +64,7 @@ final class BrowserDataStoreRegistry {
 
     group.enter()
     dataStore.fetchDataRecords(ofTypes: recordTypes) { records in
-      let matched = records.filter {
-        BrowserSiteDataMatcher.matchesRecordDisplayName($0.displayName, targetHost: normalized)
-      }
+      let matched = BrowserSiteDataMatcher.matchingRecords(records, targetHost: normalized)
       if matched.isEmpty {
         group.leave()
       } else {

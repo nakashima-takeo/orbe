@@ -205,19 +205,60 @@ enum BrowserURLInput {
     case rejected
   }
 
+  /// スキーム省略時の authority を 1 パスで分解し、HTTP(S) 補完遷移・検索・拒否へ分類する。
   private static func resolveSchemeless(_ input: String) -> SchemelessResolution {
-    if hasNonHTTPColonScheme(input) {
-      return .rejected
-    }
-    switch inferredScheme(for: input) {
-    case .scheme(let scheme):
-      guard let url = validatedHTTPURL(from: "\(scheme)://\(input)") else { return .search }
-      return .navigate(url)
-    case .invalidPort:
-      return .rejected
-    case .notURL:
+    let authority = authorityPrefix(of: input)
+    guard !authority.isEmpty else { return .search }
+
+    if authority.contains("@") {
+      if let colon = authority.firstIndex(of: ":"), isSchemeSyntax(authority[..<colon]) {
+        return .rejected
+      }
       return .search
     }
+
+    if authority.hasPrefix("[") {
+      return resolveBracketedSchemeless(input, authority: authority)
+    }
+
+    if let colon = authority.firstIndex(of: ":") {
+      let host = authority[..<colon]
+      let portPart = authority[authority.index(after: colon)...]
+      if isASCIIDigits(portPart) {
+        guard isEligibleSchemelessHost(host, hasExplicitPort: true) else { return .search }
+        guard parseValidPort(portPart) != nil else { return .rejected }
+        return navigateWithScheme("http", input: input)
+      }
+      return isSchemeSyntax(host) ? .rejected : .search
+    }
+
+    guard isEligibleSchemelessHost(authority, hasExplicitPort: false) else { return .search }
+    let lowerHost = authority.lowercased()
+    if isLocalOrIPv4Host(lowerHost) {
+      return navigateWithScheme("http", input: input)
+    }
+    return lowerHost.contains(".") ? navigateWithScheme("https", input: input) : .search
+  }
+
+  private static func resolveBracketedSchemeless(
+    _ input: String, authority: Substring
+  ) -> SchemelessResolution {
+    guard let close = authority.firstIndex(of: "]") else { return .search }
+    let rest = authority[authority.index(after: close)...]
+    if !rest.isEmpty {
+      guard rest.hasPrefix(":") else { return .search }
+      let portPart = rest.dropFirst()
+      if parseValidPort(portPart) == nil {
+        let isValidHost = !normalizeDomain(String(authority[...close])).isEmpty
+        return isASCIIDigits(portPart) && isValidHost ? .rejected : .search
+      }
+    }
+    return navigateWithScheme("http", input: input)
+  }
+
+  private static func navigateWithScheme(_ scheme: String, input: String) -> SchemelessResolution {
+    guard let url = validatedHTTPURL(from: "\(scheme)://\(input)") else { return .search }
+    return .navigate(url)
   }
 
   private static func validatedHTTPURL(from string: String) -> URL? {
@@ -228,74 +269,29 @@ enum BrowserURLInput {
     return url
   }
 
-  /// `javascript:` / `file:` / `data:` 等のスキーム接頭辞を持つかを判定する（`host:port` は除外）。
-  private static func hasNonHTTPColonScheme(_ input: String) -> Bool {
-    guard !input.hasPrefix("[") else { return false }
-    let authority = authorityPrefix(of: input)
-    guard let colon = authority.firstIndex(of: ":") else { return false }
-    let before = authority[..<colon]
-    let after = authority[authority.index(after: colon)...]
-    if parseValidPort(after) != nil { return false }
-    return isSchemeSyntax(before)
-  }
-
-  private enum SchemeInference {
-    case scheme(String)
-    case invalidPort
-    case notURL
-  }
-
-  /// スキーム省略時の補完スキームを判定する。authority に `@` を含む入力や裸語は `.notURL`、
-  /// 有効ホストに対する範囲外ポートは `.invalidPort` を返す。
-  private static func inferredScheme(for input: String) -> SchemeInference {
-    let authority = authorityPrefix(of: input)
-    guard !authority.isEmpty, !authority.contains("@") else { return .notURL }
-
-    if authority.hasPrefix("[") {
-      return inferredBracketedScheme(for: authority)
-    }
-
-    let host: Substring
-    let hasExplicitPort: Bool
-    if let colon = authority.firstIndex(of: ":") {
-      host = authority[..<colon]
-      let portPart = authority[authority.index(after: colon)...]
-      if parseValidPort(portPart) == nil {
-        return isInvalidNumericPort(portPart, host: host) ? .invalidPort : .notURL
-      }
-      hasExplicitPort = true
-    } else {
-      host = authority
-      hasExplicitPort = false
-    }
-
+  private static func isEligibleSchemelessHost(_ host: Substring, hasExplicitPort: Bool) -> Bool {
     guard !host.isEmpty, !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else {
-      return .notURL
-    }
-    let lowerHost = host.lowercased()
-    if hasExplicitPort || isLocalOrIPv4Host(lowerHost) {
-      return .scheme("http")
-    }
-    return lowerHost.contains(".") ? .scheme("https") : .notURL
-  }
-
-  private static func inferredBracketedScheme(for authority: Substring) -> SchemeInference {
-    guard let close = authority.firstIndex(of: "]") else { return .notURL }
-    let rest = authority[authority.index(after: close)...]
-    if !rest.isEmpty {
-      guard rest.hasPrefix(":") else { return .notURL }
-      if parseValidPort(rest.dropFirst()) == nil {
-        return normalizeDomain(String(authority[...close])).isEmpty ? .notURL : .invalidPort
-      }
-    }
-    return .scheme("http")
-  }
-
-  private static func isInvalidNumericPort(_ portPart: Substring, host: Substring) -> Bool {
-    guard !portPart.isEmpty, portPart.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" }) else {
       return false
     }
+    if !host.contains(".") {
+      if hasExplicitPort {
+        guard isASCIIHostWithLetter(host) else { return false }
+      } else {
+        guard host.lowercased() == "localhost" else { return false }
+      }
+    }
     return !normalizeDomain(String(host)).isEmpty
+  }
+
+  private static func isASCIIHostWithLetter(_ text: Substring) -> Bool {
+    var hasLetter = false
+    for scalar in text.unicodeScalars {
+      guard scalar.isASCII else { return false }
+      if (scalar >= "a" && scalar <= "z") || (scalar >= "A" && scalar <= "Z") {
+        hasLetter = true
+      }
+    }
+    return hasLetter
   }
 
   private static func isLocalOrIPv4Host(_ lowerHost: String) -> Bool {
@@ -317,8 +313,7 @@ enum BrowserURLInput {
     let parts = host.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count == 4 else { return false }
     return parts.allSatisfy { part in
-      !part.isEmpty && part.allSatisfy(\.isASCII) && part.allSatisfy(\.isNumber)
-        && (0...255).contains(Int(part) ?? -1)
+      isASCIIDigits(part) && (0...255).contains(Int(part) ?? -1)
     }
   }
 }

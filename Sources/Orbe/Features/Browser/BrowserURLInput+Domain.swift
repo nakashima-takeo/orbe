@@ -66,10 +66,14 @@ extension BrowserURLInput {
     return normalizeDomain(raw)
   }
 
+  /// 非空の ASCII 数字列（`0...9` のみ）かを判定する。
+  static func isASCIIDigits(_ text: Substring) -> Bool {
+    !text.isEmpty && text.unicodeScalars.allSatisfy { $0 >= "0" && $0 <= "9" }
+  }
+
   /// ASCII 数字列が有効な TCP ポート番号（`1...65535`）なら整数値を返す。
   static func parseValidPort(_ text: Substring) -> Int? {
-    guard !text.isEmpty,
-      text.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+    guard isASCIIDigits(text),
       let port = Int(text),
       (1...65535).contains(port)
     else { return nil }
@@ -123,7 +127,7 @@ extension BrowserURLInput {
       || scalar == "-" || scalar == "_" || scalar == "."
   }
 
-  /// 先頭・末尾ドット除去および小文字化済みの非 IPv6 ホスト名が有効（ASCII/IDN/IPv4）かを検証する。
+  /// 単一末尾ドット除去および小文字化済みの非 IPv6 ホスト名が有効（ASCII/IDN/IPv4。先頭・残存末尾ドットおよび連続ドットを拒否）かを検証する。
   private static func isValidDomainHost(_ value: String) -> Bool {
     let scalars = value.unicodeScalars
     guard !scalars.isEmpty, scalars.first != ".", scalars.last != "." else { return false }
