@@ -43,6 +43,8 @@ final class PrPanelTests: OrbeTestCase {
   var readFailure: GitHubFailure?
   /// レビューのやりとりの読みだけの失敗。
   var reviewReadFailure: GitHubFailure?
+  /// レビューとチェックの結果の読みの失敗（nil なら結果の読みには答えない）。
+  var resultsReadFailure: GitHubFailure?
   var viewedFailure: GitHubFailure?
   /// GitHub が rename と答える変更ファイル。真なら中身の読みの答えを `heldContents` に溜める。
   var renamed: Set<String> = []
@@ -127,6 +129,9 @@ final class PrPanelTests: OrbeTestCase {
           completion(GitHubReviewWriteResult(pendingReview: pending, failure: reviewFailure))
         }
         if holdsReviewWrites { heldReviewWrites.append(answer) } else { answer() }
+      },
+      results: { [unowned self] _, completion in
+        if let resultsReadFailure { completion(.failure(resultsReadFailure)) }
       })
   }
 

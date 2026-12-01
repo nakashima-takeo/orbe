@@ -30,7 +30,8 @@ struct DiffFileHeaderRoot: View {
           openFile: openFile, toggleViewed: toggleViewed)
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    // 本体が見出しの最小の幅より狭いときは、左端を揃えて右で切れる（中央に寄せると、左の列の側へはみ出す）。
+    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .environment(\.localization, localization)
   }
 }
@@ -63,7 +64,7 @@ private struct DiffFileHeaderBar: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    VStack(spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       row
         .frame(height: Theme.Layout.editorDiffHeader - Theme.Stroke.hairline)
         .background(Color.theme.surfaceInk.opacity(Theme.Opacity.editorDiffHeaderGround))

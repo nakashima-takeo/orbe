@@ -1,21 +1,22 @@
 import Foundation
 
-/// 「GitHub から読めていない」知らせ——3 つの読み（今のブランチの PR の引き直し・PR の中身・レビューのやりとり）の失敗を
-/// まとめた 1 つの知らせと、人がそれを閉じた印。印は知らせの単位で worktree の今の PR が、閉じたときの PR に結んで持つ
-/// （今の PR が替われば効かない。PR の head のブランチを取り出せる worktree は 1 つなので、同じ PR を出す面はどれも同じ印を
-/// 読む）。
+/// 「GitHub から読めていない」知らせ——4 つの読み（今のブランチの PR の引き直し・PR の中身・レビューのやりとり・レビューと
+/// チェックの結果）の失敗をまとめた 1 つの知らせと、人がそれを閉じた印。印は知らせの単位で worktree の今の PR が、閉じた
+/// ときの PR に結んで持つ（今の PR が替われば効かない。PR の head のブランチを取り出せる worktree は 1 つなので、同じ PR を
+/// 出す面はどれも同じ印を読む）。
 extension BranchPullRequest {
   /// 人が今の PR の「GitHub から読めていない」知らせを閉じている。
   var isReadingFailureDismissed: Bool {
     readingFailureDismissedState != nil && readingFailureDismissedState === state
   }
 
-  /// 3 つの読みのどれかが失敗している。
+  /// 4 つの読みのどれかが失敗している。
   var isReadingFailed: Bool {
     lookupFailure != nil || state?.contentFailure != nil || state?.reviewFailure != nil
+      || state?.resultsFailure != nil
   }
 
-  /// 知らせを閉じる——印を付け、失敗の値は次に読めるまで残す。印は、読めていない状態が終わる（3 つの読みのどれも失敗して
+  /// 知らせを閉じる——印を付け、失敗の値は次に読めるまで残す。印は、読めていない状態が終わる（4 つの読みのどれも失敗して
   /// いない）か、人が読み直しを頼むか、今の PR が替わるまで残る。一部の読みだけが通っても、別の読みが初めて失敗しても、
   /// 知らせを出し直さない。
   func dismissReadingFailure() {

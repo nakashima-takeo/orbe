@@ -1,8 +1,8 @@
 @testable import Orbe
 
 @MainActor
-/// 差し替えの構造体の相手——中身とレビューのやりとりの答えと、確認済みとレビューへの書き込みの完了を、テストが好きな順に
-/// 返す。
+/// 差し替えの構造体の相手——中身とレビューのやりとりと結果の答えと、確認済みとレビューへの書き込みの完了を、テストが好きな
+/// 順に返す。
 final class PullRequestFakeGitHub {
   var content: Result<GitHubPullRequestContent, GitHubFailure> = .failure(.reason(""))
   private(set) var contentRequests: [(Result<GitHubPullRequestContent, GitHubFailure>) -> Void] =
@@ -22,6 +22,13 @@ final class PullRequestFakeGitHub {
   /// レビューのやりとりの問い合わせの回数。
   private(set) var reviewReads = 0
   private(set) var reviewWrites: [PullRequestFakeReviewWrite] = []
+  /// レビューとチェックの結果の答え。
+  var results: Result<GitHubPullRequestResults, GitHubFailure> = .failure(.reason(""))
+  private(set) var resultsRequests: [(Result<GitHubPullRequestResults, GitHubFailure>) -> Void] = []
+  /// 結果の問い合わせに、すぐ答えるか（偽なら `answerResults` まで待つ）。
+  var answersResultsAtOnce = true
+  /// 結果の問い合わせの回数。
+  private(set) var resultsReads = 0
 
   var source: PullRequestSource {
     PullRequestSource(
@@ -47,7 +54,15 @@ final class PullRequestFakeGitHub {
           PullRequestFakeReviewWrite(
             write: write, pendingReview: pendingReview, reviewedCommit: reviewedCommit,
             done: completion))
+      },
+      results: { [unowned self] _, completion in
+        resultsReads += 1
+        if answersResultsAtOnce { completion(results) } else { resultsRequests.append(completion) }
       })
+  }
+
+  func answerResults() {
+    resultsRequests.removeFirst()(results)
   }
 
   func answerReview() {

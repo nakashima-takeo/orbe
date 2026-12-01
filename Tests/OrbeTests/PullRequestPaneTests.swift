@@ -89,7 +89,7 @@ final class PullRequestPaneTests: OrbeTestCase {
         writeReview: { [unowned self] write, _, pending, _, completion in
           reviewWrites.append(write)
           completion(GitHubReviewWriteResult(pendingReview: pending, failure: nil))
-        })
+        }, results: { _, _ in })
     }
 
     /// 留めた問い合わせと読みに答える。

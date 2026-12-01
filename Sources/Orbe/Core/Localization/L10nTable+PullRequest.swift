@@ -138,6 +138,30 @@ extension L10n {
       "レビューのコメントを読み込めません（%@）", "Couldn’t load review comments (%@)"
     ),
     .editorPrCommentCount: ("コメント %lld 件", "Comments: %lld"),
+    .editorPrStatus: ("状態", "Status"),
+    .editorPrChecks: ("チェック", "Checks"),
+    .editorPrApproved: ("承認済み", "Approved"),
+    .editorPrChangesRequested: ("修正依頼", "Changes requested"),
+    .editorPrReviewRequired: ("レビュー待ち", "Review required"),
+    .editorPrNoReviews: ("レビューなし", "No reviews"),
+    .editorPrMoreReviewers: ("ほか %lld 人", "%lld more"),
+    .editorPrChecksFailed: ("失敗 %lld", "%lld failing"),
+    .editorPrChecksRunning: ("実行中 %lld", "%lld running"),
+    .editorPrChecksSucceeded: ("成功 %lld", "%lld successful"),
+    .editorPrChecksSkipped: ("スキップ %lld", "%lld skipped"),
+    .editorPrNoChecks: ("チェックなし", "No checks"),
+    .editorPrMoreChecks: ("ほか %lld 件", "%lld more"),
+    .editorPrViewLog: ("ログを表示", "View Log"),
+    .editorPrShowAllChecks: ("すべて表示", "Show All"),
+    .editorPrCollapseChecks: ("折りたたむ", "Collapse"),
+    .editorPrChecksFailing: ("チェックに失敗があります", "Checks failing"),
+    .editorPrResultsUnavailable: ("取得できません", "Unavailable"),
+    .editorPrResultsReadFailed: (
+      "レビューとチェックの結果を読み込めません（%@）", "Couldn’t load reviews and checks (%@)"
+    ),
+    .editorPrUnresolvedThreads: ("未解決のスレッド", "Unresolved Threads"),
+    .editorPrResolvedThreads: ("解決済み %lld", "%lld resolved"),
+    .editorPrShowThread: ("表示", "Show"),
     .editorPrOutdatedThreads: (
       "現在の diff に表示できない未解決のスレッド %lld 件",
       "Unresolved threads not in the current diff: %lld"
