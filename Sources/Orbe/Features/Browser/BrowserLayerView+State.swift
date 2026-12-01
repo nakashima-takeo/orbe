@@ -128,8 +128,9 @@ extension BrowserLayerView {
     }
     session.onActiveNavigationFinish = { [weak self] in
       guard let self else { return }
-      if let webView = self.mountedRuntime?.webView {
-        self.findController.handleDidFinish(for: webView)
+      if let runtime = self.mountedRuntime {
+        self.findController.handleDidFinish(
+          for: runtime.webView, committedURL: runtime.committedURL)
       }
       self.onNavigationFinish?()
     }

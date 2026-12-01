@@ -24,9 +24,19 @@ final class BrowserFindController {
     }
   }
 
-  private enum SearchOrigin: Equatable {
-    case standard(scheme: String, host: String, port: Int)
-    case opaque(UUID)
+  private struct SearchOrigin: Equatable {
+    let scheme: String
+    let host: String
+    let port: Int
+
+    var serialized: String {
+      let formattedHost = host.contains(":") ? "[\(host)]" : host
+      let defaultPort = scheme == "https" ? 443 : 80
+      if port == defaultPort {
+        return "\(scheme)://\(formattedHost)"
+      }
+      return "\(scheme)://\(formattedHost):\(port)"
+    }
   }
 
   private(set) var isOpen = false
@@ -47,11 +57,12 @@ final class BrowserFindController {
     totalMatches > 0 ? currentMatchIndex + 1 : 0
   }
 
-  func open(for webView: WKWebView?) {
+  func open(for webView: WKWebView?, committedURL: URL?) {
     if isOpen, let webView, activeWebView === webView {
       focusToken = max(1, focusToken &+ 1)
       return
     }
+    findGeneration &+= 1
     if let prev = activeWebView, prev !== webView {
       clearHighlights(in: prev)
     }
@@ -60,7 +71,7 @@ final class BrowserFindController {
     focusToken = max(1, focusToken &+ 1)
 
     guard let webView else {
-      resetMatchCounts(settled: false)
+      resetMatchCounts()
       return
     }
     let nextStore = DataStoreKey(webView.configuration.websiteDataStore)
@@ -69,9 +80,11 @@ final class BrowserFindController {
       lastSearchDataStore = nil
       lastSearchOrigin = nil
     }
-    resetMatchCounts(settled: false)
-    if !query.isEmpty, canAutoSearch(in: webView) {
-      performSearch()
+    resetMatchCounts()
+    if !query.isEmpty,
+      let expectedOrigin = autoSearchOrigin(in: webView, committedURL: committedURL)
+    {
+      performSearch(expectedOrigin: expectedOrigin)
     }
   }
 
@@ -91,15 +104,16 @@ final class BrowserFindController {
   func handleDidCommit(for webView: WKWebView) {
     guard activeWebView === webView else { return }
     findGeneration &+= 1
-    resetMatchCounts(settled: false)
+    resetMatchCounts()
   }
 
-  func handleDidFinish(for webView: WKWebView) {
+  func handleDidFinish(for webView: WKWebView, committedURL: URL?) {
     guard isOpen, activeWebView === webView, !query.isEmpty else { return }
-    if canAutoSearch(in: webView) {
-      performSearch()
+    if let expectedOrigin = autoSearchOrigin(in: webView, committedURL: committedURL) {
+      performSearch(expectedOrigin: expectedOrigin)
     } else {
-      resetMatchCounts(settled: false)
+      findGeneration &+= 1
+      resetMatchCounts()
       clearHighlights(in: webView)
     }
   }
@@ -113,7 +127,7 @@ final class BrowserFindController {
     isOpen = false
     isInputFocused = false
     activeWebView = nil
-    resetMatchCounts(settled: false)
+    resetMatchCounts()
   }
 
   func clearHighlights(in webView: WKWebView) {
@@ -123,48 +137,52 @@ final class BrowserFindController {
 
   // MARK: - 内部実行
 
-  private func resetMatchCounts(settled: Bool) {
+  private func resetMatchCounts() {
     totalMatches = 0
     currentMatchIndex = 0
     isTruncated = false
-    hasSettledResult = settled
+    hasSettledResult = false
   }
 
-  private func canAutoSearch(in webView: WKWebView) -> Bool {
+  private func autoSearchOrigin(in webView: WKWebView, committedURL: URL?) -> SearchOrigin? {
     guard let lastStore = lastSearchDataStore, let lastOrigin = lastSearchOrigin else {
-      return false
+      return nil
     }
-    return DataStoreKey(webView.configuration.websiteDataStore) == lastStore
-      && Self.origin(for: webView) == lastOrigin
+    guard DataStoreKey(webView.configuration.websiteDataStore) == lastStore,
+      Self.origin(for: committedURL) == lastOrigin
+    else { return nil }
+    return lastOrigin
   }
 
-  private func recordSearchContext(for webView: WKWebView) {
-    lastSearchDataStore = DataStoreKey(webView.configuration.websiteDataStore)
-    lastSearchOrigin = Self.origin(for: webView)
-  }
-
-  private static func origin(for webView: WKWebView) -> SearchOrigin {
-    guard let url = webView.url,
+  private static func origin(for url: URL?) -> SearchOrigin? {
+    guard let url,
       let scheme = url.scheme?.lowercased(),
       scheme == "http" || scheme == "https",
       let host = BrowserURLInput.normalizedHost(for: url),
       let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: url.port)
-    else {
-      return .opaque(UUID())
-    }
-    return .standard(scheme: scheme, host: host, port: port)
+    else { return nil }
+    return SearchOrigin(scheme: scheme, host: host, port: port)
   }
 
-  private func performSearch(completion: (() -> Void)? = nil) {
+  private static func origin(fromScriptOrigin rawOrigin: String?) -> SearchOrigin? {
+    guard let rawOrigin, rawOrigin != "null", let url = URL(string: rawOrigin) else {
+      return nil
+    }
+    return origin(for: url)
+  }
+
+  private func performSearch(
+    expectedOrigin: SearchOrigin? = nil, completion: (() -> Void)? = nil
+  ) {
     findGeneration &+= 1
     let gen = findGeneration
     guard let webView = activeWebView else {
-      resetMatchCounts(settled: false)
+      resetMatchCounts()
       completion?()
       return
     }
     guard !query.isEmpty else {
-      resetMatchCounts(settled: false)
+      resetMatchCounts()
       clearHighlights(in: webView)
       completion?()
       return
@@ -172,8 +190,16 @@ final class BrowserFindController {
     if totalMatches == 0 {
       hasSettledResult = false
     }
-    recordSearchContext(for: webView)
-    let args: [String: Any] = ["query": query, "limit": Self.maxMatches]
+    let isManualSearch = expectedOrigin == nil
+    if isManualSearch {
+      lastSearchDataStore = DataStoreKey(webView.configuration.websiteDataStore)
+      lastSearchOrigin = nil
+    }
+    let args: [String: Any] = [
+      "query": query,
+      "limit": Self.maxMatches,
+      "expectedOrigin": expectedOrigin?.serialized ?? NSNull(),
+    ]
     webView.callAsyncJavaScript(
       Self.searchScript, arguments: args, in: nil, in: Self.world
     ) { [weak self] result in
@@ -182,7 +208,7 @@ final class BrowserFindController {
           completion?()
           return
         }
-        self.applyScriptResult(result)
+        self.applyScriptResult(result, updatesOrigin: isManualSearch)
         completion?()
       }
     }
@@ -198,7 +224,8 @@ final class BrowserFindController {
     if totalMatches == 0 {
       hasSettledResult = false
     }
-    recordSearchContext(for: webView)
+    lastSearchDataStore = DataStoreKey(webView.configuration.websiteDataStore)
+    lastSearchOrigin = nil
     let args: [String: Any] = ["query": query, "delta": delta, "limit": Self.maxMatches]
     webView.callAsyncJavaScript(
       Self.stepScript, arguments: args, in: nil, in: Self.world
@@ -208,18 +235,25 @@ final class BrowserFindController {
           completion?()
           return
         }
-        self.applyScriptResult(result)
+        self.applyScriptResult(result, updatesOrigin: true)
         completion?()
       }
     }
   }
 
-  private func applyScriptResult(_ result: Result<Any, Error>) {
+  private func applyScriptResult(_ result: Result<Any, Error>, updatesOrigin: Bool) {
     guard case .success(let value) = result,
       let dict = value as? [String: Any]
     else {
-      resetMatchCounts(settled: false)
+      resetMatchCounts()
       return
+    }
+    if (dict["skipped"] as? NSNumber)?.boolValue == true {
+      resetMatchCounts()
+      return
+    }
+    if updatesOrigin {
+      lastSearchOrigin = Self.origin(fromScriptOrigin: dict["origin"] as? String)
     }
     totalMatches = (dict["total"] as? NSNumber)?.intValue ?? 0
     currentMatchIndex = (dict["currentIndex"] as? NSNumber)?.intValue ?? 0

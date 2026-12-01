@@ -53,6 +53,10 @@ extension BrowserFindController {
     const INLINE_DISPLAYS = new Set([
       "inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "ruby", "ruby-text", "contents"
     ]);
+    const NON_CV_HIDDEN_DISPLAYS = new Set([
+      "inline", "contents", "table", "inline-table", "table-cell",
+      "table-row", "table-row-group", "table-header-group", "table-footer-group"
+    ]);
     const STYLE_CSS = `
       ::highlight(orbe-find-all) { background-color: #ffe484; color: #1a1721; }
       ::highlight(orbe-find-current) { background-color: #f59e0b; color: #ffffff; }
@@ -99,9 +103,30 @@ extension BrowserFindController {
         }
         currentRoot = null;
       };
+      const hasInterveningContent = (prev, next) => {
+        if (!prev || !next || prev.parentNode !== next.parentNode) return true;
+        let sib = prev.nextSibling;
+        while (sib && sib !== next) {
+          if (sib.nodeType === Node.ELEMENT_NODE) return true;
+          if (sib.nodeType === Node.TEXT_NODE && sib.nodeValue && /[^\\t\\n\\f\\r ]/.test(sib.nodeValue)) {
+            return true;
+          }
+          sib = sib.nextSibling;
+        }
+        return sib !== next;
+      };
       const pushSegment = (node, start, end, ws, root) => {
         if (end <= start) return;
-        if (current.length > 0 && currentRoot !== root) flush();
+        if (current.length > 0) {
+          const prev = current[current.length - 1];
+          if (currentRoot !== root) {
+            flush();
+          } else if (prev.node === node) {
+            if (start < prev.end) flush();
+          } else if (!(prev.node.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            flush();
+          }
+        }
         currentRoot = root;
         current.push({ node, start, end, ws });
       };
@@ -137,7 +162,8 @@ extension BrowserFindController {
           if (SKIP_TAGS.has(tag)) return;
           let cs = null;
           try { cs = getComputedStyle(node); } catch (_) {}
-          if (node.hidden || (cs && cs.display === "none")) return;
+          if (node.hidden || (cs && (cs.display === "none"
+            || (cs.contentVisibility === "hidden" && !NON_CV_HIDDEN_DISPLAYS.has(cs.display))))) return;
           const nextVisible = cs ? cs.visibility === "visible" : visible;
           const nextWS = (cs && cs.whiteSpace) || ws;
           if (tag === "br" || tag === "hr") {
@@ -165,9 +191,17 @@ extension BrowserFindController {
           }
           if (tag === "slot" && typeof node.assignedNodes === "function") {
             const assigned = node.assignedNodes({ flatten: false });
-            const targets = assigned.length > 0 ? assigned : node.childNodes;
-            for (const child of targets) walk(child, nextVisible, nextWS);
-            if (block) flush();
+            if (assigned.length > 0) {
+              flush();
+              for (let i = 0; i < assigned.length; i++) {
+                if (i > 0 && hasInterveningContent(assigned[i - 1], assigned[i])) flush();
+                walk(assigned[i], nextVisible, nextWS);
+              }
+              flush();
+            } else {
+              for (const child of node.childNodes) walk(child, nextVisible, nextWS);
+              if (block) flush();
+            }
             return;
           }
           for (const child of node.childNodes) walk(child, nextVisible, nextWS);
@@ -239,6 +273,10 @@ extension BrowserFindController {
     """
 
   static let searchScript = """
+    const currentOrigin = typeof window.origin === "string" ? window.origin : "null";
+    if (expectedOrigin != null && (currentOrigin !== expectedOrigin || currentOrigin === "null")) {
+      return { skipped: true, origin: currentOrigin };
+    }
     \(coreHelpers)
     ensurePageHideCleanup();
     const { ranges, truncated } = findInGroups(String(query || ""), Number(limit || 2000));
@@ -246,10 +284,11 @@ extension BrowserFindController {
     globalThis.__orbeFind = { query: String(query || ""), ranges, currentIndex, truncated };
     paintHighlights(ranges, currentIndex);
     if (ranges.length > 0) scrollRangeIntoView(ranges[currentIndex]);
-    return { total: ranges.length, currentIndex, truncated };
+    return { total: ranges.length, currentIndex, truncated, origin: currentOrigin };
     """
 
   static let stepScript = """
+    const currentOrigin = typeof window.origin === "string" ? window.origin : "null";
     \(coreHelpers)
     ensurePageHideCleanup();
     let state = globalThis.__orbeFind;
@@ -271,7 +310,8 @@ extension BrowserFindController {
     return {
       total: state.ranges.length,
       currentIndex: state.currentIndex,
-      truncated: state.truncated
+      truncated: state.truncated,
+      origin: currentOrigin
     };
     """
 }

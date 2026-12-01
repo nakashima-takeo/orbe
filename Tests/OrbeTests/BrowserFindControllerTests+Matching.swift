@@ -33,7 +33,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtime, url: server.url(for: "/ws"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
 
     // 通常空白: 改行・インデント・インライン要素跨ぎを単一スペースへ折り畳み、正確な Range を組む。
     updateQueryAndWait(controller, "alpha beta")
@@ -99,7 +99,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtime, url: server.url(for: "/shadow"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
 
     for (query, expected, reason) in [
       ("pre-txt", 1, "インライン host 前方テキストが一致"),
@@ -160,7 +160,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtime, url: server.url(for: "/exclude"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
 
     updateQueryAndWait(controller, "skipme")
     XCTAssertEqual(controller.totalMatches, 0, "不可視・フォールバック要素は一切ヒットしない")
@@ -183,7 +183,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtime, url: server.url(for: "/dyn"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "alpha")
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertTrue(controller.hasSettledResult)

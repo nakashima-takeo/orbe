@@ -77,7 +77,7 @@ extension BrowserLayerView {
     if isSidebarOverlay {
       closeSidebarOverlay(focusingBrowser: false)
     }
-    findController.open(for: webView)
+    findController.open(for: webView, committedURL: mountedRuntime?.committedURL)
     findBarHost.isHidden = false
     needsLayout = true
     layoutSubtreeIfNeeded()

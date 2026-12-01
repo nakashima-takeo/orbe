@@ -43,7 +43,7 @@ final class BrowserFindControllerTests: OrbeTestCase {
     let initialNodeCount = evalInt(runtime.webView, "document.querySelectorAll('*').length")
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "orbe")
 
     // 一致対象は 3 件のみ: #inline の <span>+<b> 跨ぎ、open shadowRoot 内、#tail（大小文字無視）。
@@ -94,7 +94,7 @@ final class BrowserFindControllerTests: OrbeTestCase {
     runtime.onDidCommitDocument = { _ in controller.handleDidCommit(for: runtime.webView) }
 
     loadAndWait(runtime, url: server.url(for: "/many"))
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "needle")
     XCTAssertEqual(controller.totalMatches, BrowserFindController.maxMatches)
     XCTAssertTrue(controller.isTruncated, "上限超過時は truncated になる")
@@ -118,10 +118,10 @@ final class BrowserFindControllerTests: OrbeTestCase {
     XCTAssertTrue(controller.hasSettledResult)
 
     // 2. close() 競合破棄: updateQuery / findNext 進行中に同期 close() しても遅延完了で再汚染されない。
-    assertCloseDiscardsInFlightFindResults(controller: controller, webView: runtime.webView)
+    assertCloseDiscardsInFlightFindResults(controller: controller, runtime: runtime)
 
     // 3. 同一タブ同オリジン別文書遷移: didCommit で未確定 0 リセットされ、didFinish で自動再検索される。
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "needle")
     var didCommitUnsettledZero = false
     runtime.onDidCommitDocument = { _ in
@@ -130,7 +130,7 @@ final class BrowserFindControllerTests: OrbeTestCase {
     }
     var navFinished = false
     runtime.onNavigationFinish = {
-      controller.handleDidFinish(for: runtime.webView)
+      controller.handleDidFinish(for: runtime.webView, committedURL: runtime.committedURL)
       navFinished = true
     }
     runtime.load(server.url(for: "/two"))
@@ -141,7 +141,7 @@ final class BrowserFindControllerTests: OrbeTestCase {
   }
 
   private func assertCloseDiscardsInFlightFindResults(
-    controller: BrowserFindController, webView: WKWebView
+    controller: BrowserFindController, runtime: BrowserTabRuntime
   ) {
     var searchStaleDone = false
     controller.updateQuery("needle") { searchStaleDone = true }
@@ -152,7 +152,7 @@ final class BrowserFindControllerTests: OrbeTestCase {
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertFalse(controller.hasSettledResult)
 
-    controller.open(for: webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "unique-tail")
     var stepStaleDone = false
     controller.findNext { stepStaleDone = true }

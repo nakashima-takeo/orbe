@@ -24,7 +24,7 @@ extension BrowserFindControllerTests {
     // 1. 可視内一致は不要なスクロールを起こさない（0 でなく 20 に置いてクランプ偶然一致を排除）。
     evalVoid(runtime.webView, "window.scrollTo(0, 20);")
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "target-item")
     XCTAssertEqual(controller.totalMatches, 3)
     XCTAssertEqual(controller.displayCurrentNumber, 1)
@@ -43,7 +43,7 @@ extension BrowserFindControllerTests {
           + "return r.top >= 12 && r.bottom <= window.innerHeight - 12; })()"))
 
     let tokenBeforeReopen = controller.focusToken
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     XCTAssertGreaterThan(controller.focusToken, tokenBeforeReopen)
     XCTAssertEqual(controller.displayCurrentNumber, 2)
     XCTAssertTrue(controller.hasSettledResult)
@@ -88,10 +88,10 @@ extension BrowserFindControllerTests {
     loadAndWait(runtimeB, url: serverA.url(for: "/a1"))
 
     let controller = BrowserFindController()
-    assertStyleSheetCleanupOnClose(controller: controller, webView: runtimeA1.webView)
+    assertStyleSheetCleanupOnClose(controller: controller, runtime: runtimeA1)
 
     // 2. 同一プロファイル・同一オリジンの別タブは自動再検索される（陽性の対テスト）。
-    controller.open(for: runtimeA2.webView)
+    controller.open(for: runtimeA2.webView, committedURL: runtimeA2.committedURL)
     pumpMain(
       until: { controller.totalMatches == 1 && controller.hasSettledResult }, timeout: 5,
       "同一プロファイル・同一オリジンでは保持クエリが自動再検索される")
@@ -103,7 +103,7 @@ extension BrowserFindControllerTests {
 
     // 4. 別プロファイルでは同一 URL でも query 自体をリセットする。
     controller.close()
-    controller.open(for: runtimeB.webView)
+    controller.open(for: runtimeB.webView, committedURL: runtimeB.committedURL)
     XCTAssertEqual(controller.query, "", "別プロファイルでは同一 URL でも query をリセットする")
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertFalse(controller.hasSettledResult)
@@ -125,7 +125,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtime, url: server.url(for: "/a"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtime.webView)
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "needle")
     XCTAssertEqual(controller.totalMatches, 2)
     XCTAssertTrue(hasHighlights(in: runtime.webView))
@@ -175,7 +175,7 @@ extension BrowserFindControllerTests {
     loadAndWait(runtimeB, url: serverB.url(for: "/b"))
 
     let controller = BrowserFindController()
-    controller.open(for: runtimeA.webView)
+    controller.open(for: runtimeA.webView, committedURL: runtimeA.committedURL)
     XCTAssertFalse(controller.hasSettledResult)
 
     var done1 = false
@@ -196,9 +196,9 @@ extension BrowserFindControllerTests {
     pumpMain(until: { done3 }, timeout: 5, "findNext 完了")
     XCTAssertTrue(controller.hasSettledResult)
 
-    // クロスオリジン別タブで open(for:) した未確定状態と確定後を実描画比較する。
+    // クロスオリジン別タブで open(for:committedURL:) した未確定状態と確定後を実描画比較する。
     controller.close()
-    controller.open(for: runtimeB.webView)
+    controller.open(for: runtimeB.webView, committedURL: runtimeB.committedURL)
     XCTAssertEqual(controller.query, "missing-two")
     XCTAssertFalse(controller.hasSettledResult)
 
@@ -286,9 +286,10 @@ extension BrowserFindControllerTests {
   }
 
   private func assertStyleSheetCleanupOnClose(
-    controller: BrowserFindController, webView: WKWebView
+    controller: BrowserFindController, runtime: BrowserTabRuntime
   ) {
-    controller.open(for: webView)
+    let webView = runtime.webView
+    controller.open(for: webView, committedURL: runtime.committedURL)
     updateQueryAndWait(controller, "needle")
     XCTAssertEqual(controller.totalMatches, 2)
     XCTAssertEqual(evalInt(webView, "document.adoptedStyleSheets.length"), 2)
@@ -310,7 +311,7 @@ extension BrowserFindControllerTests {
     var crossFinished = false
     runtimeA2.onDidCommitDocument = { _ in controller.handleDidCommit(for: runtimeA2.webView) }
     runtimeA2.onNavigationFinish = {
-      controller.handleDidFinish(for: runtimeA2.webView)
+      controller.handleDidFinish(for: runtimeA2.webView, committedURL: runtimeA2.committedURL)
       crossFinished = true
     }
     runtimeA2.load(crossURL)
@@ -324,7 +325,7 @@ extension BrowserFindControllerTests {
     XCTAssertEqual(controller.totalMatches, 1, "手動実行ならクロスオリジン先でも検索できる")
 
     controller.close()
-    controller.open(for: runtimeA1.webView)
+    controller.open(for: runtimeA1.webView, committedURL: runtimeA1.committedURL)
     XCTAssertFalse(hasHighlights(in: runtimeA1.webView), "別オリジンタブ再 open でも自動検索しない")
     nextTurn()
     XCTAssertEqual(controller.query, "needle")
