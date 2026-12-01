@@ -93,14 +93,18 @@ final class SurfaceView: NSView {
   var isHandlingForceExternalClick = false
   /// 直前に `ghostty_surface_mouse_pos` へ送った修飾値。静止ポインタでの修飾変化再評価に使う。
   var lastSentMouseMods: ghostty_input_mods_e?
-  /// 左ボタン押下中（`mouseDown`〜`mouseUp` / デタッチ）か。押下中の負座標注入を抑止する。
+  /// 左ボタン押下中（`mouseDown`〜`mouseUp` / 異常離脱）か。
   var isLeftMouseDown = false
+  /// libghostty へ左 `PRESS` を送出して以降、まだ `RELEASE` を送っていないか。
+  var hasUnreleasedGhosttyLeftPress = false
   /// 左ボタン押下開始点（ビュー座標）。`⌘⌥+クリック` 微小ブレと矩形ドラッグの境界に使う。
   var leftMouseDownPoint: NSPoint?
   /// 現在の左ボタン押下が非キャプチャ `⌘⌥` リンククリック候補として継続中か。
   var leftMouseDownForceExternal = false
-  /// 直前のマウス位置送信でポインタがビューポート内にあったか（前面ビュー遮蔽時の 1 回限り解除に使う）。
+  /// 直前のマウス位置送信でポインタがビューポート内にあったか（前面ビュー遮蔽・離脱時の 1 回限り解除に使う）。
   var hasPointerInViewport = false
+  /// 物理マウスボタン押下状態の取得口（テストで物理ドラッグ中のフォーカス喪失を再現するために差し替える）。
+  var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
   private var isSurfaceFocused = false
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
@@ -133,9 +137,7 @@ final class SurfaceView: NSView {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
     guard let win = window else {
-      resetLeftMouseDownState()
-      lastSentMouseMods = nil
-      hasPointerInViewport = false
+      leavePointerInteraction(forceReleaseLeftPress: true)
       syncOcclusion()  // デタッチ（WS 切替）。不可視を送って描画を止める。
       // 祖先ごと外されると AppKit は resignFirstResponder を呼ばずに first responder を窓へ移すので、ここで導き直す。
       syncFocus()
@@ -162,12 +164,14 @@ final class SurfaceView: NSView {
         forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main
       ) { [weak self] _ in self?.syncOcclusion() }
     ]
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-      windowObservers.append(
-        center.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
-          self?.syncFocus()
-        })
-    }
+    windowObservers.append(
+      center.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in self?.syncFocus() })
+    windowObservers.append(
+      center.addObserver(
+        forName: NSWindow.didResignKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in self?.handleWindowResignKey() })
   }
 
   /// surface を生成する（初回の window 参加時に一度だけ）。
@@ -243,9 +247,7 @@ final class SurfaceView: NSView {
 
   override func viewDidHide() {
     super.viewDidHide()
-    resetLeftMouseDownState()
-    lastSentMouseMods = nil
-    hasPointerInViewport = false
+    leavePointerInteraction(forceReleaseLeftPress: true)
   }
 
   deinit {
@@ -309,15 +311,16 @@ final class SurfaceView: NSView {
     isSurfaceFocused = focused
     ghostty_surface_set_focus(surface, focused)
     if wasFocused && !focused {
-      let wasLeftMouseDown = isLeftMouseDown
-      resetLeftMouseDownState()
-      lastSentMouseMods = nil
-      hasPointerInViewport = false
-      if !wasLeftMouseDown, NSEvent.pressedMouseButtons == 0,
-        !ghostty_surface_mouse_captured(surface)
-      {
-        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
-      }
+      leavePointerInteraction(forceReleaseLeftPress: false)
+    }
+  }
+
+  /// 窓の非キー化時にフォーカスを同期し、非フォーカス露出端末のリンクホバーも 1 回限り解除する。
+  private func handleWindowResignKey() {
+    let wasFocused = isSurfaceFocused
+    syncFocus()
+    if !wasFocused, !isHiddenOrHasHiddenAncestor, hasPointerInViewport || hasActiveLeftMousePress {
+      leavePointerInteraction(forceReleaseLeftPress: false)
     }
   }
 

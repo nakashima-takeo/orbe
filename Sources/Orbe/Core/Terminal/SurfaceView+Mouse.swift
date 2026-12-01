@@ -72,10 +72,51 @@ extension SurfaceView {
     return (fireForceExternal, mods)
   }
 
+  var hasActiveLeftMousePress: Bool {
+    isLeftMouseDown || hasUnreleasedGhosttyLeftPress
+  }
+
   func resetLeftMouseDownState() {
     isLeftMouseDown = false
     leftMouseDownPoint = nil
     leftMouseDownForceExternal = false
+  }
+
+  /// libghostty 側へ未解放のまま残っている左押下を解放する（負座標や次の `mousePos` より先に呼ぶ）。
+  func releaseUnreleasedGhosttyLeftPressIfNeeded() {
+    guard hasUnreleasedGhosttyLeftPress else { return }
+    hasUnreleasedGhosttyLeftPress = false
+    guard let surface = surfacePtr else { return }
+    _ = ghostty_surface_mouse_button(
+      surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+  }
+
+  /// ポインタ・左押下の離脱を単一順序（左押下先行解放 → 必要時 1 回限りの負座標ホバー解除）で処理する。
+  func leavePointerInteraction(forceReleaseLeftPress: Bool) {
+    let leftPhysicallyDown = (pressedMouseButtons() & 1) != 0
+    if forceReleaseLeftPress || !leftPhysicallyDown {
+      releaseUnreleasedGhosttyLeftPressIfNeeded()
+    }
+    resetLeftMouseDownState()
+    lastSentMouseMods = nil
+    // 物理ドラッグ中の一時フォーカス喪失では未解放フラグとポインタ状態を維持し、物理解放後に回収する。
+    guard !hasUnreleasedGhosttyLeftPress else { return }
+    let hadPointer = hasPointerInViewport
+    hasPointerInViewport = false
+    guard hadPointer, let surface = surfacePtr else { return }
+    if forceReleaseLeftPress || pressedMouseButtons() == 0,
+      !ghostty_surface_mouse_captured(surface)
+    {
+      ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+    }
+  }
+
+  private func releaseStaleLeftMousePressIfButtonReleased() {
+    guard (pressedMouseButtons() & 1) == 0 else { return }
+    releaseUnreleasedGhosttyLeftPressIfNeeded()
+    if isLeftMouseDown {
+      resetLeftMouseDownState()
+    }
   }
 
   private func ownsPointer(at windowPoint: NSPoint) -> Bool {
@@ -83,12 +124,12 @@ extension SurfaceView {
   }
 
   private func clearHoverIfPointerLeftToFrontView() {
-    guard hasPointerInViewport else { return }
+    guard hasPointerInViewport, !hasActiveLeftMousePress, pressedMouseButtons() == 0 else {
+      return
+    }
     hasPointerInViewport = false
     lastSentMouseMods = nil
-    guard !isLeftMouseDown, NSEvent.pressedMouseButtons == 0,
-      let surface = surfacePtr, !ghostty_surface_mouse_captured(surface)
-    else { return }
+    guard let surface = surfacePtr, !ghostty_surface_mouse_captured(surface) else { return }
     ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
   }
 
@@ -102,7 +143,7 @@ extension SurfaceView {
     let captured = ghostty_surface_mouse_captured(surface)
     let useLinkAware = linkAware && !captured
     let mods = Self.resolvedMouseMods(flags: flags, linkAware: linkAware, captured: captured)
-    if useLinkAware, !isLeftMouseDown, lastSentMouseMods != mods {
+    if useLinkAware, !hasActiveLeftMousePress, lastSentMouseMods != mods {
       // libghostty は同一セル静止中の修飾変化で `link_point` キャッシュをスキップするため、
       // 非押下・非マウスキャプチャ時のみ負座標でキャッシュを無効化してから実座標を再送する。
       ghostty_surface_mouse_pos(surface, -1, -1, mods)
@@ -110,13 +151,11 @@ extension SurfaceView {
     // ghostty は top-left 原点を期待。NSView は bottom-left なので y を反転。
     ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mods)
     hasPointerInViewport = bounds.contains(point)
-    lastSentMouseMods = (useLinkAware && !isLeftMouseDown) ? mods : nil
+    lastSentMouseMods = (useLinkAware && !hasActiveLeftMousePress) ? mods : nil
   }
 
   override func mouseMoved(with event: NSEvent) {
-    if isLeftMouseDown && (NSEvent.pressedMouseButtons & 1) == 0 {
-      resetLeftMouseDownState()
-    }
+    releaseStaleLeftMousePressIfButtonReleased()
     guard ownsPointer(at: event.locationInWindow) else {
       clearHoverIfPointerLeftToFrontView()
       return
@@ -141,7 +180,7 @@ extension SurfaceView {
 
   override func flagsChanged(with event: NSEvent) {
     super.flagsChanged(with: event)
-    guard !hasMarkedText(), !isLeftMouseDown, NSEvent.pressedMouseButtons == 0,
+    guard !hasMarkedText(), !hasActiveLeftMousePress, pressedMouseButtons() == 0,
       let window, window.isKeyWindow, window.firstResponder === self,
       let surface = surfacePtr,
       !ghostty_surface_mouse_captured(surface)
@@ -169,16 +208,20 @@ extension SurfaceView {
   }
 
   override func mouseEntered(with event: NSEvent) {
-    guard ownsPointer(at: event.locationInWindow) else { return }
+    releaseStaleLeftMousePressIfButtonReleased()
+    guard ownsPointer(at: event.locationInWindow) else {
+      clearHoverIfPointerLeftToFrontView()
+      return
+    }
     // enter で viewport 内に位置を確立する。マウスレポート送出可否がこの位置に依存する。
-    let linkAware = !isLeftMouseDown && NSEvent.pressedMouseButtons == 0
+    let linkAware = !hasActiveLeftMousePress && pressedMouseButtons() == 0
     mousePos(event, linkAware: linkAware)
   }
 
   override func mouseExited(with event: NSEvent) {
     hasPointerInViewport = false
     // ドラッグ中は viewport 外でも mouseDragged が来るので送らない。
-    guard !isLeftMouseDown, NSEvent.pressedMouseButtons == 0, let surface = surfacePtr else {
+    guard !hasActiveLeftMousePress, pressedMouseButtons() == 0, let surface = surfacePtr else {
       return
     }
     lastSentMouseMods = nil
@@ -187,6 +230,7 @@ extension SurfaceView {
   }
 
   override func mouseDown(with event: NSEvent) {
+    releaseUnreleasedGhosttyLeftPressIfNeeded()
     resetLeftMouseDownState()
     window?.makeFirstResponder(self)
     let point = convert(event.locationInWindow, from: nil)
@@ -200,12 +244,14 @@ extension SurfaceView {
     leftMouseDownForceExternal = isForceExternal
     let mods = Self.resolvedMouseMods(
       flags: event.modifierFlags, linkAware: isForceExternal, captured: captured)
+    hasUnreleasedGhosttyLeftPress = true
     _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
   }
 
   override func mouseUp(with event: NSEvent) {
     defer {
       isHandlingForceExternalClick = false
+      hasUnreleasedGhosttyLeftPress = false
       resetLeftMouseDownState()
     }
     let point = convert(event.locationInWindow, from: nil)
@@ -217,6 +263,7 @@ extension SurfaceView {
       flags: event.modifierFlags, captured: captured)
     mousePos(point, flags: event.modifierFlags, linkAware: resolved.fireForceExternal)
     isHandlingForceExternalClick = resolved.fireForceExternal
+    hasUnreleasedGhosttyLeftPress = false
     _ = ghostty_surface_mouse_button(
       surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, resolved.mods)
   }
