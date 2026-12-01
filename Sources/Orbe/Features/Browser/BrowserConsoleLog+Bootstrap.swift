@@ -41,7 +41,8 @@ extension BrowserConsoleLog {
       window.addEventListener("pagehide", (ev) => {
         if (ev && ev.persisted) bfcacheState = 1;
       }, true);
-      document.addEventListener("visibilitychange", () => {
+      window.addEventListener("visibilitychange", (ev) => {
+        if (!ev || ev.target !== document) return;
         if (bfcacheState === 1 && document.visibilityState === "visible") {
           bfcacheState = 2;
           docId = makeDocId();
@@ -179,6 +180,7 @@ extension BrowserConsoleLog {
       if (typeof XMLHttpRequest !== "undefined") {
         const meta = new WeakMap();
         const active = new WeakMap();
+        const deferredFailure = new WeakMap();
         const attached = new WeakSet();
         const reportState = (state, status, statusText, aborted) => {
           if (!state || state.reported) return;
@@ -194,8 +196,16 @@ extension BrowserConsoleLog {
         const ensureAttached = (xhr) => {
           if (attached.has(xhr)) return;
           attached.add(xhr);
-          const finish = (statusFn, textFn, aborted) => {
-            if (xhr.readyState !== 4) return;
+          const finish = (statusFn, textFn, aborted, isFailure) => {
+            if (xhr.readyState !== 4) {
+              if (!isFailure) return;
+              const deferred = deferredFailure.get(xhr);
+              if (!deferred || deferred.reported) return;
+              deferredFailure.delete(xhr);
+              reportState(deferred, 0, textFn(), aborted);
+              return;
+            }
+            deferredFailure.delete(xhr);
             const state = active.get(xhr);
             if (!state || state.reported) return;
             active.delete(xhr);
@@ -204,22 +214,29 @@ extension BrowserConsoleLog {
           xhr.addEventListener("load", () => finish(
             () => xhr.status || 0,
             () => xhr.statusText || "",
+            false,
             false
           ));
-          xhr.addEventListener("error", () => finish(() => 0, () => "Network error", false));
-          xhr.addEventListener("timeout", () => finish(() => 0, () => "Timeout", false));
-          xhr.addEventListener("abort", () => finish(() => 0, () => "aborted", true));
+          xhr.addEventListener("error", () => finish(() => 0, () => "Network error", false, true));
+          xhr.addEventListener("timeout", () => finish(() => 0, () => "Timeout", false, true));
+          xhr.addEventListener("abort", () => finish(() => 0, () => "aborted", true, true));
         };
         const origOpen = XMLHttpRequest.prototype.open;
         const origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
           ensureAttached(this);
+          deferredFailure.delete(this);
           const prev = active.get(this);
+          let pendingFailure = null;
           if (prev && !prev.reported) {
             try {
-              if (this.readyState === 4 && this.status > 0) {
-                active.delete(this);
-                reportState(prev, this.status, this.statusText || "", false);
+              if (this.readyState === 4) {
+                if (this.status > 0) {
+                  active.delete(this);
+                  reportState(prev, this.status, this.statusText || "", false);
+                } else {
+                  pendingFailure = prev;
+                }
               }
             } catch (_) {}
           }
@@ -232,6 +249,9 @@ extension BrowserConsoleLog {
           const res = origOpen.apply(this, arguments);
           if (prev && active.get(this) === prev) {
             active.delete(this);
+          }
+          if (pendingFailure && !pendingFailure.reported) {
+            deferredFailure.set(this, pendingFailure);
           }
           return res;
         };

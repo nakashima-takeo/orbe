@@ -226,6 +226,11 @@ final class BrowserConsoleLog {
   ) -> Bool {
     guard committedOrigin != nil || webViewOrigin != nil else { return true }
     guard let senderOrigin else { return false }
+    if case .documentStartAwaitingCommit(let pendingOrigin) = commitPhase,
+      let pendingOrigin, pendingOrigin == webViewOrigin
+    {
+      return senderOrigin == pendingOrigin
+    }
     return senderOrigin == committedOrigin || senderOrigin == webViewOrigin
   }
 

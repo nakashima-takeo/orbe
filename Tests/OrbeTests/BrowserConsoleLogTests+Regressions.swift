@@ -58,6 +58,11 @@ extension BrowserConsoleLogTests {
         status: "500 Internal Server Error", contentType: "text/plain", body: Data()),
       "/sync-after-500": .response(
         status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
+      "/sync-hang": .hang,
+      "/sync-after-timeout": .response(
+        status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
+      "/sync-after-abort": .response(
+        status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
     ])
     defer { server.stop() }
 
@@ -103,12 +108,15 @@ extension BrowserConsoleLogTests {
         $0.url == "/sync-after-500" && $0.status == 200
       })
     XCTAssertEqual(runtime.consoleLog.errorCount, 1)
+
+    try assertXHRFailureSyncReuse(runtime: runtime)
   }
 
   /// PSON 遷移後の旧プロセス遅延メッセージを想定し、異オリジン `senderOrigin` からの全 `kind`
   /// （`documentStart` / `console` / `network`）を HTML・非スクリプト遷移先の双方で拒否する。
   func testCrossOriginSenderRejectedForAllKindsAndRealPSONPageHideBlocked() throws {
     assertUnitCrossOriginSenderRejectedAcrossAllKinds()
+    assertPSONPendingDocumentStartBlocksStaleCommittedOrigin()
 
     let evilHTML = """
       <!doctype html><html><body><script>
@@ -174,6 +182,11 @@ extension BrowserConsoleLogTests {
       window.addEventListener("pagehide", (ev) => {
         if (ev.persisted) window.__leftForBFCache = true;
       });
+      window.addEventListener("visibilitychange", () => {
+        if (window.__leftForBFCache && document.visibilityState === "visible") {
+          console.log("bf-win-vis-capture");
+        }
+      }, true);
       document.addEventListener("visibilitychange", () => {
         if (window.__leftForBFCache && document.visibilityState === "visible") {
           sawVisOnRestore = true;
@@ -233,7 +246,8 @@ extension BrowserConsoleLogTests {
 
     pumpMain(
       until: {
-        runtime.consoleLog.entries.contains { $0.message == "bf-vis-log" }
+        runtime.consoleLog.entries.contains { $0.message == "bf-win-vis-capture" }
+          && runtime.consoleLog.entries.contains { $0.message == "bf-vis-log" }
           && runtime.consoleLog.entries.contains { $0.message == "bf-vis-err" }
           && runtime.consoleLog.entries.contains { $0.message == "bf-pageshow-log" }
           && runtime.consoleLog.networkEntries.contains {
@@ -298,5 +312,86 @@ extension BrowserConsoleLogTests {
     XCTAssertTrue(log.entries.isEmpty)
     XCTAssertTrue(log.networkEntries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
+  }
+
+  private func assertPSONPendingDocumentStartBlocksStaleCommittedOrigin() {
+    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+    let evilURL = URL(string: "http://evil.example:8000/page")!
+    let victimURL = URL(string: "http://victim.example:8000/page")!
+    let evilOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "evil.example", port: 8000)
+    let victimOrigin = BrowserConsoleLog.OriginKey(
+      scheme: "http", host: "victim.example", port: 8000)
+
+    log.handleDidCommit(url: evilURL)
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-evil", "url": evilURL.absoluteString],
+      senderOrigin: evilOrigin, webViewOrigin: evilOrigin, frameURL: evilURL)
+
+    // PSON 遷移で新文書 victim の documentStart が didCommit より先着した窓。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-victim", "url": victimURL.absoluteString],
+      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
+    // 旧プロセス evil からの遅延 documentStart は遮断され、doc-victim を引退させない。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "evil-late", "url": evilURL.absoluteString],
+      senderOrigin: evilOrigin, webViewOrigin: victimOrigin, frameURL: evilURL)
+
+    log.handleDidCommit(url: victimURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-victim", "level": "log", "message": "victim-alive"],
+      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
+    XCTAssertEqual(log.entries.map(\.message), ["victim-alive"])
+  }
+
+  private func assertXHRFailureSyncReuse(runtime: BrowserTabRuntime) throws {
+    let closedPort = try LocalLoopbackHTTPServer.reserveClosedPort()
+    let refusedURL = "http://127.0.0.1:\(closedPort)/sync-net-err"
+
+    runtime.consoleLog.clear()
+    runtime.webView.evaluateJavaScript(
+      """
+      window.__failReuseDone = 0;
+      window.__xeErrorReused = false;
+      const onDone = () => { window.__failReuseDone += 1; };
+      const xt = new XMLHttpRequest();
+      let xtStep = 0;
+      xt.timeout = 80;
+      xt.onreadystatechange = () => {
+        if (xt.readyState === 4 && xtStep === 0) {
+          xtStep = 1; xt.timeout = 0;
+          xt.open("GET", "/sync-after-timeout"); xt.send();
+        } else if (xt.readyState === 4 && xtStep === 1) { onDone(); }
+      };
+      xt.open("GET", "/sync-hang"); xt.send();
+      const xe = new XMLHttpRequest();
+      xe.onerror = () => {
+        xe.onerror = null;
+        window.__xeErrorReused = true;
+        xe.open("GET", "/sync-after-timeout"); xe.send();
+      };
+      xe.open("GET", "\(refusedURL)"); xe.send();
+      const xa = new XMLHttpRequest();
+      xa.onabort = () => {
+        xa.onabort = null;
+        xa.onload = onDone; xa.open("GET", "/sync-after-abort"); xa.send();
+      };
+      xa.open("GET", "/sync-hang"); xa.send(); xa.abort();
+      """, completionHandler: nil)
+    pumpMain(
+      until: {
+        self.evalInt(runtime.webView, "window.__failReuseDone") == 2
+          && self.evalBool(runtime.webView, "window.__xeErrorReused")
+          && runtime.consoleLog.networkEntries.count >= 5
+      }, timeout: 6, "通信失敗・タイムアウト・中断直後の同期再利用ログがすべて記録される")
+
+    let net = runtime.consoleLog.networkEntries
+    XCTAssertTrue(
+      net.contains { $0.url == "/sync-hang" && $0.status == 0 && $0.statusText == "Timeout" })
+    XCTAssertTrue(
+      net.contains { $0.url == refusedURL && $0.status == 0 && $0.statusText == "Network error" })
+    XCTAssertTrue(net.contains { $0.url == "/sync-hang" && $0.status == 0 && $0.aborted })
+    XCTAssertTrue(net.contains { $0.url == "/sync-after-timeout" && $0.status == 200 })
+    XCTAssertTrue(net.contains { $0.url == "/sync-after-abort" && $0.status == 200 })
+    XCTAssertEqual(runtime.consoleLog.errorCount, 2, "タイムアウト・通信失敗の 2 件が赤エラーバッジへ加算される")
   }
 }
