@@ -76,7 +76,9 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     XCTAssertEqual(sideWidths(pane, diff), [700, 700], "前提: 等分")
-    XCTAssertTrue(hit(pane, 700.5) === pane.diffDividerHandle, "境の線の上は当たりが受ける（面に覆われない）")
+    XCTAssertTrue(hit(pane, 700.5) === pane.diffDividerHandle, "境の線の上は当たりが受ける")
+    XCTAssertTrue(hit(pane, 699.5) === pane.diffDividerHandle, "左の面に重なる部分も当たりが受ける")
+    XCTAssertTrue(hit(pane, 701.5) === pane.diffDividerHandle, "右の面に重なる部分も当たりが受ける")
 
     try drag(pane, from: 700.5, to: 1000.5)
     XCTAssertEqual(sideWidths(pane, diff), [1000, 400], "ドラッグした距離だけ境が動く")
