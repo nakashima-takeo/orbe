@@ -181,7 +181,7 @@ private struct ScmGraphList: View {
   }
 }
 
-/// 境目の当たり（AppKit。サイドバーの境の当たり `SidebarResizeHandle` と同じ型）: 乗ると上下の矢印のポインタ、掴んで引くと
+/// 境目の当たり（AppKit。左の列の境の当たり `ColumnResizeHandle` と同じ型）: 乗ると上下の矢印のポインタ、掴んで引くと
 /// 連続に追従し、離すと書き戻す。
 private struct ScmSplitHandle: NSViewRepresentable {
   /// 掴んだ位置から上へ動いた量（下へなら負）。

@@ -291,6 +291,9 @@ extension Theme.Layout {
   static let editorDiffHatchSpacing: CGFloat = 6
   /// diff を並列で見せる本体の幅の下限（これ未満はインライン）。
   static let editorDiffSideWidth: CGFloat = 1000
+  /// 並列の diff の、片側の面の最小幅と、左右の面の境（hairline）に置くドラッグの当たりの幅。
+  static let editorDiffSideMinWidth: CGFloat = 160
+  static let editorDiffDividerHandle: CGFloat = 4
   /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・未保存の丸・
   /// 状態の字の幅・区切り線の高さとその左右の空き・下の影が帯の下にはみ出す高さ。
   static let editorDiffHeader: CGFloat = 32

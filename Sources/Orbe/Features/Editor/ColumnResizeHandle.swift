@@ -1,18 +1,21 @@
 import AppKit
 
-/// 左の列と本体の境に置く 4pt の当たり。掴んだ瞬間に境が描かれている位置（表示幅。切り詰め中は記憶の
-/// 幅と違う）を起点に、ポインタの移動ぶんだけ幅を求める（境のどこを掴んでも引いた距離だけ動く）。
+/// 左右に並ぶ区画の境に置く当たり（押下とカーソルを受ける見えない細い領域）。掴んだ瞬間に境が描かれている位置（左の区画の
+/// 表示幅。エディター面が狭くて表示幅を切り詰めている間は、覚えている幅と違う）を起点に、ポインタの移動ぶんだけ幅を
+/// 求める（境のどこを掴んでも引いた距離だけ動く）。`onDoubleClick` があれば、2 回目の押下でそれを呼び、掴みを始めない。
 ///
 /// カーソルは tracking area の `cursorUpdate` で出す。`.inVisibleRect` の tracking area は view の可視矩形に
 /// 自動で追随するので、生成時に 1 つ登録すれば pane の `layout()` が frame を置き直しても再登録が要らない
 /// （cursor rect は窓が再計算する契機に依るため、frame の移動後に古い矩形が残りうる）。
-final class SidebarResizeHandle: NSView {
-  /// 境が今描かれている位置（左の列の表示幅）。
+final class ColumnResizeHandle: NSView {
+  /// 境が今描かれている位置（左の区画の表示幅）。
   var shownWidth: () -> CGFloat = { 0 }
-  /// ポインタが求める左の列の幅。
+  /// ポインタが求める左の区画の幅。
   var onDrag: ((CGFloat) -> Void)?
-  /// 離した（幅を書き戻す）。
+  /// 押していたマウスのボタンを離した。
   var onRelease: (() -> Void)?
+  /// ダブルクリックした（nil なら 2 回目の押下も掴みになる）。
+  var onDoubleClick: (() -> Void)?
   private var grab: (x0: CGFloat, width0: CGFloat)?
 
   override var isFlipped: Bool { true }
@@ -35,6 +38,11 @@ final class SidebarResizeHandle: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
+    if event.clickCount >= 2, let onDoubleClick {
+      grab = nil
+      onDoubleClick()
+      return
+    }
     grab = (x(in: event), shownWidth())
   }
 

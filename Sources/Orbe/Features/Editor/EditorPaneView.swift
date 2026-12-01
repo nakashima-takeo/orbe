@@ -61,8 +61,11 @@ final class EditorPaneView: NSView {
   var treeMarkPressGuard: RowListPressGuard?
   /// 並列の diff で最後に焦点のあった側（焦点の行き先。既定は右）。
   var diffFocusesLeft = false
-  /// 並列の diff の 2 面の境。
+  /// 並列の diff の 2 面の境と、そのドラッグの当たり（境の線と一緒に付け外す）。
   let diffDivider = NSView()
+  let diffDividerHandle = ColumnResizeHandle()
+  /// 並列の diff の左右の面の分け方（Changes と PR の diff が共有する。保存しない）。
+  var diffSplit = DiffSideSplit.even
   /// 本体に置いている diff の面の view（左から）。
   var diffViews: [NSView] = []
   /// 知らせを結んでいる文書（本体で編集する文書を結んだもの——`bindEditedDocument`）。
@@ -131,7 +134,7 @@ final class EditorPaneView: NSView {
     didSet { syncPanel() }
   }
   /// 左の列と本体の境のドラッグの当たり。
-  let sidebarHandle = SidebarResizeHandle()
+  let sidebarHandle = ColumnResizeHandle()
   private(set) var localization = LocalizationStore(language: .systemDefault)
   private(set) var fontResolver = ChromeFontResolver()
   /// 面の workspace の実効設定（使う時点で読む。窓が連を作るときに配る）。
@@ -188,9 +191,8 @@ final class EditorPaneView: NSView {
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     assembleViews()
-    sidebarHandle.shownWidth = { [weak self] in self?.shownSidebarWidth ?? 0 }
-    sidebarHandle.onDrag = { [weak self] width in self?.resizeSidebar(to: width) }
-    sidebarHandle.onRelease = { [weak self] in self?.sidebar.commit() }
+    wireSidebarHandle()
+    wireDiffDivider()
     wireShell()
     wireSearch()
     wireTree()
