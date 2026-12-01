@@ -28,45 +28,72 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     XCTAssertEqual(activeCalls, [.cancel], "未応答の active が deinit で自動キャンセルする")
     XCTAssertEqual(pendingCalls, [.cancel], "未応答の pending も deinit で自動キャンセルする")
 
-    // 2. 上限 4・2 件目以降 showsSuppressOption・抑止有効化・resetForNewDocument・同期再入耐性。
+    // 2. 上限 4・2 件目以降 showsSuppressOption・単一応答・抑止有効化・resetForNewDocument・同期再入耐性。
     let queue = BrowserJSDialogQueue()
-    var results: [Int: BrowserJSDialogResponse] = [:]
+    var results: [Int: [BrowserJSDialogResponse]] = [:]
     for i in 1...4 {
       XCTAssertTrue(
-        queue.enqueue(kind: .alert(message: "m\(i)"), originHost: "a.test") { results[i] = $0 })
+        queue.enqueue(kind: .alert(message: "m\(i)"), originHost: "a.test") {
+          results[i, default: []].append($0)
+        })
     }
     XCTAssertFalse(
-      queue.enqueue(kind: .alert(message: "m5"), originHost: "a.test") { results[5] = $0 },
-      "5 件目は上限超過で即キャンセル")
-    XCTAssertEqual(results[5], .cancel)
+      queue.enqueue(kind: .alert(message: "m5"), originHost: "a.test") {
+        results[5, default: []].append($0)
+      }, "5 件目は上限超過で即キャンセル")
+    XCTAssertEqual(results[5], [.cancel])
     XCTAssertEqual(queue.current?.showsSuppressOption, false)
 
     queue.respondToCurrent(.ok(promptText: nil), suppressFurther: false)
-    XCTAssertEqual(results[1], .ok(promptText: nil))
+    XCTAssertEqual(results[1], [.ok(promptText: nil)])
     XCTAssertEqual(queue.current?.showsSuppressOption, true)
 
     queue.respondToCurrent(.ok(promptText: nil), suppressFurther: true)
-    XCTAssertEqual(results[2], .ok(promptText: nil))
-    XCTAssertEqual(results[3], .cancel)
-    XCTAssertEqual(results[4], .cancel)
+    XCTAssertEqual(results[2], [.ok(promptText: nil)])
+    XCTAssertEqual(results[3], [.cancel])
+    XCTAssertEqual(results[4], [.cancel])
     XCTAssertNil(queue.current)
     XCTAssertFalse(
-      queue.enqueue(kind: .alert(message: "m6"), originHost: "a.test") { results[6] = $0 })
-    XCTAssertEqual(results[6], .cancel)
+      queue.enqueue(kind: .alert(message: "m6"), originHost: "a.test") {
+        results[6, default: []].append($0)
+      })
+    XCTAssertEqual(results[6], [.cancel])
+    queue.cancelAll()
     queue.resetForNewDocument()
     XCTAssertFalse(queue.suppressDialogsForCurrentDocument)
+    for i in 1...6 {
+      XCTAssertEqual(results[i]?.count, 1, "m\(i) の応答コールバックは厳密に 1 回のみ")
+    }
 
-    var reentrantCompleted = false
-    queue.enqueue(kind: .alert(message: "first"), originHost: "a.test") { _ in
-      queue.enqueue(kind: .alert(message: "reentrant"), originHost: "a.test") { _ in
-        reentrantCompleted = true
+    assertJSDialogReentrantSingleCompletion(in: queue)
+  }
+
+  private func assertJSDialogReentrantSingleCompletion(in queue: BrowserJSDialogQueue) {
+    var firstCalls: [BrowserJSDialogResponse] = []
+    var reentrantCalls: [BrowserJSDialogResponse] = []
+    queue.enqueue(kind: .alert(message: "first"), originHost: "a.test") { resp in
+      firstCalls.append(resp)
+      queue.enqueue(kind: .alert(message: "reentrant"), originHost: "a.test") { inner in
+        reentrantCalls.append(inner)
       }
     }
     queue.respondToCurrent(.ok(promptText: nil))
+    XCTAssertEqual(firstCalls, [.ok(promptText: nil)])
     XCTAssertEqual(queue.current?.kind, .alert(message: "reentrant"))
-    XCTAssertFalse(reentrantCompleted)
+    XCTAssertTrue(reentrantCalls.isEmpty)
     queue.cancelAll()
-    XCTAssertTrue(reentrantCompleted)
+    queue.cancelAll()
+    XCTAssertEqual(reentrantCalls, [.cancel], "cancelAll 重複でも単一応答を保つ")
+
+    // onComplete 内から同期的に cancelAll() を再入しても二重完了しない。
+    var syncCancelCalls: [BrowserJSDialogResponse] = []
+    queue.enqueue(kind: .alert(message: "sync-cancel"), originHost: "a.test") { resp in
+      syncCancelCalls.append(resp)
+      queue.cancelAll()
+    }
+    queue.respondToCurrent(.ok(promptText: nil))
+    queue.cancelAll()
+    XCTAssertEqual(syncCancelCalls, [.ok(promptText: nil)], "onComplete 内同期 cancelAll 再入で二重完了しない")
   }
 
   /// 本文・`defaultText` の 2,048 文字上限と Bidi・制御文字・行区切りサニタイズ、走査打ち切り、

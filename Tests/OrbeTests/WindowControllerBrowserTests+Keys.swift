@@ -194,6 +194,9 @@ extension WindowControllerBrowserTests {
       try XCTUnwrap(wc.activeTab).group.view.isEditorOpen, "新タブ入力欄編集中から ⌘E でエディターを開く")
     wc.toggleEditorFace()
     wc.browserView.focusBrowser()
+    wc.browserView.newTabModel.focusToken &+= 1
+    _ = try waitEditor(in: wc.browserView.newTabHost, window: window, "新タブ入力欄へ再焦点")
+    XCTAssertTrue(wc.browserView.isEditingNewTabURL, "前提: 新タブ入力欄編集中")
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("w")))
     XCTAssertNil(wc.browserSession.store.tab(id: newTabId), "新タブ入力欄編集中も ⌘W で空 TODAY を閉じる")
   }

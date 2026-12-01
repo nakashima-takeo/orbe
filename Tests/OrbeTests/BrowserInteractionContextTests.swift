@@ -63,6 +63,24 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     s.hasActiveJSDialog = true
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
     XCTAssertTrue(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
+
+    // 既存 JS ダイアログ提示中でも下層にいずれか 1 つでも遮蔽文脈があれば提示を拒否する。
+    let occludingSnapshots: [(String, BrowserInteractionContext.Snapshot)] = [
+      ("formPopover", .init(hasActiveJSDialog: true, popoverState: .profile)),
+      ("utilityPopover", .init(hasActiveJSDialog: true, popoverState: .moreMenu)),
+      ("sidebarOverlay", .init(hasActiveJSDialog: true, isSidebarOverlay: true)),
+      ("toolbarURL", .init(hasActiveJSDialog: true, isEditingToolbarURL: true)),
+      ("find", .init(hasActiveJSDialog: true, isEditingFind: true)),
+      ("consoleEval", .init(hasActiveJSDialog: true, isEditingConsoleEval: true)),
+      ("newTab", .init(hasActiveJSDialog: true, isEditingNewTabURL: true)),
+      ("handoffCard", .init(hasActiveJSDialog: true, isShowingHandoffCard: true)),
+    ]
+    for (label, occluded) in occludingSnapshots {
+      XCTAssertEqual(BrowserInteractionContext.resolve(occluded), .jsDialog, label)
+      XCTAssertFalse(
+        BrowserInteractionContext.allowsJSDialogPresentation(in: occluded),
+        "hasActiveJSDialog 中でも下層に \(label) がある場合は提示を拒否する")
+    }
   }
 
   /// 案内カード表示中（直上ポップオーバー・狭幅オーバーレイ・クローム入力欄を含む）は

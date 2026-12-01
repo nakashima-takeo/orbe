@@ -222,13 +222,15 @@ extension WindowControllerBrowserTests {
 
     // 右シート＋ブラウザ焦点から非キー窓化（didResignKeyNotification）で即キャンセル・提示拒否。
     wc.setBrowserMode(.sheet, animated: false)
+    // 冒頭で開いたエディター面を閉じ、右シート背後の端末面を可視状態へ戻す。
+    wc.toggleEditorFace()
+    layout(wc)
     wc.browserView.focusBrowser()
     var cancelledByResignKey = false
     runtime.dialogQueue.enqueue(kind: .alert(message: "nokey"), originHost: "127.0.0.1") {
       if $0 == .cancel { cancelledByResignKey = true }
     }
     window.isKey = false
-    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
     XCTAssertTrue(cancelledByResignKey, "実窓 didResignKeyNotification で待機中ダイアログを即キャンセルする")
     XCTAssertFalse(wc.browserView.canPresentJSDialog(forTab: runtime.tabId))
     window.isKey = true
@@ -240,6 +242,7 @@ extension WindowControllerBrowserTests {
       if $0 == .cancel { cancelledByTermFocus = true }
     }
     let termSurface = try XCTUnwrap(wc.activeTab?.surface)
+    XCTAssertFalse(termSurface.isHiddenOrHasHiddenAncestor, "端末面が可視であること")
     XCTAssertTrue(window.makeFirstResponder(termSurface))
     XCTAssertTrue(cancelledByTermFocus, "端末焦点移動で待機中ダイアログを即キャンセルする")
     XCTAssertTrue(window.firstResponder === termSurface, "キャンセル時にブラウザへ焦点を奪い返さない")
