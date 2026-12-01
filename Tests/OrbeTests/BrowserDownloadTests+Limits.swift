@@ -1,0 +1,160 @@
+import Foundation
+import OrbeTestSupport
+import WebKit
+import XCTest
+
+@testable import Orbe
+
+/// 自動ダウンロード連打（Download Bomb）保護——同時進行 8 件上限、バースト 10 件 / 5 秒上限、
+/// および履歴 100 件上限（最古の完了項目から破棄しつつ進行中項目を保護）を守る。
+extension BrowserDownloadTests {
+  /// 同時進行 8 件上限（超過時即却下＋1 件キャンセル後の枠回復）を守る。
+  func testDownloadEnforcesConcurrentLimitOf8AndRecoversSlotAfterCancel() throws {
+    let partialRoute: LocalLoopbackHTTPServer.Route = .partialBinary(
+      contentType: "application/octet-stream",
+      headers: [("Content-Disposition", "attachment; filename=\"hold.bin\"")],
+      head: Data("h".utf8), totalLength: 1024 * 1024)
+    let serverA = try LocalLoopbackHTTPServer(responses: [
+      "/s1": partialRoute, "/s2": partialRoute, "/s3": partialRoute,
+      "/s4": partialRoute, "/s5": partialRoute,
+    ])
+    let serverB = try LocalLoopbackHTTPServer(responses: [
+      "/s6": partialRoute, "/s7": partialRoute, "/s8": partialRoute,
+      "/s9": partialRoute, "/s10": partialRoute,
+    ])
+    defer {
+      serverA.stop()
+      serverB.stop()
+    }
+
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let (session, _) = try makeActiveSessionWithRuntime(now: { clock })
+    defer { session.stop(flushingActiveTab: false) }
+
+    // 同一 host:port あたり 6 接続制限を避けるため 2 台へ分散して 8 本同時進行を作る。
+    let initialURLs = [
+      serverA.url(for: "/s1"), serverA.url(for: "/s2"), serverA.url(for: "/s3"),
+      serverA.url(for: "/s4"), serverB.url(for: "/s6"), serverB.url(for: "/s7"),
+      serverB.url(for: "/s8"), serverB.url(for: "/s9"),
+    ]
+    for (idx, url) in initialURLs.enumerated() {
+      clock += 1
+      _ = session.openTab(url: url)
+      pumpMain(
+        until: { session.downloadManager.activeDownloads.count == idx + 1 }, timeout: 8,
+        "\(idx + 1) 本目が進行中になる")
+    }
+
+    // 9 本目は didBecome 到達後に同時 8 件上限で即却下され一覧へ追加されない。
+    let extraTab = try XCTUnwrap(session.openTab(url: nil))
+    let extraRuntime = try XCTUnwrap(session.materializeRuntime(for: extraTab))
+    let spy = BrowserNavigationPolicySpy(target: extraRuntime)
+    extraRuntime.webView.navigationDelegate = spy
+    clock += 1
+    extraRuntime.load(serverA.url(for: "/s5"))
+    pumpMain(until: { spy.responseDownloadCount == 1 }, timeout: 8, "9 本目が didBecome へ到達する")
+    XCTAssertEqual(session.downloadManager.activeDownloads.count, 8, "9 本目は同時上限 8 で却下される")
+    XCTAssertEqual(session.downloadManager.items.count, 8)
+
+    // 1 本キャンセルして枠を空けると 10 本目が受理される。
+    let firstId = try XCTUnwrap(session.downloadManager.activeDownloads.first?.id)
+    session.downloadManager.cancel(firstId)
+    XCTAssertEqual(session.downloadManager.activeDownloads.count, 7)
+
+    clock += 6
+    extraRuntime.load(serverB.url(for: "/s10"))
+    pumpMain(
+      until: { session.downloadManager.activeDownloads.count == 8 }, timeout: 8,
+      "空き枠ができた後は新規ダウンロードが再び受理される")
+  }
+
+  /// バースト上限 10 件 / 5 秒（+4.9 秒却下・+5.0 秒受理）および履歴 100 件上限（進行中保護）を守る。
+  func testDownloadEnforcesBurstLimit10Per5SecondsAndHistoryLimit100() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/fast": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"fast.bin\"")],
+        body: Data("ok".utf8))
+    ])
+    defer { server.stop() }
+
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let (session, runtime) = try makeActiveSessionWithRuntime(now: { clock })
+    defer { session.stop(flushingActiveTab: false) }
+    let spy = BrowserNavigationPolicySpy(target: runtime)
+    runtime.webView.navigationDelegate = spy
+    let fastURL = server.url(for: "/fast")
+
+    // 1. 同一時刻に 10 件連続完了させる。
+    for i in 1...BrowserDownloadManager.maxDownloadsPerBurstWindow {
+      runtime.load(fastURL)
+      pumpMain(
+        until: {
+          session.downloadManager.items.count == i
+            && session.downloadManager.activeDownloads.isEmpty
+        },
+        timeout: 8, "バースト \(i) 件目完了")
+    }
+
+    // 2. +4.9 秒（5 秒窓内）の 11 件目は didBecome 到達後に即却下される。
+    clock += BrowserDownloadManager.burstWindowSeconds - 0.1
+    let didBecomeBefore = spy.responseDownloadCount
+    runtime.load(fastURL)
+    pumpMain(
+      until: { spy.responseDownloadCount == didBecomeBefore + 1 }, timeout: 8,
+      "11 件目が didBecome へ到達する")
+    XCTAssertEqual(session.downloadManager.items.count, 10, "5 秒窓内の 11 件目はバースト制限で却下される")
+
+    // 3. さらに +0.1 秒（ちょうど 5.0 秒経過）で窓外となり 12 件目が受理・完了する。
+    clock += 0.1
+    runtime.load(fastURL)
+    pumpMain(
+      until: {
+        session.downloadManager.items.count == 11 && session.downloadManager.activeDownloads.isEmpty
+      },
+      timeout: 8, "5 秒経過後は再び受理される")
+
+    // 4. 履歴 100 件上限（実 attach 経路＋最古 .inProgress 保護・最古 .completed 破棄）。
+    clock += 10
+    assertHistoryLimit100PreservesInProgress(
+      session: session, runtime: runtime, url: fastURL, timestamp: clock)
+  }
+
+  private func assertHistoryLimit100PreservesInProgress(
+    session: BrowserSession, runtime: BrowserTabRuntime, url: URL, timestamp: Date
+  ) {
+    session.downloadManager.clearCompleted()
+    let pinnedInProgressId = UUID()
+    let oldestFinishedId = UUID()
+    let profileId = runtime.profileId
+    session.downloadManager.appendItemForTesting(
+      BrowserDownloadItem(
+        id: pinnedInProgressId, profileId: profileId, filename: "keep-active.bin",
+        destinationURL: nil, receivedBytes: 0, expectedBytes: 100, state: .inProgress,
+        startedAt: timestamp))
+    session.downloadManager.appendItemForTesting(
+      BrowserDownloadItem(
+        id: oldestFinishedId, profileId: profileId, filename: "oldest-finished.bin",
+        destinationURL: nil, receivedBytes: 1, expectedBytes: 1, state: .completed,
+        startedAt: timestamp))
+    for i in 2..<BrowserDownloadManager.maxHistoryItems {
+      session.downloadManager.appendItemForTesting(
+        BrowserDownloadItem(
+          id: UUID(), profileId: profileId, filename: "hist-\(i).bin", destinationURL: nil,
+          receivedBytes: 1, expectedBytes: 1, state: .completed, startedAt: timestamp))
+    }
+    XCTAssertEqual(session.downloadManager.items.count, BrowserDownloadManager.maxHistoryItems)
+
+    var completed101 = false
+    session.downloadManager.onDownloadCompleted = { _ in completed101 = true }
+    runtime.load(url)
+    pumpMain(until: { completed101 }, timeout: 8, "101 件目が attach 経由で完了する")
+    XCTAssertEqual(session.downloadManager.items.count, BrowserDownloadManager.maxHistoryItems)
+    XCTAssertTrue(
+      session.downloadManager.items.contains { $0.id == pinnedInProgressId },
+      "最古でも進行中項目は履歴上限の切り捨て対象にしない")
+    XCTAssertFalse(
+      session.downloadManager.items.contains { $0.id == oldestFinishedId },
+      "最古の完了項目から順に破棄される")
+  }
+}

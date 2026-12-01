@@ -13,7 +13,7 @@ private final class LoopbackListener: @unchecked Sendable {
   let port: UInt16
 
   init(label: String, port: UInt16 = 0) throws {
-    let (fd, boundPort) = try Self.bindLoopback(port: port, listenBacklog: 8)
+    let (fd, boundPort) = try Self.bindLoopback(port: port, listenBacklog: 16)
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
       Darwin.close(fd)
@@ -132,6 +132,11 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
     /// 指定バイト数だけ先に送って接続を保留するバイナリ応答（進行中ダウンロードのキャンセル検証用）。
     case partialBinary(
       contentType: String, headers: [(String, String)] = [], head: Data, totalLength: Int)
+    /// `Transfer-Encoding: chunked`（`Content-Length` なし）で複数チャンクを送る応答。
+    /// `holdOpen: true` 時は終端チャンクを送らず接続を保留する。
+    case chunked(
+      contentType: String, headers: [(String, String)] = [], chunks: [Data],
+      holdOpen: Bool = false)
     /// 302 Found リダイレクト応答（`Cache-Control: no-store` 付き）。
     case redirect(String)
     /// リクエスト受理後に応答を返さず接続を保留する（暫定遷移の検証用）。
@@ -267,6 +272,25 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
         + "Content-Length: \(max(head.count, totalLength))\r\nConnection: close\r\n\r\n"
       writeAll(Data(header.utf8) + head, to: fd)
       holdOrClose(fd)
+    case .chunked(let contentType, let headers, let chunks, let holdOpen):
+      let extra = headers.map { "\($0.0): \($0.1)\r\n" }.joined()
+      let header =
+        "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n\(extra)"
+        + "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+      var wire = Data(header.utf8)
+      for chunk in chunks where !chunk.isEmpty {
+        wire.append(Data("\(String(chunk.count, radix: 16))\r\n".utf8))
+        wire.append(chunk)
+        wire.append(Data("\r\n".utf8))
+      }
+      if holdOpen {
+        writeAll(wire, to: fd)
+        holdOrClose(fd)
+      } else {
+        wire.append(Data("0\r\n\r\n".utf8))
+        writeAll(wire, to: fd)
+        Darwin.close(fd)
+      }
     case .redirect(let location):
       let header =
         "HTTP/1.1 302 Found\r\nLocation: \(location)\r\n"
