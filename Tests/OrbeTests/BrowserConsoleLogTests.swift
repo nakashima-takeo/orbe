@@ -77,6 +77,8 @@ final class BrowserConsoleLogTests: OrbeTestCase {
   func testDocumentStartOriginGuardAndSettledSameURLReload() {
     let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
     let evilOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "evil.example", port: 8000)
+    let victimOrigin = BrowserConsoleLog.OriginKey(
+      scheme: "http", host: "victim.example", port: 8000)
     let victimURL = URL(string: "http://victim.example:8000/plain.txt")!
 
     // 1. 偽装 documentStart（ペイロード url 詐称）でも senderOrigin 不一致なら didCommit で必ずクリア・引退。
@@ -92,8 +94,8 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     XCTAssertEqual(log.errorCount, 0)
     log.handleScriptPayload(
       ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-late"],
-      senderOrigin: evilOrigin)
-    XCTAssertTrue(log.entries.isEmpty, "クリアされた偽装 docId は引退済みになる")
+      senderOrigin: victimOrigin)
+    XCTAssertTrue(log.entries.isEmpty, "クリアされた偽装 docId は同一オリジン送信でも引退済みとして拒否される")
 
     assertNilOriginRejectedAfterCommitAndClearedPreCommit(log: log, victimURL: victimURL)
 

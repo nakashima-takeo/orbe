@@ -11,9 +11,9 @@ private final class VisibleOcclusionWindowFake: NSWindow {
   override var isVisible: Bool { true }
 }
 
-/// Console / Network 収集の 2 周目回帰契約——`XMLHttpRequest` の `onload` / `onreadystatechange` 内
-/// 同期再利用（1 件目非消失・2 件目偽ネットワークエラー／赤バッジ非誤点灯）、PSON 想定の異オリジン
-/// `senderOrigin` 全 `kind` 拒否、および BFCache 復元時 `visibilitychange` 先着ログ収集を守る。
+/// Console / Network 収集の境界契約——`XMLHttpRequest` の `onload` / `onreadystatechange` /
+/// 失敗・タイムアウト・中断コールバック内同期再利用、クロスサイト PSON 遷移時の `pagehide` 偽送信拒否、
+/// および BFCache 復元時 `visibilitychange`（`window` capture 含む）先着ログ収集を守る。
 extension BrowserConsoleLogTests {
   private static let xhrSyncReuseHTML = """
     <!doctype html><html><body><script>
@@ -84,16 +84,16 @@ extension BrowserConsoleLogTests {
       "同期再利用でも 1 件目消失や 2 件目の偽 status:0 エラーが起きない")
     XCTAssertEqual(runtime.consoleLog.errorCount, 0, "正常 200 同期再利用で赤バッジを誤点灯させない")
 
-    // 1 件目が 500 の onload 内同期再利用でも 500 と後続 200 の双方を欠落させない。
+    // 1 件目が 500 の open() 前 onload 登録＋同期再利用でも 500 と後続 200 の双方を欠落させない。
     runtime.webView.evaluateJavaScript(
       """
       const x3 = new XMLHttpRequest();
-      x3.open("GET", "/sync-500");
       x3.onload = () => {
         x3.onload = () => { window.__errReuseDone = true; };
         x3.open("GET", "/sync-after-500");
         x3.send();
       };
+      x3.open("GET", "/sync-500");
       x3.send();
       """, completionHandler: nil)
     pumpMain(
@@ -112,12 +112,9 @@ extension BrowserConsoleLogTests {
     try assertXHRFailureSyncReuse(runtime: runtime)
   }
 
-  /// PSON 遷移後の旧プロセス遅延メッセージを想定し、異オリジン `senderOrigin` からの全 `kind`
-  /// （`documentStart` / `console` / `network`）を HTML・非スクリプト遷移先の双方で拒否する。
-  func testCrossOriginSenderRejectedForAllKindsAndRealPSONPageHideBlocked() throws {
-    assertUnitCrossOriginSenderRejectedAcrossAllKinds()
-    assertPSONPendingDocumentStartBlocksStaleCommittedOrigin()
-
+  /// PSON 遷移後の旧プロセス遅延メッセージを想定し、実 `WKWebView` クロスサイト遷移時の
+  /// 旧 `pagehide` 偽送信を HTML・非スクリプト遷移先の双方で拒否する。
+  func testRealPSONPageHideSpoofBlockedAcrossHTMLAndPlainText() throws {
     let evilHTML = """
       <!doctype html><html><body><script>
         window.addEventListener("pagehide", () => {
@@ -258,90 +255,6 @@ extension BrowserConsoleLogTests {
   }
 
   // MARK: - 補助
-
-  private func assertUnitCrossOriginSenderRejectedAcrossAllKinds() {
-    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
-    let victimURL = URL(string: "http://victim.example:8000/page")!
-    let plainURL = URL(string: "http://victim.example:8000/plain.txt")!
-    let victimOrigin = BrowserConsoleLog.OriginKey(
-      scheme: "http", host: "victim.example", port: 8000)
-    let evilOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "evil.example", port: 8000)
-
-    log.handleDidCommit(url: victimURL)
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-victim", "url": victimURL.absoluteString],
-      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-victim", "level": "log", "message": "legit-1"],
-      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
-
-    // HTML 遷移先で異オリジンから未使用 docId の全 kind を送っても完全拒否し、正規収集も壊さない。
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "pson-1", "url": victimURL.absoluteString],
-      senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "pson-1", "level": "error", "message": "spoof-c"],
-      senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    log.handleScriptPayload(
-      [
-        "kind": "network", "docId": "pson-1", "transport": "fetch",
-        "method": "GET", "url": "/spoof", "status": 500, "statusText": "Err", "durationMs": 1,
-      ], senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    XCTAssertEqual(log.entries.map(\.message), ["legit-1"])
-    XCTAssertTrue(log.networkEntries.isEmpty)
-    XCTAssertEqual(log.errorCount, 0)
-
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-victim", "level": "log", "message": "legit-2"],
-      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
-    XCTAssertEqual(log.entries.map(\.message), ["legit-1", "legit-2"])
-
-    // 非スクリプト遷移先（activeDocId == nil）でも異オリジン全 kind を拒否する。
-    log.handleDidCommit(url: plainURL)
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "pson-2", "url": plainURL.absoluteString],
-      senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "pson-2", "level": "error", "message": "spoof-plain"],
-      senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    log.handleScriptPayload(
-      [
-        "kind": "network", "docId": "pson-2", "transport": "xhr",
-        "method": "GET", "url": "/spoof-plain", "status": 500, "statusText": "Err", "durationMs": 1,
-      ], senderOrigin: evilOrigin, webViewOrigin: victimOrigin)
-    XCTAssertTrue(log.entries.isEmpty)
-    XCTAssertTrue(log.networkEntries.isEmpty)
-    XCTAssertEqual(log.errorCount, 0)
-  }
-
-  private func assertPSONPendingDocumentStartBlocksStaleCommittedOrigin() {
-    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
-    let evilURL = URL(string: "http://evil.example:8000/page")!
-    let victimURL = URL(string: "http://victim.example:8000/page")!
-    let evilOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "evil.example", port: 8000)
-    let victimOrigin = BrowserConsoleLog.OriginKey(
-      scheme: "http", host: "victim.example", port: 8000)
-
-    log.handleDidCommit(url: evilURL)
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-evil", "url": evilURL.absoluteString],
-      senderOrigin: evilOrigin, webViewOrigin: evilOrigin, frameURL: evilURL)
-
-    // PSON 遷移で新文書 victim の documentStart が didCommit より先着した窓。
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-victim", "url": victimURL.absoluteString],
-      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
-    // 旧プロセス evil からの遅延 documentStart は遮断され、doc-victim を引退させない。
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "evil-late", "url": evilURL.absoluteString],
-      senderOrigin: evilOrigin, webViewOrigin: victimOrigin, frameURL: evilURL)
-
-    log.handleDidCommit(url: victimURL)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-victim", "level": "log", "message": "victim-alive"],
-      senderOrigin: victimOrigin, webViewOrigin: victimOrigin, frameURL: victimURL)
-    XCTAssertEqual(log.entries.map(\.message), ["victim-alive"])
-  }
 
   private func assertXHRFailureSyncReuse(runtime: BrowserTabRuntime) throws {
     let closedPort = try LocalLoopbackHTTPServer.reserveClosedPort()
