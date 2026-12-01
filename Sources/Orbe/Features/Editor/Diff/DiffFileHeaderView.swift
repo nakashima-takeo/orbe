@@ -64,7 +64,7 @@ private struct DiffFileHeaderBar: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    VStack(spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       row
         .frame(height: Theme.Layout.editorDiffHeader - Theme.Stroke.hairline)
         .background(Color.theme.surfaceInk.opacity(Theme.Opacity.editorDiffHeaderGround))
