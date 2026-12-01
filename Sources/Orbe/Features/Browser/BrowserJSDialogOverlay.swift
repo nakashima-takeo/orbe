@@ -62,12 +62,7 @@ struct BrowserJSDialogOverlay: View {
   private func dialogCard(for presentation: BrowserJSDialogPresentation) -> some View {
     GlassPanel(level: .popup, cornerRadius: Theme.Layout.browserDialogRadius) {
       VStack(alignment: .leading, spacing: Theme.Space.beat) {
-        Text(titleText(for: presentation))
-          .font(Font.theme.browserDialogTitle)
-          .foregroundStyle(Color.theme.textPrimary)
-          .lineLimit(1)
-          .truncationMode(.tail)
-          .environment(\.layoutDirection, .leftToRight)
+        titleView(for: presentation)
 
         ScrollView(.vertical) {
           Text(messageText(for: presentation))
@@ -169,25 +164,65 @@ struct BrowserJSDialogOverlay: View {
     .onTapGesture { model.suppressFurther.toggle() }
   }
 
-  private func titleText(for presentation: BrowserJSDialogPresentation) -> String {
+  @ViewBuilder
+  private func titleView(for presentation: BrowserJSDialogPresentation) -> some View {
     if let originHost = presentation.originHost {
-      switch presentation.kind {
-      case .alert:
-        return localization.format(.browserDialogTitleAlert, originHost)
-      case .confirm:
-        return localization.format(.browserDialogTitleConfirm, originHost)
-      case .prompt:
-        return localization.format(.browserDialogTitlePrompt, originHost)
+      let template = localization.string(originTitleKey(for: presentation.kind))
+      let parts = Self.splitTitleTemplate(template)
+      HStack(spacing: 0) {
+        if !parts.prefix.isEmpty {
+          Text(parts.prefix)
+            .font(Font.theme.browserDialogTitle)
+            .foregroundStyle(Color.theme.textPrimary)
+            .lineLimit(1)
+            .layoutPriority(1)
+        }
+        Text(originHost)
+          .font(Font.theme.browserDialogTitle)
+          .foregroundStyle(Color.theme.textPrimary)
+          .lineLimit(1)
+          .truncationMode(.head)
+          .environment(\.layoutDirection, .leftToRight)
+        if !parts.suffix.isEmpty {
+          Text(parts.suffix)
+            .font(Font.theme.browserDialogTitle)
+            .foregroundStyle(Color.theme.textPrimary)
+            .lineLimit(1)
+            .layoutPriority(1)
+        }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      Text(localization.string(genericTitleKey(for: presentation.kind)))
+        .font(Font.theme.browserDialogTitle)
+        .foregroundStyle(Color.theme.textPrimary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-    switch presentation.kind {
-    case .alert:
-      return localization.string(.browserDialogTitleAlertGeneric)
-    case .confirm:
-      return localization.string(.browserDialogTitleConfirmGeneric)
-    case .prompt:
-      return localization.string(.browserDialogTitlePromptGeneric)
+  }
+
+  private func originTitleKey(for kind: BrowserJSDialogKind) -> L10nKey {
+    switch kind {
+    case .alert: .browserDialogTitleAlert
+    case .confirm: .browserDialogTitleConfirm
+    case .prompt: .browserDialogTitlePrompt
     }
+  }
+
+  private func genericTitleKey(for kind: BrowserJSDialogKind) -> L10nKey {
+    switch kind {
+    case .alert: .browserDialogTitleAlertGeneric
+    case .confirm: .browserDialogTitleConfirmGeneric
+    case .prompt: .browserDialogTitlePromptGeneric
+    }
+  }
+
+  private static func splitTitleTemplate(_ template: String) -> (prefix: String, suffix: String) {
+    guard let range = template.range(of: "%@") else {
+      return (template, "")
+    }
+    return (String(template[..<range.lowerBound]), String(template[range.upperBound...]))
   }
 
   private func messageText(for presentation: BrowserJSDialogPresentation) -> String {

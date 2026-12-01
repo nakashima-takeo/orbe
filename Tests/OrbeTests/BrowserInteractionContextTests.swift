@@ -10,23 +10,23 @@ import XCTest
 /// フォームポップオーバーのキー保護が混ざる、URL 編集中にズームや再読込が暴発する、
 /// あるいは狭幅右シートで Console ドロワーが本文を潰して領域外へはみ出す。
 final class BrowserInteractionContextTests: OrbeTestCase {
-  /// 7 段階の優先順位と、JS ダイアログ提示可否（`.page` と `.jsDialog` のみ許可）を守る。
+  /// 7 段階の優先順位と、JS ダイアログ提示可否（下層対話文脈が `.page` のときのみ許可）を守る。
   func testPriorityResolutionAndJSDialogPresentationGate() {
     var s = BrowserInteractionContext.Snapshot(
       hasActiveJSDialog: true, popoverState: .profile, isSidebarOverlay: true,
       isEditingToolbarURL: true, isEditingFind: true, isEditingConsoleEval: true,
       isEditingNewTabURL: true, isShowingHandoffCard: true)
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
-    XCTAssertTrue(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.hasActiveJSDialog = false
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .formPopover)
-    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.popoverState = .moreMenu
     XCTAssertEqual(
       BrowserInteractionContext.resolve(s), .utilityPopover(.moreMenu, overHandoffCard: true))
-    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.popoverState = .downloads
     XCTAssertEqual(
@@ -36,12 +36,12 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertEqual(
       BrowserInteractionContext.resolve(s),
       .sidebarOverlay(editingToolbarURL: true, overHandoffCard: true))
-    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.isSidebarOverlay = false
     XCTAssertEqual(
       BrowserInteractionContext.resolve(s), .chromeTextInput(.toolbarURL, overHandoffCard: true))
-    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.isEditingToolbarURL = false
     XCTAssertEqual(
@@ -54,10 +54,15 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       BrowserInteractionContext.resolve(s), .chromeTextInput(.newTab, overHandoffCard: true))
     s.isEditingNewTabURL = false
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .handoffCard)
-    XCTAssertFalse(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
     s.isShowingHandoffCard = false
     XCTAssertEqual(BrowserInteractionContext.resolve(s), .page)
-    XCTAssertTrue(BrowserInteractionContext.resolve(s).allowsJSDialogPresentation)
+    XCTAssertTrue(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
+
+    // 既存 JS ダイアログ提示中でも下層が .page なら同一タブの 2 件目キュー積みを許可する。
+    s.hasActiveJSDialog = true
+    XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
+    XCTAssertTrue(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
   }
 
   /// 案内カード表示中（直上ポップオーバー・狭幅オーバーレイ・クローム入力欄を含む）は
@@ -101,7 +106,7 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       .selfLayer)
     XCTAssertEqual(
       BrowserInteractionContext.handoffCard.disposition(
-        for: .showSettings, isArrowTabSwitch: false, isTextEditorInPopover: false),
+        for: .showSettings, isArrowTabSwitch: false, isTextEditorInModal: false),
       .forward)
     XCTAssertEqual(
       BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
@@ -126,27 +131,31 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertEqual(more.disposition(for: .resetZoom), .keepPopoverAndExecute)
     XCTAssertEqual(more.disposition(for: .copyCleanURL), .closePopoverAndExecute)
     XCTAssertEqual(
-      more.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInPopover: false),
+      more.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInModal: false),
       .closePopoverAndForward)
 
     let downloads = BrowserInteractionContext.utilityPopover(.downloads)
     XCTAssertEqual(downloads.disposition(for: .toggleDownloads), .toggleClosePopover)
     XCTAssertEqual(downloads.disposition(for: .zoomIn), .closePopoverAndExecute)
     XCTAssertEqual(
-      downloads.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInPopover: false),
+      downloads.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: false),
       .closePopoverAndForward)
 
-    // 2. フォームポップオーバーと JS ダイアログ: ブラウザ操作はすべて無動作消費。
+    // 2. フォームポップオーバーと JS ダイアログ: ブラウザ操作は無動作消費、モーダル内テキスト入力中の ⌘⇧←/→ のみ素通し。
     XCTAssertEqual(BrowserInteractionContext.jsDialog.disposition(for: .zoomIn), .consume)
     XCTAssertEqual(
       BrowserInteractionContext.formPopover.disposition(for: .toggleDownloads), .consume)
     XCTAssertEqual(
       BrowserInteractionContext.formPopover.disposition(
-        for: .nextTab, isArrowTabSwitch: true, isTextEditorInPopover: true),
+        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: true),
       .passthroughToTextEditor)
     XCTAssertEqual(
       BrowserInteractionContext.jsDialog.disposition(
-        for: .nextTab, isArrowTabSwitch: true, isTextEditorInPopover: true),
+        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: true),
+      .passthroughToTextEditor)
+    XCTAssertEqual(
+      BrowserInteractionContext.jsDialog.disposition(
+        for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: false),
       .consume)
 
     // 3. クローム入力 4 種: Find/Console 評価のみズーム許可、URL/新タブはズーム抑止。4 種とも ⌘R/P/⇧C/⇧O は抑止。
@@ -188,19 +197,19 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     ] {
       let ctx = BrowserInteractionContext.chromeTextInput(input)
       XCTAssertEqual(
-        ctx.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInPopover: false),
+        ctx.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInModal: false),
         .passthroughToTextEditor)
       XCTAssertEqual(
-        ctx.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInPopover: false),
+        ctx.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInModal: false),
         input == .toolbarURL ? .endURLEditingAndForward : .forward)
     }
     XCTAssertEqual(
       BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
-        .disposition(for: .toggleEditorFace, isArrowTabSwitch: false, isTextEditorInPopover: false),
+        .disposition(for: .toggleEditorFace, isArrowTabSwitch: false, isTextEditorInModal: false),
       .endURLEditingAndForward)
     XCTAssertEqual(
       BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
-        .disposition(for: .prevTab, isArrowTabSwitch: true, isTextEditorInPopover: false),
+        .disposition(for: .prevTab, isArrowTabSwitch: true, isTextEditorInModal: false),
       .passthroughToTextEditor)
   }
 

@@ -80,18 +80,22 @@ extension BrowserLayerView {
     return responder === self || responder.isDescendant(of: self)
   }
 
+  /// 現在の対話文脈スナップショット。
+  var interactionContextSnapshot: BrowserInteractionContext.Snapshot {
+    BrowserInteractionContext.Snapshot(
+      hasActiveJSDialog: hasActiveJSDialog,
+      popoverState: popoverState,
+      isSidebarOverlay: isSidebarOverlay,
+      isEditingToolbarURL: isEditingURL,
+      isEditingFind: isEditingFind,
+      isEditingConsoleEval: isEditingConsoleEval,
+      isEditingNewTabURL: isEditingNewTabURL,
+      isShowingHandoffCard: isShowingHandoffCard)
+  }
+
   /// 単一優先度モデルから導出する現在の最前面対話文脈。
   var interactionContext: BrowserInteractionContext {
-    BrowserInteractionContext.resolve(
-      BrowserInteractionContext.Snapshot(
-        hasActiveJSDialog: hasActiveJSDialog,
-        popoverState: popoverState,
-        isSidebarOverlay: isSidebarOverlay,
-        isEditingToolbarURL: isEditingURL,
-        isEditingFind: isEditingFind,
-        isEditingConsoleEval: isEditingConsoleEval,
-        isEditingNewTabURL: isEditingNewTabURL,
-        isShowingHandoffCard: isShowingHandoffCard))
+    BrowserInteractionContext.resolve(interactionContextSnapshot)
   }
 
   /// ブラウザ内の焦点の宛先。`BrowserInteractionContext` から網羅導出する。

@@ -52,9 +52,7 @@ extension BrowserLayerView {
 
     dialogModel.canFocusPrompt = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && !self.isPeeking && self.focusIsInside
-        && self.window?.isKeyWindow == true && !(self.isHostOverlayPresented?() ?? false)
-        && self.interactionContext == .jsDialog
+      return self.canHostJSDialogInCurrentEnvironment && self.interactionContext == .jsDialog
     }
     dialogModel.onRespond = { [weak self] response, suppress in
       guard let self else { return }
@@ -171,20 +169,20 @@ extension BrowserLayerView {
 
   // MARK: - ビュー内 JS ダイアログ
 
+  private var canHostJSDialogInCurrentEnvironment: Bool {
+    mode.isOpen && !isPeeking && focusIsInside
+      && window?.isKeyWindow == true && !(isHostOverlayPresented?() ?? false)
+  }
+
   func canPresentJSDialog(forTab tabId: UUID) -> Bool {
-    guard mode.isOpen, !isPeeking, displayedTabId == tabId,
-      focusIsInside, window?.isKeyWindow == true,
-      !(isHostOverlayPresented?() ?? false)
-    else { return false }
-    let context = interactionContext
-    if context == .jsDialog {
-      return !isPopoverOpen && !isSidebarOverlay && !isEditingAnyChromeInput
-        && !isShowingHandoffCard
-    }
-    return context.allowsJSDialogPresentation
+    guard canHostJSDialogInCurrentEnvironment, displayedTabId == tabId else { return false }
+    return BrowserInteractionContext.allowsJSDialogPresentation(in: interactionContextSnapshot)
   }
 
   func syncActiveJSDialog() {
+    if mountedRuntime?.dialogQueue.current != nil, !canHostJSDialogInCurrentEnvironment {
+      mountedRuntime?.dialogQueue.cancelAll()
+    }
     let previous = dialogModel.presentation
     let next = mountedRuntime?.dialogQueue.current
     guard previous?.id != next?.id else { return }
@@ -200,11 +198,7 @@ extension BrowserLayerView {
     needsLayout = true
     layoutSubtreeIfNeeded()
     if willShow {
-      if focusIsInside && window?.isKeyWindow == true && !(isHostOverlayPresented?() ?? false) {
-        window?.makeFirstResponder(jsDialogHost)
-      } else {
-        session.cancelActiveTabDialogs()
-      }
+      window?.makeFirstResponder(jsDialogHost)
     } else if wasShowing && reclaimed && mode.isOpen && interactionContext == .page
       && !(isHostOverlayPresented?() ?? false)
     {

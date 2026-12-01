@@ -105,8 +105,12 @@ enum BrowserInteractionContext: Equatable, Sendable {
     return .page
   }
 
-  var allowsJSDialogPresentation: Bool {
-    self == .page || self == .jsDialog
+  /// 新規 JS ダイアログの提示（または提示中キューへの積み増し）を許可するか。
+  /// 既存ダイアログを除いた下層対話文脈が `.page` のときのみ許可する。
+  static func allowsJSDialogPresentation(in snapshot: Snapshot) -> Bool {
+    var underlying = snapshot
+    underlying.hasActiveJSDialog = false
+    return resolve(underlying) == .page
   }
 
   func focusTarget(hasNavigatedWebView: Bool) -> FocusTargetKind {
@@ -187,13 +191,11 @@ enum BrowserInteractionContext: Equatable, Sendable {
   }
 
   func disposition(
-    for command: WindowCommand, isArrowTabSwitch: Bool, isTextEditorInPopover: Bool
+    for command: WindowCommand, isArrowTabSwitch: Bool, isTextEditorInModal: Bool
   ) -> WindowCommandDisposition {
     switch self {
-    case .jsDialog:
-      return .consume
-    case .formPopover:
-      if isArrowTabSwitch && isTextEditorInPopover {
+    case .jsDialog, .formPopover:
+      if isArrowTabSwitch && isTextEditorInModal {
         return .passthroughToTextEditor
       }
       return .consume

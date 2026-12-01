@@ -77,7 +77,7 @@ extension BrowserLayerView {
     case .block:
       return true
     case .passthrough:
-      if context == .jsDialog { return true }
+      if context == .jsDialog && !isTextEditorInside(jsDialogHost) { return true }
       return super.performKeyEquivalent(with: event)
     }
   }
@@ -119,9 +119,15 @@ extension BrowserLayerView {
   ) -> Bool {
     let isArrow = event.specialKey == .leftArrow || event.specialKey == .rightArrow
     let isArrowTabSwitch = (command == .nextTab || command == .prevTab) && isArrow
+    let isTextEditorInModal: Bool =
+      switch context {
+      case .jsDialog: isTextEditorInside(jsDialogHost)
+      case .formPopover: isTextEditorInside(popoverHost)
+      default: false
+      }
     switch context.disposition(
       for: command, isArrowTabSwitch: isArrowTabSwitch,
-      isTextEditorInPopover: isTextEditorInside(popoverHost))
+      isTextEditorInModal: isTextEditorInModal)
     {
     case .consume:
       return true
