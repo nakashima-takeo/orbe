@@ -34,6 +34,14 @@ extension BrowserSession {
       self.downloadManager.attach(
         download, profileId: runtime.profileId, suggestedName: suggestedName)
     }
+    runtime.onEmptyTabDownloadConverted = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
+      _ = self.store.clearTabNavigation(runtime.tabId, now: self.now())
+      self.cleaner.recount()
+      if self.store.activeTab?.id == runtime.tabId {
+        self.onActiveDisplayChange?(runtime)
+      }
+    }
     runtime.canPresentJSDialog = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false

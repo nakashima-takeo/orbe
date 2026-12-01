@@ -139,11 +139,11 @@ final class BrowserDatabase {
       ])
   }
 
-  func updateTabNavigation(_ tabId: UUID, url: URL, title: String, lastActiveAt: Date) throws {
+  func updateTabNavigation(_ tabId: UUID, url: URL?, title: String, lastActiveAt: Date) throws {
     try db.run(
       "UPDATE tabs SET url = ?, title = ?, last_active_at = ? WHERE id = ?",
       [
-        .text(url.absoluteString), .text(title), Self.instant(lastActiveAt),
+        Self.text(url?.absoluteString), .text(title), Self.instant(lastActiveAt),
         .text(tabId.uuidString),
       ])
   }

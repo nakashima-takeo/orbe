@@ -94,6 +94,24 @@ extension BrowserStore {
     }
   }
 
+  /// 未到達の初回遷移がダウンロードへ切り替わったタブを、URL・タイトル無しの未遷移空タブへ戻す。
+  func clearTabNavigation(_ tabId: UUID, now: Date = Date()) -> BrowserStoreCommitResult<BrowserTab>
+  {
+    guard let index = tabs.firstIndex(where: { $0.id == tabId }) else { return .failed }
+    let existing = tabs[index]
+    guard existing.url != nil || !existing.title.isEmpty else { return noopResult(existing) }
+    var updated = existing
+    updated.url = nil
+    updated.title = ""
+    updated.lastActiveAt = BrowserPersistence.storedInstant(now)
+    return commit { db, draft in
+      try db?.updateTabNavigation(
+        tabId, url: nil, title: "", lastActiveAt: updated.lastActiveAt)
+      draft.tabs[index] = updated
+      return updated
+    }
+  }
+
   func updateTabTitle(_ tabId: UUID, title: String) -> BrowserStoreCommitResult<BrowserTab> {
     guard let index = tabs.firstIndex(where: { $0.id == tabId }) else { return .failed }
     if tabs[index].title == title { return noopResult(tabs[index]) }

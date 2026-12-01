@@ -56,13 +56,17 @@ extension BrowserLayerView {
     let wasShowingCard = !handoffHost.isHidden
     let isNowShowingCard = isShowingHandoffCard
     let isNowNavigated = next?.hasNavigated ?? false
+    let isNowEmpty = !isNowShowingCard && !isNowNavigated
     if isNowShowingCard {
       if findController.isOpen {
         closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
       }
       clearWebSnapshot()
     }
-    if isNowShowingCard || wasShowingCard || (wasEmpty && isNowNavigated) {
+    if isNowEmpty && !wasEmpty {
+      newTabModel.inputText = ""
+    }
+    if isNowShowingCard || wasShowingCard || (wasEmpty != isNowEmpty) {
       reclaimFocusToSelfIfInside(contentView)
     }
     syncContentVisibility(for: next)
@@ -71,7 +75,7 @@ extension BrowserLayerView {
     syncActiveJSDialog()
     onHandoffContextChange?()
     if mode.isOpen && focusIsInside && !isEditingURL {
-      if (wasEmpty && isNowNavigated && !isNowShowingCard) || (wasShowingCard != isNowShowingCard) {
+      if (wasEmpty != isNowEmpty) || (wasShowingCard != isNowShowingCard) {
         focusBrowser()
       }
     }

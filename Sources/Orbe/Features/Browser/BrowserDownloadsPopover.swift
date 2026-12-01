@@ -264,11 +264,10 @@ private struct BrowserDownloadsIconButton: View {
 }
 
 enum BrowserDownloadFormat {
-  static func byteString(_ bytes: Int64) -> String {
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .file
-    formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
-    return formatter.string(fromByteCount: max(0, bytes))
+  static func byteString(_ bytes: Int64, localization: LocalizationStore) -> String {
+    max(0, bytes).formatted(
+      .byteCount(style: .file, allowedUnits: .all, spellsOutZero: false)
+        .locale(localization.language.dateLocale))
   }
 
   static func progressSummary(
@@ -276,10 +275,12 @@ enum BrowserDownloadFormat {
   ) -> String {
     if let progress = item.progress {
       let pct = Int((progress * 100).rounded())
-      return "\(pct)% · \(byteString(item.receivedBytes)) / \(byteString(item.expectedBytes))"
+      let received = byteString(item.receivedBytes, localization: localization)
+      let expected = byteString(item.expectedBytes, localization: localization)
+      return "\(pct)% · \(received) / \(expected)"
     }
     if item.receivedBytes > 0 {
-      return byteString(item.receivedBytes)
+      return byteString(item.receivedBytes, localization: localization)
     }
     return localization.string(.commonLoading)
   }
@@ -291,7 +292,7 @@ enum BrowserDownloadFormat {
     case .completed:
       let label = localization.string(.browserDownloadsStateCompleted)
       let size = max(item.receivedBytes, item.expectedBytes)
-      return size > 0 ? "\(label) · \(byteString(size))" : label
+      return size > 0 ? "\(label) · \(byteString(size, localization: localization))" : label
     case .cancelled:
       return localization.string(.browserDownloadsStateCancelled)
     case .failed(let reason):

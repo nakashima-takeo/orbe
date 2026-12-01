@@ -13,6 +13,7 @@ extension BrowserTabRuntime {
     let requestedURL: URL?
     let isLocalHTML: Bool
     var isSuperseded = false
+    var didConvertToDownload = false
     var latestURL: URL?
     weak var initialBackForwardItem: WKBackForwardListItem?
     var initialBackForwardURL: URL?
@@ -80,6 +81,7 @@ extension BrowserTabRuntime {
     var allowsInternalBlankLoad: Bool
     let allowsSameDocumentCompletion: Bool
     var didStartProvisional: Bool
+    var didConvertToDownload: Bool
     weak var initialBackForwardItem: WKBackForwardListItem?
 
     init(
@@ -89,6 +91,7 @@ extension BrowserTabRuntime {
       allowsInternalBlankLoad: Bool = false,
       allowsSameDocumentCompletion: Bool = false,
       didStartProvisional: Bool = false,
+      didConvertToDownload: Bool = false,
       initialBackForwardItem: WKBackForwardListItem?
     ) {
       self.navigation = navigation
@@ -97,6 +100,7 @@ extension BrowserTabRuntime {
       self.allowsInternalBlankLoad = allowsInternalBlankLoad
       self.allowsSameDocumentCompletion = allowsSameDocumentCompletion
       self.didStartProvisional = didStartProvisional
+      self.didConvertToDownload = didConvertToDownload
       self.initialBackForwardItem = initialBackForwardItem
     }
 
@@ -149,6 +153,15 @@ extension BrowserTabRuntime {
   func restoreLastRequestedURLToCommitted() {
     guard let committed = committedPage else { return }
     lastRequestedURL = committed.isLocalHTML ? nil : committed.url
+  }
+
+  func markPendingNavigationConvertedToDownload() {
+    guard var pending = pendingNavigation else { return }
+    pending.didConvertToDownload = true
+    pendingNavigation = pending
+    if let navigation = pending.navigation {
+      navigationMetadata.update(for: navigation) { $0.didConvertToDownload = true }
+    }
   }
 
   func clearUnstartedPendingNavigationIfMatching(_ url: URL?) {

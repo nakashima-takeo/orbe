@@ -2,139 +2,14 @@ import Foundation
 import Observation
 import WebKit
 
-/// ダウンロード項目の進行状態。
-enum BrowserDownloadState: Equatable, Sendable {
-  case inProgress
-  case completed
-  case cancelled
-  case failed(String)
-
-  var isInProgress: Bool {
-    if case .inProgress = self { return true }
-    return false
-  }
-}
-
-/// セッション内で管理するダウンロード 1 件の観測モデル。
-struct BrowserDownloadItem: Identifiable, Equatable, Sendable {
-  let id: UUID
-  let profileId: UUID
-  var filename: String
-  var destinationURL: URL?
-  var receivedBytes: Int64
-  var expectedBytes: Int64
-  var state: BrowserDownloadState
-  let startedAt: Date
-
-  var progress: Double? {
-    guard expectedBytes > 0 else { return nil }
-    return min(1, max(0, Double(receivedBytes) / Double(expectedBytes)))
-  }
-}
-
-/// ダウンロードファイル名の無害化と一意保存先解決（純粋関数＋FS 衝突回避）。
-enum BrowserDownloadPath {
-  private static let maxFilenameUTF8Bytes = 200
-  private static let maxPreservedExtensionUTF8Bytes = 32
-
-  /// 提案ファイル名からパス区切り・制御文字・Bidi 文字・先頭ドットを除去して安全な単一ファイル名へ整形する。
-  static func sanitizeFilename(_ suggested: String?) -> String {
-    guard let suggested else { return "download" }
-    let normalizedSlashes = suggested.replacingOccurrences(of: "\\", with: "/")
-    let rawLast = normalizedSlashes.split(separator: "/").last.map(String.init) ?? ""
-    var filtered = ""
-    filtered.reserveCapacity(rawLast.count)
-    for scalar in rawLast.unicodeScalars {
-      if scalar == "/" || scalar == ":" || scalar == "\\" { continue }
-      let props = scalar.properties
-      if props.isBidiControl { continue }
-      switch props.generalCategory {
-      case .control, .lineSeparator, .paragraphSeparator:
-        continue
-      default:
-        filtered.unicodeScalars.append(scalar)
-      }
-    }
-    var trimmed = stripLeadingDotsAndWhitespace(filtered)
-    if trimmed.isEmpty { return "download" }
-    if trimmed.utf8.count > maxFilenameUTF8Bytes {
-      trimmed = truncateFilename(trimmed, maxBytes: maxFilenameUTF8Bytes)
-    }
-    return trimmed.isEmpty ? "download" : trimmed
-  }
-
-  private static func stripLeadingDotsAndWhitespace(_ raw: String) -> String {
-    var current = raw
-    while true {
-      let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
-      if trimmed.unicodeScalars.first == "." {
-        current = String(trimmed.unicodeScalars.dropFirst())
-      } else {
-        return trimmed
-      }
-    }
-  }
-
-  private static func truncateFilename(_ name: String, maxBytes: Int) -> String {
-    let nsName = name as NSString
-    let ext = nsName.pathExtension
-    let extBytes = ext.utf8.count
-    if !ext.isEmpty, extBytes <= maxPreservedExtensionUTF8Bytes {
-      let stem = nsName.deletingPathExtension
-      let stemBudget = maxBytes - extBytes - 1
-      let truncatedStem = truncateUTF8Bytes(stem, maxBytes: stemBudget)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      if !truncatedStem.isEmpty {
-        return "\(truncatedStem).\(ext)"
-      }
-    }
-    return truncateUTF8Bytes(name, maxBytes: maxBytes)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  private static func truncateUTF8Bytes(_ text: String, maxBytes: Int) -> String {
-    guard maxBytes > 0 else { return "" }
-    if text.utf8.count <= maxBytes { return text }
-    var result = ""
-    var usedBytes = 0
-    for character in text {
-      let charBytes = character.utf8.count
-      if usedBytes + charBytes > maxBytes { break }
-      result.append(character)
-      usedBytes += charBytes
-    }
-    return result
-  }
-
-  /// 既存ファイルと衝突しない保存先 URL を `name (1).ext` 形式で解決する。
-  static func uniqueDestinationURL(in directory: URL, filename: String) -> URL {
-    let safe = sanitizeFilename(filename)
-    let fileManager = FileManager.default
-    let first = directory.appendingPathComponent(safe)
-    if !fileManager.fileExists(atPath: first.path) {
-      return first
-    }
-    let nsName = safe as NSString
-    let ext = nsName.pathExtension
-    let stem = ext.isEmpty ? safe : nsName.deletingPathExtension
-    var index = 1
-    while index < 10_000 {
-      let candidateName = ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)"
-      let candidate = directory.appendingPathComponent(candidateName)
-      if !fileManager.fileExists(atPath: candidate.path) {
-        return candidate
-      }
-      index += 1
-    }
-    let unique =
-      ext.isEmpty ? "\(stem)-\(UUID().uuidString)" : "\(stem)-\(UUID().uuidString).\(ext)"
-    return directory.appendingPathComponent(unique)
-  }
-}
-
 /// セッション単位の `WKDownload` 管理とプロファイル削除連動の解放窓口。
 @Observable @MainActor
 final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
+  static let maxConcurrentDownloads = 8
+  static let burstWindowSeconds: TimeInterval = 5
+  static let maxDownloadsPerBurstWindow = 10
+  static let maxHistoryItems = 100
+
   /// テスト隔離用の保存先上書き。`TestIsolation.beginCase()` が毎テスト `caseDir/downloads` へ張り直す。
   nonisolated(unsafe) static var directoryOverride: URL?
 
@@ -154,6 +29,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
 
   @ObservationIgnored private var recordsByDownload: [ObjectIdentifier: ActiveRecord] = [:]
   @ObservationIgnored private var downloadsByItemId: [UUID: WKDownload] = [:]
+  @ObservationIgnored private var recentStartTimestamps: [Date] = []
   @ObservationIgnored private let now: () -> Date
 
   private final class ActiveRecord {
@@ -190,12 +66,26 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   }
 
   func attach(_ download: WKDownload, profileId: UUID, suggestedName: String? = nil) {
+    let timestamp = now()
+    recentStartTimestamps.removeAll { prior in
+      let elapsed = timestamp.timeIntervalSince(prior)
+      return elapsed >= Self.burstWindowSeconds || elapsed < 0
+    }
+    guard recordsByDownload.count < Self.maxConcurrentDownloads,
+      recentStartTimestamps.count < Self.maxDownloadsPerBurstWindow
+    else {
+      download.delegate = nil
+      download.cancel(nil)
+      return
+    }
+    recentStartTimestamps.append(timestamp)
+
     let itemId = UUID()
     let initialName = BrowserDownloadPath.sanitizeFilename(
-      suggestedName ?? download.originalRequest?.url?.lastPathComponent)
+      suggestedName ?? BrowserDownloadPath.fallbackFilename(for: download.originalRequest?.url))
     let item = BrowserDownloadItem(
       id: itemId, profileId: profileId, filename: initialName, destinationURL: nil,
-      receivedBytes: 0, expectedBytes: -1, state: .inProgress, startedAt: now())
+      receivedBytes: 0, expectedBytes: -1, state: .inProgress, startedAt: timestamp)
     let record = ActiveRecord(itemId: itemId, profileId: profileId)
     let progress = download.progress
     record.observations = [
@@ -217,8 +107,8 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     recordsByDownload[ObjectIdentifier(download)] = record
     downloadsByItemId[itemId] = download
     items.insert(item, at: 0)
+    trimHistoryIfNeeded()
     download.delegate = self
-    onDownloadStarted?(item)
   }
 
   func cancel(_ itemId: UUID) {
@@ -279,6 +169,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   /// 視覚確認・単体検証用に観測項目を直接投入する。
   func appendItemForTesting(_ item: BrowserDownloadItem) {
     items.insert(item, at: 0)
+    trimHistoryIfNeeded()
   }
 
   // MARK: - WKDownloadDelegate
@@ -297,29 +188,48 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     } catch {
+      fail(download, error: error)
       completionHandler(nil)
       return
     }
+    let reservedURLs = Set(
+      items.compactMap { item -> URL? in
+        guard item.state.isInProgress, item.id != record.itemId else { return nil }
+        return item.destinationURL
+      })
     let destination = BrowserDownloadPath.uniqueDestinationURL(
-      in: directory, filename: suggestedFilename)
+      in: directory, filename: suggestedFilename, excluding: reservedURLs)
     let expected = response.expectedContentLength
+    var startedItem: BrowserDownloadItem?
     updateItem(record.itemId) { item in
       item.filename = destination.lastPathComponent
       item.destinationURL = destination
       if expected > 0 {
         item.expectedBytes = expected
       }
+      startedItem = item
     }
     completionHandler(destination)
+    if let startedItem {
+      onDownloadStarted?(startedItem)
+    }
   }
 
   func downloadDidFinish(_ download: WKDownload) {
+    let progressCompleted = download.progress.completedUnitCount
     guard let record = detach(download) else { return }
     var finishedItem: BrowserDownloadItem?
     updateItem(record.itemId) { item in
-      if item.expectedBytes > 0 {
-        item.receivedBytes = max(item.receivedBytes, item.expectedBytes)
+      var finalReceived = max(item.receivedBytes, progressCompleted)
+      if let destination = item.destinationURL,
+        let fileSize = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
+      {
+        finalReceived = max(finalReceived, Int64(fileSize))
       }
+      if item.expectedBytes > 0 {
+        finalReceived = max(finalReceived, item.expectedBytes)
+      }
+      item.receivedBytes = finalReceived
       item.state = .completed
       finishedItem = item
     }
@@ -331,6 +241,12 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   func download(
     _ download: WKDownload, didFailWithError error: Error, resumeData: Data?
   ) {
+    fail(download, error: error)
+  }
+
+  // MARK: - 内部補助
+
+  private func fail(_ download: WKDownload, error: Error) {
     guard let record = detach(download) else { return }
     var failedItem: BrowserDownloadItem?
     updateItem(record.itemId) { item in
@@ -342,8 +258,6 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     }
   }
 
-  // MARK: - 内部補助
-
   private func detach(_ download: WKDownload) -> ActiveRecord? {
     download.delegate = nil
     guard let record = recordsByDownload.removeValue(forKey: ObjectIdentifier(download)) else {
@@ -352,6 +266,14 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     record.invalidateObservations()
     downloadsByItemId.removeValue(forKey: record.itemId)
     return record
+  }
+
+  private func trimHistoryIfNeeded() {
+    while items.count > Self.maxHistoryItems,
+      let oldestFinished = items.lastIndex(where: { !$0.state.isInProgress })
+    {
+      items.remove(at: oldestFinished)
+    }
   }
 
   private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {

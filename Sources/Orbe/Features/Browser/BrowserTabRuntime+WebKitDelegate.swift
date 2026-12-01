@@ -12,7 +12,13 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     let url = navigationAction.request.url
     let scheme = url?.scheme?.lowercased()
     if navigationAction.shouldPerformDownload {
-      if let scheme, Self.allowedDownloadSchemes.contains(scheme) {
+      let isAllowedSource =
+        navigationAction.sourceFrame.isMainFrame
+        || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
+      if isAllowedSource, let scheme, Self.allowedDownloadSchemes.contains(scheme) {
+        if isMainFrame {
+          markPendingNavigationConvertedToDownload()
+        }
         decisionHandler(.download)
       } else {
         decisionHandler(.cancel)
@@ -54,9 +60,13 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
     decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
   ) {
-    if !navigationResponse.canShowMIMEType {
+    let isAttachment = Self.isAttachmentContentDisposition(navigationResponse.response)
+    if !navigationResponse.canShowMIMEType || isAttachment {
       let scheme = navigationResponse.response.url?.scheme?.lowercased()
-      if let scheme, Self.allowedDownloadSchemes.contains(scheme) {
+      if navigationResponse.isForMainFrame,
+        let scheme, Self.allowedDownloadSchemes.contains(scheme)
+      {
+        markPendingNavigationConvertedToDownload()
         decisionHandler(.download)
       } else {
         decisionHandler(.cancel)
@@ -73,7 +83,11 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       download.cancel(nil)
       return
     }
-    onDownloadRequested?(download, navigationAction.request.url?.lastPathComponent)
+    if navigationAction.targetFrame?.isMainFrame == true {
+      markPendingNavigationConvertedToDownload()
+    }
+    let fallback = BrowserDownloadPath.fallbackFilename(for: navigationAction.request.url)
+    onDownloadRequested?(download, fallback)
   }
 
   func webView(
@@ -82,6 +96,9 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     guard !isInvalidated else {
       download.cancel(nil)
       return
+    }
+    if navigationResponse.isForMainFrame {
+      markPendingNavigationConvertedToDownload()
     }
     onDownloadRequested?(download, navigationResponse.response.suggestedFilename)
   }
@@ -247,23 +264,28 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     withError error: Error
   ) {
     guard !isInvalidated else { return }
-    if let navigation {
-      navigationMetadata.removeValue(for: navigation)
-    }
+    let meta = navigation.flatMap { navigationMetadata.removeValue(for: $0) }
     guard let pending = pendingNavigation, pending.matches(navigation) else {
       syncWebViewStatus()
       notifyStateChange()
       return
     }
     pendingNavigation = nil
-    let nsError = error as NSError
-    if committedPage == nil,
-      nsError.domain == "WebKitErrorDomain", nsError.code == 102
-    {
+    let convertedToDownload = pending.didConvertToDownload || meta?.didConvertToDownload == true
+    if committedPage == nil, convertedToDownload {
+      hasNavigated = false
       lastRequestedURL = nil
-    } else {
-      restoreLastRequestedURLToCommitted()
+      rawURL = ""
+      displayURL = nil
+      title = ""
+      isLoading = false
+      estimatedProgress = 0
+      onEmptyTabDownloadConverted?()
+      syncWebViewStatus()
+      notifyStateChange()
+      return
     }
+    restoreLastRequestedURLToCommitted()
     syncNavigationState()
   }
 
@@ -291,6 +313,18 @@ extension BrowserTabRuntime: WKNavigationDelegate {
   static let allowedDownloadSchemes: Set<String> = [
     "http", "https", "blob", "data",
   ]
+
+  static func isAttachmentContentDisposition(_ response: URLResponse) -> Bool {
+    guard let http = response as? HTTPURLResponse,
+      let raw = http.value(forHTTPHeaderField: "Content-Disposition")
+    else { return false }
+    let dispositionType =
+      raw.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+      .first?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+    return dispositionType == "attachment"
+  }
 
   static func isSecure(_ url: URL, in webView: WKWebView) -> Bool {
     url.scheme?.lowercased() == "https" && webView.hasOnlySecureContent
