@@ -38,6 +38,19 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     XCTAssertEqual(counts(temp, "same.txt", .workingTree), GitLineCounts(added: 0, deleted: 0))
   }
 
+  /// 観測は index を書き換えない。stat だけ変わったファイル（同じ内容で mtime が違う）の作業ツリーの差分を数えても、
+  /// キャッシュの更新で index を書き直さないので、利用者の git が index.lock で落ちない。
+  func testCountingTheWorkingTreeDoesNotRewriteTheIndex() throws {
+    let temp = try TempGitRepo()
+    let index = temp.root + "/.git/index"
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSinceNow: -100)], ofItemAtPath: temp.root + "/a.txt")
+    let before = try Data(contentsOf: URL(fileURLWithPath: index))
+
+    XCTAssertEqual(counts(temp, "a.txt", .workingTree), GitLineCounts(added: 0, deleted: 0))
+    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: index)), before)
+  }
+
   /// ステージ済みの差分は HEAD と index の差だけを数え、rename したファイルは元のパスの版と比べる。
   func testAStagedRenameCountsAgainstTheOriginalPath() throws {
     let temp = try TempGitRepo()

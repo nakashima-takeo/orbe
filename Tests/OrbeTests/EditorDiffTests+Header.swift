@@ -12,7 +12,8 @@ import XCTest
 /// 壊れると何が起きるか: Files の文書の上に見出しが出る・見出しが本文の先頭の行を覆う。消したファイルで「ファイルを開く」が
 /// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。打って未保存になっても丸が出ない。
 /// 外のツールがファイルを書き換えても、見出しに「ディスクが変わった」の丸が出ない。
-/// 影の上を押しても本文に届かない。保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。
+/// 影の上を押しても本文に届かない。保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。未追跡の
+/// ファイルに行数が出ない。ステージ済みの rename が全行の追加に数えられる。
 extension EditorDiffTests {
   // MARK: - 見出しの値
 
@@ -165,6 +166,29 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n")
     pumpMain(
       until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "書き換えた後のディスクの数")
+  }
+
+  /// 見出しの行数は、未追跡のファイルなら空と、ステージ済みの rename なら元のパスの版と、それぞれ比べた数。
+  func testTheHeaderLineCountsOfAnUntrackedFileAndAStagedRename() throws {
+    try repo.write("new.txt", "x\ny\n")
+    XCTAssertTrue(repo.git(["mv", "a.txt", "b.txt"]).isSuccess)
+    try repo.write("b.txt", "one\ntwo\nthree\nfour\nfive\n")
+    XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    func counts() -> GitLineCounts? {
+      pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm)
+    }
+
+    _ = try tab.group.editor.openDiff(id("new.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pumpMain(until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "未追跡は空と比べる")
+    let renamed = try tab.group.editor.openDiff(id("b.txt", .staged))
+    pumpMain(
+      until: {
+        pane.headerHost.rootView.subject?.key == renamed.id
+          && counts() == GitLineCounts(added: 1, deleted: 0)
+      }, "rename は元のパスの版と比べる")
   }
 
   /// 表示できない diff（UTF-8 として読めない）の見出しには、git が数を返しても行数を出さない。
