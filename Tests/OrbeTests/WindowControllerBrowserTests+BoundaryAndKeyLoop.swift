@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 実窓 `OrbeWindow` / `WindowController` における Z=2 キービュー循環封じ込め（`Tab` / `Shift+Tab`）、
-/// URL 編集中 `⌘R` 再読込抑止の実窓検証、および単一降下ゲート経由 `availableWithoutTabs` 6 コマンドの
+/// URL 編集中 `⌘R` 再読込抑止の実窓検証、および単一降下ゲート経由 `availableWithoutTabs` 5 コマンド＋`⌘⇧C` の
 /// 転送・抑止を E2E で守る。
 extension WindowControllerBrowserTests {
   func keyEvent(
@@ -249,8 +249,8 @@ extension WindowControllerBrowserTests {
   // MARK: - 実窓 URL 編集中 ⌘R 抑止・availableWithoutTabs 単一降下ゲート
 
   /// 実窓経路で URL 編集中（ツールバー／新タブ）の `⌘R` は同期で再読込を開始せず（対の通常時は
-  /// `isProvisionalNavigation == true`）、単一降下ゲート経由の `availableWithoutTabs` 6 コマンドは
-  /// ブラウザ通常焦点時のみ起動し、URL 編集中・ポップオーバー中は抑止される。
+  /// `isProvisionalNavigation == true`）、単一降下ゲート経由の `availableWithoutTabs` 5 コマンドは
+  /// ブラウザ通常焦点時・クローム入力欄編集中（URL 欄は編集終了を伴う）で起動し、フォームポップオーバー中のみ抑止される。
   @MainActor
   func testWindowCommandRSuppressionAndAvailableWithoutTabsGate() throws {
     let server = try LocalLoopbackHTTPServer(responses: [
@@ -334,21 +334,23 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("C", [.command, .shift])))
     XCTAssertEqual(wc.presentedOverlay, .none, "⌘⇧C はブラウザ側コピーとして処理しパレットを起動しない")
 
-    // URL 編集中（ツールバー）は 5 キーとも抑止され overlay == .none のまま。
-    wc.browserView.beginURLEditing()
-    flush(window)
-    pumpMain(
-      until: {
-        (window.firstResponder as? NSTextView)?.isDescendant(of: wc.browserView.barHost) == true
-      }, "URL 欄編集中")
+    // URL 編集中（ツールバー）でも文字編集非衝突の 5 キーは URL 編集を終了してパレットを起動する。
     for item in cases {
+      wc.browserView.beginURLEditing()
+      flush(window)
+      pumpMain(
+        until: {
+          (window.firstResponder as? NSTextView)?.isDescendant(of: wc.browserView.barHost) == true
+        }, "URL 欄編集中")
       XCTAssertTrue(
-        wc.window.performKeyEquivalent(with: item.event), "\(item.label): URL 編集中は抑止消費")
-      XCTAssertEqual(wc.presentedOverlay, .none, "\(item.label): URL 編集中はパレットを起動しない")
+        wc.window.performKeyEquivalent(with: item.event), "\(item.label): URL 編集中から転送")
+      XCTAssertFalse(wc.browserView.isEditingURL, "\(item.label): 転送時に URL 編集を終了する")
+      XCTAssertEqual(wc.presentedOverlay, item.overlay, "\(item.label): 対象オーバーレイが起動する")
+      wc.dismissPalette()
+      nextTurn()
     }
-    wc.browserView.cancelURLEditing()
 
-    // ポップオーバー表示中も 5 キーとも抑止され overlay == .none のまま。
+    // フォームポップオーバー表示中は 5 キーとも抑止され overlay == .none のまま。
     wc.browserView.openPopover(.profile)
     for item in cases {
       XCTAssertTrue(

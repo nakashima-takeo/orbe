@@ -56,6 +56,7 @@ enum BrowserInteractionContext: Equatable, Sendable {
   enum WindowCommandDisposition: Equatable, Sendable {
     case forward
     case closePopoverAndForward
+    case endURLEditingAndForward
     case passthroughToTextEditor
     case consume
   }
@@ -200,11 +201,14 @@ enum BrowserInteractionContext: Equatable, Sendable {
       return .closePopoverAndForward
     case .sidebarOverlay(let editingToolbarURL, _):
       if editingToolbarURL {
-        return isArrowTabSwitch ? .passthroughToTextEditor : .consume
+        return isArrowTabSwitch ? .passthroughToTextEditor : .endURLEditingAndForward
       }
       return .forward
-    case .chromeTextInput:
-      return isArrowTabSwitch ? .passthroughToTextEditor : .consume
+    case .chromeTextInput(let kind, _):
+      if isArrowTabSwitch {
+        return .passthroughToTextEditor
+      }
+      return kind == .toolbarURL ? .endURLEditingAndForward : .forward
     case .handoffCard, .page:
       return .forward
     }

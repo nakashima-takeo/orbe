@@ -94,6 +94,7 @@ struct BrowserMoreMenuPopover: View {
       HStack(spacing: 0) {
         BrowserZoomSegmentButton(
           isEnabled: isEnabled && zoomPercent > BrowserZoom.minPercent,
+          dimsWhenDisabled: isEnabled,
           tooltip: localization.string(.browserMoreZoomOutTooltip),
           action: actions.onZoomOut
         ) {
@@ -103,6 +104,7 @@ struct BrowserMoreMenuPopover: View {
         BrowserZoomSegmentButton(
           minWidth: 44,
           isEnabled: isEnabled,
+          dimsWhenDisabled: false,
           tooltip: localization.string(.browserMoreZoomResetTooltip),
           action: actions.onZoomReset
         ) {
@@ -112,6 +114,7 @@ struct BrowserMoreMenuPopover: View {
         }
         BrowserZoomSegmentButton(
           isEnabled: isEnabled && zoomPercent < BrowserZoom.maxPercent,
+          dimsWhenDisabled: isEnabled,
           tooltip: localization.string(.browserMoreZoomInTooltip),
           action: actions.onZoomIn
         ) {
@@ -128,11 +131,11 @@ struct BrowserMoreMenuPopover: View {
         RoundedRectangle(cornerRadius: Theme.Layout.browserIconButtonRadius)
           .strokeBorder(Color.theme.surfaceInk.opacity(0.06), lineWidth: Theme.Stroke.hairline)
       )
-      .opacity(isEnabled ? 1 : Theme.Opacity.browserButtonDisabled)
     }
     .padding(.horizontal, 9)
     .padding(.top, 4)
     .padding(.bottom, 7)
+    .opacity(isEnabled ? 1 : Theme.Opacity.browserButtonDisabled)
   }
 
   @ViewBuilder

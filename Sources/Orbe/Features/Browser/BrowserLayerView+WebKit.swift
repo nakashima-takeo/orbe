@@ -74,7 +74,9 @@ extension BrowserLayerView {
     syncConsoleState()
     syncActiveJSDialog()
     onHandoffContextChange?()
-    if mode.isOpen && focusIsInside && !isEditingURL {
+    if mode.isOpen && focusIsInside && !isEditingURL && !isPopoverOpen && !hasActiveJSDialog
+      && !isSidebarOverlay
+    {
       if (wasEmpty != isNowEmpty) || (wasShowingCard != isNowShowingCard) {
         focusBrowser()
       }

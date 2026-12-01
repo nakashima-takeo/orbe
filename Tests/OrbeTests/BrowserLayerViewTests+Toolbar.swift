@@ -7,7 +7,7 @@ import XCTest
 
 /// ブラウザツールバーの単一ツリー配置（`BrowserToolbarLayout`）と URL 入力欄アイデンティティを守る。
 /// 全面めくり・幅変更で URL 欄編集（文字列・IME・field editor 焦点）が破棄されないこと、
-/// 最小右シート幅・極狭閉じプレビュー幅で 5 ボタンが左クリップされず、幅不足の全面めくりで
+/// 最小右シート幅・極狭閉じプレビュー幅で主要 6 ボタンが左クリップされず、幅不足の全面めくりで
 /// 案内ピルだけが 0×0 に畳まれることを検証する。
 extension BrowserLayerViewTests {
   /// 右シート最小幅（240pt）でも主要 6 ボタンと URL 欄が収まり（Console は 0×0 へ退避）、
@@ -55,10 +55,45 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(wide["pill"]?.width ?? 0, 96, accuracy: 0.5, "600pt 全面 Peek では案内ピルを表示する")
     XCTAssertEqual(wide["console"]?.width ?? 0, button, accuracy: 0.5)
     XCTAssertEqual(narrow["pill"]?.size, .zero, "320pt 全面 Peek では案内ピルを先に 0×0 へ畳む")
+    XCTAssertEqual(
+      narrow["console"]?.width ?? 0, button, accuracy: 0.5,
+      "320pt 全面 Peek では案内ピルのみ退避し Console ボタンは残る")
     XCTAssertGreaterThanOrEqual(
       narrow["url"]?.minX ?? -1, leftSpan, "320pt 全面 Peek で左 4 ボタン側へはみ出さない")
     XCTAssertLessThanOrEqual(
       narrow["more"]?.maxX ?? 999, 320 - trailing + 0.5, "320pt 全面 Peek で右端ボタンを押し出さない")
+
+    // 4. 240pt 右シート非編集中（赤バッジあり／なし）: 0×0 退避 Console が URL 欄右端クリックを乗っ取らず、⋯ も反応する。
+    assertCollapsedConsoleDoesNotHijackURLOrMoreClicksAt240pt(in: sheetHosted)
+  }
+
+  private func assertCollapsedConsoleDoesNotHijackURLOrMoreClicksAt240pt(in hosted: Hosted) {
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.cancelURLEditing()
+    placeOffscreen(window)
+    for errorCount in [0, 5] {
+      browser.toolbar.consoleErrorCount = errorCount
+      browser.setConsoleOpen(false, focusingBrowser: false)
+      browser.closePopover()
+      flush(window)
+      let barY = stageSize.height - Theme.Layout.browserBar / 2
+      let sheetMinX = browser.sheetView.frame.minX
+      // URL 欄右端付近（退避した Console ボタンが中心寄せで左にはみ出していた位置）を実クリック。
+      let urlRightX = sheetMinX + 240 - Theme.Layout.browserBarTrailing - 26 * 2 - 4 * 2 - 8
+      clickWindowPoint(NSPoint(x: urlRightX, y: barY), in: window)
+      XCTAssertFalse(
+        browser.consoleModel.isOpen,
+        "240pt 非編集中(err=\(errorCount))で退避 Console が URL 欄クリックを奪わない")
+      XCTAssertTrue(
+        browser.isEditingURL,
+        "240pt 非編集中(err=\(errorCount))の URL 欄右端実クリックで URL 編集に入る")
+      browser.cancelURLEditing()
+      flush(window)
+      let moreX = sheetMinX + 240 - Theme.Layout.browserBarTrailing - 13
+      clickWindowPoint(NSPoint(x: moreX, y: barY), in: window)
+      XCTAssertEqual(browser.popoverState, .moreMenu, "240pt 非編集中で ⋯ ボタンが実クリックできる")
+      browser.closePopover()
+    }
   }
 
   /// 全面表示で URL 欄を本物の `BrowserInlineTextField`（field editor＋IME 未確定文字あり）で編集中に、
@@ -106,7 +141,7 @@ extension BrowserLayerViewTests {
 
   /// 極狭幅（`120pt` 閉じプレビュー等 `176pt` 未満）で `BrowserToolbarLayout` と実 `BrowserBarRoot` を
   /// 配置しても左端サイドバーボタンが `x >= bounds.minX` で左クリップされず、幅不足の全面めくりでは
-  /// Peek ピルが 0×0 に畳まれ URL 欄・5 ボタンが壊れない。
+  /// Peek ピルが 0×0 に畳まれ URL 欄・主要 6 ボタンが壊れない。
   func testToolbarLayoutAlignsLeadingAtUltraNarrowWidthAndCollapsesPeekPillToZero() throws {
     let leading = Theme.Layout.browserBarLeading
     let trailing = Theme.Layout.browserBarTrailing

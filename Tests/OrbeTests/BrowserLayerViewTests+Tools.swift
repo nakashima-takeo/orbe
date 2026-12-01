@@ -123,11 +123,19 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(window.firstResponder === webView, "閉鎖＋実行後に WebView へ焦点が戻る")
     XCTAssertEqual(browser.session.activeZoomPercent, 125)
 
-    // 4. ⋯ → 設定… はメニューを閉じて .showSettings を上位転送する。
+    // 4. ⋯ → 設定… およびキーボード .closePopoverAndForward は閉鎖＋WebView 焦点復帰してから転送する。
     browser.toggleMoreMenuPopover()
     browser.popoverModel.moreMenuActions.onOpenSettings()
     XCTAssertNil(browser.popoverState)
     XCTAssertEqual(windowCommands, [.showSettings])
+
+    browser.toggleMoreMenuPopover()
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key(",")))
+    XCTAssertNil(browser.popoverState)
+    XCTAssertEqual(windowCommands, [.showSettings, .showSettings])
+    XCTAssertTrue(
+      window.firstResponder === webView,
+      ".closePopoverAndForward で焦点非移動コマンド後も WebView へ焦点が戻る")
   }
 
   /// Find バー（`⌘F`・`Enter`/`Shift+Enter` 循環・タブ切替閉鎖）と Console ドロワー

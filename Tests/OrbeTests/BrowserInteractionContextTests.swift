@@ -150,6 +150,7 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       .consume)
 
     // 3. クローム入力 4 種: Find/Console 評価のみズーム許可、URL/新タブはズーム抑止。4 種とも ⌘R/P/⇧C/⇧O は抑止。
+    //    上位 WindowCommand は ⌘⇧←/→ のみ素通し、文字編集と衝突しない上位コマンドは転送（toolbarURL は編集終了付き）。
     for zoom in [BrowserKeyAction.zoomIn, .zoomOut, .resetZoom] {
       XCTAssertEqual(
         BrowserInteractionContext.chromeTextInput(.find).disposition(for: zoom), .execute)
@@ -177,6 +178,30 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       .consoleDrawer)
     XCTAssertEqual(
       BrowserInteractionContext.jsDialog.focusTarget(hasNavigatedWebView: true), .jsDialog)
+  }
+
+  /// クローム内テキスト入力欄 4 種と狭幅オーバーレイ URL 編集中では、`⌘⇧←` / `⌘⇧→` を素通し保護しつつ
+  /// 文字編集と衝突しない上位 `WindowCommand` を転送する（URL 編集中は編集終了を伴う）。
+  func testChromeTextInputWindowCommandDispositions() {
+    for input in [
+      BrowserChromeTextInputKind.toolbarURL, .newTab, .find, .consoleEval,
+    ] {
+      let ctx = BrowserInteractionContext.chromeTextInput(input)
+      XCTAssertEqual(
+        ctx.disposition(for: .nextTab, isArrowTabSwitch: true, isTextEditorInPopover: false),
+        .passthroughToTextEditor)
+      XCTAssertEqual(
+        ctx.disposition(for: .showSettings, isArrowTabSwitch: false, isTextEditorInPopover: false),
+        input == .toolbarURL ? .endURLEditingAndForward : .forward)
+    }
+    XCTAssertEqual(
+      BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
+        .disposition(for: .toggleEditorFace, isArrowTabSwitch: false, isTextEditorInPopover: false),
+      .endURLEditingAndForward)
+    XCTAssertEqual(
+      BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
+        .disposition(for: .prevTab, isArrowTabSwitch: true, isTextEditorInPopover: false),
+      .passthroughToTextEditor)
   }
 
   /// `BrowserViewportLayout` は 680pt 閾値で右 368pt / 下部適応を切り分け、Find 併用・狭幅・低高でも

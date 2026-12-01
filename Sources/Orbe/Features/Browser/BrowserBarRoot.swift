@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// 36px ブラウザツールバー（下端 hairline 1pt を含む）。
-/// 左から サイドバー開閉・戻る・進む・再読込/停止・URL 欄（クリックでインライン編集）・全面 Peek ピル・全面⇄右シート切替。
+/// 左から サイドバー開閉・戻る・進む・再読込/停止・URL 欄（クリックでインライン編集）・全面 Peek ピル・Console 開閉・全面⇄右シート切替・`⋯` メニュー。
 /// 背景（`barGround`）は `BrowserLayerView` が常に 100% 不透明で塗り、非フォーカス時は子要素だけを 0.68 へ落ち着かせる。
 struct BrowserBarRoot: View {
   @Bindable var model: BrowserToolbarModel

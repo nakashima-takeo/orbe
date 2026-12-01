@@ -228,8 +228,25 @@ extension BrowserLayerViewTests {
     browser.setMode(.full, animated: false)
     browser.focusBrowser()
     XCTAssertTrue(session.setExternalHandoffHost("www.netflix.com", enabled: true))
+    XCTAssertNotNil(session.openTab(url: nil, activate: true))
+
+    // フォームポップオーバー入力中に背後ページが案内カードへ遷移しても入力フォーカスと IME を奪わない。
+    browser.openPopover(.createSpace)
+    flush(window)
+    pumpMain(
+      until: {
+        (window.firstResponder as? NSTextView)?.isDescendant(of: browser.popoverHost) == true
+      }, timeout: 5, "フォームポップオーバー入力欄に焦点")
+    let formEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    markComposing(formEditor, "にほんご")
     browser.load(externalURL)
+    flush(window)
     XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertEqual(browser.popoverState, .createSpace)
+    XCTAssertTrue(window.firstResponder === formEditor, "背後遷移でフォーム入力焦点を奪わない")
+    XCTAssertTrue(formEditor.hasMarkedText(), "背後遷移で IME 変換を解除しない")
+    formEditor.unmarkText()
+    browser.closePopover()
 
     browser.openPopover(.moreMenu)
     XCTAssertEqual(browser.popoverState, .moreMenu)

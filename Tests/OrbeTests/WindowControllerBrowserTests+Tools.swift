@@ -30,20 +30,24 @@ extension WindowControllerBrowserTests {
     window.isKey = true
     let tab = try XCTUnwrap(wc.activeTab)
     _ = try tab.group.editor.open(docURL, as: .pinned)
+    let fakeServices = try XCTUnwrap(wc.browserSession.services as? BrowserToolsServicesFake)
+    let pageURL = URL(string: "https://docs.orbe.dev/isolation")!
 
-    // 1. 右シート開中でも端末焦点時は ⌘L/⌘J/⌘⇧O/⌘⌥I がブラウザへ介入しない。
+    // 1. 右シート開中でも端末焦点時は ⌘L/⌘J/⌘⇧O/⌘⌥I を素通し（false）しブラウザへ介入しない。
     wc.setBrowserMode(.sheet, animated: false)
+    _ = wc.browserSession.openTab(section: .today, url: pageURL, activate: true)
     window.makeFirstResponder(tab.surface)
     XCTAssertFalse(wc.browserView.focusIsInside)
     let browserOwned: [NSEvent] = [
       .key("l"), .key("j"), .key("O", [.command, .shift]), .key("i", [.command, .option]),
     ]
     for event in browserOwned {
-      _ = window.performKeyEquivalent(with: event)
+      XCTAssertFalse(window.performKeyEquivalent(with: event), "端末焦点時はブラウザ所有キーを素通しする")
     }
     XCTAssertFalse(wc.browserView.isEditingURL, "端末焦点中の ⌘L でブラウザ URL 編集を始めない")
     XCTAssertNil(wc.browserView.popoverState, "端末焦点中の ⌘J でダウンロードを開かない")
     XCTAssertFalse(wc.browserView.consoleModel.isOpen, "端末焦点中の ⌘⌥I で Console を開かない")
+    XCTAssertTrue(fakeServices.openedExternalURLs.isEmpty, "端末焦点中の ⌘⇧O で外部起動しない")
 
     // 2. エディター焦点時はブラウザ所有 4 キーを無動作消費し、ブラウザへ介入しない。
     wc.toggleEditorFace()
@@ -55,6 +59,7 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(wc.browserView.isEditingURL)
     XCTAssertNil(wc.browserView.popoverState)
     XCTAssertFalse(wc.browserView.consoleModel.isOpen)
+    XCTAssertTrue(fakeServices.openedExternalURLs.isEmpty)
 
     // 3. ボード焦点時も無動作消費しブラウザへ介入しない。
     wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
@@ -65,9 +70,13 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(wc.browserView.isEditingURL)
     XCTAssertNil(wc.browserView.popoverState)
     XCTAssertFalse(wc.browserView.consoleModel.isOpen)
+    XCTAssertTrue(fakeServices.openedExternalURLs.isEmpty)
 
-    // 4. ブラウザ焦点中は ⌘L / ⌘J / ⌘⌥I がブラウザツールとして実窓経路で動く。
+    // 4. ブラウザ焦点中は ⌘L / ⌘J / ⌘⌥I / ⌘⇧O がブラウザツールとして実窓経路で動く。
+    wc.switchWorkspace(to: 0)
     wc.browserView.focusBrowser()
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("O", [.command, .shift])))
+    XCTAssertEqual(fakeServices.openedExternalURLs, [pageURL], "ブラウザ焦点中の ⌘⇧O で外部起動する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("l")))
     XCTAssertTrue(wc.browserView.isEditingURL)
     XCTAssertTrue(window.performKeyEquivalent(with: .key("i", [.command, .option])))
@@ -111,7 +120,7 @@ extension WindowControllerBrowserTests {
 
     try assertFindAndConsoleKeyLoopAndIME(in: wc, window: window)
     try assertUtilityPopoverAndJSDialogKeyLoopAndIME(in: wc, window: window)
-    assertLayeredEscapeOrder(in: wc, window: window)
+    try assertLayeredEscapeOrder(in: wc, window: window)
   }
 
   @MainActor
@@ -124,13 +133,16 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.findBarHost)
     try assertKeyViewStaysInside(wc.browserView.findBarHost, in: window, label: "Find バー編集中")
 
+    let esc = keyEvent("\u{1B}", keyCode: 53, in: window)
     markComposing(findEditor)
-    _ = window.performKeyEquivalent(with: .key("b"))
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "Find 欄 IME 変換中は ⌘B を素通し")
+    XCTAssertFalse(window.performKeyEquivalent(with: esc), "Find 欄 IME 変換中は Esc を素通し")
     XCTAssertEqual(wc.browserMode, .full, "Find 欄の IME 変換中は ⌘B でブラウザを閉じない")
+    XCTAssertTrue(wc.browserView.findController.isOpen, "Find 欄の IME 変換中は Esc で閉じない")
     findEditor.unmarkText()
     wc.browserView.closeFindBar(focusingBrowser: true)
 
-    // 2. Console 評価欄編集中: 境界 consoleDrawerHost ＋ IME 変換中 ⌘B 素通し。
+    // 2. Console 評価欄編集中: 境界 consoleDrawerHost ＋ IME 変換中 ⌘B / Esc 素通し。
     XCTAssertTrue(window.performKeyEquivalent(with: .key("i", [.command, .option])))
     wc.browserView.consoleModel.evalFocusToken &+= 1
     let evalEditor = try waitEditor(
@@ -140,7 +152,9 @@ extension WindowControllerBrowserTests {
       wc.browserView.consoleDrawerHost, in: window, label: "Console 評価欄編集中")
 
     markComposing(evalEditor)
-    _ = window.performKeyEquivalent(with: .key("b"))
+    XCTAssertFalse(
+      window.performKeyEquivalent(with: .key("b")), "Console 評価欄 IME 変換中は ⌘B を素通し")
+    XCTAssertFalse(window.performKeyEquivalent(with: esc), "Console 評価欄 IME 変換中は Esc を素通し")
     XCTAssertEqual(wc.browserMode, .full, "Console 評価欄の IME 変換中は ⌘B でブラウザを閉じない")
     evalEditor.unmarkText()
     wc.browserView.setConsoleOpen(false, focusingBrowser: true)
@@ -170,8 +184,10 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.jsDialogHost)
     try assertKeyViewStaysInside(wc.browserView.jsDialogHost, in: window, label: "JS prompt 編集中")
 
+    let esc = keyEvent("\u{1B}", keyCode: 53, in: window)
     markComposing(promptEditor)
-    _ = window.performKeyEquivalent(with: .key("b"))
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "JS prompt IME 変換中は ⌘B を素通し")
+    XCTAssertFalse(window.performKeyEquivalent(with: esc), "JS prompt IME 変換中は Esc を素通し")
     XCTAssertEqual(wc.browserMode, .full, "JS prompt の IME 変換中は ⌘B でブラウザを閉じない")
     XCTAssertNil(promptResult, "IME 変換中はダイアログをキャンセルしない")
     promptEditor.unmarkText()
@@ -200,7 +216,7 @@ extension WindowControllerBrowserTests {
   }
 
   @MainActor
-  private func assertLayeredEscapeOrder(in wc: WindowController, window: OrbeWindowFake) {
+  private func assertLayeredEscapeOrder(in wc: WindowController, window: OrbeWindowFake) throws {
     let esc = keyEvent("\u{1B}", keyCode: 53, in: window)
     // Find 開中 → Esc で Find 閉鎖。
     wc.browserView.openFindBar()
@@ -209,15 +225,17 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.performKeyEquivalent(with: esc))
     XCTAssertFalse(wc.browserView.findController.isOpen, "通常ページ＋Find 開中の Esc で Find を閉じる")
 
-    // 狭幅オーバーレイ＋URL 編集中 → 1 回目で URL 取消、2 回目でオーバーレイ閉鎖。
+    // 狭幅オーバーレイ＋URL 編集中 → field editor 焦点中の主経路で 1 回目 URL 取消、2 回目オーバーレイ閉鎖。
     wc.setBrowserMode(.sheet, animated: false)
     wc.browserView.setSheetRatio(0.40)
     layout(wc)
     wc.browserView.setSidebarOpen(true)
     wc.browserView.beginURLEditing()
-    flush(window)
+    _ = try waitEditor(in: wc.browserView.barHost, window: window, "狭幅オーバーレイ URL 欄に焦点")
     XCTAssertTrue(wc.browserView.isSidebarOverlay)
     XCTAssertTrue(wc.browserView.isEditingURL)
+    XCTAssertFalse(
+      window.performKeyEquivalent(with: esc), "field editor 焦点中の Esc は素通しして cancelOperation へ渡す")
     deliverKeyDown(esc, to: window)
     XCTAssertFalse(wc.browserView.isEditingURL, "1 回目の Esc で URL 編集だけ取り消す")
     XCTAssertTrue(wc.browserView.isSidebarOpen, "1 回目の Esc ではオーバーレイを閉じない")

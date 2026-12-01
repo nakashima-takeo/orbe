@@ -57,8 +57,7 @@ struct BrowserToastView: View {
           .padding(.horizontal, 14)
           .padding(.vertical, 9)
         }
-        .padding(.trailing, Theme.Layout.browserToastMargin)
-        .padding(.bottom, Theme.Layout.browserToastMargin)
+        .padding(Theme.Layout.browserToastMargin)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

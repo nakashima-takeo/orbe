@@ -180,7 +180,7 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 右シート最小幅（240pt）と狭幅ウィンドウでの全面 Peek で 5 つの主要ボタンが 1px も切れないことを撮る。
+  /// 右シート最小幅（240pt）と狭幅ウィンドウでの全面 Peek で 6 つの主要ボタンが 1px も切れないことを撮る。
   private func captureNarrowSheetAndPeek(
     window: NSWindow, stage: NSView, browser: BrowserLayerView, idx: inout Int
   ) throws {

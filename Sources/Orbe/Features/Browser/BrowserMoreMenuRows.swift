@@ -4,6 +4,7 @@ import SwiftUI
 struct BrowserZoomSegmentButton<Content: View>: View {
   var minWidth: CGFloat = 26
   let isEnabled: Bool
+  var dimsWhenDisabled = true
   let tooltip: String
   let action: () -> Void
   @ViewBuilder let content: () -> Content
@@ -17,7 +18,7 @@ struct BrowserZoomSegmentButton<Content: View>: View {
         RoundedRectangle(cornerRadius: 5)
           .fill(isHovered && isEnabled ? Color.theme.surfaceInk.opacity(0.10) : .clear)
       )
-      .opacity(isEnabled ? 1 : Theme.Opacity.browserButtonDisabled)
+      .opacity(!isEnabled && dimsWhenDisabled ? Theme.Opacity.browserButtonDisabled : 1)
       .contentShape(Rectangle())
       .onHover { isHovered = $0 }
       .onTapGesture {

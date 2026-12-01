@@ -129,6 +129,12 @@ extension BrowserLayerView {
       return super.performKeyEquivalent(with: event)
     case .closePopoverAndForward:
       closePopover()
+      focusBrowser()
+      onWindowCommand?(command)
+      return true
+    case .endURLEditingAndForward:
+      endURLEditingKeepingFocus()
+      focusBrowser()
       onWindowCommand?(command)
       return true
     case .forward:

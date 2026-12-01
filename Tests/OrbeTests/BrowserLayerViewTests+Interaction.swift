@@ -188,11 +188,8 @@ extension BrowserLayerViewTests {
     var commands: [WindowCommand] = []
     browser.onWindowCommand = { commands.append($0) }
     browser.beginURLEditing()
-    for event in [
-      NSEvent.key("e"), .key("r"),
-      .key("}", [.command, .shift]), .key("{", [.command, .shift]),
-    ] { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
-    XCTAssertTrue(commands.isEmpty, "URL 編集中は ⌘E/⌘R/⌘⇧[/] を発火しない")
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("r")))
+    XCTAssertTrue(commands.isEmpty, "URL 編集中は ⌘R を抑止する")
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("s")))
     XCTAssertTrue(browser.isSidebarOpen, "URL 編集中も ⌘S でサイドバーを開閉できる")
     XCTAssertTrue(browser.isEditingURL, "⌘S でツールバー URL 編集を維持する")
@@ -208,6 +205,20 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(commands.isEmpty, "⌘⇧←/→ でタブ切替を発火しない")
     XCTAssertTrue(browser.isEditingURL, "抑止・素通しキーを受けても URL 編集状態を維持する")
 
+    // 文字編集と衝突しない上位 WindowCommand は URL 編集を終了して上位へ転送する。
+    for (event, expected) in [
+      (NSEvent.key("e"), WindowCommand.toggleEditorFace),
+      (.key("}", [.command, .shift]), .nextTab),
+      (.key("{", [.command, .shift]), .prevTab),
+    ] {
+      browser.beginURLEditing()
+      XCTAssertTrue(browser.performKeyEquivalent(with: event))
+      XCTAssertFalse(browser.isEditingURL, "上位コマンド転送時に URL 編集を終了する")
+      XCTAssertEqual(commands.last, expected)
+    }
+    commands.removeAll()
+
+    browser.beginURLEditing()
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("t")))
     XCTAssertFalse(browser.isEditingURL, "URL 編集中の ⌘T は編集を終了して新タブを作る")
     XCTAssertEqual(browser.session.store.tabs.count, 1)

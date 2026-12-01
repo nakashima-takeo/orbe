@@ -9,13 +9,6 @@ enum BrowserPopoverState: Equatable {
   case editSpace(UUID, confirmingDelete: Bool)
   case moreMenu
   case downloads
-
-  var isFormPopover: Bool {
-    switch self {
-    case .profile, .createSpace, .editSpace: true
-    case .moreMenu, .downloads: false
-    }
-  }
 }
 
 /// ビュー内ポップオーバーの観測モデルと一方向コールバック。

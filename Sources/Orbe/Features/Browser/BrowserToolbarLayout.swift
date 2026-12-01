@@ -24,6 +24,7 @@ extension View {
       alignment: .center
     )
     .clipped()
+    .contentShape(Rectangle())
     .layoutValue(key: BrowserToolbarRoleKey.self, value: .optionalButton)
   }
 
@@ -34,6 +35,7 @@ extension View {
       alignment: .leading
     )
     .clipped()
+    .contentShape(Rectangle())
     .layoutValue(key: BrowserToolbarRoleKey.self, value: .peekPill)
   }
 }
