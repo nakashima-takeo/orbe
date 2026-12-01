@@ -735,7 +735,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrChangesRequested
   case editorPrReviewRequired
   case editorPrNoReviews
-  case editorPrNoDecision
   case editorPrMoreReviewers
   case editorPrChecksFailed
   case editorPrChecksRunning

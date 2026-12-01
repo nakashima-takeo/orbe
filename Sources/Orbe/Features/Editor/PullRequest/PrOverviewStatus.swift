@@ -160,9 +160,7 @@ private struct PrReviewStatus: View {
     case .reviewRequired:
       PrStatusValue(text: l10n.string(.editorPrReviewRequired), color: Color.theme.textMuted)
     case nil:
-      PrStatusValue(
-        text: l10n.string(results.opinions.isEmpty ? .editorPrNoReviews : .editorPrNoDecision),
-        color: Color.theme.textMuted)
+      PrStatusValue(text: l10n.string(.editorPrNoReviews), color: Color.theme.textMuted)
     }
   }
 }

@@ -144,7 +144,6 @@ extension L10n {
     .editorPrChangesRequested: ("修正依頼", "Changes requested"),
     .editorPrReviewRequired: ("レビュー待ち", "Review required"),
     .editorPrNoReviews: ("レビューなし", "No reviews"),
-    .editorPrNoDecision: ("判定なし", "No decision"),
     .editorPrMoreReviewers: ("ほか %lld 人", "%lld more"),
     .editorPrChecksFailed: ("失敗 %lld", "%lld failing"),
     .editorPrChecksRunning: ("実行中 %lld", "%lld running"),

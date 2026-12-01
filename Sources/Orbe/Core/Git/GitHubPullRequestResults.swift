@@ -66,7 +66,7 @@ struct GitHubPullRequestResults: Equatable {
 
   /// 読んだ時点の PR の先頭のコミット。
   let headCommit: String
-  /// 全体の判定。レビューが要らないリポジトリ・まだ判定の無い PR では nil。
+  /// 全体の判定。GitHub が判定を返さないときは読んだ人ごとの最新のレビューから導き、承認も修正依頼も無ければ nil。
   let decision: GitHubItemSummary.ReviewDecision?
   let opinions: [Opinion]
   /// 読んだ人の後に、まだ読んでいない人の数。
@@ -119,12 +119,21 @@ enum GitHubResultsQuery {
       let checks = contexts?.nodes ?? []
       results = GitHubPullRequestResults(
         headCommit: node.headRefOid,
-        decision: node.reviewDecision.flatMap(GitHubItemSummary.ReviewDecision.init),
+        decision: node.reviewDecision.flatMap(GitHubItemSummary.ReviewDecision.init)
+          ?? Self.decision(of: opinions),
         opinions: opinions,
         unreadOpinions: max(
           0, node.latestOpinionatedReviews.totalCount - node.latestOpinionatedReviews.nodes.count),
         checkCounts: counts, checks: checks.map(\.check),
         unreadChecks: max(0, (contexts?.totalCount ?? 0) - checks.count))
+    }
+
+    /// GitHub が判定を返さないときの判定——修正依頼が 1 つでも在れば修正依頼、無くて承認が在れば承認済み、どちらも無ければ nil。
+    private static func decision(
+      of opinions: [GitHubPullRequestResults.Opinion]
+    ) -> GitHubItemSummary.ReviewDecision? {
+      if opinions.contains(where: { $0.verdict == .changesRequested }) { return .changesRequested }
+      return opinions.isEmpty ? nil : .approved
     }
   }
 }
