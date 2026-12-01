@@ -80,7 +80,7 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [.reading])
   }
 
-  /// 閉じた印は札の単位——一部の読みだけが失敗しているときに閉じると、別の読みが後から初めて失敗しても出直さない。3 つの読みが
+  /// 閉じた印は札の単位——一部の読みだけが失敗しているときに閉じると、別の読みが後から初めて失敗しても出直さない。4 つの読みが
   /// どれも失敗していない状態になれば印は外れ、次に読みが失敗すると、再読込を頼まなくても出る。
   func testTheReadingCardStaysClosedUntilEveryReadSucceeds() throws {
     let state = try reviewed()
