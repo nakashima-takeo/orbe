@@ -7,7 +7,9 @@ import XCTest
 ///
 /// 壊れると何が起きるか: チェックの無い PR・判定の無い PR で読み取り全体が失敗し、概要の「状態」の 2 行が「取得できません」に
 /// なる。コミットの状態（StatusContext）の失敗が数に入らず、失敗が在るのに赤い点が出ない。実行中のチェックが成功や失敗に
-/// 数えられる。消えたアカウントの人の札が出る。100 件を越えるチェックの数が、読んだ一覧の数で止まる。
+/// 数えられる。消えたアカウントの人の札が出る。100 件を越えるチェックの数が、読んだ一覧の数で止まる。GitHub が判定を返さない
+/// リポジトリで、修正依頼の札が並んでいても値が判定を示さない。GitHub の判定（承認の数が足りないレビュー待ちなど）が札から
+/// 導いた判定で上書きされる。スキップしたチェックに「0 秒」が出る。
 final class GitHubCLIResultsTests: OrbeTestCase {
   private var dir: URL!
   private let id = GitHubItemID(repo: "o/2048", number: 7)!
@@ -108,6 +110,46 @@ final class GitHubCLIResultsTests: OrbeTestCase {
           duration: nil),
       ])
     XCTAssertEqual(results.unreadChecks, 102)
+  }
+
+  /// GitHub が判定を返さないときは、人ごとの最新のレビューから導く——修正依頼が 1 つでも在れば修正依頼、無くて承認が在れば
+  /// 承認済み。GitHub が判定を返すときは、札と食い違ってもそれを使う。
+  func testTheDecisionFollowsTheReviewsOnlyWhenGitHubGivesNone() throws {
+    let reviews = { (states: [String]) in
+      let nodes = states.enumerated().map { #"{"state":"\#($1)","author":{"login":"u\#($0)"}}"# }
+      return #"{"totalCount":\#(states.count),"nodes":[\#(nodes.joined(separator: ","))]}"#
+    }
+    let decision = { (decision: String, states: [String]) in
+      try self.read(
+        #"{"headRefOid":"h1","reviewDecision":\#(decision),"#
+          + #""latestOpinionatedReviews":\#(reviews(states)),"statusCheckRollup":null}"#
+      ).decision
+    }
+
+    XCTAssertEqual(try decision("null", ["APPROVED", "CHANGES_REQUESTED"]), .changesRequested)
+    XCTAssertEqual(try decision("null", ["APPROVED"]), .approved)
+    XCTAssertEqual(try decision(#""REVIEW_REQUIRED""#, ["APPROVED"]), .reviewRequired)
+  }
+
+  /// 所要時間は、結論がスキップのチェックには持たせず、中立で終わったチェックには持たせる（どちらもスキップの側に数える）。
+  func testASkippedCheckHasNoDurationButANeutralOneDoes() throws {
+    let nodes = [
+      checkRun(
+        "docs", conclusion: "SKIPPED", started: "2026-11-30T10:00:00Z",
+        completed: "2026-11-30T10:00:00Z"),
+      checkRun(
+        "labels", conclusion: "NEUTRAL", started: "2026-11-30T10:00:00Z",
+        completed: "2026-11-30T10:00:34Z"),
+    ]
+    let results = try read(
+      #"{"headRefOid":"h1","reviewDecision":null,"#
+        + #""latestOpinionatedReviews":{"totalCount":0,"nodes":[]},"#
+        + #""statusCheckRollup":{"contexts":{"totalCount":2,"#
+        + #""checkRunCountsByState":[{"state":"SKIPPED","count":1},{"state":"NEUTRAL","count":1}],"#
+        + #""statusContextCountsByState":[],"nodes":[\#(nodes.joined(separator: ","))]}}}"#)
+
+    XCTAssertEqual(results.checks.map(\.state), [.skipped, .skipped], "前提: どちらもスキップの側")
+    XCTAssertEqual(results.checks.map(\.duration), [nil, 34])
   }
 
   /// チェックが 1 つも無い PR（`statusCheckRollup` が null）・判定もレビューも無い PR は、読めて、数も一覧も空になる。
