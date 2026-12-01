@@ -366,7 +366,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(cancelledByCommandB, "⌘B で待機ダイアログを即キャンセル")
   }
 
-  private func loadAndWait(_ browser: BrowserLayerView, url: URL) {
+  func loadAndWait(_ browser: BrowserLayerView, url: URL) {
     var finished = false
     browser.onNavigationFinish = { finished = true }
     browser.load(url)

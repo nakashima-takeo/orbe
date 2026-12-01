@@ -6,21 +6,21 @@ import XCTest
 @testable import Orbe
 
 /// タブ単位の Console / Network 自動収集・文書世代（`docId`）と非スクリプト遷移の境界クリア・
-/// 赤エラーバッジ集計規則・500 件上限・Bidi 無害化・CSP 非依存 JS 評価および `invalidate()` 解放を守る。
+/// 偽装 `documentStart` のオリジン照合・同一 URL 再遷移収束・ペイロード上限/ホワイトリスト・
+/// 赤エラーバッジ集計規則・500 件上限・Bidi 無害化・CSP 非依存 JS 評価・BFCache 継続収集を守る。
 ///
-/// 壊れると何が起きるか。別ページや非スクリプト文書（`text/plain`・画像・PDF）へ遷移しても
-/// 旧ページのエラーや赤バッジが消えない、旧ページの遅延通知が新ページへ混入する、
-/// `AbortError` / `xhr.abort` や 4xx で赤バッジが誤点灯する、`unsafe-eval` 禁止 CSP 下で
-/// JS 評価が失敗する、宣言文の `undefined` がエラー扱いになる、あるいは `WKUserContentController` が循環リークする。
+/// 壊れると何が起きるか。別ページや非スクリプト文書へ遷移しても旧ページのエラーや赤バッジが消えない、
+/// クロスオリジン iframe や偽装 `documentStart` でログ改ざん・消去ができる、BFCache 戻りで収集が止まる、
+/// `opaque` / `Request.signal` 中断で赤バッジが誤点灯する、あるいは `WKUserContentController` がリークする。
 @MainActor
 final class BrowserConsoleLogTests: OrbeTestCase {
-  /// 文書境界状態機械: 通常遷移（`didCommit` → `documentStart`）後に非スクリプト文書へ移るとクリアされ
-  /// 引退済み `docId` の遅延通知を再採用しない。`documentStart` 先着→`didCommit` 後着では初期エラーを消さない。
+  /// 文書境界状態機械: 通常遷移後に非スクリプト文書へ移るとクリアされ、引退済み `docId` の遅延通知と
+  /// 再送 `documentStart`（復活・現文書消去の両面）を拒否する。`documentStart` 先着→`didCommit` 後着は初期エラーを保持。
   func testDocumentCommitPhaseClearsNonScriptNavigationAndBlocksRetiredDocId() {
     let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
     let page1URL = URL(string: "http://127.0.0.1:8000/page1")!
     let plainURL = URL(string: "http://127.0.0.1:8000/plain.txt")!
-
+    let page2URL = URL(string: "http://127.0.0.1:8000/page2")!
     let localOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
 
     // 1. 通常 HTML: didCommit 先着 → documentStart 後着 → エラー記録。
@@ -34,10 +34,10 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     XCTAssertEqual(log.entries.count, 1)
     XCTAssertEqual(log.errorCount, 1)
 
-    // 2. 非スクリプト文書へ遷移: handleDidCommit で必ずクリアされ、旧 doc-1 の遅延通知も再採用しない。
+    // 2. 非スクリプト文書へ遷移: 引退済み doc-1 の遅延通知・再送 documentStart による復活をどちらも拒否する。
     log.handleDidCommit(url: plainURL)
-    XCTAssertTrue(log.entries.isEmpty, "非スクリプト文書への didCommit で旧ログを消す")
-    XCTAssertEqual(log.errorCount, 0, "非スクリプト文書への didCommit で赤バッジを 0 へ戻す")
+    XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertEqual(log.errorCount, 0)
     log.handleScriptPayload(
       ["kind": "console", "docId": "doc-1", "level": "error", "message": "late-err"],
       senderOrigin: localOrigin)
@@ -45,31 +45,120 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     log.handleScriptPayload(
       ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
       senderOrigin: localOrigin)
-    XCTAssertTrue(log.entries.isEmpty, "引退済み docId の documentStart も無視する")
-
-    // 3. documentStart 先着 → 初期エラー記録 → didCommit 後着: 新文書の初期エラーを消さない。
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-2", "url": "http://127.0.0.1:8000/page2"],
+      ["kind": "console", "docId": "doc-1", "level": "error", "message": "resurrected-err"],
+      senderOrigin: localOrigin)
+    XCTAssertTrue(log.entries.isEmpty, "引退済み docId の documentStart で再採用・復活しない")
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 3. documentStart 先着→初期エラー→didCommit 後着で保持され、その後の引退済み doc-1 再送でも消されない。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-2", "url": page2URL.absoluteString],
       senderOrigin: localOrigin)
     log.handleScriptPayload(
       ["kind": "console", "docId": "doc-2", "level": "error", "message": "boot-err"],
       senderOrigin: localOrigin)
-    log.handleDidCommit(url: URL(string: "http://127.0.0.1:8000/page2")!)
-    XCTAssertEqual(log.entries.map(\.message), ["boot-err"], "新文書の初期エラーは didCommit で消さない")
+    log.handleDidCommit(url: page2URL)
+    XCTAssertEqual(log.entries.map(\.message), ["boot-err"])
     XCTAssertEqual(log.errorCount, 1)
+
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      senderOrigin: localOrigin)
+    XCTAssertEqual(log.entries.map(\.message), ["boot-err"], "引退済み docId の再送で現文書ログを消さない")
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-2", "level": "log", "message": "after-spoof"],
+      senderOrigin: localOrigin)
+    XCTAssertEqual(log.entries.map(\.message), ["boot-err", "after-spoof"])
   }
 
-  /// 500 件上限の古い順破棄、フィルタ分類、`clear()`、および Bidi/制御文字サニタイズ（改行・タブ維持）を守る。
-  func testBufferLimitsFilteringClearAndSanitization() {
+  /// 偽装 `documentStart` の別オリジン非スクリプト文書クリア保護（`senderOrigin` 照合）と、
+  /// 非スクリプト文書完了（`handleNavigationSettled`）後の同一 URL 再遷移 `documentStart` 先着を守る。
+  func testDocumentStartOriginGuardAndSettledSameURLReload() {
     let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
-    for i in 0..<(BrowserConsoleLog.maxEntries + 5) {
+    let evilOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "evil.example", port: 8000)
+    let victimURL = URL(string: "http://victim.example:8000/plain.txt")!
+
+    // 1. 偽装 documentStart（ペイロード url 詐称）でも senderOrigin 不一致なら didCommit で必ずクリア・引退。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "spoof-1", "url": victimURL.absoluteString],
+      senderOrigin: evilOrigin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-err"],
+      senderOrigin: evilOrigin)
+    XCTAssertEqual(log.errorCount, 1)
+    log.handleDidCommit(url: victimURL)
+    XCTAssertTrue(log.entries.isEmpty, "別オリジンの非スクリプト遷移で前ページ偽ログを持ち越さない")
+    XCTAssertEqual(log.errorCount, 0)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-late"],
+      senderOrigin: evilOrigin)
+    XCTAssertTrue(log.entries.isEmpty, "クリアされた偽装 docId は引退済みになる")
+
+    // senderOrigin 解決不能（nil）でも安全側クリアする。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "nil-origin", "url": victimURL.absoluteString],
+      senderOrigin: nil)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "nil-origin", "level": "error", "message": "opaque-err"],
+      senderOrigin: nil)
+    log.handleDidCommit(url: victimURL)
+    XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 2. 非スクリプト文書完了（handleNavigationSettled）後に同一 URL へ再遷移し documentStart が先着しても保持。
+    let sameURL = URL(string: "http://127.0.0.1:8000/dynamic")!
+    let localOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
+    log.handleDidCommit(url: sameURL)
+    log.handleNavigationSettled()
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-same-reload", "url": sameURL.absoluteString],
+      senderOrigin: localOrigin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-same-reload", "level": "error", "message": "reload-boot"],
+      senderOrigin: localOrigin)
+    log.handleDidCommit(url: sameURL)
+    XCTAssertEqual(log.entries.map(\.message), ["reload-boot"], "同一 URL 再遷移の先着エラーを消さない")
+    XCTAssertEqual(log.errorCount, 1)
+
+    // 対照: 通常順（didCommit → documentStart）で収束した後の次非スクリプト didCommit は正しくクリアする。
+    log.handleDidCommit(url: sameURL)
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "doc-normal", "url": sameURL.absoluteString],
+      senderOrigin: localOrigin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "doc-normal", "level": "error", "message": "normal-err"],
+      senderOrigin: localOrigin)
+    log.handleDidCommit(url: sameURL)
+    XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertEqual(log.errorCount, 0)
+  }
+
+  /// Console/Network 各 500 件上限の古い順破棄、`errorCount > 0` 事前条件付きの `clear()`、
+  /// フィルタ分類、および Bidi/制御文字サニタイズ（改行・タブ維持）を守る。
+  func testBufferLimitsFilteringClearAndSanitization() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let log = BrowserConsoleLog(now: { now })
+    for i in 0..<(BrowserConsoleLog.maxEntries + 4) {
       log.appendConsoleEntry(level: .log, message: "msg-\(i)")
     }
+    log.appendConsoleEntry(level: .error, message: "msg-err")
     XCTAssertEqual(log.entries.count, BrowserConsoleLog.maxEntries)
-    XCTAssertEqual(log.entries.first?.message, "msg-5", "上限超過時は最古から破棄する")
+    XCTAssertEqual(log.entries.first?.message, "msg-5", "Console 上限超過時は最古から破棄する")
+    XCTAssertEqual(log.errorCount, 1, "事前条件: clear() 前に errorCount > 0")
+
+    for i in 0..<(BrowserConsoleLog.maxEntries + 5) {
+      log.appendNetworkEntry(
+        BrowserNetworkEntry(
+          id: UUID(), transport: "fetch", method: "GET", url: "/req-\(i)",
+          status: 200, statusText: "OK", durationMs: 1, aborted: false, timestamp: now))
+    }
+    XCTAssertEqual(log.networkEntries.count, BrowserConsoleLog.maxEntries)
+    XCTAssertEqual(log.networkEntries.first?.url, "/req-5", "Network 上限超過時は最古から破棄する")
 
     log.clear()
     XCTAssertTrue(log.entries.isEmpty)
+    XCTAssertTrue(log.networkEntries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
 
     log.appendConsoleEntry(level: .info, message: "i")
@@ -86,170 +175,128 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     XCTAssertEqual(BrowserConsoleLog.sanitize("abcdef", limit: 3), "abc")
   }
 
-  /// 本物の `WKWebView` で Console/Network を収集し赤バッジ対象規則（`AbortError`/4xx 非加算・5xx/例外加算）を守り、
-  /// `text/plain` 遷移で自動クリアし、`invalidate()` 後にランタイムと WebView がリークせず解放される。
-  func testRealWebViewCollectsConsoleAndNetworkClearsOnPlainTextAndReleasesOnInvalidate() throws {
-    let closedPort = try LocalLoopbackHTTPServer.reserveClosedPort()
-    let html = makeCollectionTestHTML(closedPort: closedPort)
-    let server = try LocalLoopbackHTTPServer(responses: [
-      "/collect": .html(html),
-      "/ok": .response(status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
-      "/notfound": .response(status: "404 Not Found", contentType: "text/plain", body: Data()),
-      "/err500": .response(
-        status: "500 Internal Server Error", contentType: "text/plain", body: Data()),
-      "/slow": .hang,
-      "/plain": .response(
-        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("plain body".utf8)),
-    ])
-    defer { server.stop() }
+  /// 不信ペイロードに対する `docId` 128B 上限、`transport` 許可リスト（`fetch`/`xhr` のみ）、
+  /// および `method` の Bidi・制御文字除去・32 文字上限・空時 `"GET"` フォールバックを守る。
+  func testPayloadGuardsDocIdByteLimitTransportAllowlistAndMethodSanitization() {
+    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+    let origin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
 
-    weak var weakRuntime: BrowserTabRuntime?
-    weak var weakWebView: WKWebView?
-    autoreleasepool {
-      let runtime = makeRuntime()
-      weakRuntime = runtime
-      weakWebView = runtime.webView
-      XCTAssertTrue(runtime.webView.isInspectable, "Safari Web Inspector が有効")
+    // 1. docId は UTF-8 128B まで受理し、空・129B ASCII・129B マルチバイトは破棄して既存ログを保護。
+    let validDocId = String(repeating: "a", count: BrowserConsoleLog.maxDocIdUTF8Bytes)
+    log.handleScriptPayload(["kind": "documentStart", "docId": validDocId], senderOrigin: origin)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": validDocId, "level": "log", "message": "ok-128"],
+      senderOrigin: origin)
+    XCTAssertEqual(log.entries.map(\.message), ["ok-128"])
 
-      loadAndWait(runtime, url: server.url(for: "/collect"))
-      pumpMain(
-        until: {
-          runtime.consoleLog.networkEntries.count >= 8 && runtime.consoleLog.errorCount >= 6
-        },
-        timeout: 8, "全 Console / Network イベントが揃う")
-
-      assertCollectedConsoleAndNetwork(runtime.consoleLog)
-
-      // text/plain（非スクリプト文書）へ遷移するとログ・Network・赤バッジがすべて消去される。
-      loadAndWait(runtime, url: server.url(for: "/plain"))
-      XCTAssertTrue(runtime.consoleLog.entries.isEmpty, "text/plain 遷移で Console ログがクリアされる")
-      XCTAssertTrue(runtime.consoleLog.networkEntries.isEmpty, "text/plain 遷移で Network ログがクリアされる")
-      XCTAssertEqual(runtime.consoleLog.errorCount, 0, "text/plain 遷移で赤バッジが 0 に戻る")
-
-      runtime.invalidate()
+    let tooLongASCII = String(repeating: "b", count: BrowserConsoleLog.maxDocIdUTF8Bytes + 1)
+    let tooLongUTF8 = String(repeating: "あ", count: 43)  // 43 * 3 = 129 bytes
+    for badDocId in ["", tooLongASCII, tooLongUTF8] {
+      log.handleScriptPayload(["kind": "documentStart", "docId": badDocId], senderOrigin: origin)
+      log.handleScriptPayload(
+        ["kind": "console", "docId": badDocId, "level": "error", "message": "bad"],
+        senderOrigin: origin)
     }
-    pumpMain(
-      until: { weakRuntime == nil && weakWebView == nil }, timeout: 5,
-      "WeakScriptMessageHandler と invalidate により循環リークなく解放される")
-    XCTAssertNil(weakRuntime)
-    XCTAssertNil(weakWebView)
+    XCTAssertEqual(log.entries.map(\.message), ["ok-128"], "上限超過・空 docId は無視し既存ログを消さない")
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 2. transport 許可リスト: fetch / xhr のみ受理し、未知 transport は 500 でも破棄する。
+    for badTransport in ["beacon", "websocket", ""] {
+      log.handleScriptPayload(
+        [
+          "kind": "network", "docId": validDocId, "transport": badTransport,
+          "method": "POST", "url": "/bad", "status": 500, "statusText": "Err", "durationMs": 1,
+        ], senderOrigin: origin)
+    }
+    XCTAssertTrue(log.networkEntries.isEmpty, "許可リスト外の transport は破棄する")
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 3. method サニタイズ（大文字化・Bidi/制御/改行/タブ除去・32 文字上限・空時 GET）。
+    struct MethodCase {
+      let transport, method, expectedTransport, expectedMethod: String
+    }
+    let cases: [MethodCase] = [
+      .init(
+        transport: "FETCH", method: " \tpo\u{202E}st\n\u{0000} ",
+        expectedTransport: "fetch", expectedMethod: "POST"),
+      .init(
+        transport: "XHR", method: String(repeating: "x", count: 40),
+        expectedTransport: "xhr", expectedMethod: String(repeating: "X", count: 32)),
+      .init(
+        transport: "fetch", method: "\n\t\u{202E}  ",
+        expectedTransport: "fetch", expectedMethod: "GET"),
+    ]
+    for item in cases {
+      log.handleScriptPayload(
+        [
+          "kind": "network", "docId": validDocId, "transport": item.transport,
+          "method": item.method, "url": "/ok", "status": 200, "statusText": "OK", "durationMs": 2,
+        ], senderOrigin: origin)
+    }
+    XCTAssertEqual(log.networkEntries.map(\.transport), cases.map(\.expectedTransport))
+    XCTAssertEqual(log.networkEntries.map(\.method), cases.map(\.expectedMethod))
   }
 
-  /// `unsafe-eval` 禁止 CSP 下でもインライン整形評価（DOM・循環・Map/Set・undefined）が動作し、
-  /// 複数文・宣言文（`undefined` 返却含む）のフォールバックが正常結果になり、遷移跨ぎの旧結果を破棄する。
-  func testRealWebViewEvaluatesUnderStrictCSPWithStatementFallbackAndTransitionGuard() throws {
-    let server = try LocalLoopbackHTTPServer(responses: [
-      "/csp": .response(
-        status: "200 OK",
-        contentType: "text/html; charset=utf-8",
-        headers: [("Content-Security-Policy", "default-src 'self'; script-src 'self'")],
-        body: Data(
-          "<!doctype html><html><body><div id='hero' class='box main'>hi</div></body></html>".utf8)
-      ),
-      "/next": .html("<!doctype html><html><body>next</body></html>"),
-    ])
-    defer { server.stop() }
+  // MARK: - 共有補助
 
-    let runtime = makeRuntime()
-    defer { runtime.invalidate() }
-    loadAndWait(runtime, url: server.url(for: "/csp"))
-
-    // 1. 式評価: DOM 要素・循環オブジェクト・Map/Set・undefined・実行時例外（赤バッジ非加算）。
-    XCTAssertEqual(
-      evalAndLast(runtime, "document.getElementById('hero')").message, "<div#hero.box.main>")
-    let circular = evalAndLast(runtime, "(() => { const o = { a: 1 }; o.self = o; return o; })()")
-    XCTAssertEqual(circular.level, .evalResult)
-    XCTAssertTrue(circular.message.contains("[Circular]"), "循環参照を安全に整形する: \(circular.message)")
-    XCTAssertEqual(evalAndLast(runtime, "new Set([1, 2])").message, "Set(2) { 1, 2 }")
-    XCTAssertEqual(evalAndLast(runtime, "undefined").message, "undefined")
-
-    let runtimeErr = evalAndLast(runtime, "(() => { throw new Error('boom'); })()")
-    XCTAssertEqual(runtimeErr.level, .evalError)
-    XCTAssertTrue(runtimeErr.message.contains("boom"), "評価例外でもエラー本文を失わない: \(runtimeErr.message)")
-    XCTAssertEqual(runtime.consoleLog.errorCount, 0, "JS 評価例外は赤バッジへ加算しない")
-
-    // 2. 複数文・宣言文（パース段階 SyntaxError からの 1 回フォールバック）。
-    let multiStmt = evalAndLast(runtime, "const a = 2; a + 3;")
-    XCTAssertEqual(multiStmt.level, .evalResult)
-    XCTAssertEqual(multiStmt.message, "5")
-
-    let declOnly = evalAndLast(runtime, "const declaredOnly = 42;")
-    XCTAssertEqual(
-      declOnly.level, .evalResult,
-      "undefined を返す宣言文のフォールバックは .evalError にせず .evalResult にする")
-    XCTAssertEqual(declOnly.message, "undefined")
-
-    // 3. 評価完了前に別文書へ遷移した場合、旧文書の評価結果を新文書ログへ混入させない。
-    runtime.consoleLog.clear()
-    var staleDone = false
-    runtime.consoleLog.evaluateJavaScript("1 + 1", in: runtime.webView) { staleDone = true }
-    loadAndWait(runtime, url: server.url(for: "/next"))
-    pumpMain(until: { staleDone }, timeout: 5, "旧評価コールバックが終わる")
-    XCTAssertTrue(
-      runtime.consoleLog.entries.allSatisfy { $0.level != .evalResult },
-      "遷移を跨いだ旧文書の評価結果を新文書ログへ追記しない")
-  }
-
-  // MARK: - 補助
-
-  private func makeRuntime() -> BrowserTabRuntime {
+  func makeRuntime() -> BrowserTabRuntime {
     let store = BrowserDataStoreRegistry().store(for: UUID())
     return BrowserTabRuntime(tabId: UUID(), profileId: UUID(), dataStore: store)
   }
 
-  private func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
+  @discardableResult
+  func hostWebView(_ webView: WKWebView) -> OrbeWindowFake {
+    let size = NSSize(width: 480, height: 320)
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(origin: .zero, size: size),
+        styleMask: [.titled], backing: .buffered, defer: false))
+    let container = NSView(frame: NSRect(origin: .zero, size: size))
+    webView.frame = container.bounds
+    container.addSubview(webView)
+    window.contentView = container
+    container.layoutSubtreeIfNeeded()
+    addTeardownBlock { MainActor.assumeIsolated { window.contentView = nil } }
+    return window
+  }
+
+  func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
     var finished = false
     runtime.onNavigationFinish = { finished = true }
     runtime.load(url)
     pumpMain(until: { finished }, timeout: 5, "\(url.path) の読込完了")
   }
 
-  private func evalAndLast(_ runtime: BrowserTabRuntime, _ code: String) -> BrowserConsoleEntry {
+  func evalAndLast(_ runtime: BrowserTabRuntime, _ code: String) -> BrowserConsoleEntry {
     var done = false
     runtime.consoleLog.evaluateJavaScript(code, in: runtime.webView) { done = true }
     pumpMain(until: { done }, timeout: 5, "評価完了: \(code)")
     return runtime.consoleLog.entries.last!
   }
 
-  private func assertCollectedConsoleAndNetwork(_ log: BrowserConsoleLog) {
-    XCTAssertTrue(log.entries.contains { $0.level == .log && $0.message == "hello log" })
-    XCTAssertTrue(log.entries.contains { $0.level == .warn && $0.message == "hello warn" })
-    XCTAssertTrue(log.entries.contains { $0.level == .error && $0.message == "hello err" })
-    XCTAssertTrue(
-      log.entries.contains { $0.level == .error && $0.message.contains("uncaught-boom") })
-    XCTAssertTrue(
-      log.entries.contains { $0.level == .error && $0.message.contains("promise-boom") })
-
-    let abortedEntries = log.networkEntries.filter(\.aborted)
-    XCTAssertEqual(abortedEntries.count, 2, "fetch AbortError と XHR abort の 2 件が aborted で記録される")
-    XCTAssertTrue(log.networkEntries.contains { $0.status == 200 && $0.transport == "fetch" })
-    XCTAssertTrue(log.networkEntries.contains { $0.status == 404 && $0.isClientError })
-    XCTAssertTrue(log.networkEntries.contains { $0.status == 500 && $0.transport == "fetch" })
-    XCTAssertTrue(log.networkEntries.contains { $0.status == 500 && $0.transport == "xhr" })
-    XCTAssertTrue(log.networkEntries.contains { $0.status == 0 && !$0.aborted })
-    // 赤バッジ対象: console.error(1) + error(1) + rejection(1) + fetch 500(1) + fetch net err(1) + xhr 500(1) = 6
-    XCTAssertEqual(log.errorCount, 6, "4xx と fetch/XHR の正常中断は赤バッジへ加算しない")
+  func evalBool(_ webView: WKWebView, _ expr: String) -> Bool {
+    var value: Bool?
+    webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
+      DispatchQueue.main.async {
+        if case .success(let b) = res { value = b as? Bool ?? false } else { value = false }
+      }
+    }
+    pumpMain(until: { value != nil }, timeout: 5, "JS 真偽評価")
+    return value ?? false
   }
 
-  private func makeCollectionTestHTML(closedPort: UInt16) -> String {
-    """
-    <!doctype html><html><body><script>
-      console.log("hello log");
-      console.warn("hello warn");
-      console.error("hello err");
-      setTimeout(() => { throw new Error("uncaught-boom"); }, 0);
-      Promise.reject("promise-boom");
-      fetch("/ok");
-      fetch("/notfound");
-      fetch("/err500");
-      fetch("http://127.0.0.1:\(closedPort)/down").catch(() => {});
-      const ac = new AbortController();
-      fetch("/slow", { signal: ac.signal }).catch(() => {});
-      ac.abort();
-      const x1 = new XMLHttpRequest(); x1.open("GET", "/ok"); x1.send();
-      const x2 = new XMLHttpRequest(); x2.open("GET", "/err500"); x2.send();
-      const x3 = new XMLHttpRequest(); x3.open("GET", "/slow"); x3.send(); x3.abort();
-    </script></body></html>
-    """
+  func evalInt(_ webView: WKWebView, _ expr: String) -> Int {
+    var value: Int?
+    webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
+      DispatchQueue.main.async {
+        if case .success(let n) = res {
+          value = (n as? NSNumber)?.intValue ?? -1
+        } else {
+          value = -1
+        }
+      }
+    }
+    pumpMain(until: { value != nil }, timeout: 5, "JS 整数評価")
+    return value ?? -1
   }
 }
