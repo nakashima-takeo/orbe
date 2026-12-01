@@ -55,11 +55,7 @@ extension WindowController {
         case .explicitLoad:
           return true
         case .pageNavigation:
-          return self.browserView.focusIsInside
-            && !self.browserView.isPopoverOpen
-            && !self.browserView.isEditingAnyChromeInput
-            && !self.browserView.hasActiveJSDialog
-            && !self.browserView.isSidebarOverlay
+          return self.browserView.focusIsInside && self.browserView.interactionContext == .page
         }
       }
     }

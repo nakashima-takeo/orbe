@@ -124,8 +124,8 @@ extension BrowserLayerView {
   }
 
   func wireSession() {
-    session.onActiveDisplayChange = { [weak self] runtime in
-      self?.mountRuntime(runtime)
+    session.onActiveDisplayChange = { [weak self] runtime, preservingChromeInteraction in
+      self?.mountRuntime(runtime, preservingChromeInteraction: preservingChromeInteraction)
     }
     session.onActiveRuntimeStateChange = { [weak self] runtime in
       self?.syncActiveRuntimeState(runtime)

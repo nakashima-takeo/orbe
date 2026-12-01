@@ -73,8 +73,12 @@ extension BrowserDownloadTests {
     // 1. アクティブ空 TODAY タブ復帰: onActiveDisplayChange(nil) が発火し、直後の端末リンクで同タブを再利用。
     let tabA = try XCTUnwrap(session.openTab(url: nil, activate: true))
     var activeDisplayNotifiedNil = false
-    session.onActiveDisplayChange = { runtime in
-      if runtime == nil { activeDisplayNotifiedNil = true }
+    var activeDisplayPreservedChrome = false
+    session.onActiveDisplayChange = { runtime, preservingChrome in
+      if runtime == nil {
+        activeDisplayNotifiedNil = true
+        activeDisplayPreservedChrome = preservingChrome
+      }
     }
     var dlCount = 0
     session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
@@ -84,6 +88,7 @@ extension BrowserDownloadTests {
       until: { dlCount == 1 && session.runtimes[tabA.id] == nil && initialRuntimeA.isInvalidated },
       timeout: 8, "アクティブ空タブ復帰と 2 段階解放が完了する")
     XCTAssertTrue(activeDisplayNotifiedNil, "アクティブ空タブ復帰で onActiveDisplayChange(nil) が発火する")
+    XCTAssertTrue(activeDisplayPreservedChrome, "空タブダウンロード復帰はクローム対話維持フラグを立てる")
     XCTAssertNil(store.tab(id: tabA.id)?.url)
 
     let countBeforeTerminal = store.tabs.count
@@ -102,7 +107,7 @@ extension BrowserDownloadTests {
     let runtimeB = try XCTUnwrap(session.runtimes[tabB.id])
     let tabC = try XCTUnwrap(session.openTab(url: nil, activate: true))
     var bgDisplayChangeCount = 0
-    session.onActiveDisplayChange = { _ in bgDisplayChangeCount += 1 }
+    session.onActiveDisplayChange = { _, _ in bgDisplayChangeCount += 1 }
     pumpMain(
       until: { dlCount == 2 && session.runtimes[tabB.id] == nil && runtimeB.isInvalidated },
       timeout: 8, "非アクティブ空タブの復帰と 2 段階解放が完了する")
@@ -245,5 +250,83 @@ extension BrowserDownloadTests {
         body: Data("same-top-ok".utf8)),
     ])
     return (mainServer, crossServer)
+  }
+
+  /// `clearTabNavigation` の DB 失敗時に 2 段階解放・二重ダウンロードを起こさず安全フォールバックし、
+  /// `PINNED` 昇格・外部転送カード切替でも空タブ復帰フラグが確実に落ちることを守る。
+  func testEmptyTabDownloadDBFailurePreventsDoubleDownloadAndPromotionClearsFlag() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"db-fail.bin\"")],
+        body: Data("ok".utf8)),
+      "/hang": .hang,
+    ])
+    defer { server.stop() }
+    let dlURL = server.url(for: "/dl")
+
+    let originalOverride = BrowserPersistence.folderOverride
+    defer { BrowserPersistence.folderOverride = originalOverride }
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "dl-clear-fail/browser", isDirectory: true)
+    BrowserPersistence.folderOverride = folder
+    let wsId = UUID()
+    do {
+      let seeded = BrowserStore.open(language: .ja)
+      _ = seeded.setCurrentWorkspace(wsId, name: "ws", now: Date())
+    }
+    let rawDB = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+    try rawDB.exec(
+      """
+      CREATE TRIGGER block_clear_nav BEFORE UPDATE OF url ON tabs
+      WHEN NEW.url IS NULL
+      BEGIN SELECT RAISE(ABORT, 'blocked-clear-nav'); END;
+      """)
+    let loaded = try BrowserDatabase.loadOrSeed(rawDB, language: .ja, now: Date())
+    let store = BrowserStore(
+      opening: .opened(
+        BrowserDatabase.Opened(
+          database: BrowserDatabase(rawDB), memory: loaded.memory,
+          seededFreeSpaces: loaded.seededFreeSpaces)))
+    let session = BrowserSession(store: store)
+    session.start(initialWorkspaceId: wsId, workspaceName: "ws")
+    session.setBrowserOpen(true)
+    defer { session.stop(flushingActiveTab: false) }
+
+    var dlCount = 0
+    session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
+    let tab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    session.load(dlURL)
+    let runtime = try XCTUnwrap(session.runtimes[tab.id])
+    pumpMain(until: { dlCount == 1 && !runtime.isLoading }, timeout: 8, "初回ダウンロード完了")
+    XCTAssertTrue(holds(for: 0.2) { dlCount == 1 }, "DB 失敗時に再読込による二重ダウンロードを起こさない")
+    XCTAssertTrue(session.runtimes[tab.id] === runtime && !runtime.isInvalidated)
+    XCTAssertFalse(runtime.startedFromEmptyTab, "保全ルート進入後は startedFromEmptyTab を落とす")
+
+    try assertPromotionAndHandoffClearEmptyTabFlag(
+      session: session, hangURL: server.url(for: "/hang"))
+  }
+
+  private func assertPromotionAndHandoffClearEmptyTabFlag(
+    session: BrowserSession, hangURL: URL
+  ) throws {
+    let pinTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    session.load(hangURL)
+    let pinRuntime = try XCTUnwrap(session.runtimes[pinTab.id])
+    session.transientEmptyTabIds.insert(pinTab.id)
+    XCTAssertTrue(pinRuntime.startedFromEmptyTab)
+    XCTAssertTrue(session.moveTab(pinTab.id, to: .pinned))
+    XCTAssertFalse(pinRuntime.startedFromEmptyTab)
+    XCTAssertFalse(session.transientEmptyTabIds.contains(pinTab.id))
+
+    XCTAssertTrue(session.setExternalHandoffHost("external.example", enabled: true))
+    let handoffTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    session.load(hangURL)
+    let handoffRuntime = try XCTUnwrap(session.runtimes[handoffTab.id])
+    session.transientEmptyTabIds.insert(handoffTab.id)
+    XCTAssertTrue(handoffRuntime.startedFromEmptyTab)
+    XCTAssertTrue(session.load(URL(string: "https://external.example/app")!))
+    XCTAssertFalse(handoffRuntime.startedFromEmptyTab)
+    XCTAssertFalse(session.transientEmptyTabIds.contains(handoffTab.id))
   }
 }

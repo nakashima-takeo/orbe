@@ -4,23 +4,26 @@ import WebKit
 /// `BrowserLayerView` のアクティブ `BrowserTabRuntime` マウント・ツールバー投影・遷移委譲・URL インライン編集。
 extension BrowserLayerView {
   /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・外部転送案内カード・ツールバー・焦点を同期する。
-  func mountRuntime(_ next: BrowserTabRuntime?) {
+  func mountRuntime(_ next: BrowserTabRuntime?, preservingChromeInteraction: Bool = false) {
     let nextSpaceId = session.store.activeSpace?.id
     let nextTabId = session.store.activeTab?.id
     if mountedRuntime === next && displayedSpaceId == nextSpaceId && displayedTabId == nextTabId {
       syncSameDisplayedTab(next)
       return
     }
+    let preserveChrome =
+      preservingChromeInteraction && displayedSpaceId == nextSpaceId
+      && displayedTabId == nextTabId
     let wasFocused = focusIsInside
     let leavingWebView = mountedRuntime?.webView
     mountedRuntime?.dialogQueue.cancelAll()
     if findController.isOpen {
       closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
     }
-    if isEditingURL {
+    if isEditingURL && !preserveChrome {
       endURLEditingKeepingFocus()
     }
-    reclaimFocusToSelfIfInside(contentView)
+    let reclaimedContentFocus = reclaimFocusToSelfIfInside(contentView)
     if mountedRuntime !== next {
       mountedRuntime?.webView.removeFromSuperview()
       mountedRuntime = next
@@ -46,7 +49,13 @@ extension BrowserLayerView {
     syncConsoleState()
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
-    if mode.isOpen && wasFocused {
+    if preserveChrome {
+      if mode.isOpen && wasFocused && reclaimedContentFocus && !isEditingURL && !isPopoverOpen
+        && !hasActiveJSDialog && !isSidebarOverlay
+      {
+        focusBrowser()
+      }
+    } else if mode.isOpen && wasFocused {
       focusBrowser()
     }
   }

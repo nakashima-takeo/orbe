@@ -164,21 +164,8 @@ extension BrowserTabRuntime {
   /// セッション側が空 `TODAY` タブ復帰を受理し 2 段階解放した場合は即終了し、
   /// 許可外では保存済み URL を維持したまま読み込み状態のみ解除する。
   func handleUncommittedDownloadFailure(in webView: WKWebView) {
-    if let handler = onEmptyTabDownloadConverted {
-      if handler() { return }
-    } else if startedFromEmptyTab {
-      hasNavigated = false
-      lastRequestedURL = nil
-      rawURL = ""
-      displayURL = nil
-      title = ""
-      canGoBack = false
-      canGoForward = false
-      isLoading = false
-      estimatedProgress = 0
-      notifyStateChange()
-      return
-    }
+    if onEmptyTabDownloadConverted?() == true { return }
+    startedFromEmptyTab = false
     let preservedURL = storedTabURL?() ?? lastRequestedURL
     lastRequestedURL = preservedURL
     if let preservedURL {

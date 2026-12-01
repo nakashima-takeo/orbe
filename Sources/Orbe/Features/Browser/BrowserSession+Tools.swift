@@ -31,9 +31,10 @@ extension BrowserSession {
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
     }
-    runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url in
+    runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url, allowsAutoOpen in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
-      return self.handleWebKitMainFrameNavigation(url, for: runtime)
+      return self.handleWebKitMainFrameNavigation(
+        url, for: runtime, allowsAutoOpen: allowsAutoOpen)
     }
   }
 
@@ -63,12 +64,14 @@ extension BrowserSession {
         runtime.startedFromEmptyTab,
         self.store.tab(id: runtime.tabId)?.section == .today
       else { return false }
-      _ = self.store.clearTabNavigation(runtime.tabId, now: self.now())
+      guard self.store.clearTabNavigation(runtime.tabId, now: self.now()).didSucceed else {
+        return false
+      }
       self.cleaner.recount()
       let isActive = self.store.activeTab?.id == runtime.tabId
       self.withDetachedRuntimes([runtime.tabId]) {
         if isActive {
-          self.syncActiveDisplay()
+          self.syncActiveDisplay(preservingChromeInteraction: true)
         }
       }
       return true

@@ -165,9 +165,9 @@ extension BrowserLayerViewTests {
     browser.setMode(.sheet, animated: false)
     let originalHandler = session.onActiveDisplayChange
     var displayChangeCount = 0
-    session.onActiveDisplayChange = { runtime in
+    session.onActiveDisplayChange = { runtime, preservingChrome in
       displayChangeCount += 1
-      originalHandler?(runtime)
+      originalHandler?(runtime, preservingChrome)
     }
 
     let tab = try XCTUnwrap(session.openTab(url: server.url(for: "/lazy"), activate: false))

@@ -130,6 +130,10 @@ extension BrowserSession {
     guard store.moveTab(tabId, to: section, index: index, now: now()).didSucceed else {
       return false
     }
+    if section != .today {
+      transientEmptyTabIds.remove(tabId)
+      runtimes[tabId]?.startedFromEmptyTab = false
+    }
     cleaner.recount()
     return true
   }
@@ -194,7 +198,7 @@ extension BrowserSession {
       return false
     }
     runtime.load(url, notify: false)
-    onActiveDisplayChange?(runtime)
+    onActiveDisplayChange?(runtime, false)
     cleaner.recount()
     return true
   }
@@ -205,7 +209,7 @@ extension BrowserSession {
     }
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: nil) else { return }
     runtime.loadHTMLString(html, baseURL: baseURL, notify: false)
-    onActiveDisplayChange?(runtime)
+    onActiveDisplayChange?(runtime, false)
     cleaner.recount()
   }
 

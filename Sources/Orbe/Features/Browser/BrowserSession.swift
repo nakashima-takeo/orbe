@@ -33,7 +33,8 @@ final class BrowserSession {
   private var storeRemovalRetryAttempts: [UUID: Int] = [:]
 
   /// アクティブタブまたは表示ランタイムの切替通知（マウント・焦点引継用）。
-  var onActiveDisplayChange: ((BrowserTabRuntime?) -> Void)?
+  /// 第 2 引数が `true` のときは同一タブ上のクローム対話（URL 編集・ポップオーバー・狭幅オーバーレイ）を維持する。
+  var onActiveDisplayChange: ((BrowserTabRuntime?, Bool) -> Void)?
   /// 同一アクティブランタイムの KVO・遷移状態更新通知（ツールバー投影のみ）。
   var onActiveRuntimeStateChange: ((BrowserTabRuntime) -> Void)?
   var onActiveNavigationFinish: (() -> Void)?
@@ -223,21 +224,21 @@ final class BrowserSession {
   }
 
   /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
-  func syncActiveDisplay() {
+  func syncActiveDisplay(preservingChromeInteraction: Bool = false) {
     var detachedRuntime: BrowserTabRuntime?
     defer { detachedRuntime?.invalidate() }
     let activeTab = store.activeTab
     if let tab = activeTab {
       detachedRuntime = reconcilePendingBackgroundHandoff(for: tab)
       if handoffStates[tab.id] != nil {
-        onActiveDisplayChange?(runtimes[tab.id])
+        onActiveDisplayChange?(runtimes[tab.id], preservingChromeInteraction)
         return
       }
     }
     var target = activeTab.flatMap { runtimes[$0.id] }
     if target == nil, isBrowserOpen, let tab = activeTab, let url = tab.url {
       if makePassiveHandoffIfNeeded(for: tab, url: url) {
-        onActiveDisplayChange?(nil)
+        onActiveDisplayChange?(nil, preservingChromeInteraction)
         return
       }
       if let runtime = materializeRuntime(for: tab) {
@@ -245,7 +246,7 @@ final class BrowserSession {
         target = runtime
       }
     }
-    onActiveDisplayChange?(target)
+    onActiveDisplayChange?(target, preservingChromeInteraction)
   }
 
   func ensureRuntime(

@@ -174,7 +174,7 @@ extension BrowserSessionTests {
     XCTAssertNil(uncommittedRuntime.committedPage)
 
     var delegateAliveDuringDisplayCallback: Bool?
-    session.onActiveDisplayChange = { _ in
+    session.onActiveDisplayChange = { _, _ in
       if delegateAliveDuringDisplayCallback == nil {
         delegateAliveDuringDisplayCallback = uncommittedRuntime.webView.navigationDelegate != nil
       }
@@ -249,5 +249,79 @@ extension BrowserSessionTests {
       until: {
         (try? self.evalJSString("String(window.__aborted)", in: runtime.webView)) == "true"
       }, timeout: 5, "対の確かめ: stopLoading() で進行中 fetch が中断される")
+  }
+
+  /// クロスオリジンおよび不透明オリジン（`sandbox`）iframe からの `window.top.location` 遷移で
+  /// 外部ブラウザを自動起動せず受動待機カードへ留め、同一オリジン iframe からは自動起動することを守る。
+  func testCrossOriginAndSandboxIframeTopLocationHandoffStaysPassive() throws {
+    let extURL = URL(string: "https://www.netflix.com/watch/iframe-top")!
+    let (mainServer, crossServer) = try makeTopLocationHandoffServers(extURL: extURL)
+    defer {
+      mainServer.stop()
+      crossServer.stop()
+    }
+
+    let store = BrowserStore.inMemory(language: .ja)
+    let fake = BrowserToolsServicesFake()
+    let session = BrowserSession(store: store, services: fake)
+    defer { session.stop(flushingActiveTab: false) }
+    session.start(initialWorkspaceId: UUID(), workspaceName: "orbe")
+    session.setBrowserOpen(true)
+    session.canAutoOpenExternalURL = { _ in true }
+    XCTAssertTrue(session.setExternalHandoffHost("www.netflix.com", enabled: true))
+
+    var finishes = 0
+    session.onActiveNavigationFinish = { finishes += 1 }
+    _ = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertTrue(session.load(mainServer.url(for: "/main")))
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "メインページと iframe 読込完了")
+    let runtime = try XCTUnwrap(session.activeRuntime)
+
+    for (frameId, label) in [("cross", "クロスオリジン"), ("opaque", "不透明 sandbox")] {
+      _ = try evalJSString(
+        "document.getElementById('\(frameId)').contentWindow.postMessage('go', '*'); 'sent'",
+        in: runtime.webView)
+      pumpMain(until: { session.activeHandoffState != nil }, timeout: 5, "\(label) top 遷移捕捉")
+      XCTAssertEqual(session.activeHandoffState?.openedExternally, false, "\(label) は受動待機カードに留める")
+      XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, true)
+      XCTAssertTrue(fake.openedExternalURLs.isEmpty, "\(label) iframe から外部ブラウザを自動起動しない")
+      XCTAssertTrue(session.dismissActiveHandoffCard())
+    }
+
+    // 対照: 同一オリジン iframe からの top 遷移は通常通り自動起動する。
+    _ = try evalJSString(
+      "document.getElementById('same').contentWindow.postMessage('go', '*'); 'sent'",
+      in: runtime.webView)
+    pumpMain(until: { session.activeHandoffState != nil }, timeout: 5, "同一オリジン iframe top 遷移捕捉")
+    XCTAssertEqual(session.activeHandoffState?.openedExternally, true)
+    XCTAssertEqual(fake.openedExternalURLs, [extURL])
+  }
+
+  private func makeTopLocationHandoffServers(
+    extURL: URL
+  ) throws -> (LocalLoopbackHTTPServer, LocalLoopbackHTTPServer) {
+    let jumpHTML = """
+      <!doctype html><body><script>
+        window.addEventListener('message', (e) => {
+          if (e.data === 'go') window.top.location = '\(extURL.absoluteString)';
+        });
+      </script></body>
+      """
+    let crossServer = try LocalLoopbackHTTPServer(responses: ["/cross": .html(jumpHTML)])
+    let crossOrigin = "http://127.0.0.1:\(crossServer.port)"
+    let mainServer = try LocalLoopbackHTTPServer(responses: [
+      "/main": .html(
+        """
+        <!doctype html><body>
+          <iframe id='cross' sandbox='allow-scripts allow-top-navigation allow-same-origin'
+            src='\(crossOrigin)/cross'></iframe>
+          <iframe id='opaque' sandbox='allow-scripts allow-top-navigation'
+            src='/same'></iframe>
+          <iframe id='same' src='/same'></iframe>
+        </body>
+        """),
+      "/same": .html(jumpHTML),
+    ])
+    return (mainServer, crossServer)
   }
 }

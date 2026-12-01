@@ -42,7 +42,8 @@ final class BrowserTabRuntime: NSObject {
   var canStartDownload: (() -> Bool)?
   var canPresentJSDialog: (() -> Bool)?
   /// メインフレーム遷移および同一オリジン検証済み `createWebViewWith` を外部転送または裏遷移遮断で抑止するか。
-  var shouldInterceptMainFrameNavigation: ((URL) -> Bool)?
+  /// 第 2 引数は遷移元がメインフレームまたは同一オリジン（自動起動許可）かを表す。
+  var shouldInterceptMainFrameNavigation: ((URL, Bool) -> Bool)?
 
   private var kvoObservations: [NSKeyValueObservation] = []
 

@@ -12,10 +12,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     let url = navigationAction.request.url
     let scheme = url?.scheme?.lowercased()
     if navigationAction.shouldPerformDownload {
-      let isAllowedSource =
-        navigationAction.sourceFrame.isMainFrame
-        || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
-      if canStartDownload?() ?? true, isAllowedSource,
+      if canStartDownload?() ?? true, isAllowedSameOriginFrame(navigationAction.sourceFrame),
         let scheme, Self.allowedDownloadSchemes.contains(scheme)
       {
         if isMainFrame {
@@ -29,7 +26,10 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     }
     if isMainOrNew {
       if scheme == "http" || scheme == "https" {
-        if isMainFrame, let url, shouldInterceptMainFrameNavigation?(url) == true {
+        if isMainFrame, let url,
+          shouldInterceptMainFrameNavigation?(
+            url, isAllowedSameOriginFrame(navigationAction.sourceFrame)) == true
+        {
           clearUnstartedPendingNavigationIfMatching(url)
           decisionHandler(.cancel)
           return
@@ -99,11 +99,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       download.cancel(nil)
       return
     }
-    let originatingFrame = download.originatingFrame
-    let isAllowedOrigin =
-      originatingFrame.isMainFrame
-      || isSameOriginAsMainFrame(originatingFrame.securityOrigin)
-    guard isAllowedOrigin else {
+    guard isAllowedSameOriginFrame(download.originatingFrame) else {
       download.cancel(nil)
       return
     }
@@ -377,6 +373,10 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     }
     components.percentEncodedFragment = nil
     return components.url
+  }
+
+  func isAllowedSameOriginFrame(_ frame: WKFrameInfo) -> Bool {
+    frame.isMainFrame || isSameOriginAsMainFrame(frame.securityOrigin)
   }
 
   func isSameOriginAsMainFrame(_ sourceOrigin: WKSecurityOrigin) -> Bool {

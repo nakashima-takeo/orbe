@@ -43,6 +43,65 @@ extension BrowserLayerViewTests {
     XCTAssertNil(browser.toolbar.displayURL)
   }
 
+  /// 空 `TODAY` タブ初回ダウンロード復帰の 2 段階解放が、URL 欄編集中・ポップオーバー・狭幅オーバーレイの
+  /// クローム対話を強制中断・焦点奪取しないことを守る。
+  func testEmptyTabDownloadRecoveryPreservesURLInputPopoverAndSidebarOverlay() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/dl": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"keep-chrome.bin\"")],
+        body: Data("ok".utf8))
+    ])
+    defer { server.stop() }
+    let dlURL = server.url(for: "/dl")
+
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
+    var dlCount = 0
+    browser.session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
+
+    // 1. URL 欄編集中: 編集状態・入力テキスト・field editor 焦点を維持したまま新タブ画面へ戻る。
+    let tab1 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
+    browser.load(dlURL)
+    let editor = try beginAndFocusURLField(in: hosted)
+    editor.string = "https://draft.example"
+    pumpMain(
+      until: { dlCount == 1 && browser.session.runtimes[tab1.id] == nil }, timeout: 8,
+      "URL 編集中の空タブダウンロード復帰完了")
+    XCTAssertNil(browser.mountedRuntime)
+    XCTAssertFalse(browser.newTabHost.isHidden)
+    XCTAssertTrue(browser.isEditingURL, "空タブダウンロード復帰で URL 欄編集を終了しない")
+    XCTAssertEqual(editor.string, "https://draft.example")
+    XCTAssertTrue(window.firstResponder === editor, "URL 欄 field editor の焦点を維持する")
+    browser.cancelURLEditing()
+
+    // 2. ポップオーバー表示中: ポップオーバーと焦点を維持したまま新タブ画面へ戻る。
+    let tab2 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
+    browser.load(dlURL)
+    browser.openPopover(.profile)
+    pumpMain(
+      until: { dlCount == 2 && browser.session.runtimes[tab2.id] == nil }, timeout: 8,
+      "ポップオーバー表示中の空タブダウンロード復帰完了")
+    XCTAssertTrue(browser.isPopoverOpen)
+    XCTAssertTrue(window.firstResponder === browser)
+    browser.closePopover()
+
+    // 3. 狭幅オーバーレイサイドバー表示中: オーバーレイと焦点を維持したまま新タブ画面へ戻る。
+    browser.setSheetRatio(0.40)  // 400pt < 520pt
+    hosted.stage.layoutSubtreeIfNeeded()
+    let tab3 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
+    browser.load(dlURL)
+    browser.toggleSidebar()
+    XCTAssertTrue(browser.isSidebarOverlay)
+    pumpMain(
+      until: { dlCount == 3 && browser.session.runtimes[tab3.id] == nil }, timeout: 8,
+      "狭幅オーバーレイ表示中の空タブダウンロード復帰完了")
+    XCTAssertTrue(browser.isSidebarOverlay)
+    XCTAssertTrue(window.firstResponder === browser)
+  }
+
   /// JS ダイアログ `prompt` テキスト入力中は `⌘⇧←/→`・`⌘↑/↓` を編集欄へ素通しし、
   /// 非入力中（`alert` / ボタン領域）では無動作消費して上位転送しないことを守る。
   func testJSDialogPromptPassesThroughEditKeysWhileNonEditingConsumesThem() throws {

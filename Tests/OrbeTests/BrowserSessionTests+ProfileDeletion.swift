@@ -215,9 +215,9 @@ extension BrowserSessionTests {
     // doomed を work へ付け替え削除 → 単回表示同期で両スペースの旧ランタイム破棄・tabA 再 materialize・履歴消去。
     let originalDisplayChange = session.onActiveDisplayChange
     var displayProfilesDuringDelete: [UUID?] = []
-    session.onActiveDisplayChange = { runtime in
+    session.onActiveDisplayChange = { runtime, preservingChrome in
       displayProfilesDuringDelete.append(runtime?.profileId)
-      originalDisplayChange?(runtime)
+      originalDisplayChange?(runtime, preservingChrome)
     }
     let beforeDelete = finishes
     XCTAssertTrue(session.deleteProfile(doomed.id, reassigningTo: work.id))

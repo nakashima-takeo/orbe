@@ -10,10 +10,9 @@ extension BrowserTabRuntime: WKUIDelegate {
       navigationAction.targetFrame == nil,
       let url = navigationAction.request.url,
       BrowserURLInput.isValidHTTPNavigationURL(url),
-      navigationAction.sourceFrame.isMainFrame
-        || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
+      isAllowedSameOriginFrame(navigationAction.sourceFrame)
     else { return nil }
-    if shouldInterceptMainFrameNavigation?(url) == true {
+    if shouldInterceptMainFrameNavigation?(url, true) == true {
       return nil
     }
     lastRequestedURL = url

@@ -116,13 +116,16 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tab.id, targetURL: targetURL, host: host, runtime: runtimes[tab.id],
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isBrowserOpen,
-        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true, trigger: .explicitLoad))
+        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true, trigger: .explicitLoad,
+        allowsAutoOpen: true))
     return true
   }
 
   /// `WKNavigationDelegate`（`isMainFrame`）および `WKUIDelegate`（`createWebViewWith` 同一オリジン検証後）の
   /// 一元インターセプト。案内カード表示中の裏遷移は無条件遮断し、自動転送対象ホストはカードへ切り替える。
-  func handleWebKitMainFrameNavigation(_ url: URL, for runtime: BrowserTabRuntime) -> Bool {
+  func handleWebKitMainFrameNavigation(
+    _ url: URL, for runtime: BrowserTabRuntime, allowsAutoOpen: Bool = true
+  ) -> Bool {
     let tabId = runtime.tabId
     if handoffStates[tabId] != nil {
       return true
@@ -142,7 +145,8 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tabId, targetURL: targetURL, host: host, runtime: runtime,
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isActiveVisible,
-        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false, trigger: .pageNavigation))
+        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false, trigger: .pageNavigation,
+        allowsAutoOpen: allowsAutoOpen))
     return true
   }
 
@@ -156,12 +160,16 @@ extension BrowserSession {
     let needsURLUpdate: Bool
     let alwaysNotifyDisplay: Bool
     let trigger: ExternalAutoOpenTrigger
+    let allowsAutoOpen: Bool
   }
 
   private func activateExternalHandoffCard(_ activation: HandoffCardActivation) {
+    transientEmptyTabIds.remove(activation.tabId)
+    activation.runtime?.startedFromEmptyTab = false
     // JS ダイアログ表示中フラグを cancelAll() で消す前に自動起動可否を確定する。
     let canAutoOpen =
-      activation.isActiveVisible && (canAutoOpenExternalURL?(activation.trigger) ?? true)
+      activation.allowsAutoOpen && activation.isActiveVisible
+      && (canAutoOpenExternalURL?(activation.trigger) ?? true)
     if activation.needsURLUpdate {
       _ = store.updateTabNavigation(
         activation.tabId, url: activation.targetURL, title: nil, now: now())
@@ -180,7 +188,7 @@ extension BrowserSession {
       hasUnderlyingPage: activation.hasUnderlyingPage,
       isPendingBackgroundRedirect: !activation.isActiveVisible)
     if activation.isActiveVisible || activation.alwaysNotifyDisplay {
-      onActiveDisplayChange?(activation.runtime)
+      onActiveDisplayChange?(activation.runtime, false)
     }
     cleaner.recount()
   }
@@ -212,7 +220,7 @@ extension BrowserSession {
       state.hasUnderlyingPage
     else { return false }
     handoffStates.removeValue(forKey: tab.id)
-    onActiveDisplayChange?(runtimes[tab.id])
+    onActiveDisplayChange?(runtimes[tab.id], false)
     return true
   }
 
@@ -231,7 +239,7 @@ extension BrowserSession {
     }
     guard let runtime = ensureRuntime(for: tab) else { return false }
     runtime.load(state.url, notify: false)
-    onActiveDisplayChange?(runtime)
+    onActiveDisplayChange?(runtime, false)
     cleaner.recount()
     return true
   }
