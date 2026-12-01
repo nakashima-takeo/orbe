@@ -32,7 +32,9 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     working = try readWorkingTree()
     // 監視の知らせより先に開いても（エージェントが書いた直後の open_diff）、書いた中身で始める。
     document?.reconcileWithDisk()
-    files.addObserver(self, versions: [RootFiles.Version(path: id.path, revision: .index)])
+    files.addObserver(
+      self, versions: [RootFiles.Version(path: id.path, revision: .index)],
+      counted: [RootFiles.CountedDiff(path: id.path, staged: false)])
     catchUp = RootFilesCatchUp(files) { [weak self] in self?.onChange?(.material) }
   }
 

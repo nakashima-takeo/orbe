@@ -1,7 +1,7 @@
 ---
 title: git 実行
-description: git CLI を起動する共通基盤。並ばない実行・対話の封じ・打ち切りと止める手・出力の読み方・流しながら読む実行・利用者の書き込みとリモートの失敗の分類・コミットを指定した fetch・観測・版の本文・コミットの間の関係と diff の区間の行・コミットグラフ・ステージ済みの行数・プロジェクト検索の grep
-updated: 2026-11-26
+description: git CLI を起動する共通基盤。並ばない実行・対話の封じ・打ち切りと止める手・出力の読み方・流しながら読む実行・利用者の書き込みとリモートの失敗の分類・コミットを指定した fetch・観測・版の本文・コミットの間の関係と diff の区間の行・コミットグラフ・行数・プロジェクト検索の grep
+updated: 2026-12-01
 ---
 
 # git 実行
@@ -111,9 +111,12 @@ diff の差分は git diff の出力でなくプロセス内で計算するの�
 
 HEAD の push 済みは、同じ定義で HEAD 1 件だけを読む（グラフを通さない）——HEAD のコミットを解決し、そこから remote 追跡ブランチに届かないコミットがあるかを問う。手間は HEAD と remote 追跡ブランチの分かれ目より新しい分（未 push の分と、remote 側で先に進んだ分）に比例し、グラフの並べ替えの手間を払わない。amend・取り消しの直前の照らしも同じ読みを使う。
 
-## ステージ済みの行数
+## 行数
 
-index と HEAD の差の、追加と削除の行数を、それぞれ全ファイルで足して返す（初回コミット前は空のツリーとの差。Changes の上のバーの「コミット」の添え書き → [editor/source-control](../editor/source-control.md)）。機械向けの行数の出力（`diff --cached --numstat`）を行ごとに読み、先頭の 2 つの欄を足す。バイナリのファイルは 0 行、rename しただけのファイルも 0 行と数える。数が利用者の設定で変わらないよう、rename の検出・アルゴリズム（myers）・サブモジュールの扱い（`diff.ignoreSubmodules`・`.gitmodules` の ignore に依らない）を明示し、外部 diff・textconv・色を使わせず、`diff.relative` に依らず worktree の全体を数える。読めなければ「読めない」で返る。
+追加と削除の行数は、git の機械向けの行数の出力（`diff --numstat`）をファイルごとに読む。改行で終わる最後の行の後は行に数えない（git の数え方）。バイナリのファイルは 0 行と数える。数が利用者の設定で変わらないよう、アルゴリズム（myers）・サブモジュールの扱い（`diff.ignoreSubmodules`・`.gitmodules` の ignore に依らない）を明示し、外部 diff・textconv・色を使わせず、`diff.relative` に依らず worktree の全体を数える。観測なので index を書き換えない（作業ツリーの差分の読みが stat の情報を index とサブモジュールの index へ書き戻すと、利用者の git が index.lock で落ちる）。読めなければ「読めない」で返る。読みは 2 つ。
+
+- **ステージ済みの行数**: index と HEAD の差の、追加と削除の行数を、それぞれ全ファイルで足して返す（初回コミット前は空のツリーとの差。Changes の上のバーの「コミット」の添え書き → [editor/source-control](../editor/source-control.md)）。rename の検出を明示して有効にし、rename しただけのファイルは 0 行と数える。
+- **1 つのファイルの行数**: 作業ツリー（index と作業ツリー。rename は検出しない）・未追跡のファイル（空と作業ツリー。全行が追加）・ステージ済み（HEAD と index。rename なら元のパスの版と比べる）の、どれか 1 つの差分の行数（diff の見出し → [editor/diff](../editor/diff.md#見出し)）。パスは literal の pathspec で渡す。差分の無いファイルは 0 行。
 
 ## プロジェクト検索の grep
 

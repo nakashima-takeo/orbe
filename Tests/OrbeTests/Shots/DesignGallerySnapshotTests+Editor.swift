@@ -17,7 +17,7 @@ extension DesignGallerySnapshotTests {
       EditorFieldFrameFixtures.gallery(), size: NSSize(width: 960, height: 120),
       name: "editor_field_frame.png", dir: dir)
     try writePNG(
-      DiffFileHeaderFixtures.gallery(), size: NSSize(width: 820, height: 520),
+      DiffFileHeaderFixtures.gallery(), size: NSSize(width: 820, height: 600),
       name: "editor_diff_header.png", dir: dir)
     // queries はテスト実行体の隣（`.build/<config>`）の資源バンドルから解く。
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()

@@ -13,8 +13,9 @@ protocol PullRequestStateObserver: AnyObject {
 ///
 /// GitHub に問い合わせるのは見ている者（`beginWatching`）がいる間だけ。中身とレビューのやりとりと結果を読み直すきっかけは、
 /// 誰も見ていない状態から見ている者が現れた・`reload`・PR のリポジトリで Orbe の中のネット操作が終わった・PR の先頭の
-/// ブランチかベースブランチの追跡 ref の値が前と変わった、のどれか（→ `PullRequestState+Watch`）。読んでいる間に
-/// 次の読み直しが来たら、終わった後に 1 回だけ読み直す。読み直しに失敗しても、前に読めた中身は残す。
+/// ブランチかベースブランチの追跡 ref の値が前と変わった・結果の読みが見ていない PR の先頭を読んだ、のどれか
+/// （→ `PullRequestState+Watch`）。結果は、ほかに定期にも読む（→ `PrResultsReader`）。読んでいる間に次の読み直しが
+/// 来たら、終わった後に 1 回だけ読み直す。読み直しに失敗しても、前に読めた中身は残す。
 @MainActor @Observable
 final class PullRequestState {
   struct Key: Hashable {
@@ -41,6 +42,7 @@ final class PullRequestState {
   private(set) var content: GitHubPullRequestContent? {
     didSet {
       if content?.files != oldValue?.files { changedFiles = PrChangedFiles(content?.files ?? []) }
+      if let head = content?.headCommit { seenHeads.insert(head) }
       refreshPlacements()
     }
   }
@@ -68,6 +70,8 @@ final class PullRequestState {
 
   /// レビューとチェックの結果の係。
   @ObservationIgnored let resultsReader: PrResultsReader
+  /// 見た PR の先頭のコミット——中身が持ったことのある先頭と、結果の読みが知らせた先頭（→ `followResultsHead`）。
+  @ObservationIgnored var seenHeads: Set<String> = []
   /// 最後に読めたレビューのやりとり（→ `PullRequestState+Review`）。
   var review: GitHubPullRequestReview? { didSet { refreshPlacements() } }
   /// 置き方から導いた値（→ `PullRequestState+Placement`）と、デバッグのビルドで、その材料が作り直す前に変わった印。
@@ -150,7 +154,10 @@ final class PullRequestState {
     self.key = key
     self.source = source
     resultsReader = PrResultsReader { completion in source.results(key.id, completion) }
-    resultsReader.onChange = { [weak self] in self?.notify() }
+    resultsReader.onChange = { [weak self] in
+      self?.notify()
+      self?.followResultsHead()
+    }
   }
 
   // MARK: - 結び付け・観測
@@ -217,8 +224,9 @@ final class PullRequestState {
     }
     // 新しいきっかけでは、先頭のコミットを揃える読み直しを最初から数える。
     alignment = .idle
-    resultsReader.reload()
+    // 中身の読みを先に始める——結果の答えがすぐ返っても、中身を読んでいる印の付いた後に先頭を見比べる。
     startReading()
+    resultsReader.reload()
   }
 
   /// 中身とレビューのやりとりを読む。中身を読む道はこの 1 つ。問い合わせる前の追跡 ref の値を覚えてから問い合わせる
@@ -258,6 +266,7 @@ final class PullRequestState {
       resolveBounds()
       alignHeads()
       notify()
+      followResultsHead()
     }
   }
 

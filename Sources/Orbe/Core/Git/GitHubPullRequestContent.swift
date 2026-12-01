@@ -28,6 +28,9 @@ struct GitHubPullRequestContent: Equatable {
     let change: Change
     /// 確認済み（GitHub の Viewed）。確認済みだったが後の push で外れたファイルは偽。
     let isViewed: Bool
+    /// 追加と削除の行数（GitHub が数えた値。バイナリのファイルは 0）。
+    var additions = 0
+    var deletions = 0
   }
 
   /// GraphQL の node ID（確認済みの書き込みが名指しする）。
@@ -73,7 +76,8 @@ enum GitHubPullRequestQuery {
     "nodes{commit{oid messageHeadline authoredDate author{name user{login}}}} "
     + "pageInfo{hasNextPage endCursor}"
   private static let filesFields =
-    "nodes{path changeType viewerViewedState} pageInfo{hasNextPage endCursor}"
+    "nodes{path changeType viewerViewedState additions deletions} "
+    + "pageInfo{hasNextPage endCursor}"
 
   /// 1 ページ目。PR の値と、コミット・変更ファイルの先頭のページ。
   static func firstPageArguments(_ id: GitHubItemID) -> [String] {
@@ -229,7 +233,7 @@ extension GitHubPullRequestContent.Commit: Decodable {
 
 extension GitHubPullRequestContent.File: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case path, changeType, viewerViewedState
+    case path, changeType, viewerViewedState, additions, deletions
   }
 
   /// Orbe が知らない変化の種類（GitHub が今後足すもの）は「変更」として読む（一覧ごと読めなくしない）。
@@ -239,6 +243,8 @@ extension GitHubPullRequestContent.File: Decodable {
       path: try c.decode(String.self, forKey: .path),
       change: GitHubPullRequestContent.Change(
         rawValue: try c.decode(String.self, forKey: .changeType)) ?? .modified,
-      isViewed: try c.decodeIfPresent(String.self, forKey: .viewerViewedState) == "VIEWED")
+      isViewed: try c.decodeIfPresent(String.self, forKey: .viewerViewedState) == "VIEWED",
+      additions: try c.decode(Int.self, forKey: .additions),
+      deletions: try c.decode(Int.self, forKey: .deletions))
   }
 }

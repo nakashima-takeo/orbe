@@ -246,8 +246,13 @@
             oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline,
             author: $0.author, authoredAt: $0.authoredAt)
         },
-        files: files.map { .init(path: $0.0, change: $0.1, isViewed: viewed.contains($0.0)) },
-        additions: lines.additions, deletions: lines.deletions)
+        files: files.map {
+          .init(
+            path: $0.0, change: $0.1, isViewed: viewed.contains($0.0),
+            additions: lines[$0.0]?.added ?? 0, deletions: lines[$0.0]?.deleted ?? 0)
+        },
+        additions: lines.values.reduce(0) { $0 + $1.added },
+        deletions: lines.values.reduce(0) { $0 + $1.deleted })
     }
 
     /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ、長い
@@ -362,16 +367,15 @@
   }
 
   extension PrFixtures {
-    /// `base` から手元の HEAD までの追加と削除の行数（git の数え方）。
-    private static func lineCounts(since base: String, in dir: URL) -> (
-      additions: Int, deletions: Int
-    ) {
+    /// `base` から手元の HEAD までの、ファイルごとの追加と削除の行数（git の数え方）。
+    private static func lineCounts(since base: String, in dir: URL) -> [String: GitLineCounts] {
       let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
-      var counts = (additions: 0, deletions: 0)
+      var counts: [String: GitLineCounts] = [:]
       for line in (String(bytes: output.stdout, encoding: .utf8) ?? "").split(separator: "\n") {
-        let fields = line.split(separator: "\t")
-        counts.additions += fields.first.flatMap { Int($0) } ?? 0
-        counts.deletions += fields.dropFirst().first.flatMap { Int($0) } ?? 0
+        let fields = line.split(separator: "\t", maxSplits: 2)
+        guard fields.count == 3 else { continue }
+        counts[String(fields[2])] = GitLineCounts(
+          added: Int(fields[0]) ?? 0, deleted: Int(fields[1]) ?? 0)
       }
       return counts
     }

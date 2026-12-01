@@ -240,7 +240,7 @@ final class EditorPaneView: NSView {
       sidebar: sidebar, localization: localization, fontResolver: fontResolver)
     faceHost.rootView = faceRoot(faceContent)
     overviewHost.rootView = overviewRoot()
-    headerHost.rootView = headerRoot(headerSubject)
+    headerHost.rootView = headerRoot()
     itemListHost.rootView = EditorItemListRoot(
       itemList: itemList, localization: localization, fontResolver: fontResolver,
       translucency: translucency ?? ChromeTranslucency())
