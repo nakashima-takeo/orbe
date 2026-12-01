@@ -99,11 +99,15 @@ enum BrowserURLInput {
       return .rejected
     }
     let hasWhitespace = trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
-    if !hasWhitespace && hasNonHTTPColonScheme(trimmed) {
-      return .rejected
-    }
-    if !hasWhitespace, let url = resolve(trimmed) {
-      return .navigate(url)
+    if !hasWhitespace {
+      switch resolveSchemeless(trimmed) {
+      case .navigate(let url):
+        return .navigate(url)
+      case .rejected:
+        return .rejected
+      case .search:
+        break
+      }
     }
     guard let search = searchURL(for: trimmed) else { return .rejected }
     return .search(search, query: trimmed)
@@ -148,15 +152,13 @@ enum BrowserURLInput {
   /// 表示・表示倍率保存用のポート付き正規化ホストキー（HTTP(S) のみ）。
   /// 既定ポート（http=80, https=443）は省略し、IPv6 リテラルは角括弧付きへ正規化する。
   static func siteHostKey(for url: URL?) -> String? {
-    guard let url, isValidHTTPNavigationURL(url),
-      let scheme = url.scheme?.lowercased(),
-      let host = url.host, !host.isEmpty
+    guard let url,
+      let host = normalizedHost(for: url),
+      let scheme = url.scheme?.lowercased()
     else { return nil }
-    let lowerHost = host.lowercased()
-    let formattedHost =
-      lowerHost.contains(":") && !lowerHost.hasPrefix("[") ? "[\(lowerHost)]" : lowerHost
+    let formattedHost = host.contains(":") ? "[\(host)]" : host
     let defaultPort = scheme == "https" ? 443 : 80
-    if let port = url.port, port > 0, port != defaultPort {
+    if let port = url.port, port != defaultPort {
       return "\(formattedHost):\(port)"
     }
     return formattedHost
@@ -176,6 +178,7 @@ enum BrowserURLInput {
     "twclid", "ttclid", "li_fat_id", "yclid", "igshid", "igsh",
     "si", "spm", "ref_src", "ref_url", "_hsenc", "_hsmi",
     "mkt_tok", "vero_id", "wickedid", "s_cid",
+    "srsltid", "gad_source", "gad_campaignid",
   ]
 
   private static let searchQueryValueAllowed: CharacterSet = {
@@ -196,35 +199,32 @@ enum BrowserURLInput {
     return prefix.lowercased()
   }
 
-  /// 利用者が入力した文字列を HTTP(S) URL へ正規化する。
-  /// 非 HTTP(S) スキームや空白を含む語句など URL にならない文字列は `nil` を返す。
-  static func resolve(_ raw: String) -> URL? {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+  private enum SchemelessResolution {
+    case navigate(URL)
+    case search
+    case rejected
+  }
 
-    if let scheme = explicitAuthorityScheme(in: trimmed) {
-      guard scheme == "http" || scheme == "https" else { return nil }
-      return validatedHTTPURL(from: trimmed)
+  private static func resolveSchemeless(_ input: String) -> SchemelessResolution {
+    if hasNonHTTPColonScheme(input) {
+      return .rejected
     }
-    if hasNonHTTPColonScheme(trimmed) {
-      return nil
+    switch inferredScheme(for: input) {
+    case .scheme(let scheme):
+      guard let url = validatedHTTPURL(from: "\(scheme)://\(input)") else { return .search }
+      return .navigate(url)
+    case .invalidPort:
+      return .rejected
+    case .notURL:
+      return .search
     }
-    guard let scheme = inferredScheme(for: trimmed) else { return nil }
-    return validatedHTTPURL(from: "\(scheme)://\(trimmed)")
   }
 
   private static func validatedHTTPURL(from string: String) -> URL? {
     guard let components = URLComponents(string: string),
-      let scheme = components.scheme?.lowercased(),
-      scheme == "http" || scheme == "https",
-      let host = components.host, !host.isEmpty,
       let url = components.url,
       isValidHTTPNavigationURL(url)
     else { return nil }
-    if let port = components.port, !(1...65535).contains(port) {
-      return nil
-    }
     return url
   }
 
@@ -235,22 +235,24 @@ enum BrowserURLInput {
     guard let colon = authority.firstIndex(of: ":") else { return false }
     let before = authority[..<colon]
     let after = authority[authority.index(after: colon)...]
-    if isValidPort(after) { return false }
+    if parseValidPort(after) != nil { return false }
     return isSchemeSyntax(before)
   }
 
-  /// スキーム省略時の補完スキームを判定する。URL と見なせない裸語は `nil`。
-  private static func inferredScheme(for input: String) -> String? {
+  private enum SchemeInference {
+    case scheme(String)
+    case invalidPort
+    case notURL
+  }
+
+  /// スキーム省略時の補完スキームを判定する。authority に `@` を含む入力や裸語は `.notURL`、
+  /// 有効ホストに対する範囲外ポートは `.invalidPort` を返す。
+  private static func inferredScheme(for input: String) -> SchemeInference {
     let authority = authorityPrefix(of: input)
-    guard !authority.isEmpty else { return nil }
+    guard !authority.isEmpty, !authority.contains("@") else { return .notURL }
 
     if authority.hasPrefix("[") {
-      guard let close = authority.firstIndex(of: "]") else { return nil }
-      let rest = authority[authority.index(after: close)...]
-      if !rest.isEmpty {
-        guard rest.hasPrefix(":"), isValidPort(rest.dropFirst()) else { return nil }
-      }
-      return "http"
+      return inferredBracketedScheme(for: authority)
     }
 
     let host: Substring
@@ -258,7 +260,9 @@ enum BrowserURLInput {
     if let colon = authority.firstIndex(of: ":") {
       host = authority[..<colon]
       let portPart = authority[authority.index(after: colon)...]
-      guard isValidPort(portPart) else { return nil }
+      if parseValidPort(portPart) == nil {
+        return isInvalidNumericPort(portPart, host: host) ? .invalidPort : .notURL
+      }
       hasExplicitPort = true
     } else {
       host = authority
@@ -266,27 +270,42 @@ enum BrowserURLInput {
     }
 
     guard !host.isEmpty, !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else {
-      return nil
+      return .notURL
     }
     let lowerHost = host.lowercased()
-    if hasExplicitPort || lowerHost == "localhost" || lowerHost == "127.0.0.1"
-      || lowerHost.hasSuffix(".local") || isIPv4(lowerHost)
-    {
-      return "http"
+    if hasExplicitPort || isLocalOrIPv4Host(lowerHost) {
+      return .scheme("http")
     }
-    return lowerHost.contains(".") ? "https" : nil
+    return lowerHost.contains(".") ? .scheme("https") : .notURL
+  }
+
+  private static func inferredBracketedScheme(for authority: Substring) -> SchemeInference {
+    guard let close = authority.firstIndex(of: "]") else { return .notURL }
+    let rest = authority[authority.index(after: close)...]
+    if !rest.isEmpty {
+      guard rest.hasPrefix(":") else { return .notURL }
+      if parseValidPort(rest.dropFirst()) == nil {
+        return normalizeDomain(String(authority[...close])).isEmpty ? .notURL : .invalidPort
+      }
+    }
+    return .scheme("http")
+  }
+
+  private static func isInvalidNumericPort(_ portPart: Substring, host: Substring) -> Bool {
+    guard !portPart.isEmpty, portPart.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" }) else {
+      return false
+    }
+    return !normalizeDomain(String(host)).isEmpty
+  }
+
+  private static func isLocalOrIPv4Host(_ lowerHost: String) -> Bool {
+    lowerHost == "localhost" || lowerHost == "127.0.0.1"
+      || lowerHost.hasSuffix(".local") || isIPv4(lowerHost)
   }
 
   private static func authorityPrefix(of input: String) -> Substring {
     let stop = input.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? input.endIndex
     return input[..<stop]
-  }
-
-  private static func isValidPort(_ text: Substring) -> Bool {
-    guard !text.isEmpty, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber),
-      let port = Int(text), (1...65535).contains(port)
-    else { return false }
-    return true
   }
 
   private static func isSchemeSyntax(_ text: Substring) -> Bool {

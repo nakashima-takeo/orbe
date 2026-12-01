@@ -63,17 +63,16 @@ final class BrowserURLInputTests: OrbeTestCase {
       ("example.com/docs?q=1#top", "https://example.com/docs?q=1#top"),
     ]
     for (input, expected) in cases {
-      XCTAssertEqual(BrowserURLInput.resolve(input)?.absoluteString, expected, "入力: \(input)")
+      XCTAssertEqual(
+        BrowserURLInput.resolveInput(input), .navigate(URL(string: expected)!), "入力: \(input)")
     }
   }
 
-  /// 空・空白を含む語句・裸語・非 HTTP(S) スキーム・不正なホストやポートは遷移させず nil で弾く。
+  /// 空・非 HTTP(S) スキーム・不正ポートは `.rejected` で弾き、空白を含む語句や裸語は検索へフォールバックする。
   func testResolveRejectsNonHTTPSchemesMalformedAndPlainWords() {
     let rejected = [
       "",
       "   \n\t ",
-      "hello world",
-      "orbe",
       "file:///etc/passwd",
       "javascript:alert(1)",
       "data:text/html,<h1>x</h1>",
@@ -84,14 +83,26 @@ final class BrowserURLInputTests: OrbeTestCase {
       "example.com:0",
       "example.com:65536",
       "127.0.0.1:99999",
+      "[::1]:0",
+    ]
+    for input in rejected {
+      XCTAssertEqual(
+        BrowserURLInput.resolveInput(input), .rejected, "拒否すべき入力が受理された: \(input)")
+    }
+
+    let searchFallbacks = [
+      "hello world",
+      "orbe",
       "foo..bar",
       ".example.com",
       "example.com.",
       "[::1",
-      "[::1]:0",
     ]
-    for input in rejected {
-      XCTAssertNil(BrowserURLInput.resolve(input), "拒否すべき入力が受理された: \(input)")
+    for input in searchFallbacks {
+      if case .search = BrowserURLInput.resolveInput(input) {
+        continue
+      }
+      XCTFail("直接遷移せず検索へフォールバックすべき入力: \(input)")
     }
   }
 

@@ -269,9 +269,9 @@ extension BrowserStore {
   // MARK: - Site zooms
 
   func siteZoomPercent(profileId: UUID, host: String) -> Int {
-    let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmedHost.isEmpty else { return BrowserZoom.defaultPercent }
-    return siteZooms[BrowserSiteZoomKey(profileId: profileId, host: trimmedHost)]
+    let normalizedHost = BrowserURLInput.normalizeSiteHostKey(host)
+    guard !normalizedHost.isEmpty else { return BrowserZoom.defaultPercent }
+    return siteZooms[BrowserSiteZoomKey(profileId: profileId, host: normalizedHost)]
       ?? BrowserZoom.defaultPercent
   }
 
@@ -279,21 +279,21 @@ extension BrowserStore {
   func setSiteZoom(
     profileId: UUID, host: String, zoomPercent: Int, now: Date = Date()
   ) -> BrowserStoreCommitResult<Int> {
-    let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmedHost.isEmpty, profiles.contains(where: { $0.id == profileId }) else {
+    let normalizedHost = BrowserURLInput.normalizeSiteHostKey(host)
+    guard !normalizedHost.isEmpty, profiles.contains(where: { $0.id == profileId }) else {
       return .failed
     }
     let clamped = BrowserZoom.clamp(zoomPercent)
-    let key = BrowserSiteZoomKey(profileId: profileId, host: trimmedHost)
+    let key = BrowserSiteZoomKey(profileId: profileId, host: normalizedHost)
     let current = siteZooms[key] ?? BrowserZoom.defaultPercent
     guard clamped != current else { return noopResult(clamped) }
     return commit { db, draft in
       if clamped == BrowserZoom.defaultPercent {
-        try db?.deleteSiteZoom(profileId: profileId, host: trimmedHost)
+        try db?.deleteSiteZoom(profileId: profileId, host: normalizedHost)
         draft.siteZooms.removeValue(forKey: key)
       } else {
         try db?.upsertSiteZoom(
-          profileId: profileId, host: trimmedHost, zoomPercent: clamped,
+          profileId: profileId, host: normalizedHost, zoomPercent: clamped,
           updatedAt: BrowserPersistence.storedInstant(now))
         draft.siteZooms[key] = clamped
       }

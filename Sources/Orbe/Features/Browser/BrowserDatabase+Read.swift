@@ -303,7 +303,8 @@ extension BrowserDatabase {
     let rows = try db.select("SELECT profile_id, host, zoom_percent FROM site_zooms", []) { s in
       guard let profileId = Self.canonicalUUID(s.text(at: 0)),
         validProfileIds.contains(profileId),
-        let host = s.text(at: 1), !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let host = s.text(at: 1), !host.isEmpty,
+        BrowserURLInput.normalizeSiteHostKey(host) == host
       else {
         throw Self.corrupt("invalid site_zooms row")
       }

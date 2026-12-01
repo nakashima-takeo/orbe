@@ -47,8 +47,8 @@ final class BrowserDataStoreRegistry {
     remover(profileId, completion)
   }
 
-  /// 指定プロファイルの `WKWebsiteDataStore` のみを対象に、対象ホストへ一致するサイトデータレコードと
-  /// 先頭ドット付き親ドメインを含む Cookie の両方を並列削除し、両完了後にメインスレッドで通知する。
+  /// 指定プロファイルの `WKWebsiteDataStore` のみを対象に、対象ホストへ一致する非 Cookie のサイトデータレコードと
+  /// `httpCookieStore` の該当 Cookie を並列削除し、両完了後にメインスレッドで通知する。
   func clearSiteData(
     for profileId: UUID, targetHost: String, completion: @escaping @MainActor (Bool) -> Void
   ) {
@@ -58,18 +58,19 @@ final class BrowserDataStoreRegistry {
       return
     }
     let dataStore = store(for: profileId)
-    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+    var recordTypes = WKWebsiteDataStore.allWebsiteDataTypes()
+    recordTypes.remove(WKWebsiteDataTypeCookies)
     let group = DispatchGroup()
 
     group.enter()
-    dataStore.fetchDataRecords(ofTypes: types) { records in
+    dataStore.fetchDataRecords(ofTypes: recordTypes) { records in
       let matched = records.filter {
         BrowserSiteDataMatcher.matchesRecordDisplayName($0.displayName, targetHost: normalized)
       }
       if matched.isEmpty {
         group.leave()
       } else {
-        dataStore.removeData(ofTypes: types, for: matched) {
+        dataStore.removeData(ofTypes: recordTypes, for: matched) {
           group.leave()
         }
       }

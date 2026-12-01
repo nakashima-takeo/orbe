@@ -114,7 +114,9 @@ extension L10n {
     .browserMorePrint: ("印刷 / PDF で保存", "Print / Save as PDF"),
     .browserMoreSiteSection: ("このサイトの設定", "Site Settings"),
     .browserMoreClearSiteData: ("このサイトのデータを消去", "Clear Site Data"),
-    .browserMoreClearSiteDataNote: ("Cookie・ストレージのみ", "Cookies and storage only"),
+    .browserMoreClearSiteDataNote: (
+      "このホストの Cookie・同ドメインのストレージ", "Host cookies & domain storage"
+    ),
     .browserMoreAlwaysExternal: ("常に外部ブラウザで開く", "Always Open in External Browser"),
     .browserMoreAlwaysExternalOnNamed: (
       "次回から %@ へ自動転送", "Auto-open in %@ next time"

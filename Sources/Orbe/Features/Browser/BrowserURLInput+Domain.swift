@@ -1,15 +1,15 @@
 import Darwin
 import Foundation
 
-/// ドメイン／ホスト表記の厳密正規化（ポート無し・小文字・IPv6 角括弧除去・先頭および末尾ドット除去）と
-/// HTTP(S) URL からの正準ホスト抽出。
+/// ドメイン／ホスト表記の厳密正規化（ポート無し・小文字・IPv6 角括弧除去・単一末尾ドット除去）、
+/// ポート付きサイトホストキー正規化、および HTTP(S) URL からの正準ホスト抽出。
 extension BrowserURLInput {
-  /// ドメイン／ホスト表記をポート無し・小文字・IPv6 角括弧除去・先頭および末尾ドット除去へ正規化する。
-  /// 不正なホスト（空・ポート付き・括弧不整合・空白や制御文字・URI 区切り文字・連続ドット等）は空文字を返し、
-  /// 常に冪等（`normalizeDomain(normalizeDomain(x)) == normalizeDomain(x)`）を保つ。
+  /// ドメイン／ホスト表記をポート無し・小文字・IPv6 角括弧除去・単一末尾ドット（FQDN）除去へ正規化する。
+  /// 不正なホスト（空・前後空白・先頭ドット・連続末尾ドット・ポート付き・括弧不整合・制御文字・URI 区切り文字・連続ドット等）は
+  /// 空文字を返し、常に冪等（`normalizeDomain(normalizeDomain(x)) == normalizeDomain(x)`）を保つ。
   static func normalizeDomain(_ raw: String) -> String {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let scalars = trimmed.unicodeScalars
+    let lower = raw.lowercased()
+    let scalars = lower.unicodeScalars
     guard !scalars.isEmpty else { return "" }
 
     if scalars.contains("[") || scalars.contains("]") {
@@ -22,15 +22,58 @@ extension BrowserURLInput {
     }
 
     if scalars.contains(":") {
-      return isValidIPv6Literal(trimmed) ? trimmed : ""
+      return isValidIPv6Literal(lower) ? lower : ""
     }
 
     var stripped = scalars[...]
-    while stripped.first == "." { stripped.removeFirst() }
-    while stripped.last == "." { stripped.removeLast() }
+    if stripped.last == "." {
+      stripped.removeLast()
+    }
     guard !stripped.isEmpty else { return "" }
     let value = String(stripped)
     return isValidDomainHost(value) ? value : ""
+  }
+
+  /// ポート付きサイトホストキー（`host` または `host:port`、IPv6 は `[addr]` / `[addr]:port`）を正規化する。
+  /// 前後空白・先頭ドット・連続末尾ドット・範囲外ポート等の不正入力は空文字を返し、常に冪等を保つ。
+  static func normalizeSiteHostKey(_ raw: String) -> String {
+    guard !raw.isEmpty else { return "" }
+    if raw.hasPrefix("[") {
+      guard let close = raw.firstIndex(of: "]") else { return "" }
+      let normalizedHost = normalizeDomain(String(raw[...close]))
+      guard !normalizedHost.isEmpty else { return "" }
+      let rest = raw[raw.index(after: close)...]
+      if rest.isEmpty {
+        return "[\(normalizedHost)]"
+      }
+      guard rest.hasPrefix(":"), let port = parseValidPort(rest.dropFirst()) else { return "" }
+      return "[\(normalizedHost)]:\(port)"
+    }
+    if raw.contains("[") || raw.contains("]") {
+      return ""
+    }
+    if let firstColon = raw.firstIndex(of: ":") {
+      if raw[raw.index(after: firstColon)...].contains(":") {
+        let normalizedHost = normalizeDomain(raw)
+        return normalizedHost.isEmpty ? "" : "[\(normalizedHost)]"
+      }
+      let hostPart = String(raw[..<firstColon])
+      let portPart = raw[raw.index(after: firstColon)...]
+      let normalizedHost = normalizeDomain(hostPart)
+      guard !normalizedHost.isEmpty, let port = parseValidPort(portPart) else { return "" }
+      return "\(normalizedHost):\(port)"
+    }
+    return normalizeDomain(raw)
+  }
+
+  /// ASCII 数字列が有効な TCP ポート番号（`1...65535`）なら整数値を返す。
+  static func parseValidPort(_ text: Substring) -> Int? {
+    guard !text.isEmpty,
+      text.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+      let port = Int(text),
+      (1...65535).contains(port)
+    else { return nil }
+    return port
   }
 
   /// HTTP(S) URL からポート無しの正規化ホストを抽出する。非 HTTP(S) や不正ホスト・不正ポートは `nil`。

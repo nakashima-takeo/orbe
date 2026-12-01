@@ -16,14 +16,13 @@ extension BrowserURLInputTests {
       XCTAssertFalse(
         BrowserURLInput.isValidHTTPNavigationURL(URL(string: invalid)),
         "範囲外ポートの HTTP(S) URL は拒否する: \(invalid)")
-      XCTAssertNil(BrowserURLInput.resolve(invalid), "resolve でも拒否する: \(invalid)")
       XCTAssertEqual(
         BrowserURLInput.resolveInput(invalid), .rejected, "resolveInput でも拒否: \(invalid)")
     }
 
-    let withQueryURL = BrowserURLInput.resolve("example.com/cb?next=https://target.example/a")
     XCTAssertEqual(
-      withQueryURL?.absoluteString, "https://example.com/cb?next=https://target.example/a",
+      BrowserURLInput.resolveInput("example.com/cb?next=https://target.example/a"),
+      .navigate(URL(string: "https://example.com/cb?next=https://target.example/a")!),
       "クエリ値に :// を含むスキーム省略 URL は検索へ落とさず直接遷移する")
     XCTAssertEqual(
       BrowserURLInput.resolveInput("localhost:5173/auth?redirect=http://127.0.0.1:3000/done"),

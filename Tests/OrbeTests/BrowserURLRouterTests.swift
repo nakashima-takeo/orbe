@@ -11,8 +11,8 @@ import XCTest
 /// または端末リンクがブラウザのタブ一時バイパスに巻き込まれて外部へ渡らなくなる。
 final class BrowserURLRouterTests: OrbeTestCase {
   private static let validDomainCases: [(raw: String, expected: String)] = [
-    ("  Example.COM.  ", "example.com"),
-    ("..sub.example.com..", "sub.example.com"),
+    ("Example.COM.", "example.com"),
+    ("sub.example.com.", "sub.example.com"),
     ("[::1]", "::1"),
     ("::1", "::1"),
     ("[2001:DB8::1]", "2001:db8::1"),
@@ -28,6 +28,8 @@ final class BrowserURLRouterTests: OrbeTestCase {
 
   private static let invalidDomainCases = [
     "", "   ", ".", "..", "...",
+    "  Example.COM.  ", " example.com", "example.com ", ".example.com", "example.com..",
+    "..sub.example.com..",
     "[[::1]]", ".[::1].", ".::1", "::1.",
     "[ example.com ]", "[   ]", "[]", "[::1]:8080", "[ ::1 ]", "[example.com]",
     "[::1%en0.]", "::1%en 0", "::1%en/0", "::1%", "::1%%en0", "::1\0abc",

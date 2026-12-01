@@ -31,7 +31,7 @@ extension BrowserStoreTests {
       }
 
       XCTAssertEqual(
-        store.setExternalHandoffHost("  WWW.Netflix.COM. ", enabled: true, now: t0),
+        store.setExternalHandoffHost("WWW.Netflix.COM.", enabled: true, now: t0),
         .persisted(true))
       XCTAssertEqual(
         store.setExternalHandoffHost("[::1]", enabled: true, now: t0),
@@ -81,7 +81,7 @@ extension BrowserStoreTests {
   func testExternalHandoffHostInMemoryModeAndInvalidDisable() {
     let store = BrowserStore.inMemory(language: .ja)
     XCTAssertEqual(
-      store.setExternalHandoffHost("  Example.COM. ", enabled: true, now: Self.baseTime),
+      store.setExternalHandoffHost("Example.COM.", enabled: true, now: Self.baseTime),
       .inMemory(true))
     XCTAssertEqual(
       store.setExternalHandoffHost("example.com", enabled: true, now: Self.baseTime),
@@ -108,10 +108,8 @@ extension BrowserStoreTests {
     let folder = try browserFolder()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let db = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
-    let v2Schema = BrowserDatabase.schema.replacingOccurrences(
-      of: BrowserDatabase.externalHandoffHostsTableSQL, with: "")
     try db.exec("PRAGMA foreign_keys = ON;")
-    try db.exec(v2Schema)
+    try db.exec(Self.frozenVersion2Schema)
     try db.run(
       """
       INSERT INTO profiles (id, name, color, mcp_allowed, position, created_at)

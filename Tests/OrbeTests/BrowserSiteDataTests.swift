@@ -26,8 +26,11 @@ final class BrowserSiteDataTests: OrbeTestCase {
     XCTAssertNil(BrowserSiteDataMatcher.targetHost(for: URL(string: "https://./")))
     XCTAssertNil(BrowserSiteDataMatcher.targetHost(for: nil))
 
-    XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain(" ..Example.COM. "), "example.com")
+    XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("Example.COM."), "example.com")
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("[::1]"), "::1")
+    XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain(" ..Example.COM. "), "")
+    XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain(".example.com"), "")
+    XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("example.com.."), "")
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("..."), "")
     XCTAssertEqual(BrowserSiteDataMatcher.normalizeDomain("[]"), "")
 
