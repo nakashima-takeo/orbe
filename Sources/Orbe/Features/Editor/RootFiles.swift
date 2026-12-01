@@ -1,8 +1,8 @@
 import Foundation
 import OrbeEditorCore
 
-/// 根（`GitWorktreeRoot.root(of:)` の値）1 つにつき 1 つの、監視・git 状態・一覧・新規作成・版の本文・git の書き込みを
-/// 担うサービス。握る者（文書の結線・面のツリー・プロジェクト検索・diff・ソース管理パネル）がいる間だけ生き、離されれば監視が止まる。書き込みが
+/// 根（`GitWorktreeRoot.root(of:)` の値）1 つにつき 1 つの、監視・git 状態・一覧・新規作成・版の本文・差分の行数・git の
+/// 書き込みを担うサービス。握る者（文書の結線・面のツリー・プロジェクト検索・diff・ソース管理パネル）がいる間だけ生き、離されれば監視が止まる。書き込みが
 /// 完了を返すまでは、その返りを待つ処理も握る（→ `RootFiles+Writes`）。
 ///
 /// git 管理下かどうかはここで決める: 根に `.git` があれば `GitRepo` を開き、git の綴りを正規形に揃えて根と
@@ -17,31 +17,6 @@ import OrbeEditorCore
 /// （git-lfs のネットワーク等）で遅くなりうるから——その後ろにバッジと書き込みの完了を並べない。
 @MainActor
 final class RootFiles {
-  struct Entry: Equatable {
-    let name: String
-    let url: URL
-    /// symlink は辿らない（リンク自体の種類）。
-    let isDirectory: Bool
-  }
-
-  enum Change: Equatable {
-    /// 変わったパス（根の綴りの絶対パス）。
-    case paths(Set<String>)
-    /// 取りこぼしがあった。全部見直す。
-    case scanAll
-
-    func includes(_ path: String) -> Bool {
-      switch self {
-      case .paths(let paths): return paths.contains(path)
-      case .scanAll: return true
-      }
-    }
-  }
-
-  enum Error: Swift.Error, Equatable {
-    case alreadyExists(URL)
-  }
-
   private final class WeakRef {
     weak var value: RootFiles?
     init(_ value: RootFiles) { self.value = value }
@@ -73,6 +48,8 @@ final class RootFiles {
   private var gitWatcher: RepoWatcher?
   /// 関心のある版 → OID と本文の状態。
   private var versions: [Version: Settled] = [:]
+  /// 関心のある差分の行数（→ `RootFiles+LineCounts`）。
+  let lineCounts = LineCounts()
   private var statusJob = RefreshJob()
   private var versionJob = RefreshJob()
   /// 版の本文の取り直しを、次の周に始めると決めてある。
@@ -94,6 +71,7 @@ final class RootFiles {
   private struct Observation {
     weak var observer: RootFilesObserver?
     var versions: Set<Version>
+    let counted: Set<CountedDiff>
 
     var isLive: Bool { observer != nil }
   }
@@ -102,6 +80,7 @@ final class RootFiles {
   private struct LiveObservation {
     let observer: RootFilesObserver
     let versions: Set<Version>
+    let counted: Set<CountedDiff>
   }
 
   /// 取り終えた版——OID（その版に無い・まだ状態の無い版で取れなかったときは nil）と本文の状態。
@@ -144,12 +123,15 @@ final class RootFiles {
 
   // MARK: - 観測者
 
-  /// weak に持つ。`versions` は本文を追う版。追う集合は生きている観測者の関心の和集合で、観測者が消えれば関心も
-  /// 消える。既に取れている版の状態は `state(of:)` で同期に引ける。
-  func addObserver(_ observer: RootFilesObserver, versions: Set<Version> = []) {
+  /// weak に持つ。`versions` は本文を追う版、`counted` は行数を数える差分。追う集合は生きている観測者の関心の和集合で、
+  /// 観測者が消えれば関心も消える。既に取れている版の状態は `state(of:)` で同期に引ける。
+  func addObserver(
+    _ observer: RootFilesObserver, versions: Set<Version> = [], counted: Set<CountedDiff> = []
+  ) {
     prune()
-    observations.append(Observation(observer: observer, versions: versions))
+    observations.append(Observation(observer: observer, versions: versions, counted: counted))
     if !versions.isEmpty { requestVersionRefresh() }
+    if !counted.isEmpty { requestLineCountsRefresh() }
   }
 
   /// 観測者の関心を置き換える（diff の rename の元パスが変わったときなど）。増えた版があれば取り直す。
@@ -175,7 +157,9 @@ final class RootFiles {
   /// 生きている観測者だけ（死んだ要素は次の観測者の出入りで `prune` が捨てる）。読む側は必ずここを通る。
   private var live: [LiveObservation] {
     observations.compactMap { observation in
-      observation.observer.map { LiveObservation(observer: $0, versions: observation.versions) }
+      observation.observer.map {
+        LiveObservation(observer: $0, versions: observation.versions, counted: observation.counted)
+      }
     }
   }
 
@@ -184,10 +168,16 @@ final class RootFiles {
     live.reduce(into: Set<Version>()) { $0.formUnion($1.versions) }
   }
 
+  /// 生きている観測者の、行数を数える差分の和集合。
+  var countedDiffs: Set<CountedDiff> {
+    live.reduce(into: Set<CountedDiff>()) { $0.formUnion($1.counted) }
+  }
+
   private func dropUnwantedVersions() {
     let wanted = interests
     versions = versions.filter { wanted.contains($0.key) }
     blobFailures = blobFailures.filter { wanted.contains($0.key) }
+    lineCounts.keep(countedDiffs)
   }
 
   /// 実体のパス `url` の根からの相対パス（根の外なら nil）。
@@ -246,6 +236,7 @@ final class RootFiles {
       // 通知と待ち手を呼ぶ間も「実行中」を保つ——その中から取り直しを求められても（書き込みの完了の中で次の書き込みを
       // 始める等）、ここで 2 本目を並走させず「もう 1 回」に畳む。
       for waiter in waiters { waiter() }
+      requestLineCountsRefresh()
       statusJob.isRunning = false
       if statusJob.again {
         statusJob.again = false

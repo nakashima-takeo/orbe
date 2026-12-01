@@ -59,6 +59,11 @@ extension ScmPanel {
     changes.file(in: rowID(of: key).section, path: key.path)
   }
 
+  /// diff `key` の追加と削除の行数（根のサービスが、本体に出している diff について数えた値。まだ数えていなければ nil）。
+  func lineCounts(of key: EditorDiff.Key) -> GitLineCounts? {
+    liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, staged: key.kind == .staged)]
+  }
+
   /// 行 `id` の祖先（親「ソース管理」とその区分）を開き、行が組に在れば選ぶ。区分を開いた後の組み直しを待つ間と、status が
   /// まだ届かない間は、行が組に無いので選ばない。選んだら true。
   func reveal(_ id: ScmRowID) -> Bool {

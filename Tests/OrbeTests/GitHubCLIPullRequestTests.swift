@@ -93,10 +93,12 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
   }
 
-  private func file(_ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED")
-    -> String
-  {
-    #"{"path":"\#(path)","changeType":"\#(change)","viewerViewedState":"\#(viewed)"}"#
+  private func file(
+    _ path: String, _ change: String = "MODIFIED", _ viewed: String = "UNVIEWED",
+    lines: (Int, Int) = (0, 0)
+  ) -> String {
+    #"{"path":"\#(path)","changeType":"\#(change)","viewerViewedState":"\#(viewed)","#
+      + #""additions":\#(lines.0),"deletions":\#(lines.1)}"#
   }
 
   /// 1 ページ目。コミットの列には総数（`commitCount`）を足す。
@@ -129,19 +131,24 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
   }
 
   /// 続きのページを最後まで読むと、PR の値と全件のコミット・変更ファイルが揃う。確認済みは「確認済み」だけが真で、後の push で
-  /// 外れたもの（DISMISSED）は偽。Orbe が知らない変化の種類は「変更」として読み、一覧ごと読めなくしない。
+  /// 外れたもの（DISMISSED）は偽。Orbe が知らない変化の種類は「変更」として読み、一覧ごと読めなくしない。変更ファイルごとの
+  /// 追加と削除の行数は、GitHub が数えた値のまま。
   func testEveryPageIsReadIntoOneContent() throws {
     try serve(
       "first",
       firstPage(
         commits: page(
           [commit("c1"), commit("c1b", author: #"{"name":"Bot","user":null}"#)], next: "C1"),
-        files: page([file("a", "ADDED", "VIEWED"), file("b", "RENAMED", "DISMISSED")], next: "F1"),
+        files: page(
+          [file("a", "ADDED", "VIEWED", lines: (72, 0)), file("b", "RENAMED", "DISMISSED")],
+          next: "F1"),
         author: "null", commitCount: 300))
     try serve("commits-C1", nextPage("commits", page([commit("c2")], next: "C2")))
     try serve("commits-C2", nextPage("commits", page([commit("c3")], next: nil)))
     try serve(
-      "files-F1", nextPage("files", page([file("c", "CHANGED"), file("d", "NEW_KIND")], next: nil)))
+      "files-F1",
+      nextPage(
+        "files", page([file("c", "CHANGED", lines: (6, 2)), file("d", "NEW_KIND")], next: nil)))
 
     let content = try XCTUnwrap(read()).get()
 
@@ -162,9 +169,9 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertEqual(
       content.files,
       [
-        .init(path: "a", change: .added, isViewed: true),
+        .init(path: "a", change: .added, isViewed: true, additions: 72),
         .init(path: "b", change: .renamed, isViewed: false),
-        .init(path: "c", change: .typeChanged, isViewed: false),
+        .init(path: "c", change: .typeChanged, isViewed: false, additions: 6, deletions: 2),
         .init(path: "d", change: .modified, isViewed: false),
       ])
   }
