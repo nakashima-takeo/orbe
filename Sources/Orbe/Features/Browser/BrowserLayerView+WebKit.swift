@@ -93,7 +93,7 @@ extension BrowserLayerView {
   }
 
   func syncContentVisibility(for runtime: BrowserTabRuntime?) {
-    let showingCard = isShowingHandoffCard
+    let showingCard = effectiveShowingHandoffCard
     handoffHost.isHidden = !showingCard
     if showingCard {
       newTabHost.isHidden = true
@@ -105,7 +105,7 @@ extension BrowserLayerView {
   }
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
-    if let handoff = session.activeHandoffState {
+    if let handoff = handoffCardModel.frozenState ?? session.activeHandoffState {
       toolbar.rawURL = handoff.url.absoluteString
       toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
       toolbar.canGoBack = handoff.hasUnderlyingPage

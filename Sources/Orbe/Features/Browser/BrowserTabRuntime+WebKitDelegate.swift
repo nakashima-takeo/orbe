@@ -15,7 +15,9 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       let isAllowedSource =
         navigationAction.sourceFrame.isMainFrame
         || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
-      if isAllowedSource, let scheme, Self.allowedDownloadSchemes.contains(scheme) {
+      if canStartDownload?() ?? true, isAllowedSource,
+        let scheme, Self.allowedDownloadSchemes.contains(scheme)
+      {
         if isMainFrame {
           markPendingNavigationConvertedToDownload()
         }
@@ -63,7 +65,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     let isAttachment = Self.isAttachmentContentDisposition(navigationResponse.response)
     if !navigationResponse.canShowMIMEType || isAttachment {
       let scheme = navigationResponse.response.url?.scheme?.lowercased()
-      if navigationResponse.isForMainFrame,
+      if canStartDownload?() ?? true, navigationResponse.isForMainFrame,
         let scheme, Self.allowedDownloadSchemes.contains(scheme)
       {
         markPendingNavigationConvertedToDownload()

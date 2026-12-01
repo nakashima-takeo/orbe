@@ -40,6 +40,8 @@ final class BrowserSession {
   var onActiveConsoleChange: ((BrowserTabRuntime) -> Void)?
   var onActiveDialogChange: ((BrowserTabRuntime) -> Void)?
   var canPresentJSDialogForTab: ((UUID) -> Bool)?
+  /// アクティブタブの遷移時に既定外部ブラウザを自動起動してよいか（前面キー窓・オーバーレイなし・非めくり）。
+  var canAutoOpenExternalURL: (() -> Bool)?
 
   var activeRuntime: BrowserTabRuntime? {
     store.activeTab.flatMap { runtimes[$0.id] }
@@ -194,11 +196,13 @@ final class BrowserSession {
   // MARK: - 内部調停
 
   func syncVisibilityAndDisplay(touchingLeavingTab: Bool = true) {
+    var detachedRuntime: BrowserTabRuntime?
+    defer { detachedRuntime?.invalidate() }
     let current = now()
     let previous = visibleTabId
     let next = isBrowserOpen ? store.activeTab?.id : nil
     if previous != next {
-      clearTransientHandoffOnLeave(previous)
+      detachedRuntime = clearTransientHandoffOnLeave(previous)
       if touchingLeavingTab, let previous {
         _ = store.touchTabActive(previous, now: current)
       }
@@ -213,9 +217,11 @@ final class BrowserSession {
 
   /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
   func syncActiveDisplay() {
+    var detachedRuntime: BrowserTabRuntime?
+    defer { detachedRuntime?.invalidate() }
     let activeTab = store.activeTab
     if let tab = activeTab {
-      reconcilePendingBackgroundHandoff(for: tab)
+      detachedRuntime = reconcilePendingBackgroundHandoff(for: tab)
       if handoffStates[tab.id] != nil {
         onActiveDisplayChange?(runtimes[tab.id])
         return
@@ -280,7 +286,11 @@ final class BrowserSession {
     }
     body()
   }
+}
 
+// MARK: - 保留データストア削除の排出
+
+extension BrowserSession {
   func scheduleDrainPendingStoreRemovals(delay: TimeInterval) {
     guard isStarted, !dataStores.isIsolated, !store.pendingStoreRemovals.isEmpty else { return }
     cancelScheduledStoreRemoval?()

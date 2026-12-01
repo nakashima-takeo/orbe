@@ -49,6 +49,9 @@ extension BrowserLayerView {
 
   var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
   var isShowingHandoffCard: Bool { session.activeHandoffState != nil }
+  var effectiveShowingHandoffCard: Bool {
+    handoffCardModel.frozenState != nil || isShowingHandoffCard
+  }
   var hasLiveWebView: Bool { !isShowingHandoffCard && webView != nil && hasNavigated }
   /// Apple Handoff の単一出典（確定済みページのみ。未到達 URL や案内カード表示中は `nil`）。
   var handoffPageContext: BrowserHandoffPageContext? {
@@ -201,6 +204,7 @@ extension BrowserLayerView {
     let previous = mode
     let wasSidebarOpen = isSidebarOpen
     let wasNarrowOverlay = isSidebarOverlay
+    let closingHandoff = (previous.isOpen && next == .closed) ? session.activeHandoffState : nil
     let closingWidth: CGFloat? =
       previous.isOpen && next == .closed && sheetView.frame.width > 0
       ? sheetView.frame.width : nil
@@ -232,6 +236,7 @@ extension BrowserLayerView {
       toolbar.isPeeking = false
       isSheetHovered = false
     }
+    handoffCardModel.frozenState = closingHandoff
     session.setBrowserOpen(next.isOpen)
     let fadeTarget: Fade? =
       if previous == .closed && next.isOpen {

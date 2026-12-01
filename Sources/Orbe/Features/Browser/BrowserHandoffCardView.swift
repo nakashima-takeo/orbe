@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 /// 外部転送案内カードから `BrowserLayerView` への一方向コールバック束。
@@ -10,82 +11,113 @@ final class BrowserHandoffCardActions {
   var onTapBackground: () -> Void = {}
 }
 
+/// 外部転送案内カードの表示凍結モデル（アニメーション付き閉鎖フェード中のみ閉鎖直前のカードを保持する）。
+@Observable @MainActor
+final class BrowserHandoffCardModel {
+  var frozenState: BrowserHandoffState?
+}
+
 /// 外部ブラウザ自動転送時に本文領域へ表示するネイティブ案内カード。
 /// WebKit を起動せず不透明度 100% の `Theme.Color.bgBase` 地に収め、再送・今回限り Orbe 内閲覧・ルール切替を提供する。
 struct BrowserHandoffCardView: View {
+  let model: BrowserHandoffCardModel
   let session: BrowserSession
   let localization: LocalizationStore
-  let fontResolver: ChromeFontResolver
   let actions: BrowserHandoffCardActions
 
   var body: some View {
-    GeometryReader { proxy in
-      let isNarrow = proxy.size.width < Theme.Layout.browserHandoffNarrowThreshold
-      let outerPadX: CGFloat = isNarrow ? Theme.Space.bar : Theme.Space.phrase
-      let cardPad: CGFloat = isNarrow ? Theme.Space.bar : Theme.Space.phrase
+    Group {
+      if let state = model.frozenState ?? session.activeHandoffState {
+        let content = resolveContent(for: state)
+        GeometryReader { proxy in
+          let isNarrow = proxy.size.width < Theme.Layout.browserHandoffNarrowThreshold
+          let outerPadX: CGFloat = isNarrow ? Theme.Space.bar : Theme.Space.phrase
+          let cardPad: CGFloat = isNarrow ? Theme.Space.bar : Theme.Space.phrase
 
-      ScrollView(.vertical) {
-        Group {
-          if let state = session.activeHandoffState {
-            handoffCard(for: state, isNarrow: isNarrow, cardPadding: cardPad)
+          ScrollView(.vertical) {
+            handoffCard(content: content, cardPadding: cardPad)
+              .padding(.horizontal, outerPadX)
+              .padding(.vertical, Theme.Space.phrase)
+              .frame(maxWidth: .infinity)
+              .frame(minHeight: proxy.size.height, alignment: .center)
+              .background(
+                Color.theme.bgBase
+                  .contentShape(Rectangle())
+                  .onTapGesture(perform: actions.onTapBackground)
+              )
           }
+          .scrollIndicators(.never)
+          .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .padding(.horizontal, outerPadX)
-        .padding(.vertical, Theme.Space.phrase)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: proxy.size.height, alignment: .center)
-        .background(
-          Color.theme.bgBase
-            .contentShape(Rectangle())
-            .onTapGesture(perform: actions.onTapBackground)
-        )
+      } else {
+        Color.theme.bgBase
       }
-      .scrollIndicators(.never)
-      .frame(width: proxy.size.width, height: proxy.size.height)
     }
     .background(Color.theme.bgBase)
     .environment(\.localization, localization)
-    .environment(\.chromeFontResolver, fontResolver)
   }
 
-  private func handoffCard(
-    for state: BrowserHandoffState, isNarrow: Bool, cardPadding: CGFloat
-  ) -> some View {
+  /// URL ボックス表示用に `user` / `password` を除去してから Bidi・制御文字を無害化する。
+  static func sanitizedDisplayURL(_ url: URL) -> String {
+    let stripped: String
+    if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+      components.user = nil
+      components.password = nil
+      stripped = components.string ?? url.absoluteString
+    } else {
+      stripped = url.absoluteString
+    }
+    return BrowserURLInput.sanitizeForDisplay(stripped)
+  }
+
+  private struct CardContent {
+    let host: String
+    let displayURL: String
+    let isRuleEnabled: Bool
+    let hasUnderlyingPage: Bool
+    let copy: CardCopy
+  }
+
+  private func resolveContent(for state: BrowserHandoffState) -> CardContent {
     let isRuleEnabled = session.store.isExternalHandoffHost(state.host)
     let browserName = session.services.defaultExternalBrowserName()
-    let copy = resolveCopy(
-      state: state, isRuleEnabled: isRuleEnabled, browserName: browserName)
-    let sanitizedHost = BrowserURLInput.sanitizeForDisplay(state.host)
-    let sanitizedURL = BrowserURLInput.sanitizeForDisplay(state.url.absoluteString)
+    let copy = resolveCopy(state: state, isRuleEnabled: isRuleEnabled, browserName: browserName)
+    return CardContent(
+      host: BrowserURLInput.sanitizeForDisplay(state.host),
+      displayURL: Self.sanitizedDisplayURL(state.url),
+      isRuleEnabled: isRuleEnabled,
+      hasUnderlyingPage: state.hasUnderlyingPage,
+      copy: copy)
+  }
 
-    return VStack(alignment: .leading, spacing: 0) {
-      badgePill(host: sanitizedHost)
+  private func handoffCard(content: CardContent, cardPadding: CGFloat) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      badgePill(host: content.host)
         .padding(.bottom, Theme.Space.beat)
 
-      Text(copy.title)
+      Text(content.copy.title)
         .font(Font.theme.browserHandoffTitle)
         .foregroundStyle(Color.theme.textPrimary)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.bottom, Theme.Space.step)
 
-      Text(copy.description)
+      Text(content.copy.description)
         .font(Font.theme.browserSidebarTab)
         .foregroundStyle(Color.theme.textSecondary)
         .lineSpacing(4)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.bottom, Theme.Space.beat)
 
-      urlBox(sanitizedURL)
+      urlBox(content.displayURL)
         .padding(.bottom, Theme.Space.beat)
 
-      ruleToggleRow(isRuleEnabled: isRuleEnabled)
+      ruleToggleRow(isRuleEnabled: content.isRuleEnabled)
         .padding(.bottom, Theme.Space.bar)
 
       actionButtons(
-        primaryTitle: copy.primaryTitle,
-        secondaryTitle: copy.secondaryTitle,
-        hasUnderlyingPage: state.hasUnderlyingPage,
-        isNarrow: isNarrow)
+        primaryTitle: content.copy.primaryTitle,
+        secondaryTitle: content.copy.secondaryTitle,
+        hasUnderlyingPage: content.hasUnderlyingPage)
     }
     .padding(cardPadding)
     .frame(maxWidth: Theme.Layout.browserHandoffCardMaxWidth, alignment: .leading)
@@ -167,14 +199,31 @@ struct BrowserHandoffCardView: View {
     .onTapGesture(perform: actions.onToggleAlwaysExternal)
   }
 
-  @ViewBuilder
   private func actionButtons(
     primaryTitle: String,
     secondaryTitle: String,
-    hasUnderlyingPage: Bool,
-    isNarrow: Bool
+    hasUnderlyingPage: Bool
   ) -> some View {
-    if isNarrow {
+    ViewThatFits(in: .horizontal) {
+      VStack(alignment: .leading, spacing: Theme.Space.beat) {
+        HStack(spacing: Theme.Space.step) {
+          Spacer(minLength: 0)
+          BrowserHandoffButton(
+            title: secondaryTitle, isPrimary: false, fullWidth: false,
+            action: actions.onOpenInApp
+          )
+          .fixedSize(horizontal: true, vertical: false)
+          BrowserHandoffButton(
+            title: primaryTitle, shortcut: "⌘⇧O", isPrimary: true, fullWidth: false,
+            action: actions.onOpenExternal
+          )
+          .fixedSize(horizontal: true, vertical: false)
+        }
+        if hasUnderlyingPage {
+          returnToPageButton(fullWidth: false)
+        }
+      }
+
       VStack(spacing: Theme.Space.step) {
         BrowserHandoffButton(
           title: primaryTitle, shortcut: "⌘⇧O", isPrimary: true, fullWidth: true,
@@ -184,21 +233,6 @@ struct BrowserHandoffCardView: View {
           action: actions.onOpenInApp)
         if hasUnderlyingPage {
           returnToPageButton(fullWidth: true)
-        }
-      }
-    } else {
-      VStack(alignment: .leading, spacing: Theme.Space.beat) {
-        HStack(spacing: Theme.Space.step) {
-          Spacer(minLength: 0)
-          BrowserHandoffButton(
-            title: secondaryTitle, isPrimary: false, fullWidth: false,
-            action: actions.onOpenInApp)
-          BrowserHandoffButton(
-            title: primaryTitle, shortcut: "⌘⇧O", isPrimary: true, fullWidth: false,
-            action: actions.onOpenExternal)
-        }
-        if hasUnderlyingPage {
-          returnToPageButton(fullWidth: false)
         }
       }
     }
@@ -287,6 +321,8 @@ private struct BrowserHandoffButton: View {
         Text(shortcut)
           .font(Font.theme.browserSidebarMeta)
           .foregroundStyle(isPrimary ? Color.theme.onAccent : Color.theme.textMuted)
+          .lineLimit(1)
+          .fixedSize()
           .padding(.horizontal, 5)
           .frame(height: 17)
           .background(

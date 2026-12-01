@@ -37,6 +37,7 @@ final class BrowserTabRuntime: NSObject {
   var onDialogChange: (() -> Void)?
   var onDownloadRequested: ((WKDownload, String?) -> Void)?
   var onEmptyTabDownloadConverted: (() -> Void)?
+  var canStartDownload: (() -> Bool)?
   var canPresentJSDialog: (() -> Bool)?
   /// メインフレーム遷移および同一オリジン検証済み `createWebViewWith` を外部転送または裏遷移遮断で抑止するか。
   var shouldInterceptMainFrameNavigation: ((URL) -> Bool)?
@@ -139,6 +140,7 @@ final class BrowserTabRuntime: NSObject {
     onDialogChange = nil
     onDownloadRequested = nil
     onEmptyTabDownloadConverted = nil
+    canStartDownload = nil
     canPresentJSDialog = nil
     shouldInterceptMainFrameNavigation = nil
     consoleLog.onChange = nil

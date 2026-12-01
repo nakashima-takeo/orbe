@@ -216,4 +216,46 @@ extension WindowControllerBrowserTests {
     XCTAssertEqual(wc.browserSession.store.activeTab?.id, emptyTabId, "空 TODAY タブを再利用する")
     XCTAssertEqual(wc.browserSession.store.tabs.count, countBefore)
   }
+
+  /// 非キーウィンドウ・前面オーバーレイ・`⌥` めくり中のアクティブタブ遷移では、
+  /// 外部ブラウザを無断前面起動せず受動待機カード表示に留める実配線を守る。
+  @MainActor
+  func testHandoffAutoOpenBlockedWhenWindowNotKeyOverlayVisibleOrPeeking() throws {
+    let (window, wc) = try makeTerminalLinkController(caseName: "handoff-auto-open-gate")
+    let fake = try XCTUnwrap(wc.browserSession.services as? BrowserToolsServicesFake)
+    let externalURL = URL(string: "https://www.netflix.com/watch/gate")!
+    window.isKey = true
+    wc.setBrowserMode(.sheet, animated: false)
+    XCTAssertTrue(wc.browserSession.setExternalHandoffHost("www.netflix.com", enabled: true))
+
+    // 1. 非キーウィンドウ中は外部起動せず受動待機カードに留める。
+    window.isKey = false
+    XCTAssertTrue(wc.browserSession.load(externalURL))
+    XCTAssertTrue(fake.openedExternalURLs.isEmpty, "非キーウィンドウ中は外部ブラウザを無断起動しない")
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, false)
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.isPendingBackgroundRedirect, false)
+
+    // 2. 前面オーバーレイ表示中も外部起動せず受動待機カードに留める。
+    window.isKey = true
+    wc.model.overlay = .help
+    XCTAssertTrue(wc.browserSession.load(externalURL))
+    XCTAssertTrue(fake.openedExternalURLs.isEmpty, "前面オーバーレイ表示中は外部ブラウザを無断起動しない")
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, false)
+    wc.model.overlay = .none
+
+    // 3. ⌥ めくり中も外部起動せず受動待機カードに留める。
+    let option = OptionHoldDriver(wc)
+    option.hold()
+    XCTAssertTrue(wc.browserPeeking)
+    XCTAssertTrue(wc.browserSession.load(externalURL))
+    XCTAssertTrue(fake.openedExternalURLs.isEmpty, "⌥ めくり中は外部ブラウザを無断起動しない")
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, false)
+    option.send([])
+    XCTAssertFalse(wc.browserPeeking)
+
+    // 4. 対の確かめ: 前面キー窓・オーバーレイなし・非めくりなら通常通り自動起動する。
+    XCTAssertTrue(wc.browserSession.load(externalURL))
+    XCTAssertEqual(fake.openedExternalURLs, [externalURL])
+    XCTAssertEqual(wc.browserSession.activeHandoffState?.openedExternally, true)
+  }
 }

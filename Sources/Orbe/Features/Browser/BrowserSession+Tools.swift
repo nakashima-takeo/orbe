@@ -26,8 +26,26 @@ extension BrowserSession {
       else { return }
       self.onActiveDialogChange?(runtime)
     }
+    wireRuntimeDownloadHooks(runtime)
+    runtime.canPresentJSDialog = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
+    }
+    runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      return self.handleWebKitMainFrameNavigation(url, for: runtime)
+    }
+  }
+
+  private func wireRuntimeDownloadHooks(_ runtime: BrowserTabRuntime) {
+    runtime.canStartDownload = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      return self.handoffStates[runtime.tabId] == nil
+    }
     runtime.onDownloadRequested = { [weak self, weak runtime] download, suggestedName in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else {
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil
+      else {
         download.cancel(nil)
         return
       }
@@ -41,14 +59,6 @@ extension BrowserSession {
       if self.store.activeTab?.id == runtime.tabId {
         self.onActiveDisplayChange?(runtime)
       }
-    }
-    runtime.canPresentJSDialog = { [weak self, weak runtime] in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
-      return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
-    }
-    runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
-      return self.handleWebKitMainFrameNavigation(url, for: runtime)
     }
   }
 

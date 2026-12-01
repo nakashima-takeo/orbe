@@ -219,6 +219,7 @@ extension BrowserLayerView {
       let target, let layer, let from
     else {
       fade = nil
+      clearClosingHandoffFreezeIfNeeded()
       applyPresentation()
       return
     }
@@ -241,11 +242,18 @@ extension BrowserLayerView {
     CATransaction.setCompletionBlock { [weak self] in
       guard let self, generation == fadeGeneration else { return }
       fade = nil
+      clearClosingHandoffFreezeIfNeeded()
       applyPresentation()
       needsLayout = true
     }
     layer.add(animation, forKey: Self.fadeKey)
     CATransaction.commit()
+  }
+
+  private func clearClosingHandoffFreezeIfNeeded() {
+    guard handoffCardModel.frozenState != nil else { return }
+    handoffCardModel.frozenState = nil
+    syncToolbar(from: mountedRuntime)
   }
 
   private func fadeLayer(_ kind: Fade) -> CALayer? {
@@ -265,7 +273,7 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    let showingCard = isShowingHandoffCard
+    let showingCard = effectiveShowingHandoffCard
     handoffHost.isHidden = !showingCard
     newTabHost.isHidden = showingCard || hasNavigated
     webView?.isHidden = showingCard

@@ -46,6 +46,12 @@ extension WindowController {
       guard let self else { return false }
       return self.model.overlay != .none
     }
+    MainActor.assumeIsolated {
+      browserSession.canAutoOpenExternalURL = { [weak self] in
+        guard let self else { return false }
+        return self.window.isKeyWindow && self.model.overlay == .none && !self.browserPeeking
+      }
+    }
     browserView.onWindowCommand = { [weak self] command in
       self?.handleWindowCommand(command)
     }
@@ -75,7 +81,7 @@ extension WindowController {
           guard browserSession.prepareTerminalURLTab(targetURL) != nil else { return }
           setBrowserMode(.sheet, animated: true)
         } else {
-          browserView.prepareForExternalNavigation()
+          browserView.prepareForIncomingNavigation()
           guard browserSession.openTerminalURLWhileOpen(targetURL) != nil else { return }
           browserWasFocused = true
           if model.overlay == .none {

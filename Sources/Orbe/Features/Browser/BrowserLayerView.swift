@@ -17,6 +17,7 @@ final class BrowserLayerView: NSView {
   let snapBadge = BrowserSnapBadgeModel()
   let newTabModel = BrowserNewTabModel()
   let newTabActions = BrowserNewTabActions()
+  let handoffCardModel = BrowserHandoffCardModel()
   let handoffActions = BrowserHandoffCardActions()
   let sidebarActions = BrowserSidebarActions()
   let popoverModel = BrowserPopoverModel()
@@ -125,7 +126,7 @@ final class BrowserLayerView: NSView {
         fontResolver: fontResolver, actions: newTabActions))
     handoffHost = BrowserHandoffCardHost(
       rootView: BrowserHandoffCardView(
-        session: resolvedSession, localization: localization, fontResolver: fontResolver,
+        model: handoffCardModel, session: resolvedSession, localization: localization,
         actions: handoffActions))
     sidebarHost = BrowserSidebarHost(
       rootView: BrowserSidebarRoot(

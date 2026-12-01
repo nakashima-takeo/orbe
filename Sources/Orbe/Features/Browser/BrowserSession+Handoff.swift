@@ -19,15 +19,13 @@ extension BrowserSession {
   }
 
   /// アクティブタブから離脱する際、表示中の一時案内カードを破棄する（バックグラウンド待機は保持）。
-  /// 裏ページが無い未コミットランタイムだけが残っていた場合は合わせて解放し、再表示時のライブ再評価を保証する。
-  func clearTransientHandoffOnLeave(_ tabId: UUID?) {
+  /// 裏ページが無い未コミットランタイムだけが残っていた場合は辞書から切り離して返し、呼出元で UI アンマウント後に解放する。
+  func clearTransientHandoffOnLeave(_ tabId: UUID?) -> BrowserTabRuntime? {
     guard let tabId, let state = handoffStates[tabId], !state.isPendingBackgroundRedirect else {
-      return
+      return nil
     }
     handoffStates.removeValue(forKey: tabId)
-    if !state.hasUnderlyingPage, let runtime = runtimes[tabId], runtime.committedPage == nil {
-      runtimes.removeValue(forKey: tabId)?.invalidate()
-    }
+    return detachUncommittedRuntimeIfNeeded(for: tabId, state: state)
   }
 
   func clearHandoffAndBypass(for tabIds: [UUID]) {
@@ -38,21 +36,28 @@ extension BrowserSession {
   }
 
   /// 非アクティブ中に発生したリダイレクト待機カードを、次回アクティブ表示時にルールと照合して確定または破棄する。
-  func reconcilePendingBackgroundHandoff(for tab: BrowserTab) {
+  /// 破棄時に未コミットランタイムを切り離した場合は返し、呼出元の UI アンマウント後に解放する。
+  func reconcilePendingBackgroundHandoff(for tab: BrowserTab) -> BrowserTabRuntime? {
     guard isBrowserOpen,
       var state = handoffStates[tab.id],
       state.isPendingBackgroundRedirect
-    else { return }
+    else { return nil }
     let bypassed = bypassedHandoffHostsByTab[tab.id] ?? []
     if store.isExternalHandoffHost(state.host) && !bypassed.contains(state.host) {
       state.isPendingBackgroundRedirect = false
       handoffStates[tab.id] = state
-    } else {
-      handoffStates.removeValue(forKey: tab.id)
-      if !state.hasUnderlyingPage, let runtime = runtimes[tab.id], runtime.committedPage == nil {
-        runtimes.removeValue(forKey: tab.id)?.invalidate()
-      }
+      return nil
     }
+    handoffStates.removeValue(forKey: tab.id)
+    return detachUncommittedRuntimeIfNeeded(for: tab.id, state: state)
+  }
+
+  private func detachUncommittedRuntimeIfNeeded(
+    for tabId: UUID, state: BrowserHandoffState
+  ) -> BrowserTabRuntime? {
+    guard !state.hasUnderlyingPage, let runtime = runtimes[tabId], runtime.committedPage == nil
+    else { return nil }
+    return runtimes.removeValue(forKey: tabId)
   }
 
   /// 未 materialize タブの受動表示（再起動後・`⌘⇧T` 復元等）で自動転送ルール該当時に待機カードを立てる。
@@ -89,16 +94,11 @@ extension BrowserSession {
 
     let tab: BrowserTab
     let hasUnderlyingPage: Bool
+    let needsURLUpdate: Bool
     if let existing = activeTab {
       tab = existing
       hasUnderlyingPage = runtimes[existing.id]?.committedPage != nil
-      if !hasUnderlyingPage {
-        _ = store.updateTabNavigation(existing.id, url: targetURL, title: nil, now: now())
-      }
-      if let runtime = runtimes[existing.id] {
-        runtime.webView.stopLoading()
-        runtime.dialogQueue.cancelAll()
-      }
+      needsURLUpdate = !hasUnderlyingPage
     } else {
       guard let space = store.activeSpace,
         let created = store.openTab(
@@ -107,18 +107,15 @@ extension BrowserSession {
       else { return false }
       tab = created
       hasUnderlyingPage = false
+      needsURLUpdate = false
       if isBrowserOpen { visibleTabId = created.id }
     }
 
-    let openedExternally = isBrowserOpen ? services.openExternalURL(targetURL) : false
-    handoffStates[tab.id] = BrowserHandoffState(
-      url: targetURL,
-      host: host,
-      openedExternally: openedExternally,
-      hasUnderlyingPage: hasUnderlyingPage,
-      isPendingBackgroundRedirect: !isBrowserOpen)
-    onActiveDisplayChange?(runtimes[tab.id])
-    cleaner.recount()
+    activateExternalHandoffCard(
+      HandoffCardActivation(
+        tabId: tab.id, targetURL: targetURL, host: host, runtime: runtimes[tab.id],
+        hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isBrowserOpen,
+        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true))
     return true
   }
 
@@ -139,24 +136,49 @@ extension BrowserSession {
     else { return false }
 
     let hasUnderlyingPage = runtime.committedPage != nil
-    if !hasUnderlyingPage {
-      _ = store.updateTabNavigation(tabId, url: targetURL, title: nil, now: now())
-    }
-    runtime.webView.stopLoading()
-    runtime.dialogQueue.cancelAll()
-
     let isActiveVisible = isBrowserOpen && store.activeTab?.id == tabId
-    let openedExternally = isActiveVisible ? services.openExternalURL(targetURL) : false
-    handoffStates[tabId] = BrowserHandoffState(
-      url: targetURL,
-      host: host,
-      openedExternally: openedExternally,
-      hasUnderlyingPage: hasUnderlyingPage,
-      isPendingBackgroundRedirect: !isActiveVisible)
-    if isActiveVisible {
-      onActiveDisplayChange?(runtime)
-    }
+    activateExternalHandoffCard(
+      HandoffCardActivation(
+        tabId: tabId, targetURL: targetURL, host: host, runtime: runtime,
+        hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isActiveVisible,
+        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false))
     return true
+  }
+
+  private struct HandoffCardActivation {
+    let tabId: UUID
+    let targetURL: URL
+    let host: String
+    let runtime: BrowserTabRuntime?
+    let hasUnderlyingPage: Bool
+    let isActiveVisible: Bool
+    let needsURLUpdate: Bool
+    let alwaysNotifyDisplay: Bool
+  }
+
+  private func activateExternalHandoffCard(_ activation: HandoffCardActivation) {
+    if activation.needsURLUpdate {
+      _ = store.updateTabNavigation(
+        activation.tabId, url: activation.targetURL, title: nil, now: now())
+    }
+    if let runtime = activation.runtime {
+      if !activation.hasUnderlyingPage || runtime.isProvisionalNavigation {
+        runtime.webView.stopLoading()
+      }
+      runtime.dialogQueue.cancelAll()
+    }
+    let canAutoOpen = activation.isActiveVisible && (canAutoOpenExternalURL?() ?? true)
+    let openedExternally = canAutoOpen ? services.openExternalURL(activation.targetURL) : false
+    handoffStates[activation.tabId] = BrowserHandoffState(
+      url: activation.targetURL,
+      host: activation.host,
+      openedExternally: openedExternally,
+      hasUnderlyingPage: activation.hasUnderlyingPage,
+      isPendingBackgroundRedirect: !activation.isActiveVisible)
+    if activation.isActiveVisible || activation.alwaysNotifyDisplay {
+      onActiveDisplayChange?(activation.runtime)
+    }
+    cleaner.recount()
   }
 
   /// 外部ブラウザ自動転送ルールの ON / OFF を確定する。ON 時は全タブのバイパス集合から対象ホストを除去する。

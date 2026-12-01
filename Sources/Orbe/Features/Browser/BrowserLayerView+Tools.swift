@@ -182,7 +182,7 @@ extension BrowserLayerView {
     }
   }
 
-  func prepareForExternalNavigation() {
+  func prepareForIncomingNavigation() {
     session.cancelActiveTabDialogs()
     closePopover()
     endURLEditingKeepingFocus()
