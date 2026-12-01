@@ -160,16 +160,20 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.findController.isOpen)
     let findEditor = try waitFieldEditor(in: browser.findBarHost, window: window, "Find 入力欄")
 
-    // 即時検索 + 実キー配送の Enter / Shift+Enter で次・前へ循環する。
-    browser.findController.updateQuery("alpha")
+    // Find 入力欄への実入力バインディング経由の即時検索 + Enter / Shift+Enter 循環 + 開中再 ⌘F 位置保持。
+    replaceAll("alpha", in: findEditor)
+    XCTAssertEqual(browser.findController.query, "alpha")
     pumpMain(until: { browser.findController.totalMatches == 3 }, timeout: 5, "3 件一致")
     XCTAssertEqual(browser.findController.displayCurrentNumber, 1)
     deliverKeyDown(plainKey("\r", keyCode: 36, in: window), to: window)
     pumpMain(until: { browser.findController.displayCurrentNumber == 2 }, timeout: 5, "Enter で次へ")
+    browser.focusBrowser()
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("f")))
+    _ = try waitFieldEditor(in: browser.findBarHost, window: window, "開中再 ⌘F で Find 入力欄へ再フォーカス")
+    XCTAssertEqual(browser.findController.displayCurrentNumber, 2, "開中再 ⌘F で現在一致位置を保持")
     deliverKeyDown(plainKey("\r", keyCode: 36, flags: [.shift], in: window), to: window)
     pumpMain(
       until: { browser.findController.displayCurrentNumber == 1 }, timeout: 5, "Shift+Enter で前へ")
-    _ = findEditor
 
     // Console 併用時の contentStage / contentView 分離＋Console 評価欄フォーカス中の Network 切替退避。
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("i", [.command, .option])))

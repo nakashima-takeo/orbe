@@ -1,3 +1,4 @@
+import AppKit
 import OrbeTestSupport
 import WebKit
 import XCTest
@@ -5,12 +6,12 @@ import XCTest
 @testable import Orbe
 
 /// `⌘F` ページ内検索コントローラ（`BrowserFindController`）の隔離ワールド実行・DOM 非改変・
-/// インライン跨ぎ一致・オープン Shadow DOM・ブロック境界/非表示除外・前後循環・上限 2000 件・
-/// 遷移再検索・世代競合ガード・閉鎖時ハイライト消去を守る。
+/// インライン跨ぎ一致・空白折畳み・オープン Shadow DOM・ブロック境界/非表示除外・スクロール追従・
+/// 前後循環・上限 2000 件・プロファイル/オリジン隔離・BFCache 消去・世代競合ガード・未確定表示抑止を守る。
 ///
-/// 壊れると何が起きるか。シンタックスハイライト等で `<span>` 分割された語句がヒットしない、
-/// 非表示要素や `<script>` 内のテキストが誤ヒットする、検索で React/Vue の DOM が壊れる、
-/// あるいは閉鎖・タブ切替後もハイライトがページへ残留する。
+/// 壊れると何が起きるか。改行や `<span>` 分割を跨ぐ語句がヒットしない、非表示要素や未投影 Light DOM が
+/// 幽霊一致する、画面外の一致へスクロール追従しない、別プロファイル・別オリジンへ検索語が自動露出する、
+/// あるいは閉鎖・BFCache 復帰後もハイライトやスタイルシートがページへ残留する。
 @MainActor
 final class BrowserFindControllerTests: OrbeTestCase {
   /// インライン跨ぎ・オープン Shadow DOM・ブロック境界非跨ぎ・非表示/`SKIP_TAGS` 除外・
@@ -77,12 +78,12 @@ final class BrowserFindControllerTests: OrbeTestCase {
       "閉鎖後に CSS.highlights が消去される")
   }
 
-  /// 上限 2000 件超過時の `isTruncated`、同一タブ別文書遷移時の 0 リセット→完了後自動再検索、
-  /// および連続クエリ・閉鎖による `findGeneration` 競合破棄を守る。
+  /// 上限 2000 件超過時の `isTruncated`、同一タブ別文書遷移時の未確定 0 リセット→完了後自動再検索、
+  /// および連続クエリ・`close()` による `findGeneration` 競合破棄を決定論的に守る。
   func testFindTruncationNavigationReSearchAndGenerationGuard() throws {
     let many = String(repeating: "needle ", count: BrowserFindController.maxMatches + 40)
     let server = try LocalLoopbackHTTPServer(routes: [
-      "/many": "<!doctype html><html><body><p>\(many)</p></body></html>",
+      "/many": "<!doctype html><html><body><p>\(many) unique-tail</p></body></html>",
       "/two": "<!doctype html><html><body><p>needle one and needle two</p></body></html>",
     ])
     defer { server.stop() }
@@ -97,22 +98,35 @@ final class BrowserFindControllerTests: OrbeTestCase {
     updateQueryAndWait(controller, "needle")
     XCTAssertEqual(controller.totalMatches, BrowserFindController.maxMatches)
     XCTAssertTrue(controller.isTruncated, "上限超過時は truncated になる")
+    XCTAssertTrue(controller.hasSettledResult)
 
-    // 連続クエリ競合: 旧検索の完了が後から返っても最新クエリ結果を上書きしない。
+    // 1. 連続クエリ競合: 0 件状態から旧検索を投げた直後に新検索を投げ、旧完了時点で上限結果が書かれないこと。
+    updateQueryAndWait(controller, "")
     var firstDone = false
     var secondDone = false
-    controller.updateQuery("needle") { firstDone = true }
-    controller.updateQuery("not-present-xyz") { secondDone = true }
+    var totalAtStaleCompletion: Int?
+    controller.updateQuery("needle") {
+      totalAtStaleCompletion = controller.totalMatches
+      firstDone = true
+    }
+    controller.updateQuery("unique-tail") { secondDone = true }
     pumpMain(until: { firstDone && secondDone }, timeout: 5, "連続検索の両方が完了する")
-    XCTAssertEqual(controller.totalMatches, 0, "最新クエリの 0 件が旧クエリ結果で上書きされない")
+    XCTAssertNotEqual(
+      totalAtStaleCompletion, BrowserFindController.maxMatches,
+      "旧世代検索の完了コールバックで上限件数が書き戻されない")
+    XCTAssertEqual(controller.totalMatches, 1)
+    XCTAssertTrue(controller.hasSettledResult)
 
-    // 同一タブ別文書遷移: didCommit で 0 リセットされ、didFinish で同じクエリが再検索される。
+    // 2. close() 競合破棄: updateQuery / findNext 進行中に同期 close() しても遅延完了で再汚染されない。
+    assertCloseDiscardsInFlightFindResults(controller: controller, webView: runtime.webView)
+
+    // 3. 同一タブ同オリジン別文書遷移: didCommit で未確定 0 リセットされ、didFinish で自動再検索される。
+    controller.open(for: runtime.webView)
     updateQueryAndWait(controller, "needle")
-    XCTAssertEqual(controller.totalMatches, BrowserFindController.maxMatches)
-    var didCommitSawZero = false
+    var didCommitUnsettledZero = false
     runtime.onDidCommitDocument = { _ in
       controller.handleDidCommit(for: runtime.webView)
-      didCommitSawZero = controller.totalMatches == 0
+      didCommitUnsettledZero = controller.totalMatches == 0 && !controller.hasSettledResult
     }
     var navFinished = false
     runtime.onNavigationFinish = {
@@ -121,31 +135,75 @@ final class BrowserFindControllerTests: OrbeTestCase {
     }
     runtime.load(server.url(for: "/two"))
     pumpMain(until: { navFinished && controller.totalMatches == 2 }, timeout: 5, "遷移後に自動再検索される")
-    XCTAssertTrue(didCommitSawZero, "didCommit 時点で一旦 0 リセットされる")
+    XCTAssertTrue(didCommitUnsettledZero, "didCommit 時点で未確定の 0 件へリセットされる")
     XCTAssertFalse(controller.isTruncated)
+    XCTAssertTrue(controller.hasSettledResult)
+  }
+
+  private func assertCloseDiscardsInFlightFindResults(
+    controller: BrowserFindController, webView: WKWebView
+  ) {
+    var searchStaleDone = false
+    controller.updateQuery("needle") { searchStaleDone = true }
+    XCTAssertFalse(searchStaleDone, "前提: 非同期検索の完了前に close() を発行する")
+    controller.close()
+    pumpMain(until: { searchStaleDone }, timeout: 5, "close 後の旧検索完了を待つ")
+    XCTAssertFalse(controller.isOpen)
+    XCTAssertEqual(controller.totalMatches, 0)
+    XCTAssertFalse(controller.hasSettledResult)
+
+    controller.open(for: webView)
+    updateQueryAndWait(controller, "unique-tail")
+    var stepStaleDone = false
+    controller.findNext { stepStaleDone = true }
+    XCTAssertFalse(stepStaleDone, "前提: 非同期 step の完了前に close() を発行する")
+    controller.close()
+    pumpMain(until: { stepStaleDone }, timeout: 5, "close 後の旧 step 完了を待つ")
+    XCTAssertFalse(controller.isOpen)
+    XCTAssertEqual(controller.totalMatches, 0)
+    XCTAssertFalse(controller.hasSettledResult)
   }
 
   // MARK: - 補助
 
-  private func makeRuntime() -> BrowserTabRuntime {
-    let store = BrowserDataStoreRegistry().store(for: UUID())
-    return BrowserTabRuntime(tabId: UUID(), profileId: UUID(), dataStore: store)
+  func makeRuntime(
+    profileId: UUID = UUID(), registry: BrowserDataStoreRegistry? = nil
+  ) -> BrowserTabRuntime {
+    let store = (registry ?? BrowserDataStoreRegistry()).store(for: profileId)
+    return BrowserTabRuntime(tabId: UUID(), profileId: profileId, dataStore: store)
   }
 
-  private func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
+  @discardableResult
+  func hostWebView(_ webView: WKWebView, size: NSSize = NSSize(width: 600, height: 400))
+    -> OrbeWindowFake
+  {
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(origin: .zero, size: size),
+        styleMask: [.titled], backing: .buffered, defer: false))
+    let container = NSView(frame: NSRect(origin: .zero, size: size))
+    webView.frame = container.bounds
+    container.addSubview(webView)
+    window.contentView = container
+    container.layoutSubtreeIfNeeded()
+    addTeardownBlock { MainActor.assumeIsolated { window.contentView = nil } }
+    return window
+  }
+
+  func loadAndWait(_ runtime: BrowserTabRuntime, url: URL) {
     var finished = false
     runtime.onNavigationFinish = { finished = true }
     runtime.load(url)
     pumpMain(until: { finished }, timeout: 5, "\(url.path) の読込完了")
   }
 
-  private func updateQueryAndWait(_ controller: BrowserFindController, _ query: String) {
+  func updateQueryAndWait(_ controller: BrowserFindController, _ query: String) {
     var done = false
     controller.updateQuery(query) { done = true }
     pumpMain(until: { done }, timeout: 5, "検索完了: \(query)")
   }
 
-  private func stepAndWait(_ controller: BrowserFindController, forward: Bool) {
+  func stepAndWait(_ controller: BrowserFindController, forward: Bool) {
     var done = false
     if forward {
       controller.findNext { done = true }
@@ -155,28 +213,47 @@ final class BrowserFindControllerTests: OrbeTestCase {
     pumpMain(until: { done }, timeout: 5, "検索移動完了")
   }
 
-  private func hasHighlights(in webView: WKWebView) -> Bool {
+  func hasHighlights(in webView: WKWebView) -> Bool {
     var result: Bool?
     let checkScript =
       "return Boolean(CSS.highlights && "
       + "(CSS.highlights.has('orbe-find-all') || CSS.highlights.has('orbe-find-current')));"
     webView.callAsyncJavaScript(
-      checkScript,
-      arguments: [:], in: nil, in: BrowserFindController.world
+      checkScript, arguments: [:], in: nil, in: BrowserFindController.world
     ) { res in
       DispatchQueue.main.async {
-        if case .success(let val) = res, let b = val as? Bool {
-          result = b
-        } else {
-          result = false
-        }
+        if case .success(let val) = res, let b = val as? Bool { result = b } else { result = false }
       }
     }
     pumpMain(until: { result != nil }, timeout: 5, "highlights 状態取得")
     return result ?? false
   }
 
-  private func evalInt(_ webView: WKWebView, _ expr: String) -> Int {
+  func highlightTexts(in webView: WKWebView) -> [String] {
+    var texts: [String]?
+    let script = """
+      const h = CSS.highlights && CSS.highlights.get('orbe-find-all');
+      if (!h) return [];
+      const out = [];
+      for (const r of h) out.push(r.toString());
+      return out;
+      """
+    webView.callAsyncJavaScript(
+      script, arguments: [:], in: nil, in: BrowserFindController.world
+    ) { res in
+      DispatchQueue.main.async {
+        if case .success(let val) = res, let arr = val as? [String] {
+          texts = arr
+        } else {
+          texts = []
+        }
+      }
+    }
+    pumpMain(until: { texts != nil }, timeout: 5, "ハイライト Range 文字列取得")
+    return texts ?? []
+  }
+
+  func evalInt(_ webView: WKWebView, _ expr: String) -> Int {
     var value: Int?
     webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
       DispatchQueue.main.async {
@@ -191,7 +268,22 @@ final class BrowserFindControllerTests: OrbeTestCase {
     return value ?? -1
   }
 
-  private func evalBool(_ webView: WKWebView, _ expr: String) -> Bool {
+  func evalDouble(_ webView: WKWebView, _ expr: String) -> Double {
+    var value: Double?
+    webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
+      DispatchQueue.main.async {
+        if case .success(let n) = res {
+          value = (n as? NSNumber)?.doubleValue ?? .nan
+        } else {
+          value = .nan
+        }
+      }
+    }
+    pumpMain(until: { value != nil }, timeout: 5, "JS 実数評価")
+    return value ?? .nan
+  }
+
+  func evalBool(_ webView: WKWebView, _ expr: String) -> Bool {
     var value: Bool?
     webView.evaluateJavaScript(expr, in: nil, in: .page) { res in
       DispatchQueue.main.async {
@@ -200,5 +292,13 @@ final class BrowserFindControllerTests: OrbeTestCase {
     }
     pumpMain(until: { value != nil }, timeout: 5, "JS 真偽評価")
     return value ?? false
+  }
+
+  func evalVoid(_ webView: WKWebView, _ script: String) {
+    var done = false
+    webView.evaluateJavaScript(script, in: nil, in: .page) { _ in
+      DispatchQueue.main.async { done = true }
+    }
+    pumpMain(until: { done }, timeout: 5, "JS 実行完了")
   }
 }
