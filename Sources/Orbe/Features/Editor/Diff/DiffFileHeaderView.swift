@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// 差分のファイルの見出し（デザインの見本の `.fh`）の SwiftUI ルート。本体が diff の間、本体の上端に出る。左から、（PR だけ）
-/// 確認済みのチェック・パス（フォルダは頭から省く）・（新しい側の文書に印があれば）印の丸・状態の字・区切り線・（PR だけ）「確認済みにする」
-/// と札 v・「ファイルを開く」。出すものは、pane が写した `subject` と、一覧の持ち主（ソース管理パネルの状態・PR ごとの状態）を
-/// 読んで、`DiffFileHeader` が導く。器の中の別 root なので環境は明示注入する。
+/// 確認済みのチェック・パス（フォルダは頭から省く）・（新しい側の文書に印があれば）印の丸・状態の字・追加と削除の行数・区切り線・
+/// （PR だけ）「確認済みにする」と札 v・「ファイルを開く」。出すものは、pane が写した `subject` と、一覧の持ち主（ソース管理パネルの
+/// 状態・PR ごとの状態）を読んで、`DiffFileHeader` が導く。行数は見出しだけが読む（上のバーの今の項目と共有する `subject` には
+/// 載せない）。器の中の別 root なので環境は明示注入する。
 struct DiffFileHeaderRoot: View {
   /// pane が写す、本体の diff の値。
   struct Subject: Equatable {
@@ -17,6 +18,8 @@ struct DiffFileHeaderRoot: View {
 
   let localization: LocalizationStore
   var subject: Subject?
+  /// 行数を出す（表示できない diff では偽）。
+  var showsLineCounts = false
   /// Changes の状態の字と「ファイルを開く」を押せるかの持ち主（根が替われば pane が root ごと作り直す）。
   let scm: ScmPanel
   var openFile: () -> Void = {}
@@ -26,8 +29,10 @@ struct DiffFileHeaderRoot: View {
     Group {
       if let subject {
         DiffFileHeaderBar(
-          header: subject.header(scm: scm), isPullRequest: subject.key.kind.isPullRequest,
-          openFile: openFile, toggleViewed: toggleViewed)
+          header: subject.header(scm: scm),
+          lineCounts: showsLineCounts ? subject.lineCounts(scm: scm) : nil,
+          isPullRequest: subject.key.kind.isPullRequest, openFile: openFile,
+          toggleViewed: toggleViewed)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -40,6 +45,15 @@ extension DiffFileHeaderRoot.Subject {
   /// 状態）から読む。見出しと、上のバーの今のファイルのボタンが、同じ値を使う。
   @MainActor func header(scm: ScmPanel) -> DiffFileHeader {
     DiffFileHeader(key, facts: facts(scm: scm), mark: mark)
+  }
+
+  /// この diff のファイルの追加と削除の行数（git と GitHub が数えた値）。Changes は根のサービスがディスクと index について
+  /// 数えた値（ソース管理パネルの状態から引く）、PR は PR の中身の変更ファイルの値。まだ数えていなければ nil。
+  @MainActor func lineCounts(scm: ScmPanel) -> GitLineCounts? {
+    switch key.kind {
+    case .workingTree, .staged: scm.lineCounts(of: key)
+    case .pullRequest(let state): state.changedFiles.lineCounts(of: key.path)
+    }
   }
 
   @MainActor private func facts(scm: ScmPanel) -> DiffFileHeader.Facts {
@@ -56,6 +70,7 @@ extension DiffFileHeaderRoot.Subject {
 /// 見出しの帯（高さ 32）と、その下の影。
 private struct DiffFileHeaderBar: View {
   let header: DiffFileHeader
+  let lineCounts: GitLineCounts?
   let isPullRequest: Bool
   let openFile: () -> Void
   let toggleViewed: () -> Void
@@ -88,6 +103,7 @@ private struct DiffFileHeaderBar: View {
           .foregroundStyle(badge.color)
           .frame(width: Theme.Layout.editorDiffHeaderBadge)
       }
+      if let lineCounts { DiffFileHeaderLines(counts: lineCounts) }
       Rectangle().fill(EditorInk(scheme).hairline(Theme.Opacity.editorDiffHeaderDivider))
         .frame(width: Theme.Stroke.hairline, height: Theme.Layout.editorDiffHeaderDivider)
         .padding(.horizontal, Theme.Layout.editorDiffHeaderDividerInset)
@@ -122,6 +138,24 @@ private struct DiffFileHeaderBar: View {
     }
     .font(Font.theme.editorDiffHeaderPath)
     .lineLimit(1)
+  }
+}
+
+/// 追加と削除の行数（見本の `.stt`）: `+追加`（diffAdded）と `−削除`（diffRemoved）。0 の側は出さない。
+private struct DiffFileHeaderLines: View {
+  let counts: GitLineCounts
+
+  var body: some View {
+    HStack(spacing: Theme.Space.note) {
+      if counts.added > 0 {
+        Text("+\(counts.added.formatted())").foregroundStyle(Color.theme.diffAdded)
+      }
+      if counts.deleted > 0 {
+        Text("−\(counts.deleted.formatted())").foregroundStyle(Color.theme.diffRemoved)
+      }
+    }
+    .font(Font.theme.editorDiffHeaderLines)
+    .fixedSize()
   }
 }
 
@@ -197,28 +231,37 @@ extension EditorDiff.Kind {
 
 #if DEBUG
   enum DiffFileHeaderFixtures {
-    /// 見出しを、面の地（bgBase）の上に並べる——Changes の状態の字 M・A・U・C（未保存の丸・ディスクが変わったの丸・印なし）、押せない
-    /// 「ファイルを開く」、狭い幅で頭から省いたパス、PR の確認済みの前と後。gallery が dark / light を撮る。
+    /// 見出しを、面の地（bgBase）の上に並べる——Changes の状態の字 M・A・U・C（未保存の丸・ディスクが変わったの丸・印なし）と
+    /// 追加と削除の行数（両方・追加だけ・削除だけ・桁の多い数・出さない姿）、押せない「ファイルを開く」、狭い幅で頭から
+    /// 省いたパス、PR の確認済みの前と後。gallery が dark / light を撮る。
     @MainActor static func gallery() -> some View {
       VStack(alignment: .leading, spacing: 8) {
-        bar(changes("Sources/Orbe/Features/Editor/ChangesStream.swift", .modified), mark: .unsaved)
         bar(
-          changes("Sources/Orbe/Features/Editor/EditorSession.swift", .modified),
+          changes("Sources/Orbe/Features/Editor/ChangesStream.swift", .modified), lines: (8, 6),
+          mark: .unsaved)
+        bar(
+          changes("Sources/Orbe/Features/Editor/EditorSession.swift", .modified), lines: (6, 2),
           mark: .diskChanged)
-        bar(changes("Sources/Orbe/Features/Editor/EditorOverlay.swift", .added))
-        bar(changes("docs/spec/editor/faces.md", .untracked))
+        bar(changes("Sources/Orbe/Features/Editor/EditorOverlay.swift", .added), lines: (118, 0))
+        bar(changes("docs/spec/editor/faces.md", .untracked), lines: (1_204, 0))
         bar(changes("Sources/Orbe/App/AppShell.swift", .conflicted))
-        bar(changes("Sources/Orbe/Terminal/Retired.swift", .modified, opens: false))
+        bar(
+          changes("Sources/Orbe/Terminal/Retired.swift", .modified, opens: false), lines: (0, 84))
         bar(
           changes(
-            "Sources/Orbe/Features/Editor/PullRequest/Comments/PrCommentLayer.swift", .modified)
+            "Sources/Orbe/Features/Editor/PullRequest/Comments/PrCommentLayer.swift", .modified),
+          lines: (12, 3)
         )
         .frame(width: 420)
         bar(
-          pullRequest("Sources/Orbe/Terminal/RenderBatcher.swift", .added, viewed: false), pr: true)
+          pullRequest("Sources/Orbe/Terminal/RenderBatcher.swift", .added, viewed: false),
+          lines: (96, 0), pr: true)
         bar(
-          pullRequest("Sources/Orbe/Terminal/RenderBatcher.swift", .added, viewed: true), pr: true)
-        bar(pullRequest("Sources/Orbe/Terminal/Old.swift", .deleted, viewed: false), pr: true)
+          pullRequest("Sources/Orbe/Terminal/RenderBatcher.swift", .added, viewed: true),
+          lines: (96, 0), pr: true)
+        bar(
+          pullRequest("Sources/Orbe/Terminal/Old.swift", .deleted, viewed: false), lines: (0, 84),
+          pr: true)
       }
       .padding(.vertical, 12)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -248,11 +291,12 @@ extension EditorDiff.Kind {
     }
 
     @MainActor private static func bar(
-      _ subject: (EditorDiff.Key, DiffFileHeader.Facts), mark: EditorItemListRow.Mark = .none,
-      pr: Bool = false
+      _ subject: (EditorDiff.Key, DiffFileHeader.Facts), lines: (Int, Int)? = nil,
+      mark: EditorItemListRow.Mark = .none, pr: Bool = false
     ) -> some View {
       DiffFileHeaderBar(
-        header: DiffFileHeader(subject.0, facts: subject.1, mark: mark), isPullRequest: pr,
+        header: DiffFileHeader(subject.0, facts: subject.1, mark: mark),
+        lineCounts: lines.map { GitLineCounts(added: $0.0, deleted: $0.1) }, isPullRequest: pr,
         openFile: {}, toggleViewed: {}
       )
       .frame(height: Theme.Layout.editorDiffHeader + Theme.Layout.editorDiffHeaderShadow)

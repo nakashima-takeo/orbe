@@ -164,6 +164,7 @@ struct ThemeFonts {
   let editorDiffHeaderPath = Font(Theme.Typography.editorDiffHeaderPath as CTFont)
   let editorDiffHeaderName = Font(Theme.Typography.editorDiffHeaderName as CTFont)
   let editorDiffHeaderBadge = Font(Theme.Typography.editorDiffHeaderBadge as CTFont)
+  let editorDiffHeaderLines = Font(Theme.Typography.editorDiffHeaderLines as CTFont)
   let editorItemButtonPath = Font(Theme.Typography.editorItemButtonPath as CTFont)
   let editorItemButtonName = Font(Theme.Typography.editorItemButtonName as CTFont)
   let editorTag = Font(Theme.Typography.editorTag as CTFont)

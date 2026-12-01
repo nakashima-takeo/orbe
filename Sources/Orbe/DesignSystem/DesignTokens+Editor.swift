@@ -132,10 +132,11 @@ extension Theme.Typography {
   static let editorKeyCap = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
   /// 字のボタンの字（sans 11.5）。
   static let editorTextButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
-  /// 差分のファイルの見出しのパス（mono 12。ファイル名は semibold）と状態の字（mono 10.5 semibold）。
+  /// 差分のファイルの見出しのパス（mono 12。ファイル名は semibold）・状態の字（mono 10.5 semibold）・追加と削除の行数（mono 11）。
   static let editorDiffHeaderPath = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let editorDiffHeaderName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
   static let editorDiffHeaderBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+  static let editorDiffHeaderLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   /// 上のバーの今の項目のボタン——親のパス（mono 12）と名前（mono 12 semibold）。
   static let editorItemButtonPath = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let editorItemButtonName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)

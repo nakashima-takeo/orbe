@@ -12,7 +12,7 @@ import XCTest
 /// 壊れると何が起きるか: Files の文書の上に見出しが出る・見出しが本文の先頭の行を覆う。消したファイルで「ファイルを開く」が
 /// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。打って未保存になっても丸が出ない。
 /// 外のツールがファイルを書き換えても、見出しに「ディスクが変わった」の丸が出ない。
-/// 影の上を押しても本文に届かない。
+/// 影の上を押しても本文に届かない。保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。
 extension EditorDiffTests {
   // MARK: - 見出しの値
 
@@ -145,6 +145,40 @@ extension EditorDiffTests {
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     pumpMain(
       until: { pane.headerHost.rootView.subject?.mark == EditorItemListRow.Mark.none }, "保存で消える")
+  }
+
+  /// 見出しの行数は、git がディスクと index について数えた値で、状態の字が変わらない書き換え（同じファイルの保存）にも
+  /// 付いてくる。
+  func testTheHeaderLineCountsFollowTheDisk() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    waitRows(diff, "変更が出る") { !$0.isEmpty }
+    func counts() -> GitLineCounts? {
+      pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm)
+    }
+    pumpMain(until: { counts() == GitLineCounts(added: 2, deleted: 1) }, "git が数えた数")
+    XCTAssertTrue(pane.headerHost.rootView.showsLineCounts)
+
+    try repo.write("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n")
+    pumpMain(
+      until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "書き換えた後のディスクの数")
+  }
+
+  /// 表示できない diff（UTF-8 として読めない）の見出しには、git が数を返しても行数を出さない。
+  func testTheHeaderHidesTheLineCountsOfAnUnavailableDiff() throws {
+    try Data([0xFF, 0x0A]).write(to: repo.dir.appendingPathComponent("latin.txt"))
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(id("latin.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pumpMain(until: { diff.content == .unavailable(.notText) }, "前提: 表示できない")
+    pumpMain(
+      until: { pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm) != nil },
+      "前提: git は数を返す")
+    XCTAssertFalse(pane.headerHost.rootView.showsLineCounts)
   }
 
   /// 未保存の文書のファイルを外のツールが書き換えると、見出しの丸は「ディスクが変わった」に替わる（未保存より優先）。上書きの
