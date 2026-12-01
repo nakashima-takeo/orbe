@@ -17,6 +17,8 @@ import Observation
   private(set) var activeSpaceSelection: BrowserActiveSpaceSelection
   private(set) var sheetRatioBps: Int
   private(set) var pendingStoreRemovals: [BrowserPendingStoreRemoval]
+  private(set) var siteZooms: [BrowserSiteZoomKey: Int]
+  private(set) var externalHandoffHosts: Set<String>
   /// 現在のアクティブ workspace ID（ランタイム同期値。永続化しない）。
   private(set) var currentWorkspaceId: UUID?
   /// 現在のアクティブ workspace 表示名（ランタイム同期値。永続化しない）。
@@ -57,6 +59,8 @@ import Observation
     activeSpaceSelection = initial.activeSpaceSelection
     sheetRatioBps = initial.sheetRatioBps
     pendingStoreRemovals = initial.pendingStoreRemovals
+    siteZooms = initial.siteZooms
+    externalHandoffHosts = initial.externalHandoffHosts
     nextInMemoryClosedTabId = (initial.closedTabs.map(\.id).max() ?? 0) + 1
   }
 
@@ -92,7 +96,9 @@ import Observation
       closedTabs: closedTabs,
       activeSpaceSelection: activeSpaceSelection,
       sheetRatioBps: sheetRatioBps,
-      pendingStoreRemovals: pendingStoreRemovals)
+      pendingStoreRemovals: pendingStoreRemovals,
+      siteZooms: siteZooms,
+      externalHandoffHosts: externalHandoffHosts)
   }
 
   // MARK: - 導出クエリ
@@ -252,12 +258,20 @@ import Observation
     if next.tabs != tabs { tabs = next.tabs }
     if next.activeTabBySpace != activeTabBySpace { activeTabBySpace = next.activeTabBySpace }
     if next.closedTabs != closedTabs { closedTabs = next.closedTabs }
+    applySettingsAndMetadata(next)
+  }
+
+  private func applySettingsAndMetadata(_ next: BrowserMemory) {
     if next.activeSpaceSelection != activeSpaceSelection {
       activeSpaceSelection = next.activeSpaceSelection
     }
     if next.sheetRatioBps != sheetRatioBps { sheetRatioBps = next.sheetRatioBps }
     if next.pendingStoreRemovals != pendingStoreRemovals {
       pendingStoreRemovals = next.pendingStoreRemovals
+    }
+    if next.siteZooms != siteZooms { siteZooms = next.siteZooms }
+    if next.externalHandoffHosts != externalHandoffHosts {
+      externalHandoffHosts = next.externalHandoffHosts
     }
     if let maxClosed = closedTabs.map(\.id).max(), maxClosed >= nextInMemoryClosedTabId {
       nextInMemoryClosedTabId = maxClosed + 1

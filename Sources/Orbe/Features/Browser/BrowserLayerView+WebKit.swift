@@ -3,26 +3,28 @@ import WebKit
 
 /// `BrowserLayerView` のアクティブ `BrowserTabRuntime` マウント・ツールバー投影・遷移委譲・URL インライン編集。
 extension BrowserLayerView {
-  /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・ツールバー・焦点を同期する。
-  func mountRuntime(_ next: BrowserTabRuntime?) {
+  /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・外部転送案内カード・ツールバー・焦点を同期する。
+  func mountRuntime(_ next: BrowserTabRuntime?, preservingChromeInteraction: Bool = false) {
     let nextSpaceId = session.store.activeSpace?.id
     let nextTabId = session.store.activeTab?.id
     if mountedRuntime === next && displayedSpaceId == nextSpaceId && displayedTabId == nextTabId {
-      let wasEmpty = !newTabHost.isHidden
-      let isNowNavigated = next?.hasNavigated ?? false
-      newTabHost.isHidden = isNowNavigated
-      syncToolbar(from: next)
-      if wasEmpty && isNowNavigated && mode.isOpen && focusIsInside && !isEditingURL {
-        focusBrowser()
-      }
+      syncSameDisplayedTab(next)
       return
     }
+    let preserveChrome =
+      preservingChromeInteraction && displayedSpaceId == nextSpaceId
+      && displayedTabId == nextTabId
     let wasFocused = focusIsInside
-    if isEditingURL {
+    let leavingWebView = mountedRuntime?.webView
+    mountedRuntime?.dialogQueue.cancelAll()
+    if findController.isOpen {
+      closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
+    }
+    if isEditingURL && !preserveChrome {
       endURLEditingKeepingFocus()
     }
+    let reclaimedContentFocus = reclaimFocusToSelfIfInside(contentView)
     if mountedRuntime !== next {
-      reclaimFocusToSelfIfInside(contentView)
       mountedRuntime?.webView.removeFromSuperview()
       mountedRuntime = next
     }
@@ -36,29 +38,91 @@ extension BrowserLayerView {
         next.webView.autoresizingMask = [.width, .height]
         contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
       }
-      newTabHost.isHidden = next.hasNavigated
       if !next.hasNavigated {
         newTabModel.inputText = ""
       }
     } else {
-      newTabHost.isHidden = false
       newTabModel.inputText = ""
     }
+    syncContentVisibility(for: next)
     syncToolbar(from: next)
-    if mode.isOpen && wasFocused {
+    syncConsoleState()
+    syncActiveJSDialog()
+    onAppleHandoffContextChange?()
+    if preserveChrome {
+      if mode.isOpen && wasFocused && reclaimedContentFocus && !isEditingURL && !isPopoverOpen
+        && !hasActiveJSDialog && !isSidebarOverlay
+      {
+        focusBrowser()
+      }
+    } else if mode.isOpen && wasFocused {
       focusBrowser()
+    }
+  }
+
+  private func syncSameDisplayedTab(_ next: BrowserTabRuntime?) {
+    let wasEmpty = !newTabHost.isHidden
+    let wasShowingCard = !handoffHost.isHidden
+    let isNowShowingCard = isShowingHandoffCard
+    let isNowNavigated = next?.hasNavigated ?? false
+    let isNowEmpty = !isNowShowingCard && !isNowNavigated
+    if isNowShowingCard {
+      if findController.isOpen {
+        closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
+      }
+      clearWebSnapshot()
+    }
+    if isNowEmpty && !wasEmpty {
+      newTabModel.inputText = ""
+    }
+    if isNowShowingCard || wasShowingCard || (wasEmpty != isNowEmpty) {
+      reclaimFocusToSelfIfInside(contentView)
+    }
+    syncContentVisibility(for: next)
+    syncToolbar(from: next)
+    syncConsoleState()
+    syncActiveJSDialog()
+    onAppleHandoffContextChange?()
+    if mode.isOpen && focusIsInside && !isEditingURL && !isPopoverOpen && !hasActiveJSDialog
+      && !isSidebarOverlay
+    {
+      if (wasEmpty != isNowEmpty) || (wasShowingCard != isNowShowingCard) {
+        focusBrowser()
+      }
     }
   }
 
   /// 同一アクティブランタイムの KVO・遷移状態変化をツールバーと表示状態へ投影する（焦点は動かさない）。
   func syncActiveRuntimeState(_ runtime: BrowserTabRuntime) {
     guard mountedRuntime === runtime else { return }
-    newTabHost.isHidden = runtime.hasNavigated
+    syncContentVisibility(for: runtime)
     syncToolbar(from: runtime)
+    syncConsoleState()
+    onAppleHandoffContextChange?()
+  }
+
+  func syncContentVisibility(for runtime: BrowserTabRuntime?) {
+    let showingCard = effectiveShowingHandoffCard
+    handoffHost.isHidden = !showingCard
+    if showingCard {
+      newTabHost.isHidden = true
+      runtime?.webView.isHidden = true
+      return
+    }
+    runtime?.webView.isHidden = false
+    newTabHost.isHidden = runtime?.hasNavigated ?? false
   }
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
-    if let runtime {
+    if let handoff = handoffCardModel.frozenState ?? session.activeHandoffState {
+      toolbar.rawURL = handoff.url.absoluteString
+      toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
+      toolbar.canGoBack = handoff.hasUnderlyingPage
+      toolbar.canGoForward = false
+      toolbar.canReloadOrStop = false
+      toolbar.isLoading = false
+      toolbar.estimatedProgress = 0
+    } else if let runtime {
       toolbar.rawURL = runtime.rawURL
       toolbar.displayURL = runtime.displayURL
       toolbar.canGoBack = runtime.canGoBack
@@ -105,12 +169,14 @@ extension BrowserLayerView {
 
   @discardableResult
   func reloadPage() -> Bool {
-    session.reloadPage()
+    guard session.hasLiveWebPage else { return false }
+    return session.reloadPage()
   }
 
   @discardableResult
   func reloadOrStop() -> Bool {
-    session.reloadOrStop()
+    guard session.hasLiveWebPage else { return false }
+    return session.reloadOrStop()
   }
 
   // MARK: - URL インライン編集
@@ -122,14 +188,19 @@ extension BrowserLayerView {
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)
   }
 
-  /// 明示確定（Enter）。有効な URL なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。無効なら編集欄に留まる。
+  /// 明示確定（Enter）。HTTP(S) URL 遷移または Google 検索なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。
+  /// 空入力や非 HTTP(S) スキーム明示入力は拒否して編集欄に留める。
   func commitURLEditing(_ text: String) -> Bool {
-    guard let url = BrowserURLInput.resolve(text) else {
+    let targetURL: URL
+    switch BrowserURLInput.resolveInput(text) {
+    case .navigate(let url), .search(let url, _):
+      targetURL = url
+    case .rejected:
       NSSound.beep()
       return false
     }
     endURLEditingKeepingFocus()
-    if session.load(url) {
+    if session.load(targetURL) {
       closeSidebarOverlay(focusingBrowser: false)
     }
     focusBrowser()

@@ -7,14 +7,14 @@ import XCTest
 
 /// 本物の `WKWebView` とローカルループバック TCP/HTTP サーバー（外部通信ゼロ）で、
 /// スキーム制限（`decidePolicyFor`）・ポップアップ遮断と同一オリジン iframe 許可（`createWebViewWith`）・
-/// JS ダイアログ即応答・初回失敗後の `⌘R` / 再読込復帰を守る。
+/// ビュー内 JS ダイアログ応答・初回失敗後の `⌘R` / 再読込復帰を守る。
 extension BrowserLayerViewTests {
-  /// ローカル HTML 遷移後の焦点移行・JS ダイアログの非モーダル即キャンセル応答・
-  /// `target="_blank"` 同一面遷移を本物の `WKWebView` で確かめる。
+  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 同一面遷移を確かめる。
   func testWebKitIntegrationLocalHTMLDialogsAndPopup() throws {
     let hosted = hostBrowser()
     let browser = hosted.browser
     browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
 
     let server = try LocalLoopbackHTTPServer(routes: [
       "/page1.html": "<!doctype html><a id='go' href='/page2.html' target='_blank'>go</a>",
@@ -33,14 +33,17 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(browser.toolbar.displayURL?.host, "docs.orbe.dev")
     XCTAssertEqual(browser.toolbar.displayURL?.isSecure, true)
 
-    // JS alert / confirm / prompt は実シートを出さず即座にキャンセル応答を返す。
+    // JS alert / confirm / prompt は実シートを出さずビュー内オーバーレイで受け取り、応答すればハングしない。
     var dialogResult: String?
     webView.evaluateJavaScript(
       "(() => { alert('a'); return JSON.stringify({c: confirm('b'), p: prompt('c', 'd')}); })()"
-    ) { value, _ in
-      dialogResult = value as? String
+    ) { value, _ in dialogResult = value as? String }
+    let dm = browser.dialogModel
+    for respond in [dm.confirmCurrent, dm.cancelCurrent, dm.cancelCurrent] {
+      pumpMain(until: { dm.presentation != nil }, timeout: 5, "JS ダイアログ提示")
+      respond()
     }
-    pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログがハングせず即応答する")
+    pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログ応答完了")
     XCTAssertEqual(dialogResult, #"{"c":false,"p":null}"#)
 
     // target="_blank"（新規ウィンドウ要求）は別窓を出さず同一 webView で開く。
@@ -303,95 +306,5 @@ extension BrowserLayerViewTests {
       "/auto-popup": "<!doctype html><p>should not open</p>",
       "/sand-hijack": "<!doctype html><p>should not open</p>",
     ]
-  }
-}
-
-/// 本番 `BrowserTabRuntime` の `WKNavigationDelegate` 判定を丸ごと転送しつつ、
-/// テストから `.cancel` 返却値と暫定開始・失敗イベントの到達を観測する薄いラッパー。
-@MainActor
-final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
-  weak var target: BrowserTabRuntime?
-  var decisions: [(url: URL?, policy: WKNavigationActionPolicy)] = []
-  var provisionalStartCount = 0
-  var redirectCount = 0
-  var commitCount = 0
-  var failCount = 0
-  var failProvisionalCount = 0
-  var onBeforeDecidePolicy: ((WKNavigationAction) -> Void)?
-  var deferDecision: ((WKNavigationAction, @escaping @MainActor () -> Void) -> Bool)?
-  var onBeforeDidStartProvisional: ((WKNavigation) -> Void)?
-  var onDidStartProvisional: ((WKNavigation) -> Void)?
-  var onBeforeDidCommit: ((WKNavigation) -> Void)?
-  var onDidFail: (() -> Void)?
-  var onDidFailProvisional: ((WKNavigation) -> Void)?
-
-  init(target: BrowserTabRuntime) {
-    self.target = target
-  }
-
-  func webView(
-    _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
-  ) {
-    onBeforeDecidePolicy?(navigationAction)
-    let url = navigationAction.request.url
-    guard let target else {
-      decisionHandler(.cancel)
-      return
-    }
-    let proceed: @MainActor () -> Void = {
-      target.webView(webView, decidePolicyFor: navigationAction) { policy in
-        self.decisions.append((url: url, policy: policy))
-        decisionHandler(policy)
-      }
-    }
-    if deferDecision?(navigationAction, proceed) == true {
-      return
-    }
-    proceed()
-  }
-
-  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-    if let navigation { onBeforeDidStartProvisional?(navigation) }
-    provisionalStartCount += 1
-    target?.webView(webView, didStartProvisionalNavigation: navigation)
-    if let navigation { onDidStartProvisional?(navigation) }
-  }
-
-  func webView(
-    _ webView: WKWebView,
-    didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
-  ) {
-    redirectCount += 1
-    target?.webView(webView, didReceiveServerRedirectForProvisionalNavigation: navigation)
-  }
-
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    if let navigation { onBeforeDidCommit?(navigation) }
-    commitCount += 1
-    target?.webView(webView, didCommit: navigation)
-  }
-
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    target?.webView(webView, didFinish: navigation)
-  }
-
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    failCount += 1
-    target?.webView(webView, didFail: navigation, withError: error)
-    onDidFail?()
-  }
-
-  func webView(
-    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-    withError error: Error
-  ) {
-    failProvisionalCount += 1
-    target?.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
-    if let navigation { onDidFailProvisional?(navigation) }
-  }
-
-  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    target?.webViewWebContentProcessDidTerminate(webView)
   }
 }

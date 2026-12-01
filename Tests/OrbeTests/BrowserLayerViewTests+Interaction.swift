@@ -114,10 +114,10 @@ extension BrowserLayerViewTests {
 
   // MARK: - キー分類と URL 編集中ガード
 
-  /// ブラウザ焦点中は安全遷移系のみ上位転送し、⌘T/⌘W/⌘R/⌘⇧T/⌘S はブラウザ操作として実行、
-  /// 端末ズーム・エディター専用・⌘F は無動作消費する。
-  /// URL 編集中は ⌘R・遷移系・⌘⇧[/] を抑止しつつ ⌘S（サイドバー開閉）・⌘⇧←/→ のテキスト選択を維持し、
-  /// ⌘T / ⌘B は編集終了のうえブラウザ操作として実行し、焦点外は素通しする。
+  /// ブラウザ焦点中は安全遷移系のみ上位転送し、ブラウザ固有キー（⌘T/W/R/⇧T/S/L/J/⇧O/⌥I/F/+/−/0/P/⇧C）は
+  /// ブラウザ操作として消費、エディター専用（⌘⇧B）は無動作消費する。
+  /// URL 編集中は ⌘R を抑止しつつ ⌘S（サイドバー開閉）・⌘⇧←/→ のテキスト選択を維持し、
+  /// 文字編集と衝突しない遷移系（⌘E / ⌘⇧[/]）および ⌘T / ⌘B は編集終了のうえ実行し、焦点外は素通しする。
   func testPerformKeyEquivalentClassifiesChromeKeysAndGuardsURLEditing() {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
@@ -126,13 +126,13 @@ extension BrowserLayerViewTests {
     browser.setMode(.sheet, animated: false)
     browser.focusBrowser()
 
-    // 背後誤爆防止: 端末ズーム・エディター専用・⌘F は消費して上位へ流さない。
-    let blocked: [NSEvent] = [
+    // 背後誤爆防止: エディター専用（⌘⇧B）は無動作消費、共有昇格キー（⌘+/-/0/P/F）はブラウザ操作として消費。
+    let browserConsumed: [NSEvent] = [
       .key("+"), .key("-"), .key("0"),
       .key("B", [.command, .shift]), .key("p"), .key("f"),
     ]
-    for event in blocked { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
-    XCTAssertTrue(commands.isEmpty, "遮断キーは onWindowCommand を呼ばない")
+    for event in browserConsumed { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
+    XCTAssertTrue(commands.isEmpty, "遮断・ブラウザツールキーは onWindowCommand を呼ばない")
 
     // ⌘T / ⌘W / ⌘R / ⌘⇧T / ⌘S はブラウザ固有操作として消費し、onWindowCommand を呼ばない。
     XCTAssertFalse(browser.isSidebarOpen, "前提: 右シート既定はサイドバー閉")
@@ -149,13 +149,16 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(
       browser.performKeyEquivalent(with: .key("T", [.command, .shift])),
       "⌘⇧T は閉じたタブ復元として消費")
-    XCTAssertTrue(commands.isEmpty, "ブラウザ固有 5 キーは onWindowCommand を呼ばない")
+    XCTAssertTrue(
+      browser.performKeyEquivalent(with: .key("C", [.command, .shift])),
+      "⌘⇧C はクリーン URL コピーとして消費")
+    XCTAssertTrue(commands.isEmpty, "ブラウザ固有キーは onWindowCommand を呼ばない")
 
-    // 安全遷移系（availableWithoutTabs 6 コマンド＋⌘⇧←/→ 含む全 ChromeAction 転送群）を上位転送する。
+    // 安全遷移系（availableWithoutTabs 5 コマンド＋⌘⇧←/→ 含む ChromeAction 転送群）を上位転送する。
     for event in [
       NSEvent.key("e"), .key("F", [.command, .shift]), .key("}", [.command, .shift]),
       .key("{", [.command, .shift]), .key("E", [.command, .shift]),
-      .key("S", [.command, .shift]), .key("C", [.command, .shift]),
+      .key("S", [.command, .shift]),
       .key("A", [.command, .shift]), .key("X", [.command, .shift]),
       .key(","), .key("h"),
       specialKey(.rightArrow, keyCode: 124, flags: [.command, .shift], in: window),
@@ -165,7 +168,7 @@ extension BrowserLayerViewTests {
       commands,
       [
         .toggleEditorFace, .findInProject, .nextTab, .prevTab, .openEditor,
-        .switchWorkspace, .launchDefaultAgent, .showAgentPalette, .showTaskPalette,
+        .switchWorkspace, .showAgentPalette, .showTaskPalette,
         .showSettings, .toggleHelp, .nextTab, .prevTab,
       ])
     commands.removeAll()
@@ -185,11 +188,8 @@ extension BrowserLayerViewTests {
     var commands: [WindowCommand] = []
     browser.onWindowCommand = { commands.append($0) }
     browser.beginURLEditing()
-    for event in [
-      NSEvent.key("e"), .key("r"),
-      .key("}", [.command, .shift]), .key("{", [.command, .shift]),
-    ] { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
-    XCTAssertTrue(commands.isEmpty, "URL 編集中は ⌘E/⌘R/⌘⇧[/] を発火しない")
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("r")))
+    XCTAssertTrue(commands.isEmpty, "URL 編集中は ⌘R を抑止する")
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("s")))
     XCTAssertTrue(browser.isSidebarOpen, "URL 編集中も ⌘S でサイドバーを開閉できる")
     XCTAssertTrue(browser.isEditingURL, "⌘S でツールバー URL 編集を維持する")
@@ -205,6 +205,20 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(commands.isEmpty, "⌘⇧←/→ でタブ切替を発火しない")
     XCTAssertTrue(browser.isEditingURL, "抑止・素通しキーを受けても URL 編集状態を維持する")
 
+    // 文字編集と衝突しない上位 WindowCommand は URL 編集を終了して上位へ転送する。
+    for (event, expected) in [
+      (NSEvent.key("e"), WindowCommand.toggleEditorFace),
+      (.key("}", [.command, .shift]), .nextTab),
+      (.key("{", [.command, .shift]), .prevTab),
+    ] {
+      browser.beginURLEditing()
+      XCTAssertTrue(browser.performKeyEquivalent(with: event))
+      XCTAssertFalse(browser.isEditingURL, "上位コマンド転送時に URL 編集を終了する")
+      XCTAssertEqual(commands.last, expected)
+    }
+    commands.removeAll()
+
+    browser.beginURLEditing()
     XCTAssertTrue(browser.performKeyEquivalent(with: .key("t")))
     XCTAssertFalse(browser.isEditingURL, "URL 編集中の ⌘T は編集を終了して新タブを作る")
     XCTAssertEqual(browser.session.store.tabs.count, 1)
@@ -280,7 +294,7 @@ extension BrowserLayerViewTests {
     deliverKeyDown(cmdShiftLeft, to: window)
     XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: fullLength))
 
-    replaceAll("not a url", in: editor)
+    replaceAll("javascript:alert(1)", in: editor)
     deliverKeyDown(browserKeyEvent("\r", keyCode: 36, in: window), to: window)
     XCTAssertTrue(browser.isEditingURL, "不正入力の Enter は編集欄に留まる")
     XCTAssertEqual(finishCount, 1, "不正入力では遷移しない")

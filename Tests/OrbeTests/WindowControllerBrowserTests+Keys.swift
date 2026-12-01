@@ -133,8 +133,8 @@ extension WindowControllerBrowserTests {
   // MARK: - URL 入力欄編集中（ツールバー／新タブ）・ポップオーバー表示中
 
   /// ツールバー URL 欄・新タブ URL 欄の編集中は `⌘T / ⌘W / ⌘⇧T / ⌘S` がブラウザ操作として働き
-  /// （`⌘S` はツールバー URL 編集維持）、`⌘R` と下層窓コマンドは抑止される。
-  /// ポップオーバー表示中は `⌘B` 以外を抑止し、`Esc` でポップオーバー閉鎖＋`focusBrowser()` する。
+  /// （`⌘S` はツールバー URL 編集維持）、`⌘R` は抑止し、文字編集非衝突の上位 `WindowCommand`（`⌘E` 等）は
+  /// 転送する（URL 編集中は編集終了を伴う）。フォームポップオーバー表示中は `⌘B` 以外を抑止する。
   @MainActor
   func testBrowserShortcutsInURLEditingAndPopoverRespectProtectionRules() throws {
     let window = OrbeWindowFake()
@@ -168,7 +168,12 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("r")))
     XCTAssertNil(wc.statusModel.editingIndex, "URL 編集中は ⌘R を抑止")
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
-    XCTAssertFalse(try XCTUnwrap(wc.activeTab).group.view.isEditorOpen, "URL 編集中は ⌘E を抑止")
+    XCTAssertFalse(wc.browserView.isEditingURL, "URL 編集中の ⌘E は編集を終了して上位転送する")
+    XCTAssertTrue(try XCTUnwrap(wc.activeTab).group.view.isEditorOpen, "URL 編集中から ⌘E でエディターを開く")
+    wc.toggleEditorFace()
+    wc.browserView.focusBrowser()
+    wc.browserView.beginURLEditing()
+    _ = try waitEditor(in: wc.browserView.barHost, window: window, "ツールバー URL 欄へ再焦点")
 
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("w")))
     XCTAssertNil(wc.browserSession.store.tab(id: tabId), "URL 編集中も ⌘W で TODAY タブを閉じる")
@@ -185,7 +190,13 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("r")))
     XCTAssertNil(wc.statusModel.editingIndex)
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
-    XCTAssertFalse(try XCTUnwrap(wc.activeTab).group.view.isEditorOpen)
+    XCTAssertTrue(
+      try XCTUnwrap(wc.activeTab).group.view.isEditorOpen, "新タブ入力欄編集中から ⌘E でエディターを開く")
+    wc.toggleEditorFace()
+    wc.browserView.focusBrowser()
+    wc.browserView.newTabModel.focusToken &+= 1
+    _ = try waitEditor(in: wc.browserView.newTabHost, window: window, "新タブ入力欄へ再焦点")
+    XCTAssertTrue(wc.browserView.isEditingNewTabURL, "前提: 新タブ入力欄編集中")
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("w")))
     XCTAssertNil(wc.browserSession.store.tab(id: newTabId), "新タブ入力欄編集中も ⌘W で空 TODAY を閉じる")
   }

@@ -19,12 +19,17 @@ import Foundation
   var editingText = ""
   /// インライン URL 編集の開始ごとに進めるトークン。入力欄のフォーカス＋全選択を 1 回だけ起動する。
   var editSessionToken = 0
+  var isConsoleOpen = false
+  var consoleErrorCount = 0
+  var isMoreMenuOpen = false
 
   var onToggleSidebar: () -> Void = {}
   var onBack: () -> Void = {}
   var onForward: () -> Void = {}
   var onReloadOrStop: () -> Void = {}
+  var onToggleConsole: () -> Void = {}
   var onToggleFull: () -> Void = {}
+  var onToggleMoreMenu: () -> Void = {}
   var onBeginURLEditing: () -> Void = {}
   /// 確定入力を受け、URL として受理・遷移できたなら true（編集終了）、不可なら false（編集継続）。
   var onCommitURL: (String) -> Bool = { _ in false }

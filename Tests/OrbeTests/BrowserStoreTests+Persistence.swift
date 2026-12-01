@@ -167,7 +167,7 @@ extension BrowserStoreTests {
     }
   }
 
-  private func assertQuarantined(
+  func assertQuarantined(
     caseName: String,
     expectValidForeignKeys: Bool = true,
     corrupt: (SQLiteDatabase, BrowserMemory) throws -> Void,

@@ -38,6 +38,7 @@ extension BrowserSession {
     guard result.didSucceed else { return false }
 
     autoreleasepool {
+      downloadManager.cancelAndPurge(profileId: profileId)
       withDetachedRuntimes(Array(targetTabIds)) {
         syncActiveDisplay()
       }
@@ -129,6 +130,10 @@ extension BrowserSession {
     guard store.moveTab(tabId, to: section, index: index, now: now()).didSucceed else {
       return false
     }
+    if section != .today {
+      transientEmptyTabIds.remove(tabId)
+      runtimes[tabId]?.startedFromEmptyTab = false
+    }
     cleaner.recount()
     return true
   }
@@ -182,29 +187,44 @@ extension BrowserSession {
 
   @discardableResult
   func load(_ url: URL) -> Bool {
+    if let handled = tryHandleExternalHandoffOnLoad(url) {
+      return handled
+    }
+    if let tabId = store.activeTab?.id {
+      handoffStates.removeValue(forKey: tabId)
+    }
     let initialURL = BrowserURLInput.isValidHTTPNavigationURL(url) ? url : nil
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: initialURL) else {
       return false
     }
     runtime.load(url, notify: false)
-    onActiveDisplayChange?(runtime)
+    onActiveDisplayChange?(runtime, false)
     cleaner.recount()
     return true
   }
 
   func loadHTMLString(_ html: String, baseURL: URL?) {
+    if let tabId = store.activeTab?.id {
+      handoffStates.removeValue(forKey: tabId)
+    }
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: nil) else { return }
     runtime.loadHTMLString(html, baseURL: baseURL, notify: false)
-    onActiveDisplayChange?(runtime)
+    onActiveDisplayChange?(runtime, false)
     cleaner.recount()
   }
 
   private func prepareActiveRuntimeForNavigation(initialURL: URL?) -> BrowserTabRuntime? {
-    let tab: BrowserTab
+    var tab: BrowserTab
+    var startedFromEmptyTab = false
     if let existing = store.activeTab {
       tab = existing
       if existing.url == nil, let initialURL {
-        _ = store.updateTabNavigation(existing.id, url: initialURL, title: nil, now: now())
+        startedFromEmptyTab = existing.section == .today && runtimes[existing.id] == nil
+        if let updated = store.updateTabNavigation(
+          existing.id, url: initialURL, title: nil, now: now()
+        ).value {
+          tab = updated
+        }
       }
     } else {
       guard let space = store.activeSpace,
@@ -213,15 +233,68 @@ extension BrowserSession {
         ).value
       else { return nil }
       tab = created
+      startedFromEmptyTab = initialURL != nil
       if isBrowserOpen { visibleTabId = created.id }
     }
-    return ensureRuntime(for: tab)
+    return ensureRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
-  func goBack() { activeRuntime?.goBack() }
-  func goForward() { activeRuntime?.goForward() }
+  /// 端末リンク由来の URL を開くため、現在スペースの空 `TODAY` タブ再利用または新規 `TODAY` タブ作成を行う。
+  /// ブラウザ閉鎖状態から呼ぶ場合は表示同期・WebKit 生成を行わず、`setBrowserMode(.sheet)` 側の同期に委ねる。
   @discardableResult
-  func reloadPage() -> Bool { activeRuntime?.reloadPage() ?? false }
+  func prepareTerminalURLTab(_ url: URL) -> BrowserTab? {
+    guard BrowserURLInput.isValidHTTPNavigationURL(url), let space = store.activeSpace else {
+      return nil
+    }
+    let prepared: BrowserTab?
+    if let active = store.activeTab(in: space.id),
+      active.section == .today,
+      active.url == nil,
+      runtimes[active.id] == nil
+    {
+      prepared = store.updateTabNavigation(active.id, url: url, title: nil, now: now()).value
+    } else {
+      prepared =
+        store.openTab(
+          in: space.id, section: .today, url: url, activate: true, now: now()
+        ).value
+    }
+    if let prepared {
+      transientEmptyTabIds.insert(prepared.id)
+    }
+    return prepared
+  }
+
+  /// ブラウザ開放中に端末リンク由来の URL をタブ準備して読み込む。
   @discardableResult
-  func reloadOrStop() -> Bool { activeRuntime?.reloadOrStop() ?? false }
+  func openTerminalURLWhileOpen(_ url: URL) -> BrowserTab? {
+    guard let tab = prepareTerminalURLTab(url) else { return nil }
+    syncVisibilityAndDisplay()
+    return tab
+  }
+
+  func goBack() {
+    guard activeHandoffState == nil else {
+      _ = dismissActiveHandoffCard()
+      return
+    }
+    activeRuntime?.goBack()
+  }
+
+  func goForward() {
+    guard activeHandoffState == nil else { return }
+    activeRuntime?.goForward()
+  }
+
+  @discardableResult
+  func reloadPage() -> Bool {
+    guard hasLiveWebPage else { return false }
+    return activeRuntime?.reloadPage() ?? false
+  }
+
+  @discardableResult
+  func reloadOrStop() -> Bool {
+    guard hasLiveWebPage else { return false }
+    return activeRuntime?.reloadOrStop() ?? false
+  }
 }

@@ -39,7 +39,8 @@ extension BrowserLayerView {
   func assembleViews() {
     for view in [
       leftVeilView, sheetView, leftBorderLine, barGround, belowBar, belowGround,
-      contentView, sidebarScrim, sidebarContainer, sidebarGround, sidebarBorder, peekRailView,
+      contentStage, contentView, sidebarScrim, sidebarContainer, sidebarGround, sidebarBorder,
+      peekRailView,
     ] {
       view.wantsLayer = true
       view.autoresizingMask = []
@@ -47,17 +48,25 @@ extension BrowserLayerView {
     sheetView.clipsToBounds = false
     sheetView.layer?.masksToBounds = false
     belowBar.clipsToBounds = true
+    contentStage.clipsToBounds = true
     contentView.clipsToBounds = true
     sidebarContainer.clipsToBounds = false
     sidebarContainer.layer?.masksToBounds = false
-    for host in [barHost, newTabHost, sidebarHost, popoverHost, snapBadgeHost] as [NSView] {
+    for host in [
+      barHost, findBarHost, consoleDrawerHost, newTabHost, handoffHost, sidebarHost, popoverHost,
+      jsDialogHost, toastHost, snapBadgeHost,
+    ] as [NSView] {
       host.wantsLayer = true
       host.layer?.isOpaque = false
       host.autoresizingMask = []
     }
     barHost.clipsToBounds = true
     barHost.layer?.masksToBounds = true
+    findBarHost.isHidden = true
+    consoleDrawerHost.isHidden = true
+    handoffHost.isHidden = true
     popoverHost.isHidden = true
+    jsDialogHost.isHidden = true
     resizeHandle.autoresizingMask = []
     resizeHandle.coordinateView = self
 
@@ -73,12 +82,19 @@ extension BrowserLayerView {
     sheetView.addSubview(snapBadgeHost)
 
     belowBar.addSubview(belowGround)
-    belowBar.addSubview(contentView)
+    belowBar.addSubview(contentStage)
     belowBar.addSubview(sidebarScrim)
     belowBar.addSubview(sidebarContainer)
     belowBar.addSubview(popoverHost)
+    belowBar.addSubview(jsDialogHost)
+    belowBar.addSubview(toastHost)
+
+    contentStage.addSubview(findBarHost)
+    contentStage.addSubview(contentView)
+    contentStage.addSubview(consoleDrawerHost)
 
     contentView.addSubview(newTabHost)
+    contentView.addSubview(handoffHost)
 
     sidebarContainer.addSubview(sidebarGround)
     sidebarContainer.addSubview(sidebarHost)
@@ -119,10 +135,23 @@ extension BrowserLayerView {
   private func layoutBelowBarSubtree() {
     let sidebarLayout = BrowserSidebarLayout.compute(
       belowBounds: belowBar.bounds, isSidebarOpen: effectiveSidebarOpen)
-    contentView.frame = sidebarLayout.contentFrame
+    contentStage.frame = sidebarLayout.contentFrame
+    let viewportLayout = BrowserViewportLayout.compute(
+      stageBounds: contentStage.bounds,
+      isFindOpen: findController.isOpen,
+      isConsoleOpen: consoleModel.isOpen)
+    findBarHost.isHidden = !findController.isOpen
+    findBarHost.frame = viewportLayout.findBarFrame
+    contentView.frame = viewportLayout.webFrame
     webView?.frame = contentView.bounds
     newTabHost.frame = contentView.bounds
+    handoffHost.frame = contentView.bounds
     snapshotOverlay?.frame = contentView.bounds
+    consoleDrawerHost.isHidden = !consoleModel.isOpen
+    consoleDrawerHost.frame = viewportLayout.consoleFrame
+    if let placement = viewportLayout.consolePlacement, consoleModel.placement != placement {
+      consoleModel.placement = placement
+    }
 
     sidebarScrim.frame = sidebarLayout.scrimFrame
     sidebarScrim.isHidden = !sidebarLayout.isOverlay
@@ -137,11 +166,15 @@ extension BrowserLayerView {
 
     popoverHost.frame = belowBar.bounds
     popoverHost.isHidden = !isPopoverOpen
+    jsDialogHost.frame = belowBar.bounds
+    jsDialogHost.isHidden = !hasActiveJSDialog
+    toastHost.frame = belowBar.bounds
 
     if mode.isOpen && !lastLayoutWasSidebarOverlay && sidebarLayout.isOverlay {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.isSidebarOverlay else { return }
-        self.reclaimFocusToSelfIfInside(self.contentView)
+        self.session.cancelActiveTabDialogs()
+        self.reclaimFocusToSelfIfInside(self.contentStage)
       }
     }
     lastLayoutWasSidebarOverlay = mode.isOpen && sidebarLayout.isOverlay
@@ -187,6 +220,7 @@ extension BrowserLayerView {
       let target, let layer, let from
     else {
       fade = nil
+      clearClosingHandoffFreezeIfNeeded()
       applyPresentation()
       return
     }
@@ -209,11 +243,18 @@ extension BrowserLayerView {
     CATransaction.setCompletionBlock { [weak self] in
       guard let self, generation == fadeGeneration else { return }
       fade = nil
+      clearClosingHandoffFreezeIfNeeded()
       applyPresentation()
       needsLayout = true
     }
     layer.add(animation, forKey: Self.fadeKey)
     CATransaction.commit()
+  }
+
+  private func clearClosingHandoffFreezeIfNeeded() {
+    guard handoffCardModel.frozenState != nil else { return }
+    handoffCardModel.frozenState = nil
+    syncToolbar(from: mountedRuntime)
   }
 
   private func fadeLayer(_ kind: Fade) -> CALayer? {
@@ -233,9 +274,17 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    newTabHost.isHidden = hasNavigated
+    let showingCard = effectiveShowingHandoffCard
+    handoffHost.isHidden = !showingCard
+    newTabHost.isHidden = showingCard || hasNavigated
+    webView?.isHidden = showingCard
+    findBarHost.isHidden = !findController.isOpen
+    consoleDrawerHost.isHidden = !consoleModel.isOpen
     popoverHost.isHidden = !isPopoverOpen
+    jsDialogHost.isHidden = !hasActiveJSDialog
     toolbar.isSidebarOpen = effectiveSidebarOpen
+    toolbar.isConsoleOpen = consoleModel.isOpen
+    toolbar.isMoreMenuOpen = popoverState == .moreMenu
     syncFocusAppearance()
   }
 

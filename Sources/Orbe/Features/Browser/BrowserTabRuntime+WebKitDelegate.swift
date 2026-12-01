@@ -1,8 +1,8 @@
 import AppKit
 import WebKit
 
-/// `BrowserTabRuntime` の `WKNavigationDelegate` / `WKUIDelegate` と遷移・オリジン検証。
-extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
+/// `BrowserTabRuntime` の `WKNavigationDelegate` と遷移・オリジン検証。
+extension BrowserTabRuntime: WKNavigationDelegate {
   func webView(
     _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
@@ -11,8 +11,29 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
     let isMainOrNew = navigationAction.targetFrame?.isMainFrame ?? true
     let url = navigationAction.request.url
     let scheme = url?.scheme?.lowercased()
+    if navigationAction.shouldPerformDownload {
+      if canStartDownload?() ?? true, isAllowedSameOriginFrame(navigationAction.sourceFrame),
+        let scheme, Self.allowedDownloadSchemes.contains(scheme)
+      {
+        if isMainFrame {
+          markPendingNavigationConvertedToDownload()
+        }
+        decisionHandler(.download)
+      } else {
+        decisionHandler(.cancel)
+      }
+      return
+    }
     if isMainOrNew {
       if scheme == "http" || scheme == "https" {
+        if isMainFrame, let url,
+          shouldInterceptMainFrameNavigation?(
+            url, isAllowedSameOriginFrame(navigationAction.sourceFrame)) == true
+        {
+          clearUnstartedPendingNavigationIfMatching(url)
+          decisionHandler(.cancel)
+          return
+        }
         decisionHandler(.allow)
       } else if isMainFrame,
         navigationAction.navigationType == .other,
@@ -34,6 +55,60 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
       decisionHandler(.allow)
     } else {
       decisionHandler(.cancel)
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+    decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+  ) {
+    let isAttachment = Self.isAttachmentContentDisposition(navigationResponse.response)
+    if !navigationResponse.canShowMIMEType || isAttachment {
+      let scheme = navigationResponse.response.url?.scheme?.lowercased()
+      if canStartDownload?() ?? true, navigationResponse.isForMainFrame,
+        let scheme, Self.allowedDownloadSchemes.contains(scheme)
+      {
+        markPendingNavigationConvertedToDownload()
+        decisionHandler(.download)
+      } else {
+        decisionHandler(.cancel)
+      }
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(
+    _ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload
+  ) {
+    guard !isInvalidated else {
+      download.cancel(nil)
+      return
+    }
+    let fallback = BrowserDownloadPath.fallbackFilename(for: navigationAction.request.url)
+    onDownloadRequested?(download, fallback)
+    if navigationAction.targetFrame?.isMainFrame == true {
+      finishUncommittedDownloadConversion(in: webView)
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload
+  ) {
+    guard !isInvalidated else {
+      download.cancel(nil)
+      return
+    }
+    guard isAllowedSameOriginFrame(download.originatingFrame) else {
+      download.cancel(nil)
+      if navigationResponse.isForMainFrame {
+        finishUncommittedDownloadConversion(in: webView)
+      }
+      return
+    }
+    onDownloadRequested?(download, navigationResponse.response.suggestedFilename)
+    if navigationResponse.isForMainFrame {
+      finishUncommittedDownloadConversion(in: webView)
     }
   }
 
@@ -110,9 +185,12 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
       committedTargetURL = updated ? currentItem?.url : (meta?.latestURL ?? currentItem?.url)
     }
 
+    consoleLog.handleDidCommit(url: committedTargetURL)
+    dialogQueue.resetForNewDocument()
     applyCommittedTargetURL(
       committedTargetURL, wasLocalHTML: wasLocalHTML,
       isCurrentPending: isCurrentPending, in: webView)
+    onDidCommitDocument?(committedTargetURL)
     syncWebViewStatus()
     notifyStateChange()
   }
@@ -152,6 +230,7 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
   ) {
     let previousCommittedURL = committedPage?.url
     if let url = committedTargetURL, url.scheme?.lowercased() != "about" {
+      startedFromEmptyTab = false
       committedPage = CommittedPage(url: url, isLocalHTML: wasLocalHTML)
       if isCurrentPending {
         lastRequestedURL = wasLocalHTML ? nil : url
@@ -179,12 +258,14 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
     syncNavigationState()
     onNavigationFinish?()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
     syncNavigationState()
   }
 
@@ -193,21 +274,13 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
     withError error: Error
   ) {
     guard !isInvalidated else { return }
-    if let navigation {
-      navigationMetadata.removeValue(for: navigation)
-    }
-    guard let pending = pendingNavigation, pending.matches(navigation) else {
-      syncWebViewStatus()
-      notifyStateChange()
-      return
-    }
-    pendingNavigation = nil
-    restoreLastRequestedURLToCommitted()
-    syncNavigationState()
+    handleProvisionalNavigationFailure(navigation, error: error, in: webView)
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard !isInvalidated else { return }
+    consoleLog.handleNavigationSettled()
+    dialogQueue.cancelAll()
     pendingNavigation = nil
     navigationMetadata.removeAll()
     restoreLastRequestedURLToCommitted()
@@ -221,34 +294,25 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
     notifyStateChange()
   }
 
-  func webView(
-    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-    for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
-  ) -> WKWebView? {
-    guard !isInvalidated,
-      navigationAction.targetFrame == nil,
-      BrowserURLInput.isValidHTTPNavigationURL(navigationAction.request.url),
-      navigationAction.sourceFrame.isMainFrame
-        || isSameOriginAsMainFrame(navigationAction.sourceFrame.securityOrigin)
-    else { return nil }
-    let url = navigationAction.request.url
-    if let url {
-      lastRequestedURL = url
-    }
-    let initialItem = webView.backForwardList.currentItem
-    let allowsSameDocument = allowsSameDocumentLoadCompletion(to: url, in: webView)
-    let navigation = webView.load(navigationAction.request)
-    beginPendingNavigation(
-      PendingNavigation(
-        navigation: navigation, requestedURL: url,
-        allowsSameDocumentCompletion: allowsSameDocument,
-        initialBackForwardItem: initialItem))
-    return nil
-  }
-
   static let allowedSubframeSchemes: Set<String> = [
     "http", "https", "about", "data", "blob",
   ]
+
+  static let allowedDownloadSchemes: Set<String> = [
+    "http", "https", "blob", "data",
+  ]
+
+  static func isAttachmentContentDisposition(_ response: URLResponse) -> Bool {
+    guard let http = response as? HTTPURLResponse,
+      let raw = http.value(forHTTPHeaderField: "Content-Disposition")
+    else { return false }
+    let dispositionType =
+      raw.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+      .first?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+    return dispositionType == "attachment"
+  }
 
   static func isSecure(_ url: URL, in webView: WKWebView) -> Bool {
     url.scheme?.lowercased() == "https" && webView.hasOnlySecureContent
@@ -300,7 +364,11 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
     return components.url
   }
 
-  private func isSameOriginAsMainFrame(_ sourceOrigin: WKSecurityOrigin) -> Bool {
+  func isAllowedSameOriginFrame(_ frame: WKFrameInfo) -> Bool {
+    frame.isMainFrame || isSameOriginAsMainFrame(frame.securityOrigin)
+  }
+
+  func isSameOriginAsMainFrame(_ sourceOrigin: WKSecurityOrigin) -> Bool {
     guard let mainURL = committedURL ?? webView.url,
       let mainScheme = mainURL.scheme?.lowercased(),
       mainScheme == "http" || mainScheme == "https",
@@ -314,27 +382,5 @@ extension BrowserTabRuntime: WKNavigationDelegate, WKUIDelegate {
     else { return false }
     return Self.effectivePort(scheme: sourceScheme, port: sourceOrigin.port)
       == Self.effectivePort(scheme: mainScheme, port: mainURL.port)
-  }
-
-  func webView(
-    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void
-  ) {
-    completionHandler()
-  }
-
-  func webView(
-    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
-  ) {
-    completionHandler(false)
-  }
-
-  func webView(
-    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
-    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor (String?) -> Void
-  ) {
-    completionHandler(nil)
   }
 }

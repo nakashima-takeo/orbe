@@ -14,11 +14,16 @@ final class BrowserSession {
   let store: BrowserStore
   let dataStores: BrowserDataStoreRegistry
   let cleaner: BrowserTabCleaner
+  let downloadManager: BrowserDownloadManager
+  let services: BrowserToolsServing
   let now: () -> Date
   let scheduleStoreRemoval: StoreRemovalScheduler
   var storeRemovalRetryDelays: [TimeInterval] = defaultStoreRemovalRetryDelays
 
   var runtimes: [UUID: BrowserTabRuntime] = [:]
+  var transientEmptyTabIds: Set<UUID> = []
+  let handoffStateStore = BrowserHandoffStateStore()
+  var bypassedHandoffHostsByTab: [UUID: Set<String>] = [:]
   private(set) var isStarted = false
   private(set) var isBrowserOpen = false
 
@@ -28,10 +33,23 @@ final class BrowserSession {
   private var storeRemovalRetryAttempts: [UUID: Int] = [:]
 
   /// アクティブタブまたは表示ランタイムの切替通知（マウント・焦点引継用）。
-  var onActiveDisplayChange: ((BrowserTabRuntime?) -> Void)?
+  /// 第 2 引数が `true` のときは同一タブ上のクローム対話（URL 編集・ポップオーバー・狭幅オーバーレイ）を維持する。
+  var onActiveDisplayChange: ((BrowserTabRuntime?, Bool) -> Void)?
   /// 同一アクティブランタイムの KVO・遷移状態更新通知（ツールバー投影のみ）。
   var onActiveRuntimeStateChange: ((BrowserTabRuntime) -> Void)?
   var onActiveNavigationFinish: (() -> Void)?
+  var onActiveDocumentCommit: ((BrowserTabRuntime) -> Void)?
+  var onActiveConsoleChange: ((BrowserTabRuntime) -> Void)?
+  var onActiveDialogChange: ((BrowserTabRuntime) -> Void)?
+  var canPresentJSDialogForTab: ((UUID) -> Bool)?
+  /// 外部ブラウザ自動転送のトリガー種別（利用者の明示遷移とページ由来遷移で自動起動条件を分ける）。
+  enum ExternalAutoOpenTrigger: Equatable, Sendable {
+    case explicitLoad
+    case pageNavigation
+  }
+
+  /// アクティブタブの遷移時に既定外部ブラウザを自動起動してよいか。
+  var canAutoOpenExternalURL: ((ExternalAutoOpenTrigger) -> Bool)?
 
   var activeRuntime: BrowserTabRuntime? {
     store.activeTab.flatMap { runtimes[$0.id] }
@@ -41,6 +59,8 @@ final class BrowserSession {
     store: BrowserStore,
     dataStores: BrowserDataStoreRegistry? = nil,
     cleaner: BrowserTabCleaner? = nil,
+    downloadManager: BrowserDownloadManager? = nil,
+    services: BrowserToolsServing? = nil,
     now: @escaping () -> Date = Date.init,
     scheduleStoreRemoval: @escaping StoreRemovalScheduler = BrowserSession.defaultScheduleRemoval
   ) {
@@ -50,6 +70,8 @@ final class BrowserSession {
     self.dataStores =
       dataStores
       ?? BrowserDataStoreRegistry(isIsolated: { StateDir.isIsolated || !store.available })
+    self.downloadManager = downloadManager ?? BrowserDownloadManager(now: now)
+    self.services = services ?? BrowserToolsServices.make()
     let resolvedCleaner = cleaner ?? BrowserTabCleaner(now: now)
     self.cleaner = resolvedCleaner
     resolvedCleaner.nextFireDate = { [weak self] in
@@ -64,12 +86,14 @@ final class BrowserSession {
 
   deinit {
     let cleaner = self.cleaner
+    let downloadManager = self.downloadManager
     let runtimes = self.runtimes
     let cancelRemoval = self.cancelScheduledStoreRemoval
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         cancelRemoval?()
         cleaner.stop()
+        downloadManager.cancelAll()
         for runtime in runtimes.values {
           runtime.invalidate()
         }
@@ -134,6 +158,8 @@ final class BrowserSession {
     isStarted = false
     cancelScheduledStoreRemoval?()
     cancelScheduledStoreRemoval = nil
+    downloadManager.cancelAll()
+    cancelAllPendingDialogs()
     cleaner.stop()
   }
 
@@ -178,10 +204,13 @@ final class BrowserSession {
   // MARK: - 内部調停
 
   func syncVisibilityAndDisplay(touchingLeavingTab: Bool = true) {
+    var detachedRuntime: BrowserTabRuntime?
+    defer { detachedRuntime?.invalidate() }
     let current = now()
     let previous = visibleTabId
     let next = isBrowserOpen ? store.activeTab?.id : nil
     if previous != next {
+      detachedRuntime = clearTransientHandoffOnLeave(previous)
       if touchingLeavingTab, let previous {
         _ = store.touchTabActive(previous, now: current)
       }
@@ -195,28 +224,46 @@ final class BrowserSession {
   }
 
   /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
-  func syncActiveDisplay() {
+  func syncActiveDisplay(preservingChromeInteraction: Bool = false) {
+    var detachedRuntime: BrowserTabRuntime?
+    defer { detachedRuntime?.invalidate() }
     let activeTab = store.activeTab
-    var target = activeTab.flatMap { runtimes[$0.id] }
-    if target == nil, isBrowserOpen,
-      let tab = activeTab, let url = tab.url,
-      let runtime = materializeRuntime(for: tab)
-    {
-      runtime.load(url, notify: false)
-      target = runtime
+    if let tab = activeTab {
+      detachedRuntime = reconcilePendingBackgroundHandoff(for: tab)
+      if handoffStates[tab.id] != nil {
+        onActiveDisplayChange?(runtimes[tab.id], preservingChromeInteraction)
+        return
+      }
     }
-    onActiveDisplayChange?(target)
+    var target = activeTab.flatMap { runtimes[$0.id] }
+    if target == nil, isBrowserOpen, let tab = activeTab, let url = tab.url {
+      if makePassiveHandoffIfNeeded(for: tab, url: url) {
+        onActiveDisplayChange?(nil, preservingChromeInteraction)
+        return
+      }
+      if let runtime = materializeRuntime(for: tab) {
+        runtime.load(url, notify: false)
+        target = runtime
+      }
+    }
+    onActiveDisplayChange?(target, preservingChromeInteraction)
   }
 
-  func ensureRuntime(for tab: BrowserTab) -> BrowserTabRuntime? {
+  func ensureRuntime(
+    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+  ) -> BrowserTabRuntime? {
     if let existing = runtimes[tab.id] { return existing }
-    return materializeRuntime(for: tab)
+    return materializeRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
-  func materializeRuntime(for tab: BrowserTab) -> BrowserTabRuntime? {
+  func materializeRuntime(
+    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+  ) -> BrowserTabRuntime? {
     guard let profileId = store.profileId(forTab: tab.id) else { return nil }
     let runtime = BrowserTabRuntime(
       tabId: tab.id, profileId: profileId, dataStore: dataStores.store(for: profileId))
+    runtime.startedFromEmptyTab =
+      (transientEmptyTabIds.remove(tab.id) != nil) || startedFromEmptyTab
     runtime.onStateChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
         self.store.activeTab?.id == runtime.tabId
@@ -224,18 +271,19 @@ final class BrowserSession {
       self.onActiveRuntimeStateChange?(runtime)
     }
     runtime.onCommittedNavigation = { [weak self] url, title in
-      guard let self else { return }
+      guard let self, self.handoffStates[tab.id] == nil else { return }
       _ = self.store.updateTabNavigation(tab.id, url: url, title: title, now: self.now())
       self.cleaner.recount()
     }
     runtime.onTitleChange = { [weak self] title in
-      guard let self else { return }
+      guard let self, self.handoffStates[tab.id] == nil else { return }
       _ = self.store.updateTabTitle(tab.id, title: title)
     }
     runtime.onNavigationFinish = { [weak self] in
       guard let self, self.store.activeTab?.id == tab.id else { return }
       self.onActiveNavigationFinish?()
     }
+    wireRuntimeToolHooks(runtime, initialURL: store.tab(id: tab.id)?.url ?? tab.url)
     runtimes[tab.id] = runtime
     return runtime
   }
@@ -243,6 +291,8 @@ final class BrowserSession {
   /// 指定タブのランタイムを辞書から切り離して `body`（表示同期等）を実行し、
   /// 完了後に必ず `invalidate()` する（2 段階解放の順序と実行を構造上保証する）。
   func withDetachedRuntimes(_ tabIds: [UUID], _ body: () -> Void) {
+    transientEmptyTabIds.subtract(tabIds)
+    clearHandoffAndBypass(for: tabIds)
     let detached = tabIds.compactMap { runtimes.removeValue(forKey: $0) }
     defer {
       for runtime in detached {
@@ -251,7 +301,11 @@ final class BrowserSession {
     }
     body()
   }
+}
 
+// MARK: - 保留データストア削除の排出
+
+extension BrowserSession {
   func scheduleDrainPendingStoreRemovals(delay: TimeInterval) {
     guard isStarted, !dataStores.isIsolated, !store.pendingStoreRemovals.isEmpty else { return }
     cancelScheduledStoreRemoval?()

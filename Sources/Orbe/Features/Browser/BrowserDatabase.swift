@@ -139,11 +139,11 @@ final class BrowserDatabase {
       ])
   }
 
-  func updateTabNavigation(_ tabId: UUID, url: URL, title: String, lastActiveAt: Date) throws {
+  func updateTabNavigation(_ tabId: UUID, url: URL?, title: String, lastActiveAt: Date) throws {
     try db.run(
       "UPDATE tabs SET url = ?, title = ?, last_active_at = ? WHERE id = ?",
       [
-        .text(url.absoluteString), .text(title), Self.instant(lastActiveAt),
+        Self.text(url?.absoluteString), .text(title), Self.instant(lastActiveAt),
         .text(tabId.uuidString),
       ])
   }
@@ -252,6 +252,27 @@ final class BrowserDatabase {
   func deletePendingStoreRemoval(_ storeId: UUID) throws {
     try db.run(
       "DELETE FROM pending_store_removals WHERE store_id = ?", [.text(storeId.uuidString)])
+  }
+
+  func upsertSiteZoom(profileId: UUID, host: String, zoomPercent: Int, updatedAt: Date) throws {
+    try db.run(
+      """
+      INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(profile_id, host) DO UPDATE SET
+        zoom_percent = excluded.zoom_percent,
+        updated_at = excluded.updated_at
+      """,
+      [
+        .text(profileId.uuidString), .text(host), .integer(Int64(zoomPercent)),
+        Self.instant(updatedAt),
+      ])
+  }
+
+  func deleteSiteZoom(profileId: UUID, host: String) throws {
+    try db.run(
+      "DELETE FROM site_zooms WHERE profile_id = ? AND host = ?",
+      [.text(profileId.uuidString), .text(host)])
   }
 
   // MARK: - Helpers

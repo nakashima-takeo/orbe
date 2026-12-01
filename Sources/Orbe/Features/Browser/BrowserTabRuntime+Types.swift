@@ -80,6 +80,7 @@ extension BrowserTabRuntime {
     var allowsInternalBlankLoad: Bool
     let allowsSameDocumentCompletion: Bool
     var didStartProvisional: Bool
+    var didConvertToDownload: Bool
     weak var initialBackForwardItem: WKBackForwardListItem?
 
     init(
@@ -89,6 +90,7 @@ extension BrowserTabRuntime {
       allowsInternalBlankLoad: Bool = false,
       allowsSameDocumentCompletion: Bool = false,
       didStartProvisional: Bool = false,
+      didConvertToDownload: Bool = false,
       initialBackForwardItem: WKBackForwardListItem?
     ) {
       self.navigation = navigation
@@ -97,6 +99,7 @@ extension BrowserTabRuntime {
       self.allowsInternalBlankLoad = allowsInternalBlankLoad
       self.allowsSameDocumentCompletion = allowsSameDocumentCompletion
       self.didStartProvisional = didStartProvisional
+      self.didConvertToDownload = didConvertToDownload
       self.initialBackForwardItem = initialBackForwardItem
     }
 
@@ -151,9 +154,89 @@ extension BrowserTabRuntime {
     lastRequestedURL = committed.isLocalHTML ? nil : committed.url
   }
 
+  func markPendingNavigationConvertedToDownload() {
+    guard var pending = pendingNavigation else { return }
+    pending.didConvertToDownload = true
+    pendingNavigation = pending
+  }
+
+  static func isPolicyInterruptedError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    return nsError.domain == "WebKitErrorDomain" && nsError.code == 102
+  }
+
+  /// 未到達タブのメインフレーム遷移がダウンロードへ切り替わった後に `didBecome:` 起点で復帰を完結させる。
+  func finishUncommittedDownloadConversion(in webView: WKWebView) {
+    guard !isInvalidated, committedPage == nil,
+      let pending = pendingNavigation, pending.didConvertToDownload
+    else { return }
+    if let navigation = pending.navigation {
+      navigationMetadata.removeValue(for: navigation)
+    }
+    pendingNavigation = nil
+    handleUncommittedDownloadFailure(in: webView)
+  }
+
+  func handleProvisionalNavigationFailure(
+    _ navigation: WKNavigation?, error: Error, in webView: WKWebView
+  ) {
+    // ダウンロード変換の WebKitErrorDomain:102 が didBecome: より先着しても、
+    // runtime を破棄せず didBecome: 側の引き渡しと復帰を待つ。
+    if let pending = pendingNavigation, pending.matches(navigation),
+      committedPage == nil, pending.didConvertToDownload,
+      Self.isPolicyInterruptedError(error)
+    {
+      return
+    }
+    if let navigation {
+      navigationMetadata.removeValue(for: navigation)
+    }
+    guard let pending = pendingNavigation, pending.matches(navigation) else {
+      syncWebViewStatus()
+      notifyStateChange()
+      return
+    }
+    pendingNavigation = nil
+    if committedPage == nil, pending.didConvertToDownload {
+      handleUncommittedDownloadFailure(in: webView)
+      return
+    }
+    restoreLastRequestedURLToCommitted()
+    syncNavigationState()
+  }
+
+  /// 未到達タブの遷移がダウンロードへ切り替わった際の復帰処理。
+  /// セッション側が空 `TODAY` タブ復帰を受理し 2 段階解放した場合は即終了し、
+  /// 許可外では保存済み URL を維持したまま読み込み状態のみ解除する。
+  func handleUncommittedDownloadFailure(in webView: WKWebView) {
+    if onEmptyTabDownloadConverted?() == true { return }
+    startedFromEmptyTab = false
+    let preservedURL = storedTabURL?() ?? lastRequestedURL
+    lastRequestedURL = preservedURL
+    if let preservedURL {
+      applyURLState(preservedURL, isSecure: false)
+    }
+    canGoBack = webView.canGoBack
+    canGoForward = webView.canGoForward
+    isLoading = false
+    estimatedProgress = 0
+    notifyStateChange()
+  }
+
+  static func urlsMatchNormalized(_ lhs: URL?, _ rhs: URL?) -> Bool {
+    if lhs == rhs { return true }
+    guard let lhs, let rhs,
+      let lhsNormalized = normalizedURLWithoutFragment(lhs),
+      let rhsNormalized = normalizedURLWithoutFragment(rhs)
+    else { return false }
+    return lhsNormalized == rhsNormalized && lhs.fragment == rhs.fragment
+  }
+
   func clearUnstartedPendingNavigationIfMatching(_ url: URL?) {
     guard let pending = pendingNavigation, !pending.didStartProvisional else { return }
-    guard pending.requestedURL == nil || pending.requestedURL == url else { return }
+    guard pending.requestedURL == nil || Self.urlsMatchNormalized(pending.requestedURL, url) else {
+      return
+    }
     if let navigation = pending.navigation {
       navigationMetadata.removeValue(for: navigation)
     }

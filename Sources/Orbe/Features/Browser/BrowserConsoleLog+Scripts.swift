@@ -1,0 +1,242 @@
+import Foundation
+import WebKit
+
+/// `BrowserConsoleLog` の CSP 非依存評価 IIFE・共通値フォーマッタ・オリジン正規化・エラー整形。
+extension BrowserConsoleLog {
+  struct FormatterConfig {
+    let fnName: String
+    let errFnName: String
+    let tagFnName: String
+    let quoteTopLevelStrings: Bool
+    let maxDepth: Int
+    let maxItems: Int
+    let maxKeys: Int
+  }
+
+  /// グローバルを汚さず `eval()` を使わないインライン式評価・整形 IIFE を組み立てる。
+  /// 式評価と値整形の `try/catch` を分離し、例外を投げる getter 等で評価成功が `.evalError` に化けるのを防ぐ。
+  static func wrappedEvalScript(for code: String) -> String {
+    let formatters = makeFormatterSource(
+      FormatterConfig(
+        fnName: "__fmt", errFnName: "__fmtErr", tagFnName: "__safeTag",
+        quoteTopLevelStrings: true, maxDepth: 3, maxItems: 30, maxKeys: 25))
+    return """
+      (() => {
+      \(formatters)
+        let __v;
+        try {
+          __v = (
+      \(code)
+          );
+        } catch (e) {
+          return { ok: false, text: __fmtErr(e) };
+        }
+        try {
+          return { ok: true, text: __fmt(__v) };
+        } catch (_) {
+          return { ok: true, text: __safeTag(__v) };
+        }
+      })()
+      """
+  }
+
+  static func stripTrailingSemicolons(_ code: String) -> String {
+    var trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    while trimmed.hasSuffix(";") {
+      trimmed = String(trimmed.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return trimmed
+  }
+
+  @MainActor
+  static func normalizedOrigin(from origin: WKSecurityOrigin) -> OriginKey? {
+    let scheme = origin.protocol.lowercased()
+    guard scheme == "http" || scheme == "https" else { return nil }
+    let host = BrowserURLInput.normalizeDomain(origin.host)
+    guard !host.isEmpty,
+      let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: origin.port)
+    else { return nil }
+    return OriginKey(scheme: scheme, host: host, port: port)
+  }
+
+  static func normalizedOrigin(from url: URL?) -> OriginKey? {
+    guard let url,
+      let scheme = url.scheme?.lowercased(),
+      scheme == "http" || scheme == "https",
+      let host = BrowserURLInput.normalizedHost(for: url),
+      let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: url.port)
+    else { return nil }
+    return OriginKey(scheme: scheme, host: host, port: port)
+  }
+
+  static func makeFormatterSource(_ config: FormatterConfig) -> String {
+    makeErrorFormatterSource(config) + "\n" + makeValueFormatterSource(config)
+  }
+
+  private static func makeErrorFormatterSource(_ c: FormatterConfig) -> String {
+    """
+      const \(c.tagFnName) = (v) => {
+        try { return Object.prototype.toString.call(v); } catch (_) { return "[Unformattable]"; }
+      };
+      const \(c.tagFnName)Str = (v) => {
+        try { return String(v); } catch (_) { return \(c.tagFnName)(v); }
+      };
+      const \(c.errFnName) = (e) => {
+        try {
+          if (!e || typeof e !== "object") return \(c.tagFnName)Str(e);
+          let name = "Error";
+          let msg = "";
+          let stack = "";
+          try { if (e.name) name = \(c.tagFnName)Str(e.name); } catch (_) {}
+          try { if (e.message) msg = \(c.tagFnName)Str(e.message); } catch (_) {}
+          try { if (typeof e.stack === "string") stack = e.stack.trim(); } catch (_) {}
+          const head = msg ? `${name}: ${msg}` : name;
+          if (!stack) return head;
+          return stack.startsWith(head) || (msg && stack.includes(msg)) ? stack : `${head}\\n${stack}`;
+        } catch (_) {
+          return \(c.tagFnName)(e);
+        }
+      };
+    """
+  }
+
+  private static func makeValueFormatterSource(_ c: FormatterConfig) -> String {
+    let stringBranch =
+      c.quoteTopLevelStrings
+      ? "if (t === \"string\") return JSON.stringify(v);"
+      : "if (t === \"string\") return d === 0 ? v : JSON.stringify(v);"
+    let collectionBody = makeCollectionFormatterBody(c)
+    return """
+        const \(c.fnName) = (v, d = 0, seen = new WeakSet()) => {
+          try {
+            if (v === undefined) return "undefined";
+            if (v === null) return "null";
+            const t = typeof v;
+            \(stringBranch)
+            if (t === "number" || t === "boolean" || t === "symbol" || t === "bigint") return String(v);
+            if (t === "function") {
+              let fn = "";
+              try { fn = v.name ? ": " + String(v.name) : ""; } catch (_) {}
+              return `[Function${fn}]`;
+            }
+            if (v instanceof Error) return \(c.errFnName)(v);
+            if (typeof Element !== "undefined" && v instanceof Element) {
+              let tag = "element"; let id = ""; let cls = "";
+              try { tag = String(v.tagName || "element").toLowerCase(); } catch (_) {}
+              try { id = v.id ? "#" + String(v.id) : ""; } catch (_) {}
+              try {
+                if (typeof v.className === "string" && v.className.trim()) {
+                  cls = "." + v.className.trim().split(/\\s+/).slice(0, 3).join(".");
+                }
+              } catch (_) {}
+              return `<${tag}${id}${cls}>`;
+            }
+            if (typeof Node !== "undefined" && v instanceof Node) {
+              try { return `[${String(v.nodeName)}]`; } catch (_) { return \(c.tagFnName)(v); }
+            }
+            if (d >= \(c.maxDepth)) return Array.isArray(v) ? `[Array(${v.length})]` : "{…}";
+            if (seen.has(v)) return "[Circular]";
+            seen.add(v);
+            try {
+      \(collectionBody)
+            } finally {
+              seen.delete(v);
+            }
+          } catch (_) {
+            return \(c.tagFnName)(v);
+          }
+        };
+      """
+  }
+
+  private static func makeCollectionFormatterBody(_ c: FormatterConfig) -> String {
+    """
+            if (v instanceof Map) {
+              const items = Array.from(v.entries()).slice(0, \(c.maxItems))
+                .map(([k, val]) => `${\(c.fnName)(k, d + 1, seen)} => ${\(c.fnName)(val, d + 1, seen)}`);
+              return `Map(${v.size}) { ${items.join(", ")} }`;
+            }
+            if (v instanceof Set) {
+              const items = Array.from(v.values()).slice(0, \(c.maxItems))
+                .map((val) => \(c.fnName)(val, d + 1, seen));
+              return `Set(${v.size}) { ${items.join(", ")} }`;
+            }
+            if (Array.isArray(v)) {
+              const items = v.slice(0, \(c.maxItems)).map((item) => \(c.fnName)(item, d + 1, seen));
+              if (v.length > \(c.maxItems)) items.push(`… +${v.length - \(c.maxItems)}`);
+              return `[${items.join(", ")}]`;
+            }
+            const allKeys = Object.keys(v);
+            const keys = allKeys.slice(0, \(c.maxKeys));
+            const pairs = keys.map((k) => {
+              let formatted;
+              try { formatted = \(c.fnName)(v[k], d + 1, seen); } catch (_) { formatted = "[Unreadable]"; }
+              return `${k}: ${formatted}`;
+            });
+            if (allKeys.length > \(c.maxKeys)) pairs.push("…");
+            return `{ ${pairs.join(", ")} }`;
+    """
+  }
+
+  static func isParseSyntaxError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    if let jsMessage = nsError.userInfo["WKJavaScriptExceptionMessage"] as? String {
+      let lower = jsMessage.lowercased()
+      if lower.contains("syntaxerror") || lower.contains("unexpected")
+        || lower.contains("cannot parse") || lower.contains("expected ')'")
+      {
+        return true
+      }
+    }
+    let desc = nsError.localizedDescription.lowercased()
+    return desc.contains("syntaxerror") || desc.contains("unexpected")
+  }
+
+  static func isUnsupportedResultTypeError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    return nsError.domain == WKError.errorDomain
+      && nsError.code == WKError.Code.javaScriptResultTypeIsUnsupported.rawValue
+  }
+
+  static func normalizedDocumentURL(_ url: URL) -> URL? {
+    guard BrowserURLInput.isValidHTTPNavigationURL(url) else { return nil }
+    return BrowserTabRuntime.normalizedURLWithoutFragment(url)
+  }
+
+  static func formatEvalError(_ error: Error) -> String {
+    let nsError = error as NSError
+    if let jsMessage = nsError.userInfo["WKJavaScriptExceptionMessage"] as? String,
+      !jsMessage.isEmpty
+    {
+      return jsMessage
+    }
+    return error.localizedDescription
+  }
+
+  static func formatNativeResult(_ value: Any?) -> String {
+    guard let raw = value, let unwrapped = unwrapOptional(raw) else { return "undefined" }
+    if unwrapped is Void { return "undefined" }
+    if unwrapped is NSNull { return "null" }
+    if let str = unwrapped as? String { return "\"\(str)\"" }
+    if let num = unwrapped as? NSNumber {
+      if CFGetTypeID(num) == CFBooleanGetTypeID() {
+        return num.boolValue ? "true" : "false"
+      }
+      return num.stringValue
+    }
+    if JSONSerialization.isValidJSONObject(unwrapped),
+      let data = try? JSONSerialization.data(withJSONObject: unwrapped, options: [.sortedKeys]),
+      let json = String(data: data, encoding: .utf8)
+    {
+      return json
+    }
+    return String(describing: unwrapped)
+  }
+
+  private static func unwrapOptional(_ value: Any) -> Any? {
+    let mirror = Mirror(reflecting: value)
+    guard mirror.displayStyle == .optional else { return value }
+    guard let child = mirror.children.first else { return nil }
+    return unwrapOptional(child.value)
+  }
+}

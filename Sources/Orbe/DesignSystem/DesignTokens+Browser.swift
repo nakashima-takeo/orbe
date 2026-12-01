@@ -59,6 +59,28 @@ extension Theme.Color {
   static let browserProfileTeal = browserDynAB(
     light: (0x178a76, 1), dark: (0x7fd0c3, 1))
 
+  /// ツール系（Find / Console / Zoom 溝 / JS ダイアログ）。
+  static let browserSunken = browserDynAB(
+    light: (0x3a3151, 0.05), dark: (0x08060c, 0.36))
+  static let browserConsoleBadgeBg = browserDynAB(
+    light: (0xe02d33, 0.16), dark: (0xd16969, 0.20))
+  static let browserConsoleRowErrorBg = browserDynAB(
+    light: (0xe02d33, 0.10), dark: (0xd16969, 0.11))
+  static let browserConsoleRowWarnBg = browserDynAB(
+    light: (0xa07f0c, 0.10), dark: (0xe2cd6d, 0.10))
+  static let browserConsoleWarn = browserDynAB(
+    light: (0xa07f0c, 1), dark: (0xe2cd6d, 1))
+  static let browserDialogScrim = browserDynAB(
+    light: (0x3a3151, 0.22), dark: (0x0a080e, 0.48))
+  static let browserHandoffCardBg = browserDynAB(
+    light: (0xffffff, 1), dark: (0x1e1a26, 1))
+  static let browserHandoffCardBorder = browserDynAB(
+    light: (0x6e5aaa, 0.22), dark: (0xc7b9eb, 0.15))
+  static let browserHandoffBadgeBg = browserDynAB(
+    light: (0xa07f0c, 0.14), dark: (0xe2cd6d, 0.15))
+  static let browserHandoffRuleFill = browserDynAB(
+    light: (0x3a3151, 0.045), dark: (0xffffff, 0.045))
+
   /// 右シート左落ち影仕様をフォーカス状態と外観から解決する。
   static func browserShadow(focused: Bool, dark: Bool) -> Theme.BrowserShadowSpec {
     switch (focused, dark) {
@@ -136,6 +158,19 @@ extension Theme.Typography {
   static let browserNewTabInput = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
   /// 新タブクイックアクセスタイルラベル。
   static let browserNewTabTile = NSFont.systemFont(ofSize: 11, weight: .regular)
+  /// Console 赤エラー件数バッジ。
+  static let browserConsoleBadge = NSFont.monospacedSystemFont(ofSize: 9.5, weight: .semibold)
+  /// Console / Network ログ本文・評価欄。
+  static let browserConsoleLog = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+  /// Console タブ・フィルタ・小ボタン。
+  static let browserConsoleTab = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  /// 倍率セグメントの数値。
+  static let browserZoomValue = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+  /// JS ダイアログ見出し。
+  static let browserDialogTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
+  /// 外部転送案内カード見出し・バッジ。
+  static let browserHandoffTitle = NSFont.systemFont(ofSize: 16, weight: .semibold)
+  static let browserHandoffBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
 }
 
 extension Theme.Layout {
@@ -151,6 +186,8 @@ extension Theme.Layout {
   /// 全面 Peek ピルを表示し続けるために URL 欄へ確保する最小幅。
   /// これを下回る狭幅ではピルを省略し、URL 欄は `minWidth: 0` で柔軟に縮小する。
   static let browserURLPeekMinWidth: CGFloat = 120
+  /// Console ボタンを表示し続けるために URL 欄へ確保する最小幅。
+  static let browserURLConsoleMinWidth: CGFloat = 72
   static let browserURLRadius: CGFloat = 7
   static let browserURLMarginX: CGFloat = 4
   static let browserURLPadLeading: CGFloat = 10
@@ -199,6 +236,9 @@ extension Theme.Layout {
   /// ビュー内ポップオーバー幾何。
   static let browserPopoverProfileWidth: CGFloat = 296
   static let browserPopoverSpaceWidth: CGFloat = 272
+  static let browserPopoverMoreWidth: CGFloat = 284
+  static let browserPopoverDownloadsWidth: CGFloat = 320
+  static let browserPopoverTopOffset: CGFloat = 6
   static let browserPopoverInset: CGFloat = 8
   static let browserPopoverRadius: CGFloat = 12
   static let browserPopoverHeaderY: CGFloat = 42
@@ -207,7 +247,21 @@ extension Theme.Layout {
   static let browserToggleHeight: CGFloat = 19
   static let browserToggleKnob: CGFloat = 15
 
-  /// 新しいタブ画面幾何。
+  /// Find バー・Console ドロワー・トースト・JS ダイアログ幾何。
+  static let browserFindBarHeight: CGFloat = 32
+  static let browserConsoleWideThreshold: CGFloat = 680
+  static let browserConsoleRightWidth: CGFloat = 368
+  static let browserConsoleBottomMinHeight: CGFloat = 160
+  static let browserConsoleBottomMaxHeight: CGFloat = 320
+  static let browserConsoleHeaderHeight: CGFloat = 34
+  static let browserConsoleEvalHeight: CGFloat = 32
+  static let browserConsoleFooterHeight: CGFloat = 28
+  static let browserToastMargin: CGFloat = 16
+  static let browserToastRadius: CGFloat = 10
+  static let browserDialogMaxWidth: CGFloat = 420
+  static let browserDialogRadius: CGFloat = 14
+
+  /// 新しいタブ画面・外部転送案内カード幾何。
   static let browserNewTabMaxWidth: CGFloat = 520
   static let browserNewTabInputHeight: CGFloat = 42
   static let browserNewTabInputRadius: CGFloat = 11
@@ -215,6 +269,11 @@ extension Theme.Layout {
   static let browserNewTabTileWidth: CGFloat = 72
   static let browserNewTabTileHeight: CGFloat = 64
   static let browserNewTabTileChip: CGFloat = 24
+  static let browserHandoffCardMaxWidth: CGFloat = 460
+  static let browserHandoffCardRadius: CGFloat = 16
+  static let browserHandoffRuleRadius: CGFloat = 10
+  static let browserHandoffButtonHeight: CGFloat = 32
+  static let browserHandoffNarrowThreshold: CGFloat = 420
 }
 
 extension Theme.Opacity {
@@ -258,6 +317,16 @@ extension ThemeColors {
   var browserProfilePurple: Color { Color(nsColor: Theme.Color.browserProfilePurple) }
   var browserProfilePink: Color { Color(nsColor: Theme.Color.browserProfilePink) }
   var browserProfileTeal: Color { Color(nsColor: Theme.Color.browserProfileTeal) }
+  var browserSunken: Color { Color(nsColor: Theme.Color.browserSunken) }
+  var browserConsoleBadgeBg: Color { Color(nsColor: Theme.Color.browserConsoleBadgeBg) }
+  var browserConsoleRowErrorBg: Color { Color(nsColor: Theme.Color.browserConsoleRowErrorBg) }
+  var browserConsoleRowWarnBg: Color { Color(nsColor: Theme.Color.browserConsoleRowWarnBg) }
+  var browserConsoleWarn: Color { Color(nsColor: Theme.Color.browserConsoleWarn) }
+  var browserDialogScrim: Color { Color(nsColor: Theme.Color.browserDialogScrim) }
+  var browserHandoffCardBg: Color { Color(nsColor: Theme.Color.browserHandoffCardBg) }
+  var browserHandoffCardBorder: Color { Color(nsColor: Theme.Color.browserHandoffCardBorder) }
+  var browserHandoffBadgeBg: Color { Color(nsColor: Theme.Color.browserHandoffBadgeBg) }
+  var browserHandoffRuleFill: Color { Color(nsColor: Theme.Color.browserHandoffRuleFill) }
 }
 
 extension ThemeFonts {
@@ -278,4 +347,11 @@ extension ThemeFonts {
   var browserSwitcherLocal: Font { Font(Theme.Typography.browserSwitcherLocal as CTFont) }
   var browserNewTabInput: Font { Font(Theme.Typography.browserNewTabInput as CTFont) }
   var browserNewTabTile: Font { Font(Theme.Typography.browserNewTabTile as CTFont) }
+  var browserConsoleBadge: Font { Font(Theme.Typography.browserConsoleBadge as CTFont) }
+  var browserConsoleLog: Font { Font(Theme.Typography.browserConsoleLog as CTFont) }
+  var browserConsoleTab: Font { Font(Theme.Typography.browserConsoleTab as CTFont) }
+  var browserZoomValue: Font { Font(Theme.Typography.browserZoomValue as CTFont) }
+  var browserDialogTitle: Font { Font(Theme.Typography.browserDialogTitle as CTFont) }
+  var browserHandoffTitle: Font { Font(Theme.Typography.browserHandoffTitle as CTFont) }
+  var browserHandoffBadge: Font { Font(Theme.Typography.browserHandoffBadge as CTFont) }
 }

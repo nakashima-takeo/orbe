@@ -2,6 +2,7 @@ import SwiftUI
 
 private enum BrowserToolbarRole {
   case fixed
+  case optionalButton
   case url
   case peekPill
 }
@@ -16,6 +17,17 @@ extension View {
     layoutValue(key: BrowserToolbarRoleKey.self, value: .url)
   }
 
+  /// ツールバーの狭幅退避可能な補助ボタン（Console 等）として登録する。
+  func browserToolbarOptionalButton() -> some View {
+    frame(
+      minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
+      alignment: .center
+    )
+    .clipped()
+    .contentShape(Rectangle())
+    .layoutValue(key: BrowserToolbarRoleKey.self, value: .optionalButton)
+  }
+
   /// ツールバーの全面めくり案内ピルとして登録する。狭幅で幅 0 を提案された際に 0×0 へ畳む契約を内包する。
   func browserToolbarPeekPill() -> some View {
     frame(
@@ -23,17 +35,21 @@ extension View {
       alignment: .leading
     )
     .clipped()
+    .contentShape(Rectangle())
     .layoutValue(key: BrowserToolbarRoleKey.self, value: .peekPill)
   }
 }
 
-/// サイドバー開閉・戻る・進む・再読込・全面切替の 5 ボタンを左詰めで優先確保し、残余幅へ URL 欄を配る 1 パス配置。
-/// 全面めくり案内ピルは URL 欄へ `urlPeekMinWidth` 以上を確保できる幅でのみ表示し、狭幅では 0×0 に畳むことで
-/// 単一ビューツリーを保ち `BrowserInlineTextField` の構造的アイデンティティを壊さない。
+/// サイドバー・戻る・進む・再読込・全面切替・`⋯` の主要 6 ボタンを優先確保し、残余幅へ URL 欄を配る単一ツリー 1 パス配置。
+/// - URL 編集中（`isEditingURL == true`）は URL 欄以外の全ボタン・ピルを 0×0 へ畳み、URL 欄を横いっぱいへ展開する。
+/// - 非編集中で狭幅のときは 全面 Peek ピル → Console ボタン → URL 欄縮小 の順で縮退する。
+/// - 単一ビューツリーを保つことで `BrowserInlineTextField` の構造的アイデンティティと `⌥` 全面めくり中の IME 変換を守る。
 struct BrowserToolbarLayout: Layout {
   let spacing: CGFloat
   let urlMarginX: CGFloat
   let urlPeekMinWidth: CGFloat
+  var urlConsoleMinWidth: CGFloat = Theme.Layout.browserURLConsoleMinWidth
+  var isEditingURL = false
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
@@ -52,6 +68,10 @@ struct BrowserToolbarLayout: Layout {
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
   ) {
     let roles = subviews.map { $0[BrowserToolbarRoleKey.self] }
+    if isEditingURL {
+      placeEditingURL(in: bounds, subviews: subviews, roles: roles)
+      return
+    }
     let widths = resolveWidths(subviews: subviews, roles: roles, available: bounds.width)
     var x = bounds.minX
     for (index, subview) in subviews.enumerated() {
@@ -72,7 +92,7 @@ struct BrowserToolbarLayout: Layout {
         } else {
           subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .zero)
         }
-      case .peekPill:
+      case .optionalButton, .peekPill:
         if width > 0 {
           subview.place(
             at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
@@ -81,6 +101,19 @@ struct BrowserToolbarLayout: Layout {
         } else {
           subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .zero)
         }
+      }
+    }
+  }
+
+  private func placeEditingURL(in bounds: CGRect, subviews: Subviews, roles: [BrowserToolbarRole]) {
+    for (index, subview) in subviews.enumerated() {
+      if roles[index] == .url {
+        subview.place(
+          at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+          proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+      } else {
+        subview.place(
+          at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .zero)
       }
     }
   }
@@ -94,6 +127,7 @@ struct BrowserToolbarLayout: Layout {
     var fixedCount = 0
     var urlIndex: Int?
     var pillIndex: Int?
+    var optionalIndex: Int?
     for (index, role) in roles.enumerated() {
       switch role {
       case .fixed:
@@ -104,17 +138,32 @@ struct BrowserToolbarLayout: Layout {
         urlIndex = index
       case .peekPill:
         pillIndex = index
+      case .optionalButton:
+        optionalIndex = index
       }
     }
     guard let urlIndex else { return widths }
     let baseGaps = spacing * CGFloat(fixedCount)
     let marginTotal = urlMarginX * 2
-    if let pillIndex {
-      let pillWidth = ideals[pillIndex]
-      let urlWithPill = available - fixedTotal - pillWidth - marginTotal - (baseGaps + spacing)
-      if pillWidth > 0, urlWithPill >= urlPeekMinWidth {
+    let optWidth = optionalIndex.map { ideals[$0] } ?? 0
+    let pillWidth = pillIndex.map { ideals[$0] } ?? 0
+
+    if let pillIndex, pillWidth > 0 {
+      let extraOpt = optionalIndex != nil && optWidth > 0 ? optWidth + spacing : 0
+      let urlWithBoth =
+        available - fixedTotal - marginTotal - baseGaps - (pillWidth + spacing) - extraOpt
+      if urlWithBoth >= urlPeekMinWidth {
         widths[pillIndex] = pillWidth
-        widths[urlIndex] = urlWithPill
+        if let optionalIndex, optWidth > 0 { widths[optionalIndex] = optWidth }
+        widths[urlIndex] = urlWithBoth
+        return widths
+      }
+    }
+    if let optionalIndex, optWidth > 0 {
+      let urlWithOptional = available - fixedTotal - marginTotal - baseGaps - (optWidth + spacing)
+      if urlWithOptional >= urlConsoleMinWidth {
+        widths[optionalIndex] = optWidth
+        widths[urlIndex] = urlWithOptional
         return widths
       }
     }

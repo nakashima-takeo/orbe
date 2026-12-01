@@ -165,9 +165,9 @@ extension BrowserLayerViewTests {
     browser.setMode(.sheet, animated: false)
     let originalHandler = session.onActiveDisplayChange
     var displayChangeCount = 0
-    session.onActiveDisplayChange = { runtime in
+    session.onActiveDisplayChange = { runtime, preservingChrome in
       displayChangeCount += 1
-      originalHandler?(runtime)
+      originalHandler?(runtime, preservingChrome)
     }
 
     let tab = try XCTUnwrap(session.openTab(url: server.url(for: "/lazy"), activate: false))
@@ -221,18 +221,18 @@ extension BrowserLayerViewTests {
     let browser = hosted.browser
     let sidebarW = Theme.Layout.browserSidebarWidth
 
-    // 1. 全面（既定サイドバー開）からの閉鎖フェード中: サイドバー維持・contentView 横ジャンプなし。
+    // 1. 全面（既定サイドバー開）からの閉鎖フェード中: サイドバー維持・本文ステージ横ジャンプなし。
     browser.setMode(.full, animated: false)
     hosted.stage.layoutSubtreeIfNeeded()
     XCTAssertTrue(browser.effectiveSidebarOpen)
-    XCTAssertEqual(browser.contentView.frame.minX, sidebarW, accuracy: 0.5)
+    XCTAssertEqual(browser.contentStage.frame.minX, sidebarW, accuracy: 0.5)
 
     browser.setMode(.closed, animated: true)
     XCTAssertTrue(browser.isFading)
     XCTAssertTrue(browser.effectiveSidebarOpen, "閉鎖フェード中はサイドバー開状態を凍結する")
     XCTAssertFalse(browser.sidebarContainer.isHidden, "閉鎖フェード開始 0ms でサイドバーが消えない")
     XCTAssertEqual(
-      browser.contentView.frame.minX, sidebarW, accuracy: 0.5,
+      browser.contentStage.frame.minX, sidebarW, accuracy: 0.5,
       "閉鎖フェード中に本文領域が左へ横ジャンプしない")
     pumpMain(until: { !browser.isFading }, timeout: 2, "全面閉鎖フェード完了")
     XCTAssertFalse(browser.effectiveSidebarOpen)

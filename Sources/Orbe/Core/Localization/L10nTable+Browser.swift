@@ -8,7 +8,7 @@ extension L10n {
     .browserBarForward: ("進む", "Forward"),
     .browserBarReload: ("再読込 (⌘R)", "Reload (⌘R)"),
     .browserBarStop: ("読み込みを停止", "Stop loading"),
-    .browserBarURLPlaceholder: ("URL を入力…", "Enter URL…"),
+    .browserBarURLPlaceholder: ("URL または検索語を入力…", "Enter URL or search…"),
     .browserBarSwitchToFull: ("全面表示へ切替", "Switch to Full View"),
     .browserBarSwitchToSheet: ("右シートへ切替", "Switch to Right Sheet"),
     .browserResizeTooltip: (
@@ -100,5 +100,141 @@ extension L10n {
     .browserNewTabTitle: ("新しいタブ", "New Tab"),
     .browserNewTabQuickAccess: ("クイックアクセス", "Quick Access"),
     .browserNewTabRecentlyClosed: ("最近閉じたタブ", "Recently Closed"),
+    .browserBarConsole: ("Console / Network (⌘⌥I)", "Console / Network (⌘⌥I)"),
+    .browserBarMore: ("ページ操作", "Page Actions"),
+    .browserMoreZoomLabel: ("表示倍率", "Zoom"),
+    .browserMoreZoomOutTooltip: ("縮小 (⌘-)", "Zoom Out (⌘-)"),
+    .browserMoreZoomResetTooltip: ("100% へ戻す (⌘0)", "Reset to 100% (⌘0)"),
+    .browserMoreZoomInTooltip: ("拡大 (⌘+)", "Zoom In (⌘+)"),
+    .browserMoreCopyURL: ("URL をコピー", "Copy URL"),
+    .browserMoreFindInPage: ("ページ内を検索", "Find in Page"),
+    .browserMorePin: ("ピン留めする", "Pin Tab"),
+    .browserMoreUnpin: ("ピン留めを外す", "Unpin Tab"),
+    .browserMoreAlreadyFavorite: ("お気に入りに登録済み", "In Favorites"),
+    .browserMorePrint: ("印刷 / PDF で保存", "Print / Save as PDF"),
+    .browserMoreSiteSection: ("このサイトの設定", "Site Settings"),
+    .browserMoreClearSiteData: ("このサイトのデータを消去", "Clear Site Data"),
+    .browserMoreClearSiteDataNote: (
+      "このホストの Cookie・同ドメインのストレージ", "Host cookies & domain storage"
+    ),
+    .browserMoreAlwaysExternal: ("常に外部ブラウザで開く", "Always Open in External Browser"),
+    .browserMoreAlwaysExternalOnNamed: (
+      "次回から %@ へ自動転送", "Auto-open in %@ next time"
+    ),
+    .browserMoreAlwaysExternalOnGeneric: (
+      "次回から外部ブラウザへ自動転送", "Auto-open in external browser next time"
+    ),
+    .browserMoreAlwaysExternalOff: ("Orbe 内で開く（既定）", "Open in Orbe (default)"),
+    .browserMoreOpenInNamedBrowser: ("%@ で開く", "Open in %@"),
+    .browserMoreOpenInExternalBrowser: ("外部ブラウザで開く", "Open in External Browser"),
+    .browserMoreDownloads: ("ダウンロード", "Downloads"),
+    .browserMoreSettings: ("設定…", "Settings…"),
+    .browserHandoffBadge: ("外部ブラウザへ転送 · %@", "External Handoff · %@"),
+    .browserHandoffTitleOpenedNamed: ("%@ で開きました", "Opened in %@"),
+    .browserHandoffTitleOpenedGeneric: ("外部ブラウザで開きました", "Opened in External Browser"),
+    .browserHandoffTitleWaitingNamed: (
+      "このサイトは %@ で開く設定です", "This site is set to open in %@"
+    ),
+    .browserHandoffTitleWaitingGeneric: (
+      "このサイトは外部ブラウザで開く設定です",
+      "This site is set to open in an external browser"
+    ),
+    .browserHandoffTitleDisabled: (
+      "このドメインの自動転送をオフにしました",
+      "Automatic handoff turned off for this domain"
+    ),
+    .browserHandoffDescOpenedOn: (
+      "このドメインは常に外部ブラウザで開く設定になっています。",
+      "This domain is set to always open in your external browser."
+    ),
+    .browserHandoffDescOpenedOff: (
+      "このドメインの自動転送をオフにしました。",
+      "Automatic handoff is now off for this domain."
+    ),
+    .browserHandoffDescWaitingNamed: (
+      "自動では開かずに待機しています。%@ で開くか、今回だけ Orbe 内で開けます。",
+      "Waiting without opening automatically. Open in %@, or open in Orbe this time."
+    ),
+    .browserHandoffDescWaitingGeneric: (
+      "自動では開かずに待機しています。外部ブラウザで開くか、今回だけ Orbe 内で開けます。",
+      "Waiting without opening automatically. Open in your external browser, or open in Orbe this time."
+    ),
+    .browserHandoffDescDisabled: (
+      "次回から Orbe 内で開きます。下のボタンから今すぐこのページを開けます。",
+      "Future visits will open in Orbe. Use the button below to open this page now."
+    ),
+    .browserHandoffRuleSubtitle: ("ドメイン単位の自動転送ルール", "Domain auto-handoff rule"),
+    .browserHandoffOpenInAppOnce: ("今回だけ Orbe 内で開く", "Open in Orbe This Time"),
+    .browserHandoffOpenInApp: ("Orbe 内で開く", "Open in Orbe"),
+    .browserHandoffReturnToPage: ("元のページに戻る", "Return to Previous Page"),
+    .browserFindPlaceholder: ("ページ内を検索…", "Find in page…"),
+    .browserFindNoMatch: ("一致なし", "No matches"),
+    .browserFindPreviousTooltip: ("前の一致 (⇧⏎)", "Previous match (⇧⏎)"),
+    .browserFindNextTooltip: ("次の一致 (⏎)", "Next match (⏎)"),
+    .browserFindCloseTooltip: ("閉じる (Esc)", "Close (Esc)"),
+    .browserConsoleTabConsole: ("Console", "Console"),
+    .browserConsoleTabNetwork: ("Network", "Network"),
+    .browserConsoleFilterAll: ("すべて", "All"),
+    .browserConsoleFilterErrors: ("エラー", "Errors"),
+    .browserConsoleFilterWarnings: ("警告", "Warnings"),
+    .browserConsoleClearTooltip: ("ログを消去", "Clear logs"),
+    .browserConsoleInspector: ("Safari Inspector", "Safari Inspector"),
+    .browserConsoleCloseTooltip: ("ドロワーを閉じる (⌘⌥I)", "Close drawer (⌘⌥I)"),
+    .browserConsoleEmpty: ("ログはありません", "No console messages"),
+    .browserNetworkEmpty: ("通信履歴はありません", "No network requests"),
+    .browserConsoleEvalPlaceholder: ("JS を評価…", "Evaluate JavaScript…"),
+    .browserConsoleMCPAllowed: (
+      "MCP: 公開プロファイル（取得可能）", "MCP: Public profile (readable)"
+    ),
+    .browserConsoleMCPBlocked: (
+      "MCP: 非公開プロファイル（遮断中）", "MCP: Private profile (blocked)"
+    ),
+    .browserNetworkAborted: ("中断", "aborted"),
+    .browserDownloadsTitle: ("ダウンロード", "Downloads"),
+    .browserDownloadsEmpty: (
+      "このセッションのダウンロードはありません", "No downloads in this session"
+    ),
+    .browserDownloadsClearCompleted: ("完了済みを消去", "Clear Completed"),
+    .browserDownloadsOpenFolder: ("保存先フォルダを開く", "Open Downloads Folder"),
+    .browserDownloadsRevealTooltip: ("Finder で表示", "Show in Finder"),
+    .browserDownloadsCancelTooltip: ("ダウンロードをキャンセル", "Cancel download"),
+    .browserDownloadsStateCompleted: ("完了", "Completed"),
+    .browserDownloadsStateCancelled: ("キャンセル済み", "Cancelled"),
+    .browserDownloadsStateFailed: ("失敗", "Failed"),
+    .browserDownloadsCardMore: ("ほか %lld 件", "+%lld more"),
+    .browserDialogTitleAlert: ("%@ からのメッセージ", "Message from %@"),
+    .browserDialogTitleAlertGeneric: ("このページからのメッセージ", "Message from this page"),
+    .browserDialogTitleConfirm: ("%@ からの確認", "Confirm from %@"),
+    .browserDialogTitleConfirmGeneric: ("このページからの確認", "Confirmation from this page"),
+    .browserDialogTitlePrompt: ("%@ からの入力要求", "Prompt from %@"),
+    .browserDialogTitlePromptGeneric: ("このページからの入力", "Input requested by this page"),
+    .browserDialogSuppress: (
+      "このページの追加ダイアログを抑止", "Prevent additional dialogs from this page"
+    ),
+    .browserDialogOK: ("OK", "OK"),
+    .browserToastCopiedURL: ("URL をコピーしました", "Copied clean URL"),
+    .browserToastPinned: ("タブをピン留めしました", "Pinned tab"),
+    .browserToastUnpinned: ("ピン留めを外しました", "Unpinned tab"),
+    .browserToastClearedSiteData: (
+      "%@ のサイトデータを消去しました", "Cleared site data for %@"
+    ),
+    .browserToastOpenedExternalNamed: ("%@ で開きました", "Opened in %@"),
+    .browserToastOpenedExternal: ("外部ブラウザで開きました", "Opened in external browser"),
+    .browserToastAlwaysExternalEnabledNamed: (
+      "%@ は次回から %@ で開きます", "%@ will open in %@ next time"
+    ),
+    .browserToastAlwaysExternalEnabledGeneric: (
+      "%@ は次回から外部ブラウザで開きます",
+      "%@ will open in your external browser next time"
+    ),
+    .browserToastAlwaysExternalDisabled: (
+      "%@ の自動転送をオフにしました", "Turned off automatic handoff for %@"
+    ),
+    .browserToastInspectorGuide: (
+      "Safari の「開発」メニューから接続できます", "Connect from Safari's Develop menu"
+    ),
+    .browserToastDownloadStarted: ("ダウンロードを開始しました: %@", "Download started: %@"),
+    .browserToastDownloadCompleted: ("ダウンロードが完了しました: %@", "Download completed: %@"),
+    .browserToastDownloadFailed: ("ダウンロードに失敗しました: %@", "Download failed: %@"),
   ]
 }

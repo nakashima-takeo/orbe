@@ -4,7 +4,8 @@ import Foundation
 extension BrowserDatabase {
   private static let allTables = [
     "profiles", "spaces", "tabs", "space_active_tabs",
-    "closed_tabs", "browser_meta", "pending_store_removals",
+    "closed_tabs", "browser_meta", "pending_store_removals", "site_zooms",
+    "external_handoff_hosts",
   ]
 
   /// 完全空 DB なら初回シードを 1 トランザクションで投入し、既存行があれば `foreign_key_check` と構造検査を通して読む。
@@ -64,6 +65,8 @@ extension BrowserDatabase {
     let closedTabs = try readClosedTabs(spaceById: spaceById)
     let (activeSpaceSelection, sheetRatioBps) = try readMeta(spaceById: spaceById)
     let pendingStoreRemovals = try readPendingStoreRemovals(excluding: profileIds)
+    let siteZooms = try readSiteZooms(validProfileIds: profileIds)
+    let externalHandoffHosts = try readExternalHandoffHosts()
     return BrowserMemory(
       profiles: profiles,
       spaces: spaces,
@@ -72,7 +75,9 @@ extension BrowserDatabase {
       closedTabs: closedTabs,
       activeSpaceSelection: activeSpaceSelection,
       sheetRatioBps: sheetRatioBps,
-      pendingStoreRemovals: pendingStoreRemovals)
+      pendingStoreRemovals: pendingStoreRemovals,
+      siteZooms: siteZooms,
+      externalHandoffHosts: externalHandoffHosts)
   }
 
   /// SQLite の `TEXT` 比較は `BINARY` であり全書き込みが大文字 `UUID.uuidString` を使うため、
@@ -291,5 +296,49 @@ extension BrowserDatabase {
       return BrowserPendingStoreRemoval(
         storeId: storeId, queuedAt: BrowserPersistence.date(s.int64(at: 1)))
     }
+  }
+
+  private func readSiteZooms(validProfileIds: Set<UUID>) throws -> [BrowserSiteZoomKey: Int] {
+    var result: [BrowserSiteZoomKey: Int] = [:]
+    let rows = try db.select("SELECT profile_id, host, zoom_percent FROM site_zooms", []) { s in
+      guard let profileId = Self.canonicalUUID(s.text(at: 0)),
+        validProfileIds.contains(profileId),
+        let host = s.text(at: 1), !host.isEmpty,
+        BrowserURLInput.normalizeSiteHostKey(host) == host
+      else {
+        throw Self.corrupt("invalid site_zooms row")
+      }
+      let percent = s.int(at: 2)
+      guard (BrowserZoom.minPercent...BrowserZoom.maxPercent).contains(percent),
+        percent != BrowserZoom.defaultPercent
+      else {
+        throw Self.corrupt("invalid site_zooms zoom_percent")
+      }
+      return (BrowserSiteZoomKey(profileId: profileId, host: host), percent)
+    }
+    for (key, percent) in rows {
+      guard result.updateValue(percent, forKey: key) == nil else {
+        throw Self.corrupt("duplicate site_zooms key")
+      }
+    }
+    return result
+  }
+
+  private func readExternalHandoffHosts() throws -> Set<String> {
+    var result: Set<String> = []
+    let rows = try db.select("SELECT host FROM external_handoff_hosts", []) { s -> String in
+      guard let host = s.text(at: 0), !host.isEmpty,
+        BrowserURLInput.normalizeDomain(host) == host
+      else {
+        throw Self.corrupt("invalid external_handoff_hosts row")
+      }
+      return host
+    }
+    for host in rows {
+      guard result.insert(host).inserted else {
+        throw Self.corrupt("duplicate external_handoff_hosts host")
+      }
+    }
+    return result
   }
 }

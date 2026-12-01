@@ -17,8 +17,16 @@ final class BrowserLayerView: NSView {
   let snapBadge = BrowserSnapBadgeModel()
   let newTabModel = BrowserNewTabModel()
   let newTabActions = BrowserNewTabActions()
+  let handoffCardModel = BrowserHandoffCardModel()
+  let handoffActions = BrowserHandoffCardActions()
   let sidebarActions = BrowserSidebarActions()
   let popoverModel = BrowserPopoverModel()
+  let findController = BrowserFindController()
+  let findBarActions = BrowserFindBarActions()
+  let consoleModel = BrowserConsoleDrawerModel()
+  let consoleActions = BrowserConsoleDrawerActions()
+  let dialogModel = BrowserJSDialogOverlayModel()
+  let toastModel = BrowserToastModel()
 
   let leftVeilView = BrowserPassthroughView()
   let sheetView = BrowserSheetContainerView()
@@ -27,14 +35,20 @@ final class BrowserLayerView: NSView {
   let barHost: BrowserBarHost
   let belowBar = BrowserFlippedView()
   let belowGround = NSView()
+  let contentStage = BrowserFlippedView()
+  let findBarHost: BrowserFindBarHost
   let contentView = BrowserFlippedView()
+  let consoleDrawerHost: BrowserConsoleDrawerHost
   let newTabHost: BrowserNewTabHost
+  let handoffHost: BrowserHandoffCardHost
   let sidebarScrim = BrowserSidebarScrimView()
   let sidebarContainer = BrowserFlippedView()
   let sidebarGround = NSView()
   let sidebarHost: BrowserSidebarHost
   let sidebarBorder = NSView()
   let popoverHost: BrowserPopoverHost
+  let jsDialogHost: BrowserJSDialogHost
+  let toastHost: BrowserToastHost
   let resizeHandle = BrowserResizeHandleView()
   let snapBadgeHost: BrowserSnapBadgeHost
   let peekRailView = BrowserPassthroughView()
@@ -52,8 +66,8 @@ final class BrowserLayerView: NSView {
   var lastRequestedURL: URL? { mountedRuntime?.lastRequestedURL }
   var isProvisionalNavigation: Bool { mountedRuntime?.isProvisionalNavigation ?? false }
 
-  private(set) var mode: BrowserMode = .closed
-  private(set) var isPeeking = false
+  var mode: BrowserMode = .closed
+  var isPeeking = false
   var sheetRatio: CGFloat
 
   /// 右シート（既定: 閉）と全面（既定: 開）で独立に記憶するサイドバー開閉状態（メモリ保持のみ）。
@@ -62,7 +76,7 @@ final class BrowserLayerView: NSView {
   var lastLayoutWasSidebarOverlay = false
 
   /// 窓の key 状態とブラウザ内焦点から上位（`WindowController`）が与える真のブラウザ焦点状態。
-  private(set) var isBrowserFocused = false
+  var isBrowserFocused = false
   var isSheetHovered = false
   var resizeSession: BrowserResizeSession?
 
@@ -81,76 +95,12 @@ final class BrowserLayerView: NSView {
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onRequestModeChange: ((BrowserMode, Bool) -> Void)?
   var onNavigationFinish: (() -> Void)?
+  var onAppleHandoffContextChange: (() -> Void)?
+  /// ウィンドウ前面にパレット等のホストオーバーレイが出ているかを問い合わせる。
+  var isHostOverlayPresented: (() -> Bool)?
 
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
-  var isEditingURL: Bool { toolbar.isEditingURL }
-  var popoverState: BrowserPopoverState? { popoverModel.state }
-  var isPopoverOpen: Bool { popoverState != nil }
-  /// ブラウザ層が窓レベルのショートカットを単一降下ゲート経由で引き取る条件。
-  var ownsKeyRouting: Bool { mode.isOpen && (focusIsInside || isEditingURL) }
-
-  var isSidebarOpen: Bool {
-    switch mode {
-    case .sheet: sheetSidebarOpen
-    case .full: fullSidebarOpen
-    case .closed: false
-    }
-  }
-
-  /// 閉鎖フェード中は閉鎖直前のサイドバー開閉状態を凍結し、フェード開始時の横ジャンプを防ぐ。
-  var effectiveSidebarOpen: Bool {
-    switch mode {
-    case .sheet: sheetSidebarOpen
-    case .full: fullSidebarOpen
-    case .closed:
-      if case .sheet(_, let closingSidebarOpen) = fade {
-        closingSidebarOpen
-      } else {
-        false
-      }
-    }
-  }
-
-  var isSidebarOverlay: Bool {
-    let width = currentSheetWidth()
-    return isSidebarOpen && width > 0 && width < Theme.Layout.browserSidebarInlineThreshold
-  }
-
-  var effectiveSidebarOverlay: Bool {
-    let width = currentSheetWidth()
-    return effectiveSidebarOpen && width > 0 && width < Theme.Layout.browserSidebarInlineThreshold
-  }
-
-  var isEditingNewTabURL: Bool {
-    if newTabModel.isInputFocused { return true }
-    guard let editor = window?.firstResponder as? NSTextView else { return false }
-    return editor.isDescendant(of: newTabHost)
-  }
-
-  var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
-
-  /// first responder が自分か配下にあるか。
-  var focusIsInside: Bool {
-    guard let responder = window?.firstResponder as? NSView else { return false }
-    return responder === self || responder.isDescendant(of: self)
-  }
-
-  /// ブラウザ内の焦点の宛先。ポップオーバーまたは狭幅オーバーレイ表示中は背後 WebView へ流出させず `self` 固定。
-  var focusTarget: NSView {
-    if isPopoverOpen || isSidebarOverlay { return self }
-    if let runtime = mountedRuntime, runtime.hasNavigated { return runtime.webView }
-    return self
-  }
-
-  /// キービュー循環（`Tab` / `Shift+Tab`）を封じ込めるブラウザ内部の境界ビュー。
-  var keyViewContainmentBoundary: NSView? {
-    guard mode == .full || ownsKeyRouting else { return nil }
-    if isPopoverOpen { return popoverHost }
-    if isSidebarOverlay { return isEditingURL ? barHost : sidebarContainer }
-    if let webView, hasNavigated, !isEditingAnyURL { return webView }
-    return self
-  }
 
   init(
     session: BrowserSession? = nil,
@@ -163,18 +113,32 @@ final class BrowserLayerView: NSView {
     self.localization = localization
     barHost = BrowserBarHost(
       rootView: BrowserBarRoot(model: toolbar, localization: localization))
+    findBarHost = BrowserFindBarHost(
+      rootView: BrowserFindBarView(
+        controller: findController, localization: localization, actions: findBarActions))
+    consoleDrawerHost = BrowserConsoleDrawerHost(
+      rootView: BrowserConsoleDrawerView(
+        model: consoleModel, store: resolvedSession.store, localization: localization,
+        actions: consoleActions))
     newTabHost = BrowserNewTabHost(
       rootView: BrowserNewTabView(
         model: newTabModel, session: resolvedSession, localization: localization,
         fontResolver: fontResolver, actions: newTabActions))
+    handoffHost = BrowserHandoffCardHost(
+      rootView: BrowserHandoffCardView(
+        model: handoffCardModel, session: resolvedSession, localization: localization,
+        actions: handoffActions))
     sidebarHost = BrowserSidebarHost(
       rootView: BrowserSidebarRoot(
-        store: resolvedSession.store, localization: localization,
-        fontResolver: fontResolver, actions: sidebarActions))
+        store: resolvedSession.store, downloadManager: resolvedSession.downloadManager,
+        localization: localization, fontResolver: fontResolver, actions: sidebarActions))
     popoverHost = BrowserPopoverHost(
       rootView: BrowserPopoverOverlayRoot(
         model: popoverModel, session: resolvedSession, localization: localization,
         fontResolver: fontResolver))
+    jsDialogHost = BrowserJSDialogHost(
+      rootView: BrowserJSDialogOverlay(model: dialogModel, localization: localization))
+    toastHost = BrowserToastHost(rootView: BrowserToastView(model: toastModel))
     snapBadgeHost = BrowserSnapBadgeHost(
       rootView: BrowserSnapBadge(model: snapBadge, localization: localization))
     super.init(frame: .zero)
@@ -183,6 +147,9 @@ final class BrowserLayerView: NSView {
     assembleViews()
     wireCallbacks()
     wireSidebarAndPopoverCallbacks()
+    wireToolCallbacks()
+    wireHandoffCardCallbacks()
+    wireFindConsoleDialogCallbacks()
     wireSession()
     observeLocalization()
     mountRuntime(resolvedSession.activeRuntime)
@@ -199,126 +166,5 @@ final class BrowserLayerView: NSView {
 
   @objc private func accessibilityDisplayOptionsDidChange() {
     reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-  }
-
-  private func wireSession() {
-    session.onActiveDisplayChange = { [weak self] runtime in
-      self?.mountRuntime(runtime)
-    }
-    session.onActiveRuntimeStateChange = { [weak self] runtime in
-      self?.syncActiveRuntimeState(runtime)
-    }
-    session.onActiveNavigationFinish = { [weak self] in
-      self?.onNavigationFinish?()
-    }
-  }
-
-  private func observeLocalization() {
-    resizeHandle.toolTip = localization.string(.browserResizeTooltip)
-    withObservationTracking {
-      _ = localization.language
-    } onChange: { [weak self] in
-      DispatchQueue.main.async { self?.observeLocalization() }
-    }
-  }
-
-  // MARK: - モード・比率・透かし・焦点
-
-  func setSheetRatio(_ ratio: CGFloat) {
-    let clamped = BrowserResizeSession.clampRatio(ratio)
-    guard clamped != sheetRatio else { return }
-    sheetRatio = clamped
-    needsLayout = true
-  }
-
-  func setPeekUnderlay(_ underlay: BrowserPeekUnderlay) {
-    if toolbar.peekUnderlay != underlay {
-      toolbar.peekUnderlay = underlay
-    }
-  }
-
-  func setFocused(_ focused: Bool) {
-    let wasFocused = isBrowserFocused
-    guard focused != wasFocused else { return }
-    isBrowserFocused = focused
-    if wasFocused && !focused {
-      closePopover()
-    }
-    syncFocusAppearance()
-  }
-
-  func focusBrowser() {
-    guard mode.isOpen else { return }
-    window?.makeFirstResponder(focusTarget)
-  }
-
-  func windowDidResignKey() {
-    resizeHandle.cancelDragIfNeeded()
-    isSheetHovered = false
-    setFocused(false)
-  }
-
-  func setMode(_ next: BrowserMode, animated: Bool) {
-    guard next != mode else { return }
-    let previous = mode
-    let wasSidebarOpen = isSidebarOpen
-    let wasNarrowOverlay = isSidebarOverlay
-    let closingWidth: CGFloat? =
-      previous.isOpen && next == .closed && sheetView.frame.width > 0
-      ? sheetView.frame.width : nil
-    resizeHandle.cancelDragIfNeeded()
-    closePopover()
-    if !next.isOpen && wasNarrowOverlay {
-      switch previous {
-      case .sheet: sheetSidebarOpen = false
-      case .full: fullSidebarOpen = false
-      case .closed: break
-      }
-    }
-    mode = next
-    toolbar.mode = next
-    if next.isOpen {
-      endURLEditingKeepingFocus()
-    } else {
-      endURLEditingExternally()
-    }
-    if !next.isOpen {
-      isPeeking = false
-      toolbar.isPeeking = false
-      isSheetHovered = false
-    }
-    session.setBrowserOpen(next.isOpen)
-    let fadeTarget: Fade? =
-      if previous == .closed && next.isOpen {
-        .sheet()
-      } else if previous.isOpen && next == .closed {
-        .sheet(closingWidth: closingWidth, closingSidebarOpen: wasSidebarOpen)
-      } else {
-        nil
-      }
-    runFade(fadeTarget, duration: Theme.Motion.base, animated: animated)
-    needsLayout = true
-    layoutSubtreeIfNeeded()
-  }
-
-  func setPeeking(_ next: Bool, animated: Bool) {
-    let normalized = mode.isOpen ? next : false
-    guard normalized != isPeeking else { return }
-    isPeeking = normalized
-    toolbar.isPeeking = normalized
-    if normalized {
-      resizeHandle.cancelDragIfNeeded()
-      showArrowPointer()
-    }
-    let fadeTarget: Fade? = mode == .full ? .belowBar : (mode == .sheet ? .sheet() : nil)
-    runFade(fadeTarget, duration: Theme.Motion.quick, animated: animated)
-  }
-
-  func requestModeChange(_ next: BrowserMode, animated: Bool) {
-    if let onRequestModeChange {
-      onRequestModeChange(next, animated)
-    } else {
-      setMode(next, animated: animated)
-    }
   }
 }

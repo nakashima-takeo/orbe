@@ -2,8 +2,30 @@ import Foundation
 
 /// 内蔵ブラウザの永続入口。state の `browser/` フォルダの SQLite DB（`StateDatabase`）を開く。
 enum BrowserPersistence {
-  static let version: Int32 = 1
-  static let migrations: [StateDatabase.Migration] = []
+  static let version: Int32 = 3
+  static let migrations: [StateDatabase.Migration] = [
+    StateDatabase.Migration(from: 1) { db in
+      try db.exec(
+        """
+        CREATE TABLE site_zooms (
+          profile_id   TEXT    NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+          host         TEXT    NOT NULL CHECK (length(trim(host)) > 0),
+          zoom_percent INTEGER NOT NULL CHECK (zoom_percent BETWEEN 50 AND 200 AND zoom_percent <> 100),
+          updated_at   INTEGER NOT NULL,
+          PRIMARY KEY (profile_id, host)
+        ) WITHOUT ROWID;
+        """)
+    },
+    StateDatabase.Migration(from: 2) { db in
+      try db.exec(
+        """
+        CREATE TABLE external_handoff_hosts (
+          host       TEXT    PRIMARY KEY CHECK (length(trim(host)) > 0),
+          created_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        """)
+    },
+  ]
 
   static let defaultSheetRatioBps = 5200
   static let minSheetRatioBps = 2800

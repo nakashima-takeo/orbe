@@ -12,6 +12,7 @@ extension L10n {
     .helpCatWorkspaceTabs: ("ワークスペース・タブ", "Workspaces & Tabs"),
     .helpCatAgents: ("エージェント", "Agents"),
     .helpCatTerminal: ("ターミナル", "Terminal"),
+    .helpCatBrowser: ("ブラウザ", "Browser"),
     .helpTopSubtitle: (
       "全ショートカットは検索または左のカテゴリから", "Search or pick a category on the left for all shortcuts"
     ),
@@ -41,7 +42,8 @@ extension L10n {
     ),
     .helpShortcutToggleEditorSidebar: ("エディターのサイドバーを開く・閉じる", "Show or hide the editor sidebar"),
     .helpShortcutToggleEditorItemList: (
-      "エディターのファイルの一覧を開く・閉じる", "Show or hide the editor's file list"
+      "エディターのファイルの一覧を開閉（ブラウザは印刷 / PDF で保存）",
+      "Show or hide the editor's file list (print / save PDF in browser)"
     ),
     .helpShortcutFindInProject: ("プロジェクト全体を検索", "Search the whole project"),
     .helpShortcutScmCommit: ("ソース管理のメッセージでコミット", "Commit from the Source Control message"),
@@ -69,7 +71,10 @@ extension L10n {
       "タブを閉じる（ブラウザは TODAY タブを閉じる）",
       "Close tab (TODAY tab in browser)"
     ),
-    .helpShortcutLaunchDefaultAgent: ("デフォルトエージェントを起動", "Launch default agent"),
+    .helpShortcutLaunchDefaultAgent: (
+      "デフォルトエージェントを起動（ブラウザは URL をコピー）",
+      "Launch default agent (copy clean URL in browser)"
+    ),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
     .helpShortcutTasks: ("タスク", "Tasks"),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
@@ -77,14 +82,25 @@ extension L10n {
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"
     ),
     .helpShortcutFind: (
-      "検索（端末はスクロールバック・エディターはファイル内）", "Find (scrollback in terminal, in file in editor)"
+      "検索（端末はスクロールバック・エディターはファイル内・ブラウザはページ内）",
+      "Find (scrollback in terminal, in file in editor, in page in browser)"
     ),
     .helpShortcutScrollTop: ("スクロールバック先頭へ", "Jump to scrollback top"),
     .helpShortcutScrollBottom: ("スクロールバック末尾へ", "Jump to scrollback bottom"),
     .helpShortcutCopy: ("コピー（選択範囲）", "Copy selection"),
     .helpShortcutPaste: ("ペースト", "Paste"),
-    .helpShortcutFontLarger: ("文字を大きく", "Increase font size"),
-    .helpShortcutFontSmaller: ("文字を小さく", "Decrease font size"),
-    .helpShortcutFontReset: ("文字サイズをリセット", "Reset font size"),
+    .helpShortcutFontLarger: ("文字を大きく（ブラウザは拡大）", "Increase font size (zoom in browser)"),
+    .helpShortcutFontSmaller: ("文字を小さく（ブラウザは縮小）", "Decrease font size (zoom out browser)"),
+    .helpShortcutFontReset: (
+      "文字サイズをリセット（ブラウザは 100% へ戻す）", "Reset font size (reset zoom in browser)"
+    ),
+    .helpShortcutBrowserFocusAddressBar: (
+      "URL 欄を編集（URL・Google 検索）", "Focus address bar (URL / Google search)"
+    ),
+    .helpShortcutBrowserDownloads: ("ダウンロード一覧を開閉", "Toggle downloads"),
+    .helpShortcutBrowserOpenExternal: ("既定外部ブラウザで開く", "Open in external browser"),
+    .helpShortcutBrowserToggleConsole: (
+      "Console / Network ドロワーを開閉", "Toggle Console / Network drawer"
+    ),
   ]
 }

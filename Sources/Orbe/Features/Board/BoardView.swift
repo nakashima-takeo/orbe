@@ -49,7 +49,7 @@ final class BoardView: NSView {
     switch action.owner {
     case .window:
       if let command = action.windowCommand { onWindowCommand(command) }
-    case .terminal, .editor, .eachFace:
+    case .terminal, .editor, .browser, .eachFace:
       break
     }
     return true

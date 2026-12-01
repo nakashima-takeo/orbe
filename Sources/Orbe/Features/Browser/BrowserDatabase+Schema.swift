@@ -1,4 +1,4 @@
-/// ブラウザ DB のスキーマ（版 1）。循環 FK の無い DAG 構造と CHECK / 複合 FK で不変条件を強制する。
+/// ブラウザ DB のスキーマ（版 3）。循環 FK の無い DAG 構造と CHECK / 複合 FK で不変条件を強制する。
 extension BrowserDatabase {
   static let schema = """
     CREATE TABLE profiles (
@@ -72,6 +72,19 @@ extension BrowserDatabase {
     CREATE TABLE pending_store_removals (
       store_id  TEXT    PRIMARY KEY,
       queued_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE site_zooms (
+      profile_id   TEXT    NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+      host         TEXT    NOT NULL CHECK (length(trim(host)) > 0),
+      zoom_percent INTEGER NOT NULL CHECK (zoom_percent BETWEEN 50 AND 200 AND zoom_percent <> 100),
+      updated_at   INTEGER NOT NULL,
+      PRIMARY KEY (profile_id, host)
+    ) WITHOUT ROWID;
+
+    CREATE TABLE external_handoff_hosts (
+      host       TEXT    PRIMARY KEY CHECK (length(trim(host)) > 0),
+      created_at INTEGER NOT NULL
     ) WITHOUT ROWID;
     """
 }

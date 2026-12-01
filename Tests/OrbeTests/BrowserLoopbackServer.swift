@@ -4,7 +4,7 @@ import Foundation
 /// `O_NONBLOCK` リスナーを直列キュー＋`DispatchSourceRead` で管理し、`cancelHandler` 1 箇所だけで
 /// `Darwin.close(fd)` する共通土台（`ControlServer.swift` と同じ規律）。
 /// `stop()` は冪等で `close` 完了まで待ち、受け入れたクライアント FD には `SO_NOSIGPIPE` を設定する。
-private final class LoopbackListener: @unchecked Sendable {
+final class LoopbackListener: @unchecked Sendable {
   private let queue: DispatchQueue
   private var listenFD: Int32
   private var acceptSource: DispatchSourceRead?
@@ -13,7 +13,7 @@ private final class LoopbackListener: @unchecked Sendable {
   let port: UInt16
 
   init(label: String, port: UInt16 = 0) throws {
-    let (fd, boundPort) = try Self.bindLoopback(port: port, listenBacklog: 8)
+    let (fd, boundPort) = try Self.bindLoopback(port: port, listenBacklog: 16)
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
       Darwin.close(fd)
@@ -127,6 +127,16 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
   enum Route: Sendable {
     /// 200 OK で全本文を返して接続を閉じる通常応答。
     case html(String)
+    /// 任意のステータス・Content-Type・追加ヘッダ・バイナリ本文を返す応答（CSP・500・text/plain・DL 用）。
+    case response(status: String, contentType: String, headers: [(String, String)] = [], body: Data)
+    /// 指定バイト数だけ先に送って接続を保留するバイナリ応答（進行中ダウンロードのキャンセル検証用）。
+    case partialBinary(
+      contentType: String, headers: [(String, String)] = [], head: Data, totalLength: Int)
+    /// `Transfer-Encoding: chunked`（`Content-Length` なし）で複数チャンクを送る応答。
+    /// `holdOpen: true` 時は終端チャンクを送らず接続を保留する。
+    case chunked(
+      contentType: String, headers: [(String, String)] = [], chunks: [Data],
+      holdOpen: Bool = false)
     /// 302 Found リダイレクト応答（`Cache-Control: no-store` 付き）。
     case redirect(String)
     /// リクエスト受理後に応答を返さず接続を保留する（暫定遷移の検証用）。
@@ -210,9 +220,9 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
   }
 
   private func handleClient(_ fd: Int32) {
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    let count = read(fd, &buffer, buffer.count)
-    guard count > 0, let request = String(bytes: buffer.prefix(count), encoding: .utf8) else {
+    guard let requestData = readRequestHeader(from: fd),
+      let request = String(bytes: requestData, encoding: .utf8)
+    else {
       Darwin.close(fd)
       return
     }
@@ -221,6 +231,23 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
       .split(separator: " ").dropFirst().first.map(String.init) ?? "/"
     let route = resolveRoute(for: path)
     sendRoute(route, to: fd)
+  }
+
+  private func readRequestHeader(from fd: Int32) -> Data? {
+    let maxHeaderBytes = 16 * 1024
+    let delimiter = Data([0x0D, 0x0A, 0x0D, 0x0A])
+    var received = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while received.count < maxHeaderBytes {
+      let count = read(fd, &buffer, min(buffer.count, maxHeaderBytes - received.count))
+      if count < 0 && errno == EINTR { continue }
+      guard count > 0 else { break }
+      received.append(buffer, count: count)
+      if let end = received.range(of: delimiter)?.upperBound {
+        return received.prefix(upTo: end)
+      }
+    }
+    return received.isEmpty ? nil : received
   }
 
   private func resolveRoute(for path: String) -> Route? {
@@ -240,34 +267,73 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
       holdOrClose(fd)
     case .partial(let body):
       let payload = Data(body.utf8)
-      let header =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-        + "Content-Length: \(payload.count + 4096)\r\nConnection: close\r\n\r\n"
-      writeAll(Data(header.utf8) + payload, to: fd)
+      let header = makeHeader(
+        contentType: "text/html; charset=utf-8", trailing: "Content-Length: \(payload.count + 4096)"
+      )
+      writeAll(header + payload, to: fd)
       holdOrClose(fd)
     case .html(let body):
-      sendHTML(body, status: "200 OK", to: fd)
-      Darwin.close(fd)
+      sendAndClose(
+        status: "200 OK", contentType: "text/html; charset=utf-8", body: Data(body.utf8), to: fd)
+    case .response(let status, let contentType, let headers, let body):
+      sendAndClose(status: status, contentType: contentType, headers: headers, body: body, to: fd)
+    case .partialBinary(let contentType, let headers, let head, let totalLength):
+      let header = makeHeader(
+        contentType: contentType, headers: headers,
+        trailing: "Content-Length: \(max(head.count, totalLength))")
+      writeAll(header + head, to: fd)
+      holdOrClose(fd)
+    case .chunked(let contentType, let headers, let chunks, let holdOpen):
+      var wire = makeHeader(
+        contentType: contentType, headers: headers, trailing: "Transfer-Encoding: chunked")
+      for chunk in chunks where !chunk.isEmpty {
+        wire.append(Data("\(String(chunk.count, radix: 16))\r\n".utf8))
+        wire.append(chunk)
+        wire.append(Data("\r\n".utf8))
+      }
+      if holdOpen {
+        writeAll(wire, to: fd)
+        holdOrClose(fd)
+      } else {
+        wire.append(Data("0\r\n\r\n".utf8))
+        writeAll(wire, to: fd)
+        closeGracefully(fd)
+      }
     case .redirect(let location):
-      let header =
-        "HTTP/1.1 302 Found\r\nLocation: \(location)\r\n"
-        + "Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-      writeAll(Data(header.utf8), to: fd)
-      Darwin.close(fd)
+      sendAndClose(
+        status: "302 Found", contentType: nil,
+        headers: [("Location", location), ("Cache-Control", "no-store")], body: Data(), to: fd)
     case .sequence(let steps):
       sendRoute(steps.first, to: fd)
     case nil:
-      sendHTML("", status: "404 Not Found", to: fd)
-      Darwin.close(fd)
+      sendAndClose(status: "404 Not Found", contentType: "text/html; charset=utf-8", to: fd)
     }
   }
 
-  private func sendHTML(_ body: String, status: String, to fd: Int32) {
-    let payload = Data(body.utf8)
-    let header =
-      "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\n"
-      + "Content-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
-    writeAll(Data(header.utf8) + payload, to: fd)
+  private func makeHeader(
+    status: String = "200 OK", contentType: String?,
+    headers: [(String, String)] = [], trailing: String
+  ) -> Data {
+    let typeLine = contentType.map { "Content-Type: \($0)\r\n" } ?? ""
+    let extra = headers.map { "\($0.0): \($0.1)\r\n" }.joined()
+    return Data(
+      "HTTP/1.1 \(status)\r\n\(typeLine)\(extra)\(trailing)\r\nConnection: close\r\n\r\n".utf8)
+  }
+
+  private func sendAndClose(
+    status: String, contentType: String?, headers: [(String, String)] = [],
+    body: Data = Data(), to fd: Int32
+  ) {
+    let header = makeHeader(
+      status: status, contentType: contentType, headers: headers,
+      trailing: "Content-Length: \(body.count)")
+    writeAll(header + body, to: fd)
+    closeGracefully(fd)
+  }
+
+  private func closeGracefully(_ fd: Int32) {
+    _ = shutdown(fd, SHUT_WR)
+    Darwin.close(fd)
   }
 
   private func writeAll(_ data: Data, to fd: Int32) {
@@ -276,64 +342,10 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
       var written = 0
       while written < data.count {
         let n = write(fd, base.advanced(by: written), data.count - written)
-        if n <= 0 { break }
+        if n < 0 && errno == EINTR { continue }
+        guard n > 0 else { break }
         written += n
       }
-    }
-  }
-}
-
-/// TCP 接続を受け入れるが応答を返さず保留し、`stop()` で全接続を閉じるテスト用ループバックサーバー。
-final class HangingLoopbackServer: @unchecked Sendable {
-  private let lock = NSLock()
-  private var clients: [Int32] = []
-  private var stopped = false
-  private let listener: LoopbackListener
-  let port: UInt16
-
-  init() throws {
-    let created = try LoopbackListener(label: "dev.orbe.test.hang-loopback", port: 0)
-    self.listener = created
-    self.port = created.port
-    created.start { [weak self] client in
-      guard let self else {
-        Darwin.close(client)
-        return
-      }
-      self.acceptClient(client)
-    }
-  }
-
-  deinit {
-    closeAllClients()
-  }
-
-  func stop() {
-    closeAllClients()
-    listener.stop()
-  }
-
-  private func acceptClient(_ client: Int32) {
-    let shouldClose: Bool = lock.withLock {
-      if stopped { return true }
-      clients.append(client)
-      return false
-    }
-    if shouldClose {
-      Darwin.close(client)
-    }
-  }
-
-  private func closeAllClients() {
-    let openClients: [Int32] = lock.withLock {
-      stopped = true
-      let copy = clients
-      clients.removeAll()
-      return copy
-    }
-    for client in openClients {
-      shutdown(client, SHUT_RDWR)
-      Darwin.close(client)
     }
   }
 }

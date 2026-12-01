@@ -212,26 +212,65 @@ extension BrowserLayerViewTests {
     let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
     replaceAll("draft-url", in: editor)
 
-    let tab = NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [],
-      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-      context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
-      isARepeat: false, keyCode: 48)!
-    let backtab = NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [.shift],
-      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-      context: nil, characters: "\u{19}", charactersIgnoringModifiers: "\u{19}",
-      isARepeat: false, keyCode: 48)!
-
-    deliverKeyDown(tab, to: window)
+    deliverKeyDown(plainKey("\t", keyCode: 48, in: window), to: window)
     XCTAssertEqual(blurCount, 0, "Tab で onBlur が発火しない")
     XCTAssertTrue(window.firstResponder === editor, "Tab で隣接キービューへ逃げない")
     XCTAssertEqual(editor.string, "draft-url", "Tab で編集中テキストを壊さない")
 
-    deliverKeyDown(backtab, to: window)
+    deliverKeyDown(plainKey("\u{19}", keyCode: 48, flags: [.shift], in: window), to: window)
     XCTAssertEqual(blurCount, 0, "Shift+Tab で onBlur が発火しない")
     XCTAssertTrue(window.firstResponder === editor, "Shift+Tab で隣接キービューへ逃げない")
     XCTAssertEqual(editor.string, "draft-url", "Shift+Tab で編集中テキストを壊さない")
+  }
+
+  /// `BrowserInlineTextField` の `clearOnCommit: true` が、受理時のみ `field`/`editor`/`model` を即時クリアし、
+  /// 却下時は維持しつつ双方で `endedExplicitly` を戻して次回フォーカス離脱時の `onBlur` を保つことを守る。
+  func testInlineTextFieldClearOnCommitClearsOnlyWhenAcceptedAndPreservesBlur() throws {
+    let hosted = hostBrowser()
+    let window = hosted.window
+    let model = TokenProbeModel()
+    var acceptCommit = false
+    var committed: [String] = []
+    var blurCount = 0
+    let fieldHost = NSHostingView(
+      rootView: TokenInlineFieldProbeView(
+        model: model, clearOnCommit: true,
+        onCommit: { value in
+          committed.append(value)
+          return acceptCommit
+        },
+        onBlur: { blurCount += 1 }))
+    fieldHost.frame = NSRect(x: 20, y: 20, width: 200, height: 30)
+    let outsider = NSTextField(frame: NSRect(x: 240, y: 20, width: 120, height: 24))
+    hosted.underlay.addSubview(fieldHost)
+    hosted.underlay.addSubview(outsider)
+    hosted.stage.layoutSubtreeIfNeeded()
+
+    let field = try XCTUnwrap(findPopoverTextField(in: fieldHost))
+    let ret = plainKey("\r", keyCode: 36, in: window)
+
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor1 = try XCTUnwrap(window.firstResponder as? NSTextView)
+    replaceAll("bad", in: editor1)
+    deliverKeyDown(ret, to: window)
+    XCTAssertEqual(editor1.string, "bad", "onCommit 却下時は編集中テキストを維持する")
+    XCTAssertEqual(field.stringValue, "bad")
+    XCTAssertEqual(model.text, "bad")
+    XCTAssertTrue(window.makeFirstResponder(outsider))
+    XCTAssertEqual(blurCount, 1, "却下後に他所へ移ると onBlur が発火する")
+
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let editor2 = try XCTUnwrap(window.firstResponder as? NSTextView)
+    replaceAll("1 + 2", in: editor2)
+    acceptCommit = true
+    deliverKeyDown(ret, to: window)
+    XCTAssertEqual(committed, ["bad", "1 + 2"])
+    XCTAssertEqual(editor2.string, "", "clearOnCommit: true かつ受理時は即時クリアされる")
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertEqual(model.text, "")
+    XCTAssertTrue(window.firstResponder === editor2, "クリア後も編集を継続できる")
+    XCTAssertTrue(window.makeFirstResponder(outsider))
+    XCTAssertEqual(blurCount, 2, "クリア後も endedExplicitly が戻り次回離脱で onBlur が発火する")
   }
 
   /// ツールバー URL 欄編集中に新タブ中央 URL ボックスの左アイコン部・上余白を実クリックすると、
@@ -337,6 +376,8 @@ extension BrowserLayerViewTests {
 
 private struct TokenInlineFieldProbeView: View {
   @Bindable var model: TokenProbeModel
+  var clearOnCommit = false
+  var onCommit: (String) -> Bool = { _ in true }
   let onBlur: () -> Void
 
   var body: some View {
@@ -345,7 +386,8 @@ private struct TokenInlineFieldProbeView: View {
       placeholder: "probe",
       focusToken: model.focusToken,
       selectAllOnFocus: true,
-      onCommit: { _ in true },
+      clearOnCommit: clearOnCommit,
+      onCommit: onCommit,
       onCancel: {},
       onBlur: onBlur)
   }

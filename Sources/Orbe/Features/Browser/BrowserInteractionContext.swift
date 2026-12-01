@@ -1,0 +1,242 @@
+import Foundation
+
+/// ブラウザクローム内の AppKit テキスト入力欄 4 種。
+enum BrowserChromeTextInputKind: Equatable, Sendable {
+  case toolbarURL
+  case newTab
+  case find
+  case consoleEval
+}
+
+/// ビュー内ユーティリティポップオーバー 2 種（フォーム系ポップオーバーとはキー保護規則を分離）。
+enum BrowserUtilityPopoverKind: Equatable, Sendable {
+  case moreMenu
+  case downloads
+}
+
+/// ブラウザ層（Z=2）の最前面対話文脈を表す単一優先度モデル。
+/// 優先順: `.jsDialog` > `.formPopover` > `.utilityPopover` > `.sidebarOverlay` > `.chromeTextInput`
+/// > `.handoffCard` > `.page`。
+/// 焦点先・`Tab` 循環境界・JS ダイアログ提示可否・キー裁定・`Esc` 解除順をすべてここから網羅導出する。
+enum BrowserInteractionContext: Equatable, Sendable {
+  case jsDialog
+  case formPopover
+  case utilityPopover(BrowserUtilityPopoverKind, overHandoffCard: Bool = false)
+  case sidebarOverlay(editingToolbarURL: Bool, overHandoffCard: Bool = false)
+  case chromeTextInput(BrowserChromeTextInputKind, overHandoffCard: Bool = false)
+  case handoffCard
+  case page
+
+  enum FocusTargetKind: Equatable, Sendable {
+    case jsDialog
+    case selfLayer
+    case webView
+  }
+
+  enum ContainmentBoundaryKind: Equatable, Sendable {
+    case jsDialog
+    case popover
+    case toolbar
+    case sidebar
+    case newTab
+    case findBar
+    case consoleDrawer
+    case webView
+    case selfLayer
+  }
+
+  enum BrowserActionDisposition: Equatable, Sendable {
+    case execute
+    case keepPopoverAndExecute
+    case closePopoverAndExecute
+    case toggleClosePopover
+    case consume
+  }
+
+  enum WindowCommandDisposition: Equatable, Sendable {
+    case forward
+    case closePopoverAndForward
+    case endURLEditingAndForward
+    case passthroughToTextEditor
+    case consume
+  }
+
+  struct Snapshot: Equatable {
+    var hasActiveJSDialog = false
+    var popoverState: BrowserPopoverState?
+    var isSidebarOverlay = false
+    var isEditingToolbarURL = false
+    var isEditingFind = false
+    var isEditingConsoleEval = false
+    var isEditingNewTabURL = false
+    var isShowingHandoffCard = false
+  }
+
+  static func resolve(_ snapshot: Snapshot) -> BrowserInteractionContext {
+    if snapshot.hasActiveJSDialog { return .jsDialog }
+    if let popoverState = snapshot.popoverState {
+      switch popoverState {
+      case .profile, .createSpace, .editSpace:
+        return .formPopover
+      case .moreMenu:
+        return .utilityPopover(.moreMenu, overHandoffCard: snapshot.isShowingHandoffCard)
+      case .downloads:
+        return .utilityPopover(.downloads, overHandoffCard: snapshot.isShowingHandoffCard)
+      }
+    }
+    if snapshot.isSidebarOverlay {
+      return .sidebarOverlay(
+        editingToolbarURL: snapshot.isEditingToolbarURL,
+        overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingToolbarURL {
+      return .chromeTextInput(.toolbarURL, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingFind {
+      return .chromeTextInput(.find, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingConsoleEval {
+      return .chromeTextInput(.consoleEval, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isEditingNewTabURL {
+      return .chromeTextInput(.newTab, overHandoffCard: snapshot.isShowingHandoffCard)
+    }
+    if snapshot.isShowingHandoffCard { return .handoffCard }
+    return .page
+  }
+
+  /// 新規 JS ダイアログの提示（または提示中キューへの積み増し）を許可するか。
+  /// 既存ダイアログを除いた下層対話文脈が `.page` のときのみ許可する。
+  static func allowsJSDialogPresentation(in snapshot: Snapshot) -> Bool {
+    var underlying = snapshot
+    underlying.hasActiveJSDialog = false
+    return resolve(underlying) == .page
+  }
+
+  func focusTarget(hasNavigatedWebView: Bool) -> FocusTargetKind {
+    switch self {
+    case .jsDialog:
+      return .jsDialog
+    case .formPopover, .utilityPopover, .sidebarOverlay, .handoffCard:
+      return .selfLayer
+    case .chromeTextInput(_, let overHandoffCard):
+      return (!overHandoffCard && hasNavigatedWebView) ? .webView : .selfLayer
+    case .page:
+      return hasNavigatedWebView ? .webView : .selfLayer
+    }
+  }
+
+  func containmentBoundary(hasNavigatedWebView: Bool) -> ContainmentBoundaryKind {
+    switch self {
+    case .jsDialog:
+      return .jsDialog
+    case .formPopover, .utilityPopover:
+      return .popover
+    case .sidebarOverlay(let editingToolbarURL, _):
+      return editingToolbarURL ? .toolbar : .sidebar
+    case .chromeTextInput(let kind, _):
+      switch kind {
+      case .toolbarURL: return .toolbar
+      case .newTab: return .newTab
+      case .find: return .findBar
+      case .consoleEval: return .consoleDrawer
+      }
+    case .handoffCard:
+      return .selfLayer
+    case .page:
+      return hasNavigatedWebView ? .webView : .selfLayer
+    }
+  }
+
+  func disposition(for action: BrowserKeyAction) -> BrowserActionDisposition {
+    switch self {
+    case .jsDialog, .formPopover:
+      return .consume
+    case .utilityPopover(.moreMenu, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
+      switch action {
+      case .zoomIn, .zoomOut, .resetZoom:
+        return .keepPopoverAndExecute
+      default:
+        return .closePopoverAndExecute
+      }
+    case .utilityPopover(.downloads, let overHandoffCard):
+      if action == .toggleDownloads {
+        return .toggleClosePopover
+      }
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
+      return .closePopoverAndExecute
+    case .sidebarOverlay(let editingToolbarURL, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
+      if editingToolbarURL {
+        return textInputDisposition(for: action, input: .toolbarURL)
+      }
+      return .execute
+    case .chromeTextInput(let input, let overHandoffCard):
+      if overHandoffCard && Self.requiresLiveWebPage(action) {
+        return .consume
+      }
+      return textInputDisposition(for: action, input: input)
+    case .handoffCard:
+      return Self.requiresLiveWebPage(action) ? .consume : .execute
+    case .page:
+      return .execute
+    }
+  }
+
+  func disposition(
+    for command: WindowCommand, isArrowTabSwitch: Bool, isTextEditorInModal: Bool
+  ) -> WindowCommandDisposition {
+    switch self {
+    case .jsDialog, .formPopover:
+      if isArrowTabSwitch && isTextEditorInModal {
+        return .passthroughToTextEditor
+      }
+      return .consume
+    case .utilityPopover:
+      return .closePopoverAndForward
+    case .sidebarOverlay(let editingToolbarURL, _):
+      if editingToolbarURL {
+        return isArrowTabSwitch ? .passthroughToTextEditor : .endURLEditingAndForward
+      }
+      return .forward
+    case .chromeTextInput(let kind, _):
+      if isArrowTabSwitch {
+        return .passthroughToTextEditor
+      }
+      return kind == .toolbarURL ? .endURLEditingAndForward : .forward
+    case .handoffCard, .page:
+      return .forward
+    }
+  }
+
+  private static func requiresLiveWebPage(_ action: BrowserKeyAction) -> Bool {
+    switch action {
+    case .zoomIn, .zoomOut, .resetZoom, .find, .printPage, .reload:
+      true
+    case .newTab, .closeTab, .reopenClosedTab, .toggleSidebar, .focusAddressBar,
+      .copyCleanURL, .openExternal, .toggleDownloads, .toggleConsole:
+      false
+    }
+  }
+
+  private func textInputDisposition(
+    for action: BrowserKeyAction, input: BrowserChromeTextInputKind
+  ) -> BrowserActionDisposition {
+    switch action {
+    case .focusAddressBar, .find, .toggleDownloads, .toggleConsole,
+      .toggleSidebar, .newTab, .closeTab, .reopenClosedTab:
+      return .execute
+    case .zoomIn, .zoomOut, .resetZoom:
+      return (input == .find || input == .consoleEval) ? .execute : .consume
+    case .reload, .printPage, .copyCleanURL, .openExternal:
+      return .consume
+    }
+  }
+}

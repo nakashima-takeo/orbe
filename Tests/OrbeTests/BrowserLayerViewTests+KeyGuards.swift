@@ -7,7 +7,7 @@ import XCTest
 /// URL 編集中（ツールバー／新タブ）とポップオーバー表示中のショートカット境界を守る。
 /// 不発 `⌘W` / `⌘⇧T` の編集・焦点維持、有効実行時の `barHost` 同期退避（連鎖閉鎖防止）、
 /// `⌘⇧T` での未遷移 `TODAY` 空タブ自動掃除、`⌘R` 再読込抑止、`⌘⇧←` / `⌘⇧→` 境界 3 分岐、および
-/// `availableWithoutTabs` 6 コマンドの抑止を検証する。
+/// `availableWithoutTabs` 5 キー＋`⌘⇧C` の転送・抑止を検証する。
 ///
 /// 壊れると何が起きるか。URL 編集中に保護タブで `⌘W` や履歴 0 件で `⌘⇧T` を押しただけで
 /// `firstResponder` が `NSWindow` へ落ちて単一降下ゲートが開き下層パレットが暴発する。
@@ -213,7 +213,8 @@ extension BrowserLayerViewTests {
   }
 
   /// 新タブ入力欄編集中・ポップオーバー非フォーム表示中・ポップオーバーフォーム編集中の
-  /// `⌘⇧←` / `⌘⇧→` 境界 3 分岐と、URL 編集中・ポップオーバー中の `availableWithoutTabs` 6 キー抑止を守る。
+  /// `⌘⇧←` / `⌘⇧→` 境界 3 分岐と、`availableWithoutTabs` 5 キーの転送（クローム入力欄）と
+  /// フォームポップオーバーでの抑止（5 キー＋`⌘⇧C`）を守る。
   func testCommandShiftArrowsInNewTabAndPopoverAndPaletteKeysSuppressed() throws {
     let hosted = hostBrowser()
     let (window, browser) = (hosted.window, hosted.browser)
@@ -225,13 +226,16 @@ extension BrowserLayerViewTests {
     let cmdShiftLeft = specialKey(.leftArrow, keyCode: 123, flags: [.command, .shift], in: window)
     let cmdShiftRight = specialKey(
       .rightArrow, keyCode: 124, flags: [.command, .shift], in: window)
-    let paletteEvents: [NSEvent] = [
-      .key("S", [.command, .shift]), .key("C", [.command, .shift]),
-      .key("A", [.command, .shift]), .key("X", [.command, .shift]),
-      .key(","), .key("h"),
+    let windowPaletteEvents: [(NSEvent, WindowCommand)] = [
+      (.key("S", [.command, .shift]), .switchWorkspace),
+      (.key("A", [.command, .shift]), .showAgentPalette),
+      (.key("X", [.command, .shift]), .showTaskPalette),
+      (.key(","), .showSettings),
+      (.key("h"), .toggleHelp),
     ]
+    let allSixEvents = windowPaletteEvents.map(\.0) + [.key("C", [.command, .shift])]
 
-    // 1. 新タブ入力欄編集中: ⌘⇧←/→ は入力欄へ素通し（false）、availableWithoutTabs 6 キーは抑止（true）。
+    // 1. 新タブ入力欄編集中: ⌘⇧←/→ は入力欄へ素通し（false）、⌘⇧C はブラウザ側抑止、上位 5 キーは上位転送。
     browser.openNewTab()
     flush(window)
     pumpMain(
@@ -241,18 +245,23 @@ extension BrowserLayerViewTests {
       "新タブ入力欄に焦点")
     XCTAssertFalse(browser.performKeyEquivalent(with: cmdShiftLeft), "新タブ入力中の ⌘⇧← は素通し")
     XCTAssertFalse(browser.performKeyEquivalent(with: cmdShiftRight), "新タブ入力中の ⌘⇧→ は素通し")
-    for event in paletteEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
-    XCTAssertTrue(commands.isEmpty)
+    XCTAssertTrue(browser.performKeyEquivalent(with: .key("C", [.command, .shift])))
+    XCTAssertTrue(commands.isEmpty, "新タブ入力中の ⌘⇧C は抑止し上位転送しない")
+    for (event, expected) in windowPaletteEvents {
+      XCTAssertTrue(browser.performKeyEquivalent(with: event))
+      XCTAssertEqual(commands.last, expected, "新タブ入力中でも文字編集非衝突の上位コマンドは転送する")
+    }
+    commands.removeAll()
 
-    // 2. ポップオーバー非フォーム表示中（.profile メイン画面）: ⌘⇧←/→ と 6 キーをすべて無動作消費（true）。
+    // 2. ポップオーバー非フォーム表示中（.profile メイン画面）: ⌘⇧←/→ と 5 キー＋⌘⇧C をすべて無動作消費（true）。
     browser.openPopover(.profile)
     flush(window)
     XCTAssertTrue(browser.performKeyEquivalent(with: cmdShiftLeft), "非フォームポップオーバーの ⌘⇧← は無動作消費")
     XCTAssertTrue(browser.performKeyEquivalent(with: cmdShiftRight), "非フォームポップオーバーの ⌘⇧→ は無動作消費")
-    for event in paletteEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
+    for event in allSixEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
     XCTAssertTrue(commands.isEmpty)
 
-    // 3. ポップオーバーフォーム編集中（.createSpace 入力欄に焦点）: ⌘⇧←/→ は素通し（false）、6 キーは抑止。
+    // 3. ポップオーバーフォーム編集中（.createSpace 入力欄に焦点）: ⌘⇧←/→ は素通し（false）、5 キー＋⌘⇧C は抑止。
     browser.openPopover(.createSpace)
     flush(window)
     pumpMain(
@@ -262,7 +271,7 @@ extension BrowserLayerViewTests {
       "ポップオーバーフォーム入力欄に焦点")
     XCTAssertFalse(browser.performKeyEquivalent(with: cmdShiftLeft), "フォーム編集中の ⌘⇧← は素通し")
     XCTAssertFalse(browser.performKeyEquivalent(with: cmdShiftRight), "フォーム編集中の ⌘⇧→ は素通し")
-    for event in paletteEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
+    for event in allSixEvents { XCTAssertTrue(browser.performKeyEquivalent(with: event)) }
     XCTAssertTrue(commands.isEmpty)
   }
 

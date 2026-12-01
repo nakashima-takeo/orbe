@@ -28,9 +28,11 @@ final class TtyDumpTab {
   /// `kittyWrite*` は Kitty clipboard の書き込みを 1 件（本文 `kittyWrittenText`）、モード名が示す MIME で出す。
   /// `kittyWriteUTF16` の本文は BOM 無しの UTF-16LE（ASCII の本文でも NUL 混じりのバイト列になる）。
   /// `focusReport` は focus reporting（`ESC[?1004h`）を有効にし、フォーカスの得失を `ESC[I` / `ESC[O` で受ける。
+  /// `mouseReport` は any-event mouse tracking（`ESC[?1003h`）と SGR 座標（`ESC[?1006h`）を有効にし、
+  /// マウスキャプチャ中の移動・クリックの修飾ビットをそのまま観測する。
   enum Mode: String {
-    case legacy, paste, kitty, focusReport, osc52Read, osc52Write, kittyRead, kittyReadPrimary
-    case kittyWriteCharset, kittyWriteSpacedCharset, kittyWriteUTF16
+    case legacy, paste, kitty, focusReport, mouseReport, osc52Read, osc52Write, kittyRead
+    case kittyReadPrimary, kittyWriteCharset, kittyWriteSpacedCharset, kittyWriteUTF16
   }
 
   static let osc52WrittenText = "osc52-written"
@@ -57,6 +59,7 @@ final class TtyDumpTab {
         "paste": "\\x1b[?2004h",
         "kitty": "\\x1b[>1u",
         "focusReport": "\\x1b[?1004h",
+        "mouseReport": "\\x1b[?1003h\\x1b[?1006h",
         "osc52Read": "\\x1b]52;c;?\\x07" + kitty_read,
         "osc52Write": "\\x1b]52;c;" + b64("\(osc52WrittenText)") + "\\x07" + kitty_read,
         "kittyRead": kitty_read,

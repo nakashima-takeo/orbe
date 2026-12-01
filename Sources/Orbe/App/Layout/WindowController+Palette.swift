@@ -3,6 +3,16 @@ import AppKit
 /// 前面 overlay（workspace コマンドパレット・タブリネーム）の提示と畳み込み。
 /// WindowController 本体から overlay 提示の関心を分離する。
 extension WindowController {
+  /// 前面 overlay の開閉・種別変化に伴うウィンドウ横断同期の単一ハブ。
+  func overlayDidChange() {
+    MainActor.assumeIsolated {
+      if model.overlay != .none {
+        browserSession.cancelActiveTabDialogs()
+      }
+      syncBrowserAppleHandoffActivity()
+    }
+  }
+
   /// overlay 遷移直後（提示・差し替え・畳み込み）に呼ぶ focus 再確定。去りゆくカードの TextField
   /// （field editor）teardown は次 runloop tick に走り、同期で当てた focus（新 overlay の入力欄 or 端末）を
   /// 奪い返す。その次 tick で「その時点の overlay の focus 対象」へ再確定して teardown に勝つ。
