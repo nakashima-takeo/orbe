@@ -31,14 +31,15 @@ extension BrowserStoreTests {
     XCTAssertEqual(BrowserZoom.pageZoom(for: 125), 1.25, accuracy: 0.0001)
   }
 
-  /// `site_zooms` のプロファイル別・ポート別独立、前後空白の対称正規化、100% 戻しの疎削除、
-  /// 不正入力拒否、および `deleteProfile` 時のカスケード消去を守る。
+  /// `site_zooms` のプロファイル別・ポート別独立、ホストキー正規化と不正入力拒否、100% 戻しの疎削除、
+  /// 既存行の上書き更新（`ON CONFLICT ... DO UPDATE`）、および `deleteProfile` 時のカスケード消去を守る。
   func testSiteZoomPersistenceSparsitySymmetryAndProfileDeletionCascade() throws {
     let t0 = Self.baseTime
+    let t1 = t0.addingTimeInterval(1200)
     let personalId: UUID
     let workId: UUID
 
-    // プロファイル別・ポート別独立＋範囲外クランプ＋前後空白の読出/保存対称＋100% 戻しの疎削除。
+    // プロファイル別・ポート別独立＋範囲外クランプ＋ホスト正規化/不正拒否＋100% 戻しの疎削除。
     do {
       let store = openStore(language: .ja, now: t0)
       (personalId, workId) = (store.profiles[0].id, store.profiles[1].id)
@@ -54,14 +55,36 @@ extension BrowserStoreTests {
       let personalRow = rows.first { $0.0 == personalId.uuidString }
       XCTAssertEqual(personalRow?.1, "localhost:5173")
       XCTAssertEqual(personalRow?.2, 150)
-      XCTAssertEqual(
-        personalRow?.3, Int64(t0.timeIntervalSince1970 * 1000), "同値再設定は書き換えない")
+      XCTAssertEqual(personalRow?.3, BrowserPersistence.millis(t0), "同値再設定は書き換えない")
     }
 
-    // プロファイル削除で対象プロファイルの倍率のみ DB＋メモリ双方から消去され、付け替え先へ漏れない。
+    // 既存の非 100% 行を別倍率へ更新すると ON CONFLICT DO UPDATE で値と updated_at のみ上書きされる。
     do {
-      let store = openStore(language: .ja, now: t0)
-      XCTAssertTrue(store.deleteProfile(personalId, reassigningTo: workId, now: t0).didPersist)
+      let store = openStore(language: .ja, now: t1)
+      XCTAssertEqual(
+        store.setSiteZoom(
+          profileId: personalId, host: "localhost.:5173", zoomPercent: 175, now: t1),
+        .persisted(175))
+      XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "localhost:5173"), 175)
+    }
+    do {
+      let rows = try rawDatabase().select(
+        "SELECT profile_id, host, zoom_percent, updated_at FROM site_zooms", []
+      ) { ($0.text(at: 0) ?? "", $0.text(at: 1) ?? "", $0.int(at: 2), $0.int64(at: 3)) }
+      XCTAssertEqual(rows.count, 2, "既存行更新で行数は増えない")
+      let personalRow = rows.first { $0.0 == personalId.uuidString }
+      let workRow = rows.first { $0.0 == workId.uuidString }
+      XCTAssertEqual(personalRow?.2, 175)
+      XCTAssertEqual(personalRow?.3, BrowserPersistence.millis(t1), "更新時は updated_at も更新される")
+      XCTAssertEqual(workRow?.2, 50)
+      XCTAssertEqual(workRow?.3, BrowserPersistence.millis(t0), "他プロファイル行の updated_at は不変")
+    }
+
+    // 再オープン後の更新値確認＋プロファイル削除で対象プロファイルのみ DB＋メモリ双方から消去する。
+    do {
+      let store = openStore(language: .ja, now: t1)
+      XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "localhost:5173"), 175)
+      XCTAssertTrue(store.deleteProfile(personalId, reassigningTo: workId, now: t1).didPersist)
       XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "localhost:5173"), 100)
       XCTAssertEqual(store.siteZoomPercent(profileId: workId, host: "localhost:5173"), 50)
     }
@@ -93,6 +116,16 @@ extension BrowserStoreTests {
     XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "localhost:3000"), 200)
     XCTAssertEqual(store.siteZoomPercent(profileId: workId, host: "localhost:5173"), 50)
 
+    // 裸 IPv6 と角括弧付き IPv6 は同一の正準キーへ統一される。
+    XCTAssertEqual(
+      store.setSiteZoom(profileId: personalId, host: "2001:DB8::1", zoomPercent: 125, now: t0)
+        .value, 125)
+    XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "[2001:db8::1]"), 125)
+    XCTAssertTrue(
+      store.setSiteZoom(profileId: personalId, host: "[2001:DB8::1]", zoomPercent: 100, now: t0)
+        .didPersist)
+    XCTAssertEqual(store.siteZoomPercent(profileId: personalId, host: "2001:db8::1"), 100)
+
     let same = store.setSiteZoom(
       profileId: personalId, host: "localhost:5173", zoomPercent: 150,
       now: t0.addingTimeInterval(600))
@@ -100,11 +133,14 @@ extension BrowserStoreTests {
     XCTAssertFalse(
       store.setSiteZoom(profileId: UUID(), host: "example.com", zoomPercent: 125, now: t0)
         .didSucceed)
-    XCTAssertFalse(
-      store.setSiteZoom(profileId: personalId, host: "   ", zoomPercent: 125, now: t0).didSucceed)
-    XCTAssertFalse(
-      store.setSiteZoom(profileId: personalId, host: " localhost:5173 ", zoomPercent: 125, now: t0)
-        .didSucceed)
+    for badHost in [
+      "   ", " localhost:5173 ", ".example.com", "example.com..", "example.com:0", "[::1]:65536",
+    ] {
+      XCTAssertFalse(
+        store.setSiteZoom(profileId: personalId, host: badHost, zoomPercent: 125, now: t0)
+          .didSucceed,
+        "不正なホストキーは拒否する: \(badHost)")
+    }
     XCTAssertTrue(
       store.setSiteZoom(profileId: personalId, host: "localhost:3000", zoomPercent: 100, now: t0)
         .didPersist)
@@ -150,8 +186,8 @@ extension BrowserStoreTests {
     XCTAssertTrue(reopened.isExternalHandoffHost("www.netflix.com"))
   }
 
-  /// `site_zooms` の SQLite CHECK 制約（100・範囲外・空ホスト）と、破損行（FK 違反・小文字 UUID・
-  /// `site_zooms` 単独残存）の退避・再作成を守る。
+  /// `site_zooms` の SQLite CHECK 制約（100・範囲外・空ホスト）と、破損行（FK 違反・大小文字不一致 FK・
+  /// `readSiteZooms()` 実到達の非正規/不正ホスト・`site_zooms` 単独残存）の退避・再作成を守る。
   func testSiteZoomConstraintsAndCorruptionQuarantine() throws {
     let originalOverride = BrowserPersistence.folderOverride
     defer { BrowserPersistence.folderOverride = originalOverride }
@@ -170,60 +206,64 @@ extension BrowserStoreTests {
         ("   ", 125, "空ホスト禁止"),
       ] {
         XCTAssertThrowsError(
-          try db.run(
-            "INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at) VALUES (?, ?, ?, 1)",
-            [.text(profileId.uuidString), .text(host), .integer(Int64(zoom))]),
-          label)
+          try insertRawSiteZoom(db, profileId: profileId.uuidString, host: host, zoom: zoom), label)
       }
     }
 
     try assertQuarantined(
       caseName: "fk-site-zoom-profile", expectValidForeignKeys: false
     ) { raw, _ in
-      try raw.run(
-        "INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at) VALUES (?, 'a.test', 125, 1)",
-        [.text(UUID().uuidString)])
+      try self.insertRawSiteZoom(raw, profileId: UUID().uuidString, host: "a.test")
     }
-    try assertQuarantined(caseName: "lowercase-site-zoom-profile") { raw, seed in
+    try assertQuarantined(
+      caseName: "fk-case-mismatch-site-zoom-profile", expectValidForeignKeys: false
+    ) { raw, seed in
       let alive = try XCTUnwrap(seed.profiles.first)
-      try raw.exec(
-        """
-        UPDATE profiles SET id = LOWER(id);
-        UPDATE spaces SET id = LOWER(id), profile_id = LOWER(profile_id);
-        UPDATE tabs SET id = LOWER(id), space_id = LOWER(space_id);
-        UPDATE space_active_tabs SET space_id = LOWER(space_id), tab_id = LOWER(tab_id);
-        UPDATE browser_meta SET active_free_space_id = LOWER(active_free_space_id)
-          WHERE active_free_space_id IS NOT NULL;
-        """)
-      try raw.run(
-        "INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at) VALUES (?, 'a.test', 125, 1)",
-        [.text(alive.id.uuidString.lowercased())])
+      try self.insertRawSiteZoom(raw, profileId: alive.id.uuidString.lowercased(), host: "a.test")
     }
+    try assertInvalidSiteZoomHostQuarantine()
     try assertQuarantined(
       caseName: "orphan-site-zooms-only", expectValidForeignKeys: false
     ) { raw, _ in
       try raw.exec(
         """
-        DELETE FROM browser_meta;
-        DELETE FROM space_active_tabs;
-        DELETE FROM closed_tabs;
-        DELETE FROM tabs;
-        DELETE FROM spaces;
-        DELETE FROM profiles;
+        DELETE FROM browser_meta; DELETE FROM space_active_tabs; DELETE FROM closed_tabs;
+        DELETE FROM tabs; DELETE FROM spaces; DELETE FROM profiles;
         """)
-      try raw.run(
-        "INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at) VALUES (?, 'a.test', 125, 1)",
-        [.text(UUID().uuidString)])
+      try self.insertRawSiteZoom(raw, profileId: UUID().uuidString, host: "a.test")
     }
   }
 
+  private func assertInvalidSiteZoomHostQuarantine() throws {
+    for (name, badHost) in [
+      ("noncanonical-site-zoom-uppercase", "Example.COM"),
+      ("noncanonical-site-zoom-trailing-dot", "localhost.:5173"),
+      ("invalid-site-zoom-surrounding-space", " localhost:5173 "),
+      ("invalid-site-zoom-tab", "\t"),
+      ("invalid-site-zoom-leading-dot", ".example.com"),
+      ("noncanonical-site-zoom-unbracketed-ipv6", "::1"),
+      ("invalid-site-zoom-port-zero", "example.com:0"),
+      ("invalid-site-zoom-port-overflow", "example.com:65536"),
+      ("invalid-site-zoom-uri", "https://example.com"),
+    ] {
+      try assertQuarantined(caseName: name) { raw, seed in
+        let alive = try XCTUnwrap(seed.profiles.first)
+        try self.insertRawSiteZoom(raw, profileId: alive.id.uuidString, host: badHost)
+      }
+    }
+  }
+
+  private func insertRawSiteZoom(
+    _ db: SQLiteDatabase, profileId: String, host: String, zoom: Int = 125
+  ) throws {
+    try db.run(
+      "INSERT INTO site_zooms (profile_id, host, zoom_percent, updated_at) VALUES (?, ?, ?, 1)",
+      [.text(profileId), .text(host), .integer(Int64(zoom))])
+  }
+
   private struct Version1Seed {
-    let profileId: UUID
-    let spaceId: UUID
-    let tabId: UUID
-    let pendingId: UUID
-    let tabURL: URL
-    let closedURL: URL
+    let profileId, spaceId, tabId, pendingId: UUID
+    let tabURL, closedURL: URL
   }
 
   private func seedVersion1Database(_ seed: Version1Seed) throws {

@@ -35,8 +35,8 @@ final class BrowserStoreTests: OrbeTestCase {
   // MARK: - 初回シードと再起動往復
 
   /// 初回空 DB は既定構成を 1 Tx でシードし、プロファイル・自由/ローカルスペース・3 区分タブと並び順・
-  /// 各スペースのアクティブタブ・閉じたタブ履歴・アクティブスペース選択・シート幅比率・削除待ちキューが
-  /// 再起動往復で完全一致する。未知 workspace のローカルスペースも再起動で自動削除しない。
+  /// 各スペースのアクティブタブ・閉じたタブ履歴・アクティブスペース選択・シート幅比率・削除待ちキュー・
+  /// サイト別表示倍率・外部自動転送ホストが再起動往復で完全一致する。未知 workspace のローカルスペースも自動削除しない。
   func testInitialSeedAndFullRestartRoundTripPreserveAllState() throws {
     let t0 = Self.baseTime
     let wsA = UUID()
@@ -117,13 +117,23 @@ final class BrowserStoreTests: OrbeTestCase {
     XCTAssertEqual(store.activeTabId(in: customSpace.id), pin.id)
     XCTAssertTrue(store.selectSpace(.free(customSpace.id)).didPersist)
     XCTAssertEqual(store.setSheetRatio(0.95).value ?? 0, 0.84, accuracy: 0.0001, "上限へ丸めて保存")
+    populateSitePreferences(
+      store: store, workId: work.id, customProfileId: customProfile.id, now: t0)
+    return (store.memory, disposable.id)
+  }
+
+  private func populateSitePreferences(
+    store: BrowserStore, workId: UUID, customProfileId: UUID, now t0: Date
+  ) {
     for (pid, host, zoom) in [
-      (work.id, "localhost:5173", 125), (customProfile.id, "docs.orbe.dev", 90),
+      (workId, "localhost:5173", 125), (customProfileId, "docs.orbe.dev", 90),
     ] {
       XCTAssertTrue(
         store.setSiteZoom(profileId: pid, host: host, zoomPercent: zoom, now: t0).didPersist)
     }
-    return (store.memory, disposable.id)
+    for host in ["WWW.Netflix.COM.", "[::1]"] {
+      XCTAssertTrue(store.setExternalHandoffHost(host, enabled: true, now: t0).didPersist)
+    }
   }
 
   private func assertMemoryEquivalent(
@@ -154,6 +164,8 @@ final class BrowserStoreTests: OrbeTestCase {
     XCTAssertEqual(
       actual.pendingStoreRemovals, expected.pendingStoreRemovals, file: file, line: line)
     XCTAssertEqual(actual.siteZooms, expected.siteZooms, file: file, line: line)
+    XCTAssertEqual(
+      actual.externalHandoffHosts, expected.externalHandoffHosts, file: file, line: line)
   }
 
   // MARK: - ドメイン不変条件・タブ移動・次選択

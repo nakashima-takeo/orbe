@@ -3,15 +3,15 @@ import XCTest
 
 @testable import Orbe
 
-/// ブラウザ URL 欄の入力正規化（スキーム省略補完・非 HTTP(S) 拒否・裸語拒否）と
+/// ブラウザ URL 欄の入力正規化（スキーム省略補完・非 HTTP(S)/不正ポート拒否・検索フォールバック）と
 /// 2 トーン表示用の分解規則（ホスト・ポート・パス・HTTPS 鍵・空ページ除外）を守る。
 ///
 /// 壊れると何が起きるか。ローカル開発サーバー（`localhost:5173` 等）へ HTTPS 誤補完で繋がらなくなる、
-/// あるいは `javascript:` / `file:` のような危険スキームが誤って遷移してしまう。
-/// 表示分解が壊れると HTTPS 鍵アイコンやホスト部・パス部の 2 トーン表示が崩れる。
+/// `javascript:` / `file:` や範囲外ポートが誤って遷移・検索される、メールアドレスや `pkg@version` が
+/// 直接遷移へ化ける、あるいは HTTPS 鍵アイコンやホスト部・パス部の 2 トーン表示が崩れる。
 final class BrowserURLInputTests: OrbeTestCase {
-  /// `isValidHTTPNavigationURL` は HTTP(S) スキームかつ非空ホスト（大文字スキーム・IPv6 含む）のみ許可し、
-  /// `nil`・空ホスト・非 HTTP(S) スキーム群を拒否する。
+  /// `isValidHTTPNavigationURL` は HTTP(S) スキームかつ正規化可能な非空ホストのみ許可し、
+  /// `nil`・空ホスト・先頭ドット・連続末尾ドット・パーセント復号空白・非 HTTP(S) スキーム群を拒否する。
   func testIsValidHTTPNavigationURLAcceptsHTTPWithHostAndRejectsOthers() {
     let valid = [
       "http://localhost",
@@ -19,6 +19,7 @@ final class BrowserURLInputTests: OrbeTestCase {
       "HTTP://Example.COM:8080/",
       "HTTPS://[::1]:3000/app",
       "http://127.0.0.1/",
+      "https://example.com./",
     ]
     for raw in valid {
       XCTAssertTrue(
@@ -32,6 +33,10 @@ final class BrowserURLInputTests: OrbeTestCase {
       "https://",
       "https://./",
       "https://../",
+      "https://.example.com/",
+      "https://example.com../",
+      "https://example.com%20/",
+      "https://example.com%0A/",
       "https://a..b.com/",
       "about:blank",
       "file:///etc/passwd",
@@ -53,14 +58,25 @@ final class BrowserURLInputTests: OrbeTestCase {
     let cases: [(input: String, expected: String)] = [
       ("  https://example.com/a?x=1#h  ", "https://example.com/a?x=1#h"),
       ("HTTP://Example.COM/Path", "HTTP://Example.COM/Path"),
+      ("https://user@example.com/path", "https://user@example.com/path"),
+      ("http://user:pass@localhost:8080/api", "http://user:pass@localhost:8080/api"),
       ("localhost", "http://localhost"),
       ("localhost:5173/api", "http://localhost:5173/api"),
       ("127.0.0.1:8080/health", "http://127.0.0.1:8080/health"),
+      ("127.0.0.1:65535", "http://127.0.0.1:65535"),
       ("192.168.1.10", "http://192.168.1.10"),
       ("[::1]:3000/app", "http://[::1]:3000/app"),
+      ("[::1]:65535", "http://[::1]:65535"),
       ("dev.local/status", "http://dev.local/status"),
+      ("3com.com:8080/api", "http://3com.com:8080/api"),
       ("example.com:8080", "http://example.com:8080"),
       ("example.com/docs?q=1#top", "https://example.com/docs?q=1#top"),
+      ("example.com/@user/post", "https://example.com/@user/post"),
+      ("localhost:5173/@vite/client", "http://localhost:5173/@vite/client"),
+      (
+        "example.com/search?email=user@example.com#@top",
+        "https://example.com/search?email=user@example.com#@top"
+      ),
     ]
     for (input, expected) in cases {
       XCTAssertEqual(
@@ -68,8 +84,8 @@ final class BrowserURLInputTests: OrbeTestCase {
     }
   }
 
-  /// 空・非 HTTP(S) スキーム・不正ポートは `.rejected` で弾き、空白を含む語句や裸語は検索へフォールバックする。
-  func testResolveRejectsNonHTTPSchemesMalformedAndPlainWords() {
+  /// 空・非 HTTP(S) スキーム・範囲外ポートは `.rejected` で弾き、authority 内 `@`・空白語句・裸語は検索へ流す。
+  func testResolveRejectsNonHTTPSchemesAndInvalidPortsAndFallsBackToSearch() {
     let rejected = [
       "",
       "   \n\t ",
@@ -78,12 +94,20 @@ final class BrowserURLInputTests: OrbeTestCase {
       "data:text/html,<h1>x</h1>",
       "ftp://example.com",
       "mailto:user@example.com",
+      "user:pass@example.com",
       "http://",
       "https://",
       "example.com:0",
       "example.com:65536",
+      "127.0.0.1:0",
+      "127.0.0.1:65536",
       "127.0.0.1:99999",
       "[::1]:0",
+      "[::1]:65536",
+      "[2001:db8::1]:99999",
+      "3com.com:0",
+      "123.example.com:65536",
+      "123.example.com:99999/api",
     ]
     for input in rejected {
       XCTAssertEqual(
@@ -97,6 +121,14 @@ final class BrowserURLInputTests: OrbeTestCase {
       ".example.com",
       "example.com.",
       "[::1",
+      "[invalid]:0",
+      ".example.com:0",
+      "123:abc",
+      "user@example.com",
+      "pkg@1.2.3",
+      "@scope/pkg",
+      "alice@example.com/profile",
+      "user@localhost:5173",
     ]
     for input in searchFallbacks {
       if case .search = BrowserURLInput.resolveInput(input) {

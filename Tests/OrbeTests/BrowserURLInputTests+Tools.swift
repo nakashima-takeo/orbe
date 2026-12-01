@@ -115,26 +115,71 @@ extension BrowserURLInputTests {
     XCTAssertEqual(BrowserURLInput.cleanURLForCopy(clean).absoluteString, clean.absoluteString)
   }
 
-  /// 表示倍率ホストキーは HTTP(S) のみ受理し、小文字正規化・IPv6 角括弧付与・既定ポート省略を行う。
+  /// 表示倍率ホストキーは HTTP(S) のみ受理し、小文字正規化・末尾ドット除去・IPv6 角括弧付与・
+  /// 既定ポート省略を行い、結果が常に `normalizeSiteHostKey` の不動点になる。
   func testSiteHostKeyNormalizesHostIPv6AndDefaultPorts() {
     let cases: [(raw: String, expected: String?)] = [
       ("https://Example.COM/path", "example.com"),
+      ("https://Example.COM./path", "example.com"),
       ("http://Example.COM:80/path", "example.com"),
-      ("https://Example.COM:443/path", "example.com"),
+      ("https://Example.COM.:443/path", "example.com"),
+      ("http://Example.COM.:8080/path", "example.com:8080"),
       ("http://Example.COM:443/path", "example.com:443"),
       ("https://Example.COM:80/path", "example.com:80"),
       ("http://localhost:5173/app", "localhost:5173"),
       ("http://[::1]:80/app", "[::1]"),
       ("http://[::1]:3000/app", "[::1]:3000"),
       ("https://[2001:DB8::1]:443/", "[2001:db8::1]"),
+      ("https://[fe80::1%25en0]:8443/", "[fe80::1%en0]:8443"),
       ("file:///etc/hosts", nil),
       ("about:blank", nil),
       ("http://example.com:0/", nil),
+      ("https://./", nil),
+      ("https://.example.com/", nil),
+      ("https://example.com%20/", nil),
+      ("https://a..b.com/", nil),
     ]
     for (raw, expected) in cases {
-      XCTAssertEqual(
-        BrowserURLInput.siteHostKey(for: URL(string: raw)), expected, "入力: \(raw)")
+      let actual = BrowserURLInput.siteHostKey(for: URL(string: raw))
+      XCTAssertEqual(actual, expected, "入力: \(raw)")
+      if let expected {
+        XCTAssertEqual(
+          BrowserURLInput.normalizeSiteHostKey(expected), expected,
+          "siteHostKey の出力は normalizeSiteHostKey の不動点である: \(raw)")
+      }
     }
     XCTAssertNil(BrowserURLInput.siteHostKey(for: nil))
+  }
+
+  /// `normalizeSiteHostKey` はポート付きホスト・末尾ドット・IPv6 を冪等正規化し、前後空白や不正形式を拒否する。
+  func testNormalizeSiteHostKeyEnforcesIdempotencyPortsIPv6AndRejectsMalformed() {
+    let validCases: [(raw: String, expected: String)] = [
+      ("Example.COM.", "example.com"),
+      ("Example.COM.:8080", "example.com:8080"),
+      ("localhost.:5173", "localhost:5173"),
+      ("example.com:080", "example.com:80"),
+      ("[::1]", "[::1]"),
+      ("::1", "[::1]"),
+      ("2001:DB8::1", "[2001:db8::1]"),
+      ("[2001:DB8::1]:8443", "[2001:db8::1]:8443"),
+      ("[fe80::1%en0]:3000", "[fe80::1%en0]:3000"),
+    ]
+    for (raw, expected) in validCases {
+      let normalized = BrowserURLInput.normalizeSiteHostKey(raw)
+      XCTAssertEqual(normalized, expected, "入力: \(raw)")
+      XCTAssertEqual(
+        BrowserURLInput.normalizeSiteHostKey(normalized), normalized, "冪等である: \(raw)")
+    }
+
+    let invalid = [
+      "", "   ", " example.com", " localhost:5173 ", ".example.com", ".localhost:5173",
+      "example.com..", "localhost..:5173", "example.com:0", "example.com:65536",
+      "example.com:abc", "example.com:", "[::1]:0", "[::1]:65536", "[::1]extra",
+      "[example.com]:8080", "example.com[1]", "[::1", "https://example.com",
+    ]
+    for raw in invalid {
+      XCTAssertEqual(
+        BrowserURLInput.normalizeSiteHostKey(raw), "", "不正キーは空文字で拒否する: \(raw)")
+    }
   }
 }

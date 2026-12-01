@@ -22,7 +22,8 @@ extension BrowserStoreTests {
       extraSpaceId = try XCTUnwrap(store.freeSpaces.first).id
 
       for invalid in [
-        "   ", "...", "[[::1]]", ".[::1].", "[ example.com ]", "[   ]",
+        "   ", "...", " example.com", ".example.com", "example.com..",
+        "[[::1]]", ".[::1].", "[ example.com ]", "[   ]",
         "example.com:8080", "[::1]:8080", "a b", "https://example.com", "a..b.com",
       ] {
         XCTAssertFalse(
