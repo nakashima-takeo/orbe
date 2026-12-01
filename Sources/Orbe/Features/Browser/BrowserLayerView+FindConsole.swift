@@ -52,7 +52,7 @@ extension BrowserLayerView {
 
     dialogModel.canFocusPrompt = { [weak self] in
       guard let self else { return false }
-      return self.canHostJSDialogInCurrentEnvironment && self.interactionContext == .jsDialog
+      return self.canHostJSDialogInCurrentContext && self.hasActiveJSDialog
     }
     dialogModel.onRespond = { [weak self] response, suppress in
       guard let self else { return }
@@ -174,13 +174,17 @@ extension BrowserLayerView {
       && window?.isKeyWindow == true && !(isHostOverlayPresented?() ?? false)
   }
 
+  private var canHostJSDialogInCurrentContext: Bool {
+    canHostJSDialogInCurrentEnvironment
+      && BrowserInteractionContext.allowsJSDialogPresentation(in: interactionContextSnapshot)
+  }
+
   func canPresentJSDialog(forTab tabId: UUID) -> Bool {
-    guard canHostJSDialogInCurrentEnvironment, displayedTabId == tabId else { return false }
-    return BrowserInteractionContext.allowsJSDialogPresentation(in: interactionContextSnapshot)
+    canHostJSDialogInCurrentContext && displayedTabId == tabId
   }
 
   func syncActiveJSDialog() {
-    if mountedRuntime?.dialogQueue.current != nil, !canHostJSDialogInCurrentEnvironment {
+    if mountedRuntime?.dialogQueue.current != nil, !canHostJSDialogInCurrentContext {
       mountedRuntime?.dialogQueue.cancelAll()
     }
     let previous = dialogModel.presentation

@@ -214,6 +214,57 @@ extension BrowserLayerViewTests {
       everFocusedDialogHost, "環境条件外で一度も jsDialogHost へ firstResponder を移さない")
   }
 
+  /// ウィンドウ縮小リサイズで横並びサイドバーが狭幅オーバーレイへ遷移したとき、
+  /// 既存ダイアログを自動キャンセルし、同期窓で 1 件目に応答しても 2 件目を新規提示・フォーカスしないことを守る。
+  func testResizeToNarrowSidebarOverlayCancelsJSDialogsAndBlocksQueuedSecondDialog() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/dlg": "<!doctype html><body><p>dlg</p></body>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.setMode(.full, animated: false)
+    browser.focusBrowser()
+    loadAndWait(browser, url: server.url(for: "/dlg"))
+    let runtime = try XCTUnwrap(browser.session.activeRuntime)
+    XCTAssertTrue(browser.isSidebarOpen && !browser.isSidebarOverlay, "前提: 横並びサイドバー開放中")
+
+    // 1. 同期窓（非同期キャンセル前）に 1 件目へ応答しても下層 .sidebarOverlay 検知で 2 件目を事前キャンセル。
+    var secondResponse: BrowserJSDialogResponse?
+    runtime.dialogQueue.enqueue(kind: .alert(message: "first"), originHost: "127.0.0.1") { _ in }
+    runtime.dialogQueue.enqueue(
+      kind: .prompt(message: "second", defaultText: "x"), originHost: "127.0.0.1"
+    ) { secondResponse = $0 }
+    XCTAssertTrue(browser.hasActiveJSDialog)
+    XCTAssertTrue(browser.dialogModel.canFocusPrompt())
+
+    browser.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
+    browser.layoutSubtreeIfNeeded()
+    XCTAssertTrue(browser.isSidebarOverlay, "前提: 520pt 未満へ縮小して狭幅オーバーレイへ変化")
+    XCTAssertFalse(browser.dialogModel.canFocusPrompt(), "下層が狭幅オーバーレイなら prompt フォーカス不可")
+    browser.dialogModel.confirmCurrent()
+    XCTAssertEqual(secondResponse, .cancel, "下層遮蔽時は 2 件目を提示せず事前キャンセルする")
+    XCTAssertFalse(browser.hasActiveJSDialog)
+    XCTAssertTrue(browser.jsDialogHost.isHidden)
+
+    // 2. 横並びへ戻して再提示→縮小リサイズで、既存の 1 件目自体が自動キャンセルされる。
+    browser.frame = NSRect(x: 0, y: 0, width: 1000, height: 600)
+    browser.layoutSubtreeIfNeeded()
+    XCTAssertFalse(browser.isSidebarOverlay)
+    var resizedResponse: BrowserJSDialogResponse?
+    runtime.dialogQueue.enqueue(kind: .alert(message: "resize-cancel"), originHost: "127.0.0.1") {
+      resizedResponse = $0
+    }
+    XCTAssertTrue(browser.hasActiveJSDialog)
+    browser.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
+    browser.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { resizedResponse == .cancel && !browser.hasActiveJSDialog }, timeout: 5,
+      "縮小リサイズによる狭幅オーバーレイ変化で既存 JS ダイアログがキャンセルされる")
+    XCTAssertTrue(browser.jsDialogHost.isHidden)
+    XCTAssertTrue(window.firstResponder === browser)
+  }
+
   /// JS ダイアログ見出しの発信元ホスト部が先頭省略（`.head`）され、長いサブドメインでも
   /// 末尾の登録ドメインと非既定ポートが視認できることを狭幅レンダリング差分で守る。
   func testJSDialogTitleHeadTruncatesLongSubdomainToPreserveRegistrableDomain() throws {

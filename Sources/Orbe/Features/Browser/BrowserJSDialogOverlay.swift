@@ -164,42 +164,43 @@ struct BrowserJSDialogOverlay: View {
     .onTapGesture { model.suppressFurther.toggle() }
   }
 
-  @ViewBuilder
   private func titleView(for presentation: BrowserJSDialogPresentation) -> some View {
-    if let originHost = presentation.originHost {
-      let template = localization.string(originTitleKey(for: presentation.kind))
-      let parts = Self.splitTitleTemplate(template)
-      HStack(spacing: 0) {
-        if !parts.prefix.isEmpty {
-          Text(parts.prefix)
+    Group {
+      if let originHost = presentation.originHost {
+        let template = localization.string(originTitleKey(for: presentation.kind))
+        let parts = Self.splitTitleTemplate(template)
+        HStack(spacing: 0) {
+          if !parts.prefix.isEmpty {
+            Text(parts.prefix)
+              .font(Font.theme.browserDialogTitle)
+              .foregroundStyle(Color.theme.textPrimary)
+              .lineLimit(1)
+              .layoutPriority(1)
+          }
+          Text(originHost)
             .font(Font.theme.browserDialogTitle)
             .foregroundStyle(Color.theme.textPrimary)
             .lineLimit(1)
-            .layoutPriority(1)
+            .truncationMode(.head)
+          if !parts.suffix.isEmpty {
+            Text(parts.suffix)
+              .font(Font.theme.browserDialogTitle)
+              .foregroundStyle(Color.theme.textPrimary)
+              .lineLimit(1)
+              .layoutPriority(1)
+          }
         }
-        Text(originHost)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        Text(localization.string(genericTitleKey(for: presentation.kind)))
           .font(Font.theme.browserDialogTitle)
           .foregroundStyle(Color.theme.textPrimary)
           .lineLimit(1)
-          .truncationMode(.head)
-          .environment(\.layoutDirection, .leftToRight)
-        if !parts.suffix.isEmpty {
-          Text(parts.suffix)
-            .font(Font.theme.browserDialogTitle)
-            .foregroundStyle(Color.theme.textPrimary)
-            .lineLimit(1)
-            .layoutPriority(1)
-        }
+          .truncationMode(.tail)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-    } else {
-      Text(localization.string(genericTitleKey(for: presentation.kind)))
-        .font(Font.theme.browserDialogTitle)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 
   private func originTitleKey(for kind: BrowserJSDialogKind) -> L10nKey {

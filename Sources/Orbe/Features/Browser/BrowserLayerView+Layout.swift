@@ -173,6 +173,7 @@ extension BrowserLayerView {
     if mode.isOpen && !lastLayoutWasSidebarOverlay && sidebarLayout.isOverlay {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.isSidebarOverlay else { return }
+        self.session.cancelActiveTabDialogs()
         self.reclaimFocusToSelfIfInside(self.contentStage)
       }
     }
