@@ -54,12 +54,12 @@ extension BrowserLayerView {
   }
   var hasLiveWebView: Bool { !isShowingHandoffCard && webView != nil && hasNavigated }
   /// Apple Handoff の単一出典（確定済みページのみ。未到達 URL や案内カード表示中は `nil`）。
-  var handoffPageContext: BrowserHandoffPageContext? {
+  var appleHandoffPageContext: BrowserAppleHandoffPageContext? {
     guard !isShowingHandoffCard,
       let runtime = mountedRuntime,
       let committed = runtime.committedPage
     else { return nil }
-    return BrowserHandoffPageContext(
+    return BrowserAppleHandoffPageContext(
       url: committed.url, isLocalHTML: committed.isLocalHTML, title: runtime.title)
   }
   var hasActiveJSDialog: Bool { dialogModel.presentation != nil }

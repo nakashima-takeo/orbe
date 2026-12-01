@@ -45,7 +45,7 @@ extension BrowserLayerView {
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
-    onHandoffContextChange?()
+    onAppleHandoffContextChange?()
     if mode.isOpen && wasFocused {
       focusBrowser()
     }
@@ -73,7 +73,7 @@ extension BrowserLayerView {
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
-    onHandoffContextChange?()
+    onAppleHandoffContextChange?()
     if mode.isOpen && focusIsInside && !isEditingURL && !isPopoverOpen && !hasActiveJSDialog
       && !isSidebarOverlay
     {
@@ -89,7 +89,7 @@ extension BrowserLayerView {
     syncContentVisibility(for: runtime)
     syncToolbar(from: runtime)
     syncConsoleState()
-    onHandoffContextChange?()
+    onAppleHandoffContextChange?()
   }
 
   func syncContentVisibility(for runtime: BrowserTabRuntime?) {

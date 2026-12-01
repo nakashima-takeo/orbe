@@ -95,6 +95,21 @@ final class OpenURLResolverTests: OrbeTestCase {
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.command, .option, .shift]))
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.command, .option, .control]))
 
+    XCTAssertTrue(
+      SurfaceView.shouldMarkForceExternalClick(captured: false, flags: [.command, .option]))
+    XCTAssertFalse(
+      SurfaceView.shouldMarkForceExternalClick(captured: true, flags: [.command, .option]))
+    XCTAssertFalse(SurfaceView.shouldMarkForceExternalClick(captured: false, flags: [.command]))
+    XCTAssertFalse(SurfaceView.shouldMarkForceExternalClick(captured: false, flags: [.option]))
+    XCTAssertTrue(
+      SurfaceView.isWithinForceExternalClickJitter(
+        from: NSPoint(x: 10, y: 10), to: NSPoint(x: 13, y: 10)),
+      "3pt 境界の微小移動はクリック手ブレ範囲内")
+    XCTAssertFalse(
+      SurfaceView.isWithinForceExternalClickJitter(
+        from: NSPoint(x: 10, y: 10), to: NSPoint(x: 14, y: 10)),
+      "3pt を超える移動はドラッグ扱い")
+
     let cmdMods = view.ghosttyLinkAwareMods([.command])
     let cmdOptMods = view.ghosttyLinkAwareMods([.command, .option])
     XCTAssertEqual(cmdOptMods, cmdMods, "⌘⌥ は libghostty のリンク判定向けに ⌘ 単体と同一修飾へ写像される")
@@ -152,13 +167,15 @@ final class OpenURLResolverTests: OrbeTestCase {
     XCTAssertEqual(moveCode.suffix, "M")
     XCTAssertNotEqual(moveCode.button & 8, 0, "mouseMoved で .option（Meta ビット）が削られない")
 
-    // 3. mouseDown / mouseUp に ⌘⌥ を渡しても .option がそのまま届き、isHandlingForceExternalClick も立たない。
+    // 3. mouseDown / mouseUp に ⌘⌥ を渡しても .option がそのまま届き、leftMouseDownForceExternal も立たない。
     let downEvent = try XCTUnwrap(
       NSEvent.mouseEvent(
         with: .leftMouseDown, location: winCenter, modifierFlags: [.command, .option],
         timestamp: 0, windowNumber: window.windowNumber, context: nil,
         eventNumber: 2, clickCount: 1, pressure: 1))
     surface.mouseDown(with: downEvent)
+    XCTAssertFalse(
+      surface.leftMouseDownForceExternal, "マウスキャプチャ中の mouseDown では強制外部フラグを立てない")
     let downCode = try parseSGRMouseCode(fromHex: try XCTUnwrap(dump.next()))
     XCTAssertEqual(downCode.suffix, "M")
     XCTAssertEqual(downCode.button & 3, 0, "左ボタン press")
@@ -170,7 +187,6 @@ final class OpenURLResolverTests: OrbeTestCase {
         timestamp: 0, windowNumber: window.windowNumber, context: nil,
         eventNumber: 3, clickCount: 1, pressure: 0))
     surface.mouseUp(with: upEvent)
-    XCTAssertFalse(surface.isHandlingForceExternalClick)
     XCTAssertNil(surface.lastSentMouseMods)
     let upCode = try parseSGRMouseCode(fromHex: try XCTUnwrap(dump.next()))
     XCTAssertEqual(upCode.suffix, "m")

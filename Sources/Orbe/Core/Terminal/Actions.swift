@@ -121,6 +121,8 @@ extension Ghostty {
     }
     guard !raw.isEmpty else { return true }
     let surf = surface(of: target)
+    // `SurfaceView.mouseUp` は同期コールバック完了時の `defer` でフラグを戻すため、
+    // 非同期ディスパッチ前にここで同期キャプチャする。
     let forceExternal: Bool =
       if Thread.isMainThread {
         MainActor.assumeIsolated {
@@ -129,24 +131,17 @@ extension Ghostty {
       } else {
         false
       }
-    guard kind == .osc8 else {
-      DispatchQueue.main.async { [weak self] in
-        let view = surf.flatMap { self?.view(for: $0) }
-        let controller = view?.window?.delegate as? WindowController
-        let openWebURL: ((URL) -> Void)? = controller.map { wc in
-          { url in wc.openTerminalWebURL(url, forceExternal: forceExternal) }
-        }
-        OpenURL.open(kind: kind, url: OpenURL.resolve(raw), openWebURL: openWebURL)
-      }
-      return true
-    }
     DispatchQueue.main.async { [weak self] in
       let view = surf.flatMap { self?.view(for: $0) }
-      let language = view?.localization?.language ?? .systemDefault
       let controller = view?.window?.delegate as? WindowController
       let openWebURL: ((URL) -> Void)? = controller.map { wc in
         { url in wc.openTerminalWebURL(url, forceExternal: forceExternal) }
       }
+      guard kind == .osc8 else {
+        OpenURL.open(kind: kind, url: OpenURL.resolve(raw), openWebURL: openWebURL)
+        return
+      }
+      let language = view?.localization?.language ?? .systemDefault
       let link = UntrustedLink(raw)
       let decision = link.decision
       switch decision {

@@ -9,7 +9,7 @@ extension WindowController {
       if model.overlay != .none {
         browserSession.cancelActiveTabDialogs()
       }
-      syncBrowserHandoffActivity()
+      syncBrowserAppleHandoffActivity()
     }
   }
 

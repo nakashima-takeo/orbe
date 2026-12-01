@@ -95,7 +95,7 @@ final class BrowserLayerView: NSView {
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onRequestModeChange: ((BrowserMode, Bool) -> Void)?
   var onNavigationFinish: (() -> Void)?
-  var onHandoffContextChange: (() -> Void)?
+  var onAppleHandoffContextChange: (() -> Void)?
   /// ウィンドウ前面にパレット等のホストオーバーレイが出ているかを問い合わせる。
   var isHostOverlayPresented: (() -> Bool)?
 

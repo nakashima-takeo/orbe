@@ -8,9 +8,9 @@ extension WindowController {
     }
   }
 
-  static func makeBrowserHandoffPublisher() -> BrowserHandoffPublishing {
+  static func makeBrowserAppleHandoffPublisher() -> BrowserAppleHandoffPublishing {
     MainActor.assumeIsolated {
-      BrowserHandoffPublisher.make()
+      BrowserAppleHandoffPublisher.make()
     }
   }
 
@@ -28,7 +28,7 @@ extension WindowController {
 
   func stopBrowserSession(flushingActiveTab: Bool = false) {
     MainActor.assumeIsolated {
-      browserHandoffPublisher.invalidate()
+      browserAppleHandoffPublisher.invalidate()
       browserSession.stop(flushingActiveTab: flushingActiveTab)
     }
   }
@@ -58,8 +58,8 @@ extension WindowController {
     browserView.onRequestModeChange = { [weak self] mode, animated in
       self?.setBrowserMode(mode, animated: animated)
     }
-    browserView.onHandoffContextChange = { [weak self] in
-      self?.syncBrowserHandoffActivity()
+    browserView.onAppleHandoffContextChange = { [weak self] in
+      self?.syncBrowserAppleHandoffActivity()
     }
   }
 
@@ -136,23 +136,23 @@ extension WindowController {
     browserMode = next
     optionHold.interrupt()
     browserView.setMode(next, animated: animated)
-    syncBrowserHandoffActivity()
+    syncBrowserAppleHandoffActivity()
   }
 
   /// 前面ウィンドウ・オーバーレイ・めくり・ブラウザ開閉・確定済みページ状態から Apple Handoff の公開を同期する。
-  func syncBrowserHandoffActivity() {
+  func syncBrowserAppleHandoffActivity() {
     MainActor.assumeIsolated {
       guard browserSession.isStarted else {
-        browserHandoffPublisher.invalidate()
+        browserAppleHandoffPublisher.invalidate()
         return
       }
-      let payload = BrowserHandoffActivityPolicy.resolve(
+      let payload = BrowserAppleHandoffActivityPolicy.resolve(
         isWindowKey: window.isKeyWindow,
         hasOverlay: model.overlay != .none,
         isBrowserOpen: browserMode.isOpen,
         isBrowserPeeking: browserPeeking,
-        pageContext: browserView.handoffPageContext)
-      browserHandoffPublisher.update(payload)
+        pageContext: browserView.appleHandoffPageContext)
+      browserAppleHandoffPublisher.update(payload)
     }
   }
 
@@ -172,13 +172,13 @@ extension WindowController {
   /// 窓がキーになったときのブラウザ層同期（フォーカス見た目と Apple Handoff）。
   func browserWindowDidBecomeKey() {
     syncBrowserFocusVisual()
-    syncBrowserHandoffActivity()
+    syncBrowserAppleHandoffActivity()
   }
 
-  /// 窓がキーを失ったときのブラウザ層同期（URL 編集終了・ツールバー退避・Apple Handoff 取り下げ）。
+  /// 窓がキーを失ったときのブラウザ層同期（ドラッグ中断・ホバー解除・待機 JS ダイアログ取消・非焦点化・Apple Handoff 取り下げ）。
   func browserWindowDidResignKey() {
     browserView.windowDidResignKey()
-    syncBrowserHandoffActivity()
+    syncBrowserAppleHandoffActivity()
   }
 
   /// 窓の key 状態と実 first responder からブラウザ層の見た目（影・左層ベール・ツールバー減光）を同期する。

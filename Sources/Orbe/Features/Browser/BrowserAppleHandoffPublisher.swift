@@ -2,38 +2,37 @@ import Darwin
 import Foundation
 
 /// Apple Handoff 公開判定への単一入力（確定済みページのみ。未到達 URL は含めない）。
-struct BrowserHandoffPageContext: Equatable, Sendable {
+struct BrowserAppleHandoffPageContext: Equatable, Sendable {
   let url: URL
   let isLocalHTML: Bool
   let title: String
 }
 
 /// Apple Handoff（`NSUserActivityTypeBrowsingWeb`）として OS へ公開する正規化済みペイロード。
-struct BrowserHandoffActivityPayload: Equatable, Sendable {
+struct BrowserAppleHandoffActivityPayload: Equatable, Sendable {
   let url: URL
   let title: String?
 }
 
 /// Apple Handoff 公開可否・ペイロード導出およびローカル専用ホスト判定の純粋関数。
-enum BrowserHandoffActivityPolicy {
+enum BrowserAppleHandoffActivityPolicy {
   static func resolve(
     isWindowKey: Bool,
     hasOverlay: Bool,
     isBrowserOpen: Bool,
     isBrowserPeeking: Bool,
-    pageContext: BrowserHandoffPageContext?
-  ) -> BrowserHandoffActivityPayload? {
+    pageContext: BrowserAppleHandoffPageContext?
+  ) -> BrowserAppleHandoffActivityPayload? {
     guard isWindowKey, !hasOverlay, isBrowserOpen, !isBrowserPeeking,
       let page = pageContext,
       !page.isLocalHTML,
-      BrowserURLInput.isValidHTTPNavigationURL(page.url),
       page.url.user == nil,
       page.url.password == nil,
       let host = BrowserURLInput.normalizedHost(for: page.url),
       !isLocalOnlyHost(host)
     else { return nil }
     let sanitizedTitle = BrowserTabDisplay.sanitizeTitle(page.title)
-    return BrowserHandoffActivityPayload(
+    return BrowserAppleHandoffActivityPayload(
       url: page.url,
       title: sanitizedTitle.isEmpty ? nil : sanitizedTitle)
   }
@@ -77,29 +76,29 @@ enum BrowserHandoffActivityPolicy {
 
 /// ブラウザの現在ページを Apple Handoff へ公開・取り下げする状態管理付き窓口。
 @MainActor
-protocol BrowserHandoffPublishing: AnyObject {
-  func update(_ payload: BrowserHandoffActivityPayload?)
+protocol BrowserAppleHandoffPublishing: AnyObject {
+  func update(_ payload: BrowserAppleHandoffActivityPayload?)
   func invalidate()
 }
 
 /// 本番実装とテスト隔離フェイクを切り替える生成入口。
 @MainActor
-enum BrowserHandoffPublisher {
-  nonisolated(unsafe) static var makeOverride: (@MainActor () -> BrowserHandoffPublishing)?
+enum BrowserAppleHandoffPublisher {
+  nonisolated(unsafe) static var makeOverride: (@MainActor () -> BrowserAppleHandoffPublishing)?
 
-  static func make() -> BrowserHandoffPublishing {
-    makeOverride?() ?? SystemBrowserHandoffPublisher()
+  static func make() -> BrowserAppleHandoffPublishing {
+    makeOverride?() ?? SystemBrowserAppleHandoffPublisher()
   }
 }
 
 /// `NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)` を強参照管理する本番公開窓口。
 /// 隔離起動（`StateDir.isIsolated`）では OS 側への公開を一切行わない。
 @MainActor
-final class SystemBrowserHandoffPublisher: BrowserHandoffPublishing {
+final class SystemBrowserAppleHandoffPublisher: BrowserAppleHandoffPublishing {
   private let isIsolated: () -> Bool
   private let activate: (NSUserActivity) -> Void
   nonisolated(unsafe) private var activity: NSUserActivity?
-  private(set) var currentPayload: BrowserHandoffActivityPayload?
+  private(set) var currentPayload: BrowserAppleHandoffActivityPayload?
 
   var currentActivity: NSUserActivity? { activity }
 
@@ -115,7 +114,7 @@ final class SystemBrowserHandoffPublisher: BrowserHandoffPublishing {
     activity?.invalidate()
   }
 
-  func update(_ payload: BrowserHandoffActivityPayload?) {
+  func update(_ payload: BrowserAppleHandoffActivityPayload?) {
     guard !isIsolated(), let payload else {
       invalidate()
       return

@@ -93,6 +93,12 @@ final class SurfaceView: NSView {
   var isHandlingForceExternalClick = false
   /// 直前に `ghostty_surface_mouse_pos` へ送った修飾値。静止ポインタでの修飾変化再評価に使う。
   var lastSentMouseMods: ghostty_input_mods_e?
+  /// 左ボタン押下中（`mouseDown`〜`mouseUp` / デタッチ）か。押下中の負座標注入を抑止する。
+  var isLeftMouseDown = false
+  /// 左ボタン押下開始点（ビュー座標）。`⌘⌥+クリック` 微小ブレと矩形ドラッグの境界に使う。
+  var leftMouseDownPoint: NSPoint?
+  /// 現在の左ボタン押下が非キャプチャ `⌘⌥` リンククリック候補として継続中か。
+  var leftMouseDownForceExternal = false
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
   func scrollToRow(_ row: Int) {
@@ -124,6 +130,10 @@ final class SurfaceView: NSView {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
     guard let win = window else {
+      isLeftMouseDown = false
+      leftMouseDownPoint = nil
+      leftMouseDownForceExternal = false
+      lastSentMouseMods = nil
       syncOcclusion()  // デタッチ（WS 切替）。不可視を送って描画を止める。
       // 祖先ごと外されると AppKit は resignFirstResponder を呼ばずに first responder を窓へ移すので、ここで導き直す。
       syncFocus()
@@ -285,7 +295,16 @@ final class SurfaceView: NSView {
   // MARK: - フォーカス
 
   private func setSurfaceFocus(_ focused: Bool) {
-    if let surface { ghostty_surface_set_focus(surface, focused) }
+    guard let surface else { return }
+    ghostty_surface_set_focus(surface, focused)
+    if !focused {
+      lastSentMouseMods = nil
+      if !isLeftMouseDown, NSEvent.pressedMouseButtons == 0,
+        !ghostty_surface_mouse_captured(surface)
+      {
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+      }
+    }
   }
 
   /// 端末へ伝えるフォーカス（first responder かつ窓が key）を今の事実から導いて送る。
