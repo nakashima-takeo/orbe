@@ -39,12 +39,12 @@ extension BrowserSession {
 
     autoreleasepool {
       downloadManager.cancelAndPurge(profileId: profileId)
-      withDetachedRuntimes(Array(targetTabIds)) {
+      withDetachedRuntimes(Array(targetTabIds), preservingTransientEmptyTabs: true) {
         syncActiveDisplay()
       }
       dataStores.releaseCache(for: profileId)
     }
-    if case .persisted = result, !dataStores.isIsolated {
+    if result.didPersist, !dataStores.isIsolated {
       scheduleDrainPendingStoreRemovals(delay: 0)
     }
     return true
@@ -73,7 +73,7 @@ extension BrowserSession {
       let updated = store.updateFreeSpace(id, name: name, icon: icon, profileId: profileId).value
     else { return nil }
     if profileChanged {
-      withDetachedRuntimes(tabIds) {
+      withDetachedRuntimes(tabIds, preservingTransientEmptyTabs: true) {
         syncActiveDisplay()
       }
     }
@@ -90,7 +90,7 @@ extension BrowserSession {
     guard store.setSpaceProfile(spaceId, profileId: profileId).didSucceed else {
       return false
     }
-    withDetachedRuntimes(tabIds) {
+    withDetachedRuntimes(tabIds, preservingTransientEmptyTabs: true) {
       syncActiveDisplay()
     }
     return true

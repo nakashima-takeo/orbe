@@ -47,7 +47,7 @@ extension BrowserDownloadTests {
 
     // 9 本目は didBecome 到達後に同時 8 件上限で即却下され一覧へ追加されない。
     let extraTab = try XCTUnwrap(session.openTab(url: nil))
-    let extraRuntime = try XCTUnwrap(session.materializeRuntime(for: extraTab))
+    let extraRuntime = try XCTUnwrap(session.ensureRuntime(for: extraTab))
     let spy = BrowserNavigationPolicySpy(target: extraRuntime)
     extraRuntime.webView.navigationDelegate = spy
     clock += 1

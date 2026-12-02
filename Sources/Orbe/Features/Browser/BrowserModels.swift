@@ -197,8 +197,8 @@ struct BrowserMemory: Equatable {
   var activeSpaceSelection: BrowserActiveSpaceSelection
   var sheetRatioBps: Int
   var pendingStoreRemovals: [BrowserPendingStoreRemoval]
-  var siteZooms: [BrowserSiteZoomKey: Int] = [:]
-  var externalHandoffHosts: Set<String> = []
+  var siteZooms: [BrowserSiteZoomKey: Int]
+  var externalHandoffHosts: Set<String>
 
   private static let defaultFreeSpaceSpecs: [DefaultFreeSpaceSpec] = [
     DefaultFreeSpaceSpec(icon: .person, key: .browserDefaultSpacePersonal, profile: .personal),

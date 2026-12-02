@@ -156,8 +156,7 @@ final class BrowserSession {
       visibleTabId = nil
     }
     isStarted = false
-    cancelScheduledStoreRemoval?()
-    cancelScheduledStoreRemoval = nil
+    cancelStoreRemovalTimer()
     downloadManager.cancelAll()
     cancelAllPendingDialogs()
     cleaner.stop()
@@ -180,6 +179,14 @@ final class BrowserSession {
     if first.didSucceed { return true }
     guard !store.available else { return false }
     return store.setCurrentWorkspace(workspaceId, name: name, now: now()).didSucceed
+  }
+
+  /// 運転中破損で非永続モードへ転落した直後は、メモリ上で 1 回だけ再実行して `lastActiveAt` 更新を守る。
+  private func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
+    let first = store.touchTabActive(tabId, now: currentTime)
+    if first.didSucceed { return }
+    guard !store.available else { return }
+    _ = store.touchTabActive(tabId, now: currentTime)
   }
 
   func removeLocalSpace(for workspaceId: UUID) {
@@ -212,11 +219,11 @@ final class BrowserSession {
     if previous != next {
       detachedRuntime = clearTransientHandoffOnLeave(previous)
       if touchingLeavingTab, let previous {
-        _ = store.touchTabActive(previous, now: current)
+        touchTabActiveIntoStore(previous, now: current)
       }
       visibleTabId = next
       if let next {
-        _ = store.touchTabActive(next, now: current)
+        touchTabActiveIntoStore(next, now: current)
       }
     }
     syncActiveDisplay()
@@ -256,7 +263,7 @@ final class BrowserSession {
     return materializeRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
-  func materializeRuntime(
+  private func materializeRuntime(
     for tab: BrowserTab, startedFromEmptyTab: Bool = false
   ) -> BrowserTabRuntime? {
     guard let profileId = store.profileId(forTab: tab.id) else { return nil }
@@ -270,17 +277,24 @@ final class BrowserSession {
       else { return }
       self.onActiveRuntimeStateChange?(runtime)
     }
-    runtime.onCommittedNavigation = { [weak self] url, title in
-      guard let self, self.handoffStates[tab.id] == nil else { return }
-      _ = self.store.updateTabNavigation(tab.id, url: url, title: title, now: self.now())
+    runtime.onCommittedNavigation = { [weak self, weak runtime] url, title in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil
+      else { return }
+      _ = self.store.updateTabNavigation(runtime.tabId, url: url, title: title, now: self.now())
       self.cleaner.recount()
     }
-    runtime.onTitleChange = { [weak self] title in
-      guard let self, self.handoffStates[tab.id] == nil else { return }
-      _ = self.store.updateTabTitle(tab.id, title: title)
+    runtime.onTitleChange = { [weak self, weak runtime] title in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil
+      else { return }
+      _ = self.store.updateTabTitle(runtime.tabId, title: title)
     }
-    runtime.onNavigationFinish = { [weak self] in
-      guard let self, self.store.activeTab?.id == tab.id else { return }
+    runtime.onNavigationFinish = { [weak self, weak runtime] in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil,
+        self.store.activeTab?.id == runtime.tabId
+      else { return }
       self.onActiveNavigationFinish?()
     }
     wireRuntimeToolHooks(runtime, initialURL: store.tab(id: tab.id)?.url ?? tab.url)
@@ -290,22 +304,33 @@ final class BrowserSession {
 
   /// 指定タブのランタイムを辞書から切り離して `body`（表示同期等）を実行し、
   /// 完了後に必ず `invalidate()` する（2 段階解放の順序と実行を構造上保証する）。
-  func withDetachedRuntimes(_ tabIds: [UUID], _ body: () -> Void) {
+  func withDetachedRuntimes(
+    _ tabIds: [UUID], preservingTransientEmptyTabs: Bool = false, _ body: () -> Void
+  ) {
+    let preserved = preservingTransientEmptyTabs ? tabIds.filter(isPendingEmptyTodayTab) : []
     transientEmptyTabIds.subtract(tabIds)
+    transientEmptyTabIds.formUnion(preserved)
     clearHandoffAndBypass(for: tabIds)
     let detached = tabIds.compactMap { runtimes.removeValue(forKey: $0) }
-    defer {
-      for runtime in detached {
-        runtime.invalidate()
-      }
-    }
+    defer { detached.forEach { $0.invalidate() } }
     body()
+  }
+
+  private func isPendingEmptyTodayTab(_ tabId: UUID) -> Bool {
+    guard store.tab(id: tabId)?.section == .today else { return false }
+    if transientEmptyTabIds.contains(tabId) { return true }
+    return runtimes[tabId].map { $0.startedFromEmptyTab && $0.committedPage == nil } ?? false
   }
 }
 
 // MARK: - 保留データストア削除の排出
 
 extension BrowserSession {
+  func cancelStoreRemovalTimer() {
+    cancelScheduledStoreRemoval?()
+    cancelScheduledStoreRemoval = nil
+  }
+
   func scheduleDrainPendingStoreRemovals(delay: TimeInterval) {
     guard isStarted, !dataStores.isIsolated, !store.pendingStoreRemovals.isEmpty else { return }
     cancelScheduledStoreRemoval?()
@@ -320,8 +345,7 @@ extension BrowserSession {
     guard isStarted, !drainingStoreRemovals, !dataStores.isIsolated else { return }
     let pending = store.pendingStoreRemovals.map(\.storeId)
     guard !pending.isEmpty else { return }
-    cancelScheduledStoreRemoval?()
-    cancelScheduledStoreRemoval = nil
+    cancelStoreRemovalTimer()
     drainingStoreRemovals = true
     drainNextStoreRemoval(pending, index: 0, failedIds: [])
   }
@@ -334,8 +358,7 @@ extension BrowserSession {
     }
     guard isStarted, !dataStores.isIsolated else {
       drainingStoreRemovals = false
-      cancelScheduledStoreRemoval?()
-      cancelScheduledStoreRemoval = nil
+      cancelStoreRemovalTimer()
       return
     }
     let storeId = ids[index]
@@ -354,8 +377,7 @@ extension BrowserSession {
 
   private func finishStoreRemovalPass(attempted: Set<UUID>, failedIds: [UUID]) {
     guard isStarted, !dataStores.isIsolated else {
-      cancelScheduledStoreRemoval?()
-      cancelScheduledStoreRemoval = nil
+      cancelStoreRemovalTimer()
       return
     }
     if store.pendingStoreRemovals.contains(where: { !attempted.contains($0.storeId) }) {

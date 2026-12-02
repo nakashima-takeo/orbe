@@ -280,7 +280,7 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
     assertAllToolsNil("file:// ロード要求後")
 
     // 2. 実 WKWebView が baseURL なし about:blank ローカル HTML を表示している状態。
-    let runtime = try XCTUnwrap(session.materializeRuntime(for: emptyTab))
+    let runtime = try XCTUnwrap(session.ensureRuntime(for: emptyTab))
     var htmlFinished = false
     runtime.onNavigationFinish = { htmlFinished = true }
     runtime.loadHTMLString("<p>local-only</p>", baseURL: nil)
@@ -325,7 +325,7 @@ final class BrowserJSDialogAndSessionToolsTests: OrbeTestCase {
 
   func openAndLoad(_ session: BrowserSession, url: URL) throws -> BrowserTabRuntime {
     let tab = try XCTUnwrap(session.openTab(url: nil))
-    let runtime = try XCTUnwrap(session.materializeRuntime(for: tab))
+    let runtime = try XCTUnwrap(session.ensureRuntime(for: tab))
     loadAndWait(runtime, url: url)
     return runtime
   }
