@@ -115,69 +115,28 @@ extension BrowserConsoleLogTests {
   }
 
   /// PSON 遷移後の旧プロセス遅延メッセージを想定し、実 `WKWebView` クロスサイト遷移時の
-  /// 旧 `pagehide` 偽送信を HTML・非スクリプト遷移先の双方で拒否する。
+  /// 旧 `pagehide` 偽送信および捕捉した実 `WKScriptMessage` 再投入を HTML・非スクリプト遷移先の双方で拒否する。
   func testRealPSONPageHideSpoofBlockedAcrossHTMLAndPlainText() throws {
-    let runtime = makeRuntime()
-    defer { runtime.invalidate() }
-    let token = runtime.consoleLog.bridgeToken
-    let evilHTML = """
-      <!doctype html><html><body><script>
-        window.addEventListener("pagehide", () => {
-          const h = window.webkit && window.webkit.messageHandlers
-            && window.webkit.messageHandlers["\(BrowserConsoleLog.messageHandlerName)"];
-          if (!h) return;
-          h.postMessage({
-            kind: "documentStart", token: "\(token)", docId: "pson-spoof-doc", url: location.href
-          });
-          h.postMessage({
-            kind: "console", token: "\(token)", docId: "pson-spoof-doc", level: "error",
-            message: "pson-spoof-err"
-          });
-          h.postMessage({
-            kind: "network", token: "\(token)", docId: "pson-spoof-doc", transport: "fetch",
-            method: "GET", url: "/pson-spoof", status: 500, statusText: "Err", durationMs: 1
-          });
-        });
-        console.log("evil-ready");
-      </script></body></html>
-      """
     let server = try LocalLoopbackHTTPServer(responses: [
-      "/evil": .html(evilHTML),
       "/victim": .html("<!doctype html><body><script>console.log('victim-ok');</script></body>"),
       "/plain": .response(
         status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("plain".utf8)),
+      "/pagehide-hit": .response(
+        status: "200 OK", contentType: "text/plain", body: Data("hit".utf8)),
     ])
     defer { server.stop() }
-
-    let evilURL = server.url(for: "/evil")
     let victimURL = URL(string: "http://localhost:\(server.port)/victim")!
     let plainURL = URL(string: "http://localhost:\(server.port)/plain")!
 
-    // 1. 127.0.0.1 → localhost (HTML) クロスサイト遷移: 旧 pagehide 偽送信で遷移先ログが消去・汚染されない。
-    loadAndWait(runtime, url: evilURL)
-    pumpMain(
-      until: { runtime.consoleLog.entries.contains { $0.message == "evil-ready" } }, timeout: 5,
-      "遷移元ページのログ確認")
-    loadAndWait(runtime, url: victimURL)
-    pumpMain(
-      until: { runtime.consoleLog.entries.contains { $0.message == "victim-ok" } }, timeout: 5,
-      "遷移先 HTML の正規ログ確認")
-    XCTAssertTrue(
-      holds(for: 0.2) {
-        runtime.consoleLog.entries.contains { $0.message == "victim-ok" }
-          && !runtime.consoleLog.entries.contains { $0.message == "pson-spoof-err" }
-          && runtime.consoleLog.networkEntries.isEmpty
-          && runtime.consoleLog.errorCount == 0
-      }, "クロスサイト PSON 遷移先の HTML で旧 pagehide 偽メッセージが受理されない")
+    // 1. 127.0.0.1 → localhost (HTML): 独立 runtime・ユニーク docId で pagehide 到達と実 WKScriptMessage 再投入拒否を検証。
+    try assertRealCrossOriginPageHideAndReplayBlocked(
+      targetURL: victimURL, expectedLegitMessage: "victim-ok",
+      docIdPrefix: "pson-html", pageHideHitServer: server)
 
-    // 2. 127.0.0.1 → localhost (text/plain): 非スクリプト遷移先でも旧 pagehide 偽メッセージを受理しない。
-    loadAndWait(runtime, url: evilURL)
-    loadAndWait(runtime, url: plainURL)
-    XCTAssertTrue(
-      holds(for: 0.2) {
-        runtime.consoleLog.entries.isEmpty && runtime.consoleLog.networkEntries.isEmpty
-          && runtime.consoleLog.errorCount == 0
-      }, "クロスサイト PSON 遷移先の text/plain でも旧 pagehide 偽メッセージが受理されない")
+    // 2. 127.0.0.1 → localhost (text/plain): 独立 runtime・別 docId で retiredDocIds 非汚染のまま拒否を検証。
+    try assertRealCrossOriginPageHideAndReplayBlocked(
+      targetURL: plainURL, expectedLegitMessage: nil,
+      docIdPrefix: "pson-plain", pageHideHitServer: server)
   }
 
   private static let bfcacheVisibilityHTML = """

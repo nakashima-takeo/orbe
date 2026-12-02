@@ -349,47 +349,8 @@ extension BrowserConsoleLogTests {
   }
 
   /// 実 `WKWebView` で末尾ドット付き FQDN（`localhost.`）から末尾ドット無し（`localhost`）への遷移時に、
-  /// 旧文書の `pagehide` 偽ペイロード送信が `WKSecurityOrigin` の末尾ドット別オリジン隔離で遮断されることを守る。
+  /// 実 `WKSecurityOrigin` の末尾ドット区別・`pagehide` 到達・捕捉済み実 `WKScriptMessage` の遷移後再投入遮断を守る。
   func testRealWebViewIsolatesTrailingDotFQDNOriginOnPagehideSpoof() throws {
-    let runtime = makeRuntime()
-    defer { runtime.invalidate() }
-    let token = runtime.consoleLog.bridgeToken
-    let evilHTML = """
-      <!doctype html><html><body><script>
-        window.addEventListener("pagehide", () => {
-          try {
-            window.webkit.messageHandlers.orbeConsole.postMessage({
-              kind: "documentStart", token: "\(token)", docId: "dot-spoof", url: window.location.href
-            });
-            window.webkit.messageHandlers.orbeConsole.postMessage({
-              kind: "console", token: "\(token)", docId: "dot-spoof", level: "error", message: "trailing-dot-spoof"
-            });
-          } catch (_) {}
-        });
-        console.log("from-dotted-host");
-      </script></body></html>
-      """
-    let server = try LocalLoopbackHTTPServer(responses: [
-      "/evil": .html(evilHTML),
-      "/plain.txt": .response(
-        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("victim".utf8)),
-    ])
-    defer { server.stop() }
-
-    let dottedURL = URL(string: "http://localhost.:\(server.port)/evil")!
-    let plainURL = URL(string: "http://localhost:\(server.port)/plain.txt")!
-    loadAndWait(runtime, url: dottedURL)
-    pumpMain(
-      until: { runtime.consoleLog.entries.contains { $0.message == "from-dotted-host" } },
-      timeout: 5, "末尾ドット付きホストの初期ログ収集")
-    XCTAssertTrue(
-      evalBool(runtime.webView, "window.origin === 'http://localhost.:\(server.port)'"),
-      "前提: WKWebView のオリジンに末尾ドットが保持されている")
-
-    loadAndWait(runtime, url: plainURL)
-    XCTAssertTrue(
-      holds(for: 0.15) {
-        runtime.consoleLog.entries.isEmpty && runtime.consoleLog.errorCount == 0
-      }, "末尾ドット付き FQDN の pagehide 偽送信が末尾ドット無しホストへ越境汚染しない")
+    try assertRealTrailingDotFQDNOriginAndReplayIsolation()
   }
 }

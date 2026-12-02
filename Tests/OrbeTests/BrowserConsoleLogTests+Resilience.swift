@@ -25,8 +25,9 @@ extension BrowserConsoleLogTests {
       handler = WeakScriptMessageHandler(target: target) { _, _ in }
       XCTAssertNotNil(weakTarget)
     }
-    XCTAssertNil(weakTarget, "WeakScriptMessageHandler は target を弱参照のみで保持する")
-    _ = handler
+    withExtendedLifetime(handler) {
+      XCTAssertNil(weakTarget, "WeakScriptMessageHandler は target を弱参照のみで保持する")
+    }
 
     let huge = String(repeating: "a", count: 100_000)
     XCTAssertFalse(BrowserConsoleLog.fitsWithinUTF8Bytes(huge, limit: 128))
