@@ -1,9 +1,10 @@
 import Foundation
 
 /// worktree パレットのデータ供給。リポジトリの事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——タブの
-/// 占有・前回のベース・clean の判定材料（ブランチの PR・分類の実測）・打った名前の確認・欄の組み立て・モデルの書き込み
-/// ——を重ねる。事実の層が知らせるたびに、欄を組み直し（`rebuild`）、clean の判定材料を追従させる。Enter 実行の
-/// 対象ディレクトリの解決（既存 worktree 再利用／新規作成）は事実の層が持つ。
+/// 占有・前回のベース・作業ツリーの汚れ・clean の判定材料（ブランチの PR・分類の実測）・打った名前の確認・欄の
+/// 組み立て・モデルの書き込み——を重ねる。事実の層が知らせるたびに、欄を組み直し（`rebuild`）、
+/// clean の判定材料を追従させる。Enter 実行の対象ディレクトリの解決（既存 worktree 再利用／新規作成）は事実の層が
+/// 持つ。
 /// section 組み立ては純粋な `WorktreePaletteSectionBuilder` に委ねる。
 /// 全メソッドはメインスレッドで呼ばれる（`GitRunner` 契約）。
 final class WorktreePaletteDataProvider {
@@ -24,12 +25,17 @@ final class WorktreePaletteDataProvider {
   /// 同じブランチを二重に引く。台帳と in-flight を 1 つの値で持つので、二重管理が生まれない。
   /// 書き手は分冊（`WorktreePaletteDataProvider+GitHub.swift`）。
   var branchPRFetches: [String: BranchPRState] = [:]
-  /// 分類レーンの実測結果（path → 実測）。nil の間は分類そのものが未着地。
+  /// 作業ツリーの汚れの台帳（path → 取得の状態）。**記録は発行の時点で置く**。台帳に無い path は未発行で、
+  /// 掃除はそれも取得中と読む。書き手は分冊（`WorktreePaletteDataProvider+Status.swift`）。
+  var worktreeStatuses: [String: WorktreeStatusState] = [:]
+  /// 汚れの台帳の世代。削除の完了で台帳を捨てるときに進め、捨てる前に発行した取得の遅着を弾く。
+  var statusGeneration = 0
+  /// 分類レーンのうち `fetch --prune` の後の実測（path → 実測）。nil の間は分類そのものが未着地。
   ///
   /// 非 nil でも**全 path が揃っているとは限らない**——prober は main worktree と占有行を省くので
   /// それらは恒常的に不在で、差分発行が全量発行より先に着地した回は一時的に部分辞書になる。
   /// 書き手は分冊（`WorktreePaletteDataProvider+CleanProbe.swift`）。
-  var cleanProbes: [String: WorktreeCleanProbe]?
+  var cleanProbes: [String: WorktreeCleanPostPruneProbe]?
   /// path → **発行時点**の取り込み判定の比較先リスト。「発行時点で記録する顔ぶれ dedup」——
   /// 比較先が同じ行を引き直さず、gh 着地で base が判明した行だけを引き直すための台帳。
   /// 台帳に無い path のエントリは着地時に落とす（削除済み worktree の残骸を持たない）。
@@ -43,7 +49,7 @@ final class WorktreePaletteDataProvider {
   /// prune 前の結果が prune 後の結果を上書きすると「マージ直後の行が未取り込みのまま」という
   /// この機能の主用途そのものの失敗になるので、世代で切る。
   var probeGeneration = 0
-  /// path → 発行済みで未着地のプローブの本数。**行ごとの準備完了の入力**。
+  /// path → 発行済みで未着地のプローブの本数。**行ごとの準備完了の入力**（汚れの取得中と合わせて読む）。
   /// 集合ではなく多重集合で持つ——全量発行と差分発行が同じ path に重なったとき、先に着地した
   /// ほうで「揃った」と読むと、後から来る本命の結果より先に行が選べてしまう。
   /// 書き手は分冊（`WorktreePaletteDataProvider+CleanProbe.swift`）。
@@ -58,7 +64,8 @@ final class WorktreePaletteDataProvider {
   /// 別々に組むと、同じ 1 フレームが 2 つの時点を混ぜて語りうる。
   func classificationPending(_ states: [String: BranchPRState]) -> Bool {
     guard facts.repo != nil else { return false }
-    return cleanProbes == nil || !probingPaths.isEmpty || states.values.contains(.fetching)
+    return cleanProbes == nil || !probingPaths.isEmpty || !cleanStatusPendingPaths.isEmpty
+      || states.values.contains(.fetching)
   }
 
   init(
@@ -81,10 +88,12 @@ final class WorktreePaletteDataProvider {
 
   func load() { facts.load() }
 
-  /// 事実の層の知らせ。git の着地は ref の中身が動いた着地（`classifying`）でだけ分類を全行撃つ——分類の到達性
-  /// 判定は prune 済みの `refs/remotes/origin/*` を前提にする（prune 前の origin には remote で消えた ref が残って
-  /// おり、そこからの到達性を根拠にすると「消してもコミットは origin に残る」が偽になる）。ブランチの PR は
-  /// worktree 一覧・gh の確認・remote の台帳の各着地点から同じ入口を叩く（顔ぶれが同じ回は入口が畳む）。
+  /// 事実の層の知らせ。作業ツリーの汚れは、git の着地のたびに、まだ測っていない worktree だけを測る（fetch に
+  /// 依存しない事実なので、prune を待たない）。git の着地は ref の中身が動いた着地（`classifying`）でだけ分類を全行
+  /// 撃つ——分類の到達性判定は prune 済みの `refs/remotes/origin/*` を前提にする（prune 前の origin には remote で
+  /// 消えた ref が残っており、そこからの到達性を根拠にすると「消してもコミットは origin に残る」が偽になる）。
+  /// ブランチの PR は worktree 一覧・gh の確認・remote の台帳の各着地点から同じ入口を叩く（顔ぶれが同じ回は
+  /// 入口が畳む）。
   private func factsChanged(_ change: WorktreeRepoFacts.Change) {
     switch change {
     case .outsideRepository:
@@ -92,6 +101,7 @@ final class WorktreePaletteDataProvider {
     case .git(let classifying):
       rebuild()
       guard let repo = facts.repo else { return }
+      loadWorktreeStatuses(repo)
       if classifying { startCleanProbe(repo, .all) }
       loadBranchPullRequests(repo)
     case .gitHubProbed:
@@ -126,11 +136,12 @@ final class WorktreePaletteDataProvider {
       return
     }
     let prStates = branchPRStates
-    let rows = cleanProbes.map {
+    let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(
         WorktreeCleanClassifier.Input(
           worktrees: facts.worktrees, localBranches: facts.localBranches,
-          branchPRStates: prStates, probes: $0, probingPaths: Set(probingPaths.keys),
+          branchPRStates: prStates, probes: cleanProbeInputs(postPrune),
+          probingPaths: Set(probingPaths.keys).union(cleanStatusPendingPaths),
           tabs: tabOccupancies))
     }
     // 待機表示は行より先に据える（0 行の瞬間にスケルトンを描くかがここで決まる）。
@@ -154,6 +165,17 @@ final class WorktreePaletteDataProvider {
         remoteFetchLanded: facts.remoteFetchLanded, taskTarget: taskTarget,
         taskNumber: taskInputs.primary?.item.number, newBranchRules: newBranchRules))
     model.restoreSelection(matching: selectedAction)
+  }
+
+  /// 分類器へ渡す実測。`fetch --prune` の後の実測がある path ごとに、汚れの台帳の件数を合わせる。
+  private func cleanProbeInputs(_ postPrune: [String: WorktreeCleanPostPruneProbe])
+    -> [String: WorktreeCleanProbe]
+  {
+    let statuses = landedWorktreeStatuses
+    return Dictionary(
+      uniqueKeysWithValues: postPrune.map { path, probe in
+        (path, WorktreeCleanProbe(status: statuses[path], probe))
+      })
   }
 
   /// ベースの選択肢の事実。前回は今の列挙にあるときだけ（消えたブランチを前回として出さない）。

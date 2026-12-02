@@ -280,11 +280,29 @@ struct WorktreeCleanFacts: Equatable {
   var isGone: Bool { track == .gone }
 }
 
-/// 分類レーンが 1 worktree について実測した事実。
+/// 分類器へ渡す 1 worktree ぶんの実測。作業ツリーの汚れのレーンと、`fetch --prune` の後の実測
+/// （`WorktreeCleanPostPruneProbe`）を合わせた値。
 struct WorktreeCleanProbe: Equatable {
   /// `status --porcelain` の件数。nil で判定できなかった（clean を名乗らせない）。
   var status: GitWorktreeStatusCounts?
   /// 消してコミットが世界に残るかの判定結果。判定できなければ nil（safe を名乗らせない）。
+  var containment: GitBranchContainment?
+  /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
+  var operation: GitWorktreeOperationState = .unknown
+}
+
+extension WorktreeCleanProbe {
+  /// 2 つのレーンの実測を合わせる。
+  init(status: GitWorktreeStatusCounts?, _ postPrune: WorktreeCleanPostPruneProbe) {
+    self.init(
+      status: status, containment: postPrune.containment, operation: postPrune.operation)
+  }
+}
+
+/// `fetch --prune` の後に 1 worktree について実測する事実（到達性と停止中の git 操作）。作業ツリーの汚れは
+/// fetch に依存しないので、ここに含めず別のレーンで測る。
+struct WorktreeCleanPostPruneProbe: Equatable {
+  /// 消してコミットが世界に残るかの判定結果。判定できなければ nil。
   var containment: GitBranchContainment?
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown
