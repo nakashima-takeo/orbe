@@ -23,6 +23,21 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     items.contains { !$0.state.isInProgress }
   }
 
+  func items(for profileId: UUID?) -> [BrowserDownloadItem] {
+    guard let profileId else { return [] }
+    return items.filter { $0.profileId == profileId }
+  }
+
+  func activeDownloads(for profileId: UUID?) -> [BrowserDownloadItem] {
+    guard let profileId else { return [] }
+    return items.filter { $0.profileId == profileId && $0.state.isInProgress }
+  }
+
+  func hasFinishedItems(for profileId: UUID?) -> Bool {
+    guard let profileId else { return false }
+    return items.contains { $0.profileId == profileId && !$0.state.isInProgress }
+  }
+
   @ObservationIgnored var onDownloadStarted: ((BrowserDownloadItem) -> Void)?
   @ObservationIgnored var onDownloadCompleted: ((BrowserDownloadItem) -> Void)?
   @ObservationIgnored var onDownloadFailed: ((BrowserDownloadItem) -> Void)?
@@ -172,6 +187,10 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
 
   func clearCompleted() {
     items.removeAll { !$0.state.isInProgress }
+  }
+
+  func clearCompleted(for profileId: UUID) {
+    items.removeAll { $0.profileId == profileId && !$0.state.isInProgress }
   }
 
   /// 視覚確認・単体検証用に観測項目を直接投入する。

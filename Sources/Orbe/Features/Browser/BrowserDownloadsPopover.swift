@@ -11,10 +11,12 @@ final class BrowserDownloadsActions {
 /// ダウンロード一覧ポップオーバー（`⌘J` / `⋯` → ダウンロード）。
 struct BrowserDownloadsPopover: View {
   let manager: BrowserDownloadManager
+  let profileId: UUID?
   let localization: LocalizationStore
   let actions: BrowserDownloadsActions
 
   var body: some View {
+    let scopedItems = manager.items(for: profileId)
     VStack(alignment: .leading, spacing: 0) {
       header
       Rectangle()
@@ -23,7 +25,7 @@ struct BrowserDownloadsPopover: View {
         .padding(.horizontal, Theme.Space.note)
         .padding(.vertical, Theme.Space.tick)
 
-      if manager.items.isEmpty {
+      if scopedItems.isEmpty {
         Text(localization.string(.browserDownloadsEmpty))
           .font(Font.theme.browserSidebarAction)
           .foregroundStyle(Color.theme.textMuted)
@@ -32,7 +34,7 @@ struct BrowserDownloadsPopover: View {
           .padding(.horizontal, Theme.Space.beat)
       } else {
         VStack(spacing: 3) {
-          ForEach(manager.items) { item in
+          ForEach(scopedItems) { item in
             BrowserDownloadItemRow(
               item: item,
               localization: localization,
@@ -51,7 +53,7 @@ struct BrowserDownloadsPopover: View {
         .font(Font.theme.browserPopoverTitle)
         .foregroundStyle(Color.theme.textPrimary)
       Spacer(minLength: 0)
-      if manager.hasFinishedItems {
+      if manager.hasFinishedItems(for: profileId) {
         BrowserDownloadsHeaderButton(
           title: localization.string(.browserDownloadsClearCompleted),
           action: actions.onClearCompleted)

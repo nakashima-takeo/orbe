@@ -137,7 +137,9 @@ struct BrowserPopoverOverlayRoot: View {
     case .downloads:
       cardPanel(placement: placement) {
         BrowserDownloadsPopover(
-          manager: session.downloadManager, localization: localization,
+          manager: session.downloadManager,
+          profileId: session.activeProfileId,
+          localization: localization,
           actions: model.downloadsActions)
       }
     }

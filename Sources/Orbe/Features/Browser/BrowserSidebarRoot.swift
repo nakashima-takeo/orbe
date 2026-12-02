@@ -27,7 +27,7 @@ struct BrowserSidebarRoot: View {
   var body: some View {
     let activeSpace = store.activeSpace
     let activeTabId = activeSpace.flatMap { store.activeTabId(in: $0.id) }
-    let activeDownloads = downloadManager.activeDownloads
+    let activeDownloads = downloadManager.activeDownloads(for: activeSpace?.profileId)
 
     VStack(spacing: 0) {
       if let activeSpace {
