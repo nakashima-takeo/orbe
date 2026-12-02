@@ -4,11 +4,11 @@ import WebKit
 
 /// セッション単位の `WKDownload` 管理とプロファイル削除連動の解放窓口。
 @Observable @MainActor
-final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
-  static let maxConcurrentDownloads = 8
-  static let burstWindowSeconds: TimeInterval = 5
-  static let maxDownloadsPerBurstWindow = 10
-  static let maxHistoryItems = 100
+final class BrowserDownloadManager: NSObject {
+  nonisolated static let maxConcurrentDownloads = 8
+  nonisolated static let burstWindowSeconds: TimeInterval = 5
+  nonisolated static let maxDownloadsPerBurstWindow = 10
+  nonisolated static let maxHistoryItems = 100
 
   /// テスト隔離用の保存先上書き。`TestIsolation.beginCase()` が毎テスト `caseDir/downloads` へ張り直す。
   nonisolated(unsafe) static var directoryOverride: URL?
@@ -23,6 +23,21 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     items.contains { !$0.state.isInProgress }
   }
 
+  func items(for profileId: UUID?) -> [BrowserDownloadItem] {
+    guard let profileId else { return [] }
+    return items.filter { $0.profileId == profileId }
+  }
+
+  func activeDownloads(for profileId: UUID?) -> [BrowserDownloadItem] {
+    guard let profileId else { return [] }
+    return items.filter { $0.profileId == profileId && $0.state.isInProgress }
+  }
+
+  func hasFinishedItems(for profileId: UUID?) -> Bool {
+    guard let profileId else { return false }
+    return items.contains { $0.profileId == profileId && !$0.state.isInProgress }
+  }
+
   @ObservationIgnored var onDownloadStarted: ((BrowserDownloadItem) -> Void)?
   @ObservationIgnored var onDownloadCompleted: ((BrowserDownloadItem) -> Void)?
   @ObservationIgnored var onDownloadFailed: ((BrowserDownloadItem) -> Void)?
@@ -30,16 +45,19 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   @ObservationIgnored private var recordsByDownload: [ObjectIdentifier: ActiveRecord] = [:]
   @ObservationIgnored private var downloadsByItemId: [UUID: WKDownload] = [:]
   @ObservationIgnored private var recentStartTimestamps: [Date] = []
+  @ObservationIgnored private let maxHistoryItems: Int
   @ObservationIgnored private let now: () -> Date
 
   private final class ActiveRecord {
     let itemId: UUID
     let profileId: UUID
+    let shouldAllowRedirect: ((URL) -> Bool)?
     var observations: [NSKeyValueObservation] = []
 
-    init(itemId: UUID, profileId: UUID) {
+    init(itemId: UUID, profileId: UUID, shouldAllowRedirect: ((URL) -> Bool)? = nil) {
       self.itemId = itemId
       self.profileId = profileId
+      self.shouldAllowRedirect = shouldAllowRedirect
     }
 
     func invalidateObservations() {
@@ -48,9 +66,33 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     }
   }
 
-  init(now: @escaping () -> Date = Date.init) {
+  init(
+    maxHistoryItems: Int = BrowserDownloadManager.maxHistoryItems,
+    now: @escaping () -> Date = Date.init
+  ) {
+    self.maxHistoryItems = max(1, maxHistoryItems)
     self.now = now
     super.init()
+  }
+
+  /// 進行中項目の予約済み保存先集合を返す（完了・失敗・キャンセル済みおよび自項目は含めない）。
+  static func reservedDestinationURLs(
+    in items: [BrowserDownloadItem], excludingItemId: UUID? = nil
+  ) -> Set<URL> {
+    Set(
+      items.compactMap { item -> URL? in
+        guard item.state.isInProgress, item.id != excludingItemId else { return nil }
+        return item.destinationURL
+      })
+  }
+
+  /// 履歴件数が上限を超える間、進行中項目を保護しつつ最古の完了系項目から順に破棄する。
+  static func trimHistory(_ items: inout [BrowserDownloadItem], maxItems: Int) {
+    while items.count > maxItems,
+      let oldestFinished = items.lastIndex(where: { !$0.state.isInProgress })
+    {
+      items.remove(at: oldestFinished)
+    }
   }
 
   static func resolvedDirectory() -> URL {
@@ -65,7 +107,12 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
         "Downloads", isDirectory: true)
   }
 
-  func attach(_ download: WKDownload, profileId: UUID, suggestedName: String? = nil) {
+  func attach(
+    _ download: WKDownload,
+    profileId: UUID,
+    suggestedName: String? = nil,
+    shouldAllowRedirect: ((URL) -> Bool)? = nil
+  ) {
     let timestamp = now()
     recentStartTimestamps.removeAll { prior in
       let elapsed = timestamp.timeIntervalSince(prior)
@@ -85,8 +132,9 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
       suggestedName ?? BrowserDownloadPath.fallbackFilename(for: download.originalRequest?.url))
     let item = BrowserDownloadItem(
       id: itemId, profileId: profileId, filename: initialName, destinationURL: nil,
-      receivedBytes: 0, expectedBytes: -1, state: .inProgress, startedAt: timestamp)
-    let record = ActiveRecord(itemId: itemId, profileId: profileId)
+      receivedBytes: 0, expectedBytes: -1, state: .inProgress)
+    let record = ActiveRecord(
+      itemId: itemId, profileId: profileId, shouldAllowRedirect: shouldAllowRedirect)
     let progress = download.progress
     record.observations = [
       progress.observe(\.completedUnitCount, options: [.new]) { [weak self] prog, _ in
@@ -166,13 +214,89 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     items.removeAll { !$0.state.isInProgress }
   }
 
-  /// 視覚確認・単体検証用に観測項目を直接投入する。
-  func appendItemForTesting(_ item: BrowserDownloadItem) {
-    items.insert(item, at: 0)
-    trimHistoryIfNeeded()
+  func clearCompleted(for profileId: UUID) {
+    items.removeAll { $0.profileId == profileId && !$0.state.isInProgress }
   }
 
-  // MARK: - WKDownloadDelegate
+  // MARK: - 内部補助
+
+  private func cancelByPolicy(_ download: WKDownload) {
+    guard let record = detach(download) else { return }
+    updateItem(record.itemId) { item in
+      guard item.state.isInProgress else { return }
+      item.state = .cancelled
+    }
+  }
+
+  private func fail(_ download: WKDownload, error: Error) {
+    guard let record = detach(download) else { return }
+    var failedItem: BrowserDownloadItem?
+    updateItem(record.itemId) { item in
+      item.state = .failed(error.localizedDescription)
+      failedItem = item
+    }
+    if let failedItem {
+      onDownloadFailed?(failedItem)
+    }
+  }
+
+  private func detach(_ download: WKDownload) -> ActiveRecord? {
+    download.delegate = nil
+    guard let record = recordsByDownload.removeValue(forKey: ObjectIdentifier(download)) else {
+      return nil
+    }
+    record.invalidateObservations()
+    downloadsByItemId.removeValue(forKey: record.itemId)
+    return record
+  }
+
+  private func trimHistoryIfNeeded() {
+    Self.trimHistory(&items, maxItems: maxHistoryItems)
+  }
+
+  private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {
+    guard downloadsByItemId[itemId] != nil else { return }
+    updateItem(itemId) { item in
+      guard item.state.isInProgress else { return }
+      item.receivedBytes = max(item.receivedBytes, received)
+      if expected > 0 {
+        item.expectedBytes = expected
+      }
+    }
+  }
+
+  private func updateItem(_ id: UUID, _ mutate: (inout BrowserDownloadItem) -> Void) {
+    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+    var copy = items[index]
+    mutate(&copy)
+    items[index] = copy
+  }
+}
+
+// MARK: - WKDownloadDelegate
+
+extension BrowserDownloadManager: WKDownloadDelegate {
+  func download(
+    _ download: WKDownload,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    decisionHandler: @escaping @MainActor (WKDownload.RedirectPolicy) -> Void
+  ) {
+    guard let record = recordsByDownload[ObjectIdentifier(download)] else {
+      decisionHandler(.cancel)
+      return
+    }
+    guard let url = request.url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
+      record.shouldAllowRedirect?(url) ?? true
+    else {
+      cancelByPolicy(download)
+      decisionHandler(.cancel)
+      download.cancel(nil)
+      return
+    }
+    decisionHandler(.allow)
+  }
 
   func download(
     _ download: WKDownload,
@@ -184,6 +308,22 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
       completionHandler(nil)
       return
     }
+    let responseScheme = response.url?.scheme?.lowercased()
+    guard let responseScheme, BrowserTabRuntime.allowedDownloadSchemes.contains(responseScheme)
+    else {
+      cancelByPolicy(download)
+      completionHandler(nil)
+      download.cancel(nil)
+      return
+    }
+    if responseScheme == "http" || responseScheme == "https" {
+      guard let url = response.url, BrowserURLInput.isValidHTTPNavigationURL(url) else {
+        cancelByPolicy(download)
+        completionHandler(nil)
+        download.cancel(nil)
+        return
+      }
+    }
     let directory = Self.resolvedDirectory()
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -192,11 +332,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
       completionHandler(nil)
       return
     }
-    let reservedURLs = Set(
-      items.compactMap { item -> URL? in
-        guard item.state.isInProgress, item.id != record.itemId else { return nil }
-        return item.destinationURL
-      })
+    let reservedURLs = Self.reservedDestinationURLs(in: items, excludingItemId: record.itemId)
     let destination = BrowserDownloadPath.uniqueDestinationURL(
       in: directory, filename: suggestedFilename, excluding: reservedURLs)
     let expected = response.expectedContentLength
@@ -242,55 +378,5 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     _ download: WKDownload, didFailWithError error: Error, resumeData: Data?
   ) {
     fail(download, error: error)
-  }
-
-  // MARK: - 内部補助
-
-  private func fail(_ download: WKDownload, error: Error) {
-    guard let record = detach(download) else { return }
-    var failedItem: BrowserDownloadItem?
-    updateItem(record.itemId) { item in
-      item.state = .failed(error.localizedDescription)
-      failedItem = item
-    }
-    if let failedItem {
-      onDownloadFailed?(failedItem)
-    }
-  }
-
-  private func detach(_ download: WKDownload) -> ActiveRecord? {
-    download.delegate = nil
-    guard let record = recordsByDownload.removeValue(forKey: ObjectIdentifier(download)) else {
-      return nil
-    }
-    record.invalidateObservations()
-    downloadsByItemId.removeValue(forKey: record.itemId)
-    return record
-  }
-
-  private func trimHistoryIfNeeded() {
-    while items.count > Self.maxHistoryItems,
-      let oldestFinished = items.lastIndex(where: { !$0.state.isInProgress })
-    {
-      items.remove(at: oldestFinished)
-    }
-  }
-
-  private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {
-    guard downloadsByItemId[itemId] != nil else { return }
-    updateItem(itemId) { item in
-      guard item.state.isInProgress else { return }
-      item.receivedBytes = max(item.receivedBytes, received)
-      if expected > 0 {
-        item.expectedBytes = expected
-      }
-    }
-  }
-
-  private func updateItem(_ id: UUID, _ mutate: (inout BrowserDownloadItem) -> Void) {
-    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-    var copy = items[index]
-    mutate(&copy)
-    items[index] = copy
   }
 }

@@ -310,7 +310,9 @@ final class SurfaceView: NSView {
     let wasFocused = isSurfaceFocused
     isSurfaceFocused = focused
     ghostty_surface_set_focus(surface, focused)
-    if wasFocused && !focused {
+    if !wasFocused && focused {
+      releaseDeferredGhosttyLeftPressIfButtonReleased()
+    } else if wasFocused && !focused {
       leavePointerInteraction(forceReleaseLeftPress: false)
     }
   }

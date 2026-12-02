@@ -10,6 +10,7 @@ struct BrowserSpacePopover: View {
   let mode: Mode
   let session: BrowserSession
   let localization: LocalizationStore
+  let canFocusFormInput: () -> Bool
   var onRequestDeleteConfirm: ((UUID) -> Void)?
   let onDismiss: () -> Void
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -28,6 +29,12 @@ struct BrowserSpacePopover: View {
           } else {
             formView(editingSpace: space)
           }
+        } else {
+          Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+              DispatchQueue.main.async { onDismiss() }
+            }
         }
       }
     }
@@ -39,6 +46,7 @@ struct BrowserSpacePopover: View {
       editingSpace: editingSpace,
       session: session,
       localization: localization,
+      canFocusInput: canFocusFormInput,
       onRequestDeleteConfirm: editingSpace == nil ? nil : onRequestDeleteConfirm,
       onDismiss: onDismiss
     )
@@ -87,6 +95,7 @@ private struct BrowserSpaceFormBody: View {
   let editingSpace: BrowserSpace?
   let session: BrowserSession
   let localization: LocalizationStore
+  let canFocusInput: () -> Bool
   let onRequestDeleteConfirm: ((UUID) -> Void)?
   let onDismiss: () -> Void
 
@@ -101,12 +110,14 @@ private struct BrowserSpaceFormBody: View {
     editingSpace: BrowserSpace?,
     session: BrowserSession,
     localization: LocalizationStore,
+    canFocusInput: @escaping () -> Bool,
     onRequestDeleteConfirm: ((UUID) -> Void)?,
     onDismiss: @escaping () -> Void
   ) {
     self.editingSpace = editingSpace
     self.session = session
     self.localization = localization
+    self.canFocusInput = canFocusInput
     self.onRequestDeleteConfirm = onRequestDeleteConfirm
     self.onDismiss = onDismiss
     if let editingSpace {
@@ -122,7 +133,8 @@ private struct BrowserSpaceFormBody: View {
   }
 
   var body: some View {
-    let resolvedProfileId = draftProfileId ?? defaultProfileId
+    let resolvedProfileId =
+      draftProfileId.flatMap { store.profile(id: $0)?.id } ?? defaultProfileId
     let canSave =
       !draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && resolvedProfileId != nil
@@ -140,6 +152,7 @@ private struct BrowserSpaceFormBody: View {
         text: $draftName,
         placeholder: localization.string(.browserSpaceNamePlaceholder),
         focusToken: 1,
+        canFocus: canFocusInput,
         onCommit: { _ in save(profileId: resolvedProfileId) },
         onCancel: onDismiss)
 
@@ -233,19 +246,19 @@ private struct BrowserSpaceFormBody: View {
   }
 
   private var defaultProfileId: UUID? {
-    editingSpace?.profileId ?? store.activeSpace?.profileId ?? store.profiles.first?.id
+    if let id = editingSpace?.profileId, store.profile(id: id) != nil { return id }
+    if let id = store.activeSpace?.profileId, store.profile(id: id) != nil { return id }
+    return store.profiles.first?.id
   }
 
   private func save(profileId: UUID?) -> Bool {
     let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let profileId else { return false }
+    guard !trimmed.isEmpty, let profileId, store.profile(id: profileId) != nil else { return false }
     if let editingSpace {
-      guard session.updateFreeSpace(editingSpace.id, name: trimmed, icon: draftIcon) != nil else {
-        return false
-      }
-      if editingSpace.profileId != profileId {
-        _ = session.setSpaceProfile(editingSpace.id, profileId: profileId)
-      }
+      guard
+        session.updateFreeSpace(
+          editingSpace.id, name: trimmed, icon: draftIcon, profileId: profileId) != nil
+      else { return false }
     } else {
       guard
         let created = session.createFreeSpace(

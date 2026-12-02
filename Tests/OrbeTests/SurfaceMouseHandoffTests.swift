@@ -79,10 +79,12 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     XCTAssertTrue(surface.leftMouseDownForceExternal)
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
 
-    // 押下中の flagsChanged は無視され lastSentMouseMods を変えない。
+    // 押下中の flagsChanged は無視され lastSentMouseMods を変えず左押下も誤解放しない。
     window.pointer = startWinPoint
     surface.flagsChanged(with: try makeFlagsEvent([], in: window))
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "左押下中の flagsChanged は無視する")
+    XCTAssertTrue(
+      surface.hasUnreleasedGhosttyLeftPress, "アクティブ左押下中の flagsChanged で libghostty 左押下を誤解放しない")
 
     // 2pt の微小手ブレでは leftMouseDownForceExternal を維持しつつ、押下中移動はキャッシュをクリアする。
     let jitterPoint = NSPoint(x: startWinPoint.x + 2, y: startWinPoint.y)
@@ -189,6 +191,9 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     let window = OrbeWindowFake()
     let wc = WindowController(window: window)
     wc.browserView.reduceMotion = true
+    for tab in wc.current.tabs {
+      tab.surface.pressedMouseButtons = { 0 }
+    }
     addTeardownBlock { MainActor.assumeIsolated { wc.stopBrowserSession() } }
     return (window, wc)
   }
@@ -211,5 +216,58 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
         with: type, location: point, modifierFlags: flags,
         timestamp: 0, windowNumber: window.windowNumber, context: nil,
         eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+  }
+
+  @MainActor
+  func assertDeferredLeftPressRecoveryPaths(
+    surface: SurfaceView, ptr: ghostty_surface_t, at point: NSPoint, otherCell: NSPoint,
+    in window: OrbeWindowFake
+  ) throws {
+    // 1-b. 他アプリ上で物理解放した後にキーボードで窓復帰（setSurfaceFocus(true)）すると即解放され、静止 flagsChanged が効く。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress)
+    XCTAssertFalse(surface.isLeftMouseDown)
+    surface.pressedMouseButtons = { 0 }
+    window.isKey = true
+    XCTAssertFalse(
+      surface.hasUnreleasedGhosttyLeftPress, "物理解放後のキーボード復帰（setSurfaceFocus(true)）で左押下を解放")
+    window.pointer = otherCell
+    surface.flagsChanged(with: try makeFlagsEvent([.command, .option], in: window))
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+
+    // 1-c. 窓復帰後に物理押下継続中の flagsChanged / mouseExited では留保を維持し、物理解放後に解放する。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    window.isKey = true
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "復帰時に物理押下中ならまだ留保する")
+    window.pointer = otherCell
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "物理押下中の flagsChanged では留保を解放しない")
+    surface.mouseExited(
+      with: try makeEnterExitEvent(.mouseExited, at: point, flags: [], in: window))
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "物理押下中の mouseExited では留保を解放しない")
+    surface.pressedMouseButtons = { 0 }
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の flagsChanged で左押下を解放")
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+
+    // 1-d. 物理解放後に mouseExited が発火した経路でも左押下を解放しホバーキャッシュをクリアする。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    window.isKey = true
+    surface.lastSentMouseMods = GHOSTTY_MODS_SUPER
+    surface.pressedMouseButtons = { 0 }
+    surface.mouseExited(
+      with: try makeEnterExitEvent(.mouseExited, at: point, flags: [], in: window))
+    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の mouseExited で左押下を解放")
+    XCTAssertFalse(surface.hasPointerInViewport)
+    XCTAssertNil(surface.lastSentMouseMods, "解放後の mouseExited で負座標送信・キャッシュクリアまで進む")
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
   }
 }

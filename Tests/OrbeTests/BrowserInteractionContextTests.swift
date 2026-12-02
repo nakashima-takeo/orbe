@@ -12,56 +12,49 @@ import XCTest
 final class BrowserInteractionContextTests: OrbeTestCase {
   /// 7 段階の優先順位と、JS ダイアログ提示可否（下層対話文脈が `.page` のときのみ許可）を守る。
   func testPriorityResolutionAndJSDialogPresentationGate() {
+    let resolve = BrowserInteractionContext.resolve
     var s = BrowserInteractionContext.Snapshot(
       hasActiveJSDialog: true, popoverState: .profile, isSidebarOverlay: true,
       isEditingToolbarURL: true, isEditingFind: true, isEditingConsoleEval: true,
       isEditingNewTabURL: true, isShowingHandoffCard: true)
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
+    XCTAssertEqual(resolve(s), .jsDialog)
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.hasActiveJSDialog = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .formPopover)
+    XCTAssertEqual(resolve(s), .formPopover)
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.popoverState = .moreMenu
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .utilityPopover(.moreMenu, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .utilityPopover(.moreMenu, pageAvailability: .urlOnly))
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.popoverState = .downloads
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .utilityPopover(.downloads, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .utilityPopover(.downloads, pageAvailability: .urlOnly))
 
     s.popoverState = nil
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s),
-      .sidebarOverlay(editingToolbarURL: true, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .sidebarOverlay(editingToolbarURL: true, pageAvailability: .urlOnly))
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.isSidebarOverlay = false
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .chromeTextInput(.toolbarURL, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .chromeTextInput(.toolbarURL, pageAvailability: .urlOnly))
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     s.isEditingToolbarURL = false
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .chromeTextInput(.find, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .chromeTextInput(.find, pageAvailability: .urlOnly))
     s.isEditingFind = false
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .chromeTextInput(.consoleEval, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .chromeTextInput(.consoleEval, pageAvailability: .urlOnly))
     s.isEditingConsoleEval = false
-    XCTAssertEqual(
-      BrowserInteractionContext.resolve(s), .chromeTextInput(.newTab, overHandoffCard: true))
+    XCTAssertEqual(resolve(s), .chromeTextInput(.newTab, pageAvailability: .urlOnly))
     s.isEditingNewTabURL = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .handoffCard)
+    XCTAssertEqual(resolve(s), .handoffCard)
     XCTAssertFalse(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
     s.isShowingHandoffCard = false
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .page)
+    XCTAssertEqual(resolve(s), .page)
     XCTAssertTrue(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     // 既存 JS ダイアログ提示中でも下層が .page なら同一タブの 2 件目キュー積みを許可する。
     s.hasActiveJSDialog = true
-    XCTAssertEqual(BrowserInteractionContext.resolve(s), .jsDialog)
+    XCTAssertEqual(resolve(s), .jsDialog)
     XCTAssertTrue(BrowserInteractionContext.allowsJSDialogPresentation(in: s))
 
     // 既存 JS ダイアログ提示中でも下層にいずれか 1 つでも遮蔽文脈があれば提示を拒否する。
@@ -76,25 +69,24 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       ("handoffCard", .init(hasActiveJSDialog: true, isShowingHandoffCard: true)),
     ]
     for (label, occluded) in occludingSnapshots {
-      XCTAssertEqual(BrowserInteractionContext.resolve(occluded), .jsDialog, label)
+      XCTAssertEqual(resolve(occluded), .jsDialog, label)
       XCTAssertFalse(
         BrowserInteractionContext.allowsJSDialogPresentation(in: occluded),
         "hasActiveJSDialog 中でも下層に \(label) がある場合は提示を拒否する")
     }
   }
 
-  /// 案内カード表示中（直上ポップオーバー・狭幅オーバーレイ・クローム入力欄を含む）は
-  /// ページ依存 6 ショートカットを構造的に `.consume` とし、URL 依存・ブラウザ操作は維持する。
+  /// 案内カード表示中（`.urlOnly`）ではページ必須 6 キーを構造的に `.consume` とし、URL 依存・ブラウザ操作は維持する。
   func testHandoffCardSuppressesPageOnlyShortcutsAcrossLayeredContexts() {
     let pageOnly: [BrowserKeyAction] = [.zoomIn, .zoomOut, .resetZoom, .find, .printPage, .reload]
     let handoffContexts: [BrowserInteractionContext] = [
       .handoffCard,
-      .utilityPopover(.moreMenu, overHandoffCard: true),
-      .utilityPopover(.downloads, overHandoffCard: true),
-      .sidebarOverlay(editingToolbarURL: false, overHandoffCard: true),
-      .sidebarOverlay(editingToolbarURL: true, overHandoffCard: true),
-      .chromeTextInput(.toolbarURL, overHandoffCard: true),
-      .chromeTextInput(.consoleEval, overHandoffCard: true),
+      .utilityPopover(.moreMenu, pageAvailability: .urlOnly),
+      .utilityPopover(.downloads, pageAvailability: .urlOnly),
+      .sidebarOverlay(editingToolbarURL: false, pageAvailability: .urlOnly),
+      .sidebarOverlay(editingToolbarURL: true, pageAvailability: .urlOnly),
+      .chromeTextInput(.toolbarURL, pageAvailability: .urlOnly),
+      .chromeTextInput(.consoleEval, pageAvailability: .urlOnly),
     ]
     for ctx in handoffContexts {
       for action in pageOnly {
@@ -110,11 +102,11 @@ final class BrowserInteractionContextTests: OrbeTestCase {
     XCTAssertEqual(
       BrowserInteractionContext.handoffCard.disposition(for: .focusAddressBar), .execute)
     XCTAssertEqual(
-      BrowserInteractionContext.utilityPopover(.moreMenu, overHandoffCard: true)
+      BrowserInteractionContext.utilityPopover(.moreMenu, pageAvailability: .urlOnly)
         .disposition(for: .openExternal),
       .closePopoverAndExecute)
     XCTAssertEqual(
-      BrowserInteractionContext.utilityPopover(.downloads, overHandoffCard: true)
+      BrowserInteractionContext.utilityPopover(.downloads, pageAvailability: .urlOnly)
         .disposition(for: .toggleDownloads),
       .toggleClosePopover)
     XCTAssertEqual(
@@ -127,17 +119,83 @@ final class BrowserInteractionContextTests: OrbeTestCase {
         for: .showSettings, isArrowTabSwitch: false, isTextEditorInModal: false),
       .forward)
     XCTAssertEqual(
-      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, pageAvailability: .urlOnly)
         .focusTarget(hasNavigatedWebView: true),
       .selfLayer)
     XCTAssertEqual(
-      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, pageAvailability: .urlOnly)
         .disposition(for: .openExternal),
       .consume)
     XCTAssertEqual(
-      BrowserInteractionContext.chromeTextInput(.toolbarURL, overHandoffCard: true)
+      BrowserInteractionContext.chromeTextInput(.toolbarURL, pageAvailability: .urlOnly)
         .disposition(for: .focusAddressBar),
       .execute)
+  }
+
+  /// 未遷移タブ（`.none`）上のユーティリティポップオーバーはページ必須 6 キー＋URL 必須 2 キーの計 8 キーを `.consume` 統一する。
+  func testEmptyTabUtilityPopoverConsumesPageAndURLShortcuts() {
+    let unsupported: [BrowserKeyAction] = [
+      .zoomIn, .zoomOut, .resetZoom, .find, .printPage, .reload, .copyCleanURL, .openExternal,
+    ]
+    for kind in [BrowserUtilityPopoverKind.moreMenu, .downloads] {
+      let ctx = BrowserInteractionContext.utilityPopover(kind, pageAvailability: .none)
+      for action in unsupported {
+        XCTAssertEqual(
+          ctx.disposition(for: action), .consume,
+          "未遷移タブ上の \(kind) では \(action) を維持消費する")
+      }
+      XCTAssertEqual(
+        ctx.disposition(for: .focusAddressBar), .closePopoverAndExecute,
+        "未遷移タブ上でもブラウザ操作 ⌘L は閉じて実行する")
+    }
+    XCTAssertEqual(
+      BrowserInteractionContext.utilityPopover(.downloads, pageAvailability: .none)
+        .disposition(for: .toggleDownloads),
+      .toggleClosePopover)
+
+    // resolve 経由でも pageAvailability: .none がユーティリティポップオーバー・狭幅オーバーレイ・入力欄へ伝播する。
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(
+        .init(popoverState: .moreMenu, pageAvailability: .none)),
+      .utilityPopover(.moreMenu, pageAvailability: .none))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(
+        .init(isSidebarOverlay: true, pageAvailability: .none)),
+      .sidebarOverlay(editingToolbarURL: false, pageAvailability: .none))
+    for action in unsupported {
+      XCTAssertEqual(
+        BrowserInteractionContext.sidebarOverlay(editingToolbarURL: false, pageAvailability: .none)
+          .disposition(for: action),
+        .consume)
+    }
+  }
+
+  /// `allowsContentStageFocus` と `allowsChromeInputFocus(_:)` が上位文脈と狭幅オーバーレイ URL 編集の境界を守る。
+  func testContentStageAndChromeInputFocusCapabilities() {
+    XCTAssertTrue(BrowserInteractionContext.page.allowsContentStageFocus)
+    XCTAssertTrue(BrowserInteractionContext.handoffCard.allowsContentStageFocus)
+    for blocked: BrowserInteractionContext in [
+      .jsDialog, .formPopover, .utilityPopover(.moreMenu),
+      .sidebarOverlay(editingToolbarURL: false), .chromeTextInput(.toolbarURL),
+    ] {
+      XCTAssertFalse(blocked.allowsContentStageFocus, "\(blocked) では本文ステージ焦点不可")
+    }
+
+    let overlayEditing = BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
+    XCTAssertTrue(overlayEditing.allowsChromeInputFocus(.toolbarURL))
+    for other: BrowserChromeTextInputKind in [.newTab, .find, .consoleEval] {
+      XCTAssertFalse(overlayEditing.allowsChromeInputFocus(other))
+    }
+    XCTAssertFalse(
+      BrowserInteractionContext.sidebarOverlay(editingToolbarURL: false)
+        .allowsChromeInputFocus(.toolbarURL))
+    XCTAssertTrue(BrowserInteractionContext.chromeTextInput(.find).allowsChromeInputFocus(.find))
+    XCTAssertFalse(
+      BrowserInteractionContext.chromeTextInput(.find).allowsChromeInputFocus(.toolbarURL))
+    for modal: BrowserInteractionContext in [.jsDialog, .formPopover, .utilityPopover(.downloads)] {
+      XCTAssertFalse(modal.allowsChromeInputFocus(.toolbarURL))
+      XCTAssertFalse(modal.allowsChromeInputFocus(.find))
+    }
   }
 
   /// フォーム vs ユーティリティポップオーバー、URL/新タブ vs Find/Console 入力のキー裁定・`Tab` 境界差を守る。

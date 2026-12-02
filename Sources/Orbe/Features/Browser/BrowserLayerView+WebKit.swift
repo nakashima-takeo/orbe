@@ -11,14 +11,15 @@ extension BrowserLayerView {
       syncSameDisplayedTab(next)
       return
     }
-    let preserveChrome =
-      preservingChromeInteraction && displayedSpaceId == nextSpaceId
-      && displayedTabId == nextTabId
+    let didSwitchTarget = displayedSpaceId != nextSpaceId || displayedTabId != nextTabId
+    let preserveChrome = preservingChromeInteraction && !didSwitchTarget
     let wasFocused = focusIsInside
-    let leavingWebView = mountedRuntime?.webView
     mountedRuntime?.dialogQueue.cancelAll()
+    if didSwitchTarget {
+      closePopover()
+    }
     if findController.isOpen {
-      closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
+      closeFindBar(focusingBrowser: false)
     }
     if isEditingURL && !preserveChrome {
       endURLEditingKeepingFocus()
@@ -30,32 +31,42 @@ extension BrowserLayerView {
     }
     displayedSpaceId = nextSpaceId
     displayedTabId = nextTabId
-    clearWebSnapshot()
-    if let next {
-      if next.webView.superview !== contentView {
-        next.applyAppearance(effectiveAppearance)
-        next.webView.frame = contentView.bounds
-        next.webView.autoresizingMask = [.width, .height]
-        contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
-      }
-      if !next.hasNavigated {
-        newTabModel.inputText = ""
-      }
-    } else {
-      newTabModel.inputText = ""
-    }
+    attachRuntimeWebView(next)
     syncContentVisibility(for: next)
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
+    restoreFocusAfterMount(
+      preserveChrome: preserveChrome, wasFocused: wasFocused,
+      reclaimedContentFocus: reclaimedContentFocus)
+  }
+
+  private func attachRuntimeWebView(_ next: BrowserTabRuntime?) {
+    guard let next else {
+      newTabModel.inputText = ""
+      return
+    }
+    if next.webView.superview !== contentView {
+      next.applyAppearance(effectiveAppearance)
+      next.webView.frame = contentView.bounds
+      next.webView.autoresizingMask = [.width, .height]
+      contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
+    }
+    if !next.hasNavigated {
+      newTabModel.inputText = ""
+    }
+  }
+
+  private func restoreFocusAfterMount(
+    preserveChrome: Bool, wasFocused: Bool, reclaimedContentFocus: Bool
+  ) {
+    guard mode.isOpen, !isHostOverlayOpen, wasFocused else { return }
     if preserveChrome {
-      if mode.isOpen && wasFocused && reclaimedContentFocus && !isEditingURL && !isPopoverOpen
-        && !hasActiveJSDialog && !isSidebarOverlay
-      {
+      if reclaimedContentFocus && interactionContext.allowsContentStageFocus {
         focusBrowser()
       }
-    } else if mode.isOpen && wasFocused {
+    } else if !isTextEditorInside(popoverHost) {
       focusBrowser()
     }
   }
@@ -68,9 +79,8 @@ extension BrowserLayerView {
     let isNowEmpty = !isNowShowingCard && !isNowNavigated
     if isNowShowingCard {
       if findController.isOpen {
-        closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
+        closeFindBar(focusingBrowser: false)
       }
-      clearWebSnapshot()
     }
     if isNowEmpty && !wasEmpty {
       newTabModel.inputText = ""
@@ -83,8 +93,8 @@ extension BrowserLayerView {
     syncConsoleState()
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
-    if mode.isOpen && focusIsInside && !isEditingURL && !isPopoverOpen && !hasActiveJSDialog
-      && !isSidebarOverlay
+    if mode.isOpen && !isHostOverlayOpen && focusIsInside
+      && interactionContext.allowsContentStageFocus
     {
       if (wasEmpty != isNowEmpty) || (wasShowingCard != isNowShowingCard) {
         focusBrowser()
@@ -115,7 +125,7 @@ extension BrowserLayerView {
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
     if let handoff = handoffCardModel.frozenState ?? session.activeHandoffState {
-      toolbar.rawURL = handoff.url.absoluteString
+      toolbar.rawURL = BrowserURLInput.strippingCredentials(handoff.url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
       toolbar.canGoBack = handoff.hasUnderlyingPage
       toolbar.canGoForward = false
@@ -131,7 +141,7 @@ extension BrowserLayerView {
       toolbar.isLoading = runtime.isLoading
       toolbar.estimatedProgress = runtime.estimatedProgress
     } else if let url = session.store.activeTab?.url {
-      toolbar.rawURL = url.absoluteString
+      toolbar.rawURL = BrowserURLInput.strippingCredentials(url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(url, isSecure: false)
       toolbar.canGoBack = false
       toolbar.canGoForward = false
@@ -159,30 +169,34 @@ extension BrowserLayerView {
     session.loadHTMLString(html, baseURL: baseURL)
   }
 
-  func goBack() {
+  @discardableResult
+  func goBack() -> Bool {
     session.goBack()
   }
 
-  func goForward() {
+  @discardableResult
+  func goForward() -> Bool {
     session.goForward()
   }
 
   @discardableResult
   func reloadPage() -> Bool {
-    guard session.hasLiveWebPage else { return false }
-    return session.reloadPage()
+    session.reloadPage()
   }
 
   @discardableResult
   func reloadOrStop() -> Bool {
-    guard session.hasLiveWebPage else { return false }
-    return session.reloadOrStop()
+    session.reloadOrStop()
   }
 
   // MARK: - URL インライン編集
 
   func beginURLEditing() {
+    guard mode.isOpen, !isHostOverlayOpen, !isPeeking else { return }
     prepareForToolbarAction(endingURLEditing: false)
+    if !focusIsInside {
+      focusBrowser()
+    }
     toolbar.editingText = toolbar.rawURL
     toolbar.isEditingURL = true
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)

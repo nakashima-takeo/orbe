@@ -10,6 +10,7 @@ struct BrowserProfilePopover: View {
 
   let session: BrowserSession
   let localization: LocalizationStore
+  let canFocusFormInput: () -> Bool
   let onBeforeFormUnmount: () -> Void
   let onDismiss: () -> Void
 
@@ -36,6 +37,7 @@ struct BrowserProfilePopover: View {
           draftColor: $draftColor,
           draftMCPAllowed: $draftMCPAllowed,
           nameFocusToken: nameFocusToken,
+          canFocusInput: canFocusFormInput,
           localization: localization,
           onBack: { switchScreen(.main) },
           onSave: { saveForm(editingId: editingId) },

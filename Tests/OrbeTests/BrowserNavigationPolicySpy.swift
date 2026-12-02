@@ -29,11 +29,13 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
   var provisionalStartCount = 0
   var redirectCount = 0
   var commitCount = 0
+  var finishCount = 0
   var failCount = 0
   var failProvisionalCount = 0
   var onBeforeDecidePolicy: ((WKNavigationAction) -> Void)?
   var overrideActionPolicy: ((WKNavigationAction) -> WKNavigationActionPolicy?)?
   var deferDecision: ((WKNavigationAction, @escaping @MainActor () -> Void) -> Bool)?
+  var deferResponseDecision: ((WKNavigationResponse, @escaping @MainActor () -> Void) -> Bool)?
   var onBeforeDidStartProvisional: ((WKNavigation) -> Void)?
   var onDidStartProvisional: ((WKNavigation) -> Void)?
   var onBeforeDidCommit: ((WKNavigation) -> Void)?
@@ -87,12 +89,18 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
     let url = navigationResponse.response.url
     let isForMainFrame = navigationResponse.isForMainFrame
     let canShow = navigationResponse.canShowMIMEType
-    target.webView(webView, decidePolicyFor: navigationResponse) { policy in
-      self.responseDecisions.append(
-        ResponseDecision(
-          url: url, isForMainFrame: isForMainFrame, canShowMIMEType: canShow, policy: policy))
-      decisionHandler(policy)
+    let proceed: @MainActor () -> Void = {
+      target.webView(webView, decidePolicyFor: navigationResponse) { policy in
+        self.responseDecisions.append(
+          ResponseDecision(
+            url: url, isForMainFrame: isForMainFrame, canShowMIMEType: canShow, policy: policy))
+        decisionHandler(policy)
+      }
     }
+    if deferResponseDecision?(navigationResponse, proceed) == true {
+      return
+    }
+    proceed()
   }
 
   func webView(
@@ -130,6 +138,7 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    finishCount += 1
     target?.webView(webView, didFinish: navigation)
   }
 

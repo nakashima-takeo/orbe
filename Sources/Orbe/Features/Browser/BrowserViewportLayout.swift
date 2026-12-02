@@ -7,7 +7,7 @@ enum BrowserConsolePlacement: Equatable, Sendable {
 }
 
 /// `contentStage` 内部の 3 兄弟（Find バー・本文専用 `contentView`・Console ドロワー）の純粋幾何計算。
-/// 3 領域は互いに重ならず、`contentView` が `webView`・`newTabHost`・撮影時 `snapshotOverlay` のみを保持する契約を守る。
+/// 3 領域は互いに重ならず、`contentView` が `webView`・`newTabHost`・`handoffHost` を保持する契約を守る。
 struct BrowserViewportLayout: Equatable, Sendable {
   let findBarFrame: NSRect
   let webFrame: NSRect

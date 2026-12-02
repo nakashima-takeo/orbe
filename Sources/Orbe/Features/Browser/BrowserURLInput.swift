@@ -22,13 +22,23 @@ enum BrowserURLInput {
     normalizedHost(for: url) != nil
   }
 
+  /// URL から認証情報（`user` / `password`）を除去する。認証情報を持たない場合は元 URL を無変更で返す。
+  static func strippingCredentials(_ url: URL) -> URL {
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+      components.percentEncodedUser != nil || components.percentEncodedPassword != nil
+    else { return url }
+    components.percentEncodedUser = nil
+    components.percentEncodedPassword = nil
+    return components.url ?? url
+  }
+
   /// URL をホスト部とパス部へ分解する。`about:blank` 等の空ページは `nil`。
   static func display(_ url: URL?, isSecure: Bool? = nil) -> BrowserDisplayURL? {
     guard let url else { return nil }
     let scheme = url.scheme?.lowercased()
     if scheme == "about" { return nil }
     let resolvedSecure = isSecure ?? (scheme == "https")
-    let raw = url.absoluteString
+    let raw = strippingCredentials(url).absoluteString
     guard let host = url.host, !host.isEmpty else {
       guard !raw.isEmpty else { return nil }
       return BrowserDisplayURL(
@@ -127,11 +137,12 @@ enum BrowserURLInput {
     return components.url
   }
 
-  /// コピー用に追跡パラメータのみを除去した URL を返す。除去対象が 0 件なら元 URL を無変更で返す。
+  /// コピー用に認証情報および追跡パラメータを除去した URL を返す。双方とも除去対象がなければ元 URL を無変更で返す。
   static func cleanURLForCopy(_ url: URL) -> URL {
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+    let stripped = strippingCredentials(url)
+    guard var components = URLComponents(url: stripped, resolvingAgainstBaseURL: false),
       let rawQuery = components.percentEncodedQuery, !rawQuery.isEmpty
-    else { return url }
+    else { return stripped }
     let segments = rawQuery.split(separator: "&", omittingEmptySubsequences: false)
     var kept: [Substring] = []
     var removedAny = false
@@ -144,9 +155,9 @@ enum BrowserURLInput {
         kept.append(segment)
       }
     }
-    guard removedAny else { return url }
+    guard removedAny else { return stripped }
     components.percentEncodedQuery = kept.isEmpty ? nil : kept.joined(separator: "&")
-    return components.url ?? url
+    return components.url ?? stripped
   }
 
   /// 表示・表示倍率保存用のポート付き正規化ホストキー（HTTP(S) のみ）。

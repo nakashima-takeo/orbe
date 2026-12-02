@@ -80,8 +80,10 @@ extension BrowserTabRuntime {
     var allowsInternalBlankLoad: Bool
     let allowsSameDocumentCompletion: Bool
     var didStartProvisional: Bool
-    var didConvertToDownload: Bool
+    var convertedDownloadURL: URL?
     weak var initialBackForwardItem: WKBackForwardListItem?
+
+    var didConvertToDownload: Bool { convertedDownloadURL != nil }
 
     init(
       navigation: WKNavigation?,
@@ -90,7 +92,7 @@ extension BrowserTabRuntime {
       allowsInternalBlankLoad: Bool = false,
       allowsSameDocumentCompletion: Bool = false,
       didStartProvisional: Bool = false,
-      didConvertToDownload: Bool = false,
+      convertedDownloadURL: URL? = nil,
       initialBackForwardItem: WKBackForwardListItem?
     ) {
       self.navigation = navigation
@@ -99,7 +101,7 @@ extension BrowserTabRuntime {
       self.allowsInternalBlankLoad = allowsInternalBlankLoad
       self.allowsSameDocumentCompletion = allowsSameDocumentCompletion
       self.didStartProvisional = didStartProvisional
-      self.didConvertToDownload = didConvertToDownload
+      self.convertedDownloadURL = convertedDownloadURL
       self.initialBackForwardItem = initialBackForwardItem
     }
 
@@ -154,9 +156,15 @@ extension BrowserTabRuntime {
     lastRequestedURL = committed.isLocalHTML ? nil : committed.url
   }
 
-  func markPendingNavigationConvertedToDownload() {
-    guard var pending = pendingNavigation else { return }
-    pending.didConvertToDownload = true
+  func markPendingNavigationConvertedToDownload(responseURL: URL?) {
+    guard var pending = pendingNavigation, pending.didStartProvisional,
+      let responseURL
+    else { return }
+    let expectedURL =
+      pending.navigation.flatMap { navigationMetadata[$0]?.latestURL }
+      ?? pending.requestedURL
+    guard Self.urlsMatchWithoutFragment(expectedURL, responseURL) else { return }
+    pending.convertedDownloadURL = responseURL
     pendingNavigation = pending
   }
 
@@ -165,16 +173,23 @@ extension BrowserTabRuntime {
     return nsError.domain == "WebKitErrorDomain" && nsError.code == 102
   }
 
-  /// 未到達タブのメインフレーム遷移がダウンロードへ切り替わった後に `didBecome:` 起点で復帰を完結させる。
-  func finishUncommittedDownloadConversion(in webView: WKWebView) {
-    guard !isInvalidated, committedPage == nil,
-      let pending = pendingNavigation, pending.didConvertToDownload
+  /// メインフレーム遷移がダウンロードへ切り替わった後に `didBecome:` 起点で遷移状態を完結させる。
+  func finishDownloadConversion(in webView: WKWebView, downloadURL: URL?) {
+    guard !isInvalidated,
+      let pending = pendingNavigation,
+      let convertedURL = pending.convertedDownloadURL,
+      Self.urlsMatchWithoutFragment(convertedURL, downloadURL)
     else { return }
     if let navigation = pending.navigation {
       navigationMetadata.removeValue(for: navigation)
     }
     pendingNavigation = nil
-    handleUncommittedDownloadFailure(in: webView)
+    if committedPage == nil {
+      handleUncommittedDownloadFailure(in: webView)
+    } else {
+      restoreLastRequestedURLToCommitted()
+      syncNavigationState()
+    }
   }
 
   func handleProvisionalNavigationFailure(
@@ -232,6 +247,14 @@ extension BrowserTabRuntime {
     return lhsNormalized == rhsNormalized && lhs.fragment == rhs.fragment
   }
 
+  static func urlsMatchWithoutFragment(_ lhs: URL?, _ rhs: URL?) -> Bool {
+    guard let lhs, let rhs,
+      let lhsNormalized = normalizedURLWithoutFragment(lhs),
+      let rhsNormalized = normalizedURLWithoutFragment(rhs)
+    else { return false }
+    return lhsNormalized == rhsNormalized
+  }
+
   func clearUnstartedPendingNavigationIfMatching(_ url: URL?) {
     guard let pending = pendingNavigation, !pending.didStartProvisional else { return }
     guard pending.requestedURL == nil || Self.urlsMatchNormalized(pending.requestedURL, url) else {
@@ -246,7 +269,7 @@ extension BrowserTabRuntime {
   }
 
   func applyURLState(_ url: URL, isSecure: Bool) {
-    rawURL = url.absoluteString
+    rawURL = BrowserURLInput.strippingCredentials(url).absoluteString
     displayURL = BrowserURLInput.display(url, isSecure: isSecure)
   }
 

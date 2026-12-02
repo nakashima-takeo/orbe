@@ -8,6 +8,7 @@ struct BrowserProfileFormSection: View {
   @Binding var draftColor: BrowserProfileColor
   @Binding var draftMCPAllowed: Bool
   let nameFocusToken: Int
+  let canFocusInput: () -> Bool
   let localization: LocalizationStore
   let onBack: () -> Void
   let onSave: () -> Bool
@@ -33,6 +34,7 @@ struct BrowserProfileFormSection: View {
         text: $draftName,
         placeholder: localization.string(.browserProfileNamePlaceholder),
         focusToken: nameFocusToken,
+        canFocus: canFocusInput,
         onCommit: { _ in onSave() },
         onCancel: onCancelEsc
       )

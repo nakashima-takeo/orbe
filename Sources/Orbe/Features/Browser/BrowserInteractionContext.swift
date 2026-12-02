@@ -19,11 +19,33 @@ enum BrowserUtilityPopoverKind: Equatable, Sendable {
 /// > `.handoffCard` > `.page`。
 /// 焦点先・`Tab` 循環境界・JS ダイアログ提示可否・キー裁定・`Esc` 解除順をすべてここから網羅導出する。
 enum BrowserInteractionContext: Equatable, Sendable {
+  /// アクティブタブのページ・URL 利用可能性（ページ必須・URL 必須ショートカットの成立判定に使う）。
+  enum PageAvailability: Equatable, Sendable {
+    /// 実 Web ページが表示中（ページ必須・URL 必須ともに有効）。
+    case livePage
+    /// 実ページは無いが有効な HTTP(S) URL を保持中（外部転送案内カード等）。
+    case urlOnly
+    /// 実ページも有効 URL も不在（未遷移タブ等）。
+    case none
+
+    func supports(_ action: BrowserKeyAction) -> Bool {
+      switch self {
+      case .livePage:
+        true
+      case .urlOnly:
+        !BrowserInteractionContext.requiresLiveWebPage(action)
+      case .none:
+        !BrowserInteractionContext.requiresLiveWebPage(action)
+          && !BrowserInteractionContext.requiresActiveURL(action)
+      }
+    }
+  }
+
   case jsDialog
   case formPopover
-  case utilityPopover(BrowserUtilityPopoverKind, overHandoffCard: Bool = false)
-  case sidebarOverlay(editingToolbarURL: Bool, overHandoffCard: Bool = false)
-  case chromeTextInput(BrowserChromeTextInputKind, overHandoffCard: Bool = false)
+  case utilityPopover(BrowserUtilityPopoverKind, pageAvailability: PageAvailability = .livePage)
+  case sidebarOverlay(editingToolbarURL: Bool, pageAvailability: PageAvailability = .livePage)
+  case chromeTextInput(BrowserChromeTextInputKind, pageAvailability: PageAvailability = .livePage)
   case handoffCard
   case page
 
@@ -70,36 +92,41 @@ enum BrowserInteractionContext: Equatable, Sendable {
     var isEditingConsoleEval = false
     var isEditingNewTabURL = false
     var isShowingHandoffCard = false
+    var pageAvailability: PageAvailability = .livePage
   }
 
   static func resolve(_ snapshot: Snapshot) -> BrowserInteractionContext {
+    let availability: PageAvailability =
+      snapshot.isShowingHandoffCard
+      ? (snapshot.pageAvailability == .none ? .none : .urlOnly)
+      : snapshot.pageAvailability
     if snapshot.hasActiveJSDialog { return .jsDialog }
     if let popoverState = snapshot.popoverState {
       switch popoverState {
       case .profile, .createSpace, .editSpace:
         return .formPopover
       case .moreMenu:
-        return .utilityPopover(.moreMenu, overHandoffCard: snapshot.isShowingHandoffCard)
+        return .utilityPopover(.moreMenu, pageAvailability: availability)
       case .downloads:
-        return .utilityPopover(.downloads, overHandoffCard: snapshot.isShowingHandoffCard)
+        return .utilityPopover(.downloads, pageAvailability: availability)
       }
     }
     if snapshot.isSidebarOverlay {
       return .sidebarOverlay(
         editingToolbarURL: snapshot.isEditingToolbarURL,
-        overHandoffCard: snapshot.isShowingHandoffCard)
+        pageAvailability: availability)
     }
     if snapshot.isEditingToolbarURL {
-      return .chromeTextInput(.toolbarURL, overHandoffCard: snapshot.isShowingHandoffCard)
+      return .chromeTextInput(.toolbarURL, pageAvailability: availability)
     }
     if snapshot.isEditingFind {
-      return .chromeTextInput(.find, overHandoffCard: snapshot.isShowingHandoffCard)
+      return .chromeTextInput(.find, pageAvailability: availability)
     }
     if snapshot.isEditingConsoleEval {
-      return .chromeTextInput(.consoleEval, overHandoffCard: snapshot.isShowingHandoffCard)
+      return .chromeTextInput(.consoleEval, pageAvailability: availability)
     }
     if snapshot.isEditingNewTabURL {
-      return .chromeTextInput(.newTab, overHandoffCard: snapshot.isShowingHandoffCard)
+      return .chromeTextInput(.newTab, pageAvailability: availability)
     }
     if snapshot.isShowingHandoffCard { return .handoffCard }
     return .page
@@ -113,14 +140,38 @@ enum BrowserInteractionContext: Equatable, Sendable {
     return resolve(underlying) == .page
   }
 
+  /// 上位の対話文脈に遮られておらず、本文ステージ（WebView・新タブ・案内カード）へ焦点を移せる状態か。
+  var allowsContentStageFocus: Bool {
+    switch self {
+    case .page, .handoffCard:
+      true
+    case .jsDialog, .formPopover, .utilityPopover, .sidebarOverlay, .chromeTextInput:
+      false
+    }
+  }
+
+  /// 指定したクローム入力欄へ非同期フォーカスを当ててよい対話文脈か。
+  func allowsChromeInputFocus(_ input: BrowserChromeTextInputKind) -> Bool {
+    switch self {
+    case .page, .handoffCard:
+      true
+    case .chromeTextInput(let active, _):
+      active == input
+    case .sidebarOverlay(let editingToolbarURL, _):
+      input == .toolbarURL && editingToolbarURL
+    case .jsDialog, .formPopover, .utilityPopover:
+      false
+    }
+  }
+
   func focusTarget(hasNavigatedWebView: Bool) -> FocusTargetKind {
     switch self {
     case .jsDialog:
       return .jsDialog
     case .formPopover, .utilityPopover, .sidebarOverlay, .handoffCard:
       return .selfLayer
-    case .chromeTextInput(_, let overHandoffCard):
-      return (!overHandoffCard && hasNavigatedWebView) ? .webView : .selfLayer
+    case .chromeTextInput(_, let availability):
+      return (availability == .livePage && hasNavigatedWebView) ? .webView : .selfLayer
     case .page:
       return hasNavigatedWebView ? .webView : .selfLayer
     }
@@ -152,8 +203,8 @@ enum BrowserInteractionContext: Equatable, Sendable {
     switch self {
     case .jsDialog, .formPopover:
       return .consume
-    case .utilityPopover(.moreMenu, let overHandoffCard):
-      if overHandoffCard && Self.requiresLiveWebPage(action) {
+    case .utilityPopover(.moreMenu, let availability):
+      if !availability.supports(action) {
         return .consume
       }
       switch action {
@@ -162,29 +213,29 @@ enum BrowserInteractionContext: Equatable, Sendable {
       default:
         return .closePopoverAndExecute
       }
-    case .utilityPopover(.downloads, let overHandoffCard):
+    case .utilityPopover(.downloads, let availability):
       if action == .toggleDownloads {
         return .toggleClosePopover
       }
-      if overHandoffCard && Self.requiresLiveWebPage(action) {
+      if !availability.supports(action) {
         return .consume
       }
       return .closePopoverAndExecute
-    case .sidebarOverlay(let editingToolbarURL, let overHandoffCard):
-      if overHandoffCard && Self.requiresLiveWebPage(action) {
+    case .sidebarOverlay(let editingToolbarURL, let availability):
+      if !availability.supports(action) {
         return .consume
       }
       if editingToolbarURL {
         return textInputDisposition(for: action, input: .toolbarURL)
       }
       return .execute
-    case .chromeTextInput(let input, let overHandoffCard):
-      if overHandoffCard && Self.requiresLiveWebPage(action) {
+    case .chromeTextInput(let input, let availability):
+      if !availability.supports(action) {
         return .consume
       }
       return textInputDisposition(for: action, input: input)
     case .handoffCard:
-      return Self.requiresLiveWebPage(action) ? .consume : .execute
+      return PageAvailability.urlOnly.supports(action) ? .execute : .consume
     case .page:
       return .execute
     }
@@ -222,6 +273,16 @@ enum BrowserInteractionContext: Equatable, Sendable {
       true
     case .newTab, .closeTab, .reopenClosedTab, .toggleSidebar, .focusAddressBar,
       .copyCleanURL, .openExternal, .toggleDownloads, .toggleConsole:
+      false
+    }
+  }
+
+  private static func requiresActiveURL(_ action: BrowserKeyAction) -> Bool {
+    switch action {
+    case .copyCleanURL, .openExternal:
+      true
+    case .newTab, .closeTab, .reload, .reopenClosedTab, .toggleSidebar, .focusAddressBar, .find,
+      .zoomIn, .zoomOut, .resetZoom, .printPage, .toggleDownloads, .toggleConsole:
       false
     }
   }

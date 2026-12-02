@@ -6,8 +6,13 @@ extension BrowserLayerView {
   var isEditingURL: Bool { toolbar.isEditingURL }
   var popoverState: BrowserPopoverState? { popoverModel.state }
   var isPopoverOpen: Bool { popoverState != nil }
+  var isHostOverlayOpen: Bool { isHostOverlayPresented?() ?? false }
   /// ブラウザ層が窓レベルのショートカットを単一降下ゲート経由で引き取る条件。
-  var ownsKeyRouting: Bool { mode.isOpen && (focusIsInside || isEditingURL) }
+  var ownsKeyRouting: Bool { mode.isOpen && !isHostOverlayOpen && (focusIsInside || isEditingURL) }
+  /// ブラウザ層が対話フォーカスや JS ダイアログを受け入れられる統一環境条件。
+  var canAcceptInteractiveFocus: Bool {
+    mode.isOpen && !isPeeking && focusIsInside && window?.isKeyWindow == true && !isHostOverlayOpen
+  }
 
   var isSidebarOpen: Bool {
     switch mode {
@@ -42,9 +47,8 @@ extension BrowserLayerView {
   }
 
   var isEditingNewTabURL: Bool {
-    if newTabModel.isInputFocused { return true }
-    guard let editor = window?.firstResponder as? NSTextView else { return false }
-    return editor.isDescendant(of: newTabHost)
+    !hasNavigated && !isShowingHandoffCard
+      && (newTabModel.isInputFocused || isTextEditorInside(newTabHost))
   }
 
   var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
@@ -80,6 +84,16 @@ extension BrowserLayerView {
     return responder === self || responder.isDescendant(of: self)
   }
 
+  var pageAvailability: BrowserInteractionContext.PageAvailability {
+    if session.hasLiveWebPage {
+      return .livePage
+    }
+    if session.activeHTTPURL != nil {
+      return .urlOnly
+    }
+    return .none
+  }
+
   /// 現在の対話文脈スナップショット。
   var interactionContextSnapshot: BrowserInteractionContext.Snapshot {
     BrowserInteractionContext.Snapshot(
@@ -90,7 +104,8 @@ extension BrowserLayerView {
       isEditingFind: isEditingFind,
       isEditingConsoleEval: isEditingConsoleEval,
       isEditingNewTabURL: isEditingNewTabURL,
-      isShowingHandoffCard: isShowingHandoffCard)
+      isShowingHandoffCard: isShowingHandoffCard,
+      pageAvailability: pageAvailability)
   }
 
   /// 単一優先度モデルから導出する現在の最前面対話文脈。
@@ -188,19 +203,42 @@ extension BrowserLayerView {
     if wasFocused && !focused {
       session.cancelActiveTabDialogs()
       closePopover()
+      if !focusIsInside {
+        endURLEditingExternally()
+      }
     }
     syncFocusAppearance()
   }
 
   func focusBrowser() {
-    guard mode.isOpen else { return }
+    guard mode.isOpen, !isHostOverlayOpen else { return }
     window?.makeFirstResponder(focusTarget)
+  }
+
+  /// 前面ホストオーバーレイ（パレット・モーダル等）の表示前にブラウザ層の一時状態を解除する。
+  func prepareForHostOverlay() {
+    resizeHandle.cancelDragIfNeeded()
+    session.cancelActiveTabDialogs()
+    closePopover()
+    endURLEditingExternally()
+  }
+
+  func windowDidBecomeKey() {
+    if mode.isOpen && !isHostOverlayOpen && !isPeeking
+      && window?.isKeyWindow == true
+      && window?.firstResponder === self
+      && interactionContext == .page
+      && focusTarget !== self
+    {
+      focusBrowser()
+    }
   }
 
   func windowDidResignKey() {
     resizeHandle.cancelDragIfNeeded()
     isSheetHovered = false
     session.cancelActiveTabDialogs()
+    closePopover()
     setFocused(false)
   }
 

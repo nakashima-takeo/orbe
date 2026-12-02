@@ -61,6 +61,8 @@ extension BrowserConsoleLogTests {
       "/sync-hang": .hang,
       "/sync-after-timeout": .response(
         status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
+      "/sync-after-error": .response(
+        status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
       "/sync-after-abort": .response(
         status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
     ])
@@ -254,6 +256,75 @@ extension BrowserConsoleLogTests {
     XCTAssertEqual(runtime.consoleLog.errorCount, 1)
   }
 
+  /// `history.pushState` 後のページを BFCache 復元した後に、非スクリプト文書（`text/plain`）および
+  /// CSP `sandbox`（スクリプト実行不可）文書へ遷移しても位相ズレせずログと赤バッジが確実にクリアされることを守る。
+  func testRealWebViewBFCacheRestoreAfterPushStateClearsOnPlainTextAndSandboxedNavigation() throws {
+    let pushedHTML = """
+      <!doctype html><html><body><script>
+        window.__restoredCount = 0;
+        history.pushState({}, "", "/bf-pushed-state");
+        window.addEventListener("pageshow", (ev) => {
+          if (ev.persisted) {
+            window.__restoredCount += 1;
+            console.error("bf-after-pushstate-err");
+          }
+        });
+        console.log("initial-pushed");
+      </script></body></html>
+      """
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/bf-push": .html(pushedHTML),
+      "/bf-other": .html("<!doctype html><body><p>Other</p></body>"),
+      "/plain.txt": .response(
+        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("plain".utf8)),
+      "/sandboxed": .response(
+        status: "200 OK", contentType: "text/html; charset=utf-8",
+        headers: [("Content-Security-Policy", "sandbox")],
+        body: Data("<!doctype html><body><p>sandboxed</p></body>".utf8)),
+    ])
+    defer { server.stop() }
+
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+    loadAndWait(runtime, url: server.url(for: "/bf-push"))
+    pumpMain(
+      until: { runtime.consoleLog.entries.contains { $0.message == "initial-pushed" } },
+      timeout: 5, "pushState 文書の初期ログ記録")
+
+    // 1. /bf-other へ進んでから goBack() で BFCache 復元 → 復元エラーが記録される。
+    loadAndWait(runtime, url: server.url(for: "/bf-other"))
+    var backFinished = false
+    runtime.onNavigationFinish = { backFinished = true }
+    runtime.goBack()
+    pumpMain(until: { backFinished }, timeout: 5, "pushState 後 BFCache 復元完了")
+    XCTAssertEqual(evalInt(runtime.webView, "window.__restoredCount"), 1, "前提: BFCache 復元")
+    pumpMain(
+      until: {
+        runtime.consoleLog.entries.contains { $0.message == "bf-after-pushstate-err" }
+          && runtime.consoleLog.errorCount == 1
+      }, timeout: 5, "BFCache 復元後のログが収集される")
+
+    // 2. 続いて text/plain へ遷移 → 位相ズレせず完全にクリアされる。
+    loadAndWait(runtime, url: server.url(for: "/plain.txt"))
+    XCTAssertTrue(
+      runtime.consoleLog.entries.isEmpty, "pushState 後 BFCache 復元から plain.txt 遷移でクリアされる")
+    XCTAssertEqual(runtime.consoleLog.errorCount, 0)
+
+    // 3. 再び BFCache 復元してから CSP sandbox 文書へ遷移 → 同様にクリアされる。
+    loadAndWait(runtime, url: server.url(for: "/bf-push"))
+    loadAndWait(runtime, url: server.url(for: "/bf-other"))
+    var backAgainFinished = false
+    runtime.onNavigationFinish = { backAgainFinished = true }
+    runtime.goBack()
+    pumpMain(until: { backAgainFinished }, timeout: 5, "2 回目の BFCache 復元完了")
+    pumpMain(
+      until: { runtime.consoleLog.errorCount == 1 }, timeout: 5, "2 回目の復元エラー収集")
+    loadAndWait(runtime, url: server.url(for: "/sandboxed"))
+    XCTAssertTrue(
+      runtime.consoleLog.entries.isEmpty, "pushState 後 BFCache 復元から CSP sandbox 遷移でクリアされる")
+    XCTAssertEqual(runtime.consoleLog.errorCount, 0)
+  }
+
   // MARK: - 補助
 
   private func assertXHRFailureSyncReuse(runtime: BrowserTabRuntime) throws {
@@ -280,7 +351,10 @@ extension BrowserConsoleLogTests {
       xe.onerror = () => {
         xe.onerror = null;
         window.__xeErrorReused = true;
-        xe.open("GET", "/sync-after-timeout"); xe.send();
+        xe.onload = onDone;
+        // onerror 内の同期 open で deferredFailure 経路を踏み、WebKit didFail 完了後の send で 2 件目を完走させる。
+        xe.open("GET", "/sync-after-error");
+        setTimeout(() => { xe.send(); }, 0);
       };
       xe.open("GET", "\(refusedURL)"); xe.send();
       const xa = new XMLHttpRequest();
@@ -292,10 +366,10 @@ extension BrowserConsoleLogTests {
       """, completionHandler: nil)
     pumpMain(
       until: {
-        self.evalInt(runtime.webView, "window.__failReuseDone") == 2
+        self.evalInt(runtime.webView, "window.__failReuseDone") == 3
           && self.evalBool(runtime.webView, "window.__xeErrorReused")
-          && runtime.consoleLog.networkEntries.count >= 5
-      }, timeout: 6, "通信失敗・タイムアウト・中断直後の同期再利用ログがすべて記録される")
+          && runtime.consoleLog.networkEntries.count >= 6
+      }, timeout: 6, "通信失敗・タイムアウト・中断直後の再利用ログがすべて記録される")
 
     let net = runtime.consoleLog.networkEntries
     XCTAssertTrue(
@@ -304,6 +378,7 @@ extension BrowserConsoleLogTests {
       net.contains { $0.url == refusedURL && $0.status == 0 && $0.statusText == "Network error" })
     XCTAssertTrue(net.contains { $0.url == "/sync-hang" && $0.status == 0 && $0.aborted })
     XCTAssertTrue(net.contains { $0.url == "/sync-after-timeout" && $0.status == 200 })
+    XCTAssertTrue(net.contains { $0.url == "/sync-after-error" && $0.status == 200 })
     XCTAssertTrue(net.contains { $0.url == "/sync-after-abort" && $0.status == 200 })
     XCTAssertEqual(runtime.consoleLog.errorCount, 2, "タイムアウト・通信失敗の 2 件が赤エラーバッジへ加算される")
   }

@@ -180,7 +180,7 @@ private struct BrowserURLBar: View {
           font: Theme.Typography.browserURL,
           focusToken: model.editSessionToken,
           selectAllOnFocus: true,
-          canFocus: { model.isEditingURL },
+          canFocus: { model.isEditingURL && model.canFocusURL() },
           onCommit: model.onCommitURL,
           onCancel: model.onCancelURL,
           onBlur: model.onBlurURL

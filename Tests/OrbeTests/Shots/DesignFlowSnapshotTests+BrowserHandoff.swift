@@ -25,11 +25,18 @@ extension DesignFlowSnapshotTests {
   func captureHandoffCardShots(
     window: NSWindow, stage: NSView, browser: BrowserLayerView, idx: inout Int
   ) throws {
+    let originalTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
     let host = "www.netflix.com"
     let targetURL = try XCTUnwrap(
       URL(string: "https://www.netflix.com/watch/80192098?trackId=255824129"))
+    var tempTabIds: [UUID] = []
     XCTAssertTrue(browser.session.setExternalHandoffHost(host, enabled: true))
     defer {
+      // 未生成の外部 URL タブへ一時フォーカスが移って実通信が走るのを防ぐため、先に元のタブへ戻してから閉じる。
+      _ = browser.session.selectTab(originalTabId)
+      for id in tempTabIds {
+        _ = browser.session.closeTab(id, recordClosed: false)
+      }
       _ = browser.session.setExternalHandoffHost(host, enabled: false)
       browser.setSheetRatio(BrowserResizeSession.defaultRatio)
       window.appearance = NSAppearance(named: .darkAqua)
@@ -37,7 +44,7 @@ extension DesignFlowSnapshotTests {
 
     // 1. 通常右シート（55%）Dark / Light（外部起動済み・hasUnderlyingPage: false）
     let cardTab = try XCTUnwrap(browser.session.openTab())
-    defer { _ = browser.session.closeTab(cardTab.id, recordClosed: false) }
+    tempTabIds.append(cardTab.id)
     browser.setMode(.sheet, animated: false)
     browser.setSheetRatio(BrowserResizeSession.defaultRatio)
     browser.setSidebarOpen(false)
@@ -56,7 +63,7 @@ extension DesignFlowSnapshotTests {
     // 2. 狭幅右シート 320pt（hasUnderlyingPage: true・アクション縦積み・戻るボタン付き、Dark）
     window.appearance = NSAppearance(named: .darkAqua)
     let underlyingTab = try XCTUnwrap(browser.session.openTab())
-    defer { _ = browser.session.closeTab(underlyingTab.id, recordClosed: false) }
+    tempTabIds.append(underlyingTab.id)
     loadBrowserFixturePage(in: browser)
     browser.setSheetRatio(320.0 / 1100.0)
     XCTAssertTrue(browser.session.load(targetURL))

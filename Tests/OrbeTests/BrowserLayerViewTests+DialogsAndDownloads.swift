@@ -63,19 +63,8 @@ extension BrowserLayerViewTests {
     browser.session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
 
     // 1. URL 欄編集中: 編集状態・入力テキスト・field editor 焦点を維持したまま新タブ画面へ戻る。
-    let tab1 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
-    browser.load(dlURL)
-    let editor = try beginAndFocusURLField(in: hosted)
-    editor.string = "https://draft.example"
-    pumpMain(
-      until: { dlCount == 1 && browser.session.runtimes[tab1.id] == nil }, timeout: 8,
-      "URL 編集中の空タブダウンロード復帰完了")
-    XCTAssertNil(browser.mountedRuntime)
-    XCTAssertFalse(browser.newTabHost.isHidden)
-    XCTAssertTrue(browser.isEditingURL, "空タブダウンロード復帰で URL 欄編集を終了しない")
-    XCTAssertEqual(editor.string, "https://draft.example")
-    XCTAssertTrue(window.firstResponder === editor, "URL 欄 field editor の焦点を維持する")
-    browser.cancelURLEditing()
+    try assertEmptyTabDownloadRecoveryPreservesURLEditing(
+      in: hosted, dlURL: dlURL, dlCount: { dlCount })
 
     // 2. ポップオーバー表示中: ポップオーバーと焦点を維持したまま新タブ画面へ戻る。
     let tab2 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
@@ -100,6 +89,46 @@ extension BrowserLayerViewTests {
       "狭幅オーバーレイ表示中の空タブダウンロード復帰完了")
     XCTAssertTrue(browser.isSidebarOverlay)
     XCTAssertTrue(window.firstResponder === browser)
+  }
+
+  private func assertEmptyTabDownloadRecoveryPreservesURLEditing(
+    in hosted: Hosted, dlURL: URL, dlCount: () -> Int
+  ) throws {
+    let (window, browser) = (hosted.window, hosted.browser)
+    let tab1 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
+    browser.load(dlURL)
+    let runtime1 = try XCTUnwrap(browser.session.runtimes[tab1.id])
+    let spy = BrowserNavigationPolicySpy(target: runtime1)
+    var resumeDecision: (@MainActor () -> Void)?
+    spy.deferDecision = { action, proceed in
+      guard action.request.url == dlURL else { return false }
+      resumeDecision = proceed
+      return true
+    }
+    runtime1.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime1.isInvalidated {
+        runtime1.webView.navigationDelegate = runtime1
+      }
+    }
+    let editor = try beginAndFocusURLField(in: hosted)
+    editor.string = "https://draft.example"
+    pumpMain(until: { resumeDecision != nil }, timeout: 5, "前提: /dl のアクション判定が保留されている")
+    XCTAssertNotNil(
+      browser.session.runtimes[tab1.id], "前提: URL 下書き入力完了時点でダウンロード復帰は未完了")
+    XCTAssertEqual(dlCount(), 0)
+    spy.deferDecision = nil
+    resumeDecision?()
+    pumpMain(
+      until: { dlCount() == 1 && browser.session.runtimes[tab1.id] == nil }, timeout: 8,
+      "URL 編集中の空タブダウンロード復帰完了")
+    XCTAssertNil(browser.mountedRuntime)
+    XCTAssertFalse(browser.newTabHost.isHidden)
+    XCTAssertTrue(browser.isEditingURL, "空タブダウンロード復帰で URL 欄編集を終了しない")
+    XCTAssertEqual(editor.string, "https://draft.example")
+    XCTAssertTrue(window.firstResponder === editor, "URL 欄 field editor の焦点を維持する")
+    browser.cancelURLEditing()
   }
 
   /// JS ダイアログ `prompt` テキスト入力中は `⌘⇧←/→`・`⌘↑/↓` を編集欄へ素通しし、
@@ -321,21 +350,25 @@ extension BrowserLayerViewTests {
     }
   }
 
-  private func renderDialogSnapshot(_ host: BrowserJSDialogHost) throws -> NSBitmapImageRep {
-    host.layoutSubtreeIfNeeded()
-    let width = Int(host.bounds.width)
-    let height = Int(host.bounds.height)
+  func renderViewSnapshot(_ view: NSView) throws -> NSBitmapImageRep {
+    view.layoutSubtreeIfNeeded()
+    let width = max(1, Int(view.bounds.width))
+    let height = max(1, Int(view.bounds.height))
     let rep = try XCTUnwrap(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
         bytesPerRow: width * 4, bitsPerPixel: 32))
-    rep.size = host.bounds.size
-    host.cacheDisplay(in: host.bounds, to: rep)
+    rep.size = view.bounds.size
+    view.cacheDisplay(in: view.bounds, to: rep)
     return rep
   }
 
-  private func bitmapDiffers(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Bool {
+  private func renderDialogSnapshot(_ host: BrowserJSDialogHost) throws -> NSBitmapImageRep {
+    try renderViewSnapshot(host)
+  }
+
+  func bitmapDiffers(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Bool {
     let width = min(lhs.pixelsWide, rhs.pixelsWide)
     let height = min(lhs.pixelsHigh, rhs.pixelsHigh)
     guard let lBase = lhs.bitmapData, let rBase = rhs.bitmapData else { return false }

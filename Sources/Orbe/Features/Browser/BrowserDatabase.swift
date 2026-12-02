@@ -7,16 +7,6 @@ final class BrowserDatabase {
     let database: BrowserDatabase
     let memory: BrowserMemory
     let seededFreeSpaces: [BrowserSeededFreeSpace]
-
-    init(
-      database: BrowserDatabase,
-      memory: BrowserMemory,
-      seededFreeSpaces: [BrowserSeededFreeSpace] = []
-    ) {
-      self.database = database
-      self.memory = memory
-      self.seededFreeSpaces = seededFreeSpaces
-    }
   }
 
   struct Loaded {

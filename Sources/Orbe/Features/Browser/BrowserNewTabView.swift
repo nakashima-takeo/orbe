@@ -101,7 +101,7 @@ struct BrowserNewTabView: View {
     }
   }
 
-  // MARK: - URL 入力ボックス（URL 遷移のみ受理）
+  // MARK: - URL 入力ボックス（URL 遷移・Google 検索）
 
   private var urlInputBox: some View {
     HStack(spacing: 10) {

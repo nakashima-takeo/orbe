@@ -201,12 +201,14 @@ extension SurfaceMouseHandoffTests {
     XCTAssertFalse(surface.hasPointerInViewport, "左押下中 mouseExited でも viewport 内フラグは落とす")
     XCTAssertEqual(
       surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "左押下中 mouseExited は負座標ホバー解除を送らず保護する")
+    XCTAssertTrue(
+      surface.hasUnreleasedGhosttyLeftPress, "アクティブ左押下中の mouseExited で libghostty 左押下を誤解放しない")
     XCTAssertFalse(ghostty_surface_has_selection(ptr), "左押下中 mouseExited で負座標による強制選択を起こさない")
     surface.mouseUp(
       with: try makeMouseEvent(.leftMouseUp, at: leftPoint, flags: [.command], in: window))
   }
 
-  private func makeEnterExitEvent(
+  func makeEnterExitEvent(
     _ type: NSEvent.EventType, at point: NSPoint, flags: NSEvent.ModifierFlags, in window: NSWindow
   ) throws -> NSEvent {
     try XCTUnwrap(
@@ -334,9 +336,10 @@ extension SurfaceMouseHandoffTests {
   ) throws {
     let ptr = try XCTUnwrap(surface.surfacePtr)
     let otherCell = NSPoint(x: point.x + 120, y: point.y + 40)
-    defer { surface.pressedMouseButtons = { NSEvent.pressedMouseButtons } }
+    defer { surface.pressedMouseButtons = { 0 } }
 
-    // 1. 物理ドラッグ中の一時フォーカス喪失は未解放フラグを保持し、物理解放後の mouseEntered で解放する。
+    // 1. 物理ドラッグ中の一時フォーカス喪失は未解放フラグを保持し、
+    //    物理解放後の mouseEntered・キーボード復帰（setSurfaceFocus / flagsChanged）・mouseExited の各経路で解放する。
     XCTAssertTrue(window.makeFirstResponder(surface))
     surface.pressedMouseButtons = { 1 }
     surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
@@ -350,6 +353,8 @@ extension SurfaceMouseHandoffTests {
     XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の mouseEntered で libghostty 左押下を解放")
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
     XCTAssertFalse(ghostty_surface_has_selection(ptr))
+    try assertDeferredLeftPressRecoveryPaths(
+      surface: surface, ptr: ptr, at: point, otherCell: otherCell, in: window)
 
     // 2. 非フォーカス露出端末（右シート焦点中）のリンクホバーが非キー化・viewDidHide・デタッチで解除される。
     wc.setBrowserMode(.sheet, animated: false)

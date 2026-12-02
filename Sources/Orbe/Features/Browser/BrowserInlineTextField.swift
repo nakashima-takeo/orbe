@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ツールバー URL 欄・新タブ中央 URL 入力欄・ポップオーバー内フォームで共有するインライン `NSTextField` ラッパー。
+/// ブラウザクローム内の入力欄（ツールバー URL 欄・新タブ入力欄・ページ内検索欄・Console 評価欄・ポップオーバー内フォーム・JS `prompt` 入力欄）で共有するインライン `NSTextField` ラッパー。
 /// - `becomeFirstResponder()` 時点でフォーカス通知と明示終了フラグのリセットを行い、文字入力前の強調表示と常駐欄の未編集再フォーカス後 `onBlur` を保つ。
 /// - 日本語 IME 変換中（`hasMarkedText()`）は Enter / Esc を握って IME 変換を保護する。
 /// - 非同期フォーカス直前に `canFocus()`・`window != nil`・可視性を検証し、非表示・閉鎖後のゴースト焦点を防ぐ。
@@ -154,14 +154,14 @@ struct BrowserInlineTextField: NSViewRepresentable {
     func control(
       _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
     ) -> Bool {
-      if textView.hasMarkedText() {
-        return commandSelector == #selector(NSResponder.insertNewline(_:))
-          || commandSelector == #selector(NSResponder.cancelOperation(_:))
-      }
       if commandSelector == #selector(NSResponder.insertTab(_:))
         || commandSelector == #selector(NSResponder.insertBacktab(_:))
       {
         return true
+      }
+      if textView.hasMarkedText() {
+        return commandSelector == #selector(NSResponder.insertNewline(_:))
+          || commandSelector == #selector(NSResponder.cancelOperation(_:))
       }
       if commandSelector == #selector(NSResponder.insertNewline(_:)) {
         endedExplicitly = true

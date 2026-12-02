@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// サイト別表示倍率（`BrowserZoom`・`site_zooms` 疎永続化・プロファイル削除カスケード）、
-/// ブラウザ DB の版 1 → 版 2 無損失マイグレーション、および `site_zooms` の制約・破損退避を守る。
+/// ブラウザ DB の版 1 → 版 3 無損失マイグレーション、および `site_zooms` の制約・破損退避を守る。
 ///
 /// 壊れると何が起きるか。既存版 1 DB が更新時に退避されてユーザーの全スペース・タブが失われる、
 /// 表示倍率の 100% 戻しでゴミ行が残る、プロファイル削除後も訪問ホスト痕跡が DB へ残る、
@@ -177,8 +177,16 @@ extension BrowserStoreTests {
         migrated.setExternalHandoffHost("www.netflix.com", enabled: true, now: t0).didPersist)
     }
 
-    let version = try rawDatabase().select("PRAGMA user_version", []) { $0.int(at: 0) }.first
-    XCTAssertEqual(version, Int(BrowserPersistence.version), "マイグレーション後は最新 user_version")
+    do {
+      let db = try rawDatabase()
+      let version = try db.select("PRAGMA user_version", []) { $0.int(at: 0) }.first
+      XCTAssertEqual(version, Int(BrowserPersistence.version), "マイグレーション後は最新 user_version")
+      assertSiteZoomCheckConstraints(in: db, profileId: seed.profileId, prefix: "v1→v3 移行後 DB")
+      XCTAssertThrowsError(
+        try db.run(
+          "INSERT INTO external_handoff_hosts (host, created_at) VALUES ('   ', 1)", []),
+        "v1→v3 移行後 DB で external_handoff_hosts 空ホスト禁止")
+    }
 
     let reopened = openStore(language: .ja, now: t0.addingTimeInterval(60))
     XCTAssertTrue(reopened.available)
@@ -198,16 +206,7 @@ extension BrowserStoreTests {
       profileId = try XCTUnwrap(store.profiles.first).id
     }
     do {
-      let db = try rawDatabase()
-      for (host, zoom, label) in [
-        ("example.com", 100, "100% 行禁止"),
-        ("example.com", 49, "下限未満禁止"),
-        ("example.com", 201, "上限超過禁止"),
-        ("   ", 125, "空ホスト禁止"),
-      ] {
-        XCTAssertThrowsError(
-          try insertRawSiteZoom(db, profileId: profileId.uuidString, host: host, zoom: zoom), label)
-      }
+      assertSiteZoomCheckConstraints(in: try rawDatabase(), profileId: profileId, prefix: "新規 DB")
     }
 
     try assertQuarantined(
@@ -250,6 +249,19 @@ extension BrowserStoreTests {
         let alive = try XCTUnwrap(seed.profiles.first)
         try self.insertRawSiteZoom(raw, profileId: alive.id.uuidString, host: badHost)
       }
+    }
+  }
+
+  private func assertSiteZoomCheckConstraints(
+    in db: SQLiteDatabase, profileId: UUID, prefix: String
+  ) {
+    for (host, zoom, label) in [
+      ("example.com", 100, "100% 行禁止"), ("example.com", 49, "下限未満禁止"),
+      ("example.com", 201, "上限超過禁止"), ("   ", 125, "空ホスト禁止"),
+    ] {
+      XCTAssertThrowsError(
+        try insertRawSiteZoom(db, profileId: profileId.uuidString, host: host, zoom: zoom),
+        "\(prefix): \(label)")
     }
   }
 
@@ -382,17 +394,4 @@ extension BrowserStoreTests {
       queued_at INTEGER NOT NULL
     ) WITHOUT ROWID;
     """
-
-  static let frozenVersion2Schema =
-    frozenVersion1Schema
-      + """
-
-      CREATE TABLE site_zooms (
-        profile_id   TEXT    NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
-        host         TEXT    NOT NULL CHECK (length(trim(host)) > 0),
-        zoom_percent INTEGER NOT NULL CHECK (zoom_percent BETWEEN 50 AND 200 AND zoom_percent <> 100),
-        updated_at   INTEGER NOT NULL,
-        PRIMARY KEY (profile_id, host)
-      ) WITHOUT ROWID;
-      """
 }

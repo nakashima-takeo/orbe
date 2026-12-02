@@ -151,6 +151,7 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
   private let heldLock = NSLock()
   private var heldClients: [Int32] = []
   private var sequenceIndices: [String: Int] = [:]
+  private var requestCounts: [String: Int] = [:]
   private var stopped = false
   private let listener: LoopbackListener
   let port: UInt16
@@ -188,6 +189,10 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
 
   func url(for path: String) -> URL {
     URL(string: "http://127.0.0.1:\(port)\(path)")!
+  }
+
+  func requestCount(for path: String) -> Int {
+    heldLock.withLock { requestCounts[path, default: 0] }
   }
 
   func stop() {
@@ -251,11 +256,25 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
   }
 
   private func resolveRoute(for path: String) -> Route? {
-    guard let route = responses[path] else { return nil }
+    let matchedKey: String
+    let route: Route
+    if let exact = responses[path] {
+      matchedKey = path
+      route = exact
+    } else if let queryIndex = path.firstIndex(of: "?") {
+      let base = path[..<queryIndex]
+      let fallbackKey = base.isEmpty ? "/" : String(base)
+      guard let fallback = responses[fallbackKey] else { return nil }
+      matchedKey = fallbackKey
+      route = fallback
+    } else {
+      return nil
+    }
+    heldLock.withLock { requestCounts[matchedKey, default: 0] += 1 }
     guard case .sequence(let steps) = route, !steps.isEmpty else { return route }
     let index: Int = heldLock.withLock {
-      let current = sequenceIndices[path, default: 0]
-      sequenceIndices[path] = current + 1
+      let current = sequenceIndices[matchedKey, default: 0]
+      sequenceIndices[matchedKey] = current + 1
       return current
     }
     return steps[min(index, steps.count - 1)]

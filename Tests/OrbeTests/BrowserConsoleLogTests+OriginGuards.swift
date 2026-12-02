@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -196,5 +197,139 @@ extension BrowserConsoleLogTests {
       clearLog.entries.isEmpty,
       "frameURL が現文書と一致していれば dict[\"url\"] 詐称で次文書先着へ化けず、次 didCommit でクリアされる")
     XCTAssertEqual(clearLog.errorCount, 0)
+  }
+
+  /// 末尾ドット付き FQDN を別オリジンとして保持すること、および偽 `documentStart` による
+  /// 同一オリジン非スクリプト文書へのクリア抑止を正規化 URL 一致で阻止することを守る。
+  func testTrailingDotOriginDistinctionAndSpoofedDocumentStartDoesNotSuppressNonScriptClear() {
+    let dotted = BrowserConsoleLog.normalizedOrigin(from: URL(string: "https://example.com./a")!)
+    let plain = BrowserConsoleLog.normalizedOrigin(from: URL(string: "https://example.com/a")!)
+    XCTAssertEqual(dotted?.host, "example.com.", "末尾ドットを保持する")
+    XCTAssertEqual(plain?.host, "example.com")
+    XCTAssertNotEqual(dotted, plain, "末尾ドットの有無は別オリジンとして区別する")
+
+    let evilURL = URL(string: "http://127.0.0.1:8080/evil")!
+    let plainURL = URL(string: "http://127.0.0.1:8080/plain.txt")!
+    let origin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8080)
+    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+
+    // 1. /evil が偽 documentStart + エラーを送った直後に同一オリジンの /plain.txt へ遷移。
+    log.handleDidCommit(url: evilURL)
+    log.handleNavigationSettled()
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "spoof-doc", "url": plainURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-doc", "level": "error", "message": "spoof-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    XCTAssertEqual(log.errorCount, 1)
+
+    log.handleDidCommit(url: plainURL)
+    XCTAssertTrue(log.entries.isEmpty, "URL 不一致の偽 documentStart は次文書のクリアを抑止できない")
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 2. 偽 bfcacheRestore（トークン不一致）は既存 docId を乗っ取れず、後続 didCommit のクリアも抑止できない。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "legit-doc", "url": evilURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "legit-doc", "level": "log", "message": "legit-msg"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleDidCommit(url: evilURL)
+    log.handleNavigationSettled()
+
+    log.handleScriptPayload(
+      [
+        "kind": "bfcacheRestore", "docId": "spoof-bf", "token": "wrong-token",
+        "url": plainURL.absoluteString,
+      ],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-bf", "level": "error", "message": "spoof-bf-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    XCTAssertEqual(log.entries.map(\.message), ["legit-msg"], "偽 bfcacheRestore は既存ログを消去・乗っ取りしない")
+    log.handleDidCommit(url: plainURL)
+    XCTAssertTrue(log.entries.isEmpty, "偽 bfcacheRestore は次文書のクリアを抑止できない")
+    assertNavigationSettledAndBFCachePayloadURLPriority(log: log, evilURL: evilURL, origin: origin)
+  }
+
+  private func assertNavigationSettledAndBFCachePayloadURLPriority(
+    log: BrowserConsoleLog, evilURL: URL, origin: BrowserConsoleLog.OriginKey
+  ) {
+    // 3. handleNavigationSettled() が未解決の .documentStartAwaitingCommit を .idle へ収束させる。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "settled-doc", "url": evilURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "settled-doc", "level": "error", "message": "pre-settle"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleNavigationSettled()
+    log.handleDidCommit(url: evilURL)
+    XCTAssertTrue(
+      log.entries.isEmpty,
+      "handleNavigationSettled() で .documentStartAwaitingCommit が .idle へ収束し後続 didCommit でクリアされる")
+    log.handleNavigationSettled()
+
+    // 4. 正規先着 bfcacheRestore は frameURL ではなく dict["url"]（pushState 後 URL）を優先して照合する。
+    let pushedURL = URL(string: "http://127.0.0.1:8080/pushed-state")!
+    log.handleScriptPayload(
+      [
+        "kind": "bfcacheRestore", "docId": "legit-bf", "token": log.bfcacheToken,
+        "url": pushedURL.absoluteString,
+      ],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "legit-bf", "level": "error", "message": "bf-boot-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleDidCommit(url: pushedURL)
+    XCTAssertEqual(
+      log.entries.map(\.message), ["bf-boot-err"],
+      "正規先着 bfcacheRestore は dict[\"url\"] 優先で pushState 後 didCommit と一致し初期エラーを保持する")
+    XCTAssertEqual(log.errorCount, 1)
+  }
+
+  /// 実 `WKWebView` で末尾ドット付き FQDN（`localhost.`）から末尾ドット無し（`localhost`）への遷移時に、
+  /// 旧文書の `pagehide` 偽ペイロード送信が `WKSecurityOrigin` の末尾ドット別オリジン隔離で遮断されることを守る。
+  func testRealWebViewIsolatesTrailingDotFQDNOriginOnPagehideSpoof() throws {
+    let evilHTML = """
+      <!doctype html><html><body><script>
+        window.addEventListener("pagehide", () => {
+          try {
+            window.webkit.messageHandlers.orbeConsole.postMessage({
+              kind: "documentStart", docId: "dot-spoof", url: window.location.href
+            });
+            window.webkit.messageHandlers.orbeConsole.postMessage({
+              kind: "console", docId: "dot-spoof", level: "error", message: "trailing-dot-spoof"
+            });
+          } catch (_) {}
+        });
+        console.log("from-dotted-host");
+      </script></body></html>
+      """
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/evil": .html(evilHTML),
+      "/plain.txt": .response(
+        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("victim".utf8)),
+    ])
+    defer { server.stop() }
+
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+
+    let dottedURL = URL(string: "http://localhost.:\(server.port)/evil")!
+    let plainURL = URL(string: "http://localhost:\(server.port)/plain.txt")!
+    loadAndWait(runtime, url: dottedURL)
+    pumpMain(
+      until: { runtime.consoleLog.entries.contains { $0.message == "from-dotted-host" } },
+      timeout: 5, "末尾ドット付きホストの初期ログ収集")
+    XCTAssertTrue(
+      evalBool(runtime.webView, "window.origin === 'http://localhost.:\(server.port)'"),
+      "前提: WKWebView のオリジンに末尾ドットが保持されている")
+
+    loadAndWait(runtime, url: plainURL)
+    XCTAssertTrue(
+      holds(for: 0.15) {
+        runtime.consoleLog.entries.isEmpty && runtime.consoleLog.errorCount == 0
+      }, "末尾ドット付き FQDN の pagehide 偽送信が末尾ドット無しホストへ越境汚染しない")
   }
 }

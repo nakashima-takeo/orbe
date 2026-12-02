@@ -75,14 +75,14 @@ extension BrowserDownloadTests {
     let chunkBody = [Data("hello-".utf8), Data("chunked-body".utf8)]
     let expectedChunkData = chunkBody.reduce(Data(), +)
     let server = try LocalLoopbackHTTPServer(responses: [
+      "/dup-hold": .partialBinary(
+        contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"dup.bin\"")],
+        head: Data("h".utf8), totalLength: 1024 * 1024),
       "/dup": .response(
         status: "200 OK", contentType: "application/octet-stream",
         headers: [("Content-Disposition", "attachment; filename=\"DUP.BIN\"")],
         body: Data("dup".utf8)),
-      "/cancelled": .response(
-        status: "200 OK", contentType: "application/octet-stream",
-        headers: [("Content-Disposition", "attachment; filename=\"cancelled.bin\"")],
-        body: Data("c".utf8)),
       "/chunked": .chunked(
         contentType: "application/octet-stream",
         headers: [("Content-Disposition", "attachment; filename=\"chunked.bin\"")],
@@ -98,32 +98,33 @@ extension BrowserDownloadTests {
     defer { session.stop(flushingActiveTab: false) }
     let dir = try XCTUnwrap(BrowserDownloadManager.directoryOverride)
     let profileId = runtime.profileId
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    // ディスク未作成の .inProgress 予約（dup.bin）と .cancelled（cancelled.bin）を投入する。
-    session.downloadManager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "dup.bin",
-        destinationURL: dir.appendingPathComponent("dup.bin"),
-        receivedBytes: 0, expectedBytes: 100, state: .inProgress, startedAt: now))
-    session.downloadManager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "cancelled.bin",
-        destinationURL: dir.appendingPathComponent("cancelled.bin"),
-        receivedBytes: 0, expectedBytes: 100, state: .cancelled, startedAt: now))
+    // 1. 純粋ロジック: ディスク未作成の .inProgress 予約のみ大小文字無視で避け、.cancelled は除外しない。
+    assertReservedDestinationURLsLogic(dir: dir, profileId: profileId)
 
+    // 2. 実 WKDownload 結合: 進行中 dup.bin 予約に対する DUP.BIN の衝突回避とキャンセル後再利用。
     var started: [BrowserDownloadItem] = []
     var completed: [BrowserDownloadItem] = []
     session.downloadManager.onDownloadStarted = { started.append($0) }
     session.downloadManager.onDownloadCompleted = { completed.append($0) }
 
+    let holdTab = try XCTUnwrap(session.openTab(url: nil, activate: false))
+    let holdRuntime = try XCTUnwrap(session.ensureRuntime(for: holdTab))
+    holdRuntime.load(server.url(for: "/dup-hold"))
+    pumpMain(
+      until: { started.contains { $0.filename == "dup.bin" } }, timeout: 8, "dup.bin 進行中予約確定")
+
     runtime.load(server.url(for: "/dup"))
     pumpMain(until: { completed.count == 1 }, timeout: 8, "予約衝突回避後の保存完了")
-    XCTAssertEqual(completed[0].filename, "DUP (1).BIN", "ディスク未作成でも進行中予約を大小文字無視で避ける")
-
-    runtime.load(server.url(for: "/cancelled"))
-    pumpMain(until: { completed.count == 2 }, timeout: 8, "非進行中項目と同名の保存完了")
-    XCTAssertEqual(completed[1].filename, "cancelled.bin", "キャンセル済み項目は予約扱いしない")
+    XCTAssertEqual(completed[0].filename, "DUP (1).BIN", "進行中予約を大小文字無視で避けて保存する")
+    let holdItem = try XCTUnwrap(
+      session.downloadManager.items.first { $0.filename == "dup.bin" })
+    let holdDest = try XCTUnwrap(holdItem.destinationURL)
+    session.downloadManager.cancel(holdItem.id)
+    try? FileManager.default.removeItem(at: holdDest)
+    runtime.load(server.url(for: "/dup"))
+    pumpMain(until: { completed.count == 2 }, timeout: 8, "キャンセル後に同名ファイルが再利用される")
+    XCTAssertEqual(completed[1].filename, "DUP.BIN", "キャンセル済み予約は外れ同名で保存できる")
 
     // Content-Length なしの chunked 転送でも完了時に実ファイルサイズ（18B）が receivedBytes へ反映される。
     runtime.load(server.url(for: "/chunked"))

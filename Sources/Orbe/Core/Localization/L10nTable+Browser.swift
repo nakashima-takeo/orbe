@@ -26,7 +26,7 @@ extension L10n {
     .browserDefaultSpaceResearch: ("調査", "Research"),
     .browserSidebarLocalTag: ("ローカル", "Local"),
     .browserSidebarLocalFallback: ("ローカル", "Local"),
-    .browserSidebarProfileTooltip: ("プロファイルと MCP 読み取り権限", "Profile and MCP read access"),
+    .browserSidebarProfileTooltip: ("プロファイルと MCP 公開設定", "Profile and MCP visibility"),
     .browserSidebarSectionPinned: ("PINNED", "PINNED"),
     .browserSidebarSectionToday: ("TODAY", "TODAY"),
     .browserSidebarClearToday: ("Clear · 12h", "Clear · 12h"),
@@ -48,14 +48,14 @@ extension L10n {
     .browserProfileCookieNote: (
       "プロファイルごとに Cookie と保存データを分離", "Isolates cookies and storage per profile"
     ),
-    .browserProfileMCPAllowed: ("MCP からの読み取りを許可", "Allow MCP read access"),
+    .browserProfileMCPAllowed: ("MCP 連携時の読み取りを許可", "Allow MCP read access"),
     .browserProfileMCPBlocked: ("MCP から非公開（遮断）", "Private from MCP (blocked)"),
     .browserProfileMCPAllowedNote: (
-      "ページ内容・コンソール・スクリーンショットを読み取り可能",
-      "Allows reading page content, console, and screenshots"
+      "エージェント連携時の読み取り許可対象",
+      "Marked readable for agent MCP integration"
     ),
     .browserProfileMCPBlockedNote: (
-      "エージェントからの読み取りを遮断します", "Blocks reading from CLI agents"
+      "エージェント連携時の読み取りを遮断", "Marked private to block agent MCP reads"
     ),
     .browserProfileSectionSpace: ("このスペースのプロファイル", "Profile for this space"),
     .browserProfileCreateAction: ("新しいプロファイルを作成…", "Create new profile…"),
@@ -73,8 +73,8 @@ extension L10n {
     ),
     .browserProfileReassignLabel: ("付け替え先プロファイル", "Reassign spaces to"),
     .browserProfileReassignMCPExposeWarning: (
-      "非公開プロファイルのスペースが MCP 公開プロファイルへ移行します。",
-      "Spaces from this private profile will become readable via MCP."
+      "非公開プロファイルのスペースが MCP 公開設定のプロファイルへ移行します。",
+      "Spaces from this private profile will move to a public MCP profile."
     ),
     .browserSpaceCreateTitle: ("新しいスペース", "New Space"),
     .browserSpaceEditTitle: ("スペースを編集", "Edit Space"),
@@ -184,10 +184,10 @@ extension L10n {
     .browserNetworkEmpty: ("通信履歴はありません", "No network requests"),
     .browserConsoleEvalPlaceholder: ("JS を評価…", "Evaluate JavaScript…"),
     .browserConsoleMCPAllowed: (
-      "MCP: 公開プロファイル（取得可能）", "MCP: Public profile (readable)"
+      "MCP 設定: 公開プロファイル", "MCP setting: Public profile"
     ),
     .browserConsoleMCPBlocked: (
-      "MCP: 非公開プロファイル（遮断中）", "MCP: Private profile (blocked)"
+      "MCP 設定: 非公開プロファイル", "MCP setting: Private profile"
     ),
     .browserNetworkAborted: ("中断", "aborted"),
     .browserDownloadsTitle: ("ダウンロード", "Downloads"),
@@ -207,7 +207,7 @@ extension L10n {
     .browserDialogTitleConfirm: ("%@ からの確認", "Confirm from %@"),
     .browserDialogTitleConfirmGeneric: ("このページからの確認", "Confirmation from this page"),
     .browserDialogTitlePrompt: ("%@ からの入力要求", "Prompt from %@"),
-    .browserDialogTitlePromptGeneric: ("このページからの入力", "Input requested by this page"),
+    .browserDialogTitlePromptGeneric: ("このページからの入力要求", "Input requested by this page"),
     .browserDialogSuppress: (
       "このページの追加ダイアログを抑止", "Prevent additional dialogs from this page"
     ),

@@ -312,4 +312,65 @@ extension BrowserFindControllerTests {
     XCTAssertEqual(controller.totalMatches, 0)
     XCTAssertFalse(controller.hasSettledResult)
   }
+
+  /// DOM Clobbering（`document.body` / `form.hidden` / `childNodes` / `adoptedStyleSheets` 等の上書き）や
+  /// SVG 要素を含むページでも検索・ハイライト・クリアが壊れず、文字列キーが隔離ワールドへ露出しないことを守る。
+  func testFindResistsDOMClobberingAndUsesSymbolState() throws {
+    let clobberHTML = """
+      <!doctype html><html><body>
+        <img name="adoptedStyleSheets" src="about:blank">
+        <form name="body">
+          <input name="hidden" value="x">
+          <input name="childNodes" value="y">
+          <input name="nodeType" value="z">
+          <input name="parentNode" value="w">
+          <p>clobber-needle-one</p>
+        </form>
+        <svg viewBox="0 0 100 30"><text x="0" y="20">clobber-needle-two</text></svg>
+      </body></html>
+      """
+    let server = try LocalLoopbackHTTPServer(responses: ["/clobber": .html(clobberHTML)])
+    defer { server.stop() }
+
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+    loadAndWait(runtime, url: server.url(for: "/clobber"))
+
+    let controller = BrowserFindController()
+    controller.open(for: runtime.webView, committedURL: runtime.committedURL)
+    updateQueryAndWait(controller, "clobber-needle")
+    XCTAssertEqual(controller.totalMatches, 2, "DOM Clobbering と SVG 内テキストの双方を検索できる")
+    XCTAssertTrue(hasHighlights(in: runtime.webView))
+    XCTAssertTrue(
+      evalBoolInFindWorld(
+        runtime.webView,
+        """
+        const sheets = Object.getOwnPropertyDescriptor(
+          Document.prototype, "adoptedStyleSheets"
+        ).get.call(document);
+        return sheets.length > 0;
+        """),
+      "document.adoptedStyleSheets が Clobbering されていても prototype 経由でスタイルシートを装着できる")
+    stepAndWait(controller, forward: true)
+    XCTAssertEqual(controller.displayCurrentNumber, 2, "DOM Clobbering 下でも次候補ステップ移動が動作する")
+    XCTAssertFalse(
+      evalBoolInFindWorld(
+        runtime.webView,
+        "return '__orbeFind' in globalThis || '__orbeFindSheet' in globalThis;"),
+      "隔離ワールドの globalThis へ __orbeFind* 文字列プロパティを露出しない")
+
+    controller.close()
+    XCTAssertTrue(evalBoolInFindWorld(runtime.webView, "return true;"))
+    XCTAssertFalse(hasHighlights(in: runtime.webView), "DOM Clobbering 下でも close() でハイライトを清掃できる")
+    XCTAssertTrue(
+      evalBoolInFindWorld(
+        runtime.webView,
+        """
+        const sheets = Object.getOwnPropertyDescriptor(
+          Document.prototype, "adoptedStyleSheets"
+        ).get.call(document);
+        return sheets.length === 0;
+        """),
+      "DOM Clobbering 下でも close() で prototype 経由のスタイルシートを撤去できる")
+  }
 }

@@ -272,7 +272,9 @@ extension BrowserLayerViewTests {
         return
       }
     }
-    browser.consoleModel.evalFocusToken &+= 1
+    flush(window)
+    let evalField = try XCTUnwrap(findPopoverTextField(in: browser.consoleDrawerHost))
+    XCTAssertTrue(window.makeFirstResponder(evalField))
     let evalEditor = try waitFieldEditor(
       in: browser.consoleDrawerHost, window: window, "Console 評価欄に焦点")
 
@@ -290,12 +292,14 @@ extension BrowserLayerViewTests {
       },
       timeout: 5, "Console 評価欄の Enter 確定で評価結果 3 が記録される")
 
-    // 評価欄フォーカス中に Network タブへ切り替えても、破棄前退避により焦点が NSWindow へ落下しない。
+    // 評価欄フォーカス中に Network タブへ切り替えると、破棄前退避を経て WKWebView へ焦点が復帰する。
     browser.selectConsoleTab(.network)
     flush(window)
     XCTAssertFalse(droppedOutsideBrowser, "Console→Network タブ切替でブラウザ焦点が落下しない")
     XCTAssertTrue(browser.focusIsInside)
     XCTAssertFalse(browser.isEditingConsoleEval)
+    XCTAssertTrue(window.firstResponder === browser.webView, "Console→Network 切替後は WKWebView へ復帰する")
+    try assertConsoleAndFindNonInputFocusAndNarrowOverlay(browser: browser, window: window)
   }
 
   private func assertJSDialogInterruptCancellations(
@@ -375,16 +379,6 @@ extension BrowserLayerViewTests {
     browser.onNavigationFinish = { finished = true }
     browser.load(url)
     pumpMain(until: { finished }, timeout: 5, "\(url.path) 読込完了")
-  }
-
-  private func waitFieldEditor(in host: NSView, window: NSWindow, _ label: String) throws
-    -> NSTextView
-  {
-    flush(window)
-    pumpMain(
-      until: { (window.firstResponder as? NSTextView)?.isDescendant(of: host) == true },
-      timeout: 5, label)
-    return try XCTUnwrap(window.firstResponder as? NSTextView)
   }
 
   func plainKey(

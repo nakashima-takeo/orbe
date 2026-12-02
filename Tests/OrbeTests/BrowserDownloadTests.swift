@@ -151,7 +151,7 @@ final class BrowserDownloadTests: OrbeTestCase {
     session.start(initialWorkspaceId: UUID())
     session.setBrowserOpen(true)
     let tab = try XCTUnwrap(session.openTab(url: nil))
-    let runtime = try XCTUnwrap(session.materializeRuntime(for: tab))
+    let runtime = try XCTUnwrap(session.ensureRuntime(for: tab))
     return (session, runtime)
   }
 

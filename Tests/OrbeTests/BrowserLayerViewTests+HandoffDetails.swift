@@ -216,7 +216,10 @@ extension BrowserLayerViewTests {
     browser.onNavigationFinish = { finishes += 1 }
     browser.load(originURL)
     pumpMain(until: { finishes >= 1 }, timeout: 5, "確定済み裏ページの読込完了")
+    let runtime = try XCTUnwrap(browser.session.activeRuntime)
     let webView = try XCTUnwrap(browser.webView)
+    runtime.consoleLog.appendConsoleEntry(level: .error, message: "underlying-fade-err")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 1, "前提: 裏ページに赤バッジ 1 件")
 
     browser.load(externalURL)
     flush(window)
@@ -224,6 +227,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(webView.isHidden, "前提: カード表示中は裏 WebView が隠れている")
     XCTAssertEqual(browser.toolbar.displayURL?.host, "www.netflix.com")
     XCTAssertFalse(browser.toolbar.canReloadOrStop)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0)
 
     browser.setMode(.closed, animated: true)
     XCTAssertTrue(browser.isFading, "前提: 裏ページありの閉鎖フェード開始")
@@ -234,6 +238,12 @@ extension BrowserLayerViewTests {
       browser.toolbar.displayURL?.host, "www.netflix.com",
       "閉鎖フェード中は裏ページ URL へ戻らず転送先 URL に凍結する")
     XCTAssertFalse(browser.toolbar.canReloadOrStop, "閉鎖フェード中は再読込ボタンも凍結する")
+    XCTAssertNil(browser.consoleModel.activeLog, "閉鎖フェード凍結中は背後 Console ログを露出しない")
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0)
+    XCTAssertFalse(browser.evaluateConsoleInput("1 + 1"))
+    browser.consoleActions.onClear()
+    XCTAssertEqual(runtime.consoleLog.entries.count, 1, "閉鎖フェード凍結中のクリアは背後ログを消さない")
 
     pumpMain(until: { !browser.isFading }, timeout: 2, "裏ページあり閉鎖フェード完了")
     XCTAssertNil(browser.handoffCardModel.frozenState)
@@ -241,5 +251,94 @@ extension BrowserLayerViewTests {
     XCTAssertFalse(webView.isHidden, "フェード完了後に裏 WebView 表示を復元する")
     XCTAssertEqual(browser.toolbar.rawURL, originURL.absoluteString, "フェード完了後に裏ページ URL を復元する")
     XCTAssertTrue(browser.toolbar.canReloadOrStop, "フェード完了後に canReloadOrStop を復元する")
+    XCTAssertTrue(
+      browser.consoleModel.activeLog === runtime.consoleLog,
+      "フェード完了の clearClosingHandoffFreezeIfNeeded() で背後 Console が自動復帰する")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 1, "フェード完了後に背後赤バッジが自動復帰する")
+  }
+
+  /// 案内カード表示・未 materialize タブ・実ページ遷移の 3 状態すべてで、`toolbar.rawURL`・
+  /// `beginURLEditing()`（`⌘L`）・`runtime.rawURL` から認証情報（`user:password@`）を除去することを守る。
+  func testToolbarRawURLAndURLEditingStripCredentialsAcrossStates() throws {
+    let server = try LocalLoopbackHTTPServer(routes: [
+      "/cred": "<!doctype html><title>Cred</title><p>ok</p>"
+    ])
+    defer { server.stop() }
+    let hosted = hostBrowser()
+    let browser = hosted.browser
+    let session = browser.session
+    browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
+
+    // 1. 案内カード表示: 認証付き転送先 URL から user:password@ を除去する。
+    XCTAssertTrue(session.setExternalHandoffHost("www.netflix.com", enabled: true))
+    let handoffCredURL = try XCTUnwrap(
+      URL(string: "https://alice:s3cr3t@www.netflix.com/watch/cred"))
+    browser.load(handoffCredURL)
+    XCTAssertEqual(browser.toolbar.rawURL, "https://www.netflix.com/watch/cred")
+    browser.beginURLEditing()
+    XCTAssertEqual(browser.toolbar.editingText, "https://www.netflix.com/watch/cred")
+    browser.cancelURLEditing()
+
+    // 2. 未 materialize タブ（閉鎖中に URL 付きタブを選択）: toolbar.rawURL と displayURL から認証情報を除去する。
+    browser.setMode(.closed, animated: false)
+    let space = try XCTUnwrap(session.store.activeSpace)
+    let unmatURL = try XCTUnwrap(URL(string: "https://bob:hidden@example.com/unmat?k=1"))
+    let unmatTab = try XCTUnwrap(
+      session.store.openTab(in: space.id, section: .today, url: unmatURL, activate: false).value)
+    XCTAssertTrue(session.selectTab(unmatTab.id))
+    XCTAssertNil(session.runtimes[unmatTab.id], "前提: 閉鎖中のため未 materialize")
+    XCTAssertEqual(browser.toolbar.rawURL, "https://example.com/unmat?k=1")
+    XCTAssertEqual(browser.toolbar.displayURL?.raw, "https://example.com/unmat?k=1")
+
+    // 3. 実ページ遷移: runtime.rawURL / toolbar.rawURL / ⌘L 編集テキストのすべてから認証情報を除去する。
+    browser.setMode(.sheet, animated: false)
+    browser.focusBrowser()
+    _ = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let liveCredURL = try XCTUnwrap(
+      URL(string: "http://carol:pass123@127.0.0.1:\(server.port)/cred"))
+    let expectedLive = "http://127.0.0.1:\(server.port)/cred"
+    var finishes = 0
+    browser.onNavigationFinish = { finishes += 1 }
+    browser.load(liveCredURL)
+    pumpMain(until: { finishes >= 1 }, timeout: 6, "認証付きローカルページ読込完了")
+    let runtime = try XCTUnwrap(session.activeRuntime)
+    XCTAssertEqual(runtime.rawURL, expectedLive)
+    XCTAssertEqual(browser.toolbar.rawURL, expectedLive)
+    browser.beginURLEditing()
+    XCTAssertEqual(browser.toolbar.editingText, expectedLive)
+    browser.cancelURLEditing()
+  }
+
+  func assertHandoffCardIsolatesConsoleState(
+    browser: BrowserLayerView, runtimeBeforeCard: BrowserTabRuntime
+  ) {
+    XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertNil(browser.consoleModel.activeLog, "案内カード表示中は背後ページログをドロワーへ露出しない")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0, "案内カード表示中は背後ページの赤バッジを 0 にする")
+    XCTAssertEqual(
+      runtimeBeforeCard.consoleLog.errorCount, 1, "背後ページの consoleLog 自体は破棄しない")
+    XCTAssertFalse(browser.evaluateConsoleInput("1 + 1"), "案内カード表示中は JS 評価を拒否する")
+    XCTAssertEqual(runtimeBeforeCard.canPresentJSDialog?(), false, "案内カード表示中は JS ダイアログ提示不可")
+
+    browser.consoleActions.onClear()
+    XCTAssertEqual(runtimeBeforeCard.consoleLog.entries.count, 1, "カード表示中のクリアは背後ログを消さない")
+    runtimeBeforeCard.consoleLog.appendConsoleEntry(level: .error, message: "bg-err")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0, "カード表示中の背後エラー追加でも赤バッジを増やさない")
+
+    browser.handoffCardModel.frozenState = browser.session.activeHandoffState
+    XCTAssertTrue(browser.session.dismissActiveHandoffCard())
+    browser.syncConsoleState()
+    XCTAssertTrue(browser.effectiveShowingHandoffCard)
+    XCTAssertNil(browser.consoleModel.activeLog)
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0)
+    XCTAssertFalse(browser.evaluateConsoleInput("1 + 1"))
+    browser.handoffCardModel.frozenState = nil
+    browser.syncConsoleState()
+    XCTAssertTrue(browser.consoleModel.activeLog === runtimeBeforeCard.consoleLog)
+    XCTAssertTrue(browser.consoleModel.canEvaluate)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 2, "カード閉鎖後は保持していた背後ページログと赤バッジが復帰する")
   }
 }

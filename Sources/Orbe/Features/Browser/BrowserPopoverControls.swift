@@ -63,6 +63,7 @@ struct BrowserPopoverTextFieldBox: View {
   @Binding var text: String
   let placeholder: String
   let focusToken: Int
+  let canFocus: () -> Bool
   let onCommit: (String) -> Bool
   let onCancel: () -> Void
 
@@ -77,6 +78,7 @@ struct BrowserPopoverTextFieldBox: View {
         font: Theme.Typography.browserSidebarTab,
         focusToken: focusToken,
         selectAllOnFocus: true,
+        canFocus: canFocus,
         onCommit: onCommit,
         onCancel: onCancel
       )

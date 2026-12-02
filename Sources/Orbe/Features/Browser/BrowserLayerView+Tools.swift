@@ -63,7 +63,8 @@ extension BrowserLayerView {
       self?.session.services.revealInFinder(url)
     }
     downloads.onClearCompleted = { [weak self] in
-      self?.session.downloadManager.clearCompleted()
+      guard let self, let profileId = self.session.activeProfileId else { return }
+      self.session.downloadManager.clearCompleted(for: profileId)
     }
     downloads.onOpenFolder = { [weak self] in
       guard let self else { return }
@@ -73,15 +74,15 @@ extension BrowserLayerView {
     }
 
     session.downloadManager.onDownloadStarted = { [weak self] item in
-      guard let self else { return }
+      guard let self, self.session.activeProfileId == item.profileId else { return }
       self.showToast(self.localization.format(.browserToastDownloadStarted, item.filename))
     }
     session.downloadManager.onDownloadCompleted = { [weak self] item in
-      guard let self else { return }
+      guard let self, self.session.activeProfileId == item.profileId else { return }
       self.showToast(self.localization.format(.browserToastDownloadCompleted, item.filename))
     }
     session.downloadManager.onDownloadFailed = { [weak self] item in
-      guard let self else { return }
+      guard let self, self.session.activeProfileId == item.profileId else { return }
       self.showToast(self.localization.format(.browserToastDownloadFailed, item.filename))
     }
   }
@@ -191,6 +192,7 @@ extension BrowserLayerView {
   }
 
   func showToast(_ message: String, duration: TimeInterval = 2.4) {
+    guard mode.isOpen else { return }
     toastModel.show(message, duration: duration)
   }
 }

@@ -44,7 +44,7 @@ extension BrowserTabRuntime: WKUIDelegate {
 
   private func canHandleJSDialog(initiatedBy frame: WKFrameInfo) -> Bool {
     guard !isInvalidated, canPresentJSDialog?() == true else { return false }
-    return frame.isMainFrame || isSameOriginAsMainFrame(frame.securityOrigin)
+    return isAllowedSameOriginFrame(frame)
   }
 
   private func dialogOriginHost(for frame: WKFrameInfo) -> String? {

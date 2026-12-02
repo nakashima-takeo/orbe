@@ -5,7 +5,7 @@ import Foundation
   var mode: BrowserMode = .closed
   var isSidebarOpen = false
   var displayURL: BrowserDisplayURL?
-  var rawURL = ""
+  @ObservationIgnored var rawURL = ""
   var canGoBack = false
   var canGoForward = false
   var canReloadOrStop = false
@@ -23,18 +23,19 @@ import Foundation
   var consoleErrorCount = 0
   var isMoreMenuOpen = false
 
-  var onToggleSidebar: () -> Void = {}
-  var onBack: () -> Void = {}
-  var onForward: () -> Void = {}
-  var onReloadOrStop: () -> Void = {}
-  var onToggleConsole: () -> Void = {}
-  var onToggleFull: () -> Void = {}
-  var onToggleMoreMenu: () -> Void = {}
-  var onBeginURLEditing: () -> Void = {}
-  /// 確定入力を受け、URL として受理・遷移できたなら true（編集終了）、不可なら false（編集継続）。
-  var onCommitURL: (String) -> Bool = { _ in false }
-  var onCancelURL: () -> Void = {}
-  var onBlurURL: () -> Void = {}
+  @ObservationIgnored var onToggleSidebar: () -> Void = {}
+  @ObservationIgnored var onBack: () -> Void = {}
+  @ObservationIgnored var onForward: () -> Void = {}
+  @ObservationIgnored var onReloadOrStop: () -> Void = {}
+  @ObservationIgnored var onToggleConsole: () -> Void = {}
+  @ObservationIgnored var onToggleFull: () -> Void = {}
+  @ObservationIgnored var onToggleMoreMenu: () -> Void = {}
+  @ObservationIgnored var canFocusURL: () -> Bool = { true }
+  @ObservationIgnored var onBeginURLEditing: () -> Void = {}
+  /// 確定入力を受け、URL 遷移または Google 検索として受理・遷移できたなら true（編集終了）、不可なら false（編集継続）。
+  @ObservationIgnored var onCommitURL: (String) -> Bool = { _ in false }
+  @ObservationIgnored var onCancelURL: () -> Void = {}
+  @ObservationIgnored var onBlurURL: () -> Void = {}
 }
 
 /// リサイズ中のスナップ表示モデル。ドラッグしていない間は `kind == nil`。

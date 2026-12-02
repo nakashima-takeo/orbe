@@ -337,8 +337,13 @@ extension BrowserLayerViewTests {
     }
 
     browser.setConsoleOpen(true, focusingBrowser: false)
-    browser.consoleModel.evalFocusToken &+= 1
+    let runtimeBeforeCard = try XCTUnwrap(browser.mountedRuntime)
+    runtimeBeforeCard.consoleLog.appendConsoleEntry(level: .error, message: "underlying-err")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 1)
+    XCTAssertTrue(browser.consoleModel.activeLog === runtimeBeforeCard.consoleLog)
     flush(window)
+    let evalField = try XCTUnwrap(findPopoverTextField(in: browser.consoleDrawerHost))
+    XCTAssertTrue(window.makeFirstResponder(evalField))
     pumpMain(
       until: {
         (window.firstResponder as? NSTextView)?.isDescendant(of: browser.consoleDrawerHost) == true
@@ -347,8 +352,12 @@ extension BrowserLayerViewTests {
 
     browser.load(externalURL)
     flush(window)
-    XCTAssertTrue(browser.isShowingHandoffCard)
-    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    assertHandoffCardIsolatesConsoleState(
+      browser: browser, runtimeBeforeCard: runtimeBeforeCard)
+
+    // 再度カードへ遷移してフォーカス保護を確認済み。
+    browser.load(externalURL)
+    flush(window)
     XCTAssertFalse(browser.consoleModel.isEvalFocused, "Console 評価欄無効化時にフォーカス状態を解除する")
     XCTAssertEqual(focusDropResponders, [], "Console 評価欄無効化時に焦点が NSWindow へ落ちない")
     XCTAssertTrue(window.firstResponder === browser)

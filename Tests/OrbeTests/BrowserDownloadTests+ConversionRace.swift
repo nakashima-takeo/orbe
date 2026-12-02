@@ -41,6 +41,9 @@ extension BrowserDownloadTests {
     try assertSupersededLoadBeforeDidBecomeIsNotBroken(
       session: session, store: store, dlURL: dlURL, destURL: server.url(for: "/dest"),
       completed: { completed })
+    try assertDelayedResponsePolicyDoesNotPolluteSupersededPending(
+      session: session, store: store, dlURL: dlURL, destURL: server.url(for: "/dest"),
+      completed: { completed })
   }
 
   private func assertEarlyPolicyInterruptedErrorWaitsForDidBecome(
@@ -69,6 +72,10 @@ extension BrowserDownloadTests {
       pendingConvertedAfter102 = runtime.pendingNavigation?.didConvertToDownload == true
     }
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {
@@ -101,6 +108,10 @@ extension BrowserDownloadTests {
     let proxy = DownloadConversionRaceProxy(target: runtime)
     proxy.suppressFailProvisional = true
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {
@@ -121,7 +132,7 @@ extension BrowserDownloadTests {
       until: { runtime.pendingNavigation?.didStartProvisional == true }, timeout: 6,
       "前提: /hang の暫定遷移が開始する")
 
-    runtime.markPendingNavigationConvertedToDownload()
+    runtime.markPendingNavigationConvertedToDownload(responseURL: hangURL)
     let nav = try XCTUnwrap(runtime.pendingNavigation?.navigation)
     let cancelError = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
     runtime.webView(runtime.webView, didFailProvisionalNavigation: nav, withError: cancelError)
@@ -148,6 +159,10 @@ extension BrowserDownloadTests {
       _ = session.load(destURL)
     }
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {
@@ -159,13 +174,71 @@ extension BrowserDownloadTests {
     XCTAssertTrue(session.runtimes[tab.id] === runtime)
     XCTAssertEqual(store.tab(id: tab.id)?.url, destURL)
   }
+
+  private func assertDelayedResponsePolicyDoesNotPolluteSupersededPending(
+    session: BrowserSession, store: BrowserStore, dlURL: URL, destURL: URL,
+    completed: () -> [BrowserDownloadItem]
+  ) throws {
+    let tab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    session.load(dlURL)
+    let runtime = try XCTUnwrap(session.runtimes[tab.id])
+
+    var supersededBeforeResponsePolicy = false
+    var stalePolicy: WKNavigationResponsePolicy?
+    var destPendingConvertedAfterStaleResponse: Bool?
+    let proxy = DownloadConversionRaceProxy(target: runtime)
+    proxy.onBeforeResponsePolicy = { response in
+      guard !supersededBeforeResponsePolicy, response.response.url?.path == "/dl" else { return }
+      supersededBeforeResponsePolicy = true
+      _ = session.load(destURL)
+    }
+    proxy.onAfterResponsePolicyDecision = { _, policy in
+      guard supersededBeforeResponsePolicy, stalePolicy == nil else { return }
+      stalePolicy = policy
+      destPendingConvertedAfterStaleResponse = runtime.pendingNavigation?.didConvertToDownload
+    }
+    runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
+
+    pumpMain(
+      until: {
+        supersededBeforeResponsePolicy && stalePolicy != nil && runtime.committedURL == destURL
+          && !runtime.isLoading
+      }, timeout: 8, "先行ダウンロードの遅延 navigationResponse が後続 /dest を汚染せず完走する")
+    XCTAssertEqual(stalePolicy, .download, "不一致の遅延応答でもダウンロード自体は .download を返す")
+    XCTAssertEqual(
+      destPendingConvertedAfterStaleResponse, false,
+      "先行ダウンロードの遅延 navigationResponse で後続 /dest の pendingNavigation を汚染しない")
+    XCTAssertFalse(runtime.isInvalidated)
+    XCTAssertTrue(session.runtimes[tab.id] === runtime)
+    XCTAssertEqual(store.tab(id: tab.id)?.url, destURL)
+
+    // PSON 想定: 後続遷移が既に didStartProvisional == true でも URL 不一致なら汚染しない。
+    let hangTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let hangURL = dlURL.deletingLastPathComponent().appendingPathComponent("hang")
+    session.load(hangURL)
+    let hangRuntime = try XCTUnwrap(session.runtimes[hangTab.id])
+    pumpMain(
+      until: { hangRuntime.pendingNavigation?.didStartProvisional == true }, timeout: 5,
+      "/hang の暫定遷移開始")
+    hangRuntime.markPendingNavigationConvertedToDownload(responseURL: dlURL)
+    XCTAssertFalse(
+      hangRuntime.pendingNavigation?.didConvertToDownload == true,
+      "didStartProvisional == true でも URL 不一致の遅延応答ではマークしない")
+    hangRuntime.stopLoading()
+    _ = completed()
+  }
 }
 
 /// ダウンロード変換の IPC 到着順序と `didFailProvisionalNavigation` 非到達を決定論的に再現する薄い委譲ラッパー。
 @MainActor
-private final class DownloadConversionRaceProxy: NSObject, WKNavigationDelegate {
+final class DownloadConversionRaceProxy: NSObject, WKNavigationDelegate {
   weak var target: BrowserTabRuntime?
   var suppressFailProvisional = false
+  var onBeforeResponsePolicy: ((WKNavigationResponse) -> Void)?
   var onAfterResponsePolicyDecision: ((WKWebView, WKNavigationResponsePolicy) -> Void)?
   var onBeforeResponseDidBecome: (() -> Void)?
 
@@ -188,6 +261,7 @@ private final class DownloadConversionRaceProxy: NSObject, WKNavigationDelegate 
     _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
     decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
   ) {
+    onBeforeResponsePolicy?(navigationResponse)
     guard let target else {
       decisionHandler(.cancel)
       return

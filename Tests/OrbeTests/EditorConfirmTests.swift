@@ -142,8 +142,8 @@ final class EditorConfirmTests: OrbeTestCase {
     XCTAssertEqual(recorder.clickCounts, [1, 2], "閉じた後は、面の上の連打の押下が届く")
   }
 
-  /// 確認が出ている間、⌘ つきのエディターのキー（⌘⇧B）は消費して何もせず、窓のキー（⌘E）は窓へ渡す。確認が無ければ、同じ
-  /// ⌘⇧B は左の列を開閉する。
+  /// 確認が出ている間、⌘ つきのエディターのキー（⌘⇧B）やブラウザ専用 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は消費して
+  /// 何もせず、窓のキー（⌘E）は窓へ渡す。確認が無ければ、同じ ⌘⇧B は左の列を開閉する。
   func testWhileShownTheEditorsCommandKeysDoNothingAndTheWindowsKeysPassOn() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -158,6 +158,15 @@ final class EditorConfirmTests: OrbeTestCase {
     show(hosted)
     XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB), "⌘⇧B は消費する")
     XCTAssertEqual(pane.sidebar.isOpen, toggled, "確認の間の ⌘⇧B は左の列を開閉しない")
+    for event in [
+      NSEvent.key("l"), NSEvent.key("j"),
+      NSEvent.key("O", [.command, .shift]), NSEvent.key("i", [.command, .option]),
+    ] {
+      XCTAssertTrue(
+        pane.performKeyEquivalent(with: event),
+        "確認の間のブラウザ所有キー \(event.charactersIgnoringModifiers ?? "") は無動作消費する")
+    }
+    XCTAssertTrue(commands.isEmpty, "エディター・ブラウザ所有キーは窓へ渡らない")
     XCTAssertTrue(hosted.confirm.isShown)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("e")))
     XCTAssertEqual(commands, [.toggleEditorFace], "⌘E は窓へ渡る")

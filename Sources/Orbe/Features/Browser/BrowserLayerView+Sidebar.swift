@@ -20,15 +20,17 @@ extension BrowserLayerView {
     toolbar.onBack = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
-      self.closeSidebarOverlay(focusingBrowser: false)
-      self.goBack()
+      if self.goBack() {
+        self.closeSidebarOverlay(focusingBrowser: false)
+      }
       self.focusBrowser()
     }
     toolbar.onForward = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
-      self.closeSidebarOverlay(focusingBrowser: false)
-      self.goForward()
+      if self.goForward() {
+        self.closeSidebarOverlay(focusingBrowser: false)
+      }
       self.focusBrowser()
     }
     toolbar.onReloadOrStop = { [weak self] in
@@ -45,6 +47,11 @@ extension BrowserLayerView {
       let next: BrowserMode = self.mode == .full ? .sheet : .full
       self.requestModeChange(next, animated: true)
       self.focusBrowser()
+    }
+    toolbar.canFocusURL = { [weak self] in
+      guard let self else { return false }
+      return self.canAcceptInteractiveFocus && self.toolbar.isEditingURL
+        && self.interactionContext.allowsChromeInputFocus(.toolbarURL)
     }
     toolbar.onBeginURLEditing = { [weak self] in self?.beginURLEditing() }
     toolbar.onCommitURL = { [weak self] text in self?.commitURLEditing(text) ?? false }
@@ -77,6 +84,10 @@ extension BrowserLayerView {
       self?.openPopover(.editSpace(spaceId, confirmingDelete: confirmingDelete))
     }
 
+    popoverModel.canFocusFormInput = { [weak self] in
+      guard let self else { return false }
+      return self.canAcceptInteractiveFocus && self.interactionContext == .formPopover
+    }
     popoverModel.onBeforeFormUnmount = { [weak self] in
       guard let self else { return }
       self.reclaimFocusToSelfIfInside(self.popoverHost)
@@ -89,9 +100,8 @@ extension BrowserLayerView {
 
     newTabActions.canFocusInput = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && !self.isShowingHandoffCard && !self.hasNavigated
-        && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
-        && !self.isEditingURL
+      return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard && !self.hasNavigated
+        && self.interactionContext.allowsChromeInputFocus(.newTab)
     }
     newTabActions.onTapInputBox = { [weak self] in self?.handleNewTabInputBoxTap() }
     newTabActions.onCommitURL = { [weak self] text in self?.commitNewTabURL(text) ?? false }
@@ -249,24 +259,28 @@ extension BrowserLayerView {
 
   func closeTabFromSidebar(_ tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.closeTab(tabId, recordClosed: true)
     focusBrowser()
   }
 
   func handleTabMenuAction(_ action: BrowserContextMenu.TabAction, tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     BrowserContextMenu.execute(action, tabId: tabId, on: session)
     focusBrowser()
   }
 
   func clearTodayTabsFromSidebar(in spaceId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.clearTodayTabs(in: spaceId)
     focusBrowser()
   }
 
   func selectSpaceFromSidebar(_ selection: BrowserActiveSpaceSelection) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.selectSpace(selection)
     focusBrowser()
   }
@@ -291,6 +305,7 @@ extension BrowserLayerView {
 
   func selectQuickAccessTab(_ tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     let emptyTabId = reusableEmptyTodayTabId(excluding: tabId)
     guard session.selectTab(tabId) else { return }
     if let emptyTabId {
@@ -301,6 +316,7 @@ extension BrowserLayerView {
 
   func reopenClosedTabFromNewTab(_ id: Int64) {
     closePopover()
+    endURLEditingKeepingFocus()
     let emptyTabId = reusableEmptyTodayTabId(excluding: nil)
     guard session.reopenClosedTab(id: id) != nil else { return }
     if let emptyTabId {

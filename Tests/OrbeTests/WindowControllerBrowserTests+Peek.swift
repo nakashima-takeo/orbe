@@ -1,5 +1,6 @@
 import AppKit
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -34,12 +35,20 @@ extension WindowControllerBrowserTests {
     XCTAssertEqual(tab.group.view.mode, .editor, "下のエディターはめくらず全幅で残す")
     XCTAssertTrue(wc.window.firstResponder === focusBefore, "焦点は動かさない")
 
-    // ブラウザ透かし中は下層エディターの isPeekingOverlay が真になり、一覧外押下でも一覧が閉じない。
+    // ブラウザ透かし中は下層エディターの isPeekingOverlay が真になり、一覧外押下でも一覧・ドックポップアップが閉じない。
     pane.toggleItemList()
     XCTAssertTrue(pane.itemList.isOpen, "前提: 下層エディターの一覧が開いている")
     let outside = pane.convert(NSPoint(x: 10, y: 10), to: nil)
     pane.pressWillArrive(.mouse(.leftMouseDown, at: outside, in: window))
     XCTAssertTrue(pane.itemList.isOpen, "ブラウザ透かし中は下層エディターの一覧を閉じない")
+    pane.itemList.close(.escape)
+
+    let popupOwner = PeekTestPopupOwner()
+    pane.popup.open(popupOwner)
+    XCTAssertTrue(pane.popup.isOpen, "前提: 下層エディターのドックポップアップが開いている")
+    pane.pressWillArrive(.mouse(.leftMouseDown, at: outside, in: window))
+    XCTAssertTrue(pane.popup.isOpen, "ブラウザ透かし中は下層エディターのドックポップアップを閉じない")
+    pane.popup.close(.escape)
 
     // ブラウザ透かし中に下層 editorShownTab が変わってもブラウザ透かしを壊さない。
     wc.editorShownTab = nil
@@ -330,4 +339,12 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(wc.browserView.focusIsInside, "右シートに焦点が残らない")
     XCTAssertFalse(wc.browserView.isBrowserFocused, "右シートの焦点見た目が外れる")
   }
+}
+
+@MainActor
+private final class PeekTestPopupOwner: EditorPopupOwner {
+  func popupContent() -> AnyView { AnyView(Color.clear.frame(width: 80, height: 40)) }
+  func popupDidOpen() {}
+  func popupWillClose(_ dismissal: EditorDismissal) {}
+  func popupKeyEquivalent(_ event: NSEvent) -> Bool { false }
 }

@@ -32,12 +32,13 @@ struct BrowserMoreMenuPopover: View {
     let hasLivePage = session.hasLiveWebPage
     let hasUnderlyingHandoffPage = session.activeHandoffState?.hasUnderlyingPage ?? false
     let activeTab = store.activeTab
-    let activeProfile = session.activeProfileId.flatMap { store.profile(id: $0) }
+    let activeProfileId = session.activeProfileId
+    let activeProfile = activeProfileId.flatMap { store.profile(id: $0) }
     let hostLabel = session.activeSiteHostKey ?? localization.string(.browserNewTabTitle)
     let isAlwaysExternal =
       session.activeHandoffDomain.map { store.isExternalHandoffHost($0) } ?? false
     let zoomPercent = session.activeZoomPercent
-    let activeDownloadsCount = session.downloadManager.activeDownloads.count
+    let activeDownloadsCount = session.downloadManager.activeDownloads(for: activeProfileId).count
 
     VStack(alignment: .leading, spacing: 0) {
       siteIdentityHeader(host: hostLabel, profile: activeProfile)
@@ -67,7 +68,7 @@ struct BrowserMoreMenuPopover: View {
           .fill(profile.color.themeColor)
           .frame(width: Theme.Layout.browserSidebarDot, height: Theme.Layout.browserSidebarDot)
       }
-      fontResolver.text(host, base: Theme.Typography.browserURL)
+      fontResolver.text(host, base: Theme.Typography.browserSidebarProfilePill)
         .font(Font.theme.browserSidebarProfilePill)
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)

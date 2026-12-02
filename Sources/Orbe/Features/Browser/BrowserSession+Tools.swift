@@ -16,7 +16,8 @@ extension BrowserSession {
     }
     runtime.onConsoleChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.store.activeTab?.id == runtime.tabId
+        self.store.activeTab?.id == runtime.tabId,
+        self.handoffStates[runtime.tabId] == nil
       else { return }
       self.onActiveConsoleChange?(runtime)
     }
@@ -28,7 +29,9 @@ extension BrowserSession {
     }
     wireRuntimeDownloadHooks(runtime)
     runtime.canPresentJSDialog = { [weak self, weak runtime] in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.handoffStates[runtime.tabId] == nil
+      else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
     }
     runtime.shouldInterceptMainFrameNavigation = { [weak self, weak runtime] url, allowsAutoOpen in
@@ -50,8 +53,22 @@ extension BrowserSession {
         download.cancel(nil)
         return
       }
+      let tabId = runtime.tabId
       self.downloadManager.attach(
-        download, profileId: runtime.profileId, suggestedName: suggestedName)
+        download, profileId: runtime.profileId, suggestedName: suggestedName,
+        shouldAllowRedirect: { [weak self] url in
+          guard let self else { return false }
+          let bypassed = self.bypassedHandoffHostsByTab[tabId] ?? []
+          if case .externalWithCard = BrowserURLRouter.route(
+            url: url,
+            source: .browser,
+            externalHosts: self.store.externalHandoffHosts,
+            bypassedHosts: bypassed)
+          {
+            return false
+          }
+          return true
+        })
     }
     runtime.storedTabURL = { [weak self, weak runtime] in
       guard let self, let runtime else { return nil }

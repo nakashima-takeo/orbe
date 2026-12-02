@@ -146,7 +146,6 @@ extension BrowserLayerView {
     webView?.frame = contentView.bounds
     newTabHost.frame = contentView.bounds
     handoffHost.frame = contentView.bounds
-    snapshotOverlay?.frame = contentView.bounds
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     consoleDrawerHost.frame = viewportLayout.consoleFrame
     if let placement = viewportLayout.consolePlacement, consoleModel.placement != placement {
@@ -175,6 +174,16 @@ extension BrowserLayerView {
         guard let self, self.isSidebarOverlay else { return }
         self.session.cancelActiveTabDialogs()
         self.reclaimFocusToSelfIfInside(self.contentStage)
+      }
+    } else if mode.isOpen && lastLayoutWasSidebarOverlay && sidebarLayout.isVisible
+      && !sidebarLayout.isOverlay
+    {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.mode.isOpen, self.isSidebarOpen, !self.isSidebarOverlay,
+          self.window?.isKeyWindow == true, self.window?.firstResponder === self,
+          self.interactionContext == .page, !self.isHostOverlayOpen, !self.isPeeking
+        else { return }
+        self.focusBrowser()
       }
     }
     lastLayoutWasSidebarOverlay = mode.isOpen && sidebarLayout.isOverlay
@@ -255,6 +264,7 @@ extension BrowserLayerView {
     guard handoffCardModel.frozenState != nil else { return }
     handoffCardModel.frozenState = nil
     syncToolbar(from: mountedRuntime)
+    syncConsoleState()
   }
 
   private func fadeLayer(_ kind: Fade) -> CALayer? {
@@ -274,10 +284,7 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    let showingCard = effectiveShowingHandoffCard
-    handoffHost.isHidden = !showingCard
-    newTabHost.isHidden = showingCard || hasNavigated
-    webView?.isHidden = showingCard
+    syncContentVisibility(for: mountedRuntime)
     findBarHost.isHidden = !findController.isOpen
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     popoverHost.isHidden = !isPopoverOpen

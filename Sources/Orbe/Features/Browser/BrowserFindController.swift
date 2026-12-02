@@ -122,9 +122,8 @@ final class BrowserFindController {
     }
   }
 
-  func close(clearingWebView overrideWebView: WKWebView? = nil) {
-    let target = overrideWebView ?? activeWebView
-    if let target {
+  func close() {
+    if let target = activeWebView {
       clearHighlights(in: target)
     }
     findGeneration &+= 1
@@ -135,7 +134,7 @@ final class BrowserFindController {
     resetMatchCounts()
   }
 
-  func clearHighlights(in webView: WKWebView) {
+  private func clearHighlights(in webView: WKWebView) {
     webView.callAsyncJavaScript(
       Self.clearScript, arguments: [:], in: nil, in: Self.world, completionHandler: nil)
   }

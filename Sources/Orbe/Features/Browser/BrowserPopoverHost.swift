@@ -14,8 +14,9 @@ enum BrowserPopoverState: Equatable {
 /// ビュー内ポップオーバーの観測モデルと一方向コールバック。
 @Observable final class BrowserPopoverModel {
   var state: BrowserPopoverState?
-  var onBeforeFormUnmount: () -> Void = {}
-  var onDismiss: () -> Void = {}
+  @ObservationIgnored var canFocusFormInput: () -> Bool = { true }
+  @ObservationIgnored var onBeforeFormUnmount: () -> Void = {}
+  @ObservationIgnored var onDismiss: () -> Void = {}
   let moreMenuActions = BrowserMoreMenuActions()
   let downloadsActions = BrowserDownloadsActions()
 }
@@ -102,6 +103,7 @@ struct BrowserPopoverOverlayRoot: View {
       cardPanel(placement: placement) {
         BrowserProfilePopover(
           session: session, localization: localization,
+          canFocusFormInput: model.canFocusFormInput,
           onBeforeFormUnmount: model.onBeforeFormUnmount, onDismiss: model.onDismiss)
       }
 
@@ -109,6 +111,7 @@ struct BrowserPopoverOverlayRoot: View {
       cardPanel(placement: placement) {
         BrowserSpacePopover(
           mode: .create, session: session, localization: localization,
+          canFocusFormInput: model.canFocusFormInput,
           onDismiss: model.onDismiss)
       }
 
@@ -117,6 +120,7 @@ struct BrowserPopoverOverlayRoot: View {
         BrowserSpacePopover(
           mode: .edit(spaceId: spaceId, confirmingDelete: confirmingDelete),
           session: session, localization: localization,
+          canFocusFormInput: model.canFocusFormInput,
           onRequestDeleteConfirm: { id in
             model.onBeforeFormUnmount()
             model.state = .editSpace(id, confirmingDelete: true)
@@ -133,7 +137,9 @@ struct BrowserPopoverOverlayRoot: View {
     case .downloads:
       cardPanel(placement: placement) {
         BrowserDownloadsPopover(
-          manager: session.downloadManager, localization: localization,
+          manager: session.downloadManager,
+          profileId: session.activeProfileId,
+          localization: localization,
           actions: model.downloadsActions)
       }
     }

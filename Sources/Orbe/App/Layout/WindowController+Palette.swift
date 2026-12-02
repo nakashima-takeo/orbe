@@ -7,7 +7,7 @@ extension WindowController {
   func overlayDidChange() {
     MainActor.assumeIsolated {
       if model.overlay != .none {
-        browserSession.cancelActiveTabDialogs()
+        browserView.prepareForHostOverlay()
       }
       syncBrowserAppleHandoffActivity()
     }

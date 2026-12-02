@@ -21,6 +21,7 @@ extension BrowserLayerView {
   override func scrollWheel(with event: NSEvent) {}
 
   override func keyDown(with event: NSEvent) {
+    guard mode.isOpen && !isHostOverlayOpen else { return }
     if isPlainEscape(event) {
       dismissOverlayOnEscape()
       return
@@ -28,11 +29,14 @@ extension BrowserLayerView {
     if interactionContext == .jsDialog, isPlainReturn(event),
       !isTextEditorInside(jsDialogHost)
     {
-      dialogModel.confirmCurrent()
+      if !event.isARepeat {
+        dialogModel.confirmCurrent()
+      }
     }
   }
 
   override func cancelOperation(_ sender: Any?) {
+    guard mode.isOpen && !isHostOverlayOpen else { return }
     dismissOverlayOnEscape()
   }
 
@@ -51,7 +55,9 @@ extension BrowserLayerView {
     if interactionContext == .jsDialog, isPlainReturn(event),
       !isTextEditorInside(jsDialogHost)
     {
-      dialogModel.confirmCurrent()
+      if !event.isARepeat {
+        dialogModel.confirmCurrent()
+      }
       return true
     }
     guard let action = Keybindings.chromeAction(for: event) else {

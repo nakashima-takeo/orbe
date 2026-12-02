@@ -131,27 +131,58 @@ extension DesignFlowSnapshotTests {
     browser.syncConsoleState()
   }
 
-  /// 6. ダウンロード一覧ポップオーバー＋サイドバー下部進行中カード（Dark）。
+  /// 6. ダウンロード一覧ポップオーバー＋サイドバー下部進行中カード（Dark・実 `WKDownload` 駆動）。
   private func captureDownloadsShot(
     window: NSWindow, stage: NSView, browser: BrowserLayerView, idx: inout Int
   ) throws {
     window.appearance = NSAppearance(named: .darkAqua)
     let profileId = try XCTUnwrap(browser.session.activeProfileId)
-    let now = Date()
+    let runtime = try XCTUnwrap(browser.mountedRuntime)
     let manager = browser.session.downloadManager
-    manager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "webkit-trace-2026.json",
-        destinationURL: URL(fileURLWithPath: "/tmp/webkit-trace-2026.json"),
-        receivedBytes: 1_240_000, expectedBytes: 1_240_000,
-        state: .completed, startedAt: now.addingTimeInterval(-90)))
-    manager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "orbe-browser-bundle-v12.dmg",
-        destinationURL: URL(fileURLWithPath: "/tmp/orbe-browser-bundle-v12.dmg"),
-        receivedBytes: 42_600_000, expectedBytes: 66_500_000,
-        state: .inProgress, startedAt: now))
 
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/trace": .response(
+        status: "200 OK", contentType: "application/json",
+        headers: [("Content-Disposition", "attachment; filename=\"webkit-trace-2026.json\"")],
+        body: Data(repeating: 0x20, count: 64 * 1024)),
+      "/bundle": .partialBinary(
+        contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"orbe-browser-bundle-v12.dmg\"")],
+        head: Data(repeating: 0x41, count: 64 * 1024),
+        totalLength: 100 * 1024),
+    ])
+    defer {
+      browser.closePopover()
+      manager.cancelAndPurge(profileId: profileId)
+      browser.toastModel.clear()
+      browser.setSidebarOpen(false)
+      server.stop()
+    }
+
+    runtime.webView.startDownload(using: URLRequest(url: server.url(for: "/trace"))) { download in
+      MainActor.assumeIsolated { runtime.onDownloadRequested?(download, "webkit-trace-2026.json") }
+    }
+    pumpMain(
+      until: {
+        manager.items(for: profileId).contains {
+          $0.filename == "webkit-trace-2026.json" && $0.state == .completed
+        }
+      }, timeout: 8, "視覚確認用の完了ダウンロード完了")
+
+    runtime.webView.startDownload(using: URLRequest(url: server.url(for: "/bundle"))) { download in
+      MainActor.assumeIsolated {
+        runtime.onDownloadRequested?(download, "orbe-browser-bundle-v12.dmg")
+      }
+    }
+    pumpMain(
+      until: {
+        manager.activeDownloads(for: profileId).contains {
+          $0.filename == "orbe-browser-bundle-v12.dmg" && $0.receivedBytes > 0
+            && $0.expectedBytes > 0
+        }
+      }, timeout: 8, "視覚確認用の進行中ダウンロード進捗反映")
+
+    browser.toastModel.clear()
     browser.setMode(.full, animated: false)
     browser.setSidebarOpen(true)
     browser.setFocused(true)
@@ -159,10 +190,6 @@ extension DesignFlowSnapshotTests {
     try writeBrowserShot(
       stage: stage, browser: browser, captureWeb: true, idx: &idx,
       label: "downloads_popover_and_card_dark")
-
-    browser.closePopover()
-    manager.cancelAndPurge(profileId: profileId)
-    browser.setSidebarOpen(false)
   }
 
   /// 7. ビュー内 JS ダイアログカード（prompt + 2 件目抑止チェック付き confirm、Dark）。
@@ -179,10 +206,16 @@ extension DesignFlowSnapshotTests {
     stage.layoutSubtreeIfNeeded()
     let webView = try XCTUnwrap(browser.webView)
 
+    let snapshot = BrowserWebSnapshotOverlay(browser: browser)
     var snapshotReady = false
-    browser.captureWebSnapshot { _ in snapshotReady = true }
+    var snapshotCaptured = false
+    snapshot.capture { ok in
+      snapshotCaptured = ok
+      snapshotReady = true
+    }
     pumpMain(until: { snapshotReady }, timeout: 5, "JS ダイアログ背景スナップショット取得")
-    defer { browser.clearWebSnapshot() }
+    XCTAssertTrue(snapshotCaptured, "JS ダイアログ背景スナップショット取得に失敗した")
+    defer { snapshot.clear() }
 
     var scriptFinished = false
     webView.evaluateJavaScript(

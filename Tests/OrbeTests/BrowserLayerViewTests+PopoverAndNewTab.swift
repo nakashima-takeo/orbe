@@ -15,7 +15,7 @@ import XCTest
 /// 空タブのゴミが溜まる、あるいは常駐入力欄で Esc 後にクリック再フォーカスすると blur が壊れる。
 extension BrowserLayerViewTests {
   private func findTextField(in view: NSView) -> NSTextField? {
-    if let field = view as? NSTextField { return field }
+    if let field = view as? NSTextField, field.isEditable { return field }
     for subview in view.subviews {
       if let found = findTextField(in: subview) { return found }
     }

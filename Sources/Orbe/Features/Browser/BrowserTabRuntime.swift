@@ -53,15 +53,15 @@ final class BrowserTabRuntime: NSObject {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = dataStore
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    config.userContentController.addUserScript(BrowserConsoleLog.makeBootstrapScript())
+    config.userContentController.addUserScript(consoleLog.makeBootstrapScript())
     let view = WKWebView(frame: .zero, configuration: config)
     view.autoresizingMask = [.width, .height]
     view.isInspectable = true
     self.webView = view
     super.init()
-    let messageHandler = WeakScriptMessageHandler { [weak self] message in
-      guard let self, !self.isInvalidated else { return }
-      self.consoleLog.handleScriptMessage(message)
+    let messageHandler = WeakScriptMessageHandler(target: self) { runtime, message in
+      guard !runtime.isInvalidated else { return }
+      runtime.consoleLog.handleScriptMessage(message)
     }
     view.configuration.userContentController.add(
       messageHandler, contentWorld: .page, name: BrowserConsoleLog.messageHandlerName)
@@ -189,30 +189,34 @@ final class BrowserTabRuntime: NSObject {
     if notify { notifyStateChange() }
   }
 
-  func goBack() {
-    guard !isInvalidated else { return }
+  @discardableResult
+  func goBack() -> Bool {
+    guard !isInvalidated, webView.canGoBack else { return false }
     let initialItem = webView.backForwardList.currentItem
     let targetURL = webView.backForwardList.backItem?.url
     let allowsSameDocument = allowsSameDocumentHistoryCompletion(to: targetURL)
-    let navigation = webView.goBack()
+    guard let navigation = webView.goBack() else { return false }
     beginPendingNavigation(
       PendingNavigation(
         navigation: navigation, requestedURL: targetURL,
         allowsSameDocumentCompletion: allowsSameDocument,
         initialBackForwardItem: initialItem))
+    return true
   }
 
-  func goForward() {
-    guard !isInvalidated else { return }
+  @discardableResult
+  func goForward() -> Bool {
+    guard !isInvalidated, webView.canGoForward else { return false }
     let initialItem = webView.backForwardList.currentItem
     let targetURL = webView.backForwardList.forwardItem?.url
     let allowsSameDocument = allowsSameDocumentHistoryCompletion(to: targetURL)
-    let navigation = webView.goForward()
+    guard let navigation = webView.goForward() else { return false }
     beginPendingNavigation(
       PendingNavigation(
         navigation: navigation, requestedURL: targetURL,
         allowsSameDocumentCompletion: allowsSameDocument,
         initialBackForwardItem: initialItem))
+    return true
   }
 
   @discardableResult
@@ -247,11 +251,22 @@ final class BrowserTabRuntime: NSObject {
     return committedPage != nil || lastRequestedURL != nil || webView.url != nil
   }
 
+  func stopLoading() {
+    guard !isInvalidated else { return }
+    webView.stopLoading()
+    if let pending = pendingNavigation, !pending.didStartProvisional {
+      markSuperseded(pending)
+      pendingNavigation = nil
+      restoreLastRequestedURLToCommitted()
+      syncNavigationState()
+    }
+  }
+
   @discardableResult
   func reloadOrStop() -> Bool {
     guard !isInvalidated, hasNavigated else { return false }
     if isLoading || webView.isLoading {
-      webView.stopLoading()
+      stopLoading()
       return true
     }
     return reloadPage()

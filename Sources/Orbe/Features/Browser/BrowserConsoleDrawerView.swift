@@ -16,7 +16,6 @@ final class BrowserConsoleDrawerModel {
   var filter: BrowserConsoleFilter = .all
   var placement: BrowserConsolePlacement = .right
   var evalText = ""
-  var evalFocusToken = 0
   var isEvalFocused = false
   var canEvaluate = false
   /// 現在アクティブタブの Console ログ（タブ切替ごとに差し替える）。
@@ -25,8 +24,8 @@ final class BrowserConsoleDrawerModel {
 
 /// Console / Network ドロワーから `BrowserLayerView` への一方向コールバック束。
 final class BrowserConsoleDrawerActions {
-  var canFocusEval: () -> Bool = { true }
   var onSelectTab: (BrowserConsoleTab) -> Void = { _ in }
+  var onSelectFilter: (BrowserConsoleFilter) -> Void = { _ in }
   var onClear: () -> Void = {}
   var onOpenSafariInspector: () -> Void = {}
   var onClose: () -> Void = {}
@@ -167,10 +166,8 @@ struct BrowserConsoleDrawerView: View {
             text: $model.evalText,
             placeholder: localization.string(.browserConsoleEvalPlaceholder),
             font: Theme.Typography.browserConsoleLog,
-            focusToken: model.evalFocusToken,
             selectAllOnFocus: false,
             clearOnCommit: true,
-            canFocus: actions.canFocusEval,
             onFocusChange: { model.isEvalFocused = $0 },
             onCommit: actions.onEvaluate,
             onCancel: actions.onCancelEval
@@ -254,7 +251,7 @@ struct BrowserConsoleDrawerView: View {
           .fill(selected ? Color.theme.selectionFill : .clear)
       )
       .contentShape(Rectangle())
-      .onTapGesture { model.filter = filter }
+      .onTapGesture { actions.onSelectFilter(filter) }
   }
 
   private var inspectorButton: some View {

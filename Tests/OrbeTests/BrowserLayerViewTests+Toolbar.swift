@@ -313,7 +313,7 @@ extension BrowserLayerViewTests {
   }
 
   private func firstTextField(in view: NSView) -> NSTextField? {
-    if let field = view as? NSTextField { return field }
+    if let field = view as? NSTextField, field.isEditable { return field }
     for subview in view.subviews {
       if let found = firstTextField(in: subview) { return found }
     }

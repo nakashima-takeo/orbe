@@ -144,7 +144,9 @@ extension WindowControllerBrowserTests {
 
     // 2. Console 評価欄編集中: 境界 consoleDrawerHost ＋ IME 変換中 ⌘B / Esc 素通し。
     XCTAssertTrue(window.performKeyEquivalent(with: .key("i", [.command, .option])))
-    wc.browserView.consoleModel.evalFocusToken &+= 1
+    layout(wc)
+    let evalField = try XCTUnwrap(findFirstTextField(in: wc.browserView.consoleDrawerHost))
+    XCTAssertTrue(window.makeFirstResponder(evalField))
     let evalEditor = try waitEditor(
       in: wc.browserView.consoleDrawerHost, window: window, "Console 評価欄に焦点")
     XCTAssertTrue(window.keyViewContainmentBoundary?() === wc.browserView.consoleDrawerHost)
@@ -286,5 +288,13 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(wc.browserView.isSidebarOpen, "1 回目の Esc ではオーバーレイを閉じない")
     XCTAssertTrue(window.performKeyEquivalent(with: esc))
     XCTAssertFalse(wc.browserView.isSidebarOpen, "2 回目の Esc で狭幅オーバーレイを閉じる")
+  }
+
+  private func findFirstTextField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable { return field }
+    for child in view.subviews {
+      if let found = findFirstTextField(in: child) { return found }
+    }
+    return nil
   }
 }
