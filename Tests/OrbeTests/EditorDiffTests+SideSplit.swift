@@ -10,11 +10,12 @@ import XCTest
 /// 付いて動き、左右の面の幅が変わって対の行の上端は揃い続け、片側の最小幅で止まる。ダブルクリックで等分に戻る。覚えた比は、
 /// 本体の幅が変わっても保たれ（狭まって最小幅で止めた表示では書き換えない）、同じ連（同じ worktree のタブの並び。
 /// エディターを 1 つ共有する）の別の diff に残り、別の連は等分から始まる。本体が並列の diff でなくなれば、当たりは押下を
-/// 受けない。
+/// 受けず、ポインタが載っていたときの強調も消える。
 ///
 /// 壊れると何が起きるか: 境を掴めない・ドラッグしても面が付いてこない・片側が潰れる。比を変えると左右の行がずれる。ダブルクリックで
 /// 戻した直後に境がまた動く。窓を一度狭めただけで、広げても覚えた比に戻らない。ファイルを替えるたびに等分へ戻る。見えない
-/// 当たりが文書やインラインの diff の上に残り、押下とカーソルを奪って、ドラッグすると比まで書き換わる。
+/// 当たりが文書やインラインの diff の上に残り、押下とカーソルを奪って、ドラッグすると比まで書き換わる。インラインを経て並列に
+/// 戻ると、ポインタの無い境に強調の線が残る。
 extension EditorDiffTests {
   /// 本体の幅が `body` になる窓で、根のタブを窓に載せる（左の列は既定の幅で開いている）。
   private func tab(body: CGFloat) -> (TerminalTab, NSWindow) {
@@ -169,19 +170,24 @@ extension EditorDiffTests {
     XCTAssertEqual(sideWidths(other.group.view.editor, otherDiff), [700, 700], "別の連は等分から")
   }
 
-  /// 並列からインラインへ替わっても、本体が文書へ替わっても、境の当たりは元の境の位置の押下を受けない。
+  /// 並列からインラインへ替わっても、本体が文書へ替わっても、境の当たりは元の境の位置の押下を受けない。替わる前にポインタが
+  /// 載っていた強調も、並列へ戻ったときに残らない（外されている間のポインタの出入りは当たりに届かない）。
   func testTheDividerHandleLeavesWithTheSideBySideDiff() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(body: 1401)
     let pane = tab.group.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     XCTAssertTrue(hit(pane, 700.5) === pane.diffDividerHandle, "前提: 並列では当たりが受ける")
+    pane.diffDividerHandle.mouseEntered(
+      with: .mouse(.mouseMoved, at: pane.convert(bodyPoint(pane, 700.5), to: nil), in: window))
+    XCTAssertTrue(pane.diffDividerHandle.isHighlighted, "前提: ポインタが載って強調している")
 
     resize(window, body: 999)
     pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "インライン")
     XCTAssertFalse(hit(pane, 700.5) === pane.diffDividerHandle, "インラインの上に当たりが残らない")
     resize(window, body: 1401)
     pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列へ戻る")
+    XCTAssertFalse(pane.diffDividerHandle.isHighlighted, "並列へ戻った境に、前の強調が残らない")
 
     let document = try tab.group.editor.open(try caseFile("doc.swift", "let a = 1\n"), as: .pinned)
     tab.group.editor.show(document)

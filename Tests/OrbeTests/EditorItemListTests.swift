@@ -28,7 +28,7 @@ final class EditorItemListTests: OrbeTestCase {
     func row(at index: Int) -> EditorItemListRow {
       reads += 1
       if headings.contains(index) { return .heading(title: "h", count: count, key: nil) }
-      return .file(.init(chip: FileChip(glyph: "S", hue: nil), name: "r\(index)", directory: ""))
+      return .file(.init(name: "r\(index)", directory: ""))
     }
 
     func id(at index: Int) -> AnyHashable? { headings.contains(index) ? nil : AnyHashable(index) }

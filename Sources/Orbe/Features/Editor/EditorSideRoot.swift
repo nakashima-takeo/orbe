@@ -118,13 +118,14 @@ struct EditorIconButton: View {
   }
 }
 
-/// 折りたたみのシェブロン（既定 16）。開いていると 90° 回る。
+/// 折りたたみのシェブロン（既定 16・`editor.icon`）。開いていると 90° 回る。
 struct TreeChevron: View {
   let open: Bool
   var size = Theme.Layout.editorChevron
+  var color = Color.theme.editorIcon
 
   var body: some View {
-    EditorGlyphView(glyph: EditorGlyphs.chevron, size: size, color: Color.theme.editorIcon)
+    EditorGlyphView(glyph: EditorGlyphs.chevron, size: size, color: color)
       .rotationEffect(open ? .degrees(90) : .zero)
       .frame(width: size)
   }

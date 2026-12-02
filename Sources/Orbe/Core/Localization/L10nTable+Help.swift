@@ -39,6 +39,8 @@ extension L10n {
     .helpShortcutToggleEditorItemList: (
       "エディターのファイルの一覧を開く・閉じる", "Show or hide the editor's file list"
     ),
+    .helpShortcutNextEditorScreen: ("エディターの次の画面へ", "Next editor screen"),
+    .helpShortcutPrevEditorScreen: ("エディターの前の画面へ", "Previous editor screen"),
     .helpShortcutFindInProject: ("プロジェクト全体を検索", "Search the whole project"),
     .helpShortcutScmCommit: ("ソース管理のメッセージでコミット", "Commit from the Source Control message"),
     .helpShortcutScmCommitAndPush: (

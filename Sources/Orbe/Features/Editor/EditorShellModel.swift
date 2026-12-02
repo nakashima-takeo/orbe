@@ -42,7 +42,6 @@ final class EditorShellModel {
 
   /// 今の項目のファイルの写し（ボタンに出すもの）。
   struct CurrentFile: Equatable {
-    let chip: FileChip
     /// 親のパス（根の下なら根からの相対のディレクトリに `/` を付けたもの。根の直下なら空。根の外なら `~` で縮めた絶対の
     /// ディレクトリ）。
     let directory: String

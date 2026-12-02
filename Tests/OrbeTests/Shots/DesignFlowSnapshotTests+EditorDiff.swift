@@ -11,7 +11,8 @@ import XCTest
 /// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は左右それぞれの幅で折り返して、対の行の高さを揃える——
 /// 段の少ない側の行の下の字の無い段と、足した長い段落の反対側の詰め物は斜線。dark / light）、削除の多い区間、表示できない一文、
 /// 新しいファイル・消したファイル（版が無い側は 0 行。見えている高さより長く消したファイルは削除行の頭から開く）、diff の
-/// 中で編集して未保存にした文書がタブ行に残ったまま別の diff へ移った姿を撮る。
+/// 中で編集して未保存にした文書がタブ行に残ったまま別の diff へ移った姿、並列の左右の境にポインタを載せて境を強調した姿を
+/// 撮る。
 extension DesignFlowSnapshotTests {
   func testEditorDiff() throws {
     let stage = try DiffStage(queries: queriesRoot)
@@ -72,6 +73,25 @@ extension DesignFlowSnapshotTests {
             try stage.dirtyThenOpenAnother()
           }
         ),
+      ])
+  }
+
+  /// 並列の左右の境にポインタを載せると、境が accent の色で太く出て、離すと元の線に戻る。
+  func testEditorDiffDivider() throws {
+    let stage = try DiffStage(queries: queriesRoot)
+    defer { stage.close() }
+    try stage.shoot(
+      "editor_diff_divider", to: previewDir("flows"),
+      steps: [
+        (
+          "side",
+          {
+            try stage.open("Sources/HookBuffer.swift", .workingTree)
+            stage.select(.side)
+          }
+        ),
+        ("hover", { stage.scene.pane.diffDividerHandle.hover(true) }),
+        ("left", { stage.scene.pane.diffDividerHandle.hover(false) }),
       ])
   }
 

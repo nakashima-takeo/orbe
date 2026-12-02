@@ -118,6 +118,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/OptionHoldMonitorTests\\.swift"
       - ".*/Tests/OrbeTests/OptionHoldDriver\\.swift"
       - ".*/Tests/OrbeTests/EditorPerfTestSupport\\.swift"
+      - ".*/Tests/OrbeTests/PullRequestPaneTests\\+ScreenCycle\\.swift"
     # 押下で追跡ループに入る部品（入力欄、選べる文字）は、離すイベントがキューに来るまで押下の `sendEvent` から戻らない。
     # 止まるかどうかは押す相手で決まり、呼び出しの綴りからは読めないので、アプリの配送の口そのものを見る。
     # `\s*` は swift format の折返しを許すため。
