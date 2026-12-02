@@ -32,7 +32,6 @@ extension BrowserLayerView {
     }
     displayedSpaceId = nextSpaceId
     displayedTabId = nextTabId
-    clearWebSnapshot()
     attachRuntimeWebView(next)
     syncContentVisibility(for: next)
     syncToolbar(from: next)
@@ -83,7 +82,6 @@ extension BrowserLayerView {
       if findController.isOpen {
         closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
       }
-      clearWebSnapshot()
     }
     if isNowEmpty && !wasEmpty {
       newTabModel.inputText = ""

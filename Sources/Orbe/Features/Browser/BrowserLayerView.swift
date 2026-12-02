@@ -53,9 +53,6 @@ final class BrowserLayerView: NSView {
   let snapBadgeHost: BrowserSnapBadgeHost
   let peekRailView = BrowserPassthroughView()
 
-  /// `visual-check` 撮影中のみ `contentView` へ一時配置する `WKWebView.takeSnapshot` 合成面。
-  var snapshotOverlay: NSImageView?
-
   /// 現在マウント中のアクティブタブ実行体（弱参照。強参照は `session.runtimes` が所有）。
   weak var mountedRuntime: BrowserTabRuntime?
   var displayedSpaceId: UUID?

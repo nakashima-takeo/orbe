@@ -33,7 +33,6 @@ extension DesignFlowSnapshotTests {
     }
     window.contentView = stage
     defer {
-      browser.clearWebSnapshot()
       window.contentView = nil
     }
 
@@ -313,18 +312,20 @@ extension DesignFlowSnapshotTests {
   ) throws {
     stage.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date().addingTimeInterval(0.12))
-    if captureWeb {
+    let snapshot = captureWeb ? BrowserWebSnapshotOverlay(browser: browser) : nil
+    if let snapshot {
       var done = false
-      browser.captureWebSnapshot { _ in done = true }
+      var captured = false
+      snapshot.capture { ok in
+        captured = ok
+        done = true
+      }
       pumpMain(until: { done }, timeout: 5, "WKWebView.takeSnapshot 完了")
+      XCTAssertTrue(captured, "WKWebView.takeSnapshot に失敗した（\(label)）")
       stage.layoutSubtreeIfNeeded()
       RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
-    defer {
-      if captureWeb {
-        browser.clearWebSnapshot()
-      }
-    }
+    defer { snapshot?.clear() }
     let rep = try XCTUnwrap(stage.bitmapImageRepForCachingDisplay(in: stage.bounds))
     stage.cacheDisplay(in: stage.bounds, to: rep)
     let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))

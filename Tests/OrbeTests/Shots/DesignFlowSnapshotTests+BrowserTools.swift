@@ -179,10 +179,16 @@ extension DesignFlowSnapshotTests {
     stage.layoutSubtreeIfNeeded()
     let webView = try XCTUnwrap(browser.webView)
 
+    let snapshot = BrowserWebSnapshotOverlay(browser: browser)
     var snapshotReady = false
-    browser.captureWebSnapshot { _ in snapshotReady = true }
+    var snapshotCaptured = false
+    snapshot.capture { ok in
+      snapshotCaptured = ok
+      snapshotReady = true
+    }
     pumpMain(until: { snapshotReady }, timeout: 5, "JS ダイアログ背景スナップショット取得")
-    defer { browser.clearWebSnapshot() }
+    XCTAssertTrue(snapshotCaptured, "JS ダイアログ背景スナップショット取得に失敗した")
+    defer { snapshot.clear() }
 
     var scriptFinished = false
     webView.evaluateJavaScript(

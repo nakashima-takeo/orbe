@@ -146,7 +146,6 @@ extension BrowserLayerView {
     webView?.frame = contentView.bounds
     newTabHost.frame = contentView.bounds
     handoffHost.frame = contentView.bounds
-    snapshotOverlay?.frame = contentView.bounds
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     consoleDrawerHost.frame = viewportLayout.consoleFrame
     if let placement = viewportLayout.consolePlacement, consoleModel.placement != placement {
