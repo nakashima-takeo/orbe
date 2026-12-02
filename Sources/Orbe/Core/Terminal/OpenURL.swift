@@ -3,7 +3,7 @@ import GhosttyKit
 import UniformTypeIdentifiers
 
 /// libghostty の OPEN_URL アクションのうち、正規表現で検出したリンク（見えている文字列が対象）の
-/// host 側処理。NSWorkspace で開く。これを実装しないと libghostty の
+/// host 側処理。HTTP(S) は共通 URL ルータへ委譲し、その他は NSWorkspace で開く。これを実装しないと libghostty の
 /// フォールバック（`internal_os.open`）が走り、`os/open.zig` の無限ループ
 /// （stderr の改行を消費しないループ）を踏んで CPU 暴走・ログ洪水になる。
 /// OSC 8（端末出力が対象を隠せるリンク）は `UntrustedLink` の判定を通す。

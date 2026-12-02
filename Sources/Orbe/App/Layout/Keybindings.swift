@@ -10,7 +10,7 @@ enum ChromeAction {
   case showClosedAgentsPalette  // 閉じたエージェント パレットを開く
   case nextTab
   case prevTab
-  case find  // 検索（端末はスクロールバック・エディターはファイル内）
+  case find  // 検索（端末はスクロールバック・エディターはファイル内・ブラウザはページ内）
   case findInProject  // プロジェクト全体を検索（エディターの検索パネル）
   case switchWorkspace  // workspace コマンドパレットを開く
   case launchDefaultAgent  // デフォルトエージェントを新タブで起動
@@ -118,9 +118,8 @@ extension ChromeAction {
     }
   }
 
-  /// WindowController へ届く window コマンドへの写像。surface ローカル操作は nil。
-  /// 面の経路（`SurfaceView.perform`・`EditorPaneView.performKeyEquivalent`）と window レベル経路
-  /// （`ChromeHostingView`）が共有する単一ソース mapping（網羅 switch）。
+  /// WindowController へ届く window コマンドへの写像。各面ローカル操作は nil。
+  /// 各面のキー経路と window レベル経路（`ChromeHostingView`）が共有する単一ソース mapping（網羅 switch）。
   var windowCommand: WindowCommand? {
     switch self {
     case .closeTab: return .closeTab
@@ -146,8 +145,8 @@ extension ChromeAction {
     }
   }
 
-  /// キーを所有する面。window コマンドは面を問わず上位へ、端末のキーはエディター焦点中に消え、
-  /// エディター・ブラウザのキーは端末焦点中に端末へ素通しし、両面のキーは焦点の面がそれぞれの意味で扱う。
+  /// キーを所有する面。window コマンドは面を問わず上位へ、端末専用キーはエディター焦点中に消え、
+  /// エディター・ブラウザ専用キーは端末焦点中に端末へ素通しし、各面共有キーは焦点の面がそれぞれの意味で扱う。
   enum Owner {
     case window
     case terminal

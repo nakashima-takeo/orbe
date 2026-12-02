@@ -191,6 +191,7 @@ extension BrowserLayerView {
   }
 
   func showToast(_ message: String, duration: TimeInterval = 2.4) {
+    guard mode.isOpen else { return }
     toastModel.show(message, duration: duration)
   }
 }

@@ -341,11 +341,8 @@ extension ThemeFonts {
   var browserPopoverTitle: Font { Font(Theme.Typography.browserPopoverTitle as CTFont) }
   var browserPopoverSection: Font { Font(Theme.Typography.browserPopoverSection as CTFont) }
   var browserSidebarFavLabel: Font { Font(Theme.Typography.browserSidebarFavLabel as CTFont) }
-  var browserSidebarChip: Font { Font(Theme.Typography.browserSidebarChip as CTFont) }
-  var browserSidebarFavChip: Font { Font(Theme.Typography.browserSidebarFavChip as CTFont) }
   var browserLocalBadge: Font { Font(Theme.Typography.browserLocalBadge as CTFont) }
   var browserSwitcherLocal: Font { Font(Theme.Typography.browserSwitcherLocal as CTFont) }
-  var browserNewTabInput: Font { Font(Theme.Typography.browserNewTabInput as CTFont) }
   var browserNewTabTile: Font { Font(Theme.Typography.browserNewTabTile as CTFont) }
   var browserConsoleBadge: Font { Font(Theme.Typography.browserConsoleBadge as CTFont) }
   var browserConsoleLog: Font { Font(Theme.Typography.browserConsoleLog as CTFont) }

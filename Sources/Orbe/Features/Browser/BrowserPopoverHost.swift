@@ -15,8 +15,8 @@ enum BrowserPopoverState: Equatable {
 @Observable final class BrowserPopoverModel {
   var state: BrowserPopoverState?
   @ObservationIgnored var canFocusFormInput: () -> Bool = { true }
-  var onBeforeFormUnmount: () -> Void = {}
-  var onDismiss: () -> Void = {}
+  @ObservationIgnored var onBeforeFormUnmount: () -> Void = {}
+  @ObservationIgnored var onDismiss: () -> Void = {}
   let moreMenuActions = BrowserMoreMenuActions()
   let downloadsActions = BrowserDownloadsActions()
 }

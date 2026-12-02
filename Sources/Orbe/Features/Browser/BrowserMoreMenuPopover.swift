@@ -67,7 +67,7 @@ struct BrowserMoreMenuPopover: View {
           .fill(profile.color.themeColor)
           .frame(width: Theme.Layout.browserSidebarDot, height: Theme.Layout.browserSidebarDot)
       }
-      fontResolver.text(host, base: Theme.Typography.browserURL)
+      fontResolver.text(host, base: Theme.Typography.browserSidebarProfilePill)
         .font(Font.theme.browserSidebarProfilePill)
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)

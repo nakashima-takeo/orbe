@@ -99,7 +99,7 @@ struct BrowserSidebarRoot: View {
     .frame(height: Theme.Layout.browserSidebarHeader)
   }
 
-  // MARK: - 最上部スロット（.free = Favorites / .local = u6 LIVE 用余地）
+  // MARK: - 最上部スロット（.free = Favorites / .local = 空）
 
   @ViewBuilder
   private func topSlot(space: BrowserSpace, activeTabId: UUID?) -> some View {

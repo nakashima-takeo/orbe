@@ -2,7 +2,7 @@ import AppKit
 
 /// window コマンドのディスパッチ（面の経路・window レベル経路の共通実体）。
 extension WindowController {
-  /// 面の経路（端末面の `TerminalTab.onWindowCommand`・エディター面の `TabGroup.onWindowCommand`）と
+  /// 各面（端末面・エディター面・ボード面・ブラウザ層）の経路と
   /// window レベル経路（`ChromeHostingView.performKeyEquivalent`）が共有する実体。
   func handleWindowCommand(_ command: WindowCommand) {
     switch command {
