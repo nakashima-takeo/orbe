@@ -29,7 +29,9 @@ extension BrowserLayerView {
     if interactionContext == .jsDialog, isPlainReturn(event),
       !isTextEditorInside(jsDialogHost)
     {
-      dialogModel.confirmCurrent()
+      if !event.isARepeat {
+        dialogModel.confirmCurrent()
+      }
     }
   }
 
@@ -53,7 +55,9 @@ extension BrowserLayerView {
     if interactionContext == .jsDialog, isPlainReturn(event),
       !isTextEditorInside(jsDialogHost)
     {
-      dialogModel.confirmCurrent()
+      if !event.isARepeat {
+        dialogModel.confirmCurrent()
+      }
       return true
     }
     guard let action = Keybindings.chromeAction(for: event) else {

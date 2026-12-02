@@ -97,6 +97,9 @@ struct BrowserJSDialogOverlay: View {
       selectAllOnFocus: true,
       canFocus: { model.presentation?.id == presentation.id && model.canFocusPrompt() },
       onCommit: { _ in
+        guard NSApp.currentEvent.map({ $0.type == .keyDown && $0.isARepeat }) != true else {
+          return false
+        }
         model.confirmCurrent()
         return true
       },
