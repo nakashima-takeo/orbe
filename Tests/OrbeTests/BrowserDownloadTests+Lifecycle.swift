@@ -117,17 +117,22 @@ extension BrowserDownloadTests {
     runtime.load(server.url(for: "/dup"))
     pumpMain(until: { completed.count == 1 }, timeout: 8, "予約衝突回避後の保存完了")
     XCTAssertEqual(completed[0].filename, "DUP (1).BIN", "進行中予約を大小文字無視で避けて保存する")
-    if let holdItem = session.downloadManager.items.first(where: { $0.filename == "dup.bin" }) {
-      session.downloadManager.cancel(holdItem.id)
-    }
+    let holdItem = try XCTUnwrap(
+      session.downloadManager.items.first { $0.filename == "dup.bin" })
+    let holdDest = try XCTUnwrap(holdItem.destinationURL)
+    session.downloadManager.cancel(holdItem.id)
+    try? FileManager.default.removeItem(at: holdDest)
+    runtime.load(server.url(for: "/dup"))
+    pumpMain(until: { completed.count == 2 }, timeout: 8, "キャンセル後に同名ファイルが再利用される")
+    XCTAssertEqual(completed[1].filename, "DUP.BIN", "キャンセル済み予約は外れ同名で保存できる")
 
     // Content-Length なしの chunked 転送でも完了時に実ファイルサイズ（18B）が receivedBytes へ反映される。
     runtime.load(server.url(for: "/chunked"))
-    pumpMain(until: { completed.count == 2 }, timeout: 8, "chunked ダウンロード完了")
+    pumpMain(until: { completed.count == 3 }, timeout: 8, "chunked ダウンロード完了")
     let startedChunked = try XCTUnwrap(started.first { $0.filename == "chunked.bin" })
     XCTAssertEqual(startedChunked.expectedBytes, -1, "前提: chunked は開始時点で Content-Length なし")
-    XCTAssertEqual(completed[1].receivedBytes, Int64(expectedChunkData.count))
-    XCTAssertEqual(try Data(contentsOf: XCTUnwrap(completed[1].destinationURL)), expectedChunkData)
+    XCTAssertEqual(completed[2].receivedBytes, Int64(expectedChunkData.count))
+    XCTAssertEqual(try Data(contentsOf: XCTUnwrap(completed[2].destinationURL)), expectedChunkData)
 
     // KVO 非同期更新より先に downloadDidFinish が到達しても保存先ファイルサイズで確定する。
     try assertChunkedFinishResolvesFileSizeAheadOfKVO(

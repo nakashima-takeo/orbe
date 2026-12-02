@@ -28,6 +28,11 @@ extension BrowserLayerViewTests {
         status: "200 OK", contentType: "application/octet-stream",
         headers: [("Content-Disposition", "attachment; filename=\"b-done.txt\"")],
         body: Data("b".utf8)),
+      "/b-hold": .partialBinary(
+        contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"b-hold.bin\"")],
+        head: Data("bhold".utf8), totalLength: 1024 * 1024),
+      "/b-page": .html("<!doctype html><title>PageB</title><p>b</p>"),
     ])
     defer {
       disconnectServer.stop()
@@ -49,13 +54,30 @@ extension BrowserLayerViewTests {
     let spaceB = try XCTUnwrap(
       session.createFreeSpace(name: "SpaceB", icon: .globe, profileId: profileB.id))
 
+    // 0 件基準描画を確定済みページ 1 枚の状態（プロファイル B）で先に取得する。
+    XCTAssertTrue(session.selectSpace(.free(spaceB.id)))
+    let tabB = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let runtimeB = try XCTUnwrap(session.ensureRuntime(for: tabB))
+    let bPageURL = server.url(for: "/b-page")
+    runtimeB.load(bPageURL)
+    pumpMain(
+      until: { runtimeB.committedURL == bPageURL && !runtimeB.isLoading }, timeout: 6, "B 基準ページ")
+    let baselineB = try captureDownloadUISnapshots(in: hosted)
+
+    XCTAssertTrue(session.selectSpace(selectionA))
     let runtimeA = try seedProfileADownloads(
       browser: browser, profileA: profileA, server: server, disconnectServer: disconnectServer)
     let scopeCtx = DownloadScopeContext(
       hosted: hosted, profileA: profileA, profileB: profileB.id, spaceB: spaceB.id,
-      selectionA: selectionA, runtimeA: runtimeA, server: server, disconnectServer: disconnectServer
-    )
+      selectionA: selectionA, runtimeA: runtimeA, runtimeB: runtimeB, baselineB: baselineB,
+      server: server, disconnectServer: disconnectServer)
     try assertProfileBScopeAndSilentBackgroundEvents(scopeCtx)
+  }
+
+  private struct DownloadUISnapshots {
+    let downloadsPopover: NSBitmapImageRep
+    let moreMenuPopover: NSBitmapImageRep
+    let sidebar: NSBitmapImageRep
   }
 
   private struct DownloadScopeContext {
@@ -65,6 +87,8 @@ extension BrowserLayerViewTests {
     let spaceB: UUID
     let selectionA: BrowserActiveSpaceSelection
     let runtimeA: BrowserTabRuntime
+    let runtimeB: BrowserTabRuntime
+    let baselineB: DownloadUISnapshots
     let server: LocalLoopbackHTTPServer
     let disconnectServer: LocalLoopbackHTTPServer
   }
@@ -102,7 +126,7 @@ extension BrowserLayerViewTests {
 
   private func assertProfileBScopeAndSilentBackgroundEvents(_ ctx: DownloadScopeContext) throws {
     let (hosted, profileA, profileB, spaceB) = (ctx.hosted, ctx.profileA, ctx.profileB, ctx.spaceB)
-    let (selectionA, runtimeA) = (ctx.selectionA, ctx.runtimeA)
+    let runtimeA = ctx.runtimeA
     let (server, disconnectServer) = (ctx.server, ctx.disconnectServer)
     let browser = hosted.browser
     let session = browser.session
@@ -115,6 +139,18 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(manager.items(for: nil).isEmpty)
     XCTAssertTrue(manager.activeDownloads(for: nil).isEmpty)
     XCTAssertFalse(manager.hasFinishedItems(for: nil))
+
+    // 実レンダリング 3 ビュー: A に進行中＋完了がある状態で B 表示時は 0 件基準描画と完全一致する。
+    let isolatedB = try captureDownloadUISnapshots(in: hosted)
+    XCTAssertFalse(
+      bitmapDiffers(ctx.baselineB.downloadsPopover, isolatedB.downloadsPopover),
+      "Downloads ポップオーバーは他プロファイル A の項目を描画しない")
+    XCTAssertFalse(
+      bitmapDiffers(ctx.baselineB.moreMenuPopover, isolatedB.moreMenuPopover),
+      "⋯ メニューは他プロファイル A の進行中バッジを描画しない")
+    XCTAssertFalse(
+      bitmapDiffers(ctx.baselineB.sidebar, isolatedB.sidebar),
+      "サイドバーは他プロファイル A の進行中進捗カードを描画しない")
 
     browser.toastModel.clear()
     runtimeA.load(server.url(for: "/a-done"))
@@ -133,9 +169,16 @@ extension BrowserLayerViewTests {
       }, timeout: 8, "裏プロファイル A の切断失敗")
     XCTAssertNil(browser.toastModel.message, "非アクティブプロファイルの失敗でもトーストを出さない")
 
-    let tabB = try XCTUnwrap(session.openTab(url: nil, activate: true))
-    let runtimeB = try XCTUnwrap(session.ensureRuntime(for: tabB))
-    runtimeB.load(server.url(for: "/b-done"))
+    try assertProfileBActiveRenderingAndClearCompleted(ctx)
+  }
+
+  private func assertProfileBActiveRenderingAndClearCompleted(_ ctx: DownloadScopeContext) throws {
+    let (hosted, profileA, profileB) = (ctx.hosted, ctx.profileA, ctx.profileB)
+    let browser = hosted.browser
+    let session = browser.session
+    let manager = session.downloadManager
+
+    ctx.runtimeB.load(ctx.server.url(for: "/b-done"))
     pumpMain(
       until: {
         manager.items(for: profileB).contains {
@@ -144,6 +187,26 @@ extension BrowserLayerViewTests {
       }, timeout: 8, "プロファイル B の完了ダウンロード")
     XCTAssertTrue(browser.toastModel.message?.contains("b-done.txt") == true)
     XCTAssertTrue(manager.hasFinishedItems(for: profileB))
+
+    ctx.runtimeB.load(ctx.server.url(for: "/b-hold"))
+    pumpMain(
+      until: { manager.activeDownloads(for: profileB).count == 1 }, timeout: 8,
+      "プロファイル B の進行中ダウンロード")
+
+    // 対の確かめ: B 自身に完了＋進行中があるときは 3 ビューすべて 0 件基準から差分が出る。
+    let activeB = try captureDownloadUISnapshots(in: hosted)
+    XCTAssertTrue(
+      bitmapDiffers(ctx.baselineB.downloadsPopover, activeB.downloadsPopover),
+      "対の確かめ: アクティブプロファイル B の項目は Downloads ポップオーバーへ描画される")
+    XCTAssertTrue(
+      bitmapDiffers(ctx.baselineB.moreMenuPopover, activeB.moreMenuPopover),
+      "対の確かめ: アクティブプロファイル B の進行中バッジは ⋯ メニューへ描画される")
+    XCTAssertTrue(
+      bitmapDiffers(ctx.baselineB.sidebar, activeB.sidebar),
+      "対の確かめ: アクティブプロファイル B の進捗カードはサイドバーへ描画される")
+
+    let holdBId = try XCTUnwrap(manager.activeDownloads(for: profileB).first?.id)
+    manager.cancel(holdBId)
 
     browser.openPopover(.downloads)
     hosted.stage.layoutSubtreeIfNeeded()
@@ -154,10 +217,31 @@ extension BrowserLayerViewTests {
       "他プロファイル A の完了・失敗・進行中項目は clearCompleted で消えない")
     XCTAssertEqual(manager.activeDownloads(for: profileA).count, 1)
 
-    XCTAssertTrue(session.selectSpace(selectionA))
+    XCTAssertTrue(session.selectSpace(ctx.selectionA))
     XCTAssertEqual(session.activeProfileId, profileA)
     XCTAssertEqual(manager.activeDownloads(for: session.activeProfileId).count, 1)
     XCTAssertTrue(manager.hasFinishedItems(for: session.activeProfileId))
+  }
+
+  private func captureDownloadUISnapshots(in hosted: Hosted) throws -> DownloadUISnapshots {
+    let (window, browser) = (hosted.window, hosted.browser)
+    browser.closePopover()
+    flush(window)
+    nextTurn()
+    let sidebar = try renderViewSnapshot(browser.sidebarHost)
+
+    browser.openPopover(.downloads)
+    flush(window)
+    nextTurn()
+    let downloads = try renderViewSnapshot(browser.popoverHost)
+
+    browser.openPopover(.moreMenu)
+    flush(window)
+    nextTurn()
+    let moreMenu = try renderViewSnapshot(browser.popoverHost)
+    browser.closePopover()
+    return DownloadUISnapshots(
+      downloadsPopover: downloads, moreMenuPopover: moreMenu, sidebar: sidebar)
   }
 
   func assertConsoleAndFindNonInputFocusAndNarrowOverlay(

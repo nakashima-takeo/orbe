@@ -207,9 +207,10 @@ extension BrowserDownloadTests {
   }
 
   func assertReservedDestinationURLsLogic(dir: URL, profileId: UUID) {
+    let inProgressId = UUID()
     let syntheticItems = [
       BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "dup.bin",
+        id: inProgressId, profileId: profileId, filename: "dup.bin",
         destinationURL: dir.appendingPathComponent("dup.bin"),
         receivedBytes: 0, expectedBytes: 100, state: .inProgress),
       BrowserDownloadItem(
@@ -222,6 +223,13 @@ extension BrowserDownloadTests {
       BrowserDownloadPath.uniqueDestinationURL(in: dir, filename: "DUP.BIN", excluding: reserved)
         .lastPathComponent,
       "DUP (1).BIN", "ディスク未作成でも進行中予約を大小文字無視で避ける")
+    let excludingSelf = BrowserDownloadManager.reservedDestinationURLs(
+      in: syntheticItems, excludingItemId: inProgressId)
+    XCTAssertEqual(
+      BrowserDownloadPath.uniqueDestinationURL(
+        in: dir, filename: "DUP.BIN", excluding: excludingSelf
+      ).lastPathComponent,
+      "DUP.BIN", "excludingItemId に一致する自項目は予約衝突対象から除外される")
     XCTAssertEqual(
       BrowserDownloadPath.uniqueDestinationURL(
         in: dir, filename: "cancelled.bin", excluding: reserved

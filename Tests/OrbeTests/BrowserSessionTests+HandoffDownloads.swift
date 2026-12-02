@@ -35,15 +35,20 @@ extension BrowserSessionTests {
     pumpMain(until: { finishes >= 1 }, timeout: 5, "元ページ読込完了")
     let runtime = try XCTUnwrap(session.activeRuntime)
 
+    var startedItems: [BrowserDownloadItem] = []
     var failedItems: [BrowserDownloadItem] = []
     var completedItems: [BrowserDownloadItem] = []
+    session.downloadManager.onDownloadStarted = { startedItems.append($0) }
     session.downloadManager.onDownloadFailed = { failedItems.append($0) }
     session.downloadManager.onDownloadCompleted = { completedItems.append($0) }
 
     let policyCtx = DownloadRedirectPolicyContext(
-      session: session, runtime: runtime, originServer: originServer, fake: fake,
-      failedItems: { failedItems }, completedItems: { completedItems })
+      session: session, runtime: runtime, originServer: originServer,
+      extDownloadURL: extDownloadURL,
+      fake: fake, startedItems: { startedItems }, failedItems: { failedItems },
+      completedItems: { completedItems })
     try assertDownloadRedirectPolicyOutcomes(policyCtx)
+    try assertBypassedTabAllowsRedirectDownloadToExternalHost(policyCtx)
     assertAnchorDownloadExternalHandoffCapture(policyCtx)
   }
 
@@ -51,7 +56,9 @@ extension BrowserSessionTests {
     let session: BrowserSession
     let runtime: BrowserTabRuntime
     let originServer: LocalLoopbackHTTPServer
+    let extDownloadURL: URL
     let fake: BrowserToolsServicesFake
+    let startedItems: () -> [BrowserDownloadItem]
     let failedItems: () -> [BrowserDownloadItem]
     let completedItems: () -> [BrowserDownloadItem]
   }
@@ -109,6 +116,7 @@ extension BrowserSessionTests {
       try Data(contentsOf: XCTUnwrap(completedAllowed.destinationURL)), Data("redir-ok".utf8))
 
     XCTAssertTrue(session.setExternalHandoffHost("localhost", enabled: true))
+    let startedCountBeforeExt = ctx.startedItems().count
     let startedExt = startDownload(
       runtime, url: originServer.url(for: "/redir-ext"), suggested: "redir-ext.bin")
     pumpMain(
@@ -117,9 +125,9 @@ extension BrowserSessionTests {
       "外部転送対象ホストへのダウンロード 302 リダイレクトが .cancelled で遮断される")
     XCTAssertTrue(
       holds(for: 0.15) {
-        failedItems().isEmpty && session.activeHandoffState == nil
-          && fake.openedExternalURLs.isEmpty
-      }, "リダイレクトポリシー遮断時は失敗通知・案内カード・外部起動のいずれも発火しない")
+        ctx.startedItems().count == startedCountBeforeExt && failedItems().isEmpty
+          && session.activeHandoffState == nil && fake.openedExternalURLs.isEmpty
+      }, "リダイレクトポリシー遮断時は開始・失敗通知・案内カード・外部起動のいずれも発火しない")
 
     let itemsBeforeScheme = session.downloadManager.items.count
     let startedScheme = startDownload(
@@ -129,7 +137,39 @@ extension BrowserSessionTests {
         startedScheme() && session.downloadManager.items.count > itemsBeforeScheme
           && session.downloadManager.items.first?.state == .cancelled
       }, timeout: 8, "非 HTTP スキームへのダウンロード 302 リダイレクトが .cancelled で遮断される")
+    XCTAssertEqual(ctx.startedItems().count, startedCountBeforeExt, "非 HTTP 遮断でも開始通知を出さない")
     XCTAssertTrue(failedItems().isEmpty)
+  }
+
+  /// 一時バイパス（`openActiveHandoffInApp()`）を登録したタブでは、同じ外部転送対象ホストへの
+  /// 302 リダイレクトダウンロードが許可されて保存完了する対を守る。
+  private func assertBypassedTabAllowsRedirectDownloadToExternalHost(
+    _ ctx: DownloadRedirectPolicyContext
+  ) throws {
+    let session = ctx.session
+    let bypassTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertTrue(session.load(ctx.extDownloadURL))
+    XCTAssertEqual(session.activeHandoffState?.host, "localhost")
+    let beforeBypass = ctx.completedItems().count
+    XCTAssertTrue(session.openActiveHandoffInApp(), "対象タブに localhost の一時バイパスを登録する")
+    pumpMain(
+      until: { ctx.completedItems().count == beforeBypass + 1 }, timeout: 8,
+      "バイパス直後の直接ダウンロード完了")
+
+    XCTAssertTrue(session.load(ctx.originServer.url(for: "/page")))
+    let bypassRuntime = try XCTUnwrap(session.runtimes[bypassTab.id])
+    pumpMain(
+      until: { bypassRuntime.committedURL == ctx.originServer.url(for: "/page") }, timeout: 6,
+      "バイパスタブで元ページへ遷移")
+    let beforeRedir = ctx.completedItems().count
+    let startedBypassRedir = startDownload(
+      bypassRuntime, url: ctx.originServer.url(for: "/redir-ext"), suggested: "redir-ext.bin")
+    pumpMain(
+      until: { startedBypassRedir() && ctx.completedItems().count == beforeRedir + 1 }, timeout: 8,
+      "バイパス登録済みタブでは localhost への 302 リダイレクトダウンロードが許可完了する")
+    let saved = try XCTUnwrap(ctx.completedItems().last?.destinationURL)
+    XCTAssertEqual(try Data(contentsOf: saved), Data("ext-secret".utf8))
+    XCTAssertTrue(session.selectTab(ctx.runtime.tabId))
   }
 
   private func assertAnchorDownloadExternalHandoffCapture(_ ctx: DownloadRedirectPolicyContext) {
@@ -142,13 +182,16 @@ extension BrowserSessionTests {
       "ポリシー遮断直後の通常 <a download> も正常完了する")
 
     XCTAssertTrue(session.setExternalHandoffHost("127.0.0.1", enabled: true))
+    let extBeforeAnchor = fake.openedExternalURLs.count
     let itemsBeforeAnchor = session.downloadManager.items.count
     runtime.webView.evaluateJavaScript("document.getElementById('same-dl').click();")
     pumpMain(
       until: { session.activeHandoffState?.url == originServer.url(for: "/export.csv") },
       timeout: 5,
       "外部転送 ON のホスト上の <a download> が外部転送案内カードへ捕捉される")
-    XCTAssertEqual(fake.openedExternalURLs, [originServer.url(for: "/export.csv")])
+    XCTAssertEqual(
+      Array(fake.openedExternalURLs.dropFirst(extBeforeAnchor)),
+      [originServer.url(for: "/export.csv")])
     XCTAssertEqual(
       session.downloadManager.items.count, itemsBeforeAnchor,
       "外部転送捕捉時はダウンロード項目を作らない")

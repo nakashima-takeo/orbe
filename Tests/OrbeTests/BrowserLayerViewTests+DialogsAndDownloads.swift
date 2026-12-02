@@ -350,21 +350,25 @@ extension BrowserLayerViewTests {
     }
   }
 
-  private func renderDialogSnapshot(_ host: BrowserJSDialogHost) throws -> NSBitmapImageRep {
-    host.layoutSubtreeIfNeeded()
-    let width = Int(host.bounds.width)
-    let height = Int(host.bounds.height)
+  func renderViewSnapshot(_ view: NSView) throws -> NSBitmapImageRep {
+    view.layoutSubtreeIfNeeded()
+    let width = max(1, Int(view.bounds.width))
+    let height = max(1, Int(view.bounds.height))
     let rep = try XCTUnwrap(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
         bytesPerRow: width * 4, bitsPerPixel: 32))
-    rep.size = host.bounds.size
-    host.cacheDisplay(in: host.bounds, to: rep)
+    rep.size = view.bounds.size
+    view.cacheDisplay(in: view.bounds, to: rep)
     return rep
   }
 
-  private func bitmapDiffers(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Bool {
+  private func renderDialogSnapshot(_ host: BrowserJSDialogHost) throws -> NSBitmapImageRep {
+    try renderViewSnapshot(host)
+  }
+
+  func bitmapDiffers(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Bool {
     let width = min(lhs.pixelsWide, rhs.pixelsWide)
     let height = min(lhs.pixelsHigh, rhs.pixelsHigh)
     guard let lBase = lhs.bitmapData, let rBase = rhs.bitmapData else { return false }
