@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// ファイルの名前からアイコンの画像を返す。素材は同梱物の `file-icons/`（Catppuccin Icons for VS Code を
-/// `scripts/gen-file-icons.py` が置いたもの）で、外観が Dark なら Mocha、Light なら Latte の画像を使う。
+/// ファイルの名前と、フォルダの名前と開閉からアイコンの画像を返す。素材は同梱物の `file-icons/`（Catppuccin Icons for
+/// VS Code を `scripts/gen-file-icons.py` が置いたもの）で、外観が Dark なら Mocha、Light なら Latte の画像を使う。
 /// 同梱物が無ければ画像は無い（nil）。同じアイコンには同じ画像を返し、同梱物のルートが替われば読み直す。
 @MainActor
 enum FileIcons {
@@ -20,14 +20,32 @@ enum FileIcons {
 
   /// 配色を指定して取得する画像。SwiftUI の view が使う（SwiftUI は外観に追従する画像を、外観が変わっても描き直さない）。
   static func image(forFile name: String, _ flavor: Flavor) -> NSImage? {
-    let assets = current()
-    return assets.theme.flatMap { assets.image($0.icon(forFile: name), flavor) }
+    image(flavor) { $0.icon(forFile: name) }
   }
 
   /// 外観に追従する画像（16×16）。描くときの外観で配色を選び、画像を縦横比を保って中央に描く。AppKit の行が使う。
   static func adaptiveImage(forFile name: String) -> NSImage? {
+    adaptiveImage { $0.icon(forFile: name) }
+  }
+
+  /// フォルダの名前（パスを含まない）と開閉に対応する画像を、配色を指定して取得する（`image(forFile:_:)` のフォルダ版）。
+  static func image(forFolder name: String, isOpen: Bool, _ flavor: Flavor) -> NSImage? {
+    image(flavor) { $0.icon(forFolder: name, isOpen: isOpen) }
+  }
+
+  /// フォルダの名前（パスを含まない）と開閉に対応する、外観に追従する画像を返す（`adaptiveImage(forFile:)` のフォルダ版）。
+  static func adaptiveImage(forFolder name: String, isOpen: Bool) -> NSImage? {
+    adaptiveImage { $0.icon(forFolder: name, isOpen: isOpen) }
+  }
+
+  private static func image(_ flavor: Flavor, _ icon: (FileIconTheme) -> String) -> NSImage? {
     let assets = current()
-    return assets.theme.map { assets.adaptiveImage($0.icon(forFile: name)) }
+    return assets.theme.flatMap { assets.image(icon($0), flavor) }
+  }
+
+  private static func adaptiveImage(_ icon: (FileIconTheme) -> String) -> NSImage? {
+    let assets = current()
+    return assets.theme.map { assets.adaptiveImage(icon($0)) }
   }
 
   /// 初回だけかかるコスト（対応表の読み込みと、最初の画像の読み込みと描画）を、最初の行を描く前に済ませておく。
@@ -123,8 +141,30 @@ struct FileIconView: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
+    IconImageView(image: FileIcons.image(forFile: name, FileIcons.Flavor(scheme)), size: size)
+  }
+}
+
+/// SwiftUI の行のフォルダのアイコン（`FileIconView` のフォルダ版。開閉で替わる）。
+struct FolderIconView: View {
+  let name: String
+  let isOpen: Bool
+  var size: CGFloat = Theme.Layout.editorFileIcon
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    IconImageView(
+      image: FileIcons.image(forFolder: name, isOpen: isOpen, FileIcons.Flavor(scheme)), size: size)
+  }
+}
+
+private struct IconImageView: View {
+  let image: NSImage?
+  let size: CGFloat
+
+  var body: some View {
     Group {
-      if let image = FileIcons.image(forFile: name, FileIcons.Flavor(scheme)) {
+      if let image {
         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
       } else {
         Color.clear

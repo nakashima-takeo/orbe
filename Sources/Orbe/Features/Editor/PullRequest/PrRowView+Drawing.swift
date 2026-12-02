@@ -1,8 +1,8 @@
 import AppKit
 
-/// PR のパネルの変更ファイルの列の行の描き方（デザインの見本の `.tr`）。行の地の枠の中に、左から 6 の余白・字下げの線
-/// （1 段 14）・シェブロンか空き（14）・チェック（14。左 4 右 6）・名前を並べ、右端から 8 の余白にバッジの字（幅 12）と、
-/// その左 8 にコメントの数を置く。
+/// PR のパネルの変更ファイルの列の行の描き方（Files のツリーの行と同じ並び）。行の地の枠の中に、左から 4 の余白・字下げの
+/// 線（1 段 12）・シェブロンの枠 16（ファイルの行は空き）と右の空き 2・チェック（14。左 4 右 6）・アイコン 13 と右の空き 5・
+/// 名前を並べ、右端から 8 の余白にバッジの字（幅 12）と、その左 8 にコメントの数を置く。
 extension PrRowView {
   /// 「概要」の行（地の左から 8・印 14・名前は印の右 6）。
   func draw(overview name: TextLine, _ colors: RowColors, in context: CGContext) {
@@ -19,33 +19,34 @@ extension PrRowView {
       width: max(0, ground.maxX - 8 - nameX), color, context)
   }
 
-  /// フォルダの行: 字下げの線・シェブロン・チェック・連なりの名前（前の段は弱い色、最後の段は secondary）。
+  /// フォルダの行: 字下げの線・シェブロン・チェック・アイコン・連なりの名前（前の段は secondary、最後の段は primary）。
   func draw(_ folder: Folder, _ colors: RowColors, _ pr: PrRowColors, in context: CGContext) {
-    var x = drawGuides(folder.depth, pr, in: context)
-    let chevron = Theme.Layout.editorPrGuide
-    drawChevron(at: x, size: chevron, open: folder.isOpen, colors.muted, in: context)
-    x = drawCheck(folder.check, pr, in: context)
-    let right = groundRect.maxX - 8
+    drawGuides(folder.depth, pr, in: context)
+    let chevron = Theme.Layout.editorTreeChevron
+    drawChevron(
+      at: Self.twistieX(folder.depth) + (Theme.Layout.editorTreeTwistie - chevron) / 2,
+      size: chevron, open: folder.isOpen, colors.muted, in: context)
+    var x = drawIcon(folder.icon, after: drawCheck(folder.check, pr, in: context))
+    let right = groundRect.maxX - Theme.Layout.editorTreeRowTrailing
     if let prefix = folder.prefix {
       let width = min(snap(prefix.width, .up), max(0, right - x))
-      prefix.draw(at: x, top: top(folder.name), width: width, colors.muted, context)
+      prefix.draw(at: x, top: top(prefix), width: width, colors.secondary, context)
       x += width
     }
     folder.name.draw(
-      at: x, top: top(folder.name), width: max(0, right - x),
-      isSelected ? colors.primary : colors.secondary, context)
+      at: x, top: top(folder.name), width: max(0, right - x), colors.primary, context)
   }
 
-  /// ファイルの行: 字下げの線・空き・チェック・名前（確認済みは弱い色）・リストならディレクトリ（11 弱い色）・右端に
-  /// コメントの数（印 12 と数 mono 10.5、間 3、stateWaiting）とバッジの字（mono 10.5 semibold）。
+  /// ファイルの行: 字下げの線・空き・チェック・アイコン・名前（確認済みは弱い色）・リストならディレクトリ（11 弱い色）・
+  /// 右端にコメントの数（印 12 と数 mono 10.5、間 3、stateWaiting）とバッジの字（mono 10.5 semibold）。
   func draw(
     _ file: File, _ colors: RowColors, _ scm: ScmRowColors, _ pr: PrRowColors,
     in context: CGContext
   ) {
-    _ = drawGuides(file.depth, pr, in: context)
-    var x = drawCheck(file.check, pr, in: context)
-    let badgeWidth = Theme.Layout.editorPrBadge
-    let badgeX = groundRect.maxX - 8 - badgeWidth
+    drawGuides(file.depth, pr, in: context)
+    var x = drawIcon(file.icon, after: drawCheck(file.check, pr, in: context))
+    let badgeWidth = Theme.Layout.editorTreeBadge
+    let badgeX = groundRect.maxX - Theme.Layout.editorTreeRowTrailing - badgeWidth
     file.badge.draw(
       at: snap(badgeX + (badgeWidth - file.badge.width) / 2), top: top(file.badge),
       scm.badge(file.badgeKind), context)
@@ -102,15 +103,20 @@ extension PrRowView {
     return rect.maxX + 6
   }
 
-  /// 字下げの線（1 段 14・中央に 1 の線）を `depth` 段描き、その右の位置を返す。
-  private func drawGuides(_ depth: Int, _ pr: PrRowColors, in context: CGContext) -> CGFloat {
-    let guide = Theme.Layout.editorPrGuide
-    var x = Self.leading
+  /// アイコン 13 を左端 `x` に描き、名前の始まる位置（右 5）を返す。
+  private func drawIcon(_ icon: NSImage?, after x: CGFloat) -> CGFloat {
+    drawIcon(icon, at: x)
+    return x + Theme.Layout.editorFileIcon + Theme.Layout.editorTreeIconGap
+  }
+
+  /// 字下げの線（1 段 12。幅 1 の線を、親のフォルダのシェブロンの中央の真下に引く）を `depth` 段描く。
+  private func drawGuides(_ depth: Int, _ pr: PrRowColors, in context: CGContext) {
     context.setFillColor(pr.guide)
-    for _ in 0..<depth {
-      context.fill(NSRect(x: x + (guide - 1) / 2, y: 0, width: 1, height: bounds.height))
-      x += guide
+    for level in 0..<depth {
+      context.fill(
+        NSRect(
+          x: snap(Self.twistieX(level) + Theme.Layout.editorTreeGuideOffset), y: 0, width: 1,
+          height: bounds.height))
     }
-    return x
   }
 }

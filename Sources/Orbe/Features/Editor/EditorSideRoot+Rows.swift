@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// ツリー行 24: 深さぶんの字下げの線、ディレクトリはシェブロンと名前（mono。連なりは前の段を弱い色、最後の段をそれより
-/// 強い色で出し、幅が足りなければ頭から省く）／ファイルはアイコンと名前、右端に git の状態の字。選択の行は選択の地、
-/// 開いている行は淡い地と枠、ほかはホバーで淡い地（どれも上下 1 を空けた角丸 6）。選択の行と祖先の行は字下げの線が
+/// ツリー行 20: 左から余白 4・深さぶんの字下げ・シェブロンの枠（ファイルの行は空き）・アイコン・名前を並べ、同じ階層の
+/// フォルダとファイルでアイコンと名前の左端がそろう。フォルダの名前は、連なり（1 つしか子の無いフォルダを `/` でつないだ
+/// 1 行）の前の段を弱い色、最後の段を太く強い色で出し、幅が足りなければ頭から省く。右端に git の状態の字。選択の行は選択の
+/// 地、開いている行は淡い地と枠、ほかはホバーで淡い地（どれも行の高さいっぱいの角丸 6）。選択の行と祖先の行は字下げの線が
 /// accent。ファイル行は押すと仮の文書として開き、2 回目の押下（ダブルクリック）で普通の文書として開く——1 回目をダブル
 /// クリックの判定で待たせない。開いている行の印の枠は、行の押下の外に重ねる——× の押下を、行のダブルクリックの 1 回目に
 /// 数えさせない。
@@ -20,16 +21,19 @@ struct TreeRowView: View {
       TreeGuides(depth: row.depth, accent: row.isOnSelectionPath, ink: ink)
       switch row.kind {
       case .directory(let isExpanded):
-        TreeChevron(open: isExpanded, size: Theme.Layout.editorTreeChevron)
-        (fontResolver.text(row.prefix, base: Theme.Typography.editorTreeFolder)
-          .foregroundStyle(Color.theme.textMuted)
+        TreeTwistie(open: isExpanded)
+        FolderIconView(name: row.name, isOpen: isExpanded)
+          .padding(.trailing, Theme.Layout.editorTreeIconGap)
+        (fontResolver.text(row.prefix, base: Theme.Typography.editorTreeRow)
+          .font(Font.theme.editorTreeRow)
+          .foregroundStyle(Color.theme.textSecondary)
           + fontResolver.text(row.name, base: Theme.Typography.editorTreeFolder)
-          .foregroundStyle(Color.theme.textSecondary))
           .font(Font.theme.editorTreeFolder)
+          .foregroundStyle(Color.theme.textPrimary))
           .lineLimit(1)
           .truncationMode(.head)
-          .padding(.leading, Theme.Layout.editorTreeNameGap)
       case .file:
+        TreeTwistie(open: nil)
         FileIconView(name: row.name)
           .padding(.trailing, Theme.Layout.editorTreeIconGap)
         fontResolver.text(row.name, base: Theme.Typography.editorTreeRow)
@@ -46,7 +50,7 @@ struct TreeRowView: View {
         // 印の枠の場所（枠は行の押下の外に重ねる → 下の overlay）。
         Color.clear
           .frame(width: Theme.Layout.editorItemListMark)
-          .padding(.trailing, Theme.Layout.editorTreeIconGap)
+          .padding(.trailing, Self.markGap)
       }
       if let badge = row.badge {
         Text(badge.label)
@@ -55,7 +59,8 @@ struct TreeRowView: View {
           .frame(width: Theme.Layout.editorTreeBadge)
       }
     }
-    .padding(.horizontal, Theme.Layout.editorTreeRowPadX)
+    .padding(.leading, Theme.Layout.editorTreeRowLeading)
+    .padding(.trailing, Theme.Layout.editorTreeRowTrailing)
     .frame(height: Theme.Layout.editorRow)
     .background(ground(ink))
     .contentShape(Rectangle())
@@ -80,13 +85,18 @@ struct TreeRowView: View {
     }
   }
 
-  /// 印の枠の右の空き（行の右の余白・枠の右の空き・git の字の列）。
+  /// 印の枠の右の空き。枠の中央の丸の右端から、状態の字の列までが `editorTreeDotGap` になる。
+  static let markGap =
+    Theme.Layout.editorTreeDotGap
+    - (Theme.Layout.editorItemListMark - Theme.Layout.editorItemDot) / 2
+
+  /// 重ねた印の枠の右の空き（行の右の余白・枠の右の空き・git の字の列）。
   private var markTrailing: CGFloat {
-    Theme.Layout.editorTreeRowPadX + Theme.Layout.editorTreeIconGap
+    Theme.Layout.editorTreeRowTrailing + Self.markGap
       + (row.badge == nil ? 0 : Theme.Layout.editorTreeBadge)
   }
 
-  /// 地: 選択の行は選択の地、開いている行は淡い地と枠、ほかはホバーで淡い地（どれも上下 1 を空けた角丸 6）。
+  /// 地: 選択の行は選択の地、開いている行は淡い地と枠、ほかはホバーで淡い地（どれも行の高さいっぱいの角丸 6）。
   private func ground(_ ink: EditorInk) -> some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.editorTreeRowRadius)
     let isOpen = row.mark != nil && !row.isSelected
@@ -104,7 +114,6 @@ struct TreeRowView: View {
             lineWidth: Theme.Stroke.hairline)
         }
       }
-      .padding(.vertical, Theme.Layout.editorTreeRowGroundInset)
   }
 }
 
@@ -163,13 +172,9 @@ struct InlineInputRow: View {
   var body: some View {
     HStack(spacing: 0) {
       TreeGuides(depth: row.depth, accent: false, ink: EditorInk(scheme))
-      if isDirectory {
-        TreeChevron(open: false, size: Theme.Layout.editorTreeChevron)
-          .padding(.trailing, Theme.Layout.editorTreeNameGap)
-      } else {
-        Color.clear.frame(width: Theme.Layout.editorFileIcon, height: Theme.Layout.editorFileIcon)
-          .padding(.trailing, Theme.Layout.editorTreeIconGap)
-      }
+      TreeTwistie(open: isDirectory ? false : nil)
+      Color.clear.frame(width: Theme.Layout.editorFileIcon, height: Theme.Layout.editorFileIcon)
+        .padding(.trailing, Theme.Layout.editorTreeIconGap)
       TextField("", text: Binding(get: { tree.newEntry?.name ?? "" }, set: tree.setNewName))
         .textFieldStyle(.plain)
         .font(Font.theme.editorTreeRow)
@@ -188,12 +193,14 @@ struct InlineInputRow: View {
           }
         }
     }
-    .padding(.horizontal, Theme.Layout.editorTreeRowPadX)
+    .padding(.leading, Theme.Layout.editorTreeRowLeading)
+    .padding(.trailing, Theme.Layout.editorTreeRowTrailing)
     .frame(height: Theme.Layout.editorRow)
   }
 }
 
-/// 深さぶんの字下げの線（1 段 14 の中央に 1px。`accent` なら accent の色、ほかは hairline .15）。
+/// 深さぶんの字下げの線（1 段 12。1px の線を、親のフォルダのシェブロンの中央の真下に引く。`accent` なら accent の色、ほかは
+/// hairline .08）。
 struct TreeGuides: View {
   let depth: Int
   let accent: Bool
@@ -204,9 +211,28 @@ struct TreeGuides: View {
       Rectangle()
         .fill(accent ? Color.theme.accentPrimary : ink.hairline(Theme.Opacity.editorTreeGuide))
         .frame(width: Theme.Stroke.hairline)
-        .frame(width: Theme.Layout.editorTreeGuide)
+        .padding(.leading, Theme.Layout.editorTreeGuideOffset)
+        .frame(width: Theme.Layout.editorTreeIndent, alignment: .leading)
         .frame(maxHeight: .infinity)
     }
+  }
+}
+
+/// シェブロンの枠 16 と右の空き 2。`open` が nil（ファイルの行）なら空き。
+struct TreeTwistie: View {
+  let open: Bool?
+
+  var body: some View {
+    Group {
+      if let open {
+        TreeChevron(
+          open: open, size: Theme.Layout.editorTreeChevron, color: Color.theme.textMuted)
+      } else {
+        Color.clear
+      }
+    }
+    .frame(width: Theme.Layout.editorTreeTwistie)
+    .padding(.trailing, Theme.Layout.editorTreeTwistieGap)
   }
 }
 

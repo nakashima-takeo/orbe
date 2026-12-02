@@ -5,11 +5,11 @@ import SwiftUI
 /// 焦点・パネルの中のキー（列の ⌘↑）・未送信のコメントの行と、概要の未解決のスレッドの行からその場所へ移る。
 extension EditorPaneView {
   static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
-    RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorPrRow)
+    RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
   }
 
   static func pullRequestCommitList(_ panel: PrPanel) -> RowList<PrCommitListSource> {
-    RowList(source: PrCommitListSource(panel: panel), rowHeight: Theme.Layout.editorPrRow)
+    RowList(source: PrCommitListSource(panel: panel), rowHeight: Theme.Layout.editorPrCommitNoteRow)
   }
 
   /// 概要の host（中身は `wirePullRequest` と環境を配るたびに、今の PR のパネルと環境で作り直す）。

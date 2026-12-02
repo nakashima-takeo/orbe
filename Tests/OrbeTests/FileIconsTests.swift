@@ -40,7 +40,10 @@ final class FileIconsTests: OrbeTestCase {
     let root = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
     let icons = root.appendingPathComponent("file-icons", isDirectory: true)
     try write(
-      #"{"file": "_file", "fileNames": {}, "fileExtensions": {}}"#,
+      #"""
+      {"file": "_file", "fileNames": {}, "fileExtensions": {}, "folder": "_folder",
+       "folderExpanded": "_folder_open", "folderNames": {}, "folderNamesExpanded": {}}
+      """#,
       to: icons.appendingPathComponent("theme.json"))
     for (flavor, fill) in [("mocha", "#ff0000"), ("latte", "#0000ff")] {
       try write(
