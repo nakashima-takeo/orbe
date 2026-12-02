@@ -339,7 +339,7 @@ extension BrowserSessionTests {
       store.space(id: localSpace.id)?.profileId, victimProfileId,
       "DELETE FROM profiles 段のロールバックで先行 UPDATE spaces も元へ戻る")
 
-    // 後続の setSpaceProfile / removeLocalSpace 失敗検証用トリガーを追加する。
+    // 後続の setSpaceProfile / updateFreeSpace / removeLocalSpace 失敗検証用トリガーを追加する。
     try rawDB.exec(
       """
       CREATE TRIGGER block_space_update BEFORE UPDATE OF profile_id ON spaces
@@ -347,16 +347,38 @@ extension BrowserSessionTests {
       CREATE TRIGGER block_space_delete BEFORE DELETE ON spaces
       BEGIN SELECT RAISE(ABORT, 'blocked-delete'); END;
       """)
+    try assertDBFailurePreservesRuntimesOnSpaceOps(
+      session: session, browser: browser, localSpaceId: localSpace.id, wsId: wsId,
+      otherProfileId: otherProfile.id)
+  }
 
-    XCTAssertFalse(session.setSpaceProfile(localSpace.id, profileId: otherProfile.id))
+  private func assertDBFailurePreservesRuntimesOnSpaceOps(
+    session: BrowserSession, browser: BrowserLayerView, localSpaceId: UUID, wsId: UUID,
+    otherProfileId: UUID
+  ) throws {
+    let runtime = try XCTUnwrap(browser.mountedRuntime)
+    XCTAssertFalse(session.setSpaceProfile(localSpaceId, profileId: otherProfileId))
     XCTAssertFalse(runtime.isInvalidated, "setSpaceProfile の DB 失敗時にランタイムを破棄しない")
     XCTAssertTrue(session.runtimes[runtime.tabId] === runtime)
     XCTAssertTrue(browser.mountedRuntime === runtime)
 
+    let freeSpace = try XCTUnwrap(session.store.freeSpaces.first)
+    let freeOtherProfile = try XCTUnwrap(
+      session.store.profiles.first { $0.id != freeSpace.profileId })
+    let freeTab = try XCTUnwrap(
+      session.openTab(in: freeSpace.id, section: .today, url: nil, activate: false))
+    let freeRuntime = try XCTUnwrap(session.ensureRuntime(for: freeTab))
+    XCTAssertNil(
+      session.updateFreeSpace(
+        freeSpace.id, name: "FailFree", icon: .star, profileId: freeOtherProfile.id))
+    XCTAssertEqual(session.store.space(id: freeSpace.id)?.profileId, freeSpace.profileId)
+    XCTAssertFalse(freeRuntime.isInvalidated, "updateFreeSpace の DB 失敗時にランタイムを破棄しない")
+    XCTAssertTrue(session.runtimes[freeTab.id] === freeRuntime)
+
     session.removeLocalSpace(for: wsId)
     XCTAssertFalse(runtime.isInvalidated, "removeLocalSpace の DB 失敗時にランタイムを破棄しない")
     XCTAssertTrue(session.runtimes[runtime.tabId] === runtime)
-    XCTAssertNotNil(store.localSpace(for: wsId))
+    XCTAssertNotNil(session.store.localSpace(for: wsId))
   }
 
   private func loadTab(

@@ -152,6 +152,50 @@ final class BrowserInteractionContextTests: OrbeTestCase {
       BrowserInteractionContext.utilityPopover(.downloads, pageAvailability: .none)
         .disposition(for: .toggleDownloads),
       .toggleClosePopover)
+
+    // resolve 経由でも pageAvailability: .none がユーティリティポップオーバー・狭幅オーバーレイ・入力欄へ伝播する。
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(
+        .init(popoverState: .moreMenu, pageAvailability: .none)),
+      .utilityPopover(.moreMenu, pageAvailability: .none))
+    XCTAssertEqual(
+      BrowserInteractionContext.resolve(
+        .init(isSidebarOverlay: true, pageAvailability: .none)),
+      .sidebarOverlay(editingToolbarURL: false, pageAvailability: .none))
+    for action in unsupported {
+      XCTAssertEqual(
+        BrowserInteractionContext.sidebarOverlay(editingToolbarURL: false, pageAvailability: .none)
+          .disposition(for: action),
+        .consume)
+    }
+  }
+
+  /// `allowsContentStageFocus` と `allowsChromeInputFocus(_:)` が上位文脈と狭幅オーバーレイ URL 編集の境界を守る。
+  func testContentStageAndChromeInputFocusCapabilities() {
+    XCTAssertTrue(BrowserInteractionContext.page.allowsContentStageFocus)
+    XCTAssertTrue(BrowserInteractionContext.handoffCard.allowsContentStageFocus)
+    for blocked: BrowserInteractionContext in [
+      .jsDialog, .formPopover, .utilityPopover(.moreMenu),
+      .sidebarOverlay(editingToolbarURL: false), .chromeTextInput(.toolbarURL),
+    ] {
+      XCTAssertFalse(blocked.allowsContentStageFocus, "\(blocked) では本文ステージ焦点不可")
+    }
+
+    let overlayEditing = BrowserInteractionContext.sidebarOverlay(editingToolbarURL: true)
+    XCTAssertTrue(overlayEditing.allowsChromeInputFocus(.toolbarURL))
+    for other: BrowserChromeTextInputKind in [.newTab, .find, .consoleEval] {
+      XCTAssertFalse(overlayEditing.allowsChromeInputFocus(other))
+    }
+    XCTAssertFalse(
+      BrowserInteractionContext.sidebarOverlay(editingToolbarURL: false)
+        .allowsChromeInputFocus(.toolbarURL))
+    XCTAssertTrue(BrowserInteractionContext.chromeTextInput(.find).allowsChromeInputFocus(.find))
+    XCTAssertFalse(
+      BrowserInteractionContext.chromeTextInput(.find).allowsChromeInputFocus(.toolbarURL))
+    for modal: BrowserInteractionContext in [.jsDialog, .formPopover, .utilityPopover(.downloads)] {
+      XCTAssertFalse(modal.allowsChromeInputFocus(.toolbarURL))
+      XCTAssertFalse(modal.allowsChromeInputFocus(.find))
+    }
   }
 
   /// フォーム vs ユーティリティポップオーバー、URL/新タブ vs Find/Console 入力のキー裁定・`Tab` 境界差を守る。

@@ -254,8 +254,18 @@ final class EditorDockTests: OrbeTestCase {
 
     press(pane.dockHost.convert(NSPoint(x: item.midX, y: item.midY), to: nil))
     XCTAssertTrue(hosted.popup.isOpen, "ポップアップの上の押下では閉じない")
-    press(pane.convert(NSPoint(x: button.midX, y: button.midY), to: nil))
+    let buttonPoint = pane.convert(NSPoint(x: button.midX, y: button.midY), to: nil)
+    press(buttonPoint)
     XCTAssertTrue(hosted.popup.isOpen, "右端のボタンの上の押下では閉じない（ボタンの働きが閉じる）")
+
+    // 上バーのボタン座標が Z=2 オーバーレイに覆われていれば、同一座標の押下でも .outsidePress で閉じる。
+    let overlay = NSView(frame: hosted.window.contentView?.bounds ?? .zero)
+    hosted.window.contentView?.addSubview(overlay)
+    press(buttonPoint)
+    XCTAssertFalse(hosted.popup.isOpen, "Z=2 オーバーレイに覆われた上バーボタン座標の押下は閉じる")
+    XCTAssertEqual(owner.dismissals, [.outsidePress])
+    overlay.removeFromSuperview()
+    openAndSettle(hosted, owner)
 
     let outside = pane.convert(NSPoint(x: 20, y: pane.bounds.midY), to: nil)
     pane.isPeeking = true
@@ -264,7 +274,7 @@ final class EditorDockTests: OrbeTestCase {
     pane.isPeeking = false
     press(outside)
     XCTAssertFalse(hosted.popup.isOpen)
-    XCTAssertEqual(owner.dismissals, [.outsidePress])
+    XCTAssertEqual(owner.dismissals, [.outsidePress, .outsidePress])
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
   }
 

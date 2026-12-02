@@ -318,4 +318,71 @@ extension BrowserStoreTests {
     XCTAssertEqual(restored.spaceId, freePersonal.id)
     XCTAssertEqual(store.activeSpaceSelection, .free(freePersonal.id))
   }
+
+  /// `updateFreeSpace` の名前・アイコン・プロファイル変更は 1 トランザクションで原子化され、
+  /// 不在プロファイルは拒否し、`closed_tabs` 削除段の失敗時は先行 `UPDATE spaces` ごと完全ロールバックする。
+  func testUpdateFreeSpaceProfileChangeIsAtomicAndRollsBackOnClosedTabsDeleteFailure() throws {
+    let t0 = Self.baseTime
+    let targetId: UUID
+    let otherId: UUID
+    let origProfileId: UUID
+    let nextProfileId: UUID
+    let keptURL = URL(string: "https://other-space.example/keep")!
+    do {
+      let seeded = openStore(language: .ja, now: t0)
+      (targetId, otherId) = (seeded.freeSpaces[0].id, seeded.freeSpaces[1].id)
+      origProfileId = seeded.freeSpaces[0].profileId
+      nextProfileId = try XCTUnwrap(seeded.profiles.first { $0.id != origProfileId }).id
+      let tabA = try XCTUnwrap(
+        seeded.openTab(
+          in: targetId, section: .today, url: URL(string: "https://target.example/c")!,
+          title: "Target", activate: false, now: t0
+        ).value)
+      let tabB = try XCTUnwrap(
+        seeded.openTab(
+          in: otherId, section: .today, url: keptURL, title: "Other", activate: false, now: t0
+        ).value)
+      XCTAssertTrue(seeded.closeTab(tabA.id, recordClosed: true, now: t0).didPersist)
+      XCTAssertTrue(seeded.closeTab(tabB.id, recordClosed: true, now: t0).didPersist)
+    }
+
+    let rawDB = try rawDatabase()
+    try rawDB.exec(
+      """
+      PRAGMA foreign_keys = ON;
+      CREATE TRIGGER block_closed_tabs_delete BEFORE DELETE ON closed_tabs
+      BEGIN SELECT RAISE(ABORT, 'blocked-closed-delete'); END;
+      """)
+    let loaded = try BrowserDatabase.loadOrSeed(rawDB, language: .ja, now: t0)
+    let store = BrowserStore(
+      opening: .opened(
+        BrowserDatabase.Opened(
+          database: BrowserDatabase(rawDB), memory: loaded.memory,
+          seededFreeSpaces: loaded.seededFreeSpaces)))
+    let origName = try XCTUnwrap(store.space(id: targetId)?.name)
+    let origIcon = try XCTUnwrap(store.space(id: targetId)?.icon)
+
+    XCTAssertFalse(
+      store.updateFreeSpace(targetId, name: "Bad", icon: .star, profileId: UUID()).didSucceed)
+    XCTAssertFalse(
+      store.updateFreeSpace(targetId, name: "Partial", icon: .star, profileId: nextProfileId)
+        .didSucceed)
+    XCTAssertEqual(store.space(id: targetId)?.name, origName, "失敗時は名前を部分更新しない")
+    XCTAssertEqual(store.space(id: targetId)?.icon, origIcon, "失敗時はアイコンを部分更新しない")
+    XCTAssertEqual(store.space(id: targetId)?.profileId, origProfileId, "失敗時はプロファイルも戻す")
+    XCTAssertEqual(store.closedTabs.count, 2)
+    let dbName = try rawDB.select(
+      "SELECT name FROM spaces WHERE id = ?", [.text(targetId.uuidString)]
+    ) { $0.text(at: 0) ?? "" }.first
+    XCTAssertEqual(dbName, origName, "DB 側も先行 UPDATE spaces がロールバックされている")
+
+    try rawDB.exec("DROP TRIGGER block_closed_tabs_delete;")
+    XCTAssertTrue(
+      store.updateFreeSpace(targetId, name: "Updated", icon: .star, profileId: nextProfileId)
+        .didPersist)
+    XCTAssertEqual(store.space(id: targetId)?.name, "Updated")
+    XCTAssertEqual(store.space(id: targetId)?.icon, .star)
+    XCTAssertEqual(store.space(id: targetId)?.profileId, nextProfileId)
+    XCTAssertEqual(store.closedTabs.map(\.url), [keptURL], "対象スペースの閉じた履歴のみ消去する")
+  }
 }
