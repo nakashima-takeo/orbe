@@ -13,9 +13,9 @@ final class KeybindingsTests: OrbeTestCase {
   }
 
   /// ヘルプの行のうち chrome ではなくメニュー・端末・面・修飾だけのジェスチャ（⌘⌘・⌥ の長押し）が担うもの（↵・⌘↵ は
-  /// ソース管理のメッセージ欄に焦点があるときだけ欄とエディターの面が取る）。chrome はこれらを奪ってはいけない（奪えば ⌘C の
-  /// コピーや ⌘Q の終了、端末やテキストへの ↵・⌘↵ が効かなくなる）。
-  private let handledOutsideChrome: Set = ["⌘Q", "⌘C", "⌘V", "↵", "⌘↵", "⌘⌘", "⌥"]
+  /// ソース管理のメッセージ欄に焦点があるときだけ欄とエディターの面が取る。⌃⇥・⌃⇧⇥ はエディターの面が取る）。chrome は
+  /// これらを奪ってはいけない（奪えば ⌘C のコピーや ⌘Q の終了、端末やテキストへの ↵・⌘↵・⌃⇥ が効かなくなる）。
+  private let handledOutsideChrome: Set = ["⌘Q", "⌘C", "⌘V", "↵", "⌘↵", "⌃⇥", "⌃⇧⇥", "⌘⌘", "⌥"]
 
   /// ヘルプが案内する ⌘ ショートカットと、chrome が実際に先取りする操作は一致する。
   /// ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は別々に書かれた 2 つの正本で、
@@ -114,8 +114,8 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵ は ⌘ を併せないので
-  /// 表示キーで引く）。
+  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵・⌃⇥・⌃⇧⇥ は ⌘ を
+  /// 併せないので表示キーで引く）。
   private func event(for row: HelpCatalog.Row) -> NSEvent {
     switch row.key {
     case "⌘↑": return arrow(.upArrow)
@@ -123,6 +123,8 @@ final class KeybindingsTests: OrbeTestCase {
     case "⌘⌘": return .key("", .command)
     case "⌥": return .key("", .option)
     case "↵": return .key("\r", [])
+    case "⌃⇥": return .key("\t", .control)
+    case "⌃⇧⇥": return .key("\u{19}", [.control, .shift])
     default:
       let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
       return event(key: main, shift: row.combo.contains("shift")).first ?? .key("", .command)
