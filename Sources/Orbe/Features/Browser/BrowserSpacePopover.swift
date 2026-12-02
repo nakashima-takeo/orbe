@@ -29,6 +29,12 @@ struct BrowserSpacePopover: View {
           } else {
             formView(editingSpace: space)
           }
+        } else {
+          Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+              DispatchQueue.main.async { onDismiss() }
+            }
         }
       }
     }
@@ -127,7 +133,8 @@ private struct BrowserSpaceFormBody: View {
   }
 
   var body: some View {
-    let resolvedProfileId = draftProfileId ?? defaultProfileId
+    let resolvedProfileId =
+      draftProfileId.flatMap { store.profile(id: $0)?.id } ?? defaultProfileId
     let canSave =
       !draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && resolvedProfileId != nil
@@ -239,19 +246,19 @@ private struct BrowserSpaceFormBody: View {
   }
 
   private var defaultProfileId: UUID? {
-    editingSpace?.profileId ?? store.activeSpace?.profileId ?? store.profiles.first?.id
+    if let id = editingSpace?.profileId, store.profile(id: id) != nil { return id }
+    if let id = store.activeSpace?.profileId, store.profile(id: id) != nil { return id }
+    return store.profiles.first?.id
   }
 
   private func save(profileId: UUID?) -> Bool {
     let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let profileId else { return false }
+    guard !trimmed.isEmpty, let profileId, store.profile(id: profileId) != nil else { return false }
     if let editingSpace {
-      guard session.updateFreeSpace(editingSpace.id, name: trimmed, icon: draftIcon) != nil else {
-        return false
-      }
-      if editingSpace.profileId != profileId {
-        _ = session.setSpaceProfile(editingSpace.id, profileId: profileId)
-      }
+      guard
+        session.updateFreeSpace(
+          editingSpace.id, name: trimmed, icon: draftIcon, profileId: profileId) != nil
+      else { return false }
     } else {
       guard
         let created = session.createFreeSpace(

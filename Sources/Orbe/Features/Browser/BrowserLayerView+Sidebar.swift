@@ -20,15 +20,17 @@ extension BrowserLayerView {
     toolbar.onBack = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
-      self.closeSidebarOverlay(focusingBrowser: false)
-      self.goBack()
+      if self.goBack() {
+        self.closeSidebarOverlay(focusingBrowser: false)
+      }
       self.focusBrowser()
     }
     toolbar.onForward = { [weak self] in
       guard let self else { return }
       self.prepareForToolbarAction(endingURLEditing: true)
-      self.closeSidebarOverlay(focusingBrowser: false)
-      self.goForward()
+      if self.goForward() {
+        self.closeSidebarOverlay(focusingBrowser: false)
+      }
       self.focusBrowser()
     }
     toolbar.onReloadOrStop = { [weak self] in
@@ -257,24 +259,28 @@ extension BrowserLayerView {
 
   func closeTabFromSidebar(_ tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.closeTab(tabId, recordClosed: true)
     focusBrowser()
   }
 
   func handleTabMenuAction(_ action: BrowserContextMenu.TabAction, tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     BrowserContextMenu.execute(action, tabId: tabId, on: session)
     focusBrowser()
   }
 
   func clearTodayTabsFromSidebar(in spaceId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.clearTodayTabs(in: spaceId)
     focusBrowser()
   }
 
   func selectSpaceFromSidebar(_ selection: BrowserActiveSpaceSelection) {
     closePopover()
+    endURLEditingKeepingFocus()
     _ = session.selectSpace(selection)
     focusBrowser()
   }
@@ -299,6 +305,7 @@ extension BrowserLayerView {
 
   func selectQuickAccessTab(_ tabId: UUID) {
     closePopover()
+    endURLEditingKeepingFocus()
     let emptyTabId = reusableEmptyTodayTabId(excluding: tabId)
     guard session.selectTab(tabId) else { return }
     if let emptyTabId {
@@ -309,6 +316,7 @@ extension BrowserLayerView {
 
   func reopenClosedTabFromNewTab(_ id: Int64) {
     closePopover()
+    endURLEditingKeepingFocus()
     let emptyTabId = reusableEmptyTodayTabId(excluding: nil)
     guard session.reopenClosedTab(id: id) != nil else { return }
     if let emptyTabId {

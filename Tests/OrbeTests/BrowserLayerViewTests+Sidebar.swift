@@ -346,21 +346,32 @@ extension BrowserLayerViewTests {
 
     browser.load(url2)
     pumpMain(until: { finishes >= 2 }, timeout: 5, "P2 読込完了")
-    for (label, action) in [
-      ("戻るボタン", { browser.toolbar.onBack() }),
-      ("進むボタン", { browser.toolbar.onForward() }),
-      ("再読込/停止ボタン", { browser.toolbar.onReloadOrStop() }),
-      ("実行あり ⌘R", { _ = browser.performKeyEquivalent(with: .key("r")) }),
-    ] {
-      browser.toggleSidebar()
-      XCTAssertTrue(browser.isSidebarOverlay, "\(label) 前提: オーバーレイ開")
-      action()
-      XCTAssertFalse(browser.isSidebarOpen, "\(label) で狭幅オーバーレイを自動閉鎖する")
-      XCTAssertTrue(window.firstResponder === browser.webView, "\(label) 後に WKWebView へ焦点復帰")
+    browser.toggleSidebar()
+    browser.toolbar.onForward()
+    XCTAssertTrue(browser.isSidebarOverlay, "履歴なしの不発進むでは狭幅オーバーレイを維持する")
+    browser.toggleSidebar()
+    assertOverlayAutoCloses("戻るボタン", in: hosted) { browser.toolbar.onBack() }
+    pumpMain(
+      until: { browser.committedURL == url1 && browser.toolbar.canGoForward }, timeout: 5,
+      "戻る完了で P1 へ到達")
+    assertOverlayAutoCloses("進むボタン", in: hosted) { browser.toolbar.onForward() }
+    pumpMain(until: { browser.committedURL == url2 }, timeout: 5, "進む完了で P2 へ復帰")
+    assertOverlayAutoCloses("再読込/停止ボタン", in: hosted) { browser.toolbar.onReloadOrStop() }
+    assertOverlayAutoCloses("実行あり ⌘R", in: hosted) {
+      _ = browser.performKeyEquivalent(with: .key("r"))
     }
 
     // 3. ⌘T で自動閉鎖、タブ閉鎖（⌘W / サイドバー閉鎖）では維持、実復元あり ⌘⇧T で自動閉鎖。
     try assertOverlayCloseTabAndReopen(in: hosted, url1: url1, url2: url2)
+  }
+
+  private func assertOverlayAutoCloses(_ label: String, in hosted: Hosted, _ action: () -> Void) {
+    hosted.browser.toggleSidebar()
+    XCTAssertTrue(hosted.browser.isSidebarOverlay, "\(label) 前提: オーバーレイ開")
+    action()
+    XCTAssertFalse(hosted.browser.isSidebarOpen, "\(label) で狭幅オーバーレイを自動閉鎖する")
+    XCTAssertTrue(
+      hosted.window.firstResponder === hosted.browser.webView, "\(label) 後に WKWebView へ焦点復帰")
   }
 
   private func assertOverlayCloseTabAndReopen(in hosted: Hosted, url1: URL, url2: URL) throws {

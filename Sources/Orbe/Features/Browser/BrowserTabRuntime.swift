@@ -189,30 +189,34 @@ final class BrowserTabRuntime: NSObject {
     if notify { notifyStateChange() }
   }
 
-  func goBack() {
-    guard !isInvalidated else { return }
+  @discardableResult
+  func goBack() -> Bool {
+    guard !isInvalidated, webView.canGoBack else { return false }
     let initialItem = webView.backForwardList.currentItem
     let targetURL = webView.backForwardList.backItem?.url
     let allowsSameDocument = allowsSameDocumentHistoryCompletion(to: targetURL)
-    let navigation = webView.goBack()
+    guard let navigation = webView.goBack() else { return false }
     beginPendingNavigation(
       PendingNavigation(
         navigation: navigation, requestedURL: targetURL,
         allowsSameDocumentCompletion: allowsSameDocument,
         initialBackForwardItem: initialItem))
+    return true
   }
 
-  func goForward() {
-    guard !isInvalidated else { return }
+  @discardableResult
+  func goForward() -> Bool {
+    guard !isInvalidated, webView.canGoForward else { return false }
     let initialItem = webView.backForwardList.currentItem
     let targetURL = webView.backForwardList.forwardItem?.url
     let allowsSameDocument = allowsSameDocumentHistoryCompletion(to: targetURL)
-    let navigation = webView.goForward()
+    guard let navigation = webView.goForward() else { return false }
     beginPendingNavigation(
       PendingNavigation(
         navigation: navigation, requestedURL: targetURL,
         allowsSameDocumentCompletion: allowsSameDocument,
         initialBackForwardItem: initialItem))
+    return true
   }
 
   @discardableResult

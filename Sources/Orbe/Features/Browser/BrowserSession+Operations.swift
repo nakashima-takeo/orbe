@@ -63,8 +63,21 @@ extension BrowserSession {
   }
 
   @discardableResult
-  func updateFreeSpace(_ id: UUID, name: String, icon: BrowserSpaceIcon) -> BrowserSpace? {
-    store.updateFreeSpace(id, name: name, icon: icon).value
+  func updateFreeSpace(
+    _ id: UUID, name: String, icon: BrowserSpaceIcon, profileId: UUID? = nil
+  ) -> BrowserSpace? {
+    guard let existing = store.space(id: id), existing.kind == .free else { return nil }
+    let profileChanged = profileId.map { $0 != existing.profileId } ?? false
+    let tabIds = profileChanged ? store.tabs(in: id).map(\.id) : []
+    guard
+      let updated = store.updateFreeSpace(id, name: name, icon: icon, profileId: profileId).value
+    else { return nil }
+    if profileChanged {
+      withDetachedRuntimes(tabIds) {
+        syncActiveDisplay()
+      }
+    }
+    return updated
   }
 
   @discardableResult
@@ -273,17 +286,18 @@ extension BrowserSession {
     return tab
   }
 
-  func goBack() {
-    guard activeHandoffState == nil else {
-      _ = dismissActiveHandoffCard()
-      return
+  @discardableResult
+  func goBack() -> Bool {
+    if activeHandoffState != nil {
+      return dismissActiveHandoffCard()
     }
-    activeRuntime?.goBack()
+    return activeRuntime?.goBack() ?? false
   }
 
-  func goForward() {
-    guard activeHandoffState == nil else { return }
-    activeRuntime?.goForward()
+  @discardableResult
+  func goForward() -> Bool {
+    guard activeHandoffState == nil else { return false }
+    return activeRuntime?.goForward() ?? false
   }
 
   @discardableResult

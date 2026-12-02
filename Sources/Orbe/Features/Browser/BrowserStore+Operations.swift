@@ -169,18 +169,26 @@ extension BrowserStore {
     }
   }
 
-  func updateFreeSpace(_ id: UUID, name: String, icon: BrowserSpaceIcon)
-    -> BrowserStoreCommitResult<BrowserSpace>
-  {
+  func updateFreeSpace(
+    _ id: UUID, name: String, icon: BrowserSpaceIcon, profileId: UUID? = nil
+  ) -> BrowserStoreCommitResult<BrowserSpace> {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, icon != .local,
       let index = spaces.firstIndex(where: { $0.id == id && $0.kind == .free })
     else { return .failed }
+    let nextProfileId = profileId ?? spaces[index].profileId
+    guard profiles.contains(where: { $0.id == nextProfileId }) else { return .failed }
+    let profileChanged = spaces[index].profileId != nextProfileId
     var updated = spaces[index]
     updated.name = trimmed
     updated.icon = icon
+    updated.profileId = nextProfileId
     return commit { db, draft in
       try db?.updateSpace(updated)
+      if profileChanged {
+        try db?.deleteClosedTabs(inSpace: id)
+        draft.closedTabs.removeAll { $0.originalSpaceId == id }
+      }
       draft.spaces[index] = updated
       return updated
     }

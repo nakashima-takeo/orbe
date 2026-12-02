@@ -172,24 +172,24 @@ extension BrowserLayerView {
     session.loadHTMLString(html, baseURL: baseURL)
   }
 
-  func goBack() {
+  @discardableResult
+  func goBack() -> Bool {
     session.goBack()
   }
 
-  func goForward() {
+  @discardableResult
+  func goForward() -> Bool {
     session.goForward()
   }
 
   @discardableResult
   func reloadPage() -> Bool {
-    guard session.hasLiveWebPage else { return false }
-    return session.reloadPage()
+    session.reloadPage()
   }
 
   @discardableResult
   func reloadOrStop() -> Bool {
-    guard session.hasLiveWebPage else { return false }
-    return session.reloadOrStop()
+    session.reloadOrStop()
   }
 
   // MARK: - URL インライン編集

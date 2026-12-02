@@ -284,10 +284,7 @@ extension BrowserLayerView {
     let showPeekRail = mode == .sheet && isPeeking
     peekRailView.isHidden = !showPeekRail
     peekRailView.alphaValue = showPeekRail ? 1 : 0
-    let showingCard = effectiveShowingHandoffCard
-    handoffHost.isHidden = !showingCard
-    newTabHost.isHidden = showingCard || hasNavigated
-    webView?.isHidden = showingCard
+    syncContentVisibility(for: mountedRuntime)
     findBarHost.isHidden = !findController.isOpen
     consoleDrawerHost.isHidden = !consoleModel.isOpen
     popoverHost.isHidden = !isPopoverOpen

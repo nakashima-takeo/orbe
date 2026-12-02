@@ -47,9 +47,8 @@ extension BrowserLayerView {
   }
 
   var isEditingNewTabURL: Bool {
-    if newTabModel.isInputFocused { return true }
-    guard let editor = window?.firstResponder as? NSTextView else { return false }
-    return editor.isDescendant(of: newTabHost)
+    !hasNavigated && !isShowingHandoffCard
+      && (newTabModel.isInputFocused || isTextEditorInside(newTabHost))
   }
 
   var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
