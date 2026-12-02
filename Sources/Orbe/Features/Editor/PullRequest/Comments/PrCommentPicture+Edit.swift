@@ -84,7 +84,7 @@ extension PrCommentPicture {
         truncated(
           L10n.string(.editorPrCommentDeleted, canvas.state.language), font: font,
           width: right - left),
-        font: font, color: Ink.textMuted, x: left,
+        font: font, color: Ink.editorMuted, x: left,
         baseline: PrCommentStyle.baseline(top: y, height: height, font: font))
       y += height
     }

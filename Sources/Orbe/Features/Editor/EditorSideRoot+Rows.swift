@@ -136,7 +136,7 @@ struct TreeMarkButton: View {
           hovering ? EditorInk(scheme).fill(Theme.Opacity.editorItemListMarkHover) : .clear)
         EditorGlyphView(
           glyph: EditorGlyphs.close, size: Theme.Layout.editorItemListMarkGlyph,
-          color: hovering ? Color.theme.textPrimary : Color.theme.textMuted)
+          color: hovering ? Color.theme.textPrimary : Color.theme.editorMuted)
       } else {
         EditorMarkDot(mark, size: Theme.Layout.editorItemDot)
       }
@@ -226,7 +226,7 @@ struct TreeTwistie: View {
     Group {
       if let open {
         TreeChevron(
-          open: open, size: Theme.Layout.editorTreeChevron, color: Color.theme.textMuted)
+          open: open, size: Theme.Layout.editorTreeChevron, color: Color.theme.editorMuted)
       } else {
         Color.clear
       }

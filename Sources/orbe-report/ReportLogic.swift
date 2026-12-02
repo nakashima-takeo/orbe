@@ -17,13 +17,20 @@ func sessionId(from obj: [String: Any]?) -> String? {
   return nil
 }
 
-/// サブエージェント実行中の hook payload か（`agent_id` はサブエージェントのときだけ入る）。
-/// サブエージェントの活動はタブのセッション状態ではないので報告しない。
-/// 見るのは `agent_id` だけ——`agent_type` は `--agent` で起動した本体スレッドにも入るため、
-/// そちらで判定すると本体の報告まで丸ごと落ちる。
+/// サブエージェント実行中の hook payload か。サブエージェントの活動はタブのセッション状態ではないため
+/// 報告しない。欠落・空文字・型不一致は偽として誤落下を防ぐ（旧版 agy や他 CLI の報告を壊さない）。
+/// - claude: 見るのは `agent_id` のみ（`agent_type` は `--agent` で起動した本体スレッドにも入るため見ない）。
+/// - agy: `conversationId` と `rootConversationId` の不一致。
 func isSubagentReport(_ obj: [String: Any]?) -> Bool {
-  guard let id = obj?["agent_id"] as? String else { return false }
-  return !id.isEmpty
+  guard let obj else { return false }
+  if let id = obj["agent_id"] as? String, !id.isEmpty { return true }
+  if let cid = obj["conversationId"] as? String, !cid.isEmpty,
+    let rcid = obj["rootConversationId"] as? String, !rcid.isEmpty,
+    cid != rcid
+  {
+    return true
+  }
+  return false
 }
 
 /// state == "done" でもバックグラウンドの作業が残っていれば "working"。作業が残っているかの表現は CLI ごとに違い、claude は

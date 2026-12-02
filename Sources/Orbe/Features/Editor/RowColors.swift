@@ -7,7 +7,7 @@ struct RowColors {
   let primary: CGColor
   /// `text.secondary`。
   let secondary: CGColor
-  /// `text.muted`。
+  /// `editor.muted`。
   let muted: CGColor
   /// `editor.text`。
   let text: CGColor
@@ -23,7 +23,7 @@ struct RowColors {
   private init() {
     primary = Theme.Color.textPrimary.cgColor
     secondary = Theme.Color.textSecondary.cgColor
-    muted = Theme.Color.textMuted.cgColor
+    muted = Theme.Color.editorMuted.cgColor
     text = Theme.Color.editorText.cgColor
     tertiary = Theme.Color.editorTertiary.cgColor
     selection = Theme.Color.editorListSelection.cgColor

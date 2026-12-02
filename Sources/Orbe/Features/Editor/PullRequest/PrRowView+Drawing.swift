@@ -38,7 +38,7 @@ extension PrRowView {
   }
 
   /// ファイルの行: 字下げの線・空き・チェック・アイコン・名前（確認済みは弱い色）・リストならディレクトリ（11 弱い色）・
-  /// 右端にコメントの数（印 12 と数 mono 10.5、間 3、stateWaiting）とバッジの字（mono 10.5 semibold）。
+  /// 右端にコメントの数（印 12 と数 mono 10.5、間 3、editorWaiting）とバッジの字（mono 10.5 semibold）。
   func draw(
     _ file: File, _ colors: RowColors, _ scm: ScmRowColors, _ pr: PrRowColors,
     in context: CGContext

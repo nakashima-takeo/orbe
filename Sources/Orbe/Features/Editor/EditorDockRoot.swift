@@ -238,7 +238,7 @@ struct EditorFailureCard: View {
     let label = l10n.string(.editorDockCardClose)
     return EditorGlyphView(
       glyph: EditorGlyphs.close, size: Theme.Layout.editorCardCloseGlyph,
-      color: hovering ? Color.theme.editorText : Color.theme.textMuted
+      color: hovering ? Color.theme.editorText : Color.theme.editorMuted
     )
     .frame(width: Theme.Layout.editorCardClose, height: Theme.Layout.editorCardClose)
     .background(

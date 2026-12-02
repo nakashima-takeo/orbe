@@ -151,10 +151,8 @@ struct PrRowColors {
   let checkMark: CGColor
   let checkBorder: CGColor
   let checkGround: CGColor
-  /// ファイルの行のコメントの数と印（stateWaiting）。
+  /// ファイルの行のコメントの数と印（editorWaiting）。
   let comments: CGColor
-  /// コミットの点の中の地（左の列の地と同じ色で、線を隠す）。
-  let commitDotGround: CGColor
 
   @MainActor private static let resolved = PerAppearance { PrRowColors() }
 
@@ -167,7 +165,6 @@ struct PrRowColors {
     checkMark = Theme.Color.accentCheckStroke.cgColor
     checkBorder = Theme.Color.surfaceInk.withAlphaComponent(0.28).cgColor
     checkGround = Theme.Color.editorPrCheckGround.cgColor
-    comments = Theme.Color.stateWaiting.cgColor
-    commitDotGround = Theme.Color.editorPrCommitDotGround.cgColor
+    comments = Theme.Color.editorWaiting.cgColor
   }
 }
