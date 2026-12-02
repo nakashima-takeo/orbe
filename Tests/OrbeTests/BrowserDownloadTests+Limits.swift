@@ -114,47 +114,94 @@ extension BrowserDownloadTests {
       },
       timeout: 8, "5 秒経過後は再び受理される")
 
-    // 4. 履歴 100 件上限（実 attach 経路＋最古 .inProgress 保護・最古 .completed 破棄）。
-    clock += 10
-    assertHistoryLimit100PreservesInProgress(
-      session: session, runtime: runtime, url: fastURL, timestamp: clock)
+    // 4. 履歴上限（実 attach 経路 DI＋最古 .inProgress 保護・最古 .completed 破棄、および 100 件既定境界）。
+    try assertHistoryLimitPreservesInProgress()
   }
 
-  private func assertHistoryLimit100PreservesInProgress(
-    session: BrowserSession, runtime: BrowserTabRuntime, url: URL, timestamp: Date
-  ) {
-    session.downloadManager.clearCompleted()
-    let pinnedInProgressId = UUID()
-    let oldestFinishedId = UUID()
-    let profileId = runtime.profileId
-    session.downloadManager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: pinnedInProgressId, profileId: profileId, filename: "keep-active.bin",
-        destinationURL: nil, receivedBytes: 0, expectedBytes: 100, state: .inProgress,
-        startedAt: timestamp))
-    session.downloadManager.appendItemForTesting(
-      BrowserDownloadItem(
-        id: oldestFinishedId, profileId: profileId, filename: "oldest-finished.bin",
-        destinationURL: nil, receivedBytes: 1, expectedBytes: 1, state: .completed,
-        startedAt: timestamp))
-    for i in 2..<BrowserDownloadManager.maxHistoryItems {
-      session.downloadManager.appendItemForTesting(
-        BrowserDownloadItem(
-          id: UUID(), profileId: profileId, filename: "hist-\(i).bin", destinationURL: nil,
-          receivedBytes: 1, expectedBytes: 1, state: .completed, startedAt: timestamp))
-    }
-    XCTAssertEqual(session.downloadManager.items.count, BrowserDownloadManager.maxHistoryItems)
+  private func assertHistoryLimitPreservesInProgress() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/hold": .partialBinary(
+        contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"keep-active.bin\"")],
+        head: Data("a".utf8), totalLength: 1024 * 1024),
+      "/done1": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"done-1.bin\"")],
+        body: Data("1".utf8)),
+      "/done2": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"done-2.bin\"")],
+        body: Data("2".utf8)),
+      "/done3": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"done-3.bin\"")],
+        body: Data("3".utf8)),
+      "/done4": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"done-4.bin\"")],
+        body: Data("4".utf8)),
+    ])
+    defer { server.stop() }
 
-    var completed101 = false
-    session.downloadManager.onDownloadCompleted = { _ in completed101 = true }
-    runtime.load(url)
-    pumpMain(until: { completed101 }, timeout: 8, "101 件目が attach 経由で完了する")
-    XCTAssertEqual(session.downloadManager.items.count, BrowserDownloadManager.maxHistoryItems)
+    // 4-a. 実 WKDownload 経路: maxHistoryItems DI (4 件) で進行中保護と最古完了破棄を検証。
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let store = BrowserStore.inMemory(language: .ja)
+    let manager = BrowserDownloadManager(maxHistoryItems: 4, now: { clock })
+    let session = BrowserSession(store: store, downloadManager: manager, now: { clock })
+    defer { session.stop(flushingActiveTab: false) }
+    session.start(initialWorkspaceId: UUID(), workspaceName: "orbe")
+    session.setBrowserOpen(true)
+
+    let holdTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let holdRuntime = try XCTUnwrap(session.ensureRuntime(for: holdTab))
+    holdRuntime.load(server.url(for: "/hold"))
+    pumpMain(
+      until: { manager.activeDownloads.contains { $0.filename == "keep-active.bin" } },
+      timeout: 8, "最古の進行中項目が確定する")
+    let pinnedInProgressId = try XCTUnwrap(
+      manager.activeDownloads.first { $0.filename == "keep-active.bin" }?.id)
+
+    let workTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    let workRuntime = try XCTUnwrap(session.ensureRuntime(for: workTab))
+    var completedCount = 0
+    manager.onDownloadCompleted = { _ in completedCount += 1 }
+    for (index, path) in ["/done1", "/done2", "/done3", "/done4"].enumerated() {
+      clock += 6
+      workRuntime.load(server.url(for: path))
+      pumpMain(
+        until: { completedCount == index + 1 }, timeout: 8, "完了 \(index + 1) 件目")
+    }
+
+    XCTAssertEqual(manager.items.count, 4, "実 attach 経路で maxHistoryItems 上限へ収まる")
     XCTAssertTrue(
-      session.downloadManager.items.contains { $0.id == pinnedInProgressId },
+      manager.items.contains { $0.id == pinnedInProgressId },
       "最古でも進行中項目は履歴上限の切り捨て対象にしない")
     XCTAssertFalse(
-      session.downloadManager.items.contains { $0.id == oldestFinishedId },
+      manager.items.contains { $0.filename == "done-1.bin" },
       "最古の完了項目から順に破棄される")
+    XCTAssertTrue(manager.items.contains { $0.filename == "done-4.bin" })
+
+    // 4-b. 純粋ロジック: 既定上限 100 件境界での最古完了破棄＋進行中保護。
+    XCTAssertEqual(BrowserDownloadManager.maxHistoryItems, 100)
+    let profileId = workRuntime.profileId
+    let oldestActiveId = UUID()
+    let oldestCompletedId = UUID()
+    var history: [BrowserDownloadItem] = (0..<99).map { idx in
+      BrowserDownloadItem(
+        id: UUID(), profileId: profileId, filename: "hist-\(idx).bin", destinationURL: nil,
+        receivedBytes: 1, expectedBytes: 1, state: .completed)
+    }
+    history.append(
+      BrowserDownloadItem(
+        id: oldestCompletedId, profileId: profileId, filename: "oldest-done.bin",
+        destinationURL: nil, receivedBytes: 1, expectedBytes: 1, state: .completed))
+    history.append(
+      BrowserDownloadItem(
+        id: oldestActiveId, profileId: profileId, filename: "oldest-active.bin",
+        destinationURL: nil, receivedBytes: 0, expectedBytes: 100, state: .inProgress))
+    BrowserDownloadManager.trimHistory(&history, maxItems: BrowserDownloadManager.maxHistoryItems)
+    XCTAssertEqual(history.count, BrowserDownloadManager.maxHistoryItems)
+    XCTAssertTrue(history.contains { $0.id == oldestActiveId })
+    XCTAssertFalse(history.contains { $0.id == oldestCompletedId })
   }
 }

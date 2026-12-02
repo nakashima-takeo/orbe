@@ -5,10 +5,10 @@ import WebKit
 /// セッション単位の `WKDownload` 管理とプロファイル削除連動の解放窓口。
 @Observable @MainActor
 final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
-  static let maxConcurrentDownloads = 8
-  static let burstWindowSeconds: TimeInterval = 5
-  static let maxDownloadsPerBurstWindow = 10
-  static let maxHistoryItems = 100
+  nonisolated static let maxConcurrentDownloads = 8
+  nonisolated static let burstWindowSeconds: TimeInterval = 5
+  nonisolated static let maxDownloadsPerBurstWindow = 10
+  nonisolated static let maxHistoryItems = 100
 
   /// テスト隔離用の保存先上書き。`TestIsolation.beginCase()` が毎テスト `caseDir/downloads` へ張り直す。
   nonisolated(unsafe) static var directoryOverride: URL?
@@ -45,6 +45,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   @ObservationIgnored private var recordsByDownload: [ObjectIdentifier: ActiveRecord] = [:]
   @ObservationIgnored private var downloadsByItemId: [UUID: WKDownload] = [:]
   @ObservationIgnored private var recentStartTimestamps: [Date] = []
+  @ObservationIgnored private let maxHistoryItems: Int
   @ObservationIgnored private let now: () -> Date
 
   private final class ActiveRecord {
@@ -65,9 +66,33 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     }
   }
 
-  init(now: @escaping () -> Date = Date.init) {
+  init(
+    maxHistoryItems: Int = BrowserDownloadManager.maxHistoryItems,
+    now: @escaping () -> Date = Date.init
+  ) {
+    self.maxHistoryItems = max(1, maxHistoryItems)
     self.now = now
     super.init()
+  }
+
+  /// 進行中項目の予約済み保存先集合を返す（完了・失敗・キャンセル済みおよび自項目は含めない）。
+  static func reservedDestinationURLs(
+    in items: [BrowserDownloadItem], excludingItemId: UUID? = nil
+  ) -> Set<URL> {
+    Set(
+      items.compactMap { item -> URL? in
+        guard item.state.isInProgress, item.id != excludingItemId else { return nil }
+        return item.destinationURL
+      })
+  }
+
+  /// 履歴件数が上限を超える間、進行中項目を保護しつつ最古の完了系項目から順に破棄する。
+  static func trimHistory(_ items: inout [BrowserDownloadItem], maxItems: Int) {
+    while items.count > maxItems,
+      let oldestFinished = items.lastIndex(where: { !$0.state.isInProgress })
+    {
+      items.remove(at: oldestFinished)
+    }
   }
 
   static func resolvedDirectory() -> URL {
@@ -107,7 +132,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
       suggestedName ?? BrowserDownloadPath.fallbackFilename(for: download.originalRequest?.url))
     let item = BrowserDownloadItem(
       id: itemId, profileId: profileId, filename: initialName, destinationURL: nil,
-      receivedBytes: 0, expectedBytes: -1, state: .inProgress, startedAt: timestamp)
+      receivedBytes: 0, expectedBytes: -1, state: .inProgress)
     let record = ActiveRecord(
       itemId: itemId, profileId: profileId, shouldAllowRedirect: shouldAllowRedirect)
     let progress = download.progress
@@ -193,12 +218,6 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     items.removeAll { $0.profileId == profileId && !$0.state.isInProgress }
   }
 
-  /// 視覚確認・単体検証用に観測項目を直接投入する。
-  func appendItemForTesting(_ item: BrowserDownloadItem) {
-    items.insert(item, at: 0)
-    trimHistoryIfNeeded()
-  }
-
   // MARK: - WKDownloadDelegate
 
   func download(
@@ -257,11 +276,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
       completionHandler(nil)
       return
     }
-    let reservedURLs = Set(
-      items.compactMap { item -> URL? in
-        guard item.state.isInProgress, item.id != record.itemId else { return nil }
-        return item.destinationURL
-      })
+    let reservedURLs = Self.reservedDestinationURLs(in: items, excludingItemId: record.itemId)
     let destination = BrowserDownloadPath.uniqueDestinationURL(
       in: directory, filename: suggestedFilename, excluding: reservedURLs)
     let expected = response.expectedContentLength
@@ -342,11 +357,7 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   }
 
   private func trimHistoryIfNeeded() {
-    while items.count > Self.maxHistoryItems,
-      let oldestFinished = items.lastIndex(where: { !$0.state.isInProgress })
-    {
-      items.remove(at: oldestFinished)
-    }
+    Self.trimHistory(&items, maxItems: maxHistoryItems)
   }
 
   private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {

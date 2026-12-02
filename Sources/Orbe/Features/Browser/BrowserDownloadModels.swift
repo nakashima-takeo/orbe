@@ -22,7 +22,6 @@ struct BrowserDownloadItem: Identifiable, Equatable, Sendable {
   var receivedBytes: Int64
   var expectedBytes: Int64
   var state: BrowserDownloadState
-  let startedAt: Date
 
   var progress: Double? {
     guard expectedBytes > 0 else { return nil }
