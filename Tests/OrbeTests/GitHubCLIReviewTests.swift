@@ -15,9 +15,9 @@ final class GitHubCLIReviewTests: OrbeTestCase {
 
   /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`・すぐ公開する返信を書く直前の問い合わせ `target`、書き込みは
   /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`・
-  /// `deleteReview`、REST の返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に残す。
-  /// 答えは種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ
-  /// `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印
+  /// `deleteReview`、REST の返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>`、立っている
+  /// デバッグの環境変数（`GH_DEBUG`・`DEBUG`）の名前を `env.<n>` に残す。答えは種類ごとのファイル（n 回目の呼び出しは
+  /// `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印
   /// `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-review-\(UUID().uuidString)")
@@ -27,7 +27,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
       D="\(dir.path)"
       n=$(( $(cat "$D/count" 2>/dev/null || echo 0) + 1 ))
       echo "$n" > "$D/count"
-      printf '%s\\n' "$@" > "$D/argv.$n"
+      printf '%s\\n' "$@" > "$D/argv.$n"; printf '%s\\n' "${GH_DEBUG+GH_DEBUG}" "${DEBUG+DEBUG}" > "$D/env.$n"
       query=""; after=""; input=0; rest=0
       while [ $# -gt 0 ]; do
         case "$1" in

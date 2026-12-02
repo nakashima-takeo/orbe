@@ -81,4 +81,20 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls(), ["reply"])
   }
 
+  /// gh にデバッグログを出させる環境変数（`GH_DEBUG`・`DEBUG`）が Orbe に設定されていても、gh には渡さない——渡すと、標準エラーに
+  /// 要求の本文が混ざり、返信の本文の文字列（`dial tcp` など）が「届いていないと確実」の判定に当たって、届いた返信がレビューごと消されうる。
+  func testGhIsNotToldToPrintItsDebugLog() throws {
+    let names = ["GH_DEBUG", "DEBUG"]
+    let previous = names.map { ProcessInfo.processInfo.environment[$0] }
+    for name in names { setenv(name, "1", 1) }
+    defer {
+      for (name, value) in zip(names, previous) {
+        if let value { setenv(name, value, 1) } else { unsetenv(name) }
+      }
+    }
+
+    XCTAssertEqual(reply("T1", "b", pendingReview: "R1")?.outcome, .passed)
+    XCTAssertEqual(
+      try String(contentsOf: dir.appendingPathComponent("env.1"), encoding: .utf8), "\n\n")
+  }
 }
