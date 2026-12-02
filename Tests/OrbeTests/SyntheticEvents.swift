@@ -2,11 +2,14 @@ import AppKit
 
 /// responder へ直接届ける合成イベント（窓の `sendEvent` は通さない）。
 extension NSEvent {
-  /// `point` は窓座標。
-  static func mouse(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent {
+  /// `point` は窓座標。`clickCount` は何回目の押下か（2 ならダブルクリックの 2 回目）。
+  static func mouse(
+    _ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, clickCount: Int = 1
+  ) -> NSEvent {
     NSEvent.mouseEvent(
       with: type, location: point, modifierFlags: [], timestamp: 0,
-      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
+      pressure: 1)!
   }
 
   static func key(
