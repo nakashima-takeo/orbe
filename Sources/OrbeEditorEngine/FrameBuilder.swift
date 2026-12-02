@@ -79,6 +79,8 @@ final class FrameBuilder {
   var zoneSelectionShapes: [ShapeInstance] = []
   /// 行の頭の印の絵の画像（画像の地図の頁ごと。行番号の列の切り取りの中で、行番号と頭の線の上に描く）。
   var markImages: [[GlyphInstance]] = []
+  /// 面の幅いっぱいの絵の差し込み（行の型の地の切り取りの中で、行の型の地のすぐ上に描く）。
+  var wide = WideZoneFrame()
   /// 見えている入力欄の層。
   var fieldLayers: [FieldLayer] = []
   /// このコマで入力欄の横の送りが動いた（main へ知らせる）。
@@ -88,11 +90,14 @@ final class FrameBuilder {
   var byteCount: Int {
     let fields = fieldLayers
     let glyphArrays =
-      text + color + gutter + zoneImages + markImages + fields.flatMap { $0.text + $0.color }
+      text + color + gutter + zoneImages + markImages + wide.images + wide.text + wide.color
+      + fields.flatMap { $0.text + $0.color }
     let glyphs = glyphArrays.reduce(0) {
       $0 + (($1.count * MemoryLayout<GlyphInstance>.stride + 255) & ~255)
     }
-    let boxes = (zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
+    let boxes =
+      (zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
+      + (wide.boxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
     let cells = minimap.chunks.reduce(0) {
       $0 + (($1.cells.count * MemoryLayout<MinimapCellInstance>.stride + 255) & ~255)
     }
@@ -219,24 +224,7 @@ final class FrameBuilder {
 
   /// コマを組む（組版のキャッシュのコマは呼び手が始めてある——`Renderer.begin`）。
   func build(_ source: Source, cache: LineLayoutCache, fonts: FontRegistry) {
-    for i in text.indices { text[i].removeAll(keepingCapacity: true) }
-    for i in color.indices { color[i].removeAll(keepingCapacity: true) }
-    for i in gutter.indices { gutter[i].removeAll(keepingCapacity: true) }
-    shapes.removeAll(keepingCapacity: true)
-    lineBackgrounds.removeAll(keepingCapacity: true)
-    decorShapes.removeAll(keepingCapacity: true)
-    overlays.removeAll()
-    highlightShapes.removeAll(keepingCapacity: true)
-    shadowShapes.removeAll(keepingCapacity: true)
-    overviewShapes.removeAll(keepingCapacity: true)
-    zoneBoxes.removeAll(keepingCapacity: true)
-    for i in zoneImages.indices { zoneImages[i].removeAll(keepingCapacity: true) }
-    for i in markImages.indices { markImages[i].removeAll(keepingCapacity: true) }
-    zoneSelectionShapes.removeAll(keepingCapacity: true)
-    fieldLayers.removeAll(keepingCapacity: true)
-    fieldRevealed = false
-    longestLine = 0
-    minimap.reset()
+    reset()
     let config = source.config
     guard let content = source.material.content, let palette = source.material.palette else {
       return
@@ -281,6 +269,29 @@ final class FrameBuilder {
     drawRows(source, content, cache: cache, c)
   }
 
+  /// 前のコマの材料を空にする（配列の容量は残す）。
+  private func reset() {
+    for i in text.indices { text[i].removeAll(keepingCapacity: true) }
+    for i in color.indices { color[i].removeAll(keepingCapacity: true) }
+    for i in gutter.indices { gutter[i].removeAll(keepingCapacity: true) }
+    shapes.removeAll(keepingCapacity: true)
+    lineBackgrounds.removeAll(keepingCapacity: true)
+    decorShapes.removeAll(keepingCapacity: true)
+    overlays.removeAll()
+    highlightShapes.removeAll(keepingCapacity: true)
+    shadowShapes.removeAll(keepingCapacity: true)
+    overviewShapes.removeAll(keepingCapacity: true)
+    zoneBoxes.removeAll(keepingCapacity: true)
+    for i in zoneImages.indices { zoneImages[i].removeAll(keepingCapacity: true) }
+    for i in markImages.indices { markImages[i].removeAll(keepingCapacity: true) }
+    wide.removeAll()
+    zoneSelectionShapes.removeAll(keepingCapacity: true)
+    fieldLayers.removeAll(keepingCapacity: true)
+    fieldRevealed = false
+    longestLine = 0
+    minimap.reset()
+  }
+
   /// 本文が右にまだ続く（横に隠れている部分がある）か。
   static func clipsRight(_ source: Source) -> Bool {
     let maximum = source.limits.maximum.x
@@ -323,12 +334,12 @@ final class FrameBuilder {
   /// 同じく下向きへ切り上げる。
   func place(_ item: Glyph, _ ink: InkColor, _ layer: FrameBuilderLayer, _ c: Context) {
     guard let placed = placed(item, ink, c) else { return }
-    if placed.isColor {
-      Self.append(placed.instance, to: &color, page: placed.page)
-    } else if layer == .gutter {
-      Self.append(placed.instance, to: &gutter, page: placed.page)
-    } else {
-      Self.append(placed.instance, to: &text, page: placed.page)
+    switch (layer, placed.isColor) {
+    case (.wide, true): Self.append(placed.instance, to: &wide.color, page: placed.page)
+    case (.wide, false): Self.append(placed.instance, to: &wide.text, page: placed.page)
+    case (_, true): Self.append(placed.instance, to: &color, page: placed.page)
+    case (.gutter, false): Self.append(placed.instance, to: &gutter, page: placed.page)
+    case (.text, false): Self.append(placed.instance, to: &text, page: placed.page)
     }
   }
 
@@ -380,7 +391,7 @@ final class FrameBuilder {
   }
 }
 
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか）。
+/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅いっぱいの絵の差し込みの層か）。
 enum FrameBuilderLayer {
-  case text, gutter
+  case text, gutter, wide
 }

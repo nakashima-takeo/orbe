@@ -9,7 +9,9 @@ extension EditCommands {
   ) -> CommandResult {
     let alone = state.cursors.count == 1
     var cursors = state.cursors.map {
-      move($0, movement, extending: extending, alone: alone, env)
+      landed(
+        move($0, movement, extending: extending, alone: alone, env), from: $0.position,
+        extending: extending, env)
     }
     cursors.normalize()
     let reveal: Reveal
@@ -71,6 +73,21 @@ extension EditCommands {
     }
   }
 
+  /// 移動の出口——動く端が畳んだ行（→ `RowLayout.landing`）に着いたら、動いた向き（動く前の端 `origin` からの）の先の最初の
+  /// 見えている行の行頭へ（先に無ければ、手前の最後の見えている行の行末へ）着け直す。
+  static func landed(
+    _ cursor: Cursor, from origin: Int, extending: Bool, _ env: EditingEnvironment
+  ) -> Cursor {
+    guard env.rows.hasFolds else { return cursor }
+    let text = env.text
+    let row = text.row(containing: cursor.position)
+    let line = env.rows.landing(
+      row, toward: cursor.position >= origin ? 1 : -1, lineCount: text.lineCount)
+    guard line != row else { return cursor }
+    let offset = line > row ? text.lineStart(line) : NSMaxRange(text.contentRange(ofRow: line))
+    return cursor.moved(to: offset, extending: extending, desiredX: cursor.desiredX)
+  }
+
   /// ⌘←——最初の非空白と 1 列目を行き来する。折り返した行の続きの段では段の頭へ動き、段の頭に居れば文書の行の端へ進む。
   private static func home(_ cursor: Cursor, extending: Bool, _ env: EditingEnvironment) -> Cursor {
     let text = env.text
@@ -106,7 +123,8 @@ extension EditCommands {
   /// ↑↓とページ送り（VS Code の `MoveOperations.vertical`）。横位置は覚えた x（無ければ今の位置の x。行の左端から）で、先頭の
   /// 段より上は文書の先頭、最後の段より下は文書の末尾。選択があって伸ばさないなら、↑は始まり・↓は終わりから動く。↑↓は段を
   /// 1 つ（折り返さない行は 1 行が 1 段）、ページ送りは縦の並びでページの高さだけ離れた所の段（差し込みの上なら、進む向きの
-  /// 先の段）へ。着いた所が段の終わりより右なら、付きを持つ。
+  /// 先の段）へ。着く段が畳んだ行なら、横位置を保って進む向きの先の最初の見えている行の段へ（→ `RowLayout.landing`）。着いた
+  /// 所が段の終わりより右なら、付きを持つ。
   private static func vertical(
     _ cursor: Cursor, by lines: Int, extending: Bool, _ env: EditingEnvironment
   ) -> Cursor {
@@ -119,10 +137,16 @@ extension EditCommands {
     let place = env.geometry.place(
       ofColumn: from - text.lineStart(row), row: row, upstream: cursor.upstream(at: from))
     let x = cursor.desiredX ?? place.x
-    let target =
+    var target =
       abs(lines) > 1
       ? paged(from: (row, place.segment), by: lines, env.rows)
       : stepped(from: (row, place.segment), by: lines, env.rows)
+    if (0..<text.lineCount).contains(target.row) {
+      let line = env.rows.landing(target.row, toward: lines, lineCount: text.lineCount)
+      if line != target.row {
+        target = (line, line > target.row ? 0 : env.rows.segments(ofLine: line) - 1)
+      }
+    }
     if target.row < 0 {
       return cursor.moved(to: 0, extending: extending, desiredX: from == 0 ? nil : x)
     }

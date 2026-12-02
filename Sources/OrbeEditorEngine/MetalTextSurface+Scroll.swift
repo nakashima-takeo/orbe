@@ -221,13 +221,16 @@ extension MetalTextSurface {
   }
 
   /// 見えている範囲。先頭は縦の並びで先頭に見えている所（段の粒度の位置）で、端を越えて見せている分は端で数える。見えて
-  /// いる高さが無ければ nil。
+  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。
   private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
     -> TextViewport?
   {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
+    let top = limits.clampedY(position)
+    let lines = rows.lines(from: top, to: top + limits.viewport.y, lineCount: text.lineCount)
     return TextViewport(
-      top: rows.position(atY: limits.clampedY(position), lineCount: text.lineCount),
-      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight))
+      top: rows.position(atY: top, lineCount: text.lineCount),
+      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight),
+      lines: lines.map(rows.visibleRuns(in:)) ?? [])
   }
 }

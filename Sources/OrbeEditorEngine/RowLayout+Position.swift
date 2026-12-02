@@ -26,8 +26,7 @@ extension RowLayout {
       return .block(low - 1)
     }
     let unit = Int(((y - prefix[low] * scale) / (lineHeight * scale)).rounded(.down))
-    guard let wraps = wrapping?.lines else { return .line(unit, segment: 0) }
-    let found = wraps.line(atHeight: unit)
+    let found = line(atHeight: unit)
     return .line(found.line, segment: found.offset)
   }
 
@@ -78,7 +77,7 @@ extension RowLayout {
       guard line >= 0 else { return RowPosition(line: 0) }
       let last = max(0, lineCount - 1)
       guard line <= last else {
-        return RowPosition(line: last, offset: height(ofLine: last) - 1)
+        return RowPosition(line: last, offset: max(0, height(ofLine: last) - 1))
       }
       return RowPosition(line: line, offset: segment)
     case .block(let index):
@@ -95,7 +94,7 @@ extension RowLayout {
     let top = unit(ofLine: line)
     guard position.offset < 0 else {
       let height = line < lineCount ? height(ofLine: line) : 1
-      return top + Double(min(position.offset, height - 1))
+      return top + Double(min(position.offset, max(0, height - 1)))
     }
     let inserted = (prefix[blocks(above: line)] - prefix[blocks(above: line - 1)]) / lineHeight
     return top + max(Double(position.offset), -inserted)
@@ -109,7 +108,7 @@ extension RowLayout {
     switch item(atY: position) {
     case .line(let raw, let rawSegment):
       let line = min(raw, max(0, lineCount - 1))
-      let segment = line < raw ? height(ofLine: line) - 1 : rawSegment
+      let segment = line < raw ? max(0, height(ofLine: line) - 1) : rawSegment
       let top = y(ofSegment: segment, line: line)
       return unit(ofLine: line) + Double(segment)
         + min(max((position - top) / lineHeight, 0), 1)

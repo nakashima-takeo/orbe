@@ -308,7 +308,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testWhileTypingOnlyTheVisibleLinesAreRebuilt() throws {
     let (document, surface) = try open("typing.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 0, of: surface)
+    surface.show(row: 0)
 
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil { document.isFirstColorReady })
@@ -317,7 +317,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(role(ofRow: 2500, in: document), .string, "見えていない行は前の色のまま")
     XCTAssertFalse(document.isCaughtUp, "追いついていない")
 
-    show(row: 2500, of: surface)
+    surface.show(row: 2500)
     XCTAssertTrue(waitUntil { self.role(ofRow: 2500, in: document) == .keyword }, "見えた行は待たずに作る")
     try waitForTheSyntaxRun(of: document)
     XCTAssertEqual(role(ofRow: 1500, in: document), .string, "見えていない行は前の色のまま")
@@ -330,7 +330,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testWithoutTheQuietDelayTheHiddenLinesAreRebuiltInTheSameRun() throws {
     let (document, surface) = try open("eager.js", Self.template, quietDelay: .seconds(0))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 0, of: surface)
+    surface.show(row: 0)
 
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil { document.isFirstColorReady })
@@ -350,7 +350,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testVisibleLinesAreRebuiltAfterAnEditAboveThemWithoutBeingToldAgain() throws {
     let (document, surface) = try open("above.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 2500, of: surface)
+    surface.show(row: 2500)
 
     surface.replace(NSRange(location: 4, length: 1), with: String(repeating: " ", count: 40_000))
     XCTAssertTrue(
@@ -361,16 +361,10 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testTheRestIsRebuiltWithoutHurryingOnceTypingStops() throws {
     let (document, surface) = try open("quiet.js", Self.template, quietDelay: .milliseconds(10))
     XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
-    show(row: 0, of: surface)
+    surface.show(row: 0)
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
     XCTAssertEqual(role(ofRow: 2500, in: document), .keyword)
-  }
-
-  /// 面の見えている範囲を、行 `row` から 10 行にする。
-  private func show(row: Int, of surface: FakeTextSurface) {
-    surface.viewport = TextViewport(top: RowPosition(line: row), visibleLines: 10)
-    surface.delegate?.surfaceDidChangeViewport(surface)
   }
 
   /// 行の先頭の字の役割。

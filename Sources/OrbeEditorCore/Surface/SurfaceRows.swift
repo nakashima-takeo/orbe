@@ -12,16 +12,36 @@ public struct SurfaceRows {
   public var source: (any SurfaceRowSource)?
   /// 行の頭の印の知らせを受けるもの（面は弱く持つ。並びを置き直せば、置き直した並びの受け手だけが受ける）。
   public var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  /// 畳む文書の行の範囲の配列（昇順で重ならず、どれも空でない。置く時点の文書の写しの行で書く）。畳んだ行は高さ 0 で、
+  /// 描かず、当たらず、行番号も選択の地も出さない。文書・undo・選択の値は変わらない（畳みをまたぐ選択は畳んだ字を含む）。
+  /// 畳むのは文書の行だけで、境の差し込みは畳まない。面は畳みの始まりと終わりを、差し込みの境と同じ規則で面自身の編集に
+  /// 追従させ、置いた配列の数と順を保つ（編集で空になった畳みも残す）——面が畳みを指すときは、置いた配列の添字で指す。
+  /// キーでの移動とクリック・ドラッグは、見えている行にだけ着く。
+  public var folds: [Range<Int>]
+  /// 畳みの知らせを受けるもの（面は弱く持つ。並びを置き直せば、置き直した並びの受け手だけが受ける）。
+  public var foldTarget: (any SurfaceFoldTarget)?
 
   public init(
     insertions: [RowInsertion] = [], spans: [LineSpan] = [], source: (any SurfaceRowSource)? = nil,
-    leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil
+    leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil, folds: [Range<Int>] = [],
+    foldTarget: (any SurfaceFoldTarget)? = nil
   ) {
     self.insertions = insertions
     self.spans = spans
     self.source = source
     self.leadingMarkTarget = leadingMarkTarget
+    self.folds = folds
+    self.foldTarget = foldTarget
   }
+}
+
+/// 畳み（→ `SurfaceRows.folds`）の知らせを受けるもの。
+@MainActor
+public protocol SurfaceFoldTarget: AnyObject {
+  /// 選択が変わった取引で、空の選択（キャレット）が畳んだ行に在る——`folds` はキャレットの在る畳みの、置いた配列の添字。
+  /// 面は取引の確定の最初（絵の差し込みを今に合わせる前）に呼ぶ。受け手がその場で並びを置き直せば、置き直しは同じ確定に
+  /// 入る（キャレットを見せるスクロールの位置は、置き直した並びで決まる）。範囲の選択と、並びを置いただけの取引では呼ばない。
+  func surface(_ surface: any TextSurface, didEnterFolds folds: IndexSet)
 }
 
 /// 行の頭の印（→ `SurfacePresentation.leadingMark`）の知らせを受けるもの。
@@ -86,7 +106,8 @@ public struct RowInsertion: Equatable {
     /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描く（折り返す面では、本文と同じ
     /// 決まり・同じ幅で段に折り返す）が、選べず、写せず、当たらない。
     case lines([InsertedLine])
-    /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く（→ `SurfaceZone`）。
+    /// 絵の差し込み。面は絵の幅の種類（`extent`）で決まる幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く
+    /// （→ `SurfaceZone`）。
     case zone(SurfaceZone)
     /// スクロールを共にする相手の面（→ `TextSurface.shareScroll`）に置いた絵の差し込みと同じ高さの空き（並列の diff の、
     /// スレッドの反対側）。高さは面が相手の絵の高さから解き、相手の絵の高さが変わった取引の中で揃える。相手が無い間と、

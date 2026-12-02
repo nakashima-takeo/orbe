@@ -35,16 +35,15 @@ extension MetalTextSurface {
   /// 点（view の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones, textView.overview.area(at: point) == nil else { return .body }
-    let area = surfaceLayout.text
-    guard point.x >= area.minX, point.x < area.maxX, point.y >= config.topInset else {
-      return .body
-    }
+    guard rows.hasZones, textView.overview.area(at: point) == nil, point.y >= config.topInset
+    else { return .body }
     let y = Double(point.y - config.topInset) + scrollPosition.y
     guard case .block(let index) = rows.item(atY: y), case .zone(let id) = rows.contents[index],
       let entry = zones[id]
     else { return .body }
-    let local = CGPoint(x: point.x - area.minX, y: CGFloat(y - rows.top(ofBlock: index)))
+    let left = zoneLeft(entry.extent)
+    guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
+    let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
     if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
       return .field(site)
     }
@@ -61,10 +60,10 @@ extension MetalTextSurface {
   func zonePoint(
     _ point: CGPoint, in zone: ObjectIdentifier, position: SIMD2<Double>? = nil
   ) -> CGPoint? {
-    guard let block = rows.block(ofZone: zone) else { return nil }
+    guard let block = rows.block(ofZone: zone), let entry = zones[zone] else { return nil }
     let p = position ?? scrollPosition
     return CGPoint(
-      x: point.x - surfaceLayout.text.minX,
+      x: point.x - zoneLeft(entry.extent),
       y: CGFloat(Double(point.y - config.topInset) + p.y - rows.top(ofBlock: block)))
   }
 

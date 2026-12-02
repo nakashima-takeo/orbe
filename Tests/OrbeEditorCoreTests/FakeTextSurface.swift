@@ -29,6 +29,13 @@ final class FakeTextSurface: TextSurface {
     storage = NSMutableString(string: text)
   }
 
+  /// 見えている範囲を、行 `row` から 10 行にして知らせる。
+  func show(row: Int) {
+    viewport = TextViewport(
+      top: RowPosition(line: row), visibleLines: 10, lines: [row...(row + 10)])
+    delegate?.surfaceDidChangeViewport(self)
+  }
+
   /// 面の本文（契約の外。テストが文書の写しと比べる）。
   var text: String { storage as String }
   var length: Int { storage.length }

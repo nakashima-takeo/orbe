@@ -50,7 +50,7 @@ final class RevisionDocumentTests: XCTestCase {
     let far = lineCount - 100
     XCTAssertTrue(roles(far).isEmpty, "前提: 遠くの行はまだ作っていない")
 
-    document.setVisible(lines: far...(far + 50))
+    document.setVisible(lines: [far...(far + 50)])
     document.prepareToShow(until: .now() + 10)
     XCTAssertEqual(roles(far).map(\.role), [.keyword], "移した先の色が付いてから戻る")
   }

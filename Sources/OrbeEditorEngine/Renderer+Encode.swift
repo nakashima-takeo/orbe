@@ -100,7 +100,8 @@ extension Renderer {
     return buffers.count - 1
   }
 
-  /// 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地、本文の列に切り取って 選択の
+  /// 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地 → 面の幅いっぱいの絵の差し込みの
+  /// 箱 → 画像 → 字 → 色付きの字、本文の列に切り取って 選択の
   /// 地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
   /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
   /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
@@ -136,10 +137,12 @@ extension Renderer {
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
     var viewport = SIMD2<Float>(Float(texture.width), Float(texture.height))
     encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
-    if !built.lineBackgrounds.isEmpty {
-      encoder.setScissorRect(built.lineScissor)
-      instances.shapes(built.lineBackgrounds, encoder, pass)
-    }
+    encoder.setScissorRect(built.lineScissor)
+    instances.shapes(built.lineBackgrounds, encoder, pass)
+    instances.boxes(built.wide.boxes, encoder, pass)
+    instances.glyphs(built.wide.images, pass.images, pass.pipelines.color, encoder)
+    instances.glyphs(built.wide.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
+    instances.glyphs(built.wide.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     encoder.setScissorRect(built.textScissor)
     instances.shapes(built.overlays.under, encoder, pass)
     instances.shapes(built.highlightShapes, encoder, pass)

@@ -9,7 +9,8 @@ import OrbeEditorCore
 /// - 載せる側は、いくつかの面への操作（view の枠の変更を含む）を `perform` で 1 つにまとめられる: 中で触れた面は（閉じた
 ///   面を除き）、どれも一番外側の `perform` の終わりに確定する。
 ///
-/// 確定は、決まった順で行う——絵の差し込みを今に合わせる（載せる側を呼ぶ。その中で開いた取引は、同じ確定に入る）→ 各面の
+/// 確定は、決まった順で行う——キャレットが畳んだ行に入ったことを知らせ、絵の差し込みを今に合わせる（載せる側を呼ぶ。その中で
+/// 開いた取引は、同じ確定に入る）→ 各面の
 /// 折り返しを写しと幅に揃える（スクロールを共にする 2 面は、折り返すかが揃う）→ スクロールを共にする 2 面の、対の項目の
 /// 高さを揃える → 各面の位置と範囲と材料の書き込みを決める → 最後に、各面が載せる側と入力の仕組みへ知らせる。折り返しを
 /// 揃えてから知らせるまでの間は、面の外を呼ばない。知らせへの反応で開く取引は、次の確定になる。スクロールを共にする
@@ -83,6 +84,7 @@ enum SurfaceTransactions {
     committing += 1
     defer { committing -= 1 }
     depth += 1
+    surface.settleFoldEntry()
     surface.settleZones()
     depth -= 1
     guard nothingHeld, !surface.zonesNeedSettling, surface.partner == nil,
@@ -213,8 +215,9 @@ enum SurfaceTransactions {
     closing.finished.anchor ?? closing.rewrapped ?? paired
   }
 
-  /// 確定する面 `ready` の絵の差し込みを今に合わせ、その間に確定を待ち始めた面を加えた、確定する面の列を返す。絵を問う処理、
-  /// 入力欄の場を閉じる処理、相手の面の空きを揃える処理のどれかの中で開いた取引は、同じ確定に入る。合わせた後に触れられた面は、もう
+  /// 確定する面 `ready` の、キャレットが畳んだ行に入ったことを知らせ、絵の差し込みを今に合わせ、その間に確定を待ち始めた面を
+  /// 加えた、確定する面の列を返す。畳みの知らせ、絵を問う処理、入力欄の場を閉じる処理、相手の面の空きを揃える処理のどれかの
+  /// 中で開いた取引は、同じ確定に入る。合わせた後に触れられた面は、もう
   /// 一度合わせる。
   private static func settleZones(_ ready: [MetalTextSurface]) -> [MetalTextSurface] {
     depth += 1
@@ -222,7 +225,10 @@ enum SurfaceTransactions {
     var surfaces = ready
     var settled = 0
     while true {
-      for surface in surfaces[settled...] { surface.settleZones() }
+      for surface in surfaces[settled...] {
+        surface.settleFoldEntry()
+        surface.settleZones()
+      }
       settled = surfaces.count
       surfaces += takeReady()
       guard settled == surfaces.count else { continue }

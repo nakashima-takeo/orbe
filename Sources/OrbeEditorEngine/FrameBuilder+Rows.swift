@@ -20,10 +20,11 @@ extension FrameBuilder {
       let visibleRows = rows.lines(
         from: g.scrollY, to: bottom, lineCount: content.text.lineCount, scale: g.scale)
     else { return cache.endFrame() }
-    drawBlankSegments(visibleRows, source, c)
+    let runs = rows.visibleRuns(in: visibleRows)
+    drawBlankSegments(runs, source, c)
     let baseline = (Double(c.config.baseline) * g.scale).rounded()
     let numberFont = c.fonts.id(c.config.gutterFont)
-    let laid = layRows(visibleRows, source, text: content.text, cache: cache, c)
+    let laid = layRows(runs, source, text: content.text, cache: cache, c)
     var roles = content.roles.cursor(from: laid.first?.head ?? 0)
     var hovered: (row: Int, link: NSRange?)?
     let range = source.material.leadingMark?.range
@@ -302,60 +303,63 @@ extension FrameBuilder {
     var head: Int { start + base }
   }
 
-  /// 見えている行の、見えている段を組む（組版のキャッシュのコマはここで終える）。行頭はロープを 1 度辿って引き、前の
-  /// コマで描いていない段のある行だけ中身を読む（行の中身・描く単位の列・装備は行ごとに 1 回）。
+  /// 見えている行の区間の列 `runs`（上から。畳んだ行を除いた続きの範囲ごと）の、見えている段を組む（組版のキャッシュの
+  /// コマはここで終える）。行頭は区間ごとにロープを 1 度辿って引き、前のコマで描いていない段のある行だけ中身を読む（行の
+  /// 中身・描く単位の列・装備は行ごとに 1 回）。
   func layRows(
-    _ rows: ClosedRange<Int>, _ source: Source, text: TextRope, cache: LineLayoutCache,
+    _ runs: [ClosedRange<Int>], _ source: Source, text: TextRope, cache: LineLayoutCache,
     _ c: Context
   ) -> [RowInFrame] {
-    let g = c.g
-    let fonts = c.fonts
     var result: [RowInFrame] = []
-    result.reserveCapacity(rows.count)
-    let starts = text.lineStarts(rows.lowerBound..<(rows.upperBound + 1))
+    result.reserveCapacity(runs.reduce(0) { $0 + $1.count })
     var overlays = CaretOverlays(
       source.material.caret, drop: source.material.drop, caretVisible: source.caretVisible,
-      text: text, from: starts[0])
+      text: text, from: text.lineStart(runs.first?.lowerBound ?? 0))
+    let g = c.g
+    let fonts = c.fonts
     let highlights = source.material.highlights
     let lastRow = text.lineCount - 1
     let tabColumns = source.material.tabColumns
-    for (index, row) in rows.enumerated() {
-      let start = starts[index]
-      let end = starts[index + 1]
-      let overlay = overlays.next(row: row, line: start..<end)
-      let needsCarets = overlay.needsCarets || highlights.touches(start..<max(end, start + 1))
-      let wrap = g.rows.wrap(ofLine: row)
-      let count = wrap?.segments ?? 1
-      var read: (shown: LineShaper.Displayed, decor: LineDecor)?
-      for segment in 0..<count {
-        let top = g.segmentTop(row, segment)
-        if top >= g.height { break }
-        guard top + g.lineHeight > g.top else { continue }
-        let key = LineLayoutCache.Segment(row: row, segment: segment)
-        let base = wrap?.start(of: segment) ?? 0
-        var laid = cache.drawn(key, carets: needsCarets)
-        if laid == nil {
-          if read == nil {
-            read = cache.read(
-              LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text))
+    for rows in runs {
+      let starts = text.lineStarts(rows.lowerBound..<(rows.upperBound + 1))
+      for (index, row) in rows.enumerated() {
+        let start = starts[index]
+        let end = starts[index + 1]
+        let overlay = overlays.next(row: row, line: start..<end)
+        let needsCarets = overlay.needsCarets || highlights.touches(start..<max(end, start + 1))
+        let wrap = g.rows.wrap(ofLine: row)
+        let count = wrap?.segments ?? 1
+        var read: (shown: LineShaper.Displayed, decor: LineDecor)?
+        for segment in 0..<count {
+          let top = g.segmentTop(row, segment)
+          if top >= g.height { break }
+          guard top + g.lineHeight > g.top else { continue }
+          let key = LineLayoutCache.Segment(row: row, segment: segment)
+          let base = wrap?.start(of: segment) ?? 0
+          var laid = cache.drawn(key, carets: needsCarets)
+          if laid == nil {
+            if read == nil {
+              read = cache.read(
+                LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text))
+            }
+            let (shown, decor) = read!
+            let range =
+              base..<(segment + 1 < count ? wrap!.start(of: segment + 1) : shown.units.count)
+            let piece = decor.segment(range)
+            var shaped = cache.line(
+              shown.segment(range, last: segment + 1 == count), tabColumns: tabColumns,
+              config: source.config, fonts: fonts, carets: needsCarets || piece.needsCarets)
+            shaped.decor = piece
+            laid = shaped
           }
-          let (shown, decor) = read!
-          let range =
-            base..<(segment + 1 < count ? wrap!.start(of: segment + 1) : shown.units.count)
-          let piece = decor.segment(range)
-          var shaped = cache.line(
-            shown.segment(range, last: segment + 1 == count), tabColumns: tabColumns,
-            config: source.config, fonts: fonts, carets: needsCarets || piece.needsCarets)
-          shaped.decor = piece
-          laid = shaped
+          cache.keep(key, laid!)
+          result.append(
+            RowInFrame(
+              row: row, start: start, end: end, segment: segment, base: base,
+              indent: segment > 0 ? wrap?.indent ?? 0 : 0, laid: laid!,
+              overlay: overlay.segment(
+                base: base, end: segment + 1 < count ? wrap!.start(of: segment + 1) : nil)))
         }
-        cache.keep(key, laid!)
-        result.append(
-          RowInFrame(
-            row: row, start: start, end: end, segment: segment, base: base,
-            indent: segment > 0 ? wrap?.indent ?? 0 : 0, laid: laid!,
-            overlay: overlay.segment(
-              base: base, end: segment + 1 < count ? wrap!.start(of: segment + 1) : nil)))
       }
     }
     cache.endFrame()

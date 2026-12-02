@@ -20,8 +20,8 @@ actor SyntaxWorker {
     var text: TextRope
     var version: Int
     var edits: [VersionedEdit] = []
-    /// 見えている行（最新の版の行）と、それを渡した依頼の番号。
-    var visible: ClosedRange<Int>
+    /// 見えている行の区間の配列（最新の版の行）と、それを渡した依頼の番号。
+    var visible: [ClosedRange<Int>]
     var visibleRequest = 0
     var running = false
     /// 見えていない範囲の作り直しを始めてよくなる時刻（最後の編集 ＋ 待ち）。編集がまだ無ければ nil（待たない）。
@@ -69,7 +69,7 @@ actor SyntaxWorker {
     roles = RoleRuns(length: text.length)
     mailbox = OSAllocatedUnfairLock(
       initialState: Mail(
-        text: text, version: version, visible: 0...(Self.initialVisibleLines - 1), running: true))
+        text: text, version: version, visible: [0...(Self.initialVisibleLines - 1)], running: true))
     Task.detached(priority: .userInitiated) { [self] in await run() }
   }
 
@@ -86,9 +86,9 @@ actor SyntaxWorker {
     if wake { start() }
   }
 
-  /// 見えている行（最新の版の行）と、その依頼の番号 `request`（渡すたびに進む）。次の区切りから、そこを先に作る——待ちの
-  /// 間に止まっていても、そこは待たずに作る。結果はどの依頼の行に対するものかを持つ。
-  nonisolated func setVisible(_ lines: ClosedRange<Int>, request: Int) {
+  /// 見えている行の区間の配列（最新の版の行）と、その依頼の番号 `request`（渡すたびに進む）。次の区切りから、そこを先に
+  /// 作る——待ちの間に止まっていても、そこは待たずに作る。結果はどの依頼の行に対するものかを持つ。
+  nonisolated func setVisible(_ lines: [ClosedRange<Int>], request: Int) {
     wakeIfStale { mail in
       mail.visible = lines
       mail.visibleRequest = request
@@ -146,7 +146,7 @@ actor SyntaxWorker {
       absorb(batch)
       guard !layers.isCancelled else { return }
       shownRequest = batch.visibleRequest
-      let shown = range(of: batch.visible)
+      let shown = units(of: batch.visible)
       let quiet = batch.hurry || batch.quietAt.map { DispatchTime.now() >= $0 } ?? true
       if let target = nextTarget(shown: shown, quiet: quiet) {
         rebuild(target, shown: shown)
@@ -202,9 +202,9 @@ actor SyntaxWorker {
   }
 
   /// 次に作り直す区間（格子で切る → `SyntaxLayers`）。見えている行に掛かる部分が先。見えていない部分は待ちが明けてから。
-  private func nextTarget(shown: NSRange, quiet: Bool) -> Range<Int>? {
+  private func nextTarget(shown: IndexSet, quiet: Bool) -> Range<Int>? {
     let part =
-      stale.intersection(IndexSet(integersIn: shown.location..<NSMaxRange(shown))).rangeView.first
+      stale.intersection(shown).rangeView.first
       ?? (quiet ? stale.rangeView.first : nil)
     guard let part else { return nil }
     let block = (part.lowerBound / SyntaxLayers.block + 1) * SyntaxLayers.block
@@ -212,13 +212,13 @@ actor SyntaxWorker {
   }
 
   /// 区間 1 つを作り直して置く。
-  private func rebuild(_ target: Range<Int>, shown: NSRange) {
+  private func rebuild(_ target: Range<Int>, shown: IndexSet) {
     let spans = layers.roles(in: NSRange(target))
     guard !layers.isCancelled else { return }
     stale.formUnion(layers.takeInvalidated())
     changed.formUnion(roles.replace(NSRange(target), with: spans))
     stale.remove(integersIn: target)
-    deposit(visibleReady: !stale.intersects(integersIn: shown.location..<NSMaxRange(shown)))
+    deposit(visibleReady: stale.isDisjoint(with: shown))
   }
 
   /// 今の版の役割の並びと、前に置いてから役割が変わった字を受け取り箱へ置く。取り込んだ版と、受けた見えている行の依頼には
@@ -232,6 +232,15 @@ actor SyntaxWorker {
     deposited = version
     depositedRequest = shownRequest
     inbox.deposit { $0.syntax.append(outcome) }
+  }
+
+  /// 行の区間の配列 `lines` を丸ごと（改行を含む）覆う字の集まり。
+  private func units(of lines: [ClosedRange<Int>]) -> IndexSet {
+    var units = IndexSet()
+    for range in lines.map(range(of:)) {
+      units.insert(integersIn: range.location..<NSMaxRange(range))
+    }
+    return units
   }
 
   /// 行 `lines` を丸ごと（改行を含む）。本文の外の行は切り詰める。

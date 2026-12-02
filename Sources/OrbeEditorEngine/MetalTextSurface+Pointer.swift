@@ -20,9 +20,23 @@ struct PointerHit {
 
 extension MetalTextSurface {
   /// view の点（flipped、pt）の場所。行は縦の並び（`RowLayout`）で引き、推定が無い——遠くへ飛んだ直後でも、ポインタの
-  /// 下の行・字に当たる。差し込みの上は次の文書の行の行頭（最終行の後の塊の上は本文の終わり）に当たる。`position` は
-  /// スクロールの位置（省けば今の位置）。
+  /// 下の行・字に当たる。差し込みの上は次の文書の行の行頭（最終行の後の塊の上は本文の終わり）に当たる。当たる所はいつも
+  /// 見えている行——次の文書の行か本文の終わりが畳まれていれば、その先の最初の見えている行の行頭（先に無ければ、手前の最後の
+  /// 見えている行の行末）に当たる。`position` はスクロールの位置（省けば今の位置）。
   func hit(_ point: CGPoint, position: SIMD2<Double>? = nil) -> PointerHit? {
+    guard var hit = rawHit(point, position: position) else { return nil }
+    guard rows.hasFolds, let text = currentContent?.text, rows.fold(containing: hit.row) != nil
+    else { return hit }
+    let row = rows.landing(hit.row, toward: 1, lineCount: text.lineCount)
+    hit.offset = row > hit.row ? text.lineStart(row) : NSMaxRange(text.contentRange(ofRow: row))
+    hit.row = row
+    hit.upstream = false
+    hit.onLine = false
+    return hit
+  }
+
+  /// 畳みを数えない、view の点の場所（→ `hit`）。
+  private func rawHit(_ point: CGPoint, position: SIMD2<Double>?) -> PointerHit? {
     guard let env = bodySite.editingEnvironment() else { return nil }
     let text = env.text
     let p = position ?? scrollPosition

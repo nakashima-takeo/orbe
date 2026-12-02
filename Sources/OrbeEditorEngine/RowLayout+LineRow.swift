@@ -42,7 +42,8 @@ extension RowLayout {
   /// 段にする。
   func position(ofLineRow row: LineRow) -> RowPosition {
     guard row.offset < 0 else {
-      return RowPosition(line: row.line, offset: min(row.segment, height(ofLine: row.line) - 1))
+      return RowPosition(
+        line: row.line, offset: min(row.segment, max(0, height(ofLine: row.line) - 1)))
     }
     let offset = (unit(ofLineRow: row) - unit(ofLine: row.line) - Self.slack).rounded(.up)
     return RowPosition(line: row.line, offset: Int(offset))
@@ -52,7 +53,8 @@ extension RowLayout {
   /// 項目の高さで止める。
   func unit(ofLineRow row: LineRow) -> Double {
     guard row.offset < 0 else {
-      return unit(ofLine: row.line) + Double(min(row.segment, height(ofLine: row.line) - 1))
+      return unit(ofLine: row.line)
+        + Double(min(row.segment, max(0, height(ofLine: row.line) - 1)))
     }
     let range = blocks(above: row.line - 1)..<blocks(above: row.line)
     let head =

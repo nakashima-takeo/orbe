@@ -41,6 +41,8 @@ struct Transaction {
   var unpaired = Unpaired()
   /// この取引で、スクロールを共にする相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
   var leftPartner = false
+  /// この取引で、キャレットが畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
+  var foldsSettled = false
   /// この取引で、後から結んだ面としてスクロールを共にし始めた——引き継いだ位置で描いたことのない並びなので、見えている
   /// 先頭の所を保たない（保つと、その差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く）。
   var adoptsPosition = false

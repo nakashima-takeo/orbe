@@ -382,7 +382,7 @@ extension EditorDocument: TextSurfaceDelegate {
   }
 
   public func surfaceDidChangeViewport(_ surface: any TextSurface) {
-    reception.setVisible(SyntaxReception.lines(of: surface.viewport))
+    reception.setVisible(surface.viewport.lines)
     onViewportChange?()
   }
 

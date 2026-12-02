@@ -70,8 +70,8 @@ public final class RevisionDocument {
     surface = nil
   }
 
-  /// 見えている行（写しの行）。構文の裏の仕事が、次の区切りからそこを先に作る。
-  public func setVisible(lines: ClosedRange<Int>) {
+  /// 見えている行の区間の配列（写しの行）。構文の裏の仕事が、次の区切りからそこを先に作る。
+  public func setVisible(lines: [ClosedRange<Int>]) {
     reception.setVisible(lines)
   }
 
@@ -115,7 +115,7 @@ extension RevisionDocument: TextSurfaceDelegate {
   }
 
   public func surfaceDidChangeViewport(_ surface: any TextSurface) {
-    reception.setVisible(SyntaxReception.lines(of: surface.viewport))
+    reception.setVisible(surface.viewport.lines)
     onViewportChange?()
   }
 
