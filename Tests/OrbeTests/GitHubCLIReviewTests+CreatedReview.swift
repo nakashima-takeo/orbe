@@ -29,8 +29,8 @@ extension GitHubCLIReviewTests {
     }
   }
 
-  /// 返信が届いたか分からない失敗（接続の切断・HTTP 5xx・gh が終了コード 0 で終わったのに答えが読めない・時間切れ）では、返信のために作った
-  /// レビューを消さずに返す。
+  /// 返信が届いたか分からない失敗では、返信のために作ったレビューを消さずに返す。届いたか分からない失敗は、接続の切断、HTTP 5xx、
+  /// GraphQL のエラーがあっても書き込みの値が返ったとき、gh が終了コード 0 で終わったのに答えが読めないとき、時間切れ。
   func testACreatedReviewIsKeptWhenTheReplyMayHaveLanded() throws {
     let failures = [
       (
@@ -39,6 +39,11 @@ extension GitHubCLIReviewTests {
           + "read: connection reset by peer\n", "1"
       ),
       ("HTTP 5xx", "", "gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n", "1"),
+      (
+        "GraphQL のエラーがあっても書き込みの値が返った",
+        #"{"data":{"m":{"comment":{"id":"C9"}}},"errors":[{"type":"FORBIDDEN","message":"x"}]}"#,
+        "gh: x\n", "1"
+      ),
       ("答えが読めない", #"{"data":{"m":null}}"#, "", "0"),
     ]
     for (kind, stdout, stderr, exit) in failures {
@@ -75,4 +80,5 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(reply("T1", "b", pendingReview: "R1")?.pendingReview, "R1")
     XCTAssertEqual(calls(), ["reply"])
   }
+
 }
