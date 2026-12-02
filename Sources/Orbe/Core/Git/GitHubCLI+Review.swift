@@ -171,9 +171,9 @@ struct GitHubReviewWriting {
     }
   }
 
-  /// レビューに積む返信。この返信のために作ったレビューは、返信がはっきり拒否されたら消す——空の未送信のレビューが残ると、
-  /// GitHub はすぐ公開する返信を受けない。返信が時間切れなら、届いている場合があるので消さない。消せなくても、返信の結果は
-  /// 変えない。
+  /// レビューに積む返信。この返信のために作ったレビューは、返信が届いていないと分かったら消す——空の未送信のレビューが
+  /// 残ると、GitHub はすぐ公開する返信を受けない。届いたかが分からなければ（→ `SendFailure`）、消すと積んだ返信ごと消える
+  /// ので消さない。消せなくても、返信の結果は変えない。
   private func addToPendingReview(_ reply: GitHubReply) -> GitHubReplyResult {
     let review: String
     let created: Bool
@@ -186,12 +186,12 @@ struct GitHubReviewWriting {
       case .success(let id): (review, created) = (id, true)
       }
     }
-    if case .failure(let failure) = send(
+    if case .failure(let unsent) = attempt(
       .reply(thread: reply.thread, review: review, body: reply.body))
     {
-      let discards = created && failure != .timedOut
+      let discards = created && !unsent.mayHaveLanded
       return GitHubReplyResult(
-        pendingReview: discards ? discard(review) : review, outcome: .failed(failure))
+        pendingReview: discards ? discard(review) : review, outcome: .failed(unsent.failure))
     }
     return GitHubReplyResult(pendingReview: review, outcome: resolve(after: reply))
   }
@@ -258,15 +258,32 @@ struct GitHubReviewWriting {
   /// 載せない（プロセスの一覧から見えない）。値の型は JSON が持つので、値ごとに `-f`（文字列のまま）と `-F`（`@` で始まる値を
   /// ファイルとして読み、`true`・`null`・数字を読み替える）を選び分けずに済む。
   private func send(_ mutation: GitHubReviewMutation) -> Result<String, GitHubFailure> {
-    guard let input = try? mutation.requestBody() else { return .failure(.reason("")) }
+    attempt(mutation).mapError(\.failure)
+  }
+
+  /// `send` と同じく送り、通らなければ、GitHub に届いたかが分かるかどうかも返す。
+  private func attempt(_ mutation: GitHubReviewMutation) -> Result<String, SendFailure> {
+    guard let input = try? mutation.requestBody() else {
+      return .failure(SendFailure(failure: .reason(""), mayHaveLanded: false))
+    }
     let out = cli.runSync(
       gh, GitHubReviewMutation.arguments, cwd: NSHomeDirectory(), call: .write, stdin: input)
-    if let failure = out.failure { return .failure(failure) }
+    if let failure = out.failure {
+      return .failure(SendFailure(failure: failure, mayHaveLanded: failure == .timedOut))
+    }
     guard let id = GitHubReviewMutation.writtenID(from: out.stdout) else {
-      return .failure(.reason(""))
+      return .failure(SendFailure(failure: .reason(""), mayHaveLanded: true))
     }
     return .success(id)
   }
+}
+
+/// 通らなかった mutation 1 回。`mayHaveLanded` は、GitHub が書き込みを受けたかが分からないとき真になる。時間切れと、gh が
+/// 終了コード 0 で終わったのに答えを読めないとき（受けた後で、答えの読み取りだけが失敗した場合がある）がこれに当たる。GitHub が
+/// エラーとして答えたときと、送る前に失敗したとき（接続できない・gh を起動できない）は偽。
+private struct SendFailure: Error {
+  let failure: GitHubFailure
+  let mayHaveLanded: Bool
 }
 
 /// すぐ公開する返信の REST の呼び出し（`POST repos/{owner}/{repo}/pulls/{番号}/comments/{最初のコメント}/replies`）。本文は
