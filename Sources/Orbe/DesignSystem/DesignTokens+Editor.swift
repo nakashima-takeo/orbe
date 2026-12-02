@@ -204,14 +204,19 @@ extension Theme.Typography {
 extension Theme.Layout {
   /// 上のバーの高さ（下端の hairline を含む）。
   static let editorBar: CGFloat = 36
-  /// 左の列の既定の幅（ドラッグで可変・app-state に記憶）。右の hairline 1 はこの外側に足し、合わせて 264。
-  static let editorSidebar: CGFloat = 263
-  /// 左の列の幅の下限。
-  static let editorSidebarMinWidth: CGFloat = 160
-  /// 本体（テキスト面）に残す最低幅。左の列の幅の上限と、狭い面で表示幅を切り詰める規則が使う。
+  /// 左の列の標準の幅（ドラッグで可変・app-state に記憶・境のダブルクリックでこの幅に戻る）。右の hairline 1 はこの外側に足す。
+  static let editorSidebar: CGFloat = 264
+  /// 左の列の幅の下限と上限（どちらも右の hairline を含まない）。
+  static let editorSidebarMinWidth: CGFloat = 180
+  static let editorSidebarMaxWidth: CGFloat = 480
+  /// 本体（テキスト面）に残す最低幅。狭い面で左の列の表示幅を切り詰める規則と、ドラッグで広げられる幅の上限に使う。
   static let editorBodyMinWidth: CGFloat = 160
-  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅。
-  static let editorSidebarHandle: CGFloat = 4
+  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅（hairline と、その左右 3 ずつ）。
+  static let editorSidebarHandle: CGFloat = 7
+  /// 境の当たりにポインタが載っている間とドラッグ中に、境の線に重ねて描く線の幅（hairline 1 と、その左右 0.75 ずつ）。
+  static let editorResizeHighlight: CGFloat = 2.5
+  /// ソース管理パネルの、親とグラフの枠の境に置くドラッグの当たりの高さ。
+  static let editorScmSplitHandle: CGFloat = 4
   /// キーの札の高さと最小幅・左右の余白・角丸・中の印の大きさ。
   static let editorKeyCap: CGFloat = 18
   static let editorKeyCapPadX: CGFloat = 4

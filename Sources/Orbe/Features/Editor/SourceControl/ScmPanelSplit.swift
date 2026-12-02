@@ -59,8 +59,8 @@ struct ScmSplit: View {
         sidebar.commit()
       }
     )
-    .frame(height: Theme.Layout.editorSidebarHandle)
-    .offset(y: -Theme.Layout.editorSidebarHandle / 2)
+    .frame(height: Theme.Layout.editorScmSplitHandle)
+    .offset(y: -Theme.Layout.editorScmSplitHandle / 2)
   }
 }
 

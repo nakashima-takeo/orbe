@@ -6,7 +6,8 @@ import XCTest
 
 /// 骨込みのエディター面の flow（fixture は gallery と同じ `EditorShellFixtures`。状態は本物の操作が生む）。
 /// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内の新規入力（続けて
-/// 押しても 1 行）・文書 0 の骨込み空状態——と、狭い面の切り詰め中のドラッグ、深い行の可視位置への送りを撮る。
+/// 押しても 1 行）・文書 0 の骨込み空状態——と、左の列の境にポインタを載せて境を強調した姿、狭い面の切り詰め中のドラッグ、
+/// 深い行の可視位置への送りを撮る。
 extension DesignFlowSnapshotTests {
   private func editorScene() throws -> EditorShellFixtures.Scene {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -25,7 +26,14 @@ extension DesignFlowSnapshotTests {
       "editor_shell", size: NSSize(width: 1100, height: 640), render: { scene.view },
       steps: [
         ("open", {}),
-        ("sidebar_closed", { pane.toggleSidebar() }),  // 本体が全幅になる
+        ("sidebar_handle_hover", { pane.sidebarHandle.hover(true) }),  // 境が accent の色で太く出る
+        (
+          "sidebar_closed",
+          {
+            pane.sidebarHandle.hover(false)
+            pane.toggleSidebar()  // 本体が全幅になる
+          }
+        ),
         ("sidebar_open", { pane.toggleSidebar() }),
         ("new_file_input", { pane.shell.createFile() }),  // 選択（FileTree.swift）の親の子の先頭
         ("new_folder_input", { pane.shell.createDirectory() }),  // 続けて押す → 入力行は 1 つだけ
@@ -41,7 +49,7 @@ extension DesignFlowSnapshotTests {
   }
 
   /// 幅 360 の面: 左の列は 199 に切り詰まり、境を引くと描かれている境から追従する（上限へ押し付けても
-  /// 記憶 263 は変わらず、左へ引けば 197 になる）。
+  /// 記憶 264 は変わらず、左へ引けば 197 になる）。
   func testEditorShellNarrow() throws {
     let scene = try editorScene()
     defer { scene.cleanup() }
@@ -244,5 +252,13 @@ extension DesignFlowSnapshotTests {
         ("no_match", { filter("zzq") }),
         ("cleared", { tree.setFilterText("") }),
       ])
+  }
+}
+
+extension ColumnResizeHandle {
+  /// 当たりにポインタを載せる・離す。
+  func hover(_ hovered: Bool) {
+    let event = mouseEvent(.mouseMoved, at: .zero)
+    if hovered { mouseEntered(with: event) } else { mouseExited(with: event) }
   }
 }

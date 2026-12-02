@@ -3,8 +3,8 @@ import Foundation
 
 /// エディター面の左の列の幅・開閉と、ソース管理パネルのグラフの枠の高さと、PR のパネルの変更ファイルをツリーで見せるか。
 /// アプリ全体で 1 つ（タブ・workspace をまたいで同じ）で、app-state に永続する。左の列の中身は連の画面で決まり、ここは
-/// 持たない。幅と高さの下限はここで守り、上限（本体に最低幅が残る・親に最低限の高さが残る）は大きさを知る pane とパネルが
-/// 決める。
+/// 持たない。幅の範囲（下限と上限）と高さの下限はここで守り、面の大きさで決まる限界（本体に最低幅が残る・親に最低限の高さが
+/// 残る）は、大きさを知る pane とパネルが決める。
 @MainActor @Observable
 final class EditorSidebarState {
   private(set) var width: CGFloat
@@ -27,15 +27,14 @@ final class EditorSidebarState {
     self.persists = persists
   }
 
-  /// app-state から起こす（以後の変更は書き戻す）。読めない・範囲外の幅と高さは既定、開閉の欠落は開、ツリーかリストかの
-  /// 欠落はツリー。
+  /// app-state から復元する（以後の変更は書き戻す）。読めない幅と高さは既定、範囲外の幅は近い方の端、下限未満の高さは既定、
+  /// 開閉の欠落は開、ツリーかリストかの欠落はツリー。
   static func loaded() -> EditorSidebarState {
     let record = AppStatePersistence.load()?.editorSidebar
     let width = record?.width.map { CGFloat($0) }
     let graphHeight = record?.graphHeight.map { CGFloat($0) }
     return EditorSidebarState(
-      width: width.flatMap { $0.isFinite && $0 >= Theme.Layout.editorSidebarMinWidth ? $0 : nil }
-        ?? Theme.Layout.editorSidebar,
+      width: width ?? Theme.Layout.editorSidebar,
       isOpen: record?.isOpen ?? true,
       graphHeight: graphHeight.flatMap {
         $0.isFinite && $0 >= Theme.Layout.editorScmGraphMin ? $0 : nil
@@ -43,11 +42,17 @@ final class EditorSidebarState {
       pullRequestFilesAsTree: record?.pullRequestFilesAsTree ?? true, persists: true)
   }
 
-  /// ドラッグ中の幅（下限だけ守る。書き戻しは `commit`）。
+  /// ドラッグ中の幅（範囲に収める。書き戻しは `commit`）。
   func setWidth(_ width: CGFloat) {
     let clamped = Self.clamp(width)
     guard clamped != self.width else { return }
     self.width = clamped
+  }
+
+  /// 幅を既定に戻す（書き戻す）。
+  func resetWidth() {
+    setWidth(Theme.Layout.editorSidebar)
+    save()
   }
 
   /// ドラッグの終わり。幅と高さを書き戻す。
@@ -76,7 +81,8 @@ final class EditorSidebarState {
 
   private static func clamp(_ width: CGFloat) -> CGFloat {
     guard width.isFinite else { return Theme.Layout.editorSidebar }
-    return max(Theme.Layout.editorSidebarMinWidth, width.rounded())
+    return min(
+      max(Theme.Layout.editorSidebarMinWidth, width.rounded()), Theme.Layout.editorSidebarMaxWidth)
   }
 
   private static func clampGraph(_ height: CGFloat) -> CGFloat {
