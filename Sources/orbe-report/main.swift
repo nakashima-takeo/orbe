@@ -24,11 +24,11 @@ guard !agent.isEmpty, !state.isEmpty else { exit(0) }
 // デーモン経由の codex の hook は、受け継いだ環境変数（`ORBE_TAB` など）が別のタブ（または Orbe の外）のものなので報告しない。
 guard InvokerGate.admitsCaller(agent: agent, as: .hook) else { exit(0) }
 
-// hook の stdin JSON は一度しか読めないため、パースは 1 回にまとめて
-// session_id 抽出と background_tasks 判定（ReportLogic.swift）の両方に使う。
+// hook の stdin JSON は一度しか読めないため、1 回だけパースして
+// サブエージェント判定・セッション ID 抽出・状態読み替え・文言抽出（ReportLogic.swift）に共用する。
 let hookObj = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile())
 
-// サブエージェントのフックは親と同じ session_id で届くが、タブの状態ではないので報告しない。
+// サブエージェントの hook はタブの状態ではないため、ソケット接続前に落とす。
 if isSubagentReport(hookObj) { exit(0) }
 
 func connectControl() -> Int32? {
