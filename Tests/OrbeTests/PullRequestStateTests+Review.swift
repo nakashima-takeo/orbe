@@ -170,7 +170,10 @@ extension PullRequestStateTests {
     state.beginWatching()
     addTeardownBlock { @MainActor in state.endWatching() }
     XCTAssertNotNil(state.content)
-    XCTAssertFalse(state.writeReview(.reply(thread: "T1", body: "x", resolve: false)) { _ in })
+    XCTAssertFalse(
+      state.writeReview(
+        GitHubReply(thread: "T1", body: "x", delivery: .toPendingReview, resolve: false)
+      ) { _ in })
     XCTAssertTrue(gitHub.reviewWrites.isEmpty)
   }
 
@@ -217,7 +220,7 @@ extension PullRequestStateTests {
     let (repo, state) = try submittableState()
     XCTAssertTrue(state.writeReview(.submit(.approve, body: "")) { _ in })
     XCTAssertFalse(state.writeReview(.submit(.approve, body: "")) { _ in }, "走っている間の 2 回目")
-    XCTAssertEqual(gitHub.reviewWrites.map(\.write), [.submit(.approve, body: "")])
+    XCTAssertEqual(gitHub.reviewWrites.map(\.request), [.write(.submit(.approve, body: ""))])
     XCTAssertEqual(gitHub.reviewWrites.first?.reviewedCommit, repo.head())
 
     gitHub.finishReviewWrite()
@@ -245,14 +248,17 @@ extension PullRequestStateTests {
   func testAQueuedSubmissionKeepsTheHeadSeenWhenItWasAccepted() throws {
     let (repo, state) = try submittableState()
     let seen = repo.head()
-    XCTAssertTrue(state.writeReview(.reply(thread: "T", body: "x", resolve: false)) { _ in })
+    XCTAssertTrue(
+      state.writeReview(
+        GitHubReply(thread: "T", body: "x", delivery: .toPendingReview, resolve: false)
+      ) { _ in })
     XCTAssertTrue(state.writeReview(.submit(.approve, body: "")) { _ in })
     try push(repo, state)
     pumpMain(until: { state.isReviewAligned && state.review?.headCommit == repo.head() }, "先頭が進む")
 
     gitHub.finishReviewWrite()
     pumpMain(until: { gitHub.reviewWrites.count == 1 }, "積んだ送信を送る")
-    XCTAssertEqual(gitHub.reviewWrites.first?.write, .submit(.approve, body: ""))
+    XCTAssertEqual(gitHub.reviewWrites.first?.request, .write(.submit(.approve, body: "")))
     XCTAssertEqual(gitHub.reviewWrites.first?.reviewedCommit, seen)
   }
 

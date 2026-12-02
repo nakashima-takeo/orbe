@@ -16,13 +16,16 @@ extension PullRequestState {
     case submission
   }
 
+  /// 書き込みの列の 1 項目。列は書き込みの種類に依らず、送る処理と、答えの後の未送信のレビューだけを扱う。
   struct ReviewWrite {
-    let write: GitHubReviewWrite
     let target: ReviewTarget?
-    let nodeID: String
-    /// 受け付けた時点のレビューのやりとりを読んだ PR の先頭のコミット（利用者が見ていたもの）。
-    let reviewedCommit: String
-    let completion: (GitHubReviewWriteResult) -> Void
+    /// 名指しする未送信のレビューを受けて送る。答えが届いたら `answered` に、書き込みの後の未送信のレビューと、読み直しの後に
+    /// 頼んだ者へ結果を返す処理を渡す。
+    let send:
+      (
+        _ pendingReview: String?,
+        _ answered: @escaping (_ pendingReview: String?, _ finish: @escaping () -> Void) -> Void
+      ) -> Void
   }
 
   /// PR の先頭のコミットが `head` だった時点に読んだスレッド。読んだ時点の先頭のコミットが `head` と違えば nil（古い版の行の
@@ -66,7 +69,7 @@ extension PullRequestState {
   /// 新しいスレッドの行を数えた先頭のコミットが、レビューのやりとりを読んだ時点の先頭のコミットと違うとき（`threads(at:)` が
   /// nil の間）、レビューの送信で diff の両端・中身・レビューのやりとりの版が揃っていないとき（`isReviewAligned` が偽の間）
   /// は受け付けず、false を返す。受け付けたら、終わったときに `completion` を 1 回だけ呼ぶ（引数は書き込みの結果。通れば
-  /// 失敗の種類が nil。「解決して返信」で返信だけが通ったことも分かる）。
+  /// 失敗の種類が nil）。
   @discardableResult
   func writeReview(
     _ write: GitHubReviewWrite, completion: @escaping (GitHubReviewWriteResult) -> Void
@@ -74,19 +77,36 @@ extension PullRequestState {
     enqueueReview(write, target: Self.target(of: write), completion: completion)
   }
 
-  /// スレッド `thread` への返信の書きかけを送る（`resolve` なら、返信の後にスレッドを解決する）。本文は書きかけから読む。
-  /// 受け付けの条件は `writeReview` と同じで、書きかけが無ければ受け付けない。返信が通ったら（「解決して返信」で解決だけが
+  /// スレッドへの返信を順番に積む。受け付けの条件は、スレッドへのほかの書き込みと同じ（届け方に依らない）。受け付けたら、
+  /// 終わったときに `completion` を 1 回だけ呼ぶ（引数は返信の結果）。
+  @discardableResult
+  func writeReview(
+    _ reply: GitHubReply, completion: @escaping (GitHubReplyResult.Outcome) -> Void
+  ) -> Bool {
+    enqueue(
+      target: .thread(reply.thread),
+      { source, nodeID, pendingReview, reviewedCommit, answered in
+        source.reply(reply, nodeID, pendingReview, reviewedCommit, answered)
+      }, after: \.pendingReview, completion: { completion($0.outcome) })
+  }
+
+  /// スレッド `thread` への返信の書きかけを、届け方 `delivery` で送る（`resolve` なら、返信の後にスレッドを解決する）。本文は
+  /// 書きかけから読む。受け付けの条件は `writeReview` と同じで、書きかけが無ければ受け付けない。返信が通ったら（解決だけが
   /// 通らなかったときも）、書きかけを消してから `completion` を呼ぶ——頼んだ層が消えていても消す（送り直して同じ返信を
-  /// 2 つ積まない）。
+  /// 2 つ書かない）。通らなかったときと競合（未送信のレビューが在って、すぐ公開できなかった）では、書きかけを残す。
   @discardableResult
   func sendReply(
-    to thread: String, resolve: Bool, completion: @escaping (GitHubReviewWriteResult) -> Void
+    to thread: String, delivery: GitHubReplyDelivery, resolve: Bool,
+    completion: @escaping (GitHubReplyResult.Outcome) -> Void
   ) -> Bool {
     guard let body = commentDrafts.threads[thread]?.reply else { return false }
-    let write = GitHubReviewWrite.reply(thread: thread, body: body, resolve: resolve)
-    return enqueueReview(write, target: .thread(thread)) { [weak self] result in
-      if result.failure == nil || result.replied { self?.removeReply(to: thread) }
-      completion(result)
+    let reply = GitHubReply(thread: thread, body: body, delivery: delivery, resolve: resolve)
+    return writeReview(reply) { [weak self] outcome in
+      switch outcome {
+      case .passed, .repliedOnly: self?.removeReply(to: thread)
+      case .failed, .pendingReviewExists: break
+      }
+      completion(outcome)
     }
   }
 
@@ -140,17 +160,39 @@ extension PullRequestState {
     _ write: GitHubReviewWrite, target: ReviewTarget?,
     completion: @escaping (GitHubReviewWriteResult) -> Void
   ) -> Bool {
-    guard let content, let review else { return false }
-    if case .addThread(_, _, let commit, _) = write, commit != review.headCommit { return false }
+    if case .addThread(_, _, let commit, _) = write, commit != review?.headCommit { return false }
     if case .submit = write, !isReviewAligned { return false }
+    return enqueue(
+      target: target,
+      { source, nodeID, pendingReview, reviewedCommit, answered in
+        source.writeReview(write, nodeID, pendingReview, reviewedCommit, answered)
+      }, after: \.pendingReview, completion: completion)
+  }
+
+  /// 書き込みを列に積む。`send` は `PullRequestSource` の口で書き込みを送り、`after` は答えから書き込みの後の未送信の
+  /// レビューを読む。
+  /// 中身とレビューのやりとりがまだ読めていないとき、対象への書き込みが走っているときは受け付けない。
+  private func enqueue<Answer>(
+    target: ReviewTarget?,
+    _ send:
+      @escaping (
+        _ source: PullRequestSource, _ nodeID: String, _ pendingReview: String?,
+        _ reviewedCommit: String, _ answered: @escaping (Answer) -> Void
+      ) -> Void,
+    after: @escaping (Answer) -> String?, completion: @escaping (Answer) -> Void
+  ) -> Bool {
+    guard let content, let review else { return false }
     if let target {
       guard !reviewWriteTargets.contains(target) else { return false }
       reviewWriteTargets.insert(target)
     }
+    let (source, nodeID, reviewedCommit) = (source, content.nodeID, review.headCommit)
     reviewWrites.append(
-      ReviewWrite(
-        write: write, target: target, nodeID: content.nodeID, reviewedCommit: review.headCommit,
-        completion: completion))
+      ReviewWrite(target: target) { pendingReview, answered in
+        send(source, nodeID, pendingReview, reviewedCommit) { answer in
+          answered(after(answer)) { completion(answer) }
+        }
+      })
     sendNextReviewWrite()
     notify()
     return true
@@ -200,7 +242,7 @@ extension PullRequestState {
   private static func target(of write: GitHubReviewWrite) -> ReviewTarget? {
     switch write {
     case .addThread, .updateComment, .deleteComment: nil
-    case .reply(let thread, _, _), .setResolved(let thread, _): .thread(thread)
+    case .setResolved(let thread, _): .thread(thread)
     case .submit: .submission
     }
   }
@@ -208,23 +250,22 @@ extension PullRequestState {
   private func sendNextReviewWrite() {
     guard !isSendingReviewWrite, let next = reviewWrites.first else { return }
     isSendingReviewWrite = true
-    let answered: (GitHubReviewWriteResult) -> Void = { [weak self] result in
+    next.send(pendingReviewID) { [weak self] pendingReview, finish in
       guard let self else { return }
-      pendingReviewID = result.pendingReview
+      pendingReviewID = pendingReview
       reviewWrittenOrder = issueOrder()
       // タイムアウトで失敗した書き込みも、GitHub に届いていたかもしれないので読み直す（利用者が同じ書き込みを二重に送らないため）。
-      reviewReadWaiters.append { [weak self] in self?.finishReviewWrite(result) }
+      reviewReadWaiters.append { [weak self] in self?.finishReviewWrite(finish) }
       readReview()
     }
-    source.writeReview(next.write, next.nodeID, pendingReviewID, next.reviewedCommit, answered)
   }
 
-  private func finishReviewWrite(_ result: GitHubReviewWriteResult) {
+  private func finishReviewWrite(_ finish: () -> Void) {
     let done = reviewWrites.removeFirst()
     isSendingReviewWrite = false
     if let target = done.target { reviewWriteTargets.remove(target) }
     notify()
-    done.completion(result)
+    finish()
     sendNextReviewWrite()
   }
 

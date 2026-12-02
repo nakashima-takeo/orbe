@@ -135,8 +135,8 @@ extension EditorDiffTests {
     XCTAssertEqual(
       remote.writes,
       [
-        .reply(thread: "T", body: "返信", resolve: false),
-        .addThread(path: "a.txt", lines: .at(.new, 2), commit: remote.head, body: "コメント"),
+        .reply(GitHubReply(thread: "T", body: "返信", delivery: .toPendingReview, resolve: false)),
+        .write(.addThread(path: "a.txt", lines: .at(.new, 2), commit: remote.head, body: "コメント")),
       ])
   }
 
@@ -167,7 +167,12 @@ extension EditorDiffTests {
     let zone = try XCTUnwrap(reopened.comments?.zone(thread: "T"))
     waitPlaced(reopened, [zone], "スレッドが置かれる")
     XCTAssertEqual(zone.composer.text, "")
-    XCTAssertEqual(remote.writes, [.reply(thread: "T", body: "一度だけ", resolve: false)])
+    XCTAssertEqual(
+      remote.writes,
+      [
+        .reply(
+          GitHubReply(thread: "T", body: "一度だけ", delivery: .toPendingReview, resolve: false))
+      ])
   }
 
   /// GitHub から消えたスレッドへの返信の書きかけは、開き直した diff でも、消える前にスレッドを置いていた行の下に、削除された旨と

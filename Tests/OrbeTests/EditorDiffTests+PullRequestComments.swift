@@ -14,21 +14,6 @@ import XCTest
 /// 失敗した書き込みで書きかけが消える。通った後も欄が残る。空の欄が開いたまま残る。
 /// 同じ行の両側のスレッドが時刻の順に並ばない。消えたスレッドの絵の差し込みが層に残り続ける。
 extension EditorDiffTests {
-  /// 差し替えの GitHub のレビューのやりとり（テストが書き換える）と、届いた書き込み。
-  final class Remote {
-    var head = ""
-    var content: GitHubPullRequestContent?
-    var threads: [GitHubPullRequestReview.Thread] = []
-    var writes: [GitHubReviewWrite] = []
-    var failure: GitHubFailure?
-    /// 真なら書き込みの答えを返さずに `held` に溜める（書き込みの最中を作る）。
-    var holds = false
-    var held: [() -> Void] = []
-    /// 真ならレビューのやりとりの読みの答えを返さずに `heldReviews` に溜める（答えは返す時点の `head` と `threads` で作る）。
-    var holdsReviews = false
-    var heldReviews: [() -> Void] = []
-  }
-
   /// PR の diff を開く。PR のコミットは `edit`（無ければ a.txt の行 3 を変える）で作り、GitHub はファイル `path` を `change`
   /// と答える。窓の幅は `width`（→ `tab(width:)`）。
   func commentedDiff(
@@ -93,11 +78,15 @@ extension EditorDiffTests {
           if remote.holdsReviews { remote.heldReviews.append(answer) } else { answer() }
         },
         writeReview: { write, _, pending, _, completion in
-          remote.writes.append(write)
-          let answer = {
+          remote.receive(.write(write)) {
             completion(GitHubReviewWriteResult(pendingReview: pending, failure: remote.failure))
           }
-          if remote.holds { remote.held.append(answer) } else { answer() }
+        },
+        reply: { reply, _, pending, _, completion in
+          remote.receive(.reply(reply)) {
+            let outcome = remote.failure.map { GitHubReplyResult.Outcome.failed($0) } ?? .passed
+            completion(GitHubReplyResult(pendingReview: pending, outcome: outcome))
+          }
         }, results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     // 面が作る PR のパネルより先に、根の worktree の今の PR を差し替えの出どころで登録する（本物の gh を呼ばない）。
@@ -226,7 +215,7 @@ extension EditorDiffTests {
     pumpMain(until: { layer.draft(at: .at(.new, 1)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", lines: .at(.new, 2), commit: remote.head, body: "直す")])
+      [.write(.addThread(path: "a.txt", lines: .at(.new, 2), commit: remote.head, body: "直す"))])
   }
 
   /// 古い側の行の印——インラインで差し込まれた削除行と、並列の左の面の行——は、古い側のその行に欄を開き、古い側の行（1 始まり）
@@ -243,7 +232,7 @@ extension EditorDiffTests {
     pumpMain(until: { layer.draft(at: .at(.old, 2)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", lines: .at(.old, 3), commit: remote.head, body: "消した行")])
+      [.write(.addThread(path: "a.txt", lines: .at(.old, 3), commit: remote.head, body: "消した行"))])
 
     resize(window, width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil && layer.isSettled }, "並列の 2 面が揃う")
@@ -286,7 +275,7 @@ extension EditorDiffTests {
 
     thread.zone(.pressed(PrCommentControl.resolve))
     pumpMain(until: { thread.failure != nil }, "失敗が届く")
-    XCTAssertEqual(remote.writes, [.setResolved(thread: "T", false)])
+    XCTAssertEqual(remote.writes, [.write(.setResolved(thread: "T", false))])
     XCTAssertFalse(thread.isCollapsed, "失敗の文を出すために開く")
     XCTAssertTrue(controls(of: thread).contains(.collapse), "開いた姿の絵になる")
     let failure = try XCTUnwrap(thread.failure)
@@ -330,7 +319,7 @@ extension EditorDiffTests {
     thread.zone(.pressed(PrCommentControl.add))
     thread.zone(.pressed(PrCommentControl.resolveReply))
     pumpMain(until: { !remote.writes.isEmpty }, "解決が届く")
-    XCTAssertEqual(remote.writes, [.setResolved(thread: "T", true)])
+    XCTAssertEqual(remote.writes, [.write(.setResolved(thread: "T", true))])
   }
 
   /// rename の判定が GitHub と手元で食い違うファイルでは、古い側の行（削除行）に印もスレッドも出さない。新しい側の行には
