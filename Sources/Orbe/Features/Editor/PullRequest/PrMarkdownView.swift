@@ -53,7 +53,7 @@ private struct PrMarkdownBlockView: View {
           let marker = block.markers[index]
           Text(marker.text)
             .font(Font(font as CTFont))
-            .foregroundStyle(Color.theme.textMuted)
+            .foregroundStyle(Color.theme.editorMuted)
             .offset(x: marker.x, y: pad)
         }
       }

@@ -12,16 +12,22 @@ extension Theme.Color {
   static let editorText = editorDyn(light: 0x4d4368, dark: 0xcdc7e2)
   /// 三次の文字。`textTertiary` は `textMuted` の別名なので別値を持つ。
   static let editorTertiary = editorDyn(light: 0xaca4bd, dark: 0x6d667a)
+  /// エディター面の控えめな字と印（light は面の地で読める濃さ、dark は textMuted）。面は textMuted を使わない。
+  static let editorMuted = editorPerAppearance(light: editorHex(0x736b89), dark: textMuted)
+  /// エディター面の待ちの字と印（light は面の地で読める濃さ、dark は stateWaiting）。面は stateWaiting を使わない。
+  static let editorWaiting = editorPerAppearance(light: editorHex(0x8f6400), dark: stateWaiting)
+  /// エディター面の待ちの色の地と枠の基色（view が α を掛ける）。字と印は editorWaiting で描く。
+  static let editorWaitingInk = stateWaiting
   /// 注意の黄——検索の一致の地・PR の概要の手元とのずれ・未送信の印。
   /// dark は conflict と偶然同値だが light が違い、git 競合でもない。
   static let editorCaution = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
   /// danger の地の上の字（大きい字のボタンの「破棄」）。
   static let editorOnDanger = editorDyn(light: 0xffffff, dark: 0xffffff)
   /// git の変化の種類の色（追加＝青・削除＝オレンジ・変更＝黄）。赤と緑を見分けにくい人でも区別できるよう、成否の
-  /// success / danger（端末の緑・赤）とは別に持つ。diffModified は editorCaution と値だけ同じ独立トークン。
+  /// success / danger（端末の緑・赤）とは別に持つ。dark の diffModified は editorCaution と値だけ同じ独立トークン。
   static let diffAdded = editorDyn(light: 0x0969da, dark: 0x5ea8ff)
   static let diffRemoved = editorDyn(light: 0xbc4c00, dark: 0xf0883e)
-  static let diffModified = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
+  static let diffModified = editorDyn(light: 0x8a6d00, dark: 0xe2cd6d)
   /// diff の追加・削除の行の地（diff.added / diff.removed の α `editorDiffRow`）。
   static let editorDiffAddedRow = diffAdded.withAlphaComponent(Theme.Opacity.editorDiffRow)
   static let editorDiffRemovedRow = diffRemoved.withAlphaComponent(Theme.Opacity.editorDiffRow)
@@ -43,9 +49,10 @@ extension Theme.Color {
   static let editorHueRed = editorDyn(light: 0xd13d3d, dark: 0xd16969)
   static let editorHueGreen = editorDyn(light: 0x2f9a52, dark: 0x82d894)
   static let editorHueTeal = editorDyn(light: 0x1a8a76, dark: 0x7fd0c3)
-  /// 行番号。textMuted の α .55。
-  static let editorLineNumber = editorDynA(light: 0x8d85a3, dark: 0x8b8397, alpha: 0.55)
-  /// 見せる空白の丸点。textMuted の α .55（editorLineNumber と値だけ同じ独立トークン）。
+  /// 行番号。editorMuted の α（light .8・dark .55）。
+  static let editorLineNumber = editorPerAppearance(
+    light: editorMuted.withAlphaComponent(0.8), dark: editorMuted.withAlphaComponent(0.55))
+  /// 見せる空白の丸点。textMuted の α .55（dark では editorLineNumber と値だけ同じ独立トークン）。
   static let editorWhitespace = editorDynA(light: 0x8d85a3, dark: 0x8b8397, alpha: 0.55)
 
   // 選択・俯瞰・強調（VS Code Dark Modern / Light Modern の値。上書きの無いものは VS Code のレジストリの既定）。
@@ -93,11 +100,21 @@ extension Theme.Color {
   static let syntaxKeyword = editorDyn(light: 0x2f63c9, dark: 0x569cd6)
   static let syntaxKeywordControl = editorDyn(light: 0xa03a98, dark: 0xc586c0)
   static let syntaxType = editorDyn(light: 0x178a72, dark: 0x4ec9b0)
-  static let syntaxFunction = editorDyn(light: 0x8a7a12, dark: 0xdcdcaa)
+  static let syntaxFunction = editorDyn(light: 0x7a6c10, dark: 0xdcdcaa)
   static let syntaxString = editorDyn(light: 0xb0562a, dark: 0xce9178)
   static let syntaxComment = editorDyn(light: 0x8d87a0, dark: 0x7a7387)
   static let syntaxVariable = editorDyn(light: 0x2a7bbd, dark: 0x9cdcfe)
   static let syntaxPunctuation = editorDyn(light: 0x4a4658, dark: 0xd4d4d4)
+
+  /// 外観ごとにトークンを選び、その外観で解いた色を返す。別のトークンから導く色に使う。
+  static func editorPerAppearance(light: NSColor, dark: NSColor) -> NSColor {
+    NSColor(name: nil) { ap in
+      let color = ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+      var resolved = color
+      ap.performAsCurrentDrawingAppearance { resolved = color.usingColorSpace(.sRGB) ?? color }
+      return resolved
+    }
+  }
 
   /// `DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ。
   private static func editorDyn(light: Int, dark: Int) -> NSColor {
@@ -112,11 +129,14 @@ extension Theme.Color {
   private static func editorDynAB(light: (Int, CGFloat), dark: (Int, CGFloat)) -> NSColor {
     NSColor(name: nil) { ap in
       let (hex, alpha) = ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-      return NSColor(
-        srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
-        green: CGFloat((hex >> 8) & 0xff) / 255,
-        blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+      return editorHex(hex, alpha: alpha)
     }
+  }
+
+  private static func editorHex(_ hex: Int, alpha: CGFloat = 1) -> NSColor {
+    NSColor(
+      srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+      blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
   }
 }
 

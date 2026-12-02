@@ -13,7 +13,7 @@ struct EditorItemButton<Label: View>: View {
       label()
       EditorGlyphView(
         glyph: EditorGlyphs.chevronDown, size: Theme.Layout.editorItemButtonCaret,
-        color: Color.theme.textMuted)
+        color: Color.theme.editorMuted)
     }
     .lineLimit(1)
     .padding(.horizontal, Theme.Layout.editorItemButtonPadX)
@@ -52,7 +52,7 @@ struct EditorCurrentFileLabel: View {
           FileChipView(chip: file.chip)
           Text(file.directory)
             .font(Font.theme.editorItemButtonPath)
-            .foregroundStyle(Color.theme.textMuted)
+            .foregroundStyle(Color.theme.editorMuted)
             .fixedSize()
           name(file.name).fixedSize(horizontal: true, vertical: false)
           dot

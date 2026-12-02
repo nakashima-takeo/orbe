@@ -22,7 +22,7 @@ struct TreeRowView: View {
       case .directory(let isExpanded):
         TreeChevron(open: isExpanded, size: Theme.Layout.editorTreeChevron)
         (fontResolver.text(row.prefix, base: Theme.Typography.editorTreeFolder)
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
           + fontResolver.text(row.name, base: Theme.Typography.editorTreeFolder)
           .foregroundStyle(Color.theme.textSecondary))
           .font(Font.theme.editorTreeFolder)
@@ -127,7 +127,7 @@ struct TreeMarkButton: View {
           hovering ? EditorInk(scheme).fill(Theme.Opacity.editorItemListMarkHover) : .clear)
         EditorGlyphView(
           glyph: EditorGlyphs.close, size: Theme.Layout.editorItemListMarkGlyph,
-          color: hovering ? Color.theme.textPrimary : Color.theme.textMuted)
+          color: hovering ? Color.theme.textPrimary : Color.theme.editorMuted)
       } else {
         EditorMarkDot(mark, size: Theme.Layout.editorItemDot)
       }

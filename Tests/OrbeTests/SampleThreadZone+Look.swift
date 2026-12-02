@@ -42,7 +42,7 @@ extension SampleThreadZone {
 
   static let accent = dyn(0x9068f0, 0x6d43d8)
   static let accentBright = dyn(0xb18aff, 0x6d43d8)
-  static let muted = dyn(0x8b8397, 0x8d85a3)
+  static let muted = dyn(0x8b8397, 0x736b89)
   static let text2 = dyn(0xcdc7e2, 0x4d4368)
   static let tertiary = dyn(0x6d667a, 0xaca4bd)
   static let ghost = dyn(0x3d3752, 0xd9d3e6)

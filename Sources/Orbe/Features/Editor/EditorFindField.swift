@@ -50,7 +50,7 @@ struct EditorBarFindField: View {
       EditorFieldFrame(height: Theme.Layout.editorBarFind, isFocused: model.focused) {
         EditorTextField(
           text: model.needle, placeholder: l10n.string(.editorFindPlaceholder),
-          font: Theme.Typography.editorBarFind, placeholderColor: Theme.Color.textMuted,
+          font: Theme.Typography.editorBarFind, placeholderColor: Theme.Color.editorMuted,
           wantsFocus: wantsFocus, requestDidApply: focusRequestDidApply,
           onTextChange: { model.needle = $0 }, onFocusChange: { model.focused = $0 },
           onReturn: { shift in shift ? model.onPrev?() : model.onNext?() },
@@ -59,7 +59,7 @@ struct EditorBarFindField: View {
         if let count = model.countText(l10n) {
           Text(count)
             .font(Font.theme.editorBarFindCount)
-            .foregroundStyle(model.countIsNoMatch ? Color.theme.danger : Color.theme.textMuted)
+            .foregroundStyle(model.countIsNoMatch ? Color.theme.danger : Color.theme.editorMuted)
             .lineLimit(1)
             .fixedSize()
             .padding(.trailing, Theme.Layout.editorBarFindCountTrailing)
