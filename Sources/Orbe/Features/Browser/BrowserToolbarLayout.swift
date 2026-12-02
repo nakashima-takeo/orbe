@@ -52,11 +52,17 @@ struct BrowserToolbarLayout: Layout {
   var isEditingURL = false
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+    let height =
+      subviews
+      .filter { $0[BrowserToolbarRoleKey.self] != .url }
+      .map { $0.sizeThatFits(.unspecified).height }
+      .max() ?? Theme.Layout.browserURLHeight
     guard let proposedWidth = proposal.width, proposedWidth.isFinite else {
       let widths = subviews.map { subview -> CGFloat in
-        let width = subview.sizeThatFits(.unspecified).width
-        return subview[BrowserToolbarRoleKey.self] == .url ? width + urlMarginX * 2 : width
+        if subview[BrowserToolbarRoleKey.self] == .url {
+          return urlPeekMinWidth + urlMarginX * 2
+        }
+        return subview.sizeThatFits(.unspecified).width
       }
       let total = widths.reduce(0, +) + spacing * CGFloat(max(0, widths.count - 1))
       return CGSize(width: total, height: proposal.height ?? height)
@@ -121,7 +127,9 @@ struct BrowserToolbarLayout: Layout {
   private func resolveWidths(
     subviews: Subviews, roles: [BrowserToolbarRole], available: CGFloat
   ) -> [CGFloat] {
-    let ideals = subviews.map { $0.sizeThatFits(.unspecified).width }
+    let ideals = zip(subviews, roles).map { subview, role in
+      role == .url ? CGFloat(0) : subview.sizeThatFits(.unspecified).width
+    }
     var widths = Array(repeating: CGFloat(0), count: subviews.count)
     var fixedTotal: CGFloat = 0
     var fixedCount = 0

@@ -260,7 +260,6 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       if isCurrentPending {
         lastRequestedURL = nil
       }
-      rawURL = ""
       displayURL = nil
       title = ""
     }

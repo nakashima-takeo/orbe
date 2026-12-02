@@ -5,7 +5,7 @@ import Foundation
   var mode: BrowserMode = .closed
   var isSidebarOpen = false
   var displayURL: BrowserDisplayURL?
-  @ObservationIgnored var rawURL = ""
+  var rawURL: String { displayURL?.raw ?? "" }
   var canGoBack = false
   var canGoForward = false
   var canReloadOrStop = false
@@ -17,6 +17,8 @@ import Foundation
   var peekUnderlay: BrowserPeekUnderlay = .terminal
   var isEditingURL = false
   var editingText = ""
+  /// 上限超過 URL の編集開始時に保持する省略後文字列と元 URL の組。編集変更・終了時に破棄する。
+  @ObservationIgnored var truncatedEditOriginal: (truncatedText: String, fullRawURL: String)?
   /// インライン URL 編集の開始ごとに進めるトークン。入力欄のフォーカス＋全選択を 1 回だけ起動する。
   var editSessionToken = 0
   var isConsoleOpen = false

@@ -269,7 +269,6 @@ extension BrowserTabRuntime {
   }
 
   func applyURLState(_ url: URL, isSecure: Bool) {
-    rawURL = BrowserURLInput.strippingCredentials(url).absoluteString
     displayURL = BrowserURLInput.display(url, isSecure: isSecure)
   }
 

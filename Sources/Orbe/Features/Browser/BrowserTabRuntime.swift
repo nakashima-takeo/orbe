@@ -21,8 +21,8 @@ final class BrowserTabRuntime: NSObject {
   var navigationMetadata = NavigationMetadataStore()
   var isProvisionalNavigation: Bool { pendingNavigation != nil }
 
-  var rawURL: String = ""
   var displayURL: BrowserDisplayURL?
+  var rawURL: String { displayURL?.raw ?? "" }
   var title: String = ""
   var canGoBack = false
   var canGoForward = false

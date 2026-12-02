@@ -32,64 +32,6 @@ enum BrowserURLInput {
     return components.url ?? url
   }
 
-  /// URL をホスト部とパス部へ分解する。`about:blank` 等の空ページは `nil`。
-  static func display(_ url: URL?, isSecure: Bool? = nil) -> BrowserDisplayURL? {
-    guard let url else { return nil }
-    let scheme = url.scheme?.lowercased()
-    if scheme == "about" { return nil }
-    let resolvedSecure = isSecure ?? (scheme == "https")
-    let raw = strippingCredentials(url).absoluteString
-    guard let host = url.host, !host.isEmpty else {
-      guard !raw.isEmpty else { return nil }
-      return BrowserDisplayURL(
-        host: sanitizeForDisplay(raw), path: "", isSecure: resolvedSecure, raw: raw)
-    }
-    let displayHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-    let formattedHost = sanitizeForDisplay(url.port.map { "\(displayHost):\($0)" } ?? displayHost)
-    var suffix = url.path == "/" ? "" : sanitizeForDisplay(url.path)
-    if let query = url.query, !query.isEmpty {
-      suffix += "?\(sanitizeForDisplay(query))"
-    }
-    if let fragment = url.fragment, !fragment.isEmpty {
-      suffix += "#\(sanitizeForDisplay(fragment))"
-    }
-    return BrowserDisplayURL(
-      host: formattedHost, path: suffix, isSecure: resolvedSecure, raw: raw)
-  }
-
-  /// URL 表示の並び替えや切り詰めを引き起こす Bidi 書式文字・制御文字・行/段落区切りのみを
-  /// UTF-8 バイト単位で再パーセントエンコードし、日本語等の可読パスは維持する。
-  static func sanitizeForDisplay(_ text: String) -> String {
-    guard text.unicodeScalars.contains(where: requiresDisplayPercentEncoding) else { return text }
-    var result = ""
-    result.reserveCapacity(text.utf8.count)
-    for scalar in text.unicodeScalars {
-      if requiresDisplayPercentEncoding(scalar) {
-        for byte in scalar.utf8 {
-          result.append("%")
-          result.append(hexDigits[Int(byte >> 4)])
-          result.append(hexDigits[Int(byte & 0x0F)])
-        }
-      } else {
-        result.unicodeScalars.append(scalar)
-      }
-    }
-    return result
-  }
-
-  private static func requiresDisplayPercentEncoding(_ scalar: Unicode.Scalar) -> Bool {
-    let properties = scalar.properties
-    if properties.isBidiControl { return true }
-    switch properties.generalCategory {
-    case .control, .lineSeparator, .paragraphSeparator:
-      return true
-    default:
-      return false
-    }
-  }
-
-  private static let hexDigits: [Character] = Array("0123456789ABCDEF")
-
   /// 利用者が入力した文字列を HTTP(S) URL 遷移・Google 検索・拒否のいずれかへ解決する。
   /// 非 HTTP(S) の明示スキームや危険・予約スキーム接頭辞は検索へ流さず `.rejected` として遮断する。
   static func resolveInput(_ raw: String) -> BrowserInputResolution {

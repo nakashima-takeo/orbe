@@ -31,7 +31,7 @@ final class BrowserTabDisplayTests: OrbeTestCase {
       "Docs Guide")
     XCTAssertEqual(
       BrowserTabDisplay.title(url: url, title: "\u{202E}\t ", fallback: "New Tab"),
-      "www.Example.COM")
+      "www.example.com")
     XCTAssertEqual(
       BrowserTabDisplay.shortLabel(url: url, title: "  ", fallback: "New Tab"),
       "example.com")

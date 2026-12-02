@@ -21,8 +21,8 @@ final class BrowserURLRouterTests: OrbeTestCase {
     ("fe80::1%en0", "fe80::1%en0"),
     ("127.0.0.1", "127.0.0.1"),
     ("localhost", "localhost"),
-    ("日本語.jp", "日本語.jp"),
-    ("München.de", "münchen.de"),
+    ("日本語.jp", "xn--wgv71a119e.jp"),
+    ("München.de", "xn--mnchen-3ya.de"),
     ("my_service.local", "my_service.local"),
   ]
 
