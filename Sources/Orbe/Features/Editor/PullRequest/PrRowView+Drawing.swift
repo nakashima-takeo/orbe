@@ -20,6 +20,7 @@ extension PrRowView {
   }
 
   /// フォルダの行: 字下げの線・シェブロン・チェック・アイコン・連なりの名前（前の段は secondary、最後の段は primary）。
+  /// 連なりは Files のツリーの行と同じく 1 行として頭から省く——最後の段の幅を先に取り、前の段は残りの幅に収める。
   func draw(_ folder: Folder, _ colors: RowColors, _ pr: PrRowColors, in context: CGContext) {
     drawGuides(folder.depth, pr, in: context)
     let chevron = Theme.Layout.editorTreeChevron
@@ -28,10 +29,11 @@ extension PrRowView {
       size: chevron, open: folder.isOpen, colors.muted, in: context)
     var x = drawIcon(folder.icon, after: drawCheck(folder.check, pr, in: context))
     let right = groundRect.maxX - Theme.Layout.editorTreeRowTrailing
-    if let prefix = folder.prefix {
-      let width = min(snap(prefix.width, .up), max(0, right - x))
-      prefix.draw(at: x, top: top(prefix), width: width, colors.secondary, context)
-      x += width
+    if let prefix = folder.prefix,
+      let fitted = prefix.fitted(right - x - snap(folder.name.width, .up))
+    {
+      prefix.draw(fitted, at: x, top: top(prefix), colors.secondary, context)
+      x += snap(TextLine.width(of: fitted), .up)
     }
     folder.name.draw(
       at: x, top: top(folder.name), width: max(0, right - x), colors.primary, context)

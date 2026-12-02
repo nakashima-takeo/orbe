@@ -47,9 +47,10 @@ extension PrRowView {
           prefix: names.count > 1
             ? TextLine(
               names.dropLast().map { $0 + "/" }.joined(), Theme.Typography.editorTreeRow,
-              glyphs: .chrome(emoji: emoji)) : nil,
+              glyphs: .chrome(emoji: emoji), truncating: .start) : nil,
           name: TextLine(
-            names.last ?? "", Theme.Typography.editorTreeFolder, glyphs: .chrome(emoji: emoji)),
+            names.last ?? "", Theme.Typography.editorTreeFolder, glyphs: .chrome(emoji: emoji),
+            truncating: .start),
           viewed: L10n.format(.editorPrViewedCount, language, facts.viewed, files.count)))
     case .file(let path, let change, let depth):
       return .file(file(path, change: change, depth: depth, facts, emoji))
