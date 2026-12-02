@@ -57,17 +57,21 @@ final class BrowserFindControllerTests: OrbeTestCase {
       evalBool(
         runtime.webView, "typeof window[Symbol.for('orbe.browser.find')] === 'undefined'"),
       "検索状態は隔離ワールドに閉じ、ページ側 window を汚さない")
-    XCTAssertTrue(hasHighlights(in: runtime.webView))
+    assertBothHighlightsAndCurrentMatchRange(in: runtime.webView, expectedIndex: 0)
 
-    // 次へ / 前へ循環（1 -> 2 -> 3 -> 1 -> 3）。
+    // 次へ / 前へ循環（1 -> 2 -> 3 -> 1 -> 3）の毎回で all/current 双方と現在一致 Range 一致を検証する。
     stepAndWait(controller, forward: true)
     XCTAssertEqual(controller.displayCurrentNumber, 2)
+    assertBothHighlightsAndCurrentMatchRange(in: runtime.webView, expectedIndex: 1)
     stepAndWait(controller, forward: true)
     XCTAssertEqual(controller.displayCurrentNumber, 3)
+    assertBothHighlightsAndCurrentMatchRange(in: runtime.webView, expectedIndex: 2)
     stepAndWait(controller, forward: true)
     XCTAssertEqual(controller.displayCurrentNumber, 1, "末尾から先頭へ循環する")
+    assertBothHighlightsAndCurrentMatchRange(in: runtime.webView, expectedIndex: 0)
     stepAndWait(controller, forward: false)
     XCTAssertEqual(controller.displayCurrentNumber, 3, "先頭から末尾へ循環する")
+    assertBothHighlightsAndCurrentMatchRange(in: runtime.webView, expectedIndex: 2)
 
     // 閉鎖でハイライトを消去し件数を 0 リセットする（クエリ文字列自体は保持）。
     controller.close()
@@ -92,7 +96,6 @@ final class BrowserFindControllerTests: OrbeTestCase {
     let runtime = makeRuntime()
     defer { runtime.invalidate() }
     let controller = BrowserFindController()
-    runtime.onDidCommitDocument = { _ in controller.handleDidCommit(for: runtime.webView) }
 
     loadAndWait(runtime, url: server.url(for: "/many"))
     controller.open(for: runtime.webView, committedURL: runtime.committedURL)
@@ -101,8 +104,11 @@ final class BrowserFindControllerTests: OrbeTestCase {
     XCTAssertTrue(controller.isTruncated, "上限超過時は truncated になる")
     XCTAssertTrue(controller.hasSettledResult)
 
-    // 1. 連続クエリ競合: 0 件状態から旧検索を投げた直後に新検索を投げ、旧完了時点で上限結果が書かれないこと。
-    updateQueryAndWait(controller, "")
+    // 1. 空クエリ遷移: 件数・フラグリセット、ハイライト/adoptedStyleSheets 消去、進行中検索の世代破棄。
+    assertEmptyQueryResetsStateClearsHighlightsAndDiscardsInFlight(
+      controller: controller, runtime: runtime)
+
+    // 2. 連続クエリ競合: 0 件状態から旧検索を投げた直後に新検索を投げ、旧完了時点で上限結果が書かれないこと。
     var firstDone = false
     var secondDone = false
     var totalAtStaleCompletion: Int?
@@ -118,8 +124,9 @@ final class BrowserFindControllerTests: OrbeTestCase {
     XCTAssertEqual(controller.totalMatches, 1)
     XCTAssertTrue(controller.hasSettledResult)
 
-    // 2. close() 競合破棄: updateQuery / findNext 進行中に同期 close() しても遅延完了で再汚染されない。
+    // 3. close()・handleDidCommit・連続 findNext による findGeneration 競合破棄。
     assertCloseDiscardsInFlightFindResults(controller: controller, runtime: runtime)
+    assertDidCommitAndConsecutiveStepGenerationGuards(controller: controller, runtime: runtime)
 
     // 3. 同一タブ同オリジン別文書遷移: didCommit で未確定 0 リセットされ、didFinish で自動再検索される。
     controller.open(for: runtime.webView, committedURL: runtime.committedURL)
