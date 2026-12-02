@@ -225,6 +225,19 @@ holder instead, so that the attribution is not lost.
     https://github.com/tree-sitter-grammars/tree-sitter-yaml — License: licenses/tree-sitter-yaml-LICENSE.txt
 
 --------------------------------------------------------------------------------
+File icons (Contents/Resources/file-icons)
+--------------------------------------------------------------------------------
+
+* Catppuccin Icons for VS Code — MIT License
+  Its Mocha and Latte icons and its icon theme definition are bundled. The
+  icons are bundled in modified form: arc arguments in path data are separated
+  by spaces, and alpha masks are replaced by equivalent luminance masks, so
+  that the macOS SVG renderer draws them as designed. The procedure that
+  regenerates them is in scripts/gen-file-icons.py.
+  https://github.com/catppuccin/vscode-icons
+  License: licenses/catppuccin-vscode-icons-LICENSE.txt
+
+--------------------------------------------------------------------------------
 Fonts (Contents/Resources/*.ttf, and fonts embedded in Contents/MacOS/Orbe)
 --------------------------------------------------------------------------------
 

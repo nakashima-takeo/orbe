@@ -33,16 +33,6 @@ extension Theme.Color {
   static let editorBarInset = editorDynAB(light: (0x3a3151, 0.14), dark: (0x000000, 0.4))
   /// 面の中の確認の幕（見本の `.veil`）。
   static let editorConfirmVeil = editorDynAB(light: (0x3a3151, 0.2), dark: (0x000000, 0.42))
-  /// 種別チップの色相。チップの文字色と、その α .16 の地に使う。
-  static let editorHueOrange = editorDyn(light: 0xbf5f2a, dark: 0xd98a5f)
-  static let editorHueBlue = editorDyn(light: 0x3f6fd6, dark: 0x85adff)
-  static let editorHueYellow = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
-  static let editorHueSky = editorDyn(light: 0x2a7bbd, dark: 0x9cdcfe)
-  static let editorHueViolet = editorDyn(light: 0x645b9c, dark: 0x8a82b8)
-  static let editorHueCyan = editorDyn(light: 0x178c94, dark: 0x4bbfc7)
-  static let editorHueRed = editorDyn(light: 0xd13d3d, dark: 0xd16969)
-  static let editorHueGreen = editorDyn(light: 0x2f9a52, dark: 0x82d894)
-  static let editorHueTeal = editorDyn(light: 0x1a8a76, dark: 0x7fd0c3)
   /// 行番号。textMuted の α .55。
   static let editorLineNumber = editorDynA(light: 0x8d85a3, dark: 0x8b8397, alpha: 0.55)
   /// 見せる空白の丸点。textMuted の α .55（editorLineNumber と値だけ同じ独立トークン）。
@@ -167,10 +157,6 @@ extension Theme.Typography {
   static let editorTreeFilter = NSFont.systemFont(ofSize: 12, weight: .regular)
   /// ソース管理・PR のパネルの行の git の字（mono 11）。
   static let editorBadge = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-  /// 種別チップのグリフ（mono bold。サイズはチップが決める）。
-  static func editorChip(size: CGFloat) -> NSFont {
-    NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
-  }
   /// 検索パネルの見出しの題（sans 12.5 semibold）。
   static let editorSearchTitle = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
   /// 検索パネルの入力欄（mono 12）。
@@ -262,7 +248,7 @@ extension Theme.Layout {
   static let editorItemListBottom: CGFloat = 12
   static let editorPanelHeader: CGFloat = 28
   /// エクスプローラー——ツリーの行の高さ・上の行の余白と欄の高さ・一覧の左右の内側・行の角丸と左右の余白・選択と開いている行の地
-  /// の上下の空き・字下げ 1 段の幅・シェブロン・フォルダの名前の左の空き・種別チップの右の空き・git の状態の字の列の幅。
+  /// の上下の空き・字下げ 1 段の幅・シェブロン・フォルダの名前の左の空き・ファイルのアイコンの右の空き・git の状態の字の列の幅。
   static let editorRow: CGFloat = 24
   static let editorTreeTopPad: CGFloat = 8
   static let editorTreeField: CGFloat = 26
@@ -275,10 +261,10 @@ extension Theme.Layout {
   static let editorTreeGuide: CGFloat = 14
   static let editorTreeChevron: CGFloat = 14
   static let editorTreeNameGap: CGFloat = 4
-  static let editorTreeChipGap: CGFloat = 6
+  static let editorTreeIconGap: CGFloat = 6
   static let editorTreeBadge: CGFloat = 12
-  /// ツリー行の種別チップ。
-  static let editorChip: CGFloat = 14
+  /// ファイルのアイコン（ツリー・上のバー・一覧の器・ソース管理・検索結果の行）。
+  static let editorFileIcon: CGFloat = 13
   /// 行番号ガター（右寄せの数字が収まる幅）と、その右の git の印の列。本文は 2 つの右端から始まる。
   static let editorLineNumberGutter: CGFloat = 50
   static let editorMarkGutter: CGFloat = 19
@@ -325,10 +311,9 @@ extension Theme.Layout {
   static let editorSearchChevron: CGFloat = 10
   /// 進みの細い線（検索中・ソース管理の実行中）。
   static let editorProgressLine: CGFloat = 2
-  /// ソース管理。行（見出し・ファイル・コミット・さらに表示）の高さ・種別チップ・行の中のボタンとその印・見出しの
+  /// ソース管理。行（見出し・ファイル・コミット・さらに表示）の高さ・行の中のボタンとその印・見出しの
   /// ツールの角とその間（親の見出しのツールも子の見出しの一括操作も）・ref の札の高さ・コミットの点・点の列の幅。
   static let editorScmRow: CGFloat = 22
-  static let editorScmChip: CGFloat = 16
   static let editorScmRowButton: CGFloat = 18
   static let editorScmGlyph: CGFloat = 13
   static let editorScmTool: CGFloat = 20
