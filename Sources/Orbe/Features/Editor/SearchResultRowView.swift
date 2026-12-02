@@ -18,8 +18,7 @@ final class SearchResultRowView: ListRowView {
 
   private struct FileContent {
     let isCollapsed: Bool
-    let chip: FileChip
-    let chipText: TextLine
+    let icon: NSImage?
     let name: TextLine
     let directory: TextLine
     let count: TextLine
@@ -42,20 +41,17 @@ final class SearchResultRowView: ListRowView {
   private static let matchEllipsisWidth = TextLine.ellipsisWidth(
     Theme.Typography.editorSearchMatch)
 
-  /// 最初の行を描く前に 1 度だけ要る準備——字体の読み込みと初回の字組み（種別チップの太字の等幅は 1 つで 1ms を超える）・
-  /// 色の解決・線の形。空の列へ最初の結果が入る更新にこれらの初回の費用が重ならないよう、結果の列が出たときに済ませる。
+  /// 最初の行を描く前に 1 度だけ要る準備——字体の読み込みと初回の字組み・アイコンの初回の読み込みと描画・色の解決・
+  /// 線の形。空の列へ最初の結果が入る更新にこれらの初回の費用が重ならないよう、結果の列が出たときに済ませる。
   static func prepare(for appearance: NSAppearance) {
+    FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
     _ = SearchRowColors.of(appearance)
     _ = chevron(size: Theme.Layout.editorSearchChevron)
-    let chipFonts = Set(
-      ["S", "{}", "TS"].map { FileChip(glyph: $0, hue: nil).fontSize(for: Theme.Layout.editorChip) }
-    ).map { Theme.Typography.editorChip(size: $0) }
-    TextLine.prepare(
-      [
-        Theme.Typography.editorSearchFile, Theme.Typography.editorSearchDirectory,
-        Theme.Typography.editorSearchMatch, Theme.Typography.editorSearchCount,
-      ] + chipFonts)
+    TextLine.prepare([
+      Theme.Typography.editorSearchFile, Theme.Typography.editorSearchDirectory,
+      Theme.Typography.editorSearchMatch, Theme.Typography.editorSearchCount,
+    ])
   }
 
   func show(_ row: ProjectSearch.Row, emoji: NSFont?) {
@@ -73,13 +69,9 @@ final class SearchResultRowView: ListRowView {
     case .file(let file, let isCollapsed):
       let name = (file.path as NSString).lastPathComponent
       let directory = (file.path as NSString).deletingLastPathComponent
-      let chip = Self.chip(named: name)
       content = .file(
         FileContent(
-          isCollapsed: isCollapsed, chip: chip,
-          chipText: TextLine(
-            chip.glyph,
-            Theme.Typography.editorChip(size: chip.fontSize(for: Theme.Layout.editorChip))),
+          isCollapsed: isCollapsed, icon: FileIcons.adaptiveImage(forFile: name),
           name: TextLine(name, Theme.Typography.editorSearchFile, glyphs: .chrome(emoji: emoji)),
           directory: TextLine(
             directory, Theme.Typography.editorSearchDirectory, glyphs: .chrome(emoji: emoji),
@@ -106,16 +98,6 @@ final class SearchResultRowView: ListRowView {
     needsDisplay = true
   }
 
-  /// 種別チップ（名前ごとに 1 度だけ決める——結果の見出しは同じ種別の名前が並び、行を入れ替えるたびに決め直さない）。
-  private static var chips: [String: FileChip] = [:]
-
-  private static func chip(named name: String) -> FileChip {
-    if let chip = chips[name] { return chip }
-    let chip = FileChip.resolve(URL(fileURLWithPath: name))
-    chips[name] = chip
-    return chip
-  }
-
   override func drawContent(_ colors: RowColors, in context: CGContext) {
     let search = SearchRowColors.of(effectiveAppearance)
     switch content {
@@ -125,7 +107,7 @@ final class SearchResultRowView: ListRowView {
     }
   }
 
-  /// 見出し: シェブロン（畳むと右向き）・種別チップ 14・ファイル名 12・ディレクトリ 10.5 tertiary・右端の件数。間は 6。
+  /// 見出し: シェブロン（畳むと右向き）・アイコン 13・ファイル名 12・ディレクトリ 10.5 tertiary・右端の件数。間は 6。
   /// 列が狭いときはファイル名を先に取り、ディレクトリは頭を省略して残りに詰める。
   private func draw(
     _ file: FileContent, _ colors: RowColors, _ search: SearchRowColors, in context: CGContext
@@ -136,8 +118,8 @@ final class SearchResultRowView: ListRowView {
       at: x, size: Theme.Layout.editorSearchChevron, open: !file.isCollapsed, colors.muted,
       in: context)
     x += Theme.Layout.editorSearchChevron + gap
-    drawChip(file.chipText, file.chip.tint, at: x, colors, in: context)
-    x += Theme.Layout.editorChip + gap
+    drawIcon(file.icon, at: x)
+    x += Theme.Layout.editorFileIcon + gap
 
     let badgeWidth = max(
       Theme.Layout.editorSearchCountWidth, snap(file.count.width, .up) + Self.countPadding * 2)

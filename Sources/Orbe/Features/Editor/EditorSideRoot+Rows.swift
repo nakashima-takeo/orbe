@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// ツリー行 24: 深さぶんの字下げの線、ディレクトリはシェブロンと名前（mono。連なりは前の段を弱い色、最後の段をそれより
-/// 強い色で出し、幅が足りなければ頭から省く）／ファイルは種別チップと名前、右端に git の状態の字。選択の行は選択の地、
+/// 強い色で出し、幅が足りなければ頭から省く）／ファイルはアイコンと名前、右端に git の状態の字。選択の行は選択の地、
 /// 開いている行は淡い地と枠、ほかはホバーで淡い地（どれも上下 1 を空けた角丸 6）。選択の行と祖先の行は字下げの線が
 /// accent。ファイル行は押すと仮の文書として開き、2 回目の押下（ダブルクリック）で普通の文書として開く——1 回目をダブル
 /// クリックの判定で待たせない。開いている行の印の枠は、行の押下の外に重ねる——× の押下を、行のダブルクリックの 1 回目に
@@ -29,9 +29,9 @@ struct TreeRowView: View {
           .lineLimit(1)
           .truncationMode(.head)
           .padding(.leading, Theme.Layout.editorTreeNameGap)
-      case .file(let url, _, _):
-        FileChipView(chip: FileChip.resolve(url))
-          .padding(.trailing, Theme.Layout.editorTreeChipGap)
+      case .file:
+        FileIconView(name: row.name)
+          .padding(.trailing, Theme.Layout.editorTreeIconGap)
         fontResolver.text(row.name, base: Theme.Typography.editorTreeRow)
           .font(Font.theme.editorTreeRow)
           .foregroundStyle(
@@ -46,7 +46,7 @@ struct TreeRowView: View {
         // 印の枠の場所（枠は行の押下の外に重ねる → 下の overlay）。
         Color.clear
           .frame(width: Theme.Layout.editorItemListMark)
-          .padding(.trailing, Theme.Layout.editorTreeChipGap)
+          .padding(.trailing, Theme.Layout.editorTreeIconGap)
       }
       if let badge = row.badge {
         Text(badge.label)
@@ -82,7 +82,7 @@ struct TreeRowView: View {
 
   /// 印の枠の右の空き（行の右の余白・枠の右の空き・git の字の列）。
   private var markTrailing: CGFloat {
-    Theme.Layout.editorTreeRowPadX + Theme.Layout.editorTreeChipGap
+    Theme.Layout.editorTreeRowPadX + Theme.Layout.editorTreeIconGap
       + (row.badge == nil ? 0 : Theme.Layout.editorTreeBadge)
   }
 
@@ -167,8 +167,8 @@ struct InlineInputRow: View {
         TreeChevron(open: false, size: Theme.Layout.editorTreeChevron)
           .padding(.trailing, Theme.Layout.editorTreeNameGap)
       } else {
-        Color.clear.frame(width: Theme.Layout.editorChip, height: Theme.Layout.editorChip)
-          .padding(.trailing, Theme.Layout.editorTreeChipGap)
+        Color.clear.frame(width: Theme.Layout.editorFileIcon, height: Theme.Layout.editorFileIcon)
+          .padding(.trailing, Theme.Layout.editorTreeIconGap)
       }
       TextField("", text: Binding(get: { tree.newEntry?.name ?? "" }, set: tree.setNewName))
         .textFieldStyle(.plain)

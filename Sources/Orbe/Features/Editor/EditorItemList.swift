@@ -10,7 +10,6 @@ enum EditorItemListRow: Equatable {
   case action(String, key: String? = nil)
 
   struct File: Equatable {
-    let chip: FileChip
     let name: String
     /// 名前を斜体にする（仮の文書）。
     var isItalic = false
