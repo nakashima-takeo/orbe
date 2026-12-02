@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// `SurfaceView+Mouse` の境界契約——`resolvedMouseMods` / `resolvedLeftMouseRelease` の
-/// 3pt 距離判定と生修飾維持 3 経路、実 `SurfaceView` リンクに対する強制外部クリック実配線、
+/// 3pt 距離判定と生修飾維持 3 経路、
 /// 非 `linkAware` 経路の `lastSentMouseMods` 非汚染、`setSurfaceFocus` 差分ゲート（裏タブ非干渉）、
 /// 異常離脱後の左押下先行解放、`flagsChanged` のフォーカス遮断、前面ビュー遮蔽時の保護と初回解除、
 /// および `mouseExited` の viewport リセットと左押下中保護を守る。
@@ -254,22 +254,17 @@ extension SurfaceMouseHandoffTests {
       XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress)
     }
 
-    // 1. viewDidHide 単独で libghostty 左押下まで解放され、再表示後の別セル移動で誤選択しない。
-    window.isKey = false
-    surface.mouseDown(
-      with: try makeMouseEvent(.leftMouseDown, at: point, flags: [.command, .option], in: window))
-    surface.isHidden = true
-    XCTAssertFalse(surface.isLeftMouseDown)
-    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "viewDidHide で libghostty 左押下を解放する")
-    XCTAssertNil(surface.leftMouseDownPoint)
-    XCTAssertFalse(surface.leftMouseDownForceExternal)
-    XCTAssertNil(surface.lastSentMouseMods)
-    XCTAssertFalse(surface.hasPointerInViewport)
-    surface.isHidden = false
-    window.isKey = true
-    surface.mouseMoved(
-      with: try makeMouseEvent(.mouseMoved, at: otherCell, flags: [.command], in: window))
-    XCTAssertFalse(ghostty_surface_has_selection(ptr), "viewDidHide 異常離脱後の移動で選択が発生しない")
+    // 1. viewDidHide 単独で非押下・物理左押下中の双方で libghostty 左押下とホバーを強制解放する。
+    defer { surface.pressedMouseButtons = { 0 } }
+    let target = ForcedExitTarget(
+      surface: surface, ptr: ptr, point: point, otherCell: otherCell, window: window)
+    for buttons: Int in [0, 1] {
+      try assertForcedExitRelease(target, buttons: buttons, label: "viewDidHide") {
+        surface.isHidden = true
+      } restore: {
+        surface.isHidden = false
+      }
+    }
 
     // 2. フォーカス喪失（非キー窓化）での解放。
     try press()
@@ -293,22 +288,17 @@ extension SurfaceMouseHandoffTests {
     try assertFrontViewMoveReleasesStaleLeftPress(
       surface: surface, press: press, in: window, wc: wc)
 
-    // 4. ウィンドウデタッチ（WS 切替）での解放（非キー押下でも単独で解放される）。
-    window.isKey = false
-    surface.mouseDown(
-      with: try makeMouseEvent(.leftMouseDown, at: point, flags: [.command, .option], in: window))
-    wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
-    XCTAssertNil(surface.window, "前提: WS 切替でデタッチされている")
-    XCTAssertFalse(surface.isLeftMouseDown)
-    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress)
-    XCTAssertNil(surface.lastSentMouseMods)
-    XCTAssertFalse(surface.hasPointerInViewport)
-    wc.switchWorkspace(to: 0)
-    window.isKey = true
-    window.contentView?.layoutSubtreeIfNeeded()
-    surface.mouseMoved(
-      with: try makeMouseEvent(.mouseMoved, at: otherCell, flags: [.command], in: window))
-    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+    // 4. ウィンドウデタッチ（WS 切替）での強制解放（非押下・物理左押下中の双方で単独解放される）。
+    let homeIndex = try XCTUnwrap(wc.store.homeIndex)
+    for buttons: Int in [0, 1] {
+      try assertForcedExitRelease(target, buttons: buttons, label: "WS デタッチ") {
+        wc.switchWorkspace(to: homeIndex)
+        XCTAssertNil(surface.window, "前提: WS 切替でデタッチされている")
+      } restore: {
+        wc.switchWorkspace(to: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+      }
+    }
   }
 
   @MainActor
@@ -373,16 +363,19 @@ extension SurfaceMouseHandoffTests {
     surface.mouseMoved(
       with: try makeMouseEvent(.mouseMoved, at: point, flags: [.command], in: window))
     XCTAssertTrue(surface.hasPointerInViewport)
+    surface.pressedMouseButtons = { 1 }
     surface.isHidden = true
-    XCTAssertFalse(surface.hasPointerInViewport, "非フォーカス露出端末も viewDidHide でホバー解除する")
+    XCTAssertFalse(surface.hasPointerInViewport, "非フォーカス露出端末も物理左押下中 viewDidHide でホバー解除する")
     XCTAssertNil(surface.lastSentMouseMods)
     surface.isHidden = false
+    surface.pressedMouseButtons = { 0 }
 
     surface.mouseMoved(
       with: try makeMouseEvent(.mouseMoved, at: point, flags: [.command], in: window))
     XCTAssertTrue(surface.hasPointerInViewport)
+    surface.pressedMouseButtons = { 1 }
     wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
-    XCTAssertFalse(surface.hasPointerInViewport, "非フォーカス露出端末もデタッチでホバー解除する")
+    XCTAssertFalse(surface.hasPointerInViewport, "非フォーカス露出端末も物理左押下中デタッチでホバー解除する")
     XCTAssertNil(surface.lastSentMouseMods)
   }
 }

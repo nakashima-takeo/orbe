@@ -223,4 +223,40 @@ extension SurfaceMouseHandoffTests {
     return String(
       bytes: UnsafeRawBufferPointer(start: p, count: Int(out.text_len)), encoding: .utf8) ?? ""
   }
+
+  struct ForcedExitTarget {
+    let surface: SurfaceView
+    let ptr: ghostty_surface_t
+    let point: NSPoint
+    let otherCell: NSPoint
+    let window: OrbeWindowFake
+  }
+
+  @MainActor
+  func assertForcedExitRelease(
+    _ target: ForcedExitTarget, buttons: Int, label: String,
+    trigger: () -> Void, restore: () -> Void
+  ) throws {
+    let surface = target.surface
+    surface.pressedMouseButtons = { buttons }
+    target.window.isKey = false
+    surface.mouseDown(
+      with: try makeMouseEvent(
+        .leftMouseDown, at: target.point, flags: [.command, .option], in: target.window))
+    trigger()
+    XCTAssertFalse(surface.isLeftMouseDown)
+    XCTAssertFalse(
+      surface.hasUnreleasedGhosttyLeftPress, "\(label) で物理押下状態(\(buttons))によらず左押下を解放")
+    XCTAssertNil(surface.leftMouseDownPoint)
+    XCTAssertFalse(surface.leftMouseDownForceExternal)
+    XCTAssertNil(surface.lastSentMouseMods)
+    XCTAssertFalse(surface.hasPointerInViewport)
+    restore()
+    surface.pressedMouseButtons = { 0 }
+    target.window.isKey = true
+    surface.mouseMoved(
+      with: try makeMouseEvent(
+        .mouseMoved, at: target.otherCell, flags: [.command], in: target.window))
+    XCTAssertFalse(ghostty_surface_has_selection(target.ptr), "\(label) 離脱後の移動で選択が発生しない")
+  }
 }

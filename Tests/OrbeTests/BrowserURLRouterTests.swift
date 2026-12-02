@@ -149,4 +149,52 @@ final class BrowserURLRouterTests: OrbeTestCase {
       BrowserURLRouter.route(url: subdomain, source: .browser, externalHosts: registered),
       .inApp(subdomain))
   }
+
+  /// パーセントエンコード済み UTF-8 の UTS #46 ドット・IDN・キリル文字ホモグラフ・偽スラッシュおよび
+  /// ローカルホスト判定が単一の IDNA 正規化を通って一致・無害化されることを守る。
+  func testPercentEncodedIDNAUTS46DotsHomographAndLocalOnlyHostGuards() throws {
+    // 1. UTS #46 全角句点（%E3%80%82）を含む URL が www.netflix.com へ正規化され自動転送ルールに一致する。
+    let uts46URL = try XCTUnwrap(URL(string: "https://www%E3%80%82netflix%E3%80%82com/watch"))
+    XCTAssertEqual(BrowserURLInput.normalizedHost(for: uts46URL), "www.netflix.com")
+    XCTAssertEqual(
+      BrowserURLRouter.route(
+        url: uts46URL, source: .terminal(forceExternal: false), externalHosts: ["www.netflix.com"]),
+      .externalDirect(uts46URL, host: "www.netflix.com"))
+    XCTAssertEqual(
+      BrowserURLRouter.route(
+        url: uts46URL, source: .browser, externalHosts: ["www.netflix.com"]),
+      .externalWithCard(uts46URL, host: "www.netflix.com"))
+
+    // 2. パーセントエンコード IDN と Unicode 直接入力が同一 Punycode A-label へ揃い自動転送一致する。
+    let encodedIDN = try XCTUnwrap(URL(string: "https://%E6%97%A5%E6%9C%AC%E8%AA%9E.jp/a"))
+    let expectedIDN = "xn--wgv71a119e.jp"
+    XCTAssertEqual(BrowserURLInput.normalizeDomain("日本語.jp"), expectedIDN)
+    XCTAssertEqual(BrowserURLInput.normalizedHost(for: encodedIDN), expectedIDN)
+    XCTAssertEqual(
+      BrowserURLRouter.route(
+        url: encodedIDN, source: .terminal(forceExternal: false), externalHosts: [expectedIDN]),
+      .externalDirect(encodedIDN, host: expectedIDN))
+
+    // 3. キリル文字ホモグラフ（pаypal.com）は normalizedHost / display 双方で Punycode A-label へ揃う。
+    let homographURL = try XCTUnwrap(URL(string: "https://p%D0%B0ypal.com/login"))
+    XCTAssertEqual(BrowserURLInput.normalizedHost(for: homographURL), "xn--pypal-4ve.com")
+    XCTAssertEqual(BrowserURLInput.display(homographURL)?.host, "xn--pypal-4ve.com")
+
+    // 4. 偽スラッシュ（U+2215 %E2%88%95）入りホストは Punycode 化されて生 Unicode 偽装表示を許さず、example.com にも誤一致しない。
+    let fakeSlashURL = try XCTUnwrap(URL(string: "https://example.com%E2%88%95evil.com/"))
+    XCTAssertEqual(
+      BrowserURLInput.normalizedHost(for: fakeSlashURL), "example.xn--comevil-ef0d.com")
+    XCTAssertEqual(BrowserURLInput.display(fakeSlashURL)?.host, "example.xn--comevil-ef0d.com")
+    XCTAssertEqual(
+      BrowserURLRouter.route(
+        url: fakeSlashURL, source: .terminal(forceExternal: false), externalHosts: ["example.com"]),
+      .inApp(fakeSlashURL))
+
+    // 5. UTS #46 ドットを含むローカル専用ホストも正規化後に local-only として除外される。
+    let encodedLocal = try XCTUnwrap(URL(string: "http://foo%E3%80%82localhost/x"))
+    let normalizedLocal = try XCTUnwrap(BrowserURLInput.normalizedHost(for: encodedLocal))
+    XCTAssertEqual(normalizedLocal, "foo.localhost")
+    XCTAssertTrue(BrowserAppleHandoffActivityPolicy.isLocalOnlyHost(normalizedLocal))
+    XCTAssertTrue(BrowserAppleHandoffActivityPolicy.isLocalOnlyHost("foo\u{3002}localhost"))
+  }
 }

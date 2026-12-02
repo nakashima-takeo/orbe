@@ -156,6 +156,17 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     pumpMain(until: { finishes >= 2 }, timeout: 5, "OSC 8 信頼 URL で内蔵ブラウザ読込完了")
     XCTAssertEqual(wc.browserSession.store.activeTab?.url, osc8URL)
     XCTAssertEqual(fake.openedExternalURLs, [forcedURL], "通常・OSC 8 信頼 URL は外部へ漏らさない")
+
+    // 4. 不可視文字（Bidi 制御文字）入り OSC 8 HTTP URL は UntrustedLink 判定で警告シートを出し遷移・外部起動しない。
+    let spoofedOSC8 = "http://127.0.0.1:\(server.port)/\u{202E}evil"
+    XCTAssertTrue(
+      dispatchOpenURL(spoofedOSC8, kind: GHOSTTY_ACTION_OPEN_URL_KIND_OSC8, surface: surfacePtr))
+    pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "不可視文字入り OSC 8 URL で警告シートを提示する")
+    let sheet = try XCTUnwrap(window.attachedSheet)
+    XCTAssertEqual(wc.browserSession.store.activeTab?.url, osc8URL, "警告対象 OSC 8 で内蔵ブラウザ遷移しない")
+    XCTAssertEqual(fake.openedExternalURLs, [forcedURL], "警告対象 OSC 8 で外部ブラウザを起動しない")
+    window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    XCTAssertNil(window.attachedSheet)
   }
 
   private func dispatchOpenURL(

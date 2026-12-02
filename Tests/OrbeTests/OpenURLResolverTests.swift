@@ -133,6 +133,7 @@ final class OpenURLResolverTests: OrbeTestCase {
     window.layoutIfNeeded()
 
     let surface = dump.tab.surface
+    surface.pressedMouseButtons = { 0 }
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(ghostty_surface_mouse_captured(ptr), "前提: 端末アプリがマウスをキャプチャ中")
 
@@ -149,11 +150,14 @@ final class OpenURLResolverTests: OrbeTestCase {
         timestamp: 0, windowNumber: window.windowNumber, context: nil,
         characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58))
     surface.flagsChanged(with: flagsEvent)
+    XCTAssertEqual(
+      surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "キャプチャ中の静止 flagsChanged はキャッシュを書き換えない")
     PhysicalKey.a.type(into: surface)
     XCTAssertEqual(
       dump.next(), TtyDumpTab.hex("a"), "マウスキャプチャ中の flagsChanged はマウスレポートを送らない")
 
     // 2. mouseMoved に ⌘⌥ を渡すと .option（SGR Meta ビット = 8）が削られず届き、lastSentMouseMods が nil になる。
+    surface.lastSentMouseMods = GHOSTTY_MODS_SUPER
     let moveEvent = try XCTUnwrap(
       NSEvent.mouseEvent(
         with: .mouseMoved, location: winCenter, modifierFlags: [.command, .option],
