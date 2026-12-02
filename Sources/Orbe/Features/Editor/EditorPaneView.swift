@@ -119,12 +119,14 @@ final class EditorPaneView: NSView {
   /// 上のバーの右端の主な操作のボタンの枠（ボタンの印ごと。バーの座標＝面の座標。今あるボタンの分だけ）。ポップアップの外の
   /// 押下の判定の入力。
   var actionButtonFrames: [UUID: CGRect] = [:]
-  /// イベントの監視（窓に付いている間だけ）。拾うのは F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、結果の列・
-  /// 一覧の器の外の押下。
+  /// イベントの監視（窓に付いている間だけ）。拾うのは循環のキー・F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、
+  /// 結果の列・一覧の器の外の押下。
   var eventMonitor: Any?
   /// 焦点を移したキー（esc で面の器を閉じた・キー c で欄を開いた）を押し続けている間の、そのキーの字
   /// （→ `keyRepeatIsSwallowed`）。
   var swallowedRepeat: String?
+  /// 循環の途中——監視が直前に見たキーが、画面を切り替えた循環のキーだった（→ `handleCycleKey`）。
+  var isCyclingScreens = false
   /// 左の列の幅と開閉（アプリ全体で 1 つ。`configure` が本物を配る）。変化を観測して置き直す。
   private(set) var sidebar = EditorSidebarState() {
     didSet { observeSidebar() }

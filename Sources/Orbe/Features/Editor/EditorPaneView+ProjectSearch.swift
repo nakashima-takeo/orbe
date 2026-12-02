@@ -95,13 +95,15 @@ extension EditorPaneView {
     pushFindGround()
   }
 
-  /// アプリがイベントを配る手前で見る口（窓に付いている間だけ）。F4 / ⇧F4 と PR の画面のキー v・c を拾う——修飾の無いキーは
-  /// key equivalent として pane に届かずテキスト面の keyDown へ直行するので（テキスト面の契約は変えない）。結果の列の外を押したら、
+  /// アプリがイベントを配る前に見るイベントモニター（窓に付いている間だけ）。循環のキー、F4 / ⇧F4、PR の画面のキー v・c を
+  /// 拾う——修飾の無いキーは key equivalent として pane に届かずテキスト面の keyDown へ直行するので（テキスト面の契約は
+  /// 変えない）。結果の列の外を押したら、
   /// 待っている ↑↓ の開きを捨てる——人の注意が結果から移ったので、後から前の選択が開いて押したものを入れ替えない（焦点が
   /// 列に残る押下——上のバーのボタンなど——も含む）。一覧の器が開いていて、器と今の項目のボタンの外を押したら、器を閉じて
   /// フォーカスを本体へ戻してから、押下をそのまま通す（押した先は今までどおり働く）。ポップアップも同じで、置き場に並んでいる
   /// 物と右端の主な操作のボタンの外を押したら閉じて、開く前の場所へフォーカスを戻す。⌥ で透かしている間の押下では閉じない
   /// （透かしている間のクリックはエディターに届かない）。面の中の確認が出ている間は、キーを拾わない（確認の host へ届ける）。
+  /// 循環のキーとして扱わなかったキーと、マウスのすべての押下は、循環の途中を解除する。
   func updateEventMonitor() {
     if window == nil {
       eventMonitor.map(NSEvent.removeMonitor)
@@ -112,10 +114,13 @@ extension EditorPaneView {
       ) { [weak self] event in
         guard let self, event.window === window else { return event }
         if event.type != .keyDown {
+          isCyclingScreens = false
           pressWillArrive(event)
           return event
         }
         if keyRepeatIsSwallowed(event) { return nil }
+        if !confirm.isShown, handleCycleKey(event) { return nil }
+        isCyclingScreens = false
         guard !confirm.isShown else { return event }
         return handleStepKey(event) || handleViewedKey(event) || handleCommentKey(event)
           ? nil : event
