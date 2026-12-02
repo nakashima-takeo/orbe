@@ -1,0 +1,79 @@
+import Foundation
+
+/// Branches の一覧。本体は並びの外の別格で、残りの worktree とブランチは段の順に並ぶ。
+struct WorktreeBranchList: Equatable {
+  /// 本体（`GitWorktree.isMain`）。列挙に本体が無ければ nil。
+  var main: WorktreeBranchMain?
+  /// タブの占有なしの worktree → 未 checkout のブランチ → タブの占有ありの worktree の順。
+  var items: [WorktreeBranchItem] = []
+}
+
+/// 一覧の本体。
+struct WorktreeBranchMain: Equatable {
+  let path: String
+  /// checkout しているブランチ。detached なら nil。
+  let branch: String?
+  /// 作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の件数。取得の着地前・確かめられなかったときは nil。
+  let status: GitWorktreeStatusCounts?
+  /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
+  let sync: WorktreePaletteBranchSync?
+  let pullRequest: WorktreeBranchPRSummary?
+  /// ここに割り当たったタブ（タブの順）。
+  let tabs: [WorktreeTabSnapshot]
+  /// タブの状態を 1 つに集約した種別。
+  let agentStateKind: AgentStateIcon.Kind?
+  /// アクティブなタブが居る。
+  let isCurrent: Bool
+}
+
+/// 一覧の 1 項目（本体以外の worktree、または未 checkout のブランチ）。
+struct WorktreeBranchItem: Equatable {
+  /// 段。タブの割り当ては、掃除の画面（clean）が「使用中」を決めるのと同じ規則（`WorktreeTabAssignment`）。
+  enum Tier: Equatable {
+    /// タブが 1 枚も割り当たらない worktree。
+    case unoccupied
+    /// どの worktree でも checkout されていないブランチ（ローカルの後にリモート）。
+    case notCheckedOut
+    /// タブが 1 枚以上割り当たる worktree（復元待ちのタブだけでもここ。掃除の画面の「使用中」と一致する）。
+    case occupied
+  }
+
+  let tier: Tier
+  /// ブランチ名（リモートは `origin/x`）。detached の worktree はディレクトリ名。
+  let name: String
+  /// worktree のパス。未 checkout のブランチは nil。
+  let path: String?
+  /// 相対日時（ローカルブランチの列挙の値。リモートは `author · 相対日時`）。detached の worktree は nil。
+  let relativeDate: String?
+  /// 作業ツリーの汚れの件数。worktree でない・取得の着地前・確かめられなかったときは nil。
+  let status: GitWorktreeStatusCounts?
+  /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
+  let sync: WorktreePaletteBranchSync?
+  let pullRequest: WorktreeBranchPRSummary?
+  /// ここに割り当たったタブ（タブの順）。
+  let tabs: [WorktreeTabSnapshot]
+  /// タブの状態を 1 つに集約した種別。
+  let agentStateKind: AgentStateIcon.Kind?
+  /// アクティブなタブが居る。
+  let isCurrent: Bool
+  /// ↵ で開く行き先。
+  let destination: WorktreePaletteDestination
+}
+
+/// PR の要約を引くキー（種別つきのブランチ名）。
+enum WorktreeBranchKey: Hashable {
+  /// ローカルブランチ名（`feat/x`）。
+  case local(String)
+  /// リモートブランチ名（`origin/feat/x`）。
+  case remote(String)
+}
+
+/// ブランチに結び付いた PR の要約。どの PR をどのブランチに結び付けるかは呼び出し側が決める。
+struct WorktreeBranchPRSummary: Equatable {
+  enum State: Equatable {
+    case open, merged, closed
+  }
+
+  let number: Int
+  let state: State
+}

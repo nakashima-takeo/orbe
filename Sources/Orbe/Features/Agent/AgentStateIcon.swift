@@ -19,6 +19,14 @@ enum AgentStateIcon {
     return kinds[state]
   }
 
+  /// タブグリフに出す状態種別。`AgentRollup.priorityOrder`（waiting / working / done）のときだけ種別を返し、
+  /// idle・nil は無し——`kind(state: "idle")` は `.idle` を返すので、この絞り込みを外すと done のフォーカス消費で
+  /// idle グリフが残る。
+  static func tabKind(state: String?) -> Kind? {
+    guard let state, AgentRollup.priorityOrder.contains(state) else { return nil }
+    return kind(state: state)
+  }
+
   /// 状態ごとに差し替え可能な curated SF Symbols（設定パレットのアイコン候補の SSOT）。
   /// 各候補は状態の意味に合うモノクロ symbol（tint は状態色）。実在は `AgentIconTests` が担保する。
   static let curatedSymbols: [Kind: [String]] = [
