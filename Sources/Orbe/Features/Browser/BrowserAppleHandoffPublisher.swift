@@ -37,36 +37,42 @@ enum BrowserAppleHandoffActivityPolicy {
       title: sanitizedTitle.isEmpty ? nil : sanitizedTitle)
   }
 
-  /// 他デバイスから到達不能なローカル専用ホスト（`localhost`・`*.localhost`・`local`・`*.local`・loopback・unspecified）を判定する。
+  /// 他デバイスから到達不能なローカル専用ホスト（`localhost`・`*.localhost`・`local`・`*.local`・loopback・
+  /// `0.0.0.0/8`・リンクローカル・ゾーン識別子付き IPv6）を判定する。
   static func isLocalOnlyHost(_ rawHost: String) -> Bool {
     let normalized = BrowserURLInput.normalizeDomain(rawHost)
     guard !normalized.isEmpty else { return true }
-    let host = normalized.split(separator: "%", maxSplits: 1).first.map(String.init) ?? normalized
-    if host == "localhost" || host.hasSuffix(".localhost")
-      || host == "local" || host.hasSuffix(".local")
+    if normalized.contains("%") {
+      return true
+    }
+    if normalized == "localhost" || normalized.hasSuffix(".localhost")
+      || normalized == "local" || normalized.hasSuffix(".local")
     {
       return true
     }
     var ipv4 = in_addr()
-    if host.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 {
+    if normalized.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 {
       let addr = UInt32(bigEndian: ipv4.s_addr)
-      return addr == 0 || (addr & 0xFF00_0000) == 0x7F00_0000
+      return (addr & 0xFF00_0000) == 0x0000_0000
+        || (addr & 0xFF00_0000) == 0x7F00_0000
+        || (addr & 0xFFFF_0000) == 0xA9FE_0000
     }
     var ipv6 = in6_addr()
-    if host.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 {
+    if normalized.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 {
       let bytes = withUnsafeBytes(of: &ipv6) { Array($0) }
       let isUnspecified = bytes.allSatisfy { $0 == 0 }
       let isLoopback = bytes[0..<15].allSatisfy { $0 == 0 } && bytes[15] == 1
-      if isUnspecified || isLoopback {
+      let isLinkLocal = bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80
+      if isUnspecified || isLoopback || isLinkLocal {
         return true
       }
       let isIPv4Mapped =
         bytes[0..<10].allSatisfy { $0 == 0 } && bytes[10] == 0xFF && bytes[11] == 0xFF
       if isIPv4Mapped {
+        let isMappedThisNet = bytes[12] == 0
         let isMappedLoopback = bytes[12] == 127
-        let isMappedUnspecified =
-          bytes[12] == 0 && bytes[13] == 0 && bytes[14] == 0 && bytes[15] == 0
-        return isMappedLoopback || isMappedUnspecified
+        let isMappedLinkLocal = bytes[12] == 169 && bytes[13] == 254
+        return isMappedThisNet || isMappedLoopback || isMappedLinkLocal
       }
       return false
     }

@@ -125,7 +125,7 @@ extension BrowserLayerView {
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
     if let handoff = handoffCardModel.frozenState ?? session.activeHandoffState {
-      toolbar.rawURL = handoff.url.absoluteString
+      toolbar.rawURL = BrowserURLInput.strippingCredentials(handoff.url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
       toolbar.canGoBack = handoff.hasUnderlyingPage
       toolbar.canGoForward = false
@@ -141,7 +141,7 @@ extension BrowserLayerView {
       toolbar.isLoading = runtime.isLoading
       toolbar.estimatedProgress = runtime.estimatedProgress
     } else if let url = session.store.activeTab?.url {
-      toolbar.rawURL = url.absoluteString
+      toolbar.rawURL = BrowserURLInput.strippingCredentials(url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(url, isSecure: false)
       toolbar.canGoBack = false
       toolbar.canGoForward = false

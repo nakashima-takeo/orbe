@@ -113,6 +113,48 @@ extension BrowserURLInputTests {
     // 追跡パラメータ 0 件なら元の URL をそのまま返す（元のエンコーディングや空値も不変）
     let clean = try XCTUnwrap(URL(string: "https://example.com/search?q=a+b&flag&k=%2F"))
     XCTAssertEqual(BrowserURLInput.cleanURLForCopy(clean).absoluteString, clean.absoluteString)
+
+    // 認証情報（user:password@）は追跡パラメータの有無に関わらず除去する。
+    let credOnly = try XCTUnwrap(URL(string: "https://alice:secret@example.com/private?k=%2F"))
+    XCTAssertEqual(
+      BrowserURLInput.cleanURLForCopy(credOnly).absoluteString,
+      "https://example.com/private?k=%2F")
+    XCTAssertEqual(
+      BrowserURLInput.display(credOnly)?.raw, "https://example.com/private?k=%2F")
+
+    let credWithTracking = try XCTUnwrap(
+      URL(string: "https://user:pass@example.com/p?utm_source=x&id=42#top"))
+    XCTAssertEqual(
+      BrowserURLInput.cleanURLForCopy(credWithTracking).absoluteString,
+      "https://example.com/p?id=42#top")
+  }
+
+  /// IPv6 リテラルが RFC 5952 正準文字列へ統一され冪等であること、およびオーバーフローポート拒否と空ポート許可を守る。
+  func testIPv6CanonicalizationAndPortBoundaryValidation() {
+    XCTAssertEqual(BrowserURLInput.normalizeDomain("0:0:0:0:0:0:0:1"), "::1")
+    XCTAssertEqual(BrowserURLInput.normalizeDomain("[0:0:0:0:0:0:0:1]"), "::1")
+    XCTAssertEqual(
+      BrowserURLInput.normalizeDomain("2001:0db8:0000:0000:0000:0000:0000:0001"), "2001:db8::1")
+    XCTAssertEqual(
+      BrowserURLInput.normalizeDomain("::ffff:7f00:1"),
+      BrowserURLInput.normalizeDomain("::ffff:127.0.0.1"))
+    XCTAssertEqual(BrowserURLInput.normalizeDomain("[FE80:0000::1%en0]"), "fe80::1%en0")
+    for raw in [
+      "0:0:0:0:0:0:0:1", "2001:0db8::0001", "::ffff:7f00:1", "::ffff:127.0.0.1", "fe80:0::1%en0",
+    ] {
+      let once = BrowserURLInput.normalizeDomain(raw)
+      XCTAssertFalse(once.isEmpty)
+      XCTAssertEqual(BrowserURLInput.normalizeDomain(once), once, "正規化は不動点: \(raw)")
+    }
+
+    // オーバーフローポートは拒否し、空ポートは許可する。
+    XCTAssertNil(
+      BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:99999999999999999999/")))
+    XCTAssertNil(BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:65536/")))
+    XCTAssertNil(BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:0/")))
+    XCTAssertEqual(BrowserURLInput.normalizedHost(for: URL(string: "http://[::1]:/")), "::1")
+    XCTAssertEqual(
+      BrowserURLInput.normalizedHost(for: URL(string: "http://[0:0:0:0:0:0:0:1]:8080/")), "::1")
   }
 
   /// 表示倍率ホストキーは HTTP(S) のみ受理し、小文字正規化・末尾ドット除去・IPv6 角括弧付与・

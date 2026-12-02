@@ -422,6 +422,83 @@ extension BrowserSessionTests {
       "外部転送捕捉時はダウンロード項目を作らない")
   }
 
+  /// 未到達タブの明示外部転送で既存未コミットランタイムが即座に 2 段階解放されること、
+  /// および案内カード表示中に裏ランタイムへ遅延 `didCommit` が入っても `hasUnderlyingPage == false` なら
+  /// 再外部転送・タブ離脱の双方で確実に切り離し解放されることを守る。
+  func testUncommittedHandoffExplicitLoadTwoPhaseReleasesAndDelayedCommitStillDetaches() throws {
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/hang": .hang,
+      "/home": .html("<!doctype html><title>Home</title><p>ok</p>"),
+      "/jump": .redirect("https://www.netflix.com/watch/101"),
+    ])
+    defer { server.stop() }
+    let extURL1 = URL(string: "https://www.netflix.com/watch/101")!
+    let extURL2 = URL(string: "https://www.netflix.com/watch/202")!
+
+    let store = BrowserStore.inMemory(language: .ja)
+    let fake = BrowserToolsServicesFake()
+    let session = BrowserSession(store: store, services: fake)
+    defer { session.stop(flushingActiveTab: false) }
+    session.start(initialWorkspaceId: UUID(), workspaceName: "orbe")
+    session.setBrowserOpen(true)
+    XCTAssertTrue(session.setExternalHandoffHost("www.netflix.com", enabled: true))
+
+    // 1. 未到達タブが暫定遷移中に明示外部転送（⌘L）→ UI アンマウント通知後に即座に 2 段階解放される。
+    let tab1 = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertTrue(session.load(server.url(for: "/hang")))
+    let runtime1 = try XCTUnwrap(session.runtimes[tab1.id])
+    XCTAssertNil(runtime1.committedPage)
+
+    var callbackSawNilRuntime = false
+    var delegateAliveInCallback = false
+    session.onActiveDisplayChange = { displayed, _ in
+      callbackSawNilRuntime = displayed == nil
+      delegateAliveInCallback = runtime1.webView.navigationDelegate != nil
+    }
+    XCTAssertTrue(session.load(extURL1))
+    session.onActiveDisplayChange = nil
+    XCTAssertTrue(callbackSawNilRuntime, "未到達ランタイムの即時解放では UI へ nil を渡す")
+    XCTAssertTrue(delegateAliveInCallback, "UI 通知中はまだ invalidate されない")
+    XCTAssertNil(runtime1.webView.navigationDelegate, "UI 通知直後に invalidate される")
+    XCTAssertNil(session.runtimes[tab1.id])
+    XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, false)
+
+    // 2. 302 捕捉で未到達カード（hasUnderlyingPage == false）表示中に裏ランタイムへ遅延コミットが混入しても、
+    //    再外部転送では hasUnderlyingPage == false を維持して即 2 段階解放し、タブ離脱でも必ず切り離す。
+    let tab2 = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertTrue(session.load(server.url(for: "/jump")))
+    pumpMain(until: { session.activeHandoffState?.url == extURL1 }, timeout: 5, "302 捕捉カード表示")
+    let runtime2 = try XCTUnwrap(session.runtimes[tab2.id])
+    XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, false)
+
+    // 遅延 didCommit が到着して committedPage が設定された競合状態を再現する。
+    runtime2.committedPage = BrowserTabRuntime.CommittedPage(
+      url: server.url(for: "/home"), isLocalHTML: false)
+
+    // 再外部転送しても hasUnderlyingPage == false が引き継がれ、runtime2 が即 2 段階解放される。
+    XCTAssertTrue(session.load(extURL2))
+    XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, false)
+    XCTAssertNil(session.runtimes[tab2.id], "遅延コミット済みでも hasUnderlyingPage == false なら切り離す")
+    XCTAssertTrue(runtime2.isInvalidated)
+
+    // 3. 同様に、タブ離脱経路（detachUncommittedRuntimeIfNeeded）でも遅延コミット済みランタイムを切り離し、
+    //    次回復帰時はキャンセル済みページではなく DB 上の外部転送先に対する受動案内カードへ戻る。
+    let tab3 = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertTrue(session.load(server.url(for: "/jump")))
+    pumpMain(until: { session.activeHandoffState?.url == extURL1 }, timeout: 5, "tab3 302 捕捉")
+    let runtime3 = try XCTUnwrap(session.runtimes[tab3.id])
+    runtime3.committedPage = BrowserTabRuntime.CommittedPage(
+      url: server.url(for: "/home"), isLocalHTML: false)
+    _ = try XCTUnwrap(session.openTab(url: nil, activate: true))
+    XCTAssertNil(session.runtimes[tab3.id], "タブ離脱時に hasUnderlyingPage == false なら必ず切り離す")
+    XCTAssertTrue(runtime3.isInvalidated)
+    session.selectTab(tab3.id)
+    XCTAssertNil(session.runtimes[tab3.id], "受動案内カード復帰時に裏ランタイムは再生成されない")
+    XCTAssertEqual(session.activeHandoffState?.url, extURL1)
+    XCTAssertEqual(session.activeHandoffState?.openedExternally, false)
+    XCTAssertEqual(session.activeHandoffState?.hasUnderlyingPage, false)
+  }
+
   private func makeTopLocationHandoffServers(
     extURL: URL
   ) throws -> (LocalLoopbackHTTPServer, LocalLoopbackHTTPServer) {

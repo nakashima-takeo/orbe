@@ -55,8 +55,7 @@ extension BrowserSession {
   private func detachUncommittedRuntimeIfNeeded(
     for tabId: UUID, state: BrowserHandoffState
   ) -> BrowserTabRuntime? {
-    guard !state.hasUnderlyingPage, let runtime = runtimes[tabId], runtime.committedPage == nil
-    else { return nil }
+    guard !state.hasUnderlyingPage else { return nil }
     return runtimes.removeValue(forKey: tabId)
   }
 
@@ -98,7 +97,8 @@ extension BrowserSession {
     let needsURLUpdate: Bool
     if let existing = activeTab {
       tab = existing
-      hasUnderlyingPage = runtimes[existing.id]?.committedPage != nil
+      hasUnderlyingPage =
+        handoffStates[existing.id]?.hasUnderlyingPage ?? (runtimes[existing.id]?.committedPage != nil)
       needsURLUpdate = !hasUnderlyingPage
     } else {
       guard let space = store.activeSpace,
@@ -116,8 +116,8 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tab.id, targetURL: targetURL, host: host, runtime: runtimes[tab.id],
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isBrowserOpen,
-        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true, trigger: .explicitLoad,
-        allowsAutoOpen: true))
+        needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true,
+        detachUncommittedImmediately: true, trigger: .explicitLoad, allowsAutoOpen: true))
     return true
   }
 
@@ -145,7 +145,8 @@ extension BrowserSession {
       HandoffCardActivation(
         tabId: tabId, targetURL: targetURL, host: host, runtime: runtime,
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isActiveVisible,
-        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false, trigger: .pageNavigation,
+        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false,
+        detachUncommittedImmediately: false, trigger: .pageNavigation,
         allowsAutoOpen: allowsAutoOpen))
     return true
   }
@@ -159,6 +160,7 @@ extension BrowserSession {
     let isActiveVisible: Bool
     let needsURLUpdate: Bool
     let alwaysNotifyDisplay: Bool
+    let detachUncommittedImmediately: Bool
     let trigger: ExternalAutoOpenTrigger
     let allowsAutoOpen: Bool
   }
@@ -178,7 +180,6 @@ extension BrowserSession {
       if !activation.hasUnderlyingPage || runtime.isProvisionalNavigation {
         runtime.stopLoading()
       }
-      runtime.dialogQueue.cancelAll()
     }
     let openedExternally = canAutoOpen ? services.openExternalURL(activation.targetURL) : false
     handoffStates[activation.tabId] = BrowserHandoffState(
@@ -187,8 +188,18 @@ extension BrowserSession {
       openedExternally: openedExternally,
       hasUnderlyingPage: activation.hasUnderlyingPage,
       isPendingBackgroundRedirect: !activation.isActiveVisible)
+    // handoffStates 確定後に dialogQueue を解消し、同期 JS ダイアログ再入を遮断する。
+    activation.runtime?.dialogQueue.cancelAll()
+
+    var detachedRuntime: BrowserTabRuntime?
+    if activation.detachUncommittedImmediately, !activation.hasUnderlyingPage {
+      detachedRuntime = runtimes.removeValue(forKey: activation.tabId)
+    }
+    defer { detachedRuntime?.invalidate() }
+
     if activation.isActiveVisible || activation.alwaysNotifyDisplay {
-      onActiveDisplayChange?(activation.runtime, false)
+      let displayedRuntime = detachedRuntime != nil ? nil : activation.runtime
+      onActiveDisplayChange?(displayedRuntime, false)
     }
     cleaner.recount()
   }

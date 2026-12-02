@@ -59,15 +59,7 @@ struct BrowserHandoffCardView: View {
 
   /// URL ボックス表示用に `user` / `password` を除去してから Bidi・制御文字を無害化する。
   static func sanitizedDisplayURL(_ url: URL) -> String {
-    let stripped: String
-    if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-      components.user = nil
-      components.password = nil
-      stripped = components.string ?? url.absoluteString
-    } else {
-      stripped = url.absoluteString
-    }
-    return BrowserURLInput.sanitizeForDisplay(stripped)
+    BrowserURLInput.sanitizeForDisplay(BrowserURLInput.strippingCredentials(url).absoluteString)
   }
 
   private struct CardContent {

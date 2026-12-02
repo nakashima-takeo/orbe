@@ -16,13 +16,13 @@ extension BrowserURLInput {
       guard scalars.first == "[", scalars.last == "]", scalars.count >= 2 else { return "" }
       let inner = String(scalars.dropFirst().dropLast())
       guard !inner.unicodeScalars.contains("["), !inner.unicodeScalars.contains("]"),
-        isValidIPv6Literal(inner)
+        let canonical = canonicalIPv6Literal(inner)
       else { return "" }
-      return inner
+      return canonical
     }
 
     if scalars.contains(":") {
-      return isValidIPv6Literal(lower) ? lower : ""
+      return canonicalIPv6Literal(lower) ?? ""
     }
 
     var stripped = scalars[...]
@@ -83,38 +83,50 @@ extension BrowserURLInput {
   /// HTTP(S) URL からポート無しの正規化ホストを抽出する。非 HTTP(S) や不正ホスト・不正ポートは `nil`。
   static func normalizedHost(for url: URL?) -> String? {
     guard let url,
-      let scheme = url.scheme?.lowercased(),
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+      let scheme = components.scheme?.lowercased(),
       scheme == "http" || scheme == "https",
       let host = url.host
     else { return nil }
-    if let port = url.port, !(1...65535).contains(port) {
-      return nil
+    if let portRange = components.rangeOfPort, !portRange.isEmpty {
+      guard let port = components.port, (1...65535).contains(port) else {
+        return nil
+      }
     }
     let normalized = normalizeDomain(host)
     return normalized.isEmpty ? nil : normalized
   }
 
-  /// 小文字化済み文字列が正当な IPv6 リテラル（ゾーン識別子（`%en0` 等）付きを含む）かを検証する。
-  private static func isValidIPv6Literal(_ value: String) -> Bool {
+  /// 小文字化済み IPv6 リテラル（ゾーン識別子付きを含む）を検証し、RFC 5952 正準文字列へ変換する。
+  private static func canonicalIPv6Literal(_ value: String) -> String? {
     let scalars = value.unicodeScalars
     guard !scalars.isEmpty, scalars.first != ".", scalars.last != ".",
       scalars.allSatisfy(\.isASCII)
-    else { return false }
+    else { return nil }
     let parts = value.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false)
     let address = parts[0]
     guard !address.isEmpty, address.contains(":"),
       address.unicodeScalars.allSatisfy(isIPv6AddressScalar)
-    else { return false }
+    else { return nil }
+    var zoneSuffix = ""
     if parts.count == 2 {
       let zone = parts[1]
       let zoneScalars = zone.unicodeScalars
       guard !zoneScalars.isEmpty,
         zoneScalars.first != ".", zoneScalars.last != ".", !zone.contains(".."),
         zoneScalars.allSatisfy(isIPv6ZoneScalar)
-      else { return false }
+      else { return nil }
+      zoneSuffix = "%\(zone)"
     }
     var ipv6 = in6_addr()
-    return String(address).withCString { inet_pton(AF_INET6, $0, &ipv6) } == 1
+    guard String(address).withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 else {
+      return nil
+    }
+    var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+    guard inet_ntop(AF_INET6, &ipv6, &buffer, socklen_t(buffer.count)) != nil else {
+      return nil
+    }
+    return String(cString: buffer).lowercased() + zoneSuffix
   }
 
   private static func isIPv6AddressScalar(_ scalar: Unicode.Scalar) -> Bool {
