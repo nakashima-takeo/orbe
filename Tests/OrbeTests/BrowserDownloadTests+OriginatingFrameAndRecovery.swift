@@ -253,19 +253,19 @@ extension BrowserDownloadTests {
       originalOnDownloadRequested?(download, name)
       if !handoffTriggeredDuringConvert {
         handoffTriggeredDuringConvert = true
-        // didBecome 到達後・didFailProvisionalNavigation 到達前に同タブへ外部転送カードを立てる。
+        // didBecome 到達後に同タブへ明示外部転送カードを立て、未コミットランタイムを即座に 2 段階解放する。
         _ = session.load(extURL)
       }
     }
     pumpMain(
-      until: { handoffTriggeredDuringConvert && !runtime.isProvisionalNavigation }, timeout: 8,
-      "ダウンロード切替中の案内カード遷移と provisional 終了が完了する")
+      until: { handoffTriggeredDuringConvert && runtime.isInvalidated }, timeout: 8,
+      "ダウンロード切替中の案内カード遷移と未コミットランタイム解放が完了する")
     nextTurn()
     XCTAssertEqual(
       store.tab(id: tab.id)?.url, extURL, "案内カード表示中のダウンロード終了で転送先 URL を消去しない")
     XCTAssertEqual(session.activeHandoffState?.url, extURL)
-    XCTAssertEqual(runtime.lastRequestedURL, extURL)
-    XCTAssertEqual(runtime.rawURL, extURL.absoluteString)
+    XCTAssertNil(session.runtimes[tab.id], "未到達タブへの明示外部転送で未コミットランタイムは解放される")
+    XCTAssertTrue(runtime.isInvalidated)
   }
 
   private func makeTopLocationDownloadServers() throws -> (
