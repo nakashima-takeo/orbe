@@ -128,11 +128,11 @@ private struct DiffFileHeaderBar: View {
     .padding(.trailing, Theme.Layout.editorDiffHeaderTrailing)
   }
 
-  /// パス（mono 12）。フォルダは text.muted で、収まらなければ頭から省く。ファイル名は semibold・text.primary で省かない。
+  /// パス（mono 12）。フォルダは editor.muted で、収まらなければ頭から省く。ファイル名は semibold・text.primary で省かない。
   private var path: some View {
     HStack(spacing: 0) {
       Text(header.folder)
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .truncationMode(.head)
       Text(header.name)
         .font(Font.theme.editorDiffHeaderName)

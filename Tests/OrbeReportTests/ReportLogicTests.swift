@@ -115,9 +115,19 @@ final class ReportLogicTests: XCTestCase {
     XCTAssertTrue(isSubagentReport(obj))
   }
 
-  /// agent_id を持たない payload は偽——メインエージェントの PostToolBatch・codex / agy の形
-  /// （両 CLI の報告経路を素通しする）。
-  func testReportsWithoutAgentIdAreNotFiltered() {
+  /// agy のサブエージェント（conversationId と rootConversationId がともに非空で不一致）は報告しない。
+  func testAgySubagentWithDifferentRootConversationIdIsFiltered() {
+    XCTAssertTrue(isSubagentReport(["conversationId": "c1", "rootConversationId": "p1"]))
+  }
+
+  /// agy の親会話（conversationId と rootConversationId が一致）は偽（rootConversationId の存在だけで落とさない）。
+  func testAgyParentConversationMatchingRootIsNotFiltered() {
+    XCTAssertFalse(isSubagentReport(["conversationId": "p1", "rootConversationId": "p1"]))
+  }
+
+  /// サブエージェントに該当しない payload は偽——claude 本体・codex・`rootConversationId` を持たない
+  /// 旧版 agy の報告経路を素通しする。
+  func testMainSessionAndLegacyAgyReportsAreNotFiltered() {
     XCTAssertFalse(
       isSubagentReport([
         "session_id": "s1",
@@ -134,10 +144,15 @@ final class ReportLogicTests: XCTestCase {
     XCTAssertFalse(isSubagentReport(["session_id": "s1", "agent_type": "general-purpose"]))
   }
 
-  /// 空文字・型不一致・nil obj は偽（誤って報告を落とさない）。
+  /// 片方の欠落・空文字・型不一致・nil obj は偽（誤って報告を落とさない）。
   func testSubagentReportMalformedIsFalse() {
     XCTAssertFalse(isSubagentReport(["agent_id": ""]))
     XCTAssertFalse(isSubagentReport(["agent_id": 1]))
+    XCTAssertFalse(isSubagentReport(["rootConversationId": "p1"]))
+    XCTAssertFalse(isSubagentReport(["conversationId": "", "rootConversationId": "p1"]))
+    XCTAssertFalse(isSubagentReport(["conversationId": "c1", "rootConversationId": ""]))
+    XCTAssertFalse(isSubagentReport(["conversationId": 1, "rootConversationId": "p1"]))
+    XCTAssertFalse(isSubagentReport(["conversationId": "c1", "rootConversationId": NSNull()]))
     XCTAssertFalse(isSubagentReport([:]))
     XCTAssertFalse(isSubagentReport(nil))
   }

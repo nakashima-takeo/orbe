@@ -78,7 +78,7 @@ struct EditorPanelHeader<Tools: View>: View {
       Text(title)
         .font(Font.theme.editorPanelTitle)
         .tracking(Theme.Typography.trackingPanelTitle)
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .lineLimit(1)
       Spacer(minLength: 0)
       HStack(spacing: Theme.Space.hair) { tools }
@@ -104,7 +104,7 @@ struct EditorIconButton: View {
   var body: some View {
     EditorGlyphView(
       glyph: glyph, size: glyphSize,
-      color: hovering ? Color.theme.editorText : Color.theme.textMuted
+      color: hovering ? Color.theme.editorText : Color.theme.editorMuted
     )
     .frame(width: size, height: size)
     .background(

@@ -77,13 +77,11 @@ final class PrCommitRowView: ListRowView {
       let column = inset + 4
       let guide = Theme.Layout.editorPrGuide
       let lineX = column + (guide - 1) / 2
-      let lineTop: CGFloat = isFirst ? 13 : 0
-      context.setFillColor(pr.guide)
-      context.fill(NSRect(x: lineX, y: lineTop, width: 1, height: bounds.height - lineTop))
       let dot = Theme.Layout.editorPrCommitDot
       let ring = NSRect(x: column + (guide - dot) / 2, y: 9, width: dot, height: dot)
-      context.setFillColor(pr.commitDotGround)
-      context.fillEllipse(in: ring)
+      context.setFillColor(pr.guide)
+      if !isFirst { context.fill(NSRect(x: lineX, y: 0, width: 1, height: ring.minY)) }
+      context.fill(NSRect(x: lineX, y: ring.maxY, width: 1, height: bounds.height - ring.maxY))
       context.setStrokeColor(colors.muted)
       context.setLineWidth(1.5)
       context.strokeEllipse(in: ring.insetBy(dx: 0.75, dy: 0.75))
