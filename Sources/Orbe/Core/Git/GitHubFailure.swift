@@ -36,12 +36,18 @@ enum GitHubFailure: Error, Equatable {
 
   /// 0 以外の終了コードで終わった gh の 1 回の実行で、要求が GitHub に反映されていないと確実に言えるか。真になるのは、要求が
   /// GitHub に出ていない（認証が要る・名前解決に失敗する・接続を拒まれたなど、接続を張る前の失敗）か、GitHub がエラーとして答えた
-  /// （GraphQL の `errors`・HTTP 4xx）とき。送った後でも出うる失敗（接続の切断・HTTP 5xx・ほかの読めないエラー文）は偽。
+  /// （GraphQL の `errors` があり `data` の書き込みの値が全部 null・HTTP 4xx）とき。送った後でも起こりうる失敗（接続の切断・
+  /// HTTP 5xx・ほかの読めないエラー文）と、`errors` があっても `data` の書き込みの値が null でない答え（書き込みは通り、返す欄の
+  /// 一部だけがエラーになった場合がある）は偽。
   static func provesUnapplied(status: Int32, stderr: String, stdout: Data) -> Bool {
     if status == authenticationRequiredStatus { return true }
     let beforeConnecting = ["error connecting to", "dial tcp", "TLS handshake timeout"]
     if beforeConnecting.contains(where: stderr.contains) { return true }
-    if !graphQLErrorTypes(stdout).isEmpty { return true }
+    if let response = try? JSONDecoder().decode(ErrorsResponse.self, from: stdout),
+      response.errors?.contains(where: { $0.type != nil }) == true
+    {
+      return response.data?.values.allSatisfy(\.isNull) ?? true
+    }
     return stderr.range(of: #"HTTP 4\d\d"#, options: .regularExpression) != nil
   }
 
@@ -67,5 +73,11 @@ enum GitHubFailure: Error, Equatable {
 
 private struct ErrorsResponse: Decodable {
   struct Error: Decodable { let type: String? }
+  /// `data` の 1 つの欄が null か（中身は読まない）。
+  struct Field: Decodable {
+    let isNull: Bool
+    init(from decoder: Decoder) throws { isNull = try decoder.singleValueContainer().decodeNil() }
+  }
   let errors: [Error]?
+  let data: [String: Field]?
 }
