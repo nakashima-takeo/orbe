@@ -124,8 +124,8 @@ struct GitHubReplyResult: Equatable {
 
 /// 書き込み 1 つを、GitHub への呼び出しに分けて順に送る。未送信のレビューがあればその ID を名指しする。無いときの
 /// スレッドの追加は、レビューの作成と最初のスレッドを 1 回の呼び出しで送る（スレッドが通らなければ、空の未送信のレビューを
-/// GitHub に残さない）。無いときのレビューに積む返信は、レビューを作ってから返信する。すぐ公開する返信は REST で書く
-/// （→ `publish`）。
+/// GitHub に残さない）。無いときのレビューに積む返信は、レビューを作ってから返信する（→ `addToPendingReview`）。すぐ公開する
+/// 返信は REST で書く（→ `publish`）。
 struct GitHubReviewWriting {
   let cli: GitHubCLI
   let gh: String
@@ -171,23 +171,35 @@ struct GitHubReviewWriting {
     }
   }
 
+  /// レビューに積む返信。この返信のために作ったレビューは、返信がはっきり拒否されたら消す——空の未送信のレビューが残ると、
+  /// GitHub はすぐ公開する返信を受けない。返信が時間切れなら、届いている場合があるので消さない。消せなくても、返信の結果は
+  /// 変えない。
   private func addToPendingReview(_ reply: GitHubReply) -> GitHubReplyResult {
     let review: String
+    let created: Bool
     if let pendingReview {
-      review = pendingReview
+      (review, created) = (pendingReview, false)
     } else {
       switch send(.createReview(pullRequest: pullRequest, commit: reviewedCommit, thread: nil)) {
       case .failure(let failure):
         return GitHubReplyResult(pendingReview: nil, outcome: .failed(failure))
-      case .success(let created): review = created
+      case .success(let id): (review, created) = (id, true)
       }
     }
     if case .failure(let failure) = send(
       .reply(thread: reply.thread, review: review, body: reply.body))
     {
-      return GitHubReplyResult(pendingReview: review, outcome: .failed(failure))
+      let discards = created && failure != .timedOut
+      return GitHubReplyResult(
+        pendingReview: discards ? discard(review) : review, outcome: .failed(failure))
     }
     return GitHubReplyResult(pendingReview: review, outcome: resolve(after: reply))
+  }
+
+  /// 未送信のレビュー `review` を消し、その後の未送信のレビュー（消せたら nil、消せなければ `review`）を返す。
+  private func discard(_ review: String) -> String? {
+    if case .success = send(.deleteReview(review)) { return nil }
+    return review
   }
 
   /// すぐ公開する返信。REST の返信は、未送信のレビューが在れば拒否して何も書かない（GraphQL の返信は、レビューを名指し

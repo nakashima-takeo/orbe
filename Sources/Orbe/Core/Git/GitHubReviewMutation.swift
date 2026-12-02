@@ -21,6 +21,8 @@ enum GitHubReviewMutation {
   case updateComment(String, body: String)
   /// 答えには、消したコメントと、それが属したレビューを問う（どちらかの ID が載れば通った）。
   case deleteComment(String)
+  /// 未送信のレビューを消す。
+  case deleteReview(String)
 
   /// どの mutation も同じ引数で、リクエストの本文は標準入力から読ませる。
   static let arguments = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
@@ -94,6 +96,12 @@ enum GitHubReviewMutation {
         "mutation($comment:ID!){m:deletePullRequestReviewComment(input:{id:$comment})"
           + "{pullRequestReviewComment{id} pullRequestReview{id}}}",
         ["comment": .string(comment)]
+      )
+    case .deleteReview(let review):
+      return (
+        "mutation($review:ID!){m:deletePullRequestReview(input:{pullRequestReviewId:$review})"
+          + "{pullRequestReview{id}}}",
+        ["review": .string(review)]
       )
     }
   }

@@ -14,11 +14,11 @@ final class GitHubCLIReviewTests: OrbeTestCase {
   let id = GitHubItemID(repo: "o/2048", number: 7)!
 
   /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`・すぐ公開する返信を書く直前の問い合わせ `target`、書き込みは
-  /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`、REST の
-  /// 返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に残す。答えは種類ごとのファイル
-  /// （n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate`
-  /// があれば、その種類の k 回目の呼び出しは、待ちに入った印 `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れる
-  /// まで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
+  /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`・
+  /// `deleteReview`、REST の返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に残す。
+  /// 答えは種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ
+  /// `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印
+  /// `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-review-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -52,7 +52,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
           *resolveReviewThread*) kind=resolve ;;
           *submitPullRequestReview*) kind=submit ;;
           *updatePullRequestReviewComment*) kind=update ;;
-          *deletePullRequestReviewComment*) kind=delete ;;
+          *deletePullRequestReviewComment*) kind=delete ;; *deletePullRequestReview*) kind=deleteReview ;;
           *) kind=create ;;
         esac
       else
@@ -304,7 +304,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
   }
 
   /// レビューに積む「解決して返信」は返信 → 解決の順で、返信が通らなければ解決を送らない。解決だけが通らなければ、返信が
-  /// 通ったことを返す。作った未送信のレビューは、返信が通らなくても返す。
+  /// 通ったことを返す。返信のために作った未送信のレビューは、返信が拒否されたら消す。
   func testReplyThenResolveStopsAtAFailedReply() throws {
     XCTAssertEqual(reply("T1", "b", resolve: true, pendingReview: "R1")?.outcome, .passed)
     XCTAssertEqual(calls(), ["reply", "resolve"])
@@ -320,8 +320,8 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertEqual(
       reply("T1", "b", resolve: true, pendingReview: nil),
       GitHubReplyResult(
-        pendingReview: "create-id", outcome: .failed(.reason("gh: Could not resolve to a node"))))
-    XCTAssertEqual(calls().suffix(2), ["create", "reply"], "解決は送らない")
+        pendingReview: nil, outcome: .failed(.reason("gh: Could not resolve to a node"))))
+    XCTAssertEqual(calls().suffix(3), ["create", "reply", "deleteReview"], "解決は送らない")
   }
 
   /// GitHub がエラーを返した書き込み（diff の外の行など）は、GitHub のエラー文の要点を持つ、失敗の種類の「それ以外」。gh が 0 で終わっても
