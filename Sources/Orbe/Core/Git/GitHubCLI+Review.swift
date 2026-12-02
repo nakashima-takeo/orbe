@@ -109,7 +109,7 @@ struct GitHubReply: Equatable {
 struct GitHubReplyResult: Equatable {
   enum Outcome: Equatable {
     case passed
-    /// 返信は書かれていない。
+    /// 返信が通らなかった。時間切れでは、GitHub に届いている場合がある。
     case failed(GitHubFailure)
     /// 返信は通り、続く解決だけが通らなかった。
     case repliedOnly(GitHubFailure)

@@ -4,12 +4,12 @@ import XCTest
 
 /// PR ごとの状態が、返信の結果に応じて返信の書きかけを消すか残すか。GitHub は差し替えの構造体が答える。
 ///
-/// 壊れると何が起きるか: 解決だけが通らなかった返信の書きかけが残り、同じ返信を二度書く。何も書かれなかった返信（通らなかった・
-/// 未送信のレビューが在ってすぐ公開できなかった）の書きかけが消え、利用者が書いた本文を失う。
+/// 壊れると何が起きるか: 解決だけが通らなかった返信の書きかけが残り、同じ返信を二度書く。通らなかった返信（失敗した・未送信の
+/// レビューが在ってすぐ公開できなかった）の書きかけが消え、利用者が書いた本文を失う。
 extension PullRequestStateTests {
-  /// 返信の書きかけは、返信が書かれたとき（続く解決だけが通らなかったときも）に消え、何も書かれなかったとき（通らなかった・
-  /// 競合）は残る。`sendReply` の呼び手へは結果をそのまま返し、返信は呼び手が選んだ届け方で GitHub へ送る。
-  func testAReplyDraftLeavesOnlyWhenTheReplyIsWritten() {
+  /// 返信の書きかけは、返信が通ったとき（続く解決だけが通らなかったときも）に消え、返信が通らなかったとき（失敗・競合）
+  /// は残る。`sendReply` の呼び手へは結果をそのまま返し、返信は呼び手が選んだ届け方で GitHub へ送る。
+  func testAReplyDraftLeavesOnlyWhenTheReplyPasses() {
     let thread = GitHubPullRequestReview.Thread(
       id: "T1", path: "a", lines: .at(.new, 1), isResolved: false, canReply: true,
       canResolve: true, canUnresolve: false, comments: [])
