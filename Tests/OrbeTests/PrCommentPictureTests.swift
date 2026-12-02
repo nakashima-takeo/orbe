@@ -216,11 +216,11 @@ final class PrCommentPictureTests: OrbeTestCase {
   /// 畳んだスレッドの幅を、頭の要約（最初のコメントの書いた人と本文の先頭 1 行）の全部が出る幅から 1 ずつ狭めていくと、
   /// 要約の残る字の数は、減るだけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。出なくなると
   /// したら、残る字が 1 字まで減った後だけ。どの幅でも、要約は頭のほかの字（「行 N」・状態・「解決」）に重ならない。
-  /// 始める幅は、字の幅から決める（字の幅はテストを回す Mac で違うので、決まった幅で要約の全部が出るとは限らない）。
+  /// 始める幅は、箱が最大幅になる幅（要約は、最大幅の箱の頭に全部が出る長さにしてある）。
   func testACollapsedSummaryNeverDropsAtAWidthBetweenWiderAndNarrowerOnesThatShowIt() throws {
     let own = GitHubPullRequestReview.Comment(
       id: "own", author: "nakatake-long-login",
-      body: "同じ種別のイベントだけを畳む条件は、tail を置き換える前のここで確かめておきたいです。",
+      body: "tail を置き換える前に、畳む条件を確かめたいです。",
       createdAt: Date(timeIntervalSince1970: 100), isPending: true, canEdit: true, canDelete: true)
     let thread = zone([own])
     thread.language = .ja
@@ -237,8 +237,7 @@ final class PrCommentPictureTests: OrbeTestCase {
       guard let label else { return 0 }
       return label.string == summary ? summary.count : label.string.count - 1
     }
-    let start =
-      (900 + PrCommentStyle.width(summary, Theme.Typography.editorPrThreadHead)).rounded(.up)
+    let start = Theme.Layout.editorPrThreadMaxWidth + Theme.Layout.editorPrThreadRight + 1
     var wider = kept(shown(thread.picture(width: start)))
     XCTAssertEqual(wider, summary.count, "前提: 幅 \(start) では要約の全部が出る")
     for width in stride(from: start - 1, through: 240, by: -1) {
@@ -286,14 +285,15 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
-  /// スレッドと欄の絵は、同じ幅で描き直しても（ホバー・欄の行の数の変化）、字を組まない——字の幅と、末尾を省いた結果は、
-  /// 最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだスレッド・編集の欄の
+  /// スレッドと欄の絵は、同じ幅で描き直しても（ホバー・字の在る欄の行の数の変化）、字を組まない——字の幅と、末尾を省いた結果と、
+  /// 帯の文を折り返した結果は、最初に組んだときに覚える。末尾を省く狭い幅でも、どの姿（開いたスレッド・畳んだスレッド・編集の欄の
   /// あるスレッド・新しいコメントの欄）でも同じ。壊れると、ホバーと打鍵のたびの main の仕事が、絵の字の数だけ増える（開いたスレッドでは
   /// コメントの数に比例する）。
   func testARedrawAtTheSameWidthTypesetsNothing() {
     let own = comment("own", pending: true)
     let thread = zone([own, comment("sent", pending: false), comment("other", pending: false)])
-    thread.failure = String(repeating: "書き込めませんでした。", count: 20)
+    thread.band = .failure(String(repeating: "書き込めませんでした。", count: 20))
+    thread.notice = .detached
     let collapsed = zone([comment("first", pending: false), comment("second", pending: false)])
     collapsed.isCollapsed = true
     let editing = zone([own, comment("sent", pending: false)])
@@ -306,6 +306,7 @@ final class PrCommentPictureTests: OrbeTestCase {
     for (name, zone) in zones {
       zone.language = .ja
       let field = zone.editors["own"]?.composer ?? zone.composer
+      field.setText("下書き", on: nil)
       for width: CGFloat in [240, 320, 900] {
         _ = zone.picture(width: width)
         pumpMain(until: { !zone.isTypesetting }, "本文を組み終える")
@@ -322,7 +323,7 @@ final class PrCommentPictureTests: OrbeTestCase {
         XCTAssertEqual(
           PrCommentStyle.typesetCount - typeset, 0, "\(name)・幅 \(width): 描き直しで字を組んだ回数")
         zone.zone(.exited(PrCommentControl.delete(comment: "own")))
-        field.setText("", on: nil)
+        field.setText("下書き", on: nil)
       }
     }
   }

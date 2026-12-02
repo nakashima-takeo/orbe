@@ -126,7 +126,8 @@ extension EditorDiffTests {
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [])
     XCTAssertTrue(
-      [Language.ja, .en].map { L10n.string(.editorPrThreadNotCurrent, $0) }.contains(draft.failure),
+      [Language.ja, .en].map { PrCommentBand.failure(L10n.string(.editorPrThreadNotCurrent, $0)) }
+        .contains(draft.band),
       "送れる所を告げる")
     XCTAssertEqual(draft.composer.text, "書きかけ")
   }
@@ -241,7 +242,7 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 1)))
   }
 
-  /// 書き込みが通らなければ、欄は開いたまま本文が残り、失敗の文が出る。
+  /// 書き込みが通らなければ、欄は開いたまま本文が残り、失敗の帯が出る。
   func testAFailedWriteKeepsTheDraftAndShowsTheFailure() throws {
     let remote = Remote()
     remote.failure = .unreachable
@@ -251,13 +252,13 @@ extension EditorDiffTests {
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 0)))
     surface.replaceText(of: draft.composer.field, with: "残る")
     draft.zone(.pressed(PrCommentControl.add))
-    pumpMain(until: { draft.failure != nil }, "失敗が届く")
+    pumpMain(until: { draft.band != nil }, "失敗が届く")
     XCTAssertIdentical(layer.draft(at: .at(.new, 0)), draft)
     XCTAssertEqual(draft.composer.text, "残る")
     XCTAssertFalse(draft.isWriting)
   }
 
-  /// 畳んだスレッドの頭の「解決を取り消す」が通らなければ、スレッドが開き、開いた姿に失敗の文が出る（畳んだ姿には失敗の文を
+  /// 畳んだスレッドの頭の「解決を取り消す」が通らなければ、スレッドが開き、開いた姿に失敗の帯が出る（畳んだ姿には帯を
   /// 出す所が無い）。
   func testAFailedWriteFromACollapsedThreadOpensItToShowTheFailure() throws {
     let remote = Remote()
@@ -274,11 +275,13 @@ extension EditorDiffTests {
     XCTAssertTrue(thread.isCollapsed, "前提: 解決済みのスレッドは畳んで出る")
 
     thread.zone(.pressed(PrCommentControl.resolve))
-    pumpMain(until: { thread.failure != nil }, "失敗が届く")
+    pumpMain(until: { thread.band != nil }, "失敗が届く")
     XCTAssertEqual(remote.writes, [.write(.setResolved(thread: "T", false))])
-    XCTAssertFalse(thread.isCollapsed, "失敗の文を出すために開く")
+    XCTAssertFalse(thread.isCollapsed, "帯を出すために開く")
     XCTAssertTrue(controls(of: thread).contains(.collapse), "開いた姿の絵になる")
-    let failure = try XCTUnwrap(thread.failure)
+    guard case .failure(let failure) = try XCTUnwrap(thread.band) else {
+      return XCTFail("失敗の帯が出る")
+    }
     let elements = thread.picture(width: 600).layers.flatMap { $0.layer.elements }
     let drawn = elements.compactMap { element -> String? in
       guard case .text(let text) = element else { return nil }
@@ -303,7 +306,7 @@ extension EditorDiffTests {
     XCTAssertIdentical(layer.draft(at: .at(.new, 0)), draft, "本文のある欄は残る")
   }
 
-  /// 返信欄の空白と改行だけの本文は空とみなす——「レビューに追加」は書かず、「解決して返信」は解決だけを書く。
+  /// 返信欄の空白と改行だけの本文は空とみなす——返信のどのボタンも書かない（解決は頭の「解決」だけが書く）。
   func testABlankReplyCountsAsEmpty() throws {
     let remote = Remote()
     remote.threads = [
@@ -316,8 +319,12 @@ extension EditorDiffTests {
     let thread = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { thread.surface != nil }, "スレッドが置かれる")
     try XCTUnwrap(thread.surface).replaceText(of: thread.composer.field, with: " \n")
-    thread.zone(.pressed(PrCommentControl.add))
-    thread.zone(.pressed(PrCommentControl.resolveReply))
+    for delivery in [GitHubReplyDelivery.published, .toPendingReview] {
+      for resolve in [false, true] {
+        thread.zone(.pressed(PrCommentControl.reply(delivery, resolve: resolve)))
+      }
+    }
+    thread.zone(.pressed(PrCommentControl.resolve))
     pumpMain(until: { !remote.writes.isEmpty }, "解決が届く")
     XCTAssertEqual(remote.writes, [.write(.setResolved(thread: "T", true))])
   }

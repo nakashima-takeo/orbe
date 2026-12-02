@@ -2,7 +2,7 @@ import Foundation
 
 /// PR のコメントの層の押下と書き込み——送る前に確かめてから、スレッドへの返信と解決、自分のコメントの編集と削除、新しい
 /// スレッドを PR ごとの状態へ頼む。返信・編集・新しいスレッドの本文は PR ごとの書きかけから送られ、通った書きかけは状態が消す
-/// （どの層の欄も空になる・閉じる）。層が受けるのは失敗だけで、頼んだ絵の差し込みに失敗の文を出す。
+/// （どの層の欄も空になる・閉じる）。層は結果を、頼んだ絵の差し込みの帯に出す。
 extension PrCommentLayer {
   func press(_ control: PrCommentControl, in zone: PrCommentZone) {
     switch (zone.subject, control) {
@@ -11,28 +11,20 @@ extension PrCommentLayer {
     case (.thread, .expand):
       zone.isCollapsed = false
     case (.thread(let thread), .resolve):
-      write(from: zone, replying: false) {
+      write(from: zone, stacking: false) {
         state.writeReview(
           .setResolved(thread: thread.id, !thread.isResolved), completion: failed(in: zone))
       }
-    case (.thread(let thread), .add):
+    case (.thread(let thread), .reply(let delivery, let resolve)):
       guard zone.composer.hasText else { return }
-      reply(to: thread.id, resolve: false, from: zone)
-    case (.thread(let thread), .resolveReply):
-      if zone.composer.hasText {
-        reply(to: thread.id, resolve: true, from: zone)
-      } else {
-        write(from: zone, replying: false) {
-          state.writeReview(.setResolved(thread: thread.id, true), completion: failed(in: zone))
-        }
-      }
+      reply(to: thread, delivery: delivery, resolve: resolve, from: zone, control: control)
     case (.thread(let thread), .edit(let comment)):
       beginEdit(comment, of: thread, in: zone)
     case (.thread(let thread), .save(let comment)):
       guard zone.editors[comment]?.composer.canSubmit == true,
         thread.comments.contains(where: { $0.id == comment })
       else { return }
-      write(from: zone, replying: false) {
+      write(from: zone, stacking: false) {
         state.sendEdit(of: comment, in: thread.id, completion: failed(in: zone))
       }
     case (.thread(let thread), .cancelEdit(let comment)):
@@ -75,7 +67,7 @@ extension PrCommentLayer {
     else { return }
     let request = { [weak self, weak zone] in
       guard let self, let zone else { return }
-      write(from: zone, replying: false) {
+      write(from: zone, stacking: false) {
         self.state.deleteComment(id, in: thread.id, completion: self.failed(in: zone))
       }
     }
@@ -89,27 +81,38 @@ extension PrCommentLayer {
         label: delete), request)
   }
 
-  /// スレッド `thread` への返信の書きかけを、レビューに積む返信として頼む。
-  private func reply(to thread: String, resolve: Bool, from zone: PrCommentZone) {
-    write(from: zone, replying: true) {
-      state.sendReply(
-        to: thread, delivery: .toPendingReview, resolve: resolve, completion: replied(in: zone))
+  /// スレッド `thread` への返信の書きかけを、届け方 `delivery` で頼む（`resolve` なら続けて解決する）。受け付けられたら、押した
+  /// ボタン `control` を送信中の返信のボタンにする。押した時点で返信欄にフォーカスが在れば、結果を受けたときに戻す（→
+  /// `replied`）。
+  private func reply(
+    to thread: GitHubPullRequestReview.Thread, delivery: GitHubReplyDelivery, resolve: Bool,
+    from zone: PrCommentZone, control: PrCommentControl
+  ) {
+    let focused = zone.composer.isPrimary
+    write(from: zone, stacking: delivery == .toPendingReview) {
+      let accepted = state.sendReply(
+        to: thread.id, delivery: delivery, resolve: resolve,
+        completion: replied(in: zone, delivery: delivery, focused: focused))
+      if accepted { zone.sendingReply = control }
+      return accepted
     }
   }
 
   /// スレッドへの書き込みを `request` で頼む（`request` は、受け付けられたら真を返す）。同じスレッドへの書き込みが走って
-  /// いれば何もしない（2 回押しても 1 回）。削除されたスレッドと、行を移している最中のスレッドへは書かない。
-  private func write(from zone: PrCommentZone, replying: Bool, _ request: () -> Bool) {
+  /// いれば何もしない（2 回押しても 1 回）。削除されたスレッドと、行を移している最中のスレッドへは書かない。未送信のレビューに
+  /// 積む書き込み（`stacking`）は、この PR が今の open の PR でない間は書かずに、PR のブランチの
+  /// worktree か GitHub で送るよう告げる。
+  private func write(from zone: PrCommentZone, stacking: Bool, _ request: () -> Bool) {
     guard case .thread(let thread) = zone.subject, zone.canSend,
       !state.isWritingReview(.thread(thread.id))
     else { return }
-    if replying, !isCurrentPullRequest {
-      zone.failure = L10n.string(.editorPrThreadNotCurrent, language())
+    if stacking, !isCurrentPullRequest {
+      zone.band = .failure(L10n.string(.editorPrThreadNotCurrent, language()))
       return
     }
-    zone.failure = nil
+    zone.band = nil
     let accepted = request()
-    if !accepted { zone.failure = L10n.string(.editorPrThreadNotReady, language()) }
+    if !accepted { zone.band = .failure(L10n.string(.editorPrThreadNotReady, language())) }
   }
 
   /// 通し番号 `serial` の新しいコメントの書きかけを、欄 `draft` が導いた行に新しいスレッドとして頼む。欄が行を導いた両端が、
@@ -119,35 +122,64 @@ extension PrCommentLayer {
   private func send(_ serial: Int, _ draft: PrCommentPlacement) {
     let zone = draft.zone
     guard isCurrentPullRequest else {
-      zone.failure = L10n.string(.editorPrThreadNotCurrent, language())
+      zone.band = .failure(L10n.string(.editorPrThreadNotCurrent, language()))
       return
     }
-    zone.failure = nil
+    zone.band = nil
     let accepted = state.sendComment(
       serial, range: draft.range, ends: draft.ends, completion: failed(in: zone))
-    if !accepted { zone.failure = L10n.string(.editorPrThreadNotReady, language()) }
+    if !accepted { zone.band = .failure(L10n.string(.editorPrThreadNotReady, language())) }
   }
 
-  /// 書き込みの結果が失敗なら、絵の差し込み `zone` に失敗の文を出す（層か差し込みが消えていれば何もしない）。
+  /// 書き込みの結果が失敗なら、絵の差し込み `zone` に失敗の帯を出す（層か差し込みが消えていれば何もしない）。
   private func failed(in zone: PrCommentZone) -> (GitHubReviewWriteResult) -> Void {
     { [weak self, weak zone] result in
       guard let self, let zone, let failure = result.failure else { return }
-      zone.failure = PrPanelText.writeFailure(failure, language())
+      zone.band = .failure(PrPanelText.writeFailure(failure, language()))
     }
   }
 
-  /// 返信が通らなかったなら（解決だけが通らなかったときも）、絵の差し込み `zone` に失敗の文を出す。競合（未送信のレビューが
-  /// 在って、すぐ公開できなかった）のときは、一般の書き込みの失敗の文を出す。
-  private func replied(in zone: PrCommentZone) -> (GitHubReplyResult.Outcome) -> Void {
+  /// 届け方 `delivery` の返信の結果を、絵の差し込み `zone` に出す——送信中の返信のボタンを外し、通らなかったら失敗の帯、
+  /// 競合なら競合の帯を出す。解決だけが通らなかったときは、読み直した後のスレッドがまだ未解決なら（時間切れで、解決が実は
+  /// 届いていたのでなければ）、返信が届いた旨と解決の失敗の文を帯に出す。返信が書かれなかったときに、押した時点で返信欄に
+  /// フォーカスが在った（`focused`）なら、欄へ戻す（→ `restoreFocus`）。
+  private func replied(
+    in zone: PrCommentZone, delivery: GitHubReplyDelivery, focused: Bool
+  ) -> (GitHubReplyResult.Outcome) -> Void {
     { [weak self, weak zone] outcome in
       guard let self, let zone else { return }
+      zone.sendingReply = nil
+      let language = language()
       switch outcome {
       case .passed: return
-      case .failed(let failure), .repliedOnly(let failure):
-        zone.failure = PrPanelText.writeFailure(failure, language())
+      case .repliedOnly(let failure):
+        guard let id = zone.threadID,
+          state.review?.threads.first(where: { $0.id == id })?.isResolved != true
+        else { return }
+        zone.band = .failure(
+          L10n.format(
+            delivery == .published
+              ? .editorPrThreadPublishedNotResolved : .editorPrThreadAddedNotResolved,
+            language, PrPanelText.writeFailure(failure, language)))
+        return
+      case .failed(let failure):
+        zone.band = .failure(PrPanelText.writeFailure(failure, language))
       case .pendingReviewExists:
-        zone.failure = L10n.string(.editorPrFailedWrite, language())
+        zone.band = .conflict
       }
+      if focused { restoreFocus(to: zone) }
+    }
+  }
+
+  /// 返信が書かれなかった絵の差し込み `zone` の返信欄へ、面が差し込みの並びを置き直した後にフォーカスを戻す。送信中に欄を絵から
+  /// 外したので、フォーカスは差分の面の本文へ移っている。欄が絵に戻っていて、この層のどの入力欄にもフォーカスが無いときだけ戻す
+  /// ——送信中に利用者がほかの入力欄へ移っていれば、奪わない（去る欄の変換中の字を確定させ、空の新しいコメントの欄を閉じる）。
+  private func restoreFocus(to zone: PrCommentZone) {
+    onRowsChange { [weak self, weak zone] in
+      guard let self, let zone, let surface = zone.surface, !zone.isWriting,
+        threads.values.contains(where: { $0 === zone }), primaryFieldSurface == nil
+      else { return }
+      surface.focus(zone.composer.field)
     }
   }
 }

@@ -132,7 +132,7 @@ extension EditorDiffTests {
       "前提: 付け替えたベースの両端を求められない")
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [])
-    XCTAssertNotNil(draft.failure, "最新の内容を読み込んでからやり直すよう告げる")
+    XCTAssertNotNil(draft.band, "最新の内容を読み込んでからやり直すよう告げる")
   }
 
   /// 返信の書きかけを持つスレッドが push で今の diff に置けなくなっても、書きかけごと残り、行に付いていない旨を出したまま
@@ -166,7 +166,7 @@ extension EditorDiffTests {
     pumpMain(until: { zone.notice == .deleted }, "消えたスレッドの書きかけが残る")
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
     XCTAssertNotNil(next.rows.block(ofZone: ObjectIdentifier(zone)))
-    zone.zone(.pressed(PrCommentControl.add))
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     XCTAssertEqual(remote.writes, [], "消えたスレッドへは書かない")
   }
 
@@ -303,7 +303,7 @@ extension EditorDiffTests {
     remote.threads = [thread(nil)]
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
     pumpMain(until: { zone.notice == .detached }, "置けなくなったスレッドが残る")
-    zone.zone(.pressed(PrCommentControl.add))
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     pumpMain(until: { !remote.writes.isEmpty }, "返信が届く")
     XCTAssertEqual(
       remote.writes,

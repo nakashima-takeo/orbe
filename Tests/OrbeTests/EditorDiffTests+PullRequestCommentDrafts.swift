@@ -121,8 +121,8 @@ extension EditorDiffTests {
     waitPlaced(second, [otherReply, otherDraft], "前提: もう片方にも書きかけが出る")
 
     remote.holds = true
-    mine.zone(.pressed(PrCommentControl.add))
-    otherReply.zone(.pressed(PrCommentControl.add))
+    mine.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
+    otherReply.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     draft.zone(.pressed(PrCommentControl.add))
     otherDraft.zone(.pressed(PrCommentControl.add))
     remote.holds = false
@@ -154,7 +154,7 @@ extension EditorDiffTests {
       let zone = try XCTUnwrap(layer.zone(thread: "T"))
       waitPlaced(diff, [zone], "スレッドが置かれる")
       try engine(diff.newSurface).replaceText(of: zone.composer.field, with: "一度だけ")
-      zone.zone(.pressed(PrCommentControl.add))
+      zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
       tab.group.editor.closeDiff(on: .pullRequest)
       return (layer.state, tab)
     }()
