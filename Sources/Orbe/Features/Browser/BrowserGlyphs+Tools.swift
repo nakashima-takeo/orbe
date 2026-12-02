@@ -204,14 +204,7 @@ extension BrowserGlyphs {
   }
 
   /// エラーバツ（Console error）。
-  static let errorCross = Glyph(viewBox: 16, stroke: 1.6) { k in
-    var path = Path()
-    path.move(to: CGPoint(x: 4.5 * k, y: 4.5 * k))
-    path.addLine(to: CGPoint(x: 11.5 * k, y: 11.5 * k))
-    path.move(to: CGPoint(x: 11.5 * k, y: 4.5 * k))
-    path.addLine(to: CGPoint(x: 4.5 * k, y: 11.5 * k))
-    return [Part(path: path, fills: false, opacity: 1)]
-  }
+  static let errorCross = close
 
   /// プロンプト矢印（Console JS 評価 `❯`）。
   static let evalPrompt = Glyph(viewBox: 16, stroke: 1.7) { k in

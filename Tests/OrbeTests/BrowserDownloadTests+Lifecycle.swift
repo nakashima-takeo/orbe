@@ -9,7 +9,7 @@ import XCTest
 /// 進行中予約の衝突回避・chunked 完了サイズ反映・空タブ初回ダウンロード完全リセット・
 /// 302 非 HTTP 遮断時の初回再試行維持・キャンセルおよびプロファイル削除解放を守る。
 extension BrowserDownloadTests {
-  /// 独立サーバー途中切断の `didFailWithError`・`.failed`・`onDownloadFailed`・`clearCompleted()` の進行中保護、
+  /// 独立サーバー途中切断の `didFailWithError`・`.failed`・`onDownloadFailed`・`clearCompleted(for:)` の進行中保護、
   /// 確定後 `onDownloadStarted` 発火（連番解決済み名）、およびディレクトリ作成失敗の非リークを守る。
   func testDownloadFailureByDisconnectDirectoryErrorAndStartAfterDestinationConfirmed() throws {
     let dir = try XCTUnwrap(BrowserDownloadManager.directoryOverride)
@@ -25,6 +25,7 @@ extension BrowserDownloadTests {
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     let (session, runtime) = try makeActiveSessionWithRuntime(now: { clock })
     defer { session.stop(flushingActiveTab: false) }
+    let profileId = runtime.profileId
     var started: [BrowserDownloadItem] = []
     var failed: [BrowserDownloadItem] = []
     session.downloadManager.onDownloadStarted = { started.append($0) }
@@ -39,13 +40,14 @@ extension BrowserDownloadTests {
     XCTAssertEqual(started[0].filename, "report (1).txt")
     XCTAssertEqual(started[0].destinationURL?.lastPathComponent, "report (1).txt")
 
-    // 2. 独立サーバー途中切断で .failed・onDownloadFailed 発火し、clearCompleted で .failed のみ除去される。
+    // 2. 独立サーバー途中切断で .failed・onDownloadFailed 発火し、clearCompleted(for:) で .failed のみ除去される。
     _ = session.openTab(url: cutServer.url(for: "/cut"))
     pumpMain(
       until: { started.contains { $0.filename == "cut.bin" } }, timeout: 8, "cut.bin 開始通知")
     _ = session.openTab(url: keepServer.url(for: "/keep"))
     pumpMain(
-      until: { session.downloadManager.activeDownloads.count == 2 }, timeout: 8, "2 本進行中")
+      until: { session.downloadManager.activeDownloads(for: profileId).count == 2 }, timeout: 8,
+      "2 本進行中")
     cutServer.stop()
     pumpMain(
       until: { failed.contains { $0.filename == "cut.bin" } }, timeout: 8,
@@ -55,14 +57,15 @@ extension BrowserDownloadTests {
       return XCTFail("期待状態 .failed ではない: \(failedItem.state)")
     }
     XCTAssertFalse(message.isEmpty)
-    XCTAssertEqual(session.downloadManager.activeDownloads.map(\.filename), ["keep.bin"])
-    XCTAssertTrue(session.downloadManager.hasFinishedItems)
-    session.downloadManager.clearCompleted()
+    XCTAssertEqual(
+      session.downloadManager.activeDownloads(for: profileId).map(\.filename), ["keep.bin"])
+    XCTAssertTrue(session.downloadManager.hasFinishedItems(for: profileId))
+    session.downloadManager.clearCompleted(for: profileId)
     XCTAssertEqual(
       session.downloadManager.items.map(\.filename), ["keep.bin"],
-      "clearCompleted() は .completed / .failed を除去し .inProgress を残す")
+      "clearCompleted(for:) は .completed / .failed を除去し .inProgress を残す")
     session.downloadManager.cancelAll()
-    session.downloadManager.clearCompleted()
+    session.downloadManager.clearCompleted(for: profileId)
 
     // 3. ディレクトリ作成失敗: .failed 遷移・onDownloadStarted 非発火・8 回失敗後も同時枠リークなし。
     try assertDirectoryCreateFailureDoesNotLeakSlots(
@@ -249,8 +252,10 @@ extension BrowserDownloadTests {
       until: { session.downloadManager.items.first?.state == .completed }, timeout: 8, "done-a 完了")
     _ = session.openTab(url: server.url(for: "/stream-a"))
     pumpMain(
-      until: { session.downloadManager.activeDownloads.count == 1 }, timeout: 8, "stream-a 進行中")
-    let cancelTargetId = try XCTUnwrap(session.downloadManager.activeDownloads.first?.id)
+      until: { session.downloadManager.activeDownloads(for: profileA.id).count == 1 }, timeout: 8,
+      "stream-a 進行中")
+    let cancelTargetId = try XCTUnwrap(
+      session.downloadManager.activeDownloads(for: profileA.id).first?.id)
     session.downloadManager.cancel(cancelTargetId)
     XCTAssertEqual(
       session.downloadManager.items.first { $0.id == cancelTargetId }?.state, .cancelled)
@@ -259,7 +264,7 @@ extension BrowserDownloadTests {
       holds(for: 0.2) {
         session.downloadManager.items.first { $0.id == cancelTargetId }?.state == .cancelled
       }, "キャンセル後に .failed で上書きされない")
-    session.downloadManager.clearCompleted()
+    session.downloadManager.clearCompleted(for: profileA.id)
     XCTAssertTrue(session.downloadManager.items.isEmpty)
 
     try assertProfileDeletionPurgesTargetDownloads(session: session, server: server)
@@ -321,7 +326,7 @@ extension BrowserDownloadTests {
       XCTAssertEqual(
         failedItems.last?.state, .failed(expectedDirError),
         "キャンセルエラーではなく createDirectory 失敗理由で即 .failed 遷移する")
-      XCTAssertTrue(session.downloadManager.activeDownloads.isEmpty)
+      XCTAssertTrue(session.downloadManager.activeDownloads(for: runtime.profileId).isEmpty)
     }
 
     // 8 回連続失敗後も同時進行上限 8 枠をリークしておらず、正常ディレクトリ復帰後の 9 回目が完了する。
@@ -331,33 +336,6 @@ extension BrowserDownloadTests {
     session.downloadManager.onDownloadCompleted = { _ in recovered = true }
     runtime.load(url)
     pumpMain(until: { recovered }, timeout: 8, "失敗後に同時進行枠がリークせず次ダウンロードが完了する")
-  }
-
-  private func assertNonHTTPRedirectPreservesInitialRetry(server: LocalLoopbackHTTPServer) throws {
-    let (session, runtime) = try makeActiveSessionWithRuntime()
-    defer { session.stop(flushingActiveTab: false) }
-    let spy = BrowserNavigationPolicySpy(target: runtime)
-    runtime.webView.navigationDelegate = spy
-    let redirURL = server.url(for: "/redir")
-
-    session.load(redirURL)
-    pumpMain(
-      until: {
-        spy.decisions.contains { $0.url?.scheme == "orbe-blocked" && $0.policy == .cancel }
-          && spy.failProvisionalCount >= 1 && !runtime.isProvisionalNavigation
-      }, timeout: 6, "302 非 HTTP 遮断で provisional 失敗へ着地する")
-    nextTurn()
-    XCTAssertTrue(runtime.hasNavigated)
-    XCTAssertEqual(runtime.lastRequestedURL, redirURL)
-    XCTAssertEqual(runtime.rawURL, redirURL.absoluteString)
-    XCTAssertTrue(runtime.canReloadOrStop, "302 非 HTTP 遮断後も初回再読込が有効のまま残る")
-    XCTAssertEqual(session.store.activeTab?.url, redirURL)
-
-    var recovered = false
-    runtime.onNavigationFinish = { recovered = true }
-    XCTAssertTrue(session.reloadPage())
-    pumpMain(until: { recovered }, timeout: 6, "再読込で 2 回目の通常ページへ復帰できる")
-    XCTAssertEqual(runtime.committedURL, redirURL)
   }
 
   private func assertProfileDeletionPurgesTargetDownloads(
@@ -373,21 +351,22 @@ extension BrowserDownloadTests {
       "A の完了項目")
     _ = session.openTab(url: server.url(for: "/stream-a"))
     pumpMain(
-      until: { session.downloadManager.activeDownloads.contains { $0.profileId == profileA.id } },
+      until: { !session.downloadManager.activeDownloads(for: profileA.id).isEmpty },
       timeout: 8, "A の進行中項目")
 
     session.selectSpace(.free(spaceB.id))
     _ = session.openTab(url: server.url(for: "/stream-b"))
     pumpMain(
-      until: { session.downloadManager.activeDownloads.contains { $0.profileId == profileB.id } },
+      until: { !session.downloadManager.activeDownloads(for: profileB.id).isEmpty },
       timeout: 8, "B の進行中項目")
 
     XCTAssertTrue(session.deleteProfile(profileA.id, reassigningTo: profileB.id))
     XCTAssertFalse(session.downloadManager.items.contains { $0.profileId == profileA.id })
-    XCTAssertEqual(session.downloadManager.activeDownloads.map(\.profileId), [profileB.id])
+    XCTAssertEqual(
+      session.downloadManager.items.filter(\.state.isInProgress).map(\.profileId), [profileB.id])
 
     session.stop(flushingActiveTab: false)
-    XCTAssertTrue(session.downloadManager.activeDownloads.isEmpty)
+    XCTAssertTrue(session.downloadManager.items.filter(\.state.isInProgress).isEmpty)
     XCTAssertEqual(session.downloadManager.items.first?.state, .cancelled)
   }
 }

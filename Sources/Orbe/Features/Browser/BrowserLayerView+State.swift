@@ -51,7 +51,6 @@ extension BrowserLayerView {
       && (newTabModel.isInputFocused || isTextEditorInside(newTabHost))
   }
 
-  var isEditingAnyURL: Bool { isEditingURL || isEditingNewTabURL }
   var isShowingHandoffCard: Bool { session.activeHandoffState != nil }
   var effectiveShowingHandoffCard: Bool {
     handoffCardModel.frozenState != nil || isShowingHandoffCard
@@ -124,7 +123,7 @@ extension BrowserLayerView {
 
   /// キービュー循環（`Tab` / `Shift+Tab`）を封じ込めるブラウザ内部の境界ビュー。
   var keyViewContainmentBoundary: NSView? {
-    guard mode == .full || ownsKeyRouting else { return nil }
+    guard !isHostOverlayOpen, mode == .full || ownsKeyRouting else { return nil }
     switch interactionContext.containmentBoundary(hasNavigatedWebView: hasLiveWebView) {
     case .jsDialog: return jsDialogHost
     case .popover: return popoverHost
@@ -221,6 +220,9 @@ extension BrowserLayerView {
     session.cancelActiveTabDialogs()
     closePopover()
     endURLEditingExternally()
+    if focusIsInside {
+      window?.makeFirstResponder(nil)
+    }
   }
 
   func windowDidBecomeKey() {
@@ -236,29 +238,27 @@ extension BrowserLayerView {
 
   func windowDidResignKey() {
     resizeHandle.cancelDragIfNeeded()
+    let wasHovered = isSheetHovered
+    let wasFocused = isBrowserFocused
     isSheetHovered = false
     session.cancelActiveTabDialogs()
     closePopover()
     setFocused(false)
+    if wasHovered && !wasFocused {
+      syncFocusAppearance()
+    }
   }
 
   func setMode(_ next: BrowserMode, animated: Bool) {
     guard next != mode else { return }
     let previous = mode
+    resizeHandle.cancelDragIfNeeded()
     let wasSidebarOpen = isSidebarOpen
     let wasNarrowOverlay = isSidebarOverlay
     let closingHandoff = (previous.isOpen && next == .closed) ? session.activeHandoffState : nil
     let closingWidth: CGFloat? =
       previous.isOpen && next == .closed && sheetView.frame.width > 0
       ? sheetView.frame.width : nil
-    resizeHandle.cancelDragIfNeeded()
-    if next.isOpen {
-      session.cancelActiveTabDialogs()
-    } else {
-      session.cancelAllPendingDialogs()
-      closeFindBar(focusingBrowser: false)
-      toastModel.clear()
-    }
     closePopover()
     if !next.isOpen && wasNarrowOverlay {
       switch previous {
@@ -270,11 +270,13 @@ extension BrowserLayerView {
     mode = next
     toolbar.mode = next
     if next.isOpen {
+      session.cancelActiveTabDialogs()
       endURLEditingKeepingFocus()
     } else {
+      session.cancelAllPendingDialogs()
+      closeFindBar(focusingBrowser: false)
+      toastModel.clear()
       endURLEditingExternally()
-    }
-    if !next.isOpen {
       isPeeking = false
       toolbar.isPeeking = false
       isSheetHovered = false

@@ -5,16 +5,19 @@ extension BrowserConsoleLog {
   static func bootstrapFetchHook(tagStr: String, maxSrc: Int) -> String {
     """
       if (typeof window.fetch === "function") {
-        const origFetch = window.fetch.bind(window);
-        window.fetch = function (input, init) {
+        const origFetch = window.fetch;
+        window.fetch = function () {
           \(bootstrapFetchRequestSetup(tagStr: tagStr, maxSrc: maxSrc))
-          const promise = origFetch(input, init);
+          const promise = _fnApply.call(origFetch, window, arguments);
           try {
             \(bootstrapFetchCallbacks(tagStr: tagStr))
-            if (promise instanceof Promise) {
-              _promiseThen.call(promise, onFulfilled, onRejected);
-            } else if (promise && typeof promise.then === "function") {
-              promise.then(onFulfilled, onRejected);
+            const handleFulfilled = (res) => { onFulfilled(res); return res; };
+            const handleRejected = (err) => { onRejected(err); throw err; };
+            if (promise instanceof _Promise) {
+              return _promiseThen.call(promise, handleFulfilled, handleRejected);
+            }
+            if (promise && typeof promise.then === "function") {
+              return promise.then(handleFulfilled, handleRejected);
             }
           } catch (_) {}
           return promise;
@@ -25,30 +28,44 @@ extension BrowserConsoleLog {
 
   private static func bootstrapFetchRequestSetup(tagStr: String, maxSrc: Int) -> String {
     """
+          const input = arguments.length > 0 ? arguments[0] : undefined;
+          const init = arguments.length > 1 ? arguments[1] : undefined;
           const reqDocId = docId;
           let started = 0;
           let reqUrl = "";
           let method = "GET";
           let signal = null;
           try { started = _perfNow(); } catch (_) {}
+          const inputIsObj = Boolean(input && typeof input === "object");
           try {
             if (typeof input === "string") {
               reqUrl = input;
-            } else if (input && typeof input === "object" && "url" in input) {
+            } else if (inputIsObj && "url" in input) {
               reqUrl = \(tagStr)(input.url);
-            } else {
+            } else if (arguments.length > 0) {
               reqUrl = \(tagStr)(input);
             }
           } catch (_) {}
           try {
-            const rawMethod = (init && init.method != null) ? init.method
-              : (input && typeof input === "object" && input.method != null ? input.method : "GET");
+            const initMethod = init ? init.method : undefined;
+            let rawMethod;
+            if (initMethod != null) {
+              rawMethod = initMethod;
+            } else if (inputIsObj) {
+              const inputMethod = input.method;
+              rawMethod = inputMethod != null ? inputMethod : "GET";
+            } else {
+              rawMethod = "GET";
+            }
             method = capStr(\(tagStr)(rawMethod).toUpperCase(), 64);
           } catch (_) {}
           try {
-            signal = (init && init.signal !== undefined)
-              ? init.signal
-              : (input && typeof input === "object" ? input.signal : null);
+            const initSignal = init ? init.signal : undefined;
+            if (initSignal !== undefined) {
+              signal = initSignal;
+            } else if (inputIsObj) {
+              signal = input.signal;
+            }
           } catch (_) {}
           const safeUrl = capStr(reqUrl, \(maxSrc));
     """
@@ -61,8 +78,9 @@ extension BrowserConsoleLog {
                 const durationMs = Math.max(0, Math.round(_perfNow() - started));
                 const resType = res && typeof res.type === "string" ? res.type : "";
                 const opaque = resType === "opaque" || resType === "opaqueredirect";
-                post({
-                  kind: "network", docId: reqDocId, transport: "fetch", method, url: safeUrl,
+                postNetwork({
+                  kind: "network", token: bridgeToken, docId: reqDocId, transport: "fetch",
+                  method, url: safeUrl,
                   status: (res && res.status) || 0,
                   statusText: capStr(String((res && res.statusText) || ""), 256),
                   durationMs, aborted: false, opaque
@@ -105,8 +123,9 @@ extension BrowserConsoleLog {
                   statusText = msg
                     || (err !== undefined && err !== null ? \(tagStr)(err) : "Network error");
                 }
-                post({
-                  kind: "network", docId: reqDocId, transport: "fetch", method, url: safeUrl,
+                postNetwork({
+                  kind: "network", token: bridgeToken, docId: reqDocId, transport: "fetch",
+                  method, url: safeUrl,
                   status: 0, statusText: capStr(statusText, 256),
                   durationMs, aborted: isAbort, opaque: false
                 });
@@ -152,9 +171,9 @@ extension BrowserConsoleLog {
           state.reported = true;
           try {
             const durationMs = Math.max(0, Math.round(_perfNow() - state.started));
-            post({
-              kind: "network", docId: state.docId, transport: "xhr", method: state.method,
-              url: state.url, status, statusText: capStr(statusText, 256),
+            postNetwork({
+              kind: "network", token: bridgeToken, docId: state.docId, transport: "xhr",
+              method: state.method, url: state.url, status, statusText: capStr(statusText, 256),
               durationMs, aborted, opaque: false
             });
           } catch (_) {}
@@ -219,7 +238,7 @@ extension BrowserConsoleLog {
               url: capStr(\(tagStr)(url || ""), \(maxSrc))
             });
           } catch (_) {}
-          const res = origOpen.apply(this, arguments);
+          const res = _fnApply.call(origOpen, this, arguments);
           try {
             if (prev && _wmGet.call(active, this) === prev) {
               _wmDelete.call(active, this);
@@ -245,7 +264,7 @@ extension BrowserConsoleLog {
             _wmSet.call(active, this, state);
           } catch (_) {}
           try {
-            return origSend.apply(this, arguments);
+            return _fnApply.call(origSend, this, arguments);
           } catch (err) {
             try {
               if (state && _wmGet.call(active, this) === state) _wmDelete.call(active, this);

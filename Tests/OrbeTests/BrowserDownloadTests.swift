@@ -101,6 +101,16 @@ final class BrowserDownloadTests: OrbeTestCase {
       BrowserDownloadPath.uniqueDestinationURL(in: dir, filename: "README").lastPathComponent,
       "README (1)")
 
+    // 壊れたシンボリックリンク（dangling symlink）も既存エントリとして検知し連番回避する。
+    let brokenLink = dir.appendingPathComponent("dangling.txt")
+    try FileManager.default.createSymbolicLink(
+      atPath: brokenLink.path, withDestinationPath: "/nonexistent/orbe-dangling-target")
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: brokenLink.path), "前提: stat では存在しない壊れたリンク")
+    XCTAssertEqual(
+      BrowserDownloadPath.uniqueDestinationURL(in: dir, filename: "dangling.txt").lastPathComponent,
+      "dangling (1).txt", "壊れたシンボリックリンクでも衝突回避して連番を振る")
+
     // ディスク未作成でも予約集合（大文字小文字違い含む）を避けて連番決定する。
     let emptyDir = TestScratch.caseDir.appendingPathComponent("dl-reserved", isDirectory: true)
     let reserved: Set<URL> = [

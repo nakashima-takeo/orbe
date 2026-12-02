@@ -352,15 +352,11 @@ extension BrowserLayerViewTests {
 
     browser.load(externalURL)
     flush(window)
-    assertHandoffCardIsolatesConsoleState(
-      browser: browser, runtimeBeforeCard: runtimeBeforeCard)
-
-    // 再度カードへ遷移してフォーカス保護を確認済み。
-    browser.load(externalURL)
-    flush(window)
     XCTAssertFalse(browser.consoleModel.isEvalFocused, "Console 評価欄無効化時にフォーカス状態を解除する")
     XCTAssertEqual(focusDropResponders, [], "Console 評価欄無効化時に焦点が NSWindow へ落ちない")
     XCTAssertTrue(window.firstResponder === browser)
+    assertHandoffCardIsolatesConsoleState(
+      browser: browser, runtimeBeforeCard: runtimeBeforeCard)
     browser.setConsoleOpen(false, focusingBrowser: false)
 
     // 狭幅右シートでオーバーレイサイドバー表示中に onOpenInApp を実行 → オーバーレイ閉鎖＋実読込完了。

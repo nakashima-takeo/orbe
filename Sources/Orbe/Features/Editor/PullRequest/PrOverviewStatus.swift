@@ -15,13 +15,13 @@ struct PrOverviewSection: View {
       if let count {
         Text("\(count)")
           .font(Font(Theme.Typography.editorPrSectionCount))
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
       }
       Spacer(minLength: 0)
       if let note {
         Text(note)
           .font(Font(Theme.Typography.editorPrSectionNote))
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
       }
     }
     .lineLimit(1)
@@ -67,7 +67,7 @@ struct PrOverviewStatus: View {
   /// 一度も読めずに失敗した値（読んでいる間は何も出さない）。
   @ViewBuilder private var unavailable: some View {
     if state.resultsFailure != nil {
-      PrStatusValue(text: l10n.string(.editorPrResultsUnavailable), color: Color.theme.textMuted)
+      PrStatusValue(text: l10n.string(.editorPrResultsUnavailable), color: Color.theme.editorMuted)
     }
   }
 }
@@ -82,7 +82,7 @@ private struct PrStatusRow<Content: View>: View {
     HStack(spacing: Theme.Layout.editorPrStatusGap) {
       Text(label)
         .font(Font(Theme.Typography.editorPrStatusLabel))
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .frame(width: Theme.Layout.editorPrStatusLabel, alignment: .leading)
       content()
       Spacer(minLength: 0)
@@ -139,7 +139,7 @@ private struct PrReviewStatus: View {
       }
       if results.unreadOpinions > 0 {
         Text(l10n.format(.editorPrMoreReviewers, results.unreadOpinions))
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
       }
     }
     .fixedSize()
@@ -156,17 +156,17 @@ private struct PrReviewStatus: View {
     case .changesRequested:
       PrStatusValue(
         text: l10n.string(.editorPrChangesRequested), glyph: EditorGlyphs.changesRequestedStatus,
-        color: Color.theme.stateWaiting)
+        color: Color.theme.editorWaiting)
     case .reviewRequired:
-      PrStatusValue(text: l10n.string(.editorPrReviewRequired), color: Color.theme.textMuted)
+      PrStatusValue(text: l10n.string(.editorPrReviewRequired), color: Color.theme.editorMuted)
     case nil:
-      PrStatusValue(text: l10n.string(.editorPrNoReviews), color: Color.theme.textMuted)
+      PrStatusValue(text: l10n.string(.editorPrNoReviews), color: Color.theme.editorMuted)
     }
   }
 }
 
 /// レビュアーの札（`.rc`。高さ 22・左 3 右 10・丸・地 ink .07・primary・間 6）: 頭文字の丸と名前と状態（sans 11.5。承認は
-/// success、修正依頼は stateWaiting）。
+/// success、修正依頼は editorWaiting）。
 private struct PrReviewerChip: View {
   let opinion: GitHubPullRequestResults.Opinion
   @Environment(\.localization) private var l10n
@@ -178,7 +178,7 @@ private struct PrReviewerChip: View {
       Text(opinion.author).foregroundStyle(Color.theme.textPrimary)
       Text(l10n.string(approved ? .editorPrApproved : .editorPrChangesRequested))
         .font(Font(Theme.Typography.editorPrReviewerState))
-        .foregroundStyle(approved ? Color.theme.success : Color.theme.stateWaiting)
+        .foregroundStyle(approved ? Color.theme.success : Color.theme.editorWaiting)
     }
     .padding(.leading, Theme.Layout.editorPrReviewerChipPadLeading)
     .padding(.trailing, Theme.Layout.editorPrReviewerChipPadTrailing)
@@ -209,7 +209,7 @@ private struct PrChecksStatus: View {
         if counts[.failed] > 1 {
           PrMutedDot()
           Text(l10n.format(.editorPrMoreChecks, counts[.failed] - 1))
-            .foregroundStyle(Color.theme.textMuted)
+            .foregroundStyle(Color.theme.editorMuted)
         }
       }
     }
@@ -239,16 +239,16 @@ private struct PrChecksStatus: View {
     case .running:
       PrStatusValue(
         text: l10n.format(.editorPrChecksRunning, counts[.running]),
-        glyph: EditorGlyphs.checksRunning, color: Color.theme.stateWaiting)
+        glyph: EditorGlyphs.checksRunning, color: Color.theme.editorWaiting)
     case .succeeded:
       PrStatusValue(
         text: l10n.format(.editorPrChecksSucceeded, counts[.succeeded]),
         glyph: EditorGlyphs.checkedOut, color: Color.theme.success)
     case .skipped:
       PrStatusValue(
-        text: l10n.format(.editorPrChecksSkipped, counts[.skipped]), color: Color.theme.textMuted)
+        text: l10n.format(.editorPrChecksSkipped, counts[.skipped]), color: Color.theme.editorMuted)
     case nil:
-      PrStatusValue(text: l10n.string(.editorPrNoChecks), color: Color.theme.textMuted)
+      PrStatusValue(text: l10n.string(.editorPrNoChecks), color: Color.theme.editorMuted)
     }
   }
 }
@@ -263,14 +263,14 @@ private struct PrCheckName: View {
       .font(Font(Theme.Typography.editorPrStatusStrong))
       .foregroundStyle(Color.theme.textPrimary)
     let meta = PrCheckText.meta(check, l10n.language)
-    if !meta.isEmpty { Text(meta).foregroundStyle(Color.theme.textMuted) }
+    if !meta.isEmpty { Text(meta).foregroundStyle(Color.theme.editorMuted) }
   }
 }
 
 /// 区切りの `·`（muted）。
 private struct PrMutedDot: View {
   var body: some View {
-    Text(verbatim: "·").foregroundStyle(Color.theme.textMuted)
+    Text(verbatim: "·").foregroundStyle(Color.theme.editorMuted)
   }
 }
 
@@ -366,9 +366,9 @@ enum PrCheckText {
   static func color(_ state: GitHubPullRequestResults.CheckState) -> Color {
     switch state {
     case .failed: Color.theme.danger
-    case .running: Color.theme.stateWaiting
+    case .running: Color.theme.editorWaiting
     case .succeeded: Color.theme.success
-    case .skipped: Color.theme.textMuted
+    case .skipped: Color.theme.editorMuted
     }
   }
 }

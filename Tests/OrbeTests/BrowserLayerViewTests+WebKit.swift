@@ -9,7 +9,7 @@ import XCTest
 /// スキーム制限（`decidePolicyFor`）・ポップアップ遮断と同一オリジン iframe 許可（`createWebViewWith`）・
 /// ビュー内 JS ダイアログ応答・初回失敗後の `⌘R` / 再読込復帰を守る。
 extension BrowserLayerViewTests {
-  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 同一面遷移を確かめる。
+  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 新規 `TODAY` タブ遷移を確かめる。
   func testWebKitIntegrationLocalHTMLDialogsAndPopup() throws {
     let hosted = hostBrowser()
     let browser = hosted.browser
@@ -46,14 +46,20 @@ extension BrowserLayerViewTests {
     pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログ応答完了")
     XCTAssertEqual(dialogResult, #"{"c":false,"p":null}"#)
 
-    // target="_blank"（新規ウィンドウ要求）は別窓を出さず同一 webView で開く。
+    // target="_blank"（新規ウィンドウ要求）は別窓を出さず現在スペースの新規 TODAY タブで開く。
     let beforePop = finishCount
     browser.load(server.url(for: "/page1.html"))
     pumpMain(until: { finishCount > beforePop }, timeout: 5, "page1 読み込み完了")
+    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
     let beforeBlank = finishCount
     webView.evaluateJavaScript("document.getElementById('go').click()")
-    pumpMain(until: { finishCount > beforeBlank }, timeout: 5, "target=_blank が同一面へ遷移する")
-    XCTAssertEqual(webView.url?.path, "/page2.html")
+    pumpMain(until: { finishCount > beforeBlank }, timeout: 5, "target=_blank が新規 TODAY タブで開く")
+    XCTAssertEqual(webView.url?.path, "/page1.html", "元タブのページは保持される")
+    let openedTab = try XCTUnwrap(browser.session.store.activeTab)
+    XCTAssertNotEqual(openedTab.id, originTabId)
+    XCTAssertEqual(openedTab.section, .today)
+    XCTAssertTrue(browser.webView !== webView)
+    XCTAssertEqual(browser.webView?.url?.path, "/page2.html")
   }
 
   /// メインフレームの非 HTTP(S) スキーム（`file:`・`data:` 通常遷移・未登録カスタムスキーム）と自動 `window.open`、
@@ -107,23 +113,10 @@ extension BrowserLayerViewTests {
     }
     XCTAssertEqual(finishCount, 1, "遮断したメインフレーム遷移で完了回数が増えない")
 
-    // 危険な target="_blank"（about:blank / data: / カスタム / 異オリジン・sandbox iframe）を遮断する。
-    webView.evaluateJavaScript(Self.triggerBlockedNavigationsJS)
-    waitForJS(
-      "return await window.__waitFor(() => window.__acks.length >= 2);",
-      in: webView, "クロスオリジン・sandboxed 両 iframe がクリックを実行した")
-    XCTAssertTrue(
-      holds(for: 0.2) { webView.url == mainURL && finishCount == 1 },
-      "非 HTTP(S)・自動ポップアップ・クロスオリジン/sandboxed iframe からの遷移はすべて遮断される")
-    XCTAssertEqual(browser.toolbar.displayURL?.path, "/main")
-
-    // 対の経路: 同一オリジン iframe からの target="_blank" HTTP リンクは同一面で開ける。
-    let startsBeforeAllow = spy.provisionalStartCount
-    webView.evaluateJavaScript(
-      "document.getElementById('sameFrame').contentDocument.getElementById('go').click()")
-    pumpMain(until: { finishCount >= 2 }, timeout: 5, "同一オリジン iframe の target=_blank が開く")
-    XCTAssertGreaterThan(spy.provisionalStartCount, startsBeforeAllow)
-    XCTAssertEqual(webView.url?.path, "/same-target")
+    // 危険な target="_blank"（about:blank / data: / カスタム / 異オリジン・sandbox iframe）および
+    // UIDelegate の HTTP(S) URL 検証ガードを独立に検証する。
+    try assertBlockedAndAllowedTargetBlankPaths(
+      browser: browser, runtime: runtime, spy: spy, mainURL: mainURL, finishCount: { finishCount })
   }
 
   /// 初回遷移が接続拒否で失敗（`webView.url == nil`）した後、サーバーが起動してから `⌘R` や再読込ボタンを
@@ -178,7 +171,7 @@ extension BrowserLayerViewTests {
     let mainURL: URL
   }
 
-  private func waitForJS(
+  func waitForJS(
     _ body: String, in webView: WKWebView, _ label: String,
     file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -256,14 +249,6 @@ extension BrowserLayerViewTests {
     </script>
     """
 
-  private static let triggerBlockedNavigationsJS = """
-    document.getElementById('blank').click();
-    document.getElementById('data').click();
-    document.getElementById('custom').click();
-    document.getElementById('crossFrame').contentWindow.postMessage('go', '*');
-    document.getElementById('sandFrame').contentWindow.postMessage('go', '*');
-    """
-
   private static func policyTestRoutes(crossURL: String) -> [String: String] {
     [
       "/main": """
@@ -301,7 +286,15 @@ extension BrowserLayerViewTests {
       });
       </script>
       """,
-      "/same-child": "<!doctype html><a id='go' href='/same-target' target='_blank'>go</a>",
+      "/same-child": """
+      <!doctype html><a id='go' href='/same-target' target='_blank'>go</a>
+      <script>
+      window.addEventListener('message', () => {
+        document.getElementById('go').click();
+        parent.postMessage('same-clicked', '*');
+      });
+      </script>
+      """,
       "/same-target": "<!doctype html><p>allowed</p>",
       "/auto-popup": "<!doctype html><p>should not open</p>",
       "/sand-hijack": "<!doctype html><p>should not open</p>",

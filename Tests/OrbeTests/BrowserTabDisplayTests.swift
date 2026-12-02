@@ -22,6 +22,26 @@ final class BrowserTabDisplayTests: OrbeTestCase {
     XCTAssertEqual(BrowserTabDisplay.sanitizeTitle(bidiOnly), "")
   }
 
+  /// タイトルは既定 256 スカラー上限へ収められ、先頭空白・Bidi 文字を出力枠消費せず読み飛ばしつつ
+  /// 走査上限（`limit * 4`）で打ち切って巨大入力・絵文字混在でも無制限確保しない。
+  func testSanitizeTitleCapsAt256ScalarsAndBoundsScanLength() {
+    let overLimit = String(repeating: "a", count: 500)
+    let capped = BrowserTabDisplay.sanitizeTitle(overLimit)
+    XCTAssertEqual(capped.unicodeScalars.count, BrowserTabDisplay.maxTitleLength)
+    XCTAssertEqual(capped, String(repeating: "a", count: BrowserTabDisplay.maxTitleLength))
+
+    let withLeadingNoise =
+      String(repeating: " \u{202E}\n\t", count: 20) + String(repeating: "🎉", count: 300)
+    let emojiCapped = BrowserTabDisplay.sanitizeTitle(withLeadingNoise)
+    XCTAssertEqual(emojiCapped.unicodeScalars.count, BrowserTabDisplay.maxTitleLength)
+    XCTAssertTrue(emojiCapped.hasPrefix("🎉"), "先頭空白・Bidi 制御文字は出力文字数枠を消費せず除去される")
+
+    // 走査上限（limit * 4 = 1024）を超える先頭不可視文字の後ろは打ち切られる。
+    let hugeNoiseThenText = String(repeating: "\u{202E}", count: 2_000) + "tail"
+    XCTAssertEqual(BrowserTabDisplay.sanitizeTitle(hugeNoiseThenText), "")
+    XCTAssertEqual(BrowserTabDisplay.sanitizeTitle("hello", limit: 0), "")
+  }
+
   /// `title` と `shortLabel` はサニタイズ済みタイトルを優先し、空ならホスト（`shortLabel` は `www.` 除去）、
   /// それも無ければフォールバックへ降り、危険ホストも再パーセントエンコードで無害化する。
   func testTitleAndShortLabelFallbackAndSanitizeHosts() throws {
@@ -31,7 +51,7 @@ final class BrowserTabDisplayTests: OrbeTestCase {
       "Docs Guide")
     XCTAssertEqual(
       BrowserTabDisplay.title(url: url, title: "\u{202E}\t ", fallback: "New Tab"),
-      "www.Example.COM")
+      "www.example.com")
     XCTAssertEqual(
       BrowserTabDisplay.shortLabel(url: url, title: "  ", fallback: "New Tab"),
       "example.com")

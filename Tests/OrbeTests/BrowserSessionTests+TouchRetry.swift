@@ -143,4 +143,73 @@ extension BrowserSessionTests {
       store.tab(id: tab.id)?.lastActiveAt, initialLastActive,
       "store.available == true の失敗ではリトライでメモリのみ上書きしない")
   }
+
+  /// `removeLocalSpace` で初回運転中 DB 破損が起きても、非永続転落直後の 1 回リトライで削除済み workspace の
+  /// ローカルスペース・配下タブ・ランタイムを完全に解放・`invalidate()` し、非破損エラーでは誤削除しない。
+  func testRemoveLocalSpaceRetriesOnceOnCorruptionAndReleasesRuntimeWithoutRetryingNonCorruption()
+    throws
+  {
+    let originalOverride = BrowserPersistence.folderOverride
+    defer { BrowserPersistence.folderOverride = originalOverride }
+
+    try assertRemoveLocalSpaceRetriesOnCorruption()
+    try assertRemoveLocalSpaceDoesNotRetryOnNonCorruptionFailure()
+  }
+
+  private func assertRemoveLocalSpaceRetriesOnCorruption() throws {
+    let clock = Self.baseTime
+    let env = try openCorruptiblePersistentSession(
+      subpath: "remove-local-corrupt/browser", clock: { clock })
+    let (store, session) = (env.store, env.session)
+    defer { session.stop(flushingActiveTab: false) }
+
+    let wsDoomed = UUID()
+    let wsOther = UUID()
+    session.syncCurrentWorkspace(wsDoomed, name: "Doomed")
+    let localDoomed = try XCTUnwrap(store.localSpace(for: wsDoomed))
+    let tab = try XCTUnwrap(
+      session.openTab(
+        in: localDoomed.id, section: .today, url: URL(string: "https://docs.orbe.dev/doomed")!,
+        activate: true))
+    let runtime = try XCTUnwrap(session.ensureRuntime(for: tab))
+    XCTAssertFalse(runtime.isInvalidated, "前提: ランタイムが生成済み")
+    session.syncCurrentWorkspace(wsOther, name: "Other")
+
+    try corruptDatabaseFile(env.dbFile, db: env.db)
+    session.removeLocalSpace(for: wsDoomed)
+
+    XCTAssertFalse(store.available, "破損検知で非永続へ転落する")
+    XCTAssertNil(store.localSpace(for: wsDoomed), "リトライでローカルスペースが解放される")
+    XCTAssertNil(store.tab(id: tab.id), "配下タブが孤児残留しない")
+    XCTAssertNil(session.runtimes[tab.id], "配下ランタイムが辞書から除去される")
+    XCTAssertTrue(runtime.isInvalidated, "配下ランタイムが invalidate() される")
+  }
+
+  private func assertRemoveLocalSpaceDoesNotRetryOnNonCorruptionFailure() throws {
+    let clock = Self.baseTime
+    let env = try openCorruptiblePersistentSession(
+      subpath: "remove-local-trigger-fail/browser", clock: { clock })
+    let (store, session) = (env.store, env.session)
+    defer { session.stop(flushingActiveTab: false) }
+
+    let wsKeep = UUID()
+    session.syncCurrentWorkspace(wsKeep, name: "Keep")
+    let localKeep = try XCTUnwrap(store.localSpace(for: wsKeep))
+    let tab = try XCTUnwrap(
+      session.openTab(
+        in: localKeep.id, section: .today, url: URL(string: "https://docs.orbe.dev/keep")!,
+        activate: true))
+    let runtime = try XCTUnwrap(session.ensureRuntime(for: tab))
+
+    try env.db.exec(
+      """
+      CREATE TRIGGER block_delete_space BEFORE DELETE ON spaces
+      BEGIN SELECT RAISE(ABORT, 'blocked-delete-space'); END;
+      """)
+    session.removeLocalSpace(for: wsKeep)
+
+    XCTAssertTrue(store.available, "非破損エラーでは非永続へ転落しない")
+    XCTAssertNotNil(store.localSpace(for: wsKeep), "非破損エラーではローカルスペースを誤削除しない")
+    XCTAssertFalse(runtime.isInvalidated, "非破損エラーではランタイムを破棄しない")
+  }
 }

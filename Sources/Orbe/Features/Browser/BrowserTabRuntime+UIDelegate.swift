@@ -12,18 +12,7 @@ extension BrowserTabRuntime: WKUIDelegate {
       BrowserURLInput.isValidHTTPNavigationURL(url),
       isAllowedSameOriginFrame(navigationAction.sourceFrame)
     else { return nil }
-    if shouldInterceptMainFrameNavigation?(url, true) == true {
-      return nil
-    }
-    lastRequestedURL = url
-    let initialItem = webView.backForwardList.currentItem
-    let allowsSameDocument = allowsSameDocumentLoadCompletion(to: url, in: webView)
-    let navigation = webView.load(navigationAction.request)
-    beginPendingNavigation(
-      PendingNavigation(
-        navigation: navigation, requestedURL: url,
-        allowsSameDocumentCompletion: allowsSameDocument,
-        initialBackForwardItem: initialItem))
+    onOpenNewTabRequest?(navigationAction.request)
     return nil
   }
 

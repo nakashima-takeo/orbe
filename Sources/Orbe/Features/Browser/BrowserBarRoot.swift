@@ -175,7 +175,15 @@ private struct BrowserURLBar: View {
       }
       if model.isEditingURL {
         BrowserInlineTextField(
-          text: $model.editingText,
+          text: Binding(
+            get: { model.editingText },
+            set: { next in
+              if model.editingText != next {
+                model.editingText = next
+                model.truncatedEditOriginal = nil
+              }
+            }
+          ),
           placeholder: localization.string(.browserBarURLPlaceholder),
           font: Theme.Typography.browserURL,
           focusToken: model.editSessionToken,

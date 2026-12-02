@@ -85,10 +85,8 @@ private struct MarkedTextObserver: NSViewRepresentable {
         subscribe()
       } else {
         unsubscribe()
-        // 非フォーカス欄は変換していない＝composing は false 固定。update 経路から SwiftUI state を
-        // 同期で触らないよう次 tick へ逃がす（TrafficLightsProbe と同流儀）。
-        DispatchQueue.main.async { [weak self] in self?.onComposingChange(false) }
       }
+      scheduleEvaluation()
     }
 
     /// marked text の設定・変化は field editor の selection 変化通知で必ず飛ぶ。didChange も保険で拾う。
@@ -98,13 +96,9 @@ private struct MarkedTextObserver: NSViewRepresentable {
       for name in [NSTextView.didChangeSelectionNotification, NSText.didChangeNotification] {
         observers.append(
           center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            self?.evaluate()
+            self?.scheduleEvaluation()
           })
       }
-      // 初回評価も update 経路（updateNSView→setActive→subscribe）から SwiftUI state を同期で
-      // 触らないよう次 tick へ逃がす（false 経路・TrafficLightsProbe と同流儀）。通知駆動の evaluate は
-      // 元々 .main queue 経由で非同期のため、これで両経路とも update フェーズ外に揃う。
-      DispatchQueue.main.async { [weak self] in self?.evaluate() }
     }
 
     private func unsubscribe() {
@@ -112,9 +106,17 @@ private struct MarkedTextObserver: NSViewRepresentable {
       observers.removeAll()
     }
 
-    /// firstResponder（＝フォーカス欄の field editor）の marked text 有無を composing へ反映。
+    /// 評価を main のキューに積む。きっかけ（購読の開始・終了・通知）はどれも SwiftUI の view の更新の最中に起こりうる
+    /// （`updateNSView` から呼ばれる場合や、更新が欄の文字や選択を動かして通知が同期で届く場合）ため、`composing` へは更新の外で
+    /// 書く。評価はその時点の状態を読むので、遅れても古い値を書かない。
+    private func scheduleEvaluation() {
+      DispatchQueue.main.async { [weak self] in self?.evaluate() }
+    }
+
+    /// 購読中なら firstResponder（＝フォーカス欄の field editor）の marked text 有無を、購読していなければ false を
+    /// composing へ反映。
     private func evaluate() {
-      onComposingChange(IMEComposition.composingTextView(in: window) != nil)
+      onComposingChange(active && IMEComposition.composingTextView(in: window) != nil)
     }
   }
 }

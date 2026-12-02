@@ -78,6 +78,7 @@ extension WindowControllerBrowserTests {
     wc.browserView.focusBrowser()
     layout(wc)
     XCTAssertTrue(window.keyViewContainmentBoundary?() === webView)
+    try assertFullBrowserHostOverlayKeyLoopIsolation(in: wc, webView: webView, window: window)
     try assertKeyViewStaysInside(webView, in: window, label: "遷移済み WebView")
 
     // 3. URL 編集中・新タブ入力中・ポップオーバー・狭幅オーバーレイの封じ込め。

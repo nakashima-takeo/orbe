@@ -1,8 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// diff の本体——インラインなら新しい側の面 1 枚、並列なら左右 2 面と境の線（1px）、表示できないなら理由の一文（空状態と
-/// 同じ器）。見え方の付け外しは diff の `present` / `dismiss`。見せ方は本体の幅で決まる。
+/// diff の本体——インラインなら新しい側の面 1 枚、並列なら左右 2 面と境の線（1px。ドラッグで左右の幅を分け直す）、表示
+/// できないなら理由の一文（空状態と同じ器）。見え方の付け外しは diff の `present` / `dismiss`。見せ方は本体の幅で決まる。
 extension EditorPaneView {
   /// 本体が diff なら、その diff。
   var diff: EditorDiff? {
@@ -61,6 +61,7 @@ extension EditorPaneView {
     for view in diffViews { view.removeFromSuperview() }
     diffViews = []
     diffDivider.removeFromSuperview()
+    diffDividerHandle.removeFromSuperview()
     diff.dismiss()
   }
 
@@ -88,9 +89,11 @@ extension EditorPaneView {
     if surfaces.count == 2 {
       if diffDivider.superview !== belowBar {
         belowBar.addSubview(diffDivider, positioned: .below, relativeTo: headerHost)
+        belowBar.addSubview(diffDividerHandle, positioned: .above, relativeTo: headerHost)
       }
     } else {
       diffDivider.removeFromSuperview()
+      diffDividerHandle.removeFromSuperview()
     }
     paintDiffDivider()
     if restoringFocus, hadFocus, window?.firstResponder !== focusTarget {
@@ -106,8 +109,8 @@ extension EditorPaneView {
     }
   }
 
-  /// diff の面の矩形——見出しの下（並列なら、1px の境を挟んで左右に同じ幅。同じ幅にして余る 1pt は右端に残す——幅が
-  /// 違うと、同じ中身の行が左右で違う位置で折れる）。
+  /// diff の面の矩形——見出しの下（並列なら、1px の境を挟んで左右に、分け方で決まる幅。境の当たりは境の線を跨ぎ、境を
+  /// 動かせない幅では隠す）。
   func layoutDiff(_ diff: EditorDiff) {
     let rect = belowHeaderRect
     let surfaces = diffSurfaces(diff)
@@ -116,11 +119,42 @@ extension EditorPaneView {
       return
     }
     let line = Theme.Stroke.hairline
-    let side = ((rect.width - line) / 2).rounded(.down)
-    surfaces[0].view.frame = NSRect(x: rect.minX, y: rect.minY, width: side, height: rect.height)
-    diffDivider.frame = NSRect(x: rect.minX + side, y: rect.minY, width: line, height: rect.height)
+    let widths = diffSplit.widths(in: rect.width)
+    let edge = rect.minX + widths.left
+    surfaces[0].view.frame = NSRect(
+      x: rect.minX, y: rect.minY, width: widths.left, height: rect.height)
+    diffDivider.frame = NSRect(x: edge, y: rect.minY, width: line, height: rect.height)
     surfaces[1].view.frame = NSRect(
-      x: rect.minX + side + line, y: rect.minY, width: side, height: rect.height)
+      x: edge + line, y: rect.minY, width: widths.right, height: rect.height)
+    let handle = Theme.Layout.editorDiffDividerHandle
+    diffDividerHandle.frame = NSRect(
+      x: edge + (line - handle) / 2, y: rect.minY, width: handle, height: rect.height)
+    diffDividerHandle.isHidden = !widths.isMovable
+  }
+
+  /// 境の当たりを結ぶ——掴んだ起点は今の左の面の幅、ドラッグで分け直し、ダブルクリックで等分に戻す。
+  func wireDiffDivider() {
+    diffDividerHandle.shownWidth = { [weak self] in
+      guard let self else { return 0 }
+      return diffSplit.widths(in: belowHeaderRect.width).left
+    }
+    diffDividerHandle.onDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
+    diffDividerHandle.onDoubleClick = { [weak self] in self?.evenDiffSides() }
+  }
+
+  /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
+  func moveDiffDivider(toLeft left: CGFloat) {
+    guard diffSplit.moveDivider(toLeft: left, in: belowHeaderRect.width) else { return }
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+  }
+
+  /// 左右の面を等分に戻し、その場で置き直す。
+  func evenDiffSides() {
+    guard diffSplit != .even else { return }
+    diffSplit = .even
+    needsLayout = true
+    layoutSubtreeIfNeeded()
   }
 
   /// diff の面の焦点の知らせを結ぶ（新しい側の文書の知らせは、本体で編集する文書として `bindEditedDocument` が結ぶ）。
@@ -200,9 +234,10 @@ extension EditorPaneView {
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
   /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（本体は新しい PR の概要になる）。
   /// - 開いた diff の行を待っていれば、行ができたときに選ぶ。
-  /// - 面が見えていて、画面が Changes で diff が無く、一覧にファイルの行があれば、選んでいる行（ファイルの行でなければ
-  ///   先頭のファイルの行）を開く。画面は選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の
-  ///   画面は diff が無ければ概要を出すので、開かない。
+  /// - 面が見えていて、画面が Changes で diff が無く、一覧の行を今の status から作り終えていてファイルの行があれば、選んで
+  ///   いる行（ファイルの行でなければ先頭のファイルの行）を開く。作り終えるまでは、前の行が見えていても開かない。画面は
+  ///   選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の画面は diff が無ければ概要を
+  ///   出すので、開かない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
@@ -221,7 +256,7 @@ extension EditorPaneView {
       }
     }
     guard isFaceVisible, session.screen == .changes, session.changesDiff == nil,
-      let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
+      !scm.rowsArePending, let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
     else { return }
     try? openDiff(key)
   }

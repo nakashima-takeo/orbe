@@ -22,7 +22,7 @@ final class PrCommitRowView: ListRowView {
     _ = RowColors.of(appearance)
     _ = PrRowColors.of(appearance)
     TextLine.prepare([
-      Theme.Typography.editorPrRowName, Theme.Typography.editorPrCommitMeta,
+      Theme.Typography.editorPrCommitTitle, Theme.Typography.editorPrCommitMeta,
       Theme.Typography.editorScmDirectory,
     ])
   }
@@ -45,7 +45,7 @@ final class PrCommitRowView: ListRowView {
     case .commit(let commit, let isFirst):
       content = .commit(
         title: TextLine(
-          commit.headline, Theme.Typography.editorPrRowName, glyphs: .chrome(emoji: emoji)),
+          commit.headline, Theme.Typography.editorPrCommitTitle, glyphs: .chrome(emoji: emoji)),
         meta: TextLine(meta, Theme.Typography.editorPrCommitMeta, glyphs: .chrome(emoji: emoji)),
         isFirst: isFirst)
       setAccessibilityLabel("\(commit.headline), \(meta)")
@@ -67,23 +67,21 @@ final class PrCommitRowView: ListRowView {
 
   override func drawContent(_ colors: RowColors, in context: CGContext) {
     let pr = PrRowColors.of(effectiveAppearance)
-    let inset = Theme.Layout.editorPrRowInset
+    let inset = Theme.Layout.editorPrCommitInset
     switch content {
     case .note(let text):
-      let x = inset + 4 + Theme.Layout.editorPrGuide + 4
+      let x = inset + 4 + Theme.Layout.editorPrCommitGuide + 4
       text.draw(
         at: x, top: top(text), width: max(0, bounds.width - x - inset), colors.muted, context)
     case .commit(let title, let meta, let isFirst):
       let column = inset + 4
-      let guide = Theme.Layout.editorPrGuide
+      let guide = Theme.Layout.editorPrCommitGuide
       let lineX = column + (guide - 1) / 2
-      let lineTop: CGFloat = isFirst ? 13 : 0
-      context.setFillColor(pr.guide)
-      context.fill(NSRect(x: lineX, y: lineTop, width: 1, height: bounds.height - lineTop))
       let dot = Theme.Layout.editorPrCommitDot
       let ring = NSRect(x: column + (guide - dot) / 2, y: 9, width: dot, height: dot)
-      context.setFillColor(pr.commitDotGround)
-      context.fillEllipse(in: ring)
+      context.setFillColor(pr.commitLine)
+      if !isFirst { context.fill(NSRect(x: lineX, y: 0, width: 1, height: ring.minY)) }
+      context.fill(NSRect(x: lineX, y: ring.maxY, width: 1, height: bounds.height - ring.maxY))
       context.setStrokeColor(colors.muted)
       context.setLineWidth(1.5)
       context.strokeEllipse(in: ring.insetBy(dx: 0.75, dy: 0.75))

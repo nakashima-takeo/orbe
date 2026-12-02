@@ -22,47 +22,16 @@ extension BrowserLayerViewTests {
     ])
     defer { server.stop() }
     let hosted = hostBrowser()
-    let (window, browser) = (hosted.window, hosted.browser)
+    let browser = hosted.browser
     browser.setMode(.full, animated: false)
     browser.focusBrowser()
     loadAndWait(browser, url: server.url(for: "/home"))
 
-    // 1. URL 編集中は背後に畳まれた他ボタン（左端サイドバーボタン等）へ実クリックが通らない。
-    placeOffscreen(window)
-    browser.beginURLEditing()
-    flush(window)
-    let sidebarBefore = browser.isSidebarOpen
-    clickWindowPoint(NSPoint(x: 20, y: stageSize.height - 18), in: window)
-    XCTAssertEqual(browser.isSidebarOpen, sidebarBefore, "URL 編集中は畳まれたサイドバーボタンが反応しない")
+    // 1. 対確認（非編集時同座標でサイドバー反転）＋URL 編集中クリック非反応（前面ボタン含む）＋編集継続。
+    try assertURLEditingHitBlockingAndCommandOptionIFocus(in: hosted)
 
-    // 2. URL 編集中に ⌘⌥I を押すと、URL 編集を終了し Console を開いて焦点が WebView へ揃う。
-    browser.beginURLEditing()
-    flush(window)
-    XCTAssertTrue(browser.isEditingURL)
-    XCTAssertTrue(browser.performKeyEquivalent(with: .key("i", [.command, .option])))
-    flush(window)
-    XCTAssertFalse(browser.isEditingURL, "⌘⌥I でツールバー URL 編集を終了する")
-    XCTAssertTrue(browser.consoleModel.isOpen)
-    XCTAssertTrue(window.firstResponder === browser.webView, "⌘⌥I 後に WebView へ焦点を揃える")
-
-    // 3. ツールバー URL 欄と新タブ欄で通常語句を確定すると Google 検索 URL へ遷移要求される（狭幅オーバーレイも閉じる）。
-    browser.setMode(.sheet, animated: false)
-    browser.setSheetRatio(0.40)
-    hosted.stage.layoutSubtreeIfNeeded()
-    browser.setSidebarOpen(true)
-    XCTAssertTrue(browser.isSidebarOverlay, "前提: 狭幅オーバーレイ表示中")
-    XCTAssertTrue(browser.commitURLEditing("swift concurrency"))
-    XCTAssertFalse(browser.isSidebarOpen, "検索確定で狭幅オーバーレイが閉じる")
-    XCTAssertEqual(
-      browser.session.activeRuntime?.lastRequestedURL?.absoluteString,
-      "https://www.google.com/search?q=swift%20concurrency")
-
-    browser.openNewTab()
-    XCTAssertFalse(browser.commitNewTabURL("javascript: alert(1)"), "危険スキームは新タブでも拒否")
-    XCTAssertTrue(browser.commitNewTabURL("Error: 404"))
-    XCTAssertEqual(
-      browser.session.activeRuntime?.lastRequestedURL?.absoluteString,
-      "https://www.google.com/search?q=Error:%20404")
+    // 2. 実インターネット通信ゼロで Google 検索解決（ツールバー／新タブ・狭幅オーバーレイ閉鎖）を検証。
+    try assertOfflineGoogleSearchResolution(in: hosted)
   }
 
   /// `⋯` メニューの連続操作（表示倍率・ピン留め切替は維持）、ユーティリティポップオーバーから
@@ -127,6 +96,7 @@ extension BrowserLayerViewTests {
     browser.toggleMoreMenuPopover()
     browser.popoverModel.moreMenuActions.onOpenSettings()
     XCTAssertNil(browser.popoverState)
+    XCTAssertTrue(window.firstResponder === webView, "⋯ → 設定… クリック後も WebView へ焦点が戻る")
     XCTAssertEqual(windowCommands, [.showSettings])
 
     browser.toggleMoreMenuPopover()

@@ -20,6 +20,7 @@ final class BrowserSidebarActions {
 struct BrowserSidebarRoot: View {
   let store: BrowserStore
   let downloadManager: BrowserDownloadManager
+  let handoffStateStore: BrowserHandoffStateStore
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
   let actions: BrowserSidebarActions
@@ -112,8 +113,8 @@ struct BrowserSidebarRoot: View {
         LazyVGrid(columns: columns, spacing: Theme.Space.note) {
           ForEach(favorites) { tab in
             BrowserFavoriteTile(
-              tab: tab,
-              isActive: tab.id == activeTabId,
+              tab: tab, isActive: tab.id == activeTabId,
+              hasUnderlyingHandoffPage: handoffStateStore.states[tab.id]?.hasUnderlyingPage == true,
               localization: localization,
               onSelect: { actions.onSelectTab(tab.id) },
               onMenuAction: { actions.onTabMenuAction($0, tab.id) })
@@ -176,9 +177,11 @@ struct BrowserSidebarRoot: View {
   ) -> some View {
     BrowserSidebarTabRow(
       tab: tab, spaceKind: spaceKind, isActive: tab.id == activeTabId,
-      showsCloseOnHover: showsClose, localization: localization,
-      onSelect: { actions.onSelectTab(tab.id) }, onClose: { actions.onCloseTab(tab.id) },
-      onMenuAction: { actions.onTabMenuAction($0, tab.id) })
+      showsCloseOnHover: showsClose,
+      hasUnderlyingHandoffPage: handoffStateStore.states[tab.id]?.hasUnderlyingPage == true,
+      localization: localization, onSelect: { actions.onSelectTab(tab.id) },
+      onClose: { actions.onCloseTab(tab.id) }, onMenuAction: { actions.onTabMenuAction($0, tab.id) }
+    )
   }
 
   private func sectionHeader<Trailing: View>(
@@ -281,10 +284,7 @@ private struct BrowserProfilePillButton: View {
         .lineLimit(1)
         .truncationMode(.tail)
       if !profile.mcpAllowed {
-        BrowserGlyphView(
-          glyph: BrowserGlyphs.lock,
-          size: 10,
-          color: Color.theme.textMuted)
+        BrowserGlyphView(glyph: BrowserGlyphs.lock, size: 10, color: Color.theme.textMuted)
       }
     }
     .padding(.horizontal, 7)

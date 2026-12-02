@@ -13,11 +13,13 @@ extension BrowserStore {
     guard let space = space(id: spaceId) else { return .failed }
     if space.kind == .local && section == .favorite { return .failed }
     if let url, !BrowserURLInput.isValidHTTPNavigationURL(url) { return .failed }
+    let sanitizedURL = url.map(BrowserURLInput.strippingCredentials)
+    let sanitizedTitle = BrowserTabDisplay.sanitizeTitle(title)
     let instant = BrowserPersistence.storedInstant(now)
     let position = tabs(in: spaceId, section: section).count
     let created = BrowserTab(
       id: UUID(), spaceId: spaceId, section: section, position: position,
-      url: url, title: title, createdAt: instant, lastActiveAt: instant)
+      url: sanitizedURL, title: sanitizedTitle, createdAt: instant, lastActiveAt: instant)
     let nextSelection: BrowserActiveSpaceSelection? =
       if activate {
         Self.selection(for: space, currentWorkspaceId: currentWorkspaceId)
@@ -76,19 +78,21 @@ extension BrowserStore {
     guard BrowserURLInput.isValidHTTPNavigationURL(url),
       let index = tabs.firstIndex(where: { $0.id == tabId })
     else { return .failed }
+    let sanitizedURL = BrowserURLInput.strippingCredentials(url)
+    let sanitizedTitle = title.map { BrowserTabDisplay.sanitizeTitle($0) }
     let instant = BrowserPersistence.storedInstant(now)
     let existing = tabs[index]
     var updated = existing
-    updated.url = url
-    if let title, !title.isEmpty {
-      updated.title = title
-    } else if existing.url != url {
+    updated.url = sanitizedURL
+    if let sanitizedTitle, !sanitizedTitle.isEmpty {
+      updated.title = sanitizedTitle
+    } else if existing.url != sanitizedURL {
       updated.title = ""
     }
     updated.lastActiveAt = instant
     return commit { db, draft in
       try db?.updateTabNavigation(
-        tabId, url: url, title: updated.title, lastActiveAt: updated.lastActiveAt)
+        tabId, url: sanitizedURL, title: updated.title, lastActiveAt: updated.lastActiveAt)
       draft.tabs[index] = updated
       return updated
     }
@@ -114,11 +118,12 @@ extension BrowserStore {
 
   func updateTabTitle(_ tabId: UUID, title: String) -> BrowserStoreCommitResult<BrowserTab> {
     guard let index = tabs.firstIndex(where: { $0.id == tabId }) else { return .failed }
-    if tabs[index].title == title { return noopResult(tabs[index]) }
+    let sanitizedTitle = BrowserTabDisplay.sanitizeTitle(title)
+    if tabs[index].title == sanitizedTitle { return noopResult(tabs[index]) }
     var updated = tabs[index]
-    updated.title = title
+    updated.title = sanitizedTitle
     return commit { db, draft in
-      try db?.updateTabTitle(tabId, title: title)
+      try db?.updateTabTitle(tabId, title: sanitizedTitle)
       draft.tabs[index] = updated
       return updated
     }
@@ -187,7 +192,7 @@ extension BrowserStore {
     }
   }
 
-  /// 手動整理（`Clear · 12h`）。指定スペースの全 `TODAY` タブを削除し、URL 付きタブを履歴へ積む。
+  /// 手動一括整理。指定スペースの全 `TODAY` タブを削除し、URL 付きタブを履歴へ積む。
   func clearTodayTabs(in spaceId: UUID, now: Date = Date()) -> BrowserStoreCommitResult<[UUID]> {
     guard space(id: spaceId) != nil else { return .failed }
     let targets = tabs(in: spaceId, section: .today)
@@ -298,17 +303,19 @@ extension BrowserStore {
   private func recordClosedEntry(
     _ record: ClosedTabRecord, db: BrowserDatabase?, draft: inout BrowserMemory
   ) throws {
+    let sanitizedURL = BrowserURLInput.strippingCredentials(record.url)
+    let sanitizedTitle = BrowserTabDisplay.sanitizeTitle(record.title)
     let entryId: Int64
     if let db {
       entryId = try db.insertClosedTab(
-        url: record.url, title: record.title, originalSpaceId: record.spaceId,
+        url: sanitizedURL, title: sanitizedTitle, originalSpaceId: record.spaceId,
         closedAt: record.closedAt)
       try db.trimClosedTabs(limit: Self.closedTabLimit)
     } else {
       entryId = allocateInMemoryClosedTabId(for: draft)
     }
     let entry = BrowserClosedTab(
-      id: entryId, url: record.url, title: record.title, originalSpaceId: record.spaceId,
+      id: entryId, url: sanitizedURL, title: sanitizedTitle, originalSpaceId: record.spaceId,
       closedAt: record.closedAt)
     draft.closedTabs.insert(entry, at: 0)
     if draft.closedTabs.count > Self.closedTabLimit {

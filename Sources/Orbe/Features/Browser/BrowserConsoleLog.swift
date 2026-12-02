@@ -10,7 +10,9 @@ final class BrowserConsoleLog {
   static let maxMessageLength = 2048
   static let maxSourceLength = 512
   static let maxDocIdUTF8Bytes = 128
+  static let maxURLUTF8Bytes = 16_384
   static let maxMethodLength = 32
+  private static let maxTokenUTF8Bytes = 64
   private static let maxKindUTF8Bytes = 32
   private static let maxLevelUTF8Bytes = 16
   private static let maxTransportUTF8Bytes = 16
@@ -32,13 +34,15 @@ final class BrowserConsoleLog {
   private(set) var networkEntries: [BrowserNetworkEntry] = []
   private(set) var errorCount = 0
 
-  @ObservationIgnored let bfcacheToken = UUID().uuidString
+  @ObservationIgnored let bridgeToken = UUID().uuidString
   @ObservationIgnored private var activeDocId: String?
   @ObservationIgnored private var committedOrigin: OriginKey?
   @ObservationIgnored private var commitPhase: CommitPhase = .idle
   @ObservationIgnored private var retiredDocIds: Set<String> = []
   @ObservationIgnored private var retiredDocIdOrder: [String] = []
   @ObservationIgnored private var documentGeneration: UInt64 = 0
+  @ObservationIgnored private var consoleRateBucket = BrowserConsoleRateBucket()
+  @ObservationIgnored private var networkRateBucket = BrowserConsoleRateBucket()
   @ObservationIgnored private let now: () -> Date
   @ObservationIgnored var onChange: (() -> Void)?
 
@@ -76,6 +80,9 @@ final class BrowserConsoleLog {
   ) {
     guard acceptsSenderOrigin(senderOrigin, webViewOrigin: webViewOrigin),
       let dict = body as? [String: Any],
+      let token = dict["token"] as? String,
+      Self.fitsWithinUTF8Bytes(token, limit: Self.maxTokenUTF8Bytes),
+      token == bridgeToken,
       let kind = dict["kind"] as? String,
       Self.fitsWithinUTF8Bytes(kind, limit: Self.maxKindUTF8Bytes),
       let docId = dict["docId"] as? String,
@@ -90,10 +97,10 @@ final class BrowserConsoleLog {
       handleBFCacheRestorePayload(
         dict, docId: docId, senderOrigin: senderOrigin, frameURL: frameURL)
     case "console":
-      guard accepts(docId: docId) else { return }
+      guard accepts(docId: docId), consoleRateBucket.consume(at: now()) else { return }
       recordConsolePayload(dict)
     case "network":
-      guard accepts(docId: docId) else { return }
+      guard accepts(docId: docId), networkRateBucket.consume(at: now()) else { return }
       recordNetworkPayload(dict)
     default:
       break
@@ -105,7 +112,7 @@ final class BrowserConsoleLog {
   ) {
     guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
     let incomingNormalized =
-      (frameURL ?? (dict["url"] as? String).flatMap(URL.init(string:)))
+      (frameURL ?? Self.boundedURL(from: dict["url"]))
       .flatMap(Self.normalizedDocumentURL)
     retireCurrentDocIdIfNeeded()
     activeDocId = docId
@@ -130,11 +137,9 @@ final class BrowserConsoleLog {
   private func handleBFCacheRestorePayload(
     _ dict: [String: Any], docId: String, senderOrigin: OriginKey?, frameURL: URL?
   ) {
-    guard dict["token"] as? String == bfcacheToken,
-      activeDocId != docId, !retiredDocIds.contains(docId)
-    else { return }
+    guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
     let locationNormalized =
-      ((dict["url"] as? String).flatMap(URL.init(string:)) ?? frameURL)
+      (Self.boundedURL(from: dict["url"]) ?? frameURL)
       .flatMap(Self.normalizedDocumentURL)
     retireCurrentDocIdIfNeeded()
     activeDocId = docId
@@ -149,20 +154,11 @@ final class BrowserConsoleLog {
     resetBuffers()
   }
 
-  private func recordConsolePayload(_ dict: [String: Any]) {
-    let rawLevelStr = dict["level"] as? String ?? "log"
-    let rawLevel =
-      Self.fitsWithinUTF8Bytes(rawLevelStr, limit: Self.maxLevelUTF8Bytes)
-      ? rawLevelStr.lowercased() : "log"
-    let level = Self.consoleLevel(from: rawLevel)
-    let message = dict["message"] as? String ?? ""
-    let source = dict["source"] as? String ?? ""
-    appendConsoleEntry(level: level, message: message, source: source)
-  }
-
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
   /// `documentStart` 受領済み新文書とオリジンおよび正規化 URL の双方が一致する場合のみ初期エラーを保持する。
   func handleDidCommit(url: URL? = nil) {
+    consoleRateBucket.reset()
+    networkRateBucket.reset()
     let nextOrigin = Self.normalizedOrigin(from: url)
     let nextNormalized = url.flatMap(Self.normalizedDocumentURL)
     committedOrigin = nextOrigin
@@ -195,12 +191,12 @@ final class BrowserConsoleLog {
     resetBuffers()
   }
 
-  /// 視覚確認・テスト用にログを直接追加する。赤エラーバッジは `.error` のみへ累計加算する。
+  /// Console ログを追記する。赤エラーバッジは `.error` のみへ累計加算する（テスト・視覚確認からの直接投入にも使う）。
   func appendConsoleEntry(level: BrowserConsoleLevel, message: String, source: String = "") {
     let entry = BrowserConsoleEntry(
       id: UUID(), level: level,
       message: Self.sanitize(message, limit: Self.maxMessageLength),
-      source: Self.sanitize(source, limit: Self.maxSourceLength),
+      source: Self.sanitizeConsoleSource(source, limit: Self.maxSourceLength),
       timestamp: now())
     entries.append(entry)
     if entries.count > Self.maxEntries {
@@ -212,7 +208,7 @@ final class BrowserConsoleLog {
     onChange?()
   }
 
-  /// 視覚確認・テスト用に Network ログを直接追加する。
+  /// Network ログを追記し、失敗エラー時は Console へもエラー行を追加する（テスト・視覚確認からの直接投入にも使う）。
   func appendNetworkEntry(_ entry: BrowserNetworkEntry) {
     networkEntries.append(entry)
     if networkEntries.count > Self.maxEntries {
@@ -272,23 +268,36 @@ final class BrowserConsoleLog {
       onChange?()
     }
   }
+}
 
-  private func recordNetworkPayload(_ dict: [String: Any]) {
+// MARK: - ペイロード記録
+
+extension BrowserConsoleLog {
+  fileprivate func recordConsolePayload(_ dict: [String: Any]) {
+    let rawLevelStr = dict["level"] as? String ?? "log"
+    let rawLevel =
+      Self.fitsWithinUTF8Bytes(rawLevelStr, limit: Self.maxLevelUTF8Bytes)
+      ? rawLevelStr.lowercased() : "log"
+    let level = Self.consoleLevel(from: rawLevel)
+    let message = dict["message"] as? String ?? ""
+    let source = dict["source"] as? String ?? ""
+    appendConsoleEntry(level: level, message: message, source: source)
+  }
+
+  fileprivate func recordNetworkPayload(_ dict: [String: Any]) {
     guard let rawTransportStr = dict["transport"] as? String,
       Self.fitsWithinUTF8Bytes(rawTransportStr, limit: Self.maxTransportUTF8Bytes)
     else { return }
     let rawTransport = rawTransportStr.lowercased()
     guard rawTransport == "fetch" || rawTransport == "xhr" else { return }
     let rawMethod = dict["method"] as? String ?? "GET"
-    let cleanedMethod = Self.sanitize(rawMethod, limit: Self.maxMethodLength)
-      .replacingOccurrences(of: "\n", with: "")
-      .replacingOccurrences(of: "\t", with: "")
+    let cleanedMethod = Self.sanitizeSingleLine(rawMethod, limit: Self.maxMethodLength)
       .trimmingCharacters(in: .whitespaces)
       .uppercased()
     let method = cleanedMethod.isEmpty ? "GET" : cleanedMethod
-    let url = Self.sanitize(dict["url"] as? String ?? "", limit: Self.maxSourceLength)
+    let url = Self.sanitizeURLString(dict["url"] as? String ?? "", limit: Self.maxSourceLength)
     let status = (dict["status"] as? NSNumber)?.intValue ?? 0
-    let statusText = Self.sanitize(dict["statusText"] as? String ?? "", limit: 128)
+    let statusText = Self.sanitizeSingleLine(dict["statusText"] as? String ?? "", limit: 128)
     let durationMs = max(0, (dict["durationMs"] as? NSNumber)?.intValue ?? 0)
     let aborted = (dict["aborted"] as? NSNumber)?.boolValue ?? false
     let isOpaque = (dict["opaque"] as? NSNumber)?.boolValue ?? false

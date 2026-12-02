@@ -14,7 +14,7 @@ extension BrowserLayerView {
     let didSwitchTarget = displayedSpaceId != nextSpaceId || displayedTabId != nextTabId
     let preserveChrome = preservingChromeInteraction && !didSwitchTarget
     let wasFocused = focusIsInside
-    mountedRuntime?.dialogQueue.cancelAll()
+    let previousRuntime = mountedRuntime
     if didSwitchTarget {
       closePopover()
     }
@@ -31,6 +31,7 @@ extension BrowserLayerView {
     }
     displayedSpaceId = nextSpaceId
     displayedTabId = nextTabId
+    previousRuntime?.dialogQueue.cancelAll()
     attachRuntimeWebView(next)
     syncContentVisibility(for: next)
     syncToolbar(from: next)
@@ -125,7 +126,6 @@ extension BrowserLayerView {
 
   func syncToolbar(from runtime: BrowserTabRuntime?) {
     if let handoff = handoffCardModel.frozenState ?? session.activeHandoffState {
-      toolbar.rawURL = BrowserURLInput.strippingCredentials(handoff.url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(handoff.url, isSecure: false)
       toolbar.canGoBack = handoff.hasUnderlyingPage
       toolbar.canGoForward = false
@@ -133,7 +133,6 @@ extension BrowserLayerView {
       toolbar.isLoading = false
       toolbar.estimatedProgress = 0
     } else if let runtime {
-      toolbar.rawURL = runtime.rawURL
       toolbar.displayURL = runtime.displayURL
       toolbar.canGoBack = runtime.canGoBack
       toolbar.canGoForward = runtime.canGoForward
@@ -141,7 +140,6 @@ extension BrowserLayerView {
       toolbar.isLoading = runtime.isLoading
       toolbar.estimatedProgress = runtime.estimatedProgress
     } else if let url = session.store.activeTab?.url {
-      toolbar.rawURL = BrowserURLInput.strippingCredentials(url).absoluteString
       toolbar.displayURL = BrowserURLInput.display(url, isSecure: false)
       toolbar.canGoBack = false
       toolbar.canGoForward = false
@@ -149,7 +147,6 @@ extension BrowserLayerView {
       toolbar.isLoading = false
       toolbar.estimatedProgress = 0
     } else {
-      toolbar.rawURL = ""
       toolbar.displayURL = nil
       toolbar.canGoBack = false
       toolbar.canGoForward = false
@@ -193,20 +190,31 @@ extension BrowserLayerView {
 
   func beginURLEditing() {
     guard mode.isOpen, !isHostOverlayOpen, !isPeeking else { return }
-    prepareForToolbarAction(endingURLEditing: false)
+    closePopover()
+    let fullRaw = toolbar.rawURL
+    let capped = BrowserURLInput.cappedEditingText(fullRaw)
+    toolbar.editingText = capped.text
+    toolbar.truncatedEditOriginal = capped.wasTruncated ? (capped.text, fullRaw) : nil
+    toolbar.isEditingURL = true
+    session.cancelActiveTabDialogs()
     if !focusIsInside {
       focusBrowser()
     }
-    toolbar.editingText = toolbar.rawURL
-    toolbar.isEditingURL = true
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)
   }
 
   /// 明示確定（Enter）。HTTP(S) URL 遷移または Google 検索なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。
   /// 空入力や非 HTTP(S) スキーム明示入力は拒否して編集欄に留める。
   func commitURLEditing(_ text: String) -> Bool {
+    guard mode.isOpen, !isHostOverlayOpen else { return false }
+    let effectiveText: String =
+      if let original = toolbar.truncatedEditOriginal, text == original.truncatedText {
+        original.fullRawURL
+      } else {
+        text
+      }
     let targetURL: URL
-    switch BrowserURLInput.resolveInput(text) {
+    switch BrowserURLInput.resolveInput(effectiveText) {
     case .navigate(let url), .search(let url, _):
       targetURL = url
     case .rejected:
@@ -238,6 +246,7 @@ extension BrowserLayerView {
   func endURLEditingExternally() {
     guard toolbar.isEditingURL else { return }
     toolbar.isEditingURL = false
-    toolbar.editingText = toolbar.rawURL
+    toolbar.truncatedEditOriginal = nil
+    toolbar.editingText = BrowserURLInput.cappedEditingText(toolbar.rawURL).text
   }
 }

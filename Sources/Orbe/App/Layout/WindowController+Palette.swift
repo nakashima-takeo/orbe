@@ -9,6 +9,7 @@ extension WindowController {
       if model.overlay != .none {
         browserView.prepareForHostOverlay()
       }
+      syncBrowserFocusVisual()
       syncBrowserAppleHandoffActivity()
     }
   }

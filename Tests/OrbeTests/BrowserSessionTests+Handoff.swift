@@ -267,6 +267,10 @@ extension BrowserSessionTests {
     XCTAssertEqual(fx.store.tab(id: freshTab.id)?.url, extURL, "裏ページなし時は DB の tab.url を更新")
     XCTAssertTrue(fx.session.selectTab(tab2.id))
     XCTAssertNil(fx.session.runtimes[freshTab.id], "裏ページなしカード離脱で未コミット runtime を破棄")
+
+    // 未到達空タブでの背景リダイレクト捕捉 → ルール OFF → 復帰で未コミット runtime 破棄と新 runtime 実読込。
+    try assertUncommittedBackgroundRedirectRuleOffReloadsFreshRuntime(
+      session: fx.session, tab2: tab2, jumpURL: jumpURL, extURL: extURL)
     return tab2
   }
 

@@ -103,7 +103,7 @@ extension BrowserSessionTests {
     -> [BrowserContextMenu.TabAction]
   {
     entries.compactMap { entry in
-      if case .action(let action, _) = entry { return action }
+      if case .action(let action, _, _) = entry { return action }
       return nil
     }
   }

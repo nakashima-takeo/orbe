@@ -129,7 +129,7 @@ private struct Parts {
             origin: CGPoint(
               x: marker.x,
               y: PrCommentStyle.baseline(top: y + pad, height: lineHeight, font: font)),
-            runs: [ZoneTextRun(marker.text, font: font, color: Ink.textMuted)])))
+            runs: [ZoneTextRun(marker.text, font: font, color: Ink.editorMuted)])))
     }
     let left = PrCommentBody.textLeft(of: block)
     let tops = typeset.lines.indices.map { y + pad + CGFloat($0) * lineHeight }
@@ -215,7 +215,7 @@ private struct Parts {
             ZoneTextRun(
               L10n.string(
                 deletes ? .editorPrSuggestionDelete : .editorPrSuggestion, suggestion.language),
-              font: font, color: Ink.textMuted)
+              font: font, color: Ink.editorMuted)
           ])))
   }
 

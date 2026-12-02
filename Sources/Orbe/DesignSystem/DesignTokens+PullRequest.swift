@@ -1,14 +1,12 @@
 import AppKit
 
 extension Theme.Typography {
-  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・行の名前とコミットの題（sans 12.5）・フォルダの名前
-  /// （mono 11.5）・バッジの字（mono 10.5 semibold）・コメントの数とコミットのメタの行と進み具合（mono 10.5）。ディレクトリは
-  /// ソース管理と同じ字を使う。
+  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・コミットの題（sans 12.5）・コメントの数、コミットの
+  /// メタの行、進み具合（mono 10.5）。変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と
+  /// 同じ字を使う。
   static let editorPrTab = NSFont.systemFont(ofSize: 12.5, weight: .medium)
   static let editorPrTabCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
-  static let editorPrRowName = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-  static let editorPrFolder = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-  static let editorPrBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+  static let editorPrCommitTitle = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let editorPrCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrProgress = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
@@ -46,21 +44,21 @@ extension Theme.Layout {
   static let editorPrTabRadius: CGFloat = 6
   static let editorPrFilterField: CGFloat = 26
   static let editorPrFilterButton: CGFloat = 24
+  static let editorPrFilterButtonRadius: CGFloat = 6
   static let editorPrProgressBar: CGFloat = 3
-  /// 変更ファイルの列とコミットの列の行。行の地の左右の余白 6・角丸 6、行の高さ 24（「概要」の行は下の空き 4 を含めて 28、
-  /// コミットの行は 2 段で 44）、行の印 14・コメントの数の印 12、バッジの字の幅 12、確認済みのチェック 14（角丸 4）、字下げの
-  /// 線の段の幅 14、コミットの点 8。
-  static let editorPrRowInset: CGFloat = 6
-  static let editorPrRowRadius: CGFloat = 6
-  static let editorPrRow: CGFloat = 24
-  static let editorPrOverviewRow: CGFloat = 28
-  static let editorPrCommitRow: CGFloat = 44
+  /// 変更ファイルの列の、PR にしか無い部品。「概要」の行の下の空き 3（行の高さはツリーの行の高さにこれを足す）、行の印 14・
+  /// コメントの数の印 12、確認済みのチェック 14（角丸 4）。ほかの寸法は Files のツリーの行と同じ。
+  static let editorPrOverviewRowGap: CGFloat = 3
   static let editorPrRowGlyph: CGFloat = 14
   static let editorPrRowCommentGlyph: CGFloat = 12
-  static let editorPrBadge: CGFloat = 12
   static let editorPrCheckbox: CGFloat = 14
   static let editorPrCheckboxRadius: CGFloat = 4
-  static let editorPrGuide: CGFloat = 14
+  /// コミットの列。行の左右の内側 6、コミットの行の高さ 44（2 段）、「古いコミット N 件は表示していません」の行の高さ 24、
+  /// 線と点の列の幅 14、コミットの点 8。
+  static let editorPrCommitInset: CGFloat = 6
+  static let editorPrCommitRow: CGFloat = 44
+  static let editorPrCommitNoteRow: CGFloat = 24
+  static let editorPrCommitGuide: CGFloat = 14
   static let editorPrCommitDot: CGFloat = 8
   /// PR の概要。余白（上 20・右 24・下 16・左 22）と最大幅 940、状態の札（高さ 20・左右 9・点 6）、頭文字の丸 16、ブランチの札
   /// （高さ 22・左右 8・角丸 6・印 12）。
@@ -120,11 +118,11 @@ extension Theme.Layout {
 }
 
 extension Theme.Color {
-  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）と、コミットの点の中の地（左の列の地）。
+  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）。
   static let editorPrCheckGround = prDynAB(light: (0x3a3151, 0.03), dark: (0x000000, 0.16))
-  static let editorPrCommitDotGround = prDynAB(light: (0xf3f1f8, 1), dark: (0x14121a, 1))
-  /// 概要の状態の表の行の間の線。
-  static let editorPrStatusLine = prDynAB(light: (0x6e5aaa, 0.14), dark: (0xffdcb4, 0.08))
+  /// 概要の状態の表の行の間の線（borderInk の α。light .14・dark .08）。
+  static let editorPrStatusLine = editorPerAppearance(
+    light: borderInk.withAlphaComponent(0.14), dark: borderInk.withAlphaComponent(0.08))
 }
 
 /// PR のコメント（スレッド・行の頭のコメントの印）とレビューのポップアップ。半透明の面はエディター共通の換算
@@ -291,7 +289,7 @@ extension Theme.Opacity {
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15
   /// レビューのポップアップ: 全体へのコメント欄の地（`surfaceInk` の α）と、欄・種類の枠（`surfaceInk` の α）、選んだ種類の
-  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は stateWaiting の α）、場所の札の地（accent の α）、下端の帯の地と
+  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は editorWaitingInk の α）、場所の札の地（accent の α）、下端の帯の地と
   /// 上の線（帯の色の α）。
   static let editorPrPopupField: Double = 0.05
   static let editorPrPopupLine: Double = 0.15

@@ -38,6 +38,16 @@ custom_rules:
     message: "OrbeEditorEngine は Sources/Orbe/Features/Editor/EditorStyle.swift（合成点）からだけ import する"
     severity: error
 
+  editor_own_text_colors:
+    name: "エディター面はアプリ共通の textMuted・stateWaiting を使わない"
+    included: ".*/Sources/Orbe/Features/Editor/.*\\.swift"
+    # light では、エディター面の控えめな色と待ち（修正依頼・実行中など）の色を、アプリ共通の textMuted・stateWaiting より
+    # 濃くしてある。共通の色が混ざると、その箇所だけわずかに薄くなり、画面を見ても気付きにくい。
+    regex: "\\b(?:textMuted|stateWaiting)\\b"
+    match_kinds: [identifier]
+    message: "エディター面では、控えめな文字と印（点・アイコン）は editorMuted、待ちの状態を示す文字と印は editorWaiting、待ちの色の地と枠は editorWaitingInk で描く"
+    severity: error
+
   editor_syntax_engine_seam:
     name: "tree-sitter は OrbeEditorCore に閉じる"
     included: ".*/Sources/.*\\.swift"
@@ -108,6 +118,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/OptionHoldMonitorTests\\.swift"
       - ".*/Tests/OrbeTests/OptionHoldDriver\\.swift"
       - ".*/Tests/OrbeTests/EditorPerfTestSupport\\.swift"
+      - ".*/Tests/OrbeTests/PullRequestPaneTests\\+ScreenCycle\\.swift"
     # 押下で追跡ループに入る部品（入力欄、選べる文字）は、離すイベントがキューに来るまで押下の `sendEvent` から戻らない。
     # 止まるかどうかは押す相手で決まり、呼び出しの綴りからは読めないので、アプリの配送の口そのものを見る。
     # `\s*` は swift format の折返しを許すため。

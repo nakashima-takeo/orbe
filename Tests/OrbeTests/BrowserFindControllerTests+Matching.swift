@@ -22,7 +22,8 @@ extension BrowserFindControllerTests {
         </p>
         <pre id='code'>foo   bar
       baz</pre>
-        <div id='preline' style='white-space:pre-line'>one   two\nthree&#13;\nfour&#13;five</div>
+        <div id='preline' style='white-space:pre-line'>one   two\nthree&#13;\nfour   five&#13;six   seven</div>
+        <p id='unicode'>İ😀target</p>
       </body></html>
       """
     let server = try LocalLoopbackHTTPServer(routes: ["/ws": html])
@@ -57,6 +58,12 @@ extension BrowserFindControllerTests {
     updateQueryAndWait(controller, "bar baz")
     XCTAssertEqual(controller.totalMatches, 0, "<pre> の改行をスペースへ畳まない")
 
+    assertPreLineOffsetsAndUnicodeExpansion(controller: controller, runtime: runtime)
+  }
+
+  private func assertPreLineOffsetsAndUnicodeExpansion(
+    controller: BrowserFindController, runtime: BrowserTabRuntime
+  ) {
     // white-space: pre-line: DOM に残る CR を前提確認したうえで、LF / CRLF / 単独 CR を跨がない。
     XCTAssertTrue(
       evalBool(
@@ -66,12 +73,25 @@ extension BrowserFindControllerTests {
       ("one two", 1, "行内連続空白は折り畳む"),
       ("two three", 0, "pre-line の LF を跨いで一致しない"),
       ("three four", 0, "pre-line の CRLF を跨いで一致しない"),
-      ("four five", 0, "pre-line の単独 CR を跨いで一致しない"),
-      ("four", 1, "CRLF 後続語自体は一致する"),
-      ("five", 1, "単独 CR 後続語自体は一致する"),
+      ("five six", 0, "pre-line の単独 CR を跨いで一致しない"),
     ] {
       updateQueryAndWait(controller, query)
       XCTAssertEqual(controller.totalMatches, expected, "\(query): \(reason)")
+    }
+
+    // pre-line 改行後（item.start > 0）の複数語・先頭/末尾空白クエリ・İ(U+0130)+サロゲートペア後続の Range 検証。
+    for (query, expectedHighlight, reason) in [
+      ("four five", "four   five", "CRLF 後続行（item.start > 0）の複数語 Range がずれない"),
+      ("six seven", "six   seven", "単独 CR 後続行（item.start > 0）の複数語 Range がずれない"),
+      (" seven", "   seven", "先頭空白クエリで wsStartOff 境界が原テキスト空白開始へ揃う"),
+      ("four ", "four   ", "末尾空白クエリで wsEndOff 境界が原テキスト空白終端へ揃う"),
+      ("target", "target", "İ(U+0130) 小文字長変化とサロゲートペア直後の Range がずれない"),
+      ("😀target", "😀target", "サロゲートペア開始の Range が UTF-16 境界を壊さない"),
+    ] {
+      updateQueryAndWait(controller, query)
+      XCTAssertEqual(controller.totalMatches, 1, "\(query): \(reason)")
+      XCTAssertEqual(
+        highlightTexts(in: runtime.webView), [expectedHighlight], "\(query): \(reason)")
     }
   }
 

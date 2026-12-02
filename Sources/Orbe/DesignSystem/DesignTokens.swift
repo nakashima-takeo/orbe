@@ -46,13 +46,10 @@ enum Theme {
       light: OrbePalette.Chrome.backgroundLight,
       dark: OrbePalette.Chrome.backgroundDark)  // accent 塗り上のインク＝地色（SSOT）
 
-    // 成功・エラー・競合（端末の緑・赤・黄と同じ値。git の色は DesignTokens+Editor.swift の diff*）
-    static let success = dyn(
-      light: OrbePalette.Chrome.greenLight,
-      dark: OrbePalette.Chrome.greenDark)  // 成功（green・SSOT）
-    static let danger = dyn(
-      light: OrbePalette.Chrome.redLight,
-      dark: OrbePalette.Chrome.redDark)  // エラー（red・SSOT）
+    // 成功・エラーの色は OutcomeHue（本ファイル末尾 private）から取る。競合（conflict）は端末の黄と同じ値。
+    // git の色は DesignTokens+Editor.swift の diff* が持つ。
+    static let success = dyn(light: OutcomeHue.successLight, dark: OutcomeHue.successDark)  // 青
+    static let danger = dyn(light: OutcomeHue.dangerLight, dark: OutcomeHue.dangerDark)  // 赤
     static let conflict = dyn(
       light: OrbePalette.Chrome.yellowLight,
       dark: OrbePalette.Chrome.yellowDark)  // 競合＝注意色（黄・accent-2・SSOT）
@@ -126,14 +123,11 @@ enum Theme {
       light: StateHue.waitingLight, lightA: 0.12, dark: StateHue.waitingDark, darkA: 0.12)
     static let tintDone = dynA(
       light: StateHue.doneLight, lightA: 0.12, dark: StateHue.doneDark, darkA: 0.12)
-    // 成功の緑チップ地（clean の merged PR 等）。文字が success なので地も success 軸から取る
-    // （state.done とは dark で別値。この 2 軸は混ぜない）。
+    // 成功・エラーの札の地（clean の merged PR 等）。文字と同じ OutcomeHue から取る。
     static let tintSuccess = dynA(
-      light: OrbePalette.Chrome.greenLight, lightA: 0.12,
-      dark: OrbePalette.Chrome.greenDark, darkA: 0.12)
+      light: OutcomeHue.successLight, lightA: 0.12, dark: OutcomeHue.successDark, darkA: 0.12)
     static let tintRed = dynA(
-      light: OrbePalette.Chrome.redLight, lightA: 0.14,
-      dark: OrbePalette.Chrome.redDark, darkA: 0.14)
+      light: OutcomeHue.dangerLight, lightA: 0.14, dark: OutcomeHue.dangerDark, darkA: 0.14)
 
     // オーバーレイ暗幕（色のみ。blur は Scrim が用途別に担う）
     static let scrim = dynA(light: 0x3a3151, lightA: 0.18, dark: 0x0a080e, darkA: 0.35)
@@ -298,7 +292,8 @@ enum Theme {
 
 /// エージェント状態色の唯一の起点（chrome 専用・file-private）。
 /// `Theme.Color` の state / stateInverse / tint がここから導出し、hex の三重複を防ぐ。
-/// conflict（＝ANSI黄）・success（＝ANSI緑）とは別軸なので混ぜない（dark では waiting≠conflict / done≠success、light は同値だが別トークンとして分離保持）。
+/// conflict（＝ANSI黄）・OutcomeHue とは別軸なので混ぜない
+/// （waiting と conflict は light で同値だが別トークンとして分離保持）。
 private enum StateHue {
   static let workingLight = 0x1f66c9
   static let workingDark = 0x85adff
@@ -308,4 +303,14 @@ private enum StateHue {
   static let doneDark = 0x82d894
   static let idleLight = 0x8b82a8
   static let idleDark = 0x8a82b8
+}
+
+/// 成功・エラーの色の唯一の起点（chrome 専用・file-private）。
+/// `success` / `danger` / `tint.success` / `tint.red` はここから導出する。端末の色とは共有しない。
+/// 成功は StateHue.working と、dark のエラーは端末の赤と、それぞれ値だけが一致する。
+private enum OutcomeHue {
+  static let successLight = 0x1f66c9
+  static let successDark = 0x85adff
+  static let dangerLight = 0xb4144a
+  static let dangerDark = 0xd16969
 }

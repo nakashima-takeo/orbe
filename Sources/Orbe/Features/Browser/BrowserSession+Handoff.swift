@@ -122,7 +122,7 @@ extension BrowserSession {
     return true
   }
 
-  /// `WKNavigationDelegate`（`isMainFrame`）および `WKUIDelegate`（`createWebViewWith` 同一オリジン検証後）の
+  /// `WKNavigationDelegate`（`isMainFrame` および同一オリジン検証済みダウンロード要求）の
   /// 一元インターセプト。案内カード表示中の裏遷移は無条件遮断し、自動転送対象ホストはカードへ切り替える。
   func handleWebKitMainFrameNavigation(
     _ url: URL, for runtime: BrowserTabRuntime, allowsAutoOpen: Bool = true
@@ -150,6 +150,57 @@ extension BrowserSession {
         detachUncommittedImmediately: false, trigger: .pageNavigation,
         allowsAutoOpen: allowsAutoOpen))
     return true
+  }
+
+  /// 同一オリジン検証済みの新規ウィンドウ要求（`target="_blank"` 等）を振り分ける。
+  /// 外部自動転送登録ホストなら元ページを保ったまま元タブ上に案内カードを表示し、
+  /// 内蔵ブラウザ表示なら現在スペースに新規 `TODAY` タブを作成してアクティブ化し読み込む。
+  func handleOpenNewTabRequest(_ request: URLRequest, from runtime: BrowserTabRuntime) {
+    guard let url = request.url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
+      handoffStates[runtime.tabId] == nil,
+      isBrowserOpen,
+      store.activeTab?.id == runtime.tabId,
+      let sourceTab = store.tab(id: runtime.tabId)
+    else { return }
+    guard
+      let route = BrowserURLRouter.route(
+        url: url,
+        source: .browser,
+        externalHosts: store.externalHandoffHosts,
+        bypassedHosts: [])
+    else { return }
+    switch route {
+    case .externalWithCard(let targetURL, let host), .externalDirect(let targetURL, let host):
+      let hasUnderlyingPage = runtime.committedPage != nil
+      activateExternalHandoffCard(
+        HandoffCardActivation(
+          tabId: runtime.tabId, targetURL: targetURL, host: host, runtime: runtime,
+          hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: true,
+          needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false,
+          detachUncommittedImmediately: false, trigger: .pageNavigation,
+          allowsAutoOpen: true))
+      return
+    case .inApp:
+      break
+    }
+    let current = now()
+    touchTabActiveIntoStore(sourceTab.id, now: current)
+    guard
+      let created = store.openTab(
+        in: sourceTab.spaceId, section: .today, url: url, activate: true, now: current
+      ).value
+    else { return }
+    transientEmptyTabIds.insert(created.id)
+    visibleTabId = created.id
+    guard let newRuntime = ensureRuntime(for: created, startedFromEmptyTab: true) else {
+      syncActiveDisplay()
+      cleaner.recount()
+      return
+    }
+    newRuntime.load(request, notify: false)
+    onActiveDisplayChange?(newRuntime, false)
+    cleaner.recount()
   }
 
   private struct HandoffCardActivation {

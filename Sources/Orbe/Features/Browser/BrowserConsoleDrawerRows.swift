@@ -79,6 +79,8 @@ struct BrowserNetworkLogRow: View {
       Text(statusBadgeText)
         .font(Font.theme.browserSidebarMeta)
         .foregroundStyle(statusColor)
+        .lineLimit(1)
+        .fixedSize()
         .frame(minWidth: 34, alignment: .leading)
       Text(entry.method)
         .font(Font.theme.browserSidebarMeta)

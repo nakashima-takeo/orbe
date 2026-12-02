@@ -187,11 +187,11 @@ extension BrowserDatabase {
         guard let parsed = URL(string: raw),
           BrowserURLInput.isValidHTTPNavigationURL(parsed)
         else { return nil }
-        return parsed
+        return BrowserURLInput.strippingCredentials(parsed)
       }
       return BrowserTab(
         id: id, spaceId: spaceId, section: section, position: position,
-        url: sanitizedURL, title: s.text(at: 6) ?? "",
+        url: sanitizedURL, title: BrowserTabDisplay.sanitizeTitle(s.text(at: 6) ?? ""),
         createdAt: BrowserPersistence.date(s.int64(at: 7)),
         lastActiveAt: BrowserPersistence.date(s.int64(at: 8)))
     }
@@ -237,7 +237,8 @@ extension BrowserDatabase {
         return nil
       }
       return BrowserClosedTab(
-        id: id, url: url, title: s.text(at: 2) ?? "", originalSpaceId: spaceId,
+        id: id, url: BrowserURLInput.strippingCredentials(url),
+        title: BrowserTabDisplay.sanitizeTitle(s.text(at: 2) ?? ""), originalSpaceId: spaceId,
         closedAt: BrowserPersistence.date(s.int64(at: 4)))
     }
     return rows.compactMap { $0 }

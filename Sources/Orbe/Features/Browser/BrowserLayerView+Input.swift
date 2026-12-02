@@ -23,7 +23,7 @@ extension BrowserLayerView {
   override func keyDown(with event: NSEvent) {
     guard mode.isOpen && !isHostOverlayOpen else { return }
     if isPlainEscape(event) {
-      dismissOverlayOnEscape()
+      dismissOverlayOnEscape(isRepeat: event.isARepeat)
       return
     }
     if interactionContext == .jsDialog, isPlainReturn(event),
@@ -37,7 +37,8 @@ extension BrowserLayerView {
 
   override func cancelOperation(_ sender: Any?) {
     guard mode.isOpen && !isHostOverlayOpen else { return }
-    dismissOverlayOnEscape()
+    let isRepeat = NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false
+    dismissOverlayOnEscape(isRepeat: isRepeat)
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -156,62 +157,66 @@ extension BrowserLayerView {
   }
 
   private func handleEscapeKeyEquivalent(_ event: NSEvent) -> Bool {
-    if dismissOverlayOnEscape() { return true }
+    if dismissOverlayOnEscape(isRepeat: event.isARepeat) { return true }
     return super.performKeyEquivalent(with: event)
   }
 
   @discardableResult
-  private func dismissOverlayOnEscape() -> Bool {
+  private func dismissOverlayOnEscape(isRepeat: Bool) -> Bool {
     switch interactionContext {
     case .jsDialog:
-      dialogModel.cancelCurrent()
+      if !isRepeat { dialogModel.cancelCurrent() }
       return true
     case .formPopover, .utilityPopover:
-      closePopover()
-      focusBrowser()
+      if !isRepeat {
+        closePopover()
+        focusBrowser()
+      }
       return true
     case .sidebarOverlay(let editingToolbarURL, _):
       if editingToolbarURL {
         guard !isTextEditorInside(barHost) else { return false }
-        cancelURLEditing()
+        if !isRepeat { cancelURLEditing() }
         return true
       }
-      closeSidebarOverlay(focusingBrowser: true)
+      if !isRepeat { closeSidebarOverlay(focusingBrowser: true) }
       return true
     case .chromeTextInput(let kind, _):
-      return dismissChromeInputOnEscapeIfNotInEditor(kind)
+      return dismissChromeInputOnEscapeIfNotInEditor(kind, isRepeat: isRepeat)
     case .handoffCard:
-      if session.dismissActiveHandoffCard() {
+      guard session.activeHandoffState?.hasUnderlyingPage == true else { return false }
+      if !isRepeat, session.dismissActiveHandoffCard() {
         focusBrowser()
-        return true
       }
-      return false
+      return true
     case .page:
       if findController.isOpen {
-        closeFindBar(focusingBrowser: true)
+        if !isRepeat { closeFindBar(focusingBrowser: true) }
         return true
       }
       return false
     }
   }
 
-  private func dismissChromeInputOnEscapeIfNotInEditor(_ kind: BrowserChromeTextInputKind) -> Bool {
+  private func dismissChromeInputOnEscapeIfNotInEditor(
+    _ kind: BrowserChromeTextInputKind, isRepeat: Bool
+  ) -> Bool {
     switch kind {
     case .toolbarURL:
       guard !isTextEditorInside(barHost) else { return false }
-      cancelURLEditing()
+      if !isRepeat { cancelURLEditing() }
       return true
     case .find:
       guard !isTextEditorInside(findBarHost) else { return false }
-      closeFindBar(focusingBrowser: true)
+      if !isRepeat { closeFindBar(focusingBrowser: true) }
       return true
     case .consoleEval:
       guard !isTextEditorInside(consoleDrawerHost) else { return false }
-      cancelConsoleEval()
+      if !isRepeat { cancelConsoleEval() }
       return true
     case .newTab:
       guard !isTextEditorInside(newTabHost) else { return false }
-      cancelNewTabURL()
+      if !isRepeat { cancelNewTabURL() }
       return true
     }
   }
@@ -267,7 +272,9 @@ extension BrowserLayerView {
   }
 
   func isTextEditorInside(_ container: NSView) -> Bool {
-    guard let editor = window?.firstResponder as? NSTextView else { return false }
+    guard let editor = window?.firstResponder as? NSTextView, editor.isEditable else {
+      return false
+    }
     return editor.isDescendant(of: container)
   }
 

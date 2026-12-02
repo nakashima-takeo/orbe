@@ -128,6 +128,7 @@ final class BrowserLayerView: NSView {
     sidebarHost = BrowserSidebarHost(
       rootView: BrowserSidebarRoot(
         store: resolvedSession.store, downloadManager: resolvedSession.downloadManager,
+        handoffStateStore: resolvedSession.handoffStateStore,
         localization: localization, fontResolver: fontResolver, actions: sidebarActions))
     popoverHost = BrowserPopoverHost(
       rootView: BrowserPopoverOverlayRoot(

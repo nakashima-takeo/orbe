@@ -25,13 +25,23 @@ extension BrowserURLInput {
       return canonicalIPv6Literal(lower) ?? ""
     }
 
-    var stripped = scalars[...]
+    let asciiCandidate: String
+    if scalars.allSatisfy(\.isASCII) {
+      asciiCandidate = lower
+    } else {
+      guard raw.unicodeScalars.allSatisfy(isAllowedPreIDNAScalar),
+        let encoded = idnaEncodeHost(raw)
+      else { return "" }
+      asciiCandidate = encoded.lowercased()
+    }
+
+    var stripped = asciiCandidate.unicodeScalars[...]
     if stripped.last == "." {
       stripped.removeLast()
     }
     guard !stripped.isEmpty else { return "" }
     let value = String(stripped)
-    return isValidDomainHost(value) ? value : ""
+    return isValidASCIIDomainHost(value) ? value : ""
   }
 
   /// ポート付きサイトホストキー（`host` または `host:port`、IPv6 は `[addr]` / `[addr]:port`）を正規化する。
@@ -139,13 +149,20 @@ extension BrowserURLInput {
       || scalar == "-" || scalar == "_" || scalar == "."
   }
 
-  /// 単一末尾ドット除去および小文字化済みの非 IPv6 ホスト名が有効（ASCII/IDN/IPv4。先頭・残存末尾ドットおよび連続ドットを拒否）かを検証する。
-  private static func isValidDomainHost(_ value: String) -> Bool {
+  private static func idnaEncodeHost(_ raw: String) -> String? {
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = raw
+    return components.encodedHost
+  }
+
+  /// 単一末尾ドット除去および IDNA 正規化済みの非 IPv6 ホスト名が厳密な ASCII ホスト文字集合へ収まるかを検証する。
+  private static func isValidASCIIDomainHost(_ value: String) -> Bool {
     let scalars = value.unicodeScalars
     guard !scalars.isEmpty, scalars.first != ".", scalars.last != "." else { return false }
     var previousWasDot = false
     for scalar in scalars {
-      guard isValidDomainScalar(scalar) else { return false }
+      guard isValidASCIIDomainScalar(scalar, allowUppercase: false) else { return false }
       if scalar == "." {
         guard !previousWasDot else { return false }
         previousWasDot = true
@@ -156,10 +173,11 @@ extension BrowserURLInput {
     return true
   }
 
-  private static func isValidDomainScalar(_ scalar: Unicode.Scalar) -> Bool {
+  private static func isAllowedPreIDNAScalar(_ scalar: Unicode.Scalar) -> Bool {
     if CharacterSet.whitespacesAndNewlines.contains(scalar)
       || scalar.properties.isWhitespace
       || scalar.properties.isDefaultIgnorableCodePoint
+      || scalar.properties.isBidiControl
     {
       return false
     }
@@ -171,9 +189,21 @@ extension BrowserURLInput {
       break
     }
     if scalar.isASCII {
-      return (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9")
-        || scalar == "." || scalar == "-" || scalar == "_"
+      return isValidASCIIDomainScalar(scalar, allowUppercase: true)
     }
     return true
+  }
+
+  private static func isValidASCIIDomainScalar(
+    _ scalar: Unicode.Scalar, allowUppercase: Bool
+  ) -> Bool {
+    guard scalar.isASCII else { return false }
+    if (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") {
+      return true
+    }
+    if allowUppercase && scalar >= "A" && scalar <= "Z" {
+      return true
+    }
+    return scalar == "." || scalar == "-" || scalar == "_"
   }
 }

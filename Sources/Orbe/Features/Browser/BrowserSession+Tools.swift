@@ -30,6 +30,7 @@ extension BrowserSession {
     wireRuntimeDownloadHooks(runtime)
     runtime.canPresentJSDialog = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+        self.store.activeTab?.id == runtime.tabId,
         self.handoffStates[runtime.tabId] == nil
       else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
@@ -38,6 +39,10 @@ extension BrowserSession {
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return false }
       return self.handleWebKitMainFrameNavigation(
         url, for: runtime, allowsAutoOpen: allowsAutoOpen)
+    }
+    runtime.onOpenNewTabRequest = { [weak self, weak runtime] request in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
+      self.handleOpenNewTabRequest(request, from: runtime)
     }
   }
 

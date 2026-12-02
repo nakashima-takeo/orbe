@@ -35,7 +35,7 @@ final class BrowserSession {
   /// アクティブタブまたは表示ランタイムの切替通知（マウント・焦点引継用）。
   /// 第 2 引数が `true` のときは同一タブ上のクローム対話（URL 編集・ポップオーバー・狭幅オーバーレイ）を維持する。
   var onActiveDisplayChange: ((BrowserTabRuntime?, Bool) -> Void)?
-  /// 同一アクティブランタイムの KVO・遷移状態更新通知（ツールバー投影のみ）。
+  /// 同一アクティブランタイムの KVO・遷移状態更新通知（表示状態の投影用・焦点は動かさない）。
   var onActiveRuntimeStateChange: ((BrowserTabRuntime) -> Void)?
   var onActiveNavigationFinish: (() -> Void)?
   var onActiveDocumentCommit: ((BrowserTabRuntime) -> Void)?
@@ -67,9 +67,7 @@ final class BrowserSession {
     self.store = store
     self.now = now
     self.scheduleStoreRemoval = scheduleStoreRemoval
-    self.dataStores =
-      dataStores
-      ?? BrowserDataStoreRegistry(isIsolated: { StateDir.isIsolated || !store.available })
+    self.dataStores = dataStores ?? Self.makeDefaultDataStores(store: store)
     self.downloadManager = downloadManager ?? BrowserDownloadManager(now: now)
     self.services = services ?? BrowserToolsServices.make()
     let resolvedCleaner = cleaner ?? BrowserTabCleaner(now: now)
@@ -99,33 +97,6 @@ final class BrowserSession {
         }
       }
     }
-  }
-
-  static func defaultScheduleRemoval(
-    delay: TimeInterval, work: @escaping @MainActor () -> Void
-  ) -> () -> Void {
-    let item = DispatchWorkItem {
-      MainActor.assumeIsolated { work() }
-    }
-    if delay <= 0 {
-      DispatchQueue.main.async(execute: item)
-    } else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-    }
-    return { item.cancel() }
-  }
-
-  /// 単体利用（`BrowserLayerView` 単独・テスト・視覚確認）用のインメモリ即開始セッション。
-  static func inMemory(
-    language: Language = .systemDefault,
-    workspaceId: UUID = UUID(),
-    workspaceName: String = "",
-    now: @escaping () -> Date = Date.init
-  ) -> BrowserSession {
-    let store = BrowserStore.inMemory(language: language, now: now())
-    let session = BrowserSession(store: store, now: now)
-    session.start(initialWorkspaceId: workspaceId, workspaceName: workspaceName)
-    return session
   }
 
   // MARK: - 起動・停止・workspace 連動
@@ -182,7 +153,7 @@ final class BrowserSession {
   }
 
   /// 運転中破損で非永続モードへ転落した直後は、メモリ上で 1 回だけ再実行して `lastActiveAt` 更新を守る。
-  private func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
+  func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
     let first = store.touchTabActive(tabId, now: currentTime)
     if first.didSucceed { return }
     guard !store.available else { return }
@@ -190,7 +161,10 @@ final class BrowserSession {
   }
 
   func removeLocalSpace(for workspaceId: UUID) {
-    guard let removedTabIds = store.removeLocalSpace(for: workspaceId).value else { return }
+    let first = store.removeLocalSpace(for: workspaceId)
+    let removedTabIds =
+      first.value ?? (store.available ? nil : store.removeLocalSpace(for: workspaceId).value)
+    guard let removedTabIds else { return }
     withDetachedRuntimes(removedTabIds) {
       syncVisibilityAndDisplay(touchingLeavingTab: false)
     }

@@ -15,14 +15,6 @@ final class BrowserDownloadManager: NSObject {
 
   private(set) var items: [BrowserDownloadItem] = []
 
-  var activeDownloads: [BrowserDownloadItem] {
-    items.filter { $0.state.isInProgress }
-  }
-
-  var hasFinishedItems: Bool {
-    items.contains { !$0.state.isInProgress }
-  }
-
   func items(for profileId: UUID?) -> [BrowserDownloadItem] {
     guard let profileId else { return [] }
     return items.filter { $0.profileId == profileId }
@@ -50,13 +42,11 @@ final class BrowserDownloadManager: NSObject {
 
   private final class ActiveRecord {
     let itemId: UUID
-    let profileId: UUID
     let shouldAllowRedirect: ((URL) -> Bool)?
     var observations: [NSKeyValueObservation] = []
 
-    init(itemId: UUID, profileId: UUID, shouldAllowRedirect: ((URL) -> Bool)? = nil) {
+    init(itemId: UUID, shouldAllowRedirect: ((URL) -> Bool)? = nil) {
       self.itemId = itemId
-      self.profileId = profileId
       self.shouldAllowRedirect = shouldAllowRedirect
     }
 
@@ -133,8 +123,7 @@ final class BrowserDownloadManager: NSObject {
     let item = BrowserDownloadItem(
       id: itemId, profileId: profileId, filename: initialName, destinationURL: nil,
       receivedBytes: 0, expectedBytes: -1, state: .inProgress)
-    let record = ActiveRecord(
-      itemId: itemId, profileId: profileId, shouldAllowRedirect: shouldAllowRedirect)
+    let record = ActiveRecord(itemId: itemId, shouldAllowRedirect: shouldAllowRedirect)
     let progress = download.progress
     record.observations = [
       progress.observe(\.completedUnitCount, options: [.new]) { [weak self] prog, _ in
@@ -186,11 +175,6 @@ final class BrowserDownloadManager: NSObject {
         download.cancel(nil)
       }
     }
-    let remainingRecords = recordsByDownload.filter { $0.value.profileId == profileId }
-    for (key, record) in remainingRecords {
-      record.invalidateObservations()
-      recordsByDownload.removeValue(forKey: key)
-    }
     items.removeAll { $0.profileId == profileId }
   }
 
@@ -208,10 +192,6 @@ final class BrowserDownloadManager: NSObject {
     for index in items.indices where items[index].state.isInProgress {
       items[index].state = .cancelled
     }
-  }
-
-  func clearCompleted() {
-    items.removeAll { !$0.state.isInProgress }
   }
 
   func clearCompleted(for profileId: UUID) {
@@ -317,7 +297,10 @@ extension BrowserDownloadManager: WKDownloadDelegate {
       return
     }
     if responseScheme == "http" || responseScheme == "https" {
-      guard let url = response.url, BrowserURLInput.isValidHTTPNavigationURL(url) else {
+      guard let url = response.url,
+        BrowserURLInput.isValidHTTPNavigationURL(url),
+        record.shouldAllowRedirect?(url) ?? true
+      else {
         cancelByPolicy(download)
         completionHandler(nil)
         download.cancel(nil)

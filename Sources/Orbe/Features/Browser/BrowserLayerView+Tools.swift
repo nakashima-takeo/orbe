@@ -50,6 +50,7 @@ extension BrowserLayerView {
     more.onOpenSettings = { [weak self] in
       guard let self else { return }
       self.closePopover()
+      self.focusBrowser()
       self.onWindowCommand?(.showSettings)
     }
   }

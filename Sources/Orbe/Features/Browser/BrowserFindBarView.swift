@@ -30,6 +30,7 @@ struct BrowserFindBarView: View {
           font: Theme.Typography.browserURL,
           focusToken: controller.focusToken,
           selectAllOnFocus: true,
+          ignoresKeyRepeatOnCommit: false,
           canFocus: actions.canFocusInput,
           onFocusChange: { controller.isInputFocused = $0 },
           onCommit: { _ in

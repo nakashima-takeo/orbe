@@ -2,6 +2,45 @@ import Foundation
 
 /// `BrowserSession` のプロファイル・スペース・タブ・自動整理・遷移操作。
 extension BrowserSession {
+  /// 本番既定の `BrowserDataStoreRegistry` を合成する（`StateDir.isIsolated || !store.available` の動的隔離結線）。
+  static func makeDefaultDataStores(
+    store: BrowserStore,
+    isEnvironmentIsolated: @escaping () -> Bool = { StateDir.isIsolated },
+    remover: @escaping BrowserDataStoreRegistry.PersistentStoreRemover =
+      BrowserDataStoreRegistry.defaultRemover
+  ) -> BrowserDataStoreRegistry {
+    BrowserDataStoreRegistry(
+      isIsolated: { isEnvironmentIsolated() || !store.available },
+      remover: remover)
+  }
+
+  static func defaultScheduleRemoval(
+    delay: TimeInterval, work: @escaping @MainActor () -> Void
+  ) -> () -> Void {
+    let item = DispatchWorkItem {
+      MainActor.assumeIsolated { work() }
+    }
+    if delay <= 0 {
+      DispatchQueue.main.async(execute: item)
+    } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+    return { item.cancel() }
+  }
+
+  /// 単体利用（`BrowserLayerView` 単独・テスト・視覚確認）用のインメモリ即開始セッション。
+  static func inMemory(
+    language: Language = .systemDefault,
+    workspaceId: UUID = UUID(),
+    workspaceName: String = "",
+    now: @escaping () -> Date = Date.init
+  ) -> BrowserSession {
+    let store = BrowserStore.inMemory(language: language, now: now())
+    let session = BrowserSession(store: store, now: now)
+    session.start(initialWorkspaceId: workspaceId, workspaceName: workspaceName)
+    return session
+  }
+
   // MARK: - プロファイル・スペース操作
 
   @discardableResult
@@ -140,6 +179,10 @@ extension BrowserSession {
 
   @discardableResult
   func moveTab(_ tabId: UUID, to section: BrowserTabSection, index: Int? = nil) -> Bool {
+    guard let existing = store.tab(id: tabId) else { return false }
+    if existing.section != section, handoffStates[tabId]?.hasUnderlyingPage == true {
+      return false
+    }
     guard store.moveTab(tabId, to: section, index: index, now: now()).didSucceed else {
       return false
     }

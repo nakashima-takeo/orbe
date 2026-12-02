@@ -24,12 +24,13 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     let localOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
 
     // 1. 通常 HTML: didCommit 先着 → documentStart 後着 → エラー記録。
+    let tok = log.bridgeToken
     log.handleDidCommit(url: page1URL)
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      ["kind": "documentStart", "token": tok, "docId": "doc-1", "url": page1URL.absoluteString],
       senderOrigin: localOrigin)
     log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-1", "level": "error", "message": "err-1"],
+      ["kind": "console", "token": tok, "docId": "doc-1", "level": "error", "message": "err-1"],
       senderOrigin: localOrigin)
     XCTAssertEqual(log.entries.count, 1)
     XCTAssertEqual(log.errorCount, 1)
@@ -39,35 +40,40 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     XCTAssertTrue(log.entries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
     log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-1", "level": "error", "message": "late-err"],
+      ["kind": "console", "token": tok, "docId": "doc-1", "level": "error", "message": "late-err"],
       senderOrigin: localOrigin)
     XCTAssertTrue(log.entries.isEmpty, "引退済み docId の遅延メッセージは再採用しない")
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      ["kind": "documentStart", "token": tok, "docId": "doc-1", "url": page1URL.absoluteString],
       senderOrigin: localOrigin)
     log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-1", "level": "error", "message": "resurrected-err"],
+      [
+        "kind": "console", "token": tok, "docId": "doc-1", "level": "error",
+        "message": "resurrected-err",
+      ],
       senderOrigin: localOrigin)
     XCTAssertTrue(log.entries.isEmpty, "引退済み docId の documentStart で再採用・復活しない")
     XCTAssertEqual(log.errorCount, 0)
 
     // 3. documentStart 先着→初期エラー→didCommit 後着で保持され、その後の引退済み doc-1 再送でも消されない。
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-2", "url": page2URL.absoluteString],
+      ["kind": "documentStart", "token": tok, "docId": "doc-2", "url": page2URL.absoluteString],
       senderOrigin: localOrigin)
     log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-2", "level": "error", "message": "boot-err"],
+      ["kind": "console", "token": tok, "docId": "doc-2", "level": "error", "message": "boot-err"],
       senderOrigin: localOrigin)
     log.handleDidCommit(url: page2URL)
     XCTAssertEqual(log.entries.map(\.message), ["boot-err"])
     XCTAssertEqual(log.errorCount, 1)
 
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-1", "url": page1URL.absoluteString],
+      ["kind": "documentStart", "token": tok, "docId": "doc-1", "url": page1URL.absoluteString],
       senderOrigin: localOrigin)
     XCTAssertEqual(log.entries.map(\.message), ["boot-err"], "引退済み docId の再送で現文書ログを消さない")
     log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-2", "level": "log", "message": "after-spoof"],
+      [
+        "kind": "console", "token": tok, "docId": "doc-2", "level": "log", "message": "after-spoof",
+      ],
       senderOrigin: localOrigin)
     XCTAssertEqual(log.entries.map(\.message), ["boot-err", "after-spoof"])
   }
@@ -82,19 +88,19 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     let victimURL = URL(string: "http://victim.example:8000/plain.txt")!
 
     // 1. 偽装 documentStart（ペイロード url 詐称）でも senderOrigin 不一致なら didCommit で必ずクリア・引退。
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "spoof-1", "url": victimURL.absoluteString],
-      senderOrigin: evilOrigin)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-err"],
-      senderOrigin: evilOrigin)
+    post(
+      log, ["kind": "documentStart", "docId": "spoof-1", "url": victimURL.absoluteString],
+      sender: evilOrigin)
+    post(
+      log, ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-err"],
+      sender: evilOrigin)
     XCTAssertEqual(log.errorCount, 1)
     log.handleDidCommit(url: victimURL)
     XCTAssertTrue(log.entries.isEmpty, "別オリジンの非スクリプト遷移で前ページ偽ログを持ち越さない")
     XCTAssertEqual(log.errorCount, 0)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-late"],
-      senderOrigin: victimOrigin)
+    post(
+      log, ["kind": "console", "docId": "spoof-1", "level": "error", "message": "spoof-late"],
+      sender: victimOrigin)
     XCTAssertTrue(log.entries.isEmpty, "クリアされた偽装 docId は同一オリジン送信でも引退済みとして拒否される")
 
     assertNilOriginRejectedAfterCommitAndClearedPreCommit(log: log, victimURL: victimURL)
@@ -104,24 +110,25 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     let localOrigin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
     log.handleDidCommit(url: sameURL)
     log.handleNavigationSettled()
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-same-reload", "url": sameURL.absoluteString],
-      senderOrigin: localOrigin)
-    log.handleScriptPayload(
+    post(
+      log, ["kind": "documentStart", "docId": "doc-same-reload", "url": sameURL.absoluteString],
+      sender: localOrigin)
+    post(
+      log,
       ["kind": "console", "docId": "doc-same-reload", "level": "error", "message": "reload-boot"],
-      senderOrigin: localOrigin)
+      sender: localOrigin)
     log.handleDidCommit(url: sameURL)
     XCTAssertEqual(log.entries.map(\.message), ["reload-boot"], "同一 URL 再遷移の先着エラーを消さない")
     XCTAssertEqual(log.errorCount, 1)
 
     // 対照: 通常順（didCommit → documentStart）で収束した後の次非スクリプト didCommit は正しくクリアする。
     log.handleDidCommit(url: sameURL)
-    log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "doc-normal", "url": sameURL.absoluteString],
-      senderOrigin: localOrigin)
-    log.handleScriptPayload(
-      ["kind": "console", "docId": "doc-normal", "level": "error", "message": "normal-err"],
-      senderOrigin: localOrigin)
+    post(
+      log, ["kind": "documentStart", "docId": "doc-normal", "url": sameURL.absoluteString],
+      sender: localOrigin)
+    post(
+      log, ["kind": "console", "docId": "doc-normal", "level": "error", "message": "normal-err"],
+      sender: localOrigin)
     log.handleDidCommit(url: sameURL)
     XCTAssertTrue(log.entries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
@@ -131,22 +138,33 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     log: BrowserConsoleLog, victimURL: URL
   ) {
     // コミット済みオリジン確定後に届く senderOrigin 解決不能（nil）は入口で拒否する。
+    let tok = log.bridgeToken
     log.handleScriptPayload(
-      ["kind": "documentStart", "docId": "nil-after", "url": victimURL.absoluteString],
+      [
+        "kind": "documentStart", "token": tok, "docId": "nil-after",
+        "url": victimURL.absoluteString,
+      ],
       senderOrigin: nil)
     log.handleScriptPayload(
-      ["kind": "console", "docId": "nil-after", "level": "error", "message": "x"],
+      ["kind": "console", "token": tok, "docId": "nil-after", "level": "error", "message": "x"],
       senderOrigin: nil)
     XCTAssertTrue(log.entries.isEmpty)
     XCTAssertEqual(log.errorCount, 0)
 
     // 初回コミット前に先着した senderOrigin 解決不能（nil）も didCommit で安全側クリアする。
     let preCommitLog = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+    let preTok = preCommitLog.bridgeToken
     preCommitLog.handleScriptPayload(
-      ["kind": "documentStart", "docId": "nil-origin", "url": victimURL.absoluteString],
+      [
+        "kind": "documentStart", "token": preTok, "docId": "nil-origin",
+        "url": victimURL.absoluteString,
+      ],
       senderOrigin: nil)
     preCommitLog.handleScriptPayload(
-      ["kind": "console", "docId": "nil-origin", "level": "error", "message": "opaque-err"],
+      [
+        "kind": "console", "token": preTok, "docId": "nil-origin", "level": "error",
+        "message": "opaque-err",
+      ],
       senderOrigin: nil)
     XCTAssertEqual(preCommitLog.errorCount, 1)
     preCommitLog.handleDidCommit(url: victimURL)
@@ -202,19 +220,22 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     let origin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8000)
 
     // 1. docId は UTF-8 128B まで受理し、空・129B ASCII・129B マルチバイトは破棄して既存ログを保護。
+    let tok = log.bridgeToken
     let validDocId = String(repeating: "a", count: BrowserConsoleLog.maxDocIdUTF8Bytes)
-    log.handleScriptPayload(["kind": "documentStart", "docId": validDocId], senderOrigin: origin)
     log.handleScriptPayload(
-      ["kind": "console", "docId": validDocId, "level": "log", "message": "ok-128"],
+      ["kind": "documentStart", "token": tok, "docId": validDocId], senderOrigin: origin)
+    log.handleScriptPayload(
+      ["kind": "console", "token": tok, "docId": validDocId, "level": "log", "message": "ok-128"],
       senderOrigin: origin)
     XCTAssertEqual(log.entries.map(\.message), ["ok-128"])
 
     let tooLongASCII = String(repeating: "b", count: BrowserConsoleLog.maxDocIdUTF8Bytes + 1)
     let tooLongUTF8 = String(repeating: "あ", count: 43)  // 43 * 3 = 129 bytes
     for badDocId in ["", tooLongASCII, tooLongUTF8] {
-      log.handleScriptPayload(["kind": "documentStart", "docId": badDocId], senderOrigin: origin)
       log.handleScriptPayload(
-        ["kind": "console", "docId": badDocId, "level": "error", "message": "bad"],
+        ["kind": "documentStart", "token": tok, "docId": badDocId], senderOrigin: origin)
+      log.handleScriptPayload(
+        ["kind": "console", "token": tok, "docId": badDocId, "level": "error", "message": "bad"],
         senderOrigin: origin)
     }
     XCTAssertEqual(log.entries.map(\.message), ["ok-128"], "上限超過・空 docId は無視し既存ログを消さない")
@@ -224,7 +245,7 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     for badTransport in ["beacon", "websocket", ""] {
       log.handleScriptPayload(
         [
-          "kind": "network", "docId": validDocId, "transport": badTransport,
+          "kind": "network", "token": tok, "docId": validDocId, "transport": badTransport,
           "method": "POST", "url": "/bad", "status": 500, "statusText": "Err", "durationMs": 1,
         ], senderOrigin: origin)
     }
@@ -249,7 +270,7 @@ final class BrowserConsoleLogTests: OrbeTestCase {
     for item in cases {
       log.handleScriptPayload(
         [
-          "kind": "network", "docId": validDocId, "transport": item.transport,
+          "kind": "network", "token": tok, "docId": validDocId, "transport": item.transport,
           "method": item.method, "url": "/ok", "status": 200, "statusText": "OK", "durationMs": 2,
         ], senderOrigin: origin)
     }

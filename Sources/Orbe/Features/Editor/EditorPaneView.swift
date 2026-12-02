@@ -63,8 +63,11 @@ final class EditorPaneView: NSView {
   var treeMarkPressGuard: RowListPressGuard?
   /// 並列の diff で最後に焦点のあった側（焦点の行き先。既定は右）。
   var diffFocusesLeft = false
-  /// 並列の diff の 2 面の境。
+  /// 並列の diff の 2 面の境と、そのドラッグの当たり（境の線と一緒に付け外す）。
   let diffDivider = NSView()
+  let diffDividerHandle = ColumnResizeHandle()
+  /// 並列の diff の左右の面の分け方（Changes と PR の diff が共有する。保存しない）。
+  var diffSplit = DiffSideSplit.even
   /// 本体に置いている diff の面の view（左から）。
   var diffViews: [NSView] = []
   /// 知らせを結んでいる文書（本体で編集する文書を結んだもの——`bindEditedDocument`）。
@@ -118,12 +121,14 @@ final class EditorPaneView: NSView {
   /// 上のバーの右端の主な操作のボタンの枠（ボタンの印ごと。バーの座標＝面の座標。今あるボタンの分だけ）。ポップアップの外の
   /// 押下の判定の入力。
   var actionButtonFrames: [UUID: CGRect] = [:]
-  /// イベントの監視（窓に付いている間だけ）。拾うのは F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、結果の列・
-  /// 一覧の器の外の押下。
+  /// イベントの監視（窓に付いている間だけ）。拾うのは循環のキー・F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、
+  /// 結果の列・一覧の器の外の押下。
   var eventMonitor: Any?
   /// 焦点を移したキー（esc で面の器を閉じた・キー c で欄を開いた）を押し続けている間の、そのキーの字
   /// （→ `keyRepeatIsSwallowed`）。
   var swallowedRepeat: String?
+  /// 循環の途中——監視が直前に見たキーが、画面を切り替えた循環のキーだった（→ `handleCycleKey`）。
+  var isCyclingScreens = false
   /// 左の列の幅と開閉（アプリ全体で 1 つ。`configure` が本物を配る）。変化を観測して置き直す。
   private(set) var sidebar = EditorSidebarState() {
     didSet { observeSidebar() }
@@ -133,7 +138,7 @@ final class EditorPaneView: NSView {
     didSet { syncPanel() }
   }
   /// 左の列と本体の境のドラッグの当たり。
-  let sidebarHandle = SidebarResizeHandle()
+  let sidebarHandle = ColumnResizeHandle()
   private(set) var localization = LocalizationStore(language: .systemDefault)
   private(set) var fontResolver = ChromeFontResolver()
   /// 面の workspace の実効設定（使う時点で読む。窓が連を作るときに配る）。
@@ -190,9 +195,8 @@ final class EditorPaneView: NSView {
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     assembleViews()
-    sidebarHandle.shownWidth = { [weak self] in self?.shownSidebarWidth ?? 0 }
-    sidebarHandle.onDrag = { [weak self] width in self?.resizeSidebar(to: width) }
-    sidebarHandle.onRelease = { [weak self] in self?.sidebar.commit() }
+    wireSidebarHandle()
+    wireDiffDivider()
     wireShell()
     wireSearch()
     wireTree()
@@ -247,16 +251,6 @@ final class EditorPaneView: NSView {
     dockHost.rootView = dockRoot()
     confirmHost.root = confirmRoot()
     itemList.emoji = fontResolver.emojiFont
-  }
-
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
-  override func resignFirstResponder() -> Bool {
-    endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
-    return super.resignFirstResponder()
   }
 
   // MARK: - セッション → 骨
@@ -332,7 +326,7 @@ final class EditorPaneView: NSView {
   }
 
   /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめる）、
-  /// 新しい本体を載せる（文書の面にはコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
+  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
   /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
   /// 折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
@@ -349,7 +343,7 @@ final class EditorPaneView: NSView {
       body = next
       switch next {
       case .document(let document):
-        SurfaceLook.code.apply(to: document.surface)
+        documentLook.apply(to: document.surface)
         install(document.surface)
       case .diff(let diff):
         showDiff(diff)

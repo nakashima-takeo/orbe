@@ -34,14 +34,14 @@ struct BrowserMoreMenuPopover: View {
     let activeTab = store.activeTab
     let activeProfileId = session.activeProfileId
     let activeProfile = activeProfileId.flatMap { store.profile(id: $0) }
-    let hostLabel = session.activeSiteHostKey ?? localization.string(.browserNewTabTitle)
+    let activeHost = session.activeSiteHostKey
     let isAlwaysExternal =
       session.activeHandoffDomain.map { store.isExternalHandoffHost($0) } ?? false
     let zoomPercent = session.activeZoomPercent
     let activeDownloadsCount = session.downloadManager.activeDownloads(for: activeProfileId).count
 
     VStack(alignment: .leading, spacing: 0) {
-      siteIdentityHeader(host: hostLabel, profile: activeProfile)
+      siteIdentityHeader(host: activeHost, profile: activeProfile)
       zoomRow(zoomPercent: zoomPercent, isEnabled: hasLivePage)
       dividerLine
 
@@ -61,24 +61,37 @@ struct BrowserMoreMenuPopover: View {
     .padding(Theme.Space.note)
   }
 
-  private func siteIdentityHeader(host: String, profile: BrowserProfile?) -> some View {
+  private func siteIdentityHeader(host: String?, profile: BrowserProfile?) -> some View {
     HStack(spacing: Theme.Layout.browserSidebarHeaderGap) {
       if let profile {
         Circle()
           .fill(profile.color.themeColor)
           .frame(width: Theme.Layout.browserSidebarDot, height: Theme.Layout.browserSidebarDot)
       }
-      fontResolver.text(host, base: Theme.Typography.browserSidebarProfilePill)
+      if let host {
+        fontResolver.text(host, base: Theme.Typography.browserSidebarProfilePill)
+          .font(Font.theme.browserSidebarProfilePill)
+          .foregroundStyle(Color.theme.textPrimary)
+          .lineLimit(1)
+          .truncationMode(.head)
+          .environment(\.layoutDirection, .leftToRight)
+      } else {
+        fontResolver.text(
+          localization.string(.browserNewTabTitle), base: Theme.Typography.browserSidebarProfilePill
+        )
         .font(Font.theme.browserSidebarProfilePill)
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)
         .truncationMode(.tail)
+      }
       Spacer(minLength: Theme.Space.tick)
       if let profile {
         fontResolver.text(profile.name, base: Theme.Typography.browserSidebarMeta)
           .font(Font.theme.browserSidebarMeta)
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
+          .truncationMode(.tail)
+          .browserMaxWidth(Theme.Layout.browserSidebarProfilePillMaxWidth)
       }
     }
     .padding(.horizontal, 9)
@@ -238,16 +251,17 @@ struct BrowserMoreMenuPopover: View {
   private func resolvePinState(
     activeTab: BrowserTab?, hasURL: Bool, hasUnderlyingHandoffPage: Bool
   ) -> (titleKey: L10nKey, isEnabled: Bool) {
-    guard let activeTab, hasURL, !hasUnderlyingHandoffPage else {
+    guard let activeTab, hasURL else {
       return (.browserMorePin, false)
     }
+    let canToggle = !hasUnderlyingHandoffPage
     switch activeTab.section {
     case .favorite:
       return (.browserMoreAlreadyFavorite, false)
     case .pinned:
-      return (.browserMoreUnpin, true)
+      return (.browserMoreUnpin, canToggle)
     case .today:
-      return (.browserMorePin, true)
+      return (.browserMorePin, canToggle)
     }
   }
 

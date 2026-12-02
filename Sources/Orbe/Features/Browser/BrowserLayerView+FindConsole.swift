@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// `BrowserLayerView` の `⌘F` ページ内検索バー・Console / Network ドロワー・ビュー内 JS ダイアログ調停。
 extension BrowserLayerView {
@@ -20,6 +19,7 @@ extension BrowserLayerView {
     }
     findBarActions.onNext = { [weak self] in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
       self.findController.findNext()
       if !self.isEditingFind {
         self.focusBrowser()
@@ -27,13 +27,16 @@ extension BrowserLayerView {
     }
     findBarActions.onPrevious = { [weak self] in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
       self.findController.findPrevious()
       if !self.isEditingFind {
         self.focusBrowser()
       }
     }
     findBarActions.onClose = { [weak self] in
-      self?.closeFindBar(focusingBrowser: true)
+      guard let self else { return }
+      self.endURLEditingKeepingFocus()
+      self.closeFindBar(focusingBrowser: true)
     }
   }
 
@@ -44,6 +47,9 @@ extension BrowserLayerView {
     consoleActions.onSelectFilter = { [weak self] filter in
       guard let self else { return }
       self.endURLEditingKeepingFocus()
+      if !self.isEditingConsoleEval {
+        self.reclaimFocusToSelfIfInside(self.consoleDrawerHost)
+      }
       self.consoleModel.filter = filter
       if !self.isEditingConsoleEval {
         self.focusBrowser()
@@ -52,6 +58,9 @@ extension BrowserLayerView {
     consoleActions.onClear = { [weak self] in
       guard let self, !self.effectiveShowingHandoffCard else { return }
       self.endURLEditingKeepingFocus()
+      if !self.isEditingConsoleEval {
+        self.reclaimFocusToSelfIfInside(self.consoleDrawerHost)
+      }
       self.mountedRuntime?.consoleLog.clear()
       if !self.isEditingConsoleEval {
         self.focusBrowser()
@@ -171,6 +180,7 @@ extension BrowserLayerView {
   }
 
   func evaluateConsoleInput(_ raw: String) -> Bool {
+    guard mode.isOpen, !isHostOverlayOpen else { return false }
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !effectiveShowingHandoffCard, let runtime = mountedRuntime,
       runtime.hasNavigated
@@ -199,10 +209,29 @@ extension BrowserLayerView {
     if consoleModel.canEvaluate && !nextCanEvaluate {
       reclaimConsoleEvalFocus()
     }
-    consoleModel.activeLog = showingCard ? nil : runtime?.consoleLog
+    let nextActiveLog = showingCard ? nil : runtime?.consoleLog
+    let hasVisibleLogRows =
+      switch consoleModel.activeTab {
+      case .console:
+        !(nextActiveLog?.filteredEntries(filter: consoleModel.filter).isEmpty ?? true)
+      case .network:
+        !(nextActiveLog?.networkEntries.isEmpty ?? true)
+      }
+    let reclaimedLogFocus =
+      !hasVisibleLogRows && !isEditingConsoleEval
+      && reclaimFocusToSelfIfInside(consoleDrawerHost)
+    consoleModel.activeLog = nextActiveLog
     consoleModel.canEvaluate = nextCanEvaluate
-    toolbar.consoleErrorCount = showingCard ? 0 : (runtime?.consoleLog.errorCount ?? 0)
-    toolbar.isConsoleOpen = consoleModel.isOpen
+    let clampedErrors = min(showingCard ? 0 : (runtime?.consoleLog.errorCount ?? 0), 100)
+    if toolbar.consoleErrorCount != clampedErrors {
+      toolbar.consoleErrorCount = clampedErrors
+    }
+    if toolbar.isConsoleOpen != consoleModel.isOpen {
+      toolbar.isConsoleOpen = consoleModel.isOpen
+    }
+    if reclaimedLogFocus && mode.isOpen && !isHostOverlayOpen {
+      focusBrowser()
+    }
   }
 
   // MARK: - ビュー内 JS ダイアログ

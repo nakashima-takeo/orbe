@@ -66,6 +66,7 @@ struct BrowserLocalBadgeView: View {
 struct BrowserFavoriteTile: View {
   let tab: BrowserTab
   let isActive: Bool
+  var hasUnderlyingHandoffPage = false
   let localization: LocalizationStore
   let onSelect: () -> Void
   let onMenuAction: (BrowserContextMenu.TabAction) -> Void
@@ -101,7 +102,8 @@ struct BrowserFavoriteTile: View {
     .onTapGesture(perform: onSelect)
     .contextMenu {
       BrowserTabContextMenuItems(
-        entries: BrowserContextMenu.tabItems(for: tab, in: .free),
+        entries: BrowserContextMenu.tabItems(
+          for: tab, in: .free, hasUnderlyingHandoffPage: hasUnderlyingHandoffPage),
         localization: localization, onAction: onMenuAction)
     }
     .help(tooltip)
@@ -126,6 +128,7 @@ struct BrowserSidebarTabRow: View {
   let spaceKind: BrowserSpaceKind
   let isActive: Bool
   let showsCloseOnHover: Bool
+  var hasUnderlyingHandoffPage = false
   let localization: LocalizationStore
   let onSelect: () -> Void
   let onClose: () -> Void
@@ -183,7 +186,8 @@ struct BrowserSidebarTabRow: View {
     }
     .contextMenu {
       BrowserTabContextMenuItems(
-        entries: BrowserContextMenu.tabItems(for: tab, in: spaceKind),
+        entries: BrowserContextMenu.tabItems(
+          for: tab, in: spaceKind, hasUnderlyingHandoffPage: hasUnderlyingHandoffPage),
         localization: localization, onAction: onMenuAction)
     }
     .help(title)
@@ -322,7 +326,9 @@ struct BrowserTabContextMenuItems: View {
   var body: some View {
     ForEach(entries) { entry in
       switch entry {
-      case .action(let action, let key): Button(localization.string(key)) { onAction(action) }
+      case .action(let action, let key, let isEnabled):
+        Button(localization.string(key)) { onAction(action) }
+          .disabled(!isEnabled)
       case .separator: Divider()
       }
     }
