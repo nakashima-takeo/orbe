@@ -103,7 +103,7 @@ class OrbeWindow: NSWindow {
     if let start {
       return following ? start.nextValidKeyView : start.previousValidKeyView
     }
-    if let initial = initialFirstResponder as? NSView {
+    if let initial = initialFirstResponder {
       if initial.acceptsFirstResponder { return initial }
       return following ? initial.nextValidKeyView : initial.previousValidKeyView
     }
