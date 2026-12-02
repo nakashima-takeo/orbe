@@ -23,7 +23,8 @@ import simd
 /// し、離せばどこでも並びの受け手へ知らせる（選択も主も変えない。上下の外へ出れば縦にだけ同じ自動スクロールで伸びる）。
 /// 絵の差し込みの選べる文は、その文の選択になる（主を絵の差し込みの文にする。ドラッグは同じ自動スクロールで伸びる）。
 /// 押せる場所は押下を数え、同じ押せる場所で離せば載せる側へ知らせる（主は変えない。選べる文に重なる押せる場所は、4pt を
-/// 越えてドラッグすれば選択になる）。
+/// 越えてドラッグすれば選択になる）。畳みの帯は押せる場所と同じく、同じ帯の上で離せば畳みの受け手へ知らせる（選択も主も
+/// 変えない）。
 @MainActor
 final class MouseSelection: NSObject {
   weak var surface: MetalTextSurface?
@@ -42,6 +43,8 @@ final class MouseSelection: NSObject {
     case button(ZonePress)
     /// 行の頭の印を押して引いている（範囲は面が持つ）。
     case leadingMark
+    /// 畳み（添字と、押したときの行の範囲）の帯を押している。
+    case foldBand(Int, Range<Int>)
   }
 
   /// 押している押せる場所——絵の差し込み・id・押した位置（窓の座標）と、重なる選べる文（まとまりと位置）。
@@ -86,32 +89,12 @@ final class MouseSelection: NSObject {
     case .field(let site):
       if !control, let field = site.field { surface.setPrimary(.field(field.id)) }
       mouseDown(event, in: view, site: site)
-    case .zoneText(let entry, let text, let offset):
+    case .zoneText, .leadingMark, .foldBand, .button:
       cancel()
       optionPress = nil
       guard !control else { return }
       begin(event, in: view)
-      drag = .zoneText
-      surface.beginZoneSelection(
-        entry, text: text, offset: offset, clicks: event.clickCount,
-        extending: event.modifierFlags.contains(.shift))
-    case .leadingMark(let spot):
-      cancel()
-      optionPress = nil
-      guard !control else { return }
-      begin(event, in: view)
-      drag = .leadingMark
-      surface.beginLeadingMarkDrag(spot)
-    case .button(let entry, let button):
-      cancel()
-      optionPress = nil
-      guard !control else { return }
-      begin(event, in: view)
-      let zone = ObjectIdentifier(entry.zone)
-      drag = .button(
-        ZonePress(
-          zone: zone, id: button.id, down: event.locationInWindow,
-          text: surface.zonePoint(point, in: zone).flatMap { entry.hits.text(at: $0) }))
+      press(target, event)
     }
   }
 
@@ -244,7 +227,7 @@ final class MouseSelection: NSObject {
   func mouseDragged(_ event: NSEvent, in view: NSView) {
     guard let drag, let surface else { return }
     switch drag {
-    case .link: return
+    case .link, .foldBand: return
     case .leadingMark:
       return dragVertically(event, in: view)
     case .candidate(_, _, let down):

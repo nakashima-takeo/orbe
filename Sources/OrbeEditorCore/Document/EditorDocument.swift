@@ -67,8 +67,8 @@ public final class EditorDocument {
   /// ハンクが今の版・今の baseline・今の上限に対する裏の結果か（編集でずらしただけ・頼み直した結果を待っている間は
   /// false。baseline が無ければ true）。
   public var hunksAreCurrent: Bool { pendingHunks == nil }
-  /// ハンクが変わった（結果が届いた・編集でずらした・baseline が無くなった）。行の印と同じ時機に、印の後で届く。
-  public var onHunksChange: (() -> Void)?
+  /// ハンクかその底の値が変わった（`.changed`。行の印の後で届く）か、値は変わらずに追いついた（`.caughtUp`）。
+  public var onHunksChange: ((HunksChange) -> Void)?
   /// 字下げの作法（単位とタブか）。開いたとき、および本文を丸ごと置き換えたときに本文から検出し直し、面へ押す。
   public private(set) var indentation = Indentation.fallback
   /// 面の見えている範囲が変わった（スクロール・窓の高さ）。
@@ -276,9 +276,7 @@ public final class EditorDocument {
     guard let baseline else {
       pendingHunks = nil
       oldestAwaitedHunks = nil
-      hunks = []
-      hunksBase = nil
-      pushLineMarks()
+      settleHunks([], base: nil)
       return
     }
     pendingHunks = version
@@ -288,10 +286,15 @@ public final class EditorDocument {
       generation: hunkRequest)
   }
 
-  /// 行の印を面へ押す。
-  private func pushLineMarks() {
+  /// ハンクとその底を置く。値が変われば行の印を面へ押して知らせ、変わらずに追いついていれば追いついたことを知らせる。
+  private func settleHunks(_ next: [LineHunk], base: String?) {
+    guard next != hunks || base != hunksBase else {
+      if hunksAreCurrent { onHunksChange?(.caughtUp) }
+      return
+    }
+    (hunks, hunksBase) = (next, base)
     surface.setLineMarks(LineMarks(hunks: hunks))
-    onHunksChange?()
+    onHunksChange?(.changed)
   }
 
   /// 受け取り箱の結果を取り、今の版へ写して置く。比較が未保存を下ろしたとき外部変更の印が立っていれば、最後に照合し
@@ -306,15 +309,13 @@ public final class EditorDocument {
     if let outcome = contents.hunks, outcome.generation == hunkRequest,
       let edits = log.edits(since: outcome.version)
     {
-      hunks = VersionedEdit.track(outcome.hunks, through: edits)
-      hunksBase = baseline
       if pendingHunks == outcome.version {
         pendingHunks = nil
         oldestAwaitedHunks = nil
       } else {
         oldestAwaitedHunks = outcome.version
       }
-      pushLineMarks()
+      settleHunks(VersionedEdit.track(outcome.hunks, through: edits), base: baseline)
     }
     for outcome in contents.ranges.values {
       guard let pending = pendingRanges[outcome.request.kind], pending.request == outcome.request,
@@ -353,13 +354,12 @@ extension EditorDocument: TextSurfaceDelegate {
     for whole in edits.reversed() {
       applied.append(apply(whole.narrowed(replacing: text.units(in: whole.range))))
     }
-    if baseline != nil { hunks = VersionedEdit.track(hunks, through: applied) }
     if !isReplacingFromDisk, diskSync.textDidChange(length: text.length) {
       analysis.postComparison(text: text, version: version, synced: diskSync.snapshot.text)
     }
     if baseline != nil {
       requestHunks()
-      pushLineMarks()
+      settleHunks(VersionedEdit.track(hunks, through: applied), base: hunksBase)
     }
     // 届きうる結果が無ければ、写すための記録は要らない（結果が一つも来ない文書で、差し替えの本文が溜まり続けない）。
     if syntax == nil, oldestAwaitedHunks == nil, pendingRanges.isEmpty {

@@ -52,7 +52,7 @@ final class EditorDiff {
   /// 見せている側と並びが、出どころの今の材料に揃っていない（出どころが待つと答えた、または頼んだ行差分が届いていない）。
   private(set) var pending = false
   /// 見せていない間に変わった。
-  private var stale = true
+  private(set) var stale = true
   /// 初めての位置決めの段階。
   var placement = Placement.catchingUp
   /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回。版の本文を作り直しても待ち直さない）。
@@ -123,7 +123,7 @@ final class EditorDiff {
     content = .loading
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
-    document.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+    document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
     document.hunkLimit = Self.hunkLimit
   }
 
@@ -164,7 +164,7 @@ final class EditorDiff {
       let switching = presented != nil && presented != mode
       if switching { dropOldSurface() }
       presented = mode
-      document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+      document?.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
       document?.hunkLimit = Self.hunkLimit
       if stale { refresh() } else { applyRows() }
     }

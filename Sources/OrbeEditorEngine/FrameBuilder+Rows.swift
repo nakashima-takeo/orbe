@@ -2,8 +2,8 @@ import Foundation
 import OrbeEditorCore
 
 /// 見えている縦の並び——文書の行（行の型の地・本文・装備・選択・強調・行番号・記号・印・頭の線）と差し込んだ行（行の型の
-/// 地・出どころの行の字と空白の点・番号・記号・頭の線）と絵の差し込み（→ `FrameBuilder+Zones`）と、面が行を揃えるために
-/// 作る空き（→ `FrameBuilder+Gaps`）。行の上書きか、引いている範囲の上書きのある行は、地と頭の線をその色で描く（記号は
+/// 地・出どころの行の字と空白の点・番号・記号・頭の線）と畳みの帯（→ `FrameBuilder+Bands`）と絵の差し込み
+/// （→ `FrameBuilder+Zones`）と、面が行を揃えるために作る空き（→ `FrameBuilder+Gaps`）。行の上書きか、引いている範囲の上書きのある行は、地と頭の線をその色で描く（記号は
 /// 行の型のまま）。折り返した行（文書の行と差し込んだ行）では、行の地は行の全部の段に、頭の線は行の高さの全部に、行番号と
 /// 記号は 1 段目にだけ出し、字・装備（・文書の行の選択と強調）は段ごとに、続きの段は字下げの分だけ右に描く。
 extension FrameBuilder {
@@ -12,6 +12,7 @@ extension FrameBuilder {
     let g = c.g
     let rows = g.rows
     let bottom = g.scrollY + g.height - g.top
+    drawBands(source, c)
     drawZones(source, c)
     drawLeadingMark(source, c)
     drawInsertedLines(

@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行 ↔ y——文書の行と塊の上端と高さ（→ `RowLayout`）。どの式も畳んだ行を高さ 0 として答える。
+/// 行 ↔ y——文書の行と塊の上端と高さ（→ `RowLayout`）。どの式も畳んだ行を高さ 0 とし、帯を数えて答える。
 extension RowLayout {
   /// 境が `line` 以下の塊の数（文書の行 `line` より上にある塊の数）。
   func blocks(above line: Int) -> Int { Self.count(boundaries, atOrBelow: line) }
@@ -34,7 +34,8 @@ extension RowLayout {
 
   /// 文書の行 `line` の上端。
   func y(ofLine line: Int, scale: Double = 1) -> Double {
-    Double(height(before: line)) * (lineHeight * scale) + prefix[blocks(above: line)] * scale
+    Double(height(before: line)) * (lineHeight * scale)
+      + (prefix[blocks(above: line)] + bandSpace(beforeLine: line)) * scale
   }
 
   /// 文書の行 `line` の上端から `segment` 段下の所の上端（畳んだ行は、段に依らず行の上端）。
@@ -45,16 +46,21 @@ extension RowLayout {
 
   /// 塊 `index` の上端。
   func top(ofBlock index: Int, scale: Double = 1) -> Double {
-    Double(height(before: boundaries[index])) * (lineHeight * scale) + prefix[index] * scale
+    let boundary = boundaries[index]
+    return Double(height(before: boundary)) * (lineHeight * scale)
+      + (prefix[index] + bandSpace(beforeBoundary: boundary)) * scale
   }
 
   /// 文書の行 `line` の上端（表示の単位——行高を 1 とする縦の位置）。
   func unit(ofLine line: Int) -> Double {
-    Double(height(before: line)) + prefix[blocks(above: line)] / lineHeight
+    Double(height(before: line))
+      + (prefix[blocks(above: line)] + bandSpace(beforeLine: line)) / lineHeight
   }
 
   /// 塊 `index` の上端（表示の単位）。
   func unit(ofBlock index: Int) -> Double {
-    Double(height(before: boundaries[index])) + prefix[index] / lineHeight
+    let boundary = boundaries[index]
+    return Double(height(before: boundary))
+      + (prefix[index] + bandSpace(beforeBoundary: boundary)) / lineHeight
   }
 }

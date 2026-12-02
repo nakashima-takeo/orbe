@@ -1,3 +1,4 @@
+import AppKit
 import CoreText
 import Metal
 import OrbeEditorCore
@@ -26,10 +27,13 @@ struct FieldLayer {
 }
 
 /// 絵の差し込みを描く描画スレッドの持ち物（面ごと）——画像の地図と、入力欄の場ごとの組版のキャッシュ（場の版と行を、
-/// 本文や他の入力欄と取り違えない）。
+/// 本文や他の入力欄と取り違えない）と、帯の字を組んだもの。
 final class ZoneResources {
   let images: ImageAtlas
   private var fieldLines: [Int: LineLayoutCache] = [:]
+  /// 帯の字を組んだもの（畳んだ行の数ごと）と、組んだ字の置き場。置き場が変われば捨てる。
+  private var bandLabels: [Int: [ZoneTextLayout.GlyphRun]] = [:]
+  private var bandLabel: FoldBandArrangement.Label?
 
   init(device: MTLDevice) {
     images = ImageAtlas(device: device)
@@ -42,6 +46,24 @@ final class ZoneResources {
     fieldLines[serial] = cache
     return cache
   }
+
+  /// 畳んだ行の数 `count` の帯の字を、置き場 `label` の書体と文言で 1 行に組んだグリフの連なり（絵の差し込みの字と同じ
+  /// 組み方）。
+  func bandLabel(_ count: Int, _ label: FoldBandArrangement.Label) -> [ZoneTextLayout.GlyphRun] {
+    if bandLabel != label || bandLabels.count >= Self.bandLabelLimit {
+      bandLabel = label
+      bandLabels.removeAll()
+    }
+    if let runs = bandLabels[count] { return runs }
+    let runs = ZoneTextLayout.line([
+      ZoneTextRun(label.text.make(count), font: label.font as NSFont, color: .textColor)
+    ]).runs
+    bandLabels[count] = runs
+    return runs
+  }
+
+  /// 覚えておく帯の字の数（畳んだ行の数が違う帯の数）。
+  private static let bandLabelLimit = 1_024
 
   /// 材料に無くなった入力欄の場のキャッシュを手放す。
   func keep(fields: Dictionary<Int, FieldMaterial>.Keys) {
@@ -130,7 +152,7 @@ extension FrameBuilder {
 
   /// 絵の箱・画像・字を、左上 `origin`（px）に置く（層ごとに、層の原点の分ずらす）。画像は層 `layer` の画像の列（画像の地図の
   /// 頁ごと）に積み、その層の切り取りの横の範囲の外の画像は積まない。
-  private func drawPicture(
+  func drawPicture(
     _ zone: ZoneMaterial, at origin: (left: Double, top: Double), layer: PictureLayer,
     _ source: Source, _ c: Context
   ) {
@@ -199,7 +221,7 @@ extension FrameBuilder {
 
   /// 箱を px へ写す（箱の縁は装置の画素に揃える）。影は縦に `shadowOffset` ずれ、ぼかし（CSS の blur radius）の半分を σ
   /// とするガウスで、σ の 3 倍まで広がる。
-  private static func instance(_ box: ZoneMaterial.Box, left: Double, top: Double, scale: Double)
+  static func instance(_ box: ZoneMaterial.Box, left: Double, top: Double, scale: Double)
     -> BoxInstance
   {
     let x0 = (left + Double(box.frame.minX) * scale).rounded()

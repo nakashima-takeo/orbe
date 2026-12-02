@@ -77,6 +77,9 @@ final class MetalTextSurface: TextSurface {
   /// 印を押してから離すまで（引く操作を知らせずに終えた後も、離すまでは絵を出さない）。
   var leadingMarkHeld = false
   var leadingMarkLook: ZoneMaterial?
+  /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
+  var foldBandHover: Int?
+  var foldBandIcons: FoldBandIcons?
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -274,6 +277,7 @@ final class MetalTextSurface: TextSurface {
       space: space, scale: scale)
     write { $0.palette = palette }
     zonesAppearanceDidChange()
+    if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()

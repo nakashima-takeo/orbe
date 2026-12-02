@@ -30,22 +30,14 @@ enum DiffRows {
     return [LineHunk(old: 0..<old.lines, new: 0..<new.lines)]
   }
 
-  /// 畳み 1 つ——未変更行の区間と、その始まりの境に置く帯（字とアイコンを出す帯と、地と線だけの帯）。
-  struct Fold {
-    let lines: DiffFolds.Fold
-    let labeled: any SurfaceZone
-    let plain: any SurfaceZone
-  }
-
   /// インライン——新しい側の面に、区間の削除行を「古い側の行を指す差し込み」として区間の新しい側の始まりの境に置き、追加の
   /// 区間に型「追加」、文脈の区間に旧番号の始まりを渡す（差し込みの出どころは呼び手が添える）。畳み（`folds`）は新しい側の
-  /// 行を畳み、字とアイコンを出す帯を畳みの始まりの境に置く（同じ境の注記の絵の後）。注記（`notes`）があれば、絵の
-  /// 差し込みを行の下に置き、コメントできる行に印の組（まとまりの番号。同じまとまりの削除行と新しい側の行は同じ組）を、
-  /// 地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）に上書きを付ける——新しい側の行の絵はその行の
-  /// 後（次の区間の削除行より上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の塊を割る）、文脈の行なら対応する新しい
-  /// 側の行の後。
+  /// 行を畳む。注記（`notes`）があれば、絵の差し込みを行の下に置き、コメントできる行には印の組（まとまりの番号。同じまとまりの
+  /// 削除行と新しい側の行は同じ組）を、地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）には上書きを
+  /// 付ける——新しい側の行の絵はその行の後（次の区間の削除行より上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の
+  /// 塊を割る）、文脈の行なら対応する新しい側の行の後。
   static func inline(
-    _ hunks: [LineHunk], new: Side, notes: Notes = Notes(), folds: [Fold] = []
+    _ hunks: [LineHunk], new: Side, notes: Notes = Notes(), folds: [DiffFolds.Fold] = []
   ) -> SurfaceRows {
     let covered = notes.overrides.map { inlineLines(of: $0.range, hunks) }
     let removedOverrides = resolve(notes.overrides, covered, side: .old)
@@ -84,25 +76,23 @@ enum DiffRows {
       }
       if let slot { slots.add(.zone(zone.zone), at: slot) }
     }
-    for fold in folds {
-      slots.add(.zone(fold.labeled), at: Slot(boundary: fold.lines.new.lowerBound, depth: 0))
-    }
     return SurfaceRows(
       insertions: slots.insertions(runs: runs),
       spans: refine(
         spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
         overrides: resolve(notes.overrides, covered, side: .new)),
-      folds: folds.map(\.lines.new))
+      folds: folds.map(\.new))
   }
 
   /// 並列の左（古い側）と右（新しい側）——文脈は両側とも型なし。区間は両側の同じ行から始め、左は型「削除」、右は型「追加」で、
   /// 削除と追加の数の差だけ短い側の区間の後ろに詰め物（何も指さない差し込み・型「詰め物」）を置く。注記（`notes`）があれば、
   /// 古い側の行の絵は左、新しい側の行の絵は右の、その行の後に置き、反対側の同じ段の後（詰め物の塊の途中を含む）に相手と同じ
   /// 高さの空きを置く。地を替える範囲は、範囲が覆う行（→ `coveredLines`）の古い側を左、新しい側を右の行に付ける。畳み
-  /// （`folds`）は左の古い側の行と右の新しい側の行を同じ数ずつ畳み、畳みの始まりの境の、左に字とアイコンを出す帯、右に
-  /// 地と線だけの帯を置く（同じ境の注記の絵と空きの後）——左右で同じ順番の項目を隠すので、左右の行は揃ったまま。
+  /// （`folds`）は左の古い側の行と右の新しい側の行を同じ数ずつ、同じ順に畳む——左右で同じ順番の項目を隠し、同じ添字の
+  /// 畳みに同じ高さの帯が出るので、左右の行は揃ったまま。
   static func side(
-    _ hunks: [LineHunk], old: Side, new: Side, notes: Notes = Notes(), folds: [Fold] = []
+    _ hunks: [LineHunk], old: Side, new: Side, notes: Notes = Notes(),
+    folds: [DiffFolds.Fold] = []
   ) -> (left: SurfaceRows, right: SurfaceRows) {
     var left = (spans: Spans(limit: old.lines), runs: [Int: [InsertedLine]]())
     var right = (spans: Spans(limit: new.lines), runs: [Int: [InsertedLine]]())
@@ -135,23 +125,19 @@ enum DiffRows {
         slots.left.add(.gap(zone.zone), at: other)
       }
     }
-    for fold in folds {
-      slots.left.add(.zone(fold.labeled), at: Slot(boundary: fold.lines.old.lowerBound, depth: 0))
-      slots.right.add(.zone(fold.plain), at: Slot(boundary: fold.lines.new.lowerBound, depth: 0))
-    }
     return (
       SurfaceRows(
         insertions: slots.left.insertions(runs: left.runs),
         spans: refine(
           left.spans.items, lines: old.lines, commentable: notes.commentable.ranges(.old),
           overrides: resolve(notes.overrides, covered, side: .old)),
-        folds: folds.map(\.lines.old)),
+        folds: folds.map(\.old)),
       SurfaceRows(
         insertions: slots.right.insertions(runs: right.runs),
         spans: refine(
           right.spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
           overrides: resolve(notes.overrides, covered, side: .new)),
-        folds: folds.map(\.lines.new))
+        folds: folds.map(\.new))
     )
   }
 

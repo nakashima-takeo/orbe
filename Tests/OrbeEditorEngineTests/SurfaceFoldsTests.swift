@@ -4,23 +4,30 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 畳み（高さ 0 にする文書の行の範囲）と、その始まりの境の面の幅いっぱいの帯——行 ↔ y・編集での追従・キャレットの行き先・
-/// キャレットが畳みに入ったときの知らせ・見えている行の区間の配列。壊れると、帯の下の行が別の行に当たる・畳んだまま打つと
-/// 畳みが別の行へずれる・キャレットが見えない行に止まる・帯の下の行の色が遅れて付く・並列の左右がずれる。
+/// 畳み（描かない文書の行の範囲）と、畳みが占める帯——行 ↔ y・編集での追従・キャレットの行き先・キャレットが畳みに入った
+/// ときの知らせ・見えている行の区間の配列。壊れると、帯の下の行が別の行に当たる・畳んだまま打つと畳みが別の行へずれる・
+/// キャレットが見えない行に止まる・帯の下の行の色が遅れて付く・並列の左右がずれる。
 @MainActor
 final class SurfaceFoldsTests: EngineTestCase {
   let size = CGSize(width: 600, height: 400)
 
-  /// 畳む区間 `folds` と、その始まりの境ごとの帯の並び。
+  /// 高さ 22 の帯（`label` を省けば地と線だけ）を持つ表示の構成。
+  static func banded(_ label: FoldBandLabel? = nil) -> SurfacePresentation {
+    SurfacePresentation(
+      showsMinimap: false,
+      foldBand: FoldBand(
+        height: 22, background: .blue, hoverBackground: .red, lineColor: .green, lineWidth: 1,
+        label: label))
+  }
+
+  /// 畳む区間 `folds` の並び。
   func folded(_ folds: [Range<Int>], target: (any SurfaceFoldTarget)? = nil) -> SurfaceRows {
-    SurfaceRows(
-      insertions: folds.map { RowInsertion(line: $0.lowerBound, content: .zone(FoldBand())) },
-      folds: folds, foldTarget: target)
+    SurfaceRows(folds: folds, foldTarget: target)
   }
 
   func hostedRows(_ count: Int = 200, wraps: Bool = false, width: Int = 10) throws -> Opened {
     let opened = try open(rows(count, width: width), size: size, wraps: wraps)
-    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+    opened.surface.setPresentation(Self.banded(), rows: SurfaceRows())
     _ = host(opened, size: size)
     return opened
   }
@@ -43,7 +50,7 @@ final class SurfaceFoldsTests: EngineTestCase {
     let rows = surface.rows
     let lineHeight = Double(surface.config.lineHeight)
     XCTAssertEqual(rows.y(ofLine: 9), 9 * lineHeight)
-    XCTAssertEqual(rows.top(ofBlock: 0), 10 * lineHeight)
+    XCTAssertEqual(rows.top(ofBand: 0), 10 * lineHeight)
     XCTAssertEqual(rows.y(ofLine: 50), 10 * lineHeight + 22)
     XCTAssertEqual(rows.y(ofLine: 150), 20 * lineHeight + 44)
     XCTAssertEqual(rows.totalHeight(lineCount: 201), 71 * lineHeight + 44)
@@ -53,7 +60,7 @@ final class SurfaceFoldsTests: EngineTestCase {
       }
       XCTAssertEqual(found, line)
     }
-    guard case .block(0) = rows.item(atY: 10 * lineHeight + 5) else {
+    guard case .band(0) = rows.item(atY: 10 * lineHeight + 5) else {
       return XCTFail("帯に当たらない")
     }
     XCTAssertEqual(rows.visibleRuns(in: 0...200), [0...9, 50...59, 150...200])
@@ -169,7 +176,7 @@ final class SurfaceFoldsTests: EngineTestCase {
       (0..<200).map { "row \($0) " + String(repeating: "y", count: $0 % 3 == 0 ? 30 : 200) }
         .joined(separator: "\n") + "\n", size: size)
     for opened in [left, right] {
-      opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+      opened.surface.setPresentation(Self.banded(), rows: SurfaceRows())
       _ = host(opened, size: size)
     }
     right.surface.shareScroll(with: left.surface)
@@ -197,17 +204,17 @@ final class SurfaceFoldsTests: EngineTestCase {
   func testASurfaceWideZoneIsAskedForTheSurfaceWidth() throws {
     let opened = try hostedRows()
     let surface = opened.surface
-    let band = FoldBand()
+    let zone = WideZone()
     surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 3, content: .zone(band))], folds: [3..<20]))
+      SurfaceRows(insertions: [RowInsertion(line: 3, content: .zone(zone))], folds: [3..<20]))
     surface.flush()
-    XCTAssertEqual(band.widths.last, size.width)
+    XCTAssertEqual(zone.widths.last, size.width)
   }
 }
 
-/// 帯——高さ 22、面の幅いっぱい。問われた幅を覚える。
+/// 高さ 22、面の幅いっぱいの絵。問われた幅を覚える。
 @MainActor
-private final class FoldBand: SurfaceZone {
+private final class WideZone: SurfaceZone {
   var widths: [CGFloat] = []
   var extent: ZoneExtent { .surface }
 
@@ -223,12 +230,17 @@ private final class FoldBand: SurfaceZone {
 
 /// 畳みの知らせを覚える受け手。
 @MainActor
-private final class FoldRecorder: SurfaceFoldTarget {
+final class FoldRecorder: SurfaceFoldTarget {
   var entered: [IndexSet] = []
+  var pressed: [Int] = []
   var onEnter: ((IndexSet) -> Void)?
 
   func surface(_ surface: any TextSurface, didEnterFolds folds: IndexSet) {
     entered.append(folds)
     onEnter?(folds)
+  }
+
+  func surface(_ surface: any TextSurface, didPressFold fold: Int) {
+    pressed.append(fold)
   }
 }

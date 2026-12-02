@@ -53,6 +53,7 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
+      dropFoldBandHover()
       let sameSource = rows.source === rowSource
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
       let keepsLines = kept.lines == .whole
@@ -124,12 +125,15 @@ extension MetalTextSurface {
       || presentation.lineOverrides != self.presentation.lineOverrides
       || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
+      || presentation.foldBand != self.presentation.foldBand
     let previousMark = self.presentation.leadingMark
+    let previousBand = self.presentation.foldBand
     transact {
       self.presentation = presentation
       let arrangement = SurfaceArrangement(presentation)
       self.arrangement = arrangement
       write { $0.arrangement = arrangement }
+      if presentation.foldBand != previousBand { placeFoldBand() }
       if restyles { appearanceDidChange() }
       if presentation.leadingMark != previousMark {
         paintLeadingMark()

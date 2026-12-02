@@ -55,7 +55,7 @@ final class EditorDiffTests: OrbeTestCase {
 
   /// diff の畳みを全部開く（畳みを主題にしないテストが、畳まない並びで位置を確かめる）。
   func openAllFolds(_ diff: EditorDiff) {
-    diff.openFolds(diff.folding.placed.map(\.fold.old))
+    diff.openFolds(diff.folding.placed.map(\.old))
   }
 
   /// 面 `surface` に、文書の行 `line` が見えているか（畳んだ行は見えていない）。
@@ -105,7 +105,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(surface.rows.style(ofLine: 1), DiffStyle.added)
     XCTAssertNil(surface.rows.style(ofLine: 2))
     XCTAssertEqual(surface.rows.style(ofLine: 4), DiffStyle.added)
-    XCTAssertEqual(surface.presentation, DiffStyle.inline)
+    XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
     XCTAssertTrue(pane.focusTarget === surface.responder, "焦点の行き先は diff の面")
     XCTAssertEqual(
       tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
@@ -301,7 +301,8 @@ final class EditorDiffTests: OrbeTestCase {
     try {
       let left = try XCTUnwrap(held)
       XCTAssertTrue(left.partner === right, "スクロールを共にする")
-      XCTAssertEqual(right.presentation, DiffStyle.side)
+      XCTAssertEqual(right.presentation, Self.banded(DiffStyle.side, DiffFoldBand.plain))
+      XCTAssertEqual(left.presentation.foldBand, Self.labeledBand, "字とアイコンは左の面の帯だけ")
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)
       XCTAssertEqual(right.rows.style(ofLine: 150), DiffStyle.added)
       right.flush()
@@ -315,7 +316,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertNil(right.partner, "共有が外れる")
     held = nil
     pumpMain(until: { released == nil }, "古い側の面は手放される")
-    XCTAssertEqual(right.presentation, DiffStyle.inline)
+    XCTAssertEqual(right.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
     right.flush()
     XCTAssertEqual(right.viewport.top, first)
   }

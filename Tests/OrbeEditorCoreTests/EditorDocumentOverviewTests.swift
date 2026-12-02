@@ -63,7 +63,7 @@ final class EditorDocumentOverviewTests: XCTestCase {
     XCTAssertEqual(document.text.length, surface.length)
     XCTAssertEqual(document.version, 2)
     XCTAssertEqual(lengths, [13], "束の途中では知らせない")
-    XCTAssertEqual(surface.pulled.count, pushed + 1, "行の印は束ごとに 1 回押す")
+    XCTAssertEqual(surface.pulled.count, pushed, "行の数を変えない束は、行の印を押し直さない")
     XCTAssertEqual(
       received,
       [

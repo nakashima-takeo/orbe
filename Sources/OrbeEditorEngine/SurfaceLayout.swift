@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import OrbeEditorCore
 
 /// 面の区画の配置（VS Code の `EditorLayoutInfo`）——左から行番号の列（頭の列・番号の列・git の印の列・記号の列）｜本文の区画｜
@@ -123,6 +124,7 @@ struct SurfaceArrangement: Equatable, Sendable {
   var signWidth: CGFloat = 0
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
+  var foldBand: FoldBandArrangement?
 
   init() {}
 
@@ -137,6 +139,41 @@ struct SurfaceArrangement: Equatable, Sendable {
     leadingMark = presentation.leadingMark.map {
       LeadingMarkArrangement(
         width: $0.width, lineWidth: $0.lineWidth, dragOverride: $0.dragOverride)
+    }
+    foldBand = presentation.foldBand.map(FoldBandArrangement.init)
+  }
+}
+
+/// 帯の、配置と描き方に効くもの（pt。色は `FramePalette.foldBand`、アイコンは材料の `foldBandIcons`）。書体は不変で、Core
+/// Text はスレッドをまたいだ利用を保証する。
+struct FoldBandArrangement: Equatable, @unchecked Sendable {
+  var height: CGFloat
+  var lineWidth: CGFloat
+  var label: Label?
+
+  /// 字の置き場——アイコンの左端と一辺の長さ、アイコンと字の間、書体、文言。
+  struct Label: Equatable {
+    var leading: CGFloat
+    var imageSize: CGFloat
+    var spacing: CGFloat
+    var font: CTFont
+    var text: FoldBandText
+
+    /// 字の左端と基線（帯の左上から。基線は帯の縦の中央の、画素の整数の位置）。
+    func origin(height: CGFloat) -> CGPoint {
+      CGPoint(
+        x: leading + imageSize + spacing,
+        y: ((height + CTFontGetAscent(font) - CTFontGetDescent(font)) / 2).rounded())
+    }
+  }
+
+  init(_ band: FoldBand) {
+    height = band.height
+    lineWidth = band.lineWidth
+    label = band.label.map {
+      Label(
+        leading: $0.leading, imageSize: $0.imageSize, spacing: $0.spacing, font: $0.font as CTFont,
+        text: $0.text)
     }
   }
 }

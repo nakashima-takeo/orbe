@@ -177,7 +177,7 @@ extension EditCommands {
 
   /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。行の高さのうち段の数を超える
   /// 所（字の無い段）なら、下向きは次の行の段 0（ページより高い字の無い段を越えて進む）、上向きはその行の最後の段。
-  /// 差し込みの上なら進む向きの先の段（ページより高い塊を飛び越える）。
+  /// 差し込みか帯の上なら進む向きの先の段（ページより高い塊を飛び越える。帯の下の畳んだ行は、移動の出口が飛び越える）。
   private static func paged(
     from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout
   ) -> (row: Int, segment: Int) {
@@ -189,10 +189,19 @@ extension EditCommands {
       }
       return (line, rows.clampedTextSegment(segment, line: line))
     case .block(let index):
-      guard lines < 0 else { return (rows.boundaries[index], 0) }
-      let line = rows.boundaries[index] - 1
-      return (line, line >= 0 ? rows.segments(ofLine: line) - 1 : 0)
+      return beyond(boundary: rows.boundaries[index], down: lines > 0, rows)
+    case .band(let index):
+      return beyond(boundary: rows.fold(index).lowerBound, down: lines > 0, rows)
     }
+  }
+
+  /// 境 `boundary` から進む向き（`down`）の先の段——下向きは境の行の段 0、上向きは境の前の行の最後の段。
+  private static func beyond(boundary: Int, down: Bool, _ rows: RowLayout) -> (
+    row: Int, segment: Int
+  ) {
+    guard !down else { return (boundary, 0) }
+    let line = boundary - 1
+    return (line, line >= 0 ? rows.segments(ofLine: line) - 1 : 0)
   }
 
   /// ⌥←（VS Code の `cursorWordLeft`、`WordStartFast`）——前の語の始まりへ。カーソルが 1 本（`alone`）なら、1 字の区切りの

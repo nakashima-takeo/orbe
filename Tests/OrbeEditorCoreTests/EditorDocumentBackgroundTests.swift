@@ -13,7 +13,7 @@ import os
 @MainActor
 final class EditorDocumentBackgroundTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
-  private func open(
+  func open(
     _ name: String, _ text: String, quietDelay: DispatchTimeInterval = SyntaxWorker.quietDelay
   ) throws -> (EditorDocument, FakeTextSurface) {
     let url = TestScratch.caseDir.appendingPathComponent(name)
@@ -40,7 +40,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1, "前提: 既定の上限では 1 区間に畳む")
     var notified = 0
-    document.onHunksChange = { notified += 1 }
+    document.onHunksChange = { _ in notified += 1 }
     document.hunkLimit = .edits(n)
     XCTAssertEqual(document.hunksBase, old, "上限だけを変えた間は、前の上限の結果のまま今の底のハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -64,7 +64,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     document.hunkLimit = .edits(10)
     XCTAssertTrue(document.waitUntilCaughtUp())
     var notified = 0
-    document.onHunksChange = { notified += 1 }
+    document.onHunksChange = { _ in notified += 1 }
     document.hunkLimit = .edits(10)
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(notified, 0, "同じ上限では結果が届かない")
