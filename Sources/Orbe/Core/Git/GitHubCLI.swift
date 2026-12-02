@@ -246,6 +246,9 @@ final class GitHubCLI {
     let stdout: Data
     /// 0 以外の終了・時間切れ・起動の失敗を分類したもの。0 で終わったら nil。
     let failure: GitHubFailure?
+    /// 要求が GitHub に反映されていないと確実に言える（gh を起動できなかったか、`GitHubFailure.provesUnapplied` が真）。
+    /// 0 で終わったときと時間切れは偽。
+    let provesUnapplied: Bool
   }
 
   /// gh を 1 回、同期で呼ぶ（呼び出し元のスレッドを塞ぐ）。gh を起動するのはこの関数だけ。`stdin` は標準入力へ渡す
@@ -268,7 +271,9 @@ final class GitHubCLI {
     do {
       try process.run()
     } catch {
-      return Output(status: -1, stdout: Data(), failure: .reason(error.localizedDescription))
+      return Output(
+        status: -1, stdout: Data(), failure: .reason(error.localizedDescription),
+        provesUnapplied: true)
     }
     // 標準入力は裏のスレッドで書く。このスレッドで書くと、gh が読まないまま pipe の容量（64KB）を超えたときに、時間上限の
     // 待ちに入る前に固まる（`GitRunner` と同じ）。
@@ -306,16 +311,19 @@ final class GitHubCLI {
     guard clock.sleep(on: drained, until: clock.now() + timeout) else {
       process.terminate()
       clock.sleep(on: drained, until: clock.now() + Self.terminationGrace)
-      return Output(status: -1, stdout: Data(), failure: .timedOut)
+      return Output(status: -1, stdout: Data(), failure: .timedOut, provesUnapplied: false)
     }
     process.waitUntilExit()
     let status = process.terminationStatus
+    guard status != 0 else {
+      return Output(status: status, stdout: outData, failure: nil, provesUnapplied: false)
+    }
+    let stderr = String(bytes: errData, encoding: .utf8) ?? ""
     return Output(
       status: status, stdout: outData,
-      failure: status == 0
-        ? nil
-        : GitHubFailure.of(
-          status: status, stderr: String(bytes: errData, encoding: .utf8) ?? "", stdout: outData))
+      failure: GitHubFailure.of(status: status, stderr: stderr, stdout: outData),
+      provesUnapplied: GitHubFailure.provesUnapplied(
+        status: status, stderr: stderr, stdout: outData))
   }
 
   private func environment() -> [String: String] {

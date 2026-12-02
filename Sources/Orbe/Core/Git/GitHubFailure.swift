@@ -34,6 +34,17 @@ enum GitHubFailure: Error, Equatable {
     return .reason(essentialReason(stderr))
   }
 
+  /// 0 以外の終了コードで終わった gh の 1 回の実行で、要求が GitHub に反映されていないと確実に言えるか。真になるのは、要求が
+  /// GitHub に出ていない（認証が要る・名前解決に失敗する・接続を拒まれたなど、接続を張る前の失敗）か、GitHub がエラーとして答えた
+  /// （GraphQL の `errors`・HTTP 4xx）とき。送った後でも出うる失敗（接続の切断・HTTP 5xx・ほかの読めないエラー文）は偽。
+  static func provesUnapplied(status: Int32, stderr: String, stdout: Data) -> Bool {
+    if status == authenticationRequiredStatus { return true }
+    let beforeConnecting = ["error connecting to", "dial tcp", "TLS handshake timeout"]
+    if beforeConnecting.contains(where: stderr.contains) { return true }
+    if !graphQLErrorTypes(stdout).isEmpty { return true }
+    return stderr.range(of: #"HTTP 4\d\d"#, options: .regularExpression) != nil
+  }
+
   /// gh の終了コードのうち「認証が要る」（`gh help exit-codes`）。
   private static let authenticationRequiredStatus: Int32 = 4
 

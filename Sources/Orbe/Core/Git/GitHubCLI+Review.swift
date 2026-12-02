@@ -269,7 +269,7 @@ struct GitHubReviewWriting {
     let out = cli.runSync(
       gh, GitHubReviewMutation.arguments, cwd: NSHomeDirectory(), call: .write, stdin: input)
     if let failure = out.failure {
-      return .failure(SendFailure(failure: failure, mayHaveLanded: failure == .timedOut))
+      return .failure(SendFailure(failure: failure, mayHaveLanded: !out.provesUnapplied))
     }
     guard let id = GitHubReviewMutation.writtenID(from: out.stdout) else {
       return .failure(SendFailure(failure: .reason(""), mayHaveLanded: true))
@@ -278,9 +278,10 @@ struct GitHubReviewWriting {
   }
 }
 
-/// 通らなかった mutation 1 回。`mayHaveLanded` は、GitHub が書き込みを受けたかが分からないとき真になる。時間切れと、gh が
-/// 終了コード 0 で終わったのに答えを読めないとき（受けた後で、答えの読み取りだけが失敗した場合がある）がこれに当たる。GitHub が
-/// エラーとして答えたときと、送る前に失敗したとき（接続できない・gh を起動できない）は偽。
+/// 通らなかった mutation 1 回。`mayHaveLanded` は、GitHub が書き込みを受けていないと確実には言えないとき真になる。偽になる
+/// のは、要求が GitHub に出ていない（要求を組めない・gh を起動できない・接続を張る前の失敗）か、GitHub がエラーとして答えた
+/// とき（→ `GitHubCLI.Output.provesUnapplied`）だけ。時間切れ・送った後でも出うる失敗（接続の切断・HTTP 5xx など）・gh が
+/// 終了コード 0 で終わったのに答えを読めないとき（受けた後で、答えの読み取りだけが失敗した場合がある）は真。
 private struct SendFailure: Error {
   let failure: GitHubFailure
   let mayHaveLanded: Bool

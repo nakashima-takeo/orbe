@@ -315,6 +315,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     }
     try serve("resolve.exit", "0")
 
+    try serve("reply", #"{"data":{"m":null},"errors":[{"type":"NOT_FOUND"}]}"#)
     try serve("reply.stderr", "gh: Could not resolve to a node\n")
     try serve("reply.exit", "1")
     XCTAssertEqual(
