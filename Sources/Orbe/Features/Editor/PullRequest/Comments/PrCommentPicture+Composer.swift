@@ -5,8 +5,8 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 欄のブロックの操作の段の左の案内——すぐ公開する返信の案内と、未送信のレビューへ積む案内（積まれたコメントの件数。0 か
-/// 不明なら nil にして件数を出さない）。
+/// 欄のブロックの操作の段の左に出す案内——すぐ公開する返信の案内と、未送信のレビューへ積む案内（積まれたコメントの件数。不明なら
+/// nil。0 か nil なら件数を出さない）。
 enum PrComposerHint {
   case publish
   case pendingReview(comments: Int?)

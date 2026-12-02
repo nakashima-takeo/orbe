@@ -67,7 +67,7 @@ final class PrCommentZone: SurfaceZone {
   /// 人がコメント（id）の編集の欄の本文を変えた。
   var onEditChange: (PrCommentZone, String) -> Void = { _, _ in }
 
-  /// 畳むを選んでいる。畳んだ姿（頭の帯だけ）になるのは、畳むを選んでいて、編集の欄が無い間（→ `picture(width:)`）。
+  /// 畳むを選んでいる。畳んだ姿（頭だけ）になるのは、畳むを選んでいて、編集の欄が無い間（→ `picture(width:)`）。
   var isCollapsed = false {
     didSet { if isCollapsed != oldValue { redraw() } }
   }
