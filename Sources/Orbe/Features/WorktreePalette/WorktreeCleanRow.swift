@@ -238,7 +238,7 @@ struct WorktreeCleanRunRow: View {
     case .done:
       Text("✓")
         .font(Font.theme.chrome)
-        .foregroundStyle(Color.theme.stateDone)
+        .foregroundStyle(Color.theme.success)
         .frame(width: 13)
     case .failed:
       Text("✕")
