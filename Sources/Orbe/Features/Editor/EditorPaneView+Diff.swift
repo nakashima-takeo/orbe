@@ -109,8 +109,7 @@ extension EditorPaneView {
     }
   }
 
-  /// diff の面の矩形——見出しの下（並列なら、1px の境を挟んで左右に、分け方で決まる幅。境の当たりは境の線を跨ぎ、境を
-  /// 動かせない幅では隠す）。
+  /// diff の面の矩形——見出しの下（並列なら、1px の境を挟んで左右に、分け方で決まる幅。境の当たりは境の線を跨ぐ）。
   func layoutDiff(_ diff: EditorDiff) {
     let rect = belowHeaderRect
     let surfaces = diffSurfaces(diff)
@@ -129,7 +128,6 @@ extension EditorPaneView {
     let handle = Theme.Layout.editorDiffDividerHandle
     diffDividerHandle.frame = NSRect(
       x: edge + (line - handle) / 2, y: rect.minY, width: handle, height: rect.height)
-    diffDividerHandle.isHidden = !widths.isMovable
   }
 
   /// 境の当たりを結ぶ——掴んだ起点は今の左の面の幅、ドラッグで分け直し、ダブルクリックで等分に戻す。

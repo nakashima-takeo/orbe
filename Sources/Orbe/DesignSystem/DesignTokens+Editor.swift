@@ -287,9 +287,8 @@ extension Theme.Layout {
   static let editorDiffHatchSpacing: CGFloat = 6
   /// diff を並列で見せる本体の幅の下限（これ未満はインライン）。
   static let editorDiffSideWidth: CGFloat = 1000
-  /// 並列の diff の、片側の面の最小幅と、左右の面の境（hairline）に置くドラッグの当たりの幅。
-  static let editorDiffSideMinWidth: CGFloat = 160
-  static let editorDiffDividerHandle: CGFloat = 4
+  /// 並列の diff の、左右の面の境（hairline）に置くドラッグの当たりの幅。
+  static let editorDiffDividerHandle: CGFloat = 9
   /// 本体の右端の縦スクロールバー（印を載せる。VS Code の verticalScrollbarSize）。
   static let editorScrollbar: CGFloat = 14
   /// 本文の区画の下端の横スクロールバーの高さ（VS Code の horizontalScrollbarSize）。
