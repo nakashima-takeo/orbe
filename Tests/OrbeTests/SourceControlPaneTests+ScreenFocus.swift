@@ -7,10 +7,12 @@ import XCTest
 /// 上のバーで Changes へ切り替えたときの焦点——左の列を開いていれば面が焦点を預かり、変更の列に行が出た時点で列へ渡す（その面で
 /// 初めて Changes を出して、行がまだ組まれていないときも同じ）。同時に自動で開く diff は焦点を取らない。預かっている間に本体を
 /// 押す・左の列を閉じると預かりは終わり、後から行が出ても列は焦点を取らない。左の列を閉じたまま切り替えれば本体へ移し、列へ
-/// 焦点を求めない。
+/// 焦点を求めない。列に前の行が残っていても、今の status から作り直した行で行き先と自動で開く diff を決める。
 ///
 /// 壊れると何が起きるか。タブで初めて Changes を押した直後の ↑↓ が列に効かない。行と一緒に開いた diff が焦点を本文へ奪う。
 /// 行を待つ間に本体を押した・左の列を閉じたのに、行が出た瞬間に列が焦点を奪う。閉じた左の列を開いた瞬間に列が焦点を奪う。
+/// 変更が全部無くなった後で Changes を押すと、焦点が空の列に残り、キーがどこにも届かない。本体に変更の無いファイルの diff が
+/// 開き、別の diff を開くまで残る。
 extension SourceControlPaneTests {
   /// 変更 a.txt・b.txt のリポジトリの面を Files の画面で載せ、本文に焦点を置いて、件数が出るまで待つ（Changes をまだ一度も
   /// 出していないので、変更の列の行は組まれていない）。
@@ -71,5 +73,29 @@ extension SourceControlPaneTests {
         "\(how): 焦点は diff の本文へ")
       XCTAssertFalse(hosted.scm.wantsListFocus, "\(how): 列へ焦点を求めない")
     }
+  }
+
+  /// Files の画面にいる間に変更が全部無くなれば、Changes へ切り替えたとき、列に前の行が残っていても、変更の無いファイルの
+  /// diff は開かず、焦点は本体へ移る。
+  func testSwitchingToChangesAfterTheChangesWentAwayOpensNoDiffAndMovesTheFocusToTheBody() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "edited\n")
+    let hosted = host(repo, showsPanel: false)
+    let pane = hosted.pane
+    pane.switchScreen(.changes)
+    pumpMain(until: { hosted.window.firstResponder === pane.scmList.list }, "前提: 変更の列にフォーカス")
+    pane.switchScreen(.files)
+
+    XCTAssertTrue(repo.git(["checkout", "--", "a.txt"]).isSuccess)
+    pumpMain(until: { hosted.scm.count == 0 }, "件数が 0 になる")
+    XCTAssertFalse(hosted.scm.layout.items.isEmpty, "前提: 列には前の行が残っている")
+
+    pane.switchScreen(.changes)
+    pumpMain(
+      until: {
+        hosted.scm.layout.items.isEmpty && hosted.window.firstResponder === pane.focusTarget
+          && pane.heldListFocus == nil
+      }, "列の行が無くなり、フォーカスは本体へ")
+    XCTAssertNil(hosted.tab.group.editor.changesDiff, "変更の無いファイルの diff は開かない")
   }
 }
