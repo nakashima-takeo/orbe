@@ -88,13 +88,16 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(harness.webView.url, urlB, "reloadPage が未到達オリジン A へ逆戻りしない")
     XCTAssertEqual(harness.browser.committedURL, urlB)
 
+    let originTabId = try XCTUnwrap(harness.browser.session.store.activeTab?.id)
     appendIframe(id: "bFrame", src: serverB.url(for: "/b-child"), in: harness.webView)
     let finishBeforeB = finishCount
     harness.webView.evaluateJavaScript(
       "document.getElementById('bFrame').contentDocument.getElementById('go').click()")
     pumpMain(
-      until: { finishCount > finishBeforeB }, timeout: 5, "同一オリジン B iframe の target=_blank が開く")
-    XCTAssertEqual(harness.webView.url?.path, "/b-target")
+      until: { finishCount > finishBeforeB }, timeout: 5, "B iframe の target=_blank が新規タブで開く")
+    XCTAssertEqual(harness.webView.url, urlB)
+    XCTAssertNotEqual(harness.browser.session.store.activeTab?.id, originTabId)
+    XCTAssertEqual(harness.browser.webView?.url?.path, "/b-target")
   }
 
   /// 非 BFCache 履歴移動失敗後の `reloadPage()` が 302 リダイレクトを経由し `didCommit` 直前に

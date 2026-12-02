@@ -56,12 +56,15 @@ extension BrowserLayerViewTests {
       holds(for: 0.2) { webView.url == urlB },
       "isSameOriginAsMainFrame が B 基準のため旧オリジン A の iframe からの target=_blank を遮断する")
 
+    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
     let finishBeforeB = finishCount
     webView.evaluateJavaScript(
       "document.getElementById('bFrame').contentDocument.getElementById('go').click()")
     pumpMain(
-      until: { finishCount > finishBeforeB }, timeout: 5, "同一オリジン B iframe の target=_blank が開く")
-    XCTAssertEqual(webView.url?.path, "/b-target")
+      until: { finishCount > finishBeforeB }, timeout: 5, "B iframe の target=_blank が新規タブで開く")
+    XCTAssertEqual(webView.url, urlB)
+    XCTAssertEqual(browser.webView?.url?.path, "/b-target")
+    XCTAssertTrue(browser.session.selectTab(originTabId))
 
     // 2. 競合直後の reloadPage() は旧オリジン A へ逆戻りせず、表示中のオリジン B を再読込する。
     let finishBeforeA2 = finishCount

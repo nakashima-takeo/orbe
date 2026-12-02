@@ -179,6 +179,10 @@ extension BrowserSession {
 
   @discardableResult
   func moveTab(_ tabId: UUID, to section: BrowserTabSection, index: Int? = nil) -> Bool {
+    guard let existing = store.tab(id: tabId) else { return false }
+    if existing.section != section, handoffStates[tabId]?.hasUnderlyingPage == true {
+      return false
+    }
     guard store.moveTab(tabId, to: section, index: index, now: now()).didSucceed else {
       return false
     }

@@ -9,7 +9,7 @@ import XCTest
 /// スキーム制限（`decidePolicyFor`）・ポップアップ遮断と同一オリジン iframe 許可（`createWebViewWith`）・
 /// ビュー内 JS ダイアログ応答・初回失敗後の `⌘R` / 再読込復帰を守る。
 extension BrowserLayerViewTests {
-  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 同一面遷移を確かめる。
+  /// ローカル HTML 遷移後の焦点移行・ビュー内 JS ダイアログ応答・`target="_blank"` 新規 `TODAY` タブ遷移を確かめる。
   func testWebKitIntegrationLocalHTMLDialogsAndPopup() throws {
     let hosted = hostBrowser()
     let browser = hosted.browser
@@ -46,14 +46,20 @@ extension BrowserLayerViewTests {
     pumpMain(until: { dialogResult != nil }, timeout: 5, "JS ダイアログ応答完了")
     XCTAssertEqual(dialogResult, #"{"c":false,"p":null}"#)
 
-    // target="_blank"（新規ウィンドウ要求）は別窓を出さず同一 webView で開く。
+    // target="_blank"（新規ウィンドウ要求）は別窓を出さず現在スペースの新規 TODAY タブで開く。
     let beforePop = finishCount
     browser.load(server.url(for: "/page1.html"))
     pumpMain(until: { finishCount > beforePop }, timeout: 5, "page1 読み込み完了")
+    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
     let beforeBlank = finishCount
     webView.evaluateJavaScript("document.getElementById('go').click()")
-    pumpMain(until: { finishCount > beforeBlank }, timeout: 5, "target=_blank が同一面へ遷移する")
-    XCTAssertEqual(webView.url?.path, "/page2.html")
+    pumpMain(until: { finishCount > beforeBlank }, timeout: 5, "target=_blank が新規 TODAY タブで開く")
+    XCTAssertEqual(webView.url?.path, "/page1.html", "元タブのページは保持される")
+    let openedTab = try XCTUnwrap(browser.session.store.activeTab)
+    XCTAssertNotEqual(openedTab.id, originTabId)
+    XCTAssertEqual(openedTab.section, .today)
+    XCTAssertTrue(browser.webView !== webView)
+    XCTAssertEqual(browser.webView?.url?.path, "/page2.html")
   }
 
   /// メインフレームの非 HTTP(S) スキーム（`file:`・`data:` 通常遷移・未登録カスタムスキーム）と自動 `window.open`、
@@ -117,13 +123,14 @@ extension BrowserLayerViewTests {
       "非 HTTP(S)・自動ポップアップ・クロスオリジン/sandboxed iframe からの遷移はすべて遮断される")
     XCTAssertEqual(browser.toolbar.displayURL?.path, "/main")
 
-    // 対の経路: 同一オリジン iframe からの target="_blank" HTTP リンクは同一面で開ける。
-    let startsBeforeAllow = spy.provisionalStartCount
+    // 対の経路: 同一オリジン iframe からの target="_blank" HTTP リンクは新規 TODAY タブで開ける。
+    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
     webView.evaluateJavaScript(
       "document.getElementById('sameFrame').contentDocument.getElementById('go').click()")
-    pumpMain(until: { finishCount >= 2 }, timeout: 5, "同一オリジン iframe の target=_blank が開く")
-    XCTAssertGreaterThan(spy.provisionalStartCount, startsBeforeAllow)
-    XCTAssertEqual(webView.url?.path, "/same-target")
+    pumpMain(until: { finishCount >= 2 }, timeout: 5, "同一オリジン iframe の target=_blank が新規タブで開く")
+    XCTAssertEqual(webView.url, mainURL)
+    XCTAssertNotEqual(browser.session.store.activeTab?.id, originTabId)
+    XCTAssertEqual(browser.webView?.url?.path, "/same-target")
   }
 
   /// 初回遷移が接続拒否で失敗（`webView.url == nil`）した後、サーバーが起動してから `⌘R` や再読込ボタンを

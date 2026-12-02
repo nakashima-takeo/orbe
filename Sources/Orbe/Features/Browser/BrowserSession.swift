@@ -153,7 +153,7 @@ final class BrowserSession {
   }
 
   /// 運転中破損で非永続モードへ転落した直後は、メモリ上で 1 回だけ再実行して `lastActiveAt` 更新を守る。
-  private func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
+  func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
     let first = store.touchTabActive(tabId, now: currentTime)
     if first.didSucceed { return }
     guard !store.available else { return }

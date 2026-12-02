@@ -192,7 +192,7 @@ extension BrowserStore {
     }
   }
 
-  /// 手動整理（`Clear · 12h`）。指定スペースの全 `TODAY` タブを削除し、URL 付きタブを履歴へ積む。
+  /// 手動一括整理。指定スペースの全 `TODAY` タブを削除し、URL 付きタブを履歴へ積む。
   func clearTodayTabs(in spaceId: UUID, now: Date = Date()) -> BrowserStoreCommitResult<[UUID]> {
     guard space(id: spaceId) != nil else { return .failed }
     let targets = tabs(in: spaceId, section: .today)

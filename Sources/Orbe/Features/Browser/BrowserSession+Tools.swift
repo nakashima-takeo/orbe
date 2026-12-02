@@ -40,6 +40,10 @@ extension BrowserSession {
       return self.handleWebKitMainFrameNavigation(
         url, for: runtime, allowsAutoOpen: allowsAutoOpen)
     }
+    runtime.onOpenNewTabRequest = { [weak self, weak runtime] request in
+      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
+      self.handleOpenNewTabRequest(request, from: runtime)
+    }
   }
 
   private func wireRuntimeDownloadHooks(_ runtime: BrowserTabRuntime) {

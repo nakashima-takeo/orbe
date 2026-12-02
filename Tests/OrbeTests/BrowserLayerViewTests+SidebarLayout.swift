@@ -10,11 +10,11 @@ import XCTest
 /// 狭幅オーバーレイ＋URL 編集中アクティブタブ再クリック、および再読込/停止ボタン契約を守る。
 ///
 /// 壊れると何が起きるか。下層端末に焦点がある状態でサイドバーを開いても `Esc` で閉じられない、
-/// ホバー `×` や `Clear · 12h` の後も下層へ打鍵が抜ける、広幅で新タブ入力欄編集中に `⌘S` で
+/// ホバー `×` や TODAY 一括整理の後も下層へ打鍵が抜ける、広幅で新タブ入力欄編集中に `⌘S` で
 /// 入力焦点が奪われる、長いスペース名でプロファイルピルが押し潰されて押せない、あるいは
 /// Favorites 多数×低高ウィンドウで `PINNED` / `TODAY` が 0pt に潰れて到達不能になる。
 extension BrowserLayerViewTests {
-  /// 非フォーカス右シート（下層に焦点）からのサイドバー開・スペース切替・ホバー `×`・`Clear · 12h`・
+  /// 非フォーカス右シート（下層に焦点）からのサイドバー開・スペース切替・ホバー `×`・TODAY 一括整理・
   /// コンテキストメニュー実行のすべてで焦点がブラウザへ揃い、広幅横並び閉鎖では新タブ入力欄編集を奪わない。
   func testUnfocusedSheetSidebarActionsFocusBrowserAndWideClosePreservesNewTabEditing() throws {
     let hosted = hostBrowser()
@@ -48,7 +48,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.performKeyEquivalent(with: esc), "直後の Esc でオーバーレイを閉じられる")
     XCTAssertFalse(browser.isSidebarOpen)
 
-    // 2. スペース切替・ホバー ×・コンテキストメニュー・Clear · 12h も非フォーカスからブラウザへ焦点を揃える。
+    // 2. スペース切替・ホバー ×・コンテキストメニュー・TODAY 一括整理も非フォーカスからブラウザへ焦点を揃える。
     assertSidebarActionsReclaimFocusFromUnderlay(
       browser: browser, window: window, outsider: outsider,
       freeId: free.id, tabIds: [tab1.id, tab2.id, tab3.id])
@@ -101,7 +101,7 @@ extension BrowserLayerViewTests {
 
     XCTAssertTrue(window.makeFirstResponder(outsider))
     browser.sidebarActions.onClearToday(freeId)
-    XCTAssertTrue(window.firstResponder === browser, "Clear · 12h でブラウザへ焦点が揃う")
+    XCTAssertTrue(window.firstResponder === browser, "TODAY 一括整理でブラウザへ焦点が揃う")
     XCTAssertNil(browser.session.store.tab(id: tabIds[2]))
   }
 

@@ -41,9 +41,11 @@ final class BrowserTabRuntime: NSObject {
   var storedTabURL: (() -> URL?)?
   var canStartDownload: (() -> Bool)?
   var canPresentJSDialog: (() -> Bool)?
-  /// メインフレーム遷移および同一オリジン検証済み `createWebViewWith` を外部転送または裏遷移遮断で抑止するか。
+  /// メインフレーム遷移および同一オリジン検証済みダウンロード要求を外部転送または裏遷移遮断で抑止するか。
   /// 第 2 引数は遷移元がメインフレームまたは同一オリジン（自動起動許可）かを表す。
   var shouldInterceptMainFrameNavigation: ((URL, Bool) -> Bool)?
+  /// 同一オリジン検証済みの新規ウィンドウ要求（`target="_blank"` 等）をセッションへ委譲する。
+  var onOpenNewTabRequest: ((URLRequest) -> Void)?
 
   private var kvoObservations: [NSKeyValueObservation] = []
 
@@ -147,6 +149,7 @@ final class BrowserTabRuntime: NSObject {
     canStartDownload = nil
     canPresentJSDialog = nil
     shouldInterceptMainFrameNavigation = nil
+    onOpenNewTabRequest = nil
     consoleLog.onChange = nil
     dialogQueue.onChange = nil
   }
@@ -154,7 +157,11 @@ final class BrowserTabRuntime: NSObject {
   // MARK: - 遷移操作
 
   func load(_ url: URL, notify: Bool = true) {
-    guard !isInvalidated else { return }
+    load(URLRequest(url: url), notify: notify)
+  }
+
+  func load(_ request: URLRequest, notify: Bool = true) {
+    guard !isInvalidated, let url = request.url else { return }
     hasNavigated = true
     lastRequestedURL = url
     if committedPage == nil {
@@ -162,7 +169,7 @@ final class BrowserTabRuntime: NSObject {
     }
     let initialItem = webView.backForwardList.currentItem
     let allowsSameDocument = allowsSameDocumentLoadCompletion(to: url, in: webView)
-    let navigation = webView.load(URLRequest(url: url))
+    let navigation = webView.load(request)
     beginPendingNavigation(
       PendingNavigation(
         navigation: navigation, requestedURL: url,

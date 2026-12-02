@@ -13,12 +13,12 @@ enum BrowserContextMenu {
   }
 
   enum TabMenuEntry: Equatable, Identifiable {
-    case action(TabAction, L10nKey)
+    case action(TabAction, L10nKey, isEnabled: Bool = true)
     case separator
 
     var id: String {
       switch self {
-      case .action(let action, _): "\(action)"
+      case .action(let action, _, _): "\(action)"
       case .separator: "separator"
       }
     }
@@ -36,22 +36,25 @@ enum BrowserContextMenu {
     var id: String { "\(action)" }
   }
 
-  static func tabItems(for tab: BrowserTab, in spaceKind: BrowserSpaceKind) -> [TabMenuEntry] {
+  static func tabItems(
+    for tab: BrowserTab, in spaceKind: BrowserSpaceKind, hasUnderlyingHandoffPage: Bool = false
+  ) -> [TabMenuEntry] {
+    let canChangeSection = !hasUnderlyingHandoffPage
     var entries: [TabMenuEntry] = []
     switch tab.section {
     case .today:
-      entries.append(.action(.pin, .browserMenuPin))
+      entries.append(.action(.pin, .browserMenuPin, isEnabled: canChangeSection))
       if spaceKind == .free {
-        entries.append(.action(.favorite, .browserMenuAddFavorite))
+        entries.append(.action(.favorite, .browserMenuAddFavorite, isEnabled: canChangeSection))
       }
     case .pinned:
       if spaceKind == .free {
-        entries.append(.action(.favorite, .browserMenuAddFavorite))
+        entries.append(.action(.favorite, .browserMenuAddFavorite, isEnabled: canChangeSection))
       }
-      entries.append(.action(.unpinToToday, .browserMenuUnpin))
+      entries.append(.action(.unpinToToday, .browserMenuUnpin, isEnabled: canChangeSection))
     case .favorite:
-      entries.append(.action(.moveToPinned, .browserMenuMoveToPinned))
-      entries.append(.action(.moveToToday, .browserMenuMoveToToday))
+      entries.append(.action(.moveToPinned, .browserMenuMoveToPinned, isEnabled: canChangeSection))
+      entries.append(.action(.moveToToday, .browserMenuMoveToToday, isEnabled: canChangeSection))
     }
     entries.append(.separator)
     entries.append(.action(.close, .browserMenuCloseTab))
