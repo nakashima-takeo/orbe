@@ -131,20 +131,25 @@ extension BrowserSessionTests {
 
   // MARK: - 動的隔離とプロファイル削除の順序・再試行
 
-  /// 運転中に DB が破損し `!store.available` へ転落すると、`BrowserDataStoreRegistry` は動的に
-  /// 隔離モードへ切り替わり、以降は非永続ストアのみを返して OS ストア削除を一切実行しない。
+  /// 運転中に DB が破損し `!store.available` へ転落すると、本番既定結線（`makeDefaultDataStores`）が
+  /// 動的に隔離モードへ切り替わり、以降は非永続ストアのみを返して OS ストア削除を一切実行しない。
   func testDynamicIsolationEngagesImmediatelyWhenStoreBecomesUnavailable() throws {
     let store = openPersistentStore()
     var removedIds: [UUID] = []
-    let registry = BrowserDataStoreRegistry(
-      isIsolated: { !store.available },
+    let registry = BrowserSession.makeDefaultDataStores(
+      store: store,
+      isEnvironmentIsolated: { false },
       remover: { id, completion in
         removedIds.append(id)
         completion(true)
       })
+    let envIsolated = BrowserSession.makeDefaultDataStores(
+      store: store, isEnvironmentIsolated: { true }, remover: { _, done in done(true) })
+    XCTAssertTrue(envIsolated.isIsolated, "環境隔離時は DB 利用可能でも隔離判定になる")
+
     let session = BrowserSession(store: store, dataStores: registry)
     session.start(initialWorkspaceId: UUID())
-    XCTAssertFalse(registry.isIsolated, "前提: DB 利用可能時は非隔離判定")
+    XCTAssertFalse(registry.isIsolated, "前提: DB 利用可能かつ非隔離環境では非隔離判定")
 
     // 運転中破損で store.available == false へ転落。
     let broken: BrowserStoreCommitResult<Void> = store.commit { _, _ in
