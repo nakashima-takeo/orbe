@@ -7,9 +7,9 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// PR のスレッドの返信欄の flow `editor_pr_reply`（面を付けた窓の中で dark と light。fixture は `PrFixtures` と
-/// `PrFixtureReview`。未送信のレビューが無い所から始める）。既定のスレッド（行 12）の返信欄の、待機 → 入力中（未送信 0 件）
-/// → 送信中（答えを止める）→ 通信の失敗 → 解決だけの失敗 → 競合（ほかの画面で未送信のレビューが作られていた）→ 入力中
-/// （未送信 1 件以上）→ 並列で右の面の幅 420 の入力中（未送信 1 件以上・未送信 0 件）。
+/// `PrFixtureReview`。未送信のレビューが無い所から始める）。既定のスレッド（行 12）の返信欄の、待機 → フォーカスが入った
+/// 空の欄 → 入力中（未送信 0 件）→ 送信中（答えを止める）→ 通信の失敗 → 解決だけの失敗 → 競合（ほかの画面で未送信の
+/// レビューが作られていた）→ 入力中（未送信 1 件以上）→ 並列で右の面の幅 420 の入力中（未送信 1 件以上・未送信 0 件）。
 extension DesignFlowSnapshotTests {
   func testEditorPrReply() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -24,6 +24,7 @@ extension DesignFlowSnapshotTests {
       scene.pane, name: "editor_pr_reply", dir: previewDir("flows"), appearances: [true, false],
       steps: [
         ("idle", steps.open),
+        ("focused", steps.focus),
         ("typing", { steps.type("FocusRestoreTests を追加して修正しました。") }),
         ("sending", steps.send),
         ("failed", steps.fail),
@@ -58,6 +59,13 @@ private struct ReplySteps {
     scene.openDiff()
     settle()
     (diff?.newSurface as? MetalTextSurface)?.scroll(toFirstLine: 29)
+    settle()
+  }
+
+  /// 既定のスレッドの返信欄にフォーカスだけを入れる（操作の段が開く。本文が空なので、案内は出ずボタンは押せない）。
+  func focus() {
+    guard let thread, let surface = thread.surface else { return XCTFail("前提: 既定のスレッド") }
+    surface.focus(thread.composer.field)
     settle()
   }
 
