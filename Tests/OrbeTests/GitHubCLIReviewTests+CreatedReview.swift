@@ -26,7 +26,23 @@ extension GitHubCLIReviewTests {
       try failReply(stderr: stderr, exit: "1")
       XCTAssertNil(reply("T1", "b", pendingReview: nil)?.pendingReview, kind)
       XCTAssertEqual(calls().suffix(3), ["create", "reply", "deleteReview"], kind)
+      XCTAssertEqual(
+        try call(calls().count).variables["review"] as? String, "create-id",
+        "\(kind): 消すレビューは作ったレビュー")
     }
+  }
+
+  /// 作ったレビューを消すのが通らなければ、返信の結果は「通らなかった」のままで、書き込みの後の未送信のレビューとしては作ったレビューを返す。
+  func testACreatedReviewThatCannotBeDiscardedIsStillAnswered() throws {
+    try failReply(stderr: "gh: Resource not accessible by integration (HTTP 403)\n", exit: "1")
+    try serve("deleteReview.exit", "1")
+
+    XCTAssertEqual(
+      reply("T1", "b", pendingReview: nil),
+      GitHubReplyResult(
+        pendingReview: "create-id",
+        outcome: .failed(.reason("gh: Resource not accessible by integration (HTTP 403)"))))
+    XCTAssertEqual(calls(), ["create", "reply", "deleteReview"])
   }
 
   /// 返信が届いたか分からない失敗では、返信のために作ったレビューを消さずに返す。届いたか分からない失敗は次の六つ。接続の切断。HTTP 5xx。
