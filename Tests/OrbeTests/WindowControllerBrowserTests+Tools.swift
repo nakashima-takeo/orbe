@@ -291,7 +291,7 @@ extension WindowControllerBrowserTests {
   }
 
   private func findFirstTextField(in view: NSView) -> NSTextField? {
-    if let field = view as? NSTextField { return field }
+    if let field = view as? NSTextField, field.isEditable { return field }
     for child in view.subviews {
       if let found = findFirstTextField(in: child) { return found }
     }

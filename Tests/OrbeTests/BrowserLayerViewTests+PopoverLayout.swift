@@ -137,7 +137,7 @@ extension BrowserLayerViewTests {
   }
 
   func findPopoverTextField(in view: NSView) -> NSTextField? {
-    if let field = view as? NSTextField { return field }
+    if let field = view as? NSTextField, field.isEditable { return field }
     for sub in view.subviews {
       if let found = findPopoverTextField(in: sub) { return found }
     }
