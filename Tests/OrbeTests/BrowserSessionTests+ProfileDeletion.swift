@@ -27,16 +27,15 @@ extension BrowserSessionTests {
   /// 失敗時は `storeRemovalRetryDelays` に従って有限回だけ遅延再試行し、`stop()` で予約を取り消す。
   func testDeleteProfileDefersRemovalRetriesFinitelyAndCancelsOnStop() throws {
     let store = openPersistentStore()
-    let survivor = store.profiles[0]
-    let victimA = store.profiles[1]
+    let (survivor, victimA) = (store.profiles[0], store.profiles[1])
     let victimB = try XCTUnwrap(
       store.createProfile(name: "extra", color: .teal, mcpAllowed: false, now: Self.baseTime).value)
 
     var scheduled: [ScheduledRemoval] = []
     var removerCalls: [UUID] = []
-    var shouldSucceed = false
+    var (shouldSucceed, isolated) = (false, true)
     let registry = BrowserDataStoreRegistry(
-      isIsolated: { false },
+      isIsolated: { isolated || !store.available },
       remover: { id, done in
         removerCalls.append(id)
         done(shouldSucceed)
@@ -66,6 +65,7 @@ extension BrowserSessionTests {
     }
 
     // 1. deleteProfile 直後は同期で remover を呼ばず、delay: 0 の遅延実行を予約する。
+    isolated = false
     XCTAssertTrue(session.deleteProfile(victimA.id, reassigningTo: survivor.id))
     XCTAssertTrue(removerCalls.isEmpty, "同一ターンでは OS ストア削除を同期起動しない")
     XCTAssertEqual(scheduled.map(\.delay), [0], "次 RunLoop 遅延（delay: 0）を予約する")

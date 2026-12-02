@@ -150,8 +150,15 @@ extension BrowserStoreTests {
         migrated.setExternalHandoffHost("direct.smbc.co.jp", enabled: true, now: t0).didPersist)
     }
 
-    let version = try rawDatabase().select("PRAGMA user_version", []) { $0.int(at: 0) }.first
-    XCTAssertEqual(version, 3, "マイグレーション後は user_version == 3")
+    do {
+      let db = try rawDatabase()
+      let version = try db.select("PRAGMA user_version", []) { $0.int(at: 0) }.first
+      XCTAssertEqual(version, 3, "マイグレーション後は user_version == 3")
+      XCTAssertThrowsError(
+        try db.run(
+          "INSERT INTO external_handoff_hosts (host, created_at) VALUES ('   ', 1)", []),
+        "v2→v3 移行後 DB で external_handoff_hosts 空ホスト禁止")
+    }
 
     let reopened = openStore(language: .ja, now: t0.addingTimeInterval(60))
     XCTAssertTrue(reopened.isExternalHandoffHost("direct.smbc.co.jp"))
@@ -210,4 +217,17 @@ extension BrowserStoreTests {
         "INSERT INTO external_handoff_hosts (host, created_at) VALUES ('example.com', 1)", [])
     }
   }
+
+  private static let frozenVersion2Schema =
+    frozenVersion1Schema
+      + """
+
+      CREATE TABLE site_zooms (
+        profile_id   TEXT    NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+        host         TEXT    NOT NULL CHECK (length(trim(host)) > 0),
+        zoom_percent INTEGER NOT NULL CHECK (zoom_percent BETWEEN 50 AND 200 AND zoom_percent <> 100),
+        updated_at   INTEGER NOT NULL,
+        PRIMARY KEY (profile_id, host)
+      ) WITHOUT ROWID;
+      """
 }

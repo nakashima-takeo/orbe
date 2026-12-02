@@ -72,6 +72,10 @@ extension BrowserDownloadTests {
       pendingConvertedAfter102 = runtime.pendingNavigation?.didConvertToDownload == true
     }
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {
@@ -104,6 +108,10 @@ extension BrowserDownloadTests {
     let proxy = DownloadConversionRaceProxy(target: runtime)
     proxy.suppressFailProvisional = true
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {
@@ -151,6 +159,10 @@ extension BrowserDownloadTests {
       _ = session.load(destURL)
     }
     runtime.webView.navigationDelegate = proxy
+    defer {
+      withExtendedLifetime(proxy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
 
     pumpMain(
       until: {

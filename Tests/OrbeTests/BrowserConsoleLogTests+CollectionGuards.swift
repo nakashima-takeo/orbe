@@ -61,6 +61,8 @@ extension BrowserConsoleLogTests {
       "/sync-hang": .hang,
       "/sync-after-timeout": .response(
         status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
+      "/sync-after-error": .response(
+        status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
       "/sync-after-abort": .response(
         status: "200 OK", contentType: "text/plain", body: Data("ok".utf8)),
     ])
@@ -349,7 +351,10 @@ extension BrowserConsoleLogTests {
       xe.onerror = () => {
         xe.onerror = null;
         window.__xeErrorReused = true;
-        xe.open("GET", "/sync-after-timeout"); xe.send();
+        xe.onload = onDone;
+        // onerror 内の同期 open で deferredFailure 経路を踏み、WebKit didFail 完了後の send で 2 件目を完走させる。
+        xe.open("GET", "/sync-after-error");
+        setTimeout(() => { xe.send(); }, 0);
       };
       xe.open("GET", "\(refusedURL)"); xe.send();
       const xa = new XMLHttpRequest();
@@ -361,10 +366,10 @@ extension BrowserConsoleLogTests {
       """, completionHandler: nil)
     pumpMain(
       until: {
-        self.evalInt(runtime.webView, "window.__failReuseDone") == 2
+        self.evalInt(runtime.webView, "window.__failReuseDone") == 3
           && self.evalBool(runtime.webView, "window.__xeErrorReused")
-          && runtime.consoleLog.networkEntries.count >= 5
-      }, timeout: 6, "通信失敗・タイムアウト・中断直後の同期再利用ログがすべて記録される")
+          && runtime.consoleLog.networkEntries.count >= 6
+      }, timeout: 6, "通信失敗・タイムアウト・中断直後の再利用ログがすべて記録される")
 
     let net = runtime.consoleLog.networkEntries
     XCTAssertTrue(
@@ -373,6 +378,7 @@ extension BrowserConsoleLogTests {
       net.contains { $0.url == refusedURL && $0.status == 0 && $0.statusText == "Network error" })
     XCTAssertTrue(net.contains { $0.url == "/sync-hang" && $0.status == 0 && $0.aborted })
     XCTAssertTrue(net.contains { $0.url == "/sync-after-timeout" && $0.status == 200 })
+    XCTAssertTrue(net.contains { $0.url == "/sync-after-error" && $0.status == 200 })
     XCTAssertTrue(net.contains { $0.url == "/sync-after-abort" && $0.status == 200 })
     XCTAssertEqual(runtime.consoleLog.errorCount, 2, "タイムアウト・通信失敗の 2 件が赤エラーバッジへ加算される")
   }

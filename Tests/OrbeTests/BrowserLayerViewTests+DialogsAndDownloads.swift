@@ -63,19 +63,8 @@ extension BrowserLayerViewTests {
     browser.session.downloadManager.onDownloadCompleted = { _ in dlCount += 1 }
 
     // 1. URL 欄編集中: 編集状態・入力テキスト・field editor 焦点を維持したまま新タブ画面へ戻る。
-    let tab1 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
-    browser.load(dlURL)
-    let editor = try beginAndFocusURLField(in: hosted)
-    editor.string = "https://draft.example"
-    pumpMain(
-      until: { dlCount == 1 && browser.session.runtimes[tab1.id] == nil }, timeout: 8,
-      "URL 編集中の空タブダウンロード復帰完了")
-    XCTAssertNil(browser.mountedRuntime)
-    XCTAssertFalse(browser.newTabHost.isHidden)
-    XCTAssertTrue(browser.isEditingURL, "空タブダウンロード復帰で URL 欄編集を終了しない")
-    XCTAssertEqual(editor.string, "https://draft.example")
-    XCTAssertTrue(window.firstResponder === editor, "URL 欄 field editor の焦点を維持する")
-    browser.cancelURLEditing()
+    try assertEmptyTabDownloadRecoveryPreservesURLEditing(
+      in: hosted, dlURL: dlURL, dlCount: { dlCount })
 
     // 2. ポップオーバー表示中: ポップオーバーと焦点を維持したまま新タブ画面へ戻る。
     let tab2 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
@@ -100,6 +89,46 @@ extension BrowserLayerViewTests {
       "狭幅オーバーレイ表示中の空タブダウンロード復帰完了")
     XCTAssertTrue(browser.isSidebarOverlay)
     XCTAssertTrue(window.firstResponder === browser)
+  }
+
+  private func assertEmptyTabDownloadRecoveryPreservesURLEditing(
+    in hosted: Hosted, dlURL: URL, dlCount: () -> Int
+  ) throws {
+    let (window, browser) = (hosted.window, hosted.browser)
+    let tab1 = try XCTUnwrap(browser.session.openTab(url: nil, activate: true))
+    browser.load(dlURL)
+    let runtime1 = try XCTUnwrap(browser.session.runtimes[tab1.id])
+    let spy = BrowserNavigationPolicySpy(target: runtime1)
+    var resumeDecision: (@MainActor () -> Void)?
+    spy.deferDecision = { action, proceed in
+      guard action.request.url == dlURL else { return false }
+      resumeDecision = proceed
+      return true
+    }
+    runtime1.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime1.isInvalidated {
+        runtime1.webView.navigationDelegate = runtime1
+      }
+    }
+    let editor = try beginAndFocusURLField(in: hosted)
+    editor.string = "https://draft.example"
+    pumpMain(until: { resumeDecision != nil }, timeout: 5, "前提: /dl のアクション判定が保留されている")
+    XCTAssertNotNil(
+      browser.session.runtimes[tab1.id], "前提: URL 下書き入力完了時点でダウンロード復帰は未完了")
+    XCTAssertEqual(dlCount(), 0)
+    spy.deferDecision = nil
+    resumeDecision?()
+    pumpMain(
+      until: { dlCount() == 1 && browser.session.runtimes[tab1.id] == nil }, timeout: 8,
+      "URL 編集中の空タブダウンロード復帰完了")
+    XCTAssertNil(browser.mountedRuntime)
+    XCTAssertFalse(browser.newTabHost.isHidden)
+    XCTAssertTrue(browser.isEditingURL, "空タブダウンロード復帰で URL 欄編集を終了しない")
+    XCTAssertEqual(editor.string, "https://draft.example")
+    XCTAssertTrue(window.firstResponder === editor, "URL 欄 field editor の焦点を維持する")
+    browser.cancelURLEditing()
   }
 
   /// JS ダイアログ `prompt` テキスト入力中は `⌘⇧←/→`・`⌘↑/↓` を編集欄へ素通しし、
