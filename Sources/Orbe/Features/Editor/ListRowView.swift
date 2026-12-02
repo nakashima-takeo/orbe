@@ -101,17 +101,13 @@ class ListRowView: NSView {
     context.restoreGState()
   }
 
-  /// 種別チップ（既定 14。角丸の地＋中央の字。`FileChipView` と同じ規則を AppKit で描く）を、左端 `x`・行の縦の中央に描く。
-  final func drawChip(
-    _ glyph: TextLine, _ tint: ChipTint, at x: CGFloat, size: CGFloat = Theme.Layout.editorChip,
-    radius: CGFloat = Theme.Radius.xs, _ colors: RowColors, in context: CGContext
+  /// ファイルのアイコン（`size` 角）を、左端 `x`・行の縦の中央に描く。画像が無ければ何も描かない。
+  final func drawIcon(
+    _ icon: NSImage?, at x: CGFloat, size: CGFloat = Theme.Layout.editorFileIcon
   ) {
-    let rect = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
-    let chip = colors.chip(tint)
-    fill(rect, radius: radius, chip.ground, in: context)
-    glyph.draw(
-      at: snap(rect.midX - glyph.width / 2), top: snap(rect.midY - glyph.height / 2), chip.text,
-      context)
+    icon?.draw(
+      in: NSRect(x: snap(x), y: snap((bounds.height - size) / 2), width: size, height: size),
+      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
 
   /// シェブロンの線と線の幅（寸法ごとに 1 度だけ作る）。

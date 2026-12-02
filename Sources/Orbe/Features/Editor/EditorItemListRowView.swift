@@ -11,8 +11,7 @@ final class EditorItemListRowView: ListRowView {
   }
 
   private struct FileContent {
-    let chip: FileChip
-    let chipText: TextLine
+    let icon: NSImage?
     let name: TextLine
     let isDimmed: Bool
     let directory: TextLine
@@ -28,8 +27,9 @@ final class EditorItemListRowView: ListRowView {
   /// 選べる行か（選べない行にはホバーの地を付けない）。
   private var isSelectable = false
 
-  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み）。
+  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み・アイコンの初回の読み込みと描画）。
   static func prepare(for appearance: NSAppearance) {
+    FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
     _ = ScmRowColors.of(appearance)
     _ = ItemListColors.of(appearance)
@@ -74,10 +74,8 @@ final class EditorItemListRowView: ListRowView {
   }
 
   private static func content(_ file: EditorItemListRow.File, emoji: NSFont?) -> FileContent {
-    let chipFont = Theme.Typography.editorChip(
-      size: file.chip.fontSize(for: Theme.Layout.editorChip))
-    return FileContent(
-      chip: file.chip, chipText: TextLine(file.chip.glyph, chipFont),
+    FileContent(
+      icon: FileIcons.adaptiveImage(forFile: file.name),
       name: TextLine(
         file.name, file.isItalic ? italicName : Theme.Typography.editorItemListName,
         glyphs: .chrome(emoji: emoji)),
@@ -199,14 +197,14 @@ final class EditorItemListRowView: ListRowView {
     return width
   }
 
-  /// ファイル: 種別のチップ・名前（先に幅を取る）・ディレクトリ（残りの幅で頭から省く）・札・右に印の枠と状態の字。
+  /// ファイル: アイコン・名前（先に幅を取る）・ディレクトリ（残りの幅で頭から省く）・札・右に印の枠と状態の字。
   private func draw(
     _ file: FileContent, _ colors: RowColors, _ item: ItemListColors, in context: CGContext
   ) {
     let gap = Theme.Layout.editorItemListRowGap
     var x = Theme.Layout.editorItemListRowPadX
-    drawChip(file.chipText, file.chip.tint, at: x, colors, in: context)
-    x += Theme.Layout.editorChip + gap
+    drawIcon(file.icon, at: x)
+    x += Theme.Layout.editorFileIcon + gap
     let markRect = markRect ?? .zero
     drawMark(file, in: markRect, colors, item, in: context)
     if let badge = file.badge {

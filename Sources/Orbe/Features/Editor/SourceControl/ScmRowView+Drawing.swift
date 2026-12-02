@@ -33,8 +33,8 @@ extension ScmRowView {
       at: x, top: top(header.label), width: max(0, right - x), colors.text, context)
   }
 
-  /// ファイル行 22（padding 0 12 0 28——子の区分の字下げぶん右で、種別チップが子の題の真下に揃う・gap 6）:
-  /// 種別チップ 16・名前 13（バッジの色）・ディレクトリ 11 tertiary・右端に行のボタン 18（常に出す）とバッジの字。名前を
+  /// ファイル行 22（padding 0 12 0 28——子の区分の字下げぶん右で、アイコンが子の題の真下に揃う・gap 6）:
+  /// アイコン 13・名前 13（バッジの色）・ディレクトリ 11 tertiary・右端に行のボタン 18（常に出す）とバッジの字。名前を
   /// 先に取り、ディレクトリは残りに詰める（右のボタンとの間は、伸びる余白の両側の gap で 12）。
   func draw(_ file: File, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
     if isHovered, !isSelected {
@@ -43,9 +43,8 @@ extension ScmRowView {
     }
     let gap = Theme.Space.note
     var x: CGFloat = 20 + Theme.Layout.editorScmIndent
-    drawChip(
-      file.chipText, file.chip.tint, at: x, size: Theme.Layout.editorScmChip, colors, in: context)
-    x += Theme.Layout.editorScmChip + gap
+    drawIcon(file.icon, at: x)
+    x += Theme.Layout.editorFileIcon + gap
     let badgeX = bounds.width - 12 - snap(file.badge.width, .up)
     let color = scm.badge(file.badgeKind)
     file.badge.draw(at: badgeX, top: top(file.badge), color, context)
