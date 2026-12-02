@@ -7,7 +7,7 @@ extension BrowserFindController {
     const getFindBag = () => {
       let bag = globalThis[FIND_STATE_KEY];
       if (!bag) {
-        bag = { sheet: null, rootSet: null, rootRefs: null, find: null, pageHideBound: false };
+        bag = { sheet: null, rootRefs: null, find: null, pageHideBound: false };
         globalThis[FIND_STATE_KEY] = bag;
       }
       return bag;
@@ -30,6 +30,30 @@ extension BrowserFindController {
         _shadowAdopted.set.call(root, sheets);
       }
     };
+    const removeSheetFrom = (root, sheet) => {
+      try {
+        const current = getAdoptedSheets(root);
+        if (current && current.includes(sheet)) {
+          setAdoptedSheets(root, current.filter((s) => s !== sheet));
+        }
+      } catch (_) {}
+    };
+    const detachAllStyles = (bag) => {
+      if (!bag) return;
+      try {
+        const sheet = bag.sheet;
+        if (sheet) {
+          const refs = bag.rootRefs;
+          if (Array.isArray(refs)) {
+            for (const ref of refs) {
+              const r = ref && typeof ref.deref === "function" ? ref.deref() : null;
+              if (r) removeSheetFrom(r, sheet);
+            }
+          }
+        }
+      } catch (_) {}
+      bag.rootRefs = null;
+    };
     const cleanupFind = () => {
       const bag = globalThis[FIND_STATE_KEY];
       try {
@@ -38,30 +62,8 @@ extension BrowserFindController {
           CSS.highlights.delete("orbe-find-current");
         }
       } catch (_) {}
-      try {
-        const sheet = bag && bag.sheet;
-        if (sheet) {
-          const removeFrom = (root) => {
-            try {
-              const current = getAdoptedSheets(root);
-              if (current && current.includes(sheet)) {
-                setAdoptedSheets(root, current.filter((s) => s !== sheet));
-              }
-            } catch (_) {}
-          };
-          removeFrom(document);
-          const refs = bag.rootRefs;
-          if (Array.isArray(refs)) {
-            for (const ref of refs) {
-              const r = ref && typeof ref.deref === "function" ? ref.deref() : null;
-              if (r && r !== document) removeFrom(r);
-            }
-          }
-        }
-      } catch (_) {}
+      detachAllStyles(bag);
       if (bag) {
-        bag.rootRefs = null;
-        bag.rootSet = null;
         bag.sheet = null;
         bag.find = null;
       }
@@ -71,7 +73,6 @@ extension BrowserFindController {
   static let clearScript = """
     \(cleanupHelper)
     cleanupFind();
-    return { total: 0, currentIndex: 0, truncated: false };
     """
 
   private static let coreHelpers = """
@@ -133,163 +134,60 @@ extension BrowserFindController {
         window.addEventListener("pagehide", () => { cleanupFind(); });
       } catch (_) {}
     };
-    const ensureStyle = (root) => {
+    const syncStyles = (ranges) => {
       try {
-        const current = getAdoptedSheets(root);
-        if (!current) return;
         const bag = getFindBag();
+        if (ranges.length === 0) {
+          detachAllStyles(bag);
+          return;
+        }
+        const needed = new Set();
+        for (let i = 0; i < ranges.length; i++) {
+          const root = _getRootNode ? _getRootNode.call(ranges[i].startContainer) : document;
+          if (root instanceof Document
+            || (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot)) {
+            needed.add(root);
+          }
+        }
+        if (needed.size === 0) {
+          detachAllStyles(bag);
+          return;
+        }
         if (!bag.sheet) {
           const sheet = new CSSStyleSheet();
           sheet.replaceSync(STYLE_CSS);
           bag.sheet = sheet;
         }
         const sheet = bag.sheet;
-        if (!current.includes(sheet)) {
-          setAdoptedSheets(root, [...current, sheet]);
+        const prevRefs = Array.isArray(bag.rootRefs) ? bag.rootRefs : [];
+        const kept = new Set();
+        const nextRefs = [];
+        for (const ref of prevRefs) {
+          const r = ref && typeof ref.deref === "function" ? ref.deref() : null;
+          if (!r) continue;
+          if (needed.has(r)) {
+            const current = getAdoptedSheets(r);
+            if (current && !current.includes(sheet)) {
+              setAdoptedSheets(r, [...current, sheet]);
+            }
+            kept.add(r);
+            nextRefs.push(ref);
+          } else {
+            removeSheetFrom(r, sheet);
+          }
         }
-        if (!bag.rootSet) {
-          bag.rootSet = new WeakSet();
-          bag.rootRefs = [];
+        for (const r of needed) {
+          if (kept.has(r)) continue;
+          const current = getAdoptedSheets(r);
+          if (current) {
+            if (!current.includes(sheet)) {
+              setAdoptedSheets(r, [...current, sheet]);
+            }
+            nextRefs.push(new WeakRef(r));
+          }
         }
-        if (!bag.rootSet.has(root)) {
-          bag.rootSet.add(root);
-          bag.rootRefs.push(new WeakRef(root));
-        }
+        bag.rootRefs = nextRefs.length > 0 ? nextRefs : null;
       } catch (_) {}
-    };
-    const collectGroups = () => {
-      ensureStyle(document);
-      const groups = [];
-      let current = [];
-      let currentRoot = null;
-      const flush = () => {
-        if (current.length > 0) {
-          groups.push(current);
-          current = [];
-        }
-        currentRoot = null;
-      };
-      const hasInterveningContent = (prev, next) => {
-        if (!prev || !next || _parentNode.call(prev) !== _parentNode.call(next)) return true;
-        let sib = _nextSibling.call(prev);
-        while (sib && sib !== next) {
-          const sibType = _nodeType.call(sib);
-          if (sibType === Node.ELEMENT_NODE) return true;
-          if (sibType === Node.TEXT_NODE) {
-            const sibVal = _nodeValue.call(sib);
-            if (sibVal && /[^\\t\\n\\f\\r ]/.test(sibVal)) return true;
-          }
-          sib = _nextSibling.call(sib);
-        }
-        return sib !== next;
-      };
-      const pushSegment = (node, start, end, ws, root) => {
-        if (end <= start) return;
-        if (current.length > 0) {
-          const prev = current[current.length - 1];
-          if (currentRoot !== root) {
-            flush();
-          } else if (prev.node === node) {
-            if (start < prev.end) flush();
-          } else if (!(_compareDocPos.call(prev.node, node) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-            flush();
-          }
-        }
-        currentRoot = root;
-        current.push({ node, start, end, ws });
-      };
-      const pushText = (node, ws) => {
-        const val = _nodeValue.call(node);
-        if (!val || val.length === 0) return;
-        const root = _getRootNode ? _getRootNode.call(node) : document;
-        if (ws === "pre-line") {
-          let segStart = 0;
-          for (let i = 0; i < val.length; i++) {
-            const c = val.charCodeAt(i);
-            if (c === 10 || c === 13) {
-              pushSegment(node, segStart, i, ws, root);
-              flush();
-              if (c === 13 && i + 1 < val.length && val.charCodeAt(i + 1) === 10) i++;
-              segStart = i + 1;
-            }
-          }
-          pushSegment(node, segStart, val.length, ws, root);
-          return;
-        }
-        pushSegment(node, 0, val.length, ws, root);
-      };
-      const walk = (node, visible, ws) => {
-        if (!node) return;
-        const nt = _nodeType.call(node);
-        if (nt === Node.TEXT_NODE) {
-          if (visible) pushText(node, ws);
-          return;
-        }
-        if (nt === Node.ELEMENT_NODE) {
-          const tag = elemName(node);
-          if (SKIP_TAGS.has(tag)) return;
-          let cs = null;
-          try { cs = getComputedStyle(node); } catch (_) {}
-          const parentEl = _parentElement.call(node);
-          const isOuterSVG = tag === "svg"
-            && (!parentEl || _namespaceURI.call(parentEl) !== "http://www.w3.org/2000/svg");
-          const isHiddenAttr = (node instanceof HTMLElement) && _htmlHidden.call(node);
-          if (isHiddenAttr || (cs && (cs.display === "none"
-            || (cs.contentVisibility === "hidden"
-              && (isOuterSVG || !NON_CV_HIDDEN_DISPLAYS.has(cs.display)))))) return;
-          const nextVisible = cs ? cs.visibility === "visible" : visible;
-          const nextWS = (cs && cs.whiteSpace) || ws;
-          if (tag === "br" || tag === "hr") {
-            flush();
-            return;
-          }
-          const block = cs ? !INLINE_DISPLAYS.has(cs.display) : true;
-          if (block) flush();
-          if (node instanceof HTMLDetailsElement && _detailsOpen && !_detailsOpen.call(node)) {
-            for (const child of _childNodes.call(node)) {
-              if (_nodeType.call(child) === Node.ELEMENT_NODE && elemName(child) === "summary") {
-                walk(child, nextVisible, nextWS);
-                break;
-              }
-            }
-            if (block) flush();
-            return;
-          }
-          const sr = _shadowRoot.call(node);
-          if (sr) {
-            flush();
-            ensureStyle(sr);
-            for (const child of _childNodes.call(sr)) walk(child, nextVisible, nextWS);
-            flush();
-            return;
-          }
-          if (node instanceof HTMLSlotElement && _slotAssignedNodes) {
-            const assigned = _slotAssignedNodes.call(node, { flatten: false });
-            if (assigned.length > 0) {
-              flush();
-              for (let i = 0; i < assigned.length; i++) {
-                if (i > 0 && hasInterveningContent(assigned[i - 1], assigned[i])) flush();
-                walk(assigned[i], nextVisible, nextWS);
-              }
-              flush();
-            } else {
-              for (const child of _childNodes.call(node)) walk(child, nextVisible, nextWS);
-              if (block) flush();
-            }
-            return;
-          }
-          for (const child of _childNodes.call(node)) walk(child, nextVisible, nextWS);
-          if (block) flush();
-          return;
-        }
-        if (nt === Node.DOCUMENT_NODE || nt === Node.DOCUMENT_FRAGMENT_NODE) {
-          for (const child of _childNodes.call(node)) walk(child, visible, ws);
-          flush();
-        }
-      };
-      walk(_docBody.call(document) || _docElem.call(document), true, "normal");
-      flush();
-      return groups;
     };
     \(matchingHelpers)
     const composedParent = (node) => {
@@ -338,7 +236,11 @@ extension BrowserFindController {
     };
     const paintHighlights = (ranges, currentIndex) => {
       try {
-        if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") return;
+        if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
+          detachAllStyles(getFindBag());
+          return;
+        }
+        syncStyles(ranges);
         if (ranges.length === 0) {
           CSS.highlights.delete("orbe-find-all");
           CSS.highlights.delete("orbe-find-current");

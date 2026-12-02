@@ -20,6 +20,7 @@ extension BrowserLayerView {
     }
     findBarActions.onNext = { [weak self] in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
       self.findController.findNext()
       if !self.isEditingFind {
         self.focusBrowser()
@@ -27,13 +28,16 @@ extension BrowserLayerView {
     }
     findBarActions.onPrevious = { [weak self] in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
       self.findController.findPrevious()
       if !self.isEditingFind {
         self.focusBrowser()
       }
     }
     findBarActions.onClose = { [weak self] in
-      self?.closeFindBar(focusingBrowser: true)
+      guard let self else { return }
+      self.endURLEditingKeepingFocus()
+      self.closeFindBar(focusingBrowser: true)
     }
   }
 
