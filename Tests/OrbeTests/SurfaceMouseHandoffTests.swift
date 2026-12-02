@@ -189,6 +189,9 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     let window = OrbeWindowFake()
     let wc = WindowController(window: window)
     wc.browserView.reduceMotion = true
+    for tab in wc.current.tabs {
+      tab.surface.pressedMouseButtons = { 0 }
+    }
     addTeardownBlock { MainActor.assumeIsolated { wc.stopBrowserSession() } }
     return (window, wc)
   }

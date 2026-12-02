@@ -334,7 +334,7 @@ extension SurfaceMouseHandoffTests {
   ) throws {
     let ptr = try XCTUnwrap(surface.surfacePtr)
     let otherCell = NSPoint(x: point.x + 120, y: point.y + 40)
-    defer { surface.pressedMouseButtons = { NSEvent.pressedMouseButtons } }
+    defer { surface.pressedMouseButtons = { 0 } }
 
     // 1. 物理ドラッグ中の一時フォーカス喪失は未解放フラグを保持し、
     //    物理解放後の mouseEntered・キーボード復帰（setSurfaceFocus / flagsChanged）・mouseExited の各経路で解放する。
