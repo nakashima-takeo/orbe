@@ -1,6 +1,6 @@
 import AppKit
 
-/// 右シート左端内側の 9pt ドラッグハンドル（`SidebarResizeHandle` と同型）。
+/// 右シート左端内側の 9pt ドラッグハンドル（`ColumnResizeHandle` と同型）。
 /// ホバーまたはドラッグ中のみ左端 2pt のアクセント線を点灯させ、ダブルクリックで全面表示へ切り替える。
 /// ドラッグ中は `NSCursor.resizeLeftRight.push()` で `WKWebView` によるカーソル上書きを防ぎ、
 /// 異常離脱（`windowDidResignKey`・窓離脱・`deinit`）でも必ず `pop()` とドラッグ終了を保証する。

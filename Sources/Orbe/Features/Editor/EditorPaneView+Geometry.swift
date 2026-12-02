@@ -18,6 +18,13 @@ extension EditorPaneView {
     bounds.width - Theme.Stroke.hairline - Theme.Layout.editorBodyMinWidth
   }
 
+  /// 左の列の境の当たりを結ぶ——掴んだ起点は左の列の表示幅、ドラッグで幅を変え、離すと書き戻す。
+  func wireSidebarHandle() {
+    sidebarHandle.shownWidth = { [weak self] in self?.shownSidebarWidth ?? 0 }
+    sidebarHandle.onDrag = { [weak self] width in self?.resizeSidebar(to: width) }
+    sidebarHandle.onRelease = { [weak self] in self?.sidebar.commit() }
+  }
+
   /// ドラッグ中の幅。上限は本体に最低幅が残るまで（下限は状態が守る）。面が狭くて左の列を下限まで
   /// も出せないときは掴んでも動かせないので、記憶に触れない。境が動かないドラッグ（切り詰め中に上限へ
   /// 押し付ける）も記憶を書き換えない——記憶は「境を動かした」ときだけ変わる。
@@ -128,7 +135,8 @@ extension EditorPaneView {
   }
 
   /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・PR の概要・見出し・境の当たり・置き場。
-  /// 本体の面は見出しの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
+  /// 本体の面と、並列の diff の境の線は見出しの下に、その境の当たりは見出しのすぐ上に足す）・上のバー・面の中の確認（面
+  /// いっぱい。出ている間だけ見せる）。
   func assembleViews() {
     for view in [barGround, belowGround, belowBar] {
       view.wantsLayer = true
@@ -160,6 +168,7 @@ extension EditorPaneView {
     addSubview(confirmHost)
     diffDivider.wantsLayer = true
     diffDivider.autoresizingMask = []
+    diffDividerHandle.autoresizingMask = []
   }
 
   override func layout() {
@@ -214,8 +223,8 @@ extension EditorPaneView {
     }
   }
 
-  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ 4pt）の右 1pt は本体と重なり、見出しの
-  /// 影は面の上端に掛かるので、テキスト面はどちらよりも下。
+  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ 4pt。左の列の境と並列の diff の境）は
+  /// 面の端と重なり、見出しの影は面の上端に掛かるので、テキスト面はどれよりも下。
   func install(_ surface: any TextSurface) {
     surface.host = self
     let view = surface.view

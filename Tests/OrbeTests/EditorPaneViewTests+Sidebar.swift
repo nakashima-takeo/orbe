@@ -78,7 +78,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let window = hostEditor(tab, width: 360)
     XCTAssertEqual(pane.shownSidebarWidth, 199)
 
-    let handle = try XCTUnwrap(pane.belowBar.subviews.first { $0 is SidebarResizeHandle })
+    let handle = pane.sidebarHandle
     XCTAssertEqual(handle.frame.minX, 199 - 2, "当たりは描かれている境に居る")
     XCTAssertFalse(handle.isHidden)
     handle.cursorUpdate(with: .mouse(.mouseMoved, at: panePoint(pane, 199), in: window))
@@ -123,7 +123,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
 
-    let handle = try XCTUnwrap(pane.belowBar.subviews.first { $0 is SidebarResizeHandle })
+    let handle = pane.sidebarHandle
     XCTAssertFalse(handle.isHidden)
     XCTAssertEqual(
       handle.frame, NSRect(x: 263 - 2, y: bar, width: 4, height: 400 - bar),
@@ -233,7 +233,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
         }, message)
     }
 
-    let handle = try XCTUnwrap(pane.belowBar.subviews.first { $0 is SidebarResizeHandle })
+    let handle = pane.sidebarHandle
     handle.mouseDown(with: .mouse(.leftMouseDown, at: panePoint(pane, 263), in: window))
     handle.mouseDragged(with: .mouse(.leftMouseDragged, at: panePoint(pane, 263 + 60), in: window))
     handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 263 + 60), in: window))
