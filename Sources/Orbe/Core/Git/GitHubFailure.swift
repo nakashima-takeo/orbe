@@ -36,9 +36,10 @@ enum GitHubFailure: Error, Equatable {
 
   /// 0 以外の終了コードで終わった gh の 1 回の実行で、要求が GitHub に反映されていないと確実に言えるか。真になるのは、要求が
   /// GitHub に出ていない（認証が要る・名前解決に失敗する・接続を拒まれたなど、接続を張る前の失敗）か、GitHub がエラーとして答えた
-  /// （GraphQL の `errors` があり `data` の書き込みの値が全部 null・HTTP 4xx）とき。送った後でも起こりうる失敗（接続の切断・
-  /// HTTP 5xx・ほかの読めないエラー文）と、`errors` があっても `data` の書き込みの値が null でない答え（書き込みは通り、返す欄の
-  /// 一部だけがエラーになった場合がある）は偽。
+  /// （`type`（種類）の付いた GraphQL の `errors` があり `data` の欄が全部 null か、HTTP 4xx）とき（`data` の欄はどれも mutation
+  /// の結果なので、全部 null なら書き込みは 1 つも通っていない）。送った後でも起こりうる失敗（接続の切断・HTTP 5xx・ほかの読めないエラー文）と、`type` の付いた `errors` があっても
+  /// `data` に null でない欄がある答え（書き込みは通り、返す欄の一部だけがエラーになった場合がある）は偽。`type` の無い `errors`
+  /// は、GitHub の内部の時間切れなど書き込みが通った後にも返るので、それだけでは真にしない（HTTP 4xx の有無で決まる）。
   static func provesUnapplied(status: Int32, stderr: String, stdout: Data) -> Bool {
     if status == authenticationRequiredStatus { return true }
     let beforeConnecting = ["error connecting to", "dial tcp", "TLS handshake timeout"]
