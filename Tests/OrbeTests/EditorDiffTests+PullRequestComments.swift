@@ -72,8 +72,8 @@ extension EditorDiffTests {
             completion(
               .success(
                 GitHubPullRequestReview(
-                  viewerIsAuthor: false, headCommit: remote.head, pendingReview: nil,
-                  threads: remote.threads)))
+                  viewerIsAuthor: false, headCommit: remote.head,
+                  pendingReview: remote.pendingReview, threads: remote.threads)))
           }
           if remote.holdsReviews { remote.heldReviews.append(answer) } else { answer() }
         },
@@ -84,8 +84,7 @@ extension EditorDiffTests {
         },
         reply: { reply, _, pending, _, completion in
           remote.receive(.reply(reply)) {
-            let outcome = remote.failure.map { GitHubReplyResult.Outcome.failed($0) } ?? .passed
-            completion(GitHubReplyResult(pendingReview: pending, outcome: outcome))
+            completion(remote.replyResult(naming: pending))
           }
         }, results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
