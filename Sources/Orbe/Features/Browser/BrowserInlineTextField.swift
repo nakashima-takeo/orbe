@@ -12,6 +12,7 @@ struct BrowserInlineTextField: NSViewRepresentable {
   var focusToken = 0
   var selectAllOnFocus = true
   var clearOnCommit = false
+  var ignoresKeyRepeatOnCommit = true
   var canFocus: () -> Bool = { true }
   var onFocusChange: ((Bool) -> Void)?
   var onCommit: (String) -> Bool
@@ -32,16 +33,22 @@ struct BrowserInlineTextField: NSViewRepresentable {
     field.placeholderString = placeholder
     field.delegate = context.coordinator
     let coordinator = context.coordinator
+    coordinator.field = field
     field.onBecomeFirstResponder = { [weak coordinator] in
       coordinator?.handleFocusAcquired()
+    }
+    field.undoManagerProvider = { [weak coordinator] in
+      coordinator?.undo
     }
     return field
   }
 
   func updateNSView(_ nsView: NSTextField, context: Context) {
     let coordinator = context.coordinator
+    coordinator.field = nsView
     coordinator.onTextChange = { text = $0 }
     coordinator.clearOnCommit = clearOnCommit
+    coordinator.ignoresKeyRepeatOnCommit = ignoresKeyRepeatOnCommit
     coordinator.canFocus = canFocus
     coordinator.onFocusChange = onFocusChange
     coordinator.onCommit = onCommit
@@ -60,34 +67,45 @@ struct BrowserInlineTextField: NSViewRepresentable {
       coordinator.lastFocusToken = focusToken
       if focusToken > 0 {
         if !isEditingNow && nsView.stringValue != text {
-          nsView.stringValue = text
+          applyExternalText(text, to: nsView, undo: coordinator.undo)
         }
-        let requestedToken = focusToken
-        let selectAll = selectAllOnFocus
-        DispatchQueue.main.async {
-          guard coordinator.lastFocusToken == requestedToken,
-            coordinator.canFocus(),
-            let window = nsView.window,
-            !nsView.isHiddenOrHasHiddenAncestor
-          else { return }
-          let editingNow =
-            window.firstResponder != nil && window.firstResponder === nsView.currentEditor()
-          if editingNow {
-            if selectAll {
-              (window.firstResponder as? NSTextView)?.selectAll(nil)
-            }
-            return
-          }
-          if window.makeFirstResponder(nsView), selectAll {
-            (window.firstResponder as? NSTextView)?.selectAll(nil)
-          }
-        }
+        scheduleFocus(on: nsView, coordinator: coordinator, requestedToken: focusToken)
         return
       }
     }
 
     if !isEditingNow && nsView.stringValue != text {
-      nsView.stringValue = text
+      applyExternalText(text, to: nsView, undo: coordinator.undo)
+    }
+  }
+
+  private func applyExternalText(_ value: String, to field: NSTextField, undo: UndoManager) {
+    (field.currentEditor() as? NSTextView)?.breakUndoCoalescing()
+    field.stringValue = value
+    undo.removeAllActions()
+  }
+
+  private func scheduleFocus(
+    on nsView: NSTextField, coordinator: Coordinator, requestedToken: Int
+  ) {
+    let selectAll = selectAllOnFocus
+    DispatchQueue.main.async {
+      guard coordinator.lastFocusToken == requestedToken,
+        coordinator.canFocus(),
+        let window = nsView.window,
+        !nsView.isHiddenOrHasHiddenAncestor
+      else { return }
+      let editingNow =
+        window.firstResponder != nil && window.firstResponder === nsView.currentEditor()
+      if editingNow {
+        if selectAll {
+          (window.firstResponder as? NSTextView)?.selectAll(nil)
+        }
+        return
+      }
+      if window.makeFirstResponder(nsView), selectAll {
+        (window.firstResponder as? NSTextView)?.selectAll(nil)
+      }
     }
   }
 
@@ -101,12 +119,17 @@ struct BrowserInlineTextField: NSViewRepresentable {
       onCancel: onCancel,
       onBlur: onBlur)
     coordinator.clearOnCommit = clearOnCommit
+    coordinator.ignoresKeyRepeatOnCommit = ignoresKeyRepeatOnCommit
     return coordinator
   }
 
+  @MainActor
   final class Coordinator: NSObject, NSTextFieldDelegate {
+    let undo = UndoManager()
+    weak var field: NSTextField?
     var onTextChange: (String) -> Void
     var clearOnCommit = false
+    var ignoresKeyRepeatOnCommit = true
     var canFocus: () -> Bool
     var onFocusChange: ((Bool) -> Void)?
     var onCommit: (String) -> Bool
@@ -116,6 +139,7 @@ struct BrowserInlineTextField: NSViewRepresentable {
     var lastFocusToken = 0
     private var isFocused = false
     private var endedExplicitly = false
+    private var undoObservers: [NSObjectProtocol] = []
 
     init(
       onTextChange: @escaping (String) -> Void,
@@ -133,6 +157,17 @@ struct BrowserInlineTextField: NSViewRepresentable {
       self.onShiftCommit = onShiftCommit
       self.onCancel = onCancel
       self.onBlur = onBlur
+      super.init()
+      let center = NotificationCenter.default
+      let report: @Sendable (Notification) -> Void = { [weak self] _ in
+        MainActor.assumeIsolated { self?.syncTextAfterUndoRedo() }
+      }
+      undoObservers = [NSNotification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange]
+        .map { center.addObserver(forName: $0, object: undo, queue: nil, using: report) }
+    }
+
+    deinit {
+      undoObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func handleFocusAcquired() {
@@ -148,7 +183,18 @@ struct BrowserInlineTextField: NSViewRepresentable {
 
     func controlTextDidChange(_ obj: Notification) {
       guard let field = obj.object as? NSTextField else { return }
-      onTextChange(field.stringValue)
+      if let editor = field.currentEditor() as? NSTextView {
+        guard !editor.hasMarkedText() else { return }
+        onTextChange(editor.string)
+      } else {
+        onTextChange(field.stringValue)
+      }
+    }
+
+    private func syncTextAfterUndoRedo() {
+      guard let field, let editor = field.currentEditor() as? NSTextView, !editor.hasMarkedText()
+      else { return }
+      onTextChange(editor.string)
     }
 
     func control(
@@ -163,31 +209,44 @@ struct BrowserInlineTextField: NSViewRepresentable {
         return commandSelector == #selector(NSResponder.insertNewline(_:))
           || commandSelector == #selector(NSResponder.cancelOperation(_:))
       }
+      let isKeyRepeat = NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false
       if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-        endedExplicitly = true
-        let isShift = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-        let accepted =
-          if isShift, let onShiftCommit {
-            onShiftCommit(control.stringValue)
-          } else {
-            onCommit(control.stringValue)
-          }
-        if accepted && clearOnCommit {
-          control.stringValue = ""
-          textView.string = ""
-          onTextChange("")
-          endedExplicitly = false
-        } else if !accepted {
-          endedExplicitly = false
+        if ignoresKeyRepeatOnCommit && isKeyRepeat {
+          return true
         }
+        handleCommit(control: control, textView: textView)
         return true
       }
       if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+        if isKeyRepeat {
+          return true
+        }
         endedExplicitly = true
         onCancel()
         return true
       }
       return false
+    }
+
+    private func handleCommit(control: NSControl, textView: NSTextView) {
+      endedExplicitly = true
+      let isShift = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+      let accepted =
+        if isShift, let onShiftCommit {
+          onShiftCommit(control.stringValue)
+        } else {
+          onCommit(control.stringValue)
+        }
+      if accepted && clearOnCommit {
+        textView.breakUndoCoalescing()
+        control.stringValue = ""
+        textView.string = ""
+        undo.removeAllActions()
+        onTextChange("")
+        endedExplicitly = false
+      } else if !accepted {
+        endedExplicitly = false
+      }
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -201,12 +260,17 @@ struct BrowserInlineTextField: NSViewRepresentable {
   }
 }
 
-private final class InlineTextField: NSTextField {
+private final class InlineTextField: NSTextField, NSTextViewDelegate {
   var onBecomeFirstResponder: (() -> Void)?
+  var undoManagerProvider: (() -> UndoManager?)?
 
   override func becomeFirstResponder() -> Bool {
     guard super.becomeFirstResponder() else { return false }
     onBecomeFirstResponder?()
     return true
+  }
+
+  func undoManager(for view: NSTextView) -> UndoManager? {
+    undoManagerProvider?()
   }
 }
