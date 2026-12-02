@@ -43,10 +43,13 @@ extension BrowserLayerViewTests {
     browser.windowDidResignKey()
     XCTAssertFalse(browser.isPopoverOpen, "非焦点状態でも windowDidResignKey() でポップオーバーが閉じる")
 
-    try assertSameTabRemountAndSpaceFormDeletionResilience(in: hosted)
+    try assertSameTabRemountAndSpaceFormDeletionResilience(
+      in: hosted, pageURL: server.url(for: "/a"))
   }
 
-  private func assertSameTabRemountAndSpaceFormDeletionResilience(in hosted: Hosted) throws {
+  private func assertSameTabRemountAndSpaceFormDeletionResilience(
+    in hosted: Hosted, pageURL: URL
+  ) throws {
     let (window, browser) = (hosted.window, hosted.browser)
     let session = browser.session
     let victimProfile = try XCTUnwrap(
@@ -57,6 +60,8 @@ extension BrowserLayerViewTests {
       session.createFreeSpace(name: "EditMe", icon: .globe, profileId: victimProfile.id))
     XCTAssertTrue(session.selectSpace(.free(editSpace.id)))
     browser.focusBrowser()
+    loadAndWait(browser, url: pageURL)
+    let runtimeBefore = try XCTUnwrap(browser.mountedRuntime, "前提: 編集対象スペースに実ランタイムが生成済み")
 
     // 2. 編集フォーム入力中に選択中プロファイルが削除され同一タブ再マウントが走っても、
     //    フォーム焦点が奪われず、そのまま Enter 保存すると実在プロファイルへフォールバック保存できる。
@@ -64,6 +69,8 @@ extension BrowserLayerViewTests {
     let editEditor = try waitFieldEditor(
       in: browser.popoverHost, window: window, "編集フォーム入力欄に焦点")
     XCTAssertTrue(session.deleteProfile(victimProfile.id, reassigningTo: survivorProfile.id))
+    let runtimeAfter = try XCTUnwrap(browser.mountedRuntime, "プロファイル削除後も同一タブが再マウントされる")
+    XCTAssertTrue(runtimeAfter !== runtimeBefore, "プロファイル変更に伴い新ランタイムへ再マウントされる")
     XCTAssertTrue(browser.isPopoverOpen, "同一スペースの削除再マウントでフォームは維持される")
     XCTAssertTrue(window.firstResponder === editEditor, "同一タブ再マウントでフォーム焦点を奪わない")
 
@@ -136,10 +143,10 @@ extension BrowserLayerViewTests {
       XCTAssertEqual(focusDrops, [], "\(label) の途中で NSWindow へ焦点落下しない")
     }
 
-    assertNewTabInputGuardAndBackForwardOverlay(in: hosted, originURL: server.url(for: "/p1"))
+    assertNewTabInputGuardAndBackForwardOverlay(in: hosted)
   }
 
-  private func assertNewTabInputGuardAndBackForwardOverlay(in hosted: Hosted, originURL: URL) {
+  private func assertNewTabInputGuardAndBackForwardOverlay(in hosted: Hosted) {
     let (window, browser) = (hosted.window, hosted.browser)
     let session = browser.session
 
@@ -186,6 +193,5 @@ extension BrowserLayerViewTests {
     browser.toolbar.onBack()
     XCTAssertTrue(browser.isShowingHandoffCard, "裏ページなし案内カードの onBack() はカードを閉じない")
     XCTAssertTrue(browser.isSidebarOverlay, "裏ページなし案内カードの不発 onBack() は狭幅オーバーレイを維持する")
-    _ = originURL
   }
 }
