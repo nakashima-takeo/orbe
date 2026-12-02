@@ -105,6 +105,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return (argv, try XCTUnwrap(request["variables"] as? [String: Any]))
   }
 
+  /// 偽 `gh` の、その種類の k 回目の呼び出しが、合図を待ちに入るまで待つ。
+  func awaitGate(_ kind: String, _ k: Int) -> Bool {
+    let waiting = dir.appendingPathComponent("\(kind).waiting.\(k)").path
+    return waitUntil(10) { FileManager.default.fileExists(atPath: waiting) }
+  }
+
   // MARK: - 読み
 
   func read() -> Result<GitHubPullRequestReview, GitHubFailure>? {

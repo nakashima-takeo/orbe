@@ -5,12 +5,6 @@ import XCTest
 
 /// レビューのやりとりの gh の呼び出しの時間上限。
 extension GitHubCLIReviewTests {
-  /// 偽 `gh` の、その種類の k 回目の呼び出しが、合図を待ちに入るまで待つ。
-  func awaitGate(_ kind: String, _ k: Int) -> Bool {
-    let waiting = dir.appendingPathComponent("\(kind).waiting.\(k)").path
-    return waitUntil(10) { FileManager.default.fileExists(atPath: waiting) }
-  }
-
   /// 書き込みは読みより長く待つ。上限を越えた書き込みは時間切れの失敗。上限の長さは、本番の定数を書き写さず、眠った待ち手の期限から
   /// 読む（眠ってから時刻は進めていないので、期限 − いま が上限）。
   func testWritesWaitLongerThanReads() throws {
