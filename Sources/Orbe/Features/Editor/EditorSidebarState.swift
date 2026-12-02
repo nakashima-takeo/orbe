@@ -49,7 +49,7 @@ final class EditorSidebarState {
     self.width = clamped
   }
 
-  /// 幅を既定に戻す（書き戻す）。
+  /// 幅を標準の幅に戻す（書き戻す）。
   func resetWidth() {
     setWidth(Theme.Layout.editorSidebar)
     save()

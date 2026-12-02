@@ -291,7 +291,7 @@ extension Theme.Layout {
   static let editorTreeBadge: CGFloat = 12
   /// 字下げの線の、段の左端からの位置（親のフォルダのシェブロンの中央の真下）。
   static let editorTreeGuideOffset = (editorTreeTwistie - Theme.Stroke.hairline) / 2
-  /// ファイルのアイコン（ツリー・上のバー・一覧の器・ソース管理・検索結果の行）。
+  /// ファイルとフォルダのアイコン（ツリー・上のバー・一覧の器・ソース管理・検索結果の行）。
   static let editorFileIcon: CGFloat = 13
   /// 行番号ガター（右寄せの数字が収まる幅）と、その右の git の印の列。本文は 2 つの右端から始まる。
   static let editorLineNumberGutter: CGFloat = 50

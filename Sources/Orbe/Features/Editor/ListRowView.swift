@@ -101,7 +101,7 @@ class ListRowView: NSView {
     context.restoreGState()
   }
 
-  /// ファイルのアイコン（`size` 角）を、左端 `x`・行の縦の中央に描く。画像が無ければ何も描かない。
+  /// ファイルとフォルダのアイコン（`size` 角）を、左端 `x`・行の縦の中央に描く。画像が無ければ何も描かない。
   final func drawIcon(
     _ icon: NSImage?, at x: CGFloat, size: CGFloat = Theme.Layout.editorFileIcon
   ) {
