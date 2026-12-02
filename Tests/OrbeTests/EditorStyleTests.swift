@@ -42,10 +42,10 @@ final class EditorStyleTests: OrbeTestCase {
       accuracy: 0.01)
   }
 
-  /// git の 3 色は互いに違い、成否の緑（success）・赤（danger）のどれとも違う。
+  /// git の 3 色は互いに違い、成否の色（success・danger）のどれとも違う。
   ///
-  /// 壊れると何が起きるか。git の色が成否の色の別名に戻ると、追加と削除が赤と緑だけで分かれ、赤と緑を見分けにくい人には
-  /// ガター・印・バッジの区別が消える。逆に成否の色を git の色に寄せると、成功の ✓ とエラーの文まで青とオレンジになる。
+  /// 壊れると何が起きるか。成功の青と追加の青は近い色だが別の値で、互いを参照しない。git の色が成否の色の別名になると、
+  /// 成否の色を見直したときに、ガター・印・バッジの追加・削除の色まで一緒に変わる。
   func testGitColorsAreDistinctFromEachOtherAndFromSuccessAndDanger() throws {
     let git = [Theme.Color.diffAdded, Theme.Color.diffModified, Theme.Color.diffRemoved]
     let outcome = [Theme.Color.success, Theme.Color.danger]
