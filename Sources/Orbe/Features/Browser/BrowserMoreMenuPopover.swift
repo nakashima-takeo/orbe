@@ -170,7 +170,7 @@ struct BrowserMoreMenuPopover: View {
       isEnabled: hasLivePage,
       action: actions.onFindInPage)
 
-    let pinState = resolvePinState(
+    let pinState = Self.resolvePinState(
       activeTab: activeTab, hasURL: hasURL, hasUnderlyingHandoffPage: hasUnderlyingHandoffPage)
     BrowserMoreActionRow(
       glyph: BrowserGlyphs.pin,
@@ -248,10 +248,10 @@ struct BrowserMoreMenuPopover: View {
       action: actions.onOpenSettings)
   }
 
-  private func resolvePinState(
+  static func resolvePinState(
     activeTab: BrowserTab?, hasURL: Bool, hasUnderlyingHandoffPage: Bool
   ) -> (titleKey: L10nKey, isEnabled: Bool) {
-    guard let activeTab, hasURL else {
+    guard let activeTab else {
       return (.browserMorePin, false)
     }
     let canToggle = !hasUnderlyingHandoffPage
@@ -261,7 +261,7 @@ struct BrowserMoreMenuPopover: View {
     case .pinned:
       return (.browserMoreUnpin, canToggle)
     case .today:
-      return (.browserMorePin, canToggle)
+      return (.browserMorePin, hasURL && canToggle)
     }
   }
 

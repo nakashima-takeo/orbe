@@ -143,13 +143,13 @@ extension BrowserLayerView {
   func toggleActiveTabPin() {
     guard mode.isOpen,
       let tab = session.store.activeTab,
-      session.activeHTTPURL != nil,
       !(session.activeHandoffState?.hasUnderlyingPage ?? false)
     else {
       return
     }
     switch tab.section {
     case .today:
+      guard session.activeHTTPURL != nil else { return }
       if session.moveTab(tab.id, to: .pinned) {
         showToast(localization.string(.browserToastPinned))
       }
