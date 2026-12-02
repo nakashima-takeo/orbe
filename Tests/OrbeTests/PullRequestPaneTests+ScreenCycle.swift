@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import OrbeTestSupport
 import XCTest
 
@@ -6,121 +7,150 @@ import XCTest
 
 /// 循環のキー——Tab・⇧Tab は、字を打つ場の外では画面を Changes → PR → Files の順（⇧Tab は逆順）に切り替え、字を打つ場では
 /// フォーカスの受け手への入力になる。⌃Tab・⌃⇧Tab は字を打つ場からでも切り替える。循環の途中（循環のキーで画面を切り替えた直後）は、
-/// 着いた先が本文でも Tab で切り替え続ける。変換中は切り替えない。切り替えた後に押し続けて届くキーリピートは捨てる。
-/// イベントモニターはテストではイベントが通らないので、キーは循環のキーの処理へ直に渡し、イベントモニターが循環の途中を解く働きは、
-/// 状態を直接書き込んで代用する。
+/// 着いた先が本文でも Tab で切り替え続け、ほかのキーかマウスの押下で解ける。変換中は切り替えない。切り替えた後に押し続けて届く
+/// キーリピートは捨てる。キーと押下はアプリの配送の口（`NSApp.sendEvent`）から送り、面のイベントモニターを通す。窓を OS の表示の
+/// 並びに入れていない（`placeOffscreen` していない）ので、素通しされたキーは受け手に届かない。確かめるのは画面が替わるかどうかだけ。
 ///
 /// 壊れると何が起きるか: 一覧から Tab で画面を回せない。入力欄や本文で Tab を押すと画面が切り替わり、字下げできない。Tab を
-/// 続けて押すと、着いた Files の本文が字下げされて未保存になる。変換中の Tab で画面が切り替わって変換が壊れる。押し続けると画面が
-/// 次々に送られる。
+/// 続けて押すと、着いた Files の本文が字下げされて未保存になる。一度 Tab で回すと、その後ずっと本文の Tab が字下げにならない。
+/// 変換中の Tab で画面が切り替わって変換が壊れる。押し続けると画面が次々に送られる。
 extension PullRequestPaneTests {
-  private var tab: NSEvent { .key("\t", []) }
-  private var shiftTab: NSEvent { .key("\u{19}", .shift) }
-  private var controlTab: NSEvent { .key("\t", .control) }
+  private var tab: String { "\t" }
+  private var backTab: String { "\u{19}" }
 
-  /// 一覧にフォーカスがあれば、Tab で 3 つの画面を順に回り、⇧Tab で逆に回る。押し続けて届くキーリピートは捨てる。
+  /// 一覧にフォーカスがあれば、Tab で順に、⇧Tab で逆順に回り、端からは反対の端へ回る。押し続けて届くキーリピートでは進まない。
   func testTabCyclesTheScreensFromTheListAndShiftTabReverses() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
-    let pane = hosted.pane
     pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 一覧にフォーカス")
 
-    XCTAssertTrue(pane.handleCycleKey(tab))
-    XCTAssertEqual(pane.group?.editor.screen, .files, "PR の次は Files")
-    XCTAssertTrue(pane.keyRepeatIsSwallowed(.key("\t", [], isRepeat: true)), "押し続けたキーリピートは捨てる")
-    XCTAssertTrue(pane.handleCycleKey(tab))
-    XCTAssertEqual(pane.group?.editor.screen, .changes, "Files の次は端を回って Changes")
-    XCTAssertTrue(pane.handleCycleKey(tab))
-    XCTAssertEqual(pane.group?.editor.screen, .pullRequest)
-
-    pane.isCyclingScreens = false
-    pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 一覧にフォーカスが戻る")
-    XCTAssertTrue(pane.handleCycleKey(shiftTab))
-    XCTAssertEqual(pane.group?.editor.screen, .changes, "⇧Tab は逆順")
-    XCTAssertTrue(
-      pane.keyRepeatIsSwallowed(.key("\u{19}", .shift, isRepeat: true)), "⇧Tab のキーリピートも捨てる")
-    XCTAssertTrue(pane.handleCycleKey(shiftTab))
-    XCTAssertEqual(pane.group?.editor.screen, .files, "Changes の前は端を回って Files")
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "PR の次は Files")
+    press(tab, isRepeat: true, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "押し続けて届くキーリピートでは進まない")
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .changes, "Files の次は端を回って Changes")
+    press(backTab, .shift, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "⇧Tab は逆順で、Changes の前は端を回って Files")
+    press(backTab, .shift, isRepeat: true, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "⇧Tab のキーリピートでも進まない")
   }
 
-  /// 字を打つ場（編集できる本文・入力欄）では、Tab はフォーカスの受け手への入力になり、⌃Tab で画面が切り替わる。フォーカスが面の外にあれば、
-  /// どのキーも素通しする。
+  /// 字を打つ場（編集できる本文・絞り込みの欄）では、Tab はフォーカスの受け手への入力になり、⌃Tab で画面が切り替わる。フォーカスが面の外にあれば、
+  /// ⌃Tab でも切り替えない。
   func testTypingPlacesKeepTabAndControlTabStillCycles() throws {
     let root = try registeredRoot()
     let hosted = host(root)
-    let pane = hosted.pane
-    let url = URL(fileURLWithPath: root).appendingPathComponent("c.swift")
-    try Data("let c = 1\n".utf8).write(to: url)
-    pane.open(url, as: .pinned)
-    let document = try XCTUnwrap(pane.document)
+    let document = try openedFile(root, hosted)
     XCTAssertTrue(hosted.window.firstResponder === document.surface.responder, "前提: 本文にフォーカス")
 
-    XCTAssertFalse(pane.handleCycleKey(tab), "本文の Tab は字下げ")
-    XCTAssertFalse(pane.handleCycleKey(shiftTab), "本文の ⇧Tab は字下げ戻し")
-    XCTAssertEqual(pane.group?.editor.screen, .files)
-    XCTAssertTrue(pane.handleCycleKey(controlTab), "⌃Tab は本文からでも切り替える")
-    XCTAssertEqual(pane.group?.editor.screen, .changes)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "本文の Tab は字下げで、画面は替わらない")
+    press(backTab, .shift, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "本文の ⇧Tab は字下げ戻しで、画面は替わらない")
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .changes, "⌃Tab は本文からでも切り替える")
 
-    pane.switchScreen(.files)
-    pane.isCyclingScreens = false
-    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
-    pane.addSubview(field)
+    // 上のバーで PR の画面へ移り、絞り込みの欄を押して入る（押下が循環の途中を解く）。
+    hosted.pane.switchScreen(.pullRequest)
+    let field = try filterField(hosted)
+    pressMouse(at: field.centerInWindow, in: hosted)
     XCTAssertTrue(hosted.window.makeFirstResponder(field))
-    XCTAssertFalse(pane.handleCycleKey(tab), "入力欄の Tab は欄へ")
-    XCTAssertTrue(pane.handleCycleKey(.key("\u{19}", [.control, .shift])), "⌃⇧Tab は入力欄からでも切り替える")
-    XCTAssertEqual(pane.group?.editor.screen, .pullRequest, "⌃⇧Tab は逆順")
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .pullRequest, "入力欄の Tab は欄へ")
+    press(backTab, [.control, .shift], in: hosted)
+    XCTAssertEqual(screen(hosted), .changes, "⌃⇧Tab は入力欄からでも、逆順に切り替える")
 
-    field.removeFromSuperview()
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
     hosted.window.contentView?.superview?.addSubview(outsider)
     XCTAssertTrue(hosted.window.makeFirstResponder(outsider))
-    XCTAssertFalse(pane.handleCycleKey(controlTab), "面の外のフォーカスには効かない")
-    XCTAssertFalse(pane.handleCycleKey(.key("\t", .command)), "⌘ つきは循環のキーでない")
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .changes, "フォーカスが面の外なら、⌃Tab でも切り替えない")
   }
 
-  /// 循環の途中は、Tab で着いた Files の本文でも、続く Tab で画面を切り替え、本文を書き換えない。循環の途中を解けば、本文の Tab は
-  /// 字下げに戻る。
-  func testCyclingContinuesThroughTheBodyItArrivesAt() throws {
+  /// 循環の途中は、Tab で着いた Files の本文でも、続く Tab で画面を切り替える。ほかのキーか押下を挟めば、本文の Tab は字下げに戻る。
+  func testCyclingContinuesThroughTheBodyUntilAnotherKeyOrPress() throws {
     let root = try registeredRoot()
     let hosted = host(root)
-    let pane = hosted.pane
-    let url = URL(fileURLWithPath: root).appendingPathComponent("c.swift")
-    try Data("let c = 1\n".utf8).write(to: url)
-    pane.open(url, as: .pinned)
-    let document = try XCTUnwrap(pane.document)
+    let document = try openedFile(root, hosted)
     shownWithRows(hosted)
     pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 一覧にフォーカス")
+    func bodyFocused(_ message: String) {
+      pumpMain(until: { hosted.window.firstResponder === document.surface.responder }, message)
+    }
 
-    XCTAssertTrue(pane.handleCycleKey(tab))
-    XCTAssertEqual(pane.group?.editor.screen, .files)
-    XCTAssertTrue(hosted.window.firstResponder === document.surface.responder, "前提: 着いた本文にフォーカス")
-    XCTAssertTrue(pane.handleCycleKey(tab), "循環の途中は本文でも切り替える")
-    XCTAssertEqual(pane.group?.editor.screen, .changes)
-    XCTAssertFalse(document.isDirty, "本文は書き換わらない")
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files)
+    bodyFocused("前提: 着いた本文にフォーカス")
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .changes, "循環の途中は、着いた本文でも Tab で切り替える")
 
-    pane.switchScreen(.files)
-    pane.isCyclingScreens = false
-    XCTAssertFalse(pane.handleCycleKey(tab), "循環の途中を解けば、本文の Tab は字下げ")
+    press(tab, in: hosted)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "前提: Changes・PR を経て Files へ戻る")
+    bodyFocused("前提: 着いた本文にフォーカス")
+    press("\u{F703}", in: hosted)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "ほかのキーを挟めば、本文の Tab は字下げに戻る")
+
+    press(backTab, [.control, .shift], in: hosted)
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "前提: PR を経て Files へ戻る")
+    bodyFocused("前提: 着いた本文にフォーカス")
+    pressMouse(at: document.surface.view.centerInWindow, in: hosted)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "本文を押せば、本文の Tab は字下げに戻る")
   }
 
-  /// フォーカスの受け手が変換中（未確定の字がある）なら、⌃Tab も、循環の途中の Tab も素通しする（キーは日本語入力へ）。
+  /// フォーカスの受け手が変換中（未確定の字がある）なら、循環の途中の Tab も、⌃Tab も素通しする（キーは日本語入力へ）。
   func testCompositionKeepsEveryCycleKey() throws {
     let root = try registeredRoot()
     let hosted = host(root)
-    let pane = hosted.pane
-    let url = URL(fileURLWithPath: root).appendingPathComponent("c.swift")
-    try Data("let c = 1\n".utf8).write(to: url)
-    pane.open(url, as: .pinned)
-    let client = try XCTUnwrap(pane.document?.surface.responder as? NSTextInputClient)
+    let document = try openedFile(root, hosted)
+    press(backTab, [.control, .shift], in: hosted)
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "前提: PR を経て Files へ戻る（循環の途中）")
+    pumpMain(
+      until: { hosted.window.firstResponder === document.surface.responder }, "前提: 本文にフォーカス")
+    let client = try XCTUnwrap(document.surface.responder as? NSTextInputClient)
     client.setMarkedText(
       "か", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertTrue(client.hasMarkedText(), "前提: 変換中")
 
-    XCTAssertFalse(pane.handleCycleKey(controlTab), "変換中の ⌃Tab は日本語入力へ")
-    pane.isCyclingScreens = true
-    XCTAssertFalse(pane.handleCycleKey(tab), "循環の途中でも、変換中の Tab は日本語入力へ")
-    XCTAssertEqual(pane.group?.editor.screen, .files)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "循環の途中でも、変換中の Tab は日本語入力へ")
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "変換中の ⌃Tab も日本語入力へ")
     client.unmarkText()
+  }
+
+  private func screen(_ hosted: Hosted) -> EditorScreen? { hosted.pane.group?.editor.screen }
+
+  /// 根 `root` に置いたファイルを Files の画面で開く（フォーカスは本文に入る）。
+  private func openedFile(_ root: String, _ hosted: Hosted) throws -> EditorDocument {
+    let url = URL(fileURLWithPath: root).appendingPathComponent("c.swift")
+    try Data("let c = 1\n".utf8).write(to: url)
+    hosted.pane.open(url, as: .pinned)
+    return try XCTUnwrap(hosted.pane.document)
+  }
+
+  /// マウスの押下を、窓座標の点 `location` へアプリの配送の口から送る。窓を並べていないので、押下はどのビューにも届かず
+  /// （追跡ループに入らず、配送はすぐ戻る）、イベントモニターだけが見る。
+  private func pressMouse(at location: NSPoint, in hosted: Hosted) {
+    NSApp.sendEvent(.mouse(.leftMouseDown, at: location, in: hosted.window))
+  }
+
+  /// キー `chars` を、アプリの配送の口から窓へ送る。
+  private func press(
+    _ chars: String, _ flags: NSEvent.ModifierFlags = [], isRepeat: Bool = false,
+    in hosted: Hosted
+  ) {
+    NSApp.sendEvent(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: hosted.window.windowNumber, context: nil, characters: chars,
+        charactersIgnoringModifiers: chars, isARepeat: isRepeat, keyCode: 0)!)
   }
 }
