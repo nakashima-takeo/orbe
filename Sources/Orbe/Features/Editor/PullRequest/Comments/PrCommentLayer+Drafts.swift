@@ -15,6 +15,7 @@ extension PrCommentLayer {
       subject: .thread(thread), lines: lines, fieldID: "thread:\(thread.id)",
       text: draft?.reply ?? "")
     zone.setEdits(draft?.edits ?? [:])
+    zone.pendingReview = state.knownPendingReview
     zone.isCollapsed =
       thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
