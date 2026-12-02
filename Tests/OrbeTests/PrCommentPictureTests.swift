@@ -9,14 +9,14 @@ import XCTest
 /// 頭の状態や「解決」に重なる。開け閉めで頭の部品が動く。押せない「解決」を押して、スレッドが畳まれる。
 @MainActor
 final class PrCommentPictureTests: OrbeTestCase {
-  private func comment(_ id: String, pending: Bool) -> GitHubPullRequestReview.Comment {
+  func comment(_ id: String, pending: Bool) -> GitHubPullRequestReview.Comment {
     .init(
       id: id, author: "a-rather-long-login-name", body: "本文の先頭の 1 行。本文の先頭の 1 行。",
       createdAt: Date(timeIntervalSince1970: 100), isPending: pending, canEdit: true,
       canDelete: true)
   }
 
-  private func zone(_ comments: [GitHubPullRequestReview.Comment]) -> PrCommentZone {
+  func zone(_ comments: [GitHubPullRequestReview.Comment]) -> PrCommentZone {
     let lines = GitHubLineRange(
       start: GitHubLine(side: .new, line: 146), end: GitHubLine(side: .new, line: 147))
     return PrCommentZone(
@@ -88,7 +88,7 @@ final class PrCommentPictureTests: OrbeTestCase {
   }
 
   /// 絵 `picture` の押せる場所と、その矩形。
-  private func buttons(of picture: ZonePicture) -> [PrCommentControl: CGRect] {
+  func buttons(of picture: ZonePicture) -> [PrCommentControl: CGRect] {
     var buttons: [PrCommentControl: CGRect] = [:]
     for (origin, layer) in picture.layers {
       for case .button(let button) in layer.elements {
@@ -100,13 +100,13 @@ final class PrCommentPictureTests: OrbeTestCase {
   }
 
   /// 絵 `picture` の字の行——文と、左端と基線の点と、幅。
-  private struct Label: Equatable {
+  struct Label: Equatable {
     let string: String
     let origin: CGPoint
     let width: CGFloat
   }
 
-  private func texts(of picture: ZonePicture) -> [Label] {
+  func texts(of picture: ZonePicture) -> [Label] {
     picture.layers.flatMap { placed in
       placed.layer.elements.compactMap { element -> Label? in
         guard case .text(let text) = element else { return nil }
