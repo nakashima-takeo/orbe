@@ -46,7 +46,7 @@ final class EditorPaneViewTreeMarksTests: OrbeTestCase {
     let index = try XCTUnwrap(hosted.pane.tree.rows.firstIndex { $0.name == name })
     return NSPoint(
       x: hosted.pane.sideHost.frame.maxX - Theme.Layout.editorTreeInset
-        - Theme.Layout.editorTreeRowPadX - Theme.Layout.editorTreeIconGap
+        - Theme.Layout.editorTreeRowTrailing - TreeRowView.markGap
         - Theme.Layout.editorItemListMark / 2,
       y: Theme.Layout.editorBar + Theme.Layout.editorTreeField + 2 * Theme.Layout.editorTreeTopPad
         + Theme.Layout.editorRow * (CGFloat(index) + 0.5))

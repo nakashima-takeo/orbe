@@ -193,7 +193,7 @@ private struct PrFilterToggle: View {
     )
     .frame(width: Theme.Layout.editorPrFilterButton, height: Theme.Layout.editorPrFilterButton)
     .background(
-      RoundedRectangle(cornerRadius: Theme.Layout.editorPrRowRadius)
+      RoundedRectangle(cornerRadius: Theme.Layout.editorPrFilterButtonRadius)
         .fill(lit ? EditorInk(scheme).fill(Self.fillAlpha) : .clear)
     )
     .contentShape(Rectangle())

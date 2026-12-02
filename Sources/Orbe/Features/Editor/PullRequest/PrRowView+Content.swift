@@ -36,19 +36,20 @@ extension PrRowView {
     switch item {
     case .overview:
       return .overview(
-        TextLine(L10n.string(.editorPrOverview, language), Theme.Typography.editorPrRowName))
+        TextLine(L10n.string(.editorPrOverview, language), Theme.Typography.editorTreeRow))
     case .folder(_, let names, let depth, let isOpen, let files):
       // 配下の確認済みが全部なら付いた姿、一部なら横線、無ければ空。
       let check: Check = facts.viewed == files.count ? .on : facts.viewed > 0 ? .partial : .off
       return .folder(
         Folder(
           check: check, depth: depth, isOpen: isOpen,
+          icon: FileIcons.adaptiveImage(forFolder: names.last ?? "", isOpen: isOpen),
           prefix: names.count > 1
             ? TextLine(
-              names.dropLast().map { $0 + "/" }.joined(), Theme.Typography.editorPrFolder,
+              names.dropLast().map { $0 + "/" }.joined(), Theme.Typography.editorTreeRow,
               glyphs: .chrome(emoji: emoji)) : nil,
           name: TextLine(
-            names.last ?? "", Theme.Typography.editorPrFolder, glyphs: .chrome(emoji: emoji)),
+            names.last ?? "", Theme.Typography.editorTreeFolder, glyphs: .chrome(emoji: emoji)),
           viewed: L10n.format(.editorPrViewedCount, language, facts.viewed, files.count)))
     case .file(let path, let change, let depth):
       return .file(file(path, change: change, depth: depth, facts, emoji))
@@ -62,17 +63,16 @@ extension PrRowView {
   ) -> File {
     let viewed = facts.viewed > 0
     let badge = GitStatus.Badge(change)
+    let name = (path as NSString).lastPathComponent
     return File(
-      check: viewed ? .on : .off, depth: depth,
-      name: TextLine(
-        (path as NSString).lastPathComponent, Theme.Typography.editorPrRowName,
-        glyphs: .chrome(emoji: emoji)),
+      check: viewed ? .on : .off, depth: depth, icon: FileIcons.adaptiveImage(forFile: name),
+      name: TextLine(name, Theme.Typography.editorTreeRow, glyphs: .chrome(emoji: emoji)),
       directory: facts.asTree
         ? nil
         : TextLine(
           (path as NSString).deletingLastPathComponent, Theme.Typography.editorScmDirectory,
           glyphs: .chrome(emoji: emoji)),
-      badge: TextLine(badge.label, Theme.Typography.editorPrBadge), badgeKind: badge,
+      badge: TextLine(badge.label, Theme.Typography.editorTreeBadge), badgeKind: badge,
       comments: facts.comments > 0
         ? TextLine(facts.comments.formatted(), Theme.Typography.editorPrCount) : nil,
       isViewed: viewed)
