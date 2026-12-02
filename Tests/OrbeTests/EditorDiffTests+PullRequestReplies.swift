@@ -111,6 +111,25 @@ extension EditorDiffTests {
     guard case .failure = zone.band else { return XCTFail("失敗の帯が出る") }
   }
 
+  /// 「返信して解決」の解決が時間切れでも、読み直したスレッドが解決済みなら（解決は届いていた）、欄は空になり、解決できなかった
+  /// とは告げない。
+  func testWhenTheResolveThatTimedOutHadLandedNoBandTellsOfAFailure() throws {
+    let remote = Remote()
+    let zone = try typedReply(remote, "返信").zone
+    remote.replyOutcome = .repliedOnly(.timedOut)
+    let thread = replyableThread()
+    remote.threads = [
+      GitHubPullRequestReview.Thread(
+        id: thread.id, path: thread.path, lines: thread.lines, isResolved: true, canReply: true,
+        canResolve: false, canUnresolve: true, comments: thread.comments)
+    ]
+
+    zone.zone(.pressed(PrCommentControl.reply(.published, resolve: true)))
+    pumpMain(until: { !zone.isWriting }, "結果が届く")
+    XCTAssertEqual(zone.composer.text, "")
+    XCTAssertNil(zone.band)
+  }
+
   /// diff の PR が、diff の根の worktree（ブランチ feat）の今の PR でなくなったら（ブランチを切り替えた後）、未送信のレビューへ
   /// 積む返信は GitHub に書かず、PR のブランチの worktree か GitHub で送るよう告げ、本文を残す。すぐ公開する返信は書く。
   func testAPullRequestThatIsNoLongerTheWorktreesTakesPublishedRepliesButNotStackedOnes() throws {
