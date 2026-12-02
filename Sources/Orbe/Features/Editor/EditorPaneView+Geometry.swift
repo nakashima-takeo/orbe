@@ -178,10 +178,11 @@ extension EditorPaneView {
   }
 
   override func layout() {
-    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方を
-    // 替える・面の枠を置く、は面への 1 つの取引にまとめる。
+    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方と
+    // 文書の見え方を替えることと面の枠を置くことは、面への 1 つの取引にまとめる。
     transactSurfaces {
       fitDiffMode()
+      fitDocumentLook()
       placeBodySurfaces()
     }
     super.layout()
@@ -243,6 +244,19 @@ extension EditorPaneView {
   func placeBodySurfaces() {
     document?.surface.view.frame = bodyRect
     if let diff { layoutDiff(diff) }
+  }
+
+  /// 今のエディター面の幅で文書に載せる見え方——エディター面の幅が `editorMinimapHiddenWidth` 以下ならミニマップを
+  /// 出さない（条件は、左の列の幅に依らないエディター面の幅）。
+  var documentLook: SurfaceLook {
+    .code(showsMinimap: bounds.width > Theme.Layout.editorMinimapHiddenWidth)
+  }
+
+  /// 本体が文書なら、そのテキスト面の見え方を今のエディター面の幅に合わせる（配置の最初に呼ぶ）。差分の見せ方と同じく、
+  /// エディター面が見えていない間は替えず、見えたときの配置で合わせる。
+  func fitDocumentLook() {
+    guard isFaceVisible, let document else { return }
+    documentLook.apply(to: document.surface)
   }
 
   /// 本体の面への操作を、1 つの取引にまとめる（→ `EditorSurfaces.transact`）。

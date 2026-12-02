@@ -304,6 +304,8 @@ extension Theme.Layout {
   /// ミニマップの幅の上限（字の左のガター込み。VS Code の maxColumn 120 × 1 字 1pt）。幅は本文の幅から計算し、
   /// 列が狭ければ細くなる。
   static let editorMinimapMaxWidth: CGFloat = 120
+  /// ミニマップを出さないエディター面の幅の上限（この幅以下の面では、Files の画面の文書にミニマップを出さない）。
+  static let editorMinimapHiddenWidth: CGFloat = 1080
   /// 折りたたみのシェブロン。
   static let editorChevron: CGFloat = 16
   /// 検索パネル。見出しの高さ・左右の余白・部品の間、入力欄の高さと下の余白・件数の文の上の余白・オプションの角・結果の

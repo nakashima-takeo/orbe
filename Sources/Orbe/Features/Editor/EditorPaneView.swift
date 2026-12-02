@@ -332,7 +332,7 @@ final class EditorPaneView: NSView {
   }
 
   /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめる）、
-  /// 新しい本体を載せる（文書の面にはコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
+  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
   /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
   /// 折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
@@ -349,7 +349,7 @@ final class EditorPaneView: NSView {
       body = next
       switch next {
       case .document(let document):
-        SurfaceLook.code.apply(to: document.surface)
+        documentLook.apply(to: document.surface)
         install(document.surface)
       case .diff(let diff):
         showDiff(diff)
