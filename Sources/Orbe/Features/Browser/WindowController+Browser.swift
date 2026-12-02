@@ -60,7 +60,8 @@ extension WindowController {
       }
     }
     browserView.onWindowCommand = { [weak self] command in
-      self?.handleWindowCommand(command)
+      guard let self, self.model.overlay == .none else { return }
+      self.handleWindowCommand(command)
     }
     browserView.onRequestModeChange = { [weak self] mode, animated in
       self?.setBrowserMode(mode, animated: animated)
@@ -110,6 +111,7 @@ extension WindowController {
   func setBrowserMode(_ next: BrowserMode, animated: Bool) {
     guard next != browserMode else { return }
     let previous = browserMode
+    let hadBrowserFocus = previous == .full || browserView.focusIsInside || browserWasFocused
     applyBrowserMode(next, animated: animated)
     syncPeekState(animated: animated)
     if next.isOpen {
@@ -120,7 +122,11 @@ extension WindowController {
     } else if previous.isOpen {
       browserWasFocused = false
       if model.overlay == .none {
-        focusSelection()
+        let focusIsInUnderlay =
+          (window.firstResponder as? NSView)?.isDescendant(of: model.content) == true
+        if hadBrowserFocus || !focusIsInUnderlay {
+          focusSelection()
+        }
       }
     }
     syncBrowserFocusVisual()

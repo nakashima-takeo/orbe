@@ -46,6 +46,11 @@ extension BrowserLayerView {
       self.requestModeChange(next, animated: true)
       self.focusBrowser()
     }
+    toolbar.canFocusURL = { [weak self] in
+      guard let self else { return false }
+      return self.canAcceptInteractiveFocus && self.toolbar.isEditingURL
+        && self.interactionContext.allowsChromeInputFocus(.toolbarURL)
+    }
     toolbar.onBeginURLEditing = { [weak self] in self?.beginURLEditing() }
     toolbar.onCommitURL = { [weak self] text in self?.commitURLEditing(text) ?? false }
     toolbar.onCancelURL = { [weak self] in self?.cancelURLEditing() }
@@ -77,6 +82,10 @@ extension BrowserLayerView {
       self?.openPopover(.editSpace(spaceId, confirmingDelete: confirmingDelete))
     }
 
+    popoverModel.canFocusFormInput = { [weak self] in
+      guard let self else { return false }
+      return self.canAcceptInteractiveFocus && self.interactionContext == .formPopover
+    }
     popoverModel.onBeforeFormUnmount = { [weak self] in
       guard let self else { return }
       self.reclaimFocusToSelfIfInside(self.popoverHost)
@@ -89,9 +98,8 @@ extension BrowserLayerView {
 
     newTabActions.canFocusInput = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && !self.isShowingHandoffCard && !self.hasNavigated
-        && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
-        && !self.isEditingURL
+      return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard && !self.hasNavigated
+        && self.interactionContext.allowsChromeInputFocus(.newTab)
     }
     newTabActions.onTapInputBox = { [weak self] in self?.handleNewTabInputBoxTap() }
     newTabActions.onCommitURL = { [weak self] text in self?.commitNewTabURL(text) ?? false }

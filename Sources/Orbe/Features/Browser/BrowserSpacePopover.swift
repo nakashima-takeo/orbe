@@ -10,6 +10,7 @@ struct BrowserSpacePopover: View {
   let mode: Mode
   let session: BrowserSession
   let localization: LocalizationStore
+  let canFocusFormInput: () -> Bool
   var onRequestDeleteConfirm: ((UUID) -> Void)?
   let onDismiss: () -> Void
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -39,6 +40,7 @@ struct BrowserSpacePopover: View {
       editingSpace: editingSpace,
       session: session,
       localization: localization,
+      canFocusInput: canFocusFormInput,
       onRequestDeleteConfirm: editingSpace == nil ? nil : onRequestDeleteConfirm,
       onDismiss: onDismiss
     )
@@ -87,6 +89,7 @@ private struct BrowserSpaceFormBody: View {
   let editingSpace: BrowserSpace?
   let session: BrowserSession
   let localization: LocalizationStore
+  let canFocusInput: () -> Bool
   let onRequestDeleteConfirm: ((UUID) -> Void)?
   let onDismiss: () -> Void
 
@@ -101,12 +104,14 @@ private struct BrowserSpaceFormBody: View {
     editingSpace: BrowserSpace?,
     session: BrowserSession,
     localization: LocalizationStore,
+    canFocusInput: @escaping () -> Bool,
     onRequestDeleteConfirm: ((UUID) -> Void)?,
     onDismiss: @escaping () -> Void
   ) {
     self.editingSpace = editingSpace
     self.session = session
     self.localization = localization
+    self.canFocusInput = canFocusInput
     self.onRequestDeleteConfirm = onRequestDeleteConfirm
     self.onDismiss = onDismiss
     if let editingSpace {
@@ -140,6 +145,7 @@ private struct BrowserSpaceFormBody: View {
         text: $draftName,
         placeholder: localization.string(.browserSpaceNamePlaceholder),
         focusToken: 1,
+        canFocus: canFocusInput,
         onCommit: { _ in save(profileId: resolvedProfileId) },
         onCancel: onDismiss)
 

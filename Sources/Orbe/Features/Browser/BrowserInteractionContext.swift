@@ -113,6 +113,30 @@ enum BrowserInteractionContext: Equatable, Sendable {
     return resolve(underlying) == .page
   }
 
+  /// 上位の対話文脈に遮られておらず、本文ステージ（WebView・新タブ・案内カード）へ焦点を移せる状態か。
+  var allowsContentStageFocus: Bool {
+    switch self {
+    case .page, .handoffCard:
+      true
+    case .jsDialog, .formPopover, .utilityPopover, .sidebarOverlay, .chromeTextInput:
+      false
+    }
+  }
+
+  /// 指定したクローム入力欄へ非同期フォーカスを当ててよい対話文脈か。
+  func allowsChromeInputFocus(_ input: BrowserChromeTextInputKind) -> Bool {
+    switch self {
+    case .page, .handoffCard:
+      true
+    case .chromeTextInput(let active, _):
+      active == input
+    case .sidebarOverlay(let editingToolbarURL, _):
+      input == .toolbarURL && editingToolbarURL
+    case .jsDialog, .formPopover, .utilityPopover:
+      false
+    }
+  }
+
   func focusTarget(hasNavigatedWebView: Bool) -> FocusTargetKind {
     switch self {
     case .jsDialog:

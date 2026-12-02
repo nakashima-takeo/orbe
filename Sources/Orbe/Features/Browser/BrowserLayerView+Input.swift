@@ -21,6 +21,7 @@ extension BrowserLayerView {
   override func scrollWheel(with event: NSEvent) {}
 
   override func keyDown(with event: NSEvent) {
+    guard mode.isOpen && !isHostOverlayOpen else { return }
     if isPlainEscape(event) {
       dismissOverlayOnEscape()
       return
@@ -33,6 +34,7 @@ extension BrowserLayerView {
   }
 
   override func cancelOperation(_ sender: Any?) {
+    guard mode.isOpen && !isHostOverlayOpen else { return }
     dismissOverlayOnEscape()
   }
 

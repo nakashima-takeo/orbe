@@ -6,8 +6,8 @@ extension BrowserLayerView {
   func wireFindConsoleDialogCallbacks() {
     findBarActions.canFocusInput = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && self.findController.isOpen && !self.hasActiveJSDialog
-        && !self.isPopoverOpen && !self.isSidebarOverlay && !self.isEditingURL
+      return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard
+        && self.findController.isOpen && self.interactionContext.allowsChromeInputFocus(.find)
     }
     findBarActions.onQueryChange = { [weak self] query in
       self?.findController.updateQuery(query)
@@ -24,9 +24,9 @@ extension BrowserLayerView {
 
     consoleActions.canFocusEval = { [weak self] in
       guard let self else { return false }
-      return self.mode.isOpen && self.consoleModel.isOpen && self.consoleModel.canEvaluate
-        && !self.hasActiveJSDialog && !self.isPopoverOpen && !self.isSidebarOverlay
-        && !self.isEditingURL
+      return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard
+        && self.consoleModel.isOpen && self.consoleModel.canEvaluate
+        && self.interactionContext.allowsChromeInputFocus(.consoleEval)
     }
     consoleActions.onSelectTab = { [weak self] tab in
       self?.selectConsoleTab(tab)
@@ -68,12 +68,20 @@ extension BrowserLayerView {
   // MARK: - ページ内検索バー（⌘F）
 
   func openFindBar() {
-    guard mode.isOpen, session.hasLiveWebPage, let webView, hasNavigated else { return }
+    guard mode.isOpen, !isHostOverlayOpen, !isPeeking,
+      session.hasLiveWebPage, let webView, hasNavigated
+    else { return }
     session.cancelActiveTabDialogs()
     closePopover()
     endURLEditingKeepingFocus()
     if isSidebarOverlay {
       closeSidebarOverlay(focusingBrowser: false)
+    }
+    if isEditingConsoleEval {
+      reclaimConsoleEvalFocus()
+    }
+    if !focusIsInside {
+      focusBrowser()
     }
     findController.open(for: webView, committedURL: mountedRuntime?.committedURL)
     findBarHost.isHidden = false
@@ -169,13 +177,8 @@ extension BrowserLayerView {
 
   // MARK: - ビュー内 JS ダイアログ
 
-  private var canHostJSDialogInCurrentEnvironment: Bool {
-    mode.isOpen && !isPeeking && focusIsInside
-      && window?.isKeyWindow == true && !(isHostOverlayPresented?() ?? false)
-  }
-
   private var canHostJSDialogInCurrentContext: Bool {
-    canHostJSDialogInCurrentEnvironment
+    canAcceptInteractiveFocus
       && BrowserInteractionContext.allowsJSDialogPresentation(in: interactionContextSnapshot)
   }
 
@@ -204,7 +207,7 @@ extension BrowserLayerView {
     if willShow {
       window?.makeFirstResponder(jsDialogHost)
     } else if wasShowing && reclaimed && mode.isOpen && interactionContext == .page
-      && !(isHostOverlayPresented?() ?? false)
+      && !isHostOverlayOpen
     {
       focusBrowser()
     }

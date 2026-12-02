@@ -50,12 +50,12 @@ extension BrowserLayerView {
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
     if preserveChrome {
-      if mode.isOpen && wasFocused && reclaimedContentFocus && !isEditingURL && !isPopoverOpen
-        && !hasActiveJSDialog && !isSidebarOverlay
+      if mode.isOpen && !isHostOverlayOpen && wasFocused && reclaimedContentFocus
+        && interactionContext.allowsContentStageFocus
       {
         focusBrowser()
       }
-    } else if mode.isOpen && wasFocused {
+    } else if mode.isOpen && !isHostOverlayOpen && wasFocused {
       focusBrowser()
     }
   }
@@ -83,8 +83,8 @@ extension BrowserLayerView {
     syncConsoleState()
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
-    if mode.isOpen && focusIsInside && !isEditingURL && !isPopoverOpen && !hasActiveJSDialog
-      && !isSidebarOverlay
+    if mode.isOpen && !isHostOverlayOpen && focusIsInside
+      && interactionContext.allowsContentStageFocus
     {
       if (wasEmpty != isNowEmpty) || (wasShowingCard != isNowShowingCard) {
         focusBrowser()
@@ -182,7 +182,11 @@ extension BrowserLayerView {
   // MARK: - URL インライン編集
 
   func beginURLEditing() {
+    guard mode.isOpen, !isHostOverlayOpen, !isPeeking else { return }
     prepareForToolbarAction(endingURLEditing: false)
+    if !focusIsInside {
+      focusBrowser()
+    }
     toolbar.editingText = toolbar.rawURL
     toolbar.isEditingURL = true
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)

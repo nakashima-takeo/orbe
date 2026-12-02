@@ -30,6 +30,7 @@ import Foundation
   var onToggleConsole: () -> Void = {}
   var onToggleFull: () -> Void = {}
   var onToggleMoreMenu: () -> Void = {}
+  @ObservationIgnored var canFocusURL: () -> Bool = { true }
   var onBeginURLEditing: () -> Void = {}
   /// 確定入力を受け、URL として受理・遷移できたなら true（編集終了）、不可なら false（編集継続）。
   var onCommitURL: (String) -> Bool = { _ in false }

@@ -6,8 +6,13 @@ extension BrowserLayerView {
   var isEditingURL: Bool { toolbar.isEditingURL }
   var popoverState: BrowserPopoverState? { popoverModel.state }
   var isPopoverOpen: Bool { popoverState != nil }
+  var isHostOverlayOpen: Bool { isHostOverlayPresented?() ?? false }
   /// ブラウザ層が窓レベルのショートカットを単一降下ゲート経由で引き取る条件。
-  var ownsKeyRouting: Bool { mode.isOpen && (focusIsInside || isEditingURL) }
+  var ownsKeyRouting: Bool { mode.isOpen && !isHostOverlayOpen && (focusIsInside || isEditingURL) }
+  /// ブラウザ層が対話フォーカスや JS ダイアログを受け入れられる統一環境条件。
+  var canAcceptInteractiveFocus: Bool {
+    mode.isOpen && !isPeeking && focusIsInside && window?.isKeyWindow == true && !isHostOverlayOpen
+  }
 
   var isSidebarOpen: Bool {
     switch mode {
@@ -188,13 +193,24 @@ extension BrowserLayerView {
     if wasFocused && !focused {
       session.cancelActiveTabDialogs()
       closePopover()
+      if !focusIsInside {
+        endURLEditingExternally()
+      }
     }
     syncFocusAppearance()
   }
 
   func focusBrowser() {
-    guard mode.isOpen else { return }
+    guard mode.isOpen, !isHostOverlayOpen else { return }
     window?.makeFirstResponder(focusTarget)
+  }
+
+  /// 前面ホストオーバーレイ（パレット・モーダル等）の表示前にブラウザ層の一時状態を解除する。
+  func prepareForHostOverlay() {
+    resizeHandle.cancelDragIfNeeded()
+    session.cancelActiveTabDialogs()
+    closePopover()
+    endURLEditingExternally()
   }
 
   func windowDidResignKey() {
