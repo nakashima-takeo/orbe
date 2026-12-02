@@ -46,7 +46,7 @@ enum OrbePalette {
     cursorText: 0xfcfbfe, selectionBackground: 0xc9d9f2, selectionForeground: 0x3a3151)
 
   // MARK: - chrome 共有アンカー（DesignTokens.swift が直接参照する識別色）
-  // dark/light とも識別色は端末 ink と同値（ANSI スロット・カーソル・地を共有）。
+  // dark/light とも、chrome と端末で地・前景・アクセント（カーソル）・黄（ANSI スロット）を共有する。
 
   enum Chrome {
     static let backgroundDark = terminalDark.background  // #171420
@@ -55,18 +55,12 @@ enum OrbePalette {
     static let foregroundLight = terminalLight.foreground  // #3a3151
     static let accentDark = terminalDark.cursorColor  // #9068f0
     static let accentLight = terminalLight.cursorColor  // #6d43d8
-    static let greenDark = termAnsiDark[Slot.green]  // 成功（端末緑と同値）
-    static let greenLight = termAnsiLight[Slot.green]
-    static let redDark = termAnsiDark[Slot.red]  // エラー（端末赤と同値）
-    static let redLight = termAnsiLight[Slot.red]
     static let yellowDark = termAnsiDark[Slot.yellow]  // 競合/待機（端末黄と同値）
     static let yellowLight = termAnsiLight[Slot.yellow]
   }
 
-  /// chrome が共有する ANSI スロット番地（red/green/yellow）。
+  /// chrome が共有する ANSI スロット番地（yellow）。
   private enum Slot {
-    static let red = 1
-    static let green = 2
     static let yellow = 3
   }
 
