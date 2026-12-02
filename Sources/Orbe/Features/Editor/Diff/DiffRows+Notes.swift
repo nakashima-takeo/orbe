@@ -161,28 +161,34 @@ extension DiffRows {
 
   /// 境ごとに置く差し込みを積み、差し込んだ行の塊と混ぜて境の昇順の列にする。
   struct Slots {
-    private var items: [Int: [(depth: Int, content: RowInsertion.Content)]] = [:]
+    private var items: [(slot: Slot, content: RowInsertion.Content)] = []
 
     mutating func add(_ content: RowInsertion.Content, at slot: Slot) {
-      items[slot.boundary, default: []].append((slot.depth, content))
+      items.append((slot, content))
     }
 
-    /// 境ごとの差し込んだ行の塊 `runs` に、積んだ差し込みを割り込ませた列。同じ所の差し込みは積んだ順。
+    /// 境ごとの差し込んだ行の塊 `runs` に、積んだ差し込みを割り込ませた列。同じ所の差し込みは積んだ順。積んだ差し込みと
+    /// 塊は、それぞれ 1 度だけ境の順に並べて前から突き合わせる——畳みの帯は区間ごとに積むので、数千になりうる。
     func insertions(runs: [Int: [InsertedLine]]) -> [RowInsertion] {
+      var placed = items.indices.sorted {
+        (items[$0].slot.boundary, items[$0].slot.depth, $0)
+          < (items[$1].slot.boundary, items[$1].slot.depth, $1)
+      }[...]
+      var blocks = runs.sorted { $0.key < $1.key }[...]
       var result: [RowInsertion] = []
-      for boundary in Set(runs.keys).union(items.keys).sorted() {
-        let run = runs[boundary] ?? []
+      while !placed.isEmpty || !blocks.isEmpty {
+        let boundary = min(
+          blocks.first?.key ?? .max, placed.first.map { items[$0].slot.boundary } ?? .max)
+        let run = blocks.first?.key == boundary ? blocks.removeFirst().value : []
         var cursor = 0
-        let placed = (items[boundary] ?? []).enumerated().sorted {
-          ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset)
-        }
-        for (_, item) in placed {
-          let depth = min(item.depth, run.count)
+        while let index = placed.first, items[index].slot.boundary == boundary {
+          placed.removeFirst()
+          let depth = min(items[index].slot.depth, run.count)
           if depth > cursor {
             result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor..<depth]))))
             cursor = depth
           }
-          result.append(RowInsertion(line: boundary, content: item.content))
+          result.append(RowInsertion(line: boundary, content: items[index].content))
         }
         if cursor < run.count {
           result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor...]))))

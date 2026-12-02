@@ -149,8 +149,7 @@ private final class DiffStage {
   /// 見せている diff の先頭の帯を押す。
   func pressFirstFold() throws {
     let diff = try XCTUnwrap(pane.diff)
-    let first = try XCTUnwrap(diff.folding.placed.first)
-    try XCTUnwrap(diff.folding.bands[first.old]).labeled.zone(.pressed("fold"))
+    try XCTUnwrap(diff.folding.placed.first).band.labeled.zone(.pressed("fold"))
     settle()
   }
 

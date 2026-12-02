@@ -55,7 +55,7 @@ final class EditorDiffTests: OrbeTestCase {
 
   /// diff の畳みを全部開く（畳みを主題にしないテストが、畳まない並びで位置を確かめる）。
   func openAllFolds(_ diff: EditorDiff) {
-    diff.openFolds(diff.folding.placed.map(\.old))
+    diff.openFolds(diff.folding.placed.map(\.fold.old))
   }
 
   /// 面 `surface` に、文書の行 `line` が見えているか（畳んだ行は見えていない）。

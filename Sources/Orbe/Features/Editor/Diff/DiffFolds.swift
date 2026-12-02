@@ -27,34 +27,72 @@ enum DiffFolds {
     kept: (old: IndexSet, new: IndexSet) = (IndexSet(), IndexSet())
   ) -> [Fold] {
     guard !hunks.isEmpty, !old.isAbsent, !new.isAbsent else { return [] }
-    let excluding = (old: opened.union(kept.old), new: kept.new)
+    var excluded = Excluded(
+      old: Array(opened.union(kept.old).rangeView)[...], new: Array(kept.new.rangeView)[...])
     var folds: [Fold] = []
     var next = (old: 0, new: 0)
     for (index, hunk) in hunks.enumerated() {
       let count = hunk.oldLines.lowerBound - next.old
-      add(from: index == 0 ? 0 : context, to: count - context, of: next, excluding, into: &folds)
+      add(from: index == 0 ? 0 : context, to: count - context, of: next, &excluded, into: &folds)
       next = (hunk.oldLines.upperBound, hunk.newLines.upperBound)
     }
-    add(from: context, to: old.lines - next.old, of: next, excluding, into: &folds)
+    add(from: context, to: old.lines - next.old, of: next, &excluded, into: &folds)
     return folds
   }
 
-  /// 未変更の区間（古い側 `start.old`・新しい側 `start.new` から始まる）の中の位置 `lower..<upper` から、除く行
-  /// `excluded`（その側の版の行）を除いた片を畳みに足す。
+  /// 未変更の区間（古い側 `start.old`・新しい側 `start.new` から始まる）の中の位置 `lower..<upper` から、畳まない行
+  /// `excluded` を除いた片を畳みに足す。
   private static func add(
-    from lower: Int, to upper: Int, of start: (old: Int, new: Int),
-    _ excluded: (old: IndexSet, new: IndexSet), into folds: inout [Fold]
+    from lower: Int, to upper: Int, of start: (old: Int, new: Int), _ excluded: inout Excluded,
+    into folds: inout [Fold]
   ) {
     guard upper - lower >= minimum else { return }
-    var pieces = IndexSet(integersIn: (start.old + lower)..<(start.old + upper))
-    pieces.subtract(excluded.old)
+    let lines = (start.old + lower)..<(start.old + upper)
     let offset = start.old - start.new
-    for lines in excluded.new.rangeView {
-      pieces.remove(
-        integersIn: max(0, lines.lowerBound + offset)..<max(0, lines.upperBound + offset))
+    var next = lines.lowerBound
+    for cut in excluded.cuts(in: lines, offset: offset) {
+      add(next..<max(next, cut.lowerBound), offset: offset, into: &folds)
+      next = max(next, cut.upperBound)
     }
-    for piece in pieces.rangeView where piece.count >= minimum {
-      folds.append(Fold(old: piece, new: (piece.lowerBound - offset)..<(piece.upperBound - offset)))
+    add(next..<lines.upperBound, offset: offset, into: &folds)
+  }
+
+  /// 古い側の行の片 `piece`（新しい側の行は古い側から `offset` を引いた行）を、`minimum` 行以上なら畳みに足す。
+  private static func add(_ piece: Range<Int>, offset: Int, into folds: inout [Fold]) {
+    guard piece.count >= minimum else { return }
+    folds.append(
+      Fold(old: piece, new: (piece.lowerBound - offset)..<(piece.upperBound - offset)))
+  }
+
+  /// 畳まない行——古い側と新しい側それぞれの版について、行の範囲を昇順に並べた列。並びは打鍵のたびに導き直すので、
+  /// 未変更の区間を前から順に問い、問うた所より前の範囲を読み捨てて進む（全体で範囲の数と区間の数に比例する仕事）。
+  private struct Excluded {
+    var old: ArraySlice<Range<Int>>
+    var new: ArraySlice<Range<Int>>
+
+    /// 古い側の行 `lines`（新しい側は古い側から `offset` を引いた行）に掛かる範囲を、古い側の行に直し、始まりの昇順に
+    /// 並べた列。
+    mutating func cuts(in lines: Range<Int>, offset: Int) -> [Range<Int>] {
+      var cuts: [Range<Int>] = []
+      Self.take(&old, in: lines, shift: 0, into: &cuts)
+      Self.take(
+        &new, in: (lines.lowerBound - offset)..<(lines.upperBound - offset), shift: offset,
+        into: &cuts)
+      cuts.sort { $0.lowerBound < $1.lowerBound }
+      return cuts
+    }
+
+    /// `ranges` のうち `lines` に掛かる部分を `shift` だけずらして `cuts` に足す。`lines` より前で終わる範囲は読み捨てる。
+    private static func take(
+      _ ranges: inout ArraySlice<Range<Int>>, in lines: Range<Int>, shift: Int,
+      into cuts: inout [Range<Int>]
+    ) {
+      while let first = ranges.first, first.upperBound <= lines.lowerBound { ranges.removeFirst() }
+      for range in ranges {
+        guard range.lowerBound < lines.upperBound else { break }
+        let part = range.clamped(to: lines)
+        cuts.append((part.lowerBound + shift)..<(part.upperBound + shift))
+      }
     }
   }
 }

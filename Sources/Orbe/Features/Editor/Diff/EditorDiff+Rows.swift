@@ -46,7 +46,7 @@ extension EditorDiff {
           surfacesChanged = true
         }
       }
-      for band in folding.bands.values {
+      for (_, band) in folding.placed {
         band.place(labeled: mode == .inline ? surface : left, plain: mode == .side ? surface : nil)
       }
       comments?.place(old: left, new: surface)
@@ -97,15 +97,18 @@ extension EditorDiff {
     if folding.old !== old { folding = Folding(old: old) }
     let folds = DiffFolds.folds(
       hunks, old: oldSide, new: newSide, opened: folding.opened, kept: kept)
-    var bands: [Range<Int>: DiffFoldBand] = [:]
-    let rows = folds.map { fold in
-      let band = folding.bands[fold.old] ?? makeBand(opening: fold.old)
-      bands[fold.old] = band
-      return DiffRows.Fold(lines: fold, labeled: band.labeled, plain: band.plain)
+    // 前に置いた畳みも古い側の区間の昇順なので、前から順に突き合わせる。
+    var previous = folding.placed[...]
+    folding.placed = folds.map { fold in
+      while let first = previous.first, first.fold.old.lowerBound < fold.old.lowerBound {
+        previous.removeFirst()
+      }
+      let reused = previous.first.flatMap { $0.fold.old == fold.old ? $0.band : nil }
+      return (fold, reused ?? makeBand(opening: fold.old))
     }
-    folding.bands = bands
-    folding.placed = folds
-    return rows
+    return folding.placed.map {
+      DiffRows.Fold(lines: $0.fold, labeled: $0.band.labeled, plain: $0.band.plain)
+    }
   }
 
   private func makeBand(opening lines: Range<Int>) -> DiffFoldBand {
@@ -221,6 +224,6 @@ extension EditorDiff {
 extension EditorDiff: SurfaceFoldTarget {
   /// キャレットが畳みに入った——その畳みを開く（置き直しは、面が確定している取引に入る）。
   func surface(_ surface: any TextSurface, didEnterFolds folds: IndexSet) {
-    openFolds(folds.compactMap { $0 < folding.placed.count ? folding.placed[$0].old : nil })
+    openFolds(folds.compactMap { $0 < folding.placed.count ? folding.placed[$0].fold.old : nil })
   }
 }
