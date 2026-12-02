@@ -16,7 +16,7 @@ extension Theme.Color {
   static let editorMuted = editorPerAppearance(light: editorHex(0x736b89), dark: textMuted)
   /// エディター面の待ちの字と印（light は面の地で読める濃さ、dark は stateWaiting）。面は stateWaiting を使わない。
   static let editorWaiting = editorPerAppearance(light: editorHex(0x8f6400), dark: stateWaiting)
-  /// エディター面の待ちの色の地と枠の基色（view が α を掛ける）。字と印は editorWaiting で描く。
+  /// エディター面の待ちの色の地と枠の基色（そのまま塗るか、view が α を掛ける）。字と印は editorWaiting で描く。
   static let editorWaitingInk = stateWaiting
   /// 注意の黄——検索の一致の地・PR の概要の手元とのずれ・未送信の印。
   /// dark は conflict と偶然同値だが light が違い、git 競合でもない。

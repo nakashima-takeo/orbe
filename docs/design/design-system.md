@@ -84,7 +84,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editor.tertiary` | エディター面の三次の文字（`text.tertiary` は `text.muted` の別名なので別値） | `#6d667a` | `#aca4bd` |
 | `editor.muted` | エディター面の控えめな字と印（dark は `text.muted` を返す） | `#8b8397` | `#736b89` |
 | `editor.waiting` | エディター面の待ちの字と印——修正依頼・実行中・コメントの数・未送信の数（dark は `state.waiting` を返す） | `#eec25a` | `#8f6400` |
-| `editor.waitingInk` | エディター面の待ちの色の地と枠の基色（view 側で α を掛ける。`state.waiting` の別名） | `#eec25a` | `#b17b00` |
+| `editor.waitingInk` | エディター面の待ちの色の地と枠の基色（そのまま塗るか、view 側で α を掛ける。`state.waiting` の別名） | `#eec25a` | `#b17b00` |
 | `editor.caution` | 注意の黄——検索の一致の地・PR の概要の手元とのずれなど（dark は `conflict` と偶然同値だが light が違い、git 競合でもない） | `#e2cd6d` | `#a07f0c` |
 | `diff.added` | git の追加（青）——ガター・A / U のバッジと名前・印・diff の記号と行の地の基 | `#5ea8ff` | `#0969da` |
 | `diff.removed` | git の削除（オレンジ）——ガターの三角・印・diff の記号と行の地の基 | `#f0883e` | `#bc4c00` |
