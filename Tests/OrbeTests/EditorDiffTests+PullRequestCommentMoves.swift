@@ -270,6 +270,7 @@ extension EditorDiffTests {
         return left.rows.block(ofZone: ObjectIdentifier(zone)) != nil
           && diff.comments?.isSettled == true
       }, "前提: 左の面に古い側のスレッドが置かれる")
+    openAllFolds(diff)
     let before = try engine(diff.newSurface)
     let reading = LineRow(line: 120)
     before.flush()

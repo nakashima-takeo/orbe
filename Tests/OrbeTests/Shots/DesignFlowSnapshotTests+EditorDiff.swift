@@ -7,7 +7,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// diff の flow（fixture は `EditorDiffFixtures`——本物のコード片の git リポジトリ。開くのは `open_diff` と同じ連の口）。
-/// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light、長い行の段落を
+/// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light（変更の前後の
+/// 未変更行は帯に畳まれる）と、先頭の帯を押して開いた姿、長い行の段落を
 /// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は左右それぞれの幅で折り返して、対の行の高さを揃える——
 /// 段の少ない側の行の下の字の無い段と、足した長い段落の反対側の詰め物は斜線。dark / light）、削除の多い区間、表示できない一文、
 /// 新しいファイル・消したファイル（版が無い側は 0 行。見えている高さより長く消したファイルは削除行の頭から開く）、diff の
@@ -23,6 +24,7 @@ extension DesignFlowSnapshotTests {
         ("working_side", { stage.select(.side) }),
         ("working_side_light", { stage.window.appearance = NSAppearance(named: .aqua) }),
         ("working_inline_light", { stage.select(.inline) }),
+        ("working_fold_opened_light", { try stage.pressFirstFold() }),
         (
           "long_lines_wrapped",
           {
@@ -142,6 +144,14 @@ private final class DiffStage {
     diff.newRevision?.waitUntilCaughtUp()
     diff.document?.waitUntilCaughtUp()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+  }
+
+  /// 見せている diff の先頭の帯を押す。
+  func pressFirstFold() throws {
+    let diff = try XCTUnwrap(pane.diff)
+    let first = try XCTUnwrap(diff.folding.placed.first)
+    try XCTUnwrap(diff.folding.bands[first.old]).labeled.zone(.pressed("fold"))
+    settle()
   }
 
   /// 作業ツリー diff の中で打って未保存にし、別の行の diff へ移る（未保存の文書はタブ行に未保存の印つきで残る）。

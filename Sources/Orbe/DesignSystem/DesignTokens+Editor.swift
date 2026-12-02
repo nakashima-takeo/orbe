@@ -28,6 +28,10 @@ extension Theme.Color {
   /// 並列の diff の、左右を揃えるための空き（詰め物）の斜線。textMuted の α `editorDiffHatch`。
   static let editorDiffHatch = editorDynA(
     light: 0x8d85a3, dark: 0x8b8397, alpha: Theme.Opacity.editorDiffHatch)
+  /// diff の畳んだ未変更行の帯の地（見本の `--sunk`）・ホバーの地（ink の α .06）・上下の線（見本の `--line`）。
+  static let editorDiffFoldGround = editorBarGroove
+  static let editorDiffFoldHover = editorDynAB(light: (0x3a3151, 0.06), dark: (0xffffff, 0.06))
+  static let editorDiffFoldLine = Theme.Color.surface1
   /// 上のバーの画面の切り替えの溝の地と、溝・選んだ項目に落とす影の色（見本の `--sunk`・`--inset`）。
   static let editorBarGroove = editorDynAB(light: (0x3a3151, 0.05), dark: (0x08060c, 0.32))
   static let editorBarInset = editorDynAB(light: (0x3a3151, 0.14), dark: (0x000000, 0.4))
@@ -289,6 +293,13 @@ extension Theme.Layout {
   static let editorDiffSideWidth: CGFloat = 1000
   /// 並列の diff の、左右の面の境（hairline）に置くドラッグの当たりの幅。
   static let editorDiffDividerHandle: CGFloat = 9
+  /// diff の畳んだ未変更行の帯——高さ（上下の線を含む）・アイコンの左の余白・アイコンの大きさと線の太さ・アイコンから字
+  /// までの空き（見本の間 6 と字のボタンの左の余白 7）。
+  static let editorDiffFold: CGFloat = 22
+  static let editorDiffFoldLeading: CGFloat = 22
+  static let editorDiffFoldGlyph: CGFloat = 14
+  static let editorDiffFoldGlyphStroke: CGFloat = 1.4
+  static let editorDiffFoldLabelInset: CGFloat = 13
   /// 本体の右端の縦スクロールバー（印を載せる。VS Code の verticalScrollbarSize）。
   static let editorScrollbar: CGFloat = 14
   /// 本文の区画の下端の横スクロールバーの高さ（VS Code の horizontalScrollbarSize）。

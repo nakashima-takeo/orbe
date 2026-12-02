@@ -65,6 +65,8 @@ final class EditorDiff {
   let comments: PrCommentLayer?
   /// コメントの層が確認を頼んだ（見せている間、pane が面の中の確認の器で出す）。
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
+  /// 畳みの状態（畳みそのものは並びを置くたびに導く → `DiffFolds`）。
+  var folding = Folding()
 
   init(
     id: Key, source: any EditorDiffSource, surfaces: EditorSurfaces,
@@ -213,14 +215,6 @@ final class EditorDiff {
     guard surfacesChanged else { return }
     surfacesChanged = false
     onPresentationChange?()
-  }
-
-  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
-  func viewportDidChange() {
-    guard presented != nil, let surface = newSurface else { return }
-    if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequestedThread()
-    sendVisibleRemovedLines(on: surface)
   }
 
   /// 新しい側の文書の本文が変わった（diff の中の編集・外部変更の差し替え）。古い側が文書の底ではない diff

@@ -53,6 +53,17 @@ final class EditorDiffTests: OrbeTestCase {
     try XCTUnwrap(surface as? MetalTextSurface)
   }
 
+  /// diff の畳みを全部開く（畳みを主題にしないテストが、畳まない並びで位置を確かめる）。
+  func openAllFolds(_ diff: EditorDiff) {
+    diff.openFolds(diff.folding.placed.map(\.old))
+  }
+
+  /// 面 `surface` に、文書の行 `line` が見えているか（畳んだ行は見えていない）。
+  func shows(_ surface: MetalTextSurface, line: Int) -> Bool {
+    surface.flush()
+    return surface.viewport.lines.contains { $0.contains(line) }
+  }
+
   /// 見せている diff の並びが `ready` を満たすまで待つ。
   func waitRows(
     _ diff: EditorDiff, _ message: String, file: StaticString = #filePath, line: UInt = #line,
@@ -261,7 +272,7 @@ final class EditorDiffTests: OrbeTestCase {
   // MARK: - 並列
 
   /// 並列は古い側の面と新しい側の面を左右に並べてスクロールを共にし、インラインへ戻せば古い側の面は閉じる。切り替えても
-  /// 見えている先頭の新しい側の行は保たれ、選んだ見せ方は全部の diff に効く。
+  /// 見えている先頭の新しい側の行と開いた畳みは保たれ、選んだ見せ方は全部の diff に効く。
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
     let lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -275,11 +286,13 @@ final class EditorDiffTests: OrbeTestCase {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
     waitRows(diff, "インライン") { !$0.isEmpty }
-    pumpMain(until: { diff.placement == .placed }, "最初の変更区間へ送る")
+    pumpMain(until: { diff.placement == .placed }, "位置を決める")
+    openAllFolds(diff)
     let right = try engine(diff.newSurface)
+    right.scroll(toFirstLine: 100)
     right.flush()
     let first = right.viewport.top
-    XCTAssertGreaterThan(first.line, 0, "最初の変更区間へ送られている")
+    XCTAssertEqual(first.line, 100, "前提: 開いた畳みの中の行を先頭に見る")
 
     resize(window, width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil && diffSurfaceCount(pane) == 2 }, "並列の 2 面")

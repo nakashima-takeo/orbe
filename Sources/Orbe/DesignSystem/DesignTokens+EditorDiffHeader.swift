@@ -7,6 +7,8 @@ extension Theme.Typography {
   static let editorDiffHeaderName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
   static let editorDiffHeaderBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   static let editorDiffHeaderLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  /// diff の畳んだ未変更行の帯の字（sans 11.5）。
+  static let editorDiffFold = NSFont.systemFont(ofSize: 11.5, weight: .regular)
 }
 
 extension Theme.Layout {
