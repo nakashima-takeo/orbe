@@ -22,14 +22,12 @@ enum GitHubFailure: Error, Equatable {
     {
       return .unauthenticated
     }
-    if graphQLErrorTypes(stdout).contains("RATE_LIMITED")
+    if graphQLResponse(stdout)?.errors?.contains(where: { $0.type == "RATE_LIMITED" }) == true
       || stderr.range(of: "rate limit", options: .caseInsensitive) != nil
     {
       return .rateLimited
     }
-    let unreachable = [
-      "error connecting to", "dial tcp", "TLS handshake timeout", "connection reset by peer",
-    ]
+    let unreachable = beforeConnecting + ["connection reset by peer"]
     if unreachable.contains(where: stderr.contains) { return .unreachable }
     return .reason(essentialReason(stderr))
   }
@@ -42,9 +40,8 @@ enum GitHubFailure: Error, Equatable {
   /// は、GitHub の内部の時間切れなど書き込みが通った後にも返るので、それだけでは真にしない（HTTP 4xx の有無で決まる）。
   static func provesUnapplied(status: Int32, stderr: String, stdout: Data) -> Bool {
     if status == authenticationRequiredStatus { return true }
-    let beforeConnecting = ["error connecting to", "dial tcp", "TLS handshake timeout"]
     if beforeConnecting.contains(where: stderr.contains) { return true }
-    if let response = try? JSONDecoder().decode(ErrorsResponse.self, from: stdout),
+    if let response = graphQLResponse(stdout),
       response.errors?.contains(where: { $0.type != nil }) == true
     {
       return response.data?.values.allSatisfy(\.isNull) ?? true
@@ -55,10 +52,14 @@ enum GitHubFailure: Error, Equatable {
   /// gh の終了コードのうち「認証が要る」（`gh help exit-codes`）。
   private static let authenticationRequiredStatus: Int32 = 4
 
-  /// GraphQL レスポンスの `errors[].type`。レスポンスが JSON でなければ空。
-  private static func graphQLErrorTypes(_ stdout: Data) -> [String] {
-    (try? JSONDecoder().decode(ErrorsResponse.self, from: stdout))?.errors?.compactMap(\.type)
-      ?? []
+  /// 接続を張る前の失敗を表す gh のエラー文の字面。要求は GitHub に出ていない。
+  private static let beforeConnecting = [
+    "error connecting to", "dial tcp", "TLS handshake timeout",
+  ]
+
+  /// 標準出力に載った GraphQL レスポンスの `errors` と `data`。JSON でなければ nil。
+  private static func graphQLResponse(_ stdout: Data) -> ErrorsResponse? {
+    try? JSONDecoder().decode(ErrorsResponse.self, from: stdout)
   }
 
   /// gh のエラー文の要点。`gh:`（`gh api`）・`GraphQL:`・`HTTP `（ほかのコマンド）で始まる行。無ければ最後の行。
