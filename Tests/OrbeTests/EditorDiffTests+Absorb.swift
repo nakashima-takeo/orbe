@@ -53,7 +53,7 @@ extension EditorDiffTests {
     dest.group.absorb(from)
 
     let surface = try engine(document.surface)
-    XCTAssertEqual(surface.presentation, .code)
+    XCTAssertEqual(surface.presentation, dest.group.view.editor.documentLook.presentation)
     XCTAssertTrue(surface.rows.isEmpty)
   }
 

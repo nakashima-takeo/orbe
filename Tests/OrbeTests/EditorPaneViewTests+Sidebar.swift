@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 左の列の幅——開いていれば面の幅に関係なく出て、狭い面では表示幅を本体の最低幅が残るまで切り詰め（記憶は
-/// 変えない）、境の当たりのドラッグは描かれている境から追従する。SwiftUI の中身が pane の決めた幅を埋めているかは
+/// 変えない）、境の当たりのドラッグは描かれている境から追従する（ダブルクリックと境の強調は `+SidebarHandle`）。SwiftUI の中身が pane の決めた幅を埋めているかは
 /// 描画で見る。
 ///
 /// 壊れると何が起きるか。狭い面で左の列の表示幅が切り詰まらないと本体が潰れる。中身が固定幅を持つと境の線が
@@ -13,9 +13,9 @@ import XCTest
 /// はみ出して描く。
 @MainActor
 final class EditorPaneViewSidebarTests: OrbeTestCase {
-  /// 上のバーの高さと、左の列の既定の幅に右の hairline を足した幅。
+  /// 上のバーの高さと、左の列の標準の幅に右の hairline を足した幅。
   private let bar: CGFloat = 36
-  private let side: CGFloat = 264
+  private let side: CGFloat = 265
 
   func testSidebarStaysOpenInNarrowColumnsWithItsShownWidthTrimmed() throws {
     let root = TestScratch.caseDir.path  // 空の根（描画の標本がツリーに被らない）
@@ -41,7 +41,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertEqual(pane.shownSidebarWidth, 360 - 1 - 160, "本体に 160 残るまで表示幅を切り詰める")
     XCTAssertEqual(pane.bodyRect.minX, 199 + 1)
     XCTAssertEqual(pane.bodyRect.width, 160)
-    XCTAssertEqual(pane.sidebar.width, 263, "記憶の幅は変えない")
+    XCTAssertEqual(pane.sidebar.width, 264, "記憶の幅は変えない")
     XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
     try assertSidebarContentFills(pane, width: 199)
 
@@ -54,7 +54,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
 
     window.setContentSize(NSSize(width: 900, height: 400))
     tab.group.view.layoutSubtreeIfNeeded()
-    XCTAssertEqual(pane.shownSidebarWidth, 263, "広がれば記憶の幅に戻る")
+    XCTAssertEqual(pane.shownSidebarWidth, 264, "広がれば記憶の幅に戻る")
     XCTAssertEqual(pane.bodyRect.minX, side)
 
     pane.toggleSidebar()
@@ -79,7 +79,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertEqual(pane.shownSidebarWidth, 199)
 
     let handle = pane.sidebarHandle
-    XCTAssertEqual(handle.frame.minX, 199 - 2, "当たりは描かれている境に居る")
+    XCTAssertEqual(handle.frame.minX, 199 - 3, "当たりは描かれている境に居る")
     XCTAssertFalse(handle.isHidden)
     handle.cursorUpdate(with: .mouse(.mouseMoved, at: panePoint(pane, 199), in: window))
     XCTAssertTrue(NSCursor.current === NSCursor.resizeLeftRight, "境の当たりは左右矢印のカーソルを出す")
@@ -87,28 +87,28 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     handle.mouseDragged(
       with: .mouse(.leftMouseDragged, at: panePoint(pane, 199 + 40), in: window))
     XCTAssertEqual(pane.shownSidebarWidth, 199, "上限に押し付けても境は動かない")
-    XCTAssertEqual(pane.sidebar.width, 263, "境が動かないドラッグは記憶に触れない")
+    XCTAssertEqual(pane.sidebar.width, 264, "境が動かないドラッグは記憶に触れない")
     handle.mouseDragged(
       with: .mouse(.leftMouseDragged, at: panePoint(pane, 199 - 2), in: window))
     XCTAssertEqual(pane.shownSidebarWidth, 197, "境はポインタに追従する（起点は 199）")
     XCTAssertEqual(pane.sidebar.width, 197, "境を動かせば記憶もそこへ")
     handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 197), in: window))
-    pane.sidebar.setWidth(263)
+    pane.sidebar.setWidth(264)
     pane.sidebar.commit()
 
     window.setContentSize(NSSize(width: 300, height: 400))
     tab.group.view.layoutSubtreeIfNeeded()
-    XCTAssertEqual(pane.shownSidebarWidth, 139, "下限 160 を割って切り詰まる")
-    XCTAssertTrue(handle.isHidden, "下限までも出せない面では当たりを出さない（本体の左 1pt を覆わない）")
+    XCTAssertEqual(pane.shownSidebarWidth, 139, "下限 180 を割って切り詰まる")
+    XCTAssertTrue(handle.isHidden, "下限までも出せない面では当たりを出さない（本体の左端を覆わない）")
     handle.mouseDown(with: .mouse(.leftMouseDown, at: panePoint(pane, 139), in: window))
     handle.mouseDragged(
       with: .mouse(.leftMouseDragged, at: panePoint(pane, 139 - 50), in: window))
     XCTAssertEqual(pane.shownSidebarWidth, 139, "下限までも出せない面では動かない")
-    XCTAssertEqual(pane.sidebar.width, 263, "動かないので記憶にも触れない")
+    XCTAssertEqual(pane.sidebar.width, 264, "動かないので記憶にも触れない")
     handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 89), in: window))
   }
 
-  /// 境の当たりをドラッグすると左の列の幅が連続で追従し、下限 160 と「本体に 160 残る」上限で止まり、
+  /// 境の当たりをドラッグすると左の列の幅が連続で追従し、下限 180 と上限 480 と「本体に 160 残る」幅で止まり、
   /// 離すと書き戻す。幅はアプリ全体で 1 つなので、同じ状態を配られた別の面も同じ幅になる。
   func testDraggingTheHandleResizesTheSidebarWithinBounds() throws {
     let state = EditorSidebarState()
@@ -126,33 +126,41 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let handle = pane.sidebarHandle
     XCTAssertFalse(handle.isHidden)
     XCTAssertEqual(
-      handle.frame, NSRect(x: 263 - 2, y: bar, width: 4, height: 400 - bar),
-      "hairline を跨ぐ 4pt（バーの下だけ）")
-    let hit = pane.hitTest(pane.convert(NSPoint(x: 263, y: 200), to: pane.superview))
+      handle.frame, NSRect(x: 264 - 3, y: bar, width: 7, height: 400 - bar),
+      "hairline と左右 3pt ずつ（バーの下だけ）")
+    let hit = pane.hitTest(pane.convert(NSPoint(x: 264, y: 200), to: pane.superview))
     XCTAssertTrue(hit === handle, "境は当たりが受ける")
     let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
     tab.group.view.layoutSubtreeIfNeeded()
     let edge = pane.hitTest(
-      pane.convert(NSPoint(x: pane.bodyRect.minX + 0.5, y: 200), to: pane.superview))
-    XCTAssertTrue(edge === handle, "文書を開いていても当たりの右 1pt はテキスト面に覆われない")
+      pane.convert(NSPoint(x: pane.bodyRect.minX + 2.5, y: 200), to: pane.superview))
+    XCTAssertTrue(edge === handle, "文書を開いていても当たりの右 3pt はテキスト面に覆われない")
     tab.group.editor.close(document)
     tab.group.view.layoutSubtreeIfNeeded()
 
     func point(_ x: CGFloat) -> NSPoint { panePoint(pane, x) }
-    handle.mouseDown(with: .mouse(.leftMouseDown, at: point(263), in: window))
-    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(263 + 60), in: window))
-    XCTAssertEqual(state.width, 323, "引いた距離だけ広がる")
-    XCTAssertEqual(pane.bodyRect.minX, 324, "その場で置き直す")
-    XCTAssertEqual(handle.frame.minX, 323 - 2, "当たりも境に付いてくる")
-    try assertSidebarContentFills(pane, width: 323)
-    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(263 - 200), in: window))
-    XCTAssertEqual(state.width, 160, "下限")
-    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(263 + 600), in: window))
-    XCTAssertEqual(state.width, 900 - 1 - 160, "本体に 160 残るまで")
-    handle.mouseUp(with: .mouse(.leftMouseUp, at: point(263 + 600), in: window))
+    handle.mouseDown(with: .mouse(.leftMouseDown, at: point(264), in: window))
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(264 + 60), in: window))
+    XCTAssertEqual(state.width, 324, "引いた距離だけ広がる")
+    XCTAssertEqual(pane.bodyRect.minX, 325, "その場で置き直す")
+    XCTAssertEqual(handle.frame.minX, 324 - 3, "当たりも境に付いてくる")
+    try assertSidebarContentFills(pane, width: 324)
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(264 - 200), in: window))
+    XCTAssertEqual(state.width, 180, "下限")
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(264 + 600), in: window))
+    XCTAssertEqual(state.width, 480, "上限")
+    handle.mouseUp(with: .mouse(.leftMouseUp, at: point(264 + 600), in: window))
 
     hostEditor(other, width: 900)
-    XCTAssertEqual(other.group.view.editor.bodyRect.minX, 739 + 1, "同じ状態を配られた面は同じ幅")
+    XCTAssertEqual(other.group.view.editor.bodyRect.minX, 480 + 1, "同じ状態を配られた面は同じ幅")
+
+    window.setContentSize(NSSize(width: 600, height: 400))
+    tab.group.view.layoutSubtreeIfNeeded()
+    handle.mouseDown(with: .mouse(.leftMouseDown, at: point(439), in: window))
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(439 - 40), in: window))
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(439 + 100), in: window))
+    XCTAssertEqual(state.width, 600 - 1 - 160, "上限より手前でも、本体に 160 残るまで")
+    handle.mouseUp(with: .mouse(.leftMouseUp, at: point(439 + 100), in: window))
   }
 
   /// バーの左端で閉じれば SwiftUI の中身（エクスプローラーの地）も消えて本体が全幅になり、もう一度押せば地・境の線が
@@ -184,7 +192,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     settled(side, "開けば戻る")
     let reopened = try probe(pane) { p in try PaneProbe.same(p.rgb(60), explorerGround) }
     XCTAssertTrue(PaneProbe.same(try reopened.rgb(60), explorerGround), "エクスプローラーの地が戻る")
-    try assertSidebarContentFills(pane, width: 263)
+    try assertSidebarContentFills(pane, width: 264)
   }
 
   /// ⌘B はエディターにフォーカスがある間だけ左の列を開閉し、フォーカスが面の外にあれば素通しする。
@@ -234,16 +242,16 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     }
 
     let handle = pane.sidebarHandle
-    handle.mouseDown(with: .mouse(.leftMouseDown, at: panePoint(pane, 263), in: window))
-    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: panePoint(pane, 263 + 60), in: window))
-    handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 263 + 60), in: window))
-    settled(324, "片方で引けばもう片方の面も同じ幅へ")
-    try assertSidebarContentFills(otherPane, width: 323)
+    handle.mouseDown(with: .mouse(.leftMouseDown, at: panePoint(pane, 264), in: window))
+    handle.mouseDragged(with: .mouse(.leftMouseDragged, at: panePoint(pane, 264 + 60), in: window))
+    handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 264 + 60), in: window))
+    settled(325, "片方で引けばもう片方の面も同じ幅へ")
+    try assertSidebarContentFills(otherPane, width: 324)
 
     otherPane.toggleSidebar()
     settled(0, "片方で閉じればもう片方も閉じる")
     otherPane.toggleSidebar()
-    settled(324, "開けば記憶の幅で戻る")
+    settled(325, "開けば記憶の幅で戻る")
   }
 
   /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
@@ -311,10 +319,10 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let ground = try drawn.rgb(60)
     XCTAssertTrue(PaneProbe.same(try drawn.rgb(width - 2), ground), "境の手前まで地が続く")
     XCTAssertFalse(PaneProbe.same(try drawn.rgb(width + 0.5), ground), "境に hairline がある")
-    if width > 263 {
+    if width > 264 {
       XCTAssertTrue(
-        PaneProbe.same(try drawn.rgb(263 - 2), ground), "既定の幅 263 の位置には線が残らない")
-      XCTAssertTrue(PaneProbe.same(try drawn.rgb(263 + 0.5), ground))
+        PaneProbe.same(try drawn.rgb(264 - 2), ground), "標準の幅 264 の位置には線が残らない")
+      XCTAssertTrue(PaneProbe.same(try drawn.rgb(264 + 0.5), ground))
     }
   }
 

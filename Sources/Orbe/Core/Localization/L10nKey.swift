@@ -1164,6 +1164,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
   case helpShortcutToggleEditorItemList
+  case helpShortcutNextEditorScreen
+  case helpShortcutPrevEditorScreen
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush

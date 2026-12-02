@@ -2,17 +2,17 @@ import XCTest
 
 @testable import Orbe
 
-/// 左の列の幅・開閉とソース管理のグラフの枠の高さ・PR のパネルの変更ファイルのツリーかリストかの記憶——app-state から
-/// 起こし、下限を守り、ドラッグの終わり・開閉・ツリーかリストかの選択で書き戻す。読めない・範囲外の値は既定へ落とし、
-/// app-state の他の項目を巻き込まない。
+/// 左の列の幅と開閉、ソース管理のグラフの枠の高さ、PR のパネルの変更ファイルのツリーかリストかの記憶——app-state から
+/// 起こし、幅の範囲と高さの下限を守り、ドラッグの終わり・標準の幅へ戻す操作・開閉・ツリーかリストかの選択で書き戻す。
+/// 読めない値は既定へ、範囲外の幅は近い方の端に収め、app-state の他の項目を巻き込まない。
 ///
-/// 壊れると何が起きるか。再起動で幅と開閉・引いたグラフの枠の高さ・PR のパネルのツリーかリストかが戻らない。
-/// 壊れた幅で app-state 全体が読めなくなり UI 言語まで消える。
+/// 壊れると何が起きるか。再起動で幅と開閉、引いたグラフの枠の高さ、PR のパネルのツリーかリストかが戻らない。
+/// 壊れた幅で app-state 全体が読めなくなり UI 言語まで消える。範囲の外に広げた幅が残り、左の列の右の本体が潰れる。
 @MainActor
 final class EditorSidebarStateTests: OrbeTestCase {
   func testCommitAndToggleWriteBackAndLoadedReadsThem() {
     let state = EditorSidebarState.loaded()
-    XCTAssertEqual(state.width, 263, "記録が無ければ既定の幅")
+    XCTAssertEqual(state.width, 264, "記録が無ければ標準の幅")
     XCTAssertTrue(state.isOpen, "記録が無ければ開")
     state.setWidth(300)
     XCTAssertEqual(AppStatePersistence.load()?.editorSidebar, nil, "ドラッグ中は書かない")
@@ -51,14 +51,27 @@ final class EditorSidebarStateTests: OrbeTestCase {
     XCTAssertEqual(EditorSidebarState.loaded().graphHeight, 198, "下限未満は既定")
   }
 
-  func testWidthKeepsTheFloorAndRounds() {
+  func testWidthKeepsTheRangeAndRounds() {
     let state = EditorSidebarState()
     state.setWidth(100)
-    XCTAssertEqual(state.width, 160, "下限")
+    XCTAssertEqual(state.width, 180, "下限")
+    state.setWidth(900)
+    XCTAssertEqual(state.width, 480, "上限")
     state.setWidth(200.4)
     XCTAssertEqual(state.width, 200, "整数に丸める")
     state.setWidth(.nan)
-    XCTAssertEqual(state.width, 263, "非数は既定")
+    XCTAssertEqual(state.width, 264, "NaN は標準の幅")
+    XCTAssertEqual(EditorSidebarState(width: 600).width, 480, "作るときも範囲に収める")
+  }
+
+  /// 標準の幅へ戻す操作は、その場で書き戻す（ドラッグの終わりを待たない）。
+  func testResetWidthWritesTheStandardWidthBack() {
+    let state = EditorSidebarState.loaded()
+    state.setWidth(400)
+    state.commit()
+    state.resetWidth()
+    XCTAssertEqual(state.width, 264)
+    XCTAssertEqual(EditorSidebarState.loaded().width, 264, "再起動でも標準の幅")
   }
 
   func testUnreadableOrOutOfRangeRecordsFallBackWithoutLosingTheFile() throws {
@@ -68,14 +81,17 @@ final class EditorSidebarStateTests: OrbeTestCase {
     XCTAssertEqual(
       AppStatePersistence.load()?.editorSidebar, EditorSidebarRecord(), "読めない記録は全 field nil")
     let garbage = EditorSidebarState.loaded()
-    XCTAssertEqual(garbage.width, 263)
+    XCTAssertEqual(garbage.width, 264)
     XCTAssertTrue(garbage.isOpen)
 
     AppStatePersistence.save(
       AppStateFile(editorSidebar: EditorSidebarRecord(width: 12, isOpen: nil)))
     let narrow = EditorSidebarState.loaded()
-    XCTAssertEqual(narrow.width, 263, "下限未満は既定")
+    XCTAssertEqual(narrow.width, 180, "下限未満は下限")
     XCTAssertTrue(narrow.isOpen, "開閉の欠落は開")
+
+    AppStatePersistence.save(AppStateFile(editorSidebar: EditorSidebarRecord(width: 700)))
+    XCTAssertEqual(EditorSidebarState.loaded().width, 480, "上限を超えれば上限")
   }
 
   func testUnpersistedStateNeverWrites() {

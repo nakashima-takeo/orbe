@@ -50,7 +50,7 @@ final class PrCommitListSource: RowListSource {
   func rowHeights(in layout: PrCommitLayout) -> [CGFloat]? {
     layout.items.map {
       switch $0 {
-      case .olderCommits: Theme.Layout.editorPrRow
+      case .olderCommits: Theme.Layout.editorPrCommitNoteRow
       case .commit: Theme.Layout.editorPrCommitRow
       }
     }

@@ -15,7 +15,6 @@ struct RowColors {
   let tertiary: CGColor
   /// 選択の地 `editorListSelection`（焦点の有無で変えない）。
   let selection: CGColor
-  private let chips: [ChipTint: (text: CGColor, ground: CGColor)]
 
   @MainActor private static let resolved = PerAppearance { RowColors() }
 
@@ -28,32 +27,7 @@ struct RowColors {
     text = Theme.Color.editorText.cgColor
     tertiary = Theme.Color.editorTertiary.cgColor
     selection = Theme.Color.editorListSelection.cgColor
-    var chips: [ChipTint: (text: CGColor, ground: CGColor)] = [
-      .mono: (primary, EditorStyle.fill(FileChipView.groundAlpha).cgColor)
-    ]
-    for hue in FileChip.Hue.allCases {
-      chips[.hue(hue)] = (
-        hue.color.cgColor, hue.color.withAlphaComponent(FileChipView.groundAlpha).cgColor
-      )
-    }
-    self.chips = chips
   }
-
-  /// チップの字と地。
-  func chip(_ tint: ChipTint) -> (text: CGColor, ground: CGColor) {
-    chips[tint]!
-  }
-}
-
-/// チップの色合い。
-enum ChipTint: Hashable {
-  /// 色相の無い種別（主文字と淡い塗り）。
-  case mono
-  case hue(FileChip.Hue)
-}
-
-extension FileChip {
-  var tint: ChipTint { hue.map(ChipTint.hue) ?? .mono }
 }
 
 /// 外観（ライトかダークか）ごとに 1 度だけ作る値。作るときはその外観を今の描画の外観にして、動的な色を解く。
