@@ -81,19 +81,20 @@ extension PrCommentLayer {
         label: delete), request)
   }
 
-  /// スレッド `thread` への返信の書きかけを、届け方 `delivery` で頼む（`resolve` なら続けて解決する）。受け付けられたら、押した
-  /// ボタン `control` を送信中の返信のボタンにする。押した時点で返信欄にフォーカスが在れば、結果を受けたときに戻す（→
-  /// `replied`）。
+  /// スレッド `thread` への返信の書きかけを、届け方 `delivery` で頼む（`resolve` なら続けて解決する）。押したボタン `control` を、
+  /// 頼む前に送信中の返信のボタンにし、受け付けられなければ外す（答えが頼む中で返っても、外した後に置き直さない）。押した時点で
+  /// 返信欄にフォーカスが在れば、結果を受けたときに戻す（→ `replied`）。
   private func reply(
     to thread: GitHubPullRequestReview.Thread, delivery: GitHubReplyDelivery, resolve: Bool,
     from zone: PrCommentZone, control: PrCommentControl
   ) {
     let focused = zone.composer.isPrimary
     write(from: zone, stacking: delivery == .toPendingReview) {
+      zone.sendingReply = control
       let accepted = state.sendReply(
         to: thread.id, delivery: delivery, resolve: resolve,
         completion: replied(in: zone, delivery: delivery, focused: focused))
-      if accepted { zone.sendingReply = control }
+      if !accepted { zone.sendingReply = nil }
       return accepted
     }
   }
