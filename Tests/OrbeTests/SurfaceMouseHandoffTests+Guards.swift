@@ -201,6 +201,8 @@ extension SurfaceMouseHandoffTests {
     XCTAssertFalse(surface.hasPointerInViewport, "左押下中 mouseExited でも viewport 内フラグは落とす")
     XCTAssertEqual(
       surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "左押下中 mouseExited は負座標ホバー解除を送らず保護する")
+    XCTAssertTrue(
+      surface.hasUnreleasedGhosttyLeftPress, "アクティブ左押下中の mouseExited で libghostty 左押下を誤解放しない")
     XCTAssertFalse(ghostty_surface_has_selection(ptr), "左押下中 mouseExited で負座標による強制選択を起こさない")
     surface.mouseUp(
       with: try makeMouseEvent(.leftMouseUp, at: leftPoint, flags: [.command], in: window))

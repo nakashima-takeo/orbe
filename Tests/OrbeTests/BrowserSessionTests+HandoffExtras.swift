@@ -67,6 +67,49 @@ extension BrowserSessionTests {
     // 2. 未開始窓で別 URL 遷移を保留中に案内カード表示 → stopLoading() で pendingNavigation が解放される。
     try assertHandoffCardReleasesUnstartedPendingNavigation(
       session: session, runtime: runtime, spy: spy, mainServer: mainServer, extURL: extURL)
+
+    // 3. Session 単体: カード表示中の JS ダイアログ即キャンセル・onActiveConsoleChange 遮断・
+    //    および handoffStates 確定後に dialogQueue.cancelAll() される同期再入防止順序。
+    try assertSessionHandoffDialogOrderAndConsoleIsolation(
+      session: session, runtime: runtime, extURL: extURL)
+  }
+
+  private func assertSessionHandoffDialogOrderAndConsoleIsolation(
+    session: BrowserSession, runtime: BrowserTabRuntime, extURL: URL
+  ) throws {
+    var consoleChanges = 0
+    session.onActiveConsoleChange = { _ in consoleChanges += 1 }
+    defer { session.onActiveConsoleChange = nil }
+
+    // handoffStates 確定後に dialogQueue.cancelAll() が呼ばれることを応答コールバック内で同期検証。
+    var responseWhenHandoffAppeared: BrowserJSDialogResponse?
+    var handoffActiveDuringCancel = false
+    var canPresentDuringCancel = true
+    runtime.dialogQueue.enqueue(kind: .confirm(message: "before-card"), originHost: "127.0.0.1") {
+      responseWhenHandoffAppeared = $0
+      handoffActiveDuringCancel = session.activeHandoffState != nil
+      canPresentDuringCancel = runtime.canPresentJSDialog?() ?? true
+    }
+
+    XCTAssertTrue(session.load(extURL))
+    XCTAssertEqual(responseWhenHandoffAppeared, .cancel)
+    XCTAssertTrue(handoffActiveDuringCancel, "cancelAll() 時点で既に handoffStates が確定している")
+    XCTAssertFalse(
+      canPresentDuringCancel, "cancelAll() の同期コールバック内で canPresentJSDialog() == false")
+    XCTAssertEqual(runtime.canPresentJSDialog?(), false)
+
+    // カード表示中の実 JS confirm() は即 false（キャンセル）で返り、キューに残らない。
+    XCTAssertEqual(
+      try evalJSString("String(window.confirm('blocked-while-card'))", in: runtime.webView),
+      "false", "Session 単体でも案内カード表示中の実 confirm() は即キャンセルされる")
+    XCTAssertNil(runtime.dialogQueue.current)
+
+    // カード表示中の背後コンソール更新で onActiveConsoleChange を発火せず、閉鎖後は発火する対照。
+    runtime.consoleLog.appendConsoleEntry(level: .error, message: "hidden-card-err")
+    XCTAssertEqual(consoleChanges, 0, "案内カード表示中は onActiveConsoleChange を遮断する")
+    XCTAssertTrue(session.dismissActiveHandoffCard())
+    runtime.consoleLog.appendConsoleEntry(level: .error, message: "visible-after-card-err")
+    XCTAssertEqual(consoleChanges, 1, "案内カード閉鎖後は onActiveConsoleChange が正常発火する")
   }
 
   private func assertHandoffCardReleasesUnstartedPendingNavigation(

@@ -253,6 +253,7 @@ extension BrowserLayerViewTests {
       { browser.consoleActions.onClear() },
       { browser.consoleActions.onOpenSafariInspector() },
       { browser.consoleActions.onSelectTab(.network) },
+      { browser.consoleActions.onSelectTab(.network) },
     ] {
       browser.beginURLEditing()
       _ = try waitFieldEditor(in: browser.barHost, window: window, "URL 欄編集中")
@@ -263,8 +264,26 @@ extension BrowserLayerViewTests {
     browser.consoleActions.onSelectFilter(.all)
     browser.selectConsoleTab(.console)
 
+    // Console 評価欄編集中にフィルタ・クリアを押しても評価欄の編集焦点を奪わない。
+    flush(window)
+    let evalField = try XCTUnwrap(findPopoverTextField(in: browser.consoleDrawerHost))
+    XCTAssertTrue(window.makeFirstResponder(evalField))
+    let evalEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertTrue(browser.isEditingConsoleEval)
+    browser.consoleActions.onSelectFilter(.errors)
+    XCTAssertTrue(window.firstResponder === evalEditor, "Console 評価欄編集中はフィルタ切替で焦点を奪わない")
+    browser.consoleActions.onClear()
+    XCTAssertTrue(window.firstResponder === evalEditor, "Console 評価欄編集中はクリア操作で焦点を奪わない")
+    browser.consoleActions.onSelectFilter(.all)
+
+    // Find 欄編集中は次へ・前へで編集焦点を維持し、非編集中は WKWebView へ揃える。
     browser.openFindBar()
     browser.findController.updateQuery("hello")
+    let findEditor = try waitFieldEditor(in: browser.findBarHost, window: window, "Find 欄編集中")
+    browser.findBarActions.onNext()
+    XCTAssertTrue(window.firstResponder === findEditor, "Find 欄編集中は次へ押下で編集焦点を維持する")
+    browser.findBarActions.onPrevious()
+    XCTAssertTrue(window.firstResponder === findEditor, "Find 欄編集中は前へ押下で編集焦点を維持する")
     XCTAssertTrue(window.makeFirstResponder(browser))
     XCTAssertFalse(browser.isEditingFind)
     browser.findBarActions.onNext()
@@ -274,6 +293,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(window.firstResponder === browser.webView)
     browser.closeFindBar(focusingBrowser: true)
 
+    // setConsoleOpen(true) は狭幅オーバーレイを自動閉鎖して WKWebView へ揃え、close では閉じない非対称。
     browser.setConsoleOpen(false, focusingBrowser: false)
     browser.setMode(.sheet, animated: false)
     browser.setSheetRatio(0.40)  // 400pt < 520pt
@@ -282,6 +302,11 @@ extension BrowserLayerViewTests {
     browser.setConsoleOpen(true, focusingBrowser: true)
     XCTAssertFalse(browser.isSidebarOverlay, "Console 開放で狭幅オーバーレイサイドバーが自動閉鎖される")
     XCTAssertTrue(browser.consoleModel.isOpen)
+    XCTAssertTrue(window.firstResponder === browser.webView)
+    browser.setSidebarOpen(true, focusingBrowser: false)
+    XCTAssertTrue(browser.isSidebarOverlay)
+    browser.setConsoleOpen(false, focusingBrowser: false)
+    XCTAssertTrue(browser.isSidebarOverlay, "Console 閉鎖では狭幅オーバーレイを閉じない")
     browser.setMode(.full, animated: false)
     browser.setSidebarOpen(false, focusingBrowser: false)
   }

@@ -341,6 +341,18 @@ extension BrowserFindControllerTests {
     updateQueryAndWait(controller, "clobber-needle")
     XCTAssertEqual(controller.totalMatches, 2, "DOM Clobbering と SVG 内テキストの双方を検索できる")
     XCTAssertTrue(hasHighlights(in: runtime.webView))
+    XCTAssertTrue(
+      evalBoolInFindWorld(
+        runtime.webView,
+        """
+        const sheets = Object.getOwnPropertyDescriptor(
+          Document.prototype, "adoptedStyleSheets"
+        ).get.call(document);
+        return sheets.length > 0;
+        """),
+      "document.adoptedStyleSheets が Clobbering されていても prototype 経由でスタイルシートを装着できる")
+    stepAndWait(controller, forward: true)
+    XCTAssertEqual(controller.displayCurrentNumber, 2, "DOM Clobbering 下でも次候補ステップ移動が動作する")
     XCTAssertFalse(
       evalBoolInFindWorld(
         runtime.webView,
@@ -350,5 +362,15 @@ extension BrowserFindControllerTests {
     controller.close()
     XCTAssertTrue(evalBoolInFindWorld(runtime.webView, "return true;"))
     XCTAssertFalse(hasHighlights(in: runtime.webView), "DOM Clobbering 下でも close() でハイライトを清掃できる")
+    XCTAssertTrue(
+      evalBoolInFindWorld(
+        runtime.webView,
+        """
+        const sheets = Object.getOwnPropertyDescriptor(
+          Document.prototype, "adoptedStyleSheets"
+        ).get.call(document);
+        return sheets.length === 0;
+        """),
+      "DOM Clobbering 下でも close() で prototype 経由のスタイルシートを撤去できる")
   }
 }

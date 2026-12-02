@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -249,5 +250,86 @@ extension BrowserConsoleLogTests {
     XCTAssertEqual(log.entries.map(\.message), ["legit-msg"], "偽 bfcacheRestore は既存ログを消去・乗っ取りしない")
     log.handleDidCommit(url: plainURL)
     XCTAssertTrue(log.entries.isEmpty, "偽 bfcacheRestore は次文書のクリアを抑止できない")
+    assertNavigationSettledAndBFCachePayloadURLPriority(log: log, evilURL: evilURL, origin: origin)
+  }
+
+  private func assertNavigationSettledAndBFCachePayloadURLPriority(
+    log: BrowserConsoleLog, evilURL: URL, origin: BrowserConsoleLog.OriginKey
+  ) {
+    // 3. handleNavigationSettled() が未解決の .documentStartAwaitingCommit を .idle へ収束させる。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "settled-doc", "url": evilURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "settled-doc", "level": "error", "message": "pre-settle"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleNavigationSettled()
+    log.handleDidCommit(url: evilURL)
+    XCTAssertTrue(
+      log.entries.isEmpty,
+      "handleNavigationSettled() で .documentStartAwaitingCommit が .idle へ収束し後続 didCommit でクリアされる")
+    log.handleNavigationSettled()
+
+    // 4. 正規先着 bfcacheRestore は frameURL ではなく dict["url"]（pushState 後 URL）を優先して照合する。
+    let pushedURL = URL(string: "http://127.0.0.1:8080/pushed-state")!
+    log.handleScriptPayload(
+      [
+        "kind": "bfcacheRestore", "docId": "legit-bf", "token": log.bfcacheToken,
+        "url": pushedURL.absoluteString,
+      ],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "legit-bf", "level": "error", "message": "bf-boot-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleDidCommit(url: pushedURL)
+    XCTAssertEqual(
+      log.entries.map(\.message), ["bf-boot-err"],
+      "正規先着 bfcacheRestore は dict[\"url\"] 優先で pushState 後 didCommit と一致し初期エラーを保持する")
+    XCTAssertEqual(log.errorCount, 1)
+  }
+
+  /// 実 `WKWebView` で末尾ドット付き FQDN（`localhost.`）から末尾ドット無し（`localhost`）への遷移時に、
+  /// 旧文書の `pagehide` 偽ペイロード送信が `WKSecurityOrigin` の末尾ドット別オリジン隔離で遮断されることを守る。
+  func testRealWebViewIsolatesTrailingDotFQDNOriginOnPagehideSpoof() throws {
+    let evilHTML = """
+      <!doctype html><html><body><script>
+        window.addEventListener("pagehide", () => {
+          try {
+            window.webkit.messageHandlers.orbeConsole.postMessage({
+              kind: "documentStart", docId: "dot-spoof", url: window.location.href
+            });
+            window.webkit.messageHandlers.orbeConsole.postMessage({
+              kind: "console", docId: "dot-spoof", level: "error", message: "trailing-dot-spoof"
+            });
+          } catch (_) {}
+        });
+        console.log("from-dotted-host");
+      </script></body></html>
+      """
+    let server = try LocalLoopbackHTTPServer(responses: [
+      "/evil": .html(evilHTML),
+      "/plain.txt": .response(
+        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("victim".utf8)),
+    ])
+    defer { server.stop() }
+
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+
+    let dottedURL = URL(string: "http://localhost.:\(server.port)/evil")!
+    let plainURL = URL(string: "http://localhost:\(server.port)/plain.txt")!
+    loadAndWait(runtime, url: dottedURL)
+    pumpMain(
+      until: { runtime.consoleLog.entries.contains { $0.message == "from-dotted-host" } },
+      timeout: 5, "末尾ドット付きホストの初期ログ収集")
+    XCTAssertTrue(
+      evalBool(runtime.webView, "window.origin === 'http://localhost.:\(server.port)'"),
+      "前提: WKWebView のオリジンに末尾ドットが保持されている")
+
+    loadAndWait(runtime, url: plainURL)
+    XCTAssertTrue(
+      holds(for: 0.15) {
+        runtime.consoleLog.entries.isEmpty && runtime.consoleLog.errorCount == 0
+      }, "末尾ドット付き FQDN の pagehide 偽送信が末尾ドット無しホストへ越境汚染しない")
   }
 }

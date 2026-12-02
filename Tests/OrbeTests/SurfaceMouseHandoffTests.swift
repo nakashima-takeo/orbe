@@ -79,10 +79,12 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     XCTAssertTrue(surface.leftMouseDownForceExternal)
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
 
-    // 押下中の flagsChanged は無視され lastSentMouseMods を変えない。
+    // 押下中の flagsChanged は無視され lastSentMouseMods を変えず左押下も誤解放しない。
     window.pointer = startWinPoint
     surface.flagsChanged(with: try makeFlagsEvent([], in: window))
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER, "左押下中の flagsChanged は無視する")
+    XCTAssertTrue(
+      surface.hasUnreleasedGhosttyLeftPress, "アクティブ左押下中の flagsChanged で libghostty 左押下を誤解放しない")
 
     // 2pt の微小手ブレでは leftMouseDownForceExternal を維持しつつ、押下中移動はキャッシュをクリアする。
     let jitterPoint = NSPoint(x: startWinPoint.x + 2, y: startWinPoint.y)
@@ -236,14 +238,19 @@ final class SurfaceMouseHandoffTests: OrbeTestCase {
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
     XCTAssertFalse(ghostty_surface_has_selection(ptr))
 
-    // 1-c. 窓復帰後に物理解放された状態で静止 flagsChanged が届いた経路でも左押下を解放しホバー再評価を通す。
+    // 1-c. 窓復帰後に物理押下継続中の flagsChanged / mouseExited では留保を維持し、物理解放後に解放する。
     surface.pressedMouseButtons = { 1 }
     surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
     window.isKey = false
     window.isKey = true
     XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "復帰時に物理押下中ならまだ留保する")
-    surface.pressedMouseButtons = { 0 }
     window.pointer = otherCell
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "物理押下中の flagsChanged では留保を解放しない")
+    surface.mouseExited(
+      with: try makeEnterExitEvent(.mouseExited, at: point, flags: [], in: window))
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "物理押下中の mouseExited では留保を解放しない")
+    surface.pressedMouseButtons = { 0 }
     surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
     XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の flagsChanged で左押下を解放")
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)

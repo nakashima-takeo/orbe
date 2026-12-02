@@ -114,13 +114,26 @@ extension BrowserURLInputTests {
     let clean = try XCTUnwrap(URL(string: "https://example.com/search?q=a+b&flag&k=%2F"))
     XCTAssertEqual(BrowserURLInput.cleanURLForCopy(clean).absoluteString, clean.absoluteString)
 
-    // 認証情報（user:password@）は追跡パラメータの有無に関わらず除去する。
+    // 認証情報（user:password@）は追跡パラメータの有無や非 ASCII パーセントエンコードに関わらず除去する。
     let credOnly = try XCTUnwrap(URL(string: "https://alice:secret@example.com/private?k=%2F"))
     XCTAssertEqual(
       BrowserURLInput.cleanURLForCopy(credOnly).absoluteString,
       "https://example.com/private?k=%2F")
     XCTAssertEqual(
       BrowserURLInput.display(credOnly)?.raw, "https://example.com/private?k=%2F")
+
+    let nonUTF8User = try XCTUnwrap(URL(string: "https://caf%E9@example.com/p"))
+    XCTAssertEqual(
+      BrowserURLInput.strippingCredentials(nonUTF8User).absoluteString, "https://example.com/p",
+      "不正 UTF-8 バイト列を含む percentEncodedUser も確実に除去する")
+    let nonUTF8Pass = try XCTUnwrap(URL(string: "https://:caf%E9@example.com/p"))
+    XCTAssertEqual(
+      BrowserURLInput.strippingCredentials(nonUTF8Pass).absoluteString, "https://example.com/p",
+      "不正 UTF-8 バイト列を含む percentEncodedPassword も確実に除去する")
+    let encodedNoCred = try XCTUnwrap(URL(string: "https://example.com/a%2fb?x=%2B1"))
+    XCTAssertEqual(
+      BrowserURLInput.strippingCredentials(encodedNoCred).absoluteString,
+      encodedNoCred.absoluteString, "認証情報を持たない URL はエンコーディングを一切変えずそのまま返す")
 
     let credWithTracking = try XCTUnwrap(
       URL(string: "https://user:pass@example.com/p?utm_source=x&id=42#top"))
@@ -130,7 +143,7 @@ extension BrowserURLInputTests {
   }
 
   /// IPv6 リテラルが RFC 5952 正準文字列へ統一され冪等であること、およびオーバーフローポート拒否と空ポート許可を守る。
-  func testIPv6CanonicalizationAndPortBoundaryValidation() {
+  func testIPv6CanonicalizationAndPortBoundaryValidation() throws {
     XCTAssertEqual(BrowserURLInput.normalizeDomain("0:0:0:0:0:0:0:1"), "::1")
     XCTAssertEqual(BrowserURLInput.normalizeDomain("[0:0:0:0:0:0:0:1]"), "::1")
     XCTAssertEqual(
@@ -147,11 +160,13 @@ extension BrowserURLInputTests {
       XCTAssertEqual(BrowserURLInput.normalizeDomain(once), once, "正規化は不動点: \(raw)")
     }
 
-    // オーバーフローポートは拒否し、空ポートは許可する。
-    XCTAssertNil(
-      BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:99999999999999999999/")))
-    XCTAssertNil(BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:65536/")))
-    XCTAssertNil(BrowserURLInput.normalizedHost(for: URL(string: "http://example.com:0/")))
+    // オーバーフローポートは拒否し、空ポートは許可する（URL 構築成功を前提として検証）。
+    let overflowURL = try XCTUnwrap(URL(string: "http://example.com:99999999999999999999/"))
+    XCTAssertNil(BrowserURLInput.normalizedHost(for: overflowURL))
+    let overRangeURL = try XCTUnwrap(URL(string: "http://example.com:65536/"))
+    XCTAssertNil(BrowserURLInput.normalizedHost(for: overRangeURL))
+    let zeroPortURL = try XCTUnwrap(URL(string: "http://example.com:0/"))
+    XCTAssertNil(BrowserURLInput.normalizedHost(for: zeroPortURL))
     XCTAssertEqual(BrowserURLInput.normalizedHost(for: URL(string: "http://[::1]:/")), "::1")
     XCTAssertEqual(
       BrowserURLInput.normalizedHost(for: URL(string: "http://[0:0:0:0:0:0:0:1]:8080/")), "::1")
