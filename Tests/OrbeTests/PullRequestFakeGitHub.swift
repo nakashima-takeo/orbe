@@ -52,8 +52,17 @@ final class PullRequestFakeGitHub {
       writeReview: { [unowned self] write, _, pendingReview, reviewedCommit, completion in
         reviewWrites.append(
           PullRequestFakeReviewWrite(
-            write: write, pendingReview: pendingReview, reviewedCommit: reviewedCommit,
-            done: completion))
+            request: .write(write), pendingReview: pendingReview, reviewedCommit: reviewedCommit
+          ) { completion(GitHubReviewWriteResult(pendingReview: $0, failure: $1)) })
+      },
+      reply: { [unowned self] reply, _, pendingReview, reviewedCommit, completion in
+        reviewWrites.append(
+          PullRequestFakeReviewWrite(
+            request: .reply(reply), pendingReview: pendingReview, reviewedCommit: reviewedCommit
+          ) { pendingReview, failure in
+            let outcome = failure.map { GitHubReplyResult.Outcome.failed($0) } ?? .passed
+            completion(GitHubReplyResult(pendingReview: pendingReview, outcome: outcome))
+          })
       },
       results: { [unowned self] _, completion in
         resultsReads += 1
@@ -77,12 +86,11 @@ final class PullRequestFakeGitHub {
           pendingReview: nil, threads: []))
   }
 
-  /// 最初のレビューへの書き込みを、その後の未送信のレビューが `pendingReview`（省けば送る前のまま）として返す。
+  /// 最初のレビューへの書き込みを、その後の未送信のレビューが `pendingReview`（省けば送る前のまま）として返す。返信なら、
+  /// `failure` は「通らなかった」、nil は「通った」。
   func finishReviewWrite(pendingReview: String?? = .none, failure: GitHubFailure? = nil) {
     let write = reviewWrites.removeFirst()
-    write.done(
-      GitHubReviewWriteResult(
-        pendingReview: pendingReview ?? write.pendingReview, failure: failure))
+    write.done(pendingReview ?? write.pendingReview, failure)
   }
 
   func answerContent(at index: Int = 0) {
@@ -96,14 +104,21 @@ final class PullRequestFakeGitHub {
   }
 }
 
+/// 差し替えの GitHub が受けたレビューへの書き込み 1 つ（返信と、そのほかの書き込み）。
+enum FakeReviewRequest: Equatable {
+  case write(GitHubReviewWrite)
+  case reply(GitHubReply)
+}
+
 /// 差し替えの構造体が受けたレビューへの書き込み 1 回。
 struct PullRequestFakeReviewWrite {
-  let write: GitHubReviewWrite
+  let request: FakeReviewRequest
   /// 送る前に分かっていた未送信のレビュー。
   let pendingReview: String?
   /// 利用者が見ていたレビューのやりとりを読んだ時点の PR の先頭のコミット。
   let reviewedCommit: String
-  let done: (GitHubReviewWriteResult) -> Void
+  /// 書き込みの後の未送信のレビューと、失敗の種類で答える。
+  let done: (String?, GitHubFailure?) -> Void
 }
 
 /// 差し替えの構造体が受けた確認済みの書き込み 1 回。

@@ -44,16 +44,31 @@ extension GitHubCLI {
       DispatchQueue.main.async { completion(result) }
     }
   }
+
+  /// スレッドへの返信 1 つを、PR `nodeID` に送る。引数の意味は `writeReview` と同じ。
+  func reply(
+    _ reply: GitHubReply, pullRequest nodeID: String, pendingReview: String?,
+    reviewedCommit: String, completion: @escaping (GitHubReplyResult) -> Void
+  ) {
+    queue.async {
+      let result =
+        self.resolveGh().map { gh in
+          GitHubReviewWriting(
+            cli: self, gh: gh, pullRequest: nodeID, pendingReview: pendingReview,
+            reviewedCommit: reviewedCommit
+          ).reply(reply)
+        } ?? GitHubReplyResult(pendingReview: pendingReview, outcome: .failed(.reason("")))
+      DispatchQueue.main.async { completion(result) }
+    }
+  }
 }
 
-/// レビューへの書き込み。新しいスレッドと返信は、未送信のレビューに積む。ほかは、その場で反映される。
+/// レビューへの書き込み（返信を除く）。新しいスレッドは、未送信のレビューに積む。ほかは、その場で反映される。
 enum GitHubReviewWrite: Equatable {
   /// 行の範囲 `lines` に新しいスレッドを付ける。`commit` は、行の番号を数えた diff の PR の先頭のコミット。未送信のレビューが
   /// 無ければ、作るレビューをこのコミットに結ぶ。在れば使わない（足すスレッドの入力にコミットの欄が無く、行は GitHub が
   /// 決めるコミットの diff の行として読まれる）。
   case addThread(path: String, lines: GitHubLineRange, commit: String, body: String)
-  /// スレッドに返信する。`resolve` なら、返信が通った後にスレッドを解決する。
-  case reply(thread: String, body: String, resolve: Bool)
   /// スレッドを解決する（偽なら解決を取り消す）。
   case setResolved(thread: String, Bool)
   /// レビューを送信する（未送信のコメントがあれば、まとめて公開する）。`body` が空なら全体へのコメントを付けない。
@@ -72,19 +87,45 @@ struct GitHubReviewWriteResult: Equatable {
   let pendingReview: String?
   /// 通らなかった呼び出しがあれば、その失敗の種類。失敗した呼び出しより後の呼び出しは送らない。
   let failure: GitHubFailure?
-  /// 返信の呼び出しが通ったか（「解決して返信」で、解決だけが通らなかったときも真）。
-  let replied: Bool
-
-  init(pendingReview: String?, failure: GitHubFailure?, replied: Bool = false) {
-    self.pendingReview = pendingReview
-    self.failure = failure
-    self.replied = replied
-  }
 }
 
-/// 書き込み 1 つを、GraphQL の mutation の呼び出しに分けて順に送る。未送信のレビューがあればその ID を名指しする。無いときの
+/// 返信の届け方。
+enum GitHubReplyDelivery: Equatable {
+  /// 自分の未送信のレビューに積む（無ければ作ってから積む）。レビューを送信するまで、ほかの人に見えない。
+  case toPendingReview
+  /// 未送信のレビューを経ずに、すぐ公開する。自分の未送信のレビューが在れば、GitHub は受け付けない。
+  case published
+}
+
+/// スレッド `thread` への返信。`resolve` なら、返信が通った後にスレッドを解決する。
+struct GitHubReply: Equatable {
+  let thread: String
+  let body: String
+  let delivery: GitHubReplyDelivery
+  let resolve: Bool
+}
+
+/// 返信の結果。
+struct GitHubReplyResult: Equatable {
+  enum Outcome: Equatable {
+    case passed
+    /// 返信は書かれていない。
+    case failed(GitHubFailure)
+    /// 返信は通り、続く解決だけが通らなかった。
+    case repliedOnly(GitHubFailure)
+    /// 自分の未送信のレビューが在るために、すぐ公開する返信を公開できなかった。何も書かれていない。
+    case pendingReviewExists
+  }
+
+  /// 書き込みの後の自分の未送信のレビュー（分かった限り）。
+  let pendingReview: String?
+  let outcome: Outcome
+}
+
+/// 書き込み 1 つを、GitHub への呼び出しに分けて順に送る。未送信のレビューがあればその ID を名指しする。無いときの
 /// スレッドの追加は、レビューの作成と最初のスレッドを 1 回の呼び出しで送る（スレッドが通らなければ、空の未送信のレビューを
-/// GitHub に残さない）。無いときの返信は、レビューを作ってから返信する。
+/// GitHub に残さない）。無いときのレビューに積む返信は、レビューを作ってから返信する。すぐ公開する返信は REST で書く
+/// （→ `publish`）。
 struct GitHubReviewWriting {
   let cli: GitHubCLI
   let gh: String
@@ -102,27 +143,6 @@ struct GitHubReviewWriting {
           else: nil)
       }
       return finish(send(.addThread(review: review, thread)).map { _ in review }, else: review)
-    case .reply(let thread, let body, let resolve):
-      let review: String
-      if let pendingReview {
-        review = pendingReview
-      } else {
-        switch send(.createReview(pullRequest: pullRequest, commit: reviewedCommit, thread: nil)) {
-        case .failure(let failure):
-          return GitHubReviewWriteResult(pendingReview: nil, failure: failure)
-        case .success(let created): review = created
-        }
-      }
-      if case .failure(let failure) = send(.reply(thread: thread, review: review, body: body)) {
-        return GitHubReviewWriteResult(pendingReview: review, failure: failure)
-      }
-      guard resolve else {
-        return GitHubReviewWriteResult(pendingReview: review, failure: nil, replied: true)
-      }
-      let resolved = finish(
-        send(.setResolved(thread: thread, true)).map { _ in review }, else: review)
-      return GitHubReviewWriteResult(
-        pendingReview: resolved.pendingReview, failure: resolved.failure, replied: true)
     case .setResolved(let thread, let resolved):
       return finish(
         send(.setResolved(thread: thread, resolved)).map { _ in pendingReview },
@@ -142,6 +162,74 @@ struct GitHubReviewWriting {
       return finish(
         send(.deleteComment(comment)).map { _ in pendingReview }, else: pendingReview)
     }
+  }
+
+  func reply(_ reply: GitHubReply) -> GitHubReplyResult {
+    switch reply.delivery {
+    case .toPendingReview: addToPendingReview(reply)
+    case .published: publish(reply)
+    }
+  }
+
+  private func addToPendingReview(_ reply: GitHubReply) -> GitHubReplyResult {
+    let review: String
+    if let pendingReview {
+      review = pendingReview
+    } else {
+      switch send(.createReview(pullRequest: pullRequest, commit: reviewedCommit, thread: nil)) {
+      case .failure(let failure):
+        return GitHubReplyResult(pendingReview: nil, outcome: .failed(failure))
+      case .success(let created): review = created
+      }
+    }
+    if case .failure(let failure) = send(
+      .reply(thread: reply.thread, review: review, body: reply.body))
+    {
+      return GitHubReplyResult(pendingReview: review, outcome: .failed(failure))
+    }
+    return GitHubReplyResult(pendingReview: review, outcome: resolve(after: reply))
+  }
+
+  /// すぐ公開する返信。REST の返信は、未送信のレビューが在れば拒否して何も書かない（GraphQL の返信は、レビューを名指し
+  /// しなくても、在る未送信のレビューへ黙って積む）。REST はスレッドではなく最初のコメントを数値の ID で名指しするので、
+  /// 書く直前に宛先と未送信のレビューを問い合わせる。結果に載せる書き込みの後の未送信のレビューは、問い合わせの
+  /// 答え（問い合わせが通らなければ、送る前に分かっていたもの）。
+  private func publish(_ reply: GitHubReply) -> GitHubReplyResult {
+    let target: GitHubReviewQuery.ReplyTarget
+    switch cli.decodeSync(
+      gh, GitHubReviewQuery.replyTargetArguments(thread: reply.thread), cwd: NSHomeDirectory()
+    ) as Result<GitHubReviewQuery.ReplyTarget, GitHubFailure> {
+    case .failure(let failure):
+      return GitHubReplyResult(pendingReview: pendingReview, outcome: .failed(failure))
+    case .success(let found): target = found
+    }
+    if let review = target.pendingReview {
+      return GitHubReplyResult(pendingReview: review, outcome: .pendingReviewExists)
+    }
+    guard let input = try? JSONEncoder().encode(["body": reply.body]) else {
+      return GitHubReplyResult(pendingReview: nil, outcome: .failed(.reason("")))
+    }
+    let out = cli.runSync(
+      gh, GitHubReplyREST.arguments(target), cwd: NSHomeDirectory(), call: .write, stdin: input)
+    if let failure = out.failure {
+      return GitHubReplyResult(
+        pendingReview: nil,
+        outcome: GitHubReplyREST.rejectsForPendingReview(out.stdout)
+          ? .pendingReviewExists : .failed(failure))
+    }
+    guard GitHubReplyREST.isWritten(out.stdout) else {
+      return GitHubReplyResult(pendingReview: nil, outcome: .failed(.reason("")))
+    }
+    return GitHubReplyResult(pendingReview: nil, outcome: resolve(after: reply))
+  }
+
+  /// 返信が通った後の解決（頼まれていれば）。
+  private func resolve(after reply: GitHubReply) -> GitHubReplyResult.Outcome {
+    guard reply.resolve else { return .passed }
+    if case .failure(let failure) = send(.setResolved(thread: reply.thread, true)) {
+      return .repliedOnly(failure)
+    }
+    return .passed
   }
 
   /// 通れば、その後の未送信のレビュー。通らなければ `fallback`（送る前に分かっていたもの）。
@@ -167,6 +255,42 @@ struct GitHubReviewWriting {
     }
     return .success(id)
   }
+}
+
+/// すぐ公開する返信の REST の呼び出し（`POST repos/{owner}/{repo}/pulls/{番号}/comments/{最初のコメント}/replies`）。本文は
+/// 標準入力の JSON で渡す。
+enum GitHubReplyREST {
+  static func arguments(_ target: GitHubReviewQuery.ReplyTarget) -> [String] {
+    [
+      "api", "--hostname", "github.com", "-X", "POST",
+      "repos/\(target.repository)/pulls/\(target.number)/comments/\(target.comment)/replies",
+      "--input", "-",
+    ]
+  }
+
+  /// 作ったコメントの ID が載っていれば、返信は通った。
+  static func isWritten(_ stdout: Data) -> Bool {
+    (try? JSONDecoder().decode(Written.self, from: stdout)) != nil
+  }
+
+  /// 終了コードが 0 以外だった返信の応答（gh は HTTP のエラーの本文を標準出力に出す）が、自分の未送信のレビューが在ることを理由に
+  /// した拒否か。GitHub はこれを HTTP 422 で、`errors` に `resource` が `PullRequestReview`・`field` が `user_id` の
+  /// 項目を載せて返す（文面は `user_id can only have one pending review per pull request`。文面では見分けない）。
+  static func rejectsForPendingReview(_ stdout: Data) -> Bool {
+    (try? JSONDecoder().decode(Rejection.self, from: stdout))?.errors?.contains {
+      $0.resource == "PullRequestReview" && $0.field == "user_id"
+    } ?? false
+  }
+
+  private struct Written: Decodable { let id: Int }
+
+  private struct Rejection: Decodable { let errors: [RejectionReason]? }
+}
+
+/// REST の応答の `errors` の 1 項目。
+private struct RejectionReason: Decodable {
+  let resource: String?
+  let field: String?
 }
 
 private enum ReviewReading {

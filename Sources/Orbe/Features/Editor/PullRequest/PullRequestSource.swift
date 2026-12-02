@@ -38,6 +38,12 @@ struct PullRequestSource {
       _ write: GitHubReviewWrite, _ nodeID: String, _ pendingReview: String?,
       _ reviewedCommit: String, _ completion: @escaping (GitHubReviewWriteResult) -> Void
     ) -> Void
+  /// スレッドへの返信 1 つ（→ `GitHubCLI.reply`）。
+  var reply:
+    (
+      _ reply: GitHubReply, _ nodeID: String, _ pendingReview: String?,
+      _ reviewedCommit: String, _ completion: @escaping (GitHubReplyResult) -> Void
+    ) -> Void
   /// PR のレビューとチェックの結果（→ `GitHubCLI.pullRequestResults`）。
   var results:
     (
@@ -58,6 +64,9 @@ struct PullRequestSource {
       writeReview: {
         cli.writeReview(
           $0, pullRequest: $1, pendingReview: $2, reviewedCommit: $3, completion: $4)
+      },
+      reply: {
+        cli.reply($0, pullRequest: $1, pendingReview: $2, reviewedCommit: $3, completion: $4)
       },
       results: { cli.pullRequestResults($0, completion: $1) })
   }

@@ -12,21 +12,18 @@ extension PrCommentLayer {
       zone.isCollapsed = false
     case (.thread(let thread), .resolve):
       write(from: zone, replying: false) {
-        state.writeReview(.setResolved(thread: thread.id, !thread.isResolved), completion: $0)
+        state.writeReview(
+          .setResolved(thread: thread.id, !thread.isResolved), completion: failed(in: zone))
       }
     case (.thread(let thread), .add):
       guard zone.composer.hasText else { return }
-      write(from: zone, replying: true) {
-        state.sendReply(to: thread.id, resolve: false, completion: $0)
-      }
+      reply(to: thread.id, resolve: false, from: zone)
     case (.thread(let thread), .resolveReply):
       if zone.composer.hasText {
-        write(from: zone, replying: true) {
-          state.sendReply(to: thread.id, resolve: true, completion: $0)
-        }
+        reply(to: thread.id, resolve: true, from: zone)
       } else {
         write(from: zone, replying: false) {
-          state.writeReview(.setResolved(thread: thread.id, true), completion: $0)
+          state.writeReview(.setResolved(thread: thread.id, true), completion: failed(in: zone))
         }
       }
     case (.thread(let thread), .edit(let comment)):
@@ -36,7 +33,7 @@ extension PrCommentLayer {
         thread.comments.contains(where: { $0.id == comment })
       else { return }
       write(from: zone, replying: false) {
-        state.sendEdit(of: comment, in: thread.id, completion: $0)
+        state.sendEdit(of: comment, in: thread.id, completion: failed(in: zone))
       }
     case (.thread(let thread), .cancelEdit(let comment)):
       guard !zone.isWriting else { return }
@@ -79,7 +76,7 @@ extension PrCommentLayer {
     let request = { [weak self, weak zone] in
       guard let self, let zone else { return }
       write(from: zone, replying: false) {
-        self.state.deleteComment(id, in: thread.id, completion: $0)
+        self.state.deleteComment(id, in: thread.id, completion: self.failed(in: zone))
       }
     }
     guard !comment.isPending else { return request() }
@@ -92,12 +89,17 @@ extension PrCommentLayer {
         label: delete), request)
   }
 
-  /// スレッドへの書き込みを `request` で頼む。同じスレッドへの書き込みが走っていれば何もしない（2 回押しても 1 回）。削除された
-  /// スレッドと、行を移している最中のスレッドへは書かない。
-  private func write(
-    from zone: PrCommentZone, replying: Bool,
-    _ request: (@escaping (GitHubReviewWriteResult) -> Void) -> Bool
-  ) {
+  /// スレッド `thread` への返信の書きかけを、レビューに積む返信として頼む。
+  private func reply(to thread: String, resolve: Bool, from zone: PrCommentZone) {
+    write(from: zone, replying: true) {
+      state.sendReply(
+        to: thread, delivery: .toPendingReview, resolve: resolve, completion: replied(in: zone))
+    }
+  }
+
+  /// スレッドへの書き込みを `request` で頼む（`request` は、受け付けられたら真を返す）。同じスレッドへの書き込みが走って
+  /// いれば何もしない（2 回押しても 1 回）。削除されたスレッドと、行を移している最中のスレッドへは書かない。
+  private func write(from zone: PrCommentZone, replying: Bool, _ request: () -> Bool) {
     guard case .thread(let thread) = zone.subject, zone.canSend,
       !state.isWritingReview(.thread(thread.id))
     else { return }
@@ -106,7 +108,7 @@ extension PrCommentLayer {
       return
     }
     zone.failure = nil
-    let accepted = request(failed(in: zone))
+    let accepted = request()
     if !accepted { zone.failure = L10n.string(.editorPrThreadNotReady, language()) }
   }
 
@@ -131,6 +133,21 @@ extension PrCommentLayer {
     { [weak self, weak zone] result in
       guard let self, let zone, let failure = result.failure else { return }
       zone.failure = PrPanelText.writeFailure(failure, language())
+    }
+  }
+
+  /// 返信が通らなかったなら（解決だけが通らなかったときも）、絵の差し込み `zone` に失敗の文を出す。競合（未送信のレビューが
+  /// 在って、すぐ公開できなかった）のときは、一般の書き込みの失敗の文を出す。
+  private func replied(in zone: PrCommentZone) -> (GitHubReplyResult.Outcome) -> Void {
+    { [weak self, weak zone] outcome in
+      guard let self, let zone else { return }
+      switch outcome {
+      case .passed: return
+      case .failed(let failure), .repliedOnly(let failure):
+        zone.failure = PrPanelText.writeFailure(failure, language())
+      case .pendingReviewExists:
+        zone.failure = L10n.string(.editorPrFailedWrite, language())
+      }
     }
   }
 }
