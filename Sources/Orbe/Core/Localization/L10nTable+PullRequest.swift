@@ -69,6 +69,7 @@ extension L10n {
     .editorPrThreadLine: ("行 %lld", "Line %lld"),
     .editorPrThreadLines: ("行 %@〜%@", "Lines %@–%@"),
     .editorPrDraftLines: ("%@〜%@ 行にコメント", "Comment on lines %@–%@"),
+    .editorPrDraftPlaceholder: ("レビューにコメントを追加…", "Add a comment to your review…"),
     .editorPrThreadPending: ("未送信", "Pending"),
     .editorPrThreadResolved: ("解決済み", "Resolved"),
     .editorPrThreadResolve: ("解決", "Resolve"),
@@ -79,7 +80,6 @@ extension L10n {
     .editorPrThreadAddResolve: ("追加して解決", "Add and Resolve"),
     .editorPrThreadSending: ("送信中…", "Sending…"),
     .editorPrThreadAdding: ("追加中…", "Adding…"),
-    .editorPrThreadReplyPlaceholder: ("返信", "Reply"),
     .editorPrThreadPublishPlaceholder: ("返信を入力…（改行は ↵）", "Reply… (↵ for a new line)"),
     .editorPrThreadPendingPlaceholder: ("レビューに返信を追加…", "Add a reply to your review…"),
     .editorPrThreadPublishHint: (

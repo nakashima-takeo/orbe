@@ -689,6 +689,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadLine
   case editorPrThreadLines
   case editorPrDraftLines
+  case editorPrDraftPlaceholder
   case editorPrThreadPending
   case editorPrThreadResolved
   case editorPrThreadResolve
@@ -699,7 +700,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadAddResolve
   case editorPrThreadSending
   case editorPrThreadAdding
-  case editorPrThreadReplyPlaceholder
   case editorPrThreadPublishPlaceholder
   case editorPrThreadPendingPlaceholder
   case editorPrThreadPublishHint

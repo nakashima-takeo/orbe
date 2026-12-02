@@ -196,7 +196,7 @@ enum PrCommentPicture {
     }
     let span = composerSpan(of: frame)
     let block = Block(
-      placeholder: .editorPrThreadReplyPlaceholder, hint: nil,
+      placeholder: .editorPrDraftPlaceholder, hint: nil,
       buttons: [
         .init(.cancel, .commonCancel, .plain, !state.isWriting),
         .init(
