@@ -76,8 +76,8 @@ struct PrBarChip: View {
             Text(content.headRefName).fixedSize()
             EditorGlyphView(
               glyph: EditorGlyphs.arrowRight, size: Theme.Layout.editorPrBarGlyph,
-              color: Color.theme.textMuted)
-            Text(content.baseRefName).foregroundStyle(Color.theme.textMuted).fixedSize()
+              color: Color.theme.editorMuted)
+            Text(content.baseRefName).foregroundStyle(Color.theme.editorMuted).fixedSize()
           }
           HStack(spacing: Theme.Layout.editorBarChipGap) {
             number
@@ -95,11 +95,11 @@ struct PrBarChip: View {
   }
 
   private var number: some View {
-    Text("#\(content.number)").foregroundStyle(Color.theme.textMuted).fixedSize()
+    Text("#\(content.number)").foregroundStyle(Color.theme.editorMuted).fixedSize()
   }
 }
 
-/// 「レビュー」のボタンの未送信の数（間 3・吹き出しの印 12 と数 mono 10.5。stateWaiting）。
+/// 「レビュー」のボタンの未送信の数（間 3・吹き出しの印 12 と数 mono 10.5。editorWaiting）。
 struct PrBarPendingCount: View {
   let count: Int
 
@@ -107,8 +107,8 @@ struct PrBarPendingCount: View {
     HStack(spacing: Theme.Layout.editorPrBarCountGap) {
       EditorGlyphView(
         glyph: EditorGlyphs.comment, size: Theme.Layout.editorPrBarGlyph,
-        color: Color.theme.stateWaiting)
-      Text("\(count)").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.stateWaiting)
+        color: Color.theme.editorWaiting)
+      Text("\(count)").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.editorWaiting)
     }
   }
 }

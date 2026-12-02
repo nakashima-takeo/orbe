@@ -17,7 +17,7 @@ struct EditorFieldFrame<Content: View, Accessory: View>: View {
     HStack(spacing: Theme.Layout.editorFieldGap) {
       EditorGlyphView(
         glyph: EditorGlyphs.magnifier, size: Theme.Layout.editorFieldGlyph,
-        color: Color.theme.textMuted)
+        color: Color.theme.editorMuted)
       content()
         .frame(maxWidth: .infinity, alignment: .leading)
       accessory()
@@ -110,7 +110,7 @@ extension EditorFieldFrame where Accessory == EmptyView {
     @MainActor private static func count(_ text: String) -> some View {
       Text(text)
         .font(Font.theme.editorBarHint)
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .padding(.trailing, Theme.Space.note)
     }
   }
