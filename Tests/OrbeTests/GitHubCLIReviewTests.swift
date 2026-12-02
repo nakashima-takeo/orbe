@@ -13,11 +13,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
   var dir: URL!
   let id = GitHubItemID(repo: "o/2048", number: 7)!
 
-  /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`、書き込みは標準入力の mutation の名前から `create`・`thread`・
-  /// `reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に
-  /// 残す。答えは種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":
-  /// "<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印 `<種類>.waiting.<k>` を置いて、
-  /// 合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
+  /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`・すぐ公開する返信を書く直前の問い合わせ `target`、書き込みは
+  /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`、REST の
+  /// 返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に残す。答えは種類ごとのファイル
+  /// （n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate`
+  /// があれば、その種類の k 回目の呼び出しは、待ちに入った印 `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れる
+  /// まで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-review-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -27,7 +28,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
       n=$(( $(cat "$D/count" 2>/dev/null || echo 0) + 1 ))
       echo "$n" > "$D/count"
       printf '%s\\n' "$@" > "$D/argv.$n"
-      query=""; after=""; input=0
+      query=""; after=""; input=0; rest=0
       while [ $# -gt 0 ]; do
         case "$1" in
           -f|-F)
@@ -37,10 +38,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
             esac
             shift ;;
           --input) input=1; shift ;;
+          */replies) rest=1 ;;
         esac
         shift
       done
-      if [ "$input" = 1 ]; then
+      if [ "$rest" = 1 ]; then cat > "$D/in.$n"; kind=rest
+      elif [ "$input" = 1 ]; then
         cat > "$D/in.$n"
         case "$(cat "$D/in.$n")" in
           *addPullRequestReviewThreadReply*) kind=reply ;;
@@ -54,6 +57,7 @@ final class GitHubCLIReviewTests: OrbeTestCase {
         esac
       else
         case "$query" in
+          *fullDatabaseId*) kind=target ;;
           *'reviewThreads(first:100,after'*) kind="threads-$after" ;;
           *) kind=first ;;
         esac
