@@ -176,7 +176,7 @@ extension BrowserSession {
     }
     if let runtime = activation.runtime {
       if !activation.hasUnderlyingPage || runtime.isProvisionalNavigation {
-        runtime.webView.stopLoading()
+        runtime.stopLoading()
       }
       runtime.dialogQueue.cancelAll()
     }

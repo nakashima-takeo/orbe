@@ -35,11 +35,13 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   private final class ActiveRecord {
     let itemId: UUID
     let profileId: UUID
+    let shouldAllowRedirect: ((URL) -> Bool)?
     var observations: [NSKeyValueObservation] = []
 
-    init(itemId: UUID, profileId: UUID) {
+    init(itemId: UUID, profileId: UUID, shouldAllowRedirect: ((URL) -> Bool)? = nil) {
       self.itemId = itemId
       self.profileId = profileId
+      self.shouldAllowRedirect = shouldAllowRedirect
     }
 
     func invalidateObservations() {
@@ -65,7 +67,12 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
         "Downloads", isDirectory: true)
   }
 
-  func attach(_ download: WKDownload, profileId: UUID, suggestedName: String? = nil) {
+  func attach(
+    _ download: WKDownload,
+    profileId: UUID,
+    suggestedName: String? = nil,
+    shouldAllowRedirect: ((URL) -> Bool)? = nil
+  ) {
     let timestamp = now()
     recentStartTimestamps.removeAll { prior in
       let elapsed = timestamp.timeIntervalSince(prior)
@@ -86,7 +93,8 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     let item = BrowserDownloadItem(
       id: itemId, profileId: profileId, filename: initialName, destinationURL: nil,
       receivedBytes: 0, expectedBytes: -1, state: .inProgress, startedAt: timestamp)
-    let record = ActiveRecord(itemId: itemId, profileId: profileId)
+    let record = ActiveRecord(
+      itemId: itemId, profileId: profileId, shouldAllowRedirect: shouldAllowRedirect)
     let progress = download.progress
     record.observations = [
       progress.observe(\.completedUnitCount, options: [.new]) { [weak self] prog, _ in
@@ -176,6 +184,28 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
 
   func download(
     _ download: WKDownload,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    decisionHandler: @escaping @MainActor (WKDownload.RedirectPolicy) -> Void
+  ) {
+    guard let record = recordsByDownload[ObjectIdentifier(download)] else {
+      decisionHandler(.cancel)
+      return
+    }
+    guard let url = request.url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
+      record.shouldAllowRedirect?(url) ?? true
+    else {
+      cancelByPolicy(download)
+      decisionHandler(.cancel)
+      download.cancel(nil)
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func download(
+    _ download: WKDownload,
     decideDestinationUsing response: URLResponse,
     suggestedFilename: String,
     completionHandler: @escaping @MainActor (URL?) -> Void
@@ -183,6 +213,22 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     guard let record = recordsByDownload[ObjectIdentifier(download)] else {
       completionHandler(nil)
       return
+    }
+    let responseScheme = response.url?.scheme?.lowercased()
+    guard let responseScheme, BrowserTabRuntime.allowedDownloadSchemes.contains(responseScheme)
+    else {
+      cancelByPolicy(download)
+      completionHandler(nil)
+      download.cancel(nil)
+      return
+    }
+    if responseScheme == "http" || responseScheme == "https" {
+      guard let url = response.url, BrowserURLInput.isValidHTTPNavigationURL(url) else {
+        cancelByPolicy(download)
+        completionHandler(nil)
+        download.cancel(nil)
+        return
+      }
     }
     let directory = Self.resolvedDirectory()
     do {
@@ -245,6 +291,14 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
   }
 
   // MARK: - 内部補助
+
+  private func cancelByPolicy(_ download: WKDownload) {
+    guard let record = detach(download) else { return }
+    updateItem(record.itemId) { item in
+      guard item.state.isInProgress else { return }
+      item.state = .cancelled
+    }
+  }
 
   private func fail(_ download: WKDownload, error: Error) {
     guard let record = detach(download) else { return }

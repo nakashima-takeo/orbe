@@ -297,6 +297,131 @@ extension BrowserSessionTests {
     XCTAssertEqual(fake.openedExternalURLs, [extURL])
   }
 
+  /// 閲覧中ドメインを外部転送 ON にした直後の `<a download>` が外部転送へ捕捉されダウンロードされないこと、
+  /// および `<a download>` 開始後の 302 リダイレクト先が外部転送対象ホスト／非 HTTP スキームのとき
+  /// `.cancelled` 遮断（失敗トースト・案内カード・外部起動なし）となることを守る。
+  func testAnchorDownloadRespectsExternalHandoffAndDownloadRedirectPolicyCancelsSilently() throws {
+    let extServer = try LocalLoopbackHTTPServer(responses: [
+      "/secret.bin": .response(
+        status: "200 OK", contentType: "application/octet-stream",
+        headers: [("Content-Disposition", "attachment; filename=\"secret.bin\"")],
+        body: Data("ext-secret".utf8))
+    ])
+    defer { extServer.stop() }
+    let extDownloadURL = URL(string: "http://localhost:\(extServer.port)/secret.bin")!
+
+    let pageHTML = """
+      <!doctype html><title>Origin</title><body>
+        <a id='same-dl' href='/export.csv' download='export.csv'>same</a>
+      </body>
+      """
+    let originServer = try LocalLoopbackHTTPServer(responses: [
+      "/page": .html(pageHTML),
+      "/export.csv": .response(
+        status: "200 OK", contentType: "text/csv; charset=utf-8", body: Data("a,b\n1,2\n".utf8)),
+      "/redir-ext": .response(
+        status: "302 Found", contentType: "text/plain",
+        headers: [
+          ("Location", extDownloadURL.absoluteString),
+          ("Content-Disposition", "attachment; filename=\"redir-ext.bin\""),
+        ],
+        body: Data()),
+      "/redir-scheme": .redirect("orbe-blocked://launch/file.bin"),
+      "/redir-ok": .redirect("/final.txt"),
+      "/final.txt": .response(
+        status: "200 OK", contentType: "text/plain; charset=utf-8", body: Data("redir-ok".utf8)),
+    ])
+    defer { originServer.stop() }
+
+    let store = BrowserStore.inMemory(language: .ja)
+    let fake = BrowserToolsServicesFake()
+    let session = BrowserSession(store: store, services: fake)
+    defer { session.stop(flushingActiveTab: false) }
+    session.start(initialWorkspaceId: UUID(), workspaceName: "orbe")
+    session.setBrowserOpen(true)
+
+    var finishes = 0
+    session.onActiveNavigationFinish = { finishes += 1 }
+    XCTAssertTrue(session.load(originServer.url(for: "/page")))
+    pumpMain(until: { finishes >= 1 }, timeout: 5, "元ページ読込完了")
+    let runtime = try XCTUnwrap(session.activeRuntime)
+
+    var failedItems: [BrowserDownloadItem] = []
+    var completedItems: [BrowserDownloadItem] = []
+    session.downloadManager.onDownloadFailed = { failedItems.append($0) }
+    session.downloadManager.onDownloadCompleted = { completedItems.append($0) }
+
+    // 1. 対照: 通常 HTTP 同一ホストへの 302 リダイレクトダウンロードは許可され完了する。
+    var startedAllowedDownload = false
+    runtime.webView.startDownload(using: URLRequest(url: originServer.url(for: "/redir-ok"))) {
+      download in
+      MainActor.assumeIsolated {
+        startedAllowedDownload = true
+        runtime.onDownloadRequested?(download, "redir-ok.bin")
+      }
+    }
+    pumpMain(
+      until: { startedAllowedDownload && completedItems.contains { $0.filename == "final.txt" } },
+      timeout: 8, "許可された通常 HTTP リダイレクトダウンロードは完了する")
+    let completedAllowed = try XCTUnwrap(completedItems.first { $0.filename == "final.txt" })
+    XCTAssertEqual(
+      try Data(contentsOf: XCTUnwrap(completedAllowed.destinationURL)), Data("redir-ok".utf8))
+
+    // 2. 外部転送対象ホスト（localhost）へのダウンロード 302 リダイレクトは willPerformHTTPRedirection で .cancelled 遮断。
+    XCTAssertTrue(session.setExternalHandoffHost("localhost", enabled: true))
+    var startedDownload = false
+    runtime.webView.startDownload(using: URLRequest(url: originServer.url(for: "/redir-ext"))) {
+      download in
+      MainActor.assumeIsolated {
+        startedDownload = true
+        runtime.onDownloadRequested?(download, "redir-ext.bin")
+      }
+    }
+    pumpMain(
+      until: { startedDownload && session.downloadManager.items.first?.state == .cancelled },
+      timeout: 8,
+      "外部転送対象ホストへのダウンロード 302 リダイレクトが .cancelled で遮断される")
+    XCTAssertTrue(
+      holds(for: 0.15) {
+        failedItems.isEmpty && session.activeHandoffState == nil && fake.openedExternalURLs.isEmpty
+      }, "リダイレクトポリシー遮断時は失敗通知・案内カード・外部起動のいずれも発火しない")
+
+    // 3. 非 HTTP スキームへの 302 リダイレクトも willPerformHTTPRedirection で .cancelled 遮断される。
+    let itemsBeforeScheme = session.downloadManager.items.count
+    var startedSchemeDownload = false
+    runtime.webView.startDownload(using: URLRequest(url: originServer.url(for: "/redir-scheme"))) {
+      download in
+      MainActor.assumeIsolated {
+        startedSchemeDownload = true
+        runtime.onDownloadRequested?(download, "redir-scheme.bin")
+      }
+    }
+    pumpMain(
+      until: {
+        startedSchemeDownload && session.downloadManager.items.count > itemsBeforeScheme
+          && session.downloadManager.items.first?.state == .cancelled
+      }, timeout: 8, "非 HTTP スキームへのダウンロード 302 リダイレクトが .cancelled で遮断される")
+    XCTAssertTrue(failedItems.isEmpty)
+
+    // 4. ポリシー遮断直後でも外部転送 OFF の通常 <a download> は阻害されず完了する。
+    runtime.webView.evaluateJavaScript("document.getElementById('same-dl').click();")
+    pumpMain(
+      until: { completedItems.contains { $0.filename == "export.csv" } }, timeout: 8,
+      "ポリシー遮断直後の通常 <a download> も正常完了する")
+
+    // 5. 閲覧中ホスト（127.0.0.1）を外部転送 ON にした直後の <a download> は外部転送へ回る。
+    XCTAssertTrue(session.setExternalHandoffHost("127.0.0.1", enabled: true))
+    let itemsBeforeAnchor = session.downloadManager.items.count
+    runtime.webView.evaluateJavaScript("document.getElementById('same-dl').click();")
+    pumpMain(
+      until: { session.activeHandoffState?.url == originServer.url(for: "/export.csv") }, timeout: 5,
+      "外部転送 ON のホスト上の <a download> が外部転送案内カードへ捕捉される")
+    XCTAssertEqual(fake.openedExternalURLs, [originServer.url(for: "/export.csv")])
+    XCTAssertEqual(
+      session.downloadManager.items.count, itemsBeforeAnchor,
+      "外部転送捕捉時はダウンロード項目を作らない")
+  }
+
   private func makeTopLocationHandoffServers(
     extURL: URL
   ) throws -> (LocalLoopbackHTTPServer, LocalLoopbackHTTPServer) {

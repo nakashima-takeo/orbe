@@ -251,11 +251,22 @@ final class BrowserTabRuntime: NSObject {
     return committedPage != nil || lastRequestedURL != nil || webView.url != nil
   }
 
+  func stopLoading() {
+    guard !isInvalidated else { return }
+    webView.stopLoading()
+    if let pending = pendingNavigation, !pending.didStartProvisional {
+      markSuperseded(pending)
+      pendingNavigation = nil
+      restoreLastRequestedURLToCommitted()
+      syncNavigationState()
+    }
+  }
+
   @discardableResult
   func reloadOrStop() -> Bool {
     guard !isInvalidated, hasNavigated else { return false }
     if isLoading || webView.isLoading {
-      webView.stopLoading()
+      stopLoading()
       return true
     }
     return reloadPage()

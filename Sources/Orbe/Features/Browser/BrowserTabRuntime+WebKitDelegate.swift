@@ -7,6 +7,10 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
   ) {
+    guard !isInvalidated else {
+      decisionHandler(.cancel)
+      return
+    }
     let isMainFrame = navigationAction.targetFrame?.isMainFrame == true
     let isMainOrNew = navigationAction.targetFrame?.isMainFrame ?? true
     let url = navigationAction.request.url
@@ -15,8 +19,11 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       if canStartDownload?() ?? true, isAllowedSameOriginFrame(navigationAction.sourceFrame),
         let scheme, Self.allowedDownloadSchemes.contains(scheme)
       {
-        if isMainFrame {
-          markPendingNavigationConvertedToDownload()
+        if isMainOrNew, scheme == "http" || scheme == "https", let url,
+          shouldInterceptMainFrameNavigation?(url, true) == true
+        {
+          decisionHandler(.cancel)
+          return
         }
         decisionHandler(.download)
       } else {
@@ -62,13 +69,18 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
     decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
   ) {
+    guard !isInvalidated else {
+      decisionHandler(.cancel)
+      return
+    }
     let isAttachment = Self.isAttachmentContentDisposition(navigationResponse.response)
     if !navigationResponse.canShowMIMEType || isAttachment {
-      let scheme = navigationResponse.response.url?.scheme?.lowercased()
+      let responseURL = navigationResponse.response.url
+      let scheme = responseURL?.scheme?.lowercased()
       if canStartDownload?() ?? true, navigationResponse.isForMainFrame,
         let scheme, Self.allowedDownloadSchemes.contains(scheme)
       {
-        markPendingNavigationConvertedToDownload()
+        markPendingNavigationConvertedToDownload(responseURL: responseURL)
         decisionHandler(.download)
       } else {
         decisionHandler(.cancel)
@@ -87,9 +99,6 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     }
     let fallback = BrowserDownloadPath.fallbackFilename(for: navigationAction.request.url)
     onDownloadRequested?(download, fallback)
-    if navigationAction.targetFrame?.isMainFrame == true {
-      finishUncommittedDownloadConversion(in: webView)
-    }
   }
 
   func webView(
@@ -99,16 +108,17 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       download.cancel(nil)
       return
     }
+    let responseURL = navigationResponse.response.url
     guard isAllowedSameOriginFrame(download.originatingFrame) else {
       download.cancel(nil)
       if navigationResponse.isForMainFrame {
-        finishUncommittedDownloadConversion(in: webView)
+        finishDownloadConversion(in: webView, downloadURL: responseURL)
       }
       return
     }
     onDownloadRequested?(download, navigationResponse.response.suggestedFilename)
     if navigationResponse.isForMainFrame {
-      finishUncommittedDownloadConversion(in: webView)
+      finishDownloadConversion(in: webView, downloadURL: responseURL)
     }
   }
 
@@ -368,7 +378,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
     frame.isMainFrame || isSameOriginAsMainFrame(frame.securityOrigin)
   }
 
-  func isSameOriginAsMainFrame(_ sourceOrigin: WKSecurityOrigin) -> Bool {
+  private func isSameOriginAsMainFrame(_ sourceOrigin: WKSecurityOrigin) -> Bool {
     guard let mainURL = committedURL ?? webView.url,
       let mainScheme = mainURL.scheme?.lowercased(),
       mainScheme == "http" || mainScheme == "https",
