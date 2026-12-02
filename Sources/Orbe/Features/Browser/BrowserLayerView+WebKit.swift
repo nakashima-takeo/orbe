@@ -11,12 +11,14 @@ extension BrowserLayerView {
       syncSameDisplayedTab(next)
       return
     }
-    let preserveChrome =
-      preservingChromeInteraction && displayedSpaceId == nextSpaceId
-      && displayedTabId == nextTabId
+    let didSwitchTarget = displayedSpaceId != nextSpaceId || displayedTabId != nextTabId
+    let preserveChrome = preservingChromeInteraction && !didSwitchTarget
     let wasFocused = focusIsInside
     let leavingWebView = mountedRuntime?.webView
     mountedRuntime?.dialogQueue.cancelAll()
+    if didSwitchTarget {
+      closePopover()
+    }
     if findController.isOpen {
       closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
     }
@@ -31,31 +33,42 @@ extension BrowserLayerView {
     displayedSpaceId = nextSpaceId
     displayedTabId = nextTabId
     clearWebSnapshot()
-    if let next {
-      if next.webView.superview !== contentView {
-        next.applyAppearance(effectiveAppearance)
-        next.webView.frame = contentView.bounds
-        next.webView.autoresizingMask = [.width, .height]
-        contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
-      }
-      if !next.hasNavigated {
-        newTabModel.inputText = ""
-      }
-    } else {
-      newTabModel.inputText = ""
-    }
+    attachRuntimeWebView(next)
     syncContentVisibility(for: next)
     syncToolbar(from: next)
     syncConsoleState()
     syncActiveJSDialog()
     onAppleHandoffContextChange?()
+    restoreFocusAfterMount(
+      preserveChrome: preserveChrome, wasFocused: wasFocused,
+      reclaimedContentFocus: reclaimedContentFocus)
+  }
+
+  private func attachRuntimeWebView(_ next: BrowserTabRuntime?) {
+    guard let next else {
+      newTabModel.inputText = ""
+      return
+    }
+    if next.webView.superview !== contentView {
+      next.applyAppearance(effectiveAppearance)
+      next.webView.frame = contentView.bounds
+      next.webView.autoresizingMask = [.width, .height]
+      contentView.addSubview(next.webView, positioned: .below, relativeTo: newTabHost)
+    }
+    if !next.hasNavigated {
+      newTabModel.inputText = ""
+    }
+  }
+
+  private func restoreFocusAfterMount(
+    preserveChrome: Bool, wasFocused: Bool, reclaimedContentFocus: Bool
+  ) {
+    guard mode.isOpen, !isHostOverlayOpen, wasFocused else { return }
     if preserveChrome {
-      if mode.isOpen && !isHostOverlayOpen && wasFocused && reclaimedContentFocus
-        && interactionContext.allowsContentStageFocus
-      {
+      if reclaimedContentFocus && interactionContext.allowsContentStageFocus {
         focusBrowser()
       }
-    } else if mode.isOpen && !isHostOverlayOpen && wasFocused {
+    } else if !isTextEditorInside(popoverHost) {
       focusBrowser()
     }
   }

@@ -85,6 +85,16 @@ extension BrowserLayerView {
     return responder === self || responder.isDescendant(of: self)
   }
 
+  var pageAvailability: BrowserInteractionContext.PageAvailability {
+    if session.hasLiveWebPage {
+      return .livePage
+    }
+    if session.activeHTTPURL != nil {
+      return .urlOnly
+    }
+    return .none
+  }
+
   /// 現在の対話文脈スナップショット。
   var interactionContextSnapshot: BrowserInteractionContext.Snapshot {
     BrowserInteractionContext.Snapshot(
@@ -95,7 +105,8 @@ extension BrowserLayerView {
       isEditingFind: isEditingFind,
       isEditingConsoleEval: isEditingConsoleEval,
       isEditingNewTabURL: isEditingNewTabURL,
-      isShowingHandoffCard: isShowingHandoffCard)
+      isShowingHandoffCard: isShowingHandoffCard,
+      pageAvailability: pageAvailability)
   }
 
   /// 単一優先度モデルから導出する現在の最前面対話文脈。
@@ -213,10 +224,22 @@ extension BrowserLayerView {
     endURLEditingExternally()
   }
 
+  func windowDidBecomeKey() {
+    if mode.isOpen && !isHostOverlayOpen && !isPeeking
+      && window?.isKeyWindow == true
+      && window?.firstResponder === self
+      && interactionContext == .page
+      && focusTarget !== self
+    {
+      focusBrowser()
+    }
+  }
+
   func windowDidResignKey() {
     resizeHandle.cancelDragIfNeeded()
     isSheetHovered = false
     session.cancelActiveTabDialogs()
+    closePopover()
     setFocused(false)
   }
 

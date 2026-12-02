@@ -182,8 +182,9 @@ extension WindowController {
     syncBrowserFocusVisual()
   }
 
-  /// 窓がキーになったときのブラウザ層同期（フォーカス見た目と Apple Handoff）。
+  /// 窓がキーになったときのブラウザ層同期（フォーカス復帰・見た目・Apple Handoff）。
   func browserWindowDidBecomeKey() {
+    browserView.windowDidBecomeKey()
     syncBrowserFocusVisual()
     syncBrowserAppleHandoffActivity()
   }

@@ -176,6 +176,16 @@ extension BrowserLayerView {
         self.session.cancelActiveTabDialogs()
         self.reclaimFocusToSelfIfInside(self.contentStage)
       }
+    } else if mode.isOpen && lastLayoutWasSidebarOverlay && sidebarLayout.isVisible
+      && !sidebarLayout.isOverlay
+    {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.mode.isOpen, self.isSidebarOpen, !self.isSidebarOverlay,
+          self.window?.isKeyWindow == true, self.window?.firstResponder === self,
+          self.interactionContext == .page, !self.isHostOverlayOpen, !self.isPeeking
+        else { return }
+        self.focusBrowser()
+      }
     }
     lastLayoutWasSidebarOverlay = mode.isOpen && sidebarLayout.isOverlay
     syncSidebarShadow(isOverlay: sidebarLayout.isOverlay)
