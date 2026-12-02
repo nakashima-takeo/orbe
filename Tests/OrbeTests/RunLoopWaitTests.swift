@@ -57,11 +57,16 @@ final class RunLoopWaitTests: OrbeTestCase {
     pumpMain(until: { false }, timeout: 0.05, "成り立たない条件")
   }
 
-  func testPumpMainOnceRunsWorkQueuedOnTheMainQueue() {
-    var ran = false
-    DispatchQueue.main.async { ran = true }
+  func testPumpMainOnceRunsTheEndOfPassObserverExactlyOnce() {
+    var passes = 0
+    let activities: CFRunLoopActivity = [.beforeWaiting, .exit]
+    let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 0) { _, _ in
+      passes += 1
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    defer { CFRunLoopObserverInvalidate(observer) }
     pumpMainOnce()
-    XCTAssertTrue(ran)
+    XCTAssertEqual(passes, 1)
   }
 
   func testNextTurnReturnsAfterWorkQueuedBeforeItRan() {

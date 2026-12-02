@@ -37,7 +37,7 @@ extension PrCommentPicture {
       let hovered = enabled && state.hovered == .resolve
       canvas.label(
         label, font: font,
-        color: canvas.enabled(hovered ? Ink.editorText : Ink.textMuted, enabled), x: right,
+        color: canvas.enabled(hovered ? Ink.editorText : Ink.editorMuted, enabled), x: right,
         baseline: baseline)
       let area = CGRect(x: right - 2, y: top, width: width + 4, height: height)
       if enabled { canvas.button(.resolve, area) }
@@ -65,7 +65,7 @@ extension PrCommentPicture {
     } else if thread.isResolved {
       let label = L10n.string(.editorPrThreadResolved, state.language)
       right -= PrCommentStyle.width(label, mono)
-      canvas.label(label, font: mono, color: Ink.textMuted, x: right, baseline: monoBaseline)
+      canvas.label(label, font: mono, color: Ink.editorMuted, x: right, baseline: monoBaseline)
     }
     return right
   }
@@ -268,11 +268,11 @@ extension PrCommentPicture {
     return width
   }
 
-  /// 置き場所の文（textMuted）。高さを返す（文が無ければ 0）。
+  /// 置き場所の文（editorMuted）。高さを返す（文が無ければ 0）。
   static func notice(in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas) -> CGFloat {
     guard let notice = canvas.state.notice else { return 0 }
     return note(
-      L10n.string(notice.key, canvas.state.language), color: Ink.textMuted, in: frame, top: top,
+      L10n.string(notice.key, canvas.state.language), color: Ink.editorMuted, in: frame, top: top,
       &canvas)
   }
 

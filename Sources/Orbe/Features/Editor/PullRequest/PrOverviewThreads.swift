@@ -55,15 +55,15 @@ private struct PrThreadRow: View {
           }
           Text(thread.firstLine).font(Font(Theme.Typography.editorPrTodoText))
         }
-        .foregroundStyle(placeable ? Color.theme.textPrimary : Color.theme.textMuted)
+        .foregroundStyle(placeable ? Color.theme.textPrimary : Color.theme.editorMuted)
         .frame(height: Theme.Layout.editorPrTodoTextLine)
         HStack(spacing: 0) {
           Text(PrPanelText.place(thread.path, thread.lines))
-            .foregroundStyle(placeable ? Color.theme.accentBright : Color.theme.textMuted)
+            .foregroundStyle(placeable ? Color.theme.accentBright : Color.theme.editorMuted)
           Text(
             verbatim: " · " + ElapsedText.ago(thread.createdAt, now: now, language: l10n.language)
           )
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
         }
         .font(Font(Theme.Typography.editorPrTodoPlace))
         .frame(height: Theme.Layout.editorPrTodoPlaceLine)

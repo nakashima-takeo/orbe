@@ -332,7 +332,8 @@ extension PrCommentMarkdown {
       let link = links.last.flatMap { $0 }
       let color =
         link != nil
-        ? Theme.Color.accentBright : context.quoted ? Theme.Color.textMuted : Theme.Color.editorText
+        ? Theme.Color.accentBright
+        : context.quoted ? Theme.Color.editorMuted : Theme.Color.editorText
       mark(at: block!.text.styles.count)
       block!.text.append(
         string, PrCommentMarkdown.style(emphasis > 0 ? PrCommentMarkdown.italic(font) : font, color)
