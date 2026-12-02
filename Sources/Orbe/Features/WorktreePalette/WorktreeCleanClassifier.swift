@@ -337,53 +337,12 @@ enum WorktreeCleanClassifier {
 
   // MARK: - タブ占有の帰属
 
-  /// タブ群を worktree のパスへ帰属させる。
-  ///
-  /// - 両辺を `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が
-  ///   symlink で、OSC 7 の pwd と `git worktree list` のパスが素では一致しない）。
-  /// - タブ行のセグメント所属（`TerminalTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の
-  ///   帰属判定。こちらは `git worktree list` への最長前置一致なので、submodule や入れ子 repo に
-  ///   いるタブは親 worktree の占有に数えつつ、タブ行では自身のキーで別セグメントになりうる。
-  /// - 子ディレクトリにいるタブも占有とみなす。判定は**パス構成要素単位**の前置一致で、
-  ///   文字列 prefix ではない（`/a/foo` が `/a/foobar` に誤ヒットする）。
-  /// - worktree が入れ子になっている構成があるので**最も長く一致した worktree に帰属**させる
-  ///   （1 つのタブを親と子の両方の占有にしない）。
-  /// - 同じ worktree に複数のタブが居たら `AgentRollup.priorityOrder` で状態を 1 つに畳む。
+  /// タブ群を worktree のパスへ帰属させる（規則は `WorktreeTabAssignment`）。同じ worktree に複数のタブが
+  /// 居たら `AgentRollup.priorityOrder` で状態を 1 つに畳む。
   static func occupancies(worktreePaths: [String], tabs: [TabOccupancy])
     -> [String: TabOccupancy]
   {
-    let normalized = worktreePaths.map { ($0, components($0)) }
-    var out: [String: TabOccupancy] = [:]
-    for tab in tabs {
-      let tabComponents = components(tab.cwd)
-      let owner =
-        normalized
-        .filter { isPrefix($0.1, of: tabComponents) }
-        .max { $0.1.count < $1.1.count }
-      guard let owner else { continue }
-      out[owner.0] = merge(out[owner.0], tab)
-    }
-    return out
-  }
-
-  /// 同じ worktree を占めるタブの状態を 1 つに畳む（waiting > working > done > その他）。
-  private static func merge(_ current: TabOccupancy?, _ next: TabOccupancy) -> TabOccupancy {
-    guard let current else { return next }
-    return priority(next.agentState) < priority(current.agentState) ? next : current
-  }
-
-  private static func priority(_ state: String?) -> Int {
-    guard let state, let index = AgentRollup.priorityOrder.firstIndex(of: state) else {
-      return AgentRollup.priorityOrder.count
-    }
-    return index
-  }
-
-  private static func components(_ path: String) -> [String] {
-    GitWorktreeRoot.normalizedPath(path).split(separator: "/").map(String.init)
-  }
-
-  private static func isPrefix(_ prefix: [String], of path: [String]) -> Bool {
-    prefix.count <= path.count && Array(path.prefix(prefix.count)) == prefix
+    WorktreeTabAssignment.assign(tabs, cwd: \.cwd, to: worktreePaths)
+      .compactMapValues { WorktreeTabAssignment.foremost($0, state: \.agentState) }
   }
 }

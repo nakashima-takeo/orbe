@@ -8,8 +8,9 @@ enum WorktreeStatusState: Equatable {
   case unverified
 }
 
-/// 作業ツリーの汚れ（`git status` の件数）を取得する系統。掃除の画面（clean）の分類はこの台帳（`worktreeStatuses`）
-/// を読む。
+/// 作業ツリーの汚れ（`git status` の件数）を取得する系統。Branches の一覧と掃除の画面（clean）の分類が、同じこの
+/// 台帳（`worktreeStatuses`）を読む——同じ worktree に `git status` を 2 回実行せず、一覧と掃除の画面が別の時点の
+/// 件数を出さない。
 ///
 /// 取得するのは実体のある全 worktree（本体・タブ使用中を含む）。git の列挙が着地するたびに、台帳に無い path にだけ
 /// 取得を発行する。fetch では取得し直さない（fetch は作業ツリーを変えない）。削除の完了でだけ台帳を捨てて取得し直す。

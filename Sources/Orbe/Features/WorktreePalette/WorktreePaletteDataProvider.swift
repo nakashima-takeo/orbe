@@ -1,8 +1,8 @@
 import Foundation
 
 /// worktree パレットのデータ供給。リポジトリの事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——タブの
-/// 占有・前回のベース・作業ツリーの汚れ・clean の判定材料（ブランチの PR・分類の実測）・打った名前の確認・欄の
-/// 組み立て・モデルの書き込み——を重ねる。事実の層が知らせるたびに、欄を組み直し（`rebuild`）、
+/// 占有・前回のベース・作業ツリーの汚れ・clean の判定材料（ブランチの PR・分類の実測）・打った名前の確認・欄と
+/// Branches の一覧の組み立て・モデルの書き込み——を重ねる。事実の層が知らせるたびに、欄を組み直し（`rebuild`）、
 /// clean の判定材料を追従させる。Enter 実行の対象ディレクトリの解決（既存 worktree 再利用／新規作成）は事実の層が
 /// 持つ。
 /// section 組み立ては純粋な `WorktreePaletteSectionBuilder` に委ねる。
@@ -12,9 +12,10 @@ final class WorktreePaletteDataProvider {
   private(set) weak var model: WorktreePaletteModel?
   /// 実行失敗メッセージ（palette 表示）を現在言語で出すためのストア。分冊（`+Clean`）も読む。
   var localization: LocalizationStore { facts.localization }
-  /// 開いた時点のタブ占有スナップショット（`SessionStore` を worktree パレットから見せないための値型）。
-  /// 読み手は分冊（`WorktreePaletteDataProvider+CleanProbe.swift`）。
-  let tabOccupancies: [TabOccupancy]
+  /// 開いた時点の全タブ。掃除の占有（`tabOccupancies`）と Branches の一覧の割り当ては、どちらもこの 1 つから導く。
+  let tabs: [WorktreeTabSnapshot]
+  /// 掃除が読むタブの占有（`tabs` の射影）。
+  var tabOccupancies: [TabOccupancy] { tabs.map(\.occupancy) }
   /// 開いた workspace に保存された前回のベース（読むだけ。書くのはウィンドウ）。
   let previousBase: String?
   /// gh の実行基盤。読み手は分冊（`WorktreePaletteDataProvider+GitHub.swift`）。
@@ -70,14 +71,14 @@ final class WorktreePaletteDataProvider {
 
   init(
     cwd: String, model: WorktreePaletteModel, localization: LocalizationStore,
-    worktreeTemplate: String, tabOccupancies: [TabOccupancy] = [], previousBase: String? = nil,
+    worktreeTemplate: String, tabs: [WorktreeTabSnapshot] = [], previousBase: String? = nil,
     runner: GitRunner = .shared, gitHub: GitHubCLI = .shared
   ) {
     facts = WorktreeRepoFacts(
       cwd: cwd, localization: localization, worktreeTemplate: worktreeTemplate, runner: runner,
       gitHub: gitHub)
     self.model = model
-    self.tabOccupancies = tabOccupancies
+    self.tabs = tabs
     self.previousBase = previousBase
     facts.onChange = { [weak self] in self?.factsChanged($0) }
   }
