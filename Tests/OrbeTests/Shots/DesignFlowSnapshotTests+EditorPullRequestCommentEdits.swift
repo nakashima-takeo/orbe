@@ -139,7 +139,7 @@ private struct CommentEditSteps {
     press("T_suggest_range", .edit(comment: "C_13"))
   }
 
-  /// 直して、失敗を返す出どころで「保存」を押す（編集の欄が残り、失敗の文が出る）。
+  /// 直して、失敗を返す出どころで「保存」を押す（編集の欄が残り、失敗の帯が出る）。
   func failSave() {
     guard let zone = zone("T_suggest_range"), let editor = zone.editors["C_13"]?.composer else {
       return XCTFail("前提: 編集の欄")
@@ -150,7 +150,7 @@ private struct CommentEditSteps {
     revealBottom(of: zone)
   }
 
-  /// 絵の差し込み `zone` の下端（失敗の文・置き場所の文）が見えるところまでスクロールする。
+  /// 絵の差し込み `zone` の下端（置き場所の文・帯）が見えるところまでスクロールする。
   private func revealBottom(of zone: PrCommentZone) {
     let bottom = zone.pictureHeight
     zone.surface?.reveal(zone, from: max(0, bottom - 320), to: bottom, policy: .minimal)

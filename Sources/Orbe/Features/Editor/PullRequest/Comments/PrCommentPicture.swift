@@ -3,25 +3,27 @@ import OrbeEditorCore
 
 /// スレッドと新しいコメントの欄の絵を組む（中身・状態・幅 → 絵の純関数）。
 ///
-/// 箱は本文の区画の左端から始まり、右に 16、上に 4、下に 8 の空きを持つ（角丸 6・枠 1・影 0 10 30）。開いたスレッドは、頭（高さ
-/// 26 と下縁 1。上の 2 角だけ丸い。「行 N」（範囲なら「行 N〜M」）・状態・「解決」。頭の行を押すと畳む）・コメントの列（アバターの
-/// 頭文字の円・書いた人と時刻と未送信の札・自分のコメントの「編集」「削除」・本文。編集しているコメントは、本文の代わりに
-/// 編集の欄）・返信の行（返信欄・「レビューに追加」・「解決して返信」）・失敗の文。畳んだ
-/// スレッドは頭の帯だけ（4 角とも丸い）で、「行 N」の後に最初のコメントの書いた人と本文の先頭 1 行を出す。新しいコメントの欄は、
-/// 箱から頭とコメントの列を除いた形（返信欄・「レビューに追加」・「キャンセル」）で、範囲の欄だけ、箱の中の最初の行（高さ 26）に
-/// 「N〜M 行にコメント」を出す。書き込めない間（欄の行を移している・行が現在の diff に無い）は「レビューに追加」を押せない
-/// 姿にする。置き場所の文（→ `PrCommentNotice`）は失敗の文の上に出す。畳んだ姿の頭の帯は、開いた姿の頭と同じ所に同じ
-/// 部品を置く（開け閉めで頭が動かない）。
+/// 箱は本文の区画の左端から始まり、右に 14、上に 6、下に 10 の空きを持つ（幅は 240〜680・角丸 9・枠 1・影 0 8 22）。開いた
+/// スレッドは、頭（高さ 34 と下縁の線 1。「行 N」（範囲なら「行 N〜M」）・状態・「解決」。頭の行を押すと畳む）・コメントの列
+/// （アバターの頭文字の円・書いた人と時刻と未送信の札・自分のコメントの「編集」「削除」・本文。編集しているコメントは、本文の
+/// 代わりに編集の欄）・返信欄（欄のブロック → `PrCommentPicture+Composer`）・置き場所の文・帯。畳んだスレッドは頭だけで、
+/// 「行 N」の後に最初のコメントの書いた人と本文の先頭 1 行を出す。新しいコメントの欄は、箱から頭とコメントの列を除いた形
+/// （欄のブロック・置き場所の文・帯）で、範囲の欄だけ、箱の中の最初の行（頭と同じ高さ 34）に「N〜M 行にコメント」を出す。
+/// 置き場所の文（→ `PrCommentNotice`）は帯の上に出す。畳んだ姿の頭は、開いた姿の頭と同じ所に同じ部品を置く（開け閉めで
+/// 頭が動かない）。
 @MainActor
 enum PrCommentPicture {
-  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・失敗の文・置き場所の文・書き込めるか・畳めるか・文言の言語）。
-  /// 入力欄ごとの状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
+  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・帯・置き場所の文・返信欄の届け先・送信中の返信のボタン・
+  /// 書き込めるか・畳めるか・文言の言語）。入力欄ごとの状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
   struct State {
     let lines: GitHubLineRange
     let hovered: PrCommentControl?
     let isWriting: Bool
-    let failure: String?
+    let band: PrCommentBand?
     let notice: PrCommentNotice?
+    let route: PrReplyRoute
+    /// 書き込みの最中に、スピナーと送信中の字を出すボタン（無ければ nil）。
+    let sendingReply: PrCommentControl?
     /// 書き込める（→ `PrCommentZone.canSend`）。
     let canSend: Bool
     /// 畳むを選ぶと姿が変わる（→ `PrCommentZone.canCollapse`）。
@@ -46,23 +48,15 @@ enum PrCommentPicture {
     var comments: [String: Range<CGFloat>] = [:]
   }
 
-  /// 頭の帯の敷き方。
-  enum Head {
-    /// 箱の上端に高さ 26 の帯と下縁 1（上の 2 角だけ丸い）。
-    case top
-    /// 箱の中の全体が帯（4 角とも丸い・下縁なし）。
-    case whole
-  }
-
   private typealias Size = Theme.Layout
-
-  /// 箱の最小の幅。
-  private static let minimumWidth: CGFloat = 240
 
   /// 幅 `width`（本文の区画の幅）の箱の矩形（高さは 0）。
   private static func box(_ width: CGFloat) -> CGRect {
     CGRect(
-      x: 0, y: Size.editorPrThreadTop, width: max(minimumWidth, width - Size.editorPrThreadRight),
+      x: 0, y: Size.editorPrThreadTop,
+      width: min(
+        Size.editorPrThreadMaxWidth,
+        max(Size.editorPrThreadMinWidth, width - Size.editorPrThreadRight)),
       height: 0)
   }
 
@@ -77,6 +71,12 @@ enum PrCommentPicture {
       - Size.editorPrThreadAvatarGap
   }
 
+  /// 箱 `frame` の欄のブロックの左端と幅（左は箱の左右の余白 12、右は欄のブロックの余白 10）。
+  private static func composerSpan(of frame: CGRect) -> (left: CGFloat, width: CGFloat) {
+    let left = frame.minX + 1 + Size.editorPrThreadPadX
+    return (left, max(0, frame.maxX - 1 - Size.editorPrComposerRight - left))
+  }
+
   // MARK: - 開いたスレッド
 
   static func expanded(
@@ -87,7 +87,7 @@ enum PrCommentPicture {
     let frame = box(width)
     var y = frame.minY + 1
     header(thread, collapsed: false, in: frame, top: y, &canvas)
-    y += Size.editorPrThreadHead + 1 + Size.editorPrThreadListPadY
+    y += Size.editorPrThreadHead + 1 + Size.editorPrThreadListTop
     var spans: [String: Range<CGFloat>] = [:]
     for (index, entry) in entries.enumerated() {
       if index > 0 { y += Size.editorPrThreadCommentGap }
@@ -95,24 +95,65 @@ enum PrCommentPicture {
       y += comment(entry, in: frame, top: y, &canvas)
       spans[entry.comment.id] = top..<y
     }
-    y += Size.editorPrThreadListPadY
+    y += Size.editorPrThreadListBottom
     if thread.canReply {
-      let resolves = !thread.isResolved && thread.canResolve
-      y += reply(
-        composer, buttons: resolves ? [.add, .resolveReply] : [.add], in: frame, top: y, &canvas)
-      y += Size.editorPrThreadListPadY
+      let span = composerSpan(of: frame)
+      y += Size.editorPrComposerTop
+      y += block(
+        composer, replyBlock(thread, composer, state), at: CGPoint(x: span.left, y: y),
+        width: span.width, &canvas)
+      y += Size.editorPrComposerBottom
     }
     y += notice(in: frame, top: y, &canvas)
-    y += failure(in: frame, top: y, &canvas)
-    var composed = canvas.finish(frame, bottom: y + 1, head: .top)
+    y += band(in: frame, top: y, &canvas)
+    var composed = canvas.finish(frame, bottom: y + 1, headLine: true)
     composed.comments = spans
     return composed
   }
 
+  /// スレッド `thread` の返信欄のブロック——届け先ごとのプレースホルダ・案内・ボタン（字だけの「返信して解決」か「追加して
+  /// 解決」は、解決できる未解決のスレッドにだけ出す）。ボタンは、字が在り、書き込みの最中でなく、書き込める間だけ押せる。
+  /// 操作の段は、欄にフォーカスが在るか、字が在るか、帯が出ている間に開く。
+  private static func replyBlock(
+    _ thread: GitHubPullRequestReview.Thread, _ composer: PrCommentComposer, _ state: State
+  ) -> Block {
+    let enabled = composer.hasText && !state.isWriting && state.canSend
+    let resolves = !thread.isResolved && thread.canResolve
+    var buttons: [PrComposerButton] = []
+    let hint: PrComposerHint?
+    let placeholder: L10nKey
+    switch state.route {
+    case .publish:
+      if resolves {
+        buttons.append(
+          .init(.reply(.published, resolve: true), .editorPrThreadReplyResolve, .plain, enabled))
+      }
+      buttons.append(
+        .init(.reply(.toPendingReview, resolve: false), .editorPrThreadAdd, .secondary, enabled))
+      buttons.append(
+        .init(.reply(.published, resolve: false), .editorPrThreadReply, .primary, enabled))
+      hint = composer.hasText ? .publish : nil
+      placeholder = .editorPrThreadPublishPlaceholder
+    case .pendingReview(let comments):
+      if resolves {
+        buttons.append(
+          .init(
+            .reply(.toPendingReview, resolve: true), .editorPrThreadAddResolve, .plain, enabled))
+      }
+      buttons.append(
+        .init(.reply(.toPendingReview, resolve: false), .editorPrThreadAdd, .primary, enabled))
+      hint = .pendingReview(comments: comments)
+      placeholder = .editorPrThreadPendingPlaceholder
+    }
+    return Block(
+      placeholder: placeholder, hint: hint, buttons: buttons,
+      opens: composer.isPrimary || composer.hasText || state.band != nil)
+  }
+
   // MARK: - 畳んだスレッド
 
-  /// 畳んだスレッド——頭の帯だけ。頭の部品は、開いた姿の頭と同じ所に置き、「行 N」の後の空いている所に、最初のコメントの
-  /// 書いた人と本文の先頭 1 行を出す（収まらなければ末尾を省き、本文、書いた人の順に譲る。1 字も入らなければ出さない）。
+  /// 畳んだスレッド——頭だけ。頭の部品は、開いた姿の頭と同じ所に置き、「行 N」の後の空いている所に、最初のコメントの
+  /// 書いた人と本文の先頭 1 行を出す（収まらなければ末尾を省くので、本文、書いた人の順に消える。1 字も入らなければ出さない）。
   static func collapsed(_ thread: GitHubPullRequestReview.Thread, _ state: State, width: CGFloat)
     -> Composed
   {
@@ -132,11 +173,13 @@ enum PrCommentPicture {
           baseline: PrCommentStyle.baseline(top: top, height: Size.editorPrThreadHead, font: font))
       }
     }
-    return canvas.finish(frame, bottom: top + Size.editorPrThreadHead + 1, head: .whole)
+    return canvas.finish(frame, bottom: top + Size.editorPrThreadHead + 1, headLine: false)
   }
 
   // MARK: - 新しいコメントの欄
 
+  /// 新しいコメントの欄——欄のブロック（「キャンセル」と主ボタンの「レビューに追加」。操作の段はいつも開く）。「レビューに
+  /// 追加」は、字が在り、書き込みの最中でなく、書き込める間だけ押せる。
   static func draft(_ composer: PrCommentComposer, _ state: State, width: CGFloat) -> Composed {
     var canvas = PrCommentCanvas(state: state)
     let frame = box(width)
@@ -147,15 +190,24 @@ enum PrCommentPicture {
         draftLabel(state), font: font, color: Theme.Color.accentBright,
         x: frame.minX + 1 + Size.editorPrThreadPadX,
         baseline: PrCommentStyle.baseline(top: y, height: Size.editorPrThreadHead, font: font))
-      y += Size.editorPrThreadHead
+      y += Size.editorPrThreadHead + Size.editorPrComposerTop
     } else {
-      y += Size.editorPrThreadListPadY
+      y += Size.editorPrComposerBottom
     }
-    y += reply(composer, buttons: [.add, .cancel], in: frame, top: y, &canvas)
-    y += Size.editorPrThreadListPadY
+    let span = composerSpan(of: frame)
+    let block = Block(
+      placeholder: .editorPrThreadReplyPlaceholder, hint: nil,
+      buttons: [
+        .init(.cancel, .commonCancel, .plain, !state.isWriting),
+        .init(
+          .add, .editorPrThreadAdd, .primary,
+          !state.isWriting && state.canSend && composer.hasText),
+      ], opens: true)
+    y += self.block(composer, block, at: CGPoint(x: span.left, y: y), width: span.width, &canvas)
+    y += Size.editorPrComposerBottom
     y += notice(in: frame, top: y, &canvas)
-    y += failure(in: frame, top: y, &canvas)
-    return canvas.finish(frame, bottom: y + 1, head: nil)
+    y += band(in: frame, top: y, &canvas)
+    return canvas.finish(frame, bottom: y + 1, headLine: false)
   }
 
   // MARK: - 文言

@@ -110,7 +110,7 @@ extension EditorDiffTests {
     remote.failure = .unreachable
 
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
-    pumpMain(until: { zone.failure != nil }, "失敗の文が出る")
+    pumpMain(until: { zone.band != nil }, "失敗の帯が出る")
     XCTAssertEqual(layer.state.commentDrafts.threads["T"]?.edits["own"]?.body, "直した本文")
     XCTAssertNotNil(zone.editors["own"])
 
@@ -147,7 +147,7 @@ extension EditorDiffTests {
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
     XCTAssertEqual(
       remote.writes, [.write(.updateComment("own", body: "直しかけ"))], "行に付いていなくても保存は送る")
-    pumpMain(until: { zone.failure != nil }, "前提: 保存が通らず、書きかけが残る")
+    pumpMain(until: { zone.band != nil }, "前提: 保存が通らず、書きかけが残る")
 
     remote.threads = []
     try XCTUnwrap(diff.comments).state.reload()

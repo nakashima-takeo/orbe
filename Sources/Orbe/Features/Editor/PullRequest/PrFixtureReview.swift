@@ -7,7 +7,11 @@
   /// （返信・新しいスレッドは未送信のレビューに積み、送信で公開する。解決・コメントの本文の更新・コメントの削除は、その場で
   /// 反映する。すぐ公開する返信は、未送信のレビューが在れば何も足さずに競合を返し、無ければ送信済みのコメントとして足す）。
   /// `writes` で、書き込みの答えを返さない（書き込みの最中を撮る）・失敗を返す、に替えられる。返さずにおいた答えは
-  /// `release` でその時の答え方で返す。`viewerIsAuthor` で、自分の PR の答えに替えられる。`showOwnComments` で、自分の
+  /// `release` でその時の答え方で返す。`resolveFailure` で、解決の書き込みだけを失敗させられる（返信に続く解決が失敗したときは、
+  /// 返信は通し、解決だけが失敗したという答えを返す）。未送信のレビューが無い状態から始めることも（`dropPendingReview`）、
+  /// `PullRequestState` が次に読むまで知らない未送信のレビューを作ることも（`createPendingReviewElsewhere`。ほかの画面で
+  /// 作られた状況）できる。
+  /// `viewerIsAuthor` で、自分の PR の答えに替えられる。`showOwnComments` で、自分の
   /// コメント（未送信のコメント 1 つだけのスレッド・送信済みのコメント）と提案つきのコメントのスレッドの答えに替えられる。
   final class PrFixtureReview {
     enum Writes {
@@ -19,6 +23,8 @@
     }
 
     var writes = Writes.succeed
+    /// 解決の書き込みに返す失敗（nil なら通す）。
+    var resolveFailure: GitHubFailure?
     /// 見ている人が PR の作者か（自分の PR の姿を撮る）。
     var viewerIsAuthor = false
     /// 読みに返す失敗（nil なら答える）。
@@ -184,6 +190,17 @@
       ]
     }
 
+    /// 未送信のレビューを無くす（未送信のコメントは送信済みにする）。
+    func dropPendingReview() {
+      pendingID = nil
+      rewriteComments { Self.comment($0, isPending: false) }
+    }
+
+    /// コメントの無い未送信のレビューを作る（`PullRequestState` は、次に読むまでそれを知らない）。
+    func createPendingReviewElsewhere() {
+      pendingID = "PRR_elsewhere"
+    }
+
     /// 答えるスレッドを、概要のスレッドに替える。
     func showOverviewThreads() {
       threads = Self.overviewThreads(now: Date())
@@ -227,6 +244,9 @@
     {
       switch writes {
       case .succeed:
+        if case .setResolved = write, let failure = resolveFailure {
+          return completion(GitHubReviewWriteResult(pendingReview: pendingID, failure: failure))
+        }
         apply(write)
         completion(GitHubReviewWriteResult(pendingReview: pendingID, failure: nil))
       case .hold:
@@ -288,11 +308,13 @@
         guard pendingID == nil else { return .pendingReviewExists }
       }
       let written = Self.comment(comment(reply.body), isPending: reply.delivery == .toPendingReview)
+      let resolves = reply.resolve && resolveFailure == nil
       update(reply.thread) { thread in
         Self.thread(
           thread.id, path: thread.path, lines: thread.lines,
-          resolved: thread.isResolved || reply.resolve, thread.comments + [written])
+          resolved: thread.isResolved || resolves, thread.comments + [written])
       }
+      if reply.resolve, let failure = resolveFailure { return .repliedOnly(failure) }
       return .passed
     }
 

@@ -85,7 +85,7 @@ custom_rules:
     excluded:
       - ".*/Tests/OrbeTests/OffscreenWindowPlacement\\.swift"
       - ".*/Tests/OrbeTests/ScreenIsolation\\.swift"
-      - ".*/Tests/OrbeTests/EditorRowsTrialTests(\\+Side)?\\.swift"
+      - ".*/Tests/OrbeTests/EditorRowsTrialTests(\\+Side|\\+PullRequest)?\\.swift"
       - ".*/Tests/OrbeTests/EditorPresentPerfTests\\.swift"
     # 窓を並べる API と、アプリを前面にする API を検出する。`activate` は `NSApp.` と `NSApplication.shared.` に続くものだけを、
     # `order` は `relativeTo:` を取る呼び出しだけを見る（本番コードの、同名のほかのメソッドを巻き込まない）。別名を経た呼び出しと、
