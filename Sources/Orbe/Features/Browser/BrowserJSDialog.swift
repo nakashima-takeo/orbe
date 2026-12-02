@@ -26,35 +26,8 @@ enum BrowserJSDialogKind: Equatable, Sendable {
   static func sanitizeText(
     _ raw: String, limit: Int = maxTextLength, preservingNewlines: Bool
   ) -> String {
-    guard limit > 0, !raw.isEmpty else { return "" }
-    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
-    var result = ""
-    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
-    result.reserveCapacity(min(capacityHint, maxScanned))
-    var count = 0
-    var scanned = 0
-    for scalar in raw.unicodeScalars {
-      if count >= limit || scanned >= maxScanned { break }
-      scanned += 1
-      let props = scalar.properties
-      if props.isBidiControl { continue }
-      switch props.generalCategory {
-      case .control:
-        if preservingNewlines && scalar == "\n" {
-          result.unicodeScalars.append(scalar)
-          count += 1
-        }
-      case .lineSeparator, .paragraphSeparator:
-        if preservingNewlines {
-          result.append("\n")
-          count += 1
-        }
-      default:
-        result.unicodeScalars.append(scalar)
-        count += 1
-      }
-    }
-    return result
+    BrowserTextSanitizer.sanitize(
+      raw, limit: limit, preservingNewlines: preservingNewlines, preservingTabs: false)
   }
 }
 

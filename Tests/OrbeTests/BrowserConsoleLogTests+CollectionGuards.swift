@@ -117,16 +117,26 @@ extension BrowserConsoleLogTests {
   /// PSON 遷移後の旧プロセス遅延メッセージを想定し、実 `WKWebView` クロスサイト遷移時の
   /// 旧 `pagehide` 偽送信を HTML・非スクリプト遷移先の双方で拒否する。
   func testRealPSONPageHideSpoofBlockedAcrossHTMLAndPlainText() throws {
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
+    let token = runtime.consoleLog.bridgeToken
     let evilHTML = """
       <!doctype html><html><body><script>
         window.addEventListener("pagehide", () => {
           const h = window.webkit && window.webkit.messageHandlers
             && window.webkit.messageHandlers["\(BrowserConsoleLog.messageHandlerName)"];
           if (!h) return;
-          h.postMessage({ kind: "documentStart", docId: "pson-spoof-doc", url: location.href });
-          h.postMessage({ kind: "console", docId: "pson-spoof-doc", level: "error", message: "pson-spoof-err" });
-          h.postMessage({ kind: "network", docId: "pson-spoof-doc", transport: "fetch",
-            method: "GET", url: "/pson-spoof", status: 500, statusText: "Err", durationMs: 1 });
+          h.postMessage({
+            kind: "documentStart", token: "\(token)", docId: "pson-spoof-doc", url: location.href
+          });
+          h.postMessage({
+            kind: "console", token: "\(token)", docId: "pson-spoof-doc", level: "error",
+            message: "pson-spoof-err"
+          });
+          h.postMessage({
+            kind: "network", token: "\(token)", docId: "pson-spoof-doc", transport: "fetch",
+            method: "GET", url: "/pson-spoof", status: 500, statusText: "Err", durationMs: 1
+          });
         });
         console.log("evil-ready");
       </script></body></html>
@@ -139,8 +149,6 @@ extension BrowserConsoleLogTests {
     ])
     defer { server.stop() }
 
-    let runtime = makeRuntime()
-    defer { runtime.invalidate() }
     let evilURL = server.url(for: "/evil")
     let victimURL = URL(string: "http://localhost:\(server.port)/victim")!
     let plainURL = URL(string: "http://localhost:\(server.port)/plain")!

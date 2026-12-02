@@ -9,6 +9,8 @@ extension BrowserConsoleLog {
     let tagFnName: String
     let tagStrFnName: String
     let quoteTopLevelStrings: Bool
+    let skipAccessors: Bool
+    let maxStringLength: Int
     let maxDepth: Int
     let maxItems: Int
     let maxKeys: Int
@@ -17,12 +19,13 @@ extension BrowserConsoleLog {
   /// グローバルを汚さず `eval()` を使わないインライン式評価・整形 IIFE を組み立てる。
   /// 式評価と値整形の `try/catch` を分離し、例外を投げる getter 等で評価成功が `.evalError` に化けるのを防ぐ。
   static func wrappedEvalScript(for code: String) -> String {
+    let maxText = Self.maxMessageLength * 2
     let formatters = makeFormatterSource(
       FormatterConfig(
         fnName: "__fmt", errFnName: "__fmtErr", tagFnName: "__safeTag",
         tagStrFnName: "__safeTagStr", quoteTopLevelStrings: true,
+        skipAccessors: false, maxStringLength: maxText,
         maxDepth: 3, maxItems: 30, maxKeys: 25))
-    let maxText = Self.maxMessageLength * 2
     return """
       (() => {
       \(formatters)
@@ -107,13 +110,42 @@ extension BrowserConsoleLog {
     """
   }
 
+  private static func makePropertyHelperSource(_ c: FormatterConfig, hasOwnFn: String) -> String {
+    guard c.skipAccessors else {
+      return "  const \(hasOwnFn) = Object.prototype.hasOwnProperty;"
+    }
+    let getDescFn = "\(c.fnName)GetDesc"
+    let propFn = "\(c.fnName)Prop"
+    return """
+        const \(hasOwnFn) = Object.prototype.hasOwnProperty;
+        const \(getDescFn) = Object.getOwnPropertyDescriptor;
+        const \(propFn) = (obj, k, d, seen) => {
+          try {
+            const desc = \(getDescFn)(obj, k);
+            if (desc && (typeof desc.get === "function" || typeof desc.set === "function")) {
+              if (typeof desc.get === "function" && typeof desc.set === "function") return "[Getter/Setter]";
+              return typeof desc.get === "function" ? "[Getter]" : "[Setter]";
+            }
+            if (desc && "value" in desc) return \(c.fnName)(desc.value, d + 1, seen);
+            return desc ? "[Unreadable]" : "undefined";
+          } catch (_) {
+            return "[Unreadable]";
+          }
+        };
+      """
+  }
+
   private static func makeValueFormatterSource(_ c: FormatterConfig) -> String {
+    let capArg = "v.length > \(c.maxStringLength) ? v.slice(0, \(c.maxStringLength)) : v"
     let stringBranch =
       c.quoteTopLevelStrings
-      ? "if (t === \"string\") return JSON.stringify(v);"
-      : "if (t === \"string\") return d === 0 ? v : JSON.stringify(v);"
-    let collectionBody = makeCollectionFormatterBody(c)
+      ? "if (t === \"string\") return JSON.stringify(\(capArg));"
+      : "if (t === \"string\") return d === 0 ? (\(capArg)) : JSON.stringify(\(capArg));"
+    let hasOwnFn = "\(c.fnName)HasOwn"
+    let propHelper = makePropertyHelperSource(c, hasOwnFn: hasOwnFn)
+    let collectionBody = makeCollectionFormatterBody(c, hasOwnFn: hasOwnFn)
     return """
+      \(propHelper)
         const \(c.fnName) = (v, d = 0, seen = new WeakSet()) => {
           try {
             if (v === undefined) return "undefined";
@@ -156,59 +188,67 @@ extension BrowserConsoleLog {
       """
   }
 
-  private static func makeCollectionFormatterBody(_ c: FormatterConfig) -> String {
-    """
-            if (v instanceof Map) {
-              const items = [];
-              for (const entry of v) {
-                if (items.length >= \(c.maxItems)) break;
-                items.push(`${\(c.fnName)(entry[0], d + 1, seen)} => ${\(c.fnName)(entry[1], d + 1, seen)}`);
+  private static func makeCollectionFormatterBody(
+    _ c: FormatterConfig, hasOwnFn: String
+  ) -> String {
+    let arrayElemExpr =
+      c.skipAccessors
+      ? "\(hasOwnFn).call(v, i) ? \(c.fnName)Prop(v, i, d, seen) : \"undefined\""
+      : "\(c.fnName)(v[i], d + 1, seen)"
+    let objectPropStmt =
+      c.skipAccessors
+      ? "const formatted = \(c.fnName)Prop(v, k, d, seen);"
+      : "let formatted; try { formatted = \(c.fnName)(v[k], d + 1, seen); } catch (_) { formatted = \"[Unreadable]\"; }"
+    return """
+              if (v instanceof Map) {
+                const items = [];
+                for (const entry of v) {
+                  if (items.length >= \(c.maxItems)) break;
+                  items.push(`${\(c.fnName)(entry[0], d + 1, seen)} => ${\(c.fnName)(entry[1], d + 1, seen)}`);
+                }
+                if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
+                return `Map(${v.size}) { ${items.join(", ")} }`;
               }
-              if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
-              return `Map(${v.size}) { ${items.join(", ")} }`;
-            }
-            if (v instanceof Set) {
-              const items = [];
-              for (const val of v) {
-                if (items.length >= \(c.maxItems)) break;
-                items.push(\(c.fnName)(val, d + 1, seen));
+              if (v instanceof Set) {
+                const items = [];
+                for (const val of v) {
+                  if (items.length >= \(c.maxItems)) break;
+                  items.push(\(c.fnName)(val, d + 1, seen));
+                }
+                if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
+                return `Set(${v.size}) { ${items.join(", ")} }`;
               }
-              if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
-              return `Set(${v.size}) { ${items.join(", ")} }`;
-            }
-            if (ArrayBuffer.isView(v)) {
-              if (v instanceof DataView) return `DataView(${v.byteLength})`;
-              const ctor = (v.constructor && v.constructor.name) || "TypedArray";
-              const len = typeof v.length === "number" ? v.length : v.byteLength;
-              const cap = Math.min(len, \(c.maxItems));
-              const items = [];
-              for (let i = 0; i < cap; i++) items.push(String(v[i]));
-              if (len > \(c.maxItems)) items.push(`… +${len - \(c.maxItems)}`);
-              return `${ctor}(${len}) [${items.join(", ")}]`;
-            }
-            if (Array.isArray(v)) {
-              const items = [];
-              const cap = Math.min(v.length, \(c.maxItems));
-              for (let i = 0; i < cap; i++) items.push(\(c.fnName)(v[i], d + 1, seen));
-              if (v.length > \(c.maxItems)) items.push(`… +${v.length - \(c.maxItems)}`);
-              return `[${items.join(", ")}]`;
-            }
-            const hasOwn = Object.prototype.hasOwnProperty;
-            const pairs = [];
-            let truncated = false;
-            for (const k in v) {
-              if (!hasOwn.call(v, k)) continue;
-              if (pairs.length >= \(c.maxKeys)) {
-                truncated = true;
-                break;
+              if (ArrayBuffer.isView(v)) {
+                if (v instanceof DataView) return `DataView(${v.byteLength})`;
+                const ctor = (v.constructor && v.constructor.name) || "TypedArray";
+                const len = typeof v.length === "number" ? v.length : v.byteLength;
+                const cap = Math.min(len, \(c.maxItems));
+                const items = [];
+                for (let i = 0; i < cap; i++) items.push(String(v[i]));
+                if (len > \(c.maxItems)) items.push(`… +${len - \(c.maxItems)}`);
+                return `${ctor}(${len}) [${items.join(", ")}]`;
               }
-              let formatted;
-              try { formatted = \(c.fnName)(v[k], d + 1, seen); } catch (_) { formatted = "[Unreadable]"; }
-              pairs.push(`${k}: ${formatted}`);
-            }
-            if (truncated) pairs.push("…");
-            return `{ ${pairs.join(", ")} }`;
-    """
+              if (Array.isArray(v)) {
+                const items = [];
+                const cap = Math.min(v.length, \(c.maxItems));
+                for (let i = 0; i < cap; i++) items.push(\(arrayElemExpr));
+                if (v.length > \(c.maxItems)) items.push(`… +${v.length - \(c.maxItems)}`);
+                return `[${items.join(", ")}]`;
+              }
+              const pairs = [];
+              let truncated = false;
+              for (const k in v) {
+                if (!\(hasOwnFn).call(v, k)) continue;
+                if (pairs.length >= \(c.maxKeys)) {
+                  truncated = true;
+                  break;
+                }
+                \(objectPropStmt)
+                pairs.push(`${k}: ${formatted}`);
+              }
+              if (truncated) pairs.push("…");
+              return `{ ${pairs.join(", ")} }`;
+      """
   }
 
   static func isParseSyntaxError(_ error: Error) -> Bool {
@@ -299,34 +339,32 @@ extension BrowserConsoleLog {
     return "\(entry.method) \(entry.url) \(entry.status)\(suffix)"
   }
 
+  static func boundedURL(from value: Any?) -> URL? {
+    guard let raw = value as? String,
+      !raw.isEmpty,
+      fitsWithinUTF8Bytes(raw, limit: maxURLUTF8Bytes)
+    else { return nil }
+    return URL(string: raw)
+  }
+
   /// Bidi 書式文字と制御文字（改行 `\n`・タブ `\t` は維持）を除去し、文字数上限と走査上限へ収める。
   static func sanitize(_ raw: String, limit: Int) -> String {
-    guard limit > 0, !raw.isEmpty else { return "" }
-    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
-    var result = ""
-    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
-    result.reserveCapacity(min(capacityHint, maxScanned))
-    var count = 0
-    var scanned = 0
-    for scalar in raw.unicodeScalars {
-      if count >= limit || scanned >= maxScanned { break }
-      scanned += 1
-      let props = scalar.properties
-      if props.isBidiControl { continue }
-      switch props.generalCategory {
-      case .control:
-        if scalar == "\n" || scalar == "\t" {
-          result.unicodeScalars.append(scalar)
-          count += 1
-        }
-      case .lineSeparator, .paragraphSeparator:
-        result.append("\n")
-        count += 1
-      default:
-        result.unicodeScalars.append(scalar)
-        count += 1
-      }
-    }
-    return result
+    BrowserTextSanitizer.sanitize(raw, limit: limit, preservingNewlines: true, preservingTabs: true)
+  }
+
+  /// Bidi 書式文字・制御文字（改行 `\n`・タブ `\t` 含む）を切り詰め前に除去する単一行サニタイザ。
+  static func sanitizeSingleLine(_ raw: String, limit: Int) -> String {
+    BrowserTextSanitizer.sanitize(
+      raw, limit: limit, preservingNewlines: false, preservingTabs: false)
+  }
+
+  /// 単一行サニタイズ後に URL 認証情報（`user:password@`）を剥離し、上限長へ収める。
+  static func sanitizeURLString(_ raw: String, limit: Int) -> String {
+    BrowserTextSanitizer.sanitizeURLString(raw, limit: limit)
+  }
+
+  /// Console `source` の単一行サニタイズと末尾 `:line:col` 分離後の資格情報剥離を行う。
+  static func sanitizeConsoleSource(_ raw: String, limit: Int) -> String {
+    BrowserTextSanitizer.sanitizeConsoleSource(raw, limit: limit)
   }
 }

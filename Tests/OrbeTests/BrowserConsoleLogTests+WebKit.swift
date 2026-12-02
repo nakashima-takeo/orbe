@@ -171,15 +171,18 @@ extension BrowserConsoleLogTests {
   /// 実 `WKWebView` のクロスオリジン iframe からの `orbeConsole` 送信（偽 `documentStart`・偽エラー・偽 500）を
   /// `frameInfo.isMainFrame` で遮断し、親ログ保護とメインフレーム正常受理の対を守る。
   func testRealWebViewBlocksOrbeConsoleMessagesFromCrossOriginIframe() throws {
+    let runtime = makeRuntime()
+    defer { runtime.invalidate() }
     let crossServer = try LocalLoopbackHTTPServer(responses: [
       "/cross": .html(
         """
         <!doctype html><html><body><script>
           const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbeConsole;
+          const t = "\(runtime.consoleLog.bridgeToken)";
           if (h) {
-            h.postMessage({ kind: "documentStart", docId: "evil-doc", url: location.href });
-            h.postMessage({ kind: "console", docId: "evil-doc", level: "error", message: "iframe-spoof" });
-            h.postMessage({ kind: "network", docId: "evil-doc", transport: "fetch",
+            h.postMessage({ kind: "documentStart", token: t, docId: "evil-doc", url: location.href });
+            h.postMessage({ kind: "console", token: t, docId: "evil-doc", level: "error", message: "iframe-spoof" });
+            h.postMessage({ kind: "network", token: t, docId: "evil-doc", transport: "fetch",
               method: "GET", url: "/spoof", status: 500, statusText: "Err", durationMs: 1 });
           }
           parent.postMessage("cross-posted", "*");
@@ -207,8 +210,6 @@ extension BrowserConsoleLogTests {
       mainServer.stop()
     }
 
-    let runtime = makeRuntime()
-    defer { runtime.invalidate() }
     loadAndWait(runtime, url: mainServer.url(for: "/main"))
     pumpMain(
       until: {

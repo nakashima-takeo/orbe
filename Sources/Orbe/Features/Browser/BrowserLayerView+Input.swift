@@ -272,7 +272,9 @@ extension BrowserLayerView {
   }
 
   func isTextEditorInside(_ container: NSView) -> Bool {
-    guard let editor = window?.firstResponder as? NSTextView else { return false }
+    guard let editor = window?.firstResponder as? NSTextView, editor.isEditable else {
+      return false
+    }
     return editor.isDescendant(of: container)
   }
 

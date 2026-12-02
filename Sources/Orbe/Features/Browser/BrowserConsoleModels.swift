@@ -2,7 +2,7 @@ import Foundation
 import WebKit
 
 /// Console タブのログ種別。
-enum BrowserConsoleLevel: String, Equatable, Sendable {
+enum BrowserConsoleLevel: Equatable, Sendable {
   case log
   case info
   case debug
@@ -14,10 +14,41 @@ enum BrowserConsoleLevel: String, Equatable, Sendable {
 }
 
 /// Console タブのフィルタ条件。
-enum BrowserConsoleFilter: String, CaseIterable, Equatable, Sendable {
+enum BrowserConsoleFilter: Equatable, Sendable {
   case all
   case errors
   case warnings
+}
+
+/// Console / Network の IPC 連打を無音ドロップで抑えるトークンバケット。
+struct BrowserConsoleRateBucket: Sendable {
+  static let burstCapacity: Double = 600
+  static let refillPerSecond: Double = 200
+
+  private var tokens: Double = burstCapacity
+  private var lastRefill: Date?
+
+  mutating func consume(at current: Date) -> Bool {
+    if let last = lastRefill {
+      let elapsed = current.timeIntervalSince(last)
+      if elapsed > 0 {
+        tokens = min(Self.burstCapacity, tokens + elapsed * Self.refillPerSecond)
+        lastRefill = current
+      } else if elapsed < 0 {
+        lastRefill = current
+      }
+    } else {
+      lastRefill = current
+    }
+    guard tokens >= 1 else { return false }
+    tokens -= 1
+    return true
+  }
+
+  mutating func reset() {
+    tokens = Self.burstCapacity
+    lastRefill = nil
+  }
 }
 
 /// Console ログ 1 行。

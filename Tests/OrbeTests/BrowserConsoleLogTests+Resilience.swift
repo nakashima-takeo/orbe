@@ -38,17 +38,18 @@ extension BrowserConsoleLogTests {
       BrowserConsoleLog.fitsWithinUTF8Bytes("あああああ", limit: 16),
       "5 文字 = 15 バイト <= 16 は受理される")
     let guardLog = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
-    guardLog.handleScriptPayload(["kind": "documentStart", "docId": "ok-doc"])
+    let tok = guardLog.bridgeToken
+    guardLog.handleScriptPayload(["kind": "documentStart", "token": tok, "docId": "ok-doc"])
     guardLog.handleScriptPayload([
-      "kind": huge, "docId": "ok-doc", "level": "error", "message": "bad-kind",
+      "kind": huge, "token": tok, "docId": "ok-doc", "level": "error", "message": "bad-kind",
     ])
     XCTAssertTrue(guardLog.entries.isEmpty, "上限超え kind は即拒否する")
     guardLog.handleScriptPayload([
-      "kind": "console", "docId": "ok-doc", "level": huge, "message": "fallback-log",
+      "kind": "console", "token": tok, "docId": "ok-doc", "level": huge, "message": "fallback-log",
     ])
     guardLog.handleScriptPayload([
-      "kind": "network", "docId": "ok-doc", "transport": huge, "method": "GET", "url": "/x",
-      "status": 500,
+      "kind": "network", "token": tok, "docId": "ok-doc", "transport": huge, "method": "GET",
+      "url": "/x", "status": 500,
     ])
     XCTAssertEqual(guardLog.entries.last?.level, .log, "上限超え level は lowercased せず .log へフォールバック")
     XCTAssertTrue(guardLog.networkEntries.isEmpty, "上限超え transport は即拒否する")
