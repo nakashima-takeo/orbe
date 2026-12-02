@@ -31,6 +31,16 @@ extension EditorPaneView {
 
   override var acceptsFirstResponder: Bool { true }
 
+  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
+  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
+  override func resignFirstResponder() -> Bool {
+    endListFocusHold()
+    if let generation = tree.newEntry?.generation {
+      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
+    }
+    return super.resignFirstResponder()
+  }
+
   /// 文字だけの器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。骨の host と PR の概要の host
   /// は自分で受ける（概要は、ボタンの外の押下で面が焦点を取る）。
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -147,6 +157,34 @@ extension EditorPaneView {
       if !event.isARepeat { self.swallowedRepeat = nil }
       return false
     }
+    return true
+  }
+}
+
+extension EditorPaneView {
+  /// フォーカスの受け手が字を打つ場か——入力コンテキストを持つ（入力欄・コミットメッセージ欄・編集できるテキスト面・
+  /// テキスト面の中の返信欄）。一覧・読むだけのテキスト面・面自身は持たない。
+  var focusTakesTyping: Bool {
+    (window?.firstResponder as? NSView)?.inputContext != nil
+  }
+
+  /// 循環のキー（Tab・⇧Tab・⌃Tab・⌃⇧Tab）: 画面を Changes → PR → Files の順（⇧ つきは逆順）に切り替える（上のバーで
+  /// 選ぶのと同じ経路）。イベントの監視（`updateEventMonitor`）が、面の中の確認が出ていない間に呼ぶ。素通しするのは、
+  /// フォーカスが面の外にあるとき・受け手が変換中のとき（キーは日本語入力へ）・⌃ が無く、かつ受け手が字を打つ場で、かつ
+  /// 循環の途中でないとき（Tab は受け手の入力）。循環の途中は字を打つ場でも切り替える——Tab で Files に着くとフォーカスは
+  /// 本文に入るので、続けて押した Tab で本文を字下げしない。切り替えたら循環の途中にし、そのキーを押し続けて届くキーリピートを
+  /// 捨て始める（→ `keyRepeatIsSwallowed`）。扱ったら true。
+  func handleCycleKey(_ event: NSEvent) -> Bool {
+    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    guard focusIsInside, event.specialKey == .tab || event.specialKey == .backTab,
+      flags.isSubset(of: [.control, .shift]),
+      (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
+      flags.contains(.control) || isCyclingScreens || !focusTakesTyping,
+      let screen = group?.editor.screen
+    else { return false }
+    switchScreen(screen.neighbor(forward: !flags.contains(.shift)))
+    isCyclingScreens = true
+    swallowedRepeat = event.charactersIgnoringModifiers
     return true
   }
 }

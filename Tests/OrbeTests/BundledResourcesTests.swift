@@ -183,7 +183,8 @@ final class BundledResourcesTests: OrbeTestCase {
   /// `TitleGlyphs.notoEmoji` は `static let` で root の差し替えに追随しないため、ここには入らない。
   /// `TerminalFonts.registerBundled()` が登録するフォントの配置は `TerminalFontDelegationTests` が
   /// `scripts/build-app.sh` と照合する。`Config.load()` が読む既定設定と `TitleGlyphs.notoEmoji` の
-  /// パスを `scripts/build-app.sh` と照合するテストは無い。
+  /// パスを `scripts/build-app.sh` と照合するテストは無い。`FileIcons` は所在でなく画像を返すので、root の差し替えへの
+  /// 追随は `FileIconsTests` が見る。
   private func resolved() -> [(name: String, path: String?)] {
     [
       ("AgentPluginInstaller.bundledPluginDir", AgentPluginInstaller.bundledPluginDir?.path),

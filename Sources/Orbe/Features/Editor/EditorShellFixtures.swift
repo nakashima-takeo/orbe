@@ -12,7 +12,7 @@
     private static let copied = [
       "README.md", "Package.swift",
       "Sources/Orbe/Features/Editor/EditorSession.swift",
-      "Sources/Orbe/Features/Editor/FileChip.swift",
+      "Sources/Orbe/Features/Editor/FileIcons.swift",
       "Sources/Orbe/Features/Editor/FileTree.swift",
       "docs/spec/editor/faces.md", "docs/spec/editor/code.md", "docs/design/tokens.json",
     ]
@@ -288,12 +288,10 @@
     }
 
     private static let currentFile = EditorShellModel.CurrentFile(
-      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
       directory: "App/Layout/", name: "AppShell.swift", isPreview: false, mark: .unsaved,
       showsKeepOpenKey: false)
 
     private static let previewFile = EditorShellModel.CurrentFile(
-      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
       directory: "App/Layout/", name: "AppShell.swift", isPreview: true, mark: .none,
       showsKeepOpenKey: false)
 

@@ -40,7 +40,6 @@ extension EditorPaneView {
     let parent = directory(of: document.url)
     return .file(
       EditorShellModel.CurrentFile(
-        chip: FileChip.resolve(document.url),
         directory: parent.isEmpty ? "" : parent + "/",
         name: document.url.lastPathComponent, isPreview: isPreview,
         mark: EditorItemListRow.Mark(document),
@@ -143,7 +142,7 @@ extension EditorPaneView {
     if isPreview { tags.append(L10n.string(.editorOpenFilesPreview, language)) }
     let state = EditorItemListRow.Mark(document)
     return EditorItemListRow.File(
-      chip: FileChip.resolve(document.url), name: document.url.lastPathComponent,
+      name: document.url.lastPathComponent,
       isItalic: isPreview, directory: directory(of: document.url), tags: tags,
       mark: closable ? .closable(document) : .none,
       badge: group?.editor.badge(of: document),

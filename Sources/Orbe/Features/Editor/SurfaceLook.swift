@@ -11,8 +11,12 @@ struct SurfaceLook {
   var presentation: SurfacePresentation
   var rows: SurfaceRows
 
-  /// コードの見え方（文書の本体）——コードの構成・並びなし。
-  static let code = SurfaceLook(presentation: .code, rows: SurfaceRows())
+  /// コードの見え方（文書の本体）——コードの構成（`showsMinimap` が偽ならミニマップだけを除く）で、並びは持たない。
+  static func code(showsMinimap: Bool) -> SurfaceLook {
+    var presentation = SurfacePresentation.code
+    presentation.showsMinimap = showsMinimap
+    return SurfaceLook(presentation: presentation, rows: SurfaceRows())
+  }
 
   /// 面 `surface` に載せる。同じ値の押し直しは面が何もしない。
   @MainActor
