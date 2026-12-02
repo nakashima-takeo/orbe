@@ -22,13 +22,14 @@ final class BrowserConsoleLog {
   private enum CommitPhase {
     case idle
     case committedAwaitingDocumentStart(normalizedURL: URL?)
-    case documentStartAwaitingCommit(origin: OriginKey?)
+    case documentStartAwaitingCommit(origin: OriginKey?, normalizedURL: URL?)
   }
 
   private(set) var entries: [BrowserConsoleEntry] = []
   private(set) var networkEntries: [BrowserNetworkEntry] = []
   private(set) var errorCount = 0
 
+  @ObservationIgnored let bfcacheToken = UUID().uuidString
   @ObservationIgnored private var activeDocId: String?
   @ObservationIgnored private var committedOrigin: OriginKey?
   @ObservationIgnored private var commitPhase: CommitPhase = .idle
@@ -91,12 +92,32 @@ final class BrowserConsoleLog {
         if let committedNormalized, let incomingNormalized,
           committedNormalized != incomingNormalized
         {
-          commitPhase = .documentStartAwaitingCommit(origin: senderOrigin)
+          commitPhase = .documentStartAwaitingCommit(
+            origin: senderOrigin, normalizedURL: incomingNormalized)
         } else {
           commitPhase = .idle
         }
       case .idle, .documentStartAwaitingCommit:
-        commitPhase = .documentStartAwaitingCommit(origin: senderOrigin)
+        commitPhase = .documentStartAwaitingCommit(
+          origin: senderOrigin, normalizedURL: incomingNormalized)
+      }
+      resetBuffers()
+    case "bfcacheRestore":
+      guard dict["token"] as? String == bfcacheToken,
+        activeDocId != docId, !retiredDocIds.contains(docId)
+      else { return }
+      let locationNormalized =
+        ((dict["url"] as? String).flatMap(URL.init(string:)) ?? frameURL)
+        .flatMap(Self.normalizedDocumentURL)
+      retireCurrentDocIdIfNeeded()
+      activeDocId = docId
+      documentGeneration &+= 1
+      switch commitPhase {
+      case .committedAwaitingDocumentStart:
+        commitPhase = .idle
+      case .idle, .documentStartAwaitingCommit:
+        commitPhase = .documentStartAwaitingCommit(
+          origin: senderOrigin, normalizedURL: locationNormalized)
       }
       resetBuffers()
     case "console":
@@ -115,27 +136,32 @@ final class BrowserConsoleLog {
   }
 
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
-  /// `documentStart` 受領済み新文書とオリジンが一致する場合のみ初期エラーを保持する。
+  /// `documentStart` 受領済み新文書とオリジンおよび正規化 URL の双方が一致する場合のみ初期エラーを保持する。
   func handleDidCommit(url: URL? = nil) {
     let nextOrigin = Self.normalizedOrigin(from: url)
+    let nextNormalized = url.flatMap(Self.normalizedDocumentURL)
     committedOrigin = nextOrigin
-    if case .documentStartAwaitingCommit(let origin) = commitPhase {
-      if let origin, let nextOrigin, origin == nextOrigin {
+    if case .documentStartAwaitingCommit(let origin, let awaitingURL) = commitPhase {
+      if let origin, let nextOrigin, origin == nextOrigin,
+        let awaitingURL, let nextNormalized, awaitingURL == nextNormalized
+      {
         commitPhase = .idle
         return
       }
     }
     retireCurrentDocIdIfNeeded()
     documentGeneration &+= 1
-    commitPhase = .committedAwaitingDocumentStart(
-      normalizedURL: url.flatMap(Self.normalizedDocumentURL))
+    commitPhase = .committedAwaitingDocumentStart(normalizedURL: nextNormalized)
     resetBuffers()
   }
 
-  /// 遷移完了・失敗・WebContent 終了時に未到達の `documentStart` 待ちを `.idle` へ収束させる。
+  /// 遷移完了・失敗・WebContent 終了時に未解決の位相待ちを `.idle` へ収束させる。
   func handleNavigationSettled() {
-    if case .committedAwaitingDocumentStart = commitPhase {
+    switch commitPhase {
+    case .committedAwaitingDocumentStart, .documentStartAwaitingCommit:
       commitPhase = .idle
+    case .idle:
+      break
     }
   }
 
@@ -226,7 +252,7 @@ final class BrowserConsoleLog {
   ) -> Bool {
     guard committedOrigin != nil || webViewOrigin != nil else { return true }
     guard let senderOrigin else { return false }
-    if case .documentStartAwaitingCommit(let pendingOrigin) = commitPhase,
+    if case .documentStartAwaitingCommit(let pendingOrigin, _) = commitPhase,
       let pendingOrigin, pendingOrigin == webViewOrigin
     {
       return senderOrigin == pendingOrigin

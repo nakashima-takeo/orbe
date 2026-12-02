@@ -3,9 +3,13 @@ import WebKit
 
 /// `BrowserConsoleLog` がメインフレームへ注入する Console / Network 収集用 `WKUserScript`。
 extension BrowserConsoleLog {
-  static func makeBootstrapScript() -> WKUserScript {
+  func makeBootstrapScript() -> WKUserScript {
+    Self.makeBootstrapScript(bfcacheToken: bfcacheToken)
+  }
+
+  static func makeBootstrapScript(bfcacheToken: String = "") -> WKUserScript {
     WKUserScript(
-      source: bootstrapSource, injectionTime: .atDocumentStart,
+      source: makeBootstrapSource(bfcacheToken: bfcacheToken), injectionTime: .atDocumentStart,
       forMainFrameOnly: true, in: .page)
   }
 
@@ -14,10 +18,12 @@ extension BrowserConsoleLog {
       fnName: "fmt", errFnName: "fmtErr", tagFnName: "safeTag",
       quoteTopLevelStrings: false, maxDepth: 2, maxItems: 20, maxKeys: 20))
 
-  private static let bootstrapSource = """
+  private static func makeBootstrapSource(bfcacheToken: String) -> String {
+    """
     (() => {
       if (window.__orbeConsoleInstalled) return;
       Object.defineProperty(window, "__orbeConsoleInstalled", { value: true, configurable: false });
+      const bfcacheToken = "\(bfcacheToken)";
       const makeDocId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       let docId = makeDocId();
       const post = (payload) => {
@@ -34,6 +40,14 @@ extension BrowserConsoleLog {
           url: typeof location !== "undefined" ? String(location.href || "") : ""
         });
       };
+      const postBFCacheRestore = () => {
+        post({
+          kind: "bfcacheRestore",
+          docId,
+          token: bfcacheToken,
+          url: typeof location !== "undefined" ? String(location.href || "") : ""
+        });
+      };
     \(bootstrapFormatter)
 
       postDocumentStart();
@@ -46,7 +60,7 @@ extension BrowserConsoleLog {
         if (bfcacheState === 1 && document.visibilityState === "visible") {
           bfcacheState = 2;
           docId = makeDocId();
-          postDocumentStart();
+          postBFCacheRestore();
         }
       }, true);
       window.addEventListener("pageshow", (ev) => {
@@ -57,7 +71,7 @@ extension BrowserConsoleLog {
         }
         bfcacheState = 0;
         docId = makeDocId();
-        postDocumentStart();
+        postBFCacheRestore();
       }, true);
 
       for (const level of ["log", "info", "debug", "warn", "error"]) {
@@ -276,4 +290,5 @@ extension BrowserConsoleLog {
       }
     })();
     """
+  }
 }

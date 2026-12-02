@@ -264,6 +264,7 @@ extension BrowserLayerView {
     guard handoffCardModel.frozenState != nil else { return }
     handoffCardModel.frozenState = nil
     syncToolbar(from: mountedRuntime)
+    syncConsoleState()
   }
 
   private func fadeLayer(_ kind: Fade) -> CALayer? {

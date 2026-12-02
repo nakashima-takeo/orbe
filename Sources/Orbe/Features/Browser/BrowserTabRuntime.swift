@@ -53,7 +53,7 @@ final class BrowserTabRuntime: NSObject {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = dataStore
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    config.userContentController.addUserScript(BrowserConsoleLog.makeBootstrapScript())
+    config.userContentController.addUserScript(consoleLog.makeBootstrapScript())
     let view = WKWebView(frame: .zero, configuration: config)
     view.autoresizingMask = [.width, .height]
     view.isInspectable = true

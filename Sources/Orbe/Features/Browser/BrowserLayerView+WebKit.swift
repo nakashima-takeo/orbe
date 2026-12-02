@@ -14,13 +14,12 @@ extension BrowserLayerView {
     let didSwitchTarget = displayedSpaceId != nextSpaceId || displayedTabId != nextTabId
     let preserveChrome = preservingChromeInteraction && !didSwitchTarget
     let wasFocused = focusIsInside
-    let leavingWebView = mountedRuntime?.webView
     mountedRuntime?.dialogQueue.cancelAll()
     if didSwitchTarget {
       closePopover()
     }
     if findController.isOpen {
-      closeFindBar(clearingWebView: leavingWebView, focusingBrowser: false)
+      closeFindBar(focusingBrowser: false)
     }
     if isEditingURL && !preserveChrome {
       endURLEditingKeepingFocus()
@@ -80,7 +79,7 @@ extension BrowserLayerView {
     let isNowEmpty = !isNowShowingCard && !isNowNavigated
     if isNowShowingCard {
       if findController.isOpen {
-        closeFindBar(clearingWebView: next?.webView, focusingBrowser: false)
+        closeFindBar(focusingBrowser: false)
       }
     }
     if isNowEmpty && !wasEmpty {

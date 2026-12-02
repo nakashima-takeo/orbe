@@ -197,4 +197,57 @@ extension BrowserConsoleLogTests {
       "frameURL が現文書と一致していれば dict[\"url\"] 詐称で次文書先着へ化けず、次 didCommit でクリアされる")
     XCTAssertEqual(clearLog.errorCount, 0)
   }
+
+  /// 末尾ドット付き FQDN を別オリジンとして保持すること、および偽 `documentStart` による
+  /// 同一オリジン非スクリプト文書へのクリア抑止を正規化 URL 一致で阻止することを守る。
+  func testTrailingDotOriginDistinctionAndSpoofedDocumentStartDoesNotSuppressNonScriptClear() {
+    let dotted = BrowserConsoleLog.normalizedOrigin(from: URL(string: "https://example.com./a")!)
+    let plain = BrowserConsoleLog.normalizedOrigin(from: URL(string: "https://example.com/a")!)
+    XCTAssertEqual(dotted?.host, "example.com.", "末尾ドットを保持する")
+    XCTAssertEqual(plain?.host, "example.com")
+    XCTAssertNotEqual(dotted, plain, "末尾ドットの有無は別オリジンとして区別する")
+
+    let evilURL = URL(string: "http://127.0.0.1:8080/evil")!
+    let plainURL = URL(string: "http://127.0.0.1:8080/plain.txt")!
+    let origin = BrowserConsoleLog.OriginKey(scheme: "http", host: "127.0.0.1", port: 8080)
+    let log = BrowserConsoleLog(now: { Date(timeIntervalSince1970: 1_800_000_000) })
+
+    // 1. /evil が偽 documentStart + エラーを送った直後に同一オリジンの /plain.txt へ遷移。
+    log.handleDidCommit(url: evilURL)
+    log.handleNavigationSettled()
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "spoof-doc", "url": plainURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-doc", "level": "error", "message": "spoof-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    XCTAssertEqual(log.errorCount, 1)
+
+    log.handleDidCommit(url: plainURL)
+    XCTAssertTrue(log.entries.isEmpty, "URL 不一致の偽 documentStart は次文書のクリアを抑止できない")
+    XCTAssertEqual(log.errorCount, 0)
+
+    // 2. 偽 bfcacheRestore（トークン不一致）は既存 docId を乗っ取れず、後続 didCommit のクリアも抑止できない。
+    log.handleScriptPayload(
+      ["kind": "documentStart", "docId": "legit-doc", "url": evilURL.absoluteString],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "legit-doc", "level": "log", "message": "legit-msg"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleDidCommit(url: evilURL)
+    log.handleNavigationSettled()
+
+    log.handleScriptPayload(
+      [
+        "kind": "bfcacheRestore", "docId": "spoof-bf", "token": "wrong-token",
+        "url": plainURL.absoluteString,
+      ],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    log.handleScriptPayload(
+      ["kind": "console", "docId": "spoof-bf", "level": "error", "message": "spoof-bf-err"],
+      senderOrigin: origin, webViewOrigin: origin, frameURL: evilURL)
+    XCTAssertEqual(log.entries.map(\.message), ["legit-msg"], "偽 bfcacheRestore は既存ログを消去・乗っ取りしない")
+    log.handleDidCommit(url: plainURL)
+    XCTAssertTrue(log.entries.isEmpty, "偽 bfcacheRestore は次文書のクリアを抑止できない")
+  }
 }

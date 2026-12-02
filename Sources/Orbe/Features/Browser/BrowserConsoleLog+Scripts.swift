@@ -52,21 +52,24 @@ extension BrowserConsoleLog {
   static func normalizedOrigin(from origin: WKSecurityOrigin) -> OriginKey? {
     let scheme = origin.protocol.lowercased()
     guard scheme == "http" || scheme == "https" else { return nil }
-    let host = BrowserURLInput.normalizeDomain(origin.host)
-    guard !host.isEmpty,
+    let rawHost = origin.host
+    guard !rawHost.isEmpty,
+      !BrowserURLInput.normalizeDomain(rawHost).isEmpty,
       let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: origin.port)
     else { return nil }
-    return OriginKey(scheme: scheme, host: host, port: port)
+    return OriginKey(
+      scheme: scheme, host: BrowserTabRuntime.normalizedOriginHost(rawHost), port: port)
   }
 
   static func normalizedOrigin(from url: URL?) -> OriginKey? {
     guard let url,
+      BrowserURLInput.isValidHTTPNavigationURL(url),
       let scheme = url.scheme?.lowercased(),
-      scheme == "http" || scheme == "https",
-      let host = BrowserURLInput.normalizedHost(for: url),
+      let rawHost = url.host,
       let port = BrowserTabRuntime.effectivePort(scheme: scheme, port: url.port)
     else { return nil }
-    return OriginKey(scheme: scheme, host: host, port: port)
+    return OriginKey(
+      scheme: scheme, host: BrowserTabRuntime.normalizedOriginHost(rawHost), port: port)
   }
 
   static func makeFormatterSource(_ config: FormatterConfig) -> String {

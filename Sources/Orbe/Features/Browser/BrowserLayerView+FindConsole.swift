@@ -13,32 +13,49 @@ extension BrowserLayerView {
       self?.findController.updateQuery(query)
     }
     findBarActions.onNext = { [weak self] in
-      self?.findController.findNext()
+      guard let self else { return }
+      self.findController.findNext()
+      if !self.isEditingFind {
+        self.focusBrowser()
+      }
     }
     findBarActions.onPrevious = { [weak self] in
-      self?.findController.findPrevious()
+      guard let self else { return }
+      self.findController.findPrevious()
+      if !self.isEditingFind {
+        self.focusBrowser()
+      }
     }
     findBarActions.onClose = { [weak self] in
       self?.closeFindBar(focusingBrowser: true)
     }
 
-    consoleActions.canFocusEval = { [weak self] in
-      guard let self else { return false }
-      return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard
-        && self.consoleModel.isOpen && self.consoleModel.canEvaluate
-        && self.interactionContext.allowsChromeInputFocus(.consoleEval)
-    }
     consoleActions.onSelectTab = { [weak self] tab in
       self?.selectConsoleTab(tab)
     }
-    consoleActions.onClear = { [weak self] in
+    consoleActions.onSelectFilter = { [weak self] filter in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
+      self.consoleModel.filter = filter
+      if !self.isEditingConsoleEval {
+        self.focusBrowser()
+      }
+    }
+    consoleActions.onClear = { [weak self] in
+      guard let self, !self.effectiveShowingHandoffCard else { return }
+      self.endURLEditingKeepingFocus()
       self.mountedRuntime?.consoleLog.clear()
-      self.syncConsoleState()
+      if !self.isEditingConsoleEval {
+        self.focusBrowser()
+      }
     }
     consoleActions.onOpenSafariInspector = { [weak self] in
       guard let self else { return }
+      self.endURLEditingKeepingFocus()
       self.showToast(self.localization.string(.browserToastInspectorGuide), duration: 3.4)
+      if !self.isEditingConsoleEval {
+        self.focusBrowser()
+      }
     }
     consoleActions.onClose = { [weak self] in
       self?.setConsoleOpen(false, focusingBrowser: true)
@@ -71,12 +88,8 @@ extension BrowserLayerView {
     guard mode.isOpen, !isHostOverlayOpen, !isPeeking,
       session.hasLiveWebPage, let webView, hasNavigated
     else { return }
-    session.cancelActiveTabDialogs()
-    closePopover()
-    endURLEditingKeepingFocus()
-    if isSidebarOverlay {
-      closeSidebarOverlay(focusingBrowser: false)
-    }
+    prepareForToolbarAction(endingURLEditing: true)
+    closeSidebarOverlay(focusingBrowser: false)
     if isEditingConsoleEval {
       reclaimConsoleEvalFocus()
     }
@@ -89,12 +102,10 @@ extension BrowserLayerView {
     layoutSubtreeIfNeeded()
   }
 
-  func closeFindBar(
-    clearingWebView overrideWebView: WKWebView? = nil, focusingBrowser: Bool = false
-  ) {
-    guard findController.isOpen || overrideWebView != nil else { return }
+  func closeFindBar(focusingBrowser: Bool = false) {
+    guard findController.isOpen else { return }
     reclaimFocusToSelfIfInside(findBarHost)
-    findController.close(clearingWebView: overrideWebView)
+    findController.close()
     findBarHost.isHidden = true
     needsLayout = true
     layoutSubtreeIfNeeded()
@@ -113,6 +124,9 @@ extension BrowserLayerView {
   func setConsoleOpen(_ open: Bool, focusingBrowser: Bool = true) {
     guard mode.isOpen else { return }
     prepareForToolbarAction(endingURLEditing: true)
+    if open {
+      closeSidebarOverlay(focusingBrowser: false)
+    }
     guard consoleModel.isOpen != open else {
       if focusingBrowser {
         focusBrowser()
@@ -123,7 +137,6 @@ extension BrowserLayerView {
       reclaimConsoleEvalFocus()
     }
     consoleModel.isOpen = open
-    toolbar.isConsoleOpen = open
     consoleDrawerHost.isHidden = !open
     syncConsoleState()
     needsLayout = true
@@ -134,16 +147,22 @@ extension BrowserLayerView {
   }
 
   func selectConsoleTab(_ tab: BrowserConsoleTab) {
-    guard consoleModel.activeTab != tab else { return }
-    if consoleModel.activeTab == .console {
-      reclaimConsoleEvalFocus()
+    endURLEditingKeepingFocus()
+    let wasConsole = consoleModel.activeTab == .console
+    if consoleModel.activeTab != tab {
+      if wasConsole {
+        reclaimConsoleEvalFocus()
+      }
+      consoleModel.activeTab = tab
     }
-    consoleModel.activeTab = tab
+    if !isEditingConsoleEval {
+      focusBrowser()
+    }
   }
 
   func evaluateConsoleInput(_ raw: String) -> Bool {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, !isShowingHandoffCard, let runtime = mountedRuntime,
+    guard !trimmed.isEmpty, !effectiveShowingHandoffCard, let runtime = mountedRuntime,
       runtime.hasNavigated
     else {
       return false
@@ -165,13 +184,14 @@ extension BrowserLayerView {
 
   func syncConsoleState() {
     let runtime = mountedRuntime
-    let nextCanEvaluate = !isShowingHandoffCard && (runtime?.hasNavigated ?? false)
+    let showingCard = effectiveShowingHandoffCard
+    let nextCanEvaluate = !showingCard && (runtime?.hasNavigated ?? false)
     if consoleModel.canEvaluate && !nextCanEvaluate {
       reclaimConsoleEvalFocus()
     }
-    consoleModel.activeLog = runtime?.consoleLog
+    consoleModel.activeLog = showingCard ? nil : runtime?.consoleLog
     consoleModel.canEvaluate = nextCanEvaluate
-    toolbar.consoleErrorCount = runtime?.consoleLog.errorCount ?? 0
+    toolbar.consoleErrorCount = showingCard ? 0 : (runtime?.consoleLog.errorCount ?? 0)
     toolbar.isConsoleOpen = consoleModel.isOpen
   }
 
