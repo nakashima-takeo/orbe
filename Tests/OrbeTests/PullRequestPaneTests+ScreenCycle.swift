@@ -7,13 +7,15 @@ import XCTest
 
 /// 循環のキー——Tab・⇧Tab は、字を打つ場の外では画面を Changes → PR → Files の順（⇧Tab は逆順）に切り替え、字を打つ場では
 /// フォーカスの受け手への入力になる。⌃Tab・⌃⇧Tab は字を打つ場からでも切り替える。循環の途中（循環のキーで画面を切り替えた直後）は、
-/// 着いた先が本文でも Tab で切り替え続け、ほかのキーかマウスの押下で解ける。変換中は切り替えない。切り替えた後に押し続けて届く
-/// キーリピートは捨てる。キーと押下はアプリの配送の口（`NSApp.sendEvent`）から送り、面のイベントモニターを通す。窓を OS の表示の
-/// 並びに入れていない（`placeOffscreen` していない）ので、素通しされたキーは受け手に届かない。確かめるのは画面が替わるかどうかだけ。
+/// 着いた先が本文でも Tab で切り替え続け、ほかのキー・マウスの押下・窓を離れること（ほかのアプリや窓へ移ること）で解ける。
+/// 面の中の確認が出ている間と、変換中は切り替えない。切り替えた後に押し続けて届くキーリピートは捨てる。キーと押下はアプリの
+/// 配送の口（`NSApp.sendEvent`）から送り、面のイベントモニターを通す。窓を OS の表示の並びに入れていない（`placeOffscreen`
+/// していない）ので、素通しされたキーは受け手に届かない。確かめるのは画面が替わるかどうかだけ。
 ///
 /// 壊れると何が起きるか: 一覧から Tab で画面を回せない。入力欄や本文で Tab を押すと画面が切り替わり、字下げできない。Tab を
 /// 続けて押すと、着いた Files の本文が字下げされて未保存になる。一度 Tab で回すと、その後ずっと本文の Tab が字下げにならない。
-/// 変換中の Tab で画面が切り替わって変換が壊れる。押し続けると画面が次々に送られる。
+/// 確認を出している間の ⌃Tab で、確認がキャンセルとして閉じて画面が替わる。変換中の Tab で画面が切り替わって変換が壊れる。
+/// 押し続けると画面が次々に送られる。
 extension PullRequestPaneTests {
   private var tab: String { "\t" }
   private var backTab: String { "\u{19}" }
@@ -68,8 +70,9 @@ extension PullRequestPaneTests {
     XCTAssertEqual(screen(hosted), .changes, "フォーカスが面の外なら、⌃Tab でも切り替えない")
   }
 
-  /// 循環の途中は、Tab で着いた Files の本文でも、続く Tab で画面を切り替える。ほかのキーか押下を挟めば、本文の Tab は字下げに戻る。
-  func testCyclingContinuesThroughTheBodyUntilAnotherKeyOrPress() throws {
+  /// 循環の途中は、Tab で着いた Files の本文でも、続く Tab で画面を切り替える。ほかのキーか押下を挟むか、窓を離れれば、本文の
+  /// Tab は字下げに戻る。
+  func testCyclingContinuesThroughTheBodyUntilAnotherKeyPressOrLeavingTheWindow() throws {
     let root = try registeredRoot()
     let hosted = host(root)
     let document = try openedFile(root, hosted)
@@ -100,6 +103,30 @@ extension PullRequestPaneTests {
     pressMouse(at: document.surface.view.centerInWindow, in: hosted)
     press(tab, in: hosted)
     XCTAssertEqual(screen(hosted), .files, "本文を押せば、本文の Tab は字下げに戻る")
+
+    press(backTab, [.control, .shift], in: hosted)
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "前提: PR を経て Files へ戻る")
+    bodyFocused("前提: 着いた本文にフォーカス")
+    // 窓を離れたこと（窓が key でなくなったこと）を、OS の代わりに知らせる。
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: hosted.window)
+    press(tab, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "窓を離れれば、戻った本文の Tab は字下げに戻る")
+  }
+
+  /// 面の中の確認が出ている間は、⌃Tab でも画面を替えず、確認も出たまま残る。
+  func testConfirmKeepsTheScreenAndStaysShown() throws {
+    let hosted = host(try registeredRoot())
+    hosted.pane.confirm.show(
+      EditorConfirmContent(
+        title: "a.txt の変更を破棄しますか？", message: "この操作は元に戻せません。", confirmTitle: "破棄",
+        label: "変更を破棄")
+    ) {}
+    XCTAssertTrue(hosted.pane.focusIsInConfirm, "前提: 確認がフォーカスを持つ")
+
+    press(tab, .control, in: hosted)
+    XCTAssertEqual(screen(hosted), .files, "確認が出ている間は画面が替わらない")
+    XCTAssertTrue(hosted.pane.confirm.isShown, "確認は閉じない")
   }
 
   /// フォーカスの受け手が変換中（未確定の字がある）なら、循環の途中の Tab も、⌃Tab も素通しする（キーは日本語入力へ）。
