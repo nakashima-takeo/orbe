@@ -189,7 +189,7 @@ struct GitHubReviewWriting {
     if case .failure(let unsent) = attempt(
       .reply(thread: reply.thread, review: review, body: reply.body))
     {
-      let discards = created && !unsent.mayHaveLanded
+      let discards = created && unsent.provesUnapplied
       return GitHubReplyResult(
         pendingReview: discards ? discard(review) : review, outcome: .failed(unsent.failure))
     }
@@ -254,37 +254,36 @@ struct GitHubReviewWriting {
     }
   }
 
-  /// mutation を 1 回送り、レスポンスに載った ID を返す。クエリと変数は 1 つの JSON にまとめて標準入力で渡す——本文を argv に
-  /// 載せない（プロセスの一覧から見えない）。値の型は JSON が持つので、値ごとに `-f`（文字列のまま）と `-F`（`@` で始まる値を
-  /// ファイルとして読み、`true`・`null`・数字を読み替える）を選び分けずに済む。
+  /// mutation を 1 回送り、レスポンスに載った ID を返す（→ `attempt`）。通らなければ失敗の種類だけを返す。
   private func send(_ mutation: GitHubReviewMutation) -> Result<String, GitHubFailure> {
     attempt(mutation).mapError(\.failure)
   }
 
-  /// `send` と同じく送り、通らなければ、GitHub に届いたかが分かるかどうかも返す。
+  /// mutation を 1 回送り、レスポンスに載った ID を返す。クエリと変数は 1 つの JSON にまとめて標準入力で渡す——本文を argv に
+  /// 載せない（プロセスの一覧から見えない）。値の型は JSON が持つので、値ごとに `-f`（文字列のまま）と `-F`（`@` で始まる値を
+  /// ファイルとして読み、`true`・`null`・数字を読み替える）を選び分けずに済む。
   private func attempt(_ mutation: GitHubReviewMutation) -> Result<String, SendFailure> {
     guard let input = try? mutation.requestBody() else {
-      return .failure(SendFailure(failure: .reason(""), mayHaveLanded: false))
+      return .failure(SendFailure(failure: .reason(""), provesUnapplied: true))
     }
     let out = cli.runSync(
       gh, GitHubReviewMutation.arguments, cwd: NSHomeDirectory(), call: .write, stdin: input)
     if let failure = out.failure {
-      return .failure(SendFailure(failure: failure, mayHaveLanded: !out.provesUnapplied))
+      return .failure(SendFailure(failure: failure, provesUnapplied: out.provesUnapplied))
     }
     guard let id = GitHubReviewMutation.writtenID(from: out.stdout) else {
-      return .failure(SendFailure(failure: .reason(""), mayHaveLanded: true))
+      return .failure(SendFailure(failure: .reason(""), provesUnapplied: false))
     }
     return .success(id)
   }
 }
 
-/// 通らなかった mutation 1 回。`mayHaveLanded` は、GitHub が書き込みを受けていないと確実には言えないとき真になる。偽になる
-/// のは、要求が GitHub に出ていない（要求を組めない・gh を起動できない・接続を張る前の失敗）か、GitHub がエラーとして答えた
-/// とき（→ `GitHubCLI.Output.provesUnapplied`）だけ。時間切れ・送った後でも出うる失敗（接続の切断・HTTP 5xx など）・gh が
-/// 終了コード 0 で終わったのに答えを読めないとき（受けた後で、答えの読み取りだけが失敗した場合がある）は真。
+/// 通らなかった mutation 1 回。`provesUnapplied` は、GitHub が書き込みを受けていないと確実に言えるとき真
+/// （→ `GitHubCLI.Output.provesUnapplied`）。gh の結果のほかに、要求を組めないときは真、gh が終了コード 0 で終わったのに答えを
+/// 読めないときは偽とする（GitHub が受けた後で、答えの読み取りだけが失敗した場合がある）。
 private struct SendFailure: Error {
   let failure: GitHubFailure
-  let mayHaveLanded: Bool
+  let provesUnapplied: Bool
 }
 
 /// すぐ公開する返信の REST の呼び出し（`POST repos/{owner}/{repo}/pulls/{番号}/comments/{最初のコメント}/replies`）。本文は
