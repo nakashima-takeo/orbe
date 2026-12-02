@@ -44,10 +44,6 @@ extension SurfaceView {
     return ghosttyMods(from: flags)
   }
 
-  func ghosttyLinkAwareMods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {
-    Self.ghosttyLinkAwareMods(from: flags)
-  }
-
   /// 指定された修飾・リンク判定可否・マウスキャプチャ状態から libghostty へ送出する最終修飾値を返す。
   static func resolvedMouseMods(
     flags: NSEvent.ModifierFlags, linkAware: Bool, captured: Bool
@@ -55,7 +51,7 @@ extension SurfaceView {
     (linkAware && !captured) ? ghosttyLinkAwareMods(from: flags) : ghosttyMods(from: flags)
   }
 
-  /// 左ドラッグ／左クリック解放における強制外部クリック継続可否と送出修飾値を決定する。
+  /// 左クリック解放における強制外部クリック継続可否と送出修飾値を決定する。
   static func resolvedLeftMouseRelease(
     downPoint: NSPoint?,
     currentPoint: NSPoint,
@@ -109,6 +105,13 @@ extension SurfaceView {
     {
       ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
     }
+  }
+
+  /// 物理ドラッグ中の一時フォーカス喪失で留保した未解放左押下を、物理ボタンが既に離れている場合に回収する。
+  func releaseDeferredGhosttyLeftPressIfButtonReleased() {
+    guard !isLeftMouseDown, hasUnreleasedGhosttyLeftPress, (pressedMouseButtons() & 1) == 0
+    else { return }
+    releaseUnreleasedGhosttyLeftPressIfNeeded()
   }
 
   private func releaseStaleLeftMousePressIfButtonReleased() {
@@ -165,21 +168,17 @@ extension SurfaceView {
 
   override func mouseDragged(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
-    let captured = surfacePtr.map(ghostty_surface_mouse_captured) ?? false
-    let resolved = Self.resolvedLeftMouseRelease(
-      downPoint: leftMouseDownPoint, currentPoint: point,
-      wasForceExternal: leftMouseDownForceExternal,
-      flags: event.modifierFlags, captured: captured)
     if leftMouseDownForceExternal, let start = leftMouseDownPoint,
       !Self.isWithinForceExternalClickJitter(from: start, to: point)
     {
       leftMouseDownForceExternal = false
     }
-    mousePos(point, flags: event.modifierFlags, linkAware: resolved.fireForceExternal)
+    mousePos(point, flags: event.modifierFlags, linkAware: leftMouseDownForceExternal)
   }
 
   override func flagsChanged(with event: NSEvent) {
     super.flagsChanged(with: event)
+    releaseDeferredGhosttyLeftPressIfButtonReleased()
     guard !hasMarkedText(), !hasActiveLeftMousePress, pressedMouseButtons() == 0,
       let window, window.isKeyWindow, window.firstResponder === self,
       let surface = surfacePtr,
@@ -220,6 +219,7 @@ extension SurfaceView {
 
   override func mouseExited(with event: NSEvent) {
     hasPointerInViewport = false
+    releaseDeferredGhosttyLeftPressIfButtonReleased()
     // ドラッグ中は viewport 外でも mouseDragged が来るので送らない。
     guard !hasActiveLeftMousePress, pressedMouseButtons() == 0, let surface = surfacePtr else {
       return

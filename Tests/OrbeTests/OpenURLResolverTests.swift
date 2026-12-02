@@ -86,8 +86,6 @@ final class OpenURLResolverTests: OrbeTestCase {
   }
 
   func testSurfaceViewForceExternalModifiersBridgeOnlyExactCommandOption() {
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 400, height: 200), cwd: "/tmp")
-
     XCTAssertTrue(SurfaceView.isForceExternalLinkModifiers([.command, .option]))
     XCTAssertTrue(SurfaceView.isForceExternalLinkModifiers([.command, .option, .capsLock]))
     XCTAssertFalse(SurfaceView.isForceExternalLinkModifiers([.command]))
@@ -110,19 +108,19 @@ final class OpenURLResolverTests: OrbeTestCase {
         from: NSPoint(x: 10, y: 10), to: NSPoint(x: 14, y: 10)),
       "3pt を超える移動はドラッグ扱い")
 
-    let cmdMods = view.ghosttyLinkAwareMods([.command])
-    let cmdOptMods = view.ghosttyLinkAwareMods([.command, .option])
+    let cmdMods = SurfaceView.ghosttyLinkAwareMods(from: [.command])
+    let cmdOptMods = SurfaceView.ghosttyLinkAwareMods(from: [.command, .option])
     XCTAssertEqual(cmdOptMods, cmdMods, "⌘⌥ は libghostty のリンク判定向けに ⌘ 単体と同一修飾へ写像される")
     XCTAssertEqual(
-      view.ghosttyLinkAwareMods([.command, .option, .capsLock]),
-      view.ghosttyMods([.command, .capsLock]),
+      SurfaceView.ghosttyLinkAwareMods(from: [.command, .option, .capsLock]),
+      SurfaceView.ghosttyMods(from: [.command, .capsLock]),
       "CapsLock 併用時も ⌘⌥ から .option のみを除いて橋渡しする")
     XCTAssertEqual(
-      view.ghosttyLinkAwareMods([.option]), view.ghosttyMods([.option]),
+      SurfaceView.ghosttyLinkAwareMods(from: [.option]), SurfaceView.ghosttyMods(from: [.option]),
       "⌥ 単体は変換せず矩形選択・端末挙動を維持する")
     XCTAssertEqual(
-      view.ghosttyLinkAwareMods([.command, .option, .shift]),
-      view.ghosttyMods([.command, .option, .shift]),
+      SurfaceView.ghosttyLinkAwareMods(from: [.command, .option, .shift]),
+      SurfaceView.ghosttyMods(from: [.command, .option, .shift]),
       "他修飾が混ざる場合は変換しない")
   }
 

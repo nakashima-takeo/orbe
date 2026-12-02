@@ -336,7 +336,8 @@ extension SurfaceMouseHandoffTests {
     let otherCell = NSPoint(x: point.x + 120, y: point.y + 40)
     defer { surface.pressedMouseButtons = { NSEvent.pressedMouseButtons } }
 
-    // 1. 物理ドラッグ中の一時フォーカス喪失は未解放フラグを保持し、物理解放後の mouseEntered で解放する。
+    // 1. 物理ドラッグ中の一時フォーカス喪失は未解放フラグを保持し、
+    //    物理解放後の mouseEntered・キーボード復帰（setSurfaceFocus / flagsChanged）・mouseExited の各経路で解放する。
     XCTAssertTrue(window.makeFirstResponder(surface))
     surface.pressedMouseButtons = { 1 }
     surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
@@ -349,6 +350,48 @@ extension SurfaceMouseHandoffTests {
       with: try makeEnterExitEvent(.mouseEntered, at: otherCell, flags: [.command], in: window))
     XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の mouseEntered で libghostty 左押下を解放")
     XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+
+    // 1-b. 他アプリ上で物理解放した後にキーボードで窓復帰（setSurfaceFocus(true)）すると即解放され、静止 flagsChanged が効く。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress)
+    XCTAssertFalse(surface.isLeftMouseDown)
+    surface.pressedMouseButtons = { 0 }
+    window.isKey = true
+    XCTAssertFalse(
+      surface.hasUnreleasedGhosttyLeftPress, "物理解放後のキーボード復帰（setSurfaceFocus(true)）で左押下を解放")
+    window.pointer = otherCell
+    surface.flagsChanged(with: try makeFlagsEvent([.command, .option], in: window))
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+
+    // 1-c. 窓復帰後に物理解放された状態で静止 flagsChanged が届いた経路でも左押下を解放しホバー再評価を通す。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    window.isKey = true
+    XCTAssertTrue(surface.hasUnreleasedGhosttyLeftPress, "復帰時に物理押下中ならまだ留保する")
+    surface.pressedMouseButtons = { 0 }
+    window.pointer = otherCell
+    surface.flagsChanged(with: try makeFlagsEvent([.command], in: window))
+    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の flagsChanged で左押下を解放")
+    XCTAssertEqual(surface.lastSentMouseMods, GHOSTTY_MODS_SUPER)
+    XCTAssertFalse(ghostty_surface_has_selection(ptr))
+
+    // 1-d. 物理解放後に mouseExited が発火した経路でも左押下を解放しホバーキャッシュをクリアする。
+    surface.pressedMouseButtons = { 1 }
+    surface.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: point, flags: [], in: window))
+    window.isKey = false
+    window.isKey = true
+    surface.lastSentMouseMods = GHOSTTY_MODS_SUPER
+    surface.pressedMouseButtons = { 0 }
+    surface.mouseExited(
+      with: try makeEnterExitEvent(.mouseExited, at: point, flags: [], in: window))
+    XCTAssertFalse(surface.hasUnreleasedGhosttyLeftPress, "物理解放後の mouseExited で左押下を解放")
+    XCTAssertFalse(surface.hasPointerInViewport)
+    XCTAssertNil(surface.lastSentMouseMods, "解放後の mouseExited で負座標送信・キャッシュクリアまで進む")
     XCTAssertFalse(ghostty_surface_has_selection(ptr))
 
     // 2. 非フォーカス露出端末（右シート焦点中）のリンクホバーが非キー化・viewDidHide・デタッチで解除される。
