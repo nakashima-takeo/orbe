@@ -29,8 +29,9 @@ extension GitHubCLIReviewTests {
     }
   }
 
-  /// 返信が届いたか分からない失敗では、返信のために作ったレビューを消さずに返す。届いたか分からない失敗は、接続の切断、HTTP 5xx、
-  /// GraphQL のエラーがあっても書き込みの値が返ったとき、gh が終了コード 0 で終わったのに答えが読めないとき、時間切れ。
+  /// 返信が届いたか分からない失敗では、返信のために作ったレビューを消さずに返す。届いたか分からない失敗は次の六つ。接続の切断。HTTP 5xx。
+  /// GraphQL のエラーがあっても書き込みの値が返ったとき。種類（`type`）の無い GraphQL のエラー（GitHub 内部の時間切れなど）。
+  /// gh が終了コード 0 で終わったのに答えが読めないとき。時間切れ。
   func testACreatedReviewIsKeptWhenTheReplyMayHaveLanded() throws {
     let failures = [
       (
@@ -43,6 +44,13 @@ extension GitHubCLIReviewTests {
         "GraphQL のエラーがあっても書き込みの値が返った",
         #"{"data":{"m":{"comment":{"id":"C9"}}},"errors":[{"type":"FORBIDDEN","message":"x"}]}"#,
         "gh: x\n", "1"
+      ),
+      (
+        "種類の無い GraphQL のエラー（GitHub 内部の時間切れ）",
+        #"{"data":null,"errors":[{"message":"Something went wrong while executing your query. "#
+          + #"This may be the result of a timeout"}]}"#,
+        "gh: Something went wrong while executing your query. This may be the result of a timeout\n",
+        "1"
       ),
       ("答えが読めない", #"{"data":{"m":null}}"#, "", "0"),
     ]
