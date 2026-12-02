@@ -56,13 +56,11 @@ final class PullRequestFakeGitHub {
           ) { completion(GitHubReviewWriteResult(pendingReview: $0, failure: $1)) })
       },
       reply: { [unowned self] reply, _, pendingReview, reviewedCommit, completion in
+        let answer = { completion(GitHubReplyResult(pendingReview: $0, outcome: $1)) }
         reviewWrites.append(
           PullRequestFakeReviewWrite(
-            request: .reply(reply), pendingReview: pendingReview, reviewedCommit: reviewedCommit
-          ) { pendingReview, failure in
-            let outcome = failure.map { GitHubReplyResult.Outcome.failed($0) } ?? .passed
-            completion(GitHubReplyResult(pendingReview: pendingReview, outcome: outcome))
-          })
+            request: .reply(reply), pendingReview: pendingReview, reviewedCommit: reviewedCommit,
+            done: { answer($0, $1.map { .failed($0) } ?? .passed) }, doneReplying: answer))
       },
       results: { [unowned self] _, completion in
         resultsReads += 1
@@ -93,6 +91,14 @@ final class PullRequestFakeGitHub {
     write.done(pendingReview ?? write.pendingReview, failure)
   }
 
+  /// 最初のレビューへの書き込み（返信であること）を、返信の結果 `outcome` と、その後の未送信のレビュー `pendingReview`（省けば
+  /// 送る前のまま）で返す。
+  func finishReply(_ outcome: GitHubReplyResult.Outcome, pendingReview: String?? = .none) {
+    let write = reviewWrites.removeFirst()
+    guard let done = write.doneReplying else { preconditionFailure("最初の書き込みが返信でない") }
+    done(pendingReview ?? write.pendingReview, outcome)
+  }
+
   func answerContent(at index: Int = 0) {
     contentRequests.remove(at: index)(content)
   }
@@ -119,6 +125,8 @@ struct PullRequestFakeReviewWrite {
   let reviewedCommit: String
   /// 書き込みの後の未送信のレビューと、失敗の種類で答える。
   let done: (String?, GitHubFailure?) -> Void
+  /// 返信なら、書き込みの後の未送信のレビューと、返信の結果で答える。
+  var doneReplying: ((String?, GitHubReplyResult.Outcome) -> Void)?
 }
 
 /// 差し替えの構造体が受けた確認済みの書き込み 1 回。
