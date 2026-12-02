@@ -331,6 +331,9 @@ final class GitHubCLI {
     env["PATH"] = ShellPATH.shared.value()
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["NO_COLOR"] = "1"
+    // デバッグログはリクエストとレスポンスのボディを標準エラーに混ぜ、エラー文の文字列照合による判定（`GitHubFailure`）を誤らせる。
+    env["GH_DEBUG"] = nil
+    env["DEBUG"] = nil
     return env
   }
 
