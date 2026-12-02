@@ -18,15 +18,17 @@ extension EditorPaneView {
     bounds.width - Theme.Stroke.hairline - Theme.Layout.editorBodyMinWidth
   }
 
-  /// 左の列の境の当たりを結ぶ——掴んだ起点は左の列の表示幅、ドラッグで幅を変え、離すと書き戻す。
+  /// 左の列の境の当たりを結ぶ——掴んだときの起点は左の列の表示幅とし、ドラッグで幅を変え、離すと書き戻し、
+  /// ダブルクリックで標準の幅に戻す。
   func wireSidebarHandle() {
     sidebarHandle.shownWidth = { [weak self] in self?.shownSidebarWidth ?? 0 }
     sidebarHandle.onDrag = { [weak self] width in self?.resizeSidebar(to: width) }
     sidebarHandle.onRelease = { [weak self] in self?.sidebar.commit() }
+    sidebarHandle.onDoubleClick = { [weak self] in self?.sidebar.resetWidth() }
   }
 
-  /// ドラッグ中の幅。上限は本体に最低幅が残るまで（下限は状態が守る）。面が狭くて左の列を下限まで
-  /// も出せないときは掴んでも動かせないので、記憶に触れない。境が動かないドラッグ（切り詰め中に上限へ
+  /// ドラッグ中の幅。面が決めるのは本体に最低幅が残るまでで、幅の範囲は状態が守る。面が狭くて左の列を下限の幅
+  /// すら出せないときは掴んでも動かせないので、記憶に触れない。境が動かないドラッグ（切り詰め中に上限へ
   /// 押し付ける）も記憶を書き換えない——記憶は「境を動かした」ときだけ変わる。
   func resizeSidebar(to width: CGFloat) {
     let ceiling = sidebarCeiling
@@ -157,7 +159,12 @@ extension EditorPaneView {
     for host in [sideHost, faceHost, overviewHost, headerHost] as [NSView] {
       host.clipsToBounds = true
     }
-    sidebarHandle.autoresizingMask = []
+    let highlight = ColumnResizeHandle.Highlight(
+      color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)
+    for handle in [sidebarHandle, diffDividerHandle] {
+      handle.autoresizingMask = []
+      handle.highlight = highlight
+    }
     belowBar.addSubview(sidebarHandle)
     dockHost.wantsLayer = true
     dockHost.layer?.isOpaque = false
@@ -168,14 +175,14 @@ extension EditorPaneView {
     addSubview(confirmHost)
     diffDivider.wantsLayer = true
     diffDivider.autoresizingMask = []
-    diffDividerHandle.autoresizingMask = []
   }
 
   override func layout() {
-    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方を
-    // 替える・面の枠を置く、は面への 1 つの取引にまとめる。
+    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方と
+    // 文書の見え方を替えることと面の枠を置くことは、面への 1 つの取引にまとめる。
     transactSurfaces {
       fitDiffMode()
+      fitDocumentLook()
       placeBodySurfaces()
     }
     super.layout()
@@ -194,12 +201,12 @@ extension EditorPaneView {
       x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width,
       height: min(
         Theme.Layout.editorDiffHeader + Theme.Layout.editorDiffHeaderShadow, bodyRect.height))
-    // 当たりは境を動かせるときだけ（`resizeSidebar` の guard と同じ条件）——動かない面に出すと本体の左 1pt を
-    // 覆ってリサイズカーソルだけが出る。
+    // 当たりは境を動かせるときだけ（`resizeSidebar` の guard と同じ条件）——動かない面に出すと本体の左端を
+    // 覆ってリサイズカーソルだけが出る。当たりの中央は hairline の中央。
     sidebarHandle.isHidden =
       !sidebar.isOpen || sidebarCeiling < Theme.Layout.editorSidebarMinWidth
     sidebarHandle.frame = NSRect(
-      x: sideWidth - Theme.Stroke.hairline - Theme.Layout.editorSidebarHandle / 2, y: bar,
+      x: sideWidth - (Theme.Stroke.hairline + Theme.Layout.editorSidebarHandle) / 2, y: bar,
       width: Theme.Layout.editorSidebarHandle, height: below)
     layoutDock()
     layoutItemList()
@@ -223,8 +230,8 @@ extension EditorPaneView {
     }
   }
 
-  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ 4pt。左の列の境と並列の diff の境）は
-  /// 面の端と重なり、見出しの影は面の上端に掛かるので、テキスト面はどれよりも下。
+  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ。左の列の境と並列の diff の境）は
+  /// 面の端と重なり、見出しの影は面の上端に掛かるので、テキスト面はそのどちらよりも下。
   func install(_ surface: any TextSurface) {
     surface.host = self
     let view = surface.view
@@ -237,6 +244,19 @@ extension EditorPaneView {
   func placeBodySurfaces() {
     document?.surface.view.frame = bodyRect
     if let diff { layoutDiff(diff) }
+  }
+
+  /// 今のエディター面の幅で文書に載せる見え方——エディター面の幅が `editorMinimapHiddenWidth` 以下ならミニマップを
+  /// 出さない（条件は、左の列の幅に依らないエディター面の幅）。
+  var documentLook: SurfaceLook {
+    .code(showsMinimap: bounds.width > Theme.Layout.editorMinimapHiddenWidth)
+  }
+
+  /// 本体が文書なら、そのテキスト面の見え方を今のエディター面の幅に合わせる（配置の最初に呼ぶ）。差分の見せ方と同じく、
+  /// エディター面が見えていない間は替えず、見えたときの配置で合わせる。
+  func fitDocumentLook() {
+    guard isFaceVisible, let document else { return }
+    documentLook.apply(to: document.surface)
   }
 
   /// 本体の面への操作を、1 つの取引にまとめる（→ `EditorSurfaces.transact`）。

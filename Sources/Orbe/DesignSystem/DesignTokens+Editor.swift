@@ -190,14 +190,19 @@ extension Theme.Typography {
 extension Theme.Layout {
   /// 上のバーの高さ（下端の hairline を含む）。
   static let editorBar: CGFloat = 36
-  /// 左の列の既定の幅（ドラッグで可変・app-state に記憶）。右の hairline 1 はこの外側に足し、合わせて 264。
-  static let editorSidebar: CGFloat = 263
-  /// 左の列の幅の下限。
-  static let editorSidebarMinWidth: CGFloat = 160
-  /// 本体（テキスト面）に残す最低幅。左の列の幅の上限と、狭い面で表示幅を切り詰める規則が使う。
+  /// 左の列の標準の幅（ドラッグで可変・app-state に記憶・境のダブルクリックでこの幅に戻る）。右の hairline 1 はこの外側に足す。
+  static let editorSidebar: CGFloat = 264
+  /// 左の列の幅の下限と上限（どちらも右の hairline を含まない）。
+  static let editorSidebarMinWidth: CGFloat = 180
+  static let editorSidebarMaxWidth: CGFloat = 480
+  /// 本体（テキスト面）に残す最低幅。狭い面で左の列の表示幅を切り詰める規則と、ドラッグで広げられる幅の上限に使う。
   static let editorBodyMinWidth: CGFloat = 160
-  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅。
-  static let editorSidebarHandle: CGFloat = 4
+  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅（hairline と、その左右 3 ずつ）。
+  static let editorSidebarHandle: CGFloat = 7
+  /// 境の当たりにポインタが載っている間とドラッグ中に、境の線に重ねて描く線の幅（hairline 1 と、その左右 0.75 ずつ）。
+  static let editorResizeHighlight: CGFloat = 2.5
+  /// ソース管理パネルの、親とグラフの枠の境に置くドラッグの当たりの高さ。
+  static let editorScmSplitHandle: CGFloat = 4
   /// キーの札の高さと最小幅・左右の余白・角丸・中の印の大きさ。
   static let editorKeyCap: CGFloat = 18
   static let editorKeyCapPadX: CGFloat = 4
@@ -285,6 +290,8 @@ extension Theme.Layout {
   /// ミニマップの幅の上限（字の左のガター込み。VS Code の maxColumn 120 × 1 字 1pt）。幅は本文の幅から計算し、
   /// 列が狭ければ細くなる。
   static let editorMinimapMaxWidth: CGFloat = 120
+  /// ミニマップを出さないエディター面の幅の上限（この幅以下の面では、Files の画面の文書にミニマップを出さない）。
+  static let editorMinimapHiddenWidth: CGFloat = 1080
   /// 折りたたみのシェブロン。
   static let editorChevron: CGFloat = 16
   /// 検索パネル。見出しの高さ・左右の余白・部品の間、入力欄の高さと下の余白・件数の文の上の余白・オプションの角・結果の
