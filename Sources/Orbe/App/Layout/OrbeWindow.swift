@@ -15,6 +15,10 @@ class OrbeWindow: NSWindow {
   /// 非 `nil` の間は、その境界の外側へ抜けるキービュー遷移を抑止する。
   var keyViewContainmentBoundary: (() -> NSView?)?
 
+  /// キービュー循環（`Tab` / `Shift+Tab`）での進入を禁止するサブツリーを返す。
+  /// 非 `nil` の間（前面ホストオーバーレイ表示中など）は、そのサブツリー配下へ移動するキービュー遷移を抑止する。
+  var keyViewBlockedSubtree: (() -> NSView?)?
+
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
@@ -78,14 +82,32 @@ class OrbeWindow: NSWindow {
   }
 
   private func allowKeyViewTransition(from origin: NSView?, following: Bool) -> Bool {
-    guard let boundary = keyViewContainmentBoundary?() else { return true }
-    guard let origin else { return false }
-    let start = Self.fieldEditorHost(of: origin) ?? origin
-    let candidate = following ? start.nextValidKeyView : start.previousValidKeyView
-    guard let candidate else { return false }
-    guard candidate === boundary || candidate.isDescendant(of: boundary) else { return false }
-    if start !== boundary && candidate === boundary { return false }
+    let boundary = keyViewContainmentBoundary?()
+    let blocked = keyViewBlockedSubtree?()
+    guard boundary != nil || blocked != nil else { return true }
+    let start = origin.map { Self.fieldEditorHost(of: $0) ?? $0 }
+    let candidate = nextKeyViewCandidate(from: start, following: following)
+    if let boundary {
+      guard let start, let candidate else { return false }
+      guard candidate === boundary || candidate.isDescendant(of: boundary) else { return false }
+      if start !== boundary && candidate === boundary { return false }
+    }
+    if let blocked {
+      guard let candidate else { return false }
+      if candidate === blocked || candidate.isDescendant(of: blocked) { return false }
+    }
     return true
+  }
+
+  private func nextKeyViewCandidate(from start: NSView?, following: Bool) -> NSView? {
+    if let start {
+      return following ? start.nextValidKeyView : start.previousValidKeyView
+    }
+    if let initial = initialFirstResponder as? NSView {
+      if initial.acceptsFirstResponder { return initial }
+      return following ? initial.nextValidKeyView : initial.previousValidKeyView
+    }
+    return following ? contentView?.nextValidKeyView : contentView?.previousValidKeyView
   }
 
   private static func fieldEditorHost(of responder: NSResponder?) -> NSView? {

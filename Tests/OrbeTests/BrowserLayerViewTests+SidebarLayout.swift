@@ -74,7 +74,7 @@ extension BrowserLayerViewTests {
     // 対の確認: 非編集中なら下層焦点からの閉鎖で focusBrowser() が走る。
     browser.setSidebarOpen(true)
     XCTAssertTrue(window.makeFirstResponder(outsider))
-    XCTAssertFalse(browser.isEditingAnyURL)
+    XCTAssertFalse(browser.isEditingAnyChromeInput)
     browser.setSidebarOpen(false)
     XCTAssertTrue(window.firstResponder === browser, "非編集中は setSidebarOpen(false) でブラウザへ焦点")
   }

@@ -205,6 +205,7 @@ extension BrowserLayerView {
   /// 明示確定（Enter）。HTTP(S) URL 遷移または Google 検索なら遷移して編集と狭幅オーバーレイを閉じ `focusTarget` へ戻す。
   /// 空入力や非 HTTP(S) スキーム明示入力は拒否して編集欄に留める。
   func commitURLEditing(_ text: String) -> Bool {
+    guard mode.isOpen, !isHostOverlayOpen else { return false }
     let targetURL: URL
     switch BrowserURLInput.resolveInput(text) {
     case .navigate(let url), .search(let url, _):

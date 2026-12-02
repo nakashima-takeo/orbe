@@ -205,9 +205,7 @@ extension BrowserLayerView {
     guard mode.isOpen else { return }
     closePopover()
     endURLEditingKeepingFocus()
-    if isSidebarOverlay {
-      closeSidebarOverlay(focusingBrowser: false)
-    }
+    closeSidebarOverlay(focusingBrowser: false)
     guard session.openTab(section: .today, url: nil, activate: true) != nil else {
       focusBrowser()
       return
@@ -233,7 +231,7 @@ extension BrowserLayerView {
   func reopenClosedTabFromShortcut() {
     guard mode.isOpen else { return }
     guard session.store.nextReopenableClosedTab() != nil else { return }
-    let wasEditing = isEditingAnyURL
+    let wasEditing = isEditingURL
     closePopover()
     endURLEditingKeepingFocus()
     reclaimFocusToSelfIfInside(newTabHost)
@@ -286,6 +284,7 @@ extension BrowserLayerView {
   }
 
   func commitNewTabURL(_ text: String) -> Bool {
+    guard mode.isOpen, !isHostOverlayOpen else { return false }
     let targetURL: URL
     switch BrowserURLInput.resolveInput(text) {
     case .navigate(let url), .search(let url, _):

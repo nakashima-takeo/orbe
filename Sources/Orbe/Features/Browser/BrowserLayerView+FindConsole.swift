@@ -171,6 +171,7 @@ extension BrowserLayerView {
   }
 
   func evaluateConsoleInput(_ raw: String) -> Bool {
+    guard mode.isOpen, !isHostOverlayOpen else { return false }
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !effectiveShowingHandoffCard, let runtime = mountedRuntime,
       runtime.hasNavigated

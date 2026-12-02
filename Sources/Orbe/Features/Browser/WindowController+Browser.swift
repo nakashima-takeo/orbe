@@ -42,6 +42,10 @@ extension WindowController {
       guard let self, self.model.overlay == .none else { return nil }
       return self.browserView.keyViewContainmentBoundary
     }
+    window.keyViewBlockedSubtree = { [weak self] in
+      guard let self, self.model.overlay != .none else { return nil }
+      return self.model.stage
+    }
     browserView.isHostOverlayPresented = { [weak self] in
       guard let self else { return false }
       return self.model.overlay != .none
@@ -195,8 +199,9 @@ extension WindowController {
     syncBrowserAppleHandoffActivity()
   }
 
-  /// 窓の key 状態と実 first responder からブラウザ層の見た目（影・左層ベール・ツールバー減光）を同期する。
+  /// 窓の key 状態・前面オーバーレイ非表示・実 first responder からブラウザ層の見た目（影・左層ベール・ツールバー減光）を同期する。
   func syncBrowserFocusVisual() {
-    browserView.setFocused(window.isKeyWindow && browserView.focusIsInside)
+    browserView.setFocused(
+      window.isKeyWindow && model.overlay == .none && browserView.focusIsInside)
   }
 }
