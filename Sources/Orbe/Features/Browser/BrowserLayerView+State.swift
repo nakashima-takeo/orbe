@@ -259,13 +259,6 @@ extension BrowserLayerView {
     let closingWidth: CGFloat? =
       previous.isOpen && next == .closed && sheetView.frame.width > 0
       ? sheetView.frame.width : nil
-    if next.isOpen {
-      session.cancelActiveTabDialogs()
-    } else {
-      session.cancelAllPendingDialogs()
-      closeFindBar(focusingBrowser: false)
-      toastModel.clear()
-    }
     closePopover()
     if !next.isOpen && wasNarrowOverlay {
       switch previous {
@@ -277,11 +270,13 @@ extension BrowserLayerView {
     mode = next
     toolbar.mode = next
     if next.isOpen {
+      session.cancelActiveTabDialogs()
       endURLEditingKeepingFocus()
     } else {
+      session.cancelAllPendingDialogs()
+      closeFindBar(focusingBrowser: false)
+      toastModel.clear()
       endURLEditingExternally()
-    }
-    if !next.isOpen {
       isPeeking = false
       toolbar.isPeeking = false
       isSheetHovered = false

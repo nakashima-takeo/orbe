@@ -19,7 +19,7 @@ extension BrowserTabRuntime: WKNavigationDelegate {
       if canStartDownload?() ?? true, isAllowedSameOriginFrame(navigationAction.sourceFrame),
         let scheme, Self.allowedDownloadSchemes.contains(scheme)
       {
-        if isMainOrNew, scheme == "http" || scheme == "https", let url,
+        if scheme == "http" || scheme == "https", let url,
           shouldInterceptMainFrameNavigation?(url, true) == true
         {
           decisionHandler(.cancel)

@@ -179,13 +179,13 @@ extension BrowserLayerView {
 
   func openPopover(_ next: BrowserPopoverState) {
     guard mode.isOpen else { return }
-    session.cancelActiveTabDialogs()
     endURLEditingKeepingFocus()
     reclaimFocusToSelfIfInside(contentStage)
     reclaimFocusToSelfIfInside(popoverHost)
     popoverModel.state = next
     toolbar.isMoreMenuOpen = next == .moreMenu
     popoverHost.isHidden = false
+    session.cancelActiveTabDialogs()
     needsLayout = true
     layoutSubtreeIfNeeded()
     focusBrowser()

@@ -28,8 +28,9 @@ extension BrowserDownloadTests {
     }
 
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
-    let (session, _) = try makeActiveSessionWithRuntime(now: { clock })
+    let (session, runtime) = try makeActiveSessionWithRuntime(now: { clock })
     defer { session.stop(flushingActiveTab: false) }
+    let profileId = runtime.profileId
 
     // 同一 host:port あたり 6 接続制限を避けるため 2 台へ分散して 8 本同時進行を作る。
     let initialURLs = [
@@ -41,8 +42,8 @@ extension BrowserDownloadTests {
       clock += 1
       _ = session.openTab(url: url)
       pumpMain(
-        until: { session.downloadManager.activeDownloads.count == idx + 1 }, timeout: 8,
-        "\(idx + 1) 本目が進行中になる")
+        until: { session.downloadManager.activeDownloads(for: profileId).count == idx + 1 },
+        timeout: 8, "\(idx + 1) 本目が進行中になる")
     }
 
     // 9 本目は didBecome 到達後に同時 8 件上限で即却下され一覧へ追加されない。
@@ -53,18 +54,20 @@ extension BrowserDownloadTests {
     clock += 1
     extraRuntime.load(serverA.url(for: "/s5"))
     pumpMain(until: { spy.responseDownloadCount == 1 }, timeout: 8, "9 本目が didBecome へ到達する")
-    XCTAssertEqual(session.downloadManager.activeDownloads.count, 8, "9 本目は同時上限 8 で却下される")
+    XCTAssertEqual(
+      session.downloadManager.activeDownloads(for: profileId).count, 8,
+      "9 本目は同時上限 8 で却下される")
     XCTAssertEqual(session.downloadManager.items.count, 8)
 
     // 1 本キャンセルして枠を空けると 10 本目が受理される。
-    let firstId = try XCTUnwrap(session.downloadManager.activeDownloads.first?.id)
+    let firstId = try XCTUnwrap(session.downloadManager.activeDownloads(for: profileId).first?.id)
     session.downloadManager.cancel(firstId)
-    XCTAssertEqual(session.downloadManager.activeDownloads.count, 7)
+    XCTAssertEqual(session.downloadManager.activeDownloads(for: profileId).count, 7)
 
     clock += 6
     extraRuntime.load(serverB.url(for: "/s10"))
     pumpMain(
-      until: { session.downloadManager.activeDownloads.count == 8 }, timeout: 8,
+      until: { session.downloadManager.activeDownloads(for: profileId).count == 8 }, timeout: 8,
       "空き枠ができた後は新規ダウンロードが再び受理される")
   }
 
@@ -91,7 +94,7 @@ extension BrowserDownloadTests {
       pumpMain(
         until: {
           session.downloadManager.items.count == i
-            && session.downloadManager.activeDownloads.isEmpty
+            && session.downloadManager.activeDownloads(for: runtime.profileId).isEmpty
         },
         timeout: 8, "バースト \(i) 件目完了")
     }
@@ -110,7 +113,8 @@ extension BrowserDownloadTests {
     runtime.load(fastURL)
     pumpMain(
       until: {
-        session.downloadManager.items.count == 11 && session.downloadManager.activeDownloads.isEmpty
+        session.downloadManager.items.count == 11
+          && session.downloadManager.activeDownloads(for: runtime.profileId).isEmpty
       },
       timeout: 8, "5 秒経過後は再び受理される")
 
@@ -119,28 +123,19 @@ extension BrowserDownloadTests {
   }
 
   private func assertHistoryLimitPreservesInProgress() throws {
-    let server = try LocalLoopbackHTTPServer(responses: [
+    var routes: [String: LocalLoopbackHTTPServer.Route] = [
       "/hold": .partialBinary(
         contentType: "application/octet-stream",
         headers: [("Content-Disposition", "attachment; filename=\"keep-active.bin\"")],
-        head: Data("a".utf8), totalLength: 1024 * 1024),
-      "/done1": .response(
+        head: Data("a".utf8), totalLength: 1024 * 1024)
+    ]
+    for i in 1...4 {
+      routes["/done\(i)"] = .response(
         status: "200 OK", contentType: "application/octet-stream",
-        headers: [("Content-Disposition", "attachment; filename=\"done-1.bin\"")],
-        body: Data("1".utf8)),
-      "/done2": .response(
-        status: "200 OK", contentType: "application/octet-stream",
-        headers: [("Content-Disposition", "attachment; filename=\"done-2.bin\"")],
-        body: Data("2".utf8)),
-      "/done3": .response(
-        status: "200 OK", contentType: "application/octet-stream",
-        headers: [("Content-Disposition", "attachment; filename=\"done-3.bin\"")],
-        body: Data("3".utf8)),
-      "/done4": .response(
-        status: "200 OK", contentType: "application/octet-stream",
-        headers: [("Content-Disposition", "attachment; filename=\"done-4.bin\"")],
-        body: Data("4".utf8)),
-    ])
+        headers: [("Content-Disposition", "attachment; filename=\"done-\(i).bin\"")],
+        body: Data("\(i)".utf8))
+    }
+    let server = try LocalLoopbackHTTPServer(responses: routes)
     defer { server.stop() }
 
     // 4-a. 実 WKDownload 経路: maxHistoryItems DI (4 件) で進行中保護と最古完了破棄を検証。
@@ -154,12 +149,15 @@ extension BrowserDownloadTests {
 
     let holdTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
     let holdRuntime = try XCTUnwrap(session.ensureRuntime(for: holdTab))
+    let profileId = holdRuntime.profileId
     holdRuntime.load(server.url(for: "/hold"))
     pumpMain(
-      until: { manager.activeDownloads.contains { $0.filename == "keep-active.bin" } },
+      until: {
+        manager.activeDownloads(for: profileId).contains { $0.filename == "keep-active.bin" }
+      },
       timeout: 8, "最古の進行中項目が確定する")
     let pinnedInProgressId = try XCTUnwrap(
-      manager.activeDownloads.first { $0.filename == "keep-active.bin" }?.id)
+      manager.activeDownloads(for: profileId).first { $0.filename == "keep-active.bin" }?.id)
 
     let workTab = try XCTUnwrap(session.openTab(url: nil, activate: true))
     let workRuntime = try XCTUnwrap(session.ensureRuntime(for: workTab))

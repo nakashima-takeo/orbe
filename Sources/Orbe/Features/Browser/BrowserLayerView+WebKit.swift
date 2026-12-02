@@ -14,7 +14,7 @@ extension BrowserLayerView {
     let didSwitchTarget = displayedSpaceId != nextSpaceId || displayedTabId != nextTabId
     let preserveChrome = preservingChromeInteraction && !didSwitchTarget
     let wasFocused = focusIsInside
-    mountedRuntime?.dialogQueue.cancelAll()
+    let previousRuntime = mountedRuntime
     if didSwitchTarget {
       closePopover()
     }
@@ -31,6 +31,7 @@ extension BrowserLayerView {
     }
     displayedSpaceId = nextSpaceId
     displayedTabId = nextTabId
+    previousRuntime?.dialogQueue.cancelAll()
     attachRuntimeWebView(next)
     syncContentVisibility(for: next)
     syncToolbar(from: next)
@@ -189,15 +190,16 @@ extension BrowserLayerView {
 
   func beginURLEditing() {
     guard mode.isOpen, !isHostOverlayOpen, !isPeeking else { return }
-    prepareForToolbarAction(endingURLEditing: false)
-    if !focusIsInside {
-      focusBrowser()
-    }
+    closePopover()
     let fullRaw = toolbar.rawURL
     let capped = BrowserURLInput.cappedEditingText(fullRaw)
     toolbar.editingText = capped.text
     toolbar.truncatedEditOriginal = capped.wasTruncated ? (capped.text, fullRaw) : nil
     toolbar.isEditingURL = true
+    session.cancelActiveTabDialogs()
+    if !focusIsInside {
+      focusBrowser()
+    }
     toolbar.editSessionToken = max(1, toolbar.editSessionToken &+ 1)
   }
 

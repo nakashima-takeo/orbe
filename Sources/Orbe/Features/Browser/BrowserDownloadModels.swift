@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// ダウンロード項目の進行状態。
@@ -124,8 +125,13 @@ enum BrowserDownloadPath {
     let normalizedReserved = Set(reservedURLs.map { $0.standardizedFileURL.path.lowercased() })
     func isTaken(_ candidate: URL) -> Bool {
       let standardizedPath = candidate.standardizedFileURL.path
-      return normalizedReserved.contains(standardizedPath.lowercased())
+      if normalizedReserved.contains(standardizedPath.lowercased())
         || fileManager.fileExists(atPath: candidate.path)
+      {
+        return true
+      }
+      var st = stat()
+      return lstat(candidate.path, &st) == 0
     }
 
     let first = directory.appendingPathComponent(safe)
