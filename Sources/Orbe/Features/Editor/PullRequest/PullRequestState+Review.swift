@@ -58,6 +58,20 @@ extension PullRequestState {
 
   func isWritingReview(_ target: ReviewTarget) -> Bool { reviewWriteTargets.contains(target) }
 
+  /// 状態が知る、自分の未送信のレビュー。
+  struct KnownPendingReview: Equatable {
+    /// 積まれたコメントの件数（最後に読めたレビューのやりとりが、このレビューを読めていなければ nil）。
+    let comments: Int?
+  }
+
+  /// 状態が知る自分の未送信のレビュー（無ければ nil）——書き込みが名指しする未送信のレビューと同じ出どころ（読みの答えと
+  /// 書き込みの答え）から導く。
+  var knownPendingReview: KnownPendingReview? {
+    guard let id = pendingReviewID else { return nil }
+    let read = review?.pendingReview
+    return KnownPendingReview(comments: read?.id == id ? read?.commentCount : nil)
+  }
+
   /// diff の両端を求め終え、その先頭のコミットで中身とレビューのやりとりも読んでいる（diff・ファイルの列・スレッドと、送る
   /// レビューの版が揃う）。
   var isReviewAligned: Bool {
