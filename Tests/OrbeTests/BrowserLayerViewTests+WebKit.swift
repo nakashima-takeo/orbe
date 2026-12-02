@@ -113,7 +113,8 @@ extension BrowserLayerViewTests {
     }
     XCTAssertEqual(finishCount, 1, "遮断したメインフレーム遷移で完了回数が増えない")
 
-    // 危険な target="_blank"（about:blank / data: / カスタム / 不正ポート HTTP / 異オリジン・sandbox iframe）を独立に遮断検証する。
+    // 危険な target="_blank"（about:blank / data: / カスタム / 異オリジン・sandbox iframe）および
+    // UIDelegate の HTTP(S) URL 検証ガードを独立に検証する。
     try assertBlockedAndAllowedTargetBlankPaths(
       browser: browser, runtime: runtime, spy: spy, mainURL: mainURL, finishCount: { finishCount })
   }
@@ -256,7 +257,6 @@ extension BrowserLayerViewTests {
       <a id='blank' href='about:blank' target='_blank'>b</a>
       <a id='data' href='data:text/html,<h1>evil</h1>' target='_blank'>d</a>
       <a id='custom' href='orbe-blocked://launch' target='_blank'>c</a>
-      <a id='bad-http' href='http://127.0.0.1:0/bad' target='_blank'>p</a>
       <iframe id='dataFrame' src='data:text/html,<script>parent.postMessage("data-loaded","*")</script>'></iframe>
       <iframe id='sameFrame' src='/same-child'></iframe>
       <iframe id='crossFrame' src='\(crossURL)'></iframe>

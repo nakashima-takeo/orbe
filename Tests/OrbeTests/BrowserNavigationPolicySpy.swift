@@ -22,6 +22,7 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
   }
 
   weak var target: BrowserTabRuntime?
+  var capturedMainFrame: WKFrameInfo?
   var decisions: [(url: URL?, policy: WKNavigationActionPolicy)] = []
   var actionDecisions: [ActionDecision] = []
   var responseDecisions: [ResponseDecision] = []
@@ -51,6 +52,9 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
   ) {
     onBeforeDecidePolicy?(navigationAction)
+    if navigationAction.sourceFrame.isMainFrame {
+      capturedMainFrame = navigationAction.sourceFrame
+    }
     let url = navigationAction.request.url
     let shouldDownload = navigationAction.shouldPerformDownload
     let isMainSource = navigationAction.sourceFrame.isMainFrame
@@ -222,4 +226,21 @@ final class BrowserUIDelegateSpy: NSObject, WKUIDelegate {
       webView, runJavaScriptTextInputPanelWithPrompt: prompt, defaultText: defaultText,
       initiatedByFrame: frame, completionHandler: completionHandler)
   }
+}
+
+/// `WKUIDelegate.createWebViewWith` の URL 検証ガードを WebKit 側の事前拒否に依存せず決定論的に通す最小スタブ。
+@MainActor
+final class TargetBlankNavigationActionFake: WKNavigationAction {
+  private let fakeRequest: URLRequest
+  private let fakeSourceFrame: WKFrameInfo
+
+  init(url: URL, sourceFrame: WKFrameInfo) {
+    self.fakeRequest = URLRequest(url: url)
+    self.fakeSourceFrame = sourceFrame
+    super.init()
+  }
+
+  override var request: URLRequest { fakeRequest }
+  override var sourceFrame: WKFrameInfo { fakeSourceFrame }
+  override var targetFrame: WKFrameInfo? { nil }
 }

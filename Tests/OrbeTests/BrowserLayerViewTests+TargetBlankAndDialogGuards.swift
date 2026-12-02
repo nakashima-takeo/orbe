@@ -11,7 +11,7 @@ extension BrowserLayerViewTests {
   private struct BlockedTargetBlankCase {
     let label: String
     let js: String
-    let ack: String?
+    let ack: String
   }
 
   private struct TargetBlankCheckContext {
@@ -58,9 +58,46 @@ extension BrowserLayerViewTests {
       tabsBefore: browser.session.store.tabs.count,
       openNewTabCalls: { openNewTabCalls }, finishCount: finishCount)
     assertNonHTTPTargetBlankCancelledByPolicy(ctx)
+    try assertUIDelegateCreateWebViewValidatesHTTPNavigationURL(
+      runtime: runtime, mainFrame: try XCTUnwrap(spy.capturedMainFrame), validURL: mainURL)
     assertCreateWebViewBlockedPaths(ctx)
     XCTAssertEqual(browser.toolbar.displayURL?.path, "/main")
     try assertSameOriginIframeTargetBlankOpensTodayTab(ctx)
+  }
+
+  private func assertUIDelegateCreateWebViewValidatesHTTPNavigationURL(
+    runtime: BrowserTabRuntime, mainFrame: WKFrameInfo, validURL: URL
+  ) throws {
+    XCTAssertTrue(mainFrame.isMainFrame, "前提: 捕捉した本物のメインフレーム WKFrameInfo を用いる")
+    XCTAssertEqual(mainFrame.securityOrigin.host, validURL.host)
+
+    var directRequests: [URL?] = []
+    let savedOpen = runtime.onOpenNewTabRequest
+    runtime.onOpenNewTabRequest = { directRequests.append($0.url) }
+    defer { runtime.onOpenNewTabRequest = savedOpen }
+
+    let rejectedURLs: [(String, URL)] = [
+      ("不正ポート HTTP", try XCTUnwrap(URL(string: "http://127.0.0.1:0/bad"))),
+      ("about:blank", try XCTUnwrap(URL(string: "about:blank"))),
+      ("file:", try XCTUnwrap(URL(string: "file:///etc/passwd"))),
+      ("不正ホスト HTTP", try XCTUnwrap(URL(string: "http://./bad"))),
+    ]
+    for (label, url) in rejectedURLs {
+      let action = TargetBlankNavigationActionFake(url: url, sourceFrame: mainFrame)
+      let created = runtime.webView(
+        runtime.webView, createWebViewWith: runtime.webView.configuration, for: action,
+        windowFeatures: WKWindowFeatures())
+      XCTAssertNil(created, "\(label): createWebViewWith は常に nil を返す")
+      XCTAssertTrue(
+        directRequests.isEmpty, "\(label): isValidHTTPNavigationURL ガードで新規タブ要求を抑止する")
+    }
+
+    let validAction = TargetBlankNavigationActionFake(url: validURL, sourceFrame: mainFrame)
+    let created = runtime.webView(
+      runtime.webView, createWebViewWith: runtime.webView.configuration, for: validAction,
+      windowFeatures: WKWindowFeatures())
+    XCTAssertNil(created)
+    XCTAssertEqual(directRequests, [validURL], "対の肯定: 有効な HTTP(S) URL は新規タブ要求を発火する")
   }
 
   private func assertNonHTTPTargetBlankCancelledByPolicy(_ ctx: TargetBlankCheckContext) {
@@ -90,8 +127,6 @@ extension BrowserLayerViewTests {
   private func assertCreateWebViewBlockedPaths(_ ctx: TargetBlankCheckContext) {
     let blockedCreateSteps: [BlockedTargetBlankCase] = [
       BlockedTargetBlankCase(
-        label: "不正ポート HTTP", js: "document.getElementById('bad-http').click();", ack: nil),
-      BlockedTargetBlankCase(
         label: "クロスオリジン iframe",
         js: "document.getElementById('crossFrame').contentWindow.postMessage('go', '*');",
         ack: "cross-clicked"),
@@ -104,11 +139,9 @@ extension BrowserLayerViewTests {
       let uiBefore = ctx.uiSpy.createWebViewRequests.count
       let decisionsBefore = ctx.spy.decisions.count
       ctx.webView.evaluateJavaScript(step.js)
-      if let ack = step.ack {
-        waitForJS(
-          "return await window.__waitFor(() => window.__acks.includes('\(ack)'));",
-          in: ctx.webView, "\(step.label) クリック実行完了")
-      }
+      waitForJS(
+        "return await window.__waitFor(() => window.__acks.includes('\(step.ack)'));",
+        in: ctx.webView, "\(step.label) クリック実行完了")
       pumpMain(
         until: { ctx.uiSpy.createWebViewRequests.count > uiBefore }, timeout: 5,
         "\(step.label) の target=_blank が createWebViewWith へ実到達する")
