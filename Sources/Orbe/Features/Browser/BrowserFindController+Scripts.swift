@@ -392,10 +392,8 @@ extension BrowserFindController {
     paintHighlights(state.ranges, state.currentIndex);
     if (state.ranges.length > 0) scrollRangeIntoView(state.ranges[state.currentIndex]);
     return {
-      total: state.ranges.length,
-      currentIndex: state.currentIndex,
-      truncated: state.truncated,
-      origin: currentOrigin
+      total: state.ranges.length, currentIndex: state.currentIndex,
+      truncated: state.truncated, origin: currentOrigin
     };
     """
 }

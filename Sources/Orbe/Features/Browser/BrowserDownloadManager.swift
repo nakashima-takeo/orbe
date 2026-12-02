@@ -4,7 +4,7 @@ import WebKit
 
 /// セッション単位の `WKDownload` 管理とプロファイル削除連動の解放窓口。
 @Observable @MainActor
-final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
+final class BrowserDownloadManager: NSObject {
   nonisolated static let maxConcurrentDownloads = 8
   nonisolated static let burstWindowSeconds: TimeInterval = 5
   nonisolated static let maxDownloadsPerBurstWindow = 10
@@ -218,8 +218,64 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     items.removeAll { $0.profileId == profileId && !$0.state.isInProgress }
   }
 
-  // MARK: - WKDownloadDelegate
+  // MARK: - 内部補助
 
+  private func cancelByPolicy(_ download: WKDownload) {
+    guard let record = detach(download) else { return }
+    updateItem(record.itemId) { item in
+      guard item.state.isInProgress else { return }
+      item.state = .cancelled
+    }
+  }
+
+  private func fail(_ download: WKDownload, error: Error) {
+    guard let record = detach(download) else { return }
+    var failedItem: BrowserDownloadItem?
+    updateItem(record.itemId) { item in
+      item.state = .failed(error.localizedDescription)
+      failedItem = item
+    }
+    if let failedItem {
+      onDownloadFailed?(failedItem)
+    }
+  }
+
+  private func detach(_ download: WKDownload) -> ActiveRecord? {
+    download.delegate = nil
+    guard let record = recordsByDownload.removeValue(forKey: ObjectIdentifier(download)) else {
+      return nil
+    }
+    record.invalidateObservations()
+    downloadsByItemId.removeValue(forKey: record.itemId)
+    return record
+  }
+
+  private func trimHistoryIfNeeded() {
+    Self.trimHistory(&items, maxItems: maxHistoryItems)
+  }
+
+  private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {
+    guard downloadsByItemId[itemId] != nil else { return }
+    updateItem(itemId) { item in
+      guard item.state.isInProgress else { return }
+      item.receivedBytes = max(item.receivedBytes, received)
+      if expected > 0 {
+        item.expectedBytes = expected
+      }
+    }
+  }
+
+  private func updateItem(_ id: UUID, _ mutate: (inout BrowserDownloadItem) -> Void) {
+    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+    var copy = items[index]
+    mutate(&copy)
+    items[index] = copy
+  }
+}
+
+// MARK: - WKDownloadDelegate
+
+extension BrowserDownloadManager: WKDownloadDelegate {
   func download(
     _ download: WKDownload,
     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -322,59 +378,5 @@ final class BrowserDownloadManager: NSObject, WKDownloadDelegate {
     _ download: WKDownload, didFailWithError error: Error, resumeData: Data?
   ) {
     fail(download, error: error)
-  }
-
-  // MARK: - 内部補助
-
-  private func cancelByPolicy(_ download: WKDownload) {
-    guard let record = detach(download) else { return }
-    updateItem(record.itemId) { item in
-      guard item.state.isInProgress else { return }
-      item.state = .cancelled
-    }
-  }
-
-  private func fail(_ download: WKDownload, error: Error) {
-    guard let record = detach(download) else { return }
-    var failedItem: BrowserDownloadItem?
-    updateItem(record.itemId) { item in
-      item.state = .failed(error.localizedDescription)
-      failedItem = item
-    }
-    if let failedItem {
-      onDownloadFailed?(failedItem)
-    }
-  }
-
-  private func detach(_ download: WKDownload) -> ActiveRecord? {
-    download.delegate = nil
-    guard let record = recordsByDownload.removeValue(forKey: ObjectIdentifier(download)) else {
-      return nil
-    }
-    record.invalidateObservations()
-    downloadsByItemId.removeValue(forKey: record.itemId)
-    return record
-  }
-
-  private func trimHistoryIfNeeded() {
-    Self.trimHistory(&items, maxItems: maxHistoryItems)
-  }
-
-  private func updateProgress(itemId: UUID, received: Int64, expected: Int64) {
-    guard downloadsByItemId[itemId] != nil else { return }
-    updateItem(itemId) { item in
-      guard item.state.isInProgress else { return }
-      item.receivedBytes = max(item.receivedBytes, received)
-      if expected > 0 {
-        item.expectedBytes = expected
-      }
-    }
-  }
-
-  private func updateItem(_ id: UUID, _ mutate: (inout BrowserDownloadItem) -> Void) {
-    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-    var copy = items[index]
-    mutate(&copy)
-    items[index] = copy
   }
 }

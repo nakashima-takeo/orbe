@@ -242,4 +242,36 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(browser.toolbar.rawURL, originURL.absoluteString, "フェード完了後に裏ページ URL を復元する")
     XCTAssertTrue(browser.toolbar.canReloadOrStop, "フェード完了後に canReloadOrStop を復元する")
   }
+
+  func assertHandoffCardIsolatesConsoleState(
+    browser: BrowserLayerView, runtimeBeforeCard: BrowserTabRuntime
+  ) {
+    XCTAssertTrue(browser.isShowingHandoffCard)
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertNil(browser.consoleModel.activeLog, "案内カード表示中は背後ページログをドロワーへ露出しない")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0, "案内カード表示中は背後ページの赤バッジを 0 にする")
+    XCTAssertEqual(
+      runtimeBeforeCard.consoleLog.errorCount, 1, "背後ページの consoleLog 自体は破棄しない")
+    XCTAssertFalse(browser.evaluateConsoleInput("1 + 1"), "案内カード表示中は JS 評価を拒否する")
+    XCTAssertEqual(runtimeBeforeCard.canPresentJSDialog?(), false, "案内カード表示中は JS ダイアログ提示不可")
+
+    browser.consoleActions.onClear()
+    XCTAssertEqual(runtimeBeforeCard.consoleLog.entries.count, 1, "カード表示中のクリアは背後ログを消さない")
+    runtimeBeforeCard.consoleLog.appendConsoleEntry(level: .error, message: "bg-err")
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0, "カード表示中の背後エラー追加でも赤バッジを増やさない")
+
+    browser.handoffCardModel.frozenState = browser.session.activeHandoffState
+    XCTAssertTrue(browser.session.dismissActiveHandoffCard())
+    browser.syncConsoleState()
+    XCTAssertTrue(browser.effectiveShowingHandoffCard)
+    XCTAssertNil(browser.consoleModel.activeLog)
+    XCTAssertFalse(browser.consoleModel.canEvaluate)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 0)
+    XCTAssertFalse(browser.evaluateConsoleInput("1 + 1"))
+    browser.handoffCardModel.frozenState = nil
+    browser.syncConsoleState()
+    XCTAssertTrue(browser.consoleModel.activeLog === runtimeBeforeCard.consoleLog)
+    XCTAssertTrue(browser.consoleModel.canEvaluate)
+    XCTAssertEqual(browser.toolbar.consoleErrorCount, 2, "カード閉鎖後は保持していた背後ページログと赤バッジが復帰する")
+  }
 }

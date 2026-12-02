@@ -98,7 +98,8 @@ extension BrowserSession {
     if let existing = activeTab {
       tab = existing
       hasUnderlyingPage =
-        handoffStates[existing.id]?.hasUnderlyingPage ?? (runtimes[existing.id]?.committedPage != nil)
+        handoffStates[existing.id]?.hasUnderlyingPage
+        ?? (runtimes[existing.id]?.committedPage != nil)
       needsURLUpdate = !hasUnderlyingPage
     } else {
       guard let space = store.activeSpace,

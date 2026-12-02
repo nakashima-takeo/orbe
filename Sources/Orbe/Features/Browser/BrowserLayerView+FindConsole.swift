@@ -4,6 +4,12 @@ import WebKit
 /// `BrowserLayerView` の `⌘F` ページ内検索バー・Console / Network ドロワー・ビュー内 JS ダイアログ調停。
 extension BrowserLayerView {
   func wireFindConsoleDialogCallbacks() {
+    wireFindBarCallbacks()
+    wireConsoleDrawerCallbacks()
+    wireJSDialogCallbacks()
+  }
+
+  private func wireFindBarCallbacks() {
     findBarActions.canFocusInput = { [weak self] in
       guard let self else { return false }
       return self.canAcceptInteractiveFocus && !self.isShowingHandoffCard
@@ -29,7 +35,9 @@ extension BrowserLayerView {
     findBarActions.onClose = { [weak self] in
       self?.closeFindBar(focusingBrowser: true)
     }
+  }
 
+  private func wireConsoleDrawerCallbacks() {
     consoleActions.onSelectTab = { [weak self] tab in
       self?.selectConsoleTab(tab)
     }
@@ -66,7 +74,9 @@ extension BrowserLayerView {
     consoleActions.onCancelEval = { [weak self] in
       self?.cancelConsoleEval()
     }
+  }
 
+  private func wireJSDialogCallbacks() {
     dialogModel.canFocusPrompt = { [weak self] in
       guard let self else { return false }
       return self.canHostJSDialogInCurrentContext && self.hasActiveJSDialog

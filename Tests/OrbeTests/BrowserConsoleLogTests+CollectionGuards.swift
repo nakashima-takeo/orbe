@@ -304,7 +304,8 @@ extension BrowserConsoleLogTests {
 
     // 2. 続いて text/plain へ遷移 → 位相ズレせず完全にクリアされる。
     loadAndWait(runtime, url: server.url(for: "/plain.txt"))
-    XCTAssertTrue(runtime.consoleLog.entries.isEmpty, "pushState 後 BFCache 復元から plain.txt 遷移でクリアされる")
+    XCTAssertTrue(
+      runtime.consoleLog.entries.isEmpty, "pushState 後 BFCache 復元から plain.txt 遷移でクリアされる")
     XCTAssertEqual(runtime.consoleLog.errorCount, 0)
 
     // 3. 再び BFCache 復元してから CSP sandbox 文書へ遷移 → 同様にクリアされる。

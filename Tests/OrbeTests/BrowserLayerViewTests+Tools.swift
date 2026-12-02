@@ -299,47 +299,7 @@ extension BrowserLayerViewTests {
     XCTAssertTrue(browser.focusIsInside)
     XCTAssertFalse(browser.isEditingConsoleEval)
     XCTAssertTrue(window.firstResponder === browser.webView, "Console→Network 切替後は WKWebView へ復帰する")
-
-    // URL 欄編集中に Console フィルタ・クリア・Inspector・タブ切替を押すと URL 編集を終了し WKWebView へ復帰する。
-    browser.selectConsoleTab(.console)
-    for action in [
-      { browser.consoleActions.onSelectFilter(.errors) },
-      { browser.consoleActions.onClear() },
-      { browser.consoleActions.onOpenSafariInspector() },
-      { browser.consoleActions.onSelectTab(.network) },
-    ] {
-      browser.beginURLEditing()
-      _ = try waitFieldEditor(in: browser.barHost, window: window, "URL 欄編集中")
-      action()
-      XCTAssertFalse(browser.isEditingURL, "Console 非入力ボタン操作で URL 編集を終了する")
-      XCTAssertTrue(window.firstResponder === browser.webView, "非入力ボタン操作後は WKWebView へ復帰する")
-    }
-    browser.consoleActions.onSelectFilter(.all)
-    browser.selectConsoleTab(.console)
-
-    // Find バー非入力中の前後ボタン（onNext / onPrevious）は WKWebView へ焦点を復帰させる。
-    browser.openFindBar()
-    browser.findController.updateQuery("hello")
-    XCTAssertTrue(window.makeFirstResponder(browser))
-    XCTAssertFalse(browser.isEditingFind)
-    browser.findBarActions.onNext()
-    XCTAssertTrue(window.firstResponder === browser.webView)
-    XCTAssertTrue(window.makeFirstResponder(browser))
-    browser.findBarActions.onPrevious()
-    XCTAssertTrue(window.firstResponder === browser.webView)
-    browser.closeFindBar(focusingBrowser: true)
-
-    // 狭幅オーバーレイサイドバー表示中に Console を開くとオーバーレイが自動閉鎖される。
-    browser.setConsoleOpen(false, focusingBrowser: false)
-    browser.setMode(.sheet, animated: false)
-    browser.setSheetRatio(0.40)  // 400pt < 520pt
-    browser.setSidebarOpen(true, focusingBrowser: false)
-    XCTAssertTrue(browser.isSidebarOverlay)
-    browser.setConsoleOpen(true, focusingBrowser: true)
-    XCTAssertFalse(browser.isSidebarOverlay, "Console 開放で狭幅オーバーレイサイドバーが自動閉鎖される")
-    XCTAssertTrue(browser.consoleModel.isOpen)
-    browser.setMode(.full, animated: false)
-    browser.setSidebarOpen(false, focusingBrowser: false)
+    try assertConsoleAndFindNonInputFocusAndNarrowOverlay(browser: browser, window: window)
   }
 
   private func assertJSDialogInterruptCancellations(
@@ -419,16 +379,6 @@ extension BrowserLayerViewTests {
     browser.onNavigationFinish = { finished = true }
     browser.load(url)
     pumpMain(until: { finished }, timeout: 5, "\(url.path) 読込完了")
-  }
-
-  private func waitFieldEditor(in host: NSView, window: NSWindow, _ label: String) throws
-    -> NSTextView
-  {
-    flush(window)
-    pumpMain(
-      until: { (window.firstResponder as? NSTextView)?.isDescendant(of: host) == true },
-      timeout: 5, label)
-    return try XCTUnwrap(window.firstResponder as? NSTextView)
   }
 
   func plainKey(

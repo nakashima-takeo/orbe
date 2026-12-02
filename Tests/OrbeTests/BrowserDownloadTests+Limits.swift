@@ -180,10 +180,11 @@ extension BrowserDownloadTests {
       manager.items.contains { $0.filename == "done-1.bin" },
       "最古の完了項目から順に破棄される")
     XCTAssertTrue(manager.items.contains { $0.filename == "done-4.bin" })
+    assertDefaultHistoryLimitTrim(profileId: workRuntime.profileId)
+  }
 
-    // 4-b. 純粋ロジック: 既定上限 100 件境界での最古完了破棄＋進行中保護。
+  private func assertDefaultHistoryLimitTrim(profileId: UUID) {
     XCTAssertEqual(BrowserDownloadManager.maxHistoryItems, 100)
-    let profileId = workRuntime.profileId
     let oldestActiveId = UUID()
     let oldestCompletedId = UUID()
     var history: [BrowserDownloadItem] = (0..<99).map { idx in
@@ -203,5 +204,28 @@ extension BrowserDownloadTests {
     XCTAssertEqual(history.count, BrowserDownloadManager.maxHistoryItems)
     XCTAssertTrue(history.contains { $0.id == oldestActiveId })
     XCTAssertFalse(history.contains { $0.id == oldestCompletedId })
+  }
+
+  func assertReservedDestinationURLsLogic(dir: URL, profileId: UUID) {
+    let syntheticItems = [
+      BrowserDownloadItem(
+        id: UUID(), profileId: profileId, filename: "dup.bin",
+        destinationURL: dir.appendingPathComponent("dup.bin"),
+        receivedBytes: 0, expectedBytes: 100, state: .inProgress),
+      BrowserDownloadItem(
+        id: UUID(), profileId: profileId, filename: "cancelled.bin",
+        destinationURL: dir.appendingPathComponent("cancelled.bin"),
+        receivedBytes: 0, expectedBytes: 100, state: .cancelled),
+    ]
+    let reserved = BrowserDownloadManager.reservedDestinationURLs(in: syntheticItems)
+    XCTAssertEqual(
+      BrowserDownloadPath.uniqueDestinationURL(in: dir, filename: "DUP.BIN", excluding: reserved)
+        .lastPathComponent,
+      "DUP (1).BIN", "ディスク未作成でも進行中予約を大小文字無視で避ける")
+    XCTAssertEqual(
+      BrowserDownloadPath.uniqueDestinationURL(
+        in: dir, filename: "cancelled.bin", excluding: reserved
+      ).lastPathComponent,
+      "cancelled.bin", "キャンセル済み項目は予約扱いしない")
   }
 }

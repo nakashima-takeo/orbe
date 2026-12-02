@@ -84,62 +84,80 @@ final class BrowserConsoleLog {
 
     switch kind {
     case "documentStart":
-      guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
-      let incomingNormalized =
-        (frameURL ?? (dict["url"] as? String).flatMap(URL.init(string:)))
-        .flatMap(Self.normalizedDocumentURL)
-      retireCurrentDocIdIfNeeded()
-      activeDocId = docId
-      documentGeneration &+= 1
-      switch commitPhase {
-      case .committedAwaitingDocumentStart(let committedNormalized):
-        if let committedNormalized, let incomingNormalized,
-          committedNormalized != incomingNormalized
-        {
-          commitPhase = .documentStartAwaitingCommit(
-            origin: senderOrigin, normalizedURL: incomingNormalized)
-        } else {
-          commitPhase = .idle
-        }
-      case .idle, .documentStartAwaitingCommit:
-        commitPhase = .documentStartAwaitingCommit(
-          origin: senderOrigin, normalizedURL: incomingNormalized)
-      }
-      resetBuffers()
+      handleDocumentStartPayload(
+        dict, docId: docId, senderOrigin: senderOrigin, frameURL: frameURL)
     case "bfcacheRestore":
-      guard dict["token"] as? String == bfcacheToken,
-        activeDocId != docId, !retiredDocIds.contains(docId)
-      else { return }
-      let locationNormalized =
-        ((dict["url"] as? String).flatMap(URL.init(string:)) ?? frameURL)
-        .flatMap(Self.normalizedDocumentURL)
-      retireCurrentDocIdIfNeeded()
-      activeDocId = docId
-      documentGeneration &+= 1
-      switch commitPhase {
-      case .committedAwaitingDocumentStart:
-        commitPhase = .idle
-      case .idle, .documentStartAwaitingCommit:
-        commitPhase = .documentStartAwaitingCommit(
-          origin: senderOrigin, normalizedURL: locationNormalized)
-      }
-      resetBuffers()
+      handleBFCacheRestorePayload(
+        dict, docId: docId, senderOrigin: senderOrigin, frameURL: frameURL)
     case "console":
       guard accepts(docId: docId) else { return }
-      let rawLevelStr = dict["level"] as? String ?? "log"
-      let rawLevel =
-        Self.fitsWithinUTF8Bytes(rawLevelStr, limit: Self.maxLevelUTF8Bytes)
-        ? rawLevelStr.lowercased() : "log"
-      let level = Self.consoleLevel(from: rawLevel)
-      let message = dict["message"] as? String ?? ""
-      let source = dict["source"] as? String ?? ""
-      appendConsoleEntry(level: level, message: message, source: source)
+      recordConsolePayload(dict)
     case "network":
       guard accepts(docId: docId) else { return }
       recordNetworkPayload(dict)
     default:
       break
     }
+  }
+
+  private func handleDocumentStartPayload(
+    _ dict: [String: Any], docId: String, senderOrigin: OriginKey?, frameURL: URL?
+  ) {
+    guard activeDocId != docId, !retiredDocIds.contains(docId) else { return }
+    let incomingNormalized =
+      (frameURL ?? (dict["url"] as? String).flatMap(URL.init(string:)))
+      .flatMap(Self.normalizedDocumentURL)
+    retireCurrentDocIdIfNeeded()
+    activeDocId = docId
+    documentGeneration &+= 1
+    switch commitPhase {
+    case .committedAwaitingDocumentStart(let committedNormalized):
+      if let committedNormalized, let incomingNormalized,
+        committedNormalized != incomingNormalized
+      {
+        commitPhase = .documentStartAwaitingCommit(
+          origin: senderOrigin, normalizedURL: incomingNormalized)
+      } else {
+        commitPhase = .idle
+      }
+    case .idle, .documentStartAwaitingCommit:
+      commitPhase = .documentStartAwaitingCommit(
+        origin: senderOrigin, normalizedURL: incomingNormalized)
+    }
+    resetBuffers()
+  }
+
+  private func handleBFCacheRestorePayload(
+    _ dict: [String: Any], docId: String, senderOrigin: OriginKey?, frameURL: URL?
+  ) {
+    guard dict["token"] as? String == bfcacheToken,
+      activeDocId != docId, !retiredDocIds.contains(docId)
+    else { return }
+    let locationNormalized =
+      ((dict["url"] as? String).flatMap(URL.init(string:)) ?? frameURL)
+      .flatMap(Self.normalizedDocumentURL)
+    retireCurrentDocIdIfNeeded()
+    activeDocId = docId
+    documentGeneration &+= 1
+    switch commitPhase {
+    case .committedAwaitingDocumentStart:
+      commitPhase = .idle
+    case .idle, .documentStartAwaitingCommit:
+      commitPhase = .documentStartAwaitingCommit(
+        origin: senderOrigin, normalizedURL: locationNormalized)
+    }
+    resetBuffers()
+  }
+
+  private func recordConsolePayload(_ dict: [String: Any]) {
+    let rawLevelStr = dict["level"] as? String ?? "log"
+    let rawLevel =
+      Self.fitsWithinUTF8Bytes(rawLevelStr, limit: Self.maxLevelUTF8Bytes)
+      ? rawLevelStr.lowercased() : "log"
+    let level = Self.consoleLevel(from: rawLevel)
+    let message = dict["message"] as? String ?? ""
+    let source = dict["source"] as? String ?? ""
+    appendConsoleEntry(level: level, message: message, source: source)
   }
 
   /// 非スクリプト文書など `documentStart` が来ない遷移に対する補助クリア。
@@ -206,49 +224,6 @@ final class BrowserConsoleLog {
       appendConsoleEntry(level: .error, message: summary, source: source)
     } else {
       onChange?()
-    }
-  }
-
-  /// CSP（`unsafe-eval` 禁止）下でも動作するインライン整形 IIFE で式を評価し、
-  /// 複数文・宣言によるパース段階 `SyntaxError` のみ生 `evaluateJavaScript` へ 1 回フォールバックする。
-  func evaluateJavaScript(
-    _ rawCode: String, in webView: WKWebView, completion: (() -> Void)? = nil
-  ) {
-    let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !code.isEmpty else {
-      completion?()
-      return
-    }
-    let startGeneration = documentGeneration
-    let startDocId = activeDocId
-    appendConsoleEntry(level: .evalInput, message: code)
-    let stripped = Self.stripTrailingSemicolons(code)
-    let wrapped = Self.wrappedEvalScript(for: stripped.isEmpty ? code : stripped)
-    webView.evaluateJavaScript(wrapped, in: nil, in: .page) { [weak self, weak webView] result in
-      DispatchQueue.main.async {
-        guard let self,
-          self.documentGeneration == startGeneration,
-          self.activeDocId == startDocId
-        else {
-          completion?()
-          return
-        }
-        switch result {
-        case .success(let value):
-          self.recordWrappedEvalResult(value)
-          completion?()
-        case .failure(let error):
-          if let webView, Self.isParseSyntaxError(error) {
-            self.evaluateRawFallback(
-              code, in: webView, expectedGeneration: startGeneration, expectedDocId: startDocId,
-              completion: completion)
-          } else {
-            self.appendConsoleEntry(
-              level: .evalError, message: Self.formatEvalError(error))
-            completion?()
-          }
-        }
-      }
     }
   }
 
@@ -323,6 +298,53 @@ final class BrowserConsoleLog {
       aborted: aborted, isOpaque: isOpaque, timestamp: now())
     appendNetworkEntry(entry)
   }
+}
+
+// MARK: - JavaScript 評価
+
+extension BrowserConsoleLog {
+  /// CSP（`unsafe-eval` 禁止）下でも動作するインライン整形 IIFE で式を評価し、
+  /// 複数文・宣言によるパース段階 `SyntaxError` のみ生 `evaluateJavaScript` へ 1 回フォールバックする。
+  func evaluateJavaScript(
+    _ rawCode: String, in webView: WKWebView, completion: (() -> Void)? = nil
+  ) {
+    let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !code.isEmpty else {
+      completion?()
+      return
+    }
+    let startGeneration = documentGeneration
+    let startDocId = activeDocId
+    appendConsoleEntry(level: .evalInput, message: code)
+    let stripped = Self.stripTrailingSemicolons(code)
+    let wrapped = Self.wrappedEvalScript(for: stripped.isEmpty ? code : stripped)
+    webView.evaluateJavaScript(wrapped, in: nil, in: .page) { [weak self, weak webView] result in
+      DispatchQueue.main.async {
+        guard let self,
+          self.documentGeneration == startGeneration,
+          self.activeDocId == startDocId
+        else {
+          completion?()
+          return
+        }
+        switch result {
+        case .success(let value):
+          self.recordWrappedEvalResult(value)
+          completion?()
+        case .failure(let error):
+          if let webView, Self.isParseSyntaxError(error) {
+            self.evaluateRawFallback(
+              code, in: webView, expectedGeneration: startGeneration, expectedDocId: startDocId,
+              completion: completion)
+          } else {
+            self.appendConsoleEntry(
+              level: .evalError, message: Self.formatEvalError(error))
+            completion?()
+          }
+        }
+      }
+    }
+  }
 
   private func recordWrappedEvalResult(_ value: Any) {
     guard let dict = value as? [String: Any],
@@ -361,64 +383,5 @@ final class BrowserConsoleLog {
         completion?()
       }
     }
-  }
-}
-
-extension BrowserConsoleLog {
-  /// 巨大文字列へ `.utf8.count` や `.lowercased()` を走らせる前に O(1) 長さ見積りで即座に弾く。
-  static func fitsWithinUTF8Bytes(_ raw: String, limit: Int) -> Bool {
-    let fastCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
-    guard fastCount <= limit else { return false }
-    return raw.utf8.count <= limit
-  }
-
-  static func consoleLevel(from raw: String) -> BrowserConsoleLevel {
-    switch raw {
-    case "error": .error
-    case "warn": .warn
-    case "info": .info
-    case "debug": .debug
-    default: .log
-    }
-  }
-
-  static func networkFailureMessage(_ entry: BrowserNetworkEntry) -> String {
-    if entry.status == 0 {
-      let detail = entry.statusText.isEmpty ? "Network error" : entry.statusText
-      return "\(entry.method) \(entry.url) — \(detail)"
-    }
-    let suffix = entry.statusText.isEmpty ? "" : " (\(entry.statusText))"
-    return "\(entry.method) \(entry.url) \(entry.status)\(suffix)"
-  }
-
-  /// Bidi 書式文字と制御文字（改行 `\n`・タブ `\t` は維持）を除去し、文字数上限と走査上限へ収める。
-  static func sanitize(_ raw: String, limit: Int) -> String {
-    guard limit > 0, !raw.isEmpty else { return "" }
-    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
-    var result = ""
-    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
-    result.reserveCapacity(min(capacityHint, maxScanned))
-    var count = 0
-    var scanned = 0
-    for scalar in raw.unicodeScalars {
-      if count >= limit || scanned >= maxScanned { break }
-      scanned += 1
-      let props = scalar.properties
-      if props.isBidiControl { continue }
-      switch props.generalCategory {
-      case .control:
-        if scalar == "\n" || scalar == "\t" {
-          result.unicodeScalars.append(scalar)
-          count += 1
-        }
-      case .lineSeparator, .paragraphSeparator:
-        result.append("\n")
-        count += 1
-      default:
-        result.unicodeScalars.append(scalar)
-        count += 1
-      }
-    }
-    return result
   }
 }

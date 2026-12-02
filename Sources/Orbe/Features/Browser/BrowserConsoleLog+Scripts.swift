@@ -272,4 +272,61 @@ extension BrowserConsoleLog {
     guard let child = mirror.children.first else { return nil }
     return unwrapOptional(child.value)
   }
+
+  /// 巨大文字列へ `.utf8.count` や `.lowercased()` を走らせる前に O(1) 長さ見積りで即座に弾く。
+  static func fitsWithinUTF8Bytes(_ raw: String, limit: Int) -> Bool {
+    let fastCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    guard fastCount <= limit else { return false }
+    return raw.utf8.count <= limit
+  }
+
+  static func consoleLevel(from raw: String) -> BrowserConsoleLevel {
+    switch raw {
+    case "error": .error
+    case "warn": .warn
+    case "info": .info
+    case "debug": .debug
+    default: .log
+    }
+  }
+
+  static func networkFailureMessage(_ entry: BrowserNetworkEntry) -> String {
+    if entry.status == 0 {
+      let detail = entry.statusText.isEmpty ? "Network error" : entry.statusText
+      return "\(entry.method) \(entry.url) — \(detail)"
+    }
+    let suffix = entry.statusText.isEmpty ? "" : " (\(entry.statusText))"
+    return "\(entry.method) \(entry.url) \(entry.status)\(suffix)"
+  }
+
+  /// Bidi 書式文字と制御文字（改行 `\n`・タブ `\t` は維持）を除去し、文字数上限と走査上限へ収める。
+  static func sanitize(_ raw: String, limit: Int) -> String {
+    guard limit > 0, !raw.isEmpty else { return "" }
+    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
+    var result = ""
+    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    result.reserveCapacity(min(capacityHint, maxScanned))
+    var count = 0
+    var scanned = 0
+    for scalar in raw.unicodeScalars {
+      if count >= limit || scanned >= maxScanned { break }
+      scanned += 1
+      let props = scalar.properties
+      if props.isBidiControl { continue }
+      switch props.generalCategory {
+      case .control:
+        if scalar == "\n" || scalar == "\t" {
+          result.unicodeScalars.append(scalar)
+          count += 1
+        }
+      case .lineSeparator, .paragraphSeparator:
+        result.append("\n")
+        count += 1
+      default:
+        result.unicodeScalars.append(scalar)
+        count += 1
+      }
+    }
+    return result
+  }
 }

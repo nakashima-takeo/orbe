@@ -100,26 +100,7 @@ extension BrowserDownloadTests {
     let profileId = runtime.profileId
 
     // 1. 純粋ロジック: ディスク未作成の .inProgress 予約のみ大小文字無視で避け、.cancelled は除外しない。
-    let syntheticItems = [
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "dup.bin",
-        destinationURL: dir.appendingPathComponent("dup.bin"),
-        receivedBytes: 0, expectedBytes: 100, state: .inProgress),
-      BrowserDownloadItem(
-        id: UUID(), profileId: profileId, filename: "cancelled.bin",
-        destinationURL: dir.appendingPathComponent("cancelled.bin"),
-        receivedBytes: 0, expectedBytes: 100, state: .cancelled),
-    ]
-    let reserved = BrowserDownloadManager.reservedDestinationURLs(in: syntheticItems)
-    XCTAssertEqual(
-      BrowserDownloadPath.uniqueDestinationURL(in: dir, filename: "DUP.BIN", excluding: reserved)
-        .lastPathComponent,
-      "DUP (1).BIN", "ディスク未作成でも進行中予約を大小文字無視で避ける")
-    XCTAssertEqual(
-      BrowserDownloadPath.uniqueDestinationURL(
-        in: dir, filename: "cancelled.bin", excluding: reserved
-      ).lastPathComponent,
-      "cancelled.bin", "キャンセル済み項目は予約扱いしない")
+    assertReservedDestinationURLsLogic(dir: dir, profileId: profileId)
 
     // 2. 実 WKDownload 結合: 進行中 dup.bin 予約に対する DUP.BIN の衝突回避とキャンセル後再利用。
     var started: [BrowserDownloadItem] = []
