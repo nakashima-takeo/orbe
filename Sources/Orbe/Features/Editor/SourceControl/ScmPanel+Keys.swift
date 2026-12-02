@@ -2,8 +2,10 @@ import Foundation
 
 /// 変更の列の選択・キー・押下（検索結果の列と同じ型。→ `ScmListSource`）。
 extension ScmPanel {
-  /// 変更の列の状態。入力は status。git 管理外、または親「ソース管理」を畳んでいる（列が左の列に出ていない）なら無い。git 管理下かの
-  /// 判定の前、および行が今の status からまだ出来ていない間は、前の行が見えていてもこれから来る。出来ていれば、行があるか無いかで決まる。
+  /// 変更の列の状態。入力は status。git 管理外、または親「ソース管理」を畳んでいる（列が左の列に出ていない）なら無い
+  /// （`.none`）。git 管理下かの判定の前と、行を今の status からまだ作り終えていない間（`rowsArePending`。status が
+  /// 変わらない組み立て〔区分の開閉・画面を出し直したことによる並べ直し〕の最中も含む）は、前の行が見えていても
+  /// これから来る（`.coming`）。作り終えていれば、行があればある（`.rows`）、無ければ無い（`.none`）。
   var listState: EditorListState {
     if isManaged == false || !isRepositoryOpen { return .none }
     if isManaged == nil || rowsArePending { return .coming }

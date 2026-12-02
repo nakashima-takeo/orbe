@@ -60,11 +60,11 @@ extension EditorPaneView {
     focusEditor()
   }
 
-  /// 一覧 `screen` のためにフォーカスを預かる——面自身がフォーカスを持ち、今の入力から出来た行があれば一覧へ求め、まだ
-  /// 出来ていなければ（前の行が見えていても）出来た時点で求める（→ `advanceListFocusHold`）。預かっているフォーカスは、
-  /// 左の列のそのパネルのフォーカスとして数える（本体が替わっても動かず、パネルが隠れれば本体へ戻る）。預かりは、面が
-  /// フォーカスを手放したとき（一覧が受け取ったときを含む）と、本体へフォーカスを求めたとき（`focusEditor`・
-  /// `reclaimSidebarFocus`）に終わる。
+  /// 一覧 `screen` のためにフォーカスを預かる——面自身がフォーカスを持ち、今の入力から作り終えた行があれば一覧へ求め、
+  /// まだ作り終えていなければ（前の行が見えていても）作り終えた時点で求める（→ `advanceListFocusHold`）。預かっている
+  /// フォーカスは、左の列のそのパネルのフォーカスとして数える（本体が替わっても動かず、パネルが隠れれば本体へ戻る）。
+  /// 預かりは、面がフォーカスを手放したとき（一覧が受け取ったときを含む）と、本体へフォーカスを求めたとき
+  /// （`focusEditor`・`reclaimSidebarFocus`）に終わる。
   private func holdListFocus(for screen: EditorScreen) {
     window?.makeFirstResponder(self)
     heldListFocus = screen
