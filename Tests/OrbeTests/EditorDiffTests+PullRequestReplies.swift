@@ -130,6 +130,46 @@ extension EditorDiffTests {
     XCTAssertNil(zone.band)
   }
 
+  /// 読み直しで届いた、まだ欄の無いスレッドの返信欄も、同じ読み直しで知った未送信のレビューへ ⌘↵ で積む（届け先は、同じ PR の
+  /// どのスレッドでも同じ）。
+  func testCommandReturnInAThreadThatArrivesWithAPendingReviewAddsToIt() throws {
+    let remote = Remote()
+    remote.threads = [replyableThread()]
+    let (diff, surface) = try commentedDiff(remote)
+    let layer = try XCTUnwrap(diff.comments)
+    let window = try XCTUnwrap(surface.textView.window)
+    let first = replyableThread()
+    remote.threads.append(
+      GitHubPullRequestReview.Thread(
+        id: "U", path: first.path, lines: .at(.new, 1), isResolved: false, canReply: true,
+        canResolve: true, canUnresolve: false, comments: first.comments))
+    remote.pendingReview = .init(id: "PRR_elsewhere", commentCount: 1)
+    remote.holdsReviews = true
+    layer.state.reload()
+    // PR の中身の答えを先に、レビューのやりとり（スレッドと未送信のレビュー）の答えを後に返す——逆の順では、後に届く中身の
+    // 答えで欄が組み直され、そのとき未送信のレビューが写るので、欄を作るときに写さない誤りが隠れる。
+    pumpMain(
+      until: { !layer.state.isReading && !remote.heldReviews.isEmpty },
+      "前提: PR の中身の答えが届き、レビューのやりとりの答えを留めている")
+    remote.holdsReviews = false
+    remote.heldReviews.removeFirst()()
+    pumpMain(
+      until: {
+        layer.zone(thread: "U").map { surface.rows.block(ofZone: ObjectIdentifier($0)) != nil }
+          ?? false
+      }, "届いたスレッドが置かれる")
+    let zone = try XCTUnwrap(layer.zone(thread: "U"))
+
+    window.makeFirstResponder(surface.textView)
+    surface.focus(zone.composer.field)
+    surface.replaceText(of: zone.composer.field, with: "返信")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("\r")))
+    pumpMain(until: { !remote.writes.isEmpty }, "返信が届く")
+    XCTAssertEqual(
+      remote.writes,
+      [.reply(GitHubReply(thread: "U", body: "返信", delivery: .toPendingReview, resolve: false))])
+  }
+
   /// diff の PR が、diff の根の worktree（ブランチ feat）の今の PR でなくなったら（ブランチを切り替えた後）、未送信のレビューへ
   /// 積む返信は GitHub に書かず、PR のブランチの worktree か GitHub で送るよう告げ、本文を残す。すぐ公開する返信は書く。
   func testAPullRequestThatIsNoLongerTheWorktreesTakesPublishedRepliesButNotStackedOnes() throws {
