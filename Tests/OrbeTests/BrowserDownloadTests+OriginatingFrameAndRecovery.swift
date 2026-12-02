@@ -22,6 +22,10 @@ extension BrowserDownloadTests {
     defer { session.stop(flushingActiveTab: false) }
     let spy = BrowserNavigationPolicySpy(target: runtime)
     runtime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
     var completed: [BrowserDownloadItem] = []
     session.downloadManager.onDownloadCompleted = { completed.append($0) }
 

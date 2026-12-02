@@ -48,23 +48,16 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(browser.toolbar.displayURL?.path, "/page-b")
     XCTAssertEqual(browser.lastRequestedURL, urlB)
 
-    // B 上で旧オリジン A の iframe からの target="_blank" は遮断され、B 同一オリジン iframe からは開ける。
+    // B 上で旧オリジン A の iframe からの target="_blank" は createWebViewWith 到達後に遮断され、
+    // B 同一オリジン iframe からは postMessage 経由で新規 TODAY タブが開く。
     appendIframe(id: "aFrame", src: serverA.url(for: "/a-child"), in: webView)
     appendIframe(id: "bFrame", src: serverB.url(for: "/b-child"), in: webView)
-    triggerCrossOriginIframeBlankClick(frameId: "aFrame", ack: "a-clicked", in: webView)
-    XCTAssertTrue(
-      holds(for: 0.2) { webView.url == urlB },
-      "isSameOriginAsMainFrame が B 基準のため旧オリジン A の iframe からの target=_blank を遮断する")
-
-    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
-    let finishBeforeB = finishCount
-    webView.evaluateJavaScript(
-      "document.getElementById('bFrame').contentDocument.getElementById('go').click()")
-    pumpMain(
-      until: { finishCount > finishBeforeB }, timeout: 5, "B iframe の target=_blank が新規タブで開く")
-    XCTAssertEqual(webView.url, urlB)
-    XCTAssertEqual(browser.webView?.url?.path, "/b-target")
-    XCTAssertTrue(browser.session.selectTab(originTabId))
+    try assertCrossOriginBlockedAndSameOriginOpensTodayTab(
+      browser: browser, runtime: runtime, spy: spy,
+      pair: OriginFrameBlankPair(
+        displayedURL: urlB, blockedFrameId: "aFrame", blockedAck: "a-clicked",
+        allowedFrameId: "bFrame", allowedAck: "b-clicked", expectedPath: "/b-target"),
+      finishCount: { finishCount })
 
     // 2. 競合直後の reloadPage() は旧オリジン A へ逆戻りせず、表示中のオリジン B を再読込する。
     let finishBeforeA2 = finishCount

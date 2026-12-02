@@ -24,6 +24,10 @@ extension BrowserDownloadTests {
     defer { session.stop(flushingActiveTab: false) }
     let spy = BrowserNavigationPolicySpy(target: runtime)
     runtime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
     var completed: [BrowserDownloadItem] = []
     session.downloadManager.onDownloadCompleted = { completed.append($0) }
 
@@ -79,6 +83,10 @@ extension BrowserDownloadTests {
     defer { session.stop(flushingActiveTab: false) }
     let spy = BrowserNavigationPolicySpy(target: runtime)
     runtime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
     var completedNames: [String] = []
     session.downloadManager.onDownloadCompleted = { completedNames.append($0.filename) }
 

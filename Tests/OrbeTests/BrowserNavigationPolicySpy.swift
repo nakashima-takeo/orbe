@@ -161,3 +161,65 @@ final class BrowserNavigationPolicySpy: NSObject, WKNavigationDelegate {
     target?.webViewWebContentProcessDidTerminate(webView)
   }
 }
+
+/// 本番 `BrowserTabRuntime` の `WKUIDelegate` へ丸ごと転送しつつ、
+/// `createWebViewWith`（`target="_blank"` / `window.open`）の実到達をイベント駆動観測する薄いラッパー。
+@MainActor
+final class BrowserUIDelegateSpy: NSObject, WKUIDelegate {
+  weak var target: BrowserTabRuntime?
+  var createWebViewRequests: [URL?] = []
+
+  init(target: BrowserTabRuntime) {
+    self.target = target
+  }
+
+  func webView(
+    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    createWebViewRequests.append(navigationAction.request.url)
+    return target?.webView(
+      webView, createWebViewWith: configuration, for: navigationAction,
+      windowFeatures: windowFeatures)
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void
+  ) {
+    guard let target else {
+      completionHandler()
+      return
+    }
+    target.webView(
+      webView, runJavaScriptAlertPanelWithMessage: message, initiatedByFrame: frame,
+      completionHandler: completionHandler)
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
+  ) {
+    guard let target else {
+      completionHandler(false)
+      return
+    }
+    target.webView(
+      webView, runJavaScriptConfirmPanelWithMessage: message, initiatedByFrame: frame,
+      completionHandler: completionHandler)
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping @MainActor (String?) -> Void
+  ) {
+    guard let target else {
+      completionHandler(nil)
+      return
+    }
+    target.webView(
+      webView, runJavaScriptTextInputPanelWithPrompt: prompt, defaultText: defaultText,
+      initiatedByFrame: frame, completionHandler: completionHandler)
+  }
+}

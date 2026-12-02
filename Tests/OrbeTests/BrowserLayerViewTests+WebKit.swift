@@ -113,24 +113,9 @@ extension BrowserLayerViewTests {
     }
     XCTAssertEqual(finishCount, 1, "遮断したメインフレーム遷移で完了回数が増えない")
 
-    // 危険な target="_blank"（about:blank / data: / カスタム / 異オリジン・sandbox iframe）を遮断する。
-    webView.evaluateJavaScript(Self.triggerBlockedNavigationsJS)
-    waitForJS(
-      "return await window.__waitFor(() => window.__acks.length >= 2);",
-      in: webView, "クロスオリジン・sandboxed 両 iframe がクリックを実行した")
-    XCTAssertTrue(
-      holds(for: 0.2) { webView.url == mainURL && finishCount == 1 },
-      "非 HTTP(S)・自動ポップアップ・クロスオリジン/sandboxed iframe からの遷移はすべて遮断される")
-    XCTAssertEqual(browser.toolbar.displayURL?.path, "/main")
-
-    // 対の経路: 同一オリジン iframe からの target="_blank" HTTP リンクは新規 TODAY タブで開ける。
-    let originTabId = try XCTUnwrap(browser.session.store.activeTab?.id)
-    webView.evaluateJavaScript(
-      "document.getElementById('sameFrame').contentDocument.getElementById('go').click()")
-    pumpMain(until: { finishCount >= 2 }, timeout: 5, "同一オリジン iframe の target=_blank が新規タブで開く")
-    XCTAssertEqual(webView.url, mainURL)
-    XCTAssertNotEqual(browser.session.store.activeTab?.id, originTabId)
-    XCTAssertEqual(browser.webView?.url?.path, "/same-target")
+    // 危険な target="_blank"（about:blank / data: / カスタム / 不正ポート HTTP / 異オリジン・sandbox iframe）を独立に遮断検証する。
+    try assertBlockedAndAllowedTargetBlankPaths(
+      browser: browser, runtime: runtime, spy: spy, mainURL: mainURL, finishCount: { finishCount })
   }
 
   /// 初回遷移が接続拒否で失敗（`webView.url == nil`）した後、サーバーが起動してから `⌘R` や再読込ボタンを
@@ -185,7 +170,7 @@ extension BrowserLayerViewTests {
     let mainURL: URL
   }
 
-  private func waitForJS(
+  func waitForJS(
     _ body: String, in webView: WKWebView, _ label: String,
     file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -263,14 +248,6 @@ extension BrowserLayerViewTests {
     </script>
     """
 
-  private static let triggerBlockedNavigationsJS = """
-    document.getElementById('blank').click();
-    document.getElementById('data').click();
-    document.getElementById('custom').click();
-    document.getElementById('crossFrame').contentWindow.postMessage('go', '*');
-    document.getElementById('sandFrame').contentWindow.postMessage('go', '*');
-    """
-
   private static func policyTestRoutes(crossURL: String) -> [String: String] {
     [
       "/main": """
@@ -279,6 +256,7 @@ extension BrowserLayerViewTests {
       <a id='blank' href='about:blank' target='_blank'>b</a>
       <a id='data' href='data:text/html,<h1>evil</h1>' target='_blank'>d</a>
       <a id='custom' href='orbe-blocked://launch' target='_blank'>c</a>
+      <a id='bad-http' href='http://127.0.0.1:0/bad' target='_blank'>p</a>
       <iframe id='dataFrame' src='data:text/html,<script>parent.postMessage("data-loaded","*")</script>'></iframe>
       <iframe id='sameFrame' src='/same-child'></iframe>
       <iframe id='crossFrame' src='\(crossURL)'></iframe>
@@ -308,7 +286,15 @@ extension BrowserLayerViewTests {
       });
       </script>
       """,
-      "/same-child": "<!doctype html><a id='go' href='/same-target' target='_blank'>go</a>",
+      "/same-child": """
+      <!doctype html><a id='go' href='/same-target' target='_blank'>go</a>
+      <script>
+      window.addEventListener('message', () => {
+        document.getElementById('go').click();
+        parent.postMessage('same-clicked', '*');
+      });
+      </script>
+      """,
       "/same-target": "<!doctype html><p>allowed</p>",
       "/auto-popup": "<!doctype html><p>should not open</p>",
       "/sand-hijack": "<!doctype html><p>should not open</p>",

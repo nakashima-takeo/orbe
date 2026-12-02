@@ -338,33 +338,6 @@ extension BrowserDownloadTests {
     pumpMain(until: { recovered }, timeout: 8, "失敗後に同時進行枠がリークせず次ダウンロードが完了する")
   }
 
-  private func assertNonHTTPRedirectPreservesInitialRetry(server: LocalLoopbackHTTPServer) throws {
-    let (session, runtime) = try makeActiveSessionWithRuntime()
-    defer { session.stop(flushingActiveTab: false) }
-    let spy = BrowserNavigationPolicySpy(target: runtime)
-    runtime.webView.navigationDelegate = spy
-    let redirURL = server.url(for: "/redir")
-
-    session.load(redirURL)
-    pumpMain(
-      until: {
-        spy.decisions.contains { $0.url?.scheme == "orbe-blocked" && $0.policy == .cancel }
-          && spy.failProvisionalCount >= 1 && !runtime.isProvisionalNavigation
-      }, timeout: 6, "302 非 HTTP 遮断で provisional 失敗へ着地する")
-    nextTurn()
-    XCTAssertTrue(runtime.hasNavigated)
-    XCTAssertEqual(runtime.lastRequestedURL, redirURL)
-    XCTAssertEqual(runtime.rawURL, redirURL.absoluteString)
-    XCTAssertTrue(runtime.canReloadOrStop, "302 非 HTTP 遮断後も初回再読込が有効のまま残る")
-    XCTAssertEqual(session.store.activeTab?.url, redirURL)
-
-    var recovered = false
-    runtime.onNavigationFinish = { recovered = true }
-    XCTAssertTrue(session.reloadPage())
-    pumpMain(until: { recovered }, timeout: 6, "再読込で 2 回目の通常ページへ復帰できる")
-    XCTAssertEqual(runtime.committedURL, redirURL)
-  }
-
   private func assertProfileDeletionPurgesTargetDownloads(
     session: BrowserSession, server: LocalLoopbackHTTPServer
   ) throws {

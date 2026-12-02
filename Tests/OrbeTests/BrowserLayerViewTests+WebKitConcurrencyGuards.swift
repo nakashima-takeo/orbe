@@ -75,29 +75,22 @@ extension BrowserLayerViewTests {
     XCTAssertEqual(harness.browser.toolbar.displayURL?.path, "/page-b")
     XCTAssertEqual(harness.browser.lastRequestedURL, urlB)
 
-    // isSameOriginAsMainFrame が B 基準のため A iframe は遮断され、B への reloadPage も A へ戻らない。
+    // isSameOriginAsMainFrame が B 基準のため A iframe は createWebViewWith 到達後に遮断され、
+    // B iframe は postMessage 経由で新規 TODAY タブが開く。
     appendIframe(id: "aFrame", src: serverA2.url(for: "/a-child"), in: harness.webView)
-    triggerCrossOriginIframeBlankClick(frameId: "aFrame", ack: "a-clicked", in: harness.webView)
-    XCTAssertTrue(
-      holds(for: 0.2) { harness.webView.url == urlB },
-      "isSameOriginAsMainFrame が B 基準のまま未到達オリジン A の iframe を遮断する")
+    appendIframe(id: "bFrame", src: serverB.url(for: "/b-child"), in: harness.webView)
+    try assertCrossOriginBlockedAndSameOriginOpensTodayTab(
+      browser: harness.browser, runtime: harness.runtime, spy: harness.spy,
+      pair: OriginFrameBlankPair(
+        displayedURL: urlB, blockedFrameId: "aFrame", blockedAck: "a-clicked",
+        allowedFrameId: "bFrame", allowedAck: "b-clicked", expectedPath: "/b-target"),
+      finishCount: { finishCount })
 
     let finishBeforeReload = finishCount
     harness.browser.reloadPage()
     pumpMain(until: { finishCount > finishBeforeReload }, timeout: 5, "reloadPage で B を再読込する")
     XCTAssertEqual(harness.webView.url, urlB, "reloadPage が未到達オリジン A へ逆戻りしない")
     XCTAssertEqual(harness.browser.committedURL, urlB)
-
-    let originTabId = try XCTUnwrap(harness.browser.session.store.activeTab?.id)
-    appendIframe(id: "bFrame", src: serverB.url(for: "/b-child"), in: harness.webView)
-    let finishBeforeB = finishCount
-    harness.webView.evaluateJavaScript(
-      "document.getElementById('bFrame').contentDocument.getElementById('go').click()")
-    pumpMain(
-      until: { finishCount > finishBeforeB }, timeout: 5, "B iframe の target=_blank が新規タブで開く")
-    XCTAssertEqual(harness.webView.url, urlB)
-    XCTAssertNotEqual(harness.browser.session.store.activeTab?.id, originTabId)
-    XCTAssertEqual(harness.browser.webView?.url?.path, "/b-target")
   }
 
   /// 非 BFCache 履歴移動失敗後の `reloadPage()` が 302 リダイレクトを経由し `didCommit` 直前に

@@ -51,6 +51,10 @@ extension BrowserDownloadTests {
     let extraRuntime = try XCTUnwrap(session.ensureRuntime(for: extraTab))
     let spy = BrowserNavigationPolicySpy(target: extraRuntime)
     extraRuntime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !extraRuntime.isInvalidated { extraRuntime.webView.navigationDelegate = extraRuntime }
+    }
     clock += 1
     extraRuntime.load(serverA.url(for: "/s5"))
     pumpMain(until: { spy.responseDownloadCount == 1 }, timeout: 8, "9 本目が didBecome へ到達する")
@@ -86,6 +90,10 @@ extension BrowserDownloadTests {
     defer { session.stop(flushingActiveTab: false) }
     let spy = BrowserNavigationPolicySpy(target: runtime)
     runtime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
     let fastURL = server.url(for: "/fast")
 
     // 1. 同一時刻に 10 件連続完了させる。
@@ -233,5 +241,36 @@ extension BrowserDownloadTests {
         in: dir, filename: "cancelled.bin", excluding: reserved
       ).lastPathComponent,
       "cancelled.bin", "キャンセル済み項目は予約扱いしない")
+  }
+
+  func assertNonHTTPRedirectPreservesInitialRetry(server: LocalLoopbackHTTPServer) throws {
+    let (session, runtime) = try makeActiveSessionWithRuntime()
+    defer { session.stop(flushingActiveTab: false) }
+    let spy = BrowserNavigationPolicySpy(target: runtime)
+    runtime.webView.navigationDelegate = spy
+    defer {
+      withExtendedLifetime(spy) {}
+      if !runtime.isInvalidated { runtime.webView.navigationDelegate = runtime }
+    }
+    let redirURL = server.url(for: "/redir")
+
+    session.load(redirURL)
+    pumpMain(
+      until: {
+        spy.decisions.contains { $0.url?.scheme == "orbe-blocked" && $0.policy == .cancel }
+          && spy.failProvisionalCount >= 1 && !runtime.isProvisionalNavigation
+      }, timeout: 6, "302 非 HTTP 遮断で provisional 失敗へ着地する")
+    nextTurn()
+    XCTAssertTrue(runtime.hasNavigated)
+    XCTAssertEqual(runtime.lastRequestedURL, redirURL)
+    XCTAssertEqual(runtime.rawURL, redirURL.absoluteString)
+    XCTAssertTrue(runtime.canReloadOrStop, "302 非 HTTP 遮断後も初回再読込が有効のまま残る")
+    XCTAssertEqual(session.store.activeTab?.url, redirURL)
+
+    var recovered = false
+    runtime.onNavigationFinish = { recovered = true }
+    XCTAssertTrue(session.reloadPage())
+    pumpMain(until: { recovered }, timeout: 6, "再読込で 2 回目の通常ページへ復帰できる")
+    XCTAssertEqual(runtime.committedURL, redirURL)
   }
 }
