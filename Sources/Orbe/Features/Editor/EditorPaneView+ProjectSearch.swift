@@ -103,11 +103,19 @@ extension EditorPaneView {
   /// ポップアップも同じで、置き場に並んでいる物と右端の主な操作のボタンの外を押したら閉じて、開く前の場所へフォーカスを戻す。
   /// ⌥ で透かしている間の押下では閉じない（透かしている間のクリックはエディターに届かない）。面の中の確認が出ている間は、
   /// キーを拾わない（確認の host へ届ける）。循環のキーとして扱わなかったキーと、マウスのすべての押下は、循環の途中を解除する。
+  /// 窓が key でなくなったとき（アプリや窓を離れたとき）も解除する——離れている間のキーと押下は監視に届かない。
   func updateEventMonitor() {
-    if window == nil {
+    let center = NotificationCenter.default
+    center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+    guard window != nil else {
       eventMonitor.map(NSEvent.removeMonitor)
       eventMonitor = nil
-    } else if eventMonitor == nil {
+      return
+    }
+    center.addObserver(
+      self, selector: #selector(windowDidResignKey), name: NSWindow.didResignKeyNotification,
+      object: window)
+    if eventMonitor == nil {
       eventMonitor = NSEvent.addLocalMonitorForEvents(
         matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
       ) { [weak self] event in
@@ -125,6 +133,10 @@ extension EditorPaneView {
           ? nil : event
       }
     }
+  }
+
+  @objc private func windowDidResignKey() {
+    isCyclingScreens = false
   }
 
   /// 本文の選択が変わった。プロジェクト検索の置いた選択から動いていれば、置いた選択を忘れる。
