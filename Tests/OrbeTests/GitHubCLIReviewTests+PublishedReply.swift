@@ -33,12 +33,6 @@ extension GitHubCLIReviewTests {
       + #""repository":{"nameWithOwner":"owner/repo"}}}}"#
   }
 
-  /// n 回目の呼び出しの argv（標準入力が GraphQL の要求でない呼び出しも読める）。
-  func argv(_ n: Int) throws -> [String] {
-    try String(contentsOf: dir.appendingPathComponent("argv.\(n)"), encoding: .utf8)
-      .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
-  }
-
   /// REST の返信が通ったときの応答（作ったコメント）。
   static let createdReply = #"{"id":4766775254,"in_reply_to_id":4766772541,"body":"b"}"#
 
