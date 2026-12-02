@@ -3,10 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 明るい配色のエディター面で、控えめな文字と、待ち（修正依頼・実行中など）を示す文字が、面の背景に対して
-/// WCAG AA（4.5:1）を保つこと（design-system.md §3）。
+/// 明るい配色のエディター面で、控えめな文字と、待ち（修正依頼・実行中など）を示す文字が、`bg.base` の地に対して
+/// WCAG AA（4.5:1）を保つこと（design-system.md §3）。左の列のように `bg.base` に色を重ねた地は測らない。
 final class EditorTextContrastTests: OrbeTestCase {
-  func testLightMutedAndWaitingTextMeetAAOnTheEditorGround() throws {
+  func testLightMutedAndWaitingTextMeetAAOnBgBase() throws {
     let ground = try lightHex(Theme.Color.bgBase)
     let texts = [
       ("editor.muted", Theme.Color.editorMuted), ("editor.waiting", Theme.Color.editorWaiting),
@@ -14,7 +14,7 @@ final class EditorTextContrastTests: OrbeTestCase {
     for (name, color) in texts {
       let ratio = OrbePalette.contrastRatio(try lightHex(color), ground)
       XCTAssertGreaterThanOrEqual(
-        ratio, 4.5, "light の \(name) が面の背景に対し AA 4.5 未満（\(String(format: "%.2f", ratio))）")
+        ratio, 4.5, "light の \(name) が bg.base に対し AA 4.5 未満（\(String(format: "%.2f", ratio))）")
     }
   }
 
