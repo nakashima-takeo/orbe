@@ -29,12 +29,13 @@ extension WindowControllerBrowserTests {
     wc.browserView.load(server.url(for: "/page"))
     pumpMain(until: { finishes >= 1 }, timeout: 5, "ページ読込完了")
 
-    assertPrepareForHostOverlayAndBlocking(wc: wc, window: window)
+    assertPrepareForHostOverlay(wc: wc, window: window)
+    assertHostOverlayBlockingAndEscapePair(wc: wc, window: window)
     try assertSetFocusedAcrossAppSwitchAndUnderlayMove(wc: wc, tab: tab, window: window)
   }
 
   @MainActor
-  private func assertPrepareForHostOverlayAndBlocking(
+  private func assertPrepareForHostOverlay(
     wc: WindowController, window: OrbeWindowFake
   ) {
     let browser = wc.browserView
@@ -47,36 +48,95 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(browser.isPopoverOpen, "前面オーバーレイ出現でポップオーバーを閉じる")
     wc.dismissHelp()
 
-    // 2. URL 編集中＋リサイズドラッグ中＋JS ダイアログ待機中から前面オーバーレイ出現で一括解除。
+    // 2. URL 編集中から前面オーバーレイ出現で URL 編集終了・同期焦点退避・焦点見た目解除が行われる。
     browser.focusBrowser()
     browser.beginURLEditing()
-    XCTAssertTrue(browser.isEditingURL)
+    XCTAssertTrue(browser.isEditingURL, "前提: URL 編集中")
+    XCTAssertTrue(browser.focusIsInside, "前提: ブラウザ内に焦点がある")
+    XCTAssertTrue(browser.isBrowserFocused, "前提: ブラウザ焦点見た目が点灯している")
+    wc.showHelp()
+    XCTAssertFalse(browser.isEditingURL, "前面オーバーレイ出現で URL 編集を外因終了する")
+    XCTAssertFalse(browser.focusIsInside, "前面オーバーレイ出現でブラウザ内焦点を同期退避する")
+    XCTAssertFalse(browser.isBrowserFocused, "前面オーバーレイ出現でブラウザ焦点見た目を落とす")
+    XCTAssertTrue(browser.leftVeilView.isHidden)
+    wc.dismissHelp()
+
+    // 2b. 非キー状態（isBrowserFocused == false のまま URL 編集保持中）でも直接 URL 編集を終了する。
+    browser.focusBrowser()
+    browser.beginURLEditing()
+    window.isKey = false
+    XCTAssertFalse(browser.isBrowserFocused, "前提: 非キー時は非焦点見た目")
+    XCTAssertTrue(browser.isEditingURL, "前提: 非キー化後も URL 編集を維持している")
+    wc.showHelp()
+    XCTAssertFalse(browser.isEditingURL, "非キー状態からの前面オーバーレイ出現でも URL 編集を終了する")
+    wc.dismissHelp()
+    window.isKey = true
+
+    // 3. リサイズドラッグ中から前面オーバーレイ出現でドラッグ中断・カーソル復帰が行われる。
+    browser.focusBrowser()
     let handle = browser.resizeHandle
     let handlePt = handle.convert(NSPoint(x: 4, y: 200), to: nil)
     NSCursor.arrow.set()
     handle.mouseDown(with: .mouse(.leftMouseDown, at: handlePt, in: window))
     XCTAssertTrue(NSCursor.current === NSCursor.resizeLeftRight, "前提: リサイズドラッグ中")
     wc.showHelp()
-    XCTAssertFalse(browser.isEditingURL, "前面オーバーレイ出現で URL 編集を外因終了する")
     XCTAssertTrue(NSCursor.current === NSCursor.arrow, "前面オーバーレイ出現でドラッグを中断しカーソル復帰")
+    wc.dismissHelp()
+  }
 
-    // 3. 前面オーバーレイ表示中: ownsKeyRouting / focusBrowser / beginURLEditing / openFindBar /
-    //    keyDown / cancelOperation / onWindowCommand がすべて遮断される。
-    window.makeFirstResponder(nil)
+  @MainActor
+  private func assertHostOverlayBlockingAndEscapePair(
+    wc: WindowController, window: OrbeWindowFake
+  ) {
+    let browser = wc.browserView
+    browser.focusBrowser()
+    browser.openFindBar()
+    XCTAssertTrue(browser.findController.isOpen, "前提: Find バー表示中")
+
+    wc.showHelp()
+    XCTAssertTrue(browser.findController.isOpen, "前面オーバーレイ出現では Find バーを閉じない")
+    XCTAssertFalse(browser.focusIsInside)
     XCTAssertFalse(browser.ownsKeyRouting)
     let tabsBefore = wc.browserSession.store.tabs.count
     browser.focusBrowser()
     XCTAssertFalse(browser.focusIsInside, "前面オーバーレイ表示中は focusBrowser() で焦点を奪わない")
     browser.beginURLEditing()
     XCTAssertFalse(browser.isEditingURL, "前面オーバーレイ表示中は beginURLEditing() を抑止する")
-    browser.openFindBar()
-    XCTAssertFalse(browser.findController.isOpen, "前面オーバーレイ表示中は openFindBar() を抑止する")
+    XCTAssertFalse(
+      browser.commitURLEditing("https://blocked.example"),
+      "前面オーバーレイ表示中は URL 確定を遮断する")
+    XCTAssertFalse(
+      browser.commitNewTabURL("https://blocked.example"),
+      "前面オーバーレイ表示中は新タブ URL 確定を遮断する")
+    XCTAssertFalse(
+      browser.evaluateConsoleInput("1 + 1"),
+      "前面オーバーレイ表示中は Console 評価を遮断する")
     browser.keyDown(with: keyEvent("\u{1B}", keyCode: 53, in: window))
+    XCTAssertTrue(browser.findController.isOpen, "前面オーバーレイ表示中は keyDown Esc で Find バーを閉じない")
     browser.cancelOperation(nil)
+    XCTAssertTrue(
+      browser.findController.isOpen, "前面オーバーレイ表示中は cancelOperation で Find バーを閉じない")
+    XCTAssertTrue(window.makeFirstResponder(browser))
+    XCTAssertFalse(browser.isBrowserFocused, "前面オーバーレイ表示中はブラウザへ焦点が移っても焦点見た目にしない")
+    window.makeFirstResponder(nil)
     browser.onWindowCommand?(.toggleBrowser)
     XCTAssertEqual(wc.browserMode, .sheet, "前面オーバーレイ表示中は onWindowCommand を遮断する")
     XCTAssertEqual(wc.browserSession.store.tabs.count, tabsBefore)
     XCTAssertEqual(wc.presentedOverlay, .help)
+
+    // 対の確認: オーバーレイ閉鎖後は keyDown Esc / cancelOperation で Find バーが閉じ、Console 評価も通る。
+    wc.dismissHelp()
+    browser.keyDown(with: keyEvent("\u{1B}", keyCode: 53, in: window))
+    XCTAssertFalse(browser.findController.isOpen, "オーバーレイ閉鎖後は keyDown Esc で Find バーが閉じる")
+    browser.openFindBar()
+    XCTAssertTrue(browser.findController.isOpen)
+    browser.cancelOperation(nil)
+    XCTAssertFalse(browser.findController.isOpen, "オーバーレイ閉鎖後は cancelOperation で Find バーが閉じる")
+    XCTAssertTrue(browser.evaluateConsoleInput("1 + 1"), "オーバーレイ閉鎖後は Console 評価を受理する")
+
+    wc.showHelp()
+    browser.openFindBar()
+    XCTAssertFalse(browser.findController.isOpen, "前面オーバーレイ表示中は openFindBar() を抑止する")
     wc.dismissHelp()
   }
 
@@ -213,5 +273,109 @@ extension WindowControllerBrowserTests {
     wc.switchWorkspace(to: wsAIndex)
     XCTAssertTrue(browser.isPopoverOpen, "自由スペース表示中の workspace 切替ではポップオーバーを維持する")
     browser.closePopover()
+  }
+
+  /// 全面ブラウザ表示中に前面ホストオーバーレイを開いたとき、封じ込め境界は `nil` へ解放され、
+  /// `keyViewBlockedSubtree` により背面 `model.stage`（ブラウザ層）への進入を遮断しつつ
+  /// オーバーレイ内の `Tab` 移動が成立し、閉鎖後に境界が元へ復帰することを検証する。
+  @MainActor
+  func assertFullBrowserHostOverlayKeyLoopIsolation(
+    in wc: WindowController, webView: NSView, window: OrbeWindow
+  ) throws {
+    XCTAssertEqual(wc.browserMode, .full)
+    XCTAssertTrue(window.keyViewContainmentBoundary?() === webView)
+
+    // 1. 複数入力欄を持つ前面オーバーレイ（新規ワークスペース作成）で境界解放・背面遮断・内部 Tab 移動を確認。
+    wc.showWorkspaceCreate(name: nil)
+    flush(window)
+    pumpMain(
+      until: { (window.firstResponder as? NSTextView)?.string == "~" },
+      "前面オーバーレイのパス欄へ焦点が当たる")
+    nextTurn()
+    XCTAssertNil(window.keyViewContainmentBoundary?(), "前面オーバーレイ中は封じ込め境界を解放する")
+    XCTAssertNil(
+      wc.browserView.keyViewContainmentBoundary,
+      "BrowserLayerView 単独でも前面オーバーレイ中は封じ込め境界を nil にする")
+    XCTAssertTrue(
+      window.keyViewBlockedSubtree?() === wc.model.stage,
+      "前面オーバーレイ中は背面 stage 配下へのキービュー進入を禁止する")
+
+    let model = try XCTUnwrap(wc.model.workspaceCreate)
+    let tabEvent = keyEvent("\t", keyCode: 48, in: window)
+    deliverKeyDown(tabEvent, to: window)
+    flush(window)
+    let nameEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertEqual(nameEditor.string, model.curName, "前面オーバーレイ内の Tab 移動が成立する")
+    XCTAssertFalse(
+      nameEditor.isDescendant(of: wc.model.stage),
+      "前面オーバーレイ内 Tab 移動で背面 stage へ抜けない")
+
+    // 2. Tab 消費を持たない前面オーバーレイ（ヘルプ）でも背面 stage へのキービュー進入を遮断する。
+    wc.showHelp()
+    flush(window)
+    window.recalculateKeyViewLoop()
+    try assertBlockedStageEntryDuringOverlay(wc.model.stage, in: window, tabEvent: tabEvent)
+
+    // 3. オーバーレイ閉鎖後は遮断が外れ、全面ブラウザの封じ込め境界が webView へ復帰する。
+    wc.dismissHelp()
+    nextTurn()
+    XCTAssertNil(window.keyViewBlockedSubtree?(), "オーバーレイ閉鎖後は進入禁止サブツリーを解除する")
+    XCTAssertTrue(
+      window.keyViewContainmentBoundary?() === webView,
+      "オーバーレイ閉鎖後に全面ブラウザの封じ込め境界が復帰する")
+    XCTAssertTrue(wc.browserView.keyViewContainmentBoundary === webView)
+  }
+
+  @MainActor
+  private func assertBlockedStageEntryDuringOverlay(
+    _ stage: NSView, in window: OrbeWindow, tabEvent: NSEvent
+  ) throws {
+    let root = try XCTUnwrap(window.contentView)
+    let isInStage: (NSView?) -> Bool = { view in
+      guard let view else { return false }
+      return view === stage || view.isDescendant(of: stage)
+    }
+    var probe: NSView?
+    var queue: [NSView] = [root]
+    while let current = queue.first {
+      queue.removeFirst()
+      if !isInStage(current)
+        && (isInStage(current.nextValidKeyView) || isInStage(current.previousValidKeyView))
+      {
+        probe = current
+        break
+      }
+      queue.append(contentsOf: current.subviews)
+    }
+    let edgeHost = try XCTUnwrap(probe, "前提: 前面オーバーレイ外から背面 stage へ繋がるキービュー辺が存在する")
+
+    window.makeFirstResponder(nil)
+    if isInStage(edgeHost.nextValidKeyView) {
+      window.selectKeyView(following: edgeHost)
+      assertNotInsideStage(stage, in: window, label: "ヘルプ selectKeyView(following:)")
+    }
+    if isInStage(edgeHost.previousValidKeyView) {
+      window.selectKeyView(preceding: edgeHost)
+      assertNotInsideStage(stage, in: window, label: "ヘルプ selectKeyView(preceding:)")
+    }
+    for _ in 0..<6 {
+      window.selectNextKeyView(nil)
+      assertNotInsideStage(stage, in: window, label: "ヘルプ selectNextKeyView")
+      window.selectPreviousKeyView(nil)
+      assertNotInsideStage(stage, in: window, label: "ヘルプ selectPreviousKeyView")
+      deliverKeyDown(tabEvent, to: window)
+      assertNotInsideStage(stage, in: window, label: "ヘルプ Tab")
+    }
+  }
+
+  @MainActor
+  private func assertNotInsideStage(
+    _ stage: NSView, in window: NSWindow, label: String
+  ) {
+    if let view = window.firstResponder as? NSView {
+      XCTAssertFalse(
+        view === stage || view.isDescendant(of: stage),
+        "\(label): 前面オーバーレイ表示中に背面 stage（ブラウザ層）へ進入した")
+    }
   }
 }
