@@ -234,9 +234,10 @@ extension EditorPaneView {
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
   /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（本体は新しい PR の概要になる）。
   /// - 開いた diff の行を待っていれば、行ができたときに選ぶ。
-  /// - 面が見えていて、画面が Changes で diff が無く、一覧にファイルの行があれば、選んでいる行（ファイルの行でなければ
-  ///   先頭のファイルの行）を開く。画面は選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の
-  ///   画面は diff が無ければ概要を出すので、開かない。
+  /// - 面が見えていて、画面が Changes で diff が無く、一覧の行を今の status から作り終えていてファイルの行があれば、選んで
+  ///   いる行（ファイルの行でなければ先頭のファイルの行）を開く。作り終えるまでは、前の行が見えていても開かない。画面は
+  ///   選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の画面は diff が無ければ概要を
+  ///   出すので、開かない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
@@ -255,7 +256,7 @@ extension EditorPaneView {
       }
     }
     guard isFaceVisible, session.screen == .changes, session.changesDiff == nil,
-      let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
+      !scm.rowsArePending, let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
     else { return }
     try? openDiff(key)
   }
