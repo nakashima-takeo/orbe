@@ -23,8 +23,8 @@ extension Theme.Color {
   static let editorCaution = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
   /// danger の地の上の字（大きい字のボタンの「破棄」）。
   static let editorOnDanger = editorDyn(light: 0xffffff, dark: 0xffffff)
-  /// git の変化の種類の色（追加＝青・削除＝オレンジ・変更＝黄）。赤と緑を見分けにくい人でも区別できるよう、成否の
-  /// success / danger（端末の緑・赤）とは別に持つ。dark の diffModified は editorCaution と値だけ同じ独立トークン。
+  /// git の変化の種類の色（追加＝青・削除＝オレンジ・変更＝黄）。赤と緑を見分けにくい人でも区別できる色で、成否の
+  /// success / danger とは別に持つ。dark の diffModified は editorCaution と値だけ同じ独立トークン。
   static let diffAdded = editorDyn(light: 0x0969da, dark: 0x5ea8ff)
   static let diffRemoved = editorDyn(light: 0xbc4c00, dark: 0xf0883e)
   static let diffModified = editorDyn(light: 0x8a6d00, dark: 0xe2cd6d)

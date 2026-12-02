@@ -1,12 +1,12 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Orbe デザインシステム
 
-> ステータス: v0.19.0 · 2026-12-02
+> ステータス: v0.20.0 · 2026-12-03
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネルと PR のコメントの色・字・寸法（§5 の PR panel・PR comments が使うものと、§3 の type の `editorPr…` の行）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift` が所有（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）。差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift` が所有。
@@ -52,8 +52,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `accent.focus` | フォーカス | `#9068f0` | `#6d43d8` |
 | `accent.bright` | accent の明色変種（tint(accent) 面上の強調文字・タブ行の挿入キャレット） | `#b18aff` | `#6d43d8` |
 | `on.accent` | accent 塗り上のインク＝地色 | `#1a1721` | `#fcfbfe` |
-| `success` | 成功（green・端末の緑と同値） | `#81b88b` | `#279a4d` |
-| `danger` | エラー（red・端末の赤と同値） | `#d16969` | `#e02d33` |
+| `success` | 成功（青） | `#85adff` | `#1f66c9` |
+| `danger` | エラー（赤） | `#d16969` | `#b4144a` |
 | `conflict` | 競合＝注意色（黄・ANSI黄） | `#e2cd6d` | `#b17b00` |
 | `state.working` | エージェント実行中 | `#85adff` | `#1f66c9` |
 | `state.waiting` | 要応答 | `#eec25a` | `#b17b00` |
@@ -124,8 +124,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 **意図的な同値収束（事故ではない）**: Orbe の配色は色階層が少なく、複数の semantic 名が同一値へ収束する。SSOT では別名で表現している。
 `accent.focus` ＝ `accent.primary`／ `text.tertiary` ＝ `text.muted`／
 `state.dormant` ＝ `text.muted`／ `surface.0` ＝ `bg.sunken`／ `editor.waitingInk` ＝ `state.waiting`。
-**値だけが一致する独立トークン**: `text.mutedInactive` ＝ `kbKeyMutedText`／ `editor.icon` ＝ `kbKeyText`／ `editor.text` ＝ `statusText`／ `editor.caution` ＝ `editor.hue.yellow`（dark は `diff.modified` とも同値）／ `editor.whitespace` ＝ `editor.lineNumber`（dark だけ）／ `editor.hue.sky` ＝ `syntax.variable`（上の収束と違い SSOT でも互いを参照せず、片方の値が動いてももう片方は追随しない）。`syntax.*` の dark は VSCode Dark Modern の実在トークン色で、5 色が端末の ANSI（§8）と偶然同値だが、端末色は別レイヤーなので参照しない。選択・俯瞰・強調の `editor.*`（selection〜minimapShadow）は VS Code Dark Modern / Light Modern の値（上書きの無いものは VS Code の既定）で、エディターの使い勝手を VS Code に揃えるために借りる。同じ意味の Orbe トークンがあるもの（git の印・キャレット・縁）はそれを使い、git の印とキャレットには VS Code の α を掛ける。
-`state.done`（完了・緑）と `success`（green）、`state.waiting`（要応答・黄）と `conflict`（ANSI黄）は**別トークンとして分離**（light では偶々同値だが dark では異なる。SSOT は状態色を `StateHue`、ANSI 系を端末アンカーから別々に導く）。
+**値だけが一致する独立トークン**: `text.mutedInactive` ＝ `kbKeyMutedText`／ `editor.icon` ＝ `kbKeyText`／ `editor.text` ＝ `statusText`／ `editor.caution` ＝ `editor.hue.yellow`（dark は `diff.modified` とも同値）／ `editor.whitespace` ＝ `editor.lineNumber`（dark だけ）／ `editor.hue.sky` ＝ `syntax.variable`／ `success` ＝ `state.working`／ `tint.success` ＝ `tint.working`／ dark の `danger` ＝ 端末の赤（ANSI 1）（上の収束と違い SSOT でも互いを参照せず、片方の値が動いてももう片方は追随しない）。`syntax.*` の dark は VSCode Dark Modern の実在トークン色で、5 色が端末の ANSI（§8）と偶然同値だが、端末色は別レイヤーなので参照しない。選択・俯瞰・強調の `editor.*`（selection〜minimapShadow）は VS Code Dark Modern / Light Modern の値（上書きの無いものは VS Code の既定）で、エディターの使い勝手を VS Code に揃えるために借りる。同じ意味の Orbe トークンがあるもの（git の印・キャレット・縁）はそれを使い、git の印とキャレットには VS Code の α を掛ける。
+`state.waiting`（要応答・黄）と `conflict`（ANSI黄）は**別トークンとして分離**（light では偶々同値だが dark では異なる。SSOT は状態色を `StateHue` から、`conflict` を端末アンカーから別々に導く）。成否の色（`success` / `danger`）は端末の色から導かず、SSOT の `OutcomeHue` が持つ。
 **反転色（`state.*Inverse`）は対テーマの状態色**＝dark/light の値を入れ替えただけ（選択タブの反転面上でコントラストを確保する仕組み）。
 **light の `tab.activeText` `#f3f0fa` は `bg.base` `#fcfbfe` と別値**（on.accent の流用不可）。
 
@@ -139,8 +139,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `tint.working` | `rgba(133,173,255,.12)` | `rgba(31,102,201,.12)` | working 件数ピル |
 | `tint.waiting` | `rgba(238,194,90,.12)` | `rgba(177,123,0,.12)` | waiting |
 | `tint.done` | `rgba(130,216,148,.12)` | `rgba(39,154,77,.12)` | done |
-| `tint.success` | `rgba(129,184,139,.12)` | `rgba(39,154,77,.12)` | 成功の緑チップ地（clean の merged PR 等。文字が `success` なので地も同軸） |
-| `tint.red` | `rgba(209,105,105,.14)` | `rgba(224,45,51,.14)` | エラー |
+| `tint.success` | `rgba(133,173,255,.12)` | `rgba(31,102,201,.12)` | 成功の札の地（clean の merged PR 等。文字が `success` なので地も同じ色から作る） |
+| `tint.red` | `rgba(209,105,105,.14)` | `rgba(180,20,74,.14)` | エラー |
 | `smallPillFill` | `rgba(255,255,255,.04)` | `rgba(58,49,81,.06)` | ⌘⇧S 等のキーバッジ地 |
 | `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（clean の `[gone]` / `prunable`） |
 | `scrim` | `rgba(10,8,14,.35)` | `rgba(58,49,81,.18)` | Workspace 等の通常暗幕 |
@@ -266,7 +266,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 
 **色だけに意味を持たせない。** 意味は必ず 形・記号・位置・文字 のいずれかでも伝え、色は補強に回す。
 
-- **成功＝green（`success`）＋ `✓`／エラー＝red（`danger`）＋ `⚠`。**
+- **成功＝青（`success`）＋ レ点／エラー＝赤（`danger`）＋ 警告の印。** 成否の色も赤と緑に頼らない。成功の青は実行中の青（`state.working`）と同じ値で、git の追加の青（`diff.added`）とも近いので、形と語で見分ける（成功はレ点、または札の語と淡い地。実行中は円弧、または地のない語。git の追加は ＋ と A）。
+  - 成否を告げる印は、完了の緑（`state.done`）で描かない。
 - **git の色は赤と緑に頼らない**: 追加＝青（`diff.added`）・削除＝オレンジ（`diff.removed`）・変更＝黄（`diff.modified`）。赤と緑を見分けにくい人でも区別できるため。ガター・diff・バッジは形（記号 ＋ / −・削除の三角・バッジの字）でも区別する。例外として、ガターの追加と変更（同じバー）と、俯瞰（ミニマップ・スクロールバー）の git の印 3 種は、同じ形で色だけで分ける——どちらも変化のある位置を示す補助で、一次情報は本文そのものだから（ガターの削除は三角で形も違う）。
   - 使い分け: git の変化の種類（ガター・バッジ・diff の行・印・件数）は `diff.*`、成否・CI・PR の状態・診断は `success` / `danger`、git 以外の注意の黄は `editor.caution` を使う。diff の字に専用の色は持たず、どの行も普通のファイルと同じ構文色で描き、追加・削除は行の地と先頭の ＋ / − で見分ける（VS Code と同じ）。
 - **エージェント状態はグリフ形＋動きが一次情報。** 4状態すべてが固有の形（円弧・吹き出し・チェック・zzz）を持ち、色情報を除いても判別できる。横断ロールアップは常に件数（数字）を併記。
@@ -384,7 +385,7 @@ SwiftUI は `Color.theme.x` / `Font.theme.x`（`DesignTokens+SwiftUI.swift` の�
 
 中央ターミナル（Ghostty が描く Metal レイヤー）も chrome の外観に寄せる。色は chrome のトークンとは別レイヤー（Ghostty の named theme）で持ち、`theme = light:OrbeLight,dark:OrbeDark`（バンドル `Contents/Resources/ghostty/themes/` はこの2枚のみ・出所 `app/themes/`）に固定。
 
-- **配色**: ANSI 16 色＋端末 bg/fg/cursor/selection は識別色 SSOT `OrbePalette.swift` が持ち、`renderConf` が conf 2枚（`app/themes/OrbeDark` / `OrbeLight`）を生成する（手写しの転写なし）。16 色は確定配色値。dark は **VS Code Dark+ のシンタックストークン色**を ANSI スロットへ再配置したもの（VS Code の `terminal.ansi*` とは別物）、light は無彩色ランプ 0/7/15 が **Catppuccin Latte** 由来（8 のみ AA 是正）で有彩色 1–6 は light 背景向けに決めた値。chrome と共有するアンカーは 背景 `chromeBg`（`#171420`/light `#fcfbfe`）・前景 `chromeText`（`#e6e1f0`/`#3a3151`）・カーソル `accent`（`#9068f0`/`#6d43d8`）・赤 `danger`（1・9）・緑 `success`（2・10）・黄 `conflict`（3・11）で、dark/light とも端末 ink と同値。light の bright 赤/緑/黄（9–14）は normal（1–6）のミラー。ink スロット {1-6,8-14} は原則 各モードの背景に対し WCAG AA 4.5 以上（構造色 0/7/15 は最暗/最明淡色として ANSI 慣習で対象外）。ただし確定値の一部は 4.5 に満たず、人が承認済みの確定値を優先してゲートから除外する（`OrbePalette.aaExemptDark/Light`＝dark 8・light 1/2/3/9/10/11）。`swift test`（`OrbePaletteTests`）が除外外の ink のコントラストと conf の drift（SSOT からの再生成＝コミット済み）を検証し、回帰と転写ドリフトをコミット不能にする。
+- **配色**: ANSI 16 色＋端末 bg/fg/cursor/selection は識別色 SSOT `OrbePalette.swift` が持ち、`renderConf` が conf 2枚（`app/themes/OrbeDark` / `OrbeLight`）を生成する（手写しの転写なし）。16 色は確定配色値。dark は **VS Code Dark+ のシンタックストークン色**を ANSI スロットへ再配置したもの（VS Code の `terminal.ansi*` とは別物）、light は無彩色ランプ 0/7/15 が **Catppuccin Latte** 由来（8 のみ AA 是正）で有彩色 1–6 は light 背景向けに決めた値。chrome と共有するアンカーは 背景 `chromeBg`（`#171420`/light `#fcfbfe`）・前景 `chromeText`（`#e6e1f0`/`#3a3151`）・カーソル `accent`（`#9068f0`/`#6d43d8`）・黄 `conflict`（3・11）で、dark/light とも端末 ink と同値。light の bright 赤/緑/黄（9–14）は normal（1–6）のミラー。ink スロット {1-6,8-14} は原則 各モードの背景に対し WCAG AA 4.5 以上（構造色 0/7/15 は最暗/最明淡色として ANSI 慣習で対象外）。ただし確定値の一部は 4.5 に満たず、人が承認済みの確定値を優先してゲートから除外する（`OrbePalette.aaExemptDark/Light`＝dark 8・light 1/2/3/9/10/11）。`swift test`（`OrbePaletteTests`）が除外外の ink のコントラストと conf の drift（SSOT からの再生成＝コミット済み）を検証し、回帰と転写ドリフトをコミット不能にする。
 - **テーマ選択**: ユーザーが選べるのは **Auto / Dark / Light の外観スイッチ**（`ThemeMode`・`NSApp.appearance` 経由で chrome とターミナルが揃って切替）だけで、ターミナル配色自体は選べない。gui.conf が上記 theme 行を常時吐き、`~/.config/ghostty` の theme 指定を無効化する。
 - **カーソル**: 電紫のブロック（`cursor-style = block`＋テーマの `cursor-color`＝accent）＋点滅 ON/OFF は設定パレット。点滅周期は Ghostty ハードコードの標準 600ms（chrome の `blink` 1.1s（§2.5）とは周期が異なるが、エンジンを fork しない方針で受容）。
 - **背景透過**: 既定 `background-opacity = 0.9`。半透明の端末越しに AppShell 最背面の accent＋working glow が中央へ滲む。ユーザーが設定パレットで不透明度を明示すると層3（`gui.conf`）が後勝ちする。

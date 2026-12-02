@@ -111,7 +111,7 @@ struct UpdateChangesCard: View {
   /// 「✓ Developer ID 署名と公証を検証済み」——更新経路への信頼シグナル。
   private var verifiedLine: some View {
     HStack(spacing: Theme.Space.note) {
-      Text("✓").foregroundStyle(Color.theme.stateDone)
+      Text("✓").foregroundStyle(Color.theme.success)
       Text(l10n.string(.updateVerifiedLine)).foregroundStyle(Color.theme.textMuted)
     }
     .font(Font.theme.meta)
