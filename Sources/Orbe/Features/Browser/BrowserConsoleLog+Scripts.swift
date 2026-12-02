@@ -7,6 +7,7 @@ extension BrowserConsoleLog {
     let fnName: String
     let errFnName: String
     let tagFnName: String
+    let tagStrFnName: String
     let quoteTopLevelStrings: Bool
     let maxDepth: Int
     let maxItems: Int
@@ -19,22 +20,25 @@ extension BrowserConsoleLog {
     let formatters = makeFormatterSource(
       FormatterConfig(
         fnName: "__fmt", errFnName: "__fmtErr", tagFnName: "__safeTag",
-        quoteTopLevelStrings: true, maxDepth: 3, maxItems: 30, maxKeys: 25))
+        tagStrFnName: "__safeTagStr", quoteTopLevelStrings: true,
+        maxDepth: 3, maxItems: 30, maxKeys: 25))
+    let maxText = Self.maxMessageLength * 2
     return """
       (() => {
       \(formatters)
+        const __cap = (s) => (typeof s === "string" && s.length > \(maxText) ? s.slice(0, \(maxText)) : s);
         let __v;
         try {
           __v = (
       \(code)
           );
         } catch (e) {
-          return { ok: false, text: __fmtErr(e) };
+          return { ok: false, text: __cap(__fmtErr(e)) };
         }
         try {
-          return { ok: true, text: __fmt(__v) };
+          return { ok: true, text: __cap(__fmt(__v)) };
         } catch (_) {
-          return { ok: true, text: __safeTag(__v) };
+          return { ok: true, text: __cap(__safeTag(__v)) };
         }
       })()
       """
@@ -81,17 +85,17 @@ extension BrowserConsoleLog {
       const \(c.tagFnName) = (v) => {
         try { return Object.prototype.toString.call(v); } catch (_) { return "[Unformattable]"; }
       };
-      const \(c.tagFnName)Str = (v) => {
+      const \(c.tagStrFnName) = (v) => {
         try { return String(v); } catch (_) { return \(c.tagFnName)(v); }
       };
       const \(c.errFnName) = (e) => {
         try {
-          if (!e || typeof e !== "object") return \(c.tagFnName)Str(e);
+          if (!e || typeof e !== "object") return \(c.tagStrFnName)(e);
           let name = "Error";
           let msg = "";
           let stack = "";
-          try { if (e.name) name = \(c.tagFnName)Str(e.name); } catch (_) {}
-          try { if (e.message) msg = \(c.tagFnName)Str(e.message); } catch (_) {}
+          try { if (e.name) name = \(c.tagStrFnName)(e.name); } catch (_) {}
+          try { if (e.message) msg = \(c.tagStrFnName)(e.message); } catch (_) {}
           try { if (typeof e.stack === "string") stack = e.stack.trim(); } catch (_) {}
           const head = msg ? `${name}: ${msg}` : name;
           if (!stack) return head;
@@ -155,28 +159,54 @@ extension BrowserConsoleLog {
   private static func makeCollectionFormatterBody(_ c: FormatterConfig) -> String {
     """
             if (v instanceof Map) {
-              const items = Array.from(v.entries()).slice(0, \(c.maxItems))
-                .map(([k, val]) => `${\(c.fnName)(k, d + 1, seen)} => ${\(c.fnName)(val, d + 1, seen)}`);
+              const items = [];
+              for (const entry of v) {
+                if (items.length >= \(c.maxItems)) break;
+                items.push(`${\(c.fnName)(entry[0], d + 1, seen)} => ${\(c.fnName)(entry[1], d + 1, seen)}`);
+              }
+              if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
               return `Map(${v.size}) { ${items.join(", ")} }`;
             }
             if (v instanceof Set) {
-              const items = Array.from(v.values()).slice(0, \(c.maxItems))
-                .map((val) => \(c.fnName)(val, d + 1, seen));
+              const items = [];
+              for (const val of v) {
+                if (items.length >= \(c.maxItems)) break;
+                items.push(\(c.fnName)(val, d + 1, seen));
+              }
+              if (v.size > \(c.maxItems)) items.push(`… +${v.size - \(c.maxItems)}`);
               return `Set(${v.size}) { ${items.join(", ")} }`;
             }
+            if (ArrayBuffer.isView(v)) {
+              if (v instanceof DataView) return `DataView(${v.byteLength})`;
+              const ctor = (v.constructor && v.constructor.name) || "TypedArray";
+              const len = typeof v.length === "number" ? v.length : v.byteLength;
+              const cap = Math.min(len, \(c.maxItems));
+              const items = [];
+              for (let i = 0; i < cap; i++) items.push(String(v[i]));
+              if (len > \(c.maxItems)) items.push(`… +${len - \(c.maxItems)}`);
+              return `${ctor}(${len}) [${items.join(", ")}]`;
+            }
             if (Array.isArray(v)) {
-              const items = v.slice(0, \(c.maxItems)).map((item) => \(c.fnName)(item, d + 1, seen));
+              const items = [];
+              const cap = Math.min(v.length, \(c.maxItems));
+              for (let i = 0; i < cap; i++) items.push(\(c.fnName)(v[i], d + 1, seen));
               if (v.length > \(c.maxItems)) items.push(`… +${v.length - \(c.maxItems)}`);
               return `[${items.join(", ")}]`;
             }
-            const allKeys = Object.keys(v);
-            const keys = allKeys.slice(0, \(c.maxKeys));
-            const pairs = keys.map((k) => {
+            const hasOwn = Object.prototype.hasOwnProperty;
+            const pairs = [];
+            let truncated = false;
+            for (const k in v) {
+              if (!hasOwn.call(v, k)) continue;
+              if (pairs.length >= \(c.maxKeys)) {
+                truncated = true;
+                break;
+              }
               let formatted;
               try { formatted = \(c.fnName)(v[k], d + 1, seen); } catch (_) { formatted = "[Unreadable]"; }
-              return `${k}: ${formatted}`;
-            });
-            if (allKeys.length > \(c.maxKeys)) pairs.push("…");
+              pairs.push(`${k}: ${formatted}`);
+            }
+            if (truncated) pairs.push("…");
             return `{ ${pairs.join(", ")} }`;
     """
   }

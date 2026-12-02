@@ -12,7 +12,7 @@ extension BrowserFindController {
       let hasPreserve = false;
       for (let idx = 0; idx < items.length; idx++) {
         const item = items[idx];
-        const rawFull = item.node.nodeValue || "";
+        const rawFull = _nodeValue.call(item.node) || "";
         const raw = (item.start === 0 && item.end === rawFull.length)
           ? rawFull : rawFull.slice(item.start, item.end);
         if (!raw) continue;
@@ -81,7 +81,7 @@ extension BrowserFindController {
       };
       for (let idx = 0; idx < items.length; idx++) {
         const item = items[idx];
-        const rawFull = item.node.nodeValue || "";
+        const rawFull = _nodeValue.call(item.node) || "";
         const raw = (item.start === 0 && item.end === rawFull.length)
           ? rawFull : rawFull.slice(item.start, item.end);
         if (!raw) continue;
@@ -136,7 +136,7 @@ extension BrowserFindController {
           }
           const endIdx = found + effNeedle.length - 1;
           if (endIdx >= map.sNode.length) break;
-          const range = document.createRange();
+          const range = _docCreateRange.call(document);
           range.setStart(map.sNode[found], map.sOff[found]);
           range.setEnd(map.eNode[endIdx], map.eOff[endIdx]);
           ranges.push(range);

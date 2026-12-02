@@ -305,7 +305,8 @@ extension BrowserFindControllerTests {
       evalBoolInFindWorld(
         runtime.webView,
         """
-        const st = globalThis.__orbeFind;
+        const bag = globalThis[Symbol.for("orbe.browser.find")];
+        const st = bag && bag.find;
         if (!st || st.ranges.length !== 1) return false;
         const r = st.ranges[0];
         return !r.startContainer.isConnected && !r.endContainer.isConnected && !r.collapsed;

@@ -54,7 +54,8 @@ final class BrowserFindControllerTests: OrbeTestCase {
       evalInt(runtime.webView, "document.querySelectorAll('*').length"), initialNodeCount,
       "CSS Custom Highlight API は DOM を改変しない")
     XCTAssertTrue(
-      evalBool(runtime.webView, "typeof window.__orbeFind === 'undefined'"),
+      evalBool(
+        runtime.webView, "typeof window[Symbol.for('orbe.browser.find')] === 'undefined'"),
       "検索状態は隔離ワールドに閉じ、ページ側 window を汚さない")
     XCTAssertTrue(hasHighlights(in: runtime.webView))
 

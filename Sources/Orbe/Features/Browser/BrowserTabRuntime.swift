@@ -59,9 +59,9 @@ final class BrowserTabRuntime: NSObject {
     view.isInspectable = true
     self.webView = view
     super.init()
-    let messageHandler = WeakScriptMessageHandler { [weak self] message in
-      guard let self, !self.isInvalidated else { return }
-      self.consoleLog.handleScriptMessage(message)
+    let messageHandler = WeakScriptMessageHandler(target: self) { runtime, message in
+      guard !runtime.isInvalidated else { return }
+      runtime.consoleLog.handleScriptMessage(message)
     }
     view.configuration.userContentController.add(
       messageHandler, contentWorld: .page, name: BrowserConsoleLog.messageHandlerName)

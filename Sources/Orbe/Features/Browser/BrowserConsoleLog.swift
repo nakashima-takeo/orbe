@@ -11,6 +11,9 @@ final class BrowserConsoleLog {
   static let maxSourceLength = 512
   static let maxDocIdUTF8Bytes = 128
   static let maxMethodLength = 32
+  private static let maxKindUTF8Bytes = 32
+  private static let maxLevelUTF8Bytes = 16
+  private static let maxTransportUTF8Bytes = 16
   private static let maxRetiredDocIds = 256
 
   struct OriginKey: Equatable, Sendable {
@@ -74,8 +77,9 @@ final class BrowserConsoleLog {
     guard acceptsSenderOrigin(senderOrigin, webViewOrigin: webViewOrigin),
       let dict = body as? [String: Any],
       let kind = dict["kind"] as? String,
+      Self.fitsWithinUTF8Bytes(kind, limit: Self.maxKindUTF8Bytes),
       let docId = dict["docId"] as? String,
-      !docId.isEmpty, docId.utf8.count <= Self.maxDocIdUTF8Bytes
+      !docId.isEmpty, Self.fitsWithinUTF8Bytes(docId, limit: Self.maxDocIdUTF8Bytes)
     else { return }
 
     switch kind {
@@ -122,7 +126,10 @@ final class BrowserConsoleLog {
       resetBuffers()
     case "console":
       guard accepts(docId: docId) else { return }
-      let rawLevel = (dict["level"] as? String ?? "log").lowercased()
+      let rawLevelStr = dict["level"] as? String ?? "log"
+      let rawLevel =
+        Self.fitsWithinUTF8Bytes(rawLevelStr, limit: Self.maxLevelUTF8Bytes)
+        ? rawLevelStr.lowercased() : "log"
       let level = Self.consoleLevel(from: rawLevel)
       let message = dict["message"] as? String ?? ""
       let source = dict["source"] as? String ?? ""
@@ -292,7 +299,10 @@ final class BrowserConsoleLog {
   }
 
   private func recordNetworkPayload(_ dict: [String: Any]) {
-    let rawTransport = (dict["transport"] as? String ?? "").lowercased()
+    guard let rawTransportStr = dict["transport"] as? String,
+      Self.fitsWithinUTF8Bytes(rawTransportStr, limit: Self.maxTransportUTF8Bytes)
+    else { return }
+    let rawTransport = rawTransportStr.lowercased()
     guard rawTransport == "fetch" || rawTransport == "xhr" else { return }
     let rawMethod = dict["method"] as? String ?? "GET"
     let cleanedMethod = Self.sanitize(rawMethod, limit: Self.maxMethodLength)
@@ -355,6 +365,13 @@ final class BrowserConsoleLog {
 }
 
 extension BrowserConsoleLog {
+  /// 巨大文字列へ `.utf8.count` や `.lowercased()` を走らせる前に O(1) 長さ見積りで即座に弾く。
+  static func fitsWithinUTF8Bytes(_ raw: String, limit: Int) -> Bool {
+    let fastCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    guard fastCount <= limit else { return false }
+    return raw.utf8.count <= limit
+  }
+
   static func consoleLevel(from raw: String) -> BrowserConsoleLevel {
     switch raw {
     case "error": .error

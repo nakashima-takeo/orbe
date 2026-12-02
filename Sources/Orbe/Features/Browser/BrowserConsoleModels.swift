@@ -77,10 +77,16 @@ struct BrowserNetworkEntry: Identifiable, Equatable, Sendable {
 
 /// `WKUserContentController` がハンドラを強参照して循環リークするのを防ぐ弱参照プロキシ。
 final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
-  private let handler: @MainActor (WKScriptMessage) -> Void
+  private let dispatch: @MainActor (WKScriptMessage) -> Void
 
-  init(handler: @escaping @MainActor (WKScriptMessage) -> Void) {
-    self.handler = handler
+  init<Target: AnyObject>(
+    target: Target,
+    handler: @escaping @MainActor (Target, WKScriptMessage) -> Void
+  ) {
+    self.dispatch = { [weak target] message in
+      guard let target else { return }
+      handler(target, message)
+    }
     super.init()
   }
 
@@ -88,10 +94,10 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
     if Thread.isMainThread {
-      MainActor.assumeIsolated { handler(message) }
+      MainActor.assumeIsolated { dispatch(message) }
     } else {
-      DispatchQueue.main.async { [handler] in
-        handler(message)
+      DispatchQueue.main.async { [dispatch] in
+        dispatch(message)
       }
     }
   }
