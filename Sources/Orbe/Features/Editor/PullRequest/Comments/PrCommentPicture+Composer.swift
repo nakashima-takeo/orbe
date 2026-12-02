@@ -150,7 +150,7 @@ extension PrCommentPicture {
       canvas.label(
         truncated(
           L10n.string(placeholder, canvas.state.language), font: font, width: text.width),
-        font: font, color: Ink.textMuted, x: text.minX,
+        font: font, color: Ink.editorMuted, x: text.minX,
         baseline: PrCommentStyle.baseline(top: text.minY, height: lineHeight, font: font))
     }
     fieldContent(field, in: text, &canvas)
@@ -181,13 +181,13 @@ extension PrCommentPicture {
     case .publish:
       HintStyle(
         text: L10n.string(.editorPrThreadPublishHint, language), font: Fonts.editorPrThreadHint,
-        color: Ink.textMuted)
+        color: Ink.editorMuted)
     case .pendingReview(let comments):
       HintStyle(
         text: comments.flatMap { $0 > 0 ? $0 : nil }.map {
           L10n.format(.editorPrThreadPendingHintCount, language, $0)
         } ?? L10n.string(.editorPrThreadPendingHint, language),
-        font: Fonts.editorPrThreadPending, color: Ink.stateWaiting)
+        font: Fonts.editorPrThreadPending, color: Ink.editorWaiting)
     }
   }
 

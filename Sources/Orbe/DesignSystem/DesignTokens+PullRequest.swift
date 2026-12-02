@@ -120,11 +120,11 @@ extension Theme.Layout {
 }
 
 extension Theme.Color {
-  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）と、コミットの点の中の地（左の列の地）。
+  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）。
   static let editorPrCheckGround = prDynAB(light: (0x3a3151, 0.03), dark: (0x000000, 0.16))
-  static let editorPrCommitDotGround = prDynAB(light: (0xf3f1f8, 1), dark: (0x14121a, 1))
-  /// 概要の状態の表の行の間の線。
-  static let editorPrStatusLine = prDynAB(light: (0x6e5aaa, 0.14), dark: (0xffdcb4, 0.08))
+  /// 概要の状態の表の行の間の線（borderInk の α。light .14・dark .08）。
+  static let editorPrStatusLine = editorPerAppearance(
+    light: borderInk.withAlphaComponent(0.14), dark: borderInk.withAlphaComponent(0.08))
 }
 
 /// PR のコメント（スレッド・行の頭のコメントの印）とレビューのポップアップ。半透明の面はエディター共通の換算
@@ -145,14 +145,14 @@ extension Theme.Color {
   static let editorPrFieldFocus = accentPrimary.withAlphaComponent(0.6)
   static let editorPrFieldSelection = accentPrimary.withAlphaComponent(0.35)
   static let editorPrFieldSelectionInactive = accentPrimary.withAlphaComponent(0.18)
-  /// 未送信の札の枠（stateWaiting の α .5）。
-  static let editorPrPendingBorder = stateWaiting.withAlphaComponent(0.5)
-  /// スレッドの箱の下端の帯——失敗の帯の地（danger の α .12）と上辺の線（α .32）、競合の帯の地（stateWaiting の α .12）と上辺の線
+  /// 未送信の札の枠（editorWaitingInk の α .5）。
+  static let editorPrPendingBorder = editorWaitingInk.withAlphaComponent(0.5)
+  /// スレッドの箱の下端の帯——失敗の帯の地（danger の α .12）と上辺の線（α .32）、競合の帯の地（editorWaitingInk の α .12）と上辺の線
   /// （α .35）。
   static let editorPrFailureBand = danger.withAlphaComponent(0.12)
   static let editorPrFailureBandLine = danger.withAlphaComponent(0.32)
-  static let editorPrConflictBand = stateWaiting.withAlphaComponent(0.12)
-  static let editorPrConflictBandLine = stateWaiting.withAlphaComponent(0.35)
+  static let editorPrConflictBand = editorWaitingInk.withAlphaComponent(0.12)
+  static let editorPrConflictBandLine = editorWaitingInk.withAlphaComponent(0.35)
   /// 提案の段の行の地（追加の色の α .05）。
   static let editorPrSuggestionRow = diffAdded.withAlphaComponent(0.05)
 
@@ -330,7 +330,7 @@ extension Theme.Opacity {
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15
   /// レビューのポップアップ: 全体へのコメント欄の地（`surfaceInk` の α）と、欄・種類の枠（`surfaceInk` の α）、選んだ種類の
-  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は stateWaiting の α）、場所の札の地（accent の α）、下端の帯の地と
+  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は editorWaitingInk の α）、場所の札の地（accent の α）、下端の帯の地と
   /// 上の線（帯の色の α）。
   static let editorPrPopupField: Double = 0.05
   static let editorPrPopupLine: Double = 0.15

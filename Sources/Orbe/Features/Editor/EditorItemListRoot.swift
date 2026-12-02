@@ -45,7 +45,7 @@ struct EditorItemListRoot: View {
             EditorKeyCap(content: hint.key)
             Text(hint.label)
               .font(Font.theme.editorItemListHint)
-              .foregroundStyle(Color.theme.textMuted)
+              .foregroundStyle(Color.theme.editorMuted)
           }
         }
         Spacer(minLength: 0)

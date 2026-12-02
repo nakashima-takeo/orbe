@@ -22,7 +22,7 @@ extension PrCommentPicture {
     let baseline = PrCommentStyle.baseline(top: top, height: height, font: font)
     let state = canvas.state
     canvas.label(
-      lineLabel(state), font: font, color: Ink.textMuted,
+      lineLabel(state), font: font, color: Ink.editorMuted,
       x: frame.minX + 1 + Size.editorPrThreadPadX, baseline: baseline)
     var right = frame.maxX - 1 - Size.editorPrThreadPadX
     var foldRight = frame.maxX
@@ -47,7 +47,7 @@ extension PrCommentPicture {
       let label = L10n.string(.editorPrThreadPending, state.language)
       right -= PrCommentStyle.width(label, pending)
       canvas.label(
-        label, font: pending, color: Ink.stateWaiting, x: right,
+        label, font: pending, color: Ink.editorWaiting, x: right,
         baseline: PrCommentStyle.baseline(top: top, height: height, font: pending))
       let dot = Size.editorPrThreadDot
       right -= Theme.Space.tick + dot
@@ -55,11 +55,11 @@ extension PrCommentPicture {
         .box(
           ZoneBox(
             frame: CGRect(x: right, y: top + (height - dot) / 2, width: dot, height: dot),
-            radius: .init(dot / 2), fill: Ink.stateWaiting)))
+            radius: .init(dot / 2), fill: Ink.editorWaiting)))
     } else if thread.isResolved {
       let label = L10n.string(.editorPrThreadResolved, state.language)
       right -= PrCommentStyle.width(label, font)
-      canvas.label(label, font: font, color: Ink.textMuted, x: right, baseline: baseline)
+      canvas.label(label, font: font, color: Ink.editorMuted, x: right, baseline: baseline)
     }
     return right
   }
@@ -151,15 +151,15 @@ extension PrCommentPicture {
           frame: frame, radius: .init(Size.editorTagRadius),
           stroke: .init(color: Ink.editorPrPendingBorder, width: 1))))
     canvas.label(
-      pending, font: badge, color: Ink.stateWaiting, x: x + Size.editorTagPadX,
+      pending, font: badge, color: Ink.editorWaiting, x: x + Size.editorTagPadX,
       baseline: PrCommentStyle.baseline(top: frame.minY, height: height, font: badge))
   }
 
-  /// 置き場所の文（textMuted）。高さを返す（文が無ければ 0）。
+  /// 置き場所の文（editorMuted）。高さを返す（文が無ければ 0）。
   static func notice(in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas) -> CGFloat {
     guard let notice = canvas.state.notice else { return 0 }
     return note(
-      L10n.string(notice.key, canvas.state.language), color: Ink.textMuted, in: frame, top: top,
+      L10n.string(notice.key, canvas.state.language), color: Ink.editorMuted, in: frame, top: top,
       &canvas)
   }
 
@@ -222,7 +222,7 @@ extension PrCommentBand {
   fileprivate var ink: NSColor {
     switch self {
     case .failure: Theme.Color.danger
-    case .conflict: Theme.Color.stateWaiting
+    case .conflict: Theme.Color.editorWaiting
     }
   }
 

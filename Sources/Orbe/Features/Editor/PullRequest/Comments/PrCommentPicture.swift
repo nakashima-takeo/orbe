@@ -169,7 +169,7 @@ enum PrCommentPicture {
       let summary = [first.author, firstLine(first.body)].compactMap { $0 }.joined(separator: " ")
       if let text = fitted(summary, font: font, width: right - Size.editorPrThreadGap - left) {
         canvas.label(
-          text, font: font, color: Theme.Color.textMuted, x: left,
+          text, font: font, color: Theme.Color.editorMuted, x: left,
           baseline: PrCommentStyle.baseline(top: top, height: Size.editorPrThreadHead, font: font))
       }
     }

@@ -30,7 +30,7 @@ struct ScmRowColors {
     icon = Theme.Color.editorIcon.cgColor
     accent = Theme.Color.accentBright.cgColor
     buttonDisabled = Theme.Color.editorText.withAlphaComponent(0.3).cgColor
-    toolDisabled = Theme.Color.textMuted.withAlphaComponent(0.35).cgColor
+    toolDisabled = Theme.Color.editorMuted.withAlphaComponent(0.35).cgColor
     ground = Theme.Color.bgBase.cgColor
     headerHover = EditorStyle.fill(0.04).cgColor
     fileHover = EditorStyle.fill(0.045).cgColor
