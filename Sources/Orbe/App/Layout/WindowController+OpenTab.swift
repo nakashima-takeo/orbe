@@ -9,8 +9,8 @@ extension WindowController {
     let workspaceId: UUID
   }
 
-  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・エージェント起動・worktree パレット（Cmd+T・タブ行の
-  /// 「＋」）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
+  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・エージェント起動・タブ追加メニュー・worktree パレット（Cmd+T・
+  /// タブ行の `worktree` ボタン）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
   /// され方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という形で後から必ず出る。
   ///
   /// `cwd` に nil を渡すと対象 workspace のアクティブタブの cwd → その workspace の rootPath へ落ちる
@@ -118,6 +118,23 @@ extension WindowController {
   func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
+  }
+
+  /// アクティブ workspace の新しいタブで agent を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニューの起動）。cwd は選んでいるタブの
+  /// cwd（無ければ workspace の rootPath）。
+  func launchAgent(_ agent: ResolvedAgent, env: [String: String]) {
+    openTab(
+      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent), env: env
+    )
+  }
+
+  /// 実効の既定エージェントを `command` へ替える。アクティブ workspace の上書き層に `default-agent` があれば workspace
+  /// スコープへ、無ければ global スコープへ書く（上書きのある workspace で global へ書いても実効値は変わらない）。
+  /// 上書きの値が今利用できる agent かどうかは見ない。
+  func setDefaultAgent(_ command: String) {
+    let scope: SettingsScope =
+      current.settingsOverride?[SettingKeys.defaultAgent] != nil ? .workspace : .global
+    applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
   }
 
   /// 指定 workspace の実効デフォルトエージェント。

@@ -201,7 +201,7 @@ extension WindowController {
   }
 
   /// インライン改名を畳み、焦点をその時点の前面へ戻す（`reconfirmFocusNextTick` と同じ分岐）。overlay が
-  /// 無ければ選んでいるものへ、あればその入力欄へ——改名中に「＋」や Attention でパレットを開くと、改名欄の
+  /// 無ければ選んでいるものへ、あればその入力欄へ——改名中に連内「＋」・`worktree` ボタン・Attention でパレット類を開くと、改名欄の
   /// blur がここへ来る。タブへ戻すとパレットが見えているのに打鍵が端末へ流れる。
   func endTabRename() {
     statusModel.editingIndex = nil

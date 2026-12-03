@@ -187,12 +187,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
     // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
-    agentLauncher.onLaunch = { [weak self] agent, env in
-      guard let self else { return }
-      self.openTab(
-        workspaceIndex: self.activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
-        env: env)
-    }
+    agentLauncher.onLaunch = { [weak self] agent, env in self?.launchAgent(agent, env: env) }
     // 起動/オンボーディング overlay の畳み込みも、他 overlay と同じく teardown 後の次 tick で focus を再確定する。
     agentLauncher.onDismissPalette = { [weak self] in
       self?.focusSelection()
@@ -224,7 +219,8 @@ final class WindowController: NSObject, NSWindowDelegate {
       tab.resetAgentState()
       self.refreshChrome()  // タブグリフ・横断ストリップ・Attention 一覧を再投影
     }
-    statusModel.onNewTab = { [weak self] in self?.showWorktreePalette() }
+    statusModel.onOpenTabAddMenu = { [weak self] in self?.showTabAddMenu() }
+    statusModel.onOpenWorktreePalette = { [weak self] in self?.showWorktreePalette() }
     statusModel.onAttentionTap = { [weak self] in self?.showAttentionPalette() }
     // タブ非依存 chrome コマンドの window レベル配信（surface が居ない0タブでも届く）。
     hostingView.onWindowCommand = { [weak self] command in
@@ -255,7 +251,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     scheduleSave()
   }
 
-  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
+  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝⌘⇧A パレットは
+  /// 実効値を決めている層、オンボーディングは global スコープの設定変更）。
   private func configureAgentDefaults() {
     agentLauncher.availableAgentsProvider = { [weak self] in
       guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
@@ -264,7 +261,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.configuredDefault = { [weak self] in
       self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
     }
-    agentLauncher.onSetDefault = { [weak self] command in
+    agentLauncher.onSetDefault = { [weak self] command in self?.setDefaultAgent(command) }
+    agentLauncher.onSetGlobalDefault = { [weak self] command in
       self?.applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: .global)
     }
   }

@@ -1,19 +1,26 @@
 import AppKit
 
 extension WindowController {
-  /// タブ行の投影。連の分割は `SessionStore.segments(of:)`、色番号は連の先頭タブのキーから。
+  /// タブ行の投影。連の分割は `SessionStore.segments(of:)`、色番号と名前は連の先頭タブのキーから。
   func tabStrip(of ws: Workspace) -> TabStrip {
     TabStrip(
       segments: SessionStore.segments(of: ws.tabs).map { r in
-        TabStrip.Segment(
+        let key = ws.tabs[r.lowerBound].groupKey
+        return TabStrip.Segment(
           cells: r.map { i in
             let tab = ws.tabs[i]
             return TabStrip.Cell(
               index: i, title: tab.displayTitle(workspaceRoot: ws.rootPath),
               glyph: tab.activated ? tab.agentStateKind : nil, tabId: tab.id)
           },
-          colorIndex: WorktreeColor.index(forKey: ws.tabs[r.lowerBound].groupKey))
+          colorIndex: WorktreeColor.index(forKey: key), name: Self.segmentName(key: key))
       })
+  }
+
+  /// 連の名前。キー（worktree ルート）が checkout しているブランチ名で、detached HEAD・git の外ではフォルダ名。
+  /// HEAD のファイルを同期で読むだけで、git コマンドは走らせない。
+  static func segmentName(key: String) -> String {
+    GitWorktreeRoot.branch(at: key) ?? (key as NSString).lastPathComponent
   }
 
   /// 選択の chrome への投影（タブは位置で）。
