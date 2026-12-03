@@ -118,6 +118,8 @@ enum Theme {
     // light .08 / dark .06——smallPillFill と同軸で濃さだけ 1 段上（事実チップは小ピルより地を
     // 強く出す）。値が違うので別トークンで持つ。
     static let plainPillFill = dynA(light: 0x3a3151, lightA: 0.08, dark: 0xffffff, darkA: 0.06)
+    // 2 ペインのカードの左レールの背景（右ペインより一段沈める）。
+    static let railFill = dynA(light: 0x3a3151, lightA: 0.032, dark: 0x0a080e, darkA: 0.24)
 
     // 状態別 tint（バッジ等の淡塗り。各テーマの状態色の 12–14%。design-system §2 のミラー）
     static let tintWorking = dynA(

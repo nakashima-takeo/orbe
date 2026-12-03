@@ -1,7 +1,7 @@
 import Foundation
 
-/// ベースのバーの選択（⇧⇥ の巡回・クリック・ベースを選ぶ画面の決定）と、入力欄の ↵ の振り分け。選択は
-/// インデックスではなく役割で持つ——選択肢の増減（fetch の着地で前回が現れる等）で、別のベースを指さない。
+/// ベースの選択（⇧⇥ の巡回・ベースを選ぶ画面の決定）と、入力欄の ↵ の振り分け。選択はインデックスではなく役割で
+/// 持つ——選択肢の増減（fetch の着地で前回が現れる等）で、別のベースを指さない。
 extension WorktreePaletteModel {
 
   /// 今の選択肢。選んだ役割が列に無ければ（未選択・組み直しで消えた）初期規則の役割。
@@ -10,27 +10,23 @@ extension WorktreePaletteModel {
     return baseChoices.first { $0.role == role }
   }
 
-  /// 選択行が作成行か（ベースのバーで選べるのはこのときだけ）。
-  var isCreateRowSelected: Bool {
-    if case .createBranch = selectedItem?.action { return true }
-    return false
-  }
+  /// 選択行が作成・クイック作成の行か（ベースを選べるのはこのときだけ）。
+  var isCreateRowSelected: Bool { selectedItem?.isCreate == true }
 
-  /// ⇧⇥。作成行の選択中だけ、ベースを次の選択肢へ巡回する（末尾から先頭へ回る）。
+  /// ⇧⇥。一覧を操作していて作成・クイック作成の行を選んでいる間だけ、ベースを次の選択肢へ巡回する（末尾から
+  /// 先頭へ回る）。
   func cycleBase() {
-    guard !isLocked, isCreateRowSelected, let current = selectedBaseChoice,
+    guard !isLocked, activePane == .list, isCreateRowSelected, let current = selectedBaseChoice,
       let index = baseChoices.firstIndex(of: current)
     else { return }
     selectedBaseRole = baseChoices[(index + 1) % baseChoices.count].role
   }
 
-  /// ベースのボタンのクリック。「ほか…」はそのままベースを選ぶ画面を開く。
-  func chooseBase(_ role: WorktreeBaseRole) {
-    guard !isLocked, isCreateRowSelected, baseChoices.contains(where: { $0.role == role }) else {
-      return
-    }
-    selectedBaseRole = role
-    if role == .other { enterBasePicker() }
+  /// 作成・クイック作成の行の「<ベース> から」のクリック。その行を選び、ベースを選ぶ画面を開く。
+  func pickBase(forRowAt index: Int) {
+    guard !isLocked, items.indices.contains(index), items[index].isCreate else { return }
+    select(index)
+    enterBasePicker()
   }
 
   /// ベースを選ぶ画面で名前を決めた。列に入った（同じ名前の選択肢があればそれにまとまった）選択肢を選ぶ。
@@ -55,16 +51,9 @@ extension WorktreePaletteModel {
     }
   }
 
-  /// 今の入力への有効性の答えがまだ無い（作成行の有無が確定していない）。
-  var isAwaitingBranchNameAnswer: Bool {
-    !query.isEmpty && newBranchRules != nil && branchNameAnswer?.name != query
-  }
-
-  /// 作成行を出すかがまだ決まらない。今の入力への有効性の答えが無いか、作成行が出ている名前で提示時の fetch
-  /// がまだ着地していない（リモートに現れれば作成行は消え、そのリモートブランチの行が正しい入口になる）。
-  /// 作成行が出ない名前は、着地しても出ることは無いので待たない。
+  /// 作成行を出すかがまだ決まらない（今の入力への git の答え待ちか、提示時の fetch の着地待ち）。
   var isCreateRowUndecided: Bool {
-    isAwaitingBranchNameAnswer
-      || (creatableName != nil && newBranchRules?.remoteBranchesLanded == false)
+    if case .undecided = queryKind { return true }
+    return false
   }
 }

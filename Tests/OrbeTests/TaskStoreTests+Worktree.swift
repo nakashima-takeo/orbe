@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タスクの worktree の不変条件（1 つの worktree は高々 1 タスク）と、⌘T の ↵ で作業を始める `begin`、
+/// タスクの worktree の不変条件（1 つの worktree は高々 1 タスク）と、`start_task` で作業を始める `begin`、
 /// 外した Issue・PR の記録、PR の自動の結び付け `linkFromBranch` を固定する。
 ///
 /// 壊れると何が起きるか: 1 つの worktree が 2 つのタスクに付くと、その worktree で動く agent の札も PR の

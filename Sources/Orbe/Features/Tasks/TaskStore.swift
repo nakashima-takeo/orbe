@@ -82,7 +82,7 @@ enum TaskStoreError: Error, Equatable {
     }
   }
 
-  /// ⌘T の ↵ で作業を始めた。`worktree` を付け（ほかのタスクが持っていればそこから外し）、未着手・完了なら
+  /// 作業を始めた（`start_task`）。`worktree` を付け（ほかのタスクが持っていればそこから外し）、未着手・完了なら
   /// 進行中にする（完了から戻すので待ちは無い）。一度だけ保存する——付け替えを 2 回の変異に分けると、
   /// 間に読んだ agent に不変条件の破れか「どちらも持たない」状態が見える。外した前の持ち主の ID を返す。
   @discardableResult func begin(_ id: Int, worktree: TaskWorktree) throws(TaskStoreError) -> Int? {

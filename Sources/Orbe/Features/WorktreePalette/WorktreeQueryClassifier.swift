@@ -5,7 +5,8 @@ enum WorktreeQueryKind: Equatable {
   case empty
   /// `#` の後が数字だけ（`#`・`#221`）。値は数字の部分（空もある）。作成の行を出さない。
   case number(String)
-  /// 既存のブランチの名前と完全一致（ローカルブランチ名、またはリモートブランチの行が作るローカル名）。
+  /// 既存のブランチの名前と完全一致（ローカルブランチ名、リモートブランチの名前、またはリモートブランチの行が作る
+  /// ローカル名）。
   case existing(String)
   /// 新しいブランチの名前として作れる。
   case newBranch(String)
@@ -15,8 +16,6 @@ enum WorktreeQueryKind: Equatable {
   case undecided(UndecidedReason)
 
   enum UndecidedReason: Equatable {
-    /// 作成行の規則がまだ無い（git の列挙が一度も着地していない）。
-    case rules
     /// 今の入力がブランチ名として有効かの git の答えがまだ無い。
     case gitAnswer
     /// パレットを開いたときの `fetch --prune` の着地前（リモートに同じ名前が現れうる）。
@@ -26,7 +25,7 @@ enum WorktreeQueryKind: Equatable {
 
 /// 検索入力の分類（純関数）。字面だけで決まる段（`gitCheckName`）と、規則と git の答えで決まる段（`classify`）に
 /// 分け、git に問うのは字面の段が名前を返した入力だけにする——番号・空白入り・非 ASCII の入力で打鍵ごとに git を
-/// 往復しない。非 git の場所では作成の行が無いので呼ばない。
+/// 往復しない。一覧の元がリポジトリのときだけ呼ぶ（非 git の場所には作成の行が無い）。
 enum WorktreeQueryClassifier {
   /// git にブランチ名として有効かを問うべき名前（前後の空白を除いた入力）。字面だけで種別が決まる入力（空・番号・
   /// 空白を含む・非 ASCII を含む・`-` で始まる）は nil。
@@ -39,12 +38,11 @@ enum WorktreeQueryClassifier {
   /// 上から順に決める。既存一致を自然文より先に見るのは、日本語名のブランチを正確に打ったときに既存のブランチへ
   /// 導くため。`gitAnswer` は `gitCheckName` の名前への答えで、今の入力への答えだけを使う。
   static func classify(
-    _ query: String, rules: WorktreeNewBranchRules?, gitAnswer: (name: String, isValid: Bool)?
+    _ query: String, rules: WorktreeNewBranchRules, gitAnswer: (name: String, isValid: Bool)?
   ) -> WorktreeQueryKind {
     let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
     if name.isEmpty { return .empty }
     if let digits = number(name) { return .number(digits) }
-    guard let rules else { return .undecided(.rules) }
     if rules.takenNames.contains(name) { return .existing(name) }
     if isNaturalLanguage(name) { return .naturalLanguage(name) }
     guard let gitAnswer, gitAnswer.name == name else { return .undecided(.gitAnswer) }

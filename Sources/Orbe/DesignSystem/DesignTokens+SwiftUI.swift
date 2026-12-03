@@ -72,6 +72,7 @@ struct ThemeColors {
   let hoverFill = Color(nsColor: Theme.Color.hoverFill)
   let smallPillFill = Color(nsColor: Theme.Color.smallPillFill)
   let plainPillFill = Color(nsColor: Theme.Color.plainPillFill)
+  let railFill = Color(nsColor: Theme.Color.railFill)
   // 状態別 tint
   let tintWorking = Color(nsColor: Theme.Color.tintWorking)
   let tintWaiting = Color(nsColor: Theme.Color.tintWaiting)

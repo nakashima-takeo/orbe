@@ -3,7 +3,7 @@ import SwiftUI
 // worktree パレットのフッターの部品。busy 表示は一覧と最新化が共有し、↵ の説明は一覧
 // （`PaletteActionLine`）と最新化（`LaunchLine`）で描き方が分かれる。
 
-/// フッターの busy 表示（作成中・最新化中・リモートのブランチやタスクの worktree の確かめ待ち）。左端の `↵` を出さず、gh「読み込み中…」行と同語彙の
+/// フッターの busy 表示（作成中・最新化中・リモートのブランチの確かめ待ち）。左端の `↵` を出さず、gh「読み込み中…」行と同語彙の
 /// working スピナ＋muted ラベルのみ。
 struct WorktreePaletteBusyLabel: View {
   let text: String
@@ -39,104 +39,163 @@ struct WorktreePaletteLaunchLine: View {
   }
 }
 
-/// 一覧のフッター。選択行の ↵ が何をするかを言い（タスクから開いたときは、タスクに起こすことを続けて
-/// 言う）、右にキーヒント。作成中と、預かった作成がリモートのブランチを待つ間と、タスクの欄が決まるのを待つ
-/// 間は busy 表示（欄が決まるまで、選んでいる行の ↵ の説明は当てにならない）、失敗は赤。
-struct WorktreePaletteListFooter: View {
+/// 一覧と掃除が共有するフッター。左に起動先（⇥ で巡回・クリックで選択）、中央に今の画面で ↵（掃除では ⌘↵）が
+/// 何をするか、右に esc。作成中と、預かった作成がリモートのブランチを待つ間は busy 表示、失敗は赤。
+struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      description
+    HStack(spacing: 10) {
+      targets
+      Rectangle()
+        .fill(Color.theme.surface1)
+        .frame(width: Theme.Stroke.hairline, height: 14)
+      center
         .font(Font.theme.meta)
         .lineLimit(1)
         .truncationMode(.tail)
-      Spacer(minLength: Theme.Space.step)
-      // 入力ロック中は操作が無効なのでキーヒントも出さない（効かない案内を残さない＝UI が嘘をつかない）。
-      if !model.isLocked {
-        keyHints
-          .layoutPriority(1)  // 狭幅ではキーヒントを残し説明側を truncate
-      }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      escape
+        .layoutPriority(1)
     }
+    .padding(.horizontal, 14)
+    .padding(.vertical, Theme.Space.step)
   }
 
-  @ViewBuilder private var description: some View {
+  /// 起動先のボタン。既定の agent には点の印を付ける。
+  private var targets: some View {
+    HStack(spacing: 3) {
+      Text(l10n.string(.worktreePaletteTargetLabel) + ":")
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+        .padding(.trailing, 3)
+      ForEach(Array(model.targets.enumerated()), id: \.offset) { index, target in
+        WorktreePaletteTargetButton(
+          title: target.name, isDefault: target == model.defaultTarget,
+          selected: index == model.selectedTargetIndex
+        ) {
+          model.focusList()
+          model.chooseTarget(at: index)
+        }
+      }
+      Text("⇥")
+        .font(Font.theme.sectionLabel)
+        .foregroundStyle(Color.theme.textMuted)
+        .padding(.leading, 3)
+    }
+    .fixedSize()
+  }
+
+  @ViewBuilder private var center: some View {
     if model.isPreparing {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePalettePreparing))
     } else if model.isAwaitingRemoteBranches {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingRemote))
-    } else if model.taskTargetPending {
-      WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingTaskWorktree))
     } else if let error = model.errorMessage {
       Text(error).foregroundStyle(Color.theme.danger)
-    } else if let enter = model.selectedItem?.enter {
-      let line = line(enter)
-      let effect = effect(model.taskEffect, after: line.slots.count)
+    } else if model.activePane == .rail {
       PaletteActionLine(
-        key: "↵", template: line.template + effect.template, slots: line.slots + effect.slots)
+        key: nil, template: l10n.string(.worktreePaletteRailExec),
+        slots: [.plain("↑↓"), .emphasis("→ / ↵")])
+    } else if model.mode == .clean {
+      WorktreeCleanFooterCenter(model: model.clean) {
+        model.focusList()
+        model.executeClean()
+      }
+    } else if let item = model.selectedItem {
+      let line = line(item)
+      PaletteActionLine(key: "↵", template: line.template, slots: line.slots)
+    } else {
+      Text(l10n.string(.worktreePaletteNoCandidates)).foregroundStyle(Color.theme.textMuted)
     }
   }
 
-  private func line(_ enter: WorktreePaletteEnter) -> (
+  @ViewBuilder private var escape: some View {
+    if model.mode == .clean, model.clean.phase == .deleting {
+      Text(l10n.string(.worktreeCleanCancelHint))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+        .lineLimit(1)
+        .fixedSize()
+    } else {
+      PaletteKeyHint(key: "esc", label: l10n.string(.worktreePaletteHintClose))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+        .fixedSize()
+    }
+  }
+
+  /// 選択行の ↵ の説明。
+  private func line(_ item: WorktreePaletteItem) -> (
     template: String, slots: [PaletteActionLine.Slot]
   ) {
     let agent = PaletteActionLine.Slot.accent(model.selectedTargetName)
-    switch enter {
-    case .openWorktree(let target), .openDirectory(let target):
-      return (l10n.string(.worktreePaletteEnterOpen), [.emphasis(target), agent])
-    case .checkout(let target), .trackRemote(let target, _):
-      return (l10n.string(.worktreePaletteEnterCheckout), [.emphasis(target), agent])
-    case .create(let target):
-      if let base = model.selectedBaseChoice, base.base != nil {
-        return (
-          l10n.string(.worktreePaletteEnterCreate),
-          [.emphasis(target), agent, .emphasis(base.name)]
-        )
-      }
-      return (l10n.string(.worktreePaletteEnterPickBase), [])
-    case .clean:
-      return (l10n.string(.worktreePaletteEnterClean), [])
+    let base = model.selectedBaseChoice?.base == nil ? nil : model.selectedBaseChoice?.name
+    switch item.kind {
+    case .directory(let path):
+      return (
+        l10n.string(.worktreePaletteEnterOpen),
+        [.emphasis((path as NSString).abbreviatingWithTildeInPath), agent]
+      )
+    case .main(let main):
+      return (
+        l10n.string(.worktreePaletteEnterMain),
+        [.emphasis(main.branch ?? (main.path as NSString).lastPathComponent), agent]
+      )
+    case .quickCreate:
+      guard let base else { return (l10n.string(.worktreePaletteEnterPickBase), []) }
+      return (l10n.string(.worktreePaletteEnterQuickCreate), [agent, .emphasis(base)])
+    case .create(let name):
+      guard let base else { return (l10n.string(.worktreePaletteEnterPickBase), []) }
+      return (l10n.string(.worktreePaletteEnterCreate), [.emphasis(name), agent, .emphasis(base)])
+    case .branch(let branch):
+      let key: L10nKey =
+        switch branch.tier {
+        case .unoccupied: .worktreePaletteEnterResume
+        case .notCheckedOut: .worktreePaletteEnterCheckout
+        case .occupied: .worktreePaletteEnterOpen
+        }
+      return (l10n.string(key), [.emphasis(branch.name), agent])
     }
   }
+}
 
-  /// ↵ がタスクに起こすこと（「 · #221 を進行中に」「 · #212 から #221 へ付け替え」）。差し込み位置は
-  /// ↵ の説明の後ろへずらす。
-  private func effect(_ effect: WorktreePaletteTaskEffect?, after offset: Int) -> (
-    template: String, slots: [PaletteActionLine.Slot]
-  ) {
-    guard let effect else { return ("", []) }
-    let name = { (task: TaskItem) in WorktreePaletteTaskText.name(task, l10n) }
-    let key: L10nKey
-    var slots: [PaletteActionLine.Slot] = [.emphasis(name(effect.task))]
-    switch (effect.begins, effect.previousOwner) {
-    case (true, nil): key = .worktreePaletteEffectBegin
-    case (true, let previous?):
-      key = .worktreePaletteEffectBeginReassign
-      slots.append(.emphasis(name(previous)))
-    case (false, let previous?):
-      key = .worktreePaletteEffectReassign
-      slots.append(.emphasis(name(previous)))
-    case (false, nil): return ("", [])
-    }
-    let template = l10n.string(key).replacing(#/%(\d)\$@/#) { match in
-      "%\(Int(match.output.1)! + offset)$@"
-    }
-    return (template, slots)
-  }
+/// 起動先のボタン（名前の長さ）。選択中は accent の淡塗りと枠。フォーカスは取らない——クリックで入力欄からフォーカスを
+/// 奪わず、キーはいつも入力欄（掃除ではカード）が受ける。
+struct WorktreePaletteTargetButton: View {
+  let title: String
+  /// 既定の agent（点の印を付ける）。
+  let isDefault: Bool
+  let selected: Bool
+  let action: () -> Void
 
-  /// タスクから開いていて入力が空の間は「⌫ 外す」、そうでなければ選べる行が 2 つ以上あるときだけ「↑↓ 選択」。
-  private var keyHints: some View {
-    HStack(spacing: Theme.Space.step + Theme.Space.hair) {
-      if model.task != nil, model.query.isEmpty {
-        PaletteKeyHint(key: "⌫", label: l10n.string(.worktreePaletteHintRemoveTask))
-      } else if model.items.count >= 2 {
-        PaletteKeyHint(key: "↑↓", label: l10n.string(.worktreePaletteHintSelect))
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        if isDefault {
+          Circle().fill(Color.theme.accentBright).frame(width: 4, height: 4)
+        }
+        Text(title)
+          .font(Font.theme.paneRow)
+          .foregroundStyle(selected ? Color.theme.textPrimary : Color.theme.textMuted)
+          .lineLimit(1)
+          .fixedSize()
       }
-      PaletteKeyHint(key: "esc", label: l10n.string(.worktreePaletteHintClose))
+      .padding(.horizontal, 7)
+      .padding(.vertical, 2)
+      .background(
+        RoundedRectangle(cornerRadius: 5).fill(selected ? Color.theme.tintAccent : .clear)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(
+            selected ? Color.theme.accentPrimary.opacity(0.45) : .clear,
+            lineWidth: Theme.Stroke.hairline)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 5))
     }
-    .font(Font.theme.sectionLabel)
-    .foregroundStyle(Color.theme.textMuted)
-    .fixedSize()
+    .buttonStyle(.plain)
+    .focusable(false)
   }
 }

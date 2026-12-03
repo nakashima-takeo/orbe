@@ -170,7 +170,7 @@ final class GitHubCLIItemsTests: OrbeTestCase {
           pullRequest: .init(isDraft: true, review: nil, checks: nil, author: nil))))
   }
 
-  /// PR の head（ブランチ名と、それが載るリポジトリ）を読む。タスクから開いた ⌘T が PR のブランチを探す元。
+  /// PR の head（ブランチ名と、それが載るリポジトリ）を読む。主が PR であるタスクで、`start_task` がブランチを探すときに読む値。
   /// head のリポジトリが消えていれば head は無い。
   func testPullRequestHeadIsReadAndAGoneHeadRepositoryReadsAsNoHead() throws {
     let fromFork = try id("o/n", 1)

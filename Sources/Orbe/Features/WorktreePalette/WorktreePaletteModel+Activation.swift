@@ -2,7 +2,7 @@ import Foundation
 
 /// 預かった ↵ の決め方。
 enum WorktreePalettePendingActivation: Equatable {
-  /// 行が決まった時点の選択で実行する（初回の一覧・先頭の欄の待ち）。
+  /// 行が決まった時点の選択で実行する（初回の一覧の待ち）。
   case selection
   /// 選んでいた作成行の名前（行が無ければ打った名前）を作る意図。作成行を出すかが決まったら、作成行が残っていれば作り、消えて同じ名前のリモート
   /// ブランチの行が現れていればそれを開き、どちらも無ければ何もしない——決まった後の一覧で選択を組み直すと、
@@ -12,10 +12,11 @@ enum WorktreePalettePendingActivation: Equatable {
 
 /// ↵ の決定と預かり。
 extension WorktreePaletteModel {
-  /// ↵ による決定。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、決まった時点で実行する
-  /// （`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
+  /// ↵ による決定。左レールに居れば一覧へ移るだけ。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、
+  /// 決まった時点で実行する（`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
   func activate() {
     guard mode == .list, !isLocked else { return }
+    guard activePane == .list else { return focusList() }
     guard isSettled else {
       pendingActivation = .selection
       return settlePendingActivation()
@@ -23,14 +24,14 @@ extension WorktreePaletteModel {
     activate(at: selected)
   }
 
-  /// 行が決まっているか。決まっていないのは、初回の一覧が届く前と、先頭の欄がまだ決まらない間と、作成行を
-  /// 出すかが決まらないまま作成行（または行が 1 つも無い状態）を選んでいるとき。
+  /// 行が決まっているか。決まっていないのは、初回の一覧が届く前と、作成行を出すかが決まらないまま作成行
+  /// （または行が 1 つも無い状態）を選んでいるとき。
   var isSettled: Bool {
-    guard hasLoadedOnce, !taskTargetPending else { return false }
+    guard hasLoadedOnce else { return false }
     guard isCreateRowUndecided else { return true }
     switch selectedItem?.action {
     case .createBranch, nil: return false
-    case .open, .clean: return true
+    case .open: return true
     }
   }
 
@@ -39,8 +40,8 @@ extension WorktreePaletteModel {
   private var createIntentName: String? {
     switch selectedItem?.action {
     case .createBranch(let name): name
-    case nil: query
-    case .open, .clean: nil
+    case nil: query.trimmingCharacters(in: .whitespacesAndNewlines)
+    case .open: nil
     }
   }
 
@@ -51,8 +52,8 @@ extension WorktreePaletteModel {
   }
 
   /// 預かった ↵ を、決まっていれば実行する。データの到着と有効性の答えの後に呼ぶ。選択で預かった ↵ は、作成行
-  /// を出すかが決まらない間に作成行か何も無い行を選んでいれば、先頭の欄の待ちより先に作成の意図に置き換える
-  /// ——選択のまま欄の着地を待つと、着地後に入力の規則で選び直した、名前の一部が一致するだけの行で実行される。
+  /// を出すかが決まらない間に作成行か何も無い行を選んでいれば、作成の意図に置き換える——選択のまま待つと、
+  /// 決まった後に入力の規則で選び直した、名前の一部が一致するだけの行で実行される。
   func settlePendingActivation() {
     switch pendingActivation {
     case nil:

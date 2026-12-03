@@ -1,43 +1,73 @@
 import SwiftUI
 
 /// 入力欄が受けるキー（一覧とベースを選ぶ画面）。握らないキーは焦点が入力欄から外へ逃げ、↑↓ と打鍵が
-/// 効かなくなるので、⇥・⇧⇥ はどちらの画面でも握る。矢印は単一の catch-all で ⌘ 有無を分ける
+/// 効かなくなるので、⇥・⇧⇥ はどの画面でも捕捉する。矢印は単一の catch-all で ⌘ 有無を分ける
 /// （bare ハンドラが ⌘↑ を食う不確実性を構造で排除する共通規約）。入力ロック中はどれも握り潰す。
+/// ↵ は入力欄の確定（`submit`）が受け、左レールの間は一覧へ移る。
 enum WorktreePaletteFieldKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.mode {
-    case .list: list(press, model)
+    case .list:
+      if model.activePane == .rail { rail(press, model) } else { list(press, model) }
     case .basePicker: basePicker(press, model)
     case .clean, .refresh: .ignored
     }
   }
 
+  /// `⌘[` / `⌘]`（前／次のカテゴリ）。修飾の無い `[` `]` は文字として入力欄へ通す。
+  static func categoryStep(_ press: KeyInput) -> Int? {
+    guard press.modifiers == .command else { return nil }
+    switch press.key {
+    case KeyEquivalent("["): return -1
+    case KeyEquivalent("]"): return 1
+    default: return nil
+    }
+  }
+
+  /// 左レールの間。行に作用する操作は効かない。文字は入力欄へ通し、打った時点で一覧へ戻る（`onQueryChanged`）。
+  private static func rail(_ press: KeyInput, _ model: WorktreePaletteModel) -> KeyPress.Result {
+    if let step = categoryStep(press) {
+      model.moveCategory(step)
+      return .handled
+    }
+    switch press.key {
+    case .upArrow: model.moveCategory(-1)
+    case .downArrow: model.moveCategory(1)
+    case .rightArrow: model.focusList()
+    case .tab: model.cycleTarget()
+    case .escape: model.onDismiss()
+    case .leftArrow, .backtab: break
+    case .return where !press.modifiers.isEmpty: break
+    default: return .ignored
+    }
+    return .handled
+  }
+
   private static func list(_ press: KeyInput, _ model: WorktreePaletteModel) -> KeyPress.Result {
     let locked = model.isLocked
+    if let step = categoryStep(press) {
+      model.moveCategory(step)
+      return .handled
+    }
     switch press.key {
     case .upArrow, .downArrow:
       guard !locked else { return .handled }
       let direction = press.key == .upArrow ? -1 : 1
       if press.modifiers.contains(.command) { model.jump(direction) } else { model.move(direction) }
+    case .leftArrow:
+      // 文字があれば文字カーソルの移動に使う。
+      guard model.query.isEmpty else { return .ignored }
+      model.focusRail()
     case .tab:
       if !locked { model.cycleTarget() }
     case .backtab:
       if !locked { model.cycleBase() }
     case .escape:
       if !locked { model.onDismiss() }
-    case _ where isBackspace(press):
-      // 入力欄が空の ⌫ はタスクの札を外す（文字があるときは文字を消す）。押し続けたキーリピートでは外さない。
-      guard model.query.isEmpty, model.taskContextID != nil else { return .ignored }
-      if !press.isRepeat { model.clearTaskContext() }
     default:
       return .ignored
     }
     return .handled
-  }
-
-  /// 修飾なしの ⌫。
-  private static func isBackspace(_ press: KeyInput) -> Bool {
-    press.key == .backspace && press.modifiers.isEmpty
   }
 
   private static func basePicker(_ press: KeyInput, _ model: WorktreePaletteModel)

@@ -110,7 +110,6 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
     let task = try XCTUnwrap(wc.taskStore.tasks.first { $0.title == "main で直す" })
     XCTAssertEqual(task.workspace, mainId, "開いた workspace（empty）ではなく付け先に付く")
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
-    XCTAssertEqual(wc.model.worktreePalette?.taskContextID, task.id)
   }
 
   /// ⌘⇧X を開いている間に付け先の workspace が消えたら、↵ の時点の値で解いて Home に付ける。
@@ -172,8 +171,8 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
     XCTAssertEqual(wc.presentedOverlay, .taskPalette)
   }
 
-  /// タスクの agent を開く（⌘↵）と、タスク画面を畳んで、そのタスクのための ⌘T に差し替わる。
-  func testOpeningTheAgentOfATaskSwapsToTheWorktreePaletteForThatTask() throws {
+  /// タスクの agent を開く（⌘↵）と、タスク画面を畳んで、⌘T に差し替わる。
+  func testOpeningTheAgentOfATaskSwapsToTheWorktreePalette() throws {
     let wc = try launchOnAnEmptyWorkspace()
     let palette = try openTaskPalette(wc)
     let task = try palette.store.add(TaskDraft(title: "見積もりを出す"))
@@ -183,7 +182,6 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
     XCTAssertNil(wc.model.taskPalette, "タスク画面は畳まれる")
-    XCTAssertEqual(wc.model.worktreePalette?.taskContextID, task.id)
   }
 
   func testClosingTheScreenCommitsTheEditInProgress() throws {

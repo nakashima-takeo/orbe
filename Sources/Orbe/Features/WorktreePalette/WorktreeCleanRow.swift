@@ -1,6 +1,6 @@
 import SwiftUI
 
-// clean の 1 行。**3 画面は同じ行の別の時点**なので、行頭のグリフと meta 列だけが入れ替わり、
+// 掃除の 1 行。**3 画面は同じ行の別の時点**なので、行頭のグリフと meta 列だけが入れ替わり、
 // 器（padding 5×10・radius 8・gap 8・13px の行頭・末尾省略の meta）は共通の契約として保つ。
 
 /// トーン → 色の唯一の写像。**語彙のピルも失敗行の赤もここだけを通る**——同じ意味の色に到達する経路を
@@ -29,8 +29,11 @@ extension CleanTone {
   }
 }
 
-/// 選択画面の 1 行（＋チェックすると開くサブライン）。
+/// 選択画面の 1 行。詳細（札の枠に載らなかった語・失うものの内訳・ブランチの扱い）は下部プレビューが持つ。
 /// **背景ハイライトはカーソル行だけ**——チェック状態は ✓ ボックスの塗りだけが示す（背景で二重に示さない）。
+/// ブランチの扱いに `削除` を選んだチェック済みの行は、行を離れても行の上にその印（失うものの色で描いたブランチ名と
+/// 「ブランチも削除」）を残す——下部プレビューはカーソル行のぶんしか出ないので、どの行のブランチを消すかを
+/// 実行前に一望できるようにする。
 struct WorktreeCleanRow: View {
   @Bindable var model: WorktreeCleanModel
   let row: CleanRow
@@ -42,17 +45,9 @@ struct WorktreeCleanRow: View {
   /// ——静止＋減光の `inUse`（もう動かない／削除できない）と、動きと減光の 2 軸で分かれる。
   private var pending: Bool { !inUse && !row.isReady }
   private var cursor: Bool { model.cursorRow?.id == row.id }
-  private var expanded: Bool { model.isExpanded(row) }
+  private var deletesBranch: Bool { model.showsBranchDeletion(row) }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      main
-      if expanded { subline }
-    }
-    .id(row.id)
-  }
-
-  private var main: some View {
     HStack(spacing: Theme.Space.step) {
       if inUse {
         // inUse 行はボックス自体を描かず、同幅の空スペーサで名前の頭を揃える。
@@ -73,70 +68,38 @@ struct WorktreeCleanRow: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .layoutPriority(2)
-      // meta 列はブランチ名だけ（パスは list モードが見せる）。
-      fontResolver.text(row.meta, base: Theme.Typography.meta)
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      // meta 列はブランチ名だけ（パスは Branches の一覧が見せる）。
+      HStack(spacing: Theme.Space.note) {
+        fontResolver.text(row.meta, base: Theme.Typography.meta)
+          .font(Font.theme.meta)
+          .foregroundStyle(deletesBranch ? CleanTone.loss.foreground : Color.theme.textMuted)
+          .lineLimit(1)
+          .truncationMode(.tail)
+        if deletesBranch {
+          Text(l10n.string(.worktreeCleanAlsoDeleteBranch))
+            .font(Font.theme.sectionLabel)
+            .foregroundStyle(CleanTone.loss.foreground)
+            .lineLimit(1)
+            .fixedSize()
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 5) {
         ForEach(row.chips) { WorktreeCleanChip(chip: $0) }
       }
       .layoutPriority(1)
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 5)
+    .frame(minHeight: WorktreePaletteRowFrame<EmptyView, EmptyView>.minHeight)
     .frame(maxWidth: .infinity, alignment: .leading)
-    // カーソル行は行とサブラインを 1 枚の塗りに見せる（角丸を上下で分ける）。
-    .background(CleanRowShape(topOnly: expanded).fill(cursor ? Color.theme.selectionFill : .clear))
-    .opacity(inUse ? 0.6 : 1)
+    .background(
+      RoundedRectangle(cornerRadius: Theme.Radius.row)
+        .fill(cursor ? Color.theme.selectionFill : .clear)
+    )
+    .opacity(inUse ? 0.45 : 1)
     .contentShape(Rectangle())
     .onTapGesture { if !inUse && !pending { model.toggle(at: row.id) } }
-  }
-
-  /// **この行の詳細**。チェックした確認行にだけ開く。ブランチの扱いを選ぶセグメントは中身の 1 つで、
-  /// detached（ブランチが無い）行では損失の内訳だけが並ぶ——rebase 停止中の worktree は必ず
-  /// detached なので、ここを閉じると失う untracked / 未コミットが画面から落ちる。
-  /// 右クラスタの 2 枚に載らなかったピルもここへ回る（見た目は右クラスタと同じまま）。
-  private var subline: some View {
-    HStack(spacing: Theme.Space.step) {
-      if let branch = row.branch {
-        Text(l10n.format(.worktreeCleanBranchLabel, branch))
-          .lineLimit(1)
-          .truncationMode(.tail)
-        segment(.worktreeCleanBranchKeep, choice: .keep)
-        segment(.worktreeCleanBranchDelete, choice: .delete)
-      }
-      if !row.lossNotes.isEmpty {
-        Text(l10n.format(.worktreeCleanLossNote, lossNote))
-          .foregroundStyle(Color.theme.stateWaiting)
-          .lineLimit(1)
-          .truncationMode(.tail)
-      }
-      // 溢れたピルは事実のまま出す。損失の内訳と混ぜて `〜も消えます` に飲み込ませない。
-      ForEach(row.overflowNotes) { WorktreeCleanChip(chip: $0) }
-      Spacer(minLength: 0)
-    }
-    .font(Font.theme.meta)
-    .foregroundStyle(Color.theme.textMuted)
-    .padding(.top, Theme.Space.hair)
-    .padding(.leading, 31)
-    .padding(.trailing, 10)
-    .padding(.bottom, 7)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(CleanRowShape(bottomOnly: true).fill(cursor ? Color.theme.selectionFill : .clear))
-  }
-
-  private var lossNote: String {
-    row.lossNotes.map { WorktreeCleanChip.text($0, l10n) }.joined(separator: " · ")
-  }
-
-  /// `残す` / `削除` の 2 値。タップは行クリックと同じくカーソルもその行へ移す。
-  private func segment(_ key: L10nKey, choice: CleanBranchChoice) -> some View {
-    CleanCapsule(text: l10n.string(key), active: model.branchChoice(of: row) == choice)
-      .contentShape(Capsule())
-      .onTapGesture { model.chooseBranch(choice, at: row.id) }
+    .id(row.id)
   }
 }
 
@@ -280,7 +243,7 @@ struct WorktreeCleanRunRow: View {
   }
 }
 
-/// サブラインのカプセル。**`残す` / `削除` のセグメントと失敗行の対処チップが共有する装飾**で、
+/// カプセル。**下部プレビューの `残す` / `削除` と失敗行の対処チップが共有する装飾**で、
 /// 強調側は塗り・非強調側は線。枠の分で高さが動かないよう、塗り側にも透明の線を敷く。
 struct CleanCapsule: View {
   let text: String
@@ -322,7 +285,7 @@ struct CleanCheckbox: View {
   }
 }
 
-/// 行の器。サブラインが続くときだけ角丸を上下で分け、行とサブラインを 1 枚の塗りに見せる。
+/// 失敗行のコンテナ。2 段目（生ログと対処）が続くときだけ角丸を上下で分け、1 枚の塗りに見せる。
 struct CleanRowShape: Shape {
   var topOnly = false
   var bottomOnly = false

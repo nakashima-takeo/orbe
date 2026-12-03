@@ -37,8 +37,8 @@ extension WorktreeCleanClassifierTests {
   }
 
   /// 降ろすのは重複する `merged → <X>` だけ——`PR #N merged → base` と同じ「merged」を 2 枚
-  /// 並べない。空いた枠は次の事実（`[gone]`）が埋める。safe 行のサブラインは開かないので降りた語は
-  /// 台帳に残るだけだが、同じ主張を PR チップが可視のまま引き受けるので読める根拠は減らない。
+  /// 並べない。空いた枠は次の事実（`[gone]`）が埋める。降りた語は下部プレビューに出て、同じ主張を PR チップが
+  /// 行の上で可視のまま引き受けるので読める根拠は減らない。
   func testMergedPRDemotesOnlyTheDuplicateMergedInto() {
     let r = row(
       WorktreeCleanFacts(
@@ -141,13 +141,13 @@ extension WorktreeCleanClassifierTests {
     XCTAssertFalse(r.vocabulary.contains(.unverified))
   }
 
-  /// detached × 判定不能の行はチップ 1 枚だけで語る——詳細を持たないので、他に書くことが
-  /// 無ければサブラインも開かない（「書くことが無ければ開かない」の従来規則のまま）。
+  /// detached × 判定不能の行はチップ 1 枚だけで語る（詳細を持たない）。
   func testDetachedUnverifiedRowShowsTheChipWithoutADetail() {
     let r = row(WorktreeCleanFacts(path: "/wt/x", openPR: .none, status: clean, operation: .none))
     XCTAssertEqual(r.group, .caution)
     XCTAssertNil(r.branch)
     XCTAssertEqual(r.chips, [.unverified], "立った事実はチップとして到達できる")
-    XCTAssertFalse(r.canExpandSubline)
+    XCTAssertTrue(r.lossNotes.isEmpty)
+    XCTAssertTrue(r.overflowNotes.isEmpty)
   }
 }

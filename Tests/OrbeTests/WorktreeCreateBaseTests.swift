@@ -171,9 +171,8 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     provider.load()
     XCTAssertTrue(
       waitUntil(20) {
-        palette.items.contains { $0.glyph == .worktree }
-          && palette.items.contains { $0.glyph == .localBranch }
-      }, "前提: git レーンは着地している（worktree 行と Local branch 行が組まれるまで）")
+        palette.items.contains(where: \.isMain) && palette.items.contains(where: \.isLocalBranch)
+      }, "前提: git レーンは着地している（本体の行と未 checkout のローカルブランチの行が組まれるまで）")
     return provider
   }
 
