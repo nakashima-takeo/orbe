@@ -84,7 +84,6 @@ extension EditorDiffTests {
     tab.group.view.editor.layoutSubtreeIfNeeded()
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
     XCTAssertFalse(visible.isEmpty, "前提: 配置で見えている区画が決まる")
-    XCTExpectFailure("バグ疑い: 見せた時点では面の並びの view に大きさが無く、見えている区画を runloop の次の周から 1 つずつ用意する")
     XCTAssertTrue(visible.allSatisfy { list.diff(of: $0) != nil }, "見えている区画の差分がある")
   }
 

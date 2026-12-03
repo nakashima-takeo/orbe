@@ -12,8 +12,9 @@ extension EditorDiffList {
     return keys.filter { !isCollapsed($0) && !failed.contains($0) }
   }
 
-  /// 用意している区画を、用意したい区画に合わせる——外れた区画を手放し、見えている区画は初めて見せるときに今の runloop の周で用意し、
-  /// 残りは近い順に main の runloop の 1 周に 1 区画ずつ用意する。個別の唯一の区画は手放さない。
+  /// 用意している区画を、用意したい区画に合わせる——外れた区画を手放し、まだ用意していない区画は近い順に main の runloop の
+  /// 1 周に 1 区画ずつ用意する（初めて見せるときに見えている区画は `prepareToShow` がその場で用意する）。個別の唯一の区画は
+  /// 手放さない。
   func update() {
     guard shape == .files else { return }
     if let revealing, prepared[revealing]?.lineReveal == nil,
@@ -33,15 +34,24 @@ extension EditorDiffList {
         for diff in released { self?.detach(diff) }
       }
     }
-    guard presented != nil else { return }
-    if firstShow == nil {
-      for id in stack.visibleSections {
-        guard let key = id.base as? EditorDiff.Key, wanted.contains(key), prepared[key] == nil
-        else { continue }
-        prepare(key)
+    schedulePreparing()
+  }
+
+  /// 見えている区画がみな用意済みになるまで、見えている区画を今用意し、見えていた区画を返す（用意した区画が見積もりの高さより
+  /// 低ければ、その下の区画が見えてくる）。畳んだ区画と、作れなかった区画は用意しない。
+  func prepareVisibleSections() -> Set<EditorDiff.Key> {
+    var shown: Set<EditorDiff.Key> = []
+    while true {
+      let visible = stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
+      shown.formUnion(visible)
+      let missing = visible.filter {
+        prepared[$0] == nil && !isCollapsed($0) && !failed.contains($0)
+      }
+      guard !missing.isEmpty else { return shown }
+      perform {
+        for key in missing { prepare(key) }
       }
     }
-    schedulePreparing()
   }
 
   /// 用意したい区画のうち、まだ用意していないもので、いちばん近いもの——見えている区画を上から、無ければ見えている範囲から近い順。

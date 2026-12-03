@@ -228,22 +228,23 @@ final class EditorDiffList {
     return true
   }
 
-  /// 初めて画面に出す前に、上限の時間まで色付けを待つ。個別は区画の差分 1 つに任せる（差分ごとに 1 回）。一覧は、初めて見せたときに見えて
-  /// いた区画の差分 1 つだけを、並び全体で 1 つの期限まで待ち、後から用意した区画は待たない。
+  /// 初めて画面に出す前に、上限の時間まで色付けを待つ（pane が、面の並びの枠を置いた後に呼ぶ）。個別は区画の差分 1 つに任せる
+  /// （差分ごとに 1 回）。一覧は、初めて見せるときに見えている区画の差分 1 つをその場で用意し、それらだけを並び全体で 1 つの
+  /// 期限まで待ち、後から用意した区画は待たない。面の並びが大きさを持つまで（見えている区画が無い間）は、初めて見せたことに
+  /// しない。
   func prepareToShow() {
     guard presented != nil else { return }
     if let single {
       single.prepareToShow(until: .now() + EditorDocument.firstColorsWait)
       return
     }
-    let shown =
-      firstShow
-      ?? (
-        .now() + EditorDocument.firstColorsWait,
-        Set(stack.visibleSections.compactMap { $0.base as? EditorDiff.Key })
-      )
-    firstShow = shown
-    for key in shown.keys { prepared[key]?.prepareToShow(until: shown.deadline) }
+    if firstShow == nil {
+      guard !stack.visibleSections.isEmpty else { return }
+      let shown = prepareVisibleSections()
+      firstShow = (.now() + EditorDocument.firstColorsWait, shown)
+    }
+    guard let firstShow else { return }
+    for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
   }
 
   // MARK: - 畳む・見せる
