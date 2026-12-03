@@ -130,6 +130,7 @@ final class PrPanelTests: OrbeTestCase {
         }
         if holdsReviewWrites { heldReviewWrites.append(answer) } else { answer() }
       },
+      reply: { _, _, _, _, _ in },
       results: { [unowned self] _, completion in
         if let resultsReadFailure { completion(.failure(resultsReadFailure)) }
       })

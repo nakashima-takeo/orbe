@@ -57,6 +57,7 @@ final class BranchPullRequestTests: OrbeTestCase {
         completion(content.map { .success($0) } ?? .failure(.reason("")))
       },
       setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+      reply: { _, _, _, _, _ in },
       results: { _, _ in })
   }
 

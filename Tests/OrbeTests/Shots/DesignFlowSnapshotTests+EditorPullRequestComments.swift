@@ -220,7 +220,7 @@ private struct CommentSteps {
     settle()
   }
 
-  /// 書き込みを通し、既定のスレッドへの返信を失敗させる（本文が残り、失敗の文が出る）。
+  /// 書き込みを通し、既定のスレッドへの返信を失敗させる（本文が残り、失敗の帯が出る）。
   func fail() {
     scene.review.writes = .succeed
     scene.review.release()
@@ -229,14 +229,14 @@ private struct CommentSteps {
     scene.review.writes = .fail(.unreachable)
     guard let thread = zone("T_coalesce") else { return XCTFail("前提: 既定のスレッド") }
     thread.surface?.replaceText(of: thread.composer.field, with: "了解。それなら OK")
-    thread.zone(.pressed(PrCommentControl.add))
+    thread.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     settle()
   }
 
   /// 通る出どころでもう一度押す（未送信の返信が付き、欄が空になる）。
   func reply() {
     scene.review.writes = .succeed
-    zone("T_coalesce")?.zone(.pressed(PrCommentControl.add))
+    zone("T_coalesce")?.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     settle()
   }
 

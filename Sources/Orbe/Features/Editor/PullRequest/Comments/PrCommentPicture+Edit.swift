@@ -61,52 +61,38 @@ extension PrCommentPicture {
     return width
   }
 
-  /// 編集の欄（コメントの本文の代わり。`area` の上端から、その幅で置く）: 上の空き 4、入力欄の箱（上下の余白 4・行の
-  /// 高さ 20）、間 8、右寄せの「保存」「キャンセル」、下の空き 8。コメントが GitHub から消えていれば、ボタンの下にその旨の
-  /// 文を出す。高さを返す。
+  /// 編集の欄（コメントの本文の代わり。`area` の上端から、その幅で置く）: 上の空き 4、欄のブロック（入力欄と、右寄せの
+  /// 「キャンセル」と主ボタンの「保存」。操作の段はいつも開く）、下の空き 8。「保存」は、欄の本文が送れて（空白と改行のほかの
+  /// 字が在り、元の本文と違う）、コメントが GitHub に在り、書き込める間だけ押せる。コメントが GitHub から消えていれば、
+  /// ボタンの下にその旨の文を出す。高さを返す。
   static func editor(
     _ entry: Entry, _ composer: PrCommentComposer, in area: CGRect,
     _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
-    let (left, right, top) = (area.minX, area.maxX, area.minY)
-    let field = composer.field
-    let input = CGRect(
-      x: left, y: top + Size.editorPrEditTop, width: area.width,
-      height: CGFloat(field.lineCount) * field.style.lineHeight + Size.editorPrEditFieldPadY * 2)
-    fieldBox(composer, in: input, padY: Size.editorPrEditFieldPadY, placeholder: nil, &canvas)
-    var y = input.maxY + Size.editorPrThreadGap
-    y += editButtons(entry, composer, right: right, top: y, &canvas)
+    let state = canvas.state
+    let id = entry.comment.id
+    let block = Block(
+      placeholder: nil, hint: nil,
+      buttons: [
+        .init(.cancelEdit(comment: id), .commonCancel, .plain, !state.isWriting),
+        .init(
+          .save(comment: id), .editorPrCommentSave, .primary,
+          !state.isWriting && state.canSend && composer.canSubmit && !entry.isGone),
+      ], opens: true)
+    let top = area.minY
+    var y = top + Size.editorPrEditTop
+    y += self.block(composer, block, at: CGPoint(x: area.minX, y: y), width: area.width, &canvas)
     if entry.isGone {
       let font = Fonts.editorPrThreadHead
       let height = font.pointSize * Fonts.editorPrThreadBodyLineHeight
       y += Size.editorPrThreadMetaGap
       canvas.label(
         truncated(
-          L10n.string(.editorPrCommentDeleted, canvas.state.language), font: font,
-          width: right - left),
-        font: font, color: Ink.editorMuted, x: left,
+          L10n.string(.editorPrCommentDeleted, state.language), font: font, width: area.width),
+        font: font, color: Ink.editorMuted, x: area.minX,
         baseline: PrCommentStyle.baseline(top: y, height: height, font: font))
       y += height
     }
     return y + Size.editorPrEditBottom - top
-  }
-
-  /// 編集の欄の「保存」「キャンセル」（右端 `right` に右寄せ・上端 `top`）。「保存」は、欄の本文が送れて（空白と改行のほかの字が
-  /// 在り、元の本文と違う）、コメントが GitHub に在り、書き込める間だけ押せる。高さを返す。
-  static func editButtons(
-    _ entry: Entry, _ composer: PrCommentComposer, right: CGFloat, top: CGFloat,
-    _ canvas: inout PrCommentCanvas
-  ) -> CGFloat {
-    let state = canvas.state
-    let id = entry.comment.id
-    var right = right
-    right -= button(
-      .cancelEdit(comment: id), enabled: !state.isWriting, right: right, top: top, &canvas)
-    right -= Size.editorPrThreadGap
-    _ = button(
-      .save(comment: id),
-      enabled: !state.isWriting && state.canSend && composer.canSubmit && !entry.isGone,
-      right: right, top: top, &canvas)
-    return Size.editorPrThreadControl
   }
 }

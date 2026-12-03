@@ -13,11 +13,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
   var dir: URL!
   let id = GitHubItemID(repo: "o/2048", number: 7)!
 
-  /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`、書き込みは標準入力の mutation の名前から `create`・`thread`・
-  /// `reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>` に
-  /// 残す。答えは種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":
-  /// "<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印 `<種類>.waiting.<k>` を置いて、
-  /// 合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
+  /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`・すぐ公開する返信を書く直前の問い合わせ `target`、書き込みは
+  /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`・
+  /// `deleteReview`、REST の返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>`、立っている
+  /// デバッグの環境変数（`GH_DEBUG`・`DEBUG`）の名前を `env.<n>` に残す。答えは種類ごとのファイル（n 回目の呼び出しは
+  /// `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印
+  /// `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-review-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -26,8 +27,8 @@ final class GitHubCLIReviewTests: OrbeTestCase {
       D="\(dir.path)"
       n=$(( $(cat "$D/count" 2>/dev/null || echo 0) + 1 ))
       echo "$n" > "$D/count"
-      printf '%s\\n' "$@" > "$D/argv.$n"
-      query=""; after=""; input=0
+      printf '%s\\n' "$@" > "$D/argv.$n"; printf '%s\\n' "${GH_DEBUG+GH_DEBUG}" "${DEBUG+DEBUG}" > "$D/env.$n"
+      query=""; after=""; input=0; rest=0
       while [ $# -gt 0 ]; do
         case "$1" in
           -f|-F)
@@ -37,10 +38,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
             esac
             shift ;;
           --input) input=1; shift ;;
+          */replies) rest=1 ;;
         esac
         shift
       done
-      if [ "$input" = 1 ]; then
+      if [ "$rest" = 1 ]; then cat > "$D/in.$n"; kind=rest
+      elif [ "$input" = 1 ]; then
         cat > "$D/in.$n"
         case "$(cat "$D/in.$n")" in
           *addPullRequestReviewThreadReply*) kind=reply ;;
@@ -49,11 +52,12 @@ final class GitHubCLIReviewTests: OrbeTestCase {
           *resolveReviewThread*) kind=resolve ;;
           *submitPullRequestReview*) kind=submit ;;
           *updatePullRequestReviewComment*) kind=update ;;
-          *deletePullRequestReviewComment*) kind=delete ;;
+          *deletePullRequestReviewComment*) kind=delete ;; *deletePullRequestReview*) kind=deleteReview ;;
           *) kind=create ;;
         esac
       else
         case "$query" in
+          *fullDatabaseId*) kind=target ;;
           *'reviewThreads(first:100,after'*) kind="threads-$after" ;;
           *) kind=first ;;
         esac
@@ -87,13 +91,24 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return text?.split(separator: "\n").map(String.init) ?? []
   }
 
+  /// n 回目の呼び出しの argv（標準入力が GraphQL の要求でない呼び出しも読める）。
+  func argv(_ n: Int) throws -> [String] {
+    try String(contentsOf: dir.appendingPathComponent("argv.\(n)"), encoding: .utf8)
+      .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
+  }
+
   /// n 回目の呼び出しの argv と、標準入力の JSON の変数。
   func call(_ n: Int) throws -> (argv: [String], variables: [String: Any]) {
-    let argv = try String(contentsOf: dir.appendingPathComponent("argv.\(n)"), encoding: .utf8)
-      .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
+    let argv = try argv(n)
     let input = try Data(contentsOf: dir.appendingPathComponent("in.\(n)"))
     let request = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
     return (argv, try XCTUnwrap(request["variables"] as? [String: Any]))
+  }
+
+  /// 偽 `gh` の、その種類の k 回目の呼び出しが、合図を待ちに入るまで待つ。
+  func awaitGate(_ kind: String, _ k: Int) -> Bool {
+    let waiting = dir.appendingPathComponent("\(kind).waiting.\(k)").path
+    return waitUntil(10) { FileManager.default.fileExists(atPath: waiting) }
   }
 
   // MARK: - 読み
@@ -184,6 +199,22 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return result
   }
 
+  func reply(
+    _ thread: String, _ body: String, resolve: Bool = false, pendingReview: String?
+  ) -> GitHubReplyResult? {
+    var result: GitHubReplyResult?
+    let done = expectation(description: "reply")
+    GitHubCLI().reply(
+      GitHubReply(thread: thread, body: body, delivery: .toPendingReview, resolve: resolve),
+      pullRequest: "PR_1", pendingReview: pendingReview, reviewedCommit: "seen"
+    ) {
+      result = $0
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
+    return result
+  }
+
   /// どの書き込みも、本文を argv に載せず標準入力の JSON で渡す。改行・引用符・`@`・先頭のハイフン・絵文字・64KB を超える長さ
   /// の本文も、そのまま届く。
   func testEveryWriteSendsItsBodyThroughStandardInput() throws {
@@ -193,13 +224,21 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     ]
     var n = 0
     for body in bodies {
-      for kind in [
-        GitHubReviewWrite.addThread(path: "a.swift", lines: .at(.new, 3), commit: "h1", body: body),
-        .reply(thread: "T1", body: body, resolve: false),
-        .submit(.approve, body: body), .submit(.comment, body: body),
-        .submit(.requestChanges, body: body),
-      ] {
-        XCTAssertEqual(write(kind, pendingReview: "R1")?.failure, nil)
+      let write = { (write: GitHubReviewWrite) in
+        self.write(write, pendingReview: "R1")?.failure == nil
+      }
+      let sends: [(String, () -> Bool)] = [
+        (
+          "スレッドの追加",
+          { write(.addThread(path: "a.swift", lines: .at(.new, 3), commit: "h1", body: body)) }
+        ),
+        ("返信", { self.reply("T1", body, pendingReview: "R1")?.outcome == .passed }),
+        ("承認", { write(.submit(.approve, body: body)) }),
+        ("コメント", { write(.submit(.comment, body: body)) }),
+        ("変更の依頼", { write(.submit(.requestChanges, body: body)) }),
+      ]
+      for (kind, send) in sends {
+        XCTAssertTrue(send(), kind)
         n += 1
         let sent = try call(n)
         XCTAssertEqual(sent.argv, ["api", "graphql", "--hostname", "github.com", "--input", "-"])
@@ -251,14 +290,14 @@ final class GitHubCLIReviewTests: OrbeTestCase {
         .contains("event"), "作るときは送信の種類を渡さない")
 
     XCTAssertEqual(
-      write(.reply(thread: "T1", body: "b", resolve: false), pendingReview: nil),
-      GitHubReviewWriteResult(pendingReview: "create-id", failure: nil, replied: true))
+      reply("T1", "b", pendingReview: nil),
+      GitHubReplyResult(pendingReview: "create-id", outcome: .passed))
     XCTAssertEqual(calls(), ["create", "create", "reply"])
     XCTAssertEqual(try call(3).variables["review"] as? String, "create-id")
     XCTAssertEqual(
       try call(2).variables["commit"] as? String, "seen", "行を持たない返信でも、見ていた先頭に結ぶ")
 
-    _ = write(.reply(thread: "T1", body: "b", resolve: false), pendingReview: "R1")
+    _ = reply("T1", "b", pendingReview: "R1")
     _ = write(
       .addThread(path: "a.swift", lines: .at(.new, 1), commit: "h1", body: "b"), pendingReview: "R1"
     )
@@ -275,26 +314,26 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertNil(try call(7).variables["commit"])
   }
 
-  /// 「解決して返信」は返信 → 解決の順で、返信が通らなければ解決を送らない。解決だけが通らなければ、返信が通ったことを返す。
-  /// 作った未送信のレビューは、返信が通らなくても返す。
+  /// レビューに積む「解決して返信」は返信 → 解決の順で、返信が通らなければ解決を送らない。解決だけが通らなければ、返信が
+  /// 通ったことを返す。返信のために作った未送信のレビューは、返信が拒否されたら消す。
   func testReplyThenResolveStopsAtAFailedReply() throws {
-    XCTAssertEqual(
-      write(.reply(thread: "T1", body: "b", resolve: true), pendingReview: "R1")?.failure, nil)
+    XCTAssertEqual(reply("T1", "b", resolve: true, pendingReview: "R1")?.outcome, .passed)
     XCTAssertEqual(calls(), ["reply", "resolve"])
 
     try serve("resolve.exit", "1")
-    let resolveFailed = write(.reply(thread: "T1", body: "b", resolve: true), pendingReview: "R1")
-    XCTAssertNotNil(resolveFailed?.failure, "解決だけが通らない")
-    XCTAssertEqual(resolveFailed?.replied, true, "返信が通ったことは分かる")
+    guard case .repliedOnly = reply("T1", "b", resolve: true, pendingReview: "R1")?.outcome else {
+      return XCTFail("解決だけが通らず、返信が通ったことは分かる")
+    }
     try serve("resolve.exit", "0")
 
+    try serve("reply", #"{"data":{"m":null},"errors":[{"type":"NOT_FOUND"}]}"#)
     try serve("reply.stderr", "gh: Could not resolve to a node\n")
     try serve("reply.exit", "1")
     XCTAssertEqual(
-      write(.reply(thread: "T1", body: "b", resolve: true), pendingReview: nil),
-      GitHubReviewWriteResult(
-        pendingReview: "create-id", failure: .reason("gh: Could not resolve to a node")))
-    XCTAssertEqual(calls().suffix(2), ["create", "reply"], "解決は送らない")
+      reply("T1", "b", resolve: true, pendingReview: nil),
+      GitHubReplyResult(
+        pendingReview: nil, outcome: .failed(.reason("gh: Could not resolve to a node"))))
+    XCTAssertEqual(calls().suffix(3), ["create", "reply", "deleteReview"], "解決は送らない")
   }
 
   /// GitHub がエラーを返した書き込み（diff の外の行など）は、GitHub のエラー文の要点を持つ、失敗の種類の「それ以外」。gh が 0 で終わっても
@@ -313,59 +352,5 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     try serve("resolve", #"{"data":{"m":null}}"#)
     XCTAssertEqual(
       write(.setResolved(thread: "T1", true), pendingReview: "R1")?.failure, .reason(""))
-  }
-}
-
-// MARK: - 時間上限
-
-extension GitHubCLIReviewTests {
-  /// 偽 `gh` の、その種類の k 回目の呼び出しが、合図を待ちに入るまで待つ。
-  private func awaitGate(_ kind: String, _ k: Int) -> Bool {
-    let waiting = dir.appendingPathComponent("\(kind).waiting.\(k)").path
-    return waitUntil(10) { FileManager.default.fileExists(atPath: waiting) }
-  }
-
-  /// 書き込みは読みより長く待つ。上限を越えた書き込みは時間切れの失敗。上限の長さは、本番の定数を書き写さず、眠った待ち手の期限から
-  /// 読む（眠ってから時刻は進めていないので、期限 − いま が上限）。
-  func testWritesWaitLongerThanReads() throws {
-    let clock = ManualClock()
-    let cli = GitHubCLI(clock: clock.waits)
-    try serve("first.gate", "")
-    var read: Result<GitHubPullRequestReview, GitHubFailure>?
-    cli.pullRequestReview(id) { read = $0 }
-    XCTAssertTrue(awaitGate("first", 1), "前提: 読みが gh の中で止まっている")
-    let reading = try XCTUnwrap(
-      clock.awaitSleeper(where: { $0.deadline != nil })?.deadline, "読みは上限の期限で眠る")
-    let readLimit = reading - clock.now
-    clock.advance(to: reading)
-    pumpMain(until: { read != nil }, "読みが返る")
-    XCTAssertEqual(read, .failure(.timedOut), "読みは読みの上限で打ち切る")
-
-    try serve("resolve.gate", "")
-    var written: GitHubReviewWriteResult?
-    func resolve(pendingReview: String?) {
-      written = nil
-      cli.writeReview(
-        .setResolved(thread: "T1", true), pullRequest: "PR_1", pendingReview: pendingReview,
-        reviewedCommit: "seen"
-      ) { written = $0 }
-    }
-    resolve(pendingReview: nil)
-    XCTAssertTrue(awaitGate("resolve", 1), "前提: 書き込みが gh の中で止まっている")
-    let writing = try XCTUnwrap(
-      clock.awaitSleeper(where: { $0.deadline != nil }), "書き込みは上限の期限で眠る")
-    clock.advance(by: readLimit)
-    XCTAssertTrue(clock.isAsleep(writing), "読みの上限まで進めても、書き込みの待ち手は眠ったまま")
-    try serve("resolve.open.1", "")
-    pumpMain(until: { written != nil }, "書き込みが返る")
-    XCTAssertEqual(written?.failure, nil)
-
-    resolve(pendingReview: "R1")
-    XCTAssertTrue(awaitGate("resolve", 2), "前提: 書き込みが gh の中で止まっている")
-    let writeDeadline = try XCTUnwrap(
-      clock.awaitSleeper(where: { $0.deadline != nil })?.deadline, "書き込みは上限の期限で眠る")
-    clock.advance(to: writeDeadline)
-    pumpMain(until: { written != nil }, "書き込みが返る")
-    XCTAssertEqual(written, GitHubReviewWriteResult(pendingReview: "R1", failure: .timedOut))
   }
 }

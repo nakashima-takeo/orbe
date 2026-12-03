@@ -7,10 +7,10 @@ enum PrCommentControl: Hashable {
   case resolve
   /// 開いたスレッドの頭の行（畳む）。
   case collapse
-  /// 「レビューに追加」。
+  /// 新しいコメントの欄の「レビューに追加」。
   case add
-  /// 「解決して返信」。
-  case resolveReply
+  /// スレッドの返信欄のボタン——返信を届け方 `delivery` で送り、`resolve` なら続けてスレッドを解決する。
+  case reply(GitHubReplyDelivery, resolve: Bool)
   /// 新しいコメントの欄の「キャンセル」。
   case cancel
   /// コメントの「編集」。
@@ -27,8 +27,8 @@ enum PrCommentControl: Hashable {
   case link(comment: String, index: Int)
 }
 
-/// diff の行の下に置く、スレッド 1 つか新しいコメントの欄 1 つの絵の差し込み。中身（スレッドの値・書き込みの最中か・失敗の文・
-/// 畳むを選んでいるか・編集の欄）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
+/// diff の行の下に置く、スレッド 1 つか新しいコメントの欄 1 つの絵の差し込み。中身（スレッドの値・書き込みの最中か・帯・
+/// 状態が知る未送信のレビュー・送信中の返信のボタン・畳むを選んでいるか・編集の欄）は載せる層が置き、ホバーは面からの知らせ（`zone(_:)`）で自分が持つ。どれも変われば描き直させる。絵は
 /// `PrCommentPicture` が中身と幅から組む。コメントの本文の層は裏で組み、幅ごとに覚える（→ `PrCommentBodies`）——描き直しは
 /// 本文の層を同じ参照のまま絵に置くので、面は本文の層を写し直さない。本文を打つ入力欄は欄の部品（`PrCommentComposer`）が持つ
 /// ——返信か新しいコメントの欄 1 つ（`composer`）と、編集しているコメントごとの欄（`editors`）。載せる層が、欄の本文を PR ごとの
@@ -67,7 +67,7 @@ final class PrCommentZone: SurfaceZone {
   /// 人がコメント（id）の編集の欄の本文を変えた。
   var onEditChange: (PrCommentZone, String) -> Void = { _, _ in }
 
-  /// 畳むを選んでいる。畳んだ姿（頭の帯だけ）になるのは、畳むを選んでいて、編集の欄が無い間（→ `picture(width:)`）。
+  /// 畳むを選んでいる。畳んだ姿（頭だけ）になるのは、畳むを選んでいて、編集の欄が無い間（→ `picture(width:)`）。
   var isCollapsed = false {
     didSet { if isCollapsed != oldValue { redraw() } }
   }
@@ -75,13 +75,23 @@ final class PrCommentZone: SurfaceZone {
   var isWriting = false {
     didSet { if isWriting != oldValue { redraw() } }
   }
-  /// 最後の書き込みの失敗の文（次の書き込みを始めたら消す）。畳んだ姿には失敗の文を出す所が無いので、失敗が届いたら開く。
-  var failure: String? {
+  /// 最後の書き込みの結果の帯（次の書き込みを始めたら消す）。畳んだ姿には帯を出す所が無いので、帯が届いたら開く。
+  var band: PrCommentBand? {
     didSet {
-      guard failure != oldValue else { return }
-      if failure != nil { isCollapsed = false }
+      guard band != oldValue else { return }
+      if band != nil { isCollapsed = false }
       redraw()
     }
+  }
+  /// PR ごとの状態が知る自分の未送信のレビュー（載せる層が、並びを置くたびに写す）。返信欄の届け先はここだけから導く。
+  var pendingReview: PullRequestState.KnownPendingReview? {
+    didSet { if pendingReview != oldValue { redraw() } }
+  }
+  /// 返信欄の主ボタンと ⌘↵ に当てる届け方。
+  var route: PrReplyRoute { PrReplyRoute(pendingReview) }
+  /// この層で押して受け付けられ、結果を待っている返信のボタン（無ければ nil）。
+  var sendingReply: PrCommentControl? {
+    didSet { if sendingReply != oldValue { redraw() } }
   }
   /// 欄の下に出す、置き場所の文（無ければ nil）。
   var notice: PrCommentNotice? {
@@ -146,8 +156,16 @@ final class PrCommentZone: SurfaceZone {
     }
     composer.onSubmit = { [weak self] _ in
       guard let self else { return }
-      onPress(self, comment.map { .save(comment: $0) } ?? .add)
+      onPress(self, submission(editing: comment))
     }
+  }
+
+  /// ⌘↵ が押すもの——編集の欄（`comment` は編集しているコメントの id）は「保存」、スレッドの返信欄は届け先の主ボタン、
+  /// 新しいコメントの欄は「レビューに追加」。
+  private func submission(editing comment: String?) -> PrCommentControl {
+    if let comment { return .save(comment: comment) }
+    guard case .thread = subject else { return .add }
+    return .reply(route.delivery, resolve: false)
   }
 
   /// スレッドの値を置き換える（中身が変われば描き直す）。
@@ -243,8 +261,9 @@ final class PrCommentZone: SurfaceZone {
 
   func picture(width: CGFloat) -> ZonePicture {
     let state = PrCommentPicture.State(
-      lines: lines, hovered: hovered, isWriting: isWriting, failure: failure, notice: notice,
-      canSend: canSend, canCollapse: canCollapse, language: language)
+      lines: lines, hovered: hovered, isWriting: isWriting, band: band, notice: notice,
+      route: route, sendingReply: isWriting ? sendingReply : nil, canSend: canSend,
+      canCollapse: canCollapse, language: language)
     let composed: PrCommentPicture.Composed
     switch subject {
     case .draft:
@@ -288,6 +307,30 @@ final class PrCommentZone: SurfaceZone {
     }
     return entries
   }
+}
+
+/// 返信欄の届け先——未送信のレビューが無ければすぐ公開し、在れば未送信のレビューへ積む（積まれたコメントの件数。不明なら
+/// nil）。
+enum PrReplyRoute: Equatable {
+  case publish
+  case pendingReview(comments: Int?)
+
+  init(_ pendingReview: PullRequestState.KnownPendingReview?) {
+    self = pendingReview.map { .pendingReview(comments: $0.comments) } ?? .publish
+  }
+
+  var delivery: GitHubReplyDelivery {
+    switch self {
+    case .publish: .published
+    case .pendingReview: .toPendingReview
+    }
+  }
+}
+
+/// スレッドの箱の下端の帯——最後の書き込みの失敗の文（赤）か、すぐ公開する返信の競合（黄）。
+enum PrCommentBand: Equatable {
+  case failure(String)
+  case conflict
 }
 
 /// 行を追う欄の下に出す、置き場所の文。
