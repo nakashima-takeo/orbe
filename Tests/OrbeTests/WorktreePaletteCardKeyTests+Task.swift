@@ -86,7 +86,7 @@ extension WorktreePaletteCardKeyTests {
         cwd: root, model: model, localization: LocalizationStore(language: .ja),
         worktreeTemplate: WorktreePathTemplate.defaultTemplate, gitHub: GitHubCLI())
       model.onTaskInputsChanged = { provider.rebuild() }
-      var executed: [WorktreePaletteDestination] = []
+      var executed: [WorktreeDestination] = []
       model.onExecute = { executed.append($0) }
       _ = mount(model)
       provider.load()

@@ -273,6 +273,17 @@ struct GitHubOpenItem: Equatable {
     var reviewers: [String]
     /// チーム宛のレビュー依頼（`org/slug`）。
     let teams: [String]
+    let headRefName: String
+    /// head 側のリポジトリ。消えていれば nil。
+    let headRepository: GitHubRepoName?
+    let baseRefName: String
+    let additions: Int
+    let deletions: Int
+
+    /// head のリポジトリとブランチ。head のリポジトリが消えていれば nil（どのブランチとも等しくならない）。
+    var head: GitHubBranchRef? {
+      headRepository.map { GitHubBranchRef(repo: $0, branch: headRefName) }
+    }
   }
 
   let number: Int
@@ -280,8 +291,12 @@ struct GitHubOpenItem: Equatable {
   let updatedAt: Date
   /// 作成者の login。消えたアカウントなら nil。
   let author: String?
+  /// 本文（書かれた Markdown のまま。無ければ空）。
+  let body: String
   /// 担当者の login（先頭 10 人）。
   var assignees: [String]
+  /// ラベルの名前（先頭 10 件）。取るのは Issue だけで、PR は空。
+  let labels: [String]
   /// PR なら値がある。nil は Issue。
   var pullRequest: PullRequest?
 
@@ -301,8 +316,8 @@ struct GitHubOpenItem: Equatable {
 extension GitHubOpenItem: Decodable {
   private enum CodingKeys: String, CodingKey {
     case typename = "__typename"
-    case number, title, updatedAt, author, assignees, isDraft, reviewDecision, commits,
-      reviewRequests
+    case number, title, updatedAt, author, body, assignees, labels, isDraft, reviewDecision,
+      commits, reviewRequests, headRefName, baseRefName, additions, deletions
   }
 
   /// 更新日時が読めない項目は、壊れた応答として、その一覧の取得を失敗で終える（並べ直しの鍵が無い）。
@@ -317,9 +332,14 @@ extension GitHubOpenItem: Decodable {
     }
     self.updatedAt = updatedAt
     author = try c.decodeIfPresent(OpenItemLogin.self, forKey: .author)?.login
+    body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
     assignees =
       try c.decodeIfPresent(OpenItemLogins.self, forKey: .assignees)?.nodes?.compactMap {
         $0?.login
+      } ?? []
+    labels =
+      try c.decodeIfPresent(OpenItemLabels.self, forKey: .labels)?.nodes?.compactMap {
+        $0?.name
       } ?? []
     guard try c.decode(String.self, forKey: .typename) == "PullRequest" else {
       pullRequest = nil
@@ -339,12 +359,19 @@ extension GitHubOpenItem: Decodable {
           let organization = reviewer.organization?.login
         else { return nil }
         return "\(organization)/\(slug)"
-      })
+      },
+      headRefName: try c.decode(String.self, forKey: .headRefName),
+      headRepository: try PullRequestHeadRepository(from: decoder).name,
+      baseRefName: try c.decode(String.self, forKey: .baseRefName),
+      additions: try c.decode(Int.self, forKey: .additions),
+      deletions: try c.decode(Int.self, forKey: .deletions))
   }
 }
 
 private struct OpenItemLogin: Decodable { let login: String? }
 private struct OpenItemLogins: Decodable { let nodes: [OpenItemLogin?]? }
+private struct OpenItemLabel: Decodable { let name: String? }
+private struct OpenItemLabels: Decodable { let nodes: [OpenItemLabel?]? }
 
 private struct OpenItemReviewRequests: Decodable {
   struct Node: Decodable { let requestedReviewer: OpenItemReviewer? }

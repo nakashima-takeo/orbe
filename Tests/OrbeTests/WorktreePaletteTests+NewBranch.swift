@@ -143,7 +143,7 @@ extension WorktreePaletteTests {
   /// 作成行の ↵ は、ベースのバーで選んだベースから作る。初期は前回。
   func testEnterOnTheCreateRowCreatesFromTheSelectedBase() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("feat/base-picker", into: p)
     p.activate()
@@ -154,7 +154,7 @@ extension WorktreePaletteTests {
   /// 前回が無ければ既定（意図のまま渡し、名前の解決は作成の直前）。
   func testInitialBaseIsTheDefaultWithoutAPrevious() {
     let p = makeCreatableModel(previous: nil)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("feat/x", into: p)
     XCTAssertEqual(p.selectedBaseChoice?.role, .defaultBranch)
@@ -165,7 +165,7 @@ extension WorktreePaletteTests {
   /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。
   func testEnterBeforeTheAnswerIsHeldThenCreates() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("feat/a", into: p)
     type("feat/quick", into: p, valid: nil)
@@ -195,7 +195,7 @@ extension WorktreePaletteTests {
   /// 有効と答えが届いたら作る。
   func testTapOnTheCreateRowBeforeTheAnswerIsHeldUntilTheAnswer() throws {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("feat/a", into: p)
     type("feat/ab", into: p, valid: nil)
@@ -213,7 +213,7 @@ extension WorktreePaletteTests {
   /// ブランチを消しうるため。
   func testNameStartingWithADashNeverCreates() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("D", into: p)
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "D"), "前提: 直前の名前では作成行が出ている")
@@ -233,7 +233,7 @@ extension WorktreePaletteTests {
   /// 答えを待っていても、一致する既存の行を選んでいれば ↵ はすぐ効く。
   func testEnterOnAnExistingMatchDoesNotWaitForTheAnswer() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("fix", into: p, valid: nil)
     p.activate()
@@ -279,7 +279,7 @@ extension WorktreePaletteTests {
   /// 選んだ名前は「ほか…」の直前に出て選ばれ、その名前から作る。
   func testPickedBaseAppearsBeforeOtherAndIsUsed() throws {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("feat/x", into: p)
     p.chooseBase(.other)

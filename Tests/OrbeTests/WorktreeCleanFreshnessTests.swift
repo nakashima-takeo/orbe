@@ -8,7 +8,7 @@ import XCTest
 /// **PR の状態は head 単位で畳む**の 3 点を固定する。
 @MainActor
 final class WorktreeCleanFreshnessTests: OrbeTestCase {
-  private var dir: URL!
+  var dir: URL!
 
   override func setUpWithError() throws {
     dir = TestScratch.caseDir
@@ -182,10 +182,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       .found(Self.repository), for: Self.repository, key: repo.commonDir)
   }
 
-  private func makeProvider(_ model: WorktreePaletteModel) -> WorktreePaletteDataProvider {
+  func makeProvider(_ model: WorktreePaletteModel, tabs: [WorktreeTabSnapshot] = [])
+    -> WorktreePaletteDataProvider
+  {
     WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, tabs: tabs)
   }
 
   /// `origin` を持ち、push 済みブランチの remote 側が消えている（prune で `[gone]` が立つ）形。
@@ -207,7 +209,7 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       GitRunner.shared.runSync(["branch", "-q", "-D", "feat/gone"], cwd: remote.path).isSuccess)
   }
 
-  private func makeWorktree(_ name: String, branch: String) throws {
+  func makeWorktree(_ name: String, branch: String) throws {
     let path = dir.appendingPathComponent(name).path
     let exists = GitRunner.shared.runSync(
       ["rev-parse", "--verify", "-q", "refs/heads/\(branch)"], cwd: dir.path
@@ -218,14 +220,14 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
     XCTAssertTrue(git(args).isSuccess)
   }
 
-  private func row(_ model: WorktreePaletteModel, branch: String) -> CleanRow? {
+  func row(_ model: WorktreePaletteModel, branch: String) -> CleanRow? {
     model.classification?.first { $0.branch == branch }
   }
 
   /// `fetch --prune` が、返した関数を呼ぶまで着地しない origin を用意する（gh の着地が prune より先に来る実機の順序を
   /// 手元で再現するため）。`uploadpack` を、門で止まるラッパーへ差し替えるだけなので、特別な transport も
   /// ネットワークも要らない。
-  private func makeSlowRemote() throws -> () -> Void {
+  func makeSlowRemote() throws -> () -> Void {
     let remote = TestScratch.caseDir
       .appendingPathComponent("orbe-freshness-slow-\(UUID().uuidString)")
     XCTAssertTrue(

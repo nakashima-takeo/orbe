@@ -177,7 +177,7 @@ struct CleanRow: Identifiable, Equatable {
   }
 }
 
-/// タブが開いているディレクトリのスナップショット（`SessionStore` を worktree パレットから見せないための値型）。
+/// 掃除の画面（clean）が読むタブの占有（`WorktreeTabSnapshot.occupancy` の射影）。
 struct TabOccupancy: Equatable {
   /// タブの実効 cwd。
   let cwd: String
@@ -244,7 +244,7 @@ struct WorktreeCleanFacts: Equatable {
   let operation: GitWorktreeOperationState
   /// このパスを開いているタブ（複数あれば状態を 1 つに畳んだもの）。
   let occupancy: TabOccupancy?
-  /// この path のプローブがまだ飛んでいる（status・取り込み判定・停止中の操作が未着地）。
+  /// この path の行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている。
   let isProbing: Bool
 
   /// 既定値は**すべて安全側**に置く。`containment`（nil）と `operation`（`.unknown`）は
@@ -280,11 +280,29 @@ struct WorktreeCleanFacts: Equatable {
   var isGone: Bool { track == .gone }
 }
 
-/// 分類レーンが 1 worktree について実測した事実。
+/// 分類器へ渡す 1 worktree ぶんの実測。作業ツリーの汚れのレーンと、`fetch --prune` の後の実測
+/// （`WorktreeCleanPostPruneProbe`）を合わせた値。
 struct WorktreeCleanProbe: Equatable {
   /// `status --porcelain` の件数。nil で判定できなかった（clean を名乗らせない）。
   var status: GitWorktreeStatusCounts?
   /// 消してコミットが世界に残るかの判定結果。判定できなければ nil（safe を名乗らせない）。
+  var containment: GitBranchContainment?
+  /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
+  var operation: GitWorktreeOperationState = .unknown
+}
+
+extension WorktreeCleanProbe {
+  /// 2 つのレーンの実測を合わせる。
+  init(status: GitWorktreeStatusCounts?, _ postPrune: WorktreeCleanPostPruneProbe) {
+    self.init(
+      status: status, containment: postPrune.containment, operation: postPrune.operation)
+  }
+}
+
+/// `fetch --prune` の後に 1 worktree について実測する事実（到達性と停止中の git 操作）。作業ツリーの汚れは
+/// fetch に依存しないので、ここに含めず別のレーンで測る。
+struct WorktreeCleanPostPruneProbe: Equatable {
+  /// 消してコミットが世界に残るかの判定結果。判定できなければ nil。
   var containment: GitBranchContainment?
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown

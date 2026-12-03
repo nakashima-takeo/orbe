@@ -19,7 +19,7 @@ enum WorktreePaletteSectionBuilder {
     /// 着地後の値だけを出す——fetch 前の差は古い remote 追跡 ref との差で、事実として嘘になる。
     var remoteFetchLanded = false
     /// タスクから開いたときの先頭の欄の行き先（リポジトリの事実の層が導く）。
-    var taskTarget = WorktreePaletteTaskTarget.none
+    var taskTarget = TaskWorktreeTarget.none
     /// 先頭の欄の見出しに添える主の番号（無ければ「このタスクの worktree」）。
     var taskNumber: Int?
     /// 作成行の名前と作成先の衝突の規則。先頭の欄の作成行（`issue/<N>`）を出すかに使う。
@@ -44,22 +44,22 @@ enum WorktreePaletteSectionBuilder {
     ].filter { !$0.items.isEmpty }
   }
 
-  /// 先頭の欄の行。行き先から決まる用意の仕方（`WorktreeRepoFacts.plan`）を、今の一覧の行で出す（作るなら作成行）。
-  /// 決まらないなら nil（欄を出さない）。PR のブランチの行には PR の印を付ける。
+  /// 先頭の欄の行。行き先から決まる用意の仕方（`TaskWorktreeTarget.plan`）を、今の一覧の行で出す（作るなら作成行）。
+  /// 決まらない・扱えないなら nil（欄を出さない）。PR のブランチの行には PR の印を付ける。
   private static func taskItem(_ input: Input, among items: [WorktreePaletteItem])
     -> WorktreePaletteItem?
   {
-    let plan = WorktreeRepoFacts.plan(
-      for: input.taskTarget, worktrees: input.worktrees, localBranches: input.localBranches,
+    let plan = input.taskTarget.plan(
+      worktrees: input.worktrees, localBranches: input.localBranches,
       remoteBranches: input.remoteBranches, newBranchRules: input.newBranchRules)
     switch plan {
-    case nil:
+    case nil, .pending?, .unavailable?:
       return nil
-    case .create(let name):
+    case .create(let name)?:
       return newBranchItem(name: name)
-    case .open(let destination):
+    case .open(let destination)?:
       guard var item = items.first(where: { $0.action == .open(destination) }) else { return nil }
-      if case .branch(_, let pullRequest?, _) = input.taskTarget,
+      if case .branch(.branch(_, let pullRequest?, _)) = input.taskTarget,
         destination.existingDirectory == nil
       {
         item.glyph = .pullRequest
@@ -124,7 +124,7 @@ enum WorktreePaletteSectionBuilder {
       .map { branch in
         WorktreePaletteItem(
           glyph: .localBranch, name: branch.name, detail: branch.relativeDate,
-          sync: input.remoteFetchLanded ? WorktreePaletteBranchSync(branch) : nil,
+          sync: input.remoteFetchLanded ? WorktreeBranchSync(branch) : nil,
           action: .open(.localBranch(name: branch.name)), enter: .checkout(branch.name))
       }
   }

@@ -95,7 +95,7 @@ extension DesignGallerySnapshotTests {
   /// 渡すと、着地前にその名前を打って ↵ を押したところ。
   private func taskPendingModel(enterWithName name: String?) -> WorktreePaletteModel {
     var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.taskTarget = .pending
+    input.taskTarget = .branch(.pending)
     input.taskNumber = 221
     let model = DesignSceneFixtures.worktreePaletteModel(from: input, task: 3)
     DesignSceneFixtures.setDesignBase(model)

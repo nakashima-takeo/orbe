@@ -86,45 +86,35 @@ final class TaskRepoWorktree {
   /// 事実が動くたびに行き先を決め直す。決まらなければ次の知らせ（と主の PR の head の答え）を待つ。
   private func decide() {
     guard !decided, let facts, facts.hasLandedGit, let decision = target(facts) else { return }
-    let target: WorktreePaletteTaskTarget
+    let target: TaskWorktreeTarget
     switch decision {
     case .failure(let failure): return finish(.failure(failure))
     case .success(let found): target = found
     }
-    switch target {
-    case .pending:
+    let plan = target.plan(
+      worktrees: facts.worktrees, localBranches: facts.localBranches,
+      remoteBranches: facts.remoteBranches, newBranchRules: facts.newBranchRules)
+    switch plan {
+    case .pending?:
       return observeItems()
-    case .none:
-      return finish(.failure(.invalid("cannot decide the branch for this task; pass branch")))
-    case .worktree, .branch:
-      break
-    }
-    guard
-      let plan = WorktreeRepoFacts.plan(
-        for: target, worktrees: facts.worktrees, localBranches: facts.localBranches,
-        remoteBranches: facts.remoteBranches, newBranchRules: facts.newBranchRules)
-    else {
+    case .unavailable(.cannotCreate(let name))? where branch != nil:
       return finish(
         .failure(
-          .invalid(
-            branch.map {
-              "branch \($0) cannot be created here (name or worktree location conflicts)"
-            }
-              ?? "cannot decide the branch for this task; pass branch")))
-    }
-    if case .open(.directory(let path)) = plan,
-      GitWorktreeRoot.normalizedPath(path) == GitWorktreeRoot.normalizedPath(facts.worktreeBase)
-    {
+          .invalid("branch \(name) cannot be created here (name or worktree location conflicts)")))
+    case nil, .unavailable?:
+      return finish(.failure(.invalid("cannot decide the branch for this task; pass branch")))
+    case .open(.directory(let path))?
+    where GitWorktreeRoot.normalizedPath(path)
+      == GitWorktreeRoot.normalizedPath(facts.worktreeBase):
       return finish(
         .failure(
           .invalid(
             "the main worktree \(path) cannot be a task's workplace; pass another branch")))
-    }
-    decided = true
-    switch plan {
-    case .open(let destination):
+    case .open(let destination)?:
+      decided = true
       prepare(destination, facts)
-    case .create(let name):
+    case .create(let name)?:
+      decided = true
       GitRepo.checkBranchName(name, cwd: facts.cwd, runner: facts.runner) { valid in
         guard valid else {
           return self.finish(.failure(.invalid("invalid branch name: \(name)")))
@@ -138,9 +128,9 @@ final class TaskRepoWorktree {
   /// ときだけ）。無ければ主の結び付きのリポジトリを指す remote を確かめてから、`branch` か主の結び付きで決める。remote が
   /// まだ分からなければ nil。
   private func target(_ facts: WorktreeRepoFacts) -> Result<
-    WorktreePaletteTaskTarget, TaskStartFailure
+    TaskWorktreeTarget, TaskStartFailure
   >? {
-    let own = facts.taskTarget(WorktreePaletteTaskInputs(task: task, items: items))
+    let own = facts.taskTarget(TaskWorktreeInputs(task: task, items: items))
     if case .worktree = own { return .success(own) }
     let primary = task.links.first
     if let primary {
@@ -163,7 +153,7 @@ final class TaskRepoWorktree {
     guard !observingItems else { return }
     observingItems = true
     withObservationTracking {
-      _ = WorktreePaletteTaskInputs(task: task, items: items)
+      _ = TaskWorktreeInputs(task: task, items: items)
     } onChange: {
       DispatchQueue.main.async {
         self.observingItems = false
@@ -173,7 +163,7 @@ final class TaskRepoWorktree {
   }
 
   /// 遅れたローカルブランチは、⌘T で人に問う最新化（fetch → fast-forward → 作成）をそのまま行う。
-  private func prepare(_ destination: WorktreePaletteDestination, _ facts: WorktreeRepoFacts) {
+  private func prepare(_ destination: WorktreeDestination, _ facts: WorktreeRepoFacts) {
     let repo = facts.worktreeBase
     let created = destination.existingDirectory == nil
     let ready = { (resolution: WorktreeRepoFacts.DirectoryResolution) in
@@ -197,12 +187,12 @@ final class TaskRepoWorktree {
             switch result {
             case .success(let resolution): ready(resolution)
             case .failure(let failure):
-              let reason = WorktreePaletteRefreshFailureText.reason(
+              let reason = WorktreeRefreshFailureText.reason(
                 failure, upstream: sync.upstream, facts.localization)
               self.finish(
                 .failure(
                   .failed(
-                    "\(WorktreePaletteRefreshFailureText.step(failure)) of \(sync.name) failed: \(reason)"
+                    "\(WorktreeRefreshFailureText.step(failure)) of \(sync.name) failed: \(reason)"
                   )))
             }
           })

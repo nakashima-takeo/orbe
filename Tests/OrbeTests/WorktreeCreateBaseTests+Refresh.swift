@@ -138,7 +138,7 @@ extension WorktreeCreateBaseTests {
 
   /// 着地後の `stale`（origin より 1 遅れ）の同期を一覧の行から読む。
   private func staleSync(_ provider: WorktreePaletteDataProvider) throws
-    -> WorktreePaletteBranchSync
+    -> WorktreeBranchSync
   {
     XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded }, "前提: 着地している")
     let sync = try XCTUnwrap(palette.items.first { $0.name == "stale" }?.sync)

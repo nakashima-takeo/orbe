@@ -38,6 +38,12 @@ extension L10n {
     .worktreePaletteErrNotGitRepo: (
       "git リポジトリを解決できませんでした", "Couldn't resolve a git repository"
     ),
+    .worktreePaletteErrFetchExcludesBranch: (
+      "remote「%1$@」の fetch の設定が、ブランチ「%2$@」を対象にしていません。"
+        + "「git remote set-branches --add %1$@ '*'」を実行すると、この remote のすべてのブランチを対象にできます。",
+      "The fetch settings of remote “%1$@” do not include branch “%2$@”. "
+        + "Run git remote set-branches --add %1$@ '*' to include all branches of this remote."
+    ),
     .worktreePaletteSectionNewBranch: ("新しいブランチ", "New branch"),
     .worktreePaletteThisDirectory: ("このディレクトリ", "This directory"),
     .worktreePaletteCreateSuffix: ("を作る", "— create"),
@@ -187,6 +193,14 @@ extension L10n {
     .worktreePalettePrepAsIs: ("をそのままcheckoutしたworktreeで", "· checkout worktree as is ·"),
     .worktreePaletteRefreshing: (
       "最新化中… %@ を fetch → fast-forward", "Updating… fetch → fast-forward %@"
+    ),
+    .worktreePaletteFirstInputIssue: (
+      "Issue #%1$@ に取り掛かってください。内容は gh で読んでください: %2$@",
+      "Work on issue #%1$@. Read it with gh: %2$@"
+    ),
+    .worktreePaletteFirstInputPullRequest: (
+      "PR #%1$@ のブランチです。内容は gh で読んでください: %2$@",
+      "This is the branch of PR #%1$@. Read it with gh: %2$@"
     ),
   ]
 }

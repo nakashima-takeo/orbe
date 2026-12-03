@@ -118,7 +118,7 @@ extension WindowController {
       localization: localization,
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
-      tabOccupancies: tabOccupancies(), previousBase: workspace.lastWorktreeBase)
+      tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase)
   }
 
   /// 札を外した。開いた時点の workspace（消えていれば今の workspace）へ結び付け直し、前面化もやめる。
@@ -246,10 +246,16 @@ extension WindowController {
     }
   }
 
-  /// 全 workspace × 全タブが開いているディレクトリ（休眠 workspace も含む）。
-  /// 「そのパスをタブが開いている worktree は消せない」の判定材料。
-  private func tabOccupancies() -> [TabOccupancy] {
-    store.allTabs().map { TabOccupancy(cwd: $0.tab.cwd, agentState: $0.tab.agentState) }
+  /// 全 workspace × 全タブ（休眠 workspace も含む）の、開いた時点の値（cwd・表示名・agent の状態・アクティブか）。
+  /// 「そのパスをタブが開いている worktree は消せない」の判定材料で、Branches の一覧のタブの割り当ての材料でもある。
+  private func worktreeTabSnapshots() -> [WorktreeTabSnapshot] {
+    let active = activeTab
+    return store.allTabs().map { ref in
+      WorktreeTabSnapshot(
+        cwd: ref.tab.cwd,
+        title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
+        agentState: ref.tab.agentState, isActive: ref.tab === active)
+    }
   }
 }
 

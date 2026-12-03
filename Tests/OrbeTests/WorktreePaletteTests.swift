@@ -99,7 +99,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   /// ↵ は今の worktree のルートを開く。
   func testEnterOpensTheCurrentWorktreeRoot() {
     let p = makeModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     p.activate()
     XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/wt/issue-212")])
@@ -108,14 +108,14 @@ final class WorktreePaletteTests: OrbeTestCase {
   /// 行タップは ↵ と同じ決定 funnel を通り、選択をその行へ移したうえで同じ行を実行する。
   func testActivateAtRowSelectsAndExecutesSameRow() {
     let p = makeModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     p.activate(at: 4)  // fix/login-blank の行をタップ
     XCTAssertEqual(p.selected, 4, "タップで選択もその行へ移る")
     XCTAssertEqual(executed, [.localBranch(name: "fix/login-blank")])
 
     // ↵（選択行の決定）と同一の結果になる＝クリック用の別経路を持たない。
-    var byEnter: [WorktreePaletteDestination] = []
+    var byEnter: [WorktreeDestination] = []
     p.onExecute = { byEnter.append($0) }
     p.activate()
     XCTAssertEqual(byEnter, executed)
@@ -150,7 +150,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testEnterBeforeTheFirstListIsHeldThenRunsOnTheCurrentWorktree() {
     let p = WorktreePaletteModel()
     p.setTargets(agents: [], defaultCommand: nil)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
 
     p.activate()
@@ -168,7 +168,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   /// 非 git の場所では「このディレクトリ」の行が届き、預かった ↵ はそこを開く。
   func testEnterBeforeTheFirstListInANonGitPlaceOpensThisDirectory() {
     let p = WorktreePaletteModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     p.activate()
 

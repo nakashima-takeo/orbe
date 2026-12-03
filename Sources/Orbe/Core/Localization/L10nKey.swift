@@ -74,6 +74,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteHintSelect
   case worktreePaletteHintClose
   case worktreePaletteErrNotGitRepo
+  case worktreePaletteErrFetchExcludesBranch
   case worktreePaletteSectionNewBranch
   case worktreePaletteThisDirectory
   case worktreePaletteCreateSuffix
@@ -179,6 +180,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePalettePrepRefreshed
   case worktreePalettePrepAsIs
   case worktreePaletteRefreshing
+  case worktreePaletteFirstInputIssue
+  case worktreePaletteFirstInputPullRequest
 
   // MARK: - タスク画面（⌘⇧X）
   case taskPalettePlaceholder

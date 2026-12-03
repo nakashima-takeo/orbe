@@ -76,7 +76,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   /// 開いて、git の一覧が届くまで待つ。`executed` に ↵ の行き先を溜める。
   private func open(
     _ task: TaskItem, items: GitHubItemCache = GitHubItemCache(fetch: { _, _ in }),
-    executed: @escaping (WorktreePaletteDestination) -> Void
+    executed: @escaping (WorktreeDestination) -> Void
   ) -> (WorktreePaletteModel, WorktreePaletteDataProvider) {
     let (model, provider) = makeTaskProvider(task, items: items)
     model.onExecute = executed
@@ -92,7 +92,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try answer("me/r", found: "me/r")
     try holdFetch()
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] }, items: items(pr, head: GitHubBranchRef(repo: mine, branch: "feat"))
     ) { executed.append($0) }
@@ -116,7 +116,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try answer("me/r", found: "me/r")
     try holdFetch()
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] }, items: items(pr, head: GitHubBranchRef(repo: mine, branch: "gone"))
     ) { executed.append($0) }
@@ -132,25 +132,28 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     withExtendedLifetime(provider) {}
   }
 
-  func testAnIssueBranchOnlyOnTheServerWaitsForTheFetchThenActsOnIt() throws {
-    try serveOrigin("me/r", branches: ["issue/221"])
-    try answer("me/r", found: "me/r")
+  /// fork の構成（origin が自分の fork、upstream が Issue のリポジトリ）。push 先の origin の issue/<N> がまだ手元に
+  /// 無ければ、upstream の issue/<N> が手元にあっても提示時の fetch の着地まで決めない。
+  func testAnIssueBranchNotYetFetchedFromThePushRemoteWaitsForTheFetchThenActsOnIt() throws {
+    try serveOrigin("me/r", branches: ["issue/12"])
+    addRemote("upstream", "org/r")
+    XCTAssertTrue(git(["update-ref", "refs/remotes/upstream/issue/12", "HEAD"]).isSuccess)
     try holdFetch()
-    var executed: [WorktreePaletteDestination] = []
-    let (model, provider) = open(task { $0.links = [link(.issue, "me/r", 221)] }) {
+    var executed: [WorktreeDestination] = []
+    let (model, provider) = open(task { $0.links = [link(.issue, "org/r", 12)] }) {
       executed.append($0)
     }
-    XCTAssertTrue(model.taskTargetPending, "手元に無いブランチは fetch の着地まで決めない")
+    XCTAssertTrue(model.taskTargetPending, "push 先のブランチが手元に無い間は、fetch の着地まで決めない")
     model.activate()
-    XCTAssertEqual(executed, [], "作成行で決めず、↵ は預かる")
+    XCTAssertEqual(executed, [], "↵ は預かる")
 
     try releaseFetch()
 
     XCTAssertTrue(waitUntil(20) { !executed.isEmpty })
     XCTAssertTrue(fetchWentThroughTheLocalOrigin(), "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
-      executed, [.remoteBranch(name: "origin/issue/221", existingWorktree: nil)],
-      "push 済みのブランチで効く（同名のブランチを新しく切らない）")
+      executed, [.remoteBranch(name: "origin/issue/12", existingWorktree: nil)],
+      "push 済みのブランチで効く（upstream のブランチも、同名の新しいブランチも選ばない）")
     withExtendedLifetime(provider) {}
   }
 
@@ -181,7 +184,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try gate("resolve")
     XCTAssertTrue(git(["branch", "docs/readme-en"]).isSuccess)
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] },
       items: items(pr, head: GitHubBranchRef(repo: mine, branch: "docs/readme-en"))
@@ -231,7 +234,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     addRemote("origin", "me/old-name")
     try answer("me/old-name", found: "me/r")
     try gate("resolve")
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(task { $0.links = [link(.issue, "me/r", 221)] }) {
       executed.append($0)
     }

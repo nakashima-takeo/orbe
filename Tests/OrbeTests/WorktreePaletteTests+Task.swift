@@ -12,7 +12,7 @@ import XCTest
 extension WorktreePaletteTests {
   /// 見本の一覧に `target` の欄を足し、#221（未着手）の文脈で開いたモデル。
   private func taskModel(
-    _ target: WorktreePaletteTaskTarget, task: Int = 3,
+    _ target: TaskWorktreeTarget, task: Int = 3,
     _ mutate: (inout WorktreePaletteSectionBuilder.Input) -> Void = { _ in }
   ) -> WorktreePaletteModel {
     var input = WorktreePaletteSectionBuilder.Input.designSample
@@ -36,7 +36,8 @@ extension WorktreePaletteTests {
 
   /// ブランチが既に worktree にあれば、作らずにその worktree を開く。
   func testTheBranchsExistingWorktreeIsOfferedInsteadOfCreatingIt() {
-    let model = taskModel(.branch(name: "issue/212", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/212", pullRequest: nil, remotes: ["origin"])))
 
     XCTAssertEqual(model.visibleSections.first?.title, .task(number: 221))
     XCTAssertEqual(
@@ -46,7 +47,7 @@ extension WorktreePaletteTests {
   /// PR のブランチがローカルに無ければ、そのリポジトリの remote のブランチを開く。
   func testAPullRequestBranchOnlyOnTheRemoteIsOfferedFromTheRemote() {
     let model = taskModel(
-      .branch(name: "feat/fetch-progress", pullRequest: 230, remotes: ["origin"]))
+      .branch(.branch(name: "feat/fetch-progress", pullRequest: 230, remotes: ["origin"])))
 
     let row = model.visibleSections.first?.items.first
     XCTAssertEqual(
@@ -59,7 +60,8 @@ extension WorktreePaletteTests {
 
   /// 入力した名前が先頭の欄の作成行と同じなら、作成行は 1 つだけ。
   func testTypingTheTasksBranchNameKeepsASingleCreateRow() {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])))
     XCTAssertEqual(model.selectedItem?.action, .createBranch(name: "issue/221"), "前提: 欄の作成行")
 
     type("issue/221", into: model)
@@ -71,7 +73,8 @@ extension WorktreePaletteTests {
   // MARK: - ↵ がタスクに起こすこと
 
   func testEnterOnTheTaskRowStartsATodoTask() {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])))
 
     XCTAssertEqual(model.taskEffect?.task.id, 3)
     XCTAssertEqual(model.taskEffect?.begins, true)
@@ -79,7 +82,8 @@ extension WorktreePaletteTests {
   }
 
   func testChoosingAWorktreeHeldByAnotherTaskSaysItMovesFromThatTask() throws {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])))
 
     try select(.open(.directory(path: issue212Path)), in: model)
 
@@ -89,7 +93,9 @@ extension WorktreePaletteTests {
 
   /// リモートブランチの行でも、↵ が既存の worktree を開くなら、その worktree の持ち主からの付け替えを言う。
   func testARemoteBranchRowOpeningAnotherTasksWorktreeSaysItMovesFromThatTask() throws {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])) {
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    ) {
       $0.localBranches.removeAll { $0.name == "pr-214" }
       $0.remoteBranches.append(GitBranch(name: "origin/pr-214", relativeDate: "2d", upstream: nil))
     }
@@ -111,7 +117,8 @@ extension WorktreePaletteTests {
 
   /// clean の行の ↵ は worktree を用意しないので、未着手のタスクでも何も言わない。
   func testNothingIsSaidOnTheCleanRow() throws {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])))
 
     try select(.clean, in: model)
 
@@ -120,7 +127,8 @@ extension WorktreePaletteTests {
 
   /// 文脈を外すと、↵ はタスクに何も起こさない。
   func testClearingTheContextLeavesTheTaskAlone() {
-    let model = taskModel(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
+    let model = taskModel(
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])))
 
     model.clearTaskContext()
 

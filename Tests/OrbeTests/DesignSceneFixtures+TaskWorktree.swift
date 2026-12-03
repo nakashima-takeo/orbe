@@ -33,7 +33,7 @@ extension DesignSceneFixtures {
   /// 前回。`base` を渡すとそのベースを選ぶ（XTIssueMain は既定）。
   static func worktreePaletteIssueModel(base: WorktreeBaseRole? = nil) -> WorktreePaletteModel {
     var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.taskTarget = .branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])
+    input.taskTarget = .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]))
     input.taskNumber = 221
     input.newBranchRules = designNewBranchRules
     let model = worktreePaletteModel(from: input, task: 3)
@@ -47,7 +47,8 @@ extension DesignSceneFixtures {
     var input = WorktreePaletteSectionBuilder.Input.designSample
     input.localBranches.append(
       GitBranch(name: "docs/readme-en", relativeDate: "5h ago", upstream: nil))
-    input.taskTarget = .branch(name: "docs/readme-en", pullRequest: 230, remotes: ["origin"])
+    input.taskTarget = .branch(
+      .branch(name: "docs/readme-en", pullRequest: 230, remotes: ["origin"]))
     input.taskNumber = 230
     let model = worktreePaletteModel(from: input, task: 4)
     setDesignBase(model)

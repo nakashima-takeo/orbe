@@ -110,7 +110,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let fetches = ItemFetches()
     let items = GitHubItemCache(fetch: fetches.fetch)
     let (model, provider) = makeTaskProvider(task { $0.links = [pr] }, items: items)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     model.onExecute = { executed.append($0) }
     items.ensure([pr.item])
 

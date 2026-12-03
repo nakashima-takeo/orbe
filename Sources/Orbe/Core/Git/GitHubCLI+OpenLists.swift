@@ -34,15 +34,15 @@ extension GitHubCLI {
   static let defaultRepositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
 
   /// open 一覧の上限。開くたびに裏で取り続ける総量の安全弁で、問い合わせの回数（＝レート消費）と、
-  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 10 回まで。
+  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 20 回まで。
   static let openIssueLimit = 1000
   static let openPullRequestLimit = 500
   /// issue の 1 ページの件数（GitHub GraphQL の上限）。
   static let openIssuePageSize = 100
-  /// PR の 1 ページの件数。PR はレビュー状態・CI・レビュー依頼の算出で重く、PR の多いリポジトリでは
-  /// 100 件で 1 ページ 6〜11 秒かかり、GitHub がサーバ側で打ち切る 10 秒に届く（打ち切られると一覧ごと
-  /// 取れない）。50 件なら 3〜5 秒で収まる。
-  static let openPullRequestPageSize = 50
+  /// PR の 1 ページの件数。PR はレビュー状態・CI・レビュー依頼・head・差分の行数の算出で重く、PR の多いリポジトリでは
+  /// 50 件で 1 ページ 5〜11 秒かかり、GitHub がサーバ側で打ち切る 10 秒を越えることがある（打ち切られると一覧ごと
+  /// 取れない）。25 件なら 3〜7 秒で収まる。
+  static let openPullRequestPageSize = 25
 
   /// `repo` の open issue 一覧を作成の新しい順に `openIssueLimit` まで、ページが届くたびに `page` へ渡す。
   /// `finished` は最後に 1 回だけ呼ぶ: `true` = 次のページが無い／上限に達した、`false` = 途中で失敗した
@@ -71,14 +71,15 @@ extension GitHubCLI {
 
   /// Issue・PR に共通する欄。
   private static let openItemFields =
-    "__typename number title updatedAt author{login} assignees(first:10){nodes{login}}"
+    "__typename number title updatedAt author{login} body assignees(first:10){nodes{login}}"
 
   /// open issue 一覧の 1 ページの問い合わせ引数。`after` は前のページの `endCursor`（初回は nil）。
   static func openIssuesPageArguments(repo: GitHubRepoName, first: Int, after: String?)
     -> [String]
   {
     openListPageArguments(
-      repo: repo, connection: "issues", fields: openItemFields, first: first, after: after)
+      repo: repo, connection: "issues", fields: openItemFields + " labels(first:10){nodes{name}}",
+      first: first, after: after)
   }
 
   /// open PR 一覧の 1 ページの問い合わせ引数。
@@ -87,7 +88,8 @@ extension GitHubCLI {
   {
     openListPageArguments(
       repo: repo, connection: "pullRequests",
-      fields: openItemFields + " isDraft reviewDecision "
+      fields: openItemFields + " isDraft reviewDecision headRefName baseRefName "
+        + "headRepository{name} headRepositoryOwner{login} additions deletions "
         + "commits(last:1){nodes{commit{statusCheckRollup{state}}}} "
         + "reviewRequests(first:20){nodes{requestedReviewer{"
         + "__typename ...on User{login} ...on Team{slug organization{login}}}}}",
