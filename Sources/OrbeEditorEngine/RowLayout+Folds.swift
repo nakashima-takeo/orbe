@@ -23,6 +23,16 @@ extension RowLayout {
     /// 畳み `index` の行の範囲。
     func range(_ index: Int) -> Range<Int> { starts[index]..<ends[index] }
 
+    /// 畳みの行の範囲が、置いた配列の順に `folds` と同じか。
+    func holds(_ folds: [Range<Int>]) -> Bool {
+      guard folds.count == starts.count else { return false }
+      for index in folds.indices
+      where folds[index].lowerBound != starts[index] || folds[index].upperBound != ends[index] {
+        return false
+      }
+      return true
+    }
+
     /// 畳みを `folds` に置き直す。`height` は、畳みを数えない文書の行より上の高さ。`inherits`（文書の行の折り返しが置く前と
     /// 同じ）なら、行の範囲が同じまま置く前の先頭と末尾に続く畳みの高さを引き継ぎ、間の畳みだけを読む。
     mutating func replace(_ folds: [Range<Int>], inherits: Bool, height: (Int) -> Int) {
@@ -104,6 +114,9 @@ extension RowLayout {
 
   /// 畳みの数（置いた配列の数）。
   var foldCount: Int { folds.count }
+
+  /// 畳みの行の範囲が、置いた配列の順に `folds` と同じか。
+  func holdsFolds(_ folds: [Range<Int>]) -> Bool { self.folds.holds(folds) }
 
   /// 畳み `index` の行の範囲。
   func fold(_ index: Int) -> Range<Int> { folds.range(index) }

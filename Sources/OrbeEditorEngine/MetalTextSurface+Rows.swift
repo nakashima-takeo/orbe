@@ -197,13 +197,7 @@ extension MetalTextSurface {
   private func holds(_ rows: SurfaceRows) -> Bool {
     rows.source === rowSource && rows.leadingMarkTarget === leadingMarkTarget
       && rows.foldTarget === foldTarget && rows.spans == self.rows.spans
-      && holds(rows.folds) && holds(rows.insertions)
-  }
-
-  /// 今の畳みが `folds` と同じか。
-  private func holds(_ folds: [Range<Int>]) -> Bool {
-    folds.count == rows.foldCount
-      && folds.indices.allSatisfy { folds[$0] == rows.fold($0) }
+      && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
   }
 
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
