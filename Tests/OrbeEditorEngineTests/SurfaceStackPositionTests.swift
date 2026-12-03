@@ -105,4 +105,18 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.stack.position.y, 540, accuracy: 0.001, "消えた空きのすぐ後ろの区画の頭を上端に")
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)
   }
+
+  /// 載っている面の本文が伸び、同じ出す前にその面の伸びた先の行へ置いても、位置はまだ出していない本文の高さで決まる範囲に
+  /// 収まる。
+  func testPlacingBelowTheUnflushedTextOfAMountedSurfaceKeepsThePosition() throws {
+    let s = try makeStack()
+    try Data((0..<200).map { "let b\($0) = \($0)" }.joined(separator: "\n").utf8).write(
+      to: s.b.document.url)
+    s.b.document.reconcileWithDisk()
+    XCTAssertEqual(s.b.document.text.lineCount, 200, "前提: 本文が伸びる")
+    s.b.surface.scroll(toFirstLine: 150)
+    s.stack.flush()
+    XCTAssertEqual(s.stack.position.y, topB + 150 * line, accuracy: 0.001)
+    XCTAssertEqual(s.b.surface.scrollPosition.y, 150 * line, accuracy: 0.001)
+  }
 }

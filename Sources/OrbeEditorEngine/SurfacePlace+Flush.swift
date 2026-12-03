@@ -135,15 +135,16 @@ extension SurfacePlace {
     stack.paintHeaders(at: stack.shownPosition.y)
     let shift = stack.anchorShift(at: CACurrentMediaTime())
     let placed = stack.pendingPosition
+    // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
+    let limits = stack.limits()
+    let reshaped = limits != stack.committedLimits
+    let write = stack.didFlush(limits: limits)
     let outs = changed.map { surface in
       let out = surface.pending
       surface.pending = Pending()
       if let limits = out.limits { surface.stackedLimits = limits }
       return out
     }
-    let limits = stack.limits()
-    let reshaped = limits != stack.committedLimits
-    let write = stack.didFlush(limits: limits)
     let revision = box.revision + 1
     scroll.commit(
       ScrollBox.Commit(
