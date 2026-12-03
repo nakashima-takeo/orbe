@@ -21,7 +21,6 @@ extension WindowControllerBrowserTests {
     func updateVisibility(_ visibility: BrowserLiveVisibility) {
       visibilityHistory.append(visibility)
     }
-    func triggerScanNow() {}
 
     func emit(_ servers: [BrowserLiveObservedServer]) {
       onSnapshot?(BrowserLiveObservedSnapshot(running: servers))
@@ -33,7 +32,8 @@ extension WindowControllerBrowserTests {
   ) throws -> BrowserLiveObservedServer {
     let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: host, port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: host, port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      displayHost: host,
       identity: BrowserLiveProcessIdentity(pid: pid_t(port), startSec: 1, startUsec: 0),
       url: url,
       isBaseline: isBaseline)

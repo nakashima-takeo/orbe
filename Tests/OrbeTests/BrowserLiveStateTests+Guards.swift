@@ -24,7 +24,8 @@ extension BrowserLiveStateTests {
     let probeStep = engine.ingestScan([dev], now: base + 1.8)
     XCTAssertEqual(probeStep.probesToRun.count, 1)
     let promoted = engine.applyProbeOutcomes(
-      [.init(key: dev.observedKey, identity: devId, result: .html)], now: base + 1.85)
+      [.init(key: dev.observedKey, identity: devId, result: .html(resolvedHost: nil))],
+      now: base + 1.85)
     XCTAssertEqual(promoted.snapshot.running.first?.isBaseline, false)
 
     // 2. 消失デバウンス（1.0s）未満で同一プロセスが復帰すると再プローブせず稼働状態を維持する。
@@ -53,7 +54,8 @@ extension BrowserLiveStateTests {
     let reprobe = engine.ingestScan([reusedSock], now: base + 8.8)
     XCTAssertEqual(reprobe.probesToRun.count, 1, "同一 PID でも開始時刻が異なればキャッシュを引き継がない")
     let upgraded = engine.applyProbeOutcomes(
-      [.init(key: reusedSock.observedKey, identity: reusedPID, result: .html)], now: base + 8.85)
+      [.init(key: reusedSock.observedKey, identity: reusedPID, result: .html(resolvedHost: nil))],
+      now: base + 8.85)
     XCTAssertEqual(upgraded.snapshot.running.first?.identity, reusedPID)
   }
 
@@ -63,7 +65,7 @@ extension BrowserLiveStateTests {
     let timers = manual.makeTimers()
     let scanQueue = DispatchQueue(label: "test.browser.live.monitor.guards")
     let scanner = GateableStubScanner()
-    let prober = FixedResultProber(result: .html)
+    let prober = FixedResultProber(result: .html(resolvedHost: nil))
     let id = BrowserLiveProcessIdentity(pid: 888, startSec: 1, startUsec: 0)
     scanner.sockets = [socket(root: "/repo", port: 5173, identity: id)]
 
@@ -96,7 +98,7 @@ extension BrowserLiveStateTests {
 
     // 消失デバウンス開始後、満了時の空スキャン進行中に stop() → 遅延完了が届いても破棄される。
     scanner.sockets = []
-    monitor.triggerScanNow()
+    manual.advance(by: 2.0)
     waitUntil(5) { scanner.scanCount == countInForeground + 2 && manual.scheduled.count == 1 }
     let release = DispatchSemaphore(value: 0)
     scanner.resetEntered()

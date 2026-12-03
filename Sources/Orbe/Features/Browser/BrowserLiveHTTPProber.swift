@@ -29,6 +29,12 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
     case retryable
   }
 
+  private enum RedirectStep {
+    case notRedirect
+    case follow(String)
+    case reject
+  }
+
   let timeoutMs: Int
 
   init(timeoutMs: Int = defaultTimeoutMs) {
@@ -52,7 +58,8 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
         address: address, displayHost: displayHost, port: port, deadlineNs: deadlineNs)
       switch probeTarget(target) {
       case .html:
-        return .html
+        let resolvedHost = sawNonHTML ? address.hostString : nil
+        return .html(resolvedHost: resolvedHost)
       case .nonHTML:
         sawNonHTML = true
       case .retryable:
@@ -73,13 +80,17 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
       case .nonHTML:
         return .nonHTML
       case .parsed(let headResp):
-        if let next = nextRedirectStep(
+        switch nextRedirectStep(
           for: headResp, currentPath: currentPath, target: target, hopsRemaining: hopsRemaining)
         {
-          guard let path = next else { return .nonHTML }
+        case .follow(let path):
           hopsRemaining -= 1
           currentPath = path
           continue
+        case .reject:
+          return .nonHTML
+        case .notRedirect:
+          break
         }
         guard BrowserLiveHTTPResponseParser.shouldFallbackToGET(afterHead: headResp) else {
           return BrowserLiveHTTPResponseParser.classifyFinal(headResp)
@@ -88,35 +99,40 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
         case .retryable: return .retryable
         case .nonHTML: return .nonHTML
         case .parsed(let getResp):
-          if let next = nextRedirectStep(
+          switch nextRedirectStep(
             for: getResp, currentPath: currentPath, target: target, hopsRemaining: hopsRemaining)
           {
-            guard let path = next else { return .nonHTML }
+          case .follow(let path):
             hopsRemaining -= 1
             currentPath = path
             continue
+          case .reject:
+            return .nonHTML
+          case .notRedirect:
+            return BrowserLiveHTTPResponseParser.classifyFinal(getResp)
           }
-          return BrowserLiveHTTPResponseParser.classifyFinal(getResp)
         }
       }
     }
   }
 
-  /// リダイレクト応答でない場合は `nil`、リダイレクト応答なら遷移先パス（追跡不可時は `.some(nil)`）を返す。
   private func nextRedirectStep(
     for response: BrowserLiveHTTPResponseParser.ParsedResponse,
     currentPath: String,
     target: RequestTarget,
     hopsRemaining: Int
-  ) -> String?? {
-    guard BrowserLiveHTTPResponseParser.isRedirectStatus(response.statusCode) else { return nil }
-    guard hopsRemaining > 0, let location = response.location else { return .some(nil) }
-    let resolved = BrowserLiveHTTPResponseParser.resolveSameOriginRedirect(
-      location: location,
-      currentPath: currentPath,
-      displayHost: target.displayHost,
-      port: target.port)
-    return .some(resolved)
+  ) -> RedirectStep {
+    guard BrowserLiveHTTPResponseParser.isRedirectStatus(response.statusCode) else {
+      return .notRedirect
+    }
+    guard hopsRemaining > 0, let location = response.location,
+      let resolved = BrowserLiveHTTPResponseParser.resolveSameOriginRedirect(
+        location: location,
+        currentPath: currentPath,
+        displayHost: target.displayHost,
+        port: target.port)
+    else { return .reject }
+    return .follow(resolved)
   }
 
   private func performRequest(

@@ -84,21 +84,20 @@ struct BrowserLivePortOwnership: Equatable, Sendable {
   }
 }
 
-/// OS 観測層（`BrowserLiveEngine`）のキー。workspace を一切含まない。
+/// OS 観測層（`BrowserLiveEngine`）の不変個体キー。workspace や動的 `displayHost` を含まない。
 struct BrowserLiveObservedKey: Hashable, Comparable, Sendable {
   let worktreeRoot: String
-  let displayHost: String
   let port: UInt16
 
   static func < (lhs: BrowserLiveObservedKey, rhs: BrowserLiveObservedKey) -> Bool {
-    (lhs.worktreeRoot, lhs.port, lhs.displayHost) < (rhs.worktreeRoot, rhs.port, rhs.displayHost)
+    (lhs.worktreeRoot, lhs.port) < (rhs.worktreeRoot, rhs.port)
   }
 }
 
-/// workspace 投影層（`BrowserLiveStore`）のキー。
+/// workspace 投影層（`BrowserLiveStore`）の不変個体キー。動的 `displayHost` を含まない。
 struct BrowserLiveEndpointKey: Hashable, Sendable {
   let workspaceId: UUID
-  let displayHost: String
+  let worktreeRoot: String
   let port: UInt16
 }
 
@@ -111,19 +110,19 @@ struct BrowserLiveListeningSocket: Equatable, Sendable {
   let probeAddresses: [BrowserLiveProbeAddress]
 
   var observedKey: BrowserLiveObservedKey {
-    BrowserLiveObservedKey(worktreeRoot: worktreeRoot, displayHost: displayHost, port: port)
+    BrowserLiveObservedKey(worktreeRoot: worktreeRoot, port: port)
   }
 }
 
 /// HTML 応答が確認された稼働中サーバー（workspace 非依存）。
 struct BrowserLiveObservedServer: Equatable, Sendable {
   let key: BrowserLiveObservedKey
+  let displayHost: String
   let identity: BrowserLiveProcessIdentity
   let url: URL
   let isBaseline: Bool
 
   var worktreeRoot: String { key.worktreeRoot }
-  var displayHost: String { key.displayHost }
   var port: UInt16 { key.port }
 }
 
@@ -150,14 +149,14 @@ enum BrowserLiveEntryState: Equatable, Sendable {
 struct BrowserLiveEntry: Identifiable, Equatable, Sendable {
   let id: UUID
   let workspaceId: UUID
-  var worktreeRoot: String
-  let displayHost: String
+  let worktreeRoot: String
+  var displayHost: String
   let port: UInt16
-  let url: URL
+  var url: URL
   var state: BrowserLiveEntryState
 
   var endpointKey: BrowserLiveEndpointKey {
-    BrowserLiveEndpointKey(workspaceId: workspaceId, displayHost: displayHost, port: port)
+    BrowserLiveEndpointKey(workspaceId: workspaceId, worktreeRoot: worktreeRoot, port: port)
   }
 
   var isRunning: Bool {
@@ -199,13 +198,16 @@ struct BrowserLiveEntry: Identifiable, Equatable, Sendable {
       resolvedPort = 80
     }
     guard resolvedPort == Int(port) else { return false }
+    if BrowserLivePortFilter.isStandardLoopbackHost(displayHost) {
+      return BrowserLivePortFilter.isStandardLoopbackHost(host)
+    }
     return BrowserLivePortFilter.matchesDisplayHost(host, displayHost: displayHost)
   }
 }
 
 /// ローカル HTTP プローブの判定結果。
 enum BrowserLiveProbeResult: Equatable, Sendable {
-  case html
+  case html(resolvedHost: String?)
   case nonHTML
   case retryable
 }

@@ -102,7 +102,7 @@ enum BrowserContextMenu {
     }
   }
 
-  static func liveItems(isRunning: Bool) -> [LiveMenuEntry] {
+  static func liveItems(isRunning: Bool, hasRetainedRuntime: Bool = false) -> [LiveMenuEntry] {
     if isRunning {
       return [
         .action(.open, .browserMenuLiveOpen),
@@ -112,11 +112,13 @@ enum BrowserContextMenu {
         .action(.closeRunning, .browserMenuLiveClose),
       ]
     }
-    return [
-      .action(.open, .browserMenuLiveOpen),
-      .action(.copyURL, .browserMoreCopyURL),
-      .separator,
-      .action(.removeStopped, .browserMenuLiveRemove),
-    ]
+    var items: [LiveMenuEntry] = []
+    if hasRetainedRuntime {
+      items.append(.action(.open, .browserMenuLiveOpen))
+    }
+    items.append(.action(.copyURL, .browserMoreCopyURL))
+    items.append(.separator)
+    items.append(.action(.removeStopped, .browserMenuLiveRemove))
+    return items
   }
 }

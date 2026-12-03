@@ -87,8 +87,7 @@ extension BrowserLiveCoreTests {
     // 解決済み displayHost の preferredPIDsByKey を引き継ぐ。
     var ownWildcardV6 = BrowserLivePortOwnership()
     ownWildcardV6.record(pid: 999, bindings: [.wildcard(.ipv6("::1"))])
-    let preferredKey = BrowserLiveObservedKey(
-      worktreeRoot: "/repo-c", displayHost: "127.0.0.1", port: 5176)
+    let preferredKey = BrowserLiveObservedKey(worktreeRoot: "/repo-c", port: 5176)
     let specificV4 = SystemBrowserLiveProcessScanner.resolveObservedSockets(
       [
         makeObserved(
@@ -137,10 +136,12 @@ extension BrowserLiveCoreTests {
     XCTAssertEqual(ipv6Entry.hostPortLabel, "[::1]:5174")
     XCTAssertTrue(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://[::1]:5174/app"))))
-    XCTAssertFalse(
+    XCTAssertTrue(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://127.0.0.1:5174/"))))
-    XCTAssertFalse(
+    XCTAssertTrue(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://localhost:5174/"))))
+    XCTAssertFalse(
+      ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://127.0.0.2:5174/"))))
 
     XCTAssertEqual(
       BrowserLiveHTTPResponseParser.resolveSameOriginRedirect(
@@ -184,8 +185,8 @@ extension BrowserLiveCoreTests {
         addresses: [.ipv6("::1"), .ipv4("127.0.0.1")],
         displayHost: "localhost",
         port: v4Listener.port),
-      .html,
-      "先頭 [::1] が 404 (.nonHTML) でも後続 127.0.0.1 の 200 HTML で .html を返す")
+      .html(resolvedHost: "127.0.0.1"),
+      "先頭 [::1] が 404 (.nonHTML) でも後続 127.0.0.1 の 200 HTML で実到達ホスト付き .html を返す")
     XCTAssertEqual(lock.withLock { v6Hits }, 1)
     XCTAssertEqual(lock.withLock { v4Hits }, 1)
     XCTAssertEqual(
@@ -207,7 +208,8 @@ extension BrowserLiveCoreTests {
       }
     }
     XCTAssertEqual(
-      prober.probe(addresses: [.ipv6("::1")], displayHost: "::1", port: v6HTML.port), .html)
+      prober.probe(addresses: [.ipv6("::1")], displayHost: "::1", port: v6HTML.port),
+      .html(resolvedHost: nil))
     let capturedV6 = lock.withLock { v6Requests }
     XCTAssertEqual(capturedV6.count, 2)
     XCTAssertTrue(

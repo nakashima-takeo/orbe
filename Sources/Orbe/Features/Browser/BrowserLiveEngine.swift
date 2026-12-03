@@ -2,54 +2,66 @@ import Darwin
 import Foundation
 
 /// workspace 非依存の OS 観測状態機械。
-/// 出現／消失デバウンス・`(identity, port)` 判定キャッシュ・初回スキャン個体属性 `isBaseline`・
+/// 出現／消失デバウンス・無停止置換検証・`(identity, port)` 判定キャッシュ・worktree ルート別の `baseline` 判定・
 /// `.retryable` 指数バックオフ再試行・単一タイマー用の最早期限計算を担う。
 struct BrowserLiveEngine: Sendable {
-  private struct ProbeCacheKey: Hashable, Sendable {
+  struct ProbeCacheKey: Hashable, Sendable {
     let identity: BrowserLiveProcessIdentity
     let port: UInt16
   }
 
-  private enum CachedProbe: Equatable, Sendable {
-    case html
+  enum CachedProbe: Equatable, Sendable {
+    case html(resolvedHost: String?)
     case nonHTML
     case retryable(attempts: Int, nextRetryAt: TimerClock.Instant)
   }
 
-  private enum TrackPhase: Equatable, Sendable {
-    case pendingAppear(
-      identity: BrowserLiveProcessIdentity,
-      addresses: [BrowserLiveProbeAddress],
-      since: TimerClock.Instant)
-    case probing(
-      identity: BrowserLiveProcessIdentity,
-      addresses: [BrowserLiveProbeAddress],
-      since: TimerClock.Instant)
-    case running(identity: BrowserLiveProcessIdentity, url: URL)
-    case pendingDisappear(
-      identity: BrowserLiveProcessIdentity,
-      url: URL,
-      since: TimerClock.Instant)
+  struct RunningState: Equatable, Sendable {
+    let identity: BrowserLiveProcessIdentity
+    let displayHost: String
+    let url: URL
   }
 
-  private struct ObservedTrack: Equatable, Sendable {
-    /// 初回スキャンで生成された個体のみ `true`。非 HTML 確定・消滅でトラックごと破棄される。
+  struct CandidateState: Equatable, Sendable {
+    let identity: BrowserLiveProcessIdentity
+    let displayHost: String
+    let addresses: [BrowserLiveProbeAddress]
+    let since: TimerClock.Instant
+  }
+
+  enum TrackPhase: Equatable, Sendable {
+    case pendingAppear(CandidateState)
+    case probing(CandidateState)
+    case running(RunningState)
+    case pendingDisappear(RunningState, since: TimerClock.Instant)
+    case replacingPendingAppear(
+      previous: RunningState,
+      originalMissingSince: TimerClock.Instant?,
+      candidate: CandidateState)
+    case replacingProbing(
+      previous: RunningState,
+      originalMissingSince: TimerClock.Instant?,
+      candidate: CandidateState)
+  }
+
+  struct ObservedTrack: Equatable, Sendable {
+    /// 対象 worktree ルートの初回走査で生成された個体のみ `true`。非 HTML 確定・消滅で破棄される。
     let isBaseline: Bool
     var phase: TrackPhase
   }
 
-  private struct ScanContext {
-    let isFirstScan: Bool
+  struct ScanContext {
     let now: TimerClock.Instant
     let allowProbes: Bool
   }
 
   let config: Config
-  private var tracks: [BrowserLiveObservedKey: ObservedTrack] = [:]
-  private var probeCache: [ProbeCacheKey: CachedProbe] = [:]
-  private(set) var hasCompletedBaseline = false
+  var tracks: [BrowserLiveObservedKey: ObservedTrack] = [:]
+  var probeCache: [ProbeCacheKey: CachedProbe] = [:]
+  var watchedRoots: Set<String>?
+  private(set) var baselinedRoots: Set<String> = []
   private var lastScanAt: TimerClock.Instant?
-  private(set) var snapshot: BrowserLiveObservedSnapshot = .empty
+  var snapshot: BrowserLiveObservedSnapshot = .empty
 
   init(config: Config = .default) {
     self.config = config
@@ -57,13 +69,15 @@ struct BrowserLiveEngine: Sendable {
 
   var cachedProbeCount: Int { probeCache.count }
 
-  /// 稼働中（消失デバウンス中を含む）トラックの代表 PID 対応表。
+  /// 稼働中（消失デバウンス中・置換検証中を含む）トラックの代表 PID 対応表。
   var preferredPIDsByKey: [BrowserLiveObservedKey: pid_t] {
     var result: [BrowserLiveObservedKey: pid_t] = [:]
     for (key, track) in tracks {
       switch track.phase {
-      case .running(let identity, _), .pendingDisappear(let identity, _, _):
-        result[key] = identity.pid
+      case .running(let state), .pendingDisappear(let state, _):
+        result[key] = state.identity.pid
+      case .replacingPendingAppear(_, _, let candidate), .replacingProbing(_, _, let candidate):
+        result[key] = candidate.identity.pid
       case .pendingAppear, .probing:
         break
       }
@@ -71,19 +85,50 @@ struct BrowserLiveEngine: Sendable {
     return result
   }
 
+  /// 監視対象 worktree ルート集合を更新し、対象外となったルートの baseline 記録とトラックを除去する。
+  @discardableResult
+  mutating func updateWatchedRoots(_ roots: Set<String>) -> Bool {
+    watchedRoots = roots
+    baselinedRoots.formIntersection(roots)
+    tracks = tracks.filter { roots.contains($0.key.worktreeRoot) }
+    return refreshSnapshot()
+  }
+
+  /// 停止等で破棄された進行中プローブのトラックを待機フェーズへ巻き戻す。
+  mutating func cancelInFlightProbes() {
+    for (key, track) in tracks {
+      switch track.phase {
+      case .probing(let candidate):
+        tracks[key]?.phase = .pendingAppear(candidate)
+      case .replacingProbing(let previous, let originalMissingSince, let candidate):
+        tracks[key]?.phase = .replacingPendingAppear(
+          previous: previous,
+          originalMissingSince: originalMissingSince,
+          candidate: candidate)
+      case .pendingAppear, .running, .pendingDisappear, .replacingPendingAppear:
+        break
+      }
+    }
+  }
+
   mutating func ingestScan(
     _ sockets: [BrowserLiveListeningSocket],
+    scannedRoots: Set<String>? = nil,
     now: TimerClock.Instant,
     allowProbes: Bool = true
   ) -> ScanUpdate {
     lastScanAt = now
-    let context = ScanContext(
-      isFirstScan: !hasCompletedBaseline, now: now, allowProbes: allowProbes)
-    hasCompletedBaseline = true
+    let context = ScanContext(now: now, allowProbes: allowProbes)
+    let filteredSockets: [BrowserLiveListeningSocket] =
+      if let watchedRoots {
+        sockets.filter { watchedRoots.contains($0.worktreeRoot) }
+      } else {
+        sockets
+      }
 
     var socketsByKey: [BrowserLiveObservedKey: BrowserLiveListeningSocket] = [:]
     var aliveCacheKeys: Set<ProbeCacheKey> = []
-    for socket in sockets {
+    for socket in filteredSockets {
       socketsByKey[socket.observedKey] = socket
       aliveCacheKeys.insert(ProbeCacheKey(identity: socket.identity, port: socket.port))
     }
@@ -97,6 +142,13 @@ struct BrowserLiveEngine: Sendable {
       reconcileObservedSocket(socket, key: key, context: context, probesToRun: &probesToRun)
     }
 
+    let completedRoots = scannedRoots ?? Set(filteredSockets.map(\.worktreeRoot))
+    if let watchedRoots {
+      baselinedRoots.formUnion(completedRoots.intersection(watchedRoots))
+    } else {
+      baselinedRoots.formUnion(completedRoots)
+    }
+
     let didChange = refreshSnapshot()
     return ScanUpdate(
       probesToRun: probesToRun, snapshot: snapshot, didSnapshotChange: didChange)
@@ -108,17 +160,20 @@ struct BrowserLiveEngine: Sendable {
   ) -> ProbeApplyResult {
     for outcome in outcomes {
       guard let track = tracks[outcome.key],
-        case .probing(let identity, let addresses, let since) = track.phase,
-        identity == outcome.identity
+        let candidate = Self.probingCandidate(in: track.phase),
+        candidate.identity == outcome.identity
       else { continue }
       let cacheKey = ProbeCacheKey(identity: outcome.identity, port: outcome.key.port)
       switch outcome.result {
-      case .html:
-        probeCache[cacheKey] = .html
-        if let url = BrowserLivePortFilter.serverURL(
-          displayHost: outcome.key.displayHost, port: outcome.key.port)
+      case .html(let resolvedHost):
+        probeCache[cacheKey] = .html(resolvedHost: resolvedHost)
+        if let state = Self.makeRunningState(
+          identity: outcome.identity,
+          socketHost: candidate.displayHost,
+          resolvedHost: resolvedHost,
+          port: outcome.key.port)
         {
-          tracks[outcome.key]?.phase = .running(identity: outcome.identity, url: url)
+          tracks[outcome.key]?.phase = .running(state)
         } else {
           tracks.removeValue(forKey: outcome.key)
         }
@@ -126,11 +181,7 @@ struct BrowserLiveEngine: Sendable {
         probeCache[cacheKey] = .nonHTML
         tracks.removeValue(forKey: outcome.key)
       case .retryable:
-        recordRetryable(
-          key: outcome.key,
-          cacheKey: cacheKey,
-          pending: PendingState(identity: identity, addresses: addresses, since: since),
-          now: now)
+        recordRetryable(key: outcome.key, cacheKey: cacheKey, candidate: candidate, now: now)
       }
     }
     let didChange = refreshSnapshot()
@@ -148,246 +199,27 @@ struct BrowserLiveEngine: Sendable {
 
     for (key, track) in tracks {
       switch track.phase {
-      case .pendingAppear(let identity, _, let since):
-        let appearAt = since + config.appearDebounce
-        let cacheKey = ProbeCacheKey(identity: identity, port: key.port)
-        let candidate: TimerClock.Instant
+      case .pendingAppear(let candidate), .replacingPendingAppear(_, _, let candidate):
+        let appearAt = candidate.since + config.appearDebounce
+        let cacheKey = ProbeCacheKey(identity: candidate.identity, port: key.port)
+        let deadline: TimerClock.Instant
         if case .retryable(_, let retryAt) = probeCache[cacheKey] {
-          candidate = max(appearAt, retryAt)
+          deadline = max(appearAt, retryAt)
         } else {
-          candidate = appearAt
+          deadline = appearAt
         }
-        if candidate > now {
-          earliest = min(earliest, candidate)
+        if deadline > now {
+          earliest = min(earliest, deadline)
         }
-      case .pendingDisappear(_, _, let since):
+      case .pendingDisappear(_, let since):
         let disappearAt = since + config.disappearDebounce
         if disappearAt > now {
           earliest = min(earliest, disappearAt)
         }
-      case .probing, .running:
+      case .probing, .replacingProbing, .running:
         break
       }
     }
     return earliest
-  }
-
-  private struct PendingState {
-    let identity: BrowserLiveProcessIdentity
-    let addresses: [BrowserLiveProbeAddress]
-    let since: TimerClock.Instant
-  }
-
-  private mutating func recordRetryable(
-    key: BrowserLiveObservedKey,
-    cacheKey: ProbeCacheKey,
-    pending: PendingState,
-    now: TimerClock.Instant
-  ) {
-    let previousAttempts: Int
-    if case .retryable(let attempts, _) = probeCache[cacheKey] {
-      previousAttempts = attempts
-    } else {
-      previousAttempts = 0
-    }
-    if previousAttempts < config.retryDelays.count {
-      let delay = config.retryDelays[previousAttempts]
-      probeCache[cacheKey] = .retryable(attempts: previousAttempts + 1, nextRetryAt: now + delay)
-      tracks[key]?.phase = .pendingAppear(
-        identity: pending.identity, addresses: pending.addresses, since: pending.since)
-    } else {
-      probeCache[cacheKey] = .nonHTML
-      tracks.removeValue(forKey: key)
-    }
-  }
-
-  private mutating func expireMissingTracks(
-    presentKeys: Set<BrowserLiveObservedKey>,
-    now: TimerClock.Instant
-  ) {
-    for key in tracks.keys where !presentKeys.contains(key) {
-      guard let track = tracks[key] else { continue }
-      switch track.phase {
-      case .pendingAppear, .probing:
-        tracks.removeValue(forKey: key)
-      case .running(let identity, let url):
-        tracks[key]?.phase = .pendingDisappear(identity: identity, url: url, since: now)
-      case .pendingDisappear(_, _, let since):
-        if now - since >= config.disappearDebounce {
-          tracks.removeValue(forKey: key)
-        }
-      }
-    }
-  }
-
-  private mutating func reconcileObservedSocket(
-    _ socket: BrowserLiveListeningSocket,
-    key: BrowserLiveObservedKey,
-    context: ScanContext,
-    probesToRun: inout [ProbeRequest]
-  ) {
-    let cached = probeCache[ProbeCacheKey(identity: socket.identity, port: socket.port)]
-    guard cached != .nonHTML else {
-      tracks.removeValue(forKey: key)
-      return
-    }
-    guard updateTrack(socket, key: key, cached: cached, context: context) else { return }
-    evaluateAppearDebounce(key: key, cached: cached, context: context, probesToRun: &probesToRun)
-  }
-
-  /// 観測されたソケットをトラックへ反映し、出現デバウンス評価を続行すべきなら `true` を返す。
-  private mutating func updateTrack(
-    _ socket: BrowserLiveListeningSocket,
-    key: BrowserLiveObservedKey,
-    cached: CachedProbe?,
-    context: ScanContext
-  ) -> Bool {
-    guard let existing = tracks[key] else {
-      tracks[key] = ObservedTrack(
-        isBaseline: context.isFirstScan,
-        phase: .pendingAppear(
-          identity: socket.identity, addresses: socket.probeAddresses, since: context.now))
-      return true
-    }
-    switch existing.phase {
-    case .pendingAppear(let oldId, _, let since):
-      if oldId == socket.identity {
-        tracks[key]?.phase = .pendingAppear(
-          identity: socket.identity, addresses: socket.probeAddresses, since: since)
-      } else {
-        resetTrack(socket, key: key, now: context.now)
-      }
-      return true
-    case .probing(let oldId, _, _):
-      guard oldId != socket.identity else { return false }
-      resetTrack(socket, key: key, now: context.now)
-      return true
-    case .running(let oldId, let url):
-      guard oldId != socket.identity else { return false }
-      replaceRunningTrack(socket, key: key, cached: cached, fallbackURL: url, now: context.now)
-      return cached != .html
-    case .pendingDisappear(let oldId, let url, _):
-      if oldId == socket.identity {
-        tracks[key]?.phase = .running(identity: oldId, url: url)
-        return false
-      }
-      replaceRunningTrack(socket, key: key, cached: cached, fallbackURL: url, now: context.now)
-      return cached != .html
-    }
-  }
-
-  private mutating func evaluateAppearDebounce(
-    key: BrowserLiveObservedKey,
-    cached: CachedProbe?,
-    context: ScanContext,
-    probesToRun: inout [ProbeRequest]
-  ) {
-    guard let current = tracks[key],
-      case .pendingAppear(let identity, let addresses, let since) = current.phase,
-      context.now - since >= config.appearDebounce
-    else { return }
-
-    if cached == .html {
-      if let url = BrowserLivePortFilter.serverURL(displayHost: key.displayHost, port: key.port) {
-        tracks[key]?.phase = .running(identity: identity, url: url)
-      } else {
-        tracks.removeValue(forKey: key)
-      }
-      return
-    }
-    guard context.allowProbes, probesToRun.count < config.maxProbesPerScan else { return }
-    if case .retryable(_, let nextRetryAt) = cached, context.now < nextRetryAt { return }
-    tracks[key]?.phase = .probing(identity: identity, addresses: addresses, since: since)
-    probesToRun.append(ProbeRequest(key: key, identity: identity, addresses: addresses))
-  }
-
-  private mutating func refreshSnapshot() -> Bool {
-    var running: [BrowserLiveObservedServer] = []
-    for (key, track) in tracks {
-      switch track.phase {
-      case .running(let identity, let url), .pendingDisappear(let identity, let url, _):
-        running.append(
-          BrowserLiveObservedServer(
-            key: key, identity: identity, url: url, isBaseline: track.isBaseline))
-      case .pendingAppear, .probing:
-        break
-      }
-    }
-    running.sort { $0.key < $1.key }
-    let next = BrowserLiveObservedSnapshot(running: running)
-    guard next != snapshot else { return false }
-    snapshot = next
-    return true
-  }
-}
-
-extension BrowserLiveEngine {
-  private mutating func resetTrack(
-    _ socket: BrowserLiveListeningSocket,
-    key: BrowserLiveObservedKey,
-    now: TimerClock.Instant
-  ) {
-    tracks[key] = ObservedTrack(
-      isBaseline: false,
-      phase: .pendingAppear(
-        identity: socket.identity, addresses: socket.probeAddresses, since: now))
-  }
-
-  private mutating func replaceRunningTrack(
-    _ socket: BrowserLiveListeningSocket,
-    key: BrowserLiveObservedKey,
-    cached: CachedProbe?,
-    fallbackURL: URL,
-    now: TimerClock.Instant
-  ) {
-    if cached == .html {
-      tracks[key] = ObservedTrack(
-        isBaseline: false,
-        phase: .running(identity: socket.identity, url: fallbackURL))
-    } else {
-      resetTrack(socket, key: key, now: now)
-    }
-  }
-}
-
-extension BrowserLiveEngine {
-  struct Config: Equatable, Sendable {
-    let foregroundInterval: TimeInterval
-    let backgroundVisibleInterval: TimeInterval
-    let appearDebounce: TimeInterval
-    let disappearDebounce: TimeInterval
-    let retryDelays: [TimeInterval]
-    let maxProbesPerScan: Int
-
-    static let `default` = Config(
-      foregroundInterval: 2.0,
-      backgroundVisibleInterval: 5.0,
-      appearDebounce: 0.8,
-      disappearDebounce: 1.0,
-      retryDelays: [2.0, 4.0, 8.0],
-      maxProbesPerScan: 8)
-  }
-
-  struct ProbeRequest: Equatable, Sendable {
-    let key: BrowserLiveObservedKey
-    let identity: BrowserLiveProcessIdentity
-    let addresses: [BrowserLiveProbeAddress]
-  }
-
-  struct ProbeOutcome: Equatable, Sendable {
-    let key: BrowserLiveObservedKey
-    let identity: BrowserLiveProcessIdentity
-    let result: BrowserLiveProbeResult
-  }
-
-  struct ScanUpdate: Equatable, Sendable {
-    let probesToRun: [ProbeRequest]
-    let snapshot: BrowserLiveObservedSnapshot
-    let didSnapshotChange: Bool
-  }
-
-  struct ProbeApplyResult: Equatable, Sendable {
-    let snapshot: BrowserLiveObservedSnapshot
-    let didSnapshotChange: Bool
   }
 }

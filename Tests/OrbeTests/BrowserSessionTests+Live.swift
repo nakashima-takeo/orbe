@@ -20,7 +20,6 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
     func updateVisibility(_ visibility: BrowserLiveVisibility) {
       visibilityHistory.append(visibility)
     }
-    func triggerScanNow() {}
 
     func emit(_ servers: [BrowserLiveObservedServer]) {
       onSnapshot?(BrowserLiveObservedSnapshot(running: servers))
@@ -36,7 +35,8 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
   ) throws -> BrowserLiveObservedServer {
     let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: host, port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: host, port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      displayHost: host,
       identity: BrowserLiveProcessIdentity(pid: pid, startSec: 1, startUsec: 0),
       url: url,
       isBaseline: isBaseline)
@@ -229,9 +229,10 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
     XCTAssertNotNil(session.liveStore.entry(id: running.id, in: wsId))
 
     // 停止済み削除は一覧除去・ランタイム解放・選択解除し、手動閉鎖集合は変えない。
-    monitor.emit([try server(port: 5173)])
     XCTAssertNotNil(session.selectLiveEntry(toStop.id))
     _ = try XCTUnwrap(session.ensureRuntime(for: try XCTUnwrap(session.activeTarget)))
+    monitor.emit([try server(port: 5173)])
+    XCTAssertNotNil(session.selectLiveEntry(toStop.id))
     XCTAssertNotNil(session.removeStoppedLiveEntry(toStop.id))
     XCTAssertFalse(session.liveStore.isManuallyClosed(toStop.endpointKey))
     XCTAssertNil(session.runtimes[toStop.id])
@@ -281,7 +282,8 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
     XCTAssertTrue(session.liveStore.isManuallyClosed(e5173.endpointKey))
     XCTAssertNotNil(session.liveStore.entry(id: e5173.id, in: wsId))
 
-    // 停止中 LIVE への ⌘W は一覧削除（手動閉鎖非記録）。
+    // 停止中 LIVE（保持中ランタイムあり）への ⌘W は一覧削除（手動閉鎖非記録）。
+    XCTAssertNotNil(session.selectLiveEntry(e3000.id))
     monitor.emit([try server(port: 5173)])
     XCTAssertNotNil(session.selectLiveEntry(e3000.id))
     browser.closeActiveTodayTab()
@@ -299,9 +301,16 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
         .action(.closeRunning, .browserMenuLiveClose),
       ])
     XCTAssertEqual(
-      BrowserContextMenu.liveItems(isRunning: false),
+      BrowserContextMenu.liveItems(isRunning: false, hasRetainedRuntime: true),
       [
         .action(.open, .browserMenuLiveOpen),
+        .action(.copyURL, .browserMoreCopyURL),
+        .separator,
+        .action(.removeStopped, .browserMenuLiveRemove),
+      ])
+    XCTAssertEqual(
+      BrowserContextMenu.liveItems(isRunning: false, hasRetainedRuntime: false),
+      [
         .action(.copyURL, .browserMoreCopyURL),
         .separator,
         .action(.removeStopped, .browserMenuLiveRemove),

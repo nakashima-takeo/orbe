@@ -319,7 +319,7 @@ extension BrowserSession {
       return nil
     }
     let prepared: BrowserTab?
-    if let active = store.activeTab(in: space.id),
+    if let active = activeStandardTab,
       active.section == .today,
       active.url == nil,
       runtimes[active.id] == nil

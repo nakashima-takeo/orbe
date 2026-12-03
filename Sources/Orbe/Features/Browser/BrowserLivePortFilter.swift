@@ -19,16 +19,31 @@ enum BrowserLivePortFilter {
     port == 0 || excludedPorts.contains(port)
   }
 
+  /// 監視対象 worktree ルートとして適格かを判定する（`/`・ホームディレクトリ `~`・`~/.git` 集約結果を除外する）。
+  static func isEligibleWorktreeRoot(
+    _ root: String,
+    homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
+  ) -> Bool {
+    guard !root.isEmpty else { return false }
+    let normalizedRoot = GitWorktreeRoot.normalizedPath(root)
+    guard !normalizedRoot.isEmpty, normalizedRoot != "/" else { return false }
+    let normalizedHome = GitWorktreeRoot.normalizedPath(homeDirectory)
+    if !normalizedHome.isEmpty, normalizedRoot == normalizedHome {
+      return false
+    }
+    return true
+  }
+
   /// `libproc` の TCP LISTEN ソケットをループバック接続先とバインド種別（特定／ワイルドカード）へ分類する。
-  /// デュアルスタック（`INI_IPV4 | INI_IPV6`）の見落としを防ぐため IPv6 を優先して読む。
+  /// XNU の IPv4-mapped `AF_INET6`（`vflag == INI_IPV4`）を誤分類しないよう `vflag` を優先し、`family` は `vflag == 0` のフォールバックに限る。
   static func classifySocket(
     family: Int32,
     vflag: UInt8,
     ipv4: in_addr,
     ipv6: in6_addr
   ) -> [BrowserLiveSocketBinding] {
-    let hasIPv6 = (vflag & UInt8(INI_IPV6)) != 0 || family == AF_INET6
-    let hasIPv4 = (vflag & UInt8(INI_IPV4)) != 0
+    let hasIPv6 = (vflag & UInt8(INI_IPV6)) != 0 || (vflag == 0 && family == AF_INET6)
+    let hasIPv4 = (vflag & UInt8(INI_IPV4)) != 0 || (vflag == 0 && family == AF_INET)
     if hasIPv6 {
       return classifyIPv6(ipv6, dualStack: hasIPv4)
     }
@@ -99,6 +114,12 @@ enum BrowserLivePortFilter {
     return displayHost(for: reachableAddresses)
   }
 
+  /// ホスト表記が標準ループバック（`localhost` / `127.0.0.1` / `::1`）に該当するかを返す。
+  static func isStandardLoopbackHost(_ host: String) -> Bool {
+    let canonical = BrowserURLInput.normalizeDomain(host)
+    return canonical == "localhost" || canonical == "127.0.0.1" || canonical == "::1"
+  }
+
   /// 正規化済みホスト文字列が `displayHost` の表すループバック先と一致するかを返す。
   static func matchesDisplayHost(_ normalizedHost: String, displayHost: String) -> Bool {
     let canonicalHost = BrowserURLInput.normalizeDomain(normalizedHost)
@@ -156,7 +177,7 @@ enum BrowserLivePortFilter {
       return BrowserTabDisplay.sanitizeTitle(worktreeRoot)
     }
     let sanitized = BrowserTabDisplay.sanitizeTitle(rawName)
-    return sanitized.isEmpty ? worktreeRoot : sanitized
+    return sanitized.isEmpty ? BrowserTabDisplay.sanitizeTitle(worktreeRoot) : sanitized
   }
 
   private static func classifyIPv6(

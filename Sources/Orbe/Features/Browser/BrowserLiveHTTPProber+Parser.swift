@@ -41,7 +41,7 @@ enum BrowserLiveHTTPResponseParser {
 
   static func classifyFinal(_ response: ParsedResponse) -> BrowserLiveProbeResult {
     isAcceptedStatus(response.statusCode) && isHTMLMediaType(response.contentTypeMediaType)
-      ? .html : .nonHTML
+      ? .html(resolvedHost: nil) : .nonHTML
   }
 
   static func parse(_ bytes: [UInt8]) -> ParseOutcome {

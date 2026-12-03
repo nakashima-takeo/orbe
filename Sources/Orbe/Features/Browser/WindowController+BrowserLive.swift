@@ -16,10 +16,16 @@ extension WindowController {
       guard browserSession.isStarted else { return }
       let validWorkspaceIds = Set(workspaces.map(\.id))
       browserLiveRootCache = browserLiveRootCache.filter { validWorkspaceIds.contains($0.key) }
+      let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
       let targets = workspaces.map { workspace in
-        var roots = Set(workspace.groups.map(\.key).filter { !$0.isEmpty })
+        var roots = Set(
+          workspace.groups.map(\.key).filter {
+            BrowserLivePortFilter.isEligibleWorktreeRoot($0, homeDirectory: homeDirectory)
+          })
         let canonicalRoot = canonicalBrowserLiveRoot(for: workspace)
-        if !canonicalRoot.isEmpty {
+        if BrowserLivePortFilter.isEligibleWorktreeRoot(
+          canonicalRoot, homeDirectory: homeDirectory)
+        {
           roots.insert(canonicalRoot)
         }
         return BrowserLiveWorkspaceTarget(workspaceId: workspace.id, roots: roots)

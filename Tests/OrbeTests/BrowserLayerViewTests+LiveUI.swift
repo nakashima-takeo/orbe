@@ -82,9 +82,13 @@ extension BrowserLayerViewTests {
     let sRunning = try makeLiveServer(root: "/repo/main", port: 5173, pid: 201)
     let sStopped = try makeLiveServer(root: "/repo/main", port: 8000, pid: 202)
     session.applyLiveObservedSnapshot(BrowserLiveObservedSnapshot(running: [sRunning, sStopped]))
-    session.applyLiveObservedSnapshot(BrowserLiveObservedSnapshot(running: [sRunning]))
     let running = try XCTUnwrap(session.liveStore.entries(for: wsId).first { $0.port == 5173 })
     let stopped = try XCTUnwrap(session.liveStore.entries(for: wsId).first { $0.port == 8000 })
+    // 停止前に一度ランタイムを保持させる（未生成の停止カードは WebKit を起動せず開けない契約のため）。
+    XCTAssertNotNil(session.selectLiveEntry(stopped.id))
+    _ = try XCTUnwrap(session.ensureRuntime(for: try XCTUnwrap(session.activeTarget)))
+    session.liveStore.clearActiveLive(in: wsId)
+    session.applyLiveObservedSnapshot(BrowserLiveObservedSnapshot(running: [sRunning]))
 
     // 1. 狭幅オーバーレイ中の LIVE 選択で対象へ切り替わり、オーバーレイが閉じて焦点が戻る。
     browser.setSheetRatio(0.40)  // 400pt < 520pt
@@ -135,7 +139,8 @@ extension BrowserLayerViewTests {
   {
     let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: "localhost", port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: "localhost", port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      displayHost: "localhost",
       identity: BrowserLiveProcessIdentity(pid: pid, startSec: 1, startUsec: 0),
       url: url,
       isBaseline: true)

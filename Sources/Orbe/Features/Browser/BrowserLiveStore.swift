@@ -19,6 +19,7 @@ final class BrowserLiveStore {
   private(set) var entriesByWorkspace: [UUID: [BrowserLiveEntry]] = [:]
   private(set) var activeLiveIdByWorkspace: [UUID: UUID] = [:]
   private(set) var manuallyClosedKeys: Set<BrowserLiveEndpointKey> = []
+  private(set) var retainedRuntimeIds: Set<UUID> = []
 
   @ObservationIgnored private var entryIdsByKey: [BrowserLiveEndpointKey: UUID] = [:]
 
@@ -62,6 +63,24 @@ final class BrowserLiveStore {
 
   func isManuallyClosed(_ key: BrowserLiveEndpointKey) -> Bool {
     manuallyClosedKeys.contains(key)
+  }
+
+  func hasRetainedRuntime(_ entryId: UUID) -> Bool {
+    retainedRuntimeIds.contains(entryId)
+  }
+
+  /// セッションが保持中の `LIVE` ランタイム ID 集合を同期する（サイドバーの停止カード開閉判定用）。
+  func updateRetainedRuntimeIds(_ runtimeIds: Set<UUID>) {
+    var existingIds: Set<UUID> = []
+    for entries in entriesByWorkspace.values {
+      for entry in entries {
+        existingIds.insert(entry.id)
+      }
+    }
+    let next = existingIds.intersection(runtimeIds)
+    if next != retainedRuntimeIds {
+      retainedRuntimeIds = next
+    }
   }
 
   @discardableResult
@@ -110,6 +129,7 @@ final class BrowserLiveStore {
     if activeLiveIdByWorkspace[workspaceId] == entryId {
       activeLiveIdByWorkspace.removeValue(forKey: workspaceId)
     }
+    retainedRuntimeIds.remove(entryId)
     return removed
   }
 
@@ -119,6 +139,7 @@ final class BrowserLiveStore {
     let removedIds = entryIds(for: workspaceId)
     entriesByWorkspace.removeValue(forKey: workspaceId)
     activeLiveIdByWorkspace.removeValue(forKey: workspaceId)
+    retainedRuntimeIds.subtract(removedIds)
     purgeWorkspaceKeyMetadata(workspaceId)
     return removedIds
   }
@@ -169,13 +190,15 @@ final class BrowserLiveStore {
       }
     }
 
-    let validWorkspaces = Set(rootsByWorkspace.keys)
-    let droppedWorkspaces = Set(entriesByWorkspace.keys)
-      .union(entryIdsByKey.keys.map(\.workspaceId))
-      .union(manuallyClosedKeys.map(\.workspaceId))
-      .subtracting(validWorkspaces)
-    for dropped in droppedWorkspaces {
-      purgeWorkspaceKeyMetadata(dropped)
+    // 監視対象 workspace・worktreeRoot の外へ出たメタデータ（UUID 割当・手動閉鎖記憶）を自動回収する。
+    entryIdsByKey = entryIdsByKey.filter { key, _ in
+      rootsByWorkspace[key.workspaceId]?.contains(key.worktreeRoot) == true
+    }
+    let retainedClosedKeys = manuallyClosedKeys.filter { key in
+      rootsByWorkspace[key.workspaceId]?.contains(key.worktreeRoot) == true
+    }
+    if retainedClosedKeys != manuallyClosedKeys {
+      manuallyClosedKeys = retainedClosedKeys
     }
 
     if entriesByWorkspace != nextEntriesByWorkspace {
@@ -183,6 +206,10 @@ final class BrowserLiveStore {
     }
     if activeLiveIdByWorkspace != nextActiveByWorkspace {
       activeLiveIdByWorkspace = nextActiveByWorkspace
+    }
+    let nextRetained = nextIdSet.intersection(retainedRuntimeIds)
+    if nextRetained != self.retainedRuntimeIds {
+      self.retainedRuntimeIds = nextRetained
     }
 
     let removedIds = previousOrderedIds.filter { !nextIdSet.contains($0) }
@@ -213,8 +240,7 @@ final class BrowserLiveStore {
     let previousByKey = Dictionary(
       uniqueKeysWithValues: previousEntries.map { ($0.endpointKey, $0) })
     let matchedRunningByKey = matchRunningServers(
-      workspaceId: workspaceId, roots: roots, snapshot: context.snapshot,
-      previousByKey: previousByKey)
+      workspaceId: workspaceId, roots: roots, snapshot: context.snapshot)
 
     let adoptedRunning = Array(
       matchedRunningByKey
@@ -228,7 +254,9 @@ final class BrowserLiveStore {
             url: server.url,
             state: .running)
         }
-        .sorted { ($0.port, $0.displayHost) < ($1.port, $1.displayHost) }
+        .sorted {
+          ($0.port, $0.worktreeRoot, $0.displayHost) < ($1.port, $1.worktreeRoot, $1.displayHost)
+        }
         .prefix(Self.maxRunningPerWorkspace))
 
     let activeId = activeLiveIdByWorkspace[workspaceId]
@@ -285,23 +313,13 @@ extension BrowserLiveStore {
   private func matchRunningServers(
     workspaceId: UUID,
     roots: Set<String>,
-    snapshot: BrowserLiveObservedSnapshot,
-    previousByKey: [BrowserLiveEndpointKey: BrowserLiveEntry]
+    snapshot: BrowserLiveObservedSnapshot
   ) -> [BrowserLiveEndpointKey: BrowserLiveObservedServer] {
     var matched: [BrowserLiveEndpointKey: BrowserLiveObservedServer] = [:]
     for server in snapshot.running where roots.contains(server.worktreeRoot) {
       let key = BrowserLiveEndpointKey(
-        workspaceId: workspaceId, displayHost: server.displayHost, port: server.port)
-      if let existing = matched[key] {
-        let prevRoot = previousByKey[key]?.worktreeRoot
-        if server.worktreeRoot == prevRoot && existing.worktreeRoot != prevRoot {
-          matched[key] = server
-        } else if existing.worktreeRoot != prevRoot && server.worktreeRoot < existing.worktreeRoot {
-          matched[key] = server
-        }
-      } else {
-        matched[key] = server
-      }
+        workspaceId: workspaceId, worktreeRoot: server.worktreeRoot, port: server.port)
+      matched[key] = server
     }
     return matched
   }
@@ -351,14 +369,16 @@ extension BrowserLiveStore {
       let lhsDate = lhs.stoppedAt ?? .distantPast
       let rhsDate = rhs.stoppedAt ?? .distantPast
       if lhsDate != rhsDate { return lhsDate > rhsDate }
-      return (lhs.port, lhs.displayHost) < (rhs.port, rhs.displayHost)
+      return (lhs.port, lhs.worktreeRoot, lhs.displayHost)
+        < (rhs.port, rhs.worktreeRoot, rhs.displayHost)
     }
 
     return prioritized.prefix(context.limit).sorted { lhs, rhs in
       let lhsDate = lhs.stoppedAt ?? .distantPast
       let rhsDate = rhs.stoppedAt ?? .distantPast
       if lhsDate != rhsDate { return lhsDate > rhsDate }
-      return (lhs.port, lhs.displayHost) < (rhs.port, rhs.displayHost)
+      return (lhs.port, lhs.worktreeRoot, lhs.displayHost)
+        < (rhs.port, rhs.worktreeRoot, rhs.displayHost)
     }
   }
 }

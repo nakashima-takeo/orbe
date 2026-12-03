@@ -1,48 +1,10 @@
-import AppKit
 import SwiftUI
-
-/// `BrowserSidebarRoot` の最上部スロット（自由スペース＝Favorites / ローカルスペース＝LIVE 自動検知）。
-extension BrowserSidebarRoot {
-  @ViewBuilder
-  func topSlot(space: BrowserSpace, activeTabId: UUID?, activeLiveId: UUID?) -> some View {
-    switch space.kind {
-    case .free:
-      let favorites = store.tabs(in: space.id, section: .favorite)
-      if !favorites.isEmpty {
-        let columns = Array(
-          repeating: GridItem(.flexible(), spacing: Theme.Space.note), count: 4)
-        LazyVGrid(columns: columns, spacing: Theme.Space.note) {
-          ForEach(favorites) { tab in
-            BrowserFavoriteTile(
-              tab: tab, isActive: tab.id == activeTabId,
-              hasUnderlyingHandoffPage: handoffStateStore.states[tab.id]?.hasUnderlyingPage == true,
-              localization: localization,
-              onSelect: { actions.onSelectTab(tab.id) },
-              onMenuAction: { actions.onTabMenuAction($0, tab.id) })
-          }
-        }
-        .padding(.top, 2)
-        .padding(.horizontal, 10)
-        .padding(.bottom, Theme.Space.step)
-      }
-    case .local:
-      if let workspaceId = space.workspaceId {
-        BrowserSidebarLiveSection(
-          entries: liveStore.entries(for: workspaceId),
-          activeLiveId: activeLiveId,
-          localization: localization,
-          onSelect: actions.onSelectLive,
-          onRemoveStopped: actions.onRemoveStoppedLive,
-          onMenuAction: actions.onLiveMenuAction)
-      }
-    }
-  }
-}
 
 /// ローカルスペース最上部の `LIVE` セクション。エントリ 0 件時は縦領域を消費しない。
 struct BrowserSidebarLiveSection: View {
   let entries: [BrowserLiveEntry]
   let activeLiveId: UUID?
+  let retainedRuntimeIds: Set<UUID>
   let localization: LocalizationStore
   let onSelect: (UUID) -> Void
   let onRemoveStopped: (UUID) -> Void
@@ -62,6 +24,7 @@ struct BrowserSidebarLiveSection: View {
             BrowserSidebarLiveCard(
               entry: entry,
               isActive: entry.id == activeLiveId,
+              hasRetainedRuntime: retainedRuntimeIds.contains(entry.id),
               localization: localization,
               onSelect: { onSelect(entry.id) },
               onRemove: { onRemoveStopped(entry.id) },
@@ -146,6 +109,7 @@ struct BrowserLiveCountPill: View {
 private struct BrowserSidebarLiveCard: View {
   let entry: BrowserLiveEntry
   let isActive: Bool
+  let hasRetainedRuntime: Bool
   let localization: LocalizationStore
   let onSelect: () -> Void
   let onRemove: () -> Void
@@ -154,11 +118,16 @@ private struct BrowserSidebarLiveCard: View {
   @State private var isRemoveHovered = false
   @Environment(\.chromeFontResolver) private var fontResolver
 
+  private var canOpen: Bool { entry.isRunning || hasRetainedRuntime }
+
   var body: some View {
     ZStack {
       Color.clear
         .contentShape(Rectangle())
-        .onTapGesture(perform: onSelect)
+        .onTapGesture {
+          guard canOpen else { return }
+          onSelect()
+        }
 
       VStack(alignment: .leading, spacing: 1) {
         HStack(spacing: Theme.Space.note) {
@@ -173,7 +142,10 @@ private struct BrowserSidebarLiveCard: View {
             Spacer(minLength: Theme.Space.tick)
           }
           .contentShape(Rectangle())
-          .onTapGesture(perform: onSelect)
+          .onTapGesture {
+            guard canOpen else { return }
+            onSelect()
+          }
 
           if !entry.isRunning {
             stoppedTrailingControl
@@ -188,7 +160,10 @@ private struct BrowserSidebarLiveCard: View {
           .truncationMode(.tail)
           .frame(maxWidth: .infinity, alignment: .leading)
           .contentShape(Rectangle())
-          .onTapGesture(perform: onSelect)
+          .onTapGesture {
+            guard canOpen else { return }
+            onSelect()
+          }
       }
       .padding(.horizontal, 9)
     }
@@ -207,7 +182,10 @@ private struct BrowserSidebarLiveCard: View {
       if !hovered { isRemoveHovered = false }
     }
     .contextMenu {
-      ForEach(BrowserContextMenu.liveItems(isRunning: entry.isRunning)) { item in
+      ForEach(
+        BrowserContextMenu.liveItems(
+          isRunning: entry.isRunning, hasRetainedRuntime: hasRetainedRuntime)
+      ) { item in
         switch item {
         case .action(let action, let key):
           Button(localization.string(key)) { onMenuAction(action) }
@@ -249,7 +227,9 @@ private struct BrowserSidebarLiveCard: View {
 
   private var fillColor: Color {
     if isActive { return Color.theme.selectionFill }
-    if isHovered { return Color.theme.surfaceInk.opacity(Theme.Opacity.browserSidebarFavHover) }
+    if isHovered && canOpen {
+      return Color.theme.surfaceInk.opacity(Theme.Opacity.browserSidebarFavHover)
+    }
     return Color.theme.surfaceInk.opacity(Theme.Opacity.browserSidebarFavFill)
   }
 
@@ -257,51 +237,5 @@ private struct BrowserSidebarLiveCard: View {
     isActive
       ? Color.theme.accentPrimary.opacity(Theme.Opacity.browserSidebarFavActiveBorder)
       : Color.theme.surfaceInk.opacity(Theme.Opacity.browserSidebarFavBorder)
-  }
-}
-
-/// `BrowserLayerView` からの `LIVE` サイドバー操作ハンドラ。
-extension BrowserLayerView {
-  func selectLiveFromSidebar(_ entryId: UUID) {
-    closePopover()
-    endURLEditingKeepingFocus()
-    _ = session.selectLiveEntry(entryId)
-    closeSidebarOverlay(focusingBrowser: false)
-    focusBrowser()
-  }
-
-  func removeStoppedLiveFromSidebar(_ entryId: UUID) {
-    closePopover()
-    endURLEditingKeepingFocus()
-    _ = session.removeStoppedLiveEntry(entryId)
-    focusBrowser()
-  }
-
-  func handleLiveMenuAction(_ action: BrowserContextMenu.LiveAction, entryId: UUID) {
-    switch action {
-    case .open:
-      selectLiveFromSidebar(entryId)
-    case .copyURL:
-      closePopover()
-      endURLEditingKeepingFocus()
-      if session.copyLiveURL(entryId) != nil {
-        showToast(localization.string(.browserToastCopiedURL))
-      }
-      focusBrowser()
-    case .openExternal:
-      closePopover()
-      endURLEditingKeepingFocus()
-      if session.openLiveEntryExternally(entryId) != nil {
-        showOpenedExternalToast()
-      }
-      focusBrowser()
-    case .closeRunning:
-      closePopover()
-      endURLEditingKeepingFocus()
-      _ = session.closeRunningLiveEntry(entryId)
-      focusBrowser()
-    case .removeStopped:
-      removeStoppedLiveFromSidebar(entryId)
-    }
   }
 }

@@ -39,12 +39,6 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     let bindings: [BrowserLiveSocketBinding]
   }
 
-  private struct CandidateGroupKey: Hashable {
-    let worktreeRoot: String
-    let baseDisplayHost: String
-    let port: UInt16
-  }
-
   func scan(
     watchedRoots: Set<String>,
     preferredPIDsByKey: [BrowserLiveObservedKey: pid_t] = [:]
@@ -105,12 +99,9 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
         pid: item.identity.pid, bindings: item.bindings)
     }
 
-    var grouped: [CandidateGroupKey: [ObservedPortBindings]] = [:]
+    var grouped: [BrowserLiveObservedKey: [ObservedPortBindings]] = [:]
     for item in observed {
-      guard let baseHost = BrowserLivePortFilter.displayHost(for: item.bindings.map(\.address))
-      else { continue }
-      let key = CandidateGroupKey(
-        worktreeRoot: item.worktreeRoot, baseDisplayHost: baseHost, port: item.port)
+      let key = BrowserLiveObservedKey(worktreeRoot: item.worktreeRoot, port: item.port)
       grouped[key, default: []].append(item)
     }
 
@@ -158,7 +149,7 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     return collapseWorkers(resolvedCandidates, preferredPIDsByKey: preferredPIDsByKey)
   }
 
-  /// 同一 `(worktreeRoot, displayHost, port)` に複数ワーカー PID が一致した場合、代表 1 件へ畳み込む。
+  /// 同一 `(worktreeRoot, port)` に複数ワーカー PID が一致した場合、代表 1 件へ畳み込む。
   static func collapseWorkers(
     _ candidates: [BrowserLiveListeningSocket],
     preferredPIDsByKey: [BrowserLiveObservedKey: pid_t]
@@ -183,7 +174,7 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
       result.append(
         BrowserLiveListeningSocket(
           worktreeRoot: key.worktreeRoot,
-          displayHost: key.displayHost,
+          displayHost: representative.displayHost,
           port: key.port,
           identity: representative.identity,
           probeAddresses: BrowserLivePortFilter.deduplicatedAddresses(mergedAddresses)))

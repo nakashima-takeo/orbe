@@ -23,7 +23,6 @@ protocol BrowserLiveMonitoring: AnyObject {
   func stop()
   func updateWatchedRoots(_ roots: Set<String>)
   func updateVisibility(_ visibility: BrowserLiveVisibility)
-  func triggerScanNow()
 }
 
 /// テスト隔離用の無害な監視器。OS 走査・ソケット接続・タイマー予約を一切行わない。
@@ -34,7 +33,6 @@ final class NoopBrowserLiveMonitor: BrowserLiveMonitoring {
   func stop() {}
   func updateWatchedRoots(_ roots: Set<String>) {}
   func updateVisibility(_ visibility: BrowserLiveVisibility) {}
-  func triggerScanNow() {}
 }
 
 /// 本番監視器とテスト隔離フェイクを切り替える生成入口。
@@ -103,13 +101,19 @@ final class SystemBrowserLiveMonitor: BrowserLiveMonitoring {
     isScanning = false
     needsRescan = false
     disarmTimer()
+    engine.cancelInFlightProbes()
   }
 
   func updateWatchedRoots(_ roots: Set<String>) {
     guard roots != watchedRoots else { return }
     watchedRoots = roots
+    let didSnapshotChange = engine.updateWatchedRoots(roots)
+    if isStarted, didSnapshotChange {
+      onSnapshot?(engine.snapshot)
+    }
     guard isStarted, visibility != .hidden else { return }
     guard shouldObserve else {
+      needsRescan = false
       disarmTimer()
       return
     }
@@ -135,14 +139,8 @@ final class SystemBrowserLiveMonitor: BrowserLiveMonitoring {
     }
   }
 
-  func triggerScanNow() {
-    guard isStarted, visibility != .hidden, shouldObserve else { return }
-    requestScan()
-  }
-
-  /// 初回の空 `watchedRoots` で baseline を確定させないため、最初の非空ルート到着まで走査を待つ。
   private var shouldObserve: Bool {
-    !watchedRoots.isEmpty || engine.hasCompletedBaseline
+    !watchedRoots.isEmpty
   }
 
   private func requestScan() {
@@ -161,18 +159,20 @@ final class SystemBrowserLiveMonitor: BrowserLiveMonitoring {
     scanQueue.async { [weak self] in
       let sockets = scanner.scan(watchedRoots: roots, preferredPIDsByKey: preferredPIDs)
       DispatchQueue.main.async {
-        self?.handleScanCompleted(sockets, generation: currentGeneration)
+        self?.handleScanCompleted(sockets, scannedRoots: roots, generation: currentGeneration)
       }
     }
   }
 
   private func handleScanCompleted(
     _ sockets: [BrowserLiveListeningSocket],
+    scannedRoots: Set<String>,
     generation completedGeneration: UInt64
   ) {
     guard isStarted, generation == completedGeneration else { return }
     let allowProbes = visibility != .hidden
-    let update = engine.ingestScan(sockets, now: clock.now(), allowProbes: allowProbes)
+    let update = engine.ingestScan(
+      sockets, scannedRoots: scannedRoots, now: clock.now(), allowProbes: allowProbes)
     if update.didSnapshotChange {
       onSnapshot?(update.snapshot)
     }
@@ -189,7 +189,7 @@ final class SystemBrowserLiveMonitor: BrowserLiveMonitoring {
           identity: request.identity,
           result: prober.probe(
             addresses: request.addresses,
-            displayHost: request.key.displayHost,
+            displayHost: request.displayHost,
             port: request.key.port))
       }
       DispatchQueue.main.async {

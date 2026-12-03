@@ -22,7 +22,9 @@ final class BrowserSession {
   let scheduleStoreRemoval: StoreRemovalScheduler
   var storeRemovalRetryDelays: [TimeInterval] = defaultStoreRemovalRetryDelays
 
-  var runtimes: [UUID: BrowserTabRuntime] = [:]
+  var runtimes: [UUID: BrowserTabRuntime] = [:] {
+    didSet { liveStore.updateRetainedRuntimeIds(Set(runtimes.keys)) }
+  }
   var transientEmptyTabIds: Set<UUID> = []
   let handoffStateStore = BrowserHandoffStateStore()
   var bypassedHandoffHostsByTab: [UUID: Set<String>] = [:]
@@ -234,6 +236,10 @@ final class BrowserSession {
     }
     var target = currentTarget.flatMap { runtimes[$0.id] }
     if target == nil, isBrowserOpen, let currentTarget, let url = currentTarget.storedURL {
+      if clearInactiveStoppedLiveIfNeeded(currentTarget) {
+        syncActiveDisplay(preservingChromeInteraction: preservingChromeInteraction)
+        return
+      }
       if makePassiveHandoffIfNeeded(for: currentTarget, url: url) {
         onActiveDisplayChange?(nil, preservingChromeInteraction)
         return

@@ -144,10 +144,23 @@ extension BrowserSession {
     }
   }
 
+  func clearInactiveStoppedLiveIfNeeded(_ target: BrowserActiveTarget) -> Bool {
+    guard case .live(let entry, _, _) = target, !entry.isRunning else { return false }
+    liveStore.clearActiveLive(in: entry.workspaceId)
+    return true
+  }
+
+  func canSelectLiveEntry(_ entryId: UUID) -> Bool {
+    guard let workspaceId = store.currentWorkspaceId,
+      let entry = liveStore.entry(id: entryId, in: workspaceId)
+    else { return false }
+    return entry.isRunning || runtimes[entry.id] != nil
+  }
+
   @discardableResult
   func selectLiveEntry(_ entryId: UUID) -> BrowserLiveEntry? {
     guard let workspaceId = store.currentWorkspaceId,
-      liveStore.entry(id: entryId, in: workspaceId) != nil
+      canSelectLiveEntry(entryId)
     else { return nil }
     if store.activeSpaceSelection != .local {
       guard store.selectSpace(.local).didSucceed else { return nil }

@@ -31,7 +31,8 @@ final class BrowserLiveStateTests: OrbeTestCase {
     let scan4 = engine.ingestScan([sock2], now: base + 2.8)
     XCTAssertEqual(scan4.probesToRun.count, 1)
     let promoted = engine.applyProbeOutcomes(
-      [.init(key: sock2.observedKey, identity: id2, result: .html)], now: base + 2.85)
+      [.init(key: sock2.observedKey, identity: id2, result: .html(resolvedHost: nil))],
+      now: base + 2.85)
     XCTAssertEqual(promoted.snapshot.running.count, 1)
     XCTAssertEqual(promoted.snapshot.running.first?.isBaseline, false)
 
@@ -179,7 +180,7 @@ final class BrowserLiveStateTests: OrbeTestCase {
     let manual = ManualClock()
     let timers = manual.makeTimers()
     let scanner = StubScanner()
-    let prober = StubProber(result: .html)
+    let prober = StubProber(result: .html(resolvedHost: nil))
     let id = BrowserLiveProcessIdentity(pid: 777, startSec: 1, startUsec: 0)
     scanner.sockets = [makeSocket(root: "/repo", port: 5173, identity: id)]
 
@@ -224,7 +225,8 @@ final class BrowserLiveStateTests: OrbeTestCase {
     root: String, port: UInt16, isBaseline: Bool
   ) -> BrowserLiveObservedServer {
     BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: "localhost", port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      displayHost: "localhost",
       identity: BrowserLiveProcessIdentity(pid: pid_t(port), startSec: 1, startUsec: 0),
       url: BrowserLivePortFilter.serverURL(displayHost: "localhost", port: port)!,
       isBaseline: isBaseline)

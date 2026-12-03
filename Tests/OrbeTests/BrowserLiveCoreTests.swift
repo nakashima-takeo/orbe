@@ -118,7 +118,7 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     let ok = BrowserLiveHTTPResponseParser.parse(
       Array("HTTP/1.1 200 OK\r\nContent-Type: Text/HTML; charset=utf-8\r\n\r\n".utf8))
     if case .parsed(let resp) = ok {
-      XCTAssertEqual(BrowserLiveHTTPResponseParser.classifyFinal(resp), .html)
+      XCTAssertEqual(BrowserLiveHTTPResponseParser.classifyFinal(resp), .html(resolvedHost: nil))
       XCTAssertFalse(BrowserLiveHTTPResponseParser.shouldFallbackToGET(afterHead: resp))
     } else {
       return XCTFail("200 HTML の解析に失敗: \(ok)")
@@ -130,7 +130,8 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     for code in [200, 204, 401, 403, 500] {
       let resp = BrowserLiveHTTPResponseParser.ParsedResponse(
         statusCode: code, contentTypeMediaType: "application/xhtml+xml", location: nil)
-      XCTAssertEqual(BrowserLiveHTTPResponseParser.classifyFinal(resp), .html, "\(code)")
+      XCTAssertEqual(
+        BrowserLiveHTTPResponseParser.classifyFinal(resp), .html(resolvedHost: nil), "\(code)")
     }
     for code in [101, 400, 404, 405, 426, 501, 502, 503] {
       let resp = BrowserLiveHTTPResponseParser.ParsedResponse(
@@ -193,7 +194,7 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(
       prober.probe(
         addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: listener.port),
-      .html)
+      .html(resolvedHost: nil))
     let captured = recordedLock.withLock { recordedRequests }
     XCTAssertEqual(captured.count, 3, "HEAD / → 302 → HEAD /app (405) → GET /app (200 HTML)")
     XCTAssertTrue(
@@ -218,7 +219,7 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(match.displayHost, "localhost")
     XCTAssertEqual(match.probeAddresses, [.ipv4("127.0.0.1")])
 
-    let key = BrowserLiveObservedKey(worktreeRoot: "/repo", displayHost: "localhost", port: 3000)
+    let key = BrowserLiveObservedKey(worktreeRoot: "/repo", port: 3000)
     let workerA = BrowserLiveListeningSocket(
       worktreeRoot: "/repo", displayHost: "localhost", port: 3000,
       identity: BrowserLiveProcessIdentity(pid: 200, startSec: 1, startUsec: 0),
@@ -285,7 +286,7 @@ extension BrowserLiveCoreTests {
     XCTAssertEqual(
       prober.probe(
         addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: listener.port),
-      .html, "HEAD 200 で Content-Type 欠落時は GET へフォールバックして HTML を受理する")
+      .html(resolvedHost: nil), "HEAD 200 で Content-Type 欠落時は GET へフォールバックして HTML を受理する")
     XCTAssertEqual(lock.withLock { methods }, ["HEAD", "GET"])
   }
 
