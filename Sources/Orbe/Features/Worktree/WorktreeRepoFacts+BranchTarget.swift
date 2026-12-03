@@ -78,7 +78,7 @@ extension WorktreeRepoFacts {
 
   /// 手元のローカルブランチが、PR の head と同じ GitHub のブランチか。
   private enum HeadMatch {
-    case same, other
+    case same, unverified
     /// まだ分からない（gh の確認か remote の正式名を待っている）。
     case pending
   }
@@ -171,7 +171,7 @@ extension WorktreeRepoFacts {
       else { return target }
       switch localBranch(head.branch, matches: head) {
       case .same: return target
-      case .other: return .unavailable(.localBranchUnverified(head.branch))
+      case .unverified: return .unavailable(.localBranchUnverified(head.branch))
       case .pending: return .pending
       }
     case .named(let name, let repo?):
@@ -211,11 +211,11 @@ extension WorktreeRepoFacts {
   /// `head` と等しいか。gh が使えないと決まったら、PR の自動の結び付けと同じく確かめられないものとして扱う。
   private func localBranch(_ name: String, matches head: GitHubBranchRef) -> HeadMatch {
     guard let probed = probedGitHubState else { return .pending }
-    guard probed == .ready else { return .other }
+    guard probed == .ready else { return .unverified }
     guard case .settled(let resolved) = remoteLedger else { return .pending }
     let identity = GitHubBranchIdentities(resolved: resolved, localBranches: localBranches)
       .local(name)
-    return identity == .ref(head) ? .same : .other
+    return identity == .ref(head) ? .same : .unverified
   }
 
   /// `repo` のブランチ。そのリポジトリが手元のいずれかの remote でなければ扱えない。
