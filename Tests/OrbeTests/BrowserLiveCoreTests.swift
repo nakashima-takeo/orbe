@@ -249,3 +249,115 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     return addr
   }
 }
+
+extension BrowserLiveCoreTests {
+  /// `HEAD` の `Content-Type` 欠落時 `GET` 1 回フォールバック、同一オリジン 3xx の 2 ホップ上限、
+  /// 接続拒否・ヘッダ完結前切断の `.retryable`、および `.nonHTML` と `.retryable` 混在時の最終分類を守る。
+  func testHTTPProberHandlesMissingContentTypeFallbackRedirectHopCapAndRetryable() throws {
+    let prober = LoopbackBrowserLiveHTTPProber(timeoutMs: 400)
+    try assertMissingContentTypeFallsBackToGET(prober: prober)
+    try assertRedirectExceedingTwoHopsReturnsNonHTML(prober: prober)
+    try assertRefusedTruncatedAndMixedAddressesClassifyRetryableVsNonHTML(prober: prober)
+  }
+
+  private func assertMissingContentTypeFallsBackToGET(
+    prober: LoopbackBrowserLiveHTTPProber
+  ) throws {
+    let lock = NSLock()
+    var methods: [String] = []
+    let listener = try LoopbackListener(label: "test.browser.live.prober.ct")
+    defer { listener.stop() }
+    listener.start { fd in
+      defer { Darwin.close(fd) }
+      var buf = [UInt8](repeating: 0, count: 1024)
+      let n = Darwin.recv(fd, &buf, buf.count, 0)
+      guard n > 0, let req = String(bytes: buf[0..<n], encoding: .utf8) else { return }
+      let method = req.split(separator: " ").first.map(String.init) ?? ""
+      lock.withLock { methods.append(method) }
+      let response =
+        method == "HEAD"
+        ? "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        : "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<p>ok</p>"
+      _ = response.utf8CString.withUnsafeBufferPointer { ptr in
+        Darwin.send(fd, ptr.baseAddress, response.utf8.count, 0)
+      }
+    }
+    XCTAssertEqual(
+      prober.probe(
+        addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: listener.port),
+      .html, "HEAD 200 で Content-Type 欠落時は GET へフォールバックして HTML を受理する")
+    XCTAssertEqual(lock.withLock { methods }, ["HEAD", "GET"])
+  }
+
+  private func assertRedirectExceedingTwoHopsReturnsNonHTML(
+    prober: LoopbackBrowserLiveHTTPProber
+  ) throws {
+    let lock = NSLock()
+    var paths: [String] = []
+    let listener = try LoopbackListener(label: "test.browser.live.prober.hops")
+    defer { listener.stop() }
+    listener.start { fd in
+      defer { Darwin.close(fd) }
+      var buf = [UInt8](repeating: 0, count: 1024)
+      let n = Darwin.recv(fd, &buf, buf.count, 0)
+      guard n > 0, let req = String(bytes: buf[0..<n], encoding: .utf8) else { return }
+      let path = req.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+      lock.withLock { paths.append(path) }
+      let response: String
+      switch path {
+      case "/": response = "HTTP/1.1 302 Found\r\nLocation: /h1\r\n\r\n"
+      case "/h1": response = "HTTP/1.1 302 Found\r\nLocation: /h2\r\n\r\n"
+      case "/h2": response = "HTTP/1.1 302 Found\r\nLocation: /h3\r\n\r\n"
+      default: response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+      }
+      _ = response.utf8CString.withUnsafeBufferPointer { ptr in
+        Darwin.send(fd, ptr.baseAddress, response.utf8.count, 0)
+      }
+    }
+    XCTAssertEqual(
+      prober.probe(
+        addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: listener.port),
+      .nonHTML, "同一オリジン 3xx が 2 ホップを超えたら追跡を打ち切って .nonHTML を返す")
+    XCTAssertEqual(lock.withLock { paths }, ["/", "/h1", "/h2"])
+  }
+
+  private func assertRefusedTruncatedAndMixedAddressesClassifyRetryableVsNonHTML(
+    prober: LoopbackBrowserLiveHTTPProber
+  ) throws {
+    let closedPort = try LocalLoopbackHTTPServer.reserveClosedPort()
+    XCTAssertEqual(
+      prober.probe(addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: closedPort),
+      .retryable, "未待ち受けポートへの接続拒否は .retryable を返す")
+
+    let eofListener = try LoopbackListener(label: "test.browser.live.prober.eof")
+    defer { eofListener.stop() }
+    eofListener.start { fd in
+      defer { Darwin.close(fd) }
+      let partial = "HTTP/1.1 200 OK\r\nContent-Type: text/html"
+      _ = partial.utf8CString.withUnsafeBufferPointer { ptr in
+        Darwin.send(fd, ptr.baseAddress, partial.utf8.count, 0)
+      }
+    }
+    XCTAssertEqual(
+      prober.probe(
+        addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: eofListener.port),
+      .retryable, "ヘッダ終端到達前の切断は .retryable を返す")
+
+    let jsonListener = try LoopbackListener(label: "test.browser.live.prober.json")
+    defer { jsonListener.stop() }
+    jsonListener.start { fd in
+      defer { Darwin.close(fd) }
+      var buf = [UInt8](repeating: 0, count: 1024)
+      _ = Darwin.recv(fd, &buf, buf.count, 0)
+      let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}"
+      _ = resp.utf8CString.withUnsafeBufferPointer { ptr in
+        Darwin.send(fd, ptr.baseAddress, resp.utf8.count, 0)
+      }
+    }
+    XCTAssertEqual(
+      prober.probe(
+        addresses: [.ipv4("127.0.0.1"), .ipv6("::1")],
+        displayHost: "localhost", port: jsonListener.port),
+      .nonHTML, "1 件目が .nonHTML で後続が接続不能 (.retryable) のときは .nonHTML へ落ち着く")
+  }
+}
