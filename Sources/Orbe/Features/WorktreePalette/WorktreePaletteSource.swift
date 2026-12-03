@@ -178,7 +178,7 @@ enum WorktreePaletteListBuilder {
     case .newBranch(let name): name
     case .undecided(.remoteFetch): name
     case .undecided(.gitAnswer): gitAnswer?.isValid == true && rules.allows(name) ? name : nil
-    case .empty, .number, .existing, .naturalLanguage: nil
+    case .empty, .number, .existing, .uncreatable: nil
     }
   }
 
