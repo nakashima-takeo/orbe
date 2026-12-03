@@ -8,7 +8,8 @@ import XCTest
 /// 扱えない対象は理由つきで答えて worktree を作らない。
 ///
 /// 壊れると何が起きるか: 新しいパレットで Issue を選んで ↵ を押すと、既にある `issue/<N>` を開かずに同名の別物を
-/// 作ろうとして失敗する。fork の main から出た PR で、自分の main の worktree が開く。自分の remote に無いリポジトリの
+/// 作ろうとして失敗する。fork の構成で、自分の fork に push 済みの `issue/<N>` を開けないか、同僚の fork のブランチで
+/// 作業が始まる。fork の main から出た PR で、自分の main の worktree が開く。自分の remote に無いリポジトリの
 /// PR で、無関係なブランチから worktree ができる。
 extension WorktreePaletteRemoteLedgerProviderTests {
   private struct NotPrepared: Error {
@@ -52,6 +53,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     .issue(try XCTUnwrap(GitHubItemID(repo: repository, number: number)))
   }
 
+  /// remote のブランチを fetch 済みの状態にする（remote 追跡 ref を手元に置く）。
+  private func fetched(_ remoteBranch: String) {
+    XCTAssertTrue(git(["commit", "-q", "--allow-empty", "-m", remoteBranch]).isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/\(remoteBranch)", "HEAD"]).isSuccess)
+  }
+
   // MARK: - Issue
 
   func testAnIssueReusesItsExistingBranch() throws {
@@ -89,6 +96,53 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     XCTAssertEqual(plan, .unavailable(.noRemote(GitHubRepoName(nameWithOwner: "x/y"))))
     XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
+  }
+
+  /// fork の構成（origin が自分の fork、upstream が本体）では、本体の Issue のブランチを、自分が push する origin →
+  /// Issue のリポジトリの upstream の順に探す。
+  func testAnIssueBranchIsLookedUpInThePushRemoteThenInTheIssuesRepository() throws {
+    addRemote("origin", "me/r")
+    addRemote("upstream", "org/r")
+    let subject = try issue("org/r", 12)
+    fetched("upstream/issue/12")
+
+    XCTAssertEqual(
+      try settledPlan(subject).0,
+      .open(.remoteBranch(name: "upstream/issue/12", existingWorktree: nil)),
+      "Issue のリポジトリにだけあれば、それを開く")
+
+    fetched("origin/issue/12")
+
+    XCTAssertEqual(
+      try settledPlan(subject).0,
+      .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
+      "push 先にもあれば、push 先のほうを開く")
+  }
+
+  /// `remote.pushDefault` が origin 以外を指すなら、その remote が push 先。Issue のブランチも、`start_task` に
+  /// 名前で渡したブランチ（タスクに Issue・PR が紐付いていないとき）も、その remote から開く。
+  func testTheWorkBranchIsOpenedFromTheRemoteOfPushDefault() throws {
+    addRemote("origin", "org/r")
+    addRemote("fork", "me/r")
+    XCTAssertTrue(git(["config", "remote.pushDefault", "fork"]).isSuccess)
+    fetched("fork/issue/12")
+    let opened = WorktreeBranchPlan.open(
+      .remoteBranch(name: "fork/issue/12", existingWorktree: nil))
+
+    XCTAssertEqual(try settledPlan(try issue("org/r", 12)).0, opened)
+    XCTAssertEqual(try settledPlan(.named("issue/12", in: nil)).0, opened)
+  }
+
+  /// push 先でも Issue のリポジトリでもない remote（同僚の fork）にだけあるブランチは、Issue のブランチとして開かない。
+  func testAnIssueBranchOnlyInAColleaguesForkIsNotOpened() throws {
+    addRemote("origin", "me/r")
+    addRemote("upstream", "org/r")
+    addRemote("bob", "bob/r")
+    fetched("bob/issue/12")
+
+    let (plan, _) = try settledPlan(try issue("org/r", 12))
+
+    XCTAssertEqual(plan, .unavailable(.cannotCreate("issue/12")))
   }
 
   // MARK: - PR
