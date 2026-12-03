@@ -1,0 +1,154 @@
+import Darwin
+import Foundation
+
+/// プロセスの同一性（PID 再利用によるキャッシュ誤判定を防ぐため開始時刻を併記する）。
+struct BrowserLiveProcessIdentity: Hashable, Sendable {
+  let pid: pid_t
+  let startSec: UInt64
+  let startUsec: UInt64
+}
+
+/// ループバック限定の HTTP プローブ接続先アドレス。
+enum BrowserLiveProbeAddress: Hashable, Sendable {
+  case ipv4(String)
+  case ipv6(String)
+
+  var hostString: String {
+    switch self {
+    case .ipv4(let host), .ipv6(let host): host
+    }
+  }
+
+  var isStandardLoopback: Bool {
+    switch self {
+    case .ipv4(let host): host == "127.0.0.1"
+    case .ipv6(let host): host == "::1"
+    }
+  }
+}
+
+/// OS 観測層（`BrowserLiveEngine`）のキー。workspace を一切含まない。
+struct BrowserLiveObservedKey: Hashable, Comparable, Sendable {
+  let worktreeRoot: String
+  let displayHost: String
+  let port: UInt16
+
+  static func < (lhs: BrowserLiveObservedKey, rhs: BrowserLiveObservedKey) -> Bool {
+    (lhs.worktreeRoot, lhs.port, lhs.displayHost) < (rhs.worktreeRoot, rhs.port, rhs.displayHost)
+  }
+}
+
+/// workspace 投影層（`BrowserLiveStore`）のキー。
+struct BrowserLiveEndpointKey: Hashable, Sendable {
+  let workspaceId: UUID
+  let displayHost: String
+  let port: UInt16
+}
+
+/// 監視対象 worktree に一致したローカル TCP LISTEN ソケット（代表 PID へ畳み込み済み）。
+struct BrowserLiveListeningSocket: Equatable, Sendable {
+  let worktreeRoot: String
+  let displayHost: String
+  let port: UInt16
+  let identity: BrowserLiveProcessIdentity
+  let probeAddresses: [BrowserLiveProbeAddress]
+
+  var observedKey: BrowserLiveObservedKey {
+    BrowserLiveObservedKey(worktreeRoot: worktreeRoot, displayHost: displayHost, port: port)
+  }
+}
+
+/// HTML 応答が確認された稼働中サーバー（workspace 非依存）。
+struct BrowserLiveObservedServer: Equatable, Sendable {
+  let key: BrowserLiveObservedKey
+  let identity: BrowserLiveProcessIdentity
+  let url: URL
+  let isBaseline: Bool
+
+  var worktreeRoot: String { key.worktreeRoot }
+  var displayHost: String { key.displayHost }
+  var port: UInt16 { key.port }
+}
+
+/// `BrowserLiveMonitor` から `BrowserSession` へ渡す OS 観測スナップショット。
+struct BrowserLiveObservedSnapshot: Equatable, Sendable {
+  let running: [BrowserLiveObservedServer]
+
+  static let empty = BrowserLiveObservedSnapshot(running: [])
+}
+
+/// workspace ごとの監視対象 worktree ルート集合（正準化済みパス）。
+struct BrowserLiveWorkspaceTarget: Equatable, Sendable {
+  let workspaceId: UUID
+  let roots: Set<String>
+}
+
+/// workspace 投影後の `LIVE` エントリ状態。
+enum BrowserLiveEntryState: Equatable, Sendable {
+  case running
+  case stopped(stoppedAt: Date)
+}
+
+/// workspace ごとの `LIVE` 表示実体（DB 非永続・workspace 固有 `id`）。
+struct BrowserLiveEntry: Identifiable, Equatable, Sendable {
+  let id: UUID
+  let workspaceId: UUID
+  var worktreeRoot: String
+  let displayHost: String
+  let port: UInt16
+  let url: URL
+  var state: BrowserLiveEntryState
+
+  var endpointKey: BrowserLiveEndpointKey {
+    BrowserLiveEndpointKey(workspaceId: workspaceId, displayHost: displayHost, port: port)
+  }
+
+  var isRunning: Bool {
+    if case .running = state { return true }
+    return false
+  }
+
+  var stoppedAt: Date? {
+    if case .stopped(let date) = state { return date }
+    return nil
+  }
+
+  /// 外部ブラウザ自動転送ルール照合用の正規化ホスト。
+  var handoffHost: String? {
+    BrowserURLInput.normalizedHost(for: url)
+  }
+
+  var hostPortLabel: String {
+    BrowserLivePortFilter.hostPortLabel(displayHost: displayHost, port: port)
+  }
+
+  var worktreeLabel: String {
+    BrowserLivePortFilter.worktreeLabel(for: worktreeRoot)
+  }
+
+  /// 指定 URL がこの LIVE サーバーと同一の平文 HTTP ループバック先かを判定する。
+  func matchesServer(url target: URL) -> Bool {
+    guard let components = URLComponents(url: target, resolvingAgainstBaseURL: true),
+      components.scheme?.lowercased() == "http",
+      let host = BrowserURLInput.normalizedHost(for: target)
+    else { return false }
+    let resolvedPort: Int
+    if let portRange = components.rangeOfPort, !portRange.isEmpty {
+      guard let explicitPort = components.port, (1...65535).contains(explicitPort) else {
+        return false
+      }
+      resolvedPort = explicitPort
+    } else {
+      resolvedPort = 80
+    }
+    guard resolvedPort == Int(port) else { return false }
+    return BrowserLivePortFilter.matchesDisplayHost(host, displayHost: displayHost)
+  }
+}
+
+/// ローカル HTTP プローブの判定結果。
+enum BrowserLiveProbeResult: Equatable, Sendable {
+  case html
+  case nonHTML
+  case retryable
+}
