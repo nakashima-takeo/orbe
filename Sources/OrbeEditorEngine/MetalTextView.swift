@@ -22,8 +22,10 @@ final class MetalTextView: TextSurfaceInputView {
       overview.surface = surface
     }
   }
-  /// 出来事を受ける面（置き場の全体に載っている面）。
+  /// 点を持たない出来事を受ける面（キーの行き先の面）。点を持つ出来事は点の下の面が受ける（→ `SurfacePlace.surface(at:)`）。
   var surface: MetalTextSurface? { place?.keySurface }
+  /// 落とす位置の印を出している面。
+  weak var dropSurface: MetalTextSurface?
   private var observers: [NSObjectProtocol] = []
   let pointer = MouseSelection()
   /// 俯瞰の押下・ドラッグ・ホバー。
@@ -271,20 +273,23 @@ final class MetalTextView: TextSurfaceInputView {
   /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。俯瞰の上の押下は俯瞰が受ける
   /// （テキストの選択・ドラッグ＆ドロップは始まらない。窓からは焦点を取らない子 `OverviewHitView` を経て届く）。
   override func mouseDown(with event: NSEvent) {
-    surface?.userDidInput()
-    if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
-    guard let surface else { return }
+    guard let surface = place?.surface(at: point) else { return }
+    surface.userDidInput()
+    if composing, inputContext?.handleEvent(event) == true { return }
     surface.input {
       if overview.mouseDown(at: point) { return }
-      pointer.mouseDown(event, in: self, target: surface.target(at: point))
+      let target = surface.target(at: point)
+      place?.press(surface, target)
+      pointer.surface = surface
+      pointer.mouseDown(event, in: self, target: target)
     }
   }
 
   override func mouseDragged(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
-    surface?.input {
+    pointer.surface?.input {
       if overview.mouseDragged(to: point) { return }
       pointer.mouseDragged(event, in: self)
     }
@@ -293,7 +298,7 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseUp(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
-    surface?.input {
+    pointer.surface?.input {
       if overview.mouseUp(at: point) { return }
       pointer.mouseUp(event, in: self)
     }
@@ -309,8 +314,13 @@ final class MetalTextView: TextSurfaceInputView {
   /// DefaultKeyBinding の連続セレクタ）も、IME が「確定 → 次の未確定」を続けて呼ぶ打鍵も、呼び出しごとの状態はその場で
   /// 更新し、描くのは打鍵の後の 1 状態だけ。打鍵の時刻は取引が材料へ添える（打鍵→画面の遅れ）。
   override func keyDown(with event: NSEvent) {
-    surface?.userDidInput()
-    surface?.input(keystroke: event.timestamp) { interpretKeyEvents([event]) }
+    guard let surface else {
+      // 面の並びでキーの行き先が無い間も、スクロールだけのキーは並びが受ける。
+      place?.inputScope { interpretKeyEvents([event]) }
+      return
+    }
+    surface.userDidInput()
+    surface.input(keystroke: event.timestamp) { interpretKeyEvents([event]) }
   }
 
   override func becomeFirstResponder() -> Bool {

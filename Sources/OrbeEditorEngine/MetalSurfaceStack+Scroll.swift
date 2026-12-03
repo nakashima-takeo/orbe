@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import simd
 
 /// 出した区画の列——区画の id・載っていた面・上端。
 struct CommittedSections {
@@ -29,19 +30,47 @@ extension MetalSurfaceStack {
     return (SIMD2(limits.wraps ? 0 : shown.x, shown.y - top), limits)
   }
 
+  /// 位置 `p`（載っている面 `surface` の座標）を、並びの範囲に収める。
+  func clamp(_ p: SIMD2<Double>, of surface: MetalTextSurface) -> SIMD2<Double> {
+    let top = top(of: surface) ?? 0
+    let maximum = simd_max(place.scroll.peek(at: CACurrentMediaTime()).limits.maximum, .zero)
+    return SIMD2(min(max(0, p.x), maximum.x), min(max(-top, p.y), maximum.y - top))
+  }
+
   /// 載っている面 `surface` が、面の座標で置いた位置 `p` を、並びの位置として置く。
   func place(_ p: SIMD2<Double>, from surface: MetalTextSurface) {
     pendingPosition = SIMD2(p.x, p.y + (top(of: surface) ?? 0))
     place.flushLater()
   }
 
-  /// Home は並びの頭、End は区画の全体の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
-  func scrollToEdge(end: Bool) {
-    let now = place.scroll.peek(
-      at: CACurrentMediaTime(), shift: anchorShift(at: CACurrentMediaTime()), limits: limits(),
-      place: pendingPosition
+  /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
+  private var shownPosition: SIMD2<Double> {
+    let t = CACurrentMediaTime()
+    return place.scroll.peek(
+      at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
     ).position
-    pendingPosition = SIMD2(now.x, end ? max(0, geometry.total - Double(size.height)) : 0)
+  }
+
+  /// PageUp・PageDown——並びの見えている高さから 1 行を残した量ずつ。
+  func scrollPages(_ pages: Int) {
+    let line = limits().lineHeight
+    scrollBy(Double(pages) * max(line, Double(size.height) - line))
+  }
+
+  func scrollLines(_ lines: Int) {
+    scrollBy(Double(lines) * limits().lineHeight)
+  }
+
+  /// Home は並びの頭、End は区画の全体の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
+  func scrollToDocumentEdge(end: Bool) {
+    pendingPosition = SIMD2(
+      shownPosition.x, end ? max(0, geometry.total - Double(size.height)) : 0)
+    place.flushLater()
+  }
+
+  private func scrollBy(_ dy: Double) {
+    let now = shownPosition
+    pendingPosition = SIMD2(now.x, now.y + dy)
     place.flushLater()
   }
 

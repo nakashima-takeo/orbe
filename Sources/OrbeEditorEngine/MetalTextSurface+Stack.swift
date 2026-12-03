@@ -8,9 +8,12 @@ extension MetalTextSurface {
   /// から移る。
   func move(to stack: SurfacePlace?) {
     guard stack !== stackPlace else { return }
+    primarySite?.editor.finishComposition(.commit)
     place.flush()
     stackPlace = stack
     stackedLimits = nil
+    bodySite.placeDidChange()
+    for site in fields.values { site.placeDidChange() }
     let id = id
     let own = ownPlace.id
     RenderThread.shared.perform { renderer in

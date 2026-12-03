@@ -76,7 +76,7 @@ extension MetalTextSurface {
     }
   }
 
-  // MARK: - スクロールだけのキー（キャレットは動かない）
+  // MARK: - スクロールだけのキー（キャレットは動かない。面の並びでは並びが受ける）
 
   /// PageUp・PageDown——見えている高さから 1 行を残した量ずつ。
   func scrollPages(_ pages: Int) {
@@ -88,13 +88,8 @@ extension MetalTextSurface {
     scrollBy(Double(lines) * Double(config.lineHeight))
   }
 
-  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。面の並びに
-  /// 載っている面は、並びの頭と終わりへ送る（→ `MetalSurfaceStack.scrollToEdge`）。
+  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。
   func scrollToDocumentEdge(end: Bool) {
-    if let stack = stackPlace?.stack {
-      stack.scrollToEdge(end: end)
-      return
-    }
     let bottom = pairGroup.compactMap { surface in
       surface.currentContent.map {
         surface.rows.totalHeight(lineCount: $0.text.lineCount)
@@ -108,6 +103,12 @@ extension MetalTextSurface {
   private func scrollBy(_ dy: Double) {
     let now = scrollPosition
     place(SIMD2(now.x, now.y + dy))
+  }
+
+  /// 位置 `p` を置ける位置に収める——面自身の置き場では範囲 `limits`、面の並びでは並びの範囲（面の座標で）。
+  func clampedScroll(_ p: SIMD2<Double>, limits: ScrollPhysics.Limits) -> SIMD2<Double> {
+    if let stack = stackPlace?.stack { return stack.clamp(p, of: self) }
+    return simd_clamp(p, .zero, simd_max(limits.maximum, .zero))
   }
 
   /// 位置を置く（アニメーションしない。取引の終わりに置く）。

@@ -24,9 +24,24 @@ final class EditingSite {
   /// 材料の箱で入力欄の場を引く通し番号（本文は 0）。
   let serial: Int
   private(set) lazy var editor = SurfaceEditor(site: self)
-  /// 入力の文脈（場ごとに 1 つ——macOS の入力ソースの書類ごとの切り替えが場ごとに効く）。面の view は主の場の文脈を
-  /// 返す。テストは偽の IME に差し替える。
-  lazy var inputContext: NSTextInputContext? = NSTextInputContext(client: surface.place.view)
+  /// 入力の文脈（場ごとに 1 つ——macOS の入力ソースの書類ごとの切り替えが場ごとに効く）。置き場の view は主の場の文脈を
+  /// 返す。受け手は面が載っている置き場の view で、面が置き場を替えると作り直す（→ `placeDidChange`）。テストは偽の IME
+  /// に差し替える。
+  var inputContext: NSTextInputContext? {
+    get {
+      if let madeInputContext { return madeInputContext }
+      let made = NSTextInputContext(client: surface.place.view)
+      madeInputContext = .some(made)
+      return made
+    }
+    set { madeInputContext = .some(newValue) }
+  }
+  private var madeInputContext: NSTextInputContext??
+
+  /// 面が載る置き場を替えた。入力の文脈を、次に要るときに新しい置き場の view で作り直す。
+  func placeDidChange() {
+    madeInputContext = nil
+  }
   /// 進行中の取引での、この場の取引の前の状態と差分（取引の外では nil）。
   var change: SiteChange?
   /// 入力欄の場を描いている絵の差し込みと、その中の文を打つ矩形（入力欄の場だけ。どの絵の差し込みにも無ければ nil）。

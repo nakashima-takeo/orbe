@@ -27,11 +27,11 @@ extension MetalTextView {
   /// 最前面のときだけポインタの形と ⌘ の URL の下線を出す。戻り値はポインタを持ったか。
   @discardableResult
   private func trackPointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags) -> Bool {
-    guard ownsPointer(at: windowPoint) else {
-      surface?.setLinkPointer(nil)
-      return false
-    }
-    pointer.updatePointer(at: windowPoint, flags: flags, in: self)
+    let point = convert(windowPoint, from: nil)
+    let under = ownsPointer(at: windowPoint) ? place?.surface(at: point) : nil
+    for surface in place?.surfaces ?? [] where surface !== under { surface.setLinkPointer(nil) }
+    guard let under else { return false }
+    pointer.updatePointer(at: windowPoint, flags: flags, of: under, in: self)
     return true
   }
 
@@ -53,7 +53,7 @@ extension MetalTextView {
 
   override func mouseExited(with event: NSEvent) {
     place?.inputScope {
-      surface?.setLinkPointer(nil)
+      for surface in place?.surfaces ?? [] { surface.setLinkPointer(nil) }
       hover(at: event.locationInWindow, inside: false)
     }
   }
@@ -73,7 +73,9 @@ extension MetalTextView {
   private func hover(at windowPoint: NSPoint, inside: Bool) {
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: inside)
-    surface?.hover(at: inside ? point : nil)
+    let under = inside ? place?.surface(at: point) : nil
+    for surface in place?.surfaces ?? [] where surface !== under { surface.hover(at: nil) }
+    under?.hover(at: point)
   }
 
   override func flagsChanged(with event: NSEvent) {

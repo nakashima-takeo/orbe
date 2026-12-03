@@ -32,8 +32,10 @@ extension MouseSelection {
   /// I ビーム。
   /// ⌘ を押している間は、面に焦点があれば本文の上のポインタの位置を面へ渡し、下線はその位置の下の URL に描画スレッドが
   /// そのコマの配置で引く（指カーソル・⌘クリックと同じ、面の焦点の判定）。スクロールで URL の矩形が動くので、矩形は登録せずその場の当たりで決める。
-  func updatePointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, in view: NSView) {
-    guard let surface else { return }
+  func updatePointer(
+    at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, of surface: MetalTextSurface,
+    in view: NSView
+  ) {
     let point = view.convert(windowPoint, from: nil)
     if view.bounds.contains(point) {
       switch surface.target(at: point) {

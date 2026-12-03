@@ -31,6 +31,8 @@ final class MetalSurfaceStack: SurfaceStack {
   private(set) var committedLimits: LimitsUpdate?
   /// 出す前の、並びに置いた位置。
   var pendingPosition: SIMD2<Double>?
+  /// キーと IME の行き先の面。
+  private weak var key: MetalTextSurface?
   /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
   private var lastHeights: [AnyHashable: Double] = [:]
   /// 並びの view の大きさ（pt）・倍率・描く色空間・見えているか。
@@ -70,6 +72,7 @@ final class MetalSurfaceStack: SurfaceStack {
     let surfaces = next.compactMap(\.surface)
     let kept = Set(surfaces.map(ObjectIdentifier.init))
     let before = Set(mounted.map(ObjectIdentifier.init))
+    if let key, !kept.contains(ObjectIdentifier(key)) { makeKey(nil) }
     for surface in mounted where !kept.contains(ObjectIdentifier(surface)) {
       surface.move(to: nil)
     }
@@ -84,8 +87,46 @@ final class MetalSurfaceStack: SurfaceStack {
     for surface in surfaces where !before.contains(ObjectIdentifier(surface)) {
       surface.move(to: place)
       surface.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
+      surface.updateFocus(false)
     }
     invalidate()
+  }
+
+  var keySurface: (any TextSurface)? {
+    get { key }
+    set { makeKey(newValue as? MetalTextSurface) }
+  }
+
+  /// 載っていればキーの行き先の面。
+  var keySurfaceIfMounted: MetalTextSurface? {
+    guard let key, indexBySurface[ObjectIdentifier(key)] != nil else { return nil }
+    return key
+  }
+
+  /// キーの行き先を面 `surface` にする（載っていない面なら行き先を無くす）。前の面の変換を確定し、並びの view に焦点が
+  /// あれば、前の面から焦点を外して次の面に移す。
+  func makeKey(_ surface: MetalTextSurface?) {
+    let next = surface.flatMap { indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil }
+    guard next !== key else { return }
+    let previous = key
+    previous?.primarySite?.editor.finishComposition(.commit)
+    key = next
+    let focused = place.isFocused
+    if place.isFirstResponder {
+      previous?.inputScope { previous?.primarySite?.editor.focusDidLeave() }
+      previous?.focusDidChange(false)
+      next?.focusDidChange(true)
+    }
+    previous?.updateFocus(false)
+    next?.updateFocus(focused)
+  }
+
+  /// 点（並びの view の座標）の下の区画の面（区画の中身が面でなければ nil。最後の区画は並びの下端まで）。
+  func surface(at point: CGPoint) -> MetalTextSurface? {
+    guard !sections.isEmpty else { return nil }
+    let y = Double(point.y) + place.scroll.peek(at: CACurrentMediaTime()).position.y
+    let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
+    return sections[index].surface
   }
 
   func close() {

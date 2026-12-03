@@ -75,7 +75,8 @@ extension SurfaceZonesTests {
     let shape = { (local: CGPoint) -> NSCursor in
       NSCursor.arrow.set()
       surface.place.view.pointer.updatePointer(
-        at: view.convert(self.viewPoint(surface, thread, local), to: nil), flags: [], in: view)
+        at: view.convert(self.viewPoint(surface, thread, local), to: nil), flags: [], of: surface,
+        in: view)
       return NSCursor.current
     }
     let line = hits.lines[0]

@@ -53,7 +53,8 @@ final class SurfaceDecorTests: EngineTestCase {
   private func hover(_ opened: Opened, at point: CGPoint, command: Bool = true) {
     let view = opened.surface.view
     opened.surface.place.view.pointer.updatePointer(
-      at: view.convert(point, to: nil), flags: command ? .command : [], in: view)
+      at: view.convert(point, to: nil), flags: command ? .command : [], of: opened.surface,
+      in: view)
   }
 
   private func focusedHost(_ text: String, name: String) throws -> Opened {

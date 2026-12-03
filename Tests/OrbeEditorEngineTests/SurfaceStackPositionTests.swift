@@ -44,19 +44,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(s.b.surface.viewport.lines.contains { $0.contains(20) })
   }
 
-  func testScrollKeysMoveTheStackFromAnySurface() throws {
-    let s = try makeStack()
-    s.b.surface.scrollPages(1)
-    s.stack.flush()
-    XCTAssertEqual(s.stack.position.y, 200 - line, accuracy: 0.001, "画面の外の面のキーでも、並びの今の位置から送る")
-    s.a.surface.scrollToDocumentEdge(end: true)
-    s.stack.flush()
-    XCTAssertEqual(s.stack.position.y, topB + 40 * line - 200, accuracy: 0.001, "End は全体の終わりを下端に")
-    s.b.surface.scrollToDocumentEdge(end: false)
-    s.stack.flush()
-    XCTAssertEqual(s.stack.position.y, 0, accuracy: 0.001)
-  }
-
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
     let s = try makeStack()
     place(s.stack, y: topB + 2 * line)

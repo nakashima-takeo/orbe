@@ -122,15 +122,18 @@ extension MetalTextView {
   /// ほかに当たらない所は本文を主にするだけで、押せる場所にはメニューを出さない。
   override func menu(for event: NSEvent) -> NSMenu? {
     let point = convert(event.locationInWindow, from: nil)
-    guard let surface, let host = surface.host, overview.area(at: point) == nil else { return nil }
+    guard let surface = place?.surface(at: point), let host = surface.host,
+      overview.area(at: point) == nil
+    else { return nil }
     let target = surface.target(at: point)
     switch target {
     case .button, .leadingMark: return nil
     default: break
     }
     surface.input {
-      surface.primarySite?.editor.finishComposition(.commit)
+      self.surface?.primarySite?.editor.finishComposition(.commit)
       window?.makeFirstResponder(self)
+      place?.press(surface, target)
       switch target {
       case .body:
         surface.setPrimary(.body)

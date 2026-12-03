@@ -12,6 +12,10 @@ public protocol SurfaceStack: AnyObject {
   /// 区画の列を丸ごと置く。区画の id は列の中で一意（破れば呼び手の誤り）。
   func setSections(_ sections: [StackSection])
 
+  /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文を押すと、その面に
+  /// 移る。行き先の面が並びから外れたら nil。
+  var keySurface: (any TextSurface)? { get set }
+
   /// 閉じる。載っている面を外す。
   func close()
 }

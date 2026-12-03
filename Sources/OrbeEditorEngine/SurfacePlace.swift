@@ -20,6 +20,8 @@ final class SurfacePlace {
   private var loadedView: MetalTextView?
   /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
   var inputDepth = 0
+  /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
+  private(set) var isFocused = false
   private var hasDisplayLink = false
 
   /// 面 `surface` 自身の置き場。
@@ -62,8 +64,27 @@ final class SurfacePlace {
   /// 載っている面。
   var surfaces: [MetalTextSurface] { stack?.mounted ?? surface.map { [$0] } ?? [] }
 
-  /// キーと IME の行き先の面。
-  var keySurface: MetalTextSurface? { surface }
+  /// キーと IME の行き先の面（面の並びでは並びが持つ。行き先が無ければ nil）。
+  var keySurface: MetalTextSurface? {
+    if let stack { return stack.keySurfaceIfMounted }
+    return surface
+  }
+
+  /// 点（view の座標）の下の面——全体に載っている面か、並びの点の下の区画の面。
+  func surface(at point: CGPoint) -> MetalTextSurface? {
+    if let stack { return stack.surface(at: point) }
+    return surface
+  }
+
+  /// 面 `surface` の点の下の行き先 `target` を押した。面の並びでは、本文・入力欄・絵の差し込みの選べる文を押せば、その面が
+  /// キーの行き先になる。
+  func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
+    guard let stack else { return }
+    switch target {
+    case .body, .field, .zoneText: stack.makeKey(surface)
+    case .button, .zoneSpace, .leadingMark, .foldBand: break
+    }
+  }
 
   // MARK: - view
 
@@ -98,7 +119,11 @@ final class SurfacePlace {
 
   /// 焦点（first responder で、窓が key）が変わりうる。
   func updateFocus(_ focused: Bool) {
+    isFocused = focused
     surface?.updateFocus(focused)
+    if let stack {
+      for surface in stack.mounted { surface.updateFocus(focused && surface === keySurface) }
+    }
   }
 
   func appearanceDidChange() {

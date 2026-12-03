@@ -69,7 +69,7 @@ extension MouseSelection {
     case .left(let distance): p.x -= horizontal(distance)
     case .right(let distance): p.x += horizontal(distance)
     }
-    p = simd_clamp(p, .zero, simd_max(limits.maximum, .zero))
+    p = surface.clampedScroll(p, limits: limits)
     switch drag {
     case .zoneText, .leadingMark:
       return extendVertically(edge, at: p, in: view)
