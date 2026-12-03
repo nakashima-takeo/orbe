@@ -100,30 +100,22 @@ extension WorktreeCreateBaseTests {
       FileManager.default.fileExists(atPath: dir.appendingPathComponent("wt-feat").path))
   }
 
-  /// remote 名で始まるローカルブランチ（`upstream/x`）をベースに選んだら、そのローカルブランチから作る。同じ名前の
-  /// remote のブランチを fetch しない（fetch すると同じ短い名前の ref が 2 つになり、git が作成を拒む）。
+  /// remote 名で始まるローカルブランチ（`upstream/x`）をベースに選んだら、同じ名前の remote 追跡 ref が手元にあっても、
+  /// そのローカルブランチから作り、その remote のブランチを fetch しない。
   func testALocalBranchNamedLikeARemoteBranchIsUsedAsItIs() throws {
     addUpstream()
+    XCTAssertTrue(run(["fetch", "-q", "upstream"], cwd: local).isSuccess)
+    let fetched = oid(["rev-parse", "refs/remotes/upstream/feat"], cwd: local)
+    _ = advance("feat")
     XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
     let provider = try start()
 
     let created = try resolve(provider, .newBranch(name: "issue/60", base: .ref("upstream/feat")))
 
     XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
-    XCTAssertFalse(exists("refs/remotes/upstream/feat"), "remote のブランチを fetch しない")
-  }
-
-  /// 同じ名前の remote 追跡 ref（`refs/remotes/upstream/feat`）が手元にあっても、ベースに選んだ名前はローカルブランチ
-  /// として渡す（短い名前のまま渡すと、git が 2 つの ref のどちらを指すのか決められず、作成に失敗する）。
-  func testALocalBranchNamedLikeAFetchedRemoteBranchIsUsedAsItIs() throws {
-    addUpstream()
-    XCTAssertTrue(run(["fetch", "-q", "upstream"], cwd: local).isSuccess)
-    XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
-    let provider = try start()
-
-    let created = try resolve(provider, .newBranch(name: "issue/61", base: .ref("upstream/feat")))
-
-    XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
+    XCTAssertEqual(
+      oid(["rev-parse", "refs/remotes/upstream/feat"], cwd: local), fetched,
+      "remote のブランチを fetch しない")
   }
 
   /// リモートブランチの行は、同じ名前のローカルブランチ（`upstream/feat`）があっても、その remote のブランチから作り、
