@@ -14,7 +14,7 @@ final class SurfaceStackTests: EngineTestCase {
   func testSectionsStackInOrderWithoutGaps() throws {
     let stacked = try makeStack()
     let (stack, a, b) = (stacked.stack, stacked.a, stacked.b)
-    let shot = try pixelShot(stack)
+    let shot = try stack.pixelShot()
     XCTAssertTrue(shot.rowHasInk(9), "区画 0 の面の 1 行目（並びの上端から。上端の余白は無い）")
     XCTAssertTrue(shot.rowHasInk(2 * line + 9), "区画 0 の面の 3 行目")
     for y in stride(from: 3 * line + 2, to: 3 * line + 48, by: 4) {
@@ -32,7 +32,7 @@ final class SurfaceStackTests: EngineTestCase {
     stack.flush()
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, 30)))
-    let shot = try pixelShot(stack)
+    let shot = try stack.pixelShot()
     XCTAssertTrue(shot.rowHasInk(3 * line - 30 - 9), "区画 0 の面の 3 行目が 30pt 上に")
     XCTAssertFalse(shot.rowHasInk(3 * line + 50 - 30 - 4), "空きも一緒に動く")
     XCTAssertTrue(shot.rowHasInk(3 * line + 50 - 30 + 9), "区画 2 の面の 1 行目が 30pt 上に")
@@ -69,7 +69,7 @@ final class SurfaceStackTests: EngineTestCase {
       StackSection(id: "gap", body: .space(estimatedHeight: 50)),
       StackSection(id: "b", body: .surface(b.surface)),
     ])
-    let shot = try pixelShot(stack)
+    let shot = try stack.pixelShot()
     XCTAssertTrue(shot.rowHasInk(3 * line + 50 + 9), "空きにした区画は、面の最後の高さを保つ")
     XCTAssertFalse(shot.rowHasInk(9))
     withExtendedLifetime(a) {}
@@ -77,32 +77,47 @@ final class SurfaceStackTests: EngineTestCase {
 
   // MARK: - 足場
 
-  /// 並びと、区画 0 と区画 2 に載せた面。
-  private struct Stacked {
-    let stack: MetalSurfaceStack
-    let a: Opened
-    let b: Opened
-  }
-
   private func makeStack() throws -> Stacked {
-    let a = try open("let a = 1\nlet b = 2\nlet c = 3")
-    let b = try open("let x = 1\nlet y = 2")
+    try makeStack(a: "let a = 1\nlet b = 2\nlet c = 3", b: "let x = 1\nlet y = 2", height: 600)
+  }
+}
+
+/// 並びと、区画 0 と区画 2 に載せた面（区画 1 は高さ 50 の空き）。
+struct Stacked {
+  let stack: MetalSurfaceStack
+  let a: EngineTestCase.Opened
+  let b: EngineTestCase.Opened
+}
+
+@MainActor
+extension EngineTestCase {
+  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む。
+  func makeStack(a: String, b: String, height: Double) throws -> Stacked {
+    let a = try open(a)
+    let b = try open(b)
     let stack = MetalSurfaceStack()
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
-      size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
+      size: CGSize(width: 800, height: height), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
     stack.setSections([
       StackSection(id: "a", body: .surface(a.surface)),
       StackSection(id: "gap", body: .space(estimatedHeight: 50)),
       StackSection(id: "b", body: .surface(b.surface)),
     ])
+    stack.flush()
     return Stacked(stack: stack, a: a, b: b)
   }
+}
 
-  private func pixelShot(_ stack: MetalSurfaceStack) throws -> PixelShot {
-    let id = stack.place.id
-    stack.flush()
+extension MetalSurfaceStack {
+  /// 出す前の状態を出す。
+  func flush() { place.flush() }
+
+  /// 出す前の状態を出し、黒い地に今のコマを描いて撮る。
+  func pixelShot() throws -> PixelShot {
+    let id = place.id
+    flush()
     let image = try XCTUnwrap(
       RenderThread.shared.performAndWait {
         Transfer(
@@ -113,11 +128,9 @@ final class SurfaceStackTests: EngineTestCase {
       .value)
     return PixelShot(bytes: GlyphPixelTests.pixels(image), width: image.width, height: image.height)
   }
-}
 
-extension MetalSurfaceStack {
-  /// 出す前の状態を出す。
-  func flush() { place.flush() }
+  /// 並びの今の位置。
+  var position: SIMD2<Double> { place.scroll.peek(at: CACurrentMediaTime()).position }
 }
 
 extension PixelShot {

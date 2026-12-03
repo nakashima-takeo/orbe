@@ -1,0 +1,73 @@
+import AppKit
+import OrbeEditorCore
+
+/// 出した区画の列——区画の id・載っていた面・上端。
+struct CommittedSections {
+  /// 出したときの区画の列の版。
+  let revision: Int
+  let ids: [AnyHashable]
+  let surfaces: [ObjectIdentifier?]
+  let geometry: StackGeometry
+}
+
+/// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし。
+extension MetalSurfaceStack {
+  /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
+  /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
+  /// 並びの view の大きさ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の中で面が置いた位置を含む）
+  /// を当てた値。
+  func scrollState(of surface: MetalTextSurface, at t: Double) -> (
+    position: SIMD2<Double>, limits: ScrollPhysics.Limits
+  ) {
+    let top = top(of: surface) ?? 0
+    let placed = surface.transaction?.scrollTo.map { SIMD2($0.x, $0.y + top) } ?? pendingPosition
+    let shown = place.scroll.peek(
+      at: t, shift: anchorShift(at: t), limits: limits(), place: placed
+    ).position
+    var limits = ScrollPhysics.Limits()
+    (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
+    return (SIMD2(limits.wraps ? 0 : shown.x, shown.y - top), limits)
+  }
+
+  /// 載っている面 `surface` が、面の座標で置いた位置 `p` を、並びの位置として置く。
+  func place(_ p: SIMD2<Double>, from surface: MetalTextSurface) {
+    pendingPosition = SIMD2(p.x, p.y + (top(of: surface) ?? 0))
+    place.flushLater()
+  }
+
+  /// Home は並びの頭、End は区画の全体の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
+  func scrollToEdge(end: Bool) {
+    let now = place.scroll.peek(
+      at: CACurrentMediaTime(), shift: anchorShift(at: CACurrentMediaTime()), limits: limits(),
+      place: pendingPosition
+    ).position
+    pendingPosition = SIMD2(now.x, end ? max(0, geometry.total - Double(size.height)) : 0)
+    place.flushLater()
+  }
+
+  /// 見えている先頭を保つずらし——最後に出した区画の列で、見えている上端に掛かっていた区画（基準）を、今の列で同じ所に
+  /// 見せる量。基準より上の区画の高さの変化は全部ずらす。基準の区画は、中身が同じ面なら、その面の「見えている先頭の行を
+  /// 保つずらし」だけずらし、それ以外なら区画の頭からの距離を保つ（区画が縮んで距離が高さを超えたら、区画の下端）。基準の
+  /// 区画が列から消えたら、すぐ後ろに在った区画（無ければすぐ前）の頭を上端に置く。
+  func anchorShift(at t: Double) -> Double {
+    guard let committed, !committed.ids.isEmpty else { return 0 }
+    let y = place.scroll.peek(at: t, shift: 0, limits: nil, place: nil).position.y
+    let old = committed.geometry
+    let anchor = min(old.sections(from: y, to: y).lowerBound, committed.ids.count - 1)
+    let now = geometry
+    if let index = indexByID[committed.ids[anchor]] {
+      var offset = y - old.tops[anchor]
+      if let surface = sections[index].surface,
+        committed.surfaces[anchor] == ObjectIdentifier(surface)
+      {
+        offset += surface.pending.shift
+      } else {
+        offset = min(offset, now.height(of: index))
+      }
+      return now.tops[index] + offset - y
+    }
+    let after = committed.ids[(anchor + 1)...].lazy.compactMap { self.indexByID[$0] }.first
+    let before = committed.ids[..<anchor].reversed().lazy.compactMap { self.indexByID[$0] }.first
+    return ((after ?? before).map { now.tops[$0] } ?? 0) - y
+  }
+}

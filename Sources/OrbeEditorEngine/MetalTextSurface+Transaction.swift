@@ -129,9 +129,13 @@ extension MetalTextSurface {
     settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
     pending.limits = limits(lineCount: lineCount)
     if let p = position(after: finished, span: span) {
-      pending.position = p
-      Self.placementSerial += 1
-      pending.placement = Self.placementSerial
+      if let stack = stackPlace?.stack {
+        stack.place(p, from: self)
+      } else {
+        pending.position = p
+        Self.placementSerial += 1
+        pending.placement = Self.placementSerial
+      }
     }
     if let content = change.content { pending.content = content }
     let refocused = focused != finished.focused || primary != finished.primary

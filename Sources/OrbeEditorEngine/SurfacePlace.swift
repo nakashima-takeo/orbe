@@ -170,9 +170,11 @@ final class SurfacePlace {
   func scroll(_ input: ScrollInput) {
     inputScope {
       let group = scrollGroup
-      if group.flatMap(\.surfaces).contains(where: {
-        $0.pending.position != nil || $0.pending.limits != nil
-      }) {
+      if stack?.pendingPosition != nil || stack?.isDirty == true
+        || group.flatMap(\.surfaces).contains(where: {
+          $0.pending.position != nil || $0.pending.limits != nil
+        })
+      {
         flush()
       }
       guard scroll.apply(input) else { return }

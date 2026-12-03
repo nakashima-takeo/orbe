@@ -18,8 +18,19 @@ final class MetalSurfaceStack: SurfaceStack {
   }
 
   private(set) var sections: [Section] = []
+  /// 区画の id と、載っている面から、区画の番号を引く表。
+  private(set) var indexByID: [AnyHashable: Int] = [:]
+  private var indexBySurface: [ObjectIdentifier: Int] = [:]
   /// 載っている面（区画の順）。
   private(set) var mounted: [MetalTextSurface] = []
+  /// 区画の列か倍率が変わるたびに進む版（区画の上端の覚えを捨てる）。
+  private var sectionsRevision = 0
+  private var cachedGeometry: (key: [Int], geometry: StackGeometry)?
+  /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
+  private(set) var committed: CommittedSections?
+  private(set) var committedLimits: LimitsUpdate?
+  /// 出す前の、並びに置いた位置。
+  var pendingPosition: SIMD2<Double>?
   /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
   private var lastHeights: [AnyHashable: Double] = [:]
   /// 並びの view の大きさ（pt）・倍率・描く色空間・見えているか。
@@ -64,6 +75,12 @@ final class MetalSurfaceStack: SurfaceStack {
     }
     sections = next
     mounted = surfaces
+    indexByID = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1.id, $0) })
+    indexBySurface = Dictionary(
+      uniqueKeysWithValues: next.enumerated().compactMap { index, section in
+        section.surface.map { (ObjectIdentifier($0), index) }
+      })
+    sectionsRevision += 1
     for surface in surfaces where !before.contains(ObjectIdentifier(surface)) {
       surface.move(to: place)
       surface.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
@@ -82,6 +99,7 @@ final class MetalSurfaceStack: SurfaceStack {
     guard
       size != self.size || scale != self.scale || space != self.space || visible != self.visible
     else { return }
+    if scale != self.scale { sectionsRevision += 1 }
     (self.size, self.scale, self.space, self.visible) = (size, scale, space, visible)
     for surface in mounted {
       surface.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
@@ -102,15 +120,24 @@ final class MetalSurfaceStack: SurfaceStack {
     return surface.rows.totalHeight(lineCount: surface.currentContent?.text.lineCount ?? 1)
   }
 
-  /// 今の区画の上端と高さ。
+  /// 今の区画の上端と高さ（区画の列・倍率・載っている面の縦の並びと行の数が変わらない間は、覚えたものを使う）。
   var geometry: StackGeometry {
-    StackGeometry(
+    var key = [sectionsRevision]
+    key.reserveCapacity(1 + mounted.count * 2)
+    for surface in mounted {
+      key.append(surface.isClosed ? -1 : surface.rows.version)
+      key.append(surface.currentContent?.text.lineCount ?? 1)
+    }
+    if let cachedGeometry, cachedGeometry.key == key { return cachedGeometry.geometry }
+    let geometry = StackGeometry(
       heights: sections.lazy.map { section in
         switch section.body {
         case .surface(let surface): self.height(of: surface)
         case .space(let height): height
         }
       }, scale: Double(scale))
+    cachedGeometry = (key, geometry)
+    return geometry
   }
 
   /// 範囲の値——縦の端は、最後の区画が面ならその最後の項目の上端が見えている上端に来る位置（末尾の余白）、それ以外なら
@@ -133,24 +160,19 @@ final class MetalSurfaceStack: SurfaceStack {
 
   /// 区画の上端（面が載っていなければ nil）。
   func top(of surface: MetalTextSurface) -> Double? {
-    sections.firstIndex { $0.surface === surface }.map { geometry.tops[$0] }
+    indexBySurface[ObjectIdentifier(surface)].map { geometry.tops[$0] }
   }
 
-  /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
-  /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
-  /// 並びの view の大きさ）。
-  func scrollState(of surface: MetalTextSurface, at t: Double) -> (
-    position: SIMD2<Double>, limits: ScrollPhysics.Limits
-  ) {
-    let shown = place.scroll.peek(at: t, shift: 0, limits: nil, place: nil).position
-    var limits = ScrollPhysics.Limits()
-    (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
-    let top = top(of: surface) ?? 0
-    return (SIMD2(limits.wraps ? 0 : shown.x, shown.y - top), limits)
-  }
-
-  /// 置き場の材料へ書く区画の列と大きさ（変わっていなければ nil）。
-  func takeMaterialWrite() -> (@Sendable (inout PlaceMaterial) -> Void)? {
+  /// 出した——出した区画の列と範囲を覚え、置いた位置を手放し、置き場の材料へ書く区画の列と大きさを返す（変わって
+  /// いなければ nil）。
+  func didFlush(limits: LimitsUpdate) -> (@Sendable (inout PlaceMaterial) -> Void)? {
+    if committed?.revision != sectionsRevision || committed?.geometry.tops != geometry.tops {
+      committed = CommittedSections(
+        revision: sectionsRevision, ids: sections.map(\.id),
+        surfaces: sections.map { $0.surface.map(ObjectIdentifier.init) }, geometry: geometry)
+    }
+    committedLimits = limits
+    pendingPosition = nil
     guard isDirty else { return nil }
     isDirty = false
     let list = sections.map { section -> PlaceSection in

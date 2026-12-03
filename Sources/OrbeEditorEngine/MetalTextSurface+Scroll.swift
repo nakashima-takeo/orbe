@@ -88,8 +88,13 @@ extension MetalTextSurface {
     scrollBy(Double(lines) * Double(config.lineHeight))
   }
 
-  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。
+  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。面の並びに
+  /// 載っている面は、並びの頭と終わりへ送る（→ `MetalSurfaceStack.scrollToEdge`）。
   func scrollToDocumentEdge(end: Bool) {
+    if let stack = stackPlace?.stack {
+      stack.scrollToEdge(end: end)
+      return
+    }
     let bottom = pairGroup.compactMap { surface in
       surface.currentContent.map {
         surface.rows.totalHeight(lineCount: $0.text.lineCount)
@@ -187,28 +192,35 @@ extension MetalTextSurface {
   }
 
   /// 見えている範囲。先頭は縦の並びで先頭に見えている所（段の粒度の位置）で、端を越えて見せている分は端で数える。見えて
-  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。
+  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。面の並びに
+  /// 載っている面は、並びの見えている範囲と面の交わりで、交わりが無ければ見えている高さ 0。
   private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
     -> TextViewport?
   {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
-    let top = limits.clampedY(position)
     let lineCount = text.lineCount
+    var top = limits.clampedY(position)
+    var height = limits.viewport.y
+    if arrangement.stacked {
+      top = max(0, position.y)
+      height = min(rows.totalHeight(lineCount: lineCount), position.y + height) - top
+      guard height > 0 else { return .empty }
+    }
     let first = rows.item(atY: top)
     let key = ViewportLineRunsKey(
-      top: top, height: limits.viewport.y, lineCount: lineCount, rows: rows.version)
+      top: top, height: height, lineCount: lineCount, rows: rows.version)
     let lines: [ClosedRange<Int>]
     if let cached = viewportLineRuns, cached.key == key {
       lines = cached.lines
     } else {
       lines =
-        rows.lines(from: first, to: top + limits.viewport.y, lineCount: lineCount)
+        rows.lines(from: first, to: top + height, lineCount: lineCount)
         .map(rows.visibleRuns(in:)) ?? []
       viewportLineRuns = (key, lines)
     }
     return TextViewport(
       top: rows.position(of: first, atY: top, lineCount: lineCount),
-      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight), lines: lines)
+      visibleLines: CGFloat(height / limits.lineHeight), lines: lines)
   }
 }
 
