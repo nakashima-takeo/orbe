@@ -155,14 +155,14 @@ final class ChromeStatusRowTests: OrbeTestCase {
   // MARK: - タブ shrink-to-fit（純関数）
 
   private let gap = Chrome.tabGap
-  private let plus = Chrome.tabHeight
+  private let trailing = Chrome.tabHeight
   private let minW = Chrome.tabMinWidth
 
   /// 全タブ単独（セグメント化なし）の幅計算。
   private func widths(_ naturals: [CGFloat], available: CGFloat) -> [CGFloat] {
     StatusTabLayout.widths(
       naturals: naturals, segments: StatusTabLayout.singletons(count: naturals.count),
-      available: available, accessories: .init(plusSegment: nil, trailingWidth: plus))
+      available: available, accessories: .init(plusSegment: nil, trailingWidth: trailing))
   }
 
   /// 溢れ（比例縮小）: 全タブが自然幅に比例して縮み、短いタブも縮む（CSS flex shrink と同じ）。
@@ -171,7 +171,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
     let naturals: [CGFloat] = [100, 50, 100, 50]
     let available: CGFloat = 260  // 自然幅の合計 300 が room を超える幅
     let widths = widths(naturals, available: available)
-    let room = available - gap * 4 - plus
+    let room = available - gap * 4 - trailing
     XCTAssertEqual(widths.reduce(0, +), room, accuracy: 0.5, "床に達しない限り合計は room に一致")
     XCTAssertLessThan(widths[1], 50, "短いタブも比例して縮む")
     XCTAssertGreaterThan(widths[0], widths[1], "縮小後も自然幅の大小関係を保つ")
@@ -187,7 +187,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
       XCTAssertGreaterThanOrEqual(w, minW, "最小幅 \(minW) を下回らない")
       XCTAssertLessThan(w, 120, "溢れる時は縮む")
     }
-    let total = widths.reduce(0, +) + gap * CGFloat(widths.count) + plus
+    let total = widths.reduce(0, +) + gap * CGFloat(widths.count) + trailing
     XCTAssertGreaterThan(total, 300, "最小幅でも溢れたら合計 > available ＝横スクロールできる")
   }
 }
