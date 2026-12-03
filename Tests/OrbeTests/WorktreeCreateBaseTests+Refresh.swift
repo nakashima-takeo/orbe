@@ -58,7 +58,7 @@ extension WorktreeCreateBaseTests {
     XCTAssertEqual(creatingCalls, 1)
     XCTAssertEqual(head(of: path), originTip("stale"))
     XCTAssertEqual(oid(["rev-parse", "stale"], cwd: local), originTip("stale"), "ローカル ref が進む")
-    XCTAssertNil(palette.items.first { $0.name == "stale" }?.sync, "引き直しでピルが消える")
+    XCTAssertNil(palette.items.first { $0.label == "stale" }?.sync, "引き直しでピルが消える")
   }
 
   /// **分岐していれば進めない。** origin 側が書き換えられていたら ff 段で落ち、ローカルの ref は無傷。
@@ -141,7 +141,7 @@ extension WorktreeCreateBaseTests {
     -> WorktreeBranchSync
   {
     XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded }, "前提: 着地している")
-    let sync = try XCTUnwrap(palette.items.first { $0.name == "stale" }?.sync)
+    let sync = try XCTUnwrap(palette.items.first { $0.label == "stale" }?.sync)
     XCTAssertTrue(sync.isFastForwardable)
     return sync
   }

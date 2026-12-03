@@ -66,15 +66,19 @@ final class WorktreePaletteRefreshRowRenderTests: SnapshotTestCase {
 
   private func item(sync: WorktreeBranchSync? = nil) -> WorktreePaletteItem {
     WorktreePaletteItem(
-      glyph: .localBranch, name: "stale", detail: "1d前", sync: sync,
-      action: .open(.localBranch(name: "stale")), enter: .checkout("stale"))
+      kind: .branch(
+        WorktreeBranchItem(
+          tier: .notCheckedOut, name: "stale", path: nil, relativeDate: "1d前", status: nil,
+          sync: sync, pullRequest: nil, tabs: [], agentStateKind: nil, isCurrent: false,
+          destination: .localBranch(name: "stale"))))
   }
 
   private func render(_ item: WorktreePaletteItem) throws -> Data {
     try XCTUnwrap(
       renderPNG(
         WorktreePaletteRow(
-          item: item, selected: false, onTap: {}, onHoverEnter: {}),
+          item: item, selected: false, listFocused: true, baseName: nil,
+          mainIsOnDefaultBranch: false, onTap: {}, onHoverEnter: {}, onPickBase: {}),
         size: size, dark: true))
   }
 

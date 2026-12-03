@@ -22,20 +22,15 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     assertKind("-x", .naturalLanguage("-x"))
     assertKind("ログイン修正", .existing("ログイン修正"))
     assertKind("feat/remote", .existing("feat/remote"))
+    assertKind("origin/feat/remote", .existing("origin/feat/remote"))
     assertKind("feat/new", gitSaysValid: true, .newBranch("feat/new"))
     assertKind("bad..name", gitSaysValid: false, .naturalLanguage("bad..name"))
     assertKind("fix", gitSaysValid: true, .naturalLanguage("fix"))
   }
 
-  /// 決めるための材料（一覧・今の入力への git の答え・リモートの列挙）が揃うまでは未決定で、その間に自然文や
+  /// 決めるための材料（今の入力への git の答え・リモートの列挙）が揃うまでは未決定で、その間に自然文や
   /// 新規ブランチ名と読まない。
   func testUndecidedUntilTheFactsForTheCurrentInputArrive() {
-    XCTAssertEqual(
-      WorktreeQueryClassifier.classify("feat/new", rules: nil, gitAnswer: ("feat/new", true)),
-      .undecided(.rules), "一覧の着地前")
-    XCTAssertEqual(
-      WorktreeQueryClassifier.classify("#12", rules: nil, gitAnswer: nil), .number("12"),
-      "番号検索は一覧を待たない")
     XCTAssertEqual(
       WorktreeQueryClassifier.classify("feat/new", rules: rules, gitAnswer: ("feat/ne", true)),
       .undecided(.gitAnswer), "前の入力への答えは使わない")

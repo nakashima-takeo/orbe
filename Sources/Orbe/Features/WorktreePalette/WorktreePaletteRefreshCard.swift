@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// worktree パレットのカードの最新化モードの中身（ヘッダ中身・2 行の本文・フッター）。器は `WorktreePaletteCard` が持つ。
+/// worktree パレットのカードの最新化の中身（ヘッダ中身・右ペインの 2 行・フッター）。コンテナは `WorktreePaletteCard` が持つ。
 ///
-/// 選択・最新化中・作成中・失敗は**同じ 2 行の別の時点**で、失敗した「最新化して作成」だけが clean の
+/// 選択・最新化中・作成中・失敗は**同じ 2 行の別の時点**で、失敗した「最新化して作成」だけが掃除の
 /// 一部失敗の行と同じ部品（✕・danger 面・再試行）を着る。git の生の出力は載せず理由だけを言う。
 
 /// 最新化のヘッダ中身。名前＋遅れ（失敗時は理由）の一文が説明を兼ねる（本文は 2 行しか無い）。
@@ -59,12 +59,12 @@ struct WorktreePaletteRefreshHeader: View {
       .lineLimit(1)
       .fixedSize()
       .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
-      .padding(.vertical, Theme.Space.hair + 1)
+      .padding(.vertical, Theme.Space.hair)
       .background(Capsule().fill(background))
   }
 }
 
-/// 最新化の本文。見出し 1 本＋ 2 行で、パレットはその高さに縮む。
+/// 最新化の本文（右ペインに上詰め）。見出し 1 本＋ 2 行。
 struct WorktreePaletteRefreshList: View {
   @Bindable var model: WorktreePaletteRefreshModel
   let onConfirm: (WorktreePaletteStaleChoice) -> Void
@@ -77,7 +77,7 @@ struct WorktreePaletteRefreshList: View {
         .font(Font.theme.sectionLabel)
         .tracking(Theme.Typography.trackingLabel)
         .foregroundStyle(Color.theme.textMuted)
-        .padding(.top, Theme.Space.step)
+        .padding(.top, 3)
         .padding(.horizontal, 10)
         .padding(.bottom, 3)
       WorktreePaletteRefreshRow(
@@ -86,13 +86,7 @@ struct WorktreePaletteRefreshList: View {
       WorktreePaletteRefreshRow(
         model: model, choice: .asIs, onTap: { onConfirm(.asIs) }, onHoverEnter: { onHover(.asIs) })
     }
-    .padding(Theme.Space.note)
-    .background(
-      GeometryReader { geometry in
-        Color.clear.preference(
-          key: WorktreePaletteContentHeightKey.self, value: geometry.size.height)
-      }
-    )
+    .padding(6)
   }
 }
 
@@ -154,7 +148,7 @@ struct WorktreePaletteRefreshRow: View {
       SyncArrowView(direction: .down, em: Theme.Typography.workspaceName.pointSize)
         .foregroundStyle(Color.theme.accentPrimary)
     case .asIs:
-      Text("⎇").font(Font.theme.chrome).foregroundStyle(Color.theme.textMuted)
+      WorktreePaletteGlyph(kind: .branch, color: Color.theme.textMuted)
     }
   }
 

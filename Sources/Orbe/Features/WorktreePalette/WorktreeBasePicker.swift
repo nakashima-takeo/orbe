@@ -72,24 +72,19 @@ struct WorktreeBasePickerList: View {
           }
           ForEach(Array(model.items.enumerated()), id: \.offset) { index, candidate in
             WorktreePaletteRowFrame(
-              glyph: candidate.isRemote ? .remoteBranch : .localBranch, name: candidate.name,
-              detail: candidate.relativeDate, selected: index == model.selected,
-              onTap: { onConfirm(index) }, onHoverEnter: { model.hoverSelect(index) },
+              name: candidate.name, detail: candidate.relativeDate,
+              selected: index == model.selected, onTap: { onConfirm(index) },
+              onHoverEnter: { model.hoverSelect(index) },
+              leading: {
+                WorktreePaletteGlyph(
+                  kind: candidate.isRemote ? .remote : .branch, color: Color.theme.textMuted)
+              },
               trailing: { EmptyView() }
             )
             .id(index)
           }
         }
-        .padding(Theme.Space.note)
-        .background(
-          GeometryReader { geometry in
-            // 一覧と同じく上限で切る（Lazy の推定高がスクロールのたびに動いても、上限を超える件数では
-            // 値が止まり、カード全体が描き直されない）。
-            Color.clear.preference(
-              key: WorktreePaletteContentHeightKey.self,
-              value: min(geometry.size.height, WorktreePaletteCard.listCap))
-          }
-        )
+        .padding(6)
       }
       .scrollIndicators(.automatic)
       .onChange(of: model.selected) { proxy.scrollTo(model.selected) }

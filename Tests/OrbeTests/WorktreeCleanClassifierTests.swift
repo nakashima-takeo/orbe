@@ -32,11 +32,11 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         containment: .unmerged(count: 6), operation: .none))
     XCTAssertEqual(r.group, .caution)
     XCTAssertEqual(r.chips, [.ownCommits(6), .gone])
-    XCTAssertEqual(r.lossNotes, [.ownCommits(6)], "黄ピルの行は展開サブラインに損失の内訳を書く")
+    XCTAssertEqual(r.lossNotes, [.ownCommits(6)], "黄ピルの行は下部プレビューに損失の内訳を書く")
   }
 
   /// PR が MERGED で安全確認を全部通れば safe。失うものが無いので軸A は何も名乗らない。
-  /// merged PR チップが立つ行では証明ピル（`merged → main`）はピル枠を争わずサブラインへ降り
+  /// merged PR チップが立つ行では証明ピル（`merged → main`）はピル枠を争わず下部プレビューへ降り
   /// （同じ「merged」を 2 枚並べない）、`リモート反映済み` はマージが含意するので立たない
   /// ——残る右クラスタは PR チップ 1 枚。
   func testMergedPRPassingEveryCheckIsSafe() {
@@ -188,10 +188,10 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       r.overflowNotes, [.locked, .gone], "上限に載らなかった候補は溢れの受け皿へ回る")
   }
 
-  /// **detached の確認行もサブラインを開ける。** rebase 停止中の worktree は必ず detached で、
+  /// **detached の確認行も損失の内訳を持つ。** rebase 停止中の worktree は必ず detached で、
   /// 衝突中は未コミットも untracked も在るので軸A が 3 語競合する——ブランチが無いことを理由に
-  /// 閉じると、取り消せない削除の直前に失うものが画面から落ちる。
-  func testDetachedCautionRowCanStillOpenItsDetail() {
+  /// 内訳を落とすと、取り消せない削除の直前に失うものが画面から落ちる。
+  func testDetachedCautionRowStillCarriesItsLossNotes() {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/x", openPR: .none, status: GitWorktreeStatusCounts(modified: 2, untracked: 3),
@@ -205,18 +205,6 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertEqual(
       r.lossNotes, [.inProgress(.rebase), .uncommitted(2), .untracked(3)],
       "ピルから溢れた untracked も内訳に出る")
-    XCTAssertTrue(r.canExpandSubline, "ブランチが無くても書くことがあるなら開く")
-  }
-
-  /// 開くものが何も無い確認行は開かない（空のサブラインを作らない）。
-  func testCautionRowWithNothingToSayDoesNotExpand() {
-    let r = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", openPR: .none, status: clean, containment: .patchEquivalent(target: "main"),
-        operation: .none))
-    XCTAssertEqual(r.group, .caution)
-    XCTAssertTrue(r.vocabulary.isEmpty)
-    XCTAssertFalse(r.canExpandSubline)
   }
 
   /// open PR の行は安全群に入れない。安全群はブランチ削除が無条件になる群だが、
@@ -230,7 +218,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertFalse(r.deletesBranchImplicitly, "レビュー中のブランチを黙って消さない")
   }
 
-  /// 上限に載らなかったピル候補は、**損失でなくても**サブラインへ回る。
+  /// 上限に載らなかったピル候補は、**損失でなくても**溢れの受け皿へ回る（下部プレビューに出る）。
   /// 受け皿を損失の内訳と兼ねると、`locked` はピルからも内訳からも落ちて画面から消える——
   /// その行が安全群に入れない理由そのものなので、読めなくなると確認群にいる理由が説明されない。
   func testCappedPillsSurviveAsOverflow() {

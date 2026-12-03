@@ -177,8 +177,9 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
   }
 
   /// git の一覧が symlink 経由のパスで登録を返す worktree でも、その中で開けば「現在」の札が付き、
-  /// 開いた直後の選択はその worktree になる（⌘T ↵ が別の worktree を開かない）。
-  func testCurrentWorktreeRegisteredThroughASymlinkIsSelected() throws {
+  /// symlink 経由のパスで登録された worktree で開いても、その worktree の行は登録のパスで出て、ベースの「現在」は
+  /// その worktree のブランチになる。
+  func testCurrentWorktreeRegisteredThroughASymlinkIsTheCurrentBase() throws {
     let repo = try makeRepository()
     let real = dir.appendingPathComponent("real").path
     let link = dir.appendingPathComponent("link").path
@@ -199,10 +200,8 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
 
-    XCTAssertEqual(
-      model.items.filter(\.isCurrent).map(\.action), [.open(.directory(path: "\(link)/feat"))])
-    XCTAssertEqual(model.selectedItem?.action, .open(.directory(path: "\(link)/feat")))
-    XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」もその worktree のブランチ")
+    XCTAssertTrue(model.items.contains { $0.destination == .directory(path: "\(link)/feat") })
+    XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」はその worktree のブランチ")
   }
 
   /// `dir/repo` に 1 コミットのリポジトリを作る。

@@ -12,10 +12,11 @@ enum WorktreePalettePendingActivation: Equatable {
 
 /// ↵ の決定と預かり。
 extension WorktreePaletteModel {
-  /// ↵ による決定。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、決まった時点で実行する
-  /// （`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
+  /// ↵ による決定。左レールに居れば一覧へ移るだけ。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、
+  /// 決まった時点で実行する（`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
   func activate() {
     guard mode == .list, !isLocked else { return }
+    guard activePane == .list else { return focusList() }
     guard isSettled else {
       pendingActivation = .selection
       return settlePendingActivation()
@@ -30,7 +31,7 @@ extension WorktreePaletteModel {
     guard isCreateRowUndecided else { return true }
     switch selectedItem?.action {
     case .createBranch, nil: return false
-    case .open, .clean: return true
+    case .open: return true
     }
   }
 
@@ -39,8 +40,8 @@ extension WorktreePaletteModel {
   private var createIntentName: String? {
     switch selectedItem?.action {
     case .createBranch(let name): name
-    case nil: query
-    case .open, .clean: nil
+    case nil: query.trimmingCharacters(in: .whitespacesAndNewlines)
+    case .open: nil
     }
   }
 

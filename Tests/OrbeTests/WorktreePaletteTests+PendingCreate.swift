@@ -6,7 +6,7 @@ import XCTest
 /// 打った名前の意図で決まる。作れない名前は待たず、待つ間はそれを示す。
 ///
 /// 壊れると何が起きるか: 新しい名前を打って着地前に ↵ を押すと、着地で届いた名前の一部が一致するだけの
-/// 別のリモートブランチの worktree が作られて起動する（タスクから開いていればそのタスクも進行中になる）。
+/// 別のリモートブランチの worktree が作られて起動する。
 /// 作れない名前の ↵ が着地まで預かられ、その間 esc も入力も効かずに固まって見える。待つ間の画面が何も
 /// 言わず、作成行のタップが黙って捨てられる。
 @MainActor
@@ -24,17 +24,19 @@ extension WorktreePaletteTests {
     return (p, { executed })
   }
 
-  /// 着地した一覧（designSample にリモートブランチ・ローカルブランチを足したもの）を届ける。
+  /// 着地した一覧（見本にリモートブランチ・ローカルブランチを足したもの）を届ける。
   private func land(
     _ p: WorktreePaletteModel, remotes: [String], locals: [String] = []
   ) {
-    var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.remoteBranches.insert(
-      contentsOf: remotes.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) }, at: 0)
-    input.localBranches.insert(
-      contentsOf: locals.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) }, at: 0)
-    p.newBranchRules = newBranchRules(input)
-    rebuild(p, with: input)
+    p.rebuild(
+      creatableSource { input in
+        input.remoteBranches.insert(
+          contentsOf: remotes.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
+          at: 0)
+        input.localBranches.insert(
+          contentsOf: locals.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
+          at: 0)
+      })
   }
 
   // MARK: - 預けた意図で決まる
@@ -74,16 +76,16 @@ extension WorktreePaletteTests {
     let p = makeCreatableModel(remoteBranchesLanded: false)
     var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
-    type("login", into: p)
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank", "前提: 一致する既存の行が選ばれる")
+    type("caret", into: p)
+    XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret", "前提: 一致する既存の行が選ばれる")
     p.move(-1)
-    XCTAssertEqual(p.selectedItem?.action, .createBranch(name: "login"), "前提: 作成行へ動かした")
+    XCTAssertEqual(p.selectedItem?.action, .createBranch(name: "caret"), "前提: 作成行へ動かした")
     p.activate()
     XCTAssertTrue(p.hasPendingActivation)
 
-    land(p, remotes: ["origin/feature/login-x", "origin/login"])
+    land(p, remotes: ["origin/feature/caret-x", "origin/caret"])
 
-    XCTAssertEqual(executed, [.remoteBranch(name: "origin/login", existingWorktree: nil)])
+    XCTAssertEqual(executed, [.remoteBranch(name: "origin/caret", existingWorktree: nil)])
   }
 
   // MARK: - 作れない名前は待たない
@@ -92,7 +94,7 @@ extension WorktreePaletteTests {
   /// ——↵ を預からず、esc も効く。
   func testEnterOnANameThatCannotBeCreatedIsNotHeldBeforeTheFetchLands() {
     for (name, valid) in [
-      ("bad..name", false), ("-zz", true), ("fix/login-blank/sub", true), ("pr/214", true),
+      ("bad..name", false), ("-zz", true), ("fix/ime-caret/sub", true), ("pr/214", true),
     ] {
       let p = makeCreatableModel(remoteBranchesLanded: false)
       p.query = name

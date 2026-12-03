@@ -14,7 +14,7 @@ struct WorktreeCleanChip: View {
         .font(Font.theme.sectionLabel)
         .foregroundStyle(chip.tone.foreground)
         .lineLimit(1)
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 6)
         .padding(.vertical, 1)
         .background(Capsule().fill(chip.tone.fill))
     } else {

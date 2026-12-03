@@ -3,13 +3,13 @@ import XCTest
 @testable import Orbe
 
 /// worktree パレット（WorktreePaletteModel）のロジック検証。libghostty 非依存（@Observable モデルのみ）。
-/// live git/gh は叩かず `WorktreePaletteSectionBuilder` に mock 入力を通してセクションを組む。
+/// live git/gh は呼び出さず、見本の一覧の元（`WorktreePaletteSource.designSample`）を通して行を組む。
 @MainActor
 final class WorktreePaletteTests: OrbeTestCase {
 
-  /// provider の初回 rebuild と同じ順（ロード完了 → 行 → 選択の当て直し）で組む。
+  /// provider の組み直しと同じ順（一覧の元 → 選択の当て直し）で組む。
   func makeModel(
-    _ input: WorktreePaletteSectionBuilder.Input = .designSample,
+    _ source: WorktreePaletteSource = .designSample,
     agents: [ResolvedAgent] = [
       ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")),
       ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")),
@@ -17,40 +17,44 @@ final class WorktreePaletteTests: OrbeTestCase {
   ) -> WorktreePaletteModel {
     let model = WorktreePaletteModel()
     model.setTargets(agents: agents, defaultCommand: "claude")
-    model.hasLoadedOnce = true
-    model.sections = WorktreePaletteSectionBuilder.build(input)
+    model.source = source
     model.restoreSelection(matching: nil)
     return model
   }
 
-  /// 開いた直後は今の worktree の行が選ばれる（⌘T ↵ ＝今の worktree で既定の agent）。先頭でなくても選ばれる。
-  func testInitialSelectionFindsTheCurrentWorktreeAnywhere() {
-    var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.currentWorktree = NSHomeDirectory() + "/wt/perf-render-batching"
-    let p = makeModel(input)
-    XCTAssertEqual(p.selectedItem?.name, "perf-render-batching")
-    XCTAssertTrue(p.selectedItem?.isCurrent ?? false)
+  /// すべての空入力の並びは、本体 → クイック作成 → タブの無い worktree → 未 checkout のブランチ（ローカルの
+  /// 後にリモート）→ タブで開いている worktree。開いた直後は本体の行が選ばれる（⌘T ↵ ＝本体で既定の agent）。
+  func testInitialListStartsWithTheMainRowSelected() {
+    let p = makeModel()
+    XCTAssertEqual(
+      p.labels,
+      [
+        "main", p.provisionalName ?? "", "perf/scroll", "feat/dispatch-delete",
+        "feat/mcp-automation", "fix/ime-caret", "origin/feat/session-restore", "feat/issue-212",
+        "fix/tab-plus",
+      ])
+    XCTAssertEqual(p.selected, 0)
   }
 
   func testMoveWrapsAcrossSections() {
     let p = makeModel()
     p.move(-1)
-    XCTAssertEqual(p.selected, 5, "先頭で上 → 末尾へ wrap")
-    XCTAssertEqual(p.selectedItem?.name, "origin/feat/fetch-progress", "末尾は remote branch 行")
+    XCTAssertEqual(p.selected, 8, "先頭で上 → 末尾へ wrap")
+    XCTAssertEqual(p.selectedItem?.label, "fix/tab-plus", "末尾はタブで開いている worktree")
     p.move(1)
     XCTAssertEqual(p.selected, 0, "末尾から下 → 先頭へ wrap")
   }
 
   // MARK: - 起動先
 
-  /// 並びは既定の agent、shell、残りの agent（検出順）。初期は既定の agent。
-  func testTargetsPutDefaultFirstThenShellThenOthers() {
+  /// 並びは既定の agent、残りの agent（検出順）、shell。初期は既定の agent。
+  func testTargetsPutDefaultFirstThenOtherAgentsThenShell() {
     let codex = ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex"))
     let claude = ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude"))
     let agy = ResolvedAgent(command: "agy", source: .detected(path: "/bin/agy"))
     let p = WorktreePaletteModel()
     p.setTargets(agents: [codex, claude, agy], defaultCommand: "claude")
-    XCTAssertEqual(p.targets, [.agent(claude), .shell, .agent(codex), .agent(agy)])
+    XCTAssertEqual(p.targets, [.agent(claude), .agent(codex), .agent(agy), .shell])
     XCTAssertEqual(p.selectedTargetName, "claude", "初期は既定の agent")
     XCTAssertEqual(p.defaultTarget, .agent(claude), "「既定」の札は既定の agent")
   }
@@ -69,9 +73,9 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = makeModel()
     XCTAssertEqual(p.selectedTargetName, "claude")
     p.cycleTarget()
-    XCTAssertEqual(p.selectedTargetName, "shell", "⇥ 一回で既定の直後の shell へ")
+    XCTAssertEqual(p.selectedTargetName, "codex", "⇥ 一回で既定の直後のほかの agent へ")
     p.cycleTarget()
-    XCTAssertEqual(p.selectedTargetName, "codex")
+    XCTAssertEqual(p.selectedTargetName, "shell")
     p.cycleTarget()
     XCTAssertEqual(p.selectedTargetName, "claude", "巡回は端で wrap")
   }
@@ -88,21 +92,21 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testChooseTargetByClick() {
     let p = makeModel()
     p.chooseTarget(at: 2)
-    XCTAssertEqual(p.selectedTargetName, "codex")
+    XCTAssertEqual(p.selectedTargetName, "shell")
     p.isPreparing = true
     p.chooseTarget(at: 1)
-    XCTAssertEqual(p.selectedTargetName, "codex", "作成中は変えない")
+    XCTAssertEqual(p.selectedTargetName, "shell", "作成中は変えない")
   }
 
   // MARK: - 決定
 
-  /// ↵ は今の worktree のルートを開く。
-  func testEnterOpensTheCurrentWorktreeRoot() {
+  /// ↵ は本体のディレクトリを開く。
+  func testEnterOpensTheMainWorktree() {
     let p = makeModel()
     var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     p.activate()
-    XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/wt/issue-212")])
+    XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
   }
 
   /// 行タップは ↵ と同じ決定 funnel を通り、選択をその行へ移したうえで同じ行を実行する。
@@ -110,9 +114,9 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = makeModel()
     var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
-    p.activate(at: 4)  // fix/login-blank の行をタップ
+    p.activate(at: 4)  // feat/mcp-automation の行をタップ
     XCTAssertEqual(p.selected, 4, "タップで選択もその行へ移る")
-    XCTAssertEqual(executed, [.localBranch(name: "fix/login-blank")])
+    XCTAssertEqual(executed, [.localBranch(name: "feat/mcp-automation")])
 
     // ↵（選択行の決定）と同一の結果になる＝クリック用の別経路を持たない。
     var byEnter: [WorktreeDestination] = []
@@ -145,9 +149,8 @@ final class WorktreePaletteTests: OrbeTestCase {
 
   // MARK: - 行が決まる前の ↵
 
-  /// 初回の一覧が届く前の ↵ は預かり、届いた時点の選択（今の worktree）で実行する。預かっている間は
-  /// 入力ロック。
-  func testEnterBeforeTheFirstListIsHeldThenRunsOnTheCurrentWorktree() {
+  /// 初回の一覧が届く前の ↵ は預かり、届いた時点の選択（本体）で実行する。預かっている間は入力ロック。
+  func testEnterBeforeTheFirstListIsHeldThenRunsOnTheMainWorktree() {
     let p = WorktreePaletteModel()
     p.setTargets(agents: [], defaultCommand: nil)
     var executed: [WorktreeDestination] = []
@@ -157,11 +160,10 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertTrue(executed.isEmpty, "行が決まるまで実行しない")
     XCTAssertTrue(p.isLocked, "預かっている間は入力ロック")
 
-    p.hasLoadedOnce = true
-    p.sections = WorktreePaletteSectionBuilder.build(.designSample)
+    p.source = .designSample
     p.restoreSelection(matching: nil)
 
-    XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/wt/issue-212")])
+    XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
     XCTAssertFalse(p.hasPendingActivation)
   }
 
@@ -172,8 +174,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     p.onExecute = { executed.append($0) }
     p.activate()
 
-    p.hasLoadedOnce = true
-    p.sections = WorktreePaletteSectionBuilder.directorySections(path: "/tmp/plain")
+    p.source = .directory("/tmp/plain")
     p.restoreSelection(matching: nil)
 
     XCTAssertEqual(executed, [.directory(path: "/tmp/plain")])
@@ -203,26 +204,21 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertEqual(p.selected, 0, "作成中はキー操作と同様に受け付けない")
   }
 
-  // MARK: - 選択復元（裏の git 列挙の引き直しによる sections 差し替え）
-
-  /// provider の rebuild と同じ手順（選択 action を控える → sections 差し替え → 復元）。
-  func rebuild(_ p: WorktreePaletteModel, with input: WorktreePaletteSectionBuilder.Input) {
-    let action = p.selectedItem?.action
-    p.sections = WorktreePaletteSectionBuilder.build(input)
-    p.restoreSelection(matching: action)
-  }
+  // MARK: - 選択復元（裏の git 列挙の引き直しによる一覧の元の差し替え）
 
   /// ユーザーが動かした選択は、ブランチが増えて index がずれても同じ行に追従する。
   func testRestoreSelectionFollowsRowAcrossIndexShift() {
     let p = makeModel()
     p.move(4)
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank")
+    XCTAssertEqual(p.selectedItem?.label, "feat/mcp-automation")
     p.inputModality = .pointer
-    var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.localBranches.insert(GitBranch(name: "new", relativeDate: "now", upstream: nil), at: 0)
-    rebuild(p, with: input)
+    p.rebuild(
+      .repository(
+        .designSample {
+          $0.localBranches.insert(GitBranch(name: "new", relativeDate: "now", upstream: nil), at: 0)
+        }))
     XCTAssertEqual(p.selected, 5, "行が 1 本増えた分だけ index がずれても同じ行を指す")
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank")
+    XCTAssertEqual(p.selectedItem?.label, "feat/mcp-automation")
     XCTAssertEqual(p.inputModality, .pointer, "index がずれても裏の更新はモダリティを奪わない")
   }
 
@@ -230,23 +226,22 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testRestoreSelectionClampsWhenRowDisappears() {
     let p = makeModel()
     p.jump(1)
-    XCTAssertEqual(p.selectedItem?.name, "origin/feat/fetch-progress", "末尾の remote branch 行")
-    var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.remoteBranches = []
-    rebuild(p, with: input)
-    XCTAssertEqual(p.selected, 4, "消えた行の代わりに範囲内の末尾へ収める")
+    XCTAssertEqual(p.selectedItem?.label, "fix/tab-plus")
+    p.rebuild(
+      .repository(
+        .designSample { input in
+          input.worktrees.removeAll { $0.branch == "fix/tab-plus" }
+          input.localBranches.removeAll { $0.name == "fix/tab-plus" }
+        }))
+    XCTAssertEqual(p.selected, 7, "消えた行の代わりに範囲内の末尾へ収める")
   }
 
-  /// 選択をまだ動かしていなければ、データの到着でも今の worktree の行を選び直す（初回の一覧より後に
-  /// 今の worktree が分かった場合も、その行が選ばれる）。
-  func testUntouchedSelectionFollowsTheCurrentWorktreeAcrossRebuilds() {
-    var input = WorktreePaletteSectionBuilder.Input.designSample
-    input.currentWorktree = nil
-    let p = makeModel(input)
-    XCTAssertEqual(p.selected, 0)
-    input.currentWorktree = NSHomeDirectory() + "/wt/pr-214"
-    rebuild(p, with: input)
-    XCTAssertEqual(p.selectedItem?.name, "pr-214")
+  /// 選択をまだ動かしていなければ、データの到着でも入力の規則で選び直す（初回の一覧より後に本体が分かった
+  /// 場合も、本体の行が選ばれる）。
+  func testUntouchedSelectionFollowsTheInputRuleAcrossRebuilds() {
+    let p = makeModel(.repository(.designSample { $0.worktrees.removeAll(where: \.isMain) }))
+    XCTAssertEqual(p.selectedItem?.label, "perf/scroll", "本体が無ければ作成でない最初の行")
+    p.rebuild(.designSample)
+    XCTAssertEqual(p.selectedItem?.label, "main")
   }
-
 }

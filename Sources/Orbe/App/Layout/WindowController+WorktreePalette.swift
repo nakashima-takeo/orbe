@@ -4,7 +4,7 @@ import AppKit
 extension WindowController {
   /// Cmd+T・タブ行の末尾の `worktree` ボタンで、worktree パレット（worktree/branch から起動）を開く。
   /// git の一覧・フィルタ・⇥ 起動先切替（agent/shell）・⇧⇥ ベース切替・Enter 実行（worktree 解決＋
-  /// 新タブ起動）・clean・最新化を配線する。
+  /// 新タブ起動）・掃除・最新化を配線する。
   ///
   /// パレットは開いた時点の workspace に結び付く。リポジトリを探す基点・タブを開く先・前回のベースの読み書き・
   /// worktree の作成先の設定は、どれもこの workspace から引く——作成中（fetch の着地待ちで数秒かかりうる）に
@@ -70,7 +70,7 @@ extension WindowController {
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
-  /// 解決済みディレクトリで新タブを起こす唯一の 1 本（Enter の実行と clean の `o タブで開く` が共に通る）。
+  /// 解決済みディレクトリで新タブを起こす唯一の 1 本（Enter の実行と掃除の `o タブで開く` が共に通る）。
   /// 開く先はパレットが結び付いた workspace で、位置は実行時に引き直す。その workspace が既に消えていたら
   /// 開かない。
   /// `dismissPalette()` ＋次 tick の `focusSelection()` の 2 点セットは、WorktreePaletteOverlay
@@ -136,8 +136,8 @@ extension WindowController {
     }
   }
 
-  /// clean の削除の駆動を配線する。1 件ごとの進捗をモデルへ流し、駆動が終わったら終端
-  /// （失敗が無ければ一覧へ戻り、あれば一部失敗画面に留まる）はモデルが決める。
+  /// 掃除の削除の実行をモデルにつなぐ。1 件ごとの進捗をモデルへ送り、削除後の git の列挙の再取得が着地したら、
+  /// 削除の終わり方はモデルが決める（失敗が無ければ選択画面へ戻って掃除に留まり、あれば一部失敗画面に留まる）。
   private func wireWorktreeClean(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onCleanExecute = { [weak self] requests, token in
       guard let self, let provider = self.model.worktreePaletteProvider else { return }

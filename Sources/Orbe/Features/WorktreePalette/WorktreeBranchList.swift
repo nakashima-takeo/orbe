@@ -77,3 +77,30 @@ struct WorktreeBranchPRSummary: Equatable {
   let number: Int
   let state: State
 }
+
+extension WorktreeBranchPRSummary {
+  /// 行が語る PR（open があればそれ、無ければ open でない最新）。PR が無ければ nil。
+  init?(_ pullRequests: WorktreeBranchPullRequests) {
+    guard let pullRequest = pullRequests.open ?? pullRequests.settled else { return nil }
+    number = pullRequest.number
+    switch pullRequest.state {
+    case "OPEN": state = .open
+    case "MERGED": state = .merged
+    default: state = .closed
+    }
+  }
+}
+
+/// 1 本のブランチの PR（gh の並び＝作成日時の降順）から、掃除の分類と Branches の一覧が読む PR を選ぶ。両方が
+/// この 1 つを通るので、同じ worktree の行が掃除と一覧で別の PR を指さない。
+struct WorktreeBranchPullRequests {
+  /// 最初の open の PR。
+  let open: GitHubBranchPR?
+  /// 最初の open でない PR（merged か closed）。
+  let settled: GitHubBranchPR?
+
+  init(_ pullRequests: [GitHubBranchPR]) {
+    open = pullRequests.first { $0.state == "OPEN" }
+    settled = pullRequests.first { $0.state != "OPEN" }
+  }
+}

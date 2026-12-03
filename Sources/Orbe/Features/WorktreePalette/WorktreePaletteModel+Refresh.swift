@@ -1,7 +1,7 @@
 import Foundation
 
-/// 最新化画面で意味の変わるキーの畳み方（モードの出入りそのものは `WorktreePaletteModel.swift`）。
-/// clean と同じく、画面ごとの分岐は View に置かず名前付きメソッドが `refresh.phase` を見て自分で畳む。
+/// 最新化画面で意味の変わるキーの処理の仕方（画面の出入りそのものは `WorktreePaletteModel.swift`）。
+/// 掃除と同じく、画面ごとの分岐は View に置かず名前付きメソッドが `refresh.phase` を見て自分で処理する。
 extension WorktreePaletteModel {
 
   /// 最新化画面の ↑↓。キー移動なので一覧と同じくモダリティを `.keyboard` へ戻し、実マウス移動があるまで

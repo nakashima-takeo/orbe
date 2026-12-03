@@ -2,16 +2,16 @@ import XCTest
 
 @testable import Orbe
 
-/// 最新化モード（遅れた Local branch の 2 択）の遷移契約と、相ごとに意味の変わるキーの畳み方。
+/// 最新化の確認（遅れたローカルブランチの 2 択）の遷移契約と、フェーズごとに意味の変わるキーの扱い。
 /// 「遅れている」の判定は provider（`WorktreeCreateBaseTests`）が持ち、ここは入った後だけを見る。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// staleSample の遅れた `main` 行（`origin/main` より 12 遅れ）。
+  /// staleSample の遅れた `release/0.9` の行（`origin/release/0.9` より 12 遅れ）と、その相対日時。
   private func staleMain(_ p: WorktreePaletteModel) throws -> (
     WorktreePaletteItem, WorktreeBranchSync
   ) {
-    let item = try XCTUnwrap(p.items.first { $0.name == "main" })
+    let item = try XCTUnwrap(p.items.first { $0.label == "release/0.9" })
     return (item, try XCTUnwrap(item.sync))
   }
 
@@ -19,8 +19,8 @@ extension WorktreePaletteTests {
   func testEnterAndExitKeepTheListCursor() throws {
     let p = makeModel(.staleSample)
     let (item, sync) = try staleMain(p)
-    p.selected = try XCTUnwrap(p.items.firstIndex { $0.name == "main" })
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.select(try XCTUnwrap(p.items.firstIndex { $0.label == "release/0.9" }))
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     XCTAssertEqual(p.mode, .refresh)
     XCTAssertEqual(p.refresh?.choice, .refreshed)
     XCTAssertEqual(p.refresh?.phase, .choosing)
@@ -33,24 +33,24 @@ extension WorktreePaletteTests {
     p.exitRefresh()
     XCTAssertEqual(p.mode, .list)
     XCTAssertNil(p.refresh)
-    XCTAssertEqual(p.selectedItem?.name, "main", "カーソルは入った行のまま")
+    XCTAssertEqual(p.selectedItem?.label, "release/0.9", "カーソルは入った行のまま")
   }
 
-  /// ⏎ はカーソルの行を実行する。「最新化して作成」は最新化中へ、「そのまま作成」は作成中へ。
+  /// ↵ はカーソルの行を実行する。「最新化して作成」は最新化中へ、「そのまま作成」は作成中へ。
   func testConfirmDispatchesTheCursorChoice() throws {
     let p = makeModel(.staleSample)
     let (item, sync) = try staleMain(p)
     var settled: [(WorktreePaletteStaleChoice, WorktreeBranchSync)] = []
     p.onSettleStale = { settled.append(($0, $1)) }
 
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.confirmRefresh()
     XCTAssertEqual(settled.map(\.0), [.refreshed])
     XCTAssertEqual(settled.first?.1, sync)
     XCTAssertEqual(p.refresh?.phase, .updating)
     XCTAssertTrue(p.isBusy, "最新化中は入力を受け付けない")
 
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.moveRefresh(1)
     p.confirmRefresh()
     XCTAssertEqual(settled.map(\.0), [.refreshed, .asIs])
@@ -65,14 +65,14 @@ extension WorktreePaletteTests {
     var settled: [WorktreePaletteStaleChoice] = []
     p.onSettleStale = { choice, _ in settled.append(choice) }
 
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     XCTAssertEqual(p.refresh?.choice, .refreshed)
     p.confirmRefresh(.asIs)
     XCTAssertEqual(settled, [.asIs])
     XCTAssertEqual(p.refresh?.choice, .asIs, "タップした行へ選択が移る")
     XCTAssertEqual(p.refresh?.phase, .creating)
 
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.moveRefresh(1)
     p.confirmRefresh(.refreshed)
     XCTAssertEqual(settled, [.asIs, .refreshed])
@@ -86,7 +86,7 @@ extension WorktreePaletteTests {
     let (item, sync) = try staleMain(p)
     var count = 0
     p.onSettleStale = { _, _ in count += 1 }
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.startRefresh()
     XCTAssertEqual(count, 1)
 
@@ -107,7 +107,7 @@ extension WorktreePaletteTests {
     let (item, sync) = try staleMain(p)
     var settled = 0
     p.onSettleStale = { _, _ in settled += 1 }
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
 
     p.hoverRefresh(.asIs)
     XCTAssertEqual(p.refresh?.choice, .refreshed, "実マウス移動前は追従しない")
@@ -126,7 +126,7 @@ extension WorktreePaletteTests {
   func testHoverIsIgnoredWhileBusy() throws {
     let p = makeModel(.staleSample)
     let (item, sync) = try staleMain(p)
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.inputModality = .pointer
     p.startRefresh()
     p.hoverRefresh(.asIs)
@@ -143,7 +143,7 @@ extension WorktreePaletteTests {
     let (item, sync) = try staleMain(p)
     var choices: [WorktreePaletteStaleChoice] = []
     p.onSettleStale = { choice, _ in choices.append(choice) }
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.startRefresh()
     p.refresh?.fail(.fetch(.timedOut))
     XCTAssertEqual(p.refresh?.phase, .failed(.fetch(.timedOut)))
@@ -159,7 +159,7 @@ extension WorktreePaletteTests {
     p.confirmRefresh(.refreshed)
     XCTAssertEqual(choices.count, 3, "行 0 のタップも再試行")
 
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.retryRefresh()
     XCTAssertEqual(choices.count, 3, "失敗していなければ r は効かない")
   }
@@ -169,7 +169,7 @@ extension WorktreePaletteTests {
   func testFailedPreparationReturnsToTheListWithTheReason() throws {
     let p = makeModel(.staleSample)
     let (item, sync) = try staleMain(p)
-    p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.startRefresh()
     p.refresh?.beginCreating()
     p.failPreparation("fatal: boom")

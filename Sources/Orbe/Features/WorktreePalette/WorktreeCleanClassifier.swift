@@ -6,8 +6,7 @@ import Foundation
 /// 足り、安全確認は 1 つでも落ちれば safe に入らない——初期チェックに入る行は必ず全確認を通っている。
 enum WorktreeCleanClassifier {
 
-  /// 分類の入力（各レーンが別々に着地するので、揃った順に埋めて渡す。`WorktreePaletteSectionBuilder.Input`
-  /// と同じ流儀）。
+  /// 分類の入力（各レーンが別々に着地するので、揃った順に埋めて渡す）。
   struct Input {
     var worktrees: [GitWorktree] = []
     var localBranches: [GitBranch] = []
@@ -45,19 +44,19 @@ enum WorktreeCleanClassifier {
         case .loaded(let loaded): prs = loaded
         case .fetching, .failed: prs = []
         }
+        let picked = WorktreeBranchPullRequests(prs)
         let openPR: CleanOpenPR
         switch prState {
         case .fetching: openPR = .pending
         case .failed: openPR = .unverified
-        case .loaded:
-          openPR = prs.first { $0.state == "OPEN" }.map { .open($0.number) } ?? CleanOpenPR.none
+        case .loaded: openPR = picked.open.map { .open($0.number) } ?? CleanOpenPR.none
         }
         return WorktreeCleanFacts(
           path: worktree.path, branch: worktree.branch, head: worktree.head,
           isMain: worktree.isMain, isPrunable: worktree.isPrunable,
           lockReason: worktree.lockReason, upstream: local?.upstream?.short,
           track: local?.upstream?.track,
-          closedPR: prs.first { $0.state != "OPEN" }.map {
+          closedPR: picked.settled.map {
             WorktreeCleanPR(number: $0.number, isMerged: $0.state == "MERGED", base: $0.baseRefName)
           },
           openPR: openPR,
@@ -70,9 +69,8 @@ enum WorktreeCleanClassifier {
   /// gh ヒント由来の追加比較先（path → `["origin/<base>"]`）。証明はローカルなので、
   /// `origin/<base>` がローカルに実在し（`remoteBranchNames`）、既定のローカル名と異なる場合だけ足す
   /// ——嘘・欠損の base は入口で落ち、残っても cherry の不成立で確認群のままに倒れる。
-  /// PR の選択は `rows()` と同一規約（worktree のブランチごとの一覧の、最新の非 OPEN が MERGED のとき
-  /// だけ）で、同じ一覧を読む。対象は main worktree 以外・ブランチのある worktree（detached は PR の
-  /// head になり得ない）。
+  /// PR の選択は `rows()` と同じ `WorktreeBranchPullRequests` を通る（最新の非 OPEN が MERGED のときだけ）。
+  /// 対象は main worktree 以外・ブランチのある worktree（detached は PR の head になり得ない）。
   static func extraContainmentTargets(
     worktrees: [GitWorktree], branchPullRequests: [String: [GitHubBranchPR]],
     remoteBranchNames: Set<String>, defaultBranch: String
@@ -81,7 +79,7 @@ enum WorktreeCleanClassifier {
     var out: [String: [String]] = [:]
     for worktree in worktrees where !worktree.isMain {
       guard let branch = worktree.branch,
-        let pr = branchPullRequests[branch]?.first(where: { $0.state != "OPEN" }),
+        let pr = branchPullRequests[branch].flatMap({ WorktreeBranchPullRequests($0).settled }),
         pr.state == "MERGED",
         pr.baseRefName != defaultLocal, remoteBranchNames.contains("origin/\(pr.baseRefName)")
       else { continue }
@@ -98,7 +96,7 @@ enum WorktreeCleanClassifier {
     }
   }
 
-  /// safe 群の件数（list モードの `候補 N 件` バッジの元。リテラルを持たない）。
+  /// safe 群の件数（左レールの `掃除` の件数）。
   static func candidateCount(_ rows: [CleanRow]) -> Int {
     rows.filter { $0.group == .safe }.count
   }
@@ -186,7 +184,7 @@ enum WorktreeCleanClassifier {
   private static func cluster(
     _ f: WorktreeCleanFacts, _ group: CleanGroup, _ axes: AxisSet
   ) -> (chips: [CleanChip], overflow: [CleanChip]) {
-    // merged PR チップが立つ行では `.mergedInto` はピル枠を争わずサブライン（overflow）へ降りる
+    // merged PR チップが立つ行では `.mergedInto` はピル枠を争わず下部プレビュー（overflow）へ降りる
     // ——「PR #N merged → base」と同じ「merged」を 2 枚並べない。空いた枠は次の事実（[gone] 等）
     // が rest から埋める。
     //

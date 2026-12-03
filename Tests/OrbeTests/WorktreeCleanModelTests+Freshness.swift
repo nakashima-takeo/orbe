@@ -13,7 +13,8 @@ extension WorktreeCleanModelTests {
   /// 未確定行は表示されるが**選べない**——巡回にも入らず、`toggle` も効かない。
   func testPendingRowsAreShownButNotSelectable() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: []))
+    m.apply(
+      rows: rows(readyPaths: []))
     XCTAssertEqual(m.rows.count, 3, "行そのものは出る")
     XCTAssertTrue(m.selectableRows.isEmpty, "揃っていない行は巡回の対象外")
     XCTAssertTrue(m.checked.isEmpty, "確定していない安全行は自動チェックされない")
@@ -25,7 +26,8 @@ extension WorktreeCleanModelTests {
   /// **確定した瞬間に 1 度だけ**自動チェックが灯る。安全群だけが灯り、確認群は灯らない。
   func testAutoCheckFiresOnceWhenARowSettles() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: []))
+    m.apply(
+      rows: rows(readyPaths: []))
     m.apply(rows: rows(readyPaths: ["/wt/safe-a"]))
     XCTAssertEqual(m.checked, ["/wt/safe-a"], "確定した安全行だけが灯る")
     m.apply(rows: rows(readyPaths: ["/wt/safe-a", "/wt/caution"]))
@@ -35,7 +37,8 @@ extension WorktreeCleanModelTests {
   /// **ユーザーが外したチェックは、裏の着地で復活しない。**
   func testLaterLandingsNeverReviveAnUncheckedRow() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: ["/wt/safe-a"]))
+    m.apply(
+      rows: rows(readyPaths: ["/wt/safe-a"]))
     m.toggle(at: "/wt/safe-a")
     XCTAssertTrue(m.checked.isEmpty)
     m.apply(rows: rows(readyPaths: ["/wt/safe-a", "/wt/caution"]))
@@ -45,7 +48,8 @@ extension WorktreeCleanModelTests {
   /// カーソルは**行 id で**同じ worktree を指し続ける（行が増えて index がずれても動かない）。
   func testCursorFollowsTheSameWorktreeAcrossLandings() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: ["/wt/caution"]))
+    m.apply(
+      rows: rows(readyPaths: ["/wt/caution"]))
     XCTAssertEqual(m.cursorRow?.id, "/wt/caution")
     m.apply(rows: rows(readyPaths: ["/wt/safe-a", "/wt/safe-b", "/wt/caution"]))
     XCTAssertEqual(m.cursorRow?.id, "/wt/caution", "前に並ぶ行が増えても指す先は変わらない")
@@ -54,7 +58,8 @@ extension WorktreeCleanModelTests {
   /// 指していた行が消えたら近傍へ落ちる。消えた worktree の選択・ブランチの扱いも残らない。
   func testVanishedRowsDropTheirSelectionAndCursor() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: ["/wt/safe-a", "/wt/safe-b", "/wt/caution"]))
+    m.apply(
+      rows: rows(readyPaths: ["/wt/safe-a", "/wt/safe-b", "/wt/caution"]))
     m.toggle(at: "/wt/caution")
     m.chooseBranch(.delete)
     XCTAssertEqual(m.cursorRow?.id, "/wt/caution")
@@ -72,7 +77,8 @@ extension WorktreeCleanModelTests {
   /// 見えないチェックのまま worktree が消える。
   func testCheckedRowLeavesTheExecutionSetWhileItIsNotReady() {
     let m = WorktreeCleanModel()
-    m.enter(rows: rows(readyPaths: ["/wt/safe-a"]))
+    m.apply(
+      rows: rows(readyPaths: ["/wt/safe-a"]))
     XCTAssertEqual(m.requests().map(\.path), ["/wt/safe-a"])
 
     m.apply(rows: rows(readyPaths: []))

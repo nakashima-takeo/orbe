@@ -65,7 +65,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentStateDormant
 
   // MARK: - worktree パレット
-  case worktreePaletteWorktreeCheckout
   case worktreePaletteLaunchSuffix
   case worktreePaletteQueryPlaceholder
   case worktreePalettePreparing
@@ -74,39 +73,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteHintClose
   case worktreePaletteErrNotGitRepo
   case worktreePaletteErrFetchExcludesBranch
-  case worktreePaletteSectionNewBranch
   case worktreePaletteThisDirectory
-  case worktreePaletteCreateSuffix
-  case worktreePaletteNoMatch
   case worktreePaletteCurrentTag
   case worktreePaletteDefaultTag
   case worktreePaletteTargetLabel
   case worktreePaletteBaseLabel
-  case worktreePaletteHintSwitch
   case worktreePaletteBasePreviousTag
   case worktreePaletteBaseOther
-  case worktreePaletteBaseNoneWorktree
-  case worktreePaletteBaseNoneDirectory
-  case worktreePaletteBaseNoneCheckout
-  case worktreePaletteBaseNoneTrackRemote
-  case worktreePaletteBaseNoneClean
   case worktreePaletteEnterOpen
   case worktreePaletteEnterCheckout
   case worktreePaletteEnterCreate
   case worktreePaletteEnterPickBase
-  case worktreePaletteEnterClean
   case worktreePaletteBaseQueryPlaceholder
   case worktreePaletteBaseNoMatch
   case worktreePaletteBasePickEnter
-  case worktreeCleanSubtitle
-  case worktreeCleanCandidatesOne
-  case worktreeCleanCandidatesOther
-  case worktreeCleanSelected
   case worktreeCleanBack
   case worktreeCleanSectionSafe
   case worktreeCleanSectionCaution
   case worktreeCleanSectionInUse
-  case worktreeCleanKeyHint
   case worktreeCleanExecute
   case worktreeCleanExecuteWithBranches
   case worktreeCleanExecuteWorktreesOne
@@ -117,7 +101,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanBranchKeep
   case worktreeCleanBranchDelete
   case worktreeCleanLossNote
-  case worktreeCleanDeletingTitle
   case worktreeCleanProgress
   case worktreeCleanCollapsedNote
   case worktreeCleanCancelHint
@@ -129,10 +112,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanRowPending
   case worktreeCleanRowPendingWithBranch
   case worktreeCleanRowSkipped
-  case worktreeCleanDoneTitle
   case worktreeCleanTally
   case worktreeCleanRetryAll
-  case worktreeCleanClose
   case worktreeCleanRetry
   case worktreeCleanOpenTab
   case worktreeCleanFailedDirty
@@ -171,6 +152,46 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteRefreshing
   case worktreePaletteFirstInputIssue
   case worktreePaletteFirstInputPullRequest
+  case worktreePaletteCategoryAll
+  case worktreePaletteCategoryClean
+  case worktreePaletteRailHint
+  case worktreePaletteRailExec
+  case worktreePaletteMainTag
+  case worktreePaletteMainDefault
+  case worktreePaletteQuickCreate
+  case worktreePaletteQuickCreateDetail
+  case worktreePaletteCreateDetail
+  case worktreePaletteNewBranchTag
+  case worktreePaletteFromBase
+  case worktreePaletteWorkInProgress
+  case worktreePaletteInTab
+  case worktreePaletteNoCandidates
+  case worktreePaletteEnterMain
+  case worktreePaletteEnterQuickCreate
+  case worktreePaletteEnterResume
+  case worktreePalettePreviewNoMatch
+  case worktreePalettePreviewNoMatchBody
+  case worktreePalettePreviewMain
+  case worktreePalettePreviewMainBody
+  case worktreePalettePreviewQuickTitle
+  case worktreePalettePreviewProvisional
+  case worktreePalettePreviewQuickBody
+  case worktreePalettePreviewCreateTitle
+  case worktreePalettePreviewNoUpstream
+  case worktreePalettePreviewResume
+  case worktreePalettePreviewLocal
+  case worktreePalettePreviewRemote
+  case worktreePalettePreviewInTab
+  case worktreePalettePreviewResumeBody
+  case worktreePalettePreviewDirtyBodyOne
+  case worktreePalettePreviewDirtyBodyOther
+  case worktreePalettePreviewLocalBody
+  case worktreePalettePreviewBehindBodyOne
+  case worktreePalettePreviewBehindBodyOther
+  case worktreePalettePreviewRemoteBody
+  case worktreePalettePreviewInTabBody
+  case worktreeCleanSelectHint
+  case worktreeCleanAlsoDeleteBranch
 
   // MARK: - タスク画面（⌘⇧X）
   case taskPalettePlaceholder

@@ -16,8 +16,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
   func mount(_ model: WorktreePaletteModel) -> NSWindow {
     let window = host(
-      NSHostingView(rootView: WorktreePaletteCard(model: model, maxHeight: 520).frame(width: 720)),
-      size: NSSize(width: 760, height: 520))
+      NSHostingView(rootView: WorktreePaletteCard(model: model, maxHeight: 580).frame(width: 768)),
+      size: NSSize(width: 800, height: 580))
     awaitFieldFocus(window)
     return window
   }
@@ -36,16 +36,16 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     send(36, "\r", to: window)
     XCTAssertEqual(model.mode, .basePicker, "「ほか…」の ↵ でベースを選ぶ画面を開く")
-    type("fetch", into: window)
-    XCTAssertEqual(model.basePicker?.query, "fetch", "打鍵はベースの絞り込みに入る")
+    type("session", into: window)
+    XCTAssertEqual(model.basePicker?.query, "session", "キー入力はベースの絞り込みに入る")
     XCTAssertEqual(model.query, "feat/base-picker", "一覧の入力は書き換わらない")
-    XCTAssertEqual(model.basePicker?.items.map(\.name), ["origin/feat/fetch-progress"])
+    XCTAssertEqual(model.basePicker?.items.map(\.name), ["origin/feat/session-restore"])
 
     send(36, "\r", to: window)
 
     XCTAssertEqual(model.mode, .list, "決めると一覧へ戻る")
     XCTAssertEqual(model.selectedBaseChoice?.role, .picked)
-    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/fetch-progress")
+    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/session-restore")
     XCTAssertEqual(model.query, "feat/base-picker")
     sendTab(shift: true, to: window)
     XCTAssertEqual(model.selectedBaseChoice?.role, .other, "戻った後も入力欄が ⇧⇥ を受ける")
@@ -57,13 +57,12 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let window = mount(model)
     type("origin", into: window)
     send(125, "\u{F701}", to: window)
-    send(125, "\u{F701}", to: window)
     XCTAssertEqual(
-      model.basePicker?.selectedItem?.name, "origin/feat/fetch-progress", "前提: ↓↓ でカーソルが動いた")
+      model.basePicker?.selectedItem?.name, "origin/main", "前提: ↓ でカーソルが動いた")
 
     send(36, "\r", to: window)
 
-    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/fetch-progress")
+    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
   /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（⌘⇧X の ⌘↵ の押し始めでこの画面に替わり、
