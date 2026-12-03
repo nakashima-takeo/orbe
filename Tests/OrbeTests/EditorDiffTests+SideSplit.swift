@@ -8,7 +8,7 @@ import XCTest
 
 /// 並列の diff の左右の幅——差分の面の並びの境の当たり（境の線を中心にした、押下を受ける細い幅）をドラッグすれば境がポインタに
 /// 付いて動き、左右の面の幅が変わって対の行の上端は揃い続け、左の面が本体の 20% と 80% の所で止まる。ダブルクリックで等分に
-/// 戻る。覚えた比は、本体の幅が変わっても保たれ、同じ連（同じ worktree のタブの並び。エディターを 1 つ共有する）の別の diff
+/// 戻る。当たりにポインタが載っている間と引いている間は、境が左の列の境と同じ強調で出る。覚えた比は、本体の幅が変わっても保たれ、同じ連（同じ worktree のタブの並び。エディターを 1 つ共有する）の別の diff
 /// に残り、別の連は等分から始まる。本体が並列の diff でなくなれば、境の位置の押下は境を動かさない。
 ///
 /// 壊れると何が起きるか: 境を掴めない・ドラッグしても面が付いてこない・片側が潰れる。比を変えると左右の行がずれる。ダブルクリックで
@@ -82,6 +82,11 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     XCTAssertEqual(sideWidths(pane, diff), [700, 700], "前提: 等分")
+    XCTAssertEqual(
+      pane.diffList?.layout.divider.highlight,
+      StackLayout.DividerHighlight(
+        color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight),
+      "境の強調は、左の列の境と同じ色と幅")
 
     try drag(pane, from: 699.5, to: 999.5)
     XCTAssertEqual(sideWidths(pane, diff), [1000, 400], "当たりの中で掴めば、ドラッグした距離だけ境が動く")

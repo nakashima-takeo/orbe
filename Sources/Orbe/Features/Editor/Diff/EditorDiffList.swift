@@ -103,7 +103,9 @@ final class EditorDiffList {
     layout = StackLayout(
       divider: StackLayout.Divider(
         width: Theme.Stroke.hairline, color: EditorStyle.hairline(Theme.Opacity.editorDiffDivider),
-        hitWidth: Theme.Layout.editorDiffDividerHandle))
+        hitWidth: Theme.Layout.editorDiffDividerHandle,
+        highlight: StackLayout.DividerHighlight(
+          color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
     stack.delegate = self
     for key in files { headers[key] = makeHeader(key) }
     if shape == .single, let key = files.first {

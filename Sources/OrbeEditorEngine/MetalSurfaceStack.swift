@@ -239,11 +239,15 @@ final class MetalSurfaceStack: SurfaceStack {
     let (size, scale, space, visible) = (size, scale, space, visible)
     let pictures = pictureMaterials()
     let headers = headerMaterials()
-    let palette = StackPalette(style: style, divider: layout.divider.color, place.appearance, space)
+    let palette = StackPalette(style: style, divider: layout.divider, place.appearance, space)
     let thumb = thumbInput
+    let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
+    let dragging = press?.isDivider == true
     return { material in
       if let list { material.sections = list }
       material.split = (Double(split.left), Double(split.right))
+      material.dividerReach = reach
+      material.dividerDragging = dragging
       material.size = size
       material.scale = scale
       material.space = space
@@ -318,4 +322,10 @@ struct StackSplit {
   let left: CGFloat
   let right: CGFloat
   let rightWidth: CGFloat
+
+  /// 境の線の中央。
+  var center: CGFloat { (left + right) / 2 }
+
+  /// 当たりの幅 `hitWidth` の境の当たりの、線の中央から左右への広がり（線より狭くはしない）。
+  func reach(hitWidth: CGFloat) -> CGFloat { max(hitWidth, right - left) / 2 }
 }

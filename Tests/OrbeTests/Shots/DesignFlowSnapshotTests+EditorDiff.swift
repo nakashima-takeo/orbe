@@ -78,7 +78,8 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 並列の左右の境を引くと、左右の面の幅が変わり、見出しは並びの幅のまま残る。
+  /// 並列の左右の境にポインタを載せると、境が accent の色で太く出て、離すと元の線に戻る。境を引くと、左右の面の幅が変わり、
+  /// 見出しは並びの幅のまま残る。
   func testEditorDiffDivider() throws {
     let stage = try DiffStage(queries: queriesRoot)
     defer { stage.close() }
@@ -92,6 +93,8 @@ extension DesignFlowSnapshotTests {
             stage.select(.side)
           }
         ),
+        ("hover", { try stage.hoverDivider(true) }),
+        ("left", { try stage.hoverDivider(false) }),
         (
           "dragged",
           {
@@ -176,6 +179,14 @@ private final class DiffStage {
     let diff = try XCTUnwrap(pane.diff)
     diff.surface(try XCTUnwrap(diff.shownSurfaces.first), didPressFold: 0)
     settle()
+  }
+
+  /// 並列の左右の境の当たりにポインタを載せる・外す。
+  func hoverDivider(_ on: Bool) throws {
+    let list = try XCTUnwrap(pane.diffList)
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    stack.hover(at: on ? CGPoint(x: list.layout.leftWidth + 0.5, y: 120) : nil)
+    stack.place.flush()
   }
 
   /// 作業ツリー diff の中で打って未保存にし、別の行の diff へ移る（未保存の文書はタブ行に未保存の印つきで残る）。

@@ -43,7 +43,7 @@ final class StackDecor {
     let images: ImageAtlas
   }
 
-  /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線 → 見出し（留まっていないもの → 留まっている
+  /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線（とその強調）→ 見出し（留まっていないもの → 留まっている
   /// もの。それぞれの下に影）→ つまみ。つまみの濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
   func decorate(
     _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ t: Target
@@ -56,6 +56,14 @@ final class StackDecor {
     let split = frame.material.split
     for range in frame.dividers {
       fill(x: split.left..<split.right, y: range, palette.divider.packed, t)
+    }
+    if let highlight = palette.highlight, frame.dividerHighlighted {
+      let center = (split.left + split.right) / 2
+      for range in frame.dividers {
+        fill(
+          x: (center - highlight.width / 2)..<(center + highlight.width / 2), y: range,
+          highlight.color.packed, t)
+      }
     }
     for header in frame.headers {
       if let picture = header.picture {

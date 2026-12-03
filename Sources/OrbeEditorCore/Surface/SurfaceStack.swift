@@ -97,16 +97,32 @@ public struct StackLayout: Equatable {
     self.nearbyScreens = nearbyScreens
   }
 
-  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）。
+  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）、強調（nil なら出さない）。
   public struct Divider: Equatable {
     public var width: CGFloat
     public var color: NSColor
     public var hitWidth: CGFloat
+    public var highlight: DividerHighlight?
 
-    public init(width: CGFloat = 1, color: NSColor = .separatorColor, hitWidth: CGFloat = 8) {
+    public init(
+      width: CGFloat = 1, color: NSColor = .separatorColor, hitWidth: CGFloat = 8,
+      highlight: DividerHighlight? = nil
+    ) {
       self.width = width
       self.color = color
       self.hitWidth = hitWidth
+      self.highlight = highlight
+    }
+  }
+
+  /// 境の強調——当たりにポインタが載っている間と、境を引いている間、見えている全部の境の線の中央に重ねる縦の線の色と幅。
+  public struct DividerHighlight: Equatable {
+    public var color: NSColor
+    public var width: CGFloat
+
+    public init(color: NSColor, width: CGFloat) {
+      self.color = color
+      self.width = width
     }
   }
 }

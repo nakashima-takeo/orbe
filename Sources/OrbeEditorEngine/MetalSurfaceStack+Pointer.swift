@@ -32,6 +32,11 @@ enum StackPress {
     if case .thumb = self { return true }
     return false
   }
+
+  var isDivider: Bool {
+    if case .divider = self { return true }
+    return false
+  }
 }
 
 /// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
@@ -69,10 +74,10 @@ extension MetalSurfaceStack {
       return .surface(surface)
     case .pair(let left, let right):
       let split = split
-      let center = (split.left + split.right) / 2
-      let reach = max(layout.divider.hitWidth, split.right - split.left) / 2
-      if abs(point.x - center) <= reach { return .divider }
-      return point.x < center ? .surface(left) : .surface(right)
+      if abs(point.x - split.center) <= split.reach(hitWidth: layout.divider.hitWidth) {
+        return .divider
+      }
+      return point.x < split.center ? .surface(left) : .surface(right)
     case .none, .space:
       return .none
     }
@@ -119,6 +124,7 @@ extension MetalSurfaceStack {
         delegate?.stackDidDoubleClickDivider(self)
       } else {
         press = .divider(grab: point.x - split.left)
+        invalidate()
       }
     case .thumb:
       guard let thumb = thumb() else { return true }
@@ -161,9 +167,9 @@ extension MetalSurfaceStack {
       {
         entry.zone.zone(.pressed(pressed.id))
       }
-    case .thumb:
+    case .thumb, .divider:
       invalidate()
-    case .divider, .idle:
+    case .idle:
       break
     }
     return true

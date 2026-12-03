@@ -11,6 +11,9 @@ struct PlaceMaterial: @unchecked Sendable {
   var sections: [PlaceSection] = []
   /// 左右の面の区画の、左の面の幅と、右の面の左端（pt）。
   var split: (left: Double, right: Double) = (0, 0)
+  /// 境の当たりの、線の中央から左右への広がり（pt）と、境を引いているか。
+  var dividerReach = 0.0
+  var dividerDragging = false
   var size = CGSize.zero
   var scale: CGFloat = 2
   var space = FrameMaterial.defaultSpace
@@ -43,7 +46,8 @@ struct PlaceSection: Sendable {
   var body: Body
 }
 
-/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）とその幅（pt）と現れ・消える時間、見出しの下の影、境の線。
+/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）とその幅（pt）と現れ・消える時間、見出しの下の影、境の線と
+/// その強調（色と幅。出さなければ nil）。
 struct StackPalette: Sendable {
   var thumb: FrameColor
   var thumbHover: FrameColor
@@ -52,10 +56,13 @@ struct StackPalette: Sendable {
   var motion: SurfaceConfig.Overview
   var shadow: FrameColor
   var divider: FrameColor
+  var highlight: (color: FrameColor, width: Double)?
 
   @MainActor
-  init(style: TextSurfaceStyle, divider: NSColor, _ appearance: NSAppearance, _ space: CGColorSpace)
-  {
+  init(
+    style: TextSurfaceStyle, divider: StackLayout.Divider, _ appearance: NSAppearance,
+    _ space: CGColorSpace
+  ) {
     let resolve = { (color: NSColor) in FrameColor(color, appearance: appearance, space: space) }
     thumb = resolve(style.overview.scrollbar.slider)
     thumbHover = resolve(style.overview.scrollbar.sliderHover)
@@ -63,7 +70,8 @@ struct StackPalette: Sendable {
     thumbWidth = Double(style.overview.scrollbar.width)
     motion = SurfaceConfig.Overview(style.overview)
     shadow = resolve(style.overview.topShadow)
-    self.divider = resolve(divider)
+    self.divider = resolve(divider.color)
+    highlight = divider.highlight.map { (resolve($0.color), Double($0.width)) }
   }
 }
 

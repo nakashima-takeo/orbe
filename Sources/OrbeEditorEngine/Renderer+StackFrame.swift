@@ -48,6 +48,18 @@ extension Renderer {
       self.material = material
       self.scroll = scroll
     }
+
+    /// 境を強調するか——境を引いている間と、ポインタが境の当たり（つまみの外）に載っている間。当たりは、main の当たりの
+    /// 判定（→ `MetalSurfaceStack.hit(at:)`）と同じく、境の線の縦の範囲で、線の中央から左右へ当たりの広がりまで。
+    var dividerHighlighted: Bool {
+      if material.dividerDragging { return true }
+      guard let pointer = material.thumb.pointer, thumb?.contains(pointer) != true else {
+        return false
+      }
+      let center = (material.split.left + material.split.right) / 2
+      guard abs(Double(pointer.x) - center) <= material.dividerReach else { return false }
+      return dividers.contains { $0.contains(Double(pointer.y)) }
+    }
   }
 
   /// 置き場の鍵の中で、コマの元を組む。`frame` はこのコマの位置を読む（材料の版と対の位置）。
