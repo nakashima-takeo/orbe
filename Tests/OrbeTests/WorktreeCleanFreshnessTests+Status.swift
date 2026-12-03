@@ -5,7 +5,7 @@ import XCTest
 
 /// 作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の取得。壊れると、Branches の一覧の件数が `fetch --prune`
 /// を待って遅れて出るか、一覧と掃除の画面が別の時点の件数を出すか、削除の後も古い件数のまま行が安全群に残るか、
-/// 削除の後に安全群の行の自動チェックが外れる。
+/// 削除の後に安全群の行の自動チェックが外れるか、掃除の画面が本体・タブの居る worktree の件数を待つ。
 extension WorktreeCleanFreshnessTests {
 
   /// 本体・タブの居る worktree・タブの居ない worktree のどれの件数も、`fetch --prune` の着地を待たずに一覧へ届く。
@@ -103,6 +103,31 @@ extension WorktreeCleanFreshnessTests {
     provider.rebuild()
 
     XCTAssertFalse(try XCTUnwrap(row(model, branch: "feat/x")).isReady)
-    XCTAssertTrue(provider.classificationPending)
+    XCTAssertTrue(
+      provider.classificationPending,
+      "捨てた直後に取得中と読める（対の testCleanDoesNotWaitForTheStatusOfTheMainOrAnOccupiedWorktree が、"
+        + "同じ時点で待たないことを確かめるための前提）")
+  }
+
+  /// 掃除の画面が汚れを読まない worktree（本体・タブの居る worktree）の件数は、届くのを待たない。待つと、巨大な本体の
+  /// `git status` が遅いぶん、掃除の画面の待機が延びる。
+  func testCleanDoesNotWaitForTheStatusOfTheMainOrAnOccupiedWorktree() throws {
+    try makeWorktree("wt-busy", branch: "feat/busy")
+    let model = WorktreePaletteModel()
+    let provider = makeProvider(
+      model,
+      tabs: [
+        WorktreeTabSnapshot(
+          cwd: dir.appendingPathComponent("wt-busy").path, title: "", agentState: nil,
+          isActive: true)
+      ])
+    provider.load()
+    XCTAssertTrue(waitUntil(30) { model.classification != nil && !provider.classificationPending })
+
+    // 削除の完了と同じ状態（汚れの台帳を捨てた直後に、git の列挙の着地で組み直す）。
+    provider.discardWorktreeStatuses()
+    provider.rebuild()
+
+    XCTAssertFalse(model.classificationPending)
   }
 }
