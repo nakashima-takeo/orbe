@@ -74,6 +74,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteHintSelect
   case worktreePaletteHintClose
   case worktreePaletteErrNotGitRepo
+  case worktreePaletteErrFetchExcludesBranch
   case worktreePaletteSectionNewBranch
   case worktreePaletteThisDirectory
   case worktreePaletteCreateSuffix

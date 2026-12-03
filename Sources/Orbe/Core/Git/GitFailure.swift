@@ -18,6 +18,16 @@ enum GitRefreshFailure: Error, Equatable {
   case fastForward(GitFailure?)
 }
 
+/// remote のブランチ 1 本を名指しで fetch した結果（`GitRepo.fetchRemoteBranch`）。
+enum GitRemoteBranchFetch: Equatable {
+  /// fetch できて、remote 追跡 ref が手元にある。
+  case tracked
+  /// fetch できたが、remote の fetch の設定がそのブランチを remote 追跡 ref に対応づけない（ref は
+  /// 書かれていない）。
+  case untracked
+  case failed(GitFailure)
+}
+
 /// 書き込み（ステージ・解除・破棄・コミット・取り消し・pull・push・fetch）の失敗。**文言は持たない**。
 /// 書き込みの手のうち見ていない手（無出力で打ち切る）は人が見ていない裏の fetch だけで、その失敗は人に見せないので、
 /// 打ち切りは分けずに「その他」に入る。

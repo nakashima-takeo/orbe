@@ -136,7 +136,9 @@ extension WorktreeRepoFacts {
   /// **新しいブランチを切るなら、そのベースは fetch 後の状態であるべき**——提示時の `fetch --prune` が
   /// まだ走っているなら着地を待ってから撃つ。ベースが origin 以外の remote のブランチなら、着地の後にその
   /// ブランチだけを fetch してから撃つ（提示時の fetch は origin だけなので、ほかの remote の ref は古いか、
-  /// まだ無い）。判定を呼び出し側ではなくここに置くのは、作成経路が増えたときの包み忘れを構造で塞ぐため。
+  /// まだ無い）。取れても remote の fetch の設定がそのブランチを追跡 ref に対応づけないなら、ベースの ref が
+  /// 手元に無いので、作らずに理由と直し方を返す。判定を呼び出し側ではなくここに置くのは、作成経路が増えたときの
+  /// 包み忘れを構造で塞ぐため。
   /// 既存ブランチを checkout するだけの経路は fetch で動く ref をベースに取らないので待たない。
   /// completion の 2 つ目は、作成に使ったベースの名前（撃った時点で解決した値）。
   private func createWorktree(
@@ -183,7 +185,16 @@ extension WorktreeRepoFacts {
       guard let (remote, branch) = self.untrustedRemoteBranch(baseName) else {
         return add(baseName, nil)
       }
-      repo.fetchRemoteBranch(remote: remote, branch: branch) { add(baseName, $0) }
+      repo.fetchRemoteBranch(remote: remote, branch: branch) { fetched in
+        switch fetched {
+        case .tracked: add(baseName, nil)
+        case .failed(let failure): add(baseName, failure)
+        case .untracked:
+          let reason = self.localization.format(
+            .worktreePaletteErrFetchExcludesBranch, remote, branch)
+          completion(.failed(reason), baseName)
+        }
+      }
     }
   }
 
