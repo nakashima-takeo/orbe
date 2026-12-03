@@ -1,7 +1,7 @@
 ---
 title: レイアウト
 description: window の SwiftUI ホスト構成・workspace / 連 / タブ / 面 / surface の構造・content の照合・一方向参照・フォーカス管理・ショートカット・オーバーレイ提示機構
-updated: 2026-11-27
+updated: 2026-12-03
 ---
 
 # レイアウト
@@ -20,9 +20,10 @@ host 所有。`window.contentView` は SwiftUI ルート `ChromeHostingView`。�
 - 配置状態（content とその空判定）と上段 chrome の状態は薄い `@Observable` モデル経由で `WindowController` が所有・駆動する（状態の正は WindowController）。
 - 窓が main window かも同じモデルが持つ。`WindowController` が窓の main の得失を受けて書き写し（生成時は main でない）、`AppShell` が根で Environment として注入して、上段・タブ行・`BackgroundGlow` が読む。未注入の根（見本系・メニューバー）は main 扱いで前面の姿に描く。DS 部品（タブのセル・件数ストリップ）は窓を知らず、退いた姿で描くかを引数で受ける。
 - 背景透過／ブラーは `WindowController` が所有する `ChromeTranslucency` を各 SwiftUI root へ Environment 注入して chrome 各面へ配り、各面が自分の地を同じ実効不透明度で薄める——端末面と veil 濃度を揃えるため。端末領域には塗らず二重 veil を避ける（値更新は窓の不透明度同期と同一 tick）。
-- 窓ドラッグは chrome 背景の透明 NSView が `mouseDown` で処理する。1 クリックは `window.performDrag(with:)` で Window Server へ委譲し（Space 切替等に参加させるため）、ダブルクリックはシステム設定 `AppleActionOnDoubleClick` を読んで zoom / miniaturize / 無効を明示実行する。タブ／＋ は前面で tap を持つため空き領域だけを拾う。
+- 窓ドラッグは chrome 背景の透明 NSView が `mouseDown` で処理する。1 クリックは `window.performDrag(with:)` で Window Server へ委譲し（Space 切替等に参加させるため）、ダブルクリックはシステム設定 `AppleActionOnDoubleClick` を読んで zoom / miniaturize / 無効を明示実行する。タブ・連内「＋」・`worktree` ボタンは前面で tap を持つため空き領域だけを拾う。
 - 信号機ボタンが chrome の上にあるか・あるならその縦位置は、殻（`AppShell`）が付けた極小 representable が実窓から読み、上段の左余白と縦中心へ反映する（→ [chrome](chrome.md)）。実窓を読むのはここだけで、見本系（preview・gallery）は probe を持たず「信号機が上段の縦中央にある（寄せ量 0）」既定で決定的に描く。読み直す契機は窓への配置・レイアウト・**フルスクリーン遷移の完了**——遷移の最中はレイアウトと macOS によるボタンの移動の前後関係が定まらないため、幾何が確定した時点で決め直す。
 - パレット・オンボーディング等のフルウィンドウ overlay は `AppShell` の `.overlay` でネイティブ SwiftUI compose する（提示状態と各 overlay のモデルを提示元が立て下げる。addSubview／入れ子 NSHostingView は持たない）。窓全面（タイトルバー帯を含む）を占めるため safe-area を無視する。
+- タブ行の位置から置く小さなメニュー（タブ追加メニュー → [chrome](chrome.md)）も、パレット類と同じ「ウィンドウに 1 つだけのオーバーレイ状態」に載る——同時に出ない・開いている間は window レベルのコマンドが不活性・閉じたときのフォーカスの戻しがパレットと同じになるのは、この 1 つの状態から導かれるため。位置はタブ行が運ぶ anchor（連内「＋」の矩形とタブ行の見える範囲）から `AppShell` がウィンドウのルートで決めて重ねるので、端末やエディターの上でも切れない。メニューの層は窓全面を覆い、外のクリックは閉じるだけで下へ届けない（スクロールも届かない）。メニューのモデルはオーバーレイの種別に結ばれ、種別が別のものへ替わった時点で解放される。選んでいるタブか workspace が替わったら閉じる判定は、選択が動きうる全経路の終端である描く関数が持つ。
 
 ## 構造と参照方向
 
@@ -63,7 +64,7 @@ chrome キーは「どの面が所有するか」（window / 端末 / エディ�
 
 ## フォーカス
 
-フォーカスは排他管理。描く関数の最後（タブ切替・workspace 切替・⌘E・⌘⇧F）・パレット／ヘルプを閉じたとき・⌘R の確定・選んでいるタブが cd で別の連へ移ったとき・制御 API `focus_tab` / `open_file` / `open_diff` のいずれでも、見せているものへフォーカスが戻る——ボードならボードの焦点の宛先（→ [board](board.md#焦点)）、何も無ければどこにも置かない、タブの端末ならその端末 surface、タブのエディターならエディター面の焦点 view（本体が文書ならそのテキスト面、diff なら見せている面（並列なら最後に焦点のあった側。既定は右）、面が無ければ面自身）へ。`focus_tab` はエディターを閉じてそのタブの端末へ、`open_file` / `open_diff` はそのタブのエディターへ着く。エディター面の骨の操作（ファイルを開く・切り替える・新規作成）は焦点をテキスト面へ運び、上のバーで画面を切り替えると、一覧に行があればその一覧へ、無ければ本体へ焦点が移る（→ [editor/shell](../editor/shell.md) の焦点）。⌥ だけの長押しの透かしは焦点を動かさない——焦点はエディターに残る（→ [editor/faces](../editor/faces.md)）。
+フォーカスは排他管理。描く関数の最後（タブ切替・workspace 切替・⌘E・⌘⇧F）・パレット／ヘルプ／タブ追加メニューを閉じたとき・⌘R の確定・選んでいるタブが cd で別の連へ移ったとき・制御 API `focus_tab` / `open_file` / `open_diff` のいずれでも、見せているものへフォーカスが戻る——ボードならボードの焦点の宛先（→ [board](board.md#焦点)）、何も無ければどこにも置かない、タブの端末ならその端末 surface、タブのエディターならエディター面の焦点 view（本体が文書ならそのテキスト面、diff なら見せている面（並列なら最後に焦点のあった側。既定は右）、面が無ければ面自身）へ。`focus_tab` はエディターを閉じてそのタブの端末へ、`open_file` / `open_diff` はそのタブのエディターへ着く。エディター面の骨の操作（ファイルを開く・切り替える・新規作成）は焦点をテキスト面へ運び、上のバーで画面を切り替えると、一覧に行があればその一覧へ、無ければ本体へ焦点が移る（→ [editor/shell](../editor/shell.md) の焦点）。⌥ だけの長押しの透かしは焦点を動かさない——焦点はエディターに残る（→ [editor/faces](../editor/faces.md)）。
 
 ## ショートカット
 

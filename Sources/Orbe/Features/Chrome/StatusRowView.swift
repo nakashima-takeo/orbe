@@ -39,7 +39,7 @@ extension View {
 /// 上段=現在地（workspace 名・build-id・焦点の面の現在地、左）とステータスストリップ（右端）、テキストは
 /// 信号機の縦中央へ整列・背景は透明（最背面の BackgroundGlow が見える）。下段=全幅セグメント形タブ行
 /// （地 tabRowBg・ボードを持つ workspace では左端に固定のボードのセル・同 worktree のタブを連ねた DSTabSegment・
-/// shrink＋横スクロール・＋ボタン）。
+/// 選んでいるタブの連の右端の連内「＋」・shrink＋横スクロール・末尾の `worktree` ボタン）。
 /// 罫線は持たない（tabRowBg の濃度差が境界）。背景に窓ドラッグ（タブ/ボタンのクリックは奪わない）。
 /// 窓が main でない間は文字とタブを退いた姿で描く（状態グリフの色は保つ）。
 struct StatusRowView: View {
@@ -49,6 +49,7 @@ struct StatusRowView: View {
   @Environment(\.localization) private var l10n
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.windowIsMain) private var windowIsMain
+  @Environment(\.tabAddMenuOpen) private var tabAddMenuOpen
   // 寸法計算（StatusRowView+Metrics）が同じ resolver で幅を測るため internal。
   @Environment(\.chromeFontResolver) var fontResolver
 
@@ -162,14 +163,20 @@ struct StatusRowView: View {
 
   /// セル・セグメント構造・幅はすべて 1 回の body 評価で読んだ `strip` から出す。入れ子 ForEach の
   /// 子は捕捉した値だけを辿り、model の配列を index で引かない（集合と構造が別々に更新される窓を持たない）。
+  /// 連内「＋」を置く連も、同じ評価で読んだ `strip` と `selection` から導く。
   private var tabStrip: some View {
     GeometryReader { geo in
       let strip = model.strip
       let boardLabel = model.boardLabel
+      let plusSegment = strip.segmentIndex(of: model.selection)
+      let worktreeWidth = worktreeButtonWidth()
       // ボードのセルは ScrollView の外（左端）に置き、その予約幅を行の利用可能幅から引く。
       // ボードはスクロールの外なので、横スクロールしても左端に残り、並び替えの幾何（x=0 起点）にも入らない。
       let available = geo.size.width - boardReserve(boardLabel)
-      let widths = tabWidths(strip, available: available)
+      let widths = tabWidths(
+        strip, available: available,
+        accessories: StatusTabLayout.Accessories(
+          plusSegment: plusSegment, trailingWidth: worktreeWidth))
       HStack(spacing: 0) {
         if let boardLabel {
           boardCell(boardLabel)
@@ -186,7 +193,10 @@ struct StatusRowView: View {
                 ) {
                   if segment.isGroup {
                     DSSegmentBar(colorIndex: segment.colorIndex)
-                      .gesture(dragGesture(.segment(s), widths: widths, segments: strip.ranges))
+                      .gesture(
+                        dragGesture(
+                          .segment(s), widths: widths, segments: strip.ranges,
+                          plusSegment: plusSegment))
                   }
                   ForEach(segment.cells) { cell in
                     // 2 枚以上の連ではセルを掴む。単独タブはセルがセグメントそのもの（境界へ落とす）。
@@ -194,8 +204,14 @@ struct StatusRowView: View {
                       .gesture(
                         dragGesture(
                           segment.isGroup ? .tab(cell.index) : .segment(s), widths: widths,
-                          segments: strip.ranges),
+                          segments: strip.ranges, plusSegment: plusSegment),
                         including: model.editingIndex == cell.index ? .subviews : .all)
+                  }
+                  if s == plusSegment {
+                    DSSegmentPlus(open: tabAddMenuOpen, action: model.onOpenTabAddMenu)
+                      .anchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
+                        TabAddMenuAnchor(plus: $0)
+                      }
                   }
                 }
                 // 掴んだセグメントは指に追従（slot は残す＝commit-on-drop）・前面へ・わずかに透かして浮きを示す。
@@ -203,7 +219,7 @@ struct StatusRowView: View {
                 .zIndex(grabbed == nil ? 0 : 1)
                 .opacity(grabbed == nil ? 1 : 0.85)
               }
-              StatusPlusButton(action: model.onNewTab)
+              StatusWorktreeButton(width: worktreeWidth, action: model.onOpenWorktreePalette)
             }
             .frame(minWidth: available, alignment: .leading)
             .frame(height: Chrome.tabHeight)
@@ -222,6 +238,9 @@ struct StatusRowView: View {
           // これを切るので、クリップを外し、枠ぶんだけ広げた矩形で自分でクリップする。
           .scrollClipDisabled()
           .clipShape(Rectangle().inset(by: -DSTabSegmentMetrics.frameOutset))
+          .transformAnchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
+            $0.viewport = $1
+          }
           .onChange(of: model.selection) { _, new in
             if case .tab(let i) = new { proxy.scrollTo(i, anchor: .center) }
           }
@@ -235,6 +254,8 @@ struct StatusRowView: View {
             dragState.discard()
             if case .tab(let i) = model.selection { proxy.scrollTo(i, anchor: .center) }
           }
+          // 連内「＋」が別の連へ移ると、凍結した幾何と実物が「＋」の幅だけずれる。
+          .onChange(of: plusSegment) { _, _ in dragState.discard() }
         }
       }
     }
@@ -294,30 +315,43 @@ struct StatusRowView: View {
   }
 }
 
-/// 新規タブ用の「＋」。セグメント様式（地 tabSegBg・radius 3）・hover で淡い強調。
-private struct StatusPlusButton: View {
+/// 行の末尾の `worktree` ボタン（破線枠・地なし）。ポインタが乗っている間は地と枠と文字を強調する。
+/// 文字 `worktree` は訳さない。幅は `StatusRowView.worktreeButtonWidth()` が測った値。
+private struct StatusWorktreeButton: View {
+  let width: CGFloat
   let action: () -> Void
   @State private var hovering = false
 
   var body: some View {
-    Image(systemName: "plus")
-      .font(.system(size: 11, weight: .medium))
-      .foregroundStyle(hovering ? Color.theme.textSecondary : Color.theme.textMuted)
-      .frame(width: Chrome.tabHeight, height: Chrome.tabHeight)
-      .background(
-        RoundedRectangle(cornerRadius: Theme.Radius.xs)
-          .fill(Color.theme.tabSegBg)
-      )
-      .contentShape(Rectangle())
-      .onTapGesture(perform: action)
-      .onHover { hovering = $0 }
+    let shape = RoundedRectangle(cornerRadius: Theme.Radius.sm)
+    HStack(spacing: StatusRowView.worktreeButtonSpacing) {
+      MarkGlyph(kind: .branch, width: StatusRowView.worktreeGlyphSize, color: foreground)
+      Text(verbatim: StatusRowView.worktreeButtonLabel)
+        .font(Font.theme.chrome)
+        .foregroundStyle(foreground)
+        .lineLimit(1)
+    }
+    .frame(width: width, height: Chrome.tabHeight)
+    .background(shape.fill(hovering ? Color.theme.hoverFill : Color.clear))
+    .overlay(
+      shape.strokeBorder(
+        hovering ? Color.theme.accentPrimary.opacity(0.5) : Color.theme.createDashBorder,
+        style: StrokeStyle(lineWidth: Theme.Stroke.hairline, dash: [3, 3]))
+    )
+    .contentShape(Rectangle())
+    .onTapGesture(perform: action)
+    .onHover { hovering = $0 }
+  }
+
+  private var foreground: Color {
+    hovering ? Color.theme.textPrimary : Color.theme.textSecondary
   }
 }
 
 /// 窓ドラッグ面（Ghostty `WindowDragView` 同型）。1クリックは `window.performDrag(with:)` で
 /// Window Server へドラッグを委譲し（Space 切替・スナップ等に参加）、ダブルクリックは
 /// `AppleActionOnDoubleClick`（システム設定）を読んで zoom / miniaturize を明示実行する。
-/// 透明で、タブ/＋ は前面にあるため tap を奪わない。
+/// 透明で、タブとボタンは前面にあるため tap を奪わない。
 private struct WindowDragArea: NSViewRepresentable {
   func makeNSView(context: Context) -> NSView { DragView() }
   func updateNSView(_ nsView: NSView, context: Context) {}

@@ -1077,6 +1077,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentPaletteSetDefault
   case agentPaletteHintList
 
+  // MARK: - Tab add menu
+  case tabAddMenuHeading
+  case tabAddMenuDefaultTag
+  case tabAddMenuSetDefault
+  case tabAddMenuHintOpen
+  case tabAddMenuHintClose
+
   // MARK: - Update（メニュー・トースト・変更内容シート・設定›アップデート）
   case menuCheckForUpdates
   case settingsUpdateLabel

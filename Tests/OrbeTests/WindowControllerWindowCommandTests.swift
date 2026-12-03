@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// window レベルの tab 非依存 chrome コマンド配信（`handleWindowKeyCommand`）の overlay／改名編集ガードと、
-/// タブ行の「＋」の行き先と、タブのインライン改名（Cmd+R）の確定/取消セマンティクスを固定する。0タブでも届く window コマンドが、
+/// タブ行の末尾の `worktree` ボタンの行き先と、タブのインライン改名（Cmd+R）の確定/取消セマンティクスを固定する。0タブでも届く window コマンドが、
 /// パレット/フォーム表示中・改名編集中には暴発しない（＝入力を横取りしない）契約。
 ///
 /// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
@@ -36,12 +36,12 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette, "⌘T が dispatch され worktree パレットが開く")
   }
 
-  /// タブ行の「＋」は ⌘T と同じ worktree パレットを開き、素のシェルのタブを足さない（入口は 1 つ）。
-  func testPlusButtonOpensTheWorktreePaletteWithoutAddingATab() throws {
+  /// タブ行の末尾の `worktree` ボタンは ⌘T と同じ worktree パレットを開き、素のシェルのタブを足さない（入口は 1 つ）。
+  func testWorktreeButtonOpensTheWorktreePaletteWithoutAddingATab() throws {
     let wc = try restoreSingleTab()
     let before = wc.current.tabs.count
 
-    wc.statusModel.onNewTab()
+    wc.statusModel.onOpenWorktreePalette()
 
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
     XCTAssertEqual(wc.current.tabs.count, before, "素のシェルのタブは開かない")
@@ -61,7 +61,7 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
         + "testRenameBlurAfterOpeningAPaletteLeavesFocusOnThePalette の確かめる時点も成り立たない")
   }
 
-  /// タブ名の変更中に「＋」や Attention ストリップでパレットを開くと、改名欄の blur（改名の取消）が
+  /// タブ名の変更中に連内「＋」・`worktree` ボタン・Attention ストリップでパレット類を開くと、改名欄の blur（改名の取消）が
   /// パレットより後に届きうる。そのときも焦点は、改名していないときに開いたのと同じパレットの受け手に
   /// 残り、打鍵が端末へ流れない。
   ///
@@ -72,8 +72,11 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
   func testRenameBlurAfterOpeningAPaletteLeavesFocusOnThePalette() throws {
     let openers = [
       PaletteOpener(
-        name: "＋", overlay: .worktreePalette, receiver: { $0 is NSTextView },
-        open: { $0.statusModel.onNewTab() }),
+        name: "連内「＋」", overlay: .tabAddMenu, receiver: { $0 is ChromeHostingView },
+        open: { $0.statusModel.onOpenTabAddMenu() }),
+      PaletteOpener(
+        name: "worktree", overlay: .worktreePalette, receiver: { $0 is NSTextView },
+        open: { $0.statusModel.onOpenWorktreePalette() }),
       PaletteOpener(
         name: "Attention", overlay: .attentionPalette, receiver: { $0 is ChromeHostingView },
         open: { $0.statusModel.onAttentionTap() }),

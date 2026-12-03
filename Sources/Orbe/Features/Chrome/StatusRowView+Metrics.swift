@@ -7,9 +7,12 @@ extension StatusRowView {
   /// shrink 幅（純関数 `StatusTabLayout`）を出したうえで、編集タブの幅だけ編集用の下限で上書きする。
   /// 純関数のシグネチャは変えず、上書きは View 側に閉じる（溢れは横 ScrollView が吸収）。
   /// `strip.count` と同じ要素数。
-  func tabWidths(_ strip: TabStrip, available: CGFloat) -> [CGFloat] {
+  func tabWidths(
+    _ strip: TabStrip, available: CGFloat, accessories: StatusTabLayout.Accessories
+  ) -> [CGFloat] {
     var widths = StatusTabLayout.widths(
-      naturals: strip.cells.map(naturalWidth(of:)), segments: strip.ranges, available: available)
+      naturals: strip.cells.map(naturalWidth(of:)), segments: strip.ranges, available: available,
+      accessories: accessories)
     if let e = model.editingIndex, widths.indices.contains(e) {
       let glyph = strip.cells[e].glyph
       widths[e] = min(
@@ -40,6 +43,18 @@ extension StatusRowView {
   /// ボードのセルの幅（家のグリフ＋workspace 名。縮まない）。
   func boardCellWidth(_ label: String) -> CGFloat {
     min(Chrome.tabMaxWidth, max(Chrome.tabMinWidth, naturalWidth(text: label, hasGlyph: true)))
+  }
+
+  /// 行の末尾の `worktree` ボタンの文字（訳さない固定の ASCII）・線画の大きさ・線画と文字の間隔。
+  static let worktreeButtonLabel = "worktree"
+  static let worktreeGlyphSize: CGFloat = 11
+  static let worktreeButtonSpacing: CGFloat = 5
+
+  /// 行の末尾の `worktree` ボタンの幅（線画＋間隔＋文字の実測＋左右の余白 8 と枠 1）。縮まない。
+  func worktreeButtonWidth() -> CGFloat {
+    let textW = fontResolver.width(Self.worktreeButtonLabel, base: Theme.Typography.chrome)
+    return ceil(textW) + Self.worktreeGlyphSize + Self.worktreeButtonSpacing
+      + (Theme.Space.step + Theme.Stroke.hairline) * 2
   }
 
   /// タブ行の左端にボードのセルと区切りが取る幅。タブに配る利用可能幅から先に引く。
