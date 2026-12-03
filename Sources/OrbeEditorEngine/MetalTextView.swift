@@ -236,7 +236,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// 描く色空間は窓の色空間（既定は窓が載る画面の色空間）にする。AppKit は窓の view をこの色空間で描くので、同じ色空間で
   /// 色を解き、字の縁を合成し、絵文字を描けば、画面で AppKit の描く字と同じに見える（別の色空間で描いて層の色合わせに
   /// 任せると、透ける字の縁と絵文字の色がずれる）。窓が別の色空間の画面へ移れば `viewDidChangeBackingProperties` で描き直す。
-  private func stateDidChange() {
+  func stateDidChange() {
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     let space =
       window?.colorSpace?.cgColorSpace.flatMap { $0.model == .rgb ? $0 : nil }

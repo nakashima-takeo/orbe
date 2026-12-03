@@ -81,7 +81,7 @@ extension Renderer {
     return index
   }
 
-  private func acquireBuffer(length: Int) -> Int? {
+  func acquireBuffer(length: Int) -> Int? {
     let needed = max(length, 64 << 10)
     if let index = buffers.firstIndex(where: { !$0.busy && $0.buffer.length >= needed }) {
       return index
@@ -128,65 +128,95 @@ extension Renderer {
       instances.shapes(built.minimap.decorations, encoder, pass)
       encoder.endEncoding()
     }
+    guard let encoder = beginPass(into: texture, pass, commands) else { return }
+    encodeLayers(
+      built, instances, encoder, pass,
+      clip: MTLScissorRect(x: 0, y: 0, width: texture.width, height: texture.height))
+    encoder.endEncoding()
+  }
+
+  /// 描く先 `texture` を消す色で消して、描く命令を積み始める。
+  func beginPass(into texture: MTLTexture, _ pass: Pass, _ commands: MTLCommandBuffer)
+    -> MTLRenderCommandEncoder?
+  {
     let descriptor = MTLRenderPassDescriptor()
     descriptor.colorAttachments[0].texture = texture
     descriptor.colorAttachments[0].loadAction = .clear
     descriptor.colorAttachments[0].storeAction = .store
     descriptor.colorAttachments[0].clearColor =
       pass.clear ?? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-    guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+    guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else {
+      return nil
+    }
     var viewport = SIMD2<Float>(Float(texture.width), Float(texture.height))
     encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
-    encoder.setScissorRect(built.lineScissor)
+    return encoder
+  }
+
+  /// 組んだ面 1 枚の層を重ねる順に積む。切り取りはどれも `clip`（描く先の px）の中に収める。
+  func encodeLayers(
+    _ built: FrameBuilder, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
+    _ pass: Pass, clip: MTLScissorRect
+  ) {
+    let scissor = { (rect: MTLScissorRect) in encoder.setScissorRect(Self.clipped(rect, clip)) }
+    scissor(built.lineScissor)
     instances.shapes(built.lineBackgrounds, encoder, pass)
     instances.boxes(built.wide.boxes, encoder, pass)
     instances.glyphs(built.wide.images, pass.images, pass.pipelines.color, encoder)
     instances.glyphs(built.wide.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.wide.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
-    encoder.setScissorRect(built.textScissor)
+    scissor(built.textScissor)
     instances.shapes(built.overlays.under, encoder, pass)
     instances.shapes(built.highlightShapes, encoder, pass)
     instances.shapes(built.decorShapes, encoder, pass)
-    encoder.setScissorRect(built.zoneScissor)
+    scissor(built.zoneScissor)
     instances.boxes(built.zoneBoxes, encoder, pass)
-    encoder.setScissorRect(built.textScissor)
+    scissor(built.textScissor)
     instances.glyphs(built.zoneImages, pass.images, pass.pipelines.color, encoder)
     instances.shapes(built.zoneSelectionShapes, encoder, pass)
     instances.glyphs(built.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     for field in built.fieldLayers {
-      encoder.setScissorRect(field.scissor)
+      scissor(field.scissor)
       instances.shapes(field.overlays.under, encoder, pass)
       instances.glyphs(field.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
       instances.glyphs(field.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
       instances.shapes(field.overlays.over, encoder, pass)
     }
-    encoder.setScissorRect(built.gutterScissor)
+    scissor(built.gutterScissor)
     instances.glyphs(built.gutter, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.shapes(built.shapes, encoder, pass)
     instances.glyphs(built.markImages, pass.images, pass.pipelines.color, encoder)
-    encoder.setScissorRect(built.textScissor)
+    scissor(built.textScissor)
     instances.shapes(built.overlays.over, encoder, pass)
-    let whole = MTLScissorRect(x: 0, y: 0, width: texture.width, height: texture.height)
-    encoder.setScissorRect(whole)
+    encoder.setScissorRect(clip)
     instances.shapes(built.shadowShapes, encoder, pass)
-    encodeMinimap(built.minimap, instances, encoder, pass, texture)
-    encoder.setScissorRect(whole)
+    encodeMinimap(built.minimap, instances, encoder, pass, clip)
+    encoder.setScissorRect(clip)
     instances.shapes(built.overviewShapes, encoder, pass)
-    encoder.endEncoding()
+  }
+
+  /// 切り取り `rect` を `clip` との交わりにする。
+  static func clipped(_ rect: MTLScissorRect, _ clip: MTLScissorRect) -> MTLScissorRect {
+    let left = max(rect.x, clip.x)
+    let top = max(rect.y, clip.y)
+    let right = min(rect.x + rect.width, clip.x + clip.width)
+    let bottom = min(rect.y + rect.height, clip.y + clip.height)
+    return MTLScissorRect(
+      x: left, y: top, width: max(0, right - left), height: max(0, bottom - top))
   }
 
   /// ミニマップの字（チャンクごとに上端を入れて描く）と、装飾の 1 枚。
   private func encodeMinimap(
     _ minimap: MinimapFrame, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
-    _ pass: Pass, _ texture: MTLTexture
+    _ pass: Pass, _ clip: MTLScissorRect
   ) {
     let rect = minimap.rect
     guard rect.z > 0, rect.w > 0 else { return }
-    let left = Int(min(max(0, rect.x), Float(texture.width)))
-    let right = Int(min(max(Float(left), rect.x + rect.z), Float(texture.width)))
+    let left = Int(min(max(0, rect.x), Float(clip.width)))
+    let right = Int(min(max(Float(left), rect.x + rect.z), Float(clip.width)))
     encoder.setScissorRect(
-      MTLScissorRect(x: left, y: 0, width: right - left, height: texture.height))
+      Self.clipped(MTLScissorRect(x: left, y: 0, width: right - left, height: clip.height), clip))
     if let sheet = pass.minimapSheet, !minimap.chunks.isEmpty {
       encoder.setRenderPipelineState(pass.pipelines.minimap)
       encoder.setFragmentTexture(sheet, index: 0)
@@ -275,19 +305,15 @@ extension Renderer {
   /// スクロールバーのつまみの濃さは、この時刻で決まる。キャレットは点滅の位相に依らず、焦点があれば描く。`background` を
   /// 与えればその不透明な地に描く（無ければ透明な地）。シェーダのコンパイルが済むまで待つ。
   func snapshot(_ id: Int, at time: Double, background: MTLClearColor? = nil) -> CGImage? {
-    guard let place = place(id), let slot = place.surface, let pipelines = gate.wait() else {
-      return nil
+    guard let place = place(id), let pipelines = gate.wait() else { return nil }
+    if let box = place.stack {
+      return snapshotStack(place, box, at: time, pipelines: pipelines, background: background)
     }
+    guard let slot = place.surface else { return nil }
     let material = place.take(slot)
     let (width, height) = Self.pixelSize(material)
-    guard material.content != nil, material.palette != nil, width > 0, height > 0 else {
-      return nil
-    }
-    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-    descriptor.usage = [.renderTarget, .shaderRead]
-    descriptor.storageMode = .shared
-    guard let texture = device.makeTexture(descriptor: descriptor),
+    guard material.content != nil, material.palette != nil, width > 0, height > 0,
+      let texture = snapshotTexture(width: width, height: height),
       let commands = queue.makeCommandBuffer()
     else { return nil }
     let atlas = atlas(scale: material.scale, space: material.space)
@@ -318,13 +344,28 @@ extension Renderer {
       commands)
     commands.commit()
     commands.waitUntilCompleted()
+    return Self.image(texture, space: material.space)
+  }
+
+  /// 撮影の描く先（画面外・CPU から読める）。
+  func snapshotTexture(width: Int, height: Int) -> MTLTexture? {
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = [.renderTarget, .shaderRead]
+    descriptor.storageMode = .shared
+    return device.makeTexture(descriptor: descriptor)
+  }
+
+  /// 描き終えた撮影の描く先を、色空間 `space` の絵にする。
+  static func image(_ texture: MTLTexture, space: CGColorSpace) -> CGImage? {
+    let (width, height) = (texture.width, texture.height)
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     texture.getBytes(
       &bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
     guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
     return CGImage(
       width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-      space: material.space,
+      space: space,
       bitmapInfo: CGBitmapInfo(
         rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
           | CGBitmapInfo.byteOrder32Little.rawValue),

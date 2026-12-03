@@ -37,10 +37,8 @@ final class SurfaceSlot {
     self.config = config
   }
 
-  /// 引き取った材料の、まだ受け取っていない変わった行を受け取り、それより前の版に組む位置を置き場のスクロールの箱 `scroll`
-  /// から手放す。打鍵の時刻は置き場が受け取る。
-  func receive(_ material: FrameMaterial, scroll: ScrollBox) {
-    scroll.taken(material: material.revision)
+  /// 引き取った材料の、まだ受け取っていない変わった行を受け取る（打鍵の時刻は置き場が受け取る）。
+  func receive(_ material: FrameMaterial) {
     lines.receive(material.rowEdits)
     minimapCells.receive(material.rowEdits, rows: material.rows)
     rulerRows.receive(material.rowEdits)

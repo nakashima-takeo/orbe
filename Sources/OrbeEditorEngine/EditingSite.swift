@@ -131,7 +131,7 @@ final class EditingSite {
     guard let field else {
       let config = surface.config
       let lines = Int(
-        (Double(surface.size.height - config.topInset) / Double(config.lineHeight)).rounded(.down))
+        (Double(surface.size.height - surface.topInset) / Double(config.lineHeight)).rounded(.down))
       let rows = surface.rows
       return EditingEnvironment(
         text: text,

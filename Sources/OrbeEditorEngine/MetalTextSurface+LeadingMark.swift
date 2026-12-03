@@ -33,9 +33,9 @@ extension MetalTextSurface {
   func leadingMarkSpot(at point: CGPoint) -> LeadingMarkSpot? {
     guard showsLeadingMarks, let text = currentContent?.text,
       overviewArea(at: point) == nil, point.x < surfaceLayout.text.maxX,
-      point.y >= config.topInset
+      point.y >= topInset
     else { return nil }
-    let y = Double(point.y - config.topInset) + scrollPosition.y
+    let y = Double(point.y - topInset) + scrollPosition.y
     return rows.markSpot(atY: y, lineCount: text.lineCount)
   }
 
@@ -71,8 +71,8 @@ extension MetalTextSurface {
   func extendLeadingMarkDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
     guard var drag = leadingMarkDrag, let text = currentContent?.text else { return }
     guard drag.version == currentContent?.version else { return cancelLeadingMarkDrag() }
-    let clamped = min(max(point.y, config.topInset), max(config.topInset, size.height - 0.5))
-    let y = Double(clamped - config.topInset) + (position ?? scrollPosition).y
+    let clamped = min(max(point.y, topInset), max(topInset, size.height - 0.5))
+    let y = Double(clamped - topInset) + (position ?? scrollPosition).y
     let row = rows.reach(from: drag.anchor, towardY: y, lineCount: text.lineCount)
     guard row != drag.end.row, let end = rows.spot(of: row, lineCount: text.lineCount) else {
       return

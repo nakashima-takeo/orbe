@@ -64,8 +64,9 @@ final class FrameBuilder {
   private(set) var zoneScissor = MTLScissorRect(x: 0, y: 0, width: 0, height: 0)
   /// 行の型の地の切り取り——上端の余白の下の、面の幅いっぱい。
   private(set) var lineScissor = MTLScissorRect(x: 0, y: 0, width: 0, height: 0)
-  /// 組んだ行のうち最も長い幅（pt。末尾の「ほか N 字」を含む）。
+  /// 組んだ行のうち最も長い幅（pt。末尾の「ほか N 字」を含む）と、本文の区画の幅（pt）。
   var longestLine: CGFloat = 0
+  private(set) var textWidth: CGFloat = 0
   /// このコマのミニマップ。
   var minimap = MinimapFrame()
   /// 影（上端・ミニマップの左）と、俯瞰の図形（ミニマップの帯・縦横のスクロールバーと印）。
@@ -238,7 +239,8 @@ final class FrameBuilder {
     let g = Geometry(
       scale: s, width: Double(source.pixels.width), height: Double(source.pixels.height),
       scrollX: (source.position.x * s).rounded(), scrollY: (source.position.y * s).rounded(),
-      top: (Double(config.topInset) * s).rounded(), lineHeight: Double(config.lineHeight) * s,
+      top: (Double(source.material.arrangement.stacked ? 0 : config.topInset) * s).rounded(),
+      lineHeight: Double(config.lineHeight) * s,
       column: (Double(layout.column) * s).rounded(),
       textRight: (Double(layout.text.maxX) * s).rounded(), rows: rows)
     let focused = source.material.caret.focused
@@ -258,13 +260,8 @@ final class FrameBuilder {
     gutterScissor = Self.scissor(x: 0, y: g.top, width: g.column, g)
     zoneScissor = Self.scissor(x: 0, y: g.top, width: g.textRight, g)
     lineScissor = Self.scissor(x: 0, y: g.top, g)
-    let lines = source.limits.viewportLines(at: source.position, rows: rows, lineCount: lineCount)
-    buildMinimap(layout, lines: lines, source, content, c)
-    drawShadows(layout, lines: lines, clipsRight: Self.clipsRight(source), c)
-    drawVerticalScrollbar(layout, lines: lines, source, content, c)
-    drawSliders(
-      layout, lines: lines, source,
-      contentLines: source.limits.contentLines(rows: rows, lineCount: lineCount), c)
+    textWidth = layout.text.width
+    if !source.material.arrangement.stacked { drawOverview(layout, source, content, c) }
     guard g.height > g.top else { return }
     drawRows(source, content, cache: cache, c)
   }

@@ -52,7 +52,7 @@ extension MouseSelection {
     let lineHeight = surface.config.lineHeight
     let fullWidth = 2 * surface.config.cell
     let vertical = { (distance: CGFloat) in
-      let visible = view.bounds.height - surface.config.topInset
+      let visible = view.bounds.height - surface.topInset
       return Double(
         DragScrollSpeed.speed(outside: distance / lineHeight, visible: visible / lineHeight)
           * elapsed * lineHeight)
@@ -79,7 +79,7 @@ extension MouseSelection {
     let lineEnd: Bool?
     switch edge {
     case .above:
-      target = CGPoint(x: point.x, y: surface.config.topInset)
+      target = CGPoint(x: point.x, y: surface.topInset)
       lineEnd = false
     case .below:
       target = CGPoint(x: point.x, y: view.bounds.height - 0.5)
@@ -103,7 +103,7 @@ extension MouseSelection {
   /// スクロールと伸ばすのは 1 つの取引で置く。
   private func extendVertically(_ edge: Edge, at p: SIMD2<Double>, in view: NSView) {
     guard let surface else { return }
-    let y = edge.isAbove ? surface.config.topInset : view.bounds.height - 0.5
+    let y = edge.isAbove ? surface.topInset : view.bounds.height - 0.5
     let target = CGPoint(x: point.x, y: y)
     surface.inputScope {
       surface.transact(scrollTo: p) { extendVerticalDrag(to: target, position: p) }

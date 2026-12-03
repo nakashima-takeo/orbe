@@ -100,7 +100,7 @@ extension MetalTextView: NSDraggingSource {
       let origin = CGPoint(
         x: surface.surfaceLayout.column - CGFloat(p.x)
           + (segment > 0 ? CGFloat(wrap?.indent ?? 0) : 0),
-        y: config.topInset + CGFloat(top))
+        y: surface.topInset + CGFloat(top))
       let shaped = LineShaper.shape(
         shown.segment(base..<(end ?? shown.units.count), last: end == nil), font: config.font,
         tabWidth: surface.bodySite.tabWidth)
@@ -253,8 +253,8 @@ extension MetalTextView: NSDraggingSource {
     let config = surface.config
     let band = config.lineHeight
     let depth: CGFloat
-    if point.y < config.topInset + band {
-      depth = -(config.topInset + band - point.y)
+    if point.y < surface.topInset + band {
+      depth = -(surface.topInset + band - point.y)
     } else if point.y > bounds.height - band {
       depth = point.y - (bounds.height - band)
     } else {
@@ -262,7 +262,7 @@ extension MetalTextView: NSDraggingSource {
     }
     guard let last = dropScrollTime else { return }
     let (position, limits) = surface.scrollState(at: now)
-    let visible = (bounds.height - config.topInset) / band
+    let visible = (bounds.height - surface.topInset) / band
     let speed = DragScrollSpeed.speed(outside: min(abs(depth), band) / band, visible: visible)
     var p = position
     p.y += Double((depth < 0 ? -speed : speed) * CGFloat(now - last) * band)

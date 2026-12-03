@@ -15,16 +15,17 @@ struct SurfaceLayout: Equatable, Sendable {
   let scrollbarWidth: CGFloat
   let horizontalScrollbarHeight: CGFloat
 
+  /// `stacked` は面の並びに載っている面（縦スクロールバーの列も、ミニマップも取らない）。
   init(
     size: CGSize, gutter: GutterColumns, cell: CGFloat, overview: SurfaceConfig.Overview,
-    showsMinimap: Bool
+    showsMinimap: Bool, stacked: Bool = false
   ) {
     self.size = size
     self.gutter = gutter
     let column = gutter.width
-    let scrollbar = min(overview.scrollbarWidth, max(0, size.width))
+    let scrollbar = stacked ? 0 : min(overview.scrollbarWidth, max(0, size.width))
     scrollbarWidth = scrollbar
-    if showsMinimap {
+    if showsMinimap, !stacked {
       let minimap = MinimapLayout.width(
         remaining: size.width - column, charWidth: cell, scrollbar: overview.scrollbarWidth,
         maxWidth: overview.minimapMaxWidth)
@@ -94,7 +95,8 @@ extension SurfaceConfig {
   ) -> SurfaceLayout {
     SurfaceLayout(
       size: size, gutter: gutter(lineCount: lineCount, rows: rows, arrangement: arrangement),
-      cell: cell, overview: overview, showsMinimap: arrangement.showsMinimap)
+      cell: cell, overview: overview, showsMinimap: arrangement.showsMinimap,
+      stacked: arrangement.stacked)
   }
 
   /// 行番号の列の配置。番号の列はどれも、最小の幅か、列の最大の番号が右の余白を残して収まる幅の広い方（最小の幅と余白は
@@ -125,6 +127,8 @@ struct SurfaceArrangement: Equatable, Sendable {
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
+  /// 面の並びに載っている（俯瞰・上端の余白・上端の影を描かず、右端のスクロールバーの列を取らない）。
+  var stacked = false
 
   init() {}
 

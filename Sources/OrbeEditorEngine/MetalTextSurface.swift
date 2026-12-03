@@ -35,8 +35,14 @@ final class MetalTextSurface: TextSurface {
   private(set) lazy var bodySite = EditingSite(surface: self, body: DocumentText(surface: self))
   let lineStops: LineStopsCache
 
+  /// 載っている面の並びの置き場（並びに載っていなければ nil）と、並びに載っている間に出した面の範囲の値（並びのスクロールの
+  /// 箱は面ごとの範囲を持たない）。
+  weak var stackPlace: SurfacePlace?
+  var stackedLimits: LimitsUpdate?
   /// 載っている置き場。
-  var place: SurfacePlace { ownPlace }
+  var place: SurfacePlace { stackPlace ?? ownPlace }
+  /// 上端の余白（面の並びに載っている間は 0）。
+  var topInset: CGFloat { arrangement.stacked ? 0 : config.topInset }
   var view: NSView { ownPlace.view }
   var responder: NSView { ownPlace.view }
   weak var delegate: TextSurfaceDelegate? {

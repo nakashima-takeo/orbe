@@ -6,23 +6,39 @@ import simd
 /// 置き場（main 側）——面が載って描かれる先。view・描画先と刻み・スクロールの箱・出す 1 か所を 1 つずつ持ち、載っている面を
 /// 1 コマに描く。面は大きさ・倍率・色空間・外観・見えているか・焦点・位置と範囲を、載っている置き場から受ける。
 ///
-/// 面は作られたときに、自分 1 枚を view の全体に載せた置き場（面自身の置き場）を持つ。view・Metal の層・表示の刻みは、
-/// view が初めて要るときに作る。
+/// 載せるものの決め方は 2 通り——面 1 枚を view の全体に載せる（面自身の置き場。面は作られたときに持つ）か、面の並びの
+/// 区画の列を上から積む（→ `MetalSurfaceStack`）。view・Metal の層・表示の刻みは、view が初めて要るときに作る。
 @MainActor
 final class SurfacePlace {
   let id: Int
   let scroll: ScrollBox
   /// 全体に載っている面（面自身の置き場は面が持つので、面を弱く持つ）。
   private(set) weak var surface: MetalTextSurface?
+  /// 面の並び（面の並びの置き場は並びが持つ）と、置き場の箱。
+  private(set) weak var stack: MetalSurfaceStack?
+  let box: PlaceBox?
   private var loadedView: MetalTextView?
   /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
   var inputDepth = 0
   private var hasDisplayLink = false
 
-  init(surface: MetalTextSurface) {
+  /// 面 `surface` 自身の置き場。
+  convenience init(surface: MetalTextSurface) {
+    self.init(surface: surface, stack: nil)
+  }
+
+  /// 面の並び `stack` の置き場。
+  convenience init(stack: MetalSurfaceStack) {
+    self.init(surface: nil, stack: stack)
+  }
+
+  private init(surface: MetalTextSurface?, stack: MetalSurfaceStack?) {
     id = RenderIDs.next()
     scroll = ScrollBox(place: id)
     self.surface = surface
+    self.stack = stack
+    let box = stack.map { _ in PlaceBox() }
+    self.box = box
     let id = id
     let scroll = scroll
     let notify: @Sendable () -> Void = { [weak self] in
@@ -30,10 +46,10 @@ final class SurfacePlace {
         MainActor.assumeIsolated { self?.scrollDidAdvance() }
       }
     }
-    let surfaceID = surface.id
+    let surfaceID = surface?.id
     RenderThread.shared.perform { renderer in
-      renderer.attachPlace(id: id, scroll: scroll, notify: notify)
-      renderer.mount(surfaceID, on: id)
+      renderer.attachPlace(id: id, scroll: scroll, stack: box, notify: notify)
+      if let surfaceID { renderer.mount(surfaceID, on: id) }
     }
   }
 
@@ -44,7 +60,7 @@ final class SurfacePlace {
   }
 
   /// 載っている面。
-  var surfaces: [MetalTextSurface] { surface.map { [$0] } ?? [] }
+  var surfaces: [MetalTextSurface] { stack?.mounted ?? surface.map { [$0] } ?? [] }
 
   /// キーと IME の行き先の面。
   var keySurface: MetalTextSurface? { surface }
@@ -77,6 +93,7 @@ final class SurfacePlace {
   /// view の大きさ・倍率・描く色空間・見えているかが変わった。
   func viewStateDidChange(size: CGSize, scale: CGFloat, space: CGColorSpace, visible: Bool) {
     surface?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
+    stack?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
   }
 
   /// 焦点（first responder で、窓が key）が変わりうる。
@@ -129,7 +146,8 @@ final class SurfacePlace {
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    scroll.peek(
+    if let stack { return stack.scrollState(of: surface, at: t) }
+    return scroll.peek(
       at: t, shift: surface.pending.shift, limits: surface.pending.limits,
       place: surface.transaction?.scrollTo ?? surface.pending.position)
   }

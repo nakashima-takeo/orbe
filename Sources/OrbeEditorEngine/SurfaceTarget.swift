@@ -38,9 +38,9 @@ extension MetalTextSurface {
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
     guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
-      point.y >= config.topInset
+      point.y >= topInset
     else { return .body }
-    let y = Double(point.y - config.topInset) + scrollPosition.y
+    let y = Double(point.y - topInset) + scrollPosition.y
     let item = rows.item(atY: y)
     if case .band(let index) = item {
       return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
@@ -71,7 +71,7 @@ extension MetalTextSurface {
     let p = position ?? scrollPosition
     return CGPoint(
       x: point.x - zoneLeft(entry.extent),
-      y: CGFloat(Double(point.y - config.topInset) + p.y - rows.top(ofBlock: block)))
+      y: CGFloat(Double(point.y - topInset) + p.y - rows.top(ofBlock: block)))
   }
 
   /// 主の場——キー・IME・コマンドが効く場（主が絵の差し込みの文なら nil）。

@@ -131,8 +131,10 @@ extension MetalTextSurface {
     let previousBand = self.presentation.foldBand
     transact {
       self.presentation = presentation
-      let arrangement = SurfaceArrangement(presentation)
-      self.arrangement = arrangement
+      let stacked = self.arrangement.stacked
+      arrangement = SurfaceArrangement(presentation)
+      arrangement.stacked = stacked
+      let arrangement = arrangement
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }
       if restyles { appearanceDidChange() }

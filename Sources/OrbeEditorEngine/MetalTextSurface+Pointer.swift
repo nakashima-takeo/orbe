@@ -57,7 +57,7 @@ extension MetalTextSurface {
       overviewArea(at: point) != nil
       ? .overview
       : point.x < column - gutter.numbersInset ? .numbers : point.x < column ? .marks : .text
-    let y = Double(point.y - config.topInset) + p.y
+    let y = Double(point.y - topInset) + p.y
     let item = rows.item(atY: y)
     if let line = rows.line(below: item) {
       guard line < text.lineCount else {
@@ -85,8 +85,8 @@ extension MetalTextSurface {
       text: text, cache: lineStops, tabWidth: bodySite.tabWidth, rows: rows)
     let p = position ?? scrollPosition
     let column = surfaceLayout.column
-    let y = Double(point.y - config.topInset) + p.y
-    guard point.x >= column, point.y >= config.topInset,
+    let y = Double(point.y - topInset) + p.y
+    guard point.x >= column, point.y >= topInset,
       case .line(let row, let offset) = rows.item(atY: y), (0..<text.lineCount).contains(row),
       let segment = RowLayout.textSegment(offset, in: rows.wrap(ofLine: row))
     else { return nil }

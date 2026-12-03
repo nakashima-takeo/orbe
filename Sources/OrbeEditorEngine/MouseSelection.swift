@@ -250,8 +250,8 @@ final class MouseSelection: NSObject {
     point = view.convert(event.locationInWindow, from: nil)
     let area = surface.surfaceLayout.text
     let column = area.minX
-    if point.y < surface.config.topInset {
-      autoscroll(.above(surface.config.topInset - point.y))
+    if point.y < surface.topInset {
+      autoscroll(.above(surface.topInset - point.y))
     } else if point.y > view.bounds.height {
       autoscroll(.below(point.y - view.bounds.height))
     } else if point.x < column || point.x > area.maxX, surface.rows.wrapping == nil {
@@ -276,8 +276,8 @@ final class MouseSelection: NSObject {
   private func dragVertically(_ event: NSEvent, in view: NSView) {
     guard let surface else { return }
     point = view.convert(event.locationInWindow, from: nil)
-    if point.y < surface.config.topInset {
-      autoscroll(.above(surface.config.topInset - point.y))
+    if point.y < surface.topInset {
+      autoscroll(.above(surface.topInset - point.y))
     } else if point.y > view.bounds.height {
       autoscroll(.below(point.y - view.bounds.height))
     } else {

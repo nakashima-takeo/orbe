@@ -148,7 +148,7 @@ extension MetalTextSurface {
     ).text
     return LimitsUpdate(
       lastTop: rows.lastTop(lineCount: lineCount), lineHeight: Double(config.lineHeight),
-      viewport: SIMD2(Double(text.width), Double(max(0, text.height - config.topInset))),
+      viewport: SIMD2(Double(text.width), Double(max(0, text.height - topInset))),
       cell: Double(config.cell), wraps: rows.wrapping != nil)
   }
 
