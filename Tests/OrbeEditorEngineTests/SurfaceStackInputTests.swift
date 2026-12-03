@@ -52,7 +52,9 @@ final class SurfaceStackInputTests: EngineTestCase {
 
   func testPressingASurfaceMakesItTheKeySurfaceAndTypingReachesIt() throws {
     let s = try hostedStack()
+    XCTAssertNil(s.stack.place.view.inputContext, "キーの行き先が無い間は入力の文脈を持たない")
     try click(s, at: point(s, s.b, top: topB, row: 2, column: 0))
+    XCTAssertNotNil(s.stack.place.view.inputContext, "字を打てる行き先では入力の文脈を持つ")
     XCTAssertTrue(s.stack.keySurfaceIfMounted === s.b.surface)
     XCTAssertTrue(s.b.surface.focused)
     XCTAssertFalse(s.a.surface.focused)
@@ -115,6 +117,13 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(
       view.characterIndex(for: screen(point(s, s.b, top: topB, row: 2, column: 1))),
       s.b.document.text.lineStart(2) + 1, "並びの中の面の位置で字を引く")
+    let rect = view.firstRect(
+      forCharacterRange: NSRange(location: s.b.document.text.lineStart(2) + 1, length: 1),
+      actualRange: nil)
+    XCTAssertTrue(
+      rect.insetBy(dx: -0.5, dy: -0.5).contains(
+        screen(point(s, s.b, top: topB, row: 2, column: 1))),
+      "候補窓の位置に使う字の矩形は、並びの中の面に描いた字の位置にある")
     XCTAssertEqual(
       view.characterIndex(for: screen(point(s, s.a, top: 0, row: 25, column: 1))), NSNotFound,
       "キーの行き先でない面の上は答えない")
