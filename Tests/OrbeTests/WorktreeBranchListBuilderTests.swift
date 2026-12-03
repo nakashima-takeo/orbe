@@ -59,7 +59,8 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
         .remote("origin/feat/d"): WorktreeBranchPRSummary(number: 3, state: .merged),
       ])
 
-    let beforeFetch = try XCTUnwrap(WorktreeBranchListBuilder.build(input).items.first)
+    let beforeFetch = try XCTUnwrap(
+      WorktreeBranchListBuilder.build(input).items.first { $0.path == "/wt/a" })
     XCTAssertNil(beforeFetch.sync, "fetch の着地前は upstream との差を出さない")
 
     input.remoteFetchLanded = true
