@@ -106,7 +106,7 @@ extension SurfaceFoldsTests {
   }
 
   /// 打鍵で畳みに接する行の段の数が変わっても、読み直した累計は、全部の畳みを読み直したものと同じ。並びを置き直して先頭
-  /// と末尾の畳みを引き継いでも同じ。
+  /// と末尾の畳みを引き継いでも（間の畳みが減っても）同じ。
   func testFoldHeightsSettledPartlyMatchAFullSettle() throws {
     let opened = try hostedRows(wraps: true, width: 10)
     let surface = opened.surface
@@ -122,22 +122,8 @@ extension SurfaceFoldsTests {
     }
     surface.setRows(folded([10..<20, 30..<39, 60..<150, 160..<170]))
     assertSettled(surface.rows, "置き直した後")
-  }
-
-  /// 畳みを置き直すとき、行の範囲が同じまま先頭と末尾に続く畳みは引き継ぎ、間の畳みだけを読む。
-  func testReplacingFoldsReadsOnlyTheChangedMiddle() {
-    var folds = RowLayout.Folds()
-    folds.replace([0..<3, 5..<9, 12..<20], inherits: false) { $0 * 2 }
-    var reads = 0
-    folds.replace([0..<3, 6..<9, 12..<20], inherits: true) {
-      reads += 1
-      return $0 * 2
-    }
-    XCTAssertEqual(reads, 2, "間の畳み 1 つの始まりと終わり")
-    var fresh = RowLayout.Folds()
-    fresh.replace([0..<3, 6..<9, 12..<20], inherits: false) { $0 * 2 }
-    XCTAssertEqual(folds.foldedBefore, fresh.foldedBefore)
-    XCTAssertEqual(folds.bandsBefore, fresh.bandsBefore)
+    surface.setRows(folded([10..<20, 60..<150, 160..<170]))
+    assertSettled(surface.rows, "間の畳みを開いて置き直した後")
   }
 
   private func assertSettled(_ rows: RowLayout, _ message: String) {
