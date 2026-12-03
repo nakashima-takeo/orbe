@@ -50,7 +50,7 @@ extension TaskWorktreeInputs {
 
 /// タスクの行き先（⌘T の先頭の欄・`start_task`）。リポジトリの事実の層の事実と、文脈の入力から導く（`taskTarget`）。
 enum TaskWorktreeTarget: Equatable {
-  /// 文脈が無い・主が無い・git の外。
+  /// 文脈が無い・主の結び付きが無い・git の外のとき。
   case none
   /// タスクの worktree（今の一覧にある worktree のパス）。
   case worktree(path: String)

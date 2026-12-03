@@ -187,8 +187,8 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// `name` が origin 以外の remote のブランチ（`upstream/feat`）なら、その remote 名とブランチ名。remote 名との
-  /// 分け方は `GitBranch.localName(fromRemote:)` と同じ（最初の `/` まで）。
+  /// `name` が origin 以外の remote のブランチ（`upstream/feat`）なら、その remote 名とブランチ名。remote 名と
+  /// ブランチ名の分け方は `GitBranch.localName(fromRemote:)` と同じ（最初の `/` まで）。
   private func untrustedRemoteBranch(_ name: String) -> (remote: String, branch: String)? {
     guard case .read(let remotes) = remoteListing, let slash = name.firstIndex(of: "/") else {
       return nil

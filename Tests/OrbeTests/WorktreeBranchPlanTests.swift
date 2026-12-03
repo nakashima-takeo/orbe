@@ -35,7 +35,7 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)))
   }
 
-  /// origin は提示時の fetch で取ってくるので、その後に手元に無ければ「無い」。
+  /// origin はパレットを開いたときに裏で fetch するので、それが着地した後に手元に無ければ「無い」。
   func testAPullRequestBranchMissingOnOriginIsNotFound() {
     XCTAssertEqual(
       plan(.branch(name: "feat", pullRequest: 9, remotes: ["origin"])),

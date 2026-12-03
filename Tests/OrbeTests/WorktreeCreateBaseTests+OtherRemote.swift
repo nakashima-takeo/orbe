@@ -2,10 +2,10 @@ import XCTest
 
 @testable import Orbe
 
-/// origin 以外の remote のブランチから worktree を作るときは、作成の直前にそのブランチだけを fetch すること。提示時の
-/// fetch は origin だけなので、ほかの remote の ref は古いか、まだ無い。
+/// origin 以外の remote のブランチから worktree を作るときは、作成の直前にそのブランチだけを fetch すること。パレットを
+/// 開いたときに裏で走る fetch は origin だけなので、ほかの remote の ref は古いか、まだ無い。
 ///
-/// 壊れると何が起きるか: origin が自分の fork で本体を upstream に登録したクローンで、upstream の PR のブランチから
+/// 壊れると何が起きるか: origin が自分の fork で、本体を upstream に登録したクローンで、upstream の PR のブランチから
 /// 古いコードの worktree ができ、agent がその上で作業を始める。まだ fetch していなければ「ブランチが無い」で作れない。
 /// fetch に失敗しただけで、手元にある ref からも作れなくなる。
 extension WorktreeCreateBaseTests {
@@ -33,9 +33,9 @@ extension WorktreeCreateBaseTests {
       "前提: まだ fetch していない")
 
     let remote = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
-    XCTAssertEqual(head(of: remote), originTip("feat"), "リモートブランチの行")
+    XCTAssertEqual(head(of: remote), originTip("feat"), "リモートブランチから作る")
     let created = try resolve(provider, .newBranch(name: "issue/50", base: .ref("upstream/feat")))
-    XCTAssertEqual(head(of: created), originTip("feat"), "origin 以外の remote をベースにした作成行")
+    XCTAssertEqual(head(of: created), originTip("feat"), "origin 以外の remote のブランチをベースに新しいブランチを作る")
   }
 
   func testAStaleRefOfAnotherRemoteIsRefreshedBeforeCreating() throws {

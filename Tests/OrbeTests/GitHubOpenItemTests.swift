@@ -93,7 +93,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
       .issue(GitHubItemID(repo: "o/r", number: 221)!), "作業を始める対象は一覧を取ったリポジトリの Issue")
   }
 
-  /// 読む値はすべて問い合わせが頼んでいる（頼み忘れた値は、GitHub が返さずに黙って空になる）。
+  /// 読む値はすべてクエリが要求している（要求し忘れた値は、GitHub が返さずに黙って空になる）。
   func testPageQueriesAskForEveryValueTheItemReads() throws {
     let repo = GitHubRepoName(nameWithOwner: "o/r")
     let query = { (args: [String]) in args.first { $0.hasPrefix("query=") } ?? "" }

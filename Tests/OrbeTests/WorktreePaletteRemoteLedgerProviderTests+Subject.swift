@@ -15,7 +15,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let outcome: String
   }
 
-  /// 開いて、対象の用意の仕方が決まるまで待つ。
+  /// provider を読み込んで、対象の用意の仕方が決まるまで待つ。
   private func settledPlan(_ subject: WorktreeBranchSubject) throws -> (
     WorktreeBranchPlan, WorktreeRepoFacts
   ) {
@@ -29,7 +29,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     return (provider.facts.plan(for: subject), provider.facts)
   }
 
-  /// 決まった用意の仕方で worktree を用意し、できた作業場のパスを返す。
+  /// 決まった用意の仕方で worktree を用意し、できた worktree のパスを返す。
   private func prepare(_ plan: WorktreeBranchPlan, base: WorktreeBase, in facts: WorktreeRepoFacts)
     throws -> String
   {
@@ -74,7 +74,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(plan, .open(.directory(path: worktree)))
   }
 
-  /// 手元に無ければ、呼び手が決定の時点で渡すベースから `issue/<N>` を作る。
+  /// 手元に無ければ、呼び出し元が決定の時点で渡すベースから `issue/<N>` を作る。
   func testAnIssueWithoutABranchCreatesItFromTheChosenBase() throws {
     addRemote("origin", "me/r")
     XCTAssertTrue(git(["commit", "-q", "--allow-empty", "-m", "base"]).isSuccess)
@@ -102,7 +102,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   // MARK: - PR
 
-  /// head のリポジトリが push 先と一致するローカルブランチを開く。
+  /// head のリポジトリが push 先と一致するとき、ローカルブランチを開く。
   func testAPullRequestOpensTheLocalBranchOfItsHead() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")

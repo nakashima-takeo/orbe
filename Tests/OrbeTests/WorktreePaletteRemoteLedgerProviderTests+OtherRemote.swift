@@ -3,14 +3,14 @@ import XCTest
 
 @testable import Orbe
 
-/// head が origin 以外の remote にある PR を、まだ fetch していなくても、その remote の今の先頭から用意すること。
+/// head が origin 以外の remote にある PR を、まだ fetch していなくても、その remote の今の先頭から worktree を用意すること。
 /// origin が自分の fork で、本体を upstream に登録したクローンの形。
 ///
 /// 壊れると何が起きるか: 新しいパレットで本体の PR を選んでも「開けない」になる。`start_task` が本体の PR のタスクを
-/// 「ブランチを決められない」で拒む。
+/// 「ブランチを決められない」で拒否する。
 extension WorktreePaletteRemoteLedgerProviderTests {
-  /// github.com の `repository` を指す remote `name` を、ローカルの bare リポジトリで立てる。ssh は起こさない:
-  /// `core.sshCommand` を、git が渡す upload-pack のコマンドを bare に向けて走らせるスクリプトにする。`branch` を main
+  /// github.com の `repository` を指す remote `name` を、ローカルの bare リポジトリで立てる。ssh は起動しない:
+  /// `core.sshCommand` を、git が渡す upload-pack のコマンドを bare に向けて実行するスクリプトにする。`branch` を main
   /// から 1 コミット進めて置き、その先頭を返す。
   private func serveRemote(_ name: String, _ repository: String, branch: String) throws -> String {
     let bare = dir.appendingPathComponent("\(name).git").path

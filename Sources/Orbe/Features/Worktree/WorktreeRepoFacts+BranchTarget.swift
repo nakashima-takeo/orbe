@@ -11,8 +11,8 @@ enum WorktreeBranchSubject: Equatable {
 }
 
 extension WorktreeBranchSubject {
-  /// `repo` の open 一覧の項目から。Issue はそのリポジトリと番号、PR は番号と head。Issue の番号を項目の同一性に
-  /// できなければ nil。
+  /// `repo` の open 一覧の項目から。Issue はそのリポジトリと番号、PR は番号と head。Issue の ID（`GitHubItemID`）を
+  /// 作れなければ nil。
   init?(_ item: GitHubOpenItem, in repo: GitHubRepoName) {
     if let pullRequest = item.pullRequest {
       self = .pullRequest(number: item.number, head: pullRequest.head)
@@ -33,7 +33,7 @@ enum WorktreeBranchUnavailable: Equatable {
   case localBranchDiffers(String)
   /// PR のブランチが手元に無く、取りに行ける remote も無い。
   case notFound(String)
-  /// 名前か作成先がぶつかって作れない。
+  /// 名前が既存のブランチとぶつかるか、作成先に既に worktree があって作れない。
   case cannotCreate(String)
 }
 
@@ -108,7 +108,7 @@ extension WorktreeRepoFacts {
   /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → そのリポジトリの remote のブランチの順に、今の
   /// 列挙から探す。PR のブランチが手元に無くても、そのリポジトリを指す origin 以外の remote があれば、その remote の
   /// ブランチを開く——Orbe が裏で fetch するのは origin だけなので、手元に無いことは「無い」の根拠にならない
-  /// （作成の直前に fetch する。`createWorktree`）。PR でなく、作成行の規則が名前を許すなら作る。
+  /// （作成の直前に fetch する。`createWorktree`）。PR でなく、作成の規則（`WorktreeNewBranchRules`）が名前を許すなら作る。
   static func plan(
     for target: WorktreeBranchTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
     remoteBranches: [GitBranch], newBranchRules: WorktreeNewBranchRules?
@@ -141,7 +141,7 @@ extension WorktreeRepoFacts {
   }
 
   /// 提示時の fetch がまだ着地していなければ、手元に無いブランチは fetch で現れうる。今決めると、PR は「手元に無い」
-  /// に、Issue は push 済みのブランチと分岐した作成に決まってしまう。
+  /// に決まり、Issue は新規作成に決まって push 済みのブランチと分岐してしまう。
   private func awaitingFetch(_ target: WorktreeBranchTarget) -> WorktreeBranchTarget {
     guard case .branch(let name, _, let remotes) = target, !remoteFetchLanded,
       !hasBranch(name, on: remotes)
@@ -163,8 +163,8 @@ extension WorktreeRepoFacts {
       return .unavailable(.headRepositoryGone)
     case .pullRequest(let number, let head?):
       // 同じ名前のローカルブランチ（worktree のブランチを含む）は、別のリポジトリ（fork の main 等）のもの
-      // かもしれない。head と同じ GitHub のブランチのときだけその行を使う（同名のローカルがあると、head の
-      // リモートブランチの行は一覧に出ない）。
+      // かもしれない。head と同じ GitHub のブランチのときだけ使う（探す順はローカルブランチが先なので、違うと
+      // 分かったまま進めると別のブランチを開く）。
       if localBranches.contains(where: { $0.name == head.branch }) {
         switch localBranch(head.branch, matches: head) {
         case .same: break
@@ -181,7 +181,7 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// ローカルブランチの同一性（`GitHubBranchIdentities`。⌘T の clean と PR の自動の結び付けと同じ口）が
+  /// ローカルブランチの同一性（`GitHubBranchIdentities`。⌘T の clean と PR の自動の結び付けも同じ規則で求める）が
   /// `head` と等しいか。gh が使えないと決まったら、PR の自動の結び付けと同じく確かめられないものとして扱う。
   private func localBranch(_ name: String, matches head: GitHubBranchRef) -> HeadMatch {
     guard let probed = probedGitHubState else { return .pending }
