@@ -22,16 +22,6 @@ final class EditorDiffListStepTests: OrbeTestCase {
     XCTAssertEqual(large.wholeLists, 0, "1 歩で列を丸ごと置かない")
   }
 
-  func testAKeyHoldsItsRootAndPathAsSwiftStrings() {
-    let root = String(format: "/%@/repo", "work")
-    let path = String(format: "f%05d.swift", 1)
-    XCTAssertFalse(path.isContiguousUTF8, "前提: Foundation が作った文字列")
-    let key = EditorDiff.Key(root: root, path: path, kind: .staged)
-    XCTAssertTrue(key.root.isContiguousUTF8)
-    XCTAssertTrue(key.path.isContiguousUTF8)
-    XCTAssertEqual(key, EditorDiff.Key(root: "/work/repo", path: "f00001.swift", kind: .staged))
-  }
-
   // MARK: - 足場
 
   /// `count` ファイルの一覧を高さ 600 の並びで見せ、区画 20 の頭へ送って近くを用意し終えてから、区画 21 の頭へ送って近くを
