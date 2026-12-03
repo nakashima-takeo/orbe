@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// スレッドの絵の層を積む。描き直しのたびに組む要素（頭・メタの行・返信の行・失敗の文。座標は絵の差し込みの左上から）は
+/// スレッドの絵の層を積む。描き直しのたびに組む要素（頭・メタの行・欄のブロック・帯。座標は絵の差し込みの左上から）は
 /// 本文の層の間ごとに 1 つの層にまとめ、コメントの本文は組んだ本文の層をそのまま置く——箱の重ね順（層の順）は要素を積んだ
 /// 順のまま。
 @MainActor
@@ -50,42 +50,32 @@ struct PrCommentCanvas {
     elements = []
   }
 
-  /// 箱（地・枠・影）と頭の帯（無ければ帯なし）を下に敷き、絵にする。`bottom` は箱の下端。
-  mutating func finish(_ frame: CGRect, bottom: CGFloat, head: PrCommentPicture.Head?)
+  /// 箱（地・枠・影）と、`headLine` なら頭の下縁の線を下に敷き、絵にする。`bottom` は箱の下端。
+  mutating func finish(_ frame: CGRect, bottom: CGFloat, headLine: Bool)
     -> PrCommentPicture.Composed
   {
     close()
     let outer = CGRect(
       x: frame.minX, y: frame.minY, width: frame.width, height: bottom - frame.minY)
-    let inner = outer.insetBy(dx: 1, dy: 1)
-    let radius = Theme.Layout.editorPrThreadRadius
     var ground: [ZoneElement] = [
       .box(
         ZoneBox(
-          frame: outer, radius: .init(radius), fill: Theme.Color.editorPrThreadGround,
+          frame: outer, radius: .init(Theme.Layout.editorPrThreadRadius),
+          fill: Theme.Color.editorPrThreadGround,
           stroke: .init(color: Theme.Color.editorPrThreadBorder, width: 1),
           shadow: .init(
             color: Theme.Color.editorPrThreadShadow, offset: Theme.Layout.editorPrThreadShadowY,
             blur: Theme.Layout.editorPrThreadShadowBlur)))
     ]
-    switch head {
-    case .top:
-      let band = Theme.Layout.editorPrThreadHead
+    if headLine {
+      let inner = outer.insetBy(dx: 1, dy: 1)
       ground.append(
         .box(
           ZoneBox(
-            frame: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: band),
-            radius: .init(top: radius - 1, bottom: 0), fill: Theme.Color.editorPrThreadHead)))
-      ground.append(
-        .box(
-          ZoneBox(
-            frame: CGRect(x: inner.minX, y: inner.minY + band, width: inner.width, height: 1),
+            frame: CGRect(
+              x: inner.minX, y: inner.minY + Theme.Layout.editorPrThreadHead, width: inner.width,
+              height: 1),
             fill: EditorStyle.hairline(0.08))))
-    case .whole:
-      ground.append(
-        .box(
-          ZoneBox(frame: inner, radius: .init(radius - 1), fill: Theme.Color.editorPrThreadHead)))
-    case nil: break
     }
     return PrCommentPicture.Composed(
       picture: ZonePicture(

@@ -32,11 +32,12 @@ extension EditorDiffTests {
     XCTAssertEqual(
       remote.writes,
       [
-        .addThread(
-          path: "a.txt",
-          lines: GitHubLineRange(
-            start: GitHubLine(side: .old, line: 3), end: GitHubLine(side: .new, line: 3)),
-          commit: remote.head, body: "範囲")
+        .write(
+          .addThread(
+            path: "a.txt",
+            lines: GitHubLineRange(
+              start: GitHubLine(side: .old, line: 3), end: GitHubLine(side: .new, line: 3)),
+            commit: remote.head, body: "範囲"))
       ])
   }
 

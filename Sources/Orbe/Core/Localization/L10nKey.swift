@@ -689,13 +689,25 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadLine
   case editorPrThreadLines
   case editorPrDraftLines
+  case editorPrDraftPlaceholder
   case editorPrThreadPending
   case editorPrThreadResolved
   case editorPrThreadResolve
   case editorPrThreadUnresolve
   case editorPrThreadAdd
-  case editorPrThreadResolveReply
-  case editorPrThreadReplyPlaceholder
+  case editorPrThreadReply
+  case editorPrThreadReplyResolve
+  case editorPrThreadAddResolve
+  case editorPrThreadSending
+  case editorPrThreadAdding
+  case editorPrThreadPublishPlaceholder
+  case editorPrThreadPendingPlaceholder
+  case editorPrThreadPublishHint
+  case editorPrThreadPendingHint
+  case editorPrThreadPendingHintCount
+  case editorPrThreadConflict
+  case editorPrThreadPublishedNotResolved
+  case editorPrThreadAddedNotResolved
   case editorPrThreadNotReady
   case editorPrThreadNotCurrent
   case editorPrThreadLineGone

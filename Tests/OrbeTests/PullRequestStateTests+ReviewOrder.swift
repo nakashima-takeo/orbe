@@ -60,7 +60,7 @@ extension PullRequestStateTests {
 @MainActor
 private final class ReviewWriteRun {
   struct Accepted {
-    let write: GitHubReviewWrite
+    let request: FakeReviewRequest
     /// 受け付けた時点に状態が持っていたレビューのやりとりの先頭のコミット（利用者が見ていたもの）。
     let reviewedCommit: String
     /// 届いた書き込みの応答の何番目がこの書き込みの応答か。
@@ -170,28 +170,43 @@ private final class ReviewWriteRun {
 
   private func write() {
     let seen = state.review?.headCommit ?? ""
-    let writes: [GitHubReviewWrite] = [
-      .reply(thread: "T1", body: "x", resolve: false), .setResolved(thread: "T1", true),
-      .reply(thread: "T2", body: "x", resolve: true),
-      .addThread(
-        path: "a", lines: .at(.new, 1), commit: random.next(below: 2) == 0 ? seen : head, body: "x"),
+    let requests: [FakeReviewRequest] = [
+      .reply(GitHubReply(thread: "T1", body: "x", delivery: .toPendingReview, resolve: false)),
+      .write(.setResolved(thread: "T1", true)),
+      .reply(GitHubReply(thread: "T2", body: "x", delivery: .published, resolve: true)),
+      .write(
+        .addThread(
+          path: "a", lines: .at(.new, 1), commit: random.next(below: 2) == 0 ? seen : head,
+          body: "x")),
     ]
-    let write = writes[random.next(below: writes.count)]
+    let request = requests[random.next(below: requests.count)]
     let expected: Bool
-    if case .addThread(_, _, let commit, _) = write {
+    if case .write(.addThread(_, _, let commit, _)) = request {
       expected = commit == seen
     } else {
-      let target = Self.target(of: write)
-      expected = !unfinished.contains { Self.target(of: $0.write) == target }
+      let target = Self.target(of: request)
+      expected = !unfinished.contains { Self.target(of: $0.request) == target }
     }
     let index = accepted.count
-    let taken = state.writeReview(write) { [weak self] in self?.finish(index, $0.failure) }
-    log.append("write(\(Self.target(of: write) ?? "new"))=\(taken)")
+    let taken =
+      switch request {
+      case .write(let write):
+        state.writeReview(write) { [weak self] in self?.finish(index, $0.failure) }
+      case .reply(let reply):
+        state.writeReview(reply) { [weak self] outcome in
+          switch outcome {
+          case .passed: self?.finish(index, nil)
+          case .failed(let failure): self?.finish(index, failure)
+          case .repliedOnly, .pendingReviewExists: self?.violation = "答えに無い返信の結果を返した"
+          }
+        }
+      }
+    log.append("write(\(Self.target(of: request) ?? "new"))=\(taken)")
     guard taken == expected else {
       violation = taken ? "受け付けてはいけない書き込みを受け付けた" : "受け付けるべき書き込みを拒否した"
       return
     }
-    if taken { accepted.append(Accepted(write: write, reviewedCommit: seen)) }
+    if taken { accepted.append(Accepted(request: request, reviewedCommit: seen)) }
   }
 
   /// 答えを返す時点の GitHub の先頭（一貫していない答えは 1 つ前）。
@@ -352,7 +367,7 @@ private final class ReviewWriteRun {
     guard let sending = gitHub.reviewWrites.first else { return nil }
     guard gitHub.reviewWrites.count == 1 else { return "書き込みを 2 本同時に送った" }
     guard let index = accepted.firstIndex(where: { $0.results == 0 }),
-      sending.write == accepted[index].write
+      sending.request == accepted[index].request
     else { return "受け付けた順に送っていない" }
     guard index == sent else { return nil }
     sent += 1
@@ -367,18 +382,19 @@ private final class ReviewWriteRun {
 
   private func checkTargets() -> String? {
     for target in ["T1", "T2"] {
-      let busy = unfinished.contains { Self.target(of: $0.write) == target }
+      let busy = unfinished.contains { Self.target(of: $0.request) == target }
       let shown = state.isWritingReview(.thread(target))
       if shown != busy { return "\(target) が走っているかの状態が \(shown) で、\(busy) でない" }
     }
     return nil
   }
 
-  private static func target(of write: GitHubReviewWrite) -> String? {
-    switch write {
-    case .addThread, .updateComment, .deleteComment: nil
-    case .reply(let thread, _, _), .setResolved(let thread, _): thread
-    case .submit: "submit"
+  private static func target(of request: FakeReviewRequest) -> String? {
+    switch request {
+    case .write(.addThread), .write(.updateComment), .write(.deleteComment): nil
+    case .reply(let reply): reply.thread
+    case .write(.setResolved(let thread, _)): thread
+    case .write(.submit): "submit"
     }
   }
 }

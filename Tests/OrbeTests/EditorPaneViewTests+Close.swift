@@ -97,6 +97,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     let silent = PullRequestSource(
       branchPullRequests: { _, _, _ in }, branchExists: { _, _ in }, content: { _, _ in },
       setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+      reply: { _, _, _, _, _ in },
       results: { _, _ in })
     _ = BranchPullRequest.shared(for: GitWorktreeRoot.root(of: repo.root), source: silent)
     let state = PullRequestState.shared(
