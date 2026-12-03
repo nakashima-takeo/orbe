@@ -227,10 +227,30 @@ extension MetalTextSurface {
   {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
     let top = limits.clampedY(position)
-    let lines = rows.lines(from: top, to: top + limits.viewport.y, lineCount: text.lineCount)
+    let lineCount = text.lineCount
+    let first = rows.item(atY: top)
+    let key = ViewportLineRunsKey(
+      top: top, height: limits.viewport.y, lineCount: lineCount, rows: rows.version)
+    let lines: [ClosedRange<Int>]
+    if let cached = viewportLineRuns, cached.key == key {
+      lines = cached.lines
+    } else {
+      lines =
+        rows.lines(from: first, to: top + limits.viewport.y, lineCount: lineCount)
+        .map(rows.visibleRuns(in:)) ?? []
+      viewportLineRuns = (key, lines)
+    }
     return TextViewport(
-      top: rows.position(atY: top, lineCount: text.lineCount),
-      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight),
-      lines: lines.map(rows.visibleRuns(in:)) ?? [])
+      top: rows.position(of: first, atY: top, lineCount: lineCount),
+      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight), lines: lines)
   }
+}
+
+/// 見えている範囲の行の区間の配列を出し直すかを決めるキー——縦の位置・見えている高さ・文書の行の数・縦の並びの版。どれも
+/// 前と同じなら、前に出した配列を使う。
+struct ViewportLineRunsKey: Equatable {
+  var top: Double
+  var height: Double
+  var lineCount: Int
+  var rows: Int
 }

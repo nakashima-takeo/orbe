@@ -34,8 +34,10 @@ extension RowLayout {
   }
 
   /// y にある文書の行。塊か帯の上なら次の文書の行（→ `line(below:)`）。範囲に収めない。
-  func line(atY y: Double, scale: Double = 1) -> Int {
-    let item = self.item(atY: y, scale: scale)
+  func line(atY y: Double, scale: Double = 1) -> Int { line(at: item(atY: y, scale: scale)) }
+
+  /// 項目 `item` の文書の行。塊か帯なら次の文書の行（→ `line(below:)`）。範囲に収めない。
+  func line(at item: Item) -> Int {
     if case .line(let line, _) = item { return line }
     return line(below: item) ?? 0
   }
@@ -51,7 +53,13 @@ extension RowLayout {
 
   /// y の範囲 `from...to` に掛かる文書の行（行数 `lineCount` の文書。無ければ nil）。
   func lines(from: Double, to: Double, lineCount: Int, scale: Double = 1) -> ClosedRange<Int>? {
-    let first = max(0, line(atY: from, scale: scale))
+    lines(from: item(atY: from, scale: scale), to: to, lineCount: lineCount, scale: scale)
+  }
+
+  /// y の範囲の始まりにある項目 `first`（→ `item(atY:)`）から y `to` までに掛かる文書の行（行数 `lineCount` の文書。無ければ
+  /// nil）。
+  func lines(from first: Item, to: Double, lineCount: Int, scale: Double = 1) -> ClosedRange<Int>? {
+    let first = max(0, line(at: first))
     let last: Int
     switch item(atY: to, scale: scale) {
     case .line(let line, _): last = min(lineCount - 1, line)
@@ -85,7 +93,12 @@ extension RowLayout {
   /// 下の文書の行（最終行の後の塊なら行数）と、その上端からの負の段、帯の上なら畳みの最初の行の段 0（その行の上端は
   /// 帯の上端）。段の境のわずかに上は境の段とみなす（`item(atY:)` と同じ許容）。
   func position(atY y: Double, lineCount: Int) -> RowPosition {
-    switch item(atY: y) {
+    position(of: item(atY: y), atY: y, lineCount: lineCount)
+  }
+
+  /// y にある項目 `item`（→ `item(atY:)`）の、縦の並びの中の位置（→ `position(atY:lineCount:)`）。
+  func position(of item: Item, atY y: Double, lineCount: Int) -> RowPosition {
+    switch item {
     case .line(let line, let segment):
       guard line >= 0 else { return RowPosition(line: 0) }
       let last = max(0, lineCount - 1)

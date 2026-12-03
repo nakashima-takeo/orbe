@@ -42,6 +42,8 @@ final class MetalTextSurface: TextSurface {
   }
   weak var host: TextSurfaceHost?
   var viewport = TextViewport.empty
+  /// 見えている範囲の行の区間の配列と、それを出した見えている範囲（→ `measureViewport`）。
+  var viewportLineRuns: (key: ViewportLineRunsKey, lines: [ClosedRange<Int>])?
   /// 面の大きさ（pt）・倍率・描く色空間。
   var size = CGSize.zero
   private(set) var scale: CGFloat = 2

@@ -156,13 +156,21 @@ extension RowLayout {
       * bandHeight
   }
 
-  /// 畳み `index` の帯の上端（畳みの最初の行の上端）。
+  /// 畳み `index` の帯の上端（畳みの最初の行の上端）。式は `y(ofLine:)` と同じ。ただし、畳みの最初の行より上の畳んだ高さと
+  /// 帯の数は、畳み `index` より前の累計そのものなので、折り返しの木を引くのは 1 回だけで済む（帯を y で引く二分探索は、
+  /// 畳みごとにこの式を引く）。
   func top(ofBand index: Int, scale: Double = 1) -> Double {
-    y(ofLine: folds.starts[index], scale: scale)
+    let start = folds.starts[index]
+    return Double(unfoldedHeight(before: start) - folds.foldedBefore[index]) * (lineHeight * scale)
+      + (prefix[blocks(above: start)] + Double(folds.bandsBefore[index]) * bandHeight) * scale
   }
 
-  /// 畳み `index` の帯の上端（表示の単位）。
-  func unit(ofBand index: Int) -> Double { unit(ofLine: folds.starts[index]) }
+  /// 畳み `index` の帯の上端（表示の単位。`top(ofBand:)` を行高で割った値）。
+  func unit(ofBand index: Int) -> Double {
+    let start = folds.starts[index]
+    return Double(unfoldedHeight(before: start) - folds.foldedBefore[index])
+      + (prefix[blocks(above: start)] + Double(folds.bandsBefore[index]) * bandHeight) / lineHeight
+  }
 
   /// 畳み `index` が帯を持つ（帯の高さがあり、畳みが空でない）。
   func hasBand(_ index: Int) -> Bool {
