@@ -2,6 +2,16 @@ import Foundation
 
 // MARK: - worktree・ブランチの列挙と worktree の作成
 
+/// remote のブランチ 1 本を名指しで fetch した結果（`GitRepo.fetchRemoteBranch`）。
+enum GitRemoteBranchFetch: Equatable {
+  /// fetch できて、remote 追跡 ref が手元にある。
+  case tracked
+  /// fetch できたが、remote の fetch の設定がそのブランチを remote 追跡 ref に対応づけない（ref は
+  /// 書かれていない）。
+  case untracked
+  case failed(GitFailure)
+}
+
 extension GitRepo {
   /// リンク worktree を含む全チェックアウト（`git worktree list`）。
   func worktrees(completion: @escaping ([GitWorktree]) -> Void) {
