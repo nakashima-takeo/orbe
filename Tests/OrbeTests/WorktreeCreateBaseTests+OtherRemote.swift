@@ -7,7 +7,9 @@ import XCTest
 ///
 /// 壊れると何が起きるか: origin が自分の fork で、本体を upstream に登録したクローンで、upstream の PR のブランチから
 /// 古いコードの worktree ができ、agent がその上で作業を始める。まだ fetch していなければ「ブランチが無い」で作れない。
-/// fetch に失敗しただけで、手元にある ref からも作れなくなる。
+/// fetch に失敗しただけで、手元にある ref からも作れなくなる。fetch するブランチを絞った remote では、設定の外の ref が
+/// 手元に書かれ、`fetch --prune` でも消えないリモートブランチの行が一覧に残る。remote 名で始まるローカルブランチと、
+/// その remote のブランチを取り違えて、作成が壊れるか、別のコミットから worktree ができる。
 extension WorktreeCreateBaseTests {
   /// `upstream` を origin と同じ bare に向けて足す（fetch はしない。手元に `upstream/*` は無い）。
   private func addUpstream(url: String? = nil) {
@@ -34,8 +36,9 @@ extension WorktreeCreateBaseTests {
 
     let remote = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
     XCTAssertEqual(head(of: remote), originTip("feat"), "リモートブランチから作る")
+    let next = advance("feat")
     let created = try resolve(provider, .newBranch(name: "issue/50", base: .ref("upstream/feat")))
-    XCTAssertEqual(head(of: created), originTip("feat"), "origin 以外の remote のブランチをベースに新しいブランチを作る")
+    XCTAssertEqual(head(of: created), next, "origin 以外の remote のブランチをベースに新しいブランチを作る")
   }
 
   func testAStaleRefOfAnotherRemoteIsRefreshedBeforeCreating() throws {
@@ -72,5 +75,59 @@ extension WorktreeCreateBaseTests {
       return XCTFail("作れない: \(outcome)")
     }
     XCTAssertTrue(message.contains("gone.git"), "fetch の失敗の理由: \(message)")
+  }
+
+  /// fetch するブランチを絞った remote で、設定の外のブランチから作ろうとしたときは、その ref を手元に書かず、
+  /// worktree もブランチも作らずに、remote の設定が原因だというエラーを返す。絞った remote は `git remote add -t main`
+  /// で作られる。v2.31.0 より前の gh の `gh repo clone` も、fork の clone の upstream をこの設定にする。
+  func testABranchOutsideTheFetchSettingsOfItsRemoteFailsWithoutLeavingARef() throws {
+    XCTAssertTrue(run(["remote", "add", "-t", "main", "upstream", origin], cwd: local).isSuccess)
+    let provider = try start()
+
+    let outcome = try prepare(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+
+    guard case .resolved(.failed(let message)) = outcome else {
+      return XCTFail("作れない: \(outcome)")
+    }
+    XCTAssertEqual(
+      message,
+      LocalizationStore(language: .ja).format(
+        .worktreePaletteErrFetchExcludesBranch, "upstream", "feat"))
+    for ref in ["refs/remotes/upstream/feat", "refs/heads/feat"] {
+      XCTAssertFalse(exists(ref), "\(ref) を残さない")
+    }
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: dir.appendingPathComponent("wt-feat").path))
+  }
+
+  /// remote 名で始まるローカルブランチ（`upstream/x`）をベースに選んだら、そのローカルブランチから作る。同じ名前の
+  /// remote のブランチを fetch しない（fetch すると同じ短い名前の ref が 2 つになり、git が作成を拒む）。
+  func testALocalBranchNamedLikeARemoteBranchIsUsedAsItIs() throws {
+    addUpstream()
+    XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
+    let provider = try start()
+
+    let created = try resolve(provider, .newBranch(name: "issue/60", base: .ref("upstream/feat")))
+
+    XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
+    XCTAssertFalse(exists("refs/remotes/upstream/feat"), "remote のブランチを fetch しない")
+  }
+
+  /// リモートブランチの行は、同じ名前のローカルブランチ（`upstream/feat`）があっても、その remote のブランチから作り、
+  /// それを追跡する。
+  func testARemoteBranchIsOpenedEvenWithALocalBranchOfTheSameName() throws {
+    addUpstream()
+    XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
+    let provider = try start()
+
+    let path = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+
+    XCTAssertEqual(head(of: path), originTip("feat"), "remote のブランチから作る")
+    XCTAssertEqual(oid(["config", "--get", "branch.feat.remote"], cwd: local), "upstream")
+    XCTAssertEqual(oid(["config", "--get", "branch.feat.merge"], cwd: local), "refs/heads/feat")
+  }
+
+  private func exists(_ ref: String) -> Bool {
+    run(["rev-parse", "--verify", "-q", ref], cwd: local).isSuccess
   }
 }
