@@ -300,25 +300,6 @@ extension Theme.Layout {
   /// 行番号ガター（右寄せの数字が収まる幅）と、その右の git の印の列。本文は 2 つの右端から始まる。
   static let editorLineNumberGutter: CGFloat = 50
   static let editorMarkGutter: CGFloat = 19
-  /// diff の面の番号の列 1 つの最小の幅と、番号の右の余白（インライン・並列）、記号（＋ / −）の列の幅。
-  static let editorDiffNumber: CGFloat = 44
-  static let editorDiffNumberTrailingInline: CGFloat = 6
-  static let editorDiffNumberTrailingSide: CGFloat = 8
-  static let editorDiffSign: CGFloat = 18
-  /// 並列の diff の、左右を揃えるための空きの斜線——線の太さと、線から次の線までの間隔（線に直角の向きに測る）。
-  static let editorDiffHatchLine: CGFloat = 1
-  static let editorDiffHatchSpacing: CGFloat = 6
-  /// diff を並列で見せる本体の幅の下限（これ未満はインライン）。
-  static let editorDiffSideWidth: CGFloat = 1000
-  /// 並列の diff の、左右の面の境（hairline）に置くドラッグの当たりの幅。
-  static let editorDiffDividerHandle: CGFloat = 9
-  /// diff の畳んだ未変更行の帯——高さ（上下の線を含む）・アイコンの左の余白・アイコンの大きさと線の太さ・アイコンから字
-  /// までの空き（見本の間 6 と字のボタンの左の余白 7）。
-  static let editorDiffFold: CGFloat = 22
-  static let editorDiffFoldLeading: CGFloat = 22
-  static let editorDiffFoldGlyph: CGFloat = 14
-  static let editorDiffFoldGlyphStroke: CGFloat = 1.4
-  static let editorDiffFoldLabelInset: CGFloat = 13
   /// 本体の右端の縦スクロールバー（印を載せる。VS Code の verticalScrollbarSize）。
   static let editorScrollbar: CGFloat = 14
   /// 本文の区画の下端の横スクロールバーの高さ（VS Code の horizontalScrollbarSize）。
@@ -394,11 +375,6 @@ extension Theme.Opacity {
   /// ツリーの開いている行の地と枠（`surfaceInk` の α）。
   static let editorTreeOpen: Double = 0.06
   static let editorTreeOpenBorder: Double = 0.05
-  /// diff の追加・削除の行の地の不透明度（構文色が地の上で読める濃さ）。
-  static let editorDiffRow: CGFloat = 0.12
-  /// 並列の diff の、左右を揃えるための空きの斜線の不透明度と、並列の 2 面の境（hairline の α）。
-  static let editorDiffHatch: CGFloat = 0.3
-  static let editorDiffDivider: Double = 0.07
 }
 
 extension Theme.Motion {
