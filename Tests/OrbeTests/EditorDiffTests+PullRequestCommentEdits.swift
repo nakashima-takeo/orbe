@@ -182,9 +182,9 @@ extension EditorDiffTests {
       }, "送信済みのコメントとして読み直す")
     zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
     XCTAssertEqual(remote.writes.count, 1, "確定するまで書かない")
-    XCTAssertTrue(
-      [Language.ja, .en].map { L10n.string(.editorPrCommentDeleteTitle, $0) }
-        .contains(confirm.content?.title ?? ""), "面の中の確認が出る")
+    XCTAssertEqual(
+      confirm.content?.title, L10n.string(.editorPrCommentDeleteTitle, Self.language),
+      "面の中の確認が出る")
     confirm.confirm()
     XCTAssertEqual(remote.writes, [.deleteComment("own"), .deleteComment("own")])
   }

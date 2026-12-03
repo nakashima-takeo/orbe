@@ -136,9 +136,8 @@ extension EditorDiffTests {
 
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [])
-    XCTAssertTrue(
-      [Language.ja, .en].map { L10n.string(.editorPrThreadNotCurrent, $0) }.contains(draft.failure),
-      "送れる所を告げる")
+    XCTAssertEqual(
+      draft.failure, L10n.string(.editorPrThreadNotCurrent, Self.language), "送れる所を告げる")
     XCTAssertEqual(draft.composer.text, "書きかけ")
   }
 
