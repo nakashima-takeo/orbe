@@ -162,7 +162,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
   private func widths(_ naturals: [CGFloat], available: CGFloat) -> [CGFloat] {
     StatusTabLayout.widths(
       naturals: naturals, segments: StatusTabLayout.singletons(count: naturals.count),
-      available: available)
+      available: available, accessories: .init(plusSegment: nil, trailingWidth: plus))
   }
 
   /// 溢れ（比例縮小）: 全タブが自然幅に比例して縮み、短いタブも縮む（CSS flex shrink と同じ）。

@@ -10,6 +10,9 @@ extension ChromeStatusRowTests {
   private var gap: CGFloat { Chrome.tabGap }
   private var plus: CGFloat { Chrome.tabHeight }
   private var bar: CGFloat { DSSegmentBar.width }
+  private var accessories: StatusTabLayout.Accessories {
+    .init(plusSegment: nil, trailingWidth: plus)
+  }
 
   // MARK: - widths
 
@@ -21,7 +24,7 @@ extension ChromeStatusRowTests {
     let segments: [Range<Int>] = [0..<2, 2..<3, 3..<4]  // 連 1 本（バー 1）＋単独 2
 
     let widths = StatusTabLayout.widths(
-      naturals: naturals, segments: segments, available: available)
+      naturals: naturals, segments: segments, available: available, accessories: accessories)
 
     let room = available - gap * 3 - plus - bar
     XCTAssertEqual(widths.reduce(0, +), room, accuracy: 0.5, "隙間 3・＋・バー 1 本ぶんを引いた room")
@@ -33,9 +36,11 @@ extension ChromeStatusRowTests {
     let naturals: [CGFloat] = [100, 100, 100, 100]
     let available: CGFloat = 300
 
-    let oneRun = StatusTabLayout.widths(naturals: naturals, segments: [0..<4], available: available)
+    let oneRun = StatusTabLayout.widths(
+      naturals: naturals, segments: [0..<4], available: available, accessories: accessories)
     let singles = StatusTabLayout.widths(
-      naturals: naturals, segments: StatusTabLayout.singletons(count: 4), available: available)
+      naturals: naturals, segments: StatusTabLayout.singletons(count: 4), available: available,
+      accessories: accessories)
 
     XCTAssertEqual(oneRun.reduce(0, +), available - gap - plus - bar, accuracy: 0.5, "連 1 本")
     XCTAssertEqual(singles.reduce(0, +), available - gap * 4 - plus, accuracy: 0.5, "単独 4 はバー無し")
@@ -44,7 +49,8 @@ extension ChromeStatusRowTests {
   /// 収まるときはセグメント構造に関わらず自然幅。
   func testFittingTabsKeepNaturalWidthRegardlessOfSegments() {
     let naturals: [CGFloat] = [100, 100, 100]
-    let widths = StatusTabLayout.widths(naturals: naturals, segments: [0..<3], available: 800)
+    let widths = StatusTabLayout.widths(
+      naturals: naturals, segments: [0..<3], available: 800, accessories: accessories)
     XCTAssertEqual(widths, naturals)
   }
 
@@ -52,7 +58,8 @@ extension ChromeStatusRowTests {
   /// 自然幅（数十 pt）ではなく 40 で立つ。上限 140 は逆側の同じ規則。
   func testShortAndLongNaturalsClampToFloorAndCapWhenFitting() {
     let widths = StatusTabLayout.widths(
-      naturals: [18, 40, 100, 300], segments: StatusTabLayout.singletons(count: 4), available: 800)
+      naturals: [18, 40, 100, 300], segments: StatusTabLayout.singletons(count: 4), available: 800,
+      accessories: accessories)
     XCTAssertEqual(widths, [Chrome.tabMinWidth, 40, 100, Chrome.tabMaxWidth])
   }
 
@@ -61,7 +68,8 @@ extension ChromeStatusRowTests {
   /// x 積算: 連の先頭でバー幅ぶん進み、連の中は隙間なし、連と連の間だけ tabGap。
   /// セグメント幅はバー＋セル合計、rowEnd は最後のセグメントの右端。
   func testGeometryPlacesBarCellsAndGaps() {
-    let geo = StatusTabLayout.geometry(widths: [50, 60, 70], segments: [0..<2, 2..<3])
+    let geo = StatusTabLayout.geometry(
+      widths: [50, 60, 70], segments: [0..<2, 2..<3], plusSegment: nil)
 
     XCTAssertEqual(geo.cells.map(\.x), [bar, bar + 50, bar + 110 + gap], "バーの後に隙間なし、次の連は +gap")
     XCTAssertEqual(geo.cells.map(\.width), [50, 60, 70])

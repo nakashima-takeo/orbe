@@ -18,8 +18,11 @@ final class AgentLauncher {
   /// アクティブ WS の実効 default agent（生値・未設定/未検出もあり得る）を返す provider。WindowController が注入。
   /// 実際に起動される default は resolvedDefaultCommand（利用可能エージェントへ解決）。
   var configuredDefault: (() -> String?)?
-  /// default agent を global スコープの設定変更として書く窓口。WindowController が注入（store 経由に一本化）。
+  /// 起動パレットの「デフォルトに設定」で実効の default agent を替える窓口。WindowController が注入（書き込み先の層は
+  /// WindowController の規則が決める）。
   var onSetDefault: ((String) -> Void)?
+  /// オンボーディングで選んだ default agent を global スコープへ書く窓口。WindowController が注入。
+  var onSetGlobalDefault: ((String) -> Void)?
   /// 各 CLI へプラグインを登録するか。登録は利用者の CLI の設定（登録先・コピー）を書き換えるので、隔離起動は登録せず、
   /// 登録のためのオンボーディングも出さない。隔離起動のタブの agent は、常用の Orbe が登録したプラグインで動く。
   var registersPlugin = !StateDir.isIsolated
@@ -60,7 +63,7 @@ final class AgentLauncher {
       self?.launch(agent)
     }
     p.onSetDefault = { [weak self] agent in
-      self?.setDefault(agent.command)
+      self?.onSetDefault?(agent.command)
       self?.reloadPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
@@ -71,10 +74,6 @@ final class AgentLauncher {
     reloadPalette()
     p.focus()
   }
-
-  /// デフォルトエージェント（Cmd+Shift+C の起動対象）を global スコープへ設定する。設定 store 経由の
-  /// 書込に一本化する（起動パレット Cmd+Shift+A・オンボーディングが呼ぶ。これらは WS 文脈を持たない）。
-  func setDefault(_ command: String) { onSetDefault?(command) }
 
   /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
   /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
@@ -190,7 +189,7 @@ final class AgentLauncher {
       dismissOnboarding()
       return
     }
-    setDefault(agent.command)  // 書込は global スコープの設定変更として store 経由に一本化
+    onSetGlobalDefault?(agent.command)
     model.beginInstalling()
     installProc = AgentPluginInstaller.run(
       pluginDir: stableDir, pluginName: name, shellPATH: ShellPATH.shared.value(),

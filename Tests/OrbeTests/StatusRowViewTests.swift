@@ -23,7 +23,7 @@ final class StatusRowViewTests: OrbeTestCase {
   /// ｜ 連 2 = そのさらに +gap から bar+200 幅。
   private var geometry: StatusTabLayout.Geometry {
     StatusTabLayout.geometry(
-      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6])
+      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6], plusSegment: nil)
   }
 
   private func session(

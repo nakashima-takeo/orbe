@@ -22,6 +22,8 @@ struct TabStrip: Equatable {
     let cells: [Cell]
     /// worktree 識別色番号（`worktreeBar` / `worktreeTint` / `worktreeFrame` 共通の index）。
     let colorIndex: Int
+    /// 連の名前（その worktree が checkout しているブランチ名。取れなければフォルダ名）。タブ追加メニューの見出しが読む。
+    let name: String
     var range: Range<Int> { (cells.first?.index ?? 0)..<((cells.last?.index ?? -1) + 1) }
     /// グループ＝2 枚以上の連か（述語は `StatusTabLayout.isGroup` の 1 つ）。
     var isGroup: Bool { StatusTabLayout.isGroup(range) }
@@ -40,15 +42,21 @@ struct TabStrip: Equatable {
   /// （タイトル・グリフだけの更新では変わらない）。掴みの破棄トリガはこれを観る。
   var dragStructure: [[Int?]] { segments.map { $0.cells.map(\.tabId) } }
 
+  /// 選んでいるタブを含む連の番号。ボード・空・範囲外の選択では nil。
+  func segmentIndex(of selection: StatusRowModel.Selection) -> Int? {
+    guard case .tab(let i) = selection else { return nil }
+    return segments.firstIndex { $0.range.contains(i) }
+  }
+
   init(segments: [Segment] = []) {
     self.segments = segments
   }
 
   /// 平坦な列から組む。テスト・ギャラリー用——本番は controller が `init(segments:)` で構造化して組む。
-  /// `segments` を渡さなければ全タブ単独。`glyphs`／`tabIds`／`colorIndices` は足りない分を nil／0 で埋める。
+  /// `segments` を渡さなければ全タブ単独。`glyphs`／`tabIds`／`colorIndices`／`names` は足りない分を nil／0／空で埋める。
   init(
     titles: [String], glyphs: [AgentStateIcon.Kind?] = [], tabIds: [Int] = [],
-    segments: [Range<Int>]? = nil, colorIndices: [Int] = []
+    segments: [Range<Int>]? = nil, colorIndices: [Int] = [], names: [String] = []
   ) {
     let ranges = segments ?? StatusTabLayout.singletons(count: titles.count)
     self.segments = ranges.enumerated().map { s, r in
@@ -59,7 +67,8 @@ struct TabStrip: Equatable {
             glyph: glyphs.indices.contains(i) ? glyphs[i] : nil,
             tabId: tabIds.indices.contains(i) ? tabIds[i] : nil)
         },
-        colorIndex: colorIndices.indices.contains(s) ? colorIndices[s] : 0)
+        colorIndex: colorIndices.indices.contains(s) ? colorIndices[s] : 0,
+        name: names.indices.contains(s) ? names[s] : "")
     }
   }
 }
