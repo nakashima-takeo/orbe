@@ -11,7 +11,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。「キャンセル」や幕の押下で、取り返しのつかない破棄が走る。行の「破棄」を続けて押した 2 回目が、
 /// 出たばかりの確認の「破棄」に当たって破棄が走る。閉じた後も面の上の連打の押下が捨てられ続ける。確認の裏のバー・左の列・
-/// 本体が押せて、確認を出したまま別の操作が走る。閉じた後も面が押せない。幕の裏で ⌘B などのエディターのキーが働く。
+/// 本体が押せて、確認を出したまま別の操作が走る。閉じた後も面が押せない。幕の裏で ⌘⇧B などのエディターのキーが働く。
 /// 確認を出した後に cd・画面の切り替え・⌘E が起きても確認が残り、前の根のファイルを捨てる「破棄」が押せる。フォーカスが
 /// 外へ移っても確認が残り、幕の裏へ打鍵が届く。esc の後や、フォーカスが窓へ落ちた後に、フォーカスがどこにも無い。⌥ で
 /// 透かしても幕が端末を覆う、透かし終えても確認が見えないまま押下とキーを受け続ける。VoiceOver で確認が出たことが分からず、
@@ -142,21 +142,31 @@ final class EditorConfirmTests: OrbeTestCase {
     XCTAssertEqual(recorder.clickCounts, [1, 2], "閉じた後は、面の上の連打の押下が届く")
   }
 
-  /// 確認が出ている間、⌘ つきのエディターのキー（⌘B）は消費して何もせず、窓のキー（⌘E）は窓へ渡す。確認が無ければ、同じ
-  /// ⌘B は左の列を開閉する。
+  /// 確認が出ている間、⌘ つきのエディターのキー（⌘⇧B）やブラウザ専用 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は消費して
+  /// 何もせず、窓のキー（⌘E）は窓へ渡す。確認が無ければ、同じ ⌘⇧B は左の列を開閉する。
   func testWhileShownTheEditorsCommandKeysDoNothingAndTheWindowsKeysPassOn() throws {
     let hosted = try host()
     let pane = hosted.pane
     var commands: [WindowCommand] = []
     hosted.tab.group.onWindowCommand = { commands.append($0) }
+    let commandShiftB = NSEvent.key("B", [.command, .shift])
     let before = pane.sidebar.isOpen
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("b")))
+    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB))
     let toggled = pane.sidebar.isOpen
-    XCTAssertNotEqual(toggled, before, "前提: 確認が無ければ ⌘B は左の列を開閉する")
+    XCTAssertNotEqual(toggled, before, "前提: 確認が無ければ ⌘⇧B は左の列を開閉する")
 
     show(hosted)
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("b")), "⌘B は消費する")
-    XCTAssertEqual(pane.sidebar.isOpen, toggled, "確認の間の ⌘B は左の列を開閉しない")
+    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB), "⌘⇧B は消費する")
+    XCTAssertEqual(pane.sidebar.isOpen, toggled, "確認の間の ⌘⇧B は左の列を開閉しない")
+    for event in [
+      NSEvent.key("l"), NSEvent.key("j"),
+      NSEvent.key("O", [.command, .shift]), NSEvent.key("i", [.command, .option]),
+    ] {
+      XCTAssertTrue(
+        pane.performKeyEquivalent(with: event),
+        "確認の間のブラウザ所有キー \(event.charactersIgnoringModifiers ?? "") は無動作消費する")
+    }
+    XCTAssertTrue(commands.isEmpty, "エディター・ブラウザ所有キーは窓へ渡らない")
     XCTAssertTrue(hosted.confirm.isShown)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("e")))
     XCTAssertEqual(commands, [.toggleEditorFace], "⌘E は窓へ渡る")

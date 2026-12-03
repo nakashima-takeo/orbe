@@ -30,11 +30,12 @@ enum HelpCatalog {
         Row(key: "⌘H", label: .helpShortcutHelp, combo: ["cmd", "h"]),
         Row(key: "⌘,", label: .helpShortcutSettings, combo: ["cmd", ","]),
         Row(key: "⌘E", label: .helpShortcutToggleEditorFace, combo: ["cmd", "e"]),
+        Row(key: "⌘B", label: .helpShortcutToggleBrowser, combo: ["cmd", "b"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
         // ⌘⌘ とこの 2 行）。
         Row(key: "⌥", label: .helpShortcutPeekTerminal, combo: ["opt"]),
         Row(key: "⌘S", label: .helpShortcutSaveDocument, combo: ["cmd", "s"]),
-        Row(key: "⌘B", label: .helpShortcutToggleEditorSidebar, combo: ["cmd", "b"]),
+        Row(key: "⌘⇧B", label: .helpShortcutToggleEditorSidebar, combo: ["cmd", "shift", "b"]),
         Row(key: "⌘P", label: .helpShortcutToggleEditorItemList, combo: ["cmd", "p"]),
         Row(key: "⌃⇥", label: .helpShortcutNextEditorScreen, combo: ["ctrl", "tab"]),
         Row(key: "⌃⇧⇥", label: .helpShortcutPrevEditorScreen, combo: ["ctrl", "shift", "tab"]),
@@ -78,6 +79,14 @@ enum HelpCatalog {
         Row(key: "⌘+", label: .helpShortcutFontLarger, combo: ["cmd", "="]),
         Row(key: "⌘-", label: .helpShortcutFontSmaller, combo: ["cmd", "-"]),
         Row(key: "⌘0", label: .helpShortcutFontReset, combo: ["cmd", "0"]),
+      ]),
+    Group(
+      title: .helpCatBrowser,
+      rows: [
+        Row(key: "⌘L", label: .helpShortcutBrowserFocusAddressBar, combo: ["cmd", "l"]),
+        Row(key: "⌘J", label: .helpShortcutBrowserDownloads, combo: ["cmd", "j"]),
+        Row(key: "⌘⇧O", label: .helpShortcutBrowserOpenExternal, combo: ["cmd", "shift", "o"]),
+        Row(key: "⌘⌥I", label: .helpShortcutBrowserToggleConsole, combo: ["cmd", "opt", "i"]),
       ]),
   ]
 

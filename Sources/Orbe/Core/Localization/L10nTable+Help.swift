@@ -12,6 +12,7 @@ extension L10n {
     .helpCatWorkspaceTabs: ("ワークスペース・タブ", "Workspaces & Tabs"),
     .helpCatAgents: ("エージェント", "Agents"),
     .helpCatTerminal: ("ターミナル", "Terminal"),
+    .helpCatBrowser: ("ブラウザ", "Browser"),
     .helpTopSubtitle: (
       "全ショートカットは検索または左のカテゴリから", "Search or pick a category on the left for all shortcuts"
     ),
@@ -31,13 +32,18 @@ extension L10n {
     .helpShortcutSettings: ("設定を開く", "Open settings"),
     .helpShortcutOpenEditor: ("cwd を GUI エディタで開く", "Open cwd in GUI editor"),
     .helpShortcutToggleEditorFace: ("エディターとターミナルを切替", "Switch editor / terminal"),
+    .helpShortcutToggleBrowser: ("ブラウザを開く・閉じる", "Show or hide the browser"),
     .helpShortcutPeekTerminal: (
-      "押している間、エディターの下のターミナルを表示", "Hold to show the terminal under the editor"
+      "押している間、最上層の 1 枚をめくって下の層を表示", "Hold to peek beneath the top layer"
     ),
-    .helpShortcutSaveDocument: ("エディターのファイルを保存", "Save the editor file"),
+    .helpShortcutSaveDocument: (
+      "エディターのファイルを保存（ブラウザはサイドバー開閉）",
+      "Save editor file (toggle sidebar in browser)"
+    ),
     .helpShortcutToggleEditorSidebar: ("エディターのサイドバーを開く・閉じる", "Show or hide the editor sidebar"),
     .helpShortcutToggleEditorItemList: (
-      "エディターのファイルの一覧を開く・閉じる", "Show or hide the editor's file list"
+      "エディターのファイルの一覧を開閉（ブラウザは印刷 / PDF で保存）",
+      "Show or hide the editor's file list (print / save PDF in browser)"
     ),
     .helpShortcutNextEditorScreen: ("エディターの次の画面へ", "Next editor screen"),
     .helpShortcutPrevEditorScreen: ("エディターの前の画面へ", "Previous editor screen"),
@@ -51,14 +57,26 @@ extension L10n {
       "ワークスペースを切り替え・作成", "Switch / create workspace"
     ),
     .helpShortcutNewTab: (
-      "新しいタブ（worktree・ブランチを選んで開く）", "New tab (pick a worktree or branch)"
+      "新しいタブ（端末は worktree 選択・ブラウザは新タブ）",
+      "New tab (pick worktree in terminal, new tab in browser)"
     ),
-    .helpShortcutClosedAgents: ("閉じたエージェント", "Closed agents"),
-    .helpShortcutRenameTab: ("タブをリネーム", "Rename tab"),
+    .helpShortcutClosedAgents: (
+      "閉じたエージェント（ブラウザは閉じたタブを復元）",
+      "Closed agents (reopen closed tab in browser)"
+    ),
+    .helpShortcutRenameTab: (
+      "タブをリネーム（ブラウザはページを再読込）", "Rename tab (reload page in browser)"
+    ),
     .helpShortcutNextTab: ("次のタブへ", "Next tab"),
     .helpShortcutPrevTab: ("前のタブへ", "Previous tab"),
-    .helpShortcutCloseTab: ("タブを閉じる", "Close tab"),
-    .helpShortcutLaunchDefaultAgent: ("デフォルトエージェントを起動", "Launch default agent"),
+    .helpShortcutCloseTab: (
+      "タブを閉じる（ブラウザは TODAY タブを閉じる）",
+      "Close tab (TODAY tab in browser)"
+    ),
+    .helpShortcutLaunchDefaultAgent: (
+      "デフォルトエージェントを起動（ブラウザは URL をコピー）",
+      "Launch default agent (copy clean URL in browser)"
+    ),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
     .helpShortcutTasks: ("タスク", "Tasks"),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
@@ -66,14 +84,25 @@ extension L10n {
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"
     ),
     .helpShortcutFind: (
-      "検索（端末はスクロールバック・エディターはファイル内）", "Find (scrollback in terminal, in file in editor)"
+      "検索（端末はスクロールバック・エディターはファイル内・ブラウザはページ内）",
+      "Find (scrollback in terminal, in file in editor, in page in browser)"
     ),
     .helpShortcutScrollTop: ("スクロールバック先頭へ", "Jump to scrollback top"),
     .helpShortcutScrollBottom: ("スクロールバック末尾へ", "Jump to scrollback bottom"),
     .helpShortcutCopy: ("コピー（選択範囲）", "Copy selection"),
     .helpShortcutPaste: ("ペースト", "Paste"),
-    .helpShortcutFontLarger: ("文字を大きく", "Increase font size"),
-    .helpShortcutFontSmaller: ("文字を小さく", "Decrease font size"),
-    .helpShortcutFontReset: ("文字サイズをリセット", "Reset font size"),
+    .helpShortcutFontLarger: ("文字を大きく（ブラウザは拡大）", "Increase font size (zoom in browser)"),
+    .helpShortcutFontSmaller: ("文字を小さく（ブラウザは縮小）", "Decrease font size (zoom out browser)"),
+    .helpShortcutFontReset: (
+      "文字サイズをリセット（ブラウザは 100% へ戻す）", "Reset font size (reset zoom in browser)"
+    ),
+    .helpShortcutBrowserFocusAddressBar: (
+      "URL 欄を編集（URL・Google 検索）", "Focus address bar (URL / Google search)"
+    ),
+    .helpShortcutBrowserDownloads: ("ダウンロード一覧を開閉", "Toggle downloads"),
+    .helpShortcutBrowserOpenExternal: ("既定外部ブラウザで開く", "Open in external browser"),
+    .helpShortcutBrowserToggleConsole: (
+      "Console / Network ドロワーを開閉", "Toggle Console / Network drawer"
+    ),
   ]
 }

@@ -91,10 +91,12 @@ final class EditorConfirmHost: NSView {
     pressMonitor = nil
   }
 
-  /// この host の上に来た、連打の 2 回目以降の押下か。
+  /// この host の上に来た、連打の 2 回目以降の押下か（Z=2 ブラウザ層や透かしが最前面にある押下は奪わない）。
   private func drops(_ event: NSEvent) -> Bool {
-    guard let window, event.window === window, event.clickCount > 1 else { return false }
-    return bounds.contains(convert(event.locationInWindow, from: nil))
+    guard let window, event.window === window, event.clickCount > 1,
+      let hit = window.contentView?.hitTest(event.locationInWindow)
+    else { return false }
+    return hit === self || hit.isDescendant(of: self)
   }
 
   /// 中身の root を差し替える（窓の環境が変わった）。

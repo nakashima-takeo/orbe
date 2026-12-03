@@ -25,7 +25,7 @@ final class EditorDockTests: OrbeTestCase {
     let field = Focusable()
     let other = Focusable()
     /// 扱う ⌘ つきのキー。
-    var handledKeys: Set<String> = ["\r", "b"]
+    var handledKeys: Set<String> = ["\r", "B"]
     /// 開いた知らせを受けた時点で、中身が窓に載っていたか。
     private(set) var openedInWindow: [Bool] = []
     /// 閉じる直前の知らせのきっかけと、その時点で中身が窓に載っていたか。
@@ -254,8 +254,18 @@ final class EditorDockTests: OrbeTestCase {
 
     press(pane.dockHost.convert(NSPoint(x: item.midX, y: item.midY), to: nil))
     XCTAssertTrue(hosted.popup.isOpen, "ポップアップの上の押下では閉じない")
-    press(pane.convert(NSPoint(x: button.midX, y: button.midY), to: nil))
+    let buttonPoint = pane.convert(NSPoint(x: button.midX, y: button.midY), to: nil)
+    press(buttonPoint)
     XCTAssertTrue(hosted.popup.isOpen, "右端のボタンの上の押下では閉じない（ボタンの働きが閉じる）")
+
+    // 上バーのボタン座標が Z=2 オーバーレイに覆われていれば、同一座標の押下でも .outsidePress で閉じる。
+    let overlay = NSView(frame: hosted.window.contentView?.bounds ?? .zero)
+    hosted.window.contentView?.addSubview(overlay)
+    press(buttonPoint)
+    XCTAssertFalse(hosted.popup.isOpen, "Z=2 オーバーレイに覆われた上バーボタン座標の押下は閉じる")
+    XCTAssertEqual(owner.dismissals, [.outsidePress])
+    overlay.removeFromSuperview()
+    openAndSettle(hosted, owner)
 
     let outside = pane.convert(NSPoint(x: 20, y: pane.bounds.midY), to: nil)
     pane.isPeeking = true
@@ -264,21 +274,21 @@ final class EditorDockTests: OrbeTestCase {
     pane.isPeeking = false
     press(outside)
     XCTAssertFalse(hosted.popup.isOpen)
-    XCTAssertEqual(owner.dismissals, [.outsidePress])
+    XCTAssertEqual(owner.dismissals, [.outsidePress, .outsidePress])
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
   }
 
   // MARK: - キー・一覧の器・押下の素通し
 
-  /// フォーカスが置き場の中にある間の ⌘ つきのキーは、面のキー（⌘B の左の列の開閉）より先に中身へ届き、中身が扱えば面の
+  /// フォーカスが置き場の中にある間の ⌘ つきのキーは、面のキー（⌘⇧B の左の列の開閉）より先に中身へ届き、中身が扱えば面の
   /// キーは働かない。
   func testCommandKeysInTheDockReachTheContentBeforeThePanesKeys() throws {
     let hosted = try host()
     let owner = Owner()
     hosted.popup.toggle(owner)
 
-    XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("b")))
-    XCTAssertEqual(owner.keys, ["b"])
+    XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("B", [.command, .shift])))
+    XCTAssertEqual(owner.keys, ["B"])
     XCTAssertTrue(hosted.pane.sidebar.isOpen, "中身が扱ったキーで左の列は閉じない")
     XCTAssertTrue(hosted.popup.isOpen)
   }

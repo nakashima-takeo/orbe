@@ -41,6 +41,8 @@ final class EditorPaneView: NSView {
       confirmHost.alphaValue = isPeeking ? 0 : 1
     }
   }
+  /// 上位層（Z=2 ブラウザ層）が `⌥` 透かし中か。真の間はローカル監視の押下副作用を抑止する。
+  var isPeekingOverlay: () -> Bool = { false }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の概要（本体が概要の間だけ見せ、隠すだけで壊さない）。
@@ -249,16 +251,6 @@ final class EditorPaneView: NSView {
     dockHost.rootView = dockRoot()
     confirmHost.root = confirmRoot()
     itemList.emoji = fontResolver.emojiFont
-  }
-
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
-  override func resignFirstResponder() -> Bool {
-    endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
-    return super.resignFirstResponder()
   }
 
   // MARK: - セッション → 骨

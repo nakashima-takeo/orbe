@@ -10,7 +10,7 @@ enum ChromeAction {
   case showClosedAgentsPalette  // 閉じたエージェント パレットを開く
   case nextTab
   case prevTab
-  case find  // 検索（端末はスクロールバック・エディターはファイル内）
+  case find  // 検索（端末はスクロールバック・エディターはファイル内・ブラウザはページ内）
   case findInProject  // プロジェクト全体を検索（エディターの検索パネル）
   case switchWorkspace  // workspace コマンドパレットを開く
   case launchDefaultAgent  // デフォルトエージェントを新タブで起動
@@ -24,12 +24,17 @@ enum ChromeAction {
   case scrollToBottom  // スクロールバック末尾へジャンプ
   case toggleHelp  // ヘルプオーバーレイ（ショートカットチートシート）をトグル開閉
   case toggleEditorFace  // エディターを開く・閉じる
+  case toggleBrowser  // 内蔵ブラウザを開く・閉じる
   case saveDocument  // エディター焦点の文書を保存
   case toggleEditorSidebar  // エディターの左の列（ツリー）を開く・閉じる
   case toggleEditorItemList  // エディターの上のバーの今の項目の一覧を開く・閉じる
+  case browserFocusAddressBar  // ブラウザの URL 欄を全幅編集 (⌘L)
+  case browserDownloads  // ブラウザのダウンロード一覧を開閉 (⌘J)
+  case browserOpenExternal  // 現在のページを既定外部ブラウザで開く (⌘⇧O)
+  case browserToggleConsole  // ブラウザの Console / Network ドロワーを開閉 (⌘⌥I)
 }
 
-/// 面（surface・エディター pane）から届く、ウィンドウレベルの chrome 操作（タブ・workspace）。
+/// 面（surface・エディター pane・ブラウザ層）から届く、ウィンドウレベルの chrome 操作（タブ・workspace）。
 enum WindowCommand {
   case closeTab
   case showClosedAgentsPalette
@@ -45,13 +50,76 @@ enum WindowCommand {
   case showSettings
   case toggleHelp
   case toggleEditorFace
+  case toggleBrowser
   case findInProject
 }
 
+/// ブラウザ層（Z=2）に焦点がある間のブラウザ固有キー操作。
+enum BrowserKeyAction: Equatable {
+  case newTab
+  case closeTab
+  case reload
+  case reopenClosedTab
+  case toggleSidebar
+  case focusAddressBar
+  case find
+  case zoomIn
+  case zoomOut
+  case resetZoom
+  case copyCleanURL
+  case printPage
+  case openExternal
+  case toggleDownloads
+  case toggleConsole
+}
+
+/// ブラウザ層（Z=2）に焦点がある間の `ChromeAction` 振り分け分類。
+enum BrowserKeyRouting: Equatable {
+  case browser(BrowserKeyAction)
+  case window(WindowCommand)
+  case block
+  case passthrough
+}
+
 extension ChromeAction {
-  /// WindowController へ届く window コマンドへの写像。surface ローカル操作は nil。
-  /// 面の経路（`SurfaceView.perform`・`EditorPaneView.performKeyEquivalent`）と window レベル経路
-  /// （`ChromeHostingView`）が共有する単一ソース mapping（網羅 switch）。
+  /// ブラウザ焦点時の単一キー振り分け（default 無しの網羅 switch）。
+  var browserRouting: BrowserKeyRouting {
+    switch self {
+    case .showWorktreePalette: return .browser(.newTab)
+    case .closeTab: return .browser(.closeTab)
+    case .rename: return .browser(.reload)
+    case .showClosedAgentsPalette: return .browser(.reopenClosedTab)
+    case .saveDocument: return .browser(.toggleSidebar)
+    case .browserFocusAddressBar: return .browser(.focusAddressBar)
+    case .find: return .browser(.find)
+    case .increaseFontSize: return .browser(.zoomIn)
+    case .decreaseFontSize: return .browser(.zoomOut)
+    case .resetFontSize: return .browser(.resetZoom)
+    case .launchDefaultAgent: return .browser(.copyCleanURL)
+    case .toggleEditorItemList: return .browser(.printPage)
+    case .browserOpenExternal: return .browser(.openExternal)
+    case .browserDownloads: return .browser(.toggleDownloads)
+    case .browserToggleConsole: return .browser(.toggleConsole)
+    case .toggleBrowser: return .window(.toggleBrowser)
+    case .toggleEditorFace: return .window(.toggleEditorFace)
+    case .findInProject: return .window(.findInProject)
+    case .openEditor: return .window(.openEditor)
+    case .nextTab: return .window(.nextTab)
+    case .prevTab: return .window(.prevTab)
+    case .switchWorkspace: return .window(.switchWorkspace)
+    case .showAgentPalette: return .window(.showAgentPalette)
+    case .showTaskPalette: return .window(.showTaskPalette)
+    case .showSettings: return .window(.showSettings)
+    case .toggleHelp: return .window(.toggleHelp)
+    case .toggleEditorSidebar:
+      return .block
+    case .scrollToTop, .scrollToBottom:
+      return .passthrough
+    }
+  }
+
+  /// WindowController へ届く window コマンドへの写像。各面ローカル操作は nil。
+  /// 各面のキー経路と window レベル経路（`ChromeHostingView`）が共有する単一ソース mapping（網羅 switch）。
   var windowCommand: WindowCommand? {
     switch self {
     case .closeTab: return .closeTab
@@ -68,19 +136,22 @@ extension ChromeAction {
     case .showSettings: return .showSettings
     case .toggleHelp: return .toggleHelp
     case .toggleEditorFace: return .toggleEditorFace
+    case .toggleBrowser: return .toggleBrowser
     case .findInProject: return .findInProject
     case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find,
-      .scrollToTop, .scrollToBottom, .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
+      .scrollToTop, .scrollToBottom, .saveDocument, .toggleEditorSidebar, .toggleEditorItemList,
+      .browserFocusAddressBar, .browserDownloads, .browserOpenExternal, .browserToggleConsole:
       return nil
     }
   }
 
-  /// キーを所有する面。window コマンドは面を問わず上位へ、端末のキーはエディター焦点中に消え、
-  /// エディターのキーは端末焦点中に端末へ素通しし、両面のキーは焦点の面がそれぞれの意味で扱う。
+  /// キーを所有する面。window コマンドは面を問わず上位へ、端末専用キーはエディター焦点中に消え、
+  /// エディター・ブラウザ専用キーは端末焦点中に端末へ素通しし、各面共有キーは焦点の面がそれぞれの意味で扱う。
   enum Owner {
     case window
     case terminal
     case editor
+    case browser
     case eachFace
   }
 
@@ -89,12 +160,14 @@ extension ChromeAction {
     switch self {
     case .closeTab, .showClosedAgentsPalette, .nextTab, .prevTab, .switchWorkspace,
       .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .showTaskPalette, .openEditor,
-      .rename, .showSettings, .toggleHelp, .toggleEditorFace, .findInProject:
+      .rename, .showSettings, .toggleHelp, .toggleEditorFace, .toggleBrowser, .findInProject:
       return .window
     case .increaseFontSize, .decreaseFontSize, .resetFontSize:
       return .terminal
     case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
       return .editor
+    case .browserFocusAddressBar, .browserDownloads, .browserOpenExternal, .browserToggleConsole:
+      return .browser
     case .find, .scrollToTop, .scrollToBottom:
       return .eachFace
     }
@@ -109,7 +182,7 @@ extension WindowCommand {
     switch self {
     case .showClosedAgentsPalette, .switchWorkspace,
       .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .showTaskPalette, .showSettings,
-      .toggleHelp:
+      .toggleHelp, .toggleBrowser:
       return true
     case .nextTab, .prevTab, .openEditor, .renameTab, .closeTab, .toggleEditorFace,
       .findInProject:
@@ -120,10 +193,16 @@ extension WindowCommand {
 
 enum Keybindings {
   static func chromeAction(for event: NSEvent) -> ChromeAction? {
-    // 対象は Cmd（＋Shift）のみ。charactersIgnoringModifiers は Shift 以外の修飾を無視するため、
-    // Opt/Ctrl 併用をここで弾かないと surface 側に届くべき super+alt 系の keybind を奪ってしまう。
+    // 対象は原則 Cmd（＋Shift）のみ。Option 併用は ⌘⌥I（ブラウザ Console 開閉）だけを明示例外として受理し、
+    // それ以外の Opt/Ctrl 併用は surface 側へ素通しする。
     let flags = event.modifierFlags
-    guard flags.contains(.command), flags.isDisjoint(with: [.option, .control]) else { return nil }
+    guard flags.contains(.command), !flags.contains(.control) else { return nil }
+    if flags.contains(.option) {
+      guard !flags.contains(.shift),
+        event.charactersIgnoringModifiers?.lowercased() == "i"
+      else { return nil }
+      return .browserToggleConsole  // Cmd+Opt+I
+    }
     // 矢印は Shift 有無で文字が変わらず文字 switch で次/前を分けられないため specialKey で判定。
     // Shift 必須にして Cmd+←/→（行頭・行末移動）は surface へ通す。
     if flags.contains(.shift) {
@@ -149,8 +228,12 @@ enum Keybindings {
     case "F": return .findInProject  // Cmd+Shift+F
     case "r": return .rename  // Cmd+R
     case "s": return .saveDocument  // Cmd+S
-    case "b": return .toggleEditorSidebar  // Cmd+B
+    case "b": return .toggleBrowser  // Cmd+B
+    case "B": return .toggleEditorSidebar  // Cmd+Shift+B
     case "p": return .toggleEditorItemList  // Cmd+P
+    case "l": return .browserFocusAddressBar  // Cmd+L
+    case "j": return .browserDownloads  // Cmd+J
+    case "O": return .browserOpenExternal  // Cmd+Shift+O
     case "w": return .closeTab  // Cmd+W
     case "t": return .showWorktreePalette  // Cmd+T
     case "T": return .showClosedAgentsPalette  // Cmd+Shift+T

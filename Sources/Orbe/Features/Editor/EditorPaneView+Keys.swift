@@ -31,6 +31,16 @@ extension EditorPaneView {
 
   override var acceptsFirstResponder: Bool { true }
 
+  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
+  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
+  override func resignFirstResponder() -> Bool {
+    endListFocusHold()
+    if let generation = tree.newEntry?.generation {
+      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
+    }
+    return super.resignFirstResponder()
+  }
+
   /// 文字だけの器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。骨の host と PR の概要の host
   /// は自分で受ける（概要は、ボタンの外の押下で面が焦点を取る）。
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -44,7 +54,7 @@ extension EditorPaneView {
   }
 
   /// chrome キーの解決点。first responder が自分か配下のときだけ効く——隠れた連の pane も窓に残るので、
-  /// 焦点が自分か配下に無いときは素通しする。エディターのキーは ⌘S（保存）・⌘B（左の列の開閉）・⌘P（上のバーの今の項目の
+  /// 焦点が自分か配下に無いときは素通しする。エディターのキーは ⌘S（保存）・⌘⇧B（左の列の開閉）・⌘P（上のバーの今の項目の
   /// ボタンを押すのと同じ。ボタンが出ていなければ何もしない）。面の中の確認にフォーカスがある間は、窓のキーだけを上位へ渡し、
   /// ほかの chrome キーは何もせずに消費する（→ `confirmKeyEquivalent`）。フォーカスが置き場の中にある間の ⌘ つきのキーは、まず
   /// ポップアップの中身へ渡す。検索パネル・ソース管理パネル・PR のパネルの中のキーは chrome キーより先に見る。
@@ -76,7 +86,7 @@ extension EditorPaneView {
       default: saveEdited()
       }
       return true
-    case .terminal:
+    case .terminal, .browser:
       return true
     case .eachFace:
       guard action == .find else { return super.performKeyEquivalent(with: event) }
@@ -86,8 +96,8 @@ extension EditorPaneView {
   }
 
   /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（⌘E・タブの切り替えなど）は今までどおり連経由で上位へ
-  /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘B・⌘P）と、
-  /// 端末のキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
+  /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘⇧B・⌘P）と、
+  /// 端末のキー・ブラウザのキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。
   private func confirmKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = Keybindings.chromeAction(for: event) else { return false }

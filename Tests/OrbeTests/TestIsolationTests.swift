@@ -56,12 +56,21 @@ final class TestIsolationTests: OrbeTestCase {
       AppStatePersistence.fileURLOverride, GuiConfig.fileURLOverride,
       AgentPluginInstaller.stablePluginDirOverride, BundledResources.root,
       CustomSoundStore.directoryURLOverride, TaskPersistence.fileURLOverride,
-      AutomationPersistence.folderOverride,
+      AutomationPersistence.folderOverride, BrowserPersistence.folderOverride,
+      BrowserDownloadManager.directoryOverride,
       HomeFolder.urlOverride, AgentSessionLog.fileURLOverride, Config.userFileURLOverride,
       GitRepo.trashDirectoryOverride,
     ] {
       let url = try XCTUnwrap(url, "per-test の override が張られていない")
       XCTAssertEqual(url.deletingLastPathComponent().path, dir.path)
+    }
+    MainActor.assumeIsolated {
+      XCTAssertTrue(
+        BrowserToolsServices.make() is BrowserToolsServicesFake,
+        "ブラウザ外部窓口は毎テスト隔離フェイクへ差し替えられている")
+      XCTAssertTrue(
+        BrowserAppleHandoffPublisher.make() is BrowserAppleHandoffPublisherFake,
+        "Apple Handoff 公開窓口は毎テスト隔離フェイクへ差し替えられている")
     }
     // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)

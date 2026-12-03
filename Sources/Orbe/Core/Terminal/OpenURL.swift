@@ -3,7 +3,7 @@ import GhosttyKit
 import UniformTypeIdentifiers
 
 /// libghostty の OPEN_URL アクションのうち、正規表現で検出したリンク（見えている文字列が対象）の
-/// host 側処理。NSWorkspace で開く。これを実装しないと libghostty の
+/// host 側処理。HTTP(S) は共通 URL ルータへ委譲し、その他は NSWorkspace で開く。これを実装しないと libghostty の
 /// フォールバック（`internal_os.open`）が走り、`os/open.zig` の無限ループ
 /// （stderr の改行を消費しないループ）を踏んで CPU 暴走・ログ洪水になる。
 /// OSC 8（端末出力が対象を隠せるリンク）は `UntrustedLink` の判定を通す。
@@ -32,10 +32,19 @@ enum OpenURL {
     return URL(filePath: expanded)
   }
 
+  /// `openWebURL` へ委譲すべき HTTP(S) Web URL かを判定する（`kind == .text` や非 HTTP(S) は除外）。
+  static func shouldRouteToWebURL(kind: Kind, url: URL) -> Bool {
+    kind != .text && BrowserURLInput.isValidHTTPNavigationURL(url)
+  }
+
   /// 解決した URL を macOS の作法で開く（メインスレッドで呼ぶこと）。
-  /// text は既定テキストエディタ（拡張子既定 → プレーンテキスト既定の順）、
-  /// それ以外は URL の既定アプリで開く。
-  static func open(kind: Kind, url: URL) {
+  /// `kind != .text` かつ有効な HTTP(S) URL で `openWebURL` が渡されているときはそちらへ委譲し、
+  /// text は既定テキストエディタ（拡張子既定 → プレーンテキスト既定の順）、それ以外は URL の既定アプリで開く。
+  static func open(kind: Kind, url: URL, openWebURL: ((URL) -> Void)? = nil) {
+    if let openWebURL, shouldRouteToWebURL(kind: kind, url: url) {
+      openWebURL(url)
+      return
+    }
     if kind == .text,
       let editor = NSWorkspace.shared.defaultApplicationURL(forExtension: url.pathExtension)
         ?? NSWorkspace.shared.defaultTextEditor
