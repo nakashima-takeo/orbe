@@ -110,7 +110,7 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
   /// 実行しない。押した瞬間の ↵ は実行する。
   func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
     let model = DesignSceneFixtures.worktreePalettePullRequestModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     model.onExecute = { executed.append($0) }
     let window = mount(model)
 

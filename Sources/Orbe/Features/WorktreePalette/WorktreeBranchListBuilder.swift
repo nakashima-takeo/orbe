@@ -23,11 +23,11 @@ enum WorktreeBranchListBuilder {
       input.tabs, cwd: \.cwd, to: input.worktrees.map(\.path))
     let branchByName = Dictionary(
       input.localBranches.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-    let sync = { (name: String?) -> WorktreePaletteBranchSync? in
+    let sync = { (name: String?) -> WorktreeBranchSync? in
       guard input.remoteFetchLanded, let branch = name.flatMap({ branchByName[$0] }) else {
         return nil
       }
-      return WorktreePaletteBranchSync(branch)
+      return WorktreeBranchSync(branch)
     }
     let main = input.worktrees.first(where: \.isMain).map { worktree in
       let tabs = assigned[worktree.path] ?? []
@@ -62,7 +62,7 @@ enum WorktreeBranchListBuilder {
   /// 未 checkout のブランチ。どの worktree でも checkout されていないローカルブランチの後に、同名のローカル
   /// ブランチが無いリモートブランチ。どちらも列挙の順。
   private static func branchItems(
-    _ input: Input, sync: (String?) -> WorktreePaletteBranchSync?
+    _ input: Input, sync: (String?) -> WorktreeBranchSync?
   ) -> [WorktreeBranchItem] {
     let checkedOut = Set(input.worktrees.compactMap(\.branch))
     let local = input.localBranches.filter { !checkedOut.contains($0.name) }.map { branch in

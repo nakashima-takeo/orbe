@@ -19,7 +19,7 @@ enum WorktreePaletteSectionBuilder {
     /// 着地後の値だけを出す——fetch 前の差は古い remote 追跡 ref との差で、事実として嘘になる。
     var remoteFetchLanded = false
     /// タスクから開いたときの先頭の欄の行き先（リポジトリの事実の層が導く）。
-    var taskTarget = WorktreePaletteTaskTarget.none
+    var taskTarget = TaskWorktreeTarget.none
     /// 先頭の欄の見出しに添える主の番号（無ければ「このタスクの worktree」）。
     var taskNumber: Int?
     /// 作成行の名前と作成先の衝突の規則。先頭の欄の作成行（`issue/<N>`）を出すかに使う。
@@ -124,7 +124,7 @@ enum WorktreePaletteSectionBuilder {
       .map { branch in
         WorktreePaletteItem(
           glyph: .localBranch, name: branch.name, detail: branch.relativeDate,
-          sync: input.remoteFetchLanded ? WorktreePaletteBranchSync(branch) : nil,
+          sync: input.remoteFetchLanded ? WorktreeBranchSync(branch) : nil,
           action: .open(.localBranch(name: branch.name)), enter: .checkout(branch.name))
       }
   }

@@ -1,9 +1,9 @@
 import Foundation
 
 /// タスクの行き先から決まる用意の仕方。
-enum WorktreeTaskPlan: Equatable {
+enum WorktreeBranchPlan: Equatable {
   /// 今ある行き先を開く（worktree・ローカルブランチ・リモートブランチ）。
-  case open(WorktreePaletteDestination)
+  case open(WorktreeDestination)
   /// 名前のブランチをベースから新しく作る。
   case create(name: String)
 }
@@ -28,13 +28,13 @@ extension WorktreeRepoFacts {
 
   /// 先頭の欄の行き先。決まる順は、文脈 → タスクの worktree が今の一覧にあるか → 主の Issue・PR が手元の
   /// リポジトリから扱えるか → そのブランチが手元にあるか（無ければ fetch の着地まで決めない）。
-  func taskTarget(_ inputs: WorktreePaletteTaskInputs) -> WorktreePaletteTaskTarget {
+  func taskTarget(_ inputs: TaskWorktreeInputs) -> TaskWorktreeTarget {
     awaitingFetch(resolvedTaskTarget(inputs))
   }
 
   /// 渡されたブランチ名の行き先。主の結び付きがあれば、そのリポジトリを指す remote のブランチを探し（無ければ欄を
   /// 出さない）、無ければ origin のブランチを探す。
-  func taskTarget(branch name: String, primary: GitHubRepoName?) -> WorktreePaletteTaskTarget {
+  func taskTarget(branch name: String, primary: GitHubRepoName?) -> TaskWorktreeTarget {
     guard repo != nil else { return .none }
     guard let primary else {
       return awaitingFetch(
@@ -55,7 +55,7 @@ extension WorktreeRepoFacts {
 
   /// 提示時の fetch がまだ着地していなければ、手元に無いブランチは fetch で現れうる。今決めると、PR は欄なしで
   /// 今の worktree に、Issue は push 済みのブランチと分岐した作成行に決まってしまう。
-  private func awaitingFetch(_ target: WorktreePaletteTaskTarget) -> WorktreePaletteTaskTarget {
+  private func awaitingFetch(_ target: TaskWorktreeTarget) -> TaskWorktreeTarget {
     guard case .branch(let name, _, let remotes) = target, !remoteFetchLanded,
       !hasBranch(name, on: remotes)
     else { return target }
@@ -65,9 +65,9 @@ extension WorktreeRepoFacts {
   /// 行き先 → 用意の仕方。worktree → ローカルブランチ → そのリポジトリの remote のブランチの順に、今の列挙から
   /// 探す。どれも無く、PR でなく、作成行の規則が名前を許すなら作る。どれでもなければ nil。
   static func plan(
-    for target: WorktreePaletteTaskTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
+    for target: TaskWorktreeTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
     remoteBranches: [GitBranch], newBranchRules: WorktreeNewBranchRules?
-  ) -> WorktreeTaskPlan? {
+  ) -> WorktreeBranchPlan? {
     switch target {
     case .none, .pending:
       return nil
@@ -95,8 +95,7 @@ extension WorktreeRepoFacts {
       || remoteBranches.contains { branch in remotes.contains { "\($0)/\(name)" == branch.name } }
   }
 
-  private func resolvedTaskTarget(_ inputs: WorktreePaletteTaskInputs) -> WorktreePaletteTaskTarget
-  {
+  private func resolvedTaskTarget(_ inputs: TaskWorktreeInputs) -> TaskWorktreeTarget {
     guard inputs.taskID != nil, repo != nil else { return .none }
     if let worktree = inputs.worktree,
       let match = worktrees.first(where: {
@@ -142,7 +141,7 @@ extension WorktreeRepoFacts {
 
   /// `repo` のブランチ。そのリポジトリが手元のいずれかの remote でなければ欄を出さない。
   private func branchTarget(_ name: String, in repo: GitHubRepoName, pullRequest: Int?)
-    -> WorktreePaletteTaskTarget
+    -> TaskWorktreeTarget
   {
     switch remotes(of: repo) {
     case .matched(let remotes):

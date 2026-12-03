@@ -18,7 +18,7 @@ extension WorktreeRepoFacts {
     /// Local branch が upstream より遅れていて fast-forward できる。worktree は作っていない——
     /// 最新化して作るか、そのまま作るかを選択画面が問う。画面はブランチの事実（遅れとブランチの
     /// 相対日時）だけで組めるので、それを運ぶ。
-    case staleBranch(WorktreePaletteBranchSync, relativeDate: String)
+    case staleBranch(WorktreeBranchSync, relativeDate: String)
   }
 
   /// 行き先に応じて対象ディレクトリを解決する（必要なら worktree を新規作成する）。
@@ -26,7 +26,7 @@ extension WorktreeRepoFacts {
   /// 既存ディレクトリを返すだけの経路はリポジトリを要さない——非 git（`repo == nil`）を畳むのは
   /// リポジトリが要る作成経路（`createWorktree`）の責務。
   func prepareDirectory(
-    for destination: WorktreePaletteDestination,
+    for destination: WorktreeDestination,
     completion: @escaping (PrepareOutcome) -> Void
   ) {
     let resolved = { completion(.resolved($0)) }
@@ -73,14 +73,14 @@ extension WorktreeRepoFacts {
   ) {
     let create = { self.createLocalBranchWorktree(name: name) { completion(.resolved($0)) } }
     guard let branch = localBranches.first(where: { $0.name == name }),
-      WorktreePaletteBranchSync.tracksTrustedRemote(branch)
+      WorktreeBranchSync.tracksTrustedRemote(branch)
     else {
       create()
       return
     }
     remoteFetchLanding.notify(queue: .main) {
       let landed = self.localBranches.first { $0.name == name }
-      if let landed, let sync = WorktreePaletteBranchSync(landed), sync.isFastForwardable {
+      if let landed, let sync = WorktreeBranchSync(landed), sync.isFastForwardable {
         completion(.staleBranch(sync, relativeDate: landed.relativeDate))
       } else {
         create()
@@ -102,7 +102,7 @@ extension WorktreeRepoFacts {
   /// 手順の唯一の定義。`creating` は作成が始まった時点（最新化が済んだ時点）で 1 度呼ぶ。
   /// 引き直しを挟むのは、ff が済んだ一覧の行が同期ピルを失った姿で戻るため（成功後に作成が落ちたとき）。
   func refreshAndCreate(
-    _ sync: WorktreePaletteBranchSync, creating: @escaping () -> Void,
+    _ sync: WorktreeBranchSync, creating: @escaping () -> Void,
     completion: @escaping (Result<DirectoryResolution, GitRefreshFailure>) -> Void
   ) {
     guard let repo else {
@@ -173,7 +173,7 @@ extension WorktreeRepoFacts {
       add()
       return
     }
-    // 着地の成否は問わない——fetch が落ちたなら手元の `refs/remotes/origin/*` が最良で、worktree パレットの
+    // 着地の成否は問わない——fetch が落ちたなら手元の `refs/remotes/origin/*` が最良で、この層の
     // 他経路（分類の引き直し）と同じ「失敗は据え置き」に揃える。
     remoteFetchLanding.notify(queue: .main, execute: add)
   }

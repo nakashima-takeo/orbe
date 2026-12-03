@@ -3,7 +3,7 @@ import Foundation
 /// 先頭の「#221 の worktree」の欄を決めるのに要る、⌘T の外（タスクのストア・GitHub の値の置き場）の値の写し。
 /// モデルが描くたびにストアと置き場から導き、カードがその変化を見て provider に組み直させる（provider に
 /// 届く経路はこの 1 本）。
-struct WorktreePaletteTaskInputs: Equatable {
+struct TaskWorktreeInputs: Equatable {
   /// 主の PR の head（ブランチ名を GitHub から取る）。
   enum PullRequestHead: Equatable {
     /// 主が PR でない。
@@ -21,11 +21,11 @@ struct WorktreePaletteTaskInputs: Equatable {
   let primary: TaskLink?
   let pullRequestHead: PullRequestHead
 
-  static let none = WorktreePaletteTaskInputs(
+  static let none = TaskWorktreeInputs(
     taskID: nil, worktree: nil, primary: nil, pullRequestHead: .none)
 }
 
-extension WorktreePaletteTaskInputs {
+extension TaskWorktreeInputs {
   /// タスクと置き場から導く。
   init(task: TaskItem?, items: GitHubItemCache) {
     guard let task else {
@@ -49,7 +49,7 @@ extension WorktreePaletteTaskInputs {
 }
 
 /// タスクの行き先（⌘T の先頭の欄・`start_task`）。リポジトリの事実の層が、文脈の入力と git・remote の台帳の事実から導く。
-enum WorktreePaletteTaskTarget: Equatable {
+enum TaskWorktreeTarget: Equatable {
   /// 欄を出さない（文脈が無い・手元のリポジトリから扱えない Issue・PR・主が無い）。
   case none
   /// まだ決まらない（PR のブランチ名を取っている・remote の正式名や gh の確認を待っている・手元に無い

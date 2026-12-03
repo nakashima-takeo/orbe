@@ -9,7 +9,7 @@ extension WorktreePaletteTests {
 
   /// staleSample の遅れた `main` 行（`origin/main` より 12 遅れ）。
   private func staleMain(_ p: WorktreePaletteModel) throws -> (
-    WorktreePaletteItem, WorktreePaletteBranchSync
+    WorktreePaletteItem, WorktreeBranchSync
   ) {
     let item = try XCTUnwrap(p.items.first { $0.name == "main" })
     return (item, try XCTUnwrap(item.sync))
@@ -40,7 +40,7 @@ extension WorktreePaletteTests {
   func testConfirmDispatchesTheCursorChoice() throws {
     let p = makeModel(.staleSample)
     let (item, sync) = try staleMain(p)
-    var settled: [(WorktreePaletteStaleChoice, WorktreePaletteBranchSync)] = []
+    var settled: [(WorktreePaletteStaleChoice, WorktreeBranchSync)] = []
     p.onSettleStale = { settled.append(($0, $1)) }
 
     p.enterRefresh(sync: sync, relativeDate: item.detail ?? "")

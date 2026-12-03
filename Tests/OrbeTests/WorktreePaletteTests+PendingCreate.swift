@@ -13,10 +13,10 @@ import XCTest
 extension WorktreePaletteTests {
   /// 着地前の作成行を ↵ で預けた画面（手元のどれとも一致しない名前 `name`）。
   private func pendingCreate(_ name: String) -> (
-    WorktreePaletteModel, () -> [WorktreePaletteDestination]
+    WorktreePaletteModel, () -> [WorktreeDestination]
   ) {
     let p = makeCreatableModel(remoteBranchesLanded: false)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type(name, into: p)
     p.activate()
@@ -72,7 +72,7 @@ extension WorktreePaletteTests {
   /// 矢印で作成行を選んで預けた ↵ も同じ（同じ名前のリモートブランチを開く）。
   func testHeldEnterOnACreateRowChosenWithArrowsOpensTheSameNamedRemote() {
     let p = makeCreatableModel(remoteBranchesLanded: false)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("login", into: p)
     XCTAssertEqual(p.selectedItem?.name, "fix/login-blank", "前提: 一致する既存の行が選ばれる")
@@ -116,7 +116,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(entered.isAwaitingRemoteBranches, "↵")
 
     let p = makeCreatableModel(remoteBranchesLanded: false)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("topic", into: p)
     XCTAssertFalse(p.isAwaitingRemoteBranches, "預ける前は示さない")
@@ -145,7 +145,7 @@ extension WorktreePaletteTests {
 
   /// #221（未着手）の文脈で開き、先頭の欄が `target` のモデル。`landed` は提示時の fetch が着地したか。
   private func taskContextModel(
-    _ target: WorktreePaletteTaskTarget, landed: Bool, remotes: [String] = []
+    _ target: TaskWorktreeTarget, landed: Bool, remotes: [String] = []
   ) -> (WorktreePaletteModel, WorktreePaletteSectionBuilder.Input) {
     var input = WorktreePaletteSectionBuilder.Input.designSample
     input.taskTarget = target
@@ -163,11 +163,11 @@ extension WorktreePaletteTests {
   /// 打った名前の有効性の答えを待つ間に、先頭の欄の作成行を選んで ↵ を押すと、答えが届いたときに作るのは
   /// その行のブランチで、打った名前のブランチではない。同じ行をタップしても同じ結果になる。
   func testHeldEnterOnTheTaskCreateRowCreatesThatRowsBranchLikeATap() throws {
-    var results: [[WorktreePaletteDestination]] = []
+    var results: [[WorktreeDestination]] = []
     for tap in [false, true] {
       let (p, _) = taskContextModel(
         .branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]), landed: true)
-      var executed: [WorktreePaletteDestination] = []
+      var executed: [WorktreeDestination] = []
       p.onExecute = { executed.append($0) }
       type("issue/22", into: p, valid: nil)
       let row = try XCTUnwrap(
@@ -193,7 +193,7 @@ extension WorktreePaletteTests {
   /// 名前のブランチ。
   func testEnterBeforeTheTaskTargetLandsKeepsTheTypedNameToCreate() {
     let (p, _) = taskContextModel(.pending, landed: false)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("221", into: p)
 

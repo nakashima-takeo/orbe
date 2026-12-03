@@ -76,7 +76,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   /// 開いて、git の一覧が届くまで待つ。`executed` に ↵ の行き先を溜める。
   private func open(
     _ task: TaskItem, items: GitHubItemCache = GitHubItemCache(fetch: { _, _ in }),
-    executed: @escaping (WorktreePaletteDestination) -> Void
+    executed: @escaping (WorktreeDestination) -> Void
   ) -> (WorktreePaletteModel, WorktreePaletteDataProvider) {
     let (model, provider) = makeTaskProvider(task, items: items)
     model.onExecute = executed
@@ -92,7 +92,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try answer("me/r", found: "me/r")
     try holdFetch()
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] }, items: items(pr, head: GitHubBranchRef(repo: mine, branch: "feat"))
     ) { executed.append($0) }
@@ -116,7 +116,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try answer("me/r", found: "me/r")
     try holdFetch()
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] }, items: items(pr, head: GitHubBranchRef(repo: mine, branch: "gone"))
     ) { executed.append($0) }
@@ -136,7 +136,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try serveOrigin("me/r", branches: ["issue/221"])
     try answer("me/r", found: "me/r")
     try holdFetch()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(task { $0.links = [link(.issue, "me/r", 221)] }) {
       executed.append($0)
     }
@@ -181,7 +181,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try gate("resolve")
     XCTAssertTrue(git(["branch", "docs/readme-en"]).isSuccess)
     let pr = link(.pr, "me/r", 230)
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(
       task { $0.links = [pr] },
       items: items(pr, head: GitHubBranchRef(repo: mine, branch: "docs/readme-en"))
@@ -231,7 +231,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     addRemote("origin", "me/old-name")
     try answer("me/old-name", found: "me/r")
     try gate("resolve")
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     let (model, provider) = open(task { $0.links = [link(.issue, "me/r", 221)] }) {
       executed.append($0)
     }

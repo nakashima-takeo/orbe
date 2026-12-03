@@ -32,7 +32,7 @@ enum GitHubRemoteLedger: Equatable {
   struct Resolved: Equatable {
     /// push 先を持たない行（`branch.<名前>.pushRemote`・`remote.pushDefault`・`branch.<名前>.remote` の
     /// どれも無い・ローカルブランチを追跡する）を push 先とみなす remote。fetch を信頼する remote
-    /// （`WorktreePaletteBranchSync.trustedRemote`）とは別の関心で、片方を変えてももう片方は変わらない。
+    /// （`WorktreeBranchSync.trustedRemote`）とは別の関心で、片方を変えてももう片方は変わらない。
     static let defaultRemote = "origin"
 
     /// remote 名 → 値。`nil` = remote の一覧を読めなかった（どの問いにも `unverified` を返す）。

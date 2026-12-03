@@ -116,7 +116,7 @@ import SwiftUI
 
   var onDismiss: () -> Void = {}
   /// プライマリ実行（↵／行タップ）。行き先を解決して agent を起動する。呼ぶのは `activate(at:)` だけ。
-  var onExecute: (WorktreePaletteDestination) -> Void = { _ in }
+  var onExecute: (WorktreeDestination) -> Void = { _ in }
   /// 入力が変わった。その名前がブランチ名として有効かを問う（答えは `applyBranchNameCheck`）。
   var onCheckBranchName: (String) -> Void = { _ in }
   /// clean の削除を撃つ（⌘⏎ と失敗分の再試行が共に通る）。中断の札も一緒に渡す。
@@ -124,7 +124,7 @@ import SwiftUI
   /// clean の失敗行をタブで開く。パスは解決済み（既存 worktree）なので `prepareDirectory` を通らない。
   var onOpenWorktree: (String) -> Void = { _ in }
   /// 最新化画面の決定。選んだ作り方で worktree を作って起動する（最新化して／そのまま）。
-  var onSettleStale: (WorktreePaletteStaleChoice, WorktreePaletteBranchSync) -> Void = { _, _ in }
+  var onSettleStale: (WorktreePaletteStaleChoice, WorktreeBranchSync) -> Void = { _, _ in }
   /// 先頭の欄の入力（`taskInputs`）が変わった・文脈を外した。
   var onTaskInputsChanged: () -> Void = {}
   var onTaskContextCleared: () -> Void = {}
@@ -157,7 +157,7 @@ import SwiftUI
 
   /// 最新化画面へ入る。Enter の解決経路が「ff できる遅れ」を返したときだけ来る（判定は provider）。
   /// 画面はブランチの事実（遅れと相対日時）だけから組む——どの行から入ったかに依らない。
-  func enterRefresh(sync: WorktreePaletteBranchSync, relativeDate: String) {
+  func enterRefresh(sync: WorktreeBranchSync, relativeDate: String) {
     refresh = WorktreePaletteRefreshModel(sync: sync, relativeDate: relativeDate)
     mode = .refresh
     focus()

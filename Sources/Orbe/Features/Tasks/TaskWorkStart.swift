@@ -86,7 +86,7 @@ final class TaskRepoWorktree {
   /// 事実が動くたびに行き先を決め直す。決まらなければ次の知らせ（と主の PR の head の答え）を待つ。
   private func decide() {
     guard !decided, let facts, facts.hasLandedGit, let decision = target(facts) else { return }
-    let target: WorktreePaletteTaskTarget
+    let target: TaskWorktreeTarget
     switch decision {
     case .failure(let failure): return finish(.failure(failure))
     case .success(let found): target = found
@@ -138,9 +138,9 @@ final class TaskRepoWorktree {
   /// ときだけ）。無ければ主の結び付きのリポジトリを指す remote を確かめてから、`branch` か主の結び付きで決める。remote が
   /// まだ分からなければ nil。
   private func target(_ facts: WorktreeRepoFacts) -> Result<
-    WorktreePaletteTaskTarget, TaskStartFailure
+    TaskWorktreeTarget, TaskStartFailure
   >? {
-    let own = facts.taskTarget(WorktreePaletteTaskInputs(task: task, items: items))
+    let own = facts.taskTarget(TaskWorktreeInputs(task: task, items: items))
     if case .worktree = own { return .success(own) }
     let primary = task.links.first
     if let primary {
@@ -163,7 +163,7 @@ final class TaskRepoWorktree {
     guard !observingItems else { return }
     observingItems = true
     withObservationTracking {
-      _ = WorktreePaletteTaskInputs(task: task, items: items)
+      _ = TaskWorktreeInputs(task: task, items: items)
     } onChange: {
       DispatchQueue.main.async {
         self.observingItems = false
@@ -173,7 +173,7 @@ final class TaskRepoWorktree {
   }
 
   /// 遅れたローカルブランチは、⌘T で人に問う最新化（fetch → fast-forward → 作成）をそのまま行う。
-  private func prepare(_ destination: WorktreePaletteDestination, _ facts: WorktreeRepoFacts) {
+  private func prepare(_ destination: WorktreeDestination, _ facts: WorktreeRepoFacts) {
     let repo = facts.worktreeBase
     let created = destination.existingDirectory == nil
     let ready = { (resolution: WorktreeRepoFacts.DirectoryResolution) in
@@ -197,12 +197,12 @@ final class TaskRepoWorktree {
             switch result {
             case .success(let resolution): ready(resolution)
             case .failure(let failure):
-              let reason = WorktreePaletteRefreshFailureText.reason(
+              let reason = WorktreeRefreshFailureText.reason(
                 failure, upstream: sync.upstream, facts.localization)
               self.finish(
                 .failure(
                   .failed(
-                    "\(WorktreePaletteRefreshFailureText.step(failure)) of \(sync.name) failed: \(reason)"
+                    "\(WorktreeRefreshFailureText.step(failure)) of \(sync.name) failed: \(reason)"
                   )))
             }
           })

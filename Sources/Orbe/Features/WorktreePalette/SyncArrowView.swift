@@ -56,7 +56,7 @@ struct SyncCountLabel: View {
 /// Local branch 行の同期ピル（`↑N` と `↓N` は別ピル・0 の側は立てない・順序 ↑ → ↓）。
 /// 遅れは損失ではないので中立トーン（塗り `plainPillFill`・文字 muted）。
 struct WorktreePaletteSyncPills: View {
-  let sync: WorktreePaletteBranchSync
+  let sync: WorktreeBranchSync
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {

@@ -12,7 +12,7 @@ import XCTest
 extension WorktreePaletteTests {
   /// 見本の一覧に `target` の欄を足し、#221（未着手）の文脈で開いたモデル。
   private func taskModel(
-    _ target: WorktreePaletteTaskTarget, task: Int = 3,
+    _ target: TaskWorktreeTarget, task: Int = 3,
     _ mutate: (inout WorktreePaletteSectionBuilder.Input) -> Void = { _ in }
   ) -> WorktreePaletteModel {
     var input = WorktreePaletteSectionBuilder.Input.designSample
