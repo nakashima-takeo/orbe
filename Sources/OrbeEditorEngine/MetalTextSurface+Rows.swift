@@ -11,6 +11,7 @@ extension MetalTextSurface {
       "差し込みと畳みはミニマップを出していない面にだけ置く")
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
+    if !placesRows { retarget(rows) }
     guard placesPresentation || placesRows else { return }
     transact {
       if placesPresentation { placePresentation(presentation) }
@@ -192,12 +193,18 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 今の並びが `rows` と同じか。比べるのは 6 つ——差し込み、区間の見え方、畳み、出どころ、`leadingMarkTarget`、
-  /// `foldTarget`。
+  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころ。受け手は比べない
+  /// （→ `retarget`）。
   private func holds(_ rows: SurfaceRows) -> Bool {
-    rows.source === rowSource && rows.leadingMarkTarget === leadingMarkTarget
-      && rows.foldTarget === foldTarget && rows.spans == self.rows.spans
+    rows.source === rowSource && rows.spans == self.rows.spans
       && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
+  }
+
+  /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
+  /// なので、並びは置き直さない（別の diff が同じ並びを載せ直しても、縦の並びを作り直さない）。
+  private func retarget(_ rows: SurfaceRows) {
+    leadingMarkTarget = rows.leadingMarkTarget
+    foldTarget = rows.foldTarget
   }
 
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。

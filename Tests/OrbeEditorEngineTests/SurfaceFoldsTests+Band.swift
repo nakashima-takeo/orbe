@@ -51,6 +51,25 @@ extension SurfaceFoldsTests {
     XCTAssertEqual(target.pressed, [1], "帯の外で離せば知らせない")
   }
 
+  /// 中身が今と同じ並びを別の受け手で置くと、並びは作り直さず、帯の押下は新しい受け手だけへ届く（同じファイルの diff を
+  /// 開き直すたびに、そのファイルの文書の面の並びを作り直さない）。
+  func testPlacingTheSameRowsWithAnotherTargetOnlyRetargets() throws {
+    let opened = try hostedRows()
+    let surface = opened.surface
+    let (first, second) = (FoldRecorder(), FoldRecorder())
+    surface.setRows(folded([10..<50, 60..<150], target: first))
+    surface.flush()
+    let version = surface.rows.version
+    surface.setRows(folded([10..<50, 60..<150], target: second))
+    surface.flush()
+    XCTAssertEqual(surface.rows.version, version, "並びは作り直さない")
+    let band = bandPoint(surface, 1)
+    try mouse(opened, .leftMouseDown, at: band)
+    try mouse(opened, .leftMouseUp, at: band)
+    XCTAssertEqual(first.pressed, [])
+    XCTAssertEqual(second.pressed, [1])
+  }
+
   /// ポインタが乗った帯は、自分とスクロールを共にする相手の面の両方で強調し、ホバーの地で描く。並びを置き直してもポインタ
   /// の下に同じ帯が在れば保ち、帯が動けば消える。
   func testHoveringABandHighlightsItOnBothSurfaces() throws {
