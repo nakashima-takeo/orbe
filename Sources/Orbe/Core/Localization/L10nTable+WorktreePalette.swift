@@ -40,9 +40,9 @@ extension L10n {
     ),
     .worktreePaletteErrFetchExcludesBranch: (
       "remote「%1$@」の fetch の設定が、ブランチ「%2$@」を対象にしていません。"
-        + "「git remote set-branches %1$@ '*'」を実行すると、この remote のすべてのブランチを対象にできます。",
+        + "「git remote set-branches --add %1$@ '*'」を実行すると、この remote のすべてのブランチを対象にできます。",
       "The fetch settings of remote “%1$@” do not include branch “%2$@”. "
-        + "Run git remote set-branches %1$@ '*' to include all branches of this remote."
+        + "Run git remote set-branches --add %1$@ '*' to include all branches of this remote."
     ),
     .worktreePaletteSectionNewBranch: ("新しいブランチ", "New branch"),
     .worktreePaletteThisDirectory: ("このディレクトリ", "This directory"),
