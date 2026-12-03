@@ -20,7 +20,7 @@ extension DesignFlowSnapshotTests {
       until: { scene.isReady && go.baseline != nil && go.waitUntilCaughtUp(timeout: 0) },
       "index 版が届き、裏の仕事が追いつく")
     try hostedFlow(
-      "editor_decor", scene,
+      "editor_decor", scene.pane,
       steps: [
         // タブ 1 つ = 検出した単位（4 桁）。8 行目の長い行は折り返し、続きの段は行頭のタブの幅だけ字下げする（行番号は 1 段目だけ）
         ("tabs", {}),
