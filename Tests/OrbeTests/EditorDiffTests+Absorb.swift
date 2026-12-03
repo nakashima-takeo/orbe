@@ -32,7 +32,7 @@ extension EditorDiffTests {
     }()
     XCTAssertNil(gone, "前提: 元の連は解放された")
     XCTAssertNil(released, "元の連の diff は手放される")
-    XCTAssertNil(dest.group.editor.changesDiff, "行き先の Changes の diff は変わらない（Files の画面）")
+    XCTAssertNil(dest.group.editor.diff(on: .changes), "行き先の Changes の diff は変わらない（Files の画面）")
     XCTAssertEqual(dest.group.editor.documents.map(\.url), [repo.url("b.txt")])
     try repo.write("a.txt", "one\nTWO\nthree\n")
     let files = RootFiles.shared(for: repo.root)
@@ -74,7 +74,7 @@ extension EditorDiffTests {
     XCTAssertTrue(destDiff.document === a, "行き先の diff は元の未保存の文書を使う")
     XCTAssertEqual(dest.group.editor.documents.map(\.url), [b.url, a.url])
     pumpMain(
-      until: { a.surface.view.isDescendant(of: dest.group.view.editor) },
+      until: { destDiff.newSurface === a.surface },
       "見せている diff は、勝った文書で並びを置けたらその面を出す")
     XCTAssertEqual(dest.group.editor.documents.map(\.isDirty), [true, true], "未保存が割れない")
     XCTAssertEqual(dest.group.unsavedDocuments().count, 2, "確認は実体ごとに 1 件")

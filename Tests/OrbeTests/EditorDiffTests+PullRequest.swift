@@ -156,7 +156,7 @@ extension EditorDiffTests {
     reply.content = content(base: repo.head(), head: repo.head())
     let nowhere = try tab.group.editor.openDiff(
       id("nope.txt", .pullRequest(try pullRequest(reply))))
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffNowherePullRequest) }, "どちらの側にもない")
+    pumpMain(until: { pane.diffNotice == .editorDiffNowherePullRequest }, "どちらの側にもない")
     XCTAssertEqual(nowhere.content, .unavailable(.nowhere))
 
     let missing = Reply()
@@ -164,7 +164,7 @@ extension EditorDiffTests {
     _ = try tab.group.editor.openDiff(
       id("a.txt", .pullRequest(try pullRequest(missing, number: 6))))
     pumpMain(
-      until: { pane.faceContent == .notice(.editorDiffPullRequestCommitsMissing) }, "コミットを取得できない")
+      until: { pane.diffNotice == .editorDiffPullRequestCommitsMissing }, "コミットを取得できない")
   }
 
   /// ほかの者が見ている PR の diff を開いても、GitHub に問い直さない（先に読んである中身で出す）。

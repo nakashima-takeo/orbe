@@ -151,11 +151,12 @@ extension SourceControlPaneTests {
     hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
     pumpMain(until: { pane.diff != nil }, "本体が差分になる")
     XCTAssertNotNil(control.failure, "前提: 失敗の札は出たまま")
-    // 帯は、本体の上端から editorDiffHeader の高さまで（header の host は、その下に影の分だけ伸びる）。
+    // 帯は、本体の上端から editorDiffHeader の高さまで（差分の面の並びの上端に留まる見出し）。
     let bandBottom = pane.bodyRect.minY + Theme.Layout.editorDiffHeader
     XCTAssertGreaterThanOrEqual(try card().minY, bandBottom - 0.5, "札は帯の下から並ぶ")
     let onBand = try XCTUnwrap(hit(point))
     XCTAssertFalse(onBand.isDescendant(of: pane.dockHost), "帯の上の押下は札が受けない")
-    XCTAssertTrue(onBand.isDescendant(of: pane.headerHost), "帯の上の押下は帯へ届く")
+    XCTAssertTrue(
+      onBand.isDescendant(of: try XCTUnwrap(pane.diffList).stack.view), "帯の上の押下は帯へ届く")
   }
 }

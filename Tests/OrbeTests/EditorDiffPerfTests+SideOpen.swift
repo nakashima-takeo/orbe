@@ -27,7 +27,7 @@ extension EditorDiffPerfTests {
       var first: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
         first.append(try mainTime { settle(try tab.group.editor.openDiff(key), name) })
-        if let document = tab.group.editor.changesDiff?.document {
+        if let document = tab.group.editor.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
         tab.group.editor.closeDiff(on: .changes)

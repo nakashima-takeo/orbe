@@ -45,7 +45,6 @@ extension EditorDiff {
           .apply(to: surface)
         if let left, oldSurface == nil {
           oldSurface = left
-          surface.shareScroll(with: left)
           surfacesChanged = true
         }
       }
@@ -55,7 +54,7 @@ extension EditorDiff {
       comments?.settlePlacing()
       if presented == mode, newSurface === surface {
         placeFirstView(on: surface)
-        revealRequestedThread()
+        revealRequested()
         sendVisibleRemovedLines(on: surface)
       }
       settled?()
@@ -66,7 +65,7 @@ extension EditorDiff {
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequestedThread()
+    revealRequested()
     sendVisibleRemovedLines(on: surface)
   }
 
@@ -96,7 +95,7 @@ extension EditorDiff {
   }
 
   /// 行差分 `hunks`（新しい側の大きさ `newSide`）の畳み。注記の絵が付いた行（PR のスレッドと書いている欄）は畳まない。
-  /// 古い側の文書が替わっていれば、畳みの状態を捨ててから導く。
+  /// 古い側の本文が替わっていれば、畳みの状態を捨ててから導く。
   private func foldRows(_ hunks: [LineHunk], newSide: DiffRows.Side, notes: DiffRows.Notes)
     -> [DiffFolds.Fold]
   {
@@ -107,7 +106,7 @@ extension EditorDiff {
       case .new: kept.new.insert(zone.line)
       }
     }
-    if folding.old !== old { folding = Folding(old: old) }
+    if folding.old != oldSource { folding = Folding(old: oldSource) }
     folding.placed = DiffFolds.folds(
       hunks, old: oldSide, new: newSide, opened: folding.opened, kept: kept)
     return folding.placed
@@ -116,14 +115,16 @@ extension EditorDiff {
   /// 古い側の行の区間 `lines` を開いた区間に足し、並びを置き直す。
   func openFolds(_ lines: [Range<Int>]) {
     for range in lines { folding.opened.insert(integersIn: range) }
+    onFoldsOpen?(folding)
     applyRows()
   }
 
   /// 面に初めて見せる位置へ送る——位置を決めた後に作り直した面なら前の面で先頭に見えていた所、まだなら、開いた時点に
   /// 追いついた並びで 1 回だけ最初の変更区間（無ければ送らない）。どちらも見えている高さと、並列なら左右の対の高さで
   /// 決まる位置なので、見せている面のどれかがまだ大きさを持たないなら送らず、大きさが決まって見えている範囲が変わった
-  /// とき（`viewportDidChange`）に送る。初めての位置を決めたら pane へ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、その
-  /// 配置で色を待たせる。
+  /// とき（`viewportDidChange`）に送る。一覧の区画は最初の変更区間へ送らず、追いついた時点で位置を決めたことにする（先頭から
+  /// 出す）。初めての位置を決めたら差分の並びへ知らせる——中身も面も変わらず位置だけが決まったときも、pane に配置を頼ませ、
+  /// その配置で色を待たせる。
   func placeFirstView(on surface: any TextSurface) {
     switch placement {
     case .placed:
@@ -132,9 +133,9 @@ extension EditorDiff {
     case .catchingUp, .sizing:
       guard placement == .sizing || isCaughtUp else { return }
       placement = .sizing
-      guard surfacesAreSized else { return }
+      guard isListed || surfacesAreSized else { return }
       placement = .placed
-      revealFirstChange(on: surface)
+      if !isListed { revealFirstChange(on: surface) }
       onPresentationChange?()
     }
   }
@@ -151,10 +152,12 @@ extension EditorDiff {
     content == .ready && currentRows != nil && !pending && source.isCaughtUp
   }
 
-  /// 作り直した新しい側の面で、前の面で先頭に見えていた所を先頭に置く。
+  /// 作り直した新しい側の面で、前の面で先頭に見えていた所を先頭に置く（一覧の区画は、区画が見えている先頭に掛かっている
+  /// ときだけ。掛かっていなければ、面の並びが上の区画の高さの変化を吸収する）。
   private func carryTop(to surface: any TextSurface) {
     guard let carried, let hunks = currentRows?.hunks else { return }
     self.carried = nil
+    guard !isListed || isAtTop() else { return }
     switch carried {
     case .anchor(let anchor):
       surface.scroll(

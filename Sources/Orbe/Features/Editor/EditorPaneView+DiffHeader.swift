@@ -1,86 +1,73 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分のファイルの見出し——本体が diff の間、本体の上端に置く帯。出すものは見出しの root が一覧の持ち主から導き、pane は
-/// 本体の diff の値（どの diff か・新しい側の文書の印）を写して、押されたときの操作を受ける。
+/// 差分のファイルの見出し——差分の並びが区画ごとに描く絵（→ `DiffHeaderZone`）。pane は見出しの値を導く材料（左の列の
+/// 一覧が持つファイルの事実と行数）を並びへ渡し、押されたときの操作と、見出しと同じ口のキー（v・c）を受ける。
 extension EditorPaneView {
-  /// 見出しに写す本体の diff の値（本体が diff でなければ nil）。
-  var headerSubject: DiffFileHeaderRoot.Subject? {
-    guard let diff else { return nil }
-    return DiffFileHeaderRoot.Subject(
-      key: diff.id, usesDocument: diff.document != nil,
-      mark: diff.document.map(EditorItemListRow.Mark.init) ?? .none)
+  /// 上のバーの今の項目に反映する、本体の差分のキーの行き先の区画の値（本体が差分の並びでなければ nil）。
+  var headerSubject: DiffFileHeader.Subject? {
+    diffList?.keyDiff.map(DiffFileHeader.Subject.init)
   }
 
-  /// 見出しに行数を出すか（表示できない diff では出さない）。
-  private var headerShowsLineCounts: Bool {
-    if case .unavailable? = diff?.content { return false }
-    return true
+  /// 区画 `key` の見出しの事実と行数（区画の差分 `diff` を用意していなければ `diff` に nil を渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には
+  /// 行数を出さない。
+  func headerFacts(_ key: EditorDiff.Key, _ diff: EditorDiff?) -> (DiffFileHeader, GitLineCounts?) {
+    let subject =
+      diff.map(DiffFileHeader.Subject.init)
+      ?? DiffFileHeader.Subject(key: key, usesDocument: false, mark: .none)
+    let unavailable = if case .unavailable? = diff?.content { true } else { false }
+    return (subject.header(scm: scm), unavailable ? nil : subject.lineCounts(scm: scm))
   }
 
-  /// 見出しの見え隠れと写しを本体に合わせる（写しが変わらなければ root を替えない）。
-  func refreshHeader() {
-    let next = headerRoot()
-    headerHost.isHidden = next.subject == nil
-    let root = headerHost.rootView
-    guard root.subject != next.subject || root.showsLineCounts != next.showsLineCounts else {
-      return
+  /// 区画 `key` の見出しの「確認済みにする」「ファイルを開く」が押された。
+  func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
+    switch control {
+    case .check, .viewed: toggleViewed(key)
+    case .openFile: open(key.url, as: .pinned)
+    case .toggle: break
     }
-    headerHost.rootView = next
   }
 
-  func headerRoot() -> DiffFileHeaderRoot {
-    DiffFileHeaderRoot(
-      localization: localization, subject: headerSubject, showsLineCounts: headerShowsLineCounts,
-      scm: scm, openFile: { [weak self] in self?.openHeaderFile() },
-      toggleViewed: { [weak self] in self?.toggleHeaderViewed() })
-  }
-
-  /// 「ファイルを開く」——本体の diff のファイルを普通の文書として開き、Files の画面を選んで本文へ焦点を移す（左の列の行の
-  /// 「ファイルを開く」と同じ口）。
-  func openHeaderFile() {
-    guard let diff else { return }
-    open(diff.id.url, as: .pinned)
-  }
-
-  /// 本体の PR の diff のファイルの確認済みを付け外しする（diff が持つ PR ごとの状態へ書く）。
-  func toggleHeaderViewed() {
-    guard let diff, case .pullRequest(let state) = diff.id.kind else { return }
-    let path = diff.id.path
-    state.setViewed(!state.isViewed(path), paths: [path])
+  /// PR の差分のファイル `key` の確認済みを付け外しする（差分が持つ PR ごとの状態へ書く）。
+  func toggleViewed(_ key: EditorDiff.Key) {
+    guard case .pullRequest(let state) = key.kind else { return }
+    state.setViewed(!state.isViewed(key.path), paths: [key.path])
   }
 
   /// PR の画面のキー v: 本体の PR の diff のファイルの確認済みを付け外しする（見出しの「確認済みにする」と同じ口）。修飾の無い
   /// 字のキーは key equivalent として pane に届かず、first responder の keyDown へ直行する（読むだけの面は黙って捨てる）ので、
-  /// ここで拾う。働くのは、見出しに確認済みの部品が出ていて、焦点が字を打つ場に無いとき——diff の面（主が読むだけの場）・
-  /// pane 自身（一覧のために焦点を預かっている間を除く）・PR のパネルの列。焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いて
-  /// から付け外しし、開けなければ音で断る。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
+  /// ここで拾う。働くのは、本体が個別の差分で、見出しに確認済みの部品が出ていて、焦点が次のどれかにあるとき（どれも字を
+  /// 打てない場所）: キーの行き先が読むだけの本文である、差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR の
+  /// パネルの列。焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いて
+  /// から付け外しし、開けなければビープ音を鳴らして拒否する。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
   func handleViewedKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
       group?.editor.screen == .pullRequest, let diff,
-      headerSubject?.header(scm: scm).viewed != nil, let place = viewedKeyPlace(diff)
+      headerFacts(diff.id, diff).0.viewed != nil, let place = viewedKeyPlace()
     else { return false }
     guard !event.isARepeat else { return true }
     if place == .list, !alignBodyWithListSelection() {
       NSSound.beep()
       return true
     }
-    toggleHeaderViewed()
+    if let diff = self.diff { toggleViewed(diff.id) }
     return true
   }
 
-  /// PR の画面のキー c: 焦点のある差分の面の本文の、主のカーソルの行（選択があれば、その最初の行から最後の行まで。選択が
+  /// PR の画面のキー c: キーの行き先の差分の面の本文の、主のカーソルの行（選択があれば、その最初の行から最後の行まで。選択が
   /// 行頭で終わっていれば、その行は含めない）に新しいコメントの欄を開く（行の頭の印を押したのと同じ口）。働くのは、本体に PR
-  /// の差分が出ていて、焦点が差分の面の本文（字を打つ場ではない所）にあるとき。欄を開けなければ（コメントできない行・1 つの
-  /// まとまりに収まらない選択・コメントできる行をまだ求めていない間）、音で断る。押し続けて届くキーリピートは捨てる——欄を開いた
+  /// の差分が出ていて、焦点が差分の面の並びにあり、キーの行き先が区画の本文（字を打つ場ではない所）のとき。欄を開けなければ（コメントできない行・1 つの
+  /// まとまりに収まらない選択・コメントできる行をまだ求めていない間）、ビープ音を鳴らして拒否する。押し続けて届くキーリピートは捨てる——欄を開いた
   /// 後のキーリピートは、欄へ移った焦点の打鍵として届くので、キーを離すまで監視が捨てる（→ `keyRepeatIsSwallowed`）。扱ったら true。
   func handleCommentKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "c",
-      group?.editor.screen == .pullRequest, let diff, let comments = diff.comments,
-      !focusTakesTyping, let responder = window?.firstResponder as? NSView,
-      let surface = diffSurfaces(diff).first(where: { $0.responder === responder })
+      group?.editor.screen == .pullRequest, let diffList, let diff = diffList.keyDiff,
+      let comments = diff.comments, !focusTakesTyping,
+      window?.firstResponder === diffList.stack.responder,
+      let surface = diffList.stack.keySurface,
+      surface === diff.newSurface || surface === diff.oldSurface
     else { return false }
     guard !event.isARepeat else { return true }
     guard let range = commentRange(diff, on: surface), comments.openDraft(range) else {
@@ -115,10 +102,10 @@ extension EditorPaneView {
 
   /// 焦点がキー v を受ける場所にあるか（字を打つ場——入力の文脈を持つ view——は外す）。面自身の焦点は、一覧のために
   /// 預かっている間は左の列の焦点なので、受けない。
-  private func viewedKeyPlace(_ diff: EditorDiff) -> ViewedKeyPlace? {
+  private func viewedKeyPlace() -> ViewedKeyPlace? {
     guard !focusTakesTyping, let responder = window?.firstResponder as? NSView else { return nil }
     if responder === self, !focusIsInSidebar { return .body }
-    if diffSurfaces(diff).contains(where: { $0.responder === responder }) { return .body }
+    if responder === diffList?.stack.responder { return .body }
     if responder.isDescendant(of: pullRequestList) { return .list }
     return nil
   }

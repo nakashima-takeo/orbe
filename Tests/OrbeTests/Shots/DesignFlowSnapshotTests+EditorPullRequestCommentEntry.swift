@@ -51,7 +51,7 @@ private struct EntrySteps {
   private func settle() {
     let scene = scene
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
-    for surface in scene.pane.diff.map(scene.pane.diffSurfaces) ?? [] {
+    for surface in scene.pane.diff?.shownSurfaces ?? [] {
       (surface as? MetalTextSurface)?.flush()
     }
   }
@@ -154,7 +154,7 @@ private struct EntrySteps {
   func sideHover() {
     scene.pane.sidebar.setOpen(false)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 2 } ?? false }, "並列になる")
     settle()
     guard let left = diff?.oldSurface as? MetalTextSurface else { return XCTFail("前提: 左の面") }
     left.scroll(to: RowPosition(line: 4))
@@ -167,7 +167,7 @@ private struct EntrySteps {
   func wrappedHover() {
     scene.pane.sidebar.setOpen(true)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 1 } ?? false }, "インラインになる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 1 } ?? false }, "インラインになる")
     scene.openDiff("README.md")
     settle()
     guard let surface, let head = insertedPoint(surface, boundary: 2, line: 0, x: 300) else {

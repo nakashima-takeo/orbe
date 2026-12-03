@@ -49,3 +49,53 @@ extension GitStatus.Badge {
     self = change == .added ? .added : .modified
   }
 }
+
+extension DiffFileHeader {
+  /// 見出しの値の元になる、diff の値——どの diff か・新しい側に文書を使っているか・その文書の印。上のバーの今の項目と、見出しの
+  /// 絵が同じ値を使う。
+  struct Subject: Equatable {
+    let key: EditorDiff.Key
+    /// diff が新しい側に文書を使っている。
+    let usesDocument: Bool
+    /// 新しい側の文書の印。
+    let mark: EditorItemListRow.Mark
+
+    /// diff `diff` の値。
+    @MainActor init(_ diff: EditorDiff) {
+      key = diff.id
+      usesDocument = diff.document != nil
+      mark = diff.document.map(EditorItemListRow.Mark.init) ?? .none
+    }
+
+    init(key: EditorDiff.Key, usesDocument: Bool, mark: EditorItemListRow.Mark) {
+      self.key = key
+      self.usesDocument = usesDocument
+      self.mark = mark
+    }
+
+    /// この diff のファイルの見出しの値。一覧の持ち主（Changes はソース管理パネルの状態 `scm`、PR は diff が持つ PR ごとの
+    /// 状態）から読む。
+    @MainActor func header(scm: ScmPanel) -> DiffFileHeader {
+      DiffFileHeader(key, facts: facts(scm: scm), mark: mark)
+    }
+
+    /// この diff のファイルの追加と削除の行数（git と GitHub が数えた値）。Changes は根のサービスがディスクと index について
+    /// 数えた値（ソース管理パネルの状態から引く）、PR は PR の中身の変更ファイルの値。まだ数えていなければ nil。
+    @MainActor func lineCounts(scm: ScmPanel) -> GitLineCounts? {
+      switch key.kind {
+      case .workingTree, .staged: scm.lineCounts(of: key)
+      case .pullRequest(let state): state.changedFiles.lineCounts(of: key.path)
+      }
+    }
+
+    @MainActor private func facts(scm: ScmPanel) -> DiffFileHeader.Facts {
+      switch key.kind {
+      case .workingTree, .staged:
+        return .changes(scm.file(of: key), usesDocument: usesDocument)
+      case .pullRequest(let state):
+        return .pullRequest(
+          state.changedFiles.change(of: key.path), isViewed: state.isViewed(key.path))
+      }
+    }
+  }
+}

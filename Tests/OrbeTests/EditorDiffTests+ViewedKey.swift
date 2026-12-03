@@ -20,7 +20,7 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let window = try XCTUnwrap(pane.window)
-    window.makeFirstResponder(try XCTUnwrap(diff.newSurface).responder)
+    pane.focusDiff(try XCTUnwrap(diff.newSurface))
 
     XCTAssertTrue(pane.handleViewedKey(viewedKey))
     XCTAssertTrue(state.isViewed("a.txt"))
@@ -38,7 +38,7 @@ extension EditorDiffTests {
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     XCTAssertNotNil(layer.draft(at: .at(.new, 1)), "前提: 欄に焦点")
@@ -55,7 +55,7 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
-    window.makeFirstResponder(try XCTUnwrap(diff.newSurface).responder)
+    pane.focusDiff(try XCTUnwrap(diff.newSurface))
     XCTAssertFalse(pane.handleViewedKey(viewedKey))
   }
 }

@@ -45,7 +45,8 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertNil(surface.rows.style(ofLine: 2))
     XCTAssertEqual(surface.rows.style(ofLine: 4), DiffStyle.added)
     XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
-    XCTAssertTrue(pane.focusTarget === surface.responder, "焦点の行き先は diff の面")
+    XCTAssertTrue(pane.focusTarget === pane.diffList?.stack.responder, "焦点の行き先は差分の面の並び")
+    XCTAssertTrue(pane.diffList?.stack.keySurface === surface, "キーの行き先は diff の面")
     XCTAssertEqual(
       tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
       "diff は開いている文書の列に入らない")
@@ -77,7 +78,7 @@ final class EditorDiffTests: OrbeTestCase {
     pumpMain(until: { document.hunksAreCurrent && document.hunks.count == 1 }, "ガターは 1 つの区間")
   }
 
-  /// 中身が届く前に本体（pane）にあった焦点は、面ができたときに面へ移る。
+  /// 中身が届く前に本体（pane）にあった焦点は差分の面の並びへ移り、面ができたときに面がキーの行き先になる。
   func testTheFocusMovesToTheDiffSurfaceWhenItArrives() throws {
     try repo.write("a.txt", "changed\n")
     let (tab, window) = tab()
@@ -85,7 +86,11 @@ final class EditorDiffTests: OrbeTestCase {
     window.makeFirstResponder(pane)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "並びが届く") { !$0.isEmpty }
-    pumpMain(until: { window.firstResponder === diff.newSurface?.responder }, "焦点は面へ")
+    pumpMain(
+      until: {
+        window.firstResponder === pane.diffList?.stack.responder
+          && pane.diffList?.stack.keySurface === diff.newSurface
+      }, "焦点は差分の面の並びへ移り、キーの行き先は面")
   }
 
   /// 未追跡のファイルは全部の行（改行で終わる本文の末尾の空の行も）が追加、作業ツリーで消したファイルは全部の行が削除になる。
@@ -171,12 +176,12 @@ final class EditorDiffTests: OrbeTestCase {
     let pane = tab.group.view.editor
     let binary = try tab.group.editor.openDiff(id("bin.dat", .workingTree))
     pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ")
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffNotText) && !pane.faceHost.isHidden })
+    pumpMain(until: { pane.diffNotice == .editorDiffNotText })
     let link = try tab.group.editor.openDiff(id("link.txt", .workingTree))
     pumpMain(until: { link.content == .unavailable(.symlink) }, "シンボリックリンク")
-    XCTAssertTrue(pane.focusTarget === pane, "面が無ければ行き先は pane")
+    XCTAssertNil(pane.diffList?.stack.keySurface, "面が無ければキーの行き先は無い")
     try tab.group.editor.openDiff(id("d.txt", .workingTree))
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffDirectory) }, "ディレクトリ")
+    pumpMain(until: { pane.diffNotice == .editorDiffDirectory }, "ディレクトリ")
 
     XCTAssertTrue(repo.git(["checkout", "-qb", "other"]).isSuccess)
     try repo.write("a.txt", "other\n")
@@ -205,7 +210,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(try engine(staged.newSurface).rows.boundaries.isEmpty, "削除行は無い")
     let working = try tab.group.editor.openDiff(id("b.txt", .workingTree))
     XCTAssertFalse(working === staged)
-    XCTAssertTrue(tab.group.editor.changesDiff === working)
+    XCTAssertTrue(tab.group.editor.diff(on: .changes) === working)
   }
 
   // MARK: - 並列
@@ -246,7 +251,6 @@ final class EditorDiffTests: OrbeTestCase {
       XCTAssertEqual(right.rows.style(ofLine: 150), DiffStyle.added)
       right.flush()
       XCTAssertEqual(right.viewport.top, first, "見えている先頭の行は保たれる")
-      XCTAssertEqual(left.view.frame.maxX + 1, right.view.frame.minX, "境の線 1px を挟む")
     }()
 
     resize(window, width: Self.sideWidth - 1)
@@ -261,7 +265,7 @@ final class EditorDiffTests: OrbeTestCase {
   }
 
   private func diffSurfaceCount(_ pane: EditorPaneView) -> Int {
-    pane.diff.map { pane.diffSurfaces($0).count } ?? 0
+    pane.diff.map { $0.shownSurfaces.count } ?? 0
   }
 
   // MARK: - 文書の持ち主
@@ -284,7 +288,7 @@ final class EditorDiffTests: OrbeTestCase {
     let sheet = try XCTUnwrap(window.attachedSheet, "必ず確認")
     window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(tab.group.editor.documents.isEmpty)
-    let reopened = try XCTUnwrap(tab.group.editor.changesDiff)
+    let reopened = try XCTUnwrap(tab.group.editor.diff(on: .changes))
     XCTAssertFalse(reopened === diff, "同じ対象で開き直す")
     XCTAssertEqual(reopened.id, diff.id)
     XCTAssertFalse(reopened.document === document, "捨てた文書は使わない")

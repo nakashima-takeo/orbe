@@ -45,7 +45,7 @@ extension EditorDiffPerfTests {
       var opened: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
         opened.append(try mainTime { settle(try session.openDiff(key), name) })
-        if let document = session.changesDiff?.document {
+        if let document = session.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
         session.closeDiff(on: .changes)

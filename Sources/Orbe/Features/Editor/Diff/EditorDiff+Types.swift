@@ -3,10 +3,10 @@ import OrbeEditorCore
 
 extension EditorDiff {
   /// 畳みの状態——利用者が開いた未変更行（古い側の行）と、最後に置いた畳み（古い側の区間の昇順。面は畳みをこの並びの
-  /// 添字で指す）。どれも古い側の文書 `old` の行で数え、古い側の文書が替われば捨てる——古い側は作業ツリーの編集で動かない
-  /// ので、それまでは行をずらさずに持てる。
+  /// 添字で指す）。どれも古い側の本文 `old`（その版に無ければ内側の nil）の行で数え、古い側の本文が替われば捨てる——古い側は
+  /// 作業ツリーの編集で動かないので、それまでは行をずらさずに持てる。
   struct Folding {
-    weak var old: RevisionDocument?
+    var old: String??
     var opened = IndexSet()
     var placed: [DiffFolds.Fold] = []
   }
@@ -27,6 +27,11 @@ extension EditorDiff {
     /// PR。PR ごとの状態そのものを持ち、識別は状態の key（手元のリポジトリと PR の同一性）——状態を手にしている者
     /// だけが開ける。コミットは識別に入れない——PR に push があっても同じ diff のまま。
     case pullRequest(PullRequestState)
+
+    var isPullRequest: Bool {
+      if case .pullRequest = self { return true }
+      return false
+    }
 
     /// この種類の diff を出す画面。
     var screen: EditorScreen {

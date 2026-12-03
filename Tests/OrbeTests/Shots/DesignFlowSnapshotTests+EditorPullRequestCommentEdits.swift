@@ -58,7 +58,7 @@ private struct CommentEditSteps {
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
     diff?.old?.waitUntilCaughtUp()
     diff?.newRevision?.waitUntilCaughtUp()
-    for surface in scene.pane.diff.map(scene.pane.diffSurfaces) ?? [] {
+    for surface in scene.pane.diff?.shownSurfaces ?? [] {
       (surface as? MetalTextSurface)?.flush()
     }
   }

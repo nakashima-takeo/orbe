@@ -74,7 +74,7 @@ extension EditorDiffTests {
           (
             "switch kind",
             {
-              let kind = session.changesDiff?.id.kind
+              let kind = session.diff(on: .changes)?.id.kind
               try session.openDiff(self.id("a.txt", kind == .workingTree ? .staged : .workingTree))
               session.selectScreen(.changes)
             }
