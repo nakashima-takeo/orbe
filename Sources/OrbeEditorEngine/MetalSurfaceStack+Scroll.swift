@@ -51,10 +51,13 @@ extension MetalSurfaceStack {
     ).position
   }
 
-  /// PageUp・PageDown——並びの見えている高さから 1 行を残した量ずつ。
+  /// PageUp・PageDown——並びの見えている高さ（上端に留まった見出しの下から数える）から 1 行を残した量ずつ。
   func scrollPages(_ pages: Int) {
     let line = limits().lineHeight
-    scrollBy(Double(pages) * max(line, Double(size.height) - line))
+    let y = shownPosition.y
+    let top = geometry.sections(from: y, to: y).lowerBound
+    let header = sections.indices.contains(top) ? sections[top].header?.height ?? 0 : 0
+    scrollBy(Double(pages) * max(line, Double(size.height) - header - line))
   }
 
   func scrollLines(_ lines: Int) {
