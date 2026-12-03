@@ -44,7 +44,7 @@ extension WorktreeRepoFacts {
       }
       let local = GitBranch.localName(fromRemote: name)
       createWorktree(
-        at: worktreeDir(forBranch: local), base: .ref(name),
+        at: worktreeDir(forBranch: local), base: .remoteBranch(name),
         newBranch: GitNewBranch(name: local, tracksBase: true)
       ) { resolution, _ in resolved(resolution) }
 
@@ -53,7 +53,7 @@ extension WorktreeRepoFacts {
       // `push.autoSetupRemote` も（upstream が既にあるため）発動しない。upstream 無しなら git が正しい
       // `--set-upstream` へ導く。
       createWorktree(
-        at: worktreeDir(forBranch: name), base: base,
+        at: worktreeDir(forBranch: name), base: .given(base),
         newBranch: GitNewBranch(name: name, tracksBase: false)
       ) { resolution, baseName in
         switch resolution {
@@ -93,9 +93,8 @@ extension WorktreeRepoFacts {
   func createLocalBranchWorktree(
     name: String, completion: @escaping (DirectoryResolution) -> Void
   ) {
-    createWorktree(at: worktreeDir(forBranch: name), base: .ref(name), newBranch: nil) { r, _ in
-      completion(r)
-    }
+    let path = worktreeDir(forBranch: name)
+    createWorktree(at: path, base: .localBranch(name), newBranch: nil) { r, _ in completion(r) }
   }
 
   /// 最新化画面の「最新化して作成」。fetch → fast-forward → 列挙の引き直し → 作成、を直列に進める
@@ -121,11 +120,44 @@ extension WorktreeRepoFacts {
     }
   }
 
+  /// 作成のベース。種別が分かる経路は種別で持つ。
+  private enum CreateBase {
+    /// 既存のローカルブランチ（そのまま checkout する）。
+    case localBranch(String)
+    /// リモートブランチ（`upstream/feat`）。
+    case remoteBranch(String)
+    /// 呼び出し元が渡したベース。名前だけで、ローカルブランチかリモートブランチかは分からない。
+    case given(WorktreeBase)
+  }
+
   /// ベースの今の名前（既定ブランチの意図は今の解決値）。
-  private func name(of base: WorktreeBase) -> String {
+  private func name(of base: CreateBase) -> String {
     switch base {
-    case .ref(let name): name
-    case .defaultBranch: defaultBranchName
+    case .localBranch(let name), .remoteBranch(let name), .given(.ref(let name)): name
+    case .given(.defaultBranch): defaultBranchName
+    }
+  }
+
+  /// git に渡すベース。リモートブランチは完全な ref 名で渡し、同じ名前のローカルブランチと取り違えさせない。
+  private func revision(of base: CreateBase) -> String {
+    switch base {
+    case .remoteBranch(let name): "refs/remotes/\(name)"
+    // ローカルブランチを完全な ref 名で渡すと、checkout ではなく detached になる。
+    case .localBranch, .given: name(of: base)
+    }
+  }
+
+  /// 作成の直前に名指しで fetch する、origin 以外の remote のブランチ。リモートブランチと分かっているベースは、
+  /// 同じ名前のローカルブランチがあっても fetch する。名前だけのベースは、ローカルブランチの名前でなく、
+  /// origin 以外の remote 名で始まるときだけ fetch する。
+  private func fetchTarget(of base: CreateBase) -> (remote: String, branch: String)? {
+    switch base {
+    case .localBranch: return nil
+    case .remoteBranch(let name): return untrustedRemoteBranch(name)
+    case .given:
+      let baseName = name(of: base)
+      guard !localBranches.contains(where: { $0.name == baseName }) else { return nil }
+      return untrustedRemoteBranch(baseName)
     }
   }
 
@@ -142,7 +174,7 @@ extension WorktreeRepoFacts {
   /// 既存ブランチを checkout するだけの経路は fetch で動く ref をベースに取らないので待たない。
   /// completion の 2 つ目は、作成に使ったベースの名前（撃った時点で解決した値）。
   private func createWorktree(
-    at path: String, base: WorktreeBase, newBranch: GitNewBranch?,
+    at path: String, base: CreateBase, newBranch: GitNewBranch?,
     completion: @escaping (DirectoryResolution, String) -> Void
   ) {
     guard let repo else {
@@ -163,8 +195,9 @@ extension WorktreeRepoFacts {
       }
     }
     // `fetchFailure` は直前の名指しの fetch の失敗。作成が落ち、ベースの ref が手元に無いなら、原因は fetch の側。
-    let add = { (baseName: String, fetchFailure: GitFailure?) in
-      repo.addWorktree(path: path, base: baseName, newBranch: newBranch) { failure in
+    let add = { (fetchFailure: GitFailure?) in
+      let baseName = self.name(of: base)
+      repo.addWorktree(path: path, base: self.revision(of: base), newBranch: newBranch) { failure in
         if let failure {
           let missing = !self.remoteBranches.contains { $0.name == baseName }
           return failed(missing ? fetchFailure ?? failure : failure, baseName)
@@ -174,25 +207,19 @@ extension WorktreeRepoFacts {
         repo.applyWorktreeExclude(entry, worktreeRoot: root) { completion(.ready(path), baseName) }
       }
     }
-    guard newBranch != nil else {
-      add(name(of: base), nil)
-      return
-    }
+    guard newBranch != nil else { return add(nil) }
     // 着地の成否は問わない——fetch が落ちたなら手元の `refs/remotes/origin/*` が最良で、この層の
     // 他経路（分類の引き直し）と同じ「失敗は据え置き」に揃える。名指しの fetch の失敗も同じく作成を止めない。
     remoteFetchLanding.notify(queue: .main) {
-      let baseName = self.name(of: base)
-      guard let (remote, branch) = self.untrustedRemoteBranch(baseName) else {
-        return add(baseName, nil)
-      }
+      guard let (remote, branch) = self.fetchTarget(of: base) else { return add(nil) }
       repo.fetchRemoteBranch(remote: remote, branch: branch) { fetched in
         switch fetched {
-        case .tracked: add(baseName, nil)
-        case .failed(let failure): add(baseName, failure)
+        case .tracked: add(nil)
+        case .failed(let failure): add(failure)
         case .untracked:
           let reason = self.localization.format(
             .worktreePaletteErrFetchExcludesBranch, remote, branch)
-          completion(.failed(reason), baseName)
+          completion(.failed(reason), self.name(of: base))
         }
       }
     }
