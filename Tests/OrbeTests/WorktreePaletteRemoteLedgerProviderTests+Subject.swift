@@ -117,7 +117,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     let (plan, _) = try settledPlan(.pullRequest(number: 9, head: head))
 
-    XCTAssertEqual(plan, .unavailable(.localBranchDiffers("main")))
+    XCTAssertEqual(plan, .unavailable(.localBranchUnverified("main")))
     XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
   }
 

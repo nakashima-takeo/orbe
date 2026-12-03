@@ -30,7 +30,7 @@ enum WorktreeBranchUnavailable: Equatable {
   /// PR の head のリポジトリが消えている。
   case headRepositoryGone
   /// 同名のローカルブランチが、PR の head と同じブランチと確かめられない。
-  case localBranchDiffers(String)
+  case localBranchUnverified(String)
   /// PR のブランチが手元に無く、取りに行ける remote も無い。
   case notFound(String)
   /// 名前が既存のブランチとぶつかるか、作成先に既に worktree があって作れない。
@@ -163,17 +163,17 @@ extension WorktreeRepoFacts {
     case .pullRequest(_, nil):
       return .unavailable(.headRepositoryGone)
     case .pullRequest(let number, let head?):
+      let target = branchTarget(head.branch, in: head.repo, pullRequest: number)
       // 同じ名前のローカルブランチ（worktree のブランチを含む）は、別のリポジトリ（fork の main 等）のもの
       // かもしれない。head と同じ GitHub のブランチのときだけ使う（探す順はローカルブランチが先なので、違うと
       // 分かったまま進めると別のブランチを開く）。
-      if localBranches.contains(where: { $0.name == head.branch }) {
-        switch localBranch(head.branch, matches: head) {
-        case .same: break
-        case .other: return .unavailable(.localBranchDiffers(head.branch))
-        case .pending: return .pending
-        }
+      guard case .branch = target, localBranches.contains(where: { $0.name == head.branch })
+      else { return target }
+      switch localBranch(head.branch, matches: head) {
+      case .same: return target
+      case .other: return .unavailable(.localBranchUnverified(head.branch))
+      case .pending: return .pending
       }
-      return branchTarget(head.branch, in: head.repo, pullRequest: number)
     case .named(let name, let repo?):
       return workBranchTarget(name, in: repo)
     case .named(let name, nil):
