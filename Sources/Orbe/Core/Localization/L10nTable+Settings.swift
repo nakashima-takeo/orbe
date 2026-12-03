@@ -215,6 +215,9 @@ extension L10n {
     .settingsSoundCustomSameAsDone: ("入力待ちも完了と同じ音", "Waiting Uses the Done Sound"),
     .settingsMenuBarNotificationDuration: ("メニューバー通知の表示時間", "Menu Bar Notification Duration"),
     .settingsScmAutoFetch: ("ソース管理の自動フェッチ", "Source Control Auto Fetch"),
+    .settingsBrowserLiveAutoOpen: (
+      "ブラウザの開発サーバー自動表示", "Auto-open dev servers in browser"
+    ),
     .settingsSecondsValue: ("%lld秒", "%lld s"),
     .settingsRunsValueOne: ("%lld回", "%lld run"),
     .settingsRunsValueOther: ("%lld回", "%lld runs"),

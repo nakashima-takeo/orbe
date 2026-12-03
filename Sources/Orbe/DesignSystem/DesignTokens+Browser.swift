@@ -44,6 +44,13 @@ extension Theme.Color {
     light: (0x178a76, 1), dark: (0x7fd0c3, 1))
   static let browserLocalBadgeInk = browserDynAB(
     light: (0xfcfbfe, 1), dark: (0x14111b, 1))
+  /// LIVE 自動検知の稼働ドット・見出し/件数文字・下端ピル地。
+  static let browserLiveDot = browserDynAB(
+    light: (0x279a4d, 1), dark: (0x82d894, 1))
+  static let browserLiveBadgeText = browserDynAB(
+    light: (0x178a76, 1), dark: (0x7fd0c3, 1))
+  static let browserLivePillBg = browserDynAB(
+    light: (0x178a76, 0.14), dark: (0x7fd0c3, 0.14))
 
   /// プロファイル識別色 6 色。
   static let browserProfileGreen = browserDynAB(
@@ -171,6 +178,9 @@ extension Theme.Typography {
   /// 外部転送案内カード見出し・バッジ。
   static let browserHandoffTitle = NSFont.systemFont(ofSize: 16, weight: .semibold)
   static let browserHandoffBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+  /// LIVE カードのホスト:ポート表記および下端ピルの稼働件数。
+  static let browserLiveHost = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+  static let browserLiveCount = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
 }
 
 extension Theme.Layout {
@@ -232,6 +242,11 @@ extension Theme.Layout {
   static let browserSidebarSwitcherDividerH: CGFloat = 18
   static let browserSidebarSwitcherLocalMaxW: CGFloat = 112
   static let browserSidebarCloseButton: CGFloat = 18
+  static let browserLiveCardHeight: CGFloat = 44
+  static let browserLiveCardRadius: CGFloat = 9
+  static let browserLiveDot: CGFloat = 6
+  static let browserLiveHeaderDot: CGFloat = 5
+  static let browserLiveSwitcherDot: CGFloat = 4.5
 
   /// ビュー内ポップオーバー幾何。
   static let browserPopoverProfileWidth: CGFloat = 296
@@ -304,6 +319,7 @@ extension Theme.Opacity {
   static let browserNewTabTileFill: Double = 0.05
   static let browserNewTabTileHover: Double = 0.09
   static let browserToggleOff: Double = 0.16
+  static let browserLiveStopped: Double = 0.55
 }
 
 extension ThemeColors {
@@ -311,6 +327,9 @@ extension ThemeColors {
   var browserSidebarBg: Color { Color(nsColor: Theme.Color.browserSidebarBg) }
   var browserLocalBadge: Color { Color(nsColor: Theme.Color.browserLocalBadge) }
   var browserLocalBadgeInk: Color { Color(nsColor: Theme.Color.browserLocalBadgeInk) }
+  var browserLiveDot: Color { Color(nsColor: Theme.Color.browserLiveDot) }
+  var browserLiveBadgeText: Color { Color(nsColor: Theme.Color.browserLiveBadgeText) }
+  var browserLivePillBg: Color { Color(nsColor: Theme.Color.browserLivePillBg) }
   var browserProfileGreen: Color { Color(nsColor: Theme.Color.browserProfileGreen) }
   var browserProfileBlue: Color { Color(nsColor: Theme.Color.browserProfileBlue) }
   var browserProfileAmber: Color { Color(nsColor: Theme.Color.browserProfileAmber) }
@@ -351,4 +370,6 @@ extension ThemeFonts {
   var browserDialogTitle: Font { Font(Theme.Typography.browserDialogTitle as CTFont) }
   var browserHandoffTitle: Font { Font(Theme.Typography.browserHandoffTitle as CTFont) }
   var browserHandoffBadge: Font { Font(Theme.Typography.browserHandoffBadge as CTFont) }
+  var browserLiveHost: Font { Font(Theme.Typography.browserLiveHost as CTFont) }
+  var browserLiveCount: Font { Font(Theme.Typography.browserLiveCount as CTFont) }
 }

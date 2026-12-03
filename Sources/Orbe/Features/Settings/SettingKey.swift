@@ -11,6 +11,7 @@ enum SettingID: CaseIterable {
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
     notificationSoundCustomDone, notificationSoundCustomWaiting,
     notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch,
+    browserLiveAutoOpen,
     automationRunRetentionCount, automationRunRetentionDays, automationEventRetentionDays
 }
 
@@ -48,6 +49,8 @@ enum SettingKeys {
   static let menuBarNotificationDuration = DefaultedSettingKey<Int>(.menuBarNotificationDuration)
   /// エディター面が見えている間の裏の fetch。
   static let scmAutoFetch = DefaultedSettingKey<Bool>(.scmAutoFetch)
+  /// worktree 配下で検知したローカル開発サーバーの初回自動表示。
+  static let browserLiveAutoOpen = DefaultedSettingKey<Bool>(.browserLiveAutoOpen)
   static let automationRunRetentionCount = DefaultedSettingKey<Int>(.automationRunRetentionCount)
   static let automationRunRetentionDays = DefaultedSettingKey<Int>(.automationRunRetentionDays)
   static let automationEventRetentionDays = DefaultedSettingKey<Int>(.automationEventRetentionDays)
