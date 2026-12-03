@@ -22,6 +22,13 @@
 #                                                変えたときの操作の段の折り返し）。書き込みは本物の GitHub に届かない。答え方は
 #                                                succeed（既定）・hold（答えを返さない）・fail（接続できない）・conflict（ほかの
 #                                                画面で未送信のレビューが作られた状況）・resolve-fail（解決だけ失敗）
+#   scripts/preview-editor-rows.sh --stack [秒数] → 編集できる面・読むだけの面・空きの区画を積んだ面の並びを秒数（既定 180）
+#                                                 置き、人が並び全体のスクロール・押した面への打鍵・日本語の候補窓を触り、
+#                                                 窓の下の「空きを面に替える」で最後の区画を空きと面で行き来させる
+#   scripts/preview-editor-rows.sh --stack-synthetic
+#                                              → 同じ並びの窓へ、マウスのホイールとトラックパッドのドラッグとはじき・押下・
+#                                                打鍵を窓の配りに通して流し、並びが動くか・押した面がキーの行き先になるか・
+#                                                打鍵がその面の文書に届くかを確かめる
 #   scripts/preview-editor-rows.sh --synthetic  → 合成のはじき（6000pt/s）と端の弾みを流しながら、窓が画面に出したコマを
 #                                                 受けて（ScreenCaptureKit。画面収録の許可が要る）スレッドの枠線と上下の行の
 #                                                 距離がどのコマでも同じかを確かめ、連番の PNG と並べた 1 枚を
@@ -42,6 +49,11 @@ case "${1:-}" in
     export ORBE_EDITOR_ROWS_WRITES="${2:-succeed}"
     seconds="${3:-$seconds}"
     ;;
+  --stack)
+    mode=stack
+    seconds="${2:-$seconds}"
+    ;;
+  --stack-synthetic) mode=stack-synthetic ;;
   --side-synthetic)
     mode=side-synthetic
     export ORBE_EDITOR_ROWS_SCREEN="${2:-}"
