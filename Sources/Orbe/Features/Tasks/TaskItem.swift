@@ -273,14 +273,8 @@ struct TaskLink: Codable, Equatable {
     try c.encode(item.number, forKey: .number)
   }
 
-  /// GitHub のページ。GitHub は名前の大小文字を区別せず、issues と pull の取り違えもリダイレクトするので、
-  /// 保存した種別と小文字の名前のままで開ける。
-  var url: URL {
-    URL(
-      string:
-        "https://github.com/\(item.repo.value)/\(kind == .issue ? "issues" : "pull")/\(item.number)"
-    )!
-  }
+  /// GitHub のページ。
+  var url: URL { item.url(kind: kind) }
 }
 
 /// 追加の要求。`workspace` と `createdBy` は呼び出し元の文脈から埋める。
