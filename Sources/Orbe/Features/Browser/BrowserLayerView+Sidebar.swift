@@ -83,6 +83,13 @@ extension BrowserLayerView {
     sidebarActions.onOpenEditSpace = { [weak self] spaceId, confirmingDelete in
       self?.openPopover(.editSpace(spaceId, confirmingDelete: confirmingDelete))
     }
+    sidebarActions.onSelectLive = { [weak self] entryId in self?.selectLiveFromSidebar(entryId) }
+    sidebarActions.onRemoveStoppedLive = { [weak self] entryId in
+      self?.removeStoppedLiveFromSidebar(entryId)
+    }
+    sidebarActions.onLiveMenuAction = { [weak self] action, entryId in
+      self?.handleLiveMenuAction(action, entryId: entryId)
+    }
 
     popoverModel.canFocusFormInput = { [weak self] in
       guard let self else { return false }
@@ -215,15 +222,29 @@ extension BrowserLayerView {
     newTabModel.focusToken = max(1, newTabModel.focusToken &+ 1)
   }
 
-  /// `⌘W` 専用: `TODAY` タブのみ閉じ、`PINNED` / `Favorites`・タブ 0 枚時は編集も焦点も変えない真の無動作。
+  /// `⌘W` 専用: `LIVE`（稼働中は閉鎖・停止中は削除）または `TODAY` タブのみ対象とし、`PINNED` / `Favorites`・0 枚時は無動作。
   func closeActiveTodayTab() {
     guard mode.isOpen else { return }
-    guard let tab = session.store.activeTab, tab.section == .today else { return }
-    closePopover()
-    endURLEditingKeepingFocus()
-    reclaimFocusToSelfIfInside(newTabHost)
-    _ = session.closeTab(tab.id, recordClosed: true)
-    focusBrowser()
+    switch session.activeTarget {
+    case .live(let entry, _, _):
+      closePopover()
+      endURLEditingKeepingFocus()
+      reclaimFocusToSelfIfInside(newTabHost)
+      if entry.isRunning {
+        _ = session.closeRunningLiveEntry(entry.id)
+      } else {
+        _ = session.removeStoppedLiveEntry(entry.id)
+      }
+      focusBrowser()
+    case .tab(let tab) where tab.section == .today:
+      closePopover()
+      endURLEditingKeepingFocus()
+      reclaimFocusToSelfIfInside(newTabHost)
+      _ = session.closeTab(tab.id, recordClosed: true)
+      focusBrowser()
+    case .tab, nil:
+      return
+    }
   }
 
   /// `⌘⇧T` 専用: 復元可能な履歴が無ければ編集・焦点・狭幅オーバーレイを変えない真の無動作。
@@ -339,7 +360,7 @@ extension BrowserLayerView {
   }
 
   private func reusableEmptyTodayTabId(excluding targetId: UUID?) -> UUID? {
-    guard let active = session.store.activeTab,
+    guard let active = session.activeStandardTab,
       active.url == nil,
       active.section == .today,
       active.id != targetId

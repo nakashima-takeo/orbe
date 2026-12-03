@@ -12,6 +12,8 @@ final class BrowserSession {
   static let defaultStoreRemovalRetryDelays: [TimeInterval] = [0.25, 0.5, 1.0]
 
   let store: BrowserStore
+  let liveStore = BrowserLiveStore()
+  let liveMonitor: any BrowserLiveMonitoring
   let dataStores: BrowserDataStoreRegistry
   let cleaner: BrowserTabCleaner
   let downloadManager: BrowserDownloadManager
@@ -24,6 +26,8 @@ final class BrowserSession {
   var transientEmptyTabIds: Set<UUID> = []
   let handoffStateStore = BrowserHandoffStateStore()
   var bypassedHandoffHostsByTab: [UUID: Set<String>] = [:]
+  var liveWorkspaceTargets: [BrowserLiveWorkspaceTarget] = []
+  var lastLiveObservedSnapshot: BrowserLiveObservedSnapshot = .empty
   private(set) var isStarted = false
   private(set) var isBrowserOpen = false
 
@@ -50,13 +54,16 @@ final class BrowserSession {
 
   /// アクティブタブの遷移時に既定外部ブラウザを自動起動してよいか。
   var canAutoOpenExternalURL: ((ExternalAutoOpenTrigger) -> Bool)?
+  /// 初回自動オープン候補の `LIVE` サーバーが確定したときの通知。
+  var onRequestLiveAutoOpen: ((BrowserLiveEntry) -> Void)?
 
   var activeRuntime: BrowserTabRuntime? {
-    store.activeTab.flatMap { runtimes[$0.id] }
+    activeTarget.flatMap { runtimes[$0.id] }
   }
 
   init(
     store: BrowserStore,
+    liveMonitor: (any BrowserLiveMonitoring)? = nil,
     dataStores: BrowserDataStoreRegistry? = nil,
     cleaner: BrowserTabCleaner? = nil,
     downloadManager: BrowserDownloadManager? = nil,
@@ -65,6 +72,7 @@ final class BrowserSession {
     scheduleStoreRemoval: @escaping StoreRemovalScheduler = BrowserSession.defaultScheduleRemoval
   ) {
     self.store = store
+    self.liveMonitor = liveMonitor ?? BrowserLiveMonitorFactory.make()
     self.now = now
     self.scheduleStoreRemoval = scheduleStoreRemoval
     self.dataStores = dataStores ?? Self.makeDefaultDataStores(store: store)
@@ -84,12 +92,14 @@ final class BrowserSession {
 
   deinit {
     let cleaner = self.cleaner
+    let liveMonitor = self.liveMonitor
     let downloadManager = self.downloadManager
     let runtimes = self.runtimes
     let cancelRemoval = self.cancelScheduledStoreRemoval
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         cancelRemoval?()
+        liveMonitor.stop()
         cleaner.stop()
         downloadManager.cancelAll()
         for runtime in runtimes.values {
@@ -117,19 +127,23 @@ final class BrowserSession {
     }
     drainPendingStoreRemovals()
     cleaner.start()
+    startLiveMonitoring()
   }
 
   /// セッションを停止する。アプリ終了経路（`flushingActiveTab: true`）では表示中 `TODAY` タブの
   /// `lastActiveAt` を確定保存してから停止し、`deinit` 等では無副作用で停止する。
   func stop(flushingActiveTab: Bool = false) {
     if flushingActiveTab, isBrowserOpen, let tabId = visibleTabId {
-      _ = store.touchTabActive(tabId, now: now())
+      if store.tab(id: tabId) != nil {
+        _ = store.touchTabActive(tabId, now: now())
+      }
       visibleTabId = nil
     }
     isStarted = false
     cancelStoreRemovalTimer()
     downloadManager.cancelAll()
     cancelAllPendingDialogs()
+    liveMonitor.stop()
     cleaner.stop()
   }
 
@@ -154,6 +168,7 @@ final class BrowserSession {
 
   /// 運転中破損で非永続モードへ転落した直後は、メモリ上で 1 回だけ再実行して `lastActiveAt` 更新を守る。
   func touchTabActiveIntoStore(_ tabId: UUID, now currentTime: Date) {
+    guard store.tab(id: tabId) != nil else { return }
     let first = store.touchTabActive(tabId, now: currentTime)
     if first.didSucceed { return }
     guard !store.available else { return }
@@ -161,11 +176,12 @@ final class BrowserSession {
   }
 
   func removeLocalSpace(for workspaceId: UUID) {
+    let removedLiveIds = removeLiveWorkspace(workspaceId)
     let first = store.removeLocalSpace(for: workspaceId)
     let removedTabIds =
       first.value ?? (store.available ? nil : store.removeLocalSpace(for: workspaceId).value)
-    guard let removedTabIds else { return }
-    withDetachedRuntimes(removedTabIds) {
+    guard removedTabIds != nil || !removedLiveIds.isEmpty else { return }
+    withDetachedRuntimes((removedTabIds ?? []) + removedLiveIds) {
       syncVisibilityAndDisplay(touchingLeavingTab: false)
     }
   }
@@ -189,7 +205,7 @@ final class BrowserSession {
     defer { detachedRuntime?.invalidate() }
     let current = now()
     let previous = visibleTabId
-    let next = isBrowserOpen ? store.activeTab?.id : nil
+    let next = isBrowserOpen ? activeTarget?.id : nil
     if previous != next {
       detachedRuntime = clearTransientHandoffOnLeave(previous)
       if touchingLeavingTab, let previous {
@@ -204,25 +220,25 @@ final class BrowserSession {
     cleaner.recount()
   }
 
-  /// 開放中で URL 付き未 materialize アクティブタブがあれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
+  /// 開放中で URL 付き未 materialize アクティブ対象があれば遅延生成・ロードし、表示切替を 1 回だけ通知する。
   func syncActiveDisplay(preservingChromeInteraction: Bool = false) {
     var detachedRuntime: BrowserTabRuntime?
     defer { detachedRuntime?.invalidate() }
-    let activeTab = store.activeTab
-    if let tab = activeTab {
-      detachedRuntime = reconcilePendingBackgroundHandoff(for: tab)
-      if handoffStates[tab.id] != nil {
-        onActiveDisplayChange?(runtimes[tab.id], preservingChromeInteraction)
+    let currentTarget = activeTarget
+    if let currentTarget {
+      detachedRuntime = reconcilePendingBackgroundHandoff(for: currentTarget)
+      if handoffStates[currentTarget.id] != nil {
+        onActiveDisplayChange?(runtimes[currentTarget.id], preservingChromeInteraction)
         return
       }
     }
-    var target = activeTab.flatMap { runtimes[$0.id] }
-    if target == nil, isBrowserOpen, let tab = activeTab, let url = tab.url {
-      if makePassiveHandoffIfNeeded(for: tab, url: url) {
+    var target = currentTarget.flatMap { runtimes[$0.id] }
+    if target == nil, isBrowserOpen, let currentTarget, let url = currentTarget.storedURL {
+      if makePassiveHandoffIfNeeded(for: currentTarget, url: url) {
         onActiveDisplayChange?(nil, preservingChromeInteraction)
         return
       }
-      if let runtime = materializeRuntime(for: tab) {
+      if let runtime = materializeRuntime(for: currentTarget) {
         runtime.load(url, notify: false)
         target = runtime
       }
@@ -231,48 +247,50 @@ final class BrowserSession {
   }
 
   func ensureRuntime(
-    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+    for target: BrowserActiveTarget, startedFromEmptyTab: Bool = false
   ) -> BrowserTabRuntime? {
-    if let existing = runtimes[tab.id] { return existing }
-    return materializeRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
+    runtimes[target.id] ?? materializeRuntime(for: target, startedFromEmptyTab: startedFromEmptyTab)
   }
 
   private func materializeRuntime(
-    for tab: BrowserTab, startedFromEmptyTab: Bool = false
+    for target: BrowserActiveTarget, startedFromEmptyTab: Bool = false
   ) -> BrowserTabRuntime? {
-    guard let profileId = store.profileId(forTab: tab.id) else { return nil }
+    guard let profileId = target.profileId(in: store) else { return nil }
+    let isLive = target.isLive
     let runtime = BrowserTabRuntime(
-      tabId: tab.id, profileId: profileId, dataStore: dataStores.store(for: profileId))
+      tabId: target.id, profileId: profileId, dataStore: dataStores.store(for: profileId))
     runtime.startedFromEmptyTab =
-      (transientEmptyTabIds.remove(tab.id) != nil) || startedFromEmptyTab
+      !isLive && ((transientEmptyTabIds.remove(target.id) != nil) || startedFromEmptyTab)
     runtime.onStateChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.store.activeTab?.id == runtime.tabId
+        self.activeTarget?.id == runtime.tabId
       else { return }
       self.onActiveRuntimeStateChange?(runtime)
     }
-    runtime.onCommittedNavigation = { [weak self, weak runtime] url, title in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.handoffStates[runtime.tabId] == nil
-      else { return }
-      _ = self.store.updateTabNavigation(runtime.tabId, url: url, title: title, now: self.now())
-      self.cleaner.recount()
-    }
-    runtime.onTitleChange = { [weak self, weak runtime] title in
-      guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.handoffStates[runtime.tabId] == nil
-      else { return }
-      _ = self.store.updateTabTitle(runtime.tabId, title: title)
+    if !isLive {
+      runtime.onCommittedNavigation = { [weak self, weak runtime] url, title in
+        guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+          self.handoffStates[runtime.tabId] == nil
+        else { return }
+        _ = self.store.updateTabNavigation(runtime.tabId, url: url, title: title, now: self.now())
+        self.cleaner.recount()
+      }
+      runtime.onTitleChange = { [weak self, weak runtime] title in
+        guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
+          self.handoffStates[runtime.tabId] == nil
+        else { return }
+        _ = self.store.updateTabTitle(runtime.tabId, title: title)
+      }
     }
     runtime.onNavigationFinish = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
         self.handoffStates[runtime.tabId] == nil,
-        self.store.activeTab?.id == runtime.tabId
+        self.activeTarget?.id == runtime.tabId
       else { return }
       self.onActiveNavigationFinish?()
     }
-    wireRuntimeToolHooks(runtime, initialURL: store.tab(id: tab.id)?.url ?? tab.url)
-    runtimes[tab.id] = runtime
+    wireRuntimeToolHooks(runtime, initialURL: storedURL(for: target.id) ?? target.storedURL)
+    runtimes[target.id] = runtime
     return runtime
   }
 

@@ -19,6 +19,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var browserMode: BrowserMode = .closed
   /// overlay・改名欄から戻す先がブラウザ層かを記憶する（見た目の焦点判定には使わない）。
   var browserWasFocused = false
+  var browserLiveRootCache: [UUID: (raw: String, canonical: String)] = [:]
   /// SwiftUI ルート（`AppShell`）を載せる NSHostingView（overlay は `AppShell` の `.overlay` で compose）。
   private let hostingView: ChromeHostingView
   // ドメイン/セッション状態（workspaces/activeWorkspace）の所有者。配列の CRUD・index 演算は
@@ -330,6 +331,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
     refreshWorktreeAgents()  // タスク画面と ⌘T の agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
+    syncBrowserLiveTargets()
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば

@@ -142,7 +142,7 @@ extension BrowserLayerView {
 
   func toggleActiveTabPin() {
     guard mode.isOpen,
-      let tab = session.store.activeTab,
+      let tab = session.activeStandardTab,
       !(session.activeHandoffState?.hasUnderlyingPage ?? false)
     else {
       return
@@ -177,6 +177,10 @@ extension BrowserLayerView {
 
   func openActivePageExternally() {
     guard mode.isOpen, session.openActivePageExternally() != nil else { return }
+    showOpenedExternalToast()
+  }
+
+  func showOpenedExternalToast() {
     if let name = session.services.defaultExternalBrowserName() {
       showToast(localization.format(.browserToastOpenedExternalNamed, name))
     } else {

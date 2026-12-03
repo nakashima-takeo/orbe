@@ -15,7 +15,7 @@ extension BrowserSession {
   }
 
   var activeHandoffState: BrowserHandoffState? {
-    store.activeTab.flatMap { handoffStates[$0.id] }
+    activeTarget.flatMap { handoffStates[$0.id] }
   }
 
   /// アクティブタブから離脱する際、表示中の一時案内カードを破棄する（バックグラウンド待機は保持）。
@@ -37,19 +37,19 @@ extension BrowserSession {
 
   /// 非アクティブ中に発生したリダイレクト待機カードを、次回アクティブ表示時にルールと照合して確定または破棄する。
   /// 破棄時に未コミットランタイムを切り離した場合は返し、呼出元の UI アンマウント後に解放する。
-  func reconcilePendingBackgroundHandoff(for tab: BrowserTab) -> BrowserTabRuntime? {
+  func reconcilePendingBackgroundHandoff(for target: BrowserActiveTarget) -> BrowserTabRuntime? {
     guard isBrowserOpen,
-      var state = handoffStates[tab.id],
+      var state = handoffStates[target.id],
       state.isPendingBackgroundRedirect
     else { return nil }
-    let bypassed = bypassedHandoffHostsByTab[tab.id] ?? []
+    let bypassed = bypassedHandoffHostsByTab[target.id] ?? []
     if store.isExternalHandoffHost(state.host) && !bypassed.contains(state.host) {
       state.isPendingBackgroundRedirect = false
-      handoffStates[tab.id] = state
+      handoffStates[target.id] = state
       return nil
     }
-    handoffStates.removeValue(forKey: tab.id)
-    return detachUncommittedRuntimeIfNeeded(for: tab.id, state: state)
+    handoffStates.removeValue(forKey: target.id)
+    return detachUncommittedRuntimeIfNeeded(for: target.id, state: state)
   }
 
   private func detachUncommittedRuntimeIfNeeded(
@@ -59,10 +59,10 @@ extension BrowserSession {
     return runtimes.removeValue(forKey: tabId)
   }
 
-  /// 未 materialize タブの受動表示（再起動後・`⌘⇧T` 復元等）で自動転送ルール該当時に待機カードを立てる。
+  /// 未 materialize 対象の受動表示（再起動後・`⌘⇧T` 復元・LIVE 選択等）で自動転送ルール該当時に待機カードを立てる。
   /// WebKit も外部ブラウザも起動しない。
-  func makePassiveHandoffIfNeeded(for tab: BrowserTab, url: URL) -> Bool {
-    let bypassed = bypassedHandoffHostsByTab[tab.id] ?? []
+  func makePassiveHandoffIfNeeded(for target: BrowserActiveTarget, url: URL) -> Bool {
+    let bypassed = bypassedHandoffHostsByTab[target.id] ?? []
     guard
       case .externalWithCard(let targetURL, let host) = BrowserURLRouter.route(
         url: url,
@@ -70,8 +70,8 @@ extension BrowserSession {
         externalHosts: store.externalHandoffHosts,
         bypassedHosts: bypassed)
     else { return false }
-    transientEmptyTabIds.remove(tab.id)
-    handoffStates[tab.id] = BrowserHandoffState(
+    transientEmptyTabIds.remove(target.id)
+    handoffStates[target.id] = BrowserHandoffState(
       url: targetURL,
       host: host,
       openedExternally: false,
@@ -82,8 +82,8 @@ extension BrowserSession {
 
   /// 明示遷移（`⌘L`・新タブ入力等）で自動転送対象なら外部送出＋案内カード表示で完結させ、`nil` なら通常遷移へ流す。
   func tryHandleExternalHandoffOnLoad(_ url: URL) -> Bool? {
-    let activeTab = store.activeTab
-    let bypassed = activeTab.flatMap { bypassedHandoffHostsByTab[$0.id] } ?? []
+    let currentTarget = activeTarget
+    let bypassed = currentTarget.flatMap { bypassedHandoffHostsByTab[$0.id] } ?? []
     guard
       case .externalWithCard(let targetURL, let host) = BrowserURLRouter.route(
         url: url,
@@ -92,22 +92,22 @@ extension BrowserSession {
         bypassedHosts: bypassed)
     else { return nil }
 
-    let tab: BrowserTab
+    let targetId: UUID
     let hasUnderlyingPage: Bool
     let needsURLUpdate: Bool
-    if let existing = activeTab {
-      tab = existing
+    if let existing = currentTarget {
+      targetId = existing.id
       hasUnderlyingPage =
         handoffStates[existing.id]?.hasUnderlyingPage
         ?? (runtimes[existing.id]?.committedPage != nil)
-      needsURLUpdate = !hasUnderlyingPage
+      needsURLUpdate = !existing.isLive && !hasUnderlyingPage
     } else {
       guard let space = store.activeSpace,
         let created = store.openTab(
           in: space.id, section: .today, url: targetURL, activate: true, now: now()
         ).value
       else { return false }
-      tab = created
+      targetId = created.id
       hasUnderlyingPage = false
       needsURLUpdate = false
       if isBrowserOpen { visibleTabId = created.id }
@@ -115,7 +115,7 @@ extension BrowserSession {
 
     activateExternalHandoffCard(
       HandoffCardActivation(
-        tabId: tab.id, targetURL: targetURL, host: host, runtime: runtimes[tab.id],
+        tabId: targetId, targetURL: targetURL, host: host, runtime: runtimes[targetId],
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isBrowserOpen,
         needsURLUpdate: needsURLUpdate, alwaysNotifyDisplay: true,
         detachUncommittedImmediately: true, trigger: .explicitLoad, allowsAutoOpen: true))
@@ -141,27 +141,28 @@ extension BrowserSession {
     else { return false }
 
     let hasUnderlyingPage = runtime.committedPage != nil
-    let isActiveVisible = isBrowserOpen && store.activeTab?.id == tabId
+    let isActiveVisible = isBrowserOpen && activeTarget?.id == tabId
+    let isLive = liveStore.entry(id: tabId) != nil
     activateExternalHandoffCard(
       HandoffCardActivation(
         tabId: tabId, targetURL: targetURL, host: host, runtime: runtime,
         hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: isActiveVisible,
-        needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false,
+        needsURLUpdate: !isLive && !hasUnderlyingPage, alwaysNotifyDisplay: false,
         detachUncommittedImmediately: false, trigger: .pageNavigation,
         allowsAutoOpen: allowsAutoOpen))
     return true
   }
 
   /// 同一オリジン検証済みの新規ウィンドウ要求（`target="_blank"` 等）を振り分ける。
-  /// 外部自動転送登録ホストなら元ページを保ったまま元タブ上に案内カードを表示し、
+  /// 外部自動転送登録ホストなら元ページを保ったまま元対象上に案内カードを表示し、
   /// 内蔵ブラウザ表示なら現在スペースに新規 `TODAY` タブを作成してアクティブ化し読み込む。
   func handleOpenNewTabRequest(_ request: URLRequest, from runtime: BrowserTabRuntime) {
     guard let url = request.url,
       BrowserURLInput.isValidHTTPNavigationURL(url),
       handoffStates[runtime.tabId] == nil,
       isBrowserOpen,
-      store.activeTab?.id == runtime.tabId,
-      let sourceTab = store.tab(id: runtime.tabId)
+      let source = activeTarget,
+      source.id == runtime.tabId
     else { return }
     guard
       let route = BrowserURLRouter.route(
@@ -177,7 +178,7 @@ extension BrowserSession {
         HandoffCardActivation(
           tabId: runtime.tabId, targetURL: targetURL, host: host, runtime: runtime,
           hasUnderlyingPage: hasUnderlyingPage, isActiveVisible: true,
-          needsURLUpdate: !hasUnderlyingPage, alwaysNotifyDisplay: false,
+          needsURLUpdate: !source.isLive && !hasUnderlyingPage, alwaysNotifyDisplay: false,
           detachUncommittedImmediately: false, trigger: .pageNavigation,
           allowsAutoOpen: true))
       return
@@ -185,15 +186,18 @@ extension BrowserSession {
       break
     }
     let current = now()
-    touchTabActiveIntoStore(sourceTab.id, now: current)
+    if !source.isLive {
+      touchTabActiveIntoStore(source.id, now: current)
+    }
     guard
       let created = store.openTab(
-        in: sourceTab.spaceId, section: .today, url: url, activate: true, now: current
+        in: source.spaceId, section: .today, url: url, activate: true, now: current
       ).value
     else { return }
+    clearActiveLiveIfLocalSpace(source.spaceId)
     transientEmptyTabIds.insert(created.id)
     visibleTabId = created.id
-    guard let newRuntime = ensureRuntime(for: created, startedFromEmptyTab: true) else {
+    guard let newRuntime = ensureRuntime(for: .tab(created), startedFromEmptyTab: true) else {
       syncActiveDisplay()
       cleaner.recount()
       return
@@ -278,29 +282,29 @@ extension BrowserSession {
   /// 裏ページを持つ案内カードを閉じて元の `WKWebView` へ復帰する（戻るボタン・`Esc` 共通）。
   @discardableResult
   func dismissActiveHandoffCard() -> Bool {
-    guard let tab = store.activeTab,
-      let state = handoffStates[tab.id],
+    guard let target = activeTarget,
+      let state = handoffStates[target.id],
       state.hasUnderlyingPage
     else { return false }
-    handoffStates.removeValue(forKey: tab.id)
-    onActiveDisplayChange?(runtimes[tab.id], false)
+    handoffStates.removeValue(forKey: target.id)
+    onActiveDisplayChange?(runtimes[target.id], false)
     return true
   }
 
-  /// 案内カードから対象ページを Orbe 内で開く（ルール ON 中は当該タブに限り対象ホストをバイパス登録する）。
+  /// 案内カードから対象ページを Orbe 内で開く（ルール ON 中は当該対象に限り対象ホストをバイパス登録する）。
   @discardableResult
   func openActiveHandoffInApp() -> Bool {
-    guard var tab = store.activeTab, let state = handoffStates[tab.id] else { return false }
-    handoffStates.removeValue(forKey: tab.id)
+    guard var target = activeTarget, let state = handoffStates[target.id] else { return false }
+    handoffStates.removeValue(forKey: target.id)
     if store.isExternalHandoffHost(state.host) {
-      bypassedHandoffHostsByTab[tab.id, default: []].insert(state.host)
+      bypassedHandoffHostsByTab[target.id, default: []].insert(state.host)
     }
-    if tab.url == nil,
+    if case .tab(let tab) = target, tab.url == nil,
       let updated = store.updateTabNavigation(tab.id, url: state.url, title: nil, now: now()).value
     {
-      tab = updated
+      target = .tab(updated)
     }
-    guard let runtime = ensureRuntime(for: tab) else { return false }
+    guard let runtime = ensureRuntime(for: target) else { return false }
     runtime.load(state.url, notify: false)
     onActiveDisplayChange?(runtime, false)
     cleaner.recount()
