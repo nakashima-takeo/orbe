@@ -16,34 +16,30 @@ import XCTest
 /// 載せたまま撮る——撮るたびに載せ直すと、面は窓から外れたときにポインタとドラッグの状態を捨てる（押したまま窓から外れた
 /// 面には離す出来事が届かない）ので、手順をまたぐドラッグとホバーが続かない。
 extension DesignFlowSnapshotTests {
-  func codeScene(
-    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
-  ) throws -> EditorCodeFixtures.Scene {
+  func codeScene() throws -> EditorCodeFixtures.Scene {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では文書を開けない")
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    return try EditorCodeFixtures.scene(
-      queriesRoot: queriesRoot, in: TestScratch.caseDir, style: style)
+    return try EditorCodeFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
   }
 
-  /// 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。面の幅はミニマップが出る幅。
+  /// view `view` を大きさ `size` の 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。既定の大きさの幅は、
+  /// エディター面にミニマップが出る幅。
   func hostedFlow(
-    _ name: String, _ scene: EditorCodeFixtures.Scene,
+    _ name: String, _ view: NSView, size: NSSize = NSSize(width: 1200, height: 480),
     steps: [(label: String, action: () -> Void)]
   ) throws {
-    let size = NSSize(width: 1200, height: 480)
-    let pane = scene.pane
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
       defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
-    window.contentView = pane
+    window.contentView = view
     defer { window.contentView = nil }
     let dir = previewDir("flows")
     for (index, step) in steps.enumerated() {
       step.action()
-      pane.layoutSubtreeIfNeeded()
-      let rep = try XCTUnwrap(pane.bitmapImageRepForCachingDisplay(in: pane.bounds))
-      pane.cacheDisplay(in: pane.bounds, to: rep)
+      view.layoutSubtreeIfNeeded()
+      let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: rep)
       let url = dir.appendingPathComponent(
         String(format: "%@_%02d_%@.png", name, index, step.label))
       try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
@@ -60,7 +56,7 @@ extension DesignFlowSnapshotTests {
       pane.window?.setContentSize(NSSize(width: width, height: 480))
     }
     try hostedFlow(
-      "editor_minimap_width", scene,
+      "editor_minimap_width", scene.pane,
       steps: settled(
         pane,
         [
@@ -72,14 +68,17 @@ extension DesignFlowSnapshotTests {
 
   /// 帯とつまみを現れ始めさせ、現れ終わるまで待つ。
   func settleFades(_ pane: EditorPaneView) {
-    _ = (pane.document?.surface as? MetalTextSurface)?.snapshot()
+    settleFades(pane.document?.surface as? MetalTextSurface)
+  }
+
+  /// 面 `surface` の帯とつまみを現れ始めさせ、現れ終わるまで待つ。
+  func settleFades(_ surface: MetalTextSurface?) {
+    _ = surface?.snapshot()
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
   }
 
-  func longScene(
-    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
-  ) throws -> (EditorCodeFixtures.Scene, EditorDocument) {
-    let scene = try codeScene(style: style)
+  func longScene() throws -> (EditorCodeFixtures.Scene, EditorDocument) {
+    let scene = try codeScene()
     let long = try scene.group.editor.open(
       scene.directory.appendingPathComponent("Long.swift"), as: .pinned)
     pumpMain(
@@ -123,7 +122,7 @@ extension DesignFlowSnapshotTests {
     var grab = NSPoint.zero
     let bar = { (y: CGFloat) in NSPoint(x: layout().verticalScrollbar.minX + 7, y: y) }
     try hostedFlow(
-      "editor_overview", scene,
+      "editor_overview", scene.pane,
       steps: settled(
         scene.pane,
         [
@@ -175,7 +174,7 @@ extension DesignFlowSnapshotTests {
     defer { scene.cleanup() }
     let pane = scene.pane
     try hostedFlow(
-      "editor_find", scene,
+      "editor_find", scene.pane,
       steps: settled(
         pane,
         [
@@ -202,7 +201,7 @@ extension DesignFlowSnapshotTests {
     let word = text.range(of: "offset")
     let field = text.range(of: ": Int")
     try hostedFlow(
-      "editor_occurrences", scene,
+      "editor_occurrences", scene.pane,
       steps: settled(
         pane,
         [

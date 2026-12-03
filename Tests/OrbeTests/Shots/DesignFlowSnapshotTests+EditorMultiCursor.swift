@@ -57,6 +57,6 @@ extension DesignFlowSnapshotTests {
       ),
       ("escape", { run("cancelOperation:") }),  // 主の 1 本へ
     ]
-    try hostedFlow("editor_multi_cursor", scene, steps: settled(pane, steps))
+    try hostedFlow("editor_multi_cursor", scene.pane, steps: settled(pane, steps))
   }
 }
