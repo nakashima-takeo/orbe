@@ -26,7 +26,7 @@ extension EditorPaneView {
   }
 
   /// 今の項目——画面が Files で、今の文書があるとき、そのファイル。画面が Changes か PR で、左の列を閉じていて、本体が
-  /// 差分のとき、キーの行き先の区画の差分。画面が PR で、左の列を閉じていて、本体が概要で、PR の中身が読めているとき、概要。
+  /// 個別の差分のとき、その差分。画面が PR で、左の列を閉じていて、本体が概要で、PR の中身が読めているとき、概要。
   private var currentItemValue: EditorShellModel.CurrentItem? {
     guard let session = group?.editor else { return nil }
     guard session.screen == .files else {

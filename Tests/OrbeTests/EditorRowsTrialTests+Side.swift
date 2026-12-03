@@ -11,85 +11,71 @@ extension EditorRowsTrialTests {
   // MARK: - 並列の型
 
   func sideBySide() throws {
-    let (window, _) = try showSide()
-    defer { window.orderOut(nil) }
+    let shown = try showSide()
+    defer { shown.window.orderOut(nil) }
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }
 
-  /// 並列の合成の型: 右の面と左の面のそれぞれの上へ、窓の出来事の配り（`NSWindow.sendEvent`。点の下の view を引いて配る
-  /// ——人の操作と同じ道）でマウスのホイールとトラックパッドの指のドラッグとはじきを流し（はじきの momentum は始まりを
-  /// 受けた面へ直接渡す）、両面の描画スレッドが最後に描いた位置を読み比べる。ホイールは、もう一方の面だけが刻みごとに描き直している（構文の色の到着・つまみの現れ消えと同じく、
-  /// その面の材料だけが変わる）間にも回す。`ORBE_EDITOR_ROWS_SCREEN` で窓を出す画面を選べる。
+  /// 並列の合成の型: 並びの view の左右の面の上へ、窓の出来事の配り（`NSWindow.sendEvent`。点の下の view を引いて
+  /// 配る——人の操作と同じ道）でマウスのホイールとトラックパッドの指のドラッグとはじきを流し（はじきの momentum は
+  /// 始まりを受けた view へ直接渡す）、並びの描画スレッドが最後に描いた位置が下へ動くかを確かめる。左右の面は並びの
+  /// 1 本のスクロールで動くので、どちらの上で動かしても並びが動く。`ORBE_EDITOR_ROWS_SCREEN` で窓を出す画面を選べる。
   func sideSynthetic() throws {
-    let (window, surfaces) = try showSide()
+    let shown = try showSide()
+    let (window, stack) = (shown.window, shown.stack)
     defer { window.orderOut(nil) }
-    let press = { (window.contentView as? SideBySideView)?.press() }
-    let fling = { (index: Int) in
-      self.scroll(surfaces[index].view, drag: 0.4, speed: 2000)
-      let momentum = self.scroll(surfaces[index].view, flick: 3000)
+    let view = stack.place.view
+    let press = { (window.contentView as? SideTrialView)?.press() }
+    let left = view.convert(NSPoint(x: view.bounds.width * 0.25, y: view.bounds.midY), to: nil)
+    let right = view.convert(NSPoint(x: view.bounds.width * 0.75, y: view.bounds.midY), to: nil)
+    let fling = { (point: NSPoint) in
+      self.scroll(view, at: point, drag: 0.4, speed: 2000)
+      let momentum = self.scroll(view, at: point, flick: 3000)
       print("[rows-trial] side momentum events delivered: \(momentum)")
-      XCTAssertGreaterThan(momentum, 0, "はじきの momentum が面に届いた")
+      XCTAssertGreaterThan(momentum, 0, "はじきの momentum が並びに届いた")
     }
     let steps: [SideStep] = [
-      SideStep(name: "wheel right") { self.wheel(surfaces[1].view, lines: -5, times: 6) },
-      SideStep(name: "wheel left") { self.wheel(surfaces[0].view, lines: -5, times: 6) },
-      SideStep(name: "right busy, wheel left") { self.wheel(surfaces[0], busy: surfaces[1]) },
-      SideStep(name: "left busy, wheel right") { self.wheel(surfaces[1], busy: surfaces[0]) },
-      SideStep(name: "trackpad right") { fling(1) },
-      SideStep(name: "trackpad left") { fling(0) },
+      SideStep(name: "wheel right") { self.wheel(view, at: right, lines: -5, times: 6) },
+      SideStep(name: "wheel left") { self.wheel(view, at: left, lines: -5, times: 6) },
+      SideStep(name: "trackpad right") { fling(right) },
+      SideStep(name: "trackpad left") { fling(left) },
       SideStep(name: "trackpad left after click") {
-        self.click(surfaces[0].view)
-        fling(0)
+        self.click(window, at: left)
+        fling(left)
       },
       SideStep(name: "trackpad right after toggle") {
         press()
         self.runShownWindow(for: 0.3)
-        fling(1)
+        fling(right)
       },
       SideStep(name: "wheel left after toggle") {
         press()
         self.runShownWindow(for: 0.3)
-        self.wheel(surfaces[0].view, lines: -5, times: 6)
+        self.wheel(view, at: left, lines: -5, times: 6)
       },
     ]
     for step in steps {
       runShownWindow(for: 0.3)
-      let before = drawnPositions(surfaces)
+      let before = drawnPosition(stack)
       step.run()
       runShownWindow(for: 1.2)
-      let after = drawnPositions(surfaces)
+      let after = drawnPosition(stack)
       print("[rows-trial] side \(step.name): before \(before) after \(after)")
-      XCTAssertNotEqual(after[1].y, before[1].y, "\(step.name): 右の面が動く")
-      XCTAssertNotEqual(after[0].y, before[0].y, "\(step.name): 左の面が動く")
-      XCTAssertEqual(after[0], after[1], "\(step.name): 止まった後、両面は同じ位置を描いている")
+      XCTAssertGreaterThan(after.y, before.y, "\(step.name): 並びが下へ動く")
     }
   }
 
-  /// `busy` の面だけが刻みごとに描き直している間に、`surface` の上でホイールを 1 目盛りずつ 6 回回す。
-  private func wheel(_ surface: MetalTextSurface, busy: MetalTextSurface) {
-    for _ in 0..<6 {
-      let until = CACurrentMediaTime() + 0.25
-      var k = 0
-      while CACurrentMediaTime() < until {
-        k += 1
-        busy.setLinkPointer(k % 2 == 0 ? CGPoint(x: 5, y: 5) : nil)
-        runShownWindow(for: 0.004)
-        if k == 20 { wheel(surface.view, lines: -1, times: 1) }
-      }
-    }
-    busy.setLinkPointer(nil)
-  }
-
-  /// マウスのホイール（行単位・段なし）を `times` 回、30ms おきに窓の配りへ通す。
-  func wheel(_ view: NSView, lines: Int32, times: Int) {
+  /// マウスのホイール（行単位・段なし）を `times` 回、30ms おきに、窓の座標の点 `point`（省けば `view` の中央）で
+  /// 窓の出来事の配りへ通す。
+  func wheel(_ view: NSView, at point: NSPoint? = nil, lines: Int32, times: Int) {
     guard let window = view.window else { return }
+    let point = point ?? view.centerInWindow
     for _ in 0..<times {
       guard
         let event = CGEvent(
           scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0,
           wheel3: 0)
       else { continue }
-      let point = view.centerInWindow
       event.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
       event.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
       if let scroll = NSEvent(cgEvent: event) { window.sendEvent(scroll) }
@@ -97,9 +83,8 @@ extension EditorRowsTrialTests {
     }
   }
 
-  fileprivate func click(_ view: NSView) {
-    guard let window = view.window else { return }
-    let point = view.centerInWindow
+  /// 窓の座標の点 `point` を押して離す。
+  private func click(_ window: NSWindow, at point: NSPoint) {
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       if let event = NSEvent.mouseEvent(
         with: type, location: point, modifierFlags: [], timestamp: CACurrentMediaTime(),
@@ -110,16 +95,14 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// 面の描画スレッドが最後に描いたコマの位置。
-  fileprivate func drawnPositions(_ surfaces: [MetalTextSurface]) -> [SIMD2<Double>] {
-    let ids = surfaces.map(\.place.id)
-    return RenderThread.shared.performAndWait { renderer in
-      ids.map { renderer.place($0)?.drawnPosition ?? SIMD2(-1, -1) }
-    }
+  /// 並びの描画スレッドが最後に描いたコマの位置。
+  private func drawnPosition(_ stack: MetalSurfaceStack) -> SIMD2<Double> {
+    let id = stack.place.id
+    return RenderThread.shared.performAndWait { $0.place(id)?.drawnPosition ?? SIMD2(-1, -1) }
   }
 
-  /// 並列の 2 面の窓を前面に出す。
-  fileprivate func showSide() throws -> (NSWindow, [MetalTextSurface]) {
+  /// 並列の 2 面を、面の並びの、左右の面の区画（差分の並びと同じ載せ方）に載せた窓を前面に出す。
+  private func showSide() throws -> ShownSide {
     let (old, new) = Self.sideSample()
     let registry = LanguageRegistry(
       queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent())
@@ -147,23 +130,26 @@ extension EditorRowsTrialTests {
       LineDiff.hunks(base: old, current: TextRope(new), limit: EditorDiff.hunkLimit),
       old: DiffRows.Side(TextRope(old)), new: DiffRows.Side(TextRope(new)))
     let rows = [side.left, side.right]
-    let toggle = SideRowsToggle(surfaces: panes.map(\.surface), rows: rows)
-    window.contentView = SideBySideView(surfaces: panes.map(\.surface), toggle: toggle)
     for (pane, rows) in zip(panes, rows) {
       pane.surface.setPresentation(DiffStyle.side, rows: rows)
       pane.surface.isEditable = false
     }
-    panes[1].surface.shareScroll(with: panes[0].surface)
+    let stack = MetalSurfaceStack(style: EditorStyle.make())
+    let toggle = SideRowsToggle(surfaces: panes.map(\.surface), rows: rows)
+    let content = SideTrialView(
+      stack: stack, left: panes[0].surface, right: panes[1].surface, toggle: toggle)
+    window.contentView = content
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    window.makeFirstResponder(panes[1].surface.responder)
+    window.makeFirstResponder(stack.responder)
+    stack.keySurface = panes[1].surface
     runShownWindow(for: 0.5)
     print(
       "[rows-trial] window \(window.frame) screen \(String(describing: window.screen?.localizedName))"
     )
     let documents = panes.map(\.document)
-    addTeardownBlock { _ = documents }
-    return (window, panes.map(\.surface))
+    addTeardownBlock { _ = (documents, content) }
+    return ShownSide(window: window, stack: stack)
   }
 
   /// 200KB の Swift の 2 版——17 行ごとに 1 行を 2 行に書き換え、29 行ごとに 1 行を消し、23 行ごとに 3 行を足したもの。
@@ -192,24 +178,40 @@ private struct SideStep {
   let run: () -> Void
 }
 
-/// 並列の型の窓の中身——2 面を左右に並べ（間に 1px の区切り）、下に「並びを置き直す」を置く。
+/// 前面に出した並列の窓と、その面の並び。
 @MainActor
-private final class SideBySideView: NSView {
-  private let surfaces: [MetalTextSurface]
-  private let separator = NSView()
+private struct ShownSide {
+  let window: NSWindow
+  let stack: MetalSurfaceStack
+}
+
+/// 並列の型の窓の中身——左右の面の区画 1 つの面の並びを上に、下に「並びを置き直す」を置く。境は差分の並びと同じ線・
+/// 当たり・強調で、引けば左の幅が並びの幅の 20〜80% で変わり、ダブルクリックで
+/// 等分に戻る。
+@MainActor
+private final class SideTrialView: NSView, SurfaceStackDelegate {
+  private let stack: MetalSurfaceStack
+  private let left: MetalTextSurface
+  private let right: MetalTextSurface
   private let button: NSButton
   private let toggle: SideRowsToggle
+  /// 左の面の幅の、並びの幅に対する比。
+  private var ratio: CGFloat = 0.5
   private static let strip: CGFloat = 36
 
-  init(surfaces: [MetalTextSurface], toggle: SideRowsToggle) {
-    self.surfaces = surfaces
+  init(
+    stack: MetalSurfaceStack, left: MetalTextSurface, right: MetalTextSurface,
+    toggle: SideRowsToggle
+  ) {
+    self.stack = stack
+    self.left = left
+    self.right = right
     self.toggle = toggle
     button = NSButton(title: "並びを置き直す", target: toggle, action: #selector(SideRowsToggle.toggle))
     super.init(frame: .zero)
     wantsLayer = true
-    separator.wantsLayer = true
-    for surface in surfaces { addSubview(surface.view) }
-    addSubview(separator)
+    stack.delegate = self
+    addSubview(stack.view)
     addSubview(button)
   }
 
@@ -220,21 +222,41 @@ private final class SideBySideView: NSView {
 
   override var isFlipped: Bool { true }
 
+  private func apply() {
+    let layout = StackLayout(
+      leftWidth: (stack.view.bounds.width * ratio).rounded(),
+      divider: StackLayout.Divider(
+        width: Theme.Stroke.hairline, color: EditorStyle.hairline(Theme.Opacity.editorDiffDivider),
+        hitWidth: Theme.Layout.editorDiffDividerHandle,
+        highlight: StackLayout.DividerHighlight(
+          color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
+    stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: left, right: right))], layout: layout)
+  }
+
   override func layout() {
     super.layout()
     effectiveAppearance.performAsCurrentDrawingAppearance {
       layer?.backgroundColor = Theme.Color.bgBase.cgColor
-      separator.layer?.backgroundColor =
-        EditorStyle.hairline(Theme.Opacity.editorDiffDivider).cgColor
     }
     let height = max(0, bounds.height - Self.strip)
-    let each = (bounds.width - 1) / 2
-    for (index, surface) in surfaces.enumerated() {
-      surface.view.frame = NSRect(x: CGFloat(index) * (each + 1), y: 0, width: each, height: height)
-    }
-    separator.frame = NSRect(x: each, y: 0, width: 1, height: height)
+    stack.view.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+    apply()
     button.sizeToFit()
     button.frame.origin = NSPoint(x: 12, y: height + (Self.strip - button.frame.height) / 2)
+  }
+
+  func stackDidChangeSections(_ stack: any SurfaceStack) {}
+  func stackDidChangeKeySurface(_ stack: any SurfaceStack) {}
+
+  func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
+    ratio = min(max(left / max(1, stack.view.bounds.width), 0.2), 0.8)
+    apply()
+  }
+
+  func stackDidDoubleClickDivider(_ stack: any SurfaceStack) {
+    ratio = 0.5
+    apply()
   }
 }
 

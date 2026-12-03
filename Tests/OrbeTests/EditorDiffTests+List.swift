@@ -1,0 +1,185 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+@testable import OrbeEditorEngine
+
+/// 一覧の差分の並び——複数のファイルの区画を 1 本のスクロールに並べ、見えている範囲の近くの区画だけ差分を用意し、外れた区画を
+/// 手放す。見出しのトグルでそのファイルだけを畳み、開き直せる。外から行を見せる頼みは、畳んだファイルを開いてその行へ送る。
+/// 区画の中の作業ツリーの面で打って ⌘S で保存できる。見せ方と左右の境は全部のファイルで共通。一覧は先頭から出し、通り過ぎた
+/// ファイルの Files での位置を動かさない。
+///
+/// 壊れると何が起きるか: 数千のファイルの一覧で全部の差分を作って固まる・遠くへ送っても前の差分を持ち続ける・トグルで別の
+/// ファイルが畳まれる・畳んだファイルの行を見せる頼みが何もしない・一覧の中で打った字を保存できない・ファイルごとに見せ方や
+/// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる。
+extension EditorDiffTests {
+  /// 60 行のファイル `count` 個（どれも 30 行目を書き換えた作業ツリーの変更）。パスは f00.txt から。
+  private func changedFiles(_ count: Int) throws -> [String] {
+    let paths = (0..<count).map { String(format: "f%02d.txt", $0) }
+    let lines = (0..<60).map { "line \($0)" }
+    for path in paths { try repo.write(path, lines.joined(separator: "\n") + "\n") }
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "files"]).isSuccess)
+    var changed = lines
+    changed[30] = "CHANGED 30"
+    for path in paths { try repo.write(path, changed.joined(separator: "\n") + "\n") }
+    return paths
+  }
+
+  /// 作業ツリーの変更 `paths` の一覧を Changes の画面に開き、見えている区画が用意されるまで待つ。
+  private func openList(_ tab: TerminalTab, _ paths: [String]) throws -> EditorDiffList {
+    tab.group.editor.selectScreen(.changes)
+    let list = try tab.group.editor.openDiffList(
+      paths.map { id($0, .workingTree) }, lead: nil, on: .changes)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: {
+        let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
+        return !visible.isEmpty && visible.allSatisfy { list.diff(of: $0)?.content == .ready }
+      }, "見えている区画の差分が揃う")
+    return list
+  }
+
+  private func stack(_ list: EditorDiffList) throws -> MetalSurfaceStack {
+    try XCTUnwrap(list.stack as? MetalSurfaceStack)
+  }
+
+  /// 用意するのは見えている範囲の近くの区画だけで、遠くへ送ると、外れた区画を手放して行き先の近くを用意する（キーの行き先の
+  /// 区画は範囲の外でも手放さない）。用意している数はファイルの数に依らず、見えている高さで頭打ちになる。
+  func testAListPreparesOnlyTheNearbySectionsAndReleasesTheFarOnes() throws {
+    let paths = try changedFiles(30)
+    let (tab, _) = tab()
+    let list = try openList(tab, paths)
+    pumpMain(until: { !list.preparingScheduled }, "近くの区画を用意し終える")
+    let near = Set(list.stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
+    XCTAssertEqual(Set(list.prepared.keys), near, "用意しているのは近くの区画")
+    XCTAssertLessThan(list.prepared.count, paths.count / 2, "前提: 全部は用意しない")
+    let first = id(paths[0], .workingTree)
+    XCTAssertTrue(list.stack.visibleSections.first == AnyHashable(first), "一覧は先頭から出す")
+
+    let last = id(paths[paths.count - 1], .workingTree)
+    list.stack.scroll(toSection: AnyHashable(last))
+    try stack(list).place.flush()
+    pumpMain(
+      until: { !list.preparingScheduled && list.diff(of: last)?.content == .ready },
+      "行き先の近くを用意する")
+    XCTAssertTrue(list.stack.keySurface === list.diff(of: first)?.newSurface, "前提: キーの行き先は先頭の区画")
+    XCTAssertNil(list.diff(of: id(paths[1], .workingTree)), "遠くへ外れた区画は手放す")
+    let nearLast = Set(list.stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
+    XCTAssertEqual(
+      Set(list.prepared.keys), nearLast.union([first]),
+      "用意しているのは行き先の近くの区画と、範囲の外でもキーの行き先の区画")
+  }
+
+  /// 見出しのトグルは、そのファイルだけを見出しだけにし、もう一度押すと開き直す。畳んでも、帯を押して開いた未変更行は残る。
+  func testTheHeaderToggleCollapsesOnlyThatFileAndReopensIt() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab()
+    let list = try openList(tab, paths)
+    let (a, b) = (id(paths[0], .workingTree), id(paths[1], .workingTree))
+    pumpMain(until: { list.diff(of: b)?.content == .ready }, "2 番目の区画を用意する")
+    let diffB = try XCTUnwrap(list.diff(of: b))
+    diffB.surface(try XCTUnwrap(diffB.shownSurfaces.first), didPressFold: 0)
+    let opened = diffB.folding.opened
+    XCTAssertFalse(opened.isEmpty, "前提: 帯を押して未変更行を開いた")
+
+    try XCTUnwrap(list.headers[b]).zone(.pressed(DiffHeaderControl.toggle))
+    XCTAssertTrue(list.isCollapsed(b))
+    if case .none = list.body(of: b) {} else { XCTFail("畳んだ区画は見出しだけ") }
+    XCTAssertFalse(list.isCollapsed(a), "ほかのファイルは畳まれない")
+    if case .surface = list.body(of: a) {} else { XCTFail("ほかのファイルは中身を出したまま") }
+    XCTAssertEqual(list.headers[b]?.value?.collapsed, true, "見出しのトグルは畳んだ状態を示す")
+
+    try XCTUnwrap(list.headers[b]).zone(.pressed(DiffHeaderControl.toggle))
+    XCTAssertFalse(list.isCollapsed(b))
+    pumpMain(until: { list.diff(of: b)?.content == .ready }, "開き直すと差分を用意する")
+    if case .surface = list.body(of: b) {} else { XCTFail("開き直すと中身が出る") }
+    XCTAssertEqual(list.diff(of: b)?.folding.opened, opened, "開いた未変更行は残る")
+  }
+
+  /// 外から畳んだファイルの行を見せるよう頼むと、そのファイルを開き、その行が見える位置へ送る。
+  func testRevealingALineOfACollapsedFileOpensItAndShowsTheLine() throws {
+    let paths = try changedFiles(12)
+    let (tab, _) = tab()
+    let list = try openList(tab, paths)
+    let target = id(paths[9], .workingTree)
+    list.setCollapsed(true, of: target)
+
+    list.reveal(.line(DiffLine(version: .new, line: 30)), in: target)
+    XCTAssertFalse(list.isCollapsed(target), "畳みを解く")
+    pumpMain(
+      until: {
+        guard let diff = list.diff(of: target), let surface = diff.newSurface as? MetalTextSurface
+        else { return false }
+        surface.flush()
+        return diff.lineReveal == nil && surface.viewport.lines.contains { $0.contains(30) }
+      }, "その行が見える")
+  }
+
+  /// 一覧の中の作業ツリーの区画で打つと、そのファイルの文書に入り、⌘S でそのファイルを保存する。
+  func testTypingInAListSectionAndSavingWritesThatFile() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let list = try openList(tab, paths)
+    let key = id(paths[1], .workingTree)
+    pumpMain(until: { list.diff(of: key)?.content == .ready }, "2 番目の区画を用意する")
+    let diff = try XCTUnwrap(list.diff(of: key))
+    let surface = try engine(diff.newSurface)
+    pane.focusDiff(surface)
+    XCTAssertTrue(list.keyDiff === diff, "キーの行き先の区画")
+    surface.selectedRange = NSRange(location: 0, length: 0)
+    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    XCTAssertTrue(try XCTUnwrap(diff.document).isDirty)
+
+    XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
+    XCTAssertFalse(try XCTUnwrap(diff.document).isDirty)
+    XCTAssertTrue(
+      try String(contentsOf: repo.url(paths[1]), encoding: .utf8).hasPrefix("Zline 0\n"),
+      "打った区画のファイルを保存する")
+    XCTAssertTrue(
+      try String(contentsOf: repo.url(paths[0]), encoding: .utf8).hasPrefix("line 0\n"),
+      "ほかのファイルは変わらない")
+  }
+
+  /// 並列の幅では、用意している全部のファイルが並列で出て、境を動かすと全部の左右の幅が同じに変わる。
+  func testTheModeAndTheDividerAreSharedByEveryFile() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab(width: Self.sideWidth)
+    let pane = tab.group.view.editor
+    let list = try openList(tab, paths)
+    let keys = paths.map { id($0, .workingTree) }
+    pumpMain(
+      until: { keys.allSatisfy { list.diff(of: $0)?.shownSurfaces.count == 2 } }, "全部のファイルが並列")
+    pane.moveDiffDivider(toLeft: 600)
+    for key in keys {
+      let diff = try XCTUnwrap(list.diff(of: key))
+      XCTAssertEqual(try engine(diff.oldSurface).size.width, 600, "\(key.path): 左の幅は共通")
+    }
+  }
+
+  /// 一覧は先頭から出し、最初の変更へ送らない。一覧を通り過ぎたファイルは、Files で見せていた位置のまま戻る。
+  func testAListStartsAtTheTopAndKeepsTheFilesPosition() throws {
+    let paths = try changedFiles(2)
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url(paths[0]), as: .pinned)
+    let surface = try engine(document.surface)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    surface.scroll(toFirstLine: 45)
+    surface.flush()
+    let filesTop = surface.viewport.top
+
+    let list = try openList(tab, paths)
+    let key = id(paths[0], .workingTree)
+    XCTAssertTrue(list.diff(of: key)?.document === document, "前提: 区画の新しい側は開いている文書")
+    XCTAssertTrue(list.stack.visibleSections.first == AnyHashable(key), "先頭の区画から出す")
+    XCTAssertEqual(try stack(list).place.scroll.peek(at: CACurrentMediaTime()).position.y, 0)
+
+    tab.group.editor.show(document)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
+  }
+}

@@ -4,9 +4,9 @@ import OrbeEditorCore
 /// 差分のファイルの見出し——差分の並びが区画ごとに描く絵（→ `DiffHeaderZone`）。pane は見出しの値を導く材料（左の列の
 /// 一覧が持つファイルの事実と行数）を並びへ渡し、押されたときの操作と、見出しと同じ口のキー（v・c）を受ける。
 extension EditorPaneView {
-  /// 上のバーの今の項目に反映する、本体の差分のキーの行き先の区画の値（本体が差分の並びでなければ nil）。
+  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil。一覧の間は今の項目を出さない）。
   var headerSubject: DiffFileHeader.Subject? {
-    diffList?.keyDiff.map(DiffFileHeader.Subject.init)
+    diff.map(DiffFileHeader.Subject.init)
   }
 
   /// 区画 `key` の見出しの事実と行数（区画の差分 `diff` を用意していなければ `diff` に nil を渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には
@@ -34,24 +34,26 @@ extension EditorPaneView {
     state.setViewed(!state.isViewed(key.path), paths: [key.path])
   }
 
-  /// PR の画面のキー v: 本体の PR の diff のファイルの確認済みを付け外しする（見出しの「確認済みにする」と同じ口）。修飾の無い
-  /// 字のキーは key equivalent として pane に届かず、first responder の keyDown へ直行する（読むだけの面は黙って捨てる）ので、
-  /// ここで拾う。働くのは、本体が個別の差分で、見出しに確認済みの部品が出ていて、焦点が次のどれかにあるとき（どれも字を
-  /// 打てない場所）: キーの行き先が読むだけの本文である、差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR の
-  /// パネルの列。焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いて
-  /// から付け外しし、開けなければビープ音を鳴らして拒否する。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
+  /// PR の画面のキー v: 本体の PR の差分の並びの、キーの行き先の区画のファイル（個別の差分ならそのファイル）の確認済みを
+  /// 付け外しする（見出しの「確認済みにする」と同じ口。キー c と同じ区画に効く）。修飾の無い字のキーは key equivalent として
+  /// pane に届かず、first responder の keyDown へ直行する（読むだけの面は黙って捨てる）ので、ここで拾う。働くのは、その区画の
+  /// 見出しに確認済みの部品が出ていて、焦点が次のどれかにあるとき（どれも字を打てない場所）: キーの行き先が読むだけの本文で
+  /// ある、差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR のパネルの列（本体が個別の差分のときだけ）。
+  /// 焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いてから付け外しし、開けなければ
+  /// ビープ音を鳴らして拒否する。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
   func handleViewedKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
-      group?.editor.screen == .pullRequest, let diff,
-      headerFacts(diff.id, diff).0.viewed != nil, let place = viewedKeyPlace()
+      group?.editor.screen == .pullRequest, let list = diffList, let diff = list.keyDiff,
+      headerFacts(diff.id, diff).0.viewed != nil, let place = viewedKeyPlace(),
+      place == .body || list.shape == .single
     else { return false }
     guard !event.isARepeat else { return true }
     if place == .list, !alignBodyWithListSelection() {
       NSSound.beep()
       return true
     }
-    if let diff = self.diff { toggleViewed(diff.id) }
+    if let diff = diffList?.keyDiff { toggleViewed(diff.id) }
     return true
   }
 
