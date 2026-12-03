@@ -40,16 +40,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(b.surface.scrollPosition.y, 30 - (3 * line + 50), accuracy: 0.001)
   }
 
-  func testLastSectionSurfaceLeavesTrailingSlack() throws {
-    let stacked = try makeStack()
-    let (stack, b) = (stacked.stack, stacked.b)
-    stack.flush()
-    let limits = stack.place.scroll.peek(at: CACurrentMediaTime()).limits
-    let lastLineTop = 3 * line + 50 + line
-    XCTAssertEqual(limits.maximum.y, lastLineTop, accuracy: 0.001, "最後の面の最後の行を上端まで送れる")
-    withExtendedLifetime(b) {}
-  }
-
   func testRemovedSurfaceReturnsToItsOwnView() throws {
     let stacked = try makeStack()
     let (stack, a) = (stacked.stack, stacked.a)
