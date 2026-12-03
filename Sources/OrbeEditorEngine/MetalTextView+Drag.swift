@@ -30,11 +30,11 @@ extension MetalTextView: NSDraggingSource {
     draggedRange = selection
     let item = NSDraggingItem(pasteboardWriter: text.substring(selection) as NSString)
     let (frame, image) = dragImage(selection, text)
-    item.setDraggingFrame(frame, contents: image)
+    item.setDraggingFrame(surface.viewRect(frame), contents: image)
     beginDraggingSession(with: [item], event: event, source: self)
   }
 
-  /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（view の座標）。本文と同じ行の組版で組んだ行（折り
+  /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（面の座標）。本文と同じ行の組版で組んだ行（折り
   /// 返した行は段）から、選択の中の字を描き、矩形はその行の、選択の地と同じ見た目の区間を囲む（右から左の字が混ざる行でも、
   /// 選んだ字が矩形の中に入る）。行の中に選んだ字が無ければ、選択の端に幅 1 の矩形を置く。
   private func dragImage(_ selection: NSRange, _ text: TextRope) -> (NSRect, NSImage) {
@@ -136,14 +136,15 @@ extension MetalTextView: NSDraggingSource {
   /// 右列（ミニマップと縦スクロールバー）の上は本文の外として扱い、送らず、戻ったとき上にいた時間ぶん跳ばない。本文に重なる
   /// 横スクロールバーの上は、落とさないが帯の中なら送る。
   func draggingUpdated(_ sender: NSDraggingInfo, now: CFTimeInterval) -> NSDragOperation {
-    let point = convert(sender.draggingLocation, from: nil)
-    let under = place?.surface(at: point)
+    let viewPoint = convert(sender.draggingLocation, from: nil)
+    let under = place?.surface(at: viewPoint)
     if let dropSurface, dropSurface !== under { dropSurface.inputScope { showDrop(nil) } }
     dropSurface = under
     guard let surface = under else { return [] }
+    let point = surface.local(viewPoint)
     var operation: NSDragOperation = []
     surface.input {
-      let area = overview.area(at: point)
+      let area = overview.area(at: viewPoint)
       if area == .minimap || area == .vertical {
         dropScrollTime = nil
       } else {
@@ -187,13 +188,13 @@ extension MetalTextView: NSDraggingSource {
   }
 
   private func performDrop(_ sender: NSDraggingInfo) -> Bool {
-    let point = convert(sender.draggingLocation, from: nil)
-    guard let surface = dropSurface, overview.area(at: point) == nil else {
+    let viewPoint = convert(sender.draggingLocation, from: nil)
+    guard let surface = dropSurface, overview.area(at: viewPoint) == nil else {
       showDrop(nil)
       return false
     }
     let site: EditingSite
-    switch surface.target(at: point) {
+    switch surface.target(at: surface.local(viewPoint)) {
     case .body: site = surface.bodySite
     case .field(let field): site = field
     case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand:
@@ -235,7 +236,7 @@ extension MetalTextView: NSDraggingSource {
   /// ときだけ見る（入力欄へは写す）。ファイルは本文の場だけが受ける（入力欄は文字だけ受ける）。
   private func dropPlan(_ info: NSDraggingInfo, site: EditingSite) -> DropPlan {
     guard let surface = dropSurface else { return DropPlan() }
-    let point = convert(info.draggingLocation, from: nil)
+    let point = surface.local(convert(info.draggingLocation, from: nil))
     let board = info.draggingPasteboard
     let own = (info.draggingSource as? MetalTextView) === self && site.isBody
     return DropRules.plan(

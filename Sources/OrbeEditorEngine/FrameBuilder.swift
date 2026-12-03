@@ -239,7 +239,7 @@ final class FrameBuilder {
     let g = Geometry(
       scale: s, width: Double(source.pixels.width), height: Double(source.pixels.height),
       scrollX: (source.position.x * s).rounded(), scrollY: (source.position.y * s).rounded(),
-      top: (Double(source.material.arrangement.stacked ? 0 : config.topInset) * s).rounded(),
+      top: (Double(source.material.arrangement.topInset(config.topInset)) * s).rounded(),
       lineHeight: Double(config.lineHeight) * s,
       column: (Double(layout.column) * s).rounded(),
       textRight: (Double(layout.text.maxX) * s).rounded(), rows: rows)

@@ -123,7 +123,7 @@ final class SurfaceStackInputTests: EngineTestCase {
   func testRemovingTheKeySurfaceLeavesNoKeySurface() throws {
     let s = try hostedStack()
     try click(s, at: point(s, s.b, top: topB, row: 0, column: 0))
-    s.stack.setSections([StackSection(id: "a", body: .surface(s.a.surface))])
+    s.stack.setSections([StackSection(id: "a", body: .surface(s.a.surface))], layout: StackLayout())
     XCTAssertNil(s.stack.keySurfaceIfMounted)
     XCTAssertFalse(s.b.surface.focused)
   }

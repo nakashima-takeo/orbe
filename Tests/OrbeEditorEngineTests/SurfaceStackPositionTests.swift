@@ -47,11 +47,12 @@ final class SurfaceStackPositionTests: EngineTestCase {
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
     let s = try makeStack()
     place(s.stack, y: topB + 2 * line)
-    s.stack.setSections([
-      StackSection(id: "a", body: .surface(s.a.surface)),
-      StackSection(id: "gap2", body: .space(estimatedHeight: 200)),
-      StackSection(id: "b", body: .surface(s.b.surface)),
-    ])
+    s.stack.setSections(
+      [
+        StackSection(id: "a", body: .surface(s.a.surface)),
+        StackSection(id: "gap2", body: .space(estimatedHeight: 200)),
+        StackSection(id: "b", body: .surface(s.b.surface)),
+      ], layout: StackLayout())
     s.stack.flush()
     XCTAssertEqual(s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "基準の面の見えている先頭の行は動かない")
     XCTAssertEqual(s.stack.position.y, 540 + 200 + 2 * line, accuracy: 0.001)
@@ -86,10 +87,11 @@ final class SurfaceStackPositionTests: EngineTestCase {
   func testRemovedAnchorPutsTheNextSectionAtTheTop() throws {
     let s = try makeStack()
     place(s.stack, y: 560)
-    s.stack.setSections([
-      StackSection(id: "a", body: .surface(s.a.surface)),
-      StackSection(id: "b", body: .surface(s.b.surface)),
-    ])
+    s.stack.setSections(
+      [
+        StackSection(id: "a", body: .surface(s.a.surface)),
+        StackSection(id: "b", body: .surface(s.b.surface)),
+      ], layout: StackLayout())
     s.stack.flush()
     XCTAssertEqual(s.stack.position.y, 540, accuracy: 0.001, "消えた空きのすぐ後ろの区画の頭を上端に")
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)

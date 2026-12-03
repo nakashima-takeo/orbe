@@ -41,8 +41,8 @@ final class MetalTextSurface: TextSurface {
   var stackedLimits: LimitsUpdate?
   /// 載っている置き場。
   var place: SurfacePlace { stackPlace ?? ownPlace }
-  /// 上端の余白（面の並びに載っている間は 0）。
-  var topInset: CGFloat { arrangement.stacked ? 0 : config.topInset }
+  /// 上端の余白（面の並びに載っている間は、区画の見出しの高さ）。
+  var topInset: CGFloat { arrangement.topInset(config.topInset) }
   var view: NSView { ownPlace.view }
   var responder: NSView { ownPlace.view }
   weak var delegate: TextSurfaceDelegate? {

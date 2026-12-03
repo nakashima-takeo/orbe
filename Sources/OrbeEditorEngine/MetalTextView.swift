@@ -162,7 +162,10 @@ final class MetalTextView: TextSurfaceInputView {
     observers = []
     guard let newWindow else {
       pointer.cancel()
-      place?.inputScope { overview.cancel() }
+      place?.inputScope {
+        overview.cancel()
+        place?.stack?.cancelPress()
+      }
       surface?.primarySite?.editor.finishComposition(.commit)
       return
     }
@@ -271,15 +274,22 @@ final class MetalTextView: TextSurfaceInputView {
   }
 
   /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。俯瞰の上の押下は俯瞰が受ける
-  /// （テキストの選択・ドラッグ＆ドロップは始まらない。窓からは焦点を取らない子 `OverviewHitView` を経て届く）。
+  /// （テキストの選択・ドラッグ＆ドロップは始まらない。窓からは焦点を取らない子 `OverviewHitView` を経て届く）。面の並びの
+  /// 見出し・絵だけの区画・境・つまみの上の押下は並びが受け、離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の
+  /// 点で渡す。
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
+    if composing, inputContext?.handleEvent(event) == true { return }
+    if let place, let stack = place.stack {
+      var used = false
+      place.inputScope { used = stack.mouseDown(event, at: point) }
+      if used { return }
+    }
     guard let surface = place?.surface(at: point) else { return }
     surface.userDidInput()
-    if composing, inputContext?.handleEvent(event) == true { return }
     surface.input {
       if overview.mouseDown(at: point) { return }
-      let target = surface.target(at: point)
+      let target = surface.target(at: surface.local(point))
       place?.press(surface, target)
       pointer.surface = surface
       pointer.mouseDown(event, in: self, target: target)
@@ -289,6 +299,10 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseDragged(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
+    if let place, let stack = place.stack, stack.press != nil {
+      place.inputScope { _ = stack.mouseDragged(to: point) }
+      return
+    }
     pointer.surface?.input {
       if overview.mouseDragged(to: point) { return }
       pointer.mouseDragged(event, in: self)
@@ -298,6 +312,10 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseUp(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
+    if let place, let stack = place.stack, stack.press != nil {
+      place.inputScope { _ = stack.mouseUp(at: point) }
+      return
+    }
     pointer.surface?.input {
       if overview.mouseUp(at: point) { return }
       pointer.mouseUp(event, in: self)

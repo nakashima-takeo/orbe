@@ -76,6 +76,12 @@ final class SurfacePlace {
     return surface
   }
 
+  /// 面 `surface` の描く矩形の左上（view の座標。面の並びの左右の面の区画の右の面は、境の線の右）。
+  func origin(of surface: MetalTextSurface) -> CGPoint {
+    guard let stack else { return .zero }
+    return CGPoint(x: stack.frame(of: surface).x, y: 0)
+  }
+
   /// 面 `surface` の点の下の行き先 `target` を押した。面の並びでは、本文・入力欄・絵の差し込みの選べる文を押せば、その面が
   /// キーの行き先になる。
   func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
@@ -128,6 +134,7 @@ final class SurfacePlace {
 
   func appearanceDidChange() {
     for surface in surfaces { surface.appearanceDidChange() }
+    stack?.appearanceDidChange()
   }
 
   func setCaretBlinks(_ blinks: Bool) {
@@ -205,6 +212,7 @@ final class SurfacePlace {
       guard scroll.apply(input) else { return }
       wake()
       for surface in group.flatMap(\.surfaces) { surface.refreshViewport() }
+      stack?.refreshSections()
     }
   }
 
@@ -212,6 +220,7 @@ final class SurfacePlace {
   /// 変換していれば、候補窓を新しい送りに付いてこさせる。
   func scrollDidAdvance() {
     for surface in scrollGroup.flatMap(\.surfaces) { surface.refreshViewport() }
+    stack?.refreshSections()
     for surface in surfaces {
       if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
         site.inputMethodCoordinatesDidChange()

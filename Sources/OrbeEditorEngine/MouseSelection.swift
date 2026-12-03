@@ -72,7 +72,7 @@ final class MouseSelection: NSObject {
   var edge: Edge?
   var link: CADisplayLink?
   var lastFrame: CFTimeInterval?
-  /// 最後のポインタの位置（view の座標）。
+  /// 最後のポインタの位置（押している面の座標）。
   var point = CGPoint.zero
   weak var view: NSView?
   /// 押してからこれ以上動けばドラッグ（URL を開かない・本文のドラッグを始める）。
@@ -100,7 +100,7 @@ final class MouseSelection: NSObject {
 
   /// 押下を受け始める（焦点を取る）。
   private func begin(_ event: NSEvent, in view: NSView) {
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     self.view = view
     view.window?.makeFirstResponder(view)
   }
@@ -112,7 +112,7 @@ final class MouseSelection: NSObject {
     guard let surface else { return }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     guard !flags.contains(.control) else { return }
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     guard let hit = site.hit(point), hit.area != .marks, hit.area != .overview,
       hit.area != .numbers || hit.onLine, let text = site.editingEnvironment()?.text
     else { return }
@@ -247,7 +247,7 @@ final class MouseSelection: NSObject {
     case .text, .numbers:
       break
     }
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     let area = surface.surfaceLayout.text
     let column = area.minX
     if point.y < surface.topInset {
@@ -275,7 +275,7 @@ final class MouseSelection: NSObject {
   /// する（どちらのドラッグも横に送らない）。
   private func dragVertically(_ event: NSEvent, in view: NSView) {
     guard let surface else { return }
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     if point.y < surface.topInset {
       autoscroll(.above(surface.topInset - point.y))
     } else if point.y > view.bounds.height {
@@ -293,10 +293,10 @@ final class MouseSelection: NSObject {
       site?.editor.select(CursorList(Cursor(offset, upstream: upstream)), reveal: .minimal)
       return
     }
-    if releasePress(at: view.convert(event.locationInWindow, from: nil)) { return }
+    if releasePress(at: local(event.locationInWindow, in: view)) { return }
     guard case .link(let url, let down) = drag, let surface else { return }
     guard Self.moved(event, from: down) <= Self.clickSlop,
-      surface.link(at: view.convert(event.locationInWindow, from: nil)) == url
+      surface.link(at: local(event.locationInWindow, in: view)) == url
     else { return }
     surface.host?.openLink(url)
   }
@@ -304,6 +304,12 @@ final class MouseSelection: NSObject {
   /// 押した位置（窓の座標）から動いた距離。
   private static func moved(_ event: NSEvent, from down: NSPoint) -> CGFloat {
     hypot(event.locationInWindow.x - down.x, event.locationInWindow.y - down.y)
+  }
+
+  /// 窓の座標の点を、押している面の座標にしたもの（→ `MetalTextSurface.local`）。
+  func local(_ windowPoint: NSPoint, in view: NSView) -> CGPoint {
+    let point = view.convert(windowPoint, from: nil)
+    return surface?.local(point) ?? point
   }
 
   /// 押している間に窓から外れた（mouse-up が届かない）。

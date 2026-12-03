@@ -123,14 +123,16 @@ extension SurfacePlace {
     return true
   }
 
-  /// 面の並びの置き場を出す——版 N（置き場の材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置を
-  /// スクロールの箱へ置き、置き場のロックの中で、置き場の材料と、出す前の状態を持つ面の材料を書く（置き場の材料は面だけが
-  /// 変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で描く）。面の範囲は面に覚える。ずらすか置けば、
-  /// 載っている面の見えている範囲を知らせ直す。
+  /// 面の並びの置き場を出す——出した後に見せる位置の近くの区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、
+  /// 見えている先頭を保つずらし・並びの範囲・置いた位置をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の
+  /// 状態を持つ面の材料を書く（置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で
+  /// 描く）。面の範囲は面に覚える。ずらすか置けば、載っている面の見えている範囲を知らせ直す。見えている区画か近くの区画が
+  /// 変われば、載せる側へ知らせる。
   private func flushStack(_ stack: MetalSurfaceStack, _ box: PlaceBox) -> Bool {
     FlushScheduler.shared.cancel(self)
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
     guard !changed.isEmpty || stack.isDirty || stack.pendingPosition != nil else { return false }
+    stack.paintHeaders(at: stack.shownPosition.y)
     let shift = stack.anchorShift(at: CACurrentMediaTime())
     let placed = stack.pendingPosition
     let outs = changed.map { surface in
@@ -160,6 +162,7 @@ extension SurfacePlace {
     if shift != 0 || placed != nil || reshaped {
       for surface in stack.mounted { surface.refreshViewport() }
     }
+    stack.refreshSections()
     return true
   }
 

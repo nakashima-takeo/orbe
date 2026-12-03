@@ -24,12 +24,19 @@ extension MetalTextView {
     window?.contentView?.hitTest(windowPoint)?.isDescendant(of: self) == true
   }
 
-  /// 最前面のときだけポインタの形と ⌘ の URL の下線を出す。戻り値はポインタを持ったか。
+  /// 最前面のときだけポインタの形と ⌘ の URL の下線を出す（面の並びの見出し・絵だけの区画・境・つまみの上は、並びが決めた
+  /// 形）。戻り値はポインタを持ったか。
   @discardableResult
   private func trackPointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags) -> Bool {
     let point = convert(windowPoint, from: nil)
-    let under = ownsPointer(at: windowPoint) ? place?.surface(at: point) : nil
+    let owns = ownsPointer(at: windowPoint)
+    let stacked = owns ? place?.stack?.cursor(at: point) : nil
+    let under = owns && stacked == nil ? place?.surface(at: point) : nil
     for surface in place?.surfaces ?? [] where surface !== under { surface.setLinkPointer(nil) }
+    if let stacked {
+      stacked.set()
+      return true
+    }
     guard let under else { return false }
     pointer.updatePointer(at: windowPoint, flags: flags, of: under, in: self)
     return true
@@ -68,14 +75,16 @@ extension MetalTextView {
     hover(at: windowPoint, inside: inside)
   }
 
-  /// 俯瞰の上のポインタと、絵の差し込みの押せる場所のホバー。出すきっかけは呼び手が決める——出来事の入口はポインタの
-  /// 形・下線とまとめて処理の終わり、Orbe から始まる `refreshPointer` は runloop の 1 周の終わり。
+  /// 俯瞰の上のポインタと、押せる場所のホバー（絵の差し込みの押せる場所と、面の並びが描く絵の押せる場所）。出すきっかけは
+  /// 呼び手が決める——出来事の入口はポインタの形・下線とまとめて処理の終わり、Orbe から始まる `refreshPointer` は runloop の
+  /// 1 周の終わり。
   private func hover(at windowPoint: NSPoint, inside: Bool) {
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: inside)
+    place?.stack?.hover(at: inside ? point : nil)
     let under = inside ? place?.surface(at: point) : nil
     for surface in place?.surfaces ?? [] where surface !== under { surface.hover(at: nil) }
-    under?.hover(at: point)
+    under?.hover(at: under?.local(point))
   }
 
   override func flagsChanged(with event: NSEvent) {

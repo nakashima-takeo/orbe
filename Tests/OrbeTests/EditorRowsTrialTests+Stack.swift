@@ -108,9 +108,9 @@ extension EditorRowsTrialTests {
       return StackPane(
         name: name, surface: surface, document: document, editable: index % 2 == 0)
     }
-    let stack = MetalSurfaceStack()
+    let stack = MetalSurfaceStack(style: EditorStyle.make())
     let sections = StackSections(panes: panes)
-    stack.setSections(sections.list)
+    stack.setSections(sections.list, layout: StackLayout())
     let window = OrbeWindow(
       contentRect: NSRect(x: 120, y: 120, width: 1200, height: 800),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -179,7 +179,7 @@ private final class StackSpareToggle: NSObject {
 
   @objc func toggle() {
     sections.spareShown.toggle()
-    stack.setSections(sections.list)
+    stack.setSections(sections.list, layout: StackLayout())
   }
 }
 

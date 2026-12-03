@@ -127,8 +127,13 @@ struct SurfaceArrangement: Equatable, Sendable {
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
-  /// 面の並びに載っている（俯瞰・上端の余白・上端の影を描かず、右端のスクロールバーの列を取らない）。
+  /// 面の並びに載っている（俯瞰・上端の影を描かず、右端のスクロールバーの列を取らない）。
   var stacked = false
+  /// 面の並びに載っている間の上端の余白——区画の見出しの高さ（上端に留まった見出しが覆う帯）。
+  var stackInset: CGFloat = 0
+
+  /// 上端の余白（並びに載っていなければ見え方の値 `topInset`）。
+  func topInset(_ topInset: CGFloat) -> CGFloat { stacked ? stackInset : topInset }
 
   init() {}
 

@@ -121,10 +121,11 @@ extension MetalTextView {
   /// 絵の差し込みの選べる文は、選択の外で押せば押した点を選び、メニューはコピーだけにする。絵の差し込みの、
   /// ほかに当たらない所は本文を主にするだけで、押せる場所にはメニューを出さない。
   override func menu(for event: NSEvent) -> NSMenu? {
-    let point = convert(event.locationInWindow, from: nil)
-    guard let surface = place?.surface(at: point), let host = surface.host,
-      overview.area(at: point) == nil
+    let viewPoint = convert(event.locationInWindow, from: nil)
+    guard let surface = place?.surface(at: viewPoint), let host = surface.host,
+      overview.area(at: viewPoint) == nil
     else { return nil }
+    let point = surface.local(viewPoint)
     let target = surface.target(at: point)
     switch target {
     case .button, .leadingMark: return nil

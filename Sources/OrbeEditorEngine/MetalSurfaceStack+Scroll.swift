@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 出した区画の列——区画の id・載っていた面・上端。
+/// 出した区画の列——区画の id・見えている先頭を保つずらしに使う面（→ `anchorSurface`）・上端。
 struct CommittedSections {
   /// 出したときの区画の列の版。
   let revision: Int
@@ -15,8 +15,8 @@ struct CommittedSections {
 extension MetalSurfaceStack {
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
-  /// 並びの view の大きさ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の中で面が置いた位置を含む）
-  /// を当てた値。
+  /// 面の幅と、並びの高さから見出しの高さを引いた高さ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の
+  /// 中で面が置いた位置を含む）を当てた値。
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
@@ -44,7 +44,7 @@ extension MetalSurfaceStack {
   }
 
   /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
-  private var shownPosition: SIMD2<Double> {
+  var shownPosition: SIMD2<Double> {
     let t = CACurrentMediaTime()
     return place.scroll.peek(
       at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
@@ -61,7 +61,7 @@ extension MetalSurfaceStack {
     scrollBy(Double(lines) * limits().lineHeight)
   }
 
-  /// Home は並びの頭、End は区画の全体の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
+  /// Home は並びの頭、End は最後の区画の中身の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
   func scrollToDocumentEdge(end: Bool) {
     pendingPosition = SIMD2(
       shownPosition.x, end ? max(0, geometry.total - Double(size.height)) : 0)
@@ -76,7 +76,8 @@ extension MetalSurfaceStack {
 
   /// 見えている先頭を保つずらし——最後に出した区画の列で、見えている上端に掛かっていた区画（基準）を、今の列で同じ所に
   /// 見せる量。基準より上の区画の高さの変化は全部ずらす。基準の区画は、中身が同じ面なら、その面の「見えている先頭の行を
-  /// 保つずらし」だけずらし、それ以外なら区画の頭からの距離を保つ（区画が縮んで距離が高さを超えたら、区画の下端）。基準の
+  /// 保つずらし」だけずらし（左右の面は右の面のずらし）、それ以外なら区画の頭からの距離を保つ（区画が縮んで距離が高さを
+  /// 超えたら、区画の下端）。基準の
   /// 区画が列から消えたら、すぐ後ろに在った区画（無ければすぐ前）の頭を上端に置く。
   func anchorShift(at t: Double) -> Double {
     guard let committed, !committed.ids.isEmpty else { return 0 }
@@ -86,7 +87,7 @@ extension MetalSurfaceStack {
     let now = geometry
     if let index = indexByID[committed.ids[anchor]] {
       var offset = y - old.tops[anchor]
-      if let surface = sections[index].surface,
+      if let surface = sections[index].anchorSurface,
         committed.surfaces[anchor] == ObjectIdentifier(surface)
       {
         offset += surface.pending.shift

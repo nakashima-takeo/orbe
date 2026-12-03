@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 import simd
 
 /// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマーと、載っている面の
@@ -35,12 +36,25 @@ final class PlaceSlot {
   var keystrokes: [Double] = []
   /// 次に点滅が切り替わる時刻か、つまみが消え始める時刻の早い方に起きるタイマー（止めている間だけ）。
   var blinkTimer: CFRunLoopTimer?
+  /// 面の並びが面の上に描くもの（→ `StackDecor`）と、並びが描く絵の画像の地図（初めて要るときに作る）。
+  let decor = StackDecor()
+  /// 面の並びのつまみの濃さの時間の動き。
+  let motion = OverviewMotion()
+  private var pictureResources: ZoneResources?
 
   init(id: Int, scroll: ScrollBox, stack: PlaceBox?, notify: @escaping @Sendable () -> Void) {
     self.id = id
     self.scroll = scroll
     self.stack = stack
     self.notify = notify
+  }
+
+  /// 並びが描く絵の画像の地図。
+  func pictures(_ device: MTLDevice) -> ZoneResources {
+    if let pictureResources { return pictureResources }
+    let resources = ZoneResources(device: device)
+    pictureResources = resources
+    return resources
   }
 
   /// 全体に載っている面 `slot` の材料を引き取り、まだ受け取っていない変わった行と打鍵を受け取る。スクロールの箱は、

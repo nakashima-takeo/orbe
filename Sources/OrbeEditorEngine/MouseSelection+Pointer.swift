@@ -36,8 +36,8 @@ extension MouseSelection {
     at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, of surface: MetalTextSurface,
     in view: NSView
   ) {
-    let point = view.convert(windowPoint, from: nil)
-    if view.bounds.contains(point) {
+    let point = surface.local(view.convert(windowPoint, from: nil))
+    if surface.bounds.contains(point) {
       switch surface.target(at: point) {
       case .body: break
       case .button(_, let button):
@@ -51,7 +51,7 @@ extension MouseSelection {
         return NSCursor.iBeam.set()
       }
     }
-    let hit = view.bounds.contains(point) ? surface.hit(point) : nil
+    let hit = surface.bounds.contains(point) ? surface.hit(point) : nil
     let armed = flags.contains(.command) && hit?.area == .text
     surface.setLinkPointer(armed && surface.focused ? point : nil)
     guard let hit else { return }
@@ -64,7 +64,7 @@ extension MouseSelection {
     }
   }
 
-  /// 押せる場所か畳みの帯を押していたなら、離した点 `up`（view の座標）が同じものの上のときだけ押下を知らせる（帯は、
+  /// 押せる場所か畳みの帯を押していたなら、離した点 `up`（面の座標）が同じものの上のときだけ押下を知らせる（帯は、
   /// 押してから並びの畳みが替わっていれば知らせない）。行の頭の印を引いていたなら、離した所に依らず範囲を知らせる。どれかを
   /// 押していたなら true。
   func releasePress(at up: CGPoint) -> Bool {

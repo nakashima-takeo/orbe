@@ -54,7 +54,7 @@ final class SurfaceStackTests: EngineTestCase {
     let stacked = try makeStack()
     let (stack, a) = (stacked.stack, stacked.a)
     a.surface.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    stack.setSections([])
+    stack.setSections([], layout: StackLayout())
     XCTAssertFalse(a.surface.arrangement.stacked)
     XCTAssertTrue(a.surface.place === a.surface.ownPlace)
     let shot = try pixelShot(a)
@@ -64,11 +64,12 @@ final class SurfaceStackTests: EngineTestCase {
   func testSpaceKeepsTheLastHeightOfItsSection() throws {
     let stacked = try makeStack()
     let (stack, a, b) = (stacked.stack, stacked.a, stacked.b)
-    stack.setSections([
-      StackSection(id: "a", body: .space(estimatedHeight: 500)),
-      StackSection(id: "gap", body: .space(estimatedHeight: 50)),
-      StackSection(id: "b", body: .surface(b.surface)),
-    ])
+    stack.setSections(
+      [
+        StackSection(id: "a", body: .space(estimatedHeight: 500)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 50)),
+        StackSection(id: "b", body: .surface(b.surface)),
+      ], layout: StackLayout())
     let shot = try stack.pixelShot()
     XCTAssertTrue(shot.rowHasInk(3 * line + 50 + 9), "空きにした区画は、面の最後の高さを保つ")
     XCTAssertFalse(shot.rowHasInk(9))
@@ -95,16 +96,17 @@ extension EngineTestCase {
   func makeStack(a: String, b: String, height: Double) throws -> Stacked {
     let a = try open(a)
     let b = try open(b)
-    let stack = MetalSurfaceStack()
+    let stack = MetalSurfaceStack(style: Self.style())
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: height), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
-    stack.setSections([
-      StackSection(id: "a", body: .surface(a.surface)),
-      StackSection(id: "gap", body: .space(estimatedHeight: 50)),
-      StackSection(id: "b", body: .surface(b.surface)),
-    ])
+    stack.setSections(
+      [
+        StackSection(id: "a", body: .surface(a.surface)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 50)),
+        StackSection(id: "b", body: .surface(b.surface)),
+      ], layout: StackLayout())
     stack.flush()
     return Stacked(stack: stack, a: a, b: b)
   }
