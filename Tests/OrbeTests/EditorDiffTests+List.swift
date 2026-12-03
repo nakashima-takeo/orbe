@@ -144,6 +144,35 @@ extension EditorDiffTests {
       "ほかのファイルは変わらない")
   }
 
+  /// 区画の中で打って未保存にした文書は、遠くへスクロールして区画を手放しても開いている文書の列に残り、戻って区画を用意し直すと、
+  /// 同じ文書が打った字のまま載る。
+  func testAnUnsavedDocumentSurvivesItsSectionBeingReleased() throws {
+    let paths = try changedFiles(30)
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let list = try openList(tab, paths)
+    let (first, second) = (id(paths[0], .workingTree), id(paths[1], .workingTree))
+    pumpMain(until: { list.diff(of: second)?.content == .ready }, "2 番目の区画を用意する")
+    let diff = try XCTUnwrap(list.diff(of: first))
+    let document = try XCTUnwrap(diff.document)
+    let surface = try engine(diff.newSurface)
+    pane.focusDiff(surface)
+    surface.selectedRange = NSRange(location: 0, length: 0)
+    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    pane.focusDiff(try XCTUnwrap(list.diff(of: second)?.newSurface))
+
+    list.stack.scroll(toSection: AnyHashable(id(paths[paths.count - 1], .workingTree)))
+    try stack(list).place.flush()
+    pumpMain(until: { list.diff(of: first) == nil }, "先頭の区画を手放す")
+    XCTAssertTrue(tab.group.editor.documents.contains { $0 === document }, "未保存の文書は列に残る")
+
+    list.stack.scroll(toSection: AnyHashable(first))
+    try stack(list).place.flush()
+    pumpMain(until: { list.diff(of: first)?.content == .ready }, "先頭の区画を用意し直す")
+    XCTAssertTrue(list.diff(of: first)?.document === document, "同じ文書が載る")
+    XCTAssertTrue(bodyText(document).hasPrefix("Zline 0\n"), "打った字のまま")
+  }
+
   /// 並列の幅では、用意している全部のファイルが並列で出て、境を動かすと全部の左右の幅が同じに変わる。
   func testTheModeAndTheDividerAreSharedByEveryFile() throws {
     let paths = try changedFiles(3)
