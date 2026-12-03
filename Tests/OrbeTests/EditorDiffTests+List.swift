@@ -73,6 +73,21 @@ extension EditorDiffTests {
       "用意しているのは行き先の近くの区画と、範囲の外でもキーの行き先の区画")
   }
 
+  /// 一覧を初めて見せるときは、見えているファイルの差分を、見せたのと同じ main の runloop の 1 周で用意する（区画を見積もりの
+  /// 高さの空きのまま描いてから、差分を 1 つずつ出すことはしない）。
+  func testAListPreparesTheVisibleFilesInTheTurnItIsShown() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab()
+    tab.group.editor.selectScreen(.changes)
+    let list = try tab.group.editor.openDiffList(
+      paths.map { id($0, .workingTree) }, lead: nil, on: .changes)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
+    XCTAssertFalse(visible.isEmpty, "前提: 配置で見えている区画が決まる")
+    XCTExpectFailure("バグ疑い: 見せた時点では面の並びの view に大きさが無く、見えている区画を runloop の次の周から 1 つずつ用意する")
+    XCTAssertTrue(visible.allSatisfy { list.diff(of: $0) != nil }, "見えている区画の差分がある")
+  }
+
   /// 見出しのトグルは、そのファイルだけを見出しだけにし、もう一度押すと開き直す。畳んでも、帯を押して開いた未変更行は残る。
   func testTheHeaderToggleCollapsesOnlyThatFileAndReopensIt() throws {
     let paths = try changedFiles(3)
