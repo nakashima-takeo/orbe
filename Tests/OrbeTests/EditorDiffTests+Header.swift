@@ -6,13 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分のファイルの見出し——本体が diff の間だけ本体の上端に出て、diff の面と表示できない理由の一文はその下に置く。出すもの
+/// 差分のファイルの見出し——差分の並びの区画の上端に出て、diff の面と表示できない理由の一文はその下に置く。出すもの
 /// （パス・状態の字・未保存・「ファイルを開く」を押せるか・確認済み）は一覧の持ち主から導き、押すと左の列と同じ操作になる。
 ///
 /// 壊れると何が起きるか: Files の文書の上に見出しが出る・見出しが本文の先頭の行を覆う。消したファイルで「ファイルを開く」が
 /// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。打って未保存になっても丸が出ない。
 /// 外のツールがファイルを書き換えても、見出しに「ディスクが変わった」の丸が出ない。
-/// 影の上を押しても本文に届かない。保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。未追跡の
+/// 保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。未追跡の
 /// ファイルに行数が出ない。ステージ済みの rename が全行の追加に数えられる。
 extension EditorDiffTests {
   // MARK: - 見出しの値
@@ -87,7 +87,7 @@ extension EditorDiffTests {
 
   // MARK: - 本体の上端
 
-  /// 見出しは diff の本体の間だけ出て、diff の面はその下から始まる。Files の文書と空の本体には出ない。
+  /// 見出しは差分の本体の間だけ出て、差分の面の並びは本体いっぱいに置く。Files の文書と空の本体には出ない。
   func testTheHeaderSitsAboveTheDiffOnly() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -96,37 +96,16 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.layoutSubtreeIfNeeded()
-    XCTAssertFalse(pane.headerHost.isHidden)
-    XCTAssertEqual(pane.headerHost.rootView.subject?.key, diff.id)
-    let surface = try engine(diff.newSurface)
-    XCTAssertEqual(surface.view.frame.minY, pane.bodyRect.minY + Theme.Layout.editorDiffHeader)
-    XCTAssertEqual(surface.view.frame.maxY, pane.bodyRect.maxY)
+    XCTAssertEqual(pane.diffHeader?.header.name, "a.txt")
+    XCTAssertEqual(try XCTUnwrap(pane.diffList).stack.view.frame, pane.bodyRect)
 
     tab.group.editor.selectScreen(.files)
     pane.layoutSubtreeIfNeeded()
-    XCTAssertTrue(pane.headerHost.isHidden, "空の Files")
+    XCTAssertNil(pane.diffList, "空の Files")
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
-    XCTAssertTrue(pane.headerHost.isHidden, "文書")
+    XCTAssertNil(pane.diffList, "文書")
     XCTAssertEqual(document.surface.view.frame.minY, pane.bodyRect.minY)
-  }
-
-  /// 帯の下の影の上を押すと、見出しではなく下の面に届く。
-  func testThePressBelowTheHeaderReachesTheSurface() throws {
-    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
-    pane.layoutSubtreeIfNeeded()
-    let body = pane.bodyRect
-    let onBar = pane.belowBar.hitTest(NSPoint(x: body.midX, y: body.minY + 10))
-    XCTAssertTrue(onBar?.isDescendant(of: pane.headerHost) == true, "帯の上は見出し")
-    let onShadow = pane.belowBar.hitTest(
-      NSPoint(x: body.midX, y: body.minY + Theme.Layout.editorDiffHeader + 4))
-    XCTAssertTrue(
-      onShadow?.isDescendant(of: try engine(diff.newSurface).view) == true, "影の上は面")
   }
 
   /// 打って未保存になると見出しに未保存の丸が出て、保存すると消える。
@@ -138,14 +117,14 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
-    XCTAssertEqual(pane.headerHost.rootView.subject?.mark, EditorItemListRow.Mark.none)
+    pane.focusDiff(surface)
+    XCTAssertEqual(pane.diffHeader?.header.mark, EditorItemListRow.Mark.none)
     surface.selectedRange = NSRange(location: 0, length: 0)
     surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
-    pumpMain(until: { pane.headerHost.rootView.subject?.mark == .unsaved }, "未保存の丸が出る")
+    pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "未保存の丸が出る")
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     pumpMain(
-      until: { pane.headerHost.rootView.subject?.mark == EditorItemListRow.Mark.none }, "保存で消える")
+      until: { pane.diffHeader?.header.mark == EditorItemListRow.Mark.none }, "保存で消える")
   }
 
   /// 見出しの行数は、git がディスクと index について数えた値で、状態の字が変わらない書き換え（同じファイルの保存）にも
@@ -158,10 +137,9 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     func counts() -> GitLineCounts? {
-      pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm)
+      pane.diffHeader?.lineCounts
     }
     pumpMain(until: { counts() == GitLineCounts(added: 2, deleted: 1) }, "git が数えた数")
-    XCTAssertTrue(pane.headerHost.rootView.showsLineCounts)
 
     try repo.write("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n")
     pumpMain(
@@ -177,7 +155,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let pane = tab.group.view.editor
     func counts() -> GitLineCounts? {
-      pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm)
+      pane.diffHeader?.lineCounts
     }
 
     _ = try tab.group.editor.openDiff(id("new.txt", .workingTree))
@@ -186,7 +164,7 @@ extension EditorDiffTests {
     let renamed = try tab.group.editor.openDiff(id("b.txt", .staged))
     pumpMain(
       until: {
-        pane.headerHost.rootView.subject?.key == renamed.id
+        pane.diff === renamed
           && counts() == GitLineCounts(added: 1, deleted: 0)
       }, "rename は元のパスの版と比べる")
   }
@@ -200,9 +178,9 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .unavailable(.notText) }, "前提: 表示できない")
     pumpMain(
-      until: { pane.headerHost.rootView.subject?.lineCounts(scm: pane.scm) != nil },
+      until: { pane.diffHeader?.header.badge != nil && pane.scm.lineCounts(of: diff.id) != nil },
       "前提: git は数を返す")
-    XCTAssertFalse(pane.headerHost.rootView.showsLineCounts)
+    XCTAssertNil(pane.diffHeader?.lineCounts)
   }
 
   /// 未保存の文書のファイルを外のツールが書き換えると、見出しの丸は「ディスクが変わった」に替わる（未保存より優先）。上書きの
@@ -216,18 +194,18 @@ extension EditorDiffTests {
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let surface = try engine(diff.newSurface)
     let document = try XCTUnwrap(diff.document)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: 0, length: 0)
     surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
-    pumpMain(until: { pane.headerHost.rootView.subject?.mark == .unsaved }, "前提: 未保存の丸")
+    pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "前提: 未保存の丸")
 
     try repo.write("a.txt", "theirs\n")
     document.reconcileWithDisk()
     pumpMain(
-      until: { pane.headerHost.rootView.subject?.mark == .diskChanged }, "ディスクが変わったの丸に替わる")
+      until: { pane.diffHeader?.header.mark == .diskChanged }, "ディスクが変わったの丸に替わる")
     try document.save(force: true)
     pumpMain(
-      until: { pane.headerHost.rootView.subject?.mark == EditorItemListRow.Mark.none }, "上書きで消える")
+      until: { pane.diffHeader?.header.mark == EditorItemListRow.Mark.none }, "上書きで消える")
   }
 
   /// 「ファイルを開く」は、そのファイルを普通の文書として Files の画面で開き、本文に焦点を移す。
@@ -238,7 +216,7 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
-    pane.openHeaderFile()
+    pane.headerDidPress(diff.id, .openFile)
     XCTAssertEqual(tab.group.editor.screen, .files)
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url, repo.url("a.txt").resolvingSymlinksInPath())
@@ -254,7 +232,9 @@ extension EditorDiffTests {
     let window = try XCTUnwrap(pane.window)
     placeOffscreen(window)
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    let list = try XCTUnwrap(pane.diffList)
+    list.stack.keySurface = surface
+    window.makeFirstResponder(list.stack.responder)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
@@ -267,7 +247,8 @@ extension EditorDiffTests {
           + Theme.Layout.editorPrCheckbox / 2,
         y: body.minY + Theme.Layout.editorDiffHeader / 2))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
-    XCTAssertTrue(window.firstResponder === surface.responder, "焦点は面のまま")
+    XCTAssertTrue(window.firstResponder === list.stack.responder, "焦点は差分の面の並びのまま")
+    XCTAssertTrue(list.stack.keySurface === surface, "キーの行き先は面のまま")
     XCTAssertEqual(surface.primary, .field(draft.composer.field.id), "欄が主のまま")
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft, "空の欄は閉じない")
   }

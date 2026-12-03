@@ -26,6 +26,8 @@ final class FramePerfTests: EngineTestCase {
   var load: Timer?
   /// 面を載せた、画面に出さない窓（ポインタを面の上に置く場面）。
   var pointerWindows: [PointerWindow] = []
+  /// 並列の 2 面を載せた並び（→ `stackSide`）。
+  var sideStacks: [MetalSurfaceStack] = []
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -39,6 +41,7 @@ final class FramePerfTests: EngineTestCase {
     load?.invalidate()
     for window in pointerWindows { window.contentView = nil }
     pointerWindows = []
+    sideStacks = []
     driver?.stop()
     try super.tearDownWithError()
   }

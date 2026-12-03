@@ -96,6 +96,6 @@ extension SourceControlPaneTests {
         hosted.scm.layout.items.isEmpty && hosted.window.firstResponder === pane.focusTarget
           && pane.heldListFocus == nil
       }, "列の行が無くなり、フォーカスは本体へ")
-    XCTAssertNil(hosted.tab.group.editor.changesDiff, "変更の無いファイルの diff は開かない")
+    XCTAssertNil(hosted.tab.group.editor.diff(on: .changes), "変更の無いファイルの diff は開かない")
   }
 }

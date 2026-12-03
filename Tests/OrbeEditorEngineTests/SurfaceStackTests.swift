@@ -101,6 +101,26 @@ extension EngineTestCase {
     return Stacked(stack: stack, a: a, b: b)
   }
 
+  /// 面 `left` と `right` を、左右の面の区画 1 つの並び（左右の面とも幅 `size.width`、高さ `size.height`）に載せる——2 面は
+  /// 互いの相手になり（左が先に結んだ面）、キーの行き先は右の面。並びはテストの終わりまで持つ。
+  @discardableResult
+  func stackPair(_ left: MetalTextSurface, _ right: MetalTextSurface, size: CGSize)
+    -> MetalSurfaceStack
+  {
+    let stack = MetalSurfaceStack(style: Self.style())
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: CGSize(width: size.width * 2 + 1, height: size.height), scale: 2,
+      space: FrameMaterial.defaultSpace, visible: false)
+    stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: left, right: right))],
+      layout: StackLayout(leftWidth: size.width))
+    stack.keySurface = right
+    stack.flush()
+    addTeardownBlock { @MainActor in withExtendedLifetime(stack) {} }
+    return stack
+  }
+
   /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で開く。
   func openForStack(_ text: String) throws -> Opened {
     let opened = try open(text)

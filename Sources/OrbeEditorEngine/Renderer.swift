@@ -79,18 +79,13 @@ final class Renderer {
     }
   }
 
-  /// 置き場が閉じた。刻みを外す。スクロールを共にしていた相手は、狭まった範囲に収めた位置を描き直し、見えている範囲を
-  /// main で出し直す（置き場は閉じる前に箱から寄与を外している）。
+  /// 置き場が閉じた。刻みを外す。
   func detachPlace(_ id: Int) {
     guard let place = places.removeValue(forKey: id) else { return }
     place.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
     place.clock?.invalidate()
     place.recorder.flush()
     place.recorder.flushTyping()
-    for partner in place.scroll.partners {
-      wake(partner)
-      places[partner]?.notify()
-    }
   }
 
   func bind(_ id: Int, target: FrameTarget, clock: FrameClock) {
@@ -123,16 +118,6 @@ final class Renderer {
   func slot(_ id: Int) -> SurfaceSlot? { slots[id] }
 
   func place(_ id: Int) -> PlaceSlot? { places[id] }
-
-  /// このコマで描画スレッドがスクロールの状態を動かした（戻り・横の寄せ・範囲の伸び）。共にする置き場の止めていた刻みを
-  /// 再開する（次の刻みで描く）。
-  private func wakePartners(_ place: PlaceSlot) {
-    for id in place.scroll.partners {
-      guard let partner = places[id], let clock = partner.clock, clock.isPaused else { continue }
-      partner.idleTicks = 0
-      clock.isPaused = false
-    }
-  }
 
   private func pipelinesDidBecomeReady() {
     for id in places.keys { wake(id) }
@@ -198,7 +183,7 @@ final class Renderer {
   }
 
   /// 符号化したコマを画面へ出し、置き場の覚え（描いた位置・点滅・打鍵）を進め、コマを記録する。描画スレッドが位置を
-  /// 動かしたら main へ知らせ、スクロールを共にする置き場を起こす。
+  /// 動かしたら main へ知らせる。
   func present(
     _ place: PlaceSlot, _ drawn: Drawn, _ commands: MTLCommandBuffer, _ acquired: AcquiredFrame,
     bufferIndex: Int
@@ -231,7 +216,6 @@ final class Renderer {
         committed: committed, events: frame.events, keystrokes: keystrokes, moving: moving,
         gesture: frame.gesture, mismatch: drawn.mismatch))
     if frame.returning || wasReturning || drawn.moved || drawn.fieldRevealed { place.notify() }
-    if frame.returning || drawn.moved { wakePartners(place) }
     if let last = keystrokes.max() { scheduleTypingFlush(place.id, after: last) }
   }
 

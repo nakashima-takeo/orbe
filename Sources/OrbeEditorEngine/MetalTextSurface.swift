@@ -15,17 +15,14 @@ import simd
 /// アクセシビリティは持たない。
 @MainActor
 final class MetalTextSurface: TextSurface {
-  /// 置く位置を出す前の状態に置いた通し番号（→ `Pending.placement`）。
-  static var placementSerial = 0
-
   let id: Int
   let config: SurfaceConfig
   let material = MaterialBox()
   /// 面自身の置き場（面 1 枚を view の全体に載せる。描画スレッドが面を受け取った後に作る）。
   private(set) lazy var ownPlace = SurfacePlace(surface: self)
-  /// スクロールを共にする相手と、自分が先に結んだ面か（→ `shareScroll`）。
+  /// 並びの左右の面の区画の相手と、自分が先に結んだ面か（→ `pairInStack`）。
   weak var partner: MetalTextSurface?
-  var leadsScroll = false
+  var leadsPair = false
   /// 閉じた（→ `close`）。閉じた面の取引は確定しない。
   var isClosed = false
   /// 最後に描いたミニマップの配置（描画スレッドが書く）。
@@ -109,7 +106,7 @@ final class MetalTextSurface: TextSurface {
   var hovering = false
   /// 取引の中で、絵の高さが並びの高さと違う絵の差し込みを写した（取引の終わりに並びを組み直す）。
   var zoneHeightsChanged = false
-  /// 取引の中で、絵の差し込みを置いたか外したか、写した絵の高さが変わった（取引の終わりに、スクロールを共にする相手の面の
+  /// 取引の中で、絵の差し込みを置いたか外したか、写した絵の高さが変わった（取引の終わりに、相手の面の
   /// 空きを揃える）。
   var zonesResized = false
   /// 取引の中で、写した材料の画像が前から変わったか、画像を持つ材料を外した（取引の終わりに、どの絵の差し込みも指さない

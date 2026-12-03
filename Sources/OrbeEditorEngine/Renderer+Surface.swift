@@ -67,8 +67,7 @@ extension Renderer {
     let revealed = begin(slot, material, scroll: place.scroll)
     pass.atlas.beginFrame()
     slot.zones.images.beginFrame()
-    let frame = place.scroll.frame(
-      at: target, period: place.clock?.period, material: material.revision)
+    let frame = place.scroll.frame(at: target, material: material.revision)
     let texture = acquired.texture
     slot.build(
       material,

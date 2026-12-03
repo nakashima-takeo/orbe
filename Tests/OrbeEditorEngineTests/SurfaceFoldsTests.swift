@@ -178,9 +178,8 @@ final class SurfaceFoldsTests: EngineTestCase {
         .joined(separator: "\n") + "\n", size: size)
     for opened in [left, right] {
       opened.surface.setPresentation(Self.banded(), rows: SurfaceRows())
-      _ = host(opened, size: size)
     }
-    right.surface.shareScroll(with: left.surface)
+    stackPair(left.surface, right.surface, size: size)
     left.surface.setRows(folded([10..<50, 60..<150]))
     right.surface.setRows(folded([10..<50, 60..<150]))
     left.surface.flush()

@@ -44,18 +44,27 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(s.b.surface.viewport.lines.contains { $0.contains(20) })
   }
 
+  /// 見えている先頭より上の区画の高さが変わっても、見えている先頭の行は動かない——列を丸ごと置き直しても、その区画だけを
+  /// id で置き直しても（一覧を上へスクロールして、見積もりの空きが差分の中身に替わる）。
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
-    let s = try makeStack()
-    place(s.stack, y: topB + 2 * line)
-    s.stack.setSections(
-      [
-        StackSection(id: "a", body: .surface(s.a.surface)),
-        StackSection(id: "gap2", body: .space(estimatedHeight: 200)),
-        StackSection(id: "b", body: .surface(s.b.surface)),
-      ], layout: StackLayout())
-    s.stack.flush()
-    XCTAssertEqual(s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "基準の面の見えている先頭の行は動かない")
-    XCTAssertEqual(s.stack.position.y, 540 + 200 + 2 * line, accuracy: 0.001)
+    for (name, update) in [("丸ごと", false), ("id で", true)] {
+      let s = try makeStack()
+      place(s.stack, y: topB + 2 * line)
+      let taller = StackSection(id: "gap", body: .picture(BoxZone(height: 200)))
+      if update {
+        s.stack.updateSections([taller], layout: StackLayout())
+      } else {
+        s.stack.setSections(
+          [
+            StackSection(id: "a", body: .surface(s.a.surface)), taller,
+            StackSection(id: "b", body: .surface(s.b.surface)),
+          ], layout: StackLayout())
+      }
+      s.stack.flush()
+      XCTAssertEqual(
+        s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "\(name): 基準の面の見えている先頭の行は動かない")
+      XCTAssertEqual(s.stack.position.y, 540 + 200 + 2 * line, accuracy: 0.001, name)
+    }
   }
 
   func testSurfaceGrowingAboveKeepsTheFirstVisibleLine() throws {
@@ -104,5 +113,19 @@ final class SurfaceStackPositionTests: EngineTestCase {
     s.stack.flush()
     XCTAssertEqual(s.stack.position.y, 540, accuracy: 0.001, "消えた空きのすぐ後ろの区画の頭を上端に")
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)
+  }
+
+  /// 載っている面の本文が伸び、同じ出す前にその面の伸びた先の行へ置いても、位置はまだ出していない本文の高さで決まる範囲に
+  /// 収まる。
+  func testPlacingBelowTheUnflushedTextOfAMountedSurfaceKeepsThePosition() throws {
+    let s = try makeStack()
+    try Data((0..<200).map { "let b\($0) = \($0)" }.joined(separator: "\n").utf8).write(
+      to: s.b.document.url)
+    s.b.document.reconcileWithDisk()
+    XCTAssertEqual(s.b.document.text.lineCount, 200, "前提: 本文が伸びる")
+    s.b.surface.scroll(toFirstLine: 150)
+    s.stack.flush()
+    XCTAssertEqual(s.stack.position.y, topB + 150 * line, accuracy: 0.001)
+    XCTAssertEqual(s.b.surface.scrollPosition.y, 150 * line, accuracy: 0.001)
   }
 }

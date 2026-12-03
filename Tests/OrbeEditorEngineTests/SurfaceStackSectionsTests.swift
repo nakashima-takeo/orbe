@@ -187,6 +187,34 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     XCTAssertEqual(delegate.doubleClicks, 1)
   }
 
+  func testDividerHighlightShowsWhileHoveredOrDragged() throws {
+    let divider = StackLayout.Divider(
+      highlight: StackLayout.DividerHighlight(color: red, width: 3))
+    let s = try makeStack(
+      { a, b in [StackSection(id: "pair", body: .pair(left: a.surface, right: b.surface))] },
+      layout: StackLayout(leftWidth: 300, divider: divider))
+    let highlighted = { () throws -> Bool in
+      s.stack.flush()
+      return self.isColor(try s.stack.pixelShot(), 300.5, 100, [255, 0, 0])
+    }
+    XCTAssertFalse(try highlighted(), "ポインタが無ければ強調しない")
+    s.stack.hover(at: CGPoint(x: 297, y: 50))
+    XCTAssertTrue(try highlighted(), "当たりにポインタが載っている間は、境の線の中央に強調の色")
+    s.stack.hover(at: CGPoint(x: 200, y: 50))
+    XCTAssertFalse(try highlighted(), "当たりの外へ出れば消える")
+    XCTAssertTrue(s.stack.mouseDown(mouseEvent(clickCount: 1), at: CGPoint(x: 300, y: 50)))
+    XCTAssertTrue(s.stack.mouseDragged(to: CGPoint(x: 200, y: 50)))
+    XCTAssertTrue(try highlighted(), "引いている間は、ポインタが当たりの外でも強調する")
+    XCTAssertTrue(s.stack.mouseUp(at: CGPoint(x: 200, y: 50)))
+    XCTAssertFalse(try highlighted(), "離せば消える")
+
+    s.stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: s.a.surface, right: s.b.surface))],
+      layout: StackLayout(leftWidth: 300))
+    s.stack.hover(at: CGPoint(x: 300, y: 50))
+    XCTAssertFalse(try highlighted(), "強調を渡さない配置では出さない")
+  }
+
   // MARK: - つまみと知らせ
 
   func testThumbDragMovesTheStack() throws {

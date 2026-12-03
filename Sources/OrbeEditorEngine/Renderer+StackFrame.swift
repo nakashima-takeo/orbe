@@ -48,6 +48,18 @@ extension Renderer {
       self.material = material
       self.scroll = scroll
     }
+
+    /// 境を強調するか——境を引いている間と、ポインタが境の当たり（つまみの外）に載っている間。当たりは、main の当たりの
+    /// 判定（→ `MetalSurfaceStack.hit(at:)`）と同じく、境の線の縦の範囲で、線の中央から左右へ当たりの広がりまで。
+    var dividerHighlighted: Bool {
+      if material.dividerDragging { return true }
+      guard let pointer = material.thumb.pointer, thumb?.contains(pointer) != true else {
+        return false
+      }
+      let center = (material.split.left + material.split.right) / 2
+      guard abs(Double(pointer.x) - center) <= material.dividerReach else { return false }
+      return dividers.contains { $0.contains(Double(pointer.y)) }
+    }
   }
 
   /// 置き場の鍵の中で、コマの元を組む。`frame` はこのコマの位置を読む（材料の版と対の位置）。
@@ -97,8 +109,8 @@ extension Renderer {
     let section = material.sections[index]
     let y = frame.scroll.position.y
     let height = Double(material.size.height)
-    let top = geometry.tops[index] - y
-    let bottom = index == material.sections.count - 1 ? height : geometry.tops[index + 1] - y
+    let top = geometry.top(index) - y
+    let bottom = index == material.sections.count - 1 ? height : geometry.top(index + 1) - y
     let headerHeight = section.header?.height ?? 0
     let headerTop = min(max(top, 0), bottom - headerHeight)
     if let header = section.header {
@@ -116,7 +128,7 @@ extension Renderer {
       slot.receive(taken)
       place.keystrokes += taken.keystrokes
       frame.surfaces.append(
-        StackedSurface(slot: slot, material: taken, top: geometry.tops[index], x: x, clip: clip))
+        StackedSurface(slot: slot, material: taken, top: geometry.top(index), x: x, clip: clip))
     }
     switch section.body {
     case .surface(let id):

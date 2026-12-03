@@ -11,6 +11,9 @@ struct PlaceMaterial: @unchecked Sendable {
   var sections: [PlaceSection] = []
   /// 左右の面の区画の、左の面の幅と、右の面の左端（pt）。
   var split: (left: Double, right: Double) = (0, 0)
+  /// 境の当たりの、線の中央から左右への広がり（pt）と、境を引いているか。
+  var dividerReach = 0.0
+  var dividerDragging = false
   var size = CGSize.zero
   var scale: CGFloat = 2
   var space = FrameMaterial.defaultSpace
@@ -43,7 +46,8 @@ struct PlaceSection: Sendable {
   var body: Body
 }
 
-/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）とその幅（pt）と現れ・消える時間、見出しの下の影、境の線。
+/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）とその幅（pt）と現れ・消える時間、見出しの下の影、境の線と
+/// その強調（色と幅。出さなければ nil）。
 struct StackPalette: Sendable {
   var thumb: FrameColor
   var thumbHover: FrameColor
@@ -52,10 +56,13 @@ struct StackPalette: Sendable {
   var motion: SurfaceConfig.Overview
   var shadow: FrameColor
   var divider: FrameColor
+  var highlight: (color: FrameColor, width: Double)?
 
   @MainActor
-  init(style: TextSurfaceStyle, divider: NSColor, _ appearance: NSAppearance, _ space: CGColorSpace)
-  {
+  init(
+    style: TextSurfaceStyle, divider: StackLayout.Divider, _ appearance: NSAppearance,
+    _ space: CGColorSpace
+  ) {
     let resolve = { (color: NSColor) in FrameColor(color, appearance: appearance, space: space) }
     thumb = resolve(style.overview.scrollbar.slider)
     thumbHover = resolve(style.overview.scrollbar.sliderHover)
@@ -63,7 +70,8 @@ struct StackPalette: Sendable {
     thumbWidth = Double(style.overview.scrollbar.width)
     motion = SurfaceConfig.Overview(style.overview)
     shadow = resolve(style.overview.topShadow)
-    self.divider = resolve(divider)
+    self.divider = resolve(divider.color)
+    highlight = divider.highlight.map { (resolve($0.color), Double($0.width)) }
   }
 }
 
@@ -90,37 +98,80 @@ final class PlaceBox: Sendable {
   }
 }
 
-/// 区画の上端と全体の高さ（pt。区画の高さを装置の画素に揃えて上から足したもの）。main と描画スレッドが、それぞれの持つ
-/// 高さから同じ式で出す。
+/// 区画の上端と全体の高さ（pt）。区画の高さを装置の画素の数に揃えて持ち、区画の上端は、上の区画の画素の数の和を倍率で
+/// 割って出す（足す順に依らず同じ値になる）。main と描画スレッドが、それぞれの持つ高さから同じ式で出す。区画 1 つの高さを
+/// 変えるのも、上端を引くのも、区画の数の対数時間で済む（画素の数の和は Fenwick 木で持つ）。
 struct StackGeometry {
-  /// 区画ごとの上端と、末尾に全体の高さ（区画の数 + 1 個）。
-  let tops: [Double]
+  let scale: Double
+  /// 区画ごとの高さ（装置の画素の数）と、その和の Fenwick 木（1 始まり。添字 0 は使わない）。
+  private var pixels: [Int]
+  private var tree: [Int]
 
   init(heights: some Sequence<Double>, scale: Double) {
-    var tops = [0.0]
-    var y = 0.0
-    for height in heights {
-      y += (max(0, height) * scale).rounded() / scale
-      tops.append(y)
+    self.scale = scale
+    pixels = heights.map { Self.pixels($0, scale) }
+    tree = [0] + pixels
+    for index in tree.indices.dropFirst() {
+      let parent = index + (index & -index)
+      if parent < tree.count { tree[parent] += tree[index] }
     }
-    self.tops = tops
   }
 
-  var total: Double { tops[tops.count - 1] }
+  private static func pixels(_ height: Double, _ scale: Double) -> Int {
+    Int((max(0, height) * scale).rounded())
+  }
 
-  func height(of index: Int) -> Double { tops[index + 1] - tops[index] }
+  var count: Int { pixels.count }
 
-  /// 縦の範囲 `from..<to` に掛かる区画（高さ 0 の区画は含めない）。
+  /// 区画 `index` の上端（`index` が区画の数なら全体の高さ）。
+  func top(_ index: Int) -> Double { Double(sum(below: index)) / scale }
+
+  var total: Double { top(count) }
+
+  func height(of index: Int) -> Double { Double(pixels[index]) / scale }
+
+  /// 区画 `index` の高さを `height` にする。
+  mutating func setHeight(_ height: Double, of index: Int) {
+    let delta = Self.pixels(height, scale) - pixels[index]
+    guard delta != 0 else { return }
+    pixels[index] += delta
+    var node = index + 1
+    while node < tree.count {
+      tree[node] += delta
+      node += node & -node
+    }
+  }
+
+  /// 区画 `index` より上の区画の画素の数の和。
+  private func sum(below index: Int) -> Int {
+    var sum = 0
+    var node = index
+    while node > 0 {
+      sum += tree[node]
+      node -= node & -node
+    }
+    return sum
+  }
+
+  /// 縦の範囲 `from..<to` に掛かる区画（高さ 0 の区画は含めない）。始まりは、下端が `from` 以下の区画の数を木の上から
+  /// 下へ数えて求める。
   func sections(from: Double, to: Double) -> Range<Int> {
-    let count = tops.count - 1
     var low = 0
-    var high = count
-    while low < high {
-      let mid = (low + high) / 2
-      if tops[mid + 1] <= from { low = mid + 1 } else { high = mid }
+    var below = 0
+    var step = count == 0 ? 0 : 1 << (Int.bitWidth - 1 - count.leadingZeroBitCount)
+    while step > 0 {
+      let node = low + step
+      if node <= count, Double(below + tree[node]) / scale <= from {
+        low = node
+        below += tree[node]
+      }
+      step >>= 1
     }
     var end = low
-    while end < count, tops[end] < to { end += 1 }
+    while end < count, Double(below) / scale < to {
+      below += pixels[end]
+      end += 1
+    }
     return low..<end
   }
 }

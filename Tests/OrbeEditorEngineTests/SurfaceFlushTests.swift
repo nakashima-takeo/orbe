@@ -54,21 +54,20 @@ final class SurfaceFlushTests: EngineTestCase {
     XCTAssertNil(surface.material.read().linkPointer, "焦点を失えば下線は消える")
   }
 
-  /// 周の終わりに出す中で起きた変化（出した面の見えている範囲の知らせへの反応）は、待ちに残り、main の runloop をすぐ起こして
-  /// 次の周で出す（眠ったまま残さない）。
+  /// 周の終わりに出す中で起きた変化（並びが置いた位置を出して、載っている面の見えている範囲が変わった知らせへの反応）は、
+  /// 待ちに残り、main の runloop をすぐ起こして次の周で出す（眠ったまま残さない）。
   func testAChangeMadeWhileFlushingAtTheEndOfATurnWakesTheNextTurn() throws {
-    let a = try open(rows(200), size: CGSize(width: 400, height: 300))
-    let b = try open(rows(120), size: CGSize(width: 400, height: 300))
+    let stacked = try makeStack(a: rows(200), b: rows(120), height: 300)
+    let (stack, a) = (stacked.stack, stacked.a)
     let c = try open(rows(20))
-    a.surface.shareScroll(with: b.surface)
     pumpMainOnce()
     let scheduler = FlushScheduler.shared
     var woken = 0
     let wake = scheduler.wakeMain
     scheduler.wakeMain = { woken += 1 }
     defer { scheduler.wakeMain = wake }
-    b.document.onViewportChange = { c.surface.setLinkPointer(CGPoint(x: 40, y: 10)) }
-    a.surface.scroll(toFirstLine: 20)
+    a.document.onViewportChange = { c.surface.setLinkPointer(CGPoint(x: 40, y: 10)) }
+    stack.scroll(toSection: "b")
     XCTAssertTrue(c.surface.pending.isEmpty, "前提: 出す前は c に変化が無い")
     pumpMainOnce()
     XCTAssertFalse(c.surface.pending.isEmpty, "前提: 出す中で c に変化が積まれた")

@@ -36,7 +36,7 @@ final class EditorShellModel {
   /// 本体が概要で、PR の中身が読めているとき、概要。
   enum CurrentItem: Equatable {
     case file(CurrentFile)
-    case diff(DiffFileHeaderRoot.Subject)
+    case diff(DiffFileHeader.Subject)
     case overview
   }
 

@@ -54,23 +54,23 @@ extension FramePerfTests {
   /// 並列の PR の diff を、右の面の上にポインタを置いたまま、左右それぞれに指を流してスクロールする。
   func measurePullRequestSide() throws {
     let text = Self.swiftSource(bytes: 1_000_000)
-    let left = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
-    let right = try attach(text, pointer: Self.pointerSpot)
+    let size = CGSize(width: 800, height: 600)
+    let left = try open(text.replacingOccurrences(of: "Item", with: "Old"), waitForColors: true)
+    let right = try open(text, waitForColors: true)
     let rows = Self.pullRequestSideRows(lineCount: right.document.text.lineCount)
     for (opened, laid) in [(left, rows.left), (right, rows.right)] {
       opened.surface.setPresentation(
         Self.pullRequestPresentation(columns: 1), rows: laid)
       opened.surface.isEditable = false
     }
-    left.surface.shareScroll(with: right.surface)
-    waitUntilIdle(left.surface)
-    waitUntilIdle(right.surface)
+    stackSide(
+      left, right, size: size,
+      pointer: CGPoint(x: Self.pointerSpot.x + size.width + 1, y: Self.pointerSpot.y))
     print("PERF-FRAMES 1MB pr side lines", right.document.text.lineCount)
     for loaded in [false, true] {
       let name = loaded ? "main-load" : "no-load"
       if loaded { startLoad() }
       for driven in [left, right] {
-        reset(left.surface)
         reset(right.surface)
         let main =
           (runDrag([driven.surface], seconds: 3, speed: 2400)
@@ -78,8 +78,7 @@ extension FramePerfTests {
         waitUntilIdle(left.surface)
         waitUntilIdle(right.surface)
         let side = driven.surface === left.surface ? "driven-left" : "driven-right"
-        report("1MB pr side left", "\(name) \(side)", totals(left.surface))
-        report("1MB pr side right", "\(name) \(side)", totals(right.surface))
+        report("1MB pr side", "\(name) \(side)", totals(right.surface))
         print(
           "PERF-FRAMES 1MB pr side", name, side, "scroll event main CPU p50",
           Self.ms(Self.quantile(main, 0.5)), "p99", Self.ms(Self.quantile(main, 0.99)))

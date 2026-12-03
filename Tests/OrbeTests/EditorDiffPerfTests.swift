@@ -71,7 +71,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     }
   }
 
-  /// 並列の 2 面（古い側の版の文書の左と、文書の右。右から左とスクロールを共にする）に、取り直す前の並びを構成と一緒に
+  /// 並列の 2 面（古い側の版の文書の左と、文書の右。並びの左右の面の区画に載せる）に、取り直す前の並びを構成と一緒に
   /// 置いておき、取り直した並び（区間 `hunks`）を 2 面に置き直して出す main の時間を記録する。
   private func placeSideRows(_ label: String, old: String, new: String, hunks: [LineHunk]) throws {
     let url = try caseFile("\(UUID().uuidString).swift", new)
@@ -93,7 +93,13 @@ final class EditorDiffPerfTests: OrbeTestCase {
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
     document.hunkLimit = EditorDiff.hunkLimit
-    right.shareScroll(with: left)
+    let stack = try XCTUnwrap(makeMetalSurfaceStack(style: style) as? MetalSurfaceStack)
+    stack.viewStateDidChange(
+      size: CGSize(width: 568 * 2 + 1, height: 700), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: left, right: right))],
+      layout: StackLayout(leftWidth: 568))
     left.flush()
     right.flush()
     let started = CACurrentMediaTime()
@@ -108,7 +114,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     print(
       "PERF diff", label, "side main rows place", ms(place), "insertions", left.rows.count, "/",
       right.rows.count)
-    withExtendedLifetime((document, revision)) {}
+    withExtendedLifetime((document, revision, stack)) {}
   }
 
   /// PR の注記つきの並びを置く 1 回——1MB の Swift の 100 行ごとの書き換え（ハンク数百）に、ハンクの行を印を出せる行にし、

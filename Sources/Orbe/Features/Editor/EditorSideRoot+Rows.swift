@@ -260,11 +260,14 @@ extension GitStatus.Badge {
   }
 
   /// 状態の字の色。M は git の変更、A / U は git の追加、競合は conflict。
-  var color: Color {
+  var color: Color { Color(nsColor: ink) }
+
+  /// 状態の字の色（`color` の NSColor 版。見出しの絵が使う）。
+  var ink: NSColor {
     switch self {
-    case .modified: return Color.theme.diffModified
-    case .added, .untracked: return Color.theme.diffAdded
-    case .conflicted: return Color.theme.conflict
+    case .modified: return Theme.Color.diffModified
+    case .added, .untracked: return Theme.Color.diffAdded
+    case .conflicted: return Theme.Color.conflict
     }
   }
 }

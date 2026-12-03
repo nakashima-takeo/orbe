@@ -15,6 +15,9 @@ public protocol SurfaceStack: AnyObject {
 
   /// 区画の列と配置を丸ごと置く。区画の id は列の中で一意（破れば呼び手の誤り）。
   func setSections(_ sections: [StackSection], layout: StackLayout)
+  /// 列の中の区画を、同じ id の区画 `sections` に置き直し、配置を置く。列の順と、ほかの区画は変えない。仕事は渡した
+  /// 区画の数に比例し、列の長さに依らない。列に無い id と、重なる id は呼び手の誤り。
+  func updateSections(_ sections: [StackSection], layout: StackLayout)
 
   /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文を押すと、その面に
   /// 移る。行き先の面が並びから外れたら nil。
@@ -69,7 +72,13 @@ public struct StackSection {
     /// 並びの幅で問う絵（高さは絵が返した高さ）。
     case picture(SurfaceZone)
     case surface(any TextSurface)
-    /// 左右の面（左の幅は配置が持つ）。並びは 2 面を互いの相手にし、行の高さを対で揃える。
+    /// 左右の面（左の幅は配置が持つ）。並びは 2 面を互いの相手にする——2 面は並びの 1 本のスクロールで縦に動き（横は
+    /// 面ごと）、取引を共にする（片方の面への操作の中で、もう片方の面に行った操作は、同じ取引で確定し、同じコマに出る）。
+    /// 2 面とも折り返している間、上から同じ順番の項目（文書の行と差し込んだ行。絵の差し込みと空きは数えない）どうしの
+    /// 高さは、段の多い方に揃う——段の少ない側の項目の下には、字の無い段ができる（`SurfacePresentation.gapStyle` の地が
+    /// 出て、押せばその項目の最後の段に当たる）。項目の数が違う間は、短い方の数までが揃う。項目の中身が対応しているかは
+    /// 面は確かめない（左右の項目の数と順を揃えるのは、並びを置く側）。折り返すかは 2 面の字の量の和で決まり、2 面で揃う
+    /// （→ `TextSurface.setPresentation`）。
     case pair(left: any TextSurface, right: any TextSurface)
     /// まだ中身を置いていない区画。高さは、その id の区画が前に中身を持っていたなら、その最後の高さで、初めての id なら
     /// この見積もり。
@@ -97,16 +106,32 @@ public struct StackLayout: Equatable {
     self.nearbyScreens = nearbyScreens
   }
 
-  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）。
+  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）、強調（nil なら出さない）。
   public struct Divider: Equatable {
     public var width: CGFloat
     public var color: NSColor
     public var hitWidth: CGFloat
+    public var highlight: DividerHighlight?
 
-    public init(width: CGFloat = 1, color: NSColor = .separatorColor, hitWidth: CGFloat = 8) {
+    public init(
+      width: CGFloat = 1, color: NSColor = .separatorColor, hitWidth: CGFloat = 8,
+      highlight: DividerHighlight? = nil
+    ) {
       self.width = width
       self.color = color
       self.hitWidth = hitWidth
+      self.highlight = highlight
+    }
+  }
+
+  /// 境の強調——当たりにポインタが載っている間と、境を引いている間、見えている全部の境の線の中央に重ねる縦の線の色と幅。
+  public struct DividerHighlight: Equatable {
+    public var color: NSColor
+    public var width: CGFloat
+
+    public init(color: NSColor, width: CGFloat) {
+      self.color = color
+      self.width = width
     }
   }
 }

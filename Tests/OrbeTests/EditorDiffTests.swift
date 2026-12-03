@@ -45,7 +45,8 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertNil(surface.rows.style(ofLine: 2))
     XCTAssertEqual(surface.rows.style(ofLine: 4), DiffStyle.added)
     XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
-    XCTAssertTrue(pane.focusTarget === surface.responder, "焦点の行き先は diff の面")
+    XCTAssertTrue(pane.focusTarget === pane.diffList?.stack.responder, "焦点の行き先は差分の面の並び")
+    XCTAssertTrue(pane.diffList?.stack.keySurface === surface, "キーの行き先は diff の面")
     XCTAssertEqual(
       tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
       "diff は開いている文書の列に入らない")
@@ -77,7 +78,7 @@ final class EditorDiffTests: OrbeTestCase {
     pumpMain(until: { document.hunksAreCurrent && document.hunks.count == 1 }, "ガターは 1 つの区間")
   }
 
-  /// 中身が届く前に本体（pane）にあった焦点は、面ができたときに面へ移る。
+  /// 中身が届く前に本体（pane）にあった焦点は差分の面の並びへ移り、面ができたときに面がキーの行き先になる。
   func testTheFocusMovesToTheDiffSurfaceWhenItArrives() throws {
     try repo.write("a.txt", "changed\n")
     let (tab, window) = tab()
@@ -85,7 +86,11 @@ final class EditorDiffTests: OrbeTestCase {
     window.makeFirstResponder(pane)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "並びが届く") { !$0.isEmpty }
-    pumpMain(until: { window.firstResponder === diff.newSurface?.responder }, "焦点は面へ")
+    pumpMain(
+      until: {
+        window.firstResponder === pane.diffList?.stack.responder
+          && pane.diffList?.stack.keySurface === diff.newSurface
+      }, "焦点は差分の面の並びへ移り、キーの行き先は面")
   }
 
   /// 未追跡のファイルは全部の行（改行で終わる本文の末尾の空の行も）が追加、作業ツリーで消したファイルは全部の行が削除になる。
@@ -171,12 +176,12 @@ final class EditorDiffTests: OrbeTestCase {
     let pane = tab.group.view.editor
     let binary = try tab.group.editor.openDiff(id("bin.dat", .workingTree))
     pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ")
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffNotText) && !pane.faceHost.isHidden })
+    pumpMain(until: { pane.diffNotice == .editorDiffNotText })
     let link = try tab.group.editor.openDiff(id("link.txt", .workingTree))
     pumpMain(until: { link.content == .unavailable(.symlink) }, "シンボリックリンク")
-    XCTAssertTrue(pane.focusTarget === pane, "面が無ければ行き先は pane")
+    XCTAssertNil(pane.diffList?.stack.keySurface, "面が無ければキーの行き先は無い")
     try tab.group.editor.openDiff(id("d.txt", .workingTree))
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffDirectory) }, "ディレクトリ")
+    pumpMain(until: { pane.diffNotice == .editorDiffDirectory }, "ディレクトリ")
 
     XCTAssertTrue(repo.git(["checkout", "-qb", "other"]).isSuccess)
     try repo.write("a.txt", "other\n")
@@ -205,12 +210,12 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(try engine(staged.newSurface).rows.boundaries.isEmpty, "削除行は無い")
     let working = try tab.group.editor.openDiff(id("b.txt", .workingTree))
     XCTAssertFalse(working === staged)
-    XCTAssertTrue(tab.group.editor.changesDiff === working)
+    XCTAssertTrue(tab.group.editor.diff(on: .changes) === working)
   }
 
   // MARK: - 並列
 
-  /// 並列は古い側の面と新しい側の面を左右に並べてスクロールを共にし、インラインへ戻せば古い側の面は閉じる。切り替えても
+  /// 並列は古い側の面と新しい側の面を左右に並べて相手どうしにし、インラインへ戻せば古い側の面は閉じる。切り替えても
   /// 見えている先頭の新しい側の行と開いた畳みは保たれ、選んだ見せ方は全部の diff に効く。
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
     let lines = (0..<200).map { "line \($0)" }
@@ -239,14 +244,13 @@ final class EditorDiffTests: OrbeTestCase {
     weak var released = held
     try {
       let left = try XCTUnwrap(held)
-      XCTAssertTrue(left.partner === right, "スクロールを共にする")
+      XCTAssertTrue(left.partner === right, "左右の面は相手どうし")
       XCTAssertEqual(right.presentation, Self.banded(DiffStyle.side, DiffFoldBand.plain))
       XCTAssertEqual(left.presentation.foldBand, Self.labeledBand, "字とアイコンは左の面の帯だけ")
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)
       XCTAssertEqual(right.rows.style(ofLine: 150), DiffStyle.added)
       right.flush()
       XCTAssertEqual(right.viewport.top, first, "見えている先頭の行は保たれる")
-      XCTAssertEqual(left.view.frame.maxX + 1, right.view.frame.minX, "境の線 1px を挟む")
     }()
 
     resize(window, width: Self.sideWidth - 1)
@@ -261,7 +265,7 @@ final class EditorDiffTests: OrbeTestCase {
   }
 
   private func diffSurfaceCount(_ pane: EditorPaneView) -> Int {
-    pane.diff.map { pane.diffSurfaces($0).count } ?? 0
+    pane.diff.map { $0.shownSurfaces.count } ?? 0
   }
 
   // MARK: - 文書の持ち主
@@ -284,7 +288,7 @@ final class EditorDiffTests: OrbeTestCase {
     let sheet = try XCTUnwrap(window.attachedSheet, "必ず確認")
     window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(tab.group.editor.documents.isEmpty)
-    let reopened = try XCTUnwrap(tab.group.editor.changesDiff)
+    let reopened = try XCTUnwrap(tab.group.editor.diff(on: .changes))
     XCTAssertFalse(reopened === diff, "同じ対象で開き直す")
     XCTAssertEqual(reopened.id, diff.id)
     XCTAssertFalse(reopened.document === document, "捨てた文書は使わない")
@@ -304,6 +308,41 @@ final class EditorDiffTests: OrbeTestCase {
     pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")
     XCTAssertTrue(diff.document === document)
     XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
+  }
+
+  /// 同じファイルの Files の文書と個別の作業ツリー diff は、読んでいる位置を共有する——diff で読んでいた行が Files でも
+  /// 先頭に出て、Files で読んでいた行が、もう一度出した diff でも先頭に出る。
+  func testTheFilesDocumentAndItsDiffShareTheReadingPosition() throws {
+    let lines = (0..<80).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    var changed = lines
+    changed[70] = "CHANGED 70"
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let surface = try engine(document.surface)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "変更が出る") { !$0.isEmpty }
+    openAllFolds(diff)
+    surface.scroll(toFirstLine: 30)
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 30, "前提: diff で行 30 を読む")
+
+    tab.group.editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 30, "diff で読んでいた行が Files でも先頭に出る")
+
+    surface.scroll(toFirstLine: 50)
+    surface.flush()
+    tab.group.editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 50, "Files で読んでいた行が diff でも先頭に出る")
   }
 
   // MARK: - 永続と現在地

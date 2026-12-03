@@ -1,9 +1,13 @@
 import AppKit
 
-/// diff の本体（並列とインラインの面）と、畳んだ未変更行の帯（`DiffFoldBand`）のトークン。色は `Theme.Color.editorDiff…`。
+/// diff の本体（並列とインラインの面）と、畳んだ未変更行の帯（`DiffFoldBand`）と、表示できない理由の一文（`DiffNoticeZone`）の
+/// トークン。色は `Theme.Color.editorDiff…`。
 extension Theme.Typography {
   /// diff の畳んだ未変更行の帯の字（sans 11.5）。
   static let editorDiffFold = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  /// diff を表示できない理由の一文（sans 12）と、その行の高さ（字の大きさの倍率）。
+  static let editorDiffNotice = NSFont.systemFont(ofSize: 12, weight: .regular)
+  static let editorDiffNoticeLineHeight: CGFloat = 1.5
 }
 
 extension Theme.Layout {
@@ -26,6 +30,11 @@ extension Theme.Layout {
   static let editorDiffFoldGlyph: CGFloat = 14
   static let editorDiffFoldGlyphStroke: CGFloat = 1.4
   static let editorDiffFoldLabelInset: CGFloat = 13
+  /// diff を表示できない理由の一文の、上下と左右の余白。
+  static let editorDiffNoticePadY: CGFloat = 16
+  static let editorDiffNoticePadX: CGFloat = 18
+  /// 一覧の diff の、まだ用意していないファイルの区画の高さの見積もり。
+  static let editorDiffEstimate: CGFloat = 240
 }
 
 extension Theme.Opacity {

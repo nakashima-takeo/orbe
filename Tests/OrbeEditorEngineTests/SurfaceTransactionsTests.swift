@@ -5,10 +5,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の取引をまとめて確定する——載せる側がまとめた操作の中の面は、操作の終わりに 1 回だけ確定し、スクロールを共にする
-/// 2 面は取引を共にし、相手が閉じた面は自分の範囲だけで動く。壊れると、差分を開くたびに全部の行を何度も折り返して
-/// 待たされる、並列の差分で片側だけが先に確定して左右の行がずれたコマが出る、インラインに替えた後も古い側の面の長さまで
-/// スクロールできる。
+/// 面の取引をまとめて確定する——載せる側がまとめた操作の中の面は、操作の終わりに 1 回だけ確定し、相手どうしの 2 面
+/// （並びの左右の面の区画）は取引を共にし、相手が閉じた面は相手と同じ高さの空きを 0 にする。壊れると、差分を開くたびに
+/// 全部の行を何度も折り返して待たされる、並列の差分で片側だけが先に確定して左右の行がずれたコマが出る、インラインに
+/// 替えた後も相手の絵の高さの空きが残る。
 @MainActor
 final class SurfaceTransactionsTests: EngineTestCase {
   private let size = CGSize(width: 400, height: 300)
@@ -19,17 +19,8 @@ final class SurfaceTransactionsTests: EngineTestCase {
     for opened in [a, b] {
       opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     }
-    a.surface.shareScroll(with: b.surface)
+    stackPair(a.surface, b.surface, size: size)
     return (a, b)
-  }
-
-  private func finger(_ surface: MetalTextSurface, _ t: Double, _ dy: Double) {
-    surface.place.scroll(
-      ScrollInput(timestamp: t, delta: SIMD2(0, 0), precise: true, phase: .began))
-    surface.place.scroll(
-      ScrollInput(timestamp: t + 0.01, delta: SIMD2(0, dy), precise: true, phase: .changed))
-    surface.place.scroll(
-      ScrollInput(timestamp: t + 0.02, delta: SIMD2(0, 0), precise: true, phase: .ended))
   }
 
   /// まとめた操作の中では確定せず、終わりに 1 回だけ確定する。確定の後の仕事は、確定した値を読む。
@@ -106,7 +97,7 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertEqual(b.surface.drawn.rows.heights, [45])
   }
 
-  /// スクロールを共にしない面は、ほかの面の取引の中でも、その場で確定する。
+  /// 相手を持たない面は、ほかの面の取引の中でも、その場で確定する。
   func testAnUnrelatedSurfaceSettlesOnItsOwn() throws {
     let a = try open(rows(20), size: size)
     let b = try open(rows(20), size: size)
@@ -119,32 +110,16 @@ final class SurfaceTransactionsTests: EngineTestCase {
     }
   }
 
-  /// 片方の面を閉じると、スクロールの共有が外れる——残った面は、範囲が自分の本文だけになり、相手と同じ高さの空きは高さが
-  /// 0 になる（空きより下を見ていた面は、見えている先頭の行を保つ）。閉じた面の指は、残った面を動かさない。残った面は、
-  /// 別の面と結び直せる。
+  /// 片方の面を閉じると、相手の関係が外れる——残った面は、相手と同じ高さの空きの高さが 0 になる。
   func testClosingASurfaceLeavesItsPartnerOnItsOwn() throws {
     let (a, b) = try pair()
     let box = BoxZone(height: 45)
     a.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
     b.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .gap(box))]))
     XCTAssertEqual(b.surface.drawn.rows.heights, [45], "前提: 空きは相手の絵の高さ")
-    finger(a.surface, 1, -180)
-    XCTAssertEqual(b.surface.scrollPosition.y, 180, "前提: 共にしている間は一緒に動く")
     a.surface.close()
     XCTAssertNil(a.surface.partner)
     XCTAssertNil(b.surface.partner)
     XCTAssertEqual(b.surface.drawn.rows.heights, [0])
-    XCTAssertEqual(b.surface.scrollPosition.y, 135, "空きが無くなった分だけ上がり、同じ行が先頭に残る")
-    finger(a.surface, 2, -90)
-    XCTAssertEqual(b.surface.scrollPosition.y, 135, "閉じた面の指は、残った面を動かさない")
-    b.surface.scroll(toFirstLine: 1_000)
-    b.surface.flush()
-    XCTAssertEqual(
-      b.surface.scrollPosition.y, b.surface.rows.lastTop(lineCount: 121), "残った面は自分の最後の行まで")
-    let c = try open(rows(200), size: size)
-    c.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
-    b.surface.shareScroll(with: c.surface)
-    b.surface.flush()
-    XCTAssertEqual(c.surface.scrollPosition, b.surface.scrollPosition)
   }
 }

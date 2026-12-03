@@ -41,7 +41,8 @@ extension WindowControllerControlTests {
       wc.window.firstResponder === pane.focusTarget && pane.focusTarget !== pane,
       "開き直すと diff の面へフォーカス")
     XCTAssertTrue(
-      MainActor.assumeIsolated { tab.group.editor.changesDiff } === opened, "同じ diff は開き直さない")
+      MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) } === opened, "同じ diff は開き直さない"
+    )
   }
 
   /// Changes の画面で左の列を開き、変更の列の行が出るのを待って焦点を預かっている間に `open_diff` が来ると、焦点は、
@@ -94,7 +95,7 @@ extension WindowControllerControlTests {
       tabId: tabId, path: "/private" + repo.root + "/sub/b.txt", kind: .workingTree)
     guard case .success = result else { return XCTFail("\(result)") }
     XCTAssertEqual(
-      MainActor.assumeIsolated { tab.group.editor.changesDiff?.id },
+      MainActor.assumeIsolated { tab.group.editor.diff(on: .changes)?.id },
       EditorDiff.Key(root: repo.root, path: "sub/b.txt", kind: .workingTree))
   }
 
@@ -136,7 +137,7 @@ extension WindowControllerControlTests {
     else { return XCTFail("別の worktree は断る") }
     XCTAssertEqual(error.code, -32000)
     XCTAssertEqual(error.message, "not in the tab's worktree: \(path)")
-    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.changesDiff }, "diff は開かない")
+    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) }, "diff は開かない")
     XCTAssertEqual(MainActor.assumeIsolated { tab.group.editor.screen }, .files, "画面は変わらない")
   }
 }

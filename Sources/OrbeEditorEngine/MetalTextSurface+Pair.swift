@@ -14,7 +14,7 @@ struct Unpaired {
   private(set) var kept: (head: Int, tail: Int)?
   /// 取引の前からの、項目の数の増減。
   private(set) var delta = 0
-  /// 全部の項目を揃え直す（全部の行の折り返し直し・折り返しを外す・スクロールを共にし始める）。
+  /// 全部の項目を揃え直す（全部の行の折り返し直し・折り返しを外す・相手を持ち始める）。
   var all = false
 
   /// 項目 `items`（今の番号）の段の数が変わった。`count` は項目の数（変わらない）。
@@ -103,10 +103,10 @@ extension MetalTextSurface {
 
   /// 並びを、差し込みの列 `new` に置き直すときに、今の並びから引き継げる範囲——差し込んだ行（塊をまたいで上から）の
   /// うち、境も指す行も変わらない先頭と末尾の数と、項目の列の、変わっていない先頭と末尾の数。何も指さない行（詰め物）は互いに
-  /// 区別が無く、先頭と末尾の分け方が 1 つに決まらないことがある——そのときは、スクロールを共にする相手の面の、変わった
+  /// 区別が無く、先頭と末尾の分け方が 1 つに決まらないことがある——そのときは、相手の面の、変わった
   /// いちばん上の項目の所で分ける（相手の行の高さを持つ詰め物が、その行に付いたまま残る）。出どころが替わる
   /// （`sameSource` でない）置き直しは、何も引き継がない。差し込んだ行が、数も、指す行の順も同じなら（境が違っても）、
-  /// 全部を引き継ぐ——折り返しは、指す行だけで決まる。項目の列の数は、スクロールを共にする面でだけ数える（対を揃え直す
+  /// 全部を引き継ぐ——折り返しは、指す行だけで決まる。項目の列の数は、相手を持つ面でだけ数える（対を揃え直す
   /// 範囲にだけ使う）。
   func keptInserted(placing new: [RowInsertion], lineCount: Int, sameSource: Bool) -> KeptInserted {
     var counts = (rows.insertedCount, 0)
@@ -209,7 +209,7 @@ extension MetalTextSurface {
     return count == rows.insertedCount
   }
 
-  /// 確定で、スクロールを共にする相手の面 `other` と、対の項目の高さを揃える。`changes` は 2 面の、取引の中の変化
+  /// 確定で、相手の面 `other` と、対の項目の高さを揃える。`changes` は 2 面の、取引の中の変化
   /// （取引の無い面は、変化なし）。
   func pair(with other: MetalTextSurface, changes: (Unpaired, Unpaired)) {
     guard

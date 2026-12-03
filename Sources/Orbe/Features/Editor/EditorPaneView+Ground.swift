@@ -25,7 +25,6 @@ extension EditorPaneView {
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
-    paintDiffDivider()
   }
 
   override var wantsUpdateLayer: Bool { true }

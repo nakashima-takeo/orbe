@@ -135,7 +135,7 @@ extension Theme.Color {
 }
 
 extension Theme.Typography {
-  /// 表示できない diff の理由の一文・ボードの空状態の一文（サンセリフ 13）。
+  /// ボードの空状態の一文（サンセリフ 13）。
   static let editorLead = NSFont.systemFont(ofSize: 13, weight: .regular)
   /// 本体の空・使えないときの表示——見出し（sans 14 medium）・案内の一文とショートカットの行（sans 12.5）・ボタン（sans 12.5
   /// semibold）。左の列の一言（sans 12）。

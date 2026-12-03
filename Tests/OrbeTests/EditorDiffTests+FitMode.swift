@@ -25,28 +25,29 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.presented, .inline)
 
     pane.sidebar.setOpen(false)
-    pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
+    pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
     pane.sidebar.setOpen(true)
-    pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "インライン")
+    pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "インライン")
   }
 
   /// 既定の等分では、並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わった配置の後は、
-  /// もう一度配置しても、面の枠は変わらない（面を載せる所と配置が、同じ式で枠を置く）。
+  /// もう一度配置しても、左の面の幅は変わらない（並びを載せる所と配置が、同じ式で幅を置く）。
   func testTheTwoSidesHaveTheSameWidth() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let list = try XCTUnwrap(pane.diffList)
     for width in [Self.sideWidth, Self.sideWidth + 1] {
       resize(window, width: width)
-      pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
-      let frames = pane.diffSurfaces(diff).map(\.view.frame)
-      XCTAssertEqual(frames[0].width, frames[1].width, "窓の幅 \(width)")
-      XCTAssertEqual(frames[1].minX - frames[0].maxX, Theme.Stroke.hairline, "境の線")
-      XCTAssertLessThanOrEqual(pane.bodyRect.maxX - frames[1].maxX, 1, "余りは右端の 1pt まで")
+      pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
+      let left = list.layout.leftWidth
+      let right = pane.bodyRect.width - left - Theme.Stroke.hairline
+      XCTAssertGreaterThanOrEqual(right - left, 0, "窓の幅 \(width)")
+      XCTAssertLessThanOrEqual(right - left, 1, "余りは右端の 1pt まで")
       pane.needsLayout = true
       pane.layoutSubtreeIfNeeded()
-      XCTAssertEqual(pane.diffSurfaces(diff).map(\.view.frame), frames)
+      XCTAssertEqual(list.layout.leftWidth, left)
     }
   }
 
@@ -60,12 +61,12 @@ extension EditorDiffTests {
     let window = hostEditor(tab, width: Self.sideWidth)
     let pane = tab.group.view.editor
     let diff = try XCTUnwrap(pane.diff)
-    pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "窓に載って並列")
+    pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "窓に載って並列")
 
     tab.group.view.show(.terminal, animated: false)
     resize(window, width: 900)
     tab.group.view.show(.editor, animated: false)
-    pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "見えてインライン")
+    pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "見えてインライン")
   }
 
   /// インラインで、古い側の行のスレッドの返信の欄に打っている間に並列へ替わっても、欄は左の面で主のまま残り、窓の焦点も左の面に

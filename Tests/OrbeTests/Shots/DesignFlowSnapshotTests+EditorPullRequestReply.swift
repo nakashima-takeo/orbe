@@ -49,7 +49,7 @@ private struct ReplySteps {
   private func settle(_ step: String = #function) {
     let scene = scene
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う（\(step)）")
-    for surface in scene.pane.diff.map(scene.pane.diffSurfaces) ?? [] {
+    for surface in scene.pane.diff?.shownSurfaces ?? [] {
       (surface as? MetalTextSurface)?.flush()
     }
   }
@@ -130,8 +130,8 @@ private struct ReplySteps {
   func narrow() {
     let pane = scene.pane
     pane.sidebar.setOpen(false)
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")
-    pane.moveDiffDivider(toLeft: pane.belowHeaderRect.width - 420)
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 2 } ?? false }, "並列になる")
+    pane.moveDiffDivider(toLeft: pane.bodyRect.width - 420)
     settle()
     (diff?.newSurface as? MetalTextSurface)?.scroll(toFirstLine: 47)
     type("こちらも同じ方針に揃えます。")

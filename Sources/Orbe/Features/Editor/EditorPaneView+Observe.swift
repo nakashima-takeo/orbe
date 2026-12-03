@@ -6,8 +6,8 @@ import OrbeEditorCore
 /// 和を面へ押す（`pushFindGround`）。
 extension EditorPaneView {
   /// 文書の知らせを、本体で編集する文書（`editedDocument`）へ結ぶ。前に結んだ文書と同じなら何もしない。替わったときだけ
-  /// 前の文書の知らせを解いて今の文書に結び、プロジェクト検索へ文書を見せたと知らせる。本体を置き換えたときと、diff が面を
-  /// 置き直したとき（新しい側の文書が替わりうる）に呼ぶ。
+  /// 前の文書の知らせを解いて今の文書に結び、プロジェクト検索へ文書を見せたと知らせる。本体を置き換えたときと、差分の並びが
+  /// 区画の中身かキーの行き先を置き直したとき（編集する文書が替わりうる）に呼ぶ。
   func bindEditedDocument() {
     let next = editedDocument
     guard next !== boundDocument else { return }
@@ -18,12 +18,9 @@ extension EditorPaneView {
     projectSearch.documentDidShow(next)
   }
 
-  /// 文書 `document` の「変わった」を検索・出現の強調・diff・プロジェクト検索へ配る。ファイル内検索と出現の強調は diff の
-  /// 本体では相手の文書を持たないので、配っても何もしない。
+  /// 文書 `document` の「変わった」を検索・出現の強調・差分・プロジェクト検索へ配る。ファイル内検索と出現の強調は差分の
+  /// 本体では相手の文書を持たないので、配っても何もしない。見えている範囲は、差分が見せている間だけ自分で追う。
   private func observe(_ document: EditorDocument, _ on: Bool) {
-    document.onViewportChange =
-      on
-      ? { [weak self] in self?.diff?.viewportDidChange() } : nil
     document.onSelectionChange =
       on
       ? { [weak self, unowned document] in
@@ -38,7 +35,7 @@ extension EditorPaneView {
         guard let self else { return }
         search.textDidChange(edits)
         occurrences.textDidChange()
-        diff?.documentTextDidChange()
+        diffList?.diff(using: document)?.documentTextDidChange()
         projectSearch.documentDidEdit(document, edits)
       } : nil
     document.onAnalysis =
@@ -57,14 +54,7 @@ extension EditorPaneView {
   /// 同じターンの後で決まるので、次のターンで今の焦点を読み直す。
   func focusDidChange() {
     DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      if let diff, let responder = window?.firstResponder as? NSView {
-        let surfaces = diffSurfaces(diff)
-        if let index = surfaces.firstIndex(where: { $0.responder === responder }) {
-          diffFocusesLeft = surfaces.count == 2 && index == 0
-        }
-      }
-      guard let document else { return }
+      guard let self, let document else { return }
       occurrences.focusDidChange(
         surfaceFocused: window?.firstResponder === document.surface.responder,
         insideFace: focusIsOnTextOrFindField)
