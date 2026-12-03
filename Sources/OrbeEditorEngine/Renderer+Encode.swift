@@ -123,8 +123,7 @@ extension Renderer {
       descriptor.colorAttachments[0].storeAction = .store
       descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
       guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
-      var viewport = SIMD2<Float>(Float(layer.width), Float(layer.height))
-      encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
+      Self.setTarget(encoder, size: (layer.width, layer.height))
       instances.shapes(built.minimap.decorations, encoder, pass)
       encoder.endEncoding()
     }
@@ -148,17 +147,31 @@ extension Renderer {
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else {
       return nil
     }
-    var viewport = SIMD2<Float>(Float(texture.width), Float(texture.height))
-    encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
+    Self.setTarget(encoder, size: (texture.width, texture.height))
     return encoder
   }
 
-  /// 組んだ面 1 枚の層を重ねる順に積む。切り取りはどれも `clip`（描く先の px）の中に収める。
+  /// 頂点の段に、描く先の大きさ（px）と、図形と字の座標に足す左上 `origin`（px）を渡す（シェーダの `Target`）。
+  static func setTarget(
+    _ encoder: MTLRenderCommandEncoder, size: (width: Int, height: Int),
+    origin: SIMD2<Float> = .zero
+  ) {
+    var target = SIMD4<Float>(Float(size.width), Float(size.height), origin.x, origin.y)
+    encoder.setVertexBytes(&target, length: MemoryLayout<SIMD4<Float>>.size, index: 1)
+  }
+
+  /// 組んだ面 1 枚の層を重ねる順に積む。面は描く先の左上 `origin`（px）から描き（切り取りに足す。組んだ座標に足すのは頂点の
+  /// 段で、呼び手が `setTarget` で同じ左上を置いておく）、切り取りはどれも `clip`（描く先の px）の中に収める。
   func encodeLayers(
     _ built: FrameBuilder, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
-    _ pass: Pass, clip: MTLScissorRect
+    _ pass: Pass, clip: MTLScissorRect, origin: (x: Int, y: Int) = (0, 0)
   ) {
-    let scissor = { (rect: MTLScissorRect) in encoder.setScissorRect(Self.clipped(rect, clip)) }
+    let scissor = { (rect: MTLScissorRect) in
+      var moved = rect
+      moved.x += origin.x
+      moved.y += origin.y
+      encoder.setScissorRect(Self.clipped(moved, clip))
+    }
     scissor(built.lineScissor)
     instances.shapes(built.lineBackgrounds, encoder, pass)
     instances.boxes(built.wide.boxes, encoder, pass)
