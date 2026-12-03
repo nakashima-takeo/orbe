@@ -154,6 +154,30 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     withExtendedLifetime(provider) {}
   }
 
+  /// fork の構成で、Issue のリポジトリ（upstream）の issue/<N> だけが手元にあっても、push 先（origin）の同じ名前の
+  /// ブランチは fetch で届きうる。提示時の fetch の着地まで行き先を決めず、↵ は届いた push 先のブランチで効く。
+  func testAnIssueBranchOnlyInTheIssuesRepositoryWaitsForThePushRemotesFetch() throws {
+    try serveOrigin("me/r", branches: ["issue/12"])
+    addRemote("upstream", "org/r")
+    XCTAssertTrue(git(["update-ref", "refs/remotes/upstream/issue/12", "HEAD"]).isSuccess)
+    try holdFetch()
+    var executed: [WorktreeDestination] = []
+    let (model, provider) = open(task { $0.links = [link(.issue, "org/r", 12)] }) {
+      executed.append($0)
+    }
+    XCTAssertTrue(model.taskTargetPending, "Issue のリポジトリにだけ手元にあっても、fetch の着地まで決めない")
+    model.activate()
+    XCTAssertEqual(executed, [], "↵ は預かる")
+
+    try releaseFetch()
+
+    XCTAssertTrue(waitUntil(20) { !executed.isEmpty })
+    XCTAssertTrue(fetchWentThroughTheLocalOrigin(), "前提: fetch はローカルの origin で済んだ")
+    XCTAssertEqual(
+      executed, [.remoteBranch(name: "origin/issue/12", existingWorktree: nil)], "push 先のほうで効く")
+    withExtendedLifetime(provider) {}
+  }
+
   // MARK: - PR の head と同じ名前のローカルブランチ
 
   /// fork（別の remote）の main から出た PR は、自分の main（push 先は origin）とは別のブランチ。欄は出さない。

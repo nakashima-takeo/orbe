@@ -150,10 +150,16 @@ extension WorktreeRepoFacts {
     return .pending
   }
 
-  /// 名前のブランチが、ローカルブランチ（worktree のブランチを含む）か `remotes` のリモートブランチとして手元にあるか。
+  /// 名前のブランチが、ローカルブランチ（worktree のブランチを含む）か、探す順で origin までの `remotes` の
+  /// リモートブランチとして手元にあるか。origin より後ろの remote にだけあるブランチは、手元にあるとみなさない——
+  /// 着地した fetch で origin に現れれば、そちらが先に選ばれる。
   private func hasBranch(_ name: String, on remotes: [String]) -> Bool {
-    localBranches.contains { $0.name == name }
-      || remoteBranches.contains { branch in remotes.contains { "\($0)/\(name)" == branch.name } }
+    if localBranches.contains(where: { $0.name == name }) { return true }
+    for remote in remotes {
+      if remoteBranches.contains(where: { $0.name == "\(remote)/\(name)" }) { return true }
+      if remote == WorktreeBranchSync.trustedRemote { return false }
+    }
+    return false
   }
 
   private func resolvedBranchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
