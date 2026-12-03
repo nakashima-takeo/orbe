@@ -4,7 +4,7 @@ import AppKit
 extension WindowController {
   /// Cmd+T・タブ行の末尾の `worktree` ボタンで、worktree パレット（worktree/branch から起動）を開く。
   /// git の一覧・フィルタ・⇥ 起動先切替（agent/shell）・⇧⇥ ベース切替・Enter 実行（worktree 解決＋
-  /// 新タブ起動）・掃除・最新化を配線する。
+  /// 新タブ起動。Issue・PR からは最初の入力つき）・ブラウザで開く・掃除・最新化を配線する。
   ///
   /// パレットは開いた時点の workspace に結び付く。リポジトリを探す基点・タブを開く先・前回のベースの読み書き・
   /// worktree の作成先の設定は、どれもこの workspace から引く——作成中（fetch の着地待ちで数秒かかりうる）に
@@ -21,7 +21,7 @@ extension WindowController {
       localization: localization,
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
-      tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase)
+      tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase, openLists: .shared)
     p.setTargets(
       agents: availableAgents(in: workspace),
       defaultCommand: resolveDefaultAgent(in: workspace)?.command)
@@ -30,7 +30,7 @@ extension WindowController {
     // クロージャは兄弟パレット同様 [weak self] のみとし、p/provider は self.model 経由で辿る
     // （p が onExecute を保持するため、p を強参照すると開くたびに自己循環でリークする）。workspace は弱く持つ
     // （開いている間に消えたら、タブを開かない）。
-    p.onExecute = { [weak self, weak workspace] destination in
+    p.onExecute = { [weak self, weak workspace] destination, firstInput in
       guard let self, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider
       else { return }
@@ -38,7 +38,8 @@ extension WindowController {
       guard !p.isPreparing else { return }
       // targets は常に非空（shell が常在）のため実質常に成立。非同期 completion で使うため値で capture する。
       guard let target = p.selectedTarget else { return }
-      let launch = WorktreePaletteLaunch(target: target, workspace: workspace)
+      let launch = WorktreePaletteLaunch(
+        target: target, firstInput: firstInput, workspace: workspace)
       p.errorMessage = nil
       p.isPreparing = true  // 進捗表示 ON。非同期 worktree 作成の待機中だけフッターにスピナが出る。
       provider.facts.prepareDirectory(for: destination) { [weak self] outcome in
@@ -52,10 +53,11 @@ extension WindowController {
         case .staleBranch(let sync, let relativeDate):
           // 作っていない。一覧の旗を下ろして最新化画面へ（以後の busy は画面の相が持つ）。
           p.isPreparing = false
-          p.enterRefresh(sync: sync, relativeDate: relativeDate)
+          p.enterRefresh(sync: sync, relativeDate: relativeDate, firstInput: firstInput)
         }
       }
     }
+    p.onOpenURL = { NSWorkspace.shared.open($0) }
     p.onCheckBranchName = { [weak self] name in
       self?.model.worktreePaletteProvider?.checkBranchName(name)
     }
@@ -76,15 +78,21 @@ extension WindowController {
   /// `dismissPalette()` ＋次 tick の `focusSelection()` の 2 点セットは、WorktreePaletteOverlay
   /// （focus を握る TextField 入り）の SwiftUI teardown が非同期で、同期のフォーカス確定の後に
   /// first responder を奪いうるという既知の事情への手当てなので、2 箇所に複製しない。
+  /// 最初の入力の元（Issue・PR の ID と種別）は、起動先が agent のときだけ文に組んで渡す（shell には渡さない）。
   private func openResolvedDirectory(
-    _ dir: String, target: WorktreePaletteTarget, in workspace: Workspace?
+    _ dir: String, target: WorktreePaletteTarget,
+    firstInput: WorktreePaletteFirstInput.Subject? = nil, in workspace: Workspace?
   ) {
     dismissPalette()
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
     case .agent(let agent):
       openTab(
-        workspaceIndex: index, cwd: dir, command: AgentCatalog.startCommand(agent),
+        workspaceIndex: index, cwd: dir,
+        command: AgentCatalog.startCommand(
+          agent,
+          firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) }
+        ),
         env: agentLauncher.launchEnvironment)
     case .shell:
       // command を渡さない＝既定シェル起動。
@@ -102,7 +110,8 @@ extension WindowController {
     case .ready(let dir):
       // 同期 .ready（既存 worktree 等）では true→dismiss が 1 tick で走り palette が破棄され無描画。
       p.isPreparing = false
-      openResolvedDirectory(dir, target: launch.target, in: launch.workspace)
+      openResolvedDirectory(
+        dir, target: launch.target, firstInput: launch.firstInput, in: launch.workspace)
     case .failed(let message):
       p.failPreparation(message)
     }
@@ -115,7 +124,8 @@ extension WindowController {
       guard let self, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider, let target = p.selectedTarget
       else { return }
-      let launch = WorktreePaletteLaunch(target: target, workspace: workspace)
+      let launch = WorktreePaletteLaunch(
+        target: target, firstInput: p.refresh?.firstInput, workspace: workspace)
       switch choice {
       case .asIs:
         provider.facts.createLocalBranchWorktree(name: sync.name) { [weak self] resolution in
@@ -176,5 +186,6 @@ extension WindowController {
 /// ⌘T の決定（一覧の ↵・最新化画面の決定）の時点で捕まえる、起動の値。
 private struct WorktreePaletteLaunch {
   let target: WorktreePaletteTarget
+  let firstInput: WorktreePaletteFirstInput.Subject?
   weak var workspace: Workspace?
 }

@@ -13,7 +13,7 @@ extension WorktreePaletteTests {
     let p = makeModel()
     p.classification = cleanRows()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
 
     p.selectCategory(.clean)
 

@@ -135,7 +135,7 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
     palette = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: local, model: palette, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: "{parent}/wt-{slug}")
+      worktreeTemplate: "{parent}/wt-{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(
       waitUntil(20) {

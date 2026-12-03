@@ -22,7 +22,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     for (name, expected) in [("feat/x", true), ("bad..name", false), ("trailing.lock", false)] {
       model.query = name
       provider.checkBranchName(name)
@@ -44,7 +44,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     model.onCheckBranchName = { provider.checkBranchName($0) }
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
@@ -63,7 +63,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
     XCTAssertEqual(model.items.map(\.action), [.open(.directory(path: dir.path))])
@@ -85,7 +85,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
       let model = WorktreePaletteModel()
       let provider = WorktreePaletteDataProvider(
         cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-        worktreeTemplate: template, previousBase: previous)
+        worktreeTemplate: template, previousBase: previous, openLists: .idle())
       provider.load()
       XCTAssertTrue(waitUntil(20) { model.baseFacts != nil && model.newBranchRules != nil })
       return (model.baseFacts, model.newBranchRules)
@@ -118,7 +118,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: clone, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
@@ -133,10 +133,10 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let repo = try makeRepository()
     let model = WorktreePaletteModel()
     var executed: [WorktreeDestination] = []
-    model.onExecute = { executed.append($0) }
+    model.onExecute = { destination, _ in executed.append(destination) }
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
 
     provider.rebuild()
     XCTAssertFalse(model.hasLoadedOnce, "git の列挙の前は描かない")
@@ -167,7 +167,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: "\(link)/{slug}")
+      worktreeTemplate: "\(link)/{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
@@ -196,7 +196,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: "\(real)/feat", model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
 

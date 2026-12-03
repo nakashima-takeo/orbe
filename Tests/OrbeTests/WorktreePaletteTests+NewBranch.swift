@@ -37,7 +37,8 @@ extension WorktreePaletteTests {
           template: "~/wt/{slug}", repoPath: NSHomeDirectory() + "/src/orbe"),
         baseFacts: WorktreeBaseFacts(
           previous: previous, defaultBranch: "origin/main", current: current),
-        baseCandidates: sample.baseCandidates, defaultBranch: sample.defaultBranch))
+        baseCandidates: sample.baseCandidates, defaultBranch: sample.defaultBranch,
+        planner: sample.planner, gitHub: sample.gitHub))
   }
 
   private var hasCreateRow: (WorktreePaletteModel) -> Bool {
@@ -157,7 +158,7 @@ extension WorktreePaletteTests {
   func testEnterOnTheCreateRowCreatesFromTheSelectedBase() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/base-picker", into: p)
     p.activate()
     XCTAssertEqual(
@@ -168,7 +169,7 @@ extension WorktreePaletteTests {
   func testInitialBaseIsTheDefaultWithoutAPrevious() {
     let p = makeCreatableModel(previous: nil)
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/x", into: p)
     XCTAssertEqual(p.selectedBaseChoice?.role, .defaultBranch)
     p.activate()
@@ -179,7 +180,7 @@ extension WorktreePaletteTests {
   func testEnterBeforeTheAnswerIsHeldThenCreates() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/a", into: p)
     type("feat/quick", into: p, valid: nil)
     p.activate()
@@ -195,7 +196,7 @@ extension WorktreePaletteTests {
   func testHeldEnterDoesNothingWhenTheNameTurnsOutInvalid() {
     let p = makeCreatableModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     type("feat/a", into: p)
     type("feat/a..", into: p, valid: nil)
     p.activate()
@@ -209,7 +210,7 @@ extension WorktreePaletteTests {
   func testTapOnTheCreateRowBeforeTheAnswerIsHeldUntilTheAnswer() throws {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/a", into: p)
     type("feat/ab", into: p, valid: nil)
     let row = try XCTUnwrap(p.items.firstIndex { $0.action == .createBranch(name: "feat/ab") })
@@ -227,7 +228,7 @@ extension WorktreePaletteTests {
   func testNameStartingWithADashNeverCreates() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("D", into: p)
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "D"), "前提: 直前の名前では作成行が出ている")
     var asked: [String] = []
@@ -248,7 +249,7 @@ extension WorktreePaletteTests {
   func testEnterOnAnExistingMatchDoesNotWaitForTheAnswer() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("fix", into: p, valid: nil)
     p.activate()
     XCTAssertEqual(executed, [.localBranch(name: "fix/ime-caret")])
@@ -261,7 +262,7 @@ extension WorktreePaletteTests {
   func testQuickCreateRowCreatesTheProvisionalNameFromTheSelectedBase() throws {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     let name = try XCTUnwrap(p.provisionalName)
     XCTAssertEqual(p.items[1].kind, .quickCreate(name: name))
     p.move(1)
@@ -302,7 +303,7 @@ extension WorktreePaletteTests {
   func testEnterOnOtherAndTheRowBaseButtonOpenTheBasePicker() {
     let p = makeCreatableModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     type("feat/x", into: p)
     p.pickBase(forRowAt: 0)
     XCTAssertEqual(p.mode, .basePicker, "クリックで開く")
@@ -319,7 +320,7 @@ extension WorktreePaletteTests {
   func testPickedBaseAppearsBeforeOtherAndIsUsed() throws {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/x", into: p)
     p.pickBase(forRowAt: 0)
     let picker = try XCTUnwrap(p.basePicker)

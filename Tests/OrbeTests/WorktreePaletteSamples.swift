@@ -21,13 +21,14 @@ extension WorktreePaletteSource {
 }
 
 extension WorktreePaletteItem {
-  /// テストで行を名指す名前（本体はブランチ名、作成・クイック作成は作る名前、git の外はパス）。
+  /// テストで行を名指す名前（本体はブランチ名、作成・クイック作成は作る名前、git の外はパス、Issue・PR は `#番号`）。
   var label: String {
     switch kind {
     case .directory(let path): path
     case .main(let main): main.branch ?? main.path
     case .quickCreate(let name), .create(let name): name
     case .branch(let item): item.name
+    case .issue(let item), .pullRequest(let item, _): "#\(item.number)"
     }
   }
 
@@ -36,7 +37,7 @@ extension WorktreePaletteItem {
     switch kind {
     case .main(let main): main.sync
     case .branch(let item): item.sync
-    case .directory, .quickCreate, .create: nil
+    case .directory, .quickCreate, .create, .issue, .pullRequest: nil
     }
   }
 
@@ -71,5 +72,16 @@ extension WorktreePaletteModel {
     let action = selectedItem?.action
     self.source = source
     restoreSelection(matching: action)
+  }
+}
+
+extension GitHubOpenLists {
+  /// 何も答えない置き場（リポジトリの解決が着地しない）。GitHub の一覧を見ないテストの provider に渡し、gh を撃たない。
+  static func idle() -> GitHubOpenLists {
+    GitHubOpenLists(
+      source: GitHubOpenLists.Source(
+        defaultRepository: { _, _ in }, openItems: { _, _, _, _ in }, reviewRequests: { _, _ in },
+        addSelf: { _, _, _, _ in }),
+      viewer: GitHubViewer())
   }
 }

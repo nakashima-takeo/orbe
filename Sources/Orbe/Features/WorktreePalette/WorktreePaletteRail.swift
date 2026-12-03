@@ -101,12 +101,15 @@ struct WorktreePaletteRail: View {
     }
   }
 
-  /// すべて・Branches は絞り込みで残った行の数（本体の行とブランチの行の合計）、掃除は安全群（消しても失うものが無い
-  /// worktree）の件数（分類の完了前は出さない）。
+  /// Branches は検索で残った本体の行とブランチの行の数、Issues・PRs は検索で残った項目の数（絞り込みの札の前。一覧が
+  /// まだ届いていなければ出さない）、すべてはその和。掃除は安全群（消しても失うものが無い worktree）の件数（分類の
+  /// 完了前は出さない）。
   private func count(_ category: WorktreePaletteCategory) -> Int? {
     switch category {
-    case .all, .branches: model.branchCount
-    case .issues, .pullRequests: nil
+    case .all: model.listOutput.allCount
+    case .branches: model.branchCount
+    case .issues: model.listOutput.issueCount
+    case .pullRequests: model.listOutput.pullRequestCount
     case .clean: model.cleanCandidateCount
     }
   }

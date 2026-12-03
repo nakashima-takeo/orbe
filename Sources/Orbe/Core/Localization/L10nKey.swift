@@ -154,6 +154,47 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteFirstInputPullRequest
   case worktreePaletteCategoryAll
   case worktreePaletteCategoryClean
+  case worktreePaletteRepoQueryPlaceholder
+  case worktreePaletteFilterAssigned
+  case worktreePaletteFilterAuthored
+  case worktreePaletteFilterReviewRequested
+  case worktreePaletteGitHubLoading
+  case worktreePaletteGitHubStale
+  case worktreePaletteGitHubGhMissing
+  case worktreePaletteGitHubGhUnauthed
+  case worktreePaletteGitHubNotFound
+  case worktreePaletteGitHubFailedIssues
+  case worktreePaletteGitHubFailedPullRequests
+  case worktreePaletteGitHubEmptyIssues
+  case worktreePaletteGitHubEmptyPullRequests
+  case worktreePaletteNoFilteredIssues
+  case worktreePaletteNoFilteredPullRequests
+  case worktreePaletteCrossCategoryHint
+  case worktreePaletteCrossCategoryShowAll
+  case worktreePaletteChecksFailure
+  case worktreePaletteChecksSuccess
+  case worktreePaletteChecksPending
+  case worktreePaletteUnopenableTag
+  case worktreePaletteOpenInBrowser
+  case worktreePalettePreviewAssignees
+  case worktreePalettePreviewAssigneeSelf
+  case worktreePalettePreviewOpenBranch
+  case worktreePalettePreviewOpenHead
+  case worktreePalettePassIssue
+  case worktreePalettePassPullRequest
+  case worktreePaletteEnterPullRequest
+  case worktreePaletteCannotOpen
+  case worktreePaletteCheckingBranch
+  case worktreePaletteReasonNoRemote
+  case worktreePaletteReasonNoRemoteShort
+  case worktreePaletteReasonHeadRepoGone
+  case worktreePaletteReasonHeadRepoGoneShort
+  case worktreePaletteReasonUnverified
+  case worktreePaletteReasonUnverifiedShort
+  case worktreePaletteReasonNotFound
+  case worktreePaletteReasonNotFoundShort
+  case worktreePaletteReasonCannotCreate
+  case worktreePaletteReasonCannotCreateShort
   case worktreePaletteRailHint
   case worktreePaletteRailExec
   case worktreePaletteMainTag

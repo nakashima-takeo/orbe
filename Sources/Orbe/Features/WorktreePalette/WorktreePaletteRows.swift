@@ -32,102 +32,6 @@ enum WorktreePaletteListRow: Identifiable {
   }
 }
 
-/// 初回ロード中のプレースホルダ行（非対話・静的グレー）。寸法は一覧の行の envelope に一致させ、先頭グリフ列と
-/// 名前の位置を、面の色のトークンで塗った小さな角丸の矩形で表す。`barWidth` を行ごとに変えて均一ブロックに見せない。
-struct WorktreePaletteSkeletonRow: View {
-  /// 待機中に並べる名前バー幅（行ごとに変え均一ブロックに見せない・要素数＝行数）。
-  /// **一覧の初回ロードと、掃除の画面の分類待ちが共有する**——同じ「まだ何も分かっていない」を別の並びで描かない。
-  static let widths: [CGFloat] = [260, 200, 300, 170, 240, 190, 220]
-
-  let barWidth: CGFloat
-
-  var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      RoundedRectangle(cornerRadius: Theme.Radius.sm)
-        .fill(Color.theme.surface2)
-        .frame(width: 10, height: 10)
-        .frame(width: 14)
-      RoundedRectangle(cornerRadius: Theme.Radius.sm)
-        .fill(Color.theme.surface2)
-        .frame(width: barWidth, height: 10)
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 10)
-    .frame(minHeight: WorktreePaletteRowFrame<EmptyView, EmptyView>.minHeight)
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-/// 見出しの下や一覧の空きに出す注記。
-struct WorktreePaletteEmptyNote: View {
-  let text: String
-
-  var body: some View {
-    Text(text)
-      .font(Font.theme.meta)
-      .foregroundStyle(Color.theme.textMuted)
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .padding(.leading, 14 + Theme.Space.step)
-      .padding(.horizontal, 10)
-      .padding(.vertical, Theme.Space.hair)
-      .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-/// タグの色の役割。
-enum WorktreePaletteTagTone {
-  case accent, plain, success, working, waiting
-
-  var foreground: Color {
-    switch self {
-    case .accent: Color.theme.accentPrimary
-    case .plain: Color.theme.textSecondary
-    case .success: Color.theme.success
-    case .working: Color.theme.stateWorking
-    case .waiting: Color.theme.stateWaiting
-    }
-  }
-
-  var fill: Color {
-    switch self {
-    case .accent: Color.theme.tintAccent
-    case .plain: Color.theme.plainPillFill
-    case .success: Color.theme.tintSuccess
-    case .working: Color.theme.tintWorking
-    case .waiting: Color.theme.tintWaiting
-    }
-  }
-}
-
-/// 行の右のタグ（小さいピル）。
-struct WorktreePaletteTag: View {
-  let text: String
-  let tone: WorktreePaletteTagTone
-
-  var body: some View {
-    Text(text)
-      .font(Font.theme.sectionLabel)
-      .foregroundStyle(tone.foreground)
-      .lineLimit(1)
-      .fixedSize()
-      .padding(.horizontal, 6)
-      .padding(.vertical, 1)
-      .background(Capsule().fill(tone.fill))
-  }
-}
-
-/// 一覧の行・左レールの項目の先頭グリフ。
-struct WorktreePaletteGlyph: View {
-  let kind: MarkGlyphKind
-  let color: Color
-  var width: CGFloat = 11
-
-  var body: some View {
-    MarkGlyph(kind: kind, width: width, color: color).frame(width: 14, height: 14)
-  }
-}
-
 /// 一覧の 1 行。種別ごとにグリフ・名前・補足・右のタグを決め、骨格は `WorktreePaletteRowFrame` が持つ。
 struct WorktreePaletteRow: View {
   let item: WorktreePaletteItem
@@ -144,13 +48,27 @@ struct WorktreePaletteRow: View {
   let onHoverEnter: () -> Void
   /// 作成・クイック作成の行の「<ベース> から」のクリック（ベースを選ぶ画面を開く）。
   let onPickBase: () -> Void
+  /// PR の行の更新の相対日時の基準（パレットを開いた時刻）。
+  var now = Date()
+  /// 自分の login（PR の作成者が自分なら「自分」と言う）。
+  var viewerLogin: String?
+  /// Issue・PR の行の「ブラウザで開く」のクリック（行の決定とは別に受け、選択を動かさない）。
+  var onOpenInBrowser: () -> Void = {}
   @Environment(\.localization) private var l10n
 
   var body: some View {
     WorktreePaletteRowFrame(
       name: name, nameColor: nameColor, detail: detail, selected: selected,
       listFocused: listFocused, dashed: isQuickCreate, onTap: onTap, onHoverEnter: onHoverEnter,
-      leading: { glyph }, trailing: { trailing })
+      leading: { leading }, trailing: { trailing }
+    )
+    .opacity(isUnopenable ? Theme.Opacity.disabled : 1)
+  }
+
+  /// 開けない PR の行（減光して「開けない」の札を付ける）。
+  private var isUnopenable: Bool {
+    if case .pullRequest(_, .unavailable) = item.kind { return true }
+    return false
   }
 
   private var isQuickCreate: Bool {
@@ -165,6 +83,7 @@ struct WorktreePaletteRow: View {
     case .quickCreate: l10n.string(.worktreePaletteQuickCreate)
     case .create(let name): name
     case .branch(let branch): branch.name
+    case .issue(let item), .pullRequest(let item, _): item.title
     }
   }
 
@@ -186,6 +105,31 @@ struct WorktreePaletteRow: View {
     case .create: l10n.string(.worktreePaletteCreateDetail)
     case .branch(let branch):
       [branch.path.map(tilde), branch.relativeDate].compactMap { $0 }.joined(separator: " · ")
+    case .issue:
+      nil
+    case .pullRequest(let item, _):
+      [
+        GitHubOpenItem.isSameLogin(item.author, viewerLogin)
+          ? l10n.string(.worktreePalettePreviewAssigneeSelf) : item.author,
+        ElapsedText.ago(item.updatedAt, now: now, language: l10n.language),
+      ].compactMap { $0 }.joined(separator: " · ")
+    }
+  }
+
+  /// 先頭のグリフと、Issue・PR なら番号。
+  @ViewBuilder private var leading: some View {
+    if let item = item.gitHubItem {
+      HStack(spacing: 0) {
+        glyph
+        Text("#\(item.number)")
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+          .lineLimit(1)
+          .fixedSize()
+          .padding(.leading, Theme.Space.step)
+      }
+    } else {
+      glyph
     }
   }
 
@@ -203,6 +147,10 @@ struct WorktreePaletteRow: View {
       } else {
         WorktreePaletteGlyph(kind: .branch, color: Color.theme.textMuted)
       }
+    case .issue:
+      WorktreePaletteGlyph(kind: .issue, color: Color.theme.stateDone)
+    case .pullRequest:
+      WorktreePaletteGlyph(kind: .pullRequest, color: Color.theme.stateDone)
     }
   }
 
@@ -228,8 +176,42 @@ struct WorktreePaletteRow: View {
         if branch.isCurrent {
           WorktreePaletteTag(text: l10n.string(.worktreePaletteCurrentTag), tone: .accent)
         }
+      case .issue(let issue):
+        meta("→ issue/\(issue.number)")
+        openInBrowserButton
+      case .pullRequest(let pullRequest, _):
+        if isUnopenable {
+          WorktreePaletteTag(text: l10n.string(.worktreePaletteUnopenableTag), tone: .plain)
+        }
+        checks(pullRequest.pullRequest?.checks)
+        openInBrowserButton
       }
     }
+  }
+
+  @ViewBuilder private func checks(_ checks: GitHubItemSummary.Checks?) -> some View {
+    switch checks {
+    case .failure?:
+      WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksFailure), tone: .danger)
+    case .success?:
+      WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksSuccess), tone: .success)
+    case .pending?:
+      WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksPending), tone: .working)
+    case nil:
+      EmptyView()
+    }
+  }
+
+  /// 「ブラウザで開く」。行のタップより先に受ける。
+  private var openInBrowserButton: some View {
+    MarkGlyph(kind: .openOut, width: 9, color: Color.theme.textMuted)
+      .frame(width: 9, height: 9)
+      .padding(.horizontal, 5)
+      .padding(.vertical, 3)
+      .background(RoundedRectangle(cornerRadius: 4).fill(Color.theme.smallPillFill))
+      .contentShape(Rectangle())
+      .onTapGesture(perform: onOpenInBrowser)
+      .help(l10n.string(.worktreePaletteOpenInBrowser))
   }
 
   /// 未コミットの件数・upstream との差・PR（closed は出さない）。

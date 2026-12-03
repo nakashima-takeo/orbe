@@ -3,7 +3,7 @@ import SwiftUI
 /// 入力欄が受けるキー（一覧とベースを選ぶ画面）。握らないキーは焦点が入力欄から外へ逃げ、↑↓ と打鍵が
 /// 効かなくなるので、⇥・⇧⇥ はどの画面でも捕捉する。矢印は単一の catch-all で ⌘ 有無を分ける
 /// （bare ハンドラが ⌘↑ を食う不確実性を構造で排除する共通規約）。入力ロック中はどれも握り潰す。
-/// ↵ は入力欄の確定（`submit`）が受け、左レールの間は一覧へ移る。
+/// ↵ は入力欄の確定（`submit`）が受け、左レールの間は一覧へ移る。`⌘I` はどの画面でも捕捉し、効くのは一覧だけ。
 enum WorktreePaletteFieldKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.mode {
@@ -24,12 +24,18 @@ enum WorktreePaletteFieldKeys {
     }
   }
 
+  /// `⌘I`（Issue・PR の最初の入力を渡すかの切り替え）。
+  static func isFirstInputToggle(_ press: KeyInput) -> Bool {
+    press.modifiers == .command && press.key == KeyEquivalent("i")
+  }
+
   /// 左レールの間。行に作用する操作は効かない。文字は入力欄へ通し、打った時点で一覧へ戻る（`onQueryChanged`）。
   private static func rail(_ press: KeyInput, _ model: WorktreePaletteModel) -> KeyPress.Result {
     if let step = categoryStep(press) {
       model.moveCategory(step)
       return .handled
     }
+    if isFirstInputToggle(press) { return .handled }
     switch press.key {
     case .upArrow: model.moveCategory(-1)
     case .downArrow: model.moveCategory(1)
@@ -47,6 +53,10 @@ enum WorktreePaletteFieldKeys {
     let locked = model.isLocked
     if let step = categoryStep(press) {
       model.moveCategory(step)
+      return .handled
+    }
+    if isFirstInputToggle(press) {
+      model.toggleFirstInput()
       return .handled
     }
     switch press.key {
@@ -78,6 +88,7 @@ enum WorktreePaletteFieldKeys {
     case .downArrow: model.basePicker?.move(1)
     case .tab, .backtab: break
     case .escape: model.exitBasePicker()
+    case KeyEquivalent("i") where press.modifiers == .command: break
     default: return .ignored
     }
     return .handled

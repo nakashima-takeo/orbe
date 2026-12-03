@@ -125,6 +125,49 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// Issue・PR の一覧: すべてから `⌘]` 2 回で Issues へ移り、札をオンにして絞り、`↓` で次の Issue を選び、`⌘I` で
+  /// プロンプトに渡すかを切り替え、`⇧⇥` でベースを替え、`⌘]` で PRs へ移る、までを撮る。
+  func testWorktreeGitHub() throws {
+    let palette = DesignSceneFixtures.worktreePaletteAllGitHubModel()
+    try worktreePaletteFlow(
+      "worktree_github", palette,
+      steps: [
+        ("all", {}),
+        (
+          "issues",
+          {
+            for _ in 0..<2 {
+              _ = WorktreePaletteFieldKeys.handle(
+                KeyInput("]", modifiers: .command), model: palette)
+            }
+          }
+        ),
+        ("assigned", { palette.toggleFilter(.assigned) }),
+        ("next", field(palette, .downArrow)),
+        ("prompt_off", field(palette, KeyEquivalent("i"), .command)),
+        ("base", field(palette, .backtab)),
+        ("prs", field(palette, KeyEquivalent("]"), .command)),
+      ])
+  }
+
+  /// Issue・PR の検索: すべてで `#21` を打つと番号の前方一致で Issue・PR が残り、Issues で一致しない語を打つと
+  /// すべてへの案内が出る、までを撮る。
+  func testWorktreeGitHubSearch() throws {
+    let palette = DesignSceneFixtures.worktreePaletteAllGitHubModel()
+    func type(_ query: String) {
+      palette.query = query
+      palette.onQueryChanged()
+    }
+    try worktreePaletteFlow(
+      "worktree_github_search", palette,
+      steps: [
+        ("number", { type("#21") }),
+        ("title", { type("パレット") }),
+        ("issues", { palette.selectCategory(.issues) }),
+        ("cross", { type("mcp-automation") }),
+      ])
+  }
+
   /// 最新化の選択画面: 遅れたローカルブランチの行から入り、↓ でカーソルが「そのまま」へ移り
   /// （フッターの前置句も追従する）、esc で一覧へ戻るとカーソルは入った行のまま、という遷移を撮る。
   func testRefresh() throws {

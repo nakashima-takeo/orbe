@@ -3,7 +3,7 @@ import SwiftUI
 // worktree パレットのフッターの部品。busy 表示は一覧と最新化が共有し、↵ の説明は一覧
 // （`PaletteActionLine`）と最新化（`LaunchLine`）で描き方が分かれる。
 
-/// フッターの busy 表示（作成中・最新化中・リモートのブランチの確かめ待ち）。左端の `↵` を出さず、gh「読み込み中…」行と同語彙の
+/// フッターの busy 表示（作成中・最新化中・リモートのブランチの確かめ待ち・Issue・PR のブランチの確かめ待ち）。左端の `↵` を出さず、gh「読み込み中…」行と同語彙の
 /// working スピナ＋muted ラベルのみ。
 struct WorktreePaletteBusyLabel: View {
   let text: String
@@ -40,7 +40,8 @@ struct WorktreePaletteLaunchLine: View {
 }
 
 /// 一覧と掃除が共有するフッター。左に起動先（⇥ で巡回・クリックで選択）、中央に今の画面で ↵（掃除では ⌘↵）が
-/// 何をするか、右に esc。作成中と、預かった作成がリモートのブランチを待つ間は busy 表示、失敗は赤。
+/// 何をするか、右に esc。作成中と、預かった作成がリモートのブランチを待つ間と、預かった Issue・PR の行き先が決まるまでは
+/// busy 表示、失敗は赤。
 struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -92,6 +93,8 @@ struct WorktreePaletteFooter: View {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePalettePreparing))
     } else if model.isAwaitingRemoteBranches {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingRemote))
+    } else if model.isAwaitingItemBranch {
+      WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingBranch))
     } else if let error = model.errorMessage {
       Text(error).foregroundStyle(Color.theme.danger)
     } else if model.activePane == .rail {
@@ -103,6 +106,9 @@ struct WorktreePaletteFooter: View {
         model.focusList()
         model.executeClean()
       }
+    } else if case .unavailable(let reason)? = model.selectedItemPlan {
+      Text(l10n.format(.worktreePaletteCannotOpen, reason.text(l10n, short: true)))
+        .foregroundStyle(Color.theme.textMuted)
     } else if let item = model.selectedItem {
       let line = line(item)
       PaletteActionLine(key: "↵", template: line.template, slots: line.slots)
@@ -157,6 +163,21 @@ struct WorktreePaletteFooter: View {
         case .occupied: .worktreePaletteEnterOpen
         }
       return (l10n.string(key), [.emphasis(branch.name), agent])
+    case .issue(let issue):
+      let name = "issue/\(issue.number)"
+      guard case .create? = model.selectedItemPlan else {
+        return (l10n.string(.worktreePaletteEnterCheckout), [.emphasis(name), agent])
+      }
+      guard let base else { return (l10n.string(.worktreePaletteEnterPickBase), []) }
+      return (l10n.string(.worktreePaletteEnterCreate), [.emphasis(name), agent, .emphasis(base)])
+    case .pullRequest(let pullRequest, _):
+      return (
+        l10n.string(.worktreePaletteEnterPullRequest),
+        [
+          .emphasis("#\(pullRequest.number)"), .plain(pullRequest.pullRequest?.headRefName ?? ""),
+          agent,
+        ]
+      )
     }
   }
 }

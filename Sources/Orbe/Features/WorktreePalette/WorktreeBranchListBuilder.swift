@@ -1,8 +1,8 @@
 import Foundation
 
-/// git の列挙・作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の件数・タブ・PR の要約から Branches の
-/// 一覧を組み立てる純粋関数（subprocess 非依存）。
-/// 入力を組むのはデータプロバイダ（`branchList(pullRequests:)`）の 1 箇所。
+/// git の列挙・作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の件数・タブから Branches の一覧を組み立てる
+/// 純粋関数（subprocess 非依存）。PR は組んだ一覧に後から重ねる（`WorktreeBranchList.overlaying`）。
+/// 入力を組むのはデータプロバイダ（`branchList()`）の 1 箇所。
 enum WorktreeBranchListBuilder {
   struct Input {
     var worktrees: [GitWorktree] = []
@@ -15,7 +15,6 @@ enum WorktreeBranchListBuilder {
     /// 作業ツリーの汚れの件数（取得が着地した path だけ）。
     var statuses: [String: GitWorktreeStatusCounts] = [:]
     var tabs: [WorktreeTabSnapshot] = []
-    var pullRequests: [WorktreeBranchKey: WorktreeBranchPRSummary] = [:]
   }
 
   static func build(_ input: Input) -> WorktreeBranchList {
@@ -33,8 +32,7 @@ enum WorktreeBranchListBuilder {
       let tabs = assigned[worktree.path] ?? []
       return WorktreeBranchMain(
         path: worktree.path, branch: worktree.branch, status: input.statuses[worktree.path],
-        sync: sync(worktree.branch),
-        pullRequest: worktree.branch.flatMap { input.pullRequests[.local($0)] }, tabs: tabs,
+        sync: sync(worktree.branch), pullRequest: nil, tabs: tabs,
         agentStateKind: foldedKind(tabs), isCurrent: tabs.contains(where: \.isActive))
     }
     // 実体の無い worktree は開く先が無いので項目にしない（片付けるのは掃除の画面）。そのブランチは checkout 中の
@@ -48,10 +46,10 @@ enum WorktreeBranchListBuilder {
         name: worktree.branch ?? (worktree.path as NSString).lastPathComponent,
         path: worktree.path,
         relativeDate: worktree.branch.flatMap { branchByName[$0]?.relativeDate },
-        status: input.statuses[worktree.path], sync: sync(worktree.branch),
-        pullRequest: worktree.branch.flatMap { input.pullRequests[.local($0)] }, tabs: tabs,
-        agentStateKind: foldedKind(tabs), isCurrent: tabs.contains(where: \.isActive),
-        destination: .directory(path: worktree.path))
+        status: input.statuses[worktree.path], sync: sync(worktree.branch), pullRequest: nil,
+        tabs: tabs, agentStateKind: foldedKind(tabs), isCurrent: tabs.contains(where: \.isActive),
+        destination: .directory(path: worktree.path),
+        key: worktree.branch.map(WorktreeBranchKey.local))
     }
     return WorktreeBranchList(
       main: main,
@@ -68,9 +66,8 @@ enum WorktreeBranchListBuilder {
     let local = input.localBranches.filter { !checkedOut.contains($0.name) }.map { branch in
       WorktreeBranchItem(
         tier: .notCheckedOut, name: branch.name, path: nil, relativeDate: branch.relativeDate,
-        status: nil, sync: sync(branch.name), pullRequest: input.pullRequests[.local(branch.name)],
-        tabs: [], agentStateKind: nil, isCurrent: false,
-        destination: .localBranch(name: branch.name))
+        status: nil, sync: sync(branch.name), pullRequest: nil, tabs: [], agentStateKind: nil,
+        isCurrent: false, destination: .localBranch(name: branch.name), key: .local(branch.name))
     }
     let localNames = Set(input.localBranches.map(\.name))
     let remote = input.remoteBranches.compactMap { branch -> WorktreeBranchItem? in
@@ -78,11 +75,11 @@ enum WorktreeBranchListBuilder {
       guard !localNames.contains(localName) else { return nil }
       return WorktreeBranchItem(
         tier: .notCheckedOut, name: branch.name, path: nil, relativeDate: branch.relativeDate,
-        status: nil, sync: nil, pullRequest: input.pullRequests[.remote(branch.name)], tabs: [],
-        agentStateKind: nil, isCurrent: false,
+        status: nil, sync: nil, pullRequest: nil, tabs: [], agentStateKind: nil, isCurrent: false,
         destination: .remoteBranch(
           name: branch.name,
-          existingWorktree: input.worktrees.first { $0.branch == localName }?.path))
+          existingWorktree: input.worktrees.first { $0.branch == localName }?.path),
+        key: .remote(branch.name))
     }
     return local + remote
   }

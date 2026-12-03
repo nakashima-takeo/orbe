@@ -13,10 +13,10 @@ extension WorktreePaletteModel {
   /// 選択行が作成・クイック作成の行か（ベースを選べるのはこのときだけ）。
   var isCreateRowSelected: Bool { selectedItem?.isCreate == true }
 
-  /// ⇧⇥。一覧を操作していて作成・クイック作成の行を選んでいる間だけ、ベースを次の選択肢へ巡回する（末尾から
-  /// 先頭へ回る）。
+  /// ⇧⇥。一覧を操作していてベースを選べる行（`showsBaseChoices`）を選んでいる間だけ、ベースを次の選択肢へ巡回する
+  /// （末尾から先頭へ回る）。
   func cycleBase() {
-    guard !isLocked, activePane == .list, isCreateRowSelected, let current = selectedBaseChoice,
+    guard !isLocked, activePane == .list, showsBaseChoices, let current = selectedBaseChoice,
       let index = baseChoices.firstIndex(of: current)
     else { return }
     selectedBaseRole = baseChoices[(index + 1) % baseChoices.count].role
@@ -55,5 +55,24 @@ extension WorktreePaletteModel {
   var isCreateRowUndecided: Bool {
     if case .undecided = queryKind { return true }
     return false
+  }
+
+  /// ベースを選ぶ画面へ入る。フォーカス先は一覧と同じ入力欄のまま（中身だけが替わる）。
+  func enterBasePicker() {
+    basePicker = WorktreeBasePickerModel(candidates: source.repository?.baseCandidates ?? [])
+    focus()
+  }
+
+  /// ベースを選ぶ画面の esc。選ばずに戻る。
+  func exitBasePicker() {
+    basePicker = nil
+    focus()
+  }
+
+  /// ベースを選ぶ画面の ↵。カーソルのブランチをベースに決めて一覧へ戻る。
+  func confirmBasePick() {
+    guard let name = basePicker?.selectedItem?.name else { return }
+    pickBase(name)
+    exitBasePicker()
   }
 }

@@ -9,7 +9,8 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: cwd ?? root, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate, gitHub: GitHubCLI())
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, gitHub: GitHubCLI(),
+      openLists: .idle())
     return (model, provider)
   }
 

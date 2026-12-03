@@ -27,12 +27,12 @@ extension WorktreeCleanFreshnessTests {
 
     XCTAssertTrue(
       waitUntil(20) {
-        let list = provider.branchList(pullRequests: [:])
+        let list = provider.branchList()
         return list.main?.status != nil && list.items.count == 2
           && list.items.allSatisfy { $0.status != nil }
       }, "本体と両方の worktree の件数が届く")
     XCTAssertEqual(
-      provider.branchList(pullRequests: [:]).items.map(\.tier), [.unoccupied, .occupied],
+      provider.branchList().items.map(\.tier), [.unoccupied, .occupied],
       "前提: タブの居ない worktree と居る worktree")
     XCTAssertNil(model.classification, "前提: まだ prune が着地していない")
   }
@@ -46,7 +46,7 @@ extension WorktreeCleanFreshnessTests {
     let provider = makeProvider(model)
     provider.load()
     XCTAssertTrue(
-      waitUntil(20) { provider.branchList(pullRequests: [:]).items.first?.status != nil },
+      waitUntil(20) { provider.branchList().items.first?.status != nil },
       "前提: 一覧に件数が届く")
 
     try "x".write(
@@ -54,7 +54,7 @@ extension WorktreeCleanFreshnessTests {
     releaseFetch()
     XCTAssertTrue(waitUntil(30) { model.classification != nil && !provider.classificationPending })
 
-    let listed = try XCTUnwrap(provider.branchList(pullRequests: [:]).items.first?.status)
+    let listed = try XCTUnwrap(provider.branchList().items.first?.status)
     XCTAssertTrue(listed.isClean, "fetch の後に測り直さない")
     let cleaned = try XCTUnwrap(row(model, branch: "feat/x"))
     XCTAssertFalse(cleaned.vocabulary.contains(.untracked(1)), "掃除の画面も同じ 1 回の件数を出す")

@@ -6,6 +6,18 @@ struct WorktreeBranchList: Equatable {
   var main: WorktreeBranchMain?
   /// タブの占有なしの worktree → 未 checkout のブランチ → タブの占有ありの worktree の順。
   var items: [WorktreeBranchItem] = []
+
+  /// 行に PR を重ねた一覧。一覧は git の事実だけで組み、GitHub から届く PR は後から重ねる——PR の到着で git の
+  /// 事実が変わったように見せない。
+  func overlaying(_ pullRequests: [WorktreeBranchKey: WorktreeBranchPRSummary]) -> Self {
+    guard !pullRequests.isEmpty else { return self }
+    var list = self
+    if let branch = main?.branch { list.main?.pullRequest = pullRequests[.local(branch)] }
+    for index in list.items.indices {
+      list.items[index].pullRequest = list.items[index].key.flatMap { pullRequests[$0] }
+    }
+    return list
+  }
 }
 
 /// 一覧の本体。
@@ -17,7 +29,7 @@ struct WorktreeBranchMain: Equatable {
   let status: GitWorktreeStatusCounts?
   /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
   let sync: WorktreeBranchSync?
-  let pullRequest: WorktreeBranchPRSummary?
+  var pullRequest: WorktreeBranchPRSummary?
   /// ここに割り当たったタブ（タブの順）。
   let tabs: [WorktreeTabSnapshot]
   /// タブの状態を 1 つに集約した種別。
@@ -49,7 +61,7 @@ struct WorktreeBranchItem: Equatable {
   let status: GitWorktreeStatusCounts?
   /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
   let sync: WorktreeBranchSync?
-  let pullRequest: WorktreeBranchPRSummary?
+  var pullRequest: WorktreeBranchPRSummary?
   /// ここに割り当たったタブ（タブの順）。
   let tabs: [WorktreeTabSnapshot]
   /// タブの状態を 1 つに集約した種別。
@@ -58,6 +70,8 @@ struct WorktreeBranchItem: Equatable {
   let isCurrent: Bool
   /// ↵ で開く行き先。
   let destination: WorktreeDestination
+  /// PR を引くキー（種別つきのブランチ名）。detached の worktree は nil。
+  let key: WorktreeBranchKey?
 }
 
 /// PR の要約を引くキー（種別つきのブランチ名）。

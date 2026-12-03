@@ -8,6 +8,8 @@ enum WorktreePalettePendingActivation: Equatable {
   /// ブランチの行が現れていればそれを開き、どちらも無ければ何もしない——決まった後の一覧で選択を組み直すと、
   /// 名前の一部が一致するだけの別の行を開いてしまう。
   case create(name: String)
+  /// Issue・PR の行から始める決定。行き先が決まったら、その項目で始める。
+  case item(WorktreePaletteItemStart)
 }
 
 /// ↵ の決定と預かり。
@@ -24,14 +26,16 @@ extension WorktreePaletteModel {
     activate(at: selected)
   }
 
-  /// 行が決まっているか。決まっていないのは、初回の一覧が届く前と、作成行を出すかが決まらないまま作成行
-  /// （または行が 1 つも無い状態）を選んでいるとき。
+  /// 行が決まっているか。決まっていないのは次の 3 つのとき。(1) 初回の一覧が届く前。(2) 作成行を出すかが決まらないまま、作成行
+  /// （または行が 1 つも無い状態）を選んでいるとき。(3) 作成行を出すかが決まらないまま、入力の規則で選ばれた Issue・PR の
+  /// 行を選んでいるとき（`isItemRowAwaitingCreateRow`。作成行が出れば、そちらが先に選ばれる）。
   var isSettled: Bool {
     guard hasLoadedOnce else { return false }
     guard isCreateRowUndecided else { return true }
     switch selectedItem?.action {
     case .createBranch, nil: return false
     case .open: return true
+    case .startItem: return !isItemRowAwaitingCreateRow
     }
   }
 
@@ -41,7 +45,7 @@ extension WorktreePaletteModel {
     switch selectedItem?.action {
     case .createBranch(let name): name
     case nil: query.trimmingCharacters(in: .whitespacesAndNewlines)
-    case .open: nil
+    case .open, .startItem: nil
     }
   }
 
@@ -51,9 +55,10 @@ extension WorktreePaletteModel {
     return newBranchRules?.remoteBranchesLanded == false
   }
 
-  /// 預かった ↵ を、決まっていれば実行する。データの到着と有効性の答えの後に呼ぶ。選択で預かった ↵ は、作成行
-  /// を出すかが決まらない間に作成行か何も無い行を選んでいれば、作成の意図に置き換える——選択のまま待つと、
-  /// 決まった後に入力の規則で選び直した、名前の一部が一致するだけの行で実行される。
+  /// 預かった ↵ を、決まっていれば実行する。データの到着と有効性の答えの後に呼ぶ。Issue・PR の預かりは、組み直しの
+  /// たびに今の決め方の材料で行き先を決め直す。選択で預かった ↵ は、作成行を出すかが決まらない間に、作成行を選んで
+  /// いるか行が 1 つも無ければ、作成の意図に置き換える——選択のまま待つと、決まった後に入力の規則で選び直した、名前の一部が
+  /// 一致するだけの行で実行される。
   func settlePendingActivation() {
     switch pendingActivation {
     case nil:
@@ -77,6 +82,10 @@ extension WorktreePaletteModel {
           return GitBranch.localName(fromRemote: remote) == name
         }
       if let index { activate(at: index) }
+    case .item(let start):
+      guard source.repository?.planner.plan(for: start.subject) != .pending else { return }
+      pendingActivation = nil
+      startItem(start)
     }
   }
 }

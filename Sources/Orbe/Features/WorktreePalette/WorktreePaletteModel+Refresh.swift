@@ -1,8 +1,38 @@
 import Foundation
 
-/// 最新化画面で意味の変わるキーの処理の仕方（画面の出入りそのものは `WorktreePaletteModel.swift`）。
-/// 掃除と同じく、画面ごとの分岐は View に置かず名前付きメソッドが `refresh.phase` を見て自分で処理する。
+/// 最新化画面の出入りと、画面で意味の変わるキーの処理の仕方。掃除と同じく、画面ごとの分岐は View に置かず名前付き
+/// メソッドが `refresh.phase` を見て自分で処理する。
 extension WorktreePaletteModel {
+  /// 最新化画面へ入る。Enter の解決経路が「fast-forward できる遅れ（upstream より遅れていて分岐していない）」を返したときだけ来る（判定は provider）。
+  /// 画面はブランチの事実（遅れと相対日時）だけから組む——どの行から入ったかに依らない。入った決定の最初の入力の元は
+  /// 画面が持ち越し、2 択の決着で使う。
+  func enterRefresh(
+    sync: WorktreeBranchSync, relativeDate: String,
+    firstInput: WorktreePaletteFirstInput.Subject? = nil
+  ) {
+    refresh = WorktreePaletteRefreshModel(
+      sync: sync, relativeDate: relativeDate, firstInput: firstInput)
+    focus()
+  }
+
+  /// 最新化画面の esc。選択・失敗では一覧へ戻る（カーソルは入った行のまま）。busy は無反応。
+  func exitRefresh() {
+    guard let refresh, !refresh.isBusy else { return }
+    leaveRefresh()
+  }
+
+  /// 作成の失敗を処理する唯一の経路（一覧の Enter・そのまま作成・最新化後の作成が共に通る）。
+  /// 理由はフッタに赤で出し、最新化画面に居たなら一覧へ戻す——ff は済んでいるので画面に残す事実が無い。
+  func failPreparation(_ message: String) {
+    isPreparing = false
+    errorMessage = message
+    if refresh != nil { leaveRefresh() }
+  }
+
+  private func leaveRefresh() {
+    refresh = nil
+    focus()
+  }
 
   /// 最新化画面の ↑↓。キー移動なので一覧と同じくモダリティを `.keyboard` へ戻し、実マウス移動があるまで
   /// ホバーに選択を奪わせない（一覧は `selected` の setter が戻す。ここは選択が `refresh` 側にあるので明示する）。
