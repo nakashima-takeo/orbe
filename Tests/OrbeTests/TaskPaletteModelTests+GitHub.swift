@@ -322,7 +322,7 @@ extension TaskPaletteModelTests {
       pullRequests: [GitHub.pullRequest(9)], reviewRequests: [9])
     var seen: [TaskPaletteGitHubRowID?] = []
 
-    for filter in [TaskGitHubFilter.assigned, .authored, .assigned, .authored] {
+    for filter in [GitHubItemFilter.assigned, .authored, .assigned, .authored] {
       palette.toggleGitHubFilter(filter)
       seen.append(palette.selectedGitHubID)
     }

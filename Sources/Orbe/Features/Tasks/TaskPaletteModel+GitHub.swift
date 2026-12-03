@@ -143,7 +143,7 @@ extension TaskPaletteModel {
   }
 
   /// 札のクリック。オン・オフし、一覧は先頭の行から選び直す。
-  func toggleGitHubFilter(_ filter: TaskGitHubFilter) {
+  func toggleGitHubFilter(_ filter: GitHubItemFilter) {
     leaveEditingForAction()
     area = .list
     githubFilters.formSymmetricDifference([filter])
