@@ -26,7 +26,7 @@ struct RowLayout: Sendable {
   enum Content: Sendable {
     case lines([InsertedLine])
     case zone(ObjectIdentifier)
-    /// スクロールを共にする相手の面の絵の差し込み（同一性）と同じ高さの空き。
+    /// 相手の面の絵の差し込み（同一性）と同じ高さの空き。
     case gap(ObjectIdentifier)
   }
 

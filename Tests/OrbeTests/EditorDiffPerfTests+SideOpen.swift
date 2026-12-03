@@ -166,7 +166,7 @@ extension EditorDiffPerfTests {
     let blob = try caseFile("staged-\(UUID().uuidString).txt", text)
     let object = repo.git(["hash-object", "-w", blob.path]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    // 前の左の面を生かしておくと閉じず、右の面とスクロールを共にしたままになるので、弱く持つ。
+    // 前の左の面を生かしておくと閉じず、右の面の相手のままになるので、弱く持つ。
     weak var left = diff.oldSurface as? MetalTextSurface
     let time = try mainTime {
       XCTAssertTrue(

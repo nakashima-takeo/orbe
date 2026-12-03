@@ -79,8 +79,8 @@ extension FramePerfTests {
     scrollSideBySide(label, left: left, right: right, sideways: sideways)
   }
 
-  /// スクロールを共にする 2 面を、main への負荷の有り無しで、左右それぞれに指を流してスクロールし（`sideways` なら、続けて
-  /// 横にも流す）、2 面のコマを関門にかける。流した後、2 面は同じ位置。
+  /// 並びの左右の面の区画の 2 面を、main への負荷の有り無しで、左右それぞれに指を流してスクロールし（`sideways` なら、
+  /// 続けて横にも流す）、並びのコマを関門にかける。流した後、2 面は同じ位置。
   func scrollSideBySide(_ label: String, left: Opened, right: Opened, sideways: Bool = false) {
     waitUntilIdle(left.surface)
     waitUntilIdle(right.surface)
@@ -89,7 +89,6 @@ extension FramePerfTests {
       let name = loaded ? "main-load" : "no-load"
       if loaded { startLoad() }
       for driven in [left, right] {
-        reset(left.surface)
         reset(right.surface)
         runDrag([driven.surface], seconds: 3, speed: 2400)
         runFlick(driven.surface, peak: 6000)
@@ -100,8 +99,7 @@ extension FramePerfTests {
         waitUntilIdle(left.surface)
         waitUntilIdle(right.surface)
         let side = driven.surface === left.surface ? "driven-left" : "driven-right"
-        report("\(label) left", "\(name) \(side)", totals(left.surface))
-        report("\(label) right", "\(name) \(side)", totals(right.surface))
+        report(label, "\(name) \(side)", totals(right.surface))
         XCTAssertEqual(left.surface.scrollPosition, right.surface.scrollPosition, "2 面は同じ位置")
       }
       load?.invalidate()

@@ -12,7 +12,7 @@ extension SurfaceFoldsTests {
   private func bandPoint(_ surface: MetalTextSurface, _ index: Int) -> CGPoint {
     CGPoint(
       x: surface.surfaceLayout.text.minX + 20,
-      y: surface.config.topInset + CGFloat(surface.rows.top(ofBand: index) + 5))
+      y: surface.topInset + CGFloat(surface.rows.top(ofBand: index) + 5))
   }
 
   /// 表示の構成が帯を持たなければ、畳んだ行は高さ 0 で帯は出ない。空の畳みは帯を持たない。
@@ -70,33 +70,38 @@ extension SurfaceFoldsTests {
     XCTAssertEqual(second.pressed, [1])
   }
 
-  /// ポインタが乗った帯は、自分とスクロールを共にする相手の面の両方で強調し、ホバーの地で描く。並びを置き直してもポインタ
+  /// ポインタが乗った帯は、自分と相手の面（並びの左右の面の区画）の両方で強調し、ホバーの地で描く。並びを置き直してもポインタ
   /// の下に同じ帯が在れば保ち、帯が動けば消える。
   func testHoveringABandHighlightsItOnBothSurfaces() throws {
     let left = try open(rows(200, width: 10), size: size)
+    let right = try open(rows(200, width: 10), size: size)
+    for opened in [left, right] {
+      opened.surface.setPresentation(Self.banded(), rows: SurfaceRows())
+    }
+    let stack = stackPair(left.surface, right.surface, size: size)
     let window = PointerWindow(
-      contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-      backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: size.width * 2 + 1, height: size.height),
+      styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.answersAsKey = true
-    window.contentView = left.surface.view
-    left.surface.viewStateDidChange(size: size, scale: 2, visible: false)
+    window.contentView = stack.place.view
+    stack.viewStateDidChange(
+      size: window.contentLayoutRect.size, scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
-    left.surface.setPresentation(Self.banded(), rows: SurfaceRows())
-    let right = try hostedRows()
-    right.surface.shareScroll(with: left.surface)
     left.surface.setRows(folded([10..<50, 60..<150]))
     right.surface.setRows(folded([10..<50, 60..<150]))
     let band = bandPoint(left.surface, 0)
-    var shot = try pixelShot(right)
-    XCTAssertEqual(shot.rgb(band.x, band.y), [0, 0, 255], "地")
+    let onRight = CGPoint(x: band.x + size.width + 1, y: band.y)
+    var shot = try stack.pixelShot()
+    XCTAssertEqual(shot.rgb(onRight.x, onRight.y), [0, 0, 255], "地")
 
-    window.pointer = left.surface.place.view.convert(band, to: nil)
+    window.pointer = stack.place.view.convert(band, to: nil)
     left.surface.refreshPointer()
     XCTAssertEqual(left.surface.drawn.foldHover, 0)
     XCTAssertEqual(right.surface.drawn.foldHover, 0, "相手の面の同じ添字の帯")
-    shot = try pixelShot(right)
-    XCTAssertEqual(shot.rgb(band.x, band.y), [255, 0, 0], "ホバーの地")
+    shot = try stack.pixelShot()
+    XCTAssertEqual(shot.rgb(onRight.x, onRight.y), [255, 0, 0], "ホバーの地")
 
     left.surface.setRows(folded([10..<50, 60..<120]))
     XCTAssertEqual(left.surface.drawn.foldHover, 0, "ポインタの下に同じ帯が在れば保つ")

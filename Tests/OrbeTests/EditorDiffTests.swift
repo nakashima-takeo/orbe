@@ -215,7 +215,7 @@ final class EditorDiffTests: OrbeTestCase {
 
   // MARK: - 並列
 
-  /// 並列は古い側の面と新しい側の面を左右に並べてスクロールを共にし、インラインへ戻せば古い側の面は閉じる。切り替えても
+  /// 並列は古い側の面と新しい側の面を左右に並べて相手どうしにし、インラインへ戻せば古い側の面は閉じる。切り替えても
   /// 見えている先頭の新しい側の行と開いた畳みは保たれ、選んだ見せ方は全部の diff に効く。
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
     let lines = (0..<200).map { "line \($0)" }
@@ -244,7 +244,7 @@ final class EditorDiffTests: OrbeTestCase {
     weak var released = held
     try {
       let left = try XCTUnwrap(held)
-      XCTAssertTrue(left.partner === right, "スクロールを共にする")
+      XCTAssertTrue(left.partner === right, "左右の面は相手どうし")
       XCTAssertEqual(right.presentation, Self.banded(DiffStyle.side, DiffFoldBand.plain))
       XCTAssertEqual(left.presentation.foldBand, Self.labeledBand, "字とアイコンは左の面の帯だけ")
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)

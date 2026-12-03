@@ -9,7 +9,7 @@ import XCTest
 /// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
 /// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限のすぐ下の並列の diff で幅を変えた
 /// 1 回の main の仕事が 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` を除く）、かつ同じ 2 面を
-/// スクロールを共にせずに変えた 1 回との差が 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が
+/// 相手どうしにせずに変えた 1 回との差が 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が
 /// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
@@ -174,12 +174,12 @@ final class LineWrapPerfTests: EngineTestCase {
   }
 
   /// 並列の diff で、左右の本文の UTF-8 のバイト数の合計が上限のすぐ下・すぐ上の大きさのとき、窓の幅を変えた 1 回の main の
-  /// 仕事——スクロールを共にする 2 面の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
+  /// 仕事——相手どうしの 2 面（並びの左右の面の区画）の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
   /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
   /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
   /// 揃える計算の最悪）。構成は製品の並列と同じ。関門は場面で分かれる。すぐ下では、2 面とも折り返し、幅を変えた 1 回が
   /// 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` は、折り返しそのものが重く、この場面で 16ms
-  /// を超えたので外す）であり、スクロールを共にすることで増える分（対を揃える計算）——同じ 2 面を、スクロールを共にせずに
+  /// を超えたので外す）であり、相手どうしにすることで増える分（対を揃える計算）——同じ 2 面を、相手どうしにせずに
   /// 変えた 1 回との差——が 1ms 以下。
   /// すぐ上では、2 面とも折り返さない（対を揃える仕事が無い。折り返さない面の幅を変える手間は、
   /// `testResizingDocumentsAroundTheLimit` の上限のすぐ上の文書が守る）。
@@ -219,12 +219,12 @@ final class LineWrapPerfTests: EngineTestCase {
 
   /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に、1 つの取引で変えた
   /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。比べる相手は、同じ本文と並びの
-  /// 2 面を、スクロールを共にせずに、同じように変えた 1 回。`over`（左右の合計が上限を超える大きさ）なら、2 面が折り返さない
+  /// 2 面を、相手どうしにせずに、同じように変えた 1 回。`over`（左右の合計が上限を超える大きさ）なら、2 面が折り返さない
   /// ことだけを確かめ、測らない。
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
-    let (left, right) = try sideSurfaces(diff, shared: true)
+    let (left, right) = try sideSurfaces(diff, paired: true)
     let total = left.document.text.utf8Length + right.document.text.utf8Length
     XCTAssertEqual(total > Self.wrapLimit, over, "前提: \(label): 左右の合計と上限")
     for opened in [left, right] {
@@ -232,9 +232,9 @@ final class LineWrapPerfTests: EngineTestCase {
         opened.surface.rows.wrapping != nil, !over, "\(label) \(total) バイト: 合計が上限以下の 2 面だけ折り返す")
     }
     guard !over else { return }
-    let alone = try sideSurfaces(diff, shared: false)
+    let alone = try sideSurfaces(diff, paired: false)
     for opened in [alone.left, alone.right] {
-      XCTAssertNotNil(opened.surface.rows.wrapping, "前提: \(label): スクロールを共にしない 2 面も折り返す")
+      XCTAssertNotNil(opened.surface.rows.wrapping, "前提: \(label): 相手どうしでない 2 面も折り返す")
     }
     if label == "one-and-two-segments" {
       for (opened, expected) in [(left, 1), (right, 2)] {
@@ -244,7 +244,7 @@ final class LineWrapPerfTests: EngineTestCase {
           [expected], "前提: \(label): 片側の行はどれも \(expected) 段")
       }
     }
-    // 共にする 2 面と共にしない 2 面を、1 回ずつ交互に変える（機械の負荷の揺れを、差に乗せない）。
+    // 相手どうしの 2 面とそうでない 2 面を、1 回ずつ交互に変える（機械の負荷の揺れを、差に乗せない）。
     var together: [Double] = []
     var separate: [Double] = []
     for step in 0..<11 {
@@ -257,20 +257,20 @@ final class LineWrapPerfTests: EngineTestCase {
       "PERF-WRAP resize diff side", label, "bytes", total, "wraps",
       left.surface.rows.wrapping != nil, right.surface.rows.wrapping != nil, "cpu-ms p50",
       String(format: "%.2f", median(together)), "max",
-      String(format: "%.2f", together.dropFirst().max() ?? 0), "unshared p50",
+      String(format: "%.2f", together.dropFirst().max() ?? 0), "unpaired p50",
       String(format: "%.2f", median(separate)), "extra p50", String(format: "%.2f", extra))
     if label != "one-and-two-segments" {
       XCTAssertLessThanOrEqual(
         median(together), 16, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事")
     }
     XCTAssertLessThanOrEqual(
-      extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、スクロールを共にしない 2 面との差")
+      extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、相手どうしでない 2 面との差")
   }
 
-  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と並びを載せる（`shared`
-  /// なら、右の面から左の面とスクロールを共にする）。
+  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と並びを載せる（`paired`
+  /// なら、並びの左右の面の区画に載せて相手どうしにする）。
   private func sideSurfaces(
-    _ diff: FramePerfTests.SideDiff, shared: Bool
+    _ diff: FramePerfTests.SideDiff, paired: Bool
   ) throws -> (left: Opened, right: Opened) {
     let size = FramePerfTests.sideSize
     let left = try open(diff.old ?? "", name: "old.txt", size: size)
@@ -279,7 +279,7 @@ final class LineWrapPerfTests: EngineTestCase {
       diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
     left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
     right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
-    if shared { right.surface.shareScroll(with: left.surface) }
+    if paired { stackPair(left.surface, right.surface, size: size) }
     return (left, right)
   }
 

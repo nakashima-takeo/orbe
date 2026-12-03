@@ -6,7 +6,7 @@ import simd
 /// 面の取引——入力の出来事 1 つ（打鍵・マウスの出来事・IME の呼び出しの一連）で起きたことを、取引の終わりに 1 回だけ確定し、
 /// 出す前の状態（→ `Pending`）に積む。出来事の中で呼ばれたコマンドは同じ取引に入り、外側の取引が 1 回だけ確定する（編集の
 /// 状態と文書はその場で変わる——出来事の中で続く呼び出しは、それを読み返せる）。箱へ書いて描画スレッドを起こすのは確定の
-/// その場ではなく、出す 1 か所（→ `flush`）。確定は、スクロールを共にする相手の面の取引と、載せる側がまとめた操作の中の
+/// その場ではなく、出す 1 か所（→ `flush`）。確定は、相手の面の取引と、載せる側がまとめた操作の中の
 /// ほかの面の取引と、まとめて行う（→ `SurfaceTransactions`）。
 ///
 /// 取引は面のもの（材料への書き込み・置く位置・打鍵の時刻・焦点と主）で、場の差分（取引の前の状態・写し・変わった行）は
@@ -37,15 +37,12 @@ struct Transaction {
   var touched: [EditingSite] = []
   /// 一番外側の `transact` が終わり、確定を待っている（→ `SurfaceTransactions`）。
   var held = false
-  /// 取引の中で、対を揃え直す項目（スクロールを共にしている間だけ数える）。
+  /// 取引の中で、対を揃え直す項目（相手を持っている間だけ数える）。
   var unpaired = Unpaired()
-  /// この取引で、スクロールを共にする相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
+  /// この取引で、相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
   var leftPartner = false
   /// この取引で、キャレットが畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
   var foldsSettled = false
-  /// この取引で、後から結んだ面としてスクロールを共にし始めた——引き継いだ位置で描いたことのない並びなので、見えている
-  /// 先頭の所を保たない（保つと、その差の分だけ共にするスクロールがずれ、相手の面の見えている行も動く）。
-  var adoptsPosition = false
   /// 取引の前の焦点と主。
   let focused: Bool
   let primary: Primary
@@ -133,8 +130,6 @@ extension MetalTextSurface {
         stack.place(p, from: self)
       } else {
         pending.position = p
-        Self.placementSerial += 1
-        pending.placement = Self.placementSerial
       }
     }
     if let content = change.content { pending.content = content }
@@ -242,15 +237,12 @@ extension MetalTextSurface {
   }
 
   /// 取引の中で変わった縦の並びを確定する——差し込みの高さか、行ごとの折り返し（`rewrapped` は、折り返しを置き直したときの、
-  /// 置き直す前の並び）が変わっていれば（位置を頼んだ取引と、後から結んで位置を引き継いだ取引でなければ）見えている先頭の
+  /// 置き直す前の並び）が変わっていれば（位置を頼んだ取引でなければ）見えている先頭の
   /// 所を同じ位置に保ち、変わった並びを材料への書き込みに積む。
   private func settleRows(
     _ finished: Transaction, lineCount: Int, rewrapped: RowLayout?, partner: PartnerRows?
   ) {
-    if let before = finished.anchor ?? rewrapped, finished.scrollTo == nil,
-      !finished.adoptsPosition
-    {
-      pending.anchored = true
+    if let before = finished.anchor ?? rewrapped, finished.scrollTo == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
     }
     guard rows.version != writtenRows else { return }
@@ -274,7 +266,7 @@ extension MetalTextSurface {
   }
 }
 
-/// スクロールを共にする相手の面の、取引の前と今の縦の並び（見えていた先頭の段の字が、相手の面の項目に在るときに引く）。
+/// 相手の面の、取引の前と今の縦の並び（見えていた先頭の段の字が、相手の面の項目に在るときに引く）。
 struct PartnerRows {
   let before: RowLayout
   let now: RowLayout

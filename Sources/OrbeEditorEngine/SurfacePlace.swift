@@ -36,7 +36,7 @@ final class SurfacePlace {
 
   private init(surface: MetalTextSurface?, stack: MetalSurfaceStack?) {
     id = RenderIDs.next()
-    scroll = ScrollBox(place: id)
+    scroll = ScrollBox()
     self.surface = surface
     self.stack = stack
     let box = stack.map { _ in PlaceBox() }
@@ -57,7 +57,6 @@ final class SurfacePlace {
 
   isolated deinit {
     let id = id
-    scroll.leave()
     RenderThread.shared.perform { $0.detachPlace(id) }
   }
 
@@ -162,19 +161,7 @@ final class SurfacePlace {
 
   // MARK: - スクロール
 
-  /// スクロールの状態を共にする置き場——自分と、載っている面の相手が載る置き場（先に結んだ面の置き場が先）。
-  var scrollGroup: [SurfacePlace] {
-    var group: [SurfacePlace] = []
-    for place in surfaces.flatMap(\.pairGroup).map(\.place)
-    where !group.contains(where: { $0 === place }) {
-      group.append(place)
-    }
-    return group.isEmpty ? [self] : group
-  }
-
   /// 面 `surface` から見た今の位置と範囲——まだ出していないずらし・範囲・位置（取引の中で置いた位置を含む）を当てた値。
-  /// スクロールを共にする相手の面のまだ出していないものは当てない（相手が置いたものは、出したときにこの面の読み取りにも
-  /// 揃う）。
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
@@ -201,17 +188,14 @@ final class SurfacePlace {
   /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
   func scroll(_ input: ScrollInput) {
     inputScope {
-      let group = scrollGroup
       if stack?.pendingPosition != nil || stack?.isDirty == true
-        || group.flatMap(\.surfaces).contains(where: {
-          $0.pending.position != nil || $0.pending.limits != nil
-        })
+        || surfaces.contains(where: { $0.pending.position != nil || $0.pending.limits != nil })
       {
         flush()
       }
       guard scroll.apply(input) else { return }
       wake()
-      for surface in group.flatMap(\.surfaces) { surface.refreshViewport() }
+      for surface in surfaces { surface.refreshViewport() }
       stack?.refreshSections()
     }
   }
@@ -219,7 +203,7 @@ final class SurfacePlace {
   /// 描画スレッドだけが変える位置と範囲（端への戻り・組んだ行で伸びた横の範囲・入力欄の横の送り）が変わった。入力欄で
   /// 変換していれば、候補窓を新しい送りに付いてこさせる。
   func scrollDidAdvance() {
-    for surface in scrollGroup.flatMap(\.surfaces) { surface.refreshViewport() }
+    for surface in surfaces { surface.refreshViewport() }
     stack?.refreshSections()
     for surface in surfaces {
       if let site = surface.primarySite, !site.isBody, site.editor.isComposing {

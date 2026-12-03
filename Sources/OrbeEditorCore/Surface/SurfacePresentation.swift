@@ -31,7 +31,7 @@ public struct SurfacePresentation: Equatable {
   public var lineOverrides: [LineOverride]
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
-  /// 面が、スクロールを共にする相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
+  /// 面が、相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
   /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字の無い段）と、相手と同じ高さの空き
   /// （`RowInsertion.Content.gap`）。塗るのは型の地だけ。
   public var gapStyle: Int?
@@ -135,7 +135,7 @@ public struct LeadingMark: Equatable {
 /// 畳みの帯——空でない畳み（`SurfaceRows.folds`）1 つにつき、畳みの最初の行の位置（同じ境に置いた差し込みの下）に、面の幅
 /// いっぱいに出す横長の表示。帯は畳みの高さを占め、地・上下の線・字とアイコン（`label`）の決まった形で、面が見えている
 /// 帯だけを描く。重なりは行の型の地の上で、本文の字・行番号の字・縦スクロールバーの下。ポインタが乗った帯は、ホバーの地と
-/// 色で描く——スクロールを共にする 2 面では、どちらかの面でポインタが乗った帯と同じ添字の畳みの帯を、両方の面で描く。
+/// 色で描く——相手どうしの 2 面では、どちらかの面でポインタが乗った帯と同じ添字の畳みの帯を、両方の面で描く。
 /// 帯の全体が 1 つの押せる場所で、押して同じ帯の上で離せば、畳みの受け手へ知らせる（→ `SurfaceFoldTarget`）。色は名前つき
 /// （dynamic）の NSColor を渡し、外観は面が描くときに解く。
 public struct FoldBand: Equatable {

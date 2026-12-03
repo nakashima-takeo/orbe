@@ -1,8 +1,9 @@
 import AppKit
 import OrbeEditorCore
 
-/// 面の並びへの載せ外し。面は同時に 1 つの置き場にだけ載る——並びに載せた面は面自身の置き場から外れ、並びから外すと面自身の
-/// 置き場へ戻る。位置は置き場のもので、置き場を替えても付いて行かない。選択と undo は載せ外しで変わらない。
+/// 面の並びへの載せ外しと、左右の面の区画の相手と、面を閉じる（契約）。面は同時に 1 つの置き場にだけ載る——並びに
+/// 載せた面は面自身の置き場から外れ、並びから外すと面自身の置き場へ戻る。位置は置き場のもので、置き場を替えても付いて
+/// 行かない。選択と undo は載せ外しで変わらない。
 extension MetalTextSurface {
   /// 面の並びの置き場 `stack` に載せる（nil なら面自身の置き場へ戻す）。前の置き場で出す前の状態は、前の置き場から出して
   /// から移る。
@@ -52,8 +53,8 @@ extension MetalTextSurface {
       other.transact {
         partner = other
         other.partner = self
-        leadsScroll = true
-        other.leadsScroll = false
+        leadsPair = true
+        other.leadsPair = false
         transaction?.unpaired.all = true
         settleGaps()
         other.settleGaps()
@@ -68,11 +69,35 @@ extension MetalTextSurface {
       other.transact {
         partner = nil
         other.partner = nil
-        leadsScroll = false
-        other.leadsScroll = false
+        leadsPair = false
+        other.leadsPair = false
         partnerDidClose()
         other.partnerDidClose()
       }
+    }
+  }
+
+  /// 相手の面が外れた——相手と同じ高さの空きの高さを 0 にし、項目の高さを段の数へ戻す。
+  func partnerDidClose() {
+    transact {
+      transaction?.leftPartner = true
+      settleGaps()
+    }
+  }
+
+  /// 面を閉じる。この面の取引は、この後は確定しない（確定を待っていた取引も捨てる——手放す面で、全部の行を折り返し
+  /// 直さない）。相手の面があれば、残る面の取引で相手の関係を外す——残る面は、相手と同じ高さの空きの高さが 0 になる。
+  func close() {
+    guard !isClosed else { return }
+    isClosed = true
+    SurfaceTransactions.forget(self)
+    guard let other = partner else { return }
+    other.transact {
+      partner = nil
+      other.partner = nil
+      leadsPair = false
+      other.leadsPair = false
+      other.partnerDidClose()
     }
   }
 

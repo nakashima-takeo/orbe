@@ -55,7 +55,7 @@ extension Renderer {
   ) {
     let began = CACurrentMediaTime()
     let assembled = assemble(place, box) { material in
-      place.scroll.frame(at: target, period: place.clock?.period, material: material.revision)
+      place.scroll.frame(at: target, material: material.revision)
     }
     let texture = acquired.texture
     let built = buildStack(

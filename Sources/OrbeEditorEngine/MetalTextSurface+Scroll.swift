@@ -25,13 +25,10 @@ extension MetalTextSurface {
     return limits.contentLines(rows: rows, lineCount: currentContent?.text.lineCount ?? 1)
   }
 
-  /// 先頭（表示の単位）の位置へ置く（`viewportLines` の逆。最後の項目の上端——スクロールを共にする面では、長い方の面の
-  /// 最後の項目の上端——までに収める。横位置は動かさない）。
+  /// 先頭（表示の単位）の位置へ置く（`viewportLines` の逆。最後の項目の上端までに収める。横位置は動かさない）。
   func scroll(toFirstLine line: CGFloat) {
-    let last = pairGroup.compactMap { surface in
-      surface.currentContent.map { surface.rows.lastUnit(lineCount: $0.text.lineCount) }
-    }.max()
-    guard let last else { return }
+    guard let text = currentContent?.text else { return }
+    let last = rows.lastUnit(lineCount: text.lineCount)
     let clamped = min(max(0, Double(line)), last)
     place(SIMD2(scrollPosition.x, clamped * Double(config.lineHeight)))
   }
@@ -88,15 +85,10 @@ extension MetalTextSurface {
     scrollBy(Double(lines) * Double(config.lineHeight))
   }
 
-  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。
+  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に）。
   func scrollToDocumentEdge(end: Bool) {
-    let bottom = pairGroup.compactMap { surface in
-      surface.currentContent.map {
-        surface.rows.totalHeight(lineCount: $0.text.lineCount)
-          - surface.scrollState().limits.viewport.y
-      }
-    }.max()
-    guard let bottom else { return }
+    guard let text = currentContent?.text else { return }
+    let bottom = rows.totalHeight(lineCount: text.lineCount) - scrollState().limits.viewport.y
     place(SIMD2(scrollPosition.x, end ? max(0, bottom) : 0))
   }
 

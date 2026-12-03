@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import OrbeEditorEngine
@@ -138,22 +139,50 @@ extension FramePerfTests {
   }
 
   /// 並列の diff `diff` の古い側を左、新しい側を右の面に、大きさ `size` で開き（その版に無い側は空の本文）、並列の片側の
-  /// 構成と並び（→ `sideRows`）を載せて、右の面から左の面とスクロールを共にする（製品と同じ向き）。左は読むだけ。
+  /// 構成と並び（→ `sideRows`）を載せて、並びの左右の面の区画に載せる（→ `stackSide`）。左は読むだけ。
   func attachSide(_ diff: SideDiff, size: CGSize = sideSize) throws -> (
     left: Opened, right: Opened
   ) {
-    let left = try attach(diff.old ?? "", size: size)
-    let right = try attach(diff.new ?? "", size: size)
+    let left = try open(diff.old ?? "", size: size, waitForColors: true)
+    let right = try open(diff.new ?? "", size: size, waitForColors: true)
     let rows = Self.sideRows(
       diff.hunks, old: diff.old == nil ? 0 : left.document.text.lineCount,
       new: diff.new == nil ? 0 : right.document.text.lineCount)
     left.surface.setPresentation(Self.sidePresentation(absent: diff.old == nil), rows: rows.left)
     right.surface.setPresentation(Self.sidePresentation(absent: diff.new == nil), rows: rows.right)
     left.surface.isEditable = false
-    right.surface.shareScroll(with: left.surface)
-    waitUntilIdle(left.surface)
-    waitUntilIdle(right.surface)
+    stackSide(left, right, size: size)
     return (left, right)
+  }
+
+  /// 面 `left` と `right` を、左右の面の区画 1 つの並び（左右の面とも大きさ `size`）に載せ、描画スレッドを計測の刻みに
+  /// 結ぶ（製品の並列の diff と同じ載せ方）。キーの行き先は右の面。`pointer` を渡せば、並びの view を窓に載せ、窓の
+  /// ポインタをその点（並びの view の座標）に置く。
+  func stackSide(_ left: Opened, _ right: Opened, size: CGSize, pointer: CGPoint? = nil) {
+    let stack = MetalSurfaceStack(style: Self.style())
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let whole = CGSize(width: size.width * 2 + 1, height: size.height)
+    if let pointer {
+      let window = PointerWindow(
+        contentRect: NSRect(origin: .zero, size: whole), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.answersAsKey = true
+      window.contentView = stack.place.view
+      window.pointer = stack.place.view.convert(pointer, to: nil)
+      pointerWindows.append(window)
+    }
+    stack.viewStateDidChange(
+      size: whole, scale: 2, space: FrameMaterial.defaultSpace, visible: true)
+    stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: left.surface, right: right.surface))],
+      layout: StackLayout(leftWidth: size.width))
+    stack.keySurface = right.surface
+    driver.bind(stack.place.id)
+    let id = stack.place.id
+    RenderThread.shared.performAndWait { $0.place(id)?.recorder.keepsTotals = true }
+    sideStacks.append(stack)
+    waitUntilIdle(right.surface)
   }
 
   /// 行の列 `lines` の頭から `period` 行（8 行以上）ずつの周期を並べた diff。新しい側は、周期の頭の行を `change` で書き換え、

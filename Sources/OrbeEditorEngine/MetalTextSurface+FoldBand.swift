@@ -20,7 +20,7 @@ extension MetalTextSurface {
     if presentation.foldBand == nil { dropFoldBandHover() }
   }
 
-  /// ホバーを、ポインタの下の帯の畳み `index`（無ければ nil）へ移す。変われば、自分とスクロールを共にする相手の面の材料に
+  /// ホバーを、ポインタの下の帯の畳み `index`（無ければ nil）へ移す。変われば、自分と相手の面の材料に
   /// 書く（強調する帯は左右で 1 つ）。
   func hoverFoldBand(_ index: Int?) {
     guard index != foldBandHover else { return }
@@ -34,7 +34,7 @@ extension MetalTextSurface {
     hoverFoldBand(nil)
   }
 
-  /// 強調する帯の畳み——自分のホバー、無ければスクロールを共にする相手の面のホバー（相手の面に同じ添字の畳みが無ければ
+  /// 強調する帯の畳み——自分のホバー、無ければ相手の面のホバー（相手の面に同じ添字の畳みが無ければ
   /// 強調しない）——を材料に書く。
   func publishFoldHover() {
     let hover = (foldBandHover ?? partner?.foldBandHover).flatMap {

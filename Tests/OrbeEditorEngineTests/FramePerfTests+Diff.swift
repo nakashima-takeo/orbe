@@ -6,7 +6,7 @@ import XCTest
 
 /// diff の面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。インラインは 1MB の文書に、8 行
 /// ごとに別の 1MB の版（構文の色つき）の 3 行を指す削除の差し込みを置き（約 1.6 万行）、行の型の地と記号を付ける。並列は
-/// 1MB の 2 面に詰め物の差し込みを置き、スクロールを共にして左右それぞれに指を流す。関門は本文だけのときと同じ（1 コマの CPU の
+/// 1MB の 2 面に詰め物の差し込みを置き、並びの左右の面の区画に載せて左右それぞれに指を流す。関門は本文だけのときと同じ（1 コマの CPU の
 /// p99 2ms 未満・描画スレッド自身が落とすコマ 0）。打鍵は、同じ差し込みを置いた編集できる面（インラインと並列の右）で、
 /// コードの面の打鍵と同じ関門にかける。インラインは、折り返す字の量の上限を超えた diff（折り返さない面。3MB）と、上限
 /// 以下の diff（折り返す面）の両方で測り、折り返す面には、追加・文脈・削除行のどれも長い日本語の段落の diff と、消した
@@ -72,8 +72,8 @@ extension FramePerfTests {
 
   func testDiffSideBySide() throws {
     let text = Self.swiftSource(bytes: 1_000_000)
-    let left = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
-    let right = try attach(text)
+    let left = try open(text.replacingOccurrences(of: "Item", with: "Old"), waitForColors: true)
+    let right = try open(text, waitForColors: true)
     for (index, opened) in [left, right].enumerated() {
       opened.surface.setPresentation(
         Self.diffPresentation(columns: 1),
@@ -81,12 +81,12 @@ extension FramePerfTests {
           Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
       opened.surface.isEditable = false
     }
-    left.surface.shareScroll(with: right.surface)
+    stackSide(left, right, size: CGSize(width: 800, height: 600))
     scrollSideBySide("1MB diff side", left: left, right: right)
   }
 
   /// diff の見え方を載せた編集できる面での打鍵——インラインは、折り返す字の量の上限を超える 3MB の diff（折り返さない面）の
-  /// 削除の差し込みと行の型、並列の右は、1MB の折り返す 2 面の詰め物とスクロールの共有。関門はコードの面の打鍵と同じ
+  /// 削除の差し込みと行の型、並列の右は、1MB の折り返す 2 面の詰め物と、並びの左右の面の区画。関門はコードの面の打鍵と同じ
   /// （打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。
   func testTypingInDiff() throws {
     let huge = Self.swiftSource(bytes: Self.overLimitBytes)
@@ -102,8 +102,8 @@ extension FramePerfTests {
       inline, scenario: "typing", label: "3MB diff inline over the limit", stroke: Self.type)
 
     let text = Self.swiftSource(bytes: 1_000_000)
-    let old = try attach(text.replacingOccurrences(of: "Item", with: "Old"))
-    let right = try attach(text)
+    let old = try open(text.replacingOccurrences(of: "Item", with: "Old"), waitForColors: true)
+    let right = try open(text, waitForColors: true)
     for (index, opened) in [old, right].enumerated() {
       opened.surface.setPresentation(
         Self.diffPresentation(columns: 1),
@@ -111,7 +111,7 @@ extension FramePerfTests {
           Self.paddedRows(lineCount: opened.document.text.lineCount, odd: index == 1))
     }
     old.surface.isEditable = false
-    old.surface.shareScroll(with: right.surface)
+    stackSide(old, right, size: CGSize(width: 800, height: 600))
     _ = gateStrokes(right, scenario: "typing", label: "1MB diff side right", stroke: Self.type)
   }
 
