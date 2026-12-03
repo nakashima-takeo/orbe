@@ -8,14 +8,18 @@ import XCTest
 
 /// diff のテストの窓・面・並びの待ち方。
 extension EditorDiffTests {
+  /// テストの言語——面に描く文言とエディターの chrome の文言の両方の言語（製品では両方ともエディターの言語の設定を引く）。
+  static let language = Language.ja
+
   /// 根のタブを窓に載せる。タブ（連とセッション）は、製品で workspace が持つのと同じく、このテストがテストの終わりまで持つ——
   /// pane は連が生きている間だけ本体を見せるので、呼び手がタブを捨てても diff と文書の持ち主が残る。
   /// 窓の幅は `width`。左の列は開いているので、既定の 900 なら diff はインライン、`sideWidth` なら並列で出る。
   func tab(width: CGFloat = 900, height: CGFloat = 400) -> (TerminalTab, NSWindow) {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let surfaces = EditorSurfaces(queriesRoot: nil, language: { Self.language })
+    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
     tab.group.view.editor.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
+      translucency: ChromeTranslucency(), localization: LocalizationStore(language: Self.language),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     addTeardownBlock { withExtendedLifetime(tab) {} }
     return (tab, window)

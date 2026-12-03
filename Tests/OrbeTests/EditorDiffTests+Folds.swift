@@ -10,7 +10,7 @@ import XCTest
 /// 帯を押しても開かない・別の区間が開く。
 extension EditorDiffTests {
   /// 字とアイコンを出す帯（テストの言語）。
-  static let labeledBand = DiffFoldBand.labeled(.ja)
+  static let labeledBand = DiffFoldBand.labeled(language)
 
   /// 見せ方の構成 `presentation` に、面の帯 `band` を添えたもの（diff が面に載せる見え方）。
   static func banded(_ presentation: SurfacePresentation, _ band: FoldBand) -> SurfacePresentation {
