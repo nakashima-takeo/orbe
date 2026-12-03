@@ -310,6 +310,41 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
   }
 
+  /// 同じファイルの Files の文書と個別の作業ツリー diff は、読んでいる位置を共有する——diff で読んでいた行が Files でも
+  /// 先頭に出て、Files で読んでいた行が、もう一度出した diff でも先頭に出る。
+  func testTheFilesDocumentAndItsDiffShareTheReadingPosition() throws {
+    let lines = (0..<80).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    var changed = lines
+    changed[70] = "CHANGED 70"
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let pane = tab.group.view.editor
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let surface = try engine(document.surface)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "変更が出る") { !$0.isEmpty }
+    openAllFolds(diff)
+    surface.scroll(toFirstLine: 30)
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 30, "前提: diff で行 30 を読む")
+
+    tab.group.editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 30, "diff で読んでいた行が Files でも先頭に出る")
+
+    surface.scroll(toFirstLine: 50)
+    surface.flush()
+    tab.group.editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 50, "Files で読んでいた行が diff でも先頭に出る")
+  }
+
   // MARK: - 永続と現在地
 
   /// diff は永続に書かない。Changes の画面で diff を出していても、書くのは開いている文書の列と今の文書と選んだ画面。現在地は
