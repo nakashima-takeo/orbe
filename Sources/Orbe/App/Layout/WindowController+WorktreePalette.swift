@@ -2,7 +2,7 @@ import AppKit
 
 /// ⌘T（worktree パレット）の提示と、決定から worktree の用意・タブの起動までの配線。
 extension WindowController {
-  /// Cmd+T・タブ行の「＋」。worktree パレット（worktree/branch から起動）を開く。
+  /// Cmd+T・タブ行の末尾の `worktree` ボタンで、worktree パレット（worktree/branch から起動）を開く。
   /// git の一覧・フィルタ・⇥ 起動先切替（agent/shell）・⇧⇥ ベース切替・Enter 実行（worktree 解決＋
   /// 新タブ起動）・clean・最新化を配線する。
   ///

@@ -256,8 +256,8 @@ enum Theme {
   // MARK: - Radius
 
   enum Radius {
-    static let xs: CGFloat = 3  // 単独タブの器・＋ボタン
-    static let sm: CGFloat = 4  // バッジ・キーヒント・タブグループの器
+    static let xs: CGFloat = 3  // 単独タブの器
+    static let sm: CGFloat = 4  // バッジ・キーヒント・タブグループの器・`worktree` ボタン
     static let row: CGFloat = 8  // リスト行・小コントロール
     static let md: CGFloat = 10  // 入力・小パネル
     static let card: CGFloat = 12  // カード・設定行
