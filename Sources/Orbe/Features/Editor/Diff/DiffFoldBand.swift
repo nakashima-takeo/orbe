@@ -41,7 +41,7 @@ enum DiffFoldBand {
 /// 掛ける）。画像はホバーの有無で 2 枚を持ち、外観（ライトとダーク）に合わせた色は面が描くときに解く。
 @MainActor
 private enum DiffFoldGlyph {
-  static let normal = image(Theme.Color.textMuted)
+  static let normal = image(Theme.Color.editorMuted)
   static let hovered = image(Theme.Color.textPrimary)
 
   private static func image(_ color: NSColor) -> NSImage {
