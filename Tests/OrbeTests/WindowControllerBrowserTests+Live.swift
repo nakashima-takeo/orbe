@@ -28,12 +28,12 @@ extension WindowControllerBrowserTests {
     }
   }
 
-  private func liveServer(root: String, port: UInt16, isBaseline: Bool = false) throws
-    -> BrowserLiveObservedServer
-  {
-    let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: "localhost", port: port))
+  private func liveServer(
+    root: String, host: String = "localhost", port: UInt16, isBaseline: Bool = false
+  ) throws -> BrowserLiveObservedServer {
+    let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: host, port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: "localhost", port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, displayHost: host, port: port),
       identity: BrowserLiveProcessIdentity(pid: pid_t(port), startSec: 1, startUsec: 0),
       url: url,
       isBaseline: isBaseline)
@@ -205,4 +205,134 @@ extension WindowControllerBrowserTests {
     monitor.emit([try liveServer(root: dir.canonical, port: 6001)])
     XCTAssertEqual(wc.browserMode, .closed)
   }
+
+  /// 前面オーバーレイ表示中・エディター `⌥` めくり中・リテラル IP 外部転送登録時は自動オープンを抑止し、
+  /// 設定の global OFF と workspace 上書き ON のライブ適用へ追従する。
+  @MainActor
+  func testLiveAutoOpenBlockedByOverlayOptionHoldPeekAndLiteralIPHandoffAndSettingApply() throws {
+    let monitor = ControllableLiveMonitor()
+    BrowserLiveMonitorFactory.makeOverride = { monitor }
+    let dir = try makeLiveWorkspaceDir("auto-guards-extra")
+    let window = OrbeWindowFake()
+    let wc = try restore(
+      [
+        WorkspaceState(
+          name: "alpha", rootPath: dir.raw, activeTab: 0,
+          tabs: [TabState(cwd: dir.raw, agent: nil, explicitTitle: nil)])
+      ], window: window)
+    let option = OptionHoldDriver(wc)
+    let tab = try XCTUnwrap(wc.activeTab)
+    window.isKey = true
+
+    // 前面オーバーレイ表示中は自動オープンを抑止する。
+    wc.showSettingsPalette()
+    XCTAssertNotEqual(wc.model.overlay, .none)
+    monitor.emit([try liveServer(root: dir.canonical, port: 6101)])
+    XCTAssertEqual(wc.browserMode, .closed, "前面オーバーレイ表示中は自動オープンしない")
+    wc.dismissPalette()
+
+    // ブラウザ閉鎖中のエディター ⌥ めくり中は自動オープンを抑止し、めくり状態も中断しない。
+    wc.toggleEditorFace()
+    option.hold()
+    XCTAssertTrue(wc.optionHold.isHolding)
+    XCTAssertEqual(tab.group.view.mode, .peek, "前提: エディターをめくり中")
+    monitor.emit([try liveServer(root: dir.canonical, port: 6102)])
+    XCTAssertEqual(wc.browserMode, .closed, "⌥ めくり中は自動オープンしない")
+    XCTAssertTrue(wc.optionHold.isHolding, "自動オープン抑止により ⌥ めくりが中断されない")
+    XCTAssertEqual(tab.group.view.mode, .peek)
+    option.send([])
+
+    // リテラル IP (::1) が外部自動転送ルールに登録済みなら [::1] サーバーを自動オープンしない。
+    XCTAssertTrue(wc.browserSession.setExternalHandoffHost("::1", enabled: true))
+    monitor.emit([try liveServer(root: dir.canonical, host: "::1", port: 6103)])
+    XCTAssertEqual(wc.browserMode, .closed, "リテラル IPv6 外部転送登録時は自動オープンしない")
+    XCTAssertTrue(wc.browserSession.setExternalHandoffHost("::1", enabled: false))
+
+    // global OFF で抑止し、workspace 上書き ON をライブ適用すると自動オープンする。
+    wc.applySetting(SettingChange(SettingKeys.browserLiveAutoOpen, false), scope: .global)
+    monitor.emit([try liveServer(root: dir.canonical, port: 6104)])
+    XCTAssertEqual(wc.browserMode, .closed, "global OFF 時は自動オープンしない")
+
+    wc.applySetting(SettingChange(SettingKeys.browserLiveAutoOpen, true), scope: .workspace)
+    monitor.emit([try liveServer(root: dir.canonical, port: 6105)])
+    XCTAssertEqual(wc.browserMode, .sheet, "workspace 上書き ON で自動オープンが有効になる")
+    XCTAssertEqual(wc.browserSession.activeLiveEntry?.port, 6105)
+  }
+
+  /// 停止済み LIVE 表示中の手動閉鎖および `stopBrowserSession()` では手動閉鎖ポートを記録しない。
+  @MainActor
+  func testManualBrowserCloseSkipsStoppedLiveAndStopSessionDoesNotRecord() throws {
+    let monitor = ControllableLiveMonitor()
+    BrowserLiveMonitorFactory.makeOverride = { monitor }
+    let dir = try makeLiveWorkspaceDir("close-stopped")
+    let window = OrbeWindowFake()
+    let wc = try restore(
+      [
+        WorkspaceState(
+          name: "alpha", rootPath: dir.raw, activeTab: 0,
+          tabs: [TabState(cwd: dir.raw, agent: nil, explicitTitle: nil)])
+      ], window: window)
+    window.isKey = true
+
+    monitor.emit([try liveServer(root: dir.canonical, port: 6201)])
+    XCTAssertEqual(wc.browserMode, .sheet)
+    let entry = try XCTUnwrap(wc.browserSession.activeLiveEntry)
+
+    // 停止済み LIVE を表示中の手動閉鎖（⌘B）では manuallyClosedKeys へ追加しない。
+    monitor.emit([])
+    XCTAssertEqual(wc.browserSession.activeLiveEntry?.isRunning, false)
+    wc.setBrowserMode(.closed, animated: false)
+    XCTAssertFalse(
+      wc.browserSession.liveStore.isManuallyClosed(entry.endpointKey),
+      "停止済み LIVE 表示中の閉鎖では手動閉鎖記憶を付けない")
+
+    // 再起動で再度自動オープンし、stopBrowserSession()（終了経路）でも記録しない。
+    monitor.emit([try liveServer(root: dir.canonical, port: 6201)])
+    XCTAssertEqual(wc.browserMode, .sheet)
+    wc.stopBrowserSession()
+    XCTAssertFalse(wc.browserSession.liveStore.isManuallyClosed(entry.endpointKey))
+  }
+
+  /// ウィンドウ可視性（前面・背面可視・最小化／非可視）が delegate 通知経由で LIVE 監視器へ届く。
+  @MainActor
+  func testResolvedBrowserLiveVisibilityHandlesBackgroundVisibleAndMiniaturized() throws {
+    let monitor = ControllableLiveMonitor()
+    BrowserLiveMonitorFactory.makeOverride = { monitor }
+    let dir = try makeLiveWorkspaceDir("visibility")
+    let window = VisibilityWindowFake()
+    window.fakeOcclusion = [.visible]
+    let wc = try restore(
+      [
+        WorkspaceState(
+          name: "alpha", rootPath: dir.raw, activeTab: 0,
+          tabs: [TabState(cwd: dir.raw, agent: nil, explicitTitle: nil)])
+      ], window: window)
+
+    XCTAssertEqual(monitor.visibilityHistory.last, .backgroundVisible, "非キーかつ可視は backgroundVisible")
+
+    window.fakeMiniaturized = true
+    wc.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification, object: window))
+    XCTAssertEqual(monitor.visibilityHistory.last, .hidden, "最小化中は hidden")
+
+    window.fakeMiniaturized = false
+    wc.windowDidDeminiaturize(
+      Notification(name: NSWindow.didDeminiaturizeNotification, object: window))
+    XCTAssertEqual(monitor.visibilityHistory.last, .backgroundVisible, "最小化解除で backgroundVisible")
+
+    window.fakeOcclusion = []
+    wc.windowDidChangeOcclusionState(
+      Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window))
+    XCTAssertEqual(monitor.visibilityHistory.last, .hidden, "非可視で hidden")
+
+    window.isKey = true
+    XCTAssertEqual(monitor.visibilityHistory.last, .foreground, "キー取得で foreground")
+  }
+}
+
+private final class VisibilityWindowFake: OrbeWindowFake {
+  var fakeOcclusion: NSWindow.OcclusionState = []
+  var fakeMiniaturized = false
+
+  override var occlusionState: NSWindow.OcclusionState { fakeOcclusion }
+  override var isMiniaturized: Bool { fakeMiniaturized }
 }

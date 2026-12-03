@@ -7,7 +7,7 @@ import XCTest
 /// 通常タブ操作時の選択解除・閉鎖と削除の分離・2 段階解放・`BrowserLayerView` の `⌘W` / ピン留め無効 / 右クリック）を検証する。
 final class BrowserLiveIntegrationTests: OrbeTestCase {
   @MainActor
-  private final class SpyLiveMonitor: BrowserLiveMonitoring {
+  final class SpyLiveMonitor: BrowserLiveMonitoring {
     var onSnapshot: ((BrowserLiveObservedSnapshot) -> Void)?
     private(set) var startCount = 0
     private(set) var stopCount = 0
@@ -27,7 +27,7 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
     }
   }
 
-  private func server(
+  func server(
     root: String = "/repo/main",
     host: String = "localhost",
     port: UInt16,
@@ -42,14 +42,14 @@ final class BrowserLiveIntegrationTests: OrbeTestCase {
       isBaseline: isBaseline)
   }
 
-  private struct LiveFixture {
+  struct LiveFixture {
     let session: BrowserSession
     let monitor: SpyLiveMonitor
     let workspaceId: UUID
   }
 
   @MainActor
-  private func makeSession(
+  func makeSession(
     workspaceId: UUID = UUID(),
     root: String = "/repo/main"
   ) -> LiveFixture {
