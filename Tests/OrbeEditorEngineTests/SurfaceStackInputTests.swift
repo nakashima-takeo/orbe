@@ -33,9 +33,10 @@ final class SurfaceStackInputTests: EngineTestCase {
   {
     let config = opened.surface.config
     let gutter = config.columnWidth(lineCount: opened.document.text.lineCount)
-    return CGPoint(
-      x: gutter + (column + 0.3) * config.cell,
-      y: CGFloat(top - s.stack.position.y) + (CGFloat(row) + 0.5) * config.lineHeight)
+    let x: CGFloat = gutter + (column + 0.3) * config.cell
+    let surfaceTop = CGFloat(top - s.stack.position.y)
+    let y: CGFloat = surfaceTop + (CGFloat(row) + 0.5) * config.lineHeight
+    return CGPoint(x: x, y: y)
   }
 
   private func click(_ s: Stacked, at point: CGPoint) throws {

@@ -69,9 +69,12 @@ final class SurfaceStackPositionTests: EngineTestCase {
       ]))
     let after = try s.stack.pixelShot()
     // 右端のスクロールバーのつまみは、並びの全体が伸びた分だけ動くので比べない。
-    let left = { (shot: PixelShot) in
-      (0..<shot.height).flatMap { y in
-        shot.bytes[(y * shot.width * 4)..<(y * shot.width * 4 + shot.width * 2)]
+    let left = { (shot: PixelShot) -> [UInt8] in
+      let rowBytes: Int = shot.width * 4
+      let leftBytes: Int = shot.width * 2
+      return (0..<shot.height).flatMap { (y: Int) -> ArraySlice<UInt8> in
+        let start: Int = y * rowBytes
+        return shot.bytes[start..<(start + leftBytes)]
       }
     }
     XCTAssertTrue(left(before) == left(after), "画面より上にあって見えていない面が 2 行伸びても、見えている描画は変わらない")
