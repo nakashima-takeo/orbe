@@ -24,10 +24,11 @@ final class SurfaceTransactionsTests: EngineTestCase {
   }
 
   private func finger(_ surface: MetalTextSurface, _ t: Double, _ dy: Double) {
-    surface.scroll(ScrollInput(timestamp: t, delta: SIMD2(0, 0), precise: true, phase: .began))
-    surface.scroll(
+    surface.place.scroll(
+      ScrollInput(timestamp: t, delta: SIMD2(0, 0), precise: true, phase: .began))
+    surface.place.scroll(
       ScrollInput(timestamp: t + 0.01, delta: SIMD2(0, dy), precise: true, phase: .changed))
-    surface.scroll(
+    surface.place.scroll(
       ScrollInput(timestamp: t + 0.02, delta: SIMD2(0, 0), precise: true, phase: .ended))
   }
 

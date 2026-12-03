@@ -102,13 +102,13 @@ final class SurfacePairTests: EngineTestCase {
     left.flush()
     XCTAssertEqual(items(both.left).map { $0[1] }, [1, 1, 1])
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 0)
-    right.textView.insertText(String(repeating: "word ", count: 30))
+    right.place.view.insertText(String(repeating: "word ", count: 30))
     XCTAssertGreaterThan(items(both.right)[1][0], 1, "前提: 打った行が折り返す")
     assertPaired(both)
     XCTAssertEqual(left.rows.unit(ofLine: 2), right.rows.unit(ofLine: 2))
     XCTAssertGreaterThan(left.material.read().rows.height(ofLine: 1), 1, "左の面の並びも、同じ出す 1 回で出る")
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 150)
-    right.textView.insertText("x")
+    right.place.view.insertText("x")
     assertPaired(both)
     XCTAssertEqual(items(both.left).map { $0[1] }, [1, 1, 1], "段が減れば、相手の行の高さも戻る")
   }
@@ -118,7 +118,7 @@ final class SurfacePairTests: EngineTestCase {
     let both = try pair(text([150, 10, 150, 10]), text([10, 150, 10, 150]))
     let (left, right) = (both.left.surface, both.right.surface)
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 0)
-    right.textView.insertText("new\n")
+    right.place.view.insertText("new\n")
     XCTAssertEqual(items(both.right).count, 5)
     assertPaired(both, "項目の数が食い違う間")
     left.setRows(
@@ -141,7 +141,7 @@ final class SurfacePairTests: EngineTestCase {
       right.editor.select(
         CursorList(.selecting(joining), others: [Cursor(text.lineStart(7) + 3)]), reveal: .none)
     }
-    right.textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+    right.place.view.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertEqual(both.right.document.text.lineCount, text.lineCount, "前提: 行の数は打ち消し合って同じ")
     assertPaired(both)
   }
@@ -170,14 +170,14 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertNotNil(left.rows.wrapping, "前提: 和が上限以下なら折り返す")
     assertPaired(both)
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(2), length: 0)
-    right.textView.insertText("over")
+    right.place.view.insertText("over")
     XCTAssertNil(right.rows.wrapping, "和が上限を超えた")
     XCTAssertNil(left.rows.wrapping, "打っていない面も、同じ確定で折り返しを外す")
-    right.textView.deleteBackward(nil)
+    right.place.view.deleteBackward(nil)
     XCTAssertNotNil(right.rows.wrapping)
     XCTAssertNotNil(left.rows.wrapping, "和が上限以下に戻れば、2 面とも折り返す")
     assertPaired(both)
-    right.textView.insertText("r")
+    right.place.view.insertText("r")
     XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
     transactMetalTextSurfaces {
       right.viewStateDidChange(size: size, scale: 2, visible: false)

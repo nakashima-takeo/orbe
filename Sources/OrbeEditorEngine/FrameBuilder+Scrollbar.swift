@@ -3,6 +3,21 @@ import OrbeEditorCore
 
 /// 縦横のスクロールバーと印・影。どれもこのコマの本文の位置（端を越えている間は端）から出す。
 extension FrameBuilder {
+  /// 俯瞰（ミニマップ・影・縦のスクロールバーと印・スライダー）を組む。
+  func drawOverview(
+    _ layout: SurfaceLayout, _ source: Source, _ content: SurfaceContent, _ c: Context
+  ) {
+    let rows = source.material.rows
+    let lineCount = content.text.lineCount
+    let lines = source.limits.viewportLines(at: source.position, rows: rows, lineCount: lineCount)
+    buildMinimap(layout, lines: lines, source, content, c)
+    drawShadows(layout, lines: lines, clipsRight: Self.clipsRight(source), c)
+    drawVerticalScrollbar(layout, lines: lines, source, content, c)
+    drawSliders(
+      layout, lines: lines, source,
+      contentLines: source.limits.contentLines(rows: rows, lineCount: lineCount), c)
+  }
+
   /// 上端の影（先頭の行が隠れている間。行番号の列から本文の区画の右端まで。絵の差し込みの上に重なる）と、ミニマップの
   /// 左の影（ミニマップがあり、本文が右に続くとき。本文の区画の上、影の帯の外側）。濃さは CSS のぼかし（σ 3 のガウスの
   /// 縁）を 9 点で写した勾配で、画素の中心で引く。

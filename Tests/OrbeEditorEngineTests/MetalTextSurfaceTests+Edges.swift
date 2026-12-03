@@ -31,7 +31,7 @@ extension MetalTextSurfaceTests {
   func testEndKeyShowsTheLastScreen() throws {
     let opened = try open((0..<100).map { "row \($0)" }.joined(separator: "\n") + "\n")
     _ = host(opened)
-    opened.surface.textView.scrollToEndOfDocument(nil)
+    opened.surface.place.view.scrollToEndOfDocument(nil)
     let (first, visible) = opened.surface.viewportLines
     XCTAssertEqual(first + visible, CGFloat(opened.document.text.lineCount), accuracy: 0.01)
     XCTAssertEqual(opened.surface.caretLocation, 0)

@@ -19,6 +19,17 @@ struct PointerHit {
 }
 
 extension MetalTextSurface {
+  /// 点（flipped、pt）の上の俯瞰の区画。横スクロールバーは横に続く本文があるときだけ。
+  func overviewArea(at point: CGPoint) -> OverviewPointer.Area? {
+    let layout = surfaceLayout
+    if layout.verticalScrollbar.contains(point) { return .vertical }
+    if layout.minimap.contains(point) { return .minimap }
+    if layout.horizontalScrollbar.contains(point), scrollState().limits.maximum.x > 0 {
+      return .horizontal
+    }
+    return nil
+  }
+
   /// view の点（flipped、pt）の場所。行は縦の並び（`RowLayout`）で引き、推定が無い——遠くへ飛んだ直後でも、ポインタの
   /// 下の行・字に当たる。差し込みと帯の上は、その下の文書の行の行頭（最終行の後の塊の上なら本文の終わり）に当たる。
   /// 当たる所はいつも見えている行——その行か本文の終わりが畳まれていれば、その先の最初の見えている行の行頭（先に無ければ、
@@ -43,10 +54,10 @@ extension MetalTextSurface {
     let gutter = surfaceLayout.gutter
     let column = gutter.width
     let area: PointerArea =
-      textView.overview.area(at: point) != nil
+      overviewArea(at: point) != nil
       ? .overview
       : point.x < column - gutter.numbersInset ? .numbers : point.x < column ? .marks : .text
-    let y = Double(point.y - config.topInset) + p.y
+    let y = Double(point.y - topInset) + p.y
     let item = rows.item(atY: y)
     if let line = rows.line(below: item) {
       guard line < text.lineCount else {
@@ -74,8 +85,8 @@ extension MetalTextSurface {
       text: text, cache: lineStops, tabWidth: bodySite.tabWidth, rows: rows)
     let p = position ?? scrollPosition
     let column = surfaceLayout.column
-    let y = Double(point.y - config.topInset) + p.y
-    guard point.x >= column, point.y >= config.topInset,
+    let y = Double(point.y - topInset) + p.y
+    guard point.x >= column, point.y >= topInset,
       case .line(let row, let offset) = rows.item(atY: y), (0..<text.lineCount).contains(row),
       let segment = RowLayout.textSegment(offset, in: rows.wrap(ofLine: row))
     else { return nil }

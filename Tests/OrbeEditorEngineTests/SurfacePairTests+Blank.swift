@@ -86,7 +86,7 @@ extension SurfacePairTests {
       right.rows.height(ofLine: 1), Int(right.viewportLines.visible) + 2,
       "前提: 行 1 は、字の無い段で 1 ページより高い")
     right.selectedRange = NSRange(location: text.lineStart(1) + 2, length: 0)
-    right.textView.pageDown(nil)
+    right.place.view.pageDown(nil)
     XCTAssertEqual(text.row(containing: right.selectedRange.location), 2)
   }
 

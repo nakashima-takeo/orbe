@@ -15,7 +15,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread) = (setup.opened, setup.thread)
     let surface = opened.surface
-    let pointer = surface.textView.pointer
+    let pointer = surface.place.view.pointer
     let line = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits.lines.first)
     let from = viewPoint(surface, thread, CGPoint(x: line.x(of: 1) + 0.5, y: line.origin.y - 3))
     let below = CGPoint(x: from.x, y: surface.view.bounds.height + 20)
@@ -74,8 +74,9 @@ extension SurfaceZonesTests {
     let hits = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits)
     let shape = { (local: CGPoint) -> NSCursor in
       NSCursor.arrow.set()
-      surface.textView.pointer.updatePointer(
-        at: view.convert(self.viewPoint(surface, thread, local), to: nil), flags: [], in: view)
+      surface.place.view.pointer.updatePointer(
+        at: view.convert(self.viewPoint(surface, thread, local), to: nil), flags: [], of: surface,
+        in: view)
       return NSCursor.current
     }
     let line = hits.lines[0]
@@ -111,7 +112,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let line = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits.lines.first)
     let from = viewPoint(surface, thread, CGPoint(x: line.x(of: 2) + 0.5, y: line.origin.y - 3))
     let to = viewPoint(surface, thread, CGPoint(x: line.x(of: 6) + 0.5, y: line.origin.y - 3))

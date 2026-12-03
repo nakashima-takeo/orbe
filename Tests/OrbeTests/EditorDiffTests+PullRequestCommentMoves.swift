@@ -225,10 +225,10 @@ extension EditorDiffTests {
     let remote = Remote()
     remote.threads = [thread(3)]
     let (diff, surface) = try commentedDiff(remote, width: side ? Self.sideWidth : 900)
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    window.makeFirstResponder(surface.textView)
+    window.makeFirstResponder(surface.place.view)
     surface.focus(zone.composer.field)
     surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
 
@@ -238,7 +238,7 @@ extension EditorDiffTests {
     let after = try engine(diff.newSurface)
     XCTAssertFalse(after === surface, "前提: 新しい側の面が作り直された")
     XCTAssertEqual(after.primary, .field(zone.composer.field.id))
-    XCTAssertTrue(window.firstResponder === after.textView)
+    XCTAssertTrue(window.firstResponder === after.place.view)
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
   }
 

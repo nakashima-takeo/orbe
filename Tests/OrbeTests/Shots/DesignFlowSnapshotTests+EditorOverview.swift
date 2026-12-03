@@ -112,7 +112,7 @@ extension DesignFlowSnapshotTests {
     defer { scene.cleanup() }
     let surface = try engine(long)
     let view = surface.view
-    let pointer = surface.textView.overview
+    let pointer = surface.place.view.overview
     let layout = { surface.surfaceLayout }
     func sliderMid() -> NSPoint {
       let placement = surface.placementBox.read()!

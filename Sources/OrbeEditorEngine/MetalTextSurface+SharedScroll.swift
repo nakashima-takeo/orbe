@@ -14,9 +14,9 @@ extension MetalTextSurface {
     precondition(!isClosed && !other.isClosed, "閉じた面は結べない")
     transact {
       other.transact {
-        flushPending()
-        other.flushPending()
-        scroll.share(with: other.scroll)
+        place.flushPending()
+        other.place.flushPending()
+        place.scroll.share(with: other.place.scroll)
         partner = other
         other.partner = self
         leadsScroll = true
@@ -46,8 +46,8 @@ extension MetalTextSurface {
     SurfaceTransactions.forget(self)
     guard let other = partner else { return }
     other.transact {
-      flushPending()
-      scroll.unshare(other.scroll)
+      place.flushPending()
+      place.scroll.unshare(other.place.scroll)
       partner = nil
       other.partner = nil
       leadsScroll = false

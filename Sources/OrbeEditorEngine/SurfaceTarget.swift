@@ -37,10 +37,10 @@ extension MetalTextSurface {
   /// 点（view の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones || rows.hasBands, textView.overview.area(at: point) == nil,
-      point.y >= config.topInset
+    guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
+      point.y >= topInset
     else { return .body }
-    let y = Double(point.y - config.topInset) + scrollPosition.y
+    let y = Double(point.y - topInset) + scrollPosition.y
     let item = rows.item(atY: y)
     if case .band(let index) = item {
       return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
@@ -48,7 +48,7 @@ extension MetalTextSurface {
     guard case .block(let index) = item, case .zone(let id) = rows.contents[index],
       let entry = zones[id]
     else { return .body }
-    let left = zoneLeft(entry.extent)
+    let left = surfaceLayout.text.minX
     guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
     let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
     if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
@@ -67,11 +67,11 @@ extension MetalTextSurface {
   func zonePoint(
     _ point: CGPoint, in zone: ObjectIdentifier, position: SIMD2<Double>? = nil
   ) -> CGPoint? {
-    guard let block = rows.block(ofZone: zone), let entry = zones[zone] else { return nil }
+    guard let block = rows.block(ofZone: zone), zones[zone] != nil else { return nil }
     let p = position ?? scrollPosition
     return CGPoint(
-      x: point.x - zoneLeft(entry.extent),
-      y: CGFloat(Double(point.y - config.topInset) + p.y - rows.top(ofBlock: block)))
+      x: point.x - surfaceLayout.text.minX,
+      y: CGFloat(Double(point.y - topInset) + p.y - rows.top(ofBlock: block)))
   }
 
   /// 主の場——キー・IME・コマンドが効く場（主が絵の差し込みの文なら nil）。
@@ -96,7 +96,7 @@ extension MetalTextSurface {
       if next != .zoneText { clearZoneSelection() }
       // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
       // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if textView.window?.firstResponder === textView { _ = NSTextInputContext.current }
+      if place.isFirstResponder { _ = NSTextInputContext.current }
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

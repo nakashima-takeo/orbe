@@ -59,7 +59,7 @@ extension EditorDiffTests {
     surface.selectedRange = NSRange(
       location: surface.currentContent!.text.lineStart(caretLine), length: 0)
 
-    surface.textView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    surface.place.view.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
 
     XCTAssertTrue(shows(surface, line: caretLine), "打った行が見える")
     XCTAssertEqual(

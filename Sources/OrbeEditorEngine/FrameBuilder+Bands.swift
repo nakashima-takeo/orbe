@@ -1,8 +1,8 @@
 import CoreText
 import OrbeEditorCore
 
-/// 畳みの帯（→ `FoldBand`）——見えている帯の地・上下の線・アイコン・字を、面の幅の層（`wide`。面の幅いっぱいの絵の差し
-/// 込みと同じ層）に描く。ポインタが乗った畳み（`FrameMaterial.foldHover`）の帯は、ホバーの地・アイコン・字の色で描く。
+/// 畳みの帯（→ `FoldBand`）——見えている帯の地・上下の線・アイコン・字を、面の幅の層（`wide`）に描く。ポインタが乗った
+/// 畳み（`FrameMaterial.foldHover`）の帯は、ホバーの地・アイコン・字の色で描く。
 extension FrameBuilder {
   func drawBands(_ source: Source, _ c: Context) {
     let g = c.g

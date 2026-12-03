@@ -81,7 +81,7 @@ extension EditorRowsTrialTests {
   }
 
   /// マウスのホイール（行単位・段なし）を `times` 回、30ms おきに窓の配りへ通す。
-  fileprivate func wheel(_ view: NSView, lines: Int32, times: Int) {
+  func wheel(_ view: NSView, lines: Int32, times: Int) {
     guard let window = view.window else { return }
     for _ in 0..<times {
       guard
@@ -112,9 +112,9 @@ extension EditorRowsTrialTests {
 
   /// 面の描画スレッドが最後に描いたコマの位置。
   fileprivate func drawnPositions(_ surfaces: [MetalTextSurface]) -> [SIMD2<Double>] {
-    let ids = surfaces.map(\.id)
+    let ids = surfaces.map(\.place.id)
     return RenderThread.shared.performAndWait { renderer in
-      ids.map { renderer.slot($0)?.drawnPosition ?? SIMD2(-1, -1) }
+      ids.map { renderer.place($0)?.drawnPosition ?? SIMD2(-1, -1) }
     }
   }
 

@@ -1,0 +1,93 @@
+import AppKit
+import OrbeEditorCore
+
+/// 面の並びへの載せ外し。面は同時に 1 つの置き場にだけ載る——並びに載せた面は面自身の置き場から外れ、並びから外すと面自身の
+/// 置き場へ戻る。位置は置き場のもので、置き場を替えても付いて行かない。選択と undo は載せ外しで変わらない。
+extension MetalTextSurface {
+  /// 面の並びの置き場 `stack` に載せる（nil なら面自身の置き場へ戻す）。前の置き場で出す前の状態は、前の置き場から出して
+  /// から移る。
+  func move(to stack: SurfacePlace?) {
+    guard stack !== stackPlace else { return }
+    primarySite?.editor.finishComposition(.commit)
+    place.flush()
+    stackPlace = stack
+    stackedLimits = nil
+    bodySite.placeDidChange()
+    for site in fields.values { site.placeDidChange() }
+    let id = id
+    let own = ownPlace.id
+    RenderThread.shared.perform { renderer in
+      if stack == nil { renderer.mount(id, on: own) } else { renderer.unmount(id) }
+    }
+    transact {
+      arrangement.stacked = stack != nil
+      if stack == nil { arrangement.stackInset = 0 }
+      let arrangement = arrangement
+      write { $0.arrangement = arrangement }
+    }
+    if stack == nil {
+      if let view = ownPlace.viewIfLoaded {
+        view.stateDidChange()
+      } else {
+        viewStateDidChange(size: .zero, scale: scale, space: space, visible: false)
+      }
+    }
+  }
+
+  /// 並びの区画の見出しの高さ `inset` を上端の余白にする（上端に留まった見出しの下から見せ、描く）。
+  func setStackInset(_ inset: CGFloat) {
+    guard arrangement.stackInset != inset else { return }
+    transact {
+      arrangement.stackInset = inset
+      let arrangement = arrangement
+      write { $0.arrangement = arrangement }
+    }
+  }
+
+  /// 並びの左右の面の区画で、`other`（右の面）と互いの相手になる——左右の行の高さを対で揃え、折り返すかを 2 面で揃える。
+  /// スクロールの状態は共にしない（2 面とも並びの位置で動く）。
+  func pairInStack(with other: MetalTextSurface) {
+    precondition(partner == nil && other.partner == nil, "並びの左右の面は、ほかの面と相手どうしでない面")
+    transact {
+      other.transact {
+        partner = other
+        other.partner = self
+        leadsScroll = true
+        other.leadsScroll = false
+        transaction?.unpaired.all = true
+        settleGaps()
+        other.settleGaps()
+      }
+    }
+  }
+
+  /// 並びの左右の面の区画の相手を外す（2 面とも、相手と同じ高さの空きを 0 にし、項目の高さを段の数へ戻す）。
+  func unpairInStack() {
+    guard let other = partner else { return }
+    transact {
+      other.transact {
+        partner = nil
+        other.partner = nil
+        leadsScroll = false
+        other.leadsScroll = false
+        partnerDidClose()
+        other.partnerDidClose()
+      }
+    }
+  }
+
+  /// 点（載っている置き場の view の座標）を、面の座標にしたもの（並びでは、描く矩形の左上を引いたもの）。
+  func local(_ point: CGPoint) -> CGPoint {
+    let origin = place.origin(of: self)
+    return CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+  }
+
+  /// 面の座標の矩形を、載っている置き場の view の座標にしたもの。
+  func viewRect(_ rect: CGRect) -> CGRect {
+    let origin = place.origin(of: self)
+    return rect.offsetBy(dx: origin.x, dy: origin.y)
+  }
+
+  /// 面の全体を、面の座標で表したもの。
+  var bounds: CGRect { CGRect(origin: .zero, size: size) }
+}

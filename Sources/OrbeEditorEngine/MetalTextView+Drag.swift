@@ -30,11 +30,11 @@ extension MetalTextView: NSDraggingSource {
     draggedRange = selection
     let item = NSDraggingItem(pasteboardWriter: text.substring(selection) as NSString)
     let (frame, image) = dragImage(selection, text)
-    item.setDraggingFrame(frame, contents: image)
+    item.setDraggingFrame(surface.viewRect(frame), contents: image)
     beginDraggingSession(with: [item], event: event, source: self)
   }
 
-  /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（view の座標）。本文と同じ行の組版で組んだ行（折り
+  /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（面の座標）。本文と同じ行の組版で組んだ行（折り
   /// 返した行は段）から、選択の中の字を描き、矩形はその行の、選択の地と同じ見た目の区間を囲む（右から左の字が混ざる行でも、
   /// 選んだ字が矩形の中に入る）。行の中に選んだ字が無ければ、選択の端に幅 1 の矩形を置く。
   private func dragImage(_ selection: NSRange, _ text: TextRope) -> (NSRect, NSImage) {
@@ -100,7 +100,7 @@ extension MetalTextView: NSDraggingSource {
       let origin = CGPoint(
         x: surface.surfaceLayout.column - CGFloat(p.x)
           + (segment > 0 ? CGFloat(wrap?.indent ?? 0) : 0),
-        y: config.topInset + CGFloat(top))
+        y: surface.topInset + CGFloat(top))
       let shaped = LineShaper.shape(
         shown.segment(base..<(end ?? shown.units.count), last: end == nil), font: config.font,
         tabWidth: surface.bodySite.tabWidth)
@@ -136,11 +136,15 @@ extension MetalTextView: NSDraggingSource {
   /// 右列（ミニマップと縦スクロールバー）の上は本文の外として扱い、送らず、戻ったとき上にいた時間ぶん跳ばない。本文に重なる
   /// 横スクロールバーの上は、落とさないが帯の中なら送る。
   func draggingUpdated(_ sender: NSDraggingInfo, now: CFTimeInterval) -> NSDragOperation {
-    guard let surface else { return [] }
+    let viewPoint = convert(sender.draggingLocation, from: nil)
+    let under = place?.surface(at: viewPoint)
+    if let dropSurface, dropSurface !== under { dropSurface.inputScope { showDrop(nil) } }
+    dropSurface = under
+    guard let surface = under else { return [] }
+    let point = surface.local(viewPoint)
     var operation: NSDragOperation = []
     surface.input {
-      let point = convert(sender.draggingLocation, from: nil)
-      let area = overview.area(at: point)
+      let area = overview.area(at: viewPoint)
       if area == .minimap || area == .vertical {
         dropScrollTime = nil
       } else {
@@ -163,29 +167,34 @@ extension MetalTextView: NSDraggingSource {
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
-    surface?.inputScope { showDrop(nil) }
+    dropSurface?.inputScope { showDrop(nil) }
   }
 
   override func concludeDragOperation(_ sender: NSDraggingInfo?) {
-    surface?.inputScope { showDrop(nil) }
+    dropSurface?.inputScope { showDrop(nil) }
   }
 
   /// 落とす。ファイルを開くのは別の文書へ焦点を移すので、印を消してから載せる側へ渡す。
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    guard let surface else { return false }
+    let point = convert(sender.draggingLocation, from: nil)
+    if dropSurface !== place?.surface(at: point) {
+      dropSurface?.inputScope { showDrop(nil) }
+      dropSurface = place?.surface(at: point)
+    }
+    guard let surface = dropSurface else { return false }
     var performed = false
     surface.inputScope { performed = performDrop(sender) }
     return performed
   }
 
   private func performDrop(_ sender: NSDraggingInfo) -> Bool {
-    let point = convert(sender.draggingLocation, from: nil)
-    guard let surface, overview.area(at: point) == nil else {
+    let viewPoint = convert(sender.draggingLocation, from: nil)
+    guard let surface = dropSurface, overview.area(at: viewPoint) == nil else {
       showDrop(nil)
       return false
     }
     let site: EditingSite
-    switch surface.target(at: point) {
+    switch surface.target(at: surface.local(viewPoint)) {
     case .body: site = surface.bodySite
     case .field(let field): site = field
     case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand:
@@ -213,10 +222,11 @@ extension MetalTextView: NSDraggingSource {
   private func insertDrop(
     _ string: String, at offset: Int, moving: NSRange?, into site: EditingSite
   ) {
-    guard let surface else { return }
+    guard let surface = dropSurface else { return }
     surface.input {
       showDrop(nil)
       window?.makeFirstResponder(self)
+      place?.press(surface, site.isBody ? .body : .field(site))
       surface.setPrimary(site.field.map { .field($0.id) } ?? .body)
       site.editor.perform(.drop(string, at: offset, moving: moving))
     }
@@ -225,8 +235,8 @@ extension MetalTextView: NSDraggingSource {
   /// 板と修飾と当たりを読んで、場 `site` へ落とすときの判断（`DropRules`）に渡す。運んでいる範囲は、本文の場へ落とす
   /// ときだけ見る（入力欄へは写す）。ファイルは本文の場だけが受ける（入力欄は文字だけ受ける）。
   private func dropPlan(_ info: NSDraggingInfo, site: EditingSite) -> DropPlan {
-    guard let surface else { return DropPlan() }
-    let point = convert(info.draggingLocation, from: nil)
+    guard let surface = dropSurface else { return DropPlan() }
+    let point = surface.local(convert(info.draggingLocation, from: nil))
     let board = info.draggingPasteboard
     let own = (info.draggingSource as? MetalTextView) === self && site.isBody
     return DropRules.plan(
@@ -240,7 +250,7 @@ extension MetalTextView: NSDraggingSource {
   }
 
   private func showDrop(_ offset: Int?) {
-    guard let surface, shownDrop != offset else { return }
+    guard let surface = dropSurface, shownDrop != offset else { return }
     shownDrop = offset
     surface.write { $0.drop = offset }
   }
@@ -248,13 +258,13 @@ extension MetalTextView: NSDraggingSource {
   /// 本文の上下の端から 1 行の帯の中にいる間、前の刻みから `now` までの経過時間ぶん、選択のドラッグと同じ速さの式で
   /// スクロールする。
   private func autoscrollDrop(at point: CGPoint, now: CFTimeInterval) {
-    guard let surface else { return }
+    guard let surface = dropSurface else { return }
     defer { dropScrollTime = now }
     let config = surface.config
     let band = config.lineHeight
     let depth: CGFloat
-    if point.y < config.topInset + band {
-      depth = -(config.topInset + band - point.y)
+    if point.y < surface.topInset + band {
+      depth = -(surface.topInset + band - point.y)
     } else if point.y > bounds.height - band {
       depth = point.y - (bounds.height - band)
     } else {
@@ -262,11 +272,11 @@ extension MetalTextView: NSDraggingSource {
     }
     guard let last = dropScrollTime else { return }
     let (position, limits) = surface.scrollState(at: now)
-    let visible = (bounds.height - config.topInset) / band
+    let visible = (bounds.height - surface.topInset) / band
     let speed = DragScrollSpeed.speed(outside: min(abs(depth), band) / band, visible: visible)
     var p = position
     p.y += Double((depth < 0 ? -speed : speed) * CGFloat(now - last) * band)
-    surface.place(simd_clamp(p, .zero, simd_max(limits.maximum, .zero)))
+    surface.place(surface.clampedScroll(p, limits: limits))
   }
 }
 

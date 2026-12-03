@@ -148,7 +148,7 @@ private struct RowsFlow {
     surface.inputScope {
       site?.editor.select(CursorList(Cursor(thread.field.text.length)), reveal: .none)
     }
-    surface.textView.setMarkedText(
+    surface.place.view.setMarkedText(
       "へんしん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     settle()

@@ -22,7 +22,7 @@ extension EditingSite {
     let area = surface.surfaceLayout.text
     return CGPoint(
       x: area.minX + frame.minX - CGFloat(scrollX),
-      y: surface.config.topInset + CGFloat(surface.rows.top(ofBlock: block) - p.y) + frame.minY)
+      y: surface.topInset + CGFloat(surface.rows.top(ofBlock: block) - p.y) + frame.minY)
   }
 
   /// 点の場所と、いちばん近い書記素の境（→ `MetalTextSurface.hit`）。入力欄では行を入力欄の行に収める。
@@ -58,7 +58,7 @@ extension EditingSite {
   /// 文の見えている区画（本文は上端の余白の下、入力欄は入力欄の矩形——どちらも本文の区画に収める）。
   var textArea: NSRect {
     let area = surface.surfaceLayout.text
-    let top = surface.config.topInset
+    let top = surface.topInset
     let visible = NSRect(x: area.minX, y: top, width: area.width, height: max(0, area.height - top))
     guard !isBody else { return visible }
     guard let origin = fieldOrigin() else { return .zero }
@@ -115,7 +115,7 @@ extension EditingSite {
     let config = surface.config
     return NSRect(
       x: surface.surfaceLayout.column + x0 - CGFloat(p.x),
-      y: config.topInset + CGFloat(surface.rows.y(ofSegment: segment, line: row) - p.y),
+      y: surface.topInset + CGFloat(surface.rows.y(ofSegment: segment, line: row) - p.y),
       width: x1 - x0, height: config.lineHeight)
   }
 
@@ -160,10 +160,10 @@ extension EditingSite {
       return (Int(((point.y - origin.y) / lineHeight).rounded(.down)), 0)
     }
     let config = surface.config
-    guard point.y >= config.topInset,
+    guard point.y >= surface.topInset,
       point.x >= surface.surfaceLayout.column,
       case .line(let row, let segment) = surface.rows.item(
-        atY: Double(point.y - config.topInset) + surface.scrollPosition.y)
+        atY: Double(point.y - surface.topInset) + surface.scrollPosition.y)
     else { return nil }
     return (row, segment)
   }

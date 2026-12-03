@@ -79,32 +79,32 @@ extension EditorDiffTests {
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     ]
     let (diff, right) = try commentedDiff(remote)
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { right.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: 削除行の下に置かれる")
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     right.focus(zone.composer.field)
     right.replaceText(of: zone.composer.field, with: "返信")
 
     resize(window, width: Self.sideWidth)
     let left = try engine(diff.oldSurface)
     XCTAssertEqual(left.primary, .field(zone.composer.field.id), "左の面で主のまま")
-    XCTAssertTrue(window.firstResponder === left.textView, "窓の焦点も左の面")
+    XCTAssertTrue(window.firstResponder === left.place.view, "窓の焦点も左の面")
     left.replaceText(of: zone.composer.field, with: "返信の続き")
     XCTAssertEqual(zone.composer.text, "返信の続き")
 
     resize(window, width: 900)
     XCTAssertNil(diff.oldSurface)
     XCTAssertEqual(right.primary, .field(zone.composer.field.id), "インラインに戻れば右の面で主")
-    XCTAssertTrue(window.firstResponder === right.textView)
+    XCTAssertTrue(window.firstResponder === right.place.view)
   }
 
   /// インラインで古い側の行に開いただけの新しいコメントの欄（本文が空）は、並列へ替わっても閉じず、左の面で主のまま残る。
   func testAnEmptyDraftOnAnOldSideLineSurvivesTheSwitch() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     layer.surface(right, didMarkFrom: .source(2), to: .source(2))
     let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)))
 
@@ -117,16 +117,16 @@ extension EditorDiffTests {
   /// 新しい側の行の欄は、どちらの見せ方でも右の面にあり、替わっても主のまま。
   func testADraftOnANewSideLineStaysFocusedAcrossTheModes() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     layer.surface(right, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     resize(window, width: Self.sideWidth)
     XCTAssertNotNil(diff.oldSurface, "前提: 並列")
     XCTAssertEqual(right.primary, .field(draft.composer.field.id))
-    XCTAssertTrue(window.firstResponder === right.textView)
+    XCTAssertTrue(window.firstResponder === right.place.view)
     resize(window, width: 900)
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft)
     XCTAssertEqual(right.primary, .field(draft.composer.field.id))

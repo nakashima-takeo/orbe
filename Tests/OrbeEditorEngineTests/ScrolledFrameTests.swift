@@ -34,7 +34,7 @@ final class ScrolledFrameTests: EngineTestCase {
   }
 
   private func shoot(_ opened: Opened) throws -> Shot {
-    let id = opened.surface.id
+    let id = opened.surface.place.id
     opened.surface.flush()
     let image = try XCTUnwrap(
       RenderThread.shared.performAndWait {
@@ -66,7 +66,7 @@ final class ScrolledFrameTests: EngineTestCase {
   func testHorizontalScrollMovesOnlyTheText() throws {
     let opened = try openMarked(wraps: false)
     let before = try shoot(opened)
-    opened.surface.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-3, 0), precise: false))
+    opened.surface.place.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-3, 0), precise: false))
     XCTAssertEqual(
       opened.surface.hiddenColumns * opened.surface.config.cell, 30, accuracy: 1e-6)
     let after = try shoot(opened)

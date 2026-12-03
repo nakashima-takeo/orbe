@@ -118,9 +118,9 @@ final class FramePerfTests: EngineTestCase {
       load?.invalidate()
       load = nil
     }
-    let ticks = driver.ticks(surface.id)
+    let ticks = driver.ticks(surface.place.id)
     RunLoop.main.run(until: Date().addingTimeInterval(1))
-    let wakes = driver.ticks(surface.id) - ticks
+    let wakes = driver.ticks(surface.place.id) - ticks
     print("PERF-FRAMES", label, "idle-wakes/s", wakes)
     XCTAssertEqual(wakes, 0, "止まっている間は描画スレッドを起こさない")
     return median
@@ -141,30 +141,30 @@ final class FramePerfTests: EngineTestCase {
       window.isReleasedWhenClosed = false
       window.answersAsKey = true
       window.contentView = opened.surface.view
-      window.pointer = opened.surface.textView.convert(pointer, to: nil)
+      window.pointer = opened.surface.place.view.convert(pointer, to: nil)
       pointerWindows.append(window)
     }
     opened.surface.viewStateDidChange(size: size, scale: 2, visible: true)
-    driver.bind(opened.surface.id, holdsPresents: holdsPresents)
-    let id = opened.surface.id
-    RenderThread.shared.performAndWait { $0.slot(id)?.recorder.keepsTotals = true }
+    driver.bind(opened.surface.place.id, holdsPresents: holdsPresents)
+    let id = opened.surface.place.id
+    RenderThread.shared.performAndWait { $0.place(id)?.recorder.keepsTotals = true }
     waitUntilIdle(opened.surface)
     return opened
   }
 
   func reset(_ surface: MetalTextSurface) {
-    let id = surface.id
+    let id = surface.place.id
     RenderThread.shared.performAndWait { renderer in
-      renderer.slot(id)?.recorder.flush()
-      renderer.slot(id)?.recorder.resetTotals()
+      renderer.place(id)?.recorder.flush()
+      renderer.place(id)?.recorder.resetTotals()
     }
   }
 
   func totals(_ surface: MetalTextSurface) -> FrameRecorder.Totals {
-    let id = surface.id
+    let id = surface.place.id
     return RenderThread.shared.performAndWait { renderer in
-      renderer.slot(id)?.recorder.flush()
-      return renderer.slot(id)?.recorder.totals ?? FrameRecorder.Totals()
+      renderer.place(id)?.recorder.flush()
+      return renderer.place(id)?.recorder.totals ?? FrameRecorder.Totals()
     }
   }
 
@@ -253,7 +253,7 @@ final class FramePerfTests: EngineTestCase {
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            for target in targets { target.value.scroll(event) }
+            for target in targets { target.value.place.scroll(event) }
             let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
             durations.withLock { $0.append(cpu) }
           }
@@ -280,7 +280,7 @@ final class FramePerfTests: EngineTestCase {
         renderer.slot(id).map { $0.motion.animating || $0.motion.wakeAt != nil } ?? false
       }
     }
-    while !driver.isPaused(surface.id) || fading(), Date() < deadline {
+    while !driver.isPaused(surface.place.id) || fading(), Date() < deadline {
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
     RunLoop.main.run(until: Date().addingTimeInterval(0.4))

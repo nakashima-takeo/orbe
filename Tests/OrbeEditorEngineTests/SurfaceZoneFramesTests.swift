@@ -35,7 +35,7 @@ final class SurfaceZoneFramesTests: EngineTestCase {
     let probe = FrameProbe(
       zoneX: Int((left + 100) * 2), markerX: Int((left + 10) * 2),
       top: Int((surface.config.topInset + 8) * 2))
-    let id = surface.id
+    let id = surface.place.id
     let target = CapturingTarget(device: try XCTUnwrap(RenderThread.device), probe: probe)
     let clock = ManualClock()
     RenderThread.shared.perform { $0.bind(id, target: target, clock: clock) }
@@ -90,7 +90,7 @@ final class SurfaceZoneFramesTests: EngineTestCase {
       now += HeadlessDriver.period
       while next < inputs.count, start + inputs[next].at <= now {
         let input = inputs[next]
-        surface.scroll(
+        surface.place.scroll(
           ScrollInput(
             timestamp: start + input.at, delta: SIMD2(0, input.dy), precise: true,
             phase: input.phase, momentum: input.momentum))
@@ -103,7 +103,7 @@ final class SurfaceZoneFramesTests: EngineTestCase {
   /// 時刻 `now` の刻みを打つ（コマは次の刻みの時刻に画面に出る予定）。描いたら、そのコマが読まれるまで待つ。
   private func tick(_ surface: MetalTextSurface, at now: Double, target: CapturingTarget) {
     surface.flush()
-    let id = surface.id
+    let id = surface.place.id
     let shown = now + HeadlessDriver.period
     RenderThread.shared.performAndWait { $0.tick(id, target: shown) }
     pumpMain(until: { target.delivered == target.acquired }, "描いたコマを読む")

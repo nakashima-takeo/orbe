@@ -50,7 +50,7 @@ final class SurfaceThumbTests: EngineTestCase {
   /// 直後でもすぐ消える。
   func testReleasingADragOutsideTheBodyHidesTheThumb() throws {
     let opened = try hosted(rows(2000))
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     let bar = opened.surface.surfaceLayout.verticalScrollbar
     let grab = CGPoint(x: bar.midX, y: 10)
     let outside = CGPoint(x: -50, y: 60)
@@ -84,7 +84,7 @@ final class SurfaceThumbTests: EngineTestCase {
   /// ミニマップの帯を押したまま外へ出ても、ドラッグ中は見え続け、外で離せば消える。
   func testReleasingASliderDragOutsideTheMinimapHidesTheSlider() throws {
     let opened = try hosted(rows(2000))
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     let minimap = opened.surface.surfaceLayout.minimap
     let placement = try XCTUnwrap(opened.surface.placementBox.read())
     let grab = CGPoint(x: minimap.maxX - 4, y: placement.sliderTop + placement.sliderHeight / 2)
@@ -119,7 +119,7 @@ final class SurfaceThumbTests: EngineTestCase {
     let bar = opened.surface.surfaceLayout.horizontalScrollbar
     let hover = { (opened: Opened) in
       opened.surface.inputScope {
-        opened.surface.textView.overview.pointerMoved(to: CGPoint(x: 300, y: 100), inside: true)
+        opened.surface.place.view.overview.pointerMoved(to: CGPoint(x: 300, y: 100), inside: true)
       }
     }
     hover(opened)

@@ -129,9 +129,13 @@ extension MetalTextSurface {
     settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
     pending.limits = limits(lineCount: lineCount)
     if let p = position(after: finished, span: span) {
-      pending.position = p
-      Self.placementSerial += 1
-      pending.placement = Self.placementSerial
+      if let stack = stackPlace?.stack {
+        stack.place(p, from: self)
+      } else {
+        pending.position = p
+        Self.placementSerial += 1
+        pending.placement = Self.placementSerial
+      }
     }
     if let content = change.content { pending.content = content }
     let refocused = focused != finished.focused || primary != finished.primary
@@ -225,7 +229,7 @@ extension MetalTextSurface {
   /// 入力欄の場の色（外観で解いたものを覚える）。
   private func fieldPalette(_ site: EditingSite, _ field: ZoneTextField) -> FieldPalette {
     if let palette = site.palette { return palette }
-    let appearance = textView.effectiveAppearance
+    let appearance = place.appearance
     let style = field.style
     let palette = FieldPalette(
       text: InkColor(style.textColor, appearance: appearance, space: space, scale: scale),
