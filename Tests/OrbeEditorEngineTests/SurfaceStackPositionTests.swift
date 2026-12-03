@@ -44,18 +44,27 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(s.b.surface.viewport.lines.contains { $0.contains(20) })
   }
 
+  /// 見えている先頭より上の区画の高さが変わっても、見えている先頭の行は動かない——列を丸ごと置き直しても、その区画だけを
+  /// id で置き直しても（一覧を上へスクロールして、見積もりの空きが差分の中身に替わる）。
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
-    let s = try makeStack()
-    place(s.stack, y: topB + 2 * line)
-    s.stack.setSections(
-      [
-        StackSection(id: "a", body: .surface(s.a.surface)),
-        StackSection(id: "gap2", body: .space(estimatedHeight: 200)),
-        StackSection(id: "b", body: .surface(s.b.surface)),
-      ], layout: StackLayout())
-    s.stack.flush()
-    XCTAssertEqual(s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "基準の面の見えている先頭の行は動かない")
-    XCTAssertEqual(s.stack.position.y, 540 + 200 + 2 * line, accuracy: 0.001)
+    for (name, update) in [("丸ごと", false), ("id で", true)] {
+      let s = try makeStack()
+      place(s.stack, y: topB + 2 * line)
+      let taller = StackSection(id: "gap", body: .picture(BoxZone(height: 200)))
+      if update {
+        s.stack.updateSections([taller], layout: StackLayout())
+      } else {
+        s.stack.setSections(
+          [
+            StackSection(id: "a", body: .surface(s.a.surface)), taller,
+            StackSection(id: "b", body: .surface(s.b.surface)),
+          ], layout: StackLayout())
+      }
+      s.stack.flush()
+      XCTAssertEqual(
+        s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "\(name): 基準の面の見えている先頭の行は動かない")
+      XCTAssertEqual(s.stack.position.y, 540 + 200 + 2 * line, accuracy: 0.001, name)
+    }
   }
 
   func testSurfaceGrowingAboveKeepsTheFirstVisibleLine() throws {
