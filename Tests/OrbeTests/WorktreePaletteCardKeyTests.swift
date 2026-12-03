@@ -79,6 +79,29 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.mode, .list, "押し直した ↵ で決める")
   }
 
+  /// 掃除へ移ると、キーは検索欄でなく掃除の一覧が受ける（space は行のチェックを切り替え、文字は見えない検索欄に
+  /// 入らない）。掃除から出ると、打った文字は再び検索欄に入る。
+  func testKeysGoToTheCleanListInCleanAndBackToTheFieldOutsideIt() throws {
+    let model = DesignSceneFixtures.worktreePaletteModel()
+    model.classification = DesignSceneFixtures.cleanRows
+    let window = mount(model)
+    let row = try XCTUnwrap(model.clean.cursorRow)
+    let wasChecked = model.clean.isChecked(row)
+
+    send(33, "[", .command, to: window)
+    XCTAssertEqual(model.mode, .clean, "前提: 左レールの先頭のカテゴリ「すべて」で ⌘[ を押すと、末尾の掃除へ回り込む")
+    send(49, " ", to: window)
+    type("a", into: window)
+
+    XCTAssertNotEqual(model.clean.isChecked(row), wasChecked, "space は行のチェックを切り替える")
+    XCTAssertEqual(model.query, "", "掃除の間は検索欄に文字が入らない")
+
+    send(30, "]", .command, to: window)
+    XCTAssertEqual(model.mode, .list, "前提: ⌘] で掃除を出る")
+    type("y", into: window)
+    XCTAssertEqual(model.query, "y", "掃除を出ると打鍵は検索欄に入る")
+  }
+
   private func type(_ text: String, into window: NSWindow) {
     for character in text { send(0, String(character), to: window) }
   }

@@ -2,24 +2,22 @@ import XCTest
 
 @testable import Orbe
 
-/// 左レールの `掃除` の契約（入るとカードが焦点を持つ・選択状態はパレットを開いている間保つ・削除中は切り替えを
-/// 止める）と、掃除の 3 画面で意味の変わるキーの扱い。`WorktreeCleanModel` の中身は `WorktreeCleanModelTests`
-/// が持つ。
+/// 左レールの `掃除` の契約（選択状態はパレットを開いている間保つ・削除中は切り替えを止める）と、掃除の 3 画面
+/// （選択中・削除中・一部失敗）で意味の変わるキーの扱い。`WorktreeCleanModel` の中身は `WorktreeCleanModelTests` で検証する。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// `掃除` を選ぶと右ペインが掃除になり、焦点の宛先が入力欄からカードへ替わる。外の決定経路には出さない。
-  func testCleanCategoryShowsCleanAndMovesFocusToTheCard() {
+  /// `掃除` を選ぶと、右ペインに最新の分類で掃除の一覧が出る。掃除の中の ↵ では行を開かない（キーが届く先は
+  /// `WorktreePaletteCardKeyTests` が実ウィンドウで検証する）。
+  func testCleanCategoryShowsTheLatestClassificationWithoutOpeningRows() {
     let p = makeModel()
     p.classification = cleanRows()
     var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
-    let token = p.focusToken
 
     p.selectCategory(.clean)
 
     XCTAssertEqual(p.mode, .clean)
-    XCTAssertNotEqual(p.focusToken, token, "焦点を確定し直す")
     XCTAssertEqual(p.clean.rows.map(\.name), ["a"], "最新の分類で開く")
     p.submit()
     XCTAssertTrue(executed.isEmpty, "掃除の中の ↵ は onExecute に渡さない")
@@ -106,7 +104,7 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.category, .clean, "一部失敗の間も切り替わらない")
   }
 
-  /// ⌘↵ は削除中の札ごと実行側へ渡す唯一の経路。
+  /// ⌘↵ は、依頼と、中断のトークンを実行側へ渡し、削除中の esc はそのトークンで残りを止める。
   func testExecuteCleanBeginsRunAndHandsOverTheToken() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -118,8 +116,9 @@ extension WorktreePaletteTests {
 
     XCTAssertEqual(handed.count, 1)
     XCTAssertEqual(handed.first?.requests.map(\.path), ["/wt/a"])
-    XCTAssertTrue(handed.first?.token === p.clean.runToken)
     XCTAssertEqual(p.clean.phase, .deleting)
+    p.exitOrCancelClean()
+    XCTAssertTrue(handed.first?.token.isCancelled == true, "esc の中断が実行側に届く")
   }
 
   /// ↵ は画面ごとに意味が変わる: 選択画面ではチェック、削除中は無反応、一部失敗画面では失敗分の再試行。
