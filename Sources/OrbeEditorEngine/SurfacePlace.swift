@@ -1,0 +1,198 @@
+import AppKit
+import OrbeEditorCore
+import QuartzCore
+import simd
+
+/// 置き場（main 側）——面が載って描かれる先。view・描画先と刻み・スクロールの箱・出す 1 か所を 1 つずつ持ち、載っている面を
+/// 1 コマに描く。面は大きさ・倍率・色空間・外観・見えているか・焦点・位置と範囲を、載っている置き場から受ける。
+///
+/// 面は作られたときに、自分 1 枚を view の全体に載せた置き場（面自身の置き場）を持つ。view・Metal の層・表示の刻みは、
+/// view が初めて要るときに作る。
+@MainActor
+final class SurfacePlace {
+  let id: Int
+  let scroll: ScrollBox
+  /// 全体に載っている面（面自身の置き場は面が持つので、面を弱く持つ）。
+  private(set) weak var surface: MetalTextSurface?
+  private var loadedView: MetalTextView?
+  /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
+  var inputDepth = 0
+  private var hasDisplayLink = false
+
+  init(surface: MetalTextSurface) {
+    id = RenderIDs.next()
+    scroll = ScrollBox(place: id)
+    self.surface = surface
+    let id = id
+    let scroll = scroll
+    let notify: @Sendable () -> Void = { [weak self] in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self?.scrollDidAdvance() }
+      }
+    }
+    let surfaceID = surface.id
+    RenderThread.shared.perform { renderer in
+      renderer.attachPlace(id: id, scroll: scroll, notify: notify)
+      renderer.mount(surfaceID, on: id)
+    }
+  }
+
+  isolated deinit {
+    let id = id
+    scroll.leave()
+    RenderThread.shared.perform { $0.detachPlace(id) }
+  }
+
+  /// 載っている面。
+  var surfaces: [MetalTextSurface] { surface.map { [$0] } ?? [] }
+
+  /// キーと IME の行き先の面。
+  var keySurface: MetalTextSurface? { surface }
+
+  // MARK: - view
+
+  /// 置き場の view（初めて要るときに作る）。
+  var view: MetalTextView {
+    if let loadedView { return loadedView }
+    let view = MetalTextView()
+    loadedView = view
+    view.place = self
+    return view
+  }
+
+  /// 作ってあれば view。
+  var viewIfLoaded: MetalTextView? { loadedView }
+
+  /// view が first responder。
+  var isFirstResponder: Bool {
+    guard let loadedView else { return false }
+    return loadedView.window?.firstResponder === loadedView
+  }
+
+  /// 色を解く外観（view が無ければアプリの外観）。
+  var appearance: NSAppearance {
+    loadedView?.effectiveAppearance ?? NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
+  }
+
+  /// view の大きさ・倍率・描く色空間・見えているかが変わった。
+  func viewStateDidChange(size: CGSize, scale: CGFloat, space: CGColorSpace, visible: Bool) {
+    surface?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
+  }
+
+  /// 焦点（first responder で、窓が key）が変わりうる。
+  func updateFocus(_ focused: Bool) {
+    surface?.updateFocus(focused)
+  }
+
+  func appearanceDidChange() {
+    for surface in surfaces { surface.appearanceDidChange() }
+  }
+
+  func setCaretBlinks(_ blinks: Bool) {
+    for surface in surfaces { surface.setCaretBlinks(blinks) }
+  }
+
+  /// view が窓に載った。view の display link を描画スレッドの run loop に載せる（初めて載ったときだけ）。
+  func attachDisplayLink() {
+    guard !hasDisplayLink, let view = loadedView, let layer = view.metalLayer else { return }
+    hasDisplayLink = true
+    let link = Transfer(
+      value: view.displayLink(
+        target: DisplayLinkTarget(id: id), selector: #selector(DisplayLinkTarget.step(_:))))
+    let target = LayerTarget(layer: layer)
+    let id = id
+    RenderThread.shared.perform { renderer in
+      renderer.bind(id, target: target, clock: DisplayLinkClock(link: link.value))
+    }
+  }
+
+  /// 俯瞰の上の区画（面が俯瞰を描いていなければ nil）。
+  func overviewArea(at point: CGPoint) -> OverviewPointer.Area? {
+    surface?.overviewArea(at: point)
+  }
+
+  // MARK: - スクロール
+
+  /// スクロールの状態を共にする置き場——自分と、載っている面の相手が載る置き場（先に結んだ面の置き場が先）。
+  var scrollGroup: [SurfacePlace] {
+    var group: [SurfacePlace] = []
+    for place in surfaces.flatMap(\.pairGroup).map(\.place)
+    where !group.contains(where: { $0 === place }) {
+      group.append(place)
+    }
+    return group.isEmpty ? [self] : group
+  }
+
+  /// 面 `surface` から見た今の位置と範囲——まだ出していないずらし・範囲・位置（取引の中で置いた位置を含む）を当てた値。
+  /// スクロールを共にする相手の面のまだ出していないものは当てない（相手が置いたものは、出したときにこの面の読み取りにも
+  /// 揃う）。
+  func scrollState(of surface: MetalTextSurface, at t: Double) -> (
+    position: SIMD2<Double>, limits: ScrollPhysics.Limits
+  ) {
+    scroll.peek(
+      at: t, shift: surface.pending.shift, limits: surface.pending.limits,
+      place: surface.transaction?.scrollTo ?? surface.pending.position)
+  }
+
+  /// 指のスクロールの始まりと終わりを IME にも知らせる（候補窓・音声入力の印をスクロールの間は隠し、終わりで置き直す）。
+  func scrollWheel(_ event: NSEvent) {
+    let context = loadedView?.inputContext
+    if event.phase == .began { context?.textInputClientWillStartScrollingOrZooming() }
+    scroll(ScrollInput(event))
+    if event.phase == .ended || event.phase == .cancelled {
+      context?.invalidateCharacterCoordinates()
+      context?.textInputClientDidEndScrollingOrZooming()
+    }
+  }
+
+  /// スクロールの出来事（面自身の入力）をその場で箱の物理へ当てて描画スレッドを起こし、見えている範囲をその場で知らせ、
+  /// それへの反応は処理の終わりで出す。当てた位置は当てた時点で描画スレッドから見えるので、起こすのを処理の終わりまで
+  /// 待たない（待つと、main が詰まった後にまとめて届いた出来事の分だけ、起こされたコマが組む行が増える）。先に置いて
+  /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
+  func scroll(_ input: ScrollInput) {
+    inputScope {
+      let group = scrollGroup
+      if group.flatMap(\.surfaces).contains(where: {
+        $0.pending.position != nil || $0.pending.limits != nil
+      }) {
+        flush()
+      }
+      guard scroll.apply(input) else { return }
+      wake()
+      for surface in group.flatMap(\.surfaces) { surface.refreshViewport() }
+    }
+  }
+
+  /// 描画スレッドだけが変える位置と範囲（端への戻り・組んだ行で伸びた横の範囲・入力欄の横の送り）が変わった。入力欄で
+  /// 変換していれば、候補窓を新しい送りに付いてこさせる。
+  func scrollDidAdvance() {
+    for surface in scrollGroup.flatMap(\.surfaces) { surface.refreshViewport() }
+    for surface in surfaces {
+      if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
+        site.inputMethodCoordinatesDidChange()
+      }
+    }
+  }
+
+  // MARK: - 撮影
+
+  /// 今の位置の 1 コマを画面外に描いた絵（撮影）。出す前の状態をその場で出し、描画スレッドの仕事の完了を待つ。
+  func snapshot() -> CGImage? {
+    flush()
+    let id = id
+    return RenderThread.shared.performAndWait {
+      Transfer(value: $0.snapshot(id, at: CACurrentMediaTime()))
+    }.value
+  }
+}
+
+/// 描画スレッドで面と置き場を引く通し番号（面と置き場で 1 つの列）。
+@MainActor
+enum RenderIDs {
+  private static var last = 0
+
+  static func next() -> Int {
+    last += 1
+    return last
+  }
+}

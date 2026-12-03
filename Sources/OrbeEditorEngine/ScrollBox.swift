@@ -2,7 +2,7 @@ import AppKit
 import os
 import simd
 
-/// スクロールの状態の箱（面 1 つの口）。main が出来事を書き、描画スレッドがコマの時刻で位置を読む。鍵の中では値の読み書き
+/// スクロールの状態の箱（置き場 1 つの口）。main が出来事を書き、描画スレッドがコマの時刻で位置を読む。鍵の中では値の読み書き
 /// だけをする。
 ///
 /// 面の出す 1 か所が置く位置と範囲には、描く材料の箱の版を添える。箱は、版 V を置く直前に見せていた位置と範囲を「V より
@@ -49,9 +49,9 @@ final class ScrollBox: Sendable {
     var member: Int
   }
 
-  /// `surface` は面の通し番号（共にする相手を起こすのに使う）。
-  init(surface: Int = 0) {
-    link = OSAllocatedUnfairLock(initialState: Link(core: ScrollCore(surface: surface), member: 0))
+  /// `place` は置き場の通し番号（共にする相手を起こすのに使う）。
+  init(place: Int = 0) {
+    link = OSAllocatedUnfairLock(initialState: Link(core: ScrollCore(place: place), member: 0))
   }
 
   private func with<T: Sendable>(_ body: @Sendable (inout ScrollState, Int) -> T) -> T {
@@ -85,7 +85,7 @@ final class ScrollBox: Sendable {
     }
   }
 
-  /// 面が閉じた。範囲の寄与を外し（残った面の位置は残った範囲に収める）、共にする相手を起こさなくする。
+  /// 置き場が閉じた。範囲の寄与を外し（残った面の位置は残った範囲に収める）、共にする相手を起こさなくする。
   func leave() {
     with { s, m in
       s.members[m].active = false
@@ -94,7 +94,7 @@ final class ScrollBox: Sendable {
     }
   }
 
-  /// 共にしている相手の面の通し番号。
+  /// 共にしている相手の置き場の通し番号。
   var partners: [Int] {
     with { s, m in
       s.members.indices.filter { $0 != m && s.members[$0].active }.map { s.members[$0].id }

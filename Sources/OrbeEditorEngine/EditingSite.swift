@@ -26,7 +26,7 @@ final class EditingSite {
   private(set) lazy var editor = SurfaceEditor(site: self)
   /// 入力の文脈（場ごとに 1 つ——macOS の入力ソースの書類ごとの切り替えが場ごとに効く）。面の view は主の場の文脈を
   /// 返す。テストは偽の IME に差し替える。
-  lazy var inputContext: NSTextInputContext? = NSTextInputContext(client: surface.textView)
+  lazy var inputContext: NSTextInputContext? = NSTextInputContext(client: surface.place.view)
   /// 進行中の取引での、この場の取引の前の状態と差分（取引の外では nil）。
   var change: SiteChange?
   /// 入力欄の場を描いている絵の差し込みと、その中の文を打つ矩形（入力欄の場だけ。どの絵の差し込みにも無ければ nil）。

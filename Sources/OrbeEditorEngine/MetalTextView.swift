@@ -1,12 +1,13 @@
 import AppKit
 import QuartzCore
 
-/// 面の view。`CAMetalLayer` を裏打ちの層に持つ layer-backed の view で、描き直しの方針は `.never`——画面には層の
+/// 置き場の view。`CAMetalLayer` を裏打ちの層に持つ layer-backed の view で、描き直しの方針は `.never`——画面には層の
 /// 中身（描画スレッドが出した drawable）だけが出て、AppKit はライブリサイズ中も含めて `draw(_:)` を呼ばない。
 /// `cacheDisplay`（gallery・flow の撮影）では `draw(_:)` が呼ばれるので、描画スレッドが同じ 1 コマを画面外に描いた絵を
 /// 描く——AppKit の view と同じ撮り方で面を撮れる。
 ///
-/// 面の唯一の受け口（first responder）。出来事の入口はどれも、最初に行き先を決める 1 段（→ `SurfaceTarget`）を通る——
+/// 置き場の唯一の受け口（first responder）。出来事の入口はどれも、まず載っている面を決め、次に行き先を決める 1 段
+/// （→ `SurfaceTarget`）を通る——
 /// 点を持つ入口（押す・右クリック・落とす・字の位置・ポインタの形）は点の下の行き先へ（字の位置は主の場の上だけ）、
 /// 点を持たない入口（キー・IME・コマンドのセレクタ・メニューの有効判定・undo の入れ物・サービス）は主の場へ。キーは
 /// `interpretKeyEvents` で IME と macOS のキー割り当て（利用者の DefaultKeyBinding を含む）に通し、IME の呼び出しは
@@ -15,12 +16,14 @@ import QuartzCore
 /// `MouseSelection` が持ち、変換中はまず IME へ渡す。クリップボード・サービス・右クリックは `MetalTextView+Pasteboard`、
 /// ドラッグ＆ドロップは `MetalTextView+Drag`、ポインタの形とホバーは `MetalTextView+Pointer`。
 final class MetalTextView: TextSurfaceInputView {
-  weak var surface: MetalTextSurface? {
+  weak var place: SurfacePlace? {
     didSet {
       pointer.surface = surface
       overview.surface = surface
     }
   }
+  /// 出来事を受ける面（置き場の全体に載っている面）。
+  var surface: MetalTextSurface? { place?.keySurface }
   private var observers: [NSObjectProtocol] = []
   let pointer = MouseSelection()
   /// 俯瞰の押下・ドラッグ・ホバー。
@@ -157,7 +160,7 @@ final class MetalTextView: TextSurfaceInputView {
     observers = []
     guard let newWindow else {
       pointer.cancel()
-      surface?.inputScope { overview.cancel() }
+      place?.inputScope { overview.cancel() }
       surface?.primarySite?.editor.finishComposition(.commit)
       return
     }
@@ -179,7 +182,7 @@ final class MetalTextView: TextSurfaceInputView {
       NotificationCenter.default.addObserver(
         forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: nil
       ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.surface?.appearanceDidChange() }
+        MainActor.assumeIsolated { self?.place?.appearanceDidChange() }
       })
     observers.append(
       NSWorkspace.shared.notificationCenter.addObserver(
@@ -192,25 +195,25 @@ final class MetalTextView: TextSurfaceInputView {
       NotificationCenter.default.addObserver(
         forName: CaretBlinking.didChangeNotification, object: nil, queue: .main
       ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.surface?.setCaretBlinks(CaretBlinking.systemPreference) }
+        MainActor.assumeIsolated { self?.place?.setCaretBlinks(CaretBlinking.systemPreference) }
       })
   }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window != nil { surface?.attachDisplayLink(to: self) }
+    if window != nil { place?.attachDisplayLink() }
     reduceMotionDidChange()
     stateDidChange()
     focusStateDidChange()
   }
 
-  /// 焦点（first responder で、窓が key）を面へ写す。
+  /// 焦点（first responder で、窓が key）を置き場へ写す。
   func focusStateDidChange() {
     guard let window else {
-      surface?.updateFocus(false)
+      place?.updateFocus(false)
       return
     }
-    surface?.updateFocus(window.firstResponder === self && window.isKeyWindow)
+    place?.updateFocus(window.firstResponder === self && window.isKeyWindow)
   }
 
   override func viewDidHide() {
@@ -225,10 +228,10 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    surface?.appearanceDidChange()
+    place?.appearanceDidChange()
   }
 
-  /// 大きさ・倍率・描く色空間・見えているかを drawable と面へ写す。
+  /// 大きさ・倍率・描く色空間・見えているかを drawable と置き場へ写す。
   ///
   /// 描く色空間は窓の色空間（既定は窓が載る画面の色空間）にする。AppKit は窓の view をこの色空間で描くので、同じ色空間で
   /// 色を解き、字の縁を合成し、絵文字を描けば、画面で AppKit の描く字と同じに見える（別の色空間で描いて層の色合わせに
@@ -246,13 +249,13 @@ final class MetalTextView: TextSurfaceInputView {
     }
     let visible =
       window.map { !isHiddenOrHasHiddenAncestor && $0.occlusionState.contains(.visible) } ?? false
-    surface?.viewStateDidChange(size: bounds.size, scale: scale, space: space, visible: visible)
+    place?.viewStateDidChange(size: bounds.size, scale: scale, space: space, visible: visible)
   }
 
   // MARK: - 撮影
 
   override func draw(_ dirtyRect: NSRect) {
-    guard let image = surface?.snapshot() else { return }
+    guard let image = place?.snapshot() else { return }
     NSImage(cgImage: image, size: bounds.size).draw(
       in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
       hints: nil)
@@ -262,7 +265,7 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func scrollWheel(with event: NSEvent) {
     surface?.userDidInput()
-    surface?.scrollWheel(event)
+    place?.scrollWheel(event)
   }
 
   /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。俯瞰の上の押下は俯瞰が受ける
@@ -299,7 +302,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// 動きを減らす設定を俯瞰へ写す。
   private func reduceMotionDidChange() {
     let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    surface?.inputScope { overview.setReduceMotion(reduce) }
+    place?.inputScope { overview.setReduceMotion(reduce) }
   }
 
   /// 打鍵を IME と macOS のキー割り当てに通す。1 打鍵を 1 つの取引にし、処理の終わりで出す——セレクタが 2 つ届く打鍵（⌥↓・⌃O・利用者の
@@ -326,7 +329,7 @@ final class MetalTextView: TextSurfaceInputView {
     if result {
       surface?.inputScope { surface?.primarySite?.editor.focusDidLeave() }
       surface?.focusDidChange(false)
-      surface?.updateFocus(false)
+      place?.updateFocus(false)
     }
     return result
   }

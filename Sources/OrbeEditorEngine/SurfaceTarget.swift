@@ -37,7 +37,7 @@ extension MetalTextSurface {
   /// 点（view の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones || rows.hasBands, textView.overview.area(at: point) == nil,
+    guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
       point.y >= config.topInset
     else { return .body }
     let y = Double(point.y - config.topInset) + scrollPosition.y
@@ -96,7 +96,7 @@ extension MetalTextSurface {
       if next != .zoneText { clearZoneSelection() }
       // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
       // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if textView.window?.firstResponder === textView { _ = NSTextInputContext.current }
+      if place.isFirstResponder { _ = NSTextInputContext.current }
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

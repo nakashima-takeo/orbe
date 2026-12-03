@@ -271,13 +271,14 @@ extension Renderer {
 
   // MARK: - 撮影
 
-  /// 時刻 `time` のコマを画面外に描いた絵（面が描く色空間の絵）。スクロールの位置と、ミニマップの見えている範囲の枠・
+  /// 置き場 `id` の時刻 `time` のコマを画面外に描いた絵（面が描く色空間の絵）。スクロールの位置と、ミニマップの見えている範囲の枠・
   /// スクロールバーのつまみの濃さは、この時刻で決まる。キャレットは点滅の位相に依らず、焦点があれば描く。`background` を
   /// 与えればその不透明な地に描く（無ければ透明な地）。シェーダのコンパイルが済むまで待つ。
   func snapshot(_ id: Int, at time: Double, background: MTLClearColor? = nil) -> CGImage? {
-    guard let slot = slot(id), let pipelines = gate.wait() else { return nil }
-    let material = slot.material.take()
-    slot.receive(material)
+    guard let place = place(id), let slot = place.surface, let pipelines = gate.wait() else {
+      return nil
+    }
+    let material = place.take(slot)
     let (width, height) = Self.pixelSize(material)
     guard material.content != nil, material.palette != nil, width > 0, height > 0 else {
       return nil
@@ -292,18 +293,21 @@ extension Renderer {
     let atlas = atlas(scale: material.scale, space: material.space)
     if atlas.isFull { atlas.reset() }
     if slot.zones.images.isFull { slot.zones.images.reset() }
-    let revealed = begin(slot, material)
+    let revealed = begin(slot, material, scroll: place.scroll)
     atlas.beginFrame()
     slot.zones.images.beginFrame()
     let built = slot.builder
+    let shown = place.scroll.peek(at: time)
     slot.build(
-      material, scroll: slot.scroll.peek(at: time),
+      material,
+      scroll: FrameScroll(
+        position: shown.position, limits: shown.limits, baselines: place.scroll.baselines),
       moment: (material.primaryCaret.showsCaret, time),
       target: ((width, height), atlas),
       fonts: fonts)
-    let widened = slot.scroll.measured(
+    let widened = place.scroll.measured(
       longestLine: built.longestLine, version: material.content?.version)
-    if widened || revealed || built.fieldRevealed { slot.notify() }
+    if widened || revealed || built.fieldRevealed { place.notify() }
     guard
       let buffer = device.makeBuffer(
         length: max(built.byteCount, 256), options: .storageModeShared)

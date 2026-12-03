@@ -32,7 +32,7 @@ extension MetalTextSurface {
   /// 点（view の座標）の行の、印を出せる行。頭の列・行番号の列・本文の区画の上だけ（俯瞰の上は nil）。
   func leadingMarkSpot(at point: CGPoint) -> LeadingMarkSpot? {
     guard showsLeadingMarks, let text = currentContent?.text,
-      textView.overview.area(at: point) == nil, point.x < surfaceLayout.text.maxX,
+      overviewArea(at: point) == nil, point.x < surfaceLayout.text.maxX,
       point.y >= config.topInset
     else { return nil }
     let y = Double(point.y - config.topInset) + scrollPosition.y
@@ -129,7 +129,7 @@ extension MetalTextSurface {
       return
     }
     let look = ZonePainter.Look(
-      appearance: textView.effectiveAppearance, space: space, scale: scale)
+      appearance: place.appearance, space: space, scale: scale)
     let layer = ZoneLayer(elements: [
       .image(ZoneImage(frame: CGRect(origin: .zero, size: mark.size), image: mark.image))
     ])

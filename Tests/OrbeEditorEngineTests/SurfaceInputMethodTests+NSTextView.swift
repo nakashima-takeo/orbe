@@ -48,7 +48,7 @@ extension SurfaceInputMethodTests {
         case .ime(let call): replay([call], on: opened)
         }
       }
-      let undo = try XCTUnwrap(opened.surface.textView.undoManager)
+      let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
       var trail = [text(opened.document)]
       while undo.canUndo {
         undo.undo()
@@ -143,7 +143,7 @@ extension SurfaceInputMethodTests {
       call.send(to: view)
       replay([call], on: opened, file: file, line: line)
     }
-    let client = opened.surface.textView
+    let client = opened.surface.place.view
     XCTAssertEqual(text(opened.document), view.string, label, file: file, line: line)
     XCTAssertEqual(client.selectedRange(), view.selectedRange(), label, file: file, line: line)
     XCTAssertEqual(client.hasMarkedText(), view.hasMarkedText(), label, file: file, line: line)

@@ -154,7 +154,7 @@ extension EngineTestCase {
     _ opened: Opened, at time: Double? = nil,
     background: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
   ) throws -> PixelShot {
-    let id = opened.surface.id
+    let id = opened.surface.place.id
     opened.surface.flush()
     let image = try XCTUnwrap(
       RenderThread.shared.performAndWait {

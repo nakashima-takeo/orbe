@@ -33,7 +33,7 @@ extension SurfaceSharedScrollTests {
     assertAligned(a, b, after: 11, "後から置いた絵の高さに揃う")
     let before = a.surface.rows.heights[0]
     a.surface.focus(field)
-    a.surface.textView.insertNewline(nil)
+    a.surface.place.view.insertNewline(nil)
     XCTAssertGreaterThan(a.surface.rows.heights[0], before, "前提: 入力欄が伸びた")
     assertAligned(a, b, after: 11, "入力欄が伸びる")
     thread.comment = String(repeating: "幅が狭いと折り返す本文。", count: 6)

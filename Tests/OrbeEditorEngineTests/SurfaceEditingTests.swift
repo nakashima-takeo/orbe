@@ -33,7 +33,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testClearAndControlSlashActLikeNSTextView() throws {
     let opened = try open("abc")
     _ = host(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
     view.doCommand(by: #selector(MetalTextView.delete(_:)))
     XCTAssertEqual(text(opened.document), "abc")
@@ -274,7 +274,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testTheScrollIsPlacedBeforeTheMaterialIsWritten() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 400, height: 200))
-    let scroll = opened.surface.scroll
+    let scroll = opened.surface.place.scroll
     let revision = opened.surface.drawn.revision
     let seen = OSAllocatedUnfairLock<(placed: Double, shown: Double)?>(initialState: nil)
     opened.surface.transact {
@@ -318,7 +318,7 @@ final class SurfaceEditingTests: EngineTestCase {
     type(opened, "y")
     _ = opened.surface.snapshot()
     pumpMain(until: { opened.surface.hiddenColumns > 0 }, "前提: 行の末尾まで寄せる")
-    opened.surface.scroll(
+    opened.surface.place.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(100_000, 0), precise: true))
     XCTAssertEqual(opened.surface.hiddenColumns, 0, "前提: 人が行頭へ戻した")
     _ = opened.surface.snapshot()

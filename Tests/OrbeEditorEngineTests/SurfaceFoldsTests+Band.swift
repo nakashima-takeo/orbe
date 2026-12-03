@@ -24,7 +24,7 @@ extension SurfaceFoldsTests {
     let text = surface.currentContent!.text
     surface.selectedRange = NSRange(
       location: text.lineStart(10) - 1, length: text.lineStart(12) - text.lineStart(10))
-    surface.textView.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    surface.place.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
     surface.flush()
     XCTAssertEqual(surface.rows.fold(0), 10..<10, "前提: 面自身の編集で空になった畳み")
     XCTAssertEqual(surface.rows.y(ofLine: 28), 18 * lineHeight + 22, "空の畳みは帯を持たない")
@@ -91,7 +91,7 @@ extension SurfaceFoldsTests {
     var shot = try pixelShot(right)
     XCTAssertEqual(shot.rgb(band.x, band.y), [0, 0, 255], "地")
 
-    window.pointer = left.surface.textView.convert(band, to: nil)
+    window.pointer = left.surface.place.view.convert(band, to: nil)
     left.surface.refreshPointer()
     XCTAssertEqual(left.surface.drawn.foldHover, 0)
     XCTAssertEqual(right.surface.drawn.foldHover, 0, "相手の面の同じ添字の帯")
@@ -114,7 +114,7 @@ extension SurfaceFoldsTests {
     surface.flush()
     for line in [29, 40, 59] {
       caret(surface, atLine: line)
-      surface.textView.insertText(
+      surface.place.view.insertText(
         String(repeating: "w", count: 400),
         replacementRange: NSRange(location: NSNotFound, length: 0))
       surface.flush()

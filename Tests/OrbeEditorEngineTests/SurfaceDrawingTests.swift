@@ -248,7 +248,7 @@ final class SurfaceDrawingTests: EngineTestCase {
     driver.start()
     defer { driver.stop() }
     waitForPipelines()
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     func waitUntilPaused() {
       XCTAssertTrue(driver.waitUntilStopped(surface), "刻みが止まる")
     }

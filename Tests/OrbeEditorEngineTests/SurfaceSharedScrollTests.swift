@@ -30,7 +30,8 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   func finger(
     _ surface: MetalTextSurface, _ t: Double, _ dy: Double, _ phase: ScrollInput.Phase
   ) {
-    surface.scroll(ScrollInput(timestamp: t, delta: SIMD2(0, dy), precise: true, phase: phase))
+    surface.place.scroll(
+      ScrollInput(timestamp: t, delta: SIMD2(0, dy), precise: true, phase: phase))
   }
 
   /// どちらの面で指を動かしても、両面の位置は同じ。
@@ -54,7 +55,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
   func testTheShorterSurfacesScrollbarMapsTheSharedRange() throws {
     let (a, b) = try pair(rightWidth: 10)
     _ = host(b, size: size)
-    b.surface.inputScope { b.surface.textView.overview.setReduceMotion(true) }
+    b.surface.inputScope { b.surface.place.view.overview.setReduceMotion(true) }
     _ = a.surface.snapshot()
     _ = b.surface.snapshot()
     let bar = b.surface.surfaceLayout.verticalScrollbar
@@ -103,15 +104,17 @@ final class SurfaceSharedScrollTests: EngineTestCase {
     let period = 1.0 / 60
     let tick = 100 * period
     let revisions = (a.surface.drawn.revision, b.surface.drawn.revision)
-    let first = a.surface.scroll.frame(at: tick, period: period, material: revisions.0)
+    let first = a.surface.place.scroll.frame(at: tick, period: period, material: revisions.0)
     finger(a.surface, 1, 0, .began)
     finger(a.surface, 1.01, -120, .changed)
-    let second = b.surface.scroll.frame(at: tick, period: period, material: revisions.1)
+    let second = b.surface.place.scroll.frame(at: tick, period: period, material: revisions.1)
     XCTAssertEqual(second.position, first.position, "同じ刻みは同じ位置")
-    let next = b.surface.scroll.frame(at: tick + period, period: period, material: revisions.1)
+    let next = b.surface.place.scroll.frame(
+      at: tick + period, period: period, material: revisions.1)
     XCTAssertEqual(next.position.y, 120, "次の刻みで出る")
     XCTAssertEqual(
-      a.surface.scroll.frame(at: tick + period, period: period, material: revisions.0).position,
+      a.surface.place.scroll.frame(at: tick + period, period: period, material: revisions.0)
+        .position,
       next.position)
   }
 
@@ -192,7 +195,7 @@ final class SurfaceSharedScrollTests: EngineTestCase {
     pumpMain(until: { a.surface.partner == nil }, "前提: 相手が閉じれば外れる")
     let d = try surface(100)
     d.surface.shareScroll(with: a.surface)
-    let order = { (opened: Opened) in opened.surface.scrollGroup.map(ObjectIdentifier.init) }
+    let order = { (opened: Opened) in opened.surface.pairGroup.map(ObjectIdentifier.init) }
     XCTAssertEqual(order(a), [ObjectIdentifier(d.surface), ObjectIdentifier(a.surface)])
     XCTAssertEqual(order(d), order(a), "先に結んだ面は 1 つだけ")
   }
@@ -233,14 +236,14 @@ final class SurfaceSharedScrollTests: EngineTestCase {
     let period = 1.0 / 60
     let tick = 100 * period
     let versions = (a.surface.material.revision, b.surface.material.revision)
-    let sealed = a.surface.scroll.frame(at: tick, period: period, material: versions.0)
+    let sealed = a.surface.place.scroll.frame(at: tick, period: period, material: versions.0)
     ScrollBox.commit([
-      (a.surface.scroll, ScrollBox.Commit(material: versions.0 + 1, position: SIMD2(0, 90))),
-      (b.surface.scroll, ScrollBox.Commit(material: versions.1 + 1)),
+      (a.surface.place.scroll, ScrollBox.Commit(material: versions.0 + 1, position: SIMD2(0, 90))),
+      (b.surface.place.scroll, ScrollBox.Commit(material: versions.1 + 1)),
     ])
-    let old = b.surface.scroll.frame(at: tick, period: period, material: versions.1)
+    let old = b.surface.place.scroll.frame(at: tick, period: period, material: versions.1)
     XCTAssertEqual(old.position, sealed.position, "置く前の材料には置く前の位置")
-    let fresh = b.surface.scroll.frame(at: tick, period: period, material: versions.1 + 1)
+    let fresh = b.surface.place.scroll.frame(at: tick, period: period, material: versions.1 + 1)
     XCTAssertEqual(fresh.position.y, 90, "置き直した後の材料には新しい位置")
   }
 
@@ -288,15 +291,15 @@ extension SurfaceSharedScrollTests {
   }
 
   private func tick(_ surface: MetalTextSurface, _ target: Double) {
-    let id = surface.id
+    let id = surface.place.id
     RenderThread.shared.performAndWait { $0.tick(id, target: target) }
     // GPU に出した命令の列が終わるのを待つ（上限 3 に当たって飛ばさない）。
     sleepUntil(5) { RenderThread.shared.performAndWait { $0.gpuInflight } <= 0 }
   }
 
   private func drawn(_ surface: MetalTextSurface) -> SIMD2<Double>? {
-    let id = surface.id
-    return RenderThread.shared.performAndWait { $0.slot(id)?.drawnPosition }
+    let id = surface.place.id
+    return RenderThread.shared.performAndWait { $0.place(id)?.drawnPosition }
   }
 
   /// 2 面を画面外の描き先と手で打つ時計に結ぶ。
@@ -305,7 +308,7 @@ extension SurfaceSharedScrollTests {
     let clocks = (ManualClock(), ManualClock())
     for (opened, clock) in [(pair.0, clocks.0), (pair.1, clocks.1)] {
       opened.surface.viewStateDidChange(size: size, scale: 2, visible: true)
-      let id = opened.surface.id
+      let id = opened.surface.place.id
       let target = SinkTarget()
       RenderThread.shared.perform { $0.bind(id, target: target, clock: clock) }
     }
@@ -325,7 +328,7 @@ extension SurfaceSharedScrollTests {
     for surface in [a.surface, b.surface] { tick(surface, t) }
     t += period
     tick(b.surface, t)
-    a.surface.scroll(
+    a.surface.place.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -3), precise: false))
     tick(a.surface, t)
     for _ in 0..<3 {
@@ -365,10 +368,12 @@ extension SurfaceSharedScrollTests {
     let period = 1.0 / 120
     let n = (CACurrentMediaTime() / period).rounded(.down) + 100
     let revision = a.surface.drawn.revision
-    let first = a.surface.scroll.frame(at: (n + 0.51) * period, period: period, material: revision)
+    let first = a.surface.place.scroll.frame(
+      at: (n + 0.51) * period, period: period, material: revision)
     finger(a.surface, 1, 0, .began)
     finger(a.surface, 1.01, -90, .changed)
-    let next = a.surface.scroll.frame(at: (n + 1.49) * period, period: period, material: revision)
+    let next = a.surface.place.scroll.frame(
+      at: (n + 1.49) * period, period: period, material: revision)
     XCTAssertEqual(first.position.y, 0)
     XCTAssertEqual(next.position.y, 90, "次の刻みは新しい位置を描く")
   }

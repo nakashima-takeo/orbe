@@ -141,8 +141,8 @@ final class SurfaceRowsTests: EngineTestCase {
     surface.scrollToDocumentEdge(end: true)
     surface.scroll(toFirstLine: 1e9)
     surface.flush()
-    surface.scroll(ScrollInput(timestamp: 1, delta: .zero, precise: true, phase: .began))
-    surface.scroll(
+    surface.place.scroll(ScrollInput(timestamp: 1, delta: .zero, precise: true, phase: .began))
+    surface.place.scroll(
       ScrollInput(timestamp: 1.01, delta: SIMD2(0, -200), precise: true, phase: .changed))
     let beyond = surface.scrollPosition.y - surface.rows.y(ofLine: lineCount - 1)
     XCTAssertGreaterThan(beyond, 0, "前提: 最後の行より先へ引っ張っている")
@@ -151,9 +151,9 @@ final class SurfaceRowsTests: EngineTestCase {
     XCTAssertEqual(
       surface.scrollPosition.y - surface.rows.y(ofLine: lineCount - 1), beyond, accuracy: 1e-9,
       "端に収めない")
-    surface.scroll(ScrollInput(timestamp: 1.02, delta: .zero, precise: true, phase: .ended))
+    surface.place.scroll(ScrollInput(timestamp: 1.02, delta: .zero, precise: true, phase: .ended))
     XCTAssertEqual(
-      surface.scroll.peek(at: 3).position.y, surface.rows.lastTop(lineCount: lineCount),
+      surface.place.scroll.peek(at: 3).position.y, surface.rows.lastTop(lineCount: lineCount),
       accuracy: 0.5, "離せば新しい端へ戻る")
   }
 

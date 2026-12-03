@@ -119,7 +119,7 @@ extension SurfaceMouseTests {
     _ = host(opened)
     opened.surface.updateFocus(true)
     let view = opened.surface.view
-    let pointer = opened.surface.textView.pointer
+    let pointer = opened.surface.place.view.pointer
     func shape(at point: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> NSCursor {
       pointer.updatePointer(at: view.convert(point, to: nil), flags: flags, in: view)
       return NSCursor.current

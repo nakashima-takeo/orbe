@@ -32,7 +32,7 @@ final class SurfaceRightColumnTests: EngineTestCase {
   /// 俯瞰（ミニマップ・縦スクロールバー）の上のホイールは本文を動かす——俯瞰の区画で当たる子 view から面へ流れる。
   func testWheelOverTheOverviewScrollsTheText() throws {
     let opened = try hosted(rows(400))
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     let layout = opened.surface.surfaceLayout
     let event = try XCTUnwrap(
       CGEvent(

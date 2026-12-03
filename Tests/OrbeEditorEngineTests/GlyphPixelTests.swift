@@ -49,7 +49,7 @@ final class GlyphPixelTests: EngineTestCase {
       let size = CGSize(width: 600, height: 140)
       let opened = try open(Self.sample, size: size, scale: scale, style: Self.glyphsOnly)
       opened.surface.viewStateDidChange(size: size, scale: scale, space: space, visible: false)
-      let id = opened.surface.id
+      let id = opened.surface.place.id
       opened.surface.flush()
       let metal = try XCTUnwrap(
         RenderThread.shared.performAndWait {

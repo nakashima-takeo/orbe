@@ -15,7 +15,7 @@ extension DesignFlowSnapshotTests {
     let pane = scene.pane
     pane.occurrences.wordDelay.schedule = { _, fire in fire() }
     let surface = try engine(document)
-    let view = surface.textView
+    let view = surface.place.view
     let word = (bodyText(document) as NSString).range(of: "offset")
     func run(_ selector: String) { view.perform(NSSelectorFromString(selector), with: nil) }
     let steps: [(label: String, action: () -> Void)] = [

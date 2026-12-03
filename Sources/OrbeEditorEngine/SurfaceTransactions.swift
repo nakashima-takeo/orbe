@@ -104,7 +104,7 @@ enum SurfaceTransactions {
   /// 確定を待っている面のうち、スクロールを共にする相手の取引が進んでいないもの。
   private static func takeReady() -> [MetalTextSurface] {
     let ready = held.compactMap(\.surface).filter { surface in
-      surface.scrollGroup.allSatisfy { $0.transaction?.held ?? true }
+      surface.pairGroup.allSatisfy { $0.transaction?.held ?? true }
     }
     guard !ready.isEmpty else { return [] }
     held.removeAll { entry in
@@ -242,7 +242,7 @@ enum SurfaceTransactions {
   private static func ordered(_ surfaces: [MetalTextSurface]) -> [MetalTextSurface] {
     var result: [MetalTextSurface] = []
     for surface in surfaces where !result.contains(where: { $0 === surface }) {
-      result += surface.scrollGroup.filter { member in
+      result += surface.pairGroup.filter { member in
         surfaces.contains { $0 === member }
       }
     }

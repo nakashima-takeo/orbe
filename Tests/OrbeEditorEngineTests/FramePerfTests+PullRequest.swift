@@ -88,9 +88,9 @@ extension FramePerfTests {
       load?.invalidate()
       load = nil
     }
-    let ticks = driver.ticks(right.surface.id)
+    let ticks = driver.ticks(right.surface.place.id)
     RunLoop.main.run(until: Date().addingTimeInterval(1))
-    let wakes = driver.ticks(right.surface.id) - ticks
+    let wakes = driver.ticks(right.surface.place.id) - ticks
     print("PERF-FRAMES 1MB pr side idle-wakes/s", wakes)
     XCTAssertEqual(wakes, 0, "止まっている間は描画スレッドを起こさない")
   }
@@ -160,7 +160,7 @@ extension FramePerfTests {
           MainActor.assumeIsolated {
             let surface = target.value
             let window = windowTarget.value
-            let windowPoint = surface.textView.convert(point, to: nil)
+            let windowPoint = surface.place.view.convert(point, to: nil)
             window.pointer = windowPoint
             guard
               let event = NSEvent.mouseEvent(
@@ -170,7 +170,7 @@ extension FramePerfTests {
             else { return }
             let before = surface.leadingMarkHover?.row
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            surface.textView.mouseMoved(with: event)
+            surface.place.view.mouseMoved(with: event)
             let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
             let changed = surface.leadingMarkHover?.row != before
             moves.withLock { $0.append(PointerMove(cpu: cpu, changed: changed)) }

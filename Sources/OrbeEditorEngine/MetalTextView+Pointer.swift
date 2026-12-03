@@ -36,11 +36,11 @@ extension MetalTextView {
   }
 
   override func cursorUpdate(with event: NSEvent) {
-    surface?.inputScope { trackPointer(at: event.locationInWindow, flags: event.modifierFlags) }
+    place?.inputScope { trackPointer(at: event.locationInWindow, flags: event.modifierFlags) }
   }
 
   override func mouseMoved(with event: NSEvent) {
-    surface?.inputScope {
+    place?.inputScope {
       let inside = trackPointer(at: event.locationInWindow, flags: event.modifierFlags)
       hover(at: event.locationInWindow, inside: inside)
     }
@@ -48,11 +48,11 @@ extension MetalTextView {
 
   override func mouseEntered(with event: NSEvent) {
     let inside = ownsPointer(at: event.locationInWindow)
-    surface?.inputScope { hover(at: event.locationInWindow, inside: inside) }
+    place?.inputScope { hover(at: event.locationInWindow, inside: inside) }
   }
 
   override func mouseExited(with event: NSEvent) {
-    surface?.inputScope {
+    place?.inputScope {
       surface?.setLinkPointer(nil)
       hover(at: event.locationInWindow, inside: false)
     }
@@ -78,7 +78,7 @@ extension MetalTextView {
 
   override func flagsChanged(with event: NSEvent) {
     guard let window else { return super.flagsChanged(with: event) }
-    surface?.inputScope {
+    place?.inputScope {
       trackPointer(at: window.mouseLocationOutsideOfEventStream, flags: event.modifierFlags)
     }
     super.flagsChanged(with: event)

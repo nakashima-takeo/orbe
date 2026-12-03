@@ -203,8 +203,8 @@ extension EditorDiffTests {
   func testTheMarkOpensADraftThatWritesAThreadOnItsLine() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
-    let window = try XCTUnwrap(surface.textView.window)
-    window.makeFirstResponder(surface.textView)
+    let window = try XCTUnwrap(surface.place.view.window)
+    window.makeFirstResponder(surface.place.view)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
@@ -222,7 +222,7 @@ extension EditorDiffTests {
   func testOldSideMarksWriteToTheOldSideLine() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .source(2), to: .source(2))
     let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)), "削除行「three」の下に開く")

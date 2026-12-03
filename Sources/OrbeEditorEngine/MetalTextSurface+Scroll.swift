@@ -3,46 +3,11 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// スクロール——指の出来事、main の操作（区間を見せる・俯瞰の操作の位置）、取引の見せ方、スクロールだけのキー。
+/// スクロール——main の操作（区間を見せる・俯瞰の操作の位置）、取引の見せ方、スクロールだけのキー（指の出来事は置き場が受ける）。
 extension MetalTextSurface {
   /// 利用者が面を操作した（スクロール・押下・打鍵）ことを載せる側へ知らせる。
   func userDidInput() {
     delegate?.surfaceDidReceiveUserInput(self)
-  }
-
-  /// 指のスクロールの始まりと終わりを IME にも知らせる（候補窓・音声入力の印をスクロールの間は隠し、終わりで置き直す）。
-  func scrollWheel(_ event: NSEvent) {
-    let context = textView.inputContext
-    if event.phase == .began { context?.textInputClientWillStartScrollingOrZooming() }
-    scroll(ScrollInput(event))
-    if event.phase == .ended || event.phase == .cancelled {
-      context?.invalidateCharacterCoordinates()
-      context?.textInputClientDidEndScrollingOrZooming()
-    }
-  }
-
-  /// スクロールの出来事（面自身の入力）をその場で箱の物理へ当てて描画スレッドを起こし、見えている範囲をその場で知らせ、
-  /// それへの反応は処理の終わりで出す。当てた位置は当てた時点で描画スレッドから見えるので、起こすのを処理の終わりまで
-  /// 待たない（待つと、main が詰まった後にまとめて届いた出来事の分だけ、起こされたコマが組む行が増える）。先に置いて
-  /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
-  func scroll(_ input: ScrollInput) {
-    inputScope {
-      if scrollGroup.contains(where: { $0.pending.position != nil || $0.pending.limits != nil }) {
-        flush()
-      }
-      guard scroll.apply(input) else { return }
-      wake()
-      for surface in scrollGroup { surface.refreshViewport() }
-    }
-  }
-
-  /// 描画スレッドだけが変える位置と範囲（端への戻り・組んだ行で伸びた横の範囲・入力欄の横の送り）が変わった。入力欄で
-  /// 変換していれば、候補窓を新しい送りに付いてこさせる。
-  func scrollDidAdvance() {
-    for surface in scrollGroup { surface.refreshViewport() }
-    if let site = primarySite, !site.isBody, site.editor.isComposing {
-      site.inputMethodCoordinatesDidChange()
-    }
   }
 
   /// 先頭に見えている所と見えている高さ（表示の単位。差し込みが無ければ行 + 隠れている割合と行数）——俯瞰の式の入力。
@@ -63,7 +28,7 @@ extension MetalTextSurface {
   /// 先頭（表示の単位）の位置へ置く（`viewportLines` の逆。最後の項目の上端——スクロールを共にする面では、長い方の面の
   /// 最後の項目の上端——までに収める。横位置は動かさない）。
   func scroll(toFirstLine line: CGFloat) {
-    let last = scrollGroup.compactMap { surface in
+    let last = pairGroup.compactMap { surface in
       surface.currentContent.map { surface.rows.lastUnit(lineCount: $0.text.lineCount) }
     }.max()
     guard let last else { return }
@@ -125,7 +90,7 @@ extension MetalTextSurface {
 
   /// Home は先頭、End は最後の 1 画面（最後の項目を下端に。スクロールを共にする面では長い方の面の最後）。
   func scrollToDocumentEdge(end: Bool) {
-    let bottom = scrollGroup.compactMap { surface in
+    let bottom = pairGroup.compactMap { surface in
       surface.currentContent.map {
         surface.rows.totalHeight(lineCount: $0.text.lineCount)
           - surface.scrollState().limits.viewport.y
@@ -213,7 +178,8 @@ extension MetalTextSurface {
   private func inputMethodScrollDidChange(_ position: SIMD2<Double>) {
     guard position != inputMethodPosition else { return }
     inputMethodPosition = position
-    guard primarySite?.editor.isComposing == true, let context = textView.inputContext else {
+    guard primarySite?.editor.isComposing == true, let context = place.viewIfLoaded?.inputContext
+    else {
       return
     }
     context.invalidateCharacterCoordinates()

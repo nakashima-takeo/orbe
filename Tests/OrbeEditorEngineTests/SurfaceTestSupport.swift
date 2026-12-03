@@ -27,7 +27,7 @@ extension EngineTestCase {
   ) throws -> Opened {
     let opened = try open(text, size: size, wraps: wraps)
     _ = host(opened, size: size)
-    opened.surface.inputScope { opened.surface.textView.overview.setReduceMotion(true) }
+    opened.surface.inputScope { opened.surface.place.view.overview.setReduceMotion(true) }
     _ = opened.surface.snapshot()
     return opened
   }

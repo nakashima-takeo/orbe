@@ -112,9 +112,9 @@ extension EditorRowsTrialTests {
 
   /// 面の描画スレッドが最後に描いたコマの位置。
   fileprivate func drawnPositions(_ surfaces: [MetalTextSurface]) -> [SIMD2<Double>] {
-    let ids = surfaces.map(\.id)
+    let ids = surfaces.map(\.place.id)
     return RenderThread.shared.performAndWait { renderer in
-      ids.map { renderer.slot($0)?.drawnPosition ?? SIMD2(-1, -1) }
+      ids.map { renderer.place($0)?.drawnPosition ?? SIMD2(-1, -1) }
     }
   }
 

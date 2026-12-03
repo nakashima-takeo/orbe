@@ -48,22 +48,17 @@ struct LimitsUpdate: Equatable, Sendable {
   }
 }
 
-/// 出す 1 か所と、出すきっかけ。面が描画スレッドへ出す道はここだけで、きっかけは 2 つ——面自身の入力（キー・マウス・
+/// 出す 1 か所と、出すきっかけ。置き場が描画スレッドへ出す道はここだけで、きっかけは 2 つ——面自身の入力（キー・マウス・
 /// スクロール・IME の呼び出し・俯瞰のドラッグ）の処理の一番外側の終わりと、main の runloop の 1 周の終わり（Orbe から
 /// 始まる呼び出しの並び）。面自身の入力への Orbe の反応は処理の中に同期に入るので、処理の終わりには全部が出す前の状態に
 /// 揃っている。同じまとまりで起きたことは、どの呼び手から来ても同じコマに出る。
-extension MetalTextSurface {
+extension SurfacePlace {
   /// 面自身の入力の一番外側。処理の終わりで出す（入れ子は外側が 1 回だけ出す）。
   func inputScope(_ body: () -> Void) {
     inputDepth += 1
     body()
     inputDepth -= 1
     if inputDepth == 0 { flush() }
-  }
-
-  /// 面自身の入力を 1 つの取引で行い、処理の終わりで出す。
-  func input(keystroke: Double? = nil, _ body: () -> Void) {
-    inputScope { transact(keystroke: keystroke, body) }
   }
 
   /// 出す前の状態を、入力の処理の終わりか、runloop の 1 周の終わりに出す。
@@ -77,20 +72,23 @@ extension MetalTextSurface {
   /// 描画スレッドは引き取った材料の版に組む位置を描くので、位置を先・材料を後の順でなければ「新しい位置に古い本文」の
   /// コマが出る。出す前の状態が空なら何もしない。
   ///
-  /// スクロールを共にする面は一緒に出す——②を両面ぶん 1 つの鍵の中で置き（両面の版に組む位置を同時に残す）、並びが変わった
-  /// 面のずらしは先に結んだ面のものだけを、置く位置は後に置いた面のものだけを当て、両面の見えている範囲を知らせ直す。
+  /// スクロールを共にする置き場は一緒に出す——②を両方の面のぶん 1 つの鍵の中で置き（両面の版に組む位置を同時に残す）、
+  /// 並びが変わった面のずらしは先に結んだ面のものだけを、置く位置は後に置いた面のものだけを当て、両面の見えている範囲を
+  /// 知らせ直す。
   func flush() {
-    guard flushPending(), partner != nil else { return }
-    for surface in scrollGroup { surface.refreshViewport() }
+    let group = scrollGroup
+    guard flushPending(), group.count > 1 else { return }
+    for surface in group.flatMap(\.surfaces) { surface.refreshViewport() }
   }
 
   /// 出す前の状態を箱へ書いて描画スレッドを起こす（見えている範囲は知らせ直さない）。書いたら true。
   @discardableResult
   func flushPending() -> Bool {
-    let group = scrollGroup
-    for surface in group { FlushScheduler.shared.cancel(surface) }
-    guard group.contains(where: { !$0.pending.isEmpty }) else { return false }
-    let outs = group.map { surface in
+    let places = scrollGroup
+    for place in places { FlushScheduler.shared.cancel(place) }
+    let group = places.flatMap { place in place.surfaces.map { (place, $0) } }
+    guard group.contains(where: { !$0.1.pending.isEmpty }) else { return false }
+    let outs = group.map { _, surface in
       let out = surface.pending
       surface.pending = Pending()
       return out
@@ -99,23 +97,23 @@ extension MetalTextSurface {
     let placed = outs.indices.filter { outs[$0].position != nil }.max {
       outs[$0].placement < outs[$1].placement
     }
-    let revisions = zip(group, outs).map { surface, out in
-      out.isEmpty ? nil : surface.material.revision + 1
+    let revisions = zip(group, outs).map { entry, out in
+      out.isEmpty ? nil : entry.1.material.revision + 1
     }
     ScrollBox.commit(
       outs.indices.map { index in
         let out = outs[index]
         return (
-          group[index].scroll,
+          group[index].0.scroll,
           ScrollBox.Commit(
             material: revisions[index], remeasure: out.remeasure,
             shift: group.count == 1 || index == anchor ? out.shift : 0, limits: out.limits,
             position: index == placed ? out.position : nil)
         )
       })
-    for (surface, (out, revision)) in zip(group, zip(outs, revisions)) {
+    for (entry, (out, revision)) in zip(group, zip(outs, revisions)) {
       guard let revision else { continue }
-      let written = surface.material.update { material in
+      let written = entry.1.material.update { material in
         for write in out.writes { write(&material) }
       }
       precondition(written == revision, "描く材料の箱を書くのは main の出す 1 か所だけ")
@@ -124,33 +122,59 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 一緒に出す面——自分と、スクロールを共にする相手（先に結んだ面が先）。
-  var scrollGroup: [MetalTextSurface] {
+  /// 描画スレッドを起こす（スクロールを共にする置き場も）。
+  func wake() {
+    let ids = scrollGroup.map(\.id)
+    RenderThread.shared.perform { renderer in
+      for id in ids { renderer.wake(id) }
+    }
+  }
+}
+
+/// 面から、載っている置き場の出す 1 か所へ。
+extension MetalTextSurface {
+  /// 面自身の入力の一番外側（→ `SurfacePlace.inputScope`）。
+  func inputScope(_ body: () -> Void) {
+    place.inputScope(body)
+  }
+
+  /// 面自身の入力を 1 つの取引で行い、処理の終わりで出す。
+  func input(keystroke: Double? = nil, _ body: () -> Void) {
+    inputScope { transact(keystroke: keystroke, body) }
+  }
+
+  func flushLater() {
+    place.flushLater()
+  }
+
+  func flush() {
+    place.flush()
+  }
+
+  /// 一緒に確定する面——自分と、相手（先に結んだ面が先）。
+  var pairGroup: [MetalTextSurface] {
     guard let partner else { return [self] }
     return leadsScroll ? [self, partner] : [partner, self]
   }
 
-  /// main から見た今の位置と範囲——まだ出していないずらし・範囲・位置（取引の中で置いた位置を含む）を当てた値。スクロール
-  /// を共にする相手の面のまだ出していないものは当てない（相手が置いたものは、出したときにこの面の読み取りにも揃う）。
+  /// main から見た今の位置と範囲（→ `SurfacePlace.scrollState(of:at:)`）。
   func scrollState(at t: Double = CACurrentMediaTime()) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    scroll.peek(
-      at: t, shift: pending.shift, limits: pending.limits,
-      place: transaction?.scrollTo ?? pending.position)
+    place.scrollState(of: self, at: t)
   }
 }
 
 /// main の runloop の 1 周の終わり（待ちに入る前と、runloop を抜けるとき。共通のモード——既定・イベントの追跡・
-/// モーダルのパネル）に、出す前の状態を持つ面を出す。Core Animation の暗黙の確定と同じ見張り方で、出来事や main の
+/// モーダルのパネル）に、出す前の状態を持つ置き場を出す。Core Animation の暗黙の確定と同じ見張り方で、出来事や main の
 /// 仕事が途切れず「待ちに入る前」が来ない間も、runloop を抜けるたびに出す。
 @MainActor
 final class FlushScheduler {
   static let shared = FlushScheduler()
 
   private final class Entry {
-    weak var surface: MetalTextSurface?
-    init(_ surface: MetalTextSurface) { self.surface = surface }
+    weak var place: SurfacePlace?
+    init(_ place: SurfacePlace) { self.place = place }
   }
 
   private var waiting: [Int: Entry] = [:]
@@ -158,14 +182,14 @@ final class FlushScheduler {
   /// main の runloop を起こす口（テストが差し替える）。
   var wakeMain: () -> Void = { CFRunLoopWakeUp(CFRunLoopGetMain()) }
 
-  func schedule(_ surface: MetalTextSurface) {
-    guard waiting[surface.id] == nil else { return }
-    waiting[surface.id] = Entry(surface)
+  func schedule(_ place: SurfacePlace) {
+    guard waiting[place.id] == nil else { return }
+    waiting[place.id] = Entry(place)
     installIfNeeded()
   }
 
-  func cancel(_ surface: MetalTextSurface) {
-    waiting[surface.id] = nil
+  func cancel(_ place: SurfacePlace) {
+    waiting[place.id] = nil
   }
 
   private func installIfNeeded() {
@@ -181,14 +205,14 @@ final class FlushScheduler {
     self.observer = observer
   }
 
-  /// 待っている面を出す。出す中で起きた変化（出した面の見えている範囲の知らせへの反応・ホバーの引き直し）が待ちに残れば、
+  /// 待っている置き場を出す。出す中で起きた変化（出した面の見えている範囲の知らせへの反応・ホバーの引き直し）が待ちに残れば、
   /// main の runloop をすぐ起こし、次の周の終わりで出す（ここで回しきらない——止まる前提を全経路で持たずに、main を
   /// 眠ったまま残さない）。
   private func flushAll() {
     guard !waiting.isEmpty else { return }
     let entries = waiting.values
     waiting.removeAll()
-    for entry in entries { entry.surface?.flush() }
+    for entry in entries { entry.place?.flush() }
     if !waiting.isEmpty { wakeMain() }
   }
 }

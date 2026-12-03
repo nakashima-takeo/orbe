@@ -156,9 +156,9 @@ struct ScrollState: Sendable {
 final class ScrollCore: Sendable {
   let state: OSAllocatedUnfairLock<ScrollState>
 
-  init(surface: Int) {
+  init(place: Int) {
     state = OSAllocatedUnfairLock(
-      initialState: ScrollState(members: [ScrollState.Member(id: surface)]))
+      initialState: ScrollState(members: [ScrollState.Member(id: place)]))
   }
 
   /// 2 つの状態を 1 つにする——物理は `lead` のものを引き継ぎ、面の寄与は両方の閉じていない面のもの（`lead` の面が先）を
