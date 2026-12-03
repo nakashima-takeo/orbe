@@ -177,7 +177,7 @@ struct CleanRow: Identifiable, Equatable {
   }
 }
 
-/// タブが開いているディレクトリのスナップショット（`SessionStore` を worktree パレットから見せないための値型）。
+/// 掃除の画面（clean）が読むタブの占有（`WorktreeTabSnapshot.occupancy` の射影）。
 struct TabOccupancy: Equatable {
   /// タブの実効 cwd。
   let cwd: String
@@ -244,7 +244,7 @@ struct WorktreeCleanFacts: Equatable {
   let operation: GitWorktreeOperationState
   /// このパスを開いているタブ（複数あれば状態を 1 つに畳んだもの）。
   let occupancy: TabOccupancy?
-  /// この path のプローブがまだ飛んでいる（status・取り込み判定・停止中の操作が未着地）。
+  /// この path の行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている。
   let isProbing: Bool
 
   /// 既定値は**すべて安全側**に置く。`containment`（nil）と `operation`（`.unknown`）は

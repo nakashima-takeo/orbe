@@ -20,7 +20,8 @@ enum WorktreeCleanClassifier {
     var branchPRStates: [String: BranchPRState] = [:]
     /// path → 分類レーンの実測。無い worktree は「判定できなかった」として扱う。
     var probes: [String: WorktreeCleanProbe] = [:]
-    /// まだプローブが飛んでいる path。この行は「必要な事実が揃っていない」ので選べない。
+    /// 行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている path（未発行を
+    /// 含む）。この行は「必要な事実が揃っていない」ので選べない。
     var probingPaths: Set<String> = []
     var tabs: [TabOccupancy] = []
   }

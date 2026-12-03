@@ -34,7 +34,7 @@ extension GitHubCLI {
   static let defaultRepositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
 
   /// open 一覧の上限。開くたびに裏で取り続ける総量の安全弁で、問い合わせの回数（＝レート消費）と、
-  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 10 回まで。
+  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 20 回まで。
   static let openIssueLimit = 1000
   static let openPullRequestLimit = 500
   /// issue の 1 ページの件数（GitHub GraphQL の上限）。
