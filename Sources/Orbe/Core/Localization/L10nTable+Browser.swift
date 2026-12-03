@@ -27,6 +27,10 @@ extension L10n {
     .browserSidebarLocalTag: ("ローカル", "Local"),
     .browserSidebarLocalFallback: ("ローカル", "Local"),
     .browserSidebarProfileTooltip: ("プロファイルと MCP 公開設定", "Profile and MCP visibility"),
+    .browserSidebarSectionLive: ("LIVE", "LIVE"),
+    .browserSidebarLiveAutoCount: ("AUTO · %lld", "AUTO · %lld"),
+    .browserSidebarLiveStopped: ("停止", "Stopped"),
+    .browserSidebarLiveRemoveTooltip: ("一覧から削除", "Remove from list"),
     .browserSidebarSectionPinned: ("PINNED", "PINNED"),
     .browserSidebarSectionToday: ("TODAY", "TODAY"),
     .browserSidebarClearToday: ("クリア", "Clear"),
@@ -35,6 +39,9 @@ extension L10n {
     .browserSidebarCloseTabTooltip: ("タブを閉じる", "Close tab"),
     .browserSidebarAddSpaceTooltip: ("自由スペースを追加", "Add space"),
     .browserSidebarLocalTooltip: ("ローカルスペース（%@）", "Local space (%@)"),
+    .browserSidebarLocalTooltipLive: (
+      "ローカルスペース（%@・稼働中 %lld 件）", "Local space (%@ · %lld live)"
+    ),
     .browserSidebarSpaceTooltip: ("%@（%@）", "%@ (%@)"),
     .browserMenuPin: ("ピン留めする (PINNED)", "Pin tab (PINNED)"),
     .browserMenuAddFavorite: ("お気に入りに追加 (Favorites)", "Add to Favorites"),
@@ -44,6 +51,14 @@ extension L10n {
     .browserMenuCloseTab: ("タブを閉じる", "Close Tab"),
     .browserMenuEditSpace: ("スペースを編集…", "Edit Space…"),
     .browserMenuDeleteSpace: ("スペースを削除…", "Delete Space…"),
+    .browserMenuLiveOpen: ("開く", "Open"),
+    .browserMenuLiveOpenExternal: (
+      "既定外部ブラウザで開く", "Open in Default External Browser"
+    ),
+    .browserMenuLiveClose: (
+      "閉じる（自動表示しない）", "Close (Do Not Auto-Open)"
+    ),
+    .browserMenuLiveRemove: ("一覧から削除", "Remove from List"),
     .browserProfileHeading: ("%@ プロファイル", "%@ Profile"),
     .browserProfileCookieNote: (
       "プロファイルごとに Cookie と保存データを分離", "Isolates cookies and storage per profile"

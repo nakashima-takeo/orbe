@@ -45,6 +45,8 @@ final class SettingsRegistryTests: OrbeTestCase {
     )
     XCTAssertEqual(SettingsRegistry.descriptor(.scmAutoFetch).key, "scm-auto-fetch")
     XCTAssertEqual(
+      SettingsRegistry.descriptor(.browserLiveAutoOpen).key, "browser-live-auto-open")
+    XCTAssertEqual(
       SettingsRegistry.descriptor(.automationRunRetentionCount).key,
       "automation-run-retention-count")
     XCTAssertEqual(
