@@ -52,7 +52,7 @@ extension WindowController {
         activeEffectiveSettings()[SettingKeys.browserLiveAutoOpen],
         window.isKeyWindow,
         model.overlay == .none,
-        !browserPeeking,
+        !optionHold.isHolding,
         let handoffHost = candidate.handoffHost,
         !browserSession.store.isExternalHandoffHost(handoffHost),
         browserSession.prepareLiveAutoOpen(candidate) != nil
