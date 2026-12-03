@@ -73,6 +73,19 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret")
   }
 
+  /// 既存のブランチ名と完全に一致する名前を打つと、先に並ぶ一部一致の行ではなく、その名前の行が選ばれる。
+  func testExactBranchNameIsSelectedOverAnEarlierPartialMatch() {
+    let p = makeModel(
+      creatableSource {
+        $0.localBranches.append(
+          GitBranch(name: "fix/tab-plus-v2", relativeDate: "5d ago", upstream: nil))
+      })
+    type("fix/tab-plus", into: p)
+    XCTAssertEqual(
+      p.labels.first, "fix/tab-plus-v2", "前提: 一部一致の未 checkout のブランチが先に並ぶ")
+    XCTAssertEqual(p.selectedItem?.label, "fix/tab-plus")
+  }
+
   /// ローカルブランチ（checkout 中を含む）・リモートの行が作るローカル名・リモートブランチの完全な名前と同じ
   /// 名前は作成行を出さない。
   func testTakenNamesHaveNoCreateRow() {
