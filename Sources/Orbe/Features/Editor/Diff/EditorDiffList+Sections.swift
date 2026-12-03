@@ -3,7 +3,7 @@ import OrbeEditorCore
 
 /// 差分の並びの区画の列——面の並びへ置く区画の列と、キーの行き先。
 extension EditorDiffList {
-  /// 面への 1 つのトランザクションの中で `body` を実行し、区画の列を置き直す仕事を一番外側の終わりで行う（置き直す中で面の並びの知らせから
+  /// 面への 1 つのトランザクションの中で `body` を実行し、区画を置き直す仕事を一番外側の終わりで行う（置き直す中で面の並びの知らせから
   /// 頼まれた置き直しは、続けて行う）。一番外側で終えたら pane へ知らせる。
   func perform(_ body: () -> Void) {
     surfaces.transact {
@@ -13,7 +13,7 @@ extension EditorDiffList {
         repeat {
           needsCommit = false
           commitSections()
-        } while needsCommit
+        } while needsCommit || !unsettled.isEmpty
       } else {
         needsCommit = true
       }
@@ -22,14 +22,17 @@ extension EditorDiffList {
     if batching == 0 { onChange?() }
   }
 
-  /// 区画の列と配置を面の並びへ置き、キーの行き先を決め直す。文書の面を並びへ載せる・外すのはここだけで、位置の引き継ぎも
-  /// ここで行う——載せる前に Files で見せていた先頭の所を覚え、外すときは、個別なら並びの中で見せていた所、一覧なら覚えた
-  /// Files の所を、外した後の面の先頭に置く。個別は、載せた後に覚えた Files の所を位置の引き継ぎ（`carried`）で上端に置く
-  /// （初めて見せるときは、最初の変更区間へのスクロールを優先する）。
+  /// 用意している区画と、置き直しを待つ区画（→ `unsettled`）を、配置とともに面の並びへ置き直し、キーの行き先を決め直す。
+  /// 置き直すのはこれらの区画だけで、並びのファイルの数に依らない——用意していない区画の中身は、畳んだかどうかだけで決まり、
+  /// それが変わるのは、手放した・畳んだ・開いた区画（置き直しを待つ区画に入れる）だけ。文書の面を並びへ載せる・外すのは
+  /// ここだけで、位置の引き継ぎもここで行う——載せる前に Files で見せていた先頭の所を覚え、外すときは、個別なら並びの中で
+  /// 見せていた所、一覧なら覚えた Files の所を、外した後の面の先頭に置く。個別は、載せた後に覚えた Files の所を位置の
+  /// 引き継ぎ（`carried`）で上端に置く（初めて見せるときは、最初の変更区間へのスクロールを優先する）。
   func commitSections() {
-    let sections = sections()
-    let mounted = sections.flatMap { section -> [any TextSurface] in
-      switch section.body {
+    let keys = unsettled.union(prepared.keys)
+    unsettled = []
+    let mounted = prepared.keys.flatMap { key -> [any TextSurface] in
+      switch body(of: key) {
       case .surface(let surface): [surface]
       case .pair(let left, let right): [left, right]
       case .none, .picture, .space: []
@@ -45,7 +48,7 @@ extension EditorDiffList {
     let arriving = next.filter { mountedDocuments[$0.key] == nil }.map {
       ($0.value, $0.value.surface.viewport.top)
     }
-    stack.setSections(sections, layout: layout)
+    stack.updateSections(keys.compactMap(section(of:)), layout: layout)
     for (entry, shownTop) in leaving {
       mountedDocuments[ObjectIdentifier(entry.document)] = nil
       entry.document.surface.scroll(to: shape == .single ? shownTop : entry.filesTop)
@@ -66,17 +69,19 @@ extension EditorDiffList {
     var list: [StackSection] = []
     list.reserveCapacity(files.count + 1)
     if let lead { list.append(StackSection(id: AnyHashable(LeadSection()), body: .picture(lead))) }
-    let shadow: StackHeaderShadow = shape == .single ? .always : .whenStuck
-    for key in files {
-      guard let header = headers[key] else { continue }
-      list.append(
-        StackSection(
-          id: AnyHashable(key),
-          header: StackSection.Header(
-            zone: header, height: Theme.Layout.editorDiffHeader, shadow: shadow),
-          body: body(of: key)))
-    }
+    list.append(contentsOf: files.compactMap(section(of:)))
     return list
+  }
+
+  /// ファイル `key` の区画。
+  func section(of key: EditorDiff.Key) -> StackSection? {
+    guard let header = headers[key] else { return nil }
+    return StackSection(
+      id: AnyHashable(key),
+      header: StackSection.Header(
+        zone: header, height: Theme.Layout.editorDiffHeader,
+        shadow: shape == .single ? .always : .whenStuck),
+      body: body(of: key))
   }
 
   /// 区画 `key` の中身——畳んだ: 無し。用意していない・読み込み中・見せていない: 空き。表示できない: 理由の一文の絵。見せられる:

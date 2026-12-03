@@ -25,10 +25,10 @@ extension EditorDiffList {
     var released: [EditorDiff] = []
     for (key, diff) in prepared where !wanted.contains(key) {
       prepared[key] = nil
+      unsettled.insert(key)
       released.append(diff)
     }
     if !released.isEmpty {
-      needsCommit = true
       DispatchQueue.main.async { [weak self] in
         for diff in released { self?.detach(diff) }
       }
@@ -97,7 +97,6 @@ extension EditorDiffList {
     diff.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
     diff.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
     prepared[key] = diff
-    needsCommit = true
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
   }

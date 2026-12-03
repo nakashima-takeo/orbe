@@ -17,6 +17,18 @@ extension EditorDiff {
     let path: String
     let kind: Kind
 
+    /// 根とパスは Swift の文字列にそろえて持つ。Foundation から来た文字列（NSString を包んだもの）のままだと、区画の id
+    /// として引く・比べるたびに、ハッシュと比較が遅い経路を通る。
+    init(root: String, path: String, kind: Kind) {
+      var root = root
+      var path = path
+      root.makeContiguousUTF8()
+      path.makeContiguousUTF8()
+      self.root = root
+      self.path = path
+      self.kind = kind
+    }
+
     /// 作業ツリーのファイルの実体のパス。
     var url: URL { URL(fileURLWithPath: root).appendingPathComponent(path) }
   }

@@ -58,13 +58,17 @@ final class EditorDiffList {
   var preparingScheduled = false
   /// 初めて見せたときの、色付けを待つ時間の期限と、そのとき見えていた区画（一覧だけ）。
   var firstShow: (deadline: DispatchTime, keys: Set<EditorDiff.Key>)?
-  /// まとめた操作の入れ子の深さと、区画の列を置き直す仕事が保留中か（→ `perform`）。
+  /// まとめた操作の入れ子の深さと、区画を置き直す仕事が保留中か（→ `perform`）。
   var batching = 0
   var needsCommit = false
+  /// 用意している区画のほかに、次に置き直す区画（手放した・畳んだ・開いた区画）。
+  var unsettled: Set<EditorDiff.Key> = []
   /// 載せている文書の面と、載せる前に Files で見せていた先頭の所（→ `commitSections`）。
   var mountedDocuments: [ObjectIdentifier: (document: EditorDocument, filesTop: RowPosition)] = [:]
   /// 見出しの値の元の観測の世代（最後に結んだ観測の変化だけを受ける）。
   var headerTracking = 0
+  /// 値を導いた見出しの区画（近くの区画から外れたら忘れる）。
+  var derivedHeaders: Set<EditorDiff.Key> = []
 
   /// 載っている面を載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
   weak var surfaceHost: (any TextSurfaceHost)?
@@ -108,6 +112,7 @@ final class EditorDiffList {
           color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
     stack.delegate = self
     for key in files { headers[key] = makeHeader(key) }
+    stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
       attach(try makeDiff(key), key)
     }
@@ -211,7 +216,7 @@ final class EditorDiffList {
     guard let diff = prepared[key] else { return true }
     perform {
       prepared[key] = nil
-      needsCommit = true
+      unsettled.insert(key)
     }
     detach(diff)
     guard shape == .single else {
@@ -248,6 +253,7 @@ final class EditorDiffList {
     guard shape == .files, index[key] != nil, isCollapsed(key) != collapsed else { return }
     perform {
       states[key, default: SectionState()].collapsed = collapsed
+      unsettled.insert(key)
       if collapsed, revealing == key { revealing = nil }
       update()
     }
@@ -260,7 +266,10 @@ final class EditorDiffList {
     guard index[key] != nil else { return }
     let wasCollapsed = isCollapsed(key)
     perform {
-      states[key, default: SectionState()].collapsed = false
+      if wasCollapsed {
+        states[key, default: SectionState()].collapsed = false
+        unsettled.insert(key)
+      }
       revealing = key
       if presented != nil, prepared[key] == nil { prepare(key) }
       if shape == .files { stack.scroll(toSection: AnyHashable(key)) }
@@ -286,10 +295,17 @@ final class EditorDiffList {
   // MARK: - 見出し
 
   private func makeHeader(_ key: EditorDiff.Key) -> DiffHeaderZone {
-    let zone = DiffHeaderZone { [weak self] in self?.headerValue(key) }
+    let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
     zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
     zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
     return zone
+  }
+
+  /// 区画 `key` の見出しの値を、絵を問われて導く。
+  private func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
+    let value = headerValue(key)
+    if value != nil { derivedHeaders.insert(key) }
+    return value
   }
 
   /// 区画 `key` の見出しの値（値の元が無ければ nil）。
@@ -308,16 +324,14 @@ final class EditorDiffList {
     }
   }
 
-  /// 近くの区画と、描いたことのある区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
+  /// 近くの区画と、値を導いた区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
   /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。
   func refreshHeaders() {
     headerTracking += 1
     let generation = headerTracking
-    let nearby = Set(stack.nearbySections)
+    let nearby = stack.nearbySections.compactMap { $0.base as? EditorDiff.Key }
     withObservationTracking {
-      for (key, zone) in headers where zone.value != nil || nearby.contains(AnyHashable(key)) {
-        zone.update(headerValue(key))
-      }
+      for key in derivedHeaders.union(nearby) { refreshHeader(key) }
     } onChange: { [weak self] in
       DispatchQueue.main.async {
         guard let self, self.headerTracking == generation else { return }
@@ -327,17 +341,18 @@ final class EditorDiffList {
   }
 
   private func refreshHeader(_ key: EditorDiff.Key) {
-    headers[key]?.update(headerValue(key))
+    guard let zone = headers[key] else { return }
+    zone.update(headerValue(key))
+    if zone.value != nil { derivedHeaders.insert(key) }
   }
 }
 
 extension EditorDiffList: SurfaceStackDelegate {
   /// 見えている区画か近くの区画が変わった——用意する区画を合わせ、近くの区画の外の見出しの値を忘れる（描き直すときに導く）。
   func stackDidChangeSections(_ stack: any SurfaceStack) {
-    let nearby = Set(stack.nearbySections)
-    for (key, zone) in headers where zone.value != nil && !nearby.contains(AnyHashable(key)) {
-      zone.forget()
-    }
+    let nearby = Set(stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
+    for key in derivedHeaders.subtracting(nearby) { headers[key]?.forget() }
+    derivedHeaders.formIntersection(nearby)
     perform { update() }
     refreshHeaders()
   }
