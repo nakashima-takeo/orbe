@@ -113,6 +113,19 @@ extension WorktreeCreateBaseTests {
     XCTAssertFalse(exists("refs/remotes/upstream/feat"), "remote のブランチを fetch しない")
   }
 
+  /// 同じ名前の remote 追跡 ref（`refs/remotes/upstream/feat`）が手元にあっても、ベースに選んだ名前はローカルブランチ
+  /// として渡す（短い名前のまま渡すと、git が 2 つの ref のどちらを指すのか決められず、作成に失敗する）。
+  func testALocalBranchNamedLikeAFetchedRemoteBranchIsUsedAsItIs() throws {
+    addUpstream()
+    XCTAssertTrue(run(["fetch", "-q", "upstream"], cwd: local).isSuccess)
+    XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
+    let provider = try start()
+
+    let created = try resolve(provider, .newBranch(name: "issue/61", base: .ref("upstream/feat")))
+
+    XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
+  }
+
   /// リモートブランチの行は、同じ名前のローカルブランチ（`upstream/feat`）があっても、その remote のブランチから作り、
   /// それを追跡する。
   func testARemoteBranchIsOpenedEvenWithALocalBranchOfTheSameName() throws {

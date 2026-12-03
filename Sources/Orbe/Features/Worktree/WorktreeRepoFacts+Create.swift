@@ -126,7 +126,7 @@ extension WorktreeRepoFacts {
     case localBranch(String)
     /// リモートブランチ（`upstream/feat`）。
     case remoteBranch(String)
-    /// 呼び出し元が渡したベース。名前だけで、ローカルブランチかリモートブランチかは分からない。
+    /// 呼び出し元が渡した、新しいブランチを切るベース。名前だけで、ローカルブランチかリモートブランチかは分からない。
     case given(WorktreeBase)
   }
 
@@ -138,26 +138,35 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// git に渡すベース。リモートブランチは完全な ref 名で渡し、同じ名前のローカルブランチと取り違えさせない。
-  private func revision(of base: CreateBase) -> String {
-    switch base {
-    case .remoteBranch(let name): "refs/remotes/\(name)"
-    // ローカルブランチを完全な ref 名で渡すと、checkout ではなく detached になる。
-    case .localBranch, .given: name(of: base)
-    }
+  /// 作成の直前に解いたベース。
+  private struct ResolvedBase {
+    /// ベースの名前（既定ブランチを指定したベースなら、解いた時点の既定ブランチの名前）。
+    let name: String
+    /// git に渡すベース。
+    let revision: String
+    /// 作成の直前に名指しで fetch する、origin 以外の remote のブランチ。
+    let fetch: (remote: String, branch: String)?
   }
 
-  /// 作成の直前に名指しで fetch する、origin 以外の remote のブランチ。リモートブランチと分かっているベースは、
-  /// 同じ名前のローカルブランチがあっても fetch する。名前だけのベースは、ローカルブランチの名前でなく、
-  /// origin 以外の remote 名で始まるときだけ fetch する。
-  private func fetchTarget(of base: CreateBase) -> (remote: String, branch: String)? {
+  /// ベースを、git に渡す名前と直前の fetch に解く。名前だけのベース（`.given`）は、ここで一度だけ、同じ名前の
+  /// ローカルブランチがあればローカルブランチ、無ければリモートブランチなどそれ以外の名前に振り分ける。リモートブランチと
+  /// 分かっているベースは、同じ名前のローカルブランチがあっても fetch する。
+  private func resolved(_ base: CreateBase) -> ResolvedBase {
+    let name = name(of: base)
     switch base {
-    case .localBranch: return nil
-    case .remoteBranch(let name): return untrustedRemoteBranch(name)
+    case .localBranch:
+      // ローカルブランチを完全な ref 名で渡すと、checkout ではなく detached になる。
+      return ResolvedBase(name: name, revision: name, fetch: nil)
+    case .remoteBranch:
+      return ResolvedBase(
+        name: name, revision: "refs/remotes/\(name)", fetch: untrustedRemoteBranch(name))
     case .given:
-      let baseName = name(of: base)
-      guard !localBranches.contains(where: { $0.name == baseName }) else { return nil }
-      return untrustedRemoteBranch(baseName)
+      if localBranches.contains(where: { $0.name == name }) {
+        // 新しいブランチを切るので、完全な ref 名でも detached にならない。同じ名前の追跡 ref と取り違えさせない。
+        return ResolvedBase(name: name, revision: "refs/heads/\(name)", fetch: nil)
+      }
+      // リモートブランチ・タグ・コミットのどれかは git の解決に任せる。
+      return ResolvedBase(name: name, revision: name, fetch: untrustedRemoteBranch(name))
     }
   }
 
@@ -195,31 +204,31 @@ extension WorktreeRepoFacts {
       }
     }
     // `fetchFailure` は直前の名指しの fetch の失敗。作成が落ち、ベースの ref が手元に無いなら、原因は fetch の側。
-    let add = { (fetchFailure: GitFailure?) in
-      let baseName = self.name(of: base)
-      repo.addWorktree(path: path, base: self.revision(of: base), newBranch: newBranch) { failure in
+    let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in
+      repo.addWorktree(path: path, base: base.revision, newBranch: newBranch) { failure in
         if let failure {
-          let missing = !self.remoteBranches.contains { $0.name == baseName }
-          return failed(missing ? fetchFailure ?? failure : failure, baseName)
+          let missing = !self.remoteBranches.contains { $0.name == base.name }
+          return failed(missing ? fetchFailure ?? failure : failure, base.name)
         }
         // 書くのは作成できたときだけ（失敗した作成の除外を残さない）。この時点では対象が実在するので
         // `check-ignore` の「既にユーザーが塞いでいるか」判定も正しく効く。
-        repo.applyWorktreeExclude(entry, worktreeRoot: root) { completion(.ready(path), baseName) }
+        repo.applyWorktreeExclude(entry, worktreeRoot: root) { completion(.ready(path), base.name) }
       }
     }
-    guard newBranch != nil else { return add(nil) }
+    guard newBranch != nil else { return add(resolved(base), nil) }
     // 着地の成否は問わない——fetch が落ちたなら手元の `refs/remotes/origin/*` が最良で、この層の
     // 他経路（分類の引き直し）と同じ「失敗は据え置き」に揃える。名指しの fetch の失敗も同じく作成を止めない。
     remoteFetchLanding.notify(queue: .main) {
-      guard let (remote, branch) = self.fetchTarget(of: base) else { return add(nil) }
+      let base = self.resolved(base)
+      guard let (remote, branch) = base.fetch else { return add(base, nil) }
       repo.fetchRemoteBranch(remote: remote, branch: branch) { fetched in
         switch fetched {
-        case .tracked: add(nil)
-        case .failed(let failure): add(failure)
+        case .tracked: add(base, nil)
+        case .failed(let failure): add(base, failure)
         case .untracked:
           let reason = self.localization.format(
             .worktreePaletteErrFetchExcludesBranch, remote, branch)
-          completion(.failed(reason), self.name(of: base))
+          completion(.failed(reason), base.name)
         }
       }
     }
