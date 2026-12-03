@@ -31,7 +31,7 @@ struct TaskWorkplace: Equatable {
   var repo: String?
 }
 
-/// リポジトリのタスクの作業場（worktree）を、⌘T の「タスクから開く」と同じ規則で用意する（`start_task`）。
+/// リポジトリのタスクの作業場（worktree）を、タスクの行き先の規則（`taskTarget`）で用意する（`start_task`）。
 /// リポジトリの事実の層（`WorktreeRepoFacts`）を通り、行き先が決まるまで（fetch の着地・remote の正式名・主の PR の
 /// head）待ってから 1 度だけ答える。決まるまでの間は自分を事実の層の知らせに繋いで生かし、答えたら切る。
 ///

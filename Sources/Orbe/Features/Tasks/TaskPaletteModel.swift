@@ -102,7 +102,7 @@ struct TaskPaletteTaskList {
   var onDismiss: () -> Void = {}
   /// 結び付いた項目の GitHub のページを開く。
   var onOpenURL: (URL) -> Void = { _ in }
-  /// そのタスクのための ⌘T を開く（タスクの ID）。
+  /// ⌘T を開く（⌘↵ を押したタスクの ID）。
   var onOpenWorktreePalette: (Int) -> Void = { _ in }
   /// agent のタブへ移る（タブの ID）。
   var onFocusTab: (Int) -> Void = { _ in }

@@ -1,8 +1,8 @@
 import Foundation
 
 /// タスクから作業を始める（`start_task`）。タスクの付き先で作業場の用意が分かれ——リポジトリの workspace のタスクは
-/// ⌘T の「タスクから開く」と同じ規則で worktree（`TaskRepoWorktree`）、Home のタスクは Home の中のタスクごとの
-/// フォルダ（`HomeTaskFolder`）——その後は同じ。⌘T と同じ `TaskStore.begin` でタスクを進行中にして作業場を付け、
+/// タスクの行き先の規則で worktree（`TaskRepoWorktree`）、Home のタスクは Home の中のタスクごとの
+/// フォルダ（`HomeTaskFolder`）——その後は同じ。`TaskStore.begin` でタスクを進行中にして作業場を付け、
 /// タスクの workspace に agent のタブを選ばずに起こす。
 extension WindowController {
   func controlStartTask(
@@ -97,7 +97,7 @@ extension WindowController {
   }
 
   /// 用意できた作業場でタスクを進行中にして付け、agent のタブを選ばずに起こす。用意の間にタスクか workspace が
-  /// 消えていれば、タブは起こさない。作業場がほかのタスクのもの（付け替えは人の ⌘T だけ）か、作業中・入力待ちの
+  /// 消えていれば、タブは起こさない。作業場がほかのタスクのものか、作業中・入力待ちの
   /// agent がいる（2 体目を起こさず、そのタブへ `prompt_agent` で頼む）なら拒む。
   private func beginTaskWork(
     _ taskId: Int, in workspaceId: UUID, at workplace: TaskWorkplace, agent: ResolvedAgent,

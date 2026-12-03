@@ -25,19 +25,10 @@ enum WorktreePaletteFieldKeys {
       if !locked { model.cycleBase() }
     case .escape:
       if !locked { model.onDismiss() }
-    case _ where isBackspace(press):
-      // 入力欄が空の ⌫ はタスクの札を外す（文字があるときは文字を消す）。押し続けたキーリピートでは外さない。
-      guard model.query.isEmpty, model.taskContextID != nil else { return .ignored }
-      if !press.isRepeat { model.clearTaskContext() }
     default:
       return .ignored
     }
     return .handled
-  }
-
-  /// 修飾なしの ⌫。
-  private static func isBackspace(_ press: KeyInput) -> Bool {
-    press.key == .backspace && press.modifiers.isEmpty
   }
 
   private static func basePicker(_ press: KeyInput, _ model: WorktreePaletteModel)

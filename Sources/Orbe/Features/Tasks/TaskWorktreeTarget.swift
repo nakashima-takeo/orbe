@@ -1,8 +1,6 @@
 import Foundation
 
-/// 先頭の「#221 の worktree」の欄を決めるのに要る、⌘T の外（タスクのストア・GitHub の値の置き場）の値の写し。
-/// モデルが描くたびにストアと置き場から導き、カードがその変化を見て provider に組み直させる（provider に
-/// 届く経路はこの 1 本）。
+/// タスクの行き先を決めるのに要る、リポジトリの外（タスクのストア・GitHub の値の置き場）の値の写し。
 struct TaskWorktreeInputs: Equatable {
   /// 主の PR の head（ブランチ名を GitHub から取る）。
   enum PullRequestHead: Equatable {
@@ -48,7 +46,7 @@ extension TaskWorktreeInputs {
   }
 }
 
-/// タスクの行き先（⌘T の先頭の欄・`start_task`）。リポジトリの事実の層の事実と、文脈の入力から導く（`taskTarget`）。
+/// タスクの行き先（`start_task`）。リポジトリの事実の層の事実と、文脈の入力から導く（`taskTarget`）。
 enum TaskWorktreeTarget: Equatable {
   /// 文脈が無い・主の結び付きが無い・git の外のとき。
   case none

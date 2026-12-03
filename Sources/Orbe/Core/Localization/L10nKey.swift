@@ -70,7 +70,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteQueryPlaceholder
   case worktreePalettePreparing
   case worktreePaletteCheckingRemote
-  case worktreePaletteCheckingTaskWorktree
   case worktreePaletteHintSelect
   case worktreePaletteHintClose
   case worktreePaletteErrNotGitRepo
@@ -99,16 +98,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteBaseQueryPlaceholder
   case worktreePaletteBaseNoMatch
   case worktreePaletteBasePickEnter
-  case worktreePaletteTaskQueryPlaceholder
-  case worktreePaletteSectionTask
-  case worktreePaletteSectionThisTask
-  case worktreePaletteTaskTitle
-  case worktreePalettePullRequestBranch
-  case worktreePaletteEffectBegin
-  case worktreePaletteEffectBeginReassign
-  case worktreePaletteEffectReassign
-  case worktreePaletteHintRemoveTask
-  case worktreePaletteBaseNonePullRequest
   case worktreeCleanSubtitle
   case worktreeCleanCandidatesOne
   case worktreeCleanCandidatesOther

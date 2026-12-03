@@ -20,7 +20,7 @@ extension WindowController {
       now: Date(), timeZone: .current)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onOpenURL = { NSWorkspace.shared.open($0) }
-    p.onOpenWorktreePalette = { [weak self] id in self?.openWorktreePalette(forTask: id) }
+    p.onOpenWorktreePalette = { [weak self] _ in self?.replaceTaskPaletteWithWorktreePalette() }
     p.onFocusTab = { [weak self] tabId in
       self?.dismissPalette()
       _ = self?.controlFocusTab(tabId: tabId)
@@ -72,11 +72,11 @@ extension WindowController {
     }
   }
 
-  /// タスク画面で agent を開く（⌘↵）。タスク画面を確定して畳み、そのタスクのための ⌘T に差し替える。
-  func openWorktreePalette(forTask id: Int) {
+  /// タスク画面で agent を開く（⌘↵）。タスク画面を確定して畳み、⌘T に差し替える。
+  func replaceTaskPaletteWithWorktreePalette() {
     settleTaskPaletteEditing()
     model.taskPalette = nil
-    showWorktreePalette(task: id)
+    showWorktreePalette()
   }
 
   /// タスク画面で打ちかけの編集を確定する。画面を閉じる・別の画面へ差し替わる・アプリの終了の

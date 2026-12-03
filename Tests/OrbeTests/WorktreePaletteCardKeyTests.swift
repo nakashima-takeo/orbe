@@ -84,32 +84,10 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     for character in text { send(0, String(character), to: window) }
   }
 
-  private func backspace(repeating: Bool = false, to window: NSWindow) {
-    send(51, "\u{7F}", repeating: repeating, to: window)
-  }
-
-  /// タスクから開いた ⌘T の ⌫ は、打った文字を先に消し、入力欄が空になってから押した ⌫ でタスクの札を外す。
-  /// 文字を消そうと押し続けたキーリピートでは外さない。
-  func testBackspaceRemovesTheTaskOnlyFromAnEmptyFieldAndNotByKeyRepeat() {
-    let model = DesignSceneFixtures.worktreePaletteIssueModel()
-    let window = mount(model)
-    type("i", into: window)
-
-    backspace(to: window)
-    XCTAssertEqual(model.query, "", "まず文字を消す")
-    XCTAssertEqual(model.taskContextID, 3, "文字を消した ⌫ では外さない")
-
-    backspace(repeating: true, to: window)
-    XCTAssertEqual(model.taskContextID, 3, "押し続けたリピートでは外さない")
-
-    backspace(to: window)
-    XCTAssertNil(model.taskContextID, "空の入力欄の ⌫ で外す")
-  }
-
   /// 別の画面で押し始めた ↵ を押し続け、この画面に差し替わった後のリピートだけが入力欄に届いても、人が行を選ぶ前に
   /// 実行しない。押した瞬間の ↵ は実行する。
   func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
-    let model = DesignSceneFixtures.worktreePalettePullRequestModel()
+    let model = DesignSceneFixtures.worktreePaletteModel()
     var executed: [WorktreeDestination] = []
     model.onExecute = { executed.append($0) }
     let window = mount(model)
@@ -120,21 +98,5 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     send(36, "\r", to: window)
     XCTAssertEqual(executed.count, 1)
-  }
-
-  /// 開いている間にタスクや GitHub の値が変わると（PR のブランチ名が届く等）、カードが provider に組み直させる。
-  func testTheCardAsksForARebuildWhenTheTasksInputsChange() throws {
-    let model = DesignSceneFixtures.worktreePalettePullRequestModel()
-    var rebuilds = 0
-    model.onTaskInputsChanged = { rebuilds += 1 }
-    let window = mount(model)
-    let before = rebuilds
-
-    var update = TaskUpdate()
-    update.links = []
-    _ = try model.tasks.update(4, update)
-    flush(window)
-
-    XCTAssertGreaterThan(rebuilds, before)
   }
 }

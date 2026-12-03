@@ -18,55 +18,16 @@ enum WorktreePaletteSectionBuilder {
     /// 提示時の `fetch --prune` が着地した（列挙が fetch 後の値）。Local branch 行の同期ピルは
     /// 着地後の値だけを出す——fetch 前の差は古い remote 追跡 ref との差で、事実として嘘になる。
     var remoteFetchLanded = false
-    /// タスクから開いたときの先頭の欄の行き先（リポジトリの事実の層が導く）。
-    var taskTarget = TaskWorktreeTarget.none
-    /// 先頭の欄の見出しに添える主の番号（無ければ「このタスクの worktree」）。
-    var taskNumber: Int?
-    /// 作成行の名前と作成先の衝突の規則。先頭の欄の作成行（`issue/<N>`）を出すかに使う。
-    var newBranchRules: WorktreeNewBranchRules?
   }
 
-  /// 先頭のタスクの欄（あれば）、worktree の欄（末尾に clean）、ブランチの欄（ローカルの後にリモート）。
-  /// タスクの欄に出した行は、下の欄から外す（同じ行を 2 度出さない）。
+  /// worktree の欄（末尾に clean）、ブランチの欄（ローカルの後にリモート）。
   static func build(_ input: Input) -> [WorktreePaletteSection] {
-    let worktrees = worktreeItems(input)
-    let branches = localBranchItems(input) + remoteBranchItems(input)
-    let taskItem = taskItem(input, among: worktrees + branches)
-    let rest = { (items: [WorktreePaletteItem]) in
-      items.filter { $0.action != taskItem?.action }
-    }
-    return [
+    [
       WorktreePaletteSection(
-        title: .task(number: input.taskNumber), items: taskItem.map { [$0] } ?? []),
+        title: .worktrees(repository: input.repositoryName), items: worktreeItems(input)),
       WorktreePaletteSection(
-        title: .worktrees(repository: input.repositoryName), items: rest(worktrees)),
-      WorktreePaletteSection(title: .branches, items: rest(branches)),
+        title: .branches, items: localBranchItems(input) + remoteBranchItems(input)),
     ].filter { !$0.items.isEmpty }
-  }
-
-  /// 先頭の欄の行。行き先から決まる用意の仕方（`TaskWorktreeTarget.plan`）を、今の一覧の行で出す（作るなら作成行）。
-  /// 決まらない・扱えないなら nil（欄を出さない）。PR のブランチの行には PR の印を付ける。
-  private static func taskItem(_ input: Input, among items: [WorktreePaletteItem])
-    -> WorktreePaletteItem?
-  {
-    let plan = input.taskTarget.plan(
-      worktrees: input.worktrees, localBranches: input.localBranches,
-      remoteBranches: input.remoteBranches, newBranchRules: input.newBranchRules)
-    switch plan {
-    case nil, .pending?, .unavailable?:
-      return nil
-    case .create(let name)?:
-      return newBranchItem(name: name)
-    case .open(let destination)?:
-      guard var item = items.first(where: { $0.action == .open(destination) }) else { return nil }
-      if case .branch(.branch(_, let pullRequest?, _)) = input.taskTarget,
-        destination.existingDirectory == nil
-      {
-        item.glyph = .pullRequest
-        item.pullRequest = pullRequest
-      }
-      return item
-    }
   }
 
   /// 非 git の場所で開いたときの一覧（「このディレクトリ」の 1 行だけ）。⌘T ↵ の意味（今いる場所で

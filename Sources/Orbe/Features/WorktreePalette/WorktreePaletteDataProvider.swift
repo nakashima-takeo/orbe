@@ -121,8 +121,8 @@ final class WorktreePaletteDataProvider {
     }
   }
 
-  /// 手元の状態から model を組み直す（描画の唯一の出口）。事実の層の知らせ・gh 着地（分冊
-  /// `WorktreePaletteDataProvider+GitHub.swift`）と、先頭の欄の入力（モデルの `taskInputs`）の変化も同じ出口を通る。
+  /// 手元の状態から model を組み直す（描画の唯一の出口）。事実の層の知らせと gh 着地（分冊
+  /// `WorktreePaletteDataProvider+GitHub.swift`）が同じ出口を通る。
   /// git の列挙が一度着地するまでは描かない——gh レーンが先に着地しても、空の一覧を「ロード済み」として出すと、
   /// 開いた直後の ↵ が空の一覧で決着して空振りする。
   func rebuild() {
@@ -130,7 +130,6 @@ final class WorktreePaletteDataProvider {
     let selectedAction = model.selectedItem?.action
     guard !facts.isOutsideRepository else {
       // 非 git: 「このディレクトリ」の 1 行だけ。
-      model.taskTargetPending = false
       model.hasLoadedOnce = true
       model.sections = WorktreePaletteSectionBuilder.directorySections(path: facts.cwd)
       model.restoreSelection(matching: selectedAction)
@@ -151,11 +150,7 @@ final class WorktreePaletteDataProvider {
     model.hasLoadedOnce = true
     model.baseFacts = baseFacts
     model.baseCandidates = baseCandidates
-    let newBranchRules = facts.newBranchRules
-    model.newBranchRules = newBranchRules
-    let taskInputs = model.taskInputs
-    let taskTarget = facts.taskTarget(taskInputs)
-    model.taskTargetPending = taskTarget == .branch(.pending)
+    model.newBranchRules = facts.newBranchRules
     model.sections = WorktreePaletteSectionBuilder.build(
       WorktreePaletteSectionBuilder.Input(
         worktrees: facts.worktrees, localBranches: facts.localBranches,
@@ -163,8 +158,7 @@ final class WorktreePaletteDataProvider {
         repositoryName: (facts.worktreeBase as NSString).lastPathComponent,
         currentWorktree: facts.currentWorktree?.path,
         cleanCandidates: rows.map(WorktreeCleanClassifier.candidateCount),
-        remoteFetchLanded: facts.remoteFetchLanded, taskTarget: taskTarget,
-        taskNumber: taskInputs.primary?.item.number, newBranchRules: newBranchRules))
+        remoteFetchLanded: facts.remoteFetchLanded))
     model.restoreSelection(matching: selectedAction)
   }
 

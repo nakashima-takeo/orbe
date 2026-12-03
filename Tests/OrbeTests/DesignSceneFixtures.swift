@@ -131,19 +131,33 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 分冊（+Clean・+TaskWorktree）からも呼ぶ組み立て口（provider の初回 rebuild と同じ順）。worktree の行には
-  /// 見本のタスク（#212・#214）の札が出る。
-  static func worktreePaletteModel(
-    from input: WorktreePaletteSectionBuilder.Input, task: Int? = nil
-  ) -> WorktreePaletteModel {
-    let model = WorktreePaletteModel(
-      tasks: worktreePaletteTasks(), githubItems: GitHubItemCache(fetch: { _, _ in }),
-      agents: taskAgents(), task: task)
+  /// 分冊（+Clean）からも呼ぶ組み立て口（provider の初回 rebuild と同じ順）。
+  static func worktreePaletteModel(from input: WorktreePaletteSectionBuilder.Input)
+    -> WorktreePaletteModel
+  {
+    let model = WorktreePaletteModel()
     setDesignTargets(model)
     model.hasLoadedOnce = true
     model.sections = WorktreePaletteSectionBuilder.build(input)
     model.restoreSelection(matching: nil)
     return model
+  }
+
+  /// 作成行の衝突の規則（見本の worktree とブランチ）。
+  static var designNewBranchRules: WorktreeNewBranchRules {
+    let home = NSHomeDirectory()
+    return WorktreeNewBranchRules(
+      localBranches: ["issue/212", "pr-214", "perf/render-batching", "fix/login-blank"],
+      remoteBranches: ["origin/feat/fetch-progress"], remoteBranchesLanded: true,
+      worktreePaths: ["\(home)/wt/issue-212", "\(home)/wt/pr-214"],
+      template: "~/wt/{slug}", repoPath: "\(home)/src/orbe")
+  }
+
+  /// 見本のベースの選択肢（前回 origin/release/0.8・既定 origin/main・現在 issue/212）。
+  static func setDesignBase(_ model: WorktreePaletteModel) {
+    model.newBranchRules = designNewBranchRules
+    model.baseFacts = WorktreeBaseFacts(
+      previous: "origin/release/0.8", defaultBranch: "origin/main", current: "issue/212")
   }
 
   /// worktree パレットの起動先（claude 既定 / shell / codex / agy）。

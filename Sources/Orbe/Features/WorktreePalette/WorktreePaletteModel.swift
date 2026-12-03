@@ -2,17 +2,8 @@ import SwiftUI
 
 /// ⌘T で開く worktree パレットの表示状態（@Observable）。実データ（worktree/branch）をセクションに持ち、
 /// フィルタ・⇥ 起動先切替・⇧⇥ ベース切替・決定の意図をクロージャで外へ配線する（取得と組み立ては
-/// provider と section builder）。タスクから開いたときは、そのタスク（文脈）を ID で持ち、札・先頭の欄・
-/// フッターの副作用は描くたびにストアから引いて導く（タスクが消えたら文脈が無いのと同じ）。
+/// provider と section builder）。
 @Observable final class WorktreePaletteModel {
-  /// 文脈のタスクと worktree の行のタスクの札は、タスクのストア・GitHub の値の置き場・agent の索引から引く。
-  let tasks: TaskStore
-  let githubItems: GitHubItemCache
-  let agents: WorktreeAgentActivity
-  /// 文脈のタスクの ID。⌫ で外すといつもの ⌘T になる。
-  private(set) var taskContextID: Int?
-  /// 先頭の欄がまだ決まらない（provider が rebuild で書く）。決まるまで ↵ を預かる。
-  var taskTargetPending = false
 
   /// 実データセクション（provider が rebuild で差し替える。作成行と一致なしの注記はこの型が足す）。
   var sections: [WorktreePaletteSection] = [] {
@@ -125,29 +116,6 @@ import SwiftUI
   var onOpenWorktree: (String) -> Void = { _ in }
   /// 最新化画面の決定。選んだ作り方で worktree を作って起動する（最新化して／そのまま）。
   var onSettleStale: (WorktreePaletteStaleChoice, WorktreeBranchSync) -> Void = { _, _ in }
-  /// 先頭の欄の入力（`taskInputs`）が変わった・文脈を外した。
-  var onTaskInputsChanged: () -> Void = {}
-  var onTaskContextCleared: () -> Void = {}
-
-  init(
-    tasks: TaskStore = TaskStore(file: nil),
-    githubItems: GitHubItemCache = GitHubItemCache(fetch: { _, _ in }),
-    agents: WorktreeAgentActivity = WorktreeAgentActivity(), task: Int? = nil
-  ) {
-    self.tasks = tasks
-    self.githubItems = githubItems
-    self.agents = agents
-    taskContextID = task
-  }
-
-  /// 入力欄が空の ⌫・札のクリック。文脈を外し、選択を入力の規則へ戻し、いつもの ⌘T へ結び付け直させる。
-  func clearTaskContext() {
-    guard taskContextID != nil, !isLocked else { return }
-    taskContextID = nil
-    selectionFollowsInput = true
-    focus()
-    onTaskContextCleared()
-  }
 
   /// 入力を受け付けない状態（worktree 作成中／預かった ↵ の待ち）。
   var isLocked: Bool { isPreparing || hasPendingActivation }
@@ -240,10 +208,7 @@ import SwiftUI
         return items.isEmpty ? nil : section.with(items: items)
       }
     var visible: [WorktreePaletteSection] = []
-    // 先頭の欄に同じ名前の作成行があれば、入力による作成行は足さない（同じ行を 2 度出さない）。
-    if let name = creatableName,
-      !sections.contains(where: { $0.items.contains { $0.action == .createBranch(name: name) } })
-    {
+    if let name = creatableName {
       visible.append(
         WorktreePaletteSection(
           title: .newBranch, items: [WorktreePaletteSectionBuilder.newBranchItem(name: name)]))
@@ -331,11 +296,9 @@ import SwiftUI
     onCheckBranchName(query)
   }
 
-  /// 入力の規則による選択。入力が空なら先頭の欄の行、無ければ今の worktree の行。入力があれば一致した
-  /// 既存の行の先頭、無ければ作成行。
+  /// 入力の規則による選択。入力が空なら今の worktree の行。入力があれば一致した既存の行の先頭、無ければ作成行。
   private var defaultSelection: Int {
     if query.isEmpty {
-      if case .task = visibleSections.first?.title { return 0 }
       return items.firstIndex(where: \.isCurrent) ?? 0
     }
     return items.firstIndex { item in

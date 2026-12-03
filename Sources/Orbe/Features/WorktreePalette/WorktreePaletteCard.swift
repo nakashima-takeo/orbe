@@ -81,12 +81,6 @@ struct WorktreePaletteCard: View {
     .onChange(of: model.focusToken, initial: true) {
       focus = hasField ? .field : .card
     }
-    // 先頭の欄の入力（文脈のタスクの worktree・主・PR の head）を、開いたときと変わるたびに、描画の外で
-    // provider へ届ける。主の PR の値がまだ無ければ先に頼む（開いている間に主が変わっても）。
-    .onChange(of: model.taskInputs, initial: true) {
-      model.ensurePrimaryPullRequest()
-      model.onTaskInputsChanged()
-    }
   }
 
   /// ヘッダ／バー／フッターの実測高を合算して chrome 高に集約する probe。
@@ -123,10 +117,6 @@ struct WorktreePaletteCard: View {
       switch model.mode {
       case .list:
         Spacer(minLength: Theme.Space.step)
-        if let task = model.task {
-          WorktreePaletteTaskBadge(task: task, onRemove: { model.clearTaskContext() })
-            .padding(.leading, gap)
-        }
         keyCap("⌘T").padding(.leading, gap)
       case .basePicker:
         Spacer(minLength: Theme.Space.step)
@@ -192,9 +182,8 @@ struct WorktreePaletteCard: View {
   }
 
   private var placeholderKey: L10nKey {
-    if model.mode == .basePicker { return .worktreePaletteBaseQueryPlaceholder }
-    return model.task == nil
-      ? .worktreePaletteQueryPlaceholder : .worktreePaletteTaskQueryPlaceholder
+    model.mode == .basePicker
+      ? .worktreePaletteBaseQueryPlaceholder : .worktreePaletteQueryPlaceholder
   }
 
   // MARK: - リスト部
@@ -213,7 +202,7 @@ struct WorktreePaletteCard: View {
               case .note(_, let key): WorktreePaletteEmptyNote(text: l10n.string(key))
               case .item(let index, let item):
                 WorktreePaletteRow(
-                  item: item, task: model.rowTask(item), selected: index == model.selected,
+                  item: item, selected: index == model.selected,
                   // 行タップ（release）＝決定。↵ と同じ funnel を通り、選択移動と実行が一体で走る。
                   onTap: { model.activate(at: index) },
                   // ホバー開始＝選択の追従だけ（決定は走らない）。
@@ -273,9 +262,6 @@ struct WorktreePaletteCard: View {
       repository.isEmpty ? "Worktrees" : "Worktrees · \(repository)"
     case .branches: "Branches"
     case .worktreesAndBranches: "Worktrees・Branches"
-    case .task(let number):
-      number.map { l10n.format(.worktreePaletteSectionTask, "#\($0)") }
-        ?? l10n.string(.worktreePaletteSectionThisTask)
     }
   }
 
