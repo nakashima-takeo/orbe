@@ -204,6 +204,7 @@ extension EditorDiffTests {
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
     pumpMain(until: { diff.placement == .placed }, "前提: 位置を決める")
+    openAllFolds(diff)
     let surface = try engine(diff.newSurface)
     let head = remote.head
     let stale = String(repeating: "0", count: 40)
@@ -376,14 +377,6 @@ extension EditorDiffTests {
     guard let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) else { return false }
     let (first, visible) = surface.viewportLines
     let unit = surface.rows.unit(ofBlock: block)
-    return unit >= Double(first) && unit < Double(first + visible)
-  }
-
-  /// 面 `surface` に、文書の行 `line`（0 始まり）が見えているか。
-  private func shows(_ surface: MetalTextSurface, line: Int) -> Bool {
-    surface.flush()
-    let (first, visible) = surface.viewportLines
-    let unit = surface.rows.unit(ofLine: line)
     return unit >= Double(first) && unit < Double(first + visible)
   }
 

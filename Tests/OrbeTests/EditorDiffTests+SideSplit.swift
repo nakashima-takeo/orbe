@@ -7,10 +7,9 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 並列の diff の左右の幅——境の当たり（境の線に重ねた、押下とカーソルを受ける見えない細い領域）をドラッグすれば境がポインタに
-/// 付いて動き、左右の面の幅が変わって対の行の上端は揃い続け、片側の最小幅で止まる。ダブルクリックで等分に戻る。覚えた比は、
-/// 本体の幅が変わっても保たれ（狭まって最小幅で止めた表示では書き換えない）、同じ連（同じ worktree のタブの並び。
-/// エディターを 1 つ共有する）の別の diff に残り、別の連は等分から始まる。本体が並列の diff でなくなれば、当たりは押下を
-/// 受けない。
+/// 付いて動き、左右の面の幅が変わって対の行の上端は揃い続け、左の面が本体の 20% と 80% の所で止まる。ダブルクリックで等分に
+/// 戻る。覚えた比は、本体の幅が変わっても保たれ、同じ連（同じ worktree のタブの並び。エディターを 1 つ共有する）の別の diff
+/// に残り、別の連は等分から始まる。本体が並列の diff でなくなれば、当たりは押下を受けない。
 ///
 /// 壊れると何が起きるか: 境を掴めない・ドラッグしても面が付いてこない・片側が潰れる。比を変えると左右の行がずれる。ダブルクリックで
 /// 戻した直後に境がまた動く。窓を一度狭めただけで、広げても覚えた比に戻らない。ファイルを替えるたびに等分へ戻る。見えない
@@ -66,7 +65,7 @@ extension EditorDiffTests {
   }
 
   /// 境の線の上は当たりが受け、ドラッグすると境がポインタに付いて動いて左右の面の幅が変わる。同じ中身の長い行が左右で違う段数に
-  /// 折り返されても、対の行の上端は揃う。左右とも最小幅で止まる。
+  /// 折り返されても、対の行の上端は揃う。左の面は本体の 20% と 80% の所で止まる。
   func testDraggingTheDividerMovesItWithThePointerAndKeepsThePairsAligned() throws {
     let long = (0..<40).map { "word\($0)" }.joined(separator: " ")
     try repo.write("a.txt", [long, "one", long, "two"].joined(separator: "\n") + "\n")
@@ -95,9 +94,9 @@ extension EditorDiffTests {
     }
 
     try drag(pane, from: 1000.5, to: 0)
-    XCTAssertEqual(sideWidths(pane, diff), [160, 1240], "左は最小幅で止まる")
-    try drag(pane, from: 160.5, to: 1401)
-    XCTAssertEqual(sideWidths(pane, diff), [1240, 160], "右は最小幅で止まる")
+    XCTAssertEqual(sideWidths(pane, diff), [280, 1120], "左は本体の 20% で止まる")
+    try drag(pane, from: 280.5, to: 1401)
+    XCTAssertEqual(sideWidths(pane, diff), [1120, 280], "右は本体の 20% で止まる")
     try release(pane, at: 1401)
   }
 
@@ -125,27 +124,22 @@ extension EditorDiffTests {
     handle.mouseUp(with: .mouse(.leftMouseUp, at: point, in: window))
   }
 
-  /// 覚えた比は本体の幅に合わせて分け直す。本体が狭まって最小幅で止めた表示と、そこからさらに外へのドラッグは、覚えた比を
-  /// 書き換えない——本体を広げれば覚えた比に戻る。
-  func testTheRememberedRatioSurvivesABodyNarrowedToTheMinimum() throws {
+  /// 覚えた比は本体の幅に合わせて分け直す——狭めてから広げれば、覚えた比の幅に戻る。
+  func testTheRememberedRatioFollowsTheBodyWidth() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(body: 1999)
     let pane = tab.group.view.editor
     let diff = try openSideDiff(tab, "a.txt")
-    try drag(pane, from: 999.5, to: 300.5)
-    try release(pane, at: 300.5)
-    XCTAssertEqual(sideWidths(pane, diff), [300, 1698], "前提: 比は 300 / 1998")
+    try drag(pane, from: 999.5, to: 500.5)
+    try release(pane, at: 500.5)
+    XCTAssertEqual(sideWidths(pane, diff), [500, 1498], "前提: 比は 500 / 1998")
 
     resize(window, body: 1500)
-    XCTAssertEqual(sideWidths(pane, diff), [225, 1274], "本体の幅が変われば、同じ比で分け直す")
+    XCTAssertEqual(sideWidths(pane, diff), [375, 1124], "本体の幅が変われば、同じ比で分け直す")
     resize(window, body: 1000)
-    XCTAssertEqual(sideWidths(pane, diff), [160, 839], "比のままでは最小幅を割るので、最小幅で止める")
-    try drag(pane, from: 160.5, to: 110.5)
-    try release(pane, at: 110.5)
-    XCTAssertEqual(sideWidths(pane, diff), [160, 839], "最小幅より外へは動かない")
-
+    XCTAssertEqual(sideWidths(pane, diff), [250, 749])
     resize(window, body: 1999)
-    XCTAssertEqual(sideWidths(pane, diff), [300, 1698], "広げれば覚えた比に戻る")
+    XCTAssertEqual(sideWidths(pane, diff), [500, 1498], "広げれば覚えた比に戻る")
   }
 
   /// 分け方は連ごとに 1 つ——同じ連で別のファイルの diff を開いても残り、別の連の diff は等分から始まる。

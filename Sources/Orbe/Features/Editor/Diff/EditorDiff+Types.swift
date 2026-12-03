@@ -2,6 +2,15 @@ import Foundation
 import OrbeEditorCore
 
 extension EditorDiff {
+  /// 畳みの状態——利用者が開いた未変更行（古い側の行）と、最後に置いた畳み（古い側の区間の昇順。面は畳みをこの並びの
+  /// 添字で指す）。どれも古い側の文書 `old` の行で数え、古い側の文書が替われば捨てる——古い側は作業ツリーの編集で動かない
+  /// ので、それまでは行をずらさずに持てる。
+  struct Folding {
+    weak var old: RevisionDocument?
+    var opened = IndexSet()
+    var placed: [DiffFolds.Fold] = []
+  }
+
   /// 識別——根・根からの相対パス・種類。
   struct Key: Hashable {
     let root: String

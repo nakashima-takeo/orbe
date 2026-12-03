@@ -270,6 +270,9 @@ struct FrameMaterial: Sendable {
   var zoneSelection: ZoneSelectionMaterial?
   /// 行の頭の印の絵と引いている範囲（ポインタが印を出せる行に乗っているか、引いている間だけ）。
   var leadingMark: LeadingMarkMaterial?
+  /// 帯のアイコン（帯が字とアイコンを持つ間だけ）と、強調する帯の畳み（ポインタが帯に乗っている間だけ）。
+  var foldBandIcons: FoldBandIcons?
+  var foldHover: Int?
   /// 本文の選択の地とキャレット。`focused` は「本文が主で、面に焦点がある」。
   var caret = CaretMaterial()
   /// まだ解いていないかもしれない横の「見えるところまで」（本文を変えて見せない取引は、古い区間を捨てる）。

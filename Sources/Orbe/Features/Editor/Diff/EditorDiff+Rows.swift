@@ -3,9 +3,10 @@ import OrbeEditorCore
 
 /// 並び——見せている見せ方の見え方を面に載せる。
 extension EditorDiff {
-  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。
-  /// 文書のハンクが変わるたびに呼ばれ（編集でハンクをずらしたときは、その編集の知らせの中で）、同じ並びの押し直しは
-  /// 面が何もしない。見え方を載せる・結ぶ・コメントの層が絵の差し込みを置いた面へ写す、は面への 1 つの取引にまとめ、面が
+  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。畳みは、そのときの行差分と開いた区間から
+  /// 導き直す（行の数を変える編集の後も、編集の知らせの中で導き直すので、畳みが変更行に掛からない）。
+  /// 文書のハンクの値が変わるたびに呼ばれ（編集でハンクをずらしたときは、その編集の知らせの中で）、同じ並びを押し直しても
+  /// 面は何もしない。見え方を載せる・結ぶ・コメントの層が絵の差し込みを置いた面へ写す、は面への 1 つの取引にまとめ、面が
   /// 確定した後に、コメントの層が入力欄の主の行き先を決め、並びから位置を決めて置く（初めての位置決め・位置の引き継ぎ・
   /// スレッドを見せる頼み・見えている削除行）。`settled` は、その後に行う仕事（見え方を載せなかったときは行わない）。
   func applyRows(then settled: (() -> Void)? = nil) {
@@ -13,27 +14,34 @@ extension EditorDiff {
       let (hunks, newSide) = currentRows
     else { return }
     let notes = comments?.notes(shown: revisionHunksSides?.texts) ?? DiffRows.Notes()
+    let folds = foldRows(hunks, newSide: newSide, notes: notes)
     var left: (any TextSurface)?
     surfaces.transact {
       switch mode {
       case .inline:
-        var rows = DiffRows.inline(hunks, new: newSide, notes: notes)
+        var rows = DiffRows.inline(hunks, new: newSide, notes: notes, folds: folds)
         rows.source = old
         rows.leadingMarkTarget = comments
+        rows.foldTarget = self
         look(
           comments == nil ? DiffStyle.inline : DiffStyle.pullRequestInline, rows,
-          absent: newSide.isAbsent
+          band: DiffFoldBand.labeled(surfaces.language()), absent: newSide.isAbsent
         ).apply(to: surface)
       case .side:
-        var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: notes)
+        var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: notes, folds: folds)
         rows.left.leadingMarkTarget = comments
         rows.right.leadingMarkTarget = comments
+        rows.left.foldTarget = self
+        rows.right.foldTarget = self
         let presentation = comments == nil ? DiffStyle.side : DiffStyle.pullRequestSide
         left = oldSurface ?? makeOldSurface()
         if let left {
-          look(presentation, rows.left, absent: oldSide.isAbsent).apply(to: left)
+          look(
+            presentation, rows.left, band: DiffFoldBand.labeled(surfaces.language()),
+            absent: oldSide.isAbsent
+          ).apply(to: left)
         }
-        look(presentation, rows.right, absent: newSide.isAbsent)
+        look(presentation, rows.right, band: DiffFoldBand.plain, absent: newSide.isAbsent)
           .apply(to: surface)
         if let left, oldSurface == nil {
           oldSurface = left
@@ -54,6 +62,28 @@ extension EditorDiff {
     }
   }
 
+  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
+  func viewportDidChange() {
+    guard presented != nil, let surface = newSurface else { return }
+    if placement != .placed || carried != nil { placeFirstView(on: surface) }
+    revealRequestedThread()
+    sendVisibleRemovedLines(on: surface)
+  }
+
+  /// 新しい側の文書のハンクが変わった（作り直す）か、値は変わらずに追いついた（並びは変わらないので、初めての位置決め
+  /// だけを進める——Files で開いていた文書の差分を開いたとき、ハンクの値は同じまま追いつく）。
+  func hunksDidChange(_ change: EditorDocument.HunksChange) {
+    switch change {
+    case .changed:
+      sourcesDidChange()
+    case .caughtUp:
+      guard presented != nil, !stale, let surface = newSurface,
+        placement != .placed || carried != nil
+      else { return }
+      placeFirstView(on: surface)
+    }
+  }
+
   /// インラインなら、新しい側の面 `surface` に見えている削除行（古い側の行）を古い側の文書へ渡し、その色を先に作らせる。
   /// 並びを置くたびにも渡す——隠れている間や見せている間に作り直した古い側の文書は、見えている範囲をまだ受けていない。
   func sendVisibleRemovedLines(on surface: any TextSurface) {
@@ -61,8 +91,32 @@ extension EditorDiff {
     let viewport = surface.viewport
     old.setVisible(
       lines: DiffRows.oldLines(
-        from: surface.lineRow(of: viewport.top), count: Int(viewport.visibleLines.rounded(.up)),
-        hunks))
+        from: surface.lineRow(of: viewport.top), runs: viewport.lines,
+        count: Int(viewport.visibleLines.rounded(.up)), hunks))
+  }
+
+  /// 行差分 `hunks`（新しい側の大きさ `newSide`）の畳み。注記の絵が付いた行（PR のスレッドと書いている欄）は畳まない。
+  /// 古い側の文書が替わっていれば、畳みの状態を捨ててから導く。
+  private func foldRows(_ hunks: [LineHunk], newSide: DiffRows.Side, notes: DiffRows.Notes)
+    -> [DiffFolds.Fold]
+  {
+    var kept = (old: IndexSet(), new: IndexSet())
+    for zone in notes.zones {
+      switch zone.version {
+      case .old: kept.old.insert(zone.line)
+      case .new: kept.new.insert(zone.line)
+      }
+    }
+    if folding.old !== old { folding = Folding(old: old) }
+    folding.placed = DiffFolds.folds(
+      hunks, old: oldSide, new: newSide, opened: folding.opened, kept: kept)
+    return folding.placed
+  }
+
+  /// 古い側の行の区間 `lines` を開いた区間に足し、並びを置き直す。
+  func openFolds(_ lines: [Range<Int>]) {
+    for range in lines { folding.opened.insert(integersIn: range) }
+    applyRows()
   }
 
   /// 面に初めて見せる位置へ送る——位置を決めた後に作り直した面なら前の面で先頭に見えていた所、まだなら、開いた時点に
@@ -135,12 +189,14 @@ extension EditorDiff {
   /// diff が自分で並びを置き直す。
   var oldReplacesWhole: Bool { oldSource == .some(nil) || !oldIsBase }
 
-  /// 見え方。版が無い側（`absent`）の面は、エディターの都合で持つ空の行に番号を描かない（存在しない行を番号付きで出さない）。
+  /// 見え方——見せ方の構成に、面の畳みの帯 `band` を添えたもの。版が無い側（`absent`）の面は、エディターの都合で持つ空の行に
+  /// 番号を描かない（存在しない行を番号付きで出さない）。
   private func look(
-    _ presentation: SurfacePresentation, _ rows: SurfaceRows, absent: Bool
+    _ presentation: SurfacePresentation, _ rows: SurfaceRows, band: FoldBand, absent: Bool
   ) -> SurfaceLook {
     var presentation = presentation
     presentation.numbersOwnLines = !absent
+    presentation.foldBand = band
     return SurfaceLook(presentation: presentation, rows: rows)
   }
 
@@ -160,5 +216,18 @@ extension EditorDiff {
     surface.reveal(
       from: lines.lowerBound > 0 ? .lastSegment(of: lines.lowerBound - 1) : .head(of: 0),
       to: RowPosition(line: lines.upperBound), policy: .center)
+  }
+}
+
+extension EditorDiff: SurfaceFoldTarget {
+  /// キャレットが畳みに入った——その畳みを開く（置き直しは、面が確定している取引に入る）。
+  func surface(_ surface: any TextSurface, didEnterFolds folds: IndexSet) {
+    openFolds(folds.compactMap { $0 < folding.placed.count ? folding.placed[$0].old : nil })
+  }
+
+  /// 畳みの帯が押された——その畳みを開く。
+  func surface(_ surface: any TextSurface, didPressFold fold: Int) {
+    guard fold < folding.placed.count else { return }
+    openFolds([folding.placed[fold].old])
   }
 }

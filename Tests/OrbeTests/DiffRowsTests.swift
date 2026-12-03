@@ -117,7 +117,8 @@ final class DiffRowsTests: OrbeTestCase {
   }
 
   /// インラインの見えている先頭から古い側の行を写す——差し込み（削除行）の中の段はその削除行、追加の区間の中は区間の後の
-  /// 古い側の行、文脈はずれた分。壊れると、見えている削除行の色が後回しになる。
+  /// 古い側の行、文脈は、ずれた分。畳みで割れた見えている区間は、区間ごとに区間の頭から写す。壊れると、見えている削除行の色が
+  /// 後回しになる。
   func testTheOldLinesInViewFollowTheTopOfTheInlineRows() {
     let (old, new) = sample
     let sample = hunks(old, new)
@@ -132,15 +133,23 @@ final class DiffRowsTests: OrbeTestCase {
       "末尾の文脈": (LineRow(line: 12), 5),
     ]
     for (message, (top, first)) in cases {
-      XCTAssertEqual(DiffRows.oldLines(from: top, count: 3, sample), first...(first + 3), message)
+      XCTAssertEqual(
+        DiffRows.oldLines(from: top, runs: [top.line...99], count: 3, sample),
+        [first...(first + 3)],
+        message)
     }
+    XCTAssertEqual(
+      DiffRows.oldLines(from: LineRow(line: 0), runs: [0...1, 12...12], count: 3, sample),
+      [0...3, 5...6], "区間の下の削除行を含み、畳みの下の区間は区間の頭の古い側の行から")
     let removed = DiffRows.hunks(
       old: TextRope(lines((0..<199).map(String.init))), new: nil, limit: EditorDiff.hunkLimit)
     XCTAssertEqual(
-      DiffRows.oldLines(from: LineRow(line: 0, offset: -100), count: 40, removed), 100...140,
+      DiffRows.oldLines(
+        from: LineRow(line: 0, offset: -100), runs: [0...0], count: 40, removed), [100...140],
       "消したファイルの途中は、見えている削除行から")
     XCTAssertEqual(
-      DiffRows.oldLines(from: LineRow(line: 0, offset: .min), count: 40, removed), 0...40,
+      DiffRows.oldLines(from: LineRow(line: 0, offset: .min), runs: [0...0], count: 40, removed),
+      [0...40],
       "消したファイルの頭")
   }
 

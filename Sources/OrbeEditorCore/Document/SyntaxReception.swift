@@ -63,16 +63,10 @@ struct SyntaxReception {
     return changedRoles
   }
 
-  /// 見えている行 `lines`（最新の版の行）を裏へ渡す。次の区切りから、そこを先に作る。
-  mutating func setVisible(_ lines: ClosedRange<Int>) {
+  /// 見えている行の区間の配列 `lines`（最新の版の行）を裏へ渡す。次の区切りから、そこを先に作る。
+  mutating func setVisible(_ lines: [ClosedRange<Int>]) {
     visibleRequest += 1
     worker?.setVisible(lines, request: visibleRequest)
-  }
-
-  /// 面の見えている範囲 `viewport` に掛かる行。
-  static func lines(of viewport: TextViewport) -> ClosedRange<Int> {
-    let first = viewport.top.line
-    return first...(first + Int(viewport.visibleLines.rounded(.up)))
   }
 
   /// 初めて画面に出す直前に呼ぶ。初めてで、見えている範囲の色が揃っていなければ（`ready` が偽）、裏の仕事の優先度を上げて

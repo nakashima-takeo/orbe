@@ -221,13 +221,36 @@ extension MetalTextSurface {
   }
 
   /// 見えている範囲。先頭は縦の並びで先頭に見えている所（段の粒度の位置）で、端を越えて見せている分は端で数える。見えて
-  /// いる高さが無ければ nil。
+  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。
   private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
     -> TextViewport?
   {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
+    let top = limits.clampedY(position)
+    let lineCount = text.lineCount
+    let first = rows.item(atY: top)
+    let key = ViewportLineRunsKey(
+      top: top, height: limits.viewport.y, lineCount: lineCount, rows: rows.version)
+    let lines: [ClosedRange<Int>]
+    if let cached = viewportLineRuns, cached.key == key {
+      lines = cached.lines
+    } else {
+      lines =
+        rows.lines(from: first, to: top + limits.viewport.y, lineCount: lineCount)
+        .map(rows.visibleRuns(in:)) ?? []
+      viewportLineRuns = (key, lines)
+    }
     return TextViewport(
-      top: rows.position(atY: limits.clampedY(position), lineCount: text.lineCount),
-      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight))
+      top: rows.position(of: first, atY: top, lineCount: lineCount),
+      visibleLines: CGFloat(limits.viewport.y / limits.lineHeight), lines: lines)
   }
+}
+
+/// 見えている範囲の行の区間の配列を出し直すかを決めるキー——縦の位置・見えている高さ・文書の行の数・縦の並びの版。どれも
+/// 前と同じなら、前に出した配列を使う。
+struct ViewportLineRunsKey: Equatable {
+  var top: Double
+  var height: Double
+  var lineCount: Int
+  var rows: Int
 }

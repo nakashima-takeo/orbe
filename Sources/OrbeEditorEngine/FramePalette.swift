@@ -87,6 +87,8 @@ struct FramePalette: Equatable, Sendable {
   var leadingMark: FrameColor?
   /// 面が行を揃えるために作る空きの地（構成が当てる行の型の地。無ければ nil）。
   var gap: LineFill?
+  /// 帯の色（構成が帯を持たなければ nil）。
+  var foldBand: FoldBandInk?
 
   /// 役割 `role` の字の色（役割が無ければ本文の色）。
   func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
@@ -150,7 +152,22 @@ struct FramePalette: Equatable, Sendable {
     }
     leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
     gap = lineStyle(presentation.gapStyle)?.background
+    foldBand = presentation.foldBand.map { band in
+      FoldBandInk(
+        background: resolve(band.background), hoverBackground: resolve(band.hoverBackground),
+        line: resolve(band.lineColor), text: band.label.map { ink($0.color) },
+        hoverText: band.label.map { ink($0.hoverColor) })
+    }
   }
+}
+
+/// 帯の色を外観で解いたもの——地・ポインタが乗った帯の地・線・字（字が無ければ nil）・ポインタが乗った帯の字。
+struct FoldBandInk: Equatable, Sendable {
+  var background: FrameColor
+  var hoverBackground: FrameColor
+  var line: FrameColor
+  var text: InkColor?
+  var hoverText: InkColor?
 }
 
 /// 行の上書きを外観で解いた色——行の地と頭の線の色。

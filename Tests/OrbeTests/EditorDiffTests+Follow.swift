@@ -120,7 +120,7 @@ extension EditorDiffTests {
   }
 
   /// index が変わってステージ済み diff の新しい側が替わっても（並びの形は同じでも）、面は新しい index の本文を、同じ diff
-  /// を開き直したのと同じ絵で描き、見えていた先頭の行を先頭に保つ（末尾が見えている位置でも）。
+  /// を開き直したのと同じ絵で描き、見えていた先頭の行を先頭に保つ（末尾が見えている位置でも。開いた畳みも保つ）。
   func testAStagedDiffFollowsTheIndexAndKeepsTheTopLine() throws {
     var lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -132,11 +132,13 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
-    pumpMain(until: { diff.placement == .placed }, "最初の変更区間へ送る")
+    pumpMain(until: { diff.placement == .placed }, "位置を決める")
+    openAllFolds(diff)
     let before = try engine(diff.newSurface)
+    let top = 190
+    before.scroll(toFirstLine: CGFloat(top))
     before.flush()
-    let top = before.viewport.top.line
-    XCTAssertGreaterThan(top, 0, "前提: 最初の変更区間へ送られている")
+    XCTAssertEqual(before.viewport.top.line, top, "前提: 開いた畳みの中の行を先頭に見る")
     let stale = try textPixels(before)  // 前の本文を一度描かせる（描いた行は面が持ち続ける）
 
     lines[195] = "again 195, now a longer line"
@@ -153,9 +155,9 @@ extension EditorDiffTests {
     let (other, _) = self.tab()
     let fresh = try other.group.editor.openDiff(id("long.txt", .staged))
     waitRows(fresh, "開き直した diff") { !$0.isEmpty }
+    pumpMain(until: { fresh.placement == .placed }, "開き直した diff の位置を決める")
+    openAllFolds(fresh)
     let freshSurface = try engine(fresh.newSurface)
-    pumpMain(until: { freshSurface.viewport.top.line > 0 }, "面が大きさを持ち、最初の変更区間へ送られる")
-    // 絵は同じ位置で比べる（送られる位置の端数は、開き方——最初の変更区間へ送るか、前の面の先頭の行を引き継ぐか——で違う）。
     for surface in [after, freshSurface] { surface.scroll(toFirstLine: CGFloat(top)) }
     let expected = try textPixels(freshSurface)
     XCTAssertTrue(stale != expected, "前提: 前の本文の絵とは違う")

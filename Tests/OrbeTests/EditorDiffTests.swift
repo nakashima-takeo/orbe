@@ -22,56 +22,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "four lines"]).isSuccess)
   }
 
-  /// 根のタブを窓に載せる。タブ（連とセッション）は、製品で workspace が持つのと同じく、このテストがテストの終わりまで持つ——
-  /// pane は連が生きている間だけ本体を見せるので、呼び手がタブを捨てても diff と文書の持ち主が残る。
-  /// 窓の幅は `width`。左の列は開いているので、既定の 900 なら diff はインライン、`sideWidth` なら並列で出る。
-  func tab(width: CGFloat = 900, height: CGFloat = 400) -> (TerminalTab, NSWindow) {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let window = hostEditor(tab, width: width, height: height)
-    tab.group.view.editor.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    addTeardownBlock { withExtendedLifetime(tab) {} }
-    return (tab, window)
-  }
-
-  /// 左の列を既定の幅で開いて、本体の幅がちょうど並列の境の値になる窓の幅。
-  static let sideWidth =
-    Theme.Layout.editorDiffSideWidth + Theme.Layout.editorSidebar + Theme.Stroke.hairline
-
-  /// 窓の幅を `width` にして配置する（本体の幅が変わり、見せ方が決まり直す）。
-  func resize(_ window: NSWindow, width: CGFloat) {
-    window.setContentSize(NSSize(width: width, height: window.frame.height))
-    window.contentView?.layoutSubtreeIfNeeded()
-  }
-
-  func id(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
-    EditorDiff.Key(root: repo.root, path: path, kind: kind)
-  }
-
-  func engine(_ surface: (any TextSurface)?) throws -> MetalTextSurface {
-    try XCTUnwrap(surface as? MetalTextSurface)
-  }
-
-  /// 見せている diff の並びが `ready` を満たすまで待つ。
-  func waitRows(
-    _ diff: EditorDiff, _ message: String, file: StaticString = #filePath, line: UInt = #line,
-    _ ready: (RowLayout) -> Bool
-  ) {
-    pumpMain(
-      until: {
-        guard let surface = diff.newSurface as? MetalTextSurface else { return false }
-        return diff.content == .ready && ready(surface.rows)
-      }, message, file: file, line: line)
-  }
-
-  func removedLines(_ rows: RowLayout) -> [Int] {
-    rows.contents.flatMap { content -> [Int] in
-      guard case .lines(let lines) = content else { return [] }
-      return lines.compactMap(\.line)
-    }
-  }
-
   // MARK: - 作業ツリー
 
   /// 作業ツリー diff は index の版 ↔ 文書。インラインでは削除行が古い側（index の本文）の行を指す差し込みになり、追加の
@@ -94,7 +44,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(surface.rows.style(ofLine: 1), DiffStyle.added)
     XCTAssertNil(surface.rows.style(ofLine: 2))
     XCTAssertEqual(surface.rows.style(ofLine: 4), DiffStyle.added)
-    XCTAssertEqual(surface.presentation, DiffStyle.inline)
+    XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
     XCTAssertTrue(pane.focusTarget === surface.responder, "焦点の行き先は diff の面")
     XCTAssertEqual(
       tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
@@ -261,7 +211,7 @@ final class EditorDiffTests: OrbeTestCase {
   // MARK: - 並列
 
   /// 並列は古い側の面と新しい側の面を左右に並べてスクロールを共にし、インラインへ戻せば古い側の面は閉じる。切り替えても
-  /// 見えている先頭の新しい側の行は保たれ、選んだ見せ方は全部の diff に効く。
+  /// 見えている先頭の新しい側の行と開いた畳みは保たれ、選んだ見せ方は全部の diff に効く。
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
     let lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -275,11 +225,13 @@ final class EditorDiffTests: OrbeTestCase {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
     waitRows(diff, "インライン") { !$0.isEmpty }
-    pumpMain(until: { diff.placement == .placed }, "最初の変更区間へ送る")
+    pumpMain(until: { diff.placement == .placed }, "位置を決める")
+    openAllFolds(diff)
     let right = try engine(diff.newSurface)
+    right.scroll(toFirstLine: 100)
     right.flush()
     let first = right.viewport.top
-    XCTAssertGreaterThan(first.line, 0, "最初の変更区間へ送られている")
+    XCTAssertEqual(first.line, 100, "前提: 開いた畳みの中の行を先頭に見る")
 
     resize(window, width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil && diffSurfaceCount(pane) == 2 }, "並列の 2 面")
@@ -288,7 +240,8 @@ final class EditorDiffTests: OrbeTestCase {
     try {
       let left = try XCTUnwrap(held)
       XCTAssertTrue(left.partner === right, "スクロールを共にする")
-      XCTAssertEqual(right.presentation, DiffStyle.side)
+      XCTAssertEqual(right.presentation, Self.banded(DiffStyle.side, DiffFoldBand.plain))
+      XCTAssertEqual(left.presentation.foldBand, Self.labeledBand, "字とアイコンは左の面の帯だけ")
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)
       XCTAssertEqual(right.rows.style(ofLine: 150), DiffStyle.added)
       right.flush()
@@ -302,7 +255,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertNil(right.partner, "共有が外れる")
     held = nil
     pumpMain(until: { released == nil }, "古い側の面は手放される")
-    XCTAssertEqual(right.presentation, DiffStyle.inline)
+    XCTAssertEqual(right.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
     right.flush()
     XCTAssertEqual(right.viewport.top, first)
   }
@@ -370,13 +323,4 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(tab.group.groupState()?.editor.screen, .changes)
     XCTAssertEqual(tab.group.editorLocation, .root(repo.root))
   }
-}
-
-extension EditorDiff {
-  /// diff の根のサービス（テストの略記。出どころが握っている間は同じもの）。
-  var files: RootFiles { RootFiles.shared(for: id.root) }
-  /// 根のサービスの知らせを受ける出どころ（テストの略記。作業ツリーとステージ済み）。
-  var rootObserver: RootFilesObserver? { source as? RootFilesObserver }
-  /// 作業ツリー diff の出どころ（テストの略記）。
-  var workingTree: EditorDiffWorkingTree? { source as? EditorDiffWorkingTree }
 }

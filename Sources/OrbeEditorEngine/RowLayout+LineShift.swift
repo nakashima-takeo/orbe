@@ -65,6 +65,8 @@ extension RowLayout {
     let total: Int
     let firstRow: Int
     let lastRow: Int
+    /// どの編集も行の数を変えない。
+    let keepsLineCounts: Bool
 
     init(changes: [LineChange], before: TextRope) {
       self.changes = changes
@@ -72,6 +74,7 @@ extension RowLayout {
       total = changes.reduce(0) { $0 + $1.delta }
       firstRow = changes[0].rows.lowerBound
       lastRow = changes.map(\.rows.upperBound).max() ?? 0
+      keepsLineCounts = changes.allSatisfy { $0.delta == 0 }
     }
 
     /// 昇順の境の列 `lines` をずらす（値が最初の編集の行以下の境は、付き先が編集より前にあるので動かない）。値の変わった
@@ -90,9 +93,11 @@ extension RowLayout {
     }
 
     /// 昇順の `count` 個の境（`lineAt` で引く）のうち、書き換える添字の範囲。値の変わる境が無ければ nil。読むだけで決めてから
-    /// 書く——並びの列は描く材料と共有しているので、書くと列全体がコピーされる。行の数を変えない束では、最後の編集の行より
-    /// 後ろの境は動かないので、そこで走査を止める。
+    /// 書く——並びの列は描く材料と共有しているので、書くと列全体がコピーされる。どの編集も行の数を変えない束は、編集の中の
+    /// 境だけを読む（→ `movingInside`）。行を増やす編集と減らす編集が打ち消し合って、束の全体では行の数が変わらない場合、
+    /// 最後の編集の行より後ろの境は動かないので、そこで走査を止める。
     private func moving(_ count: Int, _ lineAt: (Int) -> Int) -> Range<Int>? {
+      if keepsLineCounts { return movingInside(count, lineAt) }
       let start = RowLayout.count(count, atOrBelow: firstRow, lineAt)
       var end = start
       var moves = false
@@ -106,6 +111,22 @@ extension RowLayout {
         end += 1
       }
       return moves ? start..<end : nil
+    }
+
+    /// どの編集も行の数を変えない束で、`moving` と同じ範囲を、編集の中の境だけを読んで決める。動きうるのは、付き先を編集が
+    /// 消した境（編集の始まりの行の後へ寄る）だけで、それは編集の始まりの行 r と終わりの行 e について r + 2...e + 1 の境である。
+    /// 行 1 つの中の編集（打鍵の多く）にはそのような境が無いので、境の列を読まない。編集の間の境は、前の編集の行の増減が 0
+    /// なので動かない。
+    private func movingInside(_ count: Int, _ lineAt: (Int) -> Int) -> Range<Int>? {
+      var range: Range<Int>?
+      for change in changes where change.rows.upperBound > change.rows.lowerBound {
+        let from = RowLayout.count(count, atOrBelow: change.rows.lowerBound + 1, lineAt)
+        let to = RowLayout.count(count, atOrBelow: change.rows.upperBound + 1, lineAt)
+        for index in from..<to where shifted(lineAt(index)) != lineAt(index) {
+          range = min(range?.lowerBound ?? index, index)..<(index + 1)
+        }
+      }
+      return range
     }
 
     /// 境 `boundary` の編集の後の値。

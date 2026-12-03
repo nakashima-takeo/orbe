@@ -47,6 +47,9 @@ public struct VersionedEdit: Sendable {
   /// 中身を変えた行。
   public let rows: EditedRows
 
+  /// 行の数を変える編集か。行の数を変えない編集はハンクを変えない（→ `track`）。
+  var shiftsLines: Bool { rows.newEnd != rows.oldEnd }
+
   /// 当てた順の編集の列（どれもその直前の本文の座標）で、最初の編集の前の本文に対するハンク（`LineDiff` の出力と同じ形）を、
   /// 最後の編集の後の本文に対する同じ形のハンクへ写す。行の数を変える編集ごとに、変えた行を区間に入れ、それと重なる・接する
   /// 区間と 1 つにつなぎ（最小とは限らない）、後ろの区間を行の増減ぶんずらす。行の数を変えない編集は区間を変えない（区間の
@@ -60,9 +63,9 @@ public struct VersionedEdit: Sendable {
     var back: [LineHunk] = []
     var shift = 0
     for edit in edits {
+      guard edit.shiftsLines else { continue }
       let rows = edit.rows
       let delta = rows.newEnd - rows.oldEnd
-      guard delta != 0 else { continue }
       while let top = back.last, top.newLines.upperBound + shift < rows.start {
         front.append(top.shifted(by: shift))
         back.removeLast()

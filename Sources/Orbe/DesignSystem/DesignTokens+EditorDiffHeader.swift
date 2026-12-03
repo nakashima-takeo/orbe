@@ -7,12 +7,14 @@ extension Theme.Typography {
   static let editorDiffHeaderName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
   static let editorDiffHeaderBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   static let editorDiffHeaderLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  /// diff の畳んだ未変更行の帯の字（sans 11.5）。
+  static let editorDiffFold = NSFont.systemFont(ofSize: 11.5, weight: .regular)
 }
 
 extension Theme.Layout {
   /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・未保存の丸・
   /// 状態の字の幅・区切り線の高さとその左右の空き・下の影が帯の下にはみ出す高さ。
-  static let editorDiffHeader: CGFloat = 32
+  static let editorDiffHeader: CGFloat = 36
   static let editorDiffHeaderGap: CGFloat = 8
   static let editorDiffHeaderLeading: CGFloat = 12
   static let editorDiffHeaderLeadingPullRequest: CGFloat = 18
@@ -26,7 +28,7 @@ extension Theme.Layout {
 
 extension Theme.Opacity {
   /// 差分のファイルの見出しの地（`surfaceInk` の α）・下端の線と区切り線（hairline の α）。
-  static let editorDiffHeaderGround: Double = 0.035
-  static let editorDiffHeaderLine: Double = 0.07
+  static let editorDiffHeaderGround: Double = 0.10
+  static let editorDiffHeaderLine: Double = 0.14
   static let editorDiffHeaderDivider: Double = 0.15
 }

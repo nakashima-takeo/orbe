@@ -35,13 +35,15 @@ public struct SurfacePresentation: Equatable {
   /// 塗らない）。当てる先は、項目の高さのうち段の数を超える分（字の無い段）と、相手と同じ高さの空き
   /// （`RowInsertion.Content.gap`）。塗るのは型の地だけ。
   public var gapStyle: Int?
+  /// 畳みの帯の見え方（nil なら帯を出さず、畳んだ行は高さ 0）。
+  public var foldBand: FoldBand?
 
   public init(
     showsMinimap: Bool = true, numberColumns: Int = 1, numbersOwnLines: Bool = true,
     numberWidth: CGFloat? = nil,
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
-    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil
+    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -55,6 +57,7 @@ public struct SurfacePresentation: Equatable {
     self.lineOverrides = lineOverrides
     self.leadingMark = leadingMark
     self.gapStyle = gapStyle
+    self.foldBand = foldBand
   }
 
   /// コードの面の構成。
@@ -127,4 +130,78 @@ public struct LeadingMark: Equatable {
     self.image = image
     self.dragOverride = dragOverride
   }
+}
+
+/// 畳みの帯——空でない畳み（`SurfaceRows.folds`）1 つにつき、畳みの最初の行の位置（同じ境に置いた差し込みの下）に、面の幅
+/// いっぱいに出す横長の表示。帯は畳みの高さを占め、地・上下の線・字とアイコン（`label`）の決まった形で、面が見えている
+/// 帯だけを描く。重なりは行の型の地の上で、本文の字・行番号の字・縦スクロールバーの下。ポインタが乗った帯は、ホバーの地と
+/// 色で描く——スクロールを共にする 2 面では、どちらかの面でポインタが乗った帯と同じ添字の畳みの帯を、両方の面で描く。
+/// 帯の全体が 1 つの押せる場所で、押して同じ帯の上で離せば、畳みの受け手へ知らせる（→ `SurfaceFoldTarget`）。色は名前つき
+/// （dynamic）の NSColor を渡し、外観は面が描くときに解く。
+public struct FoldBand: Equatable {
+  /// 帯の高さ（pt）。
+  public var height: CGFloat
+  /// 地と、ポインタが乗った帯の地。
+  public var background: NSColor
+  public var hoverBackground: NSColor
+  /// 帯の上端と下端の内側に引く線の色と太さ（pt）。
+  public var lineColor: NSColor
+  public var lineWidth: CGFloat
+  /// 字とアイコン（nil なら地と線だけ）。
+  public var label: FoldBandLabel?
+
+  public init(
+    height: CGFloat, background: NSColor, hoverBackground: NSColor, lineColor: NSColor,
+    lineWidth: CGFloat, label: FoldBandLabel?
+  ) {
+    self.height = height
+    self.background = background
+    self.hoverBackground = hoverBackground
+    self.lineColor = lineColor
+    self.lineWidth = lineWidth
+    self.label = label
+  }
+}
+
+/// 帯の字とアイコン——帯の左端から `leading` の所に、縦の中央にアイコン、その右に `spacing` を空けて、畳んだ行の数から作る
+/// 文言を 1 行（帯の縦の中央の基線）に描く。アイコンの画像は外観と倍率で面が描くので、名前つき（dynamic）の色で描く。
+/// 画像と文言は同一性で比べるので、同じ見え方には同じ参照を渡す。
+public struct FoldBandLabel: Equatable {
+  public var leading: CGFloat
+  /// アイコンの一辺（pt）と画像（ポインタが乗った帯の画像）。
+  public var imageSize: CGFloat
+  public var image: NSImage
+  public var hoverImage: NSImage
+  public var spacing: CGFloat
+  /// 字の書体と色（ポインタが乗った帯の色）と文言。
+  public var font: NSFont
+  public var color: NSColor
+  public var hoverColor: NSColor
+  public var text: FoldBandText
+
+  public init(
+    leading: CGFloat, imageSize: CGFloat, image: NSImage, hoverImage: NSImage, spacing: CGFloat,
+    font: NSFont, color: NSColor, hoverColor: NSColor, text: FoldBandText
+  ) {
+    self.leading = leading
+    self.imageSize = imageSize
+    self.image = image
+    self.hoverImage = hoverImage
+    self.spacing = spacing
+    self.font = font
+    self.color = color
+    self.hoverColor = hoverColor
+    self.text = text
+  }
+}
+
+/// 帯の文言——畳んだ行の数から作る。面は描画スレッドから呼ぶ。
+public final class FoldBandText: Equatable, Sendable {
+  public let make: @Sendable (Int) -> String
+
+  public init(_ make: @escaping @Sendable (Int) -> String) {
+    self.make = make
+  }
+
+  public static func == (lhs: FoldBandText, rhs: FoldBandText) -> Bool { lhs === rhs }
 }

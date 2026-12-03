@@ -109,7 +109,7 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       switch surface.target(at: point) {
       case .body: surface.bodySite
       case .field(let site): site
-      case .button, .zoneText, .zoneSpace, .leadingMark: nil
+      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand: nil
       }
     return site === primary ? site : nil
   }

@@ -197,6 +197,8 @@ enum L10n {
       "このパスは HEAD にも index にもないため、差分を表示できません",
       "Can't show the diff: the path is neither in HEAD nor in the index"
     ),
+    .editorDiffFoldOne: ("未変更の %lld 行を表示", "Show %lld unchanged line"),
+    .editorDiffFoldOther: ("未変更の %lld 行を表示", "Show %lld unchanged lines"),
 
     // MARK: Editor 面（骨: 上のバー）
     .editorScreenChanges: ("Changes", "Changes"),

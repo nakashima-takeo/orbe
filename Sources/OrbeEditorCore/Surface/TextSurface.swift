@@ -225,15 +225,19 @@ public enum TextHighlightKind: Sendable {
 
 /// 見えている範囲を本文の言葉で表したもの。`top` は先頭に見えている所（縦の並びの中の位置。文書の行の中ならその行の中の段
 /// ——折り返さない行は段 0、差し込みの中なら、その下の文書の行と差し込みの中の段——段の粒度で、差し込みの中でも 1 段越えれば
-/// 変わる）、`visibleLines` は見えている高さに入る段の数（小数）。文書の構文が見えている行を先に解き、diff が位置を引き継ぐのに使う。
+/// 変わる）、`visibleLines` は見えている高さに入る段の数（小数）、`lines` は見えている文書の行の区間の配列（上から。畳んだ行
+/// （→ `SurfaceRows.folds`）を除いた、続いて見えている行の範囲ごと。畳みが無ければ範囲は 1 つ）。文書の構文が見えている行を
+/// 先に解き、diff が位置を引き継ぐのに使う。
 public struct TextViewport: Equatable, Sendable {
   public var top: RowPosition
   public var visibleLines: CGFloat
+  public var lines: [ClosedRange<Int>]
 
-  public init(top: RowPosition, visibleLines: CGFloat) {
+  public init(top: RowPosition, visibleLines: CGFloat, lines: [ClosedRange<Int>]) {
     self.top = top
     self.visibleLines = visibleLines
+    self.lines = lines
   }
 
-  public static let empty = TextViewport(top: RowPosition(line: 0), visibleLines: 0)
+  public static let empty = TextViewport(top: RowPosition(line: 0), visibleLines: 0, lines: [])
 }

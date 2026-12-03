@@ -150,7 +150,7 @@ extension MetalTextView {
         surface.setPrimary(.zoneText)
       case .zoneSpace:
         surface.setPrimary(.body)
-      case .button, .leadingMark:
+      case .button, .leadingMark, .foldBand:
         break
       }
     }

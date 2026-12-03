@@ -17,6 +17,8 @@ extension RowLayout {
       return spot(
         of: .inserted(block: index, line: inserted(atY: y, block: index).line), lineCount: lineCount
       )
+    case .band:
+      return nil
     }
   }
 
@@ -108,7 +110,7 @@ extension RowLayout {
 
   /// y にある所の並びの順の位置。文書の行の番号は 0..<行数 に収めない——先頭より上の y は負の行、最後の項目より下の y は
   /// 行数以上の行になり、並びの順で先頭の項目より前・最後の項目より後に来る（範囲の端は、辿ったまとまりの中に収める）。
-  /// 塊の中なら塊の行に収める。
+  /// 塊の中なら塊の行に収め、帯の上なら畳みの最初の行。
   private func order(atY y: Double) -> MarkOrder {
     switch item(atY: y) {
     case .line(let line, _):
@@ -116,6 +118,8 @@ extension RowLayout {
     case .block(let index):
       return MarkOrder(
         line: boundaries[index], kind: 0, block: index, row: inserted(atY: y, block: index).line)
+    case .band(let index):
+      return order(.document(folds.starts[index]))
     }
   }
 

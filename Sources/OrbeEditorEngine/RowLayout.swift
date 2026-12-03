@@ -12,8 +12,9 @@ import OrbeEditorCore
 /// 深さ）で引ける。差し込みも折り返しも無ければどの式も `行 × 行高` と同じ浮動小数の計算になり、折り返さない面の
 /// 差し込んだ行の列の塊は `行の数 × 行高`（折り返さない面の位置と画素は変わらない）。
 ///
-/// 文書の行の区間の見え方（行の型と、2 列の面の左の列の「もう一方の番号」）も並びと一緒に持ち、差し込みの境と同じ規則で
-/// 面自身の編集に追従させる。
+/// 文書の行の区間の見え方（行の型と、2 列の面の左の列の「もう一方の番号」）と畳み（→ `RowLayout+Folds`）も並びと一緒に持ち、
+/// 差し込みの境と同じ規則で面自身の編集に追従させる。畳んだ行は高さ 0 で、空でない畳みは帯の高さ（`bandHeight`。帯を
+/// 出さない面は 0）を占める。行 ↔ y の式はどれも畳んだ行を高さ 0 とし、帯を数えて答える。
 ///
 /// 値は main だけが作り変え（置く・面自身の編集でずらす・絵の差し込みを測り直す・相手と同じ高さの空きを揃える）、描く
 /// 材料と一緒に描画スレッドへ渡す。描画スレッドは引き取った材料の版の並びで描く。
@@ -30,10 +31,11 @@ struct RowLayout: Sendable {
   }
 
   /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
-  /// ときは `clampedTextSegment` で止める）か、塊。
+  /// ときは `clampedTextSegment` で止める）か、塊か、畳みの帯（畳みの添字）。
   enum Item: Equatable {
     case line(Int, segment: Int)
     case block(Int)
+    case band(Int)
   }
 
   let lineHeight: Double
@@ -62,6 +64,9 @@ struct RowLayout: Sendable {
   private(set) var wrapping: Wrapping?
   /// 作り変えるたびに進む（並びから作るキャッシュの鍵）。
   private(set) var version = 0
+  /// 畳み（→ `Folds`）と、空でない畳み 1 つが占める帯の高さ（pt。帯を出さない面は 0）。
+  private(set) var folds = Folds()
+  private(set) var bandHeight = 0.0
 
   init(lineHeight: Double) {
     self.lineHeight = lineHeight
@@ -78,9 +83,20 @@ struct RowLayout: Sendable {
     var height: Double = 0
   }
 
-  /// 塊の列（境の昇順）と文書の行の区間（始まりの昇順）で並びを置き直す。`wrapping` は置いた後の折り返しの状態（nil なら
-  /// 折り返さない）——折り返すなら、その差し込んだ行の木は新しい塊の列の差し込んだ行のもの。
-  mutating func replace(_ blocks: [Block], spans: [LineSpan], wrapping: Wrapping?) {
+  /// 塊の列（境の昇順）と文書の行の区間（始まりの昇順）と畳み（昇順で重ならない）で並びを置き直す。`wrapping` は置いた後の
+  /// 折り返しの状態（nil なら折り返さない）——折り返すなら、その差し込んだ行の木は新しい塊の列の差し込んだ行のもの。
+  /// 折り返すかどうかが置く前と同じで、折り返すなら版・幅・タブの刻みも置く前と同じなら、文書の行の折り返しは置く前の
+  /// もの（置き直しは文書の行の折り返しを変えない）とみなし、行の範囲が同じまま置く前の先頭と末尾に続く畳みの高さを
+  /// 引き継ぐ。
+  mutating func replace(
+    _ blocks: [Block], spans: [LineSpan], folds: [Range<Int>] = [], wrapping: Wrapping?
+  ) {
+    let keepsLines =
+      wrapping.map { next in
+        self.wrapping.map {
+          $0.version == next.version && $0.width == next.width && $0.tabWidth == next.tabWidth
+        } ?? false
+      } ?? (self.wrapping == nil)
     self.spans = spans
     boundaries = blocks.map(\.line)
     heights = blocks.map(\.height)
@@ -113,6 +129,15 @@ struct RowLayout: Sendable {
         return lines.contains { $0.markGroup != nil && $0.line != nil }
       }
     settleNumbers()
+    let lines = self.wrapping?.lines
+    self.folds.replace(folds, inherits: keepsLines) { lines?.height(before: $0) ?? $0 }
+    version += 1
+  }
+
+  /// 空でない畳み 1 つが占める帯の高さを置く（pt。帯を出さない面は 0）。
+  mutating func setBandHeight(_ height: Double) {
+    guard height != bandHeight else { return }
+    bandHeight = height
     version += 1
   }
 
@@ -120,53 +145,6 @@ struct RowLayout: Sendable {
   var count: Int { boundaries.count }
 
   var isEmpty: Bool { boundaries.isEmpty }
-
-  // MARK: - 行 ↔ y
-
-  /// 境が `line` 以下の塊の数（文書の行 `line` より上にある塊の数）。
-  func blocks(above line: Int) -> Int { Self.count(boundaries, atOrBelow: line) }
-
-  /// 文書の行 `line` より上の行の高さの合計（行高を 1 とする。折り返しが無ければ行の数）。
-  func height(before line: Int) -> Int { wrapping?.lines.height(before: line) ?? line }
-
-  /// 文書の行 `line` の高さ（行高を 1 とする。段の数以上）。
-  func height(ofLine line: Int) -> Int { wrapping?.lines.height(ofLine: line) ?? 1 }
-
-  /// 文書の行 `line` の段の数。
-  func segments(ofLine line: Int) -> Int { wrapping?.lines.segments(ofLine: line) ?? 1 }
-
-  /// 文書の行 `line` の上端から `segment` 段下の所の字を引く段（行の段の数で止める）。
-  func clampedTextSegment(_ segment: Int, line: Int) -> Int {
-    min(max(0, segment), segments(ofLine: line) - 1)
-  }
-
-  /// 文書の行 `line` の折り返し（1 段の行なら nil）。
-  func wrap(ofLine line: Int) -> WrappedLine? { wrapping?.lines.wrap(ofLine: line) }
-
-  /// 文書の行 `line` の上端。
-  func y(ofLine line: Int, scale: Double = 1) -> Double {
-    Double(height(before: line)) * (lineHeight * scale) + prefix[blocks(above: line)] * scale
-  }
-
-  /// 文書の行 `line` の上端から `segment` 段下の所の上端。
-  func y(ofSegment segment: Int, line: Int, scale: Double = 1) -> Double {
-    y(ofLine: line, scale: scale) + Double(segment) * (lineHeight * scale)
-  }
-
-  /// 塊 `index` の上端。
-  func top(ofBlock index: Int, scale: Double = 1) -> Double {
-    Double(height(before: boundaries[index])) * (lineHeight * scale) + prefix[index] * scale
-  }
-
-  /// 文書の行 `line` の上端（表示の単位——行高を 1 とする縦の位置）。
-  func unit(ofLine line: Int) -> Double {
-    Double(height(before: line)) + prefix[blocks(above: line)] / lineHeight
-  }
-
-  /// 塊 `index` の上端（表示の単位）。
-  func unit(ofBlock index: Int) -> Double {
-    Double(height(before: boundaries[index])) + prefix[index] / lineHeight
-  }
 
   // MARK: - 面自身の編集
 
@@ -179,7 +157,8 @@ struct RowLayout: Sendable {
   /// 折り返す面では、編集が掛かる行の折り返しを 1 段の行に置き換え、その行（編集の後の行）を折り返しを待つ行として返す——
   /// 束を当てた後の本文で `rewrap` に渡して計算し直す。折り返さない面では nil。
   mutating func shift(_ edits: [TextEdit], in before: TextRope) -> Unwrapped? {
-    guard !boundaries.isEmpty || !spans.isEmpty || wrapping != nil, !edits.isEmpty else {
+    guard !boundaries.isEmpty || !spans.isEmpty || wrapping != nil || hasFolds, !edits.isEmpty
+    else {
       return nil
     }
     let sorted = edits.sorted { $0.range.location < $1.range.location }
@@ -198,12 +177,23 @@ struct RowLayout: Sendable {
         delta: edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } - (rows.count - 1))
     }
     let unwrapped = wrapping != nil ? unwrap(changes, in: before) : nil
-    guard !boundaries.isEmpty || !spans.isEmpty else { return unwrapped }
+    guard !boundaries.isEmpty || !spans.isEmpty || hasFolds else { return unwrapped }
     let shift = LineShift(changes: changes, before: before)
     var moved = shift.apply(to: &boundaries)
     if shift.apply(to: &spans) {
       settleNumbers()
       moved = true
+    }
+    if hasFolds {
+      var touched = IndexSet()
+      for change in changes {
+        touched.insert(
+          integersIn: folds.touching(change.rows.lowerBound...(change.rows.upperBound + 1)))
+      }
+      let lines = wrapping?.lines
+      if folds.shift(shift, settling: touched, height: { lines?.height(before: $0) ?? $0 }) {
+        moved = true
+      }
     }
     if moved { version += 1 }
     return unwrapped
@@ -222,6 +212,22 @@ struct RowLayout: Sendable {
       return settledNumberMax
     }
     return max(settledNumberMax, number + lineCount - 1 - last.line)
+  }
+
+  /// 畳み `indices`（nil なら全部）の行の高さを、今の折り返しで読み直す（畳みごとに折り返しの木を 2 回引く）。
+  private mutating func settleFolds(_ indices: IndexSet? = nil) {
+    guard hasFolds else { return }
+    let lines = wrapping?.lines
+    folds.settle(indices ?? IndexSet(integersIn: 0..<folds.count)) {
+      lines?.height(before: $0) ?? $0
+    }
+  }
+
+  /// 文書の行の範囲 `lines` の高さが変わった——掛かるか接する畳みの高さを読み直す。
+  private mutating func settleFolds(touching lines: ClosedRange<Int>) {
+    guard hasFolds else { return }
+    let touched = folds.touching(lines)
+    if !touched.isEmpty { settleFolds(IndexSet(integersIn: touched)) }
   }
 
   /// 最後の区間を除く区間と差し込んだ行の番号の最大を出し直す。
@@ -259,6 +265,7 @@ extension RowLayout {
       "差し込んだ行の木は塊の列の差し込んだ行のもの")
     self.wrapping = wrapping
     settleHeights()
+    settleFolds()
     version += 1
   }
 
@@ -283,6 +290,7 @@ extension RowLayout {
     let changedInserted = wrapping?.inserted.setBlankSegments(inserted, insertedRuns) ?? false
     guard changedLines || changedInserted else { return }
     version += 1
+    if changedLines { settleFolds(touching: lines.lowerBound...lines.upperBound) }
     guard changedInserted else { return }
     // 差し込んだ行 j を持つ塊は、塊より前の差し込んだ行の数が j 以下の、最後の塊。
     let start = Self.count(insertedStarts, atOrBelow: inserted.lowerBound) - 1
@@ -297,6 +305,7 @@ extension RowLayout {
     wrapping?.lines.resetHeights()
     wrapping?.inserted.resetHeights()
     settleHeights()
+    settleFolds()
     version += 1
   }
 
@@ -381,6 +390,7 @@ extension RowLayout {
     }
     wrapping?.lines.replace(edits)
     wrapping?.version = version
+    for edit in edits { settleFolds(touching: edit.lines.lowerBound...edit.lines.upperBound) }
     if unwrapped.changed || !edits.isEmpty { self.version += 1 }
   }
 }

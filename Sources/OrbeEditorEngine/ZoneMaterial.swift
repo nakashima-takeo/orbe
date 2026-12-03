@@ -54,6 +54,8 @@ struct ZoneMaterial: @unchecked Sendable {
 
   /// 層ごとの原点と材料（絵の層の順）。
   var layers: [(origin: CGPoint, layer: Layer)] = []
+  /// 面の幅いっぱいの絵か（→ `ZoneExtent.surface`）。
+  var spansSurface = false
 
   /// 材料が指す画像の画素の鍵。
   var pixelKeys: [Int] { layers.flatMap { $0.layer.images.map(\.pixels.key) } }

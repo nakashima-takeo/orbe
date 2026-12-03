@@ -42,6 +42,8 @@ final class MetalTextSurface: TextSurface {
   }
   weak var host: TextSurfaceHost?
   var viewport = TextViewport.empty
+  /// 見えている範囲の行の区間の配列と、それを出した見えている範囲（→ `measureViewport`）。
+  var viewportLineRuns: (key: ViewportLineRunsKey, lines: [ClosedRange<Int>])?
   /// 面の大きさ（pt）・倍率・描く色空間。
   var size = CGSize.zero
   private(set) var scale: CGFloat = 2
@@ -65,9 +67,11 @@ final class MetalTextSurface: TextSurface {
   var writtenRows: Int?
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
-  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、出どころから引いたもの（→ `InsertedSource`。どれも並びと一緒に置く）。
+  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころから引いたもの
+  /// （→ `InsertedSource`。どれも並びと一緒に置く）。
   weak var rowSource: (any SurfaceRowSource)?
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  weak var foldTarget: (any SurfaceFoldTarget)?
   var inserted = InsertedSource()
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
@@ -75,6 +79,9 @@ final class MetalTextSurface: TextSurface {
   /// 印を押してから離すまで（引く操作を知らせずに終えた後も、離すまでは絵を出さない）。
   var leadingMarkHeld = false
   var leadingMarkLook: ZoneMaterial?
+  /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
+  var foldBandHover: Int?
+  var foldBandIcons: FoldBandIcons?
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -100,8 +107,8 @@ final class MetalTextSurface: TextSurface {
   /// 取引の中で、写した材料の画像が前から変わったか、画像を持つ材料を外した（取引の終わりに、どの絵の差し込みも指さない
   /// 画像の覚えを手放す）。
   var zoneImagesChanged = false
-  /// 絵の差し込みの幅を合わせた本文の区画の幅（取引の終わりに、この幅から変わったときだけ全部の絵を問い直す）。
-  var settledZoneWidth: CGFloat?
+  /// 絵の差し込みの幅を合わせた、本文の区画の幅と面の幅（取引の終わりに、どちらかが変わったときだけ、その幅の絵を問い直す）。
+  var settledZoneWidths: ZoneWidths?
   /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
   var inputDepth = 0
   /// 描画スレッドへ頼んだ横の「見えるところまで」の通し番号。
@@ -272,6 +279,7 @@ final class MetalTextSurface: TextSurface {
       space: space, scale: scale)
     write { $0.palette = palette }
     zonesAppearanceDidChange()
+    if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()

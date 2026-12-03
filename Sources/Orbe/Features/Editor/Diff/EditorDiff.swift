@@ -52,7 +52,7 @@ final class EditorDiff {
   /// 見せている側と並びが、出どころの今の材料に揃っていない（出どころが待つと答えた、または頼んだ行差分が届いていない）。
   private(set) var pending = false
   /// 見せていない間に変わった。
-  private var stale = true
+  private(set) var stale = true
   /// 初めての位置決めの段階。
   var placement = Placement.catchingUp
   /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回。版の本文を作り直しても待ち直さない）。
@@ -65,6 +65,8 @@ final class EditorDiff {
   let comments: PrCommentLayer?
   /// コメントの層が確認を頼んだ（見せている間、pane が面の中の確認の器で出す）。
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
+  /// 畳みの状態（畳みそのものは並びを置くたびに導く → `DiffFolds`）。
+  var folding = Folding()
 
   init(
     id: Key, source: any EditorDiffSource, surfaces: EditorSurfaces,
@@ -121,7 +123,7 @@ final class EditorDiff {
     content = .loading
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
-    document.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+    document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
     document.hunkLimit = Self.hunkLimit
   }
 
@@ -162,7 +164,7 @@ final class EditorDiff {
       let switching = presented != nil && presented != mode
       if switching { dropOldSurface() }
       presented = mode
-      document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
+      document?.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
       document?.hunkLimit = Self.hunkLimit
       if stale { refresh() } else { applyRows() }
     }
@@ -213,14 +215,6 @@ final class EditorDiff {
     guard surfacesChanged else { return }
     surfacesChanged = false
     onPresentationChange?()
-  }
-
-  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
-  func viewportDidChange() {
-    guard presented != nil, let surface = newSurface else { return }
-    if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequestedThread()
-    sendVisibleRemovedLines(on: surface)
   }
 
   /// 新しい側の文書の本文が変わった（diff の中の編集・外部変更の差し替え）。古い側が文書の底ではない diff
