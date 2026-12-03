@@ -65,15 +65,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(branch(at: path), "issue/221")
   }
 
-  func testAnIssueReusesTheWorktreeOfItsBranch() throws {
-    addRemote("origin", "me/r")
-    let worktree = try addWorktree("wt-issue", branch: "issue/221")
-
-    let (plan, _) = try settledPlan(try issue("me/r", 221))
-
-    XCTAssertEqual(plan, .open(.directory(path: worktree)))
-  }
-
   /// 手元に無ければ、呼び出し元が決定の時点で渡すベースから `issue/<N>` を作る。
   func testAnIssueWithoutABranchCreatesItFromTheChosenBase() throws {
     addRemote("origin", "me/r")

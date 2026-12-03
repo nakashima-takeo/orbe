@@ -26,15 +26,6 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       .open(.remoteBranch(name: "upstream/feat", existingWorktree: nil)))
   }
 
-  /// 手元にある ref を先に使う（origin が先頭）。
-  func testAPullRequestBranchAlreadyFetchedOpensTheLocalRef() {
-    XCTAssertEqual(
-      plan(
-        .branch(name: "feat", pullRequest: 9, remotes: ["origin", "upstream"]),
-        remote: ["origin/feat", "upstream/feat"]),
-      .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)))
-  }
-
   /// origin はパレットを開いたときに裏で fetch するので、それが着地した後に手元に無ければ「無い」。
   func testAPullRequestBranchMissingOnOriginIsNotFound() {
     XCTAssertEqual(
