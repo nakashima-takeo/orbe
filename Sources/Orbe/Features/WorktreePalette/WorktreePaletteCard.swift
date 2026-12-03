@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// worktree パレットのカードの焦点の宛先。一覧とベースを選ぶ画面は入力欄、掃除と最新化は TextField を
@@ -168,6 +169,7 @@ struct WorktreePaletteCard: View {
       // 押し続けた ↵ のリピートでは確定しない（タスク画面〔⌘⇧X〕で ⌘↵ を押し始めて ⌘T に替わっても、押し続けたリピートで行を開かない）。
       .onSubmitIgnoringKeyRepeat { model.submit() }
       .onKeyPress { WorktreePaletteFieldKeys.handle(KeyInput($0), model: model) }
+      .background(WorktreePaletteFieldCaretOnReturn(focus: focus))
   }
 
   /// 画面に応じた入力の行き先。一覧の入力ロック中（作成中・行が決まるまで保留した ↵ の待ち）は打鍵を握り潰す
@@ -315,6 +317,26 @@ struct WorktreePaletteCard: View {
       }
     }
   }
+}
+
+/// 焦点がカード（掃除・最新化）から入力欄へ戻ったとき、キャレットを末尾に置く——打ってあった文字の続きを打つため。
+/// AppKit は焦点が入った入力欄を全選択するので、焦点の反映後に field editor でキャレットを置き直す。
+/// `TextField(selection:)` の束縛で宣言しないのは、入力欄が一覧とベースを選ぶ画面で中身を差し替えて使い回すため——
+/// 束縛に残った選択が、差し替えた後の中身へ適用し直される。
+private struct WorktreePaletteFieldCaretOnReturn: NSViewRepresentable {
+  let focus: WorktreePaletteFocus?
+
+  func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+  func updateNSView(_ nsView: NSView, context: Context) {
+    defer { context.coordinator.last = focus }
+    guard context.coordinator.last == .card, focus == .field else { return }
+    (nsView.window?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  final class Coordinator { var last: WorktreePaletteFocus? }
 }
 
 #if DEBUG

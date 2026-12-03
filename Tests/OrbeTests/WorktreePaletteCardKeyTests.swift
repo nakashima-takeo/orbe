@@ -102,6 +102,23 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.query, "y", "掃除を出ると打鍵は検索欄に入る")
   }
 
+  /// 掃除を出ると、検索欄の文字は全選択されずキャレットが末尾に戻り、次の打鍵は打ってあった文字の後ろに足される
+  /// （掃除へ寄った後も同じ絞り込みを続けられる）。
+  func testTypingAfterLeavingCleanAppendsToTheKeptQuery() {
+    let model = DesignSceneFixtures.worktreePaletteModel()
+    model.classification = DesignSceneFixtures.cleanRows
+    let window = mount(model)
+    type("feat", into: window)
+
+    send(33, "[", .command, to: window)
+    XCTAssertEqual(model.mode, .clean, "前提: ⌘[ で掃除へ移る")
+    send(30, "]", .command, to: window)
+    XCTAssertEqual(model.mode, .list, "前提: ⌘] で掃除を出る")
+    type("y", into: window)
+
+    XCTAssertEqual(model.query, "featy")
+  }
+
   private func type(_ text: String, into window: NSWindow) {
     for character in text { send(0, String(character), to: window) }
   }
