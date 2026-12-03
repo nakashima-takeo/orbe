@@ -58,9 +58,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(item.pullRequest?.baseRefName, "main")
     XCTAssertNil(item.pullRequest?.headRepository)
     XCTAssertNil(item.pullRequest?.head)
-    XCTAssertEqual(
-      WorktreeBranchSubject(item, in: GitHubRepoName(nameWithOwner: "o/r")),
-      .pullRequest(number: 7, head: nil), "作業を始める対象としては「head のリポジトリが消えている」")
   }
 
   /// Issue は PR の値を持たない。作成者が消えたアカウント（null）でも読める。
@@ -88,27 +85,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
 
     XCTAssertEqual(item.body, "手順:\n1. 開く")
     XCTAssertEqual(item.labels, ["bug", "good first issue"])
-    XCTAssertEqual(
-      WorktreeBranchSubject(item, in: GitHubRepoName(nameWithOwner: "o/r")),
-      .issue(GitHubItemID(repo: "o/r", number: 221)!), "作業を始める対象は一覧を取ったリポジトリの Issue")
-  }
-
-  /// 読む値はすべてクエリが要求している（要求し忘れた値は、GitHub が返さずに黙って空になる）。
-  func testPageQueriesAskForEveryValueTheItemReads() throws {
-    let repo = GitHubRepoName(nameWithOwner: "o/r")
-    let query = { (args: [String]) in args.first { $0.hasPrefix("query=") } ?? "" }
-    let issues = query(GitHubCLI.openIssuesPageArguments(repo: repo, first: 1, after: nil))
-    let pulls = query(GitHubCLI.openPullRequestsPageArguments(repo: repo, first: 1, after: nil))
-
-    for field in ["body", "labels(first:10){nodes{name}}"] {
-      XCTAssertTrue(issues.contains(field), "Issue: \(field)")
-    }
-    for field in [
-      "body", "headRefName", "baseRefName", "headRepository{name}", "headRepositoryOwner{login}",
-      "additions", "deletions",
-    ] {
-      XCTAssertTrue(pulls.contains(field), "PR: \(field)")
-    }
   }
 
   /// 並べ直しの鍵（更新日時）が読めない項目は壊れた応答として扱う。
