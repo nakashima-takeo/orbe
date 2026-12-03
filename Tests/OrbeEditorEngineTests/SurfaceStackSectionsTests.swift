@@ -19,8 +19,8 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   private func makeStack(
     _ sections: (Opened, Opened) -> [StackSection], layout: StackLayout = StackLayout()
   ) throws -> Stacked {
-    let a = try open(lines("a", 30))
-    let b = try open(lines("b", 40))
+    let a = try openForStack(lines("a", 30))
+    let b = try openForStack(lines("b", 40))
     let stack = MetalSurfaceStack(style: Self.style())
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(

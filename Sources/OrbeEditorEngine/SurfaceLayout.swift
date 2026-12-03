@@ -15,7 +15,7 @@ struct SurfaceLayout: Equatable, Sendable {
   let scrollbarWidth: CGFloat
   let horizontalScrollbarHeight: CGFloat
 
-  /// `stacked` は面の並びに載っている面（縦スクロールバーの列も、ミニマップも取らない）。
+  /// `stacked` は面の並びに載っている面（縦スクロールバーの列を取らない。ミニマップを出す構成の面は載らない）。
   init(
     size: CGSize, gutter: GutterColumns, cell: CGFloat, overview: SurfaceConfig.Overview,
     showsMinimap: Bool, stacked: Bool = false
@@ -25,7 +25,7 @@ struct SurfaceLayout: Equatable, Sendable {
     let column = gutter.width
     let scrollbar = stacked ? 0 : min(overview.scrollbarWidth, max(0, size.width))
     scrollbarWidth = scrollbar
-    if showsMinimap, !stacked {
+    if showsMinimap {
       let minimap = MinimapLayout.width(
         remaining: size.width - column, charWidth: cell, scrollbar: overview.scrollbarWidth,
         maxWidth: overview.minimapMaxWidth)

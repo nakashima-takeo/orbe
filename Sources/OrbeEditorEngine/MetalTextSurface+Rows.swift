@@ -9,6 +9,8 @@ extension MetalTextSurface {
     precondition(
       (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
       "差し込みと畳みはミニマップを出していない面にだけ置く")
+    precondition(
+      stackPlace == nil || !presentation.showsMinimap, "並びに載っている面は、ミニマップを出さない構成の面")
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }

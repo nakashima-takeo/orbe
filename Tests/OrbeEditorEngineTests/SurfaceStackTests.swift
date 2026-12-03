@@ -84,8 +84,8 @@ struct Stacked {
 extension EngineTestCase {
   /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む。
   func makeStack(a: String, b: String, height: Double) throws -> Stacked {
-    let a = try open(a)
-    let b = try open(b)
+    let a = try openForStack(a)
+    let b = try openForStack(b)
     let stack = MetalSurfaceStack(style: Self.style())
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
@@ -99,6 +99,13 @@ extension EngineTestCase {
       ], layout: StackLayout())
     stack.flush()
     return Stacked(stack: stack, a: a, b: b)
+  }
+
+  /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で開く。
+  func openForStack(_ text: String) throws -> Opened {
+    let opened = try open(text)
+    opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+    return opened
   }
 }
 

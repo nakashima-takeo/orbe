@@ -96,6 +96,7 @@ extension MetalSurfaceStack {
     guard let surface = surface as? MetalTextSurface else {
       preconditionFailure("並びに載せる面は、makeMetalTextSurface で作った面")
     }
+    precondition(!surface.presentation.showsMinimap, "並びに載せる面は、ミニマップを出さない構成の面")
     return surface
   }
 

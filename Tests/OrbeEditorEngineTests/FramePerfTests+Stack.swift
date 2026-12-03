@@ -44,7 +44,7 @@ extension FramePerfTests {
   /// 空きの区画 1 つを面に替える・面の区画 1 つを空きに替える、を交互に繰り返し、置き直し 1 回の main の CPU 時間を測る。
   func testReplacingStackSections() throws {
     let scene = try makeStackScene()
-    let spare = try open(Self.swiftSource(bytes: 20_000), size: CGSize(width: 800, height: 600))
+    let spare = try openForStack(Self.swiftSource(bytes: 20_000))
     let index = Self.stackSections / 2 + 1
     var durations: [Double] = []
     for k in 0..<60 {
