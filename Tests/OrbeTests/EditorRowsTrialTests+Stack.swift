@@ -88,14 +88,15 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// 並びの窓を前面に出す。区画は、頭の空き・面と空きを交互に・試しの空き。面は 200KB の Swift を 6 つに分けた本文で、
-  /// 偶数番目は編集でき、奇数番目は読むだけ。試しの空きは、窓の下の「空きを面に替える」で面と空きを行き来する。
+  /// 並びの窓を前面に出す。区画は、頭の絵、見出しを持つ面と空きの交互の列、試しの区画、左右の面。面は 200KB の Swift を 9 つに
+  /// 分けた本文で、偶数番目は編集でき、奇数番目は読むだけ。窓の下のボタンで、試しの区画を空きと面で行き来させ、見出しを持つ
+  /// 区画を畳み（見出しだけにする）、左右の面の左の幅を替える。見出しの「畳む」と、境のドラッグ・ダブルクリックも効く。
   private func showStack() throws -> ShownStack {
     let registry = LanguageRegistry(
       queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent())
     let lines = Self.swiftSource().components(separatedBy: "\n")
     let chunk = 300
-    let panes = try (0..<7).map { index in
+    let panes = try (0..<9).map { index in
       let text = lines[(index * chunk)..<((index + 1) * chunk)].joined(separator: "\n") + "\n"
       let name = "part\(index).swift"
       let url = try caseFile(name, text)
@@ -109,21 +110,20 @@ extension EditorRowsTrialTests {
         name: name, surface: surface, document: document, editable: index % 2 == 0)
     }
     let stack = MetalSurfaceStack(style: EditorStyle.make())
-    let sections = StackSections(panes: panes)
-    stack.setSections(sections.list, layout: StackLayout())
+    let sections = StackSections(stack: stack, panes: panes)
     let window = OrbeWindow(
       contentRect: NSRect(x: 120, y: 120, width: 1200, height: 800),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     window.title = "並びの試しの場"
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
-    let toggle = StackSpareToggle(stack: stack, sections: sections)
-    window.contentView = StackTrialView(stack: stack, toggle: toggle)
+    window.contentView = StackTrialView(stack: stack, sections: sections)
+    sections.apply()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     window.makeFirstResponder(stack.responder)
     runShownWindow(for: 0.5)
-    addTeardownBlock { _ = (panes, toggle) }
+    addTeardownBlock { _ = (panes, sections) }
     return ShownStack(window: window, stack: stack, panes: panes)
   }
 }
@@ -145,59 +145,181 @@ private struct StackPane {
   let editable: Bool
 }
 
-/// 並びの型の区画の列——頭の空き・6 枚の面と空きを交互に・試しの区画（空きか 7 枚目の面）。
+/// 並びの型の区画の列と配置——頭の絵、見出しを持つ 6 枚の面と空きの交互の列、試しの区画（空きか 7 枚目の面）、左右の面
+/// （8・9 枚目）。窓の下のボタンと、見出しの「畳む」と、境のドラッグ・ダブルクリックを受けて置き直す。
 @MainActor
-private final class StackSections {
+private final class StackSections: NSObject, SurfaceStackDelegate {
+  private let stack: MetalSurfaceStack
   private let panes: [StackPane]
-  var spareShown = false
+  private var headers: [AnyHashable: StackTrialHeader] = [:]
+  private var spareShown = false
+  private var folded: Set<AnyHashable> = []
+  /// 左右の面の左の幅の、並びの幅に対する比。
+  private var ratio: CGFloat = 0.5
+  private let lead = StackTrialHeader(title: "並びの試しの場——見出し・絵・面・空き・左右の面", height: 56)
 
-  init(panes: [StackPane]) { self.panes = panes }
+  init(stack: MetalSurfaceStack, panes: [StackPane]) {
+    self.stack = stack
+    self.panes = panes
+    super.init()
+    stack.delegate = self
+  }
 
-  var list: [StackSection] {
-    var list = [StackSection(id: "lead", body: .space(estimatedHeight: 160))]
-    for (index, pane) in panes.dropLast().enumerated() {
-      list.append(StackSection(id: "surface-\(index)", body: .surface(pane.surface)))
+  /// 見出しを持つ区画の id（畳めるもの）。
+  private var foldable: [AnyHashable] {
+    (0..<6).map { "surface-\($0)" } + ["pair"]
+  }
+
+  private func header(_ id: AnyHashable, _ title: String) -> StackSection.Header {
+    let header =
+      headers[id]
+      ?? StackTrialHeader(title: title, height: 28) { [weak self] in self?.toggleFold(id) }
+    headers[id] = header
+    header.folded = folded.contains(id)
+    return StackSection.Header(zone: header, height: header.height)
+  }
+
+  private var list: [StackSection] {
+    var list = [StackSection(id: "lead", body: .picture(lead))]
+    for (index, pane) in panes.prefix(6).enumerated() {
+      let id: AnyHashable = "surface-\(index)"
+      let title = "\(pane.name)（\(pane.editable ? "編集できる" : "読むだけ")）"
+      list.append(
+        StackSection(
+          id: id, header: header(id, title),
+          body: folded.contains(id) ? .none : .surface(pane.surface)))
       list.append(StackSection(id: "gap-\(index)", body: .space(estimatedHeight: 80)))
     }
-    let spare = panes[panes.count - 1].surface
     list.append(
-      StackSection(id: "spare", body: spareShown ? .surface(spare) : .space(estimatedHeight: 240)))
+      StackSection(
+        id: "spare", body: spareShown ? .surface(panes[6].surface) : .space(estimatedHeight: 240)))
+    list.append(
+      StackSection(
+        id: "pair", header: header("pair", "\(panes[7].name) と \(panes[8].name)（左右の面）"),
+        body: folded.contains("pair")
+          ? .none : .pair(left: panes[7].surface, right: panes[8].surface)))
     return list
+  }
+
+  private var layout: StackLayout {
+    StackLayout(leftWidth: (stack.view.bounds.width * ratio).rounded())
+  }
+
+  func apply() {
+    stack.setSections(list, layout: layout)
+  }
+
+  @objc func toggleSpare() {
+    spareShown.toggle()
+    apply()
+  }
+
+  /// 見えている先頭の、見出しを持つ区画を畳む・開く（見出しだけにする）。
+  @objc func toggleFirstFold() {
+    let visible = Set(stack.visibleSections)
+    guard let id = foldable.first(where: visible.contains) else { return }
+    toggleFold(id)
+  }
+
+  private func toggleFold(_ id: AnyHashable) {
+    if folded.remove(id) == nil { folded.insert(id) }
+    apply()
+    if let header = headers[id] { stack.redrawZone(header) }
+  }
+
+  /// 左の幅を 30%・50%・70% で巡らせる。
+  @objc func cycleLeftWidth() {
+    ratio = ratio < 0.4 ? 0.5 : ratio < 0.6 ? 0.7 : 0.3
+    apply()
+  }
+
+  func stackDidChangeSections(_ stack: any SurfaceStack) {}
+  func stackDidChangeKeySurface(_ stack: any SurfaceStack) {}
+
+  /// 境を引いた——並びの幅の 20〜80% に収めて左の幅を置き直す。
+  func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
+    let width = max(1, stack.view.bounds.width)
+    ratio = min(max(left / width, 0.2), 0.8)
+    apply()
+  }
+
+  func stackDidDoubleClickDivider(_ stack: any SurfaceStack) {
+    ratio = 0.5
+    apply()
   }
 }
 
-/// 試しの区画を、空きと面で行き来させる。
+/// 試しの場の見出しと頭の絵——地の箱と題と、畳める見出しなら右端の押せる「畳む／開く」。
 @MainActor
-private final class StackSpareToggle: NSObject {
+private final class StackTrialHeader: SurfaceZone {
+  let title: String
+  let height: CGFloat
+  private let toggle: (() -> Void)?
+  var folded = false
+
+  init(title: String, height: CGFloat, toggle: (() -> Void)? = nil) {
+    self.title = title
+    self.height = height
+    self.toggle = toggle
+  }
+
+  private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+
+  func picture(width: CGFloat) -> ZonePicture {
+    let baseline = (height - Self.font.ascender + Self.font.descender) / 2 + Self.font.ascender
+    var elements: [ZoneElement] = [
+      .box(
+        ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: height), fill: Theme.Color.bgBase)),
+      .text(
+        ZoneTextLine(
+          origin: CGPoint(x: 12, y: baseline),
+          runs: [ZoneTextRun(title, font: Self.font, color: Theme.Color.textPrimary)])),
+    ]
+    if toggle != nil {
+      let label = folded ? "開く" : "畳む"
+      let frame = CGRect(x: width - 72, y: 4, width: 56, height: height - 8)
+      elements += [
+        .box(ZoneBox(frame: frame, radius: 4, fill: Theme.Color.bgDeepest)),
+        .text(
+          ZoneTextLine(
+            origin: CGPoint(x: frame.minX + 16, y: baseline),
+            runs: [ZoneTextRun(label, font: Self.font, color: Theme.Color.textPrimary)])),
+        .button(ZoneButton(id: "fold", frame: frame)),
+      ]
+    }
+    return ZonePicture(height: height, layers: [(.zero, ZoneLayer(elements: elements))])
+  }
+
+  func zone(_ event: ZoneEvent) {
+    if case .pressed = event { toggle?() }
+  }
+}
+
+/// 並びの型の窓の中身——並びの view を上に、下に「空きを面に替える」「区画を畳む（見出しだけにする）」「左の幅を替える」を
+/// 置く。並びの幅が変われば、左の幅を比で置き直す。
+@MainActor
+private final class StackTrialView: NSView {
   private let stack: MetalSurfaceStack
   private let sections: StackSections
+  private let buttons: [NSButton]
+  private static let strip: CGFloat = 36
 
   init(stack: MetalSurfaceStack, sections: StackSections) {
     self.stack = stack
     self.sections = sections
-  }
-
-  @objc func toggle() {
-    sections.spareShown.toggle()
-    stack.setSections(sections.list, layout: StackLayout())
-  }
-}
-
-/// 並びの型の窓の中身——並びの view を上に、下に「空きを面に替える」を置く。
-@MainActor
-private final class StackTrialView: NSView {
-  private let stack: MetalSurfaceStack
-  private let button: NSButton
-  private static let strip: CGFloat = 36
-
-  init(stack: MetalSurfaceStack, toggle: StackSpareToggle) {
-    self.stack = stack
-    button = NSButton(
-      title: "空きを面に替える", target: toggle, action: #selector(StackSpareToggle.toggle))
+    buttons = [
+      NSButton(
+        title: "空きを面に替える", target: sections, action: #selector(StackSections.toggleSpare)),
+      NSButton(
+        title: "区画を畳む（見出しだけにする）", target: sections,
+        action: #selector(StackSections.toggleFirstFold)),
+      NSButton(
+        title: "左の幅を替える", target: sections, action: #selector(StackSections.cycleLeftWidth)),
+    ]
     super.init(frame: .zero)
     wantsLayer = true
     addSubview(stack.view)
-    addSubview(button)
+    for button in buttons { addSubview(button) }
   }
 
   required init?(coder: NSCoder) { fatalError("not supported") }
@@ -210,8 +332,14 @@ private final class StackTrialView: NSView {
       layer?.backgroundColor = Theme.Color.bgBase.cgColor
     }
     let height = max(0, bounds.height - Self.strip)
+    let resized = stack.view.frame.width != bounds.width
     stack.view.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-    button.sizeToFit()
-    button.frame.origin = NSPoint(x: 12, y: height + (Self.strip - button.frame.height) / 2)
+    var x: CGFloat = 12
+    for button in buttons {
+      button.sizeToFit()
+      button.frame.origin = NSPoint(x: x, y: height + (Self.strip - button.frame.height) / 2)
+      x = button.frame.maxX + 8
+    }
+    if resized { sections.apply() }
   }
 }
