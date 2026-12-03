@@ -12,13 +12,14 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・未保存の丸・
+  /// 差分のファイルの見出し。高さ（下端の hairline を含む）・部品の間・左の余白（Changes・PR）・右の余白・ファイルのアイコン・未保存の丸・
   /// 状態の字の幅・区切り線の高さとその左右の空き・下の影が帯の下にはみ出す高さ。
   static let editorDiffHeader: CGFloat = 36
   static let editorDiffHeaderGap: CGFloat = 8
   static let editorDiffHeaderLeading: CGFloat = 12
   static let editorDiffHeaderLeadingPullRequest: CGFloat = 18
   static let editorDiffHeaderTrailing: CGFloat = 12
+  static let editorDiffHeaderFileIcon: CGFloat = 14
   static let editorDiffHeaderDot: CGFloat = 7
   static let editorDiffHeaderBadge: CGFloat = 12
   static let editorDiffHeaderDivider: CGFloat = 16

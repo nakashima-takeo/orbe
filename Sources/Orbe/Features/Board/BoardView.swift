@@ -7,7 +7,7 @@ import SwiftUI
 /// 焦点の宛先は中身（SwiftUI）にあり、器自身は焦点を受けない。ウィジェットが 1 つも無い間だけは中身に宛先が無いのでホストが焦点を
 /// 持ち、窓のキーを効かせる。
 /// chrome キーはエディター面と同じ作法で受ける——first responder が配下のときだけ解決し（隠れている間も窓に残るので、焦点が
-/// 無ければ素通しする）、window コマンドは上位へ渡し、端末・エディター・両面のキーはボードに意味が無いので飲む。中身が握らな
+/// 無ければ素通しする）、window コマンドは上位へ渡し、端末・エディター・ブラウザ・各面共有のキーはボードに意味が無いので飲む。中身が握らな
 /// かった打鍵も飲む。
 final class BoardView: NSView {
   private let host: NSHostingView<BoardRoot>
@@ -49,7 +49,7 @@ final class BoardView: NSView {
     switch action.owner {
     case .window:
       if let command = action.windowCommand { onWindowCommand(command) }
-    case .terminal, .editor, .eachFace:
+    case .terminal, .editor, .browser, .eachFace:
       break
     }
     return true

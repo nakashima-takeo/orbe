@@ -145,7 +145,7 @@ private struct ExplorerFilterField: View {
     ) {
       EditorTextField(
         text: tree.filter.text, placeholder: l10n.string(.editorFilterPlaceholder),
-        font: Theme.Typography.editorTreeFilter, placeholderColor: Theme.Color.textMuted,
+        font: Theme.Typography.editorTreeFilter, placeholderColor: Theme.Color.editorMuted,
         onTextChange: tree.setFilterText,
         onFocusChange: { focused in
           if focused {

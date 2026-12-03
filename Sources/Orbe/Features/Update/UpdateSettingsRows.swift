@@ -166,11 +166,11 @@ struct UpdateStatusCardRow: View {
         }
       }
     case .upToDate:
-      shell(border: Color.theme.stateDone.opacity(0.24)) {
+      shell(border: Color.theme.success.opacity(0.24)) {
         HStack(spacing: Theme.Space.step + 1) {
           Text("✓")
             .font(Font.theme.caption)
-            .foregroundStyle(Color.theme.stateDone)
+            .foregroundStyle(Color.theme.success)
           Text(l10n.string(.updateStateUpToDate))
             .font(Font.theme.label)
             .foregroundStyle(Color.theme.textPrimary)

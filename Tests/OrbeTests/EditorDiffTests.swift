@@ -55,7 +55,7 @@ final class EditorDiffTests: OrbeTestCase {
     tab.group.editor.show(document)
     XCTAssertTrue(pane.document === document)
     XCTAssertTrue(surface.rows.isEmpty, "文書の本体ではコードの見え方")
-    XCTAssertEqual(surface.presentation, .code)
+    XCTAssertEqual(surface.presentation, pane.documentLook.presentation)
   }
 
   /// diff の間は、ガターなら 1 つの区間にまとめる大きさでも、離れた変更を行ごとに出す。文書の本体へ戻れば、ガターは

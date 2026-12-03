@@ -68,6 +68,7 @@ extension SourceControlPaneTests {
     pumpMain(
       until: {
         hosted.scm.layout.items.isEmpty && hosted.window.firstResponder === pane.focusTarget
+          && pane.heldListFocus == nil
       }, "列の行が無くなり、フォーカスは本体へ")
   }
 

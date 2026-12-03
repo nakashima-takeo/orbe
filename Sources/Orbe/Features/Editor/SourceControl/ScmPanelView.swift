@@ -94,7 +94,7 @@ struct ScmToolButton: View {
     let lit = hovering && isEnabled
     EditorGlyphView(
       glyph: glyph, size: Theme.Layout.editorScmGlyph,
-      color: lit ? Color.theme.editorText : Color.theme.textMuted
+      color: lit ? Color.theme.editorText : Color.theme.editorMuted
     )
     .opacity(isEnabled ? 1 : Self.disabledOpacity)
     .frame(width: Theme.Layout.editorScmTool, height: Theme.Layout.editorScmTool)

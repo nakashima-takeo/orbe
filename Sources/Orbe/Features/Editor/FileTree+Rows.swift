@@ -5,9 +5,10 @@ import Foundation
 extension FileTree {
   enum RowKind: Equatable {
     case directory(isExpanded: Bool)
-    /// `url` はそのファイル（開く・閉じる・種別チップの宛先）。`mark` は開いている文書の印（開いていなければ nil）。
+    /// `url` はそのファイル（開く・閉じるの宛先）。`mark` は開いている文書の印（開いていなければ nil）。
     case file(url: URL, badge: GitStatus.Badge?, mark: EditorItemListRow.Mark?)
-    /// 新規作成の行内入力（ディレクトリならシェブロンの幅を空ける）。世代は `NewEntry.generation`。
+    /// 新規作成の行内入力（ほかの行と同じくシェブロンの枠とアイコンの枠を空け、ディレクトリならシェブロンを描く）。
+    /// 世代は `NewEntry.generation`。
     case input(isDirectory: Bool, generation: Int)
   }
 

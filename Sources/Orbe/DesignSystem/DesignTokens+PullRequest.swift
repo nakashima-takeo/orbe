@@ -1,14 +1,12 @@
 import AppKit
 
 extension Theme.Typography {
-  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・行の名前とコミットの題（sans 12.5）・フォルダの名前
-  /// （mono 11.5）・バッジの字（mono 10.5 semibold）・コメントの数とコミットのメタの行と進み具合（mono 10.5）。ディレクトリは
-  /// ソース管理と同じ字を使う。
+  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・コミットの題（sans 12.5）・コメントの数、コミットの
+  /// メタの行、進み具合（mono 10.5）。変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と
+  /// 同じ字を使う。
   static let editorPrTab = NSFont.systemFont(ofSize: 12.5, weight: .medium)
   static let editorPrTabCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
-  static let editorPrRowName = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-  static let editorPrFolder = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-  static let editorPrBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+  static let editorPrCommitTitle = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let editorPrCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrProgress = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
@@ -46,21 +44,21 @@ extension Theme.Layout {
   static let editorPrTabRadius: CGFloat = 6
   static let editorPrFilterField: CGFloat = 26
   static let editorPrFilterButton: CGFloat = 24
+  static let editorPrFilterButtonRadius: CGFloat = 6
   static let editorPrProgressBar: CGFloat = 3
-  /// 変更ファイルの列とコミットの列の行。行の地の左右の余白 6・角丸 6、行の高さ 24（「概要」の行は下の空き 4 を含めて 28、
-  /// コミットの行は 2 段で 44）、行の印 14・コメントの数の印 12、バッジの字の幅 12、確認済みのチェック 14（角丸 4）、字下げの
-  /// 線の段の幅 14、コミットの点 8。
-  static let editorPrRowInset: CGFloat = 6
-  static let editorPrRowRadius: CGFloat = 6
-  static let editorPrRow: CGFloat = 24
-  static let editorPrOverviewRow: CGFloat = 28
-  static let editorPrCommitRow: CGFloat = 44
+  /// 変更ファイルの列の、PR にしか無い部品。「概要」の行の下の空き 3（行の高さはツリーの行の高さにこれを足す）、行の印 14・
+  /// コメントの数の印 12、確認済みのチェック 14（角丸 4）。ほかの寸法は Files のツリーの行と同じ。
+  static let editorPrOverviewRowGap: CGFloat = 3
   static let editorPrRowGlyph: CGFloat = 14
   static let editorPrRowCommentGlyph: CGFloat = 12
-  static let editorPrBadge: CGFloat = 12
   static let editorPrCheckbox: CGFloat = 14
   static let editorPrCheckboxRadius: CGFloat = 4
-  static let editorPrGuide: CGFloat = 14
+  /// コミットの列。行の左右の内側 6、コミットの行の高さ 44（2 段）、「古いコミット N 件は表示していません」の行の高さ 24、
+  /// 線と点の列の幅 14、コミットの点 8。
+  static let editorPrCommitInset: CGFloat = 6
+  static let editorPrCommitRow: CGFloat = 44
+  static let editorPrCommitNoteRow: CGFloat = 24
+  static let editorPrCommitGuide: CGFloat = 14
   static let editorPrCommitDot: CGFloat = 8
   /// PR の概要。余白（上 20・右 24・下 16・左 22）と最大幅 940、状態の札（高さ 20・左右 9・点 6）、頭文字の丸 16、ブランチの札
   /// （高さ 22・左右 8・角丸 6・印 12）。
@@ -120,11 +118,11 @@ extension Theme.Layout {
 }
 
 extension Theme.Color {
-  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）と、コミットの点の中の地（左の列の地）。
+  /// 確認済みのチェックの付いていない地（dark は黒の α .16、light は ink の α .03）。
   static let editorPrCheckGround = prDynAB(light: (0x3a3151, 0.03), dark: (0x000000, 0.16))
-  static let editorPrCommitDotGround = prDynAB(light: (0xf3f1f8, 1), dark: (0x14121a, 1))
-  /// 概要の状態の表の行の間の線。
-  static let editorPrStatusLine = prDynAB(light: (0x6e5aaa, 0.14), dark: (0xffdcb4, 0.08))
+  /// 概要の状態の表の行の間の線（borderInk の α。light .14・dark .08）。
+  static let editorPrStatusLine = editorPerAppearance(
+    light: borderInk.withAlphaComponent(0.14), dark: borderInk.withAlphaComponent(0.08))
 }
 
 /// PR のコメント（スレッド・行の頭のコメントの印）とレビューのポップアップ。半透明の面はエディター共通の換算
@@ -139,16 +137,20 @@ extension Theme.Color {
   static let editorPrThreadGround = prDynAB(light: (0xffffff, 0.85), dark: (0x1e1a26, 0.85))
   static let editorPrThreadBorder = accentPrimary.withAlphaComponent(0.35)
   static let editorPrThreadShadow = prDynAB(light: (0x5a4696, 0.35), dark: (0x000000, 0.35))
-  /// スレッドの頭の帯（accent の α .08）。
-  static let editorPrThreadHead = accentPrimary.withAlphaComponent(0.08)
   /// インラインコードの地（accent の α .12）。
   static let editorPrInlineCode = accentPrimary.withAlphaComponent(0.12)
-  /// 返信欄の焦点のある枠（accent の α .55）と、その中の選択の地。
-  static let editorPrFieldFocus = accentPrimary.withAlphaComponent(0.55)
+  /// 入力欄のフォーカスのある枠（accent の α .6）と、その中の選択の地。
+  static let editorPrFieldFocus = accentPrimary.withAlphaComponent(0.6)
   static let editorPrFieldSelection = accentPrimary.withAlphaComponent(0.35)
   static let editorPrFieldSelectionInactive = accentPrimary.withAlphaComponent(0.18)
-  /// 未送信の札の枠（editorCaution の α .4）。
-  static let editorPrPendingBorder = editorCaution.withAlphaComponent(0.4)
+  /// 未送信の札の枠（editorWaitingInk の α .5）。
+  static let editorPrPendingBorder = editorWaitingInk.withAlphaComponent(0.5)
+  /// スレッドの箱の下端の帯——失敗の帯の地（danger の α .12）と上辺の線（α .32）、競合の帯の地（editorWaitingInk の α .12）と上辺の線
+  /// （α .35）。
+  static let editorPrFailureBand = danger.withAlphaComponent(0.12)
+  static let editorPrFailureBandLine = danger.withAlphaComponent(0.32)
+  static let editorPrConflictBand = editorWaitingInk.withAlphaComponent(0.12)
+  static let editorPrConflictBandLine = editorWaitingInk.withAlphaComponent(0.35)
   /// 提案の段の行の地（追加の色の α .05）。
   static let editorPrSuggestionRow = diffAdded.withAlphaComponent(0.05)
 
@@ -164,24 +166,28 @@ extension Theme.Color {
 }
 
 extension Theme.Typography {
-  /// スレッドの頭・コメントのメタの行・返信の行の下の失敗の文（sans 11）、頭の状態（mono 10.5）、アバターの頭文字（sans 10
-  /// semibold）、書いた人（sans 11 semibold）、未送信の札（sans 10）、本文（sans 12）とインラインコード・コードブロック（mono 12）、
-  /// 返信の行のボタン（sans 11.5。「レビューに追加」は semibold）。
-  static let editorPrThreadHead = NSFont.systemFont(ofSize: 11, weight: .regular)
-  static let editorPrThreadStatus = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  static let editorPrThreadAvatar = NSFont.systemFont(ofSize: 10, weight: .semibold)
-  static let editorPrThreadAuthor = NSFont.systemFont(ofSize: 11, weight: .semibold)
-  static let editorPrThreadBadge = NSFont.systemFont(ofSize: 10, weight: .regular)
-  static let editorPrThreadBody = NSFont.systemFont(ofSize: 12, weight: .regular)
-  static let editorPrThreadBodyStrong = NSFont.systemFont(ofSize: 12, weight: .semibold)
-  static let editorPrThreadCode = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+  /// スレッドの頭・コメントのメタの行・置き場所の文（sans 11.5）、頭の「未送信」と未送信のレビューへの案内（sans 11
+  /// medium）、アバターの頭文字（sans 10.5 semibold）、書いた人（sans 11.5 semibold）、本文（sans 12.5）とインラインコード・
+  /// コードブロック（mono 11.5）、欄のボタン（sans 11.5。主ボタンは semibold）とその中のキーの札（sans 9.5 semibold）、すぐ
+  /// 公開する返信の案内（sans 11）、箱の下端の帯（sans 11.5。行高 1.5）。未送信の札は `editorTag` を使う。
+  static let editorPrThreadHead = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrThreadPending = NSFont.systemFont(ofSize: 11, weight: .medium)
+  static let editorPrThreadAvatar = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+  static let editorPrThreadAuthor = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+  static let editorPrThreadBody = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let editorPrThreadBodyStrong = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+  static let editorPrThreadCode = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let editorPrThreadButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let editorPrThreadPrimaryButton = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+  static let editorPrThreadKeyCap = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+  static let editorPrThreadHint = NSFont.systemFont(ofSize: 11, weight: .regular)
+  static let editorPrThreadBand = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let editorPrThreadBandLineHeight: CGFloat = 1.5
   /// 本文の行の高さ（倍率）。
   static let editorPrThreadBodyLineHeight: CGFloat = 1.6
-  /// 返信欄の字（sans 12）と、その 1 行の高さ（pt）。
+  /// 返信欄と新しいコメントの欄の字（sans 12）と、その 1 行の高さ（pt）。
   static let editorPrReplyField = NSFont.systemFont(ofSize: 12, weight: .regular)
-  static let editorPrReplyFieldLine: CGFloat = 16
+  static let editorPrReplyFieldLine: CGFloat = 18
   /// 編集の欄の字（sans 12.5）と、その 1 行の高さ（pt。行高 1.6）。
   static let editorPrEditField = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let editorPrEditFieldLine: CGFloat = 20
@@ -199,29 +205,55 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// スレッドの箱（外余白 上 4・右 16・下 8・左 0〔左は本文の区画の左端〕・角丸 6・枠 1・影 0 10 30）と頭
-  /// （高さ 26・左右の余白 12・間 8）、状態の点 6、コメントの列（余白 10 12・件の間 12）、アバター 20 と中身の間 10、
-  /// メタの行の間 6、返信の行（高さ 26・下の余白 10・間 8）、ボタンの左右の余白 10、返信欄の左右の余白 8。
-  static let editorPrThreadTop: CGFloat = 4
-  static let editorPrThreadRight: CGFloat = 16
-  static let editorPrThreadBottom: CGFloat = 8
-  static let editorPrThreadRadius: CGFloat = 6
-  static let editorPrThreadShadowY: CGFloat = 10
-  static let editorPrThreadShadowBlur: CGFloat = 30
-  static let editorPrThreadHead: CGFloat = 26
+  /// スレッドの箱（外余白 上 6・右 14・下 10・左 0〔左は本文の区画の左端〕・最大幅 680・最小幅 240・角丸 9・枠 1・
+  /// 影 0 8 22）と頭（高さ 34・左右の余白 12・間 8）、状態の点 6、コメントの列（上の余白 10・下の余白 8・件の間 18）、
+  /// アバター 22 と中身の間 10、メタの行の間 8、メタの行と本文の間 3。
+  static let editorPrThreadTop: CGFloat = 6
+  static let editorPrThreadRight: CGFloat = 14
+  static let editorPrThreadBottom: CGFloat = 10
+  static let editorPrThreadMaxWidth: CGFloat = 680
+  static let editorPrThreadMinWidth: CGFloat = 240
+  static let editorPrThreadRadius: CGFloat = 9
+  static let editorPrThreadShadowY: CGFloat = 8
+  static let editorPrThreadShadowBlur: CGFloat = 22
+  static let editorPrThreadHead: CGFloat = 34
   static let editorPrThreadPadX: CGFloat = 12
   static let editorPrThreadGap: CGFloat = 8
   static let editorPrThreadDot: CGFloat = 6
-  static let editorPrThreadListPadY: CGFloat = 10
-  static let editorPrThreadCommentGap: CGFloat = 12
-  static let editorPrThreadAvatar: CGFloat = 20
+  static let editorPrThreadListTop: CGFloat = 10
+  static let editorPrThreadListBottom: CGFloat = 8
+  static let editorPrThreadCommentGap: CGFloat = 18
+  static let editorPrThreadAvatar: CGFloat = 22
   static let editorPrThreadAvatarGap: CGFloat = 10
-  static let editorPrThreadMetaGap: CGFloat = 6
-  static let editorPrThreadControl: CGFloat = 26
-  static let editorPrThreadButtonPadX: CGFloat = 10
-  static let editorPrThreadFieldPadX: CGFloat = 8
+  static let editorPrThreadMetaGap: CGFloat = 8
+  static let editorPrThreadBodyTop: CGFloat = 3
+  /// 欄のブロック——余白（上 6・右 10・下 10。左は箱の左右の余白 12）、入力の段と操作の段の間 8、入力欄（上下の余白 5・
+  /// 左右の余白 9。角丸とフォーカスの枠の太さは `editorFieldRadius`・`editorFieldFocusStroke`）、ボタン（高さ 24・左右の
+  /// 余白 9・角丸 6・間 6）、主ボタンの中のキーの札（高さ 15・最小の幅 15・左右の余白 4・角丸 5・字との間 5）、送信中の
+  /// スピナー（10 角・線 1.5・字との間 5）、未送信のレビューへの案内の点と字の間 5。
+  static let editorPrComposerTop: CGFloat = 6
+  static let editorPrComposerRight: CGFloat = 10
+  static let editorPrComposerBottom: CGFloat = 10
+  static let editorPrComposerGap: CGFloat = 8
+  static let editorPrFieldPadY: CGFloat = 5
+  static let editorPrFieldPadX: CGFloat = 9
+  static let editorPrButton: CGFloat = 24
+  static let editorPrButtonPadX: CGFloat = 9
+  static let editorPrButtonRadius: CGFloat = 6
+  static let editorPrButtonGap: CGFloat = 6
+  static let editorPrKeyCap: CGFloat = 15
+  static let editorPrKeyCapPadX: CGFloat = 4
+  static let editorPrKeyCapRadius: CGFloat = 5
+  static let editorPrKeyCapGap: CGFloat = 5
+  static let editorPrSpinner: CGFloat = 10
+  static let editorPrSpinnerStroke: CGFloat = 1.5
+  static let editorPrSpinnerGap: CGFloat = 5
+  static let editorPrHintDotGap: CGFloat = 5
+  /// スレッドの箱の下端の帯の余白（上下 8・左右 12）。
+  static let editorPrBandPadY: CGFloat = 8
+  static let editorPrBandPadX: CGFloat = 12
   /// 本文の段の間・字下げ（箇条書き 16）・引用の線 2 とその後の空き 8・コードブロックの余白 8 と角丸 4・インラインコードの
-  /// 左右の余白 4 と角丸 3。
+  /// 左右の余白 5 と角丸 4。
   static let editorPrBodyBlockGap: CGFloat = 6
   static let editorPrBodyListIndent: CGFloat = 16
   /// 番号付きの箇条書きの番号（右揃え）と本文の間。
@@ -230,12 +262,11 @@ extension Theme.Layout {
   static let editorPrBodyQuoteGap: CGFloat = 8
   static let editorPrBodyCodePad: CGFloat = 8
   static let editorPrBodyCodeRadius: CGFloat = 4
-  static let editorPrInlineCodePad: CGFloat = 4
-  static let editorPrInlineCodeRadius: CGFloat = 3
-  /// コメントのメタの行に並べる「編集」「削除」（字のボタン → `editorTextButton`）の間 2 と、編集の欄（入力欄の上下の
-  /// 余白 4・本文の所の上の空き 4 と下の空き 8）。
-  static let editorPrCommentButtonGap: CGFloat = 2
-  static let editorPrEditFieldPadY: CGFloat = 4
+  static let editorPrInlineCodePad: CGFloat = 5
+  static let editorPrInlineCodeRadius: CGFloat = 4
+  /// コメントのメタの行に並べる「編集」「削除」（字のボタン → `editorTextButton`）の間 8 と、編集の欄（本文の所の上の空き 4 と
+  /// 下の空き 8）。
+  static let editorPrCommentButtonGap: CGFloat = 8
   static let editorPrEditTop: CGFloat = 4
   static let editorPrEditBottom: CGFloat = 8
   /// 提案の段——枠の角丸 8、頭（高さ 24・左右の余白 10）、行の高さ 18、行番号の列（幅 40・右の余白 8）、＋ の列（幅 20）。
@@ -284,6 +315,12 @@ extension Theme.Layout {
 }
 
 extension Theme.Opacity {
+  /// 欄のブロック——入力欄の地（`surfaceInk` の α。フォーカスがある間は .08）と、副ボタンの地（`surfaceInk` の α。ホバーで
+  /// .13）。
+  static let editorPrField: Double = 0.065
+  static let editorPrFieldFocused: Double = 0.08
+  static let editorPrButtonFill: Double = 0.08
+  static let editorPrButtonFillHover: Double = 0.13
   /// 概要の状態の表と未解決のスレッドの行の地、レビュアーの札の地（どれも `surfaceInk` の α）。
   static let editorPrStatusGround: Double = 0.045
   static let editorPrReviewerChip: Double = 0.07
@@ -291,7 +328,7 @@ extension Theme.Opacity {
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15
   /// レビューのポップアップ: 全体へのコメント欄の地（`surfaceInk` の α）と、欄・種類の枠（`surfaceInk` の α）、選んだ種類の
-  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は stateWaiting の α）、場所の札の地（accent の α）、下端の帯の地と
+  /// 地と枠（中立は `surfaceInk`、承認は success、変更を依頼は editorWaitingInk の α）、場所の札の地（accent の α）、下端の帯の地と
   /// 上の線（帯の色の α）。
   static let editorPrPopupField: Double = 0.05
   static let editorPrPopupLine: Double = 0.15

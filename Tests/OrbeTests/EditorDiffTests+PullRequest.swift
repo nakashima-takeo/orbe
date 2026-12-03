@@ -38,6 +38,7 @@ extension EditorDiffTests {
       source: PullRequestSource(
         branchPullRequests: { _, _, _ in }, branchExists: { _, _ in }, content: { _, _ in },
         setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+        reply: { _, _, _, _, _ in },
         results: { _, _ in }))
     let hosted = tab()
     hosted.0.group.editor.selectScreen(.pullRequest)
@@ -57,6 +58,7 @@ extension EditorDiffTests {
           completion(reply.content.map { .success($0) } ?? .failure(.reason("")))
         },
         setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
+        reply: { _, _, _, _, _ in },
         results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     return state

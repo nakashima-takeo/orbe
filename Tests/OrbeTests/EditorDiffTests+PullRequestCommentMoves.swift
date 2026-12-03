@@ -53,7 +53,7 @@ extension EditorDiffTests {
     pumpMain(until: { layer.draft(at: .at(.new, 4)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", lines: .at(.new, 5), commit: remote.head, body: "書きかけ")])
+      [.write(.addThread(path: "a.txt", lines: .at(.new, 5), commit: remote.head, body: "書きかけ"))])
   }
 
   /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「キャンセル」で閉じる。
@@ -106,7 +106,7 @@ extension EditorDiffTests {
     pumpMain(until: { layer.draft(at: .at(.old, 0)) == nil }, "通れば欄が閉じる")
     XCTAssertEqual(
       remote.writes,
-      [.addThread(path: "a.txt", lines: .at(.old, 1), commit: remote.head, body: "古い側")])
+      [.write(.addThread(path: "a.txt", lines: .at(.old, 1), commit: remote.head, body: "古い側"))])
   }
 
   /// 欄が行を数えた diff の両端が PR の今の両端でない間（ベースの付け替えを読んだ後、両端を求め終えるまで・求められない
@@ -132,7 +132,7 @@ extension EditorDiffTests {
       "前提: 付け替えたベースの両端を求められない")
     draft.zone(.pressed(PrCommentControl.add))
     XCTAssertEqual(remote.writes, [])
-    XCTAssertNotNil(draft.failure, "最新の内容を読み込んでからやり直すよう告げる")
+    XCTAssertNotNil(draft.band, "最新の内容を読み込んでからやり直すよう告げる")
   }
 
   /// 返信の書きかけを持つスレッドが push で今の diff に置けなくなっても、書きかけごと残り、行に付いていない旨を出したまま
@@ -166,7 +166,7 @@ extension EditorDiffTests {
     pumpMain(until: { zone.notice == .deleted }, "消えたスレッドの書きかけが残る")
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
     XCTAssertNotNil(next.rows.block(ofZone: ObjectIdentifier(zone)))
-    zone.zone(.pressed(PrCommentControl.add))
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     XCTAssertEqual(remote.writes, [], "消えたスレッドへは書かない")
   }
 
@@ -304,9 +304,14 @@ extension EditorDiffTests {
     remote.threads = [thread(nil)]
     try push("one\ntwo\nTRES\nfour\n", remote, diff)
     pumpMain(until: { zone.notice == .detached }, "置けなくなったスレッドが残る")
-    zone.zone(.pressed(PrCommentControl.add))
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     pumpMain(until: { !remote.writes.isEmpty }, "返信が届く")
-    XCTAssertEqual(remote.writes, [.reply(thread: "T", body: "返信", resolve: false)])
+    XCTAssertEqual(
+      remote.writes,
+      [
+        .reply(
+          GitHubReply(thread: "T", body: "返信", delivery: .toPendingReview, resolve: false))
+      ])
   }
 
   /// インラインで、新しいコメントの欄を置いた削除行の塊の中（欄より上の削除行）を読んでいる間に push があって面が作り直されて

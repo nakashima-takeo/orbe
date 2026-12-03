@@ -25,6 +25,8 @@ import XCTest
 /// は、両面の 1 行目の後に詰め物の行を同じ周で足す・外す。見るのは、どちらの面で速く・はじいて・端で弾ませても 2 面が
 /// 1 枚の紙として動くか・置き直しで跳ねないか。
 ///
+/// PR の型（`ORBE_EDITOR_ROWS_MODE=pr`）: fixture の PR の diff を窓に出し、返信欄を人が触る（→ `pullRequest`）。
+///
 /// テストは `NSApp.run` を回さないので、待つ間はアプリの出来事を配る（→ `runShownWindow`）。配らないと、窓が見えている
 /// 知らせも人の入力も面に届かず、面は本文を描かない。アプリと同じメインメニュー（`MainMenu`）を据える——⌘A ⌘C ⌘X ⌘V
 /// ⌘Z ⌘⇧Z は編集メニューの key equivalent が first responder へ配るので、無いと人がアプリと同じ操作を試せない。
@@ -52,6 +54,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     if environment["ORBE_EDITOR_ROWS_MODE"] == "synthetic" { return try synthetic() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side" { return try sideBySide() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side-synthetic" { return try sideSynthetic() }
+    if environment["ORBE_EDITOR_ROWS_MODE"] == "pr" { return try pullRequest() }
     let window = try show(Self.swiftSource()).window
     defer { window.orderOut(nil) }
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)

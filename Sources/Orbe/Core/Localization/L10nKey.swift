@@ -691,13 +691,25 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrThreadLine
   case editorPrThreadLines
   case editorPrDraftLines
+  case editorPrDraftPlaceholder
   case editorPrThreadPending
   case editorPrThreadResolved
   case editorPrThreadResolve
   case editorPrThreadUnresolve
   case editorPrThreadAdd
-  case editorPrThreadResolveReply
-  case editorPrThreadReplyPlaceholder
+  case editorPrThreadReply
+  case editorPrThreadReplyResolve
+  case editorPrThreadAddResolve
+  case editorPrThreadSending
+  case editorPrThreadAdding
+  case editorPrThreadPublishPlaceholder
+  case editorPrThreadPendingPlaceholder
+  case editorPrThreadPublishHint
+  case editorPrThreadPendingHint
+  case editorPrThreadPendingHintCount
+  case editorPrThreadConflict
+  case editorPrThreadPublishedNotResolved
+  case editorPrThreadAddedNotResolved
   case editorPrThreadNotReady
   case editorPrThreadNotCurrent
   case editorPrThreadLineGone
@@ -1148,6 +1160,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatWorkspaceTabs
   case helpCatAgents
   case helpCatTerminal
+  case helpCatBrowser
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1162,10 +1175,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutSettings
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
+  case helpShortcutToggleBrowser
   case helpShortcutPeekTerminal
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
   case helpShortcutToggleEditorItemList
+  case helpShortcutNextEditorScreen
+  case helpShortcutPrevEditorScreen
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush
@@ -1189,4 +1205,173 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontLarger
   case helpShortcutFontSmaller
   case helpShortcutFontReset
+  case helpShortcutBrowserFocusAddressBar
+  case helpShortcutBrowserDownloads
+  case helpShortcutBrowserOpenExternal
+  case helpShortcutBrowserToggleConsole
+
+  // MARK: - Browser（内蔵ブラウザ・L10nTable+Browser）
+  case browserBarToggleSidebar
+  case browserBarBack
+  case browserBarForward
+  case browserBarReload
+  case browserBarStop
+  case browserBarURLPlaceholder
+  case browserBarSwitchToFull
+  case browserBarSwitchToSheet
+  case browserResizeTooltip
+  case browserSnapFull
+  case browserSnapClose
+  case browserPeekShowTerminal
+  case browserPeekShowEditor
+  case browserPeekShowBoard
+  case browserPeekShowWindow
+  case browserDefaultSpacePersonal
+  case browserDefaultSpaceWork
+  case browserDefaultSpaceResearch
+  case browserSidebarLocalTag
+  case browserSidebarLocalFallback
+  case browserSidebarProfileTooltip
+  case browserSidebarSectionPinned
+  case browserSidebarSectionToday
+  case browserSidebarClearToday
+  case browserSidebarClearTodayTooltip
+  case browserSidebarNewTab
+  case browserSidebarCloseTabTooltip
+  case browserSidebarAddSpaceTooltip
+  case browserSidebarLocalTooltip
+  case browserSidebarSpaceTooltip
+  case browserMenuPin
+  case browserMenuAddFavorite
+  case browserMenuUnpin
+  case browserMenuMoveToPinned
+  case browserMenuMoveToToday
+  case browserMenuCloseTab
+  case browserMenuEditSpace
+  case browserMenuDeleteSpace
+  case browserProfileHeading
+  case browserProfileCookieNote
+  case browserProfileMCPAllowed
+  case browserProfileMCPBlocked
+  case browserProfileMCPAllowedNote
+  case browserProfileMCPBlockedNote
+  case browserProfileSectionSpace
+  case browserProfileCreateAction
+  case browserProfileEditTooltip
+  case browserProfileCreateTitle
+  case browserProfileEditTitle
+  case browserProfileNameLabel
+  case browserProfileNamePlaceholder
+  case browserProfileColorLabel
+  case browserProfileDeleteAction
+  case browserProfileDeleteTitle
+  case browserProfileDeleteMessage
+  case browserProfileReassignLabel
+  case browserProfileReassignMCPExposeWarning
+  case browserSpaceCreateTitle
+  case browserSpaceEditTitle
+  case browserSpaceNameLabel
+  case browserSpaceNamePlaceholder
+  case browserSpaceIconLabel
+  case browserSpaceProfileLabel
+  case browserSpaceDeleteAction
+  case browserSpaceDeleteTitle
+  case browserSpaceDeleteMessageOne
+  case browserSpaceDeleteMessageOther
+  case browserActionSave
+  case browserActionCreate
+  case browserActionCancel
+  case browserActionDelete
+  case browserActionBack
+  case browserNewTabTitle
+  case browserNewTabQuickAccess
+  case browserNewTabRecentlyClosed
+  case browserBarConsole
+  case browserBarMore
+  case browserMoreZoomLabel
+  case browserMoreZoomOutTooltip
+  case browserMoreZoomResetTooltip
+  case browserMoreZoomInTooltip
+  case browserMoreCopyURL
+  case browserMoreFindInPage
+  case browserMorePin
+  case browserMoreUnpin
+  case browserMoreAlreadyFavorite
+  case browserMorePrint
+  case browserMoreSiteSection
+  case browserMoreClearSiteData
+  case browserMoreClearSiteDataNote
+  case browserMoreAlwaysExternal
+  case browserMoreAlwaysExternalOnNamed
+  case browserMoreAlwaysExternalOnGeneric
+  case browserMoreAlwaysExternalOff
+  case browserMoreOpenInNamedBrowser
+  case browserMoreOpenInExternalBrowser
+  case browserMoreDownloads
+  case browserMoreSettings
+  case browserHandoffBadge
+  case browserHandoffTitleOpenedNamed
+  case browserHandoffTitleOpenedGeneric
+  case browserHandoffTitleWaitingNamed
+  case browserHandoffTitleWaitingGeneric
+  case browserHandoffTitleDisabled
+  case browserHandoffDescOpenedOn
+  case browserHandoffDescOpenedOff
+  case browserHandoffDescWaitingNamed
+  case browserHandoffDescWaitingGeneric
+  case browserHandoffDescDisabled
+  case browserHandoffRuleSubtitle
+  case browserHandoffOpenInAppOnce
+  case browserHandoffOpenInApp
+  case browserHandoffReturnToPage
+  case browserFindPlaceholder
+  case browserFindNoMatch
+  case browserFindPreviousTooltip
+  case browserFindNextTooltip
+  case browserFindCloseTooltip
+  case browserConsoleTabConsole
+  case browserConsoleTabNetwork
+  case browserConsoleFilterAll
+  case browserConsoleFilterErrors
+  case browserConsoleFilterWarnings
+  case browserConsoleClearTooltip
+  case browserConsoleInspector
+  case browserConsoleCloseTooltip
+  case browserConsoleEmpty
+  case browserNetworkEmpty
+  case browserConsoleEvalPlaceholder
+  case browserConsoleMCPAllowed
+  case browserConsoleMCPBlocked
+  case browserNetworkAborted
+  case browserDownloadsTitle
+  case browserDownloadsEmpty
+  case browserDownloadsClearCompleted
+  case browserDownloadsOpenFolder
+  case browserDownloadsRevealTooltip
+  case browserDownloadsCancelTooltip
+  case browserDownloadsStateCompleted
+  case browserDownloadsStateCancelled
+  case browserDownloadsStateFailed
+  case browserDownloadsCardMore
+  case browserDialogTitleAlert
+  case browserDialogTitleAlertGeneric
+  case browserDialogTitleConfirm
+  case browserDialogTitleConfirmGeneric
+  case browserDialogTitlePrompt
+  case browserDialogTitlePromptGeneric
+  case browserDialogSuppress
+  case browserDialogOK
+  case browserToastCopiedURL
+  case browserToastPinned
+  case browserToastUnpinned
+  case browserToastClearedSiteData
+  case browserToastOpenedExternalNamed
+  case browserToastOpenedExternal
+  case browserToastAlwaysExternalEnabledNamed
+  case browserToastAlwaysExternalEnabledGeneric
+  case browserToastAlwaysExternalDisabled
+  case browserToastInspectorGuide
+  case browserToastDownloadStarted
+  case browserToastDownloadCompleted
+  case browserToastDownloadFailed
 }

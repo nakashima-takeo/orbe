@@ -7,7 +7,8 @@ import XCTest
 
 /// 行の装備の flow（fixture は gallery と同じ `EditorCodeFixtures`）。印が git の状態と編集に追従する過程——
 /// 開く（3 種の印）→ 行頭に 1 行挿す（追加の印が増える）→ `git add`（印が消える）→ 作業ツリーを書き戻す
-/// （index との差が戻り、印が戻る）——と、タブで書かれた文書（タブの幅と、長い行の続きの段の字下げ）を撮る。
+/// （index との差が戻り、印が戻る）——と、タブで書かれた文書（タブの幅と、長い行の続きの段の字下げ）を撮る。印の flow の
+/// 面の幅は、ミニマップ（印を載せる）が出る幅。
 extension DesignFlowSnapshotTests {
   func testEditorDecor() throws {
     let scene = try codeScene()
@@ -45,7 +46,7 @@ extension DesignFlowSnapshotTests {
     XCTAssertFalse(opened.isEmpty, "fixture の編集が効いている")
     let git = { (args: [String]) in _ = GitRunner.shared.runSync(args, cwd: scene.directory.path) }
     try flow(
-      "editor_marks", size: NSSize(width: 1000, height: 480), render: { scene.view },
+      "editor_marks", size: NSSize(width: 1200, height: 480), render: { scene.view },
       steps: [
         ("open", {}),
         (

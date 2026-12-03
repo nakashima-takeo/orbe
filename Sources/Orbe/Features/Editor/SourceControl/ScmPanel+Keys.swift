@@ -2,12 +2,14 @@ import Foundation
 
 /// 変更の列の選択・キー・押下（検索結果の列と同じ型。→ `ScmListSource`）。
 extension ScmPanel {
-  /// 変更の列の状態。git 管理外・親「ソース管理」を畳んでいる（列が左の列に出ていない）なら無い。行があればある。
-  /// 無ければ、git 管理下かの判定の前・行が今の status からまだ出来ていない間はこれから来る、それ以外（変更なし）は無い。
+  /// 変更の列の状態。入力は status。git 管理外、または親「ソース管理」を畳んでいる（列が左の列に出ていない）なら無い
+  /// （`.none`）。git 管理下かの判定の前と、行を今の status からまだ作り終えていない間（`rowsArePending`。status が
+  /// 変わらない組み立て〔区分の開閉・画面を出し直したことによる並べ直し〕の最中も含む）は、前の行が見えていても
+  /// これから来る（`.coming`）。作り終えていれば、行があればある（`.rows`）、無ければ無い（`.none`）。
   var listState: EditorListState {
     if isManaged == false || !isRepositoryOpen { return .none }
-    if !layout.items.isEmpty { return .rows }
-    return isManaged == nil || rowsArePending ? .coming : .none
+    if isManaged == nil || rowsArePending { return .coming }
+    return layout.items.isEmpty ? .none : .rows
   }
 
   /// 列の状態を観測し、`reported` から変わったら知らせる。状態を決める値（判定・親の開閉・行の組・status から行を作って

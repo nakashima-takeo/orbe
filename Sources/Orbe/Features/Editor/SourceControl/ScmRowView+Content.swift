@@ -78,12 +78,8 @@ extension ScmRowView {
         button(.stage, .plus, file.canStage, .editorScmStage),
       ]
     let name = (file.path as NSString).lastPathComponent
-    let chip = FileChip.resolve(URL(fileURLWithPath: name))
     return File(
-      chip: chip,
-      chipText: TextLine(
-        chip.glyph,
-        Theme.Typography.editorChip(size: chip.fontSize(for: Theme.Layout.editorScmChip))),
+      icon: FileIcons.adaptiveImage(forFile: name),
       name: TextLine(name, Theme.Typography.editorScmFile, glyphs: .chrome(emoji: emoji)),
       directory: TextLine(
         (file.path as NSString).deletingLastPathComponent, Theme.Typography.editorScmDirectory,

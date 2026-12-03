@@ -6,11 +6,11 @@ import OrbeEditorCore
 ///
 /// 返信・編集・新しいコメントの書きかけは PR ごとの状態が持ち、層はそれを欄へ反映して、打った本文を書き戻す（→
 /// `PrCommentLayer+Drafts`）。層が持つのは見せ方——スレッドの id → 絵の差し込み、開いている新しいコメントの欄と、
-/// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所（`PrCommentPlacement`）、畳んでいるか、失敗の文。絵の
+/// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所（`PrCommentPlacement`）、畳んでいるか、帯。絵の
 /// 差し込みはスレッドの id で使い回すので、読み直し・並びの置き直し・インライン ⇄ 並列をまたいで同じ欄が残る。スレッドを
-/// 置くのは、diff が見せている両端の先頭のコミットで読んだスレッドだけ（古い版の行に付けない）。書き込みの失敗は頼んだ層へ
-/// 返り、失敗の文を出す。diff の PR が diff の根の worktree の今の open の PR でない間は、新しいスレッドと返信を書かずに、
-/// 送れる所を告げる。
+/// 置くのは、diff が見せている両端の先頭のコミットで読んだスレッドだけ（古い版の行に付けない）。書き込みの結果は頼んだ層へ
+/// 返り、帯を出す。diff の PR が diff の根の worktree の今の open の PR でない間は、未送信のレビューに積む書き込み（新しい
+/// スレッドとレビューに積む返信）を書かずに、送れる所を告げる。
 @MainActor
 final class PrCommentLayer {
   let pullRequest: EditorDiffPullRequest
@@ -91,7 +91,7 @@ final class PrCommentLayer {
   }
 
   /// この PR が、diff の根の worktree の今の PR で open か。そうでない間（ブランチの切り替え・マージ・クローズの後）は、未送信の
-  /// レビューに積む書き込み（新しいスレッド・返信）を断る——積んでも、Orbe から送る所が無い。
+  /// レビューに積む書き込み（新しいスレッド・レビューに積む返信）を断る——積んでも、Orbe から送る所が無い。
   var isCurrentPullRequest: Bool { current.state === state && state.isOpenPullRequest }
 
   var state: PullRequestState { pullRequest.state }
@@ -114,7 +114,7 @@ final class PrCommentLayer {
   // MARK: - 並び
 
   /// diff が見せている両側の本文 `shown` の並びに混ぜる注記。PR ごとの書きかけのうち層にまだ無いものを欄にし、スレッドの値と
-  /// 書き込みの最中かを絵の差し込みへ写し、見せている両端の先頭のコミットで読んだスレッドのうち今の diff に置けるもの
+  /// 書き込みの最中かと、状態が知る未送信のレビュー（どのスレッドの絵にも）を絵の差し込みへ写し、見せている両端の先頭のコミットで読んだスレッドのうち今の diff に置けるもの
   /// （`PullRequestState.placement` が置けると答えるもの）と、行を追う欄（新しいコメントの欄と、書きかけを持ったまま置けなくなったスレッド）を
   /// 置く。行を導いた両端が見せている両端と違う欄は、欄の起点から今の版の行を導き始める。見せている本文が前に注記を渡した本文のままなら、そのときの
   /// 両端で置く（出どころが新しい両端の本文を読み終えても、diff がそれを見せるまでは前の両端）。両端が分からなければ何も
@@ -146,7 +146,11 @@ final class PrCommentLayer {
     let markable = commentableHunks(ends)
     notes.commentable = markable ?? DiffRows.CommentHunks()
     adoptDrafts()
-    for (id, zone) in threads { zone.setEdits(state.commentDrafts.threads[id]?.edits ?? [:]) }
+    let pendingReview = state.knownPendingReview
+    for (id, zone) in threads {
+      zone.setEdits(state.commentDrafts.threads[id]?.edits ?? [:])
+      zone.pendingReview = pendingReview
+    }
     // diff が見せている両端が PR の今の両端でない間（PR への push・ベースの付け替えを読んで、両端を求め直し、diff が
     // 新しい両端の本文を読み終えるまで）は、古い側の行のスレッドを前の並びに置かない（GitHub は古い側の行を今の
     // マージベースの diff の行として読む）——置き方の決まりが答える（→ `PullRequestState.placement`・`kept`）。

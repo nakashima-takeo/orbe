@@ -39,7 +39,7 @@ struct EditorNoticeView: View {
   var body: some View {
     Text(l10n.string(key))
       .font(Font.theme.editorLead)
-      .foregroundStyle(Color.theme.textMuted)
+      .foregroundStyle(Color.theme.editorMuted)
       .multilineTextAlignment(.center)
       .padding(Theme.Space.bar)
       .frame(maxWidth: .infinity, maxHeight: .infinity)

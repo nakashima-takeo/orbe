@@ -69,13 +69,38 @@ extension L10n {
     .editorPrThreadLine: ("行 %lld", "Line %lld"),
     .editorPrThreadLines: ("行 %@〜%@", "Lines %@–%@"),
     .editorPrDraftLines: ("%@〜%@ 行にコメント", "Comment on lines %@–%@"),
+    .editorPrDraftPlaceholder: ("レビューにコメントを追加…", "Add a comment to your review…"),
     .editorPrThreadPending: ("未送信", "Pending"),
     .editorPrThreadResolved: ("解決済み", "Resolved"),
     .editorPrThreadResolve: ("解決", "Resolve"),
     .editorPrThreadUnresolve: ("解決を取り消す", "Unresolve"),
     .editorPrThreadAdd: ("レビューに追加", "Add to Review"),
-    .editorPrThreadResolveReply: ("解決して返信", "Reply and Resolve"),
-    .editorPrThreadReplyPlaceholder: ("返信", "Reply"),
+    .editorPrThreadReply: ("返信", "Reply"),
+    .editorPrThreadReplyResolve: ("返信して解決", "Reply and Resolve"),
+    .editorPrThreadAddResolve: ("追加して解決", "Add and Resolve"),
+    .editorPrThreadSending: ("送信中…", "Sending…"),
+    .editorPrThreadAdding: ("追加中…", "Adding…"),
+    .editorPrThreadPublishPlaceholder: ("返信を入力…（改行は ↵）", "Reply… (↵ for a new line)"),
+    .editorPrThreadPendingPlaceholder: ("レビューに返信を追加…", "Add a reply to your review…"),
+    .editorPrThreadPublishHint: (
+      "この返信はすぐ GitHub に公開されます", "This reply is published on GitHub right away"
+    ),
+    .editorPrThreadPendingHint: ("未送信のレビューに追加", "Add to your pending review"),
+    .editorPrThreadPendingHintCount: (
+      "未送信のレビュー（%lld 件）に追加", "Add to your pending review (%lld)"
+    ),
+    .editorPrThreadConflict: (
+      "未送信のレビューがあるため、返信をすぐに公開できませんでした。「レビューに追加」から送信してください。",
+      "Your pending review kept this reply from being published right away. Send it with Add to Review."
+    ),
+    .editorPrThreadPublishedNotResolved: (
+      "返信は公開されましたが、スレッドを解決できませんでした（%@）。右上の「解決」から、もう一度お試しください。",
+      "The reply was published, but the thread couldn’t be resolved (%@). Retry Resolve at the top right."
+    ),
+    .editorPrThreadAddedNotResolved: (
+      "返信はレビューに追加されましたが、スレッドを解決できませんでした（%@）。右上の「解決」から、もう一度お試しください。",
+      "The reply was added to your review, but the thread couldn’t be resolved (%@). Retry Resolve at the top right."
+    ),
     .editorPrThreadNotReady: (
       "PR の最新の内容を読み込んでから、もう一度お試しください", "Try again after the latest pull request is loaded"
     ),

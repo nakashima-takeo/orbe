@@ -2,10 +2,10 @@ import AppKit
 import SwiftUI
 
 /// 差分のファイルの見出し（デザインの見本の `.fh`）の SwiftUI ルート。本体が diff の間、本体の上端に出る。左から、（PR だけ）
-/// 確認済みのチェック・パス（フォルダは頭から省く）・（新しい側の文書に印があれば）印の丸・状態の字・追加と削除の行数・区切り線・
-/// （PR だけ）「確認済みにする」と札 v・「ファイルを開く」。出すものは、pane が写した `subject` と、一覧の持ち主（ソース管理パネルの
-/// 状態・PR ごとの状態）を読んで、`DiffFileHeader` が導く。行数は見出しだけが読む（上のバーの今の項目と共有する `subject` には
-/// 載せない）。器の中の別 root なので環境は明示注入する。
+/// 確認済みのチェック・ファイルのアイコン・パス（フォルダは頭から省く）・（新しい側の文書に印があれば）印の丸・状態の字・
+/// 追加と削除の行数・区切り線・（PR だけ）「確認済みにする」と札 v・「ファイルを開く」。出すものは、pane が写した `subject` と、
+/// 一覧の持ち主（ソース管理パネルの状態・PR ごとの状態）を読んで、`DiffFileHeader` が導く。行数は見出しだけが読む（上のバーの
+/// 今の項目と共有する `subject` には載せない）。器の中の別 root なので環境は明示注入する。
 struct DiffFileHeaderRoot: View {
   /// pane が写す、本体の diff の値。
   struct Subject: Equatable {
@@ -94,6 +94,7 @@ private struct DiffFileHeaderBar: View {
       if let viewed = header.viewed {
         EditorViewedCheck(isOn: viewed, action: toggleViewed)
       }
+      FileIconView(name: header.name, size: Theme.Layout.editorDiffHeaderFileIcon)
       path
       if let dot = EditorMarkDot(header.mark, size: Theme.Layout.editorDiffHeaderDot) {
         dot.padding(.leading, -2)
@@ -128,11 +129,11 @@ private struct DiffFileHeaderBar: View {
     .padding(.trailing, Theme.Layout.editorDiffHeaderTrailing)
   }
 
-  /// パス（mono 12）。フォルダは text.muted で、収まらなければ頭から省く。ファイル名は semibold・text.primary で省かない。
+  /// パス（mono 12）。フォルダは editor.muted で、収まらなければ頭から省く。ファイル名は semibold・text.primary で省かない。
   private var path: some View {
     HStack(spacing: 0) {
       Text(header.folder)
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .truncationMode(.head)
       Text(header.name)
         .font(Font.theme.editorDiffHeaderName)

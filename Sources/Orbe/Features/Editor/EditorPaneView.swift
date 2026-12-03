@@ -41,6 +41,8 @@ final class EditorPaneView: NSView {
       confirmHost.alphaValue = isPeeking ? 0 : 1
     }
   }
+  /// 上位層（Z=2 ブラウザ層）が `⌥` 透かし中か。真の間はローカル監視の押下副作用を抑止する。
+  var isPeekingOverlay: () -> Bool = { false }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の概要（本体が概要の間だけ見せ、隠すだけで壊さない）。
@@ -119,12 +121,14 @@ final class EditorPaneView: NSView {
   /// 上のバーの右端の主な操作のボタンの枠（ボタンの印ごと。バーの座標＝面の座標。今あるボタンの分だけ）。ポップアップの外の
   /// 押下の判定の入力。
   var actionButtonFrames: [UUID: CGRect] = [:]
-  /// イベントの監視（窓に付いている間だけ）。拾うのは F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、結果の列・
-  /// 一覧の器の外の押下。
+  /// イベントの監視（窓に付いている間だけ）。拾うのは循環のキー・F4 / ⇧F4・PR の画面のキー v と c・捨てるキーリピートと、
+  /// 結果の列・一覧の器の外の押下。
   var eventMonitor: Any?
   /// 焦点を移したキー（esc で面の器を閉じた・キー c で欄を開いた）を押し続けている間の、そのキーの字
   /// （→ `keyRepeatIsSwallowed`）。
   var swallowedRepeat: String?
+  /// 循環の途中——監視が直前に見たキーが、画面を切り替えた循環のキーだった（→ `handleCycleKey`）。
+  var isCyclingScreens = false
   /// 左の列の幅と開閉（アプリ全体で 1 つ。`configure` が本物を配る）。変化を観測して置き直す。
   private(set) var sidebar = EditorSidebarState() {
     didSet { observeSidebar() }
@@ -249,16 +253,6 @@ final class EditorPaneView: NSView {
     itemList.emoji = fontResolver.emojiFont
   }
 
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
-  override func resignFirstResponder() -> Bool {
-    endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
-    return super.resignFirstResponder()
-  }
-
   // MARK: - セッション → 骨
 
   /// セッションが変わった。左の列の中身を画面に合わせ、セッションが画面から導いた本体を見せ、Files の今の文書が替わって
@@ -332,7 +326,7 @@ final class EditorPaneView: NSView {
   }
 
   /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめる）、
-  /// 新しい本体を載せる（文書の面にはコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
+  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
   /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
   /// 折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
@@ -349,7 +343,7 @@ final class EditorPaneView: NSView {
       body = next
       switch next {
       case .document(let document):
-        SurfaceLook.code.apply(to: document.surface)
+        documentLook.apply(to: document.surface)
         install(document.surface)
       case .diff(let diff):
         showDiff(diff)

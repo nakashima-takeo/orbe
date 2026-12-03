@@ -140,7 +140,8 @@ extension EditorDiffPerfTests {
       content: { _, completion in completion(.success(content)) },
       setViewed: { _, _, _, _ in },
       review: { _, completion in completion(.success(review)) },
-      writeReview: { _, _, _, _, _ in }, results: { _, _ in })
+      writeReview: { _, _, _, _, _ in }, reply: { _, _, _, _, _ in },
+      results: { _, _ in })
   }
 
   /// 最初の変更の行（新しい側の行 4）に付いた、Markdown 入りのコメント 3 件のスレッド。2 件目は、自分が編集できるコメント。

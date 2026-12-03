@@ -153,7 +153,7 @@ private struct SearchOption: View {
     Text(label)
       .font(Font.theme.editorSearchOption)
       .underline(underline)
-      .foregroundStyle(isOn ? Color.theme.accentBright : Color.theme.textMuted)
+      .foregroundStyle(isOn ? Color.theme.accentBright : Color.theme.editorMuted)
       .frame(width: Theme.Layout.editorSearchOption, height: Theme.Layout.editorSearchOption)
       .background(
         shape.fill(

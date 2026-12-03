@@ -79,7 +79,7 @@ extension EditorPaneView {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "c",
       group?.editor.screen == .pullRequest, let diff, let comments = diff.comments,
-      let responder = window?.firstResponder as? NSView, responder.inputContext == nil,
+      !focusTakesTyping, let responder = window?.firstResponder as? NSView,
       let surface = diffSurfaces(diff).first(where: { $0.responder === responder })
     else { return false }
     guard !event.isARepeat else { return true }
@@ -116,8 +116,7 @@ extension EditorPaneView {
   /// 焦点がキー v を受ける場所にあるか（字を打つ場——入力の文脈を持つ view——は外す）。面自身の焦点は、一覧のために
   /// 預かっている間は左の列の焦点なので、受けない。
   private func viewedKeyPlace(_ diff: EditorDiff) -> ViewedKeyPlace? {
-    guard let responder = window?.firstResponder as? NSView, responder.inputContext == nil
-    else { return nil }
+    guard !focusTakesTyping, let responder = window?.firstResponder as? NSView else { return nil }
     if responder === self, !focusIsInSidebar { return .body }
     if diffSurfaces(diff).contains(where: { $0.responder === responder }) { return .body }
     if responder.isDescendant(of: pullRequestList) { return .list }

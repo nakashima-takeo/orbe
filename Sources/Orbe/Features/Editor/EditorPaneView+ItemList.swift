@@ -88,11 +88,11 @@ extension EditorPaneView {
 
   /// 窓の押下 `event` が、一覧の器（行の列か、地と下の案内）か、今の項目のボタンの上か。
   func pressIsOnItemList(_ event: NSEvent) -> Bool {
-    if let view = window?.contentView?.hitTest(event.locationInWindow),
-      view.isDescendant(of: itemList.list) || view.isDescendant(of: itemListHost)
-    {
+    guard let hit = window?.contentView?.hitTest(event.locationInWindow) else { return false }
+    if hit.isDescendant(of: itemList.list) || hit.isDescendant(of: itemListHost) {
       return true
     }
+    guard hit.isDescendant(of: barHost) else { return false }
     let point = convert(event.locationInWindow, from: nil)
     return itemButtonFrame?.contains(point) == true
   }

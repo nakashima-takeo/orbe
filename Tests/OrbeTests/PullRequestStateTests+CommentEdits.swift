@@ -67,7 +67,8 @@ extension PullRequestStateTests {
     var results: [GitHubReviewWriteResult] = []
 
     XCTAssertTrue(state.sendEdit(of: "C1", in: "T1") { results.append($0) })
-    XCTAssertEqual(gitHub.reviewWrites.map(\.write), [.updateComment("C1", body: "直した本文")])
+    XCTAssertEqual(
+      gitHub.reviewWrites.map(\.request), [.write(.updateComment("C1", body: "直した本文"))])
     XCTAssertTrue(state.isWritingReview(.thread("T1")))
     XCTAssertFalse(state.writeReview(.setResolved(thread: "T1", true)) { _ in })
     gitHub.finishReviewWrite(failure: .timedOut)
@@ -89,7 +90,7 @@ extension PullRequestStateTests {
     state.beginEdit(of: own, in: thread, from: spot)
 
     XCTAssertTrue(state.deleteComment("C1", in: "T1") { _ in })
-    XCTAssertEqual(gitHub.reviewWrites.map(\.write), [.deleteComment("C1")])
+    XCTAssertEqual(gitHub.reviewWrites.map(\.request), [.write(.deleteComment("C1"))])
     XCTAssertNotNil(state.commentDrafts.threads["T1"]?.edits["C1"], "通るまでは残る")
     gitHub.finishReviewWrite()
 

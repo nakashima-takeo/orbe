@@ -23,7 +23,7 @@ struct UntrustedLink {
 
   /// allow の開き先。
   enum Target: Equatable {
-    /// URL の既定アプリ（web・mail）。
+    /// URL の開き先（HTTP(S) は共通 URL ルータ経由、その他は既定アプリ）。
     case url(URL)
     /// GUI コードエディタ（無ければ plain text の既定アプリ）。実行しない。
     case text(URL)

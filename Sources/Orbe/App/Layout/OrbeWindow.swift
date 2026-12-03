@@ -7,6 +7,22 @@ import AppKit
 /// 配られるため、ここで止めれば変換中のキーはどの handler にも届かない。テストが継承して振る舞いを差し替える境界なので
 /// final にしない。
 class OrbeWindow: NSWindow {
+  /// `makeFirstResponder(_:)` 成立後に実 first responder が変化したときの通知。
+  /// 再帰を防ぐため、受け手は見た目と復帰記憶の更新のみを行い `makeFirstResponder` を呼ばない。
+  var onFirstResponderChange: ((NSResponder?) -> Void)?
+
+  /// キービュー循環（`Tab` / `Shift+Tab`）を封じ込める境界ビューを返す。
+  /// 非 `nil` の間は、その境界の外側へ抜けるキービュー遷移を抑止する。
+  var keyViewContainmentBoundary: (() -> NSView?)?
+
+  /// キービュー循環（`Tab` / `Shift+Tab`）での進入を禁止するサブツリーを返す。
+  /// 非 `nil` の間（前面ホストオーバーレイ表示中など）は、そのサブツリー配下へ移動するキービュー遷移を抑止する。
+  var keyViewBlockedSubtree: (() -> NSView?)?
+
+  private var makeFirstResponderDepth = 0
+  private weak var outerPreviousResponder: NSResponder?
+  private weak var outerPreviousFieldEditorHost: NSView?
+
   /// 主窓の大きさとスタイルで作る。
   convenience init() {
     self.init(
@@ -21,6 +37,82 @@ class OrbeWindow: NSWindow {
   func bringToFront() {
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
+  }
+
+  @discardableResult
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    if makeFirstResponderDepth == 0 {
+      outerPreviousResponder = firstResponder
+      outerPreviousFieldEditorHost = Self.fieldEditorHost(of: firstResponder)
+    }
+    makeFirstResponderDepth += 1
+    let changed = super.makeFirstResponder(responder)
+    makeFirstResponderDepth -= 1
+    if makeFirstResponderDepth == 0 {
+      let previous = outerPreviousResponder
+      let previousHost = outerPreviousFieldEditorHost
+      outerPreviousResponder = nil
+      outerPreviousFieldEditorHost = nil
+      let currentHost = Self.fieldEditorHost(of: firstResponder)
+      if firstResponder !== previous || currentHost !== previousHost {
+        onFirstResponderChange?(firstResponder)
+      }
+    }
+    return changed
+  }
+
+  override func selectKeyView(following view: NSView) {
+    guard allowKeyViewTransition(from: view, following: true) else { return }
+    super.selectKeyView(following: view)
+  }
+
+  override func selectKeyView(preceding view: NSView) {
+    guard allowKeyViewTransition(from: view, following: false) else { return }
+    super.selectKeyView(preceding: view)
+  }
+
+  override func selectNextKeyView(_ sender: Any?) {
+    guard allowKeyViewTransition(from: firstResponder as? NSView, following: true) else { return }
+    super.selectNextKeyView(sender)
+  }
+
+  override func selectPreviousKeyView(_ sender: Any?) {
+    guard allowKeyViewTransition(from: firstResponder as? NSView, following: false) else { return }
+    super.selectPreviousKeyView(sender)
+  }
+
+  private func allowKeyViewTransition(from origin: NSView?, following: Bool) -> Bool {
+    let boundary = keyViewContainmentBoundary?()
+    let blocked = keyViewBlockedSubtree?()
+    guard boundary != nil || blocked != nil else { return true }
+    let start = origin.map { Self.fieldEditorHost(of: $0) ?? $0 }
+    let candidate = nextKeyViewCandidate(from: start, following: following)
+    if let boundary {
+      guard let start, let candidate else { return false }
+      guard candidate === boundary || candidate.isDescendant(of: boundary) else { return false }
+      if start !== boundary && candidate === boundary { return false }
+    }
+    if let blocked {
+      guard let candidate else { return false }
+      if candidate === blocked || candidate.isDescendant(of: blocked) { return false }
+    }
+    return true
+  }
+
+  private func nextKeyViewCandidate(from start: NSView?, following: Bool) -> NSView? {
+    if let start {
+      return following ? start.nextValidKeyView : start.previousValidKeyView
+    }
+    if let initial = initialFirstResponder {
+      if initial.acceptsFirstResponder { return initial }
+      return following ? initial.nextValidKeyView : initial.previousValidKeyView
+    }
+    return following ? contentView?.nextValidKeyView : contentView?.previousValidKeyView
+  }
+
+  private static func fieldEditorHost(of responder: NSResponder?) -> NSView? {
+    guard let textView = responder as? NSTextView, textView.isFieldEditor else { return nil }
+    return textView.delegate as? NSView
   }
 
   override func sendEvent(_ event: NSEvent) {

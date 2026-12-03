@@ -141,7 +141,7 @@ private struct PrOverviewMeta: View {
       PrLineCounts(additions: content.additions, deletions: content.deletions)
     }
     .font(Font.theme.editorPrOverviewMeta)
-    .foregroundStyle(Color.theme.textMuted)
+    .foregroundStyle(Color.theme.editorMuted)
     .lineLimit(1)
     .fixedSize()
     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -158,7 +158,7 @@ private struct PrStatePill: View {
   private static let groundAlpha = 0.17
 
   var body: some View {
-    let color = isDraft ? Color.theme.textMuted : Color.theme.success
+    let color = isDraft ? Color.theme.editorMuted : Color.theme.success
     HStack(spacing: 6) {
       Circle().fill(color).frame(
         width: Theme.Layout.editorPrPillDot, height: Theme.Layout.editorPrPillDot)
@@ -229,7 +229,7 @@ private struct PrOverviewBranches: View {
       }
     }
     .font(Font.theme.editorPrOverviewMeta)
-    .foregroundStyle(Color.theme.textMuted)
+    .foregroundStyle(Color.theme.editorMuted)
     .lineLimit(1)
   }
 
@@ -238,7 +238,7 @@ private struct PrOverviewBranches: View {
     PrBranchChip(name: content.headRefName, glyph: EditorGlyphs.prBranch)
     EditorGlyphView(
       glyph: EditorGlyphs.arrowRight, size: Theme.Layout.editorPrOverviewGlyph,
-      color: Color.theme.textMuted)
+      color: Color.theme.editorMuted)
     PrBranchChip(name: content.baseRefName, glyph: nil)
   }
 
@@ -267,7 +267,7 @@ private struct PrBranchChip: View {
     HStack(spacing: 5) {
       if let glyph {
         EditorGlyphView(
-          glyph: glyph, size: Theme.Layout.editorPrOverviewGlyph, color: Color.theme.textMuted)
+          glyph: glyph, size: Theme.Layout.editorPrOverviewGlyph, color: Color.theme.editorMuted)
       }
       EditorReadableName(name, prefixLength: Theme.Layout.editorBarChipReadablePrefix) {
         Text($0).foregroundStyle(Color.theme.textPrimary)

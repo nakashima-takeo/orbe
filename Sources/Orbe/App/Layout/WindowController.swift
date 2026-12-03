@@ -13,6 +13,12 @@ final class WindowController: NSObject, NSWindowDelegate {
   let statusModel: StatusRowModel
   // パレット提示の拡張（WindowController+Palette）も握るため internal。
   let model: AppShellModel
+  let browserSession: BrowserSession
+  let browserView: BrowserLayerView
+  let browserAppleHandoffPublisher = WindowController.makeBrowserAppleHandoffPublisher()
+  var browserMode: BrowserMode = .closed
+  /// overlay・改名欄から戻す先がブラウザ層かを記憶する（見た目の焦点判定には使わない）。
+  var browserWasFocused = false
   /// SwiftUI ルート（`AppShell`）を載せる NSHostingView（overlay は `AppShell` の `.overlay` で compose）。
   private let hostingView: ChromeHostingView
   // ドメイン/セッション状態（workspaces/activeWorkspace）の所有者。配列の CRUD・index 演算は
@@ -50,10 +56,14 @@ final class WindowController: NSObject, NSWindowDelegate {
   // 復元時の programmatic な setFrame を windowDidResize の取り込みから除外するフラグ。
   var isApplyingRestoredSize = false
   /// エディターで見せているタブ。無ければエディターは閉じている。あるなら前面の workspace で選んでいるタブ（揃えるのは
-  /// `renderSelection` の冒頭）。書き手は選ぶ命令・エディターで見せる命令・⌘E だけで、保存しない。替われば ⌥ だけの長押しを
-  /// 打ち切る——透かしは見せていたエディターの下を見るもので、閉じた・別のタブへ移ったエディターには残さない。
+  /// `renderSelection` の冒頭）。書き手は選ぶ命令・エディターで見せる命令・⌘E だけで、保存しない。ブラウザが閉じている
+  /// （めくり対象がエディター側の）間だけ、替われば ⌥ だけの長押しを打ち切る。
   var editorShownTab: TerminalTab? {
-    didSet { if editorShownTab !== oldValue { optionHold.interrupt() } }
+    didSet {
+      if editorShownTab !== oldValue, browserMode == .closed {
+        optionHold.interrupt()
+      }
+    }
   }
   /// ⌥ だけの長押しの判定。成立しているかは入力の事実としてここだけが持つ（窓は複製しない）。
   let optionHold: OptionHoldMonitor
@@ -141,7 +151,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     self.window = window
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
-    let model = AppShellModel(statusModel: statusModel, content: NSView())
+    browserSession = Self.makeBrowserSession(language: localization.language)
+    browserView = BrowserLayerView(
+      session: browserSession, localization: localization, fontResolver: fontResolver)
+    let model = AppShellModel(statusModel: statusModel, content: NSView(), browser: browserView)
     self.model = model
     hostingView = ChromeHostingView(
       rootView: AppShell(
@@ -151,6 +164,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     optionHold = OptionHoldMonitor(window: window)
     super.init()
     wireOptionHold()
+    wireBrowser()
 
     // タイトルバーは表示しない。chrome（StatusRow）がその領域を占め、
     // 信号機ボタンだけがコンテンツ上に残る。
@@ -183,6 +197,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       applyActiveWorkspaceConfig()
     }
     ensureHome()  // 復元・新規のどちらの後にも 1 回（先に置くと復元の配列で上書きされる）
+    startBrowserSession()
     agentLauncher.appModel = model
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
@@ -208,6 +223,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     waitConditions.start()
     window.center()
   }
+
+  deinit { stopBrowserSession() }
 
   /// chrome（StatusRow・SwiftUI ルート）からの操作コールバック配線。
   private func wireChromeCallbacks() {
@@ -238,6 +255,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       guard let self, self.store.moveSegment(containing: from, to: to) else { return }
       self.tabsDidReorder()
     }
+    model.onOverlayChange = { [weak self] in self?.overlayDidChange() }
   }
 
   /// ⌥ だけの長押しの判定へ、成立の条件と成立・終わりの知らせ先を配線する。
@@ -253,20 +271,6 @@ final class WindowController: NSObject, NSWindowDelegate {
     if statusModel.editingIndex != nil { endTabRename() }
     refreshChrome()
     scheduleSave()
-  }
-
-  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝global スコープの設定変更）。
-  private func configureAgentDefaults() {
-    agentLauncher.availableAgentsProvider = { [weak self] in
-      guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
-      return self.availableAgents(in: self.current)
-    }
-    agentLauncher.configuredDefault = { [weak self] in
-      self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
-    }
-    agentLauncher.onSetDefault = { [weak self] command in
-      self?.applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: .global)
-    }
   }
 
   // MARK: - タブ（アクティブ workspace 内）
@@ -357,10 +361,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     consumeVisibleTabDone()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
+    browserWindowDidBecomeKey()
   }
 
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
+    browserWindowDidResignKey()
   }
 
   // chrome の前面／退いた姿は key でなく main で決める（Orbe のメニューやダイアログが key の間も窓は前面）。
@@ -371,7 +377,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   func windowDidResignMain(_ notification: Notification) {
     model.windowIsMain = window.isMainWindow
   }
-
 }
 
 extension AutomationWorkspaces {
