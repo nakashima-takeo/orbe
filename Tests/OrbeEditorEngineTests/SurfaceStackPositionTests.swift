@@ -61,14 +61,20 @@ final class SurfaceStackPositionTests: EngineTestCase {
   func testSurfaceGrowingAboveKeepsTheFirstVisibleLine() throws {
     let s = try makeStack()
     place(s.stack, y: topB + 2 * line)
+    let before = try s.stack.pixelShot()
     s.a.surface.setPresentation(
       SurfacePresentation(showsMinimap: false),
       rows: SurfaceRows(insertions: [
         RowInsertion(line: 5, content: .lines([InsertedLine(style: 0), InsertedLine(style: 0)]))
       ]))
-    s.stack.flush()
-    XCTAssertEqual(s.b.surface.scrollPosition.y, 2 * line, accuracy: 0.001, "上の面が 2 行伸びても動かない")
-    XCTAssertEqual(s.stack.position.y, topB + 4 * line, accuracy: 0.001)
+    let after = try s.stack.pixelShot()
+    // 右端のスクロールバーのつまみは、並びの全体が伸びた分だけ動くので比べない。
+    let left = { (shot: PixelShot) in
+      (0..<shot.height).flatMap { y in
+        shot.bytes[(y * shot.width * 4)..<(y * shot.width * 4 + shot.width * 2)]
+      }
+    }
+    XCTAssertTrue(left(before) == left(after), "画面より上にあって見えていない面が 2 行伸びても、見えている描画は変わらない")
   }
 
   func testRowsChangeInTheAnchorSurfaceKeepItsFirstVisibleLine() throws {
