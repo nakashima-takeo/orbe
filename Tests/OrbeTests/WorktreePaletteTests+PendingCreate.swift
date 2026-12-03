@@ -156,7 +156,7 @@ extension WorktreePaletteTests {
     let p = DesignSceneFixtures.worktreePaletteModel(from: input, task: 3)
     DesignSceneFixtures.setDesignBase(p)
     p.newBranchRules = input.newBranchRules
-    p.taskTargetPending = target == .pending
+    p.taskTargetPending = target == .branch(.pending)
     return (p, input)
   }
 
@@ -166,7 +166,7 @@ extension WorktreePaletteTests {
     var results: [[WorktreeDestination]] = []
     for tap in [false, true] {
       let (p, _) = taskContextModel(
-        .branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]), landed: true)
+        .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])), landed: true)
       var executed: [WorktreeDestination] = []
       p.onExecute = { executed.append($0) }
       type("issue/22", into: p, valid: nil)
@@ -192,7 +192,7 @@ extension WorktreePaletteTests {
   /// 名前を作る意図として預かる。着地で名前の一部が一致するだけのリモートブランチが届いても、作るのは打った
   /// 名前のブランチ。
   func testEnterBeforeTheTaskTargetLandsKeepsTheTypedNameToCreate() {
-    let (p, _) = taskContextModel(.pending, landed: false)
+    let (p, _) = taskContextModel(.branch(.pending), landed: false)
     var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
     type("221", into: p)
@@ -201,7 +201,7 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.pendingActivation, .create(name: "221"))
 
     let (_, landed) = taskContextModel(
-      .branch(name: "issue/221", pullRequest: nil, remotes: ["origin"]), landed: true,
+      .branch(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin"])), landed: true,
       remotes: ["origin/feature/221-x"])
     p.taskTargetPending = false
     p.newBranchRules = newBranchRules(landed)

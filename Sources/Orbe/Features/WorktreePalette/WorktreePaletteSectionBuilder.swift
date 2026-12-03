@@ -44,22 +44,22 @@ enum WorktreePaletteSectionBuilder {
     ].filter { !$0.items.isEmpty }
   }
 
-  /// 先頭の欄の行。行き先から決まる用意の仕方（`WorktreeRepoFacts.plan`）を、今の一覧の行で出す（作るなら作成行）。
-  /// 決まらないなら nil（欄を出さない）。PR のブランチの行には PR の印を付ける。
+  /// 先頭の欄の行。行き先から決まる用意の仕方（`TaskWorktreeTarget.plan`）を、今の一覧の行で出す（作るなら作成行）。
+  /// 決まらない・扱えないなら nil（欄を出さない）。PR のブランチの行には PR の印を付ける。
   private static func taskItem(_ input: Input, among items: [WorktreePaletteItem])
     -> WorktreePaletteItem?
   {
-    let plan = WorktreeRepoFacts.plan(
-      for: input.taskTarget, worktrees: input.worktrees, localBranches: input.localBranches,
+    let plan = input.taskTarget.plan(
+      worktrees: input.worktrees, localBranches: input.localBranches,
       remoteBranches: input.remoteBranches, newBranchRules: input.newBranchRules)
     switch plan {
-    case nil:
+    case nil, .pending?, .unavailable?:
       return nil
-    case .create(let name):
+    case .create(let name)?:
       return newBranchItem(name: name)
-    case .open(let destination):
+    case .open(let destination)?:
       guard var item = items.first(where: { $0.action == .open(destination) }) else { return nil }
-      if case .branch(_, let pullRequest?, _) = input.taskTarget,
+      if case .branch(.branch(_, let pullRequest?, _)) = input.taskTarget,
         destination.existingDirectory == nil
       {
         item.glyph = .pullRequest

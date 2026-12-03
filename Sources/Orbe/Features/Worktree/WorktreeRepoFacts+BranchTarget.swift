@@ -1,0 +1,210 @@
+import Foundation
+
+/// 作業を始める対象。
+enum WorktreeBranchSubject: Equatable {
+  /// その Issue のリポジトリの `issue/<番号>`。
+  case issue(GitHubItemID)
+  /// PR の head のブランチ。head が nil なら head のリポジトリが消えている。
+  case pullRequest(number: Int, head: GitHubBranchRef?)
+  /// 名指しのブランチ。リポジトリが nil なら origin のブランチ。
+  case named(String, in: GitHubRepoName?)
+}
+
+/// ブランチを手元で扱えない理由。
+enum WorktreeBranchUnavailable: Equatable {
+  /// そのリポジトリを指す remote が手元に無い。
+  case noRemote(GitHubRepoName)
+  /// PR の head のリポジトリが消えている。
+  case headRepositoryGone
+  /// 同名のローカルブランチが、PR の head と同じブランチと確かめられない。
+  case localBranchDiffers(String)
+  /// PR のブランチが手元に無く、取りに行ける remote も無い。
+  case notFound(String)
+  /// 名前か作成先がぶつかって作れない。
+  case cannotCreate(String)
+}
+
+/// GitHub のあるリポジトリのあるブランチを、手元でどう扱えるか。
+enum WorktreeBranchTarget: Equatable {
+  /// まだ決まらない（remote の正式名・gh の確認・提示時の fetch の着地を待っている）。
+  case pending
+  case unavailable(WorktreeBranchUnavailable)
+  /// そのブランチ。`remotes` はそのリポジトリを指す手元の remote（origin を先頭に）。
+  case branch(name: String, pullRequest: Int?, remotes: [String])
+}
+
+/// 用意の仕方。
+enum WorktreeBranchPlan: Equatable {
+  case pending
+  case unavailable(WorktreeBranchUnavailable)
+  /// 今ある行き先を開く（worktree・ローカルブランチ・リモートブランチ）。
+  case open(WorktreeDestination)
+  /// 名前のブランチをベースから新しく作る。
+  case create(name: String)
+
+  /// 用意（`prepareDirectory`）に渡す行き先。作るときのベースは呼び手が決定の時点で渡す。決まらない・扱えないなら nil。
+  func destination(base: WorktreeBase) -> WorktreeDestination? {
+    switch self {
+    case .pending, .unavailable: nil
+    case .open(let destination): destination
+    case .create(let name): .newBranch(name: name, base: base)
+    }
+  }
+}
+
+/// 対象から手元のブランチと用意の仕方を決める。対象・git の一覧・remote の台帳の事実から 1 つの値を導き、
+/// タスクにもパレットにも依らない。リポジトリの中で呼ぶ前提（git の外かは `isOutsideRepository` で呼び手が先に知る）。
+extension WorktreeRepoFacts {
+  /// remote の台帳の中で、あるリポジトリを指す remote。
+  private enum RemoteMatch {
+    case matched([String])
+    /// まだ分からない（URL から読んだ名前では一致せず、正式名の答えを待っている）。
+    case pending
+    case none
+  }
+
+  /// 手元のローカルブランチが、PR の head と同じ GitHub のブランチか。
+  private enum HeadMatch {
+    case same, other
+    /// まだ分からない（gh の確認か remote の正式名を待っている）。
+    case pending
+  }
+
+  /// 今の事実での、対象の用意の仕方。
+  func plan(for subject: WorktreeBranchSubject) -> WorktreeBranchPlan {
+    Self.plan(
+      for: branchTarget(subject), worktrees: worktrees, localBranches: localBranches,
+      remoteBranches: remoteBranches, newBranchRules: newBranchRules)
+  }
+
+  /// 対象のブランチ。決まる順は、対象が手元のリポジトリから扱えるか → そのブランチが手元にあるか（無ければ
+  /// 提示時の fetch の着地まで決めない）。
+  func branchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
+    awaitingFetch(resolvedBranchTarget(subject))
+  }
+
+  /// `repo` を指す remote が手元にあるか。まだ分からなければ nil。
+  func hasRemote(for repo: GitHubRepoName) -> Bool? {
+    switch remotes(of: repo) {
+    case .matched: true
+    case .none: false
+    case .pending: nil
+    }
+  }
+
+  /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → そのリポジトリの remote のブランチの順に、今の
+  /// 列挙から探す。どれも無く、PR でなく、作成行の規則が名前を許すなら作る。
+  static func plan(
+    for target: WorktreeBranchTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
+    remoteBranches: [GitBranch], newBranchRules: WorktreeNewBranchRules?
+  ) -> WorktreeBranchPlan {
+    switch target {
+    case .pending:
+      return .pending
+    case .unavailable(let reason):
+      return .unavailable(reason)
+    case .branch(let name, let pullRequest, let remotes):
+      if let worktree = worktrees.first(where: { $0.branch == name }) {
+        return .open(.directory(path: worktree.path))
+      }
+      if localBranches.contains(where: { $0.name == name }) {
+        return .open(.localBranch(name: name))
+      }
+      let remote = remotes.lazy.map { "\($0)/\(name)" }.first { remote in
+        remoteBranches.contains { $0.name == remote }
+      }
+      if let remote { return .open(.remoteBranch(name: remote, existingWorktree: nil)) }
+      guard pullRequest == nil else { return .unavailable(.notFound(name)) }
+      guard newBranchRules?.allows(name) == true else { return .unavailable(.cannotCreate(name)) }
+      return .create(name: name)
+    }
+  }
+
+  /// 提示時の fetch がまだ着地していなければ、手元に無いブランチは fetch で現れうる。今決めると、PR は「手元に無い」
+  /// に、Issue は push 済みのブランチと分岐した作成に決まってしまう。
+  private func awaitingFetch(_ target: WorktreeBranchTarget) -> WorktreeBranchTarget {
+    guard case .branch(let name, _, let remotes) = target, !remoteFetchLanded,
+      !hasBranch(name, on: remotes)
+    else { return target }
+    return .pending
+  }
+
+  /// 名前のブランチが、ローカルブランチ（worktree のブランチを含む）か `remotes` のリモートブランチとして手元にあるか。
+  private func hasBranch(_ name: String, on remotes: [String]) -> Bool {
+    localBranches.contains { $0.name == name }
+      || remoteBranches.contains { branch in remotes.contains { "\($0)/\(name)" == branch.name } }
+  }
+
+  private func resolvedBranchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
+    switch subject {
+    case .issue(let item):
+      return branchTarget("issue/\(item.number)", in: item.repo, pullRequest: nil)
+    case .pullRequest(_, nil):
+      return .unavailable(.headRepositoryGone)
+    case .pullRequest(let number, let head?):
+      // 同じ名前のローカルブランチ（worktree のブランチを含む）は、別のリポジトリ（fork の main 等）のもの
+      // かもしれない。head と同じ GitHub のブランチのときだけその行を使う（同名のローカルがあると、head の
+      // リモートブランチの行は一覧に出ない）。
+      if localBranches.contains(where: { $0.name == head.branch }) {
+        switch localBranch(head.branch, matches: head) {
+        case .same: break
+        case .other: return .unavailable(.localBranchDiffers(head.branch))
+        case .pending: return .pending
+        }
+      }
+      return branchTarget(head.branch, in: head.repo, pullRequest: number)
+    case .named(let name, let repo?):
+      return branchTarget(name, in: repo, pullRequest: nil)
+    case .named(let name, nil):
+      return .branch(
+        name: name, pullRequest: nil, remotes: [GitHubRemoteLedger.Resolved.defaultRemote])
+    }
+  }
+
+  /// ローカルブランチの同一性（`GitHubBranchIdentities`。⌘T の clean と PR の自動の結び付けと同じ口）が
+  /// `head` と等しいか。gh が使えないと決まったら、PR の自動の結び付けと同じく確かめられないものとして扱う。
+  private func localBranch(_ name: String, matches head: GitHubBranchRef) -> HeadMatch {
+    guard let probed = probedGitHubState else { return .pending }
+    guard probed == .ready else { return .other }
+    guard case .settled(let resolved) = remoteLedger else { return .pending }
+    let identity = GitHubBranchIdentities(resolved: resolved, localBranches: localBranches)
+      .local(name)
+    return identity == .ref(head) ? .same : .other
+  }
+
+  /// `repo` のブランチ。そのリポジトリが手元のいずれかの remote でなければ扱えない。
+  private func branchTarget(_ name: String, in repo: GitHubRepoName, pullRequest: Int?)
+    -> WorktreeBranchTarget
+  {
+    switch remotes(of: repo) {
+    case .matched(let remotes):
+      return .branch(name: name, pullRequest: pullRequest, remotes: remotes)
+    case .pending:
+      return .pending
+    case .none:
+      return .unavailable(.noRemote(repo))
+    }
+  }
+
+  /// `repo` を指す手元の remote（origin を先頭に）。名前は remote の URL から読んだものか、台帳が答えた正式名の
+  /// どちらかが等しければよい——URL の名前で決まるのが普通なので、多くの場合は gh を待たない。
+  private func remotes(of repo: GitHubRepoName) -> RemoteMatch {
+    guard case .read(let remotes) = remoteListing else {
+      return remoteListing == nil ? .pending : .none
+    }
+    let answers = cachedRepositoryNames
+    let matched = remotes.compactMap { remote, url -> String? in
+      guard let read = GitHubRepoName(remoteURL: url) else { return nil }
+      if read == repo { return remote }
+      if case .found(let name, _) = answers[read], name == repo { return remote }
+      return nil
+    }
+    if !matched.isEmpty {
+      let origin = GitHubRemoteLedger.Resolved.defaultRemote
+      return .matched(matched.filter { $0 == origin } + matched.filter { $0 != origin }.sorted())
+    }
+    guard let probed = probedGitHubState else { return .pending }
+    guard probed == .ready, case .pending = remoteLedger else { return .none }
+    return .pending
+  }
+}

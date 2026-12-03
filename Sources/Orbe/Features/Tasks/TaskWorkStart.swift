@@ -91,40 +91,30 @@ final class TaskRepoWorktree {
     case .failure(let failure): return finish(.failure(failure))
     case .success(let found): target = found
     }
-    switch target {
-    case .pending:
+    let plan = target.plan(
+      worktrees: facts.worktrees, localBranches: facts.localBranches,
+      remoteBranches: facts.remoteBranches, newBranchRules: facts.newBranchRules)
+    switch plan {
+    case .pending?:
       return observeItems()
-    case .none:
-      return finish(.failure(.invalid("cannot decide the branch for this task; pass branch")))
-    case .worktree, .branch:
-      break
-    }
-    guard
-      let plan = WorktreeRepoFacts.plan(
-        for: target, worktrees: facts.worktrees, localBranches: facts.localBranches,
-        remoteBranches: facts.remoteBranches, newBranchRules: facts.newBranchRules)
-    else {
+    case .unavailable(.cannotCreate(let name))? where branch != nil:
       return finish(
         .failure(
-          .invalid(
-            branch.map {
-              "branch \($0) cannot be created here (name or worktree location conflicts)"
-            }
-              ?? "cannot decide the branch for this task; pass branch")))
-    }
-    if case .open(.directory(let path)) = plan,
-      GitWorktreeRoot.normalizedPath(path) == GitWorktreeRoot.normalizedPath(facts.worktreeBase)
-    {
+          .invalid("branch \(name) cannot be created here (name or worktree location conflicts)")))
+    case nil, .unavailable?:
+      return finish(.failure(.invalid("cannot decide the branch for this task; pass branch")))
+    case .open(.directory(let path))?
+    where GitWorktreeRoot.normalizedPath(path)
+      == GitWorktreeRoot.normalizedPath(facts.worktreeBase):
       return finish(
         .failure(
           .invalid(
             "the main worktree \(path) cannot be a task's workplace; pass another branch")))
-    }
-    decided = true
-    switch plan {
-    case .open(let destination):
+    case .open(let destination)?:
+      decided = true
       prepare(destination, facts)
-    case .create(let name):
+    case .create(let name)?:
+      decided = true
       GitRepo.checkBranchName(name, cwd: facts.cwd, runner: facts.runner) { valid in
         guard valid else {
           return self.finish(.failure(.invalid("invalid branch name: \(name)")))

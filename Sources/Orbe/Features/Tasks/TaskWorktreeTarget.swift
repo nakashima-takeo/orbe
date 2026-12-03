@@ -48,15 +48,30 @@ extension TaskWorktreeInputs {
   }
 }
 
-/// タスクの行き先（⌘T の先頭の欄・`start_task`）。リポジトリの事実の層が、文脈の入力と git・remote の台帳の事実から導く。
+/// タスクの行き先（⌘T の先頭の欄・`start_task`）。リポジトリの事実の層の事実と、文脈の入力から導く（`taskTarget`）。
 enum TaskWorktreeTarget: Equatable {
-  /// 欄を出さない（文脈が無い・手元のリポジトリから扱えない Issue・PR・主が無い）。
+  /// 文脈が無い・主が無い・git の外。
   case none
-  /// まだ決まらない（PR のブランチ名を取っている・remote の正式名や gh の確認を待っている・手元に無い
-  /// ブランチが fetch で現れうる）。↵ は預かる。
-  case pending
   /// タスクの worktree（今の一覧にある worktree のパス）。
   case worktree(path: String)
-  /// ブランチ（Issue なら `issue/<N>`、PR ならその head）。`remotes` はそのリポジトリを指す手元の remote。
-  case branch(name: String, pullRequest: Int?, remotes: [String])
+  /// 主の結び付き（Issue なら `issue/<N>`、PR ならその head）か、渡されたブランチ名から決まるブランチ。
+  case branch(WorktreeBranchTarget)
+
+  /// 用意の仕方。タスクの worktree はそのディレクトリを開き、ブランチは事実の層の規則（`WorktreeRepoFacts.plan`）で
+  /// 決める。文脈が無ければ nil。
+  func plan(
+    worktrees: [GitWorktree], localBranches: [GitBranch], remoteBranches: [GitBranch],
+    newBranchRules: WorktreeNewBranchRules?
+  ) -> WorktreeBranchPlan? {
+    switch self {
+    case .none:
+      nil
+    case .worktree(let path):
+      .open(.directory(path: path))
+    case .branch(let target):
+      WorktreeRepoFacts.plan(
+        for: target, worktrees: worktrees, localBranches: localBranches,
+        remoteBranches: remoteBranches, newBranchRules: newBranchRules)
+    }
+  }
 }

@@ -54,7 +54,7 @@ final class TaskRepoWorktreeTests: OrbeTestCase {
       }, "前提: リポジトリの事実が出揃い、head の答えだけを待つ")
     XCTAssertEqual(
       try XCTUnwrap(facts).taskTarget(TaskWorktreeInputs(task: task, items: items)),
-      .pending,
+      .branch(.pending),
       "前提: head の答えを待っている")
     XCTAssertNil(outcome, "前提: 作業場所を決めていない")
     batch?(asked, nil)
