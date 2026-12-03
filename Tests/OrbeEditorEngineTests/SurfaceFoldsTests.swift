@@ -200,33 +200,6 @@ final class SurfaceFoldsTests: EngineTestCase {
         left.surface.rows.y(ofLine: line), right.surface.rows.y(ofLine: line), "打った後の行 \(line)")
     }
   }
-
-  /// 面の幅いっぱいの絵は、面の幅で問われる（本文の区画の幅ではない）。
-  func testASurfaceWideZoneIsAskedForTheSurfaceWidth() throws {
-    let opened = try hostedRows()
-    let surface = opened.surface
-    let zone = WideZone()
-    surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 3, content: .zone(zone))], folds: [3..<20]))
-    surface.flush()
-    XCTAssertEqual(zone.widths.last, size.width)
-  }
-}
-
-/// 高さ 22、面の幅いっぱいの絵。問われた幅を覚える。
-@MainActor
-private final class WideZone: SurfaceZone {
-  var widths: [CGFloat] = []
-  var extent: ZoneExtent { .surface }
-
-  func picture(width: CGFloat) -> ZonePicture {
-    widths.append(width)
-    return ZonePicture.single(
-      height: 22,
-      elements: [.box(ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: 22), fill: .gray))])
-  }
-
-  func zone(_ event: ZoneEvent) {}
 }
 
 /// 畳みの知らせを覚える受け手。

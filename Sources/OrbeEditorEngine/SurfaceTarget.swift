@@ -48,7 +48,7 @@ extension MetalTextSurface {
     guard case .block(let index) = item, case .zone(let id) = rows.contents[index],
       let entry = zones[id]
     else { return .body }
-    let left = zoneLeft(entry.extent)
+    let left = surfaceLayout.text.minX
     guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
     let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
     if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
@@ -67,10 +67,10 @@ extension MetalTextSurface {
   func zonePoint(
     _ point: CGPoint, in zone: ObjectIdentifier, position: SIMD2<Double>? = nil
   ) -> CGPoint? {
-    guard let block = rows.block(ofZone: zone), let entry = zones[zone] else { return nil }
+    guard let block = rows.block(ofZone: zone), zones[zone] != nil else { return nil }
     let p = position ?? scrollPosition
     return CGPoint(
-      x: point.x - zoneLeft(entry.extent),
+      x: point.x - surfaceLayout.text.minX,
       y: CGFloat(Double(point.y - topInset) + p.y - rows.top(ofBlock: block)))
   }
 

@@ -73,7 +73,7 @@ final class ZoneResources {
 }
 
 /// 絵の差し込み——並びの塊の y に、絵の差し込みを描く材料（箱・画像・選んだ文の地・字・入力欄の中身）を本文と
-/// 同じ 1 コマに置く。絵の差し込みは横に送らない。左端は本文の区画の左端（面の幅いっぱいの絵は面の左端）に揃う。影は
+/// 同じ 1 コマに置く。絵の差し込みは横に送らない。左端は本文の区画の左端に揃う。影は
 /// 絵の差し込みの外へ落ちるので、見えている範囲の少し外の絵の差し込みも描く。
 extension FrameBuilder {
   /// 影が絵の差し込みの外へ落ちうる幅（pt）。
@@ -120,8 +120,8 @@ extension FrameBuilder {
     _ zone: ZoneMaterial, id: ObjectIdentifier, top: Double, _ source: Source, _ c: Context
   ) {
     let s = c.g.scale
-    let left = zone.spansSurface ? 0 : c.g.column
-    drawPicture(zone, at: (left, top), layer: zone.spansSurface ? .wide : .zone, source, c)
+    let left = c.g.column
+    drawPicture(zone, at: (left, top), layer: .zone, source, c)
     if let selection = source.material.zoneSelection, selection.zone == id {
       let ink = selection.focused ? c.palette.selection : c.palette.inactiveSelection
       for rect in selection.rects {
@@ -144,8 +144,8 @@ extension FrameBuilder {
     }
   }
 
-  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、面の幅いっぱいの絵の差し込み（面の幅の切り取りの中）か、
-  /// 行の頭の印の絵（行番号の列の切り取りの中）。
+  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、畳みの帯（面の幅の切り取りの中）か、行の頭の印の絵（行番号
+  /// の列の切り取りの中）。
   enum PictureLayer {
     case zone, wide, mark
   }
@@ -370,8 +370,8 @@ extension FrameBuilder {
   }
 }
 
-/// 面の幅いっぱいの絵の差し込みの 1 コマの材料——箱・画像（画像の地図の頁ごと）・字・色付きの字（字の地図の頁ごと）。
-struct WideZoneFrame {
+/// 面の幅の層（畳みの帯）の 1 コマの材料——箱・画像（画像の地図の頁ごと）・字・色付きの字（字の地図の頁ごと）。
+struct WideFrame {
   var boxes: [BoxInstance] = []
   var images: [[GlyphInstance]] = []
   var text: [[GlyphInstance]] = []

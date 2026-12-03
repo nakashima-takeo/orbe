@@ -80,8 +80,8 @@ final class FrameBuilder {
   var zoneSelectionShapes: [ShapeInstance] = []
   /// 行の頭の印の絵の画像（画像の地図の頁ごと。行番号の列の切り取りの中で、行番号と頭の線の上に描く）。
   var markImages: [[GlyphInstance]] = []
-  /// 面の幅いっぱいの絵の差し込み（行の型の地の切り取りの中で、行の型の地のすぐ上に描く）。
-  var wide = WideZoneFrame()
+  /// 面の幅の層——畳みの帯（行の型の地の切り取りの中で、行の型の地のすぐ上に描く）。
+  var wide = WideFrame()
   /// 見えている入力欄の層。
   var fieldLayers: [FieldLayer] = []
   /// このコマで入力欄の横の送りが動いた（main へ知らせる）。
@@ -388,7 +388,7 @@ final class FrameBuilder {
   }
 }
 
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅いっぱいの絵の差し込みの層か）。
+/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅の層か）。
 enum FrameBuilderLayer {
   case text, gutter, wide
 }

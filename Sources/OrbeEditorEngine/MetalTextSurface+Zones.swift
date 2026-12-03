@@ -6,31 +6,15 @@ import OrbeEditorCore
 @MainActor
 final class ZoneEntry {
   let zone: SurfaceZone
-  /// 絵の幅の種類（置いたときに読む）。
-  let extent: ZoneExtent
   var width: CGFloat
   var picture: ZonePicture
   var material = ZoneMaterial()
   var hits = ZoneHits()
 
-  init(zone: SurfaceZone, extent: ZoneExtent, width: CGFloat, picture: ZonePicture) {
+  init(zone: SurfaceZone, width: CGFloat, picture: ZonePicture) {
     self.zone = zone
-    self.extent = extent
     self.width = width
     self.picture = picture
-  }
-}
-
-/// 絵を問う幅——本文の区画の幅と、面の幅。
-struct ZoneWidths: Equatable {
-  var text: CGFloat
-  var surface: CGFloat
-
-  func width(of extent: ZoneExtent) -> CGFloat {
-    switch extent {
-    case .text: text
-    case .surface: surface
-    }
   }
 }
 
@@ -44,16 +28,8 @@ struct HoveredButton: Equatable {
 /// ホバー。絵を問うのも写すのも main の取引の中で、描く材料は並びと同じ書き込みで材料の箱に載る（描画スレッドは引き
 /// 取った版の並びと材料で描く）。
 extension MetalTextSurface {
-  /// 今の、絵の差し込みに絵を問う幅。
-  var zoneWidths: ZoneWidths {
-    let layout = surfaceLayout
-    return ZoneWidths(text: layout.text.width, surface: layout.size.width)
-  }
-
-  /// 絵の幅の種類 `extent` の絵の左端（view の x、pt）。
-  func zoneLeft(_ extent: ZoneExtent) -> CGFloat {
-    extent == .text ? surfaceLayout.text.minX : 0
-  }
+  /// 今の、絵の差し込みに絵を問う幅（本文の区画の幅）。
+  var zoneWidth: CGFloat { surfaceLayout.text.width }
 
   /// 置く絵の差し込みを `list` にする（取引の中）——新しいものは今の幅で絵を問うて写し、外れたものは手放す。
   func syncZones(_ list: [SurfaceZone]) {
@@ -67,14 +43,11 @@ extension MetalTextSurface {
       if case .zoneText = primary, zoneSelection?.zone == id { setPrimary(.body) }
       if hoveredButton?.zone == id { hoveredButton = nil }
     }
-    let widths = zoneWidths
+    let width = zoneWidth
     for zone in list where zones[ObjectIdentifier(zone)] == nil {
       // 合わせた幅と違う幅で問うた絵の差し込みがあれば、取引の終わりに幅を合わせ直す。
-      if widths != settledZoneWidths { settledZoneWidths = nil }
-      let extent = zone.extent
-      let width = widths.width(of: extent)
-      let entry = ZoneEntry(
-        zone: zone, extent: extent, width: width, picture: zone.picture(width: width))
+      if width != settledZoneWidth { settledZoneWidth = nil }
+      let entry = ZoneEntry(zone: zone, width: width, picture: zone.picture(width: width))
       zones[ObjectIdentifier(zone)] = entry
       zonesResized = true
       paint(entry)
@@ -105,7 +78,6 @@ extension MetalTextSurface {
     orphanFields(of: entry, keeping: Set(fields.map(\.field.id)))
     if painted.imagesChanged { zoneImagesChanged = true }
     entry.material = painted.material
-    entry.material.spansSurface = entry.extent == .surface
     entry.hits = painted.hits
     for field in fields {
       guard let site = self.fields[field.field.id] else { continue }
@@ -153,10 +125,10 @@ extension MetalTextSurface {
   /// 絵の差し込みを合わせ直す仕事が残っている（→ `settleZones`）。
   var zonesNeedSettling: Bool {
     zoneHeightsChanged || zonesResized || zoneImagesChanged || !unplacedFields.isEmpty
-      || (!zones.isEmpty && settledZoneWidths != zoneWidths)
+      || (!zones.isEmpty && settledZoneWidth != zoneWidth)
   }
 
-  /// 取引の確定の最初に、絵の差し込みを今に合わせる（取引の中）——絵を問う幅（本文の区画の幅か面の幅）が前に合わせた幅から
+  /// 取引の確定の最初に、絵の差し込みを今に合わせる（取引の中）——絵を問う幅（本文の区画の幅）が前に合わせた幅から
   /// 変わっていれば、その幅の絵を問い直し、どの絵の差し込みも描いていない入力欄の場を閉じ（主なら本文が主になる）、高さが
   /// 変わった絵の差し込みで並びを組み直す（閉じた場の知らせの中で描き直した高さも同じ取引に入る）。絵の差し込みを置いたか、
   /// 外したか、高さが変わったなら、スクロールを共にする相手の面の空きを揃え（相手の取引も同じ確定に入り、2 面は一緒に出す
@@ -165,11 +137,10 @@ extension MetalTextSurface {
   /// 絵の差し込みと入力欄の数に比例する仕事をしない。
   func settleZones() {
     guard zonesNeedSettling else { return }
-    let widths = zoneWidths
-    if settledZoneWidths != widths {
-      settledZoneWidths = widths
-      for entry in zones.values where entry.width != widths.width(of: entry.extent) {
-        let width = widths.width(of: entry.extent)
+    let width = zoneWidth
+    if settledZoneWidth != width {
+      settledZoneWidth = width
+      for entry in zones.values where entry.width != width {
         entry.width = width
         entry.picture = entry.zone.picture(width: width)
         paint(entry)

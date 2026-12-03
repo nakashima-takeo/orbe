@@ -116,7 +116,7 @@ final class MetalTextSurface: TextSurface {
   /// 画像の覚えを手放す）。
   var zoneImagesChanged = false
   /// 絵の差し込みの幅を合わせた、本文の区画の幅と面の幅（取引の終わりに、どちらかが変わったときだけ、その幅の絵を問い直す）。
-  var settledZoneWidths: ZoneWidths?
+  var settledZoneWidth: CGFloat?
   /// 描画スレッドへ頼んだ横の「見えるところまで」の通し番号。
   var revealSerial = 0
   /// 前回の `refreshViewport` で見た、見せている位置（端を越えて見せている分を含む）。変換中かどうかに依らず

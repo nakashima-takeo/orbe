@@ -4,31 +4,15 @@ import AppKit
 /// スレッドなど）。面は載せる側から view でなく絵（`ZonePicture`）を受け、本文と同じ 1 コマに描く。絵の差し込みと本文が
 /// ずれて動く余地は無い。
 ///
-/// 面は絵の幅の種類（`extent`）で決まる幅を渡して絵を問い（置いたとき・幅が変わったとき・`TextSurface.redrawZone` の
-/// とき）、返った高さを絵の差し込みの高さにする。面は配置の仕組みを持たない。要素の座標は、載せる側が層の中の pt で
-/// 決める（字の折り返しは `ZoneTextLayout`）。押せる場所のホバーと押下は `zone(_:)` で載せる側へ知らせる。
+/// 面は本文の区画の幅を渡して絵を問い（置いたとき・幅が変わったとき・`TextSurface.redrawZone` のとき）、返った高さを
+/// 絵の差し込みの高さにする。面は配置の仕組みを持たない。要素の座標は、載せる側が層の中の pt で決める（字の折り返しは
+/// `ZoneTextLayout`）。押せる場所のホバーと押下は `zone(_:)` で載せる側へ知らせる。
 @MainActor
 public protocol SurfaceZone: AnyObject {
-  /// 絵の幅の種類（置いている間は変えない。既定は本文の区画の幅）。
-  var extent: ZoneExtent { get }
-  /// 幅 `width`（`extent` の幅、pt）で組んだ絵。
+  /// 幅 `width`（本文の区画の幅、pt）で組んだ絵。
   func picture(width: CGFloat) -> ZonePicture
   /// 押せる場所の知らせ。載せる側は見た目を変えるなら `redrawZone` で描き直させる。
   func zone(_ event: ZoneEvent)
-}
-
-extension SurfaceZone {
-  public var extent: ZoneExtent { .text }
-}
-
-/// 絵の差し込みの幅の種類。
-public enum ZoneExtent: Sendable {
-  /// 本文の区画の幅——絵の左端は本文の区画の左端。
-  case text
-  /// 面の幅いっぱい——絵の左端は面の左端で、行番号の列から右端（縦スクロールバーの列の下）までを覆う。重なりの順で、
-  /// 本文の字・行番号の字・縦スクロールバーの背面に描く。描くのは箱・画像・字で、選べる文の地と入力欄の中身は本文の区画で
-  /// 切り取る。
-  case surface
 }
 
 /// 押せる場所の知らせ（id は `ZoneButton.id`）。
