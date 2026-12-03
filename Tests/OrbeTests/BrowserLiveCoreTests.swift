@@ -23,24 +23,24 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV4 | INI_IPV6), ipv4: zeroV4, ipv6: zeroV6),
-      [.ipv6("::1"), .ipv4("127.0.0.1")],
-      "デュアルスタック :: は ::1 と 127.0.0.1 の双方を返す")
+      [.wildcard(.ipv6("::1")), .wildcard(.ipv4("127.0.0.1"))],
+      "デュアルスタック :: は ::1 と 127.0.0.1 の双方を wildcard として返す")
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV6), ipv4: zeroV4, ipv6: zeroV6),
-      [.ipv6("::1")])
+      [.wildcard(.ipv6("::1"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV6), ipv4: zeroV4, ipv6: loopbackV6),
-      [.ipv6("::1")])
+      [.specific(.ipv6("::1"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV6), ipv4: zeroV4, ipv6: mappedAny),
-      [.ipv4("127.0.0.1")])
+      [.wildcard(.ipv4("127.0.0.1"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV6), ipv4: zeroV4, ipv6: mappedCustom),
-      [.ipv4("127.0.0.5")])
+      [.specific(.ipv4("127.0.0.5"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET6, vflag: UInt8(INI_IPV6), ipv4: zeroV4, ipv6: mappedLan),
@@ -52,15 +52,15 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET, vflag: UInt8(INI_IPV4), ipv4: zeroV4, ipv6: zeroV6),
-      [.ipv4("127.0.0.1")])
+      [.wildcard(.ipv4("127.0.0.1"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET, vflag: UInt8(INI_IPV4), ipv4: loopbackV4, ipv6: zeroV6),
-      [.ipv4("127.0.0.1")])
+      [.specific(.ipv4("127.0.0.1"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET, vflag: UInt8(INI_IPV4), ipv4: customLoopbackV4, ipv6: zeroV6),
-      [.ipv4("127.0.0.2")])
+      [.specific(.ipv4("127.0.0.2"))])
     XCTAssertEqual(
       BrowserLivePortFilter.classifySocket(
         family: AF_INET, vflag: UInt8(INI_IPV4), ipv4: lanV4, ipv6: zeroV6),

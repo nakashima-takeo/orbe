@@ -160,7 +160,8 @@ enum BrowserLiveHTTPResponseParser {
     port: UInt16
   ) -> String? {
     let basePath = currentPath.hasPrefix("/") ? currentPath : "/" + currentPath
-    guard let base = URL(string: "http://\(displayHost):\(port)\(basePath)"),
+    let authority = BrowserLivePortFilter.hostPortLabel(displayHost: displayHost, port: port)
+    guard let base = URL(string: "http://\(authority)\(basePath)"),
       let absolute = URL(string: relative, relativeTo: base)?.absoluteURL
     else { return nil }
     return resolveAbsoluteRedirect(absolute.absoluteString, displayHost: displayHost, port: port)

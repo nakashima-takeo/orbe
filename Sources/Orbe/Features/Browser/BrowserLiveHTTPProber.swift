@@ -45,17 +45,21 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
     guard !validAddresses.isEmpty else { return .nonHTML }
 
     let deadlineNs = DispatchTime.now().uptimeNanoseconds &+ UInt64(timeoutMs) &* 1_000_000
+    var sawNonHTML = false
     for address in validAddresses {
       guard Self.remainingMs(until: deadlineNs) > 0 else { return .retryable }
       let target = RequestTarget(
         address: address, displayHost: displayHost, port: port, deadlineNs: deadlineNs)
-      let result = probeTarget(target)
-      switch result {
-      case .html, .nonHTML: return result
-      case .retryable: continue
+      switch probeTarget(target) {
+      case .html:
+        return .html
+      case .nonHTML:
+        sawNonHTML = true
+      case .retryable:
+        continue
       }
     }
-    return .retryable
+    return sawNonHTML ? .nonHTML : .retryable
   }
 
   private func probeTarget(_ target: RequestTarget) -> BrowserLiveProbeResult {
@@ -126,9 +130,11 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
     else { return .retryable }
     defer { Darwin.close(fd) }
 
+    let hostHeader = BrowserLivePortFilter.hostPortLabel(
+      displayHost: target.displayHost, port: target.port)
     let request =
       "\(method) \(path) HTTP/1.1\r\n"
-      + "Host: \(target.displayHost):\(target.port)\r\n"
+      + "Host: \(hostHeader)\r\n"
       + "Accept: text/html,application/xhtml+xml\r\n"
       + "Connection: close\r\n\r\n"
     guard Self.sendAll(fd: fd, bytes: Array(request.utf8), deadlineNs: target.deadlineNs) else {
@@ -136,7 +142,9 @@ struct LoopbackBrowserLiveHTTPProber: BrowserLiveHTTPProbing {
     }
     return Self.readResponseHeaders(fd: fd, deadlineNs: target.deadlineNs)
   }
+}
 
+extension LoopbackBrowserLiveHTTPProber {
   private static func openAndConnect(
     address: BrowserLiveProbeAddress,
     port: UInt16,

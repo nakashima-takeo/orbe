@@ -31,6 +31,20 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     self.rootResolver = rootResolver
   }
 
+  /// 監視対象 worktree に一致した PID・ポートごとの未解決ソケットバインド観測。
+  struct ObservedPortBindings: Equatable, Sendable {
+    let worktreeRoot: String
+    let port: UInt16
+    let identity: BrowserLiveProcessIdentity
+    let bindings: [BrowserLiveSocketBinding]
+  }
+
+  private struct CandidateGroupKey: Hashable {
+    let worktreeRoot: String
+    let baseDisplayHost: String
+    let port: UInt16
+  }
+
   func scan(
     watchedRoots: Set<String>,
     preferredPIDsByKey: [BrowserLiveObservedKey: pid_t] = [:]
@@ -39,12 +53,16 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     let selfPID = getpid()
     let pids = listUserPIDs(excluding: excludeSelfPID ? selfPID : nil)
     var cwdCache: [String: String] = [:]
-    var candidates: [BrowserLiveListeningSocket] = []
+    var ownershipByPort: [UInt16: BrowserLivePortOwnership] = [:]
+    var observed: [ObservedPortBindings] = []
 
     for pid in pids {
-      let addressesByPort = listeningAddressesByPort(for: pid)
-      guard !addressesByPort.isEmpty,
-        let identity = processIdentity(for: pid),
+      let bindingsByPort = listeningBindingsByPort(for: pid)
+      guard !bindingsByPort.isEmpty else { continue }
+      for (port, bindings) in bindingsByPort {
+        ownershipByPort[port, default: .init()].record(pid: pid, bindings: bindings)
+      }
+      guard let identity = processIdentity(for: pid),
         let cwd = processWorkingDirectory(for: pid),
         !cwd.isEmpty
       else { continue }
@@ -59,20 +77,85 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
       }
       guard watchedRoots.contains(worktreeRoot) else { continue }
 
-      for (port, rawAddresses) in addressesByPort {
-        let addresses = BrowserLivePortFilter.deduplicatedAddresses(rawAddresses)
-        guard let displayHost = BrowserLivePortFilter.displayHost(for: addresses) else { continue }
-        candidates.append(
-          BrowserLiveListeningSocket(
+      for (port, bindings) in bindingsByPort {
+        observed.append(
+          ObservedPortBindings(
             worktreeRoot: worktreeRoot,
-            displayHost: displayHost,
             port: port,
             identity: identity,
+            bindings: bindings))
+      }
+    }
+
+    return Self.resolveObservedSockets(
+      observed,
+      ownershipByPort: ownershipByPort,
+      preferredPIDsByKey: preferredPIDsByKey)
+  }
+
+  /// 全 PID のポート別ループバック所有情報を照合し、カーネルシャドウイング除外・衝突回避 `displayHost` 確定・ワーカー畳み込みを行う。
+  static func resolveObservedSockets(
+    _ observed: [ObservedPortBindings],
+    ownershipByPort: [UInt16: BrowserLivePortOwnership],
+    preferredPIDsByKey: [BrowserLiveObservedKey: pid_t] = [:]
+  ) -> [BrowserLiveListeningSocket] {
+    var effectiveOwnership = ownershipByPort
+    for item in observed {
+      effectiveOwnership[item.port, default: .init()].record(
+        pid: item.identity.pid, bindings: item.bindings)
+    }
+
+    var grouped: [CandidateGroupKey: [ObservedPortBindings]] = [:]
+    for item in observed {
+      guard let baseHost = BrowserLivePortFilter.displayHost(for: item.bindings.map(\.address))
+      else { continue }
+      let key = CandidateGroupKey(
+        worktreeRoot: item.worktreeRoot, baseDisplayHost: baseHost, port: item.port)
+      grouped[key, default: []].append(item)
+    }
+
+    var resolvedCandidates: [BrowserLiveListeningSocket] = []
+    resolvedCandidates.reserveCapacity(observed.count)
+    for (groupKey, group) in grouped {
+      let groupPIDs = Set(group.map(\.identity.pid))
+      let ownership = effectiveOwnership[groupKey.port] ?? .init()
+      let groupHasSpecificIPv6 = group.contains {
+        $0.bindings.contains(.specific(.ipv6("::1")))
+      }
+      let groupHasSpecificIPv4 = group.contains {
+        $0.bindings.contains(.specific(.ipv4("127.0.0.1")))
+      }
+
+      var perWorkerAddresses: [(ObservedPortBindings, [BrowserLiveProbeAddress])] = []
+      var groupReachable: [BrowserLiveProbeAddress] = []
+      for item in group {
+        let addresses = BrowserLivePortFilter.filterShadowedAddresses(
+          item.bindings,
+          groupHasSpecificIPv6: groupHasSpecificIPv6,
+          groupHasSpecificIPv4: groupHasSpecificIPv4,
+          groupPIDs: groupPIDs,
+          ownership: ownership)
+        guard !addresses.isEmpty else { continue }
+        perWorkerAddresses.append((item, addresses))
+        groupReachable.append(contentsOf: addresses)
+      }
+      guard
+        let displayHost = BrowserLivePortFilter.resolveDisplayHost(
+          for: groupReachable, groupPIDs: groupPIDs, ownership: ownership)
+      else { continue }
+
+      for (item, addresses) in perWorkerAddresses {
+        resolvedCandidates.append(
+          BrowserLiveListeningSocket(
+            worktreeRoot: groupKey.worktreeRoot,
+            displayHost: displayHost,
+            port: groupKey.port,
+            identity: item.identity,
             probeAddresses: addresses))
       }
     }
 
-    return Self.collapseWorkers(candidates, preferredPIDsByKey: preferredPIDsByKey)
+    return collapseWorkers(resolvedCandidates, preferredPIDsByKey: preferredPIDsByKey)
   }
 
   /// 同一 `(worktreeRoot, displayHost, port)` に複数ワーカー PID が一致した場合、代表 1 件へ畳み込む。
@@ -133,11 +216,11 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     return []
   }
 
-  private func listeningAddressesByPort(for pid: pid_t) -> [UInt16: [BrowserLiveProbeAddress]] {
+  private func listeningBindingsByPort(for pid: pid_t) -> [UInt16: [BrowserLiveSocketBinding]] {
     let fds = listFileDescriptors(for: pid)
     guard !fds.isEmpty else { return [:] }
     let infoSize = Int32(MemoryLayout<socket_fdinfo>.stride)
-    var result: [UInt16: [BrowserLiveProbeAddress]] = [:]
+    var result: [UInt16: [BrowserLiveSocketBinding]] = [:]
 
     for fdInfo in fds where fdInfo.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
       var socketInfo = socket_fdinfo()
@@ -151,13 +234,13 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
       let ini = tcp.tcpsi_ini
       let port = UInt16(bigEndian: UInt16(truncatingIfNeeded: ini.insi_lport))
       guard !BrowserLivePortFilter.isExcludedPort(port) else { continue }
-      let addresses = BrowserLivePortFilter.classifySocket(
+      let bindings = BrowserLivePortFilter.classifySocket(
         family: socketInfo.psi.soi_family,
         vflag: ini.insi_vflag,
         ipv4: ini.insi_laddr.ina_46.i46a_addr4,
         ipv6: ini.insi_laddr.ina_6)
-      guard !addresses.isEmpty else { continue }
-      result[port, default: []].append(contentsOf: addresses)
+      guard !bindings.isEmpty else { continue }
+      result[port, default: []].append(contentsOf: bindings)
     }
     return result
   }

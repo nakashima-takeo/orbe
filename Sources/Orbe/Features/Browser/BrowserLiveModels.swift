@@ -27,6 +27,63 @@ enum BrowserLiveProbeAddress: Hashable, Sendable {
   }
 }
 
+/// ループバック到達アドレスとソケットバインド種別（特定アドレス指定かワイルドカードか）。
+struct BrowserLiveSocketBinding: Hashable, Sendable {
+  let address: BrowserLiveProbeAddress
+  let isWildcard: Bool
+
+  static func specific(_ address: BrowserLiveProbeAddress) -> Self {
+    Self(address: address, isWildcard: false)
+  }
+
+  static func wildcard(_ address: BrowserLiveProbeAddress) -> Self {
+    Self(address: address, isWildcard: true)
+  }
+}
+
+/// 同一ポート上の全自ユーザー PID のループバック待ち受け所有集合。
+struct BrowserLivePortOwnership: Equatable, Sendable {
+  var specificIPv6PIDs: Set<pid_t> = []
+  var specificIPv4PIDs: Set<pid_t> = []
+  var anyIPv6PIDs: Set<pid_t> = []
+  var anyIPv4PIDs: Set<pid_t> = []
+
+  mutating func record(pid: pid_t, bindings: [BrowserLiveSocketBinding]) {
+    for binding in bindings {
+      switch binding.address {
+      case .ipv6("::1"):
+        anyIPv6PIDs.insert(pid)
+        if !binding.isWildcard {
+          specificIPv6PIDs.insert(pid)
+        }
+      case .ipv4("127.0.0.1"):
+        anyIPv4PIDs.insert(pid)
+        if !binding.isWildcard {
+          specificIPv4PIDs.insert(pid)
+        }
+      default:
+        break
+      }
+    }
+  }
+
+  func hasOtherSpecificIPv6(excluding groupPIDs: Set<pid_t>) -> Bool {
+    !specificIPv6PIDs.isSubset(of: groupPIDs)
+  }
+
+  func hasOtherSpecificIPv4(excluding groupPIDs: Set<pid_t>) -> Bool {
+    !specificIPv4PIDs.isSubset(of: groupPIDs)
+  }
+
+  func hasOtherAnyIPv6(excluding groupPIDs: Set<pid_t>) -> Bool {
+    !anyIPv6PIDs.isSubset(of: groupPIDs)
+  }
+
+  func hasOtherAnyIPv4(excluding groupPIDs: Set<pid_t>) -> Bool {
+    !anyIPv4PIDs.isSubset(of: groupPIDs)
+  }
+}
+
 /// OS 観測層（`BrowserLiveEngine`）のキー。workspace を一切含まない。
 struct BrowserLiveObservedKey: Hashable, Comparable, Sendable {
   let worktreeRoot: String
