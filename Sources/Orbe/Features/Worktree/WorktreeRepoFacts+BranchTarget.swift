@@ -2,11 +2,11 @@ import Foundation
 
 /// 作業を始める対象。
 enum WorktreeBranchSubject: Equatable {
-  /// その Issue のリポジトリの `issue/<番号>`。
+  /// Issue の作業ブランチ `issue/<番号>`。
   case issue(GitHubItemID)
   /// PR の head のブランチ。head が nil なら head のリポジトリが消えている。
   case pullRequest(number: Int, head: GitHubBranchRef?)
-  /// 名指しのブランチ。リポジトリが nil なら origin のブランチ。
+  /// 名指しのブランチ。リポジトリが nil なら origin のリポジトリのブランチ。
   case named(String, in: GitHubRepoName?)
 }
 
@@ -42,7 +42,7 @@ enum WorktreeBranchTarget: Equatable {
   /// まだ決まらない（remote の正式名・gh の確認・提示時の fetch の着地を待っている）。
   case pending
   case unavailable(WorktreeBranchUnavailable)
-  /// そのブランチ。`remotes` はそのリポジトリを指す手元の remote（origin を先頭に）。
+  /// そのブランチ。`remotes` はそのブランチを探す手元の remote（探す順）。
   case branch(name: String, pullRequest: Int?, remotes: [String])
 }
 
@@ -105,10 +105,11 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → そのリポジトリの remote のブランチの順に、今の
-  /// 列挙から探す。PR のブランチが手元に無くても、そのリポジトリを指す origin 以外の remote があれば、その remote の
+  /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → `remotes` のブランチの順に、今の列挙から
+  /// 探す。PR のブランチが手元に無くても、そのリポジトリを指す origin 以外の remote があれば、その remote の
   /// ブランチを開く——Orbe が裏で fetch するのは origin だけなので、手元に無いことは「無い」の根拠にならない
-  /// （作成の直前に fetch する。`createWorktree`）。PR でなく、作成の規則（`WorktreeNewBranchRules`）が名前を許すなら作る。
+  /// （作成の直前に fetch する。`createWorktree`）。PR でないときは、作成の規則（`WorktreeNewBranchRules`）が
+  /// 名前を許せば新しく作る。
   static func plan(
     for target: WorktreeBranchTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
     remoteBranches: [GitBranch], newBranchRules: WorktreeNewBranchRules?
@@ -158,7 +159,7 @@ extension WorktreeRepoFacts {
   private func resolvedBranchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
     switch subject {
     case .issue(let item):
-      return branchTarget("issue/\(item.number)", in: item.repo, pullRequest: nil)
+      return workBranchTarget("issue/\(item.number)", in: item.repo)
     case .pullRequest(_, nil):
       return .unavailable(.headRepositoryGone)
     case .pullRequest(let number, let head?):
@@ -174,11 +175,36 @@ extension WorktreeRepoFacts {
       }
       return branchTarget(head.branch, in: head.repo, pullRequest: number)
     case .named(let name, let repo?):
-      return branchTarget(name, in: repo, pullRequest: nil)
+      return workBranchTarget(name, in: repo)
     case .named(let name, nil):
       return .branch(
-        name: name, pullRequest: nil, remotes: [GitHubRemoteLedger.Resolved.defaultRemote])
+        name: name, pullRequest: nil,
+        remotes: pushRemoteFirst([GitHubRemoteLedger.Resolved.defaultRemote]))
     }
+  }
+
+  /// Issue・名指しのブランチ。利用者が作って push する作業ブランチなので、新しいブランチの push 先の remote を
+  /// 先頭に、そのリポジトリを指す remote も続けて探す（fork の構成では両者が違う）。push 先があっても、そのリポジトリを
+  /// 指す remote が無ければ扱えない（無関係なリポジトリの対象からブランチを切らない）。
+  private func workBranchTarget(_ name: String, in repo: GitHubRepoName) -> WorktreeBranchTarget {
+    let target = branchTarget(name, in: repo, pullRequest: nil)
+    guard case .branch(_, _, let remotes) = target else { return target }
+    return .branch(name: name, pullRequest: nil, remotes: pushRemoteFirst(remotes))
+  }
+
+  /// `remotes` の先頭に、新しいブランチの push 先の remote を置く。
+  private func pushRemoteFirst(_ remotes: [String]) -> [String] {
+    guard let push = newBranchPushRemote else { return remotes }
+    return [push] + remotes.filter { $0 != push }
+  }
+
+  /// まだ無いブランチを作って push したときに git が選ぶ remote（`remote.pushDefault`、無ければ origin）。既にある
+  /// ブランチの同一性（`GitHubBranchIdentities`）が push 先で決まるのと同じ見方。remote の一覧に無い名前（URL の
+  /// 直書き・消した remote）なら nil。
+  private var newBranchPushRemote: String? {
+    guard case .read(let remotes) = remoteListing else { return nil }
+    let name = pushDefaultRemote ?? GitHubRemoteLedger.Resolved.defaultRemote
+    return remotes[name] != nil ? name : nil
   }
 
   /// ローカルブランチの同一性（`GitHubBranchIdentities`。⌘T の clean と PR の自動の結び付けも同じ規則で求める）が

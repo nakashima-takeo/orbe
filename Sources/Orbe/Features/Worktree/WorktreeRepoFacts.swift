@@ -1,8 +1,9 @@
 import Foundation
 
 /// 1 つのリポジトリの事実を集めて答える処理役。画面を持たない。git の列挙（worktree・ローカル / リモートのブランチ・
-/// 既定ブランチ・remote）、提示時の `fetch --prune` とその着地、gh の可用性と remote の正式名（remote の台帳）を持ち、
-/// それらから Issue・PR・名指しのブランチの行き先を決め（`branchTarget`）、worktree を用意する（`prepareDirectory`）。
+/// 既定ブランチ・remote・`remote.pushDefault`）、提示時の `fetch --prune` とその着地、gh の可用性と remote の
+/// 正式名（remote の台帳）を持つ。それらから Issue・PR・名指しのブランチの行き先を決め（`branchTarget`）、
+/// worktree を用意する（`prepareDirectory`）。
 /// ⌘T のデータ供給（`WorktreePaletteDataProvider`）と、タスクから作業を始める口（`TaskRepoWorktree`）が同じこの層を通る。
 /// 事実が動いたら `onChange` で知らせる。
 /// 全メソッドはメインスレッドで呼ばれ、`GitRepo`/`GitHubCLI` の completion もメインで返る（`GitRunner` 契約）。
@@ -57,6 +58,8 @@ final class WorktreeRepoFacts {
   private(set) var remoteBranches: [GitBranch] = []
   /// remote の一覧の読み取り。`nil` = 未着（remote の台帳は未確定）。
   var remoteListing: RemoteListing?
+  /// 設定 `remote.pushDefault`。未設定なら nil。remote の一覧と同じ読み直しで揃う。
+  private(set) var pushDefaultRemote: String?
   /// probe の結果。`nil` = probe 未完。可用性を Optional で持つことで「まだ確かめていない」と
   /// 「確かめて取得可」を 1 つの値で区別する（両者を潰すと、確認前の状態が「gh 確認済み」を
   /// 名乗ってしまう）。
@@ -117,7 +120,7 @@ final class WorktreeRepoFacts {
     }
   }
 
-  /// git レーンを引き直す。`landed` は 5 本の read が揃った時点で、**知らせる前に** 1 度だけ呼ばれる——着地の
+  /// git レーンを引き直す。`landed` は全ての read が揃った時点で、**知らせる前に** 1 度だけ呼ばれる——着地の
   /// 定義は「列挙の引き直しまで」で、着地で立つ旗を読んで描く側と揃える。
   func loadGit(_ repo: GitRepo, classifying: Bool, landed: (() -> Void)? = nil) {
     let group = DispatchGroup()
@@ -145,6 +148,11 @@ final class WorktreeRepoFacts {
     group.enter()
     repo.remotes {
       self.remoteListing = $0.map(RemoteListing.read) ?? .unreadable
+      group.leave()
+    }
+    group.enter()
+    repo.pushDefaultRemote {
+      self.pushDefaultRemote = $0
       group.leave()
     }
     // 正式名の問い合わせは remote の一覧が要るので同じ着地点から叩く。

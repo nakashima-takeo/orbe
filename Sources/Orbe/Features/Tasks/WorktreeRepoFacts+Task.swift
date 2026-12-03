@@ -28,8 +28,8 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// 渡されたブランチ名の行き先。主の結び付きがあれば、そのリポジトリを指す remote のブランチを探し、無ければ
-  /// origin のブランチを探す。
+  /// 渡されたブランチ名の行き先。主の結び付きのリポジトリ（無ければ origin のリポジトリ）のブランチとして探す。
+  /// 探す順は Issue のブランチと同じく、新しいブランチの push 先の remote → そのリポジトリを指す remote。
   func taskTarget(branch name: String, primary: GitHubRepoName?) -> TaskWorktreeTarget {
     guard repo != nil else { return .none }
     return .branch(branchTarget(.named(name, in: primary)))

@@ -150,6 +150,14 @@ extension GitRepo {
     }
   }
 
+  /// 設定 `remote.pushDefault`（push 先を持たないブランチを git が push する remote）。未設定・読めなければ nil。
+  func pushDefaultRemote(completion: @escaping (String?) -> Void) {
+    runner.run(["config", "--get", "remote.pushDefault"], cwd: root) { output in
+      let name = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+      completion(output.isSuccess && !name.isEmpty ? name : nil)
+    }
+  }
+
   /// URL からリポジトリを clone する。clone 前はリポジトリが無いため（`root` を持てず）static で持つ。
   /// `git clone --progress -- <url> <dest>`（cwd は dest の親）。成功なら nil、失敗なら理由。
   /// URL は正規化せず素通し（git が https / ssh / scp-like を native 解釈。`GitRunner` の環境の封じで
