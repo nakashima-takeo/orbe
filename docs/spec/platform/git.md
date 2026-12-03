@@ -1,7 +1,7 @@
 ---
 title: git 実行
 description: git CLI を起動する共通基盤。並ばない実行・対話の封じ・打ち切りと止める手・出力の読み方・流しながら読む実行・利用者の書き込みとリモートの失敗の分類・コミットを指定した fetch・観測・版の本文・コミットの間の関係と diff の区間の行・コミットグラフ・行数・プロジェクト検索の grep
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # git 実行
@@ -26,7 +26,7 @@ hooks・署名がユーザーのシェル環境と同等に動くよう、全呼
 
 順番を作るのは、同じ worktree の index への Orbe 自身の書き込みだけ——git は `index.lock` を待たずに落ち、index を書くのはその worktree の根のサービスだけなので、**同じ worktree の index への書き込みの順番は根のサービスが持つ**（→ [editor/files](../editor/files.md)）。worktree パレットの書き込み（worktree 削除・ブランチ削除・ローカル ref の前進）は他の worktree の index を書かず、順序はコールバックの連鎖で付いている。
 
-それ以外は並ばないので、同じリポジトリで同時に走った書き込みが片方失敗しうるのを受け入れる。remote 追跡 ref を書く fetch・pull 同士は、先に更新した側と期待値（読んだ時点の値）が食い違い、後の側が落ちる（ref のロック待ちの再試行では救われない）。`.git/config` を書く操作同士（upstream を付ける push と、worktree 作成の追跡設定）は `config.lock` を待たずに落ちる。どれもやり直せば通る。同じ worktree の push・pull・fetch を 1 つずつにするのは面の側の役目（→ [editor/source-control](../editor/source-control.md) のネット操作）。自動 fetch はリポジトリごとに 1 本で、ソース管理のネット操作の間は撃たず、そのネットの段の前に走っていれば止めてその終わりを待つ（同じ箇所の自動 fetch）。worktree パレットの「最新化して作成」・提示時の fetch・`start_task` の fetch とは並びうる（後の側が落ちうる。やり直せば通る）。コミットを指定した fetch（→「リモートの書き込みと失敗の分類」）は ref もコミットグラフも書かず、fetch の後の自動の保守も走らせないので、ほかの fetch・pull と並行して走っても互いを失敗させない——同じ worktree のネット操作を 1 つずつにする面の側の排他には載せない。
+それ以外は並ばないので、同じリポジトリで同時に走った書き込みが片方失敗しうるのを受け入れる。remote 追跡 ref を書く fetch・pull 同士は、先に更新した側と期待値（読んだ時点の値）が食い違い、後の側が落ちる（ref のロック待ちの再試行では救われない）。`.git/config` を書く操作同士（upstream を付ける push と、worktree 作成の追跡設定）は `config.lock` を待たずに落ちる。どれもやり直せば通る。同じ worktree の push・pull・fetch を 1 つずつにするのは面の側の役目（→ [editor/source-control](../editor/source-control.md) のネット操作）。自動 fetch はリポジトリごとに 1 本で、ソース管理のネット操作の間は撃たず、そのネットの段の前に走っていれば止めてその終わりを待つ（同じ箇所の自動 fetch）。worktree パレットの「最新化して作成」・提示時の fetch・origin 以外の remote のブランチを名指しする作成の直前の fetch・`start_task` の fetch とは並びうる（後の側が落ちうる。やり直せば通る）。コミットを指定した fetch（→「リモートの書き込みと失敗の分類」）は ref もコミットグラフも書かず、fetch の後の自動の保守も走らせないので、ほかの fetch・pull と並行して走っても互いを失敗させない——同じ worktree のネット操作を 1 つずつにする面の側の排他には載せない。
 
 ## 無応答の打ち切り
 
