@@ -134,9 +134,10 @@ extension WorktreeRepoFacts {
   /// 除外の成否は作成に影響しない。
   ///
   /// **新しいブランチを切るなら、そのベースは fetch 後の状態であるべき**——提示時の `fetch --prune` が
-  /// まだ走っているなら着地を待ってから撃つ。判定を呼び出し側ではなくここに置くのは、作成経路が
-  /// 増えたときの包み忘れを構造で塞ぐため。既存ブランチを checkout するだけの経路は fetch で動く ref を
-  /// ベースに取らないので待たない。
+  /// まだ走っているなら着地を待ってから撃つ。ベースが origin 以外の remote のブランチなら、着地の後にその
+  /// ブランチだけを fetch してから撃つ（提示時の fetch は origin だけなので、ほかの remote の ref は古いか、
+  /// まだ無い）。判定を呼び出し側ではなくここに置くのは、作成経路が増えたときの包み忘れを構造で塞ぐため。
+  /// 既存ブランチを checkout するだけの経路は fetch で動く ref をベースに取らないので待たない。
   /// completion の 2 つ目は、作成に使ったベースの名前（撃った時点で解決した値）。
   private func createWorktree(
     at path: String, base: WorktreeBase, newBranch: GitNewBranch?,
@@ -153,16 +154,18 @@ extension WorktreeRepoFacts {
       worktreePath: path, worktreeRoot: root,
       parentIsNew: !FileManager.default.fileExists(
         atPath: (path as NSString).deletingLastPathComponent))
-    let localization = self.localization
-    let add = {
-      let baseName = self.name(of: base)
+    let failed = { (failure: GitFailure, baseName: String) in
+      switch failure {
+      case .timedOut: completion(.failed(self.localization.string(.gitTimedOut)), baseName)
+      case .reason(let reason): completion(.failed(reason), baseName)
+      }
+    }
+    // `fetchFailure` は直前の名指しの fetch の失敗。作成が落ち、ベースの ref が手元に無いなら、原因は fetch の側。
+    let add = { (baseName: String, fetchFailure: GitFailure?) in
       repo.addWorktree(path: path, base: baseName, newBranch: newBranch) { failure in
         if let failure {
-          switch failure {
-          case .timedOut: completion(.failed(localization.string(.gitTimedOut)), baseName)
-          case .reason(let reason): completion(.failed(reason), baseName)
-          }
-          return
+          let missing = !self.remoteBranches.contains { $0.name == baseName }
+          return failed(missing ? fetchFailure ?? failure : failure, baseName)
         }
         // 書くのは作成できたときだけ（失敗した作成の除外を残さない）。この時点では対象が実在するので
         // `check-ignore` の「既にユーザーが塞いでいるか」判定も正しく効く。
@@ -170,12 +173,29 @@ extension WorktreeRepoFacts {
       }
     }
     guard newBranch != nil else {
-      add()
+      add(name(of: base), nil)
       return
     }
     // 着地の成否は問わない——fetch が落ちたなら手元の `refs/remotes/origin/*` が最良で、この層の
-    // 他経路（分類の引き直し）と同じ「失敗は据え置き」に揃える。
-    remoteFetchLanding.notify(queue: .main, execute: add)
+    // 他経路（分類の引き直し）と同じ「失敗は据え置き」に揃える。名指しの fetch の失敗も同じく作成を止めない。
+    remoteFetchLanding.notify(queue: .main) {
+      let baseName = self.name(of: base)
+      guard let (remote, branch) = self.untrustedRemoteBranch(baseName) else {
+        return add(baseName, nil)
+      }
+      repo.fetchRemoteBranch(remote: remote, branch: branch) { add(baseName, $0) }
+    }
+  }
+
+  /// `name` が origin 以外の remote のブランチ（`upstream/feat`）なら、その remote 名とブランチ名。remote 名との
+  /// 分け方は `GitBranch.localName(fromRemote:)` と同じ（最初の `/` まで）。
+  private func untrustedRemoteBranch(_ name: String) -> (remote: String, branch: String)? {
+    guard case .read(let remotes) = remoteListing, let slash = name.firstIndex(of: "/") else {
+      return nil
+    }
+    let remote = String(name[..<slash])
+    guard remote != WorktreeBranchSync.trustedRemote, remotes[remote] != nil else { return nil }
+    return (remote, String(name[name.index(after: slash)...]))
   }
 
   // MARK: - パス導出

@@ -93,7 +93,9 @@ extension WorktreeRepoFacts {
   }
 
   /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → そのリポジトリの remote のブランチの順に、今の
-  /// 列挙から探す。どれも無く、PR でなく、作成行の規則が名前を許すなら作る。
+  /// 列挙から探す。PR のブランチが手元に無くても、そのリポジトリを指す origin 以外の remote があれば、その remote の
+  /// ブランチを開く——Orbe が裏で fetch するのは origin だけなので、手元に無いことは「無い」の根拠にならない
+  /// （作成の直前に fetch する。`createWorktree`）。PR でなく、作成行の規則が名前を許すなら作る。
   static func plan(
     for target: WorktreeBranchTarget, worktrees: [GitWorktree], localBranches: [GitBranch],
     remoteBranches: [GitBranch], newBranchRules: WorktreeNewBranchRules?
@@ -114,7 +116,12 @@ extension WorktreeRepoFacts {
         remoteBranches.contains { $0.name == remote }
       }
       if let remote { return .open(.remoteBranch(name: remote, existingWorktree: nil)) }
-      guard pullRequest == nil else { return .unavailable(.notFound(name)) }
+      guard pullRequest == nil else {
+        guard let other = remotes.first(where: { $0 != WorktreeBranchSync.trustedRemote }) else {
+          return .unavailable(.notFound(name))
+        }
+        return .open(.remoteBranch(name: "\(other)/\(name)", existingWorktree: nil))
+      }
       guard newBranchRules?.allows(name) == true else { return .unavailable(.cannotCreate(name)) }
       return .create(name: name)
     }
