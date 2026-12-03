@@ -91,9 +91,7 @@ final class TaskRepoWorktree {
     case .failure(let failure): return finish(.failure(failure))
     case .success(let found): target = found
     }
-    let plan = target.plan(
-      worktrees: facts.worktrees, localBranches: facts.localBranches,
-      remoteBranches: facts.remoteBranches, newBranchRules: facts.newBranchRules)
+    let plan = target.plan(facts.branchPlanner)
     switch plan {
     case .pending?:
       return observeItems()
