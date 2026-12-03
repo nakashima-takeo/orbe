@@ -179,6 +179,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePalettePrepRefreshed
   case worktreePalettePrepAsIs
   case worktreePaletteRefreshing
+  case worktreePaletteFirstInputIssue
+  case worktreePaletteFirstInputPullRequest
 
   // MARK: - タスク画面（⌘⇧X）
   case taskPalettePlaceholder

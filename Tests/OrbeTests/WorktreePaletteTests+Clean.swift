@@ -11,7 +11,7 @@ extension WorktreePaletteTests {
   func testCleanRowEntersCleanModeInsteadOfExecuting() throws {
     let p = makeModel()
     p.classification = cleanRows()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
 
     p.activate(at: try XCTUnwrap(p.items.firstIndex { $0.action == .clean }))
@@ -24,7 +24,7 @@ extension WorktreePaletteTests {
   func testCleanRowOpensImmediatelyEvenBeforeClassificationLands() throws {
     let p = makeModel()
     p.classificationPending = true
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     p.onExecute = { executed.append($0) }
 
     p.activate(at: try XCTUnwrap(p.items.firstIndex { $0.action == .clean }))

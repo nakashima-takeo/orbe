@@ -16,7 +16,7 @@ struct WorktreeBranchMain: Equatable {
   /// 作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の件数。取得の着地前・確かめられなかったときは nil。
   let status: GitWorktreeStatusCounts?
   /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
-  let sync: WorktreePaletteBranchSync?
+  let sync: WorktreeBranchSync?
   let pullRequest: WorktreeBranchPRSummary?
   /// ここに割り当たったタブ（タブの順）。
   let tabs: [WorktreeTabSnapshot]
@@ -48,7 +48,7 @@ struct WorktreeBranchItem: Equatable {
   /// 作業ツリーの汚れの件数。worktree でない・取得の着地前・確かめられなかったときは nil。
   let status: GitWorktreeStatusCounts?
   /// upstream との差（origin を追跡するローカルブランチで、パレットを開いたときの fetch の着地後だけ）。
-  let sync: WorktreePaletteBranchSync?
+  let sync: WorktreeBranchSync?
   let pullRequest: WorktreeBranchPRSummary?
   /// ここに割り当たったタブ（タブの順）。
   let tabs: [WorktreeTabSnapshot]
@@ -57,7 +57,7 @@ struct WorktreeBranchItem: Equatable {
   /// アクティブなタブが居る。
   let isCurrent: Bool
   /// ↵ で開く行き先。
-  let destination: WorktreePaletteDestination
+  let destination: WorktreeDestination
 }
 
 /// PR の要約を引くキー（種別つきのブランチ名）。

@@ -23,13 +23,13 @@ enum WorktreePaletteRefreshPhase: Equatable {
 /// 「そのまま作成」の作成中に選択画面のキーが効いてしまう。
 @Observable final class WorktreePaletteRefreshModel {
   /// 遅れの事実（表示は `upstream.short`、実行は `upstream` の remote / ref）。
-  let sync: WorktreePaletteBranchSync
+  let sync: WorktreeBranchSync
   /// ブランチの相対コミット日時（「そのまま作成」の説明に使う）。
   let relativeDate: String
   private(set) var choice: WorktreePaletteStaleChoice = .refreshed
   private(set) var phase: WorktreePaletteRefreshPhase = .choosing
 
-  init(sync: WorktreePaletteBranchSync, relativeDate: String) {
+  init(sync: WorktreeBranchSync, relativeDate: String) {
     self.sync = sync
     self.relativeDate = relativeDate
   }

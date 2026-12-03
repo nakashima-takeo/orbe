@@ -188,5 +188,13 @@ extension L10n {
     .worktreePaletteRefreshing: (
       "最新化中… %@ を fetch → fast-forward", "Updating… fetch → fast-forward %@"
     ),
+    .worktreePaletteFirstInputIssue: (
+      "Issue #%1$@ に取り掛かってください。内容は gh で読んでください: %2$@",
+      "Work on issue #%1$@. Read it with gh: %2$@"
+    ),
+    .worktreePaletteFirstInputPullRequest: (
+      "PR #%1$@ のブランチです。内容は gh で読んでください: %2$@",
+      "This is the branch of PR #%1$@. Read it with gh: %2$@"
+    ),
   ]
 }

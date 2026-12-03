@@ -23,8 +23,8 @@ extension WorktreePaletteModel {
   }
 
   /// 先頭の欄の解決に要る、⌘T の外の値の写し。
-  var taskInputs: WorktreePaletteTaskInputs {
-    WorktreePaletteTaskInputs(task: task, items: githubItems)
+  var taskInputs: TaskWorktreeInputs {
+    TaskWorktreeInputs(task: task, items: githubItems)
   }
 
   /// 主が PR なら、その値（head のブランチ）を、この開いている間にまだ試していなければ取りに行く。届くまで

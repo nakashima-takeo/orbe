@@ -132,7 +132,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
   func testEnterBeforeTheGitListingLandsOpensTheCurrentWorktreeOnceItArrives() throws {
     let repo = try makeRepository()
     let model = WorktreePaletteModel()
-    var executed: [WorktreePaletteDestination] = []
+    var executed: [WorktreeDestination] = []
     model.onExecute = { executed.append($0) }
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),

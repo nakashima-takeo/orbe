@@ -7,7 +7,7 @@ import XCTest
 /// ここが破れると、失敗画面が原因を取り違えて名乗る——remote へ届かなかったのか、手元が分岐していて
 /// 進めないのか、checkout 中で git に拒まれたのかが読めなくなり、次に何をすればよいか分からなくなる。
 @MainActor
-final class WorktreePaletteRefreshFailureTextTests: OrbeTestCase {
+final class WorktreeRefreshFailureTextTests: OrbeTestCase {
   private let l10n = LocalizationStore(language: .ja)
   private let upstream = GitUpstream(
     short: "origin/stale", ref: "refs/remotes/origin/stale", remote: "origin",
@@ -28,6 +28,6 @@ final class WorktreePaletteRefreshFailureTextTests: OrbeTestCase {
   }
 
   private func reason(_ failure: GitRefreshFailure) -> String {
-    WorktreePaletteRefreshFailureText.reason(failure, upstream: upstream, l10n)
+    WorktreeRefreshFailureText.reason(failure, upstream: upstream, l10n)
   }
 }

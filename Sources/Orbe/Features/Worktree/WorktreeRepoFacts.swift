@@ -2,8 +2,8 @@ import Foundation
 
 /// 1 つのリポジトリの事実を集めて答える処理役。画面を持たない。git の列挙（worktree・ローカル / リモートのブランチ・
 /// 既定ブランチ・remote）、提示時の `fetch --prune` とその着地、gh の可用性と remote の正式名（remote の台帳）を持ち、
-/// それらからタスクの行き先を決め（`taskTarget`）、worktree を用意する（`prepareDirectory`）。⌘T のデータ供給
-/// （`WorktreePaletteDataProvider`）と、タスクから作業を始める口（`TaskRepoWorktree`）が同じこの層を通る。
+/// それらから Issue・PR・名指しのブランチの行き先を決め（`branchTarget`）、worktree を用意する（`prepareDirectory`）。
+/// ⌘T のデータ供給（`WorktreePaletteDataProvider`）と、タスクから作業を始める口（`TaskRepoWorktree`）が同じこの層を通る。
 /// 事実が動いたら `onChange` で知らせる。
 /// 全メソッドはメインスレッドで呼ばれ、`GitRepo`/`GitHubCLI` の completion もメインで返る（`GitRunner` 契約）。
 final class WorktreeRepoFacts {
@@ -165,7 +165,7 @@ final class WorktreeRepoFacts {
         guard let self else { return }
         self.probedGitHubState = state
         if state == .ready { self.resolveRemoteRepositories(repo) }
-        // 状態を問わず知らせる——clean の PR の事実と待機表示、タスクの行き先の待ちは probe の結果から導かれる
+        // 状態を問わず知らせる——clean の PR の事実と待機表示、ブランチの行き先の待ちは probe の結果から導かれる
         // ので、`.ready` で着地しても、続く問い合わせが何も撃たない回（GitHub のブランチが無い等）では他に
         // 知らせる契機が無い。
         self.onChange(.gitHubProbed)

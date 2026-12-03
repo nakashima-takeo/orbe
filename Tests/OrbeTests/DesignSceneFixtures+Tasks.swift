@@ -163,17 +163,19 @@ extension DesignSceneFixtures {
     {
       GitHubOpenItem(
         number: number, title: title, updatedAt: hour(hours), author: "tanaka",
-        assignees: assignees, pullRequest: nil)
+        body: "", assignees: assignees, labels: [], pullRequest: nil)
     }
     func pr(
       _ number: Int, _ title: String, _ hours: Double, author: String = "nakatake",
       reviewers: [String] = [], teams: [String] = []
     ) -> GitHubOpenItem {
       GitHubOpenItem(
-        number: number, title: title, updatedAt: hour(hours), author: author, assignees: [],
+        number: number, title: title, updatedAt: hour(hours), author: author, body: "",
+        assignees: [], labels: [],
         pullRequest: .init(
           isDraft: false, review: .reviewRequired, checks: .success, reviewers: reviewers,
-          teams: teams))
+          teams: teams, headRefName: "feat", headRepository: nil, baseRefName: "main", additions: 0,
+          deletions: 0))
     }
     let fillers = [
       "ヘルプの検索が遅い", "サイドバーの並びを覚える", "テーマの切り替えでちらつく", "通知の音量を変えたい",

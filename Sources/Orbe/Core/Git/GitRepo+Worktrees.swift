@@ -90,6 +90,22 @@ extension GitRepo {
     }
   }
 
+  /// `remote` のブランチ `branch` を 1 本だけ fetch し、その remote 追跡 ref（`refs/remotes/<remote>/<branch>`）を
+  /// 更新する。refspec を明示するのは、remote の fetch の設定に依らず追跡 ref を必ず書くため。タグは取らず、FETCH_HEAD も
+  /// 書かない（`fetchPrune` と同じく、端末で FETCH_HEAD を使う手順を動かさない）。認証の対話は `GitRunner` の環境が封じる。
+  /// 成功なら nil。
+  func fetchRemoteBranch(
+    remote: String, branch: String, completion: @escaping (GitFailure?) -> Void
+  ) {
+    let args = [
+      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote,
+      "+refs/heads/\(branch):refs/remotes/\(remote)/\(branch)",
+    ]
+    runner.run(args, cwd: root) { output in
+      completion(output.isSuccess ? nil : GitRepo.failure(from: output))
+    }
+  }
+
   /// 既定ブランチ。解決不能なら `main` へフォールバック。
   func defaultBranch(completion: @escaping (String) -> Void) {
     runner.run(

@@ -155,7 +155,7 @@ final class WorktreePaletteDataProvider {
     model.newBranchRules = newBranchRules
     let taskInputs = model.taskInputs
     let taskTarget = facts.taskTarget(taskInputs)
-    model.taskTargetPending = taskTarget == .pending
+    model.taskTargetPending = taskTarget == .branch(.pending)
     model.sections = WorktreePaletteSectionBuilder.build(
       WorktreePaletteSectionBuilder.Input(
         worktrees: facts.worktrees, localBranches: facts.localBranches,
