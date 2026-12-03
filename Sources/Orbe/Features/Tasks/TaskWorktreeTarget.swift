@@ -13,23 +13,14 @@ struct TaskWorktreeInputs: Equatable {
     case found(GitHubBranchRef)
   }
 
-  /// 文脈のタスク。文脈が無い・タスクが消えたなら nil。
-  let taskID: Int?
   let worktree: TaskWorktree?
   let primary: TaskLink?
   let pullRequestHead: PullRequestHead
-
-  static let none = TaskWorktreeInputs(
-    taskID: nil, worktree: nil, primary: nil, pullRequestHead: .none)
 }
 
 extension TaskWorktreeInputs {
   /// タスクと置き場から導く。
-  init(task: TaskItem?, items: GitHubItemCache) {
-    guard let task else {
-      self = .none
-      return
-    }
+  init(task: TaskItem, items: GitHubItemCache) {
     let primary = task.links.first
     var head = PullRequestHead.none
     if let primary, primary.kind == .pr {
@@ -42,13 +33,13 @@ extension TaskWorktreeInputs {
         head = items.isAwaitingAnswer(primary.item) ? .pending : .unavailable
       }
     }
-    self.init(taskID: task.id, worktree: task.worktree, primary: primary, pullRequestHead: head)
+    self.init(worktree: task.worktree, primary: primary, pullRequestHead: head)
   }
 }
 
-/// タスクの行き先（`start_task`）。リポジトリの事実の層の事実と、文脈の入力から導く（`taskTarget`）。
+/// タスクの行き先（`start_task`）。リポジトリの事実の層の事実と、タスクの入力から導く（`taskTarget`）。
 enum TaskWorktreeTarget: Equatable {
-  /// 文脈が無い・主の結び付きが無い・git の外のとき。
+  /// 主の結び付きが無い・git の外のとき。
   case none
   /// タスクの worktree（今の一覧にある worktree のパス）。
   case worktree(path: String)
@@ -56,7 +47,7 @@ enum TaskWorktreeTarget: Equatable {
   case branch(WorktreeBranchTarget)
 
   /// 用意の仕方。タスクの worktree はそのディレクトリを開き、ブランチは事実の層の規則（`WorktreeRepoFacts.plan`）で
-  /// 決める。文脈が無ければ nil。
+  /// 決める。行き先が無ければ nil。
   func plan(
     worktrees: [GitWorktree], localBranches: [GitBranch], remoteBranches: [GitBranch],
     newBranchRules: WorktreeNewBranchRules?
