@@ -38,11 +38,20 @@ final class MetalSurfaceStack: SurfaceStack {
   var indexByID: [AnyHashable: Int] = [:]
   var indexBySurface: [ObjectIdentifier: Int] = [:]
   var indexByZone: [ObjectIdentifier: Int] = [:]
+  /// 絵だけの区画の番号。
+  var pictureIndices: Set<Int> = []
+  /// 描画スレッドへ渡す区画の列（区画を置き直すたびに、その区画だけ書き換える）。
+  var placeList: [PlaceSection] = []
   /// 載っている面（区画の順。左右の面は左・右の順）。
   var mounted: [MetalTextSurface] = []
-  /// 区画の列か、倍率か、絵の高さが変わるたびに進む版（区画の上端の覚えを捨てる）。
+  /// 区画の列を丸ごと置くたびに進む版（区画の id と番号の対応が変わりうる）。
+  var listRevision = 0
+  /// 区画の列か、倍率か、絵の高さが変わるたびに進む版（区画の上端の覚えを合わせ直す）。
   var sectionsRevision = 0
-  private var cachedGeometry: (key: [Int], geometry: StackGeometry)?
+  /// 区画の上端と高さ（→ `geometry`）と、それを最後に合わせたときの鍵。
+  private var measured: (key: [Int], geometry: StackGeometry)?
+  /// 次に合わせるときに高さを測り直す区画（載っている面の区画のほかに。nil なら全部を測り直す）。
+  var unmeasured: Set<Int>?
   /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
   private(set) var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
@@ -52,11 +61,11 @@ final class MetalSurfaceStack: SurfaceStack {
   weak var key: MetalTextSurface?
   /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
   var lastHeights: [AnyHashable: Double] = [:]
-  /// 描いた見出しの絵（区画の id で引く。近くの区画の分だけ）と、絵を材料に写す係。
-  var headers: [AnyHashable: ZoneEntry] = [:]
+  /// 描いた見出しの絵（区画の番号で引く。近くの区画の分だけ）と、絵を材料に写す係。
+  var headers: [Int: ZoneEntry] = [:]
   let painter = ZonePainter()
   /// 最後に知らせた、見えている区画と近くの区画。
-  var announced: (visible: [AnyHashable], nearby: [AnyHashable]) = ([], [])
+  var announced = AnnouncedSections()
   /// 押している並びのもの（見出しと絵の押せる場所・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
@@ -125,7 +134,10 @@ final class MetalSurfaceStack: SurfaceStack {
     else { return }
     let widened = size.width != self.size.width
     let looks = scale != self.scale || space != self.space
-    if scale != self.scale { sectionsRevision += 1 }
+    if scale != self.scale {
+      sectionsRevision += 1
+      unmeasured = nil
+    }
     (self.size, self.scale, self.space, self.visible) = (size, scale, space, visible)
     for surface in mounted { resize(surface, force: true) }
     if widened { widthDidChange() }
@@ -182,21 +194,40 @@ final class MetalSurfaceStack: SurfaceStack {
     return surface.rows.totalHeight(lineCount: surface.currentContent?.text.lineCount ?? 1)
   }
 
-  /// 今の区画の上端と高さ（区画の列・倍率・絵の高さ・載っている面の縦の並びと行の数が変わらない間は、覚えたものを使う）。
-  var geometry: StackGeometry {
+  /// 区画の上端と高さの覚えの鍵——区画の列・倍率・絵の高さの版と、載っている面の縦の並びの版と行の数。
+  var geometryKey: [Int] {
     var key = [sectionsRevision]
     key.reserveCapacity(1 + mounted.count * 2)
     for surface in mounted {
       key.append(surface.isClosed ? -1 : surface.rows.version)
       key.append(surface.currentContent?.text.lineCount ?? 1)
     }
-    if let cachedGeometry, cachedGeometry.key == key { return cachedGeometry.geometry }
-    let geometry = StackGeometry(
-      heights: sections.indices.lazy.map { index in
-        (self.sections[index].header?.height ?? 0) + self.bodyHeight(of: index)
-      }, scale: Double(scale))
-    cachedGeometry = (key, geometry)
+    return key
+  }
+
+  /// 今の区画の上端と高さ。鍵 `geometryKey` が変わらない間は、覚えたものを使う。変わったら、置き直した区画と載っている面の
+  /// 区画の高さだけを測り直す（区画の列を丸ごと置いたときと倍率が変わったときは、全部を測り直す）。
+  var geometry: StackGeometry {
+    let key = geometryKey
+    if let measured, measured.key == key { return measured.geometry }
+    let geometry: StackGeometry
+    if let unmeasured, var kept = measured.take()?.geometry {
+      for index in unmeasured.union(indexBySurface.values) {
+        kept.setHeight(sectionHeight(of: index), of: index)
+      }
+      geometry = kept
+    } else {
+      geometry = StackGeometry(
+        heights: sections.indices.lazy.map(sectionHeight(of:)), scale: Double(scale))
+    }
+    measured = (key, geometry)
+    unmeasured = []
     return geometry
+  }
+
+  /// 区画 `index` の高さ（見出しの高さ + 中身の高さ）。
+  private func sectionHeight(of index: Int) -> Double {
+    (sections[index].header?.height ?? 0) + bodyHeight(of: index)
   }
 
   /// 範囲の値——縦の端は、最後の区画の中身が面なら、その最後の項目の上端が、上端に留まった見出しのすぐ下に来る位置（末尾の
@@ -207,7 +238,7 @@ final class MetalSurfaceStack: SurfaceStack {
     var lastTop = geometry.total - height
     if let last = sections.last, let surface = last.anchorSurface, !surface.isClosed {
       let lineCount = surface.currentContent?.text.lineCount ?? 1
-      lastTop = geometry.tops[sections.count - 1] + surface.rows.lastTop(lineCount: lineCount)
+      lastTop = geometry.top(sections.count - 1) + surface.rows.lastTop(lineCount: lineCount)
     }
     let cell = mounted.first.map { Double($0.config.cell) } ?? 7
     return LimitsUpdate(
@@ -218,16 +249,16 @@ final class MetalSurfaceStack: SurfaceStack {
 
   /// 区画の上端（面が載っていなければ nil）。
   func top(of surface: MetalTextSurface) -> Double? {
-    indexBySurface[ObjectIdentifier(surface)].map { geometry.tops[$0] }
+    indexBySurface[ObjectIdentifier(surface)].map { geometry.top($0) }
   }
 
   /// 出した——出した区画の列と範囲を覚え、置いた位置を手放し、置き場の材料へ書く変化を返す（変わっていなければ nil）。
   func didFlush(limits: LimitsUpdate) -> (@Sendable (inout PlaceMaterial) -> Void)? {
-    if committed?.revision != sectionsRevision || committed?.geometry.tops != geometry.tops {
+    let key = geometryKey
+    if committed?.key != key {
+      let ids = committed.flatMap { $0.list == listRevision ? $0.ids : nil } ?? sections.map(\.id)
       committed = CommittedSections(
-        revision: sectionsRevision, ids: sections.map(\.id),
-        surfaces: sections.map { $0.anchorSurface.map(ObjectIdentifier.init) },
-        geometry: geometry)
+        key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
     }
     committedLimits = limits
     pendingPosition = nil
@@ -259,21 +290,10 @@ final class MetalSurfaceStack: SurfaceStack {
     }
   }
 
-  /// 描画スレッドへ渡す区画の列。
+  /// 描画スレッドへ渡す区画の列（絵だけの区画は、今の絵の高さにする）。
   private func placeSections() -> [PlaceSection] {
-    sections.map { section in
-      let body: PlaceSection.Body =
-        switch section.body {
-        case .none: .none
-        case .picture(let entry): .picture(Double(max(0, entry.picture.height)))
-        case .surface(let surface): .surface(surface.id)
-        case .pair(let left, let right): .pair(left.id, right.id)
-        case .space(let height): .space(height)
-        }
-      return PlaceSection(
-        header: section.header.map { PlaceSection.Header(height: $0.height, shadow: $0.shadow) },
-        body: body)
-    }
+    for index in pictureIndices { placeList[index] = sections[index].place }
+    return placeList
   }
 }
 

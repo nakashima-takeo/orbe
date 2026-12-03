@@ -58,10 +58,10 @@ extension MetalSurfaceStack {
     let y = Double(point.y) + position
     let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
     let section = sections[index]
-    let top = geometry.tops[index] - position
+    let top = geometry.top(index) - position
     let header = section.header?.height ?? 0
     if section.header != nil {
-      let bottom = index == sections.count - 1 ? .infinity : geometry.tops[index + 1] - position
+      let bottom = index == sections.count - 1 ? .infinity : geometry.top(index + 1) - position
       let headerTop = min(max(top, 0), bottom - header)
       if Double(point.y) >= headerTop, Double(point.y) < headerTop + header {
         return .header(index, CGPoint(x: point.x, y: point.y - CGFloat(headerTop)))
@@ -93,7 +93,7 @@ extension MetalSurfaceStack {
   private func entry(of hit: StackHit) -> (ZoneEntry, CGPoint)? {
     switch hit {
     case .header(let index, let point):
-      return headers[sections[index].id].map { ($0, point) }
+      return headers[index].map { ($0, point) }
     case .picture(let index, let point):
       guard case .picture(let entry) = sections[index].body else { return nil }
       return (entry, point)

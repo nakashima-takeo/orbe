@@ -2,12 +2,13 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 出した区画の列——区画の id・見えている先頭を保つずらしに使う面（→ `anchorSurface`）・上端。
+/// 出した区画の列——区画の id・描画スレッドへ渡した区画（見えている先頭を保つずらしに使う面を引く）・上端。
 struct CommittedSections {
-  /// 出したときの区画の列の版。
-  let revision: Int
+  /// 出したときの、区画の上端と高さの覚えの鍵（→ `MetalSurfaceStack.geometryKey`）と、区画の列を丸ごと置いた版。
+  let key: [Int]
+  let list: Int
   let ids: [AnyHashable]
-  let surfaces: [ObjectIdentifier?]
+  let sections: [PlaceSection]
   let geometry: StackGeometry
 }
 
@@ -88,19 +89,31 @@ extension MetalSurfaceStack {
     let old = committed.geometry
     let anchor = min(old.sections(from: y, to: y).lowerBound, committed.ids.count - 1)
     let now = geometry
-    if let index = indexByID[committed.ids[anchor]] {
-      var offset = y - old.tops[anchor]
+    let same = committed.list == listRevision ? anchor : indexByID[committed.ids[anchor]]
+    if let index = same {
+      var offset = y - old.top(anchor)
       if let surface = sections[index].anchorSurface,
-        committed.surfaces[anchor] == ObjectIdentifier(surface)
+        committed.sections[anchor].anchorSurface == surface.id
       {
         offset += surface.pending.shift
       } else {
         offset = min(offset, now.height(of: index))
       }
-      return now.tops[index] + offset - y
+      return now.top(index) + offset - y
     }
     let after = committed.ids[(anchor + 1)...].lazy.compactMap { self.indexByID[$0] }.first
     let before = committed.ids[..<anchor].reversed().lazy.compactMap { self.indexByID[$0] }.first
-    return ((after ?? before).map { now.tops[$0] } ?? 0) - y
+    return ((after ?? before).map { now.top($0) } ?? 0) - y
+  }
+}
+
+extension PlaceSection {
+  /// 見えている先頭を保つずらしに使う面の番号（→ `MetalSurfaceStack.Section.anchorSurface`）。
+  var anchorSurface: Int? {
+    switch body {
+    case .surface(let surface): surface
+    case .pair(_, let right): right
+    case .none, .picture, .space: nil
+    }
   }
 }

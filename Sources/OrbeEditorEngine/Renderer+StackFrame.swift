@@ -109,8 +109,8 @@ extension Renderer {
     let section = material.sections[index]
     let y = frame.scroll.position.y
     let height = Double(material.size.height)
-    let top = geometry.tops[index] - y
-    let bottom = index == material.sections.count - 1 ? height : geometry.tops[index + 1] - y
+    let top = geometry.top(index) - y
+    let bottom = index == material.sections.count - 1 ? height : geometry.top(index + 1) - y
     let headerHeight = section.header?.height ?? 0
     let headerTop = min(max(top, 0), bottom - headerHeight)
     if let header = section.header {
@@ -128,7 +128,7 @@ extension Renderer {
       slot.receive(taken)
       place.keystrokes += taken.keystrokes
       frame.surfaces.append(
-        StackedSurface(slot: slot, material: taken, top: geometry.tops[index], x: x, clip: clip))
+        StackedSurface(slot: slot, material: taken, top: geometry.top(index), x: x, clip: clip))
     }
     switch section.body {
     case .surface(let id):

@@ -15,6 +15,9 @@ public protocol SurfaceStack: AnyObject {
 
   /// 区画の列と配置を丸ごと置く。区画の id は列の中で一意（破れば呼び手の誤り）。
   func setSections(_ sections: [StackSection], layout: StackLayout)
+  /// 列の中の区画を、同じ id の区画 `sections` に置き直し、配置を置く。列の順と、ほかの区画は変えない。仕事は渡した
+  /// 区画の数に比例し、列の長さに依らない。列に無い id と、重なる id は呼び手の誤り。
+  func updateSections(_ sections: [StackSection], layout: StackLayout)
 
   /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文を押すと、その面に
   /// 移る。行き先の面が並びから外れたら nil。

@@ -103,7 +103,7 @@ private final class ListStage {
   func pushHeader(of key: EditorDiff.Key, by offset: Double) throws {
     let stack = try stack()
     guard let index = stack.indexByID[AnyHashable(key)] else { return XCTFail("区画が無い") }
-    try scroll(toTop: stack.geometry.tops[index] - offset)
+    try scroll(toTop: stack.geometry.top(index) - offset)
   }
 
   /// 並びの位置を `y` にする。
