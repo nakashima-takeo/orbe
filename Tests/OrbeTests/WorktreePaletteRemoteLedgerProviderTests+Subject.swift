@@ -55,7 +55,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   /// remote のブランチを fetch 済みの状態にする（remote 追跡 ref を手元に置く）。
   private func fetched(_ remoteBranch: String) {
-    XCTAssertTrue(git(["commit", "-q", "--allow-empty", "-m", remoteBranch]).isSuccess)
     XCTAssertTrue(git(["update-ref", "refs/remotes/\(remoteBranch)", "HEAD"]).isSuccess)
   }
 
