@@ -216,7 +216,7 @@ extension L10n {
     .settingsMenuBarNotificationDuration: ("メニューバー通知の表示時間", "Menu Bar Notification Duration"),
     .settingsScmAutoFetch: ("ソース管理の自動フェッチ", "Source Control Auto Fetch"),
     .settingsBrowserLiveAutoOpen: (
-      "ブラウザの開発サーバー自動表示", "Auto-open dev servers in browser"
+      "ブラウザの開発サーバー自動表示", "Auto-Open Dev Servers in Browser"
     ),
     .settingsSecondsValue: ("%lld秒", "%lld s"),
     .settingsRunsValueOne: ("%lld回", "%lld run"),
