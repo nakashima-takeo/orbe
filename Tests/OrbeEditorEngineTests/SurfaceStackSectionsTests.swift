@@ -71,6 +71,22 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     XCTAssertTrue(isColor(shot, 400, 11, [0, 255, 0]), "区画 b の見出しは区画の上端に（押し出す見出しに影は落ちない）")
   }
 
+  func testPageDownKeepsTheLastVisibleLineBelowTheStuckHeader() throws {
+    let s = try makeStack { a, _ in
+      [
+        StackSection(
+          id: "a", header: .init(zone: BoxZone(height: 40, color: self.red), height: 40),
+          body: .surface(a.surface))
+      ]
+    }
+    let last = try XCTUnwrap(s.a.surface.viewport.lines.last?.upperBound)
+    s.stack.place.view.scrollPageDown(nil)
+    s.stack.flush()
+    XCTExpectFailure("並びの PageDown は、留まった見出しを含む見えている高さぶん送り、見出しの高さから 1 行ぶんを引いた高さの行を飛ばす")
+    XCTAssertTrue(
+      s.a.surface.viewport.lines.contains { $0.contains(last) }, "直前に見えていた最後の行が、まだ見えている")
+  }
+
   func testShadowFallsBelowAStuckHeaderOrAlways() throws {
     let sections = { (shadow: StackHeaderShadow) in
       { (_: Opened, b: Opened) in
