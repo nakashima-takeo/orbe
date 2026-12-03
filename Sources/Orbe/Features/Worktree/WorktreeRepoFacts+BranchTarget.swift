@@ -10,6 +10,19 @@ enum WorktreeBranchSubject: Equatable {
   case named(String, in: GitHubRepoName?)
 }
 
+extension WorktreeBranchSubject {
+  /// `repo` の open 一覧の項目から。Issue はそのリポジトリと番号、PR は番号と head。Issue の番号を項目の同一性に
+  /// できなければ nil。
+  init?(_ item: GitHubOpenItem, in repo: GitHubRepoName) {
+    if let pullRequest = item.pullRequest {
+      self = .pullRequest(number: item.number, head: pullRequest.head)
+    } else {
+      guard let id = GitHubItemID(repo: repo.value, number: item.number) else { return nil }
+      self = .issue(id)
+    }
+  }
+}
+
 /// ブランチを手元で扱えない理由。
 enum WorktreeBranchUnavailable: Equatable {
   /// そのリポジトリを指す remote が手元に無い。

@@ -22,7 +22,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   ) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: title ?? "issue \(number)", updatedAt: day(updated), author: author,
-      assignees: assignees, pullRequest: nil)
+      body: "", assignees: assignees, labels: [], pullRequest: nil)
   }
 
   private func pr(
@@ -31,9 +31,10 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   ) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "pr \(number)", updatedAt: day(updated), author: author,
-      assignees: assignees,
+      body: "", assignees: assignees, labels: [],
       pullRequest: .init(
-        isDraft: false, review: nil, checks: nil, reviewers: reviewers, teams: teams))
+        isDraft: false, review: nil, checks: nil, reviewers: reviewers, teams: teams,
+        headRefName: "feat", headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
   }
 
   private func id(_ number: Int) -> GitHubItemID { GitHubItemID(repo: repo.value, number: number)! }
