@@ -59,7 +59,7 @@ extension L10n {
     .helpShortcutWorktreePalette: (
       "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
-    .helpShortcutNewTab: ("shell のタブ（ブラウザは新タブ）", "Shell tab (new tab in browser)"),
+    .helpShortcutNewTab: ("shell のタブ（ブラウザは新タブ）", "New shell or browser tab"),
     .helpShortcutClosedAgents: (
       "閉じたエージェント（ブラウザは閉じたタブを復元）",
       "Closed agents (reopen closed tab in browser)"
