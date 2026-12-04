@@ -174,9 +174,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
   }
 
-  func testAPullRequestFromARepositoryNotInTheRemotesIsUnavailable() throws {
+  /// 手元の remote に無いリポジトリの PR は、head と同じ名前のローカルブランチがあっても、扱えない理由を remote が
+  /// 無いこととして答える（画面に出す理由で、直し方は「remote を足せば開ける」になる）。
+  func testAPullRequestFromARepositoryNotInTheRemotesIsUnavailableForTheMissingRemote() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
+    XCTAssertTrue(git(["branch", "fix"]).isSuccess)
     let fork = GitHubRepoName(nameWithOwner: "bob/r")
 
     let (plan, _) = try settledPlan(
