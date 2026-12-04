@@ -95,14 +95,20 @@ public enum StackHeaderShadow: Sendable {
 
 /// 並び全体で 1 つの配置。
 public struct StackLayout: Equatable {
-  /// 左右の面の区画の、左の面の幅（pt）。右の面は残りから境の線の幅を引いた幅。
+  /// 左右の面の区画の、左の面の幅と右の面の幅（pt）。右の面の幅は、残りから境の線の幅を引いた幅を超えない（nil なら
+  /// その幅。残りの幅より狭ければ、余りは右端に空く）。
   public var leftWidth: CGFloat
+  public var rightWidth: CGFloat?
   public var divider: Divider
   /// 「近くの区画」の余白——見えている高さの何枚ぶんを上下に広げるか。
   public var nearbyScreens: CGFloat
 
-  public init(leftWidth: CGFloat = 0, divider: Divider = Divider(), nearbyScreens: CGFloat = 1) {
+  public init(
+    leftWidth: CGFloat = 0, rightWidth: CGFloat? = nil, divider: Divider = Divider(),
+    nearbyScreens: CGFloat = 1
+  ) {
     self.leftWidth = leftWidth
+    self.rightWidth = rightWidth
     self.divider = divider
     self.nearbyScreens = nearbyScreens
   }

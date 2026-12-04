@@ -47,7 +47,7 @@ final class EditorDiffListStepTests: OrbeTestCase {
     stack.inner.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
-    list.present(.inline, leftWidth: 400)
+    list.present(.inline, widths: DiffSideSplit.Widths(left: 400, right: 400))
     move(list, stack.inner, to: keys[20])
     stack.reset()
     move(list, stack.inner, to: keys[21])

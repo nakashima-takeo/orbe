@@ -155,20 +155,20 @@ final class EditorDiffList {
 
   // MARK: - 見せる
 
-  /// 見せ方 `mode` と左の面の幅 `leftWidth` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
-  func present(_ mode: EditorDiff.Mode, leftWidth: CGFloat) {
+  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
+  func present(_ mode: EditorDiff.Mode, widths: DiffSideSplit.Widths) {
     perform {
       presented = mode
-      layout.leftWidth = leftWidth
+      (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right)
       for diff in prepared.values { diff.present(mode) }
       update()
     }
   }
 
-  /// 左の面の幅を `leftWidth` にする（見せ方は変えない）。
-  func setLeftWidth(_ leftWidth: CGFloat) {
-    guard leftWidth != layout.leftWidth else { return }
-    perform { layout.leftWidth = leftWidth }
+  /// 左右の面の幅を `widths` にする（見せ方は変えない）。
+  func setWidths(_ widths: DiffSideSplit.Widths) {
+    guard widths.left != layout.leftWidth || widths.right != layout.rightWidth else { return }
+    perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
   /// 見せるのをやめる——全部の区画の中身を空きにして面を並びから外し（文書の面を、Files が自分の view に載せられるように

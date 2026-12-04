@@ -159,8 +159,8 @@ final class MetalSurfaceStack: SurfaceStack {
     surface.viewStateDidChange(size: next, scale: scale, space: space, visible: visible)
   }
 
-  /// 面 `surface` の描く矩形の左端と幅（面 1 枚の区画は並びの幅、左右の面の区画は左が配置の左の幅、右が残りから境の線の
-  /// 幅を引いた幅）。
+  /// 面 `surface` の描く矩形の左端と幅（面 1 枚の区画は並びの幅、左右の面の区画は左が配置の左の幅、右が配置の右の幅——
+  /// 残りから境の線の幅を引いた幅を超えない）。
   func frame(of surface: MetalTextSurface) -> (x: CGFloat, width: CGFloat) {
     guard let index = indexBySurface[ObjectIdentifier(surface)],
       case .pair(_, let right) = sections[index].body
@@ -172,7 +172,9 @@ final class MetalSurfaceStack: SurfaceStack {
   var split: StackSplit {
     let left = min(max(0, layout.leftWidth), size.width)
     let right = min(size.width, left + layout.divider.width)
-    return StackSplit(left: left, right: right, rightWidth: max(0, size.width - right))
+    let rest = max(0, size.width - right)
+    return StackSplit(
+      left: left, right: right, rightWidth: min(rest, max(0, layout.rightWidth ?? rest)))
   }
 
   func invalidate() {

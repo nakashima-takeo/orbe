@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 
 /// 差分の本体——差分の並び（`EditorDiffList`）の面の並びを本体の矩形いっぱいに置く。区画の見出し・中身・境の線は並びが描き、
-/// pane は見せ方（本体の幅で決まる）と左の面の幅を置き、見出しの押下と境のドラッグを受ける。見え方の付け外しは並びの
+/// pane は見せ方（本体の幅で決まる）と左右の面の幅を置き、見出しの押下と境のドラッグを受ける。見え方の付け外しは並びの
 /// `present` / `dismiss`。
 extension EditorPaneView {
   /// 本体が差分の並びなら、その並び。
@@ -17,8 +17,8 @@ extension EditorPaneView {
   /// 本体の今の幅での見せ方。
   var fittingDiffMode: EditorDiff.Mode { EditorDiff.Mode(bodyWidth: bodyRect.width) }
 
-  /// 本体の今の幅での、並列の左の面の幅。
-  private var diffLeftWidth: CGFloat { diffSplit.widths(in: bodyRect.width).left }
+  /// 本体の今の幅での、並列の左右の面の幅。
+  private var diffWidths: DiffSideSplit.Widths { diffSplit.widths(in: bodyRect.width) }
 
   /// 差分の並びを本体に載せる——通知を結び、面の並びの view を本体に置き、本体の幅で決まる見せ方で見せる。
   func showDiff(_ list: EditorDiffList) {
@@ -37,7 +37,7 @@ extension EditorPaneView {
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
     list.headerFacts = { [weak self] key, diff in self?.headerFacts(key, diff) }
     installBody(list.stack.view)
-    list.present(fittingDiffMode, leftWidth: diffLeftWidth)
+    list.present(fittingDiffMode, widths: diffWidths)
     list.refreshHeaders()
   }
 
@@ -48,7 +48,7 @@ extension EditorPaneView {
     guard let diffList, isFaceVisible, let presented = diffList.presented, presented != mode else {
       return
     }
-    diffList.present(mode, leftWidth: diffLeftWidth)
+    diffList.present(mode, widths: diffWidths)
   }
 
   /// 差分の並びを本体から外す——通知を解き、行とスレッドを見せる要求を取り消し、面の並びの view を外し、見せるのをやめる（文書の面の見え方は、
@@ -74,10 +74,10 @@ extension EditorPaneView {
     needsLayout = true
   }
 
-  /// 面の並びを本体の矩形に置き、左の面の幅を本体の幅での分け方にする。
+  /// 面の並びを本体の矩形に置き、左右の面の幅を本体の幅での分け方にする。
   func layoutDiff(_ list: EditorDiffList) {
     list.stack.view.frame = bodyRect
-    list.setLeftWidth(diffLeftWidth)
+    list.setWidths(diffWidths)
   }
 
   /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
