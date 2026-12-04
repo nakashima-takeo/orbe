@@ -2,14 +2,14 @@ import XCTest
 
 @testable import Orbe
 
-/// clean 画面の状態と操作（`WorktreeCleanModel`）。キーの意味はモデルが持つのでモデルを直接叩く。
+/// 掃除の画面の状態と操作（`WorktreeCleanModel`）。キーの意味はモデルが持つのでモデルを直接呼び出す。
 @MainActor
 final class WorktreeCleanModelTests: OrbeTestCase {
 
   /// safe 2 行（うち 1 行は prunable）・caution 1 行・inUse 1 行。
   func makeModel() -> WorktreeCleanModel {
     let model = WorktreeCleanModel()
-    model.enter(rows: makeRows())
+    model.apply(rows: makeRows())
     return model
   }
 
@@ -58,21 +58,22 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.cursorRow?.name, "caution", "先頭で上 → 末尾へ wrap")
   }
 
-  /// 確認行はチェックした瞬間にサブラインが開き、ブランチの扱いは `残す` で始まる。
-  func testCheckOpensSublineAndDefaultsToKeep() {
+  /// 確認行はチェックするとブランチの扱いを選べるようになり、扱いは `残す` で始まる。安全行は選ばない。
+  func testCheckEnablesTheBranchChoiceAndDefaultsToKeep() {
     let m = makeModel()
     let caution = m.rows[2]
-    XCTAssertFalse(m.isExpanded(caution), "未選択では開かない")
+    XCTAssertFalse(m.canChooseBranch(caution), "未選択では選べない")
     m.toggle(at: caution.id)
-    XCTAssertTrue(m.isExpanded(caution))
+    XCTAssertTrue(m.canChooseBranch(caution))
     XCTAssertEqual(m.branchChoice(of: caution), .keep)
-    XCTAssertFalse(m.isExpanded(m.rows[0]), "安全行はチェック済みでも開かない")
+    XCTAssertFalse(m.showsBranchDeletion(caution), "`残す` の間は行に印を出さない")
+    XCTAssertFalse(m.canChooseBranch(m.rows[0]), "安全行はチェック済みでも選ばない")
   }
 
-  /// ブランチを持たない行（detached）は、書くこと（損失・溢れ・判定不能の詳細）が無ければ開かない。
-  func testDetachedRowWithNothingToSayNeverExpands() {
+  /// ブランチを持たない行（detached）には選ぶものが無い。
+  func testDetachedRowHasNoBranchChoice() {
     let m = WorktreeCleanModel()
-    m.enter(
+    m.apply(
       rows: WorktreeCleanClassifier.classify(
         [
           WorktreeCleanFacts(
@@ -82,24 +83,30 @@ final class WorktreeCleanModelTests: OrbeTestCase {
         ]))
     m.toggleAtCursor()
     XCTAssertTrue(m.isChecked(m.rows[0]))
-    XCTAssertFalse(m.isExpanded(m.rows[0]))
+    XCTAssertFalse(m.canChooseBranch(m.rows[0]))
   }
 
-  /// ←→ は**サブラインが開いている行だけ**で効く（開いていない行に不可視の状態を持たせない）。
-  func testArrowsChooseBranchOnlyWhileExpanded() {
+  /// ⇧⇥ は**チェックした確認行だけ**で `残す` ⇄ `削除` を切り替える（チェックしていない行に、見えない状態を
+  /// 持たせない）。`削除` の間は行に「ブランチも削除」の印が出て、チェックを外すと印は消える（扱いは覚えている）。
+  func testShiftTabCyclesTheBranchChoiceOnlyWhileChecked() {
     let m = makeModel()
     let caution = m.rows[2]
     m.move(2)
-    m.chooseBranch(.delete)
-    XCTAssertEqual(m.branchChoice(of: caution), .keep, "閉じている行には効かない")
+    m.cycleBranchChoice()
+    XCTAssertEqual(m.branchChoice(of: caution), .keep, "チェックしていない行には効かない")
     m.toggleAtCursor()
-    m.chooseBranch(.delete)
+    m.cycleBranchChoice()
     XCTAssertEqual(m.branchChoice(of: caution), .delete)
-    m.chooseBranch(.keep)
+    XCTAssertTrue(m.showsBranchDeletion(caution))
+    m.toggleAtCursor()
+    XCTAssertFalse(m.showsBranchDeletion(caution), "実行の対象でない間は出さない")
+    m.toggleAtCursor()
+    XCTAssertTrue(m.showsBranchDeletion(caution), "付け直すと覚えていた `削除` に戻る")
+    m.cycleBranchChoice()
     XCTAssertEqual(m.branchChoice(of: caution), .keep)
   }
 
-  /// 行クリックはカーソルもその行へ移す（次に space/⏎ が効く行がハイライトと一致する）。
+  /// 行クリックはカーソルもその行へ移す（次に space/↵ が効く行がハイライトと一致する）。
   func testToggleAtMovesCursor() {
     let m = makeModel()
     m.toggle(at: m.rows[2].id)
@@ -116,7 +123,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertFalse(m.canExecute)
   }
 
-  /// フッタ実行ボタンの内訳は、チェック済み行のうち**ブランチも消える行だけ**を数える——
+  /// フッターの削除の予告の内訳は、チェック済み行のうち**ブランチも消える行だけ**を数える——
   /// 選択総数とは別の勘定で、prunable の安全行と `残す` の確認行は選ばれていても入らない。
   func testBranchDeleteCountFollowsCheckAndBranchChoice() {
     let m = makeModel()
@@ -170,6 +177,8 @@ final class WorktreeCleanModelTests: OrbeTestCase {
       path: "/wt/safe-b", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
     XCTAssertEqual(m.doneCount, 1)
     XCTAssertEqual(m.failedCount, 1)
+    XCTAssertEqual(m.phase, .deleting, "削除後の列挙が着地するまでは削除中")
+    m.markLanded()
     XCTAssertEqual(m.phase, .failed)
   }
 
@@ -184,7 +193,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.phase, .deleting, "撃った 1 件は完走させる")
     XCTAssertEqual(m.run?.states.last, .skipped, "未実行の待機は終端状態へ落ちる")
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: nil, pruned: false))
-    XCTAssertEqual(m.phase, .failed, "以降を撃たずに据わる")
+    XCTAssertEqual(m.run?.isSettled, true, "以降を撃たずに終わる")
     XCTAssertEqual(m.failedCount, 0, "失敗が無ければ終端は呼び手が一覧へ返す")
   }
 
@@ -196,6 +205,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: "feat/a", pruned: false))
     m.markFinished(
       path: "/wt/safe-b", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
+    m.markLanded()
     let stale = m.runToken
 
     let retry = m.retryRequests()
@@ -219,12 +229,14 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     m.cancelRun()
     let failure = CleanFailure(step: .dirty, log: "")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
+    m.markLanded()
     XCTAssertEqual(m.phase, .failed, "未実行の行が残っていても据わる")
 
     let retry = m.retryRequests()
     XCTAssertEqual(retry.map(\.path), ["/wt/safe-a"], "撃ち直すのは失敗行だけ")
     m.markRunning(path: "/wt/safe-a")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
+    m.markLanded()
 
     XCTAssertEqual(m.phase, .failed, "再び失敗しても削除中に据わらない")
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-a", "対処の導線が生きている")
@@ -238,11 +250,13 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     let failure = CleanFailure(step: .worktree, log: "fatal: nope")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
     m.markFinished(path: "/wt/safe-b", outcome: .failed(failure))
+    m.markLanded()
 
     _ = m.retryRequests()
     m.markRunning(path: "/wt/safe-a")
     m.cancelRun()
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: nil, pruned: false))
+    m.markLanded()
 
     XCTAssertEqual(m.failedCount, 1, "撃たれなかった失敗行は消えない")
     XCTAssertEqual(m.run?.states.last, .failed(failure), "理由と生ログもそのまま")
@@ -258,6 +272,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
       path: "/wt/safe-a",
       outcome: .failed(CleanFailure(step: .branch, log: "fatal: cannot lock ref")))
     m.markFinished(path: "/wt/safe-b", outcome: .succeeded(branch: nil, pruned: false))
+    m.markLanded()
 
     let retry = m.retryRequests()
 
@@ -276,6 +291,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     let failure = CleanFailure(step: .worktree, log: "fatal: nope")
     m.markFinished(path: "/wt/safe-b", outcome: .failed(failure))
     m.markFinished(path: "/wt/caution", outcome: .failed(failure))
+    m.markLanded()
 
     XCTAssertEqual(m.phase, .failed)
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-b")

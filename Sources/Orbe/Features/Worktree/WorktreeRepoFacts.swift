@@ -194,12 +194,17 @@ final class WorktreeRepoFacts {
   /// remote の台帳（**導出値**。保存しない）。remote の一覧が未着なら未確定。答えはキャッシュだけから
   /// 読む——この回に問い直している名前も、前回の答えで先に描く。
   var remoteLedger: GitHubRemoteLedger {
-    switch remoteListing {
-    case nil: return .pending
-    case .unreadable:
-      return GitHubRemoteLedger(remotes: nil, answers: cachedRepositoryNames)
-    case .read(let remotes):
-      return GitHubRemoteLedger(remotes: remotes, answers: cachedRepositoryNames)
+    Self.remoteLedger(remoteListing, answers: cachedRepositoryNames)
+  }
+
+  /// remote の一覧の読み取りと正式名の答えから組む台帳。一覧が未着なら未確定。
+  static func remoteLedger(
+    _ listing: RemoteListing?, answers: [GitHubRepoName: GitHubRepositoryResolution]
+  ) -> GitHubRemoteLedger {
+    switch listing {
+    case nil: .pending
+    case .unreadable: GitHubRemoteLedger(remotes: nil, answers: answers)
+    case .read(let remotes): GitHubRemoteLedger(remotes: remotes, answers: answers)
     }
   }
 
@@ -245,13 +250,5 @@ final class WorktreeRepoFacts {
     guard let root = repo?.root else { return nil }
     let key = GitWorktreeRoot.normalizedPath(root)
     return worktrees.first { GitWorktreeRoot.normalizedPath($0.path) == key }
-  }
-
-  /// 作成行の衝突の規則（作成先は作成経路と同じテンプレートと repo の場所で解く）。
-  var newBranchRules: WorktreeNewBranchRules {
-    WorktreeNewBranchRules(
-      localBranches: localBranches.map(\.name), remoteBranches: remoteBranches.map(\.name),
-      remoteBranchesLanded: remoteFetchLanded, worktreePaths: worktrees.map(\.path),
-      template: worktreeTemplate, repoPath: worktreeBase)
   }
 }

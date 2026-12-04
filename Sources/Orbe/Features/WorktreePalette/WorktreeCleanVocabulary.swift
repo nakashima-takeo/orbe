@@ -96,7 +96,7 @@ enum CleanChip: Equatable, Identifiable {
     }
   }
 
-  /// 削除で**実際に失われる対象**を名指す語か（展開サブラインの損失内訳に出す）。
+  /// 削除で**実際に失われる対象**を名指す語か（下部プレビューの損失の内訳に出す）。
   ///
   /// **トーンとは別の軸**として持つ。`PR #N open` や `locked` は琥珀（`loss`）で描くが、消えるのは PR でも
   /// lock でもない——トーンを損失の判定に流用すると、破壊操作の直前に `locked も消えます` という
@@ -127,7 +127,7 @@ struct CleanRow: Identifiable, Equatable {
   let id: String
   /// パスの末尾要素。
   let name: String
-  /// meta 列。**ブランチ名だけ**（パスは list モードが見せる）。detached はパスへ落とす。
+  /// meta 列。**ブランチ名だけ**（パスは Branches の一覧が見せる）。detached はパスへ落とす。
   let meta: String
   let branch: String?
   /// 分類した時点の HEAD の oid。ブランチ削除を「この先端のときだけ」に絞るために運ぶ
@@ -139,42 +139,24 @@ struct CleanRow: Identifiable, Equatable {
   let isReady: Bool
   /// この行が事実として名乗った語すべて（軸A + 軸B + 軸C）。
   ///
-  /// 右クラスタとサブラインは**すべてここからの分配**で、`chips` / `lossNotes` / `overflowNotes` の
+  /// 右クラスタと下部プレビューは**すべてここからの分配**で、`chips` / `lossNotes` / `overflowNotes` の
   /// どれにも入らない語を作らない。「立った事実が画面から消えていない」をテストが分類器の出力だけで
   /// 主張できるようにするための、行が自分で持つ台帳。
   let vocabulary: [CleanChip]
   /// 右クラスタ（ピルは最大 2 枚、その後に素文字）。**状態（3 軸の事実）だけを語る**——
-  /// 動作の予告は安全群の見出しとフッタの実行ボタンが持つ。
+  /// 動作の予告は安全群の見出しとフッターの削除の予告が持つ。
   let chips: [CleanChip]
-  /// 展開サブラインへ書く損失の内訳（`isLoss` の語彙すべて。ピルへ出たものも含む）。
+  /// 下部プレビューへ書く損失の内訳（`isLoss` の語彙すべて。ピルへ出たものも含む）。
   let lossNotes: [CleanChip]
   /// 2 枚の上限に載らなかったピル候補（`lossNotes` が既に言う語は除く）。
-  /// 展開サブラインへそのままの見た目で回る。
+  /// 下部プレビューへそのままの見た目で回る。
   ///
   /// **損失の内訳とは別の関心**として持つ。溢れの受け皿を `lossNotes` と兼ねると、
   /// `locked` のように「消えないが読ませたい事実」が右クラスタからも内訳からも落ちる——
   /// `locked` はその行が安全群に入れない理由そのものなので、消えると確認群にいる理由が読めない。
-  ///
-  /// サブラインは確認群のチェック済み行にしか開かないので、**安全行の溢れは画面に出ない**。
-  /// それが許されるのは、安全行に loss の語が 1 つも立たないから——レビュー中の PR を持つ行は
-  /// 安全確認で落ち、コミットが世界に残ると確認済みの行は `未 push` / `remote +N` を名乗らない。
-  /// 残るのは「コミットが世界に残る」という同じ根拠の言い換え（safe / neutral）に限る——merged PR
-  /// チップが立つ行では証明由来の `merged → X` がここへ降りるが、merged PR チップ自体が安全根拠の
-  /// 表示として必ずピルに載る（判定には使わない・表示上の根拠としては真の主張。台帳 逸脱 18 / 20。
-  /// `testSafeRowsRaiseNoLoss` が固定する）。
   let overflowNotes: [CleanChip]
   /// チェックするとブランチも一緒に消える行（safe 群のうち、実体があってブランチを持つ行）。
   let deletesBranchImplicitly: Bool
-
-  /// 展開サブライン（＝**この行の詳細**）を開けるか。開けない行に `lossNotes` / `overflowNotes` を
-  /// 積んでも、それは画面に出ない語になる。
-  ///
-  /// 確認群だけが開く（安全行は選ぶものが無く、使用中行はチェックできない）。**ブランチの扱いの
-  /// セグメントは詳細の中身の 1 つに過ぎない**ので、detached（`branch == nil`）でも書くことが
-  /// あれば開く——rebase 停止中の worktree は必ず detached で、そこは損失の内訳が最も要る行。
-  var canExpandSubline: Bool {
-    group == .caution && (branch != nil || !lossNotes.isEmpty || !overflowNotes.isEmpty)
-  }
 }
 
 /// 掃除の画面（clean）が読むタブの占有（`WorktreeTabSnapshot.occupancy` の射影）。

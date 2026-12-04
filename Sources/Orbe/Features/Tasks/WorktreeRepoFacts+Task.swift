@@ -2,12 +2,11 @@ import Foundation
 
 /// タスクの行き先の決定。主の結び付きは、タスクに結び付いた先頭の Issue・PR。タスクだけが知る規則（タスクの worktree
 /// が今あればそれ、主の PR の head は `GitHubItemCache` から引く）を足し、Issue・PR・ブランチ名から手元のブランチを決める規則は事実の層（`branchTarget`）に任せる。
-/// ⌘T の先頭の欄と `start_task` が同じ規則を通る。
 extension WorktreeRepoFacts {
-  /// 先頭の欄の行き先。決まる順は、タスクの文脈があるか → タスクの worktree が今の一覧にあるか → 主の結び付きの Issue・PR の
-  /// ブランチ。
+  /// タスクの行き先（開く worktree か、用意するブランチ）。タスクの worktree が今の worktree の一覧にあればそれ、
+  /// 無ければ主の結び付きの Issue・PR のブランチ。
   func taskTarget(_ inputs: TaskWorktreeInputs) -> TaskWorktreeTarget {
-    guard inputs.taskID != nil, repo != nil else { return .none }
+    guard repo != nil else { return .none }
     if let worktree = inputs.worktree,
       let match = worktrees.first(where: {
         GitWorktreeRoot.normalizedPath($0.path) == worktree.path

@@ -6,7 +6,8 @@ struct WorktreeNewBranchRules: Equatable {
   /// ローカルブランチの名前（worktree で checkout 中のものを含む）。
   let localNames: Set<String>
   /// 作れない名前。ローカルブランチと、リモートブランチの行が作るローカル名——リモートブランチと同じ名前を
-  /// 別のベースから切ると、その行と同じ名前の別物になる。
+  /// 別のベースから切ると、その行と同じ名前の別物になる。リモートブランチの完全な名前（`origin/feat/x`）も含む
+  /// ——同じ名前のローカルブランチを作ると、git の参照の名前が曖昧になる。
   let takenNames: Set<String>
   /// リモートブランチの列挙が、提示時の `fetch --prune` の着地後の値か。着地前は、作れる名前もリモートに
   /// 現れうる（現れれば正しい入口はそのリモートブランチの行で、同じ名前の別物を作らない）。
@@ -24,6 +25,7 @@ struct WorktreeNewBranchRules: Equatable {
   ) {
     localNames = Set(localBranches)
     takenNames = localNames.union(remoteBranches.map(GitBranch.localName(fromRemote:)))
+      .union(remoteBranches)
     self.remoteBranchesLanded = remoteBranchesLanded
     self.worktreePaths = Set(
       worktreePaths.map { GitWorktreeRoot.normalizedPath(evenIfMissing: $0) })

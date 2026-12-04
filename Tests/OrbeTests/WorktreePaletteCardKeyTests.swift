@@ -16,8 +16,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
   func mount(_ model: WorktreePaletteModel) -> NSWindow {
     let window = host(
-      NSHostingView(rootView: WorktreePaletteCard(model: model, maxHeight: 520).frame(width: 720)),
-      size: NSSize(width: 760, height: 520))
+      NSHostingView(rootView: WorktreePaletteCard(model: model, maxHeight: 580).frame(width: 768)),
+      size: NSSize(width: 800, height: 580))
     awaitFieldFocus(window)
     return window
   }
@@ -36,16 +36,16 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     send(36, "\r", to: window)
     XCTAssertEqual(model.mode, .basePicker, "「ほか…」の ↵ でベースを選ぶ画面を開く")
-    type("fetch", into: window)
-    XCTAssertEqual(model.basePicker?.query, "fetch", "打鍵はベースの絞り込みに入る")
+    type("session", into: window)
+    XCTAssertEqual(model.basePicker?.query, "session", "キー入力はベースの絞り込みに入る")
     XCTAssertEqual(model.query, "feat/base-picker", "一覧の入力は書き換わらない")
-    XCTAssertEqual(model.basePicker?.items.map(\.name), ["origin/feat/fetch-progress"])
+    XCTAssertEqual(model.basePicker?.items.map(\.name), ["origin/feat/session-restore"])
 
     send(36, "\r", to: window)
 
     XCTAssertEqual(model.mode, .list, "決めると一覧へ戻る")
     XCTAssertEqual(model.selectedBaseChoice?.role, .picked)
-    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/fetch-progress")
+    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/session-restore")
     XCTAssertEqual(model.query, "feat/base-picker")
     sendTab(shift: true, to: window)
     XCTAssertEqual(model.selectedBaseChoice?.role, .other, "戻った後も入力欄が ⇧⇥ を受ける")
@@ -57,13 +57,12 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let window = mount(model)
     type("origin", into: window)
     send(125, "\u{F701}", to: window)
-    send(125, "\u{F701}", to: window)
     XCTAssertEqual(
-      model.basePicker?.selectedItem?.name, "origin/feat/fetch-progress", "前提: ↓↓ でカーソルが動いた")
+      model.basePicker?.selectedItem?.name, "origin/main", "前提: ↓ でカーソルが動いた")
 
     send(36, "\r", to: window)
 
-    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/feat/fetch-progress")
+    XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
   /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（⌘⇧X の ⌘↵ の押し始めでこの画面に替わり、
@@ -80,38 +79,56 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.mode, .list, "押し直した ↵ で決める")
   }
 
+  /// 掃除へ移ると、キーは検索欄でなく掃除の一覧が受ける（space は行のチェックを切り替え、文字は見えない検索欄に
+  /// 入らない）。掃除から出ると、打った文字は再び検索欄に入る。
+  func testKeysGoToTheCleanListInCleanAndBackToTheFieldOutsideIt() throws {
+    let model = DesignSceneFixtures.worktreePaletteModel()
+    model.classification = DesignSceneFixtures.cleanRows
+    let window = mount(model)
+    let row = try XCTUnwrap(model.clean.cursorRow)
+    let wasChecked = model.clean.isChecked(row)
+
+    send(33, "[", .command, to: window)
+    XCTAssertEqual(model.mode, .clean, "前提: 左レールの先頭のカテゴリ「すべて」で ⌘[ を押すと、末尾の掃除へ回り込む")
+    send(49, " ", to: window)
+    type("a", into: window)
+
+    XCTAssertNotEqual(model.clean.isChecked(row), wasChecked, "space は行のチェックを切り替える")
+    XCTAssertEqual(model.query, "", "掃除の間は検索欄に文字が入らない")
+
+    send(30, "]", .command, to: window)
+    XCTAssertEqual(model.mode, .list, "前提: ⌘] で掃除を出る")
+    type("y", into: window)
+    XCTAssertEqual(model.query, "y", "掃除を出ると打鍵は検索欄に入る")
+  }
+
+  /// 掃除を出ると、検索欄の文字は全選択されずキャレットが末尾に戻り、次の打鍵は打ってあった文字の後ろに足される
+  /// （掃除へ寄った後も同じ絞り込みを続けられる）。
+  func testTypingAfterLeavingCleanAppendsToTheKeptQuery() {
+    let model = DesignSceneFixtures.worktreePaletteModel()
+    model.classification = DesignSceneFixtures.cleanRows
+    let window = mount(model)
+    type("feat", into: window)
+
+    send(33, "[", .command, to: window)
+    XCTAssertEqual(model.mode, .clean, "前提: ⌘[ で掃除へ移る")
+    send(30, "]", .command, to: window)
+    XCTAssertEqual(model.mode, .list, "前提: ⌘] で掃除を出る")
+    type("y", into: window)
+
+    XCTAssertEqual(model.query, "featy")
+  }
+
   private func type(_ text: String, into window: NSWindow) {
     for character in text { send(0, String(character), to: window) }
-  }
-
-  private func backspace(repeating: Bool = false, to window: NSWindow) {
-    send(51, "\u{7F}", repeating: repeating, to: window)
-  }
-
-  /// タスクから開いた ⌘T の ⌫ は、打った文字を先に消し、入力欄が空になってから押した ⌫ でタスクの札を外す。
-  /// 文字を消そうと押し続けたキーリピートでは外さない。
-  func testBackspaceRemovesTheTaskOnlyFromAnEmptyFieldAndNotByKeyRepeat() {
-    let model = DesignSceneFixtures.worktreePaletteIssueModel()
-    let window = mount(model)
-    type("i", into: window)
-
-    backspace(to: window)
-    XCTAssertEqual(model.query, "", "まず文字を消す")
-    XCTAssertEqual(model.taskContextID, 3, "文字を消した ⌫ では外さない")
-
-    backspace(repeating: true, to: window)
-    XCTAssertEqual(model.taskContextID, 3, "押し続けたリピートでは外さない")
-
-    backspace(to: window)
-    XCTAssertNil(model.taskContextID, "空の入力欄の ⌫ で外す")
   }
 
   /// 別の画面で押し始めた ↵ を押し続け、この画面に差し替わった後のリピートだけが入力欄に届いても、人が行を選ぶ前に
   /// 実行しない。押した瞬間の ↵ は実行する。
   func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
-    let model = DesignSceneFixtures.worktreePalettePullRequestModel()
+    let model = DesignSceneFixtures.worktreePaletteModel()
     var executed: [WorktreeDestination] = []
-    model.onExecute = { executed.append($0) }
+    model.onExecute = { destination, _ in executed.append(destination) }
     let window = mount(model)
 
     send(36, "\r", repeating: true, to: window)
@@ -120,21 +137,5 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     send(36, "\r", to: window)
     XCTAssertEqual(executed.count, 1)
-  }
-
-  /// 開いている間にタスクや GitHub の値が変わると（PR のブランチ名が届く等）、カードが provider に組み直させる。
-  func testTheCardAsksForARebuildWhenTheTasksInputsChange() throws {
-    let model = DesignSceneFixtures.worktreePalettePullRequestModel()
-    var rebuilds = 0
-    model.onTaskInputsChanged = { rebuilds += 1 }
-    let window = mount(model)
-    let before = rebuilds
-
-    var update = TaskUpdate()
-    update.links = []
-    _ = try model.tasks.update(4, update)
-    flush(window)
-
-    XCTAssertGreaterThan(rebuilds, before)
   }
 }

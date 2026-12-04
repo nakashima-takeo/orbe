@@ -261,52 +261,6 @@ final class DesignFlowSnapshotTests: ShotTestCase {
       ])
   }
 
-  /// clean のサブライン: 確認行をチェックするとブランチの扱いが開き、←→ で選び直せる過程を撮る。
-  /// **flow が撮るのは遷移**（開く → `削除` を選ぶ → 外して畳む）で、開いた瞬間の静止画は
-  /// gallery の `worktree_clean_subline` が持つ。
-  func testCleanSubline() throws {
-    let palette = DesignSceneFixtures.worktreeCleanModel()
-    let clean = palette.clean
-    // 最初の確認行（ブランチを持つ＝開くものがある行）へ本物の move() で降りる。
-    let target = clean.selectableRows.firstIndex { $0.group == .caution && $0.branch != nil } ?? 0
-    try flow(
-      "clean_subline", size: NSSize(width: 640, height: 520),
-      render: {
-        ZStack {
-          BackgroundGlow()
-          WorktreePaletteOverlay(model: palette)
-        }
-      },
-      steps: [
-        ("start", {}),
-        ("cursor", { for _ in 0..<target { clean.move(1) } }),
-        ("check", { clean.toggleAtCursor() }),  // チェックした瞬間にサブラインが開く
-        ("delete", { clean.chooseBranch(.delete) }),
-        ("keep", { clean.chooseBranch(.keep) }),
-        ("uncheck", { clean.toggleAtCursor() }),  // 外すとサブラインごと畳む
-      ])
-  }
-
-  /// 最新化の選択画面: 遅れた Local branch 行から入り、↓ でカーソルが「そのまま作成」へ移り
-  /// （フッタの前置句も追従する）、esc で一覧へ戻るとカーソルは入った行のまま、という遷移を撮る。
-  func testRefresh() throws {
-    let palette = DesignSceneFixtures.worktreePaletteModel(from: .staleSample)
-    try flow(
-      "refresh", size: NSSize(width: 640, height: 520),
-      render: {
-        ZStack {
-          BackgroundGlow()
-          WorktreePaletteOverlay(model: palette)
-        }
-      },
-      steps: [
-        ("enter", { DesignSceneFixtures.enterStaleMain(palette) }),
-        ("down", { palette.refresh?.move(1) }),
-        ("up", { palette.refresh?.move(-1) }),
-        ("exit", { palette.exitRefresh() }),
-      ])
-  }
-
   /// 低い窓での収まり: 器が窓高からカードの上限を逆算し、**縮むのは行リストだけ**という契約を撮る。
   /// overlay ごと撮るのは、上端アンカーが 66:16 の比を保って譲る様子がここでしか出ないため。
   /// few（3 件・内容にハグ）→ many（18 件・窓に合わせてリストが縮む）→ select_last（末尾選択に

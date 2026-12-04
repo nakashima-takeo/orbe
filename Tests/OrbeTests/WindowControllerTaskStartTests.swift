@@ -127,28 +127,6 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
     XCTAssertEqual(again["created"] as? Bool, false)
   }
 
-  /// Home のタスクの ⌘T は、タスクのフォルダ（無ければ作る）を「このディレクトリ」として開き、↵ でそこをタスクの
-  /// 作業場として付けて、そこにタブを開く。
-  func testCommandTOnAHomeTaskOpensItsFolderAndEnterStartsTheTaskThere() throws {
-    let wc = try launch()
-    let home = try homeId(wc)
-    let task = try wc.taskStore.add(TaskDraft(title: "歯医者", workspace: home))
-    let folder = "\(HomeFolder.url.path)/tasks/\(task.id)-歯医者"
-    let row = WorktreePaletteAction.open(.directory(path: folder))
-
-    wc.showWorktreePalette(task: task.id)
-    let palette = try XCTUnwrap(wc.model.worktreePalette)
-    XCTAssertTrue(waitUntil(20) { palette.items.contains { $0.action == row } }, "フォルダの行が出る")
-    palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex(of: .shell)))
-    palette.activate(at: try XCTUnwrap(palette.items.firstIndex { $0.action == row }))
-
-    let started = try XCTUnwrap(stored(wc, task.id))
-    XCTAssertEqual(started.status, .inProgress)
-    XCTAssertEqual(started.worktree?.path, GitWorktreeRoot.root(of: folder), "タスクのフォルダが作業場として付く")
-    XCTAssertEqual(wc.current.id, home)
-    XCTAssertEqual(wc.current.tabs.map(\.cwd), [folder], "そのフォルダにタブが開く")
-  }
-
   // MARK: - 拒否
 
   func testUnknownTaskOrATaskWithoutWorkspaceIsRefusedAndLeftAsIs() throws {

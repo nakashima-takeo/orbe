@@ -227,27 +227,4 @@ extension WindowControllerTaskStartTests {
     XCTAssertEqual(wc.activeTab?.id, result["tabId"] as? Int, "選ばれる")
     XCTAssertFalse(try XCTUnwrap(wc.activeTab).group.view.isHidden, "見える")
   }
-
-  // MARK: - ⌘T
-
-  /// Home のタスクの ⌘T で札を外すと、タスクのフォルダの一覧を捨てて Home の場所を読み直す（同じ Home でも）。
-  func testRemovingTheTaskFromAHomeTasksCommandTRereadsHome() throws {
-    let wc = try launch()
-    let homeIndex = try XCTUnwrap(wc.store.homeIndex)
-    wc.switchWorkspace(to: homeIndex)
-    let task = try wc.taskStore.add(TaskDraft(title: "札を外す", workspace: try homeId(wc)))
-    let folder = "\(HomeFolder.url.path)/tasks/\(task.id)-札を外す"
-    let folderRow = WorktreePaletteAction.open(.directory(path: folder))
-    wc.showWorktreePalette(task: task.id)
-    let palette = try XCTUnwrap(wc.model.worktreePalette)
-    XCTAssertTrue(waitUntil(20) { palette.items.contains { $0.action == folderRow } }, "前提: フォルダの行")
-
-    palette.clearTaskContext()
-
-    XCTAssertTrue(
-      waitUntil(20) {
-        !palette.items.contains { $0.action == folderRow }
-          && palette.items.contains { $0.glyph == .directory }
-      }, "タスクのフォルダの行を捨てて Home の場所を読み直す")
-  }
 }

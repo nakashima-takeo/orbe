@@ -6,8 +6,8 @@ import XCTest
 
 /// エージェントのカスタム起動コマンドに対する `WindowController` 各経路の結合検証。
 /// 制御 API（`list_agents` / `config_list` / `config_set` / `resume_agent`）・休眠タブ起床時の最新 WS 設定解決・
-/// `start_task`・解けた待ちの ⌘↵（`continuationBlock` / `continueWait`）・⌘T（タスク札あり→外し）の
-/// すべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
+/// `start_task`・解けた待ちの ⌘↵（`continuationBlock` / `continueWait`）・⌘T
+/// のすべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
 ///
 /// 壊れると何が起きるか: アクティブ WS と別 WS のカスタム設定が混線する、休眠タブ起床時に古い設定や素シェルで起きる、
 /// `resume_agent` が別 WS の既存ライブタブを返せず失敗したり別 WS の `launchCommand` を返す、
@@ -226,31 +226,19 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       "continueWait が再開先 WS B のカスタム起動コマンドで再開する")
   }
 
-  /// タスクから開いた ⌘T はタスクの WS のカスタム起動コマンドをターゲットに載せ、
-  /// タスク札を外して開いた時点の WS へ戻すと、その WS の実効設定へターゲットを組み直す。
-  func testWorktreePaletteUsesBoundWorkspaceAgentsAndRebuildsWhenTaskBadgeIsRemoved() throws {
+  /// ⌘T のパレットの起動先（agent と shell の選択肢）は、⌘T を押した時点でアクティブな WS の実効カスタム起動
+  /// コマンドで組む（別 WS の設定は混ざらない）。
+  func testWorktreePaletteUsesTheOpenedWorkspaceAgents() throws {
     var wsAOverride = SettingsLayer()
     wsAOverride[SettingKeys.agentCommandAgy] = "WSA=1 agy --dangerously-skip-permissions"
     var wsBOverride = SettingsLayer()
     wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 codex --no-daemon"
     let wc = try launch(wsAOverride: wsAOverride, wsBOverride: wsBOverride)
-    let task = try wc.taskStore.add(TaskDraft(title: "WSB タスク", workspace: wsBId))
 
-    wc.showWorktreePalette(task: task.id)
-    let palette = try XCTUnwrap(wc.model.worktreePalette)
-    XCTAssertEqual(
-      palette.targets,
-      [
-        .agent(
-          ResolvedAgent(
-            command: "codex",
-            source: .custom(command: "WSB=1 codex --no-daemon", detectedPath: nil))),
-        .shell,
-      ], "タスクから開いた ⌘T はタスクの WS B の利用可能エージェントを載せる")
+    wc.showWorktreePalette()
 
-    palette.clearTaskContext()
     XCTAssertEqual(
-      palette.targets,
+      try XCTUnwrap(wc.model.worktreePalette).targets,
       [
         .agent(
           ResolvedAgent(
@@ -258,6 +246,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
             source: .custom(
               command: "WSA=1 agy --dangerously-skip-permissions", detectedPath: nil))),
         .shell,
-      ], "タスク札を外すと開いた時点の WS A の利用可能エージェントへ組み直す")
+      ])
   }
 }

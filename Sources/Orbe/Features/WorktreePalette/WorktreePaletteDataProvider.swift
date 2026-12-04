@@ -1,11 +1,10 @@
 import Foundation
 
-/// worktree パレットのデータ供給。リポジトリの事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——タブの
-/// 占有・前回のベース・作業ツリーの汚れ・clean の判定材料（ブランチの PR・分類の実測）・打った名前の確認・欄と
-/// Branches の一覧の組み立て・モデルの書き込み——を重ねる。事実の層が知らせるたびに、欄を組み直し（`rebuild`）、
-/// clean の判定材料を追従させる。Enter 実行の対象ディレクトリの解決（既存 worktree 再利用／新規作成）は事実の層が
-/// 持つ。
-/// section 組み立ては純粋な `WorktreePaletteSectionBuilder` に委ねる。
+/// worktree パレットのデータ供給。リポジトリの git・GitHub の事実を集める事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——タブの
+/// 占有・前回のベース・作業ツリーの汚れ・掃除の判定材料（ブランチの PR・分類の実測）・打った名前の確認・
+/// Branches の一覧の組み立て・open な Issue・PR の一覧（タスク画面と共有する置き場）の購読・モデルの書き込み——を
+/// 重ねる。事実の層か一覧の置き場が知らせるたびに、一覧の元を組み直し（`rebuild`）、掃除の判定材料を追従させる。Enter 実行の対象ディレクトリの解決（既存 worktree 再利用／新規作成）は
+/// 事実の層が持つ。
 /// 全メソッドはメインスレッドで呼ばれる（`GitRunner` 契約）。
 final class WorktreePaletteDataProvider {
   let facts: WorktreeRepoFacts
@@ -20,6 +19,11 @@ final class WorktreePaletteDataProvider {
   let previousBase: String?
   /// gh の実行基盤。読み手は分冊（`WorktreePaletteDataProvider+GitHub.swift`）。
   var gitHub: GitHubCLI { facts.gitHub }
+  /// open な Issue・PR の一覧の置き場と「自分」。読み手は分冊（`WorktreePaletteDataProvider+OpenLists.swift`）。
+  let openLists: GitHubOpenLists
+  let viewer: GitHubViewer
+  /// 一覧の置き場を開いた基点（本体の worktree のパス）。git の列挙が初めて着地するまでは nil。書き手は分冊。
+  var openListsRoot: String?
 
   /// 問い合わせたブランチ名 → 今回の取得の状態（中身は絞る前の生の結果）。**記録は発行の時点で置く**
   /// （`issuedProbeTargets` と同じ流儀）——着地を待って記録すると、その間に来たもう一方の着地点が
@@ -72,7 +76,8 @@ final class WorktreePaletteDataProvider {
   init(
     cwd: String, model: WorktreePaletteModel, localization: LocalizationStore,
     worktreeTemplate: String, tabs: [WorktreeTabSnapshot] = [], previousBase: String? = nil,
-    runner: GitRunner = .shared, gitHub: GitHubCLI = .shared
+    runner: GitRunner = .shared, gitHub: GitHubCLI = .shared,
+    openLists: GitHubOpenLists, viewer: GitHubViewer = .shared
   ) {
     facts = WorktreeRepoFacts(
       cwd: cwd, localization: localization, worktreeTemplate: worktreeTemplate, runner: runner,
@@ -80,12 +85,10 @@ final class WorktreePaletteDataProvider {
     self.model = model
     self.tabs = tabs
     self.previousBase = previousBase
+    self.openLists = openLists
+    self.viewer = viewer
     facts.onChange = { [weak self] in self?.factsChanged($0) }
   }
-
-  /// パレットから切り離す。進行中の読み取りが後から着地しても、もうパレットを書かない（パレットが別の
-  /// リポジトリを読み直すとき）。
-  func detach() { model = nil }
 
   func load() { facts.load() }
 
@@ -100,6 +103,7 @@ final class WorktreePaletteDataProvider {
     case .outsideRepository:
       rebuild()
     case .git(let classifying):
+      openOpenLists()
       rebuild()
       guard let repo = facts.repo else { return }
       loadWorktreeStatuses(repo)
@@ -121,21 +125,13 @@ final class WorktreePaletteDataProvider {
     }
   }
 
-  /// 手元の状態から model を組み直す（描画の唯一の出口）。事実の層の知らせ・gh 着地（分冊
-  /// `WorktreePaletteDataProvider+GitHub.swift`）と、先頭の欄の入力（モデルの `taskInputs`）の変化も同じ出口を通る。
+  /// 手元の状態から model を組み直す（描画の唯一の出口）。事実の層の知らせと gh 着地（分冊
+  /// `WorktreePaletteDataProvider+GitHub.swift`）と一覧の置き場の変化が同じ出口を通る。
   /// git の列挙が一度着地するまでは描かない——gh レーンが先に着地しても、空の一覧を「ロード済み」として出すと、
   /// 開いた直後の ↵ が空の一覧で決着して空振りする。
   func rebuild() {
     guard let model, facts.isOutsideRepository || facts.hasLandedGit else { return }
-    let selectedAction = model.selectedItem?.action
-    guard !facts.isOutsideRepository else {
-      // 非 git: 「このディレクトリ」の 1 行だけ。
-      model.taskTargetPending = false
-      model.hasLoadedOnce = true
-      model.sections = WorktreePaletteSectionBuilder.directorySections(path: facts.cwd)
-      model.restoreSelection(matching: selectedAction)
-      return
-    }
+    guard !facts.isOutsideRepository else { return model.setSource(.directory(facts.cwd)) }
     let prStates = branchPRStates
     let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(
@@ -148,24 +144,30 @@ final class WorktreePaletteDataProvider {
     // 待機表示は行より先に据える（0 行の瞬間にスケルトンを描くかがここで決まる）。
     model.classificationPending = classificationPending(prStates)
     model.classification = rows
-    model.hasLoadedOnce = true
-    model.baseFacts = baseFacts
-    model.baseCandidates = baseCandidates
-    let newBranchRules = facts.newBranchRules
-    model.newBranchRules = newBranchRules
-    let taskInputs = model.taskInputs
-    let taskTarget = facts.taskTarget(taskInputs)
-    model.taskTargetPending = taskTarget == .branch(.pending)
-    model.sections = WorktreePaletteSectionBuilder.build(
-      WorktreePaletteSectionBuilder.Input(
-        worktrees: facts.worktrees, localBranches: facts.localBranches,
-        remoteBranches: facts.remoteBranches,
-        repositoryName: (facts.worktreeBase as NSString).lastPathComponent,
-        currentWorktree: facts.currentWorktree?.path,
-        cleanCandidates: rows.map(WorktreeCleanClassifier.candidateCount),
-        remoteFetchLanded: facts.remoteFetchLanded, taskTarget: taskTarget,
-        taskNumber: taskInputs.primary?.item.number, newBranchRules: newBranchRules))
-    model.restoreSelection(matching: selectedAction)
+    let planner = facts.branchPlanner
+    model.setSource(
+      .repository(
+        WorktreePaletteRepository(
+          name: (facts.worktreeBase as NSString).lastPathComponent, branches: branchList(),
+          baseFacts: baseFacts, baseCandidates: baseCandidates,
+          defaultBranch: facts.defaultBranchName, planner: planner,
+          gitHub: gitHubSnapshot(
+            planner: planner, worktreePullRequests: worktreePullRequests(prStates)))))
+  }
+
+  /// worktree の行の PR。掃除の分類と同じ取得結果（worktree のブランチごとの、着地済みのぶん）から、同じ選び方
+  /// （`WorktreeBranchPullRequests`）で作る——同じ worktree の行が、掃除と一覧で別の PR を指さない。
+  private func worktreePullRequests(_ states: [String: BranchPRState])
+    -> [WorktreeBranchKey: WorktreeBranchPRSummary]
+  {
+    var out: [WorktreeBranchKey: WorktreeBranchPRSummary] = [:]
+    for (branch, state) in states {
+      guard case .loaded(let prs) = state,
+        let summary = WorktreeBranchPRSummary(WorktreeBranchPullRequests(prs))
+      else { continue }
+      out[.local(branch)] = summary
+    }
+    return out
   }
 
   /// 分類器へ渡す実測。`fetch --prune` の後の実測がある path ごとに、汚れの台帳の件数を合わせる。

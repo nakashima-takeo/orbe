@@ -64,7 +64,7 @@ struct TaskPaletteTaskList {
   var openFilterMenu: TaskPaletteFilterKind?
   /// GitHub タブの絞り込みの札（オンの関係のどれかに当たる項目を出す。空は全件）。書くのはモデル（拡張を
   /// 含む）だけ。
-  var githubFilters: Set<TaskGitHubFilter> = []
+  var githubFilters: Set<GitHubItemFilter> = []
   /// 「さらに」で全部を出した区分。書くのはモデル（拡張を含む）だけ。
   var expandedKinds: Set<GitHubItemKind> = []
   /// 右の欄の値。書くのはモデル（拡張を含む）だけ。
@@ -102,7 +102,7 @@ struct TaskPaletteTaskList {
   var onDismiss: () -> Void = {}
   /// 結び付いた項目の GitHub のページを開く。
   var onOpenURL: (URL) -> Void = { _ in }
-  /// そのタスクのための ⌘T を開く（タスクの ID）。
+  /// ⌘T を開く（⌘↵ を押したタスクの ID）。
   var onOpenWorktreePalette: (Int) -> Void = { _ in }
   /// agent のタブへ移る（タブの ID）。
   var onFocusTab: (Int) -> Void = { _ in }

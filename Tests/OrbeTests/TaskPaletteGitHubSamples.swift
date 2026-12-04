@@ -42,14 +42,14 @@ enum TaskPaletteGitHubSamples {
     GitHubOpenItem(
       number: number, title: title ?? "issue \(number)",
       updatedAt: Date(timeIntervalSince1970: TimeInterval(number)), author: author,
-      body: "", assignees: assignees, labels: [], pullRequest: nil)
+      bodyText: "", assignees: assignees, labels: [], pullRequest: nil)
   }
 
   static func pullRequest(_ number: Int, teams: [String] = []) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "pr \(number)",
       updatedAt: Date(timeIntervalSince1970: TimeInterval(number)), author: "someone",
-      body: "", assignees: [], labels: [],
+      bodyText: "", assignees: [], labels: [],
       pullRequest: .init(
         isDraft: false, review: nil, checks: nil, reviewers: [], teams: teams, headRefName: "feat",
         headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))

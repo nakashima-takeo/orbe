@@ -39,7 +39,7 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
   }
 
   /// 項目は自分の worktree・ブランチの事実を載せる: 着地した汚れの件数、fetch の着地後の upstream との差、
-  /// 種別（ローカル／リモート）つきの名前で引いた PR、居るタブを 1 つに畳んだ状態、アクティブなタブが居るか。
+  /// 種別（ローカル／リモート）つきの名前で重ねた PR、居るタブを 1 つに畳んだ状態、アクティブなタブが居るか。
   func testItemCarriesTheFactsOfItsOwnWorktreeAndBranch() throws {
     let counts = GitWorktreeStatusCounts(modified: 2, untracked: 1)
     var input = WorktreeBranchListBuilder.Input(
@@ -52,11 +52,6 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
       tabs: [
         tab("/wt/a", state: "working"), tab("/wt/a/src", state: "waiting", isActive: true),
         tab("/repo", state: "idle"),
-      ],
-      pullRequests: [
-        .local("feat/a"): WorktreeBranchPRSummary(number: 1, state: .open),
-        .local("feat/d"): WorktreeBranchPRSummary(number: 2, state: .closed),
-        .remote("origin/feat/d"): WorktreeBranchPRSummary(number: 3, state: .merged),
       ])
 
     let beforeFetch = try XCTUnwrap(
@@ -64,7 +59,11 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertNil(beforeFetch.sync, "fetch の着地前は upstream との差を出さない")
 
     input.remoteFetchLanded = true
-    let list = WorktreeBranchListBuilder.build(input)
+    let list = WorktreeBranchListBuilder.build(input).overlaying([
+      .local("feat/a"): WorktreeBranchPRSummary(number: 1, state: .open),
+      .local("feat/d"): WorktreeBranchPRSummary(number: 2, state: .closed),
+      .remote("origin/feat/d"): WorktreeBranchPRSummary(number: 3, state: .merged),
+    ])
     let worktreeItem = try XCTUnwrap(list.items.first { $0.path == "/wt/a" })
     XCTAssertEqual(worktreeItem.status, counts)
     XCTAssertEqual(worktreeItem.sync?.behind, 3)
@@ -79,6 +78,29 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertNil(main.status, "取得の着地前は件数を出さない")
     XCTAssertNil(main.agentStateKind, "idle のタブだけなら状態は出ない")
     XCTAssertFalse(main.isCurrent)
+  }
+
+  /// 同期ピルは origin を追跡するブランチにだけ立つ。fork の remote を追跡するブランチと、upstream が消えた
+  /// （`[gone]`）ブランチには、遅れていても立たない（↵ で最新化の確認画面にも入らない）。
+  func testSyncIsOnlyForBranchesTrackingAnExistingOriginBranch() {
+    let fork = GitUpstream(
+      short: "fork/feat/f", ref: "refs/remotes/fork/feat/f", remote: "fork",
+      remoteRef: "refs/heads/feat/f", track: .counts(ahead: 0, behind: 2))
+    let gone = GitUpstream(
+      short: "origin/feat/g", ref: "refs/remotes/origin/feat/g", remote: "origin",
+      remoteRef: "refs/heads/feat/g", track: .gone)
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [worktree("/repo", "main", isMain: true)],
+      localBranches: [
+        GitBranch(name: "feat/f", relativeDate: "1d", upstream: fork),
+        GitBranch(name: "feat/g", relativeDate: "1d", upstream: gone),
+      ],
+      remoteFetchLanded: true)
+
+    let items = WorktreeBranchListBuilder.build(input).items
+
+    XCTAssertEqual(items.map(\.name), ["feat/f", "feat/g"], "前提: どちらも未 checkout の行に出る")
+    XCTAssertEqual(items.map(\.sync), [nil, nil])
   }
 
   private func worktree(

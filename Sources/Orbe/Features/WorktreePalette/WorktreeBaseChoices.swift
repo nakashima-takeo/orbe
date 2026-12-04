@@ -19,12 +19,12 @@ enum WorktreeBaseRole: Hashable {
   case other
 }
 
-/// ベースのバーの 1 つの選択肢。
+/// ベースの選択肢 1 つ。
 struct WorktreeBaseChoice: Equatable {
   let role: WorktreeBaseRole
   /// 作成に渡す意図。「ほか…」は nil。
   let base: WorktreeBase?
-  /// ボタンに出す名前。「ほか…」は空。
+  /// 表示する名前。「ほか…」は空。
   let name: String
 }
 

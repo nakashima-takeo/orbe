@@ -291,8 +291,8 @@ struct GitHubOpenItem: Equatable {
   let updatedAt: Date
   /// 作成者の login。消えたアカウントなら nil。
   let author: String?
-  /// 本文（書かれた Markdown のまま。無ければ空）。
-  let body: String
+  /// 本文の平文（GitHub が Markdown を描画した後の文字列。HTML コメントは消えている。無ければ空）。
+  let bodyText: String
   /// 担当者の login（先頭 10 人）。
   var assignees: [String]
   /// ラベルの名前（先頭 10 件）。取るのは Issue だけで、PR は空。
@@ -316,7 +316,7 @@ struct GitHubOpenItem: Equatable {
 extension GitHubOpenItem: Decodable {
   private enum CodingKeys: String, CodingKey {
     case typename = "__typename"
-    case number, title, updatedAt, author, body, assignees, labels, isDraft, reviewDecision,
+    case number, title, updatedAt, author, bodyText, assignees, labels, isDraft, reviewDecision,
       commits, reviewRequests, headRefName, baseRefName, additions, deletions
   }
 
@@ -332,7 +332,7 @@ extension GitHubOpenItem: Decodable {
     }
     self.updatedAt = updatedAt
     author = try c.decodeIfPresent(OpenItemLogin.self, forKey: .author)?.login
-    body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+    bodyText = try c.decodeIfPresent(String.self, forKey: .bodyText) ?? ""
     assignees =
       try c.decodeIfPresent(OpenItemLogins.self, forKey: .assignees)?.nodes?.compactMap {
         $0?.login

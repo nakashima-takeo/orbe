@@ -17,7 +17,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
       #"""
       {"__typename":"PullRequest","number":214,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
        "author":{"login":"alice"},"assignees":{"nodes":[{"login":"bob"}]},
-       "isDraft":true,"reviewDecision":"CHANGES_REQUESTED","body":"## 概要",
+       "isDraft":true,"reviewDecision":"CHANGES_REQUESTED","bodyText":"概要",
        "headRefName":"fix/x","baseRefName":"main","headRepository":{"name":"r"},
        "headRepositoryOwner":{"login":"alice"},"additions":12,"deletions":3,
        "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]},
@@ -32,7 +32,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(item.updatedAt, ISO8601DateFormatter().date(from: "2026-10-04T12:00:00Z"))
     XCTAssertEqual(item.author, "alice")
     XCTAssertEqual(item.assignees, ["bob"])
-    XCTAssertEqual(item.body, "## 概要")
+    XCTAssertEqual(item.bodyText, "概要")
     XCTAssertEqual(
       item.pullRequest,
       .init(
@@ -50,7 +50,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
     let item = try decode(
       #"""
       {"__typename":"PullRequest","number":7,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
-       "author":null,"body":"","headRefName":"patch-1","baseRefName":"main",
+       "author":null,"bodyText":"","headRefName":"patch-1","baseRefName":"main",
        "headRepository":null,"headRepositoryOwner":null,"additions":0,"deletions":0}
       """#)
 
@@ -72,18 +72,18 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertNil(item.pullRequest)
     XCTAssertNil(item.author)
     XCTAssertEqual(item.assignees, [])
-    XCTAssertEqual(item.body, "", "本文が無ければ空")
+    XCTAssertEqual(item.bodyText, "", "本文が無ければ空")
   }
 
   func testIssueNodeReadsItsBodyAndLabels() throws {
     let item = try decode(
       #"""
       {"__typename":"Issue","number":221,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
-       "author":{"login":"alice"},"body":"手順:\n1. 開く","assignees":{"nodes":[]},
+       "author":{"login":"alice"},"bodyText":"手順:\n1. 開く","assignees":{"nodes":[]},
        "labels":{"nodes":[{"name":"bug"},{"name":"good first issue"},null]}}
       """#)
 
-    XCTAssertEqual(item.body, "手順:\n1. 開く")
+    XCTAssertEqual(item.bodyText, "手順:\n1. 開く")
     XCTAssertEqual(item.labels, ["bug", "good first issue"])
   }
 

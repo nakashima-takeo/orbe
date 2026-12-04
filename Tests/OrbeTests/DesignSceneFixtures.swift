@@ -33,118 +33,119 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// worktree パレットシーンの WorktreePaletteModel（design 正典 XTWorktree）。今の worktree の行が
-  /// 選ばれ、ベースのバーは「なし — 作らずに、既存の worktree を開く」。
-  /// live git は叩かず `WorktreePaletteSectionBuilder` に mock 入力を通す。
+  /// worktree パレットシーンの WorktreePaletteModel（Claude Design の見本の「すべて・空入力」）。本体の行が選ばれる。
+  /// live git は呼び出さず、見本の一覧の元（`WorktreePaletteSource.designSample`）を通す。
   static func worktreePaletteModel() -> WorktreePaletteModel {
     worktreePaletteModel(from: .designSample)
   }
 
-  /// 既存のブランチの行を選んだところ（design 正典 XTBranch）。
+  /// Branches を選んだところ（見本の「Branches」）。未 checkout のローカルブランチの行を選ぶ。
   static func worktreePaletteBranchModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
-    model.move(4)
+    let model = worktreePaletteModel()
+    model.selectCategory(.branches)
+    if let index = model.items.firstIndex(where: { $0.isBranch(named: "feat/mcp-automation") }) {
+      model.select(index)
+    }
     return model
   }
 
-  /// 新しいブランチ名を打ったところ（design 正典 XTNew）。作成行が選ばれ、ベースのバーに 前回 / 既定 /
-  /// 現在 / ほか… が出る。
+  /// 新しいブランチ名を打ったところ（見本の「ブランチ名入力」）。作成行が選ばれ、下部プレビューにベースの
+  /// 選択肢（前回 / 既定 / 現在 / ほか…）が出る。
   static func worktreePaletteNewBranchModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
-    setDesignBase(model)
-    model.baseCandidates = [
-      .init(name: "issue/212", relativeDate: "1d ago", isRemote: false),
-      .init(name: "fix/login-blank", relativeDate: "3d ago", isRemote: false),
-      .init(name: "origin/main", relativeDate: "2h ago", isRemote: true),
-      .init(name: "origin/release/0.8", relativeDate: "4d ago", isRemote: true),
-      .init(name: "origin/feat/fetch-progress", relativeDate: "taro · 1d ago", isRemote: true),
-    ]
+    let model = worktreePaletteModel()
     model.query = "feat/base-picker"
     model.onQueryChanged()
     model.applyBranchNameCheck("feat/base-picker", isValid: true)
     return model
   }
 
-  /// 「ほか…」から入ったベースを選ぶ画面。
+  /// 作成行の「<ベース> から」から入ったベースを選ぶ画面。
   static func worktreePaletteBasePickerModel() -> WorktreePaletteModel {
     let model = worktreePaletteNewBranchModel()
-    model.chooseBase(.other)
+    if let index = model.items.firstIndex(where: \.isCreate) {
+      model.enterBasePicker(forRowAt: index)
+    }
     return model
   }
 
-  /// git でない場所で開いたところ（「このディレクトリ」の 1 行だけ）。
+  /// git でない場所で開いたところ（「このディレクトリ」の 1 行だけの小さいカード）。
   static func worktreePaletteDirectoryModel() -> WorktreePaletteModel {
-    let model = WorktreePaletteModel()
-    setDesignTargets(model)
-    model.hasLoadedOnce = true
-    model.sections = WorktreePaletteSectionBuilder.directorySections(
-      path: NSHomeDirectory() + "/Downloads")
-    model.restoreSelection(matching: nil)
-    return model
+    worktreePaletteModel(from: .directory(NSHomeDirectory() + "/Downloads"))
   }
 
   /// worktree 作成中（prepareDirectory 待機）。フッターにスピナ＋「作成中…」を出し入力を受け付けない。
   static func worktreePalettePreparingModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
+    let model = worktreePaletteModel()
     model.isPreparing = true
     return model
   }
 
-  /// 初回ロード中（最初の rebuild 前）のスケルトン表示（hasLoadedOnce=false・sections 空）。
+  /// 初回ロード中（最初の組み直し前）のスケルトン表示。
   static func worktreePaletteSkeletonModel() -> WorktreePaletteModel {
-    let model = WorktreePaletteModel()
+    let model = WorktreePaletteModel(openedAt: designOpenedAt)
     setDesignTargets(model)
     return model
   }
 
-  /// 絞り込み中（`feat` で横断フィルタ・空セクションが消える）。
+  /// 絞り込み中（`feat` で一致した行だけが残る）。
   static func worktreePaletteFilteredModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
+    let model = worktreePaletteModel()
     model.query = "feat"
     model.onQueryChanged()
     return model
   }
 
-  /// 多件数（cap 380 を超え内部スクロールへ回る回帰検証。長い branch 名で狭幅も試す）。
+  /// 絞り込みで 1 行も残らない（下部プレビューが「一致する項目がありません」）。作れない名前なので作成行も出ない。
+  static func worktreePaletteNoMatchModel() -> WorktreePaletteModel {
+    let model = worktreePaletteModel()
+    model.query = "zzz no match"
+    model.onQueryChanged()
+    return model
+  }
+
+  /// ペインの焦点が左レール（Branches を選んだまま `←` で左レールへ移ったところ）。
+  static func worktreePaletteRailModel() -> WorktreePaletteModel {
+    let model = worktreePaletteBranchModel()
+    model.focusRail()
+    return model
+  }
+
+  /// 多件数（本体の高さを超えて内部スクロールへ回る回帰検証。長い branch 名で狭幅も試す）。
   static func worktreePaletteManyModel() -> WorktreePaletteModel {
     let home = NSHomeDirectory()
-    var input = WorktreePaletteSectionBuilder.Input()
-    input.repositoryName = "orbe"
-    input.currentWorktree = "\(home)/wt/feature-0"
-    input.worktrees = (0..<6).map {
-      GitWorktree(
-        path: "\(home)/wt/feature-\($0)", branch: "feature/very-long-branch-name-\($0)",
-        head: "h\($0)", isMain: $0 == 0)
-    }
-    input.localBranches = (0..<10).map {
-      GitBranch(
-        name: "topic/some-fairly-long-local-branch-\($0)", relativeDate: "\($0)d前",
-        upstream: nil)
-    }
-    input.remoteBranches = (0..<4).map {
-      GitBranch(
-        name: "origin/release/candidate-\($0)", relativeDate: "user\($0) · \($0)h前",
-        upstream: nil)
-    }
-    let model = worktreePaletteModel(from: input)
+    let model = worktreePaletteModel(
+      from: .repository(
+        .designSample { input in
+          input.worktrees += (0..<6).map {
+            GitWorktree(
+              path: "\(home)/wt/feature-\($0)", branch: "feature/very-long-branch-name-\($0)",
+              head: "h\($0)", isMain: false)
+          }
+          input.localBranches += (0..<10).map {
+            GitBranch(
+              name: "topic/some-fairly-long-local-branch-\($0)", relativeDate: "\($0)d ago",
+              upstream: nil)
+          }
+          input.remoteBranches += (0..<4).map {
+            GitBranch(
+              name: "origin/release/candidate-\($0)", relativeDate: "user\($0) · \($0)h ago",
+              upstream: nil)
+          }
+        }))
     model.jump(1)  // 末尾選択（scroll-to-end 到達の確認）
     return model
   }
 
-  /// 分冊（+Clean・+TaskWorktree）からも呼ぶ組み立て口（provider の初回 rebuild と同じ順）。worktree の行には
-  /// 見本のタスク（#212・#214）の札が出る。
-  static func worktreePaletteModel(
-    from input: WorktreePaletteSectionBuilder.Input, task: Int? = nil
-  ) -> WorktreePaletteModel {
-    let model = WorktreePaletteModel(
-      tasks: worktreePaletteTasks(), githubItems: GitHubItemCache(fetch: { _, _ in }),
-      agents: taskAgents(), task: task)
+  /// 分割したファイル（+Clean 等）からも呼ぶ組み立て口。
+  static func worktreePaletteModel(from source: WorktreePaletteSource) -> WorktreePaletteModel {
+    let model = WorktreePaletteModel(openedAt: designOpenedAt)
     setDesignTargets(model)
-    model.hasLoadedOnce = true
-    model.sections = WorktreePaletteSectionBuilder.build(input)
-    model.restoreSelection(matching: nil)
+    model.setSource(source)
     return model
   }
+
+  /// 見本を開いた時刻（クイック作成の仮の名前を撮るたびに変えない）。
+  static let designOpenedAt = Date(timeIntervalSince1970: 1_780_000_000)
 
   /// worktree パレットの起動先（claude 既定 / shell / codex / agy）。
   private static func setDesignTargets(_ model: WorktreePaletteModel) {

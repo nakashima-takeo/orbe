@@ -24,7 +24,8 @@ final class WorktreeCreateTimeoutTests: OrbeTestCase {
     let provider = WorktreePaletteDataProvider(
       cwd: fixture.root, model: WorktreePaletteModel(), localization: localization,
       // 作成先を fixture の中へ落とす（後始末に乗せる）。
-      worktreeTemplate: "{parent}/wt-{slug}", runner: GitRunner(clock: clock.waits))
+      worktreeTemplate: "{parent}/wt-{slug}", runner: GitRunner(clock: clock.waits),
+      openLists: .idle())
     provider.load()
     XCTAssertTrue(
       waitUntil(10) { provider.facts.repo != nil }, "前提: リポジトリを解決できていること")

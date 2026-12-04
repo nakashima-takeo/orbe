@@ -2,7 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ブランチの行き先から用意の仕方を決める規則（`WorktreeRepoFacts.plan(for:…)`）。PR のブランチは、手元に無くても
+/// ブランチの行き先から用意の仕方を決める規則（`WorktreeBranchPlanner.plan(for:)`）。PR のブランチは、手元に無くても
 /// origin 以外の remote にあれば、その remote のブランチを開く（作成の直前に fetch する）。
 ///
 /// 壊れると何が起きるか: origin が自分の fork で本体を upstream に登録したクローンで、まだ fetch していない upstream の
@@ -11,13 +11,14 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
   private func plan(
     _ target: WorktreeBranchTarget, local: [String] = [], remote: [String] = []
   ) -> WorktreeBranchPlan {
-    WorktreeRepoFacts.plan(
-      for: target, worktrees: [],
+    WorktreeBranchPlanner(
+      worktrees: [],
       localBranches: local.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
       remoteBranches: remote.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
-      newBranchRules: WorktreeNewBranchRules(
-        localBranches: local, remoteBranches: remote, remoteBranchesLanded: true,
-        worktreePaths: [], template: "~/wt/{slug}", repoPath: NSHomeDirectory() + "/src/r"))
+      remoteFetchLanded: true, remoteListing: nil, pushDefaultRemote: nil, gitHubState: nil,
+      repositoryNames: [:], worktreeTemplate: "~/wt/{slug}",
+      repoPath: NSHomeDirectory() + "/src/r"
+    ).plan(for: target)
   }
 
   func testAPullRequestBranchOnlyOnAnotherRemoteOpensThatRemotesBranch() {

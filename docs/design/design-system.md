@@ -139,7 +139,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `tint.success` | `rgba(129,184,139,.12)` | `rgba(39,154,77,.12)` | 成功の緑チップ地（clean の merged PR 等。文字が `success` なので地も同軸） |
 | `tint.red` | `rgba(209,105,105,.14)` | `rgba(224,45,51,.14)` | エラー |
 | `smallPillFill` | `rgba(255,255,255,.04)` | `rgba(58,49,81,.06)` | ⌘⇧S 等のキーバッジ地 |
-| `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（clean の `[gone]` / `prunable`） |
+| `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（worktree パレットの掃除の `[gone]` / `prunable`） |
+| `railFill` | `rgba(10,8,14,.24)` | `rgba(58,49,81,.032)` | worktree パレットの 2 ペインのカードの左レールの地（右ペインより一段沈める） |
 | `scrim` | `rgba(10,8,14,.35)` | `rgba(58,49,81,.18)` | Workspace 等の通常暗幕 |
 | `scrimStrong` | `rgba(10,8,14,.40)` | `rgba(58,49,81,.22)` | 設定等の強い暗幕 |
 
