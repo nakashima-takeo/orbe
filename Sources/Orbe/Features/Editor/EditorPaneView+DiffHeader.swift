@@ -11,7 +11,9 @@ extension EditorPaneView {
 
   /// 区画 `key` の見出しの事実と行数（区画の差分 `diff` を用意していなければ `diff` に nil を渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には
   /// 行数を出さない。
-  func headerFacts(_ key: EditorDiff.Key, _ diff: EditorDiff?) -> (DiffFileHeader, GitLineCounts?) {
+  func headerFacts(_ key: EditorDiff.Key, _ diff: EditorDiff?) -> (
+    header: DiffFileHeader, lineCounts: GitLineCounts?
+  ) {
     let subject =
       diff.map(DiffFileHeader.Subject.init)
       ?? DiffFileHeader.Subject(key: key, usesDocument: false, mark: .none)
@@ -45,7 +47,7 @@ extension EditorPaneView {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
       group?.editor.screen == .pullRequest, let list = diffList, let diff = list.keyDiff,
-      headerFacts(diff.id, diff).0.viewed != nil, let place = viewedKeyPlace(),
+      headerFacts(diff.id, diff).header.viewed != nil, let place = viewedKeyPlace(),
       place == .body || list.shape == .single
     else { return false }
     guard !event.isARepeat else { return true }

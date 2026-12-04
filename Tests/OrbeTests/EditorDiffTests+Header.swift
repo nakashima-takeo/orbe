@@ -234,8 +234,7 @@ extension EditorDiffTests {
     placeOffscreen(window)
     let surface = try engine(diff.newSurface)
     let list = try XCTUnwrap(pane.diffList)
-    list.stack.keySurface = surface
-    window.makeFirstResponder(list.stack.responder)
+    pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))

@@ -30,6 +30,8 @@ final class DiffHeaderZone: SurfaceZone {
   /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに `derive` で導く）。
   private(set) var value: DiffHeaderValue?
   private(set) var hovered: DiffHeaderControl?
+  /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
+  private var asked = false
   /// 値を導く（差分の並びが置く）。
   var derive: () -> DiffHeaderValue?
   /// 絵を描き直させる処理と、押せる場所が押されたときの処理（どちらも差分の並びが置く）。
@@ -40,20 +42,21 @@ final class DiffHeaderZone: SurfaceZone {
     self.derive = derive
   }
 
-  /// 値を `next` にする。導いたことのある見出しで値が変われば描き直させる。
+  /// 値を `next` にする。並びが絵を問うたことのある見出しで値が変われば描き直させる。
   func update(_ next: DiffHeaderValue?) {
     guard next != value else { return }
-    let drawn = value != nil
     value = next
-    if drawn { redraw(self) }
+    if asked { redraw(self) }
   }
 
   /// 値を忘れる（近くの区画から外れた。次に絵を問われたときに導き直す）。
   func forget() {
     value = nil
+    asked = false
   }
 
   func picture(width: CGFloat) -> ZonePicture {
+    asked = true
     if value == nil { value = derive() }
     guard let value else { return ZonePicture(height: Theme.Layout.editorDiffHeader) }
     return DiffHeaderPicture.compose(value, hovered: hovered, width: width)

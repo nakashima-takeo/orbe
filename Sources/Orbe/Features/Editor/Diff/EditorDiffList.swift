@@ -74,7 +74,8 @@ final class EditorDiffList {
   weak var surfaceHost: (any TextSurfaceHost)?
   /// ファイルの見出しの値の元（左の列の一覧の持ち主が持つ事実と行数。pane が置く）。区画の差分 1 つを用意していなければ、
   /// 差分は nil。
-  var headerFacts: ((EditorDiff.Key, EditorDiff?) -> (DiffFileHeader, GitLineCounts?)?)?
+  var headerFacts:
+    ((EditorDiff.Key, EditorDiff?) -> (header: DiffFileHeader, lineCounts: GitLineCounts?)?)?
   /// 区画の中身・面・キーの行き先が変わった（pane が本体で編集する文書を結び直し、配置を頼む）。
   var onChange: (() -> Void)?
   /// 版の本文の面の焦点が変わった。
@@ -313,7 +314,7 @@ final class EditorDiffList {
   func headerValue(_ key: EditorDiff.Key) -> DiffHeaderValue? {
     guard let facts = headerFacts?(key, prepared[key]) ?? nil else { return nil }
     return DiffHeaderValue(
-      header: facts.0, lineCounts: facts.1, isPullRequest: key.kind.isPullRequest,
+      header: facts.header, lineCounts: facts.lineCounts, isPullRequest: key.kind.isPullRequest,
       collapsed: shape == .files ? isCollapsed(key) : nil,
       rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
   }
@@ -326,8 +327,9 @@ final class EditorDiffList {
   }
 
   /// 近くの区画と、値を導いた区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
-  /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。
+  /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。値の元が無い間（本体に出ていない）は導かない。
   func refreshHeaders() {
+    guard headerFacts != nil else { return }
     headerTracking += 1
     let generation = headerTracking
     let nearby = stack.nearbySections.compactMap { $0.base as? EditorDiff.Key }
