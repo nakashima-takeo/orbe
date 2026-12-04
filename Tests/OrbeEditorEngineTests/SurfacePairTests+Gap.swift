@@ -50,6 +50,24 @@ extension SurfacePairTests {
     XCTAssertEqual(b.surface.drawn.rows.heights, [0], "相手の面から外れれば 0")
   }
 
+  /// 左の絵の差し込みの高さが変わって右の空きも変わっても、左右とも見えている先頭の行は動かない。
+  func testAGapChangeKeepsTheFirstVisibleLineOnBothSurfaces() throws {
+    let body = text(Array(repeating: 5, count: 80))
+    let (a, b) = try pair(body, body)
+    let box = BoxZone(height: 30)
+    a.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
+    b.surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 10, content: .gap(box))]))
+    b.surface.scroll(to: RowPosition(line: 50))
+    b.surface.flush()
+    XCTAssertEqual(a.surface.viewport.top, RowPosition(line: 50), "前提: 行 50 を読んでいる")
+
+    box.height = 90
+    a.surface.redrawZone(box)
+    a.surface.flush()
+    XCTAssertEqual(a.surface.viewport.top, RowPosition(line: 50))
+    XCTAssertEqual(b.surface.viewport.top, RowPosition(line: 50))
+  }
+
   /// 同じ行の前（行 10 の前の境）の左右の面にそれぞれスレッドがあれば、互いの空きを置き合って左右とも 2 つの高さの和になり、どちらの高さが変わっても
   /// 揃ったまま（空きは絵の差し込みだけを写すので、互いを写し合って揺れない）。
   func testThreadsOnBothSidesOfOneBoundaryStayAligned() throws {
