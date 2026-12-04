@@ -75,6 +75,41 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.labels, ["#219"])
   }
 
+  /// 番号の入力では、どのカテゴリでも番号がぴったりの項目を選ぶ（その PR 番号を持つブランチの行や、前方一致で先に
+  /// 並ぶ項目より上）。
+  func testANumberSelectsTheItemWithExactlyThatNumber() {
+    let p = gitHubModel()
+    type(p, "#218")
+    XCTAssertEqual(p.labels.first, "origin/feat/session-restore", "前提: PR #218 のブランチの行が先に並ぶ")
+    XCTAssertEqual(p.selectedItem?.label, "#218")
+
+    p.selectCategory(.pullRequests)
+    type(p, "#21")
+    XCTAssertEqual(p.selectedItem?.label, "#218", "ぴったりの項目が無ければ一致した項目の先頭")
+  }
+
+  /// 番号がぴったりの項目が後から届いたら、選択を動かしていない間に限ってその項目を選び直す。
+  func testAnItemWithExactlyTheTypedNumberArrivingLaterIsSelected() {
+    let exact = GitHubOpenItem(
+      number: 21, title: "old", updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+    let p = gitHubModel()
+    p.selectCategory(.issues)
+    type(p, "#21")
+    XCTAssertEqual(p.selectedItem?.label, "#219")
+
+    p.setSource(.repository(gitHubRepository { issues, _ in issues.append(exact) }))
+    XCTAssertEqual(p.selectedItem?.label, "#21")
+
+    let moved = gitHubModel()
+    moved.selectCategory(.issues)
+    type(moved, "#21")
+    moved.move(1)
+    let chosen = moved.selectedItem?.label
+    moved.setSource(.repository(gitHubRepository { issues, _ in issues.append(exact) }))
+    XCTAssertEqual(moved.selectedItem?.label, chosen, "動かした選択は保つ")
+  }
+
   /// 札は検索で絞った後の数を数え、オンの札のどれかに当たる項目を出す。自分が分からなければ数えない。
   func testChipsCountAfterTheSearchAndCombineWithOr() throws {
     let p = gitHubModel()

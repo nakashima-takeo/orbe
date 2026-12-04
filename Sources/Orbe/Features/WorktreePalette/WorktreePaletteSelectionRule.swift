@@ -1,9 +1,10 @@
 import Foundation
 
-/// 入力の規則による選択（純関数）。入力が空なら先頭の行。入力があれば、Issues・PRs では一致した項目の先頭、無ければ
-/// 作成行。すべて・Branches では、既存一致ならその名前のブランチの行、一致したブランチの行（本体を含む）の先頭、番号の
-/// 入力なら番号が一致した Issue・PR、作成行、一致した Issue・PR の先頭の順——タイトルやラベルの部分一致で当たる項目は、
-/// 新しいブランチを作るつもりの ↵ で選ばれない。
+/// 入力の規則による選択（純関数）。入力が空なら先頭の行。`#` の後が数字だけの入力は、どのカテゴリでも番号がぴったりの
+/// Issue・PR を最優先にする（`#21` は前方一致で `#210`〜`#219` やその PR 番号を持つブランチの行にも当たるが、打った番号
+/// そのものの項目を選ぶ）。それ以外の入力では、Issues・PRs は一致した項目の先頭、無ければ作成行。すべて・Branches は、
+/// 既存一致ならその名前のブランチの行、一致したブランチの行（本体を含む）の先頭、作成行、一致した Issue・PR の先頭の順
+/// ——タイトルやラベルの部分一致で当たる項目は、新しいブランチを作るつもりの ↵ で選ばれない。
 enum WorktreePaletteSelectionRule {
   static func index(
     in items: [WorktreePaletteItem], query: String, category: WorktreePaletteCategory,
@@ -12,6 +13,7 @@ enum WorktreePaletteSelectionRule {
     guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       return items.firstIndex { !$0.isCreate } ?? 0
     }
+    if let index = exactNumberIndex(in: items, queryKind: queryKind) { return index }
     let gitHubRow = items.firstIndex { $0.gitHubItem != nil }
     let createRow = items.firstIndex(where: \.isCreate)
     switch category {
@@ -24,13 +26,16 @@ enum WorktreePaletteSelectionRule {
         return index
       }
       if let index = items.firstIndex(where: \.isBranchRow) { return index }
-      if case .number(let digits) = queryKind, let number = Int(digits),
-        let index = items.firstIndex(where: { $0.gitHubItem?.number == number })
-      {
-        return index
-      }
       return createRow ?? gitHubRow ?? 0
     }
+  }
+
+  /// 打った番号（`#N`）とぴったり同じ番号の Issue・PR の行。
+  static func exactNumberIndex(in items: [WorktreePaletteItem], queryKind: WorktreeQueryKind?)
+    -> Int?
+  {
+    guard case .number(let digits) = queryKind, let number = Int(digits) else { return nil }
+    return items.firstIndex { $0.gitHubItem?.number == number }
   }
 }
 

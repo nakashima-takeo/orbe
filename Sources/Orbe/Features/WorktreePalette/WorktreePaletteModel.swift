@@ -264,10 +264,14 @@ import SwiftUI
 
   /// GitHub の部分だけが変わった差し替え（一覧のページ・自分・PR の答えの到着）の後の選択。ユーザーが動かしたかに依らず
   /// 同じアクションの行を保ち、その行が無くなったときと、まだ何も選べていなかったときだけ規則で選ぶ——打ち終えて ↵ を
-  /// 押す直前に届いたページで選択が別の行へ移り、別の Issue で起動するのを防ぐ。
+  /// 押す直前に届いたページで選択が別の行へ移り、別の Issue で起動するのを防ぐ。例外は、入力の規則に従っている間に、
+  /// 打った番号（`#N`）とぴったり同じ番号の項目が届いたとき。打った番号そのものなので、それを選ぶ。
   /// 裏の更新はユーザーの意図ではないのでモダリティを奪わない（→ `ModalSelection.restore`。`reselect` も同じ）。
   private func keepSelection(previous action: WorktreePaletteAction?) {
-    if let action, let index = items.firstIndex(where: { $0.action == action }) {
+    let exact = WorktreePaletteSelectionRule.exactNumberIndex(in: items, queryKind: queryKind)
+    if selectionFollowsInput, let exact {
+      selection.restore(exact)
+    } else if let action, let index = items.firstIndex(where: { $0.action == action }) {
       selection.restore(index)
     } else {
       selection.restore(defaultSelection)
@@ -276,14 +280,17 @@ import SwiftUI
 
   /// git の事実か有効性の答えが変わった後の選択。入力の規則に従っている間はその規則を当て直すが、規則が Issue・PR の
   /// 行を選ぶときは、前に選択していた行が残っていればそれを保つ——GitHub だけの差し替えで保った行が、続く git の着地で
-  /// 見ていない別の Issue・PR に移り、↵ の直前に別の項目で起動するのを防ぐ（作成行・本体・ブランチの行へは当て直す）。
+  /// 見ていない別の Issue・PR に移り、↵ の直前に別の項目で起動するのを防ぐ（作成行・本体・ブランチの行と、打った番号と
+  /// ぴったり同じ番号の項目へは当て直す）。
   /// ユーザーが動かした後は、前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が
   /// 別の行を指さない）。見つからなければ範囲へ収める。
   private func reselect(previous action: WorktreePaletteAction?) {
     let kept = action.flatMap { action in items.firstIndex { $0.action == action } }
     if selectionFollowsInput {
       let index = defaultSelection
-      let ruleSelectsItem = items.indices.contains(index) && items[index].gitHubItem != nil
+      let ruleSelectsItem =
+        items.indices.contains(index) && items[index].gitHubItem != nil
+        && index != WorktreePaletteSelectionRule.exactNumberIndex(in: items, queryKind: queryKind)
       selection.restore(ruleSelectsItem ? kept ?? index : index)
     } else {
       selection.restore(kept ?? min(selected, max(items.count - 1, 0)))
