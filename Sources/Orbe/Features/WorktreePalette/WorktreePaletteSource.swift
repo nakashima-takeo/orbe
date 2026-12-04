@@ -164,6 +164,11 @@ enum WorktreePaletteListBuilder {
 
   struct Output: Equatable {
     var sections: [WorktreePaletteSection] = []
+    var summary = Summary()
+  }
+
+  /// 組み立ての結果のうち、行以外のもの（左レールの件数・チップの並び・GitHub の状態・カテゴリをまたぐ案内）。
+  struct Summary: Equatable {
     /// 絞り込みで残った本体とブランチ項目の数（左レールの Branches）。リポジトリでなければ nil。
     var branchCount: Int?
     /// 検索で絞った後（チップで絞る前）の Issue・PR の数。一覧がまだ無ければ nil。
@@ -208,8 +213,9 @@ enum WorktreePaletteListBuilder {
       matches(query, pullRequestFields($0))
     }
     var output = Output(
-      branchCount: (main == nil ? 0 : 1) + items.count, issueCount: issues?.count,
-      pullRequestCount: pullRequests?.count)
+      summary: Summary(
+        branchCount: (main == nil ? 0 : 1) + items.count, issueCount: issues?.count,
+        pullRequestCount: pullRequests?.count))
     if input.category != .clean, let kind = input.queryKind,
       let name = createName(query, kind: kind, rules: repository.rules, gitAnswer: input.gitAnswer)
     {
@@ -232,7 +238,7 @@ enum WorktreePaletteListBuilder {
             title: input.category == .all ? .branches(repository: repository.name) : nil,
             items: items.map { WorktreePaletteItem(kind: .branch($0)) }))
       }
-      existing = output.branchCount ?? 0
+      existing = output.summary.branchCount ?? 0
       if input.category == .all {
         append(issues ?? [], .issues, gitHub, to: &output)
         append(pullRequests ?? [], .pullRequests, gitHub, to: &output)
@@ -244,8 +250,10 @@ enum WorktreePaletteListBuilder {
     case .clean:
       return output
     }
-    if !query.isEmpty, input.category != .all, existing == 0, let all = output.allCount, all > 0 {
-      output.crossCategoryCount = all
+    if !query.isEmpty, input.category != .all, existing == 0, let all = output.summary.allCount,
+      all > 0
+    {
+      output.summary.crossCategoryCount = all
     }
     return output
   }
@@ -280,15 +288,15 @@ enum WorktreePaletteListBuilder {
     let status: WorktreePaletteChipBar.Status? =
       list.items != nil && (unavailable != nil || list.failed)
       ? .stale : list.growing || gitHub.resolution == .resolving ? .loading : nil
-    output.chipBar = WorktreePaletteChipBar(
+    output.summary.chipBar = WorktreePaletteChipBar(
       kind: kind, chips: chips, repository: gitHub.repo?.name, status: status)
     guard let matched else {
       if let unavailable {
-        output.gitHubNote = .unavailable(unavailable)
+        output.summary.gitHubNote = .unavailable(unavailable)
       } else if list.failed {
-        output.gitHubNote = .failed(kind)
+        output.summary.gitHubNote = .failed(kind)
       } else {
-        output.gitHubNote = .loading
+        output.summary.gitHubNote = .loading
       }
       return 0
     }
@@ -300,9 +308,9 @@ enum WorktreePaletteListBuilder {
     }
     if shown.isEmpty {
       if list.items?.isEmpty == true, !list.growing {
-        output.gitHubNote = .empty(kind)
+        output.summary.gitHubNote = .empty(kind)
       } else if !matched.isEmpty {
-        output.gitHubNote = .filteredEmpty(kind)
+        output.summary.gitHubNote = .filteredEmpty(kind)
       }
     } else {
       output.sections.append(

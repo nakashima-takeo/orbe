@@ -106,10 +106,10 @@ struct WorktreePaletteRail: View {
   /// 完了前は出さない）。
   private func count(_ category: WorktreePaletteCategory) -> Int? {
     switch category {
-    case .all: model.listOutput.allCount
+    case .all: model.listSummary.allCount
     case .branches: model.branchCount
-    case .issues: model.listOutput.issueCount
-    case .pullRequests: model.listOutput.pullRequestCount
+    case .issues: model.listSummary.issueCount
+    case .pullRequests: model.listSummary.pullRequestCount
     case .clean: model.cleanCandidateCount
     }
   }

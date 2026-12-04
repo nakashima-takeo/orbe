@@ -155,11 +155,11 @@ import SwiftUI
   /// 可視行を平坦化（選択・フッター連動・スクロールの単位）。
   private(set) var items: [WorktreePaletteItem] = []
 
-  /// 可視行の組み立ての結果のうち、行以外のもの（左レールの件数・チップの並び・GitHub の状態・カテゴリをまたぐ案内）。
-  private(set) var listOutput = WorktreePaletteListBuilder.Output()
+  /// 可視行の組み立ての結果のうち、行以外のもの。
+  private(set) var listSummary = WorktreePaletteListBuilder.Summary()
 
   /// 左レールの Branches の件数。リポジトリでなければ nil。
-  var branchCount: Int? { listOutput.branchCount }
+  var branchCount: Int? { listSummary.branchCount }
 
   /// 一覧のソースを差し替える（provider が組み直しのたびに 1 回だけ呼ぶ）。行を組み直し、選択を戻し、預かった ↵ を
   /// 決着させる。
@@ -193,9 +193,7 @@ import SwiftUI
         pullRequestFilters: pullRequestFilters))
     visibleSections = output.sections
     items = output.sections.flatMap(\.items)
-    var rest = output
-    rest.sections = []
-    listOutput = rest
+    listSummary = output.summary
     updateSelectedItemPlan()
   }
 

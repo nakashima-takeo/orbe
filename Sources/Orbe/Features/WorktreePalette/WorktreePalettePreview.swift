@@ -102,7 +102,7 @@ struct WorktreePalettePreview: View {
   var body: some View {
     if let item = model.selectedItem?.gitHubItem {
       WorktreePaletteItemPreview(model: model, item: item)
-    } else if model.selectedItem == nil, let note = model.listOutput.gitHubNote {
+    } else if model.selectedItem == nil, let note = model.listSummary.gitHubNote {
       // 一覧の場所の状態（読み込み中・使えない・0 件）をそのまま言う。検索の結果ではないので「一致する項目が
       // ありません」とは言わない。
       WorktreePalettePreviewFrame {

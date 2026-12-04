@@ -193,7 +193,7 @@ struct WorktreePaletteCard: View {
   @ViewBuilder private var rightPane: some View {
     switch model.mode {
     case .list:
-      if let bar = model.listOutput.chipBar {
+      if let bar = model.listSummary.chipBar {
         WorktreePaletteChipBarView(bar: bar) { filter in
           model.toggleFilter(filter)
         }
@@ -234,7 +234,7 @@ struct WorktreePaletteCard: View {
               }
             }
             gitHubNote
-            if let count = model.listOutput.crossCategoryCount {
+            if let count = model.listSummary.crossCategoryCount {
               WorktreePaletteCrossCategoryHint(count: count) {
                 model.selectCategory(.all)
               }
@@ -282,7 +282,7 @@ struct WorktreePaletteCard: View {
 
   /// Issues・PRs の一覧の場所の状態（スケルトン行か注記）。
   @ViewBuilder private var gitHubNote: some View {
-    switch model.listOutput.gitHubNote {
+    switch model.listSummary.gitHubNote {
     case .loading?:
       ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
         WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])

@@ -114,7 +114,7 @@ extension WorktreePaletteTests {
   func testChipsCountAfterTheSearchAndCombineWithOr() throws {
     let p = gitHubModel()
     p.selectCategory(.issues)
-    var chips = try XCTUnwrap(p.listOutput.chipBar).chips
+    var chips = try XCTUnwrap(p.listSummary.chipBar).chips
     XCTAssertEqual(chips.map(\.count), [2, 2], "担当が自分（#221・#219）・作成者が自分（#221・#207）")
 
     p.toggleFilter(.assigned)
@@ -123,14 +123,14 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.labels, ["#221", "#219", "#207"], "どれかに当たれば出す")
 
     type(p, "worktree")
-    chips = try XCTUnwrap(p.listOutput.chipBar).chips
+    chips = try XCTUnwrap(p.listSummary.chipBar).chips
     XCTAssertEqual(chips.map(\.count), [0, 1], "検索で残った #207 だけを数える")
 
     var repository = gitHubRepository()
     repository.gitHub.login = nil
     let unknown = makeModel(.repository(repository))
     unknown.selectCategory(.issues)
-    XCTAssertEqual(try XCTUnwrap(unknown.listOutput.chipBar).chips.map(\.count), [nil, nil])
+    XCTAssertEqual(try XCTUnwrap(unknown.listSummary.chipBar).chips.map(\.count), [nil, nil])
   }
 
   /// 今のカテゴリに一致が無く、すべてには一致があるときだけ、すべての件数を案内する。
@@ -138,9 +138,9 @@ extension WorktreePaletteTests {
     let p = gitHubModel()
     p.selectCategory(.issues)
     type(p, "mcp-automation")
-    XCTAssertEqual(p.listOutput.crossCategoryCount, 1)
+    XCTAssertEqual(p.listSummary.crossCategoryCount, 1)
     type(p, "パレット")
-    XCTAssertNil(p.listOutput.crossCategoryCount)
+    XCTAssertNil(p.listSummary.crossCategoryCount)
   }
 
   // MARK: - 選択の規則
@@ -240,13 +240,13 @@ extension WorktreePaletteTests {
     let p = makeModel(.repository(offline))
     p.selectCategory(.issues)
     XCTAssertEqual(p.labels, ["#221", "#219", "#207"])
-    XCTAssertEqual(try XCTUnwrap(p.listOutput.chipBar).status, .stale)
-    XCTAssertNil(p.listOutput.gitHubNote)
+    XCTAssertEqual(try XCTUnwrap(p.listSummary.chipBar).status, .stale)
+    XCTAssertNil(p.listSummary.gitHubNote)
 
     offline.gitHub.issues = GitHubOpenLists.List()
     p.setSource(.repository(offline))
     XCTAssertEqual(p.labels, [])
-    XCTAssertEqual(p.listOutput.gitHubNote, .unavailable(.notFound))
+    XCTAssertEqual(p.listSummary.gitHubNote, .unavailable(.notFound))
   }
 
   // MARK: - 決定
