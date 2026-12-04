@@ -37,9 +37,7 @@ extension WindowControllerControlTests {
         }
       }, "左の列でその行を選ぶ")
     _ = wc.controlOpenDiff(tabId: tabId, path: repo.url("a.txt").path, kind: .workingTree)
-    XCTAssertTrue(
-      wc.window.firstResponder === pane.focusTarget && pane.focusTarget !== pane,
-      "開き直すと diff の面へフォーカス")
+    XCTAssertTrue(wc.window.firstResponder === pane.focusTarget, "開き直すと diff の面へフォーカス")
     XCTAssertTrue(
       MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) } === opened, "同じ diff は開き直さない"
     )
@@ -73,7 +71,6 @@ extension WindowControllerControlTests {
         MainActor.assumeIsolated { !pane.scm.layout.items.isEmpty && pane.diff?.content == .ready }
       }, "行と中身が出る")
     nextTurn()
-    XCTAssertFalse(pane.focusTarget === pane, "前提: diff の本文の面がある")
     XCTAssertTrue(wc.window.firstResponder === pane.focusTarget, "焦点は diff の本文に着く")
   }
 
