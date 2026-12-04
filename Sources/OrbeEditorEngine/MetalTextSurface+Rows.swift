@@ -78,23 +78,39 @@ extension MetalTextSurface {
     }
   }
 
-  /// 取引の確定の最初に、キャレット（空の選択）が畳んだ行に在れば、その畳みの添字を畳みの知らせの受け手へ渡す（取引の中。
-  /// 選択が変わった取引で 1 度だけ。受け手が置き直した並びは同じ取引に入る）。
+  /// 取引の確定の最初に、畳みの添字を畳みの知らせの受け手へ渡す——選択が変わってキャレット（空の選択）が在る畳みと、本文の
+  /// 区間を見せる取引で区間が掛かる畳み（取引の中で 1 度だけ。受け手が置き直した並びは同じ取引に入り、見せるスクロールは
+  /// 置き直した並びで決まる）。
   func settleFoldEntry() {
     guard rows.hasFolds, transaction?.foldsSettled == false, let target = foldTarget,
-      let before = bodySite.change?.cursors, let text = currentContent?.text
+      let text = currentContent?.text
     else { return }
     transaction?.foldsSettled = true
-    let selections = editor.state.cursors.selections
-    guard selections != before.selections else { return }
     var folds = IndexSet()
-    for selection in selections where selection.length == 0 {
-      if let index = rows.fold(containing: text.row(containing: selection.location)) {
-        folds.insert(index)
+    let selections = editor.state.cursors.selections
+    if let before = bodySite.change?.cursors, selections != before.selections {
+      for selection in selections where selection.length == 0 {
+        if let index = rows.fold(containing: text.row(containing: selection.location)) {
+          folds.insert(index)
+        }
       }
+    }
+    if let range = revealedRange {
+      let first = text.row(containing: range.location)
+      folds.formUnion(rows.folds(overlapping: first...text.row(containing: NSMaxRange(range))))
     }
     guard !folds.isEmpty else { return }
     target.surface(self, didEnterFolds: folds)
+  }
+
+  /// 取引が見せる本文の区間（本文の場の見せ方で、区間か主のキャレット）。見せない取引と、縦の並びの中の位置か絵の差し込みの
+  /// 中の範囲で頼んだ見せ方では nil。
+  private var revealedRange: NSRange? {
+    guard let transaction, transaction.reveal != .none, transaction.revealSite === bodySite,
+      transaction.revealingRows == nil, transaction.revealingZone == nil
+    else { return nil }
+    return transaction.revealing
+      ?? NSRange(location: editor.state.cursors.primary.position, length: 0)
   }
 
   /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。

@@ -41,7 +41,7 @@ struct Transaction {
   var unpaired = Unpaired()
   /// この取引で、相手を失った（相手が閉じたか、相手の関係が外れた。確定で、項目の高さを段の数へ戻す）。
   var leftPartner = false
-  /// この取引で、キャレットが畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
+  /// この取引で、キャレットか見せる区間が畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
   var foldsSettled = false
   /// 取引の前の焦点と主。
   let focused: Bool

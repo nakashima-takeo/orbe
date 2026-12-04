@@ -170,6 +170,34 @@ final class SurfaceFoldsTests: EngineTestCase {
     XCTAssertEqual(target.entered.count, 1, "範囲の選択では呼ばない")
   }
 
+  /// 区間を見せる取引（⌘D で足した一致）の区間が畳んだ行に掛かると、確定の前に受け手へ畳みの添字を渡し、受け手が置き直した
+  /// 並びで見せる。見えている行の区間を見せるだけでは呼ばない。
+  func testRevealingARangeInsideAFoldAsksTheTargetToOpenIt() throws {
+    let text =
+      (0..<200).map { [5, 30].contains($0) ? "needle \($0)" : "row \($0)" }
+      .joined(separator: "\n") + "\n"
+    let opened = try open(text, size: size)
+    opened.surface.setPresentation(Self.banded(), rows: SurfaceRows())
+    _ = host(opened, size: size)
+    let surface = opened.surface
+    let target = FoldRecorder()
+    surface.setRows(folded([10..<50], target: target))
+    caret(surface, atLine: 5, column: 1)
+    surface.flush()
+    target.onEnter = { _ in surface.setRows(self.folded([], target: target)) }
+    let next = #selector(MetalTextView.addSelectionToNextFindMatch(_:))
+    surface.place.view.doCommand(by: next)
+    surface.flush()
+    XCTAssertEqual(target.entered, [], "見えている行の語を選ぶだけでは呼ばない")
+    surface.place.view.doCommand(by: next)
+    surface.flush()
+    XCTAssertEqual(target.entered, [IndexSet(integer: 0)], "足した一致の畳みの添字を渡す")
+    XCTAssertEqual(surface.rows.foldCount, 0, "受け手が置き直した並び")
+    XCTAssertEqual(surface.cursorSelections.count, 2, "一致を足す")
+    XCTAssertTrue(
+      surface.viewport.lines.contains { $0.contains(30) }, "足した一致の行を、置き直した並びで見せる")
+  }
+
   /// 並列: 左右で同じ数の項目を畳めば、左右の行が揃ったまま（片側で打っても）。
   func testFoldsInAPairKeepBothSidesAligned() throws {
     let left = try open(rows(200, width: 150), size: size)

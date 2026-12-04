@@ -124,6 +124,14 @@ extension RowLayout {
   /// 帯を持つ（帯の高さがあり、空でない畳みがある）。
   var hasBands: Bool { bandHeight > 0 && folds.bandCount > 0 }
 
+  /// 文書の行の範囲 `lines` の中の行を畳んだ畳みの添字。
+  func folds(overlapping lines: ClosedRange<Int>) -> IndexSet {
+    IndexSet(
+      folds.touching(lines).filter {
+        fold($0).overlaps(lines.lowerBound..<lines.upperBound + 1)
+      })
+  }
+
   /// 文書の行 `line` を含む畳みの添字（畳まれていなければ nil）。
   func fold(containing line: Int) -> Int? {
     let count = Self.count(folds.starts, atOrBelow: line)
