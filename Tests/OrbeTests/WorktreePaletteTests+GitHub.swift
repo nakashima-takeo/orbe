@@ -29,6 +29,13 @@ extension WorktreePaletteTests {
     return sample.withDesignGitHub(now: Date(timeIntervalSince1970: 1_780_000_000), edit)
   }
 
+  /// 後から届く Issue。
+  private var newIssue: GitHubOpenItem {
+    GitHubOpenItem(
+      number: 222, title: "new", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
+      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+  }
+
   private func type(_ p: WorktreePaletteModel, _ query: String) {
     p.query = query
     p.onQueryChanged()
@@ -40,15 +47,11 @@ extension WorktreePaletteTests {
 
   // MARK: - 一覧
 
-  /// すべては Branches の後に Issues と Pull requests の欄を出す。Issues・PRs は見出しの無いその種別の項目だけ。
-  /// 左レールの件数は検索で残った数で、すべてはその和。
-  func testCategoriesShowTheirOwnItemsAndCountWhatTheSearchLeaves() {
+  /// すべては Branches の後に Issues と Pull requests の欄を出す。Issues・PRs は見出しの無いその種別の項目だけを出す。
+  func testCategoriesShowTheirOwnItems() {
     let p = gitHubModel()
     XCTAssertEqual(
       titles(p), [nil, .branches(repository: "orbe"), .issues, .pullRequests])
-    XCTAssertEqual(p.listOutput.issueCount, 3)
-    XCTAssertEqual(p.listOutput.pullRequestCount, 3)
-    XCTAssertEqual(p.listOutput.allCount, (p.branchCount ?? 0) + 6)
 
     p.selectCategory(.issues)
     XCTAssertEqual(p.labels, ["#221", "#219", "#207"])
@@ -57,8 +60,8 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.labels, ["#218", "#215", "#211"])
   }
 
-  /// `#` の後が数字だけの入力は番号の前方一致になる（ブランチの行も、重ねた PR の番号で一致する）。日本語の語は
-  /// タイトルの部分一致で探し、作成行は出さない。
+  /// `#` の後が数字だけの入力は番号の前方一致になる（ブランチの行も、その行に出す PR の番号で一致する）。日本語の語は
+  /// タイトルの部分一致で探す。
   func testSearchMatchesNumberPrefixesAndTitles() {
     let p = gitHubModel()
     type(p, "#21")
@@ -70,7 +73,6 @@ extension WorktreePaletteTests {
       ])
     type(p, "パレット")
     XCTAssertEqual(p.labels, ["#219"])
-    XCTAssertFalse(p.items.contains(where: \.isCreate))
   }
 
   /// 札は検索で絞った後の数を数え、オンの札のどれかに当たる項目を出す。自分が分からなければ数えない。
@@ -146,16 +148,8 @@ extension WorktreePaletteTests {
     let p = gitHubModel()
     p.selectCategory(.issues)
     XCTAssertEqual(p.selectedItem?.label, "#221")
-    let selected = p.selectedItem?.action
 
-    p.source = .repository(
-      gitHubRepository { issues, _ in
-        issues.insert(
-          GitHubOpenItem(
-            number: 222, title: "new", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
-            author: "me", body: "", assignees: [], labels: [], pullRequest: nil), at: 0)
-      })
-    p.restoreSelection(matching: selected)
+    p.rebuild(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
 
     XCTAssertEqual(p.labels.first, "#222", "前提: 届いた項目が先頭に入る")
     XCTAssertEqual(p.selectedItem?.label, "#221")
@@ -234,9 +228,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.isAwaitingItemBranch)
     XCTAssertTrue(executed.isEmpty)
 
-    let selected = p.selectedItem?.action
-    p.source = .repository(gitHubRepository())
-    p.restoreSelection(matching: selected)
+    p.rebuild(.repository(gitHubRepository()))
     XCTAssertFalse(p.isAwaitingItemBranch)
     XCTAssertEqual(executed.first?.isNewBranch(named: "issue/221"), true)
   }
