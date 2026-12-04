@@ -233,7 +233,7 @@ final class MouseSelection: NSObject {
     case .candidate(_, _, let down):
       guard Self.moved(event, from: down) > Self.clickSlop else { return }
       self.drag = nil
-      surface.place.view.beginTextDrag(with: event)
+      surface.place.view.beginTextDrag(from: surface, with: event)
       return
     case .button(let press):
       guard Self.moved(event, from: press.down) > Self.clickSlop, let (text, offset) = press.text,

@@ -3,33 +3,34 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// 本文のドラッグ＆ドロップ（AppKit のドラッグ）。同じ面の中は移動（⌥ でコピー）、他の文書・他のアプリへはコピーで
-/// 出し、他のアプリの文字も受ける。Finder のファイルは載せる側へ「開く」を渡し、⇧ を押していればパスを入れる。落とす
-/// 位置の印は描く材料に置き、本文の上下の端の 1 行の帯の中では自動でスクロールする。絵の差し込みの入力欄へ落とせば
-/// 入力欄に入れる（コピー。入力欄が主になる）。絵の差し込みの入力欄でない所（文・押せる場所・ほかに当たらない所）へは
-/// 落とせない。
+/// 本文のドラッグ＆ドロップ（AppKit のドラッグ）。同じ面の中は移動（⌥ でコピー）、他の文書（同じ並びの別の面を含む）・
+/// 他のアプリへはコピーで出し、他のアプリの文字も受ける。Finder のファイルは載せる側へ「開く」を渡し、⇧ を押していれば
+/// パスを入れる。落とす位置の印は描く材料に置き、本文の上下の端の 1 行の帯の中では自動でスクロールする。絵の差し込みの
+/// 入力欄へ落とせば入力欄に入れる（コピー。入力欄が主になる）。絵の差し込みの入力欄でない所（文・押せる場所・ほかに
+/// 当たらない所）へは落とせない。
 extension MetalTextView: NSDraggingSource {
   /// 読むだけの本文からは写すだけ（運んだ字を消さない）。
   func draggingSession(
     _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
   ) -> NSDragOperation {
-    context == .withinApplication && surface?.bodySite.isEditable != false ? [.move, .copy] : .copy
+    context == .withinApplication && draggedText?.surface.bodySite.isEditable != false
+      ? [.move, .copy] : .copy
   }
 
   func draggingSession(
     _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
-    draggedRange = nil
+    draggedText = nil
   }
 
-  /// 選択の文字のドラッグを始める（選択の上を押して動かした）。像は選択の見えている行の文字。
-  func beginTextDrag(with event: NSEvent) {
-    guard let surface, let text = surface.currentContent?.text else { return }
+  /// 面 `surface` の選択の文字のドラッグを始める（選択の上を押して動かした）。像は選択の見えている行の文字。
+  func beginTextDrag(from surface: MetalTextSurface, with event: NSEvent) {
+    guard let text = surface.currentContent?.text else { return }
     let selection = surface.bodySite.editor.state.cursors.primary.selection
     guard selection.length > 0 else { return }
-    draggedRange = selection
+    draggedText = (surface, selection)
     let item = NSDraggingItem(pasteboardWriter: text.substring(selection) as NSString)
-    let (frame, image) = dragImage(selection, text)
+    let (frame, image) = dragImage(selection, text, surface)
     item.setDraggingFrame(surface.viewRect(frame), contents: image)
     beginDraggingSession(with: [item], event: event, source: self)
   }
@@ -37,8 +38,9 @@ extension MetalTextView: NSDraggingSource {
   /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（面の座標）。本文と同じ行の組版で組んだ行（折り
   /// 返した行は段）から、選択の中の字を描き、矩形はその行の、選択の地と同じ見た目の区間を囲む（右から左の字が混ざる行でも、
   /// 選んだ字が矩形の中に入る）。行の中に選んだ字が無ければ、選択の端に幅 1 の矩形を置く。
-  private func dragImage(_ selection: NSRange, _ text: TextRope) -> (NSRect, NSImage) {
-    guard let surface else { return (.zero, NSImage()) }
+  private func dragImage(_ selection: NSRange, _ text: TextRope, _ surface: MetalTextSurface)
+    -> (NSRect, NSImage)
+  {
     let config = surface.config
     let p = surface.scrollPosition
     let layout = surface.rows
@@ -238,12 +240,14 @@ extension MetalTextView: NSDraggingSource {
     guard let surface = dropSurface else { return DropPlan() }
     let point = surface.local(convert(info.draggingLocation, from: nil))
     let board = info.draggingPasteboard
-    let own = (info.draggingSource as? MetalTextView) === self && site.isBody
+    let own =
+      (info.draggingSource as? MetalTextView) === self && site.isBody
+      && draggedText?.surface === surface
     return DropRules.plan(
       DropSituation(
         offset: site.hit(point, position: surface.scrollPosition)?.offset,
         files: fileURLs(on: board), string: board.string(forType: .string),
-        dragged: own ? draggedRange : nil,
+        dragged: own ? draggedText?.range : nil,
         copying: !info.draggingSourceOperationMask.contains(.move),
         shift: NSEvent.modifierFlags.contains(.shift),
         opensFiles: site.isBody && surface.host != nil, inserts: site.isEditable))

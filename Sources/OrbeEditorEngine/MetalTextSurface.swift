@@ -190,7 +190,7 @@ final class MetalTextSurface: TextSurface {
   /// 取り消しも捨てる）。この面から始めた本文のドラッグの途中なら、運んでいる範囲は古い本文の位置なので手放し、以後は
   /// コピーとして落とす（元の字は消さない）。
   func replaceAll(with text: String) {
-    place.viewIfLoaded?.draggedRange = nil
+    if let view = place.viewIfLoaded, view.draggedText?.surface === self { view.draggedText = nil }
     editor.replaceAll(with: text)
   }
 

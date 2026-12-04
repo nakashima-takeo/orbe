@@ -37,7 +37,7 @@ extension SurfaceClipboardTests {
     let view = opened.surface.place.view
     let board = try dragBoard(string: "abc")
     let end = view.convert(point(opened, row: 0, column: 7), to: nil)
-    view.draggedRange = NSRange(location: 0, length: 3)
+    view.draggedText = (opened.surface, NSRange(location: 0, length: 3))
     let move = FakeDraggingInfo(at: end, pasteboard: board, source: view)
     XCTAssertEqual(view.draggingUpdated(move), .move)
     XCTAssertTrue(view.performDragOperation(move))
@@ -45,7 +45,7 @@ extension SurfaceClipboardTests {
     try XCTUnwrap(view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "abc def\n", "移動は 1 回の undo で戻る")
 
-    view.draggedRange = NSRange(location: 0, length: 3)
+    view.draggedText = (opened.surface, NSRange(location: 0, length: 3))
     let copy = FakeDraggingInfo(at: end, pasteboard: board, source: view, operations: .copy)
     XCTAssertEqual(view.draggingUpdated(copy), .copy)
     XCTAssertTrue(view.performDragOperation(copy))
@@ -57,7 +57,7 @@ extension SurfaceClipboardTests {
     let opened = try open("abc def\n")
     _ = host(opened)
     let view = opened.surface.place.view
-    view.draggedRange = NSRange(location: 0, length: 3)
+    view.draggedText = (opened.surface, NSRange(location: 0, length: 3))
     opened.surface.replaceAll(with: "xyz uvw\n")
     let drop = FakeDraggingInfo(
       at: view.convert(point(opened, row: 0, column: 7), to: nil),

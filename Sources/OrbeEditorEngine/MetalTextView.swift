@@ -37,8 +37,8 @@ final class MetalTextView: TextSurfaceInputView {
   }
   /// 写す・貼るペーストボード（既定は一般）。テストは名前つきの専用のものに差し替える。
   var pasteboard = NSPasteboard.general
-  /// この面から始めた本文のドラッグで運んでいる範囲（ドラッグの間だけ）。
-  var draggedRange: NSRange?
+  /// この view から始めた本文のドラッグの元の面と、運んでいる範囲（ドラッグの間だけ）。
+  var draggedText: (surface: MetalTextSurface, range: NSRange)?
   /// ドラッグ中の自動スクロールの前の刻みの時刻。
   var dropScrollTime: CFTimeInterval?
   /// 置いた落とす位置の印。
