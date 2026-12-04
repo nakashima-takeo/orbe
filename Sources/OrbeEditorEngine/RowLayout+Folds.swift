@@ -210,9 +210,6 @@ extension RowLayout {
     return low
   }
 
-  /// 文書の行の範囲 `lines` に掛かるか接する畳みがあるか。
-  func foldsTouch(_ lines: ClosedRange<Int>) -> Bool { !folds.touching(lines).isEmpty }
-
   /// 上から高さ `unit`（畳んだ行を高さ 0 とする、文書の行だけの高さ）の所にある文書の行と、その行の上端からの高さ。
   func line(atHeight unit: Int) -> (line: Int, offset: Int) {
     var height = unit

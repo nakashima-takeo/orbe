@@ -278,9 +278,11 @@ final class FramePerfTests: EngineTestCase {
   func waitUntilIdle(_ surface: MetalTextSurface) {
     let deadline = Date().addingTimeInterval(10)
     let id = surface.id
+    let placeID = surface.place.id
     let fading = {
       RenderThread.shared.performAndWait { renderer in
-        renderer.slot(id).map { $0.motion.animating || $0.motion.wakeAt != nil } ?? false
+        [renderer.slot(id)?.motion, renderer.place(placeID)?.motion].compactMap { $0 }
+          .contains { $0.animating || $0.wakeAt != nil }
       }
     }
     while !driver.isPaused(surface.place.id) || fading(), Date() < deadline {

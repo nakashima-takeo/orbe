@@ -15,7 +15,7 @@ extension FrameBuilder {
     drawVerticalScrollbar(layout, lines: lines, source, content, c)
     drawSliders(
       layout, lines: lines, source,
-      contentLines: source.limits.contentLines(rows: rows, lineCount: lineCount), c)
+      contentLines: CGFloat(rows.contentLines(lineCount: lineCount)), c)
   }
 
   /// 上端の影（先頭の行が隠れている間。行番号の列から本文の区画の右端まで。絵の差し込みの上に重なる）と、ミニマップの
@@ -73,7 +73,7 @@ extension FrameBuilder {
     let text = content.text
     let rows = source.material.rows
     let ruler = OverviewRuler(
-      contentLines: source.limits.contentLines(rows: rows, lineCount: text.lineCount),
+      contentLines: CGFloat(rows.contentLines(lineCount: text.lineCount)),
       visibleLines: lines.visible, height: area.height, scale: CGFloat(s))
     let palette = c.palette.overview
     updateRulerSpans(ruler, area: area, lines: lines, source, text: text)

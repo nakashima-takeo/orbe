@@ -296,7 +296,9 @@ extension FrameBuilder {
         let glyph = Glyph(
           font: laid.fonts[i], glyph: laid.glyphs[i], x: pen.originX + Double(laid.xs[i]) * s,
           baseline: y)
-        guard let placed = placed(glyph, material.palette.text, c) else { continue }
+        guard let placed = Self.placed(glyph, material.palette.text, atlas: c.atlas) else {
+          continue
+        }
         if placed.isColor {
           Self.append(placed.instance, to: &layer.color, page: placed.page)
         } else {

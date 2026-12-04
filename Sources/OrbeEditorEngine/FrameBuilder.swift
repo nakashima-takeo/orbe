@@ -97,8 +97,8 @@ final class FrameBuilder {
       $0 + (($1.count * MemoryLayout<GlyphInstance>.stride + 255) & ~255)
     }
     let boxes =
-      (zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
-      + (wide.boxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
+      ((zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
+      + ((wide.boxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
     let cells = minimap.chunks.reduce(0) {
       $0 + (($1.cells.count * MemoryLayout<MinimapCellInstance>.stride + 255) & ~255)
     }
@@ -330,7 +330,7 @@ final class FrameBuilder {
   /// グリフを置く。横の置き方はアトラスが Core Graphics と同じに決める。縦は装置の画素に揃え、端数は Core Graphics と
   /// 同じく下向きへ切り上げる。
   func place(_ item: Glyph, _ ink: InkColor, _ layer: FrameBuilderLayer, _ c: Context) {
-    guard let placed = placed(item, ink, c) else { return }
+    guard let placed = Self.placed(item, ink, atlas: c.atlas) else { return }
     switch (layer, placed.isColor) {
     case (.wide, true): Self.append(placed.instance, to: &wide.color, page: placed.page)
     case (.wide, false): Self.append(placed.instance, to: &wide.text, page: placed.page)
@@ -347,10 +347,10 @@ final class FrameBuilder {
     let isColor: Bool
   }
 
-  /// グリフをアトラスに置く（頁が埋まって置けなければ nil）。
-  func placed(_ item: Glyph, _ ink: InkColor, _ c: Context) -> PlacedGlyph? {
+  /// グリフをアトラス `atlas` に置く（頁が埋まって置けなければ nil）。
+  static func placed(_ item: Glyph, _ ink: InkColor, atlas: GlyphAtlas) -> PlacedGlyph? {
     guard
-      let (entry, pen) = c.atlas.glyph(
+      let (entry, pen) = atlas.glyph(
         font: item.font, glyph: item.glyph, x: item.x, dilation: ink.dilation)
     else { return nil }
     let instance = GlyphInstance(

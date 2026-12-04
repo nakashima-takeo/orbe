@@ -46,7 +46,7 @@ extension MetalTextSurface {
   }
 
   /// 並びの左右の面の区画で、`other`（右の面）と互いの相手になる——左右の行の高さを対で揃え、折り返すかを 2 面で揃える。
-  /// スクロールの状態は共にしない（2 面とも並びの位置で動く）。
+  /// 2 面とも並びの 1 本のスクロールで動く。
   func pairInStack(with other: MetalTextSurface) {
     precondition(partner == nil && other.partner == nil, "並びの左右の面は、ほかの面と相手どうしでない面")
     transact {

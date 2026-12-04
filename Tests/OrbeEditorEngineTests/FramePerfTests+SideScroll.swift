@@ -5,9 +5,9 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 並列の diff のスクロールの計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。本文・並び・構成の
-/// 作り方は `FramePerfTests+Side.swift` のとおり（窓 1400 の並列の片側の大きさ、製品の並列と同じ構成と並び）。スクロールを
-/// 共にした 2 面の左右それぞれに指を流し、関門は `testDiffSideBySide` と同じ（1 コマの CPU の p99 2ms 未満・描画スレッド
-/// 自身が落とすコマ 0・2 面が同じ位置）。左右の合計が上限を超える diff は、折り返さず、横にも流して、横の位置を 2 面で共にする。
+/// 作り方は `FramePerfTests+Side.swift` のとおり（窓 1400 の並列の片側の大きさ、製品の並列と同じ構成と並び）。並びの
+/// 左右の面の区画に載せた 2 面の左右それぞれに指を流し、関門は `testDiffSideBySide` と同じ（1 コマの CPU の p99 2ms 未満・
+/// 描画スレッド自身が落とすコマ 0・2 面が同じ位置）。左右の合計が上限を超える diff は、折り返さず、横にも流す。
 /// 壊れると、長い行や詰め物の多い並列の diff でスクロールのコマが落ちる・2 面の位置がずれる。
 extension FramePerfTests {
   /// 1 行が 2,000 字級の日本語の段落の diff——文脈の行・変えた行・詰め物の反対側の行のどれも長い段落。

@@ -136,22 +136,16 @@ final class StackDecor {
     let x = Double(run.origin.x)
     for i in run.glyphs.indices {
       let y = run.ys.isEmpty ? baseline : baseline - Double(run.ys[i]) * s
-      guard
-        let (entry, pen) = t.atlas.glyph(
-          font: font, glyph: run.glyphs[i], x: left + (x + Double(run.xs[i])) * s,
-          dilation: run.ink.dilation)
-      else {
+      let glyph = FrameBuilder.Glyph(
+        font: font, glyph: run.glyphs[i], x: left + (x + Double(run.xs[i])) * s, baseline: y)
+      guard let placed = FrameBuilder.placed(glyph, run.ink, atlas: t.atlas) else {
         dropped = true
         continue
       }
-      let instance = GlyphInstance(
-        position: SIMD2(Float(pen) + Float(entry.left), Float(y.rounded(.up)) - Float(entry.top)),
-        size: SIMD2(Float(entry.w), Float(entry.h)), uv: SIMD2(Float(entry.u), Float(entry.v)),
-        color: entry.isColor ? 0xFFFF_FFFF : run.ink.color.packed)
-      if entry.isColor {
-        FrameBuilder.append(instance, to: &piece.color, page: Int(entry.page))
+      if placed.isColor {
+        FrameBuilder.append(placed.instance, to: &piece.color, page: placed.page)
       } else {
-        FrameBuilder.append(instance, to: &piece.text, page: Int(entry.page))
+        FrameBuilder.append(placed.instance, to: &piece.text, page: placed.page)
       }
     }
   }

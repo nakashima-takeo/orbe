@@ -101,12 +101,6 @@ struct ScrollPhysics: Sendable {
       let first = rows.firstUnit(atY: clampedY(position), lineCount: lineCount)
       return (CGFloat(first), CGFloat(viewport.y / lineHeight))
     }
-
-    /// 縦の全体の量（表示の単位）——自分の並びの量（最後の項目の上端 + 1）と、範囲の縦の端を表示の単位にしたもの + 1 の
-    /// 大きい方。スクロールバーのつまみ・押下・印の写像の入力。
-    func contentLines(rows: RowLayout, lineCount: Int) -> CGFloat {
-      CGFloat(max(rows.contentLines(lineCount: lineCount), maximum.y / lineHeight + 1))
-    }
   }
 
   static let stiffness = 20.0

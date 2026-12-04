@@ -39,7 +39,7 @@ struct Transaction {
   var held = false
   /// 取引の中で、対を揃え直す項目（相手を持っている間だけ数える）。
   var unpaired = Unpaired()
-  /// この取引で、相手を失った（相手が閉じた。確定で、項目の高さを段の数へ戻す）。
+  /// この取引で、相手を失った（相手が閉じたか、相手の関係が外れた。確定で、項目の高さを段の数へ戻す）。
   var leftPartner = false
   /// この取引で、キャレットが畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
   var foldsSettled = false
