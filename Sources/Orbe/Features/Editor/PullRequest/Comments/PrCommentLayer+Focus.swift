@@ -37,9 +37,13 @@ extension PrCommentLayer {
     }
   }
 
-  /// 主の入力欄が居る面（主の入力欄が無ければ nil）。
-  var primaryFieldSurface: (any TextSurface)? {
-    (Array(threads.values) + drafts.map(\.zone)).first { $0.primaryComposer != nil }?.surface
+  /// 主の入力欄を持つ欄の部品と、それが居る面（主の入力欄が無いか、絵が面に置かれていなければ nil）。
+  var primaryField: (composer: PrCommentComposer, surface: any TextSurface)? {
+    for zone in Array(threads.values) + drafts.map(\.zone) {
+      guard let composer = zone.primaryComposer else { continue }
+      return zone.surface.map { (composer, $0) }
+    }
+    return nil
   }
 
   /// 絵の差し込み `zone` の欄の部品 `composer` の入力欄が主になった・外れた。並びを置いている間に外れた主は、置いた面が確定するまで

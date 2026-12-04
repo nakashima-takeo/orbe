@@ -107,13 +107,17 @@ extension EditorDiffList {
   }
 
   /// キーの行き先を決め直す。行き先の順は次のとおり。
-  /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面。
+  /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面——主の入力欄の部品が前に寄せたときと替わったか、行き先が
+  ///    並びから外れたときだけ（見せ方を替えれば、替わったものとして扱う）。最後に押した側が、置き直すたびに欄の側へ戻されない。
   /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。
   /// 3. それも無ければ、見えている中で先頭の、用意した区画の新しい側の面。
   func settleKey() {
     let current = stack.keySurface
-    if let field = keyDiff?.comments?.primaryFieldSurface, field !== current, isMounted(field) {
-      stack.keySurface = field
+    let field = keyDiff?.comments?.primaryField
+    if field == nil { keyComposer = nil }
+    if let field, field.composer !== keyComposer || current == nil, isMounted(field.surface) {
+      keyComposer = field.composer
+      if field.surface !== current { stack.keySurface = field.surface }
       return
     }
     guard current == nil else { return }

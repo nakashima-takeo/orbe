@@ -50,6 +50,8 @@ final class EditorDiffList {
   /// 最後にキーの行き先だった区画と、その面が並列の左の面だったか。
   private(set) var keySection: EditorDiff.Key?
   var keyIsLeft = false
+  /// キーの行き先を最後に寄せた、主の入力欄の部品（→ `settleKey`）。
+  weak var keyComposer: PrCommentComposer?
   /// 面が見えている間（pane が見ている間）。
   var watching = false
   /// 差分 1 つを作れなかった区画（作り直さない）。
@@ -158,6 +160,7 @@ final class EditorDiffList {
   /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
   func present(_ mode: EditorDiff.Mode, widths: DiffSideSplit.Widths) {
     perform {
+      if presented != mode { keyComposer = nil }
       presented = mode
       (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right)
       for diff in prepared.values { diff.present(mode) }
