@@ -83,6 +83,7 @@ extension DesignSceneFixtures {
         CleanFailure(
           step: .worktree, log: "fatal: validation failed, cannot remove working tree")))
     model.clean.markFinished(path: paths[3], outcome: .succeeded(branch: "ship/…", pruned: false))
+    model.settleCleanRun()
     return model
   }
 

@@ -100,6 +100,7 @@ extension WorktreePaletteTests {
 
     p.clean.markFinished(
       path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
+    p.settleCleanRun()
     p.moveCategory(1)
     XCTAssertEqual(p.category, .clean, "一部失敗の間も切り替わらない")
   }
@@ -141,6 +142,9 @@ extension WorktreePaletteTests {
     p.clean.markFinished(
       path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
     p.confirmClean()
+    XCTAssertTrue(handed.isEmpty, "削除後の列挙が着地するまでの ↵ は再試行しない")
+    p.settleCleanRun()
+    p.confirmClean()
     XCTAssertEqual(handed.map { $0.map(\.path) }, [["/wt/a"]], "一部失敗画面では失敗分を撃ち直す")
   }
 
@@ -162,6 +166,7 @@ extension WorktreePaletteTests {
 
     p.clean.markFinished(
       path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
+    p.settleCleanRun()
     p.exitOrCancelClean()
     XCTAssertEqual(dismissed, 2, "一部失敗画面の esc は閉じる")
   }
@@ -182,11 +187,13 @@ extension WorktreePaletteTests {
     ])
     p.clean.markFinished(
       path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
+    p.settleCleanRun()
     p.openCleanFailure()
     XCTAssertEqual(opened, ["/wt/a"])
   }
 
-  /// **失敗が 1 件も無ければ選択画面へ戻り、掃除に留まる**（中断も同じ終端を通る）。
+  /// 削除後の列挙の着地までは削除中の画面に留まり、**失敗が 1 件も無ければ選択画面へ戻り、掃除に留まる**（中断も
+  /// 同じ終端を通る）。
   func testSettleReturnsToSelectionAndStaysInCleanWhenNothingFailed() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -195,6 +202,8 @@ extension WorktreePaletteTests {
       CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false)
     ])
     p.clean.markFinished(path: "/wt/a", outcome: .succeeded(branch: "a", pruned: false))
+    XCTAssertEqual(p.clean.phase, .deleting, "削除後の列挙が着地するまでは削除中")
+    XCTAssertTrue(p.isBusy, "着地までは scrim で閉じない")
 
     p.settleCleanRun()
 

@@ -177,6 +177,8 @@ final class WorktreeCleanModelTests: OrbeTestCase {
       path: "/wt/safe-b", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
     XCTAssertEqual(m.doneCount, 1)
     XCTAssertEqual(m.failedCount, 1)
+    XCTAssertEqual(m.phase, .deleting, "削除後の列挙が着地するまでは削除中")
+    m.markLanded()
     XCTAssertEqual(m.phase, .failed)
   }
 
@@ -191,7 +193,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.phase, .deleting, "撃った 1 件は完走させる")
     XCTAssertEqual(m.run?.states.last, .skipped, "未実行の待機は終端状態へ落ちる")
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: nil, pruned: false))
-    XCTAssertEqual(m.phase, .failed, "以降を撃たずに据わる")
+    XCTAssertEqual(m.run?.isSettled, true, "以降を撃たずに終わる")
     XCTAssertEqual(m.failedCount, 0, "失敗が無ければ終端は呼び手が一覧へ返す")
   }
 
@@ -203,6 +205,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: "feat/a", pruned: false))
     m.markFinished(
       path: "/wt/safe-b", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
+    m.markLanded()
     let stale = m.runToken
 
     let retry = m.retryRequests()
@@ -226,12 +229,14 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     m.cancelRun()
     let failure = CleanFailure(step: .dirty, log: "")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
+    m.markLanded()
     XCTAssertEqual(m.phase, .failed, "未実行の行が残っていても据わる")
 
     let retry = m.retryRequests()
     XCTAssertEqual(retry.map(\.path), ["/wt/safe-a"], "撃ち直すのは失敗行だけ")
     m.markRunning(path: "/wt/safe-a")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
+    m.markLanded()
 
     XCTAssertEqual(m.phase, .failed, "再び失敗しても削除中に据わらない")
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-a", "対処の導線が生きている")
@@ -245,11 +250,13 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     let failure = CleanFailure(step: .worktree, log: "fatal: nope")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
     m.markFinished(path: "/wt/safe-b", outcome: .failed(failure))
+    m.markLanded()
 
     _ = m.retryRequests()
     m.markRunning(path: "/wt/safe-a")
     m.cancelRun()
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: nil, pruned: false))
+    m.markLanded()
 
     XCTAssertEqual(m.failedCount, 1, "撃たれなかった失敗行は消えない")
     XCTAssertEqual(m.run?.states.last, .failed(failure), "理由と生ログもそのまま")
@@ -265,6 +272,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
       path: "/wt/safe-a",
       outcome: .failed(CleanFailure(step: .branch, log: "fatal: cannot lock ref")))
     m.markFinished(path: "/wt/safe-b", outcome: .succeeded(branch: nil, pruned: false))
+    m.markLanded()
 
     let retry = m.retryRequests()
 
@@ -283,6 +291,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     let failure = CleanFailure(step: .worktree, log: "fatal: nope")
     m.markFinished(path: "/wt/safe-b", outcome: .failed(failure))
     m.markFinished(path: "/wt/caution", outcome: .failed(failure))
+    m.markLanded()
 
     XCTAssertEqual(m.phase, .failed)
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-b")

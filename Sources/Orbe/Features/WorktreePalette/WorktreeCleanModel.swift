@@ -58,6 +58,10 @@ struct CleanRun: Equatable {
   var requests: [CleanDeleteRequest]
   /// `requests` と同 index の状態。
   var states: [CleanRunState]
+  /// 削除後の git の列挙の再取得が着地した。着地するまでは、全件が終わっても削除中の画面に留める——削除の終わりは
+  /// 列挙の着地で、その前に一部失敗の画面を出すと、全件成功でも失敗の件数と再試行の案内が出て、その間の再試行は
+  /// 遅れて届く前回の終わりに打ち切られる。
+  var hasLanded = false
 
   /// 終了した（実行すべきものが残っていない）。中断は待機を `.skipped` へ移すので、
   /// **終了の判定はこの 1 本だけ**——「中断したか」を別に覚えて条件を分岐させない。
@@ -106,10 +110,10 @@ final class CleanRunToken {
   /// カーソル巡回・選択の対象（使用中行と、まだ事実が揃っていない行は飛ばす）。
   var selectableRows: [CleanRow] { rows.filter { $0.group != .inUse && $0.isReady } }
 
-  /// 画面。`run` が無ければ選択、終了していれば一部失敗、それ以外は削除中。
+  /// 画面。`run` が無ければ選択、終了して削除後の列挙が着地していれば一部失敗、それ以外は削除中。
   var phase: CleanPhase {
     guard let run else { return .selecting }
-    return run.isSettled ? .failed : .deleting
+    return run.isSettled && run.hasLanded ? .failed : .deleting
   }
 
   /// 裏の分類結果を取り込む。画面は生きたまま、行ごとの `isReady` が選択可否を決める。
@@ -280,6 +284,11 @@ final class CleanRunToken {
     self.run = run
   }
 
+  /// 削除後の git の列挙の再取得が着地した（失敗があったときの終端。一部失敗の画面へ進む）。
+  func markLanded() {
+    run?.hasLanded = true
+  }
+
   /// 削除を終えて選択画面へ戻す（失敗が 1 件も無かったときの終端。分類の適用は直後の組み直しが行う）。
   func endRun() {
     run = nil
@@ -302,6 +311,7 @@ final class CleanRunToken {
       out.append(run.requests[index])
     }
     guard !out.isEmpty else { return [] }
+    run.hasLanded = false
     self.run = run
     runToken = CleanRunToken()
     failureCursor = 0
