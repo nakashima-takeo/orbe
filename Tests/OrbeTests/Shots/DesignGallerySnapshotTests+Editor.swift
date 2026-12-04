@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// エディター面の gallery。
-/// 空状態・字のボタン・入力欄の枠・差分のファイルの見出し（dark / light）・コードビュー（dark / light。一時 git リポジトリの中身で 3 種の印・丸点）。
+/// 空状態・字のボタン・入力欄の枠・コードビュー（dark / light。一時 git リポジトリの中身で 3 種の印・丸点）。
 extension DesignGallerySnapshotTests {
   func renderEditorSnapshots(dir: URL) throws {
     let stage = NSSize(width: 640, height: 480)
