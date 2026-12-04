@@ -68,6 +68,23 @@ extension SurfacePairTests {
     XCTAssertEqual(b.surface.viewport.top, RowPosition(line: 50))
   }
 
+  /// 空きと絵の差し込みを先に持つ 2 面を、後から左右の面の区画に載せれば、空きはその時点で相手の絵の高さになる（差分は、並びを
+  /// 置いてから左右の面の区画に載せる）。
+  func testTheGapTakesThePartnersZoneHeightWhenThePairJoins() throws {
+    let body = text(Array(repeating: 5, count: 40))
+    let a = try open(body, size: size)
+    let b = try open(body, size: size)
+    let box = BoxZone(height: 45)
+    a.surface.setPresentation(
+      side, rows: SurfaceRows(insertions: [RowInsertion(line: 10, content: .zone(box))]))
+    b.surface.setPresentation(
+      side, rows: SurfaceRows(insertions: [RowInsertion(line: 10, content: .gap(box))]))
+    XCTAssertEqual(b.surface.drawn.rows.heights, [0], "前提: 相手が無い間は 0")
+
+    stacks.append(stackPair(a.surface, b.surface, size: size))
+    XCTAssertEqual(b.surface.drawn.rows.heights, [45])
+  }
+
   /// 同じ行の前（行 10 の前の境）の左右の面にそれぞれスレッドがあれば、互いの空きを置き合って左右とも 2 つの高さの和になり、どちらの高さが変わっても
   /// 揃ったまま（空きは絵の差し込みだけを写すので、互いを写し合って揺れない）。
   func testThreadsOnBothSidesOfOneBoundaryStayAligned() throws {
