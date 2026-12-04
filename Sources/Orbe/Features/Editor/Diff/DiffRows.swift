@@ -143,17 +143,23 @@ enum DiffRows {
 
   /// インラインで、新しい側の面に見えている古い側の行の範囲の列。`top` は見えている先頭（差し込んだ行だけを数えた座標
   /// → `TextSurface.lineRow(of:)`）、`runs` は見えている新しい側の行の区間の列（畳みで割れた続きの範囲。上から）。範囲は
-  /// 区間ごとに 1 つで、区間の頭（最初の区間は先頭の段の次）に出る古い側の行から、区間の最後の行の次の行の所に出る古い側の
-  /// 行まで。インラインに出る古い側の行は単調に増え、1 段に高々 1 行なので、範囲は区間ごとに見えている段の数 `count` 行
-  /// までに切る。
+  /// 区間ごとに 1 つで、区間の頭に出る古い側の行から、区間の最後の行の次の行の所に出る古い側の行まで。最初の区間の頭は、
+  /// 見えている先頭がその区間の中なら先頭の段の次（先頭が区間より上の帯の上なら区間の頭のまま）。見えている新しい側の行が
+  /// 無い（見えているのが削除行の差し込みの中だけ）なら、見えている先頭の段の次から 1 つの範囲。インラインに出る古い側の行は
+  /// 単調に増え、1 段に高々 1 行なので、範囲は区間ごとに見えている段の数 `count` 行までに切る。
   static func oldLines(
     from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ hunks: [LineHunk]
   ) -> [ClosedRange<Int>] {
-    runs.enumerated().map { index, run in
-      let start = anchor(at: index == 0 ? top : LineRow(line: run.lowerBound), hunks, side: false)
-        .line
+    let count = max(0, count)
+    guard !runs.isEmpty else {
+      let start = anchor(at: top, hunks, side: false).line
+      return [start...(start + count)]
+    }
+    return runs.enumerated().map { index, run in
+      let head = index == 0 && top.line >= run.lowerBound ? top : LineRow(line: run.lowerBound)
+      let start = anchor(at: head, hunks, side: false).line
       let end = anchor(at: LineRow(line: run.upperBound + 1), hunks, side: false).line
-      return start...max(start, min(end, start + max(0, count)))
+      return start...max(start, min(end, start + count))
     }
   }
 

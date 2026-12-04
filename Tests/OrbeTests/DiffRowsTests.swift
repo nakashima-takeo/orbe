@@ -141,14 +141,17 @@ final class DiffRowsTests: OrbeTestCase {
     XCTAssertEqual(
       DiffRows.oldLines(from: LineRow(line: 0), runs: [0...1, 12...12], count: 3, sample),
       [0...3, 5...6], "区間の下の削除行を含み、畳みの下の区間は区間の頭の古い側の行から")
+    XCTAssertEqual(
+      DiffRows.oldLines(from: LineRow(line: 1), runs: [5...10], count: 3, sample), [4...5],
+      "見えている先頭が最初の区間より上の帯の上なら、区間の頭の古い側の行から")
     let removed = DiffRows.hunks(
       old: TextRope(lines((0..<199).map(String.init))), new: nil, limit: EditorDiff.hunkLimit)
     XCTAssertEqual(
       DiffRows.oldLines(
-        from: LineRow(line: 0, offset: -100), runs: [0...0], count: 40, removed), [100...140],
+        from: LineRow(line: 0, offset: -100), runs: [], count: 40, removed), [100...140],
       "消したファイルの途中は、見えている削除行から")
     XCTAssertEqual(
-      DiffRows.oldLines(from: LineRow(line: 0, offset: .min), runs: [0...0], count: 40, removed),
+      DiffRows.oldLines(from: LineRow(line: 0, offset: .min), runs: [], count: 40, removed),
       [0...40],
       "消したファイルの頭")
   }
