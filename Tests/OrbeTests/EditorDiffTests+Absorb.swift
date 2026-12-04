@@ -73,8 +73,9 @@ extension EditorDiffTests {
 
     XCTAssertTrue(destDiff.document === a, "行き先の diff は元の未保存の文書を使う")
     XCTAssertEqual(dest.group.editor.documents.map(\.url), [b.url, a.url])
+    let surface = try engine(a.surface)
     pumpMain(
-      until: { destDiff.newSurface === a.surface },
+      until: { surface.place.view.isDescendant(of: dest.group.view.editor) },
       "見せている diff は、勝った文書で並びを置けたらその面を出す")
     XCTAssertEqual(dest.group.editor.documents.map(\.isDirty), [true, true], "未保存が割れない")
     XCTAssertEqual(dest.group.unsavedDocuments().count, 2, "確認は実体ごとに 1 件")

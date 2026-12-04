@@ -146,12 +146,6 @@ final class EditorDiffList {
   /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
 
-  /// 区画 `key` の中身に出している、表示できない理由の一文（出していなければ nil）。
-  func notice(of key: EditorDiff.Key) -> L10nKey? {
-    guard case .unavailable(let reason)? = prepared[key]?.content else { return nil }
-    return reason.notice(key.kind)
-  }
-
   /// 区画 `key` を畳んでいるか。
   func isCollapsed(_ key: EditorDiff.Key) -> Bool { states[key]?.collapsed ?? false }
 

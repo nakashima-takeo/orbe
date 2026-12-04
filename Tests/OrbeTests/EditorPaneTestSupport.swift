@@ -5,6 +5,7 @@ import SwiftUI
 import XCTest
 
 @testable import Orbe
+@testable import OrbeEditorEngine
 
 /// エディター面の pane を窓に載せて調べるテストの共通の足場。
 extension OrbeTestCase {
@@ -222,9 +223,13 @@ extension EditorDiff {
 }
 
 extension EditorPaneView {
-  /// 本体の個別の差分の区画に出している、表示できない理由の一文（出していなければ nil）。
+  /// 本体の個別の差分の区画に、面の並びが描いている、表示できない理由の一文（描いていなければ nil）。
   var diffNotice: L10nKey? {
-    diff.flatMap { diffList?.notice(of: $0.id) }
+    guard let key = diff?.id, let stack = diffList?.stack as? MetalSurfaceStack,
+      let index = stack.indexByID[AnyHashable(key)],
+      case .picture(let entry) = stack.sections[index].body
+    else { return nil }
+    return (entry.zone as? DiffNoticeZone)?.key
   }
 }
 
