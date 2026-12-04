@@ -120,7 +120,7 @@ struct WorktreePaletteCard: View {
           .fixedSize()
           .padding(.leading, gap)
       case .clean:
-        Text(l10n.string(.worktreePaletteQueryPlaceholder))
+        Text(l10n.string(placeholderKey))
           .font(Font.theme.title)
           .foregroundStyle(Color.theme.textMuted)
           .opacity(Theme.Opacity.disabled)
