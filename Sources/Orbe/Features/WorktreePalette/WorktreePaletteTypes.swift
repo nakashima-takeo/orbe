@@ -10,7 +10,13 @@ enum WorktreePaletteAction: Equatable {
   case startItem(kind: GitHubItemKind, number: Int)
 }
 
-/// worktree パレットの右ペインの中身。カテゴリと、最新化・ベースを選ぶ画面のモデルの有無から導く。
+/// 右ペインに重なる画面とその状態。同時に重なるのは 1 つだけ。
+enum WorktreePaletteSubscreen {
+  case refresh(WorktreePaletteRefreshModel)
+  case basePicker(WorktreeBasePickerModel)
+}
+
+/// worktree パレットの右ペインの中身。カテゴリと、重なっている画面（`WorktreePaletteSubscreen`）から導く。
 enum WorktreePaletteMode: Equatable {
   case list, clean
   /// 遅れたローカルブランチを最新化してから開くかを選ぶ画面。

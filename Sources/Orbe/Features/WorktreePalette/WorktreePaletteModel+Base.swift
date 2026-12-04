@@ -3,6 +3,11 @@ import Foundation
 /// ベースの選択（⇧⇥ の巡回・ベースを選ぶ画面の決定）と、入力欄の ↵ の振り分け。選択はインデックスではなく役割で
 /// 持つ——選択肢の増減（fetch の着地で前回が現れる等）で、別のベースを指さない。
 extension WorktreePaletteModel {
+  /// ベースを選ぶ画面の状態。ベースを選ぶ画面が重なっていなければ nil。
+  var basePicker: WorktreeBasePickerModel? {
+    if case .basePicker(let model)? = subscreen { return model }
+    return nil
+  }
 
   /// 今の選択肢。選んだ役割が列に無ければ（未選択・組み直しで消えた）初期規則の役割。
   var selectedBaseChoice: WorktreeBaseChoice? {
@@ -59,14 +64,13 @@ extension WorktreePaletteModel {
 
   /// ベースを選ぶ画面へ入る。フォーカス先は一覧と同じ入力欄のまま（中身だけが替わる）。
   func enterBasePicker() {
-    basePicker = WorktreeBasePickerModel(candidates: source.repository?.baseCandidates ?? [])
-    focus()
+    enter(.basePicker(WorktreeBasePickerModel(candidates: source.repository?.baseCandidates ?? [])))
   }
 
   /// ベースを選ぶ画面の esc。選ばずに戻る。
   func exitBasePicker() {
-    basePicker = nil
-    focus()
+    guard basePicker != nil else { return }
+    leaveSubscreen()
   }
 
   /// ベースを選ぶ画面の ↵。カーソルのブランチをベースに決めて一覧へ戻る。

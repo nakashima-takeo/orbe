@@ -7,8 +7,13 @@ struct WorktreePaletteItemStart: Equatable {
   let firstInput: WorktreePaletteFirstInput.Subject?
 }
 
-/// Issue・PR の行の決定と、その行の用意の仕方。
+/// 選択中の行と、Issue・PR の行の決定・その行の用意の仕方。
 extension WorktreePaletteModel {
+  /// 選択中の行（フッターと下部プレビューが表示に使う）。
+  var selectedItem: WorktreePaletteItem? {
+    items.indices.contains(selected) ? items[selected] : nil
+  }
+
   /// 一覧のリポジトリでの項目の ID。
   func itemID(_ item: GitHubOpenItem) -> GitHubItemID? {
     source.repository?.gitHub.repo.flatMap { GitHubItemID(repo: $0.value, number: item.number) }

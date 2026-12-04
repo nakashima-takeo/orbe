@@ -24,12 +24,8 @@ import SwiftUI
   }
   /// 掃除の状態。パレットを開いている間ずっと保つ。
   let clean = WorktreeCleanModel()
-  /// 最新化画面の状態。入るたびにブランチの事実（遅れと相対日時）から作り直し、出るときに捨てる。書くのは画面の
-  /// 出入り（`WorktreePaletteModel+Refresh.swift`）だけ。
-  var refresh: WorktreePaletteRefreshModel?
-  /// ベースを選ぶ画面の状態。入るたびに候補から作り直し、出るときに捨てる。書くのは画面の出入り
-  /// （`WorktreePaletteModel+Base.swift`）だけ。
-  var basePicker: WorktreeBasePickerModel?
+  /// 右ペインに重なっている画面。入るたびに作り直し、出るときに捨てる。書くのは `enter(_:)` と `leaveSubscreen()` だけ。
+  private(set) var subscreen: WorktreePaletteSubscreen?
   /// 選択とホバー追従ガード（汎用パレットと共有する `ModalSelection`）。
   private var selection = ModalSelection(0) {
     didSet { updateSelectedItemPlan() }
@@ -49,18 +45,26 @@ import SwiftUI
     self.openedAt = openedAt
   }
 
-  /// 右ペインの中身。最新化・ベースを選ぶ画面のモデルがあればその画面、無ければカテゴリが決める。
+  /// 右ペインの中身。重なっている画面があればその画面、無ければカテゴリが決める。
   var mode: WorktreePaletteMode {
-    if refresh != nil { return .refresh }
-    if basePicker != nil { return .basePicker }
-    return category == .clean ? .clean : .list
+    switch subscreen {
+    case .refresh?: .refresh
+    case .basePicker?: .basePicker
+    case nil: category == .clean ? .clean : .list
+    }
   }
 
-  /// git の列挙が一度完了した（false の間はスケルトン行を出す）。
-  var hasLoadedOnce: Bool { source != .loading }
+  /// 右ペインに画面を重ねる（重なっていた画面は捨てる）。
+  func enter(_ screen: WorktreePaletteSubscreen) {
+    subscreen = screen
+    focus()
+  }
 
-  /// 作成行の名前と作成先の衝突の規則。リポジトリでなければ nil。
-  var newBranchRules: WorktreeNewBranchRules? { source.repository?.rules }
+  /// 重なっている画面を捨てて一覧へ戻る。
+  func leaveSubscreen() {
+    subscreen = nil
+    focus()
+  }
 
   /// 可視行の中での位置を表す選択 index。ホバー追従以外の代入はモダリティを `.keyboard` へ戻す（→ `ModalSelection`）。
   var selected: Int {
@@ -220,11 +224,6 @@ import SwiftUI
     L10n.string(.worktreePaletteMainTag, $0)
   }
 
-  /// 選択中の行（フッターと下部プレビューが表示に使う）。
-  var selectedItem: WorktreePaletteItem? {
-    items.indices.contains(selected) ? items[selected] : nil
-  }
-
   /// 決定の唯一の経路（↵ と行タップが共に通る）。入力ロック中・範囲外では実行しない。
   /// 選択を対象行へ確定してから、同じ行のアクションをそのまま実行する（選択更新と実行の対象がずれない）。
   /// 外（`onExecute`）へ渡すのは行き先と最初の入力の元だけ。ベースが「ほか…」の作成はベースを選ぶ画面へ入る。
@@ -336,7 +335,7 @@ import SwiftUI
   /// 左レールの切り替えをロックしている（作成中・保留した ↵ の待ち・最新化の確認・ベースを選ぶ画面・掃除の削除中
   /// と一部失敗）。git の外ではカテゴリが無い。
   var isCategoryLocked: Bool {
-    isLocked || refresh != nil || basePicker != nil
+    isLocked || subscreen != nil
       || (category == .clean && clean.phase != .selecting) || source.repository == nil
   }
 

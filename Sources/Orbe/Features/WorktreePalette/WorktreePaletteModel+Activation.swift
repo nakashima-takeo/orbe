@@ -14,6 +14,12 @@ enum WorktreePalettePendingActivation: Equatable {
 
 /// ↵ の決定と預かり。
 extension WorktreePaletteModel {
+  /// git の列挙が一度完了した（false の間はスケルトン行を出す）。
+  var hasLoadedOnce: Bool { source != .loading }
+
+  /// 作成行の名前と作成先の衝突の規則。リポジトリでなければ nil。
+  var newBranchRules: WorktreeNewBranchRules? { source.repository?.rules }
+
   /// ↵ による決定。左レールに居れば一覧へ移るだけ。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、
   /// 決まった時点で実行する（`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
   func activate() {
