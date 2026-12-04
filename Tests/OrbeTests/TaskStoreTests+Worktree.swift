@@ -7,8 +7,8 @@ import XCTest
 /// 外した Issue・PR の記録、PR の自動の結び付け `linkFromBranch` を固定する。
 ///
 /// 壊れると何が起きるか: 1 つの worktree が 2 つのタスクに付くと、その worktree で動く agent の札も PR の
-/// 自動の結び付けも、どのタスクのものか決まらない。`begin` が前の持ち主から外さないと、次の起動で tasks.json
-/// ごと退避され一覧が空で始まる。外した PR を覚えないと、人が外した PR が ⌘⇧X を開くたびに付き直る。
+/// 自動の結び付けも、どのタスクのものか決まらない。`begin` がほかのタスクの worktree を黙って奪うと、その
+/// タスクの agent の札と PR の自動の結び付けが消える。外した PR を覚えないと、人が外した PR が ⌘⇧X を開くたびに付き直る。
 extension TaskStoreTests {
   private var worktree: TaskWorktree { TaskWorktree(key: "/repo/wt/issue-221") }
 
@@ -62,9 +62,8 @@ extension TaskStoreTests {
     let store = TaskStore()
     let task = try store.add(draft("a"))
 
-    let previous = try store.begin(task.id, worktree: worktree)
+    try store.begin(task.id, worktree: worktree)
 
-    XCTAssertNil(previous, "前の持ち主はいない")
     XCTAssertEqual(store.tasks.first?.status, .inProgress)
     XCTAssertEqual(store.tasks.first?.worktree, worktree)
     XCTAssertEqual(relaunched().tasks, store.tasks, "保存される")
@@ -79,17 +78,18 @@ extension TaskStoreTests {
     XCTAssertEqual(store.tasks.first?.status, .inProgress)
   }
 
-  /// 付け替えは 1 つの変異で起こり、読み直した一覧も不変条件を満たす（退避されない）。
-  func testBeginMovesTheWorktreeFromItsPreviousOwner() throws {
+  /// ほかのタスクが持つ worktree では始められず、持ち主に残る。
+  func testBeginRejectsAWorktreeAnotherTaskHolds() throws {
     let store = TaskStore()
-    let owner = try store.add(draft("owner") { $0.worktree = worktree })
+    _ = try store.add(draft("owner") { $0.worktree = worktree })
     let task = try store.add(draft("a"))
 
-    let previous = try store.begin(task.id, worktree: worktree)
+    XCTAssertThrowsError(try store.begin(task.id, worktree: worktree)) { error in
+      guard case .invalid = error as? TaskStoreError else { return XCTFail("\(error)") }
+    }
 
-    XCTAssertEqual(previous, owner.id, "外した前の持ち主を返す")
-    XCTAssertEqual(store.tasks.map(\.worktree), [nil, worktree])
-    XCTAssertEqual(relaunched().tasks.map(\.worktree), [nil, worktree], "読み直しても付け替わったまま")
+    XCTAssertEqual(store.tasks.map(\.worktree), [worktree, nil])
+    XCTAssertEqual(store.tasks.first { $0.id == task.id }?.status, .todo, "始めない")
   }
 
   func testBeginOnAMissingTaskLeavesTheOwnerUntouched() throws {

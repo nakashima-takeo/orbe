@@ -82,21 +82,15 @@ enum TaskStoreError: Error, Equatable {
     }
   }
 
-  /// 作業を始めた（`start_task`）。`worktree` を付け（ほかのタスクが持っていればそこから外し）、未着手・完了なら
-  /// 進行中にする（完了から戻すので待ちは無い）。一度だけ保存する——付け替えを 2 回の変異に分けると、
-  /// 間に読んだ agent に不変条件の破れか「どちらも持たない」状態が見える。外した前の持ち主の ID を返す。
-  @discardableResult func begin(_ id: Int, worktree: TaskWorktree) throws(TaskStoreError) -> Int? {
+  /// 作業を始めた（`start_task`）。`worktree` を付け、未着手・完了なら進行中にする（完了から戻すので待ちは
+  /// 無い）。`worktree` をほかのタスクが持っていれば拒む。
+  func begin(_ id: Int, worktree: TaskWorktree) throws(TaskStoreError) {
     guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw .notFound(id) }
-    let previous = tasks.firstIndex { $0.id != id && $0.worktree == worktree }
-    if let previous {
-      tasks[previous].worktree = nil
-      tasks[previous].worktreeBranch = nil
-    }
+    try Self.checkWorktree(worktree, of: id, against: tasks)
     tasks[index].worktree = worktree
     tasks[index].worktreeBranch = worktree.currentBranch
     tasks[index].status = .inProgress
     persist()
-    return previous.map { tasks[$0].id }
   }
 
   /// 画面の付け替え・選んで結び付ける。その項目をどのタスクが持っていても外し、`id` のタスクの結び付きの

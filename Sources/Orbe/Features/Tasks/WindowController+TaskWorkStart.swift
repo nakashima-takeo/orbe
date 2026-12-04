@@ -123,8 +123,10 @@ extension WindowController {
           message:
             "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"))
     }
-    do {
+    do throws(TaskStoreError) {
       try taskStore.begin(taskId, worktree: worktree)
+    } catch .invalid(let message) {
+      return .failure(ControlError(code: -32602, message: message))
     } catch {
       return .failure(Self.taskNotFound(taskId))
     }
