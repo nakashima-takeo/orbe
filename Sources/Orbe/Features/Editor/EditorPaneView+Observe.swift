@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 
 /// 文書の「変わった」の扇出と、出現の強調・一致の地への配線。文書側の closure は単一のまま、ここが検索・出現の強調・
-/// diff・プロジェクト検索へ配る（裏から届いた問いの結果も）。一致の地は 2 つの出どころ（ファイル内検索とプロジェクト検索）の
+/// プロジェクト検索へ配る（裏から届いた問いの結果も）。一致の地は 2 つの出どころ（ファイル内検索とプロジェクト検索）の
 /// 和を面へ押す（`pushFindGround`）。
 extension EditorPaneView {
   /// 文書の知らせを、本体で編集する文書（`editedDocument`）へ結ぶ。前に結んだ文書と同じなら何もしない。替わったときだけ
@@ -18,8 +18,8 @@ extension EditorPaneView {
     projectSearch.documentDidShow(next)
   }
 
-  /// 文書 `document` の「変わった」を検索・出現の強調・差分・プロジェクト検索へ配る。ファイル内検索と出現の強調は差分の
-  /// 本体では相手の文書を持たないので、配っても何もしない。見えている範囲は、差分が見せている間だけ自分で追う。
+  /// 文書 `document` の「変わった」を検索・出現の強調・プロジェクト検索へ配る。ファイル内検索と出現の強調は差分の
+  /// 本体では相手の文書を持たないので、配っても何もしない。本文と見えている範囲は、差分が見せている間だけ自分で追う。
   private func observe(_ document: EditorDocument, _ on: Bool) {
     document.onSelectionChange =
       on
@@ -35,7 +35,6 @@ extension EditorPaneView {
         guard let self else { return }
         search.textDidChange(edits)
         occurrences.textDidChange()
-        diffList?.diff(using: document)?.documentTextDidChange()
         projectSearch.documentDidEdit(document, edits)
       } : nil
     document.onAnalysis =

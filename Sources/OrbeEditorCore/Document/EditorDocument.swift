@@ -78,6 +78,8 @@ public final class EditorDocument {
   /// 本文が変わった。面の編集の束ごとに 1 回、適用した順の編集の列（どれもその直前の本文の座標で、行の増減が分かる行と桁
   /// つき）で、写しと役割の更新の後に届く——受け手は列を順に畳めば、束の途中の本文を見ずに今の本文へ追いつく。
   public var onTextChange: (([VersionedEdit]) -> Void)?
+  /// 本文が変わった（`onTextChange` の後。文書を新しい側に見せている差分が受ける）。
+  public var onEdit: (() -> Void)?
   /// 区間の列の問い（`analyze`）の結果（今の本文の上へずらしたもの）。問いが今と違うかは受け手が見る。
   public var onAnalysis: ((AnalysisRequest, [NSRange]) -> Void)?
 
@@ -366,6 +368,7 @@ extension EditorDocument: TextSurfaceDelegate {
       log.discard(through: version)
     }
     onTextChange?(applied)
+    onEdit?()
   }
 
   private func apply(_ edit: TextEdit) -> VersionedEdit {
@@ -384,17 +387,5 @@ extension EditorDocument: TextSurfaceDelegate {
   public func surfaceDidChangeViewport(_ surface: any TextSurface) {
     reception.setVisible(surface.viewport.lines)
     onViewportChange?()
-  }
-
-  public func surfaceDidChangeSelection(_ surface: any TextSurface) {
-    onSelectionChange?()
-  }
-
-  public func surface(_ surface: any TextSurface, focusDidChange focused: Bool) {
-    onFocusChange?(focused)
-  }
-
-  public func surfaceContent(_ surface: any TextSurface) -> SurfaceContent {
-    SurfaceContent(text: text, roles: roles, version: version)
   }
 }

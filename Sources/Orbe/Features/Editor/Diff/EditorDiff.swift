@@ -149,9 +149,10 @@ final class EditorDiff {
     }
   }
 
-  /// 新しい側の文書のハンクと見えている範囲を追い、行差分の上限を diff の上限にする（見せている間だけ）。
+  /// 新しい側の文書のハンク・本文・見えている範囲を追い、行差分の上限を diff の上限にする（見せている間だけ）。
   private func follow(_ document: EditorDocument) {
     document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
+    document.onEdit = { [weak self] in self?.documentTextDidChange() }
     document.onViewportChange = { [weak self] in self?.viewportDidChange() }
     document.hunkLimit = Self.hunkLimit
   }
@@ -177,10 +178,11 @@ final class EditorDiff {
     if let document { release(document) }
   }
 
-  /// 文書のハンクと見えている範囲を追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は
+  /// 文書のハンク・本文・見えている範囲を追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は
   /// 戻さない——次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
   private func release(_ document: EditorDocument) {
     document.onHunksChange = nil
+    document.onEdit = nil
     document.onViewportChange = nil
     document.hunkLimit = LineDiff.gutter
   }
@@ -204,7 +206,7 @@ final class EditorDiff {
   /// 新しい側の文書の本文が変わった（diff の中の編集・外部変更の差し替え）。古い側が文書の底ではない diff
   /// （`oldReplacesWhole`）は、並びを今の行の数で置き直す。この diff では、新しい側の文書は底を持たず、ハンクの知らせも
   /// 来ない。
-  func documentTextDidChange() {
+  private func documentTextDidChange() {
     guard presented != nil, oldReplacesWhole else { return }
     sourcesDidChange()
   }
