@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレット（⌘T）の入力欄のキーの入口 `WorktreePaletteFieldKeys.handle` に、キーストローク 1 回分の値を直接渡して、一覧の画面・
+/// worktree パレットの入力欄のキーの入口 `WorktreePaletteFieldKeys.handle` に、キーストローク 1 回分の値を直接渡して、一覧の画面・
 /// 左レール・ベースを選ぶ画面のキーが意図した操作になり、入力欄から焦点を逃がさないよう握ることを固定する。
 ///
 /// 壊れると何が起きるか: ⇧⇥ が起動先を回す・⇥ がベースを回す。⇥・⇧⇥ で焦点が入力欄から外へ逃げて、↑↓ と打鍵が効かなくなる。

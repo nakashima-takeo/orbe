@@ -87,7 +87,7 @@ enum GitHubRemoteLedger: Equatable {
   }
 }
 
-/// ブランチの同一性を求める唯一の口。⌘T の clean の PR の事実とブランチの PR の問い合わせ先が、同じこの型を通る。
+/// ブランチの同一性を求める唯一の口。worktree パレットの clean の PR の事実とブランチの PR の問い合わせ先が、同じこの型を通る。
 ///
 /// ローカルブランチは（push 先の remote の正式名, ローカル名）。PR の head は自分が push したブランチ
 /// なので、git が push 先として解決する remote がそのリポジトリになる——base（`origin/main`）や積み上げ元を

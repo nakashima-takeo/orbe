@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘⇧X の「agent に任せる」と行の「agent を開く」の flow（ファイル分割の拡張）。撮り方は `hostedTaskPaletteFlow`（窓に載せ、
+/// タスク画面の「agent に任せる」と行の「agent を開く」の flow（ファイル分割の拡張）。撮り方は `hostedTaskPaletteFlow`（窓に載せ、
 /// 焦点を実物どおりに当てる）。
 extension DesignFlowSnapshotTests {
   /// 打つ（入力欄の中にキーの案内が出る）→ ⌘↵ が断られる（claude が無い。打った文が残り、フッターに赤）→

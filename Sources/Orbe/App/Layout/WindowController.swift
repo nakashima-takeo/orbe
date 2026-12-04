@@ -79,7 +79,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var automationStore: AutomationStore { automationRunner.store }
   // 自動化の試走の係（自動化ごとに 1 つ、メモリだけ）。
   private(set) lazy var automationTrials = AutomationTrials(runner: automationRunner)
-  // worktree ごとに動いている agent の索引。flushChrome が作り直し、タスク画面と ⌘T が読む。
+  // worktree ごとに動いている agent の索引。flushChrome が作り直し、タスク画面と worktree パレットが読む。
   let worktreeAgents = WorktreeAgentActivity()
   let agentSessionTabs = AgentSessionTabs()
   private lazy var waitConditions = WaitConditionWatcher(store: taskStore) { [weak self] in
@@ -287,6 +287,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     return tab
   }
 
+  /// 今の workspace に shell のタブを開く（場所は選んでいるタブの cwd、無ければ workspace の root）。
+  /// ⌘T とタブ追加メニューの `shell` の行が呼ぶ。
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
@@ -322,7 +324,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshAttentionSnapshot()  // Attention 一覧も同じ coalesce 契機で追従（WindowController+Attention）
     refreshClosedAgentsPalette()  // ⇧⌘T の一覧も同じ契機で追従（WindowController+ClosedAgents）
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
-    refreshWorktreeAgents()  // タスク画面と ⌘T の agent の札も同じ契機で追従
+    refreshWorktreeAgents()  // タスク画面と worktree パレットの agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
   }
 

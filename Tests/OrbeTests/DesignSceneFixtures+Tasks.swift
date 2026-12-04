@@ -70,7 +70,7 @@ extension DesignSceneFixtures {
         links: [taskLink(.issue, "orbe", 218)]),
       task(6, "デザインレビューの返事を待つ", created: 1, waiting: ("先方の確認", 0), workspace: ws[0]),
       task(7, "先月の請求書を送る", created: 0, due: "2025-10-09", workspace: ws[0]),
-      task(8, "ヘルプに ⌘⇧X を載せる", .done, created: 14, workspace: ws[0], by: "claude"),
+      task(8, "ヘルプを整える", .done, created: 14, workspace: ws[0], by: "claude"),
       task(9, "請求書のひな形を作る", .done, created: 13),
       task(10, "ブランチ名の検証を直す", .done, created: 12, workspace: ws[0]),
     ]

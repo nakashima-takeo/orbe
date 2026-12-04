@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘T で Issue・PR の行を決定し、その番号と URL を最初の入力として渡すとき（`⌘I` がオン）に、ウィンドウが開く
+/// worktree パレットで Issue・PR の行を決定し、その番号と URL を最初の入力として渡すとき（`⌘I` がオン）に、ウィンドウが開く
 /// タブの起動コマンド。
 ///
 /// 壊れると何が起きるか: Issue・PR から始めた agent が、何に取り掛かるかを知らないまま起動する。shell のタブに、

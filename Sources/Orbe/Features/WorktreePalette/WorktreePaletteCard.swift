@@ -7,7 +7,7 @@ enum WorktreePaletteFocus: Hashable {
   case field, card
 }
 
-/// worktree パレットのカード本体。ヘッダ（❯＋入力欄＋`⌘T`）→ 本体（左レール＋右ペイン）→ フッター。
+/// worktree パレットのカード本体。ヘッダ（❯＋入力欄＋開くキー）→ 本体（左レール＋右ペイン）→ フッター。
 /// 本体の高さは `min(422, 窓に収まる高さ)` の固定で、内容に合わせて伸び縮みしない。右ペインは画面ごとに
 /// 中身が替わる——一覧（行＋下部プレビュー）・掃除（行＋下部プレビュー）・最新化の確認・ベースを選ぶ画面。
 /// git の外では左レールと下部プレビューを出さず、「このディレクトリ」の 1 行だけをカード全幅に出す。
@@ -110,7 +110,7 @@ struct WorktreePaletteCard: View {
       switch model.mode {
       case .list:
         Spacer(minLength: Theme.Space.step)
-        keyCap("⌘T").padding(.leading, gap)
+        openingKeyCap.padding(.leading, gap)
       case .basePicker:
         Spacer(minLength: Theme.Space.step)
         Text(l10n.string(.worktreeCleanBack))
@@ -126,7 +126,7 @@ struct WorktreePaletteCard: View {
           .opacity(Theme.Opacity.disabled)
           .lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
-        keyCap("⌘T").padding(.leading, gap)
+        openingKeyCap.padding(.leading, gap)
       case .refresh:
         if let refresh = model.refresh { WorktreePaletteRefreshHeader(model: refresh) }
       }
@@ -136,10 +136,11 @@ struct WorktreePaletteCard: View {
     .background(chromeProbe)
   }
 
-  /// 開いたキーのキーキャップ（右上の `⌘T`）。
-  private func keyCap(_ text: String) -> some View {
-    Text(text)
+  /// このパレットを開くキーのキーキャップ（右上）。
+  private var openingKeyCap: some View {
+    Text(verbatim: HelpCatalog.key(for: .showWorktreePalette))
       .font(Font.theme.meta)
+      .tracking(0.5)
       .foregroundStyle(Color.theme.textMuted)
       .lineLimit(1)
       .fixedSize()
@@ -166,7 +167,7 @@ struct WorktreePaletteCard: View {
       )
       .onChange(of: model.query) { model.onQueryChanged() }
       // 実行＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。行タップと同じ決定 funnel。
-      // 押し続けた ↵ のリピートでは確定しない（タスク画面〔⌘⇧X〕で ⌘↵ を押し始めて ⌘T に替わっても、押し続けたリピートで行を開かない）。
+      // 押し続けた ↵ のリピートでは確定しない（タスク画面で ⌘↵ を押し始めて worktree パレットに替わっても、押し続けたリピートで行を開かない）。
       .onSubmitIgnoringKeyRepeat { model.submit() }
       .onKeyPress { WorktreePaletteFieldKeys.handle(KeyInput($0), model: model) }
       .background(WorktreePaletteFieldCaretOnReturn(focus: focus))

@@ -5,7 +5,7 @@ import XCTest
 
 /// provider が git の事実から組む、作成行とベースのバーの材料と「今の worktree」（実 git の一時リポジトリ）。
 /// 壊れると、git が受け付けない名前や git に拒まれる作成先に作成行が出る・消えたブランチを「前回」として
-/// 出す・非 git で ⌘T ↵ が空振りする・⌘T ↵ が今いるのと別の worktree を開く、のどれかになる。
+/// 出す・非 git でパレットの ↵ が空振りする・パレットの ↵ が今いるのと別の worktree を開く、のどれかになる。
 @MainActor
 final class WorktreePaletteProviderTests: OrbeTestCase {
   private var dir: URL!

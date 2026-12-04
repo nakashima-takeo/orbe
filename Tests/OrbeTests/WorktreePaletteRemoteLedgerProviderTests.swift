@@ -196,7 +196,7 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertFalse(row.vocabulary.contains(.openPR(6)), "他人の fork のレビュー中 PR は事実にしない")
   }
 
-  /// ⌘T が自分で gh に問うのは認証確認・正式名・clean の対象のブランチの PR だけ。open な Issue・PR の一覧は
+  /// worktree パレットが自分で gh に問うのは認証確認・正式名・clean の対象のブランチの PR だけ。open な Issue・PR の一覧は
   /// 置き場（`GitHubOpenLists`）が取る。
   func testOpeningAsksGitHubOnlyForCleanFactsAndLeavesOpenListsToTheStore() throws {
     addRemote("origin", "me/r")

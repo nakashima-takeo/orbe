@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘T が open な Issue・PR の一覧（タスク画面と共有する置き場 `GitHubOpenLists`）を読む経路。本体の worktree を基点に
+/// worktree パレットが open な Issue・PR の一覧（タスク画面と共有する置き場 `GitHubOpenLists`）を読む経路。本体の worktree を基点に
 /// 置き場を開き、届いた一覧を一覧の元の GitHub の部分へ反映し、PR の用意の仕方を決め、Branches の行に PR を重ねる。
 ///
 /// 壊れると何が起きるか: パレットに Issue・PR が出ない、または置き場の更新が届いても再描画しない。別の worktree から

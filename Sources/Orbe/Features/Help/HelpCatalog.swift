@@ -1,17 +1,20 @@
 import Foundation
 
-/// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。
-/// 掲載内容の真実の出所（どれも手動棚卸し）は、chrome キー・メニュー・libghostty の既定・面の中のキー（エディター面の
-/// ソース管理のメッセージ欄）・修飾のジェスチャ（⌘⌘・⌥ の長押し）。
+/// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。ほかの画面のキーヒントもここから引く。
+/// Orbe が割り当てるキー（`Keybindings`）の行は命令を持ち、割り当てとの一致はテストが守る。
+/// 手で棚卸しするのは命令を持たない行（メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理の
+/// メッセージ欄〕・修飾のジェスチャ〔⌘⌘・⌥ の長押し〕）だけ。
 /// 表示キー表記・ラベル・カテゴリ・combo はプレゼンテーション情報でコードから導出できないため
 /// 静的に持ち、内部整合（combo⊆KB・厳選⊆カテゴリ行・表示キー一意）は HelpCatalogTests が機械保証する。
-/// 掲載内容で機械保証があるのはタブ左右移動の「矢印が主・括弧が従」だけ（提示の意思決定のため）。
+/// 載せ方の決まりのうち、機械保証があるのは、タブ左右移動の「矢印が主・括弧が従」（厳選は矢印だけ・一覧は矢印が先）だけ。
 enum HelpCatalog {
   /// 一覧の 1 行（1 バインド。同義コマンドの別キーも独立行）。
+  /// `action` はこのキーで `Keybindings` が返す命令。Orbe が割り当てないキーは nil。
   /// `combo` はキーボード可視化で点灯する物理キー id 列（`keyboard` の id 語彙）。
   struct Row {
     let key: String
     let label: L10nKey
+    let action: ChromeAction?
     let combo: [String]
   }
 
@@ -27,62 +30,99 @@ enum HelpCatalog {
     Group(
       title: .helpCatGeneral,
       rows: [
-        Row(key: "⌘H", label: .helpShortcutHelp, combo: ["cmd", "h"]),
-        Row(key: "⌘,", label: .helpShortcutSettings, combo: ["cmd", ","]),
-        Row(key: "⌘E", label: .helpShortcutToggleEditorFace, combo: ["cmd", "e"]),
+        Row(key: "⌘H", label: .helpShortcutHelp, action: .toggleHelp, combo: ["cmd", "h"]),
+        Row(key: "⌘,", label: .helpShortcutSettings, action: .showSettings, combo: ["cmd", ","]),
+        Row(
+          key: "⌘E", label: .helpShortcutToggleEditorFace, action: .toggleEditorFace,
+          combo: ["cmd", "e"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
         // ⌘⌘ とこの 2 行）。
-        Row(key: "⌥", label: .helpShortcutPeekTerminal, combo: ["opt"]),
-        Row(key: "⌘S", label: .helpShortcutSaveDocument, combo: ["cmd", "s"]),
-        Row(key: "⌘B", label: .helpShortcutToggleEditorSidebar, combo: ["cmd", "b"]),
-        Row(key: "⌘P", label: .helpShortcutToggleEditorItemList, combo: ["cmd", "p"]),
-        Row(key: "⌘⇧F", label: .helpShortcutFindInProject, combo: ["cmd", "shift", "f"]),
-        Row(key: "↵", label: .helpShortcutScmCommit, combo: ["return"]),
-        Row(key: "⌘↵", label: .helpShortcutScmCommitAndPush, combo: ["cmd", "return"]),
-        Row(key: "⌘⇧E", label: .helpShortcutOpenEditor, combo: ["cmd", "shift", "e"]),
-        Row(key: "⌘Q", label: .helpShortcutQuit, combo: ["cmd", "q"]),
+        Row(key: "⌥", label: .helpShortcutPeekTerminal, action: nil, combo: ["opt"]),
+        Row(
+          key: "⌘S", label: .helpShortcutSaveDocument, action: .saveDocument,
+          combo: ["cmd", "s"]),
+        Row(
+          key: "⌘B", label: .helpShortcutToggleEditorSidebar, action: .toggleEditorSidebar,
+          combo: ["cmd", "b"]),
+        Row(
+          key: "⌘P", label: .helpShortcutToggleEditorItemList, action: .toggleEditorItemList,
+          combo: ["cmd", "p"]),
+        Row(
+          key: "⌘⇧F", label: .helpShortcutFindInProject, action: .findInProject,
+          combo: ["cmd", "shift", "f"]),
+        Row(key: "↵", label: .helpShortcutScmCommit, action: nil, combo: ["return"]),
+        Row(
+          key: "⌘↵", label: .helpShortcutScmCommitAndPush, action: nil, combo: ["cmd", "return"]),
+        Row(
+          key: "⌘⇧E", label: .helpShortcutOpenEditor, action: .openEditor,
+          combo: ["cmd", "shift", "e"]),
+        Row(key: "⌘Q", label: .helpShortcutQuit, action: nil, combo: ["cmd", "q"]),
       ]),
     Group(
       title: .helpCatWorkspaceTabs,
       rows: [
-        Row(key: "⌘⇧S", label: .helpShortcutSwitchWorkspace, combo: ["cmd", "shift", "s"]),
-        Row(key: "⌘T", label: .helpShortcutNewTab, combo: ["cmd", "t"]),
-        Row(key: "⌘⇧T", label: .helpShortcutClosedAgents, combo: ["cmd", "shift", "t"]),
-        Row(key: "⌘R", label: .helpShortcutRenameTab, combo: ["cmd", "r"]),
-        Row(key: "⌘⇧→", label: .helpShortcutNextTab, combo: ["cmd", "shift", "right"]),
-        Row(key: "⌘⇧←", label: .helpShortcutPrevTab, combo: ["cmd", "shift", "left"]),
-        Row(key: "⌘⇧]", label: .helpShortcutNextTab, combo: ["cmd", "shift", "]"]),
-        Row(key: "⌘⇧[", label: .helpShortcutPrevTab, combo: ["cmd", "shift", "["]),
-        Row(key: "⌘W", label: .helpShortcutCloseTab, combo: ["cmd", "w"]),
+        Row(
+          key: "⌘⇧S", label: .helpShortcutSwitchWorkspace, action: .switchWorkspace,
+          combo: ["cmd", "shift", "s"]),
+        Row(
+          key: "⌘⇧X", label: .helpShortcutWorktreePalette, action: .showWorktreePalette,
+          combo: ["cmd", "shift", "x"]),
+        Row(key: "⌘T", label: .helpShortcutNewTab, action: .newTab, combo: ["cmd", "t"]),
+        Row(
+          key: "⌘⇧T", label: .helpShortcutClosedAgents, action: .showClosedAgentsPalette,
+          combo: ["cmd", "shift", "t"]),
+        Row(key: "⌘R", label: .helpShortcutRenameTab, action: .rename, combo: ["cmd", "r"]),
+        Row(
+          key: "⌘⇧→", label: .helpShortcutNextTab, action: .nextTab,
+          combo: ["cmd", "shift", "right"]),
+        Row(
+          key: "⌘⇧←", label: .helpShortcutPrevTab, action: .prevTab,
+          combo: ["cmd", "shift", "left"]),
+        Row(
+          key: "⌘⇧]", label: .helpShortcutNextTab, action: .nextTab,
+          combo: ["cmd", "shift", "]"]),
+        Row(
+          key: "⌘⇧[", label: .helpShortcutPrevTab, action: .prevTab,
+          combo: ["cmd", "shift", "["]),
+        Row(key: "⌘W", label: .helpShortcutCloseTab, action: .closeTab, combo: ["cmd", "w"]),
       ]),
     Group(
       title: .helpCatAgents,
       rows: [
-        Row(key: "⌘⇧C", label: .helpShortcutLaunchDefaultAgent, combo: ["cmd", "shift", "c"]),
-        Row(key: "⌘⇧A", label: .helpShortcutAgentPalette, combo: ["cmd", "shift", "a"]),
-        Row(key: "⌘⇧X", label: .helpShortcutTasks, combo: ["cmd", "shift", "x"]),
+        Row(
+          key: "⌘⇧C", label: .helpShortcutLaunchDefaultAgent, action: .launchDefaultAgent,
+          combo: ["cmd", "shift", "c"]),
+        Row(
+          key: "⌘⇧A", label: .helpShortcutAgentPalette, action: .showAgentPalette,
+          combo: ["cmd", "shift", "a"]),
         // ⌘ の素タップ×2。画面のどこにも書けない発見不能なジェスチャなので、可視の入口である
         // ここに必ず載せる。combo は ⌘ 単独＝点灯する物理キーそのもの（修飾のみの combo は、この行と ⌥ の行の 2 行）。
-        Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, combo: ["cmd"]),
+        Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, action: nil, combo: ["cmd"]),
       ]),
     Group(
       title: .helpCatTerminal,
       rows: [
-        Row(key: "⌘F", label: .helpShortcutFind, combo: ["cmd", "f"]),
-        Row(key: "⌘↑", label: .helpShortcutScrollTop, combo: ["cmd", "ud"]),
-        Row(key: "⌘↓", label: .helpShortcutScrollBottom, combo: ["cmd", "ud"]),
-        Row(key: "⌘C", label: .helpShortcutCopy, combo: ["cmd", "c"]),
-        Row(key: "⌘V", label: .helpShortcutPaste, combo: ["cmd", "v"]),
-        Row(key: "⌘+", label: .helpShortcutFontLarger, combo: ["cmd", "="]),
-        Row(key: "⌘-", label: .helpShortcutFontSmaller, combo: ["cmd", "-"]),
-        Row(key: "⌘0", label: .helpShortcutFontReset, combo: ["cmd", "0"]),
+        Row(key: "⌘F", label: .helpShortcutFind, action: .find, combo: ["cmd", "f"]),
+        Row(key: "⌘↑", label: .helpShortcutScrollTop, action: .scrollToTop, combo: ["cmd", "ud"]),
+        Row(
+          key: "⌘↓", label: .helpShortcutScrollBottom, action: .scrollToBottom,
+          combo: ["cmd", "ud"]),
+        Row(key: "⌘C", label: .helpShortcutCopy, action: nil, combo: ["cmd", "c"]),
+        Row(key: "⌘V", label: .helpShortcutPaste, action: nil, combo: ["cmd", "v"]),
+        Row(
+          key: "⌘+", label: .helpShortcutFontLarger, action: .increaseFontSize,
+          combo: ["cmd", "="]),
+        Row(
+          key: "⌘-", label: .helpShortcutFontSmaller, action: .decreaseFontSize,
+          combo: ["cmd", "-"]),
+        Row(key: "⌘0", label: .helpShortcutFontReset, action: .resetFontSize, combo: ["cmd", "0"]),
       ]),
   ]
 
   /// トップビュー（基本操作）に出す厳選セット（カテゴリ → 表示キー列）。
   static let topPicks: [L10nKey: [String]] = [
     .helpCatGeneral: ["⌘H", "⌘,", "⌘⇧E", "⌘Q"],
-    .helpCatWorkspaceTabs: ["⌘⇧S", "⌘T", "⌘⇧→"],
+    .helpCatWorkspaceTabs: ["⌘⇧S", "⌘⇧X", "⌘T", "⌘⇧→"],
     .helpCatAgents: ["⌘⇧C", "⌘⇧A", "⌘⌘"],
   ]
 
@@ -93,6 +133,14 @@ enum HelpCatalog {
     .map { g in
       Group(title: g.title, rows: g.rows.filter { topPicks[g.title]?.contains($0.key) == true })
     }
+
+  /// 命令に割り当てたキーの表示文字（命令を持つ最初の行の `key`）。キーヒントはここから引く。
+  static func key(for action: ChromeAction) -> String {
+    guard let row = all.lazy.flatMap(\.rows).first(where: { $0.action == action }) else {
+      preconditionFailure("ヘルプの一覧に \(action) の行が無い")
+    }
+    return row.key
+  }
 
   /// 全ショートカット件数（サイドバー「すべて」の件数）。
   static let totalCount = all.reduce(0) { $0 + $1.rows.count }

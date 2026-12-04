@@ -35,7 +35,7 @@ struct TaskWorkplace: Equatable {
 /// リポジトリの事実の層（`WorktreeRepoFacts`）を通り、行き先が決まるまで（fetch の着地・remote の正式名・主の PR の
 /// head）待ってから 1 度だけ答える。決まるまでの間は自分を事実の層の知らせに繋いで生かし、答えたら切る。
 ///
-/// リポジトリは人の画面の状態で決めない（⌘T は「その workspace でアクティブなタブ」のリポジトリを使うが、画面の無い
+/// リポジトリは人の画面の状態で決めない（worktree パレットは「その workspace でアクティブなタブ」のリポジトリを使うが、画面の無い
 /// 呼び出しが人の操作次第で別のリポジトリに向く）。決める順はタスクの worktree → `repo` → workspace の root で、
 /// git の中の最初のものを使う。
 final class TaskRepoWorktree {
@@ -160,7 +160,7 @@ final class TaskRepoWorktree {
     }
   }
 
-  /// 遅れたローカルブランチは、⌘T で人に問う最新化（fetch → fast-forward → 作成）をそのまま行う。
+  /// 遅れたローカルブランチは、worktree パレットで人に問う最新化（fetch → fast-forward → 作成）をそのまま行う。
   private func prepare(_ destination: WorktreeDestination, _ facts: WorktreeRepoFacts) {
     let repo = facts.worktreeBase
     let created = destination.existingDirectory == nil

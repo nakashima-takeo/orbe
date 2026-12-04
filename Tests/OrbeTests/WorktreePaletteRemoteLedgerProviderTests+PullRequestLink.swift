@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘⇧X を開いたときにタスクへ結び付ける、タスクの worktree のブランチの PR を引く
+/// タスク画面を開いたときにタスクへ結び付ける、タスクの worktree のブランチの PR を引く
 /// `WorktreePullRequestResolver`。ブランチと PR の突き合わせは clean と同じ規則（head が push 先の正式名＋ブランチ名と
 /// 等しいものだけ）で、選ぶのは open の最新、無ければ最新。結び付きのリポジトリは PR の URL から読む。
 ///

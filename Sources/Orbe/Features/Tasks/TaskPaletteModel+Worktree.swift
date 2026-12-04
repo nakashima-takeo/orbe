@@ -8,7 +8,7 @@ extension TaskPaletteModel {
   }
 
   /// そのタスクのための agent を開く（行と右の欄の ⌘↵、GitHub タブと提案タブの ⌘↵）。待ちが解けて会話を続きから始められる
-  /// タスクなら続きから始め、そうでなければ ⌘T を開く。完了のタスクでも同じ。選ぶ状態では何もしない。
+  /// タスクなら続きから始め、そうでなければ worktree パレットを開く。完了のタスクでも同じ。選ぶ状態では何もしない。
   func openAgent(forTask id: Int) {
     guard pick == nil else { return }
     leaveEditingForAction()

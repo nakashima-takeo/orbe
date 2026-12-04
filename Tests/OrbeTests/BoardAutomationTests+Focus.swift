@@ -79,7 +79,7 @@ extension BoardAutomationTests {
     XCTAssertEqual(automation.requestText, "a b", "打った文字は残る")
   }
 
-  /// 欄へ戻ると、打ってあった文は AppKit の入力欄の既定どおり全文が選ばれる（⌘⇧X の入力欄と同じ）。
+  /// 欄へ戻ると、打ってあった文は AppKit の入力欄の既定どおり全文が選ばれる（タスク画面の入力欄と同じ）。
   func testReturningToTheFieldSelectsItsText() throws {
     let model = board()
     let window = mount(model)

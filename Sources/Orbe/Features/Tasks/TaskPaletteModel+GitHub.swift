@@ -27,10 +27,10 @@ enum TaskPaletteGitHubBody: Equatable {
   case unavailable(GitHubRepositoryUnavailable)
 }
 
-/// GitHub タブ（⌘T と同じ基点で解決したリポジトリの open な Issue・PR）の操作。一覧は置き場（`GitHubOpenLists`）を
+/// GitHub タブ（worktree パレットと同じ基点で解決したリポジトリの open な Issue・PR）の操作。一覧は置き場（`GitHubOpenLists`）を
 /// 写さずに読み、変異はストアのメソッドをそのまま呼ぶ。
 extension TaskPaletteModel {
-  /// GitHub タブのリポジトリ（⌘T と同じ基点で解決。解決中・使えない間は前回の答え）。
+  /// GitHub タブのリポジトリ（worktree パレットと同じ基点で解決。解決中・使えない間は前回の答え）。
   var gitHubRepo: GitHubRepoName? { openLists.repository(for: root) }
 
   private var gitHubRepository: GitHubOpenLists.Repository? {

@@ -8,7 +8,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか: 1 つの worktree が 2 つのタスクに付くと、その worktree で動く agent の札も PR の
 /// 自動の結び付けも、どのタスクのものか決まらない。`begin` がほかのタスクの worktree を黙って奪うと、その
-/// タスクの agent の札と PR の自動の結び付けが消える。外した PR を覚えないと、人が外した PR が ⌘⇧X を開くたびに付き直る。
+/// タスクの agent の札と PR の自動の結び付けが消える。外した PR を覚えないと、人が外した PR がタスク画面を開くたびに付き直る。
 extension TaskStoreTests {
   private var worktree: TaskWorktree { TaskWorktree(key: "/repo/wt/issue-221") }
 

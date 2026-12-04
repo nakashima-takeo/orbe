@@ -77,17 +77,22 @@ final class KeybindingsTests: OrbeTestCase {
       return true
     }
 
+    XCTAssertTrue(view.performKeyEquivalent(with: .key("t")), "⌘T（新しいタブ）は横取りして処理する")
+    XCTAssertEqual(handled, [.newTab], "⌘T でハンドラが .newTab で1回呼ばれる")
+
     XCTAssertTrue(
-      view.performKeyEquivalent(with: .key("t")), "⌘T（worktree パレット）は横取りして処理する")
-    XCTAssertEqual(handled, [.showWorktreePalette], "⌘T でハンドラが .showWorktreePalette で1回呼ばれる")
+      view.performKeyEquivalent(with: .key("X", [.command, .shift])), "⌘⇧X（worktree パレット）は横取りして処理する"
+    )
+    XCTAssertEqual(
+      handled, [.newTab, .showWorktreePalette], "⌘⇧X でハンドラが .showWorktreePalette で1回呼ばれる")
 
     _ = view.performKeyEquivalent(with: .key("w"))
     XCTAssertEqual(
-      handled, [.showWorktreePalette], "⌘W（closeTab・surface 操作系）は横取りせずハンドラを呼ばない")
+      handled, [.newTab, .showWorktreePalette], "⌘W（closeTab・surface 操作系）は横取りせずハンドラを呼ばない")
 
     _ = view.performKeyEquivalent(with: .key("r"))
     XCTAssertEqual(
-      handled, [.showWorktreePalette], "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
+      handled, [.newTab, .showWorktreePalette], "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
   }
 
   // MARK: - 補助

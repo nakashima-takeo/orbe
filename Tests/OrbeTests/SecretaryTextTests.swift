@@ -25,6 +25,6 @@ final class SecretaryTextTests: OrbeTestCase {
       "同梱の無い起動ではスキル名だけを名指しする")
     XCTAssertFalse(
       SecretaryText.instructions(for: .palette, .ja, pluginName: "orbe-agent-dev")
-        .contains("automation"), "⌘⇧X の役目は自動化のスキルを使わない")
+        .contains("automation"), "タスク画面の役目は自動化のスキルを使わない")
   }
 }

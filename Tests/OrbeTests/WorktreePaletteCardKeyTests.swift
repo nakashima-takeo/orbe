@@ -65,7 +65,7 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
-  /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（⌘⇧X の ⌘↵ の押し始めでこの画面に替わり、
+  /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（タスク画面の ⌘↵ の押し始めでこの画面に替わり、
   /// 残りのリピートが入力欄の確定へ届く経路）。押し直した ↵ では確定する。
   func testEnterKeyRepeatAloneInTheFieldDecidesNothing() {
     let model = DesignSceneFixtures.worktreePaletteBasePickerModel()

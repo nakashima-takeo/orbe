@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// タスクが worktree に記録した作業のブランチが、既定ブランチで付けた（未確定の）ときも働くこと: 既定
-/// ブランチから切ったブランチの agent をタスクに示し、⌘⇧X を開いたときの PR の自動の結び付けがそのブランチで
+/// ブランチから切ったブランチの agent をタスクに示し、タスク画面を開いたときの PR の自動の結び付けがそのブランチで
 /// 記録を確定し、確定の後は別のブランチの agent を示さない。ブランチを読めないリポジトリ（reftable）の記録も、
 /// 同じ経路で確定する。
 ///
@@ -57,7 +57,7 @@ final class WindowControllerTaskWorktreeBranchTests: OrbeTestCase {
     try stored(wc, id).agent(in: wc.worktreeAgents.agents)
   }
 
-  /// 既定ブランチで付けた記録は未確定で、そこから切ったブランチの agent も示す。⌘⇧X を開くとそのブランチで
+  /// 既定ブランチで付けた記録は未確定で、そこから切ったブランチの agent も示す。タスク画面を開くとそのブランチで
   /// 確定し、以後は別のブランチにいる間は示さず、戻ればまた示す。
   func testARecordMadeOnTheDefaultBranchFollowsTheBranchCutThereAndIsConfirmedOnOpening() throws {
     let (wc, root) = try launch()
@@ -68,7 +68,7 @@ final class WindowControllerTaskWorktreeBranchTests: OrbeTestCase {
     try report("working", in: wc)
     XCTAssertTrue(waitUntil(10) { (try? shownAgent(wc, task.id)) != nil }, "切ったブランチの agent")
 
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     XCTAssertTrue(
       waitUntil(10) { (try? stored(wc, task.id).worktreeBranch) == "feat" }, "開くと今のブランチで確定")
     XCTAssertEqual(TaskStore().tasks.first { $0.id == task.id }?.worktreeBranch, "feat", "保存される")
@@ -83,7 +83,7 @@ final class WindowControllerTaskWorktreeBranchTests: OrbeTestCase {
     XCTAssertTrue(waitUntil(10) { (try? shownAgent(wc, task.id)) != nil }, "戻ればまた示す")
   }
 
-  /// ブランチを読めないリポジトリ（reftable）で付けた記録は無く（未確定）、⌘⇧X を開くと git の答えの
+  /// ブランチを読めないリポジトリ（reftable）で付けた記録は無く（未確定）、タスク画面を開くと git の答えの
   /// ブランチ名で確定する。
   func testARecordMissingInAReftableRepositoryIsConfirmedOnOpening() throws {
     let (wc, root) = try launch(refFormat: "reftable")
@@ -91,7 +91,7 @@ final class WindowControllerTaskWorktreeBranchTests: OrbeTestCase {
     let task = try wc.taskStore.add(TaskDraft(title: "a", worktree: TaskWorktree(key: root)))
     XCTAssertNil(try stored(wc, task.id).worktreeBranch, "前提: ブランチを読めない")
 
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
 
     XCTAssertTrue(waitUntil(10) { (try? stored(wc, task.id).worktreeBranch) == "feat" })
   }
@@ -116,7 +116,7 @@ final class WindowControllerTaskWorktreeBranchTests: OrbeTestCase {
       TaskDraft(title: "b", worktree: TaskWorktree(key: GitWorktreeRoot.normalizedPath(other))))
     git(["switch", "-q", "-c", "side"], in: other)
 
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     git(["switch", "-q", "--detach"], in: root)
     var update = TaskUpdate()
     update.worktree = .set(TaskWorktree(key: root))

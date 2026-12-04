@@ -4,7 +4,7 @@ import Foundation
 /// 既定ブランチ・remote・`remote.pushDefault`）、提示時の `fetch --prune` とその着地、gh の可用性と remote の
 /// 正式名（remote の台帳）を持つ。それらから Issue・PR・名指しのブランチの行き先を決め（`branchTarget`）、
 /// worktree を用意する（`prepareDirectory`）。
-/// ⌘T のデータ供給（`WorktreePaletteDataProvider`）と、タスクから作業を始める口（`TaskRepoWorktree`）が同じこの層を通る。
+/// worktree パレットのデータ供給（`WorktreePaletteDataProvider`）と、タスクから作業を始める口（`TaskRepoWorktree`）が同じこの層を通る。
 /// 事実が動いたら `onChange` で知らせる。
 /// 全メソッドはメインスレッドで呼ばれ、`GitRepo`/`GitHubCLI` の completion もメインで返る（`GitRunner` 契約）。
 final class WorktreeRepoFacts {
