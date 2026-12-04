@@ -1,7 +1,7 @@
 ---
 title: ターミナル基盤
 description: libghostty の surface API を NSView に埋め込む土台 — 描画・入力・クリップボード・ライフサイクル・ビルド構成の契約
-updated: 2026-11-21
+updated: 2026-12-02
 ---
 
 # ターミナル基盤
@@ -47,7 +47,7 @@ surface の可視性はホストが `ghostty_surface_set_occlusion` へ同期す
   - **制約: Kitty clipboard protocol の paste event（mode 5522）を有効にした端末アプリには ⌘V でペーストできない。** mode 5522 では ⌘V で libghostty が、host から受け取った型一覧と使い捨てパスワードを端末アプリへ送り、端末アプリがそのパスワード付きの OSC 5522 read で中身を取りに来る。libghostty は `clipboard-read = deny` のとき、パスワードによる許可を見る前にこの read を拒否する。端末アプリには「クリップボードが空か」「どの型があるか」も見せない方針を優先した結果として受け入れている。ユーザーが `~/.config/ghostty` で `clipboard-read` を変えればこの限りではない。
 - **ベル**（`RING_BELL`）は警告音のみで、視覚表現を持たない。
 - **URL／ファイルパスのオープン**（`OPEN_URL`）は host が処理し macOS の作法で開く。正規表現で検出したリンクはそのまま開き、OSC 8 ハイパーリンクは端末出力を信頼しない 3 段判定（allow / confirm / block）を通す。規則は [links](links.md)。
-- **マウス**: 左/右/中および拡張ボタンを libghostty へ転送する（マウスレポートを使う TUI のため）。フォーカス移動は左クリックのみ。**選択するだけ（ドラッグ選択・ダブル/トリプルクリック・⌘A・`right-click-action` による右クリックでの単語／リンク選択）で NSPasteboard に入り、中クリックで NSPasteboard の文字列をペーストする**（Orbe 既定の `copy-on-select = clipboard`・`middle-click-action = clipboard-paste`。→ [config](../platform/config.md)）——選択の 1 アクションでクリップボードに入る手順の短さを Orbe の価値として保つ。右クリックは選択外の単語／リンクを選択して同じ経路を通る。Orbe はコンテキストメニューを出さないので、メニューは出ないままその単語／リンクが選択表示になり、クリップボードもそれに置き換わる（受け入れている挙動）。マウス位置は tracking area で伝える（enter で viewport 内に位置確立・exit で範囲外座標）。
+- **マウス**: 左/右/中および拡張ボタンを libghostty へ転送する（マウスレポートを使う TUI のため）。フォーカス移動は左クリックのみ。**選択するだけ（ドラッグ選択・ダブル/トリプルクリック・⌘A・`right-click-action` による右クリックでの単語／リンク選択）で NSPasteboard に入り、中クリックで NSPasteboard の文字列をペーストする**（Orbe 既定の `copy-on-select = clipboard`・`middle-click-action = clipboard-paste`。→ [config](../platform/config.md)）——選択の 1 アクションでクリップボードに入る手順の短さを Orbe の価値として保つ。右クリックは選択外の単語／リンクを選択して同じ経路を通る。Orbe はコンテキストメニューを出さないので、メニューは出ないままその単語／リンクが選択表示になり、クリップボードもそれに置き換わる（受け入れている挙動）。マウス位置は tracking area で伝える（露出領域上での enter で viewport 内に位置確立・exit で範囲外座標）。前面ビュー（右シート・検索バー・補完・オーバーレイ・`⌥` 透かし／めくり層など）に覆われた領域上では enter・移動・修飾変化を libghostty へ渡さない。露出領域から前面ビューへポインタが移った初回、およびポインタが入っていた表示中端末の離脱（非キー窓化・非表示・デタッチ・フォーカス喪失）時は、未解放の左押下があれば先に解放したうえで（物理ドラッグ中の一時フォーカス喪失は物理解放後の復帰時に解放する）非キャプチャ時に範囲外座標を 1 回だけ送り、ホバー状態の張り付きを解除する。
 - **スクロール**: `scrollWheel` で受けた delta を即蓄積して返し、次 run loop tick の合体 flush で累積 delta と mods を 1 回だけ渡す。`scrollWheel` 内で同期呼び出しはせず、同一 tick の複数入力を 1 回に合体する（累積総量は保存される）。precision／momentum phase は AppKit イベント由来で mods に載せ、mods は最新を採る。
 - **キー入力**: `ghostty_surface_key_translation_mods`（`macos-option-as-alt`）で mods を翻訳したイベントを `interpretKeyEvents` へ渡す（mods 不変時は元イベントを再利用）。surface へ渡すキー入力の値（keycode・生成文字・無修飾文字・mods・消費された mods）は、物理キー経路と制御チャネルの `send_key`（→ [control/api](../control/api.md)）が同じ型で組み、送出の規則はそこに集まる: `key.text` は PUA 関数キー（0xF700–0xF8FF）を除外し、先頭バイトが 0x20 以上かつ DEL（0x7F）でないときだけ付与する。**C0 制御文字（Enter/Tab/Escape 等）と DEL は text を付けず keycode のみで送る**——特殊キー・制御の符号化は libghostty が keycode から行うため（text を載せると消費された修飾が差し引かれ、Shift+Enter や kitty 下の Shift+Backspace の修飾が落ちる）。`key.consumed_mods` は text を生成するために消費された修飾で、物理経路では翻訳 mods から control/command を除いた集合。
 - **ドラッグ&ドロップ**: Finder からのファイル／フォルダ（`.fileURL` のみ受理）は、ドロップ先の端末へフォーカスを移してから、各パスをシェルエスケープしスペース区切りでカーソル位置へ挿入する。Enter は送らない——実行するかはユーザーの判断に残す。

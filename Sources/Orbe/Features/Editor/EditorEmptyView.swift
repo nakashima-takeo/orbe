@@ -42,7 +42,7 @@ struct EditorEmptyView: View {
   }
 }
 
-/// 本体の中央の見出し（sans 14 medium・textSecondary）と案内の一文（sans 12.5・textMuted）、その下の部品（ボタンなら 12 下）。
+/// 本体の中央の見出し（sans 14 medium・textSecondary）と案内の一文（sans 12.5・editorMuted）、その下の部品（ボタンなら 12 下）。
 /// 置き場は本体の下 60 を除いた範囲の中央（デザインの見本の `.emp`）。
 struct EditorMessage<Extra: View>: View {
   let title: String
@@ -57,7 +57,7 @@ struct EditorMessage<Extra: View>: View {
       if let lead {
         Text(lead)
           .font(Font.theme.editorEmptyText)
-          .foregroundStyle(Color.theme.textMuted)
+          .foregroundStyle(Color.theme.editorMuted)
       }
       extra
     }
@@ -75,7 +75,7 @@ extension EditorMessage where Extra == EmptyView {
   }
 }
 
-/// ショートカットの行: 案内（sans 12.5・textMuted）と、8 右にキーの札。
+/// ショートカットの行: 案内（sans 12.5・editorMuted）と、8 右にキーの札。
 private struct EditorShortcutRow: View {
   let label: String
   let key: String
@@ -84,13 +84,13 @@ private struct EditorShortcutRow: View {
     HStack(spacing: 8) {
       Text(label)
         .font(Font.theme.editorEmptyText)
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
       EditorKeyCap(content: .text(key))
     }
   }
 }
 
-/// 左の列の一言（デザインの見本の `.te`。sans 12・textMuted・中央・padding 22 14）。出すものが無い・表示できないときに
+/// 左の列の一言（デザインの見本の `.te`。sans 12・editorMuted・中央・padding 22 14）。出すものが無い・表示できないときに
 /// 出す。
 struct EditorSidebarNote: View {
   let text: String
@@ -98,7 +98,7 @@ struct EditorSidebarNote: View {
   var body: some View {
     Text(text)
       .font(Font.theme.editorSidebarNote)
-      .foregroundStyle(Color.theme.textMuted)
+      .foregroundStyle(Color.theme.editorMuted)
       .multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
       .padding(.horizontal, 14)

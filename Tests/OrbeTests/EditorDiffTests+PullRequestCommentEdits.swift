@@ -85,7 +85,7 @@ extension EditorDiffTests {
     XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")))
     remote.holds = true
     editor.field.didSubmit?(editor.field)
-    XCTAssertEqual(remote.writes, [.updateComment("own", body: "直した本文")])
+    XCTAssertEqual(remote.writes, [.write(.updateComment("own", body: "直した本文"))])
     pumpMain(until: { zone.isWriting }, "書き込みの最中の姿になる")
     remote.threads = [editableThread(pending: true, body: "直した本文")]
     remote.holds = false
@@ -110,7 +110,7 @@ extension EditorDiffTests {
     remote.failure = .unreachable
 
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
-    pumpMain(until: { zone.failure != nil }, "失敗の文が出る")
+    pumpMain(until: { zone.band != nil }, "失敗の帯が出る")
     XCTAssertEqual(layer.state.commentDrafts.threads["T"]?.edits["own"]?.body, "直した本文")
     XCTAssertNotNil(zone.editors["own"])
 
@@ -146,8 +146,8 @@ extension EditorDiffTests {
     remote.failure = .unreachable
     zone.zone(.pressed(PrCommentControl.save(comment: "own")))
     XCTAssertEqual(
-      remote.writes, [.updateComment("own", body: "直しかけ")], "行に付いていなくても保存は送る")
-    pumpMain(until: { zone.failure != nil }, "前提: 保存が通らず、書きかけが残る")
+      remote.writes, [.write(.updateComment("own", body: "直しかけ"))], "行に付いていなくても保存は送る")
+    pumpMain(until: { zone.band != nil }, "前提: 保存が通らず、書きかけが残る")
 
     remote.threads = []
     try XCTUnwrap(diff.comments).state.reload()
@@ -170,7 +170,7 @@ extension EditorDiffTests {
     let confirm = tab.group.view.editor.confirm
 
     zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
-    XCTAssertEqual(remote.writes, [.deleteComment("own")], "未送信のコメントは確認なし")
+    XCTAssertEqual(remote.writes, [.write(.deleteComment("own"))], "未送信のコメントは確認なし")
     XCTAssertFalse(confirm.isShown)
 
     remote.threads = [editableThread(pending: false)]
@@ -186,7 +186,7 @@ extension EditorDiffTests {
       [Language.ja, .en].map { L10n.string(.editorPrCommentDeleteTitle, $0) }
         .contains(confirm.content?.title ?? ""), "面の中の確認が出る")
     confirm.confirm()
-    XCTAssertEqual(remote.writes, [.deleteComment("own"), .deleteComment("own")])
+    XCTAssertEqual(remote.writes, [.write(.deleteComment("own")), .write(.deleteComment("own"))])
   }
 
   /// 編集の書きかけは、diff を閉じて同じファイルを開き直すと、同じコメントの編集の欄に出る。

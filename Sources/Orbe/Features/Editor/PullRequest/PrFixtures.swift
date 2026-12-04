@@ -193,6 +193,7 @@
           completion(.success(review.read()))
         },
         writeReview: { write, _, _, _, completion in review.write(write, completion: completion) },
+        reply: { reply, _, _, _, completion in review.reply(reply, completion: completion) },
         results: { _, completion in completion(answers.results.read()) })
     }
 

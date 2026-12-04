@@ -4,7 +4,7 @@ import SwiftUI
 /// レビューのポップアップの中身。上から、区分「全体へのコメント」（見出しと欄）、区分「未送信のコメント N」（数が 1 以上の
 /// ときだけ。6 行まで見せ、越える分は区分の中でスクロールする）、今の diff に置けない未解決のスレッドの数（あるときだけ）、
 /// 下端（右寄せで種類と「レビューを送信」）、下端の帯（送れない理由か送信の失敗があるときだけ）。種類は、選べる種類が
-/// 2 つ以上のときだけ出し、承認を選べば緑、変更を依頼を選べば黄で、地の縁と上側の色づけと、送信のボタンを塗る。送信の最中は、
+/// 2 つ以上のときだけ出し、承認を選べば青、変更を依頼を選べば黄で、地の縁と上側の色づけと、送信のボタンを塗る。送信の最中は、
 /// 欄・種類・送信のボタンを押せない姿にする。書きかけは PR ごとの状態が持つので、開くたびに作り直される中身（同一性は器が
 /// 持つ）は、開いたときの PR の書きかけから始まる。
 struct PrReviewPopupView: View {
@@ -43,12 +43,12 @@ struct PrReviewPopupView: View {
     }
   }
 
-  /// 地の色——選べる種類が 2 つ以上で、選んだ種類が承認なら緑、変更を依頼なら黄。ほかは色なし。
+  /// 地の色——選べる種類が 2 つ以上で、選んだ種類が承認なら青、変更を依頼なら黄。ほかは色なし。
   private var tint: Color? {
     guard state.reviewEvents.count > 1 else { return nil }
     switch state.reviewDraft.event {
     case .approve: return Color.theme.success
-    case .requestChanges: return Color.theme.stateWaiting
+    case .requestChanges: return Color.theme.editorWaitingInk
     case .comment: return nil
     }
   }
@@ -59,7 +59,7 @@ struct PrReviewPopupView: View {
     VStack(alignment: .leading, spacing: Theme.Layout.editorPrPopupSectionGap) {
       Text(title)
         .font(Font(Theme.Typography.editorPrPopupHeading))
-        .foregroundStyle(Color.theme.textMuted)
+        .foregroundStyle(Color.theme.editorMuted)
         .lineLimit(1)
         .padding(.horizontal, Theme.Layout.editorPrPopupHeadingPadX)
       content()
@@ -70,7 +70,7 @@ struct PrReviewPopupView: View {
   /// 下端の帯——送れない理由（弱い色）か、それが無くて送信の失敗があればその文（赤）。
   @ViewBuilder private var band: some View {
     if let block = state.submissionBlock {
-      PrPopupBand(text: text(block), color: Color.theme.textMuted)
+      PrPopupBand(text: text(block), color: Color.theme.editorMuted)
     } else if let failure = state.submissionFailure {
       PrPopupBand(
         text: PrPanelText.writeFailure(failure, l10n.language), color: Color.theme.danger)
@@ -121,7 +121,7 @@ private struct PrPopupLink: View {
   var body: some View {
     Text(text)
       .font(Font(Theme.Typography.editorPrPopupRow))
-      .foregroundStyle(hovered ? Color.theme.editorText : Color.theme.textMuted)
+      .foregroundStyle(hovered ? Color.theme.editorText : Color.theme.editorMuted)
       .lineLimit(1)
       .contentShape(Rectangle())
       .onHover { hovered = $0 }
@@ -170,7 +170,7 @@ private struct PrPendingCommentRow: View {
     HStack(spacing: Theme.Layout.editorPrPopupRowGap) {
       Text(PrPanelText.place(comment.path, comment.lines))
         .font(Font(Theme.Typography.editorPrPopupRef))
-        .foregroundStyle(placeable ? Color.theme.accentBright : Color.theme.textMuted)
+        .foregroundStyle(placeable ? Color.theme.accentBright : Color.theme.editorMuted)
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, Theme.Layout.editorPrPopupRefPadX)
@@ -182,7 +182,7 @@ private struct PrPendingCommentRow: View {
         )
       Text(firstLine)
         .font(Font(Theme.Typography.editorPrPopupRow))
-        .foregroundStyle(placeable ? Color.theme.textSecondary : Color.theme.textMuted)
+        .foregroundStyle(placeable ? Color.theme.textSecondary : Color.theme.editorMuted)
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: 0)
@@ -208,7 +208,7 @@ private struct PrPendingCommentRow: View {
 }
 
 /// 下端（余白 12・上に線・間 10）: 右寄せで、種類（選べる種類が 2 つ以上のときだけ）と「レビューを送信 ⌘↵」。送信のボタンの
-/// 地は、承認なら緑、変更を依頼なら黄、ほかはアクセントの色。
+/// 地は、承認なら青、変更を依頼なら黄、ほかはアクセントの色。
 private struct PrReviewFooter: View {
   let popup: PrReviewPopup
   let state: PullRequestState
@@ -243,8 +243,8 @@ private struct PrReviewFooter: View {
 }
 
 /// 種類の 1 つ（高さ 30・左 9 右 11・角丸 8・間 6・sans 12・textSecondary・枠 ink .15・印 13 muted）。選んだ種類は
-/// textPrimary の semibold で、地と枠を塗る（中立は ink .1 と .3、承認は success .16 と .65、変更を依頼は stateWaiting .14
-/// と .6。印はその色）。選べない間は押せない姿。
+/// textPrimary の semibold で、地と枠を塗る（中立は ink .1 と .3、承認は success .16 と .65、「変更を依頼」は
+/// editorWaitingInk .14 と .6。印は success と editorWaiting）。選べない間は押せない姿。
 private struct PrReviewEventButton: View {
   let event: GitHubReviewEvent
   let isSelected: Bool
@@ -258,7 +258,7 @@ private struct PrReviewEventButton: View {
     HStack(spacing: Theme.Layout.editorPrPopupEventGap) {
       EditorGlyphView(
         glyph: glyph, size: Theme.Layout.editorPrPopupEventGlyph,
-        color: isSelected ? (hue ?? Color.theme.textPrimary) : Color.theme.textMuted)
+        color: isSelected ? (hue ?? Color.theme.textPrimary) : Color.theme.editorMuted)
       Text(l10n.string(label))
         .font(
           Font(
@@ -288,7 +288,7 @@ private struct PrReviewEventButton: View {
   private var hue: Color? {
     switch event {
     case .approve: Color.theme.success
-    case .requestChanges: Color.theme.stateWaiting
+    case .requestChanges: Color.theme.editorWaiting
     case .comment: nil
     }
   }
@@ -296,7 +296,7 @@ private struct PrReviewEventButton: View {
   private var ground: Color {
     switch event {
     case .approve: Color.theme.success.opacity(Theme.Opacity.editorPrPopupApproveOn)
-    case .requestChanges: Color.theme.stateWaiting.opacity(Theme.Opacity.editorPrPopupChangesOn)
+    case .requestChanges: Color.theme.editorWaitingInk.opacity(Theme.Opacity.editorPrPopupChangesOn)
     case .comment: Color.theme.surfaceInk.opacity(Theme.Opacity.editorPrPopupEventOn)
     }
   }
@@ -305,7 +305,7 @@ private struct PrReviewEventButton: View {
     switch event {
     case .approve: Color.theme.success.opacity(Theme.Opacity.editorPrPopupApproveOnBorder)
     case .requestChanges:
-      Color.theme.stateWaiting.opacity(Theme.Opacity.editorPrPopupChangesOnBorder)
+      Color.theme.editorWaitingInk.opacity(Theme.Opacity.editorPrPopupChangesOnBorder)
     case .comment: Color.theme.surfaceInk.opacity(Theme.Opacity.editorPrPopupEventOnBorder)
     }
   }

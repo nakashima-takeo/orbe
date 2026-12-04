@@ -25,12 +25,12 @@ extension DesignFlowSnapshotTests {
       queriesRoot: queriesRoot, in: TestScratch.caseDir, style: style)
   }
 
-  /// 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。
+  /// 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。面の幅はミニマップが出る幅。
   func hostedFlow(
     _ name: String, _ scene: EditorCodeFixtures.Scene,
     steps: [(label: String, action: () -> Void)]
   ) throws {
-    let size = NSSize(width: 1000, height: 480)
+    let size = NSSize(width: 1200, height: 480)
     let pane = scene.pane
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
@@ -49,6 +49,25 @@ extension DesignFlowSnapshotTests {
       try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
       print("[flow] wrote \(url.path)")
     }
+  }
+
+  /// ミニマップは面の幅 1080 以下で消え、広げると戻る（左の列の幅には依らない）。
+  func testEditorMinimapWidth() throws {
+    let (scene, _) = try longScene()
+    defer { scene.cleanup() }
+    let pane = scene.pane
+    let resize = { (width: CGFloat) in
+      pane.window?.setContentSize(NSSize(width: width, height: 480))
+    }
+    try hostedFlow(
+      "editor_minimap_width", scene,
+      steps: settled(
+        pane,
+        [
+          ("w1200", {}),
+          ("w1080", { resize(1080) }),
+          ("w1081", { resize(1081) }),
+        ]))
   }
 
   /// 帯とつまみを現れ始めさせ、現れ終わるまで待つ。

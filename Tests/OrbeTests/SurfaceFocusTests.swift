@@ -10,6 +10,12 @@ final class SurfaceFocusTests: OrbeTestCase {
   private static let focusIn = TtyDumpTab.hex("\u{1b}[I")
   private static let focusOut = TtyDumpTab.hex("\u{1b}[O")
 
+  override func setUp() {
+    super.setUp()
+    // 言語確定済みとして起動し、初回言語選択モーダル（`languageSelect`）のフォーカス奪取を防ぐ。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+  }
+
   /// 端末は first responder でもウィンドウが key になって初めてフォーカスを得る。key のウィンドウの中でフォーカスが端末から外れるか、
   /// ウィンドウが key でなくなる（別のウィンドウや別のアプリが key になる）と失う。
   func testTerminalHasFocusOnlyWhileFirstResponderOfTheKeyWindow() throws {

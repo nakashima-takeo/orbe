@@ -13,7 +13,7 @@ struct EditorItemButton<Label: View>: View {
       label()
       EditorGlyphView(
         glyph: EditorGlyphs.chevronDown, size: Theme.Layout.editorItemButtonCaret,
-        color: Color.theme.textMuted)
+        color: Color.theme.editorMuted)
     }
     .lineLimit(1)
     .padding(.horizontal, Theme.Layout.editorItemButtonPadX)
@@ -39,7 +39,7 @@ struct EditorItemButton<Label: View>: View {
   }
 }
 
-/// 今のファイルのボタンの中身: 種別のチップ・親のパス（mono 12・muted）・名前（mono 12 semibold・primary。仮の文書は斜体）・
+/// 今のファイルのボタンの中身: ファイルのアイコン・親のパス（mono 12・muted）・名前（mono 12 semibold・primary。仮の文書は斜体）・
 /// 印の丸（未保存は primary、「ディスクが変わった」は caution）。渡された幅に収まるいちばん広い姿を選ぶ——親のパスつき（名前は
 /// 省略しない）、親のパスなし（名前は幅が無ければ省略する）の順。
 struct EditorCurrentFileLabel: View {
@@ -49,17 +49,17 @@ struct EditorCurrentFileLabel: View {
     ViewThatFits(in: .horizontal) {
       if !file.directory.isEmpty {
         HStack(spacing: Theme.Layout.editorItemButtonGap) {
-          FileChipView(chip: file.chip)
+          FileIconView(name: file.name)
           Text(file.directory)
             .font(Font.theme.editorItemButtonPath)
-            .foregroundStyle(Color.theme.textMuted)
+            .foregroundStyle(Color.theme.editorMuted)
             .fixedSize()
           name(file.name).fixedSize(horizontal: true, vertical: false)
           dot
         }
       }
       HStack(spacing: Theme.Layout.editorItemButtonGap) {
-        FileChipView(chip: file.chip)
+        FileIconView(name: file.name)
         EditorReadableName(file.name) { name($0) }
         dot
       }

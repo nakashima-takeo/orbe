@@ -23,7 +23,7 @@ extension WindowController {
 
   /// アクティブ workspace を表示する（今の状態を描く。空ならシェルは起こさない）。workspace の切替（`switchWorkspace`）・
   /// 復元・閉じた後の MRU 繰上げが共有する。選ぶものを決めて別の workspace へ移る経路（`focus_tab`・`open_file`・
-  /// `open_diff`・自動化の知らせ）は `select(_:inWorkspaceAt:inEditor:)` を通る。
+  /// `open_diff`・自動化の知らせ）は `select(_:inWorkspaceAt:inEditor:closingBrowser:)` を通る。
   func activateCurrent() {
     store.recordWorkspaceUse(current)  // 前面へ出すこと自体が利用（空でも MRU を進める）
     renderSelection()
@@ -47,7 +47,12 @@ extension WindowController {
 
   func renameWorkspace(_ index: Int, to name: String) {
     guard store.renameWorkspace(index, to: name) else { return }
-    if index == activeWorkspace { refreshChrome() }
+    if index == activeWorkspace {
+      MainActor.assumeIsolated {
+        browserSession.syncCurrentWorkspace(current.id, name: current.name)
+      }
+      refreshChrome()
+    }
     scheduleSave()
   }
 
@@ -81,12 +86,16 @@ extension WindowController {
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
+    guard workspaces.indices.contains(index) else { return }
+    let removedId = workspaces[index].id
     switch store.closeWorkspace(index, origin: origin) {
     case .invalid:
       return
     case .activeChanged:
+      MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
       activateCurrent()  // MRU 繰上げ先が0タブならボードか空表示（シェルは起こさない）
     case .backgroundChanged:
+      MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
       refreshChrome()  // 背景 workspace の畳み込みでも chrome 横断 rollup を同期する
     }
     reloadPalette()  // パレット表示中の外因変異（shell exit 等）でも表示を実状態へ追従させる

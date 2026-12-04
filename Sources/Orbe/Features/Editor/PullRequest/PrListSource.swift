@@ -1,7 +1,8 @@
 import AppKit
 
 /// PR のパネルの変更ファイルの列の源——`PrPanel` の行の組を行の列（`RowList`）へ渡し、列の操作をパネルの操作へ届ける。行の
-/// 確認済みは、描くたびに PR ごとの状態から読む。「概要」の行は下に 4 の空きを持つ高さ 28、ほかの行は 24。
+/// 確認済みは、描くたびに PR ごとの状態から読む。「概要」の行はツリーの行の高さに下の空きを足した高さ、ほかの行はツリーの
+/// 行の高さ。
 ///
 /// キーと焦点はソース管理の変更の列と同じ型: ↑↓ は「概要」・フォルダ・ファイル行を渡って、ファイル行なら PR の diff を、
 /// 「概要」なら概要を本体に出し（押している間は出さず、離したら出す）、← → はフォルダの開閉と親・子への移動、Enter は
@@ -22,7 +23,8 @@ final class PrListSource: RowListSource {
 
   func rowHeights(in layout: PrLayout) -> [CGFloat]? {
     layout.items.map {
-      $0 == .overview ? Theme.Layout.editorPrOverviewRow : Theme.Layout.editorPrRow
+      $0 == .overview
+        ? Theme.Layout.editorRow + Theme.Layout.editorPrOverviewRowGap : Theme.Layout.editorRow
     }
   }
 

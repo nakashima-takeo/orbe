@@ -12,16 +12,22 @@ extension Theme.Color {
   static let editorText = editorDyn(light: 0x4d4368, dark: 0xcdc7e2)
   /// 三次の文字。`textTertiary` は `textMuted` の別名なので別値を持つ。
   static let editorTertiary = editorDyn(light: 0xaca4bd, dark: 0x6d667a)
+  /// エディター面の控えめな字と印（light は面の地で読める濃さ、dark は textMuted）。面は textMuted を使わない。
+  static let editorMuted = editorPerAppearance(light: editorHex(0x736b89), dark: textMuted)
+  /// エディター面の待ちの字と印（light は面の地で読める濃さ、dark は stateWaiting）。面は stateWaiting を使わない。
+  static let editorWaiting = editorPerAppearance(light: editorHex(0x8f6400), dark: stateWaiting)
+  /// エディター面の待ちの色の地と枠の基色（そのまま塗るか、view が α を掛ける）。字と印は editorWaiting で描く。
+  static let editorWaitingInk = stateWaiting
   /// 注意の黄——検索の一致の地・PR の概要の手元とのずれ・未送信の印。
   /// dark は conflict と偶然同値だが light が違い、git 競合でもない。
   static let editorCaution = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
   /// danger の地の上の字（大きい字のボタンの「破棄」）。
   static let editorOnDanger = editorDyn(light: 0xffffff, dark: 0xffffff)
-  /// git の変化の種類の色（追加＝青・削除＝オレンジ・変更＝黄）。赤と緑を見分けにくい人でも区別できるよう、成否の
-  /// success / danger（端末の緑・赤）とは別に持つ。diffModified は editorCaution と値だけ同じ独立トークン。
+  /// git の変化の種類の色（追加＝青・削除＝オレンジ・変更＝黄）。赤と緑を見分けにくい人でも区別できる色で、成否の
+  /// success / danger とは別に持つ。dark の diffModified は editorCaution と値だけ同じ独立トークン。
   static let diffAdded = editorDyn(light: 0x0969da, dark: 0x5ea8ff)
   static let diffRemoved = editorDyn(light: 0xbc4c00, dark: 0xf0883e)
-  static let diffModified = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
+  static let diffModified = editorDyn(light: 0x8a6d00, dark: 0xe2cd6d)
   /// diff の追加・削除の行の地（diff.added / diff.removed の α `editorDiffRow`）。
   static let editorDiffAddedRow = diffAdded.withAlphaComponent(Theme.Opacity.editorDiffRow)
   static let editorDiffRemovedRow = diffRemoved.withAlphaComponent(Theme.Opacity.editorDiffRow)
@@ -33,19 +39,10 @@ extension Theme.Color {
   static let editorBarInset = editorDynAB(light: (0x3a3151, 0.14), dark: (0x000000, 0.4))
   /// 面の中の確認の幕（見本の `.veil`）。
   static let editorConfirmVeil = editorDynAB(light: (0x3a3151, 0.2), dark: (0x000000, 0.42))
-  /// 種別チップの色相。チップの文字色と、その α .16 の地に使う。
-  static let editorHueOrange = editorDyn(light: 0xbf5f2a, dark: 0xd98a5f)
-  static let editorHueBlue = editorDyn(light: 0x3f6fd6, dark: 0x85adff)
-  static let editorHueYellow = editorDyn(light: 0xa07f0c, dark: 0xe2cd6d)
-  static let editorHueSky = editorDyn(light: 0x2a7bbd, dark: 0x9cdcfe)
-  static let editorHueViolet = editorDyn(light: 0x645b9c, dark: 0x8a82b8)
-  static let editorHueCyan = editorDyn(light: 0x178c94, dark: 0x4bbfc7)
-  static let editorHueRed = editorDyn(light: 0xd13d3d, dark: 0xd16969)
-  static let editorHueGreen = editorDyn(light: 0x2f9a52, dark: 0x82d894)
-  static let editorHueTeal = editorDyn(light: 0x1a8a76, dark: 0x7fd0c3)
-  /// 行番号。textMuted の α .55。
-  static let editorLineNumber = editorDynA(light: 0x8d85a3, dark: 0x8b8397, alpha: 0.55)
-  /// 見せる空白の丸点。textMuted の α .55（editorLineNumber と値だけ同じ独立トークン）。
+  /// 行番号。editorMuted の α（light .8・dark .55）。
+  static let editorLineNumber = editorPerAppearance(
+    light: editorMuted.withAlphaComponent(0.8), dark: editorMuted.withAlphaComponent(0.55))
+  /// 見せる空白の丸点。textMuted の α .55（dark では editorLineNumber と値だけ同じ独立トークン）。
   static let editorWhitespace = editorDynA(light: 0x8d85a3, dark: 0x8b8397, alpha: 0.55)
 
   // 選択・俯瞰・強調（VS Code Dark Modern / Light Modern の値。上書きの無いものは VS Code のレジストリの既定）。
@@ -93,11 +90,21 @@ extension Theme.Color {
   static let syntaxKeyword = editorDyn(light: 0x2f63c9, dark: 0x569cd6)
   static let syntaxKeywordControl = editorDyn(light: 0xa03a98, dark: 0xc586c0)
   static let syntaxType = editorDyn(light: 0x178a72, dark: 0x4ec9b0)
-  static let syntaxFunction = editorDyn(light: 0x8a7a12, dark: 0xdcdcaa)
+  static let syntaxFunction = editorDyn(light: 0x7a6c10, dark: 0xdcdcaa)
   static let syntaxString = editorDyn(light: 0xb0562a, dark: 0xce9178)
   static let syntaxComment = editorDyn(light: 0x8d87a0, dark: 0x7a7387)
   static let syntaxVariable = editorDyn(light: 0x2a7bbd, dark: 0x9cdcfe)
   static let syntaxPunctuation = editorDyn(light: 0x4a4658, dark: 0xd4d4d4)
+
+  /// 外観ごとにトークンを選び、その外観で解いた色を返す。別のトークンから導く色に使う。
+  static func editorPerAppearance(light: NSColor, dark: NSColor) -> NSColor {
+    NSColor(name: nil) { ap in
+      let color = ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+      var resolved = color
+      ap.performAsCurrentDrawingAppearance { resolved = color.usingColorSpace(.sRGB) ?? color }
+      return resolved
+    }
+  }
 
   /// `DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ。
   private static func editorDyn(light: Int, dark: Int) -> NSColor {
@@ -112,11 +119,14 @@ extension Theme.Color {
   private static func editorDynAB(light: (Int, CGFloat), dark: (Int, CGFloat)) -> NSColor {
     NSColor(name: nil) { ap in
       let (hex, alpha) = ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-      return NSColor(
-        srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
-        green: CGFloat((hex >> 8) & 0xff) / 255,
-        blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+      return editorHex(hex, alpha: alpha)
     }
+  }
+
+  private static func editorHex(_ hex: Int, alpha: CGFloat = 1) -> NSColor {
+    NSColor(
+      srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+      blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
   }
 }
 
@@ -159,18 +169,15 @@ extension Theme.Typography {
   static let editorBarHint = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   /// パネルヘッダーの題（sans 11・tracking 0.5）。
   static let editorPanelTitle = NSFont.systemFont(ofSize: 11, weight: .regular)
-  /// ツリー行のファイルの名前（sans 12.5）・フォルダの名前（mono 11.5）・git の状態の字（mono 10.5 semibold）。
-  static let editorTreeRow = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-  static let editorTreeFolder = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+  /// ツリーの行（Files のツリーと PR の変更ファイルの列）の名前（sans 12。PR の「概要」と、連なり〔1 つしか子の無いフォルダを
+  /// `/` でつないだ 1 行〕の前の段にも使う）・フォルダの最後の段の名前（sans 12 medium）・git の状態の字（mono 10.5 semibold）。
+  static let editorTreeRow = NSFont.systemFont(ofSize: 12, weight: .regular)
+  static let editorTreeFolder = NSFont.systemFont(ofSize: 12, weight: .medium)
   static let editorTreeBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   /// ツリーの絞り込みの欄（sans 12）。
   static let editorTreeFilter = NSFont.systemFont(ofSize: 12, weight: .regular)
   /// ソース管理・PR のパネルの行の git の字（mono 11）。
   static let editorBadge = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-  /// 種別チップのグリフ（mono bold。サイズはチップが決める）。
-  static func editorChip(size: CGFloat) -> NSFont {
-    NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
-  }
   /// 検索パネルの見出しの題（sans 12.5 semibold）。
   static let editorSearchTitle = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
   /// 検索パネルの入力欄（mono 12）。
@@ -204,14 +211,19 @@ extension Theme.Typography {
 extension Theme.Layout {
   /// 上のバーの高さ（下端の hairline を含む）。
   static let editorBar: CGFloat = 36
-  /// 左の列の既定の幅（ドラッグで可変・app-state に記憶）。右の hairline 1 はこの外側に足し、合わせて 264。
-  static let editorSidebar: CGFloat = 263
-  /// 左の列の幅の下限。
-  static let editorSidebarMinWidth: CGFloat = 160
-  /// 本体（テキスト面）に残す最低幅。左の列の幅の上限と、狭い面で表示幅を切り詰める規則が使う。
+  /// 左の列の標準の幅（ドラッグで可変・app-state に記憶・境のダブルクリックでこの幅に戻る）。右の hairline 1 はこの外側に足す。
+  static let editorSidebar: CGFloat = 264
+  /// 左の列の幅の下限と上限（どちらも右の hairline を含まない）。
+  static let editorSidebarMinWidth: CGFloat = 180
+  static let editorSidebarMaxWidth: CGFloat = 480
+  /// 本体（テキスト面）に残す最低幅。狭い面で左の列の表示幅を切り詰める規則と、ドラッグで広げられる幅の上限に使う。
   static let editorBodyMinWidth: CGFloat = 160
-  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅。
-  static let editorSidebarHandle: CGFloat = 4
+  /// 左の列と本体の境（hairline）に置くドラッグの当たりの幅（hairline と、その左右 3 ずつ）。
+  static let editorSidebarHandle: CGFloat = 7
+  /// 境の当たりにポインタが載っている間とドラッグ中に、境の線に重ねて描く線の幅（hairline 1 と、その左右 0.75 ずつ）。
+  static let editorResizeHighlight: CGFloat = 2.5
+  /// ソース管理パネルの、親とグラフの枠の境に置くドラッグの当たりの高さ。
+  static let editorScmSplitHandle: CGFloat = 4
   /// キーの札の高さと最小幅・左右の余白・角丸・中の印の大きさ。
   static let editorKeyCap: CGFloat = 18
   static let editorKeyCapPadX: CGFloat = 4
@@ -256,24 +268,31 @@ extension Theme.Layout {
   static let editorItemListHintGap: CGFloat = 14
   static let editorItemListBottom: CGFloat = 12
   static let editorPanelHeader: CGFloat = 28
-  /// エクスプローラー——ツリーの行の高さ・上の行の余白と欄の高さ・一覧の左右の内側・行の角丸と左右の余白・選択と開いている行の地
-  /// の上下の空き・字下げ 1 段の幅・シェブロン・フォルダの名前の左の空き・種別チップの右の空き・git の状態の字の列の幅。
-  static let editorRow: CGFloat = 24
+  /// ツリーの行（Files のツリーと PR の変更ファイルの列）——行の高さ・エクスプローラーの上の行の余白と欄の高さ。
+  static let editorRow: CGFloat = 20
   static let editorTreeTopPad: CGFloat = 8
   static let editorTreeField: CGFloat = 26
   /// 絞り込みの欄の右の空き（3 つのツールとの間）。
   static let editorTreeFieldGap: CGFloat = 4
+  /// 一覧の左右の内側・行の地の角丸・行の左と右の余白・字下げ 1 段の幅・シェブロンの枠・その中のシェブロン・枠の右の空き・
+  /// アイコンの右の空き・開いている文書の印（未保存の丸）の右端から状態の字の列までの空き・状態の字の列の幅。行は左から
+  /// 余白・字下げ・シェブロンの枠（ファイルの行は空き）・〔PR だけ〕確認済みのチェック・アイコン・名前の順で、同じ階層の
+  /// 左端がそろう。
   static let editorTreeInset: CGFloat = 6
   static let editorTreeRowRadius: CGFloat = 6
-  static let editorTreeRowPadX: CGFloat = 8
-  static let editorTreeRowGroundInset: CGFloat = 1
-  static let editorTreeGuide: CGFloat = 14
-  static let editorTreeChevron: CGFloat = 14
-  static let editorTreeNameGap: CGFloat = 4
-  static let editorTreeChipGap: CGFloat = 6
+  static let editorTreeRowLeading: CGFloat = 4
+  static let editorTreeRowTrailing: CGFloat = 8
+  static let editorTreeIndent: CGFloat = 12
+  static let editorTreeTwistie: CGFloat = 16
+  static let editorTreeChevron: CGFloat = 12
+  static let editorTreeTwistieGap: CGFloat = 2
+  static let editorTreeIconGap: CGFloat = 5
+  static let editorTreeDotGap: CGFloat = 8
   static let editorTreeBadge: CGFloat = 12
-  /// ツリー行の種別チップ。
-  static let editorChip: CGFloat = 14
+  /// 字下げの線の、段の左端からの位置（親のフォルダのシェブロンの中央の真下）。
+  static let editorTreeGuideOffset = (editorTreeTwistie - Theme.Stroke.hairline) / 2
+  /// ファイルとフォルダのアイコン（ツリー・上のバー・一覧の器・ソース管理・検索結果の行）。
+  static let editorFileIcon: CGFloat = 13
   /// 行番号ガター（右寄せの数字が収まる幅）と、その右の git の印の列。本文は 2 つの右端から始まる。
   static let editorLineNumberGutter: CGFloat = 50
   static let editorMarkGutter: CGFloat = 19
@@ -299,6 +318,8 @@ extension Theme.Layout {
   /// ミニマップの幅の上限（字の左のガター込み。VS Code の maxColumn 120 × 1 字 1pt）。幅は本文の幅から計算し、
   /// 列が狭ければ細くなる。
   static let editorMinimapMaxWidth: CGFloat = 120
+  /// ミニマップを出さないエディター面の幅の上限（この幅以下の面では、Files の画面の文書にミニマップを出さない）。
+  static let editorMinimapHiddenWidth: CGFloat = 1080
   /// 折りたたみのシェブロン。
   static let editorChevron: CGFloat = 16
   /// 検索パネル。見出しの高さ・左右の余白・部品の間、入力欄の高さと下の余白・件数の文の上の余白・オプションの角・結果の
@@ -318,10 +339,9 @@ extension Theme.Layout {
   static let editorSearchChevron: CGFloat = 10
   /// 進みの細い線（検索中・ソース管理の実行中）。
   static let editorProgressLine: CGFloat = 2
-  /// ソース管理。行（見出し・ファイル・コミット・さらに表示）の高さ・種別チップ・行の中のボタンとその印・見出しの
+  /// ソース管理。行（見出し・ファイル・コミット・さらに表示）の高さ・行の中のボタンとその印・見出しの
   /// ツールの角とその間（親の見出しのツールも子の見出しの一括操作も）・ref の札の高さ・コミットの点・点の列の幅。
   static let editorScmRow: CGFloat = 22
-  static let editorScmChip: CGFloat = 16
   static let editorScmRowButton: CGFloat = 18
   static let editorScmGlyph: CGFloat = 13
   static let editorScmTool: CGFloat = 20
@@ -360,7 +380,7 @@ extension Theme.Opacity {
   static let editorItemListMarkHover: Double = 0.10
   /// ツリーの行のホバーの地（塗りの α）と、字下げの線（hairline の α）。
   static let editorTreeHover: Double = 0.045
-  static let editorTreeGuide: Double = 0.15
+  static let editorTreeGuide: Double = 0.08
   /// ツリーの開いている行の地と枠（`surfaceInk` の α）。
   static let editorTreeOpen: Double = 0.06
   static let editorTreeOpenBorder: Double = 0.05

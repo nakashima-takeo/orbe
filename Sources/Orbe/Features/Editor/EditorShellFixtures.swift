@@ -12,7 +12,7 @@
     private static let copied = [
       "README.md", "Package.swift",
       "Sources/Orbe/Features/Editor/EditorSession.swift",
-      "Sources/Orbe/Features/Editor/FileChip.swift",
+      "Sources/Orbe/Features/Editor/FileIcons.swift",
       "Sources/Orbe/Features/Editor/FileTree.swift",
       "docs/spec/editor/faces.md", "docs/spec/editor/code.md", "docs/design/tokens.json",
     ]
@@ -288,12 +288,10 @@
     }
 
     private static let currentFile = EditorShellModel.CurrentFile(
-      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
       directory: "App/Layout/", name: "AppShell.swift", isPreview: false, mark: .unsaved,
       showsKeepOpenKey: false)
 
     private static let previewFile = EditorShellModel.CurrentFile(
-      chip: FileChip.resolve(URL(fileURLWithPath: "/repo/App/Layout/AppShell.swift")),
       directory: "App/Layout/", name: "AppShell.swift", isPreview: true, mark: .none,
       showsKeepOpenKey: false)
 
@@ -317,13 +315,13 @@
       EditorBarChip(
         help: "プルリクエストを選ぶ", action: {},
         content: {
-          Text("#214").foregroundStyle(Color.theme.textMuted)
+          Text("#214").foregroundStyle(Color.theme.editorMuted)
           ViewThatFits(in: .horizontal) {
             HStack(spacing: Theme.Layout.editorBarChipGap) {
               Text("feat/editor-overlay")
               EditorGlyphView(
-                glyph: EditorGlyphs.arrowRight, size: 12, color: Color.theme.textMuted)
-              Text("main").foregroundStyle(Color.theme.textMuted)
+                glyph: EditorGlyphs.arrowRight, size: 12, color: Color.theme.editorMuted)
+              Text("main").foregroundStyle(Color.theme.editorMuted)
             }
             .fixedSize()
             EditorReadableName(
@@ -332,7 +330,7 @@
             ) { Text($0) }
           }
           EditorGlyphView(
-            glyph: EditorGlyphs.chevronDown, size: 12, color: Color.theme.textMuted)
+            glyph: EditorGlyphs.chevronDown, size: 12, color: Color.theme.editorMuted)
         })
     }
 
@@ -346,8 +344,8 @@
         badge: {
           HStack(spacing: 3) {
             EditorGlyphView(
-              glyph: EditorGlyphs.comment, size: 12, color: Color.theme.stateWaiting)
-            Text("1").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.stateWaiting)
+              glyph: EditorGlyphs.comment, size: 12, color: Color.theme.editorWaiting)
+            Text("1").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.editorWaiting)
           }
         })
     }

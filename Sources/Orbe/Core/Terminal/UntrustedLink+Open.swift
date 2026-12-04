@@ -4,7 +4,19 @@ import UniformTypeIdentifiers
 /// allow の実行側。ローカルファイルは家族ごとに決めた開き先へ明示的に渡し、Launch Services の
 /// ファイル→handler 解決（拡張子の無い実行ファイルや `.command` を Terminal に渡す等）には委ねない。メインスレッドで呼ぶ。
 extension UntrustedLink.Target {
-  func open() {
+  /// 共通 Web URL ルータへ委譲可能な HTTP(S) URL。`mailto:`・ローカル `.html`（`.text`）等は `nil`。
+  var routableWebURL: URL? {
+    guard case .url(let url) = self, BrowserURLInput.isValidHTTPNavigationURL(url) else {
+      return nil
+    }
+    return url
+  }
+
+  func open(openWebURL: ((URL) -> Void)? = nil) {
+    if let openWebURL, let webURL = routableWebURL {
+      openWebURL(webURL)
+      return
+    }
     let workspace = NSWorkspace.shared
     switch self {
     case .url(let url):

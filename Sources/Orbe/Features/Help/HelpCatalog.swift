@@ -2,7 +2,7 @@ import Foundation
 
 /// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。
 /// 掲載内容の真実の出所（どれも手動棚卸し）は、chrome キー・メニュー・libghostty の既定・面の中のキー（エディター面の
-/// ソース管理のメッセージ欄）・修飾のジェスチャ（⌘⌘・⌥ の長押し）。
+/// ソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab）・修飾のジェスチャ（⌘⌘・⌥ の長押し）。
 /// 表示キー表記・ラベル・カテゴリ・combo はプレゼンテーション情報でコードから導出できないため
 /// 静的に持ち、内部整合（combo⊆KB・厳選⊆カテゴリ行・表示キー一意）は HelpCatalogTests が機械保証する。
 /// 掲載内容で機械保証があるのはタブ左右移動の「矢印が主・括弧が従」だけ（提示の意思決定のため）。
@@ -30,12 +30,15 @@ enum HelpCatalog {
         Row(key: "⌘H", label: .helpShortcutHelp, combo: ["cmd", "h"]),
         Row(key: "⌘,", label: .helpShortcutSettings, combo: ["cmd", ","]),
         Row(key: "⌘E", label: .helpShortcutToggleEditorFace, combo: ["cmd", "e"]),
+        Row(key: "⌘B", label: .helpShortcutToggleBrowser, combo: ["cmd", "b"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
         // ⌘⌘ とこの 2 行）。
         Row(key: "⌥", label: .helpShortcutPeekTerminal, combo: ["opt"]),
         Row(key: "⌘S", label: .helpShortcutSaveDocument, combo: ["cmd", "s"]),
-        Row(key: "⌘B", label: .helpShortcutToggleEditorSidebar, combo: ["cmd", "b"]),
+        Row(key: "⌘⇧B", label: .helpShortcutToggleEditorSidebar, combo: ["cmd", "shift", "b"]),
         Row(key: "⌘P", label: .helpShortcutToggleEditorItemList, combo: ["cmd", "p"]),
+        Row(key: "⌃⇥", label: .helpShortcutNextEditorScreen, combo: ["ctrl", "tab"]),
+        Row(key: "⌃⇧⇥", label: .helpShortcutPrevEditorScreen, combo: ["ctrl", "shift", "tab"]),
         Row(key: "⌘⇧F", label: .helpShortcutFindInProject, combo: ["cmd", "shift", "f"]),
         Row(key: "↵", label: .helpShortcutScmCommit, combo: ["return"]),
         Row(key: "⌘↵", label: .helpShortcutScmCommitAndPush, combo: ["cmd", "return"]),
@@ -76,6 +79,14 @@ enum HelpCatalog {
         Row(key: "⌘+", label: .helpShortcutFontLarger, combo: ["cmd", "="]),
         Row(key: "⌘-", label: .helpShortcutFontSmaller, combo: ["cmd", "-"]),
         Row(key: "⌘0", label: .helpShortcutFontReset, combo: ["cmd", "0"]),
+      ]),
+    Group(
+      title: .helpCatBrowser,
+      rows: [
+        Row(key: "⌘L", label: .helpShortcutBrowserFocusAddressBar, combo: ["cmd", "l"]),
+        Row(key: "⌘J", label: .helpShortcutBrowserDownloads, combo: ["cmd", "j"]),
+        Row(key: "⌘⇧O", label: .helpShortcutBrowserOpenExternal, combo: ["cmd", "shift", "o"]),
+        Row(key: "⌘⌥I", label: .helpShortcutBrowserToggleConsole, combo: ["cmd", "opt", "i"]),
       ]),
   ]
 

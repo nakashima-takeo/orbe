@@ -47,6 +47,7 @@ extension SurfaceView {
   /// `withCString` のスコープで足りる。
   func sendKeyInput(_ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool) {
     guard let surface = surfacePtr else { return }
+    lastSentMouseMods = nil
     var key = ghostty_input_key_s()
     key.action = action
     key.mods = input.mods

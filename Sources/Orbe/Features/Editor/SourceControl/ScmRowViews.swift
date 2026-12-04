@@ -23,8 +23,7 @@ final class ScmRowView: ListRowView {
   }
 
   struct File {
-    let chip: FileChip
-    let chipText: TextLine
+    let icon: NSImage?
     let name: TextLine
     let directory: TextLine
     let badge: TextLine
@@ -36,8 +35,9 @@ final class ScmRowView: ListRowView {
   /// 描いている中身の同一性（同じなら組み直さない）。
   private var key: String?
 
-  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み）。
+  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み・アイコンの初回の読み込みと描画）。
   static func prepare(for appearance: NSAppearance) {
+    FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
     _ = ScmRowColors.of(appearance)
     TextLine.prepare([
