@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 掃除の 1 行。**3 画面は同じ行の別の時点**なので、行頭のグリフと meta 列だけが入れ替わり、
-// 器（padding 5×10・radius 8・gap 8・13px の行頭・末尾省略の meta）は共通の契約として保つ。
+// 器（最小の高さ 28・左右の padding 10・radius 8・gap 8・13px の行頭・末尾省略の meta）は共通の契約として保つ。
 
 /// トーン → 色の唯一の写像。**語彙のピルも失敗行の赤もここだけを通る**——同じ意味の色に到達する経路を
 /// 2 本持つと、写像を直した日に片方が取り残される。
@@ -151,7 +151,7 @@ struct WorktreeCleanRunRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 5)
+    .frame(minHeight: WorktreePaletteRowFrame<EmptyView, EmptyView>.minHeight)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(CleanRowShape(topOnly: failure != nil).fill(rowFill))
     .opacity(isSpent ? 0.5 : 1)
