@@ -89,6 +89,23 @@ final class SurfaceView: NSView {
   var pendingScrollMods = ghostty_input_scroll_mods_t()
   /// flush の多重スケジュール防止フラグ。同一 tick の N 回受理を 1 回の flush に畳む。
   var scrollFlushScheduled = false
+  /// 左 `mouseUp` で `⌘⌥+クリック` を libghostty へ渡している同期実行中のみ true。
+  var isHandlingForceExternalClick = false
+  /// 直前に `ghostty_surface_mouse_pos` へ送った修飾値。静止ポインタでの修飾変化再評価に使う。
+  var lastSentMouseMods: ghostty_input_mods_e?
+  /// 左ボタン押下中（`mouseDown`〜`mouseUp` / 異常離脱）か。
+  var isLeftMouseDown = false
+  /// libghostty へ左 `PRESS` を送出して以降、まだ `RELEASE` を送っていないか。
+  var hasUnreleasedGhosttyLeftPress = false
+  /// 左ボタン押下開始点（ビュー座標）。`⌘⌥+クリック` 微小ブレと矩形ドラッグの境界に使う。
+  var leftMouseDownPoint: NSPoint?
+  /// 現在の左ボタン押下が非キャプチャ `⌘⌥` リンククリック候補として継続中か。
+  var leftMouseDownForceExternal = false
+  /// 直前のマウス位置送信でポインタがビューポート内にあったか（前面ビュー遮蔽・離脱時の 1 回限り解除に使う）。
+  var hasPointerInViewport = false
+  /// 物理マウスボタン押下状態の取得口（テストで物理ドラッグ中のフォーカス喪失を再現するために差し替える）。
+  var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
+  private var isSurfaceFocused = false
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
   func scrollToRow(_ row: Int) {
@@ -120,6 +137,7 @@ final class SurfaceView: NSView {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
     guard let win = window else {
+      leavePointerInteraction(forceReleaseLeftPress: true)
       syncOcclusion()  // デタッチ（WS 切替）。不可視を送って描画を止める。
       // 祖先ごと外されると AppKit は resignFirstResponder を呼ばずに first responder を窓へ移すので、ここで導き直す。
       syncFocus()
@@ -146,12 +164,14 @@ final class SurfaceView: NSView {
         forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main
       ) { [weak self] _ in self?.syncOcclusion() }
     ]
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-      windowObservers.append(
-        center.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
-          self?.syncFocus()
-        })
-    }
+    windowObservers.append(
+      center.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in self?.syncFocus() })
+    windowObservers.append(
+      center.addObserver(
+        forName: NSWindow.didResignKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in self?.handleWindowResignKey() })
   }
 
   /// surface を生成する（初回の window 参加時に一度だけ）。
@@ -225,6 +245,11 @@ final class SurfaceView: NSView {
     syncColorScheme()  // システムのライト/ダーク切替に追従
   }
 
+  override func viewDidHide() {
+    super.viewDidHide()
+    leavePointerInteraction(forceReleaseLeftPress: true)
+  }
+
   deinit {
     windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
     if let surface {
@@ -281,11 +306,28 @@ final class SurfaceView: NSView {
   // MARK: - フォーカス
 
   private func setSurfaceFocus(_ focused: Bool) {
-    if let surface { ghostty_surface_set_focus(surface, focused) }
+    guard let surface else { return }
+    let wasFocused = isSurfaceFocused
+    isSurfaceFocused = focused
+    ghostty_surface_set_focus(surface, focused)
+    if !wasFocused && focused {
+      releaseDeferredGhosttyLeftPressIfButtonReleased()
+    } else if wasFocused && !focused {
+      leavePointerInteraction(forceReleaseLeftPress: false)
+    }
+  }
+
+  /// 窓の非キー化時にフォーカスを同期し、非フォーカス露出端末のリンクホバーも 1 回限り解除する。
+  private func handleWindowResignKey() {
+    let wasFocused = isSurfaceFocused
+    syncFocus()
+    if !wasFocused, !isHiddenOrHasHiddenAncestor, hasPointerInViewport || hasActiveLeftMousePress {
+      leavePointerInteraction(forceReleaseLeftPress: false)
+    }
   }
 
   /// 端末へ伝えるフォーカス（first responder かつ窓が key）を今の事実から導いて送る。
-  /// 同値の再送は libghostty が無視するので差分は持たない。
+  /// 喪失遷移時のホバー解除は `isSurfaceFocused` 差分ゲートで 1 回だけ行う。
   private func syncFocus() {
     setSurfaceFocus(window?.isKeyWindow == true && window?.firstResponder === self)
   }
@@ -299,18 +341,6 @@ final class SurfaceView: NSView {
     // この最中は window.firstResponder がまだ自分なので、導かずに false を送る。
     setSurfaceFocus(false)
     return super.resignFirstResponder()
-  }
-
-  // MARK: - 修飾キー変換
-
-  func ghosttyMods(_ flags: NSEvent.ModifierFlags) -> ghostty_input_mods_e {
-    var m: UInt32 = 0
-    if flags.contains(.shift) { m |= GHOSTTY_MODS_SHIFT.rawValue }
-    if flags.contains(.control) { m |= GHOSTTY_MODS_CTRL.rawValue }
-    if flags.contains(.option) { m |= GHOSTTY_MODS_ALT.rawValue }
-    if flags.contains(.command) { m |= GHOSTTY_MODS_SUPER.rawValue }
-    if flags.contains(.capsLock) { m |= GHOSTTY_MODS_CAPS.rawValue }
-    return ghostty_input_mods_e(rawValue: m)
   }
 
   // MARK: - surface バインディング

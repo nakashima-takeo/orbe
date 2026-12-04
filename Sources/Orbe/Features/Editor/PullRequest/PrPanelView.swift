@@ -116,7 +116,8 @@ private struct PrPanelTab: View {
     .lineLimit(1)
     .fixedSize()
     .foregroundStyle(
-      isOn ? Color.theme.textPrimary : hovering ? Color.theme.textSecondary : Color.theme.textMuted
+      isOn
+        ? Color.theme.textPrimary : hovering ? Color.theme.textSecondary : Color.theme.editorMuted
     )
     .padding(.horizontal, Theme.Layout.editorPrTabPadX)
     .frame(height: Theme.Layout.editorPrTab)
@@ -147,7 +148,7 @@ private struct PrFilterRow: View {
       ) {
         EditorTextField(
           text: panel.filter.text, placeholder: l10n.string(.editorFilterPlaceholder),
-          font: Theme.Typography.editorTreeFilter, placeholderColor: Theme.Color.textMuted,
+          font: Theme.Typography.editorTreeFilter, placeholderColor: Theme.Color.editorMuted,
           onTextChange: panel.setFilterText,
           onFocusChange: { panel.isFilterFocused = $0 },
           onEscape: { _ in
@@ -189,11 +190,11 @@ private struct PrFilterToggle: View {
     let lit = isOn || hovering
     EditorGlyphView(
       glyph: glyph, size: Theme.Layout.editorPrRowGlyph,
-      color: lit ? Color.theme.textPrimary : Color.theme.textMuted
+      color: lit ? Color.theme.textPrimary : Color.theme.editorMuted
     )
     .frame(width: Theme.Layout.editorPrFilterButton, height: Theme.Layout.editorPrFilterButton)
     .background(
-      RoundedRectangle(cornerRadius: Theme.Layout.editorPrRowRadius)
+      RoundedRectangle(cornerRadius: Theme.Layout.editorPrFilterButtonRadius)
         .fill(lit ? EditorInk(scheme).fill(Self.fillAlpha) : .clear)
     )
     .contentShape(Rectangle())

@@ -34,7 +34,7 @@ struct ScmChangedFilesRows: EditorItemListRows {
       return .heading(title: titles[section] ?? "", count: files.count, key: nil)
     }
     let file = files[offset]
-    return .file(.changed(file.path, root: root, badge: file.badge))
+    return .file(.changed(file.path, badge: file.badge))
   }
 
   func id(at index: Int) -> AnyHashable? {
@@ -95,7 +95,7 @@ struct PrChangedFilesRows: EditorItemListRows {
       let file = order.files[index - 2]
       return .file(
         .changed(
-          file.path, root: root, badge: GitStatus.Badge(file.change),
+          file.path, badge: GitStatus.Badge(file.change),
           isDimmed: viewed.contains(file.path)))
     }
   }
@@ -120,14 +120,11 @@ struct PrChangedFilesRows: EditorItemListRows {
 }
 
 extension EditorItemListRow.File {
-  /// 変更ファイル（根 `root` からの相対パス `path`）の行。ディレクトリは根からの相対（根の直下なら空）。右の印（× と丸）は
+  /// 変更ファイル（根からの相対パス `path`）の行。ディレクトリは根からの相対（根の直下なら空）。右の印（× と丸）は
   /// 出さない。
-  static func changed(
-    _ path: String, root: String, badge: GitStatus.Badge, isDimmed: Bool = false
-  ) -> Self {
+  static func changed(_ path: String, badge: GitStatus.Badge, isDimmed: Bool = false) -> Self {
     let slash = path.lastIndex(of: "/")
     return Self(
-      chip: FileChip.resolve(URL(fileURLWithPath: root).appendingPathComponent(path)),
       name: slash.map { String(path[path.index(after: $0)...]) } ?? path, isDimmed: isDimmed,
       directory: slash.map { String(path[..<$0]) } ?? "", badge: badge)
   }

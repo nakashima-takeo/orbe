@@ -40,11 +40,11 @@ extension EditorPaneView {
 
   /// 窓の押下 `event` が、置き場に並んでいる物か、右端の主な操作のボタンの上か。
   func pressIsOnDock(_ event: NSEvent) -> Bool {
-    if let view = window?.contentView?.hitTest(event.locationInWindow),
-      view.isDescendant(of: dockHost)
-    {
+    guard let hit = window?.contentView?.hitTest(event.locationInWindow) else { return false }
+    if hit.isDescendant(of: dockHost) {
       return true
     }
+    guard hit.isDescendant(of: barHost) else { return false }
     let point = convert(event.locationInWindow, from: nil)
     return actionButtonFrames.values.contains { $0.contains(point) }
   }

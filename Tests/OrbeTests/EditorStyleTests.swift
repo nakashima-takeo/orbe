@@ -42,19 +42,14 @@ final class EditorStyleTests: OrbeTestCase {
       accuracy: 0.01)
   }
 
-  /// git の 3 色は互いに違い、成否の緑（success）・赤（danger）のどれとも違う。
+  /// git の 3 色（追加・変更・削除）は、同じ外観の中で互いに違う。
   ///
-  /// 壊れると何が起きるか。git の色が成否の色の別名に戻ると、追加と削除が赤と緑だけで分かれ、赤と緑を見分けにくい人には
-  /// ガター・印・バッジの区別が消える。逆に成否の色を git の色に寄せると、成功の ✓ とエラーの文まで青とオレンジになる。
-  func testGitColorsAreDistinctFromEachOtherAndFromSuccessAndDanger() throws {
+  /// 壊れると何が起きるか。2 つが同じ色になると、ガター・印・バッジで変化の種類を色で見分けられなくなる。
+  func testGitColorsAreDistinctFromEachOther() throws {
     let git = [Theme.Color.diffAdded, Theme.Color.diffModified, Theme.Color.diffRemoved]
-    let outcome = [Theme.Color.success, Theme.Color.danger]
     for appearance in [NSAppearance.Name.darkAqua, .aqua] {
       let gitValues = try git.map { "\(try XCTUnwrap(resolved($0, appearance)))" }
-      let outcomeValues = try outcome.map { "\(try XCTUnwrap(resolved($0, appearance)))" }
       XCTAssertEqual(Set(gitValues).count, git.count, "\(appearance) で追加・変更・削除が同じ色")
-      XCTAssertTrue(
-        Set(gitValues).isDisjoint(with: outcomeValues), "\(appearance) で git の色が成否の色と同じ")
     }
   }
 

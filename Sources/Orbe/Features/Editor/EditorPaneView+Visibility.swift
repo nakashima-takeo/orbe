@@ -32,8 +32,8 @@ extension EditorPaneView {
     updateLiveness()
   }
 
-  /// 面が画面に見えているか（窓に付き、隠れていない）が変わりうる。見えていれば、テキスト面を描く用意も裏で始める（端末
-  /// だけを使う間は払わない）。ソース管理の一覧は、Changes の画面の間だけ行とグラフを組む。PR のパネルは、面が見えている間は
+  /// 面が画面に見えているか（窓に付き、隠れていない）が変わりうる。見えていれば、テキスト面を描く用意も裏で始め、ファイルの
+  /// アイコンの初回の費用も払う（端末だけを使う間は払わない）。ソース管理の一覧は、Changes の画面の間だけ行とグラフを組む。PR のパネルは、面が見えている間は
   /// worktree の今の PR を追い、PR の画面の間だけ中身も読む。本体の PR の diff は、面が見えている間だけ PR ごとの状態を見る。本体の diff を整合させ、配置を
   /// 頼み、見えるようになった本体を初めて見せる前の待ちをその配置で通す（隠れている間に配置が済んでいても、見えたときにもう
   /// 一度配置して待つ）。
@@ -46,7 +46,10 @@ extension EditorPaneView {
     updateDiffWatching()
     // 隠れた面の diff は、見せるよう頼まれたスレッドを後から見せない（出し直したときに画面を動かさない）。
     if !live { diff?.comments?.endReveal() }
-    if live { group?.editor.prepareSurfaces() }
+    if live {
+      group?.editor.prepareSurfaces()
+      FileIcons.prepare(for: effectiveAppearance)
+    }
     reconcileWithLists()
     needsLayout = true
   }

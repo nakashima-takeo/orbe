@@ -138,6 +138,41 @@ enum GitHubReviewQuery {
     return args
   }
 
+  /// すぐ公開する返信の宛先の問い合わせ。スレッドの最初のコメント（いま残っている最も古いもの）・PR の番号・自分の未送信の
+  /// レビュー・リポジトリの正式名を読む。
+  static func replyTargetArguments(thread: String) -> [String] {
+    [
+      "api", "graphql", "--hostname", "github.com", "-f",
+      "query=query($thread:ID!){node(id:$thread){...on PullRequestReviewThread{"
+        + "comments(first:1){nodes{fullDatabaseId}} "
+        + "pullRequest{number reviews(states:[PENDING],first:1){nodes{id}}} "
+        + "repository{nameWithOwner}}}}",
+      "-f", "thread=\(thread)",
+    ]
+  }
+
+  /// すぐ公開する返信の宛先と、書く直前の自分の未送信のレビュー。スレッドが無い・コメントが無いレスポンスは読めない。
+  struct ReplyTarget: Decodable {
+    /// リポジトリの正式名（`owner/name`）。
+    let repository: String
+    let number: Int
+    /// スレッドの最初のコメントの数値の ID。
+    let comment: String
+    let pendingReview: String?
+
+    init(from decoder: Decoder) throws {
+      let node = try ReviewResponse<ReplyTargetPayload>(from: decoder).data.node
+      guard let comment = node.comments.nodes.first?.fullDatabaseId else {
+        throw DecodingError.valueNotFound(
+          String.self, .init(codingPath: [], debugDescription: "スレッドにコメントが無い"))
+      }
+      repository = node.repository.nameWithOwner
+      number = node.pullRequest.number
+      self.comment = comment
+      pendingReview = node.pullRequest.reviews.nodes.first?.id
+    }
+  }
+
   /// 1 ページ目のレスポンス。
   struct FirstPage: Decodable {
     let review: GitHubPullRequestReview
@@ -191,6 +226,28 @@ private struct FirstNode: Decodable {
   let viewerDidAuthor: Bool
   let reviews: Reviews
   let reviewThreads: GitHubPage<GitHubPullRequestReview.Thread>
+}
+
+private struct ReplyTargetPayload: Decodable { let node: ReplyTargetThread }
+
+/// すぐ公開する返信の宛先の問い合わせの、スレッドのレスポンス。
+private struct ReplyTargetThread: Decodable {
+  struct Comments: Decodable { let nodes: [DatabaseComment] }
+  struct PullRequest: Decodable {
+    let number: Int
+    let reviews: PendingReviews
+  }
+  struct Repository: Decodable { let nameWithOwner: String }
+  let comments: Comments
+  let pullRequest: PullRequest
+  let repository: Repository
+}
+
+private struct DatabaseComment: Decodable { let fullDatabaseId: String }
+
+private struct PendingReviews: Decodable {
+  struct Review: Decodable { let id: String }
+  let nodes: [Review]
 }
 
 private struct NextNode: Decodable {

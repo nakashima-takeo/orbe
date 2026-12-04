@@ -20,7 +20,7 @@ struct ScmRunningCard: View {
         if let progress {
           Text(progress)
             .font(Font.theme.editorRunningProgress)
-            .foregroundStyle(Color.theme.textMuted)
+            .foregroundStyle(Color.theme.editorMuted)
             .lineLimit(1)
             .truncationMode(.tail)
             // 置き場が許す限り幅 420 を取る（字の幅に縮めない）。

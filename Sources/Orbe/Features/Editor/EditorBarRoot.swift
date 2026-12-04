@@ -227,7 +227,7 @@ private struct EditorScreenItem: View {
       if let count {
         Text(count)
           .font(Font.theme.editorBarCount)
-          .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.textMuted)
+          .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.editorMuted)
       }
       if failure != nil {
         Circle().fill(Color.theme.danger)
@@ -257,7 +257,7 @@ private struct EditorScreenItem: View {
   }
 }
 
-/// 右寄せの案内「⌥ 端末を表示」（gap 7・mono 11・textMuted）。⌥ はキーの札。押せない。⌥ で透かしている間は押している間の姿
+/// 右寄せの案内「⌥ 端末を表示」（gap 7・mono 11・editorMuted）。⌥ はキーの札。押せない。⌥ で透かしている間は押している間の姿
 /// （字を textPrimary、札を地 accent・印 onAccent）。
 struct EditorPeekHint: View {
   let isPeeking: Bool
@@ -274,7 +274,7 @@ struct EditorPeekHint: View {
       }
       Text(l10n.string(.editorBarShowTerminal))
         .font(Font.theme.editorBarHint)
-        .foregroundStyle(isPeeking ? Color.theme.textPrimary : Color.theme.textMuted)
+        .foregroundStyle(isPeeking ? Color.theme.textPrimary : Color.theme.editorMuted)
         .lineLimit(1)
     }
     .fixedSize()

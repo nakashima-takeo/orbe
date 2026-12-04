@@ -120,19 +120,33 @@ extension Ghostty {
       raw = ""
     }
     guard !raw.isEmpty else { return true }
-    guard kind == .osc8 else {
-      DispatchQueue.main.async { OpenURL.open(kind: kind, url: OpenURL.resolve(raw)) }
-      return true
-    }
     let surf = surface(of: target)
+    // `SurfaceView.mouseUp` は同期コールバック完了時の `defer` でフラグを戻すため、
+    // 非同期ディスパッチ前にここで同期キャプチャする。
+    let forceExternal: Bool =
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          surf.flatMap { self.view(for: $0) }?.isHandlingForceExternalClick ?? false
+        }
+      } else {
+        false
+      }
     DispatchQueue.main.async { [weak self] in
       let view = surf.flatMap { self?.view(for: $0) }
+      let controller = view?.window?.delegate as? WindowController
+      let openWebURL: ((URL) -> Void)? = controller.map { wc in
+        { url in wc.openTerminalWebURL(url, forceExternal: forceExternal) }
+      }
+      guard kind == .osc8 else {
+        OpenURL.open(kind: kind, url: OpenURL.resolve(raw), openWebURL: openWebURL)
+        return
+      }
       let language = view?.localization?.language ?? .systemDefault
       let link = UntrustedLink(raw)
       let decision = link.decision
       switch decision {
       case .allow(let target):
-        target.open()
+        target.open(openWebURL: openWebURL)
       case .confirm(let url):
         UntrustedLinkAlert.confirm(
           url, display: link.displayString(for: decision), language: language, in: view?.window)

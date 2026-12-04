@@ -44,12 +44,16 @@ final class KeybindingsTests: OrbeTestCase {
     }
     XCTAssertNil(Keybindings.chromeAction(for: .key("D", [.command, .shift])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("H", [.command, .shift])))
-    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」。
+    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」、⌘⌥I のみブラウザ Console 開閉として受理する。
     XCTAssertNil(Keybindings.chromeAction(for: .key("h", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("e", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key(",", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("S", [.command, .shift, .option])))
+    XCTAssertNil(Keybindings.chromeAction(for: .key("I", [.command, .shift, .option])))
+    XCTAssertNil(Keybindings.chromeAction(for: .key("i", [.command, .option, .control])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("f", [.command, .control])))
+    XCTAssertEqual(
+      Keybindings.chromeAction(for: .key("i", [.command, .option])), .browserToggleConsole)
   }
 
   /// ChromeHostingView は window レベルでタブ非依存 window コマンド（availableWithoutTabs）だけを
@@ -84,6 +88,61 @@ final class KeybindingsTests: OrbeTestCase {
     _ = view.performKeyEquivalent(with: .key("r"))
     XCTAssertEqual(
       handled, [.newTab, .showWorktreePalette], "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
+
+    for browserOnly in [
+      NSEvent.key("l"), .key("j"), .key("O", [.command, .shift]), .key("i", [.command, .option]),
+    ] {
+      _ = view.performKeyEquivalent(with: browserOnly)
+    }
+    XCTAssertEqual(
+      handled, [.newTab, .showWorktreePalette], "ブラウザ所有 4 キーは 0 タブ時でも window レベルで横取りしない")
+  }
+
+  /// ブラウザ所有 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は `owner == .browser` かつ `windowCommand == nil` であり、
+  /// 共有キー 6 種（⌘F・⌘+・⌘-・⌘0・⌘P・⌘⇧C）はブラウザ焦点時のみ `.browser(...)` へ振り分けられる。
+  func testBrowserOwnedKeysAndSharedToolRouting() {
+    struct BrowserOwnedCase {
+      let event: NSEvent
+      let action: ChromeAction
+      let browserAction: BrowserKeyAction
+    }
+    let browserOwned: [BrowserOwnedCase] = [
+      .init(event: .key("l"), action: .browserFocusAddressBar, browserAction: .focusAddressBar),
+      .init(event: .key("j"), action: .browserDownloads, browserAction: .toggleDownloads),
+      .init(
+        event: .key("O", [.command, .shift]), action: .browserOpenExternal,
+        browserAction: .openExternal),
+      .init(
+        event: .key("i", [.command, .option]), action: .browserToggleConsole,
+        browserAction: .toggleConsole),
+    ]
+    for item in browserOwned {
+      let action = Keybindings.chromeAction(for: item.event)
+      XCTAssertEqual(action, item.action)
+      XCTAssertEqual(action?.owner, .browser)
+      XCTAssertNil(action?.windowCommand)
+      XCTAssertEqual(action?.browserRouting, .browser(item.browserAction))
+    }
+
+    let sharedPromoted: [(ChromeAction, BrowserKeyAction)] = [
+      (.find, .find),
+      (.increaseFontSize, .zoomIn),
+      (.decreaseFontSize, .zoomOut),
+      (.resetFontSize, .resetZoom),
+      (.toggleEditorItemList, .printPage),
+      (.launchDefaultAgent, .copyCleanURL),
+    ]
+    for (action, expectedBrowserAction) in sharedPromoted {
+      XCTAssertNotEqual(action.owner, .browser)
+      XCTAssertEqual(action.browserRouting, .browser(expectedBrowserAction))
+    }
+    XCTAssertEqual(ChromeAction.toggleEditorSidebar.browserRouting, .block)
+
+    // ⌘T はブラウザの新しいタブ、⌘⇧X はブラウザに焦点があっても worktree パレット。
+    XCTAssertEqual(Keybindings.chromeAction(for: .key("t"))?.browserRouting, .browser(.newTab))
+    XCTAssertEqual(
+      Keybindings.chromeAction(for: .key("X", [.command, .shift]))?.browserRouting,
+      .window(.showWorktreePalette))
   }
 
   // MARK: - 補助
@@ -95,9 +154,11 @@ final class KeybindingsTests: OrbeTestCase {
     ",": "<", ".": ">", "/": "?",
   ]
 
-  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を ⌘（＋⇧）で押した出来事。文字を持たないキーは nil。
-  private func event(key id: String, shift: Bool) -> [NSEvent] {
-    let flags: NSEvent.ModifierFlags = shift ? [.command, .shift] : .command
+  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を ⌘（＋⇧/⌥）で押した出来事。文字を持たないキーは nil。
+  private func event(key id: String, shift: Bool, option: Bool = false) -> [NSEvent] {
+    var flags: NSEvent.ModifierFlags = .command
+    if shift { flags.insert(.shift) }
+    if option { flags.insert(.option) }
     switch id {
     case "left": return [arrow(.leftArrow, flags)]
     case "right": return [arrow(.rightArrow, flags)]
@@ -110,8 +171,8 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵ は ⌘ を併せないので
-  /// 表示キーで引く）。
+  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵・⌃⇥・⌃⇧⇥ は ⌘ を
+  /// 併せないので表示キーで引く）。
   private func event(for row: HelpCatalog.Row) -> NSEvent {
     switch row.key {
     case "⌘↑": return arrow(.upArrow)
@@ -119,16 +180,23 @@ final class KeybindingsTests: OrbeTestCase {
     case "⌘⌘": return .key("", .command)
     case "⌥": return .key("", .option)
     case "↵": return .key("\r", [])
+    case "⌃⇥": return .key("\t", .control)
+    case "⌃⇧⇥": return .key("\u{19}", [.control, .shift])
     default:
       let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
-      return event(key: main, shift: row.combo.contains("shift")).first ?? .key("", .command)
+      return event(
+        key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt")
+      ).first ?? .key("", .command)
     }
   }
 
-  /// キーボードの全キーを ⌘ と ⌘⇧ で押して、chrome が先取りした操作の集合。
+  /// キーボードの全キーを ⌘・⌘⇧・⌘⌥ で押して、chrome が先取りした操作の集合。
   private func takenFromKeyboard() -> Set<ChromeAction> {
     let keys = HelpCatalog.keyboard.flatMap { $0 }.map(\.id)
-    let events = keys.flatMap { event(key: $0, shift: false) + event(key: $0, shift: true) }
+    let events = keys.flatMap {
+      event(key: $0, shift: false) + event(key: $0, shift: true)
+        + event(key: $0, shift: false, option: true)
+    }
     return Set(events.compactMap { Keybindings.chromeAction(for: $0) })
   }
 }

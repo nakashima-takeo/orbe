@@ -28,7 +28,7 @@ final class EditorItemListTests: OrbeTestCase {
     func row(at index: Int) -> EditorItemListRow {
       reads += 1
       if headings.contains(index) { return .heading(title: "h", count: count, key: nil) }
-      return .file(.init(chip: FileChip(glyph: "S", hue: nil), name: "r\(index)", directory: ""))
+      return .file(.init(name: "r\(index)", directory: ""))
     }
 
     func id(at index: Int) -> AnyHashable? { headings.contains(index) ? nil : AnyHashable(index) }
@@ -231,6 +231,28 @@ final class EditorItemListTests: OrbeTestCase {
     pane.isPeeking = false
     pane.pressWillArrive(.mouse(.leftMouseDown, at: outside, in: hosted.window))
     XCTAssertFalse(hosted.itemList.isOpen)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
+  }
+
+  /// 上バーの項目ボタン座標の押下はボタン自身が露出していれば閉じないが、Z=2 オーバーレイが重なっているときは
+  /// `hitTest` により `.outsidePress` で閉じて本文へ焦点を戻す。
+  func testAPressOnItemButtonCoveredByOverlayClosesTheItemList() throws {
+    let hosted = try host()
+    let pane = hosted.pane
+    pane.layoutSubtreeIfNeeded()
+    let bar = pane.barHost.frame
+    let button = CGRect(x: bar.midX - 60, y: bar.midY - 10, width: 120, height: 20)
+    pane.shell.itemButtonFrameDidChange(button)
+    hosted.itemList.open(Owner(rows: Rows(count: 4)))
+    let buttonPoint = pane.convert(NSPoint(x: button.midX, y: button.midY), to: nil)
+
+    pane.pressWillArrive(.mouse(.leftMouseDown, at: buttonPoint, in: hosted.window))
+    XCTAssertTrue(hosted.itemList.isOpen, "上バーの項目ボタン露出時の押下では閉じない")
+
+    let overlay = NSView(frame: hosted.window.contentView?.bounds ?? .zero)
+    hosted.window.contentView?.addSubview(overlay)
+    pane.pressWillArrive(.mouse(.leftMouseDown, at: buttonPoint, in: hosted.window))
+    XCTAssertFalse(hosted.itemList.isOpen, "Z=2 オーバーレイに覆われた項目ボタン座標の押下は閉じる")
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
   }
 
