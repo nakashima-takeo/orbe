@@ -303,6 +303,7 @@ private final class StackDelegateRecorder: SurfaceStackDelegate {
 
   func stackDidChangeSections(_ stack: any SurfaceStack) { sectionChanges += 1 }
   func stackDidChangeKeySurface(_ stack: any SurfaceStack) { keyChanges += 1 }
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {}
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) { lefts.append(left) }
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack) { doubleClicks += 1 }
 }

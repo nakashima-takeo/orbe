@@ -81,13 +81,13 @@ final class SurfacePlace {
     return CGPoint(x: stack.frame(of: surface).x, y: 0)
   }
 
-  /// 面 `surface` の点の下の行き先 `target` を押した。面の並びでは、本文・入力欄・絵の差し込みの選べる文を押せば、その面が
-  /// キーの行き先になる。
+  /// 面 `surface` の点の下の行き先 `target` を押した。面の並びでは、本文・入力欄・絵の差し込みの選べる文とほかに当たらない
+  /// 所を押せば、その面がキーの行き先になる。
   func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
     guard let stack else { return }
     switch target {
-    case .body, .field, .zoneText: stack.makeKey(surface)
-    case .button, .zoneSpace, .leadingMark, .foldBand: break
+    case .body, .field, .zoneText, .zoneSpace: stack.makeKey(surface)
+    case .button, .leadingMark, .foldBand: break
     }
   }
 

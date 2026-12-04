@@ -24,7 +24,7 @@ import simd
 /// 絵の差し込みの選べる文は、その文の選択になる（主を絵の差し込みの文にする。ドラッグは同じ自動スクロールで伸びる）。
 /// 押せる場所は押下を数え、同じ押せる場所で離せば載せる側へ知らせる（主は変えない。選べる文に重なる押せる場所は、4pt を
 /// 越えてドラッグすれば選択になる）。畳みの帯は押せる場所と同じく、同じ帯の上で離せば畳みの受け手へ知らせる（選択も主も
-/// 変えない）。
+/// 焦点も変えない）。
 @MainActor
 final class MouseSelection: NSObject {
   weak var surface: MetalTextSurface?
@@ -93,16 +93,17 @@ final class MouseSelection: NSObject {
       cancel()
       optionPress = nil
       guard !control else { return }
-      begin(event, in: view)
+      let focuses = if case .foldBand = target { false } else { true }
+      begin(event, in: view, focuses: focuses)
       press(target, event)
     }
   }
 
-  /// 押下を受け始める（焦点を取る）。
-  private func begin(_ event: NSEvent, in view: NSView) {
+  /// 押下を受け始める（`focuses` なら焦点を取る）。
+  private func begin(_ event: NSEvent, in view: NSView, focuses: Bool) {
     point = local(event.locationInWindow, in: view)
     self.view = view
-    view.window?.makeFirstResponder(view)
+    if focuses { view.window?.makeFirstResponder(view) }
   }
 
   private func mouseDown(_ event: NSEvent, in view: NSView, site: EditingSite) {

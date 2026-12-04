@@ -371,6 +371,13 @@ extension EditorDiffList: SurfaceStackDelegate {
     }
   }
 
+  /// 利用者が並びを操作した——見せる頼みを捨てる（読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面を
+  /// 動かさない）。
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {
+    revealing = nil
+    for diff in prepared.values { diff.userDidInput() }
+  }
+
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
     onDividerDrag?(left)
   }

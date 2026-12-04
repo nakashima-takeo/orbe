@@ -120,6 +120,11 @@ final class MetalSurfaceStack: SurfaceStack {
     delegate?.stackDidChangeKeySurface(self)
   }
 
+  /// 利用者の操作を受けた（載せる側へ知らせる）。
+  func userDidInput() {
+    delegate?.stackDidReceiveUserInput(self)
+  }
+
   func close() {
     guard !isClosed else { return }
     setSections([], layout: layout)

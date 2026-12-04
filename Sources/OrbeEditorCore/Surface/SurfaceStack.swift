@@ -19,8 +19,8 @@ public protocol SurfaceStack: AnyObject {
   /// 区画の数に比例し、列の長さに依らない。列に無い id と、重なる id は呼び手の誤り。
   func updateSections(_ sections: [StackSection], layout: StackLayout)
 
-  /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文を押すと、その面に
-  /// 移る。行き先の面が並びから外れたら nil。
+  /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文と、ほかに当たらない所を
+  /// 押すと、その面に移る。行き先の面が並びから外れたら nil。
   var keySurface: (any TextSurface)? { get set }
 
   /// 見えている区画の id（上から）。
@@ -144,6 +144,8 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidChangeSections(_ stack: any SurfaceStack)
   /// キーの行き先の面が変わった。
   func stackDidChangeKeySurface(_ stack: any SurfaceStack)
+  /// 並びが利用者の操作（スクロール・押下・打鍵。どの区画の上かに依らない）を受けた。
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack)
   /// 境が引かれた（`left` は、ポインタの位置から出した左の面の幅）。
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
   /// 境がダブルクリックされた。

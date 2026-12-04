@@ -54,9 +54,9 @@ final class MetalTextView: TextSurfaceInputView {
     // ときの古い大きな drawable を面の外（隣のペイン）へはみ出させない。
     layerContentsPlacement = .topLeft
     clipsToBounds = true
-    let overviewHits = OverviewHitView()
-    overviewHits.autoresizingMask = [.width, .height]
-    addSubview(overviewHits)
+    let focuslessHits = FocuslessHitView()
+    focuslessHits.autoresizingMask = [.width, .height]
+    addSubview(focuslessHits)
     registerForDraggedTypes([.string, .fileURL])
     if !Self.registeredServices {
       Self.registeredServices = true
@@ -270,17 +270,20 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func scrollWheel(with event: NSEvent) {
     surface?.userDidInput()
+    place?.stack?.userDidInput()
     place?.scrollWheel(event)
   }
 
-  /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。俯瞰の上の押下は俯瞰が受ける
-  /// （テキストの選択・ドラッグ＆ドロップは始まらない。窓からは焦点を取らない子 `OverviewHitView` を経て届く）。面の並びの
-  /// 見出し・絵だけの区画・境・つまみの上の押下は並びが受け、離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の
-  /// 点で渡す。
+  /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。面の並びの上の押下は、どこを押しても
+  /// 並びの受け手へ利用者の操作として知らせる。俯瞰の上の押下は俯瞰が受ける
+  /// （テキストの選択・ドラッグ＆ドロップは始まらない）。面の並びの見出し・絵だけの区画・境・つまみの上の押下は並びが受け、
+  /// 離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の点で渡す。焦点を取らない所（→ `takesNoFocus(at:)`）の
+  /// 押下は、窓からは焦点を取らない子 `FocuslessHitView` を経て届く。
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     if composing, inputContext?.handleEvent(event) == true { return }
     if let place, let stack = place.stack {
+      stack.userDidInput()
       var used = false
       place.inputScope { used = stack.mouseDown(event, at: point) }
       if used { return }
@@ -332,6 +335,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// DefaultKeyBinding の連続セレクタ）も、IME が「確定 → 次の未確定」を続けて呼ぶ打鍵も、呼び出しごとの状態はその場で
   /// 更新し、描くのは打鍵の後の 1 状態だけ。打鍵の時刻は取引が材料へ添える（打鍵→画面の遅れ）。
   override func keyDown(with event: NSEvent) {
+    place?.stack?.userDidInput()
     guard let surface else {
       // 面の並びでキーの行き先が無い間も、スクロールだけのキーは並びが受ける。
       place?.inputScope { interpretKeyEvents([event]) }

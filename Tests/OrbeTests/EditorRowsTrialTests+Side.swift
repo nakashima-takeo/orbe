@@ -249,6 +249,8 @@ private final class SideTrialView: NSView, SurfaceStackDelegate {
   func stackDidChangeSections(_ stack: any SurfaceStack) {}
   func stackDidChangeKeySurface(_ stack: any SurfaceStack) {}
 
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {}
+
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
     ratio = min(max(left / max(1, stack.view.bounds.width), 0.2), 0.8)
     apply()

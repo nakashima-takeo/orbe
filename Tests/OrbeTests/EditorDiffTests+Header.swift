@@ -10,7 +10,8 @@ import XCTest
 /// （パス・状態の字・未保存・「ファイルを開く」を押せるか・確認済み）は一覧の持ち主から導き、押すと左の列と同じ操作になる。
 ///
 /// 壊れると何が起きるか: Files の文書の上に見出しが出る・見出しが本文の先頭の行を覆う。消したファイルで「ファイルを開く」が
-/// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。打って未保存になっても丸が出ない。
+/// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。PR のパネルの列で選んでいる間に
+/// 見出しを押すと、焦点が差分へ移り、続く ↑↓ が差分に届く。打って未保存になっても丸が出ない。
 /// 外のツールがファイルを書き換えても、見出しに「ディスクが変わった」の丸が出ない。
 /// 保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。未追跡の
 /// ファイルに行数が出ない。ステージ済みの rename が全行の追加に数えられる。
@@ -251,5 +252,28 @@ extension EditorDiffTests {
     XCTAssertTrue(list.stack.keySurface === surface, "キーの行き先は面のまま")
     XCTAssertEqual(surface.primary, .field(draft.composer.field.id), "欄が主のまま")
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft, "空の欄は閉じない")
+  }
+
+  /// PR のパネルの列に焦点があるまま見出しのチェックを押すと、確認済みが付き、焦点は列に残る。
+  func testPressingTheHeaderCheckKeepsTheFocusInThePullRequestList() throws {
+    let (diff, tab) = try commentedTab(Remote())
+    let pane = tab.group.view.editor
+    guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
+    let window = try XCTUnwrap(pane.window)
+    placeOffscreen(window)
+    let list = pane.pullRequestList.list
+    pumpMain(until: { list.window != nil }, "前提: 列が窓に載る")
+    window.makeFirstResponder(list)
+    XCTAssertTrue(window.firstResponder === list, "前提: 列に焦点")
+
+    let body = pane.bodyRect
+    try click(
+      pane,
+      at: NSPoint(
+        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
+          + Theme.Layout.editorPrCheckbox / 2,
+        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
+    XCTAssertTrue(window.firstResponder === list, "焦点は列のまま")
   }
 }

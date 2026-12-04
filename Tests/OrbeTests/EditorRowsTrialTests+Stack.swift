@@ -237,6 +237,8 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
   func stackDidChangeKeySurface(_ stack: any SurfaceStack) {}
 
   /// 境を引いた——並びの幅の 20〜80% に収めて左の幅を置き直す。
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {}
+
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
     let width = max(1, stack.view.bounds.width)
     ratio = min(max(left / width, 0.2), 0.8)
