@@ -18,7 +18,7 @@ struct WorktreeBranchPlanner: Equatable {
   let gitHubState: GitHubAvailability?
   /// remote の URL から読んだ名前 → 正式名の答え。
   let repositoryNames: [GitHubRepoName: GitHubRepositoryResolution]
-  /// 新しく作るブランチの名前と作成先の衝突の規則。
+  /// 新しく作るブランチの名前と作成先の衝突の規則（ブランチ・worktree の一覧と作成先から組む）。
   let newBranchRules: WorktreeNewBranchRules
 
   private let localNames: Set<String>
@@ -32,7 +32,7 @@ struct WorktreeBranchPlanner: Equatable {
     remoteFetchLanded: Bool, remoteListing: WorktreeRepoFacts.RemoteListing?,
     pushDefaultRemote: String?, gitHubState: GitHubAvailability?,
     repositoryNames: [GitHubRepoName: GitHubRepositoryResolution],
-    newBranchRules: WorktreeNewBranchRules
+    worktreeTemplate: String, repoPath: String
   ) {
     self.worktrees = worktrees
     self.localBranches = localBranches
@@ -42,7 +42,10 @@ struct WorktreeBranchPlanner: Equatable {
     self.pushDefaultRemote = pushDefaultRemote
     self.gitHubState = gitHubState
     self.repositoryNames = repositoryNames
-    self.newBranchRules = newBranchRules
+    newBranchRules = WorktreeNewBranchRules(
+      localBranches: localBranches.map(\.name), remoteBranches: remoteBranches.map(\.name),
+      remoteBranchesLanded: remoteFetchLanded, worktreePaths: worktrees.map(\.path),
+      template: worktreeTemplate, repoPath: repoPath)
     localNames = Set(localBranches.map(\.name))
     remoteNames = Set(remoteBranches.map(\.name))
     var paths: [String: String] = [:]

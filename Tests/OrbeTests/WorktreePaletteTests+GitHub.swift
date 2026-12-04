@@ -22,7 +22,7 @@ extension WorktreePaletteTests {
     var sample = WorktreePaletteRepository.designSample()
     if let planner {
       sample = WorktreePaletteRepository(
-        name: sample.name, branches: sample.branches, rules: sample.rules,
+        name: sample.name, branches: sample.branches,
         baseFacts: sample.baseFacts, baseCandidates: sample.baseCandidates,
         defaultBranch: sample.defaultBranch, planner: planner(sample), gitHub: sample.gitHub)
     }
@@ -226,16 +226,7 @@ extension WorktreePaletteTests {
 
   /// 行き先がまだ決まらない Issue の ↵ は預かり、提示時の fetch が着地した組み直しで、押した項目で起動する。
   func testAPendingIssueIsHeldAndSettledWithTheSameItem() throws {
-    let waiting: (WorktreePaletteRepository) -> WorktreeBranchPlanner = { sample in
-      let landed = sample.planner
-      return WorktreeBranchPlanner(
-        worktrees: landed.worktrees, localBranches: landed.localBranches,
-        remoteBranches: landed.remoteBranches, remoteFetchLanded: false,
-        remoteListing: landed.remoteListing, pushDefaultRemote: nil,
-        gitHubState: landed.gitHubState, repositoryNames: landed.repositoryNames,
-        newBranchRules: landed.newBranchRules)
-    }
-    let p = gitHubModel(planner: waiting)
+    let p = gitHubModel { $0.planner.with(remoteFetchLanded: false) }
     var executed: [WorktreeDestination] = []
     p.onExecute = { destination, _ in executed.append(destination) }
     p.selectCategory(.issues)

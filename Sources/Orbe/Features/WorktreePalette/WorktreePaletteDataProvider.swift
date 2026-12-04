@@ -157,7 +157,7 @@ final class WorktreePaletteDataProvider {
     model.source = .repository(
       WorktreePaletteRepository(
         name: (facts.worktreeBase as NSString).lastPathComponent, branches: branchList(),
-        rules: planner.newBranchRules, baseFacts: baseFacts, baseCandidates: baseCandidates,
+        baseFacts: baseFacts, baseCandidates: baseCandidates,
         defaultBranch: facts.defaultBranchName, planner: planner,
         gitHub: gitHubSnapshot(
           planner: planner, worktreePullRequests: worktreePullRequests(prStates))))

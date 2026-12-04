@@ -246,12 +246,4 @@ final class WorktreeRepoFacts {
     let key = GitWorktreeRoot.normalizedPath(root)
     return worktrees.first { GitWorktreeRoot.normalizedPath($0.path) == key }
   }
-
-  /// 作成行の衝突の規則（作成先は作成経路と同じテンプレートと repo の場所で解く）。
-  var newBranchRules: WorktreeNewBranchRules {
-    WorktreeNewBranchRules(
-      localBranches: localBranches.map(\.name), remoteBranches: remoteBranches.map(\.name),
-      remoteBranchesLanded: remoteFetchLanded, worktreePaths: worktrees.map(\.path),
-      template: worktreeTemplate, repoPath: worktreeBase)
-  }
 }

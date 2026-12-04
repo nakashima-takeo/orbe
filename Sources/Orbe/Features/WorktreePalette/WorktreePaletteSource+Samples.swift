@@ -15,14 +15,8 @@ import Foundation
     ) -> Self {
       var input = designSampleInput
       edit(&input)
-      let home = NSHomeDirectory()
-      let rules = WorktreeNewBranchRules(
-        localBranches: input.localBranches.map(\.name),
-        remoteBranches: input.remoteBranches.map(\.name), remoteBranchesLanded: true,
-        worktreePaths: input.worktrees.map(\.path), template: "~/wt/{slug}",
-        repoPath: "\(home)/src/orbe")
       return WorktreePaletteRepository(
-        name: "orbe", branches: WorktreeBranchListBuilder.build(input), rules: rules,
+        name: "orbe", branches: WorktreeBranchListBuilder.build(input),
         baseFacts: WorktreeBaseFacts(
           previous: "origin/release/0.8", defaultBranch: "origin/main", current: "feat/issue-212"),
         baseCandidates: input.localBranches.map {
@@ -45,7 +39,8 @@ import Foundation
           remoteFetchLanded: true,
           remoteListing: .read(["origin": "https://github.com/\(designRepo.value).git"]),
           pushDefaultRemote: nil, gitHubState: .ready,
-          repositoryNames: [designRepo: .found(designRepo)], newBranchRules: rules),
+          repositoryNames: [designRepo: .found(designRepo)], worktreeTemplate: "~/wt/{slug}",
+          repoPath: "\(NSHomeDirectory())/src/orbe"),
         gitHub: WorktreePaletteGitHub(branchPullRequests: [
           .local("feat/issue-212"): WorktreeBranchPRSummary(number: 216, state: .open),
           .local("fix/tab-plus"): WorktreeBranchPRSummary(number: 214, state: .open),

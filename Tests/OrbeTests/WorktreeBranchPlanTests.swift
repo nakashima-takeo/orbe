@@ -16,10 +16,8 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       localBranches: local.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
       remoteBranches: remote.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
       remoteFetchLanded: true, remoteListing: nil, pushDefaultRemote: nil, gitHubState: nil,
-      repositoryNames: [:],
-      newBranchRules: WorktreeNewBranchRules(
-        localBranches: local, remoteBranches: remote, remoteBranchesLanded: true,
-        worktreePaths: [], template: "~/wt/{slug}", repoPath: NSHomeDirectory() + "/src/r")
+      repositoryNames: [:], worktreeTemplate: "~/wt/{slug}",
+      repoPath: NSHomeDirectory() + "/src/r"
     ).plan(for: target)
   }
 

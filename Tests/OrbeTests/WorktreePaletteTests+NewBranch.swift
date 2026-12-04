@@ -16,7 +16,7 @@ extension WorktreePaletteTests {
     makeModel(creatableSource(previous: previous, remoteBranchesLanded: remoteBranchesLanded))
   }
 
-  /// 見本の列挙（`edit` で手を入れられる）から組む一覧の元。衝突の規則とベースの事実はその列挙から組み直す。
+  /// 見本の列挙（`edit` で手を入れられる）から組む一覧の元。ベースの事実と提示時の fetch の着地を差し替える。
   func creatableSource(
     previous: String? = "origin/release/0.8", current: String? = "feat/issue-212",
     remoteBranchesLanded: Bool = true,
@@ -30,15 +30,11 @@ extension WorktreePaletteTests {
     return .repository(
       WorktreePaletteRepository(
         name: sample.name, branches: sample.branches,
-        rules: WorktreeNewBranchRules(
-          localBranches: input.localBranches.map(\.name),
-          remoteBranches: input.remoteBranches.map(\.name),
-          remoteBranchesLanded: remoteBranchesLanded, worktreePaths: input.worktrees.map(\.path),
-          template: "~/wt/{slug}", repoPath: NSHomeDirectory() + "/src/orbe"),
         baseFacts: WorktreeBaseFacts(
           previous: previous, defaultBranch: "origin/main", current: current),
         baseCandidates: sample.baseCandidates, defaultBranch: sample.defaultBranch,
-        planner: sample.planner, gitHub: sample.gitHub))
+        planner: sample.planner.with(remoteFetchLanded: remoteBranchesLanded),
+        gitHub: sample.gitHub))
   }
 
   private var hasCreateRow: (WorktreePaletteModel) -> Bool {

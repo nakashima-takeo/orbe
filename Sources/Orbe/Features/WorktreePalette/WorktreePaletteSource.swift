@@ -22,8 +22,6 @@ struct WorktreePaletteRepository: Equatable {
   let name: String
   /// Branches の一覧（PR は `gitHub.branchPullRequests` を行を組むときに重ねる）。
   let branches: WorktreeBranchList
-  /// 作成行の名前と作成先の衝突の規則。
-  let rules: WorktreeNewBranchRules
   /// ベースの選択肢の材料。
   let baseFacts: WorktreeBaseFacts
   /// ベースを選ぶ画面の候補（ローカルの後にリモート、それぞれ新しい順）。
@@ -33,6 +31,9 @@ struct WorktreePaletteRepository: Equatable {
   /// Issue・PR から手元のブランチを決める材料。
   let planner: WorktreeBranchPlanner
   var gitHub = WorktreePaletteGitHub()
+
+  /// 作成行の名前と作成先の衝突の規則。Issue の用意の仕方と同じ値を読む。
+  var rules: WorktreeNewBranchRules { planner.newBranchRules }
 
   /// 本体が既定ブランチを checkout している。
   var mainIsOnDefaultBranch: Bool {

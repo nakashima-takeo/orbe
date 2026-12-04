@@ -248,7 +248,7 @@ extension WorktreeRepoFacts {
   // MARK: - パス導出
 
   /// テンプレート解決の base。`{repo_path}`/`{parent}`/`{repo}` の導出元であり、repo 内解決の判定
-  /// （除外の自動化）が使う作業ツリー root でもある。作成行の衝突の規則（`newBranchRules`）も同じ値で解く。
+  /// （除外の自動化）が使う作業ツリー root でもある。作成行の衝突の規則（`branchPlanner.newBranchRules`）も同じ値で解く。
   var worktreeBase: String { mainWorktree ?? repo?.root ?? cwd }
 
   /// 実効テンプレート（設定 `worktree-dir`）から作成先を解決する。置換・`~` 展開・standardize は

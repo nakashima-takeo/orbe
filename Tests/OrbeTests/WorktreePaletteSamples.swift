@@ -75,6 +75,18 @@ extension WorktreePaletteModel {
   }
 }
 
+extension WorktreeBranchPlanner {
+  /// 提示時の `fetch --prune` の着地だけを差し替えた材料（作成行の規則も同じ値から組み直る）。
+  func with(remoteFetchLanded: Bool) -> Self {
+    WorktreeBranchPlanner(
+      worktrees: worktrees, localBranches: localBranches, remoteBranches: remoteBranches,
+      remoteFetchLanded: remoteFetchLanded, remoteListing: remoteListing,
+      pushDefaultRemote: pushDefaultRemote, gitHubState: gitHubState,
+      repositoryNames: repositoryNames, worktreeTemplate: newBranchRules.template,
+      repoPath: newBranchRules.repoPath)
+  }
+}
+
 extension GitHubOpenLists {
   /// 何も答えない置き場（リポジトリの解決が着地しない）。GitHub の一覧を見ないテストの provider に渡し、gh を撃たない。
   static func idle() -> GitHubOpenLists {

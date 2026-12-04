@@ -74,7 +74,8 @@ extension WorktreeRepoFacts {
       worktrees: worktrees, localBranches: localBranches, remoteBranches: remoteBranches,
       remoteFetchLanded: remoteFetchLanded, remoteListing: remoteListing,
       pushDefaultRemote: pushDefaultRemote, gitHubState: probedGitHubState,
-      repositoryNames: cachedRepositoryNames, newBranchRules: newBranchRules)
+      repositoryNames: cachedRepositoryNames, worktreeTemplate: worktreeTemplate,
+      repoPath: worktreeBase)
   }
 
   /// 今の事実での、対象の用意の仕方。
