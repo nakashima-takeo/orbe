@@ -23,7 +23,7 @@ extension Renderer {
   }
 
   /// 並びの 1 コマに描く見出し——絵の材料（まだ問うていなければ nil）・描く上端（view の pt）・高さ・区画の下端（view の
-  /// pt）・影を出すか・上端に留まっているか。
+  /// pt。並びの下端までに切る）・影を出すか・上端に留まっているか。
   struct StackedHeader {
     let picture: ZoneMaterial?
     let y: Double
@@ -99,29 +99,25 @@ extension Renderer {
       }, scale: Double(material.scale))
   }
 
-  /// 見えている区画 `index` を、コマの元に足す。見出しは、区画の上端と見えている上端の大きい方に置き、区画の下端より下へは
-  /// 出さない（次の区画の見出しに押し出される）。区画の中身は、区画の中身の上端と見出しの下端の大きい方から、区画の下端
-  /// （最後の区画は並びの下端）までに切り取る。
+  /// 見えている区画 `index` を、コマの元に足す。見出しと中身の置き方は main の当たりの判定と同じ式（→
+  /// `StackGeometry.placement`）で出し、区画の中身は、中身を見せる上端から区画の下端（最後の区画は並びの下端）までに切り取る。
   private func add(
     _ index: Int, _ geometry: StackGeometry, _ place: PlaceSlot, to frame: inout StackFrame
   ) {
     let material = frame.material
     let section = material.sections[index]
-    let y = frame.scroll.position.y
     let height = Double(material.size.height)
-    let top = geometry.top(index) - y
-    let bottom = index == material.sections.count - 1 ? height : geometry.top(index + 1) - y
     let headerHeight = section.header?.height ?? 0
-    let headerTop = min(max(top, 0), bottom - headerHeight)
+    let placed = geometry.placement(
+      of: index, header: headerHeight, position: frame.scroll.position.y)
+    let bottom = min(height, placed.bottom)
     if let header = section.header {
-      let stuck = headerTop > top
       frame.headers.append(
         StackedHeader(
-          picture: material.headers[index], y: headerTop, height: header.height, bottom: bottom,
-          shadow: header.shadow == .always || stuck, stuck: stuck))
+          picture: material.headers[index], y: placed.headerTop, height: header.height,
+          bottom: bottom, shadow: header.shadow == .always || placed.stuck, stuck: placed.stuck))
     }
-    let clipTop = max(0, top + headerHeight, headerTop + headerHeight)
-    let clip = clipTop...max(clipTop, min(height, bottom))
+    let clip = placed.bodyTop...max(placed.bodyTop, bottom)
     func mount(_ id: Int, _ x: Double) {
       guard let slot = slot(id) else { return }
       let taken = slot.material.take()
@@ -141,7 +137,8 @@ extension Renderer {
       }
     case .picture:
       if let picture = material.pictures[index] {
-        frame.pictures.append(StackedPicture(picture: picture, top: top + headerHeight, clip: clip))
+        frame.pictures.append(
+          StackedPicture(picture: picture, top: placed.top + headerHeight, clip: clip))
       }
     case .none, .space:
       break

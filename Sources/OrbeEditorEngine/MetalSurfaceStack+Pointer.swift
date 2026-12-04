@@ -58,23 +58,21 @@ extension MetalSurfaceStack {
     let y = Double(point.y) + position
     let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
     let section = sections[index]
-    let top = geometry.top(index) - position
     let header = section.header?.height ?? 0
-    if section.header != nil {
-      let bottom = index == sections.count - 1 ? .infinity : geometry.top(index + 1) - position
-      let headerTop = min(max(top, 0), bottom - header)
-      if Double(point.y) >= headerTop, Double(point.y) < headerTop + header {
-        return .header(index, CGPoint(x: point.x, y: point.y - CGFloat(headerTop)))
-      }
+    let placed = geometry.placement(of: index, header: header, position: position)
+    if section.header != nil, placed.hitsHeader(Double(point.y), header: header) {
+      return .header(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.headerTop)))
     }
     switch section.body {
     case .picture:
-      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(top + header)))
+      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.top + header)))
     case .surface(let surface):
       return .surface(surface)
     case .pair(let left, let right):
       let split = split
-      if abs(point.x - split.center) <= split.reach(hitWidth: layout.divider.hitWidth) {
+      if Double(point.y) >= placed.bodyTop,
+        abs(point.x - split.center) <= split.reach(hitWidth: layout.divider.hitWidth)
+      {
         return .divider
       }
       return point.x < split.center ? .surface(left) : .surface(right)

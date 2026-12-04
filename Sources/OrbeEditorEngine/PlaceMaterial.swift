@@ -175,3 +175,35 @@ struct StackGeometry {
     return low..<end
   }
 }
+
+/// 区画 1 つの見出しと中身の置き方（view の pt）。main の当たりの判定と描画スレッドのコマが、同じ式（→
+/// `StackGeometry.placement`）で出す。
+struct StackPlacement: Equatable {
+  /// 区画の上端と下端（最後の区画の下端は無限）。
+  let top: Double
+  let bottom: Double
+  /// 見出しの上端（見出しが無ければ区画の上端）と、上端に留まっているか。
+  let headerTop: Double
+  let stuck: Bool
+  /// 中身を見せる上端——区画の中身の上端・見出しの下端・見えている上端の大きい方。中身と境の線はここから区画の下端まで。
+  let bodyTop: Double
+
+  /// 縦の位置 `y`（view の pt）が、見出しが在る区画で見出しに当たるか（高さ `header`）。
+  func hitsHeader(_ y: Double, header: Double) -> Bool {
+    y >= headerTop && y < headerTop + header
+  }
+}
+
+extension StackGeometry {
+  /// 位置 `position` で、高さ `header` の見出し（無ければ 0）を持つ区画 `index` の置き方。見出しは、区画の上端と見えている
+  /// 上端の大きい方に置き、区画の下端より下へは出さない（次の区画の見出しに押し出される）。最後の区画の下端は無限なので、
+  /// 最後の区画の見出しは下から押し上げられない。
+  func placement(of index: Int, header: Double, position: Double) -> StackPlacement {
+    let top = self.top(index) - position
+    let bottom = index == count - 1 ? Double.infinity : self.top(index + 1) - position
+    let headerTop = min(max(top, 0), bottom - header)
+    return StackPlacement(
+      top: top, bottom: bottom, headerTop: headerTop, stuck: headerTop > top,
+      bodyTop: max(0, top + header, headerTop + header))
+  }
+}

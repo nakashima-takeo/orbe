@@ -59,6 +59,25 @@ final class SurfaceStackUpdateTests: EngineTestCase {
       StackGeometry(heights: [10.3, 10.3, 5], scale: 2).top(2), 21, "上端は、装置の画素に揃えた上の区画の高さの和")
   }
 
+  /// 区画の見出しの置き場所——見えている先頭の区画の見出しは上端に留まり、次の区画に押し出される。最後の区画は下に押し出す
+  /// 区画を持たないので、見出しは区画の上端（並びの下端の外でも）に置く。境の当たりは見出しの下から。
+  func testPlacementSticksHeadersAndLeavesTheLastOneAtItsTop() {
+    let geometry = StackGeometry(heights: [100, 100], scale: 2)
+    let stuck = geometry.placement(of: 0, header: 20, position: 30)
+    XCTAssertEqual(stuck.headerTop, 0, "上へ過ぎた区画の見出しは上端に留まる")
+    XCTAssertTrue(stuck.stuck)
+    XCTAssertEqual(stuck.bodyTop, 20, "中身は留まった見出しの下から")
+    let pushed = geometry.placement(of: 0, header: 20, position: 90)
+    XCTAssertEqual(pushed.headerTop, -10, "次の区画の上端に押し出される")
+    let last = geometry.placement(of: 1, header: 20, position: -95)
+    XCTAssertEqual(last.headerTop, 195, "最後の区画の見出しは区画の上端に")
+    XCTAssertFalse(last.stuck)
+    XCTAssertEqual(last.bottom, .infinity, "最後の区画は下に押し出す区画を持たない")
+    XCTAssertTrue(last.hitsHeader(200, header: 20))
+    XCTAssertFalse(last.hitsHeader(190, header: 20))
+  }
+
+  // MARK: - 足場
   // MARK: - 足場
 
   private func makeStack() -> MetalSurfaceStack {

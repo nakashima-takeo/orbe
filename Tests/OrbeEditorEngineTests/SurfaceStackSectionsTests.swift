@@ -71,6 +71,29 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     XCTAssertTrue(isColor(shot, 400, 11, [0, 255, 0]), "区画 b の見出しは区画の上端に（押し出す見出しに影は落ちない）")
   }
 
+  /// 最後の区画の見出しが下から入ってくるとき、見出しは区画の上端に描かれ（並びの下端の内へ引き上げない）、区画の上端より
+  /// 上は見出しの色でない。当たりも、描いた所が見出しになる。
+  func testTheLastHeaderEnteringFromTheBottomSitsAtItsSectionTop() throws {
+    let s = try makeStack { a, b in
+      [
+        StackSection(id: "a", body: .surface(a.surface)),
+        StackSection(
+          id: "b", header: .init(zone: BoxZone(height: 20, color: self.green), height: 20),
+          body: .surface(b.surface)),
+      ]
+    }
+    place(s.stack, y: 30 * line - 190)
+    let shot = try s.stack.pixelShot()
+    XCTAssertTrue(isColor(shot, 400, 195, [0, 255, 0]), "見出しは区画の上端（下端から 10pt）から")
+    XCTAssertFalse(isColor(shot, 400, 185, [0, 255, 0]), "区画の上端より上に見出しを描かない")
+    guard case .header(1, _) = s.stack.hit(at: CGPoint(x: 400, y: 195)) else {
+      return XCTFail("描いた所が見出しの当たり")
+    }
+    if case .header = s.stack.hit(at: CGPoint(x: 400, y: 185)) {
+      XCTFail("区画の上端より上は見出しの当たりでない")
+    }
+  }
+
   func testPageDownKeepsTheLastVisibleLineBelowTheStuckHeader() throws {
     let s = try makeStack { a, _ in
       [
