@@ -36,19 +36,26 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(r.chips, [.mergedInto("main"), .gone])
   }
 
-  /// 降ろすのは重複する `merged → <X>` だけ——`PR #N merged → base` と同じ「merged」を 2 枚
-  /// 並べない。空いた枠は次の事実（`[gone]`）が埋める。降りた語は下部プレビューに出て、同じ主張を PR チップが
-  /// 行の上で可視のまま引き受けるので読める根拠は減らない。
-  func testMergedPRDemotesOnlyTheDuplicateMergedInto() {
-    let r = row(
+  /// merged PR チップのマージ先と同じ相手の `merged → <X>` は PR チップが含意するので名乗らず、下部プレビューにも
+  /// 出ない。違う相手の `merged → <X>` は別の事実なので名乗るが、ピル枠は争わず下部プレビューへ降りる——枠に
+  /// 「merged」を 2 枚並べない。どちらでも空いた枠は次の事実（`[gone]`）が埋める。
+  func testMergedPRDropsTheSameTargetAndDemotesAnotherTarget() {
+    let facts = { (target: String) in
       WorktreeCleanFacts(
         path: "/wt/x", branch: "big/x", upstream: "origin/big/x", track: .gone,
         closedPR: WorktreeCleanPR(number: 123, isMerged: true, base: "develop"),
-        openPR: .none, status: clean, containment: .patchEquivalent(target: "origin/develop"),
-        operation: .none))
-    XCTAssertEqual(r.group, .safe)
-    XCTAssertEqual(r.chips, [.mergedPR(123, base: "develop"), .gone])
-    XCTAssertEqual(r.overflowNotes, [.mergedInto("develop")], "降りた証明ピルは受け皿に残る")
+        openPR: .none, status: self.clean, containment: .patchEquivalent(target: target),
+        operation: .none)
+    }
+    let same = row(facts("origin/develop"))
+    XCTAssertEqual(same.group, .safe)
+    XCTAssertEqual(same.chips, [.mergedPR(123, base: "develop"), .gone])
+    XCTAssertEqual(same.overflowNotes, [])
+    XCTAssertFalse(same.vocabulary.contains(.mergedInto("develop")))
+
+    let other = row(facts("origin/main"))
+    XCTAssertEqual(other.chips, [.mergedPR(123, base: "develop"), .gone])
+    XCTAssertEqual(other.overflowNotes, [.mergedInto("main")], "違う相手は下部プレビューに出る")
   }
 
   /// `merged → <X>` は verdict が運ぶ実マージ先を名乗り、表示では先頭の `origin/` を剥がす

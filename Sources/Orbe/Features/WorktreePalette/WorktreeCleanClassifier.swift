@@ -184,11 +184,11 @@ enum WorktreeCleanClassifier {
   private static func cluster(
     _ f: WorktreeCleanFacts, _ group: CleanGroup, _ axes: AxisSet
   ) -> (chips: [CleanChip], overflow: [CleanChip]) {
-    // merged PR チップが立つ行では `.mergedInto` はピル枠を争わず下部プレビュー（overflow）へ降りる
-    // ——「PR #N merged → base」と同じ「merged」を 2 枚並べない。空いた枠は次の事実（[gone] 等）
-    // が rest から埋める。
+    // merged PR チップが立つ行では `.mergedInto`（PR のマージ先と違う相手のもの。同じ相手なら軸B が
+    // 名乗らない）はピル枠を争わず下部プレビュー（overflow）へ降りる——「PR #N merged → base」と同じ
+    // 「merged」を枠に 2 枚並べない。空いた枠は次の事実（[gone] 等）が rest から埋める。
     //
-    // **降ろすのは重複する `.mergedInto` だけ。** 軸B の他の語は「merged」を名乗らないので PR チップと
+    // **降ろすのは `.mergedInto` だけ。** 軸B の他の語は「merged」を名乗らないので PR チップと
     // 重複せず、枠を争ったまま残る。
     let hasMergedPR = axes.b.contains {
       if case .mergedPR = $0 { return true }
@@ -248,7 +248,8 @@ enum WorktreeCleanClassifier {
   ///
   /// `.onRemote` は**マージ済みの行では出さない**——マージされていれば remote に在ることは含意され、
   /// 含意される語を重ねると読む側の判断材料が増えないまま行が混む。結果として
-  /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。
+  /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。同じ理由で、
+  /// merged PR のマージ先と同じ相手の `merged → \<X\>` も名乗らない（違う相手なら別の事実なので名乗る）。
   private static func axisB(_ f: WorktreeCleanFacts) -> [CleanChip] {
     guard f.branch != nil else { return [] }
     let contained = isContained(f.containment)
@@ -256,6 +257,7 @@ enum WorktreeCleanClassifier {
     // track が空（＝upstream と一致）のどちらか。
     var isOnRemote = f.upstream != nil && f.track == nil
     var isMerged = false
+    var mergedPRBase: String?
     var out: [CleanChip] = []
     if case .unmerged(let count) = f.containment { out.append(.ownCommits(count)) }
     // 確かめて居ると分かった PR だけを名乗る（`.pending` / `.unverified` は知らないことを語らない）。
@@ -264,11 +266,12 @@ enum WorktreeCleanClassifier {
     if let ahead = ahead(f.track), ahead > 0, !contained { out.append(.remoteAhead(ahead)) }
     if let pr = f.closedPR, pr.isMerged {
       out.append(.mergedPR(pr.number, base: pr.base))
+      mergedPRBase = pr.base
       isMerged = true
     }
     switch f.containment {
     case .patchEquivalent(let target), .reachable(mergedInto: .some(let target)):
-      out.append(.mergedInto(label(target)))
+      if label(target) != mergedPRBase { out.append(.mergedInto(label(target))) }
       isMerged = true
     case .reachable(mergedInto: nil):
       isOnRemote = true

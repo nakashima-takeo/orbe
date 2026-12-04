@@ -36,9 +36,8 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
   }
 
   /// PR が MERGED で安全確認を全部通れば safe。失うものが無いので軸A は何も名乗らない。
-  /// merged PR チップが立つ行では証明ピル（`merged → main`）はピル枠を争わず下部プレビューへ降り
-  /// （同じ「merged」を 2 枚並べない）、`リモート反映済み` はマージが含意するので立たない
-  /// ——残る右クラスタは PR チップ 1 枚。
+  /// merged PR チップが立つ行では、PR のマージ先と同じ相手の証明ピル（`merged → main`）も
+  /// `リモート反映済み` も PR チップが含意するので立たない——残る右クラスタは PR チップ 1 枚。
   func testMergedPRPassingEveryCheckIsSafe() {
     let r = row(
       WorktreeCleanFacts(
@@ -48,9 +47,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         containment: .patchEquivalent(target: "main"), operation: .none))
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(r.chips, [.mergedPR(142, base: "main")])
-    XCTAssertEqual(
-      r.overflowNotes, [.mergedInto("main")],
-      "降りた語は台帳に残る（safe 行では描かれないが、同じ主張を PR チップが可視で引き受ける）")
+    XCTAssertEqual(r.vocabulary, [.mergedPR(142, base: "main")])
     XCTAssertTrue(r.deletesBranchImplicitly)
   }
 
