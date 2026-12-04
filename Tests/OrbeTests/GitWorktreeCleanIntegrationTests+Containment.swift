@@ -273,7 +273,8 @@ extension GitWorktreeCleanIntegrationTests {
 
   /// **本番経路の全鎖**。gh の merged PR（base=develop）→ `extraContainmentTargets` が
   /// `origin/develop` を比較先に足す → プローブが実マージ先で証明を立てる → 作業ツリーの汚れと
-  /// 合わせた実測で、分類器の行が安全群に入り、merged PR チップが可視の根拠・証明ピルはサブラインへ降りる。
+  /// 合わせた実測で、分類器の行が安全群に入り、merged PR チップが可視の根拠になる。マージ先が PR の base と同じ
+  /// 証明ピルは PR チップが含意するので出ない。
   func testMergedPRBaseFlowsFromGhHintToProbeToRow() throws {
     try makeGitFlowSquashMergedBranch()
     let wt = dir.appendingPathComponent("wt-gf").path
@@ -320,9 +321,8 @@ extension GitWorktreeCleanIntegrationTests {
     let row = try XCTUnwrap(rows.first { $0.branch == "feat/gf" })
     XCTAssertEqual(row.group, .safe, "squash × 非既定ブランチ統合の行が安全群に入る")
     XCTAssertTrue(row.chips.contains(.mergedPR(7, base: "develop")), "merged PR チップが可視の根拠")
-    XCTAssertTrue(
-      row.overflowNotes.contains(.mergedInto("develop")),
-      "証明ピルは merged PR チップの立つ行でサブラインへ降りる")
+    XCTAssertFalse(
+      row.vocabulary.contains(.mergedInto("develop")), "PR の base と同じマージ先の証明ピルは出ない")
   }
 
   /// develop へ 2 コミットのブランチを squash マージし、main と develop だけを push した状態

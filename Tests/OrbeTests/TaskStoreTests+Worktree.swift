@@ -128,9 +128,11 @@ extension TaskStoreTests {
     let updated = try store.add(draft("updated"))
     _ = try store.update(updated.id, update { $0.worktree = .set(TaskWorktree(key: linked)) })
     XCTAssertEqual(store.tasks.last?.worktreeBranch, "feat", "変更")
-    git(["checkout", "-q", "-b", "other"])
+    let started = TestScratch.caseDir.appendingPathComponent("wt-begun").path
+    git(["worktree", "add", "-q", "-b", "begun", started])
+    git(["-C", started, "checkout", "-q", "-b", "other"])
     let begun = try store.add(draft("begun"))
-    try store.begin(begun.id, worktree: TaskWorktree(key: main))
+    try store.begin(begun.id, worktree: TaskWorktree(key: started))
     XCTAssertEqual(store.tasks.last?.worktreeBranch, "other", "begin")
 
     XCTAssertEqual(relaunched().tasks.map(\.worktreeBranch), store.tasks.map(\.worktreeBranch))

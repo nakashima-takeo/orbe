@@ -94,12 +94,13 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     model.onOpenWorktree = { opened.append($0) }
     XCTAssertEqual(model.clean.phase, .failed, "前提: 一部失敗")
 
+    send(KeyEquivalent("o"), to: model)
+    XCTAssertEqual(opened.count, 1)
+
     send(.return, repeating: true, to: model)
     XCTAssertEqual(retried, 0, "リピートでは再試行しない")
     send(.return, to: model)
     XCTAssertEqual(retried, 1)
-
-    send(KeyEquivalent("o"), to: model)
-    XCTAssertEqual(opened.count, 1)
+    XCTAssertEqual(model.clean.phase, .deleting, "再試行は削除中の画面へ戻る")
   }
 }
