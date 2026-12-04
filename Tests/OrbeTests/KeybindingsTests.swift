@@ -12,29 +12,20 @@ final class KeybindingsTests: OrbeTestCase {
     .key(String(UnicodeScalar(k.rawValue)!), flags)
   }
 
-  /// ヘルプの行のうち chrome ではなくメニュー・端末・面・修飾だけのジェスチャ（⌘⌘・⌥ の長押し）が担うもの（↵・⌘↵ は
-  /// ソース管理のメッセージ欄に焦点があるときだけ欄とエディターの面が取る）。chrome はこれらを奪ってはいけない（奪えば ⌘C の
-  /// コピーや ⌘Q の終了、端末やテキストへの ↵・⌘↵ が効かなくなる）。
-  private let handledOutsideChrome: Set = ["⌘Q", "⌘C", "⌘V", "↵", "⌘↵", "⌘⌘", "⌥"]
-
-  /// ヘルプが案内する ⌘ ショートカットと、chrome が実際に先取りする操作は一致する。
-  /// ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は別々に書かれた 2 つの正本で、
-  /// どちらか片方だけを変えると落ちる。
+  /// ヘルプの各行が名乗る命令と、そのキーを押したときに chrome が先取りする命令は一致する（命令を持たない行のキーは
+  /// 先取りしない）。chrome が先取りする命令は、すべてヘルプに載っている。ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は
+  /// 別々に書かれた 2 つの正本で、どちらか片方だけを変えると落ちる。
   func testHelpListsExactlyTheOperationsChromeTakes() {
-    var advertised: Set<ChromeAction> = []
-    for row in HelpCatalog.all.flatMap(\.rows) {
-      let action = Keybindings.chromeAction(for: event(for: row))
-      if handledOutsideChrome.contains(row.key) {
-        XCTAssertNil(action, "\(row.key) は chrome 以外が担うので先取りしない")
-      } else if let action {
-        advertised.insert(action)
-      } else {
-        XCTFail("ヘルプの \(row.key) を押しても chrome が受けない")
-      }
+    let rows = HelpCatalog.all.flatMap(\.rows)
+    for row in rows {
+      XCTAssertEqual(
+        Keybindings.chromeAction(for: event(for: row)), row.action,
+        "ヘルプの \(row.key) の行の命令と、押したときに chrome が先取りする命令が違う")
     }
 
     XCTAssertEqual(
-      takenFromKeyboard(), advertised, "chrome が先取りするのに、ヘルプに載っていない操作がある")
+      takenFromKeyboard(), Set(rows.compactMap(\.action)),
+      "chrome が先取りするのに、ヘルプに載っていない命令がある")
   }
 
   /// 端末やエディターに届くべきキーは奪わない。⌘ の無いキー、Opt / Ctrl を併せたキーは奪わない
