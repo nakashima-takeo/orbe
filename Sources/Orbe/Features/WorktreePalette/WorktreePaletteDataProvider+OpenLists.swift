@@ -69,8 +69,7 @@ extension WorktreePaletteDataProvider {
     guard case .settled(let resolved) = planner.remoteLedger else { return [:] }
     var byHead: [GitHubBranchRef: Int] = [:]
     for item in pullRequests {
-      guard let detail = item.pullRequest, let repo = detail.headRepository else { continue }
-      let head = GitHubBranchRef(repo: repo, branch: detail.headRefName)
+      guard let head = item.pullRequest?.head else { continue }
       if byHead[head] == nil { byHead[head] = item.number }
     }
     guard !byHead.isEmpty else { return [:] }
