@@ -11,38 +11,11 @@ import XCTest
 /// push 済みの issue/<N> と分岐した同名のブランチを切る。gh の無い環境で、PR の head と同名の自分のブランチを
 /// 確かめないまま開く。origin の URL が改名前の名前だと、本体のリポジトリの Issue を扱えない。
 extension WorktreePaletteRemoteLedgerProviderTests {
-  /// `repository`（owner/name）の github.com の origin（`ssh://git@github.com/<repository>.git`）を、ローカルの
-  /// bare リポジトリで立てる。ssh は起こさない: リポジトリの `core.sshCommand` を、git が渡す upload-pack の
-  /// コマンドを bare リポジトリに向けて走らせるスクリプトにする（`ssh.variant=simple` で ssh の選択肢を付けさせ
-  /// ない）。台帳は insteadOf を展開した後の URL を読むので、insteadOf ではローカルへ向けられない。main を置き、
-  /// `branches` を main から切る。
-  private func serveOrigin(_ repository: String, branches: [String] = []) throws {
-    let bare = dir.appendingPathComponent("origin.git").path
-    XCTAssertTrue(run(["init", "-q", "--bare", "-b", "main", bare], in: dir.path).isSuccess)
-    XCTAssertTrue(git(["push", "-q", bare, "main"]).isSuccess)
-    for branch in branches {
-      XCTAssertTrue(run(["branch", branch, "main"], in: bare).isSuccess)
-    }
-    let ssh = dir.appendingPathComponent("local-ssh").path
-    try write(
-      """
-      #!/bin/sh
-      echo "$@" >> "\(sshLog)"
-      for last; do :; done
-      exec sh -c "$(printf '%s' "$last" | sed "s#'/\(repository).git'#'\(bare)'#")"
-      """, to: ssh)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ssh)
-    XCTAssertTrue(
-      git(["remote", "add", "origin", "ssh://git@github.com/\(repository).git"]).isSuccess)
-    XCTAssertTrue(git(["config", "core.sshCommand", ssh]).isSuccess)
-    XCTAssertTrue(git(["config", "ssh.variant", "simple"]).isSuccess)
-  }
-
-  /// `serveOrigin` の ssh の代役が受けた呼び出し。fetch がネットワークに出ず代役を通ったことを確かめる。
-  private var sshLog: String { dir.appendingPathComponent("local-ssh.log").path }
-
-  private func fetchWentThroughTheLocalOrigin() -> Bool {
-    (try? String(contentsOfFile: sshLog, encoding: .utf8))?.contains("github.com") == true
+  /// `repository`（owner/name）の github.com の origin を、ローカルの bare リポジトリで立てる。
+  private func serveOrigin(_ repository: String, branches: [String] = []) throws
+    -> LocalGitHubRemote
+  {
+    try LocalGitHubRemote(repository, branches: branches, in: root, scratch: dir.path)
   }
 
   /// 提示時の fetch を `releaseFetch()` まで着地させない（origin の upload-pack を門で止める）。
@@ -80,7 +53,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   // MARK: - 手元に無いブランチは fetch の着地まで待つ
 
   func testAPullRequestBranchOnlyOnTheServerWaitsForTheFetchThenOpensIt() throws {
-    try serveOrigin("me/r", branches: ["feat"])
+    let origin = try serveOrigin("me/r", branches: ["feat"])
     try answer("me/r", found: "me/r")
     try holdFetch()
     let facts = load()
@@ -92,7 +65,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try releaseFetch()
 
     XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
-    XCTAssertTrue(fetchWentThroughTheLocalOrigin(), "前提: fetch はローカルの origin で済んだ")
+    XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
       facts.plan(for: subject), .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)),
       "届いたブランチを開く")
@@ -100,7 +73,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   /// 着地しても見つからなければ、見つからない理由で決まる。
   func testAPullRequestBranchMissingEvenAfterTheFetchIsNotFound() throws {
-    try serveOrigin("me/r")
+    let origin = try serveOrigin("me/r")
     try answer("me/r", found: "me/r")
     try holdFetch()
     let facts = load()
@@ -110,14 +83,14 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try releaseFetch()
 
     XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
-    XCTAssertTrue(fetchWentThroughTheLocalOrigin(), "前提: fetch はローカルの origin で済んだ")
+    XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(facts.plan(for: subject), .unavailable(.notFound("gone")))
   }
 
   /// fork の構成（origin が自分の fork、upstream が Issue のリポジトリ）。push 先の origin の issue/<N> がまだ手元に
   /// 無ければ、upstream の issue/<N> が手元にあっても提示時の fetch の着地まで決めない。
   func testAnIssueBranchNotYetFetchedFromThePushRemoteWaitsForTheFetchThenOpensIt() throws {
-    try serveOrigin("me/r", branches: ["issue/12"])
+    let origin = try serveOrigin("me/r", branches: ["issue/12"])
     addRemote("upstream", "org/r")
     XCTAssertTrue(git(["update-ref", "refs/remotes/upstream/issue/12", "HEAD"]).isSuccess)
     try holdFetch()
@@ -129,7 +102,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try releaseFetch()
 
     XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
-    XCTAssertTrue(fetchWentThroughTheLocalOrigin(), "前提: fetch はローカルの origin で済んだ")
+    XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
       facts.plan(for: subject),
       .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
