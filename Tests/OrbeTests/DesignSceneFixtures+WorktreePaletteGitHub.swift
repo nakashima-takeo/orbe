@@ -89,6 +89,17 @@ extension DesignSceneFixtures {
     return model
   }
 
+  /// ローカルに `issue` ブランチがあり、`issue/221` を作れない Issue を選んだところ（プレビューとフッターに理由）。
+  static func worktreePaletteIssueCannotCreateModel() -> WorktreePaletteModel {
+    let repository = WorktreePaletteRepository.designSample { input in
+      input.localBranches.append(GitBranch(name: "issue", relativeDate: "9d ago", upstream: nil))
+    }
+    let model = worktreePaletteModel(
+      from: .repository(repository.withDesignGitHub(now: designOpenedAt)))
+    model.selectCategory(.issues)
+    return model
+  }
+
   /// GitHub の一覧がまだ届いていない Issues（札の並びに「読み込み中…」、一覧はスケルトン行）。
   static func worktreePaletteGitHubLoadingModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel(from: .designSample)

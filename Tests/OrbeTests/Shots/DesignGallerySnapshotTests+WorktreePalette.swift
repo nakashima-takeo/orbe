@@ -64,6 +64,9 @@ extension DesignGallerySnapshotTests {
     try write(
       "worktree_github_unopenable.png", DesignSceneFixtures.worktreePaletteUnopenableModel())
     try write(
+      "worktree_github_issue_cannot_create.png",
+      DesignSceneFixtures.worktreePaletteIssueCannotCreateModel())
+    try write(
       "worktree_github_loading.png", DesignSceneFixtures.worktreePaletteGitHubLoadingModel())
     try write("worktree_github_empty.png", DesignSceneFixtures.worktreePaletteGitHubEmptyModel())
     try write(
