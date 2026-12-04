@@ -249,7 +249,7 @@ extension L10n {
     .worktreePaletteUnopenableTag: ("開けない", "can’t open"),
     .worktreePaletteOpenInBrowser: ("ブラウザで開く", "Open in browser"),
     .worktreePalettePreviewAssignees: ("担当: %@", "Assigned: %@"),
-    .worktreePalettePreviewAssigneeSelf: ("自分", "me"),
+    .worktreePaletteSelf: ("自分", "me"),
     .worktreePalettePreviewOpenBranch: ("%@ を開く", "Opens %@"),
     .worktreePalettePreviewOpenHead: ("head ブランチ %@ を開く", "Opens head branch %@"),
     .worktreePalettePassIssue: ("#%@ をプロンプトに渡す", "Pass #%@ to the prompt"),

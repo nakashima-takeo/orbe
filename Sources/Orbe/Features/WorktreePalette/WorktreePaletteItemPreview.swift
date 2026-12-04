@@ -73,7 +73,7 @@ struct WorktreePaletteItemPreview: View {
   private var issueMeta: String {
     let login = model.source.repository?.gitHub.login
     let assignees = item.assignees.map {
-      GitHubOpenItem.isSameLogin($0, login) ? l10n.string(.worktreePalettePreviewAssigneeSelf) : $0
+      GitHubOpenItem.isSameLogin($0, login) ? l10n.string(.worktreePaletteSelf) : $0
     }
     let updated = ElapsedText.ago(item.updatedAt, now: model.openedAt, language: l10n.language)
     guard !assignees.isEmpty else { return updated }
@@ -105,7 +105,9 @@ struct WorktreePaletteItemPreview: View {
       }
     case .open?:
       if item.pullRequest == nil {
-        hint(l10n.format(.worktreePalettePreviewOpenBranch, "issue/\(item.number)"))
+        hint(
+          l10n.format(
+            .worktreePalettePreviewOpenBranch, WorktreeBranchPlanner.issueBranchName(item.number)))
       } else {
         hint(l10n.format(.worktreePalettePreviewOpenHead, item.pullRequest?.headRefName ?? ""))
       }

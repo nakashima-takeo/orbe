@@ -41,7 +41,7 @@ struct WorktreePaletteLaunchLine: View {
 
 /// 一覧と掃除が共有するフッター。左に起動先（⇥ で巡回・クリックで選択）、中央に今の画面で ↵（掃除では ⌘↵）が
 /// 何をするか、右に esc。作成中と、預かった作成がリモートのブランチを待つ間と、預かった Issue・PR の行き先が決まるまでは
-/// busy 表示、失敗は赤。
+/// busy 表示にし、効かない esc と ⇥ を出さない。一覧の失敗は赤。
 struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -57,8 +57,10 @@ struct WorktreePaletteFooter: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
-      escape
-        .layoutPriority(1)
+      if !model.isLocked {
+        escape
+          .layoutPriority(1)
+      }
     }
     .padding(.horizontal, 14)
     .padding(.vertical, Theme.Space.step)
@@ -80,10 +82,12 @@ struct WorktreePaletteFooter: View {
           model.chooseTarget(at: index)
         }
       }
-      Text("⇥")
-        .font(Font.theme.sectionLabel)
-        .foregroundStyle(Color.theme.textMuted)
-        .padding(.leading, 3)
+      if !model.isLocked {
+        Text("⇥")
+          .font(Font.theme.sectionLabel)
+          .foregroundStyle(Color.theme.textMuted)
+          .padding(.leading, 3)
+      }
     }
     .fixedSize()
   }
@@ -95,7 +99,7 @@ struct WorktreePaletteFooter: View {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingRemote))
     } else if model.isAwaitingItemBranch {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingBranch))
-    } else if let error = model.errorMessage {
+    } else if model.mode != .clean, let error = model.errorMessage {
       Text(error).foregroundStyle(Color.theme.danger)
     } else if model.activePane == .rail {
       PaletteActionLine(
@@ -137,7 +141,7 @@ struct WorktreePaletteFooter: View {
     template: String, slots: [PaletteActionLine.Slot]
   ) {
     let agent = PaletteActionLine.Slot.accent(model.selectedTargetName)
-    let base = model.selectedBaseChoice?.base == nil ? nil : model.selectedBaseChoice?.name
+    let base = model.selectedBaseName
     switch item.kind {
     case .directory(let path):
       return (
@@ -164,8 +168,8 @@ struct WorktreePaletteFooter: View {
         }
       return (l10n.string(key), [.emphasis(branch.name), agent])
     case .issue(let issue):
-      let name = "issue/\(issue.number)"
-      guard case .create? = model.selectedItemPlan else {
+      guard case .create(let name)? = model.selectedItemPlan else {
+        let name = WorktreeBranchPlanner.issueBranchName(issue.number)
         return (l10n.string(.worktreePaletteEnterCheckout), [.emphasis(name), agent])
       }
       guard let base else { return (l10n.string(.worktreePaletteEnterPickBase), []) }

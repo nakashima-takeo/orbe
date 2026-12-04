@@ -1,9 +1,9 @@
 import Foundation
 
 /// タスクの行き先を決めるのに要る、リポジトリの外（タスクのストア・GitHub の値の置き場）の値の写し。
-struct TaskWorktreeInputs: Equatable {
+struct TaskWorktreeInputs {
   /// 主の PR の head（ブランチ名を GitHub から取る）。
-  enum PullRequestHead: Equatable {
+  enum PullRequestHead {
     /// 主が PR でない。
     case none
     /// まだ取れていない（試していないか、取得中）。

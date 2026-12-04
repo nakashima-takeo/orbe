@@ -9,7 +9,7 @@ extension DesignSceneFixtures {
   /// 最新化画面 1（選択）。カーソルは既定の「最新化して作成」。
   static func worktreePaletteRefreshModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel(from: .staleSample)
-    enterStaleMain(model)
+    enterStaleBranch(model)
     return model
   }
 
@@ -30,7 +30,7 @@ extension DesignSceneFixtures {
 
   /// staleSample の遅れた `release/0.9` の行を選んで最新化画面へ入る（判定は provider の仕事なので、
   /// fixture は行の同期と相対日時をそのまま渡す）。
-  static func enterStaleMain(_ model: WorktreePaletteModel) {
+  static func enterStaleBranch(_ model: WorktreePaletteModel) {
     for (index, item) in model.items.enumerated() {
       guard case .branch(let branch) = item.kind, branch.name == "release/0.9",
         let sync = branch.sync

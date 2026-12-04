@@ -206,7 +206,12 @@ struct WorktreePaletteCard: View {
       WorktreeCleanList(model: model.clean)
         .frame(maxHeight: .infinity, alignment: .top)
         .simultaneousGesture(TapGesture().onEnded { model.focusList() })
-      if model.clean.phase == .selecting { WorktreeCleanPreview(model: model.clean) }
+      if model.clean.phase == .selecting {
+        WorktreeCleanPreview(model: model.clean)
+          .contentShape(Rectangle())
+          // ブランチの扱いを切り替えるクリックにも負けないよう、同時に受ける。
+          .simultaneousGesture(TapGesture().onEnded { model.focusList() })
+      }
     case .refresh:
       if let refresh = model.refresh {
         WorktreePaletteRefreshList(
@@ -260,7 +265,7 @@ struct WorktreePaletteCard: View {
   private func itemRow(_ index: Int, _ item: WorktreePaletteItem) -> some View {
     WorktreePaletteRow(
       item: item, selected: index == model.selected, listFocused: model.activePane == .list,
-      baseName: model.selectedBaseChoice?.base == nil ? nil : model.selectedBaseChoice?.name,
+      baseName: model.selectedBaseName,
       mainIsOnDefaultBranch: model.source.repository?.mainIsOnDefaultBranch == true,
       // 行タップ（release）＝決定。↵ と同じ funnel を通り、選択移動と実行が一体で行われる。
       onTap: {
@@ -271,7 +276,7 @@ struct WorktreePaletteCard: View {
       onHoverEnter: { model.hoverSelect(index) },
       onPickBase: {
         model.focusList()
-        model.pickBase(forRowAt: index)
+        model.enterBasePicker(forRowAt: index)
       },
       now: model.openedAt, viewerLogin: model.source.repository?.gitHub.login,
       onOpenInBrowser: {
@@ -350,26 +355,6 @@ struct WorktreePaletteCard: View {
       }
     }
   }
-}
-
-/// 焦点がカード（掃除・最新化）から入力欄へ戻ったとき、キャレットを末尾に置く——打ってあった文字の続きを打つため。
-/// AppKit は焦点が入った入力欄を全選択するので、焦点の反映後に field editor でキャレットを置き直す。
-/// `TextField(selection:)` の束縛で宣言しないのは、入力欄が一覧とベースを選ぶ画面で中身を差し替えて使い回すため——
-/// 束縛に残った選択が、差し替えた後の中身へ適用し直される。
-private struct WorktreePaletteFieldCaretOnReturn: NSViewRepresentable {
-  let focus: WorktreePaletteFocus?
-
-  func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
-
-  func updateNSView(_ nsView: NSView, context: Context) {
-    defer { context.coordinator.last = focus }
-    guard context.coordinator.last == .card, focus == .field else { return }
-    (nsView.window?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
-  }
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  final class Coordinator { var last: WorktreePaletteFocus? }
 }
 
 #if DEBUG

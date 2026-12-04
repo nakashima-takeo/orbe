@@ -62,6 +62,7 @@ enum WorktreePaletteCardKeys {
       model.moveCategory(step)
       return .handled
     }
+    if WorktreePaletteFieldKeys.isFirstInputToggle(press) { return .handled }
     switch press.key {
     case .upArrow: model.clean.move(-1)
     case .downArrow: model.clean.move(1)
@@ -70,12 +71,13 @@ enum WorktreePaletteCardKeys {
     case .return where press.modifiers.contains(.command):
       // 押し続けた ⌘↵ のリピートで、選び直す前に次の削除を始めない。
       if !press.isRepeat { model.executeClean() }
-    case .return: model.confirmClean()
+    case .return:
+      // 左レールの ↵ で一覧へ移った後も押し続けたリピートで、チェックを切り替え続けない。
+      if !press.isRepeat { model.confirmClean() }
     case .backtab: model.cycleCleanBranch()
     case .tab: model.cycleTarget()
     case .escape: model.exitOrCancelClean()
     case .rightArrow, KeyEquivalent("o"): break
-    case KeyEquivalent("i") where press.modifiers == .command: break
     default: return .ignored
     }
     return .handled
@@ -108,7 +110,9 @@ enum WorktreePaletteCardKeys {
     switch press.key {
     case .upArrow: model.moveRefresh(-1)
     case .downArrow: model.moveRefresh(1)
-    case .return: model.confirmRefresh()
+    case .return:
+      // 一覧の ↵ を押し続けたリピートで、確認画面を見ないまま「最新化して作成」を決めない。
+      if !press.isRepeat { model.confirmRefresh() }
     case KeyEquivalent("r"): model.retryRefresh()
     case .escape: model.exitRefresh()
     case .tab, .backtab: break

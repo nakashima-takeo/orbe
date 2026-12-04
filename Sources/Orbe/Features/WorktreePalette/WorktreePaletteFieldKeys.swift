@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 入力欄が受けるキー（一覧とベースを選ぶ画面）。握らないキーは焦点が入力欄から外へ逃げ、↑↓ と打鍵が
@@ -83,14 +84,34 @@ enum WorktreePaletteFieldKeys {
   private static func basePicker(_ press: KeyInput, _ model: WorktreePaletteModel)
     -> KeyPress.Result
   {
+    if isFirstInputToggle(press) { return .handled }
     switch press.key {
     case .upArrow: model.basePicker?.move(-1)
     case .downArrow: model.basePicker?.move(1)
     case .tab, .backtab: break
     case .escape: model.exitBasePicker()
-    case KeyEquivalent("i") where press.modifiers == .command: break
     default: return .ignored
     }
     return .handled
   }
+}
+
+/// 焦点がカード（掃除・最新化）から入力欄へ戻ったとき、キャレットを末尾に置く——打ってあった文字の続きを打つため。
+/// AppKit は焦点が入った入力欄を全選択するので、焦点の反映後に field editor でキャレットを置き直す。
+/// `TextField(selection:)` の束縛で宣言しないのは、入力欄が一覧とベースを選ぶ画面で中身を差し替えて使い回すため——
+/// 束縛に残った選択が、差し替えた後の中身へ適用し直される。
+struct WorktreePaletteFieldCaretOnReturn: NSViewRepresentable {
+  let focus: WorktreePaletteFocus?
+
+  func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+  func updateNSView(_ nsView: NSView, context: Context) {
+    defer { context.coordinator.last = focus }
+    guard context.coordinator.last == .card, focus == .field else { return }
+    (nsView.window?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  final class Coordinator { var last: WorktreePaletteFocus? }
 }

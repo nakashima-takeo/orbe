@@ -80,6 +80,29 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertFalse(main.isCurrent)
   }
 
+  /// 同期ピルは origin を追跡するブランチにだけ立つ。fork の remote を追跡するブランチと、upstream が消えた
+  /// （`[gone]`）ブランチには、遅れていても立たない（↵ で最新化の確認画面にも入らない）。
+  func testSyncIsOnlyForBranchesTrackingAnExistingOriginBranch() {
+    let fork = GitUpstream(
+      short: "fork/feat/f", ref: "refs/remotes/fork/feat/f", remote: "fork",
+      remoteRef: "refs/heads/feat/f", track: .counts(ahead: 0, behind: 2))
+    let gone = GitUpstream(
+      short: "origin/feat/g", ref: "refs/remotes/origin/feat/g", remote: "origin",
+      remoteRef: "refs/heads/feat/g", track: .gone)
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [worktree("/repo", "main", isMain: true)],
+      localBranches: [
+        GitBranch(name: "feat/f", relativeDate: "1d", upstream: fork),
+        GitBranch(name: "feat/g", relativeDate: "1d", upstream: gone),
+      ],
+      remoteFetchLanded: true)
+
+    let items = WorktreeBranchListBuilder.build(input).items
+
+    XCTAssertEqual(items.map(\.name), ["feat/f", "feat/g"], "前提: どちらも未 checkout の行に出る")
+    XCTAssertEqual(items.map(\.sync), [nil, nil])
+  }
+
   private func worktree(
     _ path: String, _ branch: String?, isMain: Bool = false, isPrunable: Bool = false
   )

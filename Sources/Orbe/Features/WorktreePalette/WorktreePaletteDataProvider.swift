@@ -90,10 +90,6 @@ final class WorktreePaletteDataProvider {
     facts.onChange = { [weak self] in self?.factsChanged($0) }
   }
 
-  /// パレットから切り離す。進行中の読み取りが後から着地しても、もうパレットを書かない（パレットが別の
-  /// リポジトリを読み直すとき）。
-  func detach() { model = nil }
-
   func load() { facts.load() }
 
   /// 事実の層の知らせ。作業ツリーの汚れは、git の着地のたびに、まだ測っていない worktree だけを測る（fetch に

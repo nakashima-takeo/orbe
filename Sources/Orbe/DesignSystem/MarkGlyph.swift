@@ -139,7 +139,7 @@ enum MarkGlyphKind: Equatable {
         control2: CGPoint(x: 9.5 * k, y: 10.5 * k))
     case .issue:
       path.addEllipse(in: CGRect(x: 2.5 * k, y: 2.5 * k, width: 11 * k, height: 11 * k))
-      // 中心の点（半径 1.4 の塗り）は、半径 0.7 の輪を線幅 1.4 で描いて塗りにする。
+      // 中心の点（半径 1.45 の塗り）は、半径 0.7 の輪を線幅 1.5 で描いて塗りにする。
       path.addEllipse(in: CGRect(x: 7.3 * k, y: 7.3 * k, width: 1.4 * k, height: 1.4 * k))
     case .pullRequest:
       for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 12.5)] as [(CGFloat, CGFloat)] {

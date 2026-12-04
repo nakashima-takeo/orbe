@@ -73,6 +73,9 @@ struct WorktreeBranchPlanner: Equatable {
     case pending
   }
 
+  /// Issue の作業ブランチの名前。
+  static func issueBranchName(_ number: Int) -> String { "issue/\(number)" }
+
   /// 対象の用意の仕方。
   func plan(for subject: WorktreeBranchSubject) -> WorktreeBranchPlan {
     plan(for: branchTarget(subject))
@@ -146,7 +149,7 @@ struct WorktreeBranchPlanner: Equatable {
   private func resolvedBranchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
     switch subject {
     case .issue(let item):
-      return workBranchTarget("issue/\(item.number)", in: item.repo)
+      return workBranchTarget(Self.issueBranchName(item.number), in: item.repo)
     case .pullRequest(_, nil):
       return .unavailable(.headRepositoryGone)
     case .pullRequest(let number, let head?):

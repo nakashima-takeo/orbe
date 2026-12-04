@@ -177,7 +177,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteUnopenableTag
   case worktreePaletteOpenInBrowser
   case worktreePalettePreviewAssignees
-  case worktreePalettePreviewAssigneeSelf
+  case worktreePaletteSelf
   case worktreePalettePreviewOpenBranch
   case worktreePalettePreviewOpenHead
   case worktreePalettePassIssue

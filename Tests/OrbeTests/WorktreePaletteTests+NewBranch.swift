@@ -301,7 +301,7 @@ extension WorktreePaletteTests {
     var executed = 0
     p.onExecute = { _, _ in executed += 1 }
     type("feat/x", into: p)
-    p.pickBase(forRowAt: 0)
+    p.enterBasePicker(forRowAt: 0)
     XCTAssertEqual(p.mode, .basePicker, "クリックで開く")
     p.exitBasePicker()
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "esc で戻るとベースは変わらない")
@@ -318,7 +318,7 @@ extension WorktreePaletteTests {
     var executed: [WorktreeDestination] = []
     p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/x", into: p)
-    p.pickBase(forRowAt: 0)
+    p.enterBasePicker(forRowAt: 0)
     let picker = try XCTUnwrap(p.basePicker)
     picker.query = "mcp"
     XCTAssertEqual(picker.items.map(\.name), ["feat/mcp-automation"])
@@ -336,7 +336,7 @@ extension WorktreePaletteTests {
   func testPickingAnExistingChoiceSelectsThatChoice() {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.pickBase(forRowAt: 0)
+    p.enterBasePicker(forRowAt: 0)
     p.basePicker?.query = "origin/main"
     p.submit()
     XCTAssertEqual(p.baseChoices.map(\.role), [.previous, .defaultBranch, .current, .other])
@@ -365,7 +365,7 @@ extension WorktreePaletteTests {
   func testBasePickerFiltersAndMoves() throws {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.pickBase(forRowAt: 0)
+    p.enterBasePicker(forRowAt: 0)
     let picker = try XCTUnwrap(p.basePicker)
     XCTAssertEqual(
       picker.items.map(\.name),
@@ -385,7 +385,7 @@ extension WorktreePaletteTests {
   func testBasePickerTapConfirms() {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.pickBase(forRowAt: 0)
+    p.enterBasePicker(forRowAt: 0)
     p.confirmBasePick(at: 1)
     XCTAssertEqual(p.mode, .list)
     XCTAssertEqual(p.selectedBaseChoice?.name, "fix/tab-plus")

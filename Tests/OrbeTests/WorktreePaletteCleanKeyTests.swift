@@ -21,7 +21,8 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     return result
   }
 
-  /// 選択中: space と ↵ でチェック、⇧⇥ でブランチの扱い、⌘↵ で削除（押し続けたリピートでは始めない）。
+  /// 選択中: space と ↵ でチェック（↵ は押し続けたリピートでは切り替えない）、⇧⇥ でブランチの扱い、⌘↵ で削除
+  /// （押し続けたリピートでは始めない）。
   func testSelectingKeys() throws {
     let model = DesignSceneFixtures.worktreeCleanModel()
     var runs = 0
@@ -37,6 +38,8 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     XCTAssertEqual(clean.branchChoice(of: try XCTUnwrap(clean.cursorRow)), .delete)
     send(.return, to: model)
     XCTAssertFalse(clean.isChecked(try XCTUnwrap(clean.cursorRow)), "↵ もチェックを切り替える")
+    send(.return, repeating: true, to: model)
+    XCTAssertFalse(clean.isChecked(try XCTUnwrap(clean.cursorRow)), "押し続けたリピートでは切り替えない")
 
     send(.return, .command, repeating: true, to: model)
     XCTAssertEqual(runs, 0, "リピートでは削除を始めない")

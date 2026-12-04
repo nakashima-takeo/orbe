@@ -111,15 +111,14 @@ extension DesignGallerySnapshotTests {
   }
 
   private func writeWorktreePalette(
-    _ name: String, _ model: WorktreePaletteModel, _ w: CGFloat, _ h: CGFloat,
-    language: Language = .systemDefault, dir: URL
+    _ name: String, _ model: WorktreePaletteModel, _ w: CGFloat, _ h: CGFloat, dir: URL
   ) throws {
     try writePNG(
       ZStack {
         BackgroundGlow()
         WorktreePaletteOverlay(model: model)
       }.frame(width: w, height: h)
-        .environment(\.localization, LocalizationStore(language: language)),
+        .environment(\.localization, LocalizationStore(language: .systemDefault)),
       size: NSSize(width: w, height: h), name: name, dir: dir)
   }
 }

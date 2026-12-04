@@ -62,7 +62,9 @@ enum DesignSceneFixtures {
   /// 作成行の「<ベース> から」から入ったベースを選ぶ画面。
   static func worktreePaletteBasePickerModel() -> WorktreePaletteModel {
     let model = worktreePaletteNewBranchModel()
-    if let index = model.items.firstIndex(where: \.isCreate) { model.pickBase(forRowAt: index) }
+    if let index = model.items.firstIndex(where: \.isCreate) {
+      model.enterBasePicker(forRowAt: index)
+    }
     return model
   }
 

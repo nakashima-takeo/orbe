@@ -31,6 +31,7 @@ final class WorktreePaletteEnterLineTests: OrbeTestCase {
       (.worktreePaletteEnterResume, 2),
       (.worktreePaletteEnterCheckout, 2),
       (.worktreePaletteEnterCreate, 3),
+      (.worktreePaletteEnterPullRequest, 3),
       (.worktreePaletteEnterQuickCreate, 2),
       (.worktreePaletteEnterPickBase, 0),
       (.worktreePaletteRailExec, 2),

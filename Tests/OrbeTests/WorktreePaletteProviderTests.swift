@@ -176,7 +176,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertTrue(rules.allows("feat/new"))
   }
 
-  /// git の一覧が symlink 経由のパスで登録を返す worktree でも、その中で開けば「現在」の札が付き、
   /// symlink 経由のパスで登録された worktree で開いても、その worktree の行は登録のパスで出て、ベースの「現在」は
   /// その worktree のブランチになる。
   func testCurrentWorktreeRegisteredThroughASymlinkIsTheCurrentBase() throws {

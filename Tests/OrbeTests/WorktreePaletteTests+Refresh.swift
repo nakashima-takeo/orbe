@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -7,18 +8,16 @@ import XCTest
 @MainActor
 extension WorktreePaletteTests {
 
-  /// staleSample の遅れた `release/0.9` の行（`origin/release/0.9` より 12 遅れ）と、その相対日時。
-  private func staleMain(_ p: WorktreePaletteModel) throws -> (
-    WorktreePaletteItem, WorktreeBranchSync
-  ) {
+  /// staleSample の遅れた `release/0.9` の行（`origin/release/0.9` より 12 遅れ）の同期。
+  private func staleSync(_ p: WorktreePaletteModel) throws -> WorktreeBranchSync {
     let item = try XCTUnwrap(p.items.first { $0.label == "release/0.9" })
-    return (item, try XCTUnwrap(item.sync))
+    return try XCTUnwrap(item.sync)
   }
 
   /// 入ると mode が変わり、カーソルは既定の「最新化して作成」。esc で一覧へ戻り、選択は入った行のまま。
   func testEnterAndExitKeepTheListCursor() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     p.select(try XCTUnwrap(p.items.firstIndex { $0.label == "release/0.9" }))
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
     XCTAssertEqual(p.mode, .refresh)
@@ -39,7 +38,7 @@ extension WorktreePaletteTests {
   /// ↵ はカーソルの行を実行する。「最新化して作成」は最新化中へ、「そのまま作成」は作成中へ。
   func testConfirmDispatchesTheCursorChoice() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     var settled: [(WorktreePaletteStaleChoice, WorktreeBranchSync)] = []
     p.onSettleStale = { settled.append(($0, $1)) }
 
@@ -58,10 +57,26 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.isBusy)
   }
 
+  /// 一覧の ↵ を押し続けて確認画面に入った直後のリピートでは決めず、押し直した ↵ で決める。
+  func testEnterRepeatAfterEnteringDoesNotConfirm() throws {
+    let p = makeModel(.staleSample)
+    let sync = try staleSync(p)
+    var settled: [WorktreePaletteStaleChoice] = []
+    p.onSettleStale = { choice, _ in settled.append(choice) }
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
+
+    _ = WorktreePaletteCardKeys.handle(KeyInput(.return, isRepeat: true), model: p)
+    XCTAssertEqual(p.refresh?.phase, .choosing)
+    XCTAssertTrue(settled.isEmpty)
+
+    _ = WorktreePaletteCardKeys.handle(KeyInput(.return), model: p)
+    XCTAssertEqual(settled, [.refreshed])
+  }
+
   /// 行タップは決定。カーソルに関係なくその行へ選択を移してから実行する（一覧の行タップと同じ）。
   func testRowTapMovesTheCursorAndConfirms() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     var settled: [WorktreePaletteStaleChoice] = []
     p.onSettleStale = { choice, _ in settled.append(choice) }
 
@@ -83,7 +98,7 @@ extension WorktreePaletteTests {
   /// 中断できる顔をしない。
   func testBusyIgnoresEveryKey() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     var count = 0
     p.onSettleStale = { _, _ in count += 1 }
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
@@ -104,7 +119,7 @@ extension WorktreePaletteTests {
   /// キー移動で `.keyboard` へ戻ると、スクロールで行がカーソル下へ来ても選択を奪われない。
   func testHoverFollowsTheCursorThroughTheSharedModality() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     var settled = 0
     p.onSettleStale = { _, _ in settled += 1 }
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
@@ -125,7 +140,7 @@ extension WorktreePaletteTests {
   /// busy（最新化中・作成中）ではホバーでも選択が動かない。
   func testHoverIsIgnoredWhileBusy() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.inputModality = .pointer
     p.startRefresh()
@@ -140,7 +155,7 @@ extension WorktreePaletteTests {
   /// 失敗すると同じ画面に戻り、カーソルは「そのまま作成」へ落ちる。`r` と行 0 の ⏎ で再試行できる。
   func testFailureFallsBackToAsIsAndCanRetry() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     var choices: [WorktreePaletteStaleChoice] = []
     p.onSettleStale = { choice, _ in choices.append(choice) }
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
@@ -168,7 +183,7 @@ extension WorktreePaletteTests {
   /// 一覧の Enter の失敗も同じ 1 本を通る。
   func testFailedPreparationReturnsToTheListWithTheReason() throws {
     let p = makeModel(.staleSample)
-    let (item, sync) = try staleMain(p)
+    let sync = try staleSync(p)
     p.enterRefresh(sync: sync, relativeDate: "1d ago")
     p.startRefresh()
     p.refresh?.beginCreating()

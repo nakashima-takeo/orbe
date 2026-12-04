@@ -110,7 +110,7 @@ struct WorktreePaletteRow: View {
     case .pullRequest(let item, _):
       [
         GitHubOpenItem.isSameLogin(item.author, viewerLogin)
-          ? l10n.string(.worktreePalettePreviewAssigneeSelf) : item.author,
+          ? l10n.string(.worktreePaletteSelf) : item.author,
         ElapsedText.ago(item.updatedAt, now: now, language: l10n.language),
       ].compactMap { $0 }.joined(separator: " · ")
     }
@@ -177,7 +177,7 @@ struct WorktreePaletteRow: View {
           WorktreePaletteTag(text: l10n.string(.worktreePaletteCurrentTag), tone: .accent)
         }
       case .issue(let issue):
-        meta("→ issue/\(issue.number)")
+        meta("→ " + WorktreeBranchPlanner.issueBranchName(issue.number))
         openInBrowserButton
       case .pullRequest(let pullRequest, _):
         if isUnopenable {

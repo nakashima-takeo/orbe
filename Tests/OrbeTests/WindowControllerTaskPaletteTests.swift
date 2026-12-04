@@ -89,9 +89,9 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
       try XCTUnwrap(wc.store.homeWorkspaceId))
   }
 
-  /// 付け先を持つ候補の ⌘↵ は、その workspace のタスクにして、そのタスクのための ⌘T に差し替わる。
+  /// 付け先を持つ候補の ⌘↵ は、その workspace のタスクにして、⌘T に差し替わる。
   @MainActor
-  func testCommandEnterOnAProposalAttachesTheTaskToItsWorkspaceAndOpensItsWorktreePalette()
+  func testCommandEnterOnAProposalAttachesTheTaskToItsWorkspaceAndOpensTheWorktreePalette()
     throws
   {
     let wc = try launchOnAnEmptyWorkspace()

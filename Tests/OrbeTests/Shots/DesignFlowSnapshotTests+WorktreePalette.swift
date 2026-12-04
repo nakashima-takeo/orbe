@@ -127,7 +127,7 @@ extension DesignFlowSnapshotTests {
 
   /// Issue・PR の一覧: すべてから `⌘]` 2 回で Issues へ移り、札をオンにして絞り、`↓` で次の Issue を選び、`⌘I` で
   /// プロンプトに渡すかを切り替え、`⇧⇥` でベースを替え、`⌘]` で PRs へ移る、までを撮る。
-  func testWorktreeGitHub() throws {
+  func testWorktreeGithub() throws {
     let palette = DesignSceneFixtures.worktreePaletteAllGitHubModel()
     try worktreePaletteFlow(
       "worktree_github", palette,
@@ -152,7 +152,7 @@ extension DesignFlowSnapshotTests {
 
   /// Issue・PR の検索: すべてで `#21` を打つと番号の前方一致で Issue・PR が残り、Issues で一致しない語を打つと
   /// すべてへの案内が出る、までを撮る。
-  func testWorktreeGitHubSearch() throws {
+  func testWorktreeGithubSearch() throws {
     let palette = DesignSceneFixtures.worktreePaletteAllGitHubModel()
     func type(_ query: String) {
       palette.query = query
@@ -175,7 +175,7 @@ extension DesignFlowSnapshotTests {
     try worktreePaletteFlow(
       "refresh", palette,
       steps: [
-        ("enter", { DesignSceneFixtures.enterStaleMain(palette) }),
+        ("enter", { DesignSceneFixtures.enterStaleBranch(palette) }),
         ("down", card(palette, .downArrow)),
         ("up", card(palette, .upArrow)),
         ("exit", card(palette, .escape)),

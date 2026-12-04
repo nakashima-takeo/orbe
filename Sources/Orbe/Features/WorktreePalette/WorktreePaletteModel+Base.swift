@@ -15,6 +15,11 @@ extension WorktreePaletteModel {
     return baseChoices.first { $0.role == role }
   }
 
+  /// 今の選択肢の名前（行の「<ベース> から」と ↵ の説明に出す）。ベースが決まらない「ほか…」なら nil。
+  var selectedBaseName: String? {
+    selectedBaseChoice?.base == nil ? nil : selectedBaseChoice?.name
+  }
+
   /// 選択行が作成・クイック作成の行か（ベースを選べるのはこのときだけ）。
   var isCreateRowSelected: Bool { selectedItem?.isCreate == true }
 
@@ -28,7 +33,7 @@ extension WorktreePaletteModel {
   }
 
   /// 作成・クイック作成の行の「<ベース> から」のクリック。その行を選び、ベースを選ぶ画面を開く。
-  func pickBase(forRowAt index: Int) {
+  func enterBasePicker(forRowAt index: Int) {
     guard !isLocked, items.indices.contains(index), items[index].isCreate else { return }
     select(index)
     enterBasePicker()

@@ -342,7 +342,7 @@ enum WorktreePaletteListBuilder {
 
   /// 作成行に出す名前（出さないなら nil）。git の応答を待つ間は、直前の応答が有効で規則が通れば今の入力で
   /// 出す——キー入力のたびに行が消えて再表示されることがないようにする。
-  static func createName(
+  private static func createName(
     _ name: String, kind: WorktreeQueryKind, rules: WorktreeNewBranchRules,
     gitAnswer: (name: String, isValid: Bool)?
   ) -> String? {
