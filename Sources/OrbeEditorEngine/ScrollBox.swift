@@ -36,20 +36,16 @@ final class ScrollBox: Sendable {
 
   private let state = OSAllocatedUnfairLock(initialState: ScrollState())
 
-  private func with<T: Sendable>(_ body: @Sendable (inout ScrollState) -> T) -> T {
-    state.withLock { body(&$0) }
-  }
-
   /// 出す 1 か所の置くものを 1 回で置く。
   func commit(_ commit: Commit) {
-    with { $0.commit(commit) }
+    state.withLock { $0.commit(commit) }
   }
 
   // MARK: - main
 
   /// 出来事を当てる。見えている位置が変わりうるなら true。
   func apply(_ input: ScrollInput) -> Bool {
-    with { s in
+    state.withLock { s in
       if input.phase == .began { s.gesture += 1 }
       guard s.physics.apply(input) else { return false }
       s.revision += 1
@@ -63,7 +59,7 @@ final class ScrollBox: Sendable {
   func peek(at t: Double, shift: Double, limits update: LimitsUpdate?, place: SIMD2<Double>?) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    with { s in
+    state.withLock { s in
       var copy = s
       if shift != 0 { copy.physics.shift(by: shift) }
       update?.apply(to: &copy.limits)
@@ -78,19 +74,18 @@ final class ScrollBox: Sendable {
   /// 描画スレッドが版 `material` の材料を引き取った。それ以前の版に組む位置はもう要らない（後のコマはこれより新しい材料を
   /// 引き取る）。
   func taken(material: Int) {
-    with { s in s.pairs.removeAll { $0.version <= material } }
+    state.withLock { s in s.pairs.removeAll { $0.version <= material } }
   }
 
-  /// 描画スレッドが、取引の頼んだ区間を組んだ行の x（`x`）が横に見えるところまで最小限動かす。`lineWidth` はその行の幅
-  /// で、範囲を伸ばす（縮めない）。位置か範囲が変わったら true。
-  func reveal(_ x: ClosedRange<Double>, lineWidth: Double) -> Bool {
-    with { s in
+  /// 描画スレッドが、取引の頼んだ区間を組んだ行の x（`x`）が、横に見えている幅 `area` に見えるところまで最小限動かす。
+  /// `lineWidth` は範囲の横の量に直したその行の幅で、範囲を伸ばす（縮めない）。位置か範囲が変わったら true。
+  func reveal(_ x: ClosedRange<Double>, lineWidth: Double, area: Double) -> Bool {
+    state.withLock { s in
       let widened = lineWidth > s.limits.longestLine
       if widened {
         s.limits.longestLine = lineWidth
         s.syncLimits()
       }
-      let area = s.limits.viewport.x
       var p = s.physics.shown(at: CACurrentMediaTime())
       let before = p.x
       if x.lowerBound < p.x || x.upperBound - x.lowerBound > area {
@@ -110,7 +105,7 @@ final class ScrollBox: Sendable {
   /// 置き直し（範囲に収める）、そうでなければ伸ばすだけ。範囲が変わったら true。初めての測定と測り直しで範囲が変われば、
   /// 基準の取り直しとして数える（`baselines`）。
   func measured(longestLine width: Double, version: Int?) -> Bool {
-    with { s in
+    state.withLock { s in
       var limits = s.limits
       var baseline = s.unmeasured
       s.unmeasured = false
@@ -132,11 +127,11 @@ final class ScrollBox: Sendable {
 
   /// 横の範囲の基準を取り直した測定（測る前から初めて測った・本文を丸ごと置き換えて測り直した）の回数。増えたコマの横の
   /// 範囲の変化は、操作によるスクロールの状態の変化ではない（つまみを出さない）。
-  var baselines: Int { with { $0.baselines } }
+  var baselines: Int { state.withLock { $0.baselines } }
 
   /// 描画スレッドがコマの時刻で読む。`material` はこのコマで描く材料の版。このコマで初めて入った出来事を引き取る。
   func frame(at t: Double, material: Int) -> Frame {
-    with { s in
+    state.withLock { s in
       s.physics.settle(at: t)
       let events = s.pendingEvents
       s.pendingEvents.removeAll(keepingCapacity: true)
@@ -151,9 +146,9 @@ final class ScrollBox: Sendable {
 
   /// 出来事を引き取らずに、今の位置を読む（撮影）。
   func peek(at t: Double) -> (position: SIMD2<Double>, limits: ScrollPhysics.Limits) {
-    with { s in (s.physics.shown(at: t), s.limits) }
+    state.withLock { s in (s.physics.shown(at: t), s.limits) }
   }
 
   /// 描くものが変わったかを、出来事を引き取らずに見る。
-  var revision: Int { with { $0.revision } }
+  var revision: Int { state.withLock { $0.revision } }
 }

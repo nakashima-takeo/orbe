@@ -46,13 +46,13 @@ struct PlaceSection: Sendable {
   var body: Body
 }
 
-/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）とその幅（pt）と現れ・消える時間、見出しの下の影、境の線と
-/// その強調（色と幅。出さなければ nil）。
+/// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）と縦のつまみの幅・横のつまみの高さ（pt）と現れ・消える
+/// 時間、見出しの下の影、境の線とその強調（色と幅。出さなければ nil）。
 struct StackPalette: Sendable {
   var thumb: FrameColor
   var thumbHover: FrameColor
   var thumbActive: FrameColor
-  var thumbWidth: Double
+  var thumbThickness: (vertical: CGFloat, horizontal: CGFloat)
   var motion: SurfaceConfig.Overview
   var shadow: FrameColor
   var divider: FrameColor
@@ -67,7 +67,7 @@ struct StackPalette: Sendable {
     thumb = resolve(style.overview.scrollbar.slider)
     thumbHover = resolve(style.overview.scrollbar.sliderHover)
     thumbActive = resolve(style.overview.scrollbar.sliderActive)
-    thumbWidth = Double(style.overview.scrollbar.width)
+    thumbThickness = (style.overview.scrollbar.width, style.overview.scrollbar.horizontalHeight)
     motion = SurfaceConfig.Overview(style.overview)
     shadow = resolve(style.overview.topShadow)
     self.divider = resolve(divider.color)

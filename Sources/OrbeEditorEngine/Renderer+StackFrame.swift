@@ -33,29 +33,31 @@ extension Renderer {
     let stuck: Bool
   }
 
-  /// 置き場の鍵の中で組んだ 1 コマの元——置き場の材料・位置・面・絵だけの区画・境の線（縦の範囲）・見出し（留まっていない
-  /// もの → 留まっているもの）・つまみ。
+  /// 置き場の鍵の中で組んだ 1 コマの元——置き場の材料・位置・横の範囲の基準を取り直した測定の回数・面・絵だけの区画・境の線
+  /// （縦の範囲）・見出し（留まっていないもの → 留まっているもの）・縦横のつまみ。
   struct StackFrame {
     let material: PlaceMaterial
-    let scroll: ScrollBox.Frame
+    var scroll: ScrollBox.Frame
+    let baselines: Int
     var surfaces: [StackedSurface] = []
     var pictures: [StackedPicture] = []
     var dividers: [Range<Double>] = []
     var headers: [StackedHeader] = []
-    var thumb: CGRect?
+    var thumbs: [(axis: StackThumb.Axis, rect: CGRect)] = []
 
-    init(material: PlaceMaterial, scroll: ScrollBox.Frame) {
+    init(material: PlaceMaterial, scroll: ScrollBox.Frame, baselines: Int) {
       self.material = material
       self.scroll = scroll
+      self.baselines = baselines
     }
 
     /// 境を強調するか——境を引いている間と、ポインタが境の当たり（つまみの外）に載っている間。当たりは、main の当たりの
     /// 判定（→ `MetalSurfaceStack.hit(at:)`）と同じく、境の線の縦の範囲で、線の中央から左右へ当たりの広がりまで。
     var dividerHighlighted: Bool {
       if material.dividerDragging { return true }
-      guard let pointer = material.thumb.pointer, thumb?.contains(pointer) != true else {
-        return false
-      }
+      guard let pointer = material.thumb.pointer,
+        !thumbs.contains(where: { $0.rect.contains(pointer) })
+      else { return false }
       let center = (material.split.left + material.split.right) / 2
       guard abs(Double(pointer.x) - center) <= material.dividerReach else { return false }
       return dividers.contains { $0.contains(Double(pointer.y)) }
@@ -67,19 +69,27 @@ extension Renderer {
     _ place: PlaceSlot, _ box: PlaceBox, frame: (PlaceMaterial) -> ScrollBox.Frame
   ) -> StackFrame {
     box.read { material in
-      var assembled = StackFrame(material: material, scroll: frame(material))
+      var assembled = StackFrame(
+        material: material, scroll: frame(material), baselines: place.scroll.baselines)
       let geometry = stackGeometry(material)
       let y = assembled.scroll.position.y
       for index in geometry.sections(from: y, to: y + Double(material.size.height)) {
         add(index, geometry, place, to: &assembled)
       }
       assembled.headers.sort { !$0.stuck && $1.stuck }
-      assembled.thumb = material.palette.flatMap { palette in
-        StackThumb.make(
-          size: material.size, width: CGFloat(palette.thumbWidth), position: y,
-          maximum: assembled.scroll.limits.maximum.y)?.rect
-      }
+      assembled.thumbs = Self.thumbs(assembled)
       return assembled
+    }
+  }
+
+  /// コマの位置と範囲での縦横のつまみ（→ `StackThumb`）。
+  static func thumbs(_ frame: StackFrame) -> [(axis: StackThumb.Axis, rect: CGRect)] {
+    guard let palette = frame.material.palette else { return [] }
+    return StackThumb.Axis.allCases.compactMap { axis in
+      StackThumb.make(
+        axis, size: frame.material.size, thickness: palette.thumbThickness,
+        position: frame.scroll.position, maximum: frame.scroll.limits.maximum
+      ).map { (axis, $0.rect) }
     }
   }
 

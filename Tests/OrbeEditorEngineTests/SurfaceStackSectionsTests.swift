@@ -16,7 +16,7 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     (0..<count).map { "let \(name)\($0) = \($0)" }.joined(separator: "\n")
   }
 
-  private func makeStack(
+  func makeStack(
     _ sections: (Opened, Opened) -> [StackSection], layout: StackLayout = StackLayout()
   ) throws -> Stacked {
     let a = try openForStack(lines("a", 30))
@@ -247,7 +247,7 @@ final class SurfaceStackSectionsTests: EngineTestCase {
         StackSection(id: "b", body: .surface(b.surface)),
       ]
     }
-    let thumb = try XCTUnwrap(s.stack.thumb()).rect
+    let thumb = try XCTUnwrap(s.stack.thumb(.vertical)).rect
     XCTAssertEqual(thumb.maxX, 800, "つまみは右端")
     let start = CGPoint(x: thumb.midX, y: thumb.midY)
     XCTAssertTrue(s.stack.mouseDown(mouseEvent(clickCount: 1), at: start))
@@ -309,7 +309,7 @@ final class SurfaceStackSectionsTests: EngineTestCase {
       s.stack.mouseDown(mouseEvent(clickCount: 1), at: CGPoint(x: 100, y: 40)), "面の上は面が受ける")
   }
 
-  private func mouseEvent(clickCount: Int) -> NSEvent {
+  func mouseEvent(clickCount: Int) -> NSEvent {
     NSEvent.mouseEvent(
       with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
       context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1)!

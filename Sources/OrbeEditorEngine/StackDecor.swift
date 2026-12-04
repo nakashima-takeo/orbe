@@ -44,7 +44,7 @@ final class StackDecor {
   }
 
   /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線（とその強調）→ 見出し（留まっていないもの → 留まっている
-  /// もの。それぞれの下に影）→ つまみ。つまみの濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
+  /// もの。それぞれの下に影）→ 縦横のつまみ。つまみの濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
   func decorate(
     _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ t: Target
   ) {
@@ -75,21 +75,25 @@ final class StackDecor {
     }
     let size = frame.material.size
     let input = frame.material.thumb
+    let scroll = frame.scroll
     let opacity = motion.thumbOpacity(
       at: time,
       state: OverviewMotion.ScrollState(
-        first: CGFloat(frame.scroll.position.y), visible: size.height,
-        contentLines: CGFloat(frame.scroll.limits.maximum.y) + size.height, x: 0,
-        width: Double(size.width), range: 0),
-      baselines: 0, input: input, motion: palette.motion)
-    guard let thumb = frame.thumb, opacity > 0 else { return }
-    let ink =
-      input.drag != nil
-      ? palette.thumbActive
-      : input.pointer.map(thumb.contains) == true ? palette.thumbHover : palette.thumb
-    fill(
-      x: Double(thumb.minX)..<Double(thumb.maxX), y: Double(thumb.minY)..<Double(thumb.maxY),
-      ink.scaled(alpha: opacity), t)
+        first: CGFloat(scroll.position.y), visible: size.height,
+        contentLines: CGFloat(scroll.limits.maximum.y) + size.height, x: scroll.position.x,
+        width: Double(size.width), range: scroll.limits.maximum.x),
+      baselines: frame.baselines, input: input, motion: palette.motion)
+    guard opacity > 0 else { return }
+    for thumb in frame.thumbs {
+      let rect = thumb.rect
+      let ink =
+        input.drag == thumb.axis.drag
+        ? palette.thumbActive
+        : input.pointer.map(rect.contains) == true ? palette.thumbHover : palette.thumb
+      fill(
+        x: Double(rect.minX)..<Double(rect.maxX), y: Double(rect.minY)..<Double(rect.maxY),
+        ink.scaled(alpha: opacity), t)
+    }
   }
 
   /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。

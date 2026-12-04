@@ -54,9 +54,10 @@ extension Renderer {
     _ pass: Pass
   ) {
     let began = CACurrentMediaTime()
-    let assembled = assemble(place, box) { material in
+    var assembled = assemble(place, box) { material in
       place.scroll.frame(at: target, material: material.revision)
     }
+    let revealed = beginStack(place, &assembled, at: target)
     let texture = acquired.texture
     let built = buildStack(
       place, assembled, moment: (target, false),
@@ -84,7 +85,7 @@ extension Renderer {
         mismatch: texture.width != pixels.width || texture.height != pixels.height,
         atlasDirty: pass.atlas.isFull || place.decor.dropped
           || assembled.surfaces.contains { $0.slot.zones.images.isFull },
-        moved: widened,
+        moved: widened || revealed,
         fieldRevealed: assembled.surfaces.contains { $0.slot.builder.fieldRevealed }),
       commands, acquired, bufferIndex: bufferIndex)
   }
@@ -105,9 +106,32 @@ extension Renderer {
       }
   }
 
-  /// 面ごとにコマを組み（面の中の縦の位置は、並びの位置から区画の上端を引いたもの。折り返す面は横に送らない。描く先の
-  /// 大きさは面の大きさ）、並びが面の上に描くものを組む。`moment` はコマの時刻と、キャレットを点滅の位相に依らず描くか
-  /// （撮影）、`target` は描く先の大きさ（px）とアトラス。
+  /// 面ごとに組版のキャッシュのコマを始め、取引が頼んだ横の「見えるところまで」を並びの横の位置で解く——折り返さない面の
+  /// 区間の x が、その面の本文の列の幅に見えるところまで並びの横の位置を寄せ、範囲をその行まで伸ばす（行の幅の範囲の横の量への
+  /// 直し方は `stackLongestLine` と同じ）。寄せたら、このコマの位置と範囲を寄せた後のものにして true。
+  func beginStack(_ place: PlaceSlot, _ frame: inout StackFrame, at t: Double) -> Bool {
+    let viewport = frame.scroll.limits.viewport.x
+    var revealed = false
+    for surface in frame.surfaces {
+      beginLines(surface.slot, surface.material)
+      guard let reveal = pendingReveal(surface.slot, surface.material) else { continue }
+      let lineWidth = reveal.lineWidth - reveal.textWidth + viewport
+      if place.scroll.reveal(reveal.x, lineWidth: lineWidth, area: reveal.textWidth) {
+        revealed = true
+      }
+    }
+    guard revealed else { return false }
+    let shown = place.scroll.peek(at: t)
+    frame.scroll.position.x = shown.position.x
+    frame.scroll.limits = shown.limits
+    frame.scroll.revision = place.scroll.revision
+    frame.thumbs = Self.thumbs(frame)
+    return true
+  }
+
+  /// 面ごとにコマを組み（組版のキャッシュのコマは `beginStack` が始めてある。面の中の縦の位置は、並びの位置から区画の上端を
+  /// 引いたもの。折り返す面は横に送らない。描く先の大きさは面の大きさ）、並びが面の上に描くものを組む。`moment` はコマの時刻と、
+  /// キャレットを点滅の位相に依らず描くか（撮影）、`target` は描く先の大きさ（px）とアトラス。
   func buildStack(
     _ place: PlaceSlot, _ frame: StackFrame, moment: (time: Double, steady: Bool),
     target: (pixels: (width: Int, height: Int), atlas: GlyphAtlas)
@@ -118,7 +142,6 @@ extension Renderer {
     let built = frame.surfaces.map { surface in
       let material = surface.material
       if surface.slot.zones.images.isFull, gpuInflight == 0 { surface.slot.zones.images.reset() }
-      beginLines(surface.slot, material)
       surface.slot.zones.images.beginFrame()
       let caret = material.primaryCaret
       let caretVisible = moment.steady ? caret.showsCaret : caret.caretVisible(at: moment.time)
@@ -206,20 +229,20 @@ extension Renderer {
     if atlas.isFull { atlas.reset() }
     let pictures = place.pictures(device)
     if pictures.images.isFull { pictures.images.reset() }
-    let assembled = assemble(place, box) { _ in
+    var assembled = assemble(place, box) { _ in
       let shown = place.scroll.peek(at: time)
       return ScrollBox.Frame(
         position: shown.position, limits: shown.limits, returning: false, events: [],
         gesture: 0, revision: place.scroll.revision)
     }
+    let revealed = beginStack(place, &assembled, at: time)
     _ = buildStack(
       place, assembled, moment: (time, true), target: ((width, height), atlas))
-    if let longest = stackLongestLine(
-      assembled.surfaces, viewport: assembled.scroll.limits.viewport.x),
-      place.scroll.measured(longestLine: longest, version: assembled.material.revision)
-    {
-      place.notify()
-    }
+    let widened =
+      stackLongestLine(assembled.surfaces, viewport: assembled.scroll.limits.viewport.x).map {
+        place.scroll.measured(longestLine: $0, version: assembled.material.revision)
+      } ?? false
+    if widened || revealed { place.notify() }
     let pass = Pass(pipelines: pipelines, atlas: atlas, clear: background)
     guard let index = encodeStack(place, assembled, into: texture, pass, commands) else {
       return nil

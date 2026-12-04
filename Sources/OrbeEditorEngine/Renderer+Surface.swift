@@ -106,13 +106,27 @@ extension Renderer {
       wrapWidth: material.rows.wrapping?.width)
   }
 
-  /// コマを組み始める。取引が頼んだ横の「見えるところまで」がまだなら、区間の行を組んで x を引き、横の位置を寄せる（位置か
-  /// 範囲が変わったら true）。区間の行はこのコマで描く行なので、組んだ結果はそのまま描くのに使う。折り返す面は横の範囲を
-  /// 持たないので、横の位置を寄せない。
+  /// コマを組み始める。取引が頼んだ横の「見えるところまで」がまだなら、区間の x が本文の列に見えるところまで横の位置を寄せる
+  /// （位置か範囲が変わったら true。→ `pendingReveal`）。
   func begin(_ slot: SurfaceSlot, _ material: FrameMaterial, scroll: ScrollBox) -> Bool {
     beginLines(slot, material)
-    guard let content = material.content, material.rows.wrapping == nil else { return false }
-    guard let reveal = material.reveal, reveal.serial != slot.revealed else { return false }
+    guard let reveal = pendingReveal(slot, material) else { return false }
+    return scroll.reveal(reveal.x, lineWidth: reveal.lineWidth, area: reveal.textWidth)
+  }
+
+  /// 横に見せる区間の、区間の x（本文の座標）・その行の幅・本文の列の幅。
+  struct PendingReveal {
+    let x: ClosedRange<Double>
+    let lineWidth: Double
+    let textWidth: Double
+  }
+
+  /// 取引が頼んだ横の「見えるところまで」がまだなら、済ませた印を付け、区間の行を組んで返す（組版のキャッシュのコマは
+  /// 始めてあること）。区間の行はこのコマで描く行なので、組んだ結果はそのまま描くのに使う。折り返す面は横の範囲を持たない
+  /// ので、横の位置を寄せない（nil）。
+  func pendingReveal(_ slot: SurfaceSlot, _ material: FrameMaterial) -> PendingReveal? {
+    guard let content = material.content, material.rows.wrapping == nil else { return nil }
+    guard let reveal = material.reveal, reveal.serial != slot.revealed else { return nil }
     slot.revealed = reveal.serial
     let text = content.text
     let location = min(max(0, reveal.range.location), text.length)
@@ -122,9 +136,14 @@ extension Renderer {
     let line = slot.lines.line(
       row: row, source: { LineShaper.source(row: row, in: text).source },
       tabColumns: material.tabColumns, config: slot.config, fonts: fonts, carets: true)
-    guard let carets = line.carets else { return false }
+    guard let carets = line.carets else { return nil }
     let x0 = Double(carets.x(location - start))
     let x1 = text.row(containing: end) == row ? Double(carets.x(end - start)) : x0
-    return scroll.reveal(min(x0, x1)...max(x0, x1), lineWidth: Double(line.width))
+    let layout = slot.config.layout(
+      size: material.size, lineCount: text.lineCount, rows: material.rows,
+      arrangement: material.arrangement)
+    return PendingReveal(
+      x: min(x0, x1)...max(x0, x1), lineWidth: Double(line.width),
+      textWidth: Double(layout.text.width))
   }
 }

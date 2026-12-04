@@ -8,7 +8,7 @@ enum StackHit {
   case header(Int, CGPoint)
   case picture(Int, CGPoint)
   case divider
-  case thumb
+  case thumb(StackThumb.Axis)
   /// 空き・見出しだけの区画の下・区画の無い所。
   case none
 }
@@ -20,17 +20,18 @@ struct StackButton: Equatable {
 }
 
 /// 押している並びのもの——押せる場所、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と
-/// 点の y から引く）。
+/// 点のその向きの座標 `from` から引く）。
 enum StackPress {
   case button(StackButton)
   case divider(grab: CGFloat)
-  case thumb(ScrollbarGeometry, y: CGFloat)
+  case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
   /// 何も受けない所（離すまで何もしない）。
   case idle
 
-  var isThumb: Bool {
-    if case .thumb = self { return true }
-    return false
+  /// 引いているつまみの向き。
+  var thumbAxis: StackThumb.Axis? {
+    if case .thumb(let axis, _, _) = self { return axis }
+    return nil
   }
 
   var isDivider: Bool {
@@ -41,18 +42,23 @@ enum StackPress {
 
 /// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
 extension MetalSurfaceStack {
-  /// 縦のつまみ（スクロールできなければ nil）。位置は描画スレッドが描いた位置と同じ式で出す（→ `StackThumb`）。
-  func thumb() -> (geometry: ScrollbarGeometry, rect: CGRect)? {
+  /// 向き `axis` のつまみ（その向きにスクロールできなければ nil）。位置は描画スレッドが描いた位置と同じ式で出す
+  /// （→ `StackThumb`）。
+  func thumb(_ axis: StackThumb.Axis) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
     let shown = place.scroll.peek(at: CACurrentMediaTime())
+    let scrollbar = style.overview.scrollbar
     return StackThumb.make(
-      size: size, width: CGFloat(style.overview.scrollbar.width), position: shown.position.y,
-      maximum: shown.limits.maximum.y)
+      axis, size: size, thickness: (scrollbar.width, scrollbar.horizontalHeight),
+      position: shown.position, maximum: shown.limits.maximum)
   }
 
-  /// 点（並びの view の座標）の下のもの。最後の区画の中身は並びの下端まで。
+  /// 点（並びの view の座標）の下のもの。見出しと中身の置き方は描画スレッドと同じ式（→ `StackGeometry.placement`）で出す。
+  /// 最後の区画の中身は並びの下端まで。
   func hit(at point: CGPoint) -> StackHit {
     guard !sections.isEmpty else { return .none }
-    if let thumb = thumb(), thumb.rect.contains(point) { return .thumb }
+    for axis in StackThumb.Axis.allCases where thumb(axis)?.rect.contains(point) == true {
+      return .thumb(axis)
+    }
     let position = place.scroll.peek(at: CACurrentMediaTime()).position.y
     let geometry = geometry
     let y = Double(point.y) + position
@@ -124,9 +130,9 @@ extension MetalSurfaceStack {
         press = .divider(grab: point.x - split.left)
         invalidate()
       }
-    case .thumb:
-      guard let thumb = thumb() else { return true }
-      press = .thumb(thumb.geometry, y: point.y)
+    case .thumb(let axis):
+      guard let thumb = thumb(axis) else { return true }
+      press = .thumb(axis, thumb.geometry, from: axis.coordinate(of: point))
       invalidate()
     case .header, .picture, .none:
       if let (entry, button) = button(at: point) {
@@ -138,15 +144,20 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 引いた。並びのものを押していれば受けて true——境は左の面の幅を、つまみは並びの位置を、点から出す。
+  /// 引いた。並びのものを押していれば受けて true——境は左の面の幅を、つまみは並びのその向きの位置を、点から出す。
   func mouseDragged(to point: CGPoint) -> Bool {
     guard let press else { return false }
     switch press {
     case .divider(let grab):
       delegate?.stack(self, didDragDividerToLeft: point.x - grab)
-    case .thumb(let geometry, let y):
-      pendingPosition = SIMD2(
-        shownPosition.x, Double(geometry.position(afterDragging: point.y - y)))
+    case .thumb(let axis, let geometry, let from):
+      var position = shownPosition
+      let dragged = Double(geometry.position(afterDragging: axis.coordinate(of: point) - from))
+      switch axis {
+      case .vertical: position.y = dragged
+      case .horizontal: position.x = dragged
+      }
+      pendingPosition = position
       place.flushLater()
     case .button, .idle:
       break
@@ -185,7 +196,7 @@ extension MetalSurfaceStack {
     var input = OverviewInput()
     input.hovering = pointer != nil
     input.pointer = pointer
-    input.drag = press?.isThumb == true ? .vertical : nil
+    input.drag = press?.thumbAxis?.drag
     input.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     return input
   }
@@ -234,24 +245,59 @@ extension MetalSurfaceStack {
   }
 }
 
-/// 並びの縦のつまみ——右端に、スクロールバーの幅で、並びの見えている高さに対する比例で置く。
+/// 並びのつまみ——縦は右端に縦のスクロールバーの幅で、横は下端に横のスクロールバーの高さで（右端の縦のつまみの列を除いた
+/// 幅を動く）、並びの見えている大きさに対する比例で置く。横は、横に送る面（折り返さない面）の行が並びの幅を超えるときだけ
+/// 出る。
 enum StackThumb {
-  /// 大きさ `size` の並びの、幅 `width` のつまみ（スクロールできなければ nil）。`position` は並びの位置、`maximum` は位置の
-  /// 上限。
-  static func make(size: CGSize, width: CGFloat, position: Double, maximum: Double) -> (
-    geometry: ScrollbarGeometry, rect: CGRect
-  )? {
-    let height = size.height
-    guard maximum > 0, height > 0, width > 0 else { return nil }
+  enum Axis: CaseIterable {
+    case vertical, horizontal
+
+    /// この向きのつまみを引いている操作の状態。
+    var drag: OverviewInput.Drag {
+      switch self {
+      case .vertical: .vertical
+      case .horizontal: .horizontal
+      }
+    }
+
+    /// 点のこの向きの座標。
+    func coordinate(of point: CGPoint) -> CGFloat {
+      switch self {
+      case .vertical: point.y
+      case .horizontal: point.x
+      }
+    }
+  }
+
+  /// 大きさ `size` の並びの、向き `axis` のつまみ（その向きにスクロールできなければ nil）。`thickness` は縦のつまみの幅と
+  /// 横のつまみの高さ、`position` は並びの位置、`maximum` は位置の上限。
+  static func make(
+    _ axis: Axis, size: CGSize, thickness: (vertical: CGFloat, horizontal: CGFloat),
+    position: SIMD2<Double>, maximum: SIMD2<Double>
+  ) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
+    let (visible, track, limit, at, across) =
+      switch axis {
+      case .vertical:
+        (size.height, size.height, maximum.y, position.y, thickness.vertical)
+      case .horizontal:
+        (size.width, size.width - thickness.vertical, maximum.x, position.x, thickness.horizontal)
+      }
+    guard limit > 0, visible > 0, track > 0, across > 0 else { return nil }
     let geometry = ScrollbarGeometry(
-      visible: height, total: CGFloat(maximum) + height,
-      position: CGFloat(min(max(0, position), maximum)), trackLength: height)
+      visible: visible, total: CGFloat(limit) + visible,
+      position: CGFloat(min(max(0, at), limit)), trackLength: track)
     guard geometry.isNeeded else { return nil }
-    return (
-      geometry,
-      CGRect(
-        x: size.width - width, y: geometry.sliderPosition, width: width,
-        height: geometry.sliderLength)
-    )
+    let rect =
+      switch axis {
+      case .vertical:
+        CGRect(
+          x: size.width - across, y: geometry.sliderPosition, width: across,
+          height: geometry.sliderLength)
+      case .horizontal:
+        CGRect(
+          x: geometry.sliderPosition, y: size.height - across, width: geometry.sliderLength,
+          height: across)
+      }
+    return (geometry, rect)
   }
 }
