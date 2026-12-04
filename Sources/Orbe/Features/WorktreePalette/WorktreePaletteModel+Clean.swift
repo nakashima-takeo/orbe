@@ -5,6 +5,9 @@ import Foundation
 /// 間だけ効く。
 extension WorktreePaletteModel {
 
+  /// 左レールの掃除の件数（安全群の件数）。分類の完了前は nil。
+  var cleanCandidateCount: Int? { classification.map(WorktreeCleanClassifier.candidateCount) }
+
   /// 掃除の ⌘↵ の唯一のエントリポイント（キーとフッターの実行が共に通る）。0 件・実行中・左レールの間は無反応。
   func executeClean() {
     guard activePane == .list, clean.canExecute else { return }

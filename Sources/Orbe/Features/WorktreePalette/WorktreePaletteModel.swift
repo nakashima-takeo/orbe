@@ -145,12 +145,6 @@ import SwiftUI
   /// 最新化画面の決定。選んだ作り方で用意して起動する（最新化して／そのまま）。
   var onSettleStale: (WorktreePaletteStaleChoice, WorktreeBranchSync) -> Void = { _, _ in }
 
-  /// 入力を受け付けない状態（作成中／保留した ↵ の待ち）。
-  var isLocked: Bool { isPreparing || hasPendingActivation }
-
-  /// scrim で閉じさせない状態（入力ロック中／掃除の削除実行中／最新化中）。
-  var isBusy: Bool { isLocked || clean.phase == .deleting || refresh?.isBusy == true }
-
   /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { focusToken &+= 1 }
 
@@ -166,9 +160,6 @@ import SwiftUI
 
   /// 左レールの Branches の件数。リポジトリでなければ nil。
   var branchCount: Int? { listOutput.branchCount }
-
-  /// 左レールの掃除の件数（安全群の件数）。分類の完了前は nil。
-  var cleanCandidateCount: Int? { classification.map(WorktreeCleanClassifier.candidateCount) }
 
   /// 一覧のソースを差し替える（provider が組み直しのたびに 1 回だけ呼ぶ）。行を組み直し、選択を戻し、預かった ↵ を
   /// 決着させる。
@@ -283,16 +274,19 @@ import SwiftUI
     }
   }
 
-  /// git の事実か有効性の答えが変わった後の選択。入力の規則に従っている間はその規則を当て直し、ユーザーが動かした後は
-  /// 前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が別の行を指さない）。
-  /// 見つからなければ範囲へ収める。
+  /// git の事実か有効性の答えが変わった後の選択。入力の規則に従っている間はその規則を当て直すが、規則が Issue・PR の
+  /// 行を選ぶときは、前に選択していた行が残っていればそれを保つ——GitHub だけの差し替えで保った行が、続く git の着地で
+  /// 見ていない別の Issue・PR に移り、↵ の直前に別の項目で起動するのを防ぐ（作成行・本体・ブランチの行へは当て直す）。
+  /// ユーザーが動かした後は、前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が
+  /// 別の行を指さない）。見つからなければ範囲へ収める。
   private func reselect(previous action: WorktreePaletteAction?) {
+    let kept = action.flatMap { action in items.firstIndex { $0.action == action } }
     if selectionFollowsInput {
-      selection.restore(defaultSelection)
-    } else if let action, let index = items.firstIndex(where: { $0.action == action }) {
-      selection.restore(index)
+      let index = defaultSelection
+      let ruleSelectsItem = items.indices.contains(index) && items[index].gitHubItem != nil
+      selection.restore(ruleSelectsItem ? kept ?? index : index)
     } else {
-      selection.restore(min(selected, max(items.count - 1, 0)))
+      selection.restore(kept ?? min(selected, max(items.count - 1, 0)))
     }
   }
 

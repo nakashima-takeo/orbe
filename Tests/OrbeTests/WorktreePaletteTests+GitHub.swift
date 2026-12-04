@@ -155,6 +155,48 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "#221")
   }
 
+  /// GitHub だけの差し替えで保った Issue は、続く git の着地（提示時の fetch の着地）で入力の規則を当て直しても、
+  /// 届いた別の Issue へ移らない。
+  func testAGitRebuildAfterAGitHubOnlyRebuildKeepsTheSelectedItem() {
+    let fetching: (WorktreePaletteRepository) -> WorktreeBranchPlanner = {
+      $0.planner.with(remoteFetchLanded: false)
+    }
+    let p = gitHubModel(planner: fetching)
+    p.selectCategory(.issues)
+    p.setSource(
+      .repository(
+        gitHubRepository(planner: fetching) { issues, _ in issues.insert(newIssue, at: 0) }))
+    XCTAssertEqual(p.selectedItem?.label, "#221", "前提: GitHub だけの差し替えでは保つ")
+
+    p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
+
+    XCTAssertEqual(p.labels.first, "#222", "前提: 規則が選ぶのは届いた #222")
+    XCTAssertEqual(p.selectedItem?.label, "#221")
+  }
+
+  /// GitHub だけの差し替えで保った作成行も、続く git の着地で、届いた Issue へ移らない。
+  func testAGitRebuildAfterAGitHubOnlyRebuildKeepsTheCreateRow() {
+    let fetching: (WorktreePaletteRepository) -> WorktreeBranchPlanner = {
+      $0.planner.with(remoteFetchLanded: false)
+    }
+    let zeta = GitHubOpenItem(
+      number: 223, title: "zeta", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
+      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+    let p = gitHubModel(planner: fetching)
+    p.selectCategory(.issues)
+    type(p, "zeta")
+    p.applyBranchNameCheck("zeta", isValid: true)
+    XCTAssertEqual(p.selectedItem?.label, "zeta", "前提: 一致する Issue が無いので作成行")
+    p.setSource(
+      .repository(gitHubRepository(planner: fetching) { issues, _ in issues.insert(zeta, at: 0) }))
+    XCTAssertEqual(p.selectedItem?.label, "zeta")
+
+    p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(zeta, at: 0) }))
+
+    XCTAssertEqual(p.labels, ["zeta", "#223"], "前提: 規則が選ぶのは届いた #223")
+    XCTAssertEqual(p.selectedItem?.isCreate, true)
+  }
+
   /// GitHub の一覧を使えなくなっても（オフラインなど）、前回の一覧があれば出して「更新に失敗」を添える。前回の一覧も
   /// 無ければ、使えない理由を出す。
   func testUnavailableGitHubKeepsThePreviousListOrSaysWhy() throws {

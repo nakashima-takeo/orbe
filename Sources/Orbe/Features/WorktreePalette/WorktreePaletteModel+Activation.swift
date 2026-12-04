@@ -14,6 +14,12 @@ enum WorktreePalettePendingActivation: Equatable {
 
 /// ↵ の決定と預かり。
 extension WorktreePaletteModel {
+  /// 入力を受け付けない状態（作成中／保留した ↵ の待ち）。
+  var isLocked: Bool { isPreparing || hasPendingActivation }
+
+  /// scrim で閉じさせない状態（入力ロック中／掃除の削除実行中／最新化中）。
+  var isBusy: Bool { isLocked || clean.phase == .deleting || refresh?.isBusy == true }
+
   /// git の列挙が一度完了した（false の間はスケルトン行を出す）。
   var hasLoadedOnce: Bool { source != .loading }
 
