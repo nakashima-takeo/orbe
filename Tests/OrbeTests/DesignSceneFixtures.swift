@@ -134,12 +134,11 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 分割したファイル（+Clean 等）からも呼ぶ組み立て口（provider の組み直しと同じ順）。
+  /// 分割したファイル（+Clean 等）からも呼ぶ組み立て口。
   static func worktreePaletteModel(from source: WorktreePaletteSource) -> WorktreePaletteModel {
     let model = WorktreePaletteModel(openedAt: designOpenedAt)
     setDesignTargets(model)
-    model.source = source
-    model.restoreSelection(matching: nil)
+    model.setSource(source)
     return model
   }
 

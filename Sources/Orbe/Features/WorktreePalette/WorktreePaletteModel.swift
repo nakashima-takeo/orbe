@@ -5,10 +5,8 @@ import SwiftUI
 /// provider、行の組み立ては `WorktreePaletteListBuilder`）。
 @Observable final class WorktreePaletteModel {
 
-  /// 一覧のソース（provider が組み直しのたびに 1 回だけ代入する）。
-  var source: WorktreePaletteSource = .loading {
-    didSet { sourceChanged(from: oldValue) }
-  }
+  /// 一覧のソース。書くのは `setSource(_:)` だけ。
+  private(set) var source: WorktreePaletteSource = .loading
   /// 左レールで選んでいるカテゴリ。書くのはカテゴリの操作だけ。
   private(set) var category: WorktreePaletteCategory = .all
   /// 操作しているペイン。切り替えをロックしている間は `activePane` が一覧として読む。
@@ -33,8 +31,6 @@ import SwiftUI
   /// 選択が入力の規則（`defaultSelection`）に従っている。入力・カテゴリ・チップが変わると true になり、ユーザーが選択を
   /// 動かすと false になる——git の事実の到着や有効性の答えで選択を動かしてよいのは、true の間だけ。
   private var selectionFollowsInput = true
-  /// 最後の一覧のソースの差し替えで、git の部分が変わったか（GitHub の部分だけが変わった差し替えでは選び直さない）。
-  private var lastSourceChangeTouchedGit = true
   /// パレットを開いた時刻（仮の名前の生成に使う。開いている間は動かさない）。
   let openedAt: Date
   /// クイック作成で作る仮の名前。作成行の規則が変わったときだけ作り直す——下部プレビューに出す名前と、↵ で
@@ -174,18 +170,24 @@ import SwiftUI
   /// 左レールの掃除の件数（安全群の件数）。分類の完了前は nil。
   var cleanCandidateCount: Int? { classification.map(WorktreeCleanClassifier.candidateCount) }
 
-  private func sourceChanged(from old: WorktreePaletteSource) {
-    if let new = source.repository, let old = old.repository {
-      lastSourceChangeTouchedGit = !new.hasSameGitFacts(as: old)
-    } else {
-      lastSourceChangeTouchedGit = true
-    }
-    let rules = source.repository?.rules
+  /// 一覧のソースを差し替える（provider が組み直しのたびに 1 回だけ呼ぶ）。行を組み直し、選択を戻し、預かった ↵ を
+  /// 決着させる。
+  func setSource(_ new: WorktreePaletteSource) {
+    let old = source
+    let previous = selectedItem?.action
+    source = new
+    let rules = new.repository?.rules
     if rules != old.repository?.rules {
       provisionalName = rules.map { WorktreeProvisionalBranchName.make(at: openedAt, rules: $0) }
     }
-    if source.repository?.baseFacts != old.repository?.baseFacts { reconcileBase() }
+    if new.repository?.baseFacts != old.repository?.baseFacts { reconcileBase() }
     refreshVisible()
+    if let new = new.repository, let old = old.repository, new.hasSameGitFacts(as: old) {
+      keepSelection(previous: previous)
+    } else {
+      reselect(previous: previous)
+    }
+    settlePendingActivation()
   }
 
   private func refreshVisible() {
@@ -269,24 +271,21 @@ import SwiftUI
     selected = d < 0 ? 0 : items.count - 1
   }
 
-  /// 一覧のソースの差し替え後の選択復元。入力の規則に従っている間はその規則を当て直し、ユーザーが動かした
-  /// 後は差し替え前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が
-  /// 別の行を指さない）。見つからなければ範囲へ収める。最後に保留した ↵ を決着させる。
-  /// 裏の更新はユーザーの意図ではないのでモダリティを奪わない（→ `ModalSelection.restore`）。
-  /// GitHub の部分だけが変わった差し替え（一覧のページ・自分・PR の答えの到着）では、ユーザーが動かしたかに依らず同じ
-  /// アクションの行を保ち、その行が無くなったときと、まだ何も選べていなかったときだけ規則で選ぶ——打ち終えて ↵ を押す直前に
-  /// 届いたページで選択が別の行へ移り、別の Issue で起動するのを防ぐ。
-  func restoreSelection(matching action: WorktreePaletteAction?) {
-    if lastSourceChangeTouchedGit {
-      reselect(previous: action)
-    } else if let action, let index = items.firstIndex(where: { $0.action == action }) {
+  /// GitHub の部分だけが変わった差し替え（一覧のページ・自分・PR の答えの到着）の後の選択。ユーザーが動かしたかに依らず
+  /// 同じアクションの行を保ち、その行が無くなったときと、まだ何も選べていなかったときだけ規則で選ぶ——打ち終えて ↵ を
+  /// 押す直前に届いたページで選択が別の行へ移り、別の Issue で起動するのを防ぐ。
+  /// 裏の更新はユーザーの意図ではないのでモダリティを奪わない（→ `ModalSelection.restore`。`reselect` も同じ）。
+  private func keepSelection(previous action: WorktreePaletteAction?) {
+    if let action, let index = items.firstIndex(where: { $0.action == action }) {
       selection.restore(index)
     } else {
       selection.restore(defaultSelection)
     }
-    settlePendingActivation()
   }
 
+  /// git の事実か有効性の答えが変わった後の選択。入力の規則に従っている間はその規則を当て直し、ユーザーが動かした後は
+  /// 前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が別の行を指さない）。
+  /// 見つからなければ範囲へ収める。
   private func reselect(previous action: WorktreePaletteAction?) {
     if selectionFollowsInput {
       selection.restore(defaultSelection)

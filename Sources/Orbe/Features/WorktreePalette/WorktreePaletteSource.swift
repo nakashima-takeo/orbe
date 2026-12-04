@@ -1,6 +1,6 @@
 import Foundation
 
-/// 一覧の元（一覧を組み立てる材料）。データ供給が組み直しのたびに 1 回だけ代入する。
+/// 一覧の元（一覧を組み立てる材料）。データ供給が組み直しのたびに 1 回だけ `WorktreePaletteModel.setSource(_:)` で渡す。
 enum WorktreePaletteSource: Equatable {
   /// git の列挙がまだ一度も完了していない。
   case loading

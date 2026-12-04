@@ -378,7 +378,7 @@ private struct WorktreePaletteFieldCaretOnReturn: NSViewRepresentable {
     model.setTargets(
       agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
       defaultCommand: "claude")
-    model.source = .designSample
+    model.setSource(.designSample)
     return ZStack {
       BackgroundGlow()
       WorktreePaletteOverlay(model: model)

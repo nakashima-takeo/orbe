@@ -65,14 +65,6 @@ extension WorktreePaletteModel {
 
   /// 見えている行の名前（`label`）の並び。
   var labels: [String] { items.map(\.label) }
-
-  /// provider の組み直しと同じ手順（選択中の行の `action` を覚える → `source` の差し替え →
-  /// 選択の復元）。
-  func rebuild(_ source: WorktreePaletteSource) {
-    let action = selectedItem?.action
-    self.source = source
-    restoreSelection(matching: action)
-  }
 }
 
 extension WorktreeBranchPlanner {

@@ -7,7 +7,6 @@ import XCTest
 @MainActor
 final class WorktreePaletteTests: OrbeTestCase {
 
-  /// provider の組み直しと同じ順（一覧の元 → 選択の当て直し）で組む。
   func makeModel(
     _ source: WorktreePaletteSource = .designSample,
     agents: [ResolvedAgent] = [
@@ -17,8 +16,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   ) -> WorktreePaletteModel {
     let model = WorktreePaletteModel()
     model.setTargets(agents: agents, defaultCommand: "claude")
-    model.source = source
-    model.restoreSelection(matching: nil)
+    model.setSource(source)
     return model
   }
 
@@ -160,8 +158,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertTrue(executed.isEmpty, "行が決まるまで実行しない")
     XCTAssertTrue(p.isLocked, "預かっている間は入力ロック")
 
-    p.source = .designSample
-    p.restoreSelection(matching: nil)
+    p.setSource(.designSample)
 
     XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
     XCTAssertFalse(p.hasPendingActivation)
@@ -174,8 +171,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     p.onExecute = { destination, _ in executed.append(destination) }
     p.activate()
 
-    p.source = .directory("/tmp/plain")
-    p.restoreSelection(matching: nil)
+    p.setSource(.directory("/tmp/plain"))
 
     XCTAssertEqual(executed, [.directory(path: "/tmp/plain")])
   }
@@ -212,7 +208,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     p.move(4)
     XCTAssertEqual(p.selectedItem?.label, "feat/mcp-automation")
     p.inputModality = .pointer
-    p.rebuild(
+    p.setSource(
       .repository(
         .designSample {
           $0.localBranches.insert(GitBranch(name: "new", relativeDate: "now", upstream: nil), at: 0)
@@ -227,7 +223,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = makeModel()
     p.jump(1)
     XCTAssertEqual(p.selectedItem?.label, "fix/tab-plus")
-    p.rebuild(
+    p.setSource(
       .repository(
         .designSample { input in
           input.worktrees.removeAll { $0.branch == "fix/tab-plus" }
@@ -241,7 +237,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testUntouchedSelectionFollowsTheInputRuleAcrossRebuilds() {
     let p = makeModel(.repository(.designSample { $0.worktrees.removeAll(where: \.isMain) }))
     XCTAssertEqual(p.selectedItem?.label, "perf/scroll", "本体が無ければ作成でない最初の行")
-    p.rebuild(.designSample)
+    p.setSource(.designSample)
     XCTAssertEqual(p.selectedItem?.label, "main")
   }
 }

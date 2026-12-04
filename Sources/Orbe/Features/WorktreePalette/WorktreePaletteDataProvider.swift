@@ -135,12 +135,7 @@ final class WorktreePaletteDataProvider {
   /// 開いた直後の ↵ が空の一覧で決着して空振りする。
   func rebuild() {
     guard let model, facts.isOutsideRepository || facts.hasLandedGit else { return }
-    let selectedAction = model.selectedItem?.action
-    guard !facts.isOutsideRepository else {
-      model.source = .directory(facts.cwd)
-      model.restoreSelection(matching: selectedAction)
-      return
-    }
+    guard !facts.isOutsideRepository else { return model.setSource(.directory(facts.cwd)) }
     let prStates = branchPRStates
     let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(
@@ -154,14 +149,14 @@ final class WorktreePaletteDataProvider {
     model.classificationPending = classificationPending(prStates)
     model.classification = rows
     let planner = facts.branchPlanner
-    model.source = .repository(
-      WorktreePaletteRepository(
-        name: (facts.worktreeBase as NSString).lastPathComponent, branches: branchList(),
-        baseFacts: baseFacts, baseCandidates: baseCandidates,
-        defaultBranch: facts.defaultBranchName, planner: planner,
-        gitHub: gitHubSnapshot(
-          planner: planner, worktreePullRequests: worktreePullRequests(prStates))))
-    model.restoreSelection(matching: selectedAction)
+    model.setSource(
+      .repository(
+        WorktreePaletteRepository(
+          name: (facts.worktreeBase as NSString).lastPathComponent, branches: branchList(),
+          baseFacts: baseFacts, baseCandidates: baseCandidates,
+          defaultBranch: facts.defaultBranchName, planner: planner,
+          gitHub: gitHubSnapshot(
+            planner: planner, worktreePullRequests: worktreePullRequests(prStates)))))
   }
 
   /// worktree の行の PR。掃除の分類と同じ取得結果（worktree のブランチごとの、着地済みのぶん）から、同じ選び方

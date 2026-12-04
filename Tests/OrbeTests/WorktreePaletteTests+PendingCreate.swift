@@ -28,7 +28,7 @@ extension WorktreePaletteTests {
   private func land(
     _ p: WorktreePaletteModel, remotes: [String], locals: [String] = []
   ) {
-    p.rebuild(
+    p.setSource(
       creatableSource { input in
         input.remoteBranches.insert(
           contentsOf: remotes.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },

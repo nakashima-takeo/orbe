@@ -143,7 +143,7 @@ extension WorktreePaletteTests {
     p.move(-1)
     XCTAssertEqual(
       p.selectedItem?.action, .createBranch(name: "caret"), "前提: ユーザーが作成行へ動かした")
-    p.rebuild(creatableSource())
+    p.setSource(creatableSource())
     XCTAssertEqual(
       p.selectedItem?.action, .createBranch(name: "caret"), "データの到着でも同じ行のまま")
   }
@@ -263,7 +263,7 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.items[1].kind, .quickCreate(name: name))
     p.move(1)
     p.cycleBase()
-    p.rebuild(creatableSource())
+    p.setSource(creatableSource())
     XCTAssertEqual(p.provisionalName, name)
     p.activate()
     XCTAssertEqual(executed, [.newBranch(name: name, base: .defaultBranch)])
@@ -349,13 +349,13 @@ extension WorktreePaletteTests {
     let p = makeCreatableModel(previous: nil)
     type("feat/x", into: p)
     XCTAssertEqual(p.selectedBaseChoice?.role, .defaultBranch)
-    p.rebuild(creatableSource())
+    p.setSource(creatableSource())
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "未選択なら現れた前回を選ぶ")
 
     p.cycleBase()
     p.cycleBase()
     XCTAssertEqual(p.selectedBaseChoice?.role, .current)
-    p.rebuild(creatableSource(current: nil))
+    p.setSource(creatableSource(current: nil))
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "現在が消えたら初期規則へ")
   }
 

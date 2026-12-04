@@ -149,7 +149,7 @@ extension WorktreePaletteTests {
     p.selectCategory(.issues)
     XCTAssertEqual(p.selectedItem?.label, "#221")
 
-    p.rebuild(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
+    p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
 
     XCTAssertEqual(p.labels.first, "#222", "前提: 届いた項目が先頭に入る")
     XCTAssertEqual(p.selectedItem?.label, "#221")
@@ -167,7 +167,7 @@ extension WorktreePaletteTests {
     XCTAssertNil(p.listOutput.gitHubNote)
 
     offline.gitHub.issues = GitHubOpenLists.List()
-    p.rebuild(.repository(offline))
+    p.setSource(.repository(offline))
     XCTAssertEqual(p.labels, [])
     XCTAssertEqual(p.listOutput.gitHubNote, .unavailable(.notFound))
   }
@@ -237,7 +237,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(executed.isEmpty)
 
     // fetch の着地と同じ組み直しで、押した #221 が一覧から消え、#222 が先頭に入る。
-    p.rebuild(
+    p.setSource(
       .repository(
         gitHubRepository { issues, _ in
           issues.removeAll { $0.number == 221 }

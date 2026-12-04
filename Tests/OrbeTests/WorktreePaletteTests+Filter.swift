@@ -46,12 +46,14 @@ extension WorktreePaletteTests {
     p.query = "feat"
     p.onQueryChanged()
 
-    p.source = .repository(
-      .designSample { input in
-        input.localBranches.append(
-          GitBranch(name: "feat/arrived-later", relativeDate: "now", upstream: nil))
-        input.localBranches.append(GitBranch(name: "unrelated", relativeDate: "now", upstream: nil))
-      })
+    p.setSource(
+      .repository(
+        .designSample { input in
+          input.localBranches.append(
+            GitBranch(name: "feat/arrived-later", relativeDate: "now", upstream: nil))
+          input.localBranches.append(
+            GitBranch(name: "unrelated", relativeDate: "now", upstream: nil))
+        }))
 
     XCTAssertEqual(
       p.labels,
