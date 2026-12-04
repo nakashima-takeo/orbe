@@ -109,6 +109,8 @@ extension WindowController {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32000, message: "the task's workspace was removed"))
     }
+    // begin も同じ確認をするが、作業中の agent の案内より先に、ほかのタスクの作業場であることで
+    // 拒むため、ここで確かめる。
     do throws(TaskStoreError) {
       try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks)
     } catch .invalid(let message) {

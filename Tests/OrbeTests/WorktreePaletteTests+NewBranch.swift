@@ -22,11 +22,7 @@ extension WorktreePaletteTests {
     remoteBranchesLanded: Bool = true,
     _ edit: (inout WorktreeBranchListBuilder.Input) -> Void = { _ in }
   ) -> WorktreePaletteSource {
-    var input = WorktreeBranchListBuilder.Input()
-    let sample = WorktreePaletteRepository.designSample {
-      edit(&$0)
-      input = $0
-    }
+    let sample = WorktreePaletteRepository.designSample(edit)
     return .repository(
       WorktreePaletteRepository(
         name: sample.name, branches: sample.branches,

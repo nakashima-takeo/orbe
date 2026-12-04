@@ -147,7 +147,7 @@ extension WindowController {
   }
 
   /// 掃除の削除の実行をモデルにつなぐ。1 件ごとの進捗をモデルへ送り、削除後の git の列挙の再取得が着地したら、
-  /// 削除の終わり方はモデルが決める（失敗が無ければ選択画面へ戻って掃除に留まり、あれば一部失敗画面に留まる）。
+  /// 削除の終わり方はモデルが決める（失敗が無ければ選択画面へ戻って掃除に留まり、あれば一部失敗画面へ進む）。
   private func wireWorktreeClean(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onCleanExecute = { [weak self] requests, token in
       guard let self, let provider = self.model.worktreePaletteProvider else { return }

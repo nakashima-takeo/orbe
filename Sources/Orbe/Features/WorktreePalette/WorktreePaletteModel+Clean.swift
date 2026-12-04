@@ -53,7 +53,7 @@ extension WorktreePaletteModel {
 
   /// 削除後の git の列挙の再取得が完了した（中断も同じ終端を通る）。**失敗が 1 件も無ければ選択画面へ戻り、
   /// 掃除に留まる**——直後の一覧の組み直しで削除後の分類が掃除のモデルへ渡り、消えた行のチェックはその反映で外れる。失敗があれば
-  /// 一部失敗画面に留まり、成功した行を消さないまま、再試行と、タブで開く操作を案内する。
+  /// 一部失敗画面へ進み、成功した行を消さないまま、再試行と、タブで開く操作を案内する。
   func settleCleanRun() {
     guard clean.failedCount == 0 else { return clean.markLanded() }
     clean.endRun()

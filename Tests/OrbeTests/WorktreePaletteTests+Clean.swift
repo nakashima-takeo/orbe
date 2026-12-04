@@ -212,8 +212,8 @@ extension WorktreePaletteTests {
     XCTAssertFalse(p.isCategoryLocked, "左レールの切り替えが戻る")
   }
 
-  /// 失敗があれば一部失敗画面に留まる（成功行を消さない）。
-  func testSettleStaysOnFailureScreen() {
+  /// 失敗があれば一部失敗画面へ進む（成功行を消さない）。
+  func testSettleMovesToFailureScreen() {
     let p = makeModel()
     p.classification = cleanRows()
     p.selectCategory(.clean)

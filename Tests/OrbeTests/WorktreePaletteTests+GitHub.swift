@@ -147,7 +147,7 @@ extension WorktreePaletteTests {
 
   /// すべてで新しいブランチの名前を打つと、タイトルやラベルが一致した Issue より作成行が選ばれる。番号を打つと、
   /// 番号の一致した項目が選ばれる。Issues では一致した項目が作成行より先に選ばれる。
-  func testTypingSelectsBranchesThenNumbersThenTheCreateRow() throws {
+  func testTypingANewBranchNameSelectsTheCreateRowOutsideIssues() throws {
     let p = gitHubModel()
     type(p, "chrome")
     p.applyBranchNameCheck("chrome", isValid: true)

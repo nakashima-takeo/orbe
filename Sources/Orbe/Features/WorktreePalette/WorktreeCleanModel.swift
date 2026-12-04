@@ -64,7 +64,7 @@ struct CleanRun: Equatable {
   var hasLanded = false
 
   /// 終了した（実行すべきものが残っていない）。中断は待機を `.skipped` へ移すので、
-  /// **終了の判定はこの 1 本だけ**——「中断したか」を別に覚えて条件を分岐させない。
+  /// **実行の終了の判定はこの 1 本だけ**——「中断したか」を別に覚えて条件を分岐させない。
   var isSettled: Bool { !states.contains(.running) && !states.contains(.pending) }
 }
 
