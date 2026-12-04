@@ -11,13 +11,13 @@ import XCTest
 final class SurfaceFoldsTests: EngineTestCase {
   let size = CGSize(width: 600, height: 400)
 
-  /// 高さ 22 の帯（`label` を省けば地と線だけ）を持つ表示の構成。
-  static func banded(_ label: FoldBandLabel? = nil) -> SurfacePresentation {
+  /// 高さ 22 の、ラベルの無い帯（背景色と線だけ）を持つ表示の構成。
+  static func banded() -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false,
       foldBand: FoldBand(
         height: 22, background: .blue, hoverBackground: .red, lineColor: .green, lineWidth: 1,
-        label: label))
+        label: nil))
   }
 
   /// 畳む区間 `folds` の並び。
