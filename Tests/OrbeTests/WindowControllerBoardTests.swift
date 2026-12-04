@@ -188,7 +188,7 @@ final class WindowControllerBoardTests: OrbeTestCase {
   }
 
   /// 依頼の欄で打っている途中にボードを離れて戻ると（パレットを閉じる・端末タブから戻る・workspace を戻る）、焦点は欄へ戻り、
-  /// 打ちかけは全文が選ばれている（⌘⇧X の入力欄と同じ）。端末タブを選んでいる間、隠れた欄はキーを取らない。
+  /// 打ちかけは全文が選ばれている（タスク画面の入力欄と同じ）。端末タブを選んでいる間、隠れた欄はキーを取らない。
   @MainActor func testFocusReturnsToTheRequestFieldWhereItWasLeft() throws {
     let wc = WindowController()
     let home = try XCTUnwrap(wc.store.homeIndex)
@@ -224,8 +224,8 @@ final class WindowControllerBoardTests: OrbeTestCase {
     try assertFieldSelectsAll(wc, "ab", "workspace を戻ると欄へ")
   }
 
-  /// ボードの上に ⌘⇧X を開いている間に自動化がすべて消えても（⌘⇧X で最後の 1 件を消す）、ボードの欄は焦点を奪わず、
-  /// 打鍵は ⌘⇧X の入力欄に届いたまま。別のホストから焦点を奪う処理の終わりを観測する口が無いので、奪わないことは実時間で見張る。
+  /// ボードの上にタスク画面を開いている間に自動化がすべて消えても（タスク画面で最後の 1 件を消す）、ボードの欄は焦点を奪わず、
+  /// 打鍵はタスク画面の入力欄に届いたまま。別のホストから焦点を奪う処理の終わりを観測する口が無いので、奪わないことは実時間で見張る。
   @MainActor func testAutomationsVanishingUnderThePaletteLeaveTheFocusInThePalette() throws {
     savePausedAutomations()
     let wc = WindowController()
@@ -239,14 +239,14 @@ final class WindowControllerBoardTests: OrbeTestCase {
     wc.showTaskPalette()
     pumpMain(
       until: { wc.window.firstResponder is NSTextView && !wc.boardView.focusIsInside },
-      "前提: 焦点は ⌘⇧X の入力欄")
+      "前提: 焦点はタスク画面の入力欄")
     let palette = try XCTUnwrap(wc.model.taskPalette)
     for id in automation.ids { try wc.automationRunner.delete(id) }
 
     pumpMain(until: { automation.place == .request }, "前提: 行がすべて消えて欄になった")
     XCTAssertTrue(holds(for: 0.3) { !wc.boardView.focusIsInside }, "ボードの欄は焦点を奪わない")
     try press(wc, keyCode: 0, "x")
-    XCTAssertEqual(palette.query, "x", "打鍵は ⌘⇧X の入力欄に届く")
+    XCTAssertEqual(palette.query, "x", "打鍵はタスク画面の入力欄に届く")
     XCTAssertEqual(automation.requestText, "", "ボードの欄は焦点を奪わない")
   }
 

@@ -9,7 +9,7 @@ import XCTest
 /// URL 入力中・ポップオーバー中・日本語 IME 変換中の保護、および端末・エディター・ボード焦点中の
 /// 従来動作非破壊を E2E で守る。
 ///
-/// 壊れると何が起きるか。ブラウザ操作中に `⌘T` で worktree パレットが開く、`⌘W` で背後の端末タブや
+/// 壊れると何が起きるか。ブラウザ操作中に `⌘T` で端末のタブが開く、`⌘W` で背後の端末タブや
 /// ピン留めタブが消える、`⌘R` で端末タブ改名が始まる、`⌘⇧T` で閉じたエージェントパレットが開く、
 /// `⌘S` で背後のエディターが保存される。逆に日本語変換中の `⌘B` でブラウザが閉じて変換が失われる、
 /// あるいは端末・エディター・ボードの従来ショートカットが右シート開中に壊れる。
@@ -332,9 +332,8 @@ extension WindowControllerBrowserTests {
     window.makeFirstResponder(tab0.surface)
     XCTAssertFalse(wc.browserView.focusIsInside)
 
-    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("t")))
-    XCTAssertEqual(wc.presentedOverlay, .worktreePalette, "端末焦点中の ⌘T は worktree パレットを開く")
-    wc.dismissPalette()
+    assertCommandTOpensShellTab(in: wc, "端末焦点中")
+    window.makeFirstResponder(tab0.surface)
 
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("T", [.command, .shift])))
     XCTAssertEqual(
@@ -370,9 +369,7 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(doc.isDirty, "エディター焦点中の ⌘S は文書を保存する")
     XCTAssertEqual(try String(contentsOf: docURL, encoding: .utf8), "!before")
     XCTAssertFalse(wc.browserView.isSidebarOpen, "エディター焦点中の ⌘S でサイドバーを開閉しない")
-    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("t")))
-    XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
-    wc.dismissPalette()
+    assertCommandTOpensShellTab(in: wc, "エディター焦点中")
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("T", [.command, .shift])))
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette, "エディター焦点中の ⌘⇧T は閉じたエージェントパレット")
     wc.dismissPalette()
@@ -385,9 +382,7 @@ extension WindowControllerBrowserTests {
 
     wc.select(.board, inWorkspaceAt: try XCTUnwrap(wc.store.homeIndex))
     XCTAssertTrue(wc.browserMode == .sheet && wc.boardView.focusIsInside)
-    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("t")))
-    XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
-    wc.dismissPalette()
+    assertCommandTOpensShellTab(in: wc, "ボード焦点中")
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("T", [.command, .shift])))
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette)
     wc.dismissPalette()

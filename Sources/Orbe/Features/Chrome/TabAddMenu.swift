@@ -186,25 +186,25 @@ struct TabAddMenuCard: View {
     .frame(width: TabAddMenuMetrics.leadSize, height: TabAddMenuMetrics.leadSize)
   }
 
-  /// 行の末尾: 既定の agent は ⌘⇧C、shell は ⌘T、既定でない agent は選んでいる間だけ「既定に」。
+  /// 行の末尾に出すもの: 既定の agent と shell の行はその行のタブを開くキー、既定でない agent の行は選んでいる間だけ「既定に」のボタン。
   @ViewBuilder
   private func trail(_ row: TabAddMenuModel.Row, isDefault: Bool, selected: Bool) -> some View {
     switch row {
     case .agent(let agent):
       if isDefault {
-        keyHint("⌘⇧C")
+        keyHint(.launchDefaultAgent)
       } else if selected {
         TabAddMenuSetDefaultButton(title: l10n.string(.tabAddMenuSetDefault)) {
           model.onSetDefault(agent)
         }
       }
     case .shell:
-      keyHint("⌘T")
+      keyHint(.newTab)
     }
   }
 
-  private func keyHint(_ text: String) -> some View {
-    Text(verbatim: text)
+  private func keyHint(_ action: ChromeAction) -> some View {
+    Text(verbatim: HelpCatalog.key(for: action))
       .font(Font.theme.meta)
       .tracking(0.4)
       .foregroundStyle(Color.theme.textMuted)

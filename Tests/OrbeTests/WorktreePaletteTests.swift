@@ -21,7 +21,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   }
 
   /// すべての空入力の並びは、本体 → クイック作成 → タブの無い worktree → 未 checkout のブランチ（ローカルの
-  /// 後にリモート）→ タブで開いている worktree。開いた直後は本体の行が選ばれる（⌘T ↵ ＝本体で既定の agent）。
+  /// 後にリモート）→ タブで開いている worktree。開いた直後は本体の行が選ばれる（開いてすぐの ↵ ＝本体で既定の agent）。
   func testInitialListStartsWithTheMainRowSelected() {
     let p = makeModel()
     XCTAssertEqual(

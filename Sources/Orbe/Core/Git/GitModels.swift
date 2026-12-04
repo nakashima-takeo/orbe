@@ -234,7 +234,7 @@ struct GitHubBranchPR: Decodable, Equatable {
   }
 
   /// `ref` のブランチの PR。`--head` はブランチ名でしか絞れず他人の fork の同名ブランチに立った PR も
-  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（⌘T の clean と PR の自動の結び付けが
+  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（worktree パレットの clean と PR の自動の結び付けが
   /// 共にこの規則を通る）。並びは保つ。
   static func filter(_ pullRequests: [GitHubBranchPR], headedBy ref: GitHubBranchRef)
     -> [GitHubBranchPR]

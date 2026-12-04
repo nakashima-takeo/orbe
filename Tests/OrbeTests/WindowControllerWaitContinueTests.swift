@@ -186,7 +186,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
 
   // MARK: - タブが無い
 
-  /// ⌘⇧X で選んだ解けたタスクの ⌘↵ が、worktree パレットを開かず、条件を付けたタブの workspace と作業ディレクトリで
+  /// タスク画面で選んだ解けたタスクの ⌘↵ が、worktree パレットを開かず、条件を付けたタブの workspace と作業ディレクトリで
   /// 会話を再開する（前面の workspace ではない）。
   func testOpeningTheAgentWithoutAConversationTabResumesItWhereTheConditionWasSet() throws {
     let fake = try stageFakeAgent("claude")
@@ -195,7 +195,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
     waitForDetection(wc)
     let id = try resolved(wc, directory: dir, workspace: conversationWorkspace, output: "LGTM")
     let before = try conversationTabs(wc).map(\.id)
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     let palette = try XCTUnwrap(wc.model.taskPalette)
     palette.reconcile()
     XCTAssertEqual(palette.selectedID, .task(id), "前提: 解けたタスクを選んでいる")
@@ -230,7 +230,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
     XCTAssertEqual(try conversationTabs(wc).count, before + 1, "開くのは 1 つだけ")
   }
 
-  /// 続きから始められない（作業ディレクトリが無い）タスクの ⌘↵ は、⌘T（worktree パレット）を開き、タブは
+  /// 続きから始められない（作業ディレクトリが無い）タスクの ⌘↵ は、worktree パレットを開き、タブは
   /// 開かず、起きたことも残す。
   func testOpeningTheAgentOfAConversationThatCannotContinueOpensTheWorktreePalette() throws {
     _ = try stageFakeAgent("claude")
@@ -240,14 +240,14 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
     let id = try resolved(wc, directory: gone, workspace: conversationWorkspace)
     let before = wc.workspaces.map { $0.tabs.map(\.id) }
     XCTAssertEqual(wc.continuationBlock(taskId: id), .directoryMissing)
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     let palette = try XCTUnwrap(wc.model.taskPalette)
     palette.reconcile()
     XCTAssertEqual(palette.selectedID, .task(id), "前提: 解けたタスクを選んでいる")
 
     palette.openAgent(forTask: id)
 
-    XCTAssertEqual(wc.presentedOverlay, .worktreePalette, "⌘T を開く")
+    XCTAssertEqual(wc.presentedOverlay, .worktreePalette, "worktree パレットを開く")
     XCTAssertEqual(wc.workspaces.map { $0.tabs.map(\.id) }, before, "タブは開かない")
     XCTAssertNotNil(resolution(wc, id), "起きたことは残る")
   }

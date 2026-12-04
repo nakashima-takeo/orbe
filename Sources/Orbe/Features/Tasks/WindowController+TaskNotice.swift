@@ -1,7 +1,7 @@
 import AppKit
 
 /// タスク由来の知らせ。待ちの条件の係が解けたことを知らせ、窓がそれを 1 つの知らせに組んで
-/// agent の通知と同じ 2 面（メニューバー②・通知音）へ流す。ピルのクリックは ⌘⇧X でそのタスクを選んで開く。
+/// agent の通知と同じ 2 面（メニューバー②・通知音）へ流す。ピルのクリックはタスク画面でそのタスクを選んで開く。
 extension WindowController {
   /// 待ちの条件が解けた（係から）。
   func notifyWaitResolved(task id: Int, _ resolution: WaitResolution) {
@@ -24,7 +24,7 @@ extension WindowController {
       settings: settingsStore.effective(override: ws?.settingsOverride))
   }
 
-  /// そのタスクを見ている——窓がキーで、⌘⇧X のタスクのタブでそのタスクを選んでいる。一覧に行が
+  /// そのタスクを見ている——窓がキーで、タスク画面のタスクのタブでそのタスクを選んでいる。一覧に行が
   /// 見えているだけでは入れない（選んでいるときだけ、詳細欄に起きたことがその場で現れる）。
   func isViewingTask(_ id: Int) -> Bool {
     guard window.isKeyWindow, model.overlay == .taskPalette, let palette = model.taskPalette
@@ -32,7 +32,7 @@ extension WindowController {
     return palette.visibleTab == .tasks && palette.selectedID == .task(id)
   }
 
-  /// ⌘⇧X を開いてそのタスクを選ぶ（ピルのクリック）。差し替えてはならない画面の間は何もしない。
+  /// タスク画面を開いてそのタスクを選ぶ（ピルのクリック）。差し替えてはならない画面の間は何もしない。
   /// 絞り込みや入力に合わなくても、表に入れて選ぶ。タスクが消えていれば開くだけ。
   func showTaskPalette(selecting id: Int) {
     guard !model.overlay.isModal else { return }

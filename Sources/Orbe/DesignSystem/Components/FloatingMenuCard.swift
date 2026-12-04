@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-  /// 浮くメニューの器（地・影・縁・角丸）。⌘⇧X の絞り込みのメニューとボードのサブメニュー「通知」が使う。
+  /// 浮くメニューの器（地・影・縁・角丸）。タスク画面の絞り込みのメニューとボードのサブメニュー「通知」が使う。
   func floatingMenuCard() -> some View {
     background(
       RoundedRectangle(cornerRadius: Theme.Radius.row).fill(Color.theme.bgBase)

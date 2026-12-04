@@ -144,7 +144,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(found.branches["feat"]?.pullRequests?.map(\.number), [5, 9, 3])
   }
 
-  /// ブランチの PR を引く段は、⌘T の clean が持つブランチの PR のキャッシュを書き換えない——clean は gh の既定の
+  /// ブランチの PR を引く段は、worktree パレットの clean が持つブランチの PR のキャッシュを書き換えない——clean は gh の既定の
   /// リポジトリから取った値で先に判定するので、問い合わせ先の違う（push 先と親の）値が混ざると、判定が描いた後に変わる。
   func testTheLookupLeavesTheCleansCachedPullRequestsAlone() throws {
     addRemote("origin", "me/r")

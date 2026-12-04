@@ -234,7 +234,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanSelectHint
   case worktreeCleanAlsoDeleteBranch
 
-  // MARK: - タスク画面（⌘⇧X）
+  // MARK: - タスク画面
   case taskPalettePlaceholder
   case taskPaletteGitHubPlaceholder
   case taskPaletteTabTasks
@@ -1246,6 +1246,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutScmCommitAndPush
   case helpShortcutQuit
   case helpShortcutSwitchWorkspace
+  case helpShortcutWorktreePalette
   case helpShortcutNewTab
   case helpShortcutClosedAgents
   case helpShortcutRenameTab
@@ -1254,7 +1255,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutCloseTab
   case helpShortcutLaunchDefaultAgent
   case helpShortcutAgentPalette
-  case helpShortcutTasks
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop

@@ -1,6 +1,6 @@
 import Foundation
 
-/// タスク画面（⌘⇧X）ドメインの文言分冊。本体 `L10n.table` が結合する。
+/// タスク画面ドメインの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let tasksTable: [L10nKey: (ja: String, en: String)] = [
     .taskPalettePlaceholder: ("タスクを追加・絞り込み", "Add or filter tasks"),
@@ -177,7 +177,7 @@ extension L10n {
     .taskPaletteActionAdd: ("「%1$@」をタスクに足す", "Add “%1$@” as a task"),
     .taskPaletteActionAddTo: ("「%1$@」を %2$@ のタスクに足す", "Add “%1$@” as a task in %2$@"),
     .taskPaletteHintToMatches: ("一致する項目へ", "Matches"),
-    .taskPaletteAddedHeading: ("今 ⌘⇧X から足した", "just added from ⌘⇧X"),
+    .taskPaletteAddedHeading: ("今足した", "just added"),
     .taskPaletteHeadingTask: ("タスク", "Task"),
     .taskPaletteActionRefine: ("期限などを詰める", "Set the due date and more"),
     .taskPaletteCreatedByYou: ("あなた", "you"),

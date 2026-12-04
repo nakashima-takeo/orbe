@@ -6,7 +6,7 @@ import XCTest
 
 /// ボードのウィジェットの並び——制御 API で置く・外すと、前面のボードがすぐ描き直り、焦点はボードの中にあるときだけ追う——を実窓で固定する。
 ///
-/// 壊れると何が起きるか: 欄に焦点があるところでウィジェットを外すと焦点が窓へ落ち、⌘⇧] などの窓のキーまで黙って消える。端末や ⌘⇧X で
+/// 壊れると何が起きるか: 欄に焦点があるところでウィジェットを外すと焦点が窓へ落ち、⌘⇧] などの窓のキーまで黙って消える。端末やタスク画面で
 /// 作業中の人の焦点を、AI がウィジェットを置いた瞬間に依頼の欄が奪い、打鍵が欄へ流れる。ボードを持たない workspace にウィジェットが置け、
 /// 外から見えない並びが保存に残る。
 ///
@@ -111,7 +111,7 @@ final class WindowControllerBoardWidgetsTests: OrbeTestCase {
     XCTAssertEqual(wc.current.selection, .tab(tab), "選択も動かない")
   }
 
-  /// ボードの上に ⌘⇧X を開いている間にウィジェットを置いても外しても、打鍵は ⌘⇧X の入力欄に届いたまま。別のホストから
+  /// ボードの上にタスク画面を開いている間にウィジェットを置いても外しても、打鍵はタスク画面の入力欄に届いたまま。別のホストから
   /// 焦点を奪う処理の終わりを観測する口が無いので、奪わないことは実時間で見張る。
   @MainActor func testChangingTheWidgetsUnderThePaletteLeavesTheFocusInThePalette() throws {
     let wc = try homeOnBoard(tabs: 0)
@@ -121,19 +121,19 @@ final class WindowControllerBoardWidgetsTests: OrbeTestCase {
     wc.showTaskPalette()
     pumpMain(
       until: { wc.window.firstResponder is NSTextView && !wc.boardView.focusIsInside },
-      "前提: 焦点は ⌘⇧X の入力欄")
+      "前提: 焦点はタスク画面の入力欄")
     let palette = try XCTUnwrap(wc.model.taskPalette)
 
     _ = wc.controlAddBoardWidget(workspaceId: homeId, widget: .automation)
     XCTAssertTrue(holds(for: 0.3) { !wc.boardView.focusIsInside }, "置いてもボードは焦点を奪わない")
     try type(wc, "x")
-    XCTAssertEqual(palette.query, "x", "置いても打鍵は ⌘⇧X に届く")
+    XCTAssertEqual(palette.query, "x", "置いても打鍵はタスク画面に届く")
     XCTAssertEqual(wc.board.automation.requestText, "", "ボードの欄は焦点を奪わない")
 
     _ = wc.controlRemoveBoardWidget(workspaceId: homeId, widget: .automation)
     XCTAssertTrue(holds(for: 0.3) { !wc.boardView.focusIsInside }, "外してもボードは焦点を奪わない")
     try type(wc, "y")
-    XCTAssertEqual(palette.query, "xy", "外しても打鍵は ⌘⇧X に届く")
+    XCTAssertEqual(palette.query, "xy", "外しても打鍵はタスク画面に届く")
   }
 
   /// Home が背景にある間に変えても、Home に戻ると変えた並びで出る。

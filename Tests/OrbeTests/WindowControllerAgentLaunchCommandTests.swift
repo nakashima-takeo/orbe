@@ -6,12 +6,12 @@ import XCTest
 
 /// エージェントのカスタム起動コマンドに対する `WindowController` 各経路の結合検証。
 /// 制御 API（`list_agents` / `config_list` / `config_set` / `resume_agent`）・休眠タブ起床時の最新 WS 設定解決・
-/// `start_task`・解けた待ちの ⌘↵（`continuationBlock` / `continueWait`）・⌘T
+/// `start_task`・解けた待ちの ⌘↵（`continuationBlock` / `continueWait`）・worktree パレット
 /// のすべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
 ///
 /// 壊れると何が起きるか: アクティブ WS と別 WS のカスタム設定が混線する、休眠タブ起床時に古い設定や素シェルで起きる、
 /// `resume_agent` が別 WS の既存ライブタブを返せず失敗したり別 WS の `launchCommand` を返す、
-/// PATH 未検出のカスタム設定エージェントで `start_task` や「続きから」や ⌘T が失敗する。
+/// PATH 未検出のカスタム設定エージェントで `start_task` や「続きから」や worktree パレットが失敗する。
 ///
 /// 重要: 実 NSWindow に SurfaceView を接続するため libghostty ランタイムを起動する（GhosttyKit 必須）。
 final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
@@ -226,7 +226,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       "continueWait が再開先 WS B のカスタム起動コマンドで再開する")
   }
 
-  /// ⌘T のパレットの起動先（agent と shell の選択肢）は、⌘T を押した時点でアクティブな WS の実効カスタム起動
+  /// worktree パレットの起動先（agent と shell の選択肢）は、パレットを開いた時点でアクティブな WS の実効カスタム起動
   /// コマンドで組む（別 WS の設定は混ざらない）。
   func testWorktreePaletteUsesTheOpenedWorkspaceAgents() throws {
     var wsAOverride = SettingsLayer()

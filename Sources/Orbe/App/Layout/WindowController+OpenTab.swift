@@ -9,7 +9,7 @@ extension WindowController {
     let workspaceId: UUID
   }
 
-  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・エージェント起動・タブ追加メニュー・worktree パレット（Cmd+T・
+  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・⌘T・エージェント起動・タブ追加メニュー・worktree パレット（キー・
   /// タブ行の `worktree` ボタン）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
   /// され方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という形で後から必ず出る。
   ///

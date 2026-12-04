@@ -168,7 +168,7 @@ extension BrowserLayerViewTests {
       commands,
       [
         .toggleEditorFace, .findInProject, .nextTab, .prevTab, .openEditor,
-        .switchWorkspace, .showAgentPalette, .showTaskPalette,
+        .switchWorkspace, .showAgentPalette, .showWorktreePalette,
         .showSettings, .toggleHelp, .nextTab, .prevTab,
       ])
     commands.removeAll()

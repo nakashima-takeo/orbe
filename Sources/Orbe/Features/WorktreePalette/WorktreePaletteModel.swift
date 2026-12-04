@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ⌘T で開く worktree パレットの表示状態（@Observable）。左レールのカテゴリと操作しているペインを持ち、一覧のソース
+/// worktree パレットの表示状態（@Observable）。左レールのカテゴリと操作しているペインを持ち、一覧のソース
 /// （`source`）から見える行を組み、⇥ 起動先切替・⇧⇥ ベース切替・決定の意図をクロージャで外へ配線する（取得は
 /// provider、行の組み立ては `WorktreePaletteListBuilder`）。
 @Observable final class WorktreePaletteModel {

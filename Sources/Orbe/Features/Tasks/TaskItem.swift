@@ -27,7 +27,7 @@ struct TaskItem: Codable, Equatable, Identifiable {
   var worktree: TaskWorktree?
   /// worktree での作業のブランチ。worktree を付けるたびに、そこで checkout していたブランチを記録し
   /// （detached・git の外・読めなければ nil）、無い・既定ブランチの記録は未確定とみなす——未確定の間は
-  /// ブランチで絞らない。⌘⇧X を開いたときの PR の自動の結び付けが、未確定の worktree が既定ブランチ以外に
+  /// ブランチで絞らない。タスク画面を開いたときの PR の自動の結び付けが、未確定の worktree が既定ブランチ以外に
   /// いるのを見たら、そのブランチで確定する。確定した後は、worktree の今のブランチがこれと同じ間だけ、そこを
   /// このタスクの作業とみなす（ブランチを切り替えて使い回す main worktree で、別の作業の PR・agent を
   /// このタスクに付けない）。保つのは `TaskStore`。tasks.json にだけ出し、ワイヤには出さない。

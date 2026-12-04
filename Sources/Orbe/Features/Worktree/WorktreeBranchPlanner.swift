@@ -196,7 +196,7 @@ struct WorktreeBranchPlanner: Equatable {
     return remotes[name] != nil ? name : nil
   }
 
-  /// ローカルブランチの同一性（`GitHubBranchIdentities`。⌘T の clean と PR の自動の結び付けも同じ規則で求める）が
+  /// ローカルブランチの同一性（`GitHubBranchIdentities`。worktree パレットの clean と PR の自動の結び付けも同じ規則で求める）が
   /// `head` と等しいか。gh が使えないと決まったら、PR の自動の結び付けと同じく確かめられないものとして扱う。
   private func localBranch(_ name: String, matches head: GitHubBranchRef) -> HeadMatch {
     guard let gitHubState else { return .pending }
