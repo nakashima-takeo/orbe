@@ -290,7 +290,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   /// 今の workspace に shell のタブを開く（場所は選んでいるタブの cwd、無ければ workspace の root）。
-  /// ⌘T とタブ追加メニューの `shell` の行が呼ぶ。
+  /// 初回起動・⌘T・タブ追加メニューの `shell` の行が呼ぶ。
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }

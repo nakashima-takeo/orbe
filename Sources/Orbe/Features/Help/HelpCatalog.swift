@@ -1,6 +1,6 @@
 import Foundation
 
-/// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。ほかの画面のキーヒントもここから引く。
+/// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。worktree パレットとタブ追加メニューのキーヒントもここから引く。
 /// Orbe が割り当てるキー（`Keybindings`）の行は命令を持つ。行のキーがその命令を返すこと、⌘・⌘⇧・⌘⌥ で押して命令を返す
 /// キーにはどれも行があること（意図して載せない従のキーはテストの許可一覧に挙げる）はテストが守る。手で棚卸しするのは命令を持たない行
 /// （メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab〕・
@@ -158,7 +158,7 @@ enum HelpCatalog {
       Group(title: g.title, rows: g.rows.filter { topPicks[g.title]?.contains($0.key) == true })
     }
 
-  /// 命令に割り当てたキーの表示文字（命令を持つ最初の行の `key`）。キーヒントはここから引く。
+  /// 命令に割り当てたキーの表示文字（命令を持つ最初の行の `key`）。
   static func key(for action: ChromeAction) -> String {
     guard let row = all.lazy.flatMap(\.rows).first(where: { $0.action == action }) else {
       preconditionFailure("ヘルプの一覧に \(action) の行が無い")
