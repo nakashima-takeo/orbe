@@ -34,15 +34,16 @@ extension GitHubCLI {
   static let defaultRepositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
 
   /// open 一覧の上限。開くたびに裏で取り続ける総量の安全弁で、問い合わせの回数（＝レート消費）と、
-  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 20 回まで。
+  /// 裏で gh が動き続ける時間を抑える。issue 10・PR 25 回まで。
   static let openIssueLimit = 1000
   static let openPullRequestLimit = 500
   /// issue の 1 ページの件数（GitHub GraphQL の上限）。
   static let openIssuePageSize = 100
-  /// PR の 1 ページの件数。PR はレビュー状態・CI・レビュー依頼・head・差分の行数の算出で重く、PR の多いリポジトリでは
-  /// 50 件で 1 ページ 5〜11 秒かかり、GitHub がサーバ側で打ち切る 10 秒を越えることがある（打ち切られると一覧ごと
-  /// 取れない）。25 件なら 3〜7 秒で収まる。
-  static let openPullRequestPageSize = 25
+  /// PR の 1 ページの件数。PR はレビュー状態・CI・レビュー依頼・head・差分の行数と本文の平文の算出で重く、GitHub が
+  /// サーバ側で打ち切る 10 秒を 1 ページが越えると、そのページから先が取れない。PR の多い 5 リポジトリ（kubernetes・
+  /// rust・flutter・vscode・cli）の 5 ページずつの実測で、1 ページの最大は 25 件で 8.3 秒、22 件で 8.7 秒、20 件で
+  /// 6.4 秒（92 回）。20 件で 7 秒以内に収める。
+  static let openPullRequestPageSize = 20
 
   /// `repo` の open issue 一覧を作成の新しい順に `openIssueLimit` まで、ページが届くたびに `page` へ渡す。
   /// `finished` は最後に 1 回だけ呼ぶ: `true` = 次のページが無い／上限に達した、`false` = 途中で失敗した
