@@ -38,6 +38,8 @@ final class MetalTextSurface: TextSurface {
   var stackedLimits: LimitsUpdate?
   /// 載っている置き場。
   var place: SurfacePlace { stackPlace ?? ownPlace }
+  /// 配色と絵を解いた外観（→ `appearanceDidChange`。置き場を替えたとき、行き先の外観と違えば解き直す）。
+  var resolvedAppearance: NSAppearance.Name?
   /// 上端の余白（面の並びに載っている間は、区画の見出しの高さ）。
   var topInset: CGFloat { arrangement.topInset(config.topInset) }
   var view: NSView { ownPlace.view }
@@ -266,8 +268,10 @@ final class MetalTextSurface: TextSurface {
 
   /// 外観・色空間・倍率で色を解き直して置く。
   func appearanceDidChange() {
+    let appearance = place.appearance
+    resolvedAppearance = appearance.name
     let palette = FramePalette(
-      style: style, presentation: presentation, appearance: place.appearance,
+      style: style, presentation: presentation, appearance: appearance,
       space: space, scale: scale)
     write { $0.palette = palette }
     zonesAppearanceDidChange()

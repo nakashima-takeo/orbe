@@ -6,7 +6,7 @@ import OrbeEditorCore
 /// 行かない。選択と undo は載せ外しで変わらない。
 extension MetalTextSurface {
   /// 面の並びの置き場 `stack` に載せる（nil なら面自身の置き場へ戻す）。前の置き場で出す前の状態は、前の置き場から出して
-  /// から移る。
+  /// から移る。窓から外れた view は外観の変化を受けないので、行き先の置き場の外観が配色を解いた外観と違えば解き直す。
   func move(to stack: SurfacePlace?) {
     guard stack !== stackPlace else { return }
     primarySite?.editor.finishComposition(.commit)
@@ -33,6 +33,7 @@ extension MetalTextSurface {
         viewStateDidChange(size: .zero, scale: scale, space: space, visible: false)
       }
     }
+    if place.appearance.name != resolvedAppearance { appearanceDidChange() }
   }
 
   /// 並びの区画の見出しの高さ `inset` を上端の余白にする（上端に留まった見出しの下から見せ、描く）。
