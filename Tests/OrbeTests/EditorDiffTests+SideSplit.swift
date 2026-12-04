@@ -33,11 +33,9 @@ extension EditorDiffTests {
     return diff
   }
 
-  /// 左右の面の幅（左は並びの配置の左の幅、右は本体の幅から左と境の線を引いた残り）。
-  private func sideWidths(_ pane: EditorPaneView, _ diff: EditorDiff) -> [CGFloat] {
-    guard let list = pane.diffList else { return [] }
-    let left = list.layout.leftWidth
-    return [left, pane.bodyRect.width - left - Theme.Stroke.hairline]
+  /// 左右の面の幅。
+  private func sideWidths(_ diff: EditorDiff) throws -> [CGFloat] {
+    try diff.shownSurfaces.map { try engine($0).size.width }
   }
 
   /// 見出しの下の、本体の左端から `x` の点（窓の座標）。
@@ -81,7 +79,7 @@ extension EditorDiffTests {
     let (tab, _) = tab(body: 1401)
     let pane = tab.group.view.editor
     let diff = try openSideDiff(tab, "a.txt")
-    XCTAssertEqual(sideWidths(pane, diff), [700, 700], "前提: 等分")
+    XCTAssertEqual(try sideWidths(diff), [700, 700], "前提: 等分")
     XCTAssertEqual(
       pane.diffList?.layout.divider.highlight,
       StackLayout.DividerHighlight(
@@ -89,7 +87,7 @@ extension EditorDiffTests {
       "境の強調は、左の列の境と同じ色と幅")
 
     try drag(pane, from: 699.5, to: 999.5)
-    XCTAssertEqual(sideWidths(pane, diff), [1000, 400], "当たりの中で掴めば、ドラッグした距離だけ境が動く")
+    XCTAssertEqual(try sideWidths(diff), [1000, 400], "当たりの中で掴めば、ドラッグした距離だけ境が動く")
     let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
     XCTAssertLessThan(
       left.rows.segments(ofLine: 0), right.rows.segments(ofLine: 0),
@@ -99,9 +97,9 @@ extension EditorDiffTests {
     }
 
     try drag(pane, from: 1000.5, to: 0)
-    XCTAssertEqual(sideWidths(pane, diff), [280, 1120], "左は本体の 20% で止まる")
+    XCTAssertEqual(try sideWidths(diff), [280, 1120], "左は本体の 20% で止まる")
     try drag(pane, from: 280.5, to: 1401)
-    XCTAssertEqual(sideWidths(pane, diff), [1120, 280], "右は本体の 20% で止まる")
+    XCTAssertEqual(try sideWidths(diff), [1120, 280], "右は本体の 20% で止まる")
     try release(pane, at: 1401)
   }
 
@@ -113,15 +111,15 @@ extension EditorDiffTests {
     let diff = try openSideDiff(tab, "a.txt")
     try drag(pane, from: 700.5, to: 900.5)
     try release(pane, at: 900.5)
-    XCTAssertEqual(sideWidths(pane, diff), [900, 500], "前提: 寄せてある")
+    XCTAssertEqual(try sideWidths(diff), [900, 500], "前提: 寄せてある")
 
     try send(pane, .leftMouseDown, at: 900.5)
     try send(pane, .leftMouseUp, at: 900.5)
-    XCTAssertEqual(sideWidths(pane, diff), [900, 500], "1 回目の押下と離しでは動かない")
+    XCTAssertEqual(try sideWidths(diff), [900, 500], "1 回目の押下と離しでは動かない")
     try send(pane, .leftMouseDown, at: 900.5, clickCount: 2)
-    XCTAssertEqual(sideWidths(pane, diff), [700, 700], "等分に戻る")
+    XCTAssertEqual(try sideWidths(diff), [700, 700], "等分に戻る")
     try send(pane, .leftMouseDragged, at: 950.5)
-    XCTAssertEqual(sideWidths(pane, diff), [700, 700], "2 回目の押下は掴みにならない")
+    XCTAssertEqual(try sideWidths(diff), [700, 700], "2 回目の押下は掴みにならない")
     try send(pane, .leftMouseUp, at: 900.5)
   }
 
@@ -133,14 +131,14 @@ extension EditorDiffTests {
     let diff = try openSideDiff(tab, "a.txt")
     try drag(pane, from: 999.5, to: 500.5)
     try release(pane, at: 500.5)
-    XCTAssertEqual(sideWidths(pane, diff), [500, 1498], "前提: 比は 500 / 1998")
+    XCTAssertEqual(try sideWidths(diff), [500, 1498], "前提: 比は 500 / 1998")
 
     resize(window, body: 1500)
-    XCTAssertEqual(sideWidths(pane, diff), [375, 1124], "本体の幅が変われば、同じ比で分け直す")
+    XCTAssertEqual(try sideWidths(diff), [375, 1124], "本体の幅が変われば、同じ比で分け直す")
     resize(window, body: 1000)
-    XCTAssertEqual(sideWidths(pane, diff), [250, 749])
+    XCTAssertEqual(try sideWidths(diff), [250, 749])
     resize(window, body: 1999)
-    XCTAssertEqual(sideWidths(pane, diff), [500, 1498], "広げれば覚えた比に戻る")
+    XCTAssertEqual(try sideWidths(diff), [500, 1498], "広げれば覚えた比に戻る")
   }
 
   /// 分け方は連ごとに 1 つ——同じ連で別のファイルの diff を開いても残り、別の連の diff は等分から始まる。
@@ -157,11 +155,11 @@ extension EditorDiffTests {
     try release(pane, at: 900.5)
 
     let next = try openSideDiff(tab, "b.txt")
-    XCTAssertEqual(sideWidths(pane, next), [900, 500], "同じ連の別の diff に残る")
+    XCTAssertEqual(try sideWidths(next), [900, 500], "同じ連の別の diff に残る")
 
     let (other, _) = self.tab(body: 1401)
     let otherDiff = try openSideDiff(other, "a.txt")
-    XCTAssertEqual(sideWidths(other.group.view.editor, otherDiff), [700, 700], "別の連は等分から")
+    XCTAssertEqual(try sideWidths(otherDiff), [700, 700], "別の連は等分から")
   }
 
   /// 並列からインラインへ替わると、元の境の位置の押下とドラッグは境を動かさない（覚えた比は変わらない）。

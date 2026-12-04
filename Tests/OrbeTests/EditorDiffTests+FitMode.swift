@@ -30,24 +30,25 @@ extension EditorDiffTests {
     pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "インライン")
   }
 
-  /// 既定の等分では、並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わった配置の後は、
-  /// もう一度配置しても、左の面の幅は変わらない（並びを載せる所と配置が、同じ式で幅を置く）。
+  /// 既定の等分では、並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わって配置した後は、
+  /// もう一度配置しても、左右の面の幅は変わらない（並びを載せる所と配置が、同じ式で幅を置く）。
   func testTheTwoSidesHaveTheSameWidth() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    let list = try XCTUnwrap(pane.diffList)
     for width in [Self.sideWidth, Self.sideWidth + 1] {
       resize(window, width: width)
       pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
-      let left = list.layout.leftWidth
-      let right = pane.bodyRect.width - left - Theme.Stroke.hairline
-      XCTAssertGreaterThanOrEqual(right - left, 0, "窓の幅 \(width)")
-      XCTAssertLessThanOrEqual(right - left, 1, "余りは右端の 1pt まで")
+      let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
+      let widths = (left.size.width, right.size.width)
+      XCTAssertEqual(widths.0, widths.1, "窓の幅 \(width)")
+      let rest = pane.bodyRect.width - widths.0 - Theme.Stroke.hairline - widths.1
+      XCTAssertTrue((0...1).contains(rest), "余りは右端の 1pt まで")
       pane.needsLayout = true
       pane.layoutSubtreeIfNeeded()
-      XCTAssertEqual(list.layout.leftWidth, left)
+      XCTAssertEqual(left.size.width, widths.0)
+      XCTAssertEqual(right.size.width, widths.1)
     }
   }
 
