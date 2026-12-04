@@ -49,7 +49,7 @@ extension L10n {
       "ワークスペースを切り替え・作成", "Switch / create workspace"
     ),
     .helpShortcutWorktreePalette: (
-      "ブランチ・Issue・PR から新しいタブ", "New tab from branch, issue, or PR"
+      "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
     .helpShortcutNewTab: ("新しいタブ（shell）", "New tab (shell)"),
     .helpShortcutClosedAgents: ("閉じたエージェント", "Closed agents"),
