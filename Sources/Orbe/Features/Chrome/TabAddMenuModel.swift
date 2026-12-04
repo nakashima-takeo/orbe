@@ -1,7 +1,7 @@
 import Foundation
 
 /// タブ追加メニューの表示状態と入力の意味。メニューは、選んでいるタブの連（同じ worktree のタブの並び）の右端の「＋」から
-/// 開く。行は「既定の agent → ほかの agent（検出順）→ shell」。開いた時点の workspace とタブの id を持ち、
+/// 開く。行は「既定の agent → ほかの agent（固定順）→ shell」。開いた時点の workspace とタブの id を持ち、
 /// `WindowController` はそのどちらかが今と違えば閉じる。描画は `TabAddMenuLayer`。
 @Observable final class TabAddMenuModel {
   enum Row: Equatable {

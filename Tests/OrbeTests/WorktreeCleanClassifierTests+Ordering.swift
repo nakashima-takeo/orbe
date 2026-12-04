@@ -3,7 +3,7 @@ import XCTest
 @testable import Orbe
 
 /// 分類器の出力の**並びと件数**、および行の meta 列。群順（safe → caution → inUse）は画面の
-/// 見出しの並びそのもので、`候補 N 件` バッジもここから導かれる。
+/// 見出しの並びそのもので、左レールの `掃除` の件数もここから導かれる。
 extension WorktreeCleanClassifierTests {
 
   func testRowsAreOrderedByGroup() {
@@ -20,7 +20,7 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(WorktreeCleanClassifier.candidateCount(rows), 1, "候補件数は safe 群から導く")
   }
 
-  /// clean 画面の meta 列は**ブランチ名だけ**（パスは list モードが見せる）。
+  /// clean 画面の meta 列は**ブランチ名だけ**（パスは Branches の一覧が見せる）。
   func testMetaIsTheBranchName() {
     XCTAssertEqual(
       row(WorktreeCleanFacts(path: "/wt/x", branch: "feat/x", openPR: .none)).meta, "feat/x")

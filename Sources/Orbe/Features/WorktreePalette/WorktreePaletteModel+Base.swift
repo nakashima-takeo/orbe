@@ -20,7 +20,7 @@ extension WorktreePaletteModel {
     selectedBaseChoice?.base == nil ? nil : selectedBaseChoice?.name
   }
 
-  /// 選択行が作成・クイック作成の行か（ベースを選べるのはこのときだけ）。
+  /// 選択行が作成・クイック作成の行か。
   var isCreateRowSelected: Bool { selectedItem?.isCreate == true }
 
   /// ⇧⇥。一覧を操作していてベースを選べる行（`showsBaseChoices`）を選んでいる間だけ、ベースを次の選択肢へ巡回する

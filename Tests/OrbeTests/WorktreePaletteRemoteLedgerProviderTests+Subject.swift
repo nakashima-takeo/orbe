@@ -7,7 +7,7 @@ import XCTest
 /// Issue は `issue/<N>`、PR は head のブランチで、手元の remote と同名のローカルブランチの同一性を確かめてから決め、
 /// 扱えない対象は理由つきで答えて worktree を作らない。
 ///
-/// 壊れると何が起きるか: 新しいパレットで Issue を選んで ↵ を押すと、既にある `issue/<N>` を開かずに同名の別物を
+/// 壊れると何が起きるか: worktree パレットで Issue を選んで ↵ を押すと、既にある `issue/<N>` を開かずに同名の別物を
 /// 作ろうとして失敗する。fork の構成で、自分の fork に push 済みの `issue/<N>` を開けないか、同僚の fork のブランチで
 /// 作業が始まる。fork の main から出た PR で、自分の main の worktree が開く。自分の remote に無いリポジトリの
 /// PR で、無関係なブランチから worktree ができる。

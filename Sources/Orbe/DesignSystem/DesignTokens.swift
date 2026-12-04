@@ -199,7 +199,7 @@ enum Theme {
     static let display = NSFont.systemFont(ofSize: 26, weight: .regular)  // ページタイトル
 
     // 情報密度を優先する行タイポ（汎用 type スケールの4段丸めには寄せない）
-    // paneRow=worktree パレットの clean のアクションボタン / paneSegment=worktree パレットの clean の群見出し・チェック記号
+    // paneRow=worktree パレットの起動先のボタン・絞り込みの札 / paneSegment=worktree パレットの掃除のチェック記号
     static let paneRow = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
     static let paneSegment = NSFont.monospacedSystemFont(ofSize: 9, weight: .regular)
 

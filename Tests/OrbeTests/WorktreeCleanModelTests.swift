@@ -194,7 +194,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.run?.states.last, .skipped, "未実行の待機は終端状態へ落ちる")
     m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: nil, pruned: false))
     XCTAssertEqual(m.run?.isSettled, true, "以降を撃たずに終わる")
-    XCTAssertEqual(m.failedCount, 0, "失敗が無ければ終端は呼び手が一覧へ返す")
+    XCTAssertEqual(m.failedCount, 0, "失敗が無ければ、呼び手が掃除の選択画面へ戻す")
   }
 
   /// 再試行は**失敗行だけ**を撃ち直し、成功行は `.done` のまま残る。失敗行は撃たれるまで `.failed` の

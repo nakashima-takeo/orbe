@@ -50,7 +50,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(base, "origin/main", "使ったベースは意図ではなく解決後の名前で返る（前回として覚える値）")
   }
 
-  /// ベースのバーで名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
+  /// ベースの選択肢で名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
   /// fetch の着地後に切り、使ったベースはその名前で返る。
   func testNewBranchIsCutFromTheChosenBranchAfterTheFetch() throws {
     let provider = try startWithSlowFetch()

@@ -6,7 +6,7 @@ import Foundation
 /// 書込の全経路（設定パレット・orb config・control config_set）は `SettingDomain.validate` 経由で、
 /// 設定ファイルの読み込みは `SettingDomain.decodeValue` 経由で `validate(_:)` を通る。読み込みで通らない
 /// 値は、そのキーごと捨てる。
-/// 読出（WorktreePaletteDataProvider）は `resolve` で作成先を確定する。
+/// 読出（`WorktreeRepoFacts` の worktree 作成と、作成行の衝突の規則 `WorktreeNewBranchRules`）は `resolve` で作成先を解く。
 enum WorktreePathTemplate {
   static let placeholders = ["{repo_path}", "{parent}", "{repo}", "{slug}"]
   /// 未設定時の既定（従来のハードコード規則 `<親>/<repo名>-worktrees/<slug>` と同一パスに解決する）。

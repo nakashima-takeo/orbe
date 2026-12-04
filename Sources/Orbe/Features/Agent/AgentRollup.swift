@@ -11,8 +11,8 @@ enum AgentRollup {
   static let stateOrder = ["working", "waiting", "done", "idle"]
 
   /// タブグリフに出す（＝リセットできる）状態の集合（`TerminalTab.agentStateKind` / `resetAgentState`）。
-  /// 順序は同じ worktree の複数タブを 1 状態へ畳むときに使う（waiting > working > done。worktree パレットの clean の
-  /// `WorktreeCleanClassifier` と、タスク画面・worktree パレットの行の agent の `WorktreeAgentActivity`）。idle は
+  /// 順序は同じ worktree の複数タブを 1 状態へ畳むときに使う（waiting > working > done。worktree パレットの掃除の
+  /// `WorktreeCleanClassifier` と、タスク画面の行の agent の `WorktreeAgentActivity`）。idle は
   /// どちらにも入らない。表示順の `stateOrder` とは用途が異なる別概念。
   static let priorityOrder = ["waiting", "working", "done"]
 

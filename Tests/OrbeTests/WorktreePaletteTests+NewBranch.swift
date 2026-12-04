@@ -272,8 +272,8 @@ extension WorktreePaletteTests {
 
   // MARK: - ベースの選択肢
 
-  /// 選択肢は 前回 / 既定 / 現在 / ほか…。⇧⇥ で巡回し、末尾から先頭へ回る。作成・クイック作成の行以外では動かない。
-  func testCycleBaseOnlyOnTheCreateRow() {
+  /// 選択肢は 前回 / 既定 / 現在 / ほか…。⇧⇥ で巡回し、末尾から先頭へ回る。ベースを選べない行（本体の行など）では動かない。
+  func testCycleBaseWrapsAndIgnoresRowsWithoutBaseChoices() {
     let p = makeCreatableModel()
     XCTAssertEqual(
       p.baseChoices.map(\.role), [.previous, .defaultBranch, .current, .other])

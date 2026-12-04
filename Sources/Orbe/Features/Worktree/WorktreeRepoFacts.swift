@@ -173,7 +173,7 @@ final class WorktreeRepoFacts {
         guard let self else { return }
         self.probedGitHubState = state
         if state == .ready { self.resolveRemoteRepositories(repo) }
-        // 状態を問わず知らせる——clean の PR の事実と待機表示、ブランチの行き先の待ちは probe の結果から導かれる
+        // 状態を問わず知らせる——掃除の PR の事実と待機表示、ブランチの行き先の待ちは probe の結果から導かれる
         // ので、`.ready` で着地しても、続く問い合わせが何も撃たない回（GitHub のブランチが無い等）では他に
         // 知らせる契機が無い。
         self.onChange(.gitHubProbed)

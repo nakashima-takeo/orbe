@@ -36,7 +36,7 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette, "命令が dispatch され worktree パレットが開く")
   }
 
-  /// タブ行の末尾の `worktree` ボタンはキーと同じ worktree パレットを開き、素のシェルのタブを足さない（入口は 1 つ）。
+  /// タブ行の末尾の `worktree` ボタンはキーと同じ worktree パレットを開き、素のシェルのタブを足さない。
   func testWorktreeButtonOpensTheWorktreePaletteWithoutAddingATab() throws {
     let wc = try restoreSingleTab()
     let before = wc.current.tabs.count

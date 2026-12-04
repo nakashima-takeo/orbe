@@ -3,7 +3,7 @@ import Observation
 
 /// worktree ごとの、そこで動いている agent（@Observable・main のみ・窓に 1 つ）。タブは観測できない
 /// 値なので、画面がタブを直接読むと描き直しが他の変化のついでに左右される。chrome の更新の合流点
-/// （`flushChrome`）が全タブからこの索引を作り直し、値が変わったときだけ書く。タスク画面と worktree パレットが読む。
+/// （`flushChrome`）が全タブからこの索引を作り直し、値が変わったときだけ書く。タスク画面が読む。
 @Observable final class WorktreeAgentActivity {
   struct Agent: Equatable {
     /// agent の command 名（`claude`）。

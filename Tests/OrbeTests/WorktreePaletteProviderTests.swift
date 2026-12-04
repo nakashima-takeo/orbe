@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// provider が git の事実から組む、作成行とベースのバーの材料と「今の worktree」（実 git の一時リポジトリ）。
+/// provider が git の事実から組む、作成行とベースの選択肢の材料と「今の worktree」（実 git の一時リポジトリ）。
 /// 壊れると、git が受け付けない名前や git に拒まれる作成先に作成行が出る・消えたブランチを「前回」として
 /// 出す・非 git でパレットの ↵ が空振りする・パレットの ↵ が今いるのと別の worktree を開く、のどれかになる。
 @MainActor
@@ -58,7 +58,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     }
   }
 
-  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースのバーも材料を持たない。
+  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。
   func testOutsideARepositoryListsOnlyThisDirectory() {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
