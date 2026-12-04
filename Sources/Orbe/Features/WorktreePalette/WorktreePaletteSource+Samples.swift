@@ -78,19 +78,19 @@ import Foundation
         GitHubOpenItem(
           number: 221, title: "タブ行の連内「＋」から agent と shell を直接開けるようにする",
           updatedAt: now.addingTimeInterval(-2 * 3_600), author: "me",
-          body: "今の worktree にタブを足したいだけの操作がパレットと混ざっている。アクティブな連の右端に「＋」を置き、"
+          bodyText: "今の worktree にタブを足したいだけの操作がパレットと混ざっている。アクティブな連の右端に「＋」を置き、"
             + "claude / codex / agy / shell を直接起動できるようにする。",
           assignees: ["me"], labels: ["ux", "chrome"], pullRequest: nil),
         GitHubOpenItem(
           number: 219, title: "パレットから GitHub Issue / PR を直接開きたい",
           updatedAt: now.addingTimeInterval(-26 * 3_600), author: "taro",
-          body: "タスク化を経由せず、Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
+          bodyText: "タスク化を経由せず、Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
             + "絞り込みチップと本文プレビューも併設する。",
           assignees: ["me"], labels: ["ux", "palette"], pullRequest: nil),
         GitHubOpenItem(
           number: 207, title: "worktree 作成時に .env や依存セットアップを自動実行したい",
           updatedAt: now.addingTimeInterval(-4 * 86_400), author: "me",
-          body: "新しく worktree を切るたびに .env のコピーを手動でやるのが手間。リポジトリ設定で setup / archive "
+          bodyText: "新しく worktree を切るたびに .env のコピーを手動でやるのが手間。リポジトリ設定で setup / archive "
             + "フックを定義できるようにする案。",
           assignees: [], labels: ["enhancement"], pullRequest: nil),
       ]
@@ -102,7 +102,7 @@ import Foundation
         GitHubOpenItem(
           number: 218, title: "feat: session restore after crash", updatedAt: hoursAgo(5),
           author: "taro",
-          body: "異常終了後に前回開いていた worktree とエージェントセッションを自動復元する。クラッシュログと復帰時の"
+          bodyText: "異常終了後に前回開いていた worktree とエージェントセッションを自動復元する。クラッシュログと復帰時の"
             + "確認バナーも合わせて実装。",
           assignees: [], labels: [],
           pullRequest: .init(
@@ -112,7 +112,7 @@ import Foundation
         GitHubOpenItem(
           number: 215, title: "fix: IME marked text in palette search field",
           updatedAt: hoursAgo(26), author: "me",
-          body: "日本語変換の未確定文字が残っている間にプレースホルダが重なる不具合を修正。field editor の markedText "
+          bodyText: "日本語変換の未確定文字が残っている間にプレースホルダが重なる不具合を修正。field editor の markedText "
             + "監視を共通モディファイアへ統合。",
           assignees: ["me"], labels: [],
           pullRequest: .init(
@@ -122,7 +122,7 @@ import Foundation
         GitHubOpenItem(
           number: 211, title: "refactor: unify popup glass tokens across chrome",
           updatedAt: hoursAgo(50), author: "hanako",
-          body: "エディター面と chrome 面のポップアップトークンを整理し、スナップショットテストを更新。CI の Light "
+          bodyText: "エディター面と chrome 面のポップアップトークンを整理し、スナップショットテストを更新。CI の Light "
             + "テーマ比較で 1 件差分あり。",
           assignees: [], labels: [],
           pullRequest: .init(

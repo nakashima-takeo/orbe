@@ -60,7 +60,7 @@ extension DesignSceneFixtures {
       pullRequests.insert(
         GitHubOpenItem(
           number: 220, title: "docs: typo in README", updatedAt: designOpenedAt, author: "guest",
-          body: "README の誤字を直しました。", assignees: [], labels: [],
+          bodyText: "README の誤字を直しました。", assignees: [], labels: [],
           pullRequest: .init(
             isDraft: false, review: nil, checks: nil, reviewers: [], teams: [],
             headRefName: "patch-1", headRepository: GitHubRepoName(nameWithOwner: "guest/orbe"),

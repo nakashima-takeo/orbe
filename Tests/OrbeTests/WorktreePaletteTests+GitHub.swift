@@ -33,7 +33,7 @@ extension WorktreePaletteTests {
   private var newIssue: GitHubOpenItem {
     GitHubOpenItem(
       number: 222, title: "new", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
-      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+      author: "me", bodyText: "", assignees: [], labels: [], pullRequest: nil)
   }
 
   private func type(_ p: WorktreePaletteModel, _ query: String) {
@@ -92,7 +92,7 @@ extension WorktreePaletteTests {
   func testAnItemWithExactlyTheTypedNumberArrivingLaterIsSelected() {
     let exact = GitHubOpenItem(
       number: 21, title: "old", updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+      author: "me", bodyText: "", assignees: [], labels: [], pullRequest: nil)
     let p = gitHubModel()
     p.selectCategory(.issues)
     type(p, "#21")
@@ -216,7 +216,7 @@ extension WorktreePaletteTests {
     }
     let zeta = GitHubOpenItem(
       number: 223, title: "zeta", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
-      author: "me", body: "", assignees: [], labels: [], pullRequest: nil)
+      author: "me", bodyText: "", assignees: [], labels: [], pullRequest: nil)
     let p = gitHubModel(planner: fetching)
     p.selectCategory(.issues)
     type(p, "zeta")
@@ -277,7 +277,7 @@ extension WorktreePaletteTests {
       pullRequests.append(
         GitHubOpenItem(
           number: 200, title: "fork", updatedAt: Date(timeIntervalSince1970: 0), author: "guest",
-          body: "", assignees: [], labels: [],
+          bodyText: "", assignees: [], labels: [],
           pullRequest: .init(
             isDraft: false, review: nil, checks: nil, reviewers: [], teams: [],
             headRefName: "patch-1", headRepository: GitHubRepoName(nameWithOwner: "guest/orbe"),

@@ -71,7 +71,7 @@ extension GitHubCLI {
 
   /// Issue・PR に共通する欄。
   private static let openItemFields =
-    "__typename number title updatedAt author{login} body assignees(first:10){nodes{login}}"
+    "__typename number title updatedAt author{login} bodyText assignees(first:10){nodes{login}}"
 
   /// open issue 一覧の 1 ページの問い合わせ引数。`after` は前のページの `endCursor`（初回は nil）。
   static func openIssuesPageArguments(repo: GitHubRepoName, first: Int, after: String?)

@@ -35,7 +35,7 @@ struct WorktreePaletteItemPreview: View {
 
   /// 本文を、空白をまとめた平文にしたもの。
   private var excerpt: String {
-    item.body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    item.bodyText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
   }
 
   @ViewBuilder private var badges: some View {

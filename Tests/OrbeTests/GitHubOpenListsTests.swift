@@ -15,7 +15,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
   private func issue(_ number: Int) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "issue \(number)", updatedAt: Date(timeIntervalSince1970: 0),
-      author: nil, body: "", assignees: [], labels: [], pullRequest: nil)
+      author: nil, bodyText: "", assignees: [], labels: [], pullRequest: nil)
   }
 
   private func issues(_ numbers: Int...) -> [GitHubOpenItem] { numbers.map(issue) }
@@ -23,7 +23,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
   private func pullRequest(_ number: Int) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "pr \(number)", updatedAt: Date(timeIntervalSince1970: 0),
-      author: nil, body: "", assignees: [], labels: [],
+      author: nil, bodyText: "", assignees: [], labels: [],
       pullRequest: .init(
         isDraft: false, review: nil, checks: nil, reviewers: [], teams: [], headRefName: "feat",
         headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
@@ -353,7 +353,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
     fetch.page([
       GitHubOpenItem(
         number: 3, title: "moved", updatedAt: Date(timeIntervalSince1970: 0), author: nil,
-        body: "", assignees: [], labels: [], pullRequest: nil),
+        bodyText: "", assignees: [], labels: [], pullRequest: nil),
       issue(2),
     ])
     fetch.finished(true)

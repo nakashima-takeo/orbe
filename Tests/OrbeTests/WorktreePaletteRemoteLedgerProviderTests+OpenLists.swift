@@ -46,7 +46,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   {
     GitHubOpenItem(
       number: number, title: "pr \(number)", updatedAt: Date(timeIntervalSince1970: 0),
-      author: "someone", body: "", assignees: [], labels: [],
+      author: "someone", bodyText: "", assignees: [], labels: [],
       pullRequest: .init(
         isDraft: false, review: nil, checks: nil, reviewers: [], teams: [], headRefName: head,
         headRepository: GitHubRepoName(nameWithOwner: repository), baseRefName: "main",
