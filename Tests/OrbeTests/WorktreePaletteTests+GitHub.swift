@@ -155,6 +155,23 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "#221")
   }
 
+  /// GitHub の一覧を使えなくなっても（オフラインなど）、前回の一覧があれば出して「更新に失敗」を添える。前回の一覧も
+  /// 無ければ、使えない理由を出す。
+  func testUnavailableGitHubKeepsThePreviousListOrSaysWhy() throws {
+    var offline = gitHubRepository()
+    offline.gitHub.resolution = .unavailable(.notFound)
+    let p = makeModel(.repository(offline))
+    p.selectCategory(.issues)
+    XCTAssertEqual(p.labels, ["#221", "#219", "#207"])
+    XCTAssertEqual(try XCTUnwrap(p.listOutput.chipBar).status, .stale)
+    XCTAssertNil(p.listOutput.gitHubNote)
+
+    offline.gitHub.issues = GitHubOpenLists.List()
+    p.rebuild(.repository(offline))
+    XCTAssertEqual(p.labels, [])
+    XCTAssertEqual(p.listOutput.gitHubNote, .unavailable(.notFound))
+  }
+
   // MARK: - 決定
 
   /// Issue の ↵ は、手元に無ければ選んでいるベースから `issue/<N>` を作り、番号と URL を最初の入力の元として渡す。
@@ -207,7 +224,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.passesFirstInput, "開けない PR では ⌘I も効かない")
   }
 
-  /// 行き先がまだ決まらない Issue の ↵ は預かり、決め方の材料が揃った組み直しで、押した項目のまま決着する。
+  /// 行き先がまだ決まらない Issue の ↵ は預かり、提示時の fetch が着地した組み直しで、押した項目で起動する。
   func testAPendingIssueIsHeldAndSettledWithTheSameItem() throws {
     let waiting: (WorktreePaletteRepository) -> WorktreeBranchPlanner = { sample in
       let landed = sample.planner
@@ -228,8 +245,15 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.isAwaitingItemBranch)
     XCTAssertTrue(executed.isEmpty)
 
-    p.rebuild(.repository(gitHubRepository()))
+    // fetch の着地と同じ組み直しで、押した #221 が一覧から消え、#222 が先頭に入る。
+    p.rebuild(
+      .repository(
+        gitHubRepository { issues, _ in
+          issues.removeAll { $0.number == 221 }
+          issues.insert(newIssue, at: 0)
+        }))
     XCTAssertFalse(p.isAwaitingItemBranch)
+    XCTAssertEqual(executed.count, 1)
     XCTAssertEqual(executed.first?.isNewBranch(named: "issue/221"), true)
   }
 
