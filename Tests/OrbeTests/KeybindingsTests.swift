@@ -26,23 +26,27 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// キーボードのどのキーも、⌘・⌘⇧・⌘⌥ で押して chrome が先取りするなら、そのキーの行がヘルプにある。命令ごとではなく
-  /// キーごとに見るので、載っている命令に別のキーを足しただけでも落ちる。許可一覧に挙げたキーは、今も先取りしていること
-  /// まで確かめる（使われなくなった許可を残さない）。
+  /// キーボードのどのキーも、⌘・⌘⇧・⌘⌥ で押して chrome が先取りするなら、そのキーの行がヘルプにある。キーごとと命令ごとの
+  /// 両方で見る。キーごとに見るので、載っている命令に別のキーを足しただけでも落ちる。命令ごとに見るので、物理キーを共有する
+  /// 行（⌘↑・⌘↓）の片方を消したときや、許可一覧のキーをヘルプに無い命令へ振り直したときも落ちる。許可一覧に挙げたキーは、
+  /// 今も先取りしていることまで確かめる（使われなくなった許可を残さない）。
   func testEveryKeyChromeTakesHasAHelpRow() {
+    let rows = HelpCatalog.all.flatMap(\.rows)
     let listed = Set(
-      HelpCatalog.all.flatMap(\.rows).filter { $0.action != nil }.map { row in
+      rows.filter { $0.action != nil }.map { row in
         let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
         return label(
           key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt"))
       })
     var unlistedTaken: Set<String> = []
+    var takenActions: Set<ChromeAction> = []
     for id in HelpCatalog.keyboard.flatMap({ $0 }).map(\.id) {
       for (shift, option) in [(false, false), (true, false), (false, true)] {
-        let taken = event(key: id, shift: shift, option: option).contains {
-          Keybindings.chromeAction(for: $0) != nil
+        let actions = event(key: id, shift: shift, option: option).compactMap {
+          Keybindings.chromeAction(for: $0)
         }
-        guard taken else { continue }
+        guard !actions.isEmpty else { continue }
+        takenActions.formUnion(actions)
         let key = label(key: id, shift: shift, option: option)
         if unlistedSecondaryKeys.contains(key) {
           unlistedTaken.insert(key)
@@ -52,6 +56,8 @@ final class KeybindingsTests: OrbeTestCase {
       }
     }
     XCTAssertEqual(unlistedTaken, unlistedSecondaryKeys, "許可一覧のキーが、もう先取りされていない")
+    XCTAssertEqual(
+      takenActions, Set(rows.compactMap(\.action)), "chrome が先取りするのに、ヘルプに載っていない命令がある")
   }
 
   /// 端末やエディターに届くべきキーは奪わない。⌘ の無いキー、Opt / Ctrl を併せたキーは奪わない
