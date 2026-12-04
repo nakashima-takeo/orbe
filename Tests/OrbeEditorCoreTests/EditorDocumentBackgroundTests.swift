@@ -40,12 +40,12 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1, "前提: 既定の上限では 1 区間に畳む")
     var notified = 0
-    document.onHunksChange = { _ in notified += 1 }
+    document.onHunksChange = { if $0 == .changed { notified += 1 } }
     document.hunkLimit = .edits(n)
     XCTAssertEqual(document.hunksBase, old, "上限だけを変えた間は、前の上限の結果のまま今の底のハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, n / 100, "変えた上限で行ごとに取り直す")
-    XCTAssertGreaterThan(notified, 0, "結果が届けば知らせる")
+    XCTAssertGreaterThan(notified, 0, "上限を変えて取り直したハンクは、値が変わったとして知らせる")
     document.baseline = old + "tail\n"
     XCTAssertEqual(document.hunksBase, old, "底を変えたら、届くまで前の底とそのハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
