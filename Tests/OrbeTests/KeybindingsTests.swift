@@ -12,20 +12,46 @@ final class KeybindingsTests: OrbeTestCase {
     .key(String(UnicodeScalar(k.rawValue)!), flags)
   }
 
+  /// 意図してヘルプに載せない従のキー。⌘⇧= は `+` の字として文字を大きくする（同じ命令の ⌘+ の行が載っている）。
+  private let unlistedSecondaryKeys: Set = ["⌘⇧="]
+
   /// ヘルプの各行が名乗る命令と、そのキーを押したときに chrome が先取りする命令は一致する（命令を持たない行のキーは
-  /// 先取りしない）。chrome が先取りする命令は、すべてヘルプに載っている。ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は
-  /// 別々に書かれた 2 つの正本で、どちらか片方だけを変えると落ちる。
-  func testHelpListsExactlyTheOperationsChromeTakes() {
-    let rows = HelpCatalog.all.flatMap(\.rows)
-    for row in rows {
+  /// 先取りしない）。ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は別々に書かれた 2 つの正本で、どちらか片方だけを
+  /// 変えると落ちる。
+  func testEachHelpRowNamesTheCommandItsKeyTakes() {
+    for row in HelpCatalog.all.flatMap(\.rows) {
       XCTAssertEqual(
         Keybindings.chromeAction(for: event(for: row)), row.action,
         "ヘルプの \(row.key) の行の命令と、押したときに chrome が先取りする命令が違う")
     }
+  }
 
-    XCTAssertEqual(
-      takenFromKeyboard(), Set(rows.compactMap(\.action)),
-      "chrome が先取りするのに、ヘルプに載っていない命令がある")
+  /// キーボードのどのキーも、⌘・⌘⇧・⌘⌥ で押して chrome が先取りするなら、そのキーの行がヘルプにある。命令ごとではなく
+  /// キーごとに見るので、載っている命令に別のキーを足しただけでも落ちる。許可一覧に挙げたキーは、今も先取りしていること
+  /// まで確かめる（使われなくなった許可を残さない）。
+  func testEveryKeyChromeTakesHasAHelpRow() {
+    let listed = Set(
+      HelpCatalog.all.flatMap(\.rows).filter { $0.action != nil }.map { row in
+        let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
+        return label(
+          key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt"))
+      })
+    var unlistedTaken: Set<String> = []
+    for id in HelpCatalog.keyboard.flatMap({ $0 }).map(\.id) {
+      for (shift, option) in [(false, false), (true, false), (false, true)] {
+        let taken = event(key: id, shift: shift, option: option).contains {
+          Keybindings.chromeAction(for: $0) != nil
+        }
+        guard taken else { continue }
+        let key = label(key: id, shift: shift, option: option)
+        if unlistedSecondaryKeys.contains(key) {
+          unlistedTaken.insert(key)
+        } else {
+          XCTAssertTrue(listed.contains(key), "\(key) を押すと chrome が先取りするのに、ヘルプに行が無い")
+        }
+      }
+    }
+    XCTAssertEqual(unlistedTaken, unlistedSecondaryKeys, "許可一覧のキーが、もう先取りされていない")
   }
 
   /// 端末やエディターに届くべきキーは奪わない。⌘ の無いキー、Opt / Ctrl を併せたキーは奪わない
@@ -190,13 +216,8 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// キーボードの全キーを ⌘・⌘⇧・⌘⌥ で押して、chrome が先取りした操作の集合。
-  private func takenFromKeyboard() -> Set<ChromeAction> {
-    let keys = HelpCatalog.keyboard.flatMap { $0 }.map(\.id)
-    let events = keys.flatMap {
-      event(key: $0, shift: false) + event(key: $0, shift: true)
-        + event(key: $0, shift: false, option: true)
-    }
-    return Set(events.compactMap { Keybindings.chromeAction(for: $0) })
+  /// 物理キー 1 つを修飾つきで書いた表示（`⌘⇧=` など。許可一覧と失敗の文に使う）。
+  private func label(key id: String, shift: Bool, option: Bool) -> String {
+    "⌘" + (shift ? "⇧" : "") + (option ? "⌥" : "") + id
   }
 }
