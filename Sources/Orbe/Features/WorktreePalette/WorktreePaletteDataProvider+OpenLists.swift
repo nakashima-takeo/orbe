@@ -49,9 +49,8 @@ extension WorktreePaletteDataProvider {
     let pullRequests = snapshot.pullRequests.items ?? []
     snapshot.pullRequestPlans = WorktreePaletteGitHub.pullRequestPlans(
       pullRequests, in: repo, planner: planner)
-    snapshot.branchPullRequests.merge(openBranchPullRequests(pullRequests)) { worktree, _ in
-      worktree
-    }
+    let open = openBranchPullRequests(pullRequests, planner: planner)
+    snapshot.branchPullRequests.merge(open) { worktree, _ in worktree }
     return snapshot
   }
 
@@ -62,12 +61,12 @@ extension WorktreePaletteDataProvider {
   }
 
   /// 本体・未 checkout のローカルブランチ・リモートブランチごとに、head（リポジトリとブランチ）がそのブランチの
-  /// GitHub 上の同一性（`GitHubBranchIdentities`）と等しい open な PR（複数あれば置き場の並びで先のもの）。
-  /// 同一性は remote の台帳（`GitHubRemoteLedger`）で決まるので、台帳が確定するまでは出さない。
-  private func openBranchPullRequests(_ pullRequests: [GitHubOpenItem])
-    -> [WorktreeBranchKey: WorktreeBranchPRSummary]
-  {
-    guard case .settled(let resolved) = facts.remoteLedger else { return [:] }
+  /// GitHub 上の同一性（`GitHubBranchIdentities`）と等しい open な PR（複数あれば更新の新しい順で先のもの）。
+  /// 同一性は PR の行き先と同じ材料（`planner`）の remote の台帳で決まるので、台帳が確定するまでは出さない。
+  private func openBranchPullRequests(
+    _ pullRequests: [GitHubOpenItem], planner: WorktreeBranchPlanner
+  ) -> [WorktreeBranchKey: WorktreeBranchPRSummary] {
+    guard case .settled(let resolved) = planner.remoteLedger else { return [:] }
     var byHead: [GitHubBranchRef: Int] = [:]
     for item in pullRequests {
       guard let detail = item.pullRequest, let repo = detail.headRepository else { continue }
@@ -75,17 +74,18 @@ extension WorktreePaletteDataProvider {
       if byHead[head] == nil { byHead[head] = item.number }
     }
     guard !byHead.isEmpty else { return [:] }
-    let identities = GitHubBranchIdentities(resolved: resolved, localBranches: facts.localBranches)
-    let worktreeBranches = Set(Self.worktreeBranches(of: facts.worktrees))
+    let identities = GitHubBranchIdentities(
+      resolved: resolved, localBranches: planner.localBranches)
+    let worktreeBranches = Set(Self.worktreeBranches(of: planner.worktrees))
     var out: [WorktreeBranchKey: WorktreeBranchPRSummary] = [:]
     func add(_ key: WorktreeBranchKey, _ identity: GitHubBranchIdentity) {
       guard case .ref(let ref) = identity, let number = byHead[ref] else { return }
       out[key] = WorktreeBranchPRSummary(number: number, state: .open)
     }
-    for branch in facts.localBranches where !worktreeBranches.contains(branch.name) {
+    for branch in planner.localBranches where !worktreeBranches.contains(branch.name) {
       add(.local(branch.name), identities.local(branch.name))
     }
-    for branch in facts.remoteBranches {
+    for branch in planner.remoteBranches {
       add(.remote(branch.name), identities.remote(branch.name))
     }
     return out

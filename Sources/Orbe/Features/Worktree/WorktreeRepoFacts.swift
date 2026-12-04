@@ -194,12 +194,17 @@ final class WorktreeRepoFacts {
   /// remote の台帳（**導出値**。保存しない）。remote の一覧が未着なら未確定。答えはキャッシュだけから
   /// 読む——この回に問い直している名前も、前回の答えで先に描く。
   var remoteLedger: GitHubRemoteLedger {
-    switch remoteListing {
-    case nil: return .pending
-    case .unreadable:
-      return GitHubRemoteLedger(remotes: nil, answers: cachedRepositoryNames)
-    case .read(let remotes):
-      return GitHubRemoteLedger(remotes: remotes, answers: cachedRepositoryNames)
+    Self.remoteLedger(remoteListing, answers: cachedRepositoryNames)
+  }
+
+  /// remote の一覧の読み取りと正式名の答えから組む台帳。一覧が未着なら未確定。
+  static func remoteLedger(
+    _ listing: RemoteListing?, answers: [GitHubRepoName: GitHubRepositoryResolution]
+  ) -> GitHubRemoteLedger {
+    switch listing {
+    case nil: .pending
+    case .unreadable: GitHubRemoteLedger(remotes: nil, answers: answers)
+    case .read(let remotes): GitHubRemoteLedger(remotes: remotes, answers: answers)
     }
   }
 

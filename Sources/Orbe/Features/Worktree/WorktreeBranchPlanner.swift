@@ -25,7 +25,8 @@ struct WorktreeBranchPlanner: Equatable {
   private let remoteNames: Set<String>
   /// ブランチ名 → それを checkout している最初の worktree のパス。
   private let worktreePaths: [String: String]
-  private let remoteLedger: GitHubRemoteLedger
+  /// remote の台帳。PR の行き先と、一覧のブランチの行に重ねる PR の同一性が、同じこの値を読む。
+  let remoteLedger: GitHubRemoteLedger
 
   init(
     worktrees: [GitWorktree], localBranches: [GitBranch], remoteBranches: [GitBranch],
@@ -54,12 +55,7 @@ struct WorktreeBranchPlanner: Equatable {
       paths[branch] = worktree.path
     }
     worktreePaths = paths
-    switch remoteListing {
-    case nil: remoteLedger = .pending
-    case .unreadable: remoteLedger = GitHubRemoteLedger(remotes: nil, answers: repositoryNames)
-    case .read(let remotes):
-      remoteLedger = GitHubRemoteLedger(remotes: remotes, answers: repositoryNames)
-    }
+    remoteLedger = WorktreeRepoFacts.remoteLedger(remoteListing, answers: repositoryNames)
   }
 
   /// remote の台帳の中で、あるリポジトリを指す remote。
