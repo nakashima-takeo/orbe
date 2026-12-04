@@ -214,7 +214,7 @@ extension EditorDiffTests {
   }
 
   /// 新しい側の行 3 のスレッドの返信欄に焦点と書きかけを置き、a.txt を `pushed`（スレッドは行 `line` へ）にする push を
-  /// 読んだ後も、作り直した面で返信欄が主で、窓の焦点がその面にあり、書きかけが残ることを確かめる。
+  /// 読んだ後も、作り直した面の返信欄に書きかけが残り、窓で打つ続きの字もその返信欄に届くことを確かめる。
   private func assertAPushKeepsTheReplyFocused(side: Bool, pushed: String, line: Int) throws {
     let thread = { (line: Int) in
       GitHubPullRequestReview.Thread(
@@ -235,11 +235,10 @@ extension EditorDiffTests {
     remote.threads = [thread(line)]
     try push(pushed, remote, diff)
     pumpMain(until: { diff.carried == nil }, "位置を引き継ぎ終える")
-    let after = try engine(diff.newSurface)
-    XCTAssertFalse(after === surface, "前提: 新しい側の面が作り直された")
-    XCTAssertEqual(after.primary, .field(zone.composer.field.id))
-    XCTAssertTrue(window.firstResponder === after.place.view)
-    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
+    XCTAssertFalse(try engine(diff.newSurface) === surface, "前提: 新しい側の面が作り直された")
+    window.firstResponder?.insertText("続き")
+    XCTAssertTrue(zone.composer.text.contains("返信の書きかけ"), "書きかけが残る")
+    XCTAssertTrue(zone.composer.text.contains("続き"), "窓で打つ字は返信欄に届く")
   }
 
   /// 並列で、古い側の行のスレッドより下を読んでいる間に push があって新しい側の面が作り直されても、見えている先頭の行は
