@@ -71,6 +71,24 @@ extension DesignSceneFixtures {
     return model
   }
 
+  /// CI 実行中の PR を足した PRs（通過・失敗・実行中の 3 つの札を並べて見比べる）。
+  static func worktreePaletteChecksPendingModel() -> WorktreePaletteModel {
+    let model = worktreePaletteGitHubModel { _, pullRequests in
+      pullRequests.insert(
+        GitHubOpenItem(
+          number: 222, title: "feat: run automations from MCP", updatedAt: designOpenedAt,
+          author: "me", bodyText: "MCP から自動化を走らせられるようにする。", assignees: [], labels: [],
+          pullRequest: .init(
+            isDraft: false, review: nil, checks: .pending, reviewers: [], teams: [],
+            headRefName: "feat/mcp-automation",
+            headRepository: GitHubRepoName(nameWithOwner: "orbe-dev/orbe"), baseRefName: "main",
+            additions: 120, deletions: 8)),
+        at: 1)
+    }
+    model.selectCategory(.pullRequests)
+    return model
+  }
+
   /// GitHub の一覧がまだ届いていない Issues（札の並びに「読み込み中…」、一覧はスケルトン行）。
   static func worktreePaletteGitHubLoadingModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel(from: .designSample)

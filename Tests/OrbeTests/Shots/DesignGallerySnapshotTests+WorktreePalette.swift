@@ -57,6 +57,8 @@ extension DesignGallerySnapshotTests {
       DesignSceneFixtures.worktreePaletteFirstInputOffModel())
     try write("worktree_github_prs.png", DesignSceneFixtures.worktreePalettePullRequestsModel())
     try write(
+      "worktree_github_prs_checks.png", DesignSceneFixtures.worktreePaletteChecksPendingModel())
+    try write(
       "worktree_github_prs_shell.png",
       DesignSceneFixtures.worktreePalettePullRequestsShellModel())
     try write(

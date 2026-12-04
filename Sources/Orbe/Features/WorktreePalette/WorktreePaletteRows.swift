@@ -196,7 +196,7 @@ struct WorktreePaletteRow: View {
     case .success?:
       WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksSuccess), tone: .success)
     case .pending?:
-      WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksPending), tone: .working)
+      WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksPending), tone: .plain)
     case nil:
       EmptyView()
     }
