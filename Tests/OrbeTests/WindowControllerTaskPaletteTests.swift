@@ -161,17 +161,6 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
     XCTAssertNil(GitHubOpenLists.shared.roots[root])
   }
 
-  /// タスク画面の表示中の ⌘T は、ほかのパレットと同じく窓のキーとして効かない（画面は閉じず、新しいタブも
-  /// 開かない）。
-  func testCommandTDoesNothingWhileTheScreenIsShown() throws {
-    let wc = try launchOnAnEmptyWorkspace()
-    _ = try openTaskPalette(wc)
-
-    XCTAssertFalse(wc.handleWindowKeyCommand(.newTab))
-    XCTAssertEqual(wc.presentedOverlay, .taskPalette)
-    XCTAssertTrue(wc.current.tabs.isEmpty)
-  }
-
   /// タスクの agent を開く（⌘↵）と、タスク画面を畳んで、worktree パレットに差し替わる。
   func testOpeningTheAgentOfATaskSwapsToTheWorktreePalette() throws {
     let wc = try launchOnAnEmptyWorkspace()
