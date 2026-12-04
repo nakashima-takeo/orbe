@@ -69,7 +69,7 @@ struct WorktreePalettePreviewContent: Equatable {
             .worktreePalettePreviewRemoteBody, remote, GitBranch.localName(fromRemote: remote)))
       }
       let body: String
-      if let sync = branch.sync, sync.behind > 0 {
+      if let sync = branch.sync, sync.isFastForwardable {
         body = l10n.format(
           sync.behind == 1
             ? .worktreePalettePreviewBehindBodyOne : .worktreePalettePreviewBehindBodyOther,
@@ -100,7 +100,13 @@ struct WorktreePalettePreview: View {
   @Environment(\.chromeFontResolver) private var fontResolver
 
   var body: some View {
-    if let item = model.selectedItem?.gitHubItem {
+    if !model.hasLoadedOnce {
+      // 一覧が届く前は中身を描かない。高さは、届いた直後に選ばれる本体の行（見出しと 1 行の説明）にそろえる。
+      WorktreePalettePreviewFrame {
+        Text(verbatim: " ").font(Font.theme.chrome).hidden()
+        Text(verbatim: " ").font(Font.theme.meta).hidden()
+      }
+    } else if let item = model.selectedItem?.gitHubItem {
       WorktreePaletteItemPreview(model: model, item: item)
     } else if model.selectedItem == nil, let note = model.listSummary.gitHubNote {
       // 一覧の場所の状態（読み込み中・使えない・0 件）をそのまま言う。検索の結果ではないので「一致する項目が
