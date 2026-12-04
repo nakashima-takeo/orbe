@@ -70,7 +70,7 @@ final class WorktreePaletteRefreshRowRenderTests: SnapshotTestCase {
         WorktreeBranchItem(
           tier: .notCheckedOut, name: "stale", path: nil, relativeDate: "1d前", status: nil,
           sync: sync, pullRequest: nil, tabs: [], agentStateKind: nil, isCurrent: false,
-          destination: .localBranch(name: "stale"))))
+          destination: .localBranch(name: "stale"), key: .local("stale"))))
   }
 
   private func render(_ item: WorktreePaletteItem) throws -> Data {

@@ -14,10 +14,13 @@ enum WorktreePaletteSource: Equatable {
   }
 }
 
-/// リポジトリの 1 回の取得のスナップショット。
+/// リポジトリの 1 回の取得のスナップショット。git の部分（git の列挙・作業ツリーの汚れ・タブ・作成行の規則・
+/// 決め方の材料）と、GitHub から届く値だけを持つ GitHub の部分（`gitHub`）に分かれる——モデルは、組み直しで
+/// git の部分が変わったときだけ選択を入力の規則で選び直す。
 struct WorktreePaletteRepository: Equatable {
   /// リポジトリ名（本体のディレクトリ名）。
   let name: String
+  /// Branches の一覧（PR は `gitHub.branchPullRequests` を行を組むときに重ねる）。
   let branches: WorktreeBranchList
   /// 作成行の名前と作成先の衝突の規則。
   let rules: WorktreeNewBranchRules
@@ -27,11 +30,21 @@ struct WorktreePaletteRepository: Equatable {
   let baseCandidates: [WorktreeBaseCandidate]
   /// 既定ブランチ（`origin/main` か、解決できなければ `main`）。
   let defaultBranch: String
+  /// Issue・PR から手元のブランチを決める材料。
+  let planner: WorktreeBranchPlanner
+  var gitHub = WorktreePaletteGitHub()
 
   /// 本体が既定ブランチを checkout している。
   var mainIsOnDefaultBranch: Bool {
     guard let branch = branches.main?.branch else { return false }
     return branch == GitBranch.localName(fromRemote: defaultBranch)
+  }
+
+  /// git の部分が `other` と同じ（GitHub の部分だけが違うか、まったく同じ）。
+  func hasSameGitFacts(as other: Self) -> Bool {
+    var copy = self
+    copy.gitHub = other.gitHub
+    return copy == other
   }
 }
 
@@ -47,6 +60,10 @@ struct WorktreePaletteItem: Identifiable, Equatable {
     /// 打った名前で新しいブランチを作り、その worktree で起動する。
     case create(name: String)
     case branch(WorktreeBranchItem)
+    /// open な Issue。`issue/<番号>` のブランチで始める。
+    case issue(GitHubOpenItem)
+    /// open な PR。head のブランチで始める。`plan` は一覧の元を組んだ時点の用意の仕方。
+    case pullRequest(GitHubOpenItem, plan: WorktreeBranchPlan)
   }
 
   let kind: Kind
@@ -58,6 +75,8 @@ struct WorktreePaletteItem: Identifiable, Equatable {
     case .main(let main): .open(.directory(path: main.path))
     case .quickCreate(let name), .create(let name): .createBranch(name: name)
     case .branch(let item): .open(item.destination)
+    case .issue(let item): .startItem(kind: .issue, number: item.number)
+    case .pullRequest(let item, _): .startItem(kind: .pr, number: item.number)
     }
   }
 
@@ -68,6 +87,8 @@ struct WorktreePaletteItem: Identifiable, Equatable {
     case .quickCreate: "quickCreate"
     case .create: "create"
     case .branch(let item): "branch:\(item.name)|\(item.path ?? "")"
+    case .issue(let item): "issue:\(item.number)"
+    case .pullRequest(let item, _): "pr:\(item.number)"
     }
   }
 
@@ -75,7 +96,23 @@ struct WorktreePaletteItem: Identifiable, Equatable {
   var isCreate: Bool {
     switch kind {
     case .quickCreate, .create: true
-    case .directory, .main, .branch: false
+    case .directory, .main, .branch, .issue, .pullRequest: false
+    }
+  }
+
+  /// Issue か PR の行の項目。
+  var gitHubItem: GitHubOpenItem? {
+    switch kind {
+    case .issue(let item), .pullRequest(let item, _): item
+    case .directory, .main, .quickCreate, .create, .branch: nil
+    }
+  }
+
+  /// 本体かブランチの行。
+  var isBranchRow: Bool {
+    switch kind {
+    case .main, .branch: true
+    case .directory, .quickCreate, .create, .issue, .pullRequest: false
     }
   }
 }
@@ -86,6 +123,8 @@ struct WorktreePaletteSection: Identifiable, Equatable {
     case newBranch
     /// リポジトリ名を添えた Branches の見出し（カテゴリがすべてのときだけ）。
     case branches(repository: String)
+    /// Issue・PR の見出し（カテゴリがすべてのときだけ）。
+    case issues, pullRequests
   }
 
   let title: Title?
@@ -95,12 +134,15 @@ struct WorktreePaletteSection: Identifiable, Equatable {
     switch title {
     case .newBranch: "newBranch"
     case .branches: "branches"
+    case .issues: "issues"
+    case .pullRequests: "pullRequests"
     case nil: "untitled"
     }
   }
 }
 
-/// 表示する行の組み立て（純関数）。絞り込み・作成行とクイック作成行の有無・見出し・左レールの件数を決める。
+/// 表示する行の組み立て（純関数）。絞り込み・作成行とクイック作成行の有無・見出し・左レールの件数・チップの並び・
+/// GitHub の状態・カテゴリをまたぐ案内を決める。
 enum WorktreePaletteListBuilder {
   struct Input {
     var source: WorktreePaletteSource
@@ -114,12 +156,29 @@ enum WorktreePaletteListBuilder {
     var provisionalName: String?
     /// 本体の行に一致させる語（「本体」の各言語の表記）。
     var mainAliases: [String] = []
+    /// オンのチップ（Issue 用と PR 用。どれかに当たる項目を出す。空は全件）。
+    var issueFilters: Set<GitHubItemFilter> = []
+    var pullRequestFilters: Set<GitHubItemFilter> = []
   }
 
   struct Output: Equatable {
     var sections: [WorktreePaletteSection] = []
-    /// 絞り込みで残った本体とブランチ項目の数（左レールのすべて・Branches）。リポジトリでなければ nil。
+    /// 絞り込みで残った本体とブランチ項目の数（左レールの Branches）。リポジトリでなければ nil。
     var branchCount: Int?
+    /// 検索で絞った後（チップで絞る前）の Issue・PR の数。一覧がまだ無ければ nil。
+    var issueCount: Int?
+    var pullRequestCount: Int?
+    /// Issues・PRs のチップの並び。
+    var chipBar: WorktreePaletteChipBar?
+    /// Issues・PRs の一覧の場所に出す状態。
+    var gitHubNote: WorktreePaletteGitHubNote?
+    /// 今のカテゴリに一致する既存の行が無く、カテゴリ「すべて」には一致があるときの、「すべて」の件数。
+    var crossCategoryCount: Int?
+
+    /// 左レールのすべての件数（Branches・Issues・PRs の和）。
+    var allCount: Int? {
+      branchCount.map { $0 + (issueCount ?? 0) + (pullRequestCount ?? 0) }
+    }
   }
 
   static func build(_ input: Input) -> Output {
@@ -137,35 +196,139 @@ enum WorktreePaletteListBuilder {
 
   private static func build(_ repository: WorktreePaletteRepository, _ input: Input) -> Output {
     let query = input.query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let main = repository.branches.main.flatMap { main in
+    let gitHub = repository.gitHub
+    let branches = repository.branches.overlaying(gitHub.branchPullRequests)
+    let main = branches.main.flatMap { main in
       matches(query, mainFields(main, aliases: input.mainAliases)) ? main : nil
     }
-    let items = repository.branches.items.filter { matches(query, fields($0)) }
-    let count = (main == nil ? 0 : 1) + items.count
-    var sections: [WorktreePaletteSection] = []
+    let items = branches.items.filter { matches(query, fields($0)) }
+    let issues = gitHub.issues.items?.filter { matches(query, issueFields($0)) }
+    let pullRequests = gitHub.pullRequests.items?.filter {
+      matches(query, pullRequestFields($0))
+    }
+    var output = Output(
+      branchCount: (main == nil ? 0 : 1) + items.count, issueCount: issues?.count,
+      pullRequestCount: pullRequests?.count)
     if input.category != .clean, let kind = input.queryKind,
       let name = createName(query, kind: kind, rules: repository.rules, gitAnswer: input.gitAnswer)
     {
-      sections.append(
+      output.sections.append(
         WorktreePaletteSection(
           title: .newBranch, items: [WorktreePaletteItem(kind: .create(name: name))]))
     }
-    guard input.category == .all || input.category == .branches else {
-      return Output(sections: sections, branchCount: count)
+    var existing = 0
+    switch input.category {
+    case .all, .branches:
+      var head: [WorktreePaletteItem] = []
+      if let main { head.append(WorktreePaletteItem(kind: .main(main))) }
+      if query.isEmpty, let name = input.provisionalName {
+        head.append(WorktreePaletteItem(kind: .quickCreate(name: name)))
+      }
+      if !head.isEmpty { output.sections.append(WorktreePaletteSection(title: nil, items: head)) }
+      if !items.isEmpty {
+        output.sections.append(
+          WorktreePaletteSection(
+            title: input.category == .all ? .branches(repository: repository.name) : nil,
+            items: items.map { WorktreePaletteItem(kind: .branch($0)) }))
+      }
+      existing = output.branchCount ?? 0
+      if input.category == .all {
+        append(issues ?? [], .issues, gitHub, to: &output)
+        append(pullRequests ?? [], .pullRequests, gitHub, to: &output)
+      }
+    case .issues:
+      existing = list(.issue, issues, input.issueFilters, gitHub, to: &output)
+    case .pullRequests:
+      existing = list(.pr, pullRequests, input.pullRequestFilters, gitHub, to: &output)
+    case .clean:
+      return output
     }
-    var head: [WorktreePaletteItem] = []
-    if let main { head.append(WorktreePaletteItem(kind: .main(main))) }
-    if query.isEmpty, let name = input.provisionalName {
-      head.append(WorktreePaletteItem(kind: .quickCreate(name: name)))
+    if !query.isEmpty, input.category != .all, existing == 0, let all = output.allCount, all > 0 {
+      output.crossCategoryCount = all
     }
-    if !head.isEmpty { sections.append(WorktreePaletteSection(title: nil, items: head)) }
-    if !items.isEmpty {
-      sections.append(
-        WorktreePaletteSection(
-          title: input.category == .all ? .branches(repository: repository.name) : nil,
-          items: items.map { WorktreePaletteItem(kind: .branch($0)) }))
+    return output
+  }
+
+  /// カテゴリがすべてのときの Issue・PR の欄。
+  private static func append(
+    _ items: [GitHubOpenItem], _ title: WorktreePaletteSection.Title,
+    _ gitHub: WorktreePaletteGitHub,
+    to output: inout Output
+  ) {
+    guard !items.isEmpty else { return }
+    output.sections.append(
+      WorktreePaletteSection(title: title, items: items.map { row($0, gitHub) }))
+  }
+
+  /// Issues・PRs の一覧（見出しなし）と、そのチップの並びと状態。返すのは出した行の数。
+  private static func list(
+    _ kind: GitHubItemKind, _ matched: [GitHubOpenItem]?, _ filters: Set<GitHubItemFilter>,
+    _ gitHub: WorktreePaletteGitHub, to output: inout Output
+  ) -> Int {
+    let list = gitHub.list(kind)
+    let unavailable: GitHubRepositoryUnavailable? = {
+      if case .unavailable(let reason) = gitHub.resolution { return reason }
+      return nil
+    }()
+    let filterKinds: [GitHubItemFilter] =
+      kind == .issue ? [.assigned, .authored] : [.reviewRequested, .authored, .assigned]
+    let chips = filterKinds.map { filter in
+      WorktreePaletteChipBar.Chip(
+        filter: filter, count: chipCount(filter, matched, gitHub), isOn: filters.contains(filter))
     }
-    return Output(sections: sections, branchCount: count)
+    let status: WorktreePaletteChipBar.Status? =
+      list.items != nil && (unavailable != nil || list.failed)
+      ? .stale : list.growing || gitHub.resolution == .resolving ? .loading : nil
+    output.chipBar = WorktreePaletteChipBar(
+      kind: kind, chips: chips, repository: gitHub.repo?.name, status: status)
+    guard let matched else {
+      if let unavailable {
+        output.gitHubNote = .unavailable(unavailable)
+      } else if list.failed {
+        output.gitHubNote = .failed(kind)
+      } else {
+        output.gitHubNote = .loading
+      }
+      return 0
+    }
+    let shown = matched.filter { item in
+      filters.isEmpty
+        || filters.contains {
+          item.passes($0, login: gitHub.login, reviewRequests: gitHub.reviewRequests)
+        }
+    }
+    if shown.isEmpty {
+      if list.items?.isEmpty == true, !list.growing {
+        output.gitHubNote = .empty(kind)
+      } else if !matched.isEmpty {
+        output.gitHubNote = .filteredEmpty(kind)
+      }
+    } else {
+      output.sections.append(
+        WorktreePaletteSection(title: nil, items: shown.map { row($0, gitHub) }))
+    }
+    return shown.count
+  }
+
+  private static func chipCount(
+    _ filter: GitHubItemFilter, _ matched: [GitHubOpenItem]?, _ gitHub: WorktreePaletteGitHub
+  ) -> Int? {
+    guard let matched else { return nil }
+    switch filter {
+    case .assigned, .authored: guard gitHub.login != nil else { return nil }
+    case .reviewRequested: guard gitHub.reviewRequests != nil else { return nil }
+    }
+    return matched.filter {
+      $0.passes(filter, login: gitHub.login, reviewRequests: gitHub.reviewRequests)
+    }.count
+  }
+
+  private static func row(_ item: GitHubOpenItem, _ gitHub: WorktreePaletteGitHub)
+    -> WorktreePaletteItem
+  {
+    guard item.pullRequest != nil else { return WorktreePaletteItem(kind: .issue(item)) }
+    return WorktreePaletteItem(
+      kind: .pullRequest(item, plan: gitHub.pullRequestPlans[item.number] ?? .pending))
   }
 
   /// 作成行に出す名前（出さないなら nil）。git の応答を待つ間は、直前の応答が有効で規則が通れば今の入力で
@@ -178,7 +341,7 @@ enum WorktreePaletteListBuilder {
     case .newBranch(let name): name
     case .undecided(.remoteFetch): name
     case .undecided(.gitAnswer): gitAnswer?.isValid == true && rules.allows(name) ? name : nil
-    case .empty, .number, .existing, .naturalLanguage: nil
+    case .empty, .number, .existing, .uncreatable: nil
     }
   }
 
@@ -199,103 +362,16 @@ enum WorktreePaletteListBuilder {
     ].compactMap { $0 }
   }
 
+  /// `#` の後が数字だけの入力は `#N` に部分一致するので、`#21` は番号の前方一致になる。
+  private static func issueFields(_ item: GitHubOpenItem) -> [String] {
+    ["#\(item.number)", item.title] + item.labels
+  }
+
+  private static func pullRequestFields(_ item: GitHubOpenItem) -> [String] {
+    ["#\(item.number)", item.title, item.pullRequest?.headRefName, item.author].compactMap { $0 }
+  }
+
   private static func tilde(_ path: String) -> String {
     (path as NSString).abbreviatingWithTildeInPath
   }
 }
-
-#if DEBUG
-  extension WorktreePaletteSource {
-    /// 見本の一覧（Claude Design の worktree パレットの見本と同じ行）。
-    static var designSample: Self { .repository(.designSample()) }
-  }
-
-  extension WorktreePaletteRepository {
-    /// 見本のリポジトリ。`edit` で git の列挙の入力（worktree・ローカルとリモートのブランチ・汚れ・タブ・PR）に手を入れて、派生の見本を作れる。
-    static func designSample(
-      _ edit: (inout WorktreeBranchListBuilder.Input) -> Void = { _ in }
-    ) -> Self {
-      var input = designSampleInput
-      edit(&input)
-      let home = NSHomeDirectory()
-      return WorktreePaletteRepository(
-        name: "orbe", branches: WorktreeBranchListBuilder.build(input),
-        rules: WorktreeNewBranchRules(
-          localBranches: input.localBranches.map(\.name),
-          remoteBranches: input.remoteBranches.map(\.name), remoteBranchesLanded: true,
-          worktreePaths: input.worktrees.map(\.path), template: "~/wt/{slug}",
-          repoPath: "\(home)/src/orbe"),
-        baseFacts: WorktreeBaseFacts(
-          previous: "origin/release/0.8", defaultBranch: "origin/main", current: "feat/issue-212"),
-        baseCandidates: input.localBranches.map {
-          WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: false)
-        }
-          + (input.remoteBranches + [
-            GitBranch(name: "origin/main", relativeDate: "1h ago", upstream: nil),
-            GitBranch(name: "origin/release/0.8", relativeDate: "6d ago", upstream: nil),
-          ]).map {
-            WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: true)
-          },
-        defaultBranch: "origin/main")
-    }
-
-    private static var designSampleInput: WorktreeBranchListBuilder.Input {
-      let home = NSHomeDirectory()
-      return WorktreeBranchListBuilder.Input(
-        worktrees: [
-          GitWorktree(path: "\(home)/src/orbe", branch: "main", head: "m0", isMain: true),
-          GitWorktree(
-            path: "\(home)/wt/issue-212", branch: "feat/issue-212", head: "a1", isMain: false),
-          GitWorktree(path: "\(home)/wt/pr-214", branch: "fix/tab-plus", head: "b2", isMain: false),
-          GitWorktree(
-            path: "\(home)/wt/perf-scroll", branch: "perf/scroll", head: "c3", isMain: false),
-          GitWorktree(
-            path: "\(home)/wt/dispatch-delete", branch: "feat/dispatch-delete", head: "d4",
-            isMain: false),
-        ],
-        localBranches: [
-          GitBranch(name: "feat/issue-212", relativeDate: "12m ago", upstream: nil),
-          GitBranch(name: "fix/tab-plus", relativeDate: "1h ago", upstream: nil),
-          GitBranch(name: "main", relativeDate: "1h ago", upstream: nil),
-          GitBranch(
-            name: "feat/mcp-automation", relativeDate: "3h ago",
-            upstream: upstream("feat/mcp-automation", ahead: 2, behind: 0)),
-          GitBranch(name: "perf/scroll", relativeDate: "2d ago", upstream: nil),
-          GitBranch(
-            name: "fix/ime-caret", relativeDate: "2d ago",
-            upstream: upstream("fix/ime-caret", ahead: 0, behind: 3)),
-          GitBranch(name: "feat/dispatch-delete", relativeDate: "4d ago", upstream: nil),
-        ],
-        remoteBranches: [
-          GitBranch(
-            name: "origin/feat/session-restore", relativeDate: "taro · 5h ago", upstream: nil)
-        ],
-        remoteFetchLanded: true,
-        statuses: [
-          "\(home)/src/orbe": GitWorktreeStatusCounts(modified: 0, untracked: 0),
-          "\(home)/wt/issue-212": GitWorktreeStatusCounts(modified: 3, untracked: 0),
-          "\(home)/wt/pr-214": GitWorktreeStatusCounts(modified: 0, untracked: 0),
-          "\(home)/wt/perf-scroll": GitWorktreeStatusCounts(modified: 1, untracked: 1),
-          "\(home)/wt/dispatch-delete": GitWorktreeStatusCounts(modified: 0, untracked: 0),
-        ],
-        tabs: [
-          WorktreeTabSnapshot(
-            cwd: "\(home)/wt/issue-212", title: "claude", agentState: "working", isActive: true),
-          WorktreeTabSnapshot(
-            cwd: "\(home)/wt/pr-214", title: "claude", agentState: "waiting", isActive: false),
-        ],
-        pullRequests: [
-          .local("feat/issue-212"): WorktreeBranchPRSummary(number: 216, state: .open),
-          .local("fix/tab-plus"): WorktreeBranchPRSummary(number: 214, state: .open),
-          .local("feat/dispatch-delete"): WorktreeBranchPRSummary(number: 198, state: .merged),
-        ])
-    }
-
-    /// origin を追跡する upstream。
-    static func upstream(_ name: String, ahead: Int, behind: Int) -> GitUpstream {
-      GitUpstream(
-        short: "origin/\(name)", ref: "refs/remotes/origin/\(name)", remote: "origin",
-        remoteRef: "refs/heads/\(name)", track: .counts(ahead: ahead, behind: behind))
-    }
-  }
-#endif

@@ -41,6 +41,9 @@ struct WorktreePalettePreviewContent: Equatable {
         badge: l10n.string(.worktreePalettePreviewNoUpstream), badgeIsTag: true, showsBases: true)
     case .branch(let branch):
       return make(branch, l10n: l10n)
+    case .issue(let item), .pullRequest(let item, _):
+      // 描くのは `WorktreePaletteItemPreview`。ここでは見出しだけを持つ。
+      return Self(title: "#\(item.number) \(item.title)")
     }
   }
 
@@ -89,15 +92,33 @@ struct WorktreePalettePreviewContent: Equatable {
 }
 
 /// 一覧の下部プレビュー。選んでいる行に連動し、作成・クイック作成の行ではベースの選択肢の並びと `⇧⇥` を出す。
-/// 一覧側では表示だけで、クリックを受けない（ベースをマウスで選ぶ入口は行の「<ベース> から」）。
+/// Issue・PR の行は `WorktreePaletteItemPreview` が描く。一覧側では表示だけで、クリックを受けない（ベースをマウスで
+/// 選ぶ入口は行の「<ベース> から」）。
 struct WorktreePalettePreview: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
 
   var body: some View {
+    if let item = model.selectedItem?.gitHubItem {
+      WorktreePaletteItemPreview(model: model, item: item)
+    } else if model.selectedItem == nil, let note = model.listOutput.gitHubNote {
+      // 一覧の場所の状態（読み込み中・使えない・0 件）をそのまま言う。検索の結果ではないので「一致する項目が
+      // ありません」とは言わない。
+      WorktreePalettePreviewFrame {
+        Text(note.text(l10n))
+          .font(Font.theme.chrome)
+          .foregroundStyle(Color.theme.textMuted)
+          .lineLimit(1)
+      }
+    } else {
+      branchPreview
+    }
+  }
+
+  private var branchPreview: some View {
     let content = WorktreePalettePreviewContent.make(model.selectedItem, l10n: l10n)
-    WorktreePalettePreviewFrame {
+    return WorktreePalettePreviewFrame {
       HStack(spacing: 7) {
         title(content)
         Spacer(minLength: Theme.Space.step)
@@ -121,7 +142,13 @@ struct WorktreePalettePreview: View {
           .lineSpacing(2)
           .fixedSize(horizontal: false, vertical: true)
       }
-      if content.showsBases { bases }
+      if content.showsBases {
+        WorktreePaletteBaseChoices(model: model)
+          .padding(.top, 4)
+          .overlay(alignment: .top) {
+            Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
+          }
+      }
     }
   }
 
@@ -142,8 +169,14 @@ struct WorktreePalettePreview: View {
       .truncationMode(.tail)
   }
 
-  /// ベースの選択肢の並び（前回 / 既定 / 現在 / ほかで選んだ名前 / ほか…）。選んでいるものを強調する。
-  private var bases: some View {
+}
+
+/// ベースの選択肢の並び（前回 / 既定 / 現在 / ほかで選んだ名前 / ほか…）と `⇧⇥`。選んでいるものを強調する。
+struct WorktreePaletteBaseChoices: View {
+  @Bindable var model: WorktreePaletteModel
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
     HStack(spacing: 6) {
       Text(l10n.string(.worktreePaletteBaseLabel))
         .font(Font.theme.sectionLabel)
@@ -159,10 +192,6 @@ struct WorktreePalettePreview: View {
         .foregroundStyle(Color.theme.textMuted)
         .fixedSize()
       Spacer(minLength: 0)
-    }
-    .padding(.top, 4)
-    .overlay(alignment: .top) {
-      Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
     }
   }
 

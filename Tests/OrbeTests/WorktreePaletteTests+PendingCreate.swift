@@ -17,7 +17,7 @@ extension WorktreePaletteTests {
   ) {
     let p = makeCreatableModel(remoteBranchesLanded: false)
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type(name, into: p)
     p.activate()
     XCTAssertTrue(p.hasPendingActivation, "前提: ↵ は預かられる")
@@ -75,7 +75,7 @@ extension WorktreePaletteTests {
   func testHeldEnterOnACreateRowChosenWithArrowsOpensTheSameNamedRemote() {
     let p = makeCreatableModel(remoteBranchesLanded: false)
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("caret", into: p)
     XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret", "前提: 一致する既存の行が選ばれる")
     p.move(-1)
@@ -119,7 +119,7 @@ extension WorktreePaletteTests {
 
     let p = makeCreatableModel(remoteBranchesLanded: false)
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("topic", into: p)
     XCTAssertFalse(p.isAwaitingRemoteBranches, "預ける前は示さない")
     let row = try XCTUnwrap(p.items.firstIndex { $0.action == .createBranch(name: "topic") })

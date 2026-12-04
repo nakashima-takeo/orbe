@@ -212,5 +212,78 @@ extension L10n {
     ),
     .worktreeCleanSelectHint: ("space 選択", "space Select"),
     .worktreeCleanAlsoDeleteBranch: ("ブランチも削除", "branch too"),
+    .worktreePaletteRepoQueryPlaceholder: (
+      "ブランチ・#Issue / PR を検索、または新しいブランチ名を入力",
+      "Search branches, #issues and PRs, or type a new branch name"
+    ),
+    .worktreePaletteFilterAssigned: ("担当が自分", "Assigned to me"),
+    .worktreePaletteFilterAuthored: ("作成者が自分", "Created by me"),
+    .worktreePaletteFilterReviewRequested: ("レビュー依頼", "Review requests"),
+    .worktreePaletteGitHubLoading: ("読み込み中…", "Loading…"),
+    .worktreePaletteGitHubStale: ("更新に失敗", "Couldn’t update"),
+    .worktreePaletteGitHubGhMissing: (
+      "gh が見つかりません — Issue・PR を出すには gh を入れてください",
+      "gh isn’t installed — install gh to list issues and PRs"
+    ),
+    .worktreePaletteGitHubGhUnauthed: (
+      "gh が認証されていません — gh auth login で認証してください", "gh isn’t signed in — run gh auth login"
+    ),
+    .worktreePaletteGitHubNotFound: (
+      "このリポジトリの GitHub のリポジトリが見つかりません", "No GitHub repository found for this repository"
+    ),
+    .worktreePaletteGitHubFailedIssues: ("Issue を取得できませんでした", "Couldn’t fetch issues"),
+    .worktreePaletteGitHubFailedPullRequests: ("PR を取得できませんでした", "Couldn’t fetch PRs"),
+    .worktreePaletteGitHubEmptyIssues: ("open な Issue はありません", "No open issues"),
+    .worktreePaletteGitHubEmptyPullRequests: ("open な PR はありません", "No open PRs"),
+    .worktreePaletteNoFilteredIssues: (
+      "絞り込みに一致する Issue はありません", "No issues match the filters"
+    ),
+    .worktreePaletteNoFilteredPullRequests: (
+      "絞り込みに一致する PR はありません", "No PRs match the filters"
+    ),
+    .worktreePaletteCrossCategoryHint: ("「すべて」に %lld 件一致しています", "%lld matches in All"),
+    .worktreePaletteCrossCategoryShowAll: ("すべてを表示", "Show all"),
+    .worktreePaletteChecksFailure: ("CI 失敗", "CI failed"),
+    .worktreePaletteChecksSuccess: ("CI 通過", "CI passed"),
+    .worktreePaletteChecksPending: ("CI 実行中", "CI running"),
+    .worktreePaletteUnopenableTag: ("開けない", "can’t open"),
+    .worktreePaletteOpenInBrowser: ("ブラウザで開く", "Open in browser"),
+    .worktreePalettePreviewAssignees: ("担当: %@", "Assigned: %@"),
+    .worktreePalettePreviewAssigneeSelf: ("自分", "me"),
+    .worktreePalettePreviewOpenBranch: ("%@ を開く", "Opens %@"),
+    .worktreePalettePreviewOpenHead: ("head ブランチ %@ を開く", "Opens head branch %@"),
+    .worktreePalettePassIssue: ("#%@ をプロンプトに渡す", "Pass #%@ to the prompt"),
+    .worktreePalettePassPullRequest: ("PR #%@ をプロンプトに渡す", "Pass PR #%@ to the prompt"),
+    .worktreePaletteEnterPullRequest: ("PR %1$@（%2$@）を %3$@ で開く", "Open PR %1$@ (%2$@) in %3$@"),
+    .worktreePaletteCannotOpen: ("開けません — %@", "Can’t open — %@"),
+    .worktreePaletteCheckingBranch: ("ブランチを確かめています…", "Checking the branch…"),
+    .worktreePaletteReasonNoRemote: (
+      "ローカルに %@ を指す remote がありません。git remote add で追加すると開けます。",
+      "No local remote points to %@. Add one with git remote add to open it."
+    ),
+    .worktreePaletteReasonNoRemoteShort: ("%@ を指す remote がありません", "no remote for %@"),
+    .worktreePaletteReasonHeadRepoGone: (
+      "PR の head のリポジトリが削除されています。", "The PR’s head repository has been deleted."
+    ),
+    .worktreePaletteReasonHeadRepoGoneShort: (
+      "head のリポジトリが削除されています", "head repository deleted"
+    ),
+    .worktreePaletteReasonUnverified: (
+      "ローカルのブランチ %@ が、この PR の head と同じブランチか確かめられません。push 先の remote を確かめてください。",
+      "Can’t confirm that local branch %@ is this PR’s head. Check its push remote."
+    ),
+    .worktreePaletteReasonUnverifiedShort: (
+      "同名のブランチ %@ を確かめられません", "can’t confirm branch %@"
+    ),
+    .worktreePaletteReasonNotFound: (
+      "ブランチ %@ がローカルに無く、fetch できる remote もありません。",
+      "Branch %@ isn’t available locally, and no remote can fetch it."
+    ),
+    .worktreePaletteReasonNotFoundShort: ("ブランチ %@ を fetch できません", "can’t fetch branch %@"),
+    .worktreePaletteReasonCannotCreate: (
+      "ブランチ %@ を作れません。同じ名前のブランチ、または作成先の worktree がすでにあります。",
+      "Can’t create branch %@. A branch with that name, or a worktree at its location, already exists."
+    ),
+    .worktreePaletteReasonCannotCreateShort: ("ブランチ %@ を作れません", "can’t create branch %@"),
   ]
 }

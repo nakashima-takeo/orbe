@@ -46,21 +46,16 @@ enum TaskWorktreeTarget: Equatable {
   /// 主の結び付き（Issue なら `issue/<N>`、PR ならその head）か、渡されたブランチ名から決まるブランチ。
   case branch(WorktreeBranchTarget)
 
-  /// 用意の仕方。タスクの worktree はそのディレクトリを開き、ブランチは事実の層の規則（`WorktreeRepoFacts.plan`）で
+  /// 用意の仕方。タスクの worktree はそのディレクトリを開き、ブランチは決め方の材料（`WorktreeBranchPlanner`）の規則で
   /// 決める。行き先が無ければ nil。
-  func plan(
-    worktrees: [GitWorktree], localBranches: [GitBranch], remoteBranches: [GitBranch],
-    newBranchRules: WorktreeNewBranchRules?
-  ) -> WorktreeBranchPlan? {
+  func plan(_ planner: WorktreeBranchPlanner) -> WorktreeBranchPlan? {
     switch self {
     case .none:
       nil
     case .worktree(let path):
       .open(.directory(path: path))
     case .branch(let target):
-      WorktreeRepoFacts.plan(
-        for: target, worktrees: worktrees, localBranches: localBranches,
-        remoteBranches: remoteBranches, newBranchRules: newBranchRules)
+      planner.plan(for: target)
     }
   }
 }

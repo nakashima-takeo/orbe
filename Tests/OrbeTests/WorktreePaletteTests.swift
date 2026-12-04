@@ -104,7 +104,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testEnterOpensTheMainWorktree() {
     let p = makeModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     p.activate()
     XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
   }
@@ -113,14 +113,14 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testActivateAtRowSelectsAndExecutesSameRow() {
     let p = makeModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     p.activate(at: 4)  // feat/mcp-automation の行をタップ
     XCTAssertEqual(p.selected, 4, "タップで選択もその行へ移る")
     XCTAssertEqual(executed, [.localBranch(name: "feat/mcp-automation")])
 
     // ↵（選択行の決定）と同一の結果になる＝クリック用の別経路を持たない。
     var byEnter: [WorktreeDestination] = []
-    p.onExecute = { byEnter.append($0) }
+    p.onExecute = { destination, _ in byEnter.append(destination) }
     p.activate()
     XCTAssertEqual(byEnter, executed)
   }
@@ -129,7 +129,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testActivateBlockedWhilePreparing() {
     let p = makeModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     p.isPreparing = true
     p.activate(at: 3)
     p.activate()
@@ -141,7 +141,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testActivateOutOfRangeIsSafe() {
     let p = makeModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     p.activate(at: 99)
     XCTAssertEqual(executed, 0)
     XCTAssertEqual(p.selected, 0)
@@ -154,7 +154,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = WorktreePaletteModel()
     p.setTargets(agents: [], defaultCommand: nil)
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
 
     p.activate()
     XCTAssertTrue(executed.isEmpty, "行が決まるまで実行しない")
@@ -171,7 +171,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testEnterBeforeTheFirstListInANonGitPlaceOpensThisDirectory() {
     let p = WorktreePaletteModel()
     var executed: [WorktreeDestination] = []
-    p.onExecute = { executed.append($0) }
+    p.onExecute = { destination, _ in executed.append(destination) }
     p.activate()
 
     p.source = .directory("/tmp/plain")
@@ -186,7 +186,7 @@ final class WorktreePaletteTests: OrbeTestCase {
   func testHoverFollowsSelectionWithoutExecuting() {
     let p = makeModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     p.inputModality = .pointer
     p.hoverSelect(3)
     XCTAssertEqual(p.selected, 3, "ホバーで選択が追従する")

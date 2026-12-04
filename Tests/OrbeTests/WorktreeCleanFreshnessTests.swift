@@ -229,7 +229,7 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
   {
     WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate, tabs: tabs)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, tabs: tabs, openLists: .idle())
   }
 
   /// `origin` を持ち、push 済みブランチの remote 側が消えている（prune で `[gone]` が立つ）形。

@@ -47,7 +47,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
 
   private func input(
     issues: [GitHubOpenItem] = [], pullRequests: [GitHubOpenItem] = [], tasks: [TaskItem] = [],
-    login: String? = "me", reviewRequests: Set<Int>? = [], filters: Set<TaskGitHubFilter> = [],
+    login: String? = "me", reviewRequests: Set<Int>? = [], filters: Set<GitHubItemFilter> = [],
     query: String = "", expanded: Set<GitHubItemKind> = [], loading: Set<GitHubItemKind> = []
   ) -> TaskPaletteGitHubRows.Input {
     TaskPaletteGitHubRows.Input(
@@ -171,7 +171,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   func testFiltersSelectByLoginAndTheReviewRequestSearch() {
     let issues = [issue(1, assignees: ["ME"]), issue(2, author: "me"), issue(3)]
     let pullRequests = [pr(10), pr(11, teams: ["o/core"]), pr(12, author: "Me")]
-    func rows(_ filters: Set<TaskGitHubFilter>) -> [Shape] {
+    func rows(_ filters: Set<GitHubItemFilter>) -> [Shape] {
       shape(
         input(
           issues: issues, pullRequests: pullRequests, reviewRequests: [10, 11], filters: filters))

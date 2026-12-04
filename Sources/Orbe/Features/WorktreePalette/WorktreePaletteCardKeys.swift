@@ -75,6 +75,7 @@ enum WorktreePaletteCardKeys {
     case .tab: model.cycleTarget()
     case .escape: model.exitOrCancelClean()
     case .rightArrow, KeyEquivalent("o"): break
+    case KeyEquivalent("i") where press.modifiers == .command: break
     default: return .ignored
     }
     return .handled

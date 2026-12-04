@@ -24,15 +24,17 @@ import SwiftUI
   }
   /// 掃除の状態。パレットを開いている間ずっと保つ。
   let clean = WorktreeCleanModel()
-  /// 最新化画面の状態。入るたびにブランチの事実（遅れと相対日時）から作り直し、出るときに捨てる。
-  private(set) var refresh: WorktreePaletteRefreshModel?
-  /// ベースを選ぶ画面の状態。入るたびに候補から作り直し、出るときに捨てる。
-  private(set) var basePicker: WorktreeBasePickerModel?
+  /// 右ペインに重なっている画面。入るたびに作り直し、出るときに捨てる。書くのは `enter(_:)` と `leaveSubscreen()` だけ。
+  private(set) var subscreen: WorktreePaletteSubscreen?
   /// 選択とホバー追従ガード（汎用パレットと共有する `ModalSelection`）。
-  private var selection = ModalSelection(0)
-  /// 選択が入力の規則（`defaultSelection`）に従っている。入力やカテゴリが変わると true になり、ユーザーが選択を
-  /// 動かすと false になる——データの到着や有効性の答えで選択を動かしてよいのは、true の間だけ。
+  private var selection = ModalSelection(0) {
+    didSet { updateSelectedItemPlan() }
+  }
+  /// 選択が入力の規則（`defaultSelection`）に従っている。入力・カテゴリ・チップが変わると true になり、ユーザーが選択を
+  /// 動かすと false になる——git の事実の到着や有効性の答えで選択を動かしてよいのは、true の間だけ。
   private var selectionFollowsInput = true
+  /// 最後の一覧のソースの差し替えで、git の部分が変わったか（GitHub の部分だけが変わった差し替えでは選び直さない）。
+  private var lastSourceChangeTouchedGit = true
   /// パレットを開いた時刻（仮の名前の生成に使う。開いている間は動かさない）。
   let openedAt: Date
   /// クイック作成で作る仮の名前。作成行の規則が変わったときだけ作り直す——下部プレビューに出す名前と、↵ で
@@ -43,18 +45,26 @@ import SwiftUI
     self.openedAt = openedAt
   }
 
-  /// 右ペインの中身。最新化・ベースを選ぶ画面のモデルがあればその画面、無ければカテゴリが決める。
+  /// 右ペインの中身。重なっている画面があればその画面、無ければカテゴリが決める。
   var mode: WorktreePaletteMode {
-    if refresh != nil { return .refresh }
-    if basePicker != nil { return .basePicker }
-    return category == .clean ? .clean : .list
+    switch subscreen {
+    case .refresh?: .refresh
+    case .basePicker?: .basePicker
+    case nil: category == .clean ? .clean : .list
+    }
   }
 
-  /// git の列挙が一度完了した（false の間はスケルトン行を出す）。
-  var hasLoadedOnce: Bool { source != .loading }
+  /// 右ペインに画面を重ねる（重なっていた画面は捨てる）。
+  func enter(_ screen: WorktreePaletteSubscreen) {
+    subscreen = screen
+    focus()
+  }
 
-  /// 作成行の名前と作成先の衝突の規則。リポジトリでなければ nil。
-  var newBranchRules: WorktreeNewBranchRules? { source.repository?.rules }
+  /// 重なっている画面を捨てて一覧へ戻る。
+  func leaveSubscreen() {
+    subscreen = nil
+    focus()
+  }
 
   /// 可視行の中での位置を表す選択 index。ホバー追従以外の代入はモダリティを `.keyboard` へ戻す（→ `ModalSelection`）。
   var selected: Int {
@@ -90,6 +100,16 @@ import SwiftUI
   var targets: [WorktreePaletteTarget] = []
   /// ⇥ で巡回する選択起動先の index。初期は先頭。書くのは起動先の操作だけ。
   var selectedTargetIndex = 0
+  /// Issue・PR から agent を起動するとき、その番号と URL を最初の入力として渡すか（`⌘I`）。開いている間はすべての
+  /// Issue・PR に共通。
+  private(set) var passesFirstInput = true
+  /// オンの絞り込みチップ（Issues 用と PRs 用。開いている間だけ保つ）。
+  private(set) var issueFilters: Set<GitHubItemFilter> = []
+  private(set) var pullRequestFilters: Set<GitHubItemFilter> = []
+  /// 選んでいる Issue・PR の行で、↵ でどのブランチをどう用意するか（開く・作る・決まらない・扱えない）。PR は一覧の
+  /// ソースを組んだ時点の値を読む。Issue は選択か一覧のソースが変わったときに、一覧のソースが持つ決め方の材料
+  /// （`WorktreeBranchPlanner`）で 1 回計算する（作成先のディレクトリの確認を含むので、描画のたびに計算しない）。
+  private(set) var selectedItemPlan: WorktreeBranchPlan?
   /// 実行失敗の一時表示（palette は閉じない）。
   var errorMessage: String?
   /// 決定の後、行き先が決まるまでの待ち（`prepareDirectory` の実行中）の進捗表示フラグ（palette は閉じない）。
@@ -115,8 +135,11 @@ import SwiftUI
     facts: nil, picked: nil)
 
   var onDismiss: () -> Void = {}
-  /// プライマリ実行（↵／行タップ）。行き先を解決して agent を起動する。呼ぶのは `activate(at:)` だけ。
-  var onExecute: (WorktreeDestination) -> Void = { _ in }
+  /// プライマリ実行（↵／行タップ）。行き先を解決して起動する。最初の入力の元は、Issue・PR の行で `⌘I` がオンのとき
+  /// だけ渡る（文に組むかは起動先が決める）。呼ぶのは決定の経路（`activate(at:)` と項目の決着）だけ。
+  var onExecute: (WorktreeDestination, WorktreePaletteFirstInput.Subject?) -> Void = { _, _ in }
+  /// Issue・PR のページをブラウザで開く。
+  var onOpenURL: (URL) -> Void = { _ in }
   /// 入力が変わった。その名前がブランチ名として有効かを問う（答えは `applyBranchNameCheck`）。
   var onCheckBranchName: (String) -> Void = { _ in }
   /// 掃除の削除を実行する（⌘↵ と失敗分の再試行が共に通る）。中断用のトークンも一緒に渡す。
@@ -132,51 +155,6 @@ import SwiftUI
   /// scrim で閉じさせない状態（入力ロック中／掃除の削除実行中／最新化中）。
   var isBusy: Bool { isLocked || clean.phase == .deleting || refresh?.isBusy == true }
 
-  /// 最新化画面へ入る。Enter の解決経路が「fast-forward できる遅れ（upstream より遅れていて分岐していない）」を返したときだけ来る（判定は provider）。
-  /// 画面はブランチの事実（遅れと相対日時）だけから組む——どの行から入ったかに依らない。
-  func enterRefresh(sync: WorktreeBranchSync, relativeDate: String) {
-    refresh = WorktreePaletteRefreshModel(sync: sync, relativeDate: relativeDate)
-    focus()
-  }
-
-  /// 最新化画面の esc。選択・失敗では一覧へ戻る（カーソルは入った行のまま）。busy は無反応。
-  func exitRefresh() {
-    guard let refresh, !refresh.isBusy else { return }
-    leaveRefresh()
-  }
-
-  /// 作成の失敗を処理する唯一の経路（一覧の Enter・そのまま作成・最新化後の作成が共に通る）。
-  /// 理由はフッタに赤で出し、最新化画面に居たなら一覧へ戻す——ff は済んでいるので画面に残す事実が無い。
-  func failPreparation(_ message: String) {
-    isPreparing = false
-    errorMessage = message
-    if refresh != nil { leaveRefresh() }
-  }
-
-  private func leaveRefresh() {
-    refresh = nil
-    focus()
-  }
-
-  /// ベースを選ぶ画面へ入る。フォーカス先は一覧と同じ入力欄のまま（中身だけが替わる）。
-  func enterBasePicker() {
-    basePicker = WorktreeBasePickerModel(candidates: source.repository?.baseCandidates ?? [])
-    focus()
-  }
-
-  /// ベースを選ぶ画面の esc。選ばずに戻る。
-  func exitBasePicker() {
-    basePicker = nil
-    focus()
-  }
-
-  /// ベースを選ぶ画面の ↵。カーソルのブランチをベースに決めて一覧へ戻る。
-  func confirmBasePick() {
-    guard let name = basePicker?.selectedItem?.name else { return }
-    pickBase(name)
-    exitBasePicker()
-  }
-
   /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { focusToken &+= 1 }
 
@@ -187,13 +165,21 @@ import SwiftUI
   /// 可視行を平坦化（選択・フッター連動・スクロールの単位）。
   private(set) var items: [WorktreePaletteItem] = []
 
-  /// 左レールのすべて・Branches の件数。リポジトリでなければ nil。
-  private(set) var branchCount: Int?
+  /// 可視行の組み立ての結果のうち、行以外のもの（左レールの件数・チップの並び・GitHub の状態・カテゴリをまたぐ案内）。
+  private(set) var listOutput = WorktreePaletteListBuilder.Output()
+
+  /// 左レールの Branches の件数。リポジトリでなければ nil。
+  var branchCount: Int? { listOutput.branchCount }
 
   /// 左レールの掃除の件数（安全群の件数）。分類の完了前は nil。
   var cleanCandidateCount: Int? { classification.map(WorktreeCleanClassifier.candidateCount) }
 
   private func sourceChanged(from old: WorktreePaletteSource) {
+    if let new = source.repository, let old = old.repository {
+      lastSourceChangeTouchedGit = !new.hasSameGitFacts(as: old)
+    } else {
+      lastSourceChangeTouchedGit = true
+    }
     let rules = source.repository?.rules
     if rules != old.repository?.rules {
       provisionalName = rules.map { WorktreeProvisionalBranchName.make(at: openedAt, rules: $0) }
@@ -210,10 +196,27 @@ import SwiftUI
       WorktreePaletteListBuilder.Input(
         source: source, category: category, query: query, queryKind: queryKind,
         gitAnswer: branchNameAnswer, provisionalName: provisionalName,
-        mainAliases: Self.mainAliases))
+        mainAliases: Self.mainAliases, issueFilters: issueFilters,
+        pullRequestFilters: pullRequestFilters))
     visibleSections = output.sections
     items = output.sections.flatMap(\.items)
-    branchCount = output.branchCount
+    var rest = output
+    rest.sections = []
+    listOutput = rest
+    updateSelectedItemPlan()
+  }
+
+  /// 入力の規則で選んだ Issue・PR の行が、作成行を出すかの答えを待っている。すべて・Branches では作成行が Issue・PR
+  /// より先に選ばれるので、作成行が現れうる間は、選んでいる Issue・PR の行は決まっていない。
+  var isItemRowAwaitingCreateRow: Bool {
+    selectionFollowsInput && isCreateRowUndecided && selectedItem?.gitHubItem != nil
+      && (category == .all || category == .branches)
+  }
+
+  /// 選んでいる行の用意の仕方を求め直す（変わったときだけ書く）。
+  private func updateSelectedItemPlan() {
+    let plan = selectedItem.flatMap(itemPlan)
+    if plan != selectedItemPlan { selectedItemPlan = plan }
   }
 
   /// 本体の行に一致させる語（「本体」の全言語の表記）。
@@ -221,20 +224,15 @@ import SwiftUI
     L10n.string(.worktreePaletteMainTag, $0)
   }
 
-  /// 選択中の行（フッターと下部プレビューが表示に使う）。
-  var selectedItem: WorktreePaletteItem? {
-    items.indices.contains(selected) ? items[selected] : nil
-  }
-
   /// 決定の唯一の経路（↵ と行タップが共に通る）。入力ロック中・範囲外では実行しない。
   /// 選択を対象行へ確定してから、同じ行のアクションをそのまま実行する（選択更新と実行の対象がずれない）。
-  /// 外（`onExecute`）へ渡すのは行き先だけ。ベースが「ほか…」の作成はベースを選ぶ画面へ入る。
+  /// 外（`onExecute`）へ渡すのは行き先と最初の入力の元だけ。ベースが「ほか…」の作成はベースを選ぶ画面へ入る。
   func activate(at index: Int) {
     guard !isLocked, items.indices.contains(index) else { return }
     select(index)
     switch items[index].action {
     case .open(let destination):
-      onExecute(destination)
+      onExecute(destination, nil)
     case .createBranch(let name):
       // 表示するかが決まらない作成行は、↵ と同じく作成の意図として保留する。
       guard !isCreateRowUndecided else {
@@ -243,7 +241,10 @@ import SwiftUI
       }
       guard let choice = selectedBaseChoice else { return }
       guard let base = choice.base else { return enterBasePicker() }
-      onExecute(.newBranch(name: name, base: base))
+      onExecute(.newBranch(name: name, base: base), nil)
+    case .startItem:
+      guard let item = items[index].gitHubItem, let start = itemStart(item) else { return }
+      startItem(start)
     }
   }
 
@@ -272,8 +273,17 @@ import SwiftUI
   /// 後は差し替え前に選択していた行を同じアクションで探し直す（裏の列挙の引き直しで行数が変わっても選択が
   /// 別の行を指さない）。見つからなければ範囲へ収める。最後に保留した ↵ を決着させる。
   /// 裏の更新はユーザーの意図ではないのでモダリティを奪わない（→ `ModalSelection.restore`）。
+  /// GitHub の部分だけが変わった差し替え（一覧のページ・自分・PR の答えの到着）では、ユーザーが動かしたかに依らず同じ
+  /// アクションの行を保ち、その行が無くなったときと、まだ何も選べていなかったときだけ規則で選ぶ——打ち終えて ↵ を押す直前に
+  /// 届いたページで選択が別の行へ移り、別の Issue で起動するのを防ぐ。
   func restoreSelection(matching action: WorktreePaletteAction?) {
-    reselect(previous: action)
+    if lastSourceChangeTouchedGit {
+      reselect(previous: action)
+    } else if let action, let index = items.firstIndex(where: { $0.action == action }) {
+      selection.restore(index)
+    } else {
+      selection.restore(defaultSelection)
+    }
     settlePendingActivation()
   }
 
@@ -296,15 +306,10 @@ import SwiftUI
     onCheckBranchName(name)
   }
 
-  /// 入力の規則による選択。入力が空なら先頭の行。既存一致ならその名前のブランチの行、無ければ一致した既存の
-  /// 行の先頭、それも無ければ作成行。
+  /// 入力の規則による選択（→ `WorktreePaletteSelectionRule`）。
   private var defaultSelection: Int {
-    if case .existing(let name) = queryKind,
-      let index = items.firstIndex(where: { $0.isBranch(named: name) })
-    {
-      return index
-    }
-    return items.firstIndex { !$0.isCreate } ?? 0
+    WorktreePaletteSelectionRule.index(
+      in: items, query: query, category: category, queryKind: queryKind)
   }
 
   /// 打った名前の有効性の答えが届いた。古い問い（今の入力と違う名前）への答えは捨てる。
@@ -330,7 +335,7 @@ import SwiftUI
   /// 左レールの切り替えをロックしている（作成中・保留した ↵ の待ち・最新化の確認・ベースを選ぶ画面・掃除の削除中
   /// と一部失敗）。git の外ではカテゴリが無い。
   var isCategoryLocked: Bool {
-    isLocked || refresh != nil || basePicker != nil
+    isLocked || subscreen != nil
       || (category == .clean && clean.phase != .selecting) || source.repository == nil
   }
 
@@ -342,6 +347,26 @@ import SwiftUI
     guard !isCategoryLocked else { return }
     pane = .list
     setCategory(category)
+  }
+
+  /// 絞り込みチップのクリック。今のカテゴリ（Issues・PRs）のチップを切り替え、ペインを一覧へ移し、選択を入力の規則へ戻す。
+  func toggleFilter(_ filter: GitHubItemFilter) {
+    guard !isLocked else { return }
+    switch category {
+    case .issues: issueFilters.formSymmetricDifference([filter])
+    case .pullRequests: pullRequestFilters.formSymmetricDifference([filter])
+    case .all, .branches, .clean: return
+    }
+    pane = .list
+    refreshVisible()
+    selectionFollowsInput = true
+    selected = defaultSelection
+  }
+
+  /// `⌘I`。一覧を操作していて、選んでいる行で最初の入力を渡すかを選べるときだけ、それを切り替える。
+  func toggleFirstInput() {
+    guard !isLocked, mode == .list, activePane == .list, offersFirstInput else { return }
+    passesFirstInput.toggle()
   }
 
   /// 前／次のカテゴリ（端で回る）。
@@ -370,23 +395,5 @@ import SwiftUI
     selectionFollowsInput = true
     selected = defaultSelection
     if crossesClean { focus() }
-  }
-}
-
-extension WorktreePaletteItem {
-  /// その名前のブランチの行か（本体が checkout しているブランチ・ブランチ名・リモートブランチが作るローカル名）。
-  func isBranch(named name: String) -> Bool {
-    switch kind {
-    case .main(let main): main.branch == name
-    case .branch(let item):
-      if item.name == name {
-        true
-      } else if case .remoteBranch = item.destination {
-        GitBranch.localName(fromRemote: item.name) == name
-      } else {
-        false
-      }
-    case .directory, .quickCreate, .create: false
-    }
   }
 }

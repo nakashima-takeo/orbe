@@ -26,12 +26,18 @@ enum WorktreePaletteRefreshPhase: Equatable {
   let sync: WorktreeBranchSync
   /// ブランチの相対コミット日時（「そのまま作成」の説明に使う）。
   let relativeDate: String
+  /// この画面へ入った決定の最初の入力の元（2 択のどちらで決着しても、同じ起動に渡す）。
+  let firstInput: WorktreePaletteFirstInput.Subject?
   private(set) var choice: WorktreePaletteStaleChoice = .refreshed
   private(set) var phase: WorktreePaletteRefreshPhase = .choosing
 
-  init(sync: WorktreeBranchSync, relativeDate: String) {
+  init(
+    sync: WorktreeBranchSync, relativeDate: String,
+    firstInput: WorktreePaletteFirstInput.Subject? = nil
+  ) {
     self.sync = sync
     self.relativeDate = relativeDate
+    self.firstInput = firstInput
   }
 
   /// 入力を受け付けない相（fetch は中断できないので、中断できる顔をしない）。

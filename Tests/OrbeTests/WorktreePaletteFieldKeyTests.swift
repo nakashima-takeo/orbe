@@ -99,7 +99,7 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
   func testTheRailIgnoresRowOperations() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     var executed = 0
-    model.onExecute = { _ in executed += 1 }
+    model.onExecute = { _, _ in executed += 1 }
     model.move(1)
     XCTAssertTrue(model.isCreateRowSelected, "前提: クイック作成の行")
     model.focusRail()

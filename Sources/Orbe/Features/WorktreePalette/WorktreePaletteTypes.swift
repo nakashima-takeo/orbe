@@ -1,14 +1,22 @@
 import Foundation
 
-/// 決定（↵／行タップ）の対象。外（`onExecute`）へ届くのは行き先だけで、ベースを選ぶ画面へ入る決定は
-/// パレットの中で処理する。
+/// 決定（↵／行タップ）の対象。外（`onExecute`）へ届くのは行き先と最初の入力の元だけで、ベースを選ぶ画面へ入る
+/// 決定と、行き先がまだ決まらない決定の預かりはパレットの中で処理する。
 enum WorktreePaletteAction: Equatable {
   case open(WorktreeDestination)
   /// 新しいブランチ。ベースは行ではなく下部プレビューのベースの選択が決める（決定の時点で読む）。
   case createBranch(name: String)
+  /// Issue・PR から始める。行き先は決定の時点の決め方の材料で決める。
+  case startItem(kind: GitHubItemKind, number: Int)
 }
 
-/// worktree パレットの右ペインの中身。カテゴリと、最新化・ベースを選ぶ画面のモデルの有無から導く。
+/// 右ペインに重なる画面とその状態。同時に重なるのは 1 つだけ。
+enum WorktreePaletteSubscreen {
+  case refresh(WorktreePaletteRefreshModel)
+  case basePicker(WorktreeBasePickerModel)
+}
+
+/// worktree パレットの右ペインの中身。カテゴリと、重なっている画面（`WorktreePaletteSubscreen`）から導く。
 enum WorktreePaletteMode: Equatable {
   case list, clean
   /// 遅れたローカルブランチを最新化してから開くかを選ぶ画面。

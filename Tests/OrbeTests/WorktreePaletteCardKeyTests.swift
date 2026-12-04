@@ -128,7 +128,7 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
   func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     var executed: [WorktreeDestination] = []
-    model.onExecute = { executed.append($0) }
+    model.onExecute = { destination, _ in executed.append(destination) }
     let window = mount(model)
 
     send(36, "\r", repeating: true, to: window)

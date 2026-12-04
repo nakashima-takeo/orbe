@@ -181,9 +181,11 @@ struct WorktreePaletteCard: View {
     return Binding(get: { model.query }, set: { if !model.isLocked { model.query = $0 } })
   }
 
+  /// リポジトリの中では Issue・PR も探せることを言う。
   private var placeholderKey: L10nKey {
-    model.mode == .basePicker
-      ? .worktreePaletteBaseQueryPlaceholder : .worktreePaletteQueryPlaceholder
+    if model.mode == .basePicker { return .worktreePaletteBaseQueryPlaceholder }
+    return model.source.repository == nil
+      ? .worktreePaletteQueryPlaceholder : .worktreePaletteRepoQueryPlaceholder
   }
 
   // MARK: - 右ペイン
@@ -191,6 +193,11 @@ struct WorktreePaletteCard: View {
   @ViewBuilder private var rightPane: some View {
     switch model.mode {
     case .list:
+      if let bar = model.listOutput.chipBar {
+        WorktreePaletteChipBarView(bar: bar) { filter in
+          model.toggleFilter(filter)
+        }
+      }
       list
       WorktreePalettePreview(model: model)
         .contentShape(Rectangle())
@@ -226,6 +233,12 @@ struct WorktreePaletteCard: View {
               case .item(let index, let item): itemRow(index, item)
               }
             }
+            gitHubNote
+            if let count = model.listOutput.crossCategoryCount {
+              WorktreePaletteCrossCategoryHint(count: count) {
+                model.selectCategory(.all)
+              }
+            }
           } else {
             // 初回ロード（最初の rebuild）まで、候補行の形をした非対話プレースホルダで空フレームを埋める。
             ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
@@ -259,8 +272,26 @@ struct WorktreePaletteCard: View {
       onPickBase: {
         model.focusList()
         model.pickBase(forRowAt: index)
+      },
+      now: model.openedAt, viewerLogin: model.source.repository?.gitHub.login,
+      onOpenInBrowser: {
+        if let item = item.gitHubItem { model.openInBrowser(item) }
       }
     )
+  }
+
+  /// Issues・PRs の一覧の場所の状態（スケルトン行か注記）。
+  @ViewBuilder private var gitHubNote: some View {
+    switch model.listOutput.gitHubNote {
+    case .loading?:
+      ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
+        WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
+      }
+    case .some(let note):
+      WorktreePaletteEmptyNote(text: note.text(l10n))
+    case nil:
+      EmptyView()
+    }
   }
 
   /// git の外の 1 行（カード全幅・内容の高さ）。
@@ -293,6 +324,8 @@ struct WorktreePaletteCard: View {
     switch title {
     case .newBranch: "New branch"
     case .branches(let repository): "Branches · \(repository)"
+    case .issues: "Issues"
+    case .pullRequests: "Pull requests"
     }
   }
 

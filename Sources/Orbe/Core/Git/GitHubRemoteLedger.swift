@@ -109,4 +109,15 @@ struct GitHubBranchIdentities {
     GitHubRemoteLedger.Resolved.identity(
       resolved.repository(forPushRemote: localBranches[name]?.pushRemote), branch: name)
   }
+
+  /// リモートブランチ（`origin/feat/x`）。その remote が指すリポジトリの、remote 名を除いた名前のブランチ。remote 名の
+  /// 切り出しは `GitBranch.localName(fromRemote:)` と同じく最初の `/` まで（`/` を含む remote 名は読み違える）。
+  func remote(_ name: String) -> GitHubBranchIdentity {
+    guard let slash = name.firstIndex(of: "/"), let repositories = resolved.repositories else {
+      return .unverified
+    }
+    return GitHubRemoteLedger.Resolved.identity(
+      repositories[String(name[..<slash])] ?? .unverified,
+      branch: GitBranch.localName(fromRemote: name))
+  }
 }
