@@ -9,11 +9,19 @@ import XCTest
 /// 壊れると何が起きるか: パレットに Issue・PR が出ない、または置き場の更新が届いても再描画しない。別の worktree から
 /// 開くと別の基点で解決し直す。他人の fork の同名ブランチの PR が、未 checkout のブランチやリモートブランチの行に付く。
 extension WorktreePaletteRemoteLedgerProviderTests {
-  /// 開いた基点を記録し、1 つの PR 一覧を返す置き場。
+  /// 置き場を開いた基点を記録し、1 つの PR 一覧を、テストが `deliver()` を呼んだときに返す（gh と同じく、置き場を
+  /// 開いた後に届く）。
   private final class Store {
     private(set) var roots: [String] = []
     var pullRequests: [GitHubOpenItem] = []
     let viewer = GitHubViewer(login: "me")
+    private var pending: [() -> Void] = []
+
+    func deliver() {
+      let deliveries = pending
+      pending = []
+      deliveries.forEach { $0() }
+    }
 
     func lists() -> GitHubOpenLists {
       GitHubOpenLists(
@@ -23,8 +31,10 @@ extension WorktreePaletteRemoteLedgerProviderTests {
             completion(.success(GitHubRepoName(nameWithOwner: "me/r")))
           },
           openItems: { _, kind, page, finished in
-            page(kind == .pr ? self.pullRequests : [])
-            finished(true)
+            self.pending.append {
+              page(kind == .pr ? self.pullRequests : [])
+              finished(true)
+            }
           },
           reviewRequests: { _, _ in }, addSelf: { _, _, _, _ in }),
         viewer: viewer)
@@ -67,8 +77,15 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     provider.load()
     XCTAssertTrue(
       waitUntil(20) {
+        guard case .settled = provider.facts.remoteLedger else { return false }
+        return model.source.repository?.gitHub.repo == mine && provider.facts.remoteFetchLanded
+          && model.classification != nil && !provider.classificationPending
+      }, "前提: 台帳・fetch・掃除の分類が着地し、置き場がリポジトリを解決している")
+    store.deliver()
+    XCTAssertTrue(
+      waitUntil(20) {
         model.source.repository?.gitHub.branchPullRequests[.remote("origin/topic")] != nil
-      }, "前提: 台帳が確定し、届いた PR が重なる")
+      }, "台帳の確定の後に届いた PR の一覧も、一覧の元に反映する")
 
     let gitHub = try XCTUnwrap(model.source.repository?.gitHub)
     XCTAssertEqual(store.roots, [root], "基点は本体の worktree")
