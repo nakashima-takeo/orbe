@@ -63,7 +63,7 @@ final class EditorDiff {
   /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回。版の本文を作り直しても待ち直さない）。
   private(set) var hasBeenShown = false
   /// 見せるよう頼まれた行（初めての位置を決めた後に、行の並びを面へ載せたときに送る）。
-  var lineReveal: DiffLine?
+  var lineReveal: (line: DiffLine, motion: ScrollMotion)?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
   /// 新しい側の版の面を作り直したとき、新しい面で先頭に置く所。

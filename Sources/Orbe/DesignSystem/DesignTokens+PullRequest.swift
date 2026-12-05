@@ -152,6 +152,9 @@ extension Theme.Color {
   static let editorPrThreadGround = prDynAB(light: (0xffffff, 0.85), dark: (0x1e1a26, 0.85))
   static let editorPrThreadBorder = accentPrimary.withAlphaComponent(0.35)
   static let editorPrThreadShadow = prDynAB(light: (0x5a4696, 0.35), dark: (0x000000, 0.35))
+  /// 強調しているスレッドの箱の外側の輪（accent の α .25）と影（黒の α .3）。
+  static let editorPrThreadHighlightRing = accentPrimary.withAlphaComponent(0.25)
+  static let editorPrThreadHighlightShadow = NSColor.black.withAlphaComponent(0.3)
   /// インラインコードの地（accent の α .12）。
   static let editorPrInlineCode = accentPrimary.withAlphaComponent(0.12)
   /// 入力欄のフォーカスのある枠（accent の α .6）と、その中の選択の地。
@@ -231,6 +234,11 @@ extension Theme.Layout {
   static let editorPrThreadRadius: CGFloat = 9
   static let editorPrThreadShadowY: CGFloat = 8
   static let editorPrThreadShadowBlur: CGFloat = 22
+  /// 強調しているスレッドの箱——内側の枠 1.5（accent.bright）・外側の輪 3・影 0 10 26。
+  static let editorPrThreadHighlightStroke: CGFloat = 1.5
+  static let editorPrThreadHighlightRing: CGFloat = 3
+  static let editorPrThreadHighlightShadowY: CGFloat = 10
+  static let editorPrThreadHighlightShadowBlur: CGFloat = 26
   static let editorPrThreadHead: CGFloat = 34
   static let editorPrThreadPadX: CGFloat = 12
   static let editorPrThreadGap: CGFloat = 8
@@ -359,4 +367,9 @@ extension Theme.Opacity {
   static let editorPrPopupRef: Double = 0.2
   static let editorPrPopupBand: Double = 0.1
   static let editorPrPopupBandLine: Double = 0.3
+}
+
+extension Theme.Motion {
+  /// 見せるよう頼まれたスレッドを強調しておく時間（秒）。
+  static let editorPrThreadHighlight: Double = 2
 }

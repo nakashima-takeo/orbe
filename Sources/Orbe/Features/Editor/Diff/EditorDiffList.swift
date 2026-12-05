@@ -23,10 +23,10 @@ final class EditorDiffList {
     var folding = EditorDiff.Folding()
   }
 
-  /// 見せる頼み。
+  /// 見せる頼み。スレッドは、`highlight` なら見せた後にしばらく強調する。
   enum RevealTarget {
     case line(DiffLine)
-    case thread(String, comment: String)
+    case thread(String, comment: String, highlight: Bool = false)
   }
 
   let shape: Shape
@@ -38,6 +38,9 @@ final class EditorDiffList {
   let makeDiff: (EditorDiff.Key) throws -> EditorDiff
   let index: [EditorDiff.Key: Int]
   var states: [EditorDiff.Key: SectionState] = [:]
+  /// ファイルごとの、区画の畳みを最後に印へ合わせたときの確認済みの印（`files` の順。合わせていなければ nil。→
+  /// `followMarks`）。
+  var marks: [Bool?]
   /// 用意している区画の差分 1 つ。
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
   var headers: [EditorDiff.Key: DiffHeaderZone] = [:]
@@ -107,6 +110,7 @@ final class EditorDiffList {
     self.surfaces = surfaces
     self.makeDiff = makeDiff
     index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
+    marks = Array(repeating: nil, count: files.count)
     layout = StackLayout(
       divider: StackLayout.Divider(
         width: Theme.Stroke.hairline, color: EditorStyle.hairline(Theme.Opacity.editorDiffDivider),
@@ -264,9 +268,10 @@ final class EditorDiffList {
     refreshHeader(key)
   }
 
-  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、区画の頭を上端へ送り、その差分 1 つが行の
-  /// 並びを面へ載せた後に、行またはスレッドを見える位置へ送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
-  func reveal(_ target: RevealTarget, in key: EditorDiff.Key) {
+  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、その差分 1 つが行の並びを面へ載せた後に、
+  /// 行またはスレッドを見える位置へ送り方 `motion` で送る。一瞬なら先に区画の頭を上端へ送る。なめらかなら区画の頭へは送らず、
+  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
+  func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
     guard index[key] != nil else { return }
     let wasCollapsed = isCollapsed(key)
     perform {
@@ -276,14 +281,16 @@ final class EditorDiffList {
       }
       revealing = key
       if presented != nil, prepared[key] == nil { prepare(key) }
-      if shape == .files { stack.scroll(toSection: AnyHashable(key)) }
+      if shape == .files, motion == .instant { stack.scroll(toSection: AnyHashable(key)) }
     }
     if wasCollapsed { refreshHeader(key) }
-    guard let diff = prepared[key] else { return }
+    guard let diff = prepared[key] else { return revealDidFail(in: key, motion: motion) }
     switch target {
-    case .line(let line): diff.requestReveal(line)
-    case .thread(let thread, let comment):
-      diff.comments?.requestReveal(thread: thread, comment: comment)
+    case .line(let line): diff.requestReveal(line, motion: motion)
+    case .thread(let thread, let comment, let highlight):
+      guard let comments = diff.comments else { return revealDidFail(in: key, motion: motion) }
+      comments.requestReveal(
+        thread: thread, comment: comment, motion: motion, highlight: highlight)
     }
   }
 
@@ -345,7 +352,7 @@ final class EditorDiffList {
     }
   }
 
-  private func refreshHeader(_ key: EditorDiff.Key) {
+  func refreshHeader(_ key: EditorDiff.Key) {
     guard let zone = headers[key] else { return }
     zone.update(headerValue(key))
     if zone.value != nil { derivedHeaders.insert(key) }

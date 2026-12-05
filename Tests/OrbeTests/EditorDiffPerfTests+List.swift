@@ -44,7 +44,7 @@ extension EditorDiffPerfTests {
       EditorDiff.Key(root: repo.root, path: String(format: "f%05d.swift", $0), kind: .staged)
     }
     let surfaces = editor.surfaces
-    let texts = Self.listTexts
+    let texts = ListPerfSource.sample
     var opened: EditorDiffList?
     let open = try mainTime {
       let list = try EditorDiffList(
@@ -111,28 +111,4 @@ extension EditorDiffPerfTests {
   private static func firstVisible(_ list: EditorDiffList) -> EditorDiff.Key? {
     list.stack.visibleSections.first?.base as? EditorDiff.Key
   }
-
-  /// 一覧の区画の両側——60 行の本文と、その 30 行目を書き換えたもの。
-  private static let listTexts: EditorDiff.SideTexts = {
-    let lines = (0..<60).map { "let value\($0) = compute(\($0))" }
-    var changed = lines
-    changed[30] = "let value30 = compute(30) + 1"
-    return EditorDiff.SideTexts(
-      old: lines.joined(separator: "\n") + "\n", new: changed.joined(separator: "\n") + "\n")
-  }()
-}
-
-/// 両側とも決まった版の本文を返す出どころ（git を読まない）。
-@MainActor
-private final class ListPerfSource: EditorDiffSource {
-  var onChange: ((EditorDiff.SourceChange) -> Void)?
-  private let texts: EditorDiff.SideTexts
-
-  init(_ texts: EditorDiff.SideTexts) {
-    self.texts = texts
-  }
-
-  func resolve() -> EditorDiff.Resolution { .revisions(texts) }
-
-  var isCaughtUp: Bool { true }
 }

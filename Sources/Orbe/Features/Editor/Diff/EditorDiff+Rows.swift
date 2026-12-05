@@ -141,7 +141,7 @@ extension EditorDiff {
   }
 
   /// 見せている面（並列なら左右とも）が大きさを持っている。
-  private var surfacesAreSized: Bool {
+  var surfacesAreSized: Bool {
     guard newSurface?.viewport.visibleLines ?? 0 > 0 else { return false }
     return presented != .side || oldSurface?.viewport.visibleLines ?? 0 > 0
   }

@@ -143,6 +143,8 @@ extension PullRequestState {
     /// 最後に読めたレビューのやりとりの、未解決のスレッド（並びは未送信のコメントと同じ）と、解決済みのスレッドの数。
     let unresolvedThreads: [UnresolvedThread]
     let resolvedThreadCount: Int
+    /// ファイルごとの、未解決のスレッドの数。
+    let unresolvedCounts: [String: Int]
     /// 今の diff に置けない未解決のスレッドの数。
     let outdatedThreadCount: Int
     /// ファイルごとの、今の diff に置けるスレッドのコメントの総数。
@@ -151,8 +153,8 @@ extension PullRequestState {
     let answers: [String: PlacementAnswer]
 
     static let empty = Placements(
-      pendingComments: [], unresolvedThreads: [], resolvedThreadCount: 0, outdatedThreadCount: 0,
-      commentCounts: [:], answers: [:])
+      pendingComments: [], unresolvedThreads: [], resolvedThreadCount: 0, unresolvedCounts: [:],
+      outdatedThreadCount: 0, commentCounts: [:], answers: [:])
 
     /// 一覧の並び——パスの順 → 終わりの行の順（行を持たないものはそのファイルの最後）→ 書いた時刻の順。
     private static func precedes(
@@ -208,6 +210,9 @@ extension PullRequestState {
           createdAt: comment.createdAt, isPlaceable: placement(thread) != .unplaceable)
       }
       resolvedThreadCount = threads.count(where: \.isResolved)
+      var unresolved: [String: Int] = [:]
+      for thread in unresolvedThreads { unresolved[thread.path, default: 0] += 1 }
+      unresolvedCounts = unresolved
       outdatedThreadCount = threads.count { !$0.isResolved && placement($0) == .unplaceable }
       var counts: [String: Int] = [:]
       for thread in threads where placement(thread) == .placeable {
@@ -219,12 +224,13 @@ extension PullRequestState {
 
     private init(
       pendingComments: [PendingComment], unresolvedThreads: [UnresolvedThread],
-      resolvedThreadCount: Int, outdatedThreadCount: Int, commentCounts: [String: Int],
-      answers: [String: PlacementAnswer]
+      resolvedThreadCount: Int, unresolvedCounts: [String: Int], outdatedThreadCount: Int,
+      commentCounts: [String: Int], answers: [String: PlacementAnswer]
     ) {
       self.pendingComments = pendingComments
       self.unresolvedThreads = unresolvedThreads
       self.resolvedThreadCount = resolvedThreadCount
+      self.unresolvedCounts = unresolvedCounts
       self.outdatedThreadCount = outdatedThreadCount
       self.commentCounts = commentCounts
       self.answers = answers

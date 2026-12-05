@@ -8,8 +8,8 @@ import XCTest
 
 /// 概要の一覧の flow（fixture は `PrFixtures` の PR #131——レビューの修正依頼と承認・チェックの失敗 1・未解決のスレッド 2・
 /// 解決済み 4——と、先頭に概要の絵の区画を置いた PR の全変更ファイルの一覧）。開いた直後（Dark）、説明を開いた所、チェックの
-/// 一覧を開いた所、題を選んだ所（選択の地）、本体（エディターの右の、一覧を出す領域）が狭い所、Light の外観、変更
-/// ファイルが 0 の PR（概要だけの一覧）を撮る。
+/// 一覧を開いた所、題を選んだ所（選択の地）、本体（エディターの右の、一覧を出す領域）が狭い所、Light の外観、未解決の
+/// スレッドへなめらかに送って強調した所、変更ファイルが 0 の PR（概要だけの一覧）を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorPrOverviewList() throws {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -47,6 +47,13 @@ extension DesignFlowSnapshotTests {
             try stage.resize(width: 1100)
             stage.window.appearance = NSAppearance(named: .aqua)
             try stage.settle()
+          }
+        ),
+        (
+          "thread_revealed",
+          {
+            stage.window.appearance = NSAppearance(named: .darkAqua)
+            try stage.revealThread()
           }
         ),
         (
@@ -112,6 +119,18 @@ private final class OverviewStage {
     let lead = try XCTUnwrap(try list().lead)
     let entry = try XCTUnwrap(stack.drawnEntry(of: ObjectIdentifier(lead)))
     stack.beginTextSelection(entry, text: "title", offset: 0, clicks: 3, extending: false)
+    try settle()
+  }
+
+  /// README.md の未解決のスレッドへなめらかに送って強調し、強調が出ている間に撮れるよう、強調が出るまで待つ。
+  func revealThread() throws {
+    let list = try list()
+    let readme = try XCTUnwrap(list.files.first { $0.path == "README.md" })
+    list.reveal(
+      .thread("T_ren", comment: "C_21", highlight: true), in: readme, motion: .editorSmooth)
+    pumpMain(
+      until: { list.diff(of: readme)?.comments?.zone(thread: "T_ren")?.isHighlighted == true },
+      "スレッドへ送って強調する")
     try settle()
   }
 

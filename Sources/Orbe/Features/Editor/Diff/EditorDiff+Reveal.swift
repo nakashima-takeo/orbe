@@ -4,32 +4,35 @@ import OrbeEditorCore
 /// 頼まれた行とスレッドを見せる——見せるよう頼まれた行（`lineReveal`）と、コメントの層が置いたスレッドの絵を、見える位置まで
 /// スクロールする。
 extension EditorDiff {
-  /// 行 `line` を見せるよう頼む（今の頼みを置き換える）。初めて見せる位置を決め終えて（`placement == .placed`）、行の並びが
-  /// 面に載っていれば今スクロールし、まだなら載せたときにスクロールする。
-  func requestReveal(_ line: DiffLine) {
-    lineReveal = line
+  /// 行 `line` を送り方 `motion` で見せるよう頼む（今の頼みを置き換える）。初めて見せる位置を決め終えて
+  /// （`placement == .placed`）、行の並びが面に載っていれば今スクロールし、まだなら載せたときにスクロールする。
+  func requestReveal(_ line: DiffLine, motion: ScrollMotion = .instant) {
+    lineReveal = (line, motion)
     revealRequested()
   }
 
   /// 頼まれた行と、コメントの層が預かる、見せる要求の対象のスレッドが見える位置までスクロールする（初めて見せる位置を決め終えた後で、
-  /// 見せている面に見えている行がある間だけ）。
+  /// 見せている面が大きさを持っている間だけ。一覧の区画の面は、並びの見えている範囲の外に在っても送る）。
   func revealRequested() {
-    guard placement == .placed, newSurface?.viewport.visibleLines ?? 0 > 0,
+    guard placement == .placed, isListed || surfacesAreSized,
       let (hunks, newSide) = currentRows
     else { return }
-    if let line = lineReveal {
+    if let (line, motion) = lineReveal {
       lineReveal = nil
       let surface =
         line.version == .old && presented == .side ? oldSurface ?? newSurface : newSurface
-      if let surface { revealLine(line, on: surface, hunks: hunks, newSide: newSide) }
+      if let surface {
+        revealLine(line, on: surface, hunks: hunks, newSide: newSide, motion: motion)
+      }
     }
     guard let comments, let target = comments.takeRevealTarget() else { return }
     revealLine(
       DiffLine(version: target.version, line: target.line), on: target.surface,
-      hunks: hunks, newSide: newSide)
+      hunks: hunks, newSide: newSide, motion: target.motion)
     if let span = target.comment {
       target.surface.reveal(
-        target.zone, from: span.lowerBound, to: span.upperBound, policy: .minimal)
+        target.zone, from: span.lowerBound, to: span.upperBound, policy: .minimal,
+        motion: target.motion)
     }
   }
 
@@ -37,7 +40,8 @@ extension EditorDiff {
   /// その範囲が画面に収まらなければ行を上端に置く。インラインの古い側の行は、差し込んだ削除行の位置に変換する（並列の古い側の行は、左の面の
   /// その行）。
   private func revealLine(
-    _ target: DiffLine, on surface: any TextSurface, hunks: [LineHunk], newSide: DiffRows.Side
+    _ target: DiffLine, on surface: any TextSurface, hunks: [LineHunk], newSide: DiffRows.Side,
+    motion: ScrollMotion
   ) {
     let old = target.version == .old
     let lines = old ? oldSide.lines : newSide.lines
@@ -50,7 +54,7 @@ extension EditorDiff {
     }
     surface.reveal(
       from: surface.position(ofLineRow: row(line)), to: surface.position(ofLineRow: row(line + 1)),
-      policy: .center)
+      policy: .center, motion: motion)
   }
 
   /// 利用者が diff の面を操作した（スクロール・押下・打鍵）。行とスレッドを見せるという頼みを破棄する——読んでいる最中・

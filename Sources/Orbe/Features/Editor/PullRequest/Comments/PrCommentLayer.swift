@@ -34,6 +34,11 @@ final class PrCommentLayer {
   var revealRequest: RevealRequest?
   /// 見せるよう頼まれた・頼まれたスレッドの、組み終えるのを待っていた絵の本文を組み終えた（diff が見せる）。
   var onRevealChange: () -> Void = {}
+  /// なめらかに見せる頼みが、スレッドを置けずに終わった（載せる側が、代わりの所へ同じ送り方で送る）。
+  var onRevealFail: (ScrollMotion) -> Void = { _ in }
+  /// 強調しているスレッドと、強調を下ろすタイマー（→ `PrCommentLayer+Reveal`）。
+  var highlighted: String?
+  var highlightTimer: Timer?
   /// 最後に並びへ注記を渡した回に載せたスレッドの絵と、その側と行（スレッドの id ごと。行を追う絵は、その回の置き場）。
   private(set) var shownThreads: [String: DiffRows.Zone] = [:]
   /// 求めた（求めている）コメントできる行のまとまりの、両端と結果。

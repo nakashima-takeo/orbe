@@ -13,11 +13,13 @@ import OrbeEditorCore
 /// 頭が動かない）。
 @MainActor
 enum PrCommentPicture {
-  /// 中身の外の状態（付いた行の範囲・ホバー・書き込みの最中・帯・置き場所の文・返信欄の届け先・送信中の返信のボタン・
+  /// 中身の外の状態（付いた行の範囲・ホバー・強調・書き込みの最中・帯・置き場所の文・返信欄の届け先・送信中の返信のボタン・
   /// 書き込めるか・畳めるか・文言の言語）。入力欄ごとの状態（主か・字があるか）は、欄の部品（`PrCommentComposer`）から読む。
   struct State {
     let lines: GitHubLineRange
     let hovered: PrCommentControl?
+    /// 見せるよう頼まれて強調している（箱の内側の枠・外側の輪・強い影）。
+    let isHighlighted: Bool
     let isWriting: Bool
     let band: PrCommentBand?
     let notice: PrCommentNotice?

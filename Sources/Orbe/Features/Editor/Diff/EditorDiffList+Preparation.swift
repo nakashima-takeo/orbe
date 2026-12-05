@@ -95,6 +95,14 @@ extension EditorDiffList {
     attach(diff, key)
   }
 
+  /// 区画 `key` の見せる頼みを、見せられずに終えた。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに
+  /// 区画の頭へ送ってある）。
+  func revealDidFail(in key: EditorDiff.Key, motion: ScrollMotion) {
+    if revealing == key { revealing = nil }
+    guard shape == .files, motion != .instant else { return }
+    stack.scroll(toSection: AnyHashable(key), motion: motion)
+  }
+
   /// 差分 1 つ `diff` を区画 `key` の中身にする——区画の軽い状態を渡し、知らせを結び、見ていれば見させ、見せていれば見せる。
   func attach(_ diff: EditorDiff, _ key: EditorDiff.Key) {
     diff.isListed = shape == .files
@@ -106,6 +114,9 @@ extension EditorDiffList {
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
     diff.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
     diff.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
+    diff.comments?.onRevealFail = { [weak self] motion in
+      self?.revealDidFail(in: key, motion: motion)
+    }
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
