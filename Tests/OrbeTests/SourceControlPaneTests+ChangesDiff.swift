@@ -6,13 +6,13 @@ import XCTest
 
 /// Changes の画面の本体——差分の表示が無ければ既定の区分の一覧を、焦点を動かさずに出して、その区分の見出しを選ぶ。区分の
 /// 見出しはその区分の一覧を、ファイルの行はその個別を開く。個別を開いても、保持している一覧は、それが戻り先なら保つ。区分の
-/// 中身が替われば、出している一覧のファイルの列が追いつき、区分を移ったファイルの個別は移った先の同じファイルの個別に替わる。
-/// 変更が 1 件も無くなると、本体の差分の表示は消える。
+/// 中身が替われば、出している一覧のファイルの列が追従し、区分を移ったファイルの個別は移った先の同じファイルの個別に替わる。
+/// 変更が 1 件も無くなると、本体の差分の表示は消える。一覧の見出しのパスと個別の見出しの「一覧」で、一覧と個別を行き来する。
 ///
 /// 壊れると何が起きるか。Changes を出しても本体が空のまま。コミットのメッセージを打ち始めたのに、自動で出した一覧が焦点を
 /// 奪う。見出しを押しても一覧が出ない。個別から一覧へ戻ると位置と区画の状態が失われる（作り直される）。ステージした途端に
 /// 本体の差分が消える・ステージ前の差分が残る・左の列の選択が外れる・列がスクロールして、続けて押す位置がずれる。ステージした
-/// ファイルが一覧に残る。変更が無くなっても前の差分が本体に残る。
+/// ファイルが一覧に残る。変更が無くなっても前の差分が本体に残る。一覧から個別へ入って戻ると、一覧が作り直されて位置を失う。
 extension SourceControlPaneTests {
   /// 上のバーで Changes を出すと、差分の表示が無ければ「変更」の一覧が本体に出て、「変更」の見出しが選ばれる。自動で出した
   /// 一覧は焦点を動かさない（メッセージ欄に入れた焦点はそのまま残る）。
@@ -110,5 +110,29 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["reset", "-q", "--hard"]).isSuccess)
     pumpMain(until: { hosted.scm.count == 0 }, "変更が無くなる")
     pumpMain(until: { hosted.pane.diffList == nil }, "本体から差分が消える")
+  }
+
+  /// 一覧の見出しのパスを押すとそのファイルの個別が出て（一覧は戻り先として保つ）、左の列はそのファイルの行を選ぶ。個別の
+  /// 見出しの「一覧」を押すと同じ一覧が出て、左の列はその区分の見出しを選ぶ。
+  func testThePathOpensTheFileAloneAndTheBackButtonReturnsToTheSameList() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "edited\n")
+    try repo.write("b.txt", "new\n")
+    let hosted = host(repo)
+    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 「変更」の一覧に 2 ファイル")
+    let list = try XCTUnwrap(hosted.pane.diffList)
+    let key = list.files[1]
+    XCTAssertEqual(list.headerValue(key)?.navigation, .path, "一覧のパスは押せる")
+
+    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.path))
+    XCTAssertEqual(hosted.pane.diff?.id, key)
+    XCTAssertTrue(hosted.tab.group.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
+    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: "b.txt"))
+    let single = try XCTUnwrap(hosted.pane.diffList)
+    XCTAssertEqual(single.headerValue(key)?.navigation, .back, "個別には「一覧」が出る")
+
+    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertTrue(hosted.pane.diffList === list, "同じ一覧へ戻る")
+    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
   }
 }

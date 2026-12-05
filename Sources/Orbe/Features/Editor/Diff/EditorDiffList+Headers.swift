@@ -19,17 +19,25 @@ extension EditorDiffList {
 
   /// 区画 `key` の見出しの値（値の元が無ければ nil）。
   func headerValue(_ key: EditorDiff.Key) -> DiffHeaderValue? {
-    guard let facts = headerFacts?(key, prepared[key]) ?? nil else { return nil }
+    guard let facts = headerFacts?(key, prepared[key], shape) ?? nil else { return nil }
     return DiffHeaderValue(
-      header: facts.header, lineCounts: facts.lineCounts, isPullRequest: key.kind.isPullRequest,
+      header: facts.header, lineCounts: facts.lineCounts, navigation: facts.navigation,
+      isPullRequest: key.kind.isPullRequest,
       collapsed: shape == .files ? isCollapsed(key) : nil,
       rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
   }
 
+  /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を Files で開いたときの先頭の行を、区画の文書の面が
+  /// いま先頭に見せている行にする（Files でも同じ行から出る）。
   private func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .toggle: setCollapsed(!isCollapsed(key), of: key)
-    case .check, .viewed, .openFile: onHeaderPress?(key, control)
+    case .openFile:
+      if shape == .files, let document = prepared[key]?.document {
+        mountedDocuments[ObjectIdentifier(document)]?.filesTop = document.surface.viewport.top
+      }
+      onHeaderPress?(key, control)
+    case .back, .path, .check, .viewed: onHeaderPress?(key, control)
     }
   }
 

@@ -7,6 +7,8 @@ struct DiffHeaderValue: Equatable {
   let header: DiffFileHeader
   /// 追加と削除の行数（出さないなら nil）。
   let lineCounts: GitLineCounts?
+  /// 一覧と個別を行き来する部品（出さないなら nil）。
+  let navigation: DiffHeaderNavigation?
   let isPullRequest: Bool
   /// 一覧の折りたたみのトグル（畳んでいれば true。個別の差分はトグルを出さないので nil）。
   let collapsed: Bool?
@@ -15,9 +17,24 @@ struct DiffHeaderValue: Equatable {
   let language: Language
 }
 
+/// 見出しの値のうち、pane がソース管理・PR のパネルの状態と、本体の表示の形（一覧か個別か）から導くもの。
+struct DiffHeaderFacts: Equatable {
+  let header: DiffFileHeader
+  let lineCounts: GitLineCounts?
+  let navigation: DiffHeaderNavigation?
+}
+
+/// 一覧と個別を行き来する部品——個別の差分の左端の「一覧」（戻り先の一覧へ戻る）と、一覧の見出しのパス（そのファイルの個別を開く）。
+enum DiffHeaderNavigation: Equatable {
+  case back
+  case path
+}
+
 /// 見出しの押せる場所（確認済みのチェックと「確認済みにする」は、同じ操作の別の場所）。
 enum DiffHeaderControl: Hashable {
   case toggle
+  case back
+  case path
   case check
   case viewed
   case openFile

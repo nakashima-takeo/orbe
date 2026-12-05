@@ -74,10 +74,9 @@ final class EditorDiffList {
 
   /// 載っている面を載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
   weak var surfaceHost: (any TextSurfaceHost)?
-  /// ファイルの見出しの値の元（左の列の一覧の持ち主が持つ事実と行数。pane が置く）。区画の差分 1 つを用意していなければ、
-  /// 差分は nil。
-  var headerFacts:
-    ((EditorDiff.Key, EditorDiff?) -> (header: DiffFileHeader, lineCounts: GitLineCounts?)?)?
+  /// ファイルの見出しの値の元（ソース管理・PR のパネルの状態から導く事実と行数と、一覧と個別を行き来する部品。pane が置く）。
+  /// 区画の差分 1 つを用意していなければ、差分は nil。
+  var headerFacts: ((EditorDiff.Key, EditorDiff?, Shape) -> DiffHeaderFacts?)?
   /// 区画の中身・面・キーの行き先が変わった（pane が本体で編集する文書を結び直し、配置を頼む）。
   var onChange: (() -> Void)?
   /// 版の本文の面の焦点が変わった。

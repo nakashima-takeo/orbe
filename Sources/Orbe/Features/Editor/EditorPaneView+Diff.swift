@@ -35,7 +35,7 @@ extension EditorPaneView {
     list.onHeaderPress = { [weak self] key, control in self?.headerDidPress(key, control) }
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
-    list.headerFacts = { [weak self] key, diff in self?.headerFacts(key, diff) }
+    list.headerFacts = { [weak self] key, diff, shape in self?.headerFacts(key, diff, shape) }
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths)
     list.refreshHeaders()

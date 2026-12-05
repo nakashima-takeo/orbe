@@ -10,12 +10,12 @@ import XCTest
 /// 手放す。見出しのトグルでそのファイルだけを畳み、開き直せる。外から行を見せる頼みは、畳んだファイルを開いてその行へ送る。
 /// 区画の中の作業ツリーの面で打って ⌘S で保存できる。見せ方と左右の境は全部のファイルで共通。一覧は先頭から出し、通り過ぎた
 /// ファイルの Files での位置を動かさない。ファイルの列を替えても、残るファイルの区画の状態は残る。セッションは、個別を開いている
-/// 間も戻り先の一覧を保つ。
+/// 間も戻り先の一覧を保つ。見出しの「ファイルを開く」で Files へ移ると、文書は区画で見えていた所から出る。
 ///
 /// 壊れると何が起きるか: 数千のファイルの一覧で全部の差分を作って固まる・遠くへ送っても前の差分を持ち続ける・トグルで別の
 /// ファイルが畳まれる・畳んだファイルの行を見せる頼みが何もしない・一覧の中で打った字を保存できない・ファイルごとに見せ方や
 /// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる・ステージでファイルが抜けると
-/// ほかのファイルの畳みが戻る・個別から一覧へ戻ると畳みが失われる。
+/// ほかのファイルの畳みが戻る・個別から一覧へ戻ると畳みが失われる・一覧から開いたファイルが前に Files で見ていた所に飛ぶ。
 extension EditorDiffTests {
   /// 60 行のファイル `count` 個（どれも 30 行目を書き換えた作業ツリーの変更）。パスは f00.txt から。
   private func changedFiles(_ count: Int) throws -> [String] {
@@ -289,5 +289,38 @@ extension EditorDiffTests {
 
     try editor.openDiff(keys[0], keeping: .section(.staged))
     XCTAssertNil(editor.heldDiffList(on: .changes), "識別が違えば手放す")
+  }
+
+  /// 一覧の見出しの「ファイルを開く」で Files へ移ると、文書は一覧の区画で見えていた所から出る。
+  func testOpeningAFileFromAListShowsWhereTheSectionWas() throws {
+    // 変更は末尾の近くだけ（見えている所より上に削除行を挟まず、区画の面の行と文書の行が揃う）。
+    let lines = (0..<80).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    var changed = lines
+    changed[75] = "CHANGED 75"
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let list = try openList(tab, ["a.txt"])
+    let key = id("a.txt", .workingTree)
+    let diff = try XCTUnwrap(list.diff(of: key))
+    XCTAssertTrue(diff.document === document, "前提: 区画の新しい側は開いている文書")
+    let surface = try engine(document.surface)
+    openAllFolds(diff)
+    list.reveal(.line(DiffLine(version: .new, line: 50)), in: key)
+    pumpMain(
+      until: {
+        surface.flush()
+        return diff.lineReveal == nil && surface.viewport.lines.contains { $0.contains(50) }
+      }, "前提: 区画の途中が見える")
+    let shown = surface.viewport.top
+    XCTAssertGreaterThan(shown.line, 0, "前提: 区画の途中が見えている")
+
+    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.openFile))
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertTrue(tab.group.editor.activeDocument === document)
+    XCTAssertEqual(surface.viewport.top, shown, "一覧で見えていた所から出る")
   }
 }
