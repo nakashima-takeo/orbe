@@ -12,7 +12,7 @@ public func makeMetalTextSurface(
 }
 
 /// Metal で描く面の並びを作る唯一の入口。俯瞰の出し方は `overview`。並びが描くつまみ（色と幅）と見出しの下の影（色）は
-/// 見え方 `style` の俯瞰の値を、文書の形の上端の余白は `style` の値を使う。Metal の装置が取れない環境では nil。
+/// 見え方 `style` の俯瞰の値を使い、文書の形の上端の余白は `style` の値を使う。Metal の装置が取れない環境では nil。
 @MainActor
 public func makeMetalSurfaceStack(style: TextSurfaceStyle, overview: StackOverview)
   -> (any SurfaceStack)?
