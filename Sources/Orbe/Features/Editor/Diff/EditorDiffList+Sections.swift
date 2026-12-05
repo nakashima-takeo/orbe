@@ -110,7 +110,7 @@ extension EditorDiffList {
   /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面——主の入力欄の部品が前に寄せたときと替わったか、行き先が
   ///    並びから外れたときだけ（見せ方を替えれば、替わったものとして扱う）。最後に押した側が、置き直すたびに欄の側へ戻されない。
   /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。
-  /// 3. それも無ければ、見えている中で先頭の、用意した区画の新しい側の面。
+  /// 3. それも無ければ、見えている中で先頭の、面を持てる区画の新しい側の面（→ `firstVisibleKeySurface`）。
   func settleKey() {
     let current = stack.keySurface
     let field = keyDiff?.comments?.primaryField
@@ -128,13 +128,26 @@ extension EditorDiffList {
         return
       }
     }
+    if let surface = firstVisibleKeySurface() { stack.keySurface = surface }
+  }
+
+  /// 見えている中で先頭の、面を持てる区画（畳んだ・作れなかった・表示できない区画は飛ばす）の新しい側の面。その区画の差分が
+  /// 揃うまでは nil——行き先が、差分の揃う順に依らない。
+  private func firstVisibleKeySurface() -> (any TextSurface)? {
     for id in stack.visibleSections {
-      guard let key = id.base as? EditorDiff.Key, let surface = prepared[key]?.newSurface,
-        isMounted(surface)
-      else { continue }
-      stack.keySurface = surface
-      return
+      guard let key = id.base as? EditorDiff.Key, !isCollapsed(key), !failed.contains(key) else {
+        continue
+      }
+      guard let diff = prepared[key] else { return nil }
+      switch diff.content {
+      case .loading: return nil
+      case .unavailable: continue
+      case .ready:
+        guard let surface = diff.newSurface else { continue }
+        return isMounted(surface) ? surface : nil
+      }
     }
+    return nil
   }
 
   /// 面 `surface` が見せている区画の中身に載っている。

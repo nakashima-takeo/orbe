@@ -73,6 +73,23 @@ extension EditorDiffTests {
       "用意しているのは行き先の近くの区画と、範囲の外でもキーの行き先の区画")
   }
 
+  /// 一覧を開いたときのキーの行き先は見えている先頭のファイルで、差分の揃う順に依らない——後ろのファイルの差分が先に揃っても、
+  /// 先に揃ったファイルに付いたままにならない。
+  func testTheKeyGoesToTheFirstVisibleFileEvenIfALaterDiffIsReadyFirst() throws {
+    try repo.write("f00.txt", "a\nb\nc\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "f00"]).isSuccess)
+    try repo.write("f00.txt", "a\nB\nc\n")
+    // 未追跡のファイルは古い側が無く、行差分を裏で取らずに揃う。書き換えたファイルは行差分を裏で取るので、後から揃う。
+    try repo.write("f01.txt", "new\n")
+    let first = id("f00.txt", .workingTree)
+    let later = id("f01.txt", .workingTree)
+    let (tab, _) = tab()
+    let list = try openList(tab, ["f00.txt", "f01.txt"])
+    XCTAssertTrue(list.stack.visibleSections.contains(AnyHashable(later)), "前提: 後ろのファイルも見えている")
+    XCTAssertTrue(list.stack.keySurface === list.diff(of: first)?.newSurface, "キーの行き先は先頭のファイル")
+  }
+
   /// 一覧を初めて見せるときは、見えているファイルの差分を、見せたのと同じ main の runloop の 1 周で用意する（区画を見積もりの
   /// 高さの空きのまま描いてから、差分を 1 つずつ出すことはしない）。
   func testAListPreparesTheVisibleFilesInTheTurnItIsShown() throws {
