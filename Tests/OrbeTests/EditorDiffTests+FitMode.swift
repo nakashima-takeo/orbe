@@ -25,13 +25,13 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.presented, .inline)
 
     pane.sidebar.setOpen(false)
-    pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
+    pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
     pane.sidebar.setOpen(true)
-    pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "インライン")
+    pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "インライン")
   }
 
-  /// 既定の等分では、並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わった配置の後は、
-  /// もう一度配置しても、面の枠は変わらない（面を載せる所と配置が、同じ式で枠を置く）。
+  /// 既定の等分では、並列の左右の面は同じ幅——本体の幅から境の線を引いた残りが奇数でも、余りは右端に残す。並列に替わって配置した後は、
+  /// もう一度配置しても、左右の面の幅は変わらない（並びを載せる所と配置が、同じ式で幅を置く）。
   func testTheTwoSidesHaveTheSameWidth() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
@@ -39,14 +39,16 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     for width in [Self.sideWidth, Self.sideWidth + 1] {
       resize(window, width: width)
-      pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "並列")
-      let frames = pane.diffSurfaces(diff).map(\.view.frame)
-      XCTAssertEqual(frames[0].width, frames[1].width, "窓の幅 \(width)")
-      XCTAssertEqual(frames[1].minX - frames[0].maxX, Theme.Stroke.hairline, "境の線")
-      XCTAssertLessThanOrEqual(pane.bodyRect.maxX - frames[1].maxX, 1, "余りは右端の 1pt まで")
+      pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
+      let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
+      let widths = (left.size.width, right.size.width)
+      XCTAssertEqual(widths.0, widths.1, "窓の幅 \(width)")
+      let rest = pane.bodyRect.width - widths.0 - Theme.Stroke.hairline - widths.1
+      XCTAssertTrue((0...1).contains(rest), "余りは右端の 1pt まで")
       pane.needsLayout = true
       pane.layoutSubtreeIfNeeded()
-      XCTAssertEqual(pane.diffSurfaces(diff).map(\.view.frame), frames)
+      XCTAssertEqual(left.size.width, widths.0)
+      XCTAssertEqual(right.size.width, widths.1)
     }
   }
 
@@ -60,16 +62,16 @@ extension EditorDiffTests {
     let window = hostEditor(tab, width: Self.sideWidth)
     let pane = tab.group.view.editor
     let diff = try XCTUnwrap(pane.diff)
-    pumpMain(until: { diff.presented == .side && pane.diffSurfaces(diff).count == 2 }, "窓に載って並列")
+    pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "窓に載って並列")
 
     tab.group.view.show(.terminal, animated: false)
     resize(window, width: 900)
     tab.group.view.show(.editor, animated: false)
-    pumpMain(until: { diff.presented == .inline && pane.diffSurfaces(diff).count == 1 }, "見えてインライン")
+    pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "見えてインライン")
   }
 
-  /// インラインで、古い側の行のスレッドの返信の欄に打っている間に並列へ替わっても、欄は左の面で主のまま残り、窓の焦点も左の面に
-  /// 移る。インラインへ戻れば、欄は右の面で主になる。
+  /// インラインで、古い側の行のスレッドの返信の欄に打っている間に並列へ替わっても（欄は左の面へ移る）、インラインへ戻っても、
+  /// 窓で打つ続きの字はその欄に届く。
   func testAReplyOnAnOldSideLineStaysFocusedAcrossTheModes() throws {
     let remote = Remote()
     remote.threads = [
@@ -79,32 +81,30 @@ extension EditorDiffTests {
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     ]
     let (diff, right) = try commentedDiff(remote)
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { right.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: 削除行の下に置かれる")
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     right.focus(zone.composer.field)
     right.replaceText(of: zone.composer.field, with: "返信")
 
     resize(window, width: Self.sideWidth)
-    let left = try engine(diff.oldSurface)
-    XCTAssertEqual(left.primary, .field(zone.composer.field.id), "左の面で主のまま")
-    XCTAssertTrue(window.firstResponder === left.textView, "窓の焦点も左の面")
-    left.replaceText(of: zone.composer.field, with: "返信の続き")
-    XCTAssertEqual(zone.composer.text, "返信の続き")
+    XCTAssertNotNil(diff.oldSurface, "前提: 並列")
+    window.firstResponder?.insertText("続き")
+    XCTAssertTrue(zone.composer.text.contains("続き"), "並列でも、窓で打つ字は欄に届く")
 
     resize(window, width: 900)
-    XCTAssertNil(diff.oldSurface)
-    XCTAssertEqual(right.primary, .field(zone.composer.field.id), "インラインに戻れば右の面で主")
-    XCTAssertTrue(window.firstResponder === right.textView)
+    XCTAssertNil(diff.oldSurface, "前提: インライン")
+    window.firstResponder?.insertText("!")
+    XCTAssertTrue(zone.composer.text.contains("!"), "インラインに戻っても、窓で打つ字は欄に届く")
   }
 
   /// インラインで古い側の行に開いただけの新しいコメントの欄（本文が空）は、並列へ替わっても閉じず、左の面で主のまま残る。
   func testAnEmptyDraftOnAnOldSideLineSurvivesTheSwitch() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     layer.surface(right, didMarkFrom: .source(2), to: .source(2))
     let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)))
 
@@ -114,21 +114,22 @@ extension EditorDiffTests {
     XCTAssertEqual(right.primary, .body)
   }
 
-  /// 新しい側の行の欄は、どちらの見せ方でも右の面にあり、替わっても主のまま。
+  /// 新しい側の行の欄は、どちらの見せ方でも右の面にあり、替わっても窓で打つ字はその欄に届く。
   func testADraftOnANewSideLineStaysFocusedAcrossTheModes() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.textView.window)
+    let window = try XCTUnwrap(right.place.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.textView)
+    window.makeFirstResponder(right.place.view)
     layer.surface(right, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     resize(window, width: Self.sideWidth)
     XCTAssertNotNil(diff.oldSurface, "前提: 並列")
-    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
-    XCTAssertTrue(window.firstResponder === right.textView)
+    window.firstResponder?.insertText("a")
+    XCTAssertEqual(draft.composer.text, "a", "並列でも、窓で打つ字は欄に届く")
     resize(window, width: 900)
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft)
-    XCTAssertEqual(right.primary, .field(draft.composer.field.id))
+    window.firstResponder?.insertText("b")
+    XCTAssertEqual(draft.composer.text, "ab", "インラインに戻っても、窓で打つ字は欄に届く")
   }
 }

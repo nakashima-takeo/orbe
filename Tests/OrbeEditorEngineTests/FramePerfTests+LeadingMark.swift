@@ -80,7 +80,7 @@ extension FramePerfTests {
           MainActor.assumeIsolated {
             let surface = target.value
             let window = windowTarget.value
-            let windowPoint = surface.textView.convert(point, to: nil)
+            let windowPoint = surface.place.view.convert(point, to: nil)
             window.pointer = windowPoint
             let type: NSEvent.EventType =
               k == 0 ? .leftMouseDown : k == points.count ? .leftMouseUp : .leftMouseDragged
@@ -92,13 +92,13 @@ extension FramePerfTests {
             else { return }
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             switch type {
-            case .leftMouseDown: surface.textView.mouseDown(with: event)
-            case .leftMouseUp: surface.textView.mouseUp(with: event)
+            case .leftMouseDown: surface.place.view.mouseDown(with: event)
+            case .leftMouseUp: surface.place.view.mouseUp(with: event)
             default:
-              if k < autoscrollFrom || !surface.textView.pointer.isAutoscrolling {
-                surface.textView.mouseDragged(with: event)
+              if k < autoscrollFrom || !surface.place.view.pointer.isAutoscrolling {
+                surface.place.view.mouseDragged(with: event)
               } else {
-                surface.textView.pointer.frame(now: CACurrentMediaTime())
+                surface.place.view.pointer.frame(now: CACurrentMediaTime())
               }
             }
             let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9

@@ -36,7 +36,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false),
       rows: SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
-    surface.textView.pasteboard = NSPasteboard(name: .init("orbe-test-\(UUID().uuidString)"))
+    surface.place.view.pasteboard = NSPasteboard(name: .init("orbe-test-\(UUID().uuidString)"))
     window.makeFirstResponder(surface.responder)
     surface.flush()
     return Scene(tab: tab, window: window, document: document, surface: surface, thread: thread)
@@ -72,10 +72,10 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
       ?? CGPoint(x: surface.surfaceLayout.text.minX + 30, y: surface.config.topInset + 5)
     let event = try XCTUnwrap(
       NSEvent.mouseEvent(
-        with: .rightMouseDown, location: surface.textView.convert(local, to: nil),
+        with: .rightMouseDown, location: surface.place.view.convert(local, to: nil),
         modifierFlags: [], timestamp: 0, windowNumber: scene.window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1), file: file, line: line)
-    let menu = try XCTUnwrap(surface.textView.menu(for: event), file: file, line: line)
+    let menu = try XCTUnwrap(surface.place.view.menu(for: event), file: file, line: line)
     guard let item = menu.items.first(where: { $0.action == action }) else { return nil }
     XCTAssertNil(item.target, "右クリックの項目も first responder の連鎖へ配る", file: file, line: line)
     return try send(item, scene, file: file, line: line)
@@ -115,7 +115,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
   }
 
   private func clipboard(_ scene: Scene) -> String? {
-    scene.surface.textView.pasteboard.string(forType: .string)
+    scene.surface.place.view.pasteboard.string(forType: .string)
   }
 
   /// 返信の入力欄が主の間、⌘A ⌘C ⌘X ⌘V ⌘Z ⌘⇧Z と右クリックの貼り付けは入力欄の文に効き、本文は変わらない。
@@ -164,7 +164,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let copied = try XCTUnwrap(clipboard(scene))
     XCTAssertTrue(copied.hasPrefix("tail だけ見ると"), "⌘A ⌘C はコメントの本文全体を写す: \(copied)")
     XCTAssertTrue(copied.contains("merges(event)"))
-    scene.surface.textView.pasteboard.clearContents()
+    scene.surface.place.view.pasteboard.clearContents()
     XCTAssertEqual(try contextMenu(at: at, choose: #selector(NSText.copy(_:)), scene), true)
     XCTAssertEqual(clipboard(scene), copied, "右クリックのコピーは選んだ文を写す")
     let reply = scene.thread.field.string

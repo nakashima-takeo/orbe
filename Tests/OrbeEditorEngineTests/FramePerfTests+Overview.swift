@@ -123,7 +123,7 @@ extension FramePerfTests {
         while CACurrentMediaTime() < start + item.at { usleep(200) }
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            let view = target.value.textView
+            let view = target.value.place.view
             guard
               let event = NSEvent.mouseEvent(
                 with: item.type, location: view.convert(item.point, to: nil), modifierFlags: [],

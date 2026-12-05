@@ -13,7 +13,7 @@ import os
 @MainActor
 final class EditorDocumentBackgroundTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
-  private func open(
+  func open(
     _ name: String, _ text: String, quietDelay: DispatchTimeInterval = SyntaxWorker.quietDelay
   ) throws -> (EditorDocument, FakeTextSurface) {
     let url = TestScratch.caseDir.appendingPathComponent(name)
@@ -40,12 +40,12 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1, "前提: 既定の上限では 1 区間に畳む")
     var notified = 0
-    document.onHunksChange = { notified += 1 }
+    document.onHunksChange = { if $0 == .changed { notified += 1 } }
     document.hunkLimit = .edits(n)
     XCTAssertEqual(document.hunksBase, old, "上限だけを変えた間は、前の上限の結果のまま今の底のハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, n / 100, "変えた上限で行ごとに取り直す")
-    XCTAssertGreaterThan(notified, 0, "結果が届けば知らせる")
+    XCTAssertGreaterThan(notified, 0, "上限を変えて取り直したハンクは、値が変わったとして知らせる")
     document.baseline = old + "tail\n"
     XCTAssertEqual(document.hunksBase, old, "底を変えたら、届くまで前の底とそのハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -64,7 +64,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     document.hunkLimit = .edits(10)
     XCTAssertTrue(document.waitUntilCaughtUp())
     var notified = 0
-    document.onHunksChange = { notified += 1 }
+    document.onHunksChange = { _ in notified += 1 }
     document.hunkLimit = .edits(10)
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(notified, 0, "同じ上限では結果が届かない")
@@ -308,7 +308,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testWhileTypingOnlyTheVisibleLinesAreRebuilt() throws {
     let (document, surface) = try open("typing.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 0, of: surface)
+    surface.show(row: 0)
 
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil { document.isFirstColorReady })
@@ -317,7 +317,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(role(ofRow: 2500, in: document), .string, "見えていない行は前の色のまま")
     XCTAssertFalse(document.isCaughtUp, "追いついていない")
 
-    show(row: 2500, of: surface)
+    surface.show(row: 2500)
     XCTAssertTrue(waitUntil { self.role(ofRow: 2500, in: document) == .keyword }, "見えた行は待たずに作る")
     try waitForTheSyntaxRun(of: document)
     XCTAssertEqual(role(ofRow: 1500, in: document), .string, "見えていない行は前の色のまま")
@@ -330,7 +330,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testWithoutTheQuietDelayTheHiddenLinesAreRebuiltInTheSameRun() throws {
     let (document, surface) = try open("eager.js", Self.template, quietDelay: .seconds(0))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 0, of: surface)
+    surface.show(row: 0)
 
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil { document.isFirstColorReady })
@@ -350,7 +350,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testVisibleLinesAreRebuiltAfterAnEditAboveThemWithoutBeingToldAgain() throws {
     let (document, surface) = try open("above.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
-    show(row: 2500, of: surface)
+    surface.show(row: 2500)
 
     surface.replace(NSRange(location: 4, length: 1), with: String(repeating: " ", count: 40_000))
     XCTAssertTrue(
@@ -361,16 +361,10 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   func testTheRestIsRebuiltWithoutHurryingOnceTypingStops() throws {
     let (document, surface) = try open("quiet.js", Self.template, quietDelay: .milliseconds(10))
     XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
-    show(row: 0, of: surface)
+    surface.show(row: 0)
     surface.replace(NSRange(location: 4, length: 1), with: "")
     XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
     XCTAssertEqual(role(ofRow: 2500, in: document), .keyword)
-  }
-
-  /// 面の見えている範囲を、行 `row` から 10 行にする。
-  private func show(row: Int, of surface: FakeTextSurface) {
-    surface.viewport = TextViewport(top: RowPosition(line: row), visibleLines: 10)
-    surface.delegate?.surfaceDidChangeViewport(surface)
   }
 
   /// 行の先頭の字の役割。

@@ -51,7 +51,7 @@ private struct EntrySteps {
   private func settle() {
     let scene = scene
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
-    for surface in scene.pane.diff.map(scene.pane.diffSurfaces) ?? [] {
+    for surface in scene.pane.diff?.shownSurfaces ?? [] {
       (surface as? MetalTextSurface)?.flush()
     }
   }
@@ -84,16 +84,16 @@ private struct EntrySteps {
   }
 
   private func mouse(_ type: NSEvent.EventType, at point: CGPoint) {
-    guard let surface, let window = surface.textView.window,
+    guard let surface, let window = surface.place.view.window,
       let event = NSEvent.mouseEvent(
-        with: type, location: surface.textView.convert(point, to: nil), modifierFlags: [],
+        with: type, location: surface.place.view.convert(point, to: nil), modifierFlags: [],
         timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1)
     else { return XCTFail("前提: 面が窓にある") }
     switch type {
-    case .leftMouseDown: surface.textView.mouseDown(with: event)
-    case .leftMouseDragged: surface.textView.mouseDragged(with: event)
-    default: surface.textView.mouseUp(with: event)
+    case .leftMouseDown: surface.place.view.mouseDown(with: event)
+    case .leftMouseDragged: surface.place.view.mouseDragged(with: event)
+    default: surface.place.view.mouseUp(with: event)
     }
   }
 
@@ -102,7 +102,7 @@ private struct EntrySteps {
   /// 窓のポインタを面 `surface` の点 `point` に置いて（nil なら窓の外へ）、ポインタの下の行を引き直させる。
   private func point(_ surface: MetalTextSurface, at point: CGPoint?) {
     window.pointer =
-      point.map { surface.textView.convert($0, to: nil) } ?? NSPoint(x: -100, y: -100)
+      point.map { surface.place.view.convert($0, to: nil) } ?? NSPoint(x: -100, y: -100)
     surface.refreshPointer()
   }
 
@@ -128,7 +128,7 @@ private struct EntrySteps {
     point(surface, at: start)
     mouse(.leftMouseDown, at: start)
     let end = rowPoint(surface, row: 9, x: 200)
-    window.pointer = surface.textView.convert(end, to: nil)
+    window.pointer = surface.place.view.convert(end, to: nil)
     mouse(.leftMouseDragged, at: end)
     settle()
   }
@@ -154,7 +154,7 @@ private struct EntrySteps {
   func sideHover() {
     scene.pane.sidebar.setOpen(false)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 2 } ?? false }, "並列になる")
     settle()
     guard let left = diff?.oldSurface as? MetalTextSurface else { return XCTFail("前提: 左の面") }
     left.scroll(to: RowPosition(line: 4))
@@ -167,7 +167,7 @@ private struct EntrySteps {
   func wrappedHover() {
     scene.pane.sidebar.setOpen(true)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 1 } ?? false }, "インラインになる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 1 } ?? false }, "インラインになる")
     scene.openDiff("README.md")
     settle()
     guard let surface, let head = insertedPoint(surface, boundary: 2, line: 0, x: 300) else {

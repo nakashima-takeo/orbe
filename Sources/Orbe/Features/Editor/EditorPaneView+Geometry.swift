@@ -103,7 +103,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 本体（文書の面・diff の面・文字だけの器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
+  /// 本体（文書の面・差分の面の並び・空の器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
   /// 満たなければ、面の右端に幅 0 で置く（面の外に置かない）。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
@@ -123,22 +123,13 @@ extension EditorPaneView {
       height: max(0, bounds.height - top - Theme.Layout.editorDockBottom))
   }
 
-  /// 本体の上端の帯（差分の見出し）の高さ。本体が diff でなければ 0。
+  /// 本体の上端の帯（差分の並びの上端に留まる見出し）の高さ。本体が差分の並びでなければ 0。
   var bodyBandHeight: CGFloat {
-    diff == nil ? 0 : min(Theme.Layout.editorDiffHeader, bodyRect.height)
+    diffList == nil ? 0 : min(Theme.Layout.editorDiffHeader, bodyRect.height)
   }
 
-  /// 本体のうち見出しの下の矩形（diff の面・文字だけの器を置く）。本体が diff でなければ本体の矩形そのもの。
-  var belowHeaderRect: NSRect {
-    let header = bodyBandHeight
-    let body = bodyRect
-    return NSRect(
-      x: body.minX, y: body.minY + header, width: body.width, height: body.height - header)
-  }
-
-  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・文字だけの器・PR の概要・見出し・境の当たり・置き場。
-  /// 本体の面と、並列の diff の境の線は見出しの下に、その境の当たりは見出しのすぐ上に足す）・上のバー・面の中の確認（面
-  /// いっぱい。出ている間だけ見せる）。
+  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・空の器・PR の概要・左の列の境の当たり・置き場。本体の
+  /// 面と差分の面の並びは境の当たりの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
   func assembleViews() {
     for view in [barGround, belowGround, belowBar] {
       view.wantsLayer = true
@@ -147,7 +138,7 @@ extension EditorPaneView {
     addSubview(barGround)
     addSubview(belowBar)
     belowBar.addSubview(belowGround)
-    for host in [sideHost, faceHost, overviewHost, headerHost, barHost] as [NSView] {
+    for host in [sideHost, faceHost, overviewHost, barHost] as [NSView] {
       // SwiftUI 背景の alpha を窓まで通す（透過時に不透明ラスタで塞がない）。
       host.wantsLayer = true
       host.layer?.isOpaque = false
@@ -155,16 +146,13 @@ extension EditorPaneView {
       (host === barHost ? self : belowBar).addSubview(host)
     }
     // 左の列と本体の host は、中身を自分の枠の中だけに描く（NSView は既定で枠の外へも描く）——中身の最小の幅が枠より
-    // 広くても、隣の区画の上に描かない。見出しの host は、帯の下の影を含む高さを持つので、切っても影は残る。
-    for host in [sideHost, faceHost, overviewHost, headerHost] as [NSView] {
+    // 広くても、隣の区画の上に描かない。
+    for host in [sideHost, faceHost, overviewHost] as [NSView] {
       host.clipsToBounds = true
     }
-    let highlight = ColumnResizeHandle.Highlight(
+    sidebarHandle.autoresizingMask = []
+    sidebarHandle.highlight = ColumnResizeHandle.Highlight(
       color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)
-    for handle in [sidebarHandle, diffDividerHandle] {
-      handle.autoresizingMask = []
-      handle.highlight = highlight
-    }
     belowBar.addSubview(sidebarHandle)
     dockHost.wantsLayer = true
     dockHost.layer?.isOpaque = false
@@ -173,12 +161,10 @@ extension EditorPaneView {
     confirmHost.autoresizingMask = []
     confirmHost.isHidden = true
     addSubview(confirmHost)
-    diffDivider.wantsLayer = true
-    diffDivider.autoresizingMask = []
   }
 
   override func layout() {
-    // 見せ方は面の枠を置く前に決める——並列とインラインで面の数が変わり、開いた直後に送る位置も見せ方で変わる。見せ方と
+    // 見せ方は面の枠を置く前に決める——並列とインラインで区画の中身が変わり、開いた直後に送る位置も見せ方で変わる。見せ方と
     // 文書の見え方を替えることと面の枠を置くことは、面への 1 つの取引にまとめる。
     transactSurfaces {
       fitDiffMode()
@@ -194,13 +180,8 @@ extension EditorPaneView {
     belowBar.frame = bounds
     belowGround.frame = NSRect(x: 0, y: bar, width: bounds.width, height: below)
     sideHost.frame = NSRect(x: 0, y: bar, width: min(sideWidth, bounds.width), height: below)
-    faceHost.frame = belowHeaderRect
+    faceHost.frame = bodyRect
     overviewHost.frame = bodyRect
-    // 見出しの host は、帯の下にはみ出す影の分だけ高い（影の範囲は押下を素通しする）。
-    headerHost.frame = NSRect(
-      x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width,
-      height: min(
-        Theme.Layout.editorDiffHeader + Theme.Layout.editorDiffHeaderShadow, bodyRect.height))
     // 当たりは境を動かせるときだけ（`resizeSidebar` の guard と同じ条件）——動かない面に出すと本体の左端を
     // 覆ってリサイズカーソルだけが出る。当たりの中央は hairline の中央。
     sidebarHandle.isHidden =
@@ -211,11 +192,11 @@ extension EditorPaneView {
     layoutDock()
     layoutItemList()
     confirmHost.frame = bounds
-    // 待ちは本体の面の枠を置き終えた後に通す——文書は見えている範囲が、diff は最初の位置が、枠で決まる。
+    // 待ちは本体の面の枠を置き終えた後に通す——文書は見えている範囲が、差分は最初の位置と見えている区画が、枠で決まる。
     prepareBodyIfVisible()
   }
 
-  /// 面が画面に見えていれば、本体の文書・diff を初めて見せる前の上限つきの待ちを通す（2 回目以降は文書・diff が何もしない）。
+  /// 面が画面に見えていれば、本体の文書・差分を初めて見せる前の上限つきの待ちを通す（2 回目以降は文書・差分が何もしない）。
   /// 隠れた面・窓に無い面では待たず、面が見えたときに待つ——エディターを閉じた連を復元しても main を止めない。呼ぶのは面の
   /// 配置（`layout()`）の最後だけ。配置は描く前に、main の runloop の 1 周の終わりか、利用者の操作の中の
   /// `layoutSubtreeIfNeeded()` で走り、どちらも文書の受け取りの知らせの外になる。受け取りの知らせの中から pane を同期で配置
@@ -225,25 +206,23 @@ extension EditorPaneView {
     guard isFaceVisible else { return }
     switch body {
     case .document(let document): document.prepareToShow()
-    case .diff(let diff): diff.prepareToShow()
+    case .diff(let list): list.prepareToShow()
     case .overview, .empty: break
     }
   }
 
-  /// 面を本体に載せる（枠は `placeBodySurfaces` が置く）。境の当たり（hairline を跨ぐ。左の列の境と並列の diff の境）は
-  /// 面の端と重なり、見出しの影は面の上端に掛かるので、テキスト面はそのどちらよりも下。
-  func install(_ surface: any TextSurface) {
-    surface.host = self
-    let view = surface.view
+  /// 本体の view（文書の面・差分の面の並び）を載せる（枠は `placeBodySurfaces` が置く）。左の列の境の当たり（hairline を
+  /// 跨ぐ）は本体の左端と重なるので、本体の view はそれより下。
+  func installBody(_ view: NSView) {
     view.autoresizingMask = []
-    belowBar.addSubview(view, positioned: .below, relativeTo: headerHost)
+    belowBar.addSubview(view, positioned: .below, relativeTo: sidebarHandle)
   }
 
-  /// 本体の面の枠を置く 1 か所——文書の面は本体の矩形、diff の面は見出しの下（→ `layoutDiff`）。面を本体に載せる所と
-  /// 配置が、どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
+  /// 本体の面の枠を置く 1 か所——文書の面も差分の面の並びも本体の矩形（→ `layoutDiff`）。面を本体に載せる所と配置が、
+  /// どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
   func placeBodySurfaces() {
     document?.surface.view.frame = bodyRect
-    if let diff { layoutDiff(diff) }
+    if let diffList { layoutDiff(diffList) }
   }
 
   /// 今のエディター面の幅で文書に載せる見え方——エディター面の幅が `editorMinimapHiddenWidth` 以下ならミニマップを

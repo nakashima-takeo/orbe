@@ -1,3 +1,4 @@
+import AppKit
 import CoreText
 import Metal
 import OrbeEditorCore
@@ -26,10 +27,13 @@ struct FieldLayer {
 }
 
 /// 絵の差し込みを描く描画スレッドの持ち物（面ごと）——画像の地図と、入力欄の場ごとの組版のキャッシュ（場の版と行を、
-/// 本文や他の入力欄と取り違えない）。
+/// 本文や他の入力欄と取り違えない）と、帯の字を組んだもの。
 final class ZoneResources {
   let images: ImageAtlas
   private var fieldLines: [Int: LineLayoutCache] = [:]
+  /// 帯の字を組んだもの（畳んだ行の数ごと）と、組んだ字の置き場。置き場が変われば捨てる。
+  private var bandLabels: [Int: [ZoneTextLayout.GlyphRun]] = [:]
+  private var bandLabel: FoldBandArrangement.Label?
 
   init(device: MTLDevice) {
     images = ImageAtlas(device: device)
@@ -43,6 +47,24 @@ final class ZoneResources {
     return cache
   }
 
+  /// 畳んだ行の数 `count` の帯の字を、置き場 `label` の書体と文言で 1 行に組んだグリフの連なり（絵の差し込みの字と同じ
+  /// 組み方）。
+  func bandLabel(_ count: Int, _ label: FoldBandArrangement.Label) -> [ZoneTextLayout.GlyphRun] {
+    if bandLabel != label || bandLabels.count >= Self.bandLabelLimit {
+      bandLabel = label
+      bandLabels.removeAll()
+    }
+    if let runs = bandLabels[count] { return runs }
+    let runs = ZoneTextLayout.line([
+      ZoneTextRun(label.text.make(count), font: label.font as NSFont, color: .textColor)
+    ]).runs
+    bandLabels[count] = runs
+    return runs
+  }
+
+  /// 覚えておく帯の字の数（畳んだ行の数が違う帯の数）。
+  private static let bandLabelLimit = 1_024
+
   /// 材料に無くなった入力欄の場のキャッシュを手放す。
   func keep(fields: Dictionary<Int, FieldMaterial>.Keys) {
     guard fieldLines.count > fields.count else { return }
@@ -51,8 +73,8 @@ final class ZoneResources {
 }
 
 /// 絵の差し込み——並びの塊の y に、絵の差し込みを描く材料（箱・画像・選んだ文の地・字・入力欄の中身）を本文と
-/// 同じ 1 コマに置く。絵の差し込みは横に送らない。左端はいつも本文の区画の左端に揃う。影は絵の差し込みの外へ
-/// 落ちるので、見えている範囲の少し外の絵の差し込みも描く。
+/// 同じ 1 コマに置く。絵の差し込みは横に送らない。左端は本文の区画の左端に揃う。影は
+/// 絵の差し込みの外へ落ちるので、見えている範囲の少し外の絵の差し込みも描く。
 extension FrameBuilder {
   /// 影が絵の差し込みの外へ落ちうる幅（pt）。
   static let zoneOverhang = 48.0
@@ -122,14 +144,15 @@ extension FrameBuilder {
     }
   }
 
-  /// 絵の画像を積む層——絵の差し込みの画像（本文の区画の切り取りの中）か、行の頭の印の絵（行番号の列の切り取りの中）。
+  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、畳みの帯（面の幅の切り取りの中）か、行の頭の印の絵（行番号
+  /// の列の切り取りの中）。
   enum PictureLayer {
-    case zone, mark
+    case zone, wide, mark
   }
 
   /// 絵の箱・画像・字を、左上 `origin`（px）に置く（層ごとに、層の原点の分ずらす）。画像は層 `layer` の画像の列（画像の地図の
   /// 頁ごと）に積み、その層の切り取りの横の範囲の外の画像は積まない。
-  private func drawPicture(
+  func drawPicture(
     _ zone: ZoneMaterial, at origin: (left: Double, top: Double), layer: PictureLayer,
     _ source: Source, _ c: Context
   ) {
@@ -150,12 +173,20 @@ extension FrameBuilder {
     let (left, top) = origin
     let g = c.g
     let s = g.scale
-    for box in layer.boxes { zoneBoxes.append(Self.instance(box, left: left, top: top, scale: s)) }
+    for box in layer.boxes {
+      let instance = Self.instance(box, left: left, top: top, scale: s)
+      if target == .wide { wide.boxes.append(instance) } else { zoneBoxes.append(instance) }
+    }
     for image in layer.images {
       let x = (left + Double(image.frame.minX) * s).rounded()
       let y = (top + Double(image.frame.minY) * s).rounded()
       // 画像は層の切り取りの中に描く。その外の画像は地図に入れない（見えている画像の場所を取らない）。
-      let columns = target == .zone ? g.column..<g.textRight : 0..<g.column
+      let columns: Range<Double>
+      switch target {
+      case .zone: columns = g.column..<g.textRight
+      case .wide: columns = 0..<g.width
+      case .mark: columns = 0..<g.column
+      }
       guard x < columns.upperBound, x + Double(image.pixels.width) > columns.lowerBound,
         y < g.height,
         y + Double(image.pixels.height) > g.top,
@@ -166,6 +197,7 @@ extension FrameBuilder {
         uv: SIMD2(Float(entry.x), Float(entry.y)), color: 0xFFFF_FFFF)
       switch target {
       case .zone: Self.append(instance, to: &zoneImages, page: entry.page)
+      case .wide: Self.append(instance, to: &wide.images, page: entry.page)
       case .mark: Self.append(instance, to: &markImages, page: entry.page)
       }
     }
@@ -182,14 +214,14 @@ extension FrameBuilder {
         place(
           Glyph(
             font: font, glyph: run.glyphs[i], x: left + (x + Double(run.xs[i])) * s, baseline: y),
-          run.ink, .text, c)
+          run.ink, target == .wide ? .wide : .text, c)
       }
     }
   }
 
   /// 箱を px へ写す（箱の縁は装置の画素に揃える）。影は縦に `shadowOffset` ずれ、ぼかし（CSS の blur radius）の半分を σ
   /// とするガウスで、σ の 3 倍まで広がる。
-  private static func instance(_ box: ZoneMaterial.Box, left: Double, top: Double, scale: Double)
+  static func instance(_ box: ZoneMaterial.Box, left: Double, top: Double, scale: Double)
     -> BoxInstance
   {
     let x0 = (left + Double(box.frame.minX) * scale).rounded()
@@ -264,7 +296,9 @@ extension FrameBuilder {
         let glyph = Glyph(
           font: laid.fonts[i], glyph: laid.glyphs[i], x: pen.originX + Double(laid.xs[i]) * s,
           baseline: y)
-        guard let placed = placed(glyph, material.palette.text, c) else { continue }
+        guard let placed = Self.placed(glyph, material.palette.text, atlas: c.atlas) else {
+          continue
+        }
         if placed.isColor {
           Self.append(placed.instance, to: &layer.color, page: placed.page)
         } else {
@@ -335,5 +369,21 @@ extension FrameBuilder {
       inactiveSelection: material.palette.inactiveSelection, caret: material.palette.caret,
       activeClause: material.palette.text.color, markedUnderline: c.palette.markedUnderline,
       markedBackground: c.palette.markedBackground)
+  }
+}
+
+/// 面の幅の層（畳みの帯）の 1 コマの材料——箱・画像（画像の地図の頁ごと）・字・色付きの字（字の地図の頁ごと）。
+struct WideFrame {
+  var boxes: [BoxInstance] = []
+  var images: [[GlyphInstance]] = []
+  var text: [[GlyphInstance]] = []
+  var color: [[GlyphInstance]] = []
+
+  /// 空にする（配列の容量は残す）。
+  mutating func removeAll() {
+    boxes.removeAll(keepingCapacity: true)
+    for i in images.indices { images[i].removeAll(keepingCapacity: true) }
+    for i in text.indices { text[i].removeAll(keepingCapacity: true) }
+    for i in color.indices { color[i].removeAll(keepingCapacity: true) }
   }
 }

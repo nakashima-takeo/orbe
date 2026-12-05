@@ -6,17 +6,25 @@ enum Shaders {
     #include <metal_stdlib>
     using namespace metal;
 
+    // 描く先の大きさ（px）と、図形と字の座標に足す左上（面を描く先の中の矩形に描く）。
+    struct Target { float2 size; float2 origin; };
+
+    float4 clip_position(float2 px, constant Target& target) {
+      float2 at = px + target.origin;
+      return float4(at.x / target.size.x * 2 - 1, 1 - at.y / target.size.y * 2, 0, 1);
+    }
+
     struct Glyph { float2 position; float2 size; float2 uv; uint color; uint pad; };
     struct GlyphOut { float4 position [[position]]; float2 uv; float4 color; };
 
     vertex GlyphOut glyph_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                  const device Glyph* glyphs [[buffer(0)]],
-                                 constant float2& viewport [[buffer(1)]]) {
+                                 constant Target& target [[buffer(1)]]) {
       Glyph g = glyphs[iid];
       float2 corner = float2(vid & 1, vid >> 1);
       float2 px = g.position + corner * g.size;
       GlyphOut out;
-      out.position = float4(px.x / viewport.x * 2 - 1, 1 - px.y / viewport.y * 2, 0, 1);
+      out.position = clip_position(px, target);
       out.uv = g.uv + corner * g.size;
       out.color = unpack_unorm4x8_to_float(g.color);
       return out;
@@ -53,12 +61,12 @@ enum Shaders {
 
     vertex ShapeOut shape_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                  const device Shape* shapes [[buffer(0)]],
-                                 constant float2& viewport [[buffer(1)]]) {
+                                 constant Target& target [[buffer(1)]]) {
       Shape s = shapes[iid];
       float2 corner = float2(vid & 1, vid >> 1);
       float2 px = s.rect.xy + corner * s.rect.zw;
       ShapeOut out;
-      out.position = float4(px.x / viewport.x * 2 - 1, 1 - px.y / viewport.y * 2, 0, 1);
+      out.position = clip_position(px, target);
       out.local = corner * s.rect.zw;
       out.size = s.rect.zw;
       out.radius = s.radius;
@@ -112,13 +120,14 @@ enum Shaders {
 
     vertex BoxOut box_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                              const device Box* boxes [[buffer(0)]],
-                             constant float2& viewport [[buffer(1)]]) {
+                             constant Target& target [[buffer(1)]]) {
       Box b = boxes[iid];
       float2 corner = float2(vid & 1, vid >> 1);
       float2 px = b.quad.xy + corner * b.quad.zw;
       BoxOut out;
-      out.position = float4(px.x / viewport.x * 2 - 1, 1 - px.y / viewport.y * 2, 0, 1);
-      out.box = b.box;
+      out.position = clip_position(px, target);
+      // 断片の段は描く先の座標の点で箱との距離を測るので、箱も描く先の座標にする。
+      out.box = float4(b.box.xy + target.origin, b.box.zw);
       out.radius = b.radius;
       out.params = float3(b.stroke_width, b.sigma, b.shadow_offset);
       out.fill = unpack_unorm4x8_to_float(b.fill);
@@ -175,14 +184,14 @@ enum Shaders {
 
     vertex MinimapOut minimap_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                      const device MinimapCell* cells [[buffer(0)]],
-                                     constant float2& viewport [[buffer(1)]],
+                                     constant Target& target [[buffer(1)]],
                                      constant MinimapUniforms& u [[buffer(2)]]) {
       MinimapCell c = cells[iid];
       float2 corner = float2(vid & 1, vid >> 1);
       float2 at = float2(float(c.packed & 0xFFFFu), float((c.packed >> 16) & 0xFFu));
       float2 px = u.origin + (at + corner) * u.cell;
       MinimapOut out;
-      out.position = float4(px.x / viewport.x * 2 - 1, 1 - px.y / viewport.y * 2, 0, 1);
+      out.position = clip_position(px, target);
       out.uv = float2(float(c.packed >> 24) * u.glyph.x, 0) + corner * u.glyph;
       out.role = c.role;
       return out;

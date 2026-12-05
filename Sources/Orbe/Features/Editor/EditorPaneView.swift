@@ -3,11 +3,11 @@ import OrbeEditorCore
 import SwiftUI
 
 /// エディター面の AppKit 側の根。骨の幾何——上のバー、その下に左の列（開いているとき）｜本体——を `layout()` が解き、
-/// SwiftUI の root（上のバー・左の列・diff の見出し・本体に文字だけを出す器・一覧の器）と本体（セッションが画面から導いた
-/// 中身——文書のテキスト面か diff の面）を frame で置く。上のバーとその地のほかは 1 枚の view（`belowBar`）にまとめ、⌥ の
+/// SwiftUI の root（上のバー・左の列・本体が空のときの器・一覧の器）と本体（セッションが画面から導いた中身——文書のテキスト面か
+/// 差分の面の並び）を frame で置く。上のバーとその地のほかは 1 枚の view（`belowBar`）にまとめ、⌥ の
 /// 透かしの濃さはそこへ掛かる。地は chrome と同じ veil を、バーの分とバーより下の分に分けて塗る。
 ///
-/// 本体で編集する文書（文書の本体ならその文書、diff の本体なら新しい側の文書）の「変わった」（viewport・選択・本文）は
+/// 本体で編集する文書（文書の本体ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書）の「変わった」（viewport・選択・本文）は
 /// pane が 1 つずつ受け、検索・出現の強調・diff・プロジェクト検索へ配る——文書側の closure は単一のまま、扇出はここが持つ。
 /// 一致の地は、ファイル内検索とプロジェクト検索の 2 つの出どころの和を pane が面へ押す（`pushFindGround`）。
 /// 俯瞰（ミニマップ・スクロールバーと印・影）は面が、押された強調の地から自分で描く。
@@ -47,29 +47,20 @@ final class EditorPaneView: NSView {
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の概要（本体が概要の間だけ見せ、隠すだけで壊さない）。
   let overviewHost: NSHostingView<PrOverviewRoot>
-  /// 差分のファイルの見出し（本体が diff の間だけ出す）。
-  let headerHost: DiffFileHeaderHost
   /// 本体（セッションが画面から導いた中身）。
   private(set) var body = EditorBody.empty
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
   private var revealedDocument: URL?
-  /// 見ている（本体に出ていて、面が見えている）diff。
-  var watchedDiff: EditorDiff?
+  /// 見ている（本体に出ていて、面が見えている）差分の並び。
+  var watchedDiffList: EditorDiffList?
   /// 開いた diff の行が左の列の一覧にまだ無い間の、その diff（行ができたら選択表示する）。
   var diffAwaitingRow: EditorDiff.Key?
   /// 焦点を預かっている一覧の画面（Changes・PR。行が出たら一覧へ渡す。→ `holdListFocus`）。
   var heldListFocus: EditorScreen?
   /// ツリーの × を押した後の押し続けの守り（→ `closeFromTree`）。
   var treeMarkPressGuard: RowListPressGuard?
-  /// 並列の diff で最後に焦点のあった側（焦点の行き先。既定は右）。
-  var diffFocusesLeft = false
-  /// 並列の diff の 2 面の境と、そのドラッグの当たり（境の線と一緒に付け外す）。
-  let diffDivider = NSView()
-  let diffDividerHandle = ColumnResizeHandle()
-  /// 並列の diff の左右の面の分け方（Changes と PR の diff が共有する。保存しない）。
+  /// 並列の diff の左右の面の分け方（Changes と PR の差分の並びが共有する。保存しない）。
   var diffSplit = DiffSideSplit.even
-  /// 本体に置いている diff の面の view（左から）。
-  var diffViews: [NSView] = []
   /// 知らせを結んでいる文書（本体で編集する文書を結んだもの——`bindEditedDocument`）。
   weak var boundDocument: EditorDocument?
   /// ファイル内検索の状態と、上のバーの欄の持ち主（pane ごと）。欄の状態は出している間だけある。
@@ -185,8 +176,6 @@ final class EditorPaneView: NSView {
         sidebar: sidebar, localization: localization, fontResolver: fontResolver))
     faceHost = NSHostingView(rootView: EditorFaceRoot(localization: localization, scm: scm))
     overviewHost = Self.overviewHost(pullRequest)
-    headerHost = DiffFileHeaderHost(
-      rootView: DiffFileHeaderRoot(localization: localization, scm: scm))
     itemListHost = EditorItemListHost(
       rootView: EditorItemListRoot(
         itemList: itemList, localization: localization, fontResolver: fontResolver,
@@ -196,7 +185,6 @@ final class EditorPaneView: NSView {
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     assembleViews()
     wireSidebarHandle()
-    wireDiffDivider()
     wireShell()
     wireSearch()
     wireTree()
@@ -242,9 +230,9 @@ final class EditorPaneView: NSView {
       scmList: scmList, scmGraphList: scmGraphList, pullRequest: pullRequest,
       pullRequestList: pullRequestList, pullRequestCommitList: pullRequestCommitList,
       sidebar: sidebar, localization: localization, fontResolver: fontResolver)
-    faceHost.rootView = faceRoot(faceContent)
+    faceHost.rootView = faceRoot()
     overviewHost.rootView = overviewRoot()
-    headerHost.rootView = headerRoot()
+    diffList?.refreshHeaders()
     itemListHost.rootView = EditorItemListRoot(
       itemList: itemList, localization: localization, fontResolver: fontResolver,
       translucency: translucency ?? ChromeTranslucency())
@@ -257,13 +245,13 @@ final class EditorPaneView: NSView {
 
   /// セッションが変わった。左の列の中身を画面に合わせ、セッションが画面から導いた本体を見せ、Files の今の文書が替わって
   /// いればツリーの祖先を開いてそのファイルを選択する。本体が空のまま画面が替わったときも、器の中身は画面で決まるので
-  /// 置き直す。上のバーの今の項目と、開いている一覧の中身も写し直す。
+  /// 置き直す。差分の見出し（文書の印）・上のバーの今の項目・開いている一覧の中身も写し直す。
   func sessionDidChange() {
     guard let group else { return }
     syncPanel()
     show(group.editor.body)
-    refreshNotice()
-    refreshHeader()
+    refreshFace()
+    diffList?.refreshHeaders()
     let active = group.editor.activeURL
     if active != revealedDocument {
       revealedDocument = active
@@ -281,8 +269,8 @@ final class EditorPaneView: NSView {
     return nil
   }
 
-  /// 本体で編集する文書——文書の本体ならその文書、diff の本体なら新しい側の文書（無ければ nil）。
-  var editedDocument: EditorDocument? { document ?? diff?.document }
+  /// 本体で編集する文書——文書の本体ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
+  var editedDocument: EditorDocument? { document ?? diffList?.editedDocument }
 
   /// 根が変わった（cd）。面の中の確認をキャンセルで閉じ、ポップアップを閉じ（戻したフォーカスは、パネルが外れる前に本体へ
   /// 移す決まりを通る）、ツリーとソース管理パネル（とコミットのポップアップの持ち主）と PR のパネル（とレビューのポップアップの
@@ -325,8 +313,8 @@ final class EditorPaneView: NSView {
     refreshOpenMarks()
   }
 
-  /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめる）、
-  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、diff には今の見せ方の見え方を、見せる前に丸ごと載せる）。
+  /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる）、
+  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、差分には今の見せ方の見え方を、見せる前に丸ごと載せる）。
   /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
   /// 折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
@@ -344,9 +332,10 @@ final class EditorPaneView: NSView {
       switch next {
       case .document(let document):
         documentLook.apply(to: document.surface)
-        install(document.surface)
-      case .diff(let diff):
-        showDiff(diff)
+        document.surface.host = self
+        installBody(document.surface.view)
+      case .diff(let list):
+        showDiff(list)
       case .overview, .empty: break
       }
       placeBodySurfaces()
@@ -356,8 +345,7 @@ final class EditorPaneView: NSView {
     occurrences.bind(document)
     bindEditedDocument()
     pushFindGround()
-    refreshNotice()
-    refreshHeader()
+    refreshFace()
     needsLayout = true
     if hadFocusInside, window?.firstResponder !== focusTarget {
       window?.makeFirstResponder(focusTarget)
@@ -365,7 +353,7 @@ final class EditorPaneView: NSView {
     updateDiffWatching()
   }
 
-  /// 見せている本体を、セッションに告げずに手放す——この面の観測・テキスト面の親・一致の強調を外し、diff は見せるのをやめて
+  /// 見せている本体を、セッションに告げずに手放す——この面の観測・テキスト面の親・一致の強調を外し、差分の並びは見せるのをやめて
   /// 問い合わせを止める。開いている文書を別の連のセッションへ移す前（外さないと、この面の後片付けが移した先の文書や diff を
   /// 壊す）と、連が終わるとき（器が連より長く生きても、diff と文書をセッションより長く生かさない）に呼ぶ。焦点は動かさない。
   func releaseBody() {
@@ -377,15 +365,15 @@ final class EditorPaneView: NSView {
     updateDiffWatching()
   }
 
-  /// 本体を外す——文書の面は外すだけで文書と一緒に生き続け、diff は見せるのをやめる。
+  /// 本体を外す——文書の面は外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
   private func unbind(_ body: EditorBody) {
     switch body {
     case .document(let document):
       document.surface.view.removeFromSuperview()
       document.surface.setHighlights([], for: .findMatch)
       document.surface.setHighlights([], for: .currentFindMatch)
-    case .diff(let diff):
-      hideDiff(diff)
+    case .diff(let list):
+      hideDiff(list)
     case .overview, .empty: break
     }
   }

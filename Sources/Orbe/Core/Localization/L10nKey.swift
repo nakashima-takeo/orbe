@@ -702,6 +702,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
+  case editorDiffFoldOne
+  case editorDiffFoldOther
 
   // MARK: - Editor 面（PR）
   case editorPrRefresh

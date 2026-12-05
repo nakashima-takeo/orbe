@@ -330,3 +330,27 @@ struct EditorGlyphView: View {
     .frame(width: size, height: size)
   }
 }
+
+extension EditorGlyphs {
+  /// グリフ `glyph` を `size` 角に描いた画像（`EditorGlyphView` と同じ線と塗り）。色 `color` は、描くときの外観で解く。面が描く
+  /// 絵（`SurfaceZone`）に置く——面は画像を参照の同一性で使い回すので、呼び手は作った画像を覚えて同じ参照で渡す。
+  static func image(_ glyph: Glyph, size: CGFloat, color: NSColor) -> NSImage {
+    NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
+      let k = size / glyph.viewBox
+      let resolved = color.usingColorSpace(.sRGB) ?? color
+      for part in glyph.parts(k) {
+        let path = NSBezierPath(cgPath: part.path.cgPath)
+        let ink = resolved.withAlphaComponent(resolved.alphaComponent * part.opacity)
+        if glyph.fills {
+          ink.setFill()
+          path.fill()
+        } else {
+          ink.setStroke()
+          path.lineWidth = glyph.stroke * k
+          path.stroke()
+        }
+      }
+      return true
+    }
+  }
+}

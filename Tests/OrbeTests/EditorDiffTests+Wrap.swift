@@ -60,11 +60,11 @@ extension EditorDiffTests {
       left.rows.height(ofInserted: 0, inBlock: 0), right.rows.segments(ofLine: 6), "詰め物は、足した行の高さ")
   }
 
-  /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面には触れない（見え方を戻すと、見えない面が全部の
-  /// 行を折り返し直す）。その文書を Files で見せたときに、コードの見え方になる。
+  /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面の見え方は戻さず、見えない面の行を折り返し直さない
+  /// （並びから外れた面は自身の view の大きさに戻り、まだ並べていない view は大きさ無しなので、折り返しを外すだけになる）。その文書を Files で見せたときに、コードの見え方になる。
   ///
-  /// 「触れない」は、外す側が見え方を載せ直すとこのテストが落ちることを確かめて入れた。依っている前提は、次の diff を見せる呼び出しの
-  /// 中で面の取引が確定すること（直後に確かめる）。面の取引を確定する経路を変えたときは、確かめ直す。
+  /// 見え方の確かめは、外す側が見え方を載せ直すとこのテストが落ちることを確かめて入れた。依っている前提は、次の diff を見せる
+  /// 呼び出しの中で面の取引が確定すること（直後に確かめる）。面の取引を確定する経路を変えたときは、確かめ直す。
   func testMovingToAnotherDiffLeavesTheHiddenDocumentsSurfaceAlone() throws {
     for name in ["a.txt", "b.txt"] {
       try repo.write(name, longLines(6).joined(separator: "\n") + "\n")
@@ -80,11 +80,13 @@ extension EditorDiffTests {
     waitRows(first, "前提: 並びが届く") { $0.style(ofLine: 0) == DiffStyle.added }
     let surface = try engine(document.surface)
     surface.flush()
-    let version = surface.rows.version
+    let look = surface.presentation
+    XCTAssertNotNil(surface.rows.wrapping, "前提: 並びに載った面は折り返している")
     let second = try tab.group.editor.openDiff(id("b.txt", .workingTree))
     XCTAssertTrue(tab.group.view.editor.diff === second, "前提: 本体は次のファイルの diff")
     XCTAssertNil(first.presented)
-    XCTAssertEqual(surface.rows.version, version, "見せなくなった面の並びと折り返しに触れない")
+    XCTAssertEqual(surface.presentation, look, "見せなくなった面の見え方を戻さない")
+    XCTAssertNil(surface.rows.wrapping, "見えない面の行を折り返し直さない")
     XCTAssertEqual(document.hunkLimit, LineDiff.gutter, "行差分の上限はガターの上限に戻る")
     tab.group.editor.show(document)
     XCTAssertEqual(surface.presentation, tab.group.view.editor.documentLook.presentation)

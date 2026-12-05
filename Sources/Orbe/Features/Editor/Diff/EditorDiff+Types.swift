@@ -2,11 +2,32 @@ import Foundation
 import OrbeEditorCore
 
 extension EditorDiff {
+  /// 畳みの状態——利用者が開いた未変更行（古い側の行）と、最後に置いた畳み（古い側の区間の昇順。面は畳みをこの並びの
+  /// 添字で指す）。どれも古い側の本文 `old`（その版に無ければ内側の nil）の行で数え、古い側の本文が替われば捨てる——古い側は
+  /// 作業ツリーの編集で動かないので、それまでは行をずらさずに持てる。
+  struct Folding {
+    var old: String??
+    var opened = IndexSet()
+    var placed: [DiffFolds.Fold] = []
+  }
+
   /// 識別——根・根からの相対パス・種類。
   struct Key: Hashable {
     let root: String
     let path: String
     let kind: Kind
+
+    /// 根とパスは Swift の文字列にそろえて持つ。Foundation から来た文字列（NSString を包んだもの）のままだと、区画の id
+    /// として引く・比べるたびに、ハッシュと比較が遅い経路を通る。
+    init(root: String, path: String, kind: Kind) {
+      var root = root
+      var path = path
+      root.makeContiguousUTF8()
+      path.makeContiguousUTF8()
+      self.root = root
+      self.path = path
+      self.kind = kind
+    }
 
     /// 作業ツリーのファイルの実体のパス。
     var url: URL { URL(fileURLWithPath: root).appendingPathComponent(path) }
@@ -18,6 +39,11 @@ extension EditorDiff {
     /// PR。PR ごとの状態そのものを持ち、識別は状態の key（手元のリポジトリと PR の同一性）——状態を手にしている者
     /// だけが開ける。コミットは識別に入れない——PR に push があっても同じ diff のまま。
     case pullRequest(PullRequestState)
+
+    var isPullRequest: Bool {
+      if case .pullRequest = self { return true }
+      return false
+    }
 
     /// この種類の diff を出す画面。
     var screen: EditorScreen {

@@ -165,7 +165,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
     _ = wide.surface.snapshot()
     // 「短い行は続かない」の対。同じ時点で、起きる場合を待たずに確かめる。
     XCTAssertTrue(wide.surface.clipsRight, "組んだ行で範囲が伸びれば続く")
-    wide.surface.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-10_000, 0), precise: false))
+    wide.surface.place.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-10_000, 0), precise: false))
     XCTAssertFalse(wide.surface.clipsRight, "右端まで送れば続かない")
   }
 
@@ -208,7 +208,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
 
   /// 灰色の地に描いた今の位置の 1 コマの画素（BGRA）と幅（px）。
   private func shoot(_ opened: Opened) throws -> (bytes: [UInt8], width: Int) {
-    let id = opened.surface.id
+    let id = opened.surface.place.id
     let gray = MTLClearColor(red: 128.0 / 255, green: 128.0 / 255, blue: 128.0 / 255, alpha: 1)
     opened.surface.flush()
     let image = try XCTUnwrap(

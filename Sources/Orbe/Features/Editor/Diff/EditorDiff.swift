@@ -9,7 +9,8 @@ import OrbeEditorCore
 /// 取るか裏で取るかは本文から決め（→ `diffsInPlace`）、ファイルとサブモジュールの置き換えは行差分を取らない。
 ///
 /// 見せ方（インライン / 並列）と見え方の付け外しは `present` / `dismiss` の 2 つの口だけで行う。見せていない間は版と
-/// 文書の変化を追わず、見せたときに今の版で作り直す（打鍵中に隠れた diff が裏の仕事を起こさない）。
+/// 文書の変化を追わず、見せたときに今の版で作り直す（打鍵中に隠れた diff が裏の仕事を起こさない）。面を本体へ置くのは、
+/// diff を区画の中身にする差分の並び（`EditorDiffList`）。
 @MainActor
 final class EditorDiff {
   /// diff の上限——diff を出している間の行差分の上限。編集の数で切るので、大きなファイルの離れた変更も行ごとに取り、
@@ -38,8 +39,12 @@ final class EditorDiff {
   var onFocusChange: ((Bool) -> Void)?
   /// 見せている見せ方（見せていなければ nil）。
   private(set) var presented: Mode?
-  /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。pane が本体を置き直す）。
+  /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。差分の並びが区画の中身を置き直す）。
   var onPresentationChange: (() -> Void)?
+  /// 一覧の区画として見せる（個別の差分でない）。一覧の区画は最初の変更へ送らず、作り直した面の位置の引き継ぎは、区画が
+  /// 見えている先頭に掛かっているとき（`isAtTop`）だけ行う。
+  var isListed = false
+  var isAtTop: () -> Bool = { true }
   /// 今の古い側・新しい側の本文の元（その版に無ければ nil。まだ決めていなければ外側の nil）と大きさ。
   private(set) var oldSource: String??
   private var newSource: String??
@@ -52,11 +57,13 @@ final class EditorDiff {
   /// 見せている側と並びが、出どころの今の材料に揃っていない（出どころが待つと答えた、または頼んだ行差分が届いていない）。
   private(set) var pending = false
   /// 見せていない間に変わった。
-  private var stale = true
+  var stale = true
   /// 初めての位置決めの段階。
   var placement = Placement.catchingUp
   /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回。版の本文を作り直しても待ち直さない）。
   private(set) var hasBeenShown = false
+  /// 見せるよう頼まれた行（初めての位置を決めた後に、行の並びを面へ載せたときに送る）。
+  var lineReveal: DiffLine?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
   /// 新しい側の版の面を作り直したとき、新しい面で先頭に置く所。
@@ -65,6 +72,10 @@ final class EditorDiff {
   let comments: PrCommentLayer?
   /// コメントの層が確認を頼んだ（見せている間、pane が面の中の確認の器で出す）。
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
+  /// 畳みの状態（畳みそのものは並びを置くたびに導く → `DiffFolds`）。
+  var folding = Folding()
+  /// 利用者が未変更行を開いた（差分の並びが、区画の状態として覚える）。
+  var onFoldsOpen: ((Folding) -> Void)?
 
   init(
     id: Key, source: any EditorDiffSource, surfaces: EditorSurfaces,
@@ -81,7 +92,7 @@ final class EditorDiff {
       }
     }
     comments?.onRowsChange = { [weak self] in self?.applyRows(then: $0) }
-    comments?.onRevealChange = { [weak self] in self?.revealRequestedThread() }
+    comments?.onRevealChange = { [weak self] in self?.revealRequested() }
     comments?.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
   }
 
@@ -113,76 +124,52 @@ final class EditorDiff {
   }
 
   /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書のハンクを追うのをやめ、今の文書の
-  /// ハンクを追う（見せていれば）。面が替わるので古い側の面も閉じ、pane に置き直させる。新しい側で並びを置けるように
+  /// ハンクを追う（見せていれば）。面が替わるので古い側の面も閉じ、差分の並びに置き直させる。新しい側で並びを置けるように
   /// なるまで、中身は「読み込み中」（本体に何も出さない。開くときと同じ）——文書が無くなって版の本文に替わるときも同じ。
-  private func documentDidSwitch(from previous: EditorDocument?) {
+  func documentDidSwitch(from previous: EditorDocument?) {
     dropOldSurface()
     surfacesChanged = true
     content = .loading
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
-    document.onHunksChange = { [weak self] in self?.sourcesDidChange() }
-    document.hunkLimit = Self.hunkLimit
-  }
-
-  // MARK: - 付け替え（cd で連が畳まれた）
-
-  /// 新しい側を、同じ実体の文書 `next` にする（セッションが勝ち負けを決めた勝者。文書を持っていなければ、作業ツリーの
-  /// 姿より未保存の `next` が先に立つ）。前の文書は手放さない（結線の後始末はセッションがまとめてする）。作り直しは
-  /// 積むだけで、見せていれば `settle` で行う。新しい側に文書を使わない diff では何もしない。
-  func replaceDocument(with next: EditorDocument) {
-    let previous = document
-    guard source.replaceDocument(with: next) else { return }
-    documentDidSwitch(from: previous)
-    stale = true
-  }
-
-  /// 新しい側の文書の未保存が変わった（セッションが配る）。未保存の間に保留した作業ツリーの読み直しを、未保存でなくなった
-  /// 時点で行う。
-  func documentDirtyDidChange() {
-    source.documentDirtyDidChange()
-  }
-
-  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ。→ `EditorDiffSource.beginWatching`）。
-  func beginWatching() { source.beginWatching() }
-  func endWatching() { source.endWatching() }
-
-  /// 積んだ作り直しを、見せていれば今行う。
-  func settle() {
-    guard stale, presented != nil else { return }
-    refresh()
+    follow(document)
   }
 
   // MARK: - 見せる
 
   /// 見せ方 `mode` で見せる——古い側・新しい側の本文と並びを今の版に合わせ、面に diff の見え方を載せる。並列なら古い側の
-  /// 面を作り、新しい側の面とスクロールを共にする。初めて見せるときは最初の変更区間へ送る。
+  /// 面を作る。個別の差分は、初めて見せるときに最初の変更区間へ送る。
   func present(_ mode: Mode) {
     surfaces.transact {
       let switching = presented != nil && presented != mode
       if switching { dropOldSurface() }
       presented = mode
-      document?.onHunksChange = { [weak self] in self?.sourcesDidChange() }
-      document?.hunkLimit = Self.hunkLimit
+      if let document { follow(document) }
       if stale { refresh() } else { applyRows() }
     }
   }
 
+  /// 新しい側の文書のハンク・本文・見えている範囲を追い、行差分の上限を diff の上限にする（見せている間だけ）。
+  private func follow(_ document: EditorDocument) {
+    document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
+    document.onEdit = { [weak self] in self?.documentTextDidChange() }
+    document.onViewportChange = { [weak self] in self?.viewportDidChange() }
+    document.hunkLimit = Self.hunkLimit
+  }
+
   /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。古い側の版の文書・新しい側の版の文書・作業
-  /// ツリーの文書を、1 つの期限（今から `EditorDocument.firstColorsWait`）まで順に待つ。待つ前に見えている範囲——インラインの
-  /// 古い側は見えている削除行——を裏へ渡す。位置を決める前に出る画面と、待った後に作り直した版の文書では待たない。
-  func prepareToShow() {
+  /// ツリーの文書を、期限 `deadline` まで順に待つ。待つ前に見えている範囲——インラインの古い側は見えている削除行——を裏へ
+  /// 渡す。位置を決める前に出る画面と、待った後に作り直した版の文書では待たない。
+  func prepareToShow(until deadline: DispatchTime) {
     guard content == .ready, placement == .placed, !hasBeenShown else { return }
     hasBeenShown = true
     viewportDidChange()
-    let deadline = DispatchTime.now() + EditorDocument.firstColorsWait
     old?.prepareToShow(until: deadline)
     newRevision?.prepareToShow(until: deadline)
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ（スクロールの共有が外れる）、文書のハンクを追うのをやめる（次に見せるときに
-  /// 今の版で作り直す）。
+  /// 見せるのをやめる——古い側の面を閉じ、文書のハンクを追うのをやめる（次に見せるときに今の版で作り直す）。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
@@ -191,15 +178,16 @@ final class EditorDiff {
     if let document { release(document) }
   }
 
-  /// 文書のハンクを追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は戻さない——
-  /// 次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
+  /// 文書のハンク・本文・見えている範囲を追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は
+  /// 戻さない——次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
   private func release(_ document: EditorDocument) {
     document.onHunksChange = nil
+    document.onEdit = nil
+    document.onViewportChange = nil
     document.hunkLimit = LineDiff.gutter
   }
 
-  /// 並列の古い側の面を閉じる（view を本体から外すのは pane——焦点を持っていれば、外す前に新しい行き先を決める）。新しい
-  /// 側の面とのスクロールの共有が、ここで外れる（残る面の対の高さと折り返すかを、次の見え方を載せる前に戻す）。
+  /// 並列の古い側の面を閉じる（区画の中身から外すのは差分の並び）。
   private func dropOldSurface() {
     oldSurface?.close()
     old?.detach()
@@ -215,18 +203,10 @@ final class EditorDiff {
     onPresentationChange?()
   }
 
-  /// 見せている面の見えている範囲が変わった（インラインでは古い側の見えている削除行を先に色付けする）。
-  func viewportDidChange() {
-    guard presented != nil, let surface = newSurface else { return }
-    if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequestedThread()
-    sendVisibleRemovedLines(on: surface)
-  }
-
   /// 新しい側の文書の本文が変わった（diff の中の編集・外部変更の差し替え）。古い側が文書の底ではない diff
   /// （`oldReplacesWhole`）は、並びを今の行の数で置き直す。この diff では、新しい側の文書は底を持たず、ハンクの知らせも
   /// 来ない。
-  func documentTextDidChange() {
+  private func documentTextDidChange() {
     guard presented != nil, oldReplacesWhole else { return }
     sourcesDidChange()
   }
@@ -244,7 +224,7 @@ final class EditorDiff {
 
   /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。面を作り直す・見え方を載せる・結ぶ・
   /// pane へ知らせる（pane はその中で面を載せて枠を置く）、は面への 1 つの取引にまとめる（半端な組で確定しない）。
-  private func refresh() {
+  func refresh() {
     surfaces.transact {
       stale = false
       let next = resolve()
@@ -368,7 +348,7 @@ final class EditorDiff {
 
   /// 新しい側を版の本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。文書と面は 1 対 1 なので、面も
   /// 作り直す——前の面で先頭に見えていた所を新しい面でも先頭に置き（`keepsOld` なら変わらない古い側の行を錨に写し、
-  /// 古い側も変わるなら前の位置のまま）、並列なら古い側の面も作り直して新しい面と結ぶ。行差分（`revisionHunks`）は
+  /// 古い側も変わるなら前の位置のまま）、並列なら古い側の面も作り直す。行差分（`revisionHunks`）は
   /// まだ前の並びのもの。
   private func setNewRevision(_ text: String?, keepsOld: Bool) {
     guard newSource != .some(text) else { return }

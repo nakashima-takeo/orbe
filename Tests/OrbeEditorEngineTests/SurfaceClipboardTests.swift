@@ -15,7 +15,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     let opened = try open("one\ntwo\nlast")
     _ = host(opened)
     let board = privatePasteboard(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     opened.surface.selectedRange = NSRange(location: 5, length: 0)
     view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), "two\n")
@@ -43,7 +43,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     let opened = try open("one\ntwo\n")
     _ = host(opened)
     privatePasteboard(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
     view.copy(nil)
     opened.surface.selectedRange = NSRange(location: 6, length: 0)
@@ -67,7 +67,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     board.declareTypes([.string], owner: nil)
     board.setString("x\n", forType: .string)
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
-    opened.surface.textView.paste(nil)
+    opened.surface.place.view.paste(nil)
     XCTAssertEqual(text(opened.document), "ax\nbc\n")
     XCTAssertEqual(opened.surface.caretLocation, 3, "キャレットは貼った文字列の末尾")
   }
@@ -78,20 +78,20 @@ final class SurfaceClipboardTests: EngineTestCase {
     _ = host(opened)
     let board = privatePasteboard(opened)
     opened.surface.selectedRange = NSRange(location: 0, length: 9)
-    opened.surface.textView.copy(nil)
+    opened.surface.place.view.copy(nil)
     let html = try XCTUnwrap(board.string(forType: .html))
     let head = "<meta charset='utf-8'><div style=\"color: #cccccc;background-color: #1f1f1f;"
     XCTAssertTrue(html.hasPrefix(head), html)
     XCTAssertTrue(html.contains("white-space: pre;"))
     XCTAssertTrue(html.contains("<span style=\"color: #579cd6;\">let</span>"), html)
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
-    opened.surface.textView.copy(nil)
+    opened.surface.place.view.copy(nil)
     XCTAssertNotNil(board.string(forType: .html), "選択が空で写した 1 行にも載せる")
     let plain = try open("plain words\n", name: "a.txt")
     _ = host(plain)
     let plainBoard = privatePasteboard(plain)
     plain.surface.selectedRange = NSRange(location: 0, length: 5)
-    plain.surface.textView.copy(nil)
+    plain.surface.place.view.copy(nil)
     XCTAssertNil(plainBoard.string(forType: .html), "色の無い文書は平文だけ")
   }
 
@@ -103,7 +103,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     board.declareTypes([.string], owner: nil)
     board.setString("x\ny\rz", forType: .string)
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
-    opened.surface.textView.paste(nil)
+    opened.surface.place.view.paste(nil)
     XCTAssertEqual(text(opened.document), "ax\r\ny\r\nz\r\nb\r\n")
     opened.surface.editor.perform(.newline(indents: true))
     XCTAssertEqual(text(opened.document), "ax\r\ny\r\nz\r\n\r\nb\r\n")
@@ -121,7 +121,7 @@ final class SurfaceClipboardTests: EngineTestCase {
       URL(fileURLWithPath: "/tmp/a.txt") as NSURL, URL(fileURLWithPath: "/tmp/b c.md") as NSURL,
     ])
     board.setString("a.txt", forType: .string)
-    opened.surface.textView.paste(nil)
+    opened.surface.place.view.paste(nil)
     XCTAssertEqual(text(opened.document), "a.txt b c.md\n")
   }
 
@@ -129,7 +129,7 @@ final class SurfaceClipboardTests: EngineTestCase {
   func testEditMenuValidation() throws {
     let opened = try open("x\n")
     let board = privatePasteboard(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     func enabled(_ action: Selector) -> Bool {
       view.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: ""))
     }
@@ -145,7 +145,7 @@ final class SurfaceClipboardTests: EngineTestCase {
   func testServicesReadAndWriteTheSelection() throws {
     let opened = try open("hello world\n")
     _ = host(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     XCTAssertNil(view.validRequestor(forSendType: .string, returnType: nil), "選択が無ければ送れない")
     XCTAssertTrue(
       view.validRequestor(forSendType: nil, returnType: .string) as AnyObject === view,
@@ -171,7 +171,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     fakeInputMethod(opened)
     let hostSide = RecordingHost()
     opened.surface.host = hostSide
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     func event(column: CGFloat) throws -> NSEvent {
       try XCTUnwrap(
         NSEvent.mouseEvent(
@@ -199,7 +199,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     opened.surface.editor.perform(.drop("abc", at: 7, moving: NSRange(location: 0, length: 3)))
     XCTAssertEqual(text(opened.document), " defabc\n")
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 4, length: 3))
-    try XCTUnwrap(opened.surface.textView.undoManager).undo()
+    try XCTUnwrap(opened.surface.place.view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "abc def\n")
     opened.surface.editor.perform(.drop("x\ny", at: 0, moving: nil))
     XCTAssertEqual(text(opened.document), "x\nyabc def\n")
@@ -238,7 +238,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     _ = host(opened)
     let board = privatePasteboard(opened)
     opened.surface.selectedRange = NSRange(location: 0, length: (source as NSString).length - 1)
-    opened.surface.textView.copy(nil)
+    opened.surface.place.view.copy(nil)
     let html = try XCTUnwrap(board.string(forType: .html))
     let read = try NSAttributedString(
       data: Data(html.utf8), options: [.documentType: NSAttributedString.DocumentType.html],
@@ -253,7 +253,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     let opened = try open("a\r\nlast")
     _ = host(opened)
     let board = privatePasteboard(opened)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     opened.surface.selectedRange = NSRange(location: 4, length: 0)
     view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), "last\r\n", "最終行に足す改行は文書の作法")
@@ -284,7 +284,7 @@ final class SurfaceClipboardTests: EngineTestCase {
     let window = host(opened)
     let hostSide = RecordingHost()
     opened.surface.host = hostSide
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     for column: CGFloat in [4, 6.5, 12] {
       window.makeFirstResponder(nil)
       opened.surface.selectedRange = NSRange(location: 4, length: 3)

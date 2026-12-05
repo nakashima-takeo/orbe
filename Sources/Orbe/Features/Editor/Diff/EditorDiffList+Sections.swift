@@ -1,0 +1,164 @@
+import AppKit
+import OrbeEditorCore
+
+/// 差分の並びの区画の列——面の並びへ置く区画の列と、キーの行き先。
+extension EditorDiffList {
+  /// 面への 1 つのトランザクションの中で `body` を実行し、区画を置き直す仕事を一番外側の終わりで行う（置き直す中で面の並びの知らせから
+  /// 頼まれた置き直しは、続けて行う）。一番外側で終えたら pane へ知らせる。
+  func perform(_ body: () -> Void) {
+    surfaces.transact {
+      batching += 1
+      body()
+      if batching == 1 {
+        repeat {
+          needsCommit = false
+          commitSections()
+        } while needsCommit || !unsettled.isEmpty
+      } else {
+        needsCommit = true
+      }
+      batching -= 1
+    }
+    if batching == 0 { onChange?() }
+  }
+
+  /// 用意している区画と、置き直しを待つ区画（→ `unsettled`）を、配置とともに面の並びへ置き直し、キーの行き先を決め直す。
+  /// 置き直すのはこれらの区画だけで、並びのファイルの数に依らない——用意していない区画の中身は、畳んだかどうかだけで決まり、
+  /// それが変わるのは、手放した・畳んだ・開いた区画（置き直しを待つ区画に入れる）だけ。文書の面を並びへ載せる・外すのは
+  /// ここだけで、位置の引き継ぎもここで行う——載せる前に Files で見せていた先頭の所を覚え、外すときは、個別なら並びの中で
+  /// 見せていた所、一覧なら覚えた Files の所を、外した後の面の先頭に置く。個別は、載せた後に覚えた Files の所を位置の
+  /// 引き継ぎ（`carried`）で上端に置く（初めて見せるときは、最初の変更区間へのスクロールを優先する）。
+  func commitSections() {
+    let keys = unsettled.union(prepared.keys)
+    unsettled = []
+    let mounted = prepared.keys.flatMap { key -> [any TextSurface] in
+      switch body(of: key) {
+      case .surface(let surface): [surface]
+      case .pair(let left, let right): [left, right]
+      case .none, .picture, .space: []
+      }
+    }
+    var next: [ObjectIdentifier: EditorDocument] = [:]
+    for document in documents where mounted.contains(where: { $0 === document.surface }) {
+      next[ObjectIdentifier(document)] = document
+    }
+    let leaving = mountedDocuments.filter { next[$0.key] == nil }.map {
+      ($0.value, $0.value.document.surface.viewport.top)
+    }
+    let arriving = next.filter { mountedDocuments[$0.key] == nil }.map {
+      ($0.value, $0.value.surface.viewport.top)
+    }
+    stack.updateSections(keys.compactMap(section(of:)), layout: layout)
+    for (entry, shownTop) in leaving {
+      mountedDocuments[ObjectIdentifier(entry.document)] = nil
+      entry.document.surface.scroll(to: shape == .single ? shownTop : entry.filesTop)
+    }
+    for (document, filesTop) in arriving {
+      mountedDocuments[ObjectIdentifier(document)] = (document, filesTop)
+      if let single, single.placement == .placed {
+        single.carried = .position(filesTop)
+        single.viewportDidChange()
+      }
+    }
+    for surface in mounted { surface.host = surfaceHost }
+    settleKey()
+  }
+
+  /// 区画の列。
+  func sections() -> [StackSection] {
+    var list: [StackSection] = []
+    list.reserveCapacity(files.count + 1)
+    if let lead { list.append(StackSection(id: AnyHashable(LeadSection()), body: .picture(lead))) }
+    list.append(contentsOf: files.compactMap(section(of:)))
+    return list
+  }
+
+  /// ファイル `key` の区画。
+  func section(of key: EditorDiff.Key) -> StackSection? {
+    guard let header = headers[key] else { return nil }
+    return StackSection(
+      id: AnyHashable(key),
+      header: StackSection.Header(
+        zone: header, height: Theme.Layout.editorDiffHeader,
+        shadow: shape == .single ? .always : .whenStuck),
+      body: body(of: key))
+  }
+
+  /// 区画 `key` の中身——畳んだ: 無し。用意していない・読み込み中・見せていない: 空き。表示できない: 理由の一文の絵。見せられる:
+  /// インラインなら新しい側の面 1 枚、並列なら左右の面。
+  func body(of key: EditorDiff.Key) -> StackSection.Body {
+    if isCollapsed(key) { return .none }
+    let space = StackSection.Body.space(estimatedHeight: Theme.Layout.editorDiffEstimate)
+    guard let mode = presented, let diff = prepared[key] else { return space }
+    switch diff.content {
+    case .loading:
+      return space
+    case .unavailable(let reason):
+      let notice = reason.notice(key.kind)
+      if notices[key]?.key != notice {
+        notices[key] = DiffNoticeZone(notice, language: surfaces.language())
+      }
+      return notices[key].map { .picture($0) } ?? space
+    case .ready:
+      guard let new = diff.newSurface else { return space }
+      if mode == .side, let old = diff.oldSurface { return .pair(left: old, right: new) }
+      return .surface(new)
+    }
+  }
+
+  /// キーの行き先を決め直す。行き先の順は次のとおり。
+  /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面——主の入力欄の部品が前に寄せたときと替わったか、行き先が
+  ///    並びから外れたときだけ（見せ方を替えれば、替わったものとして扱う）。最後に押した側が、置き直すたびに欄の側へ戻されない。
+  /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。
+  /// 3. それも無ければ、見えている中で先頭の、面を持てる区画の新しい側の面（→ `firstVisibleKeySurface`）。
+  func settleKey() {
+    let current = stack.keySurface
+    let field = keyDiff?.comments?.primaryField
+    if field == nil { keyComposer = nil }
+    if let field, field.composer !== keyComposer || current == nil, isMounted(field.surface) {
+      keyComposer = field.composer
+      if field.surface !== current { stack.keySurface = field.surface }
+      return
+    }
+    guard current == nil else { return }
+    if let diff = keyDiff {
+      let left = keyIsLeft && presented == .side ? diff.oldSurface : nil
+      if let surface = left ?? diff.newSurface, isMounted(surface) {
+        stack.keySurface = surface
+        return
+      }
+    }
+    if let surface = firstVisibleKeySurface() { stack.keySurface = surface }
+  }
+
+  /// 見えている中で先頭の、面を持てる区画（畳んだ・作れなかった・表示できない区画は飛ばす）の新しい側の面。その区画の差分が
+  /// 揃うまでは nil——行き先が、差分の揃う順に依らない。
+  private func firstVisibleKeySurface() -> (any TextSurface)? {
+    for id in stack.visibleSections {
+      guard let key = id.base as? EditorDiff.Key, !isCollapsed(key), !failed.contains(key) else {
+        continue
+      }
+      guard let diff = prepared[key] else { return nil }
+      switch diff.content {
+      case .loading: return nil
+      case .unavailable: continue
+      case .ready:
+        guard let surface = diff.newSurface else { continue }
+        return isMounted(surface) ? surface : nil
+      }
+    }
+    return nil
+  }
+
+  /// 面 `surface` が見せている区画の中身に載っている。
+  func isMounted(_ surface: any TextSurface) -> Bool {
+    guard presented != nil else { return false }
+    return prepared.contains { key, diff in
+      !isCollapsed(key) && diff.content == .ready
+        && (diff.newSurface === surface || (presented == .side && diff.oldSurface === surface))
+    }
+  }
+
+  /// 先頭の絵の区画の id。
+  private struct LeadSection: Hashable {}
+}

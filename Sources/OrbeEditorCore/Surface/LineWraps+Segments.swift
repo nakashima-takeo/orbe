@@ -1,6 +1,6 @@
 import Foundation
 
-/// 行の段の数を、まとめて読む口——スクロールを共にする 2 面の対を、範囲ごとに揃えるために使う。
+/// 行の段の数を、まとめて読む口——相手どうしの 2 面の対を、範囲ごとに揃えるために使う。
 extension LineWraps {
   /// 段の数が同じ行の続き——行の数と、1 行あたりの段の数。
   public struct SegmentRun: Equatable, Sendable {
