@@ -79,7 +79,7 @@ extension SurfaceWrapTests {
     let wrap = try wrap(opened)
     opened.surface.selectedRange = NSRange(location: wrap.start(of: 2) - 2, length: 0)
     replay([.mark("かなかなかなかな")], on: opened)
-    let client = opened.surface.textView
+    let client = opened.surface.place.view
     let marked = client.markedRange()
     let rows = opened.surface.rows
     let segment = rows.segment(containing: marked.location, line: 0)
@@ -115,7 +115,7 @@ extension SurfaceWrapTests {
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
     opened.surface.editor.perform(.move(.end, extending: false))
     XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "前提: 段の終わり（付き）")
-    let client = opened.surface.textView
+    let client = opened.surface.place.view
     let caret = client.convert(
       window.convertFromScreen(
         client.firstRect(

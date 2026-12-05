@@ -124,7 +124,7 @@ final class SurfaceMouseTests: EngineTestCase {
     _ = host(opened, size: CGSize(width: 600, height: 400))
     try click(opened, row: 1, column: 2, clicks: 4)
     XCTAssertEqual(opened.surface.selectedRange.length, opened.document.text.length)
-    XCTAssertEqual(opened.surface.scroll.peek(at: 0).position.y, 0, "末尾へ飛ばない")
+    XCTAssertEqual(opened.surface.place.scroll.peek(at: 0).position.y, 0, "末尾へ飛ばない")
     XCTAssertEqual(opened.surface.viewportLines.first, 0)
   }
 

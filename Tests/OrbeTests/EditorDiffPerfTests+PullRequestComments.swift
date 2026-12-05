@@ -101,7 +101,7 @@ extension EditorDiffPerfTests {
     _ = BranchPullRequest.shared(for: repo.root, source: state.source)
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let tab = TerminalTab.alone(
-      cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
+      cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries, language: { .ja }))
     let window = mountEditor(tab, width: 1200, height: 800)
     tab.group.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),

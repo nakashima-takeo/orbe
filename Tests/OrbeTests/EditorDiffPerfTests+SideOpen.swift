@@ -27,7 +27,7 @@ extension EditorDiffPerfTests {
       var first: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
         first.append(try mainTime { settle(try tab.group.editor.openDiff(key), name) })
-        if let document = tab.group.editor.changesDiff?.document {
+        if let document = tab.group.editor.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
         tab.group.editor.closeDiff(on: .changes)
@@ -166,7 +166,7 @@ extension EditorDiffPerfTests {
     let blob = try caseFile("staged-\(UUID().uuidString).txt", text)
     let object = repo.git(["hash-object", "-w", blob.path]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    // 前の左の面を生かしておくと閉じず、右の面とスクロールを共にしたままになるので、弱く持つ。
+    // 前の左の面を生かしておくと閉じず、右の面の相手のままになるので、弱く持つ。
     weak var left = diff.oldSurface as? MetalTextSurface
     let time = try mainTime {
       XCTAssertTrue(

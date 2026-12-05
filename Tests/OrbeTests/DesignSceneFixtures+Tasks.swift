@@ -70,7 +70,7 @@ extension DesignSceneFixtures {
         links: [taskLink(.issue, "orbe", 218)]),
       task(6, "デザインレビューの返事を待つ", created: 1, waiting: ("先方の確認", 0), workspace: ws[0]),
       task(7, "先月の請求書を送る", created: 0, due: "2025-10-09", workspace: ws[0]),
-      task(8, "ヘルプに ⌘⇧X を載せる", .done, created: 14, workspace: ws[0], by: "claude"),
+      task(8, "ヘルプを整える", .done, created: 14, workspace: ws[0], by: "claude"),
       task(9, "請求書のひな形を作る", .done, created: 13),
       task(10, "ブランチ名の検証を直す", .done, created: 12, workspace: ws[0]),
     ]
@@ -163,17 +163,19 @@ extension DesignSceneFixtures {
     {
       GitHubOpenItem(
         number: number, title: title, updatedAt: hour(hours), author: "tanaka",
-        assignees: assignees, pullRequest: nil)
+        bodyText: "", assignees: assignees, labels: [], pullRequest: nil)
     }
     func pr(
       _ number: Int, _ title: String, _ hours: Double, author: String = "nakatake",
       reviewers: [String] = [], teams: [String] = []
     ) -> GitHubOpenItem {
       GitHubOpenItem(
-        number: number, title: title, updatedAt: hour(hours), author: author, assignees: [],
+        number: number, title: title, updatedAt: hour(hours), author: author, bodyText: "",
+        assignees: [], labels: [],
         pullRequest: .init(
           isDraft: false, review: .reviewRequired, checks: .success, reviewers: reviewers,
-          teams: teams))
+          teams: teams, headRefName: "feat", headRepository: nil, baseRefName: "main", additions: 0,
+          deletions: 0))
     }
     let fillers = [
       "ヘルプの検索が遅い", "サイドバーの並びを覚える", "テーマの切り替えでちらつく", "通知の音量を変えたい",

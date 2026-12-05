@@ -204,6 +204,7 @@ extension EditorDiffTests {
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
     pumpMain(until: { diff.placement == .placed }, "前提: 位置を決める")
+    openAllFolds(diff)
     let surface = try engine(diff.newSurface)
     let head = remote.head
     let stale = String(repeating: "0", count: 40)
@@ -312,8 +313,10 @@ extension EditorDiffTests {
   /// 利用者の操作——無し・面のスクロール・面の押下・面への打鍵・面が処理する ⌘ 付きのキー（複数カーソルを下に足す）。
   private func userOperations(on surface: MetalTextSurface) throws -> [(String, () throws -> Void)]
   {
-    let window = try XCTUnwrap(surface.view.window)
-    let view = surface.view
+    // 面が載っている差分の面の並びの view（キーの行き先をこの面にして受けさせる）。
+    let view = surface.place.view
+    let window = try XCTUnwrap(view.window)
+    surface.place.stack?.keySurface = surface
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     return [
       ("操作なし", {}),
@@ -330,7 +333,9 @@ extension EditorDiffTests {
       (
         "押下",
         {
-          let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.minY + 20), to: nil)
+          let point = view.convert(
+            NSPoint(x: view.bounds.midX, y: view.bounds.minY + Theme.Layout.editorDiffHeader + 20),
+            to: nil)
           view.mouseDown(with: .mouse(.leftMouseDown, at: point, in: window))
           view.mouseUp(with: .mouse(.leftMouseUp, at: point, in: window))
         }
@@ -376,14 +381,6 @@ extension EditorDiffTests {
     guard let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) else { return false }
     let (first, visible) = surface.viewportLines
     let unit = surface.rows.unit(ofBlock: block)
-    return unit >= Double(first) && unit < Double(first + visible)
-  }
-
-  /// 面 `surface` に、文書の行 `line`（0 始まり）が見えているか。
-  private func shows(_ surface: MetalTextSurface, line: Int) -> Bool {
-    surface.flush()
-    let (first, visible) = surface.viewportLines
-    let unit = surface.rows.unit(ofLine: line)
     return unit >= Double(first) && unit < Double(first + visible)
   }
 

@@ -2,7 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットのフッターとベースのバーが言う「↵ で何が起きるか」の組み立て。語順は言語ごとの
+/// worktree パレットのフッターが言う「↵ で何が起きるか」の組み立て。語順は言語ごとの
 /// テンプレート（`%N$@`）が持ち、差し込む値は画面が渡す。壊れると、名前と起動先が入れ替わって出る・
 /// `%3$@` がそのまま画面に出る・ある言語でだけ値が欠ける、のどれかになり、↵ の説明が嘘になる。
 final class WorktreePaletteEnterLineTests: OrbeTestCase {
@@ -23,25 +23,19 @@ final class WorktreePaletteEnterLineTests: OrbeTestCase {
       [.slot(0), .literal(" と "), .literal("%2$@")])
   }
 
-  /// ↵ の説明（タスクに起こすことの続きを含む）と「なし — …」のテンプレートは、どの言語でも画面が渡す値を
-  /// ちょうど 1 回ずつ使う。
+  /// ↵ の説明のテンプレートは、どの言語でも画面が渡す値をちょうど 1 回ずつ使う。
   func testEveryTemplateUsesEachValueOnceInEveryLanguage() {
     let valueCounts: [(L10nKey, Int)] = [
       (.worktreePaletteEnterOpen, 2),
+      (.worktreePaletteEnterMain, 2),
+      (.worktreePaletteEnterResume, 2),
       (.worktreePaletteEnterCheckout, 2),
       (.worktreePaletteEnterCreate, 3),
+      (.worktreePaletteEnterPullRequest, 3),
+      (.worktreePaletteEnterQuickCreate, 2),
       (.worktreePaletteEnterPickBase, 0),
-      (.worktreePaletteEnterClean, 0),
-      (.worktreePaletteBaseNoneWorktree, 0),
-      (.worktreePaletteBaseNoneDirectory, 0),
-      (.worktreePaletteBaseNoneCheckout, 1),
-      (.worktreePaletteBaseNoneTrackRemote, 2),
-      (.worktreePaletteBaseNoneClean, 0),
+      (.worktreePaletteRailExec, 2),
       (.worktreePaletteBasePickEnter, 1),
-      (.worktreePaletteBaseNonePullRequest, 2),
-      (.worktreePaletteEffectBegin, 1),
-      (.worktreePaletteEffectBeginReassign, 2),
-      (.worktreePaletteEffectReassign, 2),
     ]
     for (key, count) in valueCounts {
       for language in Language.allCases {

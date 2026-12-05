@@ -64,8 +64,9 @@ final class FrameBuilder {
   private(set) var zoneScissor = MTLScissorRect(x: 0, y: 0, width: 0, height: 0)
   /// 行の型の地の切り取り——上端の余白の下の、面の幅いっぱい。
   private(set) var lineScissor = MTLScissorRect(x: 0, y: 0, width: 0, height: 0)
-  /// 組んだ行のうち最も長い幅（pt。末尾の「ほか N 字」を含む）。
+  /// 組んだ行のうち最も長い幅（pt。末尾の「ほか N 字」を含む）と、本文の区画の幅（pt）。
   var longestLine: CGFloat = 0
+  private(set) var textWidth: CGFloat = 0
   /// このコマのミニマップ。
   var minimap = MinimapFrame()
   /// 影（上端・ミニマップの左）と、俯瞰の図形（ミニマップの帯・縦横のスクロールバーと印）。
@@ -79,6 +80,8 @@ final class FrameBuilder {
   var zoneSelectionShapes: [ShapeInstance] = []
   /// 行の頭の印の絵の画像（画像の地図の頁ごと。行番号の列の切り取りの中で、行番号と頭の線の上に描く）。
   var markImages: [[GlyphInstance]] = []
+  /// 面の幅の層——畳みの帯（行の型の地の切り取りの中で、行の型の地のすぐ上に描く）。
+  var wide = WideFrame()
   /// 見えている入力欄の層。
   var fieldLayers: [FieldLayer] = []
   /// このコマで入力欄の横の送りが動いた（main へ知らせる）。
@@ -88,11 +91,14 @@ final class FrameBuilder {
   var byteCount: Int {
     let fields = fieldLayers
     let glyphArrays =
-      text + color + gutter + zoneImages + markImages + fields.flatMap { $0.text + $0.color }
+      text + color + gutter + zoneImages + markImages + wide.images + wide.text + wide.color
+      + fields.flatMap { $0.text + $0.color }
     let glyphs = glyphArrays.reduce(0) {
       $0 + (($1.count * MemoryLayout<GlyphInstance>.stride + 255) & ~255)
     }
-    let boxes = (zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255
+    let boxes =
+      ((zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
+      + ((wide.boxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
     let cells = minimap.chunks.reduce(0) {
       $0 + (($1.cells.count * MemoryLayout<MinimapCellInstance>.stride + 255) & ~255)
     }
@@ -219,24 +225,7 @@ final class FrameBuilder {
 
   /// コマを組む（組版のキャッシュのコマは呼び手が始めてある——`Renderer.begin`）。
   func build(_ source: Source, cache: LineLayoutCache, fonts: FontRegistry) {
-    for i in text.indices { text[i].removeAll(keepingCapacity: true) }
-    for i in color.indices { color[i].removeAll(keepingCapacity: true) }
-    for i in gutter.indices { gutter[i].removeAll(keepingCapacity: true) }
-    shapes.removeAll(keepingCapacity: true)
-    lineBackgrounds.removeAll(keepingCapacity: true)
-    decorShapes.removeAll(keepingCapacity: true)
-    overlays.removeAll()
-    highlightShapes.removeAll(keepingCapacity: true)
-    shadowShapes.removeAll(keepingCapacity: true)
-    overviewShapes.removeAll(keepingCapacity: true)
-    zoneBoxes.removeAll(keepingCapacity: true)
-    for i in zoneImages.indices { zoneImages[i].removeAll(keepingCapacity: true) }
-    for i in markImages.indices { markImages[i].removeAll(keepingCapacity: true) }
-    zoneSelectionShapes.removeAll(keepingCapacity: true)
-    fieldLayers.removeAll(keepingCapacity: true)
-    fieldRevealed = false
-    longestLine = 0
-    minimap.reset()
+    reset()
     let config = source.config
     guard let content = source.material.content, let palette = source.material.palette else {
       return
@@ -250,7 +239,8 @@ final class FrameBuilder {
     let g = Geometry(
       scale: s, width: Double(source.pixels.width), height: Double(source.pixels.height),
       scrollX: (source.position.x * s).rounded(), scrollY: (source.position.y * s).rounded(),
-      top: (Double(config.topInset) * s).rounded(), lineHeight: Double(config.lineHeight) * s,
+      top: (Double(source.material.arrangement.topInset(config.topInset)) * s).rounded(),
+      lineHeight: Double(config.lineHeight) * s,
       column: (Double(layout.column) * s).rounded(),
       textRight: (Double(layout.text.maxX) * s).rounded(), rows: rows)
     let focused = source.material.caret.focused
@@ -270,15 +260,33 @@ final class FrameBuilder {
     gutterScissor = Self.scissor(x: 0, y: g.top, width: g.column, g)
     zoneScissor = Self.scissor(x: 0, y: g.top, width: g.textRight, g)
     lineScissor = Self.scissor(x: 0, y: g.top, g)
-    let lines = source.limits.viewportLines(at: source.position, rows: rows, lineCount: lineCount)
-    buildMinimap(layout, lines: lines, source, content, c)
-    drawShadows(layout, lines: lines, clipsRight: Self.clipsRight(source), c)
-    drawVerticalScrollbar(layout, lines: lines, source, content, c)
-    drawSliders(
-      layout, lines: lines, source,
-      contentLines: source.limits.contentLines(rows: rows, lineCount: lineCount), c)
+    textWidth = layout.text.width
+    if !source.material.arrangement.stacked { drawOverview(layout, source, content, c) }
     guard g.height > g.top else { return }
     drawRows(source, content, cache: cache, c)
+  }
+
+  /// 前のコマの材料を空にする（配列の容量は残す）。
+  private func reset() {
+    for i in text.indices { text[i].removeAll(keepingCapacity: true) }
+    for i in color.indices { color[i].removeAll(keepingCapacity: true) }
+    for i in gutter.indices { gutter[i].removeAll(keepingCapacity: true) }
+    shapes.removeAll(keepingCapacity: true)
+    lineBackgrounds.removeAll(keepingCapacity: true)
+    decorShapes.removeAll(keepingCapacity: true)
+    overlays.removeAll()
+    highlightShapes.removeAll(keepingCapacity: true)
+    shadowShapes.removeAll(keepingCapacity: true)
+    overviewShapes.removeAll(keepingCapacity: true)
+    zoneBoxes.removeAll(keepingCapacity: true)
+    for i in zoneImages.indices { zoneImages[i].removeAll(keepingCapacity: true) }
+    for i in markImages.indices { markImages[i].removeAll(keepingCapacity: true) }
+    wide.removeAll()
+    zoneSelectionShapes.removeAll(keepingCapacity: true)
+    fieldLayers.removeAll(keepingCapacity: true)
+    fieldRevealed = false
+    longestLine = 0
+    minimap.reset()
   }
 
   /// 本文が右にまだ続く（横に隠れている部分がある）か。
@@ -322,13 +330,13 @@ final class FrameBuilder {
   /// グリフを置く。横の置き方はアトラスが Core Graphics と同じに決める。縦は装置の画素に揃え、端数は Core Graphics と
   /// 同じく下向きへ切り上げる。
   func place(_ item: Glyph, _ ink: InkColor, _ layer: FrameBuilderLayer, _ c: Context) {
-    guard let placed = placed(item, ink, c) else { return }
-    if placed.isColor {
-      Self.append(placed.instance, to: &color, page: placed.page)
-    } else if layer == .gutter {
-      Self.append(placed.instance, to: &gutter, page: placed.page)
-    } else {
-      Self.append(placed.instance, to: &text, page: placed.page)
+    guard let placed = Self.placed(item, ink, atlas: c.atlas) else { return }
+    switch (layer, placed.isColor) {
+    case (.wide, true): Self.append(placed.instance, to: &wide.color, page: placed.page)
+    case (.wide, false): Self.append(placed.instance, to: &wide.text, page: placed.page)
+    case (_, true): Self.append(placed.instance, to: &color, page: placed.page)
+    case (.gutter, false): Self.append(placed.instance, to: &gutter, page: placed.page)
+    case (.text, false): Self.append(placed.instance, to: &text, page: placed.page)
     }
   }
 
@@ -339,10 +347,10 @@ final class FrameBuilder {
     let isColor: Bool
   }
 
-  /// グリフをアトラスに置く（頁が埋まって置けなければ nil）。
-  func placed(_ item: Glyph, _ ink: InkColor, _ c: Context) -> PlacedGlyph? {
+  /// グリフをアトラス `atlas` に置く（頁が埋まって置けなければ nil）。
+  static func placed(_ item: Glyph, _ ink: InkColor, atlas: GlyphAtlas) -> PlacedGlyph? {
     guard
-      let (entry, pen) = c.atlas.glyph(
+      let (entry, pen) = atlas.glyph(
         font: item.font, glyph: item.glyph, x: item.x, dilation: ink.dilation)
     else { return nil }
     let instance = GlyphInstance(
@@ -380,7 +388,7 @@ final class FrameBuilder {
   }
 }
 
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか）。
+/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅の層か）。
 enum FrameBuilderLayer {
-  case text, gutter
+  case text, gutter, wide
 }

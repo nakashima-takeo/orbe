@@ -178,7 +178,7 @@ extension PrCommentLayer {
   private func restoreFocus(to zone: PrCommentZone) {
     onRowsChange { [weak self, weak zone] in
       guard let self, let zone, let surface = zone.surface, !zone.isWriting,
-        threads.values.contains(where: { $0 === zone }), primaryFieldSurface == nil
+        threads.values.contains(where: { $0 === zone }), primaryField == nil
       else { return }
       surface.focus(zone.composer.field)
     }

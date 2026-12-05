@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タスク画面（⌘⇧X）のキーの入口 `TaskPaletteModel.handleKey` に、キー 1 打の値を直接渡して、焦点の行き先（入力欄 /
+/// タスク画面のキーの入口 `TaskPaletteModel.handleKey` に、キー 1 打の値を直接渡して、焦点の行き先（入力欄 /
 /// 右の欄の項目 / 右の欄の編集欄 / 提案タブの棚）ごとに、キーが意図した操作になること、入力欄へ届けてはいけないキーを
 /// 握ることを固定する。
 ///
@@ -74,7 +74,7 @@ final class TaskPaletteKeyTests: OrbeTestCase {
     XCTAssertEqual(asks.count, 1)
   }
 
-  /// 行の ⌘↵ は、待ちが解けたタスクなら、一覧でも右の欄でも ⌘T の画面を開かずに会話を続きから始める。
+  /// 行の ⌘↵ は、待ちが解けたタスクなら、一覧でも右の欄でも worktree パレットを開かずに会話を続きから始める。
   func testCommandEnterOnAResolvedWaitContinuesTheConversationFromTheListAndTheDetail() {
     let condition = WaitCondition(
       WaitConditionRequest(

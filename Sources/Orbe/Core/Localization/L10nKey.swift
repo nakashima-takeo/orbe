@@ -65,58 +65,32 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentStateDormant
 
   // MARK: - worktree パレット
-  case worktreePaletteWorktreeCheckout
   case worktreePaletteLaunchSuffix
   case worktreePaletteQueryPlaceholder
   case worktreePalettePreparing
   case worktreePaletteCheckingRemote
-  case worktreePaletteCheckingTaskWorktree
   case worktreePaletteHintSelect
   case worktreePaletteHintClose
   case worktreePaletteErrNotGitRepo
-  case worktreePaletteSectionNewBranch
+  case worktreePaletteErrFetchExcludesBranch
   case worktreePaletteThisDirectory
-  case worktreePaletteCreateSuffix
-  case worktreePaletteNoMatch
   case worktreePaletteCurrentTag
   case worktreePaletteDefaultTag
   case worktreePaletteTargetLabel
   case worktreePaletteBaseLabel
-  case worktreePaletteHintSwitch
   case worktreePaletteBasePreviousTag
   case worktreePaletteBaseOther
-  case worktreePaletteBaseNoneWorktree
-  case worktreePaletteBaseNoneDirectory
-  case worktreePaletteBaseNoneCheckout
-  case worktreePaletteBaseNoneTrackRemote
-  case worktreePaletteBaseNoneClean
   case worktreePaletteEnterOpen
   case worktreePaletteEnterCheckout
   case worktreePaletteEnterCreate
   case worktreePaletteEnterPickBase
-  case worktreePaletteEnterClean
   case worktreePaletteBaseQueryPlaceholder
   case worktreePaletteBaseNoMatch
   case worktreePaletteBasePickEnter
-  case worktreePaletteTaskQueryPlaceholder
-  case worktreePaletteSectionTask
-  case worktreePaletteSectionThisTask
-  case worktreePaletteTaskTitle
-  case worktreePalettePullRequestBranch
-  case worktreePaletteEffectBegin
-  case worktreePaletteEffectBeginReassign
-  case worktreePaletteEffectReassign
-  case worktreePaletteHintRemoveTask
-  case worktreePaletteBaseNonePullRequest
-  case worktreeCleanSubtitle
-  case worktreeCleanCandidatesOne
-  case worktreeCleanCandidatesOther
-  case worktreeCleanSelected
   case worktreeCleanBack
   case worktreeCleanSectionSafe
   case worktreeCleanSectionCaution
   case worktreeCleanSectionInUse
-  case worktreeCleanKeyHint
   case worktreeCleanExecute
   case worktreeCleanExecuteWithBranches
   case worktreeCleanExecuteWorktreesOne
@@ -127,7 +101,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanBranchKeep
   case worktreeCleanBranchDelete
   case worktreeCleanLossNote
-  case worktreeCleanDeletingTitle
   case worktreeCleanProgress
   case worktreeCleanCollapsedNote
   case worktreeCleanCancelHint
@@ -139,10 +112,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanRowPending
   case worktreeCleanRowPendingWithBranch
   case worktreeCleanRowSkipped
-  case worktreeCleanDoneTitle
   case worktreeCleanTally
   case worktreeCleanRetryAll
-  case worktreeCleanClose
   case worktreeCleanRetry
   case worktreeCleanOpenTab
   case worktreeCleanFailedDirty
@@ -179,8 +150,91 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePalettePrepRefreshed
   case worktreePalettePrepAsIs
   case worktreePaletteRefreshing
+  case worktreePaletteFirstInputIssue
+  case worktreePaletteFirstInputPullRequest
+  case worktreePaletteCategoryAll
+  case worktreePaletteCategoryClean
+  case worktreePaletteRepoQueryPlaceholder
+  case worktreePaletteFilterAssigned
+  case worktreePaletteFilterAuthored
+  case worktreePaletteFilterReviewRequested
+  case worktreePaletteGitHubLoading
+  case worktreePaletteGitHubStale
+  case worktreePaletteGitHubGhMissing
+  case worktreePaletteGitHubGhUnauthed
+  case worktreePaletteGitHubNotFound
+  case worktreePaletteGitHubFailedIssues
+  case worktreePaletteGitHubFailedPullRequests
+  case worktreePaletteGitHubEmptyIssues
+  case worktreePaletteGitHubEmptyPullRequests
+  case worktreePaletteNoFilteredIssues
+  case worktreePaletteNoFilteredPullRequests
+  case worktreePaletteCrossCategoryHint
+  case worktreePaletteCrossCategoryShowAll
+  case worktreePaletteChecksFailure
+  case worktreePaletteChecksSuccess
+  case worktreePaletteChecksPending
+  case worktreePaletteUnopenableTag
+  case worktreePaletteOpenInBrowser
+  case worktreePalettePreviewAssignees
+  case worktreePaletteSelf
+  case worktreePalettePreviewOpenBranch
+  case worktreePalettePreviewOpenHead
+  case worktreePalettePassIssue
+  case worktreePalettePassPullRequest
+  case worktreePaletteEnterPullRequest
+  case worktreePaletteCannotOpen
+  case worktreePaletteCheckingBranch
+  case worktreePaletteReasonNoRemote
+  case worktreePaletteReasonNoRemoteShort
+  case worktreePaletteReasonHeadRepoGone
+  case worktreePaletteReasonHeadRepoGoneShort
+  case worktreePaletteReasonUnverified
+  case worktreePaletteReasonUnverifiedShort
+  case worktreePaletteReasonNotFound
+  case worktreePaletteReasonNotFoundShort
+  case worktreePaletteReasonCannotCreate
+  case worktreePaletteReasonCannotCreateShort
+  case worktreePaletteRailHint
+  case worktreePaletteRailExec
+  case worktreePaletteMainTag
+  case worktreePaletteMainDefault
+  case worktreePaletteQuickCreate
+  case worktreePaletteQuickCreateDetail
+  case worktreePaletteCreateDetail
+  case worktreePaletteNewBranchTag
+  case worktreePaletteFromBase
+  case worktreePaletteWorkInProgress
+  case worktreePaletteInTab
+  case worktreePaletteNoCandidates
+  case worktreePaletteEnterMain
+  case worktreePaletteEnterQuickCreate
+  case worktreePaletteEnterResume
+  case worktreePalettePreviewNoMatch
+  case worktreePalettePreviewNoMatchBody
+  case worktreePalettePreviewMain
+  case worktreePalettePreviewMainBody
+  case worktreePalettePreviewQuickTitle
+  case worktreePalettePreviewProvisional
+  case worktreePalettePreviewQuickBody
+  case worktreePalettePreviewCreateTitle
+  case worktreePalettePreviewNoUpstream
+  case worktreePalettePreviewResume
+  case worktreePalettePreviewLocal
+  case worktreePalettePreviewRemote
+  case worktreePalettePreviewInTab
+  case worktreePalettePreviewResumeBody
+  case worktreePalettePreviewDirtyBodyOne
+  case worktreePalettePreviewDirtyBodyOther
+  case worktreePalettePreviewLocalBody
+  case worktreePalettePreviewBehindBodyOne
+  case worktreePalettePreviewBehindBodyOther
+  case worktreePalettePreviewRemoteBody
+  case worktreePalettePreviewInTabBody
+  case worktreeCleanSelectHint
+  case worktreeCleanAlsoDeleteBranch
 
-  // MARK: - タスク画面（⌘⇧X）
+  // MARK: - タスク画面
   case taskPalettePlaceholder
   case taskPaletteGitHubPlaceholder
   case taskPaletteTabTasks
@@ -648,6 +702,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
+  case editorDiffFoldOne
+  case editorDiffFoldOther
 
   // MARK: - Editor 面（PR）
   case editorPrRefresh
@@ -1087,6 +1143,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentPaletteSetDefault
   case agentPaletteHintList
 
+  // MARK: - Tab add menu
+  case tabAddMenuHeading
+  case tabAddMenuDefaultTag
+  case tabAddMenuSetDefault
+  case tabAddMenuHintOpen
+  case tabAddMenuHintClose
+
   // MARK: - Update（メニュー・トースト・変更内容シート・設定›アップデート）
   case menuCheckForUpdates
   case settingsUpdateLabel
@@ -1186,6 +1249,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutScmCommitAndPush
   case helpShortcutQuit
   case helpShortcutSwitchWorkspace
+  case helpShortcutWorktreePalette
   case helpShortcutNewTab
   case helpShortcutClosedAgents
   case helpShortcutRenameTab
@@ -1194,7 +1258,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutCloseTab
   case helpShortcutLaunchDefaultAgent
   case helpShortcutAgentPalette
-  case helpShortcutTasks
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop

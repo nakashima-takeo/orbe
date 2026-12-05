@@ -176,7 +176,7 @@ private struct CommentSteps {
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
     diff?.old?.waitUntilCaughtUp()
     diff?.newRevision?.waitUntilCaughtUp()
-    for surface in scene.pane.diff.map(scene.pane.diffSurfaces) ?? [] {
+    for surface in scene.pane.diff?.shownSurfaces ?? [] {
       (surface as? MetalTextSurface)?.flush()
     }
   }
@@ -250,7 +250,7 @@ private struct CommentSteps {
     zone("T_coalesce")?.zone(.pressed(PrCommentControl.expand))
     scene.pane.sidebar.setOpen(false)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 2 } ?? false }, "並列になる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 2 } ?? false }, "並列になる")
     settle()
   }
 
@@ -258,7 +258,7 @@ private struct CommentSteps {
   func openReview() {
     scene.pane.sidebar.setOpen(true)
     let pane = scene.pane
-    pumpMain(until: { pane.diff.map { pane.diffSurfaces($0).count == 1 } ?? false }, "インラインになる")
+    pumpMain(until: { pane.diff.map { $0.shownSurfaces.count == 1 } ?? false }, "インラインになる")
     settle()
     scene.panel.state?.reviewDraft.body = "コメントの分岐を確かめました。"
     pane.reviewPopup.toggle()

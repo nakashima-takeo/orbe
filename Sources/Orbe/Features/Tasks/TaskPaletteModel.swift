@@ -14,7 +14,7 @@ struct TaskPaletteTaskList {
   let picking: Bool
 }
 
-/// ⌘⇧X タスク画面の状態（@Observable）。タスクの値は写さずストア（唯一の正）を直接読み書きし、GitHub の値も
+/// タスク画面の状態（@Observable）。タスクの値は写さずストア（唯一の正）を直接読み書きし、GitHub の値も
 /// 写さず置き場（結び付いた項目は `GitHubItemCache`、open 一覧は `GitHubOpenLists`、自分は `GitHubViewer`）
 /// から、agent の状態も写さず窓の索引（`WorktreeAgentActivity`・`AgentSessionTabs`）から引く。ここは一覧ごとの状態（入力・選択・
 /// スクロールする先、タスクの表は載せた並びも）・タスクの絞り込みと並び・タブ・GitHub の絞り込み・焦点・編集中の下書き・
@@ -26,7 +26,7 @@ struct TaskPaletteTaskList {
   let githubItems: GitHubItemCache
   let viewer: GitHubViewer
   let openLists: GitHubOpenLists
-  /// GitHub タブのリポジトリを解決する基点（⌘T と同じ: 開いた workspace の選んでいるタブの cwd、無ければ
+  /// GitHub タブのリポジトリを解決する基点（worktree パレットと同じ: 開いた workspace の選んでいるタブの cwd、無ければ
   /// workspace の root）。
   let root: String
   let agents: WorktreeAgentActivity
@@ -64,7 +64,7 @@ struct TaskPaletteTaskList {
   var openFilterMenu: TaskPaletteFilterKind?
   /// GitHub タブの絞り込みの札（オンの関係のどれかに当たる項目を出す。空は全件）。書くのはモデル（拡張を
   /// 含む）だけ。
-  var githubFilters: Set<TaskGitHubFilter> = []
+  var githubFilters: Set<GitHubItemFilter> = []
   /// 「さらに」で全部を出した区分。書くのはモデル（拡張を含む）だけ。
   var expandedKinds: Set<GitHubItemKind> = []
   /// 右の欄の値。書くのはモデル（拡張を含む）だけ。
@@ -89,7 +89,7 @@ struct TaskPaletteTaskList {
   @ObservationIgnored var keyDownTarget: TaskPaletteFocusTarget?
   /// 書くのはモデル（拡張を含む）だけ。
   var error: TaskPaletteError?
-  /// 画面を開いている間に入力欄から最後に足したタスク（右の欄の見出し「タスク · 今 ⌘⇧X から足した」）。書くのは
+  /// 画面を開いている間に入力欄から最後に足したタスク（右の欄の見出し「タスク · 今足した」）。書くのは
   /// モデル（拡張を含む）だけ。
   var justAdded: Int?
   /// 右の欄の待ちの条件の箱で開いている部分。画面が持ち、別のタスクを選ぶと閉じる。書くのはモデル（拡張を含む）だけ。
@@ -102,7 +102,7 @@ struct TaskPaletteTaskList {
   var onDismiss: () -> Void = {}
   /// 結び付いた項目の GitHub のページを開く。
   var onOpenURL: (URL) -> Void = { _ in }
-  /// そのタスクのための ⌘T を開く（タスクの ID）。
+  /// worktree パレットを開く（⌘↵ を押したタスクの ID）。
   var onOpenWorktreePalette: (Int) -> Void = { _ in }
   /// agent のタブへ移る（タブの ID）。
   var onFocusTab: (Int) -> Void = { _ in }

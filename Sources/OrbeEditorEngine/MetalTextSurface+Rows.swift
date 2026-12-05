@@ -7,9 +7,13 @@ import OrbeEditorCore
 extension MetalTextSurface {
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
-      rows.insertions.isEmpty || !presentation.showsMinimap, "差し込みはミニマップを出していない面にだけ置く")
+      (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
+      "差し込みと畳みはミニマップを出していない面にだけ置く")
+    precondition(
+      stackPlace == nil || !presentation.showsMinimap, "並びに載っている面は、ミニマップを出さない構成の面")
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
+    if !placesRows { retarget(rows) }
     guard placesPresentation || placesRows else { return }
     transact {
       if placesPresentation { placePresentation(presentation) }
@@ -28,6 +32,9 @@ extension MetalTextSurface {
     precondition(
       Self.spansAreValid(rows.spans, lineCount: lineCount),
       "区間の始まりは重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
+    precondition(
+      Self.foldsAreValid(rows.folds, lineCount: lineCount),
+      "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
     let sourceContent = rows.source?.rowSourceContent
     let sourceLines = sourceContent?.text.lineCount ?? 0
     precondition(
@@ -49,23 +56,61 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
+      dropFoldBandHover()
       let sameSource = rows.source === rowSource
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
       let keepsLines = kept.lines == .whole
       rowSource = rows.source
       leadingMarkTarget = rows.leadingMarkTarget
+      foldTarget = rows.foldTarget
       write { $0.rowSourceContent = sourceContent }
       syncZones(zoneList)
       if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
       inserted.content = sourceContent
       let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
-      self.rows.replace(blocks(insertions), spans: rows.spans, wrapping: wrapping)
+      self.rows.replace(
+        blocks(insertions), spans: rows.spans, folds: rows.folds, wrapping: wrapping)
       dropStaleWrapping()
       if partner != nil, self.rows.wrapping != nil {
         transaction?.unpaired.note(
           head: kept.itemHead, tail: kept.itemTail, before: kept.itemsBefore, count: kept.items)
       }
     }
+  }
+
+  /// 取引の確定の最初に、畳みの添字を畳みの知らせの受け手へ渡す——選択が変わってキャレット（空の選択）が在る畳みと、本文の
+  /// 区間を見せる取引で区間が掛かる畳み（取引の中で 1 度だけ。受け手が置き直した並びは同じ取引に入り、見せるスクロールは
+  /// 置き直した並びで決まる）。
+  func settleFoldEntry() {
+    guard rows.hasFolds, transaction?.foldsSettled == false, let target = foldTarget,
+      let text = currentContent?.text
+    else { return }
+    transaction?.foldsSettled = true
+    var folds = IndexSet()
+    let selections = editor.state.cursors.selections
+    if let before = bodySite.change?.cursors, selections != before.selections {
+      for selection in selections where selection.length == 0 {
+        if let index = rows.fold(containing: text.row(containing: selection.location)) {
+          folds.insert(index)
+        }
+      }
+    }
+    if let range = revealedRange {
+      let first = text.row(containing: range.location)
+      folds.formUnion(rows.folds(overlapping: first...text.row(containing: NSMaxRange(range))))
+    }
+    guard !folds.isEmpty else { return }
+    target.surface(self, didEnterFolds: folds)
+  }
+
+  /// 取引が見せる本文の区間（本文の場の見せ方で、区間か主のキャレット）。見せない取引と、縦の並びの中の位置か絵の差し込みの
+  /// 中の範囲で頼んだ見せ方では nil。
+  private var revealedRange: NSRange? {
+    guard let transaction, transaction.reveal != .none, transaction.revealSite === bodySite,
+      transaction.revealingRows == nil, transaction.revealingZone == nil
+    else { return nil }
+    return transaction.revealing
+      ?? NSRange(location: editor.state.cursors.primary.position, length: 0)
   }
 
   /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。
@@ -99,12 +144,18 @@ extension MetalTextSurface {
       || presentation.lineOverrides != self.presentation.lineOverrides
       || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
+      || presentation.foldBand != self.presentation.foldBand
     let previousMark = self.presentation.leadingMark
+    let previousBand = self.presentation.foldBand
     transact {
       self.presentation = presentation
-      let arrangement = SurfaceArrangement(presentation)
-      self.arrangement = arrangement
+      let (stacked, inset) = (self.arrangement.stacked, self.arrangement.stackInset)
+      arrangement = SurfaceArrangement(presentation)
+      arrangement.stacked = stacked
+      arrangement.stackInset = inset
+      let arrangement = arrangement
       write { $0.arrangement = arrangement }
+      if presentation.foldBand != previousBand { placeFoldBand() }
       if restyles { appearanceDidChange() }
       if presentation.leadingMark != previousMark {
         paintLeadingMark()
@@ -139,6 +190,18 @@ extension MetalTextSurface {
     return true
   }
 
+  /// 畳みがどれも空でなく、重ならずに昇順に並び、0..<`lineCount` に収まる。
+  private static func foldsAreValid(_ folds: [Range<Int>], lineCount: Int) -> Bool {
+    var previous = 0
+    for fold in folds {
+      guard !fold.isEmpty, fold.lowerBound >= previous, fold.upperBound <= lineCount else {
+        return false
+      }
+      previous = fold.upperBound
+    }
+    return true
+  }
+
   /// 差し込んだ行が指す行は、指すものがあれば、どれも出どころの 0..<`sourceLines` に収まる。
   private static func insertedLinesAreValid(_ insertions: [RowInsertion], sourceLines: Int) -> Bool
   {
@@ -151,10 +214,18 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 今の並びが `rows` と同じか。比べるのは 4 つ——差し込み、区間の見え方、出どころ、`leadingMarkTarget`。
+  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころ。受け手は比べない
+  /// （→ `retarget`）。
   private func holds(_ rows: SurfaceRows) -> Bool {
-    rows.source === rowSource && rows.leadingMarkTarget === leadingMarkTarget
-      && rows.spans == self.rows.spans && holds(rows.insertions)
+    rows.source === rowSource && rows.spans == self.rows.spans
+      && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
+  }
+
+  /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
+  /// なので、並びは置き直さない（別の diff が同じ並びを載せ直しても、縦の並びを作り直さない）。
+  private func retarget(_ rows: SurfaceRows) {
+    leadingMarkTarget = rows.leadingMarkTarget
+    foldTarget = rows.foldTarget
   }
 
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
@@ -176,7 +247,7 @@ extension MetalTextSurface {
   /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
   /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
   /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
-  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、スクロールを共にする相手の面
+  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、相手の面
   /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
   /// 含む段を引く（引けなければ、同じ段の番号）。
   func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
@@ -209,7 +280,7 @@ extension MetalTextSurface {
     }
   }
 
-  /// 相手と同じ高さの空きの高さ——スクロールを共にする相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。
+  /// 相手と同じ高さの空きの高さ——相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。
   func gapHeight(_ zone: ObjectIdentifier) -> Double {
     Double(max(0, partner?.zones[zone]?.picture.height ?? 0))
   }

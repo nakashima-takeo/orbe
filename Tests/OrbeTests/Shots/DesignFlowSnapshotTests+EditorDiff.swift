@@ -7,7 +7,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// diff の flow（fixture は `EditorDiffFixtures`——本物のコード片の git リポジトリ。開くのは `open_diff` と同じ連の口）。
-/// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light、長い行の段落を
+/// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light（変更の前後の
+/// 未変更行は帯に畳まれる）と、先頭の帯を押して開いた姿、長い行の段落を
 /// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は左右それぞれの幅で折り返して、対の行の高さを揃える——
 /// 段の少ない側の行の下の字の無い段と、足した長い段落の反対側の詰め物は斜線。dark / light）、削除の多い区間、表示できない一文、
 /// 新しいファイル・消したファイル（版が無い側は 0 行。見えている高さより長く消したファイルは削除行の頭から開く）、diff の
@@ -24,6 +25,7 @@ extension DesignFlowSnapshotTests {
         ("working_side", { stage.select(.side) }),
         ("working_side_light", { stage.window.appearance = NSAppearance(named: .aqua) }),
         ("working_inline_light", { stage.select(.inline) }),
+        ("working_fold_opened_light", { try stage.pressFirstFold() }),
         (
           "long_lines_wrapped",
           {
@@ -76,7 +78,8 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 並列の左右の境にポインタを載せると、境が accent の色で太く出て、離すと元の線に戻る。
+  /// 並列の左右の境にポインタを載せると、境が accent の色で太く出て、離すと元の線に戻る。境を引くと、左右の面の幅が変わり、
+  /// 見出しは並びの幅のまま残る。
   func testEditorDiffDivider() throws {
     let stage = try DiffStage(queries: queriesRoot)
     defer { stage.close() }
@@ -90,8 +93,15 @@ extension DesignFlowSnapshotTests {
             stage.select(.side)
           }
         ),
-        ("hover", { stage.scene.pane.diffDividerHandle.hover(true) }),
-        ("left", { stage.scene.pane.diffDividerHandle.hover(false) }),
+        ("hover", { try stage.hoverDivider(true) }),
+        ("left", { try stage.hoverDivider(false) }),
+        (
+          "dragged",
+          {
+            let pane = stage.scene.pane
+            pane.moveDiffDivider(toLeft: pane.bodyRect.width * 0.65)
+          }
+        ),
       ])
   }
 
@@ -148,7 +158,7 @@ private final class DiffStage {
     scene.pane.layoutSubtreeIfNeeded()
     let pane = pane
     pumpMain(
-      until: { pane.diff.map { pane.diffSurfaces($0).count == (mode == .side ? 2 : 1) } ?? true },
+      until: { pane.diff.map { $0.shownSurfaces.count == (mode == .side ? 2 : 1) } ?? true },
       "見せ方が変わる")
     settle()
   }
@@ -162,6 +172,21 @@ private final class DiffStage {
     diff.newRevision?.waitUntilCaughtUp()
     diff.document?.waitUntilCaughtUp()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+  }
+
+  /// 見せている diff の先頭の帯を押す。
+  func pressFirstFold() throws {
+    let diff = try XCTUnwrap(pane.diff)
+    diff.surface(try XCTUnwrap(diff.shownSurfaces.first), didPressFold: 0)
+    settle()
+  }
+
+  /// 並列の左右の境の当たりにポインタを載せる・外す。
+  func hoverDivider(_ on: Bool) throws {
+    let list = try XCTUnwrap(pane.diffList)
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    stack.hover(at: on ? CGPoint(x: list.layout.leftWidth + 0.5, y: 120) : nil)
+    stack.place.flush()
   }
 
   /// 作業ツリー diff の中で打って未保存にし、別の行の diff へ移る（未保存の文書はタブ行に未保存の印つきで残る）。
@@ -179,7 +204,7 @@ private final class DiffStage {
     for (index, step) in steps.enumerated() {
       try step.action()
       pane.layoutSubtreeIfNeeded()
-      for surface in pane.diff.map(pane.diffSurfaces) ?? [] {
+      for surface in pane.diff?.shownSurfaces ?? [] {
         (surface as? MetalTextSurface)?.flush()
       }
       let rep = try XCTUnwrap(pane.bitmapImageRepForCachingDisplay(in: pane.bounds))

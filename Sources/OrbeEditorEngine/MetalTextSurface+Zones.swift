@@ -28,7 +28,7 @@ struct HoveredButton: Equatable {
 /// ホバー。絵を問うのも写すのも main の取引の中で、描く材料は並びと同じ書き込みで材料の箱に載る（描画スレッドは引き
 /// 取った版の並びと材料で描く）。
 extension MetalTextSurface {
-  /// 今の本文の区画の幅（絵の差し込みに絵を問う幅）。
+  /// 今の、絵の差し込みに絵を問う幅（本文の区画の幅）。
   var zoneWidth: CGFloat { surfaceLayout.text.width }
 
   /// 置く絵の差し込みを `list` にする（取引の中）——新しいものは今の幅で絵を問うて写し、外れたものは手放す。
@@ -70,7 +70,7 @@ extension MetalTextSurface {
     let previous = entry.hits
     let painted = painter.paint(
       entry.picture,
-      ZonePainter.Look(appearance: textView.effectiveAppearance, space: space, scale: scale),
+      ZonePainter.Look(appearance: place.appearance, space: space, scale: scale),
       reusing: (entry.material, entry.hits), serial: { fieldSite(for: $0).serial })
     let fields = painted.hits.fields
     precondition(
@@ -86,7 +86,7 @@ extension MetalTextSurface {
       site.frame = field.frame
       site.touch()
     }
-    let material = painted.material
+    let material = entry.material
     transaction?.writes.append { $0.zones[id] = material }
     if let block = rows.block(ofZone: id),
       rows.heights[block] != Double(max(0, entry.picture.height))
@@ -128,12 +128,13 @@ extension MetalTextSurface {
       || (!zones.isEmpty && settledZoneWidth != zoneWidth)
   }
 
-  /// 取引の確定の最初に、絵の差し込みを今に合わせる（取引の中）——本文の区画の幅が前に合わせた幅から変わっていれば絵を
-  /// 問い直し、どの絵の差し込みも描いていない入力欄の場を閉じ（主なら本文が主になる）、高さが変わった絵の差し込みで並びを
-  /// 組み直す（閉じた場の知らせの中で描き直した高さも同じ取引に入る）。絵の差し込みを置いたか外したか高さが変わったなら、
-  /// スクロールを共にする相手の面の空きを揃え（相手の取引も同じ確定に入り、2 面は一緒に出すので同じコマに揃う）、写した材料の画像が
-  /// 前から変わったか画像を持つ材料を外したなら、どの材料も指さない画像の覚えを手放す。どれも、幅が変わらず、描き直した絵の
-  /// 高さと画像が変わらない取引（スクロール・打鍵・ホバー）では、置いている絵の差し込みと入力欄の数に比例する仕事をしない。
+  /// 取引の確定の最初に、絵の差し込みを今に合わせる（取引の中）——絵を問う幅（本文の区画の幅）が前に合わせた幅から
+  /// 変わっていれば、その幅の絵を問い直し、どの絵の差し込みも描いていない入力欄の場を閉じ（主なら本文が主になる）、高さが
+  /// 変わった絵の差し込みで並びを組み直す（閉じた場の知らせの中で描き直した高さも同じ取引に入る）。絵の差し込みを置いたか、
+  /// 外したか、高さが変わったなら、相手の面の空きを揃え（相手の取引も同じ確定に入り、2 面は一緒に出す
+  /// ので同じコマに揃う）、写した材料の画像が前から変わったか画像を持つ材料を外したなら、どの材料も指さない画像の覚えを
+  /// 手放す。どれも、幅が変わらず、描き直した絵の高さと画像が変わらない取引（スクロール・打鍵・ホバー）では、置いている
+  /// 絵の差し込みと入力欄の数に比例する仕事をしない。
   func settleZones() {
     guard zonesNeedSettling else { return }
     let width = zoneWidth
@@ -160,7 +161,7 @@ extension MetalTextSurface {
     }
     if zoneImagesChanged {
       zoneImagesChanged = false
-      let marks = [leadingMarkLook].compactMap { $0 }
+      let marks = [leadingMarkLook, foldBandIcons?.normal, foldBandIcons?.hover].compactMap { $0 }
       painter.keep(images: Set((zones.values.map(\.material) + marks).flatMap(\.pixelKeys)))
     }
   }
@@ -210,15 +211,19 @@ extension MetalTextSurface {
 
   // MARK: - 押せる場所のホバー
 
-  /// ポインタ（view の座標。view の外なら nil）の下の行へ行の頭の印を、押せる場所へホバーを移し、押せる場所の出入りを
+  /// ポインタ（面の座標。面の外なら nil）の下へ、行の頭の印と、帯と押せる場所のホバーを移し、押せる場所の出入りを
   /// 載せる側へ知らせる。移す間に起きた確定はポインタを引き直さない（今のポインタで引いている最中なので）。
   func hover(at point: CGPoint?) {
     guard !hovering else { return }
     hovering = true
     defer { hovering = false }
     hoverLeadingMark(at: point)
+    let found = point.map(target(at:))
+    var band: Int?
+    if case .foldBand(let index) = found { band = index }
+    hoverFoldBand(band)
     var next: HoveredButton?
-    if let point, case .button(let entry, let button) = target(at: point) {
+    if case .button(let entry, let button) = found {
       next = HoveredButton(zone: ObjectIdentifier(entry.zone), id: button.id)
     }
     guard next != hoveredButton else { return }
@@ -231,8 +236,10 @@ extension MetalTextSurface {
   /// 窓の今のポインタの位置でホバーとポインタの形を引き直す（スクロール・並び・載せる側が描いた絵が変わり、押せる場所が
   /// ポインタの下を動いた）。
   func refreshPointer() {
-    guard rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
+    guard
+      rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
+        || rows.hasBands || foldBandHover != nil
     else { return }
-    textView.refreshPointer()
+    place.viewIfLoaded?.refreshPointer()
   }
 }

@@ -82,7 +82,7 @@ extension EditorDiffTests {
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     waitRows(diff, "変更が現れる") { $0.style(ofLine: 250) == DiffStyle.added }
     surface.flush()
-    XCTAssertEqual(surface.viewport.top, RowPosition(line: 0), "現れた変更へ跳ばない")
+    XCTAssertEqual(surface.scrollPosition.y, 0, "現れた変更へ跳ばない")
   }
 
   /// 監視の知らせより先に開いた diff も、開いた時点の中身に追いついてから最初の変更へ送る——エージェントがファイルを書いた
@@ -103,7 +103,7 @@ extension EditorDiffTests {
     pumpMain(until: { working.placement == .placed }, "作業ツリー: 位置を決める")
     let surface = try engine(working.newSurface)
     surface.flush()
-    XCTAssertGreaterThan(surface.viewport.top.line, 200, "作業ツリー: 書いた変更へ送る")
+    XCTAssertTrue(shows(surface, line: 250), "作業ツリー: 書いた変更が見える")
 
     lines[260] = "staged 260"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -112,7 +112,7 @@ extension EditorDiffTests {
     pumpMain(until: { staged.placement == .placed && staged.newSurface != nil }, "ステージ済み: 位置を決める")
     let stagedSurface = try engine(staged.newSurface)
     stagedSurface.flush()
-    XCTAssertGreaterThan(stagedSurface.viewport.top.line, 200, "ステージ済み: add した変更へ送る")
+    XCTAssertTrue(shows(stagedSurface, line: 260), "ステージ済み: add した変更が見える")
   }
 
   /// ステージ済みの rename を、根のサービスの status が rename を知る前に開いても、status で決まる元パスの HEAD が届いてから
@@ -157,7 +157,7 @@ extension EditorDiffTests {
       "元パスの HEAD との差で決める")
     let surface = try engine(diff.newSurface)
     surface.flush()
-    XCTAssertGreaterThan(surface.viewport.top.line, 200, "実際の変更へ送る")
+    XCTAssertTrue(shows(surface, line: 250), "実際の変更が見える")
   }
 
   /// 初めて見せる前の色の待ちは、追いつく前に出る画面の配置では始めず、初めて位置を決めた画面の配置で始める（開いている

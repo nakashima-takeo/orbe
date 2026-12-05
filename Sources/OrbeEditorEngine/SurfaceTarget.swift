@@ -11,8 +11,8 @@ enum Primary: Equatable {
   case field(AnyHashable)
 }
 
-/// 点の下の行き先。行の頭の印（印を出せる行の頭の列）が何より先に当たり、絵の差し込みの上では、入力欄 → 押せる場所 →
-/// 選べる文 の順に当たる。
+/// 点の下の行き先。行の頭の印（印を出せる行の頭の列）が何より先に当たり、畳みの帯は帯の全体が 1 つの押せる場所。
+/// 絵の差し込みの上では、入力欄 → 押せる場所 → 選べる文 の順に当たる。
 /// どれにも当たらない所（箱・画像・選べない字の行の上を含む）は、絵の差し込みの、ほかに当たらない所。
 enum SurfaceTarget {
   case body
@@ -24,6 +24,8 @@ enum SurfaceTarget {
   case zoneSpace(ZoneEntry)
   /// 行の頭の印（点の行の印）。
   case leadingMark(LeadingMarkSpot)
+  /// 畳みの帯（畳みの添字）。
+  case foldBand(Int)
 }
 
 /// 行き先を決める 1 段——面の view の入口が最初に通る。点を持つ入口（押す・ドラッグ・右クリック・落とす・字の位置・
@@ -35,16 +37,20 @@ extension MetalTextSurface {
   /// 点（view の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones, textView.overview.area(at: point) == nil else { return .body }
-    let area = surfaceLayout.text
-    guard point.x >= area.minX, point.x < area.maxX, point.y >= config.topInset else {
-      return .body
+    guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
+      point.y >= topInset
+    else { return .body }
+    let y = Double(point.y - topInset) + scrollPosition.y
+    let item = rows.item(atY: y)
+    if case .band(let index) = item {
+      return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
     }
-    let y = Double(point.y - config.topInset) + scrollPosition.y
-    guard case .block(let index) = rows.item(atY: y), case .zone(let id) = rows.contents[index],
+    guard case .block(let index) = item, case .zone(let id) = rows.contents[index],
       let entry = zones[id]
     else { return .body }
-    let local = CGPoint(x: point.x - area.minX, y: CGFloat(y - rows.top(ofBlock: index)))
+    let left = surfaceLayout.text.minX
+    guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
+    let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
     if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
       return .field(site)
     }
@@ -61,11 +67,11 @@ extension MetalTextSurface {
   func zonePoint(
     _ point: CGPoint, in zone: ObjectIdentifier, position: SIMD2<Double>? = nil
   ) -> CGPoint? {
-    guard let block = rows.block(ofZone: zone) else { return nil }
+    guard let block = rows.block(ofZone: zone), zones[zone] != nil else { return nil }
     let p = position ?? scrollPosition
     return CGPoint(
       x: point.x - surfaceLayout.text.minX,
-      y: CGFloat(Double(point.y - config.topInset) + p.y - rows.top(ofBlock: block)))
+      y: CGFloat(Double(point.y - topInset) + p.y - rows.top(ofBlock: block)))
   }
 
   /// 主の場——キー・IME・コマンドが効く場（主が絵の差し込みの文なら nil）。
@@ -90,7 +96,7 @@ extension MetalTextSurface {
       if next != .zoneText { clearZoneSelection() }
       // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
       // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if textView.window?.firstResponder === textView { _ = NSTextInputContext.current }
+      if place.isFirstResponder { _ = NSTextInputContext.current }
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

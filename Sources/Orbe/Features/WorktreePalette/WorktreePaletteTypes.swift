@@ -1,54 +1,41 @@
 import Foundation
 
-/// Enter で開く行き先。ディレクトリを解決して（既存の再利用／新規作成）起動する。解決に要る
-/// 情報（既存 worktree パス等）を純粋ビルダが焼き込み、実行側（`prepareDirectory`）は分岐するだけにする。
-enum WorktreePaletteDestination: Equatable {
-  /// 既存のディレクトリをそのまま開く（worktree の行・非 git の「このディレクトリ」の行）。
-  case directory(path: String)
-  case localBranch(name: String)
-  /// name は `origin/x`（`refs/remotes/` を除いた正確な名前）。
-  case remoteBranch(name: String, existingWorktree: String?)
-  /// base から name の新しいブランチ（upstream なし）を切り、その worktree を作る。
-  case newBranch(name: String, base: WorktreeBase)
-
-  /// 作らずにそのまま開く既存のディレクトリ（リモートブランチの行は、そのブランチの worktree があるとき）。
-  var existingDirectory: String? {
-    switch self {
-    case .directory(let path): path
-    case .remoteBranch(_, let existing): existing
-    case .localBranch, .newBranch: nil
-    }
-  }
-}
-
-/// 新しいブランチを切るベース。既定ブランチは**参照ではなく意図**として持ち、名前の解決を作成の直前まで
-/// 遅らせる——提示時に読んだ名前を捕まえると、着地を待つあいだに fetch が `origin/HEAD` を作っても
-/// （git の `followRemoteHEAD` 既定）フォールバックの固定名のまま撃ってしまう。
-enum WorktreeBase: Equatable {
-  case ref(String)
-  case defaultBranch
-}
-
-/// 決定（↵／行タップ）の対象。外（`onExecute`）へ届くのは行き先だけで、ディレクトリを解決しない行為
-/// （clean 画面・ベースを選ぶ画面）はパレットの中で畳む。
+/// 決定（↵／行タップ）の対象。外（`onExecute`）へ届くのは行き先と最初の入力の元だけで、ベースを選ぶ画面へ入る
+/// 決定と、行き先がまだ決まらない決定の預かりはパレットの中で処理する。
 enum WorktreePaletteAction: Equatable {
-  case open(WorktreePaletteDestination)
-  /// 打った名前の新しいブランチ。ベースは行ではなくベースのバーの選択が決める（決定の時点で読む）。
+  case open(WorktreeDestination)
+  /// 新しいブランチ。ベースは行ではなく下部プレビューのベースの選択が決める（決定の時点で読む）。
   case createBranch(name: String)
-  /// worktree の欄の末尾の `clean` 行。決定でパレット内の clean 画面へ入る。
-  case clean
+  /// Issue・PR から始める。行き先は決定の時点の決め方の材料で決める。
+  case startItem(kind: GitHubItemKind, number: Int)
 }
 
-/// worktree パレットの中身。器（カード枠・焦点契約・高さ契約）は共通で、中身だけ切り替わる。
+/// 右ペインに重なる画面とその状態。同時に重なるのは 1 つだけ。
+enum WorktreePaletteSubscreen {
+  case refresh(WorktreePaletteRefreshModel)
+  case basePicker(WorktreeBasePickerModel)
+}
+
+/// worktree パレットの右ペインの中身。カテゴリと、重なっている画面（`WorktreePaletteSubscreen`）から導く。
 enum WorktreePaletteMode: Equatable {
   case list, clean
-  /// 遅れた Local branch を最新化してから作るかを選ぶ画面。
+  /// 遅れたローカルブランチを最新化してから開くかを選ぶ画面。
   case refresh
   /// 新しいブランチのベースを、ブランチの一覧から選ぶ画面。
   case basePicker
 }
 
-/// ⇥ 巡回で選ぶ起動先。解決した worktree で agent を走らせるか、素の shell を開くか。
+/// 左レールの項目。
+enum WorktreePaletteCategory: CaseIterable, Equatable {
+  case all, branches, issues, pullRequests, clean
+}
+
+/// 操作しているペイン。AppKit のフォーカス（入力欄かカードか）とは別の値。
+enum WorktreePalettePane: Equatable {
+  case list, rail
+}
+
+/// ⇥ 巡回で選ぶ起動先。解決したディレクトリで agent を実行するか、素の shell を開くか。
 enum WorktreePaletteTarget: Equatable {
   case agent(ResolvedAgent)
   case shell

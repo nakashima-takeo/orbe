@@ -62,8 +62,8 @@ extension EngineTestCase {
   /// 面の view に偽の IME を差し込む。
   @discardableResult
   func fakeInputMethod(_ opened: Opened) -> FakeInputContext {
-    let context = FakeInputContext(client: opened.surface.textView)
-    opened.surface.textView.textInputContext = context
+    let context = FakeInputContext(client: opened.surface.place.view)
+    opened.surface.place.view.textInputContext = context
     return context
   }
 
@@ -72,7 +72,7 @@ extension EngineTestCase {
   func replay(
     _ calls: [IMECall], on opened: Opened, file: StaticString = #filePath, line: UInt = #line
   ) {
-    let client = opened.surface.textView
+    let client = opened.surface.place.view
     for (index, call) in calls.enumerated() {
       call.send(to: client)
       assertConsistent(opened, "呼び出し \(index)（\(call)）の後", file: file, line: line)
@@ -83,7 +83,7 @@ extension EngineTestCase {
   func assertConsistent(
     _ opened: Opened, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) {
-    let client = opened.surface.textView
+    let client = opened.surface.place.view
     let text = opened.document.text
     let selected = client.selectedRange()
     XCTAssertLessThanOrEqual(NSMaxRange(selected), text.length, message, file: file, line: line)
@@ -112,7 +112,7 @@ extension EngineTestCase {
     _ opened: Opened, first: String, last: String, file: StaticString = #filePath,
     line: UInt = #line
   ) {
-    guard let undo = opened.surface.textView.undoManager else { return XCTFail("undo が無い") }
+    guard let undo = opened.surface.place.view.undoManager else { return XCTFail("undo が無い") }
     while undo.canUndo { undo.undo() }
     XCTAssertEqual(text(opened.document), first, "undo を尽くすと元の本文", file: file, line: line)
     while undo.canRedo { undo.redo() }
@@ -122,7 +122,7 @@ extension EngineTestCase {
   /// 名前つきの専用のペーストボード（一般のペーストボードに触れない）。テストの終わりに手放す。
   func privatePasteboard(_ opened: Opened) -> NSPasteboard {
     let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
-    opened.surface.textView.pasteboard = board
+    opened.surface.place.view.pasteboard = board
     addTeardownBlock { board.releaseGlobally() }
     return board
   }

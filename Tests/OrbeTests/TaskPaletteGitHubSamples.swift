@@ -42,15 +42,17 @@ enum TaskPaletteGitHubSamples {
     GitHubOpenItem(
       number: number, title: title ?? "issue \(number)",
       updatedAt: Date(timeIntervalSince1970: TimeInterval(number)), author: author,
-      assignees: assignees, pullRequest: nil)
+      bodyText: "", assignees: assignees, labels: [], pullRequest: nil)
   }
 
   static func pullRequest(_ number: Int, teams: [String] = []) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "pr \(number)",
       updatedAt: Date(timeIntervalSince1970: TimeInterval(number)), author: "someone",
-      assignees: [],
-      pullRequest: .init(isDraft: false, review: nil, checks: nil, reviewers: [], teams: teams))
+      bodyText: "", assignees: [], labels: [],
+      pullRequest: .init(
+        isDraft: false, review: nil, checks: nil, reviewers: [], teams: teams, headRefName: "feat",
+        headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
   }
 
   /// root が `o/n` に解決済みで、一覧を取り終えた置き場で開き、GitHub タブを見ている画面。自分は `me`。

@@ -9,7 +9,7 @@ import XCTest
 /// 差し込みを人が判定する試しの場（`scripts/preview-editor-rows.sh`）。`ORBE_EDITOR_ROWS_TRIAL=1` のときだけ走り、
 /// 通常の `swift test` と CI では skip。製品の機能・設定・制御 API には何も足さない。
 ///
-/// 人が触る型（既定）: ミニマップを出さない構成の 200KB の文書に、30 行ごとに試しのスレッド（枠・頭・コメント・返信欄を
+/// 人が触る型（既定）: ミニマップを出さない構成の 200KB の文書の面（試しの場が作り、窓に直に載せる）に、30 行ごとに試しのスレッド（枠・頭・コメント・返信欄を
 /// 持ち、ボタンのホバーと押下で見た目が変わり、返信の入力欄に打てる）と、13 行ごとに文書に無い行を差し込み、窓を画面に出して
 /// `ORBE_EDITOR_ROWS_SECONDS` 秒（既定 180）前面に置く。見るのは、スレッドが本文の空きから離れて見えないか・窓の幅を
 /// 変えたときスレッドの高さが中身に合うか・入力欄の日本語と候補窓・スクロール中の焦点・スレッドの文の選択と
@@ -21,11 +21,21 @@ import XCTest
 /// 受けたコマを連番の PNG と、並べた 1 枚に書き出す（`.preview/flows/rows-trial/`）。
 ///
 /// 並列の型（`ORBE_EDITOR_ROWS_MODE=side`）: 200KB の文書の 2 版（行を書き換え・消し・足したもの）を、並列の
-/// diff の 2 面（番号 1 列・追加 / 削除の地・詰め物）に開き、スクロールを共にさせて窓に並べる。窓の下の「並びを置き直す」
-/// は、両面の 1 行目の後に詰め物の行を同じ周で足す・外す。見るのは、どちらの面で速く・はじいて・端で弾ませても 2 面が
-/// 1 枚の紙として動くか・置き直しで跳ねないか。
+/// diff の 2 面（番号 1 列・追加 / 削除の地・詰め物）に開き、差分の並びと同じく、面の並びの左右の面の区画に載せて窓に出す。
+/// 窓の下の「並びを置き直す」は、両面の 1 行目の後に詰め物の行を同じ周で足す・外す。見るのは、どちらの面の上で速く・はじいて・
+/// 端で弾ませても 2 面が 1 枚の紙として動くか・置き直しで跳ねないか・境の強調とドラッグ。
 ///
 /// PR の型（`ORBE_EDITOR_ROWS_MODE=pr`）: fixture の PR の diff を窓に出し、返信欄を人が触る（→ `pullRequest`）。
+///
+/// 一覧の型（`ORBE_EDITOR_ROWS_MODE=list`）: fixture の一覧の差分の並びを pane ごと窓に出し、人が触る（→ `list`）。
+///
+/// 並びの型（`ORBE_EDITOR_ROWS_MODE=stack`）: 200KB の文書を分けた面（編集できる面と読むだけの面を交互に）を、頭の絵の
+/// 区画、見出しを持つ面の区画、空きの区画、左右の面の区画と一緒に 1 つの面の並びに積んで窓に出す。窓の下の「空きを面に替える」は
+/// 試しの区画を空きと面で行き来させ、「区画を畳む（見出しだけにする）」は見えている先頭の見出しを持つ区画を畳み・開き、
+/// 「左の幅を替える」は左右の面の左の幅を巡らせる。見るのは、並び全体が 1 本のスクロールで動くか・見出しが上端に留まり次の
+/// 見出しに押し出されるか・押した面に打てるか・候補窓が並びの中の面の位置に出るか・置き直しで見えている所が跳ねないか・
+/// 境のドラッグとダブルクリックで左の幅が変わるか。
+/// 合成の型（`stack-synthetic`）は、同じ窓にホイール・トラックパッド・押下・打鍵を流して確かめる（→ `stackSynthetic`）。
 ///
 /// テストは `NSApp.run` を回さないので、待つ間はアプリの出来事を配る（→ `runShownWindow`）。配らないと、窓が見えている
 /// 知らせも人の入力も面に届かず、面は本文を描かない。アプリと同じメインメニュー（`MainMenu`）を据える——⌘A ⌘C ⌘X ⌘V
@@ -55,6 +65,9 @@ final class EditorRowsTrialTests: OrbeTestCase {
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side" { return try sideBySide() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side-synthetic" { return try sideSynthetic() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "pr" { return try pullRequest() }
+    if environment["ORBE_EDITOR_ROWS_MODE"] == "list" { return try list() }
+    if environment["ORBE_EDITOR_ROWS_MODE"] == "stack" { return try stack() }
+    if environment["ORBE_EDITOR_ROWS_MODE"] == "stack-synthetic" { return try stackSynthetic() }
     let window = try show(Self.swiftSource()).window
     defer { window.orderOut(nil) }
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
@@ -143,29 +156,30 @@ final class EditorRowsTrialTests: OrbeTestCase {
 
   /// 前面に出した窓と、その面。
   private struct Shown {
-    /// 連を生かしておく（面は連を弱く持ち、連が終わると本体を返す）。
-    let tab: TerminalTab
+    /// 面の文書を生かしておく（面は文書を弱く持つ）。
+    let document: EditorDocument
     let window: NSWindow
     let surface: MetalTextSurface
   }
 
-  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。
+  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。面と文書は試しの場が作り、pane の本体と同じ地で窓に
+  /// 直に載せる——pane は本体の文書の面に、配置のたびにコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に
+  /// 置いた差し込みは次の配置で外れる。
   private func show(_ text: String) throws -> Shown {
-    let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
-      cwd: TestScratch.caseDir.path,
-      editorSurfaces: EditorSurfaces(queriesRoot: queries))
+    let surfaces = EditorSurfaces(
+      queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent())
+    let surface = try XCTUnwrap(surfaces.make() as? MetalTextSurface)
+    let url = try caseFile("trial.swift", text)
+    let document = EditorDocument(
+      url: url, contents: try EditorDocument.read(url), surface: surface,
+      registry: surfaces.registry)
     let window = OrbeWindow(
       contentRect: NSRect(x: 120, y: 120, width: 1200, height: 800),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     window.title = "差し込みの試しの場"
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
-    window.contentView = tab.group.view
-    tab.group.view.show(.editor, animated: false)
-    let document = try tab.group.editor.open(try caseFile("trial.swift", text), as: .pinned)
-    let surface = try engine(document)
-    tab.group.view.layoutSubtreeIfNeeded()
+    window.contentView = TrialGround(surface.view)
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
@@ -177,7 +191,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.makeFirstResponder(surface.responder)
     runShownWindow(for: 0.5)
     XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
-    return Shown(tab: tab, window: window, surface: surface)
+    return Shown(document: document, window: window, surface: surface)
   }
 
   /// 文書に無い行の字。
@@ -218,21 +232,21 @@ final class EditorRowsTrialTests: OrbeTestCase {
 
   // MARK: - 合成のスクロール
 
-  /// 指を一定の速さ（pt/秒。正は下へ送る）で `seconds` 秒動かす。
-  func scroll(_ view: NSView, drag seconds: Double, speed: Double) {
+  /// 指を一定の速さ（pt/秒。正は下へ送る）で `seconds` 秒動かす（`point` は窓の座標の指の位置。省けば `view` の中央）。
+  func scroll(_ view: NSView, at point: NSPoint? = nil, drag seconds: Double, speed: Double) {
     let step = 0.0057
     var events = [Planned(at: 0, phase: 1)]
     for k in 1...Int(seconds / step) {
       events.append(Planned(at: Double(k) * step, phase: 2, dy: -speed * step))
     }
     events.append(Planned(at: seconds + step, phase: 4))
-    feed(view, events)
+    feed(view, at: point ?? view.centerInWindow, events)
   }
 
   /// はじく: 80ms で速さ `peak`（pt/秒）まで上げて離し、OS の momentum の出来事（0.95 倍ずつ落ちる列）が続く。届いた
-  /// momentum の出来事の数を返す。
+  /// momentum の出来事の数を返す（`point` は窓の座標の指の位置。省けば `view` の中央）。
   @discardableResult
-  func scroll(_ view: NSView, flick peak: Double) -> Int {
+  func scroll(_ view: NSView, at point: NSPoint? = nil, flick peak: Double) -> Int {
     let step = 0.0057
     var events = [Planned(at: 0, phase: 1)]
     let ramp = Int(0.08 / step)
@@ -250,17 +264,16 @@ final class EditorRowsTrialTests: OrbeTestCase {
       events.append(Planned(at: t, momentum: 2, dy: d))
     }
     events.append(Planned(at: t + step, momentum: 3))
-    return feed(view, events)
+    return feed(view, at: point ?? view.centerInWindow, events)
   }
 
-  /// 合成のスクロールの出来事（`phase`・`momentum` は CGEvent の段の値）を実時間で `view` の上へ流し、届いた momentum の
+  /// 合成のスクロールの出来事（`phase`・`momentum` は CGEvent の段の値）を実時間で `view` の上の点 `point`（窓の座標）へ流し、届いた momentum の
   /// 出来事の数を返す。段の出来事は窓の配り（`NSWindow.sendEvent`。点の下の view を引く——人の操作と同じ道）に通す。
   /// momentum の出来事は始まりの段を受けた view へ直接渡す——窓の配りは合成の momentum の出来事を view へ届けない
   /// （実測）。
   @discardableResult
-  private func feed(_ view: NSView, _ events: [Planned]) -> Int {
+  private func feed(_ view: NSView, at point: NSPoint, _ events: [Planned]) -> Int {
     guard let window = view.window, let content = window.contentView else { return 0 }
-    let point = view.centerInWindow
     let start = CACurrentMediaTime()
     var receiver: NSView?
     var momentum = 0
@@ -301,4 +314,25 @@ private struct Planned {
   var phase: Int64 = 0
   var momentum: Int64 = 0
   var dy: Double = 0
+}
+
+/// 面を載せる地（pane の本体の地と同じ、不透明な `bgBase`）。面は地いっぱいに広がる。
+final class TrialGround: NSView {
+  init(_ content: NSView) {
+    super.init(frame: .zero)
+    content.autoresizingMask = [.width, .height]
+    addSubview(content)
+  }
+
+  required init?(coder: NSCoder) { fatalError("not supported") }
+
+  override func layout() {
+    super.layout()
+    subviews.first?.frame = bounds
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    Theme.Color.bgBase.setFill()
+    dirtyRect.fill()
+  }
 }

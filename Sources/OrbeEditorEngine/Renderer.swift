@@ -9,10 +9,11 @@ import os
 /// キャレットの点滅は時刻から決める。描くものが変わらなければ刻みを止め、焦点のある面は、次に表示が切り替わった後の最初の
 /// 刻みの半刻み前にだけ run loop のタイマーで自分を起こし、その場でその刻みへ描いてすぐ止める（点滅 1 回で 1 回だけ起きる）。
 ///
-/// どの面のためにも待たない——面ごとに「画面に出ていないコマ」を数え、上限の面はそのコマを飛ばす（`nextDrawable` は
+/// コマは置き場ごとに描く（→ `PlaceSlot`）。どの置き場のためにも待たない——置き場ごとに「画面に出ていないコマ」を数え、上限の
+/// 置き場はそのコマを飛ばす（`nextDrawable` は
 /// 実際には待たない）。GPU の空きも待たずに数える。飛ばしたコマは、画面に出た知らせを受けた時点で次の刻みを待たずに描く。
 /// 位置は描く直前にコマの予定時刻で読む（指の出来事をできるだけ新しく入れる）。描くものが変わらないコマが続いたら、
-/// その面の刻みを止め、箱に書かれて起こされたら、その場で 1 コマ描いてから刻みに戻る。コマを出した後、ミニマップが
+/// その置き場の刻みを止め、箱に書かれて起こされたら、その場で 1 コマ描いてから刻みに戻る。コマを出した後、ミニマップが
 /// 動いていれば次のコマが要りそうなまとまりを作っておく（`MinimapCells.prefetch`）。
 final class Renderer {
   let device: MTLDevice
@@ -21,6 +22,7 @@ final class Renderer {
   let fonts = FontRegistry()
   private var atlases: [AtlasKey: GlyphAtlas] = [:]
   private var slots: [Int: SurfaceSlot] = [:]
+  private var places: [Int: PlaceSlot] = [:]
   /// 命令の列ごとの instance の buffer（使用中の印つき）。使用中の数が GPU に出して終わっていない命令の列の数。
   var buffers: [(buffer: MTLBuffer, busy: Bool)] = []
   private var frameCounter = 0
@@ -44,49 +46,68 @@ final class Renderer {
     }
   }
 
-  // MARK: - 面の出入り
+  // MARK: - 面と置き場の出入り
 
-  func attach(
-    id: Int, boxes: SurfaceBoxes, config: SurfaceConfig, notify: @escaping @Sendable () -> Void
-  ) {
-    slots[id] = SurfaceSlot(id: id, boxes: boxes, config: config, device: device, notify: notify)
+  func attach(id: Int, boxes: SurfaceBoxes, config: SurfaceConfig) {
+    slots[id] = SurfaceSlot(id: id, boxes: boxes, config: config, device: device)
   }
 
-  /// 面が閉じた。刻みを外し、組版のキャッシュと写しの最後の参照をここ（描画スレッド）で手放す。スクロールを共にしていた
-  /// 相手は、狭まった範囲に収めた位置を描き直し、見えている範囲を main で出し直す（面は閉じる前に箱から寄与を外している）。
+  /// 面が閉じた。載っている置き場から外し、組版のキャッシュと写しの最後の参照をここ（描画スレッド）で手放す。
   func detach(_ id: Int) {
     guard let slot = slots.removeValue(forKey: id) else { return }
-    slot.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
-    slot.clock?.invalidate()
-    slot.recorder.flush()
-    slot.recorder.flushTyping()
+    for place in places.values where place.surface === slot { place.surface = nil }
     _ = slot.material.clear()
-    for partner in slot.scroll.partners {
-      wake(partner)
-      slots[partner]?.notify()
+  }
+
+  /// 置き場を足す。`stack` は面の並びの置き場の箱（面自身の置き場は nil）。
+  func attachPlace(
+    id: Int, scroll: ScrollBox, stack: PlaceBox? = nil, notify: @escaping @Sendable () -> Void
+  ) {
+    places[id] = PlaceSlot(id: id, scroll: scroll, stack: stack, notify: notify)
+  }
+
+  /// 面 `surface` を置き場 `place` の全体に載せる。
+  func mount(_ surface: Int, on place: Int) {
+    places[place]?.surface = slots[surface]
+  }
+
+  /// 面 `surface` を、全体に載っている置き場から外す（面の並びは、置き場の材料の区画の列から面を引く）。
+  func unmount(_ surface: Int) {
+    for place in places.values where place.surface?.id == surface {
+      place.surface = nil
+      wake(place.id)
     }
+  }
+
+  /// 置き場が閉じた。刻みを外す。
+  func detachPlace(_ id: Int) {
+    guard let place = places.removeValue(forKey: id) else { return }
+    place.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
+    place.clock?.invalidate()
+    place.recorder.flush()
+    place.recorder.flushTyping()
   }
 
   func bind(_ id: Int, target: FrameTarget, clock: FrameClock) {
-    guard let slot = slots[id] else {
+    guard let place = places[id] else {
       clock.invalidate()
       return
     }
-    slot.clock?.invalidate()
-    slot.target = target
-    slot.clock = clock
+    place.clock?.invalidate()
+    place.target = target
+    place.clock = clock
     clock.isPaused = false
   }
 
   /// 箱に何かが書かれた（または点滅が切り替わる）。止めていた刻みを再開し、次に画面に出る刻みまでに描き終えられるなら、
-  /// 刻みを待たずにその場で 1 コマ描く（止まっていた面の最初の変化が、次の刻みまでの待ちのぶん遅れない）。刻みが走っている
-  /// 間は次の刻みに任せる。
+  /// 刻みを待たずにその場で 1 コマ描く（止まっていた置き場の最初の変化が、次の刻みまでの待ちのぶん遅れない）。刻みが
+  /// 走っている間は次の刻みに任せる。
   func wake(_ id: Int) {
-    guard let slot = slots[id] else { return }
-    slot.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
-    slot.blinkTimer = nil
-    slot.idleTicks = 0
-    guard let clock = slot.clock, clock.isPaused else { return }
+    guard let place = places[id] else { return }
+    place.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
+    place.blinkTimer = nil
+    place.idleTicks = 0
+    guard let clock = place.clock, clock.isPaused else { return }
     clock.isPaused = false
     let now = CACurrentMediaTime()
     let target = clock.nextTarget(after: now)
@@ -96,18 +117,10 @@ final class Renderer {
 
   func slot(_ id: Int) -> SurfaceSlot? { slots[id] }
 
-  /// このコマで描画スレッドがスクロールの状態を動かした（戻り・横の寄せ・範囲の伸び）。共にする面の止めていた刻みを再開
-  /// する（次の刻みで描く）。
-  private func wakePartners(_ slot: SurfaceSlot) {
-    for id in slot.scroll.partners {
-      guard let partner = slots[id], let clock = partner.clock, clock.isPaused else { continue }
-      partner.idleTicks = 0
-      clock.isPaused = false
-    }
-  }
+  func place(_ id: Int) -> PlaceSlot? { places[id] }
 
   private func pipelinesDidBecomeReady() {
-    for id in slots.keys { wake(id) }
+    for id in places.keys { wake(id) }
   }
 
   private struct AtlasKey: Hashable {
@@ -125,98 +138,70 @@ final class Renderer {
 
   // MARK: - 1 コマ
 
-  /// 刻みごとに呼ばれる。`target` はこのコマが画面に出る予定の時刻。
+  /// 置き場 `id` の刻みごとに呼ばれる。`target` はこのコマが画面に出る予定の時刻。
   func tick(_ id: Int, target: Double) {
-    guard let slot = slots[id], let clock = slot.clock, let frameTarget = slot.target else {
+    guard let place = places[id], let clock = place.clock, let frameTarget = place.target else {
       return
     }
     guard let pipelines = gate.ready else {
-      pause(slot, clock)
+      pause(place, clock)
       return
     }
     // 刻みの長さは最初の呼び出しまで分からず、画面を移れば変わる。
-    slot.recorder.period = clock.period
+    place.recorder.period = clock.period
     adoptFramePeriod()
-    let material = slot.material.take()
-    slot.receive(material)
-    guard material.visible, material.content != nil, material.palette != nil,
-      material.size.width > 0, material.size.height > 0
-    else {
-      pause(slot, clock)
-      return
-    }
-    let caretVisible = material.primaryCaret.caretVisible(at: target)
-    let changed =
-      material.revision != slot.drawnMaterial || slot.scroll.revision != slot.drawnScroll
-      || slot.returning || slot.atlasDirty || slot.motion.due(at: target)
-    guard changed || caretVisible != slot.drawnCaretVisible else {
-      slot.recorder.idle(at: CACurrentMediaTime())
-      slot.idleTicks += 1
-      if slot.idleTicks >= Self.idleTicksBeforePause {
-        pause(
-          slot, clock, blinking: material.primaryCaret, after: target,
-          fading: slot.motion.wakeAt)
-      }
-      return
-    }
-    slot.idleTicks = 0
-    let atlas = atlas(scale: material.scale, space: material.space)
-    let images = slot.zones.images
-    if atlas.isFull, gpuInflight == 0 { atlas.reset() }
-    if images.isFull, gpuInflight == 0 { images.reset() }
-    guard slot.unpresented < frameTarget.limit, gpuInflight < Self.gpuLimit, !atlas.isFull,
-      !images.isFull, let acquired = frameTarget.acquire()
-    else {
-      slot.owed = true
-      slot.recorder.skipped()
-      return
-    }
-    draw(slot, material, into: acquired, at: target, Pass(pipelines: pipelines, atlas: atlas))
-    if !changed {
-      pause(
-        slot, clock, blinking: material.primaryCaret, after: target, fading: slot.motion.wakeAt)
+    let tick = Tick(
+      place: place, clock: clock, frameTarget: frameTarget, target: target, pipelines: pipelines)
+    if let box = place.stack {
+      tickStack(tick, box)
+    } else {
+      tickSurface(tick)
     }
   }
 
-  /// 描くと決めたコマを組み立てて出す。
-  private func draw(
-    _ slot: SurfaceSlot, _ material: FrameMaterial, into acquired: AcquiredFrame, at target: Double,
-    _ pass: Pass
+  /// 刻み 1 つ——置き場・刻み・描画先・このコマが画面に出る予定の時刻・描く準備の済んだパイプライン。
+  struct Tick {
+    let place: PlaceSlot
+    let clock: FrameClock
+    let frameTarget: FrameTarget
+    let target: Double
+    let pipelines: PipelineGate.Pipelines
+  }
+
+  /// 符号化したコマ 1 つ（→ `present`）。`moved` は描画スレッドがスクロールの状態を動かした（横の寄せ・範囲の伸び）、
+  /// `fieldRevealed` は入力欄の横の送りが動いた。
+  struct Drawn {
+    let frame: ScrollBox.Frame
+    let target: Double
+    let began: Double
+    let caretVisible: Bool
+    let shaped: Bool
+    let mismatch: Bool
+    let atlasDirty: Bool
+    let moved: Bool
+    let fieldRevealed: Bool
+  }
+
+  /// 符号化したコマを画面へ出し、置き場の覚え（描いた位置・点滅・打鍵）を進め、コマを記録する。描画スレッドが位置を
+  /// 動かしたら main へ知らせる。
+  func present(
+    _ place: PlaceSlot, _ drawn: Drawn, _ commands: MTLCommandBuffer, _ acquired: AcquiredFrame,
+    bufferIndex: Int
   ) {
-    let began = CACurrentMediaTime()
-    let caretVisible = material.primaryCaret.caretVisible(at: target)
-    let revealed = begin(slot, material)
-    pass.atlas.beginFrame()
-    slot.zones.images.beginFrame()
-    let frame = slot.scroll.frame(
-      at: target, period: slot.clock?.period, material: material.revision)
-    let texture = acquired.texture
-    slot.build(
-      material, scroll: (frame.position, frame.limits), moment: (caretVisible, target),
-      target: ((texture.width, texture.height), pass.atlas), fonts: fonts)
-    let widened = slot.scroll.measured(
-      longestLine: slot.builder.longestLine, version: material.content?.version)
-    guard let commands = queue.makeCommandBuffer(),
-      let bufferIndex = encode(
-        slot.builder, into: texture, framePass(slot, material, pass), commands)
-    else {
-      slot.owed = true
-      return
-    }
+    let frame = drawn.frame
     frameCounter += 1
     let frameID = frameCounter
-    let id = slot.id
-    slot.unpresented += 1
-    let moving = slot.drawnPosition != frame.position
-    let wasReturning = slot.returning
-    slot.drawnMaterial = material.revision
-    slot.drawnScroll = frame.revision
-    slot.drawnCaretVisible = caretVisible
-    let keystrokes = slot.keystrokes
-    slot.keystrokes.removeAll(keepingCapacity: true)
-    slot.drawnPosition = frame.position
-    slot.returning = frame.returning
-    slot.atlasDirty = pass.atlas.isFull || slot.zones.images.isFull
+    let id = place.id
+    place.unpresented += 1
+    let moving = place.drawnPosition != frame.position
+    let wasReturning = place.returning
+    place.drawnScroll = frame.revision
+    place.drawnCaretVisible = drawn.caretVisible
+    let keystrokes = place.keystrokes
+    place.keystrokes.removeAll(keepingCapacity: true)
+    place.drawnPosition = frame.position
+    place.returning = frame.returning
+    place.atlasDirty = drawn.atlasDirty
     commands.addCompletedHandler { _ in
       RenderThread.shared.perform { $0.commandsDidComplete(bufferIndex) }
     }
@@ -225,61 +210,32 @@ final class Renderer {
     }
     commands.commit()
     let committed = CACurrentMediaTime()
-    let pixels = Self.pixelSize(material)
-    slot.recorder.drew(
+    place.recorder.drew(
       FrameRecorder.Drawn(
-        frame: frameID, target: target, cpu: committed - began,
-        shaped: slot.lines.shapedInFrame > 0, committed: committed, events: frame.events,
-        keystrokes: keystrokes, moving: moving, gesture: frame.gesture,
-        mismatch: texture.width != pixels.width || texture.height != pixels.height))
-    if frame.returning || wasReturning || widened || revealed || slot.builder.fieldRevealed {
-      slot.notify()
-    }
-    if frame.returning || widened || revealed { wakePartners(slot) }
-    if let last = keystrokes.max() { scheduleTypingFlush(slot.id, after: last) }
-    slot.prefetchMinimap(material)
+        frame: frameID, target: drawn.target, cpu: committed - drawn.began, shaped: drawn.shaped,
+        committed: committed, events: frame.events, keystrokes: keystrokes, moving: moving,
+        gesture: frame.gesture, mismatch: drawn.mismatch))
+    if frame.returning || wasReturning || drawn.moved || drawn.fieldRevealed { place.notify() }
+    if let last = keystrokes.max() { scheduleTypingFlush(place.id, after: last) }
   }
 
   /// 打鍵の塊の区切りの長さだけ次の打鍵が無ければ、塊を締める。
   private func scheduleTypingFlush(_ id: Int, after keystroke: Double) {
     DispatchQueue.global().asyncAfter(deadline: .now() + FrameRecorder.burstGap + 0.1) {
       RenderThread.shared.perform { renderer in
-        guard let slot = renderer.slot(id), slot.recorder.lastKeystroke == keystroke else { return }
-        slot.recorder.flushTyping()
+        guard let place = renderer.place(id), place.recorder.lastKeystroke == keystroke else {
+          return
+        }
+        place.recorder.flushTyping()
       }
     }
   }
 
-  /// コマを組み始める。取引が頼んだ横の「見えるところまで」がまだなら、区間の行を組んで x を引き、横の位置を寄せる（位置か
-  /// 範囲が変わったら true）。区間の行はこのコマで描く行なので、組んだ結果はそのまま描くのに使う。折り返す面は横の範囲を
-  /// 持たないので、横の位置を寄せない。
-  func begin(_ slot: SurfaceSlot, _ material: FrameMaterial) -> Bool {
-    guard let content = material.content else { return false }
-    let wrapping = material.rows.wrapping
-    slot.lines.beginFrame(
-      version: content.version, tabColumns: material.tabColumns, wrapWidth: wrapping?.width)
-    guard wrapping == nil else { return false }
-    guard let reveal = material.reveal, reveal.serial != slot.revealed else { return false }
-    slot.revealed = reveal.serial
-    let text = content.text
-    let location = min(max(0, reveal.range.location), text.length)
-    let end = min(max(location, NSMaxRange(reveal.range)), text.length)
-    let row = text.row(containing: location)
-    let start = text.lineStart(row)
-    let line = slot.lines.line(
-      row: row, source: { LineShaper.source(row: row, in: text).source },
-      tabColumns: material.tabColumns, config: slot.config, fonts: fonts, carets: true)
-    guard let carets = line.carets else { return false }
-    let x0 = Double(carets.x(location - start))
-    let x1 = text.row(containing: end) == row ? Double(carets.x(end - start)) : x0
-    return slot.scroll.reveal(min(x0, x1)...max(x0, x1), lineWidth: Double(line.width))
-  }
-
   var gpuInflight: Int { buffers.filter(\.busy).count }
 
-  /// 描画スレッドの時間制約を、結ばれた面の最も短い刻みに合わせる（変わったときだけ申告し直す）。
+  /// 描画スレッドの時間制約を、結ばれた置き場の最も短い刻みに合わせる（変わったときだけ申告し直す）。
   private func adoptFramePeriod() {
-    guard let period = slots.values.compactMap({ $0.clock?.period }).min(), period != framePeriod
+    guard let period = places.values.compactMap({ $0.clock?.period }).min(), period != framePeriod
     else { return }
     framePeriod = period
     RenderThread.adopt(framePeriod: period)
@@ -290,27 +246,27 @@ final class Renderer {
   /// 置く——起きたその場で、その刻みへ切り替わった表示を描ける（刻みを再開して、タイマーと刻みの 2 回起きることがない）。
   /// 両方を渡すのは見えていて描き終えた面だけ（`fading` はコマを組むときにしか進まないので、描かない面へ渡すと過ぎた
   /// 時刻で起き続ける）。
-  private func pause(
-    _ slot: SurfaceSlot, _ clock: FrameClock, blinking caret: CaretMaterial? = nil,
+  func pause(
+    _ place: PlaceSlot, _ clock: FrameClock, blinking caret: CaretMaterial? = nil,
     after drawn: Double = 0, fading: Double? = nil
   ) {
     let blink = caret?.nextBlink(after: drawn)
     let next = [blink, fading].compactMap { $0 }.min()
-    if slot.blinkTimer == nil, let next {
-      let id = slot.id
+    if place.blinkTimer == nil, let next {
+      let id = place.id
       let wake = clock.nextTarget(after: next) - clock.period / 2
       let fire = CFAbsoluteTimeGetCurrent() + max(0, wake - CACurrentMediaTime())
       let timer = CFRunLoopTimerCreateWithHandler(nil, fire, 0, 0, 0) { _ in
         RenderThread.shared.onThread { $0.wake(id) }
       }
       CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .defaultMode)
-      slot.blinkTimer = timer
+      place.blinkTimer = timer
     }
     guard !clock.isPaused else { return }
     clock.isPaused = true
-    guard slot.recorder.gesture != nil else { return }
-    let id = slot.id
-    let drawn = slot.recorder.drawnCount
+    guard place.recorder.gesture != nil else { return }
+    let id = place.id
+    let drawn = place.recorder.drawnCount
     DispatchQueue.global().asyncAfter(deadline: .now() + Self.gestureSettle) {
       RenderThread.shared.perform { $0.flushGesture(id, ifNothingDrawnSince: drawn) }
     }
@@ -318,17 +274,17 @@ final class Renderer {
 
   /// 止めてから次のコマを描いていなければ、ジェスチャーを締める（main が詰まって刻みが止まっただけなら締めない）。
   private func flushGesture(_ id: Int, ifNothingDrawnSince drawn: Int) {
-    guard let slot = slots[id], slot.recorder.drawnCount == drawn else { return }
-    slot.recorder.flush()
+    guard let place = places[id], place.recorder.drawnCount == drawn else { return }
+    place.recorder.flush()
   }
 
   /// コマが画面に出た（捨てられた）。飛ばしたコマがあれば、次の刻みを待たずに描く。
   private func presented(_ id: Int, frame: Int, time: Double?) {
-    guard let slot = slots[id] else { return }
-    slot.unpresented -= 1
-    slot.recorder.presented(frame: frame, time: time)
-    guard slot.owed, let clock = slot.clock else { return }
-    slot.owed = false
+    guard let place = places[id] else { return }
+    place.unpresented -= 1
+    place.recorder.presented(frame: frame, time: time)
+    guard place.owed, let clock = place.clock else { return }
+    place.owed = false
     tick(id, target: clock.nextTarget(after: CACurrentMediaTime()))
   }
 
@@ -337,10 +293,11 @@ final class Renderer {
   }
 
   static func pixelSize(_ material: FrameMaterial) -> (width: Int, height: Int) {
-    (
-      Int((material.size.width * material.scale).rounded()),
-      Int((material.size.height * material.scale).rounded())
-    )
+    pixelSize(size: material.size, scale: material.scale)
+  }
+
+  static func pixelSize(size: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
+    (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
   }
 
 }

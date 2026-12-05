@@ -132,7 +132,7 @@ extension SurfaceZonesTests {
     surface.hover(at: rowPoint(surface, row: 4))
     shot = try pixelShot(setup.opened)
     XCTAssertEqual(shot.rgb(12, rowPoint(surface, row: 4).y), [0, 255, 0], "頭の列の絵")
-    surface.textView.appearance = NSAppearance(named: .aqua)
+    surface.place.view.appearance = NSAppearance(named: .aqua)
     surface.hover(at: rowPoint(surface, row: 4))
     shot = try pixelShot(setup.opened)
     XCTAssertEqual(shot.rgb(12, rowPoint(surface, row: 4).y), [255, 0, 255], "明るい外観の絵")
@@ -281,7 +281,7 @@ extension SurfaceZonesTests {
     surface.setPresentation(Self.presentation, rows: SurfaceRows())
     let markable = [LineSpan(line: 0, markGroup: 0)]
     surface.setRows(SurfaceRows(spans: markable))
-    window.pointer = surface.textView.convert(rowPoint(surface, row: 4), to: nil)
+    window.pointer = surface.place.view.convert(rowPoint(surface, row: 4), to: nil)
     surface.refreshPointer()
     XCTAssertEqual(surface.drawn.leadingMark?.hover, .document(4), "前提: ポインタの下の行に絵が出る")
     surface.scroll(to: RowPosition(line: 2))
@@ -308,12 +308,12 @@ extension SurfaceZonesTests {
       Self.presentation,
       rows:
         SurfaceRows(spans: [LineSpan(line: 0, markGroup: 0)], leadingMarkTarget: MarkRecorder()))
-    let pointer = surface.textView.pointer
+    let pointer = surface.place.view.pointer
 
     try mouse(opened, .leftMouseDown, at: rowPoint(surface, row: 2, x: 12))
     let held = rowPoint(surface, row: 5)
     try mouse(opened, .leftMouseDragged, at: held)
-    window.pointer = surface.textView.convert(held, to: nil)
+    window.pointer = surface.place.view.convert(held, to: nil)
     surface.scroll(to: RowPosition(line: 3))
     XCTAssertEqual(
       surface.drawn.leadingMark?.range?.last, .document(8), "ポインタを置いたままのスクロール")
@@ -323,7 +323,7 @@ extension SurfaceZonesTests {
       lineCount: 80)
     guard case .document(let shown) = bottom?.row else { return XCTFail("前提: 下端の行") }
     let below = CGPoint(x: 12, y: size.height + 20)
-    window.pointer = surface.textView.convert(below, to: nil)
+    window.pointer = surface.place.view.convert(below, to: nil)
     try mouse(opened, .leftMouseDragged, at: below)
     XCTAssertTrue(pointer.isAutoscrolling)
     pointer.frame(now: 10)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// タスクから作業を始める（`start_task`）。タスクの付き先で作業場の用意が分かれ——リポジトリの workspace のタスクは
-/// ⌘T の「タスクから開く」と同じ規則で worktree（`TaskRepoWorktree`）、Home のタスクは Home の中のタスクごとの
-/// フォルダ（`HomeTaskFolder`）——その後は同じ。⌘T と同じ `TaskStore.begin` でタスクを進行中にして作業場を付け、
+/// タスクの行き先の規則で worktree（`TaskRepoWorktree`）、Home のタスクは Home の中のタスクごとの
+/// フォルダ（`HomeTaskFolder`）——その後は同じ。`TaskStore.begin` でタスクを進行中にして作業場を付け、
 /// タスクの workspace に agent のタブを選ばずに起こす。
 extension WindowController {
   func controlStartTask(
@@ -83,7 +83,7 @@ extension WindowController {
   }
 
   /// Home のタスクの作業場を用意する（無ければ作る）。Home が git の中にあると作業場の一致が崩れるので拒む。
-  func prepareHomeTaskFolder(_ task: TaskItem) -> Result<TaskWorkplace, TaskStartFailure> {
+  private func prepareHomeTaskFolder(_ task: TaskItem) -> Result<TaskWorkplace, TaskStartFailure> {
     let home = HomeFolder.url.path
     guard !HomeTaskFolder.isInsideGit(home: home) else {
       return .failure(.failed("Home is inside a git repository: \(home)"))
@@ -97,7 +97,7 @@ extension WindowController {
   }
 
   /// 用意できた作業場でタスクを進行中にして付け、agent のタブを選ばずに起こす。用意の間にタスクか workspace が
-  /// 消えていれば、タブは起こさない。作業場がほかのタスクのもの（付け替えは人の ⌘T だけ）か、作業中・入力待ちの
+  /// 消えていれば、タブは起こさない。作業場がほかのタスクのものか、作業中・入力待ちの
   /// agent がいる（2 体目を起こさず、そのタブへ `prompt_agent` で頼む）なら拒む。
   private func beginTaskWork(
     _ taskId: Int, in workspaceId: UUID, at workplace: TaskWorkplace, agent: ResolvedAgent,
@@ -109,6 +109,8 @@ extension WindowController {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32000, message: "the task's workspace was removed"))
     }
+    // begin も同じ確認をするが、ほかのタスクの作業場であることを理由に、作業中の agent の案内より
+    // 先に拒むため、ここで確かめる。
     do throws(TaskStoreError) {
       try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks)
     } catch .invalid(let message) {
@@ -123,8 +125,10 @@ extension WindowController {
           message:
             "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"))
     }
-    do {
+    do throws(TaskStoreError) {
       try taskStore.begin(taskId, worktree: worktree)
+    } catch .invalid(let message) {
+      return .failure(ControlError(code: -32602, message: message))
     } catch {
       return .failure(Self.taskNotFound(taskId))
     }

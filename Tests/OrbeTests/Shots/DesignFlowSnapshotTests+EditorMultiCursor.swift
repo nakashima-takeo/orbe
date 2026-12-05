@@ -15,7 +15,7 @@ extension DesignFlowSnapshotTests {
     let pane = scene.pane
     pane.occurrences.wordDelay.schedule = { _, fire in fire() }
     let surface = try engine(document)
-    let view = surface.textView
+    let view = surface.place.view
     let word = (bodyText(document) as NSString).range(of: "offset")
     func run(_ selector: String) { view.perform(NSSelectorFromString(selector), with: nil) }
     let steps: [(label: String, action: () -> Void)] = [
@@ -57,6 +57,6 @@ extension DesignFlowSnapshotTests {
       ),
       ("escape", { run("cancelOperation:") }),  // 主の 1 本へ
     ]
-    try hostedFlow("editor_multi_cursor", scene, steps: settled(pane, steps))
+    try hostedFlow("editor_multi_cursor", scene.pane, steps: settled(pane, steps))
   }
 }

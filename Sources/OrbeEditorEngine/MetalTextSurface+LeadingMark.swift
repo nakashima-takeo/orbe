@@ -32,10 +32,10 @@ extension MetalTextSurface {
   /// 点（view の座標）の行の、印を出せる行。頭の列・行番号の列・本文の区画の上だけ（俯瞰の上は nil）。
   func leadingMarkSpot(at point: CGPoint) -> LeadingMarkSpot? {
     guard showsLeadingMarks, let text = currentContent?.text,
-      textView.overview.area(at: point) == nil, point.x < surfaceLayout.text.maxX,
-      point.y >= config.topInset
+      overviewArea(at: point) == nil, point.x < surfaceLayout.text.maxX,
+      point.y >= topInset
     else { return nil }
-    let y = Double(point.y - config.topInset) + scrollPosition.y
+    let y = Double(point.y - topInset) + scrollPosition.y
     return rows.markSpot(atY: y, lineCount: text.lineCount)
   }
 
@@ -71,8 +71,8 @@ extension MetalTextSurface {
   func extendLeadingMarkDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
     guard var drag = leadingMarkDrag, let text = currentContent?.text else { return }
     guard drag.version == currentContent?.version else { return cancelLeadingMarkDrag() }
-    let clamped = min(max(point.y, config.topInset), max(config.topInset, size.height - 0.5))
-    let y = Double(clamped - config.topInset) + (position ?? scrollPosition).y
+    let clamped = min(max(point.y, topInset), max(topInset, size.height - 0.5))
+    let y = Double(clamped - topInset) + (position ?? scrollPosition).y
     let row = rows.reach(from: drag.anchor, towardY: y, lineCount: text.lineCount)
     guard row != drag.end.row, let end = rows.spot(of: row, lineCount: text.lineCount) else {
       return
@@ -129,7 +129,7 @@ extension MetalTextSurface {
       return
     }
     let look = ZonePainter.Look(
-      appearance: textView.effectiveAppearance, space: space, scale: scale)
+      appearance: place.appearance, space: space, scale: scale)
     let layer = ZoneLayer(elements: [
       .image(ZoneImage(frame: CGRect(origin: .zero, size: mark.size), image: mark.image))
     ])

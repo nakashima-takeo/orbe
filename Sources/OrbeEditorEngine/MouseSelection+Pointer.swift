@@ -2,21 +2,48 @@ import AppKit
 import OrbeEditorCore
 
 extension MouseSelection {
+  /// 絵の差し込みの選べる文・行の頭の印・畳みの帯・押せる場所 `target` を押した（受け始めた後）——押しているものを覚え、
+  /// 選べる文なら選択を、行の頭の印なら引く操作を始める。
+  func press(_ target: SurfaceTarget, _ event: NSEvent) {
+    guard let surface else { return }
+    switch target {
+    case .zoneText(let entry, let text, let offset):
+      drag = .zoneText
+      surface.beginZoneSelection(
+        entry, text: text, offset: offset, clicks: event.clickCount,
+        extending: event.modifierFlags.contains(.shift))
+    case .leadingMark(let spot):
+      drag = .leadingMark
+      surface.beginLeadingMarkDrag(spot)
+    case .foldBand(let index):
+      drag = .foldBand(index, surface.rows.fold(index))
+    case .button(let entry, let button):
+      let zone = ObjectIdentifier(entry.zone)
+      drag = .button(
+        ZonePress(
+          zone: zone, id: button.id, down: event.locationInWindow,
+          text: surface.zonePoint(point, in: zone).flatMap { entry.hits.text(at: $0) }))
+    case .body, .zoneSpace, .field: break
+    }
+  }
+
   /// ポインタの形と URL の下線——行番号と印の列は矢印、本文は I ビーム、⌘ を押して URL の上なら指（面に焦点があるとき）。
   /// 絵の差し込みの押せる場所は載せる側が決めた形、行の頭の印は指、絵の差し込みの入力欄・選べる文・ほかに当たらない所は
   /// I ビーム。
   /// ⌘ を押している間は、面に焦点があれば本文の上のポインタの位置を面へ渡し、下線はその位置の下の URL に描画スレッドが
   /// そのコマの配置で引く（指カーソル・⌘クリックと同じ、面の焦点の判定）。スクロールで URL の矩形が動くので、矩形は登録せずその場の当たりで決める。
-  func updatePointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, in view: NSView) {
-    guard let surface else { return }
-    let point = view.convert(windowPoint, from: nil)
-    if view.bounds.contains(point) {
+  func updatePointer(
+    at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, of surface: MetalTextSurface,
+    in view: NSView
+  ) {
+    let point = surface.local(view.convert(windowPoint, from: nil))
+    if surface.bounds.contains(point) {
       switch surface.target(at: point) {
       case .body: break
       case .button(_, let button):
         surface.setLinkPointer(nil)
         return button.cursor.set()
-      case .leadingMark:
+      case .leadingMark, .foldBand:
         surface.setLinkPointer(nil)
         return NSCursor.pointingHand.set()
       case .field, .zoneText, .zoneSpace:
@@ -24,7 +51,7 @@ extension MouseSelection {
         return NSCursor.iBeam.set()
       }
     }
-    let hit = view.bounds.contains(point) ? surface.hit(point) : nil
+    let hit = surface.bounds.contains(point) ? surface.hit(point) : nil
     let armed = flags.contains(.command) && hit?.area == .text
     surface.setLinkPointer(armed && surface.focused ? point : nil)
     guard let hit else { return }
@@ -37,8 +64,9 @@ extension MouseSelection {
     }
   }
 
-  /// 押せる場所を押していたなら、離した点 `up`（view の座標）が同じものの上のときだけ押下を知らせる。行の頭の印を引いて
-  /// いたなら、離した所に依らず範囲を知らせる。どちらかを押していたなら true。
+  /// 押せる場所か畳みの帯を押していたなら、離した点 `up`（面の座標）が同じものの上のときだけ押下を知らせる（帯は、
+  /// 押してから並びの畳みが替わっていれば知らせない）。行の頭の印を引いていたなら、離した所に依らず範囲を知らせる。どれかを
+  /// 押していたなら true。
   func releasePress(at up: CGPoint) -> Bool {
     guard let surface else { return false }
     switch drag {
@@ -50,6 +78,11 @@ extension MouseSelection {
       return true
     case .leadingMark:
       surface.finishLeadingMarkDrag()
+      return true
+    case .foldBand(let index, let lines):
+      guard case .foldBand(index) = surface.target(at: up), surface.rows.fold(index) == lines
+      else { return true }
+      surface.pressFoldBand(index)
       return true
     default:
       return false

@@ -87,29 +87,35 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       clipped.length == 0 && site.editor.state.cursors.primary.upstream(at: clipped.location)
     return window.convertToScreen(
       convert(
-        site.textRect(clipped, row: row, env, marked: marked, upstream: upstream), to: nil))
+        site.surface.viewRect(
+          site.textRect(clipped, row: row, env, marked: marked, upstream: upstream)), to: nil))
   }
 
   /// 点を含む字の位置（主の場の文の座標。主の場の字の上でなければ NSNotFound——行末より右・字の無い行・文の
   /// 外・主でない場や絵の差し込みの上。macOS 26 の NSTextView と同じ）。
   func characterIndex(for point: NSPoint) -> Int {
     guard let window else { return NSNotFound }
-    let local = convert(window.convertPoint(fromScreen: point), from: nil)
-    guard bounds.contains(local), let site = primarySite(at: local) else { return NSNotFound }
+    let viewPoint = convert(window.convertPoint(fromScreen: point), from: nil)
+    guard bounds.contains(viewPoint), let site = primarySite(at: viewPoint) else {
+      return NSNotFound
+    }
+    let local = site.surface.local(viewPoint)
     if let marked = site.markedCharacter(at: local) { return marked }
     return site.character(at: local)?.location ?? NSNotFound
   }
 
-  /// 点（view の座標）の下の編集の場が主の場ならそれ（主でない場の上や、絵の差し込みの上で入力欄でない所なら nil）。
+  /// 点（view の座標）の下の編集の場が、キーの行き先の面の主の場ならそれ（ほかの面・主でない場の上や、絵の差し込みの上で
+  /// 入力欄でない所なら nil）。
   /// IME は答えの位置を他の口と同じ主の場の座標として読むので、主でない場の位置は答えない——変換中に別の場の字を押した
   /// とき、その位置が変換中の範囲と数の上で重なって IME に押下を取られない。
   private func primarySite(at point: CGPoint) -> EditingSite? {
-    guard let surface, let primary = surface.primarySite else { return nil }
+    guard let surface, place?.surface(at: point) === surface, let primary = surface.primarySite
+    else { return nil }
     let site: EditingSite? =
-      switch surface.target(at: point) {
+      switch surface.target(at: surface.local(point)) {
       case .body: surface.bodySite
       case .field(let site): site
-      case .button, .zoneText, .zoneSpace, .leadingMark: nil
+      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand: nil
       }
     return site === primary ? site : nil
   }
@@ -128,10 +134,12 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
   /// 点を含む字（`characterIndex(for:)` と同じ字）の左端から右端までのうち、点までの割合。
   func fractionOfDistanceThroughGlyph(for point: NSPoint) -> CGFloat {
     guard let window else { return 0 }
-    let local = convert(window.convertPoint(fromScreen: point), from: nil)
-    guard let site = primarySite(at: local), let env = site.editingEnvironment(),
-      let cluster = site.character(at: local)
-    else { return 0 }
+    let viewPoint = convert(window.convertPoint(fromScreen: point), from: nil)
+    guard let site = primarySite(at: viewPoint), let env = site.editingEnvironment() else {
+      return 0
+    }
+    let local = site.surface.local(viewPoint)
+    guard let cluster = site.character(at: local) else { return 0 }
     let text = env.text
     let row = text.row(containing: cluster.location)
     let start = text.lineStart(row)
@@ -168,13 +176,14 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       }
     }
     let shown = union.intersection(site.textArea)
-    return window.convertToScreen(convert(shown.isNull ? union : shown, to: nil))
+    return window.convertToScreen(
+      convert(site.surface.viewRect(shown.isNull ? union : shown), to: nil))
   }
 
   /// 主の場の文の見えている区画（スクリーン座標）。
   var documentVisibleRect: NSRect {
     guard let window, let site else { return .zero }
-    return window.convertToScreen(convert(site.textArea, to: nil))
+    return window.convertToScreen(convert(site.surface.viewRect(site.textArea), to: nil))
   }
 
   // MARK: - 未確定の文字

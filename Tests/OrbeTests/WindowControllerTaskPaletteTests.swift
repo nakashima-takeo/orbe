@@ -4,15 +4,15 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘⇧X のタスク画面を実 `WindowController` から開き・閉じる配線を固定する。開いた workspace の写しと、
-/// 画面を閉じる・別の画面へ差し替わるときの打ちかけの編集の確定、⌘↵ で ⌘T の画面へ差し替わること。提案は付け先の
-/// workspace（↵ の時点で解けなければ Home）に付き、⌘↵ はそこに結び付く ⌘T を開くこと。
+/// タスク画面を実 `WindowController` から開き・閉じる配線を固定する。開いた workspace の写しと、
+/// 画面を閉じる・別の画面へ差し替わるときの打ちかけの編集の確定、⌘↵ で worktree パレットへ差し替わること。提案は付け先の
+/// workspace（↵ の時点で解けなければ Home）に付くこと。
 ///
 /// 壊れると何が起きるか: タブが 0 枚の workspace でタスク画面が開かない。画面で足したタスクが、見ている
 /// workspace ではなく別の workspace に付く。付け先を持たない提案から足したタスクが Home に付かず、Home で動く claude が
 /// そこから始められない。付け先を持つ提案が Home や開いた workspace に付く。開いている間に消えた付け先に付き、行き場の無い
 /// タスクになる。詳細を打ちかけのまま esc 以外で画面を閉じたり ⌘⌘ で
-/// 差し替えたりすると、打った内容が黙って消える。⌘↵ で開いた ⌘T がそのタスクに結び付かず、タスクの文脈の無い agent が起きる。
+/// 差し替えたりすると、打った内容が黙って消える。
 ///
 /// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerTaskPaletteTests: OrbeTestCase {
@@ -36,7 +36,7 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
   }
 
   private func openTaskPalette(_ wc: WindowController) throws -> TaskPaletteModel {
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     XCTAssertEqual(wc.presentedOverlay, .taskPalette)
     return try XCTUnwrap(wc.model.taskPalette)
   }
@@ -89,9 +89,9 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
       try XCTUnwrap(wc.store.homeWorkspaceId))
   }
 
-  /// 付け先を持つ候補の ⌘↵ は、その workspace のタスクにして、そのタスクのための ⌘T に差し替わる。
+  /// 付け先を持つ候補の ⌘↵ は、その workspace のタスクにして、worktree パレットに差し替わる。
   @MainActor
-  func testCommandEnterOnAProposalAttachesTheTaskToItsWorkspaceAndOpensItsWorktreePalette()
+  func testCommandEnterOnAProposalAttachesTheTaskToItsWorkspaceAndOpensTheWorktreePalette()
     throws
   {
     let wc = try launchOnAnEmptyWorkspace()
@@ -110,10 +110,9 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
     let task = try XCTUnwrap(wc.taskStore.tasks.first { $0.title == "main で直す" })
     XCTAssertEqual(task.workspace, mainId, "開いた workspace（empty）ではなく付け先に付く")
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
-    XCTAssertEqual(wc.model.worktreePalette?.taskContextID, task.id)
   }
 
-  /// ⌘⇧X を開いている間に付け先の workspace が消えたら、↵ の時点の値で解いて Home に付ける。
+  /// タスク画面を開いている間に付け先の workspace が消えたら、↵ の時点の値で解いて Home に付ける。
   @MainActor func testAProposalWhoseWorkspaceWasDeletedWhileOpenGoesToHome() throws {
     let wc = try launchOnAnEmptyWorkspace()
     let automation = try wc.automationRunner.set(
@@ -135,7 +134,7 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
       try XCTUnwrap(wc.store.homeWorkspaceId))
   }
 
-  /// GitHub タブのリポジトリは ⌘T と同じ基点（アクティブタブの cwd）で解決する——workspace の root が別の場所
+  /// GitHub タブのリポジトリは worktree パレットと同じ基点（アクティブタブの cwd）で解決する——workspace の root が別の場所
   /// （既定 workspace の ~ など）でも、タブがいるリポジトリの Issue・PR を出す。
   func testTheGitHubTabResolvesTheRepositoryFromTheActiveTabsDirectory() throws {
     let caseDir = TestScratch.caseDir
@@ -162,18 +161,8 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
     XCTAssertNil(GitHubOpenLists.shared.roots[root])
   }
 
-  /// タスク画面の表示中の ⌘T は、ほかのパレットと同じく窓のキーとして効かない（画面は閉じず、⌘T の画面へ
-  /// 切り替わらない）。
-  func testCommandTDoesNothingWhileTheScreenIsShown() throws {
-    let wc = try launchOnAnEmptyWorkspace()
-    _ = try openTaskPalette(wc)
-
-    XCTAssertFalse(wc.handleWindowKeyCommand(.showWorktreePalette))
-    XCTAssertEqual(wc.presentedOverlay, .taskPalette)
-  }
-
-  /// タスクの agent を開く（⌘↵）と、タスク画面を畳んで、そのタスクのための ⌘T に差し替わる。
-  func testOpeningTheAgentOfATaskSwapsToTheWorktreePaletteForThatTask() throws {
+  /// タスクの agent を開く（⌘↵）と、タスク画面を畳んで、worktree パレットに差し替わる。
+  func testOpeningTheAgentOfATaskSwapsToTheWorktreePalette() throws {
     let wc = try launchOnAnEmptyWorkspace()
     let palette = try openTaskPalette(wc)
     let task = try palette.store.add(TaskDraft(title: "見積もりを出す"))
@@ -183,7 +172,6 @@ final class WindowControllerTaskPaletteTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .worktreePalette)
     XCTAssertNil(wc.model.taskPalette, "タスク画面は畳まれる")
-    XCTAssertEqual(wc.model.worktreePalette?.taskContextID, task.id)
   }
 
   func testClosingTheScreenCommitsTheEditInProgress() throws {

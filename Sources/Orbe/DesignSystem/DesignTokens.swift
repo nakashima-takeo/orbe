@@ -115,6 +115,8 @@ enum Theme {
     // light .08 / dark .06——smallPillFill と同軸で濃さだけ 1 段上（事実チップは小ピルより地を
     // 強く出す）。値が違うので別トークンで持つ。
     static let plainPillFill = dynA(light: 0x3a3151, lightA: 0.08, dark: 0xffffff, darkA: 0.06)
+    // 2 ペインのカードの左レールの背景（右ペインより一段沈める）。
+    static let railFill = dynA(light: 0x3a3151, lightA: 0.032, dark: 0x0a080e, darkA: 0.24)
 
     // 状態別 tint（バッジ等の淡塗り。各テーマの状態色の 12–14%。design-system §2 のミラー）
     static let tintWorking = dynA(
@@ -197,7 +199,7 @@ enum Theme {
     static let display = NSFont.systemFont(ofSize: 26, weight: .regular)  // ページタイトル
 
     // 情報密度を優先する行タイポ（汎用 type スケールの4段丸めには寄せない）
-    // paneRow=worktree パレットの clean のアクションボタン / paneSegment=worktree パレットの clean の群見出し・チェック記号
+    // paneRow=worktree パレットの起動先のボタン・絞り込みの札 / paneSegment=worktree パレットの掃除のチェック記号
     static let paneRow = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
     static let paneSegment = NSFont.monospacedSystemFont(ofSize: 9, weight: .regular)
 
@@ -250,8 +252,8 @@ enum Theme {
   // MARK: - Radius
 
   enum Radius {
-    static let xs: CGFloat = 3  // 単独タブの器・＋ボタン
-    static let sm: CGFloat = 4  // バッジ・キーヒント・タブグループの器
+    static let xs: CGFloat = 3  // 単独タブの器
+    static let sm: CGFloat = 4  // バッジ・キーヒント・タブグループの器・`worktree` ボタン
     static let row: CGFloat = 8  // リスト行・小コントロール
     static let md: CGFloat = 10  // 入力・小パネル
     static let card: CGFloat = 12  // カード・設定行

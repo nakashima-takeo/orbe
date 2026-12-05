@@ -140,6 +140,8 @@ struct EditorSurfaces {
   let registry: LanguageRegistry
   /// 面を作る。作れなければ nil（文書は開けない）。
   let make: @MainActor () -> (any TextSurface)?
+  /// 面の並びを作る。作れなければ nil（diff は開けない）。
+  let makeStack: @MainActor () -> (any SurfaceStack)?
   /// 描画のスレッドとシェーダを裏で先に用意する（エディター面が初めて見えたときに呼ばれる。何度呼んでもよい）——最初の
   /// 面を出すときにシェーダのコンパイルの待ちを見せない。
   let prepare: @MainActor () -> Void
@@ -150,6 +152,7 @@ struct EditorSurfaces {
 
   init(
     registry: LanguageRegistry, make: @escaping @MainActor () -> (any TextSurface)?,
+    makeStack: @escaping @MainActor () -> (any SurfaceStack)? = { nil },
     prepare: @escaping @MainActor () -> Void = {},
     language: @escaping @MainActor () -> Language = { .systemDefault },
     batch: @escaping @MainActor (() -> Void, (() -> Void)?) -> Void = { body, then in
@@ -159,6 +162,7 @@ struct EditorSurfaces {
   ) {
     self.registry = registry
     self.make = make
+    self.makeStack = makeStack
     self.prepare = prepare
     self.language = language
     self.batch = batch
@@ -166,7 +170,7 @@ struct EditorSurfaces {
 
   /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は（閉じた面を
   /// 除き）、どれも `body` の終わりに 1 回だけ、まとめて確定する（入れ子なら、一番外側の終わり）。見え方を載せる・面の枠を
-  /// 置く・スクロールを共にする、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と
+  /// 置く、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と
   /// 見えている範囲は、確定の前の値——並びから位置を計算して置く仕事は、確定の後に行う `then` に渡す（入れ子なら、一番
   /// 外側の確定の後）。
   @MainActor
@@ -186,6 +190,7 @@ struct EditorSurfaces {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
         return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
+      makeStack: { makeMetalSurfaceStack(style: style()) },
       prepare: prepareMetalTextEngine, language: language,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }

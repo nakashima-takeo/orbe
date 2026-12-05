@@ -5,6 +5,7 @@ import SwiftUI
 import XCTest
 
 @testable import Orbe
+@testable import OrbeEditorEngine
 
 /// エディター面の pane を窓に載せて調べるテストの共通の足場。
 extension OrbeTestCase {
@@ -210,4 +211,41 @@ struct PaneProbe {
   }
 
   static func same(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) <= 2 } }
+}
+
+extension EditorDiff {
+  /// 区画の中身に載せている面（左から。インラインなら新しい側の面 1 枚、並列なら左右 2 面。見せていなければ空）。
+  var shownSurfaces: [any TextSurface] {
+    guard let new = newSurface, presented != nil else { return [] }
+    guard presented == .side, let old = oldSurface else { return [new] }
+    return [old, new]
+  }
+}
+
+extension EditorPaneView {
+  /// 本体の個別の差分の区画に、面の並びが描いている、表示できない理由の一文（描いていなければ nil）。
+  var diffNotice: L10nKey? {
+    guard let key = diff?.id, let stack = diffList?.stack as? MetalSurfaceStack,
+      let index = stack.indexByID[AnyHashable(key)],
+      case .picture(let entry) = stack.sections[index].body
+    else { return nil }
+    return (entry.zone as? DiffNoticeZone)?.key
+  }
+}
+
+extension EditorPaneView {
+  /// 本体の個別の差分の見出しが描いている値（本体が個別の差分でなければ nil）。値の元が変わったときに描き直されなければ、
+  /// 前の値のまま。
+  var diffHeader: DiffHeaderValue? {
+    diff.flatMap { diffList?.headers[$0.id]?.value }
+  }
+}
+
+extension EditorPaneView {
+  /// 差分の面 `surface` をキーの行き先にし、焦点を差分の面の並びへ移す（利用者が区画の本文を押したのと同じ行き先）。
+  func focusDiff(_ surface: any TextSurface) {
+    guard let stack = diffList?.stack else { return XCTFail("本体が差分の並びでない") }
+    stack.keySurface = surface
+    window?.makeFirstResponder(stack.responder)
+  }
 }

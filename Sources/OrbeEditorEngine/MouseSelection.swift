@@ -23,7 +23,8 @@ import simd
 /// し、離せばどこでも並びの受け手へ知らせる（選択も主も変えない。上下の外へ出れば縦にだけ同じ自動スクロールで伸びる）。
 /// 絵の差し込みの選べる文は、その文の選択になる（主を絵の差し込みの文にする。ドラッグは同じ自動スクロールで伸びる）。
 /// 押せる場所は押下を数え、同じ押せる場所で離せば載せる側へ知らせる（主は変えない。選べる文に重なる押せる場所は、4pt を
-/// 越えてドラッグすれば選択になる）。
+/// 越えてドラッグすれば選択になる）。畳みの帯は押せる場所と同じく、同じ帯の上で離せば畳みの受け手へ知らせる（選択も主も
+/// 焦点も変えない）。
 @MainActor
 final class MouseSelection: NSObject {
   weak var surface: MetalTextSurface?
@@ -42,6 +43,8 @@ final class MouseSelection: NSObject {
     case button(ZonePress)
     /// 行の頭の印を押して引いている（範囲は面が持つ）。
     case leadingMark
+    /// 畳み（添字と、押したときの行の範囲）の帯を押している。
+    case foldBand(Int, Range<Int>)
   }
 
   /// 押している押せる場所——絵の差し込み・id・押した位置（窓の座標）と、重なる選べる文（まとまりと位置）。
@@ -69,7 +72,7 @@ final class MouseSelection: NSObject {
   var edge: Edge?
   var link: CADisplayLink?
   var lastFrame: CFTimeInterval?
-  /// 最後のポインタの位置（view の座標）。
+  /// 最後のポインタの位置（押している面の座標）。
   var point = CGPoint.zero
   weak var view: NSView?
   /// 押してからこれ以上動けばドラッグ（URL を開かない・本文のドラッグを始める）。
@@ -86,40 +89,21 @@ final class MouseSelection: NSObject {
     case .field(let site):
       if !control, let field = site.field { surface.setPrimary(.field(field.id)) }
       mouseDown(event, in: view, site: site)
-    case .zoneText(let entry, let text, let offset):
+    case .zoneText, .leadingMark, .foldBand, .button:
       cancel()
       optionPress = nil
       guard !control else { return }
-      begin(event, in: view)
-      drag = .zoneText
-      surface.beginZoneSelection(
-        entry, text: text, offset: offset, clicks: event.clickCount,
-        extending: event.modifierFlags.contains(.shift))
-    case .leadingMark(let spot):
-      cancel()
-      optionPress = nil
-      guard !control else { return }
-      begin(event, in: view)
-      drag = .leadingMark
-      surface.beginLeadingMarkDrag(spot)
-    case .button(let entry, let button):
-      cancel()
-      optionPress = nil
-      guard !control else { return }
-      begin(event, in: view)
-      let zone = ObjectIdentifier(entry.zone)
-      drag = .button(
-        ZonePress(
-          zone: zone, id: button.id, down: event.locationInWindow,
-          text: surface.zonePoint(point, in: zone).flatMap { entry.hits.text(at: $0) }))
+      let focuses = if case .foldBand = target { false } else { true }
+      begin(event, in: view, focuses: focuses)
+      press(target, event)
     }
   }
 
-  /// 押下を受け始める（焦点を取る）。
-  private func begin(_ event: NSEvent, in view: NSView) {
-    point = view.convert(event.locationInWindow, from: nil)
+  /// 押下を受け始める（`focuses` なら焦点を取る）。
+  private func begin(_ event: NSEvent, in view: NSView, focuses: Bool) {
+    point = local(event.locationInWindow, in: view)
     self.view = view
-    view.window?.makeFirstResponder(view)
+    if focuses { view.window?.makeFirstResponder(view) }
   }
 
   private func mouseDown(_ event: NSEvent, in view: NSView, site: EditingSite) {
@@ -129,7 +113,7 @@ final class MouseSelection: NSObject {
     guard let surface else { return }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     guard !flags.contains(.control) else { return }
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     guard let hit = site.hit(point), hit.area != .marks, hit.area != .overview,
       hit.area != .numbers || hit.onLine, let text = site.editingEnvironment()?.text
     else { return }
@@ -244,13 +228,13 @@ final class MouseSelection: NSObject {
   func mouseDragged(_ event: NSEvent, in view: NSView) {
     guard let drag, let surface else { return }
     switch drag {
-    case .link: return
+    case .link, .foldBand: return
     case .leadingMark:
       return dragVertically(event, in: view)
     case .candidate(_, _, let down):
       guard Self.moved(event, from: down) > Self.clickSlop else { return }
       self.drag = nil
-      surface.textView.beginTextDrag(with: event)
+      surface.place.view.beginTextDrag(from: surface, with: event)
       return
     case .button(let press):
       guard Self.moved(event, from: press.down) > Self.clickSlop, let (text, offset) = press.text,
@@ -264,11 +248,11 @@ final class MouseSelection: NSObject {
     case .text, .numbers:
       break
     }
-    point = view.convert(event.locationInWindow, from: nil)
+    point = local(event.locationInWindow, in: view)
     let area = surface.surfaceLayout.text
     let column = area.minX
-    if point.y < surface.config.topInset {
-      autoscroll(.above(surface.config.topInset - point.y))
+    if point.y < surface.topInset {
+      autoscroll(.above(surface.topInset - point.y))
     } else if point.y > view.bounds.height {
       autoscroll(.below(point.y - view.bounds.height))
     } else if point.x < column || point.x > area.maxX, surface.rows.wrapping == nil {
@@ -292,9 +276,9 @@ final class MouseSelection: NSObject {
   /// する（どちらのドラッグも横に送らない）。
   private func dragVertically(_ event: NSEvent, in view: NSView) {
     guard let surface else { return }
-    point = view.convert(event.locationInWindow, from: nil)
-    if point.y < surface.config.topInset {
-      autoscroll(.above(surface.config.topInset - point.y))
+    point = local(event.locationInWindow, in: view)
+    if point.y < surface.topInset {
+      autoscroll(.above(surface.topInset - point.y))
     } else if point.y > view.bounds.height {
       autoscroll(.below(point.y - view.bounds.height))
     } else {
@@ -310,10 +294,10 @@ final class MouseSelection: NSObject {
       site?.editor.select(CursorList(Cursor(offset, upstream: upstream)), reveal: .minimal)
       return
     }
-    if releasePress(at: view.convert(event.locationInWindow, from: nil)) { return }
+    if releasePress(at: local(event.locationInWindow, in: view)) { return }
     guard case .link(let url, let down) = drag, let surface else { return }
     guard Self.moved(event, from: down) <= Self.clickSlop,
-      surface.link(at: view.convert(event.locationInWindow, from: nil)) == url
+      surface.link(at: local(event.locationInWindow, in: view)) == url
     else { return }
     surface.host?.openLink(url)
   }
@@ -321,6 +305,12 @@ final class MouseSelection: NSObject {
   /// 押した位置（窓の座標）から動いた距離。
   private static func moved(_ event: NSEvent, from down: NSPoint) -> CGFloat {
     hypot(event.locationInWindow.x - down.x, event.locationInWindow.y - down.y)
+  }
+
+  /// 窓の座標の点を、押している面の座標にしたもの（→ `MetalTextSurface.local`）。
+  func local(_ windowPoint: NSPoint, in view: NSView) -> CGPoint {
+    let point = view.convert(windowPoint, from: nil)
+    return surface?.local(point) ?? point
   }
 
   /// 押している間に窓から外れた（mouse-up が届かない）。

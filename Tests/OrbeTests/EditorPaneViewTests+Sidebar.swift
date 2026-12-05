@@ -267,15 +267,15 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
       let body = pane.bodyRect
       XCTAssertGreaterThanOrEqual(body.width, 0, "幅 \(width): 本体の幅は負にならない")
       XCTAssertLessThanOrEqual(pane.sideHost.frame.maxX, body.minX, "幅 \(width): 左の列は本体に重ならない")
-      for host in [pane.faceHost, pane.overviewHost, pane.headerHost] as [NSView] {
+      for host in [pane.faceHost, pane.overviewHost] as [NSView] {
         XCTAssertGreaterThanOrEqual(host.frame.minX, body.minX, "幅 \(width): 本体の host は本体の左端の内側")
         XCTAssertLessThanOrEqual(host.frame.maxX, pane.bounds.maxX, "幅 \(width): 本体の host は面の右端の内側")
       }
     }
   }
 
-  /// 本体の中身の最小の幅が本体より広くても、左の列の上に描かない——Changes で差分を開いた面を、差分の見出しの帯が本体に
-  /// 収まらない幅で描いても、見出しの高さの左の列の区画は、見出しを隠して描いた絵と同じ。
+  /// 本体の中身の最小の幅が本体より広くても、左の列の上に描かない——Changes で差分を開いた面を、差分の見出しが本体に
+  /// 収まらない幅で描いても、見出しの高さの左の列の区画は、差分の面の並びを隠して描いた絵と同じ。
   func testContentWiderThanTheBodyNeverDrawsOverTheSidebar() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
@@ -288,8 +288,10 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let pane = scene.pane
     pane.window?.setContentSize(NSSize(width: 360, height: 640))
     pane.layoutSubtreeIfNeeded()
-    let header = pane.headerHost
-    let band = header.frame
+    let header = try XCTUnwrap(pane.diffList).stack.view
+    let band = NSRect(
+      x: header.frame.minX, y: header.frame.minY, width: header.frame.width,
+      height: Theme.Layout.editorDiffHeader)
     let side = pane.sideHost.frame
     let differs = { () throws -> NSPoint? in
       header.isHidden = true

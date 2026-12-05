@@ -20,7 +20,7 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     let text = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text)
 
@@ -28,7 +28,7 @@ extension EditorDiffTests {
     XCTAssertTrue(pane.handleCommentKey(.key("c", [])))
     XCTAssertNotNil(layer.draft(at: .at(.new, 1)), "キャレットの行")
 
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     surface.selectedRange = NSRange(
       location: text.lineStart(0), length: text.lineStart(3) - text.lineStart(0))
     XCTAssertTrue(pane.handleCommentKey(.key("c", [])))
@@ -53,7 +53,7 @@ extension EditorDiffTests {
     // 欄の高さが見えている高さの半分より低くなる高さにする（中央へスクロールする見せ方と、最小限にスクロールする見せ方の位置が分かれる）。
     window.setContentSize(NSSize(width: 900, height: 800))
     window.contentView?.layoutSubtreeIfNeeded()
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     let text = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text)
     // 欄 `zone` の絵の全部が、見えている範囲に入っているか。
@@ -181,7 +181,7 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     layer.surface(surface, didMarkFrom: .document(1), to: .document(1))
     XCTAssertNotNil(layer.draft(at: .at(.new, 1)), "前提: 欄にフォーカス")
@@ -198,7 +198,7 @@ extension EditorDiffTests {
     pumpMain(until: { diff.oldSurface != nil && layer.isSettled }, "並列の 2 面が揃う")
     let surface = try engine(diff.oldSurface)
     let text = try XCTUnwrap(diff.old?.text)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: text.lineStart(2), length: 0)
     XCTAssertTrue(pane.handleCommentKey(.key("c", [])))
     XCTAssertNotNil(layer.draft(at: .at(.old, 2)), "左の面の行は古い側の行")
@@ -212,7 +212,7 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
-    window.makeFirstResponder(surface.responder)
+    pane.focusDiff(surface)
     let text = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text)
     surface.selectedRange = NSRange(location: text.lineStart(1) + 1, length: 0)
     XCTAssertTrue(pane.handleCommentKey(.key("c", [])))

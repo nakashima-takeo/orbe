@@ -27,9 +27,9 @@ extension SurfaceMultiCursorTests {
     let near = try opened("needle", at: [0, 5, 200])
     let text = near.document.text
     place(near, [.selecting(NSRange(location: 0, length: 6))])
-    near.surface.textView.addSelectionToNextFindMatch(nil)
+    near.surface.place.view.addSelectionToNextFindMatch(nil)
     XCTAssertEqual(near.surface.viewportLines.first, 0, "見えている一致では動かない")
-    near.surface.textView.addSelectionToNextFindMatch(nil)
+    near.surface.place.view.addSelectionToNextFindMatch(nil)
     XCTAssertEqual(near.surface.cursorSelections.last?.location, text.lineStart(200))
     let (first, visible) = near.surface.viewportLines
     XCTAssertEqual(first + visible / 2, 200.5, accuracy: 0.01, "画面外の一致は中央へ")
@@ -42,12 +42,12 @@ extension SurfaceMultiCursorTests {
     let text = opened.document.text
     place(opened, [Cursor(text.lineStart(100))])
     surface.scroll(toFirstLine: 100)
-    surface.textView.insertCursorAbove(nil)
+    surface.place.view.insertCursorAbove(nil)
     XCTAssertEqual(surface.viewportLines.first, 99, accuracy: 0.01, "上に足したカーソルの行まで")
     let visible = surface.viewportLines.visible
     surface.scroll(toFirstLine: 100 - visible + 1)
     let before = surface.viewportLines.first
-    surface.textView.insertCursorBelow(nil)
+    surface.place.view.insertCursorBelow(nil)
     XCTAssertGreaterThan(surface.viewportLines.first, before, "下に足したカーソルの行まで")
     XCTAssertLessThanOrEqual(surface.viewportLines.first, 101)
   }
@@ -66,7 +66,7 @@ extension SurfaceMultiCursorTests {
     let opened = try opened("x", at: [])
     let text = opened.document.text
     place(opened, [Cursor(text.lineStart(200)), Cursor(text.lineStart(1))])
-    opened.surface.textView.insertText("y")
+    opened.surface.place.view.insertText("y")
     let (first, visible) = opened.surface.viewportLines
     XCTAssertLessThanOrEqual(first, 200)
     XCTAssertGreaterThan(first + visible, 200, "主の行が見える")

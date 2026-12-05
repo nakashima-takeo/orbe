@@ -316,7 +316,8 @@ extension WindowControllerBrowserTests {
     let cases: [PaletteCase] = [
       PaletteCase(event: .key("S", [.command, .shift]), overlay: .workspacePalette, label: "⌘⇧S"),
       PaletteCase(event: .key("A", [.command, .shift]), overlay: .agentPalette, label: "⌘⇧A"),
-      PaletteCase(event: .key("X", [.command, .shift]), overlay: .taskPalette, label: "⌘⇧X"),
+      PaletteCase(
+        event: .key("X", [.command, .shift]), overlay: .worktreePalette, label: "⌘⇧X"),
       PaletteCase(event: .key(","), overlay: .settingsPalette, label: "⌘,"),
       PaletteCase(event: .key("h"), overlay: .help, label: "⌘H"),
     ]

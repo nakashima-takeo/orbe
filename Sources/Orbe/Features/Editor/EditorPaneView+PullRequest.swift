@@ -71,7 +71,7 @@ extension EditorPaneView {
 
   /// PR のパネルへ、本体の PR の diff のファイル（worktree の今の PR の diff のときだけ）を写す——絞り込みに掛けずに残す行。
   func syncPullRequestDiffPath() {
-    let diff = group?.editor.pullRequestDiff
+    let diff = group?.editor.diff(on: .pullRequest)
     guard case .pullRequest(let state)? = diff?.id.kind, state === pullRequest.state else {
       pullRequest.diffPath = nil
       return
@@ -101,7 +101,7 @@ extension EditorPaneView {
     } else {
       openScmDiff(key, .commit)
     }
-    guard let diff, diff.id == key else { return }
-    diff.comments?.requestReveal(thread: thread, comment: comment)
+    guard let diffList, diffList.files.contains(key) else { return }
+    diffList.reveal(.thread(thread, comment: comment), in: key)
   }
 }

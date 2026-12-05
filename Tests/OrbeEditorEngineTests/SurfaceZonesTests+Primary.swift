@@ -24,8 +24,8 @@ extension SurfaceZonesTests {
     let surface = opened.surface
     surface.selectedRange = NSRange(location: 0, length: 5)
     surface.focus(field)
-    surface.textView.insertText("abcdefghij")
-    surface.textView.selectAll(nil)
+    surface.place.view.insertText("abcdefghij")
+    surface.place.view.selectAll(nil)
     let site = try XCTUnwrap(surface.fields["reply"])
     let body = text(opened.document)
     try mouse(opened, .leftMouseDown, at: try fieldPoint(site, 2))
@@ -42,11 +42,11 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, field) = (setup.opened, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let window = try XCTUnwrap(view.window)
     let screen = { (point: CGPoint) in window.convertPoint(toScreen: view.convert(point, to: nil)) }
     surface.focus(field)
-    surface.textView.insertText("abcdef")
+    surface.place.view.insertText("abcdef")
     let site = try XCTUnwrap(surface.fields["reply"])
     let inField = screen(try fieldPoint(site, 2))
     let inBody = screen(point(opened, row: 1, column: 2))
@@ -69,13 +69,13 @@ extension SurfaceZonesTests {
     _ = surface.snapshot()
     XCTAssertGreaterThan(surface.scrollState().limits.maximum.x, 0, "前提: 本文は横に続く")
     surface.focus(field)
-    surface.textView.insertText("abcdef")
+    surface.place.view.insertText("abcdef")
     let site = try XCTUnwrap(surface.fields["reply"])
     let from = try fieldPoint(site, 1)
     let right = CGPoint(x: surface.view.bounds.width + 20, y: from.y)
     try mouse(opened, .leftMouseDown, at: from)
     try mouse(opened, .leftMouseDragged, at: right)
-    XCTAssertFalse(surface.textView.pointer.isAutoscrolling)
+    XCTAssertFalse(surface.place.view.pointer.isAutoscrolling)
     XCTAssertEqual(surface.scrollPosition.x, 0, "本文は横に送らない")
     XCTAssertEqual(site.editor.state.cursors.primary.selection, NSRange(location: 1, length: 5))
     try mouse(opened, .leftMouseUp, at: right)
@@ -108,7 +108,7 @@ extension SurfaceZonesTests {
     let at = viewPoint(surface, zone, CGPoint(x: 100, y: 20))
     try mouse(opened, .leftMouseDown, at: at)
     try mouse(opened, .leftMouseUp, at: at)
-    surface.textView.cancelOperation(nil)
+    surface.place.view.cancelOperation(nil)
     surface.focus(field)
     showsField = false
     surface.redrawZone(zone)
@@ -148,7 +148,7 @@ extension SurfaceZonesTests {
     let surface = opened.surface
     let hostSide = RecordingHost()
     surface.host = hostSide
-    let view = surface.textView
+    let view = surface.place.view
     let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
     addTeardownBlock { board.releaseGlobally() }
     board.clearContents()

@@ -2,24 +2,21 @@ import XCTest
 
 @testable import Orbe
 
-/// 並列の diff の左右の幅を分ける式——境の線を除いた本体の幅が片側の最小幅の 2 倍に満たなければ、覚えている比に依らず
-/// 等分で、境は動かせない。
+/// 並列の diff の左右の幅を分ける式——左の面の比を 20〜80% に収める。
 ///
-/// 壊れると何が起きるか: 並列にする本体の幅の下限や片側の最小幅を変えて、両側の最小幅を確保できない幅でも並列になったとき、
-/// 最小幅に収める範囲が空になり、片側の幅が負になったり、境をドラッグすると片側が潰れたりする。
+/// 壊れると何が起きるか: 境を端まで引いたとき片側が潰れて読めなくなる、覚えている比が範囲の外なら、本体の幅を変えたときに
+/// 片側が潰れる。
 @MainActor
 final class DiffSideSplitTests: OrbeTestCase {
-  func testABodyTooNarrowForBothMinimumsSplitsEvenlyAndTheDividerDoesNotMove() {
-    let minimum = Theme.Layout.editorDiffSideMinWidth
-    let width = minimum * 2  // 境の線を除くと、両側の最小幅に 1pt 足りない
-    var split = DiffSideSplit.ratio(0.2)
+  func testTheDividerStaysBetweenTwentyAndEightyPercent() {
+    let width: CGFloat = 1001  // 境の線を除くと 1000
+    var split = DiffSideSplit.even
 
-    let widths = split.widths(in: width)
-    XCTAssertEqual(widths.left, widths.right, "覚えている比に依らず等分")
-    XCTAssertGreaterThanOrEqual(widths.left, 0)
-    XCTAssertFalse(widths.isMovable, "境は動かせない")
-
-    XCTAssertFalse(split.moveDivider(toLeft: minimum, in: width), "ドラッグしても分け方は変わらない")
-    XCTAssertEqual(split, .ratio(0.2))
+    XCTAssertTrue(split.moveDivider(toLeft: 50, in: width))
+    XCTAssertEqual(split.widths(in: width), .init(left: 200, right: 800), "左端は 20%")
+    XCTAssertTrue(split.moveDivider(toLeft: 990, in: width))
+    XCTAssertEqual(split.widths(in: width), .init(left: 800, right: 200), "右端は 80%")
+    XCTAssertFalse(split.moveDivider(toLeft: 950, in: width), "端の先へ引いても分け方は変わらない")
+    XCTAssertEqual(DiffSideSplit.ratio(0.05).widths(in: width).left, 200, "覚えている比も範囲に収める")
   }
 }

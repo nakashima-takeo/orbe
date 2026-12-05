@@ -2,10 +2,10 @@ import Foundation
 import OrbeEditorCore
 
 /// 連（`TabGroup`）1 つが持つ、エディターの中身——選んだ画面、Files の開いている文書の列（今の文書・仮の文書）、Changes の
-/// diff（0〜1）、PR の diff（0〜1）。連のタブはどれも同じセッションを見る。本体は画面から導く（→ `body`）。
+/// 差分の並び（0〜1）、PR の差分の並び（0〜1）。連のタブはどれも同じセッションを見る。本体は画面から導く（→ `body`）。
 ///
 /// 文書は実体の URL ごとに 1 つで、テキスト面 1 つを開いてから閉じるまで対で持つ。持ち主は開いている文書の列と、それを新しい
-/// 側に使う Changes の diff（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と diff の新しい側は、同じ面の位置・
+/// 側に使う Changes の差分の並びの区画（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と diff の新しい側は、同じ面の位置・
 /// 選択・undo を共有する。未保存になった文書は列に入る——diff は入れ替わり、閉じる操作を持たないので、人が打った内容は diff の
 /// 外（開いている文書の列）に置く。変化は `onChange` 1 本で連へ上がる。
 ///
@@ -32,9 +32,9 @@ final class EditorSession {
   private(set) var documents: [EditorDocument] = []
   /// Files の仮の文書（列の中の 1 つか nil）。
   private(set) var previewURL: URL?
-  /// Changes の diff（作業ツリーかステージ済み）と PR の diff。
-  private(set) var changesDiff: EditorDiff?
-  private(set) var pullRequestDiff: EditorDiff?
+  /// Changes の差分の並び（作業ツリーかステージ済み）と PR の差分の並び。
+  var changesDiffList: EditorDiffList?
+  var pullRequestDiffList: EditorDiffList?
   /// 文書ごとの根のサービスとの結線。文書と同寿命（閉じれば捨てる）。
   private var links: [ObjectIdentifier: DocumentLink] = [:]
   /// 画面・列・今の文書・仮の文書・diff・未保存の有無・「ディスクが変わった」の有無・文書の状態の字が変わった。
@@ -61,20 +61,20 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 本体——画面の中身。Files は今の文書、Changes は Changes の diff（無ければ空）、PR は PR の diff（無ければ概要）。
+  /// 本体——画面の中身。Files は今の文書、Changes は Changes の差分の並び（無ければ空）、PR は PR の差分の並び（無ければ概要）。
   var body: EditorBody {
     switch screen {
     case .files: activeDocument.map(EditorBody.document) ?? .empty
-    case .changes: changesDiff.map(EditorBody.diff) ?? .empty
-    case .pullRequest: pullRequestDiff.map(EditorBody.diff) ?? .overview
+    case .changes: changesDiffList.map(EditorBody.diff) ?? .empty
+    case .pullRequest: pullRequestDiffList.map(EditorBody.diff) ?? .overview
     }
   }
 
-  /// 本体で編集している文書——本体が文書ならその文書、diff なら新しい側の文書（無ければ nil）。
+  /// 本体で編集している文書——本体が文書ならその文書、差分の並びならキーの行き先の区画の新しい側の文書（無ければ nil）。
   var editedDocument: EditorDocument? {
     switch body {
     case .document(let document): document
-    case .diff(let diff): diff.document
+    case .diff(let list): list.editedDocument
     case .overview, .empty: nil
     }
   }
@@ -93,18 +93,18 @@ final class EditorSession {
   /// 列の中の実体 `url` の文書。
   func document(at url: URL) -> EditorDocument? { documents.first { $0.url == url } }
 
-  /// 持っている文書——開いている文書の列と、列に無い Changes の diff の新しい側。
+  /// 持っている文書——開いている文書の列と、列に無い、Changes の差分の並びの区画の新しい側。
   var heldDocuments: [EditorDocument] {
-    guard let diffDocument = changesDiff?.document,
-      !documents.contains(where: { $0 === diffDocument })
-    else { return documents }
-    return documents + [diffDocument]
+    documents + diffDocuments.filter { document in !documents.contains { $0 === document } }
   }
 
-  /// 文書 `document` を持っているか（開いている文書の列か、Changes の diff の新しい側）。
+  /// 文書 `document` を持っているか（開いている文書の列か、Changes の差分の並びの区画の新しい側）。
   func holds(_ document: EditorDocument) -> Bool {
-    documents.contains { $0 === document } || changesDiff?.document === document
+    documents.contains { $0 === document } || diffDocuments.contains { $0 === document }
   }
+
+  /// Changes の差分の並びが用意している区画の新しい側の文書。
+  private var diffDocuments: [EditorDocument] { changesDiffList?.documents ?? [] }
 
   /// 閉じれば失われる文書（未保存の列。未保存の文書は必ず列に居る）。
   func documentsToDiscard() -> [EditorDocument] { documents.filter(\.isDirty) }
@@ -197,32 +197,32 @@ final class EditorSession {
   }
 
   /// 文書 `url` を列から外す。未保存でも確認しない（確認は呼ぶ側の pane が出す）。今の文書だったなら、1 つ前に使った文書
-  /// （列の次の文書）が今の文書になる。Changes の diff が使っていれば文書は生き続ける——ただし未保存のまま外す（保存しないで閉じる）なら、文書ごと
-  /// 捨て、その diff を同じ対象で開き直す（ディスクの姿から読み直す）。
+  /// （列の次の文書）が今の文書になる。Changes の差分の並びの区画が使っていれば文書は生き続ける——ただし未保存のまま外す
+  /// （保存しないで閉じる）なら、文書ごと捨て、その区画の差分を同じ対象で作り直す（ディスクの姿から読み直す）。個別の差分を
+  /// 作り直せなければ、Changes の差分の並びを閉じる。
   func close(_ url: URL) {
     guard let index = documents.firstIndex(where: { $0.url == url }) else { return }
     let closed = documents.remove(at: index)
     if previewURL == url { previewURL = nil }
-    if closed.isDirty, let diff = changesDiff, diff.document === closed {
-      changesDiff = nil
+    if closed.isDirty, let list = changesDiffList, let diff = list.diff(using: closed) {
       links[ObjectIdentifier(closed)] = nil
-      changesDiff = try? makeDiff(diff.id)
+      if !list.remake(diff.id) { setDiffList(nil, on: .changes) }
     } else {
       release(closed)
     }
     onChange?()
   }
 
-  /// 列から外した・diff が手放した文書を、もう持ち主（列・Changes の diff）が無ければ閉じる。
-  private func release(_ document: EditorDocument?) {
+  /// 列から外した・差分の並びが手放した文書を、もう持ち主（列・Changes の差分の並びの区画）が無ければ閉じる。
+  func release(_ document: EditorDocument?) {
     guard let document, !holds(document) else { return }
     links[ObjectIdentifier(document)] = nil
   }
 
   /// 実体 `url` の文書（開いていればそれ、無ければ読んで面を作って結線する。列に入るのは置いたとき）。
-  private func document(for url: URL) throws -> EditorDocument {
+  func document(for url: URL) throws -> EditorDocument {
     if let existing = document(at: url) { return existing }
-    if let existing = changesDiff?.document, existing.url == url { return existing }
+    if let existing = diffDocuments.first(where: { $0.url == url }) { return existing }
     let contents = try EditorDocument.read(url)
     guard let surface = surfaces.make() else { throw EditorSurfaceError.noMetalDevice }
     let document = EditorDocument(
@@ -231,13 +231,13 @@ final class EditorSession {
     return document
   }
 
-  /// 文書の通知をこのセッションへ結び、結線を持つ。未保存になった文書が列に無ければ（Changes の diff の中で編集した）、
+  /// 文書の通知をこのセッションへ結び、結線を持つ。未保存になった文書が列に無ければ（Changes の差分の中で編集した）、
   /// 列の 2 番目へ普通の文書として足す——直前に触った文書を今の文書のすぐ次に置く（列が空なら先頭で、今の文書になる。画面は
   /// 変えない）。
   private func own(_ document: EditorDocument, link: DocumentLink?) {
     document.onDirtyChange = { [weak self, weak document] _ in
       guard let self, let document else { return }
-      if let diff = changesDiff, diff.document === document { diff.documentDirtyDidChange() }
+      changesDiffList?.diff(using: document)?.documentDirtyDidChange()
       if document.isDirty, !documents.contains(where: { $0 === document }) {
         documents.insert(document, at: min(1, documents.count))
       }
@@ -256,87 +256,20 @@ final class EditorSession {
     self.previewURL = nil
   }
 
-  // MARK: - diff
-
-  /// diff `id` を、その種類の画面の diff として開く（作業ツリー・ステージ済みは Changes、PR は PR）。同じ対象が開いていれば
-  /// それを返し、違えば前の diff を手放して入れ替える。作業ツリー diff の新しい側はその実体の文書——開いていればそれを使い、
-  /// 無ければ開いて持つ（列には出ない）。どの文書を使うかは diff が作業ツリーの姿から決め直す。テキスト面を作れなければ
-  /// `EditorSurfaceError.noMetalDevice` で失敗し、前の diff は変わらない。
-  @discardableResult
-  func openDiff(_ id: EditorDiff.Key) throws -> EditorDiff {
-    let screen = id.kind.screen
-    if let current = diff(on: screen), current.id == id { return current }
-    let diff = try makeDiff(id)
-    setDiff(diff, on: screen)
-    onChange?()
-    return diff
-  }
-
-  /// 画面 `screen` の diff（Files には diff が無いので nil）。
-  func diff(on screen: EditorScreen) -> EditorDiff? {
-    switch screen {
-    case .changes: changesDiff
-    case .pullRequest: pullRequestDiff
-    case .files: nil
-    }
-  }
-
-  /// 画面 `screen` の diff を閉じる。
-  func closeDiff(on screen: EditorScreen) {
-    guard diff(on: screen) != nil else { return }
-    setDiff(nil, on: screen)
-    onChange?()
-  }
-
-  /// 画面 `screen` の diff を `diff` に替え、前の diff が使っていた文書を、持ち主が無くなれば閉じる。
-  private func setDiff(_ diff: EditorDiff?, on screen: EditorScreen) {
-    switch screen {
-    case .changes:
-      let previous = changesDiff
-      changesDiff = diff
-      release(previous?.document)
-    case .pullRequest: pullRequestDiff = diff
-    case .files: break
-    }
-  }
-
-  /// diff を 2 つとも手放す（通知しない）。
-  private func releaseDiffs() {
-    setDiff(nil, on: .changes)
-    setDiff(nil, on: .pullRequest)
-  }
-
-  private func makeDiff(_ id: EditorDiff.Key) throws -> EditorDiff {
-    try EditorDiff(id: id, documents: diffDocuments, surfaces: surfaces)
-  }
-
-  /// diff が新しい側の文書を引く口と、替わったと知らせる口（このセッション）。
-  private var diffDocuments: EditorDiff.Documents {
-    EditorDiff.Documents(
-      open: { [unowned self] url in try document(for: url) },
-      switched: { [weak self] previous in self?.diffDocumentSwitched(from: previous) })
-  }
-
-  /// Changes の diff の新しい側の文書が替わった——前の文書は、列に無ければ閉じる。
-  private func diffDocumentSwitched(from previous: EditorDocument?) {
-    release(previous)
-    onChange?()
-  }
-
   // MARK: - 根と連
 
-  /// 連の根が替わった。diff は「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面・文書は保つ）。
+  /// 連の根が替わった。差分の並びは「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面・文書は保つ）。
   func rootDidChange(defaultScreen: EditorScreen) {
     releaseDiffs()
     self.defaultScreen = defaultScreen
     onChange?()
   }
 
-  /// 別のセッションの開いている文書を、`other` の列の順で自分の列の末尾へ引き取る（cd で連が畳まれたとき）。`other` の diff は手放させる（行き先の
+  /// 別のセッションの開いている文書を、`other` の列の順で自分の列の末尾へ引き取る（cd で連が畳まれたとき）。`other` の差分の並びは手放させる（行き先の
   /// 左の列には出どころの行が無い）。文書は実体ごとに勝ち負けを決める——自分に無ければ結線ごと移す。あれば、`other` の
   /// 文書だけが未保存のときに限り `other` の文書が勝ち、それ以外は自分の文書が勝つ（負けた側は未保存でも捨てる）。列は
   /// `other` の列の順に見て、同じ実体が自分の列にあれば捨て、無ければ末尾へ足す。仮の文書は自分に仮が無いときだけ仮のまま
-  /// 移り、あれば普通の文書になる。足した後、列と Changes の diff の新しい側を勝った文書に揃える。今の文書（列の先頭）は
+  /// 移り、あれば普通の文書になる。足した後、列と Changes の差分の並びの区画の新しい側を勝った文書に揃える。今の文書（列の先頭）は
   /// 自分のものを保ち、自分の列が空だったなら `other` の今の文書になる。画面は変えない。`other` は通知なしに空になり、自分の変化は
   /// 1 本の通知で上げる。本体を見せていた pane は、呼ぶ前に手放しておく。
   func adopt(from other: EditorSession) {
@@ -349,13 +282,13 @@ final class EditorSession {
     }
     replaceLosers(with: winners)
     var used = Set(documents.map(ObjectIdentifier.init))
-    if let diffDocument = changesDiff?.document { used.insert(ObjectIdentifier(diffDocument)) }
+    for document in diffDocuments { used.insert(ObjectIdentifier(document)) }
     links = links.filter { used.contains($0.key) }
     other.documents = []
     other.links = [:]
     other.previewURL = nil
     settlePreview()
-    changesDiff?.settle()
+    changesDiffList?.settle()
     onChange?()
   }
 
@@ -365,10 +298,9 @@ final class EditorSession {
     var winners: [URL: EditorDocument] = [:]
     for document in other.documents {
       let link = other.links[ObjectIdentifier(document)]
-      let diffDocument = changesDiff?.document
       guard
         let mine = self.document(at: document.url)
-          ?? (diffDocument?.url == document.url ? diffDocument : nil)
+          ?? diffDocuments.first(where: { $0.url == document.url })
       else {
         own(document, link: link)
         continue
@@ -380,17 +312,13 @@ final class EditorSession {
     return winners
   }
 
-  /// 列の文書と Changes の diff の新しい側を、その実体の勝者に揃える（列の文書は同じ位置で置き換える）。
+  /// 列の文書と Changes の差分の並びの区画の新しい側を、その実体の勝者に揃える（列の文書は同じ位置で置き換える）。
   private func replaceLosers(with winners: [URL: EditorDocument]) {
     for (index, document) in documents.enumerated() {
       guard let winner = winners[document.url], winner !== document else { continue }
       documents[index] = winner
     }
-    if let diff = changesDiff, let document = diff.document, let winner = winners[document.url],
-      winner !== document
-    {
-      diff.replaceDocument(with: winner)
-    }
+    changesDiffList?.replaceDocuments(with: winners)
   }
 
   /// テキスト面を描く用意を裏で始める（エディター面が初めて見えたとき。何度呼んでもよい）。

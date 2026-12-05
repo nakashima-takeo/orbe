@@ -139,11 +139,8 @@
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。`style` は面を作るときの見え方。
-    @MainActor static func scene(
-      queriesRoot: URL, in place: URL,
-      style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
-    ) throws -> Scene {
+    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
+    @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-code-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -162,7 +159,7 @@
       try Data(longEdited.utf8).write(to: longURL)
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
-        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }, style: style))
+        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
       group.editor.selectScreen(.files)
       let document = try group.editor.open(url, as: .pinned)
       return Scene(group: group, document: document, directory: dir)

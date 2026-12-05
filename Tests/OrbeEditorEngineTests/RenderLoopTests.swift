@@ -34,7 +34,7 @@ final class RenderLoopTests: EngineTestCase {
     let opened = try open(text)
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
-    let target = driver.bind(surface.id)
+    let target = driver.bind(surface.place.id)
     waitUntilPaused(surface)
     let first = target.acquired
     XCTAssertGreaterThan(first, 0, "結んだら描く")
@@ -54,13 +54,13 @@ final class RenderLoopTests: EngineTestCase {
     let opened = try open(text)
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntilPaused(surface)
-    surface.scroll(
+    surface.place.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
     waitUntilPaused(surface)
     XCTAssertNotNil(blinkWake(surface), "つまみが消え始める時刻に起きるタイマー")
-    waitUntil(3) { blinkWake(surface) == nil && driver.isPaused(surface.id) }
+    waitUntil(3) { blinkWake(surface) == nil && driver.isPaused(surface.place.id) }
     XCTAssertNil(blinkWake(surface), "消え終わったらタイマーは無い")
     XCTAssertTrue(staysStopped(surface, for: 0.3), "消え終わった後は起きない")
   }
@@ -70,9 +70,9 @@ final class RenderLoopTests: EngineTestCase {
     let opened = try open(text)
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntilPaused(surface)
-    surface.scroll(
+    surface.place.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
     waitUntilPaused(surface)
     // 下の「隠れた面はタイマーを置かない」の対。同じ時点で、起きる場合を待たずに確かめる。
@@ -92,7 +92,7 @@ final class RenderLoopTests: EngineTestCase {
     let opened = try open(String(repeating: "x", count: 400) + "\n" + text, wraps: false)
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntil(5) { surface.clipsRight }
     XCTAssertTrue(surface.clipsRight, "前提: 長さを測った")
     waitUntilPaused(surface)
@@ -106,7 +106,7 @@ final class RenderLoopTests: EngineTestCase {
   func testInvisibleSurfaceDoesNotDraw() throws {
     let opened = try open(text)
     let surface = opened.surface
-    let target = driver.bind(surface.id)
+    let target = driver.bind(surface.place.id)
     waitUntilPaused(surface)
     XCTAssertEqual(target.acquired, 0)
     surface.setIndentation(Indentation(unit: 2, usesTabs: false))
@@ -121,7 +121,7 @@ final class RenderLoopTests: EngineTestCase {
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
     for (lead, drawsAtOnce) in [(0.005, true), (0.001, false)] {
-      let id = surface.id
+      let id = surface.place.id
       let clock = ManualClock(lead: lead)
       let target = OffscreenTarget(
         device: try XCTUnwrap(RenderThread.device), driver: driver, holds: false)
@@ -154,7 +154,7 @@ final class RenderLoopTests: EngineTestCase {
     let surface = opened.surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
     surface.updateFocus(true)
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntilPaused(surface)
     let fire = try XCTUnwrap(blinkWake(surface), "焦点のある面はタイマーを置く")
     let period = HeadlessDriver.period
@@ -185,9 +185,9 @@ final class RenderLoopTests: EngineTestCase {
 
   /// 点滅のタイマーが起きる時刻（`CACurrentMediaTime` の時計。置いていなければ nil）。
   private func blinkWake(_ surface: MetalTextSurface) -> Double? {
-    let id = surface.id
+    let id = surface.place.id
     return RenderThread.shared.performAndWait { renderer in
-      renderer.slot(id)?.blinkTimer.map {
+      renderer.place(id)?.blinkTimer.map {
         CFRunLoopTimerGetNextFireDate($0) - CFAbsoluteTimeGetCurrent() + CACurrentMediaTime()
       }
     }
@@ -198,7 +198,7 @@ final class RenderLoopTests: EngineTestCase {
   func testTheRenderThreadRunsUnderTheFramesTimeConstraint() throws {
     let surface = try open(text).surface
     surface.viewStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntilPaused(surface)
     let policy = try XCTUnwrap(
       RenderThread.shared.performAndWait { _ in Self.timeConstraint() }, "時間制約つき")
@@ -223,7 +223,7 @@ final class RenderLoopTests: EngineTestCase {
     }
     let zone = PictureZone { _ in ZonePicture.single(height: 300, elements: images) }
     surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(zone))]))
-    driver.bind(surface.id)
+    driver.bind(surface.place.id)
     waitUntilPaused(surface)
   }
 
@@ -271,7 +271,7 @@ final class RenderLoopTests: EngineTestCase {
   /// 理由が無ければ、刻みの数十倍の 0.2〜0.3 秒。止まった刻みが起き直していれば、そのあいだに刻みが来る）。
   private func staysStopped(_ surface: MetalTextSurface, for seconds: TimeInterval) -> Bool {
     guard driver.waitUntilStopped(surface) else { return false }
-    let id = surface.id
+    let id = surface.place.id
     let ticks = driver.ticks(id)
     return holds(for: seconds) { driver.isPaused(id) && driver.ticks(id) == ticks }
   }

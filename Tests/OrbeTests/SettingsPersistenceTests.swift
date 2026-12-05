@@ -106,6 +106,17 @@ final class SettingsPersistenceTests: OrbeTestCase {
       "手書きの音量 0 も下限へ——ここが丸めるので、鳴らす判断は音量を見なくてよい")
   }
 
+  /// 手で書いた不正な作成先テンプレート（`{slug}` が無い）は、そのキーだけ未設定として読む（実効は既定へ落ちる）。
+  /// 素通しすると、どのブランチ名でも作成先が同じになる。新しいブランチで始めるときに、作成先が空いている仮の
+  /// ブランチ名を探す処理（`WorktreeProvisionalBranchName`）が終わらない。
+  func testInvalidWorktreeDirTemplateReadsAsUnset() throws {
+    try Data(#"{"version":1,"values":{"font-size":14,"worktree-dir":"~/wt"}}"#.utf8)
+      .write(to: settingsFile())
+    let layer = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(layer[SettingKeys.fontSize], 14, "同じファイルのほかのキーは読める")
+    XCTAssertNil(layer[SettingKeys.worktreeDir])
+  }
+
   /// エージェント起動コマンドは canonical key で往復し、読出時は前後 ASCII スペースを正規化し、
   /// 第 1 段違反・型不一致の 1 キーだけを落として同層の他キーを守る。第 1 段を通る POSIX 構文誤りは
   /// 読出時に `/bin/sh -n` を起こさず通す（起動時永続読出で外部プロセスを起動しない契約）。

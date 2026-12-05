@@ -7,7 +7,7 @@ import XCTest
 /// 秘書の係を、実 `WindowController`・偽 claude で固定する。頼みのたびに、出どころの役目の指示と頼みの本文を起動の
 /// 引数にして Home に claude を 1 つ起こし、Home へ移ってそのタブを選ぶ。
 ///
-/// 壊れると何が起きるか: ⌘↵ で任せたのに ⌘⇧X が開いたままで、起きた claude が見えない。ボードの依頼でタスクを足す役目の
+/// 壊れると何が起きるか: ⌘↵ で任せたのにタスク画面が開いたままで、起きた claude が見えない。ボードの依頼でタスクを足す役目の
 /// claude が起きる。頼みが 1 本の会話に混ざる。claude が無いのに打った文が消える。
 ///
 /// claude は必ず偽物（`stageFakeAgent`。入力を反響し続ける）。
@@ -45,16 +45,16 @@ final class SecretaryTests: OrbeTestCase {
 
   // MARK: - 起こす
 
-  /// ⌘⇧X の入力の行き先で agent に任せると、⌘⇧X が閉じ、Home に起きた claude のタブへ移る。
+  /// タスク画面の入力の行き先で agent に任せると、タスク画面が閉じ、Home に起きた claude のタブへ移る。
   func testHandingOverFromTheTaskPaletteOpensClaudeInHomeWithTheRoleAndMovesThere() throws {
     let wc = try launch()
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     let palette = try XCTUnwrap(wc.model.taskPalette)
     palette.query = "見積もりを山田さんに送る"
 
     palette.askWithQuery()
 
-    XCTAssertEqual(wc.presentedOverlay, .none, "⌘⇧X は閉じる")
+    XCTAssertEqual(wc.presentedOverlay, .none, "タスク画面は閉じる")
     let tab = try XCTUnwrap(try homeTabs(wc).first, "Home に claude のタブが起きる")
     XCTAssertEqual(wc.current.id, homeId, "Home へ移る")
     XCTAssertEqual(wc.activeTab?.id, tab.id, "そのタブを選ぶ")

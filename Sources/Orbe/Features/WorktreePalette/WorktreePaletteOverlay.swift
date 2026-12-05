@@ -1,13 +1,13 @@
 import SwiftUI
 
 /// フルウィンドウ overlay。strong scrim（暗幕＋blur）＋上端 54px アンカーの worktree パレットのカード。
-/// カード幅= min(720, 窓幅−32)。scrim タップで閉じる。
+/// カード幅= min(768, 窓幅−32)。scrim タップで閉じる。
 struct WorktreePaletteOverlay: View {
   @Bindable var model: WorktreePaletteModel
 
   /// カード上端の窓上端からの距離・カードの基準幅（worktree パレット専用。汎用 PaletteOverlay の 66/560 とは別値）。
   private let topAnchor: CGFloat = 54
-  private let cardWidth: CGFloat = 720
+  private let cardWidth: CGFloat = 768
 
   var body: some View {
     GeometryReader { geo in

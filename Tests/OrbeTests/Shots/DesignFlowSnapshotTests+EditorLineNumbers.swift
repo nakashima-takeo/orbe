@@ -25,7 +25,7 @@ extension DesignFlowSnapshotTests {
         clickCount: 1, pressure: 1)!
     }
     try hostedFlow(
-      "editor_line_select", scene,
+      "editor_line_select", scene.pane,
       steps: [
         ("open", {}),
         (

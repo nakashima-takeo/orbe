@@ -5,8 +5,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// スクロールを共にする、折り返す 2 面（並列の差分）——上から同じ順番の項目の高さが、段の多い方に揃い、片方で打てば
-/// 同じ確定でもう片方の高さも変わり、相手が閉じれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
+/// 面の並びの左右の面の区画の、折り返す 2 面（並列の差分）——上から同じ順番の項目の高さが、段の多い方に揃い、片方で
+/// 打てば同じ確定でもう片方の高さも変わり、相手が閉じるか外れれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
 /// ずれる・打つたびに片側だけが 1 コマ遅れて動く・インラインに替えた後も、行の下に字の無い段が残る・並列の差分から
 /// 離れるときや版が変わるときに、手放す面が全部の行を折り返し直して待たされる。
 @MainActor
@@ -30,16 +30,20 @@ final class SurfacePairTests: EngineTestCase {
     }.joined(separator: "\n")
   }
 
-  /// 左右の本文を開いて、折り返す並列の構成にして結んだ 2 面（右が先に結んだ面）。`style` は 2 面の見え方。
+  /// 左右の本文を開いて、折り返す並列の構成にし、並びの左右の面の区画に載せた 2 面（キーの行き先は右の面）。`style` は
+  /// 2 面の見え方。
   func pair(
     _ left: String, _ right: String, style: TextSurfaceStyle? = nil
   ) throws -> (left: Opened, right: Opened) {
     let a = try open(left, size: size, style: style)
     let b = try open(right, size: size, style: style)
     for opened in [a, b] { opened.surface.setPresentation(side, rows: SurfaceRows()) }
-    b.surface.shareScroll(with: a.surface)
+    stacks.append(stackPair(a.surface, b.surface, size: size))
     return (a, b)
   }
+
+  /// `pair` が載せた並び。
+  var stacks: [MetalSurfaceStack] = []
 
   /// 面の項目（文書の行と差し込んだ行。上から）の段の数と高さ。
   func items(_ opened: Opened) -> [[Int]] {
@@ -102,13 +106,13 @@ final class SurfacePairTests: EngineTestCase {
     left.flush()
     XCTAssertEqual(items(both.left).map { $0[1] }, [1, 1, 1])
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 0)
-    right.textView.insertText(String(repeating: "word ", count: 30))
+    right.place.view.insertText(String(repeating: "word ", count: 30))
     XCTAssertGreaterThan(items(both.right)[1][0], 1, "前提: 打った行が折り返す")
     assertPaired(both)
     XCTAssertEqual(left.rows.unit(ofLine: 2), right.rows.unit(ofLine: 2))
     XCTAssertGreaterThan(left.material.read().rows.height(ofLine: 1), 1, "左の面の並びも、同じ出す 1 回で出る")
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 150)
-    right.textView.insertText("x")
+    right.place.view.insertText("x")
     assertPaired(both)
     XCTAssertEqual(items(both.left).map { $0[1] }, [1, 1, 1], "段が減れば、相手の行の高さも戻る")
   }
@@ -118,7 +122,7 @@ final class SurfacePairTests: EngineTestCase {
     let both = try pair(text([150, 10, 150, 10]), text([10, 150, 10, 150]))
     let (left, right) = (both.left.surface, both.right.surface)
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(1), length: 0)
-    right.textView.insertText("new\n")
+    right.place.view.insertText("new\n")
     XCTAssertEqual(items(both.right).count, 5)
     assertPaired(both, "項目の数が食い違う間")
     left.setRows(
@@ -141,7 +145,7 @@ final class SurfacePairTests: EngineTestCase {
       right.editor.select(
         CursorList(.selecting(joining), others: [Cursor(text.lineStart(7) + 3)]), reveal: .none)
     }
-    right.textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+    right.place.view.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertEqual(both.right.document.text.lineCount, text.lineCount, "前提: 行の数は打ち消し合って同じ")
     assertPaired(both)
   }
@@ -170,14 +174,14 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertNotNil(left.rows.wrapping, "前提: 和が上限以下なら折り返す")
     assertPaired(both)
     right.selectedRange = NSRange(location: both.right.document.text.lineStart(2), length: 0)
-    right.textView.insertText("over")
+    right.place.view.insertText("over")
     XCTAssertNil(right.rows.wrapping, "和が上限を超えた")
     XCTAssertNil(left.rows.wrapping, "打っていない面も、同じ確定で折り返しを外す")
-    right.textView.deleteBackward(nil)
+    right.place.view.deleteBackward(nil)
     XCTAssertNotNil(right.rows.wrapping)
     XCTAssertNotNil(left.rows.wrapping, "和が上限以下に戻れば、2 面とも折り返す")
     assertPaired(both)
-    right.textView.insertText("r")
+    right.place.view.insertText("r")
     XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
     transactMetalTextSurfaces {
       right.viewStateDidChange(size: size, scale: 2, visible: false)
@@ -189,26 +193,28 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertNil(right.rows.wrapping, "閉じた後に開いた取引も確定しない")
   }
 
-  /// 相手の面を閉じるか、相手の面が手放されると、残った面の項目の高さは段の数に戻る。
+  /// 相手の面を閉じるか、並びが相手の関係を解くと、残った面の項目の高さは段の数に戻る。
   func testLosingThePartnerRestoresTheHeights() throws {
     let both = try pair(text([10, 150, 10]), text([120, 10, 10]))
     let right = both.right
     XCTAssertNotEqual(items(right).map { $0[0] }, items(right).map { $0[1] }, "前提: 揃えた高さが在る")
     both.left.surface.close()
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
-    var next: Opened? = try open(text([10, 150, 10]), size: size)
-    if let next {
-      next.surface.setPresentation(side, rows: SurfaceRows())
-      right.surface.shareScroll(with: next.surface)
-    }
+    let next = try open(text([10, 150, 10]), size: size)
+    next.surface.setPresentation(side, rows: SurfaceRows())
+    let stack = try XCTUnwrap(stacks.first)
+    stack.setSections(
+      [StackSection(id: "pair", body: .pair(left: next.surface, right: right.surface))],
+      layout: StackLayout(leftWidth: size.width))
     XCTAssertNotEqual(items(right).map { $0[0] }, items(right).map { $0[1] }, "前提: 結び直せば揃う")
-    next = nil
-    pumpMain(until: { right.surface.partner == nil }, "前提: 相手が手放されれば外れる")
+    stack.setSections(
+      [StackSection(id: "right", body: .surface(right.surface))], layout: StackLayout())
+    XCTAssertNil(right.surface.partner, "前提: 左右の面の区画でなくなれば外れる")
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
   }
 
-  /// 相手が閉じて確定を待つ取引を持った面は、まとめた操作の中で手放せば、操作の終わりを待たずに手放され、確定しない
-  /// （手放す面で、全部の行を折り返し直さない）。手放した面の取引は、確定の後の仕事を止めない。
+  /// 相手が閉じて確定を待つ取引を持った面は、まとめた操作の中で並びから外して手放せば、操作の終わりを待たずに手放され、
+  /// 確定しない（手放す面で、全部の行を折り返し直さない）。手放した面の取引は、確定の後の仕事を止めない。
   func testReleasingASurfaceDropsItsHeldTransaction() throws {
     let left = try open(text([10, 150, 10]), size: size)
     left.surface.setPresentation(side, rows: SurfaceRows())
@@ -216,12 +222,13 @@ final class SurfacePairTests: EngineTestCase {
       style: Self.style(), omittedLabel: { "+\($0)" })
     right?.viewStateDidChange(size: size, scale: 2, visible: false)
     right?.setPresentation(side, rows: SurfaceRows())
-    right?.shareScroll(with: left.surface)
+    let stack = stackPair(left.surface, try XCTUnwrap(right), size: size)
     weak var released = right
     var settled = false
     transactMetalTextSurfaces {
       left.surface.close()
       XCTAssertEqual(released?.transaction?.held, true, "前提: 残る面は、確定を待つ取引を持つ")
+      stack.setSections([], layout: StackLayout())
       right = nil
       XCTAssertNil(released, "確定を待つ取引を持っていても、手放した面は、操作の終わりを待たずに無くなる")
     } then: {

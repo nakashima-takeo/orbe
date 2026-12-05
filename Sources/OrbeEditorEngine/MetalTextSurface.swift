@@ -5,8 +5,9 @@ import QuartzCore
 import simd
 
 /// `TextSurface` の Metal 実装（main 側）。本文を持たず、文書の写し（本文・役割・版）を契約の口（`surfaceContent`）で
-/// 引いて描く側。main がするのは「出来事をスクロールの状態の箱に書く」「写し・選択・見え方を出す前の状態に積み、出す
-/// 1 か所（`flush`）で描く材料の箱に置く」だけで、組版も描画も描画スレッドが行う。写しは自分の欄に持たず、要るとき
+/// 引いて描く側。面は置き場（→ `SurfacePlace`）に載って描かれ、view・スクロールの箱・出す 1 か所は置き場が持つ。main が
+/// するのは「写し・選択・見え方を出す前の状態に積み、置き場の出す 1 か所（`flush`）で描く材料の箱に置く」だけで、組版も
+/// 描画も描画スレッドが行う。写しは自分の欄に持たず、要るとき
 /// （`viewport` の計算・編集の規則・行の印の行への写像）は出す前の状態か箱から読む。
 ///
 /// 編集は面の編集の場（`EditingSite`）の編集係（`SurfaceEditor`）が持ち、1 回の操作を 1 つの取引にする（→ `transact`）。
@@ -14,41 +15,49 @@ import simd
 /// アクセシビリティは持たない。
 @MainActor
 final class MetalTextSurface: TextSurface {
-  private static var nextID = 0
-  /// 置く位置を出す前の状態に置いた通し番号（→ `Pending.placement`）。
-  static var placementSerial = 0
-
   let id: Int
   let config: SurfaceConfig
   let material = MaterialBox()
-  let scroll: ScrollBox
-  /// スクロールを共にする相手と、自分が先に結んだ面か（→ `shareScroll`）。
+  /// 面自身の置き場（面 1 枚を view の全体に載せる。描画スレッドが面を受け取った後に作る）。
+  private(set) lazy var ownPlace = SurfacePlace(surface: self)
+  /// 並びの左右の面の区画の相手と、自分が先に結んだ面か（→ `pairInStack`）。
   weak var partner: MetalTextSurface?
-  var leadsScroll = false
+  var leadsPair = false
   /// 閉じた（→ `close`）。閉じた面の取引は確定しない。
   var isClosed = false
   /// 最後に描いたミニマップの配置（描画スレッドが書く）。
   let placementBox = MinimapPlacementBox()
   let style: TextSurfaceStyle
-  let textView = MetalTextView()
   /// 本文の場（文書）。
   private(set) lazy var bodySite = EditingSite(surface: self, body: DocumentText(surface: self))
   let lineStops: LineStopsCache
 
-  var view: NSView { textView }
-  var responder: NSView { textView }
+  /// 載っている面の並びの置き場（並びに載っていなければ nil）と、並びに載っている間に出した面の範囲の値（並びのスクロールの
+  /// 箱は面ごとの範囲を持たない）。
+  weak var stackPlace: SurfacePlace?
+  var stackedLimits: LimitsUpdate?
+  /// 載っている置き場。
+  var place: SurfacePlace { stackPlace ?? ownPlace }
+  /// 配色と絵を解いた外観（→ `appearanceDidChange`。置き場を替えたとき、行き先の外観と違えば解き直す）。
+  var resolvedAppearance: NSAppearance.Name?
+  /// 上端の余白（面の並びに載っている間は、区画の見出しの高さ）。
+  var topInset: CGFloat { arrangement.topInset(config.topInset) }
+  var view: NSView { ownPlace.view }
+  var responder: NSView { ownPlace.view }
   weak var delegate: TextSurfaceDelegate? {
     didSet { pullContent() }
   }
   weak var host: TextSurfaceHost?
   var viewport = TextViewport.empty
+  /// 見えている範囲の行の区間の配列と、それを出した見えている範囲（→ `measureViewport`）。
+  var viewportLineRuns: (key: ViewportLineRunsKey, lines: [ClosedRange<Int>])?
   /// 面の大きさ（pt）・倍率・描く色空間。
   var size = CGSize.zero
   private(set) var scale: CGFloat = 2
   private(set) var space = FrameMaterial.defaultSpace
   private(set) var indentation = Indentation.fallback
   private(set) var lineBreak = LineBreak.lf
-  /// 面に焦点がある（first responder で、窓が key）。
+  /// 面に焦点がある（置き場の view が first responder で、窓が key）。
   private(set) var focused = false
   private var linkPointer: CGPoint?
   /// キャレットを点滅させるか（→ `setCaretBlinks`）。
@@ -65,9 +74,11 @@ final class MetalTextSurface: TextSurface {
   var writtenRows: Int?
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
-  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、出どころから引いたもの（→ `InsertedSource`。どれも並びと一緒に置く）。
+  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころから引いたもの
+  /// （→ `InsertedSource`。どれも並びと一緒に置く）。
   weak var rowSource: (any SurfaceRowSource)?
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  weak var foldTarget: (any SurfaceFoldTarget)?
   var inserted = InsertedSource()
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
@@ -75,6 +86,9 @@ final class MetalTextSurface: TextSurface {
   /// 印を押してから離すまで（引く操作を知らせずに終えた後も、離すまでは絵を出さない）。
   var leadingMarkHeld = false
   var leadingMarkLook: ZoneMaterial?
+  /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
+  var foldBandHover: Int?
+  var foldBandIcons: FoldBandIcons?
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -94,16 +108,14 @@ final class MetalTextSurface: TextSurface {
   var hovering = false
   /// 取引の中で、絵の高さが並びの高さと違う絵の差し込みを写した（取引の終わりに並びを組み直す）。
   var zoneHeightsChanged = false
-  /// 取引の中で、絵の差し込みを置いたか外したか、写した絵の高さが変わった（取引の終わりに、スクロールを共にする相手の面の
+  /// 取引の中で、絵の差し込みを置いたか外したか、写した絵の高さが変わった（取引の終わりに、相手の面の
   /// 空きを揃える）。
   var zonesResized = false
   /// 取引の中で、写した材料の画像が前から変わったか、画像を持つ材料を外した（取引の終わりに、どの絵の差し込みも指さない
   /// 画像の覚えを手放す）。
   var zoneImagesChanged = false
-  /// 絵の差し込みの幅を合わせた本文の区画の幅（取引の終わりに、この幅から変わったときだけ全部の絵を問い直す）。
+  /// 絵の差し込みの幅を合わせた、本文の区画の幅と面の幅（取引の終わりに、どちらかが変わったときだけ、その幅の絵を問い直す）。
   var settledZoneWidth: CGFloat?
-  /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
-  var inputDepth = 0
   /// 描画スレッドへ頼んだ横の「見えるところまで」の通し番号。
   var revealSerial = 0
   /// 前回の `refreshViewport` で見た、見せている位置（端を越えて見せている分を含む）。変換中かどうかに依らず
@@ -111,35 +123,24 @@ final class MetalTextSurface: TextSurface {
   var inputMethodPosition = SIMD2<Double>(0, 0)
 
   init(style: TextSurfaceStyle, omittedLabel: @escaping @Sendable (Int) -> String) {
-    Self.nextID += 1
-    id = Self.nextID
+    id = RenderIDs.next()
     self.style = style
     config = SurfaceConfig(style: style, omittedLabel: omittedLabel)
     rows = RowLayout(lineHeight: Double(style.lineHeight))
-    scroll = ScrollBox(surface: id)
     lineStops = LineStopsCache(font: config.font)
-    textView.surface = self
     let id = id
     let material = material
-    let scroll = scroll
     let placement = placementBox
     let config = config
-    let notify: @Sendable () -> Void = { [weak self] in
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self?.scrollDidAdvance() }
-      }
-    }
     RenderThread.shared.perform { renderer in
       renderer.attach(
-        id: id, boxes: SurfaceBoxes(material: material, scroll: scroll, placement: placement),
-        config: config, notify: notify)
+        id: id, boxes: SurfaceBoxes(material: material, placement: placement), config: config)
     }
     appearanceDidChange()
   }
 
   isolated deinit {
     let id = id
-    scroll.leave()
     RenderThread.shared.perform { $0.detach(id) }
     partner?.partnerDidClose()
   }
@@ -170,7 +171,7 @@ final class MetalTextSurface: TextSurface {
       transact {
         bodySite.editor.finishComposition(.commit)
         bodySite.isEditable = newValue
-        if textView.window?.firstResponder === textView { _ = NSTextInputContext.current }
+        if place.isFirstResponder { _ = NSTextInputContext.current }
       }
     }
   }
@@ -191,7 +192,7 @@ final class MetalTextSurface: TextSurface {
   /// 取り消しも捨てる）。この面から始めた本文のドラッグの途中なら、運んでいる範囲は古い本文の位置なので手放し、以後は
   /// コピーとして落とす（元の字は消さない）。
   func replaceAll(with text: String) {
-    textView.draggedRange = nil
+    if let view = place.viewIfLoaded, view.draggedText?.surface === self { view.draggedText = nil }
     editor.replaceAll(with: text)
   }
 
@@ -246,7 +247,7 @@ final class MetalTextSurface: TextSurface {
 
   /// 色付きで写す HTML の見え方（今の外観で sRGB に解いた色。HTML の色は sRGB）。
   func htmlStyle() -> HTMLCopy.Style {
-    let appearance = textView.effectiveAppearance
+    let appearance = place.appearance
     let hex = { (color: NSColor) -> String in
       let packed = FrameColor(color, appearance: appearance, space: FrameMaterial.defaultSpace)
         .packed
@@ -267,11 +268,14 @@ final class MetalTextSurface: TextSurface {
 
   /// 外観・色空間・倍率で色を解き直して置く。
   func appearanceDidChange() {
+    let appearance = place.appearance
+    resolvedAppearance = appearance.name
     let palette = FramePalette(
-      style: style, presentation: presentation, appearance: textView.effectiveAppearance,
+      style: style, presentation: presentation, appearance: appearance,
       space: space, scale: scale)
     write { $0.palette = palette }
     zonesAppearanceDidChange()
+    if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()
@@ -280,7 +284,7 @@ final class MetalTextSurface: TextSurface {
     }
   }
 
-  /// view の大きさ・倍率・描く色空間・見えているかが変わった。
+  /// 置き場が渡す面の大きさ・倍率・描く色空間・見えているかが変わった。
   func viewStateDidChange(
     size: CGSize, scale: CGFloat, space: CGColorSpace = FrameMaterial.defaultSpace, visible: Bool
   ) {
@@ -297,30 +301,6 @@ final class MetalTextSurface: TextSurface {
         self.space = space
         appearanceDidChange()
       }
-    }
-  }
-
-  /// view が窓に載った。view の display link を描画スレッドの run loop に載せる（初めて載ったときだけ）。
-  func attachDisplayLink(to view: MetalTextView) {
-    guard !hasDisplayLink, let layer = view.metalLayer else { return }
-    hasDisplayLink = true
-    let link = Transfer(
-      value: view.displayLink(
-        target: DisplayLinkTarget(id: id), selector: #selector(DisplayLinkTarget.step(_:))))
-    let target = LayerTarget(layer: layer)
-    let id = id
-    RenderThread.shared.perform { renderer in
-      renderer.bind(id, target: target, clock: DisplayLinkClock(link: link.value))
-    }
-  }
-
-  private var hasDisplayLink = false
-
-  /// 描画スレッドを起こす（スクロールを共にする相手も）。
-  func wake() {
-    let ids = scrollGroup.map(\.id)
-    RenderThread.shared.perform { renderer in
-      for id in ids { renderer.wake(id) }
     }
   }
 
@@ -358,13 +338,9 @@ final class MetalTextSurface: TextSurface {
     delegate?.surface(self, focusDidChange: focused)
   }
 
-  /// 今の位置の 1 コマを画面外に描いた絵（撮影）。出す前の状態をその場で出し、描画スレッドの仕事の完了を待つ。
+  /// 載っている置き場の今の位置の 1 コマを画面外に描いた絵（→ `SurfacePlace.snapshot`）。
   func snapshot() -> CGImage? {
-    flush()
-    let id = id
-    return RenderThread.shared.performAndWait {
-      Transfer(value: $0.snapshot(id, at: CACurrentMediaTime()))
-    }.value
+    place.snapshot()
   }
 }
 

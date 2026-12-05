@@ -36,7 +36,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let at = try fieldPoint(opened, thread)
     try mouse(opened, .leftMouseDown, at: at)
     try mouse(opened, .leftMouseUp, at: at)
@@ -65,12 +65,12 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, field) = (setup.opened, setup.field)
     let surface = opened.surface
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     var submitted: [String] = []
     var composing: [Bool] = []
     field.didSubmit = {
       submitted.append($0.string)
-      composing.append(surface.textView.hasMarkedText())
+      composing.append(surface.place.view.hasMarkedText())
     }
     let commandReturn = { (characters: String, repeated: Bool) throws -> Bool in
       let event = try XCTUnwrap(
@@ -84,7 +84,7 @@ extension SurfaceZonesTests {
     XCTAssertFalse(try commandReturn("\r", false), "本文が主なら面は ⌘↵ を受けない")
     XCTAssertEqual(submitted, [])
     surface.focus(field)
-    surface.textView.insertText("返信")
+    surface.place.view.insertText("返信")
     XCTAssertTrue(try commandReturn("\r", false))
     XCTAssertEqual(submitted, ["返信"])
     XCTAssertEqual(field.string, "返信", "⌘↵ は改行を入れない")
@@ -92,7 +92,7 @@ extension SurfaceZonesTests {
     XCTAssertEqual(submitted.count, 2, "テンキーの Enter")
     XCTAssertTrue(try commandReturn("\r", true), "繰り返しも面が消費する")
     XCTAssertEqual(submitted.count, 2, "押し続けた繰り返しでは知らせない")
-    IMECall.mark("へ").send(to: surface.textView)
+    IMECall.mark("へ").send(to: surface.place.view)
     XCTAssertTrue(try commandReturn("\r", false))
     XCTAssertEqual(submitted.last, "返信へ", "見えていた字が入力欄の文に入っている")
     XCTAssertEqual(composing, [false, false, false], "変換を確定してから知らせる")
@@ -102,7 +102,7 @@ extension SurfaceZonesTests {
   func testAFieldTakesTypingOnAReadOnlySurface() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     opened.surface.isEditable = false
     let at = try fieldPoint(opened, thread)
     try mouse(opened, .leftMouseDown, at: at)
@@ -131,8 +131,8 @@ extension SurfaceZonesTests {
     surface.focus(field)
     let height = surface.rows.heights[0]
     let revision = surface.drawn.revision
-    surface.textView.insertText("一行目")
-    surface.textView.insertNewline(nil)
+    surface.place.view.insertText("一行目")
+    surface.place.view.insertNewline(nil)
     let material = surface.material.read()
     XCTAssertEqual(material.revision, revision + 2, "打鍵ごとに 1 回だけ書く")
     XCTAssertGreaterThan(material.rows.heights[0], height, "伸びた入力欄")
@@ -150,7 +150,7 @@ extension SurfaceZonesTests {
     let (surface, field) = (setup.opened.surface, setup.field)
     surface.focus(field)
     let site = try XCTUnwrap(surface.fields["reply"])
-    surface.textView.insertText(String(repeating: "長い返信の行。", count: 40))
+    surface.place.view.insertText(String(repeating: "長い返信の行。", count: 40))
     _ = surface.snapshot()
     XCTAssertGreaterThan(site.scrollX, 0, "キャレットへ寄る")
     let width = Double(site.frame.width)
@@ -162,7 +162,7 @@ extension SurfaceZonesTests {
           marked: nil
         ).minX - (site.fieldOrigin()?.x ?? 0)) - site.scrollX
     XCTAssertTrue((0...width).contains(caretX), "キャレットは入力欄の幅の中")
-    surface.textView.moveToBeginningOfLine(nil)
+    surface.place.view.moveToBeginningOfLine(nil)
     _ = surface.snapshot()
     XCTAssertEqual(site.scrollX, 0, "行頭へ戻れば送りも戻る")
   }
@@ -175,19 +175,19 @@ extension SurfaceZonesTests {
     let surface = opened.surface
     surface.focus(field)
     let site = try XCTUnwrap(surface.fields["reply"])
-    let context = FakeInputContext(client: surface.textView)
+    let context = FakeInputContext(client: surface.place.view)
     site.inputContext = context
-    XCTAssertTrue(surface.textView.inputContext === context, "主の場の文脈")
+    XCTAssertTrue(surface.place.view.inputContext === context, "主の場の文脈")
     let body = text(opened.document)
     for call: IMECall in [.mark("へ"), .mark("へん"), .mark("変"), .insert("変")] {
-      call.send(to: surface.textView)
+      call.send(to: surface.place.view)
     }
     XCTAssertEqual(field.string, "変")
     XCTAssertEqual(text(opened.document), body)
-    surface.textView.undo(nil)
+    surface.place.view.undo(nil)
     XCTAssertEqual(field.string, "")
-    surface.textView.cancelOperation(nil)
-    XCTAssertFalse(surface.textView.inputContext === context, "本文が主なら本文の文脈")
+    surface.place.view.cancelOperation(nil)
+    XCTAssertFalse(surface.place.view.inputContext === context, "本文が主なら本文の文脈")
   }
 
   /// 入力欄で変換している間、IME の文字の矩形は入力欄のキャレットの位置で、面をスクロールしても主と変換は保たれ、
@@ -196,7 +196,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     surface.focus(field)
     let site = try XCTUnwrap(surface.fields["reply"])
     site.inputContext = FakeInputContext(client: view)
@@ -226,7 +226,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let board = privatePasteboard(opened)
     let hits = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits)
     let line = hits.lines[0]
@@ -268,7 +268,7 @@ extension SurfaceZonesTests {
     surface.focus(field)
     surface.replaceAll(with: "外で書き換えた本文\n")
     XCTAssertEqual(surface.primary, .field("reply"))
-    surface.textView.insertText("続き")
+    surface.place.view.insertText("続き")
     XCTAssertEqual(field.string, "続き")
     XCTAssertEqual(text(opened.document), "外で書き換えた本文\n")
     surface.selectedRange = surface.selectedRange
@@ -282,10 +282,10 @@ extension SurfaceZonesTests {
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
     surface.focus(field)
-    surface.textView.insertText("送る文")
+    surface.place.view.insertText("送る文")
     surface.replaceText(of: field, with: "")
     XCTAssertEqual(field.string, "")
-    surface.textView.undo(nil)
+    surface.place.view.undo(nil)
     XCTAssertEqual(field.string, "送る文", "置き換えは undo に載る")
     let replacement = ThreadZone(comment: thread.comment)
     surface.setRows(zone(replacement, at: 4))
@@ -310,7 +310,7 @@ extension SurfaceZonesTests {
   func testANewlineBelowTheViewportScrollsTheFieldCaretIntoView() throws {
     let opened = try hostedRows()
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let field = ZoneTextField(id: "reply", style: ThreadZone.fieldStyle())
     let thread = ThreadZone(comment: "本文", field: field)
     thread.surface = surface
@@ -336,7 +336,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.textView
+    let view = surface.place.view
     let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
     addTeardownBlock { board.releaseGlobally() }
     board.clearContents()

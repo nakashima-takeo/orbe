@@ -9,7 +9,7 @@ import XCTest
 /// 終わらない偽物で、本物の claude は起きない。
 ///
 /// 壊れると何が起きるか: 前回が失敗した自動化が一覧の上に来ず、壊れた取得に気づけない。走り出すたびに行が跳ねる。ほかの口
-/// （AI・⌘⇧X）が、ボードで選んでいる自動化やノードを消すと選択が宙に浮き、詳細が消えてキーが効かなくなる。
+/// （AI・タスク画面）が、ボードで選んでいる自動化やノードを消すと選択が宙に浮き、詳細が消えてキーが効かなくなる。
 @MainActor
 final class BoardAutomationTests: PaletteCardWindowTestCase {
   enum Key {
@@ -91,7 +91,7 @@ final class BoardAutomationTests: PaletteCardWindowTestCase {
 
   // MARK: - 追従
 
-  /// ほかの口（AI・⌘⇧X）が選んでいる自動化を消すと、ボードは同じ位置の行を選び、キーはその行に効く。
+  /// ほかの口（AI・タスク画面）が選んでいる自動化を消すと、ボードは同じ位置の行を選び、キーはその行に効く。
   func testDeletionElsewhereMovesTheSelectionToTheSamePosition() throws {
     let model = board()
     let automation = model.automation

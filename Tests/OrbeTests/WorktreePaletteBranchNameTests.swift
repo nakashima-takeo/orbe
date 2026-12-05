@@ -8,7 +8,7 @@ import XCTest
 /// 一時リポジトリ（bare origin ＋ clone）で git 列挙 → 行 → Enter まで通して測る。
 ///
 /// ここが破れると、`feat|x` の行が消える・`origin/feat|x` の Enter が `origin/feat` から別のブランチを
-/// 作る・タグと同名のブランチが worktree で checkout 中なのに Local branches に戻り、Enter すると
+/// 作る・タグと同名のブランチが worktree で checkout 中なのに未 checkout の行に戻り、Enter すると
 /// ブランチではなく detached な worktree ができる——どれもエラーにならず、違うものの上でエージェントが
 /// 仕事を始める。
 @MainActor
@@ -85,9 +85,9 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
 
   func testLocalBranchContainingPipeIsListedWholeAndEnterChecksItOut() throws {
     let provider = try start()
-    let item = try XCTUnwrap(row(.localBranch, named: "mine|x"), "Local branches に名前全体で出る")
+    let item = try XCTUnwrap(row(.localBranch, named: "mine|x"), "未 checkout のローカルブランチの行に名前全体で出る")
 
-    let path = try resolve(provider, try XCTUnwrap(item.action))
+    let path = try resolve(provider, item.action)
 
     XCTAssertEqual(checkedOutRef(at: path), "refs/heads/mine|x")
   }
@@ -96,9 +96,9 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
   func testRemoteBranchContainingPipeCreatesABranchTrackingItEvenWhenTheShorterNameExists() throws {
     let provider = try start()
     let item = try XCTUnwrap(
-      row(.remoteBranch, named: "origin/feat|x"), "Remote branches に名前全体で出る")
+      row(.remoteBranch, named: "origin/feat|x"), "リモートブランチの行に名前全体で出る")
 
-    let path = try resolve(provider, try XCTUnwrap(item.action))
+    let path = try resolve(provider, item.action)
 
     XCTAssertEqual(checkedOutRef(at: path), "refs/heads/feat|x")
     XCTAssertEqual(head(of: path), originTip("feat|x"))
@@ -109,7 +109,7 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
 
   // MARK: - 同じ名前のタグを持つブランチ
 
-  func testBranchCheckedOutInAWorktreeStaysOutOfLocalBranchesEvenWhenATagSharesItsName() throws {
+  func testBranchCheckedOutInAWorktreeStaysOutOfLocalBranchRowsEvenWhenATagSharesItsName() throws {
     _ = try start()
 
     XCTAssertEqual(localBranchRowNames.filter { $0.hasSuffix("tagged") }, [])
@@ -117,9 +117,9 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
 
   func testEnterOnABranchSharingATagNameChecksOutTheBranchNotDetached() throws {
     let provider = try start()
-    let item = try XCTUnwrap(row(.localBranch, named: "solo"), "Local branches にブランチ名で出る")
+    let item = try XCTUnwrap(row(.localBranch, named: "solo"), "未 checkout のローカルブランチの行にブランチ名で出る")
 
-    let path = try resolve(provider, try XCTUnwrap(item.action))
+    let path = try resolve(provider, item.action)
 
     XCTAssertEqual(checkedOutRef(at: path), "refs/heads/solo")
   }
@@ -135,23 +135,38 @@ final class WorktreePaletteBranchNameTests: OrbeTestCase {
     palette = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: local, model: palette, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: "{parent}/wt-{slug}")
+      worktreeTemplate: "{parent}/wt-{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(
       waitUntil(20) {
-        [.worktree, .localBranch, .remoteBranch].allSatisfy { glyph in
-          palette.items.contains { $0.glyph == glyph }
+        [RowKind.worktree, .localBranch, .remoteBranch].allSatisfy { kind in
+          palette.items.contains { Self.kind(of: $0) == kind }
         }
-      }, "前提: git レーンは着地している（worktree・Local branch・Remote branch の行が組まれるまで）")
+      }, "前提: git レーンは着地している（worktree・ローカルブランチ・リモートブランチの行が組まれるまで）")
     return provider
   }
 
-  private func row(_ glyph: WorktreePaletteItem.Glyph, named name: String) -> WorktreePaletteItem? {
-    palette.items.first { $0.glyph == glyph && $0.name == name }
+  /// ブランチ項目の行き先の種別。
+  private enum RowKind {
+    case worktree, localBranch, remoteBranch
+  }
+
+  private static func kind(of item: WorktreePaletteItem) -> RowKind? {
+    guard case .branch(let branch) = item.kind else { return nil }
+    switch branch.destination {
+    case .directory: return .worktree
+    case .localBranch: return .localBranch
+    case .remoteBranch: return .remoteBranch
+    default: return nil
+    }
+  }
+
+  private func row(_ kind: RowKind, named name: String) -> WorktreePaletteItem? {
+    palette.items.first { Self.kind(of: $0) == kind && $0.label == name }
   }
 
   private var localBranchRowNames: [String] {
-    palette.items.filter { $0.glyph == .localBranch }.map(\.name)
+    palette.items.filter { Self.kind(of: $0) == .localBranch }.map(\.label)
   }
 
   private func resolve(_ provider: WorktreePaletteDataProvider, _ action: WorktreePaletteAction)

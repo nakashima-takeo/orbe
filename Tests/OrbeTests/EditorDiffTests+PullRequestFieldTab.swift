@@ -25,10 +25,10 @@ extension EditorDiffTests {
     let opened = try commentedTab(remote)
     let editor = opened.tab.group.editor
     let surface = try engine(opened.diff.newSurface)
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     let zone = try XCTUnwrap(opened.diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    window.makeFirstResponder(surface.textView)
+    window.makeFirstResponder(surface.place.view)
     surface.focus(zone.composer.field)
 
     press("\t", in: window)

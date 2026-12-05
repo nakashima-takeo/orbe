@@ -54,9 +54,9 @@ final class WorktreePaletteRefreshRowRenderTests: SnapshotTestCase {
   // MARK: - ヘルパ
 
   /// 遅れた `stale`（`origin/stale` を追跡）の同期。`counts` なのでピルの条件を満たす。
-  private func sync(ahead: Int, behind: Int) throws -> WorktreePaletteBranchSync {
+  private func sync(ahead: Int, behind: Int) throws -> WorktreeBranchSync {
     try XCTUnwrap(
-      WorktreePaletteBranchSync(
+      WorktreeBranchSync(
         GitBranch(
           name: "stale", relativeDate: "1d前",
           upstream: GitUpstream(
@@ -64,17 +64,21 @@ final class WorktreePaletteRefreshRowRenderTests: SnapshotTestCase {
             remoteRef: "refs/heads/stale", track: .counts(ahead: ahead, behind: behind)))))
   }
 
-  private func item(sync: WorktreePaletteBranchSync? = nil) -> WorktreePaletteItem {
+  private func item(sync: WorktreeBranchSync? = nil) -> WorktreePaletteItem {
     WorktreePaletteItem(
-      glyph: .localBranch, name: "stale", detail: "1d前", sync: sync,
-      action: .open(.localBranch(name: "stale")), enter: .checkout("stale"))
+      kind: .branch(
+        WorktreeBranchItem(
+          tier: .notCheckedOut, name: "stale", path: nil, relativeDate: "1d前", status: nil,
+          sync: sync, pullRequest: nil, tabs: [], agentStateKind: nil, isCurrent: false,
+          destination: .localBranch(name: "stale"), key: .local("stale"))))
   }
 
   private func render(_ item: WorktreePaletteItem) throws -> Data {
     try XCTUnwrap(
       renderPNG(
         WorktreePaletteRow(
-          item: item, selected: false, onTap: {}, onHoverEnter: {}),
+          item: item, selected: false, listFocused: true, baseName: nil,
+          mainIsOnDefaultBranch: false, onTap: {}, onHoverEnter: {}, onPickBase: {}),
         size: size, dark: true))
   }
 

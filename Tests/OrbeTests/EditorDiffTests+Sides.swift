@@ -75,10 +75,10 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let working = try tab.group.editor.openDiff(id("nope.txt", .workingTree))
     pumpMain(until: { working.content == .unavailable(.nowhere) }, "作業ツリー")
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffNowhereInWorkingTree) })
+    pumpMain(until: { pane.diffNotice == .editorDiffNowhereInWorkingTree })
     let staged = try tab.group.editor.openDiff(id("nope.txt", .staged))
     pumpMain(until: { staged.content == .unavailable(.nowhere) }, "ステージ済み")
-    pumpMain(until: { pane.faceContent == .notice(.editorDiffNowhereStaged) })
+    pumpMain(until: { pane.diffNotice == .editorDiffNowhereStaged })
 
     try repo.write("u.txt", "u\n")
     let untracked = try tab.group.editor.openDiff(id("u.txt", .workingTree))

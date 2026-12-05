@@ -84,19 +84,18 @@ extension EditorDiffTests {
     pumpMain(until: { diff.content == .unavailable(.notText) }, "UTF-8 でなくなれば表示できない")
   }
 
-  /// 見せている diff が表示できなくなれば（index の版がバイナリになった）、面は本体から外れ、理由の一文が見える。
+  /// 見せている diff が表示できなくなれば（index の版がバイナリになった）、面は区画の中身から外れ、理由の一文が見える。
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
-    let surface = try engine(diff.newSurface)
     try Data([0xFF, 0xFE, 0x00, 0x01]).write(to: repo.url("a.txt"))
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(until: { diff.content == .unavailable(.notText) }, "表示できなくなる")
-    XCTAssertFalse(pane.faceHost.isHidden)
-    XCTAssertNil(surface.view.superview, "面は本体から外れる")
+    XCTAssertEqual(pane.diffNotice, .editorDiffNotText)
+    XCTAssertNil(diff.newSurface, "面は区画の中身から外れる")
   }
 
   /// 未保存の間にファイルが消えても文書は手放さないが、未保存でなくなれば（undo で戻した）、見せ直した diff は作業ツリーの
@@ -120,7 +119,7 @@ extension EditorDiffTests {
   }
 
   /// index が変わってステージ済み diff の新しい側が替わっても（並びの形は同じでも）、面は新しい index の本文を、同じ diff
-  /// を開き直したのと同じ絵で描き、見えていた先頭の行を先頭に保つ（末尾が見えている位置でも）。
+  /// を開き直したのと同じ絵で描き、見えていた先頭の行を先頭に保つ（末尾が見えている位置でも。開いた畳みも保つ）。
   func testAStagedDiffFollowsTheIndexAndKeepsTheTopLine() throws {
     var lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -132,11 +131,13 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
-    pumpMain(until: { diff.placement == .placed }, "最初の変更区間へ送る")
+    pumpMain(until: { diff.placement == .placed }, "位置を決める")
+    openAllFolds(diff)
     let before = try engine(diff.newSurface)
+    let top = 190
+    before.scroll(toFirstLine: CGFloat(top))
     before.flush()
-    let top = before.viewport.top.line
-    XCTAssertGreaterThan(top, 0, "前提: 最初の変更区間へ送られている")
+    XCTAssertEqual(before.viewport.top.line, top, "前提: 開いた畳みの中の行を先頭に見る")
     let stale = try textPixels(before)  // 前の本文を一度描かせる（描いた行は面が持ち続ける）
 
     lines[195] = "again 195, now a longer line"
@@ -153,9 +154,9 @@ extension EditorDiffTests {
     let (other, _) = self.tab()
     let fresh = try other.group.editor.openDiff(id("long.txt", .staged))
     waitRows(fresh, "開き直した diff") { !$0.isEmpty }
+    pumpMain(until: { fresh.placement == .placed }, "開き直した diff の位置を決める")
+    openAllFolds(fresh)
     let freshSurface = try engine(fresh.newSurface)
-    pumpMain(until: { freshSurface.viewport.top.line > 0 }, "面が大きさを持ち、最初の変更区間へ送られる")
-    // 絵は同じ位置で比べる（送られる位置の端数は、開き方——最初の変更区間へ送るか、前の面の先頭の行を引き継ぐか——で違う）。
     for surface in [after, freshSurface] { surface.scroll(toFirstLine: CGFloat(top)) }
     let expected = try textPixels(freshSurface)
     XCTAssertTrue(stale != expected, "前提: 前の本文の絵とは違う")
@@ -246,7 +247,7 @@ extension EditorDiffTests {
     }
   }
 
-  /// 面の絵の画素（縦スクロールバーの列を除く——つまみの見え方は時間で変わる）。
+  /// 面の載っている置き場の絵の画素（右端のつまみの列を除く——つまみの見え方は時間で変わる）。
   private func textPixels(_ surface: MetalTextSurface) throws -> [UInt8] {
     surface.flush()
     let image = try XCTUnwrap(surface.snapshot())
@@ -257,9 +258,9 @@ extension EditorDiffTests {
         bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    let width =
-      Int(surface.surfaceLayout.verticalScrollbar.minX * CGFloat(image.width))
-      / Int(surface.view.bounds.width)
+    // 並びのつまみ（右端に重ねて描く。スクロールで現れる）の列を除く。
+    let view = surface.place.view.bounds.width
+    let width = Int((view - 16) * CGFloat(image.width) / view)
     return (0..<image.height).flatMap { row in
       bytes[(row * image.width * 4)..<(row * image.width * 4 + width * 4)]
     }
@@ -297,7 +298,7 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並列のまま作業ツリーのファイルが消えて新しい側の面が替わっても、左右の面はスクロールを共にし続ける。
+  /// 並列のまま作業ツリーのファイルが消えて新しい側の面が替わっても、左右の面は互いの相手のまま（行の高さを揃え続ける）。
   func testSideBySideKeepsSharingTheScrollWhenTheFileIsRemoved() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab(width: Self.sideWidth)
@@ -308,20 +309,23 @@ extension EditorDiffTests {
     XCTAssertTrue(try engine(diff.oldSurface).partner === diff.newSurface as? MetalTextSurface)
   }
 
-  /// 並列で左の面に焦点があるまま index が変わって左の面を作り直しても、焦点は作り直した左の面に残る（窓へ落ちず、右へも
-  /// 移らない）。
+  /// 並列で左の面がキーの行き先のまま index が変わって左の面を作り直しても、キーの行き先は作り直した左の面に残り（右へ
+  /// 移らない）、焦点は差分の面の並びに残る（窓へ落ちない）。
   func testTheFocusStaysInTheDiffWhenTheLeftSurfaceIsRebuilt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
+    let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
-    let left = try XCTUnwrap(diff.oldSurface).responder
-    window.makeFirstResponder(left)
+    let left = try XCTUnwrap(diff.oldSurface)
+    pane.focusDiff(left)
     try repo.write("a.txt", "one\nTWO\nthree\nFOUR\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(
-      until: { diff.oldSurface.map { $0.responder !== left } ?? false }, "左の面が作り直される")
-    XCTAssertTrue(window.firstResponder === diff.oldSurface?.responder, "焦点は最後に焦点のあった左の面に残る")
+      until: { diff.oldSurface.map { $0 !== left } ?? false }, "左の面が作り直される")
+    let stack = try XCTUnwrap(pane.diffList).stack
+    XCTAssertTrue(window.firstResponder === stack.responder, "焦点は差分の面の並びに残る")
+    XCTAssertTrue(stack.keySurface === diff.oldSurface, "キーの行き先は作り直した左の面")
   }
 
   /// ステージ済み diff の行差分を裏で取っている間に、それを取り終えるより短い間隔で status が変わり続けても（エージェントが

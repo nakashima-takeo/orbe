@@ -34,10 +34,10 @@ extension EditorDiffTests {
   private func typedReply(_ remote: Remote, _ body: String) throws -> TypedReply {
     remote.threads = [replyableThread()]
     let (diff, surface) = try commentedDiff(remote)
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    window.makeFirstResponder(surface.textView)
+    window.makeFirstResponder(surface.place.view)
     surface.focus(zone.composer.field)
     surface.replaceText(of: zone.composer.field, with: body)
     return TypedReply(
@@ -137,7 +137,7 @@ extension EditorDiffTests {
     remote.threads = [replyableThread()]
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
-    let window = try XCTUnwrap(surface.textView.window)
+    let window = try XCTUnwrap(surface.place.view.window)
     let first = replyableThread()
     remote.threads.append(
       GitHubPullRequestReview.Thread(
@@ -160,7 +160,7 @@ extension EditorDiffTests {
       }, "届いたスレッドが置かれる")
     let zone = try XCTUnwrap(layer.zone(thread: "U"))
 
-    window.makeFirstResponder(surface.textView)
+    window.makeFirstResponder(surface.place.view)
     surface.focus(zone.composer.field)
     surface.replaceText(of: zone.composer.field, with: "返信")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("\r")))

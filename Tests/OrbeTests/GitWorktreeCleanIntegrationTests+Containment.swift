@@ -272,8 +272,9 @@ extension GitWorktreeCleanIntegrationTests {
   }
 
   /// **本番経路の全鎖**。gh の merged PR（base=develop）→ `extraContainmentTargets` が
-  /// `origin/develop` を比較先に足す → プローブが実マージ先で証明を立てる → 分類器の行が
-  /// 安全群に入り、merged PR チップが可視の根拠・証明ピルはサブラインへ降りる。
+  /// `origin/develop` を比較先に足す → プローブが実マージ先で証明を立てる → 作業ツリーの汚れと
+  /// 合わせた実測で、分類器の行が安全群に入り、merged PR チップが可視の根拠になる。マージ先が PR の base と同じ
+  /// 証明ピルは PR チップが含意するので出ない。
   func testMergedPRBaseFlowsFromGhHintToProbeToRow() throws {
     try makeGitFlowSquashMergedBranch()
     let wt = dir.appendingPathComponent("wt-gf").path
@@ -296,25 +297,32 @@ extension GitWorktreeCleanIntegrationTests {
       remoteBranchNames: ["origin/main", "origin/develop"], defaultBranch: "origin/main")
     XCTAssertEqual(extra[path], ["origin/develop"], "gh ヒントが比較先 1 本になる")
 
-    var probes: [String: WorktreeCleanProbe] = [:]
+    var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let probed = expectation(description: "probe")
     WorktreeCleanProber(repo: repo, defaultBranch: "main", extraContainmentTargets: extra)
       .probe(worktrees: worktrees, tabs: []) {
         probes = $0
         probed.fulfill()
       }
-    wait(for: [probed], timeout: 20)
-    XCTAssertEqual(probes[path]?.containment, .patchEquivalent(target: "origin/develop"))
+    var status: GitWorktreeStatusCounts?
+    let statusLanded = expectation(description: "status")
+    repo.worktreeStatusCounts(at: path) {
+      status = $0
+      statusLanded.fulfill()
+    }
+    wait(for: [probed, statusLanded], timeout: 20)
+    let probe = try XCTUnwrap(probes[path])
+    XCTAssertEqual(probe.containment, .patchEquivalent(target: "origin/develop"))
 
     let rows = WorktreeCleanClassifier.rows(
       WorktreeCleanClassifier.Input(
-        worktrees: worktrees, branchPRStates: ["feat/gf": .loaded([pr])], probes: probes))
+        worktrees: worktrees, branchPRStates: ["feat/gf": .loaded([pr])],
+        probes: [path: WorktreeCleanProbe(status: status, probe)]))
     let row = try XCTUnwrap(rows.first { $0.branch == "feat/gf" })
     XCTAssertEqual(row.group, .safe, "squash × 非既定ブランチ統合の行が安全群に入る")
     XCTAssertTrue(row.chips.contains(.mergedPR(7, base: "develop")), "merged PR チップが可視の根拠")
-    XCTAssertTrue(
-      row.overflowNotes.contains(.mergedInto("develop")),
-      "証明ピルは merged PR チップの立つ行でサブラインへ降りる")
+    XCTAssertFalse(
+      row.vocabulary.contains(.mergedInto("develop")), "PR の base と同じマージ先の証明ピルは出ない")
   }
 
   /// develop へ 2 コミットのブランチを squash マージし、main と develop だけを push した状態
@@ -338,7 +346,7 @@ extension GitWorktreeCleanIntegrationTests {
   /// プローブ（`WorktreeCleanProber`）を本物の worktree 一覧で回し、対象 worktree の判定を返す。
   /// パスの突き合わせは末尾名で行う（macOS の /var → /private/var 正規化で完全一致が揺れる）。
   private func proberContainment(ofWorktreeNamed name: String) throws -> GitBranchContainment? {
-    var probes: [String: WorktreeCleanProbe] = [:]
+    var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let done = expectation(description: "probe")
     repo.worktrees { worktrees in
       WorktreeCleanProber(repo: self.repo, defaultBranch: "main")

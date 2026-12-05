@@ -2,7 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タスク画面（⌘⇧X）のモデル `TaskPaletteModel` が、本物の `TaskStore` を読み書きしながら、選択・絞り込み・
+/// タスク画面のモデル `TaskPaletteModel` が、本物の `TaskStore` を読み書きしながら、選択・絞り込み・
 /// タブ・追加・完了・削除と、agent の変更への付け直しを正しく扱うことを固定する。
 ///
 /// 壊れると何が起きるか: space や ⌘⌫ が、光っている行とは別のタスクを完了・削除する（agent が上に行を

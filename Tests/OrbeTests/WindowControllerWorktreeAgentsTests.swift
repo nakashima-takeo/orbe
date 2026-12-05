@@ -99,7 +99,7 @@ final class WindowControllerWorktreeAgentsTests: OrbeTestCase {
     report("working", on: tab, in: wc)
     XCTAssertTrue(waitUntil { wc.worktreeAgents.agents[root] != nil })
     let task = try wc.taskStore.add(TaskDraft(title: "a", worktree: TaskWorktree(key: root)))
-    XCTAssertTrue(wc.handleWindowKeyCommand(.showTaskPalette))
+    wc.showTaskPalette()
     let palette = try XCTUnwrap(wc.model.taskPalette)
     palette.reconcile()
     XCTAssertEqual(palette.selectedID, .task(task.id))

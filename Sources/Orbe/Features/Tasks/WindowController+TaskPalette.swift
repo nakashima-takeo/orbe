@@ -1,6 +1,6 @@
 import AppKit
 
-/// ⌘⇧X タスク画面の提示。画面はタスクと受信のストア（唯一の正）を直接読み書きし、ここは workspace の値を返す口と
+/// タスク画面の提示。画面はタスクと受信のストア（唯一の正）を直接読み書きし、ここは workspace の値を返す口と
 /// GitHub タブのリポジトリの基点、GitHub の値の置き場、受信の走らせ役を渡して配線するだけ。
 extension WindowController {
   /// タスク画面を開く（開いていれば焦点をモデルが決めた行き先へ当て直すだけ）。タブが 0 枚の workspace でも開く。
@@ -10,7 +10,7 @@ extension WindowController {
       model.taskPalette?.focus()
       return
     }
-    // GitHub タブのリポジトリは ⌘T と同じ基点で決める（「タスクにして開く」が同じリポジトリの ⌘T 画面を開くため）。
+    // GitHub タブのリポジトリは worktree パレットと同じ基点で決める（「タスクにして開く」が同じリポジトリの worktree パレットを開くため）。
     let base = store.newTabCwd(inWorkspaceAt: store.activeWorkspace)
     let p = TaskPaletteModel(
       store: taskStore, githubItems: .shared, viewer: .shared, openLists: .shared,
@@ -20,7 +20,7 @@ extension WindowController {
       now: Date(), timeZone: .current)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onOpenURL = { NSWorkspace.shared.open($0) }
-    p.onOpenWorktreePalette = { [weak self] id in self?.openWorktreePalette(forTask: id) }
+    p.onOpenWorktreePalette = { [weak self] _ in self?.replaceTaskPaletteWithWorktreePalette() }
     p.onFocusTab = { [weak self] tabId in
       self?.dismissPalette()
       _ = self?.controlFocusTab(tabId: tabId)
@@ -44,7 +44,7 @@ extension WindowController {
     linkPullRequestsFromBranches()
   }
 
-  /// PR の自動の結び付け（⌘⇧X を開いたとき）。完了していないタスクの、実在する worktree のブランチの PR を、
+  /// PR の自動の結び付け（タスク画面を開いたとき）。完了していないタスクの、実在する worktree のブランチの PR を、
   /// そのタスクの結び付きの末尾に足す。worktree での作業のブランチが確定していれば、そのブランチにいる間だけ
   /// 引く（ブランチを切り替えて使い回す main worktree で、別の作業の PR を足さない）。未確定（無い・既定
   /// ブランチ）なら今のブランチで引き、既定ブランチ以外にいればそのブランチで確定する。人が外した項目・既に
@@ -72,11 +72,11 @@ extension WindowController {
     }
   }
 
-  /// タスク画面で agent を開く（⌘↵）。タスク画面を確定して畳み、そのタスクのための ⌘T に差し替える。
-  func openWorktreePalette(forTask id: Int) {
+  /// タスク画面で agent を開く（⌘↵）。タスク画面を確定して畳み、worktree パレットに差し替える。
+  func replaceTaskPaletteWithWorktreePalette() {
     settleTaskPaletteEditing()
     model.taskPalette = nil
-    showWorktreePalette(task: id)
+    showWorktreePalette()
   }
 
   /// タスク画面で打ちかけの編集を確定する。画面を閉じる・別の画面へ差し替わる・アプリの終了の

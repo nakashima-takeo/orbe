@@ -10,18 +10,46 @@ public struct SurfaceRows {
   public var spans: [LineSpan]
   /// 差し込んだ行が指す行の出どころ（行を指す差し込んだ行が無ければ nil でよい）。
   public var source: (any SurfaceRowSource)?
-  /// 行の頭の印の知らせを受けるもの（面は弱く持つ。並びを置き直せば、置き直した並びの受け手だけが受ける）。
+  /// 行の頭の印の知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、
+  /// 面は並びを置き直さず、受け手だけを付け替える）。
   public var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
+  /// 畳む文書の行の範囲の配列（昇順で重ならず、どれも空でない。置く時点の文書の写しの行で書く）。畳んだ行は描かず、当たらず、
+  /// 行番号も選択の地も出さない。表示の構成が帯（`SurfacePresentation.foldBand`）を持てば、空でない畳みは帯の高さを占め、
+  /// 畳みの最初の行の位置に帯が出る。持たなければ、畳んだ行は高さ 0。文書・undo・選択の値は変わらない（畳みをまたぐ選択は
+  /// 畳んだ字を含む）。畳むのは文書の行だけで、境の差し込みは畳まない。面は畳みの始まりと終わりを、差し込みの境と同じ
+  /// 規則で面自身の編集に追従させ、置いた配列の数と順を保つ（編集で空になった畳みも残し、その畳みは帯を持たない）——面が
+  /// 畳みを指すときは、置いた配列の添字で指す。相手どうしの 2 面の畳みは、同じ数・同じ順で対応させる（帯の高さと
+  /// ホバーを左右で揃えるため。面は確かめない）。キーでの移動とクリック・ドラッグは、見えている行にだけ着く。
+  public var folds: [Range<Int>]
+  /// 畳みの知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、面は
+  /// 並びを置き直さず、受け手だけを付け替える）。
+  public var foldTarget: (any SurfaceFoldTarget)?
 
   public init(
     insertions: [RowInsertion] = [], spans: [LineSpan] = [], source: (any SurfaceRowSource)? = nil,
-    leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil
+    leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil, folds: [Range<Int>] = [],
+    foldTarget: (any SurfaceFoldTarget)? = nil
   ) {
     self.insertions = insertions
     self.spans = spans
     self.source = source
     self.leadingMarkTarget = leadingMarkTarget
+    self.folds = folds
+    self.foldTarget = foldTarget
   }
+}
+
+/// 畳み（→ `SurfaceRows.folds`）の知らせを受けるもの。
+@MainActor
+public protocol SurfaceFoldTarget: AnyObject {
+  /// 選択が変わった取引で、空の選択（キャレット）が畳んだ行に在る——`folds` はキャレットの在る畳みの、置いた配列の添字。
+  /// 面は取引の確定の最初（絵の差し込みを今に合わせる前）に呼ぶ。受け手がその場で並びを置き直せば、置き直しは同じ確定に
+  /// 入る（キャレットを見せるスクロールの位置は、置き直した並びで決まる）。範囲の選択と、並びを置いただけの取引では呼ばない。
+  func surface(_ surface: any TextSurface, didEnterFolds folds: IndexSet)
+
+  /// 畳み `fold`（置いた配列の添字）の帯を押して、同じ帯の上で離した。面は取引の中で呼ぶ（受け手が置き直した並びは同じ
+  /// 取引に入る）。キャレットは動かさない。
+  func surface(_ surface: any TextSurface, didPressFold fold: Int)
 }
 
 /// 行の頭の印（→ `SurfacePresentation.leadingMark`）の知らせを受けるもの。
@@ -86,9 +114,10 @@ public struct RowInsertion: Equatable {
     /// 文書に無い行の列。面が出どころの行を本文と同じ字・出どころの役割の色・空白の点で描く（折り返す面では、本文と同じ
     /// 決まり・同じ幅で段に折り返す）が、選べず、写せず、当たらない。
     case lines([InsertedLine])
-    /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く（→ `SurfaceZone`）。
+    /// 絵の差し込み。面は本文の区画の幅を渡して絵を問い、返った高さで並べ、本文と同じコマに描く
+    /// （→ `SurfaceZone`）。
     case zone(SurfaceZone)
-    /// スクロールを共にする相手の面（→ `TextSurface.shareScroll`）に置いた絵の差し込みと同じ高さの空き（並列の diff の、
+    /// 相手の面（面の並びの左右の面の区画のもう一方 → `StackSection.Body.pair`）に置いた絵の差し込みと同じ高さの空き（並列の diff の、
     /// スレッドの反対側）。高さは面が相手の絵の高さから解き、相手の絵の高さが変わった取引の中で揃える。相手が無い間と、
     /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、表示の構成が当てる行の型の地
     /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。

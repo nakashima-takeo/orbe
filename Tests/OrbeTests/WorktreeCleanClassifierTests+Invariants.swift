@@ -5,23 +5,19 @@ import XCTest
 /// 分類器の出力が満たす**不変条件**（個別ケースではなく直積の総当たりで主張する）。
 ///
 /// 主張の面は「モデルの配列に入っているか」ではなく **「ユーザーが到達できるか」**。
-/// `lossNotes` / `overflowNotes` はサブラインが開く行でしか描かれないので、配列へ積んだだけの語は
-/// 画面から消えているのと同じ——配列の上で不変条件を書くと、受け皿を広げても「開かない行」から
-/// 別の語が落ち続ける。到達可能性の上に立てれば、その一群がまとめて落ちる。
+/// `lossNotes` / `overflowNotes` はカーソルを置ける行（安全群・確認群）の下部プレビューでしか描かれないので、
+/// 使用中の行に積んだだけの語は画面から消えているのと同じ——配列の上で不変条件を書くと、語の置き場（`lossNotes` / `overflowNotes`）を広げても
+/// 「カーソルを置けない行」から別の語が落ち続ける。到達可能性の上に立てれば、その一群がまとめて落ちる。
 extension WorktreeCleanClassifierTests {
 
   /// **立った事実は、その行の状態で必ず画面から到達できる。**
-  /// 右クラスタは常に描かれ、内訳と溢れは「サブラインを開ける行」でだけ描かれる。
-  /// 開けない行に語を積んだら、それは不到達（＝消えている）。
+  /// 右クラスタは常に描かれ、内訳と溢れはカーソルを置ける行の下部プレビューでだけ描かれる。
+  /// カーソルを置けない行（使用中）に語を積んだら、それは不到達（＝消えている）。
   func testEveryRaisedFactIsReachable() {
     var violations: [String] = []
     forEachShape { facts in
       let r = row(facts)
-      // 安全行だけは 2 枚に載らなかった語が出ない（サブラインを開かないため。台帳 逸脱 18）。
-      // **記録済みの唯一の不到達**で、その中身が安全な範囲に留まることは下の 2 本が別に固定する
-      // ——loss は 1 つも立たない・安全の根拠は必ず右クラスタに載る。
-      guard r.group != .safe else { return }
-      let reachable = r.chips + (r.canExpandSubline ? r.lossNotes + r.overflowNotes : [])
+      let reachable = r.chips + (r.group != .inUse ? r.lossNotes + r.overflowNotes : [])
       for chip in r.vocabulary where !reachable.contains(chip) {
         violations.append("\(chip.id) が不到達 — \(describe(facts))")
       }
@@ -32,7 +28,7 @@ extension WorktreeCleanClassifierTests {
   }
 
   /// **安全群の行は損失を 1 つも名乗らない。** 安全確認を全部通った行に黄の語が立つのは、
-  /// 語の意味が行の事実と食い違っているということ——安全行はサブラインを開かないので、
+  /// 語の意味が行の事実と食い違っているということ——安全行は初めからチェック済みで並ぶので、
   /// 立った時点で「安全の根拠を隠したまま警告だけ出す行」が作れてしまう。
   func testSafeRowsRaiseNoLoss() {
     var violations: [String] = []
@@ -91,7 +87,7 @@ extension WorktreeCleanClassifierTests {
       "remote の在り方を 2 通りで語った（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
   }
 
-  /// 2 つの受け皿は重ならない（同じ語をサブラインに 2 度書かない）。
+  /// 2 つの置き場（`lossNotes` / `overflowNotes`）は重ならない（同じ語を下部プレビューに 2 度書かない）。
   func testTheTwoReceptaclesNeverOverlap() {
     var violations: [String] = []
     forEachShape { facts in

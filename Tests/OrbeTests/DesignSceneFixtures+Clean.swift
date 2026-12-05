@@ -2,40 +2,33 @@ import SwiftUI
 
 @testable import Orbe
 
-/// clean の 3 画面（選択 / 削除中 / 一部失敗）の fixture。**本物の中身で撮る**——生の
+/// 掃除の 3 画面（選択 / 削除中 / 一部失敗）の fixture。**本物の中身で撮る**——生の
 /// `WorktreeCleanFacts` を分類の純粋関数へ通して行を導き、画面の遷移も本物のモデル操作で作る
 /// （分類結果も進捗も手で置かない）。
 @MainActor
 extension DesignSceneFixtures {
 
-  /// list モードで `clean` 行を選んだ状態（フッターが注記だけになり、キーヒントが消える）。
-  static func worktreeCleanRowModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
-    if let index = model.items.firstIndex(where: { $0.action == .clean }) { model.selected = index }
-    return model
-  }
-
-  /// clean 画面 1（選択）。安全群が全チェック済みで開いた既定状態。
+  /// 掃除の画面 1（選択）。安全群が全チェック済みで、左レールの `掃除` を選んだ既定状態。
   static func worktreeCleanModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
+    let model = worktreePaletteModel()
     model.classification = cleanRows
-    model.enterClean()
+    model.selectCategory(.clean)
     return model
   }
 
-  /// clean 画面 1 の途中経過。**一部の行がまだ確定していない**（行頭が回転グリフ・選べない）姿で、
+  /// 掃除の画面 1 の途中経過。**一部の行がまだ確定していない**（行頭が回転グリフ・選べない）姿で、
   /// 確定済みの安全行にだけチェックが灯っている。行ごとの準備完了という状態を画像で残す
   /// ——PR の取得は head 単位に着地するので、この「まだらな途中」が実機で必ず通る時点になる。
   static func worktreeCleanPendingModel() -> WorktreePaletteModel {
-    let model = worktreePaletteModel(from: .designSample)
+    let model = worktreePaletteModel()
     // 確定させるのは 1 本目の安全行だけ。残りは PR 取得の未着地（`.pending`）のまま。
     model.classification = WorktreeCleanClassifier.classify(
       cleanFacts.map { $0.path.hasSuffix("dispatch-delete") ? $0 : $0.with(openPR: .pending) })
-    model.enterClean()
+    model.selectCategory(.clean)
     return model
   }
 
-  /// 選択 0 件（実行ボタンが 0.45 減光・ヘッダーが `0 件選択中`）。
+  /// 選択 0 件（フッターの削除の予告が減光して押せない）。
   static func worktreeCleanEmptyModel() -> WorktreePaletteModel {
     let model = worktreeCleanModel()
     // 逆順に外すと、最後に触った行＝先頭にカーソルが残る（既定状態と同じ位置で撮る）。
@@ -45,22 +38,25 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 確認行をチェックしてサブラインを開き、`削除` を選んだ姿（本物のモデル操作で作る）。
-  static func worktreeCleanSublineModel() -> WorktreePaletteModel {
+  /// 確認行をチェックし、`⇧⇥` でブランチの扱いを `削除` にした姿（本物のモデル操作で作る）。行の
+  /// 「ブランチも削除」・下部プレビューの `削除`・フッターのローカルブランチの件数が揃って出る。
+  static func worktreeCleanBranchDeleteModel() -> WorktreePaletteModel {
     let model = worktreeCleanModel()
     guard let caution = model.clean.rows.first(where: { $0.group == .caution && $0.branch != nil })
     else { return model }
     model.clean.toggle(at: caution.id)
-    model.clean.chooseBranch(.delete, at: caution.id)
+    model.cycleCleanBranch()
     return model
   }
 
-  /// ピルが 3 枚競合する行（`rebase 進行中` × `merged → main` × `locked`）を開いた姿。
-  /// loss の 2 枚（`rebase 進行中` / `locked`）がピルに残り、**上限に載らなかった `merged → main` が
-  /// サブラインへ回っている**ことを画像で残す——受け皿を損失の内訳と兼ねると、ここから静かに消える。
+  /// ピルが 3 枚競合する行（`rebase 進行中` × `merged → main` × `locked`）にカーソルを置いた姿。
+  /// loss の 2 枚（`rebase 進行中` / `locked`）が行のピルに残り、**上限に載らなかった `merged → main` が
+  /// 下部プレビューへ回っている**ことをギャラリーの画像で確かめられるようにする——溢れた語の置き場
+  /// （`overflowNotes`）を損失の内訳（`lossNotes`）と兼ねると、
+  /// 溢れた `merged → main` が下部プレビューから静かに消える。
   ///
-  /// 行は**溢れの有無ではなく名前で選ぶ**。溢れが壊れた日にこのシーンが「開いていない行」へ
-  /// 逃げてしまうと、画像の差分が「何かが減った」ではなく「別の画面」になって読めない。
+  /// 行は**溢れの有無ではなく名前で選ぶ**。溢れが壊れた日にこのシーンが別の行へ逃げてしまうと、
+  /// 画像の差分が「何かが減った」ではなく「別の画面」になって読めない。
   static func worktreeCleanOverflowModel() -> WorktreePaletteModel {
     let model = worktreeCleanModel()
     guard let locked = model.clean.rows.first(where: { $0.name == "session-restore" }) else {
@@ -70,14 +66,14 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// clean 画面 2（削除中）。✓ 2 件・スピナ 1 件・待機 1 件。件数は実行順の配列から導く。
+  /// 掃除の画面 2（削除中）。✓ 2 件・スピナ 1 件・待機 1 件。件数は実行順の配列から導く。
   static func worktreeCleanDeletingModel() -> WorktreePaletteModel {
     let model = worktreeCleanRunModel()
     model.clean.markRunning(path: runPaths(model)[2])
     return model
   }
 
-  /// clean 画面 3（一部失敗）。**成功行を消さない**まま、失敗行が赤帯・生ログ・対処を持つ。
+  /// 掃除の画面 3（一部失敗）。**成功行を消さない**まま、失敗行が赤帯・生ログ・対処を持つ。
   static func worktreeCleanFailureModel() -> WorktreePaletteModel {
     let model = worktreeCleanRunModel()
     let paths = runPaths(model)
@@ -87,12 +83,13 @@ extension DesignSceneFixtures {
         CleanFailure(
           step: .worktree, log: "fatal: validation failed, cannot remove working tree")))
     model.clean.markFinished(path: paths[3], outcome: .succeeded(branch: "ship/…", pruned: false))
+    model.settleCleanRun()
     return model
   }
 
   /// 削除中・一部失敗が共有する「先頭 2 件が終わっている実行」。
   private static func worktreeCleanRunModel() -> WorktreePaletteModel {
-    let model = worktreeCleanSublineModel()
+    let model = worktreeCleanBranchDeleteModel()
     model.clean.beginRun(model.clean.requests())
     let paths = runPaths(model)
     model.clean.markFinished(
@@ -106,13 +103,13 @@ extension DesignSceneFixtures {
     model.clean.run?.requests.map(\.path) ?? []
   }
 
-  /// clean シーンの worktree 群（代表 8 本）。3 軸それぞれの語彙が出るよう、
+  /// 掃除のシーンの worktree 群（代表 8 本）。3 軸それぞれの語彙が出るよう、
   /// 生の facts を分類の純粋関数へ通して導く（分類結果を手で置かない）。
   /// **語彙の網羅は `WorktreeCleanClassifierTests` が持つ**——8 本の行にピル 2 枚上限がかかるので、
-  /// gallery は代表 8 本の行と展開サブラインの描画だけを見る。
-  private static var cleanRows: [CleanRow] { WorktreeCleanClassifier.classify(cleanFacts) }
+  /// gallery は代表 8 本の行と下部プレビューの描画だけを見る。
+  static var cleanRows: [CleanRow] { WorktreeCleanClassifier.classify(cleanFacts) }
 
-  /// clean シーンの worktree 群の素の事実。行はここから分類の純粋関数を通して導く。
+  /// 掃除のシーンの worktree 群の素の事実。行はここから分類の純粋関数を通して導く。
   private static var cleanFacts: [WorktreeCleanFacts] {
     let home = NSHomeDirectory()
     func path(_ name: String) -> String { "\(home)/dev/storefront-worktrees/\(name)" }
@@ -134,7 +131,7 @@ extension DesignSceneFixtures {
         path: path("wt-path-template"), branch: "ship/…", upstream: "origin/ship/…",
         track: .gone, closedPR: WorktreeCleanPR(number: 118, isMerged: false, base: "main"),
         openPR: .none, status: cleanStatus, containment: .unmerged(count: 6), operation: .none),
-      // 軸A: 未コミット＋untracked（溢れた分はサブラインの損失内訳へ）／軸B: open PR
+      // 軸A: 未コミット＋untracked（溢れた分は下部プレビューの損失内訳へ）／軸B: open PR
       WorktreeCleanFacts(
         path: path("diff-panel"), branch: "fix/diff-panel", upstream: "origin/fix/diff-panel",
         openPR: .open(139), status: GitWorktreeStatusCounts(modified: 12, untracked: 3),

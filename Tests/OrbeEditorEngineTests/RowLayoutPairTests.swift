@@ -212,7 +212,7 @@ final class RowLayoutPairTests: XCTestCase {
 
   /// 差し込んだ行の塊の高さは、塊の項目の高さの和 × 行高——これは、行の数が `readLimit` 以下の塊（行を先頭から走査して出す）でも、
   /// 超える塊（高さの合計を木から引いた差で出す）でも、並びを置いたときにも対を揃えたときにも成り立つ。壊れると、詰め物の行だけの
-  /// 長い塊（新しいファイルの並列の左）より下で、行の上端がスクロールを共にする相手の面の行とずれる。
+  /// 長い塊（新しいファイルの並列の左）より下で、行の上端が相手の面の行とずれる。
   func testBlockHeightsAreTheSameOnBothSidesOfTheReadLimit() {
     let limit = RowLayout.readLimit
     var random = Random(state: 31)

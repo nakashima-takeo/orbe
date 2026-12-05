@@ -24,16 +24,9 @@ final class OverviewPointer {
   /// 材料に書いた操作の状態。
   private var input = OverviewInput()
 
-  /// 点（view の座標、pt）の上の俯瞰の区画。横スクロールバーは横に続く本文があるときだけ。
+  /// 点（view の座標、pt）の上の俯瞰の区画（→ `MetalTextSurface.overviewArea`）。
   func area(at point: CGPoint) -> Area? {
-    guard let surface else { return nil }
-    let layout = surface.surfaceLayout
-    if layout.verticalScrollbar.contains(point) { return .vertical }
-    if layout.minimap.contains(point) { return .minimap }
-    if layout.horizontalScrollbar.contains(point), surface.scrollState().limits.maximum.x > 0 {
-      return .horizontal
-    }
-    return nil
+    surface?.overviewArea(at: point)
   }
 
   /// 俯瞰の上の押下なら扱って true。ミニマップは帯の中なら掴み、外ならその行の上端を中央へ（ドラッグは続かない）。

@@ -69,6 +69,36 @@ struct DSSegmentBar: View {
   }
 }
 
+/// 連の右端の「＋」（連内「＋」）。中身の最後に置く。左に区切り線を持ち、ポインタが乗っている間と `open` の間は
+/// 地と色で強調する。ジェスチャは押す（`action`）だけで、掴みは付けない。
+struct DSSegmentPlus: View {
+  /// 幅（タブの高さと同じ。幅計算 `StatusTabLayout` もこれを読む）。
+  static let width: CGFloat = Chrome.tabHeight
+  /// 押して開いたものが開いている間。
+  let open: Bool
+  let action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    let lit = hovering || open
+    HStack(spacing: 0) {
+      Rectangle()
+        .fill(Color.theme.tabDivider)
+        .frame(width: Theme.Stroke.hairline)
+      MarkGlyph(
+        kind: .plus, width: 10, color: lit ? Color.theme.textPrimary : Color.theme.textMuted
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .frame(width: Self.width)
+    .frame(maxHeight: .infinity)
+    .background(lit ? Color.theme.surfaceInk.opacity(0.08) : Color.clear)
+    .contentShape(Rectangle())
+    .onTapGesture(perform: action)
+    .onHover { hovering = $0 }
+  }
+}
+
 #Preview("DSTabSegment") {
   HStack(spacing: Chrome.tabGap) {
     DSTabSegment(kind: .group(colorIndex: WorktreeColor.index(forKey: "orbe"))) {
@@ -76,6 +106,7 @@ struct DSSegmentBar: View {
       DSTab(title: "src/renderer", active: true, stateGlyph: .working, divided: true)
       DSTab(title: "libghostty", stateGlyph: .waiting, divided: true)
       DSTab(title: "tests", divided: true)
+      DSSegmentPlus(open: false, action: {})
     }
     DSTabSegment { DSTab(title: "docs/spec", stateGlyph: .done) }
   }

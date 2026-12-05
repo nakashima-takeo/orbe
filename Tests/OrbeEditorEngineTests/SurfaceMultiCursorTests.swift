@@ -67,7 +67,7 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     }
     type(opened, "x")
     XCTAssertEqual(selections(opened), [6, 1].map { NSRange(location: $0, length: 0) })
-    surface.textView.cancelOperation(nil)
+    surface.place.view.cancelOperation(nil)
     XCTAssertEqual(selections(opened), [NSRange(location: 6, length: 0)])
     let undo = try XCTUnwrap(surface.responder.undoManager)
     undo.undo()
@@ -112,7 +112,7 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     recorder.escapesToConsume = 1
     opened.surface.selectedRange = NSRange(location: 0, length: 2)
     opened.surface.editor.perform(.addNextOccurrence)
-    let view = opened.surface.textView
+    let view = opened.surface.place.view
     view.cancelOperation(nil)
     XCTAssertEqual(selections(opened).count, 2, "載せる側が使えば面は使わない")
     view.cancelOperation(nil)

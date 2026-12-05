@@ -1,27 +1,44 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差し込みの flow（fixture は gallery と同じ `EditorCodeFixtures` の長い文書）。折り返す字の量の上限を 0 にした見え方の
-/// 面（どの本文も折り返さず、横にスクロールする——上限を超えた文書と同じ面）で、ミニマップを出さない構成の本物の
-/// コードに、文書に無い行（先頭の前・途中・最終行の後）と試しのスレッド（枠・影・頭・アバター・折り
+/// 差し込みの flow（文書は gallery と同じ `EditorCodeFixtures` の長い文書と、その index 版を底にした git の印）。折り返す
+/// 字の量の上限を 0 にした見え方の面（どの本文も折り返さず、横にスクロールする——上限を超えた文書と同じ面）で、ミニマップを
+/// 出さない構成の本物のコードに、文書に無い行（先頭の前・途中・最終行の後）と試しのスレッド（枠・影・頭・アバター・折り
 /// 返す日本語の本文とインラインコード・関連コミット・返信の入力欄と 2 つのボタン）を置き、次を撮る。下の行・行番号・git
 /// の印が差し込みの高さだけ下がること。縦に送るとスレッドが本文と一緒に動き、上端の影がスレッドの上に出ること。ボタンの
 /// ホバー。スレッドの文の選択（焦点のある色）と焦点の無い色の本文の選択。入力欄が主で日本語の未確定の文字がある状態。
 /// 横に送るとスレッドは動かず、横スクロールバーがスレッドの上に出ること。最後まで送ると最終行の後の差し込みが最上段に
 /// 来ること。light の外観のスレッド。
+///
+/// 面は pane に載せず、flow が見え方の持ち主として、pane の本体と同じ地で窓に直に載せる。pane は本体の文書の面に、配置の
+/// たびに面の幅で決まるコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に置いた差し込みは次の配置で外れる。
+/// 面の幅は、スレッドの本文が折り返す幅。
 extension DesignFlowSnapshotTests {
   func testEditorRows() throws {
-    let (scene, document) = try longScene(style: EditorStyle.unwrapped)
-    defer { scene.cleanup() }
-    let flow = RowsFlow(surface: try engine(document), document: document) {
-      self.settleFades(scene.pane)
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作れない")
+    let surfaces = EditorSurfaces(
+      queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent(),
+      language: { .ja }, style: EditorStyle.unwrapped)
+    let surface = try XCTUnwrap(surfaces.make() as? MetalTextSurface)
+    let url = try caseFile("Long.swift", EditorCodeFixtures.longEdited)
+    let document = EditorDocument(
+      url: url, contents: try EditorDocument.read(url), surface: surface,
+      registry: surfaces.registry)
+    document.baseline = EditorCodeFixtures.long
+    pumpMain(
+      until: { !document.hunks.isEmpty && document.waitUntilCaughtUp(timeout: 0) },
+      "git の印が揃い、裏の仕事が追いつく")
+    let flow = RowsFlow(surface: surface, document: document) {
+      self.settleFades(surface)
     }
+    let size = NSSize(width: 736, height: 444)
     try hostedFlow(
-      "editor_rows", scene,
+      "editor_rows", SurfaceGround(surface.view, size: size), size: size,
       steps: [
         ("inserted", flow.insert),
         ("scrolled", { flow.scroll(toFirstLine: 34.5) }),
@@ -131,7 +148,7 @@ private struct RowsFlow {
     surface.inputScope {
       site?.editor.select(CursorList(Cursor(thread.field.text.length)), reveal: .none)
     }
-    surface.textView.setMarkedText(
+    surface.place.view.setMarkedText(
       "へんしん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     settle()
@@ -155,5 +172,22 @@ private struct RowsFlow {
   func showThreadInLight() {
     surface.view.window?.appearance = NSAppearance(named: .aqua)
     showThread()
+  }
+}
+
+/// 面を載せる地（pane の本体の地と同じ、不透明な `bgBase`。撮るたびに窓の外観で塗る）。
+private final class SurfaceGround: NSView {
+  init(_ surface: NSView, size: NSSize) {
+    super.init(frame: NSRect(origin: .zero, size: size))
+    surface.frame = bounds
+    surface.autoresizingMask = [.width, .height]
+    addSubview(surface)
+  }
+
+  required init?(coder: NSCoder) { fatalError("not supported") }
+
+  override func draw(_ dirtyRect: NSRect) {
+    Theme.Color.bgBase.setFill()
+    dirtyRect.fill()
   }
 }

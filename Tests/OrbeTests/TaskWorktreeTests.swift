@@ -7,8 +7,8 @@ import XCTest
 ///
 /// 壊れると何が起きるか: agent が worktree の中のサブディレクトリから `orb task set 12 --worktree .` と打つと、
 /// タスクの worktree がそのサブディレクトリになり、同じ worktree のタブ（キーはルート）と等しくならない。
-/// タスクの行に agent の札が出ず、⌘T の行にもタスクが出ない。実在しない場所を受けると、`list_tasks` には
-/// 出ないのに、ほかのタスクへの付与を黙って拒む値が残る。
+/// タスクの行に agent の札が出ない。実在しない場所を受けると、`list_tasks` には出ないのに、ほかのタスクへの付与を
+/// 黙って拒む値が残る。
 final class TaskWorktreeTests: OrbeTestCase {
   private func directory(_ name: String) throws -> String {
     let path = TestScratch.caseDir.appendingPathComponent(name).path

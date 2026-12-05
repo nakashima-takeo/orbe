@@ -121,7 +121,7 @@ extension AutomationStore {
   }
 
   /// 判断待ちの候補と、それを棚に出す自動化（候補を出した自動化）の ID（候補の順）。定義を読めない自動化の候補は入らない。
-  /// ⌘⇧X の提案タブ・制御 API・ボードはどれもここから数える——棚の規則を変えたとき、数え方が読み手ごとにずれないため。
+  /// タスク画面の提案タブ・制御 API・ボードはどれもここから数える——棚の規則を変えたとき、数え方が読み手ごとにずれないため。
   var shelvedProposals: [(proposal: AutomationProposal, shelf: Int)] {
     proposals.compactMap { proposal in
       guard proposal.state == .open, let issuer = issuer(of: proposal) else { return nil }

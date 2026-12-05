@@ -8,7 +8,7 @@ let startTaskTools: [[String: Any]] = [
       "description",
       "タスクの作業に agent を取り掛からせる。作業場を用意し、タスクを進行中にしてその作業場を付け、そこで agent の"
         + "タブを開く（前面化も選択もしない）。作業場はタスクの workspace で決まる——リポジトリの workspace のタスクは"
-        + "⌘T の「タスクから開く」と同じ規則で worktree を用意する（タスクの worktree → 主が Issue なら issue/<番号>"
+        + "次の順で worktree を用意する（タスクの worktree → 主が Issue なら issue/<番号>"
         + " → PR なら head のブランチ。手元に無ければ既定ブランチから作り、遅れたローカルブランチは fast-forward する）。"
         + "Home のタスクは Home の tasks/<ID>-<短い名前>/ のフォルダを作業場にする（2 回目からは同じフォルダ）。"
         + "workspace の無いタスクは拒否されるので、先に update_task で workspaceId を付ける。"

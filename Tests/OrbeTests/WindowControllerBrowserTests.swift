@@ -48,6 +48,23 @@ final class WindowControllerBrowserTests: OrbeTestCase {
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
   }
 
+  /// 下の面に焦点があるときの ⌘T は、パレットを開かず、ブラウザのタブも増やさずに、shell のタブを 1 枚開く。確かめた後は
+  /// 開いたタブを閉じ、元の選択（エディターで見せていたならエディターごと）へ戻す。
+  @MainActor
+  func assertCommandTOpensShellTab(in wc: WindowController, _ label: String) {
+    let selection = wc.current.selection
+    let inEditor = wc.editorShownTab != nil
+    let tabCount = wc.current.tabs.count
+    let browserTabCount = wc.browserSession.store.tabs.count
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("t")))
+    XCTAssertEqual(wc.presentedOverlay, .none, "\(label)の ⌘T はパレットを開かない")
+    XCTAssertEqual(wc.current.tabs.count, tabCount + 1, "\(label)の ⌘T は shell のタブを開く")
+    XCTAssertEqual(
+      wc.browserSession.store.tabs.count, browserTabCount, "\(label)の ⌘T はブラウザのタブを増やさない")
+    wc.closeTab(wc.activeTab, origin: .controlAPI)
+    wc.select(selection, inWorkspaceAt: wc.activeWorkspace, inEditor: inEditor)
+  }
+
   // MARK: - ⌘B トグル・端末寸法不変・0 タブ・ボード・URL 編集中ガード
 
   /// `⌘B` はタブ・0 タブ・ボードを問わず開閉し、開閉・幅変更・全面切替の前後で端末の寸法を 1px も変えない。

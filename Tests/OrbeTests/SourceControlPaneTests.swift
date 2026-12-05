@@ -46,12 +46,13 @@ final class SourceControlPaneTests: OrbeTestCase {
 
     hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
     XCTAssertEqual(
-      editor.changesDiff?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
+      editor.diff(on: .changes)?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
     XCTAssertEqual(editor.chosenScreen, .changes)
 
     hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
     XCTAssertEqual(
-      editor.changesDiff?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
+      editor.diff(on: .changes)?.id,
+      EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
     XCTAssertTrue(editor.documents.isEmpty, "diff は開いている文書の列に入らない")
   }
 
@@ -269,7 +270,7 @@ final class SourceControlPaneTests: OrbeTestCase {
         modifierFlags: [], timestamp: 0, windowNumber: hosted.window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1)!)
     XCTAssertEqual(
-      hosted.tab.group.editor.changesDiff?.id,
+      hosted.tab.group.editor.diff(on: .changes)?.id,
       EditorDiff.Key(root: other.root, path: "m.txt", kind: .workingTree))
   }
 

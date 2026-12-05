@@ -154,7 +154,7 @@ extension SurfaceMouseTests {
     opened.surface.selectedRange = NSRange(location: 4, length: 3)
     try mouse(opened, .leftMouseDown, at: point(opened, row: 0, column: 5), flags: .option)
     try mouse(opened, .leftMouseDragged, at: point(opened, row: 0, column: 10), flags: .option)
-    XCTAssertNil(opened.surface.textView.draggedRange, "本文のドラッグは始まらない")
+    XCTAssertNil(opened.surface.place.view.draggedText?.range, "本文のドラッグは始まらない")
     try mouse(opened, .leftMouseUp, at: point(opened, row: 0, column: 10), flags: .option)
     XCTAssertEqual(cursors(opened), [NSRange(location: 4, length: 6)], "足した 1 本が伸びて主にまとまる")
     XCTAssertEqual(text(opened.document), lines)

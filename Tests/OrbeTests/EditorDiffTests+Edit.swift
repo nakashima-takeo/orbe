@@ -30,7 +30,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(document.waitUntilCaughtUp())
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
 
     type("\nADDED", at: 7, on: surface)
     XCTAssertEqual(string(document.text), "one\nTWO\nADDED\nthree\nfour\n")
@@ -58,7 +58,7 @@ extension EditorDiffTests {
       left.rows.lastUnit(lineCount: oldLines)
         == right.rows.lastUnit(lineCount: document.text.lineCount)
     }
-    window.makeFirstResponder(right.responder)
+    tab.group.view.editor.focusDiff(right)
 
     type("\nnew", at: 13, on: right)
     XCTAssertEqual(string(document.text), "one\nTWO\nthree\nnew\nfour\n")
@@ -89,7 +89,7 @@ extension EditorDiffTests {
         - right.rows.lastUnit(lineCount: document.text.lineCount)
     }
     let opened = gap()
-    window.makeFirstResponder(right.responder)
+    tab.group.view.editor.focusDiff(right)
 
     for added in 1...3 {
       type("\n", at: 0, on: right)
@@ -106,7 +106,7 @@ extension EditorDiffTests {
     waitRows(diff, "変更が出る") { self.removedLines($0) == [1] }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
     surface.selectedRange = NSRange(location: 13, length: 0)
     let client = try XCTUnwrap(surface.responder as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
@@ -137,7 +137,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(tab.group.editor.documents.isEmpty, "前提: 列は空")
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
     XCTAssertEqual(tab.group.editor.documents.map(\.url), [document.url], "未保存になった文書が列に入る")
@@ -163,7 +163,7 @@ extension EditorDiffTests {
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
     XCTAssertTrue(
@@ -181,7 +181,7 @@ extension EditorDiffTests {
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
@@ -220,7 +220,7 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
 
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
     type("abc", at: 4, on: surface)
     XCTAssertEqual(
       search.results["a.txt"]?.document?.ranges, [NSRange(location: 7, length: 6)], "一致は編集でずれる")
@@ -248,7 +248,7 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.changes)
 
     let surface = try engine(diff.newSurface)
-    window.makeFirstResponder(surface.responder)
+    tab.group.view.editor.focusDiff(surface)
     type("abc", at: 4, on: surface)
     XCTAssertEqual(
       search.results["a.txt"]?.document?.ranges, [NSRange(location: 7, length: 6)], "一致は編集でずれる")

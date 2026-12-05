@@ -55,7 +55,7 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
-  /// 次の文書が名指しする MCP のツールは、どれも `tools/list` にある。対象は Home の rules、⌘⇧X の役目の指示（日英）、
+  /// 次の文書が名指しする MCP のツールは、どれも `tools/list` にある。対象は Home の rules、タスク画面の役目の指示（日英）、
   /// 同梱プラグインの自動化のスキルとその型。いずれも claude が読む手引きで、orbe-mcp は別ターゲットなので、
   /// ツールを改名・削除してもコンパイルもほかのテストも通ってしまう。
   func testAgentInstructionsNameOnlyToolsTheBridgeLists() throws {
@@ -67,7 +67,7 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       texts += [
         ("\(language) の Home の rules", HomeTemplate.rules(language, home: "/home")),
         (
-          "\(language) の ⌘⇧X の役目の指示",
+          "\(language) のタスク画面の役目の指示",
           SecretaryText.instructions(for: .palette, language, pluginName: nil)
         ),
       ]
