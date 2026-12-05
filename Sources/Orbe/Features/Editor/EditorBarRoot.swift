@@ -88,6 +88,15 @@ struct EditorBarRoot: View {
       itemButton(help: .editorBarChangedFiles) {
         EditorCurrentDiffLabel(header: subject.header(scm: scm))
       }
+    case .list(.section(let section)):
+      itemButton(help: .editorBarChangedFiles) {
+        Text(
+          localization.string(
+            section == .staged ? .editorScmListTitleStaged : .editorScmListTitleChanges)
+        )
+        .font(Font.theme.editorItemButtonName)
+        .foregroundStyle(Color.theme.textPrimary)
+      }
     case .overview:
       itemButton(help: .editorBarChangedFiles) {
         Text(localization.string(.editorPrOverview))

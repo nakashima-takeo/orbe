@@ -107,6 +107,29 @@ extension EditorPaneView {
     focusBodyIfAsked(opening)
   }
 
+  /// 一覧 `id` を本体に出し、左の列でその区分の見出しを選んで見える所へ送り、Changes の画面を選ぶ（列の外から開く入口）。
+  /// 出せなければ beep し、画面を選ばない。
+  func openScmList(_ id: DiffListID, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      try showScmList(id)
+    } catch {
+      NSSound.beep()
+      return
+    }
+    _ = scm.reveal(ScmBodyRules.row(of: id))
+    group.editor.selectScreen(id.screen)
+    focusBodyIfAsked(opening)
+  }
+
+  /// 本体に出ている Changes の区分の一覧の識別（本体が個別か、一覧を出していなければ nil）。
+  var shownScmList: DiffListID? {
+    guard let session = group?.editor, session.screen == .changes,
+      session.diff(on: .changes) == nil
+    else { return nil }
+    return session.heldDiffList(on: .changes)?.id
+  }
+
   /// 本文へ焦点を移す開き方なら、配置を済ませて本文へ焦点を移す。
   private func focusBodyIfAsked(_ opening: ScmPanel.Opening) {
     guard opening.focusesText else { return }
