@@ -28,7 +28,7 @@ extension EditorDiffTests {
     lines[100] = "changed 100"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree), keeping: nil)
     waitRows(diff, "先頭と末尾を畳む") { $0.foldCount == 2 }
     let surface = try engine(diff.newSurface)
     XCTAssertEqual(surface.rows.fold(0), 0..<97, "前提")
@@ -50,7 +50,7 @@ extension EditorDiffTests {
     lines[100] = "changed 100"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree), keeping: nil)
     waitRows(diff, "先頭と末尾を畳む") { $0.foldCount == 2 }
     pumpMain(until: { diff.placement == .placed }, "位置を決める")
     let surface = try engine(diff.newSurface)

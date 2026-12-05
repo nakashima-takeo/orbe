@@ -15,7 +15,7 @@ extension EditorDiffTests {
   func testADiffOnlyDocumentThatComesBackShowsNothingUntilItsRowsArrive() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let contents = try Data(contentsOf: repo.url("a.txt"))
     try FileManager.default.removeItem(at: repo.url("a.txt"))
@@ -38,7 +38,7 @@ extension EditorDiffTests {
     document.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     let contents = try Data(contentsOf: repo.url("a.txt"))
     try FileManager.default.removeItem(at: repo.url("a.txt"))
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     XCTAssertNil(diff.document, "前提: 消えたファイルの diff")
 
     try contents.write(to: repo.url("a.txt"))
@@ -55,7 +55,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("u.txt"), as: .pinned)
     document.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
-    let diff = try tab.group.editor.openDiff(id("u.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("u.txt", .workingTree), keeping: nil)
     waitRows(diff, "追加が出る") { $0.style(ofLine: 0) == DiffStyle.added }
     try FileManager.default.removeItem(at: repo.url("u.txt"))
     pumpMain(until: { diff.workingTree?.workingStale == true }, "前提: 消えたと知り、読み直しを保留した")
@@ -73,15 +73,15 @@ extension EditorDiffTests {
     try repo.write("b.txt", "b\n")
     let (tab, _) = tab()
     let pane = tab.group.view.editor
-    let working = try tab.group.editor.openDiff(id("nope.txt", .workingTree))
+    let working = try tab.group.editor.openDiff(id("nope.txt", .workingTree), keeping: nil)
     pumpMain(until: { working.content == .unavailable(.nowhere) }, "作業ツリー")
     pumpMain(until: { pane.diffNotice == .editorDiffNowhereInWorkingTree })
-    let staged = try tab.group.editor.openDiff(id("nope.txt", .staged))
+    let staged = try tab.group.editor.openDiff(id("nope.txt", .staged), keeping: nil)
     pumpMain(until: { staged.content == .unavailable(.nowhere) }, "ステージ済み")
     pumpMain(until: { pane.diffNotice == .editorDiffNowhereStaged })
 
     try repo.write("u.txt", "u\n")
-    let untracked = try tab.group.editor.openDiff(id("u.txt", .workingTree))
+    let untracked = try tab.group.editor.openDiff(id("u.txt", .workingTree), keeping: nil)
     waitRows(untracked, "追加が出る") { $0.style(ofLine: 0) == DiffStyle.added }
     try FileManager.default.removeItem(at: repo.url("u.txt"))
     pumpMain(until: { untracked.content == .unavailable(.nowhere) }, "開いた後で両側とも無くなった")
@@ -99,7 +99,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("dir"))
     try FileManager.default.createSymbolicLink(at: repo.url("dir"), withDestinationURL: outside)
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("dir/f.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("dir/f.txt", .workingTree), keeping: nil)
     waitRows(diff, "全部の行が削除") { self.removedLines($0) == [0, 1] }
     XCTAssertNil(diff.document, "リンク先の文書を開かない")
   }
@@ -114,7 +114,7 @@ extension EditorDiffTests {
     let first = commit()
     try repo.write("sub/t.txt", "changed\n")
     let (tab, _) = tab()
-    let dirty = try tab.group.editor.openDiff(id("sub", .workingTree))
+    let dirty = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     waitRows(dirty, "中身だけ変わった") { _ in
       self.text(dirty.newRevision) == "Subproject commit \(first)-dirty"
     }
@@ -126,7 +126,7 @@ extension EditorDiffTests {
     pumpMain(until: {
       dirty.files.status?.entries["sub"]?.unstagedSubmodule == .commit(dirty: false)
     })
-    let moved = try tab.group.editor.openDiff(id("sub", .workingTree))
+    let moved = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     pumpMain(until: { self.text(moved.newRevision) == "Subproject commit \(second)" }, "中でコミットした")
     XCTAssertEqual(text(moved.old), "Subproject commit \(first)")
     XCTAssertEqual(removedLines(try engine(moved.newSurface).rows), [0], "1 行の差")
@@ -136,7 +136,7 @@ extension EditorDiffTests {
       "コミットが動き、中も変わった")
 
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
-    let staged = try tab.group.editor.openDiff(id("sub", .staged))
+    let staged = try tab.group.editor.openDiff(id("sub", .staged), keeping: nil)
     pumpMain(until: { self.text(staged.newRevision) == "Subproject commit \(second)" }, "ステージ済み")
     XCTAssertEqual(text(staged.old), "Subproject commit \(first)")
   }
@@ -157,7 +157,7 @@ extension EditorDiffTests {
         self.repo.git(["-C", path, "rev-parse", "HEAD"]).stdoutText.trimmingCharacters(
           in: .newlines)
       }
-      let diff = try tab.group.editor.openDiff(id(path, .workingTree))
+      let diff = try tab.group.editor.openDiff(id(path, .workingTree), keeping: nil)
       let first = head()
       pumpMain(until: { self.text(diff.newRevision) == "Subproject commit \(first)" }, path)
       XCTAssertTrue(
@@ -183,7 +183,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub", "a file\nnow\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("sub", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     waitRows(diff, "置き換え") { self.removedLines($0) == [0] }
     XCTAssertNotNil(diff.document, "新しい側はファイルの文書")
     XCTAssertEqual(text(diff.old), "Subproject commit \(first)")
@@ -210,7 +210,7 @@ extension EditorDiffTests {
     let inner = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText.trimmingCharacters(
       in: .newlines)
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("sub", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     waitRows(diff, "ファイル → サブモジュールの置き換え") { _ in
       self.text(diff.newRevision) == "Subproject commit \(inner)"
     }
@@ -229,7 +229,7 @@ extension EditorDiffTests {
     pumpMain(
       until: { diff.revisionHunks.isEmpty && diff.oldSide.lines == 1 }, "中の HEAD が届くと 1 行どうし")
 
-    let staged = try tab.group.editor.openDiff(id("sub", .staged))
+    let staged = try tab.group.editor.openDiff(id("sub", .staged), keeping: nil)
     pumpMain(until: { staged.content == .ready && staged.newRevision != nil }, "ステージ済み")
     XCTAssertEqual(
       staged.revisionHunks, [LineHunk(old: 0..<4, new: 0..<1)], "ステージ済みも丸ごとの置き換え")
@@ -239,8 +239,9 @@ extension EditorDiffTests {
   /// 全部の行の削除になる。index を元の本文に戻せば、その全部の行の削除に並び直す。
   func testDeletingAFileAgainAfterItsIndexChangedShowsTheNewIndexAsRemoved() throws {
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     try FileManager.default.removeItem(at: repo.url("a.txt"))
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
 
     try repo.write("a.txt", "x\n")
@@ -264,8 +265,9 @@ extension EditorDiffTests {
     for hidden in [false, true] {
       if hidden { try setUpWithError() }
       let (tab, _) = tab()
+      detachBodyFromChanges(tab)
       try FileManager.default.removeItem(at: repo.url("a.txt"))
-      let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+      let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
       waitRows(diff, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
       try repo.write("a.txt", "x\n")
       XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)

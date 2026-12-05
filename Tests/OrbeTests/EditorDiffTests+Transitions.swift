@@ -47,7 +47,7 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     try repo.write("other.txt", "other\n")
     let other = try session.open(repo.url("other.txt"), as: .pinned)
-    try session.openDiff(id("a.txt", .workingTree))
+    try session.openDiff(id("a.txt", .workingTree), keeping: nil)
     session.selectScreen(.changes)
     var random = SplitMix(seed: seed)
     var log: [String] = []
@@ -75,7 +75,8 @@ extension EditorDiffTests {
             "switch kind",
             {
               let kind = session.diff(on: .changes)?.id.kind
-              try session.openDiff(self.id("a.txt", kind == .workingTree ? .staged : .workingTree))
+              try session.openDiff(
+                self.id("a.txt", kind == .workingTree ? .staged : .workingTree), keeping: nil)
               session.selectScreen(.changes)
             }
           ),

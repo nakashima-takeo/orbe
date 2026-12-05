@@ -136,6 +136,8 @@ extension SourceControlPaneTests {
     func commits() -> Int {
       scm.graphLayout.items.filter { if case .commit = $0 { true } else { false } }.count
     }
+    pumpMain(
+      until: { hosted.tab.group.editor.heldDiffList(on: .changes) != nil }, "前提: 既定の一覧が出る")
     let selected = ScmRowID(section: .changes, path: "a.txt")
     scm.select(selected)
     scm.show(.graph)

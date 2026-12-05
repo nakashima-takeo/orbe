@@ -25,9 +25,9 @@ extension SourceControlPaneTests {
     return hosted
   }
 
-  /// 自動で開いた diff の中身が出て、本体の焦点の行き先が diff の本文になった。
+  /// 自動で出した一覧の、キーの行き先の区画の中身が出て、本体の焦点の行き先が差分の本文になった。
   private func diffIsShown(_ hosted: Hosted) -> Bool {
-    hosted.pane.diff?.content == .ready && hosted.pane.focusTarget !== hosted.pane
+    hosted.pane.diffList?.keyDiff?.content == .ready && hosted.pane.focusTarget !== hosted.pane
   }
 
   /// 初めて Changes を出したとき、行が出た時点で変更の列に焦点が入り、同時に自動で開いた diff の中身が出ても列に残る。左の列を

@@ -111,7 +111,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
       tab.group.editor.selectScreen(.pullRequest)
       window.contentView = tab.group.view.editor
       try tab.group.editor.openDiff(
-        EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(state)))
+        EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(state)), keeping: nil)
       XCTAssertTrue(state.isWatched, "前提: 本体に出た PR の diff が PR ごとの状態を見ている")
     }
     XCTAssertFalse(state.isWatched, "PR ごとの状態を見ている者は残らない")

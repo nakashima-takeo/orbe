@@ -25,7 +25,7 @@ extension EditorDiffTests {
     try {
       let from = bareGroup()
       gone = from
-      let diff = try from.editor.openDiff(id("a.txt", .workingTree))
+      let diff = try from.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
       released = diff
       waitRows(diff, "元の連で見せている") { !$0.isEmpty }
       dest.group.absorb(from)
@@ -47,7 +47,7 @@ extension EditorDiffTests {
     let document = try dest.group.editor.open(repo.url("a.txt"), as: .pinned)
     dest.group.editor.show(document)
     let from = bareGroup()
-    let diff = try from.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try from.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "元の連で見せている") { !$0.isEmpty }
 
     dest.group.absorb(from)
@@ -64,7 +64,7 @@ extension EditorDiffTests {
     let from = bareGroup()
     let b = try dest.group.editor.open(repo.url("b.txt"), as: .pinned)
     b.surface.responder.perform(Selector(("insertText:")), with: "m")
-    let destDiff = try dest.group.editor.openDiff(id("a.txt", .workingTree))
+    let destDiff = try dest.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(destDiff, "行き先で見せている") { _ in true }
     let a = try from.editor.open(repo.url("a.txt"), as: .pinned)
     a.surface.responder.perform(Selector(("insertText:")), with: "t")

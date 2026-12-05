@@ -117,15 +117,43 @@ extension EditorPaneView {
 
   // MARK: - 本体の diff を整合させる
 
-  /// diff `key` を、その種類の画面の diff として開き、左の列でその行を選択表示する（行がまだ一覧に無ければ、行ができたとき
-  /// に）。画面は選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// diff `key` を、その種類の画面の個別として開き、左の列でその行を選んで見える所へ送る（行がまだ一覧に無ければ、行が
+  /// できたときに。Changes で行の無いファイルなら、選択を外す）。保持している一覧は、そのファイルの戻り先なら残す。画面は
+  /// 選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func openDiff(_ key: EditorDiff.Key) throws {
     guard let group else { return }
-    try group.editor.openDiff(key)
+    try group.editor.openDiff(key, keeping: returnList(of: key))
     revealRow(of: key)
+    if diffAwaitingRow != nil, !key.kind.isPullRequest, !scm.changesArePending {
+      scm.select(nil)
+    }
   }
 
-  /// diff `key` の行を左の列の一覧で選ぶ（畳んだ区分・フォルダは開く）。一覧にまだ無ければ、行ができたときに選ぶ。
+  /// 個別 `key` の戻り先の一覧（PR の差分は一覧を持たないので nil）。
+  func returnList(of key: EditorDiff.Key) -> DiffListID? {
+    key.kind.isPullRequest ? nil : ScmBodyRules.returnList(of: key, in: scm.changes)
+  }
+
+  /// 一覧 `id` を本体に出す（画面は選ばない）。先頭の帯は、同じ識別の一覧を保持していなければ作る。面の並びを作れなければ
+  /// `EditorSurfaceError.noMetalDevice` で失敗する。
+  func showScmList(_ id: DiffListID) throws {
+    guard let group else { return }
+    let session = group.editor
+    let lead: ScmListLead? =
+      switch id {
+      case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
+        ScmListLead(
+          section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
+          language: { [weak self] in self?.localization.language ?? .systemDefault },
+          perform: { [weak self] control in self?.scm.performBulk(control) })
+      case .section: nil
+      }
+    let list = try session.showDiffList(
+      id, files: ScmBodyRules.files(of: id, root: scm.root, in: scm.changes), lead: lead)
+    lead?.redraw = { [weak list] in list?.redrawLead() }
+  }
+
+  /// diff `key` の行を左の列の一覧で選び、見える所へ送る。一覧にまだ無ければ、行ができたときに選ぶ。
   private func revealRow(of key: EditorDiff.Key) {
     let revealed =
       switch key.kind {
@@ -142,10 +170,9 @@ extension EditorPaneView {
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
   /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（本体は新しい PR の概要になる）。
   /// - 開いた diff の行を待っていれば、行ができたときに選ぶ。
-  /// - 面が見えていて、画面が Changes で diff が無く、一覧の行を今の status から作り終えていてファイルの行があれば、選んで
-  ///   いる行（ファイルの行でなければ先頭のファイルの行）を開く。作り終えるまでは、前の行が見えていても開かない。画面は
-  ///   選ばず、焦点も動かさない。開けなければ何もしない（次のきっかけまで試さない）。PR の画面は diff が無ければ概要を
-  ///   出すので、開かない。
+  /// - 面が見えていて、画面が Changes で差分の表示が無く、区分の中身が今の status に追いついていれば、既定の一覧を出し、その
+  ///   区分の見出しを選ぶ。追いつくまでは、前の行が見えていても出さない。画面は選ばず、焦点も動かさない。出せなければ何も
+  ///   しない（次のきっかけまで試さない）。PR の画面は差分が無ければ概要を出すので、出さない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
@@ -165,9 +192,10 @@ extension EditorPaneView {
       }
     }
     guard isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
-      !scm.changesArePending, let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
+      !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
+      (try? showScmList(id)) != nil
     else { return }
-    try? openDiff(key)
+    _ = scm.reveal(ScmBodyRules.row(of: id))
   }
 
   /// worktree の今の PR の答えが出ている（読んでいる最中でない）。

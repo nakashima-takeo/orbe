@@ -12,8 +12,8 @@ import XCTest
 /// 左の列を開いても一覧が残る。一覧から選んでも本文にフォーカスが来ない・左の列の選択が古いまま。status が変わっても開いた
 /// 一覧が古い行のまま。
 extension SourceControlPaneTests {
-  /// ステージ済みの追加 1 つ（src/new.swift）と、変更 2 つ（a.txt・b.txt）の場。左の列は開いていて、本体に先頭の行の
-  /// diff が出ている。
+  /// ステージ済みの追加 1 つ（src/new.swift）と、変更 2 つ（a.txt・b.txt）の場。左の列は開いていて、本体に左の列の先頭の
+  /// ファイル（src/new.swift）の個別が出ている。
   private func changedFilesHost() throws -> Hosted {
     let repo = try TempGitRepo()
     try repo.write("src/new.swift", "new\n")
@@ -24,7 +24,8 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 2 },
       "前提: 2 区分が揃う")
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が出る")
+    hosted.scm.click(try row(hosted, .staged, "src/new.swift"), in: hosted.scm.layout)
+    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に個別が出る")
     return hosted
   }
 

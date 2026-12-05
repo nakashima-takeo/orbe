@@ -20,7 +20,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab(width: Theme.Layout.editorDiffSideWidth + 100)
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "前提: 左の列を開いた本体ではインライン") { self.removedLines($0) == [1] }
     XCTAssertEqual(diff.presented, .inline)
 
@@ -36,7 +36,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     for width in [Self.sideWidth, Self.sideWidth + 1] {
       resize(window, width: width)
       pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")

@@ -1,0 +1,58 @@
+import AppKit
+import OrbeEditorCore
+
+/// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下を受ける。
+extension EditorDiffList {
+  func makeHeader(_ key: EditorDiff.Key) -> DiffHeaderZone {
+    let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
+    zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
+    zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
+    return zone
+  }
+
+  /// 区画 `key` の見出しの値を、絵を問われて導く。
+  private func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
+    let value = headerValue(key)
+    if value != nil { derivedHeaders.insert(key) }
+    return value
+  }
+
+  /// 区画 `key` の見出しの値（値の元が無ければ nil）。
+  func headerValue(_ key: EditorDiff.Key) -> DiffHeaderValue? {
+    guard let facts = headerFacts?(key, prepared[key]) ?? nil else { return nil }
+    return DiffHeaderValue(
+      header: facts.header, lineCounts: facts.lineCounts, isPullRequest: key.kind.isPullRequest,
+      collapsed: shape == .files ? isCollapsed(key) : nil,
+      rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
+  }
+
+  private func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
+    switch control {
+    case .toggle: setCollapsed(!isCollapsed(key), of: key)
+    case .check, .viewed, .openFile: onHeaderPress?(key, control)
+    }
+  }
+
+  /// 近くの区画と、値を導いた区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
+  /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。値の元が無い間（本体に出ていない）は導かない。
+  func refreshHeaders() {
+    guard headerFacts != nil else { return }
+    headerTracking += 1
+    let generation = headerTracking
+    let nearby = stack.nearbySections.compactMap { $0.base as? EditorDiff.Key }
+    withObservationTracking {
+      for key in derivedHeaders.union(nearby) { refreshHeader(key) }
+    } onChange: { [weak self] in
+      DispatchQueue.main.async {
+        guard let self, self.headerTracking == generation else { return }
+        self.refreshHeaders()
+      }
+    }
+  }
+
+  func refreshHeader(_ key: EditorDiff.Key) {
+    guard let zone = headers[key] else { return }
+    zone.update(headerValue(key))
+    if zone.value != nil { derivedHeaders.insert(key) }
+  }
+}

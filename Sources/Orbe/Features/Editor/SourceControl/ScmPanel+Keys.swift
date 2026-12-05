@@ -78,12 +78,6 @@ extension ScmPanel {
     return true
   }
 
-  /// 本体に自動で開く行——選んでいるファイルの行、無ければ先頭のファイルの行（ファイルの行が無ければ nil）。
-  var rowToOpen: ScmRowID? {
-    if let selection, selection.path != nil, layout.index[selection] != nil { return selection }
-    return layout.items.indices.lazy.compactMap(layout.id(at:)).first { $0.path != nil }
-  }
-
   /// ↑↓: 区分の見出しとファイルの行を順に渡る（注記の行は飛ばす）。未選択なら先頭。動けば、その行を開く（間引く）。
   func moveSelection(by delta: Int, isRepeat: Bool, in layout: ScmLayout) {
     let rows = layout.items.indices
