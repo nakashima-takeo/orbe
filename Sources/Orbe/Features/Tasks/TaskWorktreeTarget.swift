@@ -1,0 +1,61 @@
+import Foundation
+
+/// タスクの行き先を決めるのに要る、リポジトリの外（タスクのストア・GitHub の値の置き場）の値の写し。
+struct TaskWorktreeInputs {
+  /// 主の PR の head（ブランチ名を GitHub から取る）。
+  enum PullRequestHead {
+    /// 主が PR でない。
+    case none
+    /// まだ取れていない（試していないか、取得中）。
+    case pending
+    /// 取れなかった・head のリポジトリが消えている。
+    case unavailable
+    case found(GitHubBranchRef)
+  }
+
+  let worktree: TaskWorktree?
+  let primary: TaskLink?
+  let pullRequestHead: PullRequestHead
+}
+
+extension TaskWorktreeInputs {
+  /// タスクと置き場から導く。
+  init(task: TaskItem, items: GitHubItemCache) {
+    let primary = task.links.first
+    var head = PullRequestHead.none
+    if let primary, primary.kind == .pr {
+      switch items.answers[primary.item] {
+      case .found(let summary):
+        head = summary.pullRequest?.head.map(PullRequestHead.found) ?? .unavailable
+      case .missing:
+        head = .unavailable
+      case nil:
+        head = items.isAwaitingAnswer(primary.item) ? .pending : .unavailable
+      }
+    }
+    self.init(worktree: task.worktree, primary: primary, pullRequestHead: head)
+  }
+}
+
+/// タスクの行き先（`start_task`）。リポジトリの事実の層の事実と、タスクの入力から導く（`taskTarget`）。
+enum TaskWorktreeTarget: Equatable {
+  /// 主の結び付きが無い・git の外のとき。
+  case none
+  /// タスクの worktree（今の一覧にある worktree のパス）。
+  case worktree(path: String)
+  /// 主の結び付き（Issue なら `issue/<N>`、PR ならその head）か、渡されたブランチ名から決まるブランチ。
+  case branch(WorktreeBranchTarget)
+
+  /// 用意の仕方。タスクの worktree はそのディレクトリを開き、ブランチは決め方の材料（`WorktreeBranchPlanner`）の規則で
+  /// 決める。行き先が無ければ nil。
+  func plan(_ planner: WorktreeBranchPlanner) -> WorktreeBranchPlan? {
+    switch self {
+    case .none:
+      nil
+    case .worktree(let path):
+      .open(.directory(path: path))
+    case .branch(let target):
+      planner.plan(for: target)
+    }
+  }
+}

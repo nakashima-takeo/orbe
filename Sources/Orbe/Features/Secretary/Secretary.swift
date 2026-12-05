@@ -12,7 +12,7 @@ protocol SecretaryHost: AnyObject {
 
 /// 頼みの出どころ。起こした claude の役目の指示を決める。
 enum SecretaryOrigin {
-  /// ⌘⇧X の入力の行き先。
+  /// タスク画面の入力の行き先。
   case palette
   /// Home のボード（依頼の欄）。
   case board

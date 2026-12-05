@@ -49,8 +49,8 @@ struct GitHubBranchPullRequests: Equatable {
 ///
 /// 手順: ローカルブランチ・origin が GitHub か・remote の一覧を並行して読む → gh の可否 → 正式名（キャッシュに正式名が無い
 /// 名前だけ問い合わせ、キャッシュへ書く）→ 台帳 → ブランチの同一性 → 同一性が GitHub のブランチと決まったものだけ `gh pr list` →
-/// head の照合。同一性は ⌘T の clean と同じ規則（push 先の remote の正式名＋ローカル名）で、他人の fork の同名ブランチの
-/// PR を取り違えない。取れたブランチの PR はキャッシュに書かない——キャッシュのブランチの PR は ⌘T の clean が gh の既定の
+/// head の照合。同一性は worktree パレットの掃除と同じ規則（push 先の remote の正式名＋ローカル名）で、他人の fork の同名ブランチの
+/// PR を取り違えない。取れたブランチの PR はキャッシュに書かない——キャッシュのブランチの PR は worktree パレットの掃除が gh の既定の
 /// リポジトリから取った値で、この段は問い合わせ先が違う（push 先と親）。
 /// 全メソッドはメインスレッドで呼ばれ、メインスレッドで返る。
 final class GitHubBranchPullRequestLookup {

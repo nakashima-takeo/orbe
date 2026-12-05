@@ -1,11 +1,12 @@
 import Foundation
 
-/// 分類レーンのプローブ。各 worktree の「status の件数」「消してコミットが世界に残るか」
+/// 分類レーンのうち `fetch --prune` の後に測るもの。各 worktree の「消してコミットが世界に残るか」と
 /// 「停止している git 操作」を実測して集める。**判定はしない**——群への振り分けは
-/// `WorktreeCleanClassifier` が純粋に行う。
+/// `WorktreeCleanClassifier` が純粋に行う。作業ツリーの汚れは別のレーン（`WorktreePaletteDataProvider+Status`）
+/// が測る。
 ///
 /// タブ占有・main worktree で inUse と判った行はプローブを省く（消せないと分かっている行に
-/// プロセスを割かない）。実体が無い（prunable）行は status も停止中の操作も問わない——失うものが
+/// プロセスを割かない）。実体が無い（prunable）行は停止中の操作を問わない——失うものが
 /// 無いので、作業ツリー側の安全確認は自動的に満たす。
 struct WorktreeCleanProber {
   let repo: GitRepo
@@ -23,23 +24,18 @@ struct WorktreeCleanProber {
   /// 実測を集めて path → 実測の辞書で返す。completion はメインで返る（`GitRunner` 契約）。
   func probe(
     worktrees: [GitWorktree], tabs: [TabOccupancy],
-    completion: @escaping ([String: WorktreeCleanProbe]) -> Void
+    completion: @escaping ([String: WorktreeCleanPostPruneProbe]) -> Void
   ) {
     let occupancy = WorktreeCleanClassifier.occupancies(
       worktreePaths: worktrees.map(\.path), tabs: tabs)
-    var probes: [String: WorktreeCleanProbe] = [:]
+    var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let group = DispatchGroup()
     for worktree in worktrees where !worktree.isMain && occupancy[worktree.path] == nil {
-      probes[worktree.path] = WorktreeCleanProbe()
+      probes[worktree.path] = WorktreeCleanPostPruneProbe()
       if !worktree.isPrunable {
         // 停止中の操作は gitdir の読み取りだけで決まる（subprocess を増やさない）ので同期で採る。
         probes[worktree.path]?.operation = GitWorktreeOperationProbe.detect(
           worktreeAt: worktree.path)
-        group.enter()
-        repo.worktreeStatusCounts(at: worktree.path) { counts in
-          probes[worktree.path]?.status = counts
-          group.leave()
-        }
       }
       group.enter()
       // ブランチは完全 ref で渡す。短縮名は refs/tags が refs/heads より先に解決されるため、

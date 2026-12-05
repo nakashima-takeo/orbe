@@ -50,7 +50,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(base, "origin/main", "使ったベースは意図ではなく解決後の名前で返る（前回として覚える値）")
   }
 
-  /// ベースのバーで名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
+  /// ベースの選択肢で名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
   /// fetch の着地後に切り、使ったベースはその名前で返る。
   func testNewBranchIsCutFromTheChosenBranchAfterTheFetch() throws {
     let provider = try startWithSlowFetch()
@@ -167,13 +167,12 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     let provider = WorktreePaletteDataProvider(
       cwd: local, model: palette, localization: LocalizationStore(language: .ja),
       // 作成先を一時ディレクトリの中へ落とす（後始末に乗せる）。
-      worktreeTemplate: "{parent}/wt-{slug}")
+      worktreeTemplate: "{parent}/wt-{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(
       waitUntil(20) {
-        palette.items.contains { $0.glyph == .worktree }
-          && palette.items.contains { $0.glyph == .localBranch }
-      }, "前提: git レーンは着地している（worktree 行と Local branch 行が組まれるまで）")
+        palette.items.contains(where: \.isMain) && palette.items.contains(where: \.isLocalBranch)
+      }, "前提: git レーンは着地している（本体の行と未 checkout のローカルブランチの行が組まれるまで）")
     return provider
   }
 
@@ -200,7 +199,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     try? FileManager.default.removeItem(atPath: fetchGate)
   }
 
-  func resolve(_ provider: WorktreePaletteDataProvider, _ destination: WorktreePaletteDestination)
+  func resolve(_ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination)
     throws
     -> String
   {
@@ -215,7 +214,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     }
   }
 
-  func prepare(_ provider: WorktreePaletteDataProvider, _ destination: WorktreePaletteDestination)
+  func prepare(_ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination)
     throws
     -> WorktreeRepoFacts.PrepareOutcome
   {
@@ -225,7 +224,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
   /// 作成を頼み、門を閉じたまま、作成が返らないことを見張ってから門を開け、返るまで待つ。着地を待たない実装は、
   /// 見張る間に古い ref から作成を終えて返る。作成（`git worktree add`）を着地の前に実行したかは、外から読めない。
   func prepareAfterTheFetch(
-    _ provider: WorktreePaletteDataProvider, _ destination: WorktreePaletteDestination
+    _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) throws -> WorktreeRepoFacts.PrepareOutcome {
     let outcome = request(provider, destination)
     XCTAssertTrue(holds(for: 1) { outcome() == nil }, "fetch の着地の前に作成を返さない")
@@ -236,7 +235,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
   /// 作成を頼み、同じ周で門を開け、返るまで待つ。名前や遅れの判定を頼んだ呼び出しの中で決める実装は、着地の前の値で
   /// 決めるので、結果が違う。
   func prepareReleasingTheFetch(
-    _ provider: WorktreePaletteDataProvider, _ destination: WorktreePaletteDestination
+    _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) throws -> WorktreeRepoFacts.PrepareOutcome {
     let outcome = request(provider, destination)
     releaseFetch()
@@ -245,7 +244,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
 
   /// 作成を頼み、返った結果を読む関数を返す（返る前は nil を返す）。
   private func request(
-    _ provider: WorktreePaletteDataProvider, _ destination: WorktreePaletteDestination
+    _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) -> () -> WorktreeRepoFacts.PrepareOutcome? {
     var outcome: WorktreeRepoFacts.PrepareOutcome?
     provider.facts.prepareDirectory(for: destination) { outcome = $0 }

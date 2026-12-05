@@ -16,14 +16,16 @@ final class WorktreePaletteRowTests: OrbeTestCase {
   }
 
   private func remoteBranchRow() throws -> WorktreePaletteItem {
-    let sections = WorktreePaletteSectionBuilder.build(.designSample)
-    return try XCTUnwrap(sections.first { $0.title == .branches }?.items.last)
+    let sections = WorktreePaletteListBuilder.build(.init(source: .designSample)).sections
+    return try XCTUnwrap(
+      sections.flatMap(\.items).first { $0.label == "origin/feat/session-restore" })
   }
 
   /// 名前と補足の合計にも満たない幅でも、行は割り当て幅を越えない（狭い窓でカードからはみ出さない）。
   func testRowNeverExceedsTheAllottedWidth() throws {
     let row = WorktreePaletteRow(
-      item: try remoteBranchRow(), selected: false, onTap: {}, onHoverEnter: {})
+      item: try remoteBranchRow(), selected: false, listFocused: true, baseName: nil,
+      mainIsOnDefaultBranch: false, onTap: {}, onHoverEnter: {}, onPickBase: {})
     let allotted: CGFloat = 120
 
     XCTAssertLessThanOrEqual(renderedWidth(row, width: allotted), allotted)

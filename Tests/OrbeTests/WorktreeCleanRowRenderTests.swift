@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// clean の行が**分類器の出した語を実際に描いているか**を画で確かめる。
+/// 掃除の行と下部プレビューが**分類器の出した語を実際に描いているか**を画で確かめる。
 ///
 /// 分類器のテストは「語が到達できる配列に入っている」までしか言えない。View がその配列を読むのを
 /// やめれば語は画面から消えるのに、分類器のテストも gallery（書き出すだけで突合しない）も緑のまま
@@ -14,32 +14,34 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
 
   private let size = NSSize(width: 640, height: 96)
 
-  /// 損失の内訳（`%@ も消えます`）が展開サブラインに描かれている。
+  /// 損失の内訳（`%@ も消えます`）がカーソル行の下部プレビューに描かれている。
   /// 確認群の黄ピルの行は必ず内訳を書く契約であり、消してはいけない側。
-  func testSublineDrawsTheLossNotes() throws {
-    try assertSublineDraws(
+  func testPreviewDrawsTheLossNotes() throws {
+    try assertDraws(
       pick: { !$0.lossNotes.isEmpty },
       strip: { $0.with(lossNotes: []) },
+      render: previewPNG,
       message: "損失の内訳が描かれていない")
   }
 
-  /// 溢れた語（`overflowNotes`）が展開サブラインに描かれている。
-  func testSublineDrawsTheOverflowNotes() throws {
-    try assertSublineDraws(
+  /// 溢れた語（`overflowNotes`）がカーソル行の下部プレビューに描かれている。
+  func testPreviewDrawsTheOverflowNotes() throws {
+    try assertDraws(
       pick: { !$0.overflowNotes.isEmpty },
       strip: { $0.with(overflowNotes: []) },
+      render: previewPNG,
       message: "溢れた語が描かれていない")
   }
 
-  /// 右クラスタ（`chips`）が描かれている。
+  /// 右クラスタ（`chips`）が行に描かれている。
   ///
   /// 到達可能性の不変条件は「`chips` は行の状態によらず常に描かれる」を土台に、そこへ載らなかった
-  /// 語だけをサブラインの有無で数える。**土台が抜けると不変条件そのものが空論になる**のに、
-  /// ここだけテストが支えていなかった。
+  /// 語だけをカーソルを置けるかで数える。**土台が抜けると不変条件そのものが空論になる**。
   func testRowDrawsTheChips() throws {
-    try assertSublineDraws(
+    try assertDraws(
       pick: { !$0.chips.isEmpty },
       strip: { $0.with(chips: []) },
+      render: rowPNG,
       message: "右クラスタが描かれていない")
   }
 
@@ -93,38 +95,48 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
           containment: .patchEquivalent(target: "main"), operation: .none)
       ]).first)
     let model = WorktreeCleanModel()
-    model.enter(rows: [anchor, row])
+    model.apply(rows: [anchor, row])
     XCTAssertEqual(model.cursorRow?.id, anchor.id, "前提: カーソルは対象行に無い")
     return try XCTUnwrap(
       renderPNG(WorktreeCleanRow(model: model, row: row), size: size, dark: true))
   }
 
   /// 「その語を持つ行の画」と「その語だけ抜いた行の画」が違うことを見る。
-  private func assertSublineDraws(
-    pick: (CleanRow) -> Bool, strip: (CleanRow) -> CleanRow, message: String
+  private func assertDraws(
+    pick: (CleanRow) -> Bool, strip: (CleanRow) -> CleanRow,
+    render: ([CleanRow], String) throws -> Data, message: String
   ) throws {
     let rows = DesignSceneFixtures.worktreeCleanOverflowModel().clean.rows
     let target = try XCTUnwrap(
-      rows.first { pick($0) && $0.canExpandSubline }, "対象の語を持つ展開可能な行が fixture に無い")
+      rows.first { pick($0) && $0.group != .inUse }, "対象の語を持つカーソルを置ける行が fixture に無い")
 
-    let drawn = try render(rows, expanding: target.id)
-    let stripped = try render(
-      rows.map { $0.id == target.id ? strip($0) : $0 }, expanding: target.id)
-    let again = try render(
-      rows.map { $0.id == target.id ? strip($0) : $0 }, expanding: target.id)
+    let drawn = try render(rows, target.id)
+    let stripped = try render(rows.map { $0.id == target.id ? strip($0) : $0 }, target.id)
+    let again = try render(rows.map { $0.id == target.id ? strip($0) : $0 }, target.id)
 
     XCTAssertEqual(stripped, again, "前提: 同じ行の描画は決定的（違えば以下の比較が無意味になる）")
     XCTAssertNotEqual(
       drawn, stripped, "\(message)——分類器が受け皿へ入れても、View が読まなければ画面から消える")
   }
 
-  /// 分類を渡してカーソル行を開き、その行だけを描く。
-  private func render(_ rows: [CleanRow], expanding rowID: String) throws -> Data {
+  /// 分類を渡し、対象の行へカーソルを置いたモデル。
+  private func modelWithCursor(on rowID: String, _ rows: [CleanRow]) throws -> WorktreeCleanModel {
     let model = WorktreeCleanModel()
-    model.enter(rows: rows)
-    model.toggle(at: rowID)
+    model.apply(rows: rows)
+    let index = try XCTUnwrap(model.selectableRows.firstIndex { $0.id == rowID })
+    model.move(index)
+    XCTAssertEqual(model.cursorRow?.id, rowID, "前提: 対象の行にカーソルがある")
+    return model
+  }
+
+  private func previewPNG(_ rows: [CleanRow], _ rowID: String) throws -> Data {
+    let model = try modelWithCursor(on: rowID, rows)
+    return try XCTUnwrap(renderPNG(WorktreeCleanPreview(model: model), size: size, dark: true))
+  }
+
+  private func rowPNG(_ rows: [CleanRow], _ rowID: String) throws -> Data {
+    let model = try modelWithCursor(on: rowID, rows)
     let row = try XCTUnwrap(model.rows.first { $0.id == rowID })
-    XCTAssertTrue(model.isExpanded(row), "サブラインが開いた行で比べる")
     return try XCTUnwrap(
       renderPNG(WorktreeCleanRow(model: model, row: row), size: size, dark: true))
   }

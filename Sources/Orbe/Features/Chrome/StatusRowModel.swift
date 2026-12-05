@@ -50,7 +50,10 @@ enum TrafficLights: Equatable {
   var onSelectBoard: () -> Void = {}
   /// タブ `i` をタブごと閉じる（中クリック）。選択切替を挟まない。
   var onCloseTab: (Int) -> Void = { _ in }
-  var onNewTab: () -> Void = {}
+  /// 選んでいるタブの連の右端の「＋」（タブ追加メニューを開く）。
+  var onOpenTabAddMenu: () -> Void = {}
+  /// 行の末尾の `worktree` ボタン（worktree パレットを開く）。
+  var onOpenWorktreePalette: () -> Void = {}
   /// 右端の件数ストリップのクリック（Attention パレットを開く）。
   var onAttentionTap: () -> Void = {}
   /// タブ `from` を挿入先 `to`（タブ index・0…count・**挿入前 index 基準**＝自分を抜く前の並びで数える）へ

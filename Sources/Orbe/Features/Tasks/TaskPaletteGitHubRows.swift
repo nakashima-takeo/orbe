@@ -7,11 +7,6 @@ enum TaskPaletteGitHubRowID: Hashable {
   case more(GitHubItemKind)
 }
 
-/// GitHub タブの絞り込みの札（自分との関係）。
-enum TaskGitHubFilter: Hashable {
-  case assigned, authored, reviewRequested
-}
-
 /// 行に添える、自分との関係の文。
 enum TaskGitHubRelation: Equatable {
   /// 個人宛のレビュー依頼が自分。
@@ -97,7 +92,7 @@ enum TaskPaletteGitHubRows {
     /// 自分（所属チームを含む）にレビューを頼んでいる PR の番号。nil = まだ分からない。
     let reviewRequests: Set<Int>?
     /// オンの札（どれかに当たる項目を出す。空は全件）。
-    let filters: Set<TaskGitHubFilter>
+    let filters: Set<GitHubItemFilter>
     let query: String
     /// 「さらに」で全部を出した区分。
     var expanded: Set<GitHubItemKind>
@@ -115,12 +110,9 @@ enum TaskPaletteGitHubRows {
     let owners = owners(input.tasks)
     var rows: [TaskPaletteGitHubRow] = []
     for kind in [GitHubItemKind.issue, .pr] {
-      let items = (kind == .issue ? input.issues : input.pullRequests)
-        .filter { matches($0, input) }
-        .enumerated().sorted {
-          ($0.element.updatedAt, -$0.offset) > ($1.element.updatedAt, -$1.offset)
-        }
-        .compactMap { itemRow($0.element, owners, input) }
+      let items = GitHubOpenItem.byRecentUpdate(
+        (kind == .issue ? input.issues : input.pullRequests).filter { matches($0, input) }
+      ).compactMap { itemRow($0, owners, input) }
       let loading = input.loading.contains(kind)
       guard !items.isEmpty || loading else { continue }
       rows.append(.header(kind, count: items.count))
@@ -141,7 +133,7 @@ enum TaskPaletteGitHubRows {
 
   static func counts(_ input: Input) -> TaskGitHubFilterCounts {
     let all = input.issues + input.pullRequests
-    let count = { (filter: TaskGitHubFilter) in all.filter { passes($0, filter, input) }.count }
+    let count = { (filter: GitHubItemFilter) in all.filter { passes($0, filter, input) }.count }
     return TaskGitHubFilterCounts(
       assigned: input.login == nil ? nil : count(.assigned),
       authored: input.login == nil ? nil : count(.authored),
@@ -153,13 +145,17 @@ enum TaskPaletteGitHubRows {
     _ item: GitHubOpenItem, login: String?, reviewRequests: Set<Int>?
   ) -> TaskGitHubRelation {
     if let pullRequest = item.pullRequest {
-      if pullRequest.reviewers.contains(where: { isSame($0, login) }) { return .reviewRequestedYou }
+      if pullRequest.reviewers.contains(where: { GitHubOpenItem.isSameLogin($0, login) }) {
+        return .reviewRequestedYou
+      }
       if reviewRequests?.contains(item.number) == true {
         return .reviewRequestedTeam(pullRequest.teams.first)
       }
-      return isSame(item.author, login) ? .authoredByYou : .author(item.author)
+      return GitHubOpenItem.isSameLogin(item.author, login) ? .authoredByYou : .author(item.author)
     }
-    if item.assignees.contains(where: { isSame($0, login) }) { return .assignedYou }
+    if item.assignees.contains(where: { GitHubOpenItem.isSameLogin($0, login) }) {
+      return .assignedYou
+    }
     return item.assignees.first.map(TaskGitHubRelation.assignee) ?? .unassigned
   }
 
@@ -169,8 +165,8 @@ enum TaskPaletteGitHubRows {
   static func selfRole(
     _ item: GitHubOpenItem, login: String?, reviewRequests: Set<Int>?
   ) -> GitHubSelfRole? {
-    guard login != nil, !isSame(item.author, login),
-      !item.assignees.contains(where: { isSame($0, login) })
+    guard login != nil, !GitHubOpenItem.isSameLogin(item.author, login),
+      !item.assignees.contains(where: { GitHubOpenItem.isSameLogin($0, login) })
     else { return nil }
     switch relation(item, login: login, reviewRequests: reviewRequests) {
     case .reviewRequestedYou: return nil
@@ -223,19 +219,9 @@ enum TaskPaletteGitHubRows {
     return item.title.localizedStandardContains(query)
   }
 
-  private static func passes(_ item: GitHubOpenItem, _ filter: TaskGitHubFilter, _ input: Input)
+  private static func passes(_ item: GitHubOpenItem, _ filter: GitHubItemFilter, _ input: Input)
     -> Bool
   {
-    switch filter {
-    case .assigned: item.assignees.contains { isSame($0, input.login) }
-    case .authored: isSame(item.author, input.login)
-    case .reviewRequested: item.kind == .pr && input.reviewRequests?.contains(item.number) == true
-    }
-  }
-
-  /// GitHub の login は大小文字を区別しない。どちらかが分からなければ false。
-  private static func isSame(_ a: String?, _ b: String?) -> Bool {
-    guard let a, let b else { return false }
-    return a.lowercased() == b.lowercased()
+    item.passes(filter, login: input.login, reviewRequests: input.reviewRequests)
   }
 }

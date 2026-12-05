@@ -2,40 +2,39 @@ import XCTest
 
 @testable import Orbe
 
-/// 新しいブランチの作成行・ベースのバー・ベースを選ぶ画面（モデル）。作成行の有無は git の答え（有効な
-/// ブランチ名か）と衝突の規則で決まり、選択は入力の規則に従う。ベースは役割で持ち、組み直しで別の
+/// 新しいブランチの作成行・クイック作成の行・ベースの選択肢・ベースを選ぶ画面（モデル）。作成行の有無は git の
+/// 答え（有効なブランチ名か）と衝突の規則で決まり、選択は入力の規則に従う。ベースは役割で持ち、組み直しで別の
 /// ベースを指さない。壊れると、打った名前で作成できない・別のベースから作る・既存の行を差し置いて
 /// 作成してしまう、のどれかが起きる。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// designSample の衝突の規則（作成先は `~/wt/<slug>`）と、前回・既定・現在が揃ったベースの事実。
+  /// 見本の衝突の規則（作成先は `~/wt/<slug>`）と、前回・既定・現在が揃ったベースの事実。
   func makeCreatableModel(
     previous: String? = "origin/release/0.8", remoteBranchesLanded: Bool = true
   ) -> WorktreePaletteModel {
-    let input = WorktreePaletteSectionBuilder.Input.designSample
-    let p = makeModel(input)
-    p.newBranchRules = newBranchRules(input, remoteBranchesLanded: remoteBranchesLanded)
-    p.baseFacts = WorktreeBaseFacts(
-      previous: previous, defaultBranch: "origin/main", current: "issue/212")
-    p.baseCandidates = [
-      .init(name: "issue/212", relativeDate: "1d", isRemote: false),
-      .init(name: "fix/login-blank", relativeDate: "3d", isRemote: false),
-      .init(name: "origin/main", relativeDate: "1h", isRemote: true),
-      .init(name: "origin/release/0.9", relativeDate: "2d", isRemote: true),
-    ]
-    return p
+    makeModel(creatableSource(previous: previous, remoteBranchesLanded: remoteBranchesLanded))
   }
 
-  /// `input` の列挙から組む衝突の規則（作成先は `~/wt/<slug>`）。
-  func newBranchRules(
-    _ input: WorktreePaletteSectionBuilder.Input, remoteBranchesLanded: Bool = true
-  ) -> WorktreeNewBranchRules {
-    WorktreeNewBranchRules(
-      localBranches: input.localBranches.map(\.name),
-      remoteBranches: input.remoteBranches.map(\.name), remoteBranchesLanded: remoteBranchesLanded,
-      worktreePaths: input.worktrees.map(\.path), template: "~/wt/{slug}",
-      repoPath: NSHomeDirectory() + "/src/orbe")
+  /// 見本の列挙（`edit` で手を入れられる）から組む一覧の元。ベースの事実と提示時の fetch の着地を差し替える。
+  func creatableSource(
+    previous: String? = "origin/release/0.8", current: String? = "feat/issue-212",
+    remoteBranchesLanded: Bool = true,
+    _ edit: (inout WorktreeBranchListBuilder.Input) -> Void = { _ in }
+  ) -> WorktreePaletteSource {
+    let sample = WorktreePaletteRepository.designSample(edit)
+    return .repository(
+      WorktreePaletteRepository(
+        name: sample.name, branches: sample.branches,
+        baseFacts: WorktreeBaseFacts(
+          previous: previous, defaultBranch: "origin/main", current: current),
+        baseCandidates: sample.baseCandidates, defaultBranch: sample.defaultBranch,
+        planner: sample.planner.with(remoteFetchLanded: remoteBranchesLanded),
+        gitHub: sample.gitHub))
+  }
+
+  private var hasCreateRow: (WorktreePaletteModel) -> Bool {
+    { p in p.items.contains { if case .create = $0.kind { true } else { false } } }
   }
 
   /// 打って、その名前への git の答えを返す（provider の配線と同じ順）。
@@ -54,56 +53,63 @@ extension WorktreePaletteTests {
   func testValidNewNameShowsTheCreateRowFirstAndSelectsIt() {
     let p = makeCreatableModel()
     type("feat/base-picker", into: p)
-    XCTAssertEqual(p.visibleSections.first?.title, .newBranch)
+    XCTAssertEqual(p.visibleSections.map(\.title), [.newBranch], "既存の行は無い")
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "feat/base-picker"))
     XCTAssertEqual(p.selectedItem?.action, .createBranch(name: "feat/base-picker"))
-    XCTAssertEqual(
-      p.visibleSections.last?.emptyNote, .worktreePaletteNoMatch, "既存の行が無いことも言う")
   }
 
   /// 一致する既存の行があれば、作成行は出ても既存の行の先頭が選ばれる。
   func testExistingMatchIsSelectedOverTheCreateRow() {
     let p = makeCreatableModel()
-    type("login", into: p)
-    XCTAssertEqual(p.items.first?.action, .createBranch(name: "login"))
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank")
+    type("caret", into: p)
+    XCTAssertEqual(p.items.first?.action, .createBranch(name: "caret"))
+    XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret")
   }
 
-  /// ローカルブランチ（checkout 中を含む）・リモートの行が作るローカル名と同じ名前は作成行を出さない。
+  /// 既存のブランチ名と完全に一致する名前を打つと、先に並ぶ一部一致の行ではなく、その名前の行が選ばれる。
+  func testExactBranchNameIsSelectedOverAnEarlierPartialMatch() {
+    let p = makeModel(
+      creatableSource {
+        $0.localBranches.append(
+          GitBranch(name: "fix/tab-plus-v2", relativeDate: "5d ago", upstream: nil))
+      })
+    type("fix/tab-plus", into: p)
+    XCTAssertEqual(
+      p.labels.first, "fix/tab-plus-v2", "前提: 一部一致の未 checkout のブランチが先に並ぶ")
+    XCTAssertEqual(p.selectedItem?.label, "fix/tab-plus")
+  }
+
+  /// ローカルブランチ（checkout 中を含む）・リモートの行が作るローカル名・リモートブランチの完全な名前と同じ
+  /// 名前は作成行を出さない。
   func testTakenNamesHaveNoCreateRow() {
     let p = makeCreatableModel()
-    for name in ["fix/login-blank", "issue/212", "feat/fetch-progress"] {
+    for name in [
+      "fix/ime-caret", "feat/issue-212", "feat/session-restore", "origin/feat/session-restore",
+    ] {
       type(name, into: p)
-      XCTAssertFalse(
-        p.items.contains { if case .createBranch = $0.action { true } else { false } },
-        "\(name) は作れない")
+      XCTAssertFalse(hasCreateRow(p), "\(name) は作れない")
     }
   }
 
-  /// ローカルブランチと親子になる名前（`fix/login-blank` があるときの `fix`・`fix/login-blank/sub`）は、git の
+  /// ローカルブランチと親子になる名前（`fix/ime-caret` があるときの `fix`・`fix/ime-caret/sub`）は、git の
   /// ref が親子の名前を同時に持てず作成が必ず失敗するので、作成行を出さない。兄弟の名前には出る。
   func testNamesNestingWithALocalBranchHaveNoCreateRow() {
     let p = makeCreatableModel()
-    for name in ["fix", "fix/login-blank/sub"] {
+    for name in ["fix", "fix/ime-caret/sub"] {
       type(name, into: p)
-      XCTAssertFalse(
-        p.items.contains { if case .createBranch = $0.action { true } else { false } },
-        "\(name) は fix/login-blank と親子")
+      XCTAssertFalse(hasCreateRow(p), "\(name) は fix/ime-caret と親子")
     }
-    type("fix/login", into: p)
-    XCTAssertEqual(p.items.first?.action, .createBranch(name: "fix/login"))
+    type("fix/ime", into: p)
+    XCTAssertEqual(p.items.first?.action, .createBranch(name: "fix/ime"))
   }
 
-  /// 作成先が既存の worktree と同じ場所になる名前（`issue-212` と `issue/212` は同じ slug でも、
-  /// ここでは `issue-212` 自体の作成先 `~/wt/issue-212`）は作成行を出さない。
+  /// 作成先が既存の worktree と同じ場所になる名前（`issue-212` の作成先 `~/wt/issue-212`）は作成行を出さない。
   func testNameWhoseDestinationIsAnExistingWorktreeHasNoCreateRow() {
     let p = makeCreatableModel()
     type("issue-212", into: p)
-    XCTAssertFalse(p.items.contains { if case .createBranch = $0.action { true } else { false } })
+    XCTAssertFalse(hasCreateRow(p))
     type("pr/214", into: p)
-    XCTAssertFalse(
-      p.items.contains { if case .createBranch = $0.action { true } else { false } },
-      "pr/214 の作成先は既存の ~/wt/pr-214")
+    XCTAssertFalse(hasCreateRow(p), "pr/214 の作成先は既存の ~/wt/pr-214")
   }
 
   /// 答えがまだ無い間は直前の答えで出すかを決め、名前は今の入力にする（打鍵のたびに消えて出直さない）。
@@ -113,38 +119,38 @@ extension WorktreePaletteTests {
     type("feat/a", into: p)
     type("feat/ab", into: p, valid: nil)
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "feat/ab"), "直前の答え（有効）で出す")
-    XCTAssertTrue(p.isAwaitingBranchNameAnswer)
+    XCTAssertTrue(p.isCreateRowUndecided)
 
     p.applyBranchNameCheck("feat/a", isValid: false)
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "feat/ab"), "古い問いの答えは捨てる")
 
     p.applyBranchNameCheck("feat/ab", isValid: false)
-    XCTAssertTrue(p.items.isEmpty, "今の名前が無効と分かったら消える")
+    XCTAssertFalse(hasCreateRow(p), "今の名前が無効と分かったら消える")
   }
 
   /// 選択を動かした後は、答えの到着で選択を動かさない。
   func testAnswerDoesNotMoveASelectionTheUserMoved() {
     let p = makeCreatableModel()
-    type("login", into: p, valid: nil)
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank")
-    p.applyBranchNameCheck("login", isValid: true)
-    XCTAssertEqual(p.selectedItem?.name, "fix/login-blank", "既存の一致の先頭のまま")
+    type("caret", into: p, valid: nil)
+    XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret")
+    p.applyBranchNameCheck("caret", isValid: true)
+    XCTAssertEqual(p.selectedItem?.label, "fix/ime-caret", "既存の一致の先頭のまま")
 
     p.move(-1)
     XCTAssertEqual(
-      p.selectedItem?.action, .createBranch(name: "login"), "前提: ユーザーが作成行へ動かした")
-    rebuild(p, with: .designSample)
+      p.selectedItem?.action, .createBranch(name: "caret"), "前提: ユーザーが作成行へ動かした")
+    p.setSource(creatableSource())
     XCTAssertEqual(
-      p.selectedItem?.action, .createBranch(name: "login"), "データの到着でも同じ行のまま")
+      p.selectedItem?.action, .createBranch(name: "caret"), "データの到着でも同じ行のまま")
   }
 
   // MARK: - 決定
 
-  /// 作成行の ↵ は、ベースのバーで選んだベースから作る。初期は前回。
+  /// 作成行の ↵ は、下部プレビューで選んでいるベースから作る。初期は前回。
   func testEnterOnTheCreateRowCreatesFromTheSelectedBase() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/base-picker", into: p)
     p.activate()
     XCTAssertEqual(
@@ -154,8 +160,8 @@ extension WorktreePaletteTests {
   /// 前回が無ければ既定（意図のまま渡し、名前の解決は作成の直前）。
   func testInitialBaseIsTheDefaultWithoutAPrevious() {
     let p = makeCreatableModel(previous: nil)
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/x", into: p)
     XCTAssertEqual(p.selectedBaseChoice?.role, .defaultBranch)
     p.activate()
@@ -165,8 +171,8 @@ extension WorktreePaletteTests {
   /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。
   func testEnterBeforeTheAnswerIsHeldThenCreates() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/a", into: p)
     type("feat/quick", into: p, valid: nil)
     p.activate()
@@ -182,7 +188,7 @@ extension WorktreePaletteTests {
   func testHeldEnterDoesNothingWhenTheNameTurnsOutInvalid() {
     let p = makeCreatableModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     type("feat/a", into: p)
     type("feat/a..", into: p, valid: nil)
     p.activate()
@@ -195,8 +201,8 @@ extension WorktreePaletteTests {
   /// 有効と答えが届いたら作る。
   func testTapOnTheCreateRowBeforeTheAnswerIsHeldUntilTheAnswer() throws {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/a", into: p)
     type("feat/ab", into: p, valid: nil)
     let row = try XCTUnwrap(p.items.firstIndex { $0.action == .createBranch(name: "feat/ab") })
@@ -213,8 +219,8 @@ extension WorktreePaletteTests {
   /// ブランチを消しうるため。
   func testNameStartingWithADashNeverCreates() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("D", into: p)
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "D"), "前提: 直前の名前では作成行が出ている")
     var asked: [String] = []
@@ -227,28 +233,52 @@ extension WorktreePaletteTests {
     XCTAssertFalse(p.items.contains { $0.action == .createBranch(name: "-D") })
     p.activate()
     p.activate(at: 0)
-    XCTAssertEqual(executed, [], "作成に進まない")
+    XCTAssertFalse(
+      executed.contains { if case .newBranch = $0 { true } else { false } }, "作成に進まない")
   }
 
   /// 答えを待っていても、一致する既存の行を選んでいれば ↵ はすぐ効く。
   func testEnterOnAnExistingMatchDoesNotWaitForTheAnswer() {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("fix", into: p, valid: nil)
     p.activate()
-    XCTAssertEqual(executed, [.localBranch(name: "fix/login-blank")])
+    XCTAssertEqual(executed, [.localBranch(name: "fix/ime-caret")])
   }
 
-  // MARK: - ベースのバー
+  // MARK: - クイック作成
 
-  /// 選択肢は 前回 / 既定 / 現在 / ほか…。⇧⇥ で巡回し、末尾から先頭へ回る。作成行以外では動かない。
-  func testCycleBaseOnlyOnTheCreateRow() {
+  /// 検索欄が空の間だけ、本体の次にクイック作成の行が出る。↵ は開いた時刻から作った仮の名前を、選んでいる
+  /// ベースから作る。仮の名前は組み直しでは変わらない（下部プレビューに出した名前で作る）。
+  func testQuickCreateRowCreatesTheProvisionalNameFromTheSelectedBase() throws {
+    let p = makeCreatableModel()
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
+    let name = try XCTUnwrap(p.provisionalName)
+    XCTAssertEqual(p.items[1].kind, .quickCreate(name: name))
+    p.move(1)
+    p.cycleBase()
+    p.setSource(creatableSource())
+    XCTAssertEqual(p.provisionalName, name)
+    p.activate()
+    XCTAssertEqual(executed, [.newBranch(name: name, base: .defaultBranch)])
+
+    type("x", into: p)
+    XCTAssertFalse(
+      p.items.contains { if case .quickCreate = $0.kind { true } else { false } },
+      "打つと消える")
+  }
+
+  // MARK: - ベースの選択肢
+
+  /// 選択肢は 前回 / 既定 / 現在 / ほか…。⇧⇥ で巡回し、末尾から先頭へ回る。ベースを選べない行（本体の行など）では動かない。
+  func testCycleBaseWrapsAndIgnoresRowsWithoutBaseChoices() {
     let p = makeCreatableModel()
     XCTAssertEqual(
       p.baseChoices.map(\.role), [.previous, .defaultBranch, .current, .other])
     p.cycleBase()
-    XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "作成行でなければ動かない")
+    XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "本体の行では動かない")
 
     type("feat/x", into: p)
     p.cycleBase()
@@ -261,16 +291,18 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "末尾から先頭へ")
   }
 
-  /// 「ほか…」に止まった ↵ はベースを選ぶ画面を開く（作らない）。
-  func testEnterOnOtherOpensTheBasePicker() {
+  /// 「ほか…」に止まった ↵ と、行の「<ベース> から」のクリックはベースを選ぶ画面を開く（作らない）。
+  func testEnterOnOtherAndTheRowBaseButtonOpenTheBasePicker() {
     let p = makeCreatableModel()
     var executed = 0
-    p.onExecute = { _ in executed += 1 }
+    p.onExecute = { _, _ in executed += 1 }
     type("feat/x", into: p)
-    p.chooseBase(.other)
-    XCTAssertEqual(p.mode, .basePicker, "クリックでも開く")
+    p.enterBasePicker(forRowAt: 0)
+    XCTAssertEqual(p.mode, .basePicker, "クリックで開く")
     p.exitBasePicker()
-    XCTAssertEqual(p.selectedBaseChoice?.role, .other, "esc で戻ると「ほか…」のまま")
+    XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "esc で戻るとベースは変わらない")
+    for _ in 0..<3 { p.cycleBase() }
+    XCTAssertEqual(p.selectedBaseChoice?.role, .other)
     p.activate()
     XCTAssertEqual(p.mode, .basePicker)
     XCTAssertEqual(executed, 0)
@@ -279,28 +311,28 @@ extension WorktreePaletteTests {
   /// 選んだ名前は「ほか…」の直前に出て選ばれ、その名前から作る。
   func testPickedBaseAppearsBeforeOtherAndIsUsed() throws {
     let p = makeCreatableModel()
-    var executed: [WorktreePaletteDestination] = []
-    p.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    p.onExecute = { destination, _ in executed.append(destination) }
     type("feat/x", into: p)
-    p.chooseBase(.other)
+    p.enterBasePicker(forRowAt: 0)
     let picker = try XCTUnwrap(p.basePicker)
-    picker.query = "0.9"
-    XCTAssertEqual(picker.items.map(\.name), ["origin/release/0.9"])
+    picker.query = "mcp"
+    XCTAssertEqual(picker.items.map(\.name), ["feat/mcp-automation"])
     p.submit()
 
     XCTAssertEqual(p.mode, .list)
     XCTAssertEqual(
       p.baseChoices.map(\.role), [.previous, .defaultBranch, .current, .picked, .other])
-    XCTAssertEqual(p.selectedBaseChoice?.name, "origin/release/0.9")
+    XCTAssertEqual(p.selectedBaseChoice?.name, "feat/mcp-automation")
     p.activate()
-    XCTAssertEqual(executed, [.newBranch(name: "feat/x", base: .ref("origin/release/0.9"))])
+    XCTAssertEqual(executed, [.newBranch(name: "feat/x", base: .ref("feat/mcp-automation"))])
   }
 
   /// 既にある選択肢と同じ名前を選んだら、その選択肢にまとまって選ばれる。
   func testPickingAnExistingChoiceSelectsThatChoice() {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.chooseBase(.other)
+    p.enterBasePicker(forRowAt: 0)
     p.basePicker?.query = "origin/main"
     p.submit()
     XCTAssertEqual(p.baseChoices.map(\.role), [.previous, .defaultBranch, .current, .other])
@@ -313,15 +345,13 @@ extension WorktreePaletteTests {
     let p = makeCreatableModel(previous: nil)
     type("feat/x", into: p)
     XCTAssertEqual(p.selectedBaseChoice?.role, .defaultBranch)
-    p.baseFacts = WorktreeBaseFacts(
-      previous: "origin/release/0.8", defaultBranch: "origin/main", current: "issue/212")
+    p.setSource(creatableSource())
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "未選択なら現れた前回を選ぶ")
 
     p.cycleBase()
     p.cycleBase()
     XCTAssertEqual(p.selectedBaseChoice?.role, .current)
-    p.baseFacts = WorktreeBaseFacts(
-      previous: "origin/release/0.8", defaultBranch: "origin/main", current: nil)
+    p.setSource(creatableSource(current: nil))
     XCTAssertEqual(p.selectedBaseChoice?.role, .previous, "現在が消えたら初期規則へ")
   }
 
@@ -331,25 +361,29 @@ extension WorktreePaletteTests {
   func testBasePickerFiltersAndMoves() throws {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.chooseBase(.other)
+    p.enterBasePicker(forRowAt: 0)
     let picker = try XCTUnwrap(p.basePicker)
     XCTAssertEqual(
       picker.items.map(\.name),
-      ["issue/212", "fix/login-blank", "origin/main", "origin/release/0.9"])
+      [
+        "feat/issue-212", "fix/tab-plus", "main", "feat/mcp-automation", "perf/scroll",
+        "fix/ime-caret", "feat/dispatch-delete", "origin/feat/session-restore", "origin/main",
+        "origin/release/0.8",
+      ])
     picker.move(-1)
-    XCTAssertEqual(picker.selectedItem?.name, "origin/release/0.9")
+    XCTAssertEqual(picker.selectedItem?.name, "origin/release/0.8")
     picker.query = "origin"
     XCTAssertEqual(picker.selected, 0)
-    XCTAssertEqual(picker.items.count, 2)
+    XCTAssertEqual(picker.items.count, 3)
   }
 
   /// 行タップはその候補で決まる。
   func testBasePickerTapConfirms() {
     let p = makeCreatableModel()
     type("feat/x", into: p)
-    p.chooseBase(.other)
+    p.enterBasePicker(forRowAt: 0)
     p.confirmBasePick(at: 1)
     XCTAssertEqual(p.mode, .list)
-    XCTAssertEqual(p.selectedBaseChoice?.name, "fix/login-blank")
+    XCTAssertEqual(p.selectedBaseChoice?.name, "fix/tab-plus")
   }
 }

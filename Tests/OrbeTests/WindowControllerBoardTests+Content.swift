@@ -95,15 +95,17 @@ extension WindowControllerBoardTests {
 
   // MARK: - 新しいタブ
 
-  /// ボードから開いた新しいタブは選ばれて見え、隠れたタブの場所でなく Home の root で起きる。
-  func testNewTabFromTheBoardOpensAtHomeRootAndIsShown() throws {
+  /// ボードで ⌘T を押すと（焦点が依頼の欄にあっても）、新しいタブが選ばれて見える。そのタブは、ボードを選ぶ前に選んでいた
+  /// タブの cwd でなく Home の root で起きる。
+  @MainActor func testNewTabFromTheBoardOpensAtHomeRootAndIsShown() throws {
     let wc = WindowController()
     let home = try XCTUnwrap(wc.store.homeIndex)
     wc.switchWorkspace(to: home)
     _ = wc.openTab(workspaceIndex: home, cwd: "/tmp")
     wc.statusModel.onSelectBoard()
+    awaitRequestField(wc)
 
-    wc.newTab()
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("t")))
 
     let opened = try XCTUnwrap(wc.activeTab, "新しいタブが選ばれる")
     XCTAssertEqual(opened.cwd, wc.current.rootPath, "Home の root で起きる")

@@ -30,7 +30,7 @@ struct DragSession {
 /// 掴み状態の遷移（起こす・追従・破棄・確定）。View はここが返す結果を描き、遷移の判断を持たない。
 struct DragState {
   private(set) var session: DragSession?
-  /// タブ集合／連構造の変化で破棄した掴みの startLocation。同じ掴みの後続 onChanged が新しい session を
+  /// `discard()` で破棄した掴みの startLocation。同じ掴みの後続 onChanged が新しい session を
   /// 起こさないためのしるし（別の掴みは startLocation が違う）。
   private(set) var discardedStart: CGPoint?
 
@@ -56,8 +56,8 @@ struct DragState {
     return session
   }
 
-  /// タブ集合／連構造が変わった。掴み中なら破棄する（index が総崩れするため継続は不正で、掴んでいた
-  /// View は構造ごと消えるので onEnded は来ない）。
+  /// タブ集合／連構造が変わった（index が総崩れするため継続は不正で、掴んでいた View は構造ごと消えるので
+  /// onEnded は来ない）か、連内「＋」が別の連へ移った（凍結した幾何と実物が「＋」の幅だけずれる）。掴み中なら破棄する。
   mutating func discard() {
     guard let session else { return }
     discardedStart = session.start
@@ -73,14 +73,15 @@ extension StatusRowView {
   /// `source` の掴み。閾値超過でドラッグに確定し、移動量から挿入先を出してキャレットを更新する。
   /// no-op（同位置）で離しても store 側のガードが弾く。座標空間は `.global`——既定の `.local` だと
   /// startLocation がセルごとの相対座標になり、隣のセルの同じ場所を掴んだ別の掴みと一致しうる。
-  func dragGesture(_ source: DragSession.Source, widths: [CGFloat], segments: [Range<Int>])
-    -> some Gesture
-  {
+  func dragGesture(
+    _ source: DragSession.Source, widths: [CGFloat], segments: [Range<Int>], plusSegment: Int?
+  ) -> some Gesture {
     DragGesture(minimumDistance: dragActivation, coordinateSpace: .global)
       .onChanged { value in
         dragState.track(
           source: source, start: value.startLocation, translation: value.translation.width,
-          geometry: StatusTabLayout.geometry(widths: widths, segments: segments))
+          geometry: StatusTabLayout.geometry(
+            widths: widths, segments: segments, plusSegment: plusSegment))
       }
       .onEnded { _ in
         guard let session = dragState.end() else { return }
@@ -120,13 +121,14 @@ extension StatusRowView {
     return min(max(session.translation, first.x - cell.x), last.maxX - cell.maxX)
   }
 
-  /// 挿入キャレット（幅 2）の左端 x。セル掴みは連内のセル境界、セグメント掴みは隙間の中央に中央合わせする。
+  /// 挿入キャレット（幅 2）の左端 x。セル掴みは連内のセル境界（右端はセルの並びの右端で、連内「＋」の上へは出さない）、
+  /// セグメント掴みは隙間の中央に中央合わせする。
   static func insertionCaretX(_ session: DragSession) -> CGFloat {
     let geo = session.geometry
     let j = session.dropIndex
     let line: CGFloat
     if let seg = session.cellSegment {
-      line = j < seg.range.upperBound ? geo.cells[j].x : seg.maxX
+      line = j < seg.range.upperBound ? geo.cells[j].x : seg.cellsMaxX
     } else if let k = geo.segments.firstIndex(where: { $0.range.lowerBound == j }) {
       line = geo.segments[k].x - Chrome.tabGap / 2
     } else {

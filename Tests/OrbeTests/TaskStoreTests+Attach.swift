@@ -5,7 +5,7 @@ import XCTest
 /// 画面の付け替え・選んで結び付ける `attach`（項目を前の持ち主から外し、選んだタスクの末尾に足す 1 回の変異）。
 ///
 /// 壊れると何が起きるか: 付け替えた項目が前のタスクにも残り、1 項目 1 タスクの不変条件が破れて次の起動で
-/// tasks.json ごと退避される。外した側に記録が残らないと、ブランチの PR が ⌘⇧X を開くたびに前のタスクへ
+/// tasks.json ごと退避される。外した側に記録が残らないと、ブランチの PR がタスク画面を開くたびに前のタスクへ
 /// 付き直る。保存が漏れると、付け替えが再起動で戻る。
 extension TaskStoreTests {
   private func attachLink(_ kind: GitHubItemKind, _ number: Int) throws -> TaskLink {

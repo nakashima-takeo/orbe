@@ -78,7 +78,14 @@ enum SettingDomain {
       let v = try c.decode(Int.self, forKey: key)
       return .int(min(range.upperBound, max(range.lowerBound, v)))
     case .toggle: return .bool(try c.decode(Bool.self, forKey: key))
-    case .enumeration, .pathTemplate: return .string(try c.decode(String.self, forKey: key))
+    case .enumeration: return .string(try c.decode(String.self, forKey: key))
+    case .pathTemplate:
+      let raw = try c.decode(String.self, forKey: key)
+      guard WorktreePathTemplate.validate(raw) == nil else {
+        throw DecodingError.dataCorruptedError(
+          forKey: key, in: c, debugDescription: "invalid worktree path template")
+      }
+      return .string(raw)
     case .launchCommand:
       let raw = try c.decode(String.self, forKey: key)
       guard case .success(let normalized) = AgentLaunchCommand.normalizeAndCheckSyntax(raw) else {

@@ -5,7 +5,7 @@ import XCTest
 /// 結び付いた GitHub の項目の値の置き場（`GitHubItemCache`）の、取り直し・足りない分だけの取得・合流・
 /// 失敗の据え置き。gh は叩かず、撃たれた取得の答えを手で着地させる。
 ///
-/// 壊れると何が起きるか: 開くたびに前回の値が消えると、⌘⇧X の行が毎回番号だけから描き直しになる。
+/// 壊れると何が起きるか: 開くたびに前回の値が消えると、タスク画面の行が毎回番号だけから描き直しになる。
 /// 失敗で値を消すと、オフラインになった途端に分かっていたタイトルや状態が消える。試行を覚えないと、gh の
 /// 無い環境で、打鍵のたびに gh を起こし続ける。取得中の項目を重ねて頼むと、同じ問い合わせが積み上がる。
 @MainActor
@@ -123,7 +123,8 @@ final class GitHubItemCacheTests: OrbeTestCase {
   }
 
   /// 答えを待っているのは、まだ試していない項目と取得中の項目だけ。試して取れなかった項目（gh が無い等）は
-  /// 待たない——タスクから開いた ⌘T は PR のブランチ名を待つ間 ↵ を預かるので、ここが待ち続けると ↵ が効かない。
+  /// 待たない——主が PR であるタスクの `start_task` は head の答えを待ってから作業場を決めるので、キャッシュが
+  /// 「待っている」と答え続けると `start_task` の応答が返らない。
   func testOnlyUntriedAndInFlightItemsAreAwaitingAnAnswer() {
     let fetches = PendingFetches()
     let cache = GitHubItemCache(fetch: fetches.fetch)
@@ -138,8 +139,8 @@ final class GitHubItemCacheTests: OrbeTestCase {
     XCTAssertFalse(cache.isAwaitingAnswer(b), "答えがある")
   }
 
-  /// 取れなかった回は答えを変えないが、「答えを待っているか」は観測で変わったと伝わる。タスクから開いた
-  /// ⌘T はこの観測で PR のブランチ名の待ちを解くので、伝わらないと gh の無い環境で ↵ が預かられたままになる。
+  /// 取れなかった回は答えを変えないが、「答えを待っているか」が変わったことは観測で伝わる。`start_task` はこの変化を
+  /// 観測して PR の head の待ちを解くので、変化が伝わらないと gh の無い環境で `start_task` の応答が返らない。
   func testAFailedQueryIsObservedAsNoLongerAwaitingAnAnswer() {
     let fetches = PendingFetches()
     let cache = GitHubItemCache(fetch: fetches.fetch)

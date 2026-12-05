@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// 4 態: ①要対応 0＝減光 ◐ ②状態変化・待ちが解けた瞬間（`store.transient` が生きている間）＝滲み出しピル
 /// ③収縮後＝◐＋件数（waiting+done のみ） ④クリック＝ドロップダウン（`MenuBarDropdown`）。
-/// ②の間のクリックだけは前面化して行き先へ直行する（agent はそのタブ、タスクは ⌘⇧X でそのタスク）。main スレッド規律
+/// ②の間のクリックだけは前面化して行き先へ直行する（agent はそのタブ、タスクはタスク画面でそのタスク）。main スレッド規律
 /// （AppKit・AttentionStore と同じ）で、monitor / timer / target-action はすべて main で届く。
 ///
 /// ②の開閉は `MenuBarArrivalDriver` が位相として持ち、controller が tween 中だけ 1/60s の

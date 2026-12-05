@@ -8,7 +8,7 @@ import XCTest
 /// **PR の状態は head 単位で畳む**の 3 点を固定する。
 @MainActor
 final class WorktreeCleanFreshnessTests: OrbeTestCase {
-  private var dir: URL!
+  var dir: URL!
 
   override func setUpWithError() throws {
     dir = TestScratch.caseDir
@@ -170,6 +170,48 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
     XCTAssertEqual(provider.branchPRStates.count, 1)
   }
 
+  // MARK: - 削除の終わり
+
+  /// **削除を終えて選択画面へ戻った時点で、消した worktree は掃除の行にも一覧にも無い。** 削除前の分類のまま
+  /// 選択画面へ戻ると、消した行が選べる行（チェック済みのまま）として復活し、次の ⌘↵ の対象に入る。
+  func testDeletedWorktreeIsGoneWhenTheRunReturnsToSelection() throws {
+    try makeWorktree("wt-keep", branch: "feat/keep")
+    try makeWorktree("wt-drop", branch: "feat/drop")
+    let model = WorktreePaletteModel()
+    let provider = makeProvider(model)
+    provider.load()
+    XCTAssertTrue(waitUntil(30) { model.classification != nil && !provider.classificationPending })
+    let drop = try XCTUnwrap(row(model, branch: "feat/drop"))
+    let settled = expectation(description: "settled")
+    // 削除の配線は `WindowController.wireWorktreeClean` と同じ（進捗をモデルへ、終わりで `settleCleanRun`）。
+    model.onCleanExecute = { requests, token in
+      provider.deleteWorktrees(requests, token: token) { progress in
+        switch progress {
+        case .started(let path): model.clean.markRunning(path: path)
+        case .finished(let path, let outcome):
+          model.clean.markFinished(path: path, outcome: outcome)
+        }
+      } completion: {
+        model.settleCleanRun()
+        settled.fulfill()
+      }
+    }
+    let opensDrop = WorktreePaletteAction.open(.directory(path: drop.id))
+    XCTAssertTrue(model.items.contains { $0.action == opensDrop }, "前提: 一覧に wt-drop の行がある")
+    model.selectCategory(.clean)
+    for row in model.clean.checkedRows where row.id != drop.id { model.clean.toggle(at: row.id) }
+    if !model.clean.isChecked(drop) { model.clean.toggle(at: drop.id) }
+    XCTAssertEqual(model.clean.checkedRows.map(\.id), [drop.id], "前提: 消すのは wt-drop だけ")
+
+    model.executeClean()
+    wait(for: [settled], timeout: 30)
+
+    XCTAssertEqual(model.clean.phase, .selecting, "失敗が無ければ選択画面へ戻る")
+    XCTAssertFalse(model.clean.rows.contains { $0.id == drop.id }, "消した行は掃除の行に無い")
+    model.selectCategory(.all)
+    XCTAssertFalse(model.items.contains { $0.action == opensDrop }, "消した worktree は一覧の行にも無い")
+  }
+
   // MARK: - ヘルパ
 
   private static let repository = GitHubRepoName(nameWithOwner: "o/r")
@@ -182,10 +224,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       .found(Self.repository), for: Self.repository, key: repo.commonDir)
   }
 
-  private func makeProvider(_ model: WorktreePaletteModel) -> WorktreePaletteDataProvider {
+  func makeProvider(_ model: WorktreePaletteModel, tabs: [WorktreeTabSnapshot] = [])
+    -> WorktreePaletteDataProvider
+  {
     WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, tabs: tabs, openLists: .idle())
   }
 
   /// `origin` を持ち、push 済みブランチの remote 側が消えている（prune で `[gone]` が立つ）形。
@@ -207,7 +251,7 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       GitRunner.shared.runSync(["branch", "-q", "-D", "feat/gone"], cwd: remote.path).isSuccess)
   }
 
-  private func makeWorktree(_ name: String, branch: String) throws {
+  func makeWorktree(_ name: String, branch: String) throws {
     let path = dir.appendingPathComponent(name).path
     let exists = GitRunner.shared.runSync(
       ["rev-parse", "--verify", "-q", "refs/heads/\(branch)"], cwd: dir.path
@@ -218,14 +262,14 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
     XCTAssertTrue(git(args).isSuccess)
   }
 
-  private func row(_ model: WorktreePaletteModel, branch: String) -> CleanRow? {
+  func row(_ model: WorktreePaletteModel, branch: String) -> CleanRow? {
     model.classification?.first { $0.branch == branch }
   }
 
   /// `fetch --prune` が、返した関数を呼ぶまで着地しない origin を用意する（gh の着地が prune より先に来る実機の順序を
   /// 手元で再現するため）。`uploadpack` を、門で止まるラッパーへ差し替えるだけなので、特別な transport も
   /// ネットワークも要らない。
-  private func makeSlowRemote() throws -> () -> Void {
+  func makeSlowRemote() throws -> () -> Void {
     let remote = TestScratch.caseDir
       .appendingPathComponent("orbe-freshness-slow-\(UUID().uuidString)")
     XCTAssertTrue(

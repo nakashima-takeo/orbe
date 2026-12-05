@@ -32,7 +32,7 @@ enum GitHubRemoteLedger: Equatable {
   struct Resolved: Equatable {
     /// push 先を持たない行（`branch.<名前>.pushRemote`・`remote.pushDefault`・`branch.<名前>.remote` の
     /// どれも無い・ローカルブランチを追跡する）を push 先とみなす remote。fetch を信頼する remote
-    /// （`WorktreePaletteBranchSync.trustedRemote`）とは別の関心で、片方を変えてももう片方は変わらない。
+    /// （`WorktreeBranchSync.trustedRemote`）とは別の関心で、片方を変えてももう片方は変わらない。
     static let defaultRemote = "origin"
 
     /// remote 名 → 値。`nil` = remote の一覧を読めなかった（どの問いにも `unverified` を返す）。
@@ -87,7 +87,7 @@ enum GitHubRemoteLedger: Equatable {
   }
 }
 
-/// ブランチの同一性を求める唯一の口。⌘T の clean の PR の事実とブランチの PR の問い合わせ先が、同じこの型を通る。
+/// ブランチの同一性を求める唯一の口。worktree パレットの掃除の PR の事実とブランチの PR の問い合わせ先が、同じこの型を通る。
 ///
 /// ローカルブランチは（push 先の remote の正式名, ローカル名）。PR の head は自分が push したブランチ
 /// なので、git が push 先として解決する remote がそのリポジトリになる——base（`origin/main`）や積み上げ元を
@@ -108,5 +108,16 @@ struct GitHubBranchIdentities {
   func local(_ name: String) -> GitHubBranchIdentity {
     GitHubRemoteLedger.Resolved.identity(
       resolved.repository(forPushRemote: localBranches[name]?.pushRemote), branch: name)
+  }
+
+  /// リモートブランチ（`origin/feat/x`）。その remote が指すリポジトリの、remote 名を除いた名前のブランチ。remote 名の
+  /// 切り出しは `GitBranch.localName(fromRemote:)` と同じく最初の `/` まで（`/` を含む remote 名は読み違える）。
+  func remote(_ name: String) -> GitHubBranchIdentity {
+    guard let slash = name.firstIndex(of: "/"), let repositories = resolved.repositories else {
+      return .unverified
+    }
+    return GitHubRemoteLedger.Resolved.identity(
+      repositories[String(name[..<slash])] ?? .unverified,
+      branch: GitBranch.localName(fromRemote: name))
   }
 }

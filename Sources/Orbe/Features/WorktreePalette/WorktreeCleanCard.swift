@@ -1,68 +1,11 @@
 import SwiftUI
 
-/// worktree パレットのカードの clean モードの中身（ヘッダ中身・リスト部・フッター）。器は `WorktreePaletteCard` が持つ。
+/// worktree パレットの掃除の中身（右ペインの一覧・下部プレビュー・フッターの中央）。コンテナは `WorktreePaletteCard` が持つ。
 ///
-/// 3 画面（選択 / 削除中 / 一部失敗）は**同じ器の中身が入れ替わるだけ**で、枠・`❯`・高さの契約は共通。
+/// 3 画面（選択 / 削除中 / 一部失敗）は**同じコンテナの中身が入れ替わるだけ**で、枠・`❯`・高さの契約は共通。
 /// 画面の別は `WorktreeCleanModel.phase` が状態から導き、View は保存フラグを持たない。
 
-/// clean のヘッダ中身（見出し＋右のピル）。`❯` と枠は両モード共通なので器の側にある。
-struct WorktreeCleanHeader: View {
-  @Bindable var model: WorktreeCleanModel
-  @Environment(\.localization) private var l10n
-
-  var body: some View {
-    HStack(spacing: Theme.Space.step + Theme.Space.hair) {
-      (Text("clean").foregroundStyle(Color.theme.textPrimary)
-        + Text(" — " + subtitle).foregroundStyle(Color.theme.textMuted))
-        .font(Font.theme.title)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      Spacer(minLength: Theme.Space.step)
-      switch model.phase {
-      case .selecting:
-        pill(
-          l10n.format(.worktreeCleanSelected, model.selectedCount), Color.theme.tintAccent,
-          .theme.accentPrimary)
-        Text(l10n.string(.worktreeCleanBack))
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-          .lineLimit(1)
-          .fixedSize()
-      case .deleting:
-        // 分子は決着した件数（成功＋失敗）。分母が総数なので、成功だけだと ✓/✕ の付いた行と食い違う。
-        pill(
-          l10n.format(.worktreeCleanProgress, model.settledCount, model.totalCount),
-          Color.theme.tintAccent, .theme.accentPrimary)
-      case .failed:
-        pill(
-          l10n.format(.worktreeCleanTally, model.doneCount, model.failedCount),
-          CleanTone.danger.fill, CleanTone.danger.foreground)
-      }
-    }
-  }
-
-  /// 見出しの後半。件数はすべて実行順の配列から導く（リテラルの件数を持たない）。
-  private var subtitle: String {
-    switch model.phase {
-    case .selecting: return l10n.string(.worktreeCleanSubtitle)
-    case .deleting: return l10n.string(.worktreeCleanDeletingTitle)
-    case .failed: return l10n.format(.worktreeCleanDoneTitle, model.failedCount)
-    }
-  }
-
-  private func pill(_ text: String, _ background: Color, _ foreground: Color) -> some View {
-    Text(text)
-      .font(Font.theme.meta)
-      .foregroundStyle(foreground)
-      .lineLimit(1)
-      .fixedSize()
-      .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
-      .padding(.vertical, Theme.Space.hair + 1)
-      .background(Capsule().fill(background))
-  }
-}
-
-/// clean のリスト部。選択画面は群見出し付きの全 worktree、削除中と一部失敗は**選んだ行だけ**が
+/// 掃除の一覧。選択画面は群見出し付きの全 worktree、削除中と一部失敗は**選んだ行だけ**が
 /// 実行順に並ぶ（未選択は畳んで非表示・群見出しは出さない）。
 struct WorktreeCleanList: View {
   @Bindable var model: WorktreeCleanModel
@@ -85,20 +28,14 @@ struct WorktreeCleanList: View {
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 0) {
           if model.phase == .selecting {
             selection
           } else {
             run
           }
         }
-        .padding(Theme.Space.note)
-        .background(
-          GeometryReader { geometry in
-            Color.clear.preference(
-              key: WorktreePaletteContentHeightKey.self, value: geometry.size.height)
-          }
-        )
+        .padding(6)
       }
       .scrollIndicators(.automatic)
       .onChange(of: model.scrollTargetID, initial: true) {
@@ -108,9 +45,9 @@ struct WorktreeCleanList: View {
     }
   }
 
-  /// 選択画面。**空の群は見出しごと出さない**（list モードの規約と同じ）。
+  /// 選択画面。**空の群は見出しごと出さない**。
   /// 分類が 1 行も出ていない間は、一覧の初回ロードと同じスケルトン行で空フレームを埋める
-  /// ——clean は即座に開き、行は prune 後の分類が着地してから一度に出る。
+  /// ——掃除は即座に開き、行は prune 後の分類が返ってから一度に出る。
   @ViewBuilder private var selection: some View {
     if model.rows.isEmpty && model.classificationPending {
       ForEach(Array(WorktreePaletteSkeletonRow.widths.enumerated()), id: \.offset) { _, width in
@@ -144,49 +81,51 @@ struct WorktreeCleanList: View {
   /// 群見出し（選択対象外・大文字・極小・letterSpacing 1）。caution だけ警告色。
   private func sectionLabel(_ key: L10nKey, warn: Bool, first: Bool) -> some View {
     Text(l10n.string(key).uppercased())
-      .font(Font.theme.paneSegment)
+      .font(Font.theme.sectionLabel)
       .tracking(Theme.Typography.trackingLabel)
       .foregroundStyle(warn ? Color.theme.stateWaiting : Color.theme.textMuted)
-      .padding(.top, first ? Theme.Space.step : 10)
+      .padding(.top, first ? 3 : 7)
       .padding(.horizontal, 10)
       .padding(.bottom, 3)
   }
 }
 
-/// clean のフッター。画面ごとに案内が入れ替わる（効かない操作の案内を残さない）。
-struct WorktreeCleanFooter: View {
+/// 掃除のフッターの中央。画面ごとに案内が入れ替わる（効かない操作の案内を残さない）。選択画面の削除の予告は
+/// クリックでも実行でき、0 件では押せない。
+struct WorktreeCleanFooterCenter: View {
   @Bindable var model: WorktreeCleanModel
   let onExecute: () -> Void
-  let onClose: () -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: Theme.Space.beat) {
-      switch model.phase {
-      case .selecting:
-        Spacer(minLength: Theme.Space.step)
-        hint(l10n.string(.worktreeCleanKeyHint))
-        button(executeLabel, enabled: model.canExecute) { onExecute() }
-      case .deleting:
-        // 終端はここで言い切る（未選択の行は畳んだまま実行が終わる）。
-        Text(l10n.string(.worktreeCleanCollapsedNote))
-          .font(Font.theme.meta)
+    switch model.phase {
+    case .selecting:
+      HStack(spacing: 0) {
+        Text(l10n.string(.worktreeCleanSelectHint) + " · ")
           .foregroundStyle(Color.theme.textMuted)
+          .fixedSize()
+        Text(executeLabel)
+          .foregroundStyle(model.canExecute ? Color.theme.accentBright : Color.theme.textMuted)
           .lineLimit(1)
           .truncationMode(.tail)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        hint(l10n.string(.worktreeCleanCancelHint))
-      case .failed:
-        Spacer(minLength: Theme.Space.step)
-        hint(l10n.string(.worktreeCleanRetryAll))
-        button(l10n.string(.worktreeCleanClose), enabled: true) { onClose() }
+          .contentShape(Rectangle())
+          .onTapGesture { if model.canExecute { onExecute() } }
       }
+    case .deleting:
+      // 分子は完了した件数（成功＋失敗）。分母が総数なので、成功だけだと ✓/✕ の付いた行と食い違う。
+      Text(
+        l10n.format(.worktreeCleanProgress, model.settledCount, model.totalCount) + " · "
+          + l10n.string(.worktreeCleanCollapsedNote)
+      )
+      .foregroundStyle(Color.theme.textMuted)
+    case .failed:
+      (Text(l10n.format(.worktreeCleanTally, model.doneCount, model.failedCount))
+        .foregroundStyle(CleanTone.danger.foreground)
+        + Text(" · " + l10n.string(.worktreeCleanRetryAll)).foregroundStyle(Color.theme.textMuted))
     }
-    .padding(.horizontal, Theme.Space.bar)
-    .padding(.vertical, Theme.Space.step + Theme.Space.hair)
   }
 
-  /// 実行ボタンの文言（＝実行の総量）。ブランチも消える行が選ばれているときだけ内訳を付ける
+  /// 削除の予告（＝実行の総量）。ブランチも消える行が選ばれているときだけ内訳を付ける
   /// ——0 件の内訳はノイズなので、無いときは worktree 数だけを言う。
   ///
   /// 件数付きの名詞は**断片として `plural` で組んでから**テンプレートへ差す（`%@` は損失の内訳と
@@ -203,28 +142,76 @@ struct WorktreeCleanFooter: View {
       other: .worktreeCleanExecuteBranchesOther)
     return l10n.format(.worktreeCleanExecuteWithBranches, worktrees, branches)
   }
+}
 
-  /// 狭窓で最初に譲るのはキーヒント（実行ボタンは効く操作なので削らない）。
-  private func hint(_ text: String) -> some View {
-    Text(text)
-      .font(Font.theme.meta)
-      .foregroundStyle(Color.theme.textMuted)
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .layoutPriority(1)
+/// 掃除の下部プレビュー（選択画面だけ）。カーソル行の名前とブランチ、行に載ったチップと、チップの枠（最大 2 枚）に載らなかった語、
+/// 失うものの内訳を出す。チェックした確認群（消えるものがある群）の行のうちブランチを持つ行では、ブランチの扱い（`残す` / `削除`。`⇧⇥` と
+/// クリックで切り替え）を出す。
+struct WorktreeCleanPreview: View {
+  @Bindable var model: WorktreeCleanModel
+  @Environment(\.localization) private var l10n
+  @Environment(\.chromeFontResolver) private var fontResolver
+
+  var body: some View {
+    if let row = model.cursorRow {
+      WorktreePalettePreviewFrame {
+        HStack(spacing: 7) {
+          (fontResolver.text(row.name, base: Theme.Typography.chrome)
+            .foregroundStyle(Color.theme.textPrimary)
+            + Text(" · ").foregroundStyle(Color.theme.textMuted)
+            + fontResolver.text(row.meta, base: Theme.Typography.chrome)
+            .foregroundStyle(Color.theme.textMuted))
+            .font(Font.theme.chrome)
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Spacer(minLength: Theme.Space.step)
+          HStack(spacing: 5) {
+            ForEach(row.chips + row.overflowNotes) { WorktreeCleanChip(chip: $0) }
+          }
+          .fixedSize()
+        }
+        if !row.lossNotes.isEmpty {
+          Text(l10n.format(.worktreeCleanLossNote, lossNote(row)))
+            .font(Font.theme.meta)
+            .foregroundStyle(Color.theme.stateWaiting)
+            .lineLimit(2)
+        }
+        if model.canChooseBranch(row), let branch = row.branch {
+          branchChoice(row, branch)
+        }
+      }
+    }
   }
 
-  private func button(_ text: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-    Text(text)
-      .font(Font.theme.paneRow)
-      .foregroundStyle(Color.theme.accentBright)
-      .lineLimit(1)
-      .fixedSize()
-      .padding(.horizontal, Theme.Space.beat)
-      .padding(.vertical, 3)
-      .background(Capsule().fill(Color.theme.accentPrimary.opacity(0.16)))
-      .opacity(enabled ? 1 : Theme.Opacity.disabled)
+  private func lossNote(_ row: CleanRow) -> String {
+    row.lossNotes.map { WorktreeCleanChip.text($0, l10n) }.joined(separator: " · ")
+  }
+
+  /// `ブランチ <名前>:` ＋ `残す` / `削除` ＋ `⇧⇥`。
+  private func branchChoice(_ row: CleanRow, _ branch: String) -> some View {
+    HStack(spacing: Theme.Space.step) {
+      Text(l10n.format(.worktreeCleanBranchLabel, branch))
+        .foregroundStyle(Color.theme.textMuted)
+        .lineLimit(1)
+        .truncationMode(.middle)
+      segment(.worktreeCleanBranchKeep, choice: .keep, row: row)
+      segment(.worktreeCleanBranchDelete, choice: .delete, row: row)
+      Text("⇧⇥")
+        .font(Font.theme.sectionLabel)
+        .foregroundStyle(Color.theme.textMuted)
+        .fixedSize()
+      Spacer(minLength: 0)
+    }
+    .font(Font.theme.meta)
+    .padding(.top, 4)
+    .overlay(alignment: .top) {
+      Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
+    }
+  }
+
+  private func segment(_ key: L10nKey, choice: CleanBranchChoice, row: CleanRow) -> some View {
+    CleanCapsule(text: l10n.string(key), active: model.branchChoice(of: row) == choice)
       .contentShape(Capsule())
-      .onTapGesture { if enabled { action() } }
+      .onTapGesture { model.chooseBranch(choice) }
   }
 }

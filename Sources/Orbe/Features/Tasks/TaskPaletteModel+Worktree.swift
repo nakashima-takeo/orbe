@@ -1,6 +1,6 @@
 import Foundation
 
-/// タスクの作業の場所に関わる操作（そのタスクのための agent を開く・agent のタブへ移る）。
+/// タスクの作業の場所に関わる操作（agent を開く・agent のタブへ移る）。
 extension TaskPaletteModel {
   /// タスクの worktree で動いている agent（状態を問わない。右の欄の agent の場所と ↵ でタブへ移る先）。
   func agent(of task: TaskItem) -> WorktreeAgentActivity.Agent? {
@@ -8,7 +8,7 @@ extension TaskPaletteModel {
   }
 
   /// そのタスクのための agent を開く（行と右の欄の ⌘↵、GitHub タブと提案タブの ⌘↵）。待ちが解けて会話を続きから始められる
-  /// タスクなら続きから始め、そうでなければそのタスクのための ⌘T を開く。完了のタスクでも同じ。選ぶ状態では何もしない。
+  /// タスクなら続きから始め、そうでなければ worktree パレットを開く。完了のタスクでも同じ。選ぶ状態では何もしない。
   func openAgent(forTask id: Int) {
     guard pick == nil else { return }
     leaveEditingForAction()

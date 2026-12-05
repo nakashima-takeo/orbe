@@ -6,8 +6,7 @@ import Foundation
 /// 足り、安全確認は 1 つでも落ちれば safe に入らない——初期チェックに入る行は必ず全確認を通っている。
 enum WorktreeCleanClassifier {
 
-  /// 分類の入力（各レーンが別々に着地するので、揃った順に埋めて渡す。`WorktreePaletteSectionBuilder.Input`
-  /// と同じ流儀）。
+  /// 分類の入力（各レーンが別々に着地するので、揃った順に埋めて渡す）。
   struct Input {
     var worktrees: [GitWorktree] = []
     var localBranches: [GitBranch] = []
@@ -20,7 +19,8 @@ enum WorktreeCleanClassifier {
     var branchPRStates: [String: BranchPRState] = [:]
     /// path → 分類レーンの実測。無い worktree は「判定できなかった」として扱う。
     var probes: [String: WorktreeCleanProbe] = [:]
-    /// まだプローブが飛んでいる path。この行は「必要な事実が揃っていない」ので選べない。
+    /// 行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている path（未発行を
+    /// 含む）。この行は「必要な事実が揃っていない」ので選べない。
     var probingPaths: Set<String> = []
     var tabs: [TabOccupancy] = []
   }
@@ -44,19 +44,19 @@ enum WorktreeCleanClassifier {
         case .loaded(let loaded): prs = loaded
         case .fetching, .failed: prs = []
         }
+        let picked = WorktreeBranchPullRequests(prs)
         let openPR: CleanOpenPR
         switch prState {
         case .fetching: openPR = .pending
         case .failed: openPR = .unverified
-        case .loaded:
-          openPR = prs.first { $0.state == "OPEN" }.map { .open($0.number) } ?? CleanOpenPR.none
+        case .loaded: openPR = picked.open.map { .open($0.number) } ?? CleanOpenPR.none
         }
         return WorktreeCleanFacts(
           path: worktree.path, branch: worktree.branch, head: worktree.head,
           isMain: worktree.isMain, isPrunable: worktree.isPrunable,
           lockReason: worktree.lockReason, upstream: local?.upstream?.short,
           track: local?.upstream?.track,
-          closedPR: prs.first { $0.state != "OPEN" }.map {
+          closedPR: picked.settled.map {
             WorktreeCleanPR(number: $0.number, isMerged: $0.state == "MERGED", base: $0.baseRefName)
           },
           openPR: openPR,
@@ -69,9 +69,8 @@ enum WorktreeCleanClassifier {
   /// gh ヒント由来の追加比較先（path → `["origin/<base>"]`）。証明はローカルなので、
   /// `origin/<base>` がローカルに実在し（`remoteBranchNames`）、既定のローカル名と異なる場合だけ足す
   /// ——嘘・欠損の base は入口で落ち、残っても cherry の不成立で確認群のままに倒れる。
-  /// PR の選択は `rows()` と同一規約（worktree のブランチごとの一覧の、最新の非 OPEN が MERGED のとき
-  /// だけ）で、同じ一覧を読む。対象は main worktree 以外・ブランチのある worktree（detached は PR の
-  /// head になり得ない）。
+  /// PR の選択は `rows()` と同じ `WorktreeBranchPullRequests` を通る（最新の非 OPEN が MERGED のときだけ）。
+  /// 対象は main worktree 以外・ブランチのある worktree（detached は PR の head になり得ない）。
   static func extraContainmentTargets(
     worktrees: [GitWorktree], branchPullRequests: [String: [GitHubBranchPR]],
     remoteBranchNames: Set<String>, defaultBranch: String
@@ -80,7 +79,7 @@ enum WorktreeCleanClassifier {
     var out: [String: [String]] = [:]
     for worktree in worktrees where !worktree.isMain {
       guard let branch = worktree.branch,
-        let pr = branchPullRequests[branch]?.first(where: { $0.state != "OPEN" }),
+        let pr = branchPullRequests[branch].flatMap({ WorktreeBranchPullRequests($0).settled }),
         pr.state == "MERGED",
         pr.baseRefName != defaultLocal, remoteBranchNames.contains("origin/\(pr.baseRefName)")
       else { continue }
@@ -97,7 +96,7 @@ enum WorktreeCleanClassifier {
     }
   }
 
-  /// safe 群の件数（list モードの `候補 N 件` バッジの元。リテラルを持たない）。
+  /// safe 群の件数（左レールの `掃除` の件数）。
   static func candidateCount(_ rows: [CleanRow]) -> Int {
     rows.filter { $0.group == .safe }.count
   }
@@ -185,11 +184,11 @@ enum WorktreeCleanClassifier {
   private static func cluster(
     _ f: WorktreeCleanFacts, _ group: CleanGroup, _ axes: AxisSet
   ) -> (chips: [CleanChip], overflow: [CleanChip]) {
-    // merged PR チップが立つ行では `.mergedInto` はピル枠を争わずサブライン（overflow）へ降りる
-    // ——「PR #N merged → base」と同じ「merged」を 2 枚並べない。空いた枠は次の事実（[gone] 等）
-    // が rest から埋める。
+    // merged PR チップが立つ行では `.mergedInto`（PR のマージ先と違う相手のもの。同じ相手なら軸B が
+    // 名乗らない）はピル枠を争わず下部プレビュー（overflow）へ降りる——「PR #N merged → base」と同じ
+    // 「merged」を枠に 2 枚並べない。空いた枠は次の事実（[gone] 等）が rest から埋める。
     //
-    // **降ろすのは重複する `.mergedInto` だけ。** 軸B の他の語は「merged」を名乗らないので PR チップと
+    // **降ろすのは `.mergedInto` だけ。** 軸B の他の語は「merged」を名乗らないので PR チップと
     // 重複せず、枠を争ったまま残る。
     let hasMergedPR = axes.b.contains {
       if case .mergedPR = $0 { return true }
@@ -249,7 +248,8 @@ enum WorktreeCleanClassifier {
   ///
   /// `.onRemote` は**マージ済みの行では出さない**——マージされていれば remote に在ることは含意され、
   /// 含意される語を重ねると読む側の判断材料が増えないまま行が混む。結果として
-  /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。
+  /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。同じ理由で、
+  /// merged PR のマージ先と同じ相手の `merged → \<X\>` も名乗らない（違う相手なら別の事実なので名乗る）。
   private static func axisB(_ f: WorktreeCleanFacts) -> [CleanChip] {
     guard f.branch != nil else { return [] }
     let contained = isContained(f.containment)
@@ -257,6 +257,7 @@ enum WorktreeCleanClassifier {
     // track が空（＝upstream と一致）のどちらか。
     var isOnRemote = f.upstream != nil && f.track == nil
     var isMerged = false
+    var mergedPRBase: String?
     var out: [CleanChip] = []
     if case .unmerged(let count) = f.containment { out.append(.ownCommits(count)) }
     // 確かめて居ると分かった PR だけを名乗る（`.pending` / `.unverified` は知らないことを語らない）。
@@ -265,11 +266,12 @@ enum WorktreeCleanClassifier {
     if let ahead = ahead(f.track), ahead > 0, !contained { out.append(.remoteAhead(ahead)) }
     if let pr = f.closedPR, pr.isMerged {
       out.append(.mergedPR(pr.number, base: pr.base))
+      mergedPRBase = pr.base
       isMerged = true
     }
     switch f.containment {
     case .patchEquivalent(let target), .reachable(mergedInto: .some(let target)):
-      out.append(.mergedInto(label(target)))
+      if label(target) != mergedPRBase { out.append(.mergedInto(label(target))) }
       isMerged = true
     case .reachable(mergedInto: nil):
       isOnRemote = true
@@ -337,53 +339,12 @@ enum WorktreeCleanClassifier {
 
   // MARK: - タブ占有の帰属
 
-  /// タブ群を worktree のパスへ帰属させる。
-  ///
-  /// - 両辺を `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が
-  ///   symlink で、OSC 7 の pwd と `git worktree list` のパスが素では一致しない）。
-  /// - タブ行のセグメント所属（`TerminalTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の
-  ///   帰属判定。こちらは `git worktree list` への最長前置一致なので、submodule や入れ子 repo に
-  ///   いるタブは親 worktree の占有に数えつつ、タブ行では自身のキーで別セグメントになりうる。
-  /// - 子ディレクトリにいるタブも占有とみなす。判定は**パス構成要素単位**の前置一致で、
-  ///   文字列 prefix ではない（`/a/foo` が `/a/foobar` に誤ヒットする）。
-  /// - worktree が入れ子になっている構成があるので**最も長く一致した worktree に帰属**させる
-  ///   （1 つのタブを親と子の両方の占有にしない）。
-  /// - 同じ worktree に複数のタブが居たら `AgentRollup.priorityOrder` で状態を 1 つに畳む。
+  /// タブ群を worktree のパスへ帰属させる（規則は `WorktreeTabAssignment`）。同じ worktree に複数のタブが
+  /// 居たら `AgentRollup.priorityOrder` で状態を 1 つに畳む。
   static func occupancies(worktreePaths: [String], tabs: [TabOccupancy])
     -> [String: TabOccupancy]
   {
-    let normalized = worktreePaths.map { ($0, components($0)) }
-    var out: [String: TabOccupancy] = [:]
-    for tab in tabs {
-      let tabComponents = components(tab.cwd)
-      let owner =
-        normalized
-        .filter { isPrefix($0.1, of: tabComponents) }
-        .max { $0.1.count < $1.1.count }
-      guard let owner else { continue }
-      out[owner.0] = merge(out[owner.0], tab)
-    }
-    return out
-  }
-
-  /// 同じ worktree を占めるタブの状態を 1 つに畳む（waiting > working > done > その他）。
-  private static func merge(_ current: TabOccupancy?, _ next: TabOccupancy) -> TabOccupancy {
-    guard let current else { return next }
-    return priority(next.agentState) < priority(current.agentState) ? next : current
-  }
-
-  private static func priority(_ state: String?) -> Int {
-    guard let state, let index = AgentRollup.priorityOrder.firstIndex(of: state) else {
-      return AgentRollup.priorityOrder.count
-    }
-    return index
-  }
-
-  private static func components(_ path: String) -> [String] {
-    GitWorktreeRoot.normalizedPath(path).split(separator: "/").map(String.init)
-  }
-
-  private static func isPrefix(_ prefix: [String], of path: [String]) -> Bool {
-    prefix.count <= path.count && Array(path.prefix(prefix.count)) == prefix
+    WorktreeTabAssignment.assign(tabs, cwd: \.cwd, to: worktreePaths)
+      .compactMapValues { WorktreeTabAssignment.foremost($0, state: \.agentState) }
   }
 }

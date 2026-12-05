@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ行 View の判断ロジック——描くセグメント列の既定、ドラッグ並び替えの挿入先・追従・キャレット、
+/// タブ行 View の判断ロジック——描くセグメント列の既定、連内「＋」を置く連、ドラッグ並び替えの挿入先・追従・キャレット、
 /// 掴み状態の遷移（破棄と commit）。`StatusRowView` の非描画関数を、掴み開始時に固定する幾何
 /// （`StatusTabLayout.geometry`）を与えて直接呼ぶ。
 ///
@@ -20,18 +20,20 @@ final class StatusRowViewTests: OrbeTestCase {
 
   /// 幅 100 のセル 6 枚: 連 [0,1,2]（バー）・単独 [3]・連 [4,5]（バー）。
   /// x: セル bar,bar+100,bar+200 ｜ 連 0 = 0…bar+300 ｜ 単独 3 = そこから +gap の 100 幅
-  /// ｜ 連 2 = そのさらに +gap から bar+200 幅。
-  private var geometry: StatusTabLayout.Geometry {
+  /// ｜ 連 2 = そのさらに +gap から bar+200 幅（連内「＋」を置く連があれば、その連の右端に「＋」の幅が加わる）。
+  private func geometry(plusSegment: Int? = nil) -> StatusTabLayout.Geometry {
     StatusTabLayout.geometry(
-      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6])
+      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6],
+      plusSegment: plusSegment)
   }
 
   private func session(
-    _ source: Orbe.DragSession.Source, translation: CGFloat = 0, dropIndex: Int = 0
+    _ source: Orbe.DragSession.Source, translation: CGFloat = 0, dropIndex: Int = 0,
+    plusSegment: Int? = nil
   ) -> Orbe.DragSession {
     Orbe.DragSession(
-      source: source, start: .zero, geometry: geometry, translation: translation,
-      dropIndex: dropIndex)
+      source: source, start: .zero, geometry: geometry(plusSegment: plusSegment),
+      translation: translation, dropIndex: dropIndex)
   }
 
   // MARK: - 描くセグメント列
@@ -42,6 +44,16 @@ final class StatusRowViewTests: OrbeTestCase {
     XCTAssertEqual(
       TabStrip(titles: ["a", "b", "c"], segments: [0..<2, 2..<3]).ranges, [0..<2, 2..<3],
       "流し込まれた連はそのまま")
+  }
+
+  /// 連内「＋」は、選んでいるタブを含む連に置く（1 枚の連も同じ）。ボード・タブ 0 枚・範囲外の選択では置かない。
+  func testPlusSegmentIsTheSegmentOfTheSelectedTab() {
+    let strip = TabStrip(titles: ["a", "b", "c"], segments: [0..<2, 2..<3])
+    XCTAssertEqual(strip.segmentIndex(of: .tab(1)), 0)
+    XCTAssertEqual(strip.segmentIndex(of: .tab(2)), 1, "1 枚の連")
+    XCTAssertNil(strip.segmentIndex(of: .board))
+    XCTAssertNil(strip.segmentIndex(of: .empty))
+    XCTAssertNil(strip.segmentIndex(of: .tab(3)))
   }
 
   // MARK: - セルの掴み（自セグメントの中だけ）
@@ -72,14 +84,16 @@ final class StatusRowViewTests: OrbeTestCase {
     XCTAssertEqual(StatusRowView.cellOffset(session(.tab(1), translation: -1000)), -100, "左端で張り付く")
   }
 
-  /// セル掴みのキャレットは連内のセル境界（右端は連の右端）に中央合わせ（幅 2 → 左端は line − 1）。
+  /// セル掴みのキャレットは連内のセル境界（右端はセルの並びの右端で、連内「＋」の上へは出さない）に中央合わせ
+  /// （幅 2 → 左端は line − 1）。
   func testCellCaretSitsOnCellBoundaryWithinSegment() {
     XCTAssertEqual(
       StatusRowView.insertionCaretX(session(.tab(1), dropIndex: 0)), bar - 1, "先頭セルの左端")
     XCTAssertEqual(
       StatusRowView.insertionCaretX(session(.tab(1), dropIndex: 2)), bar + 200 - 1, "セル 2 の左端")
     XCTAssertEqual(
-      StatusRowView.insertionCaretX(session(.tab(1), dropIndex: 3)), bar + 300 - 1, "連の右端")
+      StatusRowView.insertionCaretX(session(.tab(1), dropIndex: 3, plusSegment: 0)), bar + 300 - 1,
+      "連の右端は連内「＋」の手前")
   }
 
   // MARK: - 掴み状態の遷移
@@ -100,16 +114,16 @@ final class StatusRowViewTests: OrbeTestCase {
   /// （startLocation が違う）は起こせる。
   func testDiscardedDragNeitherResumesNorCommits() {
     var state = DragState()
-    state.track(source: .tab(1), start: CGPoint(x: 10, y: 5), translation: 8, geometry: geometry)
+    state.track(source: .tab(1), start: CGPoint(x: 10, y: 5), translation: 8, geometry: geometry())
     XCTAssertNotNil(state.session, "前提: 掴んでいる")
 
     state.discard()
     XCTAssertNil(state.session, "破棄で掴みは消える")
-    state.track(source: .tab(1), start: CGPoint(x: 10, y: 5), translation: 40, geometry: geometry)
+    state.track(source: .tab(1), start: CGPoint(x: 10, y: 5), translation: 40, geometry: geometry())
     XCTAssertNil(state.session, "同じ掴みの続きでは復活しない")
     XCTAssertNil(state.end(), "破棄後の onEnded は commit しない")
 
-    state.track(source: .tab(2), start: CGPoint(x: 99, y: 5), translation: 0, geometry: geometry)
+    state.track(source: .tab(2), start: CGPoint(x: 99, y: 5), translation: 0, geometry: geometry())
     XCTAssertEqual(state.session?.source, .tab(2), "別の掴みは起こせる")
     XCTAssertEqual(state.end()?.source, .tab(2), "その掴みは commit される")
     XCTAssertNil(state.session, "commit 後は畳まれる")
