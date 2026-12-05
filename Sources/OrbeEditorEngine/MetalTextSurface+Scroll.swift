@@ -193,7 +193,7 @@ extension MetalTextSurface {
     let lineCount = text.lineCount
     var top = limits.clampedY(position)
     var height = limits.viewport.y
-    if arrangement.stacked {
+    if stackPlace != nil {
       top = max(0, position.y)
       height = min(rows.totalHeight(lineCount: lineCount), position.y + height) - top
       guard height > 0 else { return .empty }

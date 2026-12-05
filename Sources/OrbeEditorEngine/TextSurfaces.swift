@@ -11,12 +11,14 @@ public func makeMetalTextSurface(
   return MetalTextSurface(style: style, omittedLabel: omittedLabel)
 }
 
-/// Metal で描く面の並びを作る唯一の入口。並びが描くつまみ（色と幅）と見出しの下の影（色）は見え方 `style` の俯瞰の値を
-/// 使う。Metal の装置が取れない環境では nil。
+/// Metal で描く面の並びを作る唯一の入口。俯瞰の出し方は `overview`。並びが描くつまみ（色と幅）と見出しの下の影（色）は
+/// 見え方 `style` の俯瞰の値を、文書の形の上端の余白は `style` の値を使う。Metal の装置が取れない環境では nil。
 @MainActor
-public func makeMetalSurfaceStack(style: TextSurfaceStyle) -> (any SurfaceStack)? {
+public func makeMetalSurfaceStack(style: TextSurfaceStyle, overview: StackOverview)
+  -> (any SurfaceStack)?
+{
   guard RenderThread.device != nil else { return nil }
-  return MetalSurfaceStack(style: style)
+  return MetalSurfaceStack(style: style, overview: overview)
 }
 
 /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は（閉じた面を

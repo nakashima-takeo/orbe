@@ -93,7 +93,8 @@ final class EditorDiffPerfTests: OrbeTestCase {
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
     document.hunkLimit = EditorDiff.hunkLimit
-    let stack = try XCTUnwrap(makeMetalSurfaceStack(style: style) as? MetalSurfaceStack)
+    let stack = try XCTUnwrap(
+      makeMetalSurfaceStack(style: style, overview: .thumbs) as? MetalSurfaceStack)
     stack.viewStateDidChange(
       size: CGSize(width: 568 * 2 + 1, height: 700), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

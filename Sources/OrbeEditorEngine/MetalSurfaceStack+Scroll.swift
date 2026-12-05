@@ -16,19 +16,22 @@ struct CommittedSections {
 extension MetalSurfaceStack {
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
-  /// 面の幅と、並びの高さから見出しの高さを引いた高さ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の
-  /// 中で面が置いた位置を含む）を当てた値。
+  /// 面の本文の幅と、並びの高さから帯の高さを引いた高さ）。俯瞰を描く面の範囲は、横の範囲の端が並びと同じになる最も長い
+  /// 行の幅も持つ。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の中で面が置いた位置を含む）を当てた値。
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
     let top = top(of: surface) ?? 0
     let placed = surface.transaction?.scrollTo.map { SIMD2($0.x, $0.y + top) } ?? pendingPosition
     let shown = place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: limits(), place: placed
-    ).position
+      at: t, shift: anchorShift(at: t), limits: limits(), place: placed)
     var limits = ScrollPhysics.Limits()
     (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
-    return (SIMD2(limits.wraps ? 0 : shown.x, shown.y - top), limits)
+    if surface.arrangement.placing.overview {
+      limits.longestLine = shown.limits.longestLine - shown.limits.viewport.x + limits.viewport.x
+    }
+    let position = shown.position
+    return (SIMD2(limits.wraps ? 0 : position.x, position.y - top), limits)
   }
 
   /// 位置 `p`（載っている面 `surface` の座標）を、並びの範囲に収める。
@@ -52,13 +55,13 @@ extension MetalSurfaceStack {
     ).position
   }
 
-  /// PageUp・PageDown——並びの見えている高さ（上端に留まった見出しの下から数える）から 1 行を残した量ずつ。
+  /// PageUp・PageDown——並びの見えている高さ（上端に留まった帯の下から数える）から 1 行を残した量ずつ。
   func scrollPages(_ pages: Int) {
     let line = limits().lineHeight
     let y = shownPosition.y
     let top = geometry.sections(from: y, to: y).lowerBound
-    let header = sections.indices.contains(top) ? sections[top].header?.height ?? 0 : 0
-    scrollBy(Double(pages) * max(line, Double(size.height) - header - line))
+    let band = sections.indices.contains(top) ? sections[top].band : 0
+    scrollBy(Double(pages) * max(line, Double(size.height) - band - line))
   }
 
   func scrollLines(_ lines: Int) {

@@ -32,7 +32,7 @@ final class EditorDiffListStepTests: OrbeTestCase {
     let surfaces = EditorSurfaces(
       registry: base.registry, make: base.make,
       makeStack: {
-        let stack = (base.makeStack() as? MetalSurfaceStack).map(StackRecorder.init)
+        let stack = (base.makeStack($0) as? MetalSurfaceStack).map(StackRecorder.init)
         recorder = stack
         return stack
       }, language: base.language, batch: { transactMetalTextSurfaces($0, then: $1) })

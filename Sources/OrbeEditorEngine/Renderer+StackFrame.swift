@@ -73,7 +73,11 @@ extension Renderer {
         material: material, scroll: frame(material), baselines: place.scroll.baselines)
       let geometry = stackGeometry(material)
       let y = assembled.scroll.position.y
-      for index in geometry.sections(from: y, to: y + Double(material.size.height)) {
+      // 文書の形の区画は、端を越えて引いている間も見えているものとして描く。
+      let shown =
+        material.overview == .document
+        ? 0..<geometry.count : geometry.sections(from: y, to: y + Double(material.size.height))
+      for index in shown {
         add(index, geometry, place, to: &assembled)
       }
       assembled.headers.sort { !$0.stuck && $1.stuck }
@@ -82,9 +86,11 @@ extension Renderer {
     }
   }
 
-  /// コマの位置と範囲での縦横のつまみ（→ `StackThumb`）。
+  /// コマの位置と範囲での縦横のつまみ（→ `StackThumb`。文書の形では無い）。
   static func thumbs(_ frame: StackFrame) -> [(axis: StackThumb.Axis, rect: CGRect)] {
-    guard let palette = frame.material.palette else { return [] }
+    guard frame.material.overview == .thumbs, let palette = frame.material.palette else {
+      return []
+    }
     return StackThumb.Axis.allCases.compactMap { axis in
       StackThumb.make(
         axis, size: frame.material.size, thickness: palette.thumbThickness,
@@ -93,7 +99,7 @@ extension Renderer {
     }
   }
 
-  /// 区画の上端——区画の高さ（見出しの高さと中身の高さの和。面は縦の並びの高さ、左右の面は高い方）を上から足して出す。
+  /// 区画の上端——区画の高さ（帯の高さと中身の高さの和。面は縦の並びの高さ、左右の面は高い方）を上から足して出す。
   private func stackGeometry(_ material: PlaceMaterial) -> StackGeometry {
     let height = { (id: Int) in self.slot(id).map(Self.contentHeight) ?? 0 }
     return StackGeometry(
@@ -105,29 +111,30 @@ extension Renderer {
           case .surface(let id): height(id)
           case .pair(let left, let right): max(height(left), height(right))
           }
-        return (section.header?.height ?? 0) + body
+        return section.band + body
       }, scale: Double(material.scale))
   }
 
   /// 見えている区画 `index` を、コマの元に足す。見出しと中身の置き方は main の当たりの判定と同じ式（→
   /// `StackGeometry.placement`）で出し、区画の中身は、中身を見せる上端から区画の下端（最後の区画は並びの下端）までに切り取る。
+  /// 文書の形の面は切り取らず、view の全体に描く（俯瞰の列と上端の影は view の上端から描き、行を上端の余白で隠すのは面）。
   private func add(
     _ index: Int, _ geometry: StackGeometry, _ place: PlaceSlot, to frame: inout StackFrame
   ) {
     let material = frame.material
     let section = material.sections[index]
     let height = Double(material.size.height)
-    let headerHeight = section.header?.height ?? 0
-    let placed = geometry.placement(
-      of: index, header: headerHeight, position: frame.scroll.position.y)
+    let band = section.band
+    let placed = geometry.placement(of: index, header: band, position: frame.scroll.position.y)
     let bottom = min(height, placed.bottom)
-    if let header = section.header {
+    if let shadow = section.header {
       frame.headers.append(
         StackedHeader(
-          picture: material.headers[index], y: placed.headerTop, height: header.height,
-          bottom: bottom, shadow: header.shadow == .always || placed.stuck, stuck: placed.stuck))
+          picture: material.headers[index], y: placed.headerTop, height: band,
+          bottom: bottom, shadow: shadow == .always || placed.stuck, stuck: placed.stuck))
     }
-    let clip = placed.bodyTop...max(placed.bodyTop, bottom)
+    let clip =
+      material.overview == .document ? 0...height : placed.bodyTop...max(placed.bodyTop, bottom)
     func mount(_ id: Int, _ x: Double) {
       guard let slot = slot(id) else { return }
       let taken = slot.material.take()
@@ -148,7 +155,7 @@ extension Renderer {
     case .picture:
       if let picture = material.pictures[index] {
         frame.pictures.append(
-          StackedPicture(picture: picture, top: placed.top + headerHeight, clip: clip))
+          StackedPicture(picture: picture, top: placed.top + band, clip: clip))
       }
     case .none, .space:
       break

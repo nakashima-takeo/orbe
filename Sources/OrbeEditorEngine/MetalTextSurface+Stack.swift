@@ -20,12 +20,7 @@ extension MetalTextSurface {
     RenderThread.shared.perform { renderer in
       if stack == nil { renderer.mount(id, on: own) } else { renderer.unmount(id) }
     }
-    transact {
-      arrangement.stacked = stack != nil
-      if stack == nil { arrangement.stackInset = 0 }
-      let arrangement = arrangement
-      write { $0.arrangement = arrangement }
-    }
+    if stack == nil { setPlacement(PlacingArrangement(overview: true, inset: config.topInset)) }
     if stack == nil {
       if let view = ownPlace.viewIfLoaded {
         view.stateDidChange()
@@ -36,11 +31,11 @@ extension MetalTextSurface {
     if place.appearance.name != resolvedAppearance { appearanceDidChange() }
   }
 
-  /// 並びの区画の見出しの高さ `inset` を上端の余白にする（上端に留まった見出しの下から見せ、描く）。
-  func setStackInset(_ inset: CGFloat) {
-    guard arrangement.stackInset != inset else { return }
+  /// 置き場が渡す配置 `placing` を置く（俯瞰を描くかと、上端の帯の高さ）。
+  func setPlacement(_ placing: PlacingArrangement) {
+    guard arrangement.placing != placing else { return }
     transact {
-      arrangement.stackInset = inset
+      arrangement.placing = placing
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
     }

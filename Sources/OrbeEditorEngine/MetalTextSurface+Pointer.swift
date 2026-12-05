@@ -19,8 +19,10 @@ struct PointerHit {
 }
 
 extension MetalTextSurface {
-  /// 点（flipped、pt）の上の俯瞰の区画。横スクロールバーは横に続く本文があるときだけ。
+  /// 点（flipped、pt）の上の俯瞰の区画（置き場が俯瞰を描かせていなければ nil）。横スクロールバーは横に続く本文がある
+  /// ときだけ。
   func overviewArea(at point: CGPoint) -> OverviewPointer.Area? {
+    guard arrangement.placing.overview else { return nil }
     let layout = surfaceLayout
     if layout.verticalScrollbar.contains(point) { return .vertical }
     if layout.minimap.contains(point) { return .minimap }

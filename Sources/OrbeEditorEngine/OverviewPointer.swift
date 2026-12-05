@@ -7,7 +7,11 @@ import OrbeEditorCore
 /// 材料に書き、帯・つまみの上かと濃さは描画スレッドが決める。
 @MainActor
 final class OverviewPointer {
-  weak var surface: MetalTextSurface?
+  /// 俯瞰を描く面が載っている置き場。
+  weak var place: SurfacePlace?
+
+  /// 俯瞰を描く面（→ `SurfacePlace.overviewSurface`）。
+  var surface: MetalTextSurface? { place?.overviewSurface }
 
   /// 俯瞰の区画。
   enum Area {

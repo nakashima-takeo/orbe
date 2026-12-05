@@ -40,8 +40,8 @@ final class MetalTextSurface: TextSurface {
   var place: SurfacePlace { stackPlace ?? ownPlace }
   /// 配色と絵を解いた外観（→ `appearanceDidChange`。置き場を替えたとき、行き先の外観と違えば解き直す）。
   var resolvedAppearance: NSAppearance.Name?
-  /// 上端の余白（面の並びに載っている間は、区画の見出しの高さ）。
-  var topInset: CGFloat { arrangement.topInset(config.topInset) }
+  /// 上端の帯の高さ（→ `PlacingArrangement`）。
+  var topInset: CGFloat { arrangement.placing.inset }
   var view: NSView { ownPlace.view }
   var responder: NSView { ownPlace.view }
   weak var delegate: TextSurfaceDelegate? {
@@ -137,6 +137,7 @@ final class MetalTextSurface: TextSurface {
         id: id, boxes: SurfaceBoxes(material: material, placement: placement), config: config)
     }
     appearanceDidChange()
+    setPlacement(PlacingArrangement(overview: true, inset: style.topInset))
   }
 
   isolated deinit {

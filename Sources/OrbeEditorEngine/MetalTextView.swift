@@ -19,7 +19,7 @@ final class MetalTextView: TextSurfaceInputView {
   weak var place: SurfacePlace? {
     didSet {
       pointer.surface = surface
-      overview.surface = surface
+      overview.place = place
     }
   }
   /// 点を持たない出来事を受ける面（キーの行き先の面）。点を持つ出来事は点の下の面が受ける（→ `SurfacePlace.surface(at:)`）。

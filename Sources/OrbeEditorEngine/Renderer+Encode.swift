@@ -116,22 +116,32 @@ extension Renderer {
     _ commands: MTLCommandBuffer
   ) {
     let instances = InstanceWriter(buffer: buffer)
-    if let layer = pass.minimapLayer, !built.minimap.decorations.isEmpty {
-      let descriptor = MTLRenderPassDescriptor()
-      descriptor.colorAttachments[0].texture = layer
-      descriptor.colorAttachments[0].loadAction = .clear
-      descriptor.colorAttachments[0].storeAction = .store
-      descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-      guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
-      Self.setTarget(encoder, size: (layer.width, layer.height))
-      instances.shapes(built.minimap.decorations, encoder, pass)
-      encoder.endEncoding()
-    }
-    guard let encoder = beginPass(into: texture, pass, commands) else { return }
+    guard encodeMinimapLayer(built, instances, pass, commands),
+      let encoder = beginPass(into: texture, pass, commands)
+    else { return }
     encodeLayers(
       built, instances, encoder, pass,
       clip: MTLScissorRect(x: 0, y: 0, width: texture.width, height: texture.height))
     encoder.endEncoding()
+  }
+
+  /// ミニマップの装飾を、画面外の 1 枚に描く命令を積む（装飾が無ければ何もしない）。積めなければ false。
+  func encodeMinimapLayer(
+    _ built: FrameBuilder, _ instances: InstanceWriter, _ pass: Pass, _ commands: MTLCommandBuffer
+  ) -> Bool {
+    guard let layer = pass.minimapLayer, !built.minimap.decorations.isEmpty else { return true }
+    let descriptor = MTLRenderPassDescriptor()
+    descriptor.colorAttachments[0].texture = layer
+    descriptor.colorAttachments[0].loadAction = .clear
+    descriptor.colorAttachments[0].storeAction = .store
+    descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else {
+      return false
+    }
+    Self.setTarget(encoder, size: (layer.width, layer.height))
+    instances.shapes(built.minimap.decorations, encoder, pass)
+    encoder.endEncoding()
+    return true
   }
 
   /// 描く先 `texture` を消す色で消して、描く命令を積み始める。

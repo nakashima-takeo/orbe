@@ -99,7 +99,7 @@ final class EditorDiffList {
     makeDiff: @escaping (EditorDiff.Key) throws -> EditorDiff
   ) throws {
     precondition(shape == .files || files.count == 1, "個別の差分の並びは区画が 1 つ")
-    guard let stack = surfaces.makeStack() else { throw EditorSurfaceError.noMetalDevice }
+    guard let stack = surfaces.makeStack(.thumbs) else { throw EditorSurfaceError.noMetalDevice }
     self.shape = shape
     self.lead = shape == .files ? lead : nil
     self.files = files

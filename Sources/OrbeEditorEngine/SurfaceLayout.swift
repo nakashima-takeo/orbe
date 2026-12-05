@@ -15,15 +15,16 @@ struct SurfaceLayout: Equatable, Sendable {
   let scrollbarWidth: CGFloat
   let horizontalScrollbarHeight: CGFloat
 
-  /// `stacked` は面の並びに載っている面（縦スクロールバーの列を取らない。ミニマップを出す構成の面は載らない）。
+  /// `drawsOverview` は置き場が面に俯瞰を描かせるか（描かせなければ、縦スクロールバーの列を取らない。そのときミニマップを
+  /// 出す構成の面は置き場に載らない）。
   init(
     size: CGSize, gutter: GutterColumns, cell: CGFloat, overview: SurfaceConfig.Overview,
-    showsMinimap: Bool, stacked: Bool = false
+    showsMinimap: Bool, drawsOverview: Bool
   ) {
     self.size = size
     self.gutter = gutter
     let column = gutter.width
-    let scrollbar = stacked ? 0 : min(overview.scrollbarWidth, max(0, size.width))
+    let scrollbar = drawsOverview ? min(overview.scrollbarWidth, max(0, size.width)) : 0
     scrollbarWidth = scrollbar
     if showsMinimap {
       let minimap = MinimapLayout.width(
@@ -96,7 +97,7 @@ extension SurfaceConfig {
     SurfaceLayout(
       size: size, gutter: gutter(lineCount: lineCount, rows: rows, arrangement: arrangement),
       cell: cell, overview: overview, showsMinimap: arrangement.showsMinimap,
-      stacked: arrangement.stacked)
+      drawsOverview: arrangement.placing.overview)
   }
 
   /// 行番号の列の配置。番号の列はどれも、最小の幅か、列の最大の番号が右の余白を残して収まる幅の広い方（最小の幅と余白は
@@ -127,13 +128,8 @@ struct SurfaceArrangement: Equatable, Sendable {
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
-  /// 面の並びに載っている（俯瞰・上端の影を描かず、右端のスクロールバーの列を取らない）。
-  var stacked = false
-  /// 面の並びに載っている間の上端の余白——区画の見出しの高さ（上端に留まった見出しが覆う帯）。
-  var stackInset: CGFloat = 0
-
-  /// 上端の余白（並びに載っていなければ見え方の値 `topInset`）。
-  func topInset(_ topInset: CGFloat) -> CGFloat { stacked ? stackInset : topInset }
+  /// 置き場が渡す配置（表示の構成を置き直しても変わらない）。
+  var placing = PlacingArrangement()
 
   init() {}
 
@@ -151,6 +147,14 @@ struct SurfaceArrangement: Equatable, Sendable {
     }
     foldBand = presentation.foldBand.map(FoldBandArrangement.init)
   }
+}
+
+/// 置き場が面へ渡す配置——俯瞰を描くか（描けば、右端の縦スクロールバーの列と、表示の構成が出すならミニマップの列を取り、
+/// 俯瞰と上端の影を描く）と、上端の帯の高さ（行はその下に潜る。俯瞰を描く置き場では見え方の上端の余白、つまみの並びでは
+/// 区画の見出しの高さ）。
+struct PlacingArrangement: Equatable, Sendable {
+  var overview = false
+  var inset: CGFloat = 0
 }
 
 /// 帯の、配置と描き方に効くもの（pt。色は `FramePalette.foldBand`、アイコンは材料の `foldBandIcons`）。書体は不変で、Core

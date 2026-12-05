@@ -45,7 +45,7 @@ final class SurfaceStackTests: EngineTestCase {
     let (stack, a) = (stacked.stack, stacked.a)
     a.surface.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     stack.setSections([], layout: StackLayout())
-    XCTAssertFalse(a.surface.arrangement.stacked)
+    XCTAssertTrue(a.surface.arrangement.placing.overview)
     XCTAssertTrue(a.surface.place === a.surface.ownPlace)
     let shot = try pixelShot(a)
     XCTAssertTrue(shot.rowHasInk(4 + 9), "外した面は自分の view に、上端の余白の下から描かれる")
@@ -86,7 +86,7 @@ extension EngineTestCase {
   func makeStack(a: String, b: String, height: Double) throws -> Stacked {
     let a = try openForStack(a)
     let b = try openForStack(b)
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: height), scale: 2, space: FrameMaterial.defaultSpace,
@@ -107,7 +107,7 @@ extension EngineTestCase {
   func stackPair(_ left: MetalTextSurface, _ right: MetalTextSurface, size: CGSize)
     -> MetalSurfaceStack
   {
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: size.width * 2 + 1, height: size.height), scale: 2,

@@ -10,7 +10,8 @@ extension MetalTextSurface {
       (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
       "差し込みと畳みはミニマップを出していない面にだけ置く")
     precondition(
-      stackPlace == nil || !presentation.showsMinimap, "並びに載っている面は、ミニマップを出さない構成の面")
+      !presentation.showsMinimap || stackPlace?.stack?.overview != .thumbs,
+      "つまみの並びに載っている面は、ミニマップを出さない構成の面")
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
@@ -149,10 +150,9 @@ extension MetalTextSurface {
     let previousBand = self.presentation.foldBand
     transact {
       self.presentation = presentation
-      let (stacked, inset) = (self.arrangement.stacked, self.arrangement.stackInset)
+      let placing = arrangement.placing
       arrangement = SurfaceArrangement(presentation)
-      arrangement.stacked = stacked
-      arrangement.stackInset = inset
+      arrangement.placing = placing
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }

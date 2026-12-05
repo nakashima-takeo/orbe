@@ -154,9 +154,10 @@ final class SurfacePlace {
     }
   }
 
-  /// 俯瞰の上の区画（面が俯瞰を描いていなければ nil）。
-  func overviewArea(at point: CGPoint) -> OverviewPointer.Area? {
-    surface?.overviewArea(at: point)
+  /// 俯瞰を描く面——全体に載っている面か、文書の形の並びに載っている面（無ければ nil）。
+  var overviewSurface: MetalTextSurface? {
+    if let stack { return stack.overview == .document ? stack.mounted.first : nil }
+    return surface
   }
 
   // MARK: - スクロール

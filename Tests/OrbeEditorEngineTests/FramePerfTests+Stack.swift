@@ -136,7 +136,7 @@ extension FramePerfTests {
         ? StackSection(id: index, body: .surface(surfaces[index / every].surface))
         : StackSection(id: index, body: .space(estimatedHeight: 40))
     }
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: true)
