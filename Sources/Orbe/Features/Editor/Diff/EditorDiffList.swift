@@ -114,6 +114,10 @@ final class EditorDiffList {
         highlight: StackLayout.DividerHighlight(
           color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
     stack.delegate = self
+    (self.lead as? EditorDiffLead)?.redraw = { [weak self] in
+      guard let self, let lead = self.lead else { return }
+      self.stack.redrawZone(lead)
+    }
     for key in files { headers[key] = makeHeader(key) }
     stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
@@ -186,10 +190,11 @@ final class EditorDiffList {
     stack.close()
   }
 
-  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ）。用意している差分 1 つへ配る。
+  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ）。先頭の絵の区画と、用意している差分 1 つへ配る。
   func setWatching(_ on: Bool) {
     guard watching != on else { return }
     watching = on
+    (lead as? EditorDiffLead)?.setWatching(on)
     for diff in prepared.values {
       if on { diff.beginWatching() } else { diff.endWatching() }
     }

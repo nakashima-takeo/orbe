@@ -22,16 +22,17 @@ final class PrCommentBodies {
   private struct Request {
     let width: CGFloat
     let comments: [Comment]
-    let suggestion: PrCommentBody.Suggestion
+    let suggestion: PrCommentBody.Suggestion?
   }
 
   /// 裏で組んでいる。
   var isTypesetting: Bool { typesetting != nil }
 
-  /// 本文の幅 `width` と提案の段の材料 `suggestion` で組んだコメント `comments` の本文。覚えに無いコメントは裏で組み始め、
-  /// その間はほかの幅で組んだ同じ本文を返す（どの幅でも組んでいなければ返さない）。返した本文の幅が `width` と違うことがある。
+  /// 本文の幅 `width` と提案の段の材料 `suggestion`（無ければ、提案の段をコードブロックとして組む）で組んだコメント
+  /// `comments` の本文。覚えに無いコメントは裏で組み始め、その間はほかの幅で組んだ同じ本文を返す（どの幅でも組んでいなければ
+  /// 返さない）。返した本文の幅が `width` と違うことがある。
   func bodies(
-    _ comments: [Comment], suggestion: PrCommentBody.Suggestion, width: CGFloat
+    _ comments: [Comment], suggestion: PrCommentBody.Suggestion?, width: CGFloat
   ) -> [String: PrCommentBody] {
     if widths.last != width, let used = widths.firstIndex(of: width) {
       widths.append(widths.remove(at: used))
@@ -50,7 +51,7 @@ final class PrCommentBodies {
   }
 
   private func request(
-    _ comments: [Comment], suggestion: PrCommentBody.Suggestion, width: CGFloat
+    _ comments: [Comment], suggestion: PrCommentBody.Suggestion?, width: CGFloat
   ) {
     guard typesetting == nil else {
       wanted = Request(width: width, comments: comments, suggestion: suggestion)

@@ -22,6 +22,8 @@ extension Theme.Layout {
   static let editorBarChipFilledGap: CGFloat = 7
   /// ブランチ名の読める下限の字数（先頭のこの字数と「…」より狭くならない）。中ほどの札と、PR の概要のブランチの札。
   static let editorBarChipReadablePrefix = 4
+  /// 区切りの縦線の高さ（幅は hairline、左右の空きは `Theme.Space.note`）。上のバーと、PR の概要のブランチの行。
+  static let editorBarSeparator: CGFloat = 16
   /// アイコンのボタン（26 角）——大きさ・角丸・印の大きさ。
   static let editorBarIconButton: CGFloat = 26
   static let editorBarIconButtonRadius: CGFloat = 7
@@ -50,4 +52,6 @@ extension Theme.Opacity {
   static let editorBarActionFill: Double = 0.24
   static let editorBarActionOpen: Double = 0.36
   static let editorBarActionBorder: Double = 0.6
+  /// 区切りの縦線（`EditorStyle.hairline` の α）。
+  static let editorBarSeparator: Double = 0.15
 }

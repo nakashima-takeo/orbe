@@ -75,6 +75,19 @@ extension Theme.Layout {
   static let editorPrBranchChipPadX: CGFloat = 8
   static let editorPrBranchChipRadius: CGFloat = 6
   static let editorPrOverviewGlyph: CGFloat = 12
+  /// 概要の行の中の間——頭の行とブランチの行の部品の間 8・頭文字の丸と名前の間 6・追加と削除の行数の間 6・状態の札の点と字の
+  /// 間 6・ブランチの札の印と名前の間 5・ずれの文の前の空き 6。区分の中の上の空き——題 8・ブランチの行 10・次の行へ送った
+  /// ずれの文 8・説明 12。
+  static let editorPrOverviewMetaGap: CGFloat = 8
+  static let editorPrOverviewAvatarGap: CGFloat = 6
+  static let editorPrOverviewLinesGap: CGFloat = 6
+  static let editorPrPillDotGap: CGFloat = 6
+  static let editorPrOverviewChipGlyphGap: CGFloat = 5
+  static let editorPrOverviewDriftLeading: CGFloat = 6
+  static let editorPrOverviewTitleTop: CGFloat = 8
+  static let editorPrOverviewBranchTop: CGFloat = 10
+  static let editorPrOverviewDriftTop: CGFloat = 8
+  static let editorPrOverviewDescriptionTop: CGFloat = 12
   /// 概要の区分の見出し（上 16・最小の高さ 24・間 8）、状態の表（上 8・角丸 10・行の最小の高さ 40・間 12・左 14 右 10・
   /// 項目名の幅 64・値の幅 152 と印との間 7・印 13・詳細の間 8）、レビュアーの札（高さ 22・左 3 右 10・間 6）、チェックの一覧の
   /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・上下 6・左右 10・角丸 10・間 8・頭文字の丸 26・
@@ -112,6 +125,8 @@ extension Theme.Layout {
   static let editorPrTodoAuthorGap: CGFloat = 8
   static let editorPrTodoTextLine: CGFloat = 18
   static let editorPrTodoPlaceLine: CGFloat = 16
+  /// 未解決のスレッドの行の場所の字の、ホバーの下線の基線からの下がり。
+  static let editorPrTodoUnderlineOffset: CGFloat = 2
   /// 上のバーの印（PR の札のブランチ名の間の →・「レビュー」のボタンの吹き出し）の大きさと、ボタンの印と数の間。
   static let editorPrBarGlyph: CGFloat = 12
   static let editorPrBarCountGap: CGFloat = 3
@@ -324,6 +339,9 @@ extension Theme.Opacity {
   /// 概要の状態の表と未解決のスレッドの行の地、レビュアーの札の地（どれも `surfaceInk` の α）。
   static let editorPrStatusGround: Double = 0.045
   static let editorPrReviewerChip: Double = 0.07
+  /// 概要の状態の札の地（札の色の α）とブランチの札の地（`EditorStyle.fill` の α）。
+  static let editorPrPillGround: Double = 0.17
+  static let editorPrBranchChip: Double = 0.07
   /// 提案の段の頭の地（`surfaceInk` の α）と枠（`borderInk` の α）。
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15
