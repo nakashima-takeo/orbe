@@ -238,13 +238,13 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(collapsedPreferred.first?.identity.pid, 200)
   }
 
-  private func makeIPv4(_ raw: String) -> in_addr {
+  func makeIPv4(_ raw: String) -> in_addr {
     var addr = in_addr()
     _ = raw.withCString { inet_pton(AF_INET, $0, &addr) }
     return addr
   }
 
-  private func makeIPv6(_ raw: String) -> in6_addr {
+  func makeIPv6(_ raw: String) -> in6_addr {
     var addr = in6_addr()
     _ = raw.withCString { inet_pton(AF_INET6, $0, &addr) }
     return addr
@@ -334,10 +334,13 @@ extension BrowserLiveCoreTests {
     defer { eofListener.stop() }
     eofListener.start { fd in
       defer { Darwin.close(fd) }
+      var reqBuf = [UInt8](repeating: 0, count: 1024)
+      _ = Darwin.recv(fd, &reqBuf, reqBuf.count, 0)
       let partial = "HTTP/1.1 200 OK\r\nContent-Type: text/html"
       _ = partial.utf8CString.withUnsafeBufferPointer { ptr in
         Darwin.send(fd, ptr.baseAddress, partial.utf8.count, 0)
       }
+      _ = Darwin.shutdown(fd, SHUT_WR)
     }
     XCTAssertEqual(
       prober.probe(
