@@ -39,7 +39,7 @@ final class SurfaceStackUpdateTests: EngineTestCase {
 
     stack.updateSections(
       [StackSection(id: 1, body: .space(estimatedHeight: 100))], layout: StackLayout())
-    XCTAssertTrue(a.surface.place === a.surface.ownPlace, "空きにした区画の面は自分の置き場へ戻る")
+    XCTAssertNil(a.surface.place, "空きにした区画の面は並びから外れる")
     XCTAssertEqual(stack.geometry.top(2), 100 + 30 * 18, accuracy: 0.001, "空きは面の最後の高さを保つ")
   }
 

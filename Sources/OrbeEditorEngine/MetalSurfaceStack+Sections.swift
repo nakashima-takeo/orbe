@@ -100,7 +100,7 @@ extension MetalSurfaceStack {
   }
 
   /// 外す区画 `old` の面のうち、次の区画 `next` に無い面を外す——キーの行き先なら行き先を無くし、無くなる左右の面の対を
-  /// 解き、面自身の置き場へ戻す。
+  /// 解き、並びから外す（外した面は描かれない）。
   private func release(_ old: [Section], keeping next: [Section]) {
     let kept = state(of: next)
     let leaving = old.flatMap(\.surfaces).filter { !kept.surfaces.contains(ObjectIdentifier($0)) }
@@ -114,7 +114,7 @@ extension MetalSurfaceStack {
     for surface in leaving { surface.move(to: nil) }
   }
 
-  /// 区画 `indices` の面を載せる——前の状態 `before` に無かった面を並びへ移し、どの面にも幅と、置き場が渡す配置（俯瞰を
+  /// 区画 `indices` の面を載せる——前の状態 `before` に無かった面を並びへ載せ、どの面にも幅と、置き場が渡す配置（俯瞰を
   /// 描くのは文書の形だけ。上端の帯の高さは区画の帯の高さ）を渡し、新しい左右の面の対を互いの相手にする。
   private func mount(
     _ indices: some Sequence<Int>,
@@ -125,7 +125,7 @@ extension MetalSurfaceStack {
       for surface in section.surfaces {
         let added = !before.surfaces.contains(ObjectIdentifier(surface))
         if added {
-          surface.move(to: place)
+          surface.move(to: self)
           surface.updateFocus(false)
         }
         surface.setPlacement(

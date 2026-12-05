@@ -24,17 +24,14 @@ extension MetalTextView {
   /// 点（view の座標）の押下が焦点を取らないか——俯瞰の区画、面の並びの見出し・絵だけの区画・境・つまみ、畳みの帯の上。
   func takesNoFocus(at point: CGPoint) -> Bool {
     if overview.area(at: point) != nil { return true }
-    let surface: MetalTextSurface?
-    if let stack = place?.stack {
-      switch stack.hit(at: point) {
-      case .header, .picture, .divider, .thumb: return true
-      case .surface(let hit): surface = hit
-      case .none: return false
-      }
-    } else {
-      surface = place?.surface
+    guard let hit = place?.stack.hit(at: point) else { return false }
+    let surface: MetalTextSurface
+    switch hit {
+    case .header, .picture, .divider, .thumb: return true
+    case .surface(let hit): surface = hit
+    case .none: return false
     }
-    guard let surface, case .foldBand = surface.target(at: surface.local(point)) else {
+    guard case .foldBand = surface.target(at: surface.local(point)) else {
       return false
     }
     return true

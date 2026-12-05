@@ -129,7 +129,7 @@ extension MetalTextSurface {
       return
     }
     let look = ZonePainter.Look(
-      appearance: place.appearance, space: space, scale: scale)
+      appearance: appearance, space: space, scale: scale)
     let layer = ZoneLayer(elements: [
       .image(ZoneImage(frame: CGRect(origin: .zero, size: mark.size), image: mark.image))
     ])

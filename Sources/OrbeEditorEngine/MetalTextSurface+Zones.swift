@@ -70,7 +70,7 @@ extension MetalTextSurface {
     let previous = entry.hits
     let painted = painter.paint(
       entry.picture,
-      ZonePainter.Look(appearance: place.appearance, space: space, scale: scale),
+      ZonePainter.Look(appearance: appearance, space: space, scale: scale),
       reusing: (entry.material, entry.hits), serial: { fieldSite(for: $0).serial })
     let fields = painted.hits.fields
     precondition(
@@ -240,6 +240,6 @@ extension MetalTextSurface {
       rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
         || rows.hasBands || foldBandHover != nil
     else { return }
-    place.viewIfLoaded?.refreshPointer()
+    place?.viewIfLoaded?.refreshPointer()
   }
 }

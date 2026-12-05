@@ -35,12 +35,12 @@ final class SurfaceThumbTests: EngineTestCase {
           + "「ドラッグ中は外でも、止まって 500ms を過ぎても見える」の対で、これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
     }
     try shows("面の高さ") {
-      surface.viewStateDidChange(size: CGSize(width: 800, height: 300), scale: 2, visible: false)
+      surface.placeStateDidChange(size: CGSize(width: 800, height: 300), scale: 2, visible: false)
     }
     try shows("面の幅") {
-      surface.viewStateDidChange(size: CGSize(width: 700, height: 300), scale: 2, visible: false)
+      surface.placeStateDidChange(size: CGSize(width: 700, height: 300), scale: 2, visible: false)
     }
-    try shows("改行") { surface.responder.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+    try shows("改行") { surface.placed.view.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
     type(opened, "a")
     XCTAssertEqual(try verticalThumb(opened, at: now), [0, 0, 0], "行の中の打鍵では出ない")
     try shows("横スクロール") { surface.scroll(toX: 200) }
@@ -50,7 +50,7 @@ final class SurfaceThumbTests: EngineTestCase {
   /// 直後でもすぐ消える。
   func testReleasingADragOutsideTheBodyHidesTheThumb() throws {
     let opened = try hosted(rows(2000))
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let bar = opened.surface.surfaceLayout.verticalScrollbar
     let grab = CGPoint(x: bar.midX, y: 10)
     let outside = CGPoint(x: -50, y: 60)
@@ -84,7 +84,7 @@ final class SurfaceThumbTests: EngineTestCase {
   /// ミニマップの帯を押したまま外へ出ても、ドラッグ中は見え続け、外で離せば消える。
   func testReleasingASliderDragOutsideTheMinimapHidesTheSlider() throws {
     let opened = try hosted(rows(2000))
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let minimap = opened.surface.surfaceLayout.minimap
     let placement = try XCTUnwrap(opened.surface.placementBox.read())
     let grab = CGPoint(x: minimap.maxX - 4, y: placement.sliderTop + placement.sliderHeight / 2)
@@ -119,7 +119,7 @@ final class SurfaceThumbTests: EngineTestCase {
     let bar = opened.surface.surfaceLayout.horizontalScrollbar
     let hover = { (opened: Opened) in
       opened.surface.inputScope {
-        opened.surface.place.view.overview.pointerMoved(to: CGPoint(x: 300, y: 100), inside: true)
+        opened.surface.placed.view.overview.pointerMoved(to: CGPoint(x: 300, y: 100), inside: true)
       }
     }
     hover(opened)

@@ -52,31 +52,17 @@ final class Renderer {
     slots[id] = SurfaceSlot(id: id, boxes: boxes, config: config, device: device)
   }
 
-  /// 面が閉じた。載っている置き場から外し、組版のキャッシュと写しの最後の参照をここ（描画スレッド）で手放す。
+  /// 面が閉じた。組版のキャッシュと写しの最後の参照をここ（描画スレッド）で手放す。
   func detach(_ id: Int) {
     guard let slot = slots.removeValue(forKey: id) else { return }
-    for place in places.values where place.surface === slot { place.surface = nil }
     _ = slot.material.clear()
   }
 
-  /// 置き場を足す。`stack` は面の並びの置き場の箱（面自身の置き場は nil）。
+  /// 置き場を足す。`stack` は置き場の箱。
   func attachPlace(
-    id: Int, scroll: ScrollBox, stack: PlaceBox? = nil, notify: @escaping @Sendable () -> Void
+    id: Int, scroll: ScrollBox, stack: PlaceBox, notify: @escaping @Sendable () -> Void
   ) {
     places[id] = PlaceSlot(id: id, scroll: scroll, stack: stack, notify: notify)
-  }
-
-  /// 面 `surface` を置き場 `place` の全体に載せる。
-  func mount(_ surface: Int, on place: Int) {
-    places[place]?.surface = slots[surface]
-  }
-
-  /// 面 `surface` を、全体に載っている置き場から外す（面の並びは、置き場の材料の区画の列から面を引く）。
-  func unmount(_ surface: Int) {
-    for place in places.values where place.surface?.id == surface {
-      place.surface = nil
-      wake(place.id)
-    }
   }
 
   /// 置き場が閉じた。刻みを外す。
@@ -152,11 +138,7 @@ final class Renderer {
     adoptFramePeriod()
     let tick = Tick(
       place: place, clock: clock, frameTarget: frameTarget, target: target, pipelines: pipelines)
-    if let box = place.stack {
-      tickStack(tick, box)
-    } else {
-      tickSurface(tick)
-    }
+    tickStack(tick, place.stack)
   }
 
   /// 刻み 1 つ——置き場・刻み・描画先・このコマが画面に出る予定の時刻・描く準備の済んだパイプライン。
@@ -290,10 +272,6 @@ final class Renderer {
 
   private func commandsDidComplete(_ index: Int) {
     buffers[index].busy = false
-  }
-
-  static func pixelSize(_ material: FrameMaterial) -> (width: Int, height: Int) {
-    pixelSize(size: material.size, scale: material.scale)
   }
 
   static func pixelSize(size: CGSize, scale: CGFloat) -> (width: Int, height: Int) {

@@ -19,10 +19,11 @@ final class EditorPaneViewTests: OrbeTestCase {
     let url = try caseFile("a.swift", "let a = 1\n")
     let document = try XCTUnwrap(try tab.group.editor.open(url, as: .pinned))
     XCTAssertTrue(pane.document === document, "セッションの変化が器へ写る")
-    XCTAssertTrue(document.surface.placeView.superview === pane.belowBar)
-    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect, "骨の右下の本体いっぱい")
-    XCTAssertTrue(pane.focusTarget === document.surface.placeView, "行き先はテキスト面")
-    XCTAssertTrue(window.firstResponder === document.surface.placeView, "配下にあった焦点は行き先へ移る")
+    let view = document.surface.placeView
+    XCTAssertTrue(view.superview === pane.belowBar)
+    XCTAssertEqual(view.frame, pane.bodyRect, "骨の右下の本体いっぱい")
+    XCTAssertTrue(pane.focusTarget === view, "行き先は文書の並び")
+    XCTAssertTrue(window.firstResponder === view, "配下にあった焦点は行き先へ移る")
 
     let point = pane.convert(
       NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: pane.superview)
@@ -30,7 +31,7 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     tab.group.editor.close(document)
     XCTAssertNil(pane.document)
-    XCTAssertNil(document.surface.placeView.superview)
+    XCTAssertNil(view.superview)
     XCTAssertTrue(pane.focusTarget === pane)
     XCTAssertTrue(pane.hitTest(point) === pane, "空状態では面自身が受ける")
   }

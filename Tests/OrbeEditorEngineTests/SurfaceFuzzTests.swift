@@ -66,8 +66,8 @@ final class SurfaceFuzzTests: EngineTestCase {
     let opened = try open(original, waitForColors: false)
     let window = host(opened)
     defer { window.contentView = nil }
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
-    let view = opened.surface.place.view
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
+    let view = opened.surface.placed.view
     if inputMethod {
       fakeInputMethod(opened)
       privatePasteboard(opened)
@@ -115,7 +115,7 @@ final class SurfaceFuzzTests: EngineTestCase {
   private func operationStep(
     _ opened: Opened, _ window: NSWindow, inputMethod: Bool, _ generator: inout SplitMix
   ) throws {
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     switch Int.random(in: 0..<(inputMethod ? 30 : 20), using: &generator) {
     case 0:
       view.undo(nil)
@@ -144,7 +144,7 @@ final class SurfaceFuzzTests: EngineTestCase {
   /// IME の呼び出し 1 つか、変換を終わらせる IME 以外の入口 1 つ（カット・ペースト・焦点の喪失・丸ごと置き換え）。
   /// 範囲は IME が読み返す本文の字の境に置く。
   private func inputMethodStep(_ opened: Opened, _ window: NSWindow, _ generator: inout SplitMix) {
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let text = opened.document.text
     func boundary() -> Int {
       let offset = Int.random(in: 0...text.length, using: &generator)

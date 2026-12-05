@@ -14,9 +14,9 @@ extension EngineTestCase {
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
       defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = opened.surface.view
-    window.makeFirstResponder(opened.surface.responder)
-    opened.surface.viewStateDidChange(size: size, scale: 2, visible: false)
+    window.contentView = opened.surface.placed.view
+    window.makeFirstResponder(opened.surface.placed.view)
+    opened.surface.placeStateDidChange(size: size, scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
     return window
   }
@@ -27,7 +27,7 @@ extension EngineTestCase {
   ) throws -> Opened {
     let opened = try open(text, size: size, wraps: wraps)
     _ = host(opened, size: size)
-    opened.surface.inputScope { opened.surface.place.view.overview.setReduceMotion(true) }
+    opened.surface.inputScope { opened.surface.placed.view.overview.setReduceMotion(true) }
     _ = opened.surface.snapshot()
     return opened
   }
@@ -47,15 +47,15 @@ extension EngineTestCase {
     let event = try XCTUnwrap(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: flags, timestamp: timestamp,
-        windowNumber: opened.surface.view.window?.windowNumber ?? 0, context: nil,
+        windowNumber: opened.surface.placed.view.window?.windowNumber ?? 0, context: nil,
         characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
         keyCode: keyCode))
-    opened.surface.responder.keyDown(with: event)
+    opened.surface.placed.view.keyDown(with: event)
   }
 
   /// 字を 1 つずつ打つ。
   func type(_ opened: Opened, _ string: String) {
-    for character in string { opened.surface.responder.insertText(String(character)) }
+    for character in string { opened.surface.placed.view.insertText(String(character)) }
   }
 
   /// マウスの出来事を view の点（flipped、pt）へ送る。
@@ -63,7 +63,7 @@ extension EngineTestCase {
     _ opened: Opened, _ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1,
     flags: NSEvent.ModifierFlags = []
   ) throws {
-    let view = opened.surface.view
+    let view = opened.surface.placed.view
     let event = try XCTUnwrap(
       NSEvent.mouseEvent(
         with: type, location: view.convert(point, to: nil), modifierFlags: flags,

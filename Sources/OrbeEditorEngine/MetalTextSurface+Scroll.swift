@@ -3,7 +3,8 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// スクロール——main の操作（区間を見せる・俯瞰の操作の位置）、取引の見せ方、スクロールだけのキー（指の出来事は置き場が受ける）。
+/// スクロール——main の操作（区間を見せる・俯瞰の操作で決めた位置）と、取引の終わりに当てる見せ方（指の出来事とスクロールだけのキーは並びが受ける）。
+/// 位置は載っている並びのもので、載っていない面への位置の操作は何もしない。
 extension MetalTextSurface {
   /// 利用者が面を操作した（スクロール・押下・打鍵）ことを載せる側へ知らせる。
   func userDidInput() {
@@ -72,34 +73,9 @@ extension MetalTextSurface {
     }
   }
 
-  // MARK: - スクロールだけのキー（キャレットは動かない。面の並びでは並びが受ける）
-
-  /// PageUp・PageDown——見えている高さから 1 行を残した量ずつ。
-  func scrollPages(_ pages: Int) {
-    let visible = scrollState().limits.viewport.y - Double(config.lineHeight)
-    scrollBy(Double(pages) * max(Double(config.lineHeight), visible))
-  }
-
-  func scrollLines(_ lines: Int) {
-    scrollBy(Double(lines) * Double(config.lineHeight))
-  }
-
-  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に）。
-  func scrollToDocumentEdge(end: Bool) {
-    guard let text = currentContent?.text else { return }
-    let bottom = rows.totalHeight(lineCount: text.lineCount) - scrollState().limits.viewport.y
-    place(SIMD2(scrollPosition.x, end ? max(0, bottom) : 0))
-  }
-
-  private func scrollBy(_ dy: Double) {
-    let now = scrollPosition
-    place(SIMD2(now.x, now.y + dy))
-  }
-
-  /// 位置 `p` を置ける位置に収める——面自身の置き場では範囲 `limits`、面の並びでは並びの範囲（面の座標で）。
-  func clampedScroll(_ p: SIMD2<Double>, limits: ScrollPhysics.Limits) -> SIMD2<Double> {
-    if let stack = stackPlace?.stack { return stack.clamp(p, of: self) }
-    return simd_clamp(p, .zero, simd_max(limits.maximum, .zero))
+  /// 位置 `p` を、載っている並びの範囲（面の座標で）に収める。
+  func clampedScroll(_ p: SIMD2<Double>) -> SIMD2<Double> {
+    stack?.clamp(p, of: self) ?? p
   }
 
   /// 位置を置く（アニメーションしない。取引の終わりに置く）。
@@ -175,7 +151,7 @@ extension MetalTextSurface {
   private func inputMethodScrollDidChange(_ position: SIMD2<Double>) {
     guard position != inputMethodPosition else { return }
     inputMethodPosition = position
-    guard primarySite?.editor.isComposing == true, let context = place.viewIfLoaded?.inputContext
+    guard primarySite?.editor.isComposing == true, let context = place?.viewIfLoaded?.inputContext
     else {
       return
     }
@@ -183,21 +159,17 @@ extension MetalTextSurface {
     context.textInputClientDidScroll()
   }
 
-  /// 見えている範囲。先頭は縦の並びで先頭に見えている所（段の粒度の位置）で、端を越えて見せている分は端で数える。見えて
-  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。面の並びに
-  /// 載っている面は、並びの見えている範囲と面の交わりで、交わりが無ければ見えている高さ 0。
+  /// 見えている範囲——並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。先頭は縦の並びで先頭に見えて
+  /// いる所（段の粒度の位置）。見えている行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えて
+  /// いる高さが無ければ nil。
   private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
     -> TextViewport?
   {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
     let lineCount = text.lineCount
-    var top = limits.clampedY(position)
-    var height = limits.viewport.y
-    if stackPlace != nil {
-      top = max(0, position.y)
-      height = min(rows.totalHeight(lineCount: lineCount), position.y + height) - top
-      guard height > 0 else { return .empty }
-    }
+    let top = max(0, position.y)
+    let height = min(rows.totalHeight(lineCount: lineCount), position.y + limits.viewport.y) - top
+    guard height > 0 else { return .empty }
     let first = rows.item(atY: top)
     let key = ViewportLineRunsKey(
       top: top, height: height, lineCount: lineCount, rows: rows.version)

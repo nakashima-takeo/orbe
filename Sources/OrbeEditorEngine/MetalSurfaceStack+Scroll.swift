@@ -47,6 +47,11 @@ extension MetalSurfaceStack {
     place.flushLater()
   }
 
+  /// 出す前の置いた位置を、縦に `dy` ずらす（置いた後に、載っている面の見えている先頭の所が、縦の並びの変化で動いた）。
+  func shiftPendingPosition(by dy: Double) {
+    pendingPosition?.y += dy
+  }
+
   /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
   var shownPosition: SIMD2<Double> {
     let t = CACurrentMediaTime()

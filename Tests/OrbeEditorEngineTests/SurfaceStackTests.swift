@@ -40,15 +40,14 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(b.surface.scrollPosition.y, 30 - (3 * line + 50), accuracy: 0.001)
   }
 
-  func testRemovedSurfaceReturnsToItsOwnView() throws {
+  /// 並びから外した面は、どの置き場にも載らず（描かれず）、見えている範囲が空になる。
+  func testRemovedSurfaceIsPlacedNowhere() throws {
     let stacked = try makeStack()
     let (stack, a) = (stacked.stack, stacked.a)
-    a.surface.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    XCTAssertGreaterThan(a.surface.viewport.visibleLines, 0, "前提: 載っている面は見えている")
     stack.setSections([], layout: StackLayout())
-    XCTAssertTrue(a.surface.arrangement.placing.overview)
-    XCTAssertTrue(a.surface.place === a.surface.ownPlace)
-    let shot = try pixelShot(a)
-    XCTAssertTrue(shot.rowHasInk(4 + 9), "外した面は自分の view に、上端の余白の下から描かれる")
+    XCTAssertNil(a.surface.place)
+    XCTAssertEqual(a.surface.viewport, .empty)
   }
 
   func testSpaceKeepsTheLastHeightOfItsSection() throws {
@@ -107,6 +106,8 @@ extension EngineTestCase {
   func stackPair(_ left: MetalTextSurface, _ right: MetalTextSurface, size: CGSize)
     -> MetalSurfaceStack
   {
+    left.leaveDocumentStack()
+    right.leaveDocumentStack()
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
@@ -121,9 +122,9 @@ extension EngineTestCase {
     return stack
   }
 
-  /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で開く。
+  /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で、並びに載せずに開く。
   func openForStack(_ text: String) throws -> Opened {
-    let opened = try open(text)
+    let opened = try open(text, placed: false)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }

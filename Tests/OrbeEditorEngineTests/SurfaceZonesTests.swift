@@ -130,7 +130,7 @@ final class SurfaceZonesTests: EngineTestCase {
       comment: String(repeating: "幅で折り返す本文。", count: 12))
     surface.setRows(zone(thread, at: 3))
     let wide = surface.rows.heights[0]
-    surface.viewStateDidChange(size: CGSize(width: 320, height: 400), scale: 2, visible: false)
+    surface.placeStateDidChange(size: CGSize(width: 320, height: 400), scale: 2, visible: false)
     XCTAssertEqual(thread.widths.count, 2)
     XCTAssertEqual(thread.widths.last, surface.surfaceLayout.text.width)
     XCTAssertGreaterThan(surface.rows.heights[0], wide, "狭くなれば折り返しが増えて高くなる")

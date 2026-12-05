@@ -67,7 +67,7 @@ extension EditorDiffTests {
     XCTAssertEqual(right.rows.style(ofLine: 3), DiffStyle.added, "足した行は追加")
     XCTAssertTrue(aligned(), "裏の結果の後も揃う")
     right.selectedRange = NSRange(location: 13, length: 4)
-    right.responder.deleteBackward(nil)
+    right.placed.view.deleteBackward(nil)
     XCTAssertEqual(string(document.text), "one\nTWO\nthree\nfour\n", "前提: 足した行を消した")
     XCTAssertTrue(aligned(), "消した直後も揃う")
     XCTAssertTrue(document.waitUntilCaughtUp())

@@ -30,7 +30,7 @@ extension MetalTextView {
   private func trackPointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags) -> Bool {
     let point = convert(windowPoint, from: nil)
     let owns = ownsPointer(at: windowPoint)
-    let stacked = owns ? place?.stack?.cursor(at: point) : nil
+    let stacked = owns ? place?.stack.cursor(at: point) : nil
     let under = owns && stacked == nil ? place?.surface(at: point) : nil
     for surface in place?.surfaces ?? [] where surface !== under { surface.setLinkPointer(nil) }
     if let stacked {
@@ -81,7 +81,7 @@ extension MetalTextView {
   private func hover(at windowPoint: NSPoint, inside: Bool) {
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: inside)
-    place?.stack?.hover(at: inside ? point : nil)
+    place?.stack.hover(at: inside ? point : nil)
     let under = inside ? place?.surface(at: point) : nil
     for surface in place?.surfaces ?? [] where surface !== under { surface.hover(at: nil) }
     under?.hover(at: under?.local(point))

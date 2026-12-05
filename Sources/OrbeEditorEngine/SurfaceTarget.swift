@@ -96,7 +96,7 @@ extension MetalTextSurface {
       if next != .zoneText { clearZoneSelection() }
       // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
       // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if place.isFirstResponder { _ = NSTextInputContext.current }
+      if place?.isFirstResponder == true { _ = NSTextInputContext.current }
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

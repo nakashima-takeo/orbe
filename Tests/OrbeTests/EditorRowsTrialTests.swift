@@ -154,16 +154,17 @@ final class EditorRowsTrialTests: OrbeTestCase {
 
   // MARK: - 窓
 
-  /// 前面に出した窓と、その面。
+  /// 前面に出した窓と、その面と、面を載せた文書の並び。
   private struct Shown {
     /// 面の文書を生かしておく（面は文書を弱く持つ）。
     let document: EditorDocument
     let window: NSWindow
     let surface: MetalTextSurface
+    let stack: DocumentStack
   }
 
-  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。面と文書は試しの場が作り、pane の本体と同じ地で窓に
-  /// 直に載せる——pane は本体の文書の面に、配置のたびにコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に
+  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。面と文書と文書の並びは試しの場が作り、pane の本体と
+  /// 同じ地で窓に直に載せる——pane は本体の文書の面に、配置のたびにコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に
   /// 置いた差し込みは次の配置で外れる。
   private func show(_ text: String) throws -> Shown {
     let surfaces = EditorSurfaces(
@@ -179,7 +180,9 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.title = "差し込みの試しの場"
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
-    window.contentView = TrialGround(surface.placeView)
+    let stack = DocumentStack(
+      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)), surfaces: surfaces)
+    window.contentView = TrialGround(stack.view)
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
@@ -191,7 +194,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.makeFirstResponder(surface.placeView)
     runShownWindow(for: 0.5)
     XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
-    return Shown(document: document, window: window, surface: surface)
+    return Shown(document: document, window: window, surface: surface, stack: stack)
   }
 
   /// 文書に無い行の字。

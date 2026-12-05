@@ -329,45 +329,7 @@ extension Renderer {
   /// 与えればその不透明な地に描く（無ければ透明な地）。シェーダのコンパイルが済むまで待つ。
   func snapshot(_ id: Int, at time: Double, background: MTLClearColor? = nil) -> CGImage? {
     guard let place = place(id), let pipelines = gate.wait() else { return nil }
-    if let box = place.stack {
-      return snapshotStack(place, box, at: time, pipelines: pipelines, background: background)
-    }
-    guard let slot = place.surface else { return nil }
-    let material = place.take(slot)
-    let (width, height) = Self.pixelSize(material)
-    guard material.content != nil, material.palette != nil, width > 0, height > 0,
-      let texture = snapshotTexture(width: width, height: height),
-      let commands = queue.makeCommandBuffer()
-    else { return nil }
-    let atlas = atlas(scale: material.scale, space: material.space)
-    if atlas.isFull { atlas.reset() }
-    if slot.zones.images.isFull { slot.zones.images.reset() }
-    let revealed = begin(slot, material, scroll: place.scroll)
-    atlas.beginFrame()
-    slot.zones.images.beginFrame()
-    let built = slot.builder
-    let shown = place.scroll.peek(at: time)
-    slot.build(
-      material,
-      scroll: FrameScroll(
-        position: shown.position, limits: shown.limits, baselines: place.scroll.baselines),
-      moment: (material.primaryCaret.showsCaret, time),
-      target: ((width, height), atlas),
-      fonts: fonts)
-    let widened = place.scroll.measured(
-      longestLine: built.longestLine, version: material.content?.version)
-    if widened || revealed || built.fieldRevealed { place.notify() }
-    guard
-      let buffer = device.makeBuffer(
-        length: max(built.byteCount, 256), options: .storageModeShared)
-    else { return nil }
-    encode(
-      built, buffer: buffer, into: texture,
-      framePass(slot, material, Pass(pipelines: pipelines, atlas: atlas, clear: background)),
-      commands)
-    commands.commit()
-    commands.waitUntilCompleted()
-    return Self.image(texture, space: material.space)
+    return snapshotStack(place, place.stack, at: time, pipelines: pipelines, background: background)
   }
 
   /// 撮影の描く先（画面外・CPU から読める）。

@@ -163,7 +163,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     let top = surface.lineRow(of: surface.viewport.top)
     XCTAssertEqual(top, target, "前提: 削除行の 3 段目が先頭")
     let head = try XCTUnwrap(rows.wrap(of: top)).start(of: top.segment)
-    surface.viewStateDidChange(
+    surface.placeStateDidChange(
       size: CGSize(width: 340, height: size.height), scale: 2, visible: false)
     _ = surface.snapshot()
     let now = surface.lineRow(of: surface.viewport.top)

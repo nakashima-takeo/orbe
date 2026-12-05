@@ -39,7 +39,7 @@ extension SurfaceInputMethodTests {
     pumpMain(until: { context.invalidations > marked }, "横に寄せたら知らせる")
     XCTAssertEqual(opened.surface.viewport, viewport, "前提: 見えている範囲は変わらない")
     let revealed = context.invalidations
-    opened.surface.place.scroll(ScrollInput(timestamp: 0, delta: SIMD2(3, 0), precise: false))
+    opened.surface.placed.scroll(ScrollInput(timestamp: 0, delta: SIMD2(3, 0), precise: false))
     XCTAssertGreaterThan(context.invalidations, revealed, "横のホイールでも知らせる")
   }
 
@@ -47,7 +47,7 @@ extension SurfaceInputMethodTests {
   func testQueriesClipAndAnswerNotFound() throws {
     let opened = try open("abc\ndef\n")
     let window = host(opened)
-    let client = opened.surface.place.view
+    let client = opened.surface.placed.view
     XCTAssertEqual(client.markedRange().location, NSNotFound)
     var actual = NSRange()
     XCTAssertEqual(
@@ -93,7 +93,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("abc\n")
     let window = host(opened)
     window.setFrameOrigin(NSPoint(x: 300, y: 200))
-    let client = opened.surface.place.view
+    let client = opened.surface.placed.view
     func screen(_ local: CGPoint) -> NSPoint {
       let inWindow = client.convert(local, to: nil)
       return NSPoint(x: window.frame.minX + inWindow.x, y: window.frame.minY + inWindow.y)
@@ -113,7 +113,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("let a = \n")
     let window = host(opened)
     fakeInputMethod(opened)
-    let client = opened.surface.place.view
+    let client = opened.surface.placed.view
     opened.surface.selectedRange = NSRange(location: 8, length: 0)
     replay([.mark("かなかな", selected: NSRange(location: 1, length: 2))], on: opened)
     let column = opened.surface.config.columnWidth(lineCount: 2)

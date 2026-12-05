@@ -104,7 +104,7 @@ final class LineWrapPerfTests: EngineTestCase {
         for step in 0..<11 {
           let width = CGFloat(1200 - (step % 2) * 40)
           let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          surface.viewStateDidChange(
+          surface.placeStateDidChange(
             size: CGSize(width: width, height: 800), scale: 2, visible: false)
           times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
         }
@@ -154,7 +154,7 @@ final class LineWrapPerfTests: EngineTestCase {
           for step in 0..<11 {
             let width = CGFloat(1200 - (step % 2) * 40)
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            surface.viewStateDidChange(
+            surface.placeStateDidChange(
               size: CGSize(width: width, height: 800), scale: 2, visible: false)
             times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
           }
@@ -291,7 +291,7 @@ final class LineWrapPerfTests: EngineTestCase {
     let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     transactMetalTextSurfaces {
       for opened in surfaces {
-        opened.surface.viewStateDidChange(
+        opened.surface.placeStateDidChange(
           size: CGSize(width: width, height: size.height), scale: 2, visible: false)
       }
     }

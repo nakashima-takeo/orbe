@@ -259,7 +259,7 @@ extension EditorDiffTests {
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     // 並びのつまみ（右端に重ねて描く。スクロールで現れる）の列を除く。
-    let view = surface.place.view.bounds.width
+    let view = surface.placed.view.bounds.width
     let width = Int((view - 16) * CGFloat(image.width) / view)
     return (0..<image.height).flatMap { row in
       bytes[(row * image.width * 4)..<(row * image.width * 4 + width * 4)]

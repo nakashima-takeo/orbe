@@ -171,7 +171,7 @@ extension SurfaceWrapTests {
     let wrap = try wrap(opened)
     let host = RecordingHost()
     opened.surface.host = host
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let at = CGPoint(
       x: opened.surface.surfaceLayout.text.maxX - 2, y: point(opened, row: 0, column: 0).y)
     let event = try XCTUnwrap(

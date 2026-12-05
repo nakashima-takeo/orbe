@@ -193,7 +193,7 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertFalse(try marked(60))
     surface.selectedRange = NSRange(location: rope.lineStart(140), length: 0)
     for _ in 0..<80 {
-      surface.responder.doCommand(
+      surface.placed.view.doCommand(
         by: #selector(NSStandardKeyBindingResponding.moveUpAndModifySelection(_:)))
     }
     XCTAssertEqual(

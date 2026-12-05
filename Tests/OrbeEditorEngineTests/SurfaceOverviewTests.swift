@@ -92,7 +92,7 @@ final class SurfaceOverviewTests: EngineTestCase {
     let short = try hosted(rows(40), wraps: false)
     let area = short.surface.surfaceLayout.horizontalScrollbar
     XCTAssertNil(
-      short.surface.place.view.overview.area(at: CGPoint(x: area.minX + 20, y: area.midY)),
+      short.surface.placed.view.overview.area(at: CGPoint(x: area.minX + 20, y: area.midY)),
       "横に続かなければ横スクロールバーは無い（本文として押せる）")
   }
 
@@ -100,7 +100,7 @@ final class SurfaceOverviewTests: EngineTestCase {
   /// から帯へ戻った最初の出来事は時刻を取るだけ（右列の上にいた時間ぶん跳ばない）。
   func testDropAutoscrollRunsOverTheHorizontalBarButNotOverTheRightColumn() throws {
     let opened = try hosted(rows(400, width: 400), wraps: false)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let layout = opened.surface.surfaceLayout
     let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
     addTeardownBlock { board.releaseGlobally() }
@@ -140,7 +140,7 @@ final class SurfaceOverviewTests: EngineTestCase {
     let opened = try hosted(String(rows(400, width: 400).dropLast()), wraps: false)
     let minimap = opened.surface.surfaceLayout.minimap
     opened.surface.inputScope {
-      opened.surface.place.view.overview.pointerMoved(
+      opened.surface.placed.view.overview.pointerMoved(
         to: CGPoint(x: minimap.midX, y: 100), inside: true)
     }
     let maximum = opened.surface.scrollState().limits.maximum
@@ -163,16 +163,16 @@ final class SurfaceOverviewTests: EngineTestCase {
     let opened = try hosted(rows(400, width: 400))
     let layout = opened.surface.surfaceLayout
     opened.surface.inputScope {
-      opened.surface.place.view.overview.pointerMoved(
+      opened.surface.placed.view.overview.pointerMoved(
         to: CGPoint(x: layout.minimap.midX, y: 100), inside: true)
     }
     let rest = try pixelShot(opened)
     let now = CACurrentMediaTime()
-    opened.surface.place.scroll(
+    opened.surface.placed.scroll(
       ScrollInput(timestamp: now, delta: SIMD2(0, 0), precise: true, phase: .began))
-    opened.surface.place.scroll(
+    opened.surface.placed.scroll(
       ScrollInput(timestamp: now + 0.01, delta: SIMD2(0, 200), precise: true, phase: .changed))
-    XCTAssertLessThan(opened.surface.place.scroll.peek(at: now + 0.01).position.y, 0, "前提: 先頭より上")
+    XCTAssertLessThan(opened.surface.placed.scroll.peek(at: now + 0.01).position.y, 0, "前提: 先頭より上")
     let pulled = try pixelShot(opened)
     var overview = 0
     var body = 0
@@ -186,7 +186,7 @@ final class SurfaceOverviewTests: EngineTestCase {
     }
     XCTAssertEqual(overview, 0, "俯瞰の列は先頭のコマと同じ")
     XCTAssertGreaterThan(body, 100, "前提: 本文はずれている")
-    opened.surface.place.scroll(
+    opened.surface.placed.scroll(
       ScrollInput(timestamp: now + 0.02, delta: SIMD2(0, 0), precise: true, phase: .ended))
   }
 
@@ -206,7 +206,7 @@ final class SurfaceOverviewTests: EngineTestCase {
   /// 面の今の材料で、位置 `position` のコマを別の組み立て役で組む（描かない。面の刻みの状態に触れない）。
   private func built(_ opened: Opened, at position: SIMD2<Double>) throws -> Built {
     let id = opened.surface.id
-    let placeID = opened.surface.place.id
+    let placeID = opened.surface.placed.id
     opened.surface.flush()
     return try XCTUnwrap(
       RenderThread.shared.performAndWait { renderer -> Built? in
@@ -219,7 +219,8 @@ final class SurfaceOverviewTests: EngineTestCase {
         builder.build(
           FrameBuilder.Source(
             material: material, position: position, limits: place.scroll.peek(at: 0).limits,
-            caretVisible: false, pixels: Renderer.pixelSize(material),
+            caretVisible: false,
+            pixels: Renderer.pixelSize(size: material.size, scale: material.scale),
             atlas: renderer.atlas(scale: material.scale, space: material.space),
             config: slot.config, minimapCells: slot.minimapCells, rulerRows: slot.rulerRows,
             motion: OverviewMotion(), time: 0, baselines: 0, previousPlacement: nil,
@@ -239,7 +240,7 @@ final class SurfaceOverviewTests: EngineTestCase {
   /// ——子 view は見張りを持たず、俯瞰の上の当たりは矢印の区画。
   func testTheOverviewIsPressedWithoutTakingTheFocus() throws {
     let opened = try hosted(rows(400, width: 400), wraps: false)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let layout = opened.surface.surfaceLayout
     let hit = { (point: CGPoint) in view.hitTest(view.convert(point, to: view.superview)) }
     let areas = [
@@ -278,7 +279,7 @@ final class SurfaceOverviewTests: EngineTestCase {
   func testHoveringShowsTheThumbAndTheSlider() throws {
     let opened = try hosted(rows(2000))
     let layout = opened.surface.surfaceLayout
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let thumbColor = { (shot: PixelShot) in
       shot.rgb(layout.verticalScrollbar.midX, 10)
     }

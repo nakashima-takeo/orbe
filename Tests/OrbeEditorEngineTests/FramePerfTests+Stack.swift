@@ -124,7 +124,7 @@ extension FramePerfTests {
     presentation.foldBand = Self.foldBand(labeled: true)
     let surfaces = try (0..<Self.stackSurfaces).map { index in
       let text = lines[(index * chunk)..<((index + 1) * chunk)].joined(separator: "\n")
-      let opened = try open(text, size: size)
+      let opened = try open(text, size: size, placed: false)
       opened.surface.setPresentation(
         presentation,
         rows: SurfaceRows(folds: Self.stackFolds(lineCount: opened.document.text.lineCount)))
