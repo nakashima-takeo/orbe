@@ -195,11 +195,15 @@ final class BrowserLiveStateTests: OrbeTestCase {
     XCTAssertTrue(manual.scheduled.isEmpty)
 
     monitor.updateWatchedRoots(["/repo"])
-    waitUntil(5) { scanner.scanCount == 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == 1 && manual.scheduled.count == 1 },
+      timeout: 5, "初回走査と単一タイマー予約")
 
     // 0.8s デバウンス満了でプローブ→baseline 稼働スナップショットが届く。
     manual.advance(by: 0.8)
-    waitUntil(5) { snapshots.last?.running.count == 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { snapshots.last?.running.count == 1 && manual.scheduled.count == 1 },
+      timeout: 5, "出現デバウンス満了後の baseline 昇格と単一タイマー維持")
     XCTAssertEqual(snapshots.last?.running.first?.isBaseline, true)
 
     // 不可視でタイマー停止、復帰で即走査。
@@ -207,28 +211,38 @@ final class BrowserLiveStateTests: OrbeTestCase {
     XCTAssertTrue(manual.scheduled.isEmpty)
     let beforeResume = scanner.scanCount
     monitor.updateVisibility(.backgroundVisible)
-    waitUntil(5) { scanner.scanCount == beforeResume + 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == beforeResume + 1 && manual.scheduled.count == 1 },
+      timeout: 5, "不可視復帰時の即時走査と単一タイマー予約")
 
     monitor.stop()
     XCTAssertTrue(manual.scheduled.isEmpty)
   }
 
-  private func makeSocket(
-    root: String, port: UInt16, identity: BrowserLiveProcessIdentity
+  func makeSocket(
+    root: String,
+    host: String = "localhost",
+    port: UInt16,
+    identity: BrowserLiveProcessIdentity,
+    addresses: [BrowserLiveProbeAddress] = [.ipv4("127.0.0.1")]
   ) -> BrowserLiveListeningSocket {
     BrowserLiveListeningSocket(
-      worktreeRoot: root, displayHost: "localhost", port: port,
-      identity: identity, probeAddresses: [.ipv4("127.0.0.1")])
+      worktreeRoot: root, displayHost: host, port: port,
+      identity: identity, probeAddresses: addresses)
   }
 
-  private func makeServer(
-    root: String, port: UInt16, isBaseline: Bool
+  func makeServer(
+    root: String,
+    host: String = "localhost",
+    port: UInt16,
+    isBaseline: Bool,
+    pid: pid_t? = nil
   ) -> BrowserLiveObservedServer {
     BrowserLiveObservedServer(
       key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
-      displayHost: "localhost",
-      identity: BrowserLiveProcessIdentity(pid: pid_t(port), startSec: 1, startUsec: 0),
-      url: BrowserLivePortFilter.serverURL(displayHost: "localhost", port: port)!,
+      displayHost: host,
+      identity: BrowserLiveProcessIdentity(pid: pid ?? pid_t(port), startSec: 1, startUsec: 0),
+      url: BrowserLivePortFilter.serverURL(displayHost: host, port: port)!,
       isBaseline: isBaseline)
   }
 }

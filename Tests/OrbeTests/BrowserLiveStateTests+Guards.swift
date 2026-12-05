@@ -76,9 +76,13 @@ extension BrowserLiveStateTests {
 
     monitor.start()
     monitor.updateWatchedRoots(["/repo"])
-    waitUntil(5) { scanner.scanCount == 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == 1 && manual.scheduled.count == 1 },
+      timeout: 5, "初回走査と単一タイマー予約")
     manual.advance(by: 0.8)
-    waitUntil(5) { snapshots.count == 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { snapshots.count == 1 && manual.scheduled.count == 1 },
+      timeout: 5, "出現デバウンス満了後の稼働スナップショット配信")
 
     // 背面可視（5.0s 周期）では 2.0s 経過しても発火せず、5.0s 到達で走査する。
     monitor.updateVisibility(.backgroundVisible)
@@ -88,26 +92,34 @@ extension BrowserLiveStateTests {
     nextTurn()
     XCTAssertEqual(scanner.scanCount, countInBackground, "背面可視では 2.0s で走査しない")
     manual.advance(by: 3.0)
-    waitUntil(5) { scanner.scanCount == countInBackground + 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == countInBackground + 1 && manual.scheduled.count == 1 },
+      timeout: 5, "背面可視 5.0s 到達での走査と単一タイマー維持")
 
     // 前面（2.0s 周期）へ戻すと 2.0s で走査する。
     monitor.updateVisibility(.foreground)
     let countInForeground = scanner.scanCount
     manual.advance(by: 2.0)
-    waitUntil(5) { scanner.scanCount == countInForeground + 1 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == countInForeground + 1 && manual.scheduled.count == 1 },
+      timeout: 5, "前面復帰後 2.0s 到達での走査と単一タイマー維持")
 
     // 消失デバウンス開始後、満了時の空スキャン進行中に stop() → 遅延完了が届いても破棄される。
     scanner.sockets = []
     manual.advance(by: 2.0)
-    waitUntil(5) { scanner.scanCount == countInForeground + 2 && manual.scheduled.count == 1 }
+    pumpMain(
+      until: { scanner.scanCount == countInForeground + 2 && manual.scheduled.count == 1 },
+      timeout: 5, "空スキャンによる消失デバウンス開始と単一タイマー予約")
     let release = DispatchSemaphore(value: 0)
-    scanner.resetEntered()
-    scanner.onScan = {
-      release.wait()
+    defer {
+      scanner.onScan = nil
+      release.signal()
     }
+    scanner.resetEntered()
+    scanner.onScan = { release.wait() }
     let snapshotsBeforeStop = snapshots.count
     manual.advance(by: 1.0)
-    waitUntil(5) { scanner.didEnterScan }
+    pumpMain(until: { scanner.didEnterScan }, timeout: 5, "遅延確認用スキャンの開始")
     monitor.stop()
     scanner.onScan = nil
     release.signal()
@@ -115,6 +127,57 @@ extension BrowserLiveStateTests {
     nextTurn()
     XCTAssertEqual(snapshots.count, snapshotsBeforeStop, "stop() 後の遅延走査結果は破棄する")
     XCTAssertTrue(manual.scheduled.isEmpty, "stop() 後の遅延完了でタイマーを再予約しない")
+  }
+
+  /// プローブ進行中に `stop()` → `start()` しても `.probing` がスタックせず再プローブされて昇格する。
+  @MainActor
+  func testMonitorReprobesAfterStopDuringInFlightProbe() {
+    let manual = ManualClock()
+    let timers = manual.makeTimers()
+    let scanQueue = DispatchQueue(label: "test.browser.live.monitor.reprobe")
+    let scanner = GateableStubScanner()
+    let prober = GateableProber(result: .html(resolvedHost: nil))
+    let id = BrowserLiveProcessIdentity(pid: 889, startSec: 1, startUsec: 0)
+    scanner.sockets = [makeSocket(root: "/repo", port: 5173, identity: id)]
+
+    let monitor = SystemBrowserLiveMonitor(
+      scanner: scanner, prober: prober, clock: timers.clock, scanQueue: scanQueue)
+    var snapshots: [BrowserLiveObservedSnapshot] = []
+    monitor.onSnapshot = { snapshots.append($0) }
+
+    monitor.start()
+    monitor.updateWatchedRoots(["/repo"])
+    pumpMain(
+      until: { scanner.scanCount == 1 && manual.scheduled.count == 1 },
+      timeout: 5, "初回走査完了")
+
+    let releaseProbe = DispatchSemaphore(value: 0)
+    var didRelease = false
+    let unlockProbe: () -> Void = {
+      prober.onProbe = nil
+      if !didRelease {
+        didRelease = true
+        releaseProbe.signal()
+      }
+    }
+    defer { unlockProbe() }
+    prober.onProbe = { releaseProbe.wait() }
+
+    manual.advance(by: 0.8)
+    pumpMain(until: { prober.probeCount == 1 }, timeout: 5, "初回プローブ開始")
+
+    monitor.stop()
+    unlockProbe()
+    scanQueue.sync {}
+    nextTurn()
+    XCTAssertTrue(snapshots.isEmpty, "stop() 前に開始した遅延プローブ結果は破棄される")
+
+    monitor.start()
+    pumpMain(
+      until: { prober.probeCount == 2 && snapshots.last?.running.count == 1 },
+      timeout: 5, "再開後に .probing がスタックせず再プローブされて稼働へ昇格")
+    XCTAssertEqual(snapshots.last?.running.first?.identity, id)
+    monitor.stop()
   }
 
   private func socket(
@@ -172,5 +235,34 @@ private struct FixedResultProber: BrowserLiveHTTPProbing {
     addresses: [BrowserLiveProbeAddress], displayHost: String, port: UInt16
   ) -> BrowserLiveProbeResult {
     result
+  }
+}
+
+private final class GateableProber: BrowserLiveHTTPProbing, @unchecked Sendable {
+  private let lock = NSLock()
+  private let result: BrowserLiveProbeResult
+  private var count = 0
+  private var hook: (@Sendable () -> Void)?
+
+  init(result: BrowserLiveProbeResult) {
+    self.result = result
+  }
+
+  var onProbe: (@Sendable () -> Void)? {
+    get { lock.withLock { hook } }
+    set { lock.withLock { hook = newValue } }
+  }
+
+  var probeCount: Int { lock.withLock { count } }
+
+  func probe(
+    addresses: [BrowserLiveProbeAddress], displayHost: String, port: UInt16
+  ) -> BrowserLiveProbeResult {
+    let currentHook: (@Sendable () -> Void)? = lock.withLock {
+      count += 1
+      return hook
+    }
+    currentHook?()
+    return result
   }
 }
