@@ -6,7 +6,8 @@ import Foundation
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
 /// `L10nTable+Tasks.swift`＋`L10nTable+Automation.swift`＋`L10nTable+Secretary.swift`＋`L10nTable+Board.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+Browser.swift`）を `table` が結合する。
+/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Browser.swift`＋`L10nTable+Diff.swift`）を
+/// `table` が結合する。
 enum L10n {
   static let table: [L10nKey: (ja: String, en: String)] =
     baseTable
@@ -23,7 +24,9 @@ enum L10n {
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
+    .merging(tabAddMenuTable) { a, _ in a }
     .merging(browserTable) { a, _ in a }
+    .merging(diffTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     // MARK: Menu
@@ -168,38 +171,6 @@ enum L10n {
       "このブランチのプルリクエストは、まだありません。", "This branch doesn’t have a pull request yet."
     ),
     .editorPrUnavailableTitle: ("プルリクエストを表示できません", "Can’t Show the Pull Request"),
-
-    // MARK: Editor 面（diff）
-    .editorDiffNotText: (
-      "バイナリか UTF-8 でないファイルのため、差分を表示できません",
-      "Can't show the diff: the file is binary or not UTF-8"
-    ),
-    .editorDiffSymlink: (
-      "シンボリックリンクのため、差分を表示できません", "Can't show the diff: the file is a symbolic link"
-    ),
-    .editorDiffDirectory: (
-      "ディレクトリのため、差分を表示できません", "Can't show the diff: the path is a directory"
-    ),
-    .editorDiffUnreadable: (
-      "ファイルを読み込めないため、差分を表示できません", "Can't show the diff: the file couldn't be read"
-    ),
-    .editorDiffConflicted: (
-      "競合中のため、差分を表示できません", "Can't show the diff: the file has merge conflicts"
-    ),
-    .editorDiffFailed: (
-      "git から版を取得できないため、差分を表示できません",
-      "Can't show the diff: git couldn't read the file's versions"
-    ),
-    .editorDiffNowhereInWorkingTree: (
-      "このパスは index にも作業ツリーにもないため、差分を表示できません",
-      "Can't show the diff: the path is neither in the index nor in the working tree"
-    ),
-    .editorDiffNowhereStaged: (
-      "このパスは HEAD にも index にもないため、差分を表示できません",
-      "Can't show the diff: the path is neither in HEAD nor in the index"
-    ),
-    .editorDiffFoldOne: ("未変更の %lld 行を表示", "Show %lld unchanged line"),
-    .editorDiffFoldOther: ("未変更の %lld 行を表示", "Show %lld unchanged lines"),
 
     // MARK: Editor 面（骨: 上のバー）
     .editorScreenChanges: ("Changes", "Changes"),

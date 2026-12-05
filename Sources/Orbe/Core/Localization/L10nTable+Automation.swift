@@ -1,6 +1,6 @@
 import Foundation
 
-/// 自動化の文言分冊（⌘⇧X の提案タブの文と、⌘⇧X とボードが共有する自動化の文）。本体 `L10n.table` が結合する。
+/// 自動化の文言分冊（タスク画面の提案タブの文と、タスク画面とボードが共有する自動化の文）。本体 `L10n.table` が結合する。
 extension L10n {
   static let automationTable: [L10nKey: (ja: String, en: String)] = [
     .taskPaletteTabAutomation: ("提案", "Proposals"),

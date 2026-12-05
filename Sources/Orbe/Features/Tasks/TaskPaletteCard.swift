@@ -3,7 +3,7 @@ import SwiftUI
 /// タスク画面のカード本体。ヘッダー（❯＋入力欄・タブ）＋選ぶ状態の帯＋本体（左に絞り込みの行と表・右の欄にタスク。
 /// GitHub タブは左に open な Issue・PR、右の欄に項目。提案タブは棚・提案・詳細の 3 列）＋フッター（主な操作の 1 行・
 /// キーヒント）。絞り込みのメニューはカードの上に重ねる。焦点の行き先（入力欄 / 右の欄の項目 / 右の欄の編集欄）はモデルの
-/// `focusTarget` から一方向に写し、カード内のクリックでも当て直す（⌘T 画面と同じ契約）。
+/// `focusTarget` から一方向に写し、カード内のクリックでも当て直す（worktree パレットと同じ契約）。
 struct TaskPaletteCard: View {
   @Bindable var model: TaskPaletteModel
   let detailWidth: CGFloat
@@ -11,7 +11,7 @@ struct TaskPaletteCard: View {
   @FocusState private var focus: TaskPaletteFocusTarget?
 
   var body: some View {
-    // 面と blur・影は ⌘T 画面と同じ（大型のフローティングカード）。
+    // 面と blur・影は worktree パレットと同じ（大型のフローティングカード）。
     GlassPanel(
       level: .popup, cornerRadius: 14, materialOverride: .hudWindow, elevationOverride: .panel
     ) {

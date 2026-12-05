@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘⇧X の入力の行き先（入力欄の中のヒント）・足した直後（1440×900）と、長いタイトル・狭い窓の最悪条件。
+/// タスク画面の入力の行き先（入力欄の中のヒント）・足した直後（1440×900）と、長いタイトル・狭い窓の最悪条件。
 extension DesignGallerySnapshotTests {
   func renderTaskSecretarySnapshots(
     _ write: (String, TaskPaletteModel, CGFloat, CGFloat) throws -> Void
@@ -18,7 +18,7 @@ extension DesignGallerySnapshotTests {
     longTitle.query = DesignSceneFixtures.taskSecretaryLongText
     try write("tasks_destination_long.png", longTitle, 1440, 900)
 
-    // ↵ で足した直後（右の欄の見出しが「タスク · 今 ⌘⇧X から足した」）。
+    // ↵ で足した直後（右の欄の見出しが「タスク · 今足した」）。
     let added = DesignSceneFixtures.taskPaletteModel()
     added.query = "見積もりを山田さんに送る"
     added.submit()

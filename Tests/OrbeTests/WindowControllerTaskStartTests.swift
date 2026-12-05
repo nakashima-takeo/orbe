@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// タスクから作業を始める口（`start_task`）を、実 `WindowController` と実 git・偽 agent で固定する。リポジトリの
-/// workspace のタスクは ⌘T と同じ規則で worktree を用意し、Home のタスクは Home の中のタスクのフォルダを作業場にし、
+/// workspace のタスクは worktree パレットと同じ規則で worktree を用意し、Home のタスクは Home の中のタスクのフォルダを作業場にし、
 /// どちらもタスクを進行中にして作業場を付け、人の見ている workspace とタブを変えずに agent のタブを起こす。
 /// 決まらない・リポジトリが違う・付き先が無いときは理由付きで拒み、タスクを変えない。
 ///
@@ -127,28 +127,6 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
     XCTAssertEqual(again["created"] as? Bool, false)
   }
 
-  /// Home のタスクの ⌘T は、タスクのフォルダ（無ければ作る）を「このディレクトリ」として開き、↵ でそこをタスクの
-  /// 作業場として付けて、そこにタブを開く。
-  func testCommandTOnAHomeTaskOpensItsFolderAndEnterStartsTheTaskThere() throws {
-    let wc = try launch()
-    let home = try homeId(wc)
-    let task = try wc.taskStore.add(TaskDraft(title: "歯医者", workspace: home))
-    let folder = "\(HomeFolder.url.path)/tasks/\(task.id)-歯医者"
-    let row = WorktreePaletteAction.open(.directory(path: folder))
-
-    wc.showWorktreePalette(task: task.id)
-    let palette = try XCTUnwrap(wc.model.worktreePalette)
-    XCTAssertTrue(waitUntil(20) { palette.items.contains { $0.action == row } }, "フォルダの行が出る")
-    palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex(of: .shell)))
-    palette.activate(at: try XCTUnwrap(palette.items.firstIndex { $0.action == row }))
-
-    let started = try XCTUnwrap(stored(wc, task.id))
-    XCTAssertEqual(started.status, .inProgress)
-    XCTAssertEqual(started.worktree?.path, GitWorktreeRoot.root(of: folder), "タスクのフォルダが作業場として付く")
-    XCTAssertEqual(wc.current.id, home)
-    XCTAssertEqual(wc.current.tabs.map(\.cwd), [folder], "そのフォルダにタブが開く")
-  }
-
   // MARK: - 拒否
 
   func testUnknownTaskOrATaskWithoutWorkspaceIsRefusedAndLeftAsIs() throws {
@@ -203,7 +181,7 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
 
   // MARK: - リポジトリ
 
-  /// Issue に結び付いたタスクは、branch を渡さなくても ⌘T と同じ issue/<番号> の worktree で始まる。
+  /// Issue に結び付いたタスクは、branch を渡さなくても worktree パレットと同じ issue/<番号> の worktree で始まる。
   func testIssueTaskStartsOnTheIssueBranchWithoutABranch() throws {
     try git(["remote", "add", "upstream", "https://github.com/o/n.git"], in: local)
     let wc = try launch()
@@ -240,7 +218,7 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
     XCTAssertEqual(wc.activeTab?.id, front, "見ているタブは変わらない")
   }
 
-  /// 遅れたローカルブランチは、fast-forward してから worktree にする（⌘T では人に問う最新化）。
+  /// 遅れたローカルブランチは、fast-forward してから worktree にする（worktree パレットでは人に問う最新化）。
   func testStaleLocalBranchIsFastForwardedBeforeOpening() throws {
     let wc = try launch()
     let task = try wc.taskStore.add(TaskDraft(title: "古いブランチ", workspace: webId))

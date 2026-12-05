@@ -22,7 +22,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   ) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: title ?? "issue \(number)", updatedAt: day(updated), author: author,
-      assignees: assignees, pullRequest: nil)
+      bodyText: "", assignees: assignees, labels: [], pullRequest: nil)
   }
 
   private func pr(
@@ -31,9 +31,10 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   ) -> GitHubOpenItem {
     GitHubOpenItem(
       number: number, title: "pr \(number)", updatedAt: day(updated), author: author,
-      assignees: assignees,
+      bodyText: "", assignees: assignees, labels: [],
       pullRequest: .init(
-        isDraft: false, review: nil, checks: nil, reviewers: reviewers, teams: teams))
+        isDraft: false, review: nil, checks: nil, reviewers: reviewers, teams: teams,
+        headRefName: "feat", headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
   }
 
   private func id(_ number: Int) -> GitHubItemID { GitHubItemID(repo: repo.value, number: number)! }
@@ -46,7 +47,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
 
   private func input(
     issues: [GitHubOpenItem] = [], pullRequests: [GitHubOpenItem] = [], tasks: [TaskItem] = [],
-    login: String? = "me", reviewRequests: Set<Int>? = [], filters: Set<TaskGitHubFilter> = [],
+    login: String? = "me", reviewRequests: Set<Int>? = [], filters: Set<GitHubItemFilter> = [],
     query: String = "", expanded: Set<GitHubItemKind> = [], loading: Set<GitHubItemKind> = []
   ) -> TaskPaletteGitHubRows.Input {
     TaskPaletteGitHubRows.Input(
@@ -170,7 +171,7 @@ final class TaskPaletteGitHubRowsTests: OrbeTestCase {
   func testFiltersSelectByLoginAndTheReviewRequestSearch() {
     let issues = [issue(1, assignees: ["ME"]), issue(2, author: "me"), issue(3)]
     let pullRequests = [pr(10), pr(11, teams: ["o/core"]), pr(12, author: "Me")]
-    func rows(_ filters: Set<TaskGitHubFilter>) -> [Shape] {
+    func rows(_ filters: Set<GitHubItemFilter>) -> [Shape] {
       shape(
         input(
           issues: issues, pullRequests: pullRequests, reviewRequests: [10, 11], filters: filters))

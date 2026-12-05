@@ -1,5 +1,5 @@
 /// エージェント状態インジケータの種別（Orbe 正典グリフに対応）。
-/// idle は横断ロールアップにのみ出す（タブには出ない＝`TerminalTab.agentStateKind` の
+/// idle は横断ロールアップにのみ出す（タブには出ない＝`tabKind(state:)` の
 /// priority が担う）。描画・色・モーションは `StatusGlyph.swift`（`Kind` から一意に解決）。
 /// 典拠は wezterm-ai-agents プラグインの状態。
 enum AgentStateIcon {
@@ -17,6 +17,14 @@ enum AgentStateIcon {
   static func kind(state: String?) -> Kind? {
     guard let state else { return nil }
     return kinds[state]
+  }
+
+  /// タブグリフに出す状態種別。`AgentRollup.priorityOrder`（waiting / working / done）のときだけ種別を返し、
+  /// idle・nil は無し——`kind(state: "idle")` は `.idle` を返すので、この絞り込みを外すと done のフォーカス消費で
+  /// idle グリフが残る。
+  static func tabKind(state: String?) -> Kind? {
+    guard let state, AgentRollup.priorityOrder.contains(state) else { return nil }
+    return kind(state: state)
   }
 
   /// 状態ごとに差し替え可能な curated SF Symbols（設定パレットのアイコン候補の SSOT）。

@@ -6,7 +6,7 @@ import XCTest
 /// 結び付いた項目を番号で直接まとめて問い合わせる口（`GitHubItemQuery` と `GitHubCLI.items`）。
 ///
 /// 壊れると何が起きるか: 問い合わせの別名と読み取りの別名が食い違うと、値が別の項目に付くか、全部が
-/// 「無かった」になって ⌘⇧X の行と右の欄が番号だけのままになる。1 つでも消えた番号を含むと gh は非 0 で
+/// 「無かった」になってタスク画面の行と右の欄が番号だけのままになる。1 つでも消えた番号を含むと gh は非 0 で
 /// 終わるので、終了コードで切ると、見つかった項目の値まで捨てる。gh が無いときに答えを返さないと、
 /// 置き場はその項目を取得中のまま持ち続け、次に開いても取り直さない。
 ///
@@ -170,7 +170,7 @@ final class GitHubCLIItemsTests: OrbeTestCase {
           pullRequest: .init(isDraft: true, review: nil, checks: nil, author: nil))))
   }
 
-  /// PR の head（ブランチ名と、それが載るリポジトリ）を読む。タスクから開いた ⌘T が PR のブランチを探す元。
+  /// PR の head（ブランチ名と、それが載るリポジトリ）を読む。主が PR であるタスクで、`start_task` がブランチを探すときに読む値。
   /// head のリポジトリが消えていれば head は無い。
   func testPullRequestHeadIsReadAndAGoneHeadRepositoryReadsAsNoHead() throws {
     let fromFork = try id("o/n", 1)

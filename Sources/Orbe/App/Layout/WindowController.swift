@@ -89,7 +89,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var automationStore: AutomationStore { automationRunner.store }
   // 自動化の試走の係（自動化ごとに 1 つ、メモリだけ）。
   private(set) lazy var automationTrials = AutomationTrials(runner: automationRunner)
-  // worktree ごとに動いている agent の索引。flushChrome が作り直し、タスク画面と ⌘T が読む。
+  // worktree ごとに動いている agent の索引。flushChrome が作り直し、タスク画面が読む。
   let worktreeAgents = WorktreeAgentActivity()
   let agentSessionTabs = AgentSessionTabs()
   private lazy var waitConditions = WaitConditionWatcher(store: taskStore) { [weak self] in
@@ -202,12 +202,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
     // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
-    agentLauncher.onLaunch = { [weak self] agent, env in
-      guard let self else { return }
-      self.openTab(
-        workspaceIndex: self.activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
-        env: env)
-    }
+    agentLauncher.onLaunch = { [weak self] agent, env in self?.launchAgent(agent, env: env) }
     // 起動/オンボーディング overlay の畳み込みも、他 overlay と同じく teardown 後の次 tick で focus を再確定する。
     agentLauncher.onDismissPalette = { [weak self] in
       self?.focusSelection()
@@ -241,7 +236,8 @@ final class WindowController: NSObject, NSWindowDelegate {
       tab.resetAgentState()
       self.refreshChrome()  // タブグリフ・横断ストリップ・Attention 一覧を再投影
     }
-    statusModel.onNewTab = { [weak self] in self?.showWorktreePalette() }
+    statusModel.onOpenTabAddMenu = { [weak self] in self?.showTabAddMenu() }
+    statusModel.onOpenWorktreePalette = { [weak self] in self?.showWorktreePalette() }
     statusModel.onAttentionTap = { [weak self] in self?.showAttentionPalette() }
     // タブ非依存 chrome コマンドの window レベル配信（surface が居ない0タブでも届く）。
     hostingView.onWindowCommand = { [weak self] command in
@@ -293,6 +289,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     return tab
   }
 
+  /// 今の workspace に shell のタブを開く（場所は選んでいるタブの cwd、無ければ workspace の root）。
+  /// 初回起動・⌘T・タブ追加メニューの `shell` の行が呼ぶ。
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
@@ -328,7 +326,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshAttentionSnapshot()  // Attention 一覧も同じ coalesce 契機で追従（WindowController+Attention）
     refreshClosedAgentsPalette()  // ⇧⌘T の一覧も同じ契機で追従（WindowController+ClosedAgents）
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
-    refreshWorktreeAgents()  // タスク画面と ⌘T の agent の札も同じ契機で追従
+    refreshWorktreeAgents()  // タスク画面の agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
   }
 

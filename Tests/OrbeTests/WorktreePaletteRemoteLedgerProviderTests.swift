@@ -9,7 +9,8 @@ import XCTest
 /// 壊れると、次のどれかが黙って起きる。
 /// - 問い合わせが揃う前に撃たれて失敗し、clean の PR の事実が取得中のまま固まる。
 /// - 同じ名前を何度も問い合わせる。
-/// - 開くたびに、画面に出さない open な Issue・PR の一覧まで取りに行き、gh の往復と API の枠を使う。
+/// - open な Issue・PR の一覧を、タスク画面と共有する置き場を通さずに自分で取りに行き、gh の往復と API の枠を
+///   二重に使う。
 /// - gh の確認が最後に着地した回に描き直さず、clean が「確認中」のまま固まる。
 /// - 確かめられない答えが焼かれ、開き直しても直らない。
 /// - clean が他人の fork の PR で行を塞ぐ、または自分の PR（base を追跡する行・fork の運用）を
@@ -195,9 +196,9 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertFalse(row.vocabulary.contains(.openPR(6)), "他人の fork のレビュー中 PR は事実にしない")
   }
 
-  /// ⌘T は open な Issue・PR の一覧を取りに行かない。gh に問うのは認証確認・正式名・clean の対象の
-  /// ブランチの PR だけ。
-  func testOpeningAsksGitHubOnlyForCleanFactsNotForOpenLists() throws {
+  /// worktree パレットが自分で gh に問うのは認証確認・正式名・掃除の対象のブランチの PR だけ。open な Issue・PR の一覧は
+  /// 置き場（`GitHubOpenLists`）が取る。
+  func testOpeningAsksGitHubOnlyForCleanFactsAndLeavesOpenListsToTheStore() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
     _ = try addWorktree("wt-feat", branch: "feat")

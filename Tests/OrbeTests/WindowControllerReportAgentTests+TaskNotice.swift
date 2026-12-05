@@ -4,12 +4,12 @@ import XCTest
 @testable import Orbe
 
 /// タスク由来の知らせ（ファイル分割の拡張）。待ちの条件が解けると、agent の通知と同じ②ピルと通知音に
-/// 「workspace 名・#番号 起きたこと」が出る。そのタスクを ⌘⇧X で見ているときは出ない。ピルのクリックは
-/// ⌘⇧X でそのタスクを選んで開く。
+/// 「workspace 名・#番号 起きたこと」が出る。そのタスクをタスク画面で見ているときは出ない。ピルのクリックは
+/// タスク画面でそのタスクを選んで開く。
 ///
 /// 壊れると何が起きるか: 読む設定が見ている workspace のものになる。見ているタスクでも鳴る。別のアプリを
-/// 使っている間に ⌘⇧X を開いたままだと知らせが届かない。クリックしてもタスクが絞り込みに隠れたまま見つからない。言語選択や
-/// オンボーディングの最中に ⌘⇧X へ差し替わる。
+/// 使っている間にタスク画面を開いたままだと知らせが届かない。クリックしてもタスクが絞り込みに隠れたまま見つからない。言語選択や
+/// オンボーディングの最中にタスク画面へ差し替わる。
 extension WindowControllerReportAgentTests {
   /// 待ちの条件を付けたタスクを足し、`output` を出して満たす（nil なら期限で解く）。
   private func resolveTask(
@@ -87,7 +87,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(sound.played, [.synth(.wood, event: .done, volume: 90)])
   }
 
-  /// 前面の ⌘⇧X でそのタスクを選んでいれば、ピルも音も出ない。別のタスクが解けたときは出る。
+  /// 前面のタスク画面でそのタスクを選んでいれば、ピルも音も出ない。別のタスクが解けたときは出る。
   func testTaskNoticeSuppressedWhileViewingThatTask() throws {
     let window = OrbeWindowFake()
     let wc = try launchWithoutFirstRun(window: window)
@@ -106,7 +106,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(sound.played.count, 1)
   }
 
-  /// Orbe が背面なら、⌘⇧X でそのタスクを選んだまま残っていても誰も見ていないので、ピルも音も出る。
+  /// Orbe が背面なら、タスク画面でそのタスクを選んだまま残っていても誰も見ていないので、ピルも音も出る。
   func testTaskNoticeStandsForTheSelectedTaskWhileOrbeIsInBackground() throws {
     let wc = try launchWithoutFirstRun()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
@@ -120,7 +120,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(sound.played.count, 1)
   }
 
-  /// ピルのクリックは ⌘⇧X を開いてそのタスクを選ぶ。入力に合わなくても、入力は変えずに表に入れて選ぶ。
+  /// ピルのクリックはタスク画面を開いてそのタスクを選ぶ。入力に合わなくても、入力は変えずに表に入れて選ぶ。
   func testTaskPillClickSelectsTheTask() throws {
     let wc = try launchWithoutFirstRun()
     let (id, _) = try resolveTask(wc)
@@ -137,7 +137,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(palette.rows.contains { $0.selectableID == .task(id) })
   }
 
-  /// 差し替えてはならない画面（言語選択・オンボーディング・更新内容）の間は ⌘⇧X を開かない。
+  /// 差し替えてはならない画面（言語選択・オンボーディング・更新内容）の間はタスク画面を開かない。
   func testTaskPillClickKeepsModalOverlay() throws {
     let wc = try launchWithoutFirstRun()
     let (id, _) = try resolveTask(wc)

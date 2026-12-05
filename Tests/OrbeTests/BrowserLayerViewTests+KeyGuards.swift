@@ -229,7 +229,7 @@ extension BrowserLayerViewTests {
     let windowPaletteEvents: [(NSEvent, WindowCommand)] = [
       (.key("S", [.command, .shift]), .switchWorkspace),
       (.key("A", [.command, .shift]), .showAgentPalette),
-      (.key("X", [.command, .shift]), .showTaskPalette),
+      (.key("X", [.command, .shift]), .showWorktreePalette),
       (.key(","), .showSettings),
       (.key("h"), .toggleHelp),
     ]

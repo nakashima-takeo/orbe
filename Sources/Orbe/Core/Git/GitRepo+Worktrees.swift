@@ -2,6 +2,16 @@ import Foundation
 
 // MARK: - worktree・ブランチの列挙と worktree の作成
 
+/// remote のブランチ 1 本を名指しで fetch した結果（`GitRepo.fetchRemoteBranch`）。
+enum GitRemoteBranchFetch: Equatable {
+  /// fetch できて、remote 追跡 ref が手元にある。
+  case tracked
+  /// fetch できたが、remote の fetch の設定がそのブランチを remote 追跡 ref に対応づけない（ref は
+  /// 書かれていない）。
+  case untracked
+  case failed(GitFailure)
+}
+
 extension GitRepo {
   /// リンク worktree を含む全チェックアウト（`git worktree list`）。
   func worktrees(completion: @escaping ([GitWorktree]) -> Void) {
@@ -90,6 +100,31 @@ extension GitRepo {
     }
   }
 
+  /// `remote` のブランチ `branch` を 1 本だけ fetch する。取得元の ref だけを指定し、書き先は remote の fetch の
+  /// 設定（`remote.<名前>.fetch` の refspec）に任せる——remote 追跡 ref（`refs/remotes/<remote>/<branch>`）が
+  /// 更新されるのは、設定がそのブランチを対応づけるときだけ。設定が対応づけない追跡 ref を利用者のリポジトリに
+  /// 書かない（書いた ref は `fetch --prune` でも消えず、その ref を追跡する新しいブランチも `--track` で作れない）。
+  /// fetch が成功したのに追跡 ref が無ければ、remote にブランチは在るので、追跡 ref が無い理由は設定だけ
+  /// （`.untracked`）。タグは取らず、FETCH_HEAD も書かない（`fetchPrune` と同じく、端末で FETCH_HEAD を使う手順を
+  /// 動かさない）。認証の対話は `GitRunner` の環境が封じる。
+  func fetchRemoteBranch(
+    remote: String, branch: String, completion: @escaping (GitRemoteBranchFetch) -> Void
+  ) {
+    let args = [
+      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote, "refs/heads/\(branch)",
+    ]
+    runner.run(args, cwd: root) { output in
+      guard output.isSuccess else { return completion(.failed(GitRepo.failure(from: output))) }
+      let tracking = "refs/remotes/\(remote)/\(branch)"
+      self.runner.run(["rev-parse", "--verify", "--quiet", tracking], cwd: self.root) { verified in
+        // 追跡 ref の有無を確かめられなかった（終了コード 1 以外）なら `.tracked` と答え、続く worktree 作成の
+        // 成否は git に任せる。
+        let missing = verified.ending == .completed && verified.status == 1
+        completion(missing ? .untracked : .tracked)
+      }
+    }
+  }
+
   /// 既定ブランチ。解決不能なら `main` へフォールバック。
   func defaultBranch(completion: @escaping (String) -> Void) {
     runner.run(
@@ -131,6 +166,14 @@ extension GitRepo {
         }
       }
       group.notify(queue: .main) { completion(unreadable ? nil : urls) }
+    }
+  }
+
+  /// 設定 `remote.pushDefault`（push 先を持たないブランチを git が push する remote）。未設定・読めなければ nil。
+  func pushDefaultRemote(completion: @escaping (String?) -> Void) {
+    runner.run(["config", "--get", "remote.pushDefault"], cwd: root) { output in
+      let name = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+      completion(output.isSuccess && !name.isEmpty ? name : nil)
     }
   }
 

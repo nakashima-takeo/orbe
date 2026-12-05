@@ -16,7 +16,7 @@ enum ChromeAction {
   case launchDefaultAgent  // デフォルトエージェントを新タブで起動
   case showAgentPalette  // エージェント起動パレットを開く
   case showWorktreePalette  // worktree パレット（worktree・ブランチを選んで新しいタブを開く）を開く
-  case showTaskPalette  // タスク画面を開く
+  case newTab  // 今の場所（選んでいるタブの cwd、無ければ workspace の root）に shell の新しいタブを開く
   case openEditor  // アクティブタブの cwd を GUI エディタで開く
   case rename  // フォーカス中タブをリネーム
   case showSettings  // 設定パレットを開く
@@ -44,7 +44,7 @@ enum WindowCommand {
   case launchDefaultAgent
   case showAgentPalette
   case showWorktreePalette
-  case showTaskPalette
+  case newTab
   case openEditor
   case renameTab
   case showSettings
@@ -85,7 +85,7 @@ extension ChromeAction {
   /// ブラウザ焦点時の単一キー振り分け（default 無しの網羅 switch）。
   var browserRouting: BrowserKeyRouting {
     switch self {
-    case .showWorktreePalette: return .browser(.newTab)
+    case .newTab: return .browser(.newTab)
     case .closeTab: return .browser(.closeTab)
     case .rename: return .browser(.reload)
     case .showClosedAgentsPalette: return .browser(.reopenClosedTab)
@@ -108,7 +108,7 @@ extension ChromeAction {
     case .prevTab: return .window(.prevTab)
     case .switchWorkspace: return .window(.switchWorkspace)
     case .showAgentPalette: return .window(.showAgentPalette)
-    case .showTaskPalette: return .window(.showTaskPalette)
+    case .showWorktreePalette: return .window(.showWorktreePalette)
     case .showSettings: return .window(.showSettings)
     case .toggleHelp: return .window(.toggleHelp)
     case .toggleEditorSidebar:
@@ -130,7 +130,7 @@ extension ChromeAction {
     case .launchDefaultAgent: return .launchDefaultAgent
     case .showAgentPalette: return .showAgentPalette
     case .showWorktreePalette: return .showWorktreePalette
-    case .showTaskPalette: return .showTaskPalette
+    case .newTab: return .newTab
     case .openEditor: return .openEditor
     case .rename: return .renameTab
     case .showSettings: return .showSettings
@@ -159,7 +159,7 @@ extension ChromeAction {
   var owner: Owner {
     switch self {
     case .closeTab, .showClosedAgentsPalette, .nextTab, .prevTab, .switchWorkspace,
-      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .showTaskPalette, .openEditor,
+      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
       .rename, .showSettings, .toggleHelp, .toggleEditorFace, .toggleBrowser, .findInProject:
       return .window
     case .increaseFontSize, .decreaseFontSize, .resetFontSize:
@@ -181,7 +181,7 @@ extension WindowCommand {
   var availableWithoutTabs: Bool {
     switch self {
     case .showClosedAgentsPalette, .switchWorkspace,
-      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .showTaskPalette, .showSettings,
+      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .showSettings,
       .toggleHelp, .toggleBrowser:
       return true
     case .nextTab, .prevTab, .openEditor, .renameTab, .closeTab, .toggleEditorFace,
@@ -235,7 +235,7 @@ enum Keybindings {
     case "j": return .browserDownloads  // Cmd+J
     case "O": return .browserOpenExternal  // Cmd+Shift+O
     case "w": return .closeTab  // Cmd+W
-    case "t": return .showWorktreePalette  // Cmd+T
+    case "t": return .newTab  // Cmd+T
     case "T": return .showClosedAgentsPalette  // Cmd+Shift+T
     case "}": return .nextTab  // Cmd+Shift+]
     case "{": return .prevTab  // Cmd+Shift+[
@@ -243,7 +243,7 @@ enum Keybindings {
     case "A": return .showAgentPalette  // Cmd+Shift+A
     case "C": return .launchDefaultAgent  // Cmd+Shift+C
     case "E": return .openEditor  // Cmd+Shift+E
-    case "X": return .showTaskPalette  // Cmd+Shift+X
+    case "X": return .showWorktreePalette  // Cmd+Shift+X
     case "h": return .toggleHelp  // Cmd+H（macOS Hide から奪取。メニューの Hide は無割当で残す）
     default: return nil
     }

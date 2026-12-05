@@ -10,7 +10,7 @@ struct WorktreeBaseFacts: Equatable {
   var current: String?
 }
 
-/// ベースの選択肢の役割（ボタンの札）。並びもこの順。
+/// ベースの選択肢の役割（選択肢に添える札）。並びもこの順。
 enum WorktreeBaseRole: Hashable {
   case previous, defaultBranch, current
   /// ベースを選ぶ画面で選んだ名前。
@@ -19,12 +19,12 @@ enum WorktreeBaseRole: Hashable {
   case other
 }
 
-/// ベースのバーの 1 つの選択肢。
+/// ベースの選択肢 1 つ。
 struct WorktreeBaseChoice: Equatable {
   let role: WorktreeBaseRole
   /// 作成に渡す意図。「ほか…」は nil。
   let base: WorktreeBase?
-  /// ボタンに出す名前。「ほか…」は空。
+  /// 表示する名前。「ほか…」は空。
   let name: String
 }
 

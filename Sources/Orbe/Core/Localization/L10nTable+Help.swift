@@ -56,10 +56,10 @@ extension L10n {
     .helpShortcutSwitchWorkspace: (
       "ワークスペースを切り替え・作成", "Switch / create workspace"
     ),
-    .helpShortcutNewTab: (
-      "新しいタブ（端末は worktree 選択・ブラウザは新タブ）",
-      "New tab (pick worktree in terminal, new tab in browser)"
+    .helpShortcutWorktreePalette: (
+      "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
+    .helpShortcutNewTab: ("shell のタブ（ブラウザは新タブ）", "New shell or browser tab"),
     .helpShortcutClosedAgents: (
       "閉じたエージェント（ブラウザは閉じたタブを復元）",
       "Closed agents (reopen closed tab in browser)"
@@ -78,7 +78,6 @@ extension L10n {
       "Launch default agent (copy clean URL in browser)"
     ),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
-    .helpShortcutTasks: ("タスク", "Tasks"),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"

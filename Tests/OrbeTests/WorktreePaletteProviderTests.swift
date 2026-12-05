@@ -3,9 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// provider が git の事実から組む、作成行とベースのバーの材料と「今の worktree」（実 git の一時リポジトリ）。
+/// provider が git の事実から組む、作成行とベースの選択肢の材料と「今の worktree」（実 git の一時リポジトリ）。
 /// 壊れると、git が受け付けない名前や git に拒まれる作成先に作成行が出る・消えたブランチを「前回」として
-/// 出す・非 git で ⌘T ↵ が空振りする・⌘T ↵ が今いるのと別の worktree を開く、のどれかになる。
+/// 出す・非 git でパレットの ↵ が空振りする・パレットの ↵ が今いるのと別の worktree を開く、のどれかになる。
 @MainActor
 final class WorktreePaletteProviderTests: OrbeTestCase {
   private var dir: URL!
@@ -22,7 +22,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     for (name, expected) in [("feat/x", true), ("bad..name", false), ("trailing.lock", false)] {
       model.query = name
       provider.checkBranchName(name)
@@ -44,7 +44,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     model.onCheckBranchName = { provider.checkBranchName($0) }
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
@@ -58,12 +58,12 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     }
   }
 
-  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースのバーも材料を持たない。
+  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。
   func testOutsideARepositoryListsOnlyThisDirectory() {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
     XCTAssertEqual(model.items.map(\.action), [.open(.directory(path: dir.path))])
@@ -85,7 +85,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
       let model = WorktreePaletteModel()
       let provider = WorktreePaletteDataProvider(
         cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-        worktreeTemplate: template, previousBase: previous)
+        worktreeTemplate: template, previousBase: previous, openLists: .idle())
       provider.load()
       XCTAssertTrue(waitUntil(20) { model.baseFacts != nil && model.newBranchRules != nil })
       return (model.baseFacts, model.newBranchRules)
@@ -118,7 +118,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: clone, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
@@ -132,11 +132,11 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
   func testEnterBeforeTheGitListingLandsOpensTheCurrentWorktreeOnceItArrives() throws {
     let repo = try makeRepository()
     let model = WorktreePaletteModel()
-    var executed: [WorktreePaletteDestination] = []
-    model.onExecute = { executed.append($0) }
+    var executed: [WorktreeDestination] = []
+    model.onExecute = { destination, _ in executed.append(destination) }
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
 
     provider.rebuild()
     XCTAssertFalse(model.hasLoadedOnce, "git の列挙の前は描かない")
@@ -167,7 +167,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: repo, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: "\(link)/{slug}")
+      worktreeTemplate: "\(link)/{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
@@ -176,9 +176,9 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertTrue(rules.allows("feat/new"))
   }
 
-  /// git の一覧が symlink 経由のパスで登録を返す worktree でも、その中で開けば「現在」の札が付き、
-  /// 開いた直後の選択はその worktree になる（⌘T ↵ が別の worktree を開かない）。
-  func testCurrentWorktreeRegisteredThroughASymlinkIsSelected() throws {
+  /// symlink 経由のパスで登録された worktree で開いても、その worktree の行は登録のパスで出て、ベースの「現在」は
+  /// その worktree のブランチになる。
+  func testCurrentWorktreeRegisteredThroughASymlinkIsTheCurrentBase() throws {
     let repo = try makeRepository()
     let real = dir.appendingPathComponent("real").path
     let link = dir.appendingPathComponent("link").path
@@ -195,14 +195,12 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: "\(real)/feat", model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate)
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
 
-    XCTAssertEqual(
-      model.items.filter(\.isCurrent).map(\.action), [.open(.directory(path: "\(link)/feat"))])
-    XCTAssertEqual(model.selectedItem?.action, .open(.directory(path: "\(link)/feat")))
-    XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」もその worktree のブランチ")
+    XCTAssertTrue(model.items.contains { $0.destination == .directory(path: "\(link)/feat") })
+    XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」はその worktree のブランチ")
   }
 
   /// `dir/repo` に 1 コミットのリポジトリを作る。

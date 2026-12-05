@@ -1,7 +1,7 @@
 import Foundation
 
-/// 確認行のブランチの扱い。チェックした行の下に開くサブラインで文字選択する 2 値。
-/// **「消すか」と「ブランチをどうするか」は直交した別の決定**なので 1 本の巡回に畳まない。
+/// 確認行のブランチの扱い。チェックした行の下部プレビューで選ぶ 2 値。
+/// **「消すか」と「ブランチをどうするか」は直交した別の決定**なので 1 本の巡回にまとめない。
 enum CleanBranchChoice: Equatable {
   case keep, delete
 }
@@ -14,16 +14,16 @@ struct CleanDeleteRequest: Equatable {
   /// 分類した時点の HEAD の oid。ブランチ削除はこの先端のときだけ通す。
   let head: String
   let deleteBranch: Bool
-  /// worktree は前の試行で消えている（`.branch` で落ちた行の再試行）。**残りはブランチ削除だけ**なので、
-  /// 実体の無いパスへ status を撃って「未コミットの変更がある」と嘘の理由で落ちるのを防ぐ。
+  /// worktree は前の試行で消えている（`.branch` で失敗した行の再試行）。**残りはブランチ削除だけ**なので、
+  /// 実体の無いパスへ status を実行して「未コミットの変更がある」と誤った理由で失敗するのを防ぐ。
   var worktreeAlreadyRemoved = false
 }
 
 /// 削除 1 行の状態。**行頭のチェックがそのままこれになる**（待機はチェック済みボックスのまま減光）。
 enum CleanRunState: Equatable {
   case pending
-  /// 中断で撃たれないまま終わった。**待機と違い二度と撃たれない**——中断は不可逆なので、
-  /// 「まだ撃つものが残っている」と読まれないよう待機とは別の終端状態で持つ。
+  /// 中断で実行されないまま終わった。**待機と違い二度と実行されない**——中断は不可逆なので、
+  /// 「まだ実行するものが残っている」と読まれないよう待機とは別の終端状態で持つ。
   case skipped
   case running
   /// 削除できた。`branch` はブランチも消したときだけ名前を持ち、`pruned` は実体の無い登録の掃除。
@@ -31,11 +31,11 @@ enum CleanRunState: Equatable {
   case failed(CleanFailure)
 }
 
-/// 削除がどこで落ちたか。meta 列の短い理由を View が言語別に引くための意味キー。
+/// 削除がどこで失敗したか。meta 列の短い理由を View が言語別に引くための意味キー。
 enum CleanFailureStep: Equatable {
-  /// 削除の直前に叩いた status が clean でなく、撃つ前に中止した。
+  /// 削除の直前に実行した status が clean でなく、削除を実行する前に中止した。
   case dirty
-  /// 削除の直前に見た gitdir に停止中の git 操作が残っており、撃つ前に中止した。
+  /// 削除の直前に見た gitdir に停止中の git 操作が残っており、削除を実行する前に中止した。
   case operationInProgress
   /// `git worktree remove` が拒否された。
   case worktree
@@ -43,8 +43,8 @@ enum CleanFailureStep: Equatable {
   case branch
 }
 
-/// 失敗 1 件。`log` は行のサブラインへ出す git の生 stderr（打ち切りならその文言、
-/// 撃つ前に止めた `.dirty` では空）。
+/// 失敗 1 件。`log` は失敗行の 2 段目へ出す git の生 stderr（打ち切りならその文言、
+/// 実行前に止めた `.dirty` では空）。
 struct CleanFailure: Equatable {
   let step: CleanFailureStep
   let log: String
@@ -58,9 +58,13 @@ struct CleanRun: Equatable {
   var requests: [CleanDeleteRequest]
   /// `requests` と同 index の状態。
   var states: [CleanRunState]
+  /// 削除後の git の列挙の再取得が着地した。着地するまでは、全件が終わっても削除中の画面に留める——削除の終わりは
+  /// 列挙の着地で、その前に一部失敗の画面を出すと、全件成功でも失敗の件数と再試行の案内が出て、その間の再試行は
+  /// 遅れて届く前回の終わりに打ち切られる。
+  var hasLanded = false
 
-  /// 据わった（撃つべきものが残っていない）。中断は待機を `.skipped` へ落とすので、
-  /// **据わりの判定はこの 1 本だけ**——「中断したか」を別に覚えて条件を分岐させない。
+  /// 終了した（実行すべきものが残っていない）。中断は待機を `.skipped` へ移すので、
+  /// **実行の終了の判定はこの 1 本だけ**——「中断したか」を別に覚えて条件を分岐させない。
   var isSettled: Bool { !states.contains(.running) && !states.contains(.pending) }
 }
 
@@ -70,18 +74,18 @@ enum CleanPhase: Equatable {
   case selecting, deleting, failed
 }
 
-/// 中断の唯一の入力。`cancel()` 後は次の 1 件を撃たない（撃った弾は追いかけない）。
+/// 中断の唯一の入力。`cancel()` 後は次の 1 件を実行しない（実行を始めた分は追いかけない）。
 final class CleanRunToken {
   private(set) var isCancelled = false
   func cancel() { isCancelled = true }
 }
 
-/// clean 画面の状態と操作の意味。**キーの意味を名前付きメソッドで持ち**、View の `.onKeyPress` は
+/// 掃除の状態と操作の意味。**キーの意味を名前付きメソッドで持ち**、View の `.onKeyPress` は
 /// 1 行のアダプタにする（このコードベースの規約。テストはモデルを直接叩く）。
-/// 画面ごとの分岐も View に置かず、各メソッドが `phase` を見て自分で畳む。
+/// 画面ごとの分岐も View に置かず、各メソッドが `phase` を見て自分で処理する。
 ///
-/// **画面は開いている間ずっと最新を映す。** 裏の分類は着地のたびに `apply(rows:)` で届き、選べるかは
-/// 行ごとの `isReady` が決める。唯一のスナップショットは実行（⌘⏎）の `CleanDeleteRequest`。
+/// **状態はパレットの寿命で持つ。** 裏の分類は左レールのカテゴリに依らず結果が出るたびに `apply(rows:)` で届き、
+/// 選べるかは行ごとの `isReady` が決める。唯一のスナップショットは実行（⌘↵）の `CleanDeleteRequest`。
 @Observable final class WorktreeCleanModel {
   /// 群順（safe → caution → inUse）に並んだ最新の分類。
   private(set) var rows: [CleanRow] = []
@@ -97,36 +101,22 @@ final class CleanRunToken {
   private(set) var branchChoice: [String: CleanBranchChoice] = [:]
   /// 実行中／完了した削除。nil なら選択画面。
   private(set) var run: CleanRun?
-  /// 実行中の削除を止める札（`beginRun` / `retryRequests` が張り直す）。
+  /// 実行中の削除を止めるトークン（`beginRun` / `retryRequests` が作り直す）。
   private(set) var runToken: CleanRunToken?
   /// 一度でも確定した行の id。**自動チェックは確定の瞬間に 1 度だけ**——以後のチェックはユーザーの
-  /// もので、裏の着地がそれを踏み潰すことは無い。
+  /// もので、裏の分類結果の反映がそれを上書きすることは無い。
   private var settled: Set<String> = []
 
   /// カーソル巡回・選択の対象（使用中行と、まだ事実が揃っていない行は飛ばす）。
   var selectableRows: [CleanRow] { rows.filter { $0.group != .inUse && $0.isReady } }
 
-  /// 画面。`run` が無ければ選択、据わっていれば一部失敗、それ以外は削除中。
+  /// 画面。`run` が無ければ選択、終了して削除後の列挙が着地していれば一部失敗、それ以外は削除中。
   var phase: CleanPhase {
     guard let run else { return .selecting }
-    return run.isSettled ? .failed : .deleting
+    return run.isSettled && run.hasLanded ? .failed : .deleting
   }
 
-  /// clean へ入る。状態を初期化してから最初の分類を載せる（未着地なら 0 行で開き、着地は
-  /// `apply(rows:)` が受ける）。
-  func enter(rows: [CleanRow]) {
-    self.rows = []
-    cursor = 0
-    failureCursor = 0
-    checked = []
-    branchChoice = [:]
-    settled = []
-    run = nil
-    runToken = nil
-    apply(rows: rows)
-  }
-
-  /// 裏の分類着地を取り込む。画面は生きたまま、行ごとの `isReady` が選択可否を決める。
+  /// 裏の分類結果を取り込む。画面は生きたまま、行ごとの `isReady` が選択可否を決める。
   /// 削除中・一部失敗の画面では何もしない（実行対象は `beginRun` が確定済みで、それだけを見る）。
   func apply(rows: [CleanRow]) {
     guard phase == .selecting else { return }
@@ -139,7 +129,7 @@ final class CleanRunToken {
     branchChoice = branchChoice.filter { ids.contains($0.key) }
     settled.formIntersection(ids)
     // **確定した瞬間の行だけ**自動チェックする。既に確定済みの行は触らない
-    // （ユーザーが外したチェックが、裏の着地で復活しない）。
+    // （ユーザーが外したチェックが、裏の分類結果の反映で復活しない）。
     for row in rows where row.isReady && !settled.contains(row.id) {
       settled.insert(row.id)
       if row.group == .safe { checked.insert(row.id) }
@@ -148,7 +138,7 @@ final class CleanRunToken {
   }
 
   /// カーソルは**行 id で**引き継ぐ。index で持つと、行が確定して巡回対象へ増えた瞬間に
-  /// 指す worktree が変わる。指していた行が消えたら近傍へ落とす。
+  /// 指す worktree が変わる。指していた行が消えたら近くの行へ移す。
   private func restoreCursor(anchor: String?, previous: Int) {
     let rows = selectableRows
     if let anchor, let index = rows.firstIndex(where: { $0.id == anchor }) {
@@ -165,16 +155,15 @@ final class CleanRunToken {
   /// この行のブランチの扱い（辞書に無ければ既定の `.keep`）。
   func branchChoice(of row: CleanRow) -> CleanBranchChoice { branchChoice[row.id] ?? .keep }
 
-  /// サブライン（この行の詳細）が開いているか。**確認行をチェックした瞬間**に開く。
-  /// 開ける条件は行自身が持つ（`canExpandSubline`）——受け皿に積んだ語が画面へ出る唯一の経路なので、
-  /// 「積める行」と「開ける行」を 1 つの述語に揃える。
-  func isExpanded(_ row: CleanRow) -> Bool {
-    row.canExpandSubline && isChecked(row)
+  /// ブランチの扱いを選べるか。チェックした確認行でブランチを持つ行だけ（detached には選ぶものが無い）——
+  /// チェックしていない行に、実行の対象にならない扱いを持たせない。
+  func canChooseBranch(_ row: CleanRow) -> Bool {
+    row.group == .caution && row.branch != nil && isChecked(row)
   }
 
-  /// ブランチの扱いを選べるか（詳細の中身の 1 つ。detached には選ぶものが無い）。
-  func canChooseBranch(_ row: CleanRow) -> Bool {
-    isExpanded(row) && row.branch != nil
+  /// 行のブランチも消すと決めて、行の上にその印を出すか（チェックした確認行で `削除` を選んだ行）。
+  func showsBranchDeletion(_ row: CleanRow) -> Bool {
+    canChooseBranch(row) && branchChoice(of: row) == .delete
   }
 
   /// カーソル行（範囲外なら nil）。
@@ -214,30 +203,26 @@ final class CleanRunToken {
     setChecked(!checked.contains(rowID), at: rowID)
   }
 
-  /// カーソル行のブランチの扱いを決める。**サブラインが開いている行だけで効く**
-  /// （開いていない行に不可視の状態を持たせない）。
+  /// カーソル行のブランチの扱いを決める（下部プレビューのクリック）。選べる行だけで効く。
   func chooseBranch(_ choice: CleanBranchChoice) {
     guard phase == .selecting, let row = cursorRow, canChooseBranch(row) else { return }
     branchChoice[row.id] = choice
   }
 
-  /// 指定行のブランチの扱いを決め、カーソルもその行へ移す（セグメントのタップ経路）。
-  func chooseBranch(_ choice: CleanBranchChoice, at rowID: String) {
-    guard phase == .selecting, let index = selectableRows.firstIndex(where: { $0.id == rowID })
-    else { return }
-    cursor = index
-    guard canChooseBranch(selectableRows[index]) else { return }
-    branchChoice[rowID] = choice
+  /// カーソル行のブランチの扱いを `残す` ⇄ `削除` で切り替える（⇧⇥）。選べる行だけで効く。
+  func cycleBranchChoice() {
+    guard let row = cursorRow else { return }
+    chooseBranch(branchChoice(of: row) == .keep ? .delete : .keep)
   }
 
   /// 実行の対象。**チェックボックスが立って見えている行と揃える**——`checked` は行が未確定へ戻っても
-  /// 覚えたままにする（ユーザーの意図を裏の着地で消さない）ので、その間の行は行頭が回転グリフになり、
+  /// 覚えたままにする（ユーザーの意図を裏の分類結果の反映で消さない）ので、その間の行は行頭が回転グリフになり、
   /// チェックが画面から見えず外す手立ても無い。数も依頼もここから導いて 1 箇所で決める。
   var checkedRows: [CleanRow] { selectableRows.filter { checked.contains($0.id) } }
 
   var selectedCount: Int { checkedRows.count }
 
-  /// 実行対象のうちローカルブランチも消える件数（フッタ実行ボタンの内訳。保存フィールドは持たない）。
+  /// 実行対象のうちローカルブランチも消える件数（フッターの削除の予告の内訳。保存フィールドは持たない）。
   var branchDeleteCount: Int { checkedRows.filter { deletesBranch($0) }.count }
 
   var canExecute: Bool { selectedCount > 0 && phase == .selecting }
@@ -246,7 +231,7 @@ final class CleanRunToken {
   /// safe 行は**実体がありブランチを持つ行だけ**が無条件に消す——safe 群は「消してもコミットが世界に残る」
   /// （`refs/remotes/origin/*` からの到達性、または比較先への patch 等価）を必ず通っており、
   /// 消して失うものが無いことが確認済みだから。実体の無い prunable 行は消えるのが
-  /// 登録だけなのでブランチに触らない。確認行はサブラインで選んだ 2 値がそのまま決める。
+  /// 登録だけなのでブランチに触らない。確認行は下部プレビューで選んだ 2 値がそのまま決める。
   func deletesBranch(_ row: CleanRow) -> Bool {
     switch row.group {
     case .safe: return row.deletesBranchImplicitly
@@ -265,7 +250,7 @@ final class CleanRunToken {
 
   // MARK: - 実行（削除中・一部失敗）
 
-  /// 選択画面 → 削除中。全行が待機で並び、中断の札を新しく張る。
+  /// 選択画面 → 削除中。全行が待機で並び、中断のトークンを新しく作る。
   @discardableResult
   func beginRun(_ requests: [CleanDeleteRequest]) -> CleanRunToken {
     let token = CleanRunToken()
@@ -285,11 +270,11 @@ final class CleanRunToken {
     }
   }
 
-  /// 中断する。**実行中の 1 件は完走し、以降を撃たない**——途中で殺すと管理ディレクトリが半端に残り、
-  /// 「消えかけの worktree」という新しい状態が生まれる。中断の価値はまだ撃っていない残りを止めること。
+  /// 中断する。**実行中の 1 件は完走し、以降を実行しない**——途中で強制終了すると管理ディレクトリが半端に残り、
+  /// 「消えかけの worktree」という新しい状態が生まれる。中断の価値はまだ実行していない残りを止めること。
   ///
-  /// 撃たれないと決まった待機はその場で `.skipped` へ落とす。中断は不可逆なので、
-  /// 「まだ撃つものが残っている」と読める状態を残さない。
+  /// 実行されないと決まった待機はその場で `.skipped` へ移す。中断は不可逆なので、
+  /// 「まだ実行するものが残っている」と読める状態を残さない。
   func cancelRun() {
     guard phase == .deleting, var run else { return }
     runToken?.cancel()
@@ -299,17 +284,22 @@ final class CleanRunToken {
     self.run = run
   }
 
-  /// 削除を畳んで選択画面へ戻す（失敗が 1 件も無かったときの終端）。
+  /// 削除後の git の列挙の再取得が着地した（失敗があったときの終端。一部失敗の画面へ進む）。
+  func markLanded() {
+    run?.hasLanded = true
+  }
+
+  /// 削除を終えて選択画面へ戻す（失敗が 1 件も無かったときの終端。分類の適用は直後の組み直しが行う）。
   func endRun() {
     run = nil
     runToken = nil
   }
 
   /// 失敗行だけの再実行の依頼を返す。**実行の瞬間に確定した依頼のまま**で、成功行は `.done` のまま
-  /// 残る。中断の札も張り直す（中断後の再試行が即座に打ち切られない）。
+  /// 残る。中断のトークンも作り直す（中断後の再試行が即座に打ち切られない）。
   ///
-  /// **失敗行はここでは待機へ戻さない**——実際に撃たれた行だけを `markRunning` が動かすので、
-  /// 再試行の途中で中断しても、まだ撃っていない行は失敗のまま（理由と生ログごと）残る。
+  /// **失敗行はここでは待機へ戻さない**——実際に実行された行だけを `markRunning` が動かすので、
+  /// 再試行の途中で中断しても、まだ実行していない行は失敗のまま（理由と生ログごと）残る。
   ///
   /// ブランチ削除だけが落ちた行は worktree が既に消えているので、その事実を依頼へ書き戻す。
   func retryRequests() -> [CleanDeleteRequest] {
@@ -321,6 +311,7 @@ final class CleanRunToken {
       out.append(run.requests[index])
     }
     guard !out.isEmpty else { return [] }
+    run.hasLanded = false
     self.run = run
     runToken = CleanRunToken()
     failureCursor = 0
@@ -390,7 +381,7 @@ final class CleanRunToken {
     }
   }
 
-  /// index ではなくパスで書く。再試行では失敗行だけを撃ち直すので、実行器が数える index と
+  /// index ではなくパスで書く。再試行では失敗行だけを再実行するので、実行器が数える index と
   /// `run.requests` の index は一致しない——**行 id（絶対パス）だけが両者をつなぐ唯一の鍵**。
   private func setState(_ state: CleanRunState, at path: String) {
     guard var run, let index = run.requests.firstIndex(where: { $0.path == path }) else { return }

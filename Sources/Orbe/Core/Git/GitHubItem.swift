@@ -48,6 +48,12 @@ struct GitHubItemID: Hashable {
   /// `owner/name#221`。
   var text: String { "\(repo.value)#\(number)" }
 
+  /// GitHub のページ。GitHub は名前の大小文字を区別せず、issues と pull の取り違えもリダイレクトするので、
+  /// 持っている種別と小文字の名前のままで開ける。
+  func url(kind: GitHubItemKind) -> URL {
+    URL(string: "https://github.com/\(repo.value)/\(kind == .issue ? "issues" : "pull")/\(number)")!
+  }
+
   /// owner を除いたリポジトリの名前。
   var repoName: String { repo.name }
 }

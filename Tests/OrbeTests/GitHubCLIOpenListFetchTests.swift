@@ -122,7 +122,7 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
   func testPageQueryNamesGitHubDotComAndPassesTheRepositoryAsStrings() throws {
     for page in [
       GitHubCLI.openIssuesPageArguments(repo: repo, first: 100, after: nil),
-      GitHubCLI.openPullRequestsPageArguments(repo: repo, first: 50, after: "Y3Vyc29y"),
+      GitHubCLI.openPullRequestsPageArguments(repo: repo, first: 25, after: "Y3Vyc29y"),
     ] {
       XCTAssertTrue(zip(page, page.dropFirst()).contains { $0 == ("--hostname", "github.com") })
       for field in ["owner=o", "name=2048"] {
@@ -157,9 +157,9 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     XCTAssertEqual(result.finished, [true], "上限に達したら取り終えた扱い")
   }
 
-  /// PR は 1 ページ 50 件ずつ、issue は 100 件ずつ頼む——PR はレビュー状態・CI・レビュー依頼の算出で重く、
-  /// 100 件では GitHub がサーバ側で打ち切る 10 秒に届き、一覧ごと取れなくなる。
-  func testPullRequestPagesAskForFiftyAndIssuePagesForAHundred() throws {
+  /// PR は 1 ページ 20 件ずつ、issue は 100 件ずつ頼む——PR はレビュー状態・CI・レビュー依頼・head・差分の行数と
+  /// 本文の平文の算出で重く、25 件では GitHub がサーバ側で打ち切る 10 秒に近づき、そのページから先が取れなくなりうる。
+  func testPullRequestPagesAskForTwentyAndIssuePagesForAHundred() throws {
     try stageGh(available: 120, pageMax: 1000)
     let done = expectation(description: "both")
     done.expectedFulfillmentCount = 2
@@ -168,7 +168,7 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     cli.openPullRequests(repo: repo, page: { _ in }, finished: { _ in done.fulfill() })
     wait(for: [done], timeout: 60)
 
-    XCTAssertEqual(requestedFirsts("pullRequests"), [50, 50, 50])
+    XCTAssertEqual(requestedFirsts("pullRequests"), [20, 20, 20, 20, 20, 20])
     XCTAssertEqual(requestedFirsts("issues"), [100, 100])
   }
 

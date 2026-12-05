@@ -5,7 +5,8 @@ import XCTest
 
 /// worktree パレットに渡すタブ占有（`TabOccupancy`）が全 workspace × 全タブ（休眠 workspace も含む）
 /// から組まれることを固定する。占有は「そのパスをタブが開いている worktree は消せない」の判定材料で、
-/// 前面 workspace だけを見ると背景で開いたままの worktree を掃除できてしまう。
+/// 前面 workspace だけを見ると背景で開いたままの worktree を掃除できてしまう。どのタブがアクティブかは Branches の
+/// 一覧の「現在」の材料で、取り違えると別の worktree に「現在」が付く。
 ///
 /// 重要: 実 NSWindow に SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
@@ -48,5 +49,8 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
         TabOccupancy(cwd: "/tmp/wt/a/reported", agentState: "working"),
         TabOccupancy(cwd: "/tmp/wt/c", agentState: nil),
       ], "全 workspace の全タブを実効 cwd と agent 状態で載せる（休眠 workspace も落とさない）")
+    XCTAssertEqual(
+      wc.model.worktreePaletteProvider?.tabs.map(\.isActive), [true, false],
+      "アクティブなのは前面 workspace で選ばれているタブだけ")
   }
 }

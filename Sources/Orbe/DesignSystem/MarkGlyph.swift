@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 成否・状態の印（自作。形の正はこのファイルの座標で、SwiftUI `Path` を直接組む）。`StatusGlyph` と同じ流儀で、各印の viewBox
+// 成否・状態・操作の印（自作。形の正はこのファイルの座標で、SwiftUI `Path` を直接組む）。`StatusGlyph` と同じ流儀で、各印の viewBox
 // の座標を描く大きさへ乗算して組み、線の太さも同じ比で掛ける（`scaleEffect` は線をぼかすため使わない）。色は呼び手が
 // トークンで渡す。文字コードの記号・システムのアイコンは使わない——字形がフォントで変わり、無いことがあるため。
 // 実行中の回る輪はエージェントの状態の印（`StatusGlyphView` の working）を使う。
@@ -25,6 +25,24 @@ enum MarkGlyphKind: Equatable {
   case warning
   /// エラー（円＋斜めの十字）。viewBox 12×12。
   case errorCircle
+  /// 足す（十字）。viewBox 12×12。
+  case plus
+  /// ブランチ（3 つの輪と枝）。viewBox 16×16。
+  case branch
+  /// 端末（プロンプトとカーソル）。viewBox 16×16。
+  case terminal
+  /// 一覧（長さ違いの 3 本線）。viewBox 16×16。
+  case list
+  /// リモートのブランチ（上下逆向きの 2 本の矢印）。viewBox 16×16。
+  case remote
+  /// Issue（輪と中心の点）。viewBox 16×16。
+  case issue
+  /// プルリクエスト（3 つの輪と、戻る矢印の枝）。viewBox 16×16。
+  case pullRequest
+  /// 掃除（ごみ箱）。viewBox 16×16。
+  case trash
+  /// リポジトリ（綴じた本）。viewBox 16×16。
+  case repository
 
   fileprivate var box: CGSize {
     switch self {
@@ -33,7 +51,9 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
-    case .warning, .errorCircle: CGSize(width: 12, height: 12)
+    case .warning, .errorCircle, .plus: CGSize(width: 12, height: 12)
+    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository:
+      CGSize(width: 16, height: 16)
     }
   }
 
@@ -43,6 +63,8 @@ enum MarkGlyphKind: Equatable {
     case .tray: 1.3
     case .warning, .errorCircle: 1.25
     case .openOut, .arrowLeft: 1.2
+    case .plus, .branch, .terminal, .issue: 1.5
+    case .list, .remote, .pullRequest, .trash, .repository: 1.4
     }
   }
 
@@ -61,7 +83,27 @@ enum MarkGlyphKind: Equatable {
       ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
-    case .warning, .errorCircle: return []
+    case .plus: return [[p(6, 2.2), p(6, 9.8)], [p(2.2, 6), p(9.8, 6)]]
+    case .terminal:
+      return [[p(3.5, 5.5), p(6.5, 8), p(3.5, 10.5)], [p(8.5, 10.5), p(12.5, 10.5)]]
+    case .list:
+      return [[p(2.5, 4), p(13.5, 4)], [p(2.5, 8), p(13.5, 8)], [p(2.5, 12), p(9.5, 12)]]
+    case .remote:
+      return [
+        [p(5, 13), p(5, 3)], [p(2.8, 5.2), p(5, 3), p(7.2, 5.2)],
+        [p(11, 3), p(11, 13)], [p(8.8, 10.8), p(11, 13), p(13.2, 10.8)],
+      ]
+    case .trash:
+      return [
+        [p(3, 4.5), p(13, 4.5)], [p(6, 4.5), p(6, 3), p(10, 3), p(10, 4.5)],
+        [p(4.5, 4.5), p(5.2, 13), p(10.8, 13), p(11.5, 4.5)],
+      ]
+    case .repository:
+      return [
+        [p(3.5, 2.5), p(12.5, 2.5), p(12.5, 13.5), p(3.5, 13.5), p(3.5, 2.5)],
+        [p(3.5, 10.5), p(12.5, 10.5)],
+      ]
+    case .warning, .errorCircle, .branch, .issue, .pullRequest: return []
     }
   }
 
@@ -84,6 +126,37 @@ enum MarkGlyphKind: Equatable {
       path.addLine(to: CGPoint(x: 7.9 * k, y: 7.9 * k))
       path.move(to: CGPoint(x: 7.9 * k, y: 4.1 * k))
       path.addLine(to: CGPoint(x: 4.1 * k, y: 7.9 * k))
+    case .branch:
+      for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 5.5)] as [(CGFloat, CGFloat)] {
+        path.addEllipse(
+          in: CGRect(x: (x - 1.75) * k, y: (y - 1.75) * k, width: 3.5 * k, height: 3.5 * k))
+      }
+      path.move(to: CGPoint(x: 4.5 * k, y: 5.25 * k))
+      path.addLine(to: CGPoint(x: 4.5 * k, y: 10.75 * k))
+      path.move(to: CGPoint(x: 11.5 * k, y: 7.25 * k))
+      path.addCurve(
+        to: CGPoint(x: 4.5 * k, y: 10.5 * k), control1: CGPoint(x: 11.5 * k, y: 9.75 * k),
+        control2: CGPoint(x: 9.5 * k, y: 10.5 * k))
+    case .issue:
+      path.addEllipse(in: CGRect(x: 2.5 * k, y: 2.5 * k, width: 11 * k, height: 11 * k))
+      // 中心の点（半径 1.45 の塗り）は、半径 0.7 の輪を線幅 1.5 で描いて塗りにする。
+      path.addEllipse(in: CGRect(x: 7.3 * k, y: 7.3 * k, width: 1.4 * k, height: 1.4 * k))
+    case .pullRequest:
+      for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 12.5)] as [(CGFloat, CGFloat)] {
+        path.addEllipse(
+          in: CGRect(x: (x - 1.6) * k, y: (y - 1.6) * k, width: 3.2 * k, height: 3.2 * k))
+      }
+      path.move(to: CGPoint(x: 4.5 * k, y: 5.1 * k))
+      path.addLine(to: CGPoint(x: 4.5 * k, y: 10.9 * k))
+      path.move(to: CGPoint(x: 11.5 * k, y: 10.9 * k))
+      path.addLine(to: CGPoint(x: 11.5 * k, y: 6.2 * k))
+      path.addCurve(
+        to: CGPoint(x: 9 * k, y: 3.8 * k), control1: CGPoint(x: 11.5 * k, y: 4.7 * k),
+        control2: CGPoint(x: 10.6 * k, y: 3.8 * k))
+      path.addLine(to: CGPoint(x: 8 * k, y: 3.8 * k))
+      path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
+      path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
+      path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
     default:
       for line in strokes {
         guard let first = line.first else { continue }

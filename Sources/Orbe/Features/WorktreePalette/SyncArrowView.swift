@@ -53,10 +53,9 @@ struct SyncCountLabel: View {
   }
 }
 
-/// Local branch 行の同期ピル（`↑N` と `↓N` は別ピル・0 の側は立てない・順序 ↑ → ↓）。
-/// 遅れは損失ではないので中立トーン（塗り `plainPillFill`・文字 muted）。
+/// ローカルブランチの行の同期ピル（`↑N` と `↓N` は別ピル・0 の側は立てない・順序 ↑ → ↓）。
 struct WorktreePaletteSyncPills: View {
-  let sync: WorktreePaletteBranchSync
+  let sync: WorktreeBranchSync
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
@@ -65,14 +64,18 @@ struct WorktreePaletteSyncPills: View {
     }
   }
 
+  /// 遅れ（↓）は最新化を待つ印なので待ちの色、先行（↑）は中立。
   private func pill(_ direction: SyncArrowView.Direction, _ count: Int) -> some View {
-    SyncCountLabel(direction: direction, count: count, em: Theme.Typography.sectionLabel.pointSize)
-      .font(Font.theme.sectionLabel)
-      .foregroundStyle(Color.theme.textMuted)
-      .lineLimit(1)
-      .fixedSize()
-      .padding(.horizontal, 7)
-      .padding(.vertical, 1)
-      .background(Capsule().fill(Color.theme.plainPillFill))
+    let behind = direction == .down
+    return SyncCountLabel(
+      direction: direction, count: count, em: Theme.Typography.sectionLabel.pointSize
+    )
+    .font(Font.theme.sectionLabel)
+    .foregroundStyle(behind ? Color.theme.stateWaiting : Color.theme.textSecondary)
+    .lineLimit(1)
+    .fixedSize()
+    .padding(.horizontal, 6)
+    .padding(.vertical, 1)
+    .background(Capsule().fill(behind ? Color.theme.tintWaiting : Color.theme.plainPillFill))
   }
 }

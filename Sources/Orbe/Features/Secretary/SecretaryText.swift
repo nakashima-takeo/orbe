@@ -2,7 +2,7 @@ import Foundation
 
 /// 起こした claude の最初の入力と役目の指示（Orbe が UI の言語で組む）。
 enum SecretaryText {
-  /// 最初の入力（「依頼: 」を先頭に付けた頼み）。頼みは画面で打った文（⌘⇧X の入力の行き先・ボードの依頼の欄）。その語は
+  /// 最初の入力（「依頼: 」を先頭に付けた頼み）。頼みは画面で打った文（タスク画面の入力の行き先・ボードの依頼の欄）。その語は
   /// 中身によらず常に付ける——先頭が `/` の文を claude がスラッシュコマンドとして実行しないため。頼める中身が無ければ nil。
   static func firstInput(_ ask: String, l10n: LocalizationStore) -> String? {
     let body = ask.trimmingCharacters(

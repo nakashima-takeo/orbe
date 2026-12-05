@@ -207,7 +207,7 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: repo.root, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: "{repo_path}/{slug}")
+      worktreeTemplate: "{repo_path}/{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(waitUntil(20) { provider.facts.repo != nil }, "前提: リポジトリを解決できている")
 
