@@ -265,7 +265,7 @@ final class EditorPaneView: NSView {
 
   /// 本体が文書なら、その文書（ファイル内検索・出現の強調・一致の地の相手）。
   var document: EditorDocument? {
-    if case .document(let document) = body { return document }
+    if case .document(let shown) = body { return shown.document }
     return nil
   }
 
@@ -330,10 +330,10 @@ final class EditorPaneView: NSView {
       unbind(body)
       body = next
       switch next {
-      case .document(let document):
-        documentLook.apply(to: document.surface)
-        document.surface.host = self
-        installBody(document.surface.view)
+      case .document(let shown):
+        documentLook.apply(to: shown.document.surface)
+        shown.document.surface.host = self
+        installBody(shown.view)
       case .diff(let list):
         showDiff(list)
       case .overview, .empty: break
@@ -342,7 +342,7 @@ final class EditorPaneView: NSView {
     }
     if document == nil { closeSearch() }
     search.bind(document)
-    occurrences.bind(document)
+    occurrences.bind(document, focused: window?.firstResponder === focusTarget)
     bindEditedDocument()
     pushFindGround()
     refreshFace()
@@ -360,7 +360,7 @@ final class EditorPaneView: NSView {
     unbind(body)
     body = .empty
     search.bind(nil)
-    occurrences.bind(nil)
+    occurrences.bind(nil, focused: false)
     bindEditedDocument()
     updateDiffWatching()
   }
@@ -368,10 +368,10 @@ final class EditorPaneView: NSView {
   /// 本体を外す——文書の面は外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
   private func unbind(_ body: EditorBody) {
     switch body {
-    case .document(let document):
-      document.surface.view.removeFromSuperview()
-      document.surface.setHighlights([], for: .findMatch)
-      document.surface.setHighlights([], for: .currentFindMatch)
+    case .document(let shown):
+      shown.view.removeFromSuperview()
+      shown.document.surface.setHighlights([], for: .findMatch)
+      shown.document.surface.setHighlights([], for: .currentFindMatch)
     case .diff(let list):
       hideDiff(list)
     case .overview, .empty: break

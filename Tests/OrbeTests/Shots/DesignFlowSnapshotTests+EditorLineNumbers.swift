@@ -12,7 +12,7 @@ extension DesignFlowSnapshotTests {
     let scene = try codeScene()
     defer { scene.cleanup() }
     let surface = try engine(scene.document)
-    let view = surface.view
+    let view = surface.placeView
     let config = surface.config
     pumpMain(until: { scene.isReady }, "index 版が届く")
     func mouse(_ type: NSEvent.EventType, row: CGFloat, _ flags: NSEvent.ModifierFlags = [])

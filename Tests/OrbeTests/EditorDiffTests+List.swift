@@ -162,7 +162,7 @@ extension EditorDiffTests {
     pane.focusDiff(surface)
     XCTAssertTrue(list.keyDiff === diff, "キーの行き先の区画")
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     XCTAssertTrue(try XCTUnwrap(diff.document).isDirty)
 
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
@@ -189,7 +189,7 @@ extension EditorDiffTests {
     let surface = try engine(diff.newSurface)
     pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     pane.focusDiff(try XCTUnwrap(list.diff(of: second)?.newSurface))
 
     list.stack.scroll(toSection: AnyHashable(id(paths[paths.count - 1], .workingTree)))

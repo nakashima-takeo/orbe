@@ -16,11 +16,11 @@ extension EditorPaneView {
     focusIsInside && !focusIsInSidebar && !focusIsInItemList && !focusIsInDock && !focusIsInConfirm
   }
 
-  /// 焦点の行き先。文書の本体ならそのテキスト面、差分の本体なら面の並び（キーはその行き先の面が受ける）、面が無ければ
+  /// 焦点の行き先。文書の本体なら文書の並び、差分の本体なら差分の面の並び（キーはその行き先の面が受ける）、面が無ければ
   /// （概要・空を含む）自分。
   var focusTarget: NSView {
     switch body {
-    case .document(let document): document.surface.responder
+    case .document(let shown): shown.responder
     case .diff(let list): list.stack.responder
     case .overview, .empty: self
     }

@@ -48,7 +48,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
         XCTAssertTrue(document.waitUntilCaughtUp())
       }
     }
-    hosted.window.makeFirstResponder(hosted.document.surface.responder)
+    hosted.window.makeFirstResponder(hosted.document.surface.placeView)
     pumpMain(until: { clock.word != nil }, "焦点が入ると語の出現を取りに行く")
     clock.word?()
     clock.word = nil
@@ -62,7 +62,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
   /// 本文の行 `row`（0 始まり）・桁 `column` のセルの上端寄り（字の上の、地だけがある所。pane の座標）。
   func groundPoint(_ hosted: Hosted, row: Int, column: Int) -> NSPoint {
     let style = EditorStyle.make()
-    let surface = hosted.document.surface.view
+    let surface = hosted.document.surface.placeView
     let origin = hosted.pane.convert(surface.bounds, from: surface).origin
     let cell = (" " as NSString).size(withAttributes: [.font: style.font]).width
     return NSPoint(
@@ -125,7 +125,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     try XCTUnwrap(clock.word)()
     XCTAssertEqual(occurrences.wordOccurrences.count, 2)
     clock.word = nil
-    hosted.document.surface.responder.keyDown(with: .key("x", []))
+    hosted.document.surface.placeView.keyDown(with: .key("x", []))
     XCTAssertEqual(occurrences.wordOccurrences, [], "打鍵で消える")
     XCTAssertNil(clock.word, "打鍵に伴うキャレットの移動では出直さない")
     nextTurn()
@@ -164,7 +164,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
       "語の出現は、面の外へ出れば、焦点が移った後の main のキューの仕事で消える。これが待たずに成り立たなくなれば、このテストと "
         + "testFocusLeavingFromTheFindFieldClears が、ファイル内検索の欄にいる間は残ることを確かめる時点も成り立たない")
     clock.word = nil
-    hosted.window.makeFirstResponder(hosted.document.surface.responder)
+    hosted.window.makeFirstResponder(hosted.document.surface.placeView)
     pumpMain(until: { clock.word != nil }, "戻れば取りに行く")
     try XCTUnwrap(clock.word)()
     XCTAssertEqual(pane.occurrences.wordOccurrences.count, 2, "キャレットを動かさなくても出直す")
@@ -222,7 +222,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     let clock = Clock()
     let hosted = try host(" ab ab ab\n", clock: clock)
     let pane = hosted.pane
-    let responder = hosted.document.surface.responder
+    let responder = hosted.document.surface.placeView
     hosted.document.surface.selectedRange = NSRange(location: 1, length: 2)
     catchUp(hosted.document)
     XCTAssertEqual(pane.occurrences.selectionOccurrences.count, 2)
@@ -246,7 +246,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     let clock = Clock()
     let hosted = try host(" ab ab AB abc\n", clock: clock)
     let pane = hosted.pane
-    let responder = hosted.document.surface.responder
+    let responder = hosted.document.surface.placeView
     let next = NSSelectorFromString("addSelectionToNextFindMatch:")
     hosted.document.surface.selectedRange = NSRange(location: 1, length: 2)
     responder.perform(next, with: nil)
@@ -278,7 +278,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     hosted.pane.occurrences.wordDelay.schedule = { _, fire in pending.append(fire) }
     caret(hosted, 2)
     XCTAssertEqual(pending.count, 1, "前提: 予約がある")
-    hosted.document.surface.responder.keyDown(with: .key("x", []))
+    hosted.document.surface.placeView.keyDown(with: .key("x", []))
     for fire in pending { fire() }
     catchUp(hosted.document)
     XCTAssertEqual(hosted.pane.occurrences.wordOccurrences, [], "古い予約は何もしない")
@@ -308,7 +308,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     hosted.pane.occurrences.wordDelay.schedule = { _, fire in ask = fire }
     caret(hosted, 2)
     try XCTUnwrap(ask)()
-    hosted.document.surface.responder.keyDown(with: .key("x", []))
+    hosted.document.surface.placeView.keyDown(with: .key("x", []))
     catchUp(hosted.document)
     XCTAssertEqual(hosted.pane.occurrences.wordOccurrences, [], "打鍵で取り消した問いの結果は出さない")
   }

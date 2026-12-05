@@ -56,15 +56,9 @@ extension OrbeTestCase {
   /// テキスト面（エンジン）の本文の UTF-16 の単位。
   @MainActor
   func engineUnits(_ document: EditorDocument) -> [UInt16] {
-    let client = document.surface.responder as? NSTextInputClient
-    guard
-      let engine = client?.attributedSubstring(
-        forProposedRange: NSRange(location: 0, length: Int(Int32.max)), actualRange: nil)?.string
-        as NSString?
+    guard let text = (document.surface as? MetalTextSurface)?.bodySite.editingEnvironment()?.text
     else { return [] }
-    var units = [UInt16](repeating: 0, count: engine.length)
-    engine.getCharacters(&units, range: NSRange(location: 0, length: engine.length))
-    return units
+    return Array(text.substring(NSRange(location: 0, length: text.length)).utf16)
   }
 
   /// 文書の裏の仕事（構文・行差分・検索・出現）が今の版に追いつき、結果を受け取るまで待つ（受け取り箱を見て待つ。時間では

@@ -193,7 +193,7 @@ private final class DiffStage {
   func dirtyThenOpenAnother() throws {
     let diff = try open("Sources/HookBuffer.swift", .workingTree)
     let document = try XCTUnwrap(diff.document)
-    document.surface.responder.perform(Selector(("insertText:")), with: "// ")
+    document.surface.placeView.perform(Selector(("insertText:")), with: "// ")
     try open("Sources/Legacy.swift", .workingTree)
   }
 

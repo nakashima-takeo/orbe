@@ -91,7 +91,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     let left = surface.surfaceLayout.text.minX
     // 面の view の点 → 受けるコマ（窓の枠全体。上が原点）の画素。
     let image = { (x: CGFloat, y: CGFloat) -> (Int, Int) in
-      let point = surface.view.convert(NSPoint(x: x, y: y), to: nil)
+      let point = surface.placeView.convert(NSPoint(x: x, y: y), to: nil)
       return (Int(point.x * scale), Int((window.frame.height - point.y) * scale))
     }
     let box = try XCTUnwrap(
@@ -111,10 +111,10 @@ final class EditorRowsTrialTests: OrbeTestCase {
     wait(for: [started], timeout: 10)
     if let failure { throw failure }
     runShownWindow(for: 0.3)
-    let down = scroll(surface.view, flick: 6000)
+    let down = scroll(surface.placeView, flick: 6000)
     runShownWindow(for: 1.6)
-    scroll(surface.view, drag: 0.4, speed: -9000)
-    let bounce = scroll(surface.view, flick: -6000)
+    scroll(surface.placeView, drag: 0.4, speed: -9000)
+    let bounce = scroll(surface.placeView, flick: -6000)
     runShownWindow(for: 1.6)
     let stopped = expectation(description: "コマを受け終える")
     Task {
@@ -179,7 +179,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.title = "差し込みの試しの場"
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
-    window.contentView = TrialGround(surface.view)
+    window.contentView = TrialGround(surface.placeView)
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
@@ -188,7 +188,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
       rows: SurfaceRows(insertions: insertions, source: Self.removedLines))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    window.makeFirstResponder(surface.responder)
+    window.makeFirstResponder(surface.placeView)
     runShownWindow(for: 0.5)
     XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
     return Shown(document: document, window: window, surface: surface)

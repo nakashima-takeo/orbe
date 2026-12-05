@@ -13,3 +13,12 @@ extension OrbeTestCase {
     try XCTUnwrap(document.surface as? MetalTextSurface, file: file, line: line)
   }
 }
+
+extension TextSurface {
+  /// 面が載っている置き場の view（面の並びの view。焦点と IME の受け口）。
+  @MainActor
+  var placeView: NSView {
+    guard let surface = self as? MetalTextSurface else { preconditionFailure("面はエンジンの面") }
+    return surface.place.view
+  }
+}

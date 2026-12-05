@@ -59,11 +59,11 @@ extension EditorDiffPerfTests {
     XCTAssertTrue(pumpUntilCaughtUp(document))
     try strokes.check(diff)
     let surface = document.surface
-    window.makeFirstResponder(surface.responder)
+    window.makeFirstResponder(surface.placeView)
     let range = strokes.place(document)
     surface.selectedRange = range
     if strokes.cursors > 1 {
-      surface.responder.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+      surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
     }
     XCTAssertEqual(surface.cursorSelections.count, strokes.cursors, "\(name): 前提: カーソルの数")
     surface.reveal(NSRange(location: range.location, length: 0), policy: .center)
@@ -72,7 +72,7 @@ extension EditorDiffPerfTests {
     var cpu: [Double] = []
     for key in strokes.keys {
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      surface.responder.keyDown(with: .key(key, []))
+      surface.placeView.keyDown(with: .key(key, []))
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
       RunLoop.main.run(until: Date().addingTimeInterval(strokes.pause))
     }

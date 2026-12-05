@@ -33,7 +33,7 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     tab.group.editor.show(document)
-    let responder = document.surface.responder
+    let responder = document.surface.placeView
     responder.perform(#selector(NSResponder.moveToBeginningOfDocument(_:)), with: nil)
     responder.perform(Selector(("insertText:")), with: "zero\n")
     XCTAssertEqual(document.text.lineCount, 6, "前提: 先頭に 1 行足した")
@@ -103,7 +103,7 @@ extension EditorDiffTests {
   func testADiffCatchesUpWithTheWorkingTreeOnceTheDocumentIsNoLongerUnsaved() throws {
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let responder = document.surface.responder
+    let responder = document.surface.placeView
     responder.perform(Selector(("insertText:")), with: "Z")
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }

@@ -32,10 +32,10 @@ final class EditorPresentPerfTests: OrbeTestCase {
   func testScrolling() throws {
     let (window, document) = try show()
     defer { window.orderOut(nil) }
-    drag(document.surface.view, seconds: 3, speed: 2400)
+    drag(document.surface.placeView, seconds: 3, speed: 2400)
     runShownWindow(for: 1)
     for _ in 0..<3 {
-      flick(document.surface.view, peak: 6000)
+      flick(document.surface.placeView, peak: 6000)
       runShownWindow(for: 2.5)
     }
   }

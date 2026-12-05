@@ -26,15 +26,15 @@ extension EditorLineMarksTests {
     let window = hosted.window
     let links = LinkRecorder()
     document.surface.host = links
-    let client = try XCTUnwrap(document.surface.responder as? NSTextInputClient)
-    let onURL = document.surface.responder.convert(
+    let client = try XCTUnwrap(document.surface.placeView as? NSTextInputClient)
+    let onURL = document.surface.placeView.convert(
       NSPoint(x: bodyX + 8 * cell, y: rowMidY(1)), to: nil)
-    let offURL = document.surface.responder.convert(
+    let offURL = document.surface.placeView.convert(
       NSPoint(x: bodyX + 1 * cell, y: rowMidY(1)), to: nil)
     func click(_ point: NSPoint, _ flags: NSEvent.ModifierFlags) throws {
-      document.surface.responder.mouseDown(
+      document.surface.placeView.mouseDown(
         with: try mouse(.leftMouseDown, point, flags, in: window))
-      document.surface.responder.mouseUp(with: try mouse(.leftMouseUp, point, flags, in: window))
+      document.surface.placeView.mouseUp(with: try mouse(.leftMouseUp, point, flags, in: window))
     }
 
     try click(onURL, [.command])
@@ -62,8 +62,8 @@ extension EditorLineMarksTests {
     let window = hosted.window
     let links = LinkRecorder()
     document.surface.host = links
-    let client = try XCTUnwrap(document.surface.responder as? NSTextInputClient)
-    let responder = document.surface.responder
+    let client = try XCTUnwrap(document.surface.placeView as? NSTextInputClient)
+    let responder = document.surface.placeView
     let onURL = responder.convert(
       NSPoint(x: bodyX + 8 * cell, y: rowMidY(1)), to: nil)
     let before = client.selectedRange()

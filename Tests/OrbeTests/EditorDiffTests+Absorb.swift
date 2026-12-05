@@ -63,11 +63,11 @@ extension EditorDiffTests {
     let (dest, _) = tab()
     let from = bareGroup()
     let b = try dest.group.editor.open(repo.url("b.txt"), as: .pinned)
-    b.surface.responder.perform(Selector(("insertText:")), with: "m")
+    b.surface.placeView.perform(Selector(("insertText:")), with: "m")
     let destDiff = try dest.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(destDiff, "行き先で見せている") { _ in true }
     let a = try from.editor.open(repo.url("a.txt"), as: .pinned)
-    a.surface.responder.perform(Selector(("insertText:")), with: "t")
+    a.surface.placeView.perform(Selector(("insertText:")), with: "t")
 
     dest.group.absorb(from)
 

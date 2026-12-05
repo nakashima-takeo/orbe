@@ -19,10 +19,10 @@ final class EditorPaneViewTests: OrbeTestCase {
     let url = try caseFile("a.swift", "let a = 1\n")
     let document = try XCTUnwrap(try tab.group.editor.open(url, as: .pinned))
     XCTAssertTrue(pane.document === document, "セッションの変化が器へ写る")
-    XCTAssertTrue(document.surface.view.superview === pane.belowBar)
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect, "骨の右下の本体いっぱい")
-    XCTAssertTrue(pane.focusTarget === document.surface.responder, "行き先はテキスト面")
-    XCTAssertTrue(window.firstResponder === document.surface.responder, "配下にあった焦点は行き先へ移る")
+    XCTAssertTrue(document.surface.placeView.superview === pane.belowBar)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect, "骨の右下の本体いっぱい")
+    XCTAssertTrue(pane.focusTarget === document.surface.placeView, "行き先はテキスト面")
+    XCTAssertTrue(window.firstResponder === document.surface.placeView, "配下にあった焦点は行き先へ移る")
 
     let point = pane.convert(
       NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: pane.superview)
@@ -30,7 +30,7 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     tab.group.editor.close(document)
     XCTAssertNil(pane.document)
-    XCTAssertNil(document.surface.view.superview)
+    XCTAssertNil(document.surface.placeView.superview)
     XCTAssertTrue(pane.focusTarget === pane)
     XCTAssertTrue(pane.hitTest(point) === pane, "空状態では面自身が受ける")
   }
@@ -43,20 +43,20 @@ final class EditorPaneViewTests: OrbeTestCase {
     let window = hostEditor(tab, width: 600)
     let first = try tab.group.editor.open(try caseFile("one.txt", "one"), as: .pinned)
     let second = try tab.group.editor.open(try caseFile("two.txt", "two"), as: .pinned)
-    window.makeFirstResponder(second.surface.responder)
+    window.makeFirstResponder(second.surface.placeView)
 
-    first.surface.responder.keyDown(with: .key("X", []))
+    first.surface.placeView.keyDown(with: .key("X", []))
     XCTAssertEqual(bodyText(first), "Xone")
     XCTAssertTrue(pane.document === second, "見せているのは焦点の文書の面")
-    XCTAssertNil(first.surface.view.superview, "焦点でない文書の面は外れている")
+    XCTAssertNil(first.surface.placeView.superview, "焦点でない文書の面は外れている")
 
     tab.group.editor.activate(first)
     XCTAssertTrue(pane.document === first)
-    XCTAssertTrue(first.surface.view.superview === pane.belowBar)
-    XCTAssertNil(second.surface.view.superview)
+    XCTAssertTrue(first.surface.placeView.superview === pane.belowBar)
+    XCTAssertNil(second.surface.placeView.superview)
     XCTAssertEqual(bodyText(first), "Xone", "戻っても本文はその文書の面に残っている")
 
-    first.surface.responder.undoManager?.undo()
+    first.surface.placeView.undoManager?.undo()
     XCTAssertEqual(bodyText(first), "one", "undo 履歴も文書ごとに残っている")
   }
 
@@ -68,13 +68,13 @@ final class EditorPaneViewTests: OrbeTestCase {
     let window = hostEditor(tab, width: 600)
     let first = try tab.group.editor.open(try caseFile("p.txt", "p"), as: .pinned)
     let second = try tab.group.editor.open(try caseFile("q.txt", "q"), as: .pinned)
-    window.makeFirstResponder(second.surface.responder)
+    window.makeFirstResponder(second.surface.placeView)
 
     tab.group.editor.activate(first)
-    XCTAssertTrue(window.firstResponder === first.surface.responder, "切り替えた先の面へ移る")
+    XCTAssertTrue(window.firstResponder === first.surface.placeView, "切り替えた先の面へ移る")
 
     tab.group.editor.close(first)
-    XCTAssertTrue(window.firstResponder === second.surface.responder, "閉じたら残る文書の面へ移る")
+    XCTAssertTrue(window.firstResponder === second.surface.placeView, "閉じたら残る文書の面へ移る")
 
     tab.group.editor.close(second)
     XCTAssertTrue(window.firstResponder === tab.group.view.editor, "最後の文書を閉じたら面自身へ")
@@ -92,7 +92,7 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     XCTAssertTrue(tab.group.view.editor.document === document, "面の中身は入れ替わる")
     XCTAssertFalse(
-      window.firstResponder === document.surface.responder, "面の外にある焦点は動かさない")
+      window.firstResponder === document.surface.placeView, "面の外にある焦点は動かさない")
   }
 
   /// 面のクリックは焦点の行き先（文書があればテキスト面）へ焦点を運ぶ。pane 自身を指すと、テキスト面が
@@ -109,6 +109,6 @@ final class EditorPaneViewTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("m.txt", "x"), as: .pinned)
     window.makeFirstResponder(nil)
     pane.mouseDown(with: .mouse(.leftMouseDown, at: pane.centerInWindow, in: window))
-    XCTAssertTrue(window.firstResponder === document.surface.responder, "文書があればテキスト面")
+    XCTAssertTrue(window.firstResponder === document.surface.placeView, "文書があればテキスト面")
   }
 }

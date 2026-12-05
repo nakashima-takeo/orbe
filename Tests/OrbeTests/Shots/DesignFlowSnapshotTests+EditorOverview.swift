@@ -111,7 +111,7 @@ extension DesignFlowSnapshotTests {
     let (scene, long) = try longScene()
     defer { scene.cleanup() }
     let surface = try engine(long)
-    let view = surface.view
+    let view = surface.placeView
     let pointer = surface.place.view.overview
     let layout = { surface.surfaceLayout }
     func sliderMid() -> NSPoint {

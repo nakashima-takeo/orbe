@@ -55,7 +55,7 @@ extension EditorPaneView {
     DispatchQueue.main.async { [weak self] in
       guard let self, let document else { return }
       occurrences.focusDidChange(
-        surfaceFocused: window?.firstResponder === document.surface.responder,
+        surfaceFocused: window?.firstResponder === focusTarget,
         insideFace: focusIsOnTextOrFindField)
       syncFindState()
     }
@@ -64,8 +64,8 @@ extension EditorPaneView {
   /// 焦点が本文かファイル内検索の欄にあるか。
   var focusIsOnTextOrFindField: Bool {
     if findField.isFocused { return true }
-    guard let document, let responder = window?.firstResponder as? NSView else { return false }
-    return responder === document.surface.responder
+    guard document != nil, let responder = window?.firstResponder as? NSView else { return false }
+    return responder === focusTarget
   }
 
   /// ファイル内検索の欄の状態（検索語・欄の焦点）を出現の強調へ渡す（同じ文字列を検索中なら選択文字列の出現を出さない）。

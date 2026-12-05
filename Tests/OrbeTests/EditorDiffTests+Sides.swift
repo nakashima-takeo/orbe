@@ -35,7 +35,7 @@ extension EditorDiffTests {
     try repo.write("b.txt", "b\n")
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    document.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     let contents = try Data(contentsOf: repo.url("a.txt"))
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
@@ -54,7 +54,7 @@ extension EditorDiffTests {
     try repo.write("u.txt", "u\n")
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("u.txt"), as: .pinned)
-    document.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     let diff = try tab.group.editor.openDiff(id("u.txt", .workingTree))
     waitRows(diff, "追加が出る") { $0.style(ofLine: 0) == DiffStyle.added }
     try FileManager.default.removeItem(at: repo.url("u.txt"))

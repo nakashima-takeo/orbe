@@ -33,6 +33,13 @@ public protocol SurfaceStack: AnyObject {
   /// 区画 `id` の頭を上端に置く（列に無い id なら何もしない）。
   func scroll(toSection id: AnyHashable)
 
+  /// 横の位置（pt。左端が 0）。並び全体で 1 つで、まだ確定していない置いた位置を当てた値。
+  var horizontalPosition: CGFloat { get }
+
+  /// 横の位置を `x` にする（縦は動かさない）。置いた値は並びの横の範囲に収まり、ほかの操作と同じ取引で確定する——同じ
+  /// 確定の中で範囲が変われば、範囲が先、位置が後に当たる。
+  func scroll(toX x: CGFloat)
+
   /// 並びが描いている絵（見出し・絵だけの区画）を、今の幅で問い直す。
   func redrawZone(_ zone: SurfaceZone)
 

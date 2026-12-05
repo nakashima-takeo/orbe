@@ -205,7 +205,7 @@ extension EditorPaneView {
   func prepareBodyIfVisible() {
     guard isFaceVisible else { return }
     switch body {
-    case .document(let document): document.prepareToShow()
+    case .document(let shown): shown.document.prepareToShow()
     case .diff(let list): list.prepareToShow()
     case .overview, .empty: break
     }
@@ -218,10 +218,10 @@ extension EditorPaneView {
     belowBar.addSubview(view, positioned: .below, relativeTo: sidebarHandle)
   }
 
-  /// 本体の面の枠を置く 1 か所——文書の面も差分の面の並びも本体の矩形（→ `layoutDiff`）。面を本体に載せる所と配置が、
+  /// 本体の面の枠を置く 1 か所——文書の並びも差分の面の並びも本体の矩形（→ `layoutDiff`）。面を本体に載せる所と配置が、
   /// どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
   func placeBodySurfaces() {
-    document?.surface.view.frame = bodyRect
+    if case .document(let shown) = body { shown.view.frame = bodyRect }
     if let diffList { layoutDiff(diffList) }
   }
 

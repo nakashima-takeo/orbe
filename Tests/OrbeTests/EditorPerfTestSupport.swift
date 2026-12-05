@@ -30,7 +30,7 @@ extension OrbeTestCase {
     host.pane.layoutSubtreeIfNeeded()
     pumpMain(until: { document.surface.viewport.visibleLines > 0 }, "面が大きさを持つ")
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
-    host.window.makeFirstResponder(document.surface.responder)
+    host.window.makeFirstResponder(document.surface.placeView)
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     return OpenedEditor(tab: host.tab, pane: host.pane, window: host.window, document: document)
   }

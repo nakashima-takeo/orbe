@@ -177,7 +177,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
   /// `diff keystroke-main` から外して（関門も、上限に近い diff の記録も、外した後の値で見る）参考に別に出す。
   func testTypingInAWorkingTreeDiff() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let lines = source.components(separatedBy: "\n")

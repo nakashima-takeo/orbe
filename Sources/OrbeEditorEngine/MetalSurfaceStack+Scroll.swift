@@ -75,6 +75,13 @@ extension MetalSurfaceStack {
     place.flushLater()
   }
 
+  var horizontalPosition: CGFloat { CGFloat(shownPosition.x) }
+
+  func scroll(toX x: CGFloat) {
+    pendingPosition = SIMD2(Double(x), shownPosition.y)
+    place.flushLater()
+  }
+
   private func scrollBy(_ dy: Double) {
     let now = shownPosition
     pendingPosition = SIMD2(now.x, now.y + dy)

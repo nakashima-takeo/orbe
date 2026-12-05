@@ -41,6 +41,7 @@ final class EditorDiffListStepTests: OrbeTestCase {
     }
     let list = try EditorDiffList(
       shape: .files, files: keys, surfaces: surfaces,
+      documentStack: { _ in preconditionFailure("ステージ済みの差分は文書の面を借りない") },
       makeDiff: { EditorDiff(id: $0, source: ReplacedSides(), surfaces: surfaces) })
     defer { list.close() }
     let stack = try XCTUnwrap(recorder)
@@ -122,6 +123,8 @@ private final class StackRecorder: SurfaceStack {
   var visibleSections: [AnyHashable] { inner.visibleSections }
   var nearbySections: [AnyHashable] { inner.nearbySections }
   func scroll(toSection id: AnyHashable) { inner.scroll(toSection: id) }
+  var horizontalPosition: CGFloat { inner.horizontalPosition }
+  func scroll(toX x: CGFloat) { inner.scroll(toX: x) }
   func redrawZone(_ zone: SurfaceZone) { inner.redrawZone(zone) }
   func close() { inner.close() }
 }
