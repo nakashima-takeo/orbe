@@ -1,11 +1,11 @@
 import AppKit
 import OrbeEditorCore
 
-/// ソース管理パネルの結線——行から diff・ファイルを開く・破棄の確認・親を畳むときの焦点・列の ⌘↑（コミットのポップアップを
+/// ソース管理パネルの結線——行から diff を開く・破棄の確認・グラフのタブへ替えるときの焦点・列の ⌘↑（コミットのポップアップを
 /// 開く）。
 extension EditorPaneView {
   static func scmList(_ scm: ScmPanel) -> RowList<ScmListSource> {
-    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorScmRow)
+    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
   }
 
   static func scmGraphList(_ scm: ScmPanel) -> RowList<ScmGraphSource> {
@@ -13,12 +13,11 @@ extension EditorPaneView {
   }
 
   func wireSourceControl() {
-    scm.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
-    scm.onChangesDidApply = { [weak self] emptied in self?.changesDidApply(emptied: emptied) }
-    scm.onOpenFile = { [weak self] url in self?.open(url, as: .pinned) }
+    scm.onOpenRow = { [weak self] id, opening in self?.openScmRow(id, opening) }
+    scm.onChangesDidApply = { [weak self] _, emptied in self?.changesDidApply(emptied: emptied) }
     scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
     scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
-    scm.onRepositoryWillClose = { [weak self] in
+    scm.onListWillHide = { [weak self] in
       guard let self, focusIsInSourceControl else { return }
       reclaimSidebarFocus()
     }
@@ -43,9 +42,17 @@ extension EditorPaneView {
   /// ソース管理パネルが見えている（左の列が開いていて、ソース管理のパネルを出している）。
   var showsSourceControl: Bool { sidebar.isOpen && shell.panel == .sourceControl }
 
-  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）にあるか。
+  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）か絞り込みの欄にあるか。
   var focusIsInSourceControl: Bool {
-    showsSourceControl && focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes)
+    showsSourceControl
+      && (scm.isFilterFocused
+        || focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes))
+  }
+
+  /// 行を開く——ファイルの行はその diff。
+  func openScmRow(_ id: ScmRowID, _ opening: ScmPanel.Opening) {
+    guard let key = scm.diffKey(of: id) else { return }
+    openScmDiff(key, opening)
   }
 
   /// 行の diff を開き、その種類の画面（作業ツリー・ステージ済みは Changes、PR は PR）を選ぶ。開けなければ beep し、画面を

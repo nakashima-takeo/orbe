@@ -11,8 +11,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。タブで初めて Changes を押した直後の ↑↓ が列に効かない。行と一緒に開いた diff が焦点を本文へ奪う。
 /// 行を待つ間に本体を押した・左の列を閉じたのに、行が出た瞬間に列が焦点を奪う。閉じた左の列を開いた瞬間に列が焦点を奪う。
-/// 変更が全部無くなった後で Changes を押すと、焦点が空の列に残り、キーがどこにも届かない。本体に変更の無いファイルの diff が
-/// 開き、別の diff を開くまで残る。
+/// 変更が全部無くなった後で Changes を押すと、本体に変更の無いファイルの diff が開き、別の diff を開くまで残る。
 extension SourceControlPaneTests {
   /// 変更 a.txt・b.txt のリポジトリの面を Files の画面で載せ、本文に焦点を置いて、件数が出るまで待つ（Changes をまだ一度も
   /// 出していないので、変更の列の行は組まれていない）。
@@ -76,8 +75,8 @@ extension SourceControlPaneTests {
   }
 
   /// Files の画面にいる間に変更が全部無くなれば、Changes へ切り替えたとき、列に前の行が残っていても、変更の無いファイルの
-  /// diff は開かず、焦点は本体へ移る。
-  func testSwitchingToChangesAfterTheChangesWentAwayOpensNoDiffAndMovesTheFocusToTheBody() throws {
+  /// diff は開かない。列には 2 つの区分の見出しが残るので、焦点は列へ渡る。
+  func testSwitchingToChangesAfterTheChangesWentAwayOpensNoDiff() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
     let hosted = host(repo, showsPanel: false)
@@ -93,9 +92,9 @@ extension SourceControlPaneTests {
     pane.switchScreen(.changes)
     pumpMain(
       until: {
-        hosted.scm.layout.items.isEmpty && hosted.window.firstResponder === pane.focusTarget
+        hosted.scm.layout.items.count == 4 && hosted.window.firstResponder === pane.scmList.list
           && pane.heldListFocus == nil
-      }, "列の行が無くなり、フォーカスは本体へ")
+      }, "区分の見出しと注記の行に作り直し、焦点は列へ")
     XCTAssertNil(hosted.tab.group.editor.diff(on: .changes), "変更の無いファイルの diff は開かない")
   }
 }

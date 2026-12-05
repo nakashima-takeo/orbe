@@ -17,7 +17,7 @@ struct EditorSideRoot: View {
   let pullRequest: PrPanel
   let pullRequestList: RowList<PrListSource>
   let pullRequestCommitList: RowList<PrCommitListSource>
-  /// 開閉とグラフの枠の高さの持ち主（pane と同じ 1 つ。写しを挟まない）。
+  /// 開閉の持ち主（pane と同じ 1 つ。写しを挟まない）。
   let sidebar: EditorSidebarState
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
@@ -34,7 +34,8 @@ struct EditorSideRoot: View {
         case .files: ExplorerView(shell: shell, tree: tree)
         case .search: SearchPanelView(search: search, results: searchResults)
         case .sourceControl:
-          ScmPanelView(panel: scm, list: scmList, graphList: scmGraphList, sidebar: sidebar)
+          ScmPanelView(
+            panel: scm, list: scmList, graphList: scmGraphList, focusBody: shell.focusBody)
         case .pullRequest:
           PrPanelView(
             panel: pullRequest, list: pullRequestList, commitList: pullRequestCommitList,
@@ -65,6 +66,71 @@ struct EditorSidebarPanel<Content: View>: View {
     }
     .frame(maxHeight: .infinity)
     .background(Color.theme.editorSidebarGround)
+  }
+}
+
+/// 左の列のタブの行（ソース管理と PR のパネルが共有する。余白 上 8・左右 8・下 6、タブの間 2）。右端に `trailing` を置く。
+/// タブをキーで替える操作は持たない。
+struct EditorSidebarTabs<Tab: Hashable, Trailing: View>: View {
+  struct Item {
+    let tab: Tab
+    let title: String
+    /// 題に添える数（無ければ出さない）。
+    let count: Int?
+  }
+
+  let items: [Item]
+  let selected: Tab
+  let select: (Tab) -> Void
+  @ViewBuilder let trailing: Trailing
+
+  var body: some View {
+    HStack(spacing: Theme.Layout.editorSidebarTabGap) {
+      ForEach(items, id: \.tab) { item in
+        EditorSidebarTab(title: item.title, count: item.count, isOn: item.tab == selected) {
+          select(item.tab)
+        }
+      }
+      Spacer(minLength: 0)
+      trailing
+    }
+    .padding(.top, Theme.Layout.editorSidebarTabsTop)
+    .padding(.horizontal, Theme.Layout.editorSidebarTabsPadX)
+    .padding(.bottom, Theme.Layout.editorSidebarTabsBottom)
+  }
+}
+
+/// 左の列のタブ 1 つ（高さ 24・左右 9・角丸 6・sans 12.5 medium と数 mono 10.5）。出している側は地 editorListSelection・字
+/// primary、ほかは字 muted（ホバーで secondary）。
+private struct EditorSidebarTab: View {
+  let title: String
+  let count: Int?
+  let isOn: Bool
+  let action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Text(title).font(Font.theme.editorSidebarTab)
+      if let count { Text(count.formatted()).font(Font.theme.editorSidebarTabCount) }
+    }
+    .lineLimit(1)
+    .fixedSize()
+    .foregroundStyle(
+      isOn
+        ? Color.theme.textPrimary : hovering ? Color.theme.textSecondary : Color.theme.editorMuted
+    )
+    .padding(.horizontal, Theme.Layout.editorSidebarTabPadX)
+    .frame(height: Theme.Layout.editorSidebarTab)
+    .background(
+      RoundedRectangle(cornerRadius: Theme.Layout.editorSidebarTabRadius)
+        .fill(isOn ? Color.theme.editorListSelection : .clear)
+    )
+    .contentShape(Rectangle())
+    .onHover { hovering = $0 }
+    .onTapGesture(perform: action)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
   }
 }
 

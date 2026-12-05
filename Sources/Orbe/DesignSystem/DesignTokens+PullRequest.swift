@@ -1,11 +1,9 @@
 import AppKit
 
 extension Theme.Typography {
-  /// PR のパネル。切り替え（sans 12.5 medium と数 mono 10.5 medium）・コミットの題（sans 12.5）・コメントの数、コミットの
-  /// メタの行、進み具合（mono 10.5）。変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と
+  /// PR のパネル。コミットの題（sans 12.5）・コメントの数、コミットのメタの行、進み具合（mono 10.5）。切り替えは左の列の
+  /// タブ（`editorSidebarTab`）、変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と
   /// 同じ字を使う。
-  static let editorPrTab = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-  static let editorPrTabCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
   static let editorPrCommitTitle = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let editorPrCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
@@ -37,11 +35,7 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// PR のパネルの左の列。切り替え（高さ 24・左右 9・角丸 6・間 2）、絞り込みの欄（高さ 26）とボタン（24 角・角丸 6・印 14）、
-  /// 進み具合の棒（高さ 3・角丸 2）。
-  static let editorPrTab: CGFloat = 24
-  static let editorPrTabPadX: CGFloat = 9
-  static let editorPrTabRadius: CGFloat = 6
+  /// PR のパネルの左の列。絞り込みの欄（高さ 26）とボタン（24 角・角丸 6・印 14）、進み具合の棒（高さ 3・角丸 2）。
   static let editorPrFilterField: CGFloat = 26
   static let editorPrFilterButton: CGFloat = 24
   static let editorPrFilterButtonRadius: CGFloat = 6

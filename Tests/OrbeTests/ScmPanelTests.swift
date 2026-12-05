@@ -172,21 +172,18 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertFalse(panel.commitState.canUndo)
   }
 
-  /// 選んだ行がステージで区分から消えたら、同じ区分のその位置の行（末尾なら前の行）が選ばれ、diff は開かない。
-  func testStagingTheSelectedRowSelectsItsNeighbourWithoutOpening() throws {
-    for name in ["x1.txt", "x2.txt", "x3.txt"] { try repo.write(name, "x\n") }
-    show(until: { $0.changes.changes.count == 3 }, "変更の行")
+  /// 選んだ行がステージで区分から抜けたら、選択を外し、diff は開かない（隣の行へ選択を移さない）。区分を移った行を追うのは
+  /// pane の働き。
+  func testStagingTheSelectedRowClearsTheSelectionWithoutOpening() throws {
+    for name in ["x1.txt", "x2.txt"] { try repo.write(name, "x\n") }
+    show(until: { $0.changes.changes.count == 2 }, "変更の行")
     var opened = 0
-    panel.onOpenDiff = { _, _ in opened += 1 }
+    panel.onOpenRow = { _, _ in opened += 1 }
 
     panel.select(ScmRowID(section: .changes, path: "x2.txt"))
     panel.control.stage([GitStatus.Row(path: "x2.txt", originalPath: nil)])
-    pumpMain(until: { self.panel.changes.changes.count == 2 }, "x2 がステージ済みへ")
-    XCTAssertEqual(panel.selection, ScmRowID(section: .changes, path: "x3.txt"))
-
-    panel.control.stage([GitStatus.Row(path: "x3.txt", originalPath: nil)])
-    pumpMain(until: { self.panel.changes.changes.count == 1 }, "x3 がステージ済みへ")
-    XCTAssertEqual(panel.selection, ScmRowID(section: .changes, path: "x1.txt"))
+    pumpMain(until: { self.panel.changes.changes.count == 1 }, "x2 がステージ済みへ")
+    XCTAssertNil(panel.selection)
     XCTAssertEqual(opened, 0)
   }
 
@@ -234,7 +231,7 @@ final class ScmPanelTests: OrbeTestCase {
     var discarding: [String] = []
     panel.onDiscard = { files in discarding += files.map(\.path) }
 
-    XCTAssertEqual(enabled(row), [.openFile: false, .discard: false, .stage: false], "中身だけ")
+    XCTAssertEqual(enabled(row), [.discard: false, .stage: false], "中身だけ")
     panel.press(header, .discardAll, in: panel.layout)
     XCTAssertEqual(discarding, ["a.txt"])
 
@@ -247,7 +244,7 @@ final class ScmPanelTests: OrbeTestCase {
       "中でコミットしたサブモジュールの行")
     discarding = []
     let moved = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: "sub")])
-    XCTAssertEqual(enabled(moved), [.openFile: false, .discard: false, .stage: true], "コミットが動いた")
+    XCTAssertEqual(enabled(moved), [.discard: false, .stage: true], "コミットが動いた")
     panel.press(header, .discardAll, in: panel.layout)
     XCTAssertEqual(discarding, ["a.txt"], "コミットが動いた行も破棄しない")
     panel.press(moved, .stage, in: panel.layout)
@@ -255,9 +252,10 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertEqual(repo.git(["diff", "--cached", "--name-only"]).stdoutText, "sub\n")
   }
 
-  /// 行 `row` を描いたときの、列が部品の位置で読む押せる・押せない。
+  /// 行 `row` を選んで描いたときの（ホバーか選択のときだけ見せるボタンも出る）、列が部品の位置で読む押せる・押せない。
   private func enabled(_ row: Int) -> [ScmControl: Bool?] {
     let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+    view.isSelected = true
     view.show(panel.layout.items[row], language: .en, emoji: nil)
     return Dictionary(
       uniqueKeysWithValues: view.buttonRects().map { button, frame in

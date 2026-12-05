@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// コミットのポップアップの開閉（エディター面に結んだもの）——変更の列の ⌘↑ は、どの行を選んでいても開いてメッセージ欄へ
-/// フォーカスを入れる。コミットが通れば閉じてフォーカスは開く前の場所へ戻り（変更の列の行が無くなっていれば本体へ移り）、
-/// 最後のコミットの取り消しと、コミットの失敗では開いたまま。
+/// フォーカスを入れる。コミットが通れば閉じてフォーカスは開く前の場所へ戻り（変更が無くなっても、変更の列には 2 つの区分の
+/// 見出しが残るので列へ戻り）、最後のコミットの取り消しと、コミットの失敗では開いたまま。
 /// 閉じても失敗は消えない（赤い行に出していたコミットの操作の失敗も残る）。▾ のメニューは開くとフォーカスを行の列へ移し、
 /// 何も選ばずに始まり、esc はメニューだけを閉じて欄へ戻す。欄の esc はポップアップを閉じる。
 ///
@@ -52,8 +52,9 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.window.firstResponder === list }, "フォーカスは変更の列へ戻る")
   }
 
-  /// 変更の列から開いたポップアップで変更を全部コミットし、列の行が無くなれば、閉じた後のフォーカスは本体へ移る。
-  func testACommitThatEmptiesTheListMovesTheFocusToTheBody() throws {
+  /// 変更の列から開いたポップアップで変更を全部コミットしても、変更の列には 2 つの区分の見出しと注記の行が残り、閉じた後の
+  /// フォーカスは列へ戻る。
+  func testACommitThatEmptiesTheChangesReturnsTheFocusToTheList() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
     let hosted = host(repo, showsPanel: false)
@@ -67,9 +68,9 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.scm.control.operations.isEmpty }, timeout: 20, "コミット")
     pumpMain(
       until: {
-        hosted.scm.layout.items.isEmpty && hosted.window.firstResponder === pane.focusTarget
-          && pane.heldListFocus == nil
-      }, "列の行が無くなり、フォーカスは本体へ")
+        hosted.scm.count == 0 && hosted.scm.layout.items.count == 4
+          && hosted.window.firstResponder === pane.scmList.list
+      }, "区分の見出しと注記の行が残り、フォーカスは列へ")
   }
 
   /// ▾ の「最後のコミットを取り消す」が通っても、ポップアップは開いたまま（続けて書き直せる）。

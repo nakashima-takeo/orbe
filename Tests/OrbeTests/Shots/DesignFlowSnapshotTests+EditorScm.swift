@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// ソース管理パネルの flow（fixture は `ScmFixtures`——本物の git の場。状態は本物の操作が生む）:
-/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 子の区分を畳む → 端末でコミットして
-/// 変更なし（「変更なし」の一言とグラフ・同期 ↑N ↓M）→ push して先行も遅れも無い（数の無い同期）→ upstream の無いブランチ
+/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 絞り込み（一致の無い区分は注記の行）
+/// → 端末でコミットして変更なし（両方の区分が「なし」・同期 ↑N ↓M）→ push して先行も遅れも無い（数の無い同期）→ upstream の無いブランチ
 /// （ブランチを公開）→ git 管理外。実行中の札・失敗の札・破棄の確認は、窓に付けた面の中で撮る `testEditorScmActions`。
 extension DesignFlowSnapshotTests {
   func testEditorScm() throws {
@@ -28,7 +28,7 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 初期状態・子の区分を畳む（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
+  /// 初期状態・絞り込み（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
   private func panelSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     return [
@@ -40,10 +40,10 @@ extension DesignFlowSnapshotTests {
         }
       ),
       (
-        "collapsed",
+        "filtered",
         {
-          panel.toggle(.staged)
-          pumpMain(until: { panel.layout.items.count == 5 }, "畳んだ行の組")
+          panel.setFilter("Hook")
+          pumpMain(until: { panel.layout.items.count == 5 }, "絞り込んだ行の組")
         }
       ),
     ]
@@ -62,6 +62,7 @@ extension DesignFlowSnapshotTests {
           try? git(["add", "-A"])
           try? git(["commit", "-qm", "README: 畳んでから渡す"])
           control.message = ""
+          panel.setFilter("")
           pumpMain(
             until: { panel.changes.count == 0 && panel.syncState?.action != .sync(nil) },
             "変更なしで同期のボタン")

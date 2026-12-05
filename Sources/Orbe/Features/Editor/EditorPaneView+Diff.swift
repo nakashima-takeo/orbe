@@ -165,7 +165,7 @@ extension EditorPaneView {
       }
     }
     guard isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
-      !scm.rowsArePending, let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
+      !scm.changesArePending, let key = scm.rowToOpen.flatMap(scm.diffKey(of:))
     else { return }
     try? openDiff(key)
   }

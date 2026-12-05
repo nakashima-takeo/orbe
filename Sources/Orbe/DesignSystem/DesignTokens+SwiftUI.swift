@@ -183,11 +183,10 @@ struct ThemeFonts {
   let editorSearchField = Font(Theme.Typography.editorSearchField as CTFont)
   let editorSearchOption = Font(Theme.Typography.editorSearchOption as CTFont)
   let editorSearchNote = Font(Theme.Typography.editorSearchNote as CTFont)
-  // エディター面のソース管理
-  let editorScmSection = Font(Theme.Typography.editorScmSection as CTFont)
+  // エディター面の左の列のタブ
+  let editorSidebarTab = Font(Theme.Typography.editorSidebarTab as CTFont)
+  let editorSidebarTabCount = Font(Theme.Typography.editorSidebarTabCount as CTFont)
   // エディター面の PR のパネル
-  let editorPrTab = Font(Theme.Typography.editorPrTab as CTFont)
-  let editorPrTabCount = Font(Theme.Typography.editorPrTabCount as CTFont)
   let editorPrProgress = Font(Theme.Typography.editorPrProgress as CTFont)
   // エディター面の PR の概要
   let editorPrOverviewMeta = Font(Theme.Typography.editorPrOverviewMeta as CTFont)

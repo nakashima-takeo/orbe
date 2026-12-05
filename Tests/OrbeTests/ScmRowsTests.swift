@@ -7,7 +7,8 @@ import XCTest
 /// 壊れると何が起きるか。ステージした後に編集したファイルが片方の区分にしか出ない・競合がステージ済みに並んで一括で
 /// 解決済みにされる・`git rm --cached` のファイルを解除できない・削除したファイルを「ファイルを開く」で開こうとする・
 /// 未追跡を確認なしで捨てる側に数える・git が何も変えない行を一括操作に数える・ボタンの姿が古い行のまま残る・パスの順に
-/// 並ばない・Changes の件数が行の数と食い違う。グラフの列の頭にブランチが出ない・さらに表示が出ない・管理外でも空の枠が出る。
+/// 並ばない・Changes の件数が変更のあるファイルの数と食い違う（両方の区分に出るファイルを 2 つに数える）・空の区分の見出しが
+/// 消えて一括操作の場所が動く・絞り込みで一致の無い区分が何も言わずに空になる・注記の行に選択が止まる。グラフの列の頭にブランチが出ない・さらに表示が出ない・管理外でも空の枠が出る。
 final class ScmRowsTests: OrbeTestCase {
   private func entry(
     _ staged: GitStatus.Change?, _ unstaged: GitStatus.Change?, from original: String? = nil
@@ -41,11 +42,13 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(unstaged["src/b.swift"]?.badge, .modified)
     XCTAssertEqual(unstaged["conflict.txt"]?.badge, .conflicted)
     XCTAssertEqual(unstaged["new.txt"]?.badge, .untracked)
+    XCTAssertEqual(unstaged["src/a2.swift"]?.badge, .deleted)
     XCTAssertEqual(
       staged["moved.txt"]?.row, GitStatus.Row(path: "moved.txt", originalPath: "old.txt"))
     XCTAssertEqual(unstaged["new.txt"]?.discardMovesToTrash, true)
     XCTAssertEqual(unstaged["cached.txt"]?.discardMovesToTrash, true)
     XCTAssertEqual(unstaged["src/a2.swift"]?.discardMovesToTrash, false)
+    XCTAssertEqual(changes.count, 8, "両方の区分に出るファイルは 1 つに数える")
     XCTAssertEqual(ScmChanges.count(status), changes.count)
   }
 
@@ -146,10 +149,10 @@ final class ScmRowsTests: OrbeTestCase {
       guard case .file(let content) = view.content else { return [] }
       return content.buttons.map(\.isEnabled)
     }
-    XCTAssertEqual(enabled(.content), [true, false, false], "開く・破棄・ステージ")
-    XCTAssertEqual(enabled(.commit(dirty: false)), [true, false, true])
-    XCTAssertEqual(enabled(nil), [true, true, true])
-    XCTAssertEqual(enabled(.content), [true, false, false])
+    XCTAssertEqual(enabled(.content), [false, false], "破棄・ステージ")
+    XCTAssertEqual(enabled(.commit(dirty: false)), [false, true])
+    XCTAssertEqual(enabled(nil), [true, true])
+    XCTAssertEqual(enabled(.content), [false, false])
   }
 
   /// 「変更」の見出しのすべてステージ・すべて破棄は、入る行が無ければ押せない姿になる（競合とサブモジュールの行しか無い
@@ -160,7 +163,7 @@ final class ScmRowsTests: OrbeTestCase {
     func enabled(_ entries: [String: GitStatus.Entry]) -> [Bool] {
       let changes = ScmChanges.build(
         GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
-      let layout = ScmLayout.build(changes, collapsed: [])
+      let layout = ScmLayout.build(changes, filter: "")
       guard let row = layout.index[ScmRowID(section: .changes, path: nil)] else { return [] }
       view.show(layout.items[row], language: .en, emoji: nil)
       guard case .header(let header) = view.content else { return [] }
@@ -175,23 +178,42 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(enabled(["c.txt": conflict, "a.txt": entry(nil, .modified)]), [true, true])
   }
 
-  /// 変更の列は子の見出しとファイル行だけ。行が 0 の区分は見出しごと出ず、畳んだ区分のファイル行は出ない。
-  func testEmptySectionsAndFoldedFilesAreNotRows() {
+  /// 変更の列はいつも 2 区分の見出しを出し、ファイルの行が無い区分には注記の行を置く（絞り込む前は「なし」、絞り込んで一致が
+  /// 無ければ「一致するファイルがありません。」）。絞り込みはパスに大文字小文字を区別せず含むファイルを残す。注記の行は選べず、
+  /// 行の高さは種類ごとに決まる（「変更」の見出しだけ上の間隔を含む）。
+  func testBothHeadersAlwaysShowAndRowlessSectionsGetANote() {
     let changes = ScmChanges(
       staged: [], changes: ScmChanges.build(status).changes.filter { $0.path.hasPrefix("src/") },
       head: nil, stagedVersions: [:])
-    func rows(_ layout: ScmLayout) -> [ScmRowID?] {
-      layout.items.indices.map(layout.id(at:))
+    func rows(_ layout: ScmLayout) -> [ScmLayout.Item] { layout.items }
+    let file = { (path: String) in
+      ScmLayout.Item.file(.changes, changes.changes.first { $0.path == path }!)
     }
-    let header = ScmRowID(section: .changes, path: nil)
-    let layout = ScmLayout.build(changes, collapsed: [])
+    let layout = ScmLayout.build(changes, filter: "")
+    let bulk = ScmLayout.Bulk(changes)
     XCTAssertEqual(
       rows(layout),
-      [header]
-        + ["src/a2.swift", "src/a10.swift", "src/b.swift"].map {
-          ScmRowID(section: .changes, path: $0)
-        })
-    XCTAssertEqual(rows(ScmLayout.build(changes, collapsed: [.changes])), [header])
+      [
+        .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
+        .header(.changes, count: 3, bulk: bulk),
+        file("src/a2.swift"), file("src/a10.swift"), file("src/b.swift"),
+      ])
+    XCTAssertNil(layout.id(at: 1), "注記の行は選べない")
+    XCTAssertNil(layout.index.first { $0.value == 1 })
+    XCTAssertEqual(
+      rows(ScmLayout.build(changes, filter: "A1")),
+      [
+        .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
+        .header(.changes, count: 3, bulk: bulk), file("src/a10.swift"),
+      ])
+    XCTAssertEqual(
+      rows(ScmLayout.build(changes, filter: "zzz")),
+      [
+        .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
+        .header(.changes, count: 3, bulk: bulk), .note(.changes, .noMatches),
+      ])
+    let heights = (0..<layout.items.count).map { layout.metrics.height(of: $0) }
+    XCTAssertEqual(heights, [23, 25, 30, 20, 20, 20])
   }
 
   /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。

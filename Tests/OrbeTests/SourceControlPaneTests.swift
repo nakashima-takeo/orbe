@@ -335,4 +335,14 @@ extension SourceControlPaneTests {
   func row(_ hosted: Hosted, _ section: ScmSection, _ path: String) throws -> Int {
     try XCTUnwrap(hosted.scm.layout.index[ScmRowID(section: section, path: path)])
   }
+
+  /// ソース管理パネルの絞り込みの欄（Changes の画面の左の列の、ただ 1 つの入力欄）。
+  func scmFilterField(_ hosted: Hosted) throws -> NSView {
+    func fields(in view: NSView) -> [NSView] {
+      (view is EditorTextField.Field ? [view] : []) + view.subviews.flatMap(fields(in:))
+    }
+    let found = fields(in: hosted.pane.sideHost)
+    XCTAssertEqual(found.count, 1, "前提: 左の列の入力欄は絞り込みの欄だけ")
+    return try XCTUnwrap(found.first)
+  }
 }

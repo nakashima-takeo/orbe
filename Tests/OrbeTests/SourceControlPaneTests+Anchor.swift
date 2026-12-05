@@ -6,7 +6,7 @@ import XCTest
 
 extension SourceControlPaneTests {
   /// 行の ＋ をポインタを動かさずに同じ位置で続けて押すと、押すたびに同じ区分の次の行（最後なら前の行）がポインタの下に
-  /// 来て、次々にステージされる——上に「ステージされている変更」が現れて行が下がっても、短い列で送れなくても。
+  /// 来て、次々にステージされる——上の「ステージ済み」の注記の行が行に替わって行が下がっても、短い列で送れなくても。
   func testPressingTheSameSpotStagesTheFollowingRowsOneAfterAnother() throws {
     let repo = try TempGitRepo()
     for name in ["x1.txt", "x2.txt", "x3.txt", "x4.txt"] { try repo.write(name, "x\n") }
@@ -37,10 +37,10 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// 「ステージされている変更」の唯一の行の − を同じ位置で続けて押すと、1 回目で解除され、区分が消えてポインタの下に来た
-  /// 「変更」の同じファイルの ＋ は働かない（続けて押すつもりの押下で、解除したものをステージし直さない）。ポインタを枠の外へ
-  /// 動かせば、普通に押せる。押下はアプリの配送の口から送り、窓の段の守りも本物と同じく通す。
-  func testPressingOnAfterTheLastStagedRowDoesNotStageWhatCameUnderThePointer() throws {
+  /// 「ステージ済み」の唯一の行の − を同じ位置で続けて押すと、1 回目で解除され、ポインタの下には区分の注記の行が来て、
+  /// 2 回目は何も起きない（続けて押すつもりの押下で、ほかの部品を押さない）。ポインタを枠の外へ動かせば、「変更」へ移った
+  /// 行の ＋ を普通に押せる。押下はアプリの配送の口から送り、窓の段の守りも本物と同じく通す。
+  func testPressingOnAfterTheLastStagedRowLandsOnTheNote() throws {
     let repo = try TempGitRepo()
     try repo.write("x1.txt", "x\n")
     try repo.write("x2.txt", "x\n")
@@ -55,25 +55,28 @@ extension SourceControlPaneTests {
     let list = try XCTUnwrap(slot.superview as? RowListView<ScmListSource>)
     let minus = try XCTUnwrap(slot.buttonRects().first { $0.0.control == .unstage }?.1)
     let spot = slot.convert(NSPoint(x: minus.midX, y: minus.midY), to: nil)
-    func press() {
-      NSApp.sendEvent(.mouse(.leftMouseDown, at: spot, in: hosted.window))
+    func press(at point: NSPoint) {
+      NSApp.sendEvent(.mouse(.leftMouseDown, at: point, in: hosted.window))
     }
 
-    press()
+    press(at: spot)
     pumpMain(
       until: {
         scm.control.operations.isEmpty && scm.changes.staged.isEmpty
           && list.rowCount == scm.layout.items.count
       }, timeout: 20, "解除して列を読み直す")
+    let under = list.convert(spot, from: nil)
+    XCTAssertEqual(
+      list.rect(ofRow: 1).contains(under) ? scm.layout.items[1] : nil, .note(.staged, .empty),
+      "前提: ポインタの下は「ステージ済み」の注記の行")
+    press(at: spot)
+    XCTAssertTrue(scm.control.operations.isEmpty, "注記の行の上の押下は何もしない")
+
     let came = try XCTUnwrap(self.slot(try row(hosted, .changes, "x1.txt"), in: hosted.pane))
     let plus = try XCTUnwrap(came.buttonRects().first { $0.0.control == .stage }?.1)
-    XCTAssertTrue(
-      came.convert(plus, to: nil).contains(spot), "前提: 来た「変更」の x1.txt の ＋ がポインタの下")
-    press()
-    XCTAssertTrue(scm.control.operations.isEmpty, "来た ＋ は働かない")
-
-    NSApp.sendEvent(.mouse(.mouseMoved, at: NSPoint(x: spot.x - 40, y: spot.y), in: hosted.window))
-    press()
+    let target = came.convert(NSPoint(x: plus.midX, y: plus.midY), to: nil)
+    NSApp.sendEvent(.mouse(.mouseMoved, at: target, in: hosted.window))
+    press(at: target)
     pumpMain(
       until: { scm.control.operations.isEmpty && scm.changes.staged.count == 1 }, timeout: 20,
       "枠の外へ動いた後は普通にステージできる")
