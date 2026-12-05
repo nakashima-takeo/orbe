@@ -53,20 +53,27 @@ extension MetalTextSurface {
   func position(ofLineRow row: LineRow) -> RowPosition { rows.position(ofLineRow: row) }
 
   /// 2 つの位置の間を見せる。横は `from` の行の行頭を区間として、本文の横の寄せに渡す。
-  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal) {
+  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal, motion: ScrollMotion) {
     guard let text = currentContent?.text else { return }
     let head = text.lineStart(min(max(0, from.line), text.lineCount - 1))
-    bodySite.transact(reveal: .showing(policy), of: NSRange(location: head, length: 0)) {
+    bodySite.transact(
+      reveal: .showing(policy), of: NSRange(location: head, length: 0),
+      glide: motion.resolvedGlide
+    ) {
       transaction?.revealingRows = (from, to)
     }
   }
 
-  func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal) {
+  func reveal(
+    _ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal,
+    motion: ScrollMotion
+  ) {
     guard let text = currentContent?.text, let block = rows.block(ofZone: ObjectIdentifier(zone))
     else { return }
     let line = min(max(0, rows.boundaries[block]), text.lineCount - 1)
     bodySite.transact(
-      reveal: .showing(policy), of: NSRange(location: text.lineStart(line), length: 0)
+      reveal: .showing(policy), of: NSRange(location: text.lineStart(line), length: 0),
+      glide: motion.resolvedGlide
     ) {
       transaction?.revealingZone = ZoneSpan(zone: ObjectIdentifier(zone), top: top, bottom: bottom)
     }

@@ -10,6 +10,12 @@ import simd
 /// 区画の列を上から積む（→ `MetalSurfaceStack`）。view・Metal の層・表示の刻みは、view が初めて要るときに作る。
 @MainActor
 final class SurfacePlace {
+  /// 主を持つもの——キーの行き先の面か、面の並びが描く絵の文か。
+  enum Primary {
+    case keySurface
+    case stackText
+  }
+
   let id: Int
   let scroll: ScrollBox
   /// 全体に載っている面（面自身の置き場は面が持つので、面を弱く持つ）。
@@ -22,6 +28,9 @@ final class SurfacePlace {
   var inputDepth = 0
   /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
   private(set) var isFocused = false
+  /// 主を持つもの（面自身の置き場では、いつも面）。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
+  /// 面に焦点があるかの描き方は、これで決まる。
+  private(set) var primary = Primary.keySurface
   private var hasDisplayLink = false
 
   /// 面 `surface` 自身の置き場。
@@ -67,6 +76,32 @@ final class SurfacePlace {
   var keySurface: MetalTextSurface? {
     if let stack { return stack.keySurfaceIfMounted }
     return surface
+  }
+
+  /// 主を持つ面——キーと IME とコマンドが効く面（並びの絵の文が主を持つ間は nil）。
+  var primarySurface: MetalTextSurface? {
+    primary == .keySurface ? keySurface : nil
+  }
+
+  /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、その面の
+  /// 絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせる。
+  func stackTextDidTakePrimary() {
+    guard stack != nil, primary != .stackText else { return }
+    if let key = keySurface {
+      key.primarySite?.editor.finishComposition(.commit)
+      if key.primary == .zoneText { key.setPrimary(.body) }
+      key.updateFocus(false)
+    }
+    primary = .stackText
+  }
+
+  /// 主をキーの行き先の面へ戻す——面が主を名乗った（→ `MetalTextSurface.setPrimary`）・キーの行き先の面が替わった・Esc・
+  /// 選んだまとまりが消えた。並びの絵の文の選択を解き、キーの行き先の面を今の焦点で描かせる。
+  func returnPrimaryToKeySurface() {
+    guard primary == .stackText else { return }
+    primary = .keySurface
+    stack?.clearTextSelection()
+    keySurface?.updateFocus(isFocused)
   }
 
   /// 点（view の座標）の下の面——全体に載っている面か、並びの点の下の区画の面。
@@ -122,12 +157,14 @@ final class SurfacePlace {
     stack?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
   }
 
-  /// 焦点（first responder で、窓が key）が変わりうる。
+  /// 焦点（first responder で、窓が key）が変わりうる。並びでは、主を持つキーの行き先の面だけが焦点のある姿になる。
   func updateFocus(_ focused: Bool) {
     isFocused = focused
     surface?.updateFocus(focused)
     if let stack {
-      for surface in stack.mounted { surface.updateFocus(focused && surface === keySurface) }
+      let holder = primarySurface
+      for surface in stack.mounted { surface.updateFocus(focused && surface === holder) }
+      stack.textSelectionFocusDidChange()
     }
   }
 
@@ -194,6 +231,7 @@ final class SurfacePlace {
         flush()
       }
       guard scroll.apply(input) else { return }
+      stack?.glideTarget = nil
       wake()
       for surface in surfaces { surface.refreshViewport() }
       stack?.refreshSections()

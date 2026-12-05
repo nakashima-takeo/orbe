@@ -22,8 +22,9 @@ final class MetalTextView: TextSurfaceInputView {
       overview.surface = surface
     }
   }
-  /// 点を持たない出来事を受ける面（キーの行き先の面）。点を持つ出来事は点の下の面が受ける（→ `SurfacePlace.surface(at:)`）。
-  var surface: MetalTextSurface? { place?.keySurface }
+  /// 点を持たない出来事を受ける面（主を持つキーの行き先の面。並びの絵の文が主を持つ間は nil）。点を持つ出来事は点の下の面が
+  /// 受ける（→ `SurfacePlace.surface(at:)`）。
+  var surface: MetalTextSurface? { place?.primarySurface }
   /// 落とす位置の印を出している面。
   weak var dropSurface: MetalTextSurface?
   private var observers: [NSObjectProtocol] = []
@@ -32,8 +33,8 @@ final class MetalTextView: TextSurfaceInputView {
   let overview = OverviewPointer()
   /// 本文の場の入力の仕組みとの窓口。テストは偽の IME に差し替える。
   var textInputContext: NSTextInputContext? {
-    get { surface?.bodySite.inputContext }
-    set { surface?.bodySite.inputContext = newValue }
+    get { place?.keySurface?.bodySite.inputContext }
+    set { place?.keySurface?.bodySite.inputContext = newValue }
   }
   /// 写す・貼るペーストボード（既定は一般）。テストは名前つきの専用のものに差し替える。
   var pasteboard = NSPasteboard.general
@@ -348,7 +349,7 @@ final class MetalTextView: TextSurfaceInputView {
   override func becomeFirstResponder() -> Bool {
     let result = super.becomeFirstResponder()
     if result {
-      surface?.focusDidChange(true)
+      place?.keySurface?.focusDidChange(true)
       focusStateDidChange()
     }
     return result
@@ -360,7 +361,7 @@ final class MetalTextView: TextSurfaceInputView {
     let result = super.resignFirstResponder()
     if result {
       surface?.inputScope { surface?.primarySite?.editor.focusDidLeave() }
-      surface?.focusDidChange(false)
+      place?.keySurface?.focusDidChange(false)
       place?.updateFocus(false)
     }
     return result

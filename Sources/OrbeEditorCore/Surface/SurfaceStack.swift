@@ -6,7 +6,15 @@ import AppKit
 /// 並びに載っている面の `view`・`responder` は使わない（並びのものを使う）。面は同時に 1 つの並びにだけ載る。並びから
 /// 外した面は、自分の view に描かれる。ミニマップを出す構成（`SurfacePresentation.showsMinimap`）の面は、載せられず、
 /// 載っている間にその構成へ置き直すこともできない（呼び手の誤り）。並びが描く絵（見出しと絵だけの区画）に置けるのは箱・
-/// 字・画像・押せる場所で、入力欄と選べる文を持つ絵は置けない（呼び手の誤り）。
+/// 字・画像・押せる場所・選べる文で、入力欄を持つ絵は置けない（呼び手の誤り）。
+///
+/// 並びが描く絵の選べる文は、絵の差し込みの選べる文と同じく、字の上を押す・ドラッグ・ダブルクリック・⇧クリックで選び、
+/// ⌘C でコピー、⌘A でまとまり全体、Esc で解く（ドラッグが見えている範囲の外へ出ても、自動ではスクロールしない）。選んで
+/// いる間は、並びの絵の文がキーとコマンドの行き先（主）で、⌘C・⌘A・Esc だけが効き、キーの行き先の面は焦点の無い姿で
+/// 描かれる。キーの行き先の面が主を名乗る（面の主を置く——本文を押す・選択を置く・入力欄を主にする。同じ主を置き直しても）
+/// か、キーの行き先の面が替わると、主は面へ戻り、並びの絵の文の選択は解ける。選んだまとまりが描き直した絵から消えたとき
+/// と、並びを閉じたときも解ける。絵の選べる文の上の押下だけが並びの view に焦点を取り、絵の箱・押せる場所・余白の押下は
+/// 焦点を取らない。キーの行き先の面が無い間も選べる。
 @MainActor
 public protocol SurfaceStack: AnyObject {
   var view: NSView { get }
@@ -29,14 +37,21 @@ public protocol SurfaceStack: AnyObject {
   /// 区画を決めるのに使う）。
   var nearbySections: [AnyHashable] { get }
 
-  /// 区画 `id` の頭を上端に置く（列に無い id なら何もしない）。
-  func scroll(toSection id: AnyHashable)
+  /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion)
 
   /// 並びが描いている絵（見出し・絵だけの区画）を、今の幅で問い直す。
   func redrawZone(_ zone: SurfaceZone)
 
   /// 閉じる。載っている面を外す。
   func close()
+}
+
+extension SurfaceStack {
+  /// 区画 `id` の頭を一瞬で上端に置く（→ `scroll(toSection:motion:)`）。
+  public func scroll(toSection id: AnyHashable) {
+    scroll(toSection: id, motion: .instant)
+  }
 }
 
 /// 並びの区画 1 つ。

@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import os
 import simd
 
@@ -15,8 +16,8 @@ final class ScrollBox: Sendable {
     var position: SIMD2<Double>
     /// その位置の範囲（見せ続けている前の位置には、そのときの範囲）。
     var limits: ScrollPhysics.Limits
-    /// 描画スレッドだけが進める動き（戻り）の途中か。
-    var returning: Bool
+    /// 描画スレッドだけが進める動き（端への戻り・目的地へ送る動き）の途中か。
+    var advancing: Bool
     /// このコマで初めて入った指の出来事の時刻。
     var events: [Double]
     var gesture: Int
@@ -32,6 +33,8 @@ final class ScrollBox: Sendable {
     var shift: Double = 0
     var limits: LimitsUpdate?
     var position: SIMD2<Double>?
+    /// 位置 `position` へなめらかに送る動き（nil ならその場で置く）。
+    var glide: ScrollGlide?
   }
 
   private let state = OSAllocatedUnfairLock(initialState: ScrollState())
@@ -86,15 +89,15 @@ final class ScrollBox: Sendable {
         s.limits.longestLine = lineWidth
         s.syncLimits()
       }
-      var p = s.physics.shown(at: CACurrentMediaTime())
-      let before = p.x
-      if x.lowerBound < p.x || x.upperBound - x.lowerBound > area {
-        p.x = x.lowerBound
-      } else if x.upperBound > p.x + area {
-        p.x = x.upperBound - area
+      let before = s.physics.shown(at: CACurrentMediaTime()).x
+      var next = before
+      if x.lowerBound < next || x.upperBound - x.lowerBound > area {
+        next = x.lowerBound
+      } else if x.upperBound > next + area {
+        next = x.upperBound - area
       }
-      let moved = p.x != before
-      if moved { s.physics.place(p) }
+      let moved = next != before
+      if moved { s.physics.placeX(next) }
       guard widened || moved else { return false }
       s.moved()
       return true
@@ -139,9 +142,14 @@ final class ScrollBox: Sendable {
       let (position, limits) =
         s.pairs.first.map { ($0.position, $0.limits) } ?? (s.physics.shown(at: t), s.limits)
       return Frame(
-        position: position, limits: limits, returning: s.physics.isReturning, events: events,
+        position: position, limits: limits, advancing: s.physics.isAdvancing, events: events,
         gesture: s.gesture, revision: s.revision)
     }
+  }
+
+  /// 時刻 `t` に、目的地へ送っている途中か。
+  func isGliding(at t: Double) -> Bool {
+    state.withLock { $0.physics.isGliding(at: t) }
   }
 
   /// 出来事を引き取らずに、今の位置を読む（撮影）。

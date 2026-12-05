@@ -12,8 +12,9 @@ struct Pending {
   var content: SurfaceContent?
   /// 縦のスクロールの端と見えている大きさ。
   var limits: LimitsUpdate?
-  /// 置く位置（取引が置いた位置と見せ方の位置）。
+  /// 置く位置（取引が置いた位置と見せ方の位置）と、そこへなめらかに送る動き（nil ならその場で置く）。
   var position: SIMD2<Double>?
+  var glide: ScrollGlide?
   /// 縦の位置のずらし（縦の並びが見えている所より上で変わった。範囲と位置より先に当てる）。
   var shift: Double = 0
   /// 最も長い行をこの版以降の写しで測り直す。
@@ -79,7 +80,7 @@ extension SurfacePlace {
     scroll.commit(
       ScrollBox.Commit(
         material: revision, remeasure: out.remeasure, shift: out.shift, limits: out.limits,
-        position: out.position))
+        position: out.position, glide: out.glide))
     let written = surface.material.update { material in
       for write in out.writes { write(&material) }
     }
@@ -87,8 +88,9 @@ extension SurfacePlace {
     wake()
   }
 
-  /// 面の並びの置き場を出す——出した後に見せる位置の近くの区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、
-  /// 見えている先頭を保つずらし・並びの範囲・置いた位置をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の
+  /// 面の並びの置き場を出す——なめらかに送っている目的地の区画の上端が変わっていれば目的地を出し直し、出した後に見せる位置の
+  /// 近くの区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置
+  /// （と送る動き）をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の
   /// 状態を持つ面の材料を書く（置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で
   /// 描く）。面の範囲は面に覚える。ずらすか置けば、載っている面の見えている範囲を知らせ直す。見えている区画か近くの区画が
   /// 変われば、載せる側へ知らせる。
@@ -96,9 +98,11 @@ extension SurfacePlace {
     FlushScheduler.shared.cancel(self)
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
     guard !changed.isEmpty || stack.isDirty || stack.pendingPosition != nil else { return }
+    stack.retargetGlide()
     stack.paintHeaders(at: stack.shownPosition.y)
     let shift = stack.anchorShift(at: CACurrentMediaTime())
     let placed = stack.pendingPosition
+    let glide = stack.pendingGlide?.glide
     // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
     let limits = stack.limits()
     let reshaped = limits != stack.committedLimits
@@ -113,7 +117,7 @@ extension SurfacePlace {
     scroll.commit(
       ScrollBox.Commit(
         material: revision, remeasure: outs.contains { $0.remeasure != nil } ? revision : nil,
-        shift: shift, limits: reshaped ? limits : nil, position: placed))
+        shift: shift, limits: reshaped ? limits : nil, position: placed, glide: glide))
     let written = box.update { material in
       write?(&material)
       for (surface, out) in zip(changed, outs) where !out.writes.isEmpty {
@@ -134,6 +138,13 @@ extension SurfacePlace {
   func wake() {
     let id = id
     RenderThread.shared.perform { $0.wake(id) }
+  }
+}
+
+extension ScrollMotion {
+  /// 位置を置くときに送る動き（一瞬なら nil。「視差効果を減らす」の間は、なめらかでも nil）。
+  @MainActor var resolvedGlide: ScrollGlide? {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : glide
   }
 }
 

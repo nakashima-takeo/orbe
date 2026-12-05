@@ -92,10 +92,12 @@ final class EditingSite {
   // MARK: - 取引と文
 
   /// 取引の中で `body` を行う（→ `MetalTextSurface.transact`）。`reveal` は取引の後の見せ方（`range` は見せる区間、nil なら
-  /// 主のキャレット。`upstream` は空の区間の付き。後から頼んだものが勝つ）、`remeasure` は最も長い行の測り直し（本文の場）。
+  /// 主のキャレット。`upstream` は空の区間の付き。`glide` は見せ方の位置へなめらかに送る動き。後から頼んだものが勝つ）、
+  /// `remeasure` は最も長い行の測り直し（本文の場）。
   func transact(
     reveal: Reveal = .none, of range: NSRange? = nil, upstream: Bool = false,
-    scrollTo: SIMD2<Double>? = nil, remeasure: Bool = false, _ body: () -> Void = {}
+    glide: ScrollGlide? = nil, scrollTo: SIMD2<Double>? = nil, remeasure: Bool = false,
+    _ body: () -> Void = {}
   ) {
     surface.transact(scrollTo: scrollTo) {
       touch()
@@ -106,6 +108,7 @@ final class EditingSite {
         surface.transaction?.revealingRows = nil
         surface.transaction?.revealingZone = nil
         surface.transaction?.revealSite = self
+        surface.transaction?.glide = glide
       }
       if remeasure { change?.remeasure = true }
       body()

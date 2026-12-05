@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import os
 import simd
 
@@ -66,6 +67,8 @@ extension ScrollInput.Phase {
 ///   0）から `x(τ) = (x0 + 0.31·v·τ)·e^(−τ/0.08)`（AppKit と同じ式）。戻りの途中に指が触れたらそこで止まり、新しく
 ///   指で動かせばその位置から動く。
 /// - マウスのホイールは 1 目盛り（量 1）を 10pt として、その場で当てる（NSScrollView の行送りと同じ）。
+/// - main がなめらかに置いた位置へは、時間で進む動きで送る（決まりは `ScrollMotion`）。指の出来事・ホイール・その場で
+///   置く位置が来たら、そこで止まる。
 struct ScrollPhysics: Sendable {
   /// 範囲を決める値。縦は最後の項目（最後の文書の行か、最終行の後の差し込み）の終わりの 1 行が最上段に来るまで、横は見たこと
   /// のある最も長い行の右端から 5 桁先まで。
@@ -119,6 +122,8 @@ struct ScrollPhysics: Sendable {
     case tracking
     /// 端へ戻っている。`from` は戻り始めの見えている位置、`velocity` はその時の速さ（pt/秒）、`start` はその時刻。
     case returning(from: SIMD2<Double>, velocity: SIMD2<Double>, start: Double)
+    /// 目的地 `to` へ送っている。`from` は始まりの位置（手前まで寄せた後）、`start` は始まりの時刻。
+    case gliding(from: SIMD2<Double>, to: SIMD2<Double>, start: Double, glide: ScrollGlide)
   }
 
   var limits = Limits()
@@ -134,10 +139,24 @@ struct ScrollPhysics: Sendable {
 
   var maximum: SIMD2<Double> { limits.maximum }
 
-  /// 描画スレッドだけが進める動き（端への戻り）の途中か。
+  /// 端へ戻っている途中か。
   var isReturning: Bool {
     if case .returning = mode { return true }
     return false
+  }
+
+  /// 描画スレッドだけが進める動き（端への戻り・目的地へ送る動き）の途中か。
+  var isAdvancing: Bool {
+    switch mode {
+    case .returning, .gliding: true
+    case .idle, .tracking: false
+    }
+  }
+
+  /// 時刻 `t` に、目的地へ送っている途中か。
+  func isGliding(at t: Double) -> Bool {
+    guard case .gliding(_, _, let start, let glide) = mode else { return false }
+    return t - start < glide.duration
   }
 
   /// 指が触れているか、端へ戻っている途中か。
@@ -161,11 +180,21 @@ struct ScrollPhysics: Sendable {
           * exp(-tau / Self.returnTime)
       }
       return p
+    case .gliding(let from, let to, let start, let glide):
+      let fraction = glide.duration > 0 ? (t - start) / glide.duration : 1
+      return from + (to - from) * glide.progress(at: fraction)
     }
   }
 
-  /// 戻りが済んでいれば端に揃えて止める。
+  /// 戻りが済んでいれば端に揃えて止め、送る動きが済んでいれば目的地で止める。
   mutating func settle(at t: Double) {
+    if case .gliding(_, let to, let start, let glide) = mode {
+      if t - start >= glide.duration {
+        position = clamp(to)
+        mode = .idle
+      }
+      return
+    }
     guard case .returning(let from, _, let start) = mode else { return }
     let tau = t - start
     guard tau > Self.returnTime else { return }
@@ -205,7 +234,7 @@ struct ScrollPhysics: Sendable {
     }
     switch input.phase {
     case .mayBegin:
-      guard isReturning else { return false }
+      guard isAdvancing else { return false }
       startTracking(at: t)
       return true
     case .began:
@@ -223,20 +252,56 @@ struct ScrollPhysics: Sendable {
     }
   }
 
-  /// その場で位置を置く（main の操作・ホイール）。範囲に収め、戻りを打ち切る。
+  /// その場で位置を置く（main の操作・ホイール）。範囲に収め、戻りと送る動きを打ち切る。
   mutating func place(_ p: SIMD2<Double>) {
     position = clamp(p)
     mode = .idle
   }
 
+  /// 目的地 `p`（範囲に収める）へ、時刻 `t` から動き `glide` で送る。送っている途中なら、始まりの時刻と始まりの位置を保って
+  /// 目的地だけを替える。新しく送り始めるときは、縦の距離が見えている高さより遠ければ、目的地から見えている高さだけ手前を
+  /// 始まりの位置にする。時間が 0 なら、その場で置く。
+  mutating func glide(to p: SIMD2<Double>, _ glide: ScrollGlide, at t: Double) {
+    let target = clamp(p)
+    if case .gliding(let from, _, let start, let current) = mode, t - start < current.duration {
+      mode = .gliding(from: from, to: target, start: start, glide: current)
+      return
+    }
+    guard glide.duration > 0 else { return place(target) }
+    var from = shown(at: t)
+    let reach = limits.viewport.y
+    if reach > 0, abs(target.y - from.y) > reach {
+      from.y = target.y - (target.y > from.y ? reach : -reach)
+    }
+    position = from
+    mode = .gliding(from: from, to: target, start: t, glide: glide)
+  }
+
+  /// 横の位置だけを `x` にする（描画スレッドの横の寄せ）。送っている途中なら、縦の動きを保って横を置く。
+  mutating func placeX(_ x: Double) {
+    if case .gliding(var from, var to, let start, let glide) = mode {
+      from.x = x
+      to.x = x
+      mode = .gliding(from: from, to: to, start: start, glide: glide)
+      return
+    }
+    var p = shown(at: CACurrentMediaTime())
+    p.x = x
+    place(p)
+  }
+
   /// 縦の位置を `dy` だけずらす（縦の並びが見えている所より上で変わった）。追っている間・止まっている間は位置を、戻って
-  /// いる間は戻りの起点を動かし、動きの状態は保つ。端には収めない（弾んでいる最中でも弾みは続く）。
+  /// いる間は戻りの起点を、送っている間は始まりの位置と目的地を動かし、動きの状態は保つ。端には収めない（弾んでいる最中
+  /// でも弾みは続く）。
   mutating func shift(by dy: Double) {
     switch mode {
     case .idle, .tracking:
       position.y += dy
     case .returning(let from, let velocity, let start):
       mode = .returning(from: from + SIMD2(0, dy), velocity: velocity, start: start)
+    case .gliding(let from, let to, let start, let glide):
+      mode = .gliding(
+        from: from + SIMD2(0, dy), to: to + SIMD2(0, dy), start: start, glide: glide)
     }
   }
 

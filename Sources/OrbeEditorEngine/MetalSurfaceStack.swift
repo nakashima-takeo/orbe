@@ -55,8 +55,11 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
   private(set) var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
-  /// 出す前の、並びに置いた位置。
-  var pendingPosition: SIMD2<Double>?
+  /// 出す前の、並びに置いた位置と、そこへなめらかに送るときの目的地（→ `placePosition`）。
+  private(set) var pendingPosition: SIMD2<Double>?
+  private(set) var pendingGlide: GlideTarget?
+  /// なめらかに送っている目的地（→ `retargetGlide`）。
+  var glideTarget: GlideTarget?
   /// キーと IME の行き先の面。
   weak var key: MetalTextSurface?
   /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
@@ -66,7 +69,9 @@ final class MetalSurfaceStack: SurfaceStack {
   let painter = ZonePainter()
   /// 最後に知らせた、見えている区画と近くの区画。
   var announced = AnnouncedSections()
-  /// 押している並びのもの（見出しと絵の押せる場所・境・つまみ）と、ポインタの下の押せる場所。
+  /// 並びが描く絵の文の選択（→ `MetalSurfaceStack+Selection`）。
+  var textSelection: ZoneTextSelection?
+  /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
@@ -101,11 +106,12 @@ final class MetalSurfaceStack: SurfaceStack {
     return key
   }
 
-  /// キーの行き先を面 `surface` にする（載っていない面なら行き先を無くす）。前の面の変換を確定し、並びの view に焦点が
-  /// あれば、前の面から焦点を外して次の面に移す。変われば載せる側へ知らせる。
+  /// キーの行き先を面 `surface` にする（載っていない面なら行き先を無くす）。変わるなら、主を面へ戻し（並びの絵の文の選択を
+  /// 解く）、前の面の変換を確定し、並びの view に焦点があれば、前の面から焦点を外して次の面に移し、載せる側へ知らせる。
   func makeKey(_ surface: MetalTextSurface?) {
     let next = surface.flatMap { indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil }
     guard next !== key else { return }
+    place.returnPrimaryToKeySurface()
     let previous = key
     previous?.primarySite?.editor.finishComposition(.commit)
     key = next
@@ -118,6 +124,13 @@ final class MetalSurfaceStack: SurfaceStack {
     previous?.updateFocus(false)
     next?.updateFocus(focused)
     delegate?.stackDidChangeKeySurface(self)
+  }
+
+  /// 位置 `p` を置く（出す 1 か所が出す）。`target` があれば、そこへなめらかに送る。
+  func placePosition(_ p: SIMD2<Double>, toward target: GlideTarget? = nil) {
+    pendingPosition = p
+    pendingGlide = target
+    place.flushLater()
   }
 
   /// 利用者の操作を受けた（載せる側へ知らせる）。
@@ -268,7 +281,13 @@ final class MetalSurfaceStack: SurfaceStack {
         key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
     }
     committedLimits = limits
+    if pendingPosition != nil {
+      glideTarget = pendingGlide.flatMap { target in
+        indexByID[target.id].map { target.at(top: geometry.top($0)) }
+      }
+    }
     pendingPosition = nil
+    pendingGlide = nil
     guard isDirty else { return nil }
     isDirty = false
     let list = listDirty ? placeSections() : nil
@@ -277,6 +296,7 @@ final class MetalSurfaceStack: SurfaceStack {
     let (size, scale, space, visible) = (size, scale, space, visible)
     let pictures = pictureMaterials()
     let headers = headerMaterials()
+    let selection = textSelectionMaterial()
     let palette = StackPalette(style: style, divider: layout.divider, place.appearance, space)
     let thumb = thumbInput
     let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
@@ -292,6 +312,7 @@ final class MetalSurfaceStack: SurfaceStack {
       material.visible = visible
       material.pictures = pictures
       material.headers = headers
+      material.textSelection = selection
       material.palette = palette
       material.thumb = thumb
     }

@@ -3,13 +3,15 @@ import CoreText
 import Metal
 
 /// 面の並びが面の上に描くもの（描画スレッドだけ）——絵だけの区画の絵・境の線・見出しの絵と影・つまみを、描く順の切れ端の
-/// 列にする。切れ端はそれぞれ切り取り（描く先の px）を持ち、箱 → 画像 → 字 → 色付きの字 → 図形の順に積む。
+/// 列にする。切れ端はそれぞれ切り取り（描く先の px）を持ち、箱 → 画像 → 字の下の図形（絵の文の選択の地）→ 字 → 色付きの字
+/// → 図形の順に積む。
 final class StackDecor {
   /// 切れ端 1 つ。
   struct Piece {
     var clip: MTLScissorRect
     var boxes: [BoxInstance] = []
     var images: [[GlyphInstance]] = []
+    var under: [ShapeInstance] = []
     var text: [[GlyphInstance]] = []
     var color: [[GlyphInstance]] = []
     var shapes: [ShapeInstance] = []
@@ -23,7 +25,7 @@ final class StackDecor {
   var byteCount: Int {
     func bytes<T>(_ items: [T]) -> Int { (items.count * MemoryLayout<T>.stride + 255) & ~255 }
     return pieces.reduce(0) { total, piece in
-      total + bytes(piece.boxes) + bytes(piece.shapes)
+      total + bytes(piece.boxes) + bytes(piece.under) + bytes(piece.shapes)
         + (piece.images + piece.text + piece.color).reduce(0) { $0 + bytes($1) }
     }
   }
@@ -50,8 +52,18 @@ final class StackDecor {
   ) {
     reset()
     guard let palette = frame.material.palette else { return }
+    let selection = frame.material.textSelection
+    let ink = selection.map { $0.focused ? palette.selection : palette.inactiveSelection }
+    func selected(_ index: Int, header: Bool) -> (rects: [CGRect], ink: FrameColor)? {
+      guard let selection, let ink, selection.index == index, selection.header == header else {
+        return nil
+      }
+      return (selection.rects, ink)
+    }
     for picture in frame.pictures {
-      self.picture(picture.picture, top: picture.top, clip: picture.clip, t)
+      self.picture(
+        picture.picture, top: picture.top, clip: picture.clip,
+        selection: selected(picture.index, header: false), t)
     }
     let split = frame.material.split
     for range in frame.dividers {
@@ -67,7 +79,9 @@ final class StackDecor {
     }
     for header in frame.headers {
       if let picture = header.picture {
-        self.picture(picture, top: header.y, clip: header.y...(header.y + header.height), t)
+        self.picture(
+          picture, top: header.y, clip: header.y...(header.y + header.height),
+          selection: selected(header.index, header: true), t)
       }
       if header.shadow {
         shadow(below: header.y + header.height, until: header.bottom, palette.shadow, t)
@@ -96,12 +110,26 @@ final class StackDecor {
     }
   }
 
-  /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。
-  func picture(_ picture: ZoneMaterial, top: Double, clip: ClosedRange<Double>, _ t: Target) {
+  /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。`selection`
+  /// は絵の文の選択の地（絵の座標の矩形と色）で、箱と画像の上・字の下に塗る。
+  func picture(
+    _ picture: ZoneMaterial, top: Double, clip: ClosedRange<Double>,
+    selection: (rects: [CGRect], ink: FrameColor)? = nil, _ t: Target
+  ) {
     let s = t.scale
     var piece = Piece(clip: Self.scissor(x: 0..<t.width, y: clip, t))
     guard piece.clip.height > 0 else { return }
     let origin = (left: 0.0, top: (top * s).rounded())
+    for rect in selection?.rects ?? [] {
+      let x0 = (Double(rect.minX) * s).rounded()
+      let x1 = (Double(rect.maxX) * s).rounded()
+      let y0 = (origin.top + Double(rect.minY) * s).rounded()
+      let y1 = (origin.top + Double(rect.maxY) * s).rounded()
+      piece.under.append(
+        ShapeInstance(
+          rect: SIMD4(Float(x0), Float(y0), Float(x1 - x0), Float(y1 - y0)),
+          color: selection?.ink.packed ?? 0, radius: 0, kind: 0))
+    }
     for (layerOrigin, layer) in picture.layers {
       let left = origin.left + Double(layerOrigin.x) * s
       let top = origin.top + Double(layerOrigin.y) * s

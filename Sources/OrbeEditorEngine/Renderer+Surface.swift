@@ -24,7 +24,7 @@ extension Renderer {
     let caretVisible = material.primaryCaret.caretVisible(at: target)
     let changed =
       material.revision != slot.drawnMaterial || place.scroll.revision != place.drawnScroll
-      || place.returning || place.atlasDirty || slot.motion.due(at: target)
+      || place.advancing || place.atlasDirty || slot.motion.due(at: target)
     guard changed || caretVisible != place.drawnCaretVisible else {
       place.recorder.idle(at: CACurrentMediaTime())
       place.idleTicks += 1

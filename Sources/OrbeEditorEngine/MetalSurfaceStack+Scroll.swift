@@ -12,8 +12,39 @@ struct CommittedSections {
   let geometry: StackGeometry
 }
 
-/// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし。
+/// なめらかに送る目的地——区画 `id` の上端から `offset` 下の位置（横は `x`）と、送る動き。`top` は、最後に目的地を渡した
+/// ときの区画の上端。
+struct GlideTarget {
+  let id: AnyHashable
+  let offset: Double
+  let x: Double
+  let glide: ScrollGlide
+  var top: Double
+
+  /// 区画の上端を `top` として覚えた目的地。
+  func at(top: Double) -> GlideTarget {
+    var target = self
+    target.top = top
+    return target
+  }
+}
+
+/// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし、なめらかに送る
+/// 目的地。
 extension MetalSurfaceStack {
+  /// なめらかに送っている間に、目的地の区画の上端が変わっていれば（上の区画の高さが変わった）、目的地を出し直して置く
+  /// （動きの続きとして目的地だけが替わる）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
+  func retargetGlide() {
+    guard pendingPosition == nil, let target = glideTarget else { return }
+    guard place.scroll.isGliding(at: CACurrentMediaTime()), let index = indexByID[target.id] else {
+      glideTarget = nil
+      return
+    }
+    let top = geometry.top(index)
+    guard top != target.top else { return }
+    placePosition(SIMD2(target.x, top + target.offset), toward: target)
+  }
+
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
   /// 面の幅と、並びの高さから見出しの高さを引いた高さ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の
@@ -38,10 +69,16 @@ extension MetalSurfaceStack {
     return SIMD2(min(max(0, p.x), maximum.x), min(max(-top, p.y), maximum.y - top))
   }
 
-  /// 載っている面 `surface` が、面の座標で置いた位置 `p` を、並びの位置として置く。
-  func place(_ p: SIMD2<Double>, from surface: MetalTextSurface) {
-    pendingPosition = SIMD2(p.x, p.y + (top(of: surface) ?? 0))
-    place.flushLater()
+  /// 載っている面 `surface` が、面の座標で置いた位置 `p` を、並びの位置として置く（`glide` があれば、そこへなめらかに
+  /// 送る——目的地は、面の区画の中の位置として覚える）。
+  func place(_ p: SIMD2<Double>, from surface: MetalTextSurface, glide: ScrollGlide? = nil) {
+    let index = indexBySurface[ObjectIdentifier(surface)]
+    let top = index.map { geometry.top($0) } ?? 0
+    var target: GlideTarget?
+    if let glide, let index {
+      target = GlideTarget(id: sections[index].id, offset: p.y, x: p.x, glide: glide, top: top)
+    }
+    placePosition(SIMD2(p.x, p.y + top), toward: target)
   }
 
   /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
@@ -67,15 +104,12 @@ extension MetalSurfaceStack {
 
   /// Home は並びの頭、End は最後の区画の中身の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
   func scrollToDocumentEdge(end: Bool) {
-    pendingPosition = SIMD2(
-      shownPosition.x, end ? max(0, geometry.total - Double(size.height)) : 0)
-    place.flushLater()
+    placePosition(SIMD2(shownPosition.x, end ? max(0, geometry.total - Double(size.height)) : 0))
   }
 
   private func scrollBy(_ dy: Double) {
     let now = shownPosition
-    pendingPosition = SIMD2(now.x, now.y + dy)
-    place.flushLater()
+    placePosition(SIMD2(now.x, now.y + dy))
   }
 
   /// 見えている先頭を保つずらし——最後に出した区画の列で、見えている上端に掛かっていた区画（基準）を、今の列で同じ所に

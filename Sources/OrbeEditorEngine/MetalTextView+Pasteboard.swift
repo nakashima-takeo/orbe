@@ -14,11 +14,11 @@ extension MetalTextView {
 
   /// 選択を写す。選択が空ならキャレットの行を写し、行ごと写した印を付ける。選択を 2 つ以上写せば断片も載せる。色の付く
   /// 文書で、写したものが本文の 1 つの範囲（選択 1 つか、選択が空のときの 1 行）で 64KB 未満なら、構文色付きの HTML も
-  /// 載せる。主が絵の差し込みの文なら、選んだまとまりの文の部分を平文で写す（折り返しで改行は入らない。選択が空なら
-  /// 何もしない）。
+  /// 載せる。主が選べる文（絵の差し込みの文か、面の並びが描く絵の文）なら、選んだまとまりの文の部分を平文で写す（折り
+  /// 返しで改行は入らない。選択が空なら何もしない）。
   @objc func copy(_ sender: Any?) {
-    guard surface?.primary != .zoneText else {
-      guard let text = surface?.zoneSelectedText else { return }
+    guard !zoneTextIsPrimary else {
+      guard let text = zoneSelectedText else { return }
       pasteboard.declareTypes([.string], owner: nil)
       pasteboard.setString(text, forType: .string)
       return
@@ -96,15 +96,14 @@ extension MetalTextView {
 
   // MARK: - サービス
 
-  /// 平文を送る（選択があるとき）と受ける（主が編集の場のとき）。絵の差し込みの文が主の間は送るだけ。
+  /// 平文を送る（選択があるとき）と受ける（主が編集の場のとき）。選べる文が主の間は送るだけ。
   override func validRequestor(
     forSendType sendType: NSPasteboard.PasteboardType?,
     returnType: NSPasteboard.PasteboardType?
   ) -> Any? {
-    let zoneText = surface?.primary == .zoneText
     let selected =
-      zoneText
-      ? surface?.zoneSelectedText != nil
+      zoneTextIsPrimary
+      ? zoneSelectedText != nil
       : (surface?.primarySite?.editor.state.cursors.primary.selection.length ?? 0) > 0
     let sends = sendType == nil || (sendType == .string && selected)
     let returns = returnType == nil || (returnType == .string && editable)
@@ -196,10 +195,10 @@ extension MetalTextView {
 }
 
 extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
-  /// サービスへ選択の平文を渡す（主が絵の差し込みの文なら、選んだその文）。
+  /// サービスへ選択の平文を渡す（主が選べる文なら、選んだその文）。
   func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
-    if surface?.primary == .zoneText {
-      guard types.contains(.string), let text = surface?.zoneSelectedText else { return false }
+    if zoneTextIsPrimary {
+      guard types.contains(.string), let text = zoneSelectedText else { return false }
       pboard.declareTypes([.string], owner: nil)
       return pboard.setString(text, forType: .string)
     }
@@ -213,7 +212,7 @@ extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
     return pboard.setString(text.substring(selection), forType: .string)
   }
 
-  /// サービスが返した平文で主の場の選択を置き換える（前後で区切る。主が絵の差し込みの文か読むだけの場なら受けない）。
+  /// サービスが返した平文で主の場の選択を置き換える（前後で区切る。主が選べる文か読むだけの場なら受けない）。
   func readSelection(from pboard: NSPasteboard) -> Bool {
     guard let surface, let site = surface.primarySite, site.isEditable,
       let string = pboard.string(forType: .string)

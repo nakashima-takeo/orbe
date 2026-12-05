@@ -99,7 +99,7 @@ extension Renderer {
   /// 時刻 `t` のコマで描くものが変わったか——置き場の材料の版・スクロールの状態・最後に描いた面の材料の版・つまみの濃さ。
   func stackChanged(_ place: PlaceSlot, _ box: PlaceBox, at t: Double) -> Bool {
     box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
-      || place.returning || place.atlasDirty || place.motion.due(at: t)
+      || place.advancing || place.atlasDirty || place.motion.due(at: t)
       || place.drawnSurfaces.contains { id in
         guard let slot = slot(id) else { return true }
         return slot.material.revision != slot.drawnMaterial
@@ -207,6 +207,7 @@ extension Renderer {
       encoder.setScissorRect(piece.clip)
       instances.boxes(piece.boxes, encoder, pass)
       instances.glyphs(piece.images, pictures, pass.pipelines.color, encoder)
+      instances.shapes(piece.under, encoder, pass)
       instances.glyphs(piece.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
       instances.glyphs(piece.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
       instances.shapes(piece.shapes, encoder, pass)
@@ -232,7 +233,7 @@ extension Renderer {
     var assembled = assemble(place, box) { _ in
       let shown = place.scroll.peek(at: time)
       return ScrollBox.Frame(
-        position: shown.position, limits: shown.limits, returning: false, events: [],
+        position: shown.position, limits: shown.limits, advancing: false, events: [],
         gesture: 0, revision: place.scroll.revision)
     }
     let revealed = beginStack(place, &assembled, at: time)

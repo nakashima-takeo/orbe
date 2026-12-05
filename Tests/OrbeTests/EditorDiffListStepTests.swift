@@ -121,7 +121,9 @@ private final class StackRecorder: SurfaceStack {
 
   var visibleSections: [AnyHashable] { inner.visibleSections }
   var nearbySections: [AnyHashable] { inner.nearbySections }
-  func scroll(toSection id: AnyHashable) { inner.scroll(toSection: id) }
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
+    inner.scroll(toSection: id, motion: motion)
+  }
   func redrawZone(_ zone: SurfaceZone) { inner.redrawZone(zone) }
   func close() { inner.close() }
 }
