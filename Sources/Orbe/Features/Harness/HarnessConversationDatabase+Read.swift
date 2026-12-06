@@ -57,7 +57,7 @@ extension HarnessConversationDatabase {
              c.created_at, c.updated_at, c.closed_at, c.close_origin, c.closed_title,
              s.kind, s.model
       FROM conversations c
-      JOIN sessions s ON s.conversation_id = c.id AND s.id = 's1'
+      LEFT JOIN sessions s ON s.conversation_id = c.id AND s.id = 's1'
       \(whereSQL)
       \(orderSQL)
       """,
@@ -106,7 +106,11 @@ extension HarnessConversationDatabase {
   func loadConversation(id: String) throws -> HarnessSavedConversation? {
     guard let header = try readConversationHeader(id: id) else { return nil }
     let sessionMetas = try readSessionMetadata(conversationId: id)
-    let entriesBySession = try readAndValidateEntries(conversationId: id)
+    let validSessionIds = Set(sessionMetas.map(\.id))
+    let entriesBySession = try readAndValidateEntries(
+      conversationId: id,
+      validSessionIds: validSessionIds
+    )
     let savedSessions = sessionMetas.map { meta in
       HarnessSavedSession(
         id: meta.id,
@@ -194,6 +198,7 @@ extension HarnessConversationDatabase {
   }
 
   private func readSessionMetadata(conversationId: String) throws -> [SessionMetadata] {
+    var validator = SessionTreeValidator()
     let rows = try db.select(
       """
       SELECT id, seq, kind, parent_id, role, role_source, model, agent_session_id
@@ -202,39 +207,40 @@ extension HarnessConversationDatabase {
       [.text(conversationId)]
     ) { statement in
       guard let id = statement.text(at: 0), !id.isEmpty,
-        let rawSeq = statement.optionalInt64(at: 1), rawSeq >= 1,
+        let rawSeq = statement.optionalInt64(at: 1),
         let rawKind = statement.text(at: 2),
         let kind = HarnessAgentKind(rawValue: rawKind),
         let agentSessionId = statement.text(at: 7), !agentSessionId.isEmpty
       else {
         throw Self.corrupt("invalid session metadata row")
       }
-      let roleSource: HarnessRoleSource?
-      if let rawSource = statement.text(at: 5) {
-        guard let parsed = HarnessRoleSource(rawValue: rawSource) else {
-          throw Self.corrupt("invalid session role_source")
-        }
-        roleSource = parsed
-      } else {
-        roleSource = nil
-      }
+      let parentId = statement.text(at: 3)
+      let role = statement.text(at: 4)
+      let roleSource = try validator.append(
+        id: id,
+        seq: rawSeq,
+        parentId: parentId,
+        role: role,
+        roleSourceRaw: statement.text(at: 5)
+      )
       return SessionMetadata(
         id: id,
         seq: Int(rawSeq),
         kind: kind,
-        parentId: statement.text(at: 3),
-        role: statement.text(at: 4),
+        parentId: parentId,
+        role: role,
         roleSource: roleSource,
         model: statement.text(at: 6),
         agentSessionId: agentSessionId
       )
     }
-    guard !rows.isEmpty else { throw Self.corrupt("conversation missing sessions") }
+    guard validator.hasRoot else { throw Self.corrupt("conversation missing root session s1") }
     return rows
   }
 
   private func readAndValidateEntries(
-    conversationId: String
+    conversationId: String,
+    validSessionIds: Set<String>
   ) throws -> [String: [HarnessEntry]] {
     var result: [String: [HarnessEntry]] = [:]
     _ = try db.select(
@@ -251,6 +257,9 @@ extension HarnessConversationDatabase {
         !statement.isNull(at: 3)
       else {
         throw Self.corrupt("invalid entry row")
+      }
+      guard validSessionIds.contains(sessionId) else {
+        throw Self.corrupt("orphan entry session_id")
       }
       let seq = Int(rawSeq)
       guard seq == (result[sessionId]?.count ?? 0) else {

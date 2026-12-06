@@ -56,9 +56,50 @@ extension HarnessConversationDatabase {
     return ids
   }
 
+  struct SessionTreeValidator {
+    private(set) var seenIds: Set<String> = []
+    private(set) var hasRoot = false
+    private var lastSeq: Int64 = 0
+
+    @discardableResult
+    mutating func append(
+      id: String,
+      seq: Int64,
+      parentId: String?,
+      role: String?,
+      roleSourceRaw: String?
+    ) throws -> HarnessRoleSource? {
+      guard seq >= 1, seq > lastSeq else {
+        throw HarnessConversationDatabase.corrupt("invalid session seq")
+      }
+      lastSeq = seq
+      let roleSource: HarnessRoleSource?
+      if let parentId {
+        guard id != "s1", seenIds.contains(parentId),
+          let role, !role.isEmpty,
+          let roleSourceRaw, let parsed = HarnessRoleSource(rawValue: roleSourceRaw)
+        else {
+          throw HarnessConversationDatabase.corrupt("invalid child session")
+        }
+        roleSource = parsed
+      } else {
+        guard id == "s1", seenIds.isEmpty, !hasRoot,
+          role == nil, roleSourceRaw == nil
+        else {
+          throw HarnessConversationDatabase.corrupt("invalid root session")
+        }
+        hasRoot = true
+        roleSource = nil
+      }
+      guard seenIds.insert(id).inserted else {
+        throw HarnessConversationDatabase.corrupt("duplicate session id")
+      }
+      return roleSource
+    }
+  }
+
   private func verifySessions(conversationIds: Set<String>) throws -> Set<SessionKey> {
-    var seenByConversation: [String: Set<String>] = [:]
-    var hasRoot: Set<String> = []
+    var validators: [String: SessionTreeValidator] = [:]
     var validSessions: Set<SessionKey> = []
 
     _ = try db.select(
@@ -71,38 +112,23 @@ extension HarnessConversationDatabase {
     ) { statement in
       guard let convId = statement.text(at: 0), conversationIds.contains(convId),
         let id = statement.text(at: 1), !id.isEmpty,
+        let rawSeq = statement.optionalInt64(at: 2),
         let rawKind = statement.text(at: 3), HarnessAgentKind(rawValue: rawKind) != nil,
         let agentSessionId = statement.text(at: 7), !agentSessionId.isEmpty
       else {
         throw Self.corrupt("invalid session row")
       }
-      guard statement.int64(at: 2) >= 1 else { throw Self.corrupt("session seq < 1") }
-      let parentId = statement.text(at: 4)
-      let role = statement.text(at: 5)
-      let roleSourceRaw = statement.text(at: 6)
-
-      if parentId == nil {
-        guard id == "s1", seenByConversation[convId]?.isEmpty ?? true,
-          hasRoot.insert(convId).inserted,
-          role == nil, roleSourceRaw == nil
-        else {
-          throw Self.corrupt("invalid root session")
-        }
-      } else {
-        guard id != "s1", let parentId, seenByConversation[convId]?.contains(parentId) == true,
-          let role, !role.isEmpty,
-          let roleSourceRaw, HarnessRoleSource(rawValue: roleSourceRaw) != nil
-        else {
-          throw Self.corrupt("invalid child session")
-        }
-      }
-      guard seenByConversation[convId, default: []].insert(id).inserted else {
-        throw Self.corrupt("duplicate session id")
-      }
+      try validators[convId, default: SessionTreeValidator()].append(
+        id: id,
+        seq: rawSeq,
+        parentId: statement.text(at: 4),
+        role: statement.text(at: 5),
+        roleSourceRaw: statement.text(at: 6)
+      )
       validSessions.insert(SessionKey(conversationId: convId, sessionId: id))
     }
 
-    guard hasRoot == conversationIds else {
+    guard conversationIds.allSatisfy({ validators[$0]?.hasRoot == true }) else {
       throw Self.corrupt("conversation missing root session s1")
     }
     return validSessions
