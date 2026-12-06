@@ -1,0 +1,274 @@
+import Darwin
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `HarnessMCPServer` の 4 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
+/// 即時切断・ソケット制約（104B/`0600`/`0700`）・サイズ上限を実ソケットおよび実 `orbe-mcp --relay` 越しに守る。
+///
+/// 壊れると何が起きるか: 子セッションへ未許可の `Skill`/`Agent` が露出する、型混同入力が業務層へ漏れる、
+/// 取消済み呼び出しに遅延応答してプロトコルが崩れる、ワンショット中継で `stdin` EOF と同時に応答が失われる、
+/// またはソケット・一時ディレクトリが残留する。
+final class HarnessMCPServerTests: OrbeTestCase {
+  private struct ToolFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+  }
+
+  private struct ExposureCase {
+    let hasSkill: Bool
+    let hasAgent: Bool
+    let expected: [String]
+  }
+
+  /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
+  /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "harness"`）を公開し、業務エラーは `isError: true` になる。
+  func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(
+        skill: { "loaded:\($0.skill):\($0.args ?? "")" },
+        agent: { "spawned:\($0.prompt):\($0.group ?? "")" },
+        askParent: { _ in throw ToolFailure(message: "親からは呼べません") },
+        askUser: { "asked:\($0.questions[0].header):\($0.questions[0].multiSelect)" }
+      ),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+    XCTAssertEqual(server.mcpServerSpec.name, "harness")
+    XCTAssertEqual(server.mcpServerSpec.args, ["--relay", server.socketPath])
+    XCTAssertEqual(server.mcpServerSpec.env, [])
+
+    let client = try RawUnixSocketClient(path: server.socketPath)
+    try client.sendLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#)
+    let listRes = try XCTUnwrap(try client.readJSON())
+    let listed = try XCTUnwrap(listRes["result"]?["tools"]?.arrayValue)
+    XCTAssertEqual(
+      listed.compactMap { $0["name"]?.stringValue },
+      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
+    )
+    XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
+    client.close()
+
+    let messages = LockedBox<[String]>([])
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(mcpServers: [server.mcpServerSpec]),
+        events: HarnessTestSupport.makeEvents(onUpdate: { update in
+          if case .agentMessageChunk(let text) = update { messages.mutate { $0.append(text) } }
+        })
+      )
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+
+    let askUserJSON =
+      #"{"questions":[{"question":"q","header":"h","#
+      + #""options":[{"label":"a","description":"d"}],"multiSelect":true}]}"#
+    let prompt = [
+      "!tool-list",
+      #"!tool Skill {"skill":"plan","args":"x"}"#,
+      #"!tool Agent {"prompt":"go","group":"g1"}"#,
+      #"!tool AskParent {"question":"why"}"#,
+      "!tool AskUserQuestion \(askUserJSON)",
+    ].joined(separator: "\n")
+    let stop = try HarnessTestSupport.awaitResult { try await conn.prompt(prompt) }
+    XCTAssertEqual(stop, .endTurn)
+    XCTAssertEqual(
+      messages.get(),
+      [
+        "tools: Skill,Agent,AskParent,AskUserQuestion",
+        "tool Skill ok: loaded:plan:x",
+        "tool Agent ok: spawned:go:g1",
+        "tool AskParent error: 親からは呼べません",
+        "tool AskUserQuestion ok: asked:h:true",
+      ])
+  }
+
+  /// 子セッション `.child` は未許可の `Skill` / `Agent` を `tools/list` から除外し、直接呼び出しも `-32602` で拒否する。
+  func testChildExposureOmitsUnpermittedSkillAndAgent() throws {
+    let cases = [
+      ExposureCase(hasSkill: false, hasAgent: false, expected: ["AskParent", "AskUserQuestion"]),
+      ExposureCase(
+        hasSkill: true, hasAgent: false, expected: ["Skill", "AskParent", "AskUserQuestion"]
+      ),
+      ExposureCase(
+        hasSkill: false, hasAgent: true, expected: ["Agent", "AskParent", "AskUserQuestion"]
+      ),
+    ]
+    for combo in cases {
+      let exposure = HarnessToolExposure.child(
+        skill: combo.hasSkill ? { "s:\($0.skill)" } : nil,
+        agent: combo.hasAgent ? { "a:\($0.prompt)" } : nil,
+        askParent: { "p:\($0.question)" },
+        askUser: { "u:\($0.questions.count)" }
+      )
+      let server = try HarnessMCPServer(
+        exposure: exposure,
+        relayBinaryPath: HarnessTestSupport.orbeMcpPath
+      )
+      defer { server.close() }
+      let client = try RawUnixSocketClient(path: server.socketPath)
+      defer { client.close() }
+
+      try client.sendLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#)
+      let tools = try XCTUnwrap(try client.readJSON()?["result"]?["tools"]?.arrayValue)
+      XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue }, combo.expected)
+
+      if !combo.hasSkill {
+        try sendToolCall(client, id: .int(2), name: "Skill", argsJSON: #"{"skill":"x"}"#)
+        XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
+      }
+      if !combo.hasAgent {
+        try sendToolCall(client, id: .int(3), name: "Agent", argsJSON: #"{"prompt":"x"}"#)
+        XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
+      }
+      try sendToolCall(client, id: .int(4), name: "AskParent", argsJSON: #"{"question":"ok"}"#)
+      XCTAssertEqual(firstText(try client.readJSON()), "p:ok")
+    }
+  }
+
+  /// 未登録ツール・スキーマ違反・`Bool`/数値混同を `-32602` で拒否しハンドラを呼ばない。空 `options` は受理する。
+  func testToolCallValidationRejectsSchemaViolationsAndTypeConfusion() throws {
+    let calls = LockedBox(0)
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(
+        skill: { _ in
+          calls.mutate { $0 += 1 }
+          return "ok"
+        },
+        agent: { _ in
+          calls.mutate { $0 += 1 }
+          return "ok"
+        },
+        askParent: { _ in
+          calls.mutate { $0 += 1 }
+          return "ok"
+        },
+        askUser: { input in
+          calls.mutate { $0 += 1 }
+          return "opts:\(input.questions[0].options.count)"
+        }
+      ),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+    let client = try RawUnixSocketClient(path: server.socketPath)
+    defer { client.close() }
+
+    let invalidParams: [(String, String)] = [
+      ("unknown_tool", #"{"name":"Unknown","arguments":{}}"#),
+      ("args_not_object", #"{"name":"Skill","arguments":"str"}"#),
+      ("missing_required", #"{"name":"Skill","arguments":{}}"#),
+      ("unknown_key", #"{"name":"Skill","arguments":{"skill":"a","extra":"b"}}"#),
+      ("null_optional", #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#),
+      ("empty_group", #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#),
+      ("empty_questions", #"{"name":"AskUserQuestion","arguments":{"questions":[]}}"#),
+      (
+        "int_as_multiselect",
+        #"{"name":"AskUserQuestion","arguments":{"questions":["#
+          + #"{"question":"q","header":"h","options":[],"multiSelect":1}]}}"#
+      ),
+      (
+        "option_unknown_key",
+        #"{"name":"AskUserQuestion","arguments":{"questions":["#
+          + #"{"question":"q","header":"h","options":[{"label":"l","description":"d","x":1}],"#
+          + #""multiSelect":false}]}}"#
+      ),
+    ]
+    for (index, item) in invalidParams.enumerated() {
+      let line = #"{"jsonrpc":"2.0","id":\#(index + 1),"method":"tools/call","params":\#(item.1)}"#
+      try client.sendLine(line)
+      let res = try XCTUnwrap(try client.readJSON(), "\(item.0): 応答なし")
+      XCTAssertEqual(res["error"]?["code"]?.intValue, -32602, "\(item.0): -32602 を期待")
+    }
+    XCTAssertEqual(calls.get(), 0, "検証失敗時はハンドラを実行しない")
+
+    let validArgs =
+      #"{"questions":[{"question":"q","header":"h","options":[],"multiSelect":false}]}"#
+    try sendToolCall(client, id: .int(99), name: "AskUserQuestion", argsJSON: validArgs)
+    XCTAssertEqual(firstText(try client.readJSON()), "opts:0")
+    XCTAssertEqual(calls.get(), 1)
+  }
+
+  /// 並行 `tools/call` が完了順に返り、`notifications/cancelled` は正常戻り・`CancellationError` とも無応答にする。
+  func testConcurrentToolCallsAndCancellationProducesNoResponse() throws {
+    let slowGate = AsyncGate()
+    let cancelNormalGate = AsyncGate()
+    let cancelThrowGate = AsyncGate()
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { input in
+        switch input.skill {
+        case "slow":
+          _ = await slowGate.wait()
+          return "slow-done"
+        case "cancel-normal":
+          _ = await cancelNormalGate.wait(resumeOnCancel: false)
+          return "should-be-dropped"
+        case "cancel-throw":
+          _ = await cancelThrowGate.wait(resumeOnCancel: true)
+          throw CancellationError()
+        default:
+          return "fast-done"
+        }
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+    let client = try RawUnixSocketClient(path: server.socketPath)
+    defer { client.close() }
+
+    try sendToolCall(client, id: .int(1), name: "Skill", argsJSON: #"{"skill":"slow"}"#)
+    pumpMain(until: { slowGate.hasEntered })
+    try sendToolCall(client, id: .int(2), name: "Skill", argsJSON: #"{"skill":"fast"}"#)
+    XCTAssertEqual(try client.readJSON()?["id"], .int(2), "後続の高速呼び出しが先に返る")
+    slowGate.release()
+    XCTAssertEqual(try client.readJSON()?["id"], .int(1))
+
+    try sendToolCall(
+      client, id: .string("c1"), name: "Skill", argsJSON: #"{"skill":"cancel-normal"}"#)
+    try sendToolCall(
+      client, id: .string("c2"), name: "Skill", argsJSON: #"{"skill":"cancel-throw"}"#)
+    pumpMain(until: { cancelNormalGate.hasEntered && cancelThrowGate.hasEntered })
+    try sendCancel(client, requestId: "c1")
+    try sendCancel(client, requestId: "c2")
+    pumpMain(until: { cancelNormalGate.wasCancelled && cancelThrowGate.wasCancelled })
+    cancelNormalGate.release()
+
+    // 同一接続上の ping 応答を barrier にし、取消済み c1 / c2 の応答が混ざらないことを確定させる。
+    try client.sendLine(#"{"jsonrpc":"2.0","id":99,"method":"ping","params":{}}"#)
+    XCTAssertEqual(
+      try client.readJSON()?["id"],
+      .int(99),
+      "取消済み呼び出しの応答は送出されない（対: fast id=2）"
+    )
+  }
+
+  func sendToolCall(
+    _ client: RawUnixSocketClient,
+    id: HarnessJSONRPCID,
+    name: String,
+    argsJSON: String
+  ) throws {
+    let idToken: String =
+      switch id {
+      case .int(let n): "\(n)"
+      case .string(let s): "\"\(s)\""
+      }
+    let line =
+      #"{"jsonrpc":"2.0","id":\#(idToken),"method":"tools/call","#
+      + #""params":{"name":"\#(name)","arguments":\#(argsJSON)}}"#
+    try client.sendLine(line)
+  }
+
+  func sendCancel(_ client: RawUnixSocketClient, requestId: String) throws {
+    let line =
+      #"{"jsonrpc":"2.0","method":"notifications/cancelled","#
+      + #""params":{"requestId":"\#(requestId)"}}"#
+    try client.sendLine(line)
+  }
+
+  func firstText(_ response: HarnessJSONValue?) -> String? {
+    response?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue
+  }
+}

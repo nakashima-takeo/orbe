@@ -1,0 +1,211 @@
+import Darwin
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `HarnessMCPServer` の half-close drain・即時切断・ソケット制約・プロトコルエラー・サイズ上限を守る。
+extension HarnessMCPServerTests {
+  private struct RelayOutput {
+    let code: Int32
+    let stdout: String
+    let stderr: String
+  }
+
+  /// `stdin` EOF（half-close `SHUT_WR`）後も進行中 `tools/call` 応答を書き切ってから切断し、複数接続が干渉しない。
+  func testHalfCloseDrainsInFlightToolCallResponseBeforeDisconnect() throws {
+    let gate = AsyncGate()
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { input in
+        if input.skill == "delayed" { _ = await gate.wait() }
+        return "ok:\(input.skill)"
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+
+    let relayOut = LockedBox<RelayOutput?>(nil)
+    let req =
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","#
+      + #""params":{"name":"Skill","arguments":{"skill":"delayed"}}}"# + "\n"
+    DispatchQueue.global().async {
+      relayOut.set(self.runRelayHalfClose(socketPath: server.socketPath, input: req))
+    }
+
+    pumpMain(until: { gate.hasEntered }, "half-close 済み relay からの tools/call がサーバーへ届く")
+    let other = try RawUnixSocketClient(path: server.socketPath)
+    defer { other.close() }
+    try sendToolCall(other, id: .int(2), name: "Skill", argsJSON: #"{"skill":"other"}"#)
+    XCTAssertEqual(firstText(try other.readJSON()), "ok:other")
+
+    gate.release()
+    pumpMain(until: { relayOut.get() != nil }, "応答 drain 後に relay が EOF で終了する")
+    let finished = try XCTUnwrap(relayOut.get())
+    XCTAssertEqual(finished.code, 0, "stderr: \(finished.stderr)")
+    let parsed = try XCTUnwrap(HarnessJSONValue.parse(line: Data(finished.stdout.utf8)))
+    XCTAssertEqual(firstText(parsed), "ok:delayed")
+  }
+
+  /// `close()` が進行中呼び出しをキャンセルして即切断し、ソケット（`0600`）と本番専用 `0700` ディレクトリを削除する。
+  /// またパス長超過・中継バイナリ不在を規定エラーで拒否する。
+  func testServerCloseCancelsInFlightCallsAndCleansUpSocketAndOwnedDir() throws {
+    let gate = AsyncGate()
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { _ in
+        _ = await gate.wait()
+        return "never"
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    let sockPath = server.socketPath
+    XCTAssertEqual(try posixMode(of: sockPath), 0o600)
+
+    let client = try RawUnixSocketClient(path: sockPath)
+    defer { client.close() }
+    try sendToolCall(client, id: .int(1), name: "Skill", argsJSON: #"{"skill":"wait"}"#)
+    pumpMain(until: { gate.hasEntered })
+
+    server.close()
+    pumpMain(until: { gate.wasCancelled }, "server.close() は進行中 tools/call をキャンセルする")
+    XCTAssertTrue(client.waitForEOF(), "drain せず即切断される")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
+
+    let savedOverride = HarnessSocketDirectory.baseOverride
+    HarnessSocketDirectory.baseOverride = nil
+    defer { HarnessSocketDirectory.baseOverride = savedOverride }
+    let prodServer = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    let prodSocket = prodServer.socketPath
+    let ownedDir = URL(fileURLWithPath: prodSocket).deletingLastPathComponent().path
+    defer { prodServer.close() }
+    XCTAssertLessThanOrEqual(prodSocket.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+    XCTAssertEqual(try posixMode(of: ownedDir), 0o700)
+    XCTAssertEqual(try posixMode(of: prodSocket), 0o600)
+    prodServer.close()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: prodSocket))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ownedDir))
+
+    let tooLongBase = URL(fileURLWithPath: "/" + String(repeating: "a", count: 100))
+    HarnessSocketDirectory.baseOverride = tooLongBase
+    XCTAssertThrowsError(
+      try HarnessMCPServer(
+        exposure: HarnessTestSupport.makeRootExposure(),
+        relayBinaryPath: HarnessTestSupport.orbeMcpPath
+      )
+    ) { error in
+      if case HarnessMCPError.socketPathTooLong = error { return }
+      XCTFail("socketPathTooLong を期待したが \(error) だった")
+    }
+
+    HarnessSocketDirectory.baseOverride = savedOverride
+    let missingPath = TestScratch.caseDir.appendingPathComponent("missing-mcp").path
+    XCTAssertThrowsError(
+      try HarnessMCPServer(
+        exposure: HarnessTestSupport.makeRootExposure(),
+        relayBinaryPath: missingPath
+      )
+    ) { error in
+      XCTAssertEqual(error as? HarnessMCPError, .relayBinaryUnavailable)
+    }
+  }
+
+  /// `initialize` の `protocolVersion` エコーバック/既定値と、不正 JSON・配列 batch・未知メソッドのエラー応答。
+  func testMcpProtocolErrorsAndInitializeVersionNegotiation() throws {
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+    let client = try RawUnixSocketClient(path: server.socketPath)
+    defer { client.close() }
+
+    try client.sendLine("   \t")
+    try client.sendLine(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+    try client.sendLine(#"{"jsonrpc":"2.0","method":"notifications/unknown"}"#)
+    try client.sendLine("{broken")
+    XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32700)
+
+    try client.sendLine("[]")
+    XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32600)
+
+    try client.sendLine(#"{"jsonrpc":"2.0","id":5,"method":"resources/list","params":{}}"#)
+    let unknown = try XCTUnwrap(try client.readJSON())
+    XCTAssertEqual(unknown["id"], .int(5))
+    XCTAssertEqual(unknown["error"]?["code"]?.intValue, -32601)
+
+    let initReq =
+      #"{"jsonrpc":"2.0","id":6,"method":"initialize","#
+      + #""params":{"protocolVersion":"2024-11-05"}}"#
+    try client.sendLine(initReq)
+    let echoed = try XCTUnwrap(try client.readJSON())
+    XCTAssertEqual(echoed["result"]?["protocolVersion"]?.stringValue, "2024-11-05")
+    XCTAssertEqual(echoed["result"]?["serverInfo"]?["name"]?.stringValue, "harness")
+
+    try client.sendLine(#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}"#)
+    XCTAssertEqual(try client.readJSON()?["result"]?["protocolVersion"]?.stringValue, "2025-06-18")
+  }
+
+  /// 改行あり 16 MiB 超の受信行および 16 MiB 超の応答出力で drain せず即切断し、進行中呼び出しをキャンセルする。
+  func testMcpConnectionDisconnectsOnOversizedLineAndOutput() throws {
+    let gate = AsyncGate()
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { input in
+        if input.skill == "hold" {
+          _ = await gate.wait()
+          return "never"
+        }
+        return String(repeating: "x", count: HarnessMCPConnection.maxOutBytes)
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+
+    let inClient = try RawUnixSocketClient(path: server.socketPath)
+    defer { inClient.close() }
+    try sendToolCall(inClient, id: .int(1), name: "Skill", argsJSON: #"{"skill":"hold"}"#)
+    pumpMain(until: { gate.hasEntered })
+    var oversized = Data(repeating: 0x61, count: HarnessMCPConnection.maxLineBytes + 1)
+    oversized.append(0x0A)
+    try? inClient.sendRaw(oversized)
+    XCTAssertTrue(inClient.waitForEOF(), "16 MiB 超の改行付き行で即切断される")
+    pumpMain(until: { gate.wasCancelled }, "上限超過切断で進行中呼び出しもキャンセルされる")
+
+    let outClient = try RawUnixSocketClient(path: server.socketPath)
+    defer { outClient.close() }
+    try sendToolCall(outClient, id: .int(2), name: "Skill", argsJSON: #"{"skill":"huge"}"#)
+    XCTAssertTrue(outClient.waitForEOF(), "16 MiB 超の応答出力で即切断される")
+  }
+
+  private func runRelayHalfClose(socketPath: String, input: String) -> RelayOutput {
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: HarnessTestSupport.orbeMcpPath)
+    proc.arguments = ["--relay", socketPath]
+    proc.environment = ["PATH": "/usr/bin:/bin"]
+    let inPipe = Pipe()
+    let outPipe = Pipe()
+    let errPipe = Pipe()
+    proc.standardInput = inPipe
+    proc.standardOutput = outPipe
+    proc.standardError = errPipe
+    try? proc.run()
+    inPipe.fileHandleForWriting.write(Data(input.utf8))
+    try? inPipe.fileHandleForWriting.close()
+    let out = outPipe.fileHandleForReading.readDataToEndOfFile()
+    let err = errPipe.fileHandleForReading.readDataToEndOfFile()
+    proc.waitUntilExit()
+    return RelayOutput(
+      code: proc.terminationStatus,
+      stdout: String(bytes: out, encoding: .utf8) ?? "",
+      stderr: String(bytes: err, encoding: .utf8) ?? ""
+    )
+  }
+
+  private func posixMode(of path: String) throws -> mode_t {
+    var st = stat()
+    guard stat(path, &st) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .ENOENT) }
+    return st.st_mode & 0o777
+  }
+}

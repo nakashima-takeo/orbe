@@ -119,4 +119,17 @@ final class TestIsolationTests: OrbeTestCase {
       ["resources", "gh-config"],
       "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根と gh の設定ディレクトリだけを持つ")
   }
+
+  /// ハーネス用 Unix ソケットの配置先は `sun_path`（104 バイト）対策で `TestScratch.root` 直下へ向けられている。
+  /// 外れるとテストが本番のユーザー一時領域へ `oh-XXXXXX` を作り、`verify-test-isolation.sh` を壊す。
+  func testHarnessSocketDirectoryPointsToScratchRoot() throws {
+    let base = try XCTUnwrap(HarnessSocketDirectory.baseOverride)
+    XCTAssertEqual(base.path, TestScratch.root.path)
+    let alloc = try HarnessSocketDirectory.allocate()
+    defer { HarnessSocketDirectory.cleanup(alloc) }
+    XCTAssertNil(alloc.ownedDirectory)
+    XCTAssertEqual(
+      URL(fileURLWithPath: alloc.socketPath).deletingLastPathComponent().path, base.path)
+    XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+  }
 }
