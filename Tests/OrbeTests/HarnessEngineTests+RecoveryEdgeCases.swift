@@ -4,13 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 再接続失敗時の最終発言分離（`#67`）・再接続中キャンセルと非制御受信箱保持（`#68`）・
-/// 重複 `session/cancel` 抑止（`#98`）・`open()` キャンセル（`#79`）・保存会話構造検証（`#71`）・
-/// 役割 `identity` 一致検証（`#87`）・再開時 `clearClosure` 再試行を守る。
+/// 再接続失敗時の最終発言分離・再接続中キャンセルと非制御受信箱保持・
+/// 重複 `session/cancel` 抑止・`open()` キャンセル・保存会話構造検証・
+/// 役割 `identity` 一致検証・再開時 `clearClosure` 再試行を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 休止子の再接続失敗では前回ターンの `finalMessage()` が `childFailed` へ混入しない（`#67`）。
+  /// 休止子の再接続失敗では前回ターンの `finalMessage()` が `childFailed` へ混入しない。
   func testReconnectFailureExcludesPreviousFinalMessage() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -51,14 +51,17 @@ extension HarnessEngineTests {
     XCTAssertFalse(failed.shown.contains("old-secret"), "前回ターンの最終発言が混入しない")
   }
 
-  /// `interrupt()` は再接続中の子・孫をキャンセルし、連続呼び出しで `session/cancel` を重複送信しない。
-  /// 既存子の再接続失敗時は非制御受信箱（`.userAnswer`）を保持する（`#68`/`#98`）。
+  /// `interrupt()` は再接続中の子をキャンセルして回収し、連続呼び出しで `session/cancel` を重複送信しない。
+  /// 既存子の再接続失敗時は非制御受信箱（`.userAnswer`）を保持する。
   func testInterruptCancelsReconnectingChildDedupsCancelAndPreservesUserAnswerOnFailure() throws {
-    // (1) 再接続中子の interrupt キャンセル。
+    // (1) 再接続中子の interrupt キャンセル（実プロセス起動を待って process == .connecting 到達を保証）。
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(identity: .init(name: "worker", source: .user), assignment: .init(kind: .codex)))
-    let codexMode = LockedBox("normal")
+    let reconnectPidFile = TestScratch.caseDir.appendingPathComponent("reconnect-child.pid").path
+    let reconnectWrap = try Self.makePidWrapperScript(
+      pidFile: reconnectPidFile, named: "reconnect_wrapper.py")
+    let hangCodex = LockedBox(false)
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let launcher: HarnessAdapterLauncher = { kind in
@@ -68,15 +71,15 @@ extension HarnessEngineTests {
           arguments: ["--cli-style", kind.rawValue],
           environment: ["PATH": "/usr/bin:/bin"])
       }
-      let extra: [String] =
-        switch codexMode.get() {
-        case "hang": ["--no-connect"]
-        case "fail": ["--exit-code", "1"]
-        default: []
-        }
+      if hangCodex.get() {
+        return HarnessAdapterCommand(
+          executable: reconnectWrap,
+          arguments: ["--cli-style", "codex", "--no-connect"],
+          environment: ["PATH": "/usr/bin:/bin"])
+      }
       return HarnessAdapterCommand(
         executable: HarnessTestSupport.fakeACPPath,
-        arguments: ["--cli-style", "codex"] + extra,
+        arguments: ["--cli-style", "codex"],
         environment: ["PATH": "/usr/bin:/bin"])
     }
     let hub = try Support.awaitMain {
@@ -93,13 +96,15 @@ extension HarnessEngineTests {
       },
       timeout: Support.timeout)
 
-    codexMode.set("hang")
+    hangCodex.set(true)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say stalled"]))
-    pumpMain(
-      until: { hub.sessionSnapshot(id: "s2")?.state == .connecting },
-      timeout: Support.timeout, "s2 が再接続中になる")
+    let reconnectPid = try HarnessTestSupport.waitForPid(atPath: reconnectPidFile)
+    defer { _ = kill(reconnectPid, SIGKILL) }
+    XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.state, .connecting)
     _ = hub.interrupt()
     XCTAssertNotEqual(hub.sessionSnapshot(id: "s2")?.state, .connecting)
+    XCTAssertTrue(
+      HarnessTestSupport.waitForProcessExit(reconnectPid), "キャンセルされた再接続子プロセスが回収される")
     XCTAssertFalse(
       hub.entries(forSession: "s2").contains {
         if case .connected(let info) = $0 { info.resumed } else { false }
@@ -173,7 +178,7 @@ extension HarnessEngineTests {
   }
 
   /// `open()` 中の `Task.cancel()` はプロセス回収後に `CancellationError` で復帰して `.starting` を解除し、
-  /// `openResumed` は自己親・`seq` 非昇順・`resolveRoleForResume` の `identity` 不一致を拒否する（`#71`/`#79`/`#87`）。
+  /// `openResumed` は自己親・`seq` 非昇順・`resolveRoleForResume` の `identity` 不一致を拒否する。
   func testOpenCancellationReapsProcessAndRejectsInvalidSavedOrMismatchedRoleIdentity() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -288,7 +293,7 @@ extension HarnessEngineTests {
       named: "dedup_cancel.py",
       body: """
         import json, os, sys, threading, time
-        pending = [None]
+        pending, prompt_count = [None], 0
         for line in sys.stdin:
           msg = json.loads(line)
           m, mid = msg.get("method"), msg.get("id")
@@ -298,10 +303,14 @@ extension HarnessEngineTests {
           elif m == "session/new":
             print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1"}}), flush=True)
           elif m == "session/prompt":
-            pending[0] = mid
-            tmp = \(Self.jsonLiteral(promptFlag)) + ".tmp"
-            with open(tmp, "w") as f: f.write("1")
-            os.replace(tmp, \(Self.jsonLiteral(promptFlag)))
+            prompt_count += 1
+            if prompt_count == 1:
+              pending[0] = mid
+              tmp = \(Self.jsonLiteral(promptFlag)) + ".tmp"
+              with open(tmp, "w") as f: f.write("1")
+              os.replace(tmp, \(Self.jsonLiteral(promptFlag)))
+            else:
+              print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"stopReason":"end_turn"}}), flush=True)
           elif m == "session/cancel":
             with open(\(Self.jsonLiteral(cancelCountPath)), "a") as f: f.write("c\\n")
             def finish(pid):
@@ -323,13 +332,17 @@ extension HarnessEngineTests {
     _ = hub.interrupt()
     _ = hub.interrupt()
     pumpMain(
-      until: { FileManager.default.fileExists(atPath: cancelCountPath) }, timeout: Support.timeout)
-    XCTAssertTrue(
-      holds(for: 0.1) {
-        (try? String(contentsOfFile: cancelCountPath, encoding: .utf8)) == "c\n"
-      }, "連続 interrupt() でも session/cancel は 1 回のみ送信される")
+      until: {
+        (try? String(contentsOfFile: cancelCountPath, encoding: .utf8))?.hasPrefix("c\n") == true
+      }, timeout: Support.timeout)
     try Data("1".utf8).write(to: URL(fileURLWithPath: allowDone))
     Support.waitForOutcomes(in: hub, atLeast: 1)
+    // session/cancel と後続 prompt は単一 ioQueue → stdin → 単一スレッド読込の FIFO（経路変更時に要再確認）。
+    hub.submitHuman("barrier")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(
+      try String(contentsOfFile: cancelCountPath, encoding: .utf8), "c\n",
+      "連続 interrupt() でも session/cancel は 1 回のみ送信される")
   }
 
   private func assertMismatchedResumeRoleIdentityRejected(

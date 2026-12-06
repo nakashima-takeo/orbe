@@ -252,9 +252,12 @@ extension HarnessEngineTests {
     )
   }
 
-  static func makePidWrapperScript(pidFile: String) throws -> String {
+  static func makePidWrapperScript(
+    pidFile: String,
+    named name: String = "waiter_wrapper.py"
+  ) throws -> String {
     try HarnessTestSupport.makePythonScript(
-      named: "waiter_wrapper.py",
+      named: name,
       body: """
         import os, sys
         path = \(jsonLiteral(pidFile))

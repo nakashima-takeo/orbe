@@ -4,14 +4,14 @@ import XCTest
 
 @testable import Orbe
 
-/// PR #599 差し戻し修正のエンジン結合境界（自発 `cancelled` 失敗統合・再開モデルフォールバック・
+/// エンジン結合境界（自発 `cancelled` 失敗統合・再開モデルフォールバック・
 /// 同期ターン閉鎖と未接続再開 `onlyIfOpen`・親 `setModel` 排他と受信箱保留・`AskParent` 膠着検出・
 /// 配信フレーミング・`allowAlways` 非フォールバック・承認プレビュー・`codex` 未相関許可）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
   /// Orbe の取消を伴わない自発 `stopReason: "cancelled"` は子で失敗報告＋サブツリー停止、
-  /// 親で失敗確定＋未読完了点灯になる（`#65`）。
+  /// 親で失敗確定＋未読完了点灯になる。
   func testSpontaneousCancelledStopReasonFailsChildAndRoot() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -58,7 +58,7 @@ extension HarnessEngineTests {
   }
 
   /// 再開時の任意モデル上書きは親のみに適用し、子は保存モデルを維持する。
-  /// 廃止・選択肢外モデルは現在の既定モデルへフォールバックして `.connected` 直後に `.fallback` を記録する（`#106`）。
+  /// 廃止・選択肢外モデルは現在の既定モデルへフォールバックして `.connected` 直後に `.fallback` を記録する。
   func testResumedModelFallbackOverridesOnlyRootAndKeepsChildModel() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -101,7 +101,7 @@ extension HarnessEngineTests {
   }
 
   /// 稼働中会話の閉鎖はプロセス回収待ち前の同期ターンで 1 回だけ記録され、
-  /// 未接続再開（`.starting`）の閉鎖は既閉鎖を保護しつつ未閉鎖行のみ記録する（`#69`/`#107`）。
+  /// 未接続再開（`.starting`）の閉鎖は既閉鎖を保護しつつ未閉鎖行のみ記録する。
   func testSyncClosureBeforeReapAndUnestablishedResumeOnlyIfOpen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -171,16 +171,20 @@ extension HarnessEngineTests {
   }
 
   /// 親の `setModel` はターン進行中・開始待ち中・他切替実行中に拒否され、
-  /// 切替待機中に届いた入力は切替完了後に新モデルで開始される（`#112`）。
+  /// 切替待機中に届いた入力は切替完了後に新モデルで開始される。
   func testSetModelExcludesConcurrentAndActiveTurnAndHoldsInboxUntilDone() throws {
     // (1) ターン進行中・開始待ち中の拒否。
     let fakeHub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude))
     }
     defer { Support.shutdown(fakeHub) }
-    fakeHub.submitHuman("!permission gate-model")
-    // 同期直後は開始待ち受信箱あり (hasStartingInbox == true, turn == nil)。
-    let queuedReject = try Support.awaitMain { await fakeHub.setModel("fake-large") }
+    // 同一 MainActor ターン内で直後に呼び、ターン未開始（hasStartingInbox == true, turn == nil）での拒否を検証する。
+    let (queuedReject, deliveredBeforeTurn) = try Support.awaitMain {
+      fakeHub.submitHuman("!permission gate-model")
+      let result = await fakeHub.setModel("fake-large")
+      return (result, Support.deliveredItems(in: fakeHub, sessionId: "s1"))
+    }
+    XCTAssertTrue(deliveredBeforeTurn.isEmpty, "ターン開始前の開始待ち受信箱あり状態で拒否される")
     guard case .rejected = queuedReject else { return XCTFail("開始待ち中は拒否: \(queuedReject)") }
     let gate = try Support.waitForPermission(in: fakeHub, title: "gate-model", sessionId: "s1")
     let activeReject = try Support.awaitMain { await fakeHub.setModel("fake-large") }
@@ -228,7 +232,7 @@ extension HarnessEngineTests {
   }
 
   /// `AskParent` 相互待ち膠着時に `.deadlock(waitingChildren:)` と未読完了フラグが立ち、
-  /// 利用者待ちがある静止では誤検出しない。また `childQuestion` が境界タグ付きで親へ渡る（`#110`/`#74`）。
+  /// 利用者待ちがある静止では誤検出しない。また `childQuestion` が境界タグ付きで親へ渡る。
   func testAskParentDeadlockRecordsEntryUnreadCompletionAndFramesDelivery() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -279,7 +283,7 @@ extension HarnessEngineTests {
   }
 
   /// `codex` の未相関 MCP 許可要求は自動許可・履歴除外され、`allowAlways` のみの自前ツールは
-  /// 自動許可せず無害化プレビュー付きで利用者問い合わせへ回る（`#72`/`#73`/`#109`）。
+  /// 自動許可せず無害化プレビュー付きで利用者問い合わせへ回る。
   func testPermissionAllowAlwaysFallbackWithPreviewAndCodexUnmatchedAutoApproval() throws {
     let script = try Self.makeCodexPermissionScript()
     let hub = try Support.awaitMain {
@@ -292,6 +296,8 @@ extension HarnessEngineTests {
     hub.submitHuman("run")
     let inquiry = try Support.waitForPermission(in: hub, title: "Skill", sessionId: "s1")
     guard case .permission(let perm) = inquiry.kind else { return XCTFail("permission を期待") }
+    XCTAssertEqual(perm.options.map(\.optionId), ["always"])
+    XCTAssertEqual(perm.options.map(\.name), ["Always ok"])
     XCTAssertEqual(perm.content, [.text("line1\nline2")])
     XCTAssertFalse(perm.contentTruncated)
     XCTAssertEqual(perm.rawInput?.contains("\\u202E"), true, "rawInput の Bidi は可視エスケープ")
@@ -375,7 +381,7 @@ extension HarnessEngineTests {
               "params":{"sessionId":"s1",
                 "toolCall":{"toolCallId":"t2","title":"Skill",
                   "rawInput":{"server":"orbeharness","tool":"Skill","note":"a\\u202Eb"}},
-                "options":[{"optionId":"always","name":"Always","kind":"allow_always"}]}}), flush=True)
+                "options":[{"optionId":"always","name":"Always\\r\\n\\u202Eok","kind":"allow_always"}]}}), flush=True)
           elif mid == "p2" and "result" in msg:
             results["p2"] = msg["result"]["outcome"]["optionId"]
             text = f"p1={results['p1']} p2={results['p2']}"
