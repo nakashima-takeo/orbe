@@ -125,7 +125,7 @@
     }
 
     /// 根 `dir` の連を Changes の画面で開く。
-    @MainActor private static func changesScene(
+    @MainActor static func changesScene(
       _ dir: URL, origin: URL?, queriesRoot: URL
     ) -> Scene {
       let group = TabGroup(

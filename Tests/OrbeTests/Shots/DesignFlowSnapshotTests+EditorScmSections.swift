@@ -4,11 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の区分の一覧と個別の flow（fixture は `ScmFixtures.sectionsScene`——見本の左の列に近い区分の中身。窓は見本と同じ
-/// 1440×1000 で、差分は並列）: 自動で出た「変更」の一覧（先頭の帯つき）→ ステージ済みの見出しを押した一覧 → 一覧のパスから
-/// 入った個別（「一覧」の戻りボタン）→ 「一覧」で戻った一覧 → 窓を 1100 に狭めたインラインの一覧 → 行の無いファイルの個別（左の列に選択が無い）→ 絞り込みで
-/// 合う行が無い → 左の列を閉じた ⌘P の一覧（区分の親の行とファイルの行）→ 親の行を決めた一覧（今の項目は区分の一覧の名前）→
-/// ステージ済みをコミットして空になった区分の「なし」と、空の区分の一覧。各手順を dark と light（`_light`）の両方で撮る。
+/// Changes の一覧（「すべての変更」と 2 区分）と個別の flow（fixture は `ScmFixtures.sectionsScene`——見本の左の列に近い区分の中身。
+/// 窓は見本と同じ 1440×1000 で、差分は並列）: 自動で出た「すべての変更」一覧（並列）→ 窓を 1100 に狭めたインラインの
+/// 「すべての変更」一覧 → 1440 に戻してステージ済みの見出しを押した区分の一覧（先頭の帯と「すべて表示」）→ 帯の「すべて表示」で
+/// 「すべての変更」へ戻る → 一覧のパスから入った個別（「一覧」の戻りボタン）→ 「一覧」で「すべての変更」へ戻る → 行の無いファイルの
+/// 個別（左の列に選択が無い）→ 絞り込みで合う行が無い → 左の列を閉じた ⌘P の一覧（先頭に「すべての変更」親の行）→ 親の行を決めた
+/// 一覧（今の項目は区分の一覧の名前）→ ステージ済みをコミットして空になった区分の「なし」と、空の区分の一覧（「すべて表示」あり）。
+/// 各手順を dark と light（`_light`）の両方で撮る。
 extension DesignFlowSnapshotTests {
   func testEditorScmSections() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -20,42 +22,21 @@ extension DesignFlowSnapshotTests {
     pumpMain(until: { Self.listIsPlaced(pane) }, "既定の一覧が出る")
     try renderInPlace(
       pane, name: "editor_scm_sections", dir: previewDir("flows"), appearances: [true, false],
-      steps: [("changes_list", {})] + sidebarSteps(scene) + itemListSteps(scene))
+      steps: [("all_changes", {})] + listSwitchSteps(scene) + detailAndFilterSteps(scene)
+        + itemListSteps(scene))
   }
 
   private static let stream = "Sources/Orbe/Features/Editor/ChangesStream.swift"
 
-  /// 左の列と見出しから一覧と個別を行き来する手順。
-  private func sidebarSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
+  /// 「すべての変更」のインライン化・区分一覧・帯の「すべて表示」を行き来する手順。
+  private func listSwitchSteps(_ scene: ScmFixtures.Scene)
+    -> [(label: String, action: () -> Void)]
+  {
     let pane = scene.pane
     let panel = scene.panel
-    let stream = Self.stream
     return [
       (
-        "staged_list",
-        {
-          panel.click(.section(.staged))
-          pumpMain(until: { Self.listIsPlaced(pane) }, "ステージ済みの一覧")
-        }
-      ),
-      (
-        "from_list",
-        {
-          let key = EditorDiff.Key(root: panel.root, path: stream, kind: .staged)
-          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.path))
-          pumpMain(until: { pane.showsDiff(of: stream) }, "パスから入った個別")
-        }
-      ),
-      (
-        "back",
-        {
-          let key = EditorDiff.Key(root: panel.root, path: stream, kind: .staged)
-          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.back))
-          pumpMain(until: { Self.listIsPlaced(pane) }, "戻った一覧")
-        }
-      ),
-      (
-        "inline_list",
+        "all_changes_inline",
         {
           pane.window?.setContentSize(NSSize(width: 1100, height: 1000))
           pane.layoutSubtreeIfNeeded()
@@ -64,10 +45,57 @@ extension DesignFlowSnapshotTests {
         }
       ),
       (
-        "unlisted",
+        "staged_list",
         {
           pane.window?.setContentSize(NSSize(width: 1440, height: 1000))
           pane.layoutSubtreeIfNeeded()
+          panel.click(.section(.staged))
+          pumpMain(
+            until: { pane.shownScmList == .section(.staged) && Self.listIsPlaced(pane) },
+            "ステージ済みの一覧")
+        }
+      ),
+      (
+        "show_all",
+        {
+          pane.diffList?.lead?.zone(.pressed(ScmListLead.Action.showAll))
+          pumpMain(
+            until: { pane.shownScmList == .allChanges && Self.listIsPlaced(pane) },
+            "帯のすべて表示で戻る")
+        }
+      ),
+    ]
+  }
+
+  /// 一覧から個別へ入り「一覧」で戻る・行の無いファイル・絞り込みで合う行が無い手順。
+  private func detailAndFilterSteps(_ scene: ScmFixtures.Scene)
+    -> [(label: String, action: () -> Void)]
+  {
+    let pane = scene.pane
+    let panel = scene.panel
+    let stream = Self.stream
+    return [
+      (
+        "from_list",
+        {
+          let key = EditorDiff.Key(root: panel.root, path: stream, kind: .allChanges)
+          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.path))
+          pumpMain(until: { pane.showsDiff(of: stream) }, "パスから入った個別")
+        }
+      ),
+      (
+        "back",
+        {
+          let key = EditorDiff.Key(root: panel.root, path: stream, kind: .workingTree)
+          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.back))
+          pumpMain(
+            until: { pane.shownScmList == .allChanges && Self.listIsPlaced(pane) },
+            "戻ったすべての変更一覧")
+        }
+      ),
+      (
+        "unlisted",
+        {
           let key = EditorDiff.Key(root: panel.root, path: "README.md", kind: .workingTree)
           pane.openScmDiff(key, .browse)
           pumpMain(until: { pane.showsDiff(of: "README.md") }, "行の無いファイルの個別")
