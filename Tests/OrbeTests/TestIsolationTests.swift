@@ -75,6 +75,20 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: harnessParent.path),
       "ハーネス会話 DB のフォルダは開始時点で事前作成しない")
+    let harnessAdapters = try XCTUnwrap(
+      HarnessAdapterPersistence.folderOverride,
+      "ハーネスアダプタの override が張られていない")
+    XCTAssertEqual(harnessAdapters.lastPathComponent, "adapters")
+    XCTAssertEqual(harnessAdapters.deletingLastPathComponent().path, harnessParent.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessAdapters.path),
+      "ハーネスアダプタのフォルダは開始時点で事前作成しない")
+    XCTAssertTrue(
+      HarnessAdapterHTTPTransportFactory.make() is BlockedHarnessAdapterHTTPTransport,
+      "ハーネスアダプタ HTTP 転送は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
+      "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
     MainActor.assumeIsolated {
       XCTAssertTrue(
         BrowserToolsServices.make() is BrowserToolsServicesFake,
