@@ -282,4 +282,53 @@ extension RootFilesTests {
     pumpMain(until: { files.state(of: head) != nil }, "状態が決まる")
     XCTAssertEqual(files.state(of: head), .absent)
   }
+
+  /// `versionSnapshot(of:)` は確定した本文と OID の組・`.absent`・`.intentToAdd`・`.unsupported` を返し、
+  /// 同じ空 blob OID のまま `.intentToAdd` と `.text("")` を往復した変化も確実に拾う。
+  func testVersionSnapshotTracksIntentToAddTransitionsAndUnsupportedStates() throws {
+    try repo.addSubmodule("sub")
+    try Data([0xFF, 0xFE, 0x00]).write(to: repo.url("bin.dat"))
+    try repo.write("ita.txt", "\nline\n")
+    XCTAssertTrue(repo.git(["add", "bin.dat"]).isSuccess)
+    XCTAssertTrue(repo.git(["add", "-N", "ita.txt"]).isSuccess)
+    let emptyOid = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    let aOid = repo.git(["rev-parse", ":a.txt"]).stdoutText.trimmingCharacters(in: .newlines)
+
+    let files = RootFiles(root: repo.root)
+    let recorder = Recorder()
+    let vA = RootFiles.Version(path: "a.txt", revision: .index)
+    let vIta = RootFiles.Version(path: "ita.txt", revision: .index)
+    let vMissing = RootFiles.Version(path: "missing.txt", revision: .index)
+    let vSub = RootFiles.Version(path: "sub", revision: .index)
+    let vBin = RootFiles.Version(path: "bin.dat", revision: .index)
+    files.addObserver(recorder, versions: [vA, vIta, vMissing, vSub, vBin])
+    pumpMain(
+      until: {
+        files.versionSnapshot(of: vA) != nil && files.versionSnapshot(of: vIta) != nil
+          && files.versionSnapshot(of: vMissing) != nil && files.versionSnapshot(of: vSub) != nil
+          && files.versionSnapshot(of: vBin) != nil
+      }, "初回取得")
+
+    XCTAssertEqual(files.versionSnapshot(of: vA), .text("one\n", oid: aOid))
+    XCTAssertEqual(files.versionSnapshot(of: vIta), .intentToAdd)
+    XCTAssertNil(files.state(of: vIta)?.text, "intent-to-add は baseline 無し")
+    XCTAssertEqual(files.versionSnapshot(of: vMissing), .absent)
+    XCTAssertEqual(files.versionSnapshot(of: vSub), .unsupported)
+    XCTAssertEqual(files.versionSnapshot(of: vBin), .unsupported)
+
+    // 同じ空 blob OID のまま `.intentToAdd` → `.text("")` へ遷移する。
+    try repo.write("ita.txt", "")
+    XCTAssertTrue(repo.git(["add", "ita.txt"]).isSuccess)
+    pumpMain(
+      until: { files.versionSnapshot(of: vIta) == .text("", oid: emptyOid) },
+      "同一空 blob OID でも通常空ファイルへ遷移する")
+
+    // 逆向き: `.text("")` → `.intentToAdd` へ戻る。
+    XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ita.txt"]).isSuccess)
+    try repo.write("ita.txt", "again\n")
+    XCTAssertTrue(repo.git(["add", "-N", "ita.txt"]).isSuccess)
+    pumpMain(
+      until: { files.versionSnapshot(of: vIta) == .intentToAdd },
+      "同一空 blob OID でも intent-to-add へ戻る")
+  }
 }

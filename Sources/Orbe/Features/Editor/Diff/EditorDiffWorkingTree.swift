@@ -82,7 +82,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     case nil: return .wait
     case .notText?: return .unavailable(.notText)
     case .failed?: return .unavailable(.failed)
-    case .absent?:
+    case .absent?, .intentToAdd?:
       if case .missing = working { return .unavailable(.nowhere) }
       old = nil
     case .submodule(let commit)?:

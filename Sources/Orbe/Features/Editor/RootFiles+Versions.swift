@@ -18,6 +18,8 @@ extension RootFiles {
   enum VersionState: Equatable {
     /// 本文（作業ツリーに出したときの姿）。
     case text(String)
+    /// 作業ツリーに存在する `git add -N`。index に本文が無い状態として扱う。
+    case intentToAdd
     /// サブモジュール（gitlink が指すコミット）。本文は取らない。
     case submodule(String)
     /// その版に無い（index に無い・競合中・初回コミット前の HEAD を含む。ファイルでもサブモジュールでもないものも）。
@@ -30,6 +32,33 @@ extension RootFiles {
     var text: String? {
       if case .text(let text) = self { return text }
       return nil
+    }
+  }
+
+  /// 確定した 1 版の本文と OID の組（部分操作の期待値構築用）。
+  enum VersionSnapshot: Equatable {
+    case absent
+    case intentToAdd
+    case text(String, oid: String)
+    case unsupported
+  }
+
+  /// 関心を申告した版の本文の状態（まだ取れていなければ nil）。
+  func state(of version: Version) -> VersionState? {
+    versions[version]?.state
+  }
+
+  /// 関心を申告した版の確定した本文と OID の組（まだ取れていなければ nil）。
+  func versionSnapshot(of version: Version) -> VersionSnapshot? {
+    guard let settled = versions[version] else { return nil }
+    switch settled.state {
+    case .absent: return .absent
+    case .intentToAdd: return .intentToAdd
+    case .text(let text):
+      guard let oid = settled.oid else { return .unsupported }
+      return .text(text, oid: oid)
+    case .submodule, .notText, .failed:
+      return .unsupported
     }
   }
 

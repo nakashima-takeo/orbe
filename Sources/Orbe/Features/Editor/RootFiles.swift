@@ -47,7 +47,7 @@ final class RootFiles {
   /// git dir（gitDir・commonDir）の監視。管理下と分かったときに足す。
   private var gitWatcher: RepoWatcher?
   /// 関心のある版 → OID と本文の状態。
-  private var versions: [Version: Settled] = [:]
+  var versions: [Version: Settled] = [:]
   /// 関心のある差分の行数（→ `RootFiles+LineCounts`）。
   let lineCounts = LineCounts()
   private var statusJob = RefreshJob()
@@ -84,7 +84,7 @@ final class RootFiles {
   }
 
   /// 取り終えた版——OID（その版に無い・まだ状態の無い版で取れなかったときは nil）と本文の状態。
-  private struct Settled {
+  struct Settled {
     let oid: String?
     let state: VersionState
   }
@@ -185,11 +185,6 @@ final class RootFiles {
     let path = GitWorktreeRoot.normalizedPath(url.path)
     guard path.hasPrefix(root + "/") else { return nil }
     return String(path.dropFirst(root.count + 1))
-  }
-
-  /// 関心を申告した版の本文の状態（まだ取れていなければ nil）。
-  func state(of version: Version) -> VersionState? {
-    versions[version]?.state
   }
 
   // MARK: - 知らせと待ち手
@@ -316,7 +311,13 @@ final class RootFiles {
           }
           switch oids[version.path] {
           case .file(let oid)?:
-            if versions[version]?.oid != oid { fetch.append((version, oid)) }
+            if versions[version]?.oid != oid || versions[version]?.state == .intentToAdd {
+              fetch.append((version, oid))
+            }
+          case .intentToAdd(let oid)?:
+            blobFailures[version] = nil
+            if versions[version]?.state != .intentToAdd { changed.append(version) }
+            versions[version] = Settled(oid: oid, state: .intentToAdd)
           case .submodule(let commit)?:
             if versions[version]?.state != .submodule(commit) { changed.append(version) }
             versions[version] = Settled(oid: commit, state: .submodule(commit))
