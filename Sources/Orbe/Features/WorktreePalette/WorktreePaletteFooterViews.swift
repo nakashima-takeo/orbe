@@ -47,7 +47,7 @@ struct WorktreePaletteFooter: View {
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: 10) {
+    WorktreePaletteFooterLayout(spacing: 10) {
       targets
       Rectangle()
         .fill(Color.theme.surface1)
