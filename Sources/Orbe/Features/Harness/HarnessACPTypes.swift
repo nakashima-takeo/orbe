@@ -36,18 +36,27 @@ enum HarnessSystemPromptDelivery: Equatable, Sendable {
   case antigravityMeta
 }
 
+enum HarnessACPInitialModelMode: Equatable, Sendable {
+  case required
+  case fallbackToCurrent
+}
+
+enum HarnessACPInitialModelFallbackReason: Equatable, Sendable {
+  case optionUnavailable
+  case notInOptions
+  case rejected(String)
+}
+
+enum HarnessACPInitialModelOutcome: Equatable, Sendable {
+  case applied(requested: String, actual: String)
+  case fallback(requested: String, actual: String?, reason: HarnessACPInitialModelFallbackReason)
+}
+
 struct HarnessACPConnectionInfo: Equatable, Sendable {
   let name: String
   let version: String
   let systemPromptDelivery: HarnessSystemPromptDelivery
-  let initialModel: (requested: String, actual: String)?
-
-  static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.name == rhs.name && lhs.version == rhs.version
-      && lhs.systemPromptDelivery == rhs.systemPromptDelivery
-      && lhs.initialModel?.requested == rhs.initialModel?.requested
-      && lhs.initialModel?.actual == rhs.initialModel?.actual
-  }
+  let initialModel: HarnessACPInitialModelOutcome?
 }
 
 struct HarnessACPStartOptions {
@@ -59,6 +68,7 @@ struct HarnessACPStartOptions {
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
+  let initialModelMode: HarnessACPInitialModelMode
   let resumeSessionId: String?
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
@@ -72,6 +82,7 @@ struct HarnessACPStartOptions {
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -84,6 +95,7 @@ struct HarnessACPStartOptions {
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers
     self.initialModel = initialModel
+    self.initialModelMode = initialModelMode
     self.resumeSessionId = resumeSessionId
     self.deliveryQueue = deliveryQueue
     self.timing = timing

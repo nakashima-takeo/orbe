@@ -120,7 +120,8 @@ final class HarnessConversationStore {
   func markClosed(
     id: String,
     closure: HarnessConversationClosure,
-    workspaceRootPath: String? = nil
+    workspaceRootPath: String? = nil,
+    onlyIfOpen: Bool = false
   ) -> Bool {
     guard let database, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
     else {
@@ -131,7 +132,8 @@ final class HarnessConversationStore {
         try database.markClosed(
           id: canonical,
           closure: closure,
-          workspaceRootPath: workspaceRootPath
+          workspaceRootPath: workspaceRootPath,
+          onlyIfOpen: onlyIfOpen
         )
       }
       return true

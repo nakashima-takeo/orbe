@@ -115,6 +115,7 @@ enum HarnessModelEventResult: String, Codable, Equatable, Sendable {
   case switched
   case rejected
   case listed
+  case fallback
 }
 
 struct HarnessModelEntry: Equatable, Sendable {

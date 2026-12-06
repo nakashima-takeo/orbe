@@ -347,6 +347,10 @@ extension HarnessConversationStoreTests {
         .init(
           result: .switched, requested: "fake-large", current: "fake-large", options: [option],
           error: nil)),
+      .model(
+        .init(
+          result: .fallback, requested: "retired", current: "fake-large", options: [option],
+          error: "fallback")),
       .outcome(
         .completed(waits: [.child("s2"), .parent, .user("q1")], reportedTo: "s1", held: false)),
       .outcome(.cancelled(cause: .interrupt)),

@@ -2,14 +2,48 @@ import Foundation
 
 extension HarnessSession {
   func open() async throws {
+    try Task.checkCancellation()
     guard !stopped, host?.isClosing == false else {
       throw HarnessHubError.hubClosed
     }
     if process == .ready { return }
-    try await withCheckedThrowingContinuation { continuation in
-      openContinuation = continuation
+    openCancelled = false
+    try await withTaskCancellationHandler {
+      try await awaitOpenContinuation()
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.handleOpenCancellation()
+      }
+    }
+  }
+
+  private func awaitOpenContinuation() async throws {
+    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+      if Task.isCancelled {
+        cont.resume(throwing: CancellationError())
+        return
+      }
+      if stopped || host?.isClosing != false {
+        cont.resume(throwing: HarnessHubError.hubClosed)
+        return
+      }
+      openContinuation = cont
       opening = true
       reconcile()
+    }
+  }
+
+  private func handleOpenCancellation() {
+    guard openContinuation != nil else { return }
+    openCancelled = true
+    if let task = connectTask {
+      task.cancel()
+      return
+    }
+    if process == .none {
+      openCancelled = false
+      failOpen(CancellationError())
+      host?.onSessionStateChanged(self)
     }
   }
 
@@ -67,7 +101,7 @@ extension HarnessSession {
     if process == .ready, stopped || (connection?.hasExited ?? true) { return true }
     if stopped { return false }
     if process == .none, opening || (!isRoot && hasStartingInbox) { return true }
-    if process == .ready, hasStartingInbox { return true }
+    if process == .ready, !isModelSwitching, hasStartingInbox { return true }
     if process == .ready, !isRoot, waits.isEmpty { return true }
     return false
   }
@@ -94,7 +128,7 @@ extension HarnessSession {
         await connectConnection()
         continue
       }
-      if process == .ready, hasStartingInbox {
+      if process == .ready, !isModelSwitching, hasStartingInbox {
         await runTurn()
         continue
       }
@@ -115,6 +149,11 @@ extension HarnessSession {
   private func connectConnection() async {
     guard let host, !stopped, !host.isClosing else {
       failOpen(HarnessHubError.hubClosed)
+      return
+    }
+    if openCancelled {
+      openCancelled = false
+      failOpen(CancellationError())
       return
     }
     if isRoot, !opening { return }
@@ -139,14 +178,21 @@ extension HarnessSession {
 
     do {
       let conn = try await task.value
-      connectTask = nil
-      guard !stopped, !host.isClosing, connectionToken == token else {
-        await abortEstablishedConnection(conn, server: prepared.server)
+      if connectTask == task { connectTask = nil }
+      guard !stopped, !host.isClosing, !openCancelled, connectionToken == token else {
+        let abortError: Error = openCancelled ? CancellationError() : HarnessHubError.hubClosed
+        openCancelled = false
+        await abortEstablishedConnection(
+          conn,
+          server: prepared.server,
+          token: token,
+          error: abortError
+        )
         return
       }
       completeConnection(conn, prepared: prepared, resumed: resumed, host: host)
     } catch {
-      connectTask = nil
+      if connectTask == task { connectTask = nil }
       handleConnectFailure(error, server: prepared.server, token: token)
     }
   }
@@ -174,6 +220,7 @@ extension HarnessSession {
       systemPrompt: systemPrompt,
       mcpServers: [server.mcpServerSpec],
       initialModel: initialModel,
+      initialModelMode: resumed ? .fallbackToCurrent : .required,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
       timing: host.processTiming
@@ -197,8 +244,12 @@ extension HarnessSession {
       return snapshot
     }
     switch host.contextProvider.resolveRoleForResume(identity, callerRole: parent?.roleIdentity) {
-    case .available(let definition):
+    case .available(let definition) where definition.identity == identity:
       return definition
+    case .available:
+      throw HarnessHubError.roleUnavailable(
+        "役割「\(identity.name)」（\(identity.source.rawValue)）の所属層または名称が一致しません。"
+      )
     case .unavailable(let reason):
       throw HarnessHubError.roleUnavailable(reason)
     }
@@ -206,14 +257,17 @@ extension HarnessSession {
 
   private func abortEstablishedConnection(
     _ conn: HarnessACPConnection,
-    server: HarnessMCPServer
+    server: HarnessMCPServer,
+    token: UInt64,
+    error: Error
   ) async {
-    process = .closing
+    if connectionToken == token { process = .closing }
     await conn.close()
     server.close()
     if mcpServer === server { mcpServer = nil }
+    guard connectionToken == token else { return }
     process = .none
-    failOpen(HarnessHubError.hubClosed)
+    failOpen(error)
   }
 
   private func completeConnection(
@@ -227,11 +281,10 @@ extension HarnessSession {
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice
-    currentModel =
-      conn.info.initialModel?.actual ?? choice?.currentValue ?? currentModel
-      ?? requestedInitialModel
+    let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
     process = .ready
     opening = false
+    openCancelled = false
 
     let connectedEntry = HarnessConnectedEntry(
       resumed: resumed,
@@ -246,9 +299,52 @@ extension HarnessSession {
       model: currentModel
     )
     appendCommitted(.connected(connectedEntry))
+    if let fallbackEntry {
+      appendCommitted(.model(fallbackEntry))
+    }
     host.onSessionConnected(self, modelChoice: choice)
     succeedOpen()
     host.onSessionStateChanged(self)
+  }
+
+  private func resolveInitialModelOutcome(
+    _ outcome: HarnessACPInitialModelOutcome?,
+    choice: HarnessModelChoice?
+  ) -> HarnessModelEntry? {
+    switch outcome {
+    case .applied(_, let actual):
+      currentModel = actual
+      return nil
+    case .fallback(let requested, let actual, let reason):
+      currentModel = actual
+      let message = Self.formatFallbackReason(requested: requested, actual: actual, reason: reason)
+      return HarnessModelEntry(
+        result: .fallback,
+        requested: requested,
+        current: actual,
+        options: choice?.options ?? [],
+        error: message
+      )
+    case nil:
+      currentModel = choice?.currentValue ?? currentModel ?? requestedInitialModel
+      return nil
+    }
+  }
+
+  private static func formatFallbackReason(
+    requested: String,
+    actual: String?,
+    reason: HarnessACPInitialModelFallbackReason
+  ) -> String {
+    let target = actual.map { "「\($0)」" } ?? "既定モデル"
+    switch reason {
+    case .optionUnavailable:
+      return "モデル設定項目が存在しないため、モデル「\(requested)」を適用できず\(target)へフォールバックしました。"
+    case .notInOptions:
+      return "モデル「\(requested)」は現在の選択肢に存在しないため、\(target)へフォールバックしました。"
+    case .rejected(let detail):
+      return "モデル「\(requested)」の適用が拒否されたため、\(target)へフォールバックしました（\(detail)）。"
+    }
   }
 
   private func handleConnectFailure(
@@ -258,19 +354,26 @@ extension HarnessSession {
   ) {
     server?.close()
     if let server, mcpServer === server { mcpServer = nil }
+    guard connectionToken == token else { return }
     process = .none
+    let failureError: Error = openCancelled ? CancellationError() : error
+    openCancelled = false
     if openContinuation != nil {
-      failOpen(error)
+      failOpen(failureError)
       host?.onSessionStateChanged(self)
       return
     }
     opening = false
-    guard let host, !stopped, !host.isClosing, connectionToken == token else { return }
+    guard let host, !stopped, !host.isClosing else { return }
     if agentSessionId == nil {
       hasFailedInitialConnect = true
     }
     let hadStarting = hasStartingInbox
-    inbox.removeAll()
+    if agentSessionId == nil {
+      inbox.removeAll()
+    } else {
+      _ = scrubInboxForSubtreeQuiesce()
+    }
     if !isRoot, hadStarting {
       host.onChildConnectFailed(self, reason: Self.describeError(error))
     }

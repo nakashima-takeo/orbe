@@ -148,15 +148,17 @@ final class HarnessConversationDatabase {
   func markClosed(
     id: String,
     closure: HarnessConversationClosure,
-    workspaceRootPath: String?
+    workspaceRootPath: String?,
+    onlyIfOpen: Bool = false
   ) throws {
+    let whereClause = onlyIfOpen ? "WHERE id = ? AND closed_at IS NULL" : "WHERE id = ?"
     if let rootPath = workspaceRootPath {
       guard !rootPath.isEmpty else { throw HarnessStoreError.invalidWorkspaceRootPath }
       try db.run(
         """
         UPDATE conversations
         SET workspace_root_path = ?, closed_at = ?, close_origin = ?, closed_title = ?
-        WHERE id = ?
+        \(whereClause)
         """,
         [
           .text(rootPath),
@@ -172,7 +174,7 @@ final class HarnessConversationDatabase {
       """
       UPDATE conversations
       SET closed_at = ?, close_origin = ?, closed_title = ?
-      WHERE id = ?
+      \(whereClause)
       """,
       [
         Self.instant(closure.closedAt),

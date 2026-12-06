@@ -100,8 +100,7 @@ extension HarnessACPConnectionTests {
       )
     }
     defer { HarnessTestSupport.closeConnection(grouped) }
-    XCTAssertEqual(grouped.info.initialModel?.requested, "large")
-    XCTAssertEqual(grouped.info.initialModel?.actual, "fake-large")
+    XCTAssertEqual(grouped.info.initialModel, .applied(requested: "large", actual: "fake-large"))
     XCTAssertEqual(grouped.modelChoice()?.options.map(\.value), ["fake-small", "fake-large"])
 
     let recordedConfigId = TestScratch.caseDir.appendingPathComponent("config-id.json").path

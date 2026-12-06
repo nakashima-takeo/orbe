@@ -298,10 +298,15 @@ extension HarnessHub {
     guard let roleIdentity = child.roleIdentity else {
       throw Self.reject("子セッション \(child.id) の役割情報がありません。", reason: .roleUnavailable)
     }
-    if case .unavailable(let reason) = contextProvider.resolveRoleForResume(
-      roleIdentity,
-      callerRole: parent.roleIdentity
-    ) {
+    switch contextProvider.resolveRoleForResume(roleIdentity, callerRole: parent.roleIdentity) {
+    case .available(let definition) where definition.identity == roleIdentity:
+      break
+    case .available:
+      throw Self.reject(
+        "役割「\(roleIdentity.name)」（\(roleIdentity.source.rawValue)）の所属層または名称が一致しません。",
+        reason: .roleUnavailable
+      )
+    case .unavailable(let reason):
       throw Self.reject(reason, reason: .roleUnavailable)
     }
     if input.group != nil, parent.waitsFor(.child(child.id)) {

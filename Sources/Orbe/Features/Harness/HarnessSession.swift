@@ -14,7 +14,6 @@ struct HarnessInboxItem: Equatable, Sendable {
 
 final class HarnessTurnState {
   var cancelled: HarnessCancelCause?
-  var cancelRecorded = false
 }
 
 enum HarnessTurnResult: Equatable {
@@ -85,6 +84,8 @@ final class HarnessSession {
   var heldReports: [String] = []
   var turn: HarnessTurnState?
   var opening = false
+  var openCancelled = false
+  var isModelSwitching = false
   var stopped = false
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
@@ -116,8 +117,6 @@ final class HarnessSession {
   var isRoot: Bool { parent == nil }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
   var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
-  var isEstablishedInDB: Bool { !(agentSessionId ?? "").isEmpty }
-  var activeConnection: HarnessACPConnection? { connection }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
@@ -285,6 +284,15 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
+  }
+
+  func cancelReconnecting() {
+    guard !isRoot, agentSessionId != nil, process == .connecting else { return }
+    connectionToken &+= 1
+    connectTask?.cancel()
+    connectTask = nil
+    process = .none
+    host?.onSessionStateChanged(self)
   }
 
   func markStopped() {

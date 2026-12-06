@@ -111,6 +111,8 @@ extension HarnessHub {
     for savedSession in saved.sessions {
       let parent = savedSession.parentId.flatMap { hub.sessionById[$0] }
       let roleIdentity = makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource)
+      let restoredModel =
+        savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
       let session = HarnessSession(
         config: .init(
           id: savedSession.id,
@@ -119,7 +121,7 @@ extension HarnessHub {
           parent: parent,
           roleIdentity: roleIdentity,
           requestedInitialModel: nil,
-          restoredModel: savedSession.model,
+          restoredModel: restoredModel,
           restoredAgentSessionId: savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           initialRoleDefinition: nil
@@ -135,11 +137,14 @@ extension HarnessHub {
 
   func startRootSession() async throws {
     try await rootSession.open()
+    guard !closing else { throw HarnessHubError.hubClosed }
+    markConnectionEstablished()
   }
 
   func openResumedRootSession() async throws {
     try await rootSession.open()
     guard !closing else { throw HarnessHubError.hubClosed }
+    markConnectionEstablished()
     recorderAttached = store != nil
     pendingClearClosure = true
     flushDatabaseIfReady()
@@ -149,29 +154,39 @@ extension HarnessHub {
   func setModel(_ value: String) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }
     let root = rootSession
-    guard root.process == .ready, let conn = root.activeConnection else {
-      let reason = "親セッションが接続完了状態ではないためモデルを切り替えられません。"
-      recordModelRejection(requested: value, reason: reason)
-      return .rejected(reason)
+    guard !root.isModelSwitching else {
+      return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
+    }
+    guard root.process == .ready, let conn = root.connection else {
+      return rejectModel(
+        requested: value, reason: "親セッションが接続完了状態ではないためモデルを切り替えられません。")
+    }
+    guard root.turn == nil, !root.hasStartingInbox else {
+      return rejectModel(
+        requested: value, reason: "親セッションのターン進行中または開始待ち中はモデルを切り替えられません。")
     }
     guard let choice = root.currentModelChoice,
       choice.options.contains(where: { $0.value == value })
     else {
-      let reason = "モデル「\(value)」は現在の選択肢に存在しません。"
-      recordModelRejection(requested: value, reason: reason)
-      return .rejected(reason)
+      return rejectModel(requested: value, reason: "モデル「\(value)」は現在の選択肢に存在しません。")
     }
 
+    let token = root.connectionToken
+    root.isModelSwitching = true
+    defer {
+      root.isModelSwitching = false
+      root.reconcile()
+    }
     do {
       let actual = try await conn.setModel(value)
-      guard !closing else { return .rejected("会話は終了しています。") }
-      let updatedChoice =
-        conn.modelChoice()
-        ?? HarnessModelChoice(
-          configId: choice.configId,
-          currentValue: actual,
-          options: choice.options
-        )
+      guard !closing, root.connection === conn, root.connectionToken == token else {
+        return .rejected("会話は終了しています。")
+      }
+      let updatedChoice = HarnessModelChoice(
+        configId: choice.configId,
+        currentValue: actual,
+        options: conn.modelChoice()?.options ?? choice.options
+      )
       withDatabaseBatch {
         root.applyModelSwitch(actual: actual, choice: updatedChoice)
         root.appendCommitted(
@@ -190,11 +205,16 @@ extension HarnessHub {
       notify(.sessionsChanged)
       return .switched(actual)
     } catch {
-      guard !closing else { return .rejected("会話は終了しています。") }
-      let reason = HarnessSession.describeError(error)
-      recordModelRejection(requested: value, reason: reason)
-      return .rejected(reason)
+      guard !closing, root.connection === conn, root.connectionToken == token else {
+        return .rejected("会話は終了しています。")
+      }
+      return rejectModel(requested: value, reason: HarnessSession.describeError(error))
     }
+  }
+
+  private func rejectModel(requested: String, reason: String) -> HarnessSetModelResult {
+    recordModelRejection(requested: requested, reason: reason)
+    return .rejected(reason)
   }
 
   private func recordModelRejection(requested: String, reason: String) {
@@ -241,21 +261,22 @@ extension HarnessHub {
     }
 
     var seenIds: Set<String> = [first.id]
-    var seenSeqs: Set<Int> = [first.seq]
+    var previousSeq = first.seq
     for session in saved.sessions.dropFirst() {
-      guard session.seq >= 1, seenSeqs.insert(session.seq).inserted else {
+      guard session.seq > previousSeq else {
         throw HarnessHubError.invalidSavedConversation(
-          "セッション seq が不正または重複しています: \(session.id)"
+          "セッション seq が厳密昇順ではありません: \(session.id)"
+        )
+      }
+      previousSeq = session.seq
+      guard let parentId = session.parentId, seenIds.contains(parentId) else {
+        throw HarnessHubError.invalidSavedConversation(
+          "親セッションが前方に存在しません: \(session.id)"
         )
       }
       guard !session.id.isEmpty, seenIds.insert(session.id).inserted else {
         throw HarnessHubError.invalidSavedConversation(
           "セッション ID が重複または空です: \(session.id)"
-        )
-      }
-      guard let parentId = session.parentId, seenIds.contains(parentId) else {
-        throw HarnessHubError.invalidSavedConversation(
-          "親セッションが前方に存在しません: \(session.id)"
         )
       }
       guard let role = session.role, !role.isEmpty, session.roleSource != nil else {
@@ -302,7 +323,9 @@ extension HarnessHub {
   private static func applyResumeRecovery(to session: HarnessSession) {
     if session.transcript.endsInsideTurn() {
       _ = session.transcript.add(.cancelled(cause: .exit, waits: []))
-    } else if let boundary = session.transcript.lastBoundary() {
+    } else if !session.transcript.hasUndeliveredAfterLastBoundary(),
+      let boundary = session.transcript.lastBoundary()
+    {
       switch boundary {
       case .outcome(.completed(let waits, _, _)) where !waits.isEmpty:
         _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))

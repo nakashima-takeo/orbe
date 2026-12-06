@@ -19,7 +19,12 @@ extension HarnessHub {
     guard !closing, let parent = session.parent else { return }
     withDatabaseBatch {
       quiesceSubtree(root: session)
-      reportChildFailure(session, parent: parent, reason: reason)
+      reportChildFailure(
+        session,
+        parent: parent,
+        reason: reason,
+        lastMessage: session.takeHeldReportsOnly()
+      )
     }
   }
 
@@ -34,6 +39,7 @@ extension HarnessHub {
 
     withDatabaseBatch {
       interruptedIds.formUnion(cancelActiveTurns(in: sessionList, cause: .interrupt))
+      for session in sessionList { session.cancelReconnecting() }
       removedInquiries = inquiryQueue.closeAll()
       recoveredHumans = partitionAllInboxes(recordingInterrupted: &interruptedIds)
       transferCollectedGroupReports(groupTracker.drainAll())
@@ -110,12 +116,9 @@ extension HarnessHub {
     prepareShutdown()
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
-    if !didEmitFatal {
-      didEmitFatal = true
-      let message = reason.description
-      onFatal?(message)
-      notify(.fatal(message))
-    }
+    let message = reason.description
+    onFatal?(message)
+    notify(.fatal(message))
   }
 
   private func handleTurnCompleted(_ session: HarnessSession) {
@@ -162,21 +165,27 @@ extension HarnessHub {
       return
     }
     quiesceSubtree(root: session)
-    reportChildFailure(session, parent: parent, reason: reason)
+    reportChildFailure(
+      session,
+      parent: parent,
+      reason: reason,
+      lastMessage: session.takeJoinedReportBody()
+    )
   }
 
   private func reportChildFailure(
     _ session: HarnessSession,
     parent: HarnessSession,
-    reason: String
+    reason: String,
+    lastMessage: String?
   ) {
-    let joined = session.takeJoinedReportBody()
     session.appendCommitted(.outcome(.failed(reason: reason, waits: [])))
+    let normalized = lastMessage.flatMap { $0.isEmpty ? nil : $0 }
     let delivery = HarnessMessages.childFailed(
       childId: session.id,
       role: session.role ?? "",
       reason: reason,
-      lastMessage: joined.isEmpty ? nil : joined,
+      lastMessage: normalized,
       group: groupTracker.groupName(forChild: session.id)
     )
     deliverChildReport(child: session, parent: parent, delivery: delivery)
@@ -191,6 +200,7 @@ extension HarnessHub {
 
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
+    for child in descendants { child.cancelReconnecting() }
 
     transferCollectedGroupReports(groupTracker.drain(forParents: subtreeIds))
     transferHeldReports(for: descendants)
@@ -217,7 +227,7 @@ extension HarnessHub {
   ) -> Set<String> {
     var ids = Set<String>()
     for session in targets {
-      guard let turn = session.turn else { continue }
+      guard let turn = session.turn, turn.cancelled == nil else { continue }
       turn.cancelled = cause
       session.cancelConnection()
       ids.insert(session.id)
@@ -231,7 +241,6 @@ extension HarnessHub {
       if let turn = session.turn {
         inTurnIds.insert(session.id)
         turn.cancelled = .exit
-        turn.cancelRecorded = true
         session.cancelConnection()
       }
       session.cancelConnectTask()

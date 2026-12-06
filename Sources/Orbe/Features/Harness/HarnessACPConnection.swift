@@ -170,10 +170,12 @@ final class HarnessACPConnection: @unchecked Sendable {
       defaultName: options.kind.rawValue
     )
     sessionId = try await openSession(options: options, delivery: initResult.systemPromptDelivery)
-    let initialModel: (requested: String, actual: String)?
+    let initialModel: HarnessACPInitialModelOutcome?
     if let requested = options.initialModel {
-      let actual = try await setModel(requested)
-      initialModel = (requested: requested, actual: actual)
+      initialModel = try await applyInitialModel(
+        requested: requested,
+        mode: options.initialModelMode
+      )
     } else {
       initialModel = nil
     }
@@ -184,6 +186,46 @@ final class HarnessACPConnection: @unchecked Sendable {
       initialModel: initialModel
     )
     try markEstablished()
+  }
+
+  private func applyInitialModel(
+    requested: String,
+    mode: HarnessACPInitialModelMode
+  ) async throws -> HarnessACPInitialModelOutcome {
+    let choice = modelChoice()
+    if choice?.currentValue == requested {
+      return .applied(requested: requested, actual: requested)
+    }
+    switch mode {
+    case .required:
+      let actual = try await setModel(requested)
+      return .applied(requested: requested, actual: actual)
+    case .fallbackToCurrent:
+      guard let choice else {
+        return .fallback(requested: requested, actual: nil, reason: .optionUnavailable)
+      }
+      guard choice.options.contains(where: { $0.value == requested }) else {
+        return .fallback(requested: requested, actual: choice.currentValue, reason: .notInOptions)
+      }
+      do {
+        let actual = try await setModel(requested)
+        return .applied(requested: requested, actual: actual)
+      } catch let acpError as HarnessACPError {
+        switch acpError {
+        case .rpcError, .modelOptionUnavailable:
+          let fallbackActual = modelChoice()?.currentValue ?? choice.currentValue
+          let detail = acpError.errorDescription ?? String(describing: acpError)
+          return .fallback(
+            requested: requested,
+            actual: fallbackActual,
+            reason: .rejected(detail)
+          )
+        case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
+          .unsupportedCapability, .invalidResponse, .processExited, .connectionClosed:
+          throw acpError
+        }
+      }
+    }
   }
 
   private func openSession(

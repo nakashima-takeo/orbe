@@ -129,6 +129,7 @@ final class HarnessHubRegistry {
     }
 
     let wiredOptions = HarnessHubResumeOptions(
+      model: options.model,
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
       contextProvider: options.contextProvider,
@@ -154,7 +155,17 @@ final class HarnessHubRegistry {
     else {
       return
     }
-    guard let entry = entries[canonicalId] else { return }
+    guard let entry = entries[canonicalId] else {
+      if let closure {
+        _ = store?.markClosed(
+          id: canonicalId,
+          closure: closure,
+          workspaceRootPath: workspaceRootPath,
+          onlyIfOpen: true
+        )
+      }
+      return
+    }
 
     let hub: HarnessHub
     let task: Task<Void, Never>
@@ -169,14 +180,14 @@ final class HarnessHubRegistry {
       task = existingTask
     }
 
-    await task.value
-    removeIfSameStopping(id: canonicalId, hub: hub)
     applyClosureIfNeeded(
       id: canonicalId,
       hub: hub,
       closure: closure,
       workspaceRootPath: workspaceRootPath
     )
+    await task.value
+    removeIfSameStopping(id: canonicalId, hub: hub)
   }
 
   private struct PendingShutdown {
@@ -297,9 +308,13 @@ final class HarnessHubRegistry {
   ) {
     guard let closure, hub.isMaterialized, !hub.didRecordClosure else { return }
     let targetStore = hub.store ?? store
-    if targetStore?.markClosed(id: id, closure: closure, workspaceRootPath: workspaceRootPath)
-      == true
-    {
+    let onlyIfOpen = !hub.hasEstablishedConnection
+    if targetStore?.markClosed(
+      id: id,
+      closure: closure,
+      workspaceRootPath: workspaceRootPath,
+      onlyIfOpen: onlyIfOpen
+    ) == true {
       hub.didRecordClosure = true
     }
   }

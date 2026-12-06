@@ -91,6 +91,8 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
 
 /// スキル・役割カタログおよびシステムプロンプト合成の動的評価境界。
 /// 親セッションからの評価は `callerRole == nil`、子・孫は自身の `roleIdentity` を渡す。
+/// `callerRole` が指定された際に該当役割が失効・未存在・非信頼であれば fail-closed（利用不可）を返し、
+/// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
 protocol HarnessContextProvider {
   func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution
   func resolveRoleForStart(

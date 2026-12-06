@@ -68,10 +68,6 @@ final class HarnessInquiryQueue {
     entries.contains { $0.inquiry.sessionId == sessionId && $0.inquiry.isPermission }
   }
 
-  func inquiry(id: String) -> HarnessInquiry? {
-    entries.first { $0.inquiry.id == id }?.inquiry
-  }
-
   func enqueuePermission(
     _ spec: HarnessPermissionInquirySpec,
     onChanged: @escaping @MainActor () -> Void

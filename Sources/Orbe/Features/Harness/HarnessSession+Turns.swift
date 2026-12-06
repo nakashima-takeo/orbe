@@ -37,7 +37,7 @@ extension HarnessSession {
       }
     }
 
-    if host.isClosing || turnState.cancelRecorded {
+    if host.isClosing {
       turn = nil
       return
     }
@@ -129,8 +129,7 @@ extension HarnessSession {
     if let cancelled { return .cancelled(cancelled) }
     switch stopReason {
     case .endTurn: return .completed
-    case .cancelled: return .cancelled(.interrupt)
-    case .maxTokens, .maxTurnRequests, .refusal:
+    case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
       return .failed("ターンが終了しました（stopReason: \(stopReason.rawValue)）。")
     }
   }

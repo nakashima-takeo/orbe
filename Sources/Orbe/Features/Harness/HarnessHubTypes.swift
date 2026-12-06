@@ -128,6 +128,7 @@ struct HarnessHubOptions {
 }
 
 struct HarnessHubResumeOptions {
+  let model: String?
   let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider
@@ -139,6 +140,7 @@ struct HarnessHubResumeOptions {
   let onFatal: ((String) -> Void)?
 
   init(
+    model: String? = nil,
     defaultModels: [HarnessAgentKind: String] = [:],
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
@@ -149,6 +151,7 @@ struct HarnessHubResumeOptions {
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil
   ) {
+    self.model = model
     self.defaultModels = defaultModels
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider

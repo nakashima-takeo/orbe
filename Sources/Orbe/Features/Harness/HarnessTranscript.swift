@@ -6,8 +6,6 @@ final class HarnessTranscript {
   struct Effect: Equatable {
     var appended: [HarnessEntry] = []
     var pendingChanged = false
-
-    var isEmpty: Bool { appended.isEmpty && !pendingChanged }
   }
 
   private enum SpeechKind {
@@ -160,6 +158,17 @@ final class HarnessTranscript {
     for entry in committed.reversed() {
       switch entry {
       case .delivered: return true
+      case .outcome, .cancelled: return false
+      default: continue
+      }
+    }
+    return false
+  }
+
+  func hasUndeliveredAfterLastBoundary() -> Bool {
+    for entry in committed.reversed() {
+      switch entry {
+      case .undelivered: return true
       case .outcome, .cancelled: return false
       default: continue
       }

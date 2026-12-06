@@ -51,9 +51,9 @@ final class HarnessHub: HarnessSessionHost {
   private(set) var updatedAt: Date
   private(set) var hasUnreadCompletion = false
   private(set) var isMaterialized: Bool
+  private(set) var hasEstablishedConnection = false
   var closing = false
   var isClosing: Bool { closing }
-  var didEmitFatal = false
   var didRecordClosure = false
 
   var sessionList: [HarnessSession] = []
@@ -131,6 +131,10 @@ final class HarnessHub: HarnessSessionHost {
 
   func removeObserver(_ id: UUID) {
     observers.removeAll { $0.id == id }
+  }
+
+  func markConnectionEstablished() {
+    hasEstablishedConnection = true
   }
 
   func consumeUnreadCompletion() {
