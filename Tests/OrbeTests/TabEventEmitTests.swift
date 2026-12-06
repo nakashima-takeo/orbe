@@ -24,19 +24,23 @@ final class TabEventEmitTests: OrbeTestCase {
     super.tearDown()
   }
 
-  /// 指定 kind の待機をタブに絞って張り、登録完了を barrier で確定させる。
-  private func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+  /// 指定 kind の待機を張り、登録完了を barrier で確定させる。
+  func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+    armWait(id: id, kinds: [kind], tabId: tabId)
+  }
+
+  func armWait(id: Int, kinds: [String], tabId: Int?, after: Int? = nil) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)
     wire = w
-    w.send([
-      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
-      "params": ["kinds": [kind], "tabId": tabId],
-    ])
+    var params: [String: Any] = ["kinds": kinds]
+    if let tabId { params["tabId"] = tabId }
+    if let after { params["after"] = after }
+    w.send(["jsonrpc": "2.0", "id": id, "method": "wait_for_event", "params": params])
     w.barrier()
     return w
   }
 
-  private func event(_ response: [String: Any]?) -> [String: Any]? {
+  func event(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
