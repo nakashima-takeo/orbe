@@ -66,4 +66,99 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       counts(temp, "new.txt", .staged(originalPath: "old.txt")),
       GitLineCounts(added: 1, deleted: 0))
   }
+
+  /// HEAD ↔ 作業ツリーの象限 1・2（`AD`・`U`/`A`/`AM`/`git add -N`・新規バイナリ）が実 git の行数と一致する。
+  func testHeadToWorkingTreeCountsNewAndAbsentFilesAccurately() throws {
+    let temp = try TempGitRepo()
+    try temp.write("ad.txt", "ad1\nad2\n")
+    XCTAssertTrue(temp.git(["add", "ad.txt"]).isSuccess)
+    try FileManager.default.removeItem(at: temp.url("ad.txt"))
+    try temp.write("u.txt", "u1\nu2\nu3\n")
+    try temp.write("added.txt", "a1\n")
+    XCTAssertTrue(temp.git(["add", "added.txt"]).isSuccess)
+    try temp.write("am.txt", "am1\n")
+    XCTAssertTrue(temp.git(["add", "am.txt"]).isSuccess)
+    try temp.write("am.txt", "am1\nam2\nam3\n")
+    try temp.write("intent.txt", "i1\ni2\n")
+    XCTAssertTrue(temp.git(["add", "-N", "intent.txt"]).isSuccess)
+    try Data([0, 1, 2, 0]).write(to: temp.url("new.bin"))
+    XCTAssertTrue(temp.git(["add", "new.bin"]).isSuccess)
+
+    assertAllChangesCounts(
+      in: temp,
+      expected: [
+        "ad.txt": GitLineCounts(added: 0, deleted: 0),
+        "u.txt": GitLineCounts(added: 3, deleted: 0),
+        "added.txt": GitLineCounts(added: 1, deleted: 0),
+        "am.txt": GitLineCounts(added: 3, deleted: 0),
+        "intent.txt": GitLineCounts(added: 2, deleted: 0),
+        "new.bin": GitLineCounts(added: 0, deleted: 0),
+      ])
+  }
+
+  /// HEAD ↔ 作業ツリーの象限 3・4（`D`/`MD`/`RD`・`MM`・打ち消し・重編集 `RM`・`DU`）が実 git の行数と一致する。
+  func testHeadToWorkingTreeCountsTrackedDeletionsEditsRenamesAndDUAccurately() throws {
+    let temp = try TempGitRepo()
+    try temp.write("m.txt", "1\n2\n3\n")
+    try temp.write("cancel.txt", "a\nb\n")
+    try temp.write("d.txt", "d1\nd2\n")
+    try temp.write("md.txt", "m1\nm2\nm3\n")
+    try temp.write("rd_old.txt", "r1\nr2\nr3\nr4\n")
+    try temp.write("rm_old.txt", "o1\no2\no3\no4\no5\n")
+    try temp.write("du.txt", "u1\nu2\n")
+    try temp.write("du_same.txt", "s1\ns2\n")
+    XCTAssertTrue(temp.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(temp.git(["commit", "-qm", "base"]).isSuccess)
+
+    XCTAssertTrue(temp.git(["rm", "-q", "d.txt"]).isSuccess)
+    try temp.write("md.txt", "m1\nM2\nm3\n")
+    XCTAssertTrue(temp.git(["add", "md.txt"]).isSuccess)
+    try FileManager.default.removeItem(at: temp.url("md.txt"))
+    XCTAssertTrue(temp.git(["mv", "rd_old.txt", "rd_new.txt"]).isSuccess)
+    try FileManager.default.removeItem(at: temp.url("rd_new.txt"))
+    try temp.write("rd_old.txt", "other\n")
+    try temp.write("m.txt", "1\nTWO\n3\n")
+    XCTAssertTrue(temp.git(["add", "m.txt"]).isSuccess)
+    try temp.write("m.txt", "1\nTWO\nTHREE\n4\n")
+    try temp.write("cancel.txt", "a\nB\n")
+    XCTAssertTrue(temp.git(["add", "cancel.txt"]).isSuccess)
+    try temp.write("cancel.txt", "a\nb\n")
+    XCTAssertTrue(temp.git(["mv", "rm_old.txt", "rm_new.txt"]).isSuccess)
+    try temp.write("rm_new.txt", "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\n")
+    XCTAssertTrue(temp.git(["rm", "-q", "du.txt"]).isSuccess)
+    try temp.write("du.txt", "u1\nU2\nu3\n")
+    XCTAssertTrue(temp.git(["rm", "-q", "du_same.txt"]).isSuccess)
+    try temp.write("du_same.txt", "s1\ns2\n")
+
+    assertAllChangesCounts(
+      in: temp,
+      expected: [
+        "d.txt": GitLineCounts(added: 0, deleted: 2),
+        "md.txt": GitLineCounts(added: 0, deleted: 3),
+        "rd_new.txt": GitLineCounts(added: 0, deleted: 4),
+        "m.txt": GitLineCounts(added: 3, deleted: 2),
+        "cancel.txt": GitLineCounts(added: 0, deleted: 0),
+        "rm_new.txt": GitLineCounts(added: 6, deleted: 5),
+        "du.txt": GitLineCounts(added: 2, deleted: 1),
+        "du_same.txt": GitLineCounts(added: 0, deleted: 0),
+      ])
+  }
+
+  private func assertAllChangesCounts(in temp: TempGitRepo, expected: [String: GitLineCounts]) {
+    final class Observer: RootFilesObserver {
+      func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {}
+      func rootFilesStatusDidChange(_ files: RootFiles) {}
+      func rootFiles(_ files: RootFiles, versionDidChange version: RootFiles.Version) {}
+    }
+    let observer = Observer()
+    let diffs = expected.keys.map { RootFiles.CountedDiff(path: $0, kind: .allChanges) }
+    let files = RootFiles(root: temp.root)
+    files.addObserver(observer, counted: Set(diffs))
+    pumpMain(until: { diffs.allSatisfy { files.lineCounts[$0] != nil } }, "HEAD ↔ 作業ツリーの行数が揃う")
+    for (path, want) in expected {
+      XCTAssertEqual(
+        files.lineCounts[RootFiles.CountedDiff(path: path, kind: .allChanges)], want, path)
+    }
+    files.removeObserver(observer)
+  }
 }

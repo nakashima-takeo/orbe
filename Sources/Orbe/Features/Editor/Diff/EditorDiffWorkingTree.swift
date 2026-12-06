@@ -34,7 +34,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     document?.reconcileWithDisk()
     files.addObserver(
       self, versions: [RootFiles.Version(path: id.path, revision: .index)],
-      counted: [RootFiles.CountedDiff(path: id.path, staged: false)])
+      counted: [RootFiles.CountedDiff(path: id.path, kind: .workingTree)])
     catchUp = RootFilesCatchUp(files) { [weak self] in self?.onChange?(.material) }
   }
 

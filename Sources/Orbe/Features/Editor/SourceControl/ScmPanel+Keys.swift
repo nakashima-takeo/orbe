@@ -61,7 +61,13 @@ extension ScmPanel {
 
   /// diff `key` の追加と削除の行数（根のサービスが、開いている Changes の diff について数えた値。まだ数えていなければ nil）。
   func lineCounts(of key: EditorDiff.Key) -> GitLineCounts? {
-    liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, staged: key.kind == .staged)]
+    let kind: RootFiles.CountedDiffKind
+    switch key.kind {
+    case .workingTree: kind = .workingTree
+    case .staged: kind = .staged
+    case .pullRequest: return nil
+    }
+    return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]
   }
 
   /// 行 `id` が区分の中身に在れば選ぶ（区分の見出しは、区分の中身が今の status に追いついていれば在る。絞り込みで隠れていても

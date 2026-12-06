@@ -14,6 +14,10 @@ enum GitFileDiff: Equatable {
   case untracked
   /// HEAD ↔ index。rename なら HEAD の側は元のパス `originalPath`。
   case staged(originalPath: String?)
+  /// HEAD ↔ 作業ツリー。HEAD の存否・作業ツリーの種類・rename の元パス・index からの削除で 4 象限に分けて測る。
+  case headToWorkingTree(
+    existsInHead: Bool, workingTree: GitStatus.WorkingTreeKind,
+    originalPath: String? = nil, removedFromIndex: Bool = false)
 }
 
 /// git が数えた行数の読み。数が利用者の設定で変わらないよう、rename の検出・アルゴリズム（myers）・サブモジュールの扱いを
@@ -48,27 +52,96 @@ extension GitRepo {
   func lineCounts(
     of path: String, in diff: GitFileDiff, completion: @escaping (GitLineCounts?) -> Void
   ) {
-    let args: [String]
-    switch diff {
-    case .workingTree:
-      args =
-        Self.diffCommand + ["--no-renames"] + Self.numstatOptions + ["--", ":(literal)" + path]
-    case .untracked:
-      // 違いがあれば終了コードは 1。
-      args = Self.diffCommand + ["--no-index"] + Self.numstatOptions + ["--", "/dev/null", path]
-    case .staged(let originalPath):
-      args =
-        Self.diffCommand + ["--cached", "-M"] + Self.numstatOptions + ["--"]
-        + ([originalPath].compactMap { $0 } + [path]).map { ":(literal)" + $0 }
+    guard let invocation = Self.lineCountInvocation(of: path, in: diff) else {
+      DispatchQueue.main.async { completion(GitLineCounts(added: 0, deleted: 0)) }
+      return
     }
     runner.run(
-      args, cwd: root,
+      invocation.args, cwd: root,
       transform: { output in
         let differs = output.ending == .completed && output.status == 1
-        let succeeded = output.isSuccess || (diff == .untracked && differs)
+        let succeeded = output.isSuccess || (invocation.allowsExitCodeOne && differs)
         guard succeeded, let files = Self.parseNumstat(output.stdout) else { return nil }
-        return files.first { $0.path == path }?.counts ?? GitLineCounts(added: 0, deleted: 0)
+        let matched =
+          if let matchPath = invocation.matchPath {
+            files.first { $0.path == matchPath }
+          } else {
+            files.first
+          }
+        return matched?.counts ?? GitLineCounts(added: 0, deleted: 0)
       }, completion: completion)
+  }
+
+  /// 1 ファイルの行数計測に使う git 引数と出力の読み方。`AD` のように HEAD にも作業ツリーにも無い場合は nil。
+  private struct LineCountInvocation {
+    let args: [String]
+    /// `--no-index` は差分があると終了コード 1 を返す。
+    let allowsExitCodeOne: Bool
+    /// 出力から探すパス。nil なら 1 対 1 比較の先頭 1 件をそのまま読む。
+    let matchPath: String?
+  }
+
+  private static func lineCountInvocation(of path: String, in diff: GitFileDiff)
+    -> LineCountInvocation?
+  {
+    switch diff {
+    case .workingTree:
+      return LineCountInvocation(
+        args: diffCommand + ["--no-renames"] + numstatOptions + ["--", ":(literal)" + path],
+        allowsExitCodeOne: false, matchPath: path)
+    case .untracked:
+      return LineCountInvocation(
+        args: diffCommand + ["--no-index"] + numstatOptions + ["--", "/dev/null", path],
+        allowsExitCodeOne: true, matchPath: nil)
+    case .staged(let originalPath):
+      let paths = ([originalPath].compactMap { $0 } + [path]).map { ":(literal)" + $0 }
+      return LineCountInvocation(
+        args: diffCommand + ["--cached", "-M"] + numstatOptions + ["--"] + paths,
+        allowsExitCodeOne: false, matchPath: path)
+    case .headToWorkingTree(let inHead, let workingTree, let originalPath, let removedFromIndex):
+      return headToWorkingTreeInvocation(
+        path: path, existsInHead: inHead, workingTree: workingTree,
+        originalPath: originalPath, removedFromIndex: removedFromIndex)
+    }
+  }
+
+  /// HEAD ↔ 作業ツリーの 4 象限のコマンド組み立て。
+  private static func headToWorkingTreeInvocation(
+    path: String, existsInHead: Bool, workingTree: GitStatus.WorkingTreeKind,
+    originalPath: String?, removedFromIndex: Bool
+  ) -> LineCountInvocation? {
+    let headPath = originalPath ?? path
+    switch (existsInHead, workingTree) {
+    case (false, .absent):
+      return nil
+    case (false, .file):
+      return LineCountInvocation(
+        args: diffCommand + ["--no-index"] + numstatOptions + ["--", "/dev/null", path],
+        allowsExitCodeOne: true, matchPath: nil)
+    case (false, .submodule):
+      return LineCountInvocation(
+        args: diffCommand + ["--cached", "--no-renames"] + numstatOptions + [
+          "--", ":(literal)" + path,
+        ],
+        allowsExitCodeOne: false, matchPath: path)
+    case (true, .absent):
+      return LineCountInvocation(
+        args: diffCommand + ["--no-renames"] + numstatOptions + [
+          "HEAD", "--", ":(literal)" + headPath,
+        ],
+        allowsExitCodeOne: false, matchPath: headPath)
+    case (true, .file) where originalPath != nil || removedFromIndex:
+      // rename 後の重編集（RM）や index から消した後の再作成（DU）は HEAD:<headPath> と作業ツリーを直に比べる。
+      return LineCountInvocation(
+        args: diffCommand + numstatOptions + ["HEAD:" + headPath, "./" + path],
+        allowsExitCodeOne: false, matchPath: nil)
+    case (true, .file), (true, .submodule):
+      return LineCountInvocation(
+        args: diffCommand + ["--no-renames"] + numstatOptions + [
+          "HEAD", "--", ":(literal)" + path,
+        ],
+        allowsExitCodeOne: false, matchPath: path)
+    }
   }
 
   /// `--numstat -z` の出力の、ファイルごとの行数と新しい側のパス（UTF-8 として読めなければ nil）。1 件は

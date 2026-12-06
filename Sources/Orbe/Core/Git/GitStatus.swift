@@ -40,16 +40,20 @@ struct GitStatus: Equatable {
     let unstagedSubmodule: SubmoduleChange?
     /// 作業ツリーに在るそのパスの種類。未追跡の行はファイル。
     let workingTree: WorkingTreeKind
+    /// HEAD にこのパス（rename なら元パス）が存在するか（porcelain v2 の HEAD mode != `000000`）。
+    let existsInHead: Bool
 
     init(
       staged: Change?, unstaged: Change?, originalPath: String? = nil,
-      unstagedSubmodule: SubmoduleChange? = nil, workingTree: WorkingTreeKind = .file
+      unstagedSubmodule: SubmoduleChange? = nil, workingTree: WorkingTreeKind = .file,
+      existsInHead: Bool = true
     ) {
       self.staged = staged
       self.unstaged = unstaged
       self.originalPath = originalPath
       self.unstagedSubmodule = unstagedSubmodule
       self.workingTree = workingTree
+      self.existsInHead = existsInHead
     }
 
     var isConflicted: Bool { staged == .unmerged || unstaged == .unmerged }
@@ -173,14 +177,16 @@ struct GitStatus: Equatable {
       case "u ":
         if let line = unmerged(token) {
           entries[line.path] = Entry(
-            staged: .unmerged, unstaged: .unmerged, workingTree: line.workingTree)
+            staged: .unmerged, unstaged: .unmerged, workingTree: line.workingTree,
+            existsInHead: line.existsInHead)
         }
       case "? ":
         let path = String(token.dropFirst(2))
         if path.hasSuffix("/") {
           directories.append(String(path.dropLast()))
         } else {
-          entries[path] = merge(entries[path], Entry(staged: nil, unstaged: .untracked))
+          entries[path] = merge(
+            entries[path], Entry(staged: nil, unstaged: .untracked, existsInHead: false))
         }
       default:
         break
@@ -224,7 +230,8 @@ struct GitStatus: Equatable {
       staged: tracked.staged, unstaged: tracked.unstaged ?? .untracked,
       originalPath: tracked.originalPath,
       unstagedSubmodule: tracked.unstagedSubmodule,
-      workingTree: untracked.workingTree)
+      workingTree: untracked.workingTree,
+      existsInHead: tracked.existsInHead)
   }
 
   /// `# branch.oid <commit | (initial)>`・`# branch.head <name | (detached)>`・`# branch.upstream <name>`・
@@ -271,7 +278,10 @@ struct GitStatus: Equatable {
   /// `1 XY sub mH mI mW hH hI path`
   private static func ordinary(_ token: String) -> Line? {
     let fields = token.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: false)
-    guard fields.count == 9, let entry = pair(fields[1], sub: fields[2], worktree: fields[5]) else {
+    guard fields.count == 9,
+      let entry = pair(
+        fields[1], sub: fields[2], head: fields[3], worktree: fields[5])
+    else {
       return nil
     }
     return Line(
@@ -282,21 +292,32 @@ struct GitStatus: Equatable {
   /// `2 XY sub mH mI mW hH hI Xscore path`（元パスは次のトークン）
   private static func renamed(_ token: String, from original: String) -> Line? {
     let fields = token.split(separator: " ", maxSplits: 9, omittingEmptySubsequences: false)
-    guard fields.count == 10, let entry = pair(fields[1], sub: fields[2], worktree: fields[5])
+    guard fields.count == 10,
+      let entry = pair(
+        fields[1], sub: fields[2], head: fields[3], worktree: fields[5])
     else { return nil }
     return Line(
       path: String(fields[9]),
       entry: Entry(
         staged: entry.staged, unstaged: entry.unstaged, originalPath: original,
-        unstagedSubmodule: entry.unstagedSubmodule, workingTree: entry.workingTree),
+        unstagedSubmodule: entry.unstagedSubmodule, workingTree: entry.workingTree,
+        existsInHead: entry.existsInHead),
       index: IndexVersion(mode: fields[4], object: fields[7]))
   }
 
   /// `u XY sub m1 m2 m3 mW h1 h2 h3 path`
-  private static func unmerged(_ token: String) -> (path: String, workingTree: WorkingTreeKind)? {
+  private struct UnmergedLine {
+    let path: String
+    let workingTree: WorkingTreeKind
+    let existsInHead: Bool
+  }
+
+  private static func unmerged(_ token: String) -> UnmergedLine? {
     let fields = token.split(separator: " ", maxSplits: 10, omittingEmptySubsequences: false)
     guard fields.count == 11 else { return nil }
-    return (String(fields[10]), WorkingTreeKind(mode: fields[6]))
+    return UnmergedLine(
+      path: String(fields[10]), workingTree: WorkingTreeKind(mode: fields[6]),
+      existsInHead: fields[4] != "000000")
   }
 
   /// `sub` は `N...`（サブモジュールでない）か `S<c><m><u>`（`c` はチェックアウトしているコミットが変わったら `C`、`m` は
@@ -304,7 +325,9 @@ struct GitStatus: Equatable {
   /// 1 つでもサブモジュールなら付く。サブモジュールのままの変化は、作業ツリー側が `M` で `C`・`M`・`U` のどれかが立つもの
   /// ——作業ツリーで消した・種類が変わったサブモジュール（`D`・`T`）と、ファイルに置き換えてから編集したもの（`S...`）は
   /// 含めない。
-  private static func pair(_ xy: Substring, sub: Substring, worktree mode: Substring) -> Entry? {
+  private static func pair(
+    _ xy: Substring, sub: Substring, head headMode: Substring, worktree mode: Substring
+  ) -> Entry? {
     let chars = Array(xy)
     guard chars.count == 2 else { return nil }
     let unstaged = change(chars[1])
@@ -315,7 +338,7 @@ struct GitStatus: Equatable {
       ? (flags[1] == "C" ? .commit(dirty: dirty) : dirty ? .content : nil) : nil
     return Entry(
       staged: change(chars[0]), unstaged: unstaged, unstagedSubmodule: submodule,
-      workingTree: WorkingTreeKind(mode: mode))
+      workingTree: WorkingTreeKind(mode: mode), existsInHead: headMode != "000000")
   }
 
   private static func change(_ c: Character) -> Change? {
