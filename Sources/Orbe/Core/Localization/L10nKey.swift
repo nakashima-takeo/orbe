@@ -1095,6 +1095,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy
+  case settingsHarnessAdapterCommandClaude
+  case settingsHarnessAdapterCommandCodex
+  case settingsHarnessAdapterCommandAgy
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink

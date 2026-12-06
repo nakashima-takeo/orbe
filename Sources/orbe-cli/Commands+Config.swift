@@ -13,7 +13,9 @@ import Foundation
 let allConfigKeys = [
   "font-size", "background-opacity", "background-blur", "cursor-style-blink", "theme",
   "font-family", "tab-title-font-family", "emoji-font", "default-agent",
-  "agent-command-claude", "agent-command-codex", "agent-command-agy", "agent-state-icons",
+  "agent-command-claude", "agent-command-codex", "agent-command-agy",
+  "harness-adapter-command-claude", "harness-adapter-command-codex",
+  "harness-adapter-command-agy", "agent-state-icons",
   "worktree-dir", "notification-sound", "notification-sound-volume",
   "notification-sound-enabled", "notification-sound-custom-done",
   "notification-sound-custom-waiting", "notification-sound-custom-waiting-same-as-done",
@@ -53,6 +55,8 @@ let configSetUsage = """
     browser-live-auto-open   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
     default-agent, agent-command-claude, agent-command-codex, agent-command-agy,
+    harness-adapter-command-claude, harness-adapter-command-codex,
+    harness-adapter-command-agy,
     worktree-dir, notification-sound (a sound name or custom)   string
     agent-state-icons, notification-sound-custom-done,
     notification-sound-custom-waiting   map (set them from the settings palette)

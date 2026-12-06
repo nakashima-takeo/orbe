@@ -21,6 +21,15 @@ final class SettingsRegistryTests: OrbeTestCase {
       SettingsRegistry.descriptor(.agentCommandClaude).key, "agent-command-claude")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).key, "agent-command-codex")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).key, "agent-command-agy")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandClaude).key,
+      "harness-adapter-command-claude")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandCodex).key,
+      "harness-adapter-command-codex")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandAgy).key,
+      "harness-adapter-command-agy")
     XCTAssertEqual(SettingsRegistry.descriptor(.fontFamily).key, "font-family")
     XCTAssertEqual(SettingsRegistry.descriptor(.tabTitleFontFamily).key, "tab-title-font-family")
     XCTAssertEqual(SettingsRegistry.descriptor(.emojiFont).key, "emoji-font")
@@ -118,6 +127,12 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandClaude).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).domain.typeName, "string")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandClaude).domain.typeName, "string")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandCodex).domain.typeName, "string")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessAdapterCommandAgy).domain.typeName, "string")
     XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }

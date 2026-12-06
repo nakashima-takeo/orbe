@@ -290,8 +290,8 @@ extension WindowController: ControlTarget {
       return json
     case .pathTemplate:
       return ["placeholders": WorktreePathTemplate.placeholders]
-    case .launchCommand(let agent):
-      return ["default": AgentLaunchCommand.defaultCommand(for: agent)]
+    case .launchCommand(let defaultCommand):
+      return ["default": defaultCommand]
     }
   }
 
