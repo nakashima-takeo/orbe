@@ -162,7 +162,7 @@ extension EditorDiffTests {
   }
 
   /// `HEAD` が通常ファイル・`index` がサブモジュール・作業ツリーが不在（`TD`）のとき、
-  /// 取得自体は正常なので `.unavailable(.failed)`（git から取れない）にならない（B4 再現テスト）。
+  /// `HEAD` の削除差分として表示可能（`.ready`）に解決される。
   func testAllChangesMissingWorktreeWithTextHeadAndSubmoduleIndexIsNotFailed() throws {
     try repo.write("sub", "x\ny\n")
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
@@ -181,10 +181,8 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let diff = try tab.group.editor.openDiff(id("sub", .allChanges), keeping: nil)
     pumpMain(until: { diff.content != .loading }, "解決が終わる")
-    XCTExpectFailure(
-      "B4: EditorDiffAllChanges.resolveMissing に (.text, .submodule) ケースが欠落し .unavailable(.failed) に落ちる"
-    ) {
-      XCTAssertEqual(diff.content, .ready, "HEAD=.text, index=.submodule, worktree=.missing は表示可能")
-    }
+    XCTAssertEqual(diff.content, .ready, "HEAD=.text, index=.submodule, worktree=.missing は表示可能")
+    XCTAssertEqual(diff.oldSource, .some("x\ny\n"))
+    XCTAssertTrue(diff.newRevisionSide.isAbsent)
   }
 }

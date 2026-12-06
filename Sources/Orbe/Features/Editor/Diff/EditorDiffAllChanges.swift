@@ -57,17 +57,53 @@ final class EditorDiffAllChanges: EditorDiffSource {
     workingTree.documentDirtyDidChange()
   }
 
+  @MainActor
+  private enum ResolvedVersion {
+    case text(String)
+    case submodule(String)
+    case absent
+
+    var sideText: String? {
+      switch self {
+      case .text(let text): text
+      case .submodule(let commit): EditorDiff.subproject(commit)
+      case .absent: nil
+      }
+    }
+  }
+
+  private enum CheckedVersion {
+    case ready(ResolvedVersion)
+    case unavailable(EditorDiff.Unavailable)
+  }
+
+  private static func checkVersion(_ state: RootFiles.VersionState) -> CheckedVersion {
+    switch state {
+    case .text(let text): .ready(.text(text))
+    case .submodule(let commit): .ready(.submodule(commit))
+    case .absent: .ready(.absent)
+    case .notText: .unavailable(.notText)
+    case .failed: .unavailable(.failed)
+    }
+  }
+
   func resolve() -> EditorDiff.Resolution {
     catchUp?.willResolve()
     if files.status?.entries[id.path]?.isConflicted == true { return .unavailable(.conflicted) }
     workingTree.refreshIfStale()
     if case .unavailable(let reason) = workingTree.side { return .unavailable(reason) }
-    let head = files.state(of: RootFiles.Version(path: headPath, revision: .head))
-    let index = files.state(of: RootFiles.Version(path: id.path, revision: .index))
-    guard let head, let index else { return .wait }
-    for state in [head, index] {
-      if state == .notText { return .unavailable(.notText) }
-      if state == .failed { return .unavailable(.failed) }
+    let headState = files.state(of: RootFiles.Version(path: headPath, revision: .head))
+    let indexState = files.state(of: RootFiles.Version(path: id.path, revision: .index))
+    guard let headState, let indexState else { return .wait }
+    let head: ResolvedVersion
+    let index: ResolvedVersion
+    switch Self.checkVersion(headState) {
+    case .ready(let value): head = value
+    case .unavailable(let reason): return .unavailable(reason)
+    }
+    switch Self.checkVersion(indexState) {
+    case .ready(let value): index = value
+    case .unavailable(let reason): return .unavailable(reason)
     }
     switch workingTree.side {
     case .document(let document):
@@ -102,7 +138,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
   }
 
   private func resolveDocument(
-    _ document: EditorDocument, head: RootFiles.VersionState, index: RootFiles.VersionState
+    _ document: EditorDocument, head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
     switch (head, index) {
     case (.text(let headText), .text(let indexText)):
@@ -118,14 +154,12 @@ final class EditorDiffAllChanges: EditorDiffSource {
     case (.absent, .absent):
       return .documentReplacing(old: nil)
     case (.submodule, _), (_, .submodule):
-      return .documentReplacing(old: EditorDiff.sideText(head))
-    default:
-      return .unavailable(.failed)
+      return .documentReplacing(old: head.sideText)
     }
   }
 
   private func resolveMissing(
-    head: RootFiles.VersionState, index: RootFiles.VersionState
+    head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
     switch (head, index) {
     case (.text(let headText), .text(let indexText)):
@@ -134,21 +168,19 @@ final class EditorDiffAllChanges: EditorDiffSource {
         : .layeredRevisions(head: headText, index: indexText, worktree: nil)
     case (.absent, .text(let indexText)):
       return .layeredRevisions(head: nil, index: indexText, worktree: nil)
-    case (.text(let headText), .absent):
+    case (.text(let headText), .absent), (.text(let headText), .submodule):
       return .revisions(EditorDiff.SideTexts(old: headText, new: nil))
     case (.submodule, _):
-      return .revisions(EditorDiff.SideTexts(old: EditorDiff.sideText(head), new: nil))
+      return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
     case (.absent, .submodule(let commit)):
       return .layeredRevisions(head: nil, index: EditorDiff.subproject(commit), worktree: nil)
     case (.absent, .absent):
       return .unavailable(.nowhere)
-    default:
-      return .unavailable(.failed)
     }
   }
 
   private func resolveDirectory(
-    hasRepository: Bool, head: RootFiles.VersionState, index: RootFiles.VersionState
+    hasRepository: Bool, head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
     let fallback: String? =
       if case .submodule(let commit) = index {
@@ -162,7 +194,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     case .decided(let decided):
       return decided
     case .text(let newText):
-      let texts = EditorDiff.SideTexts(old: EditorDiff.sideText(head), new: newText)
+      let texts = EditorDiff.SideTexts(old: head.sideText, new: newText)
       if case .text = head { return .revisionsReplacing(texts) }
       return .revisions(texts)
     }
