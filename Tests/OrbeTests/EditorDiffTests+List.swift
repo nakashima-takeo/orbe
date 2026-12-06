@@ -244,4 +244,62 @@ extension EditorDiffTests {
     surface.flush()
     XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
   }
+
+  /// Files で行 45 を読んでいる文書と、それを借りている一覧。
+  private struct ReadingInFiles {
+    let tab: TerminalTab
+    let document: EditorDocument
+    let list: EditorDiffList
+    let key: EditorDiff.Key
+  }
+
+  /// Files で行 45 を読んでいる作業ツリーのファイル `paths[0]` の文書を開き、`paths` の一覧を Changes に開く。
+  private func readLine45ThenOpenList(_ paths: [String]) throws -> ReadingInFiles {
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url(paths[0]), as: .pinned)
+    let surface = try engine(document.surface)
+    tab.group.editor.selectScreen(.files)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    surface.scroll(toFirstLine: 45)
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 45, "前提: Files で行 45 を読む")
+    let list = try openList(tab, paths)
+    let key = id(paths[0], .workingTree)
+    XCTAssertTrue(list.diff(of: key)?.document === document, "前提: 区画の新しい側は開いている文書")
+    return ReadingInFiles(tab: tab, document: document, list: list, key: key)
+  }
+
+  /// 文書を Files で見せ直し、先頭に見えている行。
+  private func filesTopLine(_ tab: TerminalTab, _ document: EditorDocument) throws -> Int {
+    tab.group.editor.show(document)
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    let surface = try engine(document.surface)
+    surface.flush()
+    return surface.viewport.top.line
+  }
+
+  /// 一覧で区画を畳んで通り過ぎた（本体を替えずに、一覧が文書の面を返した）ファイルを Files で出すと、Files で読んでいた
+  /// 行に在る——返された面にまだ差分の見え方が残っていても、行は Files の見え方で置く。
+  func testAFilePassedInTheListComesBackToTheLineReadInFiles() throws {
+    let paths = try changedFiles(2)
+    let reading = try readLine45ThenOpenList(paths)
+    let (tab, document, list, key) = (reading.tab, reading.document, reading.list, reading.key)
+    list.setCollapsed(true, of: key)
+    XCTAssertNil(list.lenders[ObjectIdentifier(document)], "前提: 畳んだ区画は文書の面を返した")
+    XCTAssertEqual(try filesTopLine(tab, document), 45, "Files で読んでいた行")
+  }
+
+  /// 一覧で通り過ぎたファイルを一覧でまた開き、その後 Files へ切り替えても、Files で読んでいた行に在る——返されてまだ置いて
+  /// いない位置を、また貸すときの貸す前の位置とする。
+  func testReopeningAPassedFileInTheListStillComesBackToTheLineReadInFiles() throws {
+    let paths = try changedFiles(2)
+    let reading = try readLine45ThenOpenList(paths)
+    let (tab, document, list, key) = (reading.tab, reading.document, reading.list, reading.key)
+    list.setCollapsed(true, of: key)
+    XCTAssertNil(list.lenders[ObjectIdentifier(document)], "前提: 畳んだ区画は文書の面を返した")
+    list.setCollapsed(false, of: key)
+    pumpMain(
+      until: { list.lenders[ObjectIdentifier(document)] != nil }, "開き直すと文書の面を借りる")
+    XCTAssertEqual(try filesTopLine(tab, document), 45, "Files で読んでいた行")
+  }
 }

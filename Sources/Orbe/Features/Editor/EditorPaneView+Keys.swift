@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 焦点とキー。焦点の行き先は本体の面（文書の面・差分の面の並び）、面が無ければ pane 自身。
+/// 焦点とキー。焦点の行き先は本体の並び（文書の並び・差分の面の並び）、面が無ければ pane 自身。
 /// chrome キーは first responder が自分か配下のときだけ先取りする。
 extension EditorPaneView {
   /// first responder が自分か配下にあるか。

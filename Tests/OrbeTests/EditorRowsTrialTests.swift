@@ -181,7 +181,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
     let stack = DocumentStack(
-      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)), surfaces: surfaces)
+      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)))
     window.contentView = TrialGround(stack.view)
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)

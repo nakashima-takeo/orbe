@@ -31,7 +31,7 @@ extension DesignFlowSnapshotTests {
       registry: surfaces.registry)
     document.baseline = EditorCodeFixtures.long
     let shown = DocumentStack(
-      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)), surfaces: surfaces)
+      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)))
     pumpMain(
       until: { !document.hunks.isEmpty && document.waitUntilCaughtUp(timeout: 0) },
       "git の印が揃い、裏の仕事が追いつく")

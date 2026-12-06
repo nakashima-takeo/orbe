@@ -92,10 +92,7 @@ final class EditorSession {
 
   /// 持っている文書 `document` の文書の並び（持っていない文書を渡すのは呼び手の誤り）。
   func documentStack(of document: EditorDocument) -> DocumentStack {
-    guard let stack = held[ObjectIdentifier(document)]?.stack else {
-      preconditionFailure("文書の並びは、セッションが持っている文書にだけ在る")
-    }
-    return stack
+    entry(of: document).stack
   }
 
   /// 列の中の実体 `url` の文書。
@@ -241,7 +238,7 @@ final class EditorSession {
       document,
       Held(
         link: DocumentLink(document: document),
-        stack: DocumentStack(document: document, stack: stack, surfaces: surfaces)))
+        stack: DocumentStack(document: document, stack: stack)))
     return document
   }
 

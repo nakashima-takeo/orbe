@@ -53,7 +53,7 @@ extension EditorPaneView {
   /// 同じターンの後で決まるので、次のターンで今の焦点を読み直す。
   func focusDidChange() {
     DispatchQueue.main.async { [weak self] in
-      guard let self, let document else { return }
+      guard let self, document != nil else { return }
       occurrences.focusDidChange(
         surfaceFocused: window?.firstResponder === focusTarget,
         insideFace: focusIsOnTextOrFindField)

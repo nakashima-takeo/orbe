@@ -103,7 +103,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 本体（文書の面・差分の面の並び・空の器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
+  /// 本体（文書の並び・差分の面の並び・空の器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
   /// 満たなければ、面の右端に幅 0 で置く（面の外に置かない）。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
@@ -211,7 +211,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 本体の view（文書の面・差分の面の並び）を載せる（枠は `placeBodySurfaces` が置く）。左の列の境の当たり（hairline を
+  /// 本体の view（文書の並び・差分の面の並び）を載せる（枠は `placeBodySurfaces` が置く）。左の列の境の当たり（hairline を
   /// 跨ぐ）は本体の左端と重なるので、本体の view はそれより下。
   func installBody(_ view: NSView) {
     view.autoresizingMask = []

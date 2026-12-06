@@ -40,7 +40,7 @@ extension OrbeTestCase {
     return window
   }
 
-  /// 文書の本文。テキスト面（エンジン）の本文を入力の口（`NSTextInputClient`）から読み、文書の写しと UTF-16 の単位で
+  /// 文書の本文。テキスト面（エンジン）の本文を読み、文書の写しと UTF-16 の単位で
   /// 一致すること（片割れのサロゲートも含めて）を確かめてから返す——製品の契約に本文を読む口は無いので、写しが面を
   /// 追えているかはテストがエンジンから読んで見る。
   @MainActor
@@ -56,7 +56,7 @@ extension OrbeTestCase {
   /// テキスト面（エンジン）の本文の UTF-16 の単位。
   @MainActor
   func engineUnits(_ document: EditorDocument) -> [UInt16] {
-    guard let text = (document.surface as? MetalTextSurface)?.bodySite.editingEnvironment()?.text
+    guard let text = (document.surface as? MetalTextSurface)?.currentContent?.text
     else { return [] }
     return Array(text.substring(NSRange(location: 0, length: text.length)).utf16)
   }
