@@ -4,11 +4,11 @@ import XCTest
 @testable import Orbe
 
 /// 面ごとのソース管理パネル（実 git）: git 管理外の根の判定・HEAD が push 済みかの追従（隠れていた間の push を含む）・選んだ
-/// 行が区分から消えたときの選び直し・大きな worktree での行の追従・サブモジュールの行・一括操作と競合。
+/// 行が区分から抜けたときに選択を外すこと・大きな worktree での行の追従・サブモジュールの行・一括操作と競合。
 ///
-/// 壊れると何が起きるか。git 管理外の根で、押しても何も起きない見出しのボタン（再読込・…）と空の変更の列が、説明なしに
+/// 壊れると何が起きるか。git 管理外の根で、押しても何も起きないタブの行のツール（再読込・…）と空の変更の列が、説明なしに
 /// 出続ける。端末で push したコミットを amend・取り消しで書き換えられる（force push を持たないので Orbe の中では戻せない）。
-/// ステージした行の選択が消えて ↑↓ で見て回る位置を失う・選び直しで diff が勝手に開く。サブモジュールの破棄が戻せない
+/// ステージした行の選択が区分に無い行を指したまま残る・選択が隣の行へ移って diff が勝手に開く。サブモジュールの破棄が戻せない
 /// 確認を通した後で空振りする。「すべてステージ」が競合の印の残ったファイルを解決済みにする・「すべて破棄」が競合中のファイルを捨てる。
 @MainActor
 final class ScmPanelTests: OrbeTestCase {
@@ -47,7 +47,7 @@ final class ScmPanelTests: OrbeTestCase {
     if addingOrigin { repo.addOrigin() }
   }
 
-  /// git 管理外の根では、根の下のファイルが変わるのを待たずにパネルが管理外と決まる（見出しの下に理由の一文だけが出る）。
+  /// git 管理外の根では、根の下のファイルが変わるのを待たずにパネルが管理外と決まる（左の列には「表示できません」の一言だけが出る）。
   /// `.git` が無い根でも、`.git` はあるが git が解決できない根（指す先が消えた worktree のリンク）でも。
   func testAnUnmanagedRootIsKnownWithoutAnyFileChange() throws {
     let plain = TestScratch.caseDir.appendingPathComponent("plain", isDirectory: true)
