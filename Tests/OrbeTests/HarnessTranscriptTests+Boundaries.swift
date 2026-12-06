@@ -3,8 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 自前ツール・許可要求判定（`#3`/`#73`）、後発除外時の `toolEpoch` 厳密巻き戻し・ペイロード解放（`#80-#83`/`B5`）、
-/// 承認プレビュー整形・折半（`#109`）、配信ヘッダ無害化・ノンス境界フレーミング（`#74`）を守る。
+/// 自前ツール・許可要求判定、後発除外時の `toolEpoch` 厳密巻き戻し・ペイロード解放を守る。
 extension HarnessTranscriptTests {
   /// 3 CLI の `isToolOfServer` は実公開ツール名の完全一致を要求し、`isPermissionOfServer` は
   /// `codex` の未相関 MCP 承認要求（`_meta.is_mcp_tool_approval` + `serverName`）のみを追加許可する。
@@ -51,7 +50,14 @@ extension HarnessTranscriptTests {
         server: server, exposedTools: exposed))
     XCTAssertFalse(
       HarnessAgentKind.codex.isToolOfServer(
-        makeCall(id: "8", rawInput: .object(["server": .string(server)])),
+        makeCall(
+          id: "8",
+          rawInput: .object(["server": .string(server), "tool": .string("Skill")]),
+          meta: ["is_mcp_tool_call": .bool(true)]),
+        server: server, exposedTools: exposed))
+    XCTAssertFalse(
+      HarnessAgentKind.codex.isToolOfServer(
+        makeCall(id: "9", rawInput: .object(["server": .string(server)])),
         server: server, exposedTools: exposed))
 
     // _meta.is_mcp_tool_approval のデコードと codex 未相関許可要求の境界。
@@ -87,6 +93,18 @@ extension HarnessTranscriptTests {
       XCTAssertFalse(
         HarnessAgentKind.codex.isPermissionOfServer(
           decoded, merged: merged, server: server, exposedTools: exposed))
+    }
+    for badMeta: [String: HarnessJSONValue]? in [
+      nil,
+      ["is_mcp_tool_approval": .bool(false)],
+      ["is_mcp_tool_approval": .string("true")],
+      ["is_mcp_tool_approval": .int(1)],
+    ] {
+      let req = HarnessACPPermissionRequest(
+        sessionId: "s1", toolCall: decoded.toolCall, options: [], meta: badMeta)
+      XCTAssertFalse(
+        HarnessAgentKind.codex.isPermissionOfServer(
+          req, merged: decoded.toolCall, server: server, exposedTools: exposed))
     }
     let withExposed = makeCall(
       id: "p1", rawInput: .object(["serverName": .string(server), "tool": .string("AskParent")]))
@@ -131,7 +149,46 @@ extension HarnessTranscriptTests {
       kind: .agy, exposedTools: tools)
     XCTAssertEqual(t.finalMessage(), "X")
 
+    assertNonTailToolEpochRewind(tools: tools)
     assertMarkHarnessTitleEmptyContentAndReset(transcript: t, tools: tools)
+  }
+
+  private func assertNonTailToolEpochRewind(tools: Set<String>) {
+    // 非末尾ツール除外で後続の確定済み発言世代（committedSpeechEpochs）が再採番される。
+    let withExternal = HarnessTranscript()
+    withExternal.startTurn()
+    withExternal.apply(.agentMessageChunk("A"), kind: .agy, exposedTools: tools)
+    withExternal.apply(
+      .toolCall(makeCall(id: "s1", status: .inProgress)), kind: .agy, exposedTools: tools)
+    withExternal.apply(.agentMessageChunk("B"), kind: .agy, exposedTools: tools)
+    withExternal.apply(
+      .toolCall(makeCall(id: "ext", title: "bash", status: .inProgress)), kind: .agy,
+      exposedTools: tools)
+    withExternal.apply(.agentMessageChunk("C"), kind: .agy, exposedTools: tools)
+    withExternal.apply(
+      .toolCallUpdate(makeCall(id: "ext", status: .completed)), kind: .agy, exposedTools: tools)
+    withExternal.apply(
+      .toolCallUpdate(makeCall(id: "s1", name: "mcp_orbeharness_Skill")), kind: .agy,
+      exposedTools: tools)
+    XCTAssertEqual(withExternal.finalMessage(), "C", "先行自前除外後も後続非自前ツールの確定発言を保持する")
+
+    // 並行 2 件の自前ツールが FIFO 順で判明しても後続実行中世代（runningToolEpochs）が再採番される。
+    let parallelSelf = HarnessTranscript()
+    parallelSelf.startTurn()
+    parallelSelf.apply(.agentMessageChunk("A"), kind: .agy, exposedTools: tools)
+    parallelSelf.apply(
+      .toolCall(makeCall(id: "s1", status: .inProgress)), kind: .agy, exposedTools: tools)
+    parallelSelf.apply(.agentMessageChunk("B"), kind: .agy, exposedTools: tools)
+    parallelSelf.apply(
+      .toolCall(makeCall(id: "s2", status: .inProgress)), kind: .agy, exposedTools: tools)
+    parallelSelf.apply(.agentMessageChunk("C"), kind: .agy, exposedTools: tools)
+    parallelSelf.apply(
+      .toolCallUpdate(makeCall(id: "s1", name: "mcp_orbeharness_Skill")), kind: .agy,
+      exposedTools: tools)
+    parallelSelf.apply(
+      .toolCallUpdate(makeCall(id: "s2", name: "mcp_orbeharness_Agent")), kind: .agy,
+      exposedTools: tools)
+    XCTAssertEqual(parallelSelf.finalMessage(), "ABC", "並行自前ツールの FIFO 除外で全発言が連結される")
   }
 
   private func assertMarkHarnessTitleEmptyContentAndReset(
@@ -164,8 +221,20 @@ extension HarnessTranscriptTests {
       .toolCallUpdate(makeCall(id: "d1", status: .inProgress, content: [])),
       kind: .claude, exposedTools: tools)
     XCTAssertEqual(t.mergedToolCall(for: makeCall(id: "d1")).content, [.text("keep")])
-    t.apply(
+    if case .tool(let running)? = t.pending.first(where: {
+      if case .tool(let item) = $0 { item.id == "d1" } else { false }
+    }) {
+      XCTAssertEqual(running.content, [.text("keep")], "進行中ツールも空 content で上書きしない")
+    } else {
+      XCTFail("進行中ツール d1 が pending に存在しない")
+    }
+    let completedEffect = t.apply(
       .toolCallUpdate(makeCall(id: "d1", status: .completed)), kind: .claude, exposedTools: tools)
+    if case .tool(let finished)? = completedEffect.appended.first {
+      XCTAssertEqual(finished.content, [.text("keep")], "完了確定ツールも空 content で上書きしない")
+    } else {
+      XCTFail("完了ツール d1 が appended に存在しない")
+    }
     XCTAssertNil(t.mergedToolCall(for: makeCall(id: "d1")).rawInput, "完了時に補完ペイロード解放")
     t.apply(
       .toolCallUpdate(
@@ -180,123 +249,5 @@ extension HarnessTranscriptTests {
       .toolCallUpdate(makeCall(id: "d1", content: [.text("after-reset")])),
       kind: .claude, exposedTools: tools)
     XCTAssertEqual(lateAfterReset.appended.count, 1, "finishedToolTitles は再接続後も維持する")
-  }
-
-  /// 承認プレビューは件数・バイト上限・`diff` の前後折半と余剰融通・残予算不足時の空要素非追加・
-  /// `rawInput` のキー昇順整形と制御文字/Bidi エスケープ・上限打ち切りを満たす。
-  func testPermissionPreviewSanitizesSplitsDiffAndCapsRawInput() {
-    let empty = HarnessTextSanitizer.sanitizePermissionContent(nil)
-    XCTAssertTrue(empty.items.isEmpty && !empty.truncated)
-
-    let seventeen = (0..<17).map { HarnessACPToolContent.text("item-\($0)") }
-    let cappedCount = HarnessTextSanitizer.sanitizePermissionContent(seventeen)
-    XCTAssertEqual(cappedCount.items.count, HarnessTextSanitizer.maxPermissionContentItems)
-    XCTAssertTrue(cappedCount.truncated)
-
-    let maxBytes = HarnessTextSanitizer.maxPermissionContentBytes
-    // 両側超過 diff は折半され、newText が空になり全削除と誤認されない。
-    let bigOld = String(repeating: "o", count: maxBytes)
-    let bigNew = String(repeating: "n", count: maxBytes)
-    let split = HarnessTextSanitizer.sanitizePermissionContent([
-      .diff(path: "a\u{202E}\nb.swift", oldText: bigOld, newText: bigNew)
-    ])
-    XCTAssertTrue(split.truncated)
-    guard case .diff(let path, let oldOut?, let newOut)? = split.items.first else {
-      return XCTFail("diff が返っていない")
-    }
-    XCTAssertEqual(path, "a b.swift")
-    XCTAssertEqual(oldOut.utf8.count, maxBytes / 2)
-    XCTAssertEqual(newOut.utf8.count, maxBytes - maxBytes / 2)
-
-    // 片側が短い diff は余剰予算を他方へ融通する。
-    let flex = HarnessTextSanitizer.sanitizePermissionContent([
-      .diff(path: "f.swift", oldText: "short", newText: bigNew)
-    ])
-    XCTAssertTrue(flex.truncated)
-    if case .diff(_, let flexOld?, let flexNew)? = flex.items.first {
-      XCTAssertEqual(flexOld, "short")
-      XCTAssertEqual(flexNew.utf8.count, maxBytes - 5)
-    } else {
-      XCTFail("余剰融通 diff が返っていない")
-    }
-
-    // 残予算 1 バイトでは前後非空 diff の空要素を足さずに打ち切る。
-    let almostFull = String(repeating: "a", count: maxBytes - 1)
-    let dropEmpty = HarnessTextSanitizer.sanitizePermissionContent([
-      .text(almostFull), .diff(path: "x", oldText: "old", newText: "new"),
-    ])
-    XCTAssertEqual(dropEmpty.items.count, 1)
-    XCTAssertTrue(dropEmpty.truncated)
-
-    // 改行正規化と制御文字/Bidi 除去。
-    let clean = HarnessTextSanitizer.sanitizePermissionContent([
-      .text("l1\r\nl2\rl3\t\u{202E}\u{0007}ok")
-    ])
-    XCTAssertEqual(clean.items, [.text("l1\nl2\nl3\tok")])
-    XCTAssertFalse(clean.truncated)
-
-    XCTAssertNil(HarnessTextSanitizer.formatPermissionRawInput(nil).text)
-    let formatted = HarnessTextSanitizer.formatPermissionRawInput(
-      .object([
-        "z": .double(.nan),
-        "a": .string("hi\u{202E}\u{0007}\u{2028}\n"),
-      ]))
-    XCTAssertFalse(formatted.truncated)
-    XCTAssertEqual(
-      formatted.text,
-      "{\n  \"a\": \"hi\\u202E\\u0007\\u2028\\n\",\n  \"z\": null\n}")
-
-    let huge = HarnessTextSanitizer.formatPermissionRawInput(
-      .object(["k": .string(String(repeating: "あ", count: 10_000))]))
-    XCTAssertTrue(huge.truncated)
-    XCTAssertLessThanOrEqual(
-      huge.text?.utf8.count ?? Int.max, HarnessTextSanitizer.maxPermissionRawInputBytes)
-  }
-
-  /// 配信メッセージはヘッダ補間値を単一行無害化し、`childFailed` は理由を独立ブロックへ分離する。
-  /// `formatTurnPrompt` は単独 `.human`/`.skill`/`.fromParent` のみ素通しし、他は本文非出現ノンス付きタグで囲む。
-  func testMessagesSanitizeHeadersSeparateFailureReasonAndFrameDeliveries() {
-    let done = HarnessMessages.childDone(
-      childId: "s2", role: "rev\n\u{202E}iew", body: "body", group: "g\n1")
-    XCTAssertTrue(done.text.hasPrefix("[Orbe] 子セッション s2（役割: rev iew / グループ: g 1）が完了しました。"))
-
-    let failed = HarnessMessages.childFailed(
-      childId: "s2", role: "w\nk", reason: "\u{1B}[31mline1\r\n\t\u{202E}line2\u{1B}[0m",
-      lastMessage: "last", group: nil)
-    XCTAssertTrue(failed.text.contains("（役割: w k）が失敗しました。\n理由:\nline1\n\tline2\n\n最終発言:\nlast"))
-    XCTAssertEqual(failed.shown, "line1\n\tline2\n\nlast")
-
-    let answered = HarnessMessages.userAnswer(
-      questionId: "q1",
-      questions: [.init(question: "q", header: "h\n\u{202E}1", options: [], multiSelect: false)],
-      answers: ["yes"])
-    XCTAssertEqual(answered.shown, "- h 1: yes")
-
-    for kind: HarnessDeliveryKind in [.human, .skill, .fromParent] {
-      let d = HarnessDelivery(kind: kind, summary: "s", shown: "x", text: "plain-body")
-      XCTAssertEqual(HarnessMessages.formatTurnPrompt([d]), "plain-body")
-    }
-
-    let colliding = HarnessDelivery(
-      kind: .childDone, summary: "s", shown: "x", text: "contains deadbeef inside")
-    var candidates = ["deadbeef", "cafebabe"]
-    let framed = HarnessMessages.formatTurnPrompt([colliding]) { candidates.removeFirst() }
-    XCTAssertEqual(
-      framed,
-      "<<<ORBE_DELIVERY kind=\"childDone\" boundary=\"cafebabe\">>>\n"
-        + "contains deadbeef inside\n"
-        + "<<<END_ORBE_DELIVERY boundary=\"cafebabe\">>>")
-
-    let twoHumans = [
-      HarnessDelivery(kind: .human, summary: "s1", shown: "1", text: "one"),
-      HarnessDelivery(kind: .human, summary: "s2", shown: "2", text: "two"),
-    ]
-    let multi = HarnessMessages.formatTurnPrompt(twoHumans) { "0123" }
-    XCTAssertTrue(multi.contains("kind=\"human\" boundary=\"0123\">>>\none\n<<<END_ORBE_DELIVERY"))
-    XCTAssertTrue(multi.contains("kind=\"human\" boundary=\"0123\">>>\ntwo\n<<<END_ORBE_DELIVERY"))
-
-    let nonce = HarnessMessages.defaultBoundary()
-    XCTAssertEqual(nonce.count, 32)
-    XCTAssertTrue(nonce.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) })
   }
 }
