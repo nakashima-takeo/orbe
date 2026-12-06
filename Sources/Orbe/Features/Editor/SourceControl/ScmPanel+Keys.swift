@@ -36,24 +36,18 @@ extension ScmPanel {
     static let commit = Opening(focusesText: true)
   }
 
-  /// 選んだ行を開く（区分の見出しはその区分の一覧、ファイルの行はそのファイルの個別。選択なしは開かない）。
+  /// 選んだ行を開く（「すべての変更」と区分の見出しはその一覧、ファイルの行はそのファイルの個別。選択なしは開かない）。
   func openSelection(_ opening: Opening) {
     navigation.drop()
     guard let selection else { return }
     onOpenRow(selection, opening)
   }
 
-  /// 行 `id` の diff（見出しは nil）。「ステージ済み」はステージ済み diff、「変更」は作業ツリー diff。
-  func diffKey(of id: ScmRowID) -> EditorDiff.Key? {
-    guard let path = id.path else { return nil }
-    return EditorDiff.Key(root: root, path: path, kind: id.section.diffKind)
-  }
-
   /// diff `key` の行（作業ツリー diff は「変更」、ステージ済み diff は「ステージ済み」の、そのパスの行。ほかは nil）。
   func rowID(of key: EditorDiff.Key) -> ScmRowID? {
     switch key.kind {
-    case .workingTree: ScmRowID(section: .changes, path: key.path)
-    case .staged: ScmRowID(section: .staged, path: key.path)
+    case .workingTree: .file(.changes, key.path)
+    case .staged: .file(.staged, key.path)
     case .allChanges, .pullRequest: nil
     }
   }
@@ -80,14 +74,14 @@ extension ScmPanel {
     return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]
   }
 
-  /// 行 `id` が区分の中身に在れば選ぶ（区分の見出しは、区分の中身が今の status に追いついていれば在る。絞り込みで隠れていても
-  /// 選ぶ——選択表示だけが出ない）。status がまだ届かない間と、区分の中身に無いファイルは選ばない。選んだら true。
+  /// 行 `id` が区分の中身に在れば選ぶ（「すべての変更」と区分の見出しは、区分の中身が今の status に追いついていれば在る。
+  /// 絞り込みで隠れていても選ぶ——選択表示だけが出ない）。status がまだ届かない間と、区分の中身に無いファイルは選ばない。
+  /// 選んだら true。
   func reveal(_ id: ScmRowID, reveals: Bool = true) -> Bool {
     let exists =
-      if let path = id.path {
-        changes.file(in: id.section, path: path) != nil
-      } else {
-        !changesArePending
+      switch id {
+      case .allChanges, .section: !changesArePending
+      case .file(let section, let path): changes.file(in: section, path: path) != nil
       }
     guard exists else { return false }
     select(id, reveals: reveals)
@@ -109,17 +103,17 @@ extension ScmPanel {
     if selection != before { navigation.didNavigate(isRepeat: isRepeat) }
   }
 
-  /// ←: ファイルの行なら、その区分の見出しへ動いて一覧を開く（間引く）。見出しでは何もしない。
+  /// ←: ファイルの行なら、その区分の見出しへ動いて一覧を開く（間引く）。「すべての変更」と見出しでは何もしない。
   func moveLeft(isRepeat: Bool) {
-    guard let selection, selection.path != nil else { return }
-    select(ScmRowID(section: selection.section, path: nil))
+    guard case .file(let section, _)? = selection else { return }
+    select(.section(section))
     navigation.didNavigate(isRepeat: isRepeat)
   }
 
-  /// →: 区分の見出しなら、その区分の最初のファイルの行へ動いて個別を開く（間引く）。
+  /// →: 区分の見出しなら、その区分の最初のファイルの行へ動いて個別を開く（間引く）。「すべての変更」とファイルの行では何もしない。
   func moveRight(isRepeat: Bool, in layout: ScmLayout) {
-    guard let selection, selection.path == nil,
-      let range = layout.fileRanges[selection.section], !range.isEmpty,
+    guard case .section(let section)? = selection,
+      let range = layout.fileRanges[section], !range.isEmpty,
       let first = layout.id(at: range.lowerBound)
     else { return }
     select(first)
@@ -179,7 +173,7 @@ extension ScmPanel {
           ? nil : layout.anchor(pressing: row, in: section)
       default: break
       }
-    case .note: break
+    case .allChanges, .note: break
     }
     return nil
   }

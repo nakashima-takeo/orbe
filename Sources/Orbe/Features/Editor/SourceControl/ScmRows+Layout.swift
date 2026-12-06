@@ -54,13 +54,14 @@ struct ScmLayout {
   }
 
   enum Item: Equatable {
+    case allChanges(count: Int)
     case header(ScmSection, count: Int, bulk: Bulk)
     case file(ScmSection, ScmChanges.File)
     case note(ScmSection, Note)
   }
 
   let items: [Item]
-  /// 区分の見出しとファイルの行の位置（注記の行は選べないので入れない）。
+  /// 選べる行（「すべての変更」・区分の見出し・ファイルの行）の位置（注記の行は選べないので入れない）。
   let index: [ScmRowID: Int]
   /// 区分ごとのファイルの行の範囲（見出しと注記の行は含まない）。
   let fileRanges: [ScmSection: Range<Int>]
@@ -77,9 +78,11 @@ struct ScmLayout {
       heights: items.map(Self.height), fallback: Theme.Layout.editorRow)
   }
 
-  /// 行の高さ。区分の見出しは、上下の間隔（ステージ済みは下 1、変更は上 7・下 1）を含む。
+  /// 行の高さ。「すべての変更」は下の間隔 3 を含み、区分の見出しは上下の間隔（ステージ済みは下 1、変更は上 7・下 1）を含む。
   static func height(of item: Item) -> CGFloat {
     switch item {
+    case .allChanges:
+      Theme.Layout.editorRow + Theme.Layout.editorScmAllGap
     case .header(let section, _, _):
       Theme.Layout.editorScmSectionHead + Theme.Layout.editorScmSectionGap
         + (section == .changes ? Theme.Layout.editorScmSectionSpace : 0)
@@ -93,15 +96,17 @@ struct ScmLayout {
     var items: [Item] = []
     var index: [ScmRowID: Int] = [:]
     var ranges: [ScmSection: Range<Int>] = [:]
-    items.reserveCapacity(changes.staged.count + changes.changes.count + 4)
+    items.reserveCapacity(changes.staged.count + changes.changes.count + 5)
+    index[.allChanges] = 0
+    items.append(.allChanges(count: changes.count))
     let bulk = Bulk(changes)
     for section in ScmSection.allCases {
       let files = changes.files(in: section)
-      index[ScmRowID(section: section, path: nil)] = items.count
+      index[.section(section)] = items.count
       items.append(.header(section, count: files.count, bulk: bulk))
       let start = items.count
       for file in files where filter.isEmpty || file.path.localizedCaseInsensitiveContains(filter) {
-        index[ScmRowID(section: section, path: file.path)] = items.count
+        index[.file(section, file.path)] = items.count
         items.append(.file(section, file))
       }
       ranges[section] = start..<items.count
@@ -136,8 +141,9 @@ struct ScmLayout {
   func id(at row: Int) -> ScmRowID? {
     guard row >= 0, row < items.count else { return nil }
     switch items[row] {
-    case .header(let section, _, _): return ScmRowID(section: section, path: nil)
-    case .file(let section, let file): return ScmRowID(section: section, path: file.path)
+    case .allChanges: return .allChanges
+    case .header(let section, _, _): return .section(section)
+    case .file(let section, let file): return .file(section, file.path)
     case .note: return nil
     }
   }

@@ -26,7 +26,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === list, "前提: 列にフォーカス")
 
     XCTAssertTrue(repo.git(["checkout", "--", "a.txt"]).isSuccess)
-    pumpMain(until: { scm.count == 0 && scm.layout.items.count == 4 }, "両方の区分が「なし」")
+    pumpMain(until: { scm.count == 0 && scm.layout.items.count == 5 }, "すべての変更と両方の区分が「なし」")
     hosted.pane.layoutSubtreeIfNeeded()
     flush(hosted.window)
     nextTurn()

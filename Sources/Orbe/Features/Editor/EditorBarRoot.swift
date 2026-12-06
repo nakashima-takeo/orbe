@@ -88,14 +88,11 @@ struct EditorBarRoot: View {
       itemButton(help: .editorBarChangedFiles) {
         EditorCurrentDiffLabel(header: subject.header(scm: scm))
       }
-    case .list(.section(let section)):
+    case .list(let list):
       itemButton(help: .editorBarChangedFiles) {
-        Text(
-          localization.string(
-            section == .staged ? .editorScmListTitleStaged : .editorScmListTitleChanges)
-        )
-        .font(Font.theme.editorItemButtonName)
-        .foregroundStyle(Color.theme.textPrimary)
+        Text(localization.string(Self.listTitle(list)))
+          .font(Font.theme.editorItemButtonName)
+          .foregroundStyle(Color.theme.textPrimary)
       }
     case .overview:
       itemButton(help: .editorBarChangedFiles) {
@@ -103,6 +100,14 @@ struct EditorBarRoot: View {
           .font(Font.theme.editorItemButtonName)
           .foregroundStyle(Color.theme.textPrimary)
       }
+    }
+  }
+
+  private static func listTitle(_ list: DiffListID) -> L10nKey {
+    switch list {
+    case .allChanges: .editorScmAllChanges
+    case .section(.staged): .editorScmListTitleStaged
+    case .section(.changes): .editorScmListTitleChanges
     }
   }
 

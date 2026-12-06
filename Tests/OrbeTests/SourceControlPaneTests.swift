@@ -333,7 +333,7 @@ extension SourceControlPaneTests {
   }
 
   func row(_ hosted: Hosted, _ section: ScmSection, _ path: String) throws -> Int {
-    try XCTUnwrap(hosted.scm.layout.index[ScmRowID(section: section, path: path)])
+    try XCTUnwrap(hosted.scm.layout.index[.file(section, path)])
   }
 
   /// ソース管理パネルの絞り込みの欄（Changes の画面の左の列の、ただ 1 つの入力欄）。

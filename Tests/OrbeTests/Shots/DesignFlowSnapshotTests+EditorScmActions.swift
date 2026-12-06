@@ -82,7 +82,8 @@ extension DesignFlowSnapshotTests {
     let pane = scene.pane
     let git = scene.git
     let press = { (path: String?, control: ScmControl) in
-      guard let row = panel.layout.index[ScmRowID(section: .changes, path: path)] else {
+      let id: ScmRowID = path.map { .file(.changes, $0) } ?? .section(.changes)
+      guard let row = panel.layout.index[id] else {
         return XCTFail("変更の行 \(path ?? "見出し") が無い")
       }
       panel.press(row, control, in: panel.layout)

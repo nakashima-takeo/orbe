@@ -886,6 +886,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorSearchCouldNotStart
 
   // MARK: - Editor 面（ソース管理。L10nTable+SourceControl）
+  case editorScmAllChanges
   case editorScmStaged
   case editorScmChanges
   case editorScmGraph
@@ -898,6 +899,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmListFilesOther
   case editorScmListEmptyStaged
   case editorScmListEmptyChanges
+  case editorScmBandShowAll
   case editorScmBandUnstage
   case editorScmBandDiscard
   case editorScmBandStage

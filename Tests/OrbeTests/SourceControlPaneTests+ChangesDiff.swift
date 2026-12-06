@@ -20,8 +20,8 @@ import XCTest
 /// 帯の「解除」を押しても何も起きない。「変更」が競合と中身だけ変わったサブモジュールだけのとき、帯の「ステージ」「破棄」が
 /// 押せそうに見えるのに、押しても何も起きない。
 extension SourceControlPaneTests {
-  /// 上のバーで Changes を出すと、差分の表示が無ければ「変更」の一覧が本体に出て、「変更」の見出しが選ばれる。自動で出した
-  /// 一覧は焦点を動かさない（メッセージ欄に入れた焦点はそのまま残る）。
+  /// 上のバーで Changes を出すと、差分の表示が無ければ「すべての変更」の一覧が本体に出て、「すべての変更」の行が選ばれる。
+  /// 自動で出した一覧は焦点を動かさない（メッセージ欄に入れた焦点はそのまま残る）。
   func testShowingChangesShowsTheDefaultListAndLeavesTheFocus() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -29,27 +29,33 @@ extension SourceControlPaneTests {
     let hosted = host(repo)
     let editor = hosted.tab.group.editor
     pumpMain(until: { editor.heldDiffList(on: .changes) != nil }, "本体に一覧が出る")
-    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.changes))
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
     XCTAssertNil(hosted.pane.diff, "個別は開かない")
+    XCTAssertNil(hosted.pane.diffList?.lead, "「すべての変更」一覧の先頭には帯を置かない")
     XCTAssertEqual(
-      hosted.pane.diffList?.files.map(\.path), ["a.txt", "b.txt"], "「変更」のファイルの列")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+      hosted.pane.diffList?.files,
+      [
+        EditorDiff.Key(root: repo.root, path: "a.txt", kind: .allChanges),
+        EditorDiff.Key(root: repo.root, path: "b.txt", kind: .allChanges),
+      ])
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
     let field = try XCTUnwrap(messageField(in: hosted.pane))
     XCTAssertTrue(hosted.window.firstResponder === field, "焦点はメッセージ欄のまま")
   }
 
-  /// 「変更」が無くステージ済みだけなら、ステージ済みの一覧が出る。
-  func testShowingChangesWithOnlyStagedFilesShowsTheStagedList() throws {
+  /// ステージ済みだけがある場合も既定の一覧は「すべての変更」が出る。
+  func testShowingChangesWithOnlyStagedFilesShowsAllChanges() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "staged\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     let hosted = host(repo)
     let editor = hosted.tab.group.editor
     pumpMain(until: { editor.heldDiffList(on: .changes) != nil }, "本体に一覧が出る")
-    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
     XCTAssertEqual(
       hosted.pane.diffList?.files,
-      [EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged)])
+      [EditorDiff.Key(root: repo.root, path: "a.txt", kind: .allChanges)])
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
   /// 見出しを押すとその区分の一覧、ファイルの行を押すとその個別が出る。個別の間も戻り先の一覧は同じ並びのまま保たれ、見出しを
@@ -61,10 +67,9 @@ extension SourceControlPaneTests {
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
     let editor = hosted.tab.group.editor
-    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .section(.changes) }, "前提: 一覧")
+    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: すべての変更の一覧")
 
-    let stagedHeader = try XCTUnwrap(
-      hosted.scm.layout.index[ScmRowID(section: .staged, path: nil)])
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
     let list = try XCTUnwrap(hosted.pane.diffList)
@@ -83,21 +88,38 @@ extension SourceControlPaneTests {
   }
 
   /// 「変更」の一覧を出している間にファイルをステージすると、一覧のファイルの列からそのファイルが抜ける。
+  /// 「すべての変更」の一覧を出している間にファイルをステージしても集合が変わらなければ区画列を置き直さず、新しいファイルが増えると
+  /// 区画列へ追従する。
   func testTheShownListFollowsItsSectionsFiles() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
-    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 「変更」の一覧に 2 ファイル")
-    let list = try XCTUnwrap(hosted.pane.diffList)
+    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: すべての変更に 2 ファイル")
+    let allList = try XCTUnwrap(hosted.pane.diffList)
+    allList.setCollapsed(true, of: allList.files[0])
 
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
-    pumpMain(until: { list.files.map(\.path) == ["b.txt"] }, "ステージしたファイルが抜ける")
+    pumpMain(until: { hosted.scm.changes.staged.count == 1 }, "a.txt がステージ済みへ")
+    XCTAssertTrue(hosted.pane.diffList === allList, "同じ一覧のまま")
+    XCTAssertEqual(allList.files.map(\.path), ["a.txt", "b.txt"], "集合は変わらない")
+    XCTAssertTrue(allList.isCollapsed(allList.files[0]), "区画の状態を保つ")
+
+    try repo.write("c.txt", "more\n")
+    pumpMain(until: { allList.files.map(\.path) == ["a.txt", "b.txt", "c.txt"] }, "追加に追従")
+
+    let changesHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.changes)])
+    hosted.scm.click(changesHeader, in: hosted.scm.layout)
+    let list = try XCTUnwrap(hosted.pane.diffList)
+    XCTAssertEqual(list.files.map(\.path), ["b.txt", "c.txt"])
+    XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
+    pumpMain(until: { list.files.map(\.path) == ["c.txt"] }, "ステージしたファイルが抜ける")
     XCTAssertTrue(hosted.pane.diffList === list, "同じ一覧のまま")
   }
 
   /// 個別のファイルをステージすると、本体はステージ済みの同じファイルの個別に替わり、左の列はその行を選ぶ（列はスクロール
-  /// しない）。変更が 1 件も無くなると本体から差分が消える。
+  /// しない）。変更が 1 件も無くなると本体から差分が消える。件数 0 のときに左列の「すべての変更」行を選ぶと、空の区分一覧を
+  /// 閉じて既存の「変更なし」表示になる。
   func testAFileThatMovesSectionsIsFollowedAndTheBodyGoesWithTheLastChange() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -110,36 +132,59 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "ステージ済みの個別に替わる")
     XCTAssertEqual(hosted.pane.diff?.id.path, "a.txt")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .staged, path: "a.txt"))
+    XCTAssertEqual(hosted.scm.selection, .file(.staged, "a.txt"))
     XCTAssertEqual(hosted.scm.revealVersion, revealed, "列はスクロールしない")
 
     XCTAssertTrue(repo.git(["reset", "-q", "--hard"]).isSuccess)
     pumpMain(until: { hosted.scm.count == 0 }, "変更が無くなる")
     pumpMain(until: { hosted.pane.diffList == nil }, "本体から差分が消える")
+
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "空の区分の一覧は出せる")
+
+    let allRow = try XCTUnwrap(hosted.scm.layout.index[.allChanges])
+    hosted.scm.click(allRow, in: hosted.scm.layout)
+    XCTAssertNil(hosted.pane.diffList, "件数 0 の「すべての変更」は差分を閉じて変更なしにする")
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
-  /// 一覧の見出しのパスを押すとそのファイルの個別が出て（一覧は戻り先として保つ）、左の列はそのファイルの行を選ぶ。個別の
-  /// 見出しの「一覧」を押すと同じ一覧が出て、左の列はその区分の見出しを選ぶ。
+  /// 「すべての変更」一覧の見出しのパスを押すと、「変更」に在るファイルは作業ツリー diff、無ければステージ済み diff の個別が
+  /// 出る（「すべての変更」一覧は戻り先として保つ）。個別の見出しの「一覧」を押すと同じ「すべての変更」一覧へ戻り、左の列は
+  /// 「すべての変更」の行を選ぶ。
   func testThePathOpensTheFileAloneAndTheBackButtonReturnsToTheSameList() throws {
     let repo = try TempGitRepo()
-    try repo.write("a.txt", "edited\n")
-    try repo.write("b.txt", "new\n")
+    try repo.write("a.txt", "staged\n")
+    try repo.write("s.txt", "only-staged\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    try repo.write("a.txt", "edited-again\n")
     let hosted = host(repo)
-    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 「変更」の一覧に 2 ファイル")
+    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: すべての変更に 2 ファイル")
     let list = try XCTUnwrap(hosted.pane.diffList)
-    let key = list.files[1]
-    XCTAssertEqual(list.headerValue(key)?.navigation, .path, "一覧のパスは押せる")
+    let bothKey = list.files[0]
+    let stagedKey = list.files[1]
+    XCTAssertEqual(list.headerValue(bothKey)?.navigation, .path, "一覧のパスは押せる")
 
-    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.path))
-    XCTAssertEqual(hosted.pane.diff?.id, key)
+    try XCTUnwrap(list.headers[bothKey]).zone(.pressed(DiffHeaderControl.path))
+    let expectedBoth = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    XCTAssertEqual(hosted.pane.diff?.id, expectedBoth, "両方にあるファイルは作業ツリー diff")
     XCTAssertTrue(hosted.tab.group.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: "b.txt"))
+    XCTAssertEqual(hosted.scm.selection, .file(.changes, "a.txt"))
     let single = try XCTUnwrap(hosted.pane.diffList)
-    XCTAssertEqual(single.headerValue(key)?.navigation, .back, "個別には「一覧」が出る")
+    XCTAssertEqual(single.headerValue(expectedBoth)?.navigation, .back, "個別には「一覧」が出る")
 
-    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
-    XCTAssertTrue(hosted.pane.diffList === list, "同じ一覧へ戻る")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+    try XCTUnwrap(single.headers[expectedBoth]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertTrue(hosted.pane.diffList === list, "同じ「すべての変更」一覧へ戻る")
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
+
+    try XCTUnwrap(list.headers[stagedKey]).zone(.pressed(DiffHeaderControl.path))
+    let expectedStaged = EditorDiff.Key(root: repo.root, path: "s.txt", kind: .staged)
+    XCTAssertEqual(hosted.pane.diff?.id, expectedStaged, "ステージ済みのみのファイルはステージ済み diff")
+    XCTAssertEqual(hosted.scm.selection, .file(.staged, "s.txt"))
+    try XCTUnwrap(hosted.pane.diffList?.headers[expectedStaged]).zone(
+      .pressed(DiffHeaderControl.back))
+    XCTAssertTrue(hosted.pane.diffList === list, "同じ「すべての変更」一覧へ戻る")
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
   /// 一覧から入った個別のファイルをステージしてから「一覧」を押すと、入ってきた一覧へ戻り、その一覧からは、ステージした
@@ -149,11 +194,13 @@ extension SourceControlPaneTests {
     try repo.write("a.txt", "edited\n")
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
-    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 「変更」の一覧に 2 ファイル")
+    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 一覧")
+    hosted.scm.click(
+      try XCTUnwrap(hosted.scm.layout.index[.section(.changes)]), in: hosted.scm.layout)
     let list = try XCTUnwrap(hosted.pane.diffList)
     let key = list.files[0]
     try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.path))
-    XCTAssertEqual(hosted.pane.diff?.id, key, "前提: 一覧から a.txt の個別へ入る")
+    XCTAssertEqual(hosted.pane.diff?.id, key, "前提: 「変更」一覧から a.txt の個別へ入る")
 
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "前提: ステージ済みの個別に替わる")
@@ -164,7 +211,7 @@ extension SourceControlPaneTests {
   }
 
   /// 変更の無いファイルを制御 API `open_diff` の入口（`TabGroup.openDiff`）で開くと、本体はその個別になり、左の列は何も
-  /// 選ばない。保持している一覧が無ければ、「一覧」は「変更」の区分の一覧を出し、その見出しを選ぶ。
+  /// 選ばない。保持している一覧が無ければ、「一覧」は「すべての変更」一覧を出し、「すべての変更」の行を選ぶ。
   func testARowlessFileOpensAloneAndItsBackButtonShowsTheChangesList() throws {
     let repo = try TempGitRepo()
     try repo.write("s.txt", "staged\n")
@@ -172,9 +219,8 @@ extension SourceControlPaneTests {
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
     let editor = hosted.tab.group.editor
-    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .section(.changes) }, "前提: 一覧")
-    let stagedHeader = try XCTUnwrap(
-      hosted.scm.layout.index[ScmRowID(section: .staged, path: nil)])
+    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: 一覧")
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged), "前提: ステージ済みの一覧")
 
@@ -187,8 +233,8 @@ extension SourceControlPaneTests {
     let single = try XCTUnwrap(hosted.pane.diffList)
     try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff, "個別を閉じる")
-    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.changes))
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
   /// ステージ済みの一覧の先頭の帯に「解除」が出ていて、押すとステージ済みのファイルがすべて解除される。
@@ -199,7 +245,10 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     let hosted = host(repo)
     let editor = hosted.tab.group.editor
-    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .section(.staged) }, "前提: 一覧")
+    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: 一覧")
+    hosted.scm.click(
+      try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
     let lead = try XCTUnwrap(hosted.pane.diffList?.lead)
     let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
     let controls = elements.compactMap { (element: ZoneElement) -> ScmControl? in

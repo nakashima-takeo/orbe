@@ -34,7 +34,7 @@ extension DesignFlowSnapshotTests {
       (
         "staged_list",
         {
-          panel.click(ScmRowID(section: .staged, path: nil))
+          panel.click(.section(.staged))
           pumpMain(until: { Self.listIsPlaced(pane) }, "ステージ済みの一覧")
         }
       ),
@@ -77,7 +77,7 @@ extension DesignFlowSnapshotTests {
         "filter_none",
         {
           panel.setFilter("zzz")
-          pumpMain(until: { panel.layout.items.count == 4 }, "合う行の無い 2 区分")
+          pumpMain(until: { panel.layout.items.count == 5 }, "すべての変更と合う行の無い 2 区分")
         }
       ),
     ]
@@ -93,7 +93,7 @@ extension DesignFlowSnapshotTests {
         "item_list",
         {
           panel.setFilter("")
-          let row = ScmRowID(section: .changes, path: stream)
+          let row = ScmRowID.file(.changes, stream)
           pumpMain(until: { panel.layout.index[row] != nil }, "絞り込みを外した行の組")
           panel.click(row)
           pumpMain(until: { pane.showsDiff(of: stream) }, "変更の個別")

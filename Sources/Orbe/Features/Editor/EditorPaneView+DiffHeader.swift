@@ -39,7 +39,9 @@ extension EditorPaneView {
     case .openFile: open(key.url, as: .pinned)
     case .back: backToList(from: key)
     case .path:
-      if (try? openDiff(key)) == nil { NSSound.beep() }
+      let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
+      let kept = shownScmList ?? returnList(of: single)
+      if (try? openDiff(single, keeping: kept)) == nil { NSSound.beep() }
     case .toggle: break
     }
   }

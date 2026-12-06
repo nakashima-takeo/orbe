@@ -121,8 +121,13 @@ extension EditorPaneView {
   /// できたときに。Changes で行の無いファイルなら、選択を外す）。保持している一覧は、そのファイルの戻り先なら残す。画面は
   /// 選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func openDiff(_ key: EditorDiff.Key) throws {
+    try openDiff(key, keeping: returnList(of: key))
+  }
+
+  /// diff `key` を個別として開き、保持している一覧は識別が `list` と同じなら残す。
+  func openDiff(_ key: EditorDiff.Key, keeping list: DiffListID?) throws {
     guard let group else { return }
-    try group.editor.openDiff(key, keeping: returnList(of: key))
+    try group.editor.openDiff(key, keeping: list)
     revealRow(of: key)
     if diffAwaitingRow != nil, !key.kind.isPullRequest, !scm.changesArePending {
       scm.select(nil)
@@ -134,13 +139,18 @@ extension EditorPaneView {
     key.kind.isPullRequest ? nil : ScmBodyRules.returnList(of: key, in: scm.changes)
   }
 
-  /// 一覧 `id` を本体に出す（画面は選ばない）。先頭の帯は、同じ識別の一覧を保持していなければ作る。面の並びを作れなければ
-  /// `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（「すべての変更」で件数 0）なら差分の表示を閉じる。先頭の帯は、
+  /// 区分の一覧で同じ識別の一覧を保持していなければ作る。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func showScmList(_ id: DiffListID) throws {
     guard let group else { return }
     let session = group.editor
+    guard ScmBodyRules.canShow(id, in: scm.changes) else {
+      session.closeDiff(on: id.screen)
+      return
+    }
     let lead: ScmListLead? =
       switch id {
+      case .allChanges: nil
       case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },

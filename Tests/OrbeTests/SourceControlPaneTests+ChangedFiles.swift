@@ -102,7 +102,7 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.pane.diff?.id, chosen)
     XCTAssertFalse(itemList.isOpen)
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: "b.txt"))
+    XCTAssertEqual(hosted.scm.selection, .file(.changes, "b.txt"))
     guard case .diff(let subject)? = hosted.pane.shell.currentItem else {
       return XCTFail("ボタンは残る")
     }
@@ -142,7 +142,7 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
     XCTAssertFalse(itemList.isOpen)
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+    XCTAssertEqual(hosted.scm.selection, .section(.changes))
     XCTAssertEqual(hosted.pane.shell.currentItem, .list(.section(.changes)), "ボタンは一覧を示す")
 
     hosted.pane.shell.toggleItemList()

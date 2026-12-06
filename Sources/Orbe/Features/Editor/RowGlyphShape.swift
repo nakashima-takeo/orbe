@@ -3,7 +3,7 @@ import AppKit
 /// 列の行の中で描く印（`EditorGlyphs` を CGPath にしたもの。寸法ごとに 1 度だけ作る）。
 enum RowGlyphShape: Hashable {
   case chevron, chevronOpen, openFile, discard, plus, minus, branch
-  case check, comment, close, overview
+  case check, comment, close, overview, viewAsList
 
   private var glyph: EditorGlyphs.Glyph {
     switch self {
@@ -17,6 +17,7 @@ enum RowGlyphShape: Hashable {
     case .comment: EditorGlyphs.comment
     case .close: EditorGlyphs.close
     case .overview: EditorGlyphs.overview
+    case .viewAsList: EditorGlyphs.viewAsList
     }
   }
 

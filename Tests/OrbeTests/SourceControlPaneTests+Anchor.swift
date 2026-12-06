@@ -67,7 +67,7 @@ extension SourceControlPaneTests {
       }, timeout: 20, "解除して列を読み直す")
     let under = list.convert(spot, from: nil)
     XCTAssertEqual(
-      list.rect(ofRow: 1).contains(under) ? scm.layout.items[1] : nil, .note(.staged, .empty),
+      list.rect(ofRow: 2).contains(under) ? scm.layout.items[2] : nil, .note(.staged, .empty),
       "前提: ポインタの下は「ステージ済み」の注記の行")
     press(at: spot)
     XCTAssertTrue(scm.control.operations.isEmpty, "注記の行の上の押下は何もしない")

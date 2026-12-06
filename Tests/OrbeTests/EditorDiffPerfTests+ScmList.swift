@@ -42,6 +42,8 @@ extension EditorDiffPerfTests {
     pane.switchScreen(.changes)
     let scm = pane.scm
     pumpMain(until: { pane.diffList?.files.count == count }, timeout: 60, "\(count): 一覧が出る")
+    pane.openScmList(.section(.changes), .browse)
+    pumpMain(until: { pane.shownScmList == .section(.changes) }, timeout: 60, "\(count): 変更一覧が出る")
 
     var applied = 0
     var follows: [Double] = []

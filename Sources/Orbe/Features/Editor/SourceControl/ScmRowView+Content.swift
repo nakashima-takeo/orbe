@@ -4,6 +4,7 @@ import AppKit
 extension ScmRowView {
   static func key(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
+    case .allChanges(let count): "a\(count)\(language)"
     case .header(let section, let count, let bulk):
       "h\(section)\(count)\(bulk.canUnstageAll)\(bulk.canStageAll)\(bulk.canDiscardAll)\(language)"
     case .file(let section, let file):
@@ -15,6 +16,7 @@ extension ScmRowView {
   /// VoiceOver に渡す中身の文字列。
   static func label(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
+    case .allChanges(let count): "\(L10n.string(.editorScmAllChanges, language)), \(count)"
     case .header(let section, let count, _): "\(title(section, language)), \(count)"
     case .file(_, let file): file.path
     case .note(_, let note): noteText(note, language)
@@ -23,6 +25,12 @@ extension ScmRowView {
 
   static func content(_ item: ScmLayout.Item, _ language: Language, _ emoji: NSFont?) -> Content {
     switch item {
+    case .allChanges(let count):
+      .allChanges(
+        AllChanges(
+          label: TextLine(
+            L10n.string(.editorScmAllChanges, language), Theme.Typography.editorScmFile),
+          count: TextLine(count.formatted(), Theme.Typography.editorScmCount)))
     case .header(let section, let count, let bulk):
       .header(header(section, count: count, bulk: bulk, language))
     case .file(let section, let file): .file(self.file(section, file, language, emoji))

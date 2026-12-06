@@ -283,7 +283,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     scene.warmUp()
     pumpMain(until: { scene.isReady }, "前提: 行・グラフ・HEAD の push 済みが揃う")
     let path = "src/agent/StateHooks.swift"
-    scene.panel.click(ScmRowID(section: .changes, path: path))
+    scene.panel.click(.file(.changes, path))
     pumpMain(until: { scene.pane.showsDiff(of: path) }, "前提: 変更の diff が出る")
     let pane = scene.pane
     pane.window?.setContentSize(NSSize(width: 360, height: 640))

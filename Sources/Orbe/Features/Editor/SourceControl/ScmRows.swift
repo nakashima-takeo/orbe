@@ -22,10 +22,14 @@ enum ScmSection: Hashable, CaseIterable {
   var other: ScmSection { self == .staged ? .changes : .staged }
 }
 
-/// 列の行の同一性（行の番号がずれても同じ行を指す）。区分の見出しは `path` が nil。
-struct ScmRowID: Hashable {
-  let section: ScmSection
-  let path: String?
+/// 列の行の同一性（行の番号がずれても同じ行を指す）。
+enum ScmRowID: Hashable {
+  /// 先頭の「すべての変更」の行。
+  case allChanges
+  /// 区分の見出し。
+  case section(ScmSection)
+  /// 区分の中のファイルの行。
+  case file(ScmSection, String)
 }
 
 /// status の 2 区分——「ステージ済み」（index 側の変化。競合は含めない）と「変更」（作業ツリー側の変化と競合）。
@@ -82,11 +86,11 @@ struct ScmChanges {
   /// ステージ済みの中身の鍵——`head` と `stagedVersions` のハッシュ（ステージ済みの変更の追加・削除の行数は、この 2 つだけで
   /// 決まる）。ステージ済みが空なら nil。数万件の辞書を main で比べないよう、組み立て（裏）で作る。
   let stagedKey: Int?
-  /// 区分ごとのファイルの集合のハッシュ値（集合が同じなら同じ値。並びはいつもパス順なので、列のパスから作る）。区分の一覧の
+  /// 一覧ごとのファイルの集合のハッシュ値（集合が同じなら同じ値。並びはいつもパス順なので、列のパスから作る）。一覧の
   /// ファイルの列を差し替えるかを main で比べるだけで決められるよう、組み立て（裏）で作る。
-  let fileSetKeys: [ScmSection: Int]
-  /// 合わせた列のファイルの集合のハッシュ値。
-  let allSetKey: Int
+  private let stagedSetKey: Int
+  private let changesSetKey: Int
+  private let allSetKey: Int
   /// 変更のあるファイルの数（両方の区分に在るファイルは 1 と数える）。
   var count: Int { all.count }
 
@@ -110,14 +114,21 @@ struct ScmChanges {
       hasher.combine(stagedVersions)
       stagedKey = hasher.finalize()
     }
-    fileSetKeys = [
-      .staged: Self.setKey(of: staged),
-      .changes: Self.setKey(of: changes),
-    ]
+    stagedSetKey = Self.setKey(of: staged)
+    changesSetKey = Self.setKey(of: changes)
     allSetKey = Self.setKey(of: merged)
   }
 
   static let empty = ScmChanges(staged: [], changes: [], all: [], head: nil, stagedVersions: [:])
+
+  /// 一覧 `id` のファイルの集合のハッシュ値。
+  func fileSetKey(for id: DiffListID) -> Int {
+    switch id {
+    case .allChanges: allSetKey
+    case .section(.staged): stagedSetKey
+    case .section(.changes): changesSetKey
+    }
+  }
 
   func files(in section: ScmSection) -> [File] {
     switch section {

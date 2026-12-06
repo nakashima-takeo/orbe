@@ -54,8 +54,7 @@ final class ScmRowsTests: OrbeTestCase {
   }
 
   /// 合わせた列 `all` は 2 区分をパス順に 1 件ずつへまとめ、状態の字を競合・作業ツリー存否・`existsInHead` から決める。
-  /// 集合ハッシュはステージ・解除でファイル集合が変わらない間は同じ値を保つ。
-  func testAllColumnDerivesBadgesFromHeadAndWorktreeAndKeepsSetHashOnStage() {
+  func testAllColumnDerivesBadgesFromHeadAndWorktree() {
     let zero = String(repeating: "0", count: 40)
     func line(_ xy: String, _ modes: String, _ path: String) -> String {
       "1 \(xy) N... \(modes) \(zero) \(zero) \(path)"
@@ -84,23 +83,18 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(
       badges,
       [
-        "am.txt": .added,
-        "ad.txt": .deleted,
-        "du.txt": .modified,
-        "intent.txt": .added,
-        "added.txt": .added,
-        "untracked.txt": .untracked,
-        "md.txt": .deleted,
-        "mm.txt": .modified,
-        "rm.txt": .modified,
-        "conflict-dd.txt": .conflicted,
-        "conflict-aa.txt": .conflicted,
+        "am.txt": .added, "ad.txt": .deleted, "du.txt": .modified, "intent.txt": .added,
+        "added.txt": .added, "untracked.txt": .untracked, "md.txt": .deleted, "mm.txt": .modified,
+        "rm.txt": .modified, "conflict-dd.txt": .conflicted, "conflict-aa.txt": .conflicted,
       ])
     XCTAssertEqual(changes.file(inAll: "ad.txt")?.opensAsFile, false)
     XCTAssertEqual(changes.file(inAll: "du.txt")?.opensAsFile, true)
     XCTAssertEqual(changes.file(inAll: "rm.txt")?.row.originalPath, "old.txt")
     XCTAssertNil(changes.file(inAll: "missing.txt"))
+  }
 
+  /// 一覧の集合ハッシュは、ステージ・解除でファイル集合が変わらない間は「すべての変更」で同じ値を保つ。
+  func testAllChangesSetHashStaysUnchangedWhenStagingDoesNotChangeTheFileSet() {
     let before = ScmChanges.build(
       GitStatus(
         entries: [
@@ -113,9 +107,13 @@ final class ScmRowsTests: OrbeTestCase {
           "a.txt": entry(.modified, nil),
           "b.txt": entry(nil, .modified),
         ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
-    XCTAssertEqual(before.allSetKey, afterStage.allSetKey, "集合が変わらなければ同じハッシュ")
-    XCTAssertNotEqual(before.fileSetKeys[.staged], afterStage.fileSetKeys[.staged])
-    XCTAssertNotEqual(before.fileSetKeys[.changes], afterStage.fileSetKeys[.changes])
+    XCTAssertEqual(
+      before.fileSetKey(for: .allChanges), afterStage.fileSetKey(for: .allChanges),
+      "集合が変わらなければ同じハッシュ")
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .section(.staged)), afterStage.fileSetKey(for: .section(.staged)))
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .section(.changes)), afterStage.fileSetKey(for: .section(.changes)))
   }
 
   /// 「ファイルを開く」が押せるのは、作業ツリーにファイルとして在る行だけ——作業ツリーに無い競合（`DD`・競合中に消した
@@ -230,7 +228,7 @@ final class ScmRowsTests: OrbeTestCase {
       let changes = ScmChanges.build(
         GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
       let layout = ScmLayout.build(changes, filter: "")
-      guard let row = layout.index[ScmRowID(section: .changes, path: nil)] else { return [] }
+      guard let row = layout.index[.section(.changes)] else { return [] }
       view.show(layout.items[row], language: .en, emoji: nil)
       guard case .header(let header) = view.content else { return [] }
       return header.buttons.map(\.isEnabled)
@@ -260,24 +258,34 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(
       rows(layout),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk),
         file("src/a2.swift"), file("src/a10.swift"), file("src/b.swift"),
       ])
-    XCTAssertNil(layout.id(at: 1), "注記の行は選べない")
-    XCTAssertNil(layout.index.first { $0.value == 1 })
+    XCTAssertEqual(layout.id(at: 0), .allChanges)
+    XCTAssertNil(layout.id(at: 2), "注記の行は選べない")
+    XCTAssertNil(layout.index.first { $0.value == 2 })
     XCTAssertEqual(
       rows(ScmLayout.build(changes, filter: "A1")),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk), file("src/a10.swift"),
-      ])
+      ], "総件数は絞り込みに依らない")
     XCTAssertEqual(
       rows(ScmLayout.build(changes, filter: "zzz")),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk), .note(.changes, .noMatches),
       ])
+    let emptyLayout = ScmLayout.build(.empty, filter: "")
+    XCTAssertEqual(emptyLayout.items.first, .allChanges(count: 0), "件数 0 でも「すべての変更」行を出す")
+    XCTAssertEqual(emptyLayout.index[.allChanges], 0)
+    XCTAssertEqual(
+      ScmLayout.height(of: .allChanges(count: 0)),
+      Theme.Layout.editorRow + Theme.Layout.editorScmAllGap)
   }
 
   /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。
