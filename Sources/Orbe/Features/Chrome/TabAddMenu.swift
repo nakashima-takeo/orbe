@@ -99,7 +99,7 @@ private enum TabAddMenuMetrics {
   static let defaultDot: CGFloat = 4.5
 }
 
-/// タブ追加メニューの中身: 見出し「〈連の名前〉 に追加」、agent の行、区切り、shell の行、フッター。
+/// タブ追加メニューの中身: 見出し「〈連の名前〉 に追加」、agent の行、区切り、shell の行、区切り、会話を再開の行、フッター。
 struct TabAddMenuCard: View {
   let model: TabAddMenuModel
   let heading: String
@@ -117,7 +117,7 @@ struct TabAddMenuCard: View {
           .padding(.horizontal, Theme.Space.step)
           .frame(height: TabAddMenuMetrics.headingHeight)
         ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-          if row == .shell, i > 0 {
+          if row == .shell || row == .resumeSession, i > 0 {
             Rectangle()
               .fill(Color.theme.surface1)
               .frame(height: Theme.Stroke.hairline)
@@ -135,6 +135,7 @@ struct TabAddMenuCard: View {
   }
 
   private func rowView(_ row: TabAddMenuModel.Row, at index: Int) -> some View {
+    let enabled = model.isEnabled(row)
     let selected = model.selected == index
     let isDefault: Bool
     let label: String
@@ -145,6 +146,9 @@ struct TabAddMenuCard: View {
     case .shell:
       isDefault = false
       label = "shell"
+    case .resumeSession:
+      isDefault = false
+      label = l10n.string(.tabAddMenuResumeSession)
     }
     return HStack(spacing: TabAddMenuMetrics.rowSpacing) {
       lead(row, isDefault: isDefault, selected: selected)
@@ -164,29 +168,37 @@ struct TabAddMenuCard: View {
       RoundedRectangle(cornerRadius: TabAddMenuMetrics.rowRadius)
         .fill(selected ? Color.theme.selectionFill : Color.clear)
     )
+    .opacity(enabled ? 1 : Theme.Opacity.disabled)
     .contentShape(Rectangle())
     .onTapGesture { model.activate(at: index) }
-    .onHover { if $0 { model.selected = index } }
+    .onHover { if $0 { model.select(at: index) } }
   }
 
-  /// 行の頭: 既定の agent は点、shell は端末の線画、ほかは空き。
+  /// 行の頭: 既定の agent は点、shell は端末の線画、会話を再開は履歴の線画、ほかは空き。
   @ViewBuilder
   private func lead(_ row: TabAddMenuModel.Row, isDefault: Bool, selected: Bool) -> some View {
     ZStack {
-      if row == .shell {
+      switch row {
+      case .shell:
         MarkGlyph(
           kind: .terminal, width: TabAddMenuMetrics.leadSize,
           color: selected ? Color.theme.textSecondary : Color.theme.textMuted)
-      } else if isDefault {
-        Circle()
-          .fill(Color.theme.accentBright)
-          .frame(width: TabAddMenuMetrics.defaultDot, height: TabAddMenuMetrics.defaultDot)
+      case .resumeSession:
+        MarkGlyph(
+          kind: .history, width: TabAddMenuMetrics.leadSize,
+          color: selected ? Color.theme.textSecondary : Color.theme.textMuted)
+      case .agent:
+        if isDefault {
+          Circle()
+            .fill(Color.theme.accentBright)
+            .frame(width: TabAddMenuMetrics.defaultDot, height: TabAddMenuMetrics.defaultDot)
+        }
       }
     }
     .frame(width: TabAddMenuMetrics.leadSize, height: TabAddMenuMetrics.leadSize)
   }
 
-  /// 行の末尾に出すもの: 既定の agent と shell の行はその行のタブを開くキー、既定でない agent の行は選んでいる間だけ「既定に」のボタン。
+  /// 行の末尾に出すもの: 既定の agent・shell・会話を再開の行は対応するキー、既定でない agent の行は選んでいる間だけ「既定に」のボタン。
   @ViewBuilder
   private func trail(_ row: TabAddMenuModel.Row, isDefault: Bool, selected: Bool) -> some View {
     switch row {
@@ -200,6 +212,8 @@ struct TabAddMenuCard: View {
       }
     case .shell:
       keyHint(.newTab)
+    case .resumeSession:
+      keyHint(.showClosedAgentsPalette)
     }
   }
 

@@ -43,6 +43,8 @@ enum MarkGlyphKind: Equatable {
   case trash
   /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
+  /// 履歴（戻る矢印の円弧と時計の針）。viewBox 16×16。
+  case history
 
   fileprivate var box: CGSize {
     switch self {
@@ -52,7 +54,7 @@ enum MarkGlyphKind: Equatable {
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
     case .warning, .errorCircle, .plus: CGSize(width: 12, height: 12)
-    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository:
+    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .history:
       CGSize(width: 16, height: 16)
     }
   }
@@ -64,7 +66,7 @@ enum MarkGlyphKind: Equatable {
     case .warning, .errorCircle: 1.25
     case .openOut, .arrowLeft: 1.2
     case .plus, .branch, .terminal, .issue: 1.5
-    case .list, .remote, .pullRequest, .trash, .repository: 1.4
+    case .list, .remote, .pullRequest, .trash, .repository, .history: 1.4
     }
   }
 
@@ -103,7 +105,7 @@ enum MarkGlyphKind: Equatable {
         [p(3.5, 2.5), p(12.5, 2.5), p(12.5, 13.5), p(3.5, 13.5), p(3.5, 2.5)],
         [p(3.5, 10.5), p(12.5, 10.5)],
       ]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest: return []
+    case .warning, .errorCircle, .branch, .issue, .pullRequest, .history: return []
     }
   }
 
@@ -157,6 +159,8 @@ enum MarkGlyphKind: Equatable {
       path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
       path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
       path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+    case .history:
+      Self.addHistory(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -165,6 +169,18 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func addHistory(to path: inout Path, scale k: CGFloat) {
+    path.addArc(
+      center: CGPoint(x: 8.068 * k, y: 7.737 * k), radius: 5.4 * k,
+      startAngle: .degrees(-154.36), endAngle: .degrees(159.81), clockwise: false)
+    path.move(to: CGPoint(x: 2.6 * k, y: 2.7 * k))
+    path.addLine(to: CGPoint(x: 2.6 * k, y: 5.6 * k))
+    path.addLine(to: CGPoint(x: 5.5 * k, y: 5.6 * k))
+    path.move(to: CGPoint(x: 8.1 * k, y: 5.2 * k))
+    path.addLine(to: CGPoint(x: 8.1 * k, y: 8.2 * k))
+    path.addLine(to: CGPoint(x: 10.3 * k, y: 9.4 * k))
   }
 
   /// 文の中に置く印。文の 1 字として並ぶので、文の色に染まり、幅に収まらなければ文の末尾と一緒に省かれる。`font` の大文字の

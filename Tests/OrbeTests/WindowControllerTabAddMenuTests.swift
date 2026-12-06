@@ -124,7 +124,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     wc.showTabAddMenu()
     let shellMenu = try XCTUnwrap(wc.model.tabAddMenu)
-    shellMenu.activate(at: shellMenu.rows.count - 1)
+    let shell = try XCTUnwrap(shellMenu.rows.firstIndex(of: .shell))
+    shellMenu.activate(at: shell)
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 3)

@@ -1147,6 +1147,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case tabAddMenuHeading
   case tabAddMenuDefaultTag
   case tabAddMenuSetDefault
+  case tabAddMenuResumeSession
   case tabAddMenuHintOpen
   case tabAddMenuHintClose
 

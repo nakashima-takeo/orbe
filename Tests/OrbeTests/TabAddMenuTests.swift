@@ -19,12 +19,13 @@ final class TabAddMenuTests: OrbeTestCase {
     return menu
   }
 
-  /// 既定の agent が先頭、ほかは検出順、最後に shell。既定を替えて入れ直すと選択は先頭へ戻る。
+  /// 既定の agent が先頭、ほかは検出順、続けて shell、最後に会話を再開。既定を替えて入れ直すと選択は先頭へ戻る。
   func testRowsPutTheDefaultFirstThenTheRestThenShell() {
     let menu = menu(defaultCommand: "codex")
     XCTAssertEqual(
-      menu.rows, [.agent(agents[1]), .agent(agents[0]), .agent(agents[2]), .shell])
-    menu.selected = 2
+      menu.rows,
+      [.agent(agents[1]), .agent(agents[0]), .agent(agents[2]), .shell, .resumeSession])
+    menu.select(at: 2)
     menu.setAgents(agents, defaultCommand: "agy")
     XCTAssertEqual(menu.rows.first, .agent(agents[2]))
     XCTAssertEqual(menu.selected, 0, "入れ直すと選択は先頭")
