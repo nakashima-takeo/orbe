@@ -1,0 +1,256 @@
+import Foundation
+
+/// 外部 ACP v1 エージェント子プロセスへの NDJSON JSON-RPC 2.0 接続。
+/// 内部 I/O と台帳操作は `ioQueue` に閉じ、利用者への全配送は `deliveryQueue` へ FIFO で積む。
+final class HarnessACPConnection: @unchecked Sendable {
+  struct PendingRPC {
+    let method: String
+    let continuation: CheckedContinuation<HarnessJSONValue, Error>
+  }
+
+  struct PendingPermission {
+    let token: UInt64
+    var task: Task<Void, Never>?
+  }
+
+  let ioQueue = DispatchQueue(label: "dev.orbe.harness.acp.io")
+  let deliveryQueue: DispatchQueue
+  let events: HarnessACPEvents
+  private(set) var process: HarnessProcess!
+  private(set) var info = HarnessACPConnectionInfo(
+    name: "",
+    version: "",
+    systemPromptDelivery: .standard,
+    initialModel: nil
+  )
+  private(set) var sessionId = ""
+
+  var nextRequestId: Int64 = 1
+  var pendingRPC: [Int64: PendingRPC] = [:]
+  var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
+  var nextPermissionToken: UInt64 = 1
+  var configOptions: [HarnessACPConfigOption] = []
+  var exited = false
+  var exitReason: HarnessACPExitReason?
+  var established = false
+  var closing = false
+
+  private init(deliveryQueue: DispatchQueue, events: HarnessACPEvents) {
+    self.deliveryQueue = deliveryQueue
+    self.events = events
+  }
+
+  static func start(
+    _ options: HarnessACPStartOptions,
+    events: HarnessACPEvents
+  ) async throws -> HarnessACPConnection {
+    try Task.checkCancellation()
+    let delivery = options.deliveryQueue ?? DispatchQueue(label: "dev.orbe.harness.acp.delivery")
+    let conn = HarnessACPConnection(deliveryQueue: delivery, events: events)
+    let spec = HarnessProcess.LaunchSpec(
+      executable: options.executable,
+      arguments: options.arguments,
+      cwd: options.cwd,
+      environment: options.environment,
+      timing: options.timing
+    )
+    let process = try HarnessProcess.launch(spec, queue: conn.ioQueue)
+    conn.process = process
+    process.start(
+      onLine: { [weak conn] line in conn?.handleLine(line) },
+      onExit: { [weak conn] reason in conn?.handleProcessExit(reason) }
+    )
+
+    do {
+      try await withTaskCancellationHandler {
+        try await conn.performHandshake(options)
+      } onCancel: {
+        process.requestTerminate(cause: .requested)
+      }
+      return conn
+    } catch {
+      await closeAndAbort(conn)
+      if Task.isCancelled, case HarnessACPError.processExited(let reason) = error,
+        reason.cause == .requested
+      {
+        throw CancellationError()
+      }
+      throw error
+    }
+  }
+
+  var hasExited: Bool {
+    ioQueue.sync { exited }
+  }
+
+  func modelChoice() -> HarnessModelChoice? {
+    ioQueue.sync { Self.resolveModelChoice(from: configOptions) }
+  }
+
+  func prompt(_ text: String) async throws -> HarnessACPStopReason {
+    let result = try await sendRequest(
+      method: "session/prompt",
+      params: [
+        "sessionId": .string(sessionId),
+        "prompt": .array([.object(["type": .string("text"), "text": .string(text)])]),
+      ]
+    )
+    return try HarnessACPDecode.stopReason(result)
+  }
+
+  func setModel(_ value: String) async throws -> String {
+    guard let option = ioQueue.sync(execute: { Self.modelOption(from: configOptions) }) else {
+      throw HarnessACPError.modelOptionUnavailable(requested: value)
+    }
+    let result = try await sendRequest(
+      method: "session/set_config_option",
+      params: [
+        "sessionId": .string(sessionId),
+        "configId": .string(option.id),
+        "value": .string(value),
+      ]
+    )
+    guard let rawOptions = result["configOptions"]?.arrayValue else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option",
+        detail: "configOptions が配列ではありません"
+      )
+    }
+    let decoded = HarnessACPDecode.configOptions(rawOptions)
+    return Self.modelOption(from: decoded)?.currentValue ?? value
+  }
+
+  func cancel() {
+    ioQueue.async { [self] in
+      guard !closing, !exited else { return }
+      sendNotification(method: "session/cancel", params: ["sessionId": .string(sessionId)])
+      for id in Array(pendingPermissions.keys) {
+        cancelPermission(id: id, replyCancelled: true)
+      }
+    }
+  }
+
+  func close() async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      ioQueue.async { [self] in
+        closing = true
+        for id in Array(pendingPermissions.keys) {
+          cancelPermission(id: id, replyCancelled: false)
+        }
+        continuation.resume()
+      }
+    }
+    await process.terminate(cause: .requested)
+  }
+
+  private func performHandshake(_ options: HarnessACPStartOptions) async throws {
+    try Task.checkCancellation()
+    let initRaw = try await sendRequest(
+      method: "initialize",
+      params: [
+        "protocolVersion": .int(1),
+        "clientInfo": .object(["name": .string("orbe"), "version": .string("0.1.0")]),
+        "clientCapabilities": .object([:]),
+      ]
+    )
+    let initResult = try HarnessACPDecode.initializeResult(
+      initRaw,
+      defaultName: options.kind.rawValue
+    )
+    sessionId = try await openSession(options: options, delivery: initResult.systemPromptDelivery)
+    let initialModel: (requested: String, actual: String)?
+    if let requested = options.initialModel {
+      let actual = try await setModel(requested)
+      initialModel = (requested: requested, actual: actual)
+    } else {
+      initialModel = nil
+    }
+    info = HarnessACPConnectionInfo(
+      name: initResult.agentName,
+      version: initResult.agentVersion,
+      systemPromptDelivery: initResult.systemPromptDelivery,
+      initialModel: initialModel
+    )
+    try markEstablished()
+  }
+
+  private func openSession(
+    options: HarnessACPStartOptions,
+    delivery: HarnessSystemPromptDelivery
+  ) async throws -> String {
+    var params = Self.buildSessionParams(options: options, delivery: delivery)
+    if let resumeId = options.resumeSessionId {
+      params["sessionId"] = .string(resumeId)
+      let raw = try await sendRequest(method: "session/resume", params: params)
+      guard raw.objectValue != nil else {
+        throw HarnessACPError.invalidResponse(method: "session/resume", detail: "オブジェクトではありません")
+      }
+      return resumeId
+    }
+    let raw = try await sendRequest(method: "session/new", params: params)
+    guard let newId = raw["sessionId"]?.stringValue, !newId.isEmpty else {
+      throw HarnessACPError.invalidResponse(method: "session/new", detail: "sessionId がありません")
+    }
+    return newId
+  }
+
+  private func markEstablished() throws {
+    try ioQueue.sync {
+      if exited, let reason = exitReason {
+        throw HarnessACPError.processExited(reason)
+      }
+      if closing { throw HarnessACPError.connectionClosed }
+      if Task.isCancelled { throw CancellationError() }
+      established = true
+    }
+  }
+
+  private static func closeAndAbort(_ conn: HarnessACPConnection) async {
+    await conn.close()
+  }
+
+  private static func buildSessionParams(
+    options: HarnessACPStartOptions,
+    delivery: HarnessSystemPromptDelivery
+  ) -> [String: HarnessJSONValue] {
+    var params: [String: HarnessJSONValue] = [
+      "cwd": .string(options.cwd),
+      "mcpServers": .array(options.mcpServers.map(\.jsonValue)),
+    ]
+    var meta = options.kind.sessionMeta
+    if !options.systemPrompt.isEmpty {
+      switch delivery {
+      case .standard:
+        params["systemPrompt"] = .object([
+          "mode": .string("append"),
+          "content": .array([
+            .object(["type": .string("text"), "text": .string(options.systemPrompt)])
+          ]),
+        ])
+      case .antigravityMeta:
+        meta["antigravity"] = .object([
+          "systemPrompt": .object(["append": .string(options.systemPrompt)])
+        ])
+      }
+    }
+    if !meta.isEmpty { params["_meta"] = .object(meta) }
+    return params
+  }
+
+  private static func modelOption(
+    from options: [HarnessACPConfigOption]
+  ) -> HarnessACPConfigOption? {
+    options.first { $0.category == "model" }
+  }
+
+  private static func resolveModelChoice(
+    from options: [HarnessACPConfigOption]
+  ) -> HarnessModelChoice? {
+    guard let option = modelOption(from: options) else { return nil }
+    return HarnessModelChoice(
+      configId: option.id,
+      currentValue: option.currentValue,
+      options: option.options
+    )
+  }
+}
