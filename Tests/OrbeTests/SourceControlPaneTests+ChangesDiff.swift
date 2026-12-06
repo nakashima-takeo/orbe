@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import OrbeTestSupport
 import XCTest
 
@@ -8,11 +9,14 @@ import XCTest
 /// 見出しはその区分の一覧を、ファイルの行はその個別を開く。個別を開いても、保持している一覧は、それが戻り先なら保つ。区分の
 /// 中身が替われば、出している一覧のファイルの列が追従し、区分を移ったファイルの個別は移った先の同じファイルの個別に替わる。
 /// 変更が 1 件も無くなると、本体の差分の表示は消える。一覧の見出しのパスと個別の見出しの「一覧」で、一覧と個別を行き来する。
+/// 行の無いファイルの個別は左の列で何も選ばない。区分の一覧の先頭の帯から一括操作を呼べる。
 ///
 /// 壊れると何が起きるか。Changes を出しても本体が空のまま。コミットのメッセージを打ち始めたのに、自動で出した一覧が焦点を
 /// 奪う。見出しを押しても一覧が出ない。個別から一覧へ戻ると位置と区画の状態が失われる（作り直される）。ステージした途端に
 /// 本体の差分が消える・ステージ前の差分が残る・左の列の選択が外れる・列がスクロールして、続けて押す位置がずれる。ステージした
 /// ファイルが一覧に残る。変更が無くなっても前の差分が本体に残る。一覧から個別へ入って戻ると、一覧が作り直されて位置を失う。
+/// 個別でステージしてから戻ると、別の一覧へ戻るか、ステージしたファイルが一覧に残る。行の無いファイルの個別から戻れない。
+/// 帯の「解除」を押しても何も起きない。
 extension SourceControlPaneTests {
   /// 上のバーで Changes を出すと、差分の表示が無ければ「変更」の一覧が本体に出て、「変更」の見出しが選ばれる。自動で出した
   /// 一覧は焦点を動かさない（メッセージ欄に入れた焦点はそのまま残る）。
@@ -134,5 +138,77 @@ extension SourceControlPaneTests {
     try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === list, "同じ一覧へ戻る")
     XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+  }
+
+  /// 一覧から入った個別のファイルをステージしてから「一覧」を押すと、入ってきた一覧へ戻り、その一覧からは、ステージした
+  /// ファイルの区画だけが抜けている。
+  func testAfterStagingAFileEnteredFromAListTheBackButtonReturnsToThatListWithoutIt() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "edited\n")
+    try repo.write("b.txt", "new\n")
+    let hosted = host(repo)
+    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: 「変更」の一覧に 2 ファイル")
+    let list = try XCTUnwrap(hosted.pane.diffList)
+    let key = list.files[0]
+    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.path))
+    XCTAssertEqual(hosted.pane.diff?.id, key, "前提: 一覧から a.txt の個別へ入る")
+
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "前提: ステージ済みの個別に替わる")
+    let single = try XCTUnwrap(hosted.pane.diffList)
+    try XCTUnwrap(single.headers[single.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertTrue(hosted.pane.diffList === list, "入ってきた一覧へ戻る")
+    XCTAssertEqual(list.files.map(\.path), ["b.txt"], "ステージしたファイルの区画だけが抜ける")
+  }
+
+  /// 変更の無いファイルを制御 API `open_diff` の入口（`TabGroup.openDiff`）で開くと、本体はその個別になり、左の列は何も
+  /// 選ばない。保持している一覧が無ければ、「一覧」は「変更」の区分の一覧を出し、その見出しを選ぶ。
+  func testARowlessFileOpensAloneAndItsBackButtonShowsTheChangesList() throws {
+    let repo = try TempGitRepo()
+    try repo.write("s.txt", "staged\n")
+    XCTAssertTrue(repo.git(["add", "s.txt"]).isSuccess)
+    try repo.write("b.txt", "new\n")
+    let hosted = host(repo)
+    let editor = hosted.tab.group.editor
+    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .section(.changes) }, "前提: 一覧")
+    let stagedHeader = try XCTUnwrap(
+      hosted.scm.layout.index[ScmRowID(section: .staged, path: nil)])
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged), "前提: ステージ済みの一覧")
+
+    let key = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    try hosted.tab.group.openDiff(key)
+    XCTAssertEqual(hosted.pane.diff?.id, key)
+    XCTAssertNil(hosted.scm.selection, "行の無いファイルは左の列で選ばない")
+    XCTAssertNil(editor.heldDiffList(on: .changes), "前提: 保持している一覧は無い")
+
+    let single = try XCTUnwrap(hosted.pane.diffList)
+    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertNil(hosted.pane.diff, "個別を閉じる")
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.changes))
+    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+  }
+
+  /// ステージ済みの一覧の先頭の帯に「解除」が出ていて、押すとステージ済みのファイルがすべて解除される。
+  func testTheStagedBandsUnstageUnstagesEveryStagedFile() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "edited\n")
+    try repo.write("b.txt", "new\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    let hosted = host(repo)
+    let editor = hosted.tab.group.editor
+    pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .section(.staged) }, "前提: 一覧")
+    let lead = try XCTUnwrap(hosted.pane.diffList?.lead)
+    let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
+    let controls = elements.compactMap { (element: ZoneElement) -> ScmControl? in
+      guard case .button(let button) = element else { return nil }
+      return button.id.base as? ScmControl
+    }
+    XCTAssertEqual(controls, [.unstageAll], "帯に「解除」が出る")
+
+    lead.zone(.pressed(ScmControl.unstageAll))
+    pumpMain(
+      until: { hosted.scm.changes.staged.isEmpty && hosted.scm.changes.changes.count == 2 },
+      "ステージ済みのファイルがすべて「変更」へ移る")
   }
 }
