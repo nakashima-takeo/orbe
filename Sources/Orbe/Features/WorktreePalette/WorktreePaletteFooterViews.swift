@@ -263,25 +263,22 @@ private struct WorktreeCleanActionButton: View {
 
   var body: some View {
     Button(action: action) {
-      Group {
-        if let key {
-          surface {
-            HStack(spacing: 0) {
+      // ラベルが読める幅に満たないときはキー表記ごと枠全体を畳み、無説明のボタンを残さない。
+      // TruncatingSlot は幅 0 でも子を padding 分の幅で配置するため、ヒット領域を外側 bounds に固定する。
+      TruncatingSlot(label) { text in
+        surface {
+          HStack(spacing: 4) {
+            if let key {
               Text(key)
                 .foregroundStyle(Color.theme.accentBright)
                 .fixedSize()
-              TruncatingSlot(label, leading: 4) { labelText($0) }
             }
+            labelText(text)
           }
-        } else {
-          // キー表記が無い状態でラベルが読める幅に満たないときは、空枠を残さずボタンごと畳む。
-          TruncatingSlot(label) { text in
-            surface { labelText(text) }
-          }
-          .contentShape(Rectangle())
         }
       }
       .font(Font.theme.meta)
+      .contentShape(Rectangle())
     }
     .buttonStyle(WorktreeCleanPressedButtonStyle())
     .focusable(false)
