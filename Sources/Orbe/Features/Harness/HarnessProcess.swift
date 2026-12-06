@@ -21,6 +21,7 @@ final class HarnessProcess: @unchecked Sendable {
   let pid: pid_t
   private let queue: DispatchQueue
   private let timing: Timing
+  private let clock: TimerClock
   private var onLine: ((Data) -> Void)?
   private var onExit: ((HarnessACPExitReason) -> Void)?
 
@@ -41,29 +42,34 @@ final class HarnessProcess: @unchecked Sendable {
   private var stdoutSource: DispatchSourceRead?
   private var stderrSource: DispatchSourceRead?
   private var exitSource: DispatchSourceProcess?
-  private var exitWaitTimer: DispatchWorkItem?
-  private var killGraceTimer: DispatchWorkItem?
-  private var drainGraceTimer: DispatchWorkItem?
+  private var exitWaitTimer: (@Sendable () -> Void)?
+  private var killGraceTimer: (@Sendable () -> Void)?
+  private var drainGraceTimer: (@Sendable () -> Void)?
   private var terminationWaiters: [CheckedContinuation<Void, Never>] = []
   private var framer = LineFramer(maxLineBytes: maxLineBytes)
   private var stderrTail = Data()
 
-  private init(spawned: SpawnedChild, queue: DispatchQueue, timing: Timing) {
+  private init(spawned: SpawnedChild, queue: DispatchQueue, timing: Timing, clock: TimerClock) {
     self.pid = spawned.pid
     self.stdinFD = spawned.stdinFD
     self.stdoutFD = spawned.stdoutFD
     self.stderrFD = spawned.stderrFD
     self.queue = queue
     self.timing = timing
+    self.clock = clock
   }
 
-  static func launch(_ spec: LaunchSpec, queue: DispatchQueue) throws -> HarnessProcess {
+  static func launch(
+    _ spec: LaunchSpec,
+    queue: DispatchQueue,
+    clock: TimerClock = .uptime
+  ) throws -> HarnessProcess {
     let env = sanitizedEnvironment(from: spec.environment)
     guard let resolved = resolveExecutable(spec.executable, path: env["PATH"]) else {
       throw HarnessACPError.executableNotFound(spec.executable)
     }
     let spawned = try spawnChild(resolvedExecutable: resolved, spec: spec, environment: env)
-    return HarnessProcess(spawned: spawned, queue: queue, timing: spec.timing)
+    return HarnessProcess(spawned: spawned, queue: queue, timing: spec.timing, clock: clock)
   }
 
   func start(
@@ -134,18 +140,16 @@ final class HarnessProcess: @unchecked Sendable {
     if terminationCause == nil { terminationCause = cause }
   }
 
-  private func cancelTimer(_ timer: inout DispatchWorkItem?) {
-    timer?.cancel()
+  private func cancelTimer(_ timer: inout (@Sendable () -> Void)?) {
+    timer?()
     timer = nil
   }
 
   private func scheduleTimer(
     after seconds: TimeInterval,
     body: @escaping () -> Void
-  ) -> DispatchWorkItem {
-    let item = DispatchWorkItem(block: body)
-    queue.asyncAfter(deadline: .now() + max(0, seconds), execute: item)
-    return item
+  ) -> @Sendable () -> Void {
+    clock.schedule(clock.now() + max(0, seconds), queue, body)
   }
 
   private func enterWaitingExit(timeoutCause: TerminationCause) {
