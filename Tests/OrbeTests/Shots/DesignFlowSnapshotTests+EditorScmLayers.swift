@@ -20,16 +20,16 @@ extension DesignFlowSnapshotTests {
     defer { pane.sidebar.setWidth(width) }
     var hover: (id: ScmRowID, control: ScmControl?)?
     let steps: [(label: String, action: () -> Void)] = [
-      ("open", { panel.click(ScmRowID(section: .changes, path: Self.opened)) }),
-      ("file_hover", { hover = (ScmRowID(section: .changes, path: "README.md"), nil) }),
+      ("open", { panel.click(.file(.changes, Self.opened)) }),
+      ("file_hover", { hover = (.file(.changes, "README.md"), nil) }),
       (
         "header_selected",
         {
           hover = nil
-          panel.select(ScmRowID(section: .changes, path: nil))
+          panel.select(.section(.changes))
         }
       ),
-      ("bulk_hover", { hover = (ScmRowID(section: .staged, path: nil), .unstageAll) }),
+      ("bulk_hover", { hover = (.section(.staged), .unstageAll) }),
       (
         "graph",
         {

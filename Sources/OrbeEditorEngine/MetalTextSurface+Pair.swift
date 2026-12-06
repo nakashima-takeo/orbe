@@ -77,7 +77,7 @@ struct Unpaired {
 /// 対を揃える仕事の、面の側——どこが変わったかを記録し、並びを置き直すときに引き継ぐ範囲を決め、確定で 2 面の並びを揃える。
 extension MetalTextSurface {
   /// 折り返す字の量——本文と、今の並びの差し込んだ行が指す出どころの行の、UTF-8 のバイト数の合計（本文が無ければ 0）。
-  var wrapBytes: Int { (currentContent?.text.utf8Length ?? 0) + inserted.bytes }
+  var wrapBytes: Int { (currentContent?.text.utf8Length ?? 0) + insertedBytesTotal }
 
   /// 面自身の編集で、行の折り返しを待つ行 `unwrapped` ができた（`RowLayout.shift` の直後。`before` は編集の前の行の数）。
   /// どのまとまりも行の数を変えなければ、その行の項目を、変えるまとまりが在れば（間の項目の番号がずれる）、編集した行から
@@ -102,34 +102,33 @@ extension MetalTextSurface {
   }
 
   /// 並びを、差し込みの列 `new` に置き直すときに、今の並びから引き継げる範囲——差し込んだ行（塊をまたいで上から）の
-  /// うち、境も指す行も変わらない先頭と末尾の数と、項目の列の、変わっていない先頭と末尾の数。何も指さない行（詰め物）は互いに
-  /// 区別が無く、先頭と末尾の分け方が 1 つに決まらないことがある——そのときは、相手の面の、変わった
-  /// いちばん上の項目の所で分ける（相手の行の高さを持つ詰め物が、その行に付いたまま残る）。出どころが替わる
-  /// （`sameSource` でない）置き直しは、何も引き継がない。差し込んだ行が、数も、指す行の順も同じなら（境が違っても）、
-  /// 全部を引き継ぐ——折り返しは、指す行だけで決まる。項目の列の数は、相手を持つ面でだけ数える（対を揃え直す
-  /// 範囲にだけ使う）。
-  func keptInserted(placing new: [RowInsertion], lineCount: Int, sameSource: Bool) -> KeptInserted {
+  /// うち、境も指す出どころと行も変わらない先頭と末尾の数と、項目の列の、変わっていない先頭と末尾の数。何も指さない行
+  /// （詰め物）は互いに区別が無く、先頭と末尾の分け方が 1 つに決まらないことがある——そのときは、相手の面の、変わった
+  /// いちばん上の項目の所で分ける（相手の行の高さを持つ詰め物が、その行に付いたまま残る）。出どころごとの一致判定
+  /// （`sameSources[source]`）が偽の行は一致とみなさない。差し込んだ行が、数も、指す出どころと行の順も同じなら（境が
+  /// 違っても）、全部を引き継ぐ——折り返しは、指す出どころと行だけで決まる。項目の列の数は、相手を持つ面でだけ数える
+  /// （対を揃え直す範囲にだけ使う）。
+  func keptInserted(placing new: [RowInsertion], lineCount: Int, sameSources: [Bool])
+    -> KeptInserted
+  {
     var counts = (rows.insertedCount, 0)
     for insertion in new {
       if case .lines(let lines) = insertion.content { counts.1 += lines.count }
     }
     let items = (lineCount + counts.0, lineCount + counts.1)
-    guard sameSource else {
-      return KeptInserted(
-        lines: .ends(head: 0, tail: 0), itemHead: 0, itemTail: 0, itemsBefore: items.0,
-        items: items.1)
-    }
     let shorter = min(counts.0, counts.1)
     let old = LaidBlocks(boundaries: rows.boundaries, contents: rows.contents)
     let placed = PlacedBlocks(insertions: new)
-    var longest = (head: commonInserted(old, placed, step: 1, limit: shorter), tail: 0)
+    var longest = (
+      head: commonInserted(old, placed, step: 1, limit: shorter, sameSources: sameSources), tail: 0
+    )
     let same = counts.0 == counts.1
     // 数も、境も、指す行も同じなら、項目の列は何も変わらない——先頭から数えても、末尾から数えても、全部が変わっていない。
     if same, longest.head == counts.0 {
       return KeptInserted(
         lines: .whole, itemHead: items.0, itemTail: items.0, itemsBefore: items.0, items: items.1)
     }
-    let isWhole = same && holdsInsertedLines(new)
+    let isWhole = same && holdsInsertedLines(new, sameSources: sameSources)
     guard rows.wrapping != nil, partner != nil || !isWhole else {
       return KeptInserted(
         lines: isWhole ? .whole : .ends(head: 0, tail: 0), itemHead: 0, itemTail: 0,
@@ -137,7 +136,7 @@ extension MetalTextSurface {
     }
     // 数が違えば、先頭からの突き合わせが短い方の全部に届いていても、末尾からも読む——増減した行（詰め物）をどこで
     // 分けるかを、末尾からの数で決める。
-    longest.tail = commonInserted(old, placed, step: -1, limit: shorter)
+    longest.tail = commonInserted(old, placed, step: -1, limit: shorter, sameSources: sameSources)
     var head = longest.head
     if longest.head + longest.tail > shorter, let first = partner?.transaction?.unpaired.first {
       head = min(longest.head, max(shorter - longest.tail, Self.insertedCount(before: first, new)))
@@ -184,9 +183,9 @@ extension MetalTextSurface {
     return before
   }
 
-  /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころの行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
-  /// 上書きは問わない——差し込んだ行の折り返しは指す行だけで決まる）。
-  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+  /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころと行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
+  /// 上書き・番号有無は問わない——差し込んだ行の折り返しは指す出どころと行だけで決まる）。
+  private func holdsInsertedLines(_ insertions: [RowInsertion], sameSources: [Bool]) -> Bool {
     let contents = rows.contents
     var block = 0
     var offset = 0
@@ -199,9 +198,14 @@ extension MetalTextSurface {
           block += 1
           offset = 0
         }
-        guard block < contents.count, case .lines(let laid) = contents[block],
-          laid[offset].line == line.line
-        else { return false }
+        guard block < contents.count, case .lines(let laid) = contents[block] else {
+          return false
+        }
+        let oldRef = laid[offset].line.map {
+          RowLayout.InsertedRef(source: laid[offset].source, line: $0)
+        }
+        let newRef = line.line.map { RowLayout.InsertedRef(source: line.source, line: $0) }
+        guard insertedMatches(oldRef, newRef, sameSources: sameSources) else { return false }
         offset += 1
         count += 1
       }
@@ -295,9 +299,10 @@ private struct InsertedReader<Blocks: InsertedBlocks> {
     return true
   }
 
-  /// 読む向きに `offset` 行先の行が指す出どころの行。
-  func source(_ offset: Int) -> Int? {
-    lines[step > 0 ? unread.lowerBound + offset : unread.upperBound - 1 - offset].line
+  /// 読む向きに `offset` 行先の行が指す出どころの添字と行（詰め物は nil）。
+  func target(_ offset: Int) -> RowLayout.InsertedRef? {
+    let item = lines[step > 0 ? unread.lowerBound + offset : unread.upperBound - 1 - offset]
+    return item.line.map { RowLayout.InsertedRef(source: item.source, line: $0) }
   }
 
   /// 読む向きに `count` 行進む。
@@ -309,16 +314,27 @@ private struct InsertedReader<Blocks: InsertedBlocks> {
   }
 }
 
-/// 2 つの塊の列の差し込んだ行が、読む向き（`step` が 1 なら先頭から、−1 なら末尾から）に続けて同じ（境と指す行）数
+/// 2 つの差し込んだ行の参照が、同じ出どころ（`sameSources[source]` が真）の同じ行か、両方詰め物か。
+private func insertedMatches(
+  _ a: RowLayout.InsertedRef?, _ b: RowLayout.InsertedRef?, sameSources: [Bool]
+) -> Bool {
+  guard a == b else { return false }
+  guard let a else { return true }
+  return a.source < sameSources.count && sameSources[a.source]
+}
+
+/// 2 つの塊の列の差し込んだ行が、読む向き（`step` が 1 なら先頭から、−1 なら末尾から）に続けて同じ（境と指す出どころと行）数
 /// （`limit` まで）。塊ごとに、行を続けて比べる。
 private func commonInserted<A: InsertedBlocks, B: InsertedBlocks>(
-  _ a: A, _ b: B, step: Int, limit: Int
+  _ a: A, _ b: B, step: Int, limit: Int, sameSources: [Bool]
 ) -> Int {
   var (x, y, count) = (InsertedReader(a, step: step), InsertedReader(b, step: step), 0)
   while count < limit, x.load(), y.load(), x.boundary == y.boundary {
     let length = min(x.unread.count, y.unread.count, limit - count)
     var same = 0
-    while same < length, x.source(same) == y.source(same) { same += 1 }
+    while same < length, insertedMatches(x.target(same), y.target(same), sameSources: sameSources) {
+      same += 1
+    }
     count += same
     guard same == length else { break }
     x.advance(same)

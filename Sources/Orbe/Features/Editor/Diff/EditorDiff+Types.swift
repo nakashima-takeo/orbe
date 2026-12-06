@@ -36,6 +36,7 @@ extension EditorDiff {
   enum Kind: Hashable {
     case workingTree
     case staged
+    case allChanges
     /// PR。PR ごとの状態そのものを持ち、識別は状態の key（手元のリポジトリと PR の同一性）——状態を手にしている者
     /// だけが開ける。コミットは識別に入れない——PR に push があっても同じ diff のまま。
     case pullRequest(PullRequestState)
@@ -48,14 +49,14 @@ extension EditorDiff {
     /// この種類の diff を出す画面。
     var screen: EditorScreen {
       switch self {
-      case .workingTree, .staged: .changes
+      case .workingTree, .staged, .allChanges: .changes
       case .pullRequest: .pullRequest
       }
     }
 
     static func == (lhs: Kind, rhs: Kind) -> Bool {
       switch (lhs, rhs) {
-      case (.workingTree, .workingTree), (.staged, .staged): true
+      case (.workingTree, .workingTree), (.staged, .staged), (.allChanges, .allChanges): true
       case (.pullRequest(let a), .pullRequest(let b)): a.key == b.key
       default: false
       }
@@ -68,6 +69,7 @@ extension EditorDiff {
       case .pullRequest(let state):
         hasher.combine(2)
         hasher.combine(state.key)
+      case .allChanges: hasher.combine(3)
       }
     }
   }
@@ -144,5 +146,38 @@ extension EditorDiff {
   struct SideTexts: Equatable {
     let old: String?
     let new: String?
+  }
+
+  /// 今の並びの計画——2 層（作業ツリー・ステージ済み・PR・`HEAD == index` のすべての変更）か 3 層（すべての変更）。
+  /// 並びの適用・可視行・位置引き継ぎ・行の移動・最初の変更への移動・追いつき判定のすべてがこの型を網羅 `switch` する。
+  enum RowPlan: Equatable {
+    case twoWay(hunks: [LineHunk], newSide: DiffRows.Side)
+    case layered(segments: [DiffLayers.Segment], newSide: DiffRows.Side)
+
+    var newSide: DiffRows.Side {
+      switch self {
+      case .twoWay(_, let side), .layered(_, let side): side
+      }
+    }
+
+    /// 畳み計算・最初の変更への移動に使う、古い側 ↔ 新しい側の変更区間列。
+    var changeHunks: [LineHunk] {
+      switch self {
+      case .twoWay(let hunks, _): hunks
+      case .layered(let segments, _):
+        segments.map { LineHunk(old: $0.head, new: $0.worktree) }
+      }
+    }
+  }
+
+  /// 解決済みの両側・3 層状態の排他表現（2 層⇄3 層遷移時に旧状態が残らないように 1 箇所で持つ）。
+  enum ResolvedState {
+    case none
+    case document(base: String)
+    case documentReplacing
+    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool)
+    case layeredDocument(head: String?, index: String?, stagedHunks: [LineHunk])
+    case layeredRevisions(
+      head: String?, index: String, worktree: String?, segments: [DiffLayers.Segment])
   }
 }

@@ -52,6 +52,87 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(ScmChanges.count(status), changes.count)
   }
 
+  /// 合わせた列 `all` は 2 区分をパス順に 1 件ずつへまとめ、状態の字を競合・作業ツリー存否・`existsInHead` から決める。
+  func testAllColumnDerivesBadgesFromHeadAndWorktree() {
+    let zero = String(repeating: "0", count: 40)
+    func line(_ xy: String, _ modes: String, _ path: String) -> String {
+      "1 \(xy) N... \(modes) \(zero) \(zero) \(path)"
+    }
+    func conflict(_ xy: String, _ modes: String, _ path: String) -> String {
+      "u \(xy) N... \(modes) \(zero) \(zero) \(zero) \(path)"
+    }
+    let tokens = [
+      line("AM", "000000 100644 100644", "am.txt"),
+      line("AD", "000000 100644 000000", "ad.txt"),
+      line("D.", "100644 000000 000000", "du.txt"), "? du.txt",
+      line(".A", "000000 100644 100644", "intent.txt"),
+      line("A.", "000000 100644 100644", "added.txt"),
+      "? untracked.txt",
+      line("MD", "100644 100644 000000", "md.txt"),
+      line("MM", "100644 100644 100644", "mm.txt"),
+      "2 RM N... 100644 100644 100644 \(zero) \(zero) R100 rm.txt", "old.txt",
+      conflict("DD", "100644 000000 000000 000000", "conflict-dd.txt"),
+      conflict("AA", "000000 100644 100644 100644", "conflict-aa.txt"),
+    ]
+    let parsed = GitStatus.parse(Data((tokens.joined(separator: "\u{0}") + "\u{0}").utf8))
+    let changes = ScmChanges.build(parsed)
+    XCTAssertEqual(changes.count, 11)
+    XCTAssertEqual(ScmChanges.count(parsed), 11)
+    let badges = Dictionary(uniqueKeysWithValues: changes.all.map { ($0.path, $0.badge) })
+    XCTAssertEqual(
+      badges,
+      [
+        "am.txt": .added, "ad.txt": .deleted, "du.txt": .modified, "intent.txt": .added,
+        "added.txt": .added, "untracked.txt": .untracked, "md.txt": .deleted, "mm.txt": .modified,
+        "rm.txt": .modified, "conflict-dd.txt": .conflicted, "conflict-aa.txt": .conflicted,
+      ])
+    XCTAssertEqual(changes.file(inAll: "ad.txt")?.opensAsFile, false)
+    XCTAssertEqual(changes.file(inAll: "du.txt")?.opensAsFile, true)
+    XCTAssertEqual(changes.file(inAll: "rm.txt")?.row.originalPath, "old.txt")
+    XCTAssertNil(changes.file(inAll: "missing.txt"))
+  }
+
+  /// 一覧の集合ハッシュは、ステージ・解除でファイル集合が変わらない間は「すべての変更」で同じ値を保つ。
+  func testAllChangesSetHashStaysUnchangedWhenStagingDoesNotChangeTheFileSet() {
+    let before = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(nil, .modified),
+          "b.txt": entry(nil, .modified),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    let afterStage = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(.modified, nil),
+          "b.txt": entry(nil, .modified),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    XCTAssertEqual(
+      before.fileSetKey(for: .allChanges), afterStage.fileSetKey(for: .allChanges),
+      "集合が変わらなければ同じハッシュ")
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .section(.staged)), afterStage.fileSetKey(for: .section(.staged)))
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .section(.changes)), afterStage.fileSetKey(for: .section(.changes)))
+
+    let added = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(.modified, nil),
+          "b.txt": entry(nil, .modified),
+          "c.txt": entry(nil, .untracked),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    let removed = ScmChanges.build(
+      GitStatus(
+        entries: ["b.txt": entry(nil, .modified)],
+        untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .allChanges), added.fileSetKey(for: .allChanges),
+      "ファイルが増えればハッシュが変わる")
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .allChanges), removed.fileSetKey(for: .allChanges),
+      "ファイルが減ればハッシュが変わる")
+  }
+
   /// 「ファイルを開く」が押せるのは、作業ツリーにファイルとして在る行だけ——作業ツリーに無い競合（`DD`・競合中に消した
   /// `UU`）・rename の後に消したファイルとサブモジュールの行（ステージ済みも変更も）は開けない。シンボリックリンク・ファイルに
   /// 置き換えたサブモジュール・index から外して作業ツリーに残したファイル（`?` 行が出る場合）は開ける。
@@ -164,7 +245,7 @@ final class ScmRowsTests: OrbeTestCase {
       let changes = ScmChanges.build(
         GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
       let layout = ScmLayout.build(changes, filter: "")
-      guard let row = layout.index[ScmRowID(section: .changes, path: nil)] else { return [] }
+      guard let row = layout.index[.section(.changes)] else { return [] }
       view.show(layout.items[row], language: .en, emoji: nil)
       guard case .header(let header) = view.content else { return [] }
       return header.buttons.map(\.isEnabled)
@@ -182,9 +263,14 @@ final class ScmRowsTests: OrbeTestCase {
   /// 無ければ「一致するファイルがありません。」）。絞り込みは、大文字小文字を区別せず、パスに絞り込みの文字列を含むファイルを
   /// 残す。注記の行は選べない。
   func testBothHeadersAlwaysShowAndRowlessSectionsGetANote() {
-    let changes = ScmChanges(
-      staged: [], changes: ScmChanges.build(status).changes.filter { $0.path.hasPrefix("src/") },
-      head: nil, stagedVersions: [:])
+    let srcEntries = status.entries.filter { $0.key.hasPrefix("src/") }.mapValues {
+      GitStatus.Entry(
+        staged: nil, unstaged: $0.unstaged, originalPath: $0.originalPath,
+        unstagedSubmodule: $0.unstagedSubmodule, workingTree: $0.workingTree,
+        existsInHead: $0.existsInHead)
+    }
+    let changes = ScmChanges.build(
+      GitStatus(entries: srcEntries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
     func rows(_ layout: ScmLayout) -> [ScmLayout.Item] { layout.items }
     let file = { (path: String) in
       ScmLayout.Item.file(.changes, changes.changes.first { $0.path == path }!)
@@ -194,24 +280,31 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(
       rows(layout),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk),
         file("src/a2.swift"), file("src/a10.swift"), file("src/b.swift"),
       ])
-    XCTAssertNil(layout.id(at: 1), "注記の行は選べない")
-    XCTAssertNil(layout.index.first { $0.value == 1 })
+    XCTAssertEqual(layout.id(at: 0), .allChanges)
+    XCTAssertNil(layout.id(at: 2), "注記の行は選べない")
+    XCTAssertNil(layout.index.first { $0.value == 2 })
     XCTAssertEqual(
       rows(ScmLayout.build(changes, filter: "A1")),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk), file("src/a10.swift"),
-      ])
+      ], "総件数は絞り込みに依らない")
     XCTAssertEqual(
       rows(ScmLayout.build(changes, filter: "zzz")),
       [
+        .allChanges(count: 3),
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk), .note(.changes, .noMatches),
       ])
+    let emptyLayout = ScmLayout.build(.empty, filter: "")
+    XCTAssertEqual(emptyLayout.items.first, .allChanges(count: 0), "件数 0 でも「すべての変更」行を出す")
+    XCTAssertEqual(emptyLayout.index[.allChanges], 0)
   }
 
   /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。

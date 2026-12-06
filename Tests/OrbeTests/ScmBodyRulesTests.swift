@@ -29,13 +29,38 @@ final class ScmBodyRulesTests: OrbeTestCase {
     EditorDiff.Key(root: root, path: path, kind: kind)
   }
 
+  func testDefaultListAndCanShowDependOnTotalCountForAllChanges() {
+    XCTAssertNil(ScmBodyRules.defaultList(.empty))
+    XCTAssertEqual(ScmBodyRules.defaultList(changes(staged: ["a"])), .allChanges)
+    XCTAssertEqual(ScmBodyRules.defaultList(changes(changed: ["b"])), .allChanges)
+    XCTAssertFalse(ScmBodyRules.canShow(.allChanges, in: .empty))
+    XCTAssertTrue(ScmBodyRules.canShow(.allChanges, in: changes(staged: ["a"])))
+    XCTAssertTrue(ScmBodyRules.canShow(.section(.staged), in: .empty), "区分の一覧は空でも可")
+    XCTAssertTrue(ScmBodyRules.canShow(.section(.changes), in: .empty))
+  }
+
   func testTheReturnListIsTheFilesSectionOrElseTheDefault() {
     let changes = changes(staged: ["a"], changed: ["b"])
     XCTAssertEqual(
       ScmBodyRules.returnList(of: key("a", .staged), in: changes), .section(.staged))
     XCTAssertEqual(
-      ScmBodyRules.returnList(of: key("a", .workingTree), in: changes), .section(.changes),
-      "行の無いファイルは既定の一覧へ戻る")
+      ScmBodyRules.returnList(of: key("a", .workingTree), in: changes), .allChanges,
+      "行の無いファイルは既定の一覧（「すべての変更」）へ戻る")
+    XCTAssertNil(ScmBodyRules.returnList(of: key("a", .workingTree), in: .empty))
+  }
+
+  func testSingleKeyPrefersWorkingTreeForAllChangesAndKeepsSectionKinds() {
+    let changes = changes(staged: ["both", "staged"], changed: ["both", "unstaged"])
+    XCTAssertEqual(
+      ScmBodyRules.singleKey(of: key("both", .allChanges), in: changes), key("both", .workingTree))
+    XCTAssertEqual(
+      ScmBodyRules.singleKey(of: key("unstaged", .allChanges), in: changes),
+      key("unstaged", .workingTree))
+    XCTAssertEqual(
+      ScmBodyRules.singleKey(of: key("staged", .allChanges), in: changes), key("staged", .staged))
+    XCTAssertEqual(
+      ScmBodyRules.singleKey(of: key("both", .staged), in: changes), key("both", .staged),
+      "区分の一覧の区画はそのまま")
   }
 
   func testFollowingMovesToTheOtherSectionOnlyWhenTheFileLeftItsOwn() {
@@ -51,15 +76,26 @@ final class ScmBodyRulesTests: OrbeTestCase {
     XCTAssertNil(
       ScmBodyRules.follow(key("a", .workingTree), from: changes(staged: ["a"]), to: staged),
       "前の区分の中身でも「変更」の区分に無かった")
+    // 逆向き（ステージ解除）と両区分（MM）からのステージ追従
+    XCTAssertEqual(
+      ScmBodyRules.follow(key("a", .staged), from: staged, to: before), key("a", .workingTree),
+      "ステージ解除で「変更」へ移れば作業ツリー diff へ追従")
+    let both = changes(staged: ["a"], changed: ["a", "b"])
+    XCTAssertEqual(
+      ScmBodyRules.follow(key("a", .workingTree), from: both, to: staged), key("a", .staged),
+      "両区分にあったファイルをステージしきって「変更」から抜ければステージ済みへ追従")
   }
 
   func testAListsFilesAreItsSectionsFilesAsThatSectionsKind() {
-    let changes = changes(staged: ["b", "a"], changed: ["c"])
+    let changes = changes(staged: ["b", "a"], changed: ["b", "c"])
+    XCTAssertEqual(
+      ScmBodyRules.files(of: .allChanges, root: root, in: changes),
+      [key("a", .allChanges), key("b", .allChanges), key("c", .allChanges)])
     XCTAssertEqual(
       ScmBodyRules.files(of: .section(.staged), root: root, in: changes),
       [key("a", .staged), key("b", .staged)])
     XCTAssertEqual(
       ScmBodyRules.files(of: .section(.changes), root: root, in: changes),
-      [key("c", .workingTree)])
+      [key("b", .workingTree), key("c", .workingTree)])
   }
 }

@@ -2,6 +2,34 @@ import AppKit
 
 /// 変更の列の行の描き方。
 extension ScmRowView {
+  /// 「すべての変更」の行（帯 20、padding 0 8）: 一覧アイコン 14・間 6・名前 12（選んでいれば primary、ほかは secondary）・
+  /// 右端に件数のバッジ（最小幅 17・高さ 15・丸）。
+  func draw(_ all: AllChanges, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
+    let band = self.band
+    let pad = Theme.Layout.editorScmFilePadX
+    let gap = Theme.Layout.editorScmFileGap
+    let glyph = Theme.Layout.editorScmAllGlyph
+    let color = isSelected ? colors.primary : colors.secondary
+    RowGlyphShape.viewAsList.draw(
+      in: NSRect(x: pad, y: snap(band.midY - glyph / 2), width: glyph, height: glyph), color,
+      in: context)
+    let countWidth = max(
+      Theme.Layout.editorScmCountMin,
+      snap(all.count.width, .up) + Theme.Layout.editorScmCountPadX * 2)
+    let height = Theme.Layout.editorScmCountHeight
+    let badge = NSRect(
+      x: band.maxX - pad - countWidth, y: snap(band.midY - height / 2), width: countWidth,
+      height: height)
+    fill(badge, radius: height / 2, scm.count, in: context)
+    all.count.draw(
+      at: snap(badge.midX - all.count.width / 2), top: centered(all.count, in: badge),
+      colors.secondary, context)
+    let nameX = pad + glyph + gap
+    all.label.draw(
+      at: nameX, top: centered(all.label, in: band), width: max(0, badge.minX - gap - nameX),
+      color, context)
+  }
+
   /// 区分の見出し（帯 22、padding 0 4 0 8）: 名前 11 semibold（ステージ済みは primary、変更は secondary。乗れば primary）・
   /// 間 6・件数のバッジ（最小幅 17・高さ 15・丸。ステージ済みはアクセントの地と字）・右端に一括操作。
   func draw(_ header: Header, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {

@@ -31,7 +31,17 @@ extension L10n {
       "このパスは HEAD にも index にもないため、差分を表示できません",
       "Can't show the diff: the path is neither in HEAD nor in the index"
     ),
+    .editorDiffNowhereAllChanges: (
+      "このパスは HEAD・index・作業ツリーのいずれにもないため、差分を表示できません",
+      "Can't show the diff: the path is not in HEAD, the index, or the working tree"
+    ),
     .editorDiffFoldOne: ("未変更の %lld 行を表示", "Show %lld unchanged line"),
     .editorDiffFoldOther: ("未変更の %lld 行を表示", "Show %lld unchanged lines"),
+    .editorDiffStepStagedRange: ("HEAD → index", "HEAD → index"),
+    .editorDiffStepUnstaged: ("未ステージ", "Unstaged"),
+    .editorDiffStepUnstagedRange: ("index → 作業ツリー", "index → working tree"),
+    .editorDiffStepReadOnly: ("読み取り専用", "Read-only"),
+    .editorDiffStepEditableSide: ("右で編集可", "Editable on right"),
+    .editorDiffStepEditableInline: ("編集可", "Editable"),
   ]
 }

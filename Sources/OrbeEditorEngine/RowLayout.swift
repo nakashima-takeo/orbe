@@ -28,6 +28,8 @@ struct RowLayout: Sendable {
     case zone(ObjectIdentifier)
     /// 相手の面の絵の差し込み（同一性）と同じ高さの空き。
     case gap(ObjectIdentifier)
+    /// 行の境に置く非インタラクティブな全幅の飾り帯（`SurfacePresentation.rowBands` の番号）。
+    case band(Int)
   }
 
   /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
@@ -48,9 +50,10 @@ struct RowLayout: Sendable {
   private(set) var insertedCount = 0
   /// 塊 `i` より前の塊の高さの合計（`prefix[i]`。要素は塊の数 + 1）。
   private(set) var prefix: [Double] = [0]
-  /// 絵の差し込みを持つか・相手と同じ高さの空きを持つか。
+  /// 絵の差し込み・相手と同じ高さの空き・行の境の飾り帯を持つか。
   private(set) var hasZones = false
   private(set) var hasGaps = false
+  private(set) var hasRowBands = false
   /// 行の頭の印を出せる行（区間か差し込んだ行）を持つか。
   private(set) var hasLeadingMarks = false
   /// 絵の差し込みの同一性 → 塊の番号。
@@ -114,14 +117,17 @@ struct RowLayout: Sendable {
     self.wrapping = wrapping
     settleHeights()
     zoneBlocks = [:]
+    hasGaps = false
+    hasRowBands = false
     for (index, content) in contents.enumerated() {
-      if case .zone(let id) = content { zoneBlocks[id] = index }
+      switch content {
+      case .zone(let id): zoneBlocks[id] = index
+      case .gap: hasGaps = true
+      case .band: hasRowBands = true
+      case .lines: break
+      }
     }
     hasZones = !zoneBlocks.isEmpty
-    hasGaps = contents.contains {
-      if case .gap = $0 { return true }
-      return false
-    }
     hasLeadingMarks =
       spans.contains { $0.markGroup != nil }
       || contents.contains {
@@ -232,16 +238,7 @@ struct RowLayout: Sendable {
 
   /// 最後の区間を除く区間と差し込んだ行の番号の最大を出し直す。
   private mutating func settleNumbers() {
-    var result = 0
-    for content in contents {
-      guard case .lines(let lines) = content else { continue }
-      for line in lines { result = max(result, line.line.map { $0 + 1 } ?? 0) }
-    }
-    for (span, next) in zip(spans, spans.dropFirst()) {
-      guard let number = span.otherNumber, next.line > span.line else { continue }
-      result = max(result, number + next.line - 1 - span.line)
-    }
-    settledNumberMax = result
+    settledNumberMax = Self.settledNumberMax(contents: contents, spans: spans)
   }
 }
 

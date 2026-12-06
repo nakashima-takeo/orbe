@@ -45,8 +45,8 @@ extension EditorPaneView {
     guard let session = group?.editor else { return }
     let changes = scm.changes
     if let held = session.heldDiffList(on: .changes) {
-      if session.diff(on: .changes) == nil, case .section(let section) = held.id,
-        previous.fileSetKeys[section] != changes.fileSetKeys[section]
+      if session.diff(on: .changes) == nil,
+        previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id)
       {
         held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
       }
@@ -74,21 +74,26 @@ extension EditorPaneView {
         || focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes))
   }
 
-  /// 行を開く——区分の見出しはその区分の一覧、ファイルの行はその個別（保持している一覧は、そのファイルの戻り先なら残す）。
-  /// Changes の画面を選ぶ。開けなければ beep し、画面を選ばない。左の列の選択は、列が自分で動かしたまま。本文へ焦点を移す
+  /// 行を開く——「すべての変更」と区分の見出しはその一覧、ファイルの行はその個別（保持している一覧は、そのファイルの戻り先なら
+  /// 残す）。Changes の画面を選ぶ。開けなければ beep し、画面を選ばない。左の列の選択は、列が自分で動かしたまま。本文へ焦点を移す
   /// 開き方でなければ焦点に触らない（列に残る。遅れて走るキーの開きが、その間に人が移した焦点を奪わない）。
   func openScmRow(_ id: ScmRowID, _ opening: ScmPanel.Opening) {
     guard let group else { return }
     do {
-      if let key = scm.diffKey(of: id) {
+      switch id {
+      case .allChanges:
+        try showScmList(.allChanges)
+      case .section(let section):
+        try showScmList(.section(section))
+      case .file(let section, let path):
+        let key = EditorDiff.Key(root: scm.root, path: path, kind: section.diffKind)
         try group.editor.openDiff(key, keeping: returnList(of: key))
-      } else {
-        try showScmList(.section(id.section))
       }
     } catch {
       NSSound.beep()
       return
     }
+    diffAwaitingRow = nil
     group.editor.selectScreen(.changes)
     focusBodyIfAsked(opening)
   }
@@ -117,7 +122,7 @@ extension EditorPaneView {
       NSSound.beep()
       return
     }
-    _ = scm.reveal(ScmBodyRules.row(of: id))
+    revealListRow(id)
     group.editor.selectScreen(id.screen)
     focusBodyIfAsked(opening)
   }

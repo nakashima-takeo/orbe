@@ -17,8 +17,14 @@ extension FrameBuilder {
       let segments = g.rows.segments(ofLine: row)
       let top = g.segmentTop(row, segments)
       let bottom = g.segmentTop(row, segments + blank)
+      let span = g.rows.lineSpan(ofLine: row)
+      let style = c.palette.lineStyle(span?.style)
+      if let underlay = style?.underlay {
+        drawLineBackground(.color(underlay), top: top, bottom: bottom, c)
+      }
       drawLineBackground(c.palette.gap, top: top, bottom: bottom, c)
-      guard let span = g.rows.lineSpan(ofLine: row), span.markGroup != nil else { continue }
+      if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: bottom, c) }
+      guard let span, span.markGroup != nil else { continue }
       let override = lineOverride(
         span.override, row: .document(row), group: span.markGroup, range: range, c)
       drawMarkLine(override?.mark, top: top, bottom: bottom, c)

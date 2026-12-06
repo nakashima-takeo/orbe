@@ -35,7 +35,7 @@ extension SourceControlPaneTests {
     pane.switchScreen(.changes)
     let list = pane.scmList.list
     pumpMain(until: { hosted.window.firstResponder === list }, "前提: 変更の列にフォーカス")
-    hosted.scm.select(ScmRowID(section: .changes, path: "b.txt"))
+    hosted.scm.select(.file(.changes, "b.txt"))
 
     XCTAssertTrue(pane.performKeyEquivalent(with: .key(Self.upArrow)))
     XCTAssertTrue(popup.isOpen, "ファイル行からでも開く")
@@ -68,7 +68,7 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.scm.control.operations.isEmpty }, timeout: 20, "コミット")
     pumpMain(
       until: {
-        hosted.scm.count == 0 && hosted.scm.layout.items.count == 4
+        hosted.scm.count == 0 && hosted.scm.layout.items.count == 5
           && hosted.window.firstResponder === pane.scmList.list
       }, "区分の見出しと注記の行が残り、フォーカスは列へ")
   }

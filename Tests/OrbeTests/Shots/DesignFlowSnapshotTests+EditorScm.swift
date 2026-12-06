@@ -35,7 +35,7 @@ extension DesignFlowSnapshotTests {
       (
         "open",
         {
-          panel.click(ScmRowID(section: .changes, path: "src/agent/StateHooks.swift"))
+          panel.click(.file(.changes, "src/agent/StateHooks.swift"))
           pumpMain(until: { scene.pane.showsDiff(of: "src/agent/StateHooks.swift") }, "押した行の diff")
         }
       ),

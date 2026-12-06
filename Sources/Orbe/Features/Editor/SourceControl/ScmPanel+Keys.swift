@@ -36,42 +36,52 @@ extension ScmPanel {
     static let commit = Opening(focusesText: true)
   }
 
-  /// 選んだ行を開く（区分の見出しはその区分の一覧、ファイルの行はそのファイルの個別。選択なしは開かない）。
+  /// 選んだ行を開く（「すべての変更」と区分の見出しはその一覧、ファイルの行はそのファイルの個別。選択なしは開かない）。
   func openSelection(_ opening: Opening) {
     navigation.drop()
     guard let selection else { return }
     onOpenRow(selection, opening)
   }
 
-  /// 行 `id` の diff（見出しは nil）。「ステージ済み」はステージ済み diff、「変更」は作業ツリー diff。
-  func diffKey(of id: ScmRowID) -> EditorDiff.Key? {
-    guard let path = id.path else { return nil }
-    return EditorDiff.Key(root: root, path: path, kind: id.section.diffKind)
-  }
-
-  /// diff `key` の行（作業ツリー diff は「変更」、ステージ済み diff は「ステージ済み」の、そのパスの行）。
-  func rowID(of key: EditorDiff.Key) -> ScmRowID {
-    ScmRowID(section: key.kind == .staged ? .staged : .changes, path: key.path)
+  /// diff `key` の行（作業ツリー diff は「変更」、ステージ済み diff は「ステージ済み」の、そのパスの行。ほかは nil）。
+  func rowID(of key: EditorDiff.Key) -> ScmRowID? {
+    switch key.kind {
+    case .workingTree: .file(.changes, key.path)
+    case .staged: .file(.staged, key.path)
+    case .allChanges, .pullRequest: nil
+    }
   }
 
   /// diff `key` の行のファイル（絞り込みで隠れていても引ける。行が無ければ nil）。
   func file(of key: EditorDiff.Key) -> ScmChanges.File? {
-    changes.file(in: rowID(of: key).section, path: key.path)
+    switch key.kind {
+    case .workingTree: changes.file(in: .changes, path: key.path)
+    case .staged: changes.file(in: .staged, path: key.path)
+    case .allChanges: changes.file(inAll: key.path)
+    case .pullRequest: nil
+    }
   }
 
   /// diff `key` の追加と削除の行数（根のサービスが、開いている Changes の diff について数えた値。まだ数えていなければ nil）。
   func lineCounts(of key: EditorDiff.Key) -> GitLineCounts? {
-    liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, staged: key.kind == .staged)]
+    let kind: RootFiles.CountedDiffKind
+    switch key.kind {
+    case .workingTree: kind = .workingTree
+    case .staged: kind = .staged
+    case .allChanges: kind = .allChanges
+    case .pullRequest: return nil
+    }
+    return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]
   }
 
-  /// 行 `id` が区分の中身に在れば選ぶ（区分の見出しは、区分の中身が今の status に追いついていれば在る。絞り込みで隠れていても
-  /// 選ぶ——選択表示だけが出ない）。status がまだ届かない間と、区分の中身に無いファイルは選ばない。選んだら true。
+  /// 行 `id` が一覧に在れば選ぶ（「すべての変更」と区分の見出しは行の組が 1 度できていれば常に在り、status 再構築中も選べる。
+  /// 絞り込みで隠れていても選ぶ——選択表示だけが出ない）。最初の行の組ができる前と、区分の中身に無いファイルは選ばない。
+  /// 選んだら true。
   func reveal(_ id: ScmRowID, reveals: Bool = true) -> Bool {
     let exists =
-      if let path = id.path {
-        changes.file(in: id.section, path: path) != nil
-      } else {
-        !changesArePending
+      switch id {
+      case .allChanges, .section: layout.index[id] != nil
+      case .file(let section, let path): changes.file(in: section, path: path) != nil
       }
     guard exists else { return false }
     select(id, reveals: reveals)
@@ -93,17 +103,17 @@ extension ScmPanel {
     if selection != before { navigation.didNavigate(isRepeat: isRepeat) }
   }
 
-  /// ←: ファイルの行なら、その区分の見出しへ動いて一覧を開く（間引く）。見出しでは何もしない。
+  /// ←: ファイルの行なら、その区分の見出しへ動いて一覧を開く（間引く）。「すべての変更」と見出しでは何もしない。
   func moveLeft(isRepeat: Bool) {
-    guard let selection, selection.path != nil else { return }
-    select(ScmRowID(section: selection.section, path: nil))
+    guard case .file(let section, _)? = selection else { return }
+    select(.section(section))
     navigation.didNavigate(isRepeat: isRepeat)
   }
 
-  /// →: 区分の見出しなら、その区分の最初のファイルの行へ動いて個別を開く（間引く）。
+  /// →: 区分の見出しなら、その区分の最初のファイルの行へ動いて個別を開く（間引く）。「すべての変更」とファイルの行では何もしない。
   func moveRight(isRepeat: Bool, in layout: ScmLayout) {
-    guard let selection, selection.path == nil,
-      let range = layout.fileRanges[selection.section], !range.isEmpty,
+    guard case .section(let section)? = selection,
+      let range = layout.fileRanges[section], !range.isEmpty,
       let first = layout.id(at: range.lowerBound)
     else { return }
     select(first)
@@ -163,7 +173,7 @@ extension ScmPanel {
           ? nil : layout.anchor(pressing: row, in: section)
       default: break
       }
-    case .note: break
+    case .allChanges, .note: break
     }
     return nil
   }

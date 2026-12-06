@@ -51,7 +51,7 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { scm.changes.changes.count == 1 && hosted.window.firstResponder === list },
       "前提: 変更の行があり、変更の列にフォーカス")
-    let row = ScmRowID(section: .changes, path: "a.txt")
+    let row = ScmRowID.file(.changes, "a.txt")
     let deliver = escapeThroughTheMonitor(hosted, to: list)
 
     scm.select(row)

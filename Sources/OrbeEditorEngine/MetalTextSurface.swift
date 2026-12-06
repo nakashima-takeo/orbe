@@ -72,12 +72,12 @@ final class MetalTextSurface: TextSurface {
   var writtenRows: Int?
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
-  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころから引いたもの
-  /// （→ `InsertedSource`。どれも並びと一緒に置く）。
-  weak var rowSource: (any SurfaceRowSource)?
+  /// 差し込んだ行の出どころの弱参照配列と、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころごとの写し・
+  /// 折り返しメモ（→ `InsertedSource`。どれも並びと一緒に置く）。
+  var rowSources: [WeakRowSource] = []
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
   weak var foldTarget: (any SurfaceFoldTarget)?
-  var inserted = InsertedSource()
+  var inserted: [InsertedSource] = []
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
   var leadingMarkDrag: LeadingMarkDrag?
@@ -87,6 +87,8 @@ final class MetalTextSurface: TextSurface {
   /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
   var foldBandHover: Int?
   var foldBandIcons: FoldBandIcons?
+  /// 行の境の飾り帯のアイコン画素。
+  var rowBandIcons: [ZonePixels?] = []
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -274,6 +276,9 @@ final class MetalTextSurface: TextSurface {
     write { $0.palette = palette }
     zonesAppearanceDidChange()
     if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
+    if presentation.rowBands.contains(where: { $0.leading?.icon != nil }) || !rowBandIcons.isEmpty {
+      paintRowBands()
+    }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()
@@ -339,6 +344,12 @@ final class MetalTextSurface: TextSurface {
   func snapshot() -> CGImage? {
     place?.snapshot()
   }
+}
+
+/// 差し込んだ行の出どころを弱く保持する枠（diff 終了後に古い版を握り続けない）。
+@MainActor
+struct WeakRowSource {
+  weak var value: (any SurfaceRowSource)?
 }
 
 /// アクセシビリティの「点滅しない挿入ポイント」。独自のキャレットを描くアプリはこれに従う。

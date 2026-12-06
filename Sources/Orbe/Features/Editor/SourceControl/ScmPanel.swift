@@ -252,8 +252,8 @@ final class ScmPanel {
       if let changes {
         previous = self.changes
         self.changes = changes
-        if let selection, let path = selection.path,
-          changes.file(in: selection.section, path: path) == nil
+        if case .file(let section, let path)? = selection,
+          changes.file(in: section, path: path) == nil
         {
           self.selection = nil
         }

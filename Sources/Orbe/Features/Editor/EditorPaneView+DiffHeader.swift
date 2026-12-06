@@ -39,7 +39,9 @@ extension EditorPaneView {
     case .openFile: open(key.url, as: .pinned)
     case .back: backToList(from: key)
     case .path:
-      if (try? openDiff(key)) == nil { NSSound.beep() }
+      let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
+      let kept = shownScmList ?? returnList(of: single)
+      if (try? openDiff(single, keeping: kept)) == nil { NSSound.beep() }
     case .toggle: break
     }
   }
@@ -50,7 +52,7 @@ extension EditorPaneView {
       return session.closeDiff(on: .changes)
     }
     guard (try? showScmList(id)) != nil else { return NSSound.beep() }
-    _ = scm.reveal(ScmBodyRules.row(of: id))
+    revealListRow(id)
   }
 
   /// PR の差分のファイル `key` の確認済みを付け外しする（差分が持つ PR ごとの状態へ書く）。

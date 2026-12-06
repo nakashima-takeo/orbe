@@ -71,8 +71,8 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.pane.shell.currentItem == nil }, "左の列を開くと消える")
   }
 
-  /// 押すと 2 区分の一覧が出て、開いたときの選択は本体の diff の行。↓ は次の区分の親の行にも止まる。行を押すと、その diff が
-  /// 本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧でもその行が選ばれる。
+  /// 押すと「すべての変更」と 2 区分の一覧が出て、開いたときの選択は本体の diff の行。↓ は次の区分の親の行にも止まる。行を
+  /// 押すと、その diff が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧でもその行が選ばれる。
   func testTheListShowsBothSectionsAndOpensTheChosenDiff() throws {
     let hosted = try changedFilesHost()
     closeSidebar(hosted)
@@ -81,15 +81,17 @@ extension SourceControlPaneTests {
     XCTAssertTrue(itemList.isOpen)
     XCTAssertTrue(hosted.pane.focusIsInItemList)
     let rows = try XCTUnwrap(itemList.content?.rows)
-    XCTAssertEqual(rows.count, 5)
+    XCTAssertEqual(rows.count, 6)
     let language = hosted.pane.localization.language
     XCTAssertEqual(
-      rows.row(at: 0), .parent(title: L10n.string(.editorScmStaged, language), count: 1))
+      rows.row(at: 0), .parent(title: L10n.string(.editorScmAllChanges, language), count: 3))
     XCTAssertEqual(
-      rows.row(at: 2), .parent(title: L10n.string(.editorScmChanges, language), count: 2))
-    XCTAssertEqual(fileRow(hosted, 1)?.directory, "src")
-    XCTAssertEqual(fileRow(hosted, 1)?.badge, .added)
-    XCTAssertEqual([3, 4].compactMap { fileRow(hosted, $0)?.name }, ["a.txt", "b.txt"])
+      rows.row(at: 1), .parent(title: L10n.string(.editorScmStaged, language), count: 1))
+    XCTAssertEqual(
+      rows.row(at: 3), .parent(title: L10n.string(.editorScmChanges, language), count: 2))
+    XCTAssertEqual(fileRow(hosted, 2)?.directory, "src")
+    XCTAssertEqual(fileRow(hosted, 2)?.badge, .added)
+    XCTAssertEqual([4, 5].compactMap { fileRow(hosted, $0)?.name }, ["a.txt", "b.txt"])
     XCTAssertEqual(
       itemList.selection, hosted.pane.diff.map { AnyHashable($0.id) }, "本体の diff の行を選ぶ")
 
@@ -97,12 +99,12 @@ extension SourceControlPaneTests {
     XCTAssertEqual(
       itemList.selection, AnyHashable(DiffListID.section(.changes)), "親の行に止まる")
 
-    click(hosted, row: 4)
+    click(hosted, row: 5)
     let chosen = EditorDiff.Key(root: hosted.repo.root, path: "b.txt", kind: .workingTree)
     XCTAssertEqual(hosted.pane.diff?.id, chosen)
     XCTAssertFalse(itemList.isOpen)
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: "b.txt"))
+    XCTAssertEqual(hosted.scm.selection, .file(.changes, "b.txt"))
     guard case .diff(let subject)? = hosted.pane.shell.currentItem else {
       return XCTFail("ボタンは残る")
     }
@@ -121,7 +123,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.itemList.isOpen)
 
     try hosted.repo.write("c.txt", "more\n")
-    pumpMain(until: { hosted.pane.itemList.rowCount == 6 }, "開いたままの一覧に行が増える")
+    pumpMain(until: { hosted.pane.itemList.rowCount == 7 }, "開いたままの一覧に行が増える")
     XCTAssertTrue(hosted.pane.itemList.isOpen)
 
     hosted.pane.toggleSidebar()
@@ -129,23 +131,34 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.pane.shell.currentItem)
   }
 
-  /// 親の行を押すと、その区分の一覧が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧ではその区分の見出しが
-  /// 選ばれる。ボタンは区分の一覧の名前を示し、もう一度開くと、選択はその親の行。
+  /// 親の行を押すと、その一覧（「すべての変更」または区分の一覧）が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧
+  /// でも対応する行が選ばれる。ボタンは一覧の名前を示し、もう一度開くと、選択はその親の行。
   func testAParentRowShowsItsSectionsList() throws {
     let hosted = try changedFilesHost()
     closeSidebar(hosted)
     hosted.pane.shell.toggleItemList()
     let itemList = hosted.pane.itemList
 
-    click(hosted, row: 2)
+    click(hosted, row: 3)
     XCTAssertNil(hosted.pane.diff)
     XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
     XCTAssertFalse(itemList.isOpen)
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
-    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+    XCTAssertEqual(hosted.scm.selection, .section(.changes))
     XCTAssertEqual(hosted.pane.shell.currentItem, .list(.section(.changes)), "ボタンは一覧を示す")
 
     hosted.pane.shell.toggleItemList()
     XCTAssertEqual(itemList.selection, AnyHashable(DiffListID.section(.changes)))
+
+    click(hosted, row: 0)
+    XCTAssertNil(hosted.pane.diff)
+    XCTAssertEqual(hosted.pane.shownScmList, .allChanges)
+    XCTAssertFalse(itemList.isOpen)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
+    XCTAssertEqual(hosted.pane.shell.currentItem, .list(.allChanges), "ボタンは「すべての変更」を示す")
+
+    hosted.pane.shell.toggleItemList()
+    XCTAssertEqual(itemList.selection, AnyHashable(DiffListID.allChanges))
   }
 }

@@ -334,7 +334,7 @@ final class LineWrapPerfTests: EngineTestCase {
           line: bodyLines,
           content: .lines((bodyLines..<count).map { InsertedLine(line: $0, style: 1) })))
     }
-    return SurfaceRows(insertions: insertions, source: source)
+    return SurfaceRows(insertions: insertions, sources: [source])
   }
 
   /// `text` の先頭から、UTF-8 で `bytes` バイトを超えない最も長い部分。

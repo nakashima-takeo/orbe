@@ -63,8 +63,8 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertNil(staged.failure)
     XCTAssertEqual(entry(staged, "a.txt"), GitStatus.Entry(staged: .modified, unstaged: nil))
     XCTAssertEqual(entry(staged, "gone.txt"), gone(staged: .deleted, unstaged: nil))
-    XCTAssertEqual(entry(staged, "new/inner.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
-    XCTAssertEqual(entry(staged, ":colon.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(staged, "new/inner.txt"), addedEntry)
+    XCTAssertEqual(entry(staged, ":colon.txt"), addedEntry)
     XCTAssertEqual(
       entry(staged, "moved.txt"),
       GitStatus.Entry(staged: .renamed, unstaged: nil, originalPath: "old.txt"))
@@ -81,10 +81,9 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertNil(unstaged.failure)
     XCTAssertEqual(entry(unstaged, "a.txt"), GitStatus.Entry(staged: nil, unstaged: .modified))
     XCTAssertEqual(entry(unstaged, "gone.txt"), gone(staged: nil, unstaged: .deleted))
+    XCTAssertEqual(entry(unstaged, ":colon.txt"), untrackedEntry)
     XCTAssertEqual(
-      entry(unstaged, ":colon.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked))
-    XCTAssertEqual(
-      entry(unstaged, "moved.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked),
+      entry(unstaged, "moved.txt"), untrackedEntry,
       "rename の行の解除は元パスの削除の側も解く")
     XCTAssertEqual(
       entry(unstaged, "old.txt"), gone(staged: nil, unstaged: .deleted),
@@ -157,7 +156,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(
       entry(staged, "moved.txt"),
       GitStatus.Entry(staged: .renamed, unstaged: nil, originalPath: "old.txt"))
-    XCTAssertEqual(entry(staged, "old.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked))
+    XCTAssertEqual(entry(staged, "old.txt"), untrackedEntry)
 
     try repo.write("moved.txt", body + "edited again\n")
     pumpMain(until: { files.status?.entries["moved.txt"]?.unstaged == .modified }, "編集が「変更」に出る")
@@ -263,7 +262,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     let undone = finish(files) { files.undoLastCommit(head: .movedByOwnWrite, completion: $0) }
     XCTAssertNil(undone.failure)
     XCTAssertEqual(repo.head(), first)
-    XCTAssertEqual(entry(undone, "b.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(undone, "b.txt"), addedEntry)
     XCTAssertEqual(undone.statusAtCompletion?.branch?.commit, first)
 
     XCTAssertTrue(repo.git(["commit", "-qm", "second again"]).isSuccess)
@@ -273,7 +272,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(
       root.statusAtCompletion?.branch, GitStatus.Branch(name: "main", commit: nil, upstream: nil),
       "初回コミット前に戻る")
-    XCTAssertEqual(entry(root, "a.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(root, "a.txt"), addedEntry)
   }
 
   /// ユーザーの hook（pre-commit）と署名の設定はそのまま効く。
@@ -395,3 +394,6 @@ extension RootFilesWritesTests {
 private func gone(staged: GitStatus.Change?, unstaged: GitStatus.Change?) -> GitStatus.Entry {
   GitStatus.Entry(staged: staged, unstaged: unstaged, workingTree: .absent)
 }
+
+private let addedEntry = GitStatus.Entry(staged: .added, unstaged: nil, existsInHead: false)
+private let untrackedEntry = GitStatus.Entry(staged: nil, unstaged: .untracked, existsInHead: false)

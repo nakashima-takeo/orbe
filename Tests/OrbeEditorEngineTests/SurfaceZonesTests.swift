@@ -81,7 +81,7 @@ final class SurfaceZonesTests: EngineTestCase {
         insertions: [RowInsertion(line: 30, content: .lines(upper))]
           + zones.map { RowInsertion(line: 30, content: .zone($0)) }
           + [RowInsertion(line: 30, content: .lines(lower))],
-        source: source)
+        sources: [source])
     }
     surface.setRows(placed([box]))
     surface.scroll(toFirstLine: 30 + 5.25)

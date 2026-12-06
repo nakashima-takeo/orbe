@@ -156,7 +156,7 @@ extension EditorDiffPerfTests {
     _ repo: TempGitRepo, _ diff: EditorDiff, path: String, text: String
   ) throws -> (cpu: Double, wall: Double) {
     let right = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
-    let hunks = try XCTUnwrap(diff.currentRows?.hunks)
+    let hunks = try XCTUnwrap(diff.appliedPlan?.changeHunks)
     let padded = try XCTUnwrap(
       hunks.first { $0.oldLines.count > $0.newLines.count }, "前提: 右に詰め物が在る")
     let pads = padded.oldLines.count - padded.newLines.count

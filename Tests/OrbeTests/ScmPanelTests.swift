@@ -180,11 +180,16 @@ final class ScmPanelTests: OrbeTestCase {
     var opened = 0
     panel.onOpenRow = { _, _ in opened += 1 }
 
-    panel.select(ScmRowID(section: .changes, path: "x2.txt"))
+    panel.select(.file(.changes, "x2.txt"))
     panel.control.stage([GitStatus.Row(path: "x2.txt", originalPath: nil)])
     pumpMain(until: { self.panel.changes.changes.count == 1 }, "x2 がステージ済みへ")
     XCTAssertNil(panel.selection)
     XCTAssertEqual(opened, 0)
+
+    panel.select(.allChanges)
+    panel.control.stage([GitStatus.Row(path: "x1.txt", originalPath: nil)])
+    pumpMain(until: { self.panel.changes.changes.isEmpty }, "x1 がステージ済みへ")
+    XCTAssertEqual(panel.selection, .allChanges, "「すべての変更」行は区分の中身が替わっても選択が外れない")
   }
 
   /// 大きな変更（数千件）のある worktree でも、行と件数は最新の status に追いつく。
@@ -226,8 +231,8 @@ final class ScmPanelTests: OrbeTestCase {
     try repo.write("sub/inner.txt", "inner\n")
     try repo.write("a.txt", "edited\n")
     show(until: { $0.changes.changes.count == 2 }, "サブモジュールと変更の行")
-    let row = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: "sub")])
-    let header = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: nil)])
+    let row = try XCTUnwrap(panel.layout.index[.file(.changes, "sub")])
+    let header = try XCTUnwrap(panel.layout.index[.section(.changes)])
     var discarding: [String] = []
     panel.onDiscard = { files in discarding += files.map(\.path) }
 
@@ -243,7 +248,7 @@ final class ScmPanelTests: OrbeTestCase {
       },
       "中でコミットしたサブモジュールの行")
     discarding = []
-    let moved = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: "sub")])
+    let moved = try XCTUnwrap(panel.layout.index[.file(.changes, "sub")])
     XCTAssertEqual(enabled(moved), [.discard: false, .stage: true], "コミットが動いた")
     panel.press(header, .discardAll, in: panel.layout)
     XCTAssertEqual(discarding, ["a.txt"], "コミットが動いた行も破棄しない")
@@ -277,7 +282,7 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertFalse(repo.git(["merge", "-q", "side"]).isSuccess, "前提: a.txt が競合する")
     try repo.write("b.txt", "edited\n")
     show(until: { $0.changes.changes.count == 2 }, "競合と変更の行")
-    let header = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: nil)])
+    let header = try XCTUnwrap(panel.layout.index[.section(.changes)])
 
     var discarding: [String] = []
     panel.onDiscard = { files in discarding += files.map(\.path) }

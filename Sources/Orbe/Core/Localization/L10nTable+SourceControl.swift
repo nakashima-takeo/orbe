@@ -3,6 +3,7 @@ import Foundation
 /// エディター面のソース管理の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let sourceControlTable: [L10nKey: (ja: String, en: String)] = [
+    .editorScmAllChanges: ("すべての変更", "All Changes"),
     .editorScmStaged: ("ステージ済み", "Staged"),
     .editorScmChanges: ("変更", "Changes"),
     .editorScmGraph: ("グラフ", "Graph"),
@@ -15,6 +16,7 @@ extension L10n {
     .editorScmListFilesOther: ("%lld ファイル", "%lld files"),
     .editorScmListEmptyStaged: ("ステージ済みの変更はありません", "No staged changes"),
     .editorScmListEmptyChanges: ("未ステージの変更はありません", "No unstaged changes"),
+    .editorScmBandShowAll: ("すべて表示", "Show All"),
     .editorScmBandUnstage: ("解除", "Unstage"),
     .editorScmBandDiscard: ("破棄", "Discard"),
     .editorScmBandStage: ("ステージ", "Stage"),

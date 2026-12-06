@@ -23,7 +23,7 @@ extension SourceControlPaneTests {
     let scm = hosted.scm
     pumpMain(
       until: {
-        scm.changes.changes.count == 2 && hosted.pane.scmList.list.rowCount == 5
+        scm.changes.changes.count == 2 && hosted.pane.scmList.list.rowCount == 6
           && scm.graphLayout.items.contains { if case .commit = $0 { true } else { false } }
       }, "変更の列とグラフの行")
     return hosted
@@ -37,7 +37,7 @@ extension SourceControlPaneTests {
       let hosted = try layersPane()
       let scm = hosted.scm
       let list = hosted.pane.scmList.list
-      let selected = ScmRowID(section: .changes, path: "a.txt")
+      let selected = ScmRowID.file(.changes, "a.txt")
       scm.select(selected)
       if inList {
         hosted.window.makeFirstResponder(list)
@@ -58,7 +58,7 @@ extension SourceControlPaneTests {
       pumpMain(until: { list.window != nil }, "\(place): 列が戻る")
       XCTAssertTrue(
         hosted.window.firstResponder === hosted.pane.focusTarget, "\(place): 戻しても焦点は奪わない")
-      let row = list.rect(ofRow: 3)
+      let row = list.rect(ofRow: 4)
       list.mouseDown(
         with: .mouse(
           .leftMouseDown, at: list.convert(NSPoint(x: 60, y: row.midY), to: nil),
@@ -138,7 +138,7 @@ extension SourceControlPaneTests {
     }
     pumpMain(
       until: { hosted.tab.group.editor.heldDiffList(on: .changes) != nil }, "前提: 既定の一覧が出る")
-    let selected = ScmRowID(section: .changes, path: "a.txt")
+    let selected = ScmRowID.file(.changes, "a.txt")
     scm.select(selected)
     scm.show(.graph)
     pumpMain(

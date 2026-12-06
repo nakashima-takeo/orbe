@@ -8,8 +8,8 @@ public struct SurfaceRows {
   public var insertions: [RowInsertion]
   /// 文書の行の区間の見え方（始まりの行の昇順）。最初の区間より上の行は、型も「もう一方の番号」も持たない。
   public var spans: [LineSpan]
-  /// 差し込んだ行が指す行の出どころ（行を指す差し込んだ行が無ければ nil でよい）。
-  public var source: (any SurfaceRowSource)?
+  /// 差し込んだ行が指す行の出どころの配列（行を指す差し込んだ行が無ければ空でよい）。
+  public var sources: [any SurfaceRowSource]
   /// 行の頭の印の知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、
   /// 面は並びを置き直さず、受け手だけを付け替える）。
   public var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
@@ -26,13 +26,14 @@ public struct SurfaceRows {
   public var foldTarget: (any SurfaceFoldTarget)?
 
   public init(
-    insertions: [RowInsertion] = [], spans: [LineSpan] = [], source: (any SurfaceRowSource)? = nil,
+    insertions: [RowInsertion] = [], spans: [LineSpan] = [],
+    sources: [any SurfaceRowSource] = [],
     leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil, folds: [Range<Int>] = [],
     foldTarget: (any SurfaceFoldTarget)? = nil
   ) {
     self.insertions = insertions
     self.spans = spans
-    self.source = source
+    self.sources = sources
     self.leadingMarkTarget = leadingMarkTarget
     self.folds = folds
     self.foldTarget = foldTarget
@@ -122,12 +123,15 @@ public struct RowInsertion: Equatable {
     /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、表示の構成が当てる行の型の地
     /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。
     case gap(SurfaceZone)
+    /// 行の境に置く非インタラクティブな全幅の飾り帯（`SurfacePresentation.rowBands` の番号）。
+    case band(Int)
 
     public static func == (lhs: Content, rhs: Content) -> Bool {
       switch (lhs, rhs) {
       case (.lines(let a), .lines(let b)): a == b
       case (.zone(let a), .zone(let b)): a === b
       case (.gap(let a), .gap(let b)): a === b
+      case (.band(let a), .band(let b)): a == b
       default: false
       }
     }
@@ -139,11 +143,15 @@ public struct RowInsertion: Equatable {
   }
 }
 
-/// 文書に無い行 1 つ——出どころ（`SurfaceRows.source`）の行を指すか、何も指さない（字の無い詰め物）。2 列の面では、出どころの
-/// 行を指す行の左の列に、その行の番号（1 始まり）を描く。
+/// 文書に無い行 1 つ——出どころ（`SurfaceRows.sources`）の行を指すか、何も指さない（字の無い詰め物）。2 列の面では、
+/// `showsNumber` が真で出どころの行を指す行の左の列に、その行の番号（1 始まり）を描く。
 public struct InsertedLine: Equatable, Sendable {
   /// 指す出どころの行（0 始まり。nil なら何も指さない）。
   public var line: Int?
+  /// 出どころの添字（`SurfaceRows.sources` の番号。`line != nil` のとき有効）。
+  public var source: Int
+  /// 2 列の面の左の列に番号を描くか。
+  public var showsNumber: Bool
   /// 行の型（`SurfacePresentation.lineStyles` の番号。nil なら型なし）。
   public var style: Int?
   /// 行の頭の印の組（nil なら印を出さない。出どころの行を指す行だけが出せる）。
@@ -151,8 +159,13 @@ public struct InsertedLine: Equatable, Sendable {
   /// 行の上書き（`SurfacePresentation.lineOverrides` の番号。nil なら上書きなし）。
   public var override: Int?
 
-  public init(line: Int? = nil, style: Int? = nil, markGroup: Int? = nil, override: Int? = nil) {
+  public init(
+    line: Int? = nil, source: Int = 0, showsNumber: Bool = true, style: Int? = nil,
+    markGroup: Int? = nil, override: Int? = nil
+  ) {
     self.line = line
+    self.source = source
+    self.showsNumber = showsNumber
     self.style = style
     self.markGroup = markGroup
     self.override = override

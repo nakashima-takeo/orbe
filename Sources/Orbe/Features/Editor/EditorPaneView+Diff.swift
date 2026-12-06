@@ -121,8 +121,13 @@ extension EditorPaneView {
   /// できたときに。Changes で行の無いファイルなら、選択を外す）。保持している一覧は、そのファイルの戻り先なら残す。画面は
   /// 選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func openDiff(_ key: EditorDiff.Key) throws {
+    try openDiff(key, keeping: returnList(of: key))
+  }
+
+  /// diff `key` を個別として開き、保持している一覧は識別が `list` と同じなら残す。
+  func openDiff(_ key: EditorDiff.Key, keeping list: DiffListID?) throws {
     guard let group else { return }
-    try group.editor.openDiff(key, keeping: returnList(of: key))
+    try group.editor.openDiff(key, keeping: list)
     revealRow(of: key)
     if diffAwaitingRow != nil, !key.kind.isPullRequest, !scm.changesArePending {
       scm.select(nil)
@@ -134,18 +139,24 @@ extension EditorPaneView {
     key.kind.isPullRequest ? nil : ScmBodyRules.returnList(of: key, in: scm.changes)
   }
 
-  /// 一覧 `id` を本体に出す（画面は選ばない）。先頭の帯は、同じ識別の一覧を保持していなければ作る。面の並びを作れなければ
-  /// `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（「すべての変更」で件数 0）なら差分の表示を閉じる。先頭の帯は、
+  /// 区分の一覧で同じ識別の一覧を保持していなければ作る。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func showScmList(_ id: DiffListID) throws {
     guard let group else { return }
     let session = group.editor
+    guard ScmBodyRules.canShow(id, in: scm.changes) else {
+      session.closeDiff(on: id.screen)
+      return
+    }
     let lead: ScmListLead? =
       switch id {
+      case .allChanges: nil
       case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
           language: { [weak self] in self?.localization.language ?? .systemDefault },
-          perform: { [weak self] control in self?.scm.performBulk(control) })
+          perform: { [weak self] control in self?.scm.performBulk(control) },
+          showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
     let list = try session.showDiffList(
@@ -157,11 +168,18 @@ extension EditorPaneView {
   private func revealRow(of key: EditorDiff.Key) {
     let revealed =
       switch key.kind {
-      case .workingTree, .staged: scm.reveal(scm.rowID(of: key))
+      case .workingTree, .staged: scm.rowID(of: key).map { scm.reveal($0) } ?? false
+      case .allChanges: false
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
       }
-    diffAwaitingRow = revealed ? nil : key
+    diffAwaitingRow = revealed ? nil : .diff(key)
+  }
+
+  /// 一覧 `id` の行を左の列で選び、見える所へ送る。まだ行の組ができていなければ、できたときに選ぶ。
+  func revealListRow(_ id: DiffListID) {
+    let revealed = scm.reveal(ScmBodyRules.row(of: id))
+    diffAwaitingRow = revealed ? nil : .list(id)
   }
 
   /// 一覧の行が揃ったら済ませる用事（本体の diff・一覧のための焦点の預かり）を、画面・面の可視性・一覧の行・worktree の
@@ -184,18 +202,27 @@ extension EditorPaneView {
       session.closeDiff(on: .pullRequest)
       return
     }
-    if let key = diffAwaitingRow {
-      if session.diff(on: key.kind.screen)?.id == key {
-        revealRow(of: key)
-      } else {
-        diffAwaitingRow = nil
+    if let awaiting = diffAwaitingRow {
+      switch awaiting {
+      case .diff(let key):
+        if session.diff(on: key.kind.screen)?.id == key {
+          revealRow(of: key)
+        } else {
+          diffAwaitingRow = nil
+        }
+      case .list(let id):
+        if session.diff(on: id.screen) == nil, session.heldDiffList(on: id.screen)?.id == id {
+          revealListRow(id)
+        } else {
+          diffAwaitingRow = nil
+        }
       }
     }
     guard isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
       !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
       (try? showScmList(id)) != nil
     else { return }
-    _ = scm.reveal(ScmBodyRules.row(of: id))
+    revealListRow(id)
   }
 
   /// worktree の今の PR の答えが出ている（読んでいる最中でない）。

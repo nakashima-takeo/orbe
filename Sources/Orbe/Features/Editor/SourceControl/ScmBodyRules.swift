@@ -1,10 +1,16 @@
 /// Changes の本体の決まり——区分の中身と、本体がいま出している表示だけから答える（状態を持たない）。絞り込みは入力にしない。
 enum ScmBodyRules {
-  /// 既定の一覧——「変更」にファイルがあれば「変更」、無くて「ステージ済み」にあれば「ステージ済み」、どちらも無ければ nil。
+  /// 既定の一覧——変更のあるファイルがあれば「すべての変更」、無ければ nil。
   static func defaultList(_ changes: ScmChanges) -> DiffListID? {
-    if !changes.changes.isEmpty { return .section(.changes) }
-    if !changes.staged.isEmpty { return .section(.staged) }
-    return nil
+    changes.all.isEmpty ? nil : .allChanges
+  }
+
+  /// 一覧 `id` を今出せるか——「すべての変更」は件数が 1 以上のときだけ、区分の一覧は空でも出せる。
+  static func canShow(_ id: DiffListID, in changes: ScmChanges) -> Bool {
+    switch id {
+    case .allChanges: !changes.all.isEmpty
+    case .section: true
+    }
   }
 
   /// 一覧から入っていない個別 `key` の戻り先——`key` の種類に当たる区分に同じパスのファイルが在ればその区分、無ければ既定の
@@ -14,6 +20,15 @@ enum ScmBodyRules {
       return .section(section)
     }
     return defaultList(changes)
+  }
+
+  /// 一覧の区画 `key` のファイル名から入る個別のキー——「すべての変更」の区画は「変更」に在れば作業ツリー diff、無ければ
+  /// ステージ済み diff。区分の区画はそのまま。
+  static func singleKey(of key: EditorDiff.Key, in changes: ScmChanges) -> EditorDiff.Key {
+    guard key.kind == .allChanges else { return key }
+    let kind: EditorDiff.Kind =
+      changes.file(in: .changes, path: key.path) != nil ? .workingTree : .staged
+    return EditorDiff.Key(root: key.root, path: key.path, kind: kind)
   }
 
   /// 区分を移ったファイルの追従の行き先——個別 `key` のファイルが、前の区分の中身では `key` の種類に当たる区分に在り、新しい
@@ -33,19 +48,22 @@ enum ScmBodyRules {
   static func row(of key: EditorDiff.Key, in changes: ScmChanges) -> ScmRowID? {
     guard let section = ScmSection(key.kind), changes.file(in: section, path: key.path) != nil
     else { return nil }
-    return ScmRowID(section: section, path: key.path)
+    return .file(section, key.path)
   }
 
-  /// 一覧 `id` に合う左の列の行（その区分の見出し）。
+  /// 一覧 `id` に合う左の列の行（「すべての変更」の行、またはその区分の見出し）。
   static func row(of id: DiffListID) -> ScmRowID {
     switch id {
-    case .section(let section): ScmRowID(section: section, path: nil)
+    case .allChanges: .allChanges
+    case .section(let section): .section(section)
     }
   }
 
-  /// 一覧 `id` のファイルの列——その区分のファイルを、区分の中身の順に、区分に当たる種類の差分のキーにしたもの。
+  /// 一覧 `id` のファイルの列——合わせた列またはその区分のファイルを、パス順にその一覧の種類の差分のキーにしたもの。
   static func files(of id: DiffListID, root: String, in changes: ScmChanges) -> [EditorDiff.Key] {
     switch id {
+    case .allChanges:
+      changes.all.map { EditorDiff.Key(root: root, path: $0.path, kind: .allChanges) }
     case .section(let section):
       changes.files(in: section).map {
         EditorDiff.Key(root: root, path: $0.path, kind: section.diffKind)

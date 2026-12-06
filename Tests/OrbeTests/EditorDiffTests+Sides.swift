@@ -183,6 +183,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub", "a file\nnow\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     waitRows(diff, "置き換え") { self.removedLines($0) == [0] }
     XCTAssertNotNil(diff.document, "新しい側はファイルの文書")
@@ -210,6 +211,7 @@ extension EditorDiffTests {
     let inner = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText.trimmingCharacters(
       in: .newlines)
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("sub", .workingTree), keeping: nil)
     waitRows(diff, "ファイル → サブモジュールの置き換え") { _ in
       self.text(diff.newRevision) == "Subproject commit \(inner)"

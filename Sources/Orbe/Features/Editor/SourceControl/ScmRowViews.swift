@@ -14,9 +14,15 @@ final class ScmRowView: ListRowView {
   }
 
   enum Content {
+    case allChanges(AllChanges)
     case header(Header)
     case file(File)
     case note(TextLine)
+  }
+
+  struct AllChanges {
+    let label: TextLine
+    let count: TextLine
   }
 
   struct Header {
@@ -62,11 +68,18 @@ final class ScmRowView: ListRowView {
 
   // MARK: - 寸法
 
-  /// 地と中身を描く帯——区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全体。
+  /// 地と中身を描く帯——「すべての変更」は下の間隔を除いた高さ 20、区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全体。
   var band: NSRect {
-    guard case .header(let header) = content else { return bounds }
-    let top = header.section == .changes ? Theme.Layout.editorScmSectionSpace : 0
-    return NSRect(x: 0, y: top, width: bounds.width, height: Theme.Layout.editorScmSectionHead)
+    switch content {
+    case .allChanges:
+      NSRect(x: 0, y: 0, width: bounds.width, height: Theme.Layout.editorRow)
+    case .header(let header):
+      NSRect(
+        x: 0, y: header.section == .changes ? Theme.Layout.editorScmSectionSpace : 0,
+        width: bounds.width, height: Theme.Layout.editorScmSectionHead)
+    case .file, .note, nil:
+      bounds
+    }
   }
 
   /// ボタンの枠（左から並べた順）。見出しは右の余白 4 の内側に右から、ファイルの行は状態の字の列とその前の間 4 の左に右から
@@ -88,7 +101,7 @@ final class ScmRowView: ListRowView {
       x =
         band.width - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
         - Theme.Layout.editorScmBadgeGap
-    case .note, nil:
+    case .allChanges, .note, nil:
       return []
     }
     var rects: [(Button, NSRect)] = []
@@ -145,6 +158,7 @@ final class ScmRowView: ListRowView {
       fill(band, radius: Theme.Layout.editorTreeRowRadius, scm.rowHover, in: context)
     }
     switch content {
+    case .allChanges(let all): draw(all, colors, scm, in: context)
     case .header(let header): draw(header, colors, scm, in: context)
     case .file(let file): draw(file, colors, scm, in: context)
     case .note(let text):

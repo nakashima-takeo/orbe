@@ -22,7 +22,7 @@ extension ScmPanelTests {
     XCTAssertTrue(repo.git(["add", "s.txt"]).isSuccess)
     try repo.write("a.txt", "edited\n")
     try repo.write("n.txt", "new\n")
-    show(until: { $0.changes.staged.count == 1 && $0.layout.items.count == 5 }, "2 区分の行")
+    show(until: { $0.changes.staged.count == 1 && $0.layout.items.count == 6 }, "すべての変更と 2 区分の行")
     panel.navigation.delay.schedule = { _, fire in fire() }
     var opened: [Opened] = []
     panel.onOpenRow = { id, opening in opened.append((id, opening)) }
@@ -30,20 +30,21 @@ extension ScmPanelTests {
   }
 
   private func id(_ section: ScmSection, _ path: String? = nil) -> ScmRowID {
-    ScmRowID(section: section, path: path)
+    path.map { .file(section, $0) } ?? .section(section)
   }
 
-  /// ↓ は未選択なら先頭から、区分の見出しとファイルの行を順に渡り、末尾で止まる。動いた行を仮で開く。絞り込みで一致の無い
-  /// 区分の注記の行は飛ばす。
+  /// ↓ は未選択なら先頭（「すべての変更」）から、区分の見出しとファイルの行を順に渡り、末尾で止まる。動いた行を仮で開く。
+  /// 絞り込みで一致の無い区分の注記の行は飛ばす。
   func testArrowsCrossHeadersAndFilesAndPreviewTheRowsTheyReach() throws {
     let opened = try keysPanel()
     var visited: [ScmRowID?] = []
-    for _ in 0..<6 {
+    for _ in 0..<7 {
       panel.moveSelection(by: 1, isRepeat: false, in: panel.layout)
       visited.append(panel.selection)
     }
-    let rows = [
-      id(.staged), id(.staged, "s.txt"), id(.changes), id(.changes, "a.txt"), id(.changes, "n.txt"),
+    let rows: [ScmRowID] = [
+      .allChanges, id(.staged), id(.staged, "s.txt"), id(.changes), id(.changes, "a.txt"),
+      id(.changes, "n.txt"),
     ]
     XCTAssertEqual(visited, rows + [id(.changes, "n.txt")])
     XCTAssertEqual(opened().map(\.id), rows, "末尾で止まれば開かない")
@@ -51,27 +52,54 @@ extension ScmPanelTests {
 
     panel.setFilter("n.")
     pumpMain(
-      until: { self.panel.layout.items.count == 4 }, "ステージ済みは注記の行、変更は n.txt だけ")
+      until: { self.panel.layout.items.count == 5 }, "すべての変更・ステージ済みは注記の行・変更は n.txt だけ")
     panel.select(id(.staged))
     panel.moveSelection(by: 1, isRepeat: false, in: panel.layout)
     XCTAssertEqual(panel.selection, id(.changes), "注記の行を飛ばす")
+
+    // 先頭の「すべての変更」で ↑ を押しても止まり、0 件時（両区分とも注記のみ）も注記を飛ばして 3 行を渡る。
+    panel.select(.allChanges)
+    panel.moveSelection(by: -1, isRepeat: false, in: panel.layout)
+    XCTAssertEqual(panel.selection, .allChanges, "先頭で ↑ を押しても止まる")
+
+    let emptyLayout = ScmLayout.build(.empty, filter: "")
+    panel.select(.allChanges)
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.staged))
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.changes), "0 件時もステージ済みの注記を飛ばす")
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.changes), "0 件時の末尾の注記の先で止まる")
+    panel.moveSelection(by: -1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.staged), "↑ でも注記を飛ばす")
+    panel.moveSelection(by: -1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, .allChanges)
   }
 
-  /// ← はファイルの行から見出しへ動いて開き、見出しでは何もしない。→ は見出しから最初のファイルの行へ動いて開き、ファイルの
-  /// 行では何もしない。Enter は選んだ行を開いて本文へ。
+  /// ← はファイルの行から見出しへ動いて開き、見出しと「すべての変更」では何もしない。→ は見出しから最初のファイルの行へ動いて
+  /// 開き、ファイルの行と「すべての変更」では何もしない。Enter は選んだ行を開いて本文へ。
   func testLeftRightAndEnterMoveBetweenAHeaderAndItsFiles() throws {
     let opened = try keysPanel()
+    panel.select(.allChanges)
+    panel.moveLeft(isRepeat: false)
+    panel.moveRight(isRepeat: false, in: panel.layout)
+    XCTAssertEqual(panel.selection, .allChanges, "「すべての変更」の ←→ は無操作")
+    XCTAssertTrue(opened().isEmpty)
+    panel.activateSelection()
+    XCTAssertEqual(opened().last?.id, .allChanges)
+    XCTAssertEqual(opened().last?.opening, .commit)
+
     panel.select(id(.changes, "n.txt"))
     panel.moveLeft(isRepeat: false)
     XCTAssertEqual(panel.selection, id(.changes))
     XCTAssertEqual(opened().last?.id, id(.changes))
     panel.moveLeft(isRepeat: false)
-    XCTAssertEqual(opened().count, 1, "見出しの ← は何もしない")
+    XCTAssertEqual(opened().count, 2, "見出しの ← は何もしない")
     panel.moveRight(isRepeat: false, in: panel.layout)
     XCTAssertEqual(panel.selection, id(.changes, "a.txt"))
     XCTAssertEqual(opened().last?.opening, .browse)
     panel.moveRight(isRepeat: false, in: panel.layout)
-    XCTAssertEqual(opened().count, 2, "ファイルの行の → は何もしない")
+    XCTAssertEqual(opened().count, 3, "ファイルの行の → は何もしない")
 
     panel.activateSelection()
     XCTAssertEqual(opened().last?.id, id(.changes, "a.txt"))

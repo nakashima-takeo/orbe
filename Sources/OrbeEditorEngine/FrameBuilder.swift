@@ -104,8 +104,8 @@ final class FrameBuilder {
     }
     return
       ([
-        lineBackgrounds, shapes, decorShapes, overlays.under, highlightShapes, overlays.over,
-        minimap.decorations,
+        lineBackgrounds, wide.shapes, shapes, decorShapes, overlays.under, highlightShapes,
+        overlays.over, minimap.decorations,
         shadowShapes, overviewShapes, zoneSelectionShapes,
       ] + fields.flatMap { [$0.overlays.under, $0.overlays.over] })
       .reduce(boxes + glyphs + cells + ((MemoryLayout<GlyphInstance>.stride + 255) & ~255)) {

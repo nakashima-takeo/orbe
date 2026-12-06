@@ -13,7 +13,7 @@ extension DesignFlowSnapshotTests {
     defer { changes.cleanup() }
     changes.warmUp()
     pumpMain(until: { changes.isReady }, "行・グラフ・HEAD の push 済みが揃う")
-    changes.panel.click(ScmRowID(section: .changes, path: "src/agent/StateHooks.swift"))
+    changes.panel.click(.file(.changes, "src/agent/StateHooks.swift"))
     pumpMain(until: { changes.pane.showsDiff(of: "src/agent/StateHooks.swift") }, "変更の diff")
     let pullRequest = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { pullRequest.cleanup() }

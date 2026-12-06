@@ -192,8 +192,8 @@ extension EditorDiffTests {
         return "両側 \(debug(actualOld)) → \(debug(actualNew))・期待 \(debug(old)) → \(debug(new))"
       }
       let hunks = expectedHunks(old: old, new: new)
-      guard let rows = shown.currentRows, rows.hunks == hunks else {
-        return "並び \(String(describing: shown.currentRows?.hunks))・期待 \(hunks)"
+      guard case .twoWay(let actualHunks, _)? = shown.appliedPlan, actualHunks == hunks else {
+        return "並び \(String(describing: shown.appliedPlan))・期待 \(hunks)"
       }
       guard mode == .inline, let surface = shown.newSurface as? MetalTextSurface else { return nil }
       let removed = hunks.flatMap { Array($0.oldLines) }
