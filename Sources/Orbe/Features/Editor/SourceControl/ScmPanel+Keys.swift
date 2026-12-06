@@ -74,13 +74,13 @@ extension ScmPanel {
     return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]
   }
 
-  /// 行 `id` が区分の中身に在れば選ぶ（「すべての変更」と区分の見出しは、区分の中身が今の status に追いついていれば在る。
-  /// 絞り込みで隠れていても選ぶ——選択表示だけが出ない）。status がまだ届かない間と、区分の中身に無いファイルは選ばない。
+  /// 行 `id` が一覧に在れば選ぶ（「すべての変更」と区分の見出しは行の組が 1 度できていれば常に在り、status 再構築中も選べる。
+  /// 絞り込みで隠れていても選ぶ——選択表示だけが出ない）。最初の行の組ができる前と、区分の中身に無いファイルは選ばない。
   /// 選んだら true。
   func reveal(_ id: ScmRowID, reveals: Bool = true) -> Bool {
     let exists =
       switch id {
-      case .allChanges, .section: !changesArePending
+      case .allChanges, .section: layout.index[id] != nil
       case .file(let section, let path): changes.file(in: section, path: path) != nil
       }
     guard exists else { return false }

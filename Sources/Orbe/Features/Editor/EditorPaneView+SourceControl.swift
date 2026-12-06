@@ -93,6 +93,7 @@ extension EditorPaneView {
       NSSound.beep()
       return
     }
+    diffAwaitingRow = nil
     group.editor.selectScreen(.changes)
     focusBodyIfAsked(opening)
   }
@@ -121,7 +122,7 @@ extension EditorPaneView {
       NSSound.beep()
       return
     }
-    _ = scm.reveal(ScmBodyRules.row(of: id))
+    revealListRow(id)
     group.editor.selectScreen(id.screen)
     focusBodyIfAsked(opening)
   }

@@ -173,7 +173,13 @@ extension EditorPaneView {
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
       }
-    diffAwaitingRow = revealed ? nil : key
+    diffAwaitingRow = revealed ? nil : .diff(key)
+  }
+
+  /// 一覧 `id` の行を左の列で選び、見える所へ送る。まだ行の組ができていなければ、できたときに選ぶ。
+  func revealListRow(_ id: DiffListID) {
+    let revealed = scm.reveal(ScmBodyRules.row(of: id))
+    diffAwaitingRow = revealed ? nil : .list(id)
   }
 
   /// 一覧の行が揃ったら済ませる用事（本体の diff・一覧のための焦点の預かり）を、画面・面の可視性・一覧の行・worktree の
@@ -196,18 +202,27 @@ extension EditorPaneView {
       session.closeDiff(on: .pullRequest)
       return
     }
-    if let key = diffAwaitingRow {
-      if session.diff(on: key.kind.screen)?.id == key {
-        revealRow(of: key)
-      } else {
-        diffAwaitingRow = nil
+    if let awaiting = diffAwaitingRow {
+      switch awaiting {
+      case .diff(let key):
+        if session.diff(on: key.kind.screen)?.id == key {
+          revealRow(of: key)
+        } else {
+          diffAwaitingRow = nil
+        }
+      case .list(let id):
+        if session.diff(on: id.screen) == nil, session.heldDiffList(on: id.screen)?.id == id {
+          revealListRow(id)
+        } else {
+          diffAwaitingRow = nil
+        }
       }
     }
     guard isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
       !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
       (try? showScmList(id)) != nil
     else { return }
-    _ = scm.reveal(ScmBodyRules.row(of: id))
+    revealListRow(id)
   }
 
   /// worktree の今の PR の答えが出ている（読んでいる最中でない）。

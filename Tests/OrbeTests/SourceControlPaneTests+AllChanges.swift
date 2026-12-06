@@ -150,6 +150,62 @@ extension SourceControlPaneTests {
       stagedWidth, floorTextWidth + 20, "狭幅でも区分一覧ボタンが読める下限幅を保つ")
   }
 
+  /// status 再構築中（`changesArePending == true`）に帯「すべて表示」・⌘P 親行（`openScmList`）・
+  /// 個別の「一覧」を押しても、左列の選択同期が黙殺されず本体の一覧と揃う。初回構築前の一覧開きも行の到着時に揃う。
+  func testListRevealSyncsSelectionWhileChangesArePending() throws {
+    let repo = try TempGitRepo()
+    try repo.write("s.txt", "staged\n")
+    XCTAssertTrue(repo.git(["add", "s.txt"]).isSuccess)
+    try repo.write("a.txt", "edited\n")
+    let hosted = host(repo)
+    pumpMain(
+      until: { hosted.pane.shownScmList == .allChanges && !hosted.scm.changesArePending },
+      "前提: すべての変更一覧が揃う")
+
+    // 1. 帯「すべて表示」: ステージ済み一覧で status 再構築中に押しても .allChanges が選ばれる。
+    hosted.scm.click(
+      try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
+    XCTAssertEqual(hosted.scm.selection, .section(.staged))
+    let lead = try XCTUnwrap(hosted.pane.diffList?.lead)
+    hosted.scm.statusDidChange()
+    XCTAssertTrue(hosted.scm.changesArePending, "前提: status 再構築中")
+    lead.zone(.pressed(ScmListLead.Action.showAll))
+    XCTAssertEqual(hosted.pane.shownScmList, .allChanges)
+    XCTAssertEqual(hosted.scm.selection, .allChanges, "再構築中でも「すべて表示」で左列が同期する")
+    pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了後も同期を保つ")
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
+
+    // 2. ⌘P 親行（openScmList）: 再構築中に区分一覧を開いても左列が同期する。
+    hosted.scm.statusDidChange()
+    XCTAssertTrue(hosted.scm.changesArePending)
+    hosted.pane.openScmList(.section(.changes), .browse)
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
+    XCTAssertEqual(hosted.scm.selection, .section(.changes), "再構築中でも openScmList で左列が同期する")
+    pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")
+    XCTAssertEqual(hosted.scm.selection, .section(.changes))
+
+    // 3. 個別の「一覧」: 再構築中に戻っても左列が戻り先一覧へ同期する。
+    hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
+    let single = try XCTUnwrap(hosted.pane.diffList)
+    let key = try XCTUnwrap(hosted.pane.diff?.id)
+    hosted.scm.statusDidChange()
+    XCTAssertTrue(hosted.scm.changesArePending)
+    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
+    XCTAssertEqual(hosted.scm.selection, .section(.changes), "再構築中でも「一覧」で左列が同期する")
+    pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")
+    XCTAssertEqual(hosted.scm.selection, .section(.changes))
+
+    // 4. 初回構築前（layout が空）に openScmList した場合は、最初の行の組が届いた時点で左列が同期する。
+    let fresh = host(repo)
+    XCTAssertTrue(fresh.scm.layout.items.isEmpty)
+    XCTAssertTrue(fresh.scm.changesArePending)
+    fresh.pane.openScmList(.section(.staged), .browse)
+    XCTAssertEqual(fresh.pane.shownScmList, .section(.staged))
+    pumpMain(until: { !fresh.scm.changesArePending }, "初回の行の組が届く")
+    XCTAssertEqual(fresh.scm.selection, .section(.staged), "初回構築後に保留していた一覧行が選ばれる")
+  }
+
   /// `view` が何も描かない（全画素が透明）。
   private func isBlank(_ view: NSView) throws -> Bool {
     let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
