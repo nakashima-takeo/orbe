@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # 制御 API（外部 → Orbe）
@@ -78,8 +78,8 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
   - `prompt` が要るのは codex への最初の入力。起こした直後の codex のタブへ文字と Enter を送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある。`resume_agent` で起こした codex のタブも同じで、`resume_agent` には最初の入力を渡す口が無い。agy は、[フォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)の確認の画面が出ている間に最初の入力を添えたときの挙動を確かめ切れていないので、`prompt` を勧める相手に含めない。claude は起動時に idle を報告してから入力を受けるので、`prompt` を渡さずに起こして `prompt_agent` で問う形も使える（結果を 1 回で受け取れる）。
   - 時間切れ（`timeoutMs` 既定 30 秒・上限 24 時間・不正は起動前に `-32602`）は `{…, ready:false, timedOut:true, seq}`——spawn は成功しているので宛先を捨てない。`timedOut` の有無で「報告できない agent」と区別する。待機中にそのタブが消えたら `-32000 "agent exited"`。
 - `activate_workspace {workspaceId}` → `{activeWorkspaceId, tabIds}` … 背景/休眠 workspace を前面化し全タブを mount する。0 タブ WS は GUI どおり、ボードを持てばボード、持たなければ空状態を出す（シェルは自動起動しない・tabIds 空）。未知 id は `-32004`、workspaceId 欠落は `-32602`。既にアクティブな WS への activate は no-op で成功（冪等）。手元 Mac のアクティブ workspace も実際に切り替わる。
-- `config_list {workspaceId?}` → `{settings:[{key, value, scope, type, domain}]}` … 全設定の実効値（global＋当該 WS 上書き＋既定を畳んだ値）・由来 scope（`global`/`workspace`/`default`）・型・ドメイン（stepper の範囲、bool/enum の候補、フォント名一覧、`tab-title-font-family` は開いた列挙〔候補は空提示・任意文字列受理〕、`default-agent` は対象 WS で利用可能な command、`agent-command-{claude,codex,agy}` は `type: "string"` で `domain` に既定コマンド `{"default": ...}`、`agent-state-icons` は状態別 curated symbols）を返す。設定レジストリ走査の generic 1 実装。`workspaceId` 省略はアクティブ WS（未知 id は `-32004`）。読み取り専用。socket 専用。
-- `config_set {key, value, scope, workspaceId?}` → `{ok, key, value, scope}` … 設定を適用する（設定パレットと同一経路）。**全設定**が `scope` ∈ {global, workspace}。workspace は `workspaceId` 省略でアクティブ WS、指定でその WS（非アクティブ可・未知 id は `-32004`）の上書き層へ書く。global は workspace に属さない層なので、`workspaceId` を添えると `-32602`（添えた ID を読まずに捨てて global を書かない）。**保存は常に、ライブ反映は global か対象がアクティブ WS の時だけ**（非アクティブ WS 上書きは次回 activate 時に効く）。値検証はレジストリの domain 駆動＝唯一の検証点で、`value: null` は「解除（継承へ戻す）」として受理する。`agent-command-{claude,codex,agy}` は 2 段構文検証（同期字句検査＋`/bin/sh -n`）を通して前後 ASCII スペースを除去し、正規化後の値を保存して応答の `value` に返す。未知 key・型不一致・値域外・不正 enum・構文違反は `-32602`。socket 専用。
+- `config_list {workspaceId?}` → `{settings:[{key, value, scope, type, domain}]}` … 全設定の実効値（global＋当該 WS 上書き＋既定を畳んだ値）・由来 scope（`global`/`workspace`/`default`）・型・ドメイン（stepper の範囲、bool/enum の候補、フォント名一覧、`tab-title-font-family` は開いた列挙〔候補は空提示・任意文字列受理〕、`default-agent` は対象 WS で利用可能な command、`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` は `type: "string"` で `domain` に既定コマンド `{"default": ...}`、`agent-state-icons` は状態別 curated symbols）を返す。設定レジストリ走査の generic 1 実装。`workspaceId` 省略はアクティブ WS（未知 id は `-32004`）。読み取り専用。socket 専用。
+- `config_set {key, value, scope, workspaceId?}` → `{ok, key, value, scope}` … 設定を適用する（設定パレットと同一経路）。**全設定**が `scope` ∈ {global, workspace}。workspace は `workspaceId` 省略でアクティブ WS、指定でその WS（非アクティブ可・未知 id は `-32004`）の上書き層へ書く。global は workspace に属さない層なので、`workspaceId` を添えると `-32602`（添えた ID を読まずに捨てて global を書かない）。**保存は常に、ライブ反映は global か対象がアクティブ WS の時だけ**（非アクティブ WS 上書きは次回 activate 時に効く）。値検証はレジストリの domain 駆動＝唯一の検証点で、`value: null` は「解除（継承へ戻す）」として受理する。`agent-command-{claude,codex,agy}` および `harness-adapter-command-{claude,codex,agy}` は 2 段構文検証（同期字句検査＋`/bin/sh -n`）を通して前後 ASCII スペースを除去し、正規化後の値を保存して応答の `value` に返す。未知 key・型不一致・値域外・不正 enum・構文違反は `-32602`。socket 専用。
 - `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` を渡してそれが空（trim 後）も `-32602`（省略はホームディレクトリ。`~` 展開あり）。socket 専用。
 - `rename_workspace {workspaceId, name}` … 未知 id は `-32004`、`name` 空は `-32602`。socket 専用。
 - `set_workspace_root {workspaceId, rootPath}` … GUI パレットのディレクトリ変更と同一経路（trim・`~` 展開・実在チェックなし・アクティブなら chrome 即時更新・永続化）。未知 id は `-32004`、[Home](../platform/workspace.md#home) は `-32000`、空は `-32602`。socket 専用。
