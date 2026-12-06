@@ -63,7 +63,7 @@ final class FindInProjectTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("seed.txt", text), as: .pinned)
     wc.handleWindowCommand(.toggleEditorFace)
     wc.window.contentView?.layoutSubtreeIfNeeded()
-    wc.window.makeFirstResponder(document.surface.responder)
+    wc.window.makeFirstResponder(document.surface.placeView)
     tab.group.view.editor.projectSearch.restore(SearchQuery(pattern: "previous"))
     return Hosted(wc: wc, tab: tab, document: document)
   }
@@ -79,7 +79,7 @@ final class FindInProjectTests: OrbeTestCase {
     XCTAssertNotEqual(search.phase, .idle, "種を入れたら即時に探す")
 
     search.toggle(.regex)
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     hosted.findInProject()
     XCTAssertEqual(search.query.pattern, #"foo\.bar"#)
   }
@@ -93,7 +93,7 @@ final class FindInProjectTests: OrbeTestCase {
     hosted.findInProject()
     XCTAssertEqual(search.query.pattern, "previous", "キャレットの語は使わない")
 
-    window.makeFirstResponder(document.surface.responder)
+    window.makeFirstResponder(document.surface.placeView)
     document.surface.selectedRange = NSRange(location: 0, length: 6)
     hosted.findInProject()
     XCTAssertEqual(search.query.pattern, "previous", "複数行は種にしない")

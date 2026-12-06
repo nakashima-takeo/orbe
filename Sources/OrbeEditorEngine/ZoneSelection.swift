@@ -46,7 +46,7 @@ extension MetalTextSurface {
     }
   }
 
-  /// ドラッグ——絵の差し込みの文の選択の動く端を、点（view の座標。`position` はスクロールの位置）にいちばん
+  /// ドラッグ——絵の差し込みの文の選択の動く端を、点（面の座標。`position` はスクロールの位置）にいちばん
   /// 近いまとまりの位置へ伸ばす（点が絵の差し込みの外なら、まとまりの端）。
   func extendZoneSelection(to point: CGPoint, position: SIMD2<Double>? = nil) {
     guard let selection = zoneSelection, let entry = zones[selection.zone],

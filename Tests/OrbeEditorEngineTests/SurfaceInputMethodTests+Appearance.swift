@@ -86,7 +86,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("\n")
     let window = host(opened, size: CGSize(width: 400, height: 80))
     window.colorSpace = .displayP3
-    opened.surface.view.viewDidChangeBackingProperties()
+    opened.surface.placed.view.viewDidChangeBackingProperties()
     XCTAssertEqual(opened.surface.drawn.space, CGColorSpace(name: CGColorSpace.displayP3), "前提: P3")
     fakeInputMethod(opened)
     let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)

@@ -25,6 +25,9 @@ final class EditorDiff {
   private(set) var old: RevisionDocument?
   private(set) var newRevision: RevisionDocument?
   private var newRevisionSurface: (any TextSurface)?
+  /// 新しい側の版の面を並びから外したとき、外す前に先頭に見えていた所（外している間だけ在る。載っていない面は位置を持たない
+  /// ので、隠している間に版の面を作り直すときの引き継ぎに使う）。
+  private var hiddenTop: RowPosition?
   /// 並列の古い側の面（並列で見せている間だけ）。
   var oldSurface: (any TextSurface)?
   /// 版の本文どうしの並び——行差分。ファイルとサブモジュールの置き換えなら、丸ごとの置き換え（新しい側が文書なら、
@@ -346,6 +349,17 @@ final class EditorDiff {
     oldSide = DiffRows.Side(text == nil ? nil : revision.text)
   }
 
+  /// 差分の並びが区画を置き直す前に知らせる——新しい側の版の面が、置き直した後に載る面 `mounted` に無ければ、外す前に
+  /// 先頭に見えていた所を覚え（外している間は覚えたまま）、載っていれば忘れる。
+  func surfacesWillMove(keeping mounted: [any TextSurface]) {
+    guard let surface = newRevisionSurface else { return }
+    if mounted.contains(where: { $0 === surface }) {
+      hiddenTop = nil
+    } else if hiddenTop == nil {
+      hiddenTop = surface.viewport.top
+    }
+  }
+
   /// 新しい側を版の本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。文書と面は 1 対 1 なので、面も
   /// 作り直す——前の面で先頭に見えていた所を新しい面でも先頭に置き（`keepsOld` なら変わらない古い側の行を錨に写し、
   /// 古い側も変わるなら前の位置のまま）、並列なら古い側の面も作り直す。行差分（`revisionHunks`）は
@@ -355,7 +369,7 @@ final class EditorDiff {
     newSource = .some(text)
     revisionHunksSides = nil
     if let previous = newRevisionSurface {
-      let top = previous.viewport.top
+      let top = hiddenTop ?? previous.viewport.top
       // 位置を決める前の作り直しは引き継がない（追いついた並びで 1 回だけ決める）。
       if placement == .placed {
         carried =
@@ -375,6 +389,7 @@ final class EditorDiff {
     newRevision = revision
     newRevisionSide = DiffRows.Side(text == nil ? nil : revision.text)
     newRevisionSurface = surfaces.make()
+    hiddenTop = nil
     if let surface = newRevisionSurface { revision.attach(surface) }
   }
 }

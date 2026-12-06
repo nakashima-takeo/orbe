@@ -140,8 +140,8 @@ struct EditorSurfaces {
   let registry: LanguageRegistry
   /// 面を作る。作れなければ nil（文書は開けない）。
   let make: @MainActor () -> (any TextSurface)?
-  /// 面の並びを作る。作れなければ nil（diff は開けない）。
-  let makeStack: @MainActor () -> (any SurfaceStack)?
+  /// 俯瞰の出し方を決めて面の並びを作る。作れなければ nil（文書も diff も開けない）。
+  let makeStack: @MainActor (StackOverview) -> (any SurfaceStack)?
   /// 描画のスレッドとシェーダを裏で先に用意する（エディター面が初めて見えたときに呼ばれる。何度呼んでもよい）——最初の
   /// 面を出すときにシェーダのコンパイルの待ちを見せない。
   let prepare: @MainActor () -> Void
@@ -152,7 +152,7 @@ struct EditorSurfaces {
 
   init(
     registry: LanguageRegistry, make: @escaping @MainActor () -> (any TextSurface)?,
-    makeStack: @escaping @MainActor () -> (any SurfaceStack)? = { nil },
+    makeStack: @escaping @MainActor (StackOverview) -> (any SurfaceStack)? = { _ in nil },
     prepare: @escaping @MainActor () -> Void = {},
     language: @escaping @MainActor () -> Language = { .systemDefault },
     batch: @escaping @MainActor (() -> Void, (() -> Void)?) -> Void = { body, then in
@@ -168,7 +168,7 @@ struct EditorSurfaces {
     self.batch = batch
   }
 
-  /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（面の view の枠の変更を含む）は（閉じた面を
+  /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（並びの view の枠の変更を含む）は（閉じた面を
   /// 除き）、どれも `body` の終わりに 1 回だけ、まとめて確定する（入れ子なら、一番外側の終わり）。見え方を載せる・面の枠を
   /// 置く、を 1 つにまとめれば、面は最後の姿で 1 回だけ折り返す。`body` の中で面から読む位置と
   /// 見えている範囲は、確定の前の値——並びから位置を計算して置く仕事は、確定の後に行う `then` に渡す（入れ子なら、一番
@@ -190,7 +190,7 @@ struct EditorSurfaces {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
         return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
-      makeStack: { makeMetalSurfaceStack(style: style()) },
+      makeStack: { makeMetalSurfaceStack(style: style(), overview: $0) },
       prepare: prepareMetalTextEngine, language: language,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }
@@ -199,5 +199,5 @@ struct EditorSurfaces {
   static let shared = EditorSurfaces(queriesRoot: BundledResources.root)
 }
 
-/// テキスト面の view は、変換中の ⌘ キーを IME へ先に渡す窓の根の口に答える。
+/// 並びの view は、変換中の ⌘ キーを IME へ先に渡す窓の根の口に答える。
 extension TextSurfaceInputView: InputMethodKeyEquivalents {}

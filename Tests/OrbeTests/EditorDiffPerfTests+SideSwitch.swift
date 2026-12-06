@@ -43,7 +43,7 @@ extension EditorDiffPerfTests {
             window.contentView?.layoutSubtreeIfNeeded()
             (document.surface as? MetalTextSurface)?.flush()
           })
-        XCTAssertTrue(document.surface.view.window === window, "\(name): 前提: Files に文書が出る")
+        XCTAssertTrue(document.surface.placeView.window === window, "\(name): 前提: Files に文書が出る")
         XCTAssertTrue(pumpUntilCaughtUp(document))
         session.selectScreen(.changes)
         window.contentView?.layoutSubtreeIfNeeded()

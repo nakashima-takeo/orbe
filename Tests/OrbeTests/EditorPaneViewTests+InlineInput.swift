@@ -38,7 +38,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertEqual(pane.document?.url.lastPathComponent, "fresh.txt", "作ったファイルはそのまま開く")
     XCTAssertNil(tab.group.editor.preview, "作ったファイルは普通の文書")
     XCTAssertEqual(pane.tree.selected, "fresh.txt")
-    XCTAssertTrue(window.firstResponder === pane.document?.surface.responder, "焦点はテキスト面へ")
+    XCTAssertTrue(window.firstResponder === pane.document?.surface.placeView, "焦点はテキスト面へ")
   }
 
   func testEscapeCancelsTheInputAndReturnsTheFocusToThePane() throws {
@@ -53,7 +53,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     field.insertText("draft", replacementRange: NSRange(location: 0, length: 0))
     window.sendEvent(escape(in: window))
     pumpMain(until: { pane.tree.newEntry == nil }, "Esc で取り消す")
-    pumpMain(until: { window.firstResponder === document.surface.responder }, "焦点は面の行き先へ")
+    pumpMain(until: { window.firstResponder === document.surface.placeView }, "焦点は面の行き先へ")
 
     XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("draft").path))
     XCTAssertTrue(pane.tree.rows.allSatisfy { $0.name != "" }, "入力行は消える")
@@ -142,7 +142,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === pane, "前提: 入力を出す前に面自身が焦点を取る")
     pane.shell.collapseAll()
     XCTAssertNil(pane.tree.newEntry)
-    XCTAssertTrue(window.firstResponder === document.surface.responder, "面に残らずテキスト面へ")
+    XCTAssertTrue(window.firstResponder === document.surface.placeView, "面に残らずテキスト面へ")
   }
 
   /// 低い窓で深い文書をアクティブにするとツリーがその行まで送り、深い挿し先の入力行も可視位置へ送られて

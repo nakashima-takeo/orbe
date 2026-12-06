@@ -15,10 +15,10 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread) = (setup.opened, setup.thread)
     let surface = opened.surface
-    let pointer = surface.place.view.pointer
+    let pointer = surface.placed.view.pointer
     let line = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits.lines.first)
     let from = viewPoint(surface, thread, CGPoint(x: line.x(of: 1) + 0.5, y: line.origin.y - 3))
-    let below = CGPoint(x: from.x, y: surface.view.bounds.height + 20)
+    let below = CGPoint(x: from.x, y: surface.placed.view.bounds.height + 20)
     try mouse(opened, .leftMouseDown, at: from)
     try mouse(opened, .leftMouseDragged, at: below)
     XCTAssertTrue(pointer.isAutoscrolling)
@@ -70,11 +70,11 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread) = (setup.opened, setup.thread)
     let surface = opened.surface
-    let view = surface.view
+    let view = surface.placed.view
     let hits = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits)
     let shape = { (local: CGPoint) -> NSCursor in
       NSCursor.arrow.set()
-      surface.place.view.pointer.updatePointer(
+      surface.placed.view.pointer.updatePointer(
         at: view.convert(self.viewPoint(surface, thread, local), to: nil), flags: [], of: surface,
         in: view)
       return NSCursor.current
@@ -112,7 +112,7 @@ extension SurfaceZonesTests {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
     let surface = opened.surface
-    let view = surface.place.view
+    let view = surface.placed.view
     let line = try XCTUnwrap(surface.zones[ObjectIdentifier(thread)]?.hits.lines.first)
     let from = viewPoint(surface, thread, CGPoint(x: line.x(of: 2) + 0.5, y: line.origin.y - 3))
     let to = viewPoint(surface, thread, CGPoint(x: line.x(of: 6) + 0.5, y: line.origin.y - 3))

@@ -86,7 +86,7 @@ final class EditorPaneViewGutterTests: OrbeTestCase {
 
     let document = try tab.group.editor.open(try caseFile("a.txt", "abc\nabc\n"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
-    let surface = document.surface.view
+    let surface = document.surface.placeView
     let origin = pane.convert(surface.bounds, from: surface).origin
     let rowY = origin.y + style.topInset + style.lineHeight / 2
     let below = origin.y + 6 * style.lineHeight

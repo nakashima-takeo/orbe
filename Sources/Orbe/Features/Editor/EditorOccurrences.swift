@@ -31,15 +31,14 @@ final class EditorOccurrences {
   /// この runloop に本文の変更があった（打鍵に伴う選択の変化を明示的な移動と見なさない）。
   private var textChangedThisTurn = false
 
-  func bind(_ document: EditorDocument?) {
+  /// 出現の強調を文書 `document` に結ぶ。`focused` は、今その文書のテキスト面に焦点があるか。
+  func bind(_ document: EditorDocument?, focused: Bool) {
     guard document !== self.document else { return }
     clearWord()
     selectionRequest = nil
     setSelectionOccurrences([])
     self.document = document
-    surfaceFocused =
-      document.map { $0.surface.responder.window?.firstResponder === $0.surface.responder }
-      ?? false
+    surfaceFocused = document != nil && focused
     updateSelectionOccurrences()
     if surfaceFocused { scheduleWord() }
   }

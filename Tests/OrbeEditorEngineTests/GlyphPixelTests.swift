@@ -48,8 +48,8 @@ final class GlyphPixelTests: EngineTestCase {
     for scale: CGFloat in [1, 2] {
       let size = CGSize(width: 600, height: 140)
       let opened = try open(Self.sample, size: size, scale: scale, style: Self.glyphsOnly)
-      opened.surface.viewStateDidChange(size: size, scale: scale, space: space, visible: false)
-      let id = opened.surface.place.id
+      opened.stack.viewStateDidChange(size: size, scale: scale, space: space, visible: false)
+      let id = opened.surface.placed.id
       opened.surface.flush()
       let metal = try XCTUnwrap(
         RenderThread.shared.performAndWait {
@@ -103,7 +103,7 @@ final class GlyphPixelTests: EngineTestCase {
     let material = opened.surface.drawn
     let content = try XCTUnwrap(material.content)
     let s = Double(material.scale)
-    let (width, height) = Renderer.pixelSize(material)
+    let (width, height) = Renderer.pixelSize(size: material.size, scale: material.scale)
     let context = try XCTUnwrap(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,

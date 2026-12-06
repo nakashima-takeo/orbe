@@ -56,7 +56,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
         ]))
     let text = opened.document.text
     surface.selectedRange = NSRange(location: text.lineStart(2), length: 0)
-    surface.place.view.insertText("new\n")
+    surface.placed.view.insertText("new\n")
     XCTAssertEqual(surface.rows.spans.map(\.line), [0, 6])
     XCTAssertEqual(surface.rows.otherNumber(ofLine: 6), 40, "旧番号は変わらない")
     XCTAssertEqual(surface.rows.style(ofLine: 6), 0)

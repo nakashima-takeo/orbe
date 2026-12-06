@@ -97,8 +97,8 @@ extension EditorSearchTests {
     catchUp(pane)
     pane.search.refreshDelay.schedule = { _, _ in }
     document.surface.selectedRange = NSRange(location: 0, length: 0)
-    hosted.window.makeFirstResponder(document.surface.responder)
-    for character in "zz" { document.surface.responder.keyDown(with: .key(String(character), [])) }
+    hosted.window.makeFirstResponder(document.surface.placeView)
+    for character in "zz" { document.surface.placeView.keyDown(with: .key(String(character), [])) }
     XCTAssertEqual(bodyText(document), "zza b y\n")
     let moved = cellCenter(hosted, line: 1, column: 3)
     let ground = try PaneProbe(pane).rgb(moved.x, y: cellCenter(hosted, line: 6, column: 3).y)
@@ -204,6 +204,6 @@ extension EditorSearchTests {
     XCTAssertEqual(bodyText(document), text)
     XCTAssertFalse(document.isDirty)
     XCTAssertTrue(hosted.tab.group.editor.documentsToDiscard().isEmpty)
-    XCTAssertEqual(document.surface.responder.undoManager?.canUndo, false)
+    XCTAssertEqual(document.surface.placeView.undoManager?.canUndo, false)
   }
 }

@@ -30,7 +30,7 @@ extension ProjectSearchPaneTests {
 
     hosted.search.setPattern("other")
     let document = try XCTUnwrap(pane.document)
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     XCTAssertNil(pane.projectSearchSeed(), "入力欄で別の語を打った後も、検索が置いた選択は種にしない")
 
     document.surface.selectedRange = NSRange(location: 3, length: 0)

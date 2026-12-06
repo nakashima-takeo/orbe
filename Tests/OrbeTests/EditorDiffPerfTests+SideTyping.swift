@@ -20,7 +20,7 @@ extension EditorDiffPerfTests {
   /// 先頭・詰め物の塊が数千の diff の、相手が詰め物の追加の行（打って段の数を増減させる）・離れた 2 本のカーソル。
   func testTypingInASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let repo = try TempGitRepo()
     let long = Self.paragraphs(length: 5_000, bytes: 400_000)
@@ -117,7 +117,7 @@ extension EditorDiffPerfTests {
   /// 書き換えた区間の先頭と真ん中。
   func testTypingInsideAChangedRegionOfASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let repo = try TempGitRepo()
     let lines = Self.paragraphs(length: 150, bytes: 1_000_000).components(separatedBy: "\n")
@@ -170,7 +170,7 @@ extension EditorDiffPerfTests {
   /// 間隔と数え方も同じ。
   func testMultiCursorTypingInASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let words = "wrapped words flow on to the next segment of the line "
     let line = words + "marker "

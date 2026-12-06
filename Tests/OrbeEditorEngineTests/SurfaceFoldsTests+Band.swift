@@ -24,7 +24,7 @@ extension SurfaceFoldsTests {
     let text = surface.currentContent!.text
     surface.selectedRange = NSRange(
       location: text.lineStart(10) - 1, length: text.lineStart(12) - text.lineStart(10))
-    surface.place.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
     surface.flush()
     XCTAssertEqual(surface.rows.fold(0), 10..<10, "前提: 面自身の編集で空になった畳み")
     XCTAssertEqual(surface.rows.y(ofLine: 28), 18 * lineHeight + 22, "空の畳みは帯を持たない")
@@ -119,7 +119,7 @@ extension SurfaceFoldsTests {
     surface.flush()
     for line in [29, 40, 59] {
       caret(surface, atLine: line)
-      surface.place.view.insertText(
+      surface.placed.view.insertText(
         String(repeating: "w", count: 400),
         replacementRange: NSRange(location: NSNotFound, length: 0))
       surface.flush()

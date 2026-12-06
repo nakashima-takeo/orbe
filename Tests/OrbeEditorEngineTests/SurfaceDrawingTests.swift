@@ -198,7 +198,7 @@ final class SurfaceDrawingTests: EngineTestCase {
     opened.surface.editor.perform(.insert("x"))
     let typed = epoch()
     XCTAssertGreaterThan(typed, focused, "打鍵")
-    opened.surface.scrollLines(3)
+    opened.stack.scrollLines(3)
     XCTAssertEqual(epoch(), typed, "スクロールだけでは変わらない")
     opened.surface.editor.perform(.move(.right, extending: false))
     XCTAssertGreaterThan(epoch(), typed, "移動")
@@ -206,7 +206,7 @@ final class SurfaceDrawingTests: EngineTestCase {
 
   /// 版を続けて置けば、どの版の材料にもその版に組む位置を返す——版 8 を置いた後でも、版 7 の材料のコマは版 7 で置いた
   /// 位置を描く（最初の版より前の位置ではない）。範囲と位置を同じ版で一緒に置けば、その版より前の材料には両方を置く前の
-  /// ものを組む。main は最新の位置を読む。描画スレッドが読んだ・引き取った版より前の組は手放す。
+  /// ものを組む。main は最新の位置を読む。描画スレッドが読んだ版より前の組は手放す。
   func testEachMaterialRevisionTakesThePositionPlacedWithIt() {
     let box = ScrollBox()
     box.commit(
@@ -232,10 +232,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(
       box.frame(at: 0, material: 7).position.y, 900,
       "一度追いついたら前の版の組は持たない")
-    box.commit(ScrollBox.Commit(material: 9, position: SIMD2(0, 400)))
-    box.taken(material: 9)
-    XCTAssertEqual(
-      box.frame(at: 0, material: 8).position.y, 400, "引き取った版より前の組は手放す")
   }
 
   /// 打鍵で組み直すのは変わった行だけ——打鍵はその 1 行、Enter は分かれた 2 行、複数行の字下げは字下げした行で、見えて
@@ -243,12 +239,12 @@ final class SurfaceDrawingTests: EngineTestCase {
   func testTypingReshapesOnlyTheChangedRows() throws {
     let opened = try open((0..<40).map { "row \($0) text" }.joined(separator: "\n"), name: "a.txt")
     let surface = opened.surface
-    surface.viewStateDidChange(size: CGSize(width: 600, height: 400), scale: 2, visible: true)
+    surface.placeStateDidChange(size: CGSize(width: 600, height: 400), scale: 2, visible: true)
     let driver = HeadlessDriver()
     driver.start()
     defer { driver.stop() }
     waitForPipelines()
-    driver.bind(surface.place.id)
+    driver.bind(surface.placed.id)
     func waitUntilPaused() {
       XCTAssertTrue(driver.waitUntilStopped(surface), "刻みが止まる")
     }
@@ -296,7 +292,7 @@ final class SurfaceDrawingTests: EngineTestCase {
     let before = reads()
     let starts = surface.rows.wrap(ofLine: 0)?.starts
     XCTAssertGreaterThan(before, 0, "前提: 見えている行を読んだ")
-    surface.viewStateDidChange(size: CGSize(width: 450, height: 400), scale: 2, visible: false)
+    surface.placeStateDidChange(size: CGSize(width: 450, height: 400), scale: 2, visible: false)
     _ = surface.snapshot()
     XCTAssertNotEqual(surface.rows.wrap(ofLine: 0)?.starts, starts, "前提: 段が変わった")
     XCTAssertEqual(reads(), before, "幅を変えても読み直さない")

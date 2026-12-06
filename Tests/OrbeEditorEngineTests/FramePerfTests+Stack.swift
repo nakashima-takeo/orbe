@@ -124,7 +124,7 @@ extension FramePerfTests {
     presentation.foldBand = Self.foldBand(labeled: true)
     let surfaces = try (0..<Self.stackSurfaces).map { index in
       let text = lines[(index * chunk)..<((index + 1) * chunk)].joined(separator: "\n")
-      let opened = try open(text, size: size)
+      let opened = try open(text, size: size, placed: false)
       opened.surface.setPresentation(
         presentation,
         rows: SurfaceRows(folds: Self.stackFolds(lineCount: opened.document.text.lineCount)))
@@ -136,7 +136,7 @@ extension FramePerfTests {
         ? StackSection(id: index, body: .surface(surfaces[index / every].surface))
         : StackSection(id: index, body: .space(estimatedHeight: 40))
     }
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: true)

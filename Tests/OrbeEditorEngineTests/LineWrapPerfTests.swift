@@ -104,7 +104,7 @@ final class LineWrapPerfTests: EngineTestCase {
         for step in 0..<11 {
           let width = CGFloat(1200 - (step % 2) * 40)
           let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          surface.viewStateDidChange(
+          surface.placeStateDidChange(
             size: CGSize(width: width, height: 800), scale: 2, visible: false)
           times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
         }
@@ -154,7 +154,7 @@ final class LineWrapPerfTests: EngineTestCase {
           for step in 0..<11 {
             let width = CGFloat(1200 - (step % 2) * 40)
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            surface.viewStateDidChange(
+            surface.placeStateDidChange(
               size: CGSize(width: width, height: 800), scale: 2, visible: false)
             times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
           }
@@ -224,7 +224,8 @@ final class LineWrapPerfTests: EngineTestCase {
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
-    let (left, right) = try sideSurfaces(diff, paired: true)
+    let sides = try sideSurfaces(diff, paired: true)
+    let (left, right) = (sides.left, sides.right)
     let total = left.document.text.utf8Length + right.document.text.utf8Length
     XCTAssertEqual(total > Self.wrapLimit, over, "前提: \(label): 左右の合計と上限")
     for opened in [left, right] {
@@ -248,8 +249,13 @@ final class LineWrapPerfTests: EngineTestCase {
     var together: [Double] = []
     var separate: [Double] = []
     for step in 0..<11 {
-      together.append(Self.resize([left, right], step: step))
-      separate.append(Self.resize([alone.left, alone.right], step: step))
+      together.append(Self.resize([left, right], on: sides.pair, step: step))
+      separate.append(Self.resize([alone.left, alone.right], on: nil, step: step))
+    }
+    for opened in [left, right] {
+      XCTAssertEqual(
+        opened.surface.size.width, FramePerfTests.sideSize.width,
+        "前提: \(label): 相手どうしの 2 面とも、最後の 1 回で変えた片側の幅になっている")
     }
     let median = { (times: [Double]) in times.dropFirst().sorted()[times.count / 2 - 1] }
     let extra = median(zip(together, separate).map { $0 - $1 })
@@ -267,11 +273,9 @@ final class LineWrapPerfTests: EngineTestCase {
       extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、相手どうしでない 2 面との差")
   }
 
-  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と並びを載せる（`paired`
-  /// なら、並びの左右の面の区画に載せて相手どうしにする）。
-  private func sideSurfaces(
-    _ diff: FramePerfTests.SideDiff, paired: Bool
-  ) throws -> (left: Opened, right: Opened) {
+  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と縦の並びを載せる
+  /// （`paired` なら、2 面を 1 つの面の並びの左右の面の区画に載せて相手どうしにし、その面の並びも返す）。
+  private func sideSurfaces(_ diff: FramePerfTests.SideDiff, paired: Bool) throws -> Sides {
     let size = FramePerfTests.sideSize
     let left = try open(diff.old ?? "", name: "old.txt", size: size)
     let right = try open(diff.new ?? "", name: "new.txt", size: size)
@@ -279,20 +283,36 @@ final class LineWrapPerfTests: EngineTestCase {
       diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
     left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
     right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
-    if paired { stackPair(left.surface, right.surface, size: size) }
-    return (left, right)
+    let pair = paired ? stackPair(left.surface, right.surface, size: size) : nil
+    return Sides(left: left, right: right, pair: pair)
   }
 
-  /// 面 `surfaces` の枠を、1 つの取引で、`step` 回めの幅（窓 1400 と 1360 の並列の片側の幅を交互に）へ変えた 1 回の
-  /// main の CPU 時間（ms）。
-  private static func resize(_ surfaces: [Opened], step: Int) -> Double {
+  /// 並列の diff の 2 面と、相手どうしにしたなら 2 面を載せた面の並び。
+  private struct Sides {
+    let left: Opened
+    let right: Opened
+    let pair: MetalSurfaceStack?
+  }
+
+  /// 面 `surfaces` の枠を、1 つの取引で、`step` 回めの幅へ変えた 1 回の main の CPU 時間（ms）。幅は、窓 1400 と
+  /// 1360 の並列の片側の幅を交互にとる。2 面を左右の面の区画に載せた面の並び `pair` があれば、製品と同じく、その並びの
+  /// 幅（左右の幅と境の和）と左の幅を変える。無ければ、面ごとに、その面だけを載せた文書の形の並びの幅を変える。
+  private static func resize(_ surfaces: [Opened], on pair: MetalSurfaceStack?, step: Int) -> Double
+  {
     let size = FramePerfTests.sideSize
     let width = size.width - CGFloat(step % 2) * 20
     let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     transactMetalTextSurfaces {
-      for opened in surfaces {
-        opened.surface.viewStateDidChange(
-          size: CGSize(width: width, height: size.height), scale: 2, visible: false)
+      if let pair {
+        pair.viewStateDidChange(
+          size: CGSize(width: width * 2 + 1, height: size.height), scale: 2,
+          space: FrameMaterial.defaultSpace, visible: false)
+        pair.updateSections([], layout: StackLayout(leftWidth: width))
+      } else {
+        for opened in surfaces {
+          opened.surface.placeStateDidChange(
+            size: CGSize(width: width, height: size.height), scale: 2, visible: false)
+        }
       }
     }
     return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6

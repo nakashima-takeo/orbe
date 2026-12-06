@@ -30,15 +30,17 @@ extension DesignFlowSnapshotTests {
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: surfaces.registry)
     document.baseline = EditorCodeFixtures.long
+    let shown = DocumentStack(
+      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)))
     pumpMain(
       until: { !document.hunks.isEmpty && document.waitUntilCaughtUp(timeout: 0) },
       "git の印が揃い、裏の仕事が追いつく")
-    let flow = RowsFlow(surface: surface, document: document) {
+    let flow = RowsFlow(surface: surface, document: document, shown: shown) {
       self.settleFades(surface)
     }
     let size = NSSize(width: 736, height: 444)
     try hostedFlow(
-      "editor_rows", SurfaceGround(surface.view, size: size), size: size,
+      "editor_rows", SurfaceGround(shown.view, size: size), size: size,
       steps: [
         ("inserted", flow.insert),
         ("scrolled", { flow.scroll(toFirstLine: 34.5) }),
@@ -58,12 +60,18 @@ extension DesignFlowSnapshotTests {
 private struct RowsFlow {
   let surface: MetalTextSurface
   let document: EditorDocument
+  /// 面を載せた文書の並び。
+  let shown: DocumentStack
   let thread = SampleThreadZone.sample(line: 40, id: "flow-reply")
   let settleFades: () -> Void
 
-  init(surface: MetalTextSurface, document: EditorDocument, settleFades: @escaping () -> Void) {
+  init(
+    surface: MetalTextSurface, document: EditorDocument, shown: DocumentStack,
+    settleFades: @escaping () -> Void
+  ) {
     self.surface = surface
     self.document = document
+    self.shown = shown
     self.settleFades = settleFades
     thread.surface = surface
   }
@@ -77,7 +85,7 @@ private struct RowsFlow {
     settleFades()
   }
 
-  /// 絵の差し込みの中の点の、面の view の座標。
+  /// 絵の差し込みの中の点の、並びの view の座標。
   private func point(_ local: CGPoint) -> CGPoint {
     CGPoint(
       x: surface.surfaceLayout.text.minX + local.x,
@@ -148,7 +156,7 @@ private struct RowsFlow {
     surface.inputScope {
       site?.editor.select(CursorList(Cursor(thread.field.text.length)), reveal: .none)
     }
-    surface.place.view.setMarkedText(
+    surface.placed.view.setMarkedText(
       "へんしん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     settle()
@@ -170,7 +178,7 @@ private struct RowsFlow {
 
   /// 窓を light の外観にしてスレッドを見せる（絵の差し込みの色は面の外観で解き直す）。
   func showThreadInLight() {
-    surface.view.window?.appearance = NSAppearance(named: .aqua)
+    shown.view.window?.appearance = NSAppearance(named: .aqua)
     showThread()
   }
 }

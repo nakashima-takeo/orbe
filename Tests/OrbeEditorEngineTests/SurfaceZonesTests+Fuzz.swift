@@ -37,7 +37,7 @@ extension SurfaceZonesTests {
     let window = host(opened, size: CGSize(width: 600, height: 400))
     defer { window.contentView = nil }
     let surface = opened.surface
-    let view = surface.place.view
+    let view = surface.placed.view
     privatePasteboard(opened)
     let field = ZoneTextField(id: "reply", style: ThreadZone.fieldStyle())
     let thread = ThreadZone(comment: "絵の差し込みの選べる文。折り返す長さの文で、二行目へ続く。", field: field)
@@ -85,7 +85,7 @@ extension SurfaceZonesTests {
     _ kind: Int, on opened: Opened, _ thread: ThreadZone, _ generator: inout SplitMix
   ) throws {
     let surface = opened.surface
-    let view = surface.place.view
+    let view = surface.placed.view
     guard let field = thread.field, let window = view.window else { return }
     let hits = { surface.zones[ObjectIdentifier(thread)]?.hits ?? ZoneHits() }
     switch kind {

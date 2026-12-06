@@ -314,9 +314,9 @@ extension EditorDiffTests {
   private func userOperations(on surface: MetalTextSurface) throws -> [(String, () throws -> Void)]
   {
     // 面が載っている差分の面の並びの view（キーの行き先をこの面にして受けさせる）。
-    let view = surface.place.view
+    let view = surface.placed.view
     let window = try XCTUnwrap(view.window)
-    surface.place.stack?.keySurface = surface
+    surface.placed.stack.keySurface = surface
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     return [
       ("操作なし", {}),

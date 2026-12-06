@@ -72,19 +72,19 @@ extension SurfacePairTests {
         location: content.location + Int.random(in: 0...content.length, using: &generator),
         length: 0)
       let count = Int.random(in: 1..<(kind == 0 ? 4 : 40), using: &generator)
-      right.place.view.insertText(String(repeating: "word ", count: count))
+      right.placed.view.insertText(String(repeating: "word ", count: count))
     case 2:
       right.selectedRange = NSRange(location: content.location, length: content.length / 2)
-      right.place.view.insertText("x")
+      right.placed.view.insertText("x")
     case 3:
       right.selectedRange = NSRange(location: NSMaxRange(content), length: 0)
-      right.place.view.insertText(Bool.random(using: &generator) ? "\n" : "\nnew line\n")
+      right.placed.view.insertText(Bool.random(using: &generator) ? "\n" : "\nnew line\n")
     case 4:
       guard text.lineCount > 3, line + 1 < text.lineCount else { return }
       right.selectedRange = NSRange(
         location: content.location, length: text.lineStart(line + 1) - content.location)
-      right.place.view.insertText("")
-      right.place.view.deleteBackward(nil)
+      right.placed.view.insertText("")
+      right.placed.view.deleteBackward(nil)
     case 5, 6:
       let surface = kind == 5 ? left : right
       let lineCount = (kind == 5 ? both.left : both.right).document.text.lineCount
@@ -125,7 +125,7 @@ extension SurfacePairTests {
     transactMetalTextSurfaces {
       for surface in surfaces {
         surface.viewStateDidChange(
-          size: CGSize(width: width, height: 300), scale: 2, visible: false)
+          size: CGSize(width: width, height: 300), scale: 2)
       }
     }
   }

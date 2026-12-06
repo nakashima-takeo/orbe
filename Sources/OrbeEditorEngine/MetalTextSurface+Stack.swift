@@ -1,46 +1,33 @@
 import AppKit
 import OrbeEditorCore
 
-/// 面の並びへの載せ外しと、左右の面の区画の相手と、面を閉じる（契約）。面は同時に 1 つの置き場にだけ載る——並びに
-/// 載せた面は面自身の置き場から外れ、並びから外すと面自身の置き場へ戻る。位置は置き場のもので、置き場を替えても付いて
-/// 行かない。選択と undo は載せ外しで変わらない。
+/// 面の並びへの載せ外しと、左右の面の区画の相手と、面を閉じる（契約）。面は同時に 1 つの並びにだけ載る。位置は並びの
+/// もので、載せ外しで付いて行かない。並びから外した面は描かれず、位置を持たない。選択と undo は載せ外しで変わらない。
 extension MetalTextSurface {
-  /// 面の並びの置き場 `stack` に載せる（nil なら面自身の置き場へ戻す）。前の置き場で出す前の状態は、前の置き場から出して
-  /// から移る。窓から外れた view は外観の変化を受けないので、行き先の置き場の外観が配色を解いた外観と違えば解き直す。
-  func move(to stack: SurfacePlace?) {
-    guard stack !== stackPlace else { return }
+  /// 面の並び `next` に載せる（nil なら外す）。ほかの並びに載っている面を載せるのは呼び手の誤り。出す前の状態は、
+  /// 移る前の置き場で出す。外した面は描かれず、見えている範囲が空になる（大きさは最後に受けたまま——同じ幅の
+  /// 並びへ載せ直すとき、折り返し直さない）。行き先の外観（外した面はアプリの外観）が配色を解いた外観と違えば解き直す。
+  func move(to next: MetalSurfaceStack?) {
+    guard next !== stack else { return }
+    precondition(next == nil || stack == nil, "ほかの並びに載っている面は、外してから載せる")
     primarySite?.editor.finishComposition(.commit)
-    place.flush()
-    stackPlace = stack
+    flush()
+    stack = next
     stackedLimits = nil
     bodySite.placeDidChange()
     for site in fields.values { site.placeDidChange() }
-    let id = id
-    let own = ownPlace.id
-    RenderThread.shared.perform { renderer in
-      if stack == nil { renderer.mount(id, on: own) } else { renderer.unmount(id) }
+    if next == nil, viewport != .empty {
+      viewport = .empty
+      delegate?.surfaceDidChangeViewport(self)
     }
-    transact {
-      arrangement.stacked = stack != nil
-      if stack == nil { arrangement.stackInset = 0 }
-      let arrangement = arrangement
-      write { $0.arrangement = arrangement }
-    }
-    if stack == nil {
-      if let view = ownPlace.viewIfLoaded {
-        view.stateDidChange()
-      } else {
-        viewStateDidChange(size: .zero, scale: scale, space: space, visible: false)
-      }
-    }
-    if place.appearance.name != resolvedAppearance { appearanceDidChange() }
+    if appearance.name != resolvedAppearance { appearanceDidChange() }
   }
 
-  /// 並びの区画の見出しの高さ `inset` を上端の余白にする（上端に留まった見出しの下から見せ、描く）。
-  func setStackInset(_ inset: CGFloat) {
-    guard arrangement.stackInset != inset else { return }
+  /// 置き場が渡す配置 `placing` を置く（俯瞰を描くかと、上端の帯の高さ）。
+  func setPlacement(_ placing: PlacingArrangement) {
+    guard arrangement.placing != placing else { return }
     transact {
-      arrangement.stackInset = inset
+      arrangement.placing = placing
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
     }
@@ -102,15 +89,15 @@ extension MetalTextSurface {
     }
   }
 
-  /// 点（載っている置き場の view の座標）を、面の座標にしたもの（並びでは、描く矩形の左上を引いたもの）。
+  /// 点（載っている置き場の view の座標）を、面の座標にしたもの（描く矩形の左上を引いたもの）。
   func local(_ point: CGPoint) -> CGPoint {
-    let origin = place.origin(of: self)
+    let origin = place?.origin(of: self) ?? .zero
     return CGPoint(x: point.x - origin.x, y: point.y - origin.y)
   }
 
   /// 面の座標の矩形を、載っている置き場の view の座標にしたもの。
   func viewRect(_ rect: CGRect) -> CGRect {
-    let origin = place.origin(of: self)
+    let origin = place?.origin(of: self) ?? .zero
     return rect.offsetBy(dx: origin.x, dy: origin.y)
   }
 

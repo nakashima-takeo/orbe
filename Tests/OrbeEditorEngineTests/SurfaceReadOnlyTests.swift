@@ -22,7 +22,7 @@ final class SurfaceReadOnlyTests: EngineTestCase {
   /// 積まない。選択とコピーと移動は効く。
   func testEditingEntrancesLeaveTheTextAlone() throws {
     let opened = try openReadOnly()
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let board = privatePasteboard(opened)
     opened.surface.selectedRange = NSRange(location: 4, length: 1)
     type(opened, "xyz")
@@ -52,9 +52,9 @@ final class SurfaceReadOnlyTests: EngineTestCase {
   /// 読むだけの本文は入力の文脈を返さない（IME が変換を始めない）。編集できる面に戻すと返す。
   func testReadOnlyBodyHasNoInputContext() throws {
     let opened = try openReadOnly()
-    XCTAssertNil(opened.surface.place.view.inputContext)
+    XCTAssertNil(opened.surface.placed.view.inputContext)
     opened.surface.isEditable = true
-    XCTAssertNotNil(opened.surface.place.view.inputContext)
+    XCTAssertNotNil(opened.surface.placed.view.inputContext)
   }
 
   /// 編集の項目（取り消す・やり直す・カット・ペースト・削除・大小文字）はメニューで無効、コピーと全部を選ぶは有効。編集した
@@ -65,7 +65,7 @@ final class SurfaceReadOnlyTests: EngineTestCase {
     let board = privatePasteboard(opened)
     board.setString("y", forType: .string)
     type(opened, "z")
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     func enabled(_ action: Selector) -> Bool {
       view.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: ""))
     }
@@ -107,7 +107,7 @@ final class SurfaceReadOnlyTests: EngineTestCase {
     opened.surface.replaceAll(with: "zQQ\n")
     opened.surface.isEditable = true
     XCTAssertFalse(opened.surface.editor.undoManager.canUndo)
-    opened.surface.place.view.undo(nil)
+    opened.surface.placed.view.undo(nil)
     XCTAssertEqual(text(opened.document), "zQQ\n")
   }
 
@@ -116,7 +116,7 @@ final class SurfaceReadOnlyTests: EngineTestCase {
     let opened = try openReadOnly()
     let hostSide = RecordingHost()
     opened.surface.host = hostSide
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let at = view.convert(point(opened, row: 0, column: 3), to: nil)
     let board = privatePasteboard(opened)
     board.clearContents()

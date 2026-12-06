@@ -59,7 +59,7 @@ final class EditorPaneViewTreeMarksTests: OrbeTestCase {
     pumpMain(until: { self.mark(hosted, "a.txt") == .close }, "開いている文書の行に ×")
     XCTAssertNil(mark(hosted, "b.txt"), "開いていない行には出ない")
 
-    a.surface.responder.perform(Selector(("insertText:")), with: "x")
+    a.surface.placeView.perform(Selector(("insertText:")), with: "x")
     pumpMain(until: { self.mark(hosted, "a.txt") == .unsaved }, "未保存なら丸")
 
     hosted.pane.shell.closeDocument(a.url, .zero)

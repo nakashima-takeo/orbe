@@ -78,7 +78,7 @@ extension SurfaceRowsTests {
     let window = host(opened, size: size)
     fakeInputMethod(opened)
     let surface = opened.surface
-    let view = surface.place.view
+    let view = surface.placed.view
     surface.setRows(placed([insert(["a", "b", "c"], at: 3)]))
     let text = opened.document.text
     surface.selectedRange = NSRange(location: text.lineStart(5), length: 0)
