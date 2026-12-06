@@ -89,8 +89,12 @@ extension HarnessSession {
     )
   }
 
+  func isActiveConnection(token: UInt64) -> Bool {
+    token == connectionToken && !openCancelled && !stopped
+  }
+
   private func handleUpdate(_ update: HarnessACPSessionUpdate, token: UInt64) {
-    guard token == connectionToken, let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
     if case .configOptionUpdate(let options) = update {
       let choice = Self.resolveModelChoice(from: options)
       latestModelChoice = choice
@@ -105,7 +109,8 @@ extension HarnessSession {
     _ request: HarnessACPPermissionRequest,
     token: UInt64
   ) async -> HarnessACPPermissionOutcome {
-    guard token == connectionToken, let host, !host.isClosing, acceptsTools, !Task.isCancelled
+    guard isActiveConnection(token: token), let host, !host.isClosing, acceptsTools,
+      !Task.isCancelled
     else {
       return .cancelled
     }
@@ -113,9 +118,9 @@ extension HarnessSession {
   }
 
   private func handleExit(_ reason: HarnessACPExitReason, token: UInt64) {
-    guard token == connectionToken, let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
     if isRoot {
-      if !stopped, reason.cause != .requested {
+      if reason.cause != .requested {
         host.onTopSessionExited(reason)
       }
       return

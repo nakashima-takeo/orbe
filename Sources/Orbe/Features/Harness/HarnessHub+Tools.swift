@@ -122,7 +122,7 @@ extension HarnessHub {
     { [weak self, weak session] input in
       try await MainActor.run {
         guard let self, let session, !self.closing else { throw HarnessHubError.hubClosed }
-        guard !Task.isCancelled, token == session.connectionToken else {
+        guard !Task.isCancelled, session.isActiveConnection(token: token) else {
           throw CancellationError()
         }
         return try self.runTool(name: name, session: session) {

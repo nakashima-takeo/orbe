@@ -7,7 +7,6 @@ extension HarnessSession {
       throw HarnessHubError.hubClosed
     }
     if process == .ready { return }
-    openCancelled = false
     try await withTaskCancellationHandler {
       try await awaitOpenContinuation()
     } onCancel: {
@@ -41,7 +40,6 @@ extension HarnessSession {
       return
     }
     if process == .none {
-      openCancelled = false
       failOpen(CancellationError())
       host?.onSessionStateChanged(self)
     }
@@ -85,6 +83,7 @@ extension HarnessSession {
 
   func failOpen(_ error: Error) {
     opening = false
+    openCancelled = false
     guard let continuation = openContinuation else { return }
     openContinuation = nil
     continuation.resume(throwing: error)
@@ -92,6 +91,7 @@ extension HarnessSession {
 
   private func succeedOpen() {
     opening = false
+    openCancelled = false
     guard let continuation = openContinuation else { return }
     openContinuation = nil
     continuation.resume()
@@ -152,7 +152,6 @@ extension HarnessSession {
       return
     }
     if openCancelled {
-      openCancelled = false
       failOpen(CancellationError())
       return
     }
@@ -181,7 +180,6 @@ extension HarnessSession {
       if connectTask == task { connectTask = nil }
       guard !stopped, !host.isClosing, !openCancelled, connectionToken == token else {
         let abortError: Error = openCancelled ? CancellationError() : HarnessHubError.hubClosed
-        openCancelled = false
         await abortEstablishedConnection(
           conn,
           server: prepared.server,
@@ -261,11 +259,16 @@ extension HarnessSession {
     token: UInt64,
     error: Error
   ) async {
-    if connectionToken == token { process = .closing }
+    var closingToken: UInt64?
+    if connectionToken == token {
+      connectionToken &+= 1
+      closingToken = connectionToken
+      process = .closing
+    }
     await conn.close()
     server.close()
     if mcpServer === server { mcpServer = nil }
-    guard connectionToken == token else { return }
+    guard let closingToken, connectionToken == closingToken else { return }
     process = .none
     failOpen(error)
   }
@@ -284,7 +287,6 @@ extension HarnessSession {
     let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
     process = .ready
     opening = false
-    openCancelled = false
 
     let connectedEntry = HarnessConnectedEntry(
       resumed: resumed,
@@ -357,7 +359,6 @@ extension HarnessSession {
     guard connectionToken == token else { return }
     process = .none
     let failureError: Error = openCancelled ? CancellationError() : error
-    openCancelled = false
     if openContinuation != nil {
       failOpen(failureError)
       host?.onSessionStateChanged(self)
