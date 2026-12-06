@@ -193,7 +193,7 @@ extension WindowController {
   }
 
   /// Cmd+R。フォーカス中タブをタブ行内でその場編集する（中央パレットは出さない）。
-  /// 現在の表示名（明示名 or 派生名②③）をプリフィルし、field editor で全選択して開く。
+  /// 現在の表示名（明示名 or 派生名②③④）をプリフィルし、field editor で全選択して開く。
   func beginTabRename() {
     guard let tab = activeTab, let index = current.selectedTabIndex else { return }
     statusModel.editingIndex = index
@@ -203,7 +203,7 @@ extension WindowController {
     statusModel.onCommitRename = { [weak self, weak tab] name in
       guard let self else { return }
       let trimmed = name.trimmingCharacters(in: .whitespaces)
-      tab?.explicitTitle = trimmed.isEmpty ? nil : trimmed  // 空確定 → 解除（②③へ戻る）
+      tab?.explicitTitle = trimmed.isEmpty ? nil : trimmed  // 空確定 → 解除（②③④へ戻る）
       self.refreshChrome()
       self.scheduleSave()  // 明示タイトルを永続化（再起動越し復元）
       self.endTabRename()

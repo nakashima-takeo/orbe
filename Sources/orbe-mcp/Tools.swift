@@ -278,8 +278,8 @@ let tools: [[String: Any]] =
       ("name", "wait_for_event"),
       (
         "description",
-        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / title / pwd / "
-          + "tab_closed（libghostty が host に出す OSC シグナル）。生のシェル出力は待てない"
+        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / title（表示タイトル）/ "
+          + "pwd / tab_closed（title は list_tabs と同じ表示名の実変化）。生のシェル出力は待てない"
           + "（その用途は get_tab_text をポーリング）。エージェントの応答を待つなら prompt_agent を使う。"
           + "spawn_agent に prompt を添えて起こしたときの結果待ちはこれを使う（手順は spawn_agent の説明）。"
           + "全イベントに 1 本の単調増加 seq が付く。after を渡すと、その seq より後に既に起きた一致イベントも"
