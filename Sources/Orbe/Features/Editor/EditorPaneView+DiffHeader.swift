@@ -4,7 +4,7 @@ import OrbeEditorCore
 /// 差分のファイルの見出し——差分の並びが区画ごとに描く絵（→ `DiffHeaderZone`）。pane は見出しの値を導く材料（左の列の
 /// 一覧が持つファイルの事実と行数）を並びへ渡し、押されたときの操作と、見出しと同じ口のキー（v・c）を受ける。
 extension EditorPaneView {
-  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil。一覧の間は今の項目を出さない）。
+  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil）。
   var headerSubject: DiffFileHeader.Subject? {
     diff.map(DiffFileHeader.Subject.init)
   }
