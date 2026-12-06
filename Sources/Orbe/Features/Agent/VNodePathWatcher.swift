@@ -56,29 +56,48 @@ final class VNodePathWatcher {
     cancelSource()
 
     var shouldNotify = notifyIfFile
+    var sawFileIdentityChange = false
     for _ in 0..<Self.maxEscalationSteps {
-      let fileFd = open(targetPath, O_EVTONLY)
+      let fileFd = open(targetPath, O_EVTONLY | O_CLOEXEC)
       if fileFd >= 0 {
-        installFileSource(fd: fileFd)
+        let src = installFileSource(fd: fileFd)
+        // open〜resume 間の削除・原子的置換（TOCTOU）を検出し、新ファイルまたは祖先へ張り直す。
+        if !matchesTargetIdentity(fd: fileFd) {
+          discardSource(src)
+          shouldNotify = true
+          sawFileIdentityChange = true
+          continue
+        }
         if shouldNotify { onChange() }
         return
       }
       let err = errno
-      guard err == ENOENT || err == ENOTDIR else { return }
-      guard let ancestor = openNearestAncestor() else { return }
+      guard err == ENOENT || err == ENOTDIR, let ancestor = openNearestAncestor() else { break }
       let src = installAncestorSource(fd: ancestor.fd, nextChild: ancestor.nextChild)
       // open〜resume 間に 1 段下の子が作られた TOCTOU を拾い、対象到達時だけ通知する。
       if access(ancestor.nextChild, F_OK) == 0 {
-        src.cancel()
-        if source === src { source = nil }
+        discardSource(src)
         shouldNotify = true
         continue
       }
-      return
+      break
     }
+    if sawFileIdentityChange { onChange() }
   }
 
-  private func installFileSource(fd: Int32) {
+  private func discardSource(_ src: DispatchSourceFileSystemObject) {
+    src.cancel()
+    if source === src { source = nil }
+  }
+
+  private func matchesTargetIdentity(fd: Int32) -> Bool {
+    var fdStat = stat()
+    var pathStat = stat()
+    guard fstat(fd, &fdStat) == 0, stat(targetPath, &pathStat) == 0 else { return false }
+    return fdStat.st_dev == pathStat.st_dev && fdStat.st_ino == pathStat.st_ino
+  }
+
+  private func installFileSource(fd: Int32) -> DispatchSourceFileSystemObject {
     let src = DispatchSource.makeFileSystemObjectSource(
       fileDescriptor: fd, eventMask: Self.fileMask, queue: queue)
     src.setCancelHandler { close(fd) }
@@ -91,6 +110,7 @@ final class VNodePathWatcher {
     }
     source = src
     src.resume()
+    return src
   }
 
   private func installAncestorSource(fd: Int32, nextChild: String) -> DispatchSourceFileSystemObject
@@ -115,7 +135,7 @@ final class VNodePathWatcher {
     while child != "/", !child.isEmpty {
       let parent = (child as NSString).deletingLastPathComponent
       if parent == child { break }
-      let fd = open(parent, O_EVTONLY)
+      let fd = open(parent, O_EVTONLY | O_CLOEXEC)
       if fd >= 0 { return (fd: fd, nextChild: child) }
       let err = errno
       guard err == ENOENT || err == ENOTDIR else { return nil }

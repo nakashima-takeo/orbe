@@ -173,14 +173,14 @@ extension AgentSessionTitleReaderTests {
       reader.lookup(command: "claude", sessionId: "cleared", cwdHints: ["/proj"]),
       .found("Earlier AI"), "空 custom-title のみの 64KB チャンクでは上位チャンクの ai-title へ拡大する")
 
-    // 1MB 内に ai-title が無ければ .unavailable。
+    // 1MB 内に ai-title が無ければ解除済みとして .absent で確定する。
     try writeUTF8(
       "{\"type\":\"ai-title\",\"aiTitle\":\"Ancient AI\"}\n"
         + paddingBlock(bytes: 1_100 * 1024) + clearCustom,
       to: url)
     XCTAssertEqual(
       reader.lookup(command: "claude", sessionId: "cleared", cwdHints: ["/proj"]),
-      .unavailable, "1MB 上限まで ai-title 未観測なら .unavailable")
+      .absent, "1MB 上限まで ai-title 未観測なら空 custom-title 解除を .absent で確定する")
 
     // 1MB 境界の先頭 4KB 余白内に非空 ai-title があっても、同チャンクに空 custom-title があれば即 .found。
     let nearAI = "{\"type\":\"ai-title\",\"aiTitle\":\"Near AI\"}\n"

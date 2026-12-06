@@ -176,8 +176,9 @@ final class AgentSessionTitleReader {
     let path = roots.agyAnnotationsDir.appendingPathComponent("\(sessionId).pbtxt").path
     var st = stat()
     guard stat(path, &st) == 0 else {
+      let err = errno
       agyFileMeta.removeValue(forKey: sessionId)
-      return isMissingError(errno) ? .absent : .unavailable
+      return isMissingError(err) ? .absent : .unavailable
     }
     guard isRegularFile(st), st.st_size >= 0, st.st_size <= off_t(Self.maxAgyAnnotationBytes) else {
       agyFileMeta.removeValue(forKey: sessionId)
@@ -234,7 +235,7 @@ final class AgentSessionTitleReader {
   // MARK: - POSIX I/O
 
   private func readBoundedFile(at path: String, maxBytes: Int) -> FileReadResult {
-    let fd = open(path, O_RDONLY)
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
     guard fd >= 0 else { return isMissingError(errno) ? .missing : .unavailable }
     defer { close(fd) }
 

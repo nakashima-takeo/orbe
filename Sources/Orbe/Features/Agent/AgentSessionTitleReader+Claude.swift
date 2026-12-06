@@ -35,10 +35,6 @@ extension AgentSessionTitleReader {
       })
   }
 
-  func resolvedClaudePath(sessionId: String) -> String? {
-    claudePathCache[sessionId]
-  }
-
   func claudeWatchTarget(sessionId: String, cwdHints: [String]) -> String? {
     guard Self.isValidSessionId(sessionId) else { return nil }
     if let cached = claudePathCache[sessionId] { return cached }
@@ -80,7 +76,7 @@ extension AgentSessionTitleReader {
     if let cached = claudeFileMeta[sessionId], cached.stamp == stamp {
       return cached.lookup
     }
-    let fd = open(path, O_RDONLY)
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
     guard fd >= 0 else {
       if isMissingError(errno) {
         clearClaudeSessionCache(sessionId)
@@ -112,15 +108,16 @@ extension AgentSessionTitleReader {
       claudeHasCustomTitle.remove(sessionId)
       return .absent
     }
-    for chunkSize in Self.claudeChunkSizes {
+    for (index, chunkSize) in Self.claudeChunkSizes.enumerated() {
       let readLength = Int(min(Int64(fileSize), Int64(chunkSize)))
       let offset = Int64(fileSize) - Int64(readLength)
       guard let data = preadExact(fd: fd, offset: off_t(offset), length: readLength) else {
         return .unavailable
       }
       let scan = Self.parseClaudeChunk(data, sessionId: sessionId, isPartialHead: offset > 0)
+      let isFinalChunk = index == Self.claudeChunkSizes.count - 1
       if let decided = decideClaudeLookup(
-        scan: scan, isWholeFile: offset == 0, sessionId: sessionId)
+        scan: scan, isWholeFile: offset == 0, isFinalChunk: isFinalChunk, sessionId: sessionId)
       {
         return decided
       }
@@ -129,7 +126,7 @@ extension AgentSessionTitleReader {
   }
 
   private func decideClaudeLookup(
-    scan: ClaudeChunkScan, isWholeFile: Bool, sessionId: String
+    scan: ClaudeChunkScan, isWholeFile: Bool, isFinalChunk: Bool, sessionId: String
   ) -> SessionTitleLookup? {
     if isWholeFile {
       if let custom = scan.lastCustom {
@@ -144,14 +141,23 @@ extension AgentSessionTitleReader {
         claudeHasCustomTitle.insert(sessionId)
         return .found(custom)
       }
-      // 末尾側の空 custom-title で過去の手動名は解除済み。ai-title を観測していれば確定し、未観測なら上位チャンクへ拡大する。
+      if scan.sawAI {
+        claudeHasCustomTitle.remove(sessionId)
+        return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
+      }
+      guard isFinalChunk else { return nil }
+      // 走査上限（1MB）まで ai-title 未観測なら解除済みとして確定し、旧手動名の残留と非キャッシュ再走査を防ぐ。
       claudeHasCustomTitle.remove(sessionId)
-      guard scan.sawAI else { return nil }
-      return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
+      return .absent
     }
-    guard let ai = scan.lastAI else { return nil }
-    if claudeHasCustomTitle.contains(sessionId) || isNearChunkHead(scan) { return nil }
-    return .found(ai)
+    if let ai = scan.lastAI {
+      if claudeHasCustomTitle.contains(sessionId) || isNearChunkHead(scan) { return nil }
+      return .found(ai)
+    }
+    if scan.sawAI, isFinalChunk, !claudeHasCustomTitle.contains(sessionId) {
+      return .absent
+    }
+    return nil
   }
 
   private func isNearChunkHead(_ scan: ClaudeChunkScan) -> Bool {
@@ -204,7 +210,9 @@ extension AgentSessionTitleReader {
     var names: [String] = []
     while let entry = readdir(dir) {
       let name = withUnsafePointer(to: entry.pointee.d_name) {
-        $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) { String(cString: $0) }
+        $0.withMemoryRebound(
+          to: CChar.self, capacity: MemoryLayout.size(ofValue: entry.pointee.d_name)
+        ) { String(cString: $0) }
       }
       if name != ".", name != ".." { names.append(name) }
     }
