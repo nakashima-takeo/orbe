@@ -157,7 +157,8 @@ extension EditorPaneView {
   private func revealRow(of key: EditorDiff.Key) {
     let revealed =
       switch key.kind {
-      case .workingTree, .staged: scm.reveal(scm.rowID(of: key))
+      case .workingTree, .staged: scm.rowID(of: key).map { scm.reveal($0) } ?? false
+      case .allChanges: false
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
       }

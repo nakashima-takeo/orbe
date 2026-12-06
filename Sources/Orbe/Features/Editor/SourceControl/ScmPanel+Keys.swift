@@ -49,14 +49,24 @@ extension ScmPanel {
     return EditorDiff.Key(root: root, path: path, kind: id.section.diffKind)
   }
 
-  /// diff `key` の行（作業ツリー diff は「変更」、ステージ済み diff は「ステージ済み」の、そのパスの行）。
-  func rowID(of key: EditorDiff.Key) -> ScmRowID {
-    ScmRowID(section: key.kind == .staged ? .staged : .changes, path: key.path)
+  /// diff `key` の行（作業ツリー diff は「変更」、ステージ済み diff は「ステージ済み」の、そのパスの行。ほかは nil）。
+  func rowID(of key: EditorDiff.Key) -> ScmRowID? {
+    switch key.kind {
+    case .workingTree: ScmRowID(section: .changes, path: key.path)
+    case .staged: ScmRowID(section: .staged, path: key.path)
+    case .allChanges, .pullRequest: nil
+    }
   }
 
   /// diff `key` の行のファイル（絞り込みで隠れていても引ける。行が無ければ nil）。
   func file(of key: EditorDiff.Key) -> ScmChanges.File? {
-    changes.file(in: rowID(of: key).section, path: key.path)
+    switch key.kind {
+    case .workingTree: changes.file(in: .changes, path: key.path)
+    case .staged: changes.file(in: .staged, path: key.path)
+    case .allChanges:
+      changes.file(in: .changes, path: key.path) ?? changes.file(in: .staged, path: key.path)
+    case .pullRequest: nil
+    }
   }
 
   /// diff `key` の追加と削除の行数（根のサービスが、開いている Changes の diff について数えた値。まだ数えていなければ nil）。
@@ -65,6 +75,7 @@ extension ScmPanel {
     switch key.kind {
     case .workingTree: kind = .workingTree
     case .staged: kind = .staged
+    case .allChanges: kind = .allChanges
     case .pullRequest: return nil
     }
     return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]

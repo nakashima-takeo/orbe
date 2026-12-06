@@ -9,12 +9,12 @@ enum ScmSection: Hashable, CaseIterable {
   /// この区分の差分の種類（ステージ済みは HEAD と index、変更は index と作業ツリー）。
   var diffKind: EditorDiff.Kind { self == .staged ? .staged : .workingTree }
 
-  /// 差分の種類 `kind` に当たる区分（PR の差分は nil）。
+  /// 差分の種類 `kind` に当たる区分（すべての変更・PR の差分は nil）。
   init?(_ kind: EditorDiff.Kind) {
     switch kind {
     case .staged: self = .staged
     case .workingTree: self = .changes
-    case .pullRequest: return nil
+    case .allChanges, .pullRequest: return nil
     }
   }
 
