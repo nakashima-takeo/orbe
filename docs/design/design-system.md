@@ -1,12 +1,12 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Orbe デザインシステム
 
-> ステータス: v0.24.0 · 2026-12-06
+> ステータス: v0.25.0 · 2026-12-07
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネルと PR のコメントの色・字・寸法（§5 の PR panel・PR comments が使うものと、§2.3 の type の `editorPr…` の行）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネルと区分の一覧の先頭の帯（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体と畳んだ未変更行の帯と 3 層差分の重なりステップ見出し（§5 の Diff body・Diff fold band）の字・寸法・不透明度・ステップ色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。
