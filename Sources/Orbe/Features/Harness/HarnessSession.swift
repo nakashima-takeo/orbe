@@ -315,3 +315,15 @@ final class HarnessSession {
     return false
   }
 }
+
+extension HarnessSession {
+  func signalImmediateStop() {
+    stopped = true
+    connectTask?.cancel()
+    connection?.terminateSignalSync()
+    if let server = mcpServer {
+      mcpServer = nil
+      server.close()
+    }
+  }
+}

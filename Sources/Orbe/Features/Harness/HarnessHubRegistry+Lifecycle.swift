@@ -1,0 +1,169 @@
+import Foundation
+
+extension HarnessHubRegistry {
+  private struct PendingShutdown {
+    let id: String
+    let hub: HarnessHub
+    let task: Task<Void, Never>
+  }
+
+  func hasActiveOrWaitingWork(conversationId: String) -> Bool {
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId),
+      let entry = entries[canonical]
+    else { return false }
+    return Self.entryRequiresCloseConfirmation(entry)
+  }
+
+  var activeOrWaitingConversationCount: Int {
+    entries.values.reduce(into: 0) { count, entry in
+      if Self.entryRequiresCloseConfirmation(entry) { count += 1 }
+    }
+  }
+
+  private static func entryRequiresCloseConfirmation(_ entry: Entry) -> Bool {
+    switch entry {
+    case .starting(let hub):
+      !hub.isClosing
+    case .active(let hub):
+      hub.hasActiveOrWaitingWork
+    case .stopping:
+      false
+    }
+  }
+
+  /// 同一 `@MainActor` ターンで `prepareShutdown()`・`.stopping` 遷移・閉鎖記録まで完了させ、回収待ちタスクを返す。
+  @discardableResult
+  func beginShutdown(
+    conversationId: String,
+    closure: HarnessConversationClosure? = nil,
+    workspaceRootPath: String? = nil
+  ) -> Task<Void, Never>? {
+    guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
+    else {
+      return nil
+    }
+    guard let entry = entries[canonicalId] else {
+      if !isShuttingDown, let closure {
+        _ = store?.markClosed(
+          id: canonicalId,
+          closure: closure,
+          workspaceRootPath: workspaceRootPath,
+          onlyIfOpen: true
+        )
+      }
+      return nil
+    }
+
+    let hub: HarnessHub
+    let task: Task<Void, Never>
+    switch entry {
+    case .starting(let current), .active(let current):
+      hub = current
+      hub.prepareShutdown()
+      task = hub.startShutdownTask()
+      entries[canonicalId] = .stopping(hub: hub, task: task)
+    case .stopping(let current, let existingTask):
+      hub = current
+      task = existingTask
+    }
+
+    if !isShuttingDown {
+      applyClosureIfNeeded(
+        id: canonicalId,
+        hub: hub,
+        closure: closure,
+        workspaceRootPath: workspaceRootPath
+      )
+    }
+
+    return Task { @MainActor [weak self] in
+      await task.value
+      self?.removeIfSameStopping(id: canonicalId, hub: hub)
+    }
+  }
+
+  func shutdown(
+    conversationId: String,
+    closure: HarnessConversationClosure? = nil,
+    workspaceRootPath: String? = nil
+  ) async {
+    if let waitTask = beginShutdown(
+      conversationId: conversationId,
+      closure: closure,
+      workspaceRootPath: workspaceRootPath
+    ) {
+      await waitTask.value
+    }
+  }
+
+  /// 同一 `@MainActor` ターンで全 `.starting`/`.active` を同期整理して `.stopping` へ移し、並列回収タスクを返す（閉鎖マーク無し）。
+  @discardableResult
+  func beginShutdownAll() -> Task<Void, Never> {
+    shutdownAllCount += 1
+    var pending: [PendingShutdown] = []
+    for (id, entry) in entries {
+      switch entry {
+      case .starting(let hub), .active(let hub):
+        hub.prepareShutdown()
+        let task = hub.startShutdownTask()
+        entries[id] = .stopping(hub: hub, task: task)
+        pending.append(PendingShutdown(id: id, hub: hub, task: task))
+      case .stopping(let hub, let task):
+        pending.append(PendingShutdown(id: id, hub: hub, task: task))
+      }
+    }
+
+    return Task { @MainActor [weak self] in
+      defer { self?.shutdownAllCount -= 1 }
+      await withTaskGroup(of: Void.self) { group in
+        for item in pending {
+          group.addTask { await item.task.value }
+        }
+      }
+      for item in pending {
+        self?.removeIfSameStopping(id: item.id, hub: item.hub)
+      }
+    }
+  }
+
+  /// 全 `.starting`/`.active` へ先に同期 `prepareShutdown()` を実行してから全件のプロセス停止を並列待機する。
+  func shutdownAll() async {
+    await beginShutdownAll().value
+  }
+
+  /// `.terminateLater` を経ない終了経路および `deinit` 向けの同期 `SIGTERM`＋回収開始安全網。
+  func forceImmediateShutdownForExit() {
+    markTerminating()
+    for (id, entry) in entries {
+      switch entry {
+      case .starting(let hub), .active(let hub):
+        hub.prepareShutdown()
+        hub.signalImmediateStop()
+        let task = hub.startShutdownTask()
+        entries[id] = .stopping(hub: hub, task: task)
+        Task { @MainActor [weak self] in
+          await task.value
+          self?.removeIfSameStopping(id: id, hub: hub)
+        }
+      case .stopping(let hub, _):
+        hub.signalImmediateStop()
+      }
+    }
+  }
+
+  /// 現時点で `.stopping` のタスク群のみを並列待機する。
+  func waitForPendingShutdowns() async {
+    let pending: [PendingShutdown] = entries.compactMap { id, entry in
+      guard case .stopping(let hub, let task) = entry else { return nil }
+      return PendingShutdown(id: id, hub: hub, task: task)
+    }
+    await withTaskGroup(of: Void.self) { group in
+      for item in pending {
+        group.addTask { await item.task.value }
+      }
+    }
+    for item in pending {
+      removeIfSameStopping(id: item.id, hub: item.hub)
+    }
+  }
+}
