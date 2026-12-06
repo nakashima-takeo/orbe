@@ -45,7 +45,7 @@ extension HarnessMCPServerTests {
       XCTAssertFalse(res.stderr.isEmpty)
     }
 
-    let missingSock = TestScratch.root.appendingPathComponent("m.sock").path
+    let missingSock = TestScratch.root.appendingPathComponent("hm.sock").path
     let missing = ControlProcess.run(
       relayURL, ["--relay", missingSock], env: ["PATH": "/usr/bin:/bin"], stdin: ""
     )
@@ -62,7 +62,7 @@ extension HarnessMCPServerTests {
 
   /// `stdout` の `EPIPE` は無出力かつ終了コード `0` で終了する。
   func testRelayExitsZeroOnStdoutEpipe() throws {
-    let sock = TestScratch.root.appendingPathComponent("e.sock").path
+    let sock = TestScratch.root.appendingPathComponent("he.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)
     defer {
       Darwin.close(listener)
@@ -108,7 +108,7 @@ extension HarnessMCPServerTests {
 
   /// `stdin` の `read` 失敗（ディレクトリ入力による `EISDIR`）は stderr 出力と終了コード `1` で終了する。
   func testRelayExitsOneOnStdinReadError() throws {
-    let sock = TestScratch.root.appendingPathComponent("r.sock").path
+    let sock = TestScratch.root.appendingPathComponent("hr.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)
     defer {
       Darwin.close(listener)

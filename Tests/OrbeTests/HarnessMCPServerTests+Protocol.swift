@@ -45,8 +45,9 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(firstText(parsed), "ok:delayed")
   }
 
-  /// `close()` が進行中呼び出しをキャンセルして即切断し、ソケット（`0600`）と本番専用 `0700` ディレクトリを削除する。
-  /// またパス長超過・中継バイナリ不在を規定エラーで拒否する。
+  /// `close()` が進行中呼び出しをキャンセルして即切断し、ソケット（`0600`）を削除する。
+  /// また `HarnessSocketDirectory` の専用 `0700` ディレクトリ割当・非空ディレクトリ `cleanup`・
+  /// 長さ超過フォールバック、およびパス長超過・中継バイナリ不在の拒否を守る。
   func testServerCloseCancelsInFlightCallsAndCleansUpSocketAndOwnedDir() throws {
     let gate = AsyncGate()
     let server = try HarnessMCPServer(
@@ -69,27 +70,7 @@ extension HarnessMCPServerTests {
     XCTAssertTrue(client.waitForEOF(), "drain せず即切断される")
     XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
 
-    // TestScratch.root 配下で専用 0700 ディレクトリ割当・cleanup・長さ超過フォールバックを検証する。
-    let base = TestScratch.root.path
-    if base.utf8.count <= HarnessSocketDirectory.maxSunPathBytes - "/oh-XXXXXX/s.sock".utf8.count {
-      let direct = try HarnessSocketDirectory.allocate(userTempDir: base, fallbackDir: "/unused")
-      defer { HarnessSocketDirectory.cleanup(direct) }
-      let directDir = try XCTUnwrap(direct.ownedDirectory)
-      XCTAssertLessThanOrEqual(direct.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
-      XCTAssertEqual(try posixMode(of: directDir), 0o700)
-      HarnessSocketDirectory.cleanup(direct)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: directDir))
-
-      let overUserTemp = "/" + String(repeating: "u", count: HarnessSocketDirectory.maxSunPathBytes)
-      let fallback = try HarnessSocketDirectory.allocate(
-        userTempDir: overUserTemp, fallbackDir: base)
-      defer { HarnessSocketDirectory.cleanup(fallback) }
-      let fbDir = try XCTUnwrap(fallback.ownedDirectory)
-      XCTAssertTrue(fbDir.hasPrefix(base), "userTempDir 超過時は fallbackDir へフォールバックする")
-      XCTAssertEqual(try posixMode(of: fbDir), 0o700)
-      HarnessSocketDirectory.cleanup(fallback)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: fbDir))
-    }
+    try assertSocketDirectoryAllocationAndCleanup()
 
     let savedOverride = HarnessSocketDirectory.baseOverride
     defer { HarnessSocketDirectory.baseOverride = savedOverride }
@@ -227,6 +208,33 @@ extension HarnessMCPServerTests {
     DispatchQueue.global().async { outBox.set(outPipe.fileHandleForReading.readDataToEndOfFile()) }
     DispatchQueue.global().async { errBox.set(errPipe.fileHandleForReading.readDataToEndOfFile()) }
     return RunningRelay(proc: proc, outBox: outBox, errBox: errBox)
+  }
+
+  private func assertSocketDirectoryAllocationAndCleanup() throws {
+    let base = TestScratch.root.path
+    guard
+      base.utf8.count <= HarnessSocketDirectory.maxSunPathBytes - "/oh-XXXXXX/s.sock".utf8.count
+    else { return }
+    let direct = try HarnessSocketDirectory.allocate(userTempDir: base, fallbackDir: "/unused")
+    defer { HarnessSocketDirectory.cleanup(direct) }
+    let directDir = try XCTUnwrap(direct.ownedDirectory)
+    XCTAssertLessThanOrEqual(direct.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+    XCTAssertEqual(try posixMode(of: directDir), 0o700)
+    try Data().write(to: URL(fileURLWithPath: direct.socketPath))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: direct.socketPath))
+    HarnessSocketDirectory.cleanup(direct)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: direct.socketPath))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directDir))
+
+    let overUserTemp = "/" + String(repeating: "u", count: HarnessSocketDirectory.maxSunPathBytes)
+    let fallback = try HarnessSocketDirectory.allocate(
+      userTempDir: overUserTemp, fallbackDir: base)
+    defer { HarnessSocketDirectory.cleanup(fallback) }
+    let fbDir = try XCTUnwrap(fallback.ownedDirectory)
+    XCTAssertTrue(fbDir.hasPrefix(base), "userTempDir 超過時は fallbackDir へフォールバックする")
+    XCTAssertEqual(try posixMode(of: fbDir), 0o700)
+    HarnessSocketDirectory.cleanup(fallback)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fbDir))
   }
 
   private func posixMode(of path: String) throws -> mode_t {

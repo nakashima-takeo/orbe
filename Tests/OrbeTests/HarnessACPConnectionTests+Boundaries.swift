@@ -21,13 +21,18 @@ extension HarnessACPConnectionTests {
     defer { _ = FileManager.default.changeCurrentDirectoryPath(savedCwd) }
 
     XCTAssertNil(HarnessProcess.resolveExecutable("./my-cli", path: binDir.path))
-    XCTAssertNil(HarnessProcess.resolveExecutable("abs-bin/my-cli", path: binDir.path))
     XCTAssertNil(HarnessProcess.resolveExecutable("my-cli", path: ""))
     XCTAssertNil(HarnessProcess.resolveExecutable("my-cli", path: ":."))
-    XCTAssertNil(HarnessProcess.resolveExecutable("my-cli", path: "abs-bin::."))
     XCTAssertEqual(
-      HarnessProcess.resolveExecutable("my-cli", path: ":.:rel:\(binDir.path)"), tool.path)
+      HarnessProcess.resolveExecutable("my-cli", path: ":.:\(binDir.path)"), tool.path)
     XCTAssertEqual(HarnessProcess.resolveExecutable(tool.path, path: nil), tool.path)
+
+    // 親ディレクトリへ移し、実在する名前付き相対パス abs-bin/my-cli が除外されることを検証する。
+    XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(TestScratch.caseDir.path))
+    XCTAssertNil(HarnessProcess.resolveExecutable("abs-bin/my-cli", path: binDir.path))
+    XCTAssertNil(HarnessProcess.resolveExecutable("my-cli", path: "abs-bin"))
+    XCTAssertEqual(
+      HarnessProcess.resolveExecutable("my-cli", path: "abs-bin:\(binDir.path)"), tool.path)
   }
 
   /// 接続確立前に受信した `session/update` は配送せず（`config_option_update` の内部キャッシュのみ保持）、
@@ -315,7 +320,10 @@ extension HarnessACPConnectionTests {
       named: "sb_leader.py",
       body: """
         import os, subprocess, sys, time
-        gc_cmd = 'trap \\': > "$1"; exit 0\\' TERM; : > "$2"; while true; do sleep 0.05; done'
+        gc_cmd = (
+          'trap \\': > "$1"; exit 0\\' TERM; : > "$2"; '
+          'i=0; while [ "$i" -lt 600 ]; do sleep 0.05; i=$((i+1)); done'
+        )
         subprocess.Popen(["/bin/sh", "-c", gc_cmd, "_", \(pythonLiteral(gcTermFlag)), \(pythonLiteral(gcReadyFlag))],
           stdin=subprocess.DEVNULL)
         while not os.path.exists(\(pythonLiteral(gcReadyFlag))):
@@ -337,6 +345,14 @@ extension HarnessACPConnectionTests {
         environment: ["PATH": "/usr/bin:/bin"], timing: timing),
       queue: queue, clock: clock.makeTimers().clock)
     proc.start(onLine: { _ in }, onExit: { exitBox.set($0) })
+    defer {
+      let killed = queue.sync { () -> Bool in
+        guard exitBox.get() == nil else { return false }
+        _ = killpg(proc.pid, SIGKILL)
+        return true
+      }
+      if killed { _ = waitUntil(2) { exitBox.get() != nil } }
+    }
     pumpMain(until: { FileManager.default.fileExists(atPath: stdinClosed) })
     XCTAssertFalse(queue.sync { proc.write(Data("x\n".utf8)) })
     try Data("1".utf8).write(to: URL(fileURLWithPath: allowExit))
