@@ -140,7 +140,10 @@ extension HarnessConversationStoreTests {
   }
 
   private static func tierOneCorruptionCases() -> [TierOneCorruptionCase] {
-    [
+    let insertSession = """
+      INSERT INTO sessions (conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id)
+      """
+    return [
       .init(name: "header-closure-mismatch", viaList: false) { db, id in
         try db.run("PRAGMA ignore_check_constraints = ON", [])
         try db.run(
@@ -156,8 +159,41 @@ extension HarnessConversationStoreTests {
           "UPDATE conversations SET workspace_id = ? WHERE id = ?",
           [.text("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), .text(id)])
       },
+      .init(name: "list-missing-root-session", viaList: true) { db, id in
+        try db.run("PRAGMA foreign_keys = OFF", [])
+        try db.run(
+          "\(insertSession) VALUES (?, 's2', 2, 'claude', 's1', 'worker', 'user', 'a2')",
+          [.text(id)])
+        try db.run("DELETE FROM sessions WHERE conversation_id = ? AND id = 's1'", [.text(id)])
+      },
       .init(name: "missing-sessions", viaList: false) { db, id in
         try db.run("DELETE FROM sessions WHERE conversation_id = ?", [.text(id)])
+      },
+      .init(name: "load-missing-root-with-child", viaList: false) { db, id in
+        try db.run("PRAGMA foreign_keys = OFF", [])
+        try db.run(
+          "\(insertSession) VALUES (?, 's2', 2, 'claude', 's1', 'worker', 'user', 'a2')",
+          [.text(id)])
+        try db.run("DELETE FROM sessions WHERE conversation_id = ? AND id = 's1'", [.text(id)])
+      },
+      .init(name: "load-non-topological-child-seq", viaList: false) { db, id in
+        try db.run("PRAGMA foreign_keys = OFF", [])
+        try db.run(
+          """
+          \(insertSession)
+          VALUES (?, 's3', 2, 'claude', 's2', 'worker', 'user', 'a3'),
+                 (?, 's2', 3, 'claude', 's1', 'worker', 'user', 'a2')
+          """,
+          [.text(id), .text(id)])
+      },
+      .init(name: "load-orphan-entry-with-corrupt-json", viaList: false) { db, id in
+        try db.run("PRAGMA foreign_keys = OFF", [])
+        try db.run(
+          """
+          INSERT INTO entries (conversation_id, session_id, seq, entry_type, payload_json, created_at)
+          VALUES (?, 'ghost', 0, 'message', '{broken', 0)
+          """,
+          [.text(id)])
       },
       .init(name: "entry-seq-gap", viaList: false) { db, id in
         try db.run("UPDATE entries SET seq = 2 WHERE conversation_id = ? AND seq = 0", [.text(id)])
