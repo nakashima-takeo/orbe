@@ -30,7 +30,7 @@ extension HarnessMCPServerTests {
       ["--relay", server.socketPath],
       env: pollEnv,
       stdin: ping,
-      child: .newSession
+      child: .newGroup
     )
     XCTAssertEqual(ok.status, 0, "stderr: \(ok.stderr)")
     let parsed = try XCTUnwrap(HarnessJSONValue.parse(line: Data(ok.stdout.utf8)))
@@ -45,7 +45,7 @@ extension HarnessMCPServerTests {
       XCTAssertFalse(res.stderr.isEmpty)
     }
 
-    let missingSock = TestScratch.root.appendingPathComponent("missing-relay.sock").path
+    let missingSock = TestScratch.root.appendingPathComponent("m.sock").path
     let missing = ControlProcess.run(
       relayURL, ["--relay", missingSock], env: ["PATH": "/usr/bin:/bin"], stdin: ""
     )
@@ -62,7 +62,7 @@ extension HarnessMCPServerTests {
 
   /// `stdout` の `EPIPE` は無出力かつ終了コード `0` で終了する。
   func testRelayExitsZeroOnStdoutEpipe() throws {
-    let sock = TestScratch.root.appendingPathComponent("relay-epipe.sock").path
+    let sock = TestScratch.root.appendingPathComponent("e.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)
     defer {
       Darwin.close(listener)
@@ -74,8 +74,8 @@ extension HarnessMCPServerTests {
       var one: Int32 = 1
       _ = setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
       let payload = [UInt8](repeating: 0x41, count: 64 * 1024)
-      for _ in 0..<8 where Darwin.write(cfd, payload, payload.count) <= 0 {
-        break
+      for _ in 0..<8 {
+        guard Darwin.write(cfd, payload, payload.count) > 0 else { break }
       }
       Darwin.close(cfd)
     }
@@ -87,24 +87,28 @@ extension HarnessMCPServerTests {
     let inPipe = Pipe()
     let outPipe = Pipe()
     let errPipe = Pipe()
+    defer { try? inPipe.fileHandleForWriting.close() }
     proc.standardInput = inPipe
     proc.standardOutput = outPipe
     proc.standardError = errPipe
     try proc.run()
+    defer {
+      if proc.isRunning { proc.terminate() }
+    }
     try outPipe.fileHandleForReading.close()
     let capturedErr = LockedBox<Data?>(nil)
     DispatchQueue.global().async {
       capturedErr.set(errPipe.fileHandleForReading.readDataToEndOfFile())
     }
     pumpMain(until: { !proc.isRunning && capturedErr.get() != nil })
-    try? inPipe.fileHandleForWriting.close()
+    guard !proc.isRunning else { return XCTFail("orbe-mcp がタイムアウト後も実行中") }
     XCTAssertEqual(proc.terminationStatus, 0, "stdout EPIPE は終了コード 0")
     XCTAssertEqual(String(bytes: capturedErr.get() ?? Data(), encoding: .utf8), "")
   }
 
   /// `stdin` の `read` 失敗（ディレクトリ入力による `EISDIR`）は stderr 出力と終了コード `1` で終了する。
   func testRelayExitsOneOnStdinReadError() throws {
-    let sock = TestScratch.root.appendingPathComponent("relay-err.sock").path
+    let sock = TestScratch.root.appendingPathComponent("r.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)
     defer {
       Darwin.close(listener)
@@ -119,7 +123,7 @@ extension HarnessMCPServerTests {
     }
 
     let dirFD = Darwin.open(TestScratch.caseDir.path, O_RDONLY)
-    XCTAssertGreaterThanOrEqual(dirFD, 0)
+    guard dirFD >= 0 else { return XCTFail("ディレクトリ fd の open に失敗: errno=\(errno)") }
     let dirHandle = FileHandle(fileDescriptor: dirFD, closeOnDealloc: true)
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: HarnessTestSupport.orbeMcpPath)
@@ -130,11 +134,15 @@ extension HarnessMCPServerTests {
     proc.standardOutput = FileHandle.nullDevice
     proc.standardError = stderrPipe
     try proc.run()
+    defer {
+      if proc.isRunning { proc.terminate() }
+    }
     let capturedErr = LockedBox<Data?>(nil)
     DispatchQueue.global().async {
       capturedErr.set(stderrPipe.fileHandleForReading.readDataToEndOfFile())
     }
     pumpMain(until: { !proc.isRunning && capturedErr.get() != nil })
+    guard !proc.isRunning else { return XCTFail("orbe-mcp がタイムアウト後も実行中") }
     XCTAssertEqual(proc.terminationStatus, 1, "stdin read 失敗は終了コード 1")
     let text = String(bytes: capturedErr.get() ?? Data(), encoding: .utf8) ?? ""
     XCTAssertFalse(text.isEmpty)

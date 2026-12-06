@@ -25,13 +25,11 @@ extension HarnessMCPServerTests {
     )
     defer { server.close() }
 
-    let relayOut = LockedBox<RelayOutput?>(nil)
     let req =
       #"{"jsonrpc":"2.0","id":1,"method":"tools/call","#
       + #""params":{"name":"Skill","arguments":{"skill":"delayed"}}}"# + "\n"
-    DispatchQueue.global().async {
-      relayOut.set(self.runRelayHalfClose(socketPath: server.socketPath, input: req))
-    }
+    let relay = try startRelayHalfClose(socketPath: server.socketPath, input: req)
+    defer { relay.cancelIfRunning() }
 
     pumpMain(until: { gate.hasEntered }, "half-close 済み relay からの tools/call がサーバーへ届く")
     let other = try RawUnixSocketClient(path: server.socketPath)
@@ -40,8 +38,8 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(firstText(try other.readJSON()), "ok:other")
 
     gate.release()
-    pumpMain(until: { relayOut.get() != nil }, "応答 drain 後に relay が EOF で終了する")
-    let finished = try XCTUnwrap(relayOut.get())
+    pumpMain(until: { relay.isFinished }, "応答 drain 後に relay が EOF で終了する")
+    let finished = try XCTUnwrap(relay.output())
     XCTAssertEqual(finished.code, 0, "stderr: \(finished.stderr)")
     let parsed = try XCTUnwrap(HarnessJSONValue.parse(line: Data(finished.stdout.utf8)))
     XCTAssertEqual(firstText(parsed), "ok:delayed")
@@ -71,23 +69,30 @@ extension HarnessMCPServerTests {
     XCTAssertTrue(client.waitForEOF(), "drain せず即切断される")
     XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
 
-    let savedOverride = HarnessSocketDirectory.baseOverride
-    HarnessSocketDirectory.baseOverride = nil
-    defer { HarnessSocketDirectory.baseOverride = savedOverride }
-    let prodServer = try HarnessMCPServer(
-      exposure: HarnessTestSupport.makeRootExposure(),
-      relayBinaryPath: HarnessTestSupport.orbeMcpPath
-    )
-    let prodSocket = prodServer.socketPath
-    let ownedDir = URL(fileURLWithPath: prodSocket).deletingLastPathComponent().path
-    defer { prodServer.close() }
-    XCTAssertLessThanOrEqual(prodSocket.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
-    XCTAssertEqual(try posixMode(of: ownedDir), 0o700)
-    XCTAssertEqual(try posixMode(of: prodSocket), 0o600)
-    prodServer.close()
-    XCTAssertFalse(FileManager.default.fileExists(atPath: prodSocket))
-    XCTAssertFalse(FileManager.default.fileExists(atPath: ownedDir))
+    // TestScratch.root 配下で専用 0700 ディレクトリ割当・cleanup・長さ超過フォールバックを検証する。
+    let base = TestScratch.root.path
+    if base.utf8.count <= HarnessSocketDirectory.maxSunPathBytes - "/oh-XXXXXX/s.sock".utf8.count {
+      let direct = try HarnessSocketDirectory.allocate(userTempDir: base, fallbackDir: "/unused")
+      defer { HarnessSocketDirectory.cleanup(direct) }
+      let directDir = try XCTUnwrap(direct.ownedDirectory)
+      XCTAssertLessThanOrEqual(direct.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+      XCTAssertEqual(try posixMode(of: directDir), 0o700)
+      HarnessSocketDirectory.cleanup(direct)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: directDir))
 
+      let overUserTemp = "/" + String(repeating: "u", count: HarnessSocketDirectory.maxSunPathBytes)
+      let fallback = try HarnessSocketDirectory.allocate(
+        userTempDir: overUserTemp, fallbackDir: base)
+      defer { HarnessSocketDirectory.cleanup(fallback) }
+      let fbDir = try XCTUnwrap(fallback.ownedDirectory)
+      XCTAssertTrue(fbDir.hasPrefix(base), "userTempDir 超過時は fallbackDir へフォールバックする")
+      XCTAssertEqual(try posixMode(of: fbDir), 0o700)
+      HarnessSocketDirectory.cleanup(fallback)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: fbDir))
+    }
+
+    let savedOverride = HarnessSocketDirectory.baseOverride
+    defer { HarnessSocketDirectory.baseOverride = savedOverride }
     let tooLongBase = URL(fileURLWithPath: "/" + String(repeating: "a", count: 100))
     HarnessSocketDirectory.baseOverride = tooLongBase
     XCTAssertThrowsError(
@@ -179,7 +184,31 @@ extension HarnessMCPServerTests {
     XCTAssertTrue(outClient.waitForEOF(), "16 MiB 超の応答出力で即切断される")
   }
 
-  private func runRelayHalfClose(socketPath: String, input: String) -> RelayOutput {
+  private struct RunningRelay {
+    let proc: Process
+    let outBox: LockedBox<Data?>
+    let errBox: LockedBox<Data?>
+
+    var isFinished: Bool { !proc.isRunning && outBox.get() != nil && errBox.get() != nil }
+
+    func cancelIfRunning() {
+      if proc.isRunning {
+        proc.terminate()
+        _ = waitUntil(2) { !proc.isRunning }
+      }
+    }
+
+    func output() -> RelayOutput? {
+      guard isFinished else { return nil }
+      return RelayOutput(
+        code: proc.terminationStatus,
+        stdout: String(bytes: outBox.get() ?? Data(), encoding: .utf8) ?? "",
+        stderr: String(bytes: errBox.get() ?? Data(), encoding: .utf8) ?? ""
+      )
+    }
+  }
+
+  private func startRelayHalfClose(socketPath: String, input: String) throws -> RunningRelay {
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: HarnessTestSupport.orbeMcpPath)
     proc.arguments = ["--relay", socketPath]
@@ -187,20 +216,17 @@ extension HarnessMCPServerTests {
     let inPipe = Pipe()
     let outPipe = Pipe()
     let errPipe = Pipe()
+    try inPipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+    try inPipe.fileHandleForWriting.close()
     proc.standardInput = inPipe
     proc.standardOutput = outPipe
     proc.standardError = errPipe
-    try? proc.run()
-    inPipe.fileHandleForWriting.write(Data(input.utf8))
-    try? inPipe.fileHandleForWriting.close()
-    let out = outPipe.fileHandleForReading.readDataToEndOfFile()
-    let err = errPipe.fileHandleForReading.readDataToEndOfFile()
-    proc.waitUntilExit()
-    return RelayOutput(
-      code: proc.terminationStatus,
-      stdout: String(bytes: out, encoding: .utf8) ?? "",
-      stderr: String(bytes: err, encoding: .utf8) ?? ""
-    )
+    try proc.run()
+    let outBox = LockedBox<Data?>(nil)
+    let errBox = LockedBox<Data?>(nil)
+    DispatchQueue.global().async { outBox.set(outPipe.fileHandleForReading.readDataToEndOfFile()) }
+    DispatchQueue.global().async { errBox.set(errPipe.fileHandleForReading.readDataToEndOfFile()) }
+    return RunningRelay(proc: proc, outBox: outBox, errBox: errBox)
   }
 
   private func posixMode(of path: String) throws -> mode_t {

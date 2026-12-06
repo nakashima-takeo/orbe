@@ -29,42 +29,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
     let isProtocolError: Bool
   }
 
-  private static let validationCases: [ValidationCase] = [
-    .init(
-      label: "unknown_tool", params: #"{"name":"Unknown","arguments":{}}"#, isProtocolError: true),
-    .init(
-      label: "args_not_object", params: #"{"name":"Skill","arguments":"str"}"#,
-      isProtocolError: false),
-    .init(
-      label: "missing_required", params: #"{"name":"Skill","arguments":{}}"#, isProtocolError: false
-    ),
-    .init(
-      label: "unknown_key", params: #"{"name":"Skill","arguments":{"skill":"a","extra":"b"}}"#,
-      isProtocolError: false),
-    .init(
-      label: "null_optional", params: #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#,
-      isProtocolError: false),
-    .init(
-      label: "empty_group", params: #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#,
-      isProtocolError: false),
-    .init(
-      label: "empty_questions", params: #"{"name":"AskUserQuestion","arguments":{"questions":[]}}"#,
-      isProtocolError: false),
-    .init(
-      label: "int_as_multiselect",
-      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
-        + #"{"question":"q","header":"h","options":[],"multiSelect":1}]}}"#,
-      isProtocolError: false
-    ),
-    .init(
-      label: "option_unknown_key",
-      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
-        + #"{"question":"q","header":"h","options":[{"label":"l","description":"d","x":1}],"#
-        + #""multiSelect":false}]}}"#,
-      isProtocolError: false
-    ),
-  ]
-
   /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
   /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
   func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
@@ -82,16 +46,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
     XCTAssertEqual(server.mcpServerSpec.args, ["--relay", server.socketPath])
     XCTAssertEqual(server.mcpServerSpec.env, [])
 
-    let client = try RawUnixSocketClient(path: server.socketPath)
-    try client.sendLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#)
-    let listRes = try XCTUnwrap(try client.readJSON())
-    let listed = try XCTUnwrap(listRes["result"]?["tools"]?.arrayValue)
-    XCTAssertEqual(
-      listed.compactMap { $0["name"]?.stringValue },
-      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
-    )
-    XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
-    client.close()
+    try assertDirectWireListAndIsError(socketPath: server.socketPath)
 
     let messages = LockedBox<[String]>([])
     let conn = try HarnessTestSupport.awaitResult {
@@ -219,11 +174,17 @@ final class HarnessMCPServerTests: OrbeTestCase {
     XCTAssertEqual(calls.get(), 1)
   }
 
-  /// 並行 `tools/call` が完了順に返り、`notifications/cancelled` は正常戻り・`CancellationError` とも無応答にする。
+  /// 並行 `tools/call` が完了順に返り、`notifications/cancelled` とハンドラからの
+  /// `CancellationError` 送出のいずれも無応答にする。
+  /// 前提: `defer` でハンドラ脱出を待った後の `self.queue.async` 投入には外部観測口が無いため、
+  /// `client.hasReadableData()` を `holds(for:)` で見張ってから `ping` 応答を確認する（配送経路変更時に要再確認）。
   func testConcurrentToolCallsAndCancellationProducesNoResponse() throws {
     let slowGate = AsyncGate()
     let cancelNormalGate = AsyncGate()
     let cancelThrowGate = AsyncGate()
+    let normalDone = LockedBox(false)
+    let throwDone = LockedBox(false)
+    let selfCancelDone = LockedBox(false)
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(skill: { input in
         switch input.skill {
@@ -231,10 +192,15 @@ final class HarnessMCPServerTests: OrbeTestCase {
           _ = await slowGate.wait()
           return "slow-done"
         case "cancel-normal":
+          defer { normalDone.set(true) }
           _ = await cancelNormalGate.wait(resumeOnCancel: false)
           return "should-be-dropped"
         case "cancel-throw":
+          defer { throwDone.set(true) }
           _ = await cancelThrowGate.wait(resumeOnCancel: true)
+          throw CancellationError()
+        case "self-cancel":
+          defer { selfCancelDone.set(true) }
           throw CancellationError()
         default:
           return "fast-done"
@@ -257,19 +223,89 @@ final class HarnessMCPServerTests: OrbeTestCase {
       client, id: .string("c1"), name: "Skill", argsJSON: #"{"skill":"cancel-normal"}"#)
     try sendToolCall(
       client, id: .string("c2"), name: "Skill", argsJSON: #"{"skill":"cancel-throw"}"#)
+    try sendToolCall(
+      client, id: .string("c3"), name: "Skill", argsJSON: #"{"skill":"self-cancel"}"#)
     pumpMain(until: { cancelNormalGate.hasEntered && cancelThrowGate.hasEntered })
     try sendCancel(client, requestId: "c1")
     try sendCancel(client, requestId: "c2")
     pumpMain(until: { cancelNormalGate.wasCancelled && cancelThrowGate.wasCancelled })
     cancelNormalGate.release()
+    pumpMain(
+      until: { normalDone.get() && throwDone.get() && selfCancelDone.get() },
+      "取消・CancellationError ハンドラがすべて脱出する")
+    XCTAssertTrue(
+      holds(for: 0.15) { !client.hasReadableData() },
+      "取消済み・CancellationError 呼び出しから応答が送出されない")
 
-    // 同一接続上の ping 応答を barrier にし、取消済み c1 / c2 の応答が混ざらないことを確定させる。
     try client.sendLine(#"{"jsonrpc":"2.0","id":99,"method":"ping","params":{}}"#)
+    XCTAssertEqual(try client.readJSON()?["id"], .int(99), "後続 ping のみが返る")
+  }
+}
+
+extension HarnessMCPServerTests {
+  private static let validationCases: [ValidationCase] = [
+    .init(label: "params_not_object", params: #""str""#, isProtocolError: true),
+    .init(
+      label: "name_not_string", params: #"{"name":123,"arguments":{}}"#, isProtocolError: true),
+    .init(
+      label: "unknown_tool", params: #"{"name":"Unknown","arguments":{}}"#, isProtocolError: true),
+    .init(
+      label: "unknown_tool_before_args_check",
+      params: #"{"name":"Unknown","arguments":"str"}"#, isProtocolError: true),
+    .init(
+      label: "args_not_object", params: #"{"name":"Skill","arguments":"str"}"#,
+      isProtocolError: false),
+    .init(
+      label: "missing_required", params: #"{"name":"Skill","arguments":{}}"#, isProtocolError: false
+    ),
+    .init(
+      label: "unknown_key", params: #"{"name":"Skill","arguments":{"skill":"a","extra":"b"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "null_optional", params: #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#,
+      isProtocolError: false),
+    .init(
+      label: "empty_group", params: #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#,
+      isProtocolError: false),
+    .init(
+      label: "empty_questions", params: #"{"name":"AskUserQuestion","arguments":{"questions":[]}}"#,
+      isProtocolError: false),
+    .init(
+      label: "int_as_multiselect",
+      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
+        + #"{"question":"q","header":"h","options":[],"multiSelect":1}]}}"#,
+      isProtocolError: false
+    ),
+    .init(
+      label: "option_unknown_key",
+      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
+        + #"{"question":"q","header":"h","options":[{"label":"l","description":"d","x":1}],"#
+        + #""multiSelect":false}]}}"#,
+      isProtocolError: false
+    ),
+  ]
+
+  private func assertDirectWireListAndIsError(socketPath: String) throws {
+    let client = try RawUnixSocketClient(path: socketPath)
+    defer { client.close() }
+    try client.sendLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#)
+    let listRes = try XCTUnwrap(try client.readJSON())
+    let listed = try XCTUnwrap(listRes["result"]?["tools"]?.arrayValue)
     XCTAssertEqual(
-      try client.readJSON()?["id"],
-      .int(99),
-      "取消済み呼び出しの応答は送出されない（対: fast id=2）"
+      listed.compactMap { $0["name"]?.stringValue },
+      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
     )
+    XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
+    try sendToolCall(client, id: .int(2), name: "AskParent", argsJSON: #"{"question":"why"}"#)
+    let errRes = try XCTUnwrap(try client.readJSON())
+    XCTAssertNil(errRes["error"], "業務エラーは JSON-RPC error にしない")
+    XCTAssertEqual(errRes["result"]?["isError"], .bool(true))
+    XCTAssertEqual(firstText(errRes), "親からは呼べません")
+    try sendToolCall(client, id: .int(3), name: "Skill", argsJSON: #"{"skill":"p","args":"a"}"#)
+    let okRes = try XCTUnwrap(try client.readJSON())
+    XCTAssertNil(okRes["error"])
+    XCTAssertNil(okRes["result"]?["isError"])
+    XCTAssertEqual(firstText(okRes), "loaded:p:a")
   }
 
   func sendToolCall(
