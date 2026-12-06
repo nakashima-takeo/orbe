@@ -236,7 +236,7 @@ final class SurfaceOverviewTests: EngineTestCase {
   }
 
   /// 俯瞰の区画の上で当たるのは焦点を取らない子 view で（押しても窓は焦点を面へ移さない）、押下とドラッグは面の俯瞰へ
-  /// 届く。本文の上は面の view が当たる。ポインタの形とホバーは今までどおり面の view の見張り（俯瞰の上も覆う）が決める
+  /// 届く。本文の上は並びの view が当たる。ポインタの形とホバーは並びの view の見張り（俯瞰の上も覆う）が決める
   /// ——子 view は見張りを持たず、俯瞰の上の当たりは矢印の区画。
   func testTheOverviewIsPressedWithoutTakingTheFocus() throws {
     let opened = try hosted(rows(400, width: 400), wraps: false)
@@ -260,8 +260,8 @@ final class SurfaceOverviewTests: EngineTestCase {
       watch.options.isSuperset(of: [
         .inVisibleRect, .cursorUpdate, .mouseMoved, .mouseEnteredAndExited,
       ]),
-      "面の view の見張りが俯瞰の上も覆う")
-    XCTAssertTrue(hit(CGPoint(x: layout.text.minX + 50, y: 100)) === view, "本文の上は面の view")
+      "並びの view の見張りが俯瞰の上も覆う")
+    XCTAssertTrue(hit(CGPoint(x: layout.text.minX + 50, y: 100)) === view, "本文の上は並びの view")
 
     let target = try XCTUnwrap(hit(areas[1]))
     let before = opened.surface.viewportLines.first
