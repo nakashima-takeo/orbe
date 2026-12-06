@@ -47,40 +47,48 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// `stdout` EOF 後の居座りは `.stdoutEOFTimedOut` で停止し、`waitingExit` 中の `close()` は `.requested` で即停止する。
+  /// `stdout` EOF 後の居座りは `exitWaitGrace` 満了で `.stdoutEOFTimedOut` になり、
+  /// `waitingExit` 遷移確定後の早期 `terminate(.requested)` は `.requested` で即停止する。
   func testStdoutEofTimeoutAndEarlyCloseWithRequestedCause() throws {
-    let eofFlag = TestScratch.caseDir.appendingPathComponent("eof-ready").path
-    let eofScript = try makeStdoutCloseScript(named: "stdout_eof.py", flagPath: nil)
-    let eofConn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          executable: eofScript,
-          timing: HarnessTestSupport.shortTiming
-        ),
-        events: HarnessTestSupport.makeEvents()
-      )
-    }
-    do {
-      _ = try HarnessTestSupport.awaitResult { try await eofConn.prompt("close_stdout") }
-      XCTFail("stdout EOF 待機超過で失敗するはず")
-    } catch HarnessACPError.processExited(let reason) {
-      XCTAssertEqual(reason.cause, .stdoutEOFTimedOut)
-    }
+    let script = try HarnessTestSupport.makePythonScript(
+      named: "stdout_eof.py",
+      body: "import os, time\nos.close(1)\ntime.sleep(20)\n"
+    )
+    let clock = ManualClock()
+    let timing = HarnessProcess.Timing(killGrace: 10, drainGrace: 10, exitWaitGrace: 30)
 
-    let longWait = HarnessProcess.Timing(killGrace: 0.2, drainGrace: 0.2, exitWaitGrace: 30)
-    let earlyExit = LockedBox<HarnessACPExitReason?>(nil)
-    let earlyScript = try makeStdoutCloseScript(named: "stdout_eof_flag.py", flagPath: eofFlag)
-    let waitConn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(executable: earlyScript, timing: longWait),
-        events: HarnessTestSupport.makeEvents(onExit: { earlyExit.set($0) })
-      )
-    }
-    Task { _ = try? await waitConn.prompt("close_stdout") }
-    pumpMain(until: { FileManager.default.fileExists(atPath: eofFlag) })
-    HarnessTestSupport.closeConnection(waitConn)
-    pumpMain(until: { earlyExit.get() != nil }, "waitingExit 中の close() が 30s 猶予を待たず停止する")
-    XCTAssertEqual(earlyExit.get()?.cause, .requested)
+    let timers1 = clock.makeTimers()
+    let exit1 = LockedBox<HarnessACPExitReason?>(nil)
+    let proc1 = try HarnessProcess.launch(
+      HarnessProcess.LaunchSpec(
+        executable: script, arguments: [], cwd: TestScratch.caseDir.path,
+        environment: ["PATH": "/usr/bin:/bin"], timing: timing),
+      queue: DispatchQueue(label: "test.harness.eof.timeout"),
+      clock: timers1.clock
+    )
+    proc1.start(onLine: { _ in }, onExit: { exit1.set($0) })
+    let wait1 = try XCTUnwrap(
+      clock.awaitReservation { $0.owner == timers1.id }, "exitWaitGrace 予約が張られる")
+    XCTAssertNil(exit1.get(), "猶予満了前は終了しない")
+    clock.advance(to: wait1.deadline)
+    pumpMain(until: { exit1.get() != nil }, "猶予満了で SIGTERM 停止する")
+    XCTAssertEqual(exit1.get()?.cause, .stdoutEOFTimedOut)
+
+    let timers2 = clock.makeTimers()
+    let exit2 = LockedBox<HarnessACPExitReason?>(nil)
+    let proc2 = try HarnessProcess.launch(
+      HarnessProcess.LaunchSpec(
+        executable: script, arguments: [], cwd: TestScratch.caseDir.path,
+        environment: ["PATH": "/usr/bin:/bin"], timing: timing),
+      queue: DispatchQueue(label: "test.harness.eof.early"),
+      clock: timers2.clock
+    )
+    proc2.start(onLine: { _ in }, onExit: { exit2.set($0) })
+    let wait2 = try XCTUnwrap(
+      clock.awaitReservation { $0.owner == timers2.id }, "親が waitingExit へ遷移した後に予約される")
+    HarnessTestSupport.awaitVoid { await proc2.terminate(cause: .requested) }
+    XCTAssertFalse(clock.isScheduled(wait2), "早期停止で exitWaitGrace 予約が取り消される")
+    XCTAssertEqual(exit2.get()?.cause, .requested)
   }
 
   /// `stdin` 破損は後続の停止要求で上書きされず最初の原因 `.stdinBroken` を保持する。
@@ -116,36 +124,6 @@ extension HarnessACPConnectionTests {
     XCTAssertFalse(wrote)
     HarnessTestSupport.awaitVoid { await proc.terminate(cause: .requested) }
     XCTAssertEqual(exitBox.get()?.cause, .stdinBroken(EPIPE), "最初の原因が .requested で上書きされない")
-  }
-
-  private func makeStdoutCloseScript(named name: String, flagPath: String?) throws -> String {
-    let writeFlag =
-      flagPath.map { path in
-        """
-            tmp = \(pythonLiteral(path)) + ".tmp"
-            with open(tmp, "w") as f: f.write("1")
-            os.replace(tmp, \(pythonLiteral(path)))
-        """
-      } ?? ""
-    return try HarnessTestSupport.makePythonScript(
-      named: name,
-      body: """
-        import json, os, sys, time
-        for line in sys.stdin:
-          msg = json.loads(line)
-          m = msg.get("method")
-          if m == "initialize":
-            caps = {"sessionCapabilities":{"resume":{},"systemPrompt":{}}}
-            res = {"protocolVersion":1,"agentCapabilities":caps}
-            print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":res}), flush=True)
-          elif m == "session/new":
-            print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"sessionId":"s1"}}), flush=True)
-          elif m == "session/prompt":
-            os.close(1)
-        \(writeFlag)
-            time.sleep(20)
-        """
-    )
   }
 
   /// ACP 子プロセスから Orbe マーカー・実行トークン・親セッション継承マーカーが除去され、

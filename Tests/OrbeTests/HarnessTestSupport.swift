@@ -77,6 +77,7 @@ enum HarnessTestSupport {
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -90,6 +91,7 @@ enum HarnessTestSupport {
       systemPrompt: systemPrompt,
       mcpServers: mcpServers,
       initialModel: initialModel,
+      initialModelMode: initialModelMode,
       resumeSessionId: resumeSessionId,
       deliveryQueue: deliveryQueue,
       timing: timing
@@ -237,22 +239,11 @@ final class RawUnixSocketClient {
   private var buffer = Data()
 
   init(path: String) throws {
+    var addr = try makeUnixSocketAddress(path: path)
     let sock = socket(AF_UNIX, SOCK_STREAM, 0)
     guard sock >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     var one: Int32 = 1
     _ = setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    let bytes = path.utf8CString
-    let capacity = HarnessSocketDirectory.sunPathCapacity
-    withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-      raw.withMemoryRebound(to: CChar.self, capacity: capacity) { dst in
-        bytes.withUnsafeBufferPointer { src in
-          guard let base = src.baseAddress else { return }
-          dst.update(from: base, count: src.count)
-        }
-      }
-    }
     let len = socklen_t(MemoryLayout<sockaddr_un>.size)
     let rc = withUnsafePointer(to: &addr) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(sock, $0, len) }
@@ -271,11 +262,6 @@ final class RawUnixSocketClient {
     guard fd >= 0 else { return }
     Darwin.close(fd)
     fd = -1
-  }
-
-  func shutdownWrite() {
-    guard fd >= 0 else { return }
-    _ = shutdown(fd, SHUT_WR)
   }
 
   func sendRaw(_ data: Data) throws {
@@ -299,9 +285,11 @@ final class RawUnixSocketClient {
     try sendRaw(Data((text + "\n").utf8))
   }
 
-  func sendJSON(_ value: HarnessJSONValue) throws {
-    let data = try XCTUnwrap(value.encodeNDJSON())
-    try sendRaw(data)
+  func hasReadableData() -> Bool {
+    if !buffer.isEmpty { return true }
+    guard fd >= 0 else { return false }
+    var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    return poll(&pfd, 1, 0) > 0
   }
 
   func readLine(timeout: TimeInterval = 5) -> Data? {
@@ -353,24 +341,31 @@ final class RawUnixSocketClient {
   }
 }
 
-/// `orbe-mcp --relay` 単体検証用の最小 `AF_UNIX` 待ち受けソケット（`TestScratch.root` 直下）。
-func bindTemporaryUnixListener(at path: String) throws -> Int32 {
-  _ = unlink(path)
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-  var one: Int32 = 1
-  _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+private func makeUnixSocketAddress(path: String) throws -> sockaddr_un {
+  let bytes = path.utf8CString
+  let capacity = HarnessSocketDirectory.sunPathCapacity
+  guard bytes.count <= capacity else { throw POSIXError(.ENAMETOOLONG) }
   var addr = sockaddr_un()
   addr.sun_family = sa_family_t(AF_UNIX)
-  let bytes = path.utf8CString
   withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-    raw.withMemoryRebound(to: CChar.self, capacity: HarnessSocketDirectory.sunPathCapacity) { dst in
+    raw.withMemoryRebound(to: CChar.self, capacity: capacity) { dst in
       bytes.withUnsafeBufferPointer { src in
         guard let base = src.baseAddress else { return }
         dst.update(from: base, count: src.count)
       }
     }
   }
+  return addr
+}
+
+/// `orbe-mcp --relay` 単体検証用の最小 `AF_UNIX` 待ち受けソケット（`TestScratch.root` 直下）。
+func bindTemporaryUnixListener(at path: String) throws -> Int32 {
+  var addr = try makeUnixSocketAddress(path: path)
+  _ = unlink(path)
+  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+  guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+  var one: Int32 = 1
+  _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
   let len = socklen_t(MemoryLayout<sockaddr_un>.size)
   let rc = withUnsafePointer(to: &addr) {
     $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) }

@@ -261,19 +261,72 @@ extension HarnessACPConnectionTests {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(grandPid), "残存孫プロセスが停止・回収される")
   }
 
-  /// `close()` 開始後に届いた `session/request_permission` では `onPermission` を起動しない。
+  /// `close()` 開始後かつ子プロセス生存中（`closing && !exited`）に届いた
+  /// `session/request_permission` と `session/update` を配送・起動しない。
+  /// 前提: 同一 `stdout` 上で後続の保留中 `prompt` 応答が `deliveryQueue` を通過した時点で
+  /// 両メッセージの `handleLine` 通過と `onUpdate` 非配送は確定する。`onPermission` は
+  /// 非隔離 `Task` 起動を経由するため子生存中に `holds(for:)` で見張る（配送経路変更時に要再確認）。
   func testCloseIgnoresIncomingPermissionRequest() throws {
     let queue = DispatchQueue(label: "test.harness.closeperm")
     let permCalled = LockedBox(false)
-    let script = try HarnessTestSupport.makePythonScript(
+    let updateCalled = LockedBox(false)
+    let promptFlag = TestScratch.caseDir.appendingPathComponent("prompt.flag").path
+    let allowExitFlag = TestScratch.caseDir.appendingPathComponent("allow-exit.flag").path
+    defer { _ = try? Data("1".utf8).write(to: URL(fileURLWithPath: allowExitFlag)) }
+    let script = try makePermOnTermScript(promptFlag: promptFlag, allowExitFlag: allowExitFlag)
+    let longKill = HarnessProcess.Timing(killGrace: 10, drainGrace: 1, exitWaitGrace: 1)
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(executable: script, deliveryQueue: queue, timing: longKill),
+        events: HarnessTestSupport.makeEvents(
+          onUpdate: { _ in updateCalled.set(true) },
+          onPermission: { _ in
+            permCalled.set(true)
+            return .selected(optionId: "allow")
+          })
+      )
+    }
+    let promptResult = LockedBox<HarnessACPStopReason?>(nil)
+    let promptTask = Task { promptResult.set(try? await conn.prompt("hold")) }
+    defer { promptTask.cancel() }
+    pumpMain(until: { FileManager.default.fileExists(atPath: promptFlag) }, "prompt 到達")
+
+    let closeDone = LockedBox(false)
+    let closeTask = Task {
+      await conn.close()
+      closeDone.set(true)
+    }
+    defer { closeTask.cancel() }
+    pumpMain(until: { promptResult.get() == .endTurn }, "SIGTERM 後の barrier prompt 応答が返る")
+    XCTAssertFalse(closeDone.get(), "前提: 子は allowExitFlag まで生存（closing && !exited）")
+    XCTAssertFalse(updateCalled.get(), "close() 開始後の session/update は配送されない")
+    XCTAssertTrue(
+      holds(for: 0.15) { !permCalled.get() },
+      "close() 開始後の request_permission は onPermission を起動しない")
+    try Data("1".utf8).write(to: URL(fileURLWithPath: allowExitFlag))
+    pumpMain(until: { closeDone.get() }, "allowExitFlag 後に close() が完了する")
+  }
+
+  private func makePermOnTermScript(promptFlag: String, allowExitFlag: String) throws -> String {
+    try HarnessTestSupport.makePythonScript(
       named: "perm_on_term.py",
       body: """
-        import json, signal, sys
+        import json, os, signal, sys, time
+        prompt_id = [None]
         def on_term(_sig, _frame):
-          req = {"jsonrpc":"2.0","id":"late","method":"session/request_permission",
-            "params":{"sessionId":"s1","toolCall":{"toolCallId":"t9","title":"late"},"options":[]}}
-          print(json.dumps(req), flush=True)
-          sys.exit(0)
+          lines = [
+            json.dumps({"jsonrpc":"2.0","id":"late","method":"session/request_permission",
+              "params":{"sessionId":"s1","toolCall":{"toolCallId":"t9","title":"late"},"options":[]}}),
+            json.dumps({"jsonrpc":"2.0","method":"session/update",
+              "params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",
+                "content":{"type":"text","text":"dropped"}}}}),
+          ]
+          if prompt_id[0] is not None:
+            lines.append(json.dumps({"jsonrpc":"2.0","id":prompt_id[0],"result":{"stopReason":"end_turn"}}))
+          os.write(1, ("\\n".join(lines) + "\\n").encode("utf-8"))
+          while not os.path.exists(\(pythonLiteral(allowExitFlag))):
+            time.sleep(0.01)
+          os._exit(0)
         signal.signal(signal.SIGTERM, on_term)
         for line in sys.stdin:
           msg = json.loads(line)
@@ -283,26 +336,12 @@ extension HarnessACPConnectionTests {
               "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
           elif m == "session/new":
             print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"sessionId":"s1"}}), flush=True)
+          elif m == "session/prompt":
+            prompt_id[0] = msg["id"]
+            tmp = \(pythonLiteral(promptFlag)) + ".tmp"
+            with open(tmp, "w") as f: f.write("1")
+            os.replace(tmp, \(pythonLiteral(promptFlag)))
         """
-    )
-    let conn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          executable: script,
-          deliveryQueue: queue,
-          timing: HarnessTestSupport.shortTiming
-        ),
-        events: HarnessTestSupport.makeEvents(onPermission: { _ in
-          permCalled.set(true)
-          return .selected(optionId: "allow")
-        })
-      )
-    }
-    HarnessTestSupport.closeConnection(conn)
-    HarnessTestSupport.drainQueue(queue)
-    XCTAssertFalse(
-      permCalled.get(),
-      "close() 開始後の request_permission は onPermission を起動しない（対: testPermissionSelectionAndPromptCancellation）"
     )
   }
 }
