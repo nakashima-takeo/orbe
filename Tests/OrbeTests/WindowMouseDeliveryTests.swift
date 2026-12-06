@@ -35,6 +35,29 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
       "離すイベントがキューに残らない", file: file, line: line)
   }
 
+  /// 未来期限の `nextEvent` を実時間待機させずに元実装へ通すため、`.applicationDefined` の番兵イベントを
+  /// 先頭へ積んで `[.leftMouseUp, .applicationDefined]` を照会し、未回収の番兵を `defer` で回収する。
+  private static func nextReleaseOrSentinel(
+    inMode mode: RunLoop.Mode, dequeue: Bool
+  ) -> NSEvent? {
+    let sentinel = NSEvent.otherEvent(
+      with: .applicationDefined, location: .zero, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+      subtype: 0, data1: 0, data2: 0)!
+    NSApp.postEvent(sentinel, atStart: true)
+    var result: NSEvent?
+    defer {
+      if !(dequeue && result?.type == .applicationDefined) {
+        _ = NSApp.nextEvent(
+          matching: .applicationDefined, until: .distantPast, inMode: mode, dequeue: true)
+      }
+    }
+    result = NSApp.nextEvent(
+      matching: [.leftMouseUp, .applicationDefined],
+      until: Date().addingTimeInterval(1), inMode: mode, dequeue: dequeue)
+    return result
+  }
+
   /// 入力欄を押すと戻り、その入力欄が編集を受ける。
   func testClickingATextFieldReturnsAndEditsIt() {
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
@@ -107,8 +130,8 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
         tracked = NSApp.nextEvent(
           matching: [.leftMouseUp, .leftMouseDragged], until: .distantFuture,
           inMode: .eventTracking, dequeue: true)
-        secondPoll = NSApp.nextEvent(
-          matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: true)
+        secondPoll = WindowMouseDeliveryTests.nextReleaseOrSentinel(
+          inMode: .eventTracking, dequeue: true)
       }
 
       override func mouseUp(with event: NSEvent) {
@@ -125,7 +148,8 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     XCTAssertEqual(view.tracked?.type, .leftMouseUp, "追跡ループが離すイベントを受け取る")
     XCTAssertEqual(view.tracked?.locationInWindow, point, "追跡ループの離すイベントが押した点の窓座標を保つ")
     XCTAssertEqual(view.tracked?.eventNumber, view.downNumber, "押下と離上で eventNumber が一致する")
-    XCTAssertNil(view.secondPoll, "消費済みの離すイベントは再供給されない")
+    XCTAssertEqual(
+      view.secondPoll?.type, .applicationDefined, "消費済みの離すイベントは再供給されず元実装の番兵が返る")
     XCTAssertEqual(view.mouseUpCount, 0, "追跡ループが消費した離すイベントは mouseUp へ重複配送されない")
     assertNoReleaseLeft()
   }
@@ -164,7 +188,8 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 非ブロッキング照会や `dequeue: false` では保留中の離すイベントを消費せず、押下後に `mouseUp` が届く。
+  /// 非ブロッキング照会や `dequeue: false` のブロッキング照会では保留中の離すイベントを供給・消費せず、
+  /// 押下後に `mouseUp` が届く。
   func testNonBlockingNextEventQueriesDoNotConsumePendingRelease() {
     final class PollingView: NSView {
       var pastDequeue: NSEvent?
@@ -177,8 +202,8 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
           matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
         nilDateDequeue = NSApp.nextEvent(
           matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true)
-        peekOnly = NSApp.nextEvent(
-          matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false)
+        peekOnly = WindowMouseDeliveryTests.nextReleaseOrSentinel(
+          inMode: .default, dequeue: false)
       }
 
       override func mouseUp(with event: NSEvent) {
@@ -194,7 +219,9 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
 
     XCTAssertNil(view.pastDequeue, "distantPast の照会では消費しない")
     XCTAssertNil(view.nilDateDequeue, "期限 nil の照会では消費しない")
-    XCTAssertNil(view.peekOnly, "dequeue: false の照会では消費しない")
+    XCTAssertEqual(
+      view.peekOnly?.type, .applicationDefined,
+      "dequeue: false のブロッキング照会では離すイベントを返さず元実装の番兵が返る")
     XCTAssertEqual(view.ups, [point], "未消費の離すイベントが押した点で 1 回届く")
     assertNoReleaseLeft()
   }
