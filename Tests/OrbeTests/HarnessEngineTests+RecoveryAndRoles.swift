@@ -274,6 +274,7 @@ extension HarnessEngineTests {
       store.syncConversation(
         .init(
           conversationId: id, cwd: TestScratch.caseDir.path,
+          workspaceId: Support.defaultWorkspaceId,
           workspaceRootPath: TestScratch.caseDir.path, title: "abrupt",
           createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [

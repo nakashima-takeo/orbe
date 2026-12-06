@@ -5,6 +5,7 @@ extension HarnessConversationDatabase {
   private struct ConversationHeader {
     let id: String
     let cwd: String
+    let workspaceId: UUID
     let workspaceRootPath: String
     let title: String
     let createdAt: Date
@@ -24,12 +25,17 @@ extension HarnessConversationDatabase {
   }
 
   func listConversations(
+    workspaceId: UUID? = nil,
     workspaceRootPath: String? = nil,
     cwd: String? = nil,
     closedOnly: Bool = false
   ) throws -> [HarnessConversationSummary] {
     var clauses: [String] = []
     var values: [SQLiteValue] = []
+    if let workspaceId {
+      clauses.append("c.workspace_id = ?")
+      values.append(.text(workspaceId.uuidString))
+    }
     if let workspaceRootPath {
       clauses.append("c.workspace_root_path = ?")
       values.append(.text(workspaceRootPath))
@@ -47,41 +53,53 @@ extension HarnessConversationDatabase {
 
     return try db.select(
       """
-      SELECT c.id, c.cwd, c.workspace_root_path, c.title, c.created_at, c.updated_at,
-             c.closed_at, c.close_origin, c.closed_title, s.kind, s.model
+      SELECT c.id, c.cwd, c.workspace_id, c.workspace_root_path, c.title,
+             c.created_at, c.updated_at, c.closed_at, c.close_origin, c.closed_title,
+             s.kind, s.model
       FROM conversations c
       JOIN sessions s ON s.conversation_id = c.id AND s.id = 's1'
       \(whereSQL)
       \(orderSQL)
       """,
-      values
-    ) { statement in
-      guard let id = statement.text(at: 0),
-        let rowCwd = statement.text(at: 1),
-        let rootPath = statement.text(at: 2), !rootPath.isEmpty,
-        let title = statement.text(at: 3),
-        let rawKind = statement.text(at: 9),
-        let rootKind = HarnessAgentKind(rawValue: rawKind)
-      else {
-        throw Self.corrupt("invalid conversation summary row")
-      }
-      let closure = try Self.decodeClosure(
-        closedAt: statement.optionalInt64(at: 6),
-        originRaw: statement.text(at: 7),
-        title: statement.text(at: 8)
-      )
-      return HarnessConversationSummary(
-        id: id,
-        cwd: rowCwd,
-        workspaceRootPath: rootPath,
-        title: title,
-        rootKind: rootKind,
-        rootModel: statement.text(at: 10),
-        createdAt: HarnessConversationPersistence.date(statement.int64(at: 4)),
-        updatedAt: HarnessConversationPersistence.date(statement.int64(at: 5)),
-        closure: closure
-      )
+      values,
+      Self.decodeSummaryRow
+    )
+  }
+
+  private static func decodeSummaryRow(
+    _ statement: SQLiteStatement
+  ) throws -> HarnessConversationSummary {
+    guard let id = statement.text(at: 0),
+      HarnessConversationPersistence.isCanonicalUUID(id),
+      let rowCwd = statement.text(at: 1),
+      let rowWorkspaceId = HarnessConversationPersistence.decodeCanonicalUUID(
+        statement.text(at: 2)),
+      let rootPath = statement.text(at: 3), !rootPath.isEmpty,
+      let title = statement.text(at: 4),
+      let createdAt = statement.optionalInt64(at: 5),
+      let updatedAt = statement.optionalInt64(at: 6),
+      let rawKind = statement.text(at: 10),
+      let rootKind = HarnessAgentKind(rawValue: rawKind)
+    else {
+      throw Self.corrupt("invalid conversation summary row")
     }
+    let closure = try decodeClosure(
+      closedAt: statement.optionalInt64(at: 7),
+      originRaw: statement.text(at: 8),
+      title: statement.text(at: 9)
+    )
+    return HarnessConversationSummary(
+      id: id,
+      cwd: rowCwd,
+      workspaceId: rowWorkspaceId,
+      workspaceRootPath: rootPath,
+      title: title,
+      rootKind: rootKind,
+      rootModel: statement.text(at: 11),
+      createdAt: HarnessConversationPersistence.date(createdAt),
+      updatedAt: HarnessConversationPersistence.date(updatedAt),
+      closure: closure
+    )
   }
 
   /// 対象会話のみ `entries.payload_json` を復号する。個別破損は `corruptConversation` として閉じ込める。
@@ -105,6 +123,7 @@ extension HarnessConversationDatabase {
     return HarnessSavedConversation(
       id: header.id,
       cwd: header.cwd,
+      workspaceId: header.workspaceId,
       workspaceRootPath: header.workspaceRootPath,
       title: header.title,
       createdAt: header.createdAt,
@@ -138,36 +157,36 @@ extension HarnessConversationDatabase {
   private func readConversationHeader(id: String) throws -> ConversationHeader? {
     let rows = try db.select(
       """
-      SELECT id, cwd, workspace_root_path, title, created_at, updated_at,
+      SELECT id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
              closed_at, close_origin, closed_title
       FROM conversations WHERE id = ?
       """,
       [.text(id)]
     ) { statement -> ConversationHeader in
       guard let rowId = statement.text(at: 0),
+        HarnessConversationPersistence.isCanonicalUUID(rowId),
         let cwd = statement.text(at: 1),
-        let rootPath = statement.text(at: 2), !rootPath.isEmpty,
-        let title = statement.text(at: 3)
+        let workspaceId = HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)),
+        let rootPath = statement.text(at: 3), !rootPath.isEmpty,
+        let title = statement.text(at: 4),
+        let createdAt = statement.optionalInt64(at: 5),
+        let updatedAt = statement.optionalInt64(at: 6)
       else {
-        throw HarnessStoreError.corruptConversation(id)
+        throw Self.corrupt("invalid conversation header row")
       }
-      let closure: HarnessConversationClosure?
-      do {
-        closure = try Self.decodeClosure(
-          closedAt: statement.optionalInt64(at: 6),
-          originRaw: statement.text(at: 7),
-          title: statement.text(at: 8)
-        )
-      } catch {
-        throw HarnessStoreError.corruptConversation(id)
-      }
+      let closure = try Self.decodeClosure(
+        closedAt: statement.optionalInt64(at: 7),
+        originRaw: statement.text(at: 8),
+        title: statement.text(at: 9)
+      )
       return ConversationHeader(
         id: rowId,
         cwd: cwd,
+        workspaceId: workspaceId,
         workspaceRootPath: rootPath,
         title: title,
-        createdAt: HarnessConversationPersistence.date(statement.int64(at: 4)),
-        updatedAt: HarnessConversationPersistence.date(statement.int64(at: 5)),
+        createdAt: HarnessConversationPersistence.date(createdAt),
+        updatedAt: HarnessConversationPersistence.date(updatedAt),
         closure: closure
       )
     }
@@ -182,17 +201,18 @@ extension HarnessConversationDatabase {
       """,
       [.text(conversationId)]
     ) { statement in
-      guard let id = statement.text(at: 0),
+      guard let id = statement.text(at: 0), !id.isEmpty,
+        let rawSeq = statement.optionalInt64(at: 1), rawSeq >= 1,
         let rawKind = statement.text(at: 2),
         let kind = HarnessAgentKind(rawValue: rawKind),
         let agentSessionId = statement.text(at: 7), !agentSessionId.isEmpty
       else {
-        throw HarnessStoreError.corruptConversation(conversationId)
+        throw Self.corrupt("invalid session metadata row")
       }
       let roleSource: HarnessRoleSource?
       if let rawSource = statement.text(at: 5) {
         guard let parsed = HarnessRoleSource(rawValue: rawSource) else {
-          throw HarnessStoreError.corruptConversation(conversationId)
+          throw Self.corrupt("invalid session role_source")
         }
         roleSource = parsed
       } else {
@@ -200,7 +220,7 @@ extension HarnessConversationDatabase {
       }
       return SessionMetadata(
         id: id,
-        seq: statement.int(at: 1),
+        seq: Int(rawSeq),
         kind: kind,
         parentId: statement.text(at: 3),
         role: statement.text(at: 4),
@@ -209,7 +229,7 @@ extension HarnessConversationDatabase {
         agentSessionId: agentSessionId
       )
     }
-    guard !rows.isEmpty else { throw HarnessStoreError.corruptConversation(conversationId) }
+    guard !rows.isEmpty else { throw Self.corrupt("conversation missing sessions") }
     return rows
   }
 
@@ -225,24 +245,24 @@ extension HarnessConversationDatabase {
       """,
       [.text(conversationId)]
     ) { statement in
-      guard let sessionId = statement.text(at: 0),
+      guard let sessionId = statement.text(at: 0), !sessionId.isEmpty,
+        let rawSeq = statement.optionalInt64(at: 1),
         let entryType = statement.text(at: 2), !entryType.isEmpty,
-        let payloadJSON = statement.text(at: 3)
+        !statement.isNull(at: 3)
       else {
-        throw HarnessStoreError.corruptConversation(conversationId)
+        throw Self.corrupt("invalid entry row")
       }
-      let seq = statement.int(at: 1)
-      var list = result[sessionId] ?? []
-      guard seq == list.count else {
-        throw HarnessStoreError.corruptConversation(conversationId)
+      let seq = Int(rawSeq)
+      guard seq == (result[sessionId]?.count ?? 0) else {
+        throw Self.corrupt("non-contiguous entry seq")
       }
-      guard let entry = try? decoder.decode(HarnessEntry.self, from: Data(payloadJSON.utf8)),
+      guard let payloadJSON = statement.text(at: 3),
+        let entry = try? decoder.decode(HarnessEntry.self, from: Data(payloadJSON.utf8)),
         entry.entryType == entryType
       else {
         throw HarnessStoreError.corruptConversation(conversationId)
       }
-      list.append(entry)
-      result[sessionId] = list
+      result[sessionId, default: []].append(entry)
     }
     return result
   }

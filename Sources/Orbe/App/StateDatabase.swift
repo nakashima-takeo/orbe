@@ -53,7 +53,7 @@ enum StateDatabase {
       return refuse(url, "schema cannot be built: \(error)")
     }
     func recreate(_ reason: String) -> Opening<Contents> {
-      NSLog("[state] unusable database \(url.path): \(reason)")
+      NSLog("%@", "[state] unusable database \(url.path): \(reason)")
       var quarantine = StateFileQuarantine()
       quarantine.quarantine(folder)
       guard quarantine.permitsWrite(to: folder), makeFolder(folder) else {

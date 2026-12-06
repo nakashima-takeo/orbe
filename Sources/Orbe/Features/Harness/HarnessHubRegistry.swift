@@ -51,8 +51,9 @@ final class HarnessHubRegistry {
   }
 
   func updateModelCache(kind: HarnessAgentKind, choice: HarnessModelChoice) {
+    guard !choice.configId.isEmpty else { return }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
     modelCaches[kind] = choice
-    store?.updateModelCache(kind: kind, choice: choice)
   }
 
   func openNew(_ options: HarnessHubOptions) async throws -> HarnessHub {
@@ -73,6 +74,7 @@ final class HarnessHubRegistry {
     let wiredOptions = HarnessHubOptions(
       conversationId: canonicalId,
       cwd: options.cwd,
+      workspaceId: options.workspaceId,
       workspaceRootPath: options.workspaceRootPath,
       kind: options.kind,
       model: options.model,

@@ -85,6 +85,9 @@ final class StubHarnessContextProvider: HarnessContextProvider {
 @MainActor
 enum HarnessEngineTestSupport {
   nonisolated static let timeout: TimeInterval = 15
+  nonisolated static let defaultWorkspaceId = UUID(
+    uuidString: "22222222-2222-4222-8222-222222222222"
+  )!
 
   static func awaitMain<T>(
     timeout: TimeInterval = timeout,
@@ -139,6 +142,7 @@ enum HarnessEngineTestSupport {
   static func makeOptions(
     conversationId: String? = nil,
     cwd: String? = nil,
+    workspaceId: UUID = defaultWorkspaceId,
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind = .claude,
     model: String? = nil,
@@ -153,6 +157,7 @@ enum HarnessEngineTestSupport {
     HarnessHubOptions(
       conversationId: conversationId,
       cwd: cwd ?? TestScratch.caseDir.path,
+      workspaceId: workspaceId,
       workspaceRootPath: workspaceRootPath,
       kind: kind,
       model: model,

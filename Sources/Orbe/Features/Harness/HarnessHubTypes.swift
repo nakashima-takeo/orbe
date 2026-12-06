@@ -78,6 +78,7 @@ enum HarnessSetModelResult: Equatable, Sendable {
 struct HarnessHubOptions {
   let conversationId: String?
   let cwd: String
+  let workspaceId: UUID
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
@@ -94,6 +95,7 @@ struct HarnessHubOptions {
   init(
     conversationId: String? = nil,
     cwd: String,
+    workspaceId: UUID,
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind,
     model: String? = nil,
@@ -109,6 +111,7 @@ struct HarnessHubOptions {
   ) {
     self.conversationId = conversationId
     self.cwd = cwd
+    self.workspaceId = workspaceId
     self.workspaceRootPath = workspaceRootPath
     self.kind = kind
     self.model = model

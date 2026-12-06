@@ -34,6 +34,7 @@ extension HarnessHub {
     let metadata = Metadata(
       conversationId: conversationId,
       cwd: options.cwd,
+      workspaceId: options.workspaceId,
       workspaceRootPath: rootPath,
       title: "",
       createdAt: now,
@@ -84,6 +85,7 @@ extension HarnessHub {
     let metadata = Metadata(
       conversationId: saved.id,
       cwd: saved.cwd,
+      workspaceId: saved.workspaceId,
       workspaceRootPath: saved.workspaceRootPath,
       title: saved.title,
       createdAt: saved.createdAt,
@@ -139,7 +141,8 @@ extension HarnessHub {
     try await rootSession.open()
     guard !closing else { throw HarnessHubError.hubClosed }
     recorderAttached = store != nil
-    flushDatabaseIfReady(clearClosure: true)
+    pendingClearClosure = true
+    flushDatabaseIfReady()
     notify(.sessionsChanged)
   }
 

@@ -73,9 +73,13 @@ enum HarnessConversationPersistence {
     UUID(uuidString: raw)?.uuidString
   }
 
+  static func decodeCanonicalUUID(_ raw: String?) -> UUID? {
+    guard let raw, let uuid = UUID(uuidString: raw), raw == uuid.uuidString else { return nil }
+    return uuid
+  }
+
   static func isCanonicalUUID(_ raw: String) -> Bool {
-    guard let uuid = UUID(uuidString: raw) else { return false }
-    return raw == uuid.uuidString
+    decodeCanonicalUUID(raw) != nil
   }
 }
 
@@ -99,6 +103,7 @@ struct HarnessConversationClosure: Equatable, Sendable {
 struct HarnessConversationSummary: Equatable, Sendable {
   let id: String
   let cwd: String
+  let workspaceId: UUID
   let workspaceRootPath: String
   let title: String
   let rootKind: HarnessAgentKind
@@ -123,6 +128,7 @@ struct HarnessSavedSession: Equatable, Sendable {
 struct HarnessSavedConversation: Equatable, Sendable {
   let id: String
   let cwd: String
+  let workspaceId: UUID
   let workspaceRootPath: String
   let title: String
   let createdAt: Date
@@ -150,6 +156,7 @@ enum HarnessStoreError: Error, LocalizedError, Equatable {
   case conversationNotFound(String)
   case corruptConversation(String)
   case invalidWorkspaceRootPath
+  case invalidSyncBatch(String)
   case operationFailed(String)
 
   var errorDescription: String? {
@@ -164,6 +171,8 @@ enum HarnessStoreError: Error, LocalizedError, Equatable {
       "会話データが破損しているため読み込めません: \(id)"
     case .invalidWorkspaceRootPath:
       "workspace のルートパスが空です。"
+    case .invalidSyncBatch(let detail):
+      "同期バッチの構造が不正です: \(detail)"
     case .operationFailed(let detail):
       "会話データベースの操作に失敗しました: \(detail)"
     }

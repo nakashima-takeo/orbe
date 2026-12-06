@@ -12,6 +12,7 @@ final class HarnessConversationDatabase {
   struct ConversationRowInput {
     let id: String
     let cwd: String
+    let workspaceId: UUID
     let workspaceRootPath: String
     let title: String
     let createdAt: Date
@@ -51,10 +52,10 @@ final class HarnessConversationDatabase {
     try db.run(
       """
       INSERT INTO conversations (
-        id, cwd, workspace_root_path, title, created_at, updated_at,
+        id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
         closed_at, close_origin, closed_title
       )
-      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         updated_at = excluded.updated_at
@@ -62,6 +63,7 @@ final class HarnessConversationDatabase {
       [
         .text(input.id),
         .text(input.cwd),
+        .text(input.workspaceId.uuidString),
         .text(input.workspaceRootPath),
         .text(sanitizedTitle),
         Self.instant(input.createdAt),
@@ -93,6 +95,30 @@ final class HarnessConversationDatabase {
         .text(input.agentSessionId),
       ]
     )
+  }
+
+  func hasRootSession(conversationId: String) throws -> Bool {
+    try db.select(
+      "SELECT 1 FROM sessions WHERE conversation_id = ? AND id = 's1' LIMIT 1",
+      [.text(conversationId)]
+    ) { _ in true }.first ?? false
+  }
+
+  func sessionSeq(conversationId: String, sessionId: String) throws -> Int? {
+    try db.select(
+      "SELECT seq FROM sessions WHERE conversation_id = ? AND id = ?",
+      [.text(conversationId), .text(sessionId)]
+    ) { $0.int(at: 0) }.first
+  }
+
+  func nextEntrySeq(conversationId: String, sessionId: String) throws -> Int {
+    try db.select(
+      """
+      SELECT COALESCE(MAX(seq) + 1, 0) FROM entries
+      WHERE conversation_id = ? AND session_id = ?
+      """,
+      [.text(conversationId), .text(sessionId)]
+    ) { $0.int(at: 0) }.first ?? 0
   }
 
   func insertEntry(
@@ -199,6 +225,11 @@ final class HarnessConversationDatabase {
   }
 
   func appendInputHistory(cwd: String, text: String, createdAt: Date, limit: Int) throws -> Bool {
+    let cap = max(0, limit)
+    if cap == 0 {
+      try db.run("DELETE FROM input_history WHERE cwd = ?", [.text(cwd)])
+      return false
+    }
     let latest = try db.select(
       "SELECT text FROM input_history WHERE cwd = ? ORDER BY id DESC LIMIT 1",
       [.text(cwd)]
@@ -209,7 +240,6 @@ final class HarnessConversationDatabase {
       "INSERT INTO input_history (cwd, text, created_at) VALUES (?, ?, ?)",
       [.text(cwd), .text(text), Self.instant(createdAt)]
     )
-    let cap = max(0, limit)
     try db.run(
       """
       DELETE FROM input_history

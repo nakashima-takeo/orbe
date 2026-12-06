@@ -8,6 +8,7 @@ final class HarnessHub: HarnessSessionHost {
   struct Metadata {
     let conversationId: String
     let cwd: String
+    let workspaceId: UUID
     let workspaceRootPath: String
     let title: String
     let createdAt: Date
@@ -31,6 +32,7 @@ final class HarnessHub: HarnessSessionHost {
 
   let conversationId: String
   let cwd: String
+  let workspaceId: UUID
   let workspaceRootPath: String
   let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
@@ -63,6 +65,7 @@ final class HarnessHub: HarnessSessionHost {
 
   var writtenCounts: [String: Int] = [:]
   var recorderAttached: Bool
+  var pendingClearClosure = false
   var isBatchingDB = false
   var shutdownTask: Task<Void, Never>?
 
@@ -71,6 +74,7 @@ final class HarnessHub: HarnessSessionHost {
   init(metadata: Metadata, runtime: RuntimeDependencies) {
     self.conversationId = metadata.conversationId
     self.cwd = metadata.cwd
+    self.workspaceId = metadata.workspaceId
     self.workspaceRootPath = metadata.workspaceRootPath
     self.title = metadata.title
     self.createdAt = HarnessConversationPersistence.storedInstant(metadata.createdAt)
@@ -203,7 +207,7 @@ final class HarnessHub: HarnessSessionHost {
 
   func recordModelChoice(_ choice: HarnessModelChoice?, for kind: HarnessAgentKind) {
     guard !closing, let choice else { return }
-    store?.updateModelCache(kind: kind, choice: choice)
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
     onModelChoiceUpdated?(kind, choice)
   }
 
@@ -252,7 +256,7 @@ final class HarnessHub: HarnessSessionHost {
     return try body()
   }
 
-  func flushDatabaseIfReady(clearClosure: Bool = false) {
+  func flushDatabaseIfReady() {
     guard !isBatchingDB, recorderAttached, isMaterialized, let store else { return }
     let now = HarnessConversationPersistence.storedInstant(Date())
     updatedAt = now
@@ -281,14 +285,16 @@ final class HarnessHub: HarnessSessionHost {
     let batch = HarnessConversationStore.ConversationSyncBatch(
       conversationId: conversationId,
       cwd: cwd,
+      workspaceId: workspaceId,
       workspaceRootPath: workspaceRootPath,
       title: title,
       createdAt: createdAt,
       updatedAt: now,
-      clearClosure: clearClosure,
+      clearClosure: pendingClearClosure,
       sessions: syncItems
     )
     if store.syncConversation(batch) {
+      pendingClearClosure = false
       for item in syncItems {
         writtenCounts[item.id] = item.startSeq + item.newEntries.count
       }

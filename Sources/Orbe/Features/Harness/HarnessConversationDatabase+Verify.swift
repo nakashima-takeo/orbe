@@ -31,7 +31,8 @@ extension HarnessConversationDatabase {
     var ids = Set<String>()
     _ = try db.select(
       """
-      SELECT id, cwd, workspace_root_path, title, closed_at, close_origin, closed_title
+      SELECT id, cwd, workspace_id, workspace_root_path, title,
+             closed_at, close_origin, closed_title
       FROM conversations
       """,
       []
@@ -40,15 +41,16 @@ extension HarnessConversationDatabase {
         HarnessConversationPersistence.isCanonicalUUID(id),
         ids.insert(id).inserted,
         statement.text(at: 1) != nil,
-        let rootPath = statement.text(at: 2), !rootPath.isEmpty,
-        statement.text(at: 3) != nil
+        HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)) != nil,
+        let rootPath = statement.text(at: 3), !rootPath.isEmpty,
+        statement.text(at: 4) != nil
       else {
         throw Self.corrupt("invalid conversation row")
       }
       _ = try Self.decodeClosure(
-        closedAt: statement.optionalInt64(at: 4),
-        originRaw: statement.text(at: 5),
-        title: statement.text(at: 6)
+        closedAt: statement.optionalInt64(at: 5),
+        originRaw: statement.text(at: 6),
+        title: statement.text(at: 7)
       )
     }
     return ids
@@ -78,26 +80,25 @@ extension HarnessConversationDatabase {
       let parentId = statement.text(at: 4)
       let role = statement.text(at: 5)
       let roleSourceRaw = statement.text(at: 6)
-      var seen = seenByConversation[convId] ?? []
 
       if parentId == nil {
-        guard id == "s1", seen.isEmpty, hasRoot.insert(convId).inserted,
+        guard id == "s1", seenByConversation[convId]?.isEmpty ?? true,
+          hasRoot.insert(convId).inserted,
           role == nil, roleSourceRaw == nil
         else {
-          throw Self.corrupt("invalid root session in \(convId)")
+          throw Self.corrupt("invalid root session")
         }
       } else {
-        guard id != "s1", let parentId, seen.contains(parentId),
+        guard id != "s1", let parentId, seenByConversation[convId]?.contains(parentId) == true,
           let role, !role.isEmpty,
           let roleSourceRaw, HarnessRoleSource(rawValue: roleSourceRaw) != nil
         else {
-          throw Self.corrupt("invalid child session \(id) in \(convId)")
+          throw Self.corrupt("invalid child session")
         }
       }
-      guard seen.insert(id).inserted else {
-        throw Self.corrupt("duplicate session id \(id) in \(convId)")
+      guard seenByConversation[convId, default: []].insert(id).inserted else {
+        throw Self.corrupt("duplicate session id")
       }
-      seenByConversation[convId] = seen
       validSessions.insert(SessionKey(conversationId: convId, sessionId: id))
     }
 
@@ -134,7 +135,7 @@ extension HarnessConversationDatabase {
       let minSeq = statement.int64(at: 3)
       let maxSeq = statement.int64(at: 4)
       guard count > 0, minSeq == 0, maxSeq == count - 1 else {
-        throw Self.corrupt("non-contiguous entry seq for \(convId)/\(sessionId)")
+        throw Self.corrupt("non-contiguous entry seq")
       }
     }
   }

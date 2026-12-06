@@ -15,6 +15,9 @@ import XCTest
 @MainActor
 final class HarnessConversationStoreTests: OrbeTestCase {
   nonisolated static let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+  nonisolated static let defaultWorkspaceId = UUID(
+    uuidString: "11111111-1111-4111-8111-111111111111"
+  )!
 
   func openStore(
     folder: URL? = nil,
@@ -97,6 +100,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     in store: HarnessConversationStore,
     id: String = UUID().uuidString,
     cwd: String = "/repo/wt",
+    workspaceId: UUID = defaultWorkspaceId,
     workspaceRootPath: String = "/repo",
     title: String = "初回会話",
     at time: Date = baseTime,
@@ -107,6 +111,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       .init(
         conversationId: id,
         cwd: cwd,
+        workspaceId: workspaceId,
         workspaceRootPath: workspaceRootPath,
         title: title,
         createdAt: time,
@@ -180,13 +185,15 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertTrue(
       store.syncConversation(
         .init(
-          conversationId: id, cwd: "/other/cwd", workspaceRootPath: "/other", title: "新タイトル",
+          conversationId: id, cwd: "/other/cwd", workspaceId: UUID(),
+          workspaceRootPath: "/other", title: "新タイトル",
           createdAt: t1, updatedAt: t1, clearClosure: false, sessions: [updatedRoot, updatedChild]
         )))
 
     let loaded = try store.loadConversation(id: id)
     XCTAssertEqual(loaded.title, "新タイトル")
     XCTAssertEqual(loaded.cwd, "/repo/a")
+    XCTAssertEqual(loaded.workspaceId, Self.defaultWorkspaceId)
     XCTAssertEqual(loaded.workspaceRootPath, "/repo")
     XCTAssertEqual(loaded.createdAt, t0)
     XCTAssertEqual(loaded.updatedAt, t1)
@@ -260,7 +267,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertTrue(
       store.syncConversation(
         .init(
-          conversationId: idB, cwd: "/ws1/wt-b", workspaceRootPath: "/ws1-moved",
+          conversationId: idB, cwd: "/ws1/wt-b", workspaceId: Self.defaultWorkspaceId,
+          workspaceRootPath: "/ws1-moved",
           title: "B", createdAt: t0, updatedAt: t0.addingTimeInterval(30),
           clearClosure: true, sessions: []
         )

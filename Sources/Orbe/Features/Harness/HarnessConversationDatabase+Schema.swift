@@ -5,6 +5,7 @@ extension HarnessConversationDatabase {
     CREATE TABLE conversations (
       id TEXT PRIMARY KEY,
       cwd TEXT NOT NULL,
+      workspace_id TEXT NOT NULL,
       workspace_root_path TEXT NOT NULL CHECK (length(workspace_root_path) > 0),
       title TEXT NOT NULL,
       created_at INTEGER NOT NULL,
@@ -28,6 +29,10 @@ extension HarnessConversationDatabase {
       ON conversations (closed_at DESC, updated_at DESC, id DESC)
       WHERE closed_at IS NOT NULL;
 
+    CREATE INDEX idx_conversations_workspace_id_closed
+      ON conversations (workspace_id, closed_at DESC, updated_at DESC, id DESC)
+      WHERE closed_at IS NOT NULL;
+
     CREATE INDEX idx_conversations_workspace_closed
       ON conversations (workspace_root_path, closed_at DESC, updated_at DESC, id DESC)
       WHERE closed_at IS NOT NULL;
@@ -37,7 +42,7 @@ extension HarnessConversationDatabase {
 
     CREATE TABLE sessions (
       conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-      id TEXT NOT NULL,
+      id TEXT NOT NULL CHECK (length(id) > 0),
       seq INTEGER NOT NULL CHECK (seq >= 1),
       kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
       parent_id TEXT,
@@ -50,6 +55,7 @@ extension HarnessConversationDatabase {
       FOREIGN KEY (conversation_id, parent_id)
         REFERENCES sessions(conversation_id, id) ON DELETE CASCADE,
       CHECK ((id = 's1') = (parent_id IS NULL)),
+      CHECK (parent_id IS NULL OR parent_id <> id),
       CHECK (
         (parent_id IS NULL AND role IS NULL AND role_source IS NULL)
         OR (

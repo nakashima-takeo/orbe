@@ -205,7 +205,8 @@ extension HarnessConversationStoreTests {
     // 重複 seq による SQLITE_CONSTRAINT は非破損扱い: ロールバックし接続維持。
     let duplicateOK = store.syncConversation(
       .init(
-        conversationId: id, cwd: "/repo/wt", workspaceRootPath: "/repo",
+        conversationId: id, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
+        workspaceRootPath: "/repo",
         title: "rollback-title", createdAt: Self.baseTime, updatedAt: Self.baseTime,
         clearClosure: false,
         sessions: [makeRootItem(startSeq: 0, entries: [.message(text: "dup")])]
