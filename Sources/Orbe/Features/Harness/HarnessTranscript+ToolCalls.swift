@@ -8,24 +8,23 @@ extension HarnessTranscript {
     into effect: inout Effect
   ) {
     let id = info.toolCallId
-    guard !harnessCallIds.contains(id) else { return }
-    let merged = Self.mergeToolCall(existing: mergedCalls[id], incoming: info)
-    if kind.isToolOfServer(merged, server: HarnessMCPServer.serverName, exposedTools: exposedTools)
-    {
-      harnessCallIds.insert(id)
-      mergedCalls.removeValue(forKey: id)
-      if runningById.removeValue(forKey: id) != nil {
-        runningOrder.removeAll { $0 == id }
-        effect.pendingChanged = true
+    if harnessCallIds.contains(id) {
+      if let title = sanitizedToolTitle(info.title) ?? sanitizedToolTitle(info.name) {
+        harnessCallTitles[id] = title
       }
       return
     }
-    mergedCalls[id] = merged
-
+    let merged = Self.mergeToolCall(existing: mergedCalls[id], incoming: info)
+    if kind.isToolOfServer(merged, server: HarnessMCPServer.serverName, exposedTools: exposedTools)
+    {
+      markHarnessCall(id, merged: merged, into: &effect)
+      return
+    }
     if let finishedTitle = finishedToolTitles[id] {
       recordDelayedToolContent(info, id: id, fallbackTitle: finishedTitle, into: &effect)
       return
     }
+    mergedCalls[id] = merged
 
     let extra = kind.extraOutput(from: info).map(HarnessTextSanitizer.sanitizeOutput) ?? ""
     if var existing = runningById[id] {
@@ -40,6 +39,34 @@ extension HarnessTranscript {
     }
   }
 
+  @discardableResult
+  func markHarnessCall(_ id: String, merged: HarnessACPToolCallInfo) -> Effect {
+    var effect = Effect()
+    markHarnessCall(id, merged: merged, into: &effect)
+    return effect
+  }
+
+  private func markHarnessCall(
+    _ id: String,
+    merged: HarnessACPToolCallInfo,
+    into effect: inout Effect
+  ) {
+    harnessCallIds.insert(id)
+    if let title = sanitizedToolTitle(merged.title) ?? sanitizedToolTitle(merged.name) {
+      harnessCallTitles[id] = title
+    }
+    mergedCalls.removeValue(forKey: id)
+    if runningById.removeValue(forKey: id) != nil {
+      runningOrder.removeAll { $0 == id }
+      effect.pendingChanged = true
+      if let startedEpoch = runningToolEpochs.removeValue(forKey: id) {
+        rewindToolEpoch(from: startedEpoch)
+      }
+    } else {
+      runningToolEpochs.removeValue(forKey: id)
+    }
+  }
+
   func closeRunningToolsOnly(into effect: inout Effect) {
     guard !runningOrder.isEmpty else { return }
     let order = runningOrder
@@ -50,10 +77,23 @@ extension HarnessTranscript {
       guard var entry = items[id] else { continue }
       entry.status = .unknown
       finishedToolTitles[id] = entry.title
-      trimMergedPayload(id: id)
+      mergedCalls.removeValue(forKey: id)
+      runningToolEpochs.removeValue(forKey: id)
       appendEntry(.tool(entry), into: &effect)
     }
     effect.pendingChanged = true
+  }
+
+  static func resolvedToolTitle(
+    merged: HarnessACPToolCallInfo,
+    fallbackTitle: String? = nil
+  ) -> String {
+    let limit = HarnessTextSanitizer.maxToolTitleLimit
+    return HarnessTextSanitizer.sanitizeOptionalTitle(merged.title, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(merged.name, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(fallbackTitle, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(merged.toolCallId, limit: limit)
+      ?? "tool"
   }
 
   static func mergeToolCall(
@@ -67,9 +107,8 @@ extension HarnessTranscript {
       name: incoming.name ?? existing.name,
       kind: incoming.kind ?? existing.kind,
       status: incoming.status ?? existing.status,
-      content: incoming.content ?? existing.content,
+      content: incoming.content.flatMap { $0.isEmpty ? nil : $0 } ?? existing.content,
       rawInput: incoming.rawInput ?? existing.rawInput,
-      rawOutput: incoming.rawOutput ?? existing.rawOutput,
       meta: mergeDictionaries(existing.meta, incoming.meta)
     )
   }
@@ -94,7 +133,7 @@ extension HarnessTranscript {
     if let title = sanitizedToolTitle(info.title) { entry.title = title }
     if let toolKind = info.kind { entry.kind = toolKind }
     if let status = info.status { entry.status = HarnessToolEntryStatus(acpStatus: status) }
-    if let content = info.content { entry.content = content }
+    if let content = info.content, !content.isEmpty { entry.content = content }
     if !extraOutput.isEmpty { entry.output.append(extraOutput) }
   }
 
@@ -105,7 +144,7 @@ extension HarnessTranscript {
     into effect: inout Effect
   ) {
     flushSpeech(into: &effect)
-    let title = sanitizedToolTitle(merged.title) ?? sanitizedToolTitle(merged.name) ?? id
+    let title = Self.resolvedToolTitle(merged: merged)
     let status = merged.status.map(HarnessToolEntryStatus.init(acpStatus:)) ?? .pending
     let entry = HarnessToolEntry(
       id: id,
@@ -118,11 +157,13 @@ extension HarnessTranscript {
     toolEpoch += 1
     if status == .completed || status == .failed {
       finishedToolTitles[id] = title
-      trimMergedPayload(id: id)
+      mergedCalls.removeValue(forKey: id)
+      runningToolEpochs.removeValue(forKey: id)
       appendEntry(.tool(entry), into: &effect)
     } else {
       runningOrder.append(id)
       runningById[id] = entry
+      runningToolEpochs[id] = toolEpoch
       effect.pendingChanged = true
     }
   }
@@ -132,24 +173,10 @@ extension HarnessTranscript {
     guard let entry = runningById.removeValue(forKey: id) else { return }
     runningOrder.removeAll { $0 == id }
     finishedToolTitles[id] = entry.title
-    trimMergedPayload(id: id)
+    mergedCalls.removeValue(forKey: id)
+    runningToolEpochs.removeValue(forKey: id)
     appendEntry(.tool(entry), into: &effect)
     effect.pendingChanged = true
-  }
-
-  private func trimMergedPayload(id: String) {
-    guard let current = mergedCalls[id] else { return }
-    mergedCalls[id] = HarnessACPToolCallInfo(
-      toolCallId: current.toolCallId,
-      title: current.title,
-      name: current.name,
-      kind: current.kind,
-      status: current.status,
-      content: nil,
-      rawInput: current.rawInput,
-      rawOutput: nil,
-      meta: current.meta
-    )
   }
 
   private func sanitizedToolTitle(_ raw: String?) -> String? {

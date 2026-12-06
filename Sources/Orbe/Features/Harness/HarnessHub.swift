@@ -339,6 +339,17 @@ final class HarnessHub: HarnessSessionHost {
 }
 
 extension HarnessHub {
+  var deadlockedChildIds: [String] {
+    guard inquiryQueue.isEmpty else { return [] }
+    let allQuiescent = sessionList.allSatisfy { session in
+      session.turn == nil && !session.opening && session.process != .connecting
+        && !session.hasStartingInbox
+        && !session.waits.contains { if case .user = $0 { true } else { false } }
+    }
+    guard allQuiescent else { return [] }
+    return sessionList.filter { $0.waits.contains(.parent) }.map(\.id)
+  }
+
   private struct SlashCommand {
     let command: String
     let argument: String?

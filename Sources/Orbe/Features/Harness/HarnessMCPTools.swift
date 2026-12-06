@@ -17,12 +17,12 @@ struct HarnessAskParentInput: Equatable, Sendable {
   let question: String
 }
 
-struct HarnessUserQuestionOption: Equatable, Sendable {
+struct HarnessUserQuestionOption: Codable, Equatable, Sendable {
   let label: String
   let description: String
 }
 
-struct HarnessUserQuestion: Equatable, Sendable {
+struct HarnessUserQuestion: Codable, Equatable, Sendable {
   let question: String
   let header: String
   let options: [HarnessUserQuestionOption]

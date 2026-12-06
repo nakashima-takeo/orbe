@@ -238,8 +238,8 @@ final class HarnessTranscriptTests: OrbeTestCase {
     var outcome: HarnessACPPermissionOutcome?
     let permTask = Task { @MainActor in
       outcome = await queue.enqueuePermission(
-        .init(
-          sessionId: "s1", toolCallId: "t1", title: "run", toolKind: nil, options: [permOption]),
+        sessionId: "s1",
+        inquiry: .init(toolCallId: "t1", title: "run", kind: nil, options: [permOption]),
         onChanged: {}
       )
     }
@@ -280,8 +280,8 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let preCancelled = Task { @MainActor in
       _ = await gate.wait(resumeOnCancel: true)
       cancelledOutcome = await queue.enqueuePermission(
-        .init(
-          sessionId: "s1", toolCallId: "t2", title: "run", toolKind: nil, options: [permOption]),
+        sessionId: "s1",
+        inquiry: .init(toolCallId: "t2", title: "run", kind: nil, options: [permOption]),
         onChanged: { notified = true }
       )
     }
@@ -310,7 +310,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
       status: status,
       content: content,
       rawInput: rawInput,
-      rawOutput: nil,
       meta: meta
     )
   }

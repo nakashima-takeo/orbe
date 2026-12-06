@@ -40,7 +40,8 @@ extension HarnessHub {
     // 終端・中断後の `.autoApproved` 記録や `.selected` 返却を防ぐため自動許可より先に評価する。
     guard !closing, session.acceptsTools, !Task.isCancelled else { return .cancelled }
     let merged = session.transcript.mergedToolCall(for: request.toolCall)
-    let title = Self.sanitizedPermissionTitle(from: merged)
+    let fallbackTitle = session.transcript.harnessCallTitles[request.toolCall.toolCallId]
+    let title = HarnessTranscript.resolvedToolTitle(merged: merged, fallbackTitle: fallbackTitle)
     let isSelfTool =
       session.transcript.isHarnessCall(request.toolCall.toolCallId)
       || session.kind.isPermissionOfServer(
@@ -50,21 +51,26 @@ extension HarnessHub {
         exposedTools: session.currentExposedTools
       )
 
-    if isSelfTool,
-      let autoOption = request.options.first(where: { $0.kind == .allowOnce })
-    {
-      session.appendCommitted(.autoApproved(title: title))
-      return .selected(optionId: autoOption.optionId)
+    if isSelfTool {
+      session.emitEffect(
+        session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
+      )
+      if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
+        session.appendCommitted(.autoApproved(title: title))
+        return .selected(optionId: autoOption.optionId)
+      }
     }
 
-    let spec = HarnessPermissionInquirySpec(
-      sessionId: session.id,
-      toolCallId: request.toolCall.toolCallId,
-      title: title,
-      toolKind: merged.kind,
-      options: request.options
+    let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
+    let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
+    let inquiry = HarnessPermissionInquiry(
+      toolCallId: request.toolCall.toolCallId, title: title, kind: merged.kind,
+      options: request.options, content: previewContent.items,
+      contentTruncated: previewContent.truncated, rawInput: previewInput.text,
+      rawInputTruncated: previewInput.truncated
     )
-    return await inquiryQueue.enqueuePermission(spec) { [weak self] in
+    let sid = session.id
+    return await inquiryQueue.enqueuePermission(sessionId: sid, inquiry: inquiry) { [weak self] in
       guard let self, !self.closing else { return }
       self.notify(.inquiriesChanged)
       self.notify(.sessionsChanged)
@@ -386,12 +392,5 @@ extension HarnessHub {
   private static func extractRejectReason(from error: Error) -> HarnessToolRejectReason? {
     if case HarnessHubError.toolRejected(_, let reason) = error { return reason }
     return nil
-  }
-
-  private static func sanitizedPermissionTitle(from call: HarnessACPToolCallInfo) -> String {
-    let limit = HarnessTextSanitizer.maxToolTitleLimit
-    return HarnessTextSanitizer.sanitizeOptionalTitle(call.title, limit: limit)
-      ?? HarnessTextSanitizer.sanitizeOptionalTitle(call.name, limit: limit)
-      ?? call.toolCallId
   }
 }

@@ -124,13 +124,13 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     return id
   }
 
-  // MARK: - 21 種エントリ往復・UPSERT・閉鎖連動・入力履歴
+  // MARK: - 22 種エントリ往復・UPSERT・閉鎖連動・入力履歴
 
-  /// 全 21 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
+  /// 全 22 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
   /// `delivered` の本文 `text` 除外・`undelivered` の本文 `text` 保持を満たす。
   func testAllEntryTypesRoundTripAndDeliveredOmitsPromptText() throws {
-    let entries = Self.allTwentyOneEntries()
-    XCTAssertEqual(Set(entries.map(\.entryType)).count, 21, "21 種すべてを網羅する")
+    let entries = Self.allTwentyTwoEntries()
+    XCTAssertEqual(Set(entries.map(\.entryType)).count, 22, "22 種すべてを網羅する")
     let id = UUID().uuidString
     do {
       let store = openStore()
@@ -296,14 +296,12 @@ final class HarnessConversationStoreTests: OrbeTestCase {
 }
 
 extension HarnessConversationStoreTests {
-  fileprivate static func allTwentyOneEntries() -> [HarnessEntry] {
+  fileprivate static func allTwentyTwoEntries() -> [HarnessEntry] {
     let diff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old", newText: "new")
     let option = HarnessACPSelectOption(value: "fake-large", name: "Large")
     let question = HarnessUserQuestion(
-      question: "続行しますか",
-      header: "確認",
-      options: [.init(label: "はい", description: "進める")],
-      multiSelect: false
+      question: "続行しますか", header: "確認",
+      options: [.init(label: "はい", description: "進める")], multiSelect: false
     )
     let delivered = HarnessDeliveredItem(
       from: .init(kind: .human, summary: "s", shown: "hi", text: "secret-delivered-body")
@@ -351,6 +349,7 @@ extension HarnessConversationStoreTests {
         .init(
           result: .fallback, requested: "retired", current: "fake-large", options: [option],
           error: "fallback")),
+      .deadlock(waitingChildren: ["s2", "s3"]),
       .outcome(
         .completed(waits: [.child("s2"), .parent, .user("q1")], reportedTo: "s1", held: false)),
       .outcome(.cancelled(cause: .interrupt)),

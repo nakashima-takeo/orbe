@@ -1,12 +1,38 @@
 import Foundation
 
-enum HarnessInquiryKind: Equatable, Sendable {
-  case permission(
+struct HarnessPermissionInquiry: Equatable, Sendable {
+  let toolCallId: String
+  let title: String
+  let kind: String?
+  let options: [HarnessACPPermissionOption]
+  let content: [HarnessACPToolContent]
+  let contentTruncated: Bool
+  let rawInput: String?
+  let rawInputTruncated: Bool
+
+  init(
     toolCallId: String,
     title: String,
-    kind: String?,
-    options: [HarnessACPPermissionOption]
-  )
+    kind: String? = nil,
+    options: [HarnessACPPermissionOption],
+    content: [HarnessACPToolContent] = [],
+    contentTruncated: Bool = false,
+    rawInput: String? = nil,
+    rawInputTruncated: Bool = false
+  ) {
+    self.toolCallId = toolCallId
+    self.title = title
+    self.kind = kind
+    self.options = options
+    self.content = content
+    self.contentTruncated = contentTruncated
+    self.rawInput = rawInput
+    self.rawInputTruncated = rawInputTruncated
+  }
+}
+
+enum HarnessInquiryKind: Equatable, Sendable {
+  case permission(HarnessPermissionInquiry)
   case question(questions: [HarnessUserQuestion])
 }
 
@@ -29,14 +55,6 @@ struct HarnessInquiry: Equatable, Sendable {
 enum HarnessInquiryAnswer: Equatable, Sendable {
   case permission(optionId: String)
   case question(answers: [String])
-}
-
-struct HarnessPermissionInquirySpec {
-  let sessionId: String
-  let toolCallId: String
-  let title: String
-  let toolKind: String?
-  let options: [HarnessACPPermissionOption]
 }
 
 /// 許可要求（ブロッキング RPC）と質問（ノンブロッキング同期再開）を単一 FIFO で管理する。
@@ -69,20 +87,16 @@ final class HarnessInquiryQueue {
   }
 
   func enqueuePermission(
-    _ spec: HarnessPermissionInquirySpec,
+    sessionId: String,
+    inquiry permission: HarnessPermissionInquiry,
     onChanged: @escaping @MainActor () -> Void
   ) async -> HarnessACPPermissionOutcome {
     permissionSeq += 1
     let id = "p\(permissionSeq)"
     let inquiry = HarnessInquiry(
       id: id,
-      sessionId: spec.sessionId,
-      kind: .permission(
-        toolCallId: spec.toolCallId,
-        title: spec.title,
-        kind: spec.toolKind,
-        options: spec.options
-      )
+      sessionId: sessionId,
+      kind: .permission(permission)
     )
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
@@ -126,8 +140,8 @@ final class HarnessInquiryQueue {
     }
     let entry = entries[index]
     switch (entry.inquiry.kind, answer) {
-    case (.permission(_, _, _, let options), .permission(let optionId)):
-      guard options.contains(where: { $0.optionId == optionId }) else {
+    case (.permission(let permission), .permission(let optionId)):
+      guard permission.options.contains(where: { $0.optionId == optionId }) else {
         throw HarnessHubError.invalidPermissionOption(inquiryId: id, optionId: optionId)
       }
       entries.remove(at: index)

@@ -62,64 +62,6 @@ extension HarnessACPToolContent: Codable {
   }
 }
 
-extension HarnessACPSelectOption: Codable {
-  private enum CodingKeys: String, CodingKey { case value, name }
-
-  init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    self.init(
-      value: try c.decode(String.self, forKey: .value),
-      name: try c.decode(String.self, forKey: .name)
-    )
-  }
-
-  func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(value, forKey: .value)
-    try c.encode(name, forKey: .name)
-  }
-}
-
-extension HarnessUserQuestionOption: Codable {
-  private enum CodingKeys: String, CodingKey { case label, description }
-
-  init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    self.init(
-      label: try c.decode(String.self, forKey: .label),
-      description: try c.decode(String.self, forKey: .description)
-    )
-  }
-
-  func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(label, forKey: .label)
-    try c.encode(description, forKey: .description)
-  }
-}
-
-extension HarnessUserQuestion: Codable {
-  private enum CodingKeys: String, CodingKey { case question, header, options, multiSelect }
-
-  init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    self.init(
-      question: try c.decode(String.self, forKey: .question),
-      header: try c.decode(String.self, forKey: .header),
-      options: try c.decode([HarnessUserQuestionOption].self, forKey: .options),
-      multiSelect: try c.decode(Bool.self, forKey: .multiSelect)
-    )
-  }
-
-  func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(question, forKey: .question)
-    try c.encode(header, forKey: .header)
-    try c.encode(options, forKey: .options)
-    try c.encode(multiSelect, forKey: .multiSelect)
-  }
-}
-
 extension HarnessWait: Codable {
   private enum CodingKeys: String, CodingKey { case kind, id }
 
@@ -185,7 +127,7 @@ extension HarnessEntry: Codable {
     case allowedSkills, allowedRoles, model, exited, items
     case skill, args, child, childKind, group, assigned
     case question, questions, answers, tool, error, reason
-    case waitingFor, children, result, requested, current, options
+    case waitingFor, waitingChildren, children, result, requested, current, options
     case outcome, waits, reportedTo, held, cause
   }
 
@@ -354,6 +296,10 @@ extension HarnessEntry: Codable {
           options: try c.decode([HarnessACPSelectOption].self, forKey: .options),
           error: try c.decodeIfPresent(String.self, forKey: .error)
         )
+      )
+    case "deadlock":
+      return .deadlock(
+        waitingChildren: try c.decode([String].self, forKey: .waitingChildren)
       )
     case "outcome":
       return .outcome(try decodeOutcome(from: c))

@@ -116,6 +116,8 @@ extension HarnessEntry {
       try c.encodeIfPresent(entry.current, forKey: .current)
       try c.encode(entry.options, forKey: .options)
       try c.encodeIfPresent(entry.error, forKey: .error)
+    case .deadlock(let waitingChildren):
+      try c.encode(waitingChildren, forKey: .waitingChildren)
     case .outcome(let outcome):
       try encodeOutcome(outcome, to: &c)
     case .cancelled(let cause, let waits):

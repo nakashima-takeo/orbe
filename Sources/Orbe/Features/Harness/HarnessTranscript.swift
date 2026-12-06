@@ -16,18 +16,21 @@ final class HarnessTranscript {
   private struct ActiveSpeech {
     let kind: SpeechKind
     var text: String
-    let epoch: Int
+    var epoch: Int
   }
 
   private(set) var committed: [HarnessEntry]
   var runningOrder: [String] = []
   var runningById: [String: HarnessToolEntry] = [:]
+  var runningToolEpochs: [String: Int] = [:]
   private var activeSpeech: ActiveSpeech?
   var toolEpoch = 0
+  var turnEpochBase = 0
   private var turnStart = 0
   private var committedSpeechEpochs: [Int: Int] = [:]
   var mergedCalls: [String: HarnessACPToolCallInfo] = [:]
   var harnessCallIds: Set<String> = []
+  var harnessCallTitles: [String: String] = [:]
   var finishedToolTitles: [String: String] = [:]
 
   init(restored: [HarnessEntry] = []) {
@@ -59,6 +62,7 @@ final class HarnessTranscript {
     turnStart = committed.count
     committedSpeechEpochs.removeAll()
     toolEpoch += 1
+    turnEpochBase = toolEpoch
     return effect
   }
 
@@ -141,6 +145,28 @@ final class HarnessTranscript {
 
   func isHarnessCall(_ id: String) -> Bool {
     harnessCallIds.contains(id)
+  }
+
+  func resetConnectionToolTracking() {
+    harnessCallIds.removeAll()
+    harnessCallTitles.removeAll()
+    mergedCalls.removeAll()
+    runningToolEpochs.removeAll()
+  }
+
+  func rewindToolEpoch(from startedEpoch: Int) {
+    guard startedEpoch > turnEpochBase else { return }
+    for (index, epoch) in committedSpeechEpochs where epoch >= startedEpoch {
+      committedSpeechEpochs[index] = epoch - 1
+    }
+    if var speech = activeSpeech, speech.epoch >= startedEpoch {
+      speech.epoch -= 1
+      activeSpeech = speech
+    }
+    for (toolId, epoch) in runningToolEpochs where epoch >= startedEpoch {
+      runningToolEpochs[toolId] = epoch - 1
+    }
+    toolEpoch -= 1
   }
 
   func lastBoundary() -> HarnessBoundary? {

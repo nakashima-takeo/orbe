@@ -247,7 +247,7 @@ enum HarnessEngineTestSupport {
       until: {
         hub.inquiries.contains {
           if let sessionId, $0.sessionId != sessionId { return false }
-          if case .permission(_, let t, _, _) = $0.kind { return t == title }
+          if case .permission(let info) = $0.kind { return info.title == title }
           return false
         }
       },
@@ -259,7 +259,7 @@ enum HarnessEngineTestSupport {
     return try XCTUnwrap(
       hub.inquiries.first {
         if let sessionId, $0.sessionId != sessionId { return false }
-        if case .permission(_, let t, _, _) = $0.kind { return t == title }
+        if case .permission(let info) = $0.kind { return info.title == title }
         return false
       },
       file: file,

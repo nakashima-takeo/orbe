@@ -137,7 +137,7 @@ enum HarnessBoundary: Equatable, Sendable {
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 }
 
-/// 追記専用の確定トランスクリプトエントリ（21 種）。`entryType` は DB の `entry_type` 列と一致する。
+/// 追記専用の確定トランスクリプトエントリ（22 種）。`entryType` は DB の `entry_type` 列と一致する。
 enum HarnessEntry: Equatable, Sendable {
   case message(text: String)
   case thought(text: String)
@@ -158,6 +158,7 @@ enum HarnessEntry: Equatable, Sendable {
   case groupHeld(group: String, waitingFor: HarnessGroupWaitingFor)
   case groupDelivered(group: String, children: [String])
   case model(HarnessModelEntry)
+  case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 
@@ -182,6 +183,7 @@ enum HarnessEntry: Equatable, Sendable {
     case .groupHeld: "group-held"
     case .groupDelivered: "group-delivered"
     case .model: "model"
+    case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"
     }

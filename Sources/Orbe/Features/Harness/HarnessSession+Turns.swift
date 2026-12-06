@@ -14,7 +14,7 @@ extension HarnessSession {
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
     host.onSessionStateChanged(self)
 
-    let promptText = deliveries.map(\.text).joined(separator: "\n\n")
+    let promptText = HarnessMessages.formatTurnPrompt(deliveries)
     let token = connectionToken
     let result: HarnessTurnResult
 
@@ -61,6 +61,7 @@ extension HarnessSession {
     process = .closing
     await conn.close()
     server?.close()
+    transcript.resetConnectionToolTracking()
     process = .none
     if let host, !host.isClosing {
       emitEffect(transcript.closeRunning())

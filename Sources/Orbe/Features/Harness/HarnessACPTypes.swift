@@ -147,13 +147,12 @@ struct HarnessACPToolCallInfo: Equatable, Sendable {
   let status: HarnessACPToolStatus?
   let content: [HarnessACPToolContent]?
   let rawInput: HarnessJSONValue?
-  let rawOutput: HarnessJSONValue?
   let meta: [String: HarnessJSONValue]?
 }
 
 typealias HarnessACPToolCallUpdate = HarnessACPToolCallInfo
 
-struct HarnessACPSelectOption: Equatable, Sendable {
+struct HarnessACPSelectOption: Codable, Equatable, Sendable {
   let value: String
   let name: String
 }

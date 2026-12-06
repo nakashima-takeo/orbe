@@ -12,6 +12,7 @@ extension HarnessHub {
       case .failed(let reason):
         handleTurnFailed(session, reason: reason)
       }
+      detectParentWaitDeadlockIfNeeded()
     }
   }
 
@@ -25,7 +26,15 @@ extension HarnessHub {
         reason: reason,
         lastMessage: session.takeHeldReportsOnly()
       )
+      detectParentWaitDeadlockIfNeeded()
     }
+  }
+
+  private func detectParentWaitDeadlockIfNeeded() {
+    let waiting = deadlockedChildIds
+    guard !waiting.isEmpty else { return }
+    rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
+    setUnreadCompletion(true)
   }
 
   /// 全セッションの進行中ターン・待機・問い合わせを一括中断し、未配信の `human`/`skill` 入力を返す。

@@ -10,13 +10,15 @@ enum HarnessTextSanitizer {
     guard limit > 0, !raw.isEmpty else { return "" }
     let maxScanned = limit.multipliedReportingOverflow(by: 8).overflow ? Int.max : limit * 8
     var scalars: [UnicodeScalar] = []
-    scalars.reserveCapacity(min(raw.unicodeScalars.count, limit))
+    let estimatedCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
+    scalars.reserveCapacity(min(estimatedCount, limit))
     var scanned = 0
     var pendingSpace = false
 
     for scalar in raw.unicodeScalars {
       if scalars.count >= limit || scanned >= maxScanned { break }
       scanned += 1
+      if scalars.isEmpty && CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
       let props = scalar.properties
       if props.isBidiControl { continue }
       if isInlineBreak(scalar, category: props.generalCategory) {

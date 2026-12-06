@@ -50,12 +50,14 @@ enum HarnessMessages {
   ) -> HarnessDelivery {
     let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
     let resolvedBody = trimmed.isEmpty ? "（最終発言なし）" : trimmed
-    let groupTag = group.map { " / グループ: \($0)" } ?? ""
-    let header = "[Orbe] 子セッション \(childId)（役割: \(role)\(groupTag)）が完了しました。"
+    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
+    let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group)
+    let groupTag = safeGroup.map { " / グループ: \($0)" } ?? ""
+    let header = "[Orbe] 子セッション \(childId)（役割: \(safeRole)\(groupTag)）が完了しました。"
     let text = "\(header)\n\n\(resolvedBody)"
     return HarnessDelivery(
       kind: .childDone,
-      summary: "\(childId)（\(role)）完了",
+      summary: "\(childId)（\(safeRole)）完了",
       shown: resolvedBody,
       text: text
     )
@@ -68,27 +70,32 @@ enum HarnessMessages {
     lastMessage: String?,
     group: String?
   ) -> HarnessDelivery {
-    let groupTag = group.map { " / グループ: \($0)" } ?? ""
-    let header = "[Orbe] 子セッション \(childId)（役割: \(role)\(groupTag)）が失敗しました。\n理由: \(reason)"
+    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
+    let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group)
+    let safeReason = HarnessTextSanitizer.sanitizeOutput(reason)
+    let groupTag = safeGroup.map { " / グループ: \($0)" } ?? ""
+    let header =
+      "[Orbe] 子セッション \(childId)（役割: \(safeRole)\(groupTag)）が失敗しました。\n理由:\n\(safeReason)"
     let trimmedLast = lastMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let text = trimmedLast.isEmpty ? header : "\(header)\n\n最終発言:\n\(trimmedLast)"
-    let shown = trimmedLast.isEmpty ? reason : "\(reason)\n\n\(trimmedLast)"
+    let shown = trimmedLast.isEmpty ? safeReason : "\(safeReason)\n\n\(trimmedLast)"
     return HarnessDelivery(
       kind: .childFailed,
-      summary: "\(childId)（\(role)）失敗",
+      summary: "\(childId)（\(safeRole)）失敗",
       shown: shown,
       text: text
     )
   }
 
   static func childQuestion(childId: String, role: String, question: String) -> HarnessDelivery {
+    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
     let text =
-      "[Orbe] 子セッション \(childId)（役割: \(role)）からの質問です。\n"
+      "[Orbe] 子セッション \(childId)（役割: \(safeRole)）からの質問です。\n"
       + "回答する場合は Agent(resume: \"\(childId)\", prompt: ...) を使用してください。\n\n"
       + question
     return HarnessDelivery(
       kind: .childQuestion,
-      summary: "\(childId)（\(role)）からの質問",
+      summary: "\(childId)（\(safeRole)）からの質問",
       shown: question,
       text: text
     )
@@ -102,7 +109,8 @@ enum HarnessMessages {
     var lines: [String] = []
     for (index, question) in questions.enumerated() {
       let answer = index < answers.count ? answers[index] : ""
-      let label = question.header.isEmpty ? question.question : question.header
+      let rawLabel = question.header.isEmpty ? question.question : question.header
+      let label = HarnessTextSanitizer.sanitizeTitle(rawLabel)
       lines.append("- \(label): \(answer)")
     }
     let body = lines.joined(separator: "\n")
@@ -113,6 +121,42 @@ enum HarnessMessages {
       shown: body,
       text: text
     )
+  }
+
+  static func formatTurnPrompt(
+    _ deliveries: [HarnessDelivery],
+    boundaryGenerator: () -> String = defaultBoundary
+  ) -> String {
+    if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0].kind) {
+      return deliveries[0].text
+    }
+    var boundary = boundaryGenerator()
+    while deliveries.contains(where: { $0.text.contains(boundary) }) {
+      boundary = boundaryGenerator()
+    }
+    return deliveries.map { delivery in
+      "<<<ORBE_DELIVERY kind=\"\(delivery.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
+        + "\(delivery.text)\n"
+        + "<<<END_ORBE_DELIVERY boundary=\"\(boundary)\">>>"
+    }.joined(separator: "\n\n")
+  }
+
+  static func defaultBoundary() -> String {
+    var rng = SystemRandomNumberGenerator()
+    return hex64(rng.next()) + hex64(rng.next())
+  }
+
+  private static func isUnframedSingleDelivery(_ kind: HarnessDeliveryKind) -> Bool {
+    switch kind {
+    case .human, .skill, .fromParent: true
+    case .childDone, .childFailed, .childQuestion, .userAnswer, .notice: false
+    }
+  }
+
+  private static func hex64(_ value: UInt64) -> String {
+    let raw = String(value, radix: 16, uppercase: false)
+    if raw.count >= 16 { return raw }
+    return String(repeating: "0", count: 16 - raw.count) + raw
   }
 
   static func notice(cause: HarnessCancelCause) -> HarnessDelivery {
