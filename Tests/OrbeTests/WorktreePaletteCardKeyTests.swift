@@ -150,7 +150,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
 
     let content = try XCTUnwrap(window.contentView)
-    let diag = EmptyListClickDiagnostics(model: model, window: window, content: content)
+    let diag = EmptyListClickDiagnostics(
+      tag: "emptyList", model: model, window: window, content: content)
     addTeardownBlock { [weak self] in
       MainActor.assumeIsolated { diag.finish(failed: (self?.testRun?.failureCount ?? 0) > 0) }
     }
@@ -252,6 +253,11 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let window = mount(model)
     placeOffscreen(window)
     let content = try XCTUnwrap(window.contentView)
+    let diag = EmptyListClickDiagnostics(
+      tag: "filterSpace", model: model, window: window, content: content)
+    addTeardownBlock { [weak self] in
+      MainActor.assumeIsolated { diag.finish(failed: (self?.testRun?.failureCount ?? 0) > 0) }
+    }
 
     type("22", into: window)
     send(126, "\u{F700}", to: window)
@@ -270,8 +276,10 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(49, " ", repeating: true, to: window)
     XCTAssertEqual(model.issueFilters, [.assigned], "Space のリピートは再切替しない")
 
-    click(NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24), in: window)
-    XCTAssertEqual(model.activePane, .list, "検索欄クリックで一覧へ戻る")
+    let fieldPoint = NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24)
+    diag.recordClick("#1(field-overlay)", at: fieldPoint) { click(fieldPoint, in: window) }
+    diag.assertReturnedToList(
+      "#1(field-overlay)", extraFlush: { flush(window) }, "検索欄クリックで一覧へ戻る")
     send(49, " ", to: window)
     XCTAssertEqual(model.query, "221 ", "一覧復帰後の Space は空白を打つ（同期入力の対）")
   }
