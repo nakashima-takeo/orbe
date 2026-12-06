@@ -256,41 +256,47 @@ struct WorktreePaletteCard: View {
   }
 
   private var list: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        // 行は見えている分だけ生成する（件数が数百〜千を超えても ↑↓・打鍵の反応を保つ）。
-        LazyVStack(alignment: .leading, spacing: 0) {
-          if model.hasLoadedOnce {
-            let rows = WorktreePaletteListRow.rows(model.visibleSections)
-            ForEach(rows) { row in
-              switch row {
-              case .header(_, let title): sectionLabel(title, first: row.id == rows.first?.id)
-              case .item(let index, let item): itemRow(index, item)
+    GeometryReader { geo in
+      ScrollViewReader { proxy in
+        ScrollView {
+          // 行は見えている分だけ生成する（件数が数百〜千を超えても ↑↓・打鍵の反応を保つ）。
+          LazyVStack(alignment: .leading, spacing: 0) {
+            if model.hasLoadedOnce {
+              let rows = WorktreePaletteListRow.rows(model.visibleSections)
+              ForEach(rows) { row in
+                switch row {
+                case .header(_, let title):
+                  sectionLabel(title, first: row.id == rows.first?.id)
+                    .allowsHitTesting(false)
+                case .item(let index, let item): itemRow(index, item)
+                }
               }
-            }
-            gitHubNote
-            if let count = model.listSummary.crossCategoryCount {
-              WorktreePaletteCrossCategoryHint(count: count) {
-                model.selectCategory(.all)
+              gitHubNote
+              if let count = model.listSummary.crossCategoryCount {
+                WorktreePaletteCrossCategoryHint(count: count) {
+                  model.selectCategory(.all)
+                }
               }
-            }
-          } else {
-            // 初回ロード（最初の rebuild）まで、候補行の形をした非対話プレースホルダで空フレームを埋める。
-            ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
-              WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
+            } else {
+              // 初回ロード（最初の rebuild）まで、候補行の形をした非対話プレースホルダで空フレームを埋める。
+              ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
+                WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
+                  .allowsHitTesting(false)
+              }
             }
           }
+          .padding(6)
+          .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
+          .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.focusList() })
         }
-        .padding(6)
+        .scrollIndicators(.automatic)
+        .onChange(of: model.selected) { scrollToSelection(proxy) }
+        .onChange(of: bodyHeight) { scrollToSelection(proxy) }
+        .onAppear { scrollToSelection(proxy) }
       }
-      // 本体の固定高の残りを一覧が受け、超過分は内部スクロールに回る（末尾の行まで確実に到達できる）。
-      .frame(maxHeight: .infinity)
-      .scrollIndicators(.automatic)
-      .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.focusList() })
-      .onChange(of: model.selected) { scrollToSelection(proxy) }
-      .onChange(of: bodyHeight) { scrollToSelection(proxy) }
-      .onAppear { scrollToSelection(proxy) }
     }
+    // 本体の固定高の残りを一覧が受け、超過分は内部スクロールに回る（末尾の行まで確実に到達できる）。
+    .frame(maxHeight: .infinity)
   }
 
   private func itemRow(_ index: Int, _ item: WorktreePaletteItem) -> some View {
@@ -322,13 +328,11 @@ struct WorktreePaletteCard: View {
     case .loading?:
       ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
         WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
-          .contentShape(Rectangle())
-          .onTapGesture { model.focusList() }
+          .allowsHitTesting(false)
       }
     case .some(let note):
       WorktreePaletteEmptyNote(text: note.text(l10n))
-        .contentShape(Rectangle())
-        .onTapGesture { model.focusList() }
+        .allowsHitTesting(false)
     case nil:
       EmptyView()
     }
