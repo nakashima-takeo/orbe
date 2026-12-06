@@ -138,4 +138,88 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(36, "\r", to: window)
     XCTAssertEqual(executed.count, 1)
   }
+
+  /// 一覧の空き余白クリックでフィルター・左レールから `.list` へ戻る（1 行時・0 行時とも）。
+  /// 行内「ブラウザで開く」クリックは URL を開くだけで選択もペインも動かさない。
+  func testClickingEmptyListAreaReturnsToListWithoutBreakingOpenInBrowser() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    var opened: [URL] = []
+    model.onOpenURL = { opened.append($0) }
+    let window = mount(model)
+    placeOffscreen(window)
+    type("221", into: window)
+    XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
+
+    let content = try XCTUnwrap(window.contentView)
+    let scrollView = try XCTUnwrap(firstScrollView(in: content))
+    let frame = scrollView.convert(scrollView.bounds, to: nil)
+    let emptyBottom = NSPoint(x: frame.midX, y: frame.minY + 12)
+
+    model.focusFilter(.assigned)
+    flush(window)
+    click(emptyBottom, in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
+
+    model.focusRail()
+    flush(window)
+    click(emptyBottom, in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
+
+    model.focusFilter(.assigned)
+    flush(window)
+    // 1 行目（上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
+    let openButtonPoint = NSPoint(x: frame.maxX - 25, y: frame.maxY - 20)
+    click(openButtonPoint, in: window)
+    XCTAssertEqual(opened.count, 1, "ブラウザで開くボタンが発火する")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
+    XCTAssertEqual(model.selected, 0, "ブラウザで開くは選択を動かさない")
+
+    model.query = "worktree"
+    model.onQueryChanged()
+    model.toggleFilter(.assigned)
+    XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
+    model.focusFilter(.assigned)
+    flush(window)
+    click(emptyBottom, in: window)
+    XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
+  }
+
+  /// フィルター・左レール上の無修飾 `↵` は検索語を全選択せずキャレット位置を保ち、直後の打鍵が末尾に追記される。
+  func testEnterOnFilterAndRailPreservesCaretAndAppendsTyping() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    type("22", into: window)
+    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "前提: キャレットが末尾")
+
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: ↑ でフィルターへ移る")
+    send(36, "\r", repeating: true, to: window)
+    XCTAssertTrue(model.issueFilters.isEmpty, "リピートでは切り替わらない")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "無修飾 ↵ でチップが切り替わる")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+
+    send(51, "\u{08}", to: window)
+    XCTAssertEqual(model.query, "22", "前提: Backspace で 22 に戻す")
+    send(126, "\u{F700}", to: window)
+    send(123, "\u{F702}", to: window)
+    XCTAssertEqual(model.activePane, .rail, "前提: フィルター先頭から ← で左レールへ移る")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.activePane, .list, "左レールの無修飾 ↵ で一覧へ戻る")
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+  }
+
+  private func firstScrollView(in root: NSView) -> NSScrollView? {
+    if let scroll = root as? NSScrollView { return scroll }
+    for subview in root.subviews {
+      if let found = firstScrollView(in: subview) { return found }
+    }
+    return nil
+  }
 }
