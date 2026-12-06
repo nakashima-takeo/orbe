@@ -145,7 +145,12 @@ struct FramePalette: Equatable, Sendable {
           case .hatch(let color, let width, let spacing):
             LineFill.hatch(resolve(color), width: width, spacing: spacing, scale: scale)
           }
-        }, sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
+        },
+        underlay: line.underlay.map(resolve),
+        leadingBar: line.leadingBar.map {
+          LeadingBarInk(width: $0.width, color: resolve($0.color))
+        },
+        sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
     }
     lineOverrides = presentation.lineOverrides.map { line in
       OverrideInk(background: line.background.map(resolve), mark: line.markColor.map(resolve))
@@ -195,9 +200,17 @@ enum LineFill: Equatable, Sendable {
   }
 }
 
-/// 行の型を外観で解いた色——行の地・記号の字とその色。
+/// 行または帯の左端の縦バーを外観で解いた値。
+struct LeadingBarInk: Equatable, Sendable {
+  var width: CGFloat
+  var color: FrameColor
+}
+
+/// 行の型を外観で解いた色——行の地・下地・左端の縦バー・記号の字とその色。
 struct LineInk: Equatable, Sendable {
   var background: LineFill?
+  var underlay: FrameColor?
+  var leadingBar: LeadingBarInk?
   var sign: String?
   var signInk: InkColor
 }

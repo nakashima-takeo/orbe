@@ -64,17 +64,37 @@ public struct SurfacePresentation: Equatable {
   public static var code: SurfacePresentation { SurfacePresentation() }
 }
 
+/// 行または帯の左端に引く縦のバー（pt）。行番号の列の幅は変えず、左端から内側に描く。色は名前つき（dynamic）の NSColor。
+public struct LeadingBar: Equatable {
+  public var width: CGFloat
+  public var color: NSColor
+
+  public init(width: CGFloat, color: NSColor) {
+    self.width = width
+    self.color = color
+  }
+}
+
 /// 行の型——行の見え方。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。面は型の意味（追加・削除・
 /// 詰め物）を知らない。字は型に依らず構文の色で描く。
 public struct LineStyle: Equatable {
   /// 行の地（行番号の列の左端から面の右端——縦スクロールバーの列の下——まで）。
   public var background: LineBackground?
+  /// 行の地・斜線の模様・字の無い段の空きの下に敷く単色の下地（nil なら敷かない）。
+  public var underlay: NSColor?
+  /// 行の左端に引く縦のバー（行番号の列の幅は変えない。折り返した行の全段と字の無い段にも通す）。
+  public var leadingBar: LeadingBar?
   /// 記号の列に描く字と、その色（色が無ければ行番号の色）。
   public var sign: String?
   public var signColor: NSColor?
 
-  public init(background: LineBackground? = nil, sign: String? = nil, signColor: NSColor? = nil) {
+  public init(
+    background: LineBackground? = nil, underlay: NSColor? = nil, leadingBar: LeadingBar? = nil,
+    sign: String? = nil, signColor: NSColor? = nil
+  ) {
     self.background = background
+    self.underlay = underlay
+    self.leadingBar = leadingBar
     self.sign = sign
     self.signColor = signColor
   }

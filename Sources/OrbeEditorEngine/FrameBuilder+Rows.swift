@@ -36,8 +36,7 @@ extension FrameBuilder {
       let style = c.palette.lineStyle(span?.style)
       let override = lineOverride(
         span?.override, row: .document(item.row), group: span?.markGroup, range: range, c)
-      drawLineBackground(
-        override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
+      drawLineGround(style, override: override, top: top, bottom: bottom, c)
       if span?.markGroup != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
       if let style, item.segment == 0 {
         drawSign(style, baseline: top + baseline, cache: cache, source, c)
@@ -104,6 +103,28 @@ extension FrameBuilder {
           rect: rect, contentTop: top - c.g.top + c.g.scrollY, color: color.packed,
           period: period, width: width))
     }
+  }
+
+  /// 行の下地・地・左端の縦バーを積む（下地は行の地の下に敷く）。
+  private func drawLineGround(
+    _ style: LineInk?, override: OverrideInk?, top: Double, bottom: Double, _ c: Context
+  ) {
+    if let underlay = style?.underlay {
+      drawLineBackground(.color(underlay), top: top, bottom: bottom, c)
+    }
+    drawLineBackground(
+      override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
+    if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: bottom, c) }
+  }
+
+  /// 行の左端に縦のバーを描く（行番号の列の幅は変えない）。
+  func drawLeadingBar(_ bar: LeadingBarInk, top: Double, bottom: Double, _ c: Context) {
+    let width = (Double(bar.width) * c.g.scale).rounded()
+    guard width > 0, bottom > top else { return }
+    shapes.append(
+      ShapeInstance(
+        rect: SIMD4(0, Float(top), Float(width), Float(bottom - top)), color: bar.color.packed,
+        radius: 0, kind: 0))
   }
 
   /// 印を出せる行の頭の線を、頭の列の左端に行の上端から下端まで描く（色は `color`、無ければ頭の印の色。続く行の線は 1 本に
@@ -175,9 +196,13 @@ extension FrameBuilder {
     let override = lineOverride(
       inserted.override, row: .inserted(block: block, line: line), group: group,
       range: source.material.leadingMark?.range, c)
+    if let underlay = style?.underlay {
+      drawLineBackground(.color(underlay), top: top, bottom: end, c)
+    }
     drawLineBackground(
       override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
     if end > bottom { drawLineBackground(c.palette.gap, top: bottom, bottom: end, c) }
+    if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: end, c) }
     if group != nil { drawMarkLine(override?.mark, top: top, bottom: end, c) }
     let headVisible = top + g.lineHeight > g.top
     if let style, headVisible {
