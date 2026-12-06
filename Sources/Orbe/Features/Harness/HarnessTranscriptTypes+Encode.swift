@@ -1,0 +1,148 @@
+import Foundation
+
+extension HarnessEntry {
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: EntryCodingKeys.self)
+    try c.encode(entryType, forKey: .type)
+    if try encodeSpeechOrTool(to: &c) { return }
+    if try encodeSessionOrDelivery(to: &c) { return }
+    if try encodeToolAction(to: &c) { return }
+    try encodeControlOrBoundary(to: &c)
+  }
+
+  private func encodeSpeechOrTool(
+    to c: inout KeyedEncodingContainer<EntryCodingKeys>
+  ) throws -> Bool {
+    switch self {
+    case .message(let text), .thought(let text):
+      try c.encode(text, forKey: .text)
+    case .tool(let entry):
+      try c.encode(entry.id, forKey: .id)
+      try c.encode(entry.title, forKey: .title)
+      try c.encodeIfPresent(entry.kind, forKey: .kind)
+      try c.encode(entry.status, forKey: .status)
+      try c.encode(entry.content, forKey: .content)
+      try c.encode(entry.output, forKey: .output)
+    case .toolContent(let id, let title, let content):
+      try c.encode(id, forKey: .id)
+      try c.encode(title, forKey: .title)
+      try c.encode(content, forKey: .content)
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func encodeSessionOrDelivery(
+    to c: inout KeyedEncodingContainer<EntryCodingKeys>
+  ) throws -> Bool {
+    switch self {
+    case .connected(let info):
+      try c.encode(info.resumed, forKey: .resumed)
+      try c.encode(info.agent, forKey: .agent)
+      try c.encode(info.version, forKey: .version)
+      try c.encodeIfPresent(info.role, forKey: .role)
+      try c.encodeIfPresent(info.roleSource, forKey: .roleSource)
+      try c.encode(info.systemPromptDelivery, forKey: .systemPromptDelivery)
+      try c.encode(info.tools, forKey: .tools)
+      try c.encodeIfPresent(info.allowedSkills, forKey: .allowedSkills)
+      try c.encodeIfPresent(info.allowedRoles, forKey: .allowedRoles)
+      try c.encodeIfPresent(info.model, forKey: .model)
+    case .released(let exited):
+      try c.encode(exited, forKey: .exited)
+    case .delivered(let items):
+      try c.encode(items, forKey: .items)
+    case .undelivered(let items):
+      try c.encode(items, forKey: .items)
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func encodeToolAction(
+    to c: inout KeyedEncodingContainer<EntryCodingKeys>
+  ) throws -> Bool {
+    switch self {
+    case .skillAccepted(let skill, let args):
+      try c.encode(skill, forKey: .skill)
+      try c.encodeIfPresent(args, forKey: .args)
+    case .agentStarted(let entry):
+      try c.encode(entry.child, forKey: .child)
+      try c.encode(entry.childKind, forKey: .childKind)
+      try c.encode(entry.role, forKey: .role)
+      try c.encode(entry.roleSource, forKey: .roleSource)
+      try c.encodeIfPresent(entry.skill, forKey: .skill)
+      try c.encodeIfPresent(entry.group, forKey: .group)
+      try c.encodeIfPresent(entry.model, forKey: .model)
+      try c.encode(entry.assigned, forKey: .assigned)
+    case .agentResumed(let child, let childKind, let group):
+      try c.encode(child, forKey: .child)
+      try c.encode(childKind, forKey: .childKind)
+      try c.encodeIfPresent(group, forKey: .group)
+    case .askParentAccepted(let question):
+      try c.encode(question, forKey: .question)
+    case .askUserAccepted(let question, let questions):
+      try c.encode(question, forKey: .question)
+      try c.encode(questions, forKey: .questions)
+    case .userAnswered(let question, let answers):
+      try c.encode(question, forKey: .question)
+      try c.encode(answers, forKey: .answers)
+    case .toolRejected(let tool, let error, let reason):
+      try c.encode(tool, forKey: .tool)
+      try c.encode(error, forKey: .error)
+      try c.encodeIfPresent(reason, forKey: .reason)
+    case .autoApproved(let title):
+      try c.encode(title, forKey: .title)
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func encodeControlOrBoundary(
+    to c: inout KeyedEncodingContainer<EntryCodingKeys>
+  ) throws {
+    switch self {
+    case .groupHeld(let group, let waitingFor):
+      try c.encode(group, forKey: .group)
+      try c.encode(waitingFor, forKey: .waitingFor)
+    case .groupDelivered(let group, let children):
+      try c.encode(group, forKey: .group)
+      try c.encode(children, forKey: .children)
+    case .model(let entry):
+      try c.encode(entry.result, forKey: .result)
+      try c.encodeIfPresent(entry.requested, forKey: .requested)
+      try c.encodeIfPresent(entry.current, forKey: .current)
+      try c.encode(entry.options, forKey: .options)
+      try c.encodeIfPresent(entry.error, forKey: .error)
+    case .outcome(let outcome):
+      try encodeOutcome(outcome, to: &c)
+    case .cancelled(let cause, let waits):
+      try c.encode(cause, forKey: .cause)
+      try c.encode(waits, forKey: .waits)
+    default:
+      break
+    }
+  }
+
+  private func encodeOutcome(
+    _ outcome: HarnessTurnOutcome,
+    to c: inout KeyedEncodingContainer<EntryCodingKeys>
+  ) throws {
+    switch outcome {
+    case .completed(let waits, let reportedTo, let held):
+      try c.encode("completed", forKey: .outcome)
+      try c.encode(waits, forKey: .waits)
+      try c.encodeIfPresent(reportedTo, forKey: .reportedTo)
+      try c.encode(held, forKey: .held)
+    case .cancelled(let cause):
+      try c.encode("cancelled", forKey: .outcome)
+      try c.encode(cause, forKey: .cause)
+    case .failed(let reason, let waits):
+      try c.encode("failed", forKey: .outcome)
+      try c.encode(reason, forKey: .reason)
+      try c.encode(waits, forKey: .waits)
+    }
+  }
+}

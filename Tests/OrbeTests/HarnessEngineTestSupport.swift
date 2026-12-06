@@ -1,0 +1,275 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// テスト中にスキル・役割カタログを動的に差し替えられる `HarnessContextProvider` 実装。
+final class StubHarnessContextProvider: HarnessContextProvider {
+  var skills: [String: HarnessSkillDefinition] = [:]
+  var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
+  var preferredStartRole: [String: HarnessRoleIdentity] = [:]
+  var systemPromptPrefix = ""
+
+  func registerRole(_ role: HarnessRoleDefinition, asPreferredStart: Bool = true) {
+    rolesByIdentity[role.identity] = role
+    if asPreferredStart {
+      preferredStartRole[role.name] = role.identity
+    }
+  }
+
+  func removeRole(_ identity: HarnessRoleIdentity) {
+    rolesByIdentity.removeValue(forKey: identity)
+    if preferredStartRole[identity.name] == identity {
+      preferredStartRole.removeValue(forKey: identity.name)
+    }
+  }
+
+  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
+    if let callerRole, let caller = rolesByIdentity[callerRole],
+      !caller.allowedSkills.contains(name)
+    {
+      return .unavailable(reason: "役割 \(callerRole.name) にスキル \(name) は許可されていません。")
+    }
+    guard let skill = skills[name] else {
+      return .unavailable(reason: "スキル \(name) がありません。")
+    }
+    return .available(skill)
+  }
+
+  func resolveRoleForStart(
+    name: String,
+    skillName: String?,
+    callerRole: HarnessRoleIdentity?
+  ) -> HarnessStartRoleResolution {
+    if let callerRole, let caller = rolesByIdentity[callerRole],
+      !caller.allowedRoles.contains(name)
+    {
+      return .roleUnavailable(reason: "役割 \(callerRole.name) から \(name) は起動できません。")
+    }
+    guard let identity = preferredStartRole[name], let role = rolesByIdentity[identity] else {
+      return .roleUnavailable(reason: "役割 \(name) がありません。")
+    }
+    guard let skillName else {
+      return .available(role: role, skill: nil)
+    }
+    guard role.allowedSkills.contains(skillName), let skill = skills[skillName] else {
+      return .skillUnavailable(reason: "スキル \(skillName) は役割 \(name) で利用できません。")
+    }
+    return .available(role: role, skill: skill)
+  }
+
+  func resolveRoleForResume(
+    _ role: HarnessRoleIdentity,
+    callerRole: HarnessRoleIdentity?
+  ) -> HarnessRoleResolution {
+    if let callerRole, let caller = rolesByIdentity[callerRole],
+      !caller.allowedRoles.contains(role.name)
+    {
+      return .unavailable(reason: "役割 \(callerRole.name) から \(role.name) は継続できません。")
+    }
+    guard let definition = rolesByIdentity[role] else {
+      return .unavailable(reason: "役割 \(role.name)（\(role.source.rawValue)）は無効です。")
+    }
+    return .available(definition)
+  }
+
+  func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
+    let base = role?.prompt ?? ""
+    if systemPromptPrefix.isEmpty { return base }
+    return base.isEmpty ? systemPromptPrefix : "\(systemPromptPrefix)\n\(base)"
+  }
+}
+
+/// `HarnessEngineTests` 共通の同期ブリッジ・`orbe-fake-acp` ランチャー・待機ヘルパ。
+@MainActor
+enum HarnessEngineTestSupport {
+  nonisolated static let timeout: TimeInterval = 15
+
+  static func awaitMain<T>(
+    timeout: TimeInterval = timeout,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ operation: @escaping @MainActor () async throws -> T
+  ) throws -> T {
+    var result: Result<T, Error>?
+    let task = Task { @MainActor in
+      do {
+        result = .success(try await operation())
+      } catch {
+        result = .failure(error)
+      }
+    }
+    let finished = waitUntil(timeout) { result != nil }
+    if !finished {
+      task.cancel()
+      XCTFail("非同期処理が \(timeout) 秒以内に完了しなかった", file: file, line: line)
+      throw CancellationError()
+    }
+    return try XCTUnwrap(result, file: file, line: line).get()
+  }
+
+  static func awaitMainVoid(
+    timeout: TimeInterval = timeout,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ operation: @escaping @MainActor () async -> Void
+  ) {
+    _ = try? awaitMain(timeout: timeout, file: file, line: line) {
+      await operation()
+      return true
+    }
+  }
+
+  static func fakeLauncher(
+    argsByKind: [HarnessAgentKind: [String]] = [:],
+    defaultArgs: [String] = []
+  ) -> HarnessAdapterLauncher {
+    { kind in
+      let styleArgs = ["--cli-style", kind.rawValue]
+      let extra = argsByKind[kind] ?? defaultArgs
+      return HarnessAdapterCommand(
+        executable: HarnessTestSupport.fakeACPPath,
+        arguments: styleArgs + extra,
+        environment: ["PATH": "/usr/bin:/bin"]
+      )
+    }
+  }
+
+  static func makeOptions(
+    conversationId: String? = nil,
+    cwd: String? = nil,
+    workspaceRootPath: String? = nil,
+    kind: HarnessAgentKind = .claude,
+    model: String? = nil,
+    defaultModels: [HarnessAgentKind: String] = [:],
+    launcher: HarnessAdapterLauncher? = nil,
+    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    store: HarnessConversationStore? = nil,
+    cancelGrace: TimeInterval = 0.2,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onFatal: ((String) -> Void)? = nil
+  ) -> HarnessHubOptions {
+    HarnessHubOptions(
+      conversationId: conversationId,
+      cwd: cwd ?? TestScratch.caseDir.path,
+      workspaceRootPath: workspaceRootPath,
+      kind: kind,
+      model: model,
+      defaultModels: defaultModels,
+      adapterLauncher: launcher ?? fakeLauncher(),
+      contextProvider: contextProvider,
+      store: store,
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath,
+      processTiming: HarnessTestSupport.shortTiming,
+      cancelGrace: cancelGrace,
+      onModelChoiceUpdated: onModelChoiceUpdated,
+      onFatal: onFatal
+    )
+  }
+
+  static func makeResumeOptions(
+    defaultModels: [HarnessAgentKind: String] = [:],
+    launcher: HarnessAdapterLauncher? = nil,
+    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    store: HarnessConversationStore? = nil,
+    cancelGrace: TimeInterval = 0.2,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onFatal: ((String) -> Void)? = nil
+  ) -> HarnessHubResumeOptions {
+    HarnessHubResumeOptions(
+      defaultModels: defaultModels,
+      adapterLauncher: launcher ?? fakeLauncher(),
+      contextProvider: contextProvider,
+      store: store,
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath,
+      processTiming: HarnessTestSupport.shortTiming,
+      cancelGrace: cancelGrace,
+      onModelChoiceUpdated: onModelChoiceUpdated,
+      onFatal: onFatal
+    )
+  }
+
+  static func toolLine(_ name: String, _ payload: [String: Any]) throws -> String {
+    let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+    let json = try XCTUnwrap(String(bytes: data, encoding: .utf8))
+    return "!tool \(name) \(json)"
+  }
+
+  static func outcomeCount(in hub: HarnessHub, sessionId: String = "s1") -> Int {
+    hub.entries(forSession: sessionId).reduce(into: 0) { count, entry in
+      if case .outcome = entry { count += 1 }
+    }
+  }
+
+  static func waitForOutcomes(
+    in hub: HarnessHub,
+    sessionId: String = "s1",
+    atLeast expected: Int,
+    timeout: TimeInterval = timeout,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    pumpMain(
+      until: { outcomeCount(in: hub, sessionId: sessionId) >= expected },
+      timeout: timeout,
+      "\(sessionId) の outcome が \(expected) 件以上",
+      file: file,
+      line: line
+    )
+  }
+
+  static func waitForPermission(
+    in hub: HarnessHub,
+    title: String,
+    sessionId: String? = nil,
+    timeout: TimeInterval = timeout,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws -> HarnessInquiry {
+    pumpMain(
+      until: {
+        hub.inquiries.contains {
+          if let sessionId, $0.sessionId != sessionId { return false }
+          if case .permission(_, let t, _, _) = $0.kind { return t == title }
+          return false
+        }
+      },
+      timeout: timeout,
+      "許可要求 \(title) の到着",
+      file: file,
+      line: line
+    )
+    return try XCTUnwrap(
+      hub.inquiries.first {
+        if let sessionId, $0.sessionId != sessionId { return false }
+        if case .permission(_, let t, _, _) = $0.kind { return t == title }
+        return false
+      },
+      file: file,
+      line: line
+    )
+  }
+
+  static func messages(in hub: HarnessHub, sessionId: String) -> String {
+    hub.entries(forSession: sessionId).compactMap { entry -> String? in
+      if case .message(let text) = entry { return text }
+      return nil
+    }.joined()
+  }
+
+  static func deliveredItems(in hub: HarnessHub, sessionId: String) -> [[HarnessDeliveredItem]] {
+    hub.entries(forSession: sessionId).compactMap { entry -> [HarnessDeliveredItem]? in
+      if case .delivered(let items) = entry { return items }
+      return nil
+    }
+  }
+
+  static func shutdown(_ hub: HarnessHub) {
+    awaitMainVoid { await hub.shutdown() }
+  }
+
+  static func shutdownAll(_ registry: HarnessHubRegistry) {
+    awaitMainVoid { await registry.shutdownAll() }
+  }
+}

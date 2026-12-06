@@ -1,0 +1,333 @@
+import Foundation
+
+extension HarnessHub {
+  static func start(_ options: HarnessHubOptions) async throws -> HarnessHub {
+    let hub = try makeNew(options)
+    try await hub.startRootSession()
+    return hub
+  }
+
+  static func resume(
+    saved: HarnessSavedConversation,
+    options: HarnessHubResumeOptions
+  ) async throws -> HarnessHub {
+    let hub = try makeResumed(saved: saved, options: options)
+    try await hub.openResumedRootSession()
+    return hub
+  }
+
+  static func makeNew(_ options: HarnessHubOptions) throws -> HarnessHub {
+    let conversationId: String
+    if let raw = options.conversationId {
+      guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
+        throw HarnessHubError.invalidConversationId(raw)
+      }
+      conversationId = canonical
+    } else {
+      conversationId = UUID().uuidString
+    }
+    let rootPath = options.workspaceRootPath ?? options.cwd
+    guard !rootPath.isEmpty else {
+      throw HarnessHubError.invalidWorkspaceRootPath
+    }
+    let now = Date()
+    let metadata = Metadata(
+      conversationId: conversationId,
+      cwd: options.cwd,
+      workspaceRootPath: rootPath,
+      title: "",
+      createdAt: now,
+      updatedAt: now,
+      isMaterialized: false,
+      recorderAttached: options.store != nil,
+      sessionSeq: 1
+    )
+    let runtime = RuntimeDependencies(
+      defaultModels: options.defaultModels,
+      adapterLauncher: options.adapterLauncher,
+      contextProvider: options.contextProvider,
+      store: options.store,
+      relayBinaryPath: options.relayBinaryPath,
+      processTiming: options.processTiming,
+      cancelGrace: options.cancelGrace,
+      onModelChoiceUpdated: options.onModelChoiceUpdated,
+      onFatal: options.onFatal
+    )
+    let hub = HarnessHub(metadata: metadata, runtime: runtime)
+    let initialModel = options.model ?? options.defaultModels[options.kind]
+    let root = HarnessSession(
+      config: .init(
+        id: "s1",
+        seq: 1,
+        kind: options.kind,
+        parent: nil,
+        roleIdentity: nil,
+        requestedInitialModel: initialModel,
+        restoredModel: nil,
+        restoredAgentSessionId: nil,
+        restoredEntries: [],
+        initialRoleDefinition: nil
+      ),
+      host: hub
+    )
+    hub.registerSession(root)
+    return hub
+  }
+
+  /// 構造のみを検証し、過去子の役割存在・有効性は検証しない。
+  static func makeResumed(
+    saved: HarnessSavedConversation,
+    options: HarnessHubResumeOptions
+  ) throws -> HarnessHub {
+    try validateSavedConversation(saved)
+    let (maxSessionSeq, maxQuestionSeq) = computeRestoredSequences(saved.sessions)
+    let metadata = Metadata(
+      conversationId: saved.id,
+      cwd: saved.cwd,
+      workspaceRootPath: saved.workspaceRootPath,
+      title: saved.title,
+      createdAt: saved.createdAt,
+      updatedAt: saved.updatedAt,
+      isMaterialized: true,
+      recorderAttached: false,
+      sessionSeq: maxSessionSeq
+    )
+    let runtime = RuntimeDependencies(
+      defaultModels: options.defaultModels,
+      adapterLauncher: options.adapterLauncher,
+      contextProvider: options.contextProvider,
+      store: options.store,
+      relayBinaryPath: options.relayBinaryPath,
+      processTiming: options.processTiming,
+      cancelGrace: options.cancelGrace,
+      onModelChoiceUpdated: options.onModelChoiceUpdated,
+      onFatal: options.onFatal
+    )
+    let hub = HarnessHub(metadata: metadata, runtime: runtime)
+    hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
+
+    for savedSession in saved.sessions {
+      let parent = savedSession.parentId.flatMap { hub.sessionById[$0] }
+      let roleIdentity = makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource)
+      let session = HarnessSession(
+        config: .init(
+          id: savedSession.id,
+          seq: savedSession.seq,
+          kind: savedSession.kind,
+          parent: parent,
+          roleIdentity: roleIdentity,
+          requestedInitialModel: nil,
+          restoredModel: savedSession.model,
+          restoredAgentSessionId: savedSession.agentSessionId,
+          restoredEntries: savedSession.entries,
+          initialRoleDefinition: nil
+        ),
+        host: hub
+      )
+      hub.writtenCounts[savedSession.id] = savedSession.entries.count
+      hub.registerSession(session)
+      applyResumeRecovery(to: session)
+    }
+    return hub
+  }
+
+  func startRootSession() async throws {
+    try await rootSession.open()
+  }
+
+  func openResumedRootSession() async throws {
+    try await rootSession.open()
+    guard !closing else { throw HarnessHubError.hubClosed }
+    recorderAttached = store != nil
+    flushDatabaseIfReady(clearClosure: true)
+    notify(.sessionsChanged)
+  }
+
+  func setModel(_ value: String) async -> HarnessSetModelResult {
+    guard !closing else { return .rejected("会話は終了しています。") }
+    let root = rootSession
+    guard root.process == .ready, let conn = root.activeConnection else {
+      let reason = "親セッションが接続完了状態ではないためモデルを切り替えられません。"
+      recordModelRejection(requested: value, reason: reason)
+      return .rejected(reason)
+    }
+    guard let choice = root.currentModelChoice,
+      choice.options.contains(where: { $0.value == value })
+    else {
+      let reason = "モデル「\(value)」は現在の選択肢に存在しません。"
+      recordModelRejection(requested: value, reason: reason)
+      return .rejected(reason)
+    }
+
+    do {
+      let actual = try await conn.setModel(value)
+      guard !closing else { return .rejected("会話は終了しています。") }
+      let updatedChoice =
+        conn.modelChoice()
+        ?? HarnessModelChoice(
+          configId: choice.configId,
+          currentValue: actual,
+          options: choice.options
+        )
+      withDatabaseBatch {
+        root.applyModelSwitch(actual: actual, choice: updatedChoice)
+        root.appendCommitted(
+          .model(
+            HarnessModelEntry(
+              result: .switched,
+              requested: value,
+              current: actual,
+              options: updatedChoice.options,
+              error: nil
+            )
+          )
+        )
+      }
+      recordModelChoice(updatedChoice, for: root.kind)
+      notify(.sessionsChanged)
+      return .switched(actual)
+    } catch {
+      guard !closing else { return .rejected("会話は終了しています。") }
+      let reason = HarnessSession.describeError(error)
+      recordModelRejection(requested: value, reason: reason)
+      return .rejected(reason)
+    }
+  }
+
+  private func recordModelRejection(requested: String, reason: String) {
+    let root = rootSession
+    let choice = root.currentModelChoice
+    root.appendCommitted(
+      .model(
+        HarnessModelEntry(
+          result: .rejected,
+          requested: requested,
+          current: root.currentModel ?? choice?.currentValue,
+          options: choice?.options ?? [],
+          error: reason
+        )
+      )
+    )
+    notify(.sessionsChanged)
+  }
+
+  private static func makeRoleIdentity(
+    role: String?,
+    source: HarnessRoleSource?
+  ) -> HarnessRoleIdentity? {
+    guard let role, let source else { return nil }
+    return HarnessRoleIdentity(name: role, source: source)
+  }
+
+  private static func validateSavedConversation(_ saved: HarnessSavedConversation) throws {
+    guard HarnessConversationPersistence.isCanonicalUUID(saved.id) else {
+      throw HarnessHubError.invalidSavedConversation(
+        "会話 ID が正規大文字 UUID ではありません: \(saved.id)"
+      )
+    }
+    guard !saved.workspaceRootPath.isEmpty else {
+      throw HarnessHubError.invalidSavedConversation("workspace_root_path が空です。")
+    }
+    guard let first = saved.sessions.first else {
+      throw HarnessHubError.invalidSavedConversation("セッションが空です。")
+    }
+    guard first.id == "s1", first.parentId == nil, first.role == nil, first.roleSource == nil,
+      !first.agentSessionId.isEmpty, first.seq >= 1
+    else {
+      throw HarnessHubError.invalidSavedConversation("先頭セッションが不正です。")
+    }
+
+    var seenIds: Set<String> = [first.id]
+    var seenSeqs: Set<Int> = [first.seq]
+    for session in saved.sessions.dropFirst() {
+      guard session.seq >= 1, seenSeqs.insert(session.seq).inserted else {
+        throw HarnessHubError.invalidSavedConversation(
+          "セッション seq が不正または重複しています: \(session.id)"
+        )
+      }
+      guard !session.id.isEmpty, seenIds.insert(session.id).inserted else {
+        throw HarnessHubError.invalidSavedConversation(
+          "セッション ID が重複または空です: \(session.id)"
+        )
+      }
+      guard let parentId = session.parentId, seenIds.contains(parentId) else {
+        throw HarnessHubError.invalidSavedConversation(
+          "親セッションが前方に存在しません: \(session.id)"
+        )
+      }
+      guard let role = session.role, !role.isEmpty, session.roleSource != nil else {
+        throw HarnessHubError.invalidSavedConversation(
+          "子セッションの役割情報が欠落しています: \(session.id)"
+        )
+      }
+      guard !session.agentSessionId.isEmpty else {
+        throw HarnessHubError.invalidSavedConversation(
+          "agentSessionId が空です: \(session.id)"
+        )
+      }
+    }
+  }
+
+  private static func computeRestoredSequences(
+    _ sessions: [HarnessSavedSession]
+  ) -> (sessionSeq: Int, questionSeq: Int) {
+    var maxSession = 1
+    var maxQuestion = 0
+    for session in sessions {
+      maxSession = max(maxSession, session.seq)
+      if let parsed = parsePrefixedNumber(session.id, prefix: "s") {
+        maxSession = max(maxSession, parsed)
+      }
+      for entry in session.entries {
+        switch entry {
+        case .agentStarted(let started):
+          if let parsed = parsePrefixedNumber(started.child, prefix: "s") {
+            maxSession = max(maxSession, parsed)
+          }
+        case .askUserAccepted(let questionId, _):
+          if let parsed = parsePrefixedNumber(questionId, prefix: "q") {
+            maxQuestion = max(maxQuestion, parsed)
+          }
+        default:
+          break
+        }
+      }
+    }
+    return (maxSession, maxQuestion)
+  }
+
+  private static func applyResumeRecovery(to session: HarnessSession) {
+    if session.transcript.endsInsideTurn() {
+      _ = session.transcript.add(.cancelled(cause: .exit, waits: []))
+    } else if let boundary = session.transcript.lastBoundary() {
+      switch boundary {
+      case .outcome(.completed(let waits, _, _)) where !waits.isEmpty:
+        _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
+      case .outcome(.failed(_, let waits)) where !waits.isEmpty:
+        _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
+      default:
+        break
+      }
+    }
+
+    for delivery in session.transcript.trailingUndelivered() {
+      session.enqueueRestored(delivery: delivery)
+    }
+
+    if let boundary = session.transcript.lastBoundary() {
+      switch boundary {
+      case .cancelled(let cause, _), .outcome(.cancelled(let cause)):
+        session.enqueueRestored(delivery: HarnessMessages.notice(cause: cause))
+      default:
+        break
+      }
+    }
+  }
+
+  private static func parsePrefixedNumber(_ raw: String, prefix: Character) -> Int? {
+    guard raw.first == prefix else { return nil }
+    let rest = raw.dropFirst()
+    guard !rest.isEmpty, rest.allSatisfy(\.isASCII), rest.allSatisfy(\.isNumber) else { return nil }
+    return Int(rest)
+  }
+}
