@@ -67,11 +67,13 @@ extension HarnessProcess {
 
   static func resolveExecutable(_ executable: String, path: String?) -> String? {
     guard !executable.isEmpty else { return nil }
-    if executable.contains("/") { return executable }
+    if executable.contains("/") {
+      return executable.hasPrefix("/") ? executable : nil
+    }
     guard let path else { return nil }
     let fm = FileManager.default
-    for segment in path.split(separator: ":", omittingEmptySubsequences: false) {
-      let dir = segment.isEmpty ? "." : String(segment)
+    for segment in path.split(separator: ":") where segment.hasPrefix("/") {
+      let dir = String(segment)
       let candidate = dir.hasSuffix("/") ? "\(dir)\(executable)" : "\(dir)/\(executable)"
       var isDir: ObjCBool = false
       if fm.fileExists(atPath: candidate, isDirectory: &isDir), !isDir.boolValue,

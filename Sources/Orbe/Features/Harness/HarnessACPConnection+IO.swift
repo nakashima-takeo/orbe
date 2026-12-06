@@ -31,13 +31,7 @@ extension HarnessACPConnection {
           return
         }
         pendingRPC[id] = PendingRPC(method: method, continuation: continuation)
-        let wrote = process.write(data)
-        if !wrote, exited, let pending = pendingRPC.removeValue(forKey: id) {
-          let reason =
-            exitReason
-            ?? HarnessACPExitReason(cause: nil, exitCode: nil, signal: nil, stderrTail: "")
-          resumeRPC(pending, with: .failure(HarnessACPError.processExited(reason)))
-        }
+        _ = process.write(data)
       }
     }
   }
@@ -91,14 +85,11 @@ extension HarnessACPConnection {
       sendError(id: .null, code: -32700, message: "parse error")
       return
     }
-    switch value {
-    case .array:
+    guard case .object(let obj) = value else {
       sendError(id: .null, code: -32600, message: "invalid request")
-    case .object(let obj):
-      handleMessageObject(obj)
-    default:
-      sendError(id: .null, code: -32700, message: "parse error")
+      return
     }
+    handleMessageObject(obj)
   }
 
   private func handleMessageObject(_ obj: [String: HarnessJSONValue]) {
@@ -128,10 +119,15 @@ extension HarnessACPConnection {
   ) {
     switch method {
     case "session/request_permission":
+      guard !closing, !exited else { return }
       guard let rpcId = HarnessJSONRPCID(id),
         let request = HarnessACPDecode.permissionRequest(params)
       else {
         sendError(id: id, code: -32602, message: "invalid params")
+        return
+      }
+      guard established else {
+        sendResult(id: rpcId.jsonValue, result: HarnessACPPermissionOutcome.cancelled.jsonValue)
         return
       }
       enqueuePermissionRequest(id: rpcId, request: request)
@@ -143,10 +139,12 @@ extension HarnessACPConnection {
   private func handleIncomingNotification(method: String, params: HarnessJSONValue?) {
     switch method {
     case "session/update":
+      guard !closing, !exited else { return }
       guard let update = HarnessACPDecode.sessionUpdate(params) else { return }
       if case .configOptionUpdate(let options) = update {
         configOptions = options
       }
+      guard established else { return }
       let handler = events.onUpdate
       deliveryQueue.async { handler(update) }
     case "$/cancel_request":
@@ -207,26 +205,21 @@ extension HarnessACPConnection {
     pendingPermissions[id] = PendingPermission(token: token, task: nil)
     deliveryQueue.async { [weak self] in
       guard let self else { return }
-      let shouldStart = self.ioQueue.sync {
-        !self.closing && !self.exited && self.pendingPermissions[id]?.token == token
-      }
-      guard shouldStart else { return }
-      let task = Task { [weak self] in
-        guard let self else { return }
-        let outcome = await self.events.onPermission(request)
-        self.ioQueue.async {
-          self.finishPermission(id: id, token: token, outcome: outcome)
+      self.ioQueue.sync {
+        guard !self.closing, !self.exited,
+          var entry = self.pendingPermissions[id], entry.token == token
+        else {
+          return
         }
-      }
-      self.ioQueue.async {
-        if var entry = self.pendingPermissions[id], entry.token == token, !self.closing,
-          !self.exited
-        {
-          entry.task = task
-          self.pendingPermissions[id] = entry
-        } else {
-          task.cancel()
+        let task = Task { [weak self] in
+          guard let self else { return }
+          let outcome = await self.events.onPermission(request)
+          self.ioQueue.async {
+            self.finishPermission(id: id, token: token, outcome: outcome)
+          }
         }
+        entry.task = task
+        self.pendingPermissions[id] = entry
       }
     }
   }

@@ -13,10 +13,10 @@ final class HarnessACPConnection: @unchecked Sendable {
     var task: Task<Void, Never>?
   }
 
-  let ioQueue = DispatchQueue(label: "dev.orbe.harness.acp.io")
+  let ioQueue: DispatchQueue
   let deliveryQueue: DispatchQueue
   let events: HarnessACPEvents
-  private(set) var process: HarnessProcess!
+  let process: HarnessProcess
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
     version: "",
@@ -35,9 +35,16 @@ final class HarnessACPConnection: @unchecked Sendable {
   var established = false
   var closing = false
 
-  private init(deliveryQueue: DispatchQueue, events: HarnessACPEvents) {
+  private init(
+    ioQueue: DispatchQueue,
+    deliveryQueue: DispatchQueue,
+    events: HarnessACPEvents,
+    process: HarnessProcess
+  ) {
+    self.ioQueue = ioQueue
     self.deliveryQueue = deliveryQueue
     self.events = events
+    self.process = process
   }
 
   static func start(
@@ -45,8 +52,8 @@ final class HarnessACPConnection: @unchecked Sendable {
     events: HarnessACPEvents
   ) async throws -> HarnessACPConnection {
     try Task.checkCancellation()
+    let ioQueue = DispatchQueue(label: "dev.orbe.harness.acp.io")
     let delivery = options.deliveryQueue ?? DispatchQueue(label: "dev.orbe.harness.acp.delivery")
-    let conn = HarnessACPConnection(deliveryQueue: delivery, events: events)
     let spec = HarnessProcess.LaunchSpec(
       executable: options.executable,
       arguments: options.arguments,
@@ -54,8 +61,13 @@ final class HarnessACPConnection: @unchecked Sendable {
       environment: options.environment,
       timing: options.timing
     )
-    let process = try HarnessProcess.launch(spec, queue: conn.ioQueue)
-    conn.process = process
+    let process = try HarnessProcess.launch(spec, queue: ioQueue)
+    let conn = HarnessACPConnection(
+      ioQueue: ioQueue,
+      deliveryQueue: delivery,
+      events: events,
+      process: process
+    )
     process.start(
       onLine: { [weak conn] line in conn?.handleLine(line) },
       onExit: { [weak conn] reason in conn?.handleProcessExit(reason) }
@@ -69,7 +81,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       }
       return conn
     } catch {
-      await closeAndAbort(conn)
+      await conn.close()
       if Task.isCancelled, case HarnessACPError.processExited(let reason) = error,
         reason.cause == .requested
       {
@@ -203,10 +215,6 @@ final class HarnessACPConnection: @unchecked Sendable {
       if Task.isCancelled { throw CancellationError() }
       established = true
     }
-  }
-
-  private static func closeAndAbort(_ conn: HarnessACPConnection) async {
-    await conn.close()
   }
 
   private static func buildSessionParams(

@@ -6,8 +6,7 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     .filter { $0.hasPrefix("!") }
   var stopReason = "end_turn"
   for line in lines {
-    let command = firstToken(of: line)
-    let rest = remainder(of: line, after: command)
+    let (command, rest) = splitHeadAndTail(line)
     switch command {
     case "!say":
       emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: rest)
@@ -316,20 +315,6 @@ private func handleToolCall(server: FakeACPServer, session: FakeSession, rest: S
     message = "tool \(name) error: no response"
   }
   emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: message)
-}
-
-private func firstToken(of line: String) -> String {
-  if let space = line.firstIndex(where: { $0 == " " || $0 == "\t" }) {
-    return String(line[..<space])
-  }
-  return line
-}
-
-private func remainder(of line: String, after token: String) -> String {
-  guard line.count > token.count else { return "" }
-  let after = line.index(line.startIndex, offsetBy: token.count)
-  let next = line.index(after: after)
-  return next <= line.endIndex ? String(line[next...]) : ""
 }
 
 private func splitHeadAndTail(_ text: String) -> (String, String) {

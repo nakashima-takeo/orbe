@@ -16,6 +16,7 @@ final class HarnessProcess: @unchecked Sendable {
   static let maxStdinBufferBytes = 32 << 20
   static let maxStderrTailBytes = 2_000
   private static let readChunkBytes = 64 * 1024
+  private static let maxReadChunksPerCallback = 4
 
   let pid: pid_t
   private let queue: DispatchQueue
@@ -25,7 +26,6 @@ final class HarnessProcess: @unchecked Sendable {
 
   private var state: State = .running
   private var terminationCause: TerminationCause?
-  private var leaderExited = false
   private var stdoutEOF = false
   private var stderrEOF = false
 
@@ -165,20 +165,20 @@ final class HarnessProcess: @unchecked Sendable {
     state = .terminating
     _ = killpg(pid, SIGTERM)
     killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
-      guard let self, self.state == .terminating, !self.leaderExited else { return }
+      guard let self, self.state == .terminating else { return }
       _ = killpg(self.pid, SIGKILL)
     }
   }
 
   private func handleLeaderExit() {
-    guard !leaderExited, state != .finished else { return }
-    leaderExited = true
+    guard state != .leaderExited, state != .finished else { return }
+    let alreadyTerminating = state == .terminating
     cancelTimer(&exitWaitTimer)
     cancelTimer(&killGraceTimer)
     exitSource?.cancel()
     exitSource = nil
     state = .leaderExited
-    if terminationCause == nil { _ = killpg(pid, SIGTERM) }
+    if !alreadyTerminating { _ = killpg(pid, SIGTERM) }
     if stdoutEOF, stderrEOF {
       finish()
       return
@@ -231,9 +231,11 @@ final class HarnessProcess: @unchecked Sendable {
 extension HarnessProcess {
   private func readStdout(fd: Int32) {
     var buffer = [UInt8](repeating: 0, count: Self.readChunkBytes)
+    var chunks = 0
     while true {
       let n = Darwin.read(fd, &buffer, buffer.count)
       if n > 0 {
+        chunks += 1
         switch framer.feed(Data(buffer[0..<n])) {
         case .overflow:
           handleStdoutLineLimitExceeded()
@@ -248,6 +250,7 @@ extension HarnessProcess {
             if stdoutEOF || state == .finished { return }
           }
         }
+        if chunks >= Self.maxReadChunksPerCallback { return }
         continue
       }
       if n < 0, errno == EINTR { continue }
@@ -266,10 +269,13 @@ extension HarnessProcess {
 
   private func readStderr(fd: Int32) {
     var buffer = [UInt8](repeating: 0, count: Self.readChunkBytes)
+    var chunks = 0
     while true {
       let n = Darwin.read(fd, &buffer, buffer.count)
       if n > 0 {
+        chunks += 1
         appendStderr(Data(buffer[0..<n]))
+        if chunks >= Self.maxReadChunksPerCallback { return }
         continue
       }
       if n < 0, errno == EINTR { continue }
@@ -289,7 +295,9 @@ extension HarnessProcess {
     }
     stderrTail.append(chunk)
     let excess = stderrTail.count - Self.maxStderrTailBytes
-    if excess > 0 { stderrTail.removeFirst(excess) }
+    if excess > 0 {
+      stderrTail.removeSubrange(stderrTail.startIndex..<(stderrTail.startIndex + excess))
+    }
   }
 
   private func handleStdoutLineLimitExceeded() {
