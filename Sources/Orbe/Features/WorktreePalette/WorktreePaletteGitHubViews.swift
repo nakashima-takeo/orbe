@@ -1,16 +1,21 @@
 import SwiftUI
 
-/// Issues・PRs の一覧の上の、絞り込みのチップの並び。右に取得の状態と一覧のリポジトリ名。チップはクリックで切り替わる
-/// （フォーカスは取らない——キーはいつも入力欄が受ける）。狭い窓ではチップの名前が縮む（件数は縮めない）。
+/// Issues・PRs の一覧の上の、絞り込みのチップの並び。右に取得の状態と一覧のリポジトリ名。クリックで切り替わり
+/// （一覧へ戻る）、一覧先頭または 0 件時の `↑` でキーボードフォーカスを受け取る。狭い窓ではチップの名前が縮む（件数は縮めない）。
 struct WorktreePaletteChipBarView: View {
   let bar: WorktreePaletteChipBar
+  var focusedFilter: GitHubItemFilter?
+  var isLocked = false
   let onToggle: (GitHubItemFilter) -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
     HStack(spacing: 6) {
       ForEach(bar.chips, id: \.filter) { chip in
-        WorktreePaletteFilterChip(title: title(chip.filter), count: chip.count, isOn: chip.isOn) {
+        WorktreePaletteFilterChip(
+          title: title(chip.filter), count: chip.count, isOn: chip.isOn,
+          isFocused: focusedFilter == chip.filter, isLocked: isLocked
+        ) {
           onToggle(chip.filter)
         }
       }
@@ -52,40 +57,69 @@ struct WorktreePaletteChipBarView: View {
   }
 }
 
-/// 絞り込みのチップ 1 つ。オンは accent の淡塗りと枠、件数は accent の明るい色。
+/// 絞り込みのチップ 1 つ。オンは accent、オフのホバーは無彩、キーボードフォーカスは `accentFocus` 枠で弁別する。
 private struct WorktreePaletteFilterChip: View {
   let title: String
   let count: Int?
   let isOn: Bool
+  let isFocused: Bool
+  let isLocked: Bool
   let action: () -> Void
+  @State private var hovering = false
+
+  private var isHovered: Bool { hovering && !isLocked }
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 5) {
         Text(title)
           .font(Font.theme.paneRow)
-          .foregroundStyle(isOn ? Color.theme.textPrimary : Color.theme.textSecondary)
+          .foregroundStyle(titleColor)
         if let count {
           Text("\(count)")
             .font(Font.theme.sectionLabel)
-            .foregroundStyle(isOn ? Color.theme.accentBright : Color.theme.textMuted)
+            .foregroundStyle(countColor)
             .fixedSize()
         }
       }
       .lineLimit(1)
       .padding(.horizontal, 9)
       .frame(height: 22)
-      .background(RoundedRectangle(cornerRadius: 6).fill(isOn ? Color.theme.tintAccent : .clear))
+      .background(RoundedRectangle(cornerRadius: 6).fill(fill))
       .overlay(
         RoundedRectangle(cornerRadius: 6)
           .strokeBorder(
-            isOn ? Color.theme.accentPrimary.opacity(0.6) : Color.theme.surface2,
-            lineWidth: Theme.Stroke.hairline)
+            borderColor, lineWidth: isFocused ? Theme.Stroke.focusRing : Theme.Stroke.hairline)
       )
       .contentShape(RoundedRectangle(cornerRadius: 6))
     }
     .buttonStyle(.plain)
     .focusable(false)
+    .disabled(isLocked)
+    .onHover { hovering = $0 }
+    .onChange(of: isLocked) { if isLocked { hovering = false } }
+  }
+
+  private var fill: Color {
+    if isOn {
+      return isHovered ? Color.theme.accentPrimary.opacity(0.20) : Color.theme.tintAccent
+    }
+    return isHovered ? Color.theme.plainPillFill : .clear
+  }
+
+  private var borderColor: Color {
+    if isFocused { return Color.theme.accentFocus }
+    if isOn { return Color.theme.accentPrimary.opacity(isHovered ? 0.85 : 0.6) }
+    return isHovered ? Color.theme.borderInk.opacity(0.28) : Color.theme.surface2
+  }
+
+  private var titleColor: Color {
+    (isOn || isHovered || isFocused) ? Color.theme.textPrimary : Color.theme.textSecondary
+  }
+
+  private var countColor: Color {
+    if isOn { return Color.theme.accentBright }
+    return (isHovered || isFocused) ? Color.theme.textSecondary : Color.theme.textMuted
   }
 }
 

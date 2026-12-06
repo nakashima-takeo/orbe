@@ -26,11 +26,16 @@ extension WorktreePaletteModel {
   /// 作成行の名前と作成先の衝突の規則。リポジトリでなければ nil。
   var newBranchRules: WorktreeNewBranchRules? { source.repository?.rules }
 
-  /// ↵ による決定。左レールに居れば一覧へ移るだけ。行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、
+  /// ↵ による決定。左レールに居れば一覧へ移り、フィルターに居れば指しているチップを切り替える。
+  /// 行がまだ決まらない間（`isSettled` が偽）は ↵ を預かり、
   /// 決まった時点で実行する（`settlePendingActivation`）——開いた直後や名前を打った直後の ↵ を空振りさせない。
   func activate() {
     guard mode == .list, !isLocked else { return }
-    guard activePane == .list else { return focusList() }
+    switch activePane {
+    case .rail: return focusList()
+    case .filter: return toggleFocusedFilter()
+    case .list: break
+    }
     guard isSettled else {
       pendingActivation = .selection
       return settlePendingActivation()

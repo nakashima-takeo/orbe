@@ -105,6 +105,10 @@ struct WorktreePaletteFooter: View {
       PaletteActionLine(
         key: nil, template: l10n.string(.worktreePaletteRailExec),
         slots: [.plain("↑↓"), .emphasis("→ / ↵")])
+    } else if case .filter = model.activePane {
+      PaletteActionLine(
+        key: nil, template: l10n.string(.worktreePaletteFilterExec),
+        slots: [.plain("←→"), .emphasis("space / ↵"), .plain("↓")])
     } else if model.mode == .clean {
       WorktreeCleanFooterCenter(model: model.clean) {
         model.focusList()

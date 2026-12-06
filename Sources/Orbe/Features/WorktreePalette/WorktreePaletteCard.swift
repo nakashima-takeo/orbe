@@ -98,19 +98,29 @@ struct WorktreePaletteCard: View {
   /// spacing を両側で消費するので、spacing に任せると `❯` と中身の間が 2 倍に開く。
   private var header: some View {
     let gap = Theme.Space.step + Theme.Space.hair
+    let interceptsFieldTap = model.mode == .list && model.activePane != .list
     return HStack(spacing: 0) {
       Text("❯")
         .font(Font.theme.title)
         .foregroundStyle(Color.theme.accentPrimary)
+        .allowsHitTesting(false)
       queryField
         .frame(maxWidth: hasField ? .infinity : 0)
         .padding(.leading, gap)
         .opacity(hasField ? 1 : 0)
-        .allowsHitTesting(hasField)
+        .allowsHitTesting(hasField && !interceptsFieldTap)
+        .overlay {
+          if interceptsFieldTap {
+            Color.clear.contentShape(Rectangle()).onTapGesture {
+              model.focusList()
+              model.focus()
+            }
+          }
+        }
       switch model.mode {
       case .list:
         Spacer(minLength: Theme.Space.step)
-        openingKeyCap.padding(.leading, gap)
+        openingKeyCap.padding(.leading, gap).allowsHitTesting(false)
       case .basePicker:
         Spacer(minLength: Theme.Space.step)
         Text(l10n.string(.worktreeCleanBack))
@@ -133,6 +143,11 @@ struct WorktreePaletteCard: View {
     }
     .padding(.horizontal, Theme.Space.bar)
     .padding(.vertical, Theme.Space.beat)
+    .background(
+      Color.clear.contentShape(Rectangle()).onTapGesture {
+        if model.mode == .list { model.focusList() }
+      }
+    )
     .background(chromeProbe)
   }
 
@@ -195,9 +210,9 @@ struct WorktreePaletteCard: View {
     switch model.mode {
     case .list:
       if let bar = model.listSummary.chipBar {
-        WorktreePaletteChipBarView(bar: bar) { filter in
-          model.toggleFilter(filter)
-        }
+        WorktreePaletteChipBarView(
+          bar: bar, focusedFilter: model.focusedFilter, isLocked: model.isLocked
+        ) { model.toggleFilter($0) }
       }
       list
       WorktreePalettePreview(model: model)
@@ -257,6 +272,7 @@ struct WorktreePaletteCard: View {
       // 本体の固定高の残りを一覧が受け、超過分は内部スクロールに回る（末尾の行まで確実に到達できる）。
       .frame(maxHeight: .infinity)
       .scrollIndicators(.automatic)
+      .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.focusList() })
       .onChange(of: model.selected) { scrollToSelection(proxy) }
       .onChange(of: bodyHeight) { scrollToSelection(proxy) }
       .onAppear { scrollToSelection(proxy) }
@@ -292,9 +308,13 @@ struct WorktreePaletteCard: View {
     case .loading?:
       ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
         WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
+          .contentShape(Rectangle())
+          .onTapGesture { model.focusList() }
       }
     case .some(let note):
       WorktreePaletteEmptyNote(text: note.text(l10n))
+        .contentShape(Rectangle())
+        .onTapGesture { model.focusList() }
     case nil:
       EmptyView()
     }
@@ -357,30 +377,3 @@ struct WorktreePaletteCard: View {
     }
   }
 }
-
-#if DEBUG
-  #Preview("worktree パレット — sample") {
-    let model = WorktreePaletteModel()
-    model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
-      defaultCommand: "claude")
-    model.setSource(.designSample)
-    return ZStack {
-      BackgroundGlow()
-      WorktreePaletteOverlay(model: model)
-    }
-    .frame(width: 820, height: 620)
-  }
-
-  #Preview("worktree パレット — skeleton") {
-    let model = WorktreePaletteModel()
-    model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
-      defaultCommand: "claude")
-    return ZStack {
-      BackgroundGlow()
-      WorktreePaletteOverlay(model: model)
-    }
-    .frame(width: 820, height: 620)
-  }
-#endif

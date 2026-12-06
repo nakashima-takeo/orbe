@@ -9,7 +9,11 @@ enum WorktreePaletteFieldKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.mode {
     case .list:
-      if model.activePane == .rail { rail(press, model) } else { list(press, model) }
+      switch model.activePane {
+      case .rail: rail(press, model)
+      case .filter: filter(press, model)
+      case .list: list(press, model)
+      }
     case .basePicker: basePicker(press, model)
     case .clean, .refresh: .ignored
     }
@@ -46,6 +50,44 @@ enum WorktreePaletteFieldKeys {
     case .leftArrow, .backtab: break
     case .return where !press.modifiers.isEmpty: break
     default: return .ignored
+    }
+    return .handled
+  }
+
+  /// 絞り込みチップの間。修飾ありの `←` `→` は裏の文字カーソルを動かさないよう握り、
+  /// 文字入力は入力欄へ通して一覧へ戻す（`onQueryChanged`）。
+  private static func filter(_ press: KeyInput, _ model: WorktreePaletteModel) -> KeyPress.Result {
+    if let step = categoryStep(press) {
+      model.moveCategory(step)
+      return .handled
+    }
+    if isFirstInputToggle(press) { return .handled }
+    switch press.key {
+    case .leftArrow:
+      if press.modifiers.isEmpty { model.moveFilter(-1) }
+    case .rightArrow:
+      if press.modifiers.isEmpty { model.moveFilter(1) }
+    case .upArrow:
+      break
+    case .downArrow:
+      if press.modifiers.contains(.command) {
+        model.focusList()
+        model.jump(1)
+      } else if press.modifiers.isEmpty {
+        model.focusList()
+      }
+    case .space where press.modifiers.isEmpty:
+      if !press.isRepeat { model.toggleFocusedFilter() }
+    case .return where !press.modifiers.isEmpty:
+      break
+    case .tab:
+      model.cycleTarget()
+    case .backtab:
+      break
+    case .escape:
+      model.onDismiss()
+    default:
+      return .ignored
     }
     return .handled
   }

@@ -145,6 +145,9 @@ extension L10n {
     .worktreePaletteRailExec: (
       "%1$@ カテゴリ切替 · %2$@ 一覧へ", "%1$@ Switch category · %2$@ Go to the list"
     ),
+    .worktreePaletteFilterExec: (
+      "%1$@ 選択 · %2$@ 切替 · %3$@ 一覧へ", "%1$@ Select · %2$@ Toggle · %3$@ Go to the list"
+    ),
     .worktreePaletteMainTag: ("本体", "root"),
     .worktreePaletteMainDefault: ("デフォルト", "default"),
     .worktreePaletteQuickCreate: ("新しいブランチで始める", "Start on a new branch"),
