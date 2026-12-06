@@ -159,6 +159,7 @@ enum HarnessEngineTestSupport {
     launcher: HarnessAdapterLauncher? = nil,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
     store: HarnessConversationStore? = nil,
+    processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil
@@ -175,7 +176,7 @@ enum HarnessEngineTestSupport {
       contextProvider: contextProvider,
       store: store,
       relayBinaryPath: HarnessTestSupport.orbeMcpPath,
-      processTiming: HarnessTestSupport.shortTiming,
+      processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
       onFatal: onFatal
@@ -188,6 +189,7 @@ enum HarnessEngineTestSupport {
     launcher: HarnessAdapterLauncher? = nil,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
     store: HarnessConversationStore? = nil,
+    processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil
@@ -199,7 +201,7 @@ enum HarnessEngineTestSupport {
       contextProvider: contextProvider,
       store: store,
       relayBinaryPath: HarnessTestSupport.orbeMcpPath,
-      processTiming: HarnessTestSupport.shortTiming,
+      processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
       onFatal: onFatal

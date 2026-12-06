@@ -37,7 +37,7 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hubB, atLeast: 1)
     XCTAssertEqual(Set(try store.listConversations().map(\.id)), [idA, idB])
 
-    assertStartingAndStoppingStatesBlockOpenAndDelete(registry: registry)
+    try assertStartingAndStoppingStatesBlockOpenAndDelete(registry: registry)
   }
 
   // MARK: - shutdown 合流・shutdownAll・closing 終端遮断
@@ -49,17 +49,22 @@ extension HarnessEngineTests {
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
     let pidFile = TestScratch.caseDir.appendingPathComponent("grandchild.pid").path
+    let termFlag = TestScratch.caseDir.appendingPathComponent("all-term.flag").path
+    let allowExit = TestScratch.caseDir.appendingPathComponent("all-exit.flag").path
+    defer { _ = try? Data("1".utf8).write(to: URL(fileURLWithPath: allowExit)) }
+    let gatedScript = try Self.makeGatedTermScript(
+      named: "gated_all.py", termFlag: termFlag, allowExit: allowExit, grandchildPidFile: pidFile)
+    let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 5, exitWaitGrace: 5)
 
     let hub1 = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
-          launcher: Support.fakeLauncher(
-            defaultArgs: ["--ignore-sigterm", "--spawn-grandchild", pidFile])
-        ))
+          launcher: { _ in HarnessAdapterCommand(executable: gatedScript) },
+          processTiming: longKill))
     }
     let grandchildPid = try XCTUnwrap(HarnessTestSupport.waitForPid(atPath: pidFile))
     defer { _ = kill(grandchildPid, SIGKILL) }
-    hub1.submitHuman("!say persisted")
+    hub1.submitHuman("persisted")
     Support.waitForOutcomes(in: hub1, atLeast: 1)
 
     try assertSetModelReplyDroppedAfterPrepareShutdown(registry: registry)
@@ -69,15 +74,25 @@ extension HarnessEngineTests {
       await registry.shutdownAll()
       shutdownAllDone = true
     }
-    pumpMain(until: { registry.isShuttingDown }, timeout: Support.timeout)
+    pumpMain(
+      until: { registry.isShuttingDown && FileManager.default.fileExists(atPath: termFlag) },
+      timeout: Support.timeout, "shutdownAll が SIGTERM を送り停止待機中")
     XCTAssertThrowsError(
       try Support.awaitMain { try await registry.openNew(Support.makeOptions()) }
     ) {
       XCTAssertEqual($0 as? HarnessHubError, .registryShuttingDown)
     }
-    Support.awaitMainVoid { await hub1.shutdown() }
+    var coalescedDone = false
+    let hub1StopTask = Task { @MainActor in
+      await hub1.shutdown()
+      coalescedDone = true
+    }
+    nextTurn()
+    XCTAssertFalse(coalescedDone, "前提: 解放前は hub1.shutdown() も同じ停止タスクへ合流して待機")
+    try Data("1".utf8).write(to: URL(fileURLWithPath: allowExit))
+    pumpMain(until: { coalescedDone && shutdownAllDone }, timeout: Support.timeout)
     XCTAssertTrue(HarnessTestSupport.isProcessGone(grandchildPid), "合流後に孫プロセスも回収済み")
-    pumpMain(until: { shutdownAllDone }, timeout: Support.timeout)
+    hub1StopTask.cancel()
     allTask.cancel()
 
     XCTAssertEqual(try store.listConversations(closedOnly: true), [], "shutdownAll は閉鎖マークしない")
@@ -133,11 +148,24 @@ extension HarnessEngineTests {
     XCTAssertEqual(callbackFatals.count, 1)
     XCTAssertEqual(eventFatals.count, 1)
     XCTAssertFalse(hub.hasUnreadCompletion)
-    let savedS1 = try XCTUnwrap(store.loadConversation(id: hub.conversationId).sessions.first)
+    let savedConv = try store.loadConversation(id: hub.conversationId)
+    XCTAssertNil(savedConv.closure, "親の予期せぬ終了後は DB 上未閉鎖のまま上位へ委ねる")
+    let savedS1 = try XCTUnwrap(savedConv.sessions.first)
     let exitCancels = savedS1.entries.filter {
       if case .cancelled(cause: .exit, _) = $0 { true } else { false }
     }
     XCTAssertEqual(exitCancels.count, 1, "終了中断記録は最大 1 件に統一する")
+
+    // 除去済み未閉鎖会話へも同一 shutdown API で閉鎖記録でき、既閉鎖後は上書きしない。
+    let firstClose = HarnessConversationClosure(
+      closedAt: Date(timeIntervalSince1970: 1_800_000_010), origin: .gesture, title: "初回")
+    let secondClose = HarnessConversationClosure(
+      closedAt: Date(timeIntervalSince1970: 1_800_000_020), origin: .controlAPI, title: "上書き禁止")
+    Support.awaitMainVoid {
+      await registry.shutdown(conversationId: hub.conversationId, closure: firstClose)
+      await registry.shutdown(conversationId: hub.conversationId, closure: secondClose)
+    }
+    XCTAssertEqual(try store.loadConversation(id: hub.conversationId).closure, firstClose)
   }
 
   private func assertEmptyConversationNotMaterialized(
@@ -156,7 +184,9 @@ extension HarnessEngineTests {
     XCTAssertEqual(try store.listConversations(), [], "未発言の空会話は DB を汚さない")
   }
 
-  private func assertStartingAndStoppingStatesBlockOpenAndDelete(registry: HarnessHubRegistry) {
+  private func assertStartingAndStoppingStatesBlockOpenAndDelete(
+    registry: HarnessHubRegistry
+  ) throws {
     let startingId = UUID().uuidString
     var startError: Error?
     let startTask = Task { @MainActor in
@@ -177,21 +207,28 @@ extension HarnessEngineTests {
     startTask.cancel()
 
     let slowId = UUID().uuidString
-    _ = try? Support.awaitMain {
+    let termFlag = TestScratch.caseDir.appendingPathComponent("stop-term.flag").path
+    let allowExit = TestScratch.caseDir.appendingPathComponent("stop-exit.flag").path
+    defer { _ = try? Data("1".utf8).write(to: URL(fileURLWithPath: allowExit)) }
+    let gatedScript = try Self.makeGatedTermScript(
+      named: "gated_stop.py", termFlag: termFlag, allowExit: allowExit, grandchildPidFile: nil)
+    let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 5, exitWaitGrace: 5)
+    _ = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
           conversationId: slowId,
-          launcher: Support.fakeLauncher(defaultArgs: ["--ignore-sigterm"])
-        ))
+          launcher: { _ in HarnessAdapterCommand(executable: gatedScript) },
+          processTiming: longKill))
     }
     let stopTask = Task { @MainActor in await registry.shutdown(conversationId: slowId) }
     pumpMain(
       until: {
         registry.activeHub(for: slowId) == nil && registry.openConversationIds.contains(slowId)
+          && FileManager.default.fileExists(atPath: termFlag)
       },
-      timeout: Support.timeout
-    )
+      timeout: Support.timeout, ".stopping 状態で停止待機中")
     assertAlreadyOpenAndDeleteBlocked(registry: registry, id: slowId)
+    try Data("1".utf8).write(to: URL(fileURLWithPath: allowExit))
     Support.awaitMainVoid { await stopTask.value }
     XCTAssertFalse(registry.openConversationIds.contains(slowId))
   }
@@ -243,35 +280,101 @@ extension HarnessEngineTests {
     }
   }
 
-  private static func gatedSetModelPython(reqFlag: String, replyFlag: String) -> String {
-    """
-    import json, os, sys, time
-    req_flag = \(jsonLiteral(reqFlag))
-    reply_flag = \(jsonLiteral(replyFlag))
-    opts = [{"id": "model", "name": "Model", "category": "model", "type": "select",
-             "currentValue": "fake-small",
-             "options": [{"value": "fake-small", "name": "S"}, {"value": "fake-large", "name": "L"}]}]
-    for line in sys.stdin:
-      msg = json.loads(line)
-      method, mid = msg.get("method"), msg.get("id")
-      if method == "initialize":
-        print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {
-          "protocolVersion": 1, "agentInfo": {"name": "py", "version": "1"},
-          "agentCapabilities": {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
-        }}), flush=True)
-      elif method == "session/new":
-        print(json.dumps({"jsonrpc": "2.0", "id": mid,
-          "result": {"sessionId": "s", "configOptions": opts}}), flush=True)
-      elif method == "session/prompt":
-        print(json.dumps({"jsonrpc": "2.0", "id": mid,
-          "result": {"stopReason": "end_turn"}}), flush=True)
-      elif method == "session/set_config_option":
-        open(req_flag, "w").close()
-        while not os.path.exists(reply_flag):
-          time.sleep(0.005)
-        opts[0]["currentValue"] = "fake-large"
-        print(json.dumps({"jsonrpc": "2.0", "id": mid,
-          "result": {"configOptions": opts}}), flush=True)
-    """
+  static func makeGatedTermScript(
+    named name: String,
+    termFlag: String,
+    allowExit: String,
+    grandchildPidFile: String?
+  ) throws -> String {
+    let spawnGC =
+      grandchildPidFile.map { path in
+        """
+        gc = subprocess.Popen(["/bin/sleep", "60"], stdin=subprocess.DEVNULL,
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tmp = \(jsonLiteral(path)) + ".tmp"
+        with open(tmp, "w") as f: f.write(str(gc.pid))
+        os.replace(tmp, \(jsonLiteral(path)))
+        """
+      } ?? ""
+    return try HarnessTestSupport.makePythonScript(
+      named: name,
+      body: """
+        import json, os, signal, subprocess, sys, time
+        \(spawnGC)
+        def on_term(_sig, _frame):
+          tmp = \(jsonLiteral(termFlag)) + ".tmp"
+          with open(tmp, "w") as f: f.write("1")
+          os.replace(tmp, \(jsonLiteral(termFlag)))
+          while not os.path.exists(\(jsonLiteral(allowExit))):
+            time.sleep(0.01)
+          os._exit(0)
+        signal.signal(signal.SIGTERM, on_term)
+        for line in sys.stdin:
+          msg = json.loads(line)
+          method, mid = msg.get("method"), msg.get("id")
+          if method == "initialize":
+            print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {
+              "protocolVersion": 1, "agentInfo": {"name": "py", "version": "1"},
+              "agentCapabilities": {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
+            }}), flush=True)
+          elif method in ("session/new", "session/resume"):
+            sid = msg.get("params", {}).get("sessionId", "s")
+            print(json.dumps({"jsonrpc": "2.0", "id": mid,
+              "result": {"sessionId": sid, "configOptions": []}}), flush=True)
+          elif method == "session/prompt":
+            print(json.dumps({"jsonrpc": "2.0", "id": mid,
+              "result": {"stopReason": "end_turn"}}), flush=True)
+        """
+    )
+  }
+
+  static func gatedSetModelPython(
+    reqFlag: String,
+    replyFlag: String,
+    promptLogPath: String? = nil
+  ) -> String {
+    let logPrompt =
+      promptLogPath.map { path in
+        """
+            with open(\(jsonLiteral(path)), "a") as f: f.write(opts[0]["currentValue"] + "\\n")
+        """
+      } ?? ""
+    return """
+      import json, os, sys, threading, time
+      req_flag = \(jsonLiteral(reqFlag))
+      reply_flag = \(jsonLiteral(replyFlag))
+      write_lock = threading.Lock()
+      def send(obj):
+        with write_lock:
+          print(json.dumps(obj), flush=True)
+      opts = [{"id": "model", "name": "Model", "category": "model", "type": "select",
+               "currentValue": "fake-small",
+               "options": [{"value": "fake-small", "name": "S"}, {"value": "fake-large", "name": "L"}]}]
+      for line in sys.stdin:
+        msg = json.loads(line)
+        method, mid = msg.get("method"), msg.get("id")
+        if method == "initialize":
+          send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": 1, "agentInfo": {"name": "py", "version": "1"},
+            "agentCapabilities": {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
+          }})
+        elif method == "session/new":
+          send({"jsonrpc": "2.0", "id": mid,
+            "result": {"sessionId": "s", "configOptions": opts}})
+        elif method == "session/prompt":
+      \(logPrompt)
+          send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+        elif method == "session/set_config_option":
+          target = msg["params"]["value"]
+          def handle_set(req_id, val):
+            tmp = req_flag + ".tmp"
+            with open(tmp, "w") as f: f.write("1")
+            os.replace(tmp, req_flag)
+            while not os.path.exists(reply_flag):
+              time.sleep(0.005)
+            opts[0]["currentValue"] = val
+            send({"jsonrpc": "2.0", "id": req_id, "result": {"configOptions": opts}})
+          threading.Thread(target=handle_set, args=(mid, target), daemon=True).start()
+      """
   }
 }

@@ -51,10 +51,19 @@ final class HarnessEngineTests: OrbeTestCase {
       "s2 の resume と再休止が完了する"
     )
     XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.agentSessionId, prevSessionId)
+    let reverseLink =
+      "（対: testResumedConversationAllowsRemovedRolePastChildButBlocksResumeAndSourceSwap。"
+      + "ここで待たずに成り立たなくなれば相手テストの否定時点も成り立たない）"
+    XCTAssertTrue(
+      hub.entries(forSession: "s1").contains {
+        if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
+      },
+      "有効役割の resume で .agentResumed が記録される\(reverseLink)")
     XCTAssertTrue(
       hub.entries(forSession: "s2").contains {
         if case .connected(let info) = $0 { info.resumed } else { false }
-      })
+      },
+      "有効役割の再接続で .connected(resumed: true) が記録される\(reverseLink)")
   }
 
   /// 子セッション完了時に開始待ち受信箱がある場合は報告を保留（`held: true`）し、
@@ -146,7 +155,7 @@ final class HarnessEngineTests: OrbeTestCase {
     // 確定済み組への追加拒否・未報告子への group 付き resume 拒否・報告済み子の group なし resume 再開。
     let root2 = [
       try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say blocked"]),
-      try Support.toolLine("Agent", ["resume": "s3", "group": "g1", "prompt": "!say blocked"]),
+      try Support.toolLine("Agent", ["resume": "s3", "group": "g2", "prompt": "!say blocked"]),
       try Support.toolLine(
         "Agent", ["resume": "s2", "prompt": "!permission gate-s2-b\n!say s2-second"]),
     ].joined(separator: "\n")
@@ -348,10 +357,15 @@ extension HarnessEngineTests {
 
   fileprivate func assertGroupDeliveredAndReusable(hub: HarnessHub) throws {
     let s1Entries = hub.entries(forSession: "s1")
-    let rejectedCount = s1Entries.filter {
-      if case .toolRejected(tool: "Agent", _, _) = $0 { true } else { false }
-    }.count
-    XCTAssertEqual(rejectedCount, 2)
+    let rejectedErrors = s1Entries.compactMap { entry -> String? in
+      if case .toolRejected(tool: "Agent", let error, _) = entry { error } else { nil }
+    }
+    XCTAssertEqual(
+      rejectedErrors,
+      [
+        HarnessMessages.groupClosedError(name: "g1", pending: ["s3"]),
+        HarnessMessages.childStillWaitingGroupError(childId: "s3"),
+      ])
     XCTAssertTrue(s1Entries.contains(.groupDelivered(group: "g1", children: ["s2", "s3"])))
     let batch = try XCTUnwrap(
       Support.deliveredItems(in: hub, sessionId: "s1").first { $0.count == 3 })

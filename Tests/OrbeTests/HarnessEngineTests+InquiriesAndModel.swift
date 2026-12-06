@@ -32,42 +32,47 @@ extension HarnessEngineTests {
       XCTAssertTrue(text.contains("permission: reject"), "\(kind): 他サーバーは手動応答")
     }
 
-    // 中断直後にエージェントが自前ツール permission を送っても autoApproved されず cancelled になる。
-    let promptFlag = TestScratch.caseDir.appendingPathComponent("prompt-arrived.flag").path
-    let outcomePath = TestScratch.caseDir.appendingPathComponent("late-perm.json").path
+    // 中断・終了整理直後にエージェントが自前ツール permission を送っても autoApproved されず cancelled になる。
+    try assertLateSelfPermissionCancelled(label: "interrupt") { _ = $0.interrupt() }
+    try assertLateSelfPermissionCancelled(label: "shutdown") { $0.prepareShutdown() }
+  }
+
+  private func assertLateSelfPermissionCancelled(
+    label: String, trigger: (HarnessHub) -> Void
+  ) throws {
+    let promptFlag = TestScratch.caseDir.appendingPathComponent("prompt-\(label).flag").path
+    let outcomePath = TestScratch.caseDir.appendingPathComponent("late-perm-\(label).json").path
     let script = try HarnessTestSupport.makePythonScript(
-      named: "late_perm.py",
+      named: "late_perm_\(label).py",
       body: Self.lateSelfPermissionPython(promptFlag: promptFlag, outcomePath: outcomePath)
     )
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          kind: .codex,
-          launcher: { _ in HarnessAdapterCommand(executable: script) }
-        )
-      )
+          kind: .codex, launcher: { _ in HarnessAdapterCommand(executable: script) }))
     }
     defer { Support.shutdown(hub) }
 
     hub.submitHuman("start")
     pumpMain(
       until: { FileManager.default.fileExists(atPath: promptFlag) },
-      timeout: Support.timeout,
-      "session/prompt がアダプタへ届く"
-    )
-    _ = hub.interrupt()
+      timeout: Support.timeout, "\(label): session/prompt がアダプタへ届く")
+    trigger(hub)
 
+    var recorded: HarnessJSONValue?
     pumpMain(
-      until: { FileManager.default.fileExists(atPath: outcomePath) },
-      timeout: Support.timeout,
-      "中断後に送られた許可要求の応答が記録される"
-    )
-    let recorded = try HarnessTestSupport.readJSON(atPath: outcomePath)
-    XCTAssertEqual(recorded["outcome"]?["outcome"]?.stringValue, "cancelled")
+      until: {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: outcomePath)) else {
+          return false
+        }
+        recorded = HarnessJSONValue.parse(line: data)
+        return recorded != nil
+      },
+      timeout: Support.timeout, "\(label): 許可要求の応答 JSON が原子書込される")
+    XCTAssertEqual(recorded?["outcome"]?["outcome"]?.stringValue, "cancelled", label)
     XCTAssertFalse(
       hub.entries(forSession: "s1").contains { if case .autoApproved = $0 { true } else { false } },
-      "中断後は自前ツールでも .autoApproved を記録しない（対: 本テスト前半の 3 CLI 自動許可）"
-    )
+      "\(label): 自前ツールでも .autoApproved を記録しない（対: 本テスト前半の 3 CLI 自動許可）")
   }
 
   // MARK: - FIFO 問い合わせと同期再開
@@ -155,13 +160,18 @@ extension HarnessEngineTests {
 
     hub.submitHuman("   \n\t  ")
     XCTAssertEqual(try store.loadInputHistory(cwd: hub.cwd), [], "空白のみ入力は履歴へ残さない")
-    XCTAssertFalse(hub.isMaterialized)
+    XCTAssertEqual(
+      hub.sessionSnapshot(id: "s1")?.state, .idle,
+      "空白のみ入力ではターンを開始しない（対: 本テスト直後の /greet 投入直後の .working）")
 
     // /model（一覧）・未知モデル拒否・有効モデル切替とキャッシュ共有。
     try assertSlashModelAndCacheSync(hub: hub, registry: registry, store: store)
 
     // /greet スキル起動と未読完了フラグ。
     hub.submitHuman("/greet")
+    XCTAssertEqual(
+      hub.sessionSnapshot(id: "s1")?.state, .working,
+      "有効入力投入の同期直後に .working へ遷移する（対: 本テスト冒頭の空白のみ入力）")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     XCTAssertTrue(hub.hasUnreadCompletion)
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-skill"))
@@ -216,10 +226,15 @@ extension HarnessEngineTests {
 
   private static func lateSelfPermissionPython(promptFlag: String, outcomePath: String) -> String {
     """
-    import json, sys
+    import json, os, sys
     prompt_flag = \(jsonLiteral(promptFlag))
     outcome_path = \(jsonLiteral(outcomePath))
     pending_prompt_id = None
+    def atomic_write(path, text):
+      tmp = path + ".tmp"
+      with open(tmp, "w") as f:
+        f.write(text)
+      os.replace(tmp, path)
     for line in sys.stdin:
       msg = json.loads(line)
       method = msg.get("method")
@@ -240,7 +255,7 @@ extension HarnessEngineTests {
         }), flush=True)
       elif method == "session/prompt":
         pending_prompt_id = mid
-        open(prompt_flag, "w").close()
+        atomic_write(prompt_flag, "1")
       elif method == "session/cancel":
         print(json.dumps({
           "jsonrpc": "2.0", "id": 99, "method": "session/request_permission",
@@ -254,8 +269,7 @@ extension HarnessEngineTests {
           }
         }), flush=True)
       elif mid == 99 and "result" in msg:
-        with open(outcome_path, "w") as f:
-          json.dump(msg["result"], f)
+        atomic_write(outcome_path, json.dumps(msg["result"]))
         if pending_prompt_id is not None:
           print(json.dumps({
             "jsonrpc": "2.0", "id": pending_prompt_id, "result": {"stopReason": "cancelled"}

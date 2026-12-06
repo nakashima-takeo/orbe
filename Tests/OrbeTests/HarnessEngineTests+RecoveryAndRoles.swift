@@ -252,13 +252,16 @@ extension HarnessEngineTests {
     )
   }
 
-  private static func makePidWrapperScript(pidFile: String) throws -> String {
+  static func makePidWrapperScript(pidFile: String) throws -> String {
     try HarnessTestSupport.makePythonScript(
       named: "waiter_wrapper.py",
       body: """
         import os, sys
-        with open(\(jsonLiteral(pidFile)), "w") as f:
+        path = \(jsonLiteral(pidFile))
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
           f.write(str(os.getpid()))
+        os.replace(tmp, path)
         os.execv(\(jsonLiteral(HarnessTestSupport.fakeACPPath)), ["orbe-fake-acp"] + sys.argv[1:])
         """
     )
@@ -291,6 +294,16 @@ extension HarnessEngineTests {
               model: nil, agentSessionId: "a2", startSeq: 0,
               newEntries: [.outcome(.failed(reason: "boom", waits: [.user("q9")]))]
             ),
+            .init(
+              id: "s3", seq: 3, kind: .claude, parentId: "s1", role: "worker", roleSource: .user,
+              model: nil, agentSessionId: "a3", startSeq: 0,
+              newEntries: [
+                .outcome(.completed(waits: [.parent], reportedTo: nil, held: false)),
+                .undelivered(items: [
+                  .init(kind: .notice, summary: "n", shown: "n", text: "n")
+                ]),
+              ]
+            ),
           ]
         )))
     let resumed = try Support.awaitMain {
@@ -303,7 +316,13 @@ extension HarnessEngineTests {
     )
     XCTAssertTrue(
       resumed.entries(forSession: "s2").contains(.cancelled(cause: .exit, waits: [.user("q9")])),
-      "非空 waits の failed 境界は waits を引き継いで補完する"
+      "非空 waits の failed 境界は waits を引き継いで補完する（対: 同関数内 s3 の .undelivered 抑止）"
+    )
+    XCTAssertFalse(
+      resumed.entries(forSession: "s3").contains {
+        if case .cancelled(cause: .exit, _) = $0 { true } else { false }
+      },
+      "最終境界後に .undelivered がある場合は .cancelled(exit) を補完しない（対: 同関数内 s2）"
     )
   }
 }
