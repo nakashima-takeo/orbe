@@ -180,7 +180,6 @@ struct WorktreePaletteCard: View {
         l10n.string(placeholderKey), showWhenEmpty: queryBinding.wrappedValue.isEmpty,
         focused: focus == .field, font: Font.theme.title, color: Color.theme.textMuted
       )
-      .onChange(of: model.query) { model.onQueryChanged() }
       // 実行＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。行タップと同じ決定 funnel。
       // 押し続けた ↵ のリピートでは確定しない（タスク画面で ⌘↵ を押し始めて worktree パレットに替わっても、押し続けたリピートで行を開かない）。
       .onSubmitIgnoringKeyRepeat { model.submit() }
@@ -189,12 +188,19 @@ struct WorktreePaletteCard: View {
   }
 
   /// 画面に応じた入力の行き先。一覧の入力ロック中（作成中・行が決まるまで保留した ↵ の待ち）は打鍵を握り潰す
-  /// （focus は保持し、失敗後すぐ操作へ戻れる）。
+  /// （focus は保持し、失敗後すぐ操作へ戻れる）。`onQueryChanged` は `PaletteCard` と同じく setter から同期的に呼び、
+  /// 非同期 `.onChange` が直後のペイン移動（`↑` によるフィルター移動等）を `.list` へ巻き戻すのを防ぐ。
   private var queryBinding: Binding<String> {
     if model.mode == .basePicker, let picker = model.basePicker {
       return Binding(get: { picker.query }, set: { picker.query = $0 })
     }
-    return Binding(get: { model.query }, set: { if !model.isLocked { model.query = $0 } })
+    return Binding(
+      get: { model.query },
+      set: { edited in
+        guard !model.isLocked, edited != model.query else { return }
+        model.query = edited
+        model.onQueryChanged()
+      })
   }
 
   /// リポジトリの中では Issue・PR も探せることを言う。
