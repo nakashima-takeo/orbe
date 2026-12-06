@@ -237,7 +237,7 @@ final class BrowserSession {
     var target = currentTarget.flatMap { runtimes[$0.id] }
     if target == nil, isBrowserOpen, let currentTarget, let url = currentTarget.storedURL {
       if clearInactiveStoppedLiveIfNeeded(currentTarget) {
-        syncActiveDisplay(preservingChromeInteraction: preservingChromeInteraction)
+        syncVisibilityAndDisplay(touchingLeavingTab: false)
         return
       }
       if makePassiveHandoffIfNeeded(for: currentTarget, url: url) {
