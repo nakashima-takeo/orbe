@@ -42,9 +42,10 @@ enum StackPress {
 
 /// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
 extension MetalSurfaceStack {
-  /// 向き `axis` のつまみ（その向きにスクロールできなければ nil）。位置は描画スレッドが描いた位置と同じ式で出す
-  /// （→ `StackThumb`）。
+  /// 向き `axis` のつまみ（その向きにスクロールできないか、文書の形なら nil）。位置は描画スレッドが描いた位置と同じ式で
+  /// 出す（→ `StackThumb`）。
   func thumb(_ axis: StackThumb.Axis) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
+    guard overview == .thumbs else { return nil }
     let shown = place.scroll.peek(at: CACurrentMediaTime())
     let scrollbar = style.overview.scrollbar
     return StackThumb.make(
@@ -64,14 +65,14 @@ extension MetalSurfaceStack {
     let y = Double(point.y) + position
     let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
     let section = sections[index]
-    let header = section.header?.height ?? 0
-    let placed = geometry.placement(of: index, header: header, position: position)
-    if section.header != nil, placed.hitsHeader(Double(point.y), header: header) {
+    let band = section.band
+    let placed = geometry.placement(of: index, header: band, position: position)
+    if section.header != nil, placed.hitsHeader(Double(point.y), header: band) {
       return .header(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.headerTop)))
     }
     switch section.body {
     case .picture:
-      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.top + header)))
+      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.top + band)))
     case .surface(let surface):
       return .surface(surface)
     case .pair(let left, let right):

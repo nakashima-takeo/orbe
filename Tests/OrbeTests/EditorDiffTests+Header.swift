@@ -106,7 +106,7 @@ extension EditorDiffTests {
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
     XCTAssertNil(pane.diffList, "文書")
-    XCTAssertEqual(document.surface.view.frame.minY, pane.bodyRect.minY)
+    XCTAssertEqual(document.surface.placeView.frame.minY, pane.bodyRect.minY)
   }
 
   /// 打って未保存になると見出しに未保存の丸が出て、保存すると消える。
@@ -121,7 +121,7 @@ extension EditorDiffTests {
     pane.focusDiff(surface)
     XCTAssertEqual(pane.diffHeader?.header.mark, EditorItemListRow.Mark.none)
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "未保存の丸が出る")
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     pumpMain(
@@ -197,7 +197,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(diff.document)
     pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "前提: 未保存の丸")
 
     try repo.write("a.txt", "theirs\n")
@@ -222,7 +222,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url, repo.url("a.txt").resolvingSymlinksInPath())
     XCTAssertNil(tab.group.editor.preview, "仮の文書ではない")
-    pumpMain(until: { window.firstResponder === document.surface.responder }, "本文に焦点")
+    pumpMain(until: { window.firstResponder === document.surface.placeView }, "本文に焦点")
   }
 
   /// 新しいコメントの欄に焦点があるまま見出しのチェックを押すと、確認済みが付き、焦点は欄に残る（空の欄も閉じない）。

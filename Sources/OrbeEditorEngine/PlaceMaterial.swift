@@ -24,16 +24,14 @@ struct PlaceMaterial: @unchecked Sendable {
   var palette: StackPalette?
   /// つまみの操作の状態（ポインタが並びの上か・つまみの上の点・つまみを引いているか・動きを減らす設定）。
   var thumb = OverviewInput()
+  /// 俯瞰の出し方。
+  var overview = StackOverview.thumbs
 }
 
-/// 区画 1 つ——見出し（高さと影の出し方）と中身。中身は、面（描画スレッドの面の番号。高さは面の材料の縦の並びから読む）・
-/// 左右の面（高さは高い方）・絵（高さ）・空き（高さ）・無し。高さは pt。
+/// 区画 1 つ——上端の帯の高さ（見出しの高さ。文書の形の区画は上端の余白）・見出しの影の出し方（見出しが無ければ nil）・
+/// 中身。中身は、面（描画スレッドの面の番号。高さは面の材料の縦の並びから読む）・左右の面（高さは高い方）・絵（高さ）・
+/// 空き（高さ）・無し。高さは pt。
 struct PlaceSection: Sendable {
-  struct Header: Sendable {
-    var height: Double
-    var shadow: StackHeaderShadow
-  }
-
   enum Body: Sendable {
     case none
     case picture(Double)
@@ -42,7 +40,8 @@ struct PlaceSection: Sendable {
     case space(Double)
   }
 
-  var header: Header?
+  var band: Double
+  var header: StackHeaderShadow?
   var body: Body
 }
 

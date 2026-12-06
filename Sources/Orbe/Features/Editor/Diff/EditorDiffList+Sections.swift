@@ -24,10 +24,13 @@ extension EditorDiffList {
 
   /// 用意している区画と、置き直しを待つ区画（→ `unsettled`）を、配置とともに面の並びへ置き直し、キーの行き先を決め直す。
   /// 置き直すのはこれらの区画だけで、並びのファイルの数に依らない——用意していない区画の中身は、畳んだかどうかだけで決まり、
-  /// それが変わるのは、手放した・畳んだ・開いた区画（置き直しを待つ区画に入れる）だけ。文書の面を並びへ載せる・外すのは
-  /// ここだけで、位置の引き継ぎもここで行う——載せる前に Files で見せていた先頭の所を覚え、外すときは、個別なら並びの中で
-  /// 見せていた所、一覧なら覚えた Files の所を、外した後の面の先頭に置く。個別は、載せた後に覚えた Files の所を位置の
-  /// 引き継ぎ（`carried`）で上端に置く（初めて見せるときは、最初の変更区間へのスクロールを優先する）。
+  /// それが変わるのは、手放した・畳んだ・開いた区画（置き直しを待つ区画に入れる）だけ。文書の面を文書の並びから借りる・
+  /// 返すのはここだけで、位置の引き継ぎもここで行う——載せる前に借り、返すのは並びから外した後。版の面を外す差分には、外す
+  /// 前に先頭に見えていた所を覚えさせる。個別の差分の並びは、借りるときに文書の並びが渡す Files の先頭の所を、載せた後に
+  /// 位置の引き継ぎ（`carried`）で上端に置き（初めて見せるときは、最初の変更区間へのスクロールを優先する）、返すときは、
+  /// 自分の中で見せていた所を添える。一覧の差分の並びは所を添えずに返す（文書の並びが、貸す前の所に戻す）。ただし見出しの
+  /// 「ファイルを開く」を押した区画の文書（→ `handingOver`）には、一覧の中で見せていた所を添える。返された所を
+  /// 置くのは文書の並びで、pane が本体に載せるとき（→ `DocumentStack.placeReturnedPosition`）。
   func commitSections() {
     let keys = unsettled.union(prepared.keys)
     unsettled = []
@@ -42,19 +45,23 @@ extension EditorDiffList {
     for document in documents where mounted.contains(where: { $0 === document.surface }) {
       next[ObjectIdentifier(document)] = document
     }
-    let leaving = mountedDocuments.filter { next[$0.key] == nil }.map {
+    let leaving = lenders.filter { next[$0.key] == nil }.map {
       ($0.value, $0.value.document.surface.viewport.top)
     }
-    let arriving = next.filter { mountedDocuments[$0.key] == nil }.map {
-      ($0.value, $0.value.surface.viewport.top)
+    for key in keys { prepared[key]?.surfacesWillMove(keeping: mounted) }
+    let borrowed = next.filter { lenders[$0.key] == nil }.map { key, document in
+      let lender = documentStack(document)
+      lenders[key] = lender
+      return lender.lend()
     }
     stack.updateSections(keys.compactMap(section(of:)), layout: layout)
-    for (entry, shownTop) in leaving {
-      mountedDocuments[ObjectIdentifier(entry.document)] = nil
-      entry.document.surface.scroll(to: shape == .single ? shownTop : entry.filesTop)
+    for (lender, shownTop) in leaving {
+      lenders[ObjectIdentifier(lender.document)] = nil
+      let handsOver =
+        shape == .single || handingOver.remove(ObjectIdentifier(lender.document)) != nil
+      lender.giveBack(top: handsOver ? shownTop : nil)
     }
-    for (document, filesTop) in arriving {
-      mountedDocuments[ObjectIdentifier(document)] = (document, filesTop)
+    for filesTop in borrowed {
       if let single, single.placement == .placed {
         single.carried = .position(filesTop)
         single.viewportDidChange()

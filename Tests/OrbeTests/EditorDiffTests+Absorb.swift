@@ -63,11 +63,11 @@ extension EditorDiffTests {
     let (dest, _) = tab()
     let from = bareGroup()
     let b = try dest.group.editor.open(repo.url("b.txt"), as: .pinned)
-    b.surface.responder.perform(Selector(("insertText:")), with: "m")
+    b.surface.placeView.perform(Selector(("insertText:")), with: "m")
     let destDiff = try dest.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(destDiff, "行き先で見せている") { _ in true }
     let a = try from.editor.open(repo.url("a.txt"), as: .pinned)
-    a.surface.responder.perform(Selector(("insertText:")), with: "t")
+    a.surface.placeView.perform(Selector(("insertText:")), with: "t")
 
     dest.group.absorb(from)
 
@@ -75,7 +75,7 @@ extension EditorDiffTests {
     XCTAssertEqual(dest.group.editor.documents.map(\.url), [b.url, a.url])
     let surface = try engine(a.surface)
     pumpMain(
-      until: { surface.place.view.isDescendant(of: dest.group.view.editor) },
+      until: { surface.placed.view.isDescendant(of: dest.group.view.editor) },
       "見せている diff は、勝った文書で並びを置けたらその面を出す")
     XCTAssertEqual(dest.group.editor.documents.map(\.isDirty), [true, true], "未保存が割れない")
     XCTAssertEqual(dest.group.unsavedDocuments().count, 2, "確認は実体ごとに 1 件")

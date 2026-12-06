@@ -48,7 +48,7 @@ final class SurfaceScrollWheelTests: EngineTestCase {
   private func send(_ opened: Opened, _ event: CGEvent) throws {
     // NSEvent の時刻（起動からの秒）は CACurrentMediaTime と同じ時計。CGEvent の時刻はその ns。
     event.timestamp = CGEventTimestamp(now * 1e9)
-    opened.surface.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+    opened.surface.placed.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
   }
 
   /// テストの時刻から `ahead` 秒先に見せる縦の位置。

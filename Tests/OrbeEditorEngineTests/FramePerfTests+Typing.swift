@@ -125,9 +125,9 @@ extension FramePerfTests {
     let reading = String(repeating: "か", count: length)
     let whole = NSRange(location: NSNotFound, length: 0)
     if length == 20 {
-      surface.place.view.insertText(reading, replacementRange: whole)
+      surface.placed.view.insertText(reading, replacementRange: whole)
     } else {
-      surface.place.view.setMarkedText(
+      surface.placed.view.setMarkedText(
         reading, selectedRange: NSRange(location: length, length: 0), replacementRange: whole)
     }
   }
@@ -150,7 +150,7 @@ extension FramePerfTests {
 
   /// 描画スレッドが面のために起きた回数——刻みの数と、起こされてその場で描いたコマの数の和（その場で描くコマは刻みの外）。
   private func wakes(_ surface: MetalTextSurface) -> Int {
-    let id = surface.place.id
+    let id = surface.placed.id
     let drawn = RenderThread.shared.performAndWait { $0.place(id)?.recorder.drawnCount ?? 0 }
     return driver.ticks(id) + drawn
   }

@@ -36,8 +36,8 @@ final class EditorSession {
   var changesHeldList: (id: DiffListID, list: EditorDiffList)?
   var changesSingle: EditorDiffList?
   var pullRequestDiffList: EditorDiffList?
-  /// 文書ごとの根のサービスとの結線。文書と同寿命（閉じれば捨てる）。
-  private var links: [ObjectIdentifier: DocumentLink] = [:]
+  /// 文書ごとの持ち物。文書と同寿命（閉じれば捨てる）。
+  private var held: [ObjectIdentifier: Held] = [:]
   /// 画面・列・今の文書・仮の文書・diff・未保存の有無・「ディスクが変わった」の有無・文書の状態の字が変わった。
   var onChange: (() -> Void)?
   /// 本体のテキスト面が first responder になった／やめた。
@@ -66,7 +66,7 @@ final class EditorSession {
   /// （無ければ概要）。
   var body: EditorBody {
     switch screen {
-    case .files: activeDocument.map(EditorBody.document) ?? .empty
+    case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty
     case .changes: diffList(on: .changes).map(EditorBody.diff) ?? .empty
     case .pullRequest: pullRequestDiffList.map(EditorBody.diff) ?? .overview
     }
@@ -75,7 +75,7 @@ final class EditorSession {
   /// 本体で編集している文書——本体が文書ならその文書、差分の並びならキーの行き先の区画の新しい側の文書（無ければ nil）。
   var editedDocument: EditorDocument? {
     switch body {
-    case .document(let document): document
+    case .document(let shown): shown.document
     case .diff(let list): list.editedDocument
     case .overview, .empty: nil
     }
@@ -89,7 +89,12 @@ final class EditorSession {
 
   /// 文書 `document` の git の状態の字（文書の属する根の status から。根の外・git 管理外・変化なしは nil）。
   func badge(of document: EditorDocument) -> GitStatus.Badge? {
-    links[ObjectIdentifier(document)]?.badge
+    held[ObjectIdentifier(document)]?.link.badge
+  }
+
+  /// 持っている文書 `document` の文書の並び（持っていない文書を渡すのは呼び手の誤り）。
+  func documentStack(of document: EditorDocument) -> DocumentStack {
+    entry(of: document).stack
   }
 
   /// 列の中の実体 `url` の文書。
@@ -219,7 +224,7 @@ final class EditorSession {
     if previewURL == url { previewURL = nil }
     let users = changesDiffLists.filter { $0.diff(using: closed) != nil }
     if closed.isDirty, !users.isEmpty {
-      links[ObjectIdentifier(closed)] = nil
+      held[ObjectIdentifier(closed)] = nil
       for list in users {
         guard let diff = list.diff(using: closed), !list.remake(diff.id) else { continue }
         setSingle(nil, on: .changes)
@@ -233,25 +238,31 @@ final class EditorSession {
   /// 列から外した・差分の並びが手放した文書を、もう持ち主（列・Changes の差分の並びの区画）が無ければ閉じる。
   func release(_ document: EditorDocument?) {
     guard let document, !holds(document) else { return }
-    links[ObjectIdentifier(document)] = nil
+    held[ObjectIdentifier(document)] = nil
   }
 
-  /// 実体 `url` の文書（開いていればそれ、無ければ読んで面を作って結線する。列に入るのは置いたとき）。
+  /// 実体 `url` の文書（開いていればそれ、無ければ読んで面と文書の並びを作って結線する。列に入るのは置いたとき）。
   func document(for url: URL) throws -> EditorDocument {
     if let existing = document(at: url) { return existing }
     if let existing = diffDocuments.first(where: { $0.url == url }) { return existing }
     let contents = try EditorDocument.read(url)
-    guard let surface = surfaces.make() else { throw EditorSurfaceError.noMetalDevice }
+    guard let surface = surfaces.make(), let stack = surfaces.makeStack(.document) else {
+      throw EditorSurfaceError.noMetalDevice
+    }
     let document = EditorDocument(
       url: url, contents: contents, surface: surface, registry: surfaces.registry)
-    own(document, link: DocumentLink(document: document))
+    own(
+      document,
+      Held(
+        link: DocumentLink(document: document),
+        stack: DocumentStack(document: document, stack: stack)))
     return document
   }
 
-  /// 文書の通知をこのセッションへ結び、結線を持つ。未保存になった文書が列に無ければ（Changes の差分の中で編集した）、
+  /// 文書の通知をこのセッションへ結び、持ち物を持つ。未保存になった文書が列に無ければ（Changes の差分の中で編集した）、
   /// 列の 2 番目へ普通の文書として足す——直前に触った文書を今の文書のすぐ次に置く（列が空なら先頭で、今の文書になる。画面は
   /// 変えない）。
-  private func own(_ document: EditorDocument, link: DocumentLink?) {
+  private func own(_ document: EditorDocument, _ entry: Held) {
     document.onDirtyChange = { [weak self, weak document] _ in
       guard let self, let document else { return }
       for list in changesDiffLists { list.diff(using: document)?.documentDirtyDidChange() }
@@ -263,8 +274,8 @@ final class EditorSession {
     }
     document.onDiskChange = { [weak self] _ in self?.onChange?() }
     document.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
-    link?.onBadgeChange = { [weak self] in self?.onChange?() }
-    links[ObjectIdentifier(document)] = link
+    entry.link.onBadgeChange = { [weak self] in self?.onChange?() }
+    held[ObjectIdentifier(document)] = entry
   }
 
   /// 仮の文書が未保存なら普通の文書にする（入れ替えで中身を失わない）。
@@ -300,31 +311,31 @@ final class EditorSession {
     replaceLosers(with: winners)
     var used = Set(documents.map(ObjectIdentifier.init))
     for document in diffDocuments { used.insert(ObjectIdentifier(document)) }
-    links = links.filter { used.contains($0.key) }
+    held = held.filter { used.contains($0.key) }
     other.documents = []
-    other.links = [:]
+    other.held = [:]
     other.previewURL = nil
     settlePreview()
     for list in changesDiffLists { list.settle() }
     onChange?()
   }
 
-  /// `other` の文書の勝ち負けを実体ごとに決め、移る文書（自分に無いもの・勝ったもの）を結線ごと引き取る。戻り値は両方に
-  /// あった実体の勝者。
+  /// `other` の文書の勝ち負けを実体ごとに決め、移る文書（自分に無いもの・勝ったもの）を持ち物ごと引き取る。戻り値は
+  /// 両方にあった実体の勝者。
   private func settleDocuments(from other: EditorSession) -> [URL: EditorDocument] {
     var winners: [URL: EditorDocument] = [:]
     for document in other.documents {
-      let link = other.links[ObjectIdentifier(document)]
+      let entry = other.entry(of: document)
       guard
         let mine = self.document(at: document.url)
           ?? diffDocuments.first(where: { $0.url == document.url })
       else {
-        own(document, link: link)
+        own(document, entry)
         continue
       }
       let theirs = document.isDirty && !mine.isDirty
       winners[document.url] = theirs ? document : mine
-      if theirs { own(document, link: link) }
+      if theirs { own(document, entry) }
     }
     return winners
   }
@@ -338,8 +349,22 @@ final class EditorSession {
     for list in changesDiffLists { list.replaceDocuments(with: winners) }
   }
 
+  /// 持っている文書 `document` の持ち物。
+  private func entry(of document: EditorDocument) -> Held {
+    guard let entry = held[ObjectIdentifier(document)] else {
+      preconditionFailure("持ち物は、セッションが持っている文書にだけ在る")
+    }
+    return entry
+  }
+
   /// テキスト面を描く用意を裏で始める（エディター面が初めて見えたとき。何度呼んでもよい）。
   func prepareSurfaces() {
     surfaces.prepare()
   }
+}
+
+/// 文書 1 つにつき持つもの——根のサービスとの結線と、文書の並び。
+private struct Held {
+  let link: DocumentLink
+  let stack: DocumentStack
 }

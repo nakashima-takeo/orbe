@@ -20,7 +20,7 @@ extension WindowControllerFacesTests {
     layout(wc)
     let pane = tab.group.view.editor
     let body = pane.convert(NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: nil)
-    let text = try engine(document).place.view
+    let text = try XCTUnwrap(engine(document).place).view
     NSCursor.arrow.set()
 
     text.cursorUpdate(with: .mouse(.mouseMoved, at: body, in: wc.window))

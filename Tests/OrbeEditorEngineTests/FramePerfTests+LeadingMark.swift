@@ -35,7 +35,7 @@ extension FramePerfTests {
     surface.isEditable = false
     surface.scroll(to: RowPosition(line: opened.document.text.lineCount / 2))
     waitUntilIdle(surface)
-    let window = try XCTUnwrap(surface.view.window as? PointerWindow)
+    let window = try XCTUnwrap(surface.placed.view.window as? PointerWindow)
     let top = surface.config.topInset + surface.config.lineHeight / 2
     let bottom = surface.size.height + 40
     var points: [CGPoint] = []
@@ -80,7 +80,7 @@ extension FramePerfTests {
           MainActor.assumeIsolated {
             let surface = target.value
             let window = windowTarget.value
-            let windowPoint = surface.place.view.convert(point, to: nil)
+            let windowPoint = surface.placed.view.convert(point, to: nil)
             window.pointer = windowPoint
             let type: NSEvent.EventType =
               k == 0 ? .leftMouseDown : k == points.count ? .leftMouseUp : .leftMouseDragged
@@ -92,13 +92,13 @@ extension FramePerfTests {
             else { return }
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             switch type {
-            case .leftMouseDown: surface.place.view.mouseDown(with: event)
-            case .leftMouseUp: surface.place.view.mouseUp(with: event)
+            case .leftMouseDown: surface.placed.view.mouseDown(with: event)
+            case .leftMouseUp: surface.placed.view.mouseUp(with: event)
             default:
-              if k < autoscrollFrom || !surface.place.view.pointer.isAutoscrolling {
-                surface.place.view.mouseDragged(with: event)
+              if k < autoscrollFrom || !surface.placed.view.pointer.isAutoscrolling {
+                surface.placed.view.mouseDragged(with: event)
               } else {
-                surface.place.view.pointer.frame(now: CACurrentMediaTime())
+                surface.placed.view.pointer.frame(now: CACurrentMediaTime())
               }
             }
             let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9

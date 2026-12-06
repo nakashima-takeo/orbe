@@ -65,7 +65,7 @@ extension EditorSearchTests {
     placeOffscreen(hosted.window)
     pane.showSearch()
     pumpMain(until: { self.focusIsInFindField(hosted) }, "前提: 欄に焦点")
-    hosted.window.makeFirstResponder(hosted.document.surface.responder)
+    hosted.window.makeFirstResponder(hosted.document.surface.placeView)
     pumpMain(until: { pane.findField.isFocused == false }, "前提: 焦点は本文")
     let input = try XCTUnwrap(findFieldView(pane))
     let frame = pane.convert(input.bounds, from: input)

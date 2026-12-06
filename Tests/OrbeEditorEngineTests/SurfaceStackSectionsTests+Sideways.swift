@@ -67,9 +67,9 @@ extension SurfaceStackSectionsTests {
     XCTAssertEqual(s.stack.position.x, 0, "行頭を見せると左端へ戻る")
   }
 
-  /// 折り返さず、並びに載せる面。
+  /// 折り返さず、並びに載せる面（並びに載せずに開く）。
   private func unwrapped(_ text: String) throws -> Opened {
-    let opened = try open(text, wraps: false)
+    let opened = try open(text, wraps: false, placed: false)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }

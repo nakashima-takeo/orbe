@@ -52,7 +52,7 @@ extension DesignFlowSnapshotTests {
         (
           "line_inserted",
           {  // 先頭に 1 行挿す → 追加の印が 1 行目に増え、他の印は 1 行下へ
-            document.surface.responder.perform(Selector(("insertText:")), with: "// 行の装備\n")
+            document.surface.placeView.perform(Selector(("insertText:")), with: "// 行の装備\n")
             XCTAssertTrue(document.waitUntilCaughtUp(), "印が編集に追従する")
           }
         ),

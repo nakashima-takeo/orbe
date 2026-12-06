@@ -10,7 +10,7 @@ import XCTest
 /// 遅すぎる、先頭や末尾まで選べない、隠れた文書のスクロールと選択を書き換え続ける。
 extension SurfaceMouseTests {
   func pointer(_ opened: Opened) throws -> MouseSelection {
-    try XCTUnwrap((opened.surface.responder as? MetalTextView)?.pointer)
+    try XCTUnwrap((opened.surface.placed.view as? MetalTextView)?.pointer)
   }
 
   /// 自動スクロールのコマを `count` 回、0.1 秒ごとに進める（窓は画面に出ないので display link は回らない）。
@@ -22,7 +22,7 @@ extension SurfaceMouseTests {
   }
 
   func position(_ opened: Opened) -> SIMD2<Double> {
-    opened.surface.place.scroll.peek(at: 0).position
+    opened.surface.placed.scroll.peek(at: 0).position
   }
 
   /// ドラッグが本文の下へ出ると、ポインタが止まっていても外れた距離と見えている行数で決まる速さ（VS Code: 1.5 行以内なら
@@ -124,7 +124,7 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseDown, at: point(opened, row: 2, column: 4))
     try mouse(opened, .leftMouseDragged, at: CGPoint(x: 200, y: 400 + 4 * config.lineHeight))
     frames(pointer, 20, clock: &clock)
-    let (at, limits) = opened.surface.place.scroll.peek(at: 0)
+    let (at, limits) = opened.surface.placed.scroll.peek(at: 0)
     XCTAssertEqual(at.y, limits.maximum.y, accuracy: 0.5, "最終行を最上段まで送って止まる")
     XCTAssertEqual(opened.surface.viewportLines.first, 29, accuracy: 0.5)
     XCTAssertEqual(NSMaxRange(opened.surface.selectedRange), opened.document.text.length, "終わりまで")
@@ -214,7 +214,7 @@ extension SurfaceMouseTests {
     frames(pointer, 2, clock: &clock)
     XCTAssertEqual(position(opened).x, step, accuracy: 0.5, "右")
     frames(pointer, 400, clock: &clock)
-    let maximum = opened.surface.place.scroll.peek(at: 0).limits.maximum.x
+    let maximum = opened.surface.placed.scroll.peek(at: 0).limits.maximum.x
     XCTAssertGreaterThan(maximum, 0)
     XCTAssertEqual(position(opened).x, maximum, accuracy: 0.5, "右の端で止まる")
     try mouse(opened, .leftMouseDragged, at: CGPoint(x: column - full, y: y))

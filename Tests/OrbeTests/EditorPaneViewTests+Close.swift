@@ -48,7 +48,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
       let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       let window = mountEditor(tab, width: 900)
       let opened = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-      window.makeFirstResponder(opened.surface.responder)
+      window.makeFirstResponder(opened.surface.placeView)
       pane = tab.group.view.editor
       tree = tab.group.view.editor.tree
       document = opened

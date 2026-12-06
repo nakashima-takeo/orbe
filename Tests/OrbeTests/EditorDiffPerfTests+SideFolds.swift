@@ -15,7 +15,7 @@ extension EditorDiffPerfTests {
   /// `testTypingInASideBySideDiff` と同じ。
   func testLineChangingTypingInASideBySideDiffWithManyFolds() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let repo = try foldedDiffRepo()
     var strokes = Strokes(

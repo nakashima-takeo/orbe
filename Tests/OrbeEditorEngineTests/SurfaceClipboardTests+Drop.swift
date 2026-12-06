@@ -14,7 +14,7 @@ extension SurfaceClipboardTests {
   func testDroppingTextFromAnotherAppInsertsItWithTheDocumentLineBreak() throws {
     let opened = try open("ab\r\ncd\r\n")
     _ = host(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let drag = FakeDraggingInfo(
       at: view.convert(point(opened, row: 1, column: 1), to: nil),
       pasteboard: try dragBoard(string: "x\ny"), operations: .copy)
@@ -34,7 +34,7 @@ extension SurfaceClipboardTests {
   func testDroppingOwnTextMovesItOrCopiesWithOption() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let board = try dragBoard(string: "abc")
     let end = view.convert(point(opened, row: 0, column: 7), to: nil)
     view.draggedText = (opened.surface, NSRange(location: 0, length: 3))
@@ -56,7 +56,7 @@ extension SurfaceClipboardTests {
   func testDroppingAfterReplacingFromDiskCopiesInsteadOfMoving() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     view.draggedText = (opened.surface, NSRange(location: 0, length: 3))
     opened.surface.replaceAll(with: "xyz uvw\n")
     let drop = FakeDraggingInfo(
@@ -72,7 +72,7 @@ extension SurfaceClipboardTests {
     _ = host(opened)
     let hostSide = RecordingHost()
     opened.surface.host = hostSide
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let file = URL(fileURLWithPath: "/tmp/a.txt")
     let board = try dragBoard(string: nil)
     board.writeObjects([file as NSURL])
@@ -91,7 +91,7 @@ extension SurfaceClipboardTests {
   func testDropAutoscrollFromTheAppKitEntryAdvancesWithTheCurrentTime() throws {
     let opened = try open(rows(400))
     _ = host(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let inBand = CGPoint(
       x: opened.surface.surfaceLayout.text.midX,
       y: view.bounds.height - opened.surface.config.lineHeight / 2)

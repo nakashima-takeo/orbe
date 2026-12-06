@@ -26,7 +26,7 @@ extension ProjectSearchPaneTests {
 
   func textHasFocus(_ hosted: Hosted) -> Bool {
     guard let document = hosted.pane.document else { return false }
-    return hosted.window.firstResponder === document.surface.responder
+    return hosted.window.firstResponder === document.surface.placeView
   }
 
   // MARK: - 一致の地
@@ -87,7 +87,7 @@ extension ProjectSearchPaneTests {
     XCTAssertTrue(pane.performKeyEquivalent(with: arrow(.upArrow)))
     pumpMain(until: { hosted.search.focusedArea == .field }, "先頭の ⌘↑ で入力欄へ")
 
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     _ = pane.performKeyEquivalent(with: .key("c", [.command, .option]))
     XCTAssertTrue(hosted.search.query.matchCase, "パネルの外（本文）では切り替えない")
   }
@@ -100,7 +100,7 @@ extension ProjectSearchPaneTests {
     let document = try open(hosted, "a.txt")
     searchAll(hosted, "needle")
     pane.filesPanel = .files
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
 
     XCTAssertTrue(pane.handleStepKey(f4))
     XCTAssertEqual(hosted.search.selection, RowID(path: "a.txt", match: 0))

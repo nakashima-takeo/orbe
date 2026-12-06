@@ -97,7 +97,7 @@ final class SurfaceWrapTests: EngineTestCase {
     _ = surface.snapshot()
     let top = surface.viewport.top
     let head = surface.rows.wrap(ofLine: top.line)?.start(of: top.offset) ?? 0
-    surface.viewStateDidChange(
+    surface.placeStateDidChange(
       size: CGSize(width: 300, height: size.height), scale: 2, visible: false)
     _ = surface.snapshot()
     let now = surface.viewport.top
@@ -122,12 +122,12 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertGreaterThan(top.offset, 0, "前提: 続きの段が先頭に見える")
     surface.selectedRange = NSRange(
       location: opened.document.text.lineStart(top.line + 1), length: 0)
-    surface.place.view.insertText("over")
+    surface.placed.view.insertText("over")
     _ = surface.snapshot()
     XCTAssertNil(surface.rows.wrapping, "上限を超えた本文")
     XCTAssertGreaterThan(surface.scrollState().limits.maximum.x, 0, "横にスクロールする面になる")
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返さない面でも同じ行")
-    surface.place.view.deleteBackward(nil)
+    surface.placed.view.deleteBackward(nil)
     _ = surface.snapshot()
     XCTAssertNotNil(surface.rows.wrapping, "上限以下に戻れば折り返す")
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返す面に戻っても同じ行")
@@ -141,7 +141,7 @@ final class SurfaceWrapTests: EngineTestCase {
     let line = String(repeating: "word ", count: 30) + "\n"
     let paste = String(repeating: line, count: Self.wrapLimit / line.utf8.count + 1)
     opened.surface.selectedRange = NSRange(location: 0, length: 0)
-    opened.surface.responder.insertText(paste)
+    opened.surface.placed.view.insertText(paste)
     XCTAssertNil(opened.surface.rows.wrapping, "前提: 上限を越えて折り返さない")
     let row = opened.document.text.row(containing: opened.surface.caretLocation)
     let viewport = opened.surface.viewport

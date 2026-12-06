@@ -68,7 +68,7 @@ extension FramePerfTests {
     surface.redrawZone(thread)
     let one = CACurrentMediaTime() - started
     started = CACurrentMediaTime()
-    surface.viewStateDidChange(size: CGSize(width: 700, height: 600), scale: 2, visible: true)
+    surface.placeStateDidChange(size: CGSize(width: 700, height: 600), scale: 2, visible: true)
     let all = CACurrentMediaTime() - started
     print(
       "PERF-FRAMES zone picture main: one zone", Self.ms(one * 1000), "/ width change",

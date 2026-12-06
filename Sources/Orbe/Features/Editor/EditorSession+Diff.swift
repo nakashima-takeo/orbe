@@ -107,6 +107,7 @@ extension EditorSession {
   ) throws -> EditorDiffList {
     let list = try EditorDiffList(
       shape: shape, lead: lead, files: files, surfaces: surfaces,
+      documentStack: { [unowned self] in documentStack(of: $0) },
       makeDiff: { [unowned self] id in
         try EditorDiff(id: id, documents: diffSideDocuments, surfaces: surfaces)
       })

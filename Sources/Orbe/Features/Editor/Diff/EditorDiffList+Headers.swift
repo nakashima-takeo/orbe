@@ -27,14 +27,16 @@ extension EditorDiffList {
       rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
   }
 
-  /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を Files で開いたときの先頭の行を、区画の文書の面が
-  /// いま先頭に見せている行にする（Files でも同じ行から出る）。
+  /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を、返すときに一覧の中で見せていた所を添える文書に
+  /// する（Files でも同じ行から出る）。
   private func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .toggle: setCollapsed(!isCollapsed(key), of: key)
     case .openFile:
-      if shape == .files, let document = prepared[key]?.document {
-        mountedDocuments[ObjectIdentifier(document)]?.filesTop = document.surface.viewport.top
+      if shape == .files, let document = prepared[key]?.document,
+        lenders[ObjectIdentifier(document)] != nil
+      {
+        handingOver.insert(ObjectIdentifier(document))
       }
       onHeaderPress?(key, control)
     case .back, .path, .check, .viewed: onHeaderPress?(key, control)

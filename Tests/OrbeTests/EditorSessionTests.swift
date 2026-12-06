@@ -105,7 +105,7 @@ final class EditorSessionTests: OrbeTestCase {
     session.onChange = { changes += 1 }
 
     XCTAssertTrue(session.documentsToDiscard().isEmpty)
-    document.surface.responder.perform(Selector(("insertText:")), with: "!")
+    document.surface.placeView.perform(Selector(("insertText:")), with: "!")
     XCTAssertTrue(document.isDirty)
     XCTAssertFalse(session.documentsToDiscard().isEmpty)
     XCTAssertEqual(changes, 1)
@@ -130,7 +130,7 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(session.documents.count, 1)
     XCTAssertEqual(viaLink.url, target.resolvingSymlinksInPath())
 
-    viaLink.surface.responder.perform(Selector(("insertText:")), with: "NEW ")
+    viaLink.surface.placeView.perform(Selector(("insertText:")), with: "NEW ")
     try session.saveEdited()
     XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "NEW OLD", "実体へ書かれる")
     let attributes = try FileManager.default.attributesOfItem(atPath: link.path)
@@ -201,7 +201,7 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertTrue(session.preview === saved, "保存では普通にならない")
 
     let count = notifications(session) {
-      saved.surface.responder.perform(Selector(("insertText:")), with: "!")
+      saved.surface.placeView.perform(Selector(("insertText:")), with: "!")
     }
     XCTAssertEqual(count, 1)
     XCTAssertNil(session.preview, "未保存になった瞬間に普通になる")

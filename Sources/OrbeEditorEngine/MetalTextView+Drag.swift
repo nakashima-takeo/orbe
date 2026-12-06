@@ -275,12 +275,11 @@ extension MetalTextView: NSDraggingSource {
       return
     }
     guard let last = dropScrollTime else { return }
-    let (position, limits) = surface.scrollState(at: now)
     let visible = (bounds.height - surface.topInset) / band
     let speed = DragScrollSpeed.speed(outside: min(abs(depth), band) / band, visible: visible)
-    var p = position
+    var p = surface.scrollState(at: now).position
     p.y += Double((depth < 0 ? -speed : speed) * CGFloat(now - last) * band)
-    surface.place(surface.clampedScroll(p, limits: limits))
+    surface.place(surface.clampedScroll(p))
   }
 }
 

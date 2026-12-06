@@ -71,16 +71,6 @@ final class InstanceWriter {
 }
 
 extension Renderer {
-  /// 組み立てた instance を GPU の buffer に写し、描く命令を積む。buffer が全部使用中なら nil（待たない）。
-  func encode(
-    _ built: FrameBuilder, into texture: MTLTexture, _ pass: Pass, _ commands: MTLCommandBuffer
-  ) -> Int? {
-    guard let index = acquireBuffer(length: built.byteCount) else { return nil }
-    buffers[index].busy = true
-    encode(built, buffer: buffers[index].buffer, into: texture, pass, commands)
-    return index
-  }
-
   func acquireBuffer(length: Int) -> Int? {
     let needed = max(length, 64 << 10)
     if let index = buffers.firstIndex(where: { !$0.busy && $0.buffer.length >= needed }) {
@@ -100,38 +90,23 @@ extension Renderer {
     return buffers.count - 1
   }
 
-  /// 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地 → 面の幅の層（畳みの帯）の
-  /// 箱 → 画像 → 字 → 色付きの字、本文の列に切り取って 選択の
-  /// 地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
-  /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
-  /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
-  /// 字（絵文字など）、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
-  /// 地 → 字 → 色付きの字 → 下線とキャレット、行番号の列に切り取って 行番号 → git の印と行の頭の線 → 行の頭の印の絵、
-  /// 本文の列に切り取って 未確定の文字の下線・キャレット・落とす位置の印、面の全体で 影（上端・ミニマップの左）→
-  /// ミニマップ（字 → 装飾）→ 俯瞰の図形（縦スクロールバーの印 → 縁 → ミニマップの帯・縦横のつまみ）。地は描かない
-  /// （透明に消し、下の地を透かす）。ミニマップの装飾は先に画面外の 1 枚に描き、組として不透明度 .9 で重ねる（重なる
-  /// 装飾が組として 1 回だけ透ける）。
-  func encode(
-    _ built: FrameBuilder, buffer: MTLBuffer, into texture: MTLTexture, _ pass: Pass,
-    _ commands: MTLCommandBuffer
-  ) {
-    let instances = InstanceWriter(buffer: buffer)
-    if let layer = pass.minimapLayer, !built.minimap.decorations.isEmpty {
-      let descriptor = MTLRenderPassDescriptor()
-      descriptor.colorAttachments[0].texture = layer
-      descriptor.colorAttachments[0].loadAction = .clear
-      descriptor.colorAttachments[0].storeAction = .store
-      descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-      guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
-      Self.setTarget(encoder, size: (layer.width, layer.height))
-      instances.shapes(built.minimap.decorations, encoder, pass)
-      encoder.endEncoding()
+  /// ミニマップの装飾を、画面外の 1 枚に描く命令を積む（装飾が無ければ何もしない）。積めなければ false。
+  func encodeMinimapLayer(
+    _ built: FrameBuilder, _ instances: InstanceWriter, _ pass: Pass, _ commands: MTLCommandBuffer
+  ) -> Bool {
+    guard let layer = pass.minimapLayer, !built.minimap.decorations.isEmpty else { return true }
+    let descriptor = MTLRenderPassDescriptor()
+    descriptor.colorAttachments[0].texture = layer
+    descriptor.colorAttachments[0].loadAction = .clear
+    descriptor.colorAttachments[0].storeAction = .store
+    descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else {
+      return false
     }
-    guard let encoder = beginPass(into: texture, pass, commands) else { return }
-    encodeLayers(
-      built, instances, encoder, pass,
-      clip: MTLScissorRect(x: 0, y: 0, width: texture.width, height: texture.height))
+    Self.setTarget(encoder, size: (layer.width, layer.height))
+    instances.shapes(built.minimap.decorations, encoder, pass)
     encoder.endEncoding()
+    return true
   }
 
   /// 描く先 `texture` を消す色で消して、描く命令を積み始める。
@@ -162,6 +137,18 @@ extension Renderer {
 
   /// 組んだ面 1 枚の層を重ねる順に積む。面は描く先の左上 `origin`（px）から描き（切り取りに足す。組んだ座標に足すのは頂点の
   /// 段で、呼び手が `setTarget` で同じ左上を置いておく）、切り取りはどれも `clip`（描く先の px）の中に収める。
+  ///
+  /// 面 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地 → 面の幅の層（畳みの帯）の
+  /// 箱 → 画像 → 字 → 色付きの字、本文の列に切り取って 選択の
+  /// 地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
+  /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
+  /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
+  /// 字（絵文字など）、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
+  /// 地 → 字 → 色付きの字 → 下線とキャレット、行番号の列に切り取って 行番号 → git の印と行の頭の線 → 行の頭の印の絵、
+  /// 本文の列に切り取って 未確定の文字の下線・キャレット・落とす位置の印、面の全体で 影（上端・ミニマップの左）→
+  /// ミニマップ（字 → 装飾）→ 俯瞰の図形（縦スクロールバーの印 → 縁 → ミニマップの帯・縦横のつまみ）。面は地を描かない
+  /// （地は、並びが描く先を消す色——画面のコマでは透明で下の地を透かし、撮影では頼まれた地の色）。ミニマップの装飾は先に
+  /// 画面外の 1 枚に描き、組として不透明度 .9 で重ねる（重なる装飾が組として 1 回だけ透ける）。
   func encodeLayers(
     _ built: FrameBuilder, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
     _ pass: Pass, clip: MTLScissorRect, origin: (x: Int, y: Int) = (0, 0)
@@ -319,45 +306,7 @@ extension Renderer {
   /// 与えればその不透明な地に描く（無ければ透明な地）。シェーダのコンパイルが済むまで待つ。
   func snapshot(_ id: Int, at time: Double, background: MTLClearColor? = nil) -> CGImage? {
     guard let place = place(id), let pipelines = gate.wait() else { return nil }
-    if let box = place.stack {
-      return snapshotStack(place, box, at: time, pipelines: pipelines, background: background)
-    }
-    guard let slot = place.surface else { return nil }
-    let material = place.take(slot)
-    let (width, height) = Self.pixelSize(material)
-    guard material.content != nil, material.palette != nil, width > 0, height > 0,
-      let texture = snapshotTexture(width: width, height: height),
-      let commands = queue.makeCommandBuffer()
-    else { return nil }
-    let atlas = atlas(scale: material.scale, space: material.space)
-    if atlas.isFull { atlas.reset() }
-    if slot.zones.images.isFull { slot.zones.images.reset() }
-    let revealed = begin(slot, material, scroll: place.scroll)
-    atlas.beginFrame()
-    slot.zones.images.beginFrame()
-    let built = slot.builder
-    let shown = place.scroll.peek(at: time)
-    slot.build(
-      material,
-      scroll: FrameScroll(
-        position: shown.position, limits: shown.limits, baselines: place.scroll.baselines),
-      moment: (material.primaryCaret.showsCaret, time),
-      target: ((width, height), atlas),
-      fonts: fonts)
-    let widened = place.scroll.measured(
-      longestLine: built.longestLine, version: material.content?.version)
-    if widened || revealed || built.fieldRevealed { place.notify() }
-    guard
-      let buffer = device.makeBuffer(
-        length: max(built.byteCount, 256), options: .storageModeShared)
-    else { return nil }
-    encode(
-      built, buffer: buffer, into: texture,
-      framePass(slot, material, Pass(pipelines: pipelines, atlas: atlas, clear: background)),
-      commands)
-    commands.commit()
-    commands.waitUntilCompleted()
-    return Self.image(texture, space: material.space)
+    return snapshotStack(place, at: time, pipelines: pipelines, background: background)
   }
 
   /// 撮影の描く先（画面外・CPU から読める）。

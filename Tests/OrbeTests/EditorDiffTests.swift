@@ -280,7 +280,7 @@ final class EditorDiffTests: OrbeTestCase {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(tab.group.editor.documents.isEmpty, "前提: 未保存でなければ列に入らない")
-    document.surface.responder.perform(Selector(("insertText:")), with: "Z")
+    document.surface.placeView.perform(Selector(("insertText:")), with: "Z")
     XCTAssertTrue(tab.group.editor.documents.map(\.url) == [document.url], "未保存になると列に入る")
     XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
     XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
@@ -301,7 +301,7 @@ final class EditorDiffTests: OrbeTestCase {
   func testAnUnsavedDocumentADiffUsesOutlivesTheFile() throws {
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    document.surface.responder.perform(Selector(("insertText:")), with: "Z")
+    document.surface.placeView.perform(Selector(("insertText:")), with: "Z")
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     try FileManager.default.removeItem(at: repo.url("a.txt"))

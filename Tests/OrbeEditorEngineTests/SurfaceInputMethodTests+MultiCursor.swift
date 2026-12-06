@@ -31,7 +31,7 @@ extension SurfaceInputMethodTests {
     XCTAssertEqual(text(opened.document), "a仮名b\nc仮名d\n")
     XCTAssertEqual(
       opened.surface.cursorSelections, [3, 8].map { NSRange(location: $0, length: 0) })
-    opened.surface.place.view.undoManager?.undo()
+    opened.surface.placed.view.undoManager?.undo()
     XCTAssertEqual(text(opened.document), "ab\ncd\n")
     XCTAssertEqual(
       opened.surface.cursorSelections, [1, 4].map { NSRange(location: $0, length: 0) },
@@ -53,7 +53,7 @@ extension SurfaceInputMethodTests {
       [NSRange(location: 0, length: 1), NSRange(location: 2, length: 1)])
     replay([.insert("火")], on: opened)
     XCTAssertEqual(text(opened.document), "火 火\n")
-    opened.surface.place.view.undoManager?.undo()
+    opened.surface.placed.view.undoManager?.undo()
     XCTAssertEqual(text(opened.document), "ab ab\n")
     XCTAssertEqual(opened.surface.cursorSelections, selections)
   }
@@ -72,7 +72,7 @@ extension SurfaceInputMethodTests {
       [NSRange(location: 1, length: 1), NSRange(location: 3, length: 1)])
     replay([.insert("y")], on: opened)
     XCTAssertEqual(text(opened.document), "ay\nycd\n")
-    opened.surface.place.view.undoManager?.undo()
+    opened.surface.placed.view.undoManager?.undo()
     XCTAssertEqual(text(opened.document), "ab\ncd\n")
   }
 
@@ -84,7 +84,7 @@ extension SurfaceInputMethodTests {
     place(opened, [Cursor(1), Cursor(4)])
     replay([.mark("か")], on: opened)
     XCTAssertEqual(text(opened.document), "aかb aかb\n")
-    opened.surface.place.view.undo(nil)
+    opened.surface.placed.view.undo(nil)
     XCTAssertEqual(text(opened.document), "ab ab\n")
     XCTAssertEqual(
       opened.surface.cursorSelections, [1, 4].map { NSRange(location: $0, length: 0) })
@@ -140,7 +140,7 @@ extension SurfaceInputMethodTests {
     type(opened, "x")
     replay([.mark("か"), .insert("か")], on: opened)
     XCTAssertEqual(text(opened.document), "axかb\ncxかd\n")
-    opened.surface.place.view.undoManager?.undo()
+    opened.surface.placed.view.undoManager?.undo()
     XCTAssertEqual(text(opened.document), "ab\ncd\n")
   }
 
@@ -162,8 +162,8 @@ extension SurfaceInputMethodTests {
     place(opened, [Cursor(4), Cursor(1)])
     replay([.mark("かな")], on: opened)
     XCTAssertEqual(text(opened.document), "aかなb\ncかなd\n")
-    XCTAssertEqual(opened.surface.place.view.markedRange(), NSRange(location: 6, length: 2))
-    XCTAssertEqual(opened.surface.place.view.selectedRange(), NSRange(location: 8, length: 0))
+    XCTAssertEqual(opened.surface.placed.view.markedRange(), NSRange(location: 6, length: 2))
+    XCTAssertEqual(opened.surface.placed.view.selectedRange(), NSRange(location: 8, length: 0))
     XCTAssertEqual(opened.surface.drawn.caret.carets, [3, 8])
     replay([.insert("仮名")], on: opened)
     XCTAssertEqual(

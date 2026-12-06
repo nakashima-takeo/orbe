@@ -30,7 +30,7 @@ extension EditorSearchTests {
     pumpMain(until: { field() != nil }, "入力欄に焦点")
     XCTAssertEqual(field()?.selectedRange(), NSRange(location: 0, length: 5), "出た欄の種も全選択")
 
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     document.surface.selectedRange = NSRange(location: 12, length: 0)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("f")))
     catchUp(pane)
@@ -109,8 +109,8 @@ extension EditorSearchTests {
     surface.selectedRange = NSRange(location: 0, length: 3)
     pane.showSearch()
     catchUp(pane)
-    hosted.window.makeFirstResponder(surface.responder)
-    surface.responder.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+    hosted.window.makeFirstResponder(surface.placeView)
+    surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
     XCTAssertEqual(surface.cursorSelections.count, 3, "前提")
     let escape = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -119,7 +119,7 @@ extension EditorSearchTests {
         charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
     hosted.window.sendEvent(escape)
     XCTAssertNil(pane.findField.model, "まず欄を閉じる")
-    XCTAssertTrue(hosted.window.firstResponder === surface.responder, "焦点は本文のまま")
+    XCTAssertTrue(hosted.window.firstResponder === surface.placeView, "焦点は本文のまま")
     XCTAssertEqual(surface.cursorSelections.count, 3, "カーソルはそのまま")
     hosted.window.sendEvent(escape)
     XCTAssertEqual(surface.cursorSelections, [NSRange(location: 0, length: 3)], "主の 1 本")
@@ -201,11 +201,11 @@ extension EditorSearchTests {
     catchUp(pane)
     pane.search.setNeedle("ab")
     catchUp(pane)
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     document.surface.selectedRange = NSRange(location: 0, length: 0)
     var refresh: (() -> Void)?
     pane.search.refreshDelay.schedule = { _, fire in refresh = fire }
-    document.surface.responder.keyDown(with: .key("z", []))
+    document.surface.placeView.keyDown(with: .key("z", []))
     XCTAssertEqual(bodyText(document), "zab ab ab\n", "前提")
     try XCTUnwrap(refresh)()
 

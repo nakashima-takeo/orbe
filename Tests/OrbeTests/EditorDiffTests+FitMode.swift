@@ -81,10 +81,10 @@ extension EditorDiffTests {
         comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
     ]
     let (diff, right) = try commentedDiff(remote)
-    let window = try XCTUnwrap(right.place.view.window)
+    let window = try XCTUnwrap(right.placed.view.window)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
     pumpMain(until: { right.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: 削除行の下に置かれる")
-    window.makeFirstResponder(right.place.view)
+    window.makeFirstResponder(right.placed.view)
     right.focus(zone.composer.field)
     right.replaceText(of: zone.composer.field, with: "返信")
 
@@ -102,9 +102,9 @@ extension EditorDiffTests {
   /// インラインで古い側の行に開いただけの新しいコメントの欄（本文が空）は、並列へ替わっても閉じず、左の面で主のまま残る。
   func testAnEmptyDraftOnAnOldSideLineSurvivesTheSwitch() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.place.view.window)
+    let window = try XCTUnwrap(right.placed.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.place.view)
+    window.makeFirstResponder(right.placed.view)
     layer.surface(right, didMarkFrom: .source(2), to: .source(2))
     let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)))
 
@@ -117,9 +117,9 @@ extension EditorDiffTests {
   /// 新しい側の行の欄は、どちらの見せ方でも右の面にあり、替わっても窓で打つ字はその欄に届く。
   func testADraftOnANewSideLineStaysFocusedAcrossTheModes() throws {
     let (diff, right) = try commentedDiff(Remote())
-    let window = try XCTUnwrap(right.place.view.window)
+    let window = try XCTUnwrap(right.placed.view.window)
     let layer = try XCTUnwrap(diff.comments)
-    window.makeFirstResponder(right.place.view)
+    window.makeFirstResponder(right.placed.view)
     layer.surface(right, didMarkFrom: .document(1), to: .document(1))
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 

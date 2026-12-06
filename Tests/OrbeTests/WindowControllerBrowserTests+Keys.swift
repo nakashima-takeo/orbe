@@ -34,7 +34,7 @@ extension WindowControllerBrowserTests {
 
     let termTab = try XCTUnwrap(wc.activeTab)
     let doc = try termTab.group.editor.open(docURL, as: .pinned)
-    doc.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "dirty-")
+    doc.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "dirty-")
     XCTAssertTrue(doc.isDirty, "前提: 下層エディターに未保存変更あり")
     wc.toggleEditorFace()
 
@@ -362,7 +362,7 @@ extension WindowControllerBrowserTests {
   ) throws {
     let remainingTab = try XCTUnwrap(wc.activeTab)
     let doc = try remainingTab.group.editor.open(docURL, as: .pinned)
-    doc.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "!")
+    doc.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "!")
     wc.toggleEditorFace()
     XCTAssertTrue(wc.browserMode == .sheet && remainingTab.group.view.editor.focusIsInside)
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("s")))

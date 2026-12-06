@@ -283,7 +283,7 @@ struct FrameMaterial: Sendable {
   var highlights = Highlights()
   /// 俯瞰の操作の状態。
   var overview = OverviewInput()
-  /// ⌘ を押している間の、本文の上のポインタの位置（面の view の座標、pt）。描画スレッドがそのコマの配置で下の URL に
+  /// ⌘ を押している間の、本文の上のポインタの位置（面の座標、pt）。描画スレッドがそのコマの配置で下の URL に
   /// 下線を引く（スクロールで URL がポインタの下から外れれば引かない）。
   var linkPointer: CGPoint?
   var palette: FramePalette?
@@ -293,8 +293,6 @@ struct FrameMaterial: Sendable {
   var scale: CGFloat = 2
   /// 描く色空間。面が載る窓の色空間（AppKit が窓の view を描く色空間）で、窓に無ければ sRGB。
   var space = FrameMaterial.defaultSpace
-  /// 面が画面に見えているか（窓にあり、隠れておらず、窓が覆われていない）。
-  var visible = false
   /// 何かが変わるたびに進む。
   var revision = 0
 

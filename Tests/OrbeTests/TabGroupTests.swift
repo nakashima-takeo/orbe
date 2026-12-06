@@ -152,7 +152,7 @@ final class TabGroupTests: OrbeTestCase {
     let a = try dest.editor.open(try file("a.txt"), as: .pinned)
     _ = try dest.editor.open(shared, as: .pinned)
     let edited = try from.editor.open(shared, as: .pinned)
-    edited.surface.responder.perform(Selector(("insertText:")), with: "y")
+    edited.surface.placeView.perform(Selector(("insertText:")), with: "y")
     let b = try from.editor.open(try file("b.txt"), as: .pinned)
     var changes = 0
     dest.onEditorChange = { changes += 1 }
@@ -174,9 +174,9 @@ final class TabGroupTests: OrbeTestCase {
     let from = group()
     let shared = try file("shared.txt")
     let mine = try dest.editor.open(shared, as: .pinned)
-    mine.surface.responder.perform(Selector(("insertText:")), with: "m")
+    mine.surface.placeView.perform(Selector(("insertText:")), with: "m")
     let theirs = try from.editor.open(shared, as: .pinned)
-    theirs.surface.responder.perform(Selector(("insertText:")), with: "t")
+    theirs.surface.placeView.perform(Selector(("insertText:")), with: "t")
 
     dest.absorb(from)
 
@@ -205,7 +205,7 @@ final class TabGroupTests: OrbeTestCase {
     let url = try file("a.txt")
     _ = try dest.editor.open(url, as: .preview)
     let edited = try from.editor.open(url, as: .pinned)
-    edited.surface.responder.perform(Selector(("insertText:")), with: "y")
+    edited.surface.placeView.perform(Selector(("insertText:")), with: "y")
 
     dest.absorb(from)
     _ = try dest.editor.open(try file("b.txt"), as: .preview)
@@ -220,7 +220,7 @@ final class TabGroupTests: OrbeTestCase {
     let from = group()
     let url = try file("a.txt")
     let moved = try from.editor.open(url, as: .pinned)
-    moved.surface.responder.perform(Selector(("insertText:")), with: "mine ")
+    moved.surface.placeView.perform(Selector(("insertText:")), with: "mine ")
     dest.absorb(from)
     var changes = 0
     dest.onEditorChange = { changes += 1 }

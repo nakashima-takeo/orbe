@@ -29,7 +29,7 @@ extension MetalTextSurface {
   /// 印を出しうるか（表示の構成が印の見え方を持ち、並びに印を出せる行がある）。
   var showsLeadingMarks: Bool { presentation.leadingMark != nil && rows.hasLeadingMarks }
 
-  /// 点（view の座標）の行の、印を出せる行。頭の列・行番号の列・本文の区画の上だけ（俯瞰の上は nil）。
+  /// 点（面の座標）の行の、印を出せる行。頭の列・行番号の列・本文の区画の上だけ（俯瞰の上は nil）。
   func leadingMarkSpot(at point: CGPoint) -> LeadingMarkSpot? {
     guard showsLeadingMarks, let text = currentContent?.text,
       overviewArea(at: point) == nil, point.x < surfaceLayout.text.maxX,
@@ -39,13 +39,13 @@ extension MetalTextSurface {
     return rows.markSpot(atY: y, lineCount: text.lineCount)
   }
 
-  /// 点（view の座標）が、印を出せる行の頭の列の上なら、その行（印の当たり）。
+  /// 点（面の座標）が、印を出せる行の頭の列の上なら、その行（印の当たり）。
   func leadingMarkTarget(at point: CGPoint) -> LeadingMarkSpot? {
     guard point.x >= 0, point.x < surfaceLayout.gutter.lead else { return nil }
     return leadingMarkSpot(at: point)
   }
 
-  /// ポインタ（view の座標。view の外なら nil）の下の行へ絵を移す（変われば材料に書く）。印を押している間は絵を出さず、
+  /// ポインタ（面の座標。面の外なら nil）の下の行へ絵を移す（変われば材料に書く）。印を押している間は絵を出さず、
   /// 引いていればポインタの下の行（上下の端に収めた所）まで範囲を伸ばす（引いている間のホイール）。
   func hoverLeadingMark(at point: CGPoint?) {
     if leadingMarkHeld {
@@ -66,7 +66,7 @@ extension MetalTextSurface {
     publishLeadingMark()
   }
 
-  /// 引いている範囲を、点（view の座標。上下の端に収める）の下の所まで伸ばす。`position` はスクロールの位置（省けば今の
+  /// 引いている範囲を、点（面の座標。上下の端に収める）の下の所まで伸ばす。`position` はスクロールの位置（省けば今の
   /// 位置）。本文が変わっていれば、引く操作を終える。
   func extendLeadingMarkDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
     guard var drag = leadingMarkDrag, let text = currentContent?.text else { return }
@@ -129,7 +129,7 @@ extension MetalTextSurface {
       return
     }
     let look = ZonePainter.Look(
-      appearance: place.appearance, space: space, scale: scale)
+      appearance: appearance, space: space, scale: scale)
     let layer = ZoneLayer(elements: [
       .image(ZoneImage(frame: CGRect(origin: .zero, size: mark.size), image: mark.image))
     ])

@@ -43,8 +43,8 @@ final class StackDecor {
     let images: ImageAtlas
   }
 
-  /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線（とその強調）→ 見出し（留まっていないもの → 留まっている
-  /// もの。それぞれの下に影）→ 縦横のつまみ。つまみの濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
+  /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線（とその強調）→ 見出し（留まっていないもの →
+  /// 留まっているもの。それぞれの下に影）→ 縦横のつまみ（つまみの並びだけ）。
   func decorate(
     _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ t: Target
   ) {
@@ -73,6 +73,14 @@ final class StackDecor {
         shadow(below: header.y + header.height, until: header.bottom, palette.shadow, t)
       }
     }
+    if frame.material.overview == .thumbs { thumbs(frame, motion: motion, at: time, palette, t) }
+  }
+
+  /// 縦横のつまみ。濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
+  private func thumbs(
+    _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ palette: StackPalette,
+    _ t: Target
+  ) {
     let size = frame.material.size
     let input = frame.material.thumb
     let scroll = frame.scroll

@@ -96,7 +96,7 @@ final class EditorDockTests: OrbeTestCase {
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
-    window.makeFirstResponder(document.surface.responder)
+    window.makeFirstResponder(document.surface.placeView)
     return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
   }
 
@@ -124,7 +124,7 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertEqual(owner.dismissals, [.toggle])
     XCTAssertEqual(owner.closings.map(\.inWindow), [true], "閉じる直前の知らせの時点で中身は窓に居る")
     XCTAssertTrue(
-      hosted.window.firstResponder === hosted.document.surface.responder, "フォーカスは本体へ戻る")
+      hosted.window.firstResponder === hosted.document.surface.placeView, "フォーカスは本体へ戻る")
   }
 
   /// 開く前のフォーカスが左の列の変更の列に在れば、閉じたら変更の列へ戻る。閉じるまでに左の列を閉じて一覧が無くなって
@@ -171,13 +171,13 @@ final class EditorDockTests: OrbeTestCase {
     let responder = try XCTUnwrap(hosted.window.firstResponder as? NSView)
     XCTAssertTrue(responder === outsider || responder.isDescendant(of: outsider), "移った先に残る")
 
-    hosted.window.makeFirstResponder(hosted.document.surface.responder)
+    hosted.window.makeFirstResponder(hosted.document.surface.placeView)
     hosted.popup.toggle(owner)
     hosted.window.makeFirstResponder(nil)
     nextTurn()
     XCTAssertFalse(hosted.popup.isOpen, "窓へ落ちれば閉じる")
     XCTAssertTrue(
-      hosted.window.firstResponder === hosted.document.surface.responder, "開く前の場所へ戻る")
+      hosted.window.firstResponder === hosted.document.surface.placeView, "開く前の場所へ戻る")
   }
 
   // MARK: - 閉じるきっかけ
@@ -275,7 +275,7 @@ final class EditorDockTests: OrbeTestCase {
     press(outside)
     XCTAssertFalse(hosted.popup.isOpen)
     XCTAssertEqual(owner.dismissals, [.outsidePress, .outsidePress])
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
   // MARK: - キー・一覧の器・押下の素通し
