@@ -85,7 +85,7 @@ private struct AgyAnnotationParser {
 
   private mutating func skipValue() -> Bool {
     let b = bytes[index]
-    if isQuote(b) { return readAdjacentStrings() != nil }
+    if isQuote(b) { return skipAdjacentStrings() }
     if b == 0x7B || b == 0x3C || b == 0x5B { return skipBalancedGroup(open: b) }
     guard isScalarChar(b) else { return false }
     while index < bytes.count, isScalarChar(bytes[index]) { index += 1 }
@@ -113,6 +113,15 @@ private struct AgyAnnotationParser {
       }
     }
     return stack.isEmpty
+  }
+
+  /// `title` 以外の文字列・`bytes` リテラルは構文とエスケープだけを検証し、非 UTF-8 バイト列を許容する。
+  private mutating func skipAdjacentStrings() -> Bool {
+    while index < bytes.count, isQuote(bytes[index]) {
+      guard readStringBytes() != nil else { return false }
+      skipTrivia(includingSeparators: false)
+    }
+    return true
   }
 
   private mutating func readAdjacentStrings() -> String? {
