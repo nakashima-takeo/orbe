@@ -104,7 +104,9 @@ extension DesignFlowSnapshotTests {
           pane.confirm.close(.owner)
           try? git(["add", "-A"])
           try? git(["commit", "-qm", "README: 畳んでから渡す"])
-          pumpMain(until: { panel.count == 0 && panel.listState == .none }, "変更なし")
+          pumpMain(
+            until: { panel.count == 0 && panel.changes.count == 0 && pane.diffList == nil },
+            "変更なし")
         }
       ),
     ]

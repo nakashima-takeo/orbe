@@ -6,7 +6,7 @@ import XCTest
 
 /// Changes の区分の一覧と個別の flow（fixture は `ScmFixtures.sectionsScene`——見本の左の列に近い区分の中身。窓は見本と同じ
 /// 1440×1000 で、差分は並列）: 自動で出た「変更」の一覧（先頭の帯つき）→ ステージ済みの見出しを押した一覧 → 一覧のパスから
-/// 入った個別（「一覧」の戻りボタン）→ 「一覧」で戻った一覧 → 行の無いファイルの個別（左の列に選択が無い）→ 絞り込みで
+/// 入った個別（「一覧」の戻りボタン）→ 「一覧」で戻った一覧 → 窓を 1100 に狭めたインラインの一覧 → 行の無いファイルの個別（左の列に選択が無い）→ 絞り込みで
 /// 合う行が無い → 左の列を閉じた ⌘P の一覧（区分の親の行とファイルの行）→ 親の行を決めた一覧（今の項目は区分の一覧の名前）→
 /// ステージ済みをコミットして空になった区分の「なし」と、空の区分の一覧。各手順を dark と light（`_light`）の両方で撮る。
 extension DesignFlowSnapshotTests {
@@ -55,8 +55,19 @@ extension DesignFlowSnapshotTests {
         }
       ),
       (
+        "inline_list",
+        {
+          pane.window?.setContentSize(NSSize(width: 1100, height: 1000))
+          pane.layoutSubtreeIfNeeded()
+          pumpMain(
+            until: { Self.listIsPlaced(pane) && Self.everySectionHasOneSide(pane) }, "インラインの一覧")
+        }
+      ),
+      (
         "unlisted",
         {
+          pane.window?.setContentSize(NSSize(width: 1440, height: 1000))
+          pane.layoutSubtreeIfNeeded()
           let key = EditorDiff.Key(root: panel.root, path: "README.md", kind: .workingTree)
           pane.openScmDiff(key, .browse)
           pumpMain(until: { pane.showsDiff(of: "README.md") }, "行の無いファイルの個別")
@@ -116,8 +127,14 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
+  /// 一覧の用意した区画が、どれもインライン（面 1 枚）で並んだ。
+  private static func everySectionHasOneSide(_ pane: EditorPaneView) -> Bool {
+    guard let list = pane.diffList else { return false }
+    return list.prepared.values.allSatisfy { $0.content != .ready || $0.shownSurfaces.count == 1 }
+  }
+
   /// 本体に区分の一覧が出て、見えている区画の差分が揃った（区画が無ければ一覧が出ただけで揃ったとする）。
-  private static func listIsPlaced(_ pane: EditorPaneView) -> Bool {
+  static func listIsPlaced(_ pane: EditorPaneView) -> Bool {
     guard pane.diff == nil, let list = pane.diffList else { return false }
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
     return visible.allSatisfy { list.diff(of: $0)?.content == .ready }
