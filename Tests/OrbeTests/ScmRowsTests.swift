@@ -49,7 +49,73 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(unstaged["cached.txt"]?.discardMovesToTrash, true)
     XCTAssertEqual(unstaged["src/a2.swift"]?.discardMovesToTrash, false)
     XCTAssertEqual(changes.count, 8, "両方の区分に出るファイルは 1 つに数える")
+    XCTAssertEqual(changes.all.count, changes.count)
     XCTAssertEqual(ScmChanges.count(status), changes.count)
+  }
+
+  /// 合わせた列 `all` は 2 区分をパス順に 1 件ずつへまとめ、状態の字を競合・作業ツリー存否・`existsInHead` から決める。
+  /// 集合ハッシュはステージ・解除でファイル集合が変わらない間は同じ値を保つ。
+  func testAllColumnDerivesBadgesFromHeadAndWorktreeAndKeepsSetHashOnStage() {
+    let zero = String(repeating: "0", count: 40)
+    func line(_ xy: String, _ modes: String, _ path: String) -> String {
+      "1 \(xy) N... \(modes) \(zero) \(zero) \(path)"
+    }
+    func conflict(_ xy: String, _ modes: String, _ path: String) -> String {
+      "u \(xy) N... \(modes) \(zero) \(zero) \(zero) \(path)"
+    }
+    let tokens = [
+      line("AM", "000000 100644 100644", "am.txt"),
+      line("AD", "000000 100644 000000", "ad.txt"),
+      line("D.", "100644 000000 000000", "du.txt"), "? du.txt",
+      line(".A", "000000 100644 100644", "intent.txt"),
+      line("A.", "000000 100644 100644", "added.txt"),
+      "? untracked.txt",
+      line("MD", "100644 100644 000000", "md.txt"),
+      line("MM", "100644 100644 100644", "mm.txt"),
+      "2 RM N... 100644 100644 100644 \(zero) \(zero) R100 rm.txt", "old.txt",
+      conflict("DD", "100644 000000 000000 000000", "conflict-dd.txt"),
+      conflict("AA", "000000 100644 100644 100644", "conflict-aa.txt"),
+    ]
+    let parsed = GitStatus.parse(Data((tokens.joined(separator: "\u{0}") + "\u{0}").utf8))
+    let changes = ScmChanges.build(parsed)
+    XCTAssertEqual(changes.count, 11)
+    XCTAssertEqual(ScmChanges.count(parsed), 11)
+    let badges = Dictionary(uniqueKeysWithValues: changes.all.map { ($0.path, $0.badge) })
+    XCTAssertEqual(
+      badges,
+      [
+        "am.txt": .added,
+        "ad.txt": .deleted,
+        "du.txt": .modified,
+        "intent.txt": .added,
+        "added.txt": .added,
+        "untracked.txt": .untracked,
+        "md.txt": .deleted,
+        "mm.txt": .modified,
+        "rm.txt": .modified,
+        "conflict-dd.txt": .conflicted,
+        "conflict-aa.txt": .conflicted,
+      ])
+    XCTAssertEqual(changes.file(inAll: "ad.txt")?.opensAsFile, false)
+    XCTAssertEqual(changes.file(inAll: "du.txt")?.opensAsFile, true)
+    XCTAssertEqual(changes.file(inAll: "rm.txt")?.row.originalPath, "old.txt")
+    XCTAssertNil(changes.file(inAll: "missing.txt"))
+
+    let before = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(nil, .modified),
+          "b.txt": entry(nil, .modified),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    let afterStage = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(.modified, nil),
+          "b.txt": entry(nil, .modified),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    XCTAssertEqual(before.allSetKey, afterStage.allSetKey, "集合が変わらなければ同じハッシュ")
+    XCTAssertNotEqual(before.fileSetKeys[.staged], afterStage.fileSetKeys[.staged])
+    XCTAssertNotEqual(before.fileSetKeys[.changes], afterStage.fileSetKeys[.changes])
   }
 
   /// 「ファイルを開く」が押せるのは、作業ツリーにファイルとして在る行だけ——作業ツリーに無い競合（`DD`・競合中に消した

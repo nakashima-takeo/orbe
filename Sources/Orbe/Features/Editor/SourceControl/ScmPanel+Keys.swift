@@ -63,8 +63,7 @@ extension ScmPanel {
     switch key.kind {
     case .workingTree: changes.file(in: .changes, path: key.path)
     case .staged: changes.file(in: .staged, path: key.path)
-    case .allChanges:
-      changes.file(in: .changes, path: key.path) ?? changes.file(in: .staged, path: key.path)
+    case .allChanges: changes.file(inAll: key.path)
     case .pullRequest: nil
     }
   }

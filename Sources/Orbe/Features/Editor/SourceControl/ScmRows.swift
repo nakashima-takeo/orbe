@@ -69,6 +69,8 @@ struct ScmChanges {
 
   let staged: [File]
   let changes: [File]
+  /// 2 区分をパスごとに 1 件へ合わせた列（パス順）。
+  let all: [File]
   /// 「変更」のうち、すべてステージ・ステージ済みが無いときのコミットに入る行——競合と、ステージできない行を除く。
   let committable: [File]
   /// 「変更」のうち、すべて破棄に入る行（破棄できる行）。
@@ -83,15 +85,19 @@ struct ScmChanges {
   /// 区分ごとのファイルの集合のハッシュ値（集合が同じなら同じ値。並びはいつもパス順なので、列のパスから作る）。区分の一覧の
   /// ファイルの列を差し替えるかを main で比べるだけで決められるよう、組み立て（裏）で作る。
   let fileSetKeys: [ScmSection: Int]
+  /// 合わせた列のファイルの集合のハッシュ値。
+  let allSetKey: Int
   /// 変更のあるファイルの数（両方の区分に在るファイルは 1 と数える）。
-  let count: Int
+  var count: Int { all.count }
 
   init(
-    staged: [File], changes: [File], head: String?,
+    staged: [File], changes: [File], all: [File]? = nil, head: String?,
     stagedVersions: [String: GitStatus.IndexVersion]
   ) {
     self.staged = staged
     self.changes = changes
+    let merged = all ?? Self.mergeAll(staged: staged, changes: changes)
+    self.all = merged
     self.head = head
     self.stagedVersions = stagedVersions
     committable = changes.filter { !$0.isConflicted && $0.canStage }
@@ -104,20 +110,14 @@ struct ScmChanges {
       hasher.combine(stagedVersions)
       stagedKey = hasher.finalize()
     }
-    var keys: [ScmSection: Int] = [:]
-    for (section, files) in [(ScmSection.staged, staged), (.changes, changes)] {
-      var hasher = Hasher()
-      for file in files { hasher.combine(file.path) }
-      keys[section] = hasher.finalize()
-    }
-    fileSetKeys = keys
-    let shorter = staged.count < changes.count ? staged : changes
-    let longer = staged.count < changes.count ? changes : staged
-    let paths = Set(shorter.map(\.path))
-    count = longer.count + paths.count - longer.reduce(0) { $0 + (paths.contains($1.path) ? 1 : 0) }
+    fileSetKeys = [
+      .staged: Self.setKey(of: staged),
+      .changes: Self.setKey(of: changes),
+    ]
+    allSetKey = Self.setKey(of: merged)
   }
 
-  static let empty = ScmChanges(staged: [], changes: [], head: nil, stagedVersions: [:])
+  static let empty = ScmChanges(staged: [], changes: [], all: [], head: nil, stagedVersions: [:])
 
   func files(in section: ScmSection) -> [File] {
     switch section {
@@ -131,51 +131,111 @@ struct ScmChanges {
     index(in: section, path: path).map { files(in: section)[$0] }
   }
 
+  /// 合わせた列の、パス `path` のファイル（無ければ nil）。
+  func file(inAll path: String) -> File? {
+    index(inAll: path).map { all[$0] }
+  }
+
   /// 区分 `section` の列での、パス `path` のファイルの位置（無ければ nil）。列はパス順なので、二分探索で引く（列は数万件に
   /// なりうる）。
   func index(in section: ScmSection, path: String) -> Int? {
     FileNameOrder.index(of: path, in: files(in: section), path: \.path)
   }
 
-  /// status から 2 区分を作る（裏で呼ぶ）。
+  /// 合わせた列での、パス `path` のファイルの位置（無ければ nil）。
+  func index(inAll path: String) -> Int? {
+    FileNameOrder.index(of: path, in: all, path: \.path)
+  }
+
+  private struct IndexedEntry {
+    let key: FileNameOrder.PathKey
+    let path: String
+    let entry: GitStatus.Entry
+  }
+
+  /// status から 2 区分と合わせた列を作る（裏で呼ぶ）。
   static func build(_ status: GitStatus) -> ScmChanges {
-    var staged: [(FileNameOrder.PathKey, File)] = []
-    var changes: [(FileNameOrder.PathKey, File)] = []
-    for (path, entry) in status.entries {
+    let entries = status.entries.compactMap { path, entry -> IndexedEntry? in
+      guard entry.isConflicted || entry.staged != nil || entry.unstaged != nil else { return nil }
+      return IndexedEntry(key: FileNameOrder.PathKey(path), path: path, entry: entry)
+    }.sorted { FileNameOrder.comparePaths($0.key, $1.key) == .orderedAscending }
+    var staged: [File] = []
+    var changes: [File] = []
+    var all: [File] = []
+    all.reserveCapacity(entries.count)
+    for item in entries {
+      let path = item.path
+      let entry = item.entry
       let row = GitStatus.Row(path: path, originalPath: entry.originalPath)
       let opens = entry.workingTree == .file
-      let key = FileNameOrder.PathKey(path)
+      all.append(
+        File(
+          row: row, badge: allBadge(of: entry), opensAsFile: opens,
+          discardMovesToTrash: entry.discardMovesToTrash, submodule: entry.unstagedSubmodule))
       if entry.isConflicted {
         changes.append(
-          (
-            key,
-            File(row: row, badge: .conflicted, opensAsFile: opens, discardMovesToTrash: false)
-          ))
+          File(row: row, badge: .conflicted, opensAsFile: opens, discardMovesToTrash: false))
         continue
       }
       if let change = entry.staged {
         staged.append(
-          (
-            key,
-            File(row: row, badge: .init(change), opensAsFile: opens, discardMovesToTrash: false)
-          ))
+          File(row: row, badge: .init(change), opensAsFile: opens, discardMovesToTrash: false))
       }
       if let change = entry.unstaged {
         changes.append(
-          (
-            key,
-            File(
-              row: row, badge: .init(change), opensAsFile: opens,
-              discardMovesToTrash: entry.discardMovesToTrash, submodule: entry.unstagedSubmodule)
-          ))
+          File(
+            row: row, badge: .init(change), opensAsFile: opens,
+            discardMovesToTrash: entry.discardMovesToTrash, submodule: entry.unstagedSubmodule))
       }
     }
-    let ordered = { (files: [(FileNameOrder.PathKey, File)]) in
-      files.sorted { FileNameOrder.comparePaths($0.0, $1.0) == .orderedAscending }.map(\.1)
-    }
     return ScmChanges(
-      staged: ordered(staged), changes: ordered(changes), head: status.branch?.commit,
+      staged: staged, changes: changes, all: all, head: status.branch?.commit,
       stagedVersions: status.stagedVersions)
+  }
+
+  private static func allBadge(of entry: GitStatus.Entry) -> GitStatus.Badge {
+    if entry.isConflicted { return .conflicted }
+    if entry.workingTree == .absent { return .deleted }
+    if !entry.existsInHead {
+      return entry.staged == nil && entry.unstaged == .untracked ? .untracked : .added
+    }
+    return .modified
+  }
+
+  private static func setKey(of files: [File]) -> Int {
+    var hasher = Hasher()
+    for file in files { hasher.combine(file.path) }
+    return hasher.finalize()
+  }
+
+  /// パス順の 2 区分を突き合わせて重複のない列を作る。
+  private static func mergeAll(staged: [File], changes: [File]) -> [File] {
+    var result: [File] = []
+    result.reserveCapacity(max(staged.count, changes.count))
+    var i = 0
+    var j = 0
+    while i < staged.count && j < changes.count {
+      let s = staged[i]
+      let c = changes[j]
+      if s.path == c.path {
+        result.append(c)
+        i += 1
+        j += 1
+      } else {
+        let order = FileNameOrder.comparePaths(
+          FileNameOrder.PathKey(s.path), FileNameOrder.PathKey(c.path))
+        if order == .orderedAscending || (order == .orderedSame && s.path < c.path) {
+          result.append(s)
+          i += 1
+        } else {
+          result.append(c)
+          j += 1
+        }
+      }
+    }
+    if i < staged.count { result.append(contentsOf: staged[i...]) }
+    if j < changes.count { result.append(contentsOf: changes[j...]) }
+    return result
   }
 
   /// 件数だけ（パネルを出していない間。並べ替えない）。変更のあるファイルの数で、両方の区分に在るファイルは 1 と数える。
@@ -204,174 +264,5 @@ extension FileNameOrder {
       low += 1
     }
     return nil
-  }
-}
-
-/// グラフの先頭のブランチの行の中身。
-struct ScmBranch: Equatable {
-  /// ブランチ名（detached なら HEAD の短い sha。初回コミット前の detached は無い）。
-  let label: String
-  /// 先行/遅れ（upstream があり数が分かるときだけ）。
-  let divergence: GitStatus.Divergence?
-
-  init?(_ branch: GitStatus.Branch?) {
-    guard let branch else { return nil }
-    if let name = branch.name {
-      label = name
-    } else if let commit = branch.commit {
-      label = String(commit.prefix(7))
-    } else {
-      return nil
-    }
-    divergence = branch.upstream?.divergence
-  }
-}
-
-/// 変更の列の行の組——行の列・行の同一性の索引。区分の中身か絞り込みの文字列が変わるたびに裏で 1 つの値として作り、main で
-/// 差し替える（行の数が数万でも、main の仕事は差し替えだけ）。区分の見出しは、ファイルが 0 でも 2 つとも出す。ファイルの行は、
-/// ルートからの相対のパスが絞り込みの文字列を大文字と小文字を区別せずに含むものだけ（空なら全部）。ファイルの行が 1 つも無い
-/// 区分は、見出しの下に注記の行を 1 つ出す。見出しの件数と一括操作の押せる・押せないは区分の中身で決め、絞り込みに依らない。
-struct ScmLayout {
-  /// 区分の見出しの一括操作に入るファイルがあるか。
-  struct Bulk: Equatable {
-    let canUnstageAll: Bool
-    let canStageAll: Bool
-    let canDiscardAll: Bool
-
-    init(_ changes: ScmChanges) {
-      canUnstageAll = !changes.staged.isEmpty
-      canStageAll = !changes.committable.isEmpty
-      canDiscardAll = !changes.discardable.isEmpty
-    }
-
-    init(canUnstageAll: Bool, canStageAll: Bool, canDiscardAll: Bool) {
-      self.canUnstageAll = canUnstageAll
-      self.canStageAll = canStageAll
-      self.canDiscardAll = canDiscardAll
-    }
-  }
-
-  /// 注記の行の中身。
-  enum Note: Equatable {
-    /// 区分にファイルが無い。
-    case empty
-    /// 絞り込みに合うファイルが無い。
-    case noMatches
-  }
-
-  enum Item: Equatable {
-    case header(ScmSection, count: Int, bulk: Bulk)
-    case file(ScmSection, ScmChanges.File)
-    case note(ScmSection, Note)
-  }
-
-  let items: [Item]
-  /// 区分の見出しとファイルの行の位置（注記の行は選べないので入れない）。
-  let index: [ScmRowID: Int]
-  /// 区分ごとのファイルの行の範囲（見出しと注記の行は含まない）。
-  let fileRanges: [ScmSection: Range<Int>]
-  /// 行の並びの寸法（列が読み直すたびに作らない）。
-  let metrics: RowListMetrics
-
-  static let empty = ScmLayout(items: [], index: [:], fileRanges: [:])
-
-  init(items: [Item], index: [ScmRowID: Int], fileRanges: [ScmSection: Range<Int>]) {
-    self.items = items
-    self.index = index
-    self.fileRanges = fileRanges
-    metrics = RowListMetrics(
-      heights: items.map(Self.height), fallback: Theme.Layout.editorRow)
-  }
-
-  /// 行の高さ。区分の見出しは、上下の間隔（ステージ済みは下 1、変更は上 7・下 1）を含む。
-  static func height(of item: Item) -> CGFloat {
-    switch item {
-    case .header(let section, _, _):
-      Theme.Layout.editorScmSectionHead + Theme.Layout.editorScmSectionGap
-        + (section == .changes ? Theme.Layout.editorScmSectionSpace : 0)
-    case .file: Theme.Layout.editorRow
-    case .note: Theme.Layout.editorScmNote
-    }
-  }
-
-  /// 行を作る（裏で呼ぶ）。
-  static func build(_ changes: ScmChanges, filter: String) -> ScmLayout {
-    var items: [Item] = []
-    var index: [ScmRowID: Int] = [:]
-    var ranges: [ScmSection: Range<Int>] = [:]
-    items.reserveCapacity(changes.staged.count + changes.changes.count + 4)
-    let bulk = Bulk(changes)
-    for section in ScmSection.allCases {
-      let files = changes.files(in: section)
-      index[ScmRowID(section: section, path: nil)] = items.count
-      items.append(.header(section, count: files.count, bulk: bulk))
-      let start = items.count
-      for file in files where filter.isEmpty || file.path.localizedCaseInsensitiveContains(filter) {
-        index[ScmRowID(section: section, path: file.path)] = items.count
-        items.append(.file(section, file))
-      }
-      ranges[section] = start..<items.count
-      if items.count == start { items.append(.note(section, files.isEmpty ? .empty : .noMatches)) }
-    }
-    return ScmLayout(items: items, index: index, fileRanges: ranges)
-  }
-
-  /// 区分 `section` のファイルの行のうち `offset` 番目の位置に来る行（範囲の外なら最後の行）。`skipped` の行は数えない——その行が
-  /// 抜けた後の並びで引く。区分に行が無ければ nil。押した行が区分から抜けたときに、次に指す行（同じ区分のその位置の行、無ければ
-  /// 前の行）。
-  func fileID(in section: ScmSection, at offset: Int, skipping skipped: Int? = nil) -> ScmRowID? {
-    guard let range = fileRanges[section] else { return nil }
-    let skips = skipped.map(range.contains) ?? false
-    let count = range.count - (skips ? 1 : 0)
-    guard count > 0 else { return nil }
-    var row = range.lowerBound + min(max(0, offset), count - 1)
-    if skips, let skipped, row >= skipped { row += 1 }
-    return id(at: row)
-  }
-
-  /// ファイルの行 `row` の部品を押した後に留める行（押した行と、それが抜けた後に同じ位置へ来る行。区分に他の行が無ければ
-  /// 後継なし——押し続けの守りのために錨は返す）。
-  func anchor(pressing row: Int, in section: ScmSection) -> RowListAnchor<ScmRowID>? {
-    guard let pressed = id(at: row), let range = fileRanges[section] else { return nil }
-    return RowListAnchor(
-      pressed: pressed,
-      successor: fileID(in: section, at: row - range.lowerBound, skipping: row))
-  }
-
-  /// 行 `row` の同一性（範囲の外と注記の行は nil）。
-  func id(at row: Int) -> ScmRowID? {
-    guard row >= 0, row < items.count else { return nil }
-    switch items[row] {
-    case .header(let section, _, _): return ScmRowID(section: section, path: nil)
-    case .file(let section, let file): return ScmRowID(section: section, path: file.path)
-    case .note: return nil
-    }
-  }
-}
-
-/// グラフの列の行の組——先頭のブランチの行・コミット・さらに表示。ブランチが無ければ空（グラフのタブに行を出さない）。高々数百行
-/// なので、グラフかブランチが変わった時点で main で作る（変更の組の裏の組み立てには相乗りしない——グラフだけの変化で
-/// 数万行の変更の組を作り直さない）。
-struct ScmGraphLayout: Equatable {
-  enum Item: Equatable {
-    case branch(ScmBranch)
-    /// コミット（`isFirst` / `isLast` は縦の線の端）。
-    case commit(GitGraphCommit, isFirst: Bool, isLast: Bool)
-    case more
-  }
-
-  let items: [Item]
-
-  static let empty = ScmGraphLayout(items: [])
-
-  static func build(branch: ScmBranch?, graph: GitCommitGraph?) -> ScmGraphLayout {
-    guard let branch else { return .empty }
-    let commits = graph?.commits ?? []
-    var items: [Item] = [.branch(branch)]
-    for (offset, commit) in commits.enumerated() {
-      items.append(.commit(commit, isFirst: offset == 0, isLast: offset == commits.count - 1))
-    }
-    if graph?.hasMore == true { items.append(.more) }
-    return ScmGraphLayout(items: items)
   }
 }
