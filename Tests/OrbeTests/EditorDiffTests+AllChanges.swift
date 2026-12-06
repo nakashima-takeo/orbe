@@ -123,8 +123,7 @@ extension EditorDiffTests {
   }
 
   /// rename 後の編集（`RM`）は元パスの `HEAD` 版を古い側として追い、3 版とも不在のパスは専用文言になる。
-  /// 見出しの文書の印は `.workingTree` と `.allChanges` で出て `.staged` では出ない。
-  func testAllChangesRenameNowhereAndHeaderMark() throws {
+  func testAllChangesRenameAndNowhereNotice() throws {
     XCTAssertTrue(repo.git(["mv", "a.txt", "renamed.txt"]).isSuccess)
     try repo.write("renamed.txt", "one\nSTAGED\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "renamed.txt"]).isSuccess)
@@ -140,14 +139,6 @@ extension EditorDiffTests {
     let missing = try tab.group.editor.openDiff(id("none.txt", .allChanges), keeping: nil)
     pumpMain(until: { missing.content == .unavailable(.nowhere) }, "3 版すべて不在")
     pumpMain(until: { pane.diffNotice == .editorDiffNowhereAllChanges })
-
-    let facts = DiffFileHeader.Facts.changes(nil, usesDocument: true)
-    XCTAssertEqual(
-      DiffFileHeader(id("renamed.txt", .workingTree), facts: facts, mark: .unsaved).mark, .unsaved)
-    XCTAssertEqual(
-      DiffFileHeader(id("renamed.txt", .allChanges), facts: facts, mark: .unsaved).mark, .unsaved)
-    XCTAssertEqual(
-      DiffFileHeader(id("renamed.txt", .staged), facts: facts, mark: .unsaved).mark, .none)
   }
 
   /// 2 層（未ステージのみ）→ 3 層（ステージ済み）→ 3 層（重なり）→ 2 層（ステージ解除）の往復で、

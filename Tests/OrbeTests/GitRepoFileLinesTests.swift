@@ -144,6 +144,97 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
+  /// HEAD ↔ 作業ツリーの計測は index を書き換えず、変更なし既存ファイル・初回コミット前・ハイフン始まりパスでも正確に数える。
+  func testHeadToWorkingTreeKeepsIndexUnchangedAndHandlesInitialCommitAndDashPaths() throws {
+    let temp = try TempGitRepo()
+    try temp.write("-orig.txt", "a\nb\n")
+    try temp.write("-du.txt", "x\ny\n")
+    XCTAssertTrue(temp.git(["add", "--", "-orig.txt", "-du.txt"]).isSuccess)
+    XCTAssertTrue(temp.git(["commit", "-qm", "dash"]).isSuccess)
+
+    let indexPath = temp.root + "/.git/index"
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSinceNow: -100)], ofItemAtPath: temp.root + "/a.txt")
+    let beforeIndex = try Data(contentsOf: URL(fileURLWithPath: indexPath))
+    XCTAssertEqual(
+      counts(temp, "a.txt", .headToWorkingTree(existsInHead: true, workingTree: .file)),
+      GitLineCounts(added: 0, deleted: 0))
+    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: indexPath)), beforeIndex)
+
+    XCTAssertTrue(temp.git(["mv", "--", "-orig.txt", "-ren.txt"]).isSuccess)
+    try temp.write("-ren.txt", "a\nB\nc\n")
+    XCTAssertTrue(temp.git(["rm", "-q", "--", "-du.txt"]).isSuccess)
+    try temp.write("-du.txt", "x\ny\nz\n")
+    try temp.write("-new.txt", "n1\nn2\n")
+    assertAllChangesCounts(
+      in: temp,
+      expected: [
+        "a.txt": GitLineCounts(added: 0, deleted: 0),
+        "-ren.txt": GitLineCounts(added: 2, deleted: 1),
+        "-du.txt": GitLineCounts(added: 1, deleted: 0),
+        "-new.txt": GitLineCounts(added: 2, deleted: 0),
+      ])
+
+    // 初回コミット前（HEAD 不在）のリポジトリでも A. / AM / AD / ? が実 git と一致する。
+    let initial = try TempGitRepo(initialCommit: false)
+    try initial.write("added.txt", "1\n2\n")
+    XCTAssertTrue(initial.git(["add", "added.txt"]).isSuccess)
+    try initial.write("am.txt", "1\n")
+    XCTAssertTrue(initial.git(["add", "am.txt"]).isSuccess)
+    try initial.write("am.txt", "1\n2\n3\n")
+    try initial.write("ad.txt", "gone\n")
+    XCTAssertTrue(initial.git(["add", "ad.txt"]).isSuccess)
+    try FileManager.default.removeItem(at: initial.url("ad.txt"))
+    try initial.write("u.txt", "u\n")
+    assertAllChangesCounts(
+      in: initial,
+      expected: [
+        "added.txt": GitLineCounts(added: 2, deleted: 0),
+        "am.txt": GitLineCounts(added: 3, deleted: 0),
+        "ad.txt": GitLineCounts(added: 0, deleted: 0),
+        "u.txt": GitLineCounts(added: 1, deleted: 0),
+      ])
+  }
+
+  /// サブモジュールの通常ファイル置換（`DU`）や rename で、HEAD ↔ 作業ツリーの行数計測が失敗や誤計測にならない（B5 再現テスト）。
+  func testHeadToWorkingTreeCountsSubmoduleDUAndRenameAccurately() throws {
+    let temp = try TempGitRepo()
+    func addSubmodule(_ name: String) throws {
+      try temp.write("\(name)/f.txt", "f\n")
+      for args in [
+        ["-C", name, "init", "-q", "-b", "main"], ["-C", name, "add", "f.txt"],
+        ["-C", name, "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init"],
+      ] {
+        XCTAssertTrue(temp.git(args).isSuccess, "\(args)")
+      }
+      XCTAssertTrue(temp.git(["add", name]).isSuccess)
+    }
+    try addSubmodule("sub_du")
+    try addSubmodule("sub_old")
+    XCTAssertTrue(temp.git(["commit", "-qm", "subs"]).isSuccess)
+
+    // 5-a: サブモジュールを index から外して通常ファイルへ置換（DU）
+    XCTAssertTrue(temp.git(["rm", "--cached", "-q", "sub_du"]).isSuccess)
+    try FileManager.default.removeItem(at: temp.url("sub_du"))
+    try temp.write("sub_du", "line1\nline2\n")
+    // 5-b: サブモジュールをそのまま rename（内容変更なし）
+    XCTAssertTrue(temp.git(["mv", "sub_old", "sub_new"]).isSuccess)
+
+    let duCount = counts(
+      temp, "sub_du",
+      .headToWorkingTree(existsInHead: true, workingTree: .file, removedFromIndex: true))
+    let renamedCount = counts(
+      temp, "sub_new",
+      .headToWorkingTree(
+        existsInHead: true, workingTree: .submodule, originalPath: "sub_old"))
+    XCTExpectFailure("B5-a: サブモジュール DU が HEAD:<path> 比較で rc=128 になり nil を返す") {
+      XCTAssertNotNil(duCount, "サブモジュール DU の行数計測が失敗しない")
+    }
+    XCTExpectFailure("B5-b: サブモジュール rename が originalPath を無視して +1 -0 と誤計測される") {
+      XCTAssertEqual(renamedCount, GitLineCounts(added: 0, deleted: 0), "無変更 rename は 0 行")
+    }
+  }
+
   private func assertAllChangesCounts(in temp: TempGitRepo, expected: [String: GitLineCounts]) {
     final class Observer: RootFilesObserver {
       func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {}

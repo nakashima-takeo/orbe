@@ -21,8 +21,10 @@ final class GitStatusTests: OrbeTestCase {
   }
 
   /// `u XY sub m1 m2 m3 mW h1 h2 h3 path`
-  private func unmerged(_ path: String, xy: String = "UU", m2: String = "100644") -> String {
-    "u \(xy) N... 100644 \(m2) 100644 100644 \(zero) \(zero) \(zero) \(path)"
+  private func unmerged(
+    _ path: String, xy: String = "UU", m1: String = "100644", m2: String = "100644"
+  ) -> String {
+    "u \(xy) N... \(m1) \(m2) 100644 100644 \(zero) \(zero) \(zero) \(path)"
   }
 
   func testParsesOrdinaryRenamedUnmergedAndUntrackedAndIgnoresTheRest() {
@@ -171,8 +173,8 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertNil(parse([ordinary(".M", "m.txt")]).branch, "ヘッダの無い出力")
   }
 
-  /// `existsInHead` は porcelain v2 の HEAD 側 mode（`1`/`2` の `mH`、`u` の `m2`）から直接読む。`git add -N`・`AA` 競合・
-  /// 未追跡は false、`git rm --cached` の `1 D.` と `?` の併合は行の順に依らず true を保つ。
+  /// `existsInHead` は porcelain v2 の HEAD 側 mode（`1`/`2` の `mH`、`u` の `m2`）から直接読む。`git add -N`・`DU` 競合・
+  /// 未追跡は false、`AA` 競合（ours あり）や `C.` コピーや `git rm --cached` の `1 D.` と `?` の併合（行順不問）は true。
   func testParsesExistsInHeadFromPorcelainV2Modes() {
     let status = parse([
       ordinary("A.", "added.txt", head: "000000"),
@@ -180,9 +182,10 @@ final class GitStatusTests: OrbeTestCase {
       ordinary("AD", "ad.txt", head: "000000"),
       ordinary("M.", "mod.txt", head: "100644"),
       renamed("R.", "ren.txt", head: "100644"), "orig.txt",
-      renamed("C.", "copy.txt", head: "000000"), "src.txt",
-      unmerged("uu.txt", xy: "UU", m2: "100644"),
-      unmerged("aa.txt", xy: "AA", m2: "000000"),
+      renamed("C.", "copy.txt", head: "100644"), "src.txt",
+      unmerged("uu.txt", xy: "UU", m1: "100644", m2: "100644"),
+      unmerged("aa.txt", xy: "AA", m1: "000000", m2: "100644"),
+      unmerged("du.txt", xy: "DU", m1: "100644", m2: "000000"),
       "? untracked.txt",
       "1 D. N... 100644 000000 000000 \(zero) \(zero) cached1.txt",
       "? cached1.txt",
@@ -194,9 +197,10 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertEqual(status.entries["ad.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["mod.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["ren.txt"]?.existsInHead, true)
-    XCTAssertEqual(status.entries["copy.txt"]?.existsInHead, false)
+    XCTAssertEqual(status.entries["copy.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["uu.txt"]?.existsInHead, true)
-    XCTAssertEqual(status.entries["aa.txt"]?.existsInHead, false)
+    XCTAssertEqual(status.entries["aa.txt"]?.existsInHead, true)
+    XCTAssertEqual(status.entries["du.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["untracked.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["cached1.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["cached2.txt"]?.existsInHead, true)

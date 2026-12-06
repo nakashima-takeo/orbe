@@ -29,7 +29,7 @@ extension EditorDiffTests {
   }
 
   /// パスは最後の `/` でフォルダとファイル名に分かれ、Changes の状態の字と「ファイルを開く」を押せるかは、その区分の行が決める。
-  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff だけ。
+  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff と「すべての変更」だけ。
   func testTheChangesHeaderComesFromTheRow() {
     let header = DiffFileHeader(
       key("Sources/App/a.swift", .workingTree),
@@ -41,6 +41,12 @@ extension EditorDiffTests {
     XCTAssertEqual(header.mark, .diskChanged)
     XCTAssertTrue(header.canOpenFile)
     XCTAssertNil(header.viewed, "Changes に確認済みは無い")
+
+    let allChanges = DiffFileHeader(
+      key("Sources/App/a.swift", .allChanges),
+      facts: .changes(file("Sources/App/a.swift", .added, opens: true), usesDocument: true),
+      mark: .unsaved)
+    XCTAssertEqual(allChanges.mark, .unsaved, "「すべての変更」も未保存・ディスク変更の印を出す")
 
     let removed = DiffFileHeader(
       key("gone.txt", .staged),

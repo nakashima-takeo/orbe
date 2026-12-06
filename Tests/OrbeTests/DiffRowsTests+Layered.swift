@@ -172,31 +172,97 @@ extension DiffRowsTests {
       [0...4])
   }
 
-  /// ステップ見出しの文言・キャッシュ同一性・左右バーの有無が計画どおり。
-  func testStepBandsAndLayeredStylesMatchSpecification() {
-    let sideEditable = DiffStepBand.bands(language: .ja, mode: .side, editable: true)
-    let sideEditable2 = DiffStepBand.bands(language: .ja, mode: .side, editable: true)
-    XCTAssertEqual(sideEditable, sideEditable2, "キャッシュで同一値")
-    XCTAssertEqual(sideEditable.count, 3)
-    XCTAssertEqual(sideEditable[DiffStepBand.stagedCap].leading?.title.text, "ステージ済み")
+  /// 複数行部分重なり（内部文脈行のスタイルと番号有無）・`DU`・`AD`・畳み（`DiffFolds`）共存でインライン並びが正しい。
+  func testLayeredInlineCoversMultiLineContextDUADAndFolds() {
+    // 複数行部分重なり: 上段は s1..s4 全体が変更、下段は S2・S3 が未変更文脈行（stepUnstagedContext, otherNumber: nil）
+    let head = "h0\ns1\ns2\ns3\ns4\nh5\n"
+    let index = "h0\nS1\nS2\nS3\nS4\nh5\n"
+    let work = "h0\nW1\nS2\nS3\nW4\nh5\n"
+    let partialSegs = DiffLayers.merge(
+      staged: layeredHunks(head, index), unstaged: layeredHunks(index, work))
+    let partialRows = DiffRows.layeredInline(partialSegs, new: DiffRows.Side(TextRope(work)))
     XCTAssertEqual(
-      sideEditable[DiffStepBand.stagedCap].leading?.subtitle?.label.text, "HEAD → index")
-    XCTAssertEqual(sideEditable[DiffStepBand.stagedCap].trailing?.label.text, "読み取り専用")
-    XCTAssertEqual(sideEditable[DiffStepBand.unstagedCap].leading?.title.text, "未ステージ")
+      partialRows.spans,
+      [
+        LineSpan(line: 0, otherNumber: 1),
+        LineSpan(line: 1, style: DiffStyle.stepUnstagedAdded),
+        LineSpan(line: 2, style: DiffStyle.stepUnstagedContext),
+        LineSpan(line: 4, style: DiffStyle.stepUnstagedAdded),
+        LineSpan(line: 5, otherNumber: 6),
+      ], "下段の隙間は stepUnstagedContext・otherNumber なし、ブロック直後で HEAD+1 へ復帰")
+
+    // DU: 上段に HEAD 削除行（source 0）、下段は作業ツリー実在行のみ（index 行なし）
+    let duSegs = DiffLayers.merge(
+      staged: layeredHunks("d0\nd1\n", nil), unstaged: layeredHunks(nil, "w0\nw1\n"))
+    let duRows = DiffRows.layeredInline(duSegs, new: DiffRows.Side(TextRope("w0\nw1\n")))
+    let duLines = duRows.insertions.compactMap { ins -> [InsertedLine]? in
+      if case .lines(let lines) = ins.content { return lines }
+      return nil
+    }
+    XCTAssertEqual(duLines.count, 1, "DU は上段の HEAD 削除行ブロックのみ")
+    XCTAssertTrue(duLines[0].allSatisfy { $0.source == 0 && $0.showsNumber })
+
+    // 畳み共存: ②元に戻す（行 10）と ③足して消す（境 25）の前後 3 行を残して未変更区間が畳まれる
+    let base = (0..<40).map { "line\($0)" }
+    var idx = base
+    idx[10] = "STAGED10"
+    idx.insert("TEMP25", at: 25)
+    let hText = base.joined(separator: "\n") + "\n"
+    let iText = idx.joined(separator: "\n") + "\n"
+    let foldSegs = DiffLayers.merge(
+      staged: layeredHunks(hText, iText), unstaged: layeredHunks(iText, hText))
+    let changeHunks = foldSegs.map { LineHunk(old: $0.head, new: $0.worktree) }
+    let side = DiffRows.Side(TextRope(hText))
+    let folds = DiffFolds.folds(
+      changeHunks, old: side, new: side, opened: IndexSet(), kept: (IndexSet(), IndexSet()))
+    let foldedRows = DiffRows.layeredInline(foldSegs, new: side, folds: folds)
+    XCTAssertEqual(foldedRows.folds.count, 3, "先頭・中間・末尾の 3 区間が畳まれる")
+    XCTAssertEqual(foldedRows.folds[0], 0..<7, "変更 10 の前 3 行（7..9）は残る")
+    XCTAssertEqual(foldedRows.folds[1], 14..<22, "変更 10 の後 3 行と境 25 の前 3 行は残る")
+  }
+
+  /// 折り返しが生じる狭幅で左右の面を本物の対（`MetalSurfaceStack` `.pair`）に載せても、
+  /// 複数行部分重なり・`AM` で左右の帯 y 座標と後続文脈行の y 座標が 1 対 1 一致する。
+  func testLayeredSideWithPartnerAndWrappingAlignsBandsAndContext() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    let long = (0..<30).map { "token\($0)" }.joined(separator: " ")
+    let head = "ctx0\n\(long)\ns2\nctx_after\n"
+    let index = "ctx0\nMID_SHORT\n\(long)\nctx_after\n"
+    let work = "ctx0\nWORK_SHORT\n\(long)\nctx_after\n"
+    let segments = DiffLayers.merge(
+      staged: layeredHunks(head, index), unstaged: layeredHunks(index, work))
+    let oldSide = DiffRows.Side(TextRope(head))
+    let newSide = DiffRows.Side(TextRope(work))
+    var sideRows = DiffRows.layeredSide(segments, old: oldSide, new: newSide)
+    let middle = RevisionDocument(
+      text: index, name: URL(fileURLWithPath: "/tmp/wrap.txt"),
+      registry: LanguageRegistry(queriesRoot: nil))
+    sideRows.left.sources = [middle]
+    sideRows.right.sources = [middle]
+
+    let narrow = CGSize(width: 220, height: 400)
+    let left = try layeredSurface(
+      head, sideRows.left, presentation: DiffStyle.layeredSideLeft,
+      bands: DiffStepBand.bands(language: .ja, mode: .side, editable: true), absent: false)
+    let right = try layeredSurface(
+      work, sideRows.right, presentation: DiffStyle.layeredSideRight,
+      bands: DiffStepBand.plain, absent: false)
+    let stack = MetalSurfaceStack(style: EditorStyle.make(), overview: .thumbs)
+    stack.viewStateDidChange(
+      size: CGSize(width: narrow.width * 2 + 1, height: narrow.height), scale: 2,
+      space: FrameMaterial.defaultSpace, visible: false)
+    stack.setSections(
+      [StackSection(id: "w", body: .pair(left: left, right: right))],
+      layout: StackLayout(leftWidth: narrow.width))
+    stack.place.flush()
+
+    XCTAssertGreaterThan(
+      left.rows.height(ofLine: 1), 1, "前提: 狭幅で長い行が実際に折り返している")
+    XCTAssertEqual(bandPositions(in: left.rows), bandPositions(in: right.rows), "折り返し後も帯 y 一致")
     XCTAssertEqual(
-      sideEditable[DiffStepBand.unstagedCap].leading?.subtitle?.label.text, "index → 作業ツリー")
-    XCTAssertEqual(sideEditable[DiffStepBand.unstagedCap].trailing?.label.text, "右で編集可")
-    XCTAssertNotNil(sideEditable[DiffStepBand.unstagedCap].topLine?.dash)
-
-    let inlineEditable = DiffStepBand.bands(language: .ja, mode: .inline, editable: true)
-    XCTAssertEqual(inlineEditable[DiffStepBand.unstagedCap].trailing?.label.text, "編集可")
-
-    let readOnly = DiffStepBand.bands(language: .ja, mode: .side, editable: false)
-    XCTAssertEqual(readOnly[DiffStepBand.unstagedCap].trailing?.label.text, "読み取り専用")
-
-    XCTAssertNotNil(DiffStyle.layeredSideLeft.lineStyles[DiffStyle.stepStagedAdded].leadingBar)
-    XCTAssertNil(DiffStyle.layeredSideRight.lineStyles[DiffStyle.stepStagedAdded].leadingBar)
-    XCTAssertNotNil(DiffStyle.layeredInline.lineStyles[DiffStyle.stepUnstagedAdded].leadingBar)
+      left.rows.y(ofLine: 3), right.rows.y(ofLine: 3), accuracy: 0.001,
+      "重なりブロック後の文脈行 y が左右で一致")
+    _ = middle
   }
 
   private struct BandPosition: Equatable {

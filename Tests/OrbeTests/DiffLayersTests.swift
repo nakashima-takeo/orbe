@@ -207,7 +207,35 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// ランダムな 3 版（HEAD・index・作業ツリー）の実 `LineDiff` 出力に対して、昇順・非重複・隙間整合の不変条件を検証する。
+  /// 置換（非純粋追加）の厳密内部への純粋挿入は分割されず `.overlap` になり、複数純粋追加を 1 つの大未ステージハンクが跨ぐときは
+  /// 内側を 1 つの `.overlap` へまとめて外側だけ `.staged` として残す。
+  func testReplacementInnerInsertionAndMultiPureAddOverlap() {
+    let rep = hunk(1..<3, 1..<4)
+    let innerIns = hunk(2..<2, 2..<3)
+    XCTAssertEqual(
+      DiffLayers.merge(staged: [rep], unstaged: [innerIns]),
+      [
+        DiffLayers.Segment(
+          head: 1..<3, index: 1..<4, worktree: 1..<5,
+          kind: .overlap(staged: [rep], unstaged: [innerIns]))
+      ])
+
+    let add1 = hunk(1..<1, 1..<4)
+    let add2 = hunk(2..<2, 5..<8)
+    let wide = hunk(3..<6, 3..<4)
+    XCTAssertEqual(
+      DiffLayers.merge(staged: [add1, add2], unstaged: [wide]),
+      [
+        DiffLayers.Segment(head: 1..<1, index: 1..<3, worktree: 1..<3, kind: .staged),
+        DiffLayers.Segment(
+          head: 1..<2, index: 3..<6, worktree: 3..<4,
+          kind: .overlap(staged: [hunk(1..<1, 3..<4), hunk(2..<2, 5..<6)], unstaged: [wide])),
+        DiffLayers.Segment(head: 2..<2, index: 6..<8, worktree: 4..<6, kind: .staged),
+      ])
+  }
+
+  /// ランダムな 3 版（HEAD・index・作業ツリー）の実 `LineDiff` 出力に対して、昇順・非重複・隙間整合・
+  /// セグメント外テキスト一致・元ハンク完全保存の不変条件を検証する。
   func testRandomThreeWayDiffsSatisfyInvariants() {
     var rng = SplitMix(seed: 42)
     let vocab = ["a", "b", "c", "d", "e", "f"]
@@ -224,14 +252,29 @@ final class DiffLayersTests: OrbeTestCase {
       let staged = LineDiff.hunks(old: headRope, new: indexRope, limit: EditorDiff.hunkLimit)
       let unstaged = LineDiff.hunks(old: indexRope, new: workRope, limit: EditorDiff.hunkLimit)
       let segments = DiffLayers.merge(staged: staged, unstaged: unstaged)
-      verifyInvariants(segments, headLines: headRope.lineCount, workLines: workRope.lineCount)
+      verifyInvariants(
+        segments,
+        texts: ThreeTexts(head: head, index: index, work: worktree),
+        original: (staged, unstaged),
+        headLines: headRope.lineCount, workLines: workRope.lineCount)
     }
   }
 
+  private struct ThreeTexts {
+    let head: [String]
+    let index: [String]
+    let work: [String]
+  }
+
   private func verifyInvariants(
-    _ segments: [DiffLayers.Segment], headLines: Int, workLines: Int
+    _ segments: [DiffLayers.Segment],
+    texts: ThreeTexts,
+    original: (staged: [LineHunk], unstaged: [LineHunk]),
+    headLines: Int, workLines: Int
   ) {
     var prev = (h: 0, i: 0, w: 0)
+    var outStaged: [LineHunk] = []
+    var outUnstaged: [LineHunk] = []
     for seg in segments {
       let gapH = seg.head.lowerBound - prev.h
       let gapI = seg.index.lowerBound - prev.i
@@ -239,22 +282,48 @@ final class DiffLayersTests: OrbeTestCase {
       XCTAssertGreaterThanOrEqual(gapH, 0)
       XCTAssertEqual(gapH, gapI, "セグメント間の HEAD と index の隙間が一致")
       XCTAssertEqual(gapI, gapW, "セグメント間の index と worktree の隙間が一致")
-      if case .overlap(let sHunks, let uHunks) = seg.kind {
+      for step in 0..<gapH where prev.h + step < texts.head.count {
+        XCTAssertEqual(texts.head[prev.h + step], texts.index[prev.i + step], "セグメント外 HEAD==index")
+        XCTAssertEqual(texts.index[prev.i + step], texts.work[prev.w + step], "セグメント外 index==work")
+      }
+      switch seg.kind {
+      case .staged:
+        appendCoalescingPureAdd(LineHunk(old: seg.head, new: seg.index), to: &outStaged)
+      case .unstaged:
+        outUnstaged.append(LineHunk(old: seg.index, new: seg.worktree))
+      case .overlap(let sHunks, let uHunks):
         var (hPos, iPos) = (seg.head.lowerBound, seg.index.lowerBound)
         for s in sHunks {
           XCTAssertEqual(s.oldLines.lowerBound - hPos, s.newLines.lowerBound - iPos)
           (hPos, iPos) = (s.oldLines.upperBound, s.newLines.upperBound)
+          appendCoalescingPureAdd(s, to: &outStaged)
         }
         XCTAssertEqual(seg.head.upperBound - hPos, seg.index.upperBound - iPos)
         var (iPos2, wPos) = (seg.index.lowerBound, seg.worktree.lowerBound)
         for u in uHunks {
           XCTAssertEqual(u.oldLines.lowerBound - iPos2, u.newLines.lowerBound - wPos)
           (iPos2, wPos) = (u.oldLines.upperBound, u.newLines.upperBound)
+          outUnstaged.append(u)
         }
         XCTAssertEqual(seg.index.upperBound - iPos2, seg.worktree.upperBound - wPos)
       }
       prev = (seg.head.upperBound, seg.index.upperBound, seg.worktree.upperBound)
     }
     XCTAssertEqual(headLines - prev.h, workLines - prev.w, "末尾の未変更行数が一致")
+    XCTAssertEqual(outStaged, original.staged, "分割片を再結合した staged ハンク列が元入力と完全一致")
+    XCTAssertEqual(outUnstaged, original.unstaged, "出力された unstaged ハンク列が元入力と完全一致")
+  }
+
+  private func appendCoalescingPureAdd(_ hunk: LineHunk, to list: inout [LineHunk]) {
+    if let last = list.last,
+      last.oldLines.isEmpty, hunk.oldLines.isEmpty,
+      last.oldLines.lowerBound == hunk.oldLines.lowerBound,
+      last.newLines.upperBound == hunk.newLines.lowerBound
+    {
+      list[list.count - 1] = LineHunk(
+        old: last.oldLines, new: last.newLines.lowerBound..<hunk.newLines.upperBound)
+    } else {
+      list.append(hunk)
+    }
   }
 }
