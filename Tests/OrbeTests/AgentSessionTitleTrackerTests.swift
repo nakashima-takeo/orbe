@@ -203,6 +203,9 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     XCTAssertEqual(log[dormant.id], [.found("Dorm1")], "休眠タブは refreshIfTracked されない")
     XCTAssertEqual(log[switched.id], [.absent], "reconcile 前の別 sessionId 切替では二重読取しない")
 
+    tracker.reconcile(tabs: [sentinel, dormant, switched, claude])
+    pumpMain(until: { log[switched.id]?.last == .found("Sw2") }, "切替後の reconcile で新セッションを即時解決")
+
     // 推測ディレクトリ外に作られた claude JSONL を refreshIfTracked で発見→実パス監視へ張り替え。
     let actualClaude = roots.claudeProjectsDir
       .appendingPathComponent("-actual-other-dir", isDirectory: true)

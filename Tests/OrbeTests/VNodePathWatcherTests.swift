@@ -139,4 +139,43 @@ final class VNodePathWatcherTests: OrbeTestCase {
     close(fd)
     pumpMain(until: { self.queue.sync { targetCount > afterAppear } }, "昇格後のファイル追記を検知")
   }
+
+  /// ファイル監視・祖先ディレクトリ監視とも `FD_CLOEXEC` 付きで fd を開き、子プロセスへ継承させない。
+  func testWatchDescriptorsSetCloseOnExecForFileAndAncestor() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("cloexec-dir", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let file = dir.appendingPathComponent("existing.pbtxt")
+    try Data("v1".utf8).write(to: file)
+    let missing = dir.appendingPathComponent("missing/target.pbtxt")
+
+    _ = startWatcher(path: file.path) {}
+    _ = startWatcher(path: missing.path) {}
+
+    let fileFds = try openDescriptorsMatching(path: file.path)
+    let ancestorFds = try openDescriptorsMatching(path: dir.path)
+    XCTAssertFalse(fileFds.isEmpty, "ファイル監視 fd が開かれている")
+    XCTAssertFalse(ancestorFds.isEmpty, "祖先ディレクトリ監視 fd が開かれている")
+    for fd in fileFds + ancestorFds {
+      let flags = fcntl(fd, F_GETFD)
+      XCTAssertGreaterThanOrEqual(flags, 0)
+      XCTAssertNotEqual(flags & FD_CLOEXEC, 0, "監視 fd(\(fd)) に FD_CLOEXEC が付いていない")
+    }
+  }
+
+  private func openDescriptorsMatching(path: String) throws -> [Int32] {
+    var target = stat()
+    XCTAssertEqual(stat(path, &target), 0)
+    let probe = open(path, O_RDONLY | O_CLOEXEC)
+    XCTAssertGreaterThanOrEqual(probe, 0)
+    close(probe)
+    let upper = max(probe + 64, 512)
+    var matched: [Int32] = []
+    for fd in Int32(0)..<upper {
+      var st = stat()
+      if fstat(fd, &st) == 0, st.st_dev == target.st_dev, st.st_ino == target.st_ino {
+        matched.append(fd)
+      }
+    }
+    return matched
+  }
 }
