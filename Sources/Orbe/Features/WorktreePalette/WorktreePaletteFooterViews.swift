@@ -302,7 +302,6 @@ private struct WorktreeCleanActionButton: View {
           .strokeBorder(borderColor, lineWidth: Theme.Stroke.hairline)
       )
       .opacity(enabled ? 1 : Theme.Opacity.disabled)
-      .contentShape(RoundedRectangle(cornerRadius: 5))
   }
 
   private var fill: Color {
