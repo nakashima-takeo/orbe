@@ -943,6 +943,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmFailureShallow
   case editorScmFailureConflictsRemain
   case editorScmFailureContentMismatch
+  case editorScmFailureUnsupportedForPartial
   case editorScmFailureNetworkBusy
   case editorScmFailureRewriteDuringNetwork
   case editorScmFailurePushDuringRewrite
