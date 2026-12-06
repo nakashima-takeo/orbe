@@ -215,6 +215,42 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
   }
 
+  /// モデル自身の `query` 書き換えは描画更新で `onQueryChanged` へ跳ね返らずフィルターを維持し、フィルター中の
+  /// `Space` は検索欄へ空白を入れずにチップを切り替える（リピート無視）。検索欄（overlay）のクリックで一覧へ戻り、
+  /// 以降の `Space` は検索欄へ空白を打つ。
+  ///
+  /// モデル自身の `query` 書き換えが跳ね返ってよい場合は無いため、その 1 点には対のテストを置けない。跳ね返るなら
+  /// `flush` の 1 回の更新で `.list` へ落ちる前提（`WorktreePaletteCard` に `.onChange(of: model.query)` を戻すと
+  /// 落ちることを確認済み。query 変更の届け方を変えたときは確かめ直す）。
+  func testFilterSpaceAndProgrammaticQueryKeepFilterUntilFieldClickReturnsToList() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    placeOffscreen(window)
+    let content = try XCTUnwrap(window.contentView)
+
+    type("22", into: window)
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: 打鍵直後の ↑ でフィルターへ移る")
+
+    model.query = "221"
+    model.focusFilter(.assigned)
+    flush(window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "モデル自身の query 更新が跳ね返らない")
+
+    send(49, " ", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space でチップがオンになる")
+    XCTAssertEqual(model.query, "221", "フィルター中の Space は検索欄に空白を入れない")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+
+    send(49, " ", repeating: true, to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space のリピートは再切替しない")
+
+    click(NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24), in: window)
+    XCTAssertEqual(model.activePane, .list, "検索欄クリックで一覧へ戻る")
+    send(49, " ", to: window)
+    XCTAssertEqual(model.query, "221 ", "一覧復帰後の Space は空白を打つ（同期入力の対）")
+  }
+
   private func firstScrollView(in root: NSView) -> NSScrollView? {
     if let scroll = root as? NSScrollView { return scroll }
     for subview in root.subviews {
