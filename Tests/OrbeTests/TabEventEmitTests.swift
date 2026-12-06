@@ -29,12 +29,11 @@ final class TabEventEmitTests: OrbeTestCase {
     armWait(id: id, kinds: [kind], tabId: tabId)
   }
 
-  func armWait(id: Int, kinds: [String], tabId: Int?, after: Int? = nil) -> ControlWire {
+  func armWait(id: Int, kinds: [String], tabId: Int?) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)
     wire = w
     var params: [String: Any] = ["kinds": kinds]
     if let tabId { params["tabId"] = tabId }
-    if let after { params["after"] = after }
     w.send(["jsonrpc": "2.0", "id": id, "method": "wait_for_event", "params": params])
     w.barrier()
     return w

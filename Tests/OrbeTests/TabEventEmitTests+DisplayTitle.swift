@@ -163,22 +163,75 @@ extension TabEventEmitTests {
       event(w.nextResponse())?["value"] as? String, "old-home",
       "基準が再同期されていれば旧ベース名への変更も実変化として発火する")
 
-    // タブ閉鎖後・workspace 閉鎖後は残存参照を変更しても発火しない。
-    let bgTab = try XCTUnwrap(wc.workspaces[1].tabs.first)
+    // タブ閉鎖後・workspace 閉鎖後は残存参照を変更しても発火しない（ws を生かして removeLastEmittedTitles を通す）。
+    let bgWorkspace = wc.workspaces[1]
+    let bgTab = try XCTUnwrap(bgWorkspace.tabs.first)
     wc.closeTab(homeTab, origin: .controlAPI)
-    wc.closeWorkspace(1, origin: .controlAPI)
-    _ = armWait(id: 2, kinds: ["title"], tabId: nil)
-    homeTab.surface.title = "after-tab-close"
-    bgTab.surface.title = "after-ws-close"
+    withExtendedLifetime(bgWorkspace) {
+      wc.closeWorkspace(1, origin: .controlAPI)
+      _ = armWait(id: 2, kinds: ["title"], tabId: nil)
+      homeTab.surface.title = "after-tab-close"
+      bgTab.surface.title = "after-ws-close"
+      w.barrier()
+    }
+  }
+
+  /// OSC 7（`currentPwd`）更新時、旧 `pwd` と同値のフォールバックタイトルは無音消去して偽 `.title` や
+  /// 256 バイト超パス時の残留を防ぎつつ、本物のアプリ報告タイトルは保持する。
+  func testOsc7PwdUpdateClearsFallbackTitleSilentlyWithoutDroppingAppTitle() throws {
+    let wc = try makeBackgroundController(
+      bgRoot: "/tmp/proj",
+      tabs: [TabState(cwd: "/tmp/proj/aa/app", agent: nil, explicitTitle: nil)])
+    let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
+    tab.surface.currentPwd = "/tmp/proj/aa/app"
+    tab.surface.title = "/tmp/proj/aa/app"
+
+    // 派生名不変な cd（ともに p/a/app）では偽の .title イベントを出さない。
+    let w = armWait(id: 1, kinds: ["title"], tabId: tab.id)
+    tab.surface.currentPwd = "/tmp/proj/ab/app"
     w.barrier()
+    XCTAssertEqual(tab.surface.title, "", "旧 pwd 同値のフォールバックタイトルは無音消去される")
+
+    // 本物のアプリ報告タイトル（oldPwd と不一致）は cd で消さず、そのまま待機 id:1 を消費する（対の肯定）。
+    tab.surface.title = "vim"
+    XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "vim")
+    _ = armWait(id: 2, kinds: ["title"], tabId: tab.id)
+    tab.surface.currentPwd = "/tmp/proj/other"
+    w.barrier()
+    XCTAssertEqual(tab.surface.title, "vim")
+    XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "vim")
+
+    // pwd フォールバックへ戻して待機 id:2 を消費し、256B 超の cd で旧生パスが偽 emit / 残留しないことを確認。
+    tab.surface.title = "/tmp/proj/other"
+    XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "p/other")
+    let longDir = String(repeating: "a", count: 260)
+    let longPwd = "/tmp/proj/deep/\(longDir)"
+    _ = armWait(id: 3, kinds: ["pwd", "title"], tabId: tab.id)
+    tab.surface.currentPwd = longPwd
+    let pwdEvent = try XCTUnwrap(event(w.nextResponse()))
+    XCTAssertEqual(pwdEvent["kind"] as? String, "pwd")
+    XCTAssertEqual(pwdEvent["value"] as? String, longPwd)
+    let pwdSeq = try XCTUnwrap(pwdEvent["seq"] as? Int)
+    w.send([
+      "jsonrpc": "2.0", "id": 4, "method": "wait_for_event",
+      "params": ["kinds": ["pwd", "title"], "tabId": tab.id, "after": pwdSeq],
+    ])
+    let titleEvent = try XCTUnwrap(event(w.nextResponse()))
+    let expectedDerived = "p/d/\(longDir)"
+    XCTAssertEqual(titleEvent["kind"] as? String, "title")
+    XCTAssertEqual(titleEvent["value"] as? String, expectedDerived)
+    XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), expectedDerived)
   }
 
   /// 休眠復元タブは `WindowController()` 起動だけで会話名が自動解決され、
-  /// 稼働中タブは `controlReportAgent`（`done`）でローカル記録の更新が即時反映される。
+  /// 稼働中タブは監視対象外の `claude` JSONL でも `controlReportAgent`（`done`）経由の
+  /// `refreshIfTracked` 配線で即時反映される。
   func testRestoredDormantTabResolvesAutomaticallyAndReportAgentRefreshesLiveTab() throws {
     let roots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
     try FileManager.default.createDirectory(
       at: roots.agyAnnotationsDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+      at: roots.claudeProjectsDir, withIntermediateDirectories: true)
     try Data("title: \"Restored Agy\"\n".utf8).write(
       to: roots.agyAnnotationsDir.appendingPathComponent("ag-r.pbtxt"))
     try Data("{\"id\":\"cx-1\",\"thread_name\":\"Codex Initial\"}\n".utf8).write(
@@ -189,31 +242,39 @@ extension TabEventEmitTests {
         cwd: "/tmp/proj", agent: AgentSession(command: "agy", sessionId: "ag-r"),
         explicitTitle: nil),
       TabState(cwd: "/tmp/proj", agent: nil, explicitTitle: nil),
+      TabState(cwd: "/tmp/proj", agent: nil, explicitTitle: nil),
     ])
     let dormant = wc.workspaces[1].tabs[0]
-    let live = wc.workspaces[1].tabs[1]
+    let codexTab = wc.workspaces[1].tabs[1]
+    let claudeTab = wc.workspaces[1].tabs[2]
 
     pumpMain(
       until: { dormant.displayTitle(workspaceRoot: "/tmp/proj") == "Restored Agy" },
       "休眠タブが起動復元で自動解決される")
     XCTAssertEqual(try listTabTitle(wc, tabId: dormant.id), "Restored Agy")
 
+    // 同バッチで codex と未作成 claude を追跡開始し、codex 解決で初回 reconcile 完了を確定させる。
     wc.controlReportAgent(
-      tab: live, report: AgentHookReport(agent: "codex", state: "working", sessionId: "cx-1"))
+      tab: codexTab, report: AgentHookReport(agent: "codex", state: "working", sessionId: "cx-1"))
+    wc.controlReportAgent(
+      tab: claudeTab,
+      report: AgentHookReport(agent: "claude", state: "working", sessionId: "cl-live"))
     wc.flushChrome()
     pumpMain(
-      until: { live.displayTitle(workspaceRoot: "/tmp/proj") == "Codex Initial" },
-      "初回 sessionId 確定で解決される")
+      until: { codexTab.displayTitle(workspaceRoot: "/tmp/proj") == "Codex Initial" },
+      "初回 sessionId 確定の reconcile 完了")
 
-    let w = armWait(id: 1, kinds: ["title"], tabId: live.id)
-    try Data(
-      "{\"id\":\"cx-1\",\"thread_name\":\"Codex Initial\"}\n{\"id\":\"cx-1\",\"thread_name\":\"Codex Done\"}\n"
-        .utf8
-    ).write(to: roots.codexSessionIndexURL, options: .atomic)
+    // 推測ディレクトリ（-tmp-proj）外へ遅延作成し、VNodePathWatcher 非発火の条件で hook 配線を独立検証する。
+    let otherDir = roots.claudeProjectsDir.appendingPathComponent("-other-dir", isDirectory: true)
+    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    try Data("{\"type\":\"ai-title\",\"aiTitle\":\"Claude Done\"}\n".utf8).write(
+      to: otherDir.appendingPathComponent("cl-live.jsonl"), options: .atomic)
+
+    let w = armWait(id: 1, kinds: ["title"], tabId: claudeTab.id)
     wc.controlReportAgent(
-      tab: live, report: AgentHookReport(agent: "codex", state: "done", sessionId: "cx-1"))
+      tab: claudeTab, report: AgentHookReport(agent: "claude", state: "done", sessionId: "cl-live"))
 
-    XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "Codex Done")
-    XCTAssertEqual(try listTabTitle(wc, tabId: live.id), "Codex Done")
+    XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "Claude Done")
+    XCTAssertEqual(try listTabTitle(wc, tabId: claudeTab.id), "Claude Done")
   }
 }
