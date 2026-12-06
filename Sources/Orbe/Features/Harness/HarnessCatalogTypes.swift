@@ -1,0 +1,204 @@
+import Foundation
+
+enum HarnessTrustState: String, Equatable, Sendable {
+  case trusted
+  case untrusted
+}
+
+enum HarnessUntrustedReason: Equatable, Sendable {
+  case notRecorded
+  case digestChanged
+  case storeUnavailable
+}
+
+enum HarnessEntryValidity: String, Equatable, Sendable {
+  case valid
+  case invalid
+}
+
+enum HarnessOverrideStatus: Equatable, Sendable {
+  case none
+  case overridesUser
+  case overriddenByRepository
+  case overrideCandidate
+  case protectedFromCandidate
+}
+
+enum HarnessReferenceHoldReason: Equatable, Hashable, Sendable {
+  case untrustedRepositoryEntry
+  case invalidRepositoryEntry
+  case invalidUserEntry
+  case layerUnavailable(HarnessRoleSource)
+}
+
+struct HarnessSkillIdentity: Hashable, Codable, Equatable, Sendable {
+  let name: String
+  let source: HarnessRoleSource
+}
+
+struct HarnessResolvedReference: Equatable, Hashable, Sendable {
+  let name: String
+  let source: HarnessRoleSource
+}
+
+struct HarnessHeldReference: Equatable, Hashable, Sendable {
+  let name: String
+  let reason: HarnessReferenceHoldReason
+}
+
+struct HarnessRawSkillEntry: Equatable, Sendable {
+  let name: String
+  let source: HarnessRoleSource
+  let directoryPath: String
+  let filePath: String
+  let description: String?
+  let body: String?
+  let digestSHA256: String?
+  let diagnostics: [HarnessCatalogDiagnostic]
+}
+
+struct HarnessRawRoleEntry: Equatable, Sendable {
+  let name: String
+  let source: HarnessRoleSource
+  let filePath: String
+  let description: String?
+  let body: String?
+  let allowedSkills: [String]
+  let allowedRoles: [String]
+  let digestSHA256: String?
+  let diagnostics: [HarnessCatalogDiagnostic]
+}
+
+struct HarnessRawCatalogInput: Equatable, Sendable {
+  let repositoryTarget: HarnessRepositoryTarget?
+  let workspaceId: UUID?
+  let userSkills: [HarnessRawSkillEntry]
+  let userRoles: [HarnessRawRoleEntry]
+  let repositorySkills: [HarnessRawSkillEntry]
+  let repositoryRoles: [HarnessRawRoleEntry]
+  let userSkillsIncomplete: Bool
+  let userRolesIncomplete: Bool
+  let repositorySkillsIncomplete: Bool
+  let repositoryRolesIncomplete: Bool
+  let layerDiagnostics: [HarnessCatalogLayerDiagnostic]
+
+  init(
+    repositoryTarget: HarnessRepositoryTarget? = nil,
+    workspaceId: UUID? = nil,
+    userSkills: [HarnessRawSkillEntry] = [],
+    userRoles: [HarnessRawRoleEntry] = [],
+    repositorySkills: [HarnessRawSkillEntry] = [],
+    repositoryRoles: [HarnessRawRoleEntry] = [],
+    userSkillsIncomplete: Bool = false,
+    userRolesIncomplete: Bool = false,
+    repositorySkillsIncomplete: Bool = false,
+    repositoryRolesIncomplete: Bool = false,
+    layerDiagnostics: [HarnessCatalogLayerDiagnostic] = []
+  ) {
+    self.repositoryTarget = repositoryTarget
+    self.workspaceId = workspaceId
+    self.userSkills = userSkills
+    self.userRoles = userRoles
+    self.repositorySkills = repositorySkills
+    self.repositoryRoles = repositoryRoles
+    self.userSkillsIncomplete = userSkillsIncomplete
+    self.userRolesIncomplete = userRolesIncomplete
+    self.repositorySkillsIncomplete = repositorySkillsIncomplete
+    self.repositoryRolesIncomplete = repositoryRolesIncomplete
+    self.layerDiagnostics = layerDiagnostics
+  }
+}
+
+struct HarnessSkillCatalogEntry: Equatable, Sendable {
+  let identity: HarnessSkillIdentity
+  let directoryPath: String
+  let filePath: String
+  let description: String?
+  let body: String?
+  let digestSHA256: String?
+  let trustState: HarnessTrustState
+  let untrustedReason: HarnessUntrustedReason?
+  let validity: HarnessEntryValidity
+  let diagnostics: [HarnessCatalogDiagnostic]
+  let isActive: Bool
+  let canTrust: Bool
+  let overrideStatus: HarnessOverrideStatus
+
+  var name: String { identity.name }
+  var source: HarnessRoleSource { identity.source }
+}
+
+struct HarnessRoleCatalogEntry: Equatable, Sendable {
+  let identity: HarnessRoleIdentity
+  let filePath: String
+  let description: String?
+  let body: String?
+  let allowedSkillNames: [String]
+  let allowedRoleNames: [String]
+  let digestSHA256: String?
+  let trustState: HarnessTrustState
+  let untrustedReason: HarnessUntrustedReason?
+  let validity: HarnessEntryValidity
+  let diagnostics: [HarnessCatalogDiagnostic]
+  let isActive: Bool
+  let canTrust: Bool
+  let overrideStatus: HarnessOverrideStatus
+  let resolvedSkills: [HarnessResolvedReference]
+  let heldSkills: [HarnessHeldReference]
+  let resolvedRoles: [HarnessResolvedReference]
+  let heldRoles: [HarnessHeldReference]
+  let assignmentResolution: HarnessResolvedRoleAssignment
+
+  var name: String { identity.name }
+  var source: HarnessRoleSource { identity.source }
+}
+
+/// 設定画面向けの全件ビュー。未信頼・不正・上書き候補・保留参照・層診断をすべて保持する。
+struct HarnessCatalogFullView: Equatable, Sendable {
+  let repositoryTarget: HarnessRepositoryTarget?
+  let isConfigAvailable: Bool
+  let configUnavailableReason: String?
+  let skills: [HarnessSkillCatalogEntry]
+  let roles: [HarnessRoleCatalogEntry]
+  let layerDiagnostics: [HarnessCatalogLayerDiagnostic]
+  let userSkillsIncomplete: Bool
+  let userRolesIncomplete: Bool
+  let repositorySkillsIncomplete: Bool
+  let repositoryRolesIncomplete: Bool
+
+  var untrustedSkillCount: Int {
+    skills.filter { $0.source == .repository && $0.trustState == .untrusted }.count
+  }
+
+  var untrustedRoleCount: Int {
+    roles.filter { $0.source == .repository && $0.trustState == .untrusted }.count
+  }
+}
+
+struct HarnessRuntimeSkill: Equatable, Sendable {
+  let definition: HarnessSkillDefinition
+  let description: String
+  let source: HarnessRoleSource
+  let overridesUser: Bool
+
+  var name: String { definition.name }
+}
+
+struct HarnessRuntimeRole: Equatable, Sendable {
+  let definition: HarnessRoleDefinition
+  let description: String
+  let overridesUser: Bool
+  let resolvedSkills: [HarnessResolvedReference]
+  let resolvedRoles: [HarnessResolvedReference]
+  let heldSkills: [HarnessHeldReference]
+  let heldRoles: [HarnessHeldReference]
+
+  var identity: HarnessRoleIdentity { definition.identity }
+  var name: String { definition.name }
+  var source: HarnessRoleSource { definition.source }
+}
+
+struct HarnessCatalog: Equatable, Sendable {
+  let full: HarnessCatalogFullView
+  let runtime: HarnessCatalogRuntimeView
+}
