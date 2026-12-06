@@ -19,7 +19,7 @@ extension TerminalTabTests {
   /// cwd の報告（OSC 7）は上位へ知らせるだけで、所属は変えない（付け替えは `WindowController` が新しい根から決める）。
   func testPwdChangeNotifiesWithoutMovingTheGroup() throws {
     let root = try gitRoot()
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     let group = tab.group
     let key = tab.groupKey
     var notified = false

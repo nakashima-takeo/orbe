@@ -4,7 +4,7 @@ import AppKit
 /// キー K のタブの所属」で引く（表を持たない——連の隣接は `SessionStore` が保証する）。
 extension WindowController {
   /// `ws` の中で、`excluding` 以外のキー `key` のタブが属する連。無ければ nil。
-  func group(forKey key: String, in ws: Workspace, excluding: TerminalTab? = nil) -> TabGroup? {
+  func group(forKey key: String, in ws: Workspace, excluding: WorkspaceTab? = nil) -> TabGroup? {
     ws.tabs.first { $0 !== excluding && $0.groupKey == key }?.group
   }
 
@@ -39,7 +39,7 @@ extension WindowController {
   /// 新しい連）へ移る。元の連の最後のタブなら、行き先が無ければ連ごとキーを付け替え、あれば元のエディターの開いている
   /// 文書を行き先へ移して連を畳む（diff は移らない → `TabGroup.absorb`）。エディターで見せているかは窓の状態なので変わらず、
   /// 付け替えの後の照合が行き先の器へ写す。
-  func moveToGroup(_ tab: TerminalTab, key: String) {
+  func moveToGroup(_ tab: WorkspaceTab, key: String) {
     guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else { return }
     let old = tab.group
     let dest = group(forKey: key, in: ws, excluding: tab)

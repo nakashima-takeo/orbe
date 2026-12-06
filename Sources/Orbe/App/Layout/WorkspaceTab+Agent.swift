@@ -1,8 +1,8 @@
 import AppKit
 
 /// タブのエージェント状態の読み（タブグリフ向け）と、`idle` への書き戻しの入口。
-/// スロットの所有・変異・永続は本体（`TerminalTab`）が持つ（書き戻しの実体は `settleReport`）。
-extension TerminalTab {
+/// スロットの所有・変異・永続は本体（`WorkspaceTab`）が持つ（書き戻しの実体は `settleReport`）。
+extension WorkspaceTab {
   /// タブグリフに出す状態種別（規則は `AgentStateIcon.tabKind`）。
   var agentStateKind: AgentStateIcon.Kind? { AgentStateIcon.tabKind(state: agentState) }
 

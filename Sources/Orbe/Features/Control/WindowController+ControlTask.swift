@@ -107,7 +107,7 @@ extension WindowController {
   /// agent が作業中を報告しているとき（agent が自分のターンの中で付けた）だけ——人がシェルから打った条件や、終了を報告
   /// しない agent が去った後のタブからの条件を、その会話のものとして残さない（追加者と同じ規則）。agent が自分で書いた
   /// 値は使わない。
-  private func locate(_ request: WaitConditionRequest, caller: TerminalTab?)
+  private func locate(_ request: WaitConditionRequest, caller: WorkspaceTab?)
     -> WaitConditionRequest
   {
     var request = request

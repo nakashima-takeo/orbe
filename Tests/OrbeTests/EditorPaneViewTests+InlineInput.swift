@@ -22,7 +22,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testTypedNameAndReturnCreateTheFileOpenItAndFocusTheTextSurface() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     window.makeFirstResponder(nil)
@@ -43,7 +43,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testEscapeCancelsTheInputAndReturnsTheFocusToThePane() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
@@ -62,7 +62,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
   /// 入力欄は面の配下なので、入力中も chrome キーは面が先取りして上位へ届き、通常の打鍵は入力欄に入る。
   func testChromeKeysStillWorkWhileTheInputHasTheFocus() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     var commands: [WindowCommand] = []
@@ -80,7 +80,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
   /// 入力欄の外（端末）を押して抜ければ取り消しになるが、焦点はそこに居るので面へ引き戻さない。
   func testLeavingTheInputForAnotherViewCancelsWithoutPullingTheFocusBack() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
@@ -109,7 +109,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
   /// 入力中に別種の「新規」を押すと、前の入力欄が焦点を手放し、新しい入力行が焦点を取って打鍵が入る。
   func testSwitchingTheKindWhileTypingFocusesTheNewInput() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
 
@@ -130,7 +130,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
   /// すべて折りたたむ）、焦点は面に残らず文書のテキスト面へ移る。
   func testInputEndingBeforeTheRowTakesFocusHandsTheFocusToTheTextSurface() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
@@ -155,7 +155,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
         withIntermediateDirectories: true)
     }
     let deep = try caseFile("d19/deep.txt", "x")
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900, height: 240)
     let scroll = try XCTUnwrap(scrollView(in: pane.sideHost))

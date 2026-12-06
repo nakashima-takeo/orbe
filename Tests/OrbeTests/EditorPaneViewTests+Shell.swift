@@ -17,7 +17,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
   /// 居た焦点は面の行き先（文書のテキスト面）へ移る。
   func testInlineInputIsRecreatedPerRequestAndEndsWhenItsStateDrops() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
@@ -70,7 +70,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
     let a = try caseFile("a.swift", "a")
     let b = try caseFile("b.md", "b")
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     window.makeFirstResponder(nil)
@@ -110,7 +110,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
   /// 空状態でも骨（上のバー・左の列）はクリックを自分で受け、本体だけが面自身に固定される。
   func testEmptyStateFixesOnlyTheBodyToThePane() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 900)
 
@@ -127,7 +127,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
   /// ツリーとプロジェクト検索は pane が窓に付いて隠れていない間だけ根のサービスを握る——祖先（面の clip・連の器）が隠れても
   /// 降りる。
   func testTreeAndProjectSearchHoldTheRootServiceOnlyWhileVisible() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     XCTAssertFalse(pane.tree.isLive, "窓に付く前は握らない")
     XCTAssertFalse(pane.projectSearch.isLive)
@@ -161,7 +161,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
   /// 連の根が変われば（cd）新しい根のツリーになり、握っていたなら握り直す。
   func testChangingTheRootRebuildsTheTree() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 900)
     let before = pane.tree
@@ -178,7 +178,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
   /// 文書をアクティブにするとツリーがその行を選択する。
   func testShellMirrorsTheSessionAndRevealsTheActiveDocument() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 900)
 

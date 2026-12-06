@@ -67,7 +67,7 @@ final class EditorPaneViewGutterTests: OrbeTestCase {
   /// 透過設定のタブで、最初の文書を開く・サイドバーを引く・文書を閉じる、のどれでも地は 1 枚（二重にも空にも
   /// ならない）で、行番号の列（行の中・上端の余白・文書の直下・文書より下）も本体の地と同じ濃度。
   func testGroundStaysSingleLayeredAsTheBodyRectMoves() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor

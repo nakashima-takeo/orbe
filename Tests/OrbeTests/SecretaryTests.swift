@@ -39,7 +39,7 @@ final class SecretaryTests: OrbeTestCase {
     return wc
   }
 
-  func homeTabs(_ wc: WindowController) throws -> [TerminalTab] {
+  func homeTabs(_ wc: WindowController) throws -> [WorkspaceTab] {
     try XCTUnwrap(wc.workspaces.first { $0.id == homeId }).tabs
   }
 

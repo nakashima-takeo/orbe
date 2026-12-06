@@ -56,7 +56,7 @@ extension EditorDiffTests {
   /// 決まる（制御 API が、窓に載っていない連に diff を開く・⌘E で閉じている間に窓の幅が変わる）。
   func testADiffShowsTheModeOfTheBodyOnceTheFaceIsVisible() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     addTeardownBlock { withExtendedLifetime(tab) {} }
     try tab.group.openDiff(id("a.txt", .workingTree))
     let window = hostEditor(tab, width: Self.sideWidth)

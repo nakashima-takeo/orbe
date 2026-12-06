@@ -11,7 +11,7 @@ extension WindowController {
   /// 連の最後のタブが閉じたときは黙って捨てる。応答が返るまでにタブが消えて
   /// いれば（シェル終了）何もしない。`runModal` は使わない——`tab.close` は main-queue のブロックから
   /// 届き、その中のモーダルは端末描画と制御 API を止める（`WindowController+Quit` の注記）。
-  func closeTab(_ tab: TerminalTab?, origin: TabCloseOrigin) {
+  func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
     guard let tab else { return }
     let unsaved =
       origin == .gesture && isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
@@ -26,7 +26,7 @@ extension WindowController {
   }
 
   /// タブが、所属の workspace の中で連の最後の 1 枚か。
-  private func isLastOfGroup(_ tab: TerminalTab) -> Bool {
+  private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
     guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else {
       return false
     }
@@ -34,7 +34,7 @@ extension WindowController {
   }
 
   /// `origin` は判断せず store へ素通しする（同一性の終わり方としてタブがログへ写す）。
-  func performClose(_ tab: TerminalTab, origin: TabCloseOrigin) {
+  func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     // タブ集合が変わると editingIndex（位置 index）が別タブを指しうる。編集中なら畳む
     // （前方の背景タブが shell exit する等、フォーカスを保ったまま集合が変わる経路を決定的に解除）。
     if statusModel.editingIndex != nil { endTabRename() }

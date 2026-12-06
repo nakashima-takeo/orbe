@@ -13,7 +13,7 @@ import XCTest
 final class TerminalTabConversationTests: OrbeTestCase {
   func testWakeInputIsAddedToTheResumeOnce() {
     var inputs: [String?] = []
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "codex", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, input in
@@ -181,7 +181,7 @@ final class TerminalTabConversationTests: OrbeTestCase {
   }
 
   /// 0 タブの workspace に `command` のタブを開く。タブ（surface と PTY）の寿命は controller が持つ。
-  private func openTab(_ command: String) throws -> (WindowController, TerminalTab) {
+  private func openTab(_ command: String) throws -> (WindowController, WorkspaceTab) {
     let fixture = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
@@ -192,7 +192,7 @@ final class TerminalTabConversationTests: OrbeTestCase {
   }
 
   /// 端末の前面のプロセスグループ（`other` と違うものが現れるまで待つ）。
-  private func foreground(_ tab: TerminalTab, other: pid_t? = nil) throws -> pid_t {
+  private func foreground(_ tab: WorkspaceTab, other: pid_t? = nil) throws -> pid_t {
     var group: pid_t?
     _ = waitUntil(ControlProcess.tabSettleTimeout) {
       group = tab.surface.foregroundProcessGroup
@@ -201,7 +201,7 @@ final class TerminalTabConversationTests: OrbeTestCase {
     return try XCTUnwrap(group.flatMap { $0 == other ? nil : $0 }, "前面のプロセスグループが取れない")
   }
 
-  private func run(_ tab: TerminalTab, _ line: String) {
+  private func run(_ tab: WorkspaceTab, _ line: String) {
     tab.surface.controlSendText(line)
     tab.surface.controlSendKey(ControlKey.enter)
   }

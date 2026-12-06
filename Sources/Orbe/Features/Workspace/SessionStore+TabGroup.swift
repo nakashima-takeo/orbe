@@ -7,7 +7,7 @@ extension SessionStore {
 
   /// 隣接する同 `groupKey` の連（Range の列。空配列なら []）。連の分割はこの 1 実装だけが持ち、
   /// chrome はここが導いた連を流し込まれて描く。
-  static func segments(of tabs: [TerminalTab]) -> [Range<Int>] {
+  static func segments(of tabs: [WorkspaceTab]) -> [Range<Int>] {
     var out: [Range<Int>] = []
     var start = 0
     for i in tabs.indices where i + 1 == tabs.count || tabs[i + 1].groupKey != tabs[i].groupKey {
@@ -18,7 +18,7 @@ extension SessionStore {
   }
 
   /// index `i` を含む連。
-  static func segment(containing i: Int, in tabs: [TerminalTab]) -> Range<Int> {
+  static func segment(containing i: Int, in tabs: [WorkspaceTab]) -> Range<Int> {
     let key = tabs[i].groupKey
     var lo = i
     var hi = i + 1
@@ -28,14 +28,14 @@ extension SessionStore {
   }
 
   /// `key` の連の右端の挿入 index（無ければ `tabs.count`）。
-  static func insertionIndex(forKey key: String, in tabs: [TerminalTab]) -> Int {
+  static func insertionIndex(forKey key: String, in tabs: [WorkspaceTab]) -> Int {
     tabs.lastIndex { $0.groupKey == key }.map { $0 + 1 } ?? tabs.count
   }
 
   /// 初出順の安定分割（不変条件の正規化）。隣接済みの配列はそのまま返る。
-  static func grouped(_ tabs: [TerminalTab]) -> [TerminalTab] {
+  static func grouped(_ tabs: [WorkspaceTab]) -> [WorkspaceTab] {
     var order: [String] = []
-    var buckets: [String: [TerminalTab]] = [:]
+    var buckets: [String: [WorkspaceTab]] = [:]
     for tab in tabs {
       if buckets[tab.groupKey] == nil { order.append(tab.groupKey) }
       buckets[tab.groupKey, default: []].append(tab)
@@ -49,7 +49,7 @@ extension SessionStore {
   /// その workspace index、動かさなかった・tab がどの workspace にも無い（閉鎖直後の遅延 OSC 7）なら
   /// nil。破れ = ①同キーのタブが他所にあるのに隣接していない ②左右の隣が同じ別キー（連を割っている）。
   /// 移動先 = ①ならその連の右端 ②ならその連の直右（両方成立なら①）。背景 workspace のタブも扱う。
-  @discardableResult func regroup(_ tab: TerminalTab) -> Int? {
+  @discardableResult func regroup(_ tab: WorkspaceTab) -> Int? {
     guard
       let wsIndex = workspaces.firstIndex(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 1 ウィンドウを所有し、複数の workspace を束ねる。
 /// workspace = 名前付きコンテナ（root path ＋ 複数タブ）。各タブは端末 surface 1 枚
-/// （TerminalTab）。非アクティブ workspace の TerminalTab はオブジェクトとして
+/// （WorkspaceTab）。非アクティブ workspace の WorkspaceTab はオブジェクトとして
 /// 保持され続け、配下 surface は生きたまま（keep-alive）。
 /// 構成はディスクに永続化し、起動時に復元する（WorkspacePersistence）。
 final class WindowController: NSObject, NSWindowDelegate {
@@ -59,7 +59,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   /// エディターで見せているタブ。無ければエディターは閉じている。あるなら前面の workspace で選んでいるタブ（揃えるのは
   /// `renderSelection` の冒頭）。書き手は選ぶ命令・エディターで見せる命令・⌘E だけで、保存しない。ブラウザが閉じている
   /// （めくり対象がエディター側の）間だけ、替われば ⌥ だけの長押しを打ち切る。
-  var editorShownTab: TerminalTab? {
+  var editorShownTab: WorkspaceTab? {
     didSet {
       if editorShownTab !== oldValue, browserMode == .closed {
         optionHold.interrupt()
@@ -272,9 +272,9 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   // MARK: - タブ（アクティブ workspace 内）
 
-  /// タブ（TerminalTab）に上位への通知クロージャを配線する。生成は呼び出し側。
+  /// タブ（WorkspaceTab）に上位への通知クロージャを配線する。生成は呼び出し側。
   /// 制御チャネル（WindowController+Control）も使うため internal。
-  func wire(_ tab: TerminalTab) -> TerminalTab {
+  func wire(_ tab: WorkspaceTab) -> WorkspaceTab {
     tab.onClose = { [weak self, weak tab] origin in self?.closeTab(tab, origin: origin) }
     tab.onTitleChange = { [weak self] in self?.refreshChrome() }
     tab.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
@@ -297,7 +297,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   /// アクティブ workspace の選んでいるタブ。ボード・空なら nil（ボードには場所も面も無いので、0 タブと同じ扱い）。
-  var activeTab: TerminalTab? { current.selectedTab }
+  var activeTab: WorkspaceTab? { current.selectedTab }
 
   /// chrome 更新を要求する。`window.title`（Mission Control 用・O(1)）は即時反映し、重い StatusRow
   /// snapshot（全 workspace×全タブ走査）は dirty を立て runloop tick 末尾に 1 回だけ予約。
@@ -335,7 +335,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
   /// タブを移し（アクティブ workspace の順が変わったときだけ打ちかけの改名を畳む）、content を照合し、行の cwd 表示を
   /// 更新し、永続保存を予約する。
-  private func tabDidReportPwd(_ tab: TerminalTab?) {
+  private func tabDidReportPwd(_ tab: WorkspaceTab?) {
     guard let tab else { return }
     let key = GitWorktreeRoot.root(of: tab.cwd)
     guard key != tab.groupKey else {

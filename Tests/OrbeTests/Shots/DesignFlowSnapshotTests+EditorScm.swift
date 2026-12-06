@@ -98,7 +98,7 @@ extension DesignFlowSnapshotTests {
 /// git 管理外の根の面。
 @MainActor
 private final class ScmPlainScene {
-  private let tab: TerminalTab
+  private let tab: WorkspaceTab
   private var warmWindow: NSWindow?
   var pane: EditorPaneView { tab.group.view.editor }
 
@@ -106,7 +106,7 @@ private final class ScmPlainScene {
     let group = TabGroup(
       key: GitWorktreeRoot.root(of: directory.path),
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-    tab = TerminalTab(cwd: directory.path, group: group)
+    tab = WorkspaceTab(cwd: directory.path, group: group)
     group.view.add(terminal: tab.terminal)
     group.view.show(terminal: tab.terminal)
     group.editor.selectScreen(.changes)

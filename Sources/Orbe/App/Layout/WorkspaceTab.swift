@@ -10,7 +10,7 @@ import OrbeSessionLog
 /// `terminal` は AppKit の NSView として作り直さずに、連の器へ差す／隠す／外すだけを行う。
 /// SwiftUI に所有させて再生成すると scrollback と非アクティブ workspace の keep-alive
 /// （NSView 同一性に依存）を壊す（cf. ghostty-org/ghostty#9444）。
-final class TerminalTab {
+final class WorkspaceTab {
   /// 制御チャネルの宛先 ID（外部からこのタブを一意に指す）。
   let id = IdGen.next()
   /// このタブの端末。materialize 済みの間だけ、所属の連の器の端末面に差さる。
@@ -280,7 +280,7 @@ final class TerminalTab {
   }
 
   /// このタブの復元単位（cwd・エージェントセッション・明示タイトル）。起動時の一括保存（WorkspacePersistence）が読み、
-  /// 復元は `TerminalTab(restoring:)` が同じ形を受ける。永続化するのは sessionId が確定している同一性だけ
+  /// 復元は `WorkspaceTab(restoring:)` が同じ形を受ける。永続化するのは sessionId が確定している同一性だけ
   /// （resume 不能な記録を書かない）。エディターは連の状態（`TabGroup.groupState`）。
   func tabState() -> TabState {
     TabState(

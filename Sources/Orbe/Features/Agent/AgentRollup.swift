@@ -1,7 +1,7 @@
 import Foundation
 
 /// 全 workspace の activated タブを横断したエージェント状態の件数集計。
-/// 件数の単位はタブ＝`agentState` を持つ `TerminalTab` 1 つを 1 件。
+/// 件数の単位はタブ＝`agentState` を持つ `WorkspaceTab` 1 つを 1 件。
 enum AgentRollup {
   /// 横断ロールアップが扱う状態種別の固定順（working → waiting → done → idle）。
   /// idle はタブには出さない（`agentStateKind` の priority が除外）が、横断集計には数えて出す。
@@ -10,7 +10,7 @@ enum AgentRollup {
   /// 表示上は workspace パレットだけが、この順の後ろへ 1 件連結する（`Workspace.paletteLiveState()`）。
   static let stateOrder = ["working", "waiting", "done", "idle"]
 
-  /// タブグリフに出す（＝リセットできる）状態の集合（`TerminalTab.agentStateKind` / `resetAgentState`）。
+  /// タブグリフに出す（＝リセットできる）状態の集合（`WorkspaceTab.agentStateKind` / `resetAgentState`）。
   /// 順序は同じ worktree の複数タブを 1 状態へ畳むときに使う（waiting > working > done。worktree パレットの掃除の
   /// `WorktreeCleanClassifier` と、タスク画面の行の agent の `WorktreeAgentActivity`）。idle は
   /// どちらにも入らない。表示順の `stateOrder` とは用途が異なる別概念。

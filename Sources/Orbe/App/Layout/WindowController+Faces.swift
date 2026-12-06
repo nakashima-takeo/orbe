@@ -8,10 +8,10 @@ extension WindowController {
   enum Presentation {
     case empty
     case board
-    case terminal(TerminalTab)
-    case editor(TerminalTab)
+    case terminal(WorkspaceTab)
+    case editor(WorkspaceTab)
     /// エディターで見せているタブを、⌥ だけを押している間、端末で見せている（透かし）。焦点と現在地はエディターのまま。
-    case peek(TerminalTab)
+    case peek(WorkspaceTab)
   }
 
   /// ⌥ 長押しでめくる最上層の 1 枚。Z=2（ブラウザ）が開いていれば常にブラウザのみ、
@@ -71,7 +71,7 @@ extension WindowController {
   }
 
   /// chrome の現在地。端末で見せているタブは cwd、エディターで見せているタブ（透かしを含む）はその連が導く値。
-  var chromeLocation: TerminalTab.Location? {
+  var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
     case .terminal(let tab): .cwd(tab.cwd)
     case .editor(let tab), .peek(let tab): tab.group.editorLocation
@@ -82,7 +82,7 @@ extension WindowController {
   /// 「見ているタブ」＝ウィンドウがキー（前面）のときに、アクティブ workspace で端末が見えているタブ（端末で見せているか、
   /// 透かしている。全面ブラウザが非めくりで覆っている間は除く）。背面・ボード・空・エディターで見せている間・全面ブラウザが
   /// 覆っている間は nil。done のフォーカス消費・メニューバー②の抑制・通知音の抑制が、この 1 つの判定を共有する。
-  var visibleTab: TerminalTab? {
+  var visibleTab: WorkspaceTab? {
     guard window.isKeyWindow else { return nil }
     if browserCoversUnderlay { return nil }
     switch presentation {
@@ -129,7 +129,7 @@ extension WindowController {
 
   /// `tab` を選んでエディターで見せる（別の workspace のタブなら、その workspace へ移る）。既に見せていても全面ブラウザ中または
   /// ブラウザ焦点中なら下層へ引き渡してフォーカスをエディターへ移す。前から選んでいたタブなら開く動きを付け、別のタブへ移るなら即時。
-  func showInEditor(_ tab: TerminalTab) {
+  func showInEditor(_ tab: WorkspaceTab) {
     let needsYield = browserMode == .full || browserWasFocused || browserView.focusIsInside
     guard editorShownTab !== tab || needsYield, let index = store.workspaceIndex(of: tab) else {
       return

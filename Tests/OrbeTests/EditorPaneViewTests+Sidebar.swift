@@ -19,7 +19,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
 
   func testSidebarStaysOpenInNarrowColumnsWithItsShownWidthTrimmed() throws {
     let root = TestScratch.caseDir.path  // 空の根（描画の標本がツリーに被らない）
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
 
@@ -73,7 +73,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   /// 記憶に触れない。
   func testDraggingInATrimmedColumnStartsFromTheDrawnEdge() throws {
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 360)
     XCTAssertEqual(pane.shownSidebarWidth, 199)
@@ -113,8 +113,8 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   func testDraggingTheHandleResizesTheSidebarWithinBounds() throws {
     let state = EditorSidebarState()
     let root = TestScratch.caseDir.path  // 空の根（描画の標本がツリーに被らない）
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
       t.group.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -168,7 +168,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   /// 見える。置き直しは観測の非同期ホップを待つ。
   func testToggleRemovesAndRestoresTheExplorerContent() throws {
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 900)
     let open = try probe(pane) { p in try !PaneProbe.same(p.rgb(60), p.rgb(side + 60)) }
@@ -197,7 +197,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
 
   /// ⌘⇧B はエディターにフォーカスがある間だけ左の列を開閉し、フォーカスが面の外にあれば素通しする。
   func testCommandShiftBTogglesTheSidebarOnlyWhileTheEditorHasTheFocus() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
@@ -221,8 +221,8 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   func testSharedSidebarStateMovesEveryHostedPane() throws {
     let state = EditorSidebarState()
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
       t.group.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -257,7 +257,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
   /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まる。
   func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 1100)

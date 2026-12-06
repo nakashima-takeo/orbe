@@ -18,8 +18,8 @@ import XCTest
 final class GroupFacesViewTests: OrbeTestCase {
   private let size = NSSize(width: 1000, height: 400)
 
-  private func laidOut(open: Bool = false) -> TerminalTab {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+  private func laidOut(open: Bool = false) -> WorkspaceTab {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.group.view.show(open ? .editor : .terminal, animated: false)
     tab.group.view.frame = NSRect(origin: .zero, size: size)
     tab.group.view.layoutSubtreeIfNeeded()
@@ -27,7 +27,7 @@ final class GroupFacesViewTests: OrbeTestCase {
   }
 
   /// 器を窓に載せ、動きを減らす設定を切る（動きつきの開閉が即時に落ちないように）。
-  private func hosted(_ tab: TerminalTab) -> NSWindow {
+  private func hosted(_ tab: WorkspaceTab) -> NSWindow {
     let window = OrbeWindowFake(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -112,7 +112,7 @@ final class GroupFacesViewTests: OrbeTestCase {
   /// 描くのは見せている 1 枚だけ。見せる端末を替えると、覆われたままでも新しい端末が描き、元の端末は止まる。
   func testOnlyTheShownTerminalRendersEvenWhileCovered() {
     let tab = laidOut(open: true)
-    let sibling = TerminalTab(cwd: "/tmp", group: tab.group)
+    let sibling = WorkspaceTab(cwd: "/tmp", group: tab.group)
     let view = tab.group.view
 
     view.add(terminal: sibling.terminal)
@@ -150,8 +150,8 @@ final class GroupFacesViewTests: OrbeTestCase {
     view.remove(terminal: tab.terminal)
     XCTAssertFalse(tab.surface.wantsRendering, "外した端末は描かない")
 
-    let moving = TerminalTab(cwd: "/tmp", group: tab.group)
-    let destination = TerminalTab.alone(cwd: "/tmp").group.view
+    let moving = WorkspaceTab(cwd: "/tmp", group: tab.group)
+    let destination = WorkspaceTab.alone(cwd: "/tmp").group.view
     view.add(terminal: moving.terminal)
     view.show(terminal: moving.terminal)
     destination.add(terminal: moving.terminal)
@@ -166,7 +166,7 @@ final class GroupFacesViewTests: OrbeTestCase {
   /// 変わらない——連の中の切替で pty の resize と再折り返しが起きない。
   func testSiblingTerminalsShareTheContainerSizeAndShowingDoesNotResize() {
     let tab = laidOut()
-    let sibling = TerminalTab(cwd: "/tmp", group: tab.group)
+    let sibling = WorkspaceTab(cwd: "/tmp", group: tab.group)
     let view = tab.group.view
 
     view.add(terminal: sibling.terminal)

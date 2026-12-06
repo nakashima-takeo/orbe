@@ -60,7 +60,7 @@ extension WindowController: ControlTarget {
   }
 
   /// タブを id で解決する（全 workspace の tabs を走査）。
-  func controlResolveTab(_ id: Int) -> TerminalTab? {
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     for ws in workspaces {
       for tab in ws.tabs where tab.id == id { return tab }
     }
@@ -68,10 +68,10 @@ extension WindowController: ControlTarget {
   }
 
   /// エージェント hook の状態報告を発信元タブへ適用する。
-  /// 遷移表と同一性の寿命の判断はタブ（`TerminalTab.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
+  /// 遷移表と同一性の寿命の判断はタブ（`WorkspaceTab.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
   /// （`agentNotification`）として成立させ、メニューバーの一過性表示と通知音という 2 つの面へ流す
   /// （成立条件——見ているタブ・未activatedタブでは通知しない——は通知側が 1 回だけ解く）。
-  func controlReportAgent(tab: TerminalTab, report: AgentHookReport) {
+  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport) {
     let changed = tab.applyReport(report)
     guard changed, report.state == "waiting" || report.state == "done",
       let notification = agentNotification(for: tab)
@@ -86,7 +86,7 @@ extension WindowController: ControlTarget {
   /// の領分）。判定は hook 報告の派生値 `agentState` だけなので、拒めるのは報告される待ちに限る。
   /// agy が報告する待ちは質問だけで、コマンド実行などの確認の待ちは報告されない。報告経路の無いタブ
   /// （未導入・codex の初回報告前）では、承認ダイアログが開いていても素通りし、既定選択の確定を防げない。
-  func controlPromptAgent(tab: TerminalTab, text: String) -> ControlError? {
+  func controlPromptAgent(tab: WorkspaceTab, text: String) -> ControlError? {
     if let state = tab.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
@@ -140,7 +140,7 @@ extension WindowController: ControlTarget {
     return .success(["ok": true])
   }
 
-  /// 指定タブ（TerminalTab.id）を閉じる（close_tab）。id 解決の上で internal 化した closeTab へ
+  /// 指定タブ（WorkspaceTab.id）を閉じる（close_tab）。id 解決の上で internal 化した closeTab へ
   /// 素直に委譲し、カスケード（最後のタブを閉じればボードか空表示）を GUI（Cmd+W）と完全一致させる。
   func controlCloseTab(tabId: Int) -> Result<Any, ControlError> {
     guard let tab = controlResolveTab(tabId) else {

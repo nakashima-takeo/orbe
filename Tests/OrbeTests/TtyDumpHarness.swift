@@ -82,7 +82,7 @@ final class TtyDumpTab {
   /// dump のタブを 1 枚だけ持つ実 `WindowController`。タブ（surface と PTY）の寿命は window が
   /// 持つので、駆動台がここで抱えて自分と同時に畳む（`ControlProcess.target` と同じ形）。
   let controller: WindowController
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   private var consumed = 0
 
   struct NotReady: Error {}

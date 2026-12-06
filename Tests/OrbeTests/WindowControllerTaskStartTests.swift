@@ -77,7 +77,7 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
     wc.taskStore.tasks.first { $0.id == id }
   }
 
-  func tab(_ wc: WindowController, _ id: Int?) -> TerminalTab? {
+  func tab(_ wc: WindowController, _ id: Int?) -> WorkspaceTab? {
     id.flatMap { id in wc.workspaces.flatMap(\.tabs).first { $0.id == id } }
   }
 

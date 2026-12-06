@@ -25,7 +25,7 @@ extension WindowController {
     guard workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
-    let tab = wire(TerminalTab(cwd: initialCwd, group: group, command: command, env: env))
+    let tab = wire(WorkspaceTab(cwd: initialCwd, group: group, command: command, env: env))
     return place(tab, workspaceIndex: workspaceIndex, selects: selects)
   }
 
@@ -48,7 +48,7 @@ extension WindowController {
     return opened
   }
 
-  private func place(_ tab: TerminalTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
+  private func place(_ tab: WorkspaceTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
     if selects {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)  // 背景 WS はここで選択も新タブへ
       if workspaceIndex == activeWorkspace {
@@ -68,7 +68,7 @@ extension WindowController {
   /// 背景 workspace なら前面化せずに起こし（`materializeOffscreen`）、前面の workspace なら隠れタブとして mount する。
   /// 前面の workspace の選択がそのタブなら（空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態に
   /// なるので、描いて見せる。ボードを持つ workspace は空にならないので、そのタブはボードの裏で起きる。
-  private func wakeUnselected(_ tab: TerminalTab) {
+  private func wakeUnselected(_ tab: WorkspaceTab) {
     guard
       let index = workspaces.firstIndex(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return }
@@ -96,7 +96,7 @@ extension WindowController {
   /// `viewDidMoveToWindow` を `addSubview` の中で同期発火する）。ここが成立しているかの合否は
   /// `OrbeCliAgentProcessTests` の背景 workspace 1 本が持つ——外すと、返した tabId は
   /// 「画面が読めず入力も届かない」ものに退化する。同じテストが surface のサイズも見る。
-  private func materializeOffscreen(_ tab: TerminalTab, in ws: Workspace) {
+  private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
     guard store.recordMaterialization(of: tab, in: ws) else { return }
     // 素シェルを背景 workspace に起こす場合 `agentSlot` は変わらず、`activated` の反転だけが起きる。
     // ここで要求しないと減光解除が chrome 更新点（`flushChrome`）へ届かない。

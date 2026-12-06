@@ -8,7 +8,7 @@ import Foundation
 /// 記録するのは `ControlServer` が params から取り出して**渡した値**なので、`-32602` ガードの
 /// 無い optional param（`messageSource` 等）の到達もここでしか観測できない。
 ///
-/// 宛先解決に使う `tab` は実 `TerminalTab` だが、window に載せないので libghostty surface は
+/// 宛先解決に使う `tab` は実 `WorkspaceTab` だが、window に載せないので libghostty surface は
 /// 生まれない（surface を作るのは `viewDidMoveToWindow`）。制御系のメソッドは surface 不在で
 /// no-op / nil を返すため、制御プロトコル契約のテストは、実 `WindowController` を起こす重さを
 /// 背負わずに宛先解決の経路だけを通せる。
@@ -157,10 +157,10 @@ final class FakeControlTarget: ControlTarget {
   // MARK: - 宛先
 
   /// 解決可能な唯一のタブ。id は `IdGen` のプロセス単調増加なので、テストは必ずここから読む。
-  let tab = TerminalTab.alone(cwd: "/tmp")
+  let tab = WorkspaceTab.alone(cwd: "/tmp")
   var tabId: Int { tab.id }
 
-  func controlResolveTab(_ id: Int) -> TerminalTab? {
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     id == tab.id ? tab : nil
   }
 
@@ -223,7 +223,7 @@ final class FakeControlTarget: ControlTarget {
 
   /// `prompt_agent` の到達記録。`domainFailure` が立っていればそれで拒み、無ければ送れたことにする
   /// （surface 不在で `controlSendText` は no-op なので、実 `WindowController` 経路はプロセス境界のテストが測る）。
-  func controlPromptAgent(tab: TerminalTab, text: String) -> ControlError? {
+  func controlPromptAgent(tab: WorkspaceTab, text: String) -> ControlError? {
     prompts.append(Prompt(tabId: tab.id, text: text))
     if let failure = domainFailure { return failure }
     promptSideEffect?()
@@ -235,7 +235,7 @@ final class FakeControlTarget: ControlTarget {
     return activateResult
   }
 
-  func controlReportAgent(tab: TerminalTab, report: AgentHookReport) {
+  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport) {
     reportedAgents.append(
       ReportedAgent(
         tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,

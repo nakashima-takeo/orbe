@@ -4,15 +4,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 同一性（command + sessionId）の寿命の遷移が `TerminalTab` の 3 メソッドからどう出るかを固定する。
+/// 同一性（command + sessionId）の寿命の遷移が `WorkspaceTab` の 3 メソッドからどう出るかを固定する。
 ///
 /// 壊れると何が起きるか: 記録漏れは `agent-sessions.jsonl` に「生きている」ままの同一性を残し、
 /// 閉じたエージェント一覧に生きているセッションが出るか、閉じたものが永久に出ない。
 /// 逆に余計な遷移は、同じ 1 つの opened に closed を 2 つ付ける。
 final class TerminalTabIdentityTests: OrbeTestCase {
-  private typealias Transition = TerminalTab.IdentityTransition
+  private typealias Transition = WorkspaceTab.IdentityTransition
 
-  private func recording(_ tab: TerminalTab) -> () -> [Transition] {
+  private func recording(_ tab: WorkspaceTab) -> () -> [Transition] {
     var log: [Transition] = []
     tab.onIdentityTransition = { log.append($0) }
     return { log }
@@ -23,7 +23,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   // MARK: applyReport
 
   func testFirstReportWithSessionIdOpens() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     let log = recording(tab)
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle"))
     XCTAssertEqual(log(), [], "sessionId を運ぶ前の稼働はまだ同一性ではない")
@@ -34,7 +34,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testSessionSwitchClosesThenOpens() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     let log = recording(tab)
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
@@ -47,7 +47,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testClearClosesWithReason() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     let log = recording(tab)
     tab.applyReport(
@@ -62,7 +62,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testDormantDiscardsReportsWithoutTransition() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in nil })
@@ -74,7 +74,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testReturnValueIsTheRealStateChange() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     XCTAssertTrue(
       tab.applyReport(AgentHookReport(agent: "claude", state: "working")))
     XCTAssertFalse(
@@ -91,7 +91,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   // MARK: recordMaterializationStarted
 
   func testWakingResolvedTicketOpens() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in ("claude --resume s-1", [:]) })
@@ -103,7 +103,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testWakingUnresolvedTicketClosesAsUnresolved() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in nil })
@@ -120,7 +120,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
       (TabCloseOrigin.gesture, SessionEvent.CloseOrigin.gesture), (.process, .process),
       (.controlAPI, .controlAPI),
     ] {
-      let tab = TerminalTab.alone(cwd: "/tmp")
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
       tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
       let log = recording(tab)
       tab.recordDetached(origin: origin)
@@ -130,10 +130,10 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testDetachWithoutIdentityIsSilent() {
-    let plain = TerminalTab.alone(cwd: "/tmp")
+    let plain = WorkspaceTab.alone(cwd: "/tmp")
     let plainLog = recording(plain)
     plain.recordDetached(origin: .gesture)
-    let unnamed = TerminalTab.alone(cwd: "/tmp")
+    let unnamed = WorkspaceTab.alone(cwd: "/tmp")
     unnamed.applyReport(AgentHookReport(agent: "claude", state: "working"))
     let unnamedLog = recording(unnamed)
     unnamed.recordDetached(origin: .process)
@@ -142,7 +142,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testDetachAfterIdentityEndedIsSilent() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     tab.applyReport(
       AgentHookReport(

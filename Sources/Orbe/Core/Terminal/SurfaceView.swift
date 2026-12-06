@@ -40,7 +40,7 @@ final class SurfaceView: NSView {
   /// 所属 window の通知購読（occlusion・key の得失）。viewDidMoveToWindow で付け替える。
   private var windowObservers: [NSObjectProtocol] = []
   /// 所属タブ。シェルが報告した事実（タイトル・cwd）と閉鎖要求の通知先。
-  weak var tab: TerminalTab?
+  weak var tab: WorkspaceTab?
   /// シェルが報告するタイトル（OSC 0/2）。タブ表示に使う。
   var title: String = "" {
     didSet {

@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// workspace 永続のロジック検証（libghostty 非依存）。
-/// 復元単位の組み立ては TerminalTab を window 未接続で操作すれば surface を起こさず検証できる。
+/// 復元単位の組み立ては WorkspaceTab を window 未接続で操作すれば surface を起こさず検証できる。
 final class WorkspacePersistenceTests: OrbeTestCase {
 
   /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
-  private let noResume: TerminalTab.ResumeSpawn = { _, _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   // MARK: - ウィンドウサイズ
 
@@ -81,7 +81,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     var captured: AgentSession?
     let state = TabState(
       cwd: "/w", agent: AgentSession(command: "claude", sessionId: "abc-123"), explicitTitle: nil)
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: state,
       resumeSpawn: { session, _ in
         captured = session
@@ -105,7 +105,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   func testRestoreAgentTabFallsBackToShellWhenUnresolved() {
     let state = TabState(
       cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), explicitTitle: nil)
-    let tab = TerminalTab.alone(restoring: state, resumeSpawn: noResume)
+    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: noResume)
     XCTAssertEqual(tab.tabState(), state, "休眠のあいだセッション記録は保持される")
 
     tab.recordMaterializationStarted()
@@ -140,13 +140,13 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   /// sessionId を持たない同一性は、休眠でも稼働中でも tabState に書かない。resume 不能な記録を
   /// ディスクへ増やすと、次の起動で必ず素シェル化する死にチケットが永続する。
   func testTabStateDropsIdentitiesWithoutASessionId() {
-    let dormant = TerminalTab.alone(
+    let dormant = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/w", agent: AgentSession(command: "claude", sessionId: nil), explicitTitle: nil),
       resumeSpawn: noResume)
     XCTAssertNil(dormant.tabState().agent, "sessionId 欠落のチケットは保存しない")
 
-    let live = TerminalTab.alone(cwd: "/tmp")
+    let live = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(live, "working", command: "claude")
     XCTAssertEqual(
       live.agentSlot.session, AgentSession(command: "claude", sessionId: nil),

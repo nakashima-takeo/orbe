@@ -2,7 +2,7 @@ import Foundation
 import OrbeSessionLog
 
 /// タブが store から外れる発火源。閉鎖経路（surface・libghostty ランタイム・制御 API）から
-/// `TerminalTab.close` → `onClose` → `WindowController.closeTab` → `SessionStore.removeTab`
+/// `WorkspaceTab.close` → `onClose` → `WindowController.closeTab` → `SessionStore.removeTab`
 /// まで素通しで届き、workspace 削除でも配下タブへ同じ口で配られる。同一性を持ったまま外れたタブは
 /// これを「同一性の終わり方」としてセッションログへ写す。
 /// デフォルト値を持たせない＝全呼び出し元が発火源を明示することをコンパイラが強制する。
@@ -29,7 +29,7 @@ enum TabCloseOrigin {
 /// `SessionStore.allTabs()` の走査結果と `restoreDormantTab` の戻り値が共有する。
 struct TabRef {
   let workspaceIndex: Int
-  let tab: TerminalTab
+  let tab: WorkspaceTab
 }
 
 /// ドメイン/セッション状態（`workspaces` と `activeWorkspace`）の唯一の所有者。
@@ -41,7 +41,7 @@ struct TabRef {
 /// 「セグメント」はドメイン型ではなく `segments(of:)` が配列から導く連。
 /// 選択（`Workspace.selection`）の不変条件と、ボードのウィジェットの並び（`Workspace.boardWidgets`）の「1 種類 1 つ」の
 /// 唯一の保証者でもある。
-/// Foundation のみに依存する（同モジュール型 `Workspace`/`TerminalTab` の名前参照は
+/// Foundation のみに依存する（同モジュール型 `Workspace`/`WorkspaceTab` の名前参照は
 /// フレームワーク import を要さない）。
 final class SessionStore {
   private(set) var workspaces: [Workspace]
@@ -143,7 +143,7 @@ final class SessionStore {
 
   // MARK: - 純ドメイン読み
 
-  /// 指定 workspace の選んでいるタブの実効 cwd（`TerminalTab.cwd`）。ボード・空は nil。
+  /// 指定 workspace の選んでいるタブの実効 cwd（`WorkspaceTab.cwd`）。ボード・空は nil。
   /// workspace index の妥当性は呼び出し側が保証する。
   private func tabCwd(inWorkspaceAt i: Int) -> String? {
     workspaces[i].selectedTab?.cwd
@@ -167,7 +167,7 @@ final class SessionStore {
   }
 
   /// `tab` を持つ workspace の index。どの workspace にも無ければ nil。
-  func workspaceIndex(of tab: TerminalTab) -> Int? {
+  func workspaceIndex(of tab: WorkspaceTab) -> Int? {
     workspaces.firstIndex { ws in ws.tabs.contains { $0 === tab } }
   }
 
@@ -192,7 +192,7 @@ final class SessionStore {
 
   /// owner を確認してから、tab の materialize 開始を記録する。
   /// workspace の activated は配下の tab 状態から導出されるため、別の書込みは持たない。
-  @discardableResult func recordMaterialization(of tab: TerminalTab, in workspace: Workspace)
+  @discardableResult func recordMaterialization(of tab: WorkspaceTab, in workspace: Workspace)
     -> Bool
   {
     guard workspaces.contains(where: { $0 === workspace }),
@@ -243,7 +243,7 @@ final class SessionStore {
   /// 新規タブを選んで足す。指定 workspace の同キー連の右端（無ければ末尾）へ挿し、実挿入 index を返す。
   /// アクティブ workspace では選択を触らない（呼び出し側が直後に select で mount する）。背景 workspace では選択を
   /// 挿したタブへ。workspace index の妥当性は呼び出し側が保証する。
-  @discardableResult func insertTab(_ tab: TerminalTab, intoWorkspaceAt i: Int) -> Int {
+  @discardableResult func insertTab(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let dest = insert(tab, intoWorkspaceAt: i)
     if i != activeWorkspace { workspaces[i].selection = .tab(tab) }
     return dest
@@ -252,14 +252,14 @@ final class SessionStore {
   /// 選ばずに足すタブ（復元した休眠チケット・選ばずに起こすタブ）を、指定 workspace の同キー連の右端（無ければ
   /// 末尾）へ挿し、実挿入 index を返す。選択は動かさない——ただし何も選べていなかった（空の）workspace では、
   /// 選べるものがこのタブだけなのでそれを選ぶ。workspace index の妥当性は呼び出し側が保証する。
-  func insertTabUnselected(_ tab: TerminalTab, intoWorkspaceAt i: Int) -> Int {
+  func insertTabUnselected(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let dest = insert(tab, intoWorkspaceAt: i)
     if workspaces[i].selection == .empty { workspaces[i].selection = .tab(tab) }
     return dest
   }
 
   /// 挿入の実体。同キー連の右端へ挿す。選択は参照なので補正しない。
-  private func insert(_ tab: TerminalTab, intoWorkspaceAt i: Int) -> Int {
+  private func insert(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let ws = workspaces[i]
     let dest = Self.insertionIndex(forKey: tab.groupKey, in: ws.tabs)
     ws.tabs.insert(tab, at: dest)
@@ -287,7 +287,7 @@ final class SessionStore {
   /// タブが store から外れることを、配列から外す**前**にタブへ告げる唯一の口。同一性が残っていれば
   /// タブがその終わりをログへ写す——記録側が所属 workspace をタブから引くため、外した後では引けず、
   /// イベントが無言で落ちる。
-  private func detach(_ tab: TerminalTab, origin: TabCloseOrigin) {
+  private func detach(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     tab.recordDetached(origin: origin)
   }
 
@@ -303,7 +303,7 @@ final class SessionStore {
   /// ただし 2 枚以上の連の右端だったときは同じ連の左隣へ（フォーカスは連の中に留める）。タブが 0 になれば、ボードを
   /// 持つならボード、持たなければ空（workspace は退避せずその場に残す）。
   /// 配列から外す前に同一性の終わりをタブへ告げる（`detach`）。
-  func removeTab(_ tab: TerminalTab, origin: TabCloseOrigin) -> CloseTabOutcome {
+  func removeTab(_ tab: WorkspaceTab, origin: TabCloseOrigin) -> CloseTabOutcome {
     guard
       let wsIndex = workspaces.firstIndex(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return .notFound }

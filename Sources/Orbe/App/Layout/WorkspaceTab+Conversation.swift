@@ -1,6 +1,6 @@
 import Foundation
 
-extension TerminalTab {
+extension WorkspaceTab {
   /// 会話へ今、文字を貼って Enter してよいか（解けた待ちの続きから）。起きていて、agent が入力を受けられる
   /// 状態（idle / done）を報告していて、報告したときの端末の前面のプロセスグループ（報告者が属していた＝報告した agent）が
   /// 今も前面にいて止まっていないときだけ。agent が終わった・Ctrl+Z で止まった後の前面はシェルか止まった agent で、

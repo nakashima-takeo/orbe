@@ -142,7 +142,7 @@ extension WindowControllerBrowserTests {
 
   @MainActor
   private func assertSetFocusedAcrossAppSwitchAndUnderlayMove(
-    wc: WindowController, tab: TerminalTab, window: OrbeWindowFake
+    wc: WindowController, tab: WorkspaceTab, window: OrbeWindowFake
   ) throws {
     let browser = wc.browserView
     browser.focusBrowser()
@@ -205,7 +205,7 @@ extension WindowControllerBrowserTests {
 
   @MainActor
   private func assertBecomeKeyPromotionAndGuards(
-    wc: WindowController, tab: TerminalTab, webView: NSView, option: OptionHoldDriver,
+    wc: WindowController, tab: WorkspaceTab, webView: NSView, option: OptionHoldDriver,
     window: OrbeWindowFake
   ) {
     let browser = wc.browserView

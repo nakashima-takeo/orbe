@@ -7,7 +7,7 @@ import XCTest
 /// 分割した拡張ファイル（+StateEmit）からも使うため internal。
 struct DormantTicketFixture {
   let wc: WindowController
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let ticket: AgentSession
   /// 起床で再開する CLI として PATH に置いた偽の実行体。
   let cli: FakeAgent
@@ -61,7 +61,7 @@ extension WindowControllerReportAgentTests {
 
   /// 復元単位が持つ agent セッション。cwd は実 surface だと `currentPwd` が入って
   /// 実行環境に依存するため、比べるのは agent だけにする。
-  private func snapshotAgent(_ tab: TerminalTab) -> AgentSession? { tab.tabState().agent }
+  private func snapshotAgent(_ tab: WorkspaceTab) -> AgentSession? { tab.tabState().agent }
 
   // MARK: - .dormant × report（破棄）
 

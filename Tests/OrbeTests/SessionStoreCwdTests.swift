@@ -11,7 +11,7 @@ import XCTest
 /// activeTabCwd() は「今見ているタブの cwd」で、アクティブ workspace の選択タブだけを見る。0 タブなら nil。
 final class SessionStoreCwdTests: OrbeTestCase {
 
-  private func makeStore(rootPath: String, tabs: [TerminalTab]) -> SessionStore {
+  private func makeStore(rootPath: String, tabs: [WorkspaceTab]) -> SessionStore {
     let ws = Workspace(name: "ws", rootPath: rootPath)
     ws.tabs = tabs
     if let first = tabs.first { ws.selection = .tab(first) }
@@ -26,13 +26,13 @@ final class SessionStoreCwdTests: OrbeTestCase {
 
   /// タブ有り：アクティブタブの cwd（ここでは initialCwd）を継ぎ、rootPath は使わない。
   func testActiveTabCwdWinsOverRootPath() {
-    let store = makeStore(rootPath: "/tmp/ws-root", tabs: [TerminalTab.alone(cwd: "/tmp/tab-cwd")])
+    let store = makeStore(rootPath: "/tmp/ws-root", tabs: [WorkspaceTab.alone(cwd: "/tmp/tab-cwd")])
     XCTAssertEqual(store.newTabCwd(inWorkspaceAt: 0), "/tmp/tab-cwd")
   }
 
-  /// OSC 7 の報告があればそちらが勝つ（`TerminalTab.cwd` の定義）。
+  /// OSC 7 の報告があればそちらが勝つ（`WorkspaceTab.cwd` の定義）。
   func testReportedPwdWinsOverInitialCwd() {
-    let tab = TerminalTab.alone(cwd: "/tmp/tab-cwd")
+    let tab = WorkspaceTab.alone(cwd: "/tmp/tab-cwd")
     tab.surface.currentPwd = "/tmp/reported"
     let store = makeStore(rootPath: "/tmp/ws-root", tabs: [tab])
     XCTAssertEqual(store.newTabCwd(inWorkspaceAt: 0), "/tmp/reported")
@@ -49,12 +49,12 @@ final class SessionStoreCwdTests: OrbeTestCase {
   /// アクティブ workspace の選択タブの cwd（報告があれば報告値）——別タブ・別 workspace は見ない。
   func testActiveTabCwdFollowsTheSelectedTabOfTheActiveWorkspace() {
     let background = Workspace(name: "background", rootPath: "/tmp/bg")
-    background.tabs = [TerminalTab.alone(cwd: "/tmp/bg/tab")]
+    background.tabs = [WorkspaceTab.alone(cwd: "/tmp/bg/tab")]
     background.selection = .tab(background.tabs[0])
     let active = Workspace(name: "active", rootPath: "/tmp/ws-root")
-    let viewed = TerminalTab.alone(cwd: "/tmp/viewed")
+    let viewed = WorkspaceTab.alone(cwd: "/tmp/viewed")
     viewed.surface.currentPwd = "/tmp/viewed/reported"
-    active.tabs = [TerminalTab.alone(cwd: "/tmp/other"), viewed]
+    active.tabs = [WorkspaceTab.alone(cwd: "/tmp/other"), viewed]
     active.selection = .tab(active.tabs[1])
     let store = SessionStore(workspaces: [background, active], activeWorkspace: 1)
 

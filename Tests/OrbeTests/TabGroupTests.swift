@@ -118,7 +118,7 @@ final class TabGroupTests: OrbeTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
     pumpMain(until: { pane.diff != nil }, "前提: Changes の diff が自動で開く")

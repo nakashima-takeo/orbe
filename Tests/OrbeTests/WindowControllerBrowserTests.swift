@@ -41,7 +41,7 @@ final class WindowControllerBrowserTests: OrbeTestCase {
     wc.window.contentView?.layoutSubtreeIfNeeded()
   }
 
-  func reportDone(_ wc: WindowController, _ tab: TerminalTab) {
+  func reportDone(_ wc: WindowController, _ tab: WorkspaceTab) {
     wc.controlReportAgent(
       tab: tab,
       report: AgentHookReport(

@@ -82,7 +82,7 @@ final class EditorItemListTests: OrbeTestCase {
   }
 
   struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     let document: EditorDocument
@@ -91,7 +91,7 @@ final class EditorItemListTests: OrbeTestCase {
 
   /// 文書を 1 つ開いた面を窓に載せ、本文にフォーカスを置く。タブは返す値が持つ（テストの終わりまで持つ）。
   func host() throws -> Hosted {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)

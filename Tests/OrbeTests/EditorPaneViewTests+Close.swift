@@ -17,7 +17,7 @@ import XCTest
 final class EditorPaneViewCloseTests: OrbeTestCase {
   func testFileTabCloseDoesNotMoveTheFocus() throws {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
@@ -40,12 +40,12 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     weak var tree: FileTree?
     weak var document: EditorDocument?
     weak var service: RootFiles?
-    var keeper: TerminalTab? = TerminalTab.alone(
+    var keeper: WorkspaceTab? = WorkspaceTab.alone(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let keeperWindow = mountEditor(try XCTUnwrap(keeper), width: 900)
 
     try autoreleasepool {
-      let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       let window = mountEditor(tab, width: 900)
       let opened = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
       window.makeFirstResponder(opened.surface.placeView)
@@ -75,7 +75,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     weak var diff: EditorDiff?
     weak var pane: EditorPaneView?
     autoreleasepool {
-      let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       window.contentView = tab.group.view.editor
       pumpMain(until: { tab.group.view.editor.diff != nil }, "前提: 本体に Changes の diff が出る")
       diff = tab.group.view.editor.diff
@@ -107,7 +107,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     let window = paneWindow()
     try autoreleasepool {
-      let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       tab.group.editor.selectScreen(.pullRequest)
       window.contentView = tab.group.view.editor
       try tab.group.editor.openDiff(

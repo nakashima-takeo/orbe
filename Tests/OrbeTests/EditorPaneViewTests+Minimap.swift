@@ -12,7 +12,7 @@ import XCTest
 /// 出たり消えたりする。
 extension EditorPaneViewTests {
   func testTheMinimapHidesWhileTheFaceIsAtMost1080Wide() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 1080)

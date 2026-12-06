@@ -45,7 +45,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
   }
 
   /// 器の開閉の動きが終わるまで待つ。
-  private func settle(_ tab: TerminalTab) {
+  private func settle(_ tab: WorkspaceTab) {
     pumpMain(until: { !tab.group.view.isFading }, timeout: 2, "開閉の動きが終わる")
   }
 

@@ -49,14 +49,14 @@ final class WindowControllerBoardTests: OrbeTestCase {
 
   /// 見えているのは `tab` の連の器だけで、その器は `tab` の端末を見せている。
   func assertShows(
-    _ wc: WindowController, _ tab: TerminalTab, file: StaticString = #filePath, line: UInt = #line
+    _ wc: WindowController, _ tab: WorkspaceTab, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertEqual(visibleContent(wc), [tab.group.view], file: file, line: line)
     XCTAssertTrue(tab.group.view.shownTerminal === tab.terminal, file: file, line: line)
   }
 
   /// content に載っている器のどれかが `tab` の端末を抱えているか。
-  func contentHolds(_ wc: WindowController, terminalOf tab: TerminalTab) -> Bool {
+  func contentHolds(_ wc: WindowController, terminalOf tab: WorkspaceTab) -> Bool {
     wc.model.content.subviews.contains { view in
       (view as? GroupFacesView)?.terminals.contains { $0 === tab.terminal } == true
     }

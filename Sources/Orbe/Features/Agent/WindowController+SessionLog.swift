@@ -5,9 +5,9 @@ import OrbeSessionLog
 /// closed のタイトルはここで引いて `SessionEvent` に組む——タブは上位を型として参照しない（`layout.md` の
 /// 一方向参照）し、派生タイトルは workspace の rootPath に依存する。
 extension WindowController {
-  /// `TerminalTab.onIdentityTransition` の受け口。store の口（`detach`）は配列から外す**前**に告げるので、
+  /// `WorkspaceTab.onIdentityTransition` の受け口。store の口（`detach`）は配列から外す**前**に告げるので、
   /// 閉じる経路でも所属 workspace が引ける。見つからなければ書かない。
-  func recordSessionEvent(_ transition: TerminalTab.IdentityTransition, of tab: TerminalTab) {
+  func recordSessionEvent(_ transition: WorkspaceTab.IdentityTransition, of tab: WorkspaceTab) {
     guard let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } }) else {
       return
     }

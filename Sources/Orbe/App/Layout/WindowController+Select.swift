@@ -84,7 +84,7 @@ extension WindowController {
 
   /// タブ 1 枚を materialize し（休眠チケットの消費と起動指示の確定）、content を照合する。端末はそこで連の器へ差さり、
   /// 窓に付いた時点で surface が生まれる（冪等に 1 度）。
-  func mountTab(_ tab: TerminalTab, in ws: Workspace) {
+  func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard store.recordMaterialization(of: tab, in: ws) else { return }
     reconcileContent()
   }

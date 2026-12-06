@@ -9,7 +9,7 @@ import XCTest
 /// 待たず、面が見えたときに待つ。壊れると、文書を持つ連を復元するたびに main が最大 50ms 止まる。
 extension EditorPaneViewTests {
   func testADocumentShownInAHiddenEditorFaceWaitsOnlyWhenTheFaceAppears() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 600)
@@ -25,7 +25,7 @@ extension EditorPaneViewTests {
   }
 
   func testADocumentShownInAPaneOutsideAWindowDoesNotWait() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let document = try tab.group.editor.open(try caseFile("w.swift", "let a = 1\n"), as: .pinned)

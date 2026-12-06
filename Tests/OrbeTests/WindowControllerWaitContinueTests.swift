@@ -73,7 +73,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
     wc.taskStore.tasks.first { $0.id == id }?.waitResolution
   }
 
-  private func conversationTabs(_ wc: WindowController) throws -> [TerminalTab] {
+  private func conversationTabs(_ wc: WindowController) throws -> [WorkspaceTab] {
     try XCTUnwrap(wc.workspaces.first { $0.id == conversationWorkspace }?.tabs)
   }
 
@@ -84,7 +84,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
       }, "偽 claude が検出されない")
   }
 
-  private func waitForScreen(_ tab: TerminalTab, contains needle: String) -> String {
+  private func waitForScreen(_ tab: WorkspaceTab, contains needle: String) -> String {
     var text = ""
     let seen = waitUntil(ControlProcess.tabSettleTimeout) {
       text = tab.surface.controlReadText(scrollback: true) ?? ""

@@ -17,7 +17,7 @@ final class EditorSearchTests: OrbeTestCase {
   let style = EditorStyle.make()
 
   struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let document: EditorDocument
     let window: NSWindow
@@ -25,7 +25,7 @@ final class EditorSearchTests: OrbeTestCase {
 
   /// `wraps` が false なら、折り返す字の量の上限が 0 の見え方の面（横にスクロールする）で開く。
   func host(_ text: String, name: String = "s.txt", wraps: Bool = true) throws -> Hosted {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(
         queriesRoot: nil, style: wraps ? EditorStyle.make : EditorStyle.unwrapped))

@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class EditorPaneViewPreviewTabTests: OrbeTestCase {
   private struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: NSWindow
     @MainActor var pane: EditorPaneView { tab.group.view.editor }
   }
@@ -20,7 +20,7 @@ final class EditorPaneViewPreviewTabTests: OrbeTestCase {
   /// 根に a.txt・b.txt・c.txt を置いた幅 900 の面（エクスプローラーを出す）。窓は並べない。
   private func host() throws -> Hosted {
     for name in ["a.txt", "b.txt", "c.txt"] { _ = try caseFile(name, name) }
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900)

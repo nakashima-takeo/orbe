@@ -18,7 +18,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
   /// 1 workspace 1 タブで `window` の上に起動し、そのタブを返す。
   /// 分割した拡張ファイルからも使うため internal。
   func makeControllerAndTab(window: OrbeWindow = OrbeWindow()) throws -> (
-    WindowController, TerminalTab
+    WindowController, WorkspaceTab
   ) {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -45,7 +45,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
   /// タブ順に並べた各タブ（`tabs[i]` がタブ i）を返す。
   /// 分割した拡張ファイルからも使うため internal。
   func makeControllerAndTwoTabs(window: OrbeWindow = OrbeWindow()) throws -> (
-    WindowController, [TerminalTab]
+    WindowController, [WorkspaceTab]
   ) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
@@ -67,7 +67,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
   /// workspace 順に並べた各先頭タブ（`tabs[i]` が workspace i）を返す。「発信元 workspace の
   /// 設定で鳴る」のように、発信元とアクティブが別であって初めて測れる契約のための足場。
   /// 分割した拡張ファイルからも使うため internal。
-  func makeControllerAndTwoActivatedWorkspaces() throws -> (WindowController, [TerminalTab]) {
+  func makeControllerAndTwoActivatedWorkspaces() throws -> (WindowController, [WorkspaceTab]) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -88,7 +88,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
   /// アクティブ workspace ＋ 休眠（このセッションで一度も activate していない）workspace で
   /// 起動し、休眠側の先頭タブを返す。
   /// 分割した拡張ファイルからも使うため internal。
-  func makeControllerAndDormantTab() throws -> (WindowController, TerminalTab) {
+  func makeControllerAndDormantTab() throws -> (WindowController, WorkspaceTab) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,

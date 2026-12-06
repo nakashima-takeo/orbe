@@ -56,13 +56,13 @@ final class AgentHookPathTests: OrbeTestCase {
 
   /// タブの実 env を取る。`PATH` だけ明示で種を置く——`prependBundledBin` は空なら親プロセスの
   /// `PATH` を読むため、置かないと env に親の値が混ざる。
-  private func tabEnv(_ tab: TerminalTab) -> [String: String] {
+  private func tabEnv(_ tab: WorkspaceTab) -> [String: String] {
     var env = ["PATH": "/usr/bin:/bin"]
     OrbeRuntimeEnv.inject(into: &env, tabId: tab.id)
     return env
   }
 
-  private func firstTab(_ control: ControlProcess) throws -> TerminalTab {
+  private func firstTab(_ control: ControlProcess) throws -> WorkspaceTab {
     try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
   }
 
