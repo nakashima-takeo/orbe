@@ -67,8 +67,14 @@ extension BrowserSession {
       store.profile(id: fallbackProfileId) != nil
     else { return false }
 
-    let spaceIds = Set(store.spaces.filter { $0.profileId == profileId }.map(\.id))
+    let matchingSpaces = store.spaces.filter { $0.profileId == profileId }
+    let spaceIds = Set(matchingSpaces.map(\.id))
     var targetTabIds = Set(store.tabs.filter { spaceIds.contains($0.spaceId) }.map(\.id))
+    for space in matchingSpaces where space.kind == .local {
+      if let workspaceId = space.workspaceId {
+        targetTabIds.formUnion(liveStore.entryIds(for: workspaceId))
+      }
+    }
     for (tabId, runtime) in runtimes where runtime.profileId == profileId {
       targetTabIds.insert(tabId)
     }
@@ -125,7 +131,10 @@ extension BrowserSession {
       return false
     }
     if existing.profileId == profileId { return true }
-    let tabIds = store.tabs(in: spaceId).map(\.id)
+    var tabIds = store.tabs(in: spaceId).map(\.id)
+    if existing.kind == .local, let workspaceId = existing.workspaceId {
+      tabIds.append(contentsOf: liveStore.entryIds(for: workspaceId))
+    }
     guard store.setSpaceProfile(spaceId, profileId: profileId).didSucceed else {
       return false
     }
@@ -163,6 +172,7 @@ extension BrowserSession {
       ).value
     else { return nil }
     if activate {
+      clearActiveLiveIfLocalSpace(resolvedSpaceId)
       syncVisibilityAndDisplay()
     } else {
       cleaner.recount()
@@ -172,7 +182,8 @@ extension BrowserSession {
 
   @discardableResult
   func selectTab(_ tabId: UUID) -> Bool {
-    guard store.selectTab(tabId).didSucceed else { return false }
+    guard let selected = store.selectTab(tabId).value else { return false }
+    clearActiveLiveIfLocalSpace(selected.spaceId)
     syncVisibilityAndDisplay()
     return true
   }
@@ -219,6 +230,7 @@ extension BrowserSession {
   @discardableResult
   func reopenClosedTab(id: Int64? = nil) -> BrowserTab? {
     guard let restored = store.reopenClosedTab(id: id, now: now()).value ?? nil else { return nil }
+    clearActiveLiveIfLocalSpace(restored.spaceId)
     syncVisibilityAndDisplay()
     return restored
   }
@@ -243,11 +255,14 @@ extension BrowserSession {
 
   @discardableResult
   func load(_ url: URL) -> Bool {
+    let escape = escapeLiveToNewEmptyTodayTabIfNeeded(for: url)
+    defer { escape.detachedRuntime?.invalidate() }
+    guard escape.proceed else { return false }
     if let handled = tryHandleExternalHandoffOnLoad(url) {
       return handled
     }
-    if let tabId = store.activeTab?.id {
-      handoffStates.removeValue(forKey: tabId)
+    if let targetId = activeTarget?.id {
+      handoffStates.removeValue(forKey: targetId)
     }
     let initialURL = BrowserURLInput.isValidHTTPNavigationURL(url) ? url : nil
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: initialURL) else {
@@ -260,8 +275,8 @@ extension BrowserSession {
   }
 
   func loadHTMLString(_ html: String, baseURL: URL?) {
-    if let tabId = store.activeTab?.id {
-      handoffStates.removeValue(forKey: tabId)
+    if let targetId = activeTarget?.id {
+      handoffStates.removeValue(forKey: targetId)
     }
     guard let runtime = prepareActiveRuntimeForNavigation(initialURL: nil) else { return }
     runtime.loadHTMLString(html, baseURL: baseURL, notify: false)
@@ -270,10 +285,12 @@ extension BrowserSession {
   }
 
   private func prepareActiveRuntimeForNavigation(initialURL: URL?) -> BrowserTabRuntime? {
-    var tab: BrowserTab
-    var startedFromEmptyTab = false
-    if let existing = store.activeTab {
-      tab = existing
+    switch activeTarget {
+    case .live(let entry, let spaceId, let profileId):
+      return ensureRuntime(for: .live(entry, spaceId: spaceId, profileId: profileId))
+    case .tab(let existing):
+      var tab = existing
+      var startedFromEmptyTab = false
       if existing.url == nil, let initialURL {
         startedFromEmptyTab = existing.section == .today && runtimes[existing.id] == nil
         if let updated = store.updateTabNavigation(
@@ -282,17 +299,16 @@ extension BrowserSession {
           tab = updated
         }
       }
-    } else {
+      return ensureRuntime(for: .tab(tab), startedFromEmptyTab: startedFromEmptyTab)
+    case nil:
       guard let space = store.activeSpace,
         let created = store.openTab(
           in: space.id, section: .today, url: initialURL, activate: true, now: now()
         ).value
       else { return nil }
-      tab = created
-      startedFromEmptyTab = initialURL != nil
       if isBrowserOpen { visibleTabId = created.id }
+      return ensureRuntime(for: .tab(created), startedFromEmptyTab: initialURL != nil)
     }
-    return ensureRuntime(for: tab, startedFromEmptyTab: startedFromEmptyTab)
   }
 
   /// 端末リンク由来の URL を開くため、現在スペースの空 `TODAY` タブ再利用または新規 `TODAY` タブ作成を行う。
@@ -303,7 +319,7 @@ extension BrowserSession {
       return nil
     }
     let prepared: BrowserTab?
-    if let active = store.activeTab(in: space.id),
+    if let active = activeStandardTab,
       active.section == .today,
       active.url == nil,
       runtimes[active.id] == nil
@@ -316,6 +332,7 @@ extension BrowserSession {
         ).value
     }
     if let prepared {
+      clearActiveLiveIfLocalSpace(space.id)
       transientEmptyTabIds.insert(prepared.id)
     }
     return prepared

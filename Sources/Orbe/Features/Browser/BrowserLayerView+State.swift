@@ -56,9 +56,10 @@ extension BrowserLayerView {
     handoffCardModel.frozenState != nil || isShowingHandoffCard
   }
   var hasLiveWebView: Bool { !isShowingHandoffCard && webView != nil && hasNavigated }
-  /// Apple Handoff の単一出典（確定済みページのみ。未到達 URL や案内カード表示中は `nil`）。
+  /// Apple Handoff の単一出典（通常タブの確定済みページのみ。`LIVE`・未到達 URL・案内カード表示中は `nil`）。
   var appleHandoffPageContext: BrowserAppleHandoffPageContext? {
     guard !isShowingHandoffCard,
+      case .tab = session.activeTarget,
       let runtime = mountedRuntime,
       let committed = runtime.committedPage
     else { return nil }

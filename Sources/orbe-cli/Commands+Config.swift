@@ -17,7 +17,8 @@ let allConfigKeys = [
   "worktree-dir", "notification-sound", "notification-sound-volume",
   "notification-sound-enabled", "notification-sound-custom-done",
   "notification-sound-custom-waiting", "notification-sound-custom-waiting-same-as-done",
-  "menubar-notification-duration", "scm-auto-fetch", "automation-run-retention-count",
+  "menubar-notification-duration", "scm-auto-fetch", "browser-live-auto-open",
+  "automation-run-retention-count",
   "automation-run-retention-days", "automation-event-retention-days",
 ]
 
@@ -48,7 +49,8 @@ let configSetUsage = """
     menubar-notification-duration, automation-run-retention-count,
     automation-run-retention-days, automation-event-retention-days   integer
     background-blur, cursor-style-blink, notification-sound-enabled,
-    notification-sound-custom-waiting-same-as-done, scm-auto-fetch   true/false/on/off/1/0
+    notification-sound-custom-waiting-same-as-done, scm-auto-fetch,
+    browser-live-auto-open   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
     default-agent, agent-command-claude, agent-command-codex, agent-command-agy,
     worktree-dir, notification-sound (a sound name or custom)   string

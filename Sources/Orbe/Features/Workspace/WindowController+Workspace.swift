@@ -61,6 +61,7 @@ extension WindowController {
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
     if index == activeWorkspace { refreshChrome() }  // displayTitle の相対パス基点が変わる
+    syncBrowserLiveTargets()
     scheduleSave()
   }
 

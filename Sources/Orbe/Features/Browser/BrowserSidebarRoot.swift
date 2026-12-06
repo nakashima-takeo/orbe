@@ -13,12 +13,16 @@ final class BrowserSidebarActions {
   var onOpenCreateSpace: () -> Void = {}
   var onOpenEditSpace: (UUID, Bool) -> Void = { _, _ in }
   var onOpenDownloads: () -> Void = {}
+  var onSelectLive: (UUID) -> Void = { _ in }
+  var onRemoveStoppedLive: (UUID) -> Void = { _ in }
+  var onLiveMenuAction: (BrowserContextMenu.LiveAction, UUID) -> Void = { _, _ in }
 }
 
 /// Arc 式の 256px 左サイドバー骨格。
 /// ヘッダ（スペース名＋プロファイルピル）・スクロール領域（最上部スロット → `PINNED` → `TODAY` → `+ 新しいタブ`）・進行中ダウンロードカード・下端スペース切替バーで構成する。
 struct BrowserSidebarRoot: View {
   let store: BrowserStore
+  let liveStore: BrowserLiveStore
   let downloadManager: BrowserDownloadManager
   let handoffStateStore: BrowserHandoffStateStore
   let localization: LocalizationStore
@@ -27,13 +31,20 @@ struct BrowserSidebarRoot: View {
 
   var body: some View {
     let activeSpace = store.activeSpace
-    let activeTabId = activeSpace.flatMap { store.activeTabId(in: $0.id) }
+    let activeLiveId: UUID? =
+      if let activeSpace, activeSpace.kind == .local, let workspaceId = activeSpace.workspaceId {
+        liveStore.activeEntry(for: workspaceId)?.id
+      } else {
+        nil
+      }
+    let activeTabId =
+      activeLiveId == nil ? activeSpace.flatMap { store.activeTabId(in: $0.id) } : nil
     let activeDownloads = downloadManager.activeDownloads(for: activeSpace?.profileId)
 
     VStack(spacing: 0) {
       if let activeSpace {
         header(space: activeSpace)
-        tabList(space: activeSpace, activeTabId: activeTabId)
+        tabList(space: activeSpace, activeTabId: activeTabId, activeLiveId: activeLiveId)
       } else {
         Spacer(minLength: 0)
       }
@@ -100,44 +111,15 @@ struct BrowserSidebarRoot: View {
     .frame(height: Theme.Layout.browserSidebarHeader)
   }
 
-  // MARK: - 最上部スロット（.free = Favorites / .local = 空）
-
-  @ViewBuilder
-  private func topSlot(space: BrowserSpace, activeTabId: UUID?) -> some View {
-    switch space.kind {
-    case .free:
-      let favorites = store.tabs(in: space.id, section: .favorite)
-      if !favorites.isEmpty {
-        let columns = Array(
-          repeating: GridItem(.flexible(), spacing: Theme.Space.note), count: 4)
-        LazyVGrid(columns: columns, spacing: Theme.Space.note) {
-          ForEach(favorites) { tab in
-            BrowserFavoriteTile(
-              tab: tab, isActive: tab.id == activeTabId,
-              hasUnderlyingHandoffPage: handoffStateStore.states[tab.id]?.hasUnderlyingPage == true,
-              localization: localization,
-              onSelect: { actions.onSelectTab(tab.id) },
-              onMenuAction: { actions.onTabMenuAction($0, tab.id) })
-          }
-        }
-        .padding(.top, 2)
-        .padding(.horizontal, 10)
-        .padding(.bottom, Theme.Space.step)
-      }
-    case .local:
-      EmptyView()
-    }
-  }
-
   // MARK: - スクロール領域（最上部スロット / PINNED / TODAY / + 新しいタブ）
 
-  private func tabList(space: BrowserSpace, activeTabId: UUID?) -> some View {
+  private func tabList(space: BrowserSpace, activeTabId: UUID?, activeLiveId: UUID?) -> some View {
     let pinned = store.tabs(in: space.id, section: .pinned)
     let today = store.tabs(in: space.id, section: .today)
 
     return ScrollView(.vertical) {
       VStack(spacing: 0) {
-        topSlot(space: space, activeTabId: activeTabId)
+        topSlot(space: space, activeTabId: activeTabId, activeLiveId: activeLiveId)
         VStack(spacing: 1) {
           if !pinned.isEmpty {
             sectionHeader(
@@ -218,6 +200,11 @@ struct BrowserSidebarRoot: View {
   private var switcherBar: some View {
     let freeSpaces = store.freeSpaces
     let localName = resolvedLocalSpaceName
+    let liveRunningCount = store.currentWorkspaceId.map { liveStore.runningCount(for: $0) } ?? 0
+    let reservedFreeSlots = min(freeSpaces.count, 3)
+    let minFreeBarWidth =
+      CGFloat(reservedFreeSlots) * (Theme.Layout.browserSidebarSwitcherIconW + Theme.Space.tick)
+      + Theme.Layout.browserSidebarSwitcherAddW
 
     return VStack(spacing: 0) {
       Rectangle()
@@ -243,7 +230,7 @@ struct BrowserSidebarRoot: View {
           }
         }
         .scrollIndicators(.never)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: minFreeBarWidth, maxWidth: .infinity, alignment: .leading)
 
         Rectangle()
           .fill(Color.theme.browserBarBorder)
@@ -256,6 +243,7 @@ struct BrowserSidebarRoot: View {
         BrowserLocalSpaceButton(
           workspaceName: localName,
           isActive: store.activeSpaceSelection == .local,
+          liveRunningCount: liveRunningCount,
           localization: localization,
           onSelect: { actions.onSelectSpace(.local) })
       }
