@@ -115,6 +115,11 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.activePane, .list)
 
     model.focusRail()
+    model.submit()
+    XCTAssertEqual(executed, 0, "onSubmit 経由でも選択行を実行しない")
+    XCTAssertEqual(model.activePane, .list, "onSubmit 経由でも一覧へ移る")
+
+    model.focusRail()
     XCTAssertEqual(
       WorktreePaletteFieldKeys.handle(KeyInput(KeyEquivalent("a")), model: model), .ignored,
       "文字は入力欄へ通す")

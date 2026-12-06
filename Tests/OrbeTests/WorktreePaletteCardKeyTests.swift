@@ -147,17 +147,30 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     model.onOpenURL = { opened.append($0) }
     let window = mount(model)
     placeOffscreen(window)
-    type("221", into: window)
-    XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
+    XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
 
     let content = try XCTUnwrap(window.contentView)
+    let initialScroll = try XCTUnwrap(firstScrollView(in: content))
+    let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
+    model.move(1)
+    XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
+    model.focusFilter(.assigned)
+    flush(window)
+    // 1 行目（非選択行、上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
+    let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
+    click(openButtonPoint, in: window)
+    XCTAssertEqual(opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
+    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない")
+
+    type("221", into: window)
+    XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
     let scrollView = try XCTUnwrap(firstScrollView(in: content))
     let frame = scrollView.convert(scrollView.bounds, to: nil)
-    let emptyBottom = NSPoint(x: frame.midX, y: frame.minY + 12)
 
     model.focusFilter(.assigned)
     flush(window)
-    click(emptyBottom, in: window)
+    click(NSPoint(x: frame.midX, y: frame.minY + 12), in: window)
     XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
 
     model.focusRail()
@@ -167,22 +180,13 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
     XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
 
-    model.focusFilter(.assigned)
-    flush(window)
-    // 1 行目（上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
-    let openButtonPoint = NSPoint(x: frame.maxX - 25, y: frame.maxY - 20)
-    click(openButtonPoint, in: window)
-    XCTAssertEqual(opened.count, 1, "ブラウザで開くボタンが発火する")
-    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
-    XCTAssertEqual(model.selected, 0, "ブラウザで開くは選択を動かさない")
-
     model.query = "worktree"
     model.onQueryChanged()
     model.toggleFilter(.assigned)
     XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
     model.focusFilter(.assigned)
     flush(window)
-    click(emptyBottom, in: window)
+    click(NSPoint(x: frame.midX - 40, y: frame.minY + 12), in: window)
     XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
   }
 
