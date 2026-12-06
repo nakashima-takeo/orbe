@@ -14,9 +14,9 @@ final class ZonePainter {
     let appearance: NSAppearance.Name
   }
 
-  /// 描いた画像（鍵の画像を持って、同一性の使い回しを防ぐ）。
+  /// 描いた画像（鍵の画像を持って、同一性の使い回しを防ぐ）。鍵はプロセス内で一意にし、面と面の並びの `ImageAtlas` 間で衝突させない。
   private var images: [ImageKey: (image: NSImage, pixels: ZonePixels)] = [:]
-  private var nextImage = 0
+  private static var nextImage = 0
   private var imageScale: CGFloat = 0
   private var imageSpace: CGColorSpace?
   /// 組んだ字のフォントを名前と大きさで 1 つの値に揃える（描画スレッドがフォントを値の同一性で引けるように）。
@@ -205,6 +205,11 @@ final class ZonePainter {
     images = images.filter { keys.contains($0.value.pixels.key) }
   }
 
+  /// 画像 `image` を大きさ `size`（pt）・外観 `look` で画素に描く（覚えていれば使い回す）。
+  func pixels(_ image: NSImage, size: CGSize, _ look: Look) -> ZonePixels? {
+    pixels(ZoneImage(frame: CGRect(origin: .zero, size: size), image: image), look)
+  }
+
   /// 画像を矩形の大きさ × 倍率の画素に、外観で描く（覚えていれば使い回す。辺が地図に置ける上限を超えれば描かない）。
   private func pixels(_ image: ZoneImage, _ look: Look) -> ZonePixels? {
     let (appearance, space, scale) = (look.appearance, look.space, look.scale)
@@ -233,8 +238,8 @@ final class ZonePainter {
       return true
     }
     guard drawn else { return nil }
-    nextImage += 1
-    let pixels = ZonePixels(key: nextImage, width: width, height: height, bytes: bytes)
+    Self.nextImage += 1
+    let pixels = ZonePixels(key: Self.nextImage, width: width, height: height, bytes: bytes)
     images[key] = (image.image, pixels)
     return pixels
   }

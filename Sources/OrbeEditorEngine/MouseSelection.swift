@@ -96,6 +96,9 @@ final class MouseSelection: NSObject {
       let focuses = if case .foldBand = target { false } else { true }
       begin(event, in: view, focuses: focuses)
       press(target, event)
+    case .rowBand:
+      cancel()
+      optionPress = nil
     }
   }
 

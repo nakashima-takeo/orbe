@@ -87,6 +87,8 @@ final class MetalTextSurface: TextSurface {
   /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
   var foldBandHover: Int?
   var foldBandIcons: FoldBandIcons?
+  /// 行の境の飾り帯のアイコン画素。
+  var rowBandIcons: [ZonePixels?] = []
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -274,6 +276,9 @@ final class MetalTextSurface: TextSurface {
     write { $0.palette = palette }
     zonesAppearanceDidChange()
     if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
+    if presentation.rowBands.contains(where: { $0.leading?.icon != nil }) || !rowBandIcons.isEmpty {
+      paintRowBands()
+    }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()

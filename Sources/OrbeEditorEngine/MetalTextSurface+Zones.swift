@@ -162,7 +162,9 @@ extension MetalTextSurface {
     if zoneImagesChanged {
       zoneImagesChanged = false
       let marks = [leadingMarkLook, foldBandIcons?.normal, foldBandIcons?.hover].compactMap { $0 }
-      painter.keep(images: Set((zones.values.map(\.material) + marks).flatMap(\.pixelKeys)))
+      var keys = Set((zones.values.map(\.material) + marks).flatMap(\.pixelKeys))
+      for icon in rowBandIcons.compactMap({ $0 }) { keys.insert(icon.key) }
+      painter.keep(images: keys)
     }
   }
 
@@ -238,7 +240,7 @@ extension MetalTextSurface {
   func refreshPointer() {
     guard
       rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
-        || rows.hasBands || foldBandHover != nil
+        || rows.hasBands || foldBandHover != nil || rows.hasRowBands
     else { return }
     place?.viewIfLoaded?.refreshPointer()
   }

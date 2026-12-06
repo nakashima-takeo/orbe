@@ -17,7 +17,7 @@ extension MetalTextSurface {
     if !placesRows { retarget(rows) }
     guard placesPresentation || placesRows else { return }
     transact {
-      if placesPresentation { placePresentation(presentation) }
+      if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
       if placesRows { placeRows(rows) }
     }
   }
@@ -25,31 +25,10 @@ extension MetalTextSurface {
   /// 並びを置く（取引の中で）。
   private func placeRows(_ rows: SurfaceRows) {
     let insertions = rows.insertions
-    // 差し込みの多い並び（1MB の diff で数千）を打鍵のたびに置き直しうるので、契約の検査は 1 回の走査で一時の列を作らずに行う。
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
-    precondition(
-      Self.boundariesAreValid(insertions, lineCount: lineCount),
-      "差し込みの境は昇順で、置く時点の文書の写しの行の範囲（0...行数）に収める")
-    precondition(
-      Self.spansAreValid(rows.spans, lineCount: lineCount),
-      "区間の始まりは重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    precondition(
-      Self.foldsAreValid(rows.folds, lineCount: lineCount),
-      "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
     let sourceContents = rows.sources.map(\.rowSourceContent)
-    let sourceLines = sourceContents.map(\.text.lineCount)
-    precondition(
-      Self.insertedLinesAreValid(insertions, sourceLines: sourceLines),
-      "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める")
-    var zoneList: [SurfaceZone] = []
-    var zoneIDs = Set<ObjectIdentifier>()
-    var zonesAreUnique = true
-    for insertion in insertions {
-      guard case .zone(let zone) = insertion.content else { continue }
-      zoneList.append(zone)
-      if !zoneIDs.insert(ObjectIdentifier(zone)).inserted { zonesAreUnique = false }
-    }
-    precondition(zonesAreUnique, "同じ絵の差し込みは並びに 1 度だけ置く")
+    let zoneList = validateRows(
+      rows, lineCount: lineCount, sourceLines: sourceContents.map(\.text.lineCount))
     transact {
       noteRowsChange()
       cancelLeadingMarkDrag()
@@ -80,6 +59,38 @@ extension MetalTextSurface {
           head: kept.itemHead, tail: kept.itemTail, before: kept.itemsBefore, count: kept.items)
       }
     }
+  }
+
+  /// 並びの契約を検査し、絵の差し込みの一覧を返す。
+  private func validateRows(_ rows: SurfaceRows, lineCount: Int, sourceLines: [Int])
+    -> [SurfaceZone]
+  {
+    let insertions = rows.insertions
+    precondition(
+      Self.boundariesAreValid(insertions, lineCount: lineCount),
+      "差し込みの境は昇順で、置く時点の文書の写しの行の範囲（0...行数）に収める")
+    precondition(
+      Self.spansAreValid(rows.spans, lineCount: lineCount),
+      "区間の始まりは重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
+    precondition(
+      Self.foldsAreValid(rows.folds, lineCount: lineCount),
+      "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
+    precondition(
+      Self.insertedLinesAreValid(insertions, sourceLines: sourceLines),
+      "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める")
+    precondition(
+      Self.rowBandsAreValid(insertions, count: presentation.rowBands.count),
+      "飾り帯の番号は表示の構成の rowBands の範囲に収める")
+    var zoneList: [SurfaceZone] = []
+    var zoneIDs = Set<ObjectIdentifier>()
+    var zonesAreUnique = true
+    for insertion in insertions {
+      guard case .zone(let zone) = insertion.content else { continue }
+      zoneList.append(zone)
+      if !zoneIDs.insert(ObjectIdentifier(zone)).inserted { zonesAreUnique = false }
+    }
+    precondition(zonesAreUnique, "同じ絵の差し込みは並びに 1 度だけ置く")
+    return zoneList
   }
 
   /// 出どころごとの写し・折り返しメモ・バイト計を、添字ごとの一致結果（`sameSources`）に従って引き継ぐ。
@@ -150,6 +161,10 @@ extension MetalTextSurface {
         RowLayout.Block(
           line: insertion.line, content: .gap(ObjectIdentifier(zone)),
           height: gapHeight(ObjectIdentifier(zone)))
+      case .band(let index):
+        RowLayout.Block(
+          line: insertion.line, content: .band(index),
+          height: Double(max(0, presentation.rowBands[index].height)))
       }
     }
   }
@@ -169,15 +184,17 @@ extension MetalTextSurface {
   }
 
   /// 表示の構成を置く（取引の中で）。
-  private func placePresentation(_ presentation: SurfacePresentation) {
+  private func placePresentation(_ presentation: SurfacePresentation, willReplaceRows: Bool) {
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
       || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
       || presentation.foldBand != self.presentation.foldBand
+      || presentation.rowBands != self.presentation.rowBands
     let previousMark = self.presentation.leadingMark
     let previousBand = self.presentation.foldBand
+    let previousRowBands = self.presentation.rowBands
     transact {
       self.presentation = presentation
       let placing = arrangement.placing
@@ -186,6 +203,7 @@ extension MetalTextSurface {
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }
+      if !willReplaceRows, presentation.rowBands != previousRowBands { settleRowBandHeights() }
       if restyles { appearanceDidChange() }
       if presentation.leadingMark != previousMark {
         paintLeadingMark()
@@ -248,6 +266,14 @@ extension MetalTextSurface {
     return true
   }
 
+  /// 飾り帯の番号がすべて 0..<`count` に収まる。
+  private static func rowBandsAreValid(_ insertions: [RowInsertion], count: Int) -> Bool {
+    for insertion in insertions {
+      if case .band(let index) = insertion.content, !(0..<count).contains(index) { return false }
+    }
+    return true
+  }
+
   /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手は比べない
   /// （→ `retarget`）。
   private func holds(_ rows: SurfaceRows) -> Bool {
@@ -275,6 +301,7 @@ extension MetalTextSurface {
       case (.lines(let lines), .lines(let laid)): lines == laid
       case (.zone(let zone), .zone(let id)), (.gap(let zone), .gap(let id)):
         ObjectIdentifier(zone) == id
+      case (.band(let a), .band(let b)): a == b
       default: false
       }
     }

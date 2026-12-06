@@ -123,12 +123,15 @@ public struct RowInsertion: Equatable {
     /// 相手の面にその絵の差し込みが無い間は高さ 0。文書の行でも絵でもなく、表示の構成が当てる行の型の地
     /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。
     case gap(SurfaceZone)
+    /// 行の境に置く非インタラクティブな全幅の飾り帯（`SurfacePresentation.rowBands` の番号）。
+    case band(Int)
 
     public static func == (lhs: Content, rhs: Content) -> Bool {
       switch (lhs, rhs) {
       case (.lines(let a), .lines(let b)): a == b
       case (.zone(let a), .zone(let b)): a === b
       case (.gap(let a), .gap(let b)): a === b
+      case (.band(let a), .band(let b)): a == b
       default: false
       }
     }

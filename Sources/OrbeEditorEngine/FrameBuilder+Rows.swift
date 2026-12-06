@@ -13,6 +13,7 @@ extension FrameBuilder {
     let rows = g.rows
     let bottom = g.scrollY + g.height - g.top
     drawBands(source, c)
+    drawRowBands(source, c)
     drawZones(source, c)
     drawLeadingMark(source, c)
     drawInsertedLines(

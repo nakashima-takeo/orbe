@@ -273,6 +273,8 @@ struct FrameMaterial: Sendable {
   /// 帯のアイコン（帯が字とアイコンを持つ間だけ）と、強調する帯の畳み（ポインタが帯に乗っている間だけ）。
   var foldBandIcons: FoldBandIcons?
   var foldHover: Int?
+  /// 行の境の飾り帯のアイコン画素（構成の `rowBands` の番号で引く。アイコンを持つ帯が無ければ空）。
+  var rowBandIcons: [ZonePixels?] = []
   /// 本文の選択の地とキャレット。`focused` は「本文が主で、面に焦点がある」。
   var caret = CaretMaterial()
   /// まだ解いていないかもしれない横の「見えるところまで」（本文を変えて見せない取引は、古い区間を捨てる）。

@@ -162,6 +162,7 @@ extension Renderer {
     scissor(built.lineScissor)
     instances.shapes(built.lineBackgrounds, encoder, pass)
     instances.boxes(built.wide.boxes, encoder, pass)
+    instances.shapes(built.wide.shapes, encoder, pass)
     instances.glyphs(built.wide.images, pass.images, pass.pipelines.color, encoder)
     instances.glyphs(built.wide.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.wide.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
