@@ -49,7 +49,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(unstaged["cached.txt"]?.discardMovesToTrash, true)
     XCTAssertEqual(unstaged["src/a2.swift"]?.discardMovesToTrash, false)
     XCTAssertEqual(changes.count, 8, "両方の区分に出るファイルは 1 つに数える")
-    XCTAssertEqual(changes.all.count, changes.count)
     XCTAssertEqual(ScmChanges.count(status), changes.count)
   }
 
@@ -114,6 +113,24 @@ final class ScmRowsTests: OrbeTestCase {
       before.fileSetKey(for: .section(.staged)), afterStage.fileSetKey(for: .section(.staged)))
     XCTAssertNotEqual(
       before.fileSetKey(for: .section(.changes)), afterStage.fileSetKey(for: .section(.changes)))
+
+    let added = ScmChanges.build(
+      GitStatus(
+        entries: [
+          "a.txt": entry(.modified, nil),
+          "b.txt": entry(nil, .modified),
+          "c.txt": entry(nil, .untracked),
+        ], untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    let removed = ScmChanges.build(
+      GitStatus(
+        entries: ["b.txt": entry(nil, .modified)],
+        untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .allChanges), added.fileSetKey(for: .allChanges),
+      "ファイルが増えればハッシュが変わる")
+    XCTAssertNotEqual(
+      before.fileSetKey(for: .allChanges), removed.fileSetKey(for: .allChanges),
+      "ファイルが減ればハッシュが変わる")
   }
 
   /// 「ファイルを開く」が押せるのは、作業ツリーにファイルとして在る行だけ——作業ツリーに無い競合（`DD`・競合中に消した
@@ -283,9 +300,6 @@ final class ScmRowsTests: OrbeTestCase {
     let emptyLayout = ScmLayout.build(.empty, filter: "")
     XCTAssertEqual(emptyLayout.items.first, .allChanges(count: 0), "件数 0 でも「すべての変更」行を出す")
     XCTAssertEqual(emptyLayout.index[.allChanges], 0)
-    XCTAssertEqual(
-      ScmLayout.height(of: .allChanges(count: 0)),
-      Theme.Layout.editorRow + Theme.Layout.editorScmAllGap)
   }
 
   /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。

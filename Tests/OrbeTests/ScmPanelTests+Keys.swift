@@ -56,6 +56,24 @@ extension ScmPanelTests {
     panel.select(id(.staged))
     panel.moveSelection(by: 1, isRepeat: false, in: panel.layout)
     XCTAssertEqual(panel.selection, id(.changes), "注記の行を飛ばす")
+
+    // 先頭の「すべての変更」で ↑ を押しても止まり、0 件時（両区分とも注記のみ）も注記を飛ばして 3 行を渡る。
+    panel.select(.allChanges)
+    panel.moveSelection(by: -1, isRepeat: false, in: panel.layout)
+    XCTAssertEqual(panel.selection, .allChanges, "先頭で ↑ を押しても止まる")
+
+    let emptyLayout = ScmLayout.build(.empty, filter: "")
+    panel.select(.allChanges)
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.staged))
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.changes), "0 件時もステージ済みの注記を飛ばす")
+    panel.moveSelection(by: 1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.changes), "0 件時の末尾の注記の先で止まる")
+    panel.moveSelection(by: -1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, id(.staged), "↑ でも注記を飛ばす")
+    panel.moveSelection(by: -1, isRepeat: false, in: emptyLayout)
+    XCTAssertEqual(panel.selection, .allChanges)
   }
 
   /// ← はファイルの行から見出しへ動いて開き、見出しと「すべての変更」では何もしない。→ は見出しから最初のファイルの行へ動いて

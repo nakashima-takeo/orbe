@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の画面の本体——差分の表示が無ければ既定の区分の一覧を、焦点を動かさずに出して、その区分の見出しを選ぶ。区分の
+/// Changes の画面の本体——差分の表示が無ければ既定の一覧（「すべての変更」）を、焦点を動かさずに出して、その行を選ぶ。区分の
 /// 見出しはその区分の一覧を、ファイルの行はその個別を開く。個別を開いても、保持している一覧は、それが戻り先なら保つ。区分の
 /// 中身が替われば、出している一覧のファイルの列が追従し、区分を移ったファイルの個別は移った先の同じファイルの個別に替わる。
 /// 変更が 1 件も無くなると、本体の差分の表示は消える。一覧の見出しのパスと個別の見出しの「一覧」で、一覧と個別を行き来する。
@@ -212,7 +212,7 @@ extension SourceControlPaneTests {
 
   /// 変更の無いファイルを制御 API `open_diff` の入口（`TabGroup.openDiff`）で開くと、本体はその個別になり、左の列は何も
   /// 選ばない。保持している一覧が無ければ、「一覧」は「すべての変更」一覧を出し、「すべての変更」の行を選ぶ。
-  func testARowlessFileOpensAloneAndItsBackButtonShowsTheChangesList() throws {
+  func testARowlessFileOpensAloneAndItsBackButtonShowsTheAllChangesList() throws {
     let repo = try TempGitRepo()
     try repo.write("s.txt", "staged\n")
     XCTAssertTrue(repo.git(["add", "s.txt"]).isSuccess)
@@ -252,12 +252,15 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
     let lead = try XCTUnwrap(hosted.pane.diffList?.lead)
     func actions() -> [ScmListLead.Action] {
-      lead.picture(width: 600).layers.flatMap { $0.layer.elements }.compactMap { element in
-        guard case .button(let button) = element else { return nil }
-        return button.id.base as? ScmListLead.Action
-      }
+      let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
+      return elements.compactMap { element -> (CGFloat, ScmListLead.Action)? in
+        guard case .button(let button) = element, let action = button.id.base as? ScmListLead.Action
+        else { return nil }
+        return (button.frame.minX, action)
+      }.sorted { $0.0 < $1.0 }.map(\.1)
     }
-    XCTAssertEqual(Set(actions()), [.showAll, .bulk(.unstageAll)], "帯に「すべて表示」と「解除」が出る")
+    XCTAssertEqual(
+      actions(), [.showAll, .bulk(.unstageAll)], "帯の左から「すべて表示」「解除」の順で並ぶ")
 
     lead.zone(.pressed(ScmListLead.Action.bulk(.unstageAll)))
     pumpMain(
@@ -274,7 +277,7 @@ extension SourceControlPaneTests {
   /// 場所を置かない（押しても何もしない）。「変更」が競合と中身だけ変わったサブモジュールだけなら「破棄」「ステージ」の両方、
   /// 中でコミットしたサブモジュールがあれば「ステージ」だけが押せる。総件数が 0 のときは「すべて表示」も出さない。
   func testTheBandsBulkButtonsAreDisabledWithoutFilesToTake() {
-    typealias Band = (pressable: Set<ScmListLead.Action>, alphas: [String: CGFloat])
+    typealias Band = (pressable: [ScmListLead.Action], alphas: [String: CGFloat])
     func band(_ entries: [String: GitStatus.Entry]) -> Band {
       let changes = ScmChanges.build(
         GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
@@ -283,10 +286,11 @@ extension SourceControlPaneTests {
         section: .changes, changes: { changes }, language: { .en },
         perform: { performed.append(.bulk($0)) }, showAll: { performed.append(.showAll) })
       let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
-      let pressable = elements.compactMap { (element: ZoneElement) -> ScmListLead.Action? in
-        guard case .button(let button) = element else { return nil }
-        return button.id.base as? ScmListLead.Action
-      }
+      let pressable = elements.compactMap { element -> (CGFloat, ScmListLead.Action)? in
+        guard case .button(let button) = element, let action = button.id.base as? ScmListLead.Action
+        else { return nil }
+        return (button.frame.minX, action)
+      }.sorted { $0.0 < $1.0 }.map(\.1)
       for action in pressable { lead.zone(.pressed(action)) }
       XCTAssertEqual(performed, pressable, "押す場所のあるボタンだけが操作を呼ぶ")
       var alphas: [String: CGFloat] = [:]
@@ -294,7 +298,7 @@ extension SourceControlPaneTests {
         guard let run = line.runs.first, ["Discard", "Stage"].contains(run.string) else { continue }
         alphas[run.string] = alpha(run.color)
       }
-      return (Set(pressable), alphas)
+      return (pressable, alphas)
     }
     func alpha(_ color: NSColor) -> CGFloat {
       var alpha: CGFloat = 0
@@ -321,7 +325,9 @@ extension SourceControlPaneTests {
     XCTAssertEqual(stageOnly.pressable, [.showAll, .bulk(.stageAll)])
     XCTAssertEqual(stageOnly.alphas, ["Discard": discard * thin, "Stage": stage])
     let both = band(["c.txt": conflict, "a.txt": edited])
-    XCTAssertEqual(both.pressable, [.showAll, .bulk(.discardAll), .bulk(.stageAll)])
+    XCTAssertEqual(
+      both.pressable, [.showAll, .bulk(.discardAll), .bulk(.stageAll)],
+      "左から「すべて表示」「破棄」「ステージ」の順で並ぶ")
     XCTAssertEqual(both.alphas, ["Discard": discard, "Stage": stage])
   }
 }

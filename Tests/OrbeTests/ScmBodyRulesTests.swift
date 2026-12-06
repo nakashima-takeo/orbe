@@ -76,6 +76,14 @@ final class ScmBodyRulesTests: OrbeTestCase {
     XCTAssertNil(
       ScmBodyRules.follow(key("a", .workingTree), from: changes(staged: ["a"]), to: staged),
       "前の区分の中身でも「変更」の区分に無かった")
+    // 逆向き（ステージ解除）と両区分（MM）からのステージ追従
+    XCTAssertEqual(
+      ScmBodyRules.follow(key("a", .staged), from: staged, to: before), key("a", .workingTree),
+      "ステージ解除で「変更」へ移れば作業ツリー diff へ追従")
+    let both = changes(staged: ["a"], changed: ["a", "b"])
+    XCTAssertEqual(
+      ScmBodyRules.follow(key("a", .workingTree), from: both, to: staged), key("a", .staged),
+      "両区分にあったファイルをステージしきって「変更」から抜ければステージ済みへ追従")
   }
 
   func testAListsFilesAreItsSectionsFilesAsThatSectionsKind() {
@@ -89,7 +97,5 @@ final class ScmBodyRulesTests: OrbeTestCase {
     XCTAssertEqual(
       ScmBodyRules.files(of: .section(.changes), root: root, in: changes),
       [key("b", .workingTree), key("c", .workingTree)])
-    XCTAssertEqual(ScmBodyRules.row(of: .allChanges), .allChanges)
-    XCTAssertEqual(ScmBodyRules.row(of: .section(.staged)), .section(.staged))
   }
 }
