@@ -128,12 +128,6 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).domain.typeName, "string")
     XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandClaude).domain.typeName, "string")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandCodex).domain.typeName, "string")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandAgy).domain.typeName, "string")
-    XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }
 

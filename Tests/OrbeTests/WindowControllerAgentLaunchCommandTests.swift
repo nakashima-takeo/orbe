@@ -99,6 +99,52 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       (codexCmd["domain"] as? [String: Any])?["default"] as? String, "codex --no-daemon")
   }
 
+  /// `config_list` が ACP アダプタ 3 キーに端末タブ用でなく ACP 既定コマンドと `string` 型を返し、
+  /// `config_set` が前後 ASCII スペース正規化・workspace 上書き・`/bin/sh -n` 構文違反拒否（`-32602`）を行う。
+  func testControlConfigListAndSetExposeHarnessAdapterCommands() throws {
+    let wc = try launch()
+    let expectedDefaults: [(String, String)] = [
+      ("harness-adapter-command-claude", "claude-agent-acp"),
+      ("harness-adapter-command-codex", "codex-acp"),
+      ("harness-adapter-command-agy", "agy acp"),
+    ]
+
+    let setRes =
+      try wc.controlConfigSet(
+        key: "harness-adapter-command-codex", value: "  FOO=1 custom-codex-acp  ",
+        scope: "workspace", workspaceId: wsBId
+      ).get() as? [String: Any]
+    XCTAssertEqual(setRes?["value"] as? String, "FOO=1 custom-codex-acp")
+
+    if case .failure(let err) = wc.controlConfigSet(
+      key: "harness-adapter-command-claude", value: "if true; then claude-agent-acp",
+      scope: "global", workspaceId: nil)
+    {
+      XCTAssertEqual(err.code, -32602, "第 2 段構文違反は -32602")
+    } else {
+      XCTFail("POSIX 構文違反が config_set を通過した")
+    }
+
+    let configA = try XCTUnwrap(
+      try wc.controlConfigList(workspaceId: wsAId).get() as? [String: Any])
+    let rowsA = try XCTUnwrap(configA["settings"] as? [[String: Any]])
+    for (key, expectedDefault) in expectedDefaults {
+      let row = try XCTUnwrap(rowsA.first { $0["key"] as? String == key }, key)
+      XCTAssertEqual(row["type"] as? String, "string", key)
+      XCTAssertEqual((row["domain"] as? [String: Any])?["default"] as? String, expectedDefault, key)
+    }
+    let codexA = try XCTUnwrap(
+      rowsA.first { $0["key"] as? String == "harness-adapter-command-codex" })
+    XCTAssertTrue(codexA["value"] is NSNull, "別 workspace の上書きは ws-a へ漏れない")
+
+    let configB = try XCTUnwrap(
+      try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
+    let rowsB = try XCTUnwrap(configB["settings"] as? [[String: Any]])
+    let codexB = try XCTUnwrap(
+      rowsB.first { $0["key"] as? String == "harness-adapter-command-codex" })
+    XCTAssertEqual(codexB["value"] as? String, "FOO=1 custom-codex-acp")
+  }
+
   /// `resume_agent` は全 WS 横断で既存ライブタブを先に検出し、アクティブ WS に設定が無くても
   /// そのライブタブを返し、応答の `workspaceId` と `agent` をそのライブタブ所属 WS の実効設定へ揃える。
   /// 所属 WS のカスタム解除後（再解決不能）は `path: null`・`launchCommand` なしで返す。
