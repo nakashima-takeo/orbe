@@ -66,10 +66,6 @@ final class BrowserLiveStore {
     manuallyClosedKeys.contains(key)
   }
 
-  func hasRetainedRuntime(_ entryId: UUID) -> Bool {
-    retainedRuntimeIds.contains(entryId)
-  }
-
   /// セッションが保持中の `LIVE` ランタイム ID 集合を同期する（サイドバーの停止カード開閉判定用）。
   func updateRetainedRuntimeIds(_ runtimeIds: Set<UUID>) {
     var existingIds: Set<UUID> = []

@@ -312,7 +312,7 @@ extension BrowserLiveEngine {
     return true
   }
 
-  static func makeCandidate(
+  private static func makeCandidate(
     from socket: BrowserLiveListeningSocket,
     since: TimerClock.Instant
   ) -> CandidateState {

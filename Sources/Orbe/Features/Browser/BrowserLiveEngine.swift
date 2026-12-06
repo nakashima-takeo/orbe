@@ -58,7 +58,7 @@ struct BrowserLiveEngine: Sendable {
   let config: Config
   var tracks: [BrowserLiveObservedKey: ObservedTrack] = [:]
   var probeCache: [ProbeCacheKey: CachedProbe] = [:]
-  var watchedRoots: Set<String>?
+  private var watchedRoots: Set<String>?
   private(set) var baselinedRoots: Set<String> = []
   private var lastScanAt: TimerClock.Instant?
   var snapshot: BrowserLiveObservedSnapshot = .empty
