@@ -63,11 +63,7 @@ final class ZonePainter {
     reusing previous: (material: ZoneMaterial, hits: ZoneHits) = (ZoneMaterial(), ZoneHits()),
     serial: (ZoneTextField) -> Int
   ) -> Painted {
-    if look.scale != imageScale || look.space != imageSpace {
-      images.removeAll()
-      imageScale = look.scale
-      imageSpace = look.space
-    }
+    syncImageCache(for: look)
     let key = look.key
     var known: [ObjectIdentifier: Int] = [:]
     if previous.hits.look == key {
@@ -210,8 +206,17 @@ final class ZonePainter {
     pixels(ZoneImage(frame: CGRect(origin: .zero, size: size), image: image), look)
   }
 
+  /// 倍率または色空間が変わっていれば、旧条件で描いた画素キャッシュを破棄して揃える。
+  private func syncImageCache(for look: Look) {
+    guard look.scale != imageScale || look.space != imageSpace else { return }
+    images.removeAll()
+    imageScale = look.scale
+    imageSpace = look.space
+  }
+
   /// 画像を矩形の大きさ × 倍率の画素に、外観で描く（覚えていれば使い回す。辺が地図に置ける上限を超えれば描かない）。
   private func pixels(_ image: ZoneImage, _ look: Look) -> ZonePixels? {
+    syncImageCache(for: look)
     let (appearance, space, scale) = (look.appearance, look.space, look.scale)
     let width = Int((image.frame.width * scale).rounded())
     let height = Int((image.frame.height * scale).rounded())

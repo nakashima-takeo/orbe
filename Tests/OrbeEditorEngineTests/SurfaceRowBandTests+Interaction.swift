@@ -156,7 +156,7 @@ extension SurfaceRowBandTests {
   }
 
   /// `zones` を持たず飾り帯アイコンのみを持つ面で色空間が sRGB から Display P3 へ変わったとき、
-  /// 飾り帯のアイコン画素も新しい色空間で描き直される（B6 再現テスト）。
+  /// 飾り帯のアイコン画素も新しい色空間で描き直される。
   func testRowBandIconRepaintsWhenColorSpaceChangesWithoutZones() throws {
     let opened = try open("line0\nline1\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -174,14 +174,10 @@ extension SurfaceRowBandTests {
     surface.placed.viewStateDidChange(size: size, scale: 2, space: p3, visible: false)
     let p3Shot = try pixelShot(opened)
     let iconP3 = p3Shot.rgb(18, midY)
-    XCTExpectFailure(
-      "B6: paintRowBands が ZonePainter.pixels を直呼びするため色空間変化時に imageSpace キャッシュを破棄しない"
-    ) {
-      XCTAssertLessThan(
-        iconP3[0], 245,
-        "Display P3 へ変換された sRGB 赤は R < 245 になる（旧 sRGB キャッシュの 255 のままでは色ずれ）")
-      XCTAssertGreaterThan(iconP3[1], 30, "Display P3 変換後の緑成分が出る")
-    }
+    XCTAssertLessThan(
+      iconP3[0], 245,
+      "Display P3 へ変換された sRGB 赤は R < 245 になる")
+    XCTAssertGreaterThan(iconP3[1], 30, "Display P3 変換後の緑成分が出る")
   }
 
   // MARK: - 補助
