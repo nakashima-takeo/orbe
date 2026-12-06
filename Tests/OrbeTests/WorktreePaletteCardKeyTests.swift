@@ -150,12 +150,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
 
     let content = try XCTUnwrap(window.contentView)
-    let diag = EmptyListClickDiagnostics(
-      tag: "emptyList", model: model, window: window, content: content)
-    addTeardownBlock { [weak self] in
-      MainActor.assumeIsolated { diag.finish(failed: (self?.testRun?.failureCount ?? 0) > 0) }
-    }
-
     model.move(1)
     XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
     model.focusFilter(.assigned)
@@ -164,38 +158,27 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
     // 1 行目（非選択行、上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
     let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
-    diag.recordClick("#1(open)", at: openButtonPoint) { click(openButtonPoint, in: window) }
-    XCTAssertEqual(
-      opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く\n\(diag.summary())")
-    XCTAssertEqual(
-      model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない\n\(diag.summary())")
-    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない\n\(diag.summary())")
+    click(openButtonPoint, in: window)
+    XCTAssertEqual(opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
+    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない")
 
     type("221", into: window)
     XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
     let scrollView = try XCTUnwrap(firstScrollView(in: content))
     let frame = scrollView.convert(scrollView.bounds, to: nil)
-    diag.recordNote("after type(221) before focusFilter", frame: frame)
 
     model.focusFilter(.assigned)
     flush(window)
-    let frameAfterFilter = scrollView.convert(scrollView.bounds, to: nil)
-    diag.recordNote("after focusFilter+flush", frame: frameAfterFilter)
-    let emptyCenter = NSPoint(x: frame.midX, y: frame.minY + 12)
-    diag.recordClick("#2(empty-filter)", at: emptyCenter) { click(emptyCenter, in: window) }
-    diag.assertReturnedToList(
-      "#2(empty-filter)", extraFlush: { flush(window) },
-      "1 行時の下側余白クリックでフィルターから一覧へ戻る")
+    click(NSPoint(x: frame.midX, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
 
     model.focusRail()
     flush(window)
     // 直前クリックと doubleClickInterval 内に同一座標で clickCount: 1 を連打すると実機のイベント列と食い違うため、
     // 同じ下側余白内の別の点をクリックする。
-    let emptyRight = NSPoint(x: frame.midX + 40, y: frame.minY + 12)
-    diag.recordClick("#3(empty-rail)", at: emptyRight) { click(emptyRight, in: window) }
-    diag.assertReturnedToList(
-      "#3(empty-rail)", extraFlush: { flush(window) },
-      "1 行時の下側余白クリックで左レールから一覧へ戻る")
+    click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
 
     model.query = "worktree"
     model.onQueryChanged()
@@ -203,11 +186,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
     model.focusFilter(.assigned)
     flush(window)
-    let emptyLeft = NSPoint(x: frame.midX - 40, y: frame.minY + 12)
-    diag.recordClick("#4(empty-zero)", at: emptyLeft) { click(emptyLeft, in: window) }
-    diag.assertReturnedToList(
-      "#4(empty-zero)", extraFlush: { flush(window) },
-      "0 行時の下側余白クリックでフィルターから一覧へ戻る")
+    click(NSPoint(x: frame.midX - 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
   }
 
   /// フィルター・左レール上の無修飾 `↵` は検索語を全選択せずキャレット位置を保ち、直後の打鍵が末尾に追記される。
@@ -253,11 +233,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let window = mount(model)
     placeOffscreen(window)
     let content = try XCTUnwrap(window.contentView)
-    let diag = EmptyListClickDiagnostics(
-      tag: "filterSpace", model: model, window: window, content: content)
-    addTeardownBlock { [weak self] in
-      MainActor.assumeIsolated { diag.finish(failed: (self?.testRun?.failureCount ?? 0) > 0) }
-    }
 
     type("22", into: window)
     send(126, "\u{F700}", to: window)
@@ -276,10 +251,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(49, " ", repeating: true, to: window)
     XCTAssertEqual(model.issueFilters, [.assigned], "Space のリピートは再切替しない")
 
-    let fieldPoint = NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24)
-    diag.recordClick("#1(field-overlay)", at: fieldPoint) { click(fieldPoint, in: window) }
-    diag.assertReturnedToList(
-      "#1(field-overlay)", extraFlush: { flush(window) }, "検索欄クリックで一覧へ戻る")
+    click(NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24), in: window)
+    XCTAssertEqual(model.activePane, .list, "検索欄クリックで一覧へ戻る")
     send(49, " ", to: window)
     XCTAssertEqual(model.query, "221 ", "一覧復帰後の Space は空白を打つ（同期入力の対）")
   }
