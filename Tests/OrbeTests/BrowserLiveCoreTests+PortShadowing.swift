@@ -87,7 +87,8 @@ extension BrowserLiveCoreTests {
     // 解決済み displayHost の preferredPIDsByKey を引き継ぐ。
     var ownWildcardV6 = BrowserLivePortOwnership()
     ownWildcardV6.record(pid: 999, bindings: [.wildcard(.ipv6("::1"))])
-    let preferredKey = BrowserLiveObservedKey(worktreeRoot: "/repo-c", port: 5176)
+    let preferredKey = BrowserLiveObservedKey(
+      worktreeRoot: "/repo-c", baseHost: "localhost", port: 5176)
     let specificV4 = SystemBrowserLiveProcessScanner.resolveObservedSockets(
       [
         makeObserved(
@@ -136,9 +137,9 @@ extension BrowserLiveCoreTests {
     XCTAssertEqual(ipv6Entry.hostPortLabel, "[::1]:5174")
     XCTAssertTrue(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://[::1]:5174/app"))))
-    XCTAssertTrue(
+    XCTAssertFalse(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://127.0.0.1:5174/"))))
-    XCTAssertTrue(
+    XCTAssertFalse(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://localhost:5174/"))))
     XCTAssertFalse(
       ipv6Entry.matchesServer(url: try XCTUnwrap(URL(string: "http://127.0.0.2:5174/"))))

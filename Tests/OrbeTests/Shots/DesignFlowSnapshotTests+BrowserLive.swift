@@ -96,7 +96,7 @@ extension DesignFlowSnapshotTests {
   {
     let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: "localhost", port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      key: BrowserLiveObservedKey(worktreeRoot: root, baseHost: "localhost", port: port),
       displayHost: "localhost",
       identity: BrowserLiveProcessIdentity(pid: pid, startSec: 1, startUsec: 0),
       url: url,

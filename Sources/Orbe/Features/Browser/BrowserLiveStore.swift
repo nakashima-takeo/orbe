@@ -22,6 +22,7 @@ final class BrowserLiveStore {
   private(set) var retainedRuntimeIds: Set<UUID> = []
 
   @ObservationIgnored private var entryIdsByKey: [BrowserLiveEndpointKey: UUID] = [:]
+  @ObservationIgnored private var knownRootsByWorkspace: [UUID: Set<String>] = [:]
 
   init() {}
 
@@ -200,6 +201,7 @@ final class BrowserLiveStore {
     if retainedClosedKeys != manuallyClosedKeys {
       manuallyClosedKeys = retainedClosedKeys
     }
+    knownRootsByWorkspace = rootsByWorkspace
 
     if entriesByWorkspace != nextEntriesByWorkspace {
       entriesByWorkspace = nextEntriesByWorkspace
@@ -274,11 +276,12 @@ final class BrowserLiveStore {
     let nextActiveId = activeId.flatMap { id in
       finalEntries.contains(where: { $0.id == id }) ? id : nil
     }
+    let previousKnownRoots = knownRootsByWorkspace[workspaceId] ?? []
     let candidate =
       workspaceId == context.activeWorkspaceId
       ? firstAutoOpenCandidate(
         adoptedRunning: adoptedRunning, previousByKey: previousByKey,
-        matchedRunningByKey: matchedRunningByKey)
+        matchedRunningByKey: matchedRunningByKey, previousKnownRoots: previousKnownRoots)
       : nil
     return WorkspaceProjection(
       entries: finalEntries, activeLiveId: nextActiveId, autoOpenCandidate: candidate)
@@ -295,6 +298,7 @@ final class BrowserLiveStore {
 
   private func purgeWorkspaceKeyMetadata(_ workspaceId: UUID) {
     entryIdsByKey = entryIdsByKey.filter { $0.key.workspaceId != workspaceId }
+    knownRootsByWorkspace.removeValue(forKey: workspaceId)
     let filtered = manuallyClosedKeys.filter { $0.workspaceId != workspaceId }
     if filtered != manuallyClosedKeys {
       manuallyClosedKeys = filtered
@@ -318,7 +322,10 @@ extension BrowserLiveStore {
     var matched: [BrowserLiveEndpointKey: BrowserLiveObservedServer] = [:]
     for server in snapshot.running where roots.contains(server.worktreeRoot) {
       let key = BrowserLiveEndpointKey(
-        workspaceId: workspaceId, worktreeRoot: server.worktreeRoot, port: server.port)
+        workspaceId: workspaceId,
+        worktreeRoot: server.worktreeRoot,
+        baseHost: server.baseHost,
+        port: server.port)
       matched[key] = server
     }
     return matched
@@ -327,11 +334,13 @@ extension BrowserLiveStore {
   private func firstAutoOpenCandidate(
     adoptedRunning: [BrowserLiveEntry],
     previousByKey: [BrowserLiveEndpointKey: BrowserLiveEntry],
-    matchedRunningByKey: [BrowserLiveEndpointKey: BrowserLiveObservedServer]
+    matchedRunningByKey: [BrowserLiveEndpointKey: BrowserLiveObservedServer],
+    previousKnownRoots: Set<String>
   ) -> BrowserLiveEntry? {
     adoptedRunning.first { entry in
       let key = entry.endpointKey
-      guard previousByKey[key]?.isRunning != true,
+      guard previousKnownRoots.contains(entry.worktreeRoot),
+        previousByKey[key]?.isRunning != true,
         let server = matchedRunningByKey[key],
         !server.isBaseline,
         !manuallyClosedKeys.contains(key)

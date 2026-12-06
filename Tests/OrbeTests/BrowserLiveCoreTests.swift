@@ -219,7 +219,7 @@ final class BrowserLiveCoreTests: OrbeTestCase {
     XCTAssertEqual(match.displayHost, "localhost")
     XCTAssertEqual(match.probeAddresses, [.ipv4("127.0.0.1")])
 
-    let key = BrowserLiveObservedKey(worktreeRoot: "/repo", port: 3000)
+    let key = BrowserLiveObservedKey(worktreeRoot: "/repo", baseHost: "localhost", port: 3000)
     let workerA = BrowserLiveListeningSocket(
       worktreeRoot: "/repo", displayHost: "localhost", port: 3000,
       identity: BrowserLiveProcessIdentity(pid: 200, startSec: 1, startUsec: 0),

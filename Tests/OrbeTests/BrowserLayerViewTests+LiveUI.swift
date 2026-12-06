@@ -241,7 +241,8 @@ extension BrowserLayerViewTests {
   ) throws -> BrowserLiveObservedServer {
     let url = try XCTUnwrap(BrowserLivePortFilter.serverURL(displayHost: host, port: port))
     return BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      key: BrowserLiveObservedKey(
+        worktreeRoot: root, baseHost: BrowserLivePortFilter.baseHost(for: host), port: port),
       displayHost: host,
       identity: BrowserLiveProcessIdentity(pid: pid, startSec: 1, startUsec: 0),
       url: url,

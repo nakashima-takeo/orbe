@@ -91,6 +91,7 @@ final class BrowserLiveStateTests: OrbeTestCase {
       BrowserLiveWorkspaceTarget(workspaceId: ws2, roots: ["/repo"]),
     ]
 
+    _ = store.project(snapshot: .empty, targets: targets, now: now, activeWorkspaceId: ws1)
     let s1 = makeServer(root: "/repo", port: 5173, isBaseline: false)
     let first = store.project(
       snapshot: BrowserLiveObservedSnapshot(running: [s1]),
@@ -239,7 +240,8 @@ final class BrowserLiveStateTests: OrbeTestCase {
     pid: pid_t? = nil
   ) -> BrowserLiveObservedServer {
     BrowserLiveObservedServer(
-      key: BrowserLiveObservedKey(worktreeRoot: root, port: port),
+      key: BrowserLiveObservedKey(
+        worktreeRoot: root, baseHost: BrowserLivePortFilter.baseHost(for: host), port: port),
       displayHost: host,
       identity: BrowserLiveProcessIdentity(pid: pid ?? pid_t(port), startSec: 1, startUsec: 0),
       url: BrowserLivePortFilter.serverURL(displayHost: host, port: port)!,

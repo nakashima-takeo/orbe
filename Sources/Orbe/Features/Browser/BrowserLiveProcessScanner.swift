@@ -99,11 +99,7 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
         pid: item.identity.pid, bindings: item.bindings)
     }
 
-    var grouped: [BrowserLiveObservedKey: [ObservedPortBindings]] = [:]
-    for item in observed {
-      let key = BrowserLiveObservedKey(worktreeRoot: item.worktreeRoot, port: item.port)
-      grouped[key, default: []].append(item)
-    }
+    let grouped = groupObservedByKey(observed)
 
     var resolvedCandidates: [BrowserLiveListeningSocket] = []
     resolvedCandidates.reserveCapacity(observed.count)
@@ -149,7 +145,33 @@ struct SystemBrowserLiveProcessScanner: BrowserLiveProcessScanning {
     return collapseWorkers(resolvedCandidates, preferredPIDsByKey: preferredPIDsByKey)
   }
 
-  /// 同一 `(worktreeRoot, port)` に複数ワーカー PID が一致した場合、代表 1 件へ畳み込む。
+  /// 同一 `(worktreeRoot, baseHost, port)` ごとにバインドを分割・集約し、別 IP 同士の結合を防ぐ。
+  private static func groupObservedByKey(
+    _ observed: [ObservedPortBindings]
+  ) -> [BrowserLiveObservedKey: [ObservedPortBindings]] {
+    var grouped: [BrowserLiveObservedKey: [ObservedPortBindings]] = [:]
+    for item in observed {
+      var bindingsByBaseHost: [String: [BrowserLiveSocketBinding]] = [:]
+      for binding in item.bindings {
+        let baseHost = BrowserLivePortFilter.baseHost(for: binding.address.hostString)
+        guard !baseHost.isEmpty else { continue }
+        bindingsByBaseHost[baseHost, default: []].append(binding)
+      }
+      for (baseHost, bindings) in bindingsByBaseHost {
+        let key = BrowserLiveObservedKey(
+          worktreeRoot: item.worktreeRoot, baseHost: baseHost, port: item.port)
+        grouped[key, default: []].append(
+          ObservedPortBindings(
+            worktreeRoot: item.worktreeRoot,
+            port: item.port,
+            identity: item.identity,
+            bindings: bindings))
+      }
+    }
+    return grouped
+  }
+
+  /// 同一 `(worktreeRoot, baseHost, port)` に複数ワーカー PID が一致した場合、代表 1 件へ畳み込む。
   static func collapseWorkers(
     _ candidates: [BrowserLiveListeningSocket],
     preferredPIDsByKey: [BrowserLiveObservedKey: pid_t]

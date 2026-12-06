@@ -120,6 +120,12 @@ enum BrowserLivePortFilter {
     return canonical == "localhost" || canonical == "127.0.0.1" || canonical == "::1"
   }
 
+  /// 個体キー用の不変基底ホストを返す（標準ループバックは `"localhost"`、非標準ループバックは正規化済み実 IP）。
+  static func baseHost(for displayHost: String) -> String {
+    let canonical = BrowserURLInput.normalizeDomain(displayHost)
+    return isStandardLoopbackHost(canonical) ? "localhost" : canonical
+  }
+
   /// 正規化済みホスト文字列が `displayHost` の表すループバック先と一致するかを返す。
   static func matchesDisplayHost(_ normalizedHost: String, displayHost: String) -> Bool {
     let canonicalHost = BrowserURLInput.normalizeDomain(normalizedHost)

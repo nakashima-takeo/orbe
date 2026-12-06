@@ -84,13 +84,15 @@ struct BrowserLivePortOwnership: Equatable, Sendable {
   }
 }
 
-/// OS 観測層（`BrowserLiveEngine`）の不変個体キー。workspace や動的 `displayHost` を含まない。
+/// OS 観測層（`BrowserLiveEngine`）の不変個体キー。
+/// 標準ループバックは不変の `"localhost"`、非標準ループバックは実 IP を `baseHost` に持ち、動的 `displayHost` を含まない。
 struct BrowserLiveObservedKey: Hashable, Comparable, Sendable {
   let worktreeRoot: String
+  let baseHost: String
   let port: UInt16
 
   static func < (lhs: BrowserLiveObservedKey, rhs: BrowserLiveObservedKey) -> Bool {
-    (lhs.worktreeRoot, lhs.port) < (rhs.worktreeRoot, rhs.port)
+    (lhs.worktreeRoot, lhs.baseHost, lhs.port) < (rhs.worktreeRoot, rhs.baseHost, rhs.port)
   }
 }
 
@@ -98,6 +100,7 @@ struct BrowserLiveObservedKey: Hashable, Comparable, Sendable {
 struct BrowserLiveEndpointKey: Hashable, Sendable {
   let workspaceId: UUID
   let worktreeRoot: String
+  let baseHost: String
   let port: UInt16
 }
 
@@ -110,7 +113,10 @@ struct BrowserLiveListeningSocket: Equatable, Sendable {
   let probeAddresses: [BrowserLiveProbeAddress]
 
   var observedKey: BrowserLiveObservedKey {
-    BrowserLiveObservedKey(worktreeRoot: worktreeRoot, port: port)
+    BrowserLiveObservedKey(
+      worktreeRoot: worktreeRoot,
+      baseHost: BrowserLivePortFilter.baseHost(for: displayHost),
+      port: port)
   }
 }
 
@@ -123,6 +129,7 @@ struct BrowserLiveObservedServer: Equatable, Sendable {
   let isBaseline: Bool
 
   var worktreeRoot: String { key.worktreeRoot }
+  var baseHost: String { key.baseHost }
   var port: UInt16 { key.port }
 }
 
@@ -156,7 +163,11 @@ struct BrowserLiveEntry: Identifiable, Equatable, Sendable {
   var state: BrowserLiveEntryState
 
   var endpointKey: BrowserLiveEndpointKey {
-    BrowserLiveEndpointKey(workspaceId: workspaceId, worktreeRoot: worktreeRoot, port: port)
+    BrowserLiveEndpointKey(
+      workspaceId: workspaceId,
+      worktreeRoot: worktreeRoot,
+      baseHost: BrowserLivePortFilter.baseHost(for: displayHost),
+      port: port)
   }
 
   var isRunning: Bool {
@@ -198,9 +209,6 @@ struct BrowserLiveEntry: Identifiable, Equatable, Sendable {
       resolvedPort = 80
     }
     guard resolvedPort == Int(port) else { return false }
-    if BrowserLivePortFilter.isStandardLoopbackHost(displayHost) {
-      return BrowserLivePortFilter.isStandardLoopbackHost(host)
-    }
     return BrowserLivePortFilter.matchesDisplayHost(host, displayHost: displayHost)
   }
 }

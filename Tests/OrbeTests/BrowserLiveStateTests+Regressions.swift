@@ -308,6 +308,9 @@ extension BrowserLiveStateTests {
       targets: onlyB, now: t0.addingTimeInterval(10), activeWorkspaceId: ws)
     XCTAssertFalse(store.isManuallyClosed(eA.endpointKey))
 
+    _ = store.project(
+      snapshot: BrowserLiveObservedSnapshot(running: [sB]),
+      targets: both, now: t0.addingTimeInterval(15), activeWorkspaceId: ws)
     let rejoined = store.project(
       snapshot: BrowserLiveObservedSnapshot(running: [sA, sB]),
       targets: both, now: t0.addingTimeInterval(20), activeWorkspaceId: ws)
