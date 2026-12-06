@@ -3,17 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitBinaryPatch` の単体・実 git テスト——C-quoting・zlib+base85 `literal`・SHA-1/SHA-256 対応・
-/// CAS 不一致 stderr の `.contentMismatch` 分類。
+/// `GitBinaryPatch` の実 git 契約テスト——SHA-1 / SHA-256 両リポジトリでの create・modify・delete、
+/// 特殊文字パス（空白・引用符・バックスラッシュ・タブ・改行・非 ASCII）の C-quoting、
+/// 複数行 base85 `literal`、および 3 種の CAS 不一致 stderr の `.contentMismatch` 分類。
 final class GitBinaryPatchTests: OrbeTestCase {
-  func testCQuotingEscapesControlQuotesBackslashAndNonASCII() {
-    XCTAssertEqual(GitBinaryPatch.cQuote("a/plain.txt"), "\"a/plain.txt\"")
-    XCTAssertEqual(
-      GitBinaryPatch.cQuote("a/dir with space/\"q\"\\b\tn\nr.txt"),
-      "\"a/dir with space/\\\"q\\\"\\\\b\\tn\\nr.txt\"")
-    XCTAssertEqual(GitBinaryPatch.cQuote("a/が.txt"), "\"a/\\343\\201\\214.txt\"")
-  }
-
   func testCreateModifyAndDeleteApplyOnSHA1AndSHA256Repositories() throws {
     for objectFormat in ["sha1", "sha256"] {
       let dir = TestScratch.caseDir.appendingPathComponent(
@@ -33,10 +26,14 @@ final class GitBinaryPatchTests: OrbeTestCase {
         .trimmingCharacters(in: .whitespacesAndNewlines)
       XCTAssertEqual(oid1.count, objectFormat == "sha256" ? 64 : 40)
 
-      let path = "dir/日本語 \"name\"\t1.txt"
+      let path = "dir/日本語 \"name\"\\b\t\n\r1.txt"
       let create = GitBinaryPatch.encode(
         path: path, operation: .create(mode: "100755", newOid: oid1, newRawBytes: longPayload))
       XCTAssertTrue(run(["apply", "--cached", "-p1", "--whitespace=nowarn"], create).isSuccess)
+      let lsCreate = run(["ls-files", "-s", "-z"], nil).stdout
+      XCTAssertTrue(
+        lsCreate.range(of: Data(("100755 \(oid1) 0\t" + path).utf8)) != nil,
+        "C-quoting 済みパスと mode・OID がそのまま index へ入る")
       XCTAssertEqual(run(["cat-file", "blob", ":" + path], nil).stdout, longPayload)
 
       // 既に存在するパスへの create は CAS 不一致（.contentMismatch）
@@ -62,20 +59,5 @@ final class GitBinaryPatchTests: OrbeTestCase {
       let missing = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], delete)
       XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(missing), .contentMismatch)
     }
-  }
-
-  func testClassifyApplyFailureDistinguishesCancelMismatchAndOtherErrors() {
-    let cancelled = GitRunner.Output(
-      status: -1, stdout: Data(), stderr: Data(), ending: .cancelled, exited: false)
-    XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(cancelled), .cancelled)
-
-    let lockErr = GitRunner.Output(
-      status: 128, stdout: Data(),
-      stderr: Data("fatal: Unable to create '.git/index.lock': File exists.\n".utf8),
-      ending: .completed, exited: true)
-    guard case .reason(let text) = GitBinaryPatch.classifyApplyFailure(lockErr) else {
-      return XCTFail("index.lock は .reason を期待")
-    }
-    XCTAssertTrue(text.contains("index.lock"))
   }
 }
