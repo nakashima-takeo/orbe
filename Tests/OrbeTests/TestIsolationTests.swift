@@ -78,6 +78,17 @@ final class TestIsolationTests: OrbeTestCase {
     // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
+    // エージェント会話名のローカル記録根も caseDir 配下の未作成 URL へ隔離される。
+    let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
+    let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
+    for url in [
+      sessionTitleRoots.claudeProjectsDir, sessionTitleRoots.codexSessionIndexURL,
+      sessionTitleRoots.agyAnnotationsDir,
+    ] {
+      XCTAssertEqual(url.deletingLastPathComponent().path, sessionTitlesDir.path)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "未作成 URL で隔離する")
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: sessionTitlesDir.path))
   }
 
   /// 偽の gh を置かないテストでは gh が見つからず、gh の可否は「gh が無い」になる。gh の設定は空のディレクトリを指し、

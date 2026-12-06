@@ -73,7 +73,7 @@ enum TrafficLights: Equatable {
   var editingIndex: Int?
   /// 編集テキストの SSOT（TextField と双方向バインド）。
   var editingText: String = ""
-  /// 空欄時に薄く見せる戻り先の派生タイトル（②③）。
+  /// 空欄時に薄く見せる戻り先の派生タイトル（②③④）。
   var editingPlaceholder: String = ""
   /// field editor へ first responder を移す focus 駆動トークン（提示元が `&+= 1`）。
   var editFocusToken: Int = 0

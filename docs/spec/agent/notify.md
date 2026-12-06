@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook が状態とセッション ID を .app 同梱 CLI 経由で制御ソケットへ報告し、発信元タブに保持する配管
-updated: 2026-12-02
+updated: 2026-12-06
 ---
 
 # エージェント通知の配管
@@ -42,7 +42,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 状態語は `idle` / `working` / `waiting` / `done` / `clear`。
 
-タブが持つのは 2 つ: **報告**（状態・文言〔出所つき〕・状態変化時刻）は稼働中の自己報告として一体で保持され、`clear` で同一性ごと消える——同一性の消滅（と session_id の切替）は[寿命ログ](../platform/session-log.md)の `closed(agent)` / `opened` として記録される。**同一性**（CLI 名・session_id）は状態遷移をまたいで持続し、CLI 名は報告のたび更新、session_id は**同じ CLI からの報告のあいだだけ**新値があれば更新・無ければ維持する——session_id は発行した CLI に属する値なので、CLI 名が変わった報告では新値が無い限り旧 session_id を捨てる（resume 不能なペアを作らないため）。**未消費（休眠）の復元ペイン宛の報告・clear は破棄する**——休眠ペインは surface 未生成で報告主のプロセスが存在しえず、復元チケットは報告で消費・変異できない（消費は materialize 開始のみ → [persistence](../platform/persistence.md)）。
+タブが持つのは 2 つ: **報告**（状態・文言〔出所つき〕・状態変化時刻）は稼働中の自己報告として一体で保持され、`clear` で同一性ごと消える——同一性の消滅（と session_id の切替）は[寿命ログ](../platform/session-log.md)の `closed(agent)` / `opened` として記録される。`clear` および別 CLI・別 `session_id` への切替時は、`closed` を記録した後にそのタブの会話名（[session-title](session-title.md)）と残留するアプリ報告タイトル（OSC 0/2）もまとめて消去する。また、既に稼働中として追跡中の同一性へ `clear` 以外の報告が届いたときは、会話名のローカル記録を即時再読込する。**同一性**（CLI 名・session_id）は状態遷移をまたいで持続し、CLI 名は報告のたび更新、session_id は**同じ CLI からの報告のあいだだけ**新値があれば更新・無ければ維持する——session_id は発行した CLI に属する値なので、CLI 名が変わった報告では新値が無い限り旧 session_id を捨てる（resume 不能なペアを作らないため）。**未消費（休眠）の復元ペイン宛の報告・clear は破棄する**——休眠ペインは surface 未生成で報告主のプロセスが存在しえず、復元チケットは報告で消費・変異できない（消費は materialize 開始のみ → [persistence](../platform/persistence.md)）。
 
 文言は **state の遷移で確定し直し、同じ state が続くあいだツール由来の文言はツール由来でない報告で上書きされない**（それ以外の組み合わせは上書きする）。1 つの待ちを複数の hook が順に報告する CLI があり（claude は AskUserQuestion のダイアログを開く時点で質問文を、その約 6 秒後に汎用の定型文を撃つ）、出所で守らないと具体的な文言が定型文に潰れるため。逆にツール由来でない報告どうしが上書きし合うのは、待ちの主体がこのタブのエージェントとは限らず（teammate の worker が出す承認要求はリーダーのタブへ届き、要求ごとに文言が違う）、保持すると別の待ちの文言が居残るため。
 

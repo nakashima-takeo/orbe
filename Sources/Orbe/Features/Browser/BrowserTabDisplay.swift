@@ -2,42 +2,11 @@ import SwiftUI
 
 /// タブ・閉じたタブの表示タイトル・短縮ラベル・モノグラム 1 文字・チップ配色を決定論的に導く。
 enum BrowserTabDisplay {
-  static let maxTitleLength = 256
+  static let maxTitleLength = TabTitle.maxSanitizedLength
 
   /// Bidi 書式文字・制御文字を無害化し、改行・タブ・行/段落区切りを半角スペースへ畳んで上限内へ収めて前後トリムする。
   static func sanitizeTitle(_ raw: String, limit: Int = maxTitleLength) -> String {
-    guard limit > 0, !raw.isEmpty else { return "" }
-    let maxScanned = limit.multipliedReportingOverflow(by: 4).overflow ? Int.max : limit * 4
-    var result = ""
-    let capacityHint = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
-    result.reserveCapacity(min(capacityHint, maxScanned))
-    var count = 0
-    var scanned = 0
-    for scalar in raw.unicodeScalars {
-      if count >= limit || scanned >= maxScanned { break }
-      scanned += 1
-      let properties = scalar.properties
-      if properties.isBidiControl { continue }
-      switch properties.generalCategory {
-      case .lineSeparator, .paragraphSeparator:
-        if !result.isEmpty {
-          result.append(" ")
-          count += 1
-        }
-      case .control:
-        if (scalar == "\n" || scalar == "\r" || scalar == "\t") && !result.isEmpty {
-          result.append(" ")
-          count += 1
-        }
-      default:
-        if result.isEmpty && CharacterSet.whitespacesAndNewlines.contains(scalar) {
-          continue
-        }
-        result.unicodeScalars.append(scalar)
-        count += 1
-      }
-    }
-    return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    TabTitle.sanitize(raw, limit: limit)
   }
 
   static func title(url: URL?, title: String, fallback: String) -> String {

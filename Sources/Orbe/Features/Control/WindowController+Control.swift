@@ -30,7 +30,7 @@ extension WindowController: ControlTarget {
         let tab = ref.tab
         return [
           "tabId": tab.id, "workspaceId": ws.id.uuidString, "workspaceName": ws.name,
-          "title": tab.surface.title,
+          "title": tab.displayTitle(workspaceRoot: ws.rootPath),
           "cwd": tab.cwd,
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
           "agentSessionId": tab.agentSlot.session?.sessionId.map { $0 as Any } ?? NSNull(),
@@ -73,6 +73,9 @@ extension WindowController: ControlTarget {
   /// （成立条件——見ているタブ・未activatedタブでは通知しない——は通知側が 1 回だけ解く）。
   func controlReportAgent(tab: TerminalTab, report: AgentHookReport) {
     let changed = tab.applyReport(report)
+    if !tab.isDormant, report.state != "clear" {
+      sessionTitleTracker?.refreshIfTracked(tab: tab)
+    }
     guard changed, report.state == "waiting" || report.state == "done",
       let notification = agentNotification(for: tab)
     else { return }

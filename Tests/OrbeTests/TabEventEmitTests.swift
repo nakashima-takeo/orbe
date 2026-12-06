@@ -2,16 +2,18 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェント状態以外の制御イベント——`title` / `pwd` / `tab_closed`——をタブが流す契約を固定する。
-/// surface が報告する事実（タイトル・cwd）は値の実変化でだけ流れ、`tab_closed` はタブの消滅で流れる。
+/// エージェント状態以外の制御イベント——`title` / `pwd` / `tab_closed`——の送出契約を固定する。
+/// `title` は `WindowController` が `displayTitle` の実変化で流し、`pwd` はタブが cwd の実変化で流し、
+/// `tab_closed` はタブの消滅で流れる。
 /// `agent_state` の同じ契約は `AgentStateEmitTests` が持つ。
 ///
 /// 壊れると、`orb wait --kind title|pwd` が同値の再報告で起きる（シェルは同じ cwd を何度も報告する）か、
 /// タブが消えても `tab_closed` が流れず `orb wait` / `prompt_agent` がタイムアウトまで待つ。
-/// 既存の `ControlWireTests+WaitForEvent` は `emit` を直叩きするので、surface の変化がタブを経て
-/// wire に出ることはここでしか測られない。
+/// 既存の `ControlWireTests+WaitForEvent` は `emit` を直叩きするので、surface の変化がタブ・
+/// `WindowController` を経て wire に出ることはここでしか測られない。
 ///
-/// `TerminalTab` は window 未接続なら libghostty surface を生成しないため、純ロジックとして駆動できる。
+/// `title` は背景 workspace の未 materialize タブ、`pwd` / `tab_closed` は window 未接続の
+/// `TerminalTab` を使うため libghostty surface（シェルプロセス）を起こさず決定論的に駆動できる。
 /// 「流れない」は barrier で決定論的に示す。
 final class TabEventEmitTests: OrbeTestCase {
   private var wire: ControlWire?
@@ -22,27 +24,40 @@ final class TabEventEmitTests: OrbeTestCase {
     super.tearDown()
   }
 
-  /// 指定 kind の待機をタブに絞って張り、登録完了を barrier で確定させる。
-  private func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+  /// 指定 kind の待機を張り、登録完了を barrier で確定させる。
+  func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+    armWait(id: id, kinds: [kind], tabId: tabId)
+  }
+
+  func armWait(id: Int, kinds: [String], tabId: Int?) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)
     wire = w
-    w.send([
-      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
-      "params": ["kinds": [kind], "tabId": tabId],
-    ])
+    var params: [String: Any] = ["kinds": kinds]
+    if let tabId { params["tabId"] = tabId }
+    w.send(["jsonrpc": "2.0", "id": id, "method": "wait_for_event", "params": params])
     w.barrier()
     return w
   }
 
-  private func event(_ response: [String: Any]?) -> [String: Any]? {
+  func event(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
   // MARK: - title / pwd（実変化でだけ流れる）
 
-  /// surface のタイトル変化は `title` に新値を載せて流れ、同値の再代入では流れない。
+  /// `displayTitle` の実変化は `WindowController` から `title` に新値を載せて流れ、同値の再代入では流れない。
   func testTitleChangeEmitsTitleOnlyOnRealChange() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(name: "empty", rootPath: "/tmp", activeTab: 0, tabs: []),
+        WorkspaceState(
+          name: "bg", rootPath: "/tmp", activeTab: 0,
+          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)]),
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let wc = WindowController()
+    let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
 
     tab.surface.title = "vim"

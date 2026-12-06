@@ -1,4 +1,5 @@
 import AppKit
+import OrbeSessionLog
 import XCTest
 
 @testable import Orbe
@@ -72,7 +73,7 @@ final class TerminalTabTests: OrbeTestCase {
     XCTAssertEqual(fired, 2, "文言の更新はスロットの変化")
   }
 
-  // MARK: - displayTitle の precedence（① explicitTitle ?? ② title ?? ③ derived）
+  // MARK: - displayTitle の precedence（① explicitTitle ?? ② sessionTitle ?? ③ title ?? ④ derived）
 
   func testDisplayTitleExplicitWins() {
     let tab = TerminalTab.alone(cwd: "/Users/me/proj/src")
@@ -85,29 +86,148 @@ final class TerminalTabTests: OrbeTestCase {
   func testDisplayTitleEmptyExplicitFallsThrough() {
     let tab = TerminalTab.alone(cwd: "/tmp")
     tab.surface.title = "vim"
-    tab.explicitTitle = ""  // 空は採用しない（②③へ戻る）
-    XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ② へ")
+    tab.explicitTitle = ""  // 空は採用しない（②③④へ戻る）
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ③ へ")
   }
 
   func testDisplayTitleIgnoresPwdFallbackTitle() {
     // libghostty は明示タイトル未受信の間、生 pwd を title に入れる（OSC 7 フォールバック）。
-    // title == currentPwd ならそれは pwd フォールバックなので②を飛ばし③で圧縮整形する。
+    // title == currentPwd ならそれは pwd フォールバックなので③を飛ばし④で圧縮整形する。
     let tab = TerminalTab.alone(cwd: "/tmp")
     tab.surface.currentPwd = "/Users/me/proj/src/app"
     tab.surface.title = "/Users/me/proj/src/app"  // Ghostty の pwd フォールバックと同値
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app",
-      "title == currentPwd（pwd フォールバック）は ② にせず ③ で圧縮")
+      "title == currentPwd（pwd フォールバック）は ③ にせず ④ で圧縮")
   }
 
   func testDisplayTitleKeepsAppTitleDifferingFromPwd() {
-    // 本物のアプリタイトル（pwd と異なる）は②としてそのまま採用する。
+    // 本物のアプリタイトル（pwd と異なる）は③としてそのまま採用する。
     let tab = TerminalTab.alone(cwd: "/tmp")
     tab.surface.currentPwd = "/Users/me/proj/src/app"
     tab.surface.title = "vim"
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "vim",
-      "title != currentPwd は本物のアプリタイトル → ②")
+      "title != currentPwd は本物のアプリタイトル → ③")
+  }
+
+  /// 4 段優先順位（明示 > 会話名 > OSC > cwd 派生）と、`derivedTitle` が明示を除いた ②→③→④ を返す契約。
+  func testDisplayAndDerivedTitleFollowFourTierPrecedence() {
+    let tab = TerminalTab.alone(cwd: "/Users/me/proj/src")
+    let id = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+    setReportedState(tab, "working", command: "claude", sessionId: "s-1")
+    tab.surface.title = "✳ raw"
+    tab.applySessionTitle(.found("会話名"), for: id)
+
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "会話名", "② 会話名が ③ OSC より優先")
+    tab.explicitTitle = "手動名"
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "手動名", "① 明示が ② 会話名より優先")
+    XCTAssertEqual(
+      tab.derivedTitle(workspaceRoot: "/Users/me/proj"), "会話名",
+      "derivedTitle（⌘R プレースホルダ）は明示を除いた ② 会話名を返す")
+
+    tab.explicitTitle = ""
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "会話名", "空明示は ② 会話名へ戻る")
+    tab.applySessionTitle(.absent, for: id)
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "✳ raw", "会話名不在で ③ OSC へ降りる")
+  }
+
+  /// `applySessionTitle` は同一性一致時のみ無害化して反映し、`.unavailable` は既存値を維持、
+  /// `explicitTitle`・`sessionTitle` とも実変化時のみ `onTitleChange` を鳴らす。
+  func testApplySessionTitleGuardsIdentityPreservesUnavailableAndNotifiesOnRealChange() {
+    let tab = TerminalTab.alone(cwd: "/tmp")
+    let current = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+    let stale = SessionEvent.Agent(command: "claude", sessionId: "s-old")
+    setReportedState(tab, "working", command: "claude", sessionId: "s-1")
+
+    var fired = 0
+    tab.onTitleChange = { fired += 1 }
+
+    tab.applySessionTitle(.found("stale"), for: stale)
+    XCTAssertNil(tab.sessionTitle, "不一致な同一性の遅延結果は捨てる")
+    XCTAssertEqual(fired, 0)
+
+    tab.applySessionTitle(.found("  \u{202E}Title\nLine  "), for: current)
+    XCTAssertEqual(tab.sessionTitle, "Title Line")
+    XCTAssertEqual(fired, 1)
+
+    tab.applySessionTitle(.found("Title Line"), for: current)
+    tab.applySessionTitle(.unavailable, for: current)
+    XCTAssertEqual(tab.sessionTitle, "Title Line", ".unavailable は既存会話名を維持する")
+    XCTAssertEqual(fired, 1, "同値・.unavailable では通知しない")
+
+    tab.applySessionTitle(.found("\u{202E}\t "), for: current)
+    XCTAssertNil(tab.sessionTitle, "無害化後空は nil へ退避する")
+    XCTAssertEqual(fired, 2)
+
+    tab.explicitTitle = "pin"
+    tab.explicitTitle = "pin"
+    XCTAssertEqual(fired, 3, "explicitTitle は実変化時のみ通知する")
+  }
+
+  /// 終了（`clear`）・別 CLI／別 ID 切替・休眠 `unresolved` では `.closed` 通知の後に会話名と残留 OSC を
+  /// まとめて 1 回の通知で消去し、初回起動・初回 ID 確定・続報・休眠破棄・`recordDetached` では消さない。
+  func testSessionTransitionClearsTitlesAfterClosedAndPreservesOtherwise() {
+    let id1 = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+    for action in [
+      AgentHookReport(agent: "claude", state: "clear"),
+      AgentHookReport(agent: "codex", state: "working", sessionId: "c-1"),
+      AgentHookReport(agent: "claude", state: "working", sessionId: "s-2"),
+    ] {
+      let tab = TerminalTab.alone(cwd: "/tmp")
+      setReportedState(tab, "working", command: "claude", sessionId: "s-1")
+      tab.surface.title = "✳ old"
+      tab.applySessionTitle(.found("Old Chat"), for: id1)
+
+      var closedTitle: String?
+      var titleFires = 0
+      tab.onIdentityTransition = { transition in
+        if case .closed = transition { closedTitle = tab.displayTitle(workspaceRoot: nil) }
+      }
+      tab.onTitleChange = { titleFires += 1 }
+      tab.applyReport(action)
+
+      XCTAssertEqual(closedTitle, "Old Chat", ".closed 記録時点では旧会話名が生きている")
+      XCTAssertNil(tab.sessionTitle)
+      XCTAssertEqual(tab.surface.title, "")
+      XCTAssertEqual(titleFires, 1, "会話名と OSC の両消去を 1 回の通知にまとめる")
+    }
+
+    // 休眠 unresolved も .closed の後にまとめて消去する。
+    let dormant = TerminalTab.alone(
+      restoring: TabState(
+        cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
+      resumeSpawn: { _, _ in nil })
+    dormant.surface.title = "✳ dormant"
+    dormant.applySessionTitle(.found("Dormant Chat"), for: id1)
+    var unresolvedTitle: String?
+    var dormantFires = 0
+    dormant.onIdentityTransition = { transition in
+      if case .closed(_, origin: .unresolved, _) = transition {
+        unresolvedTitle = dormant.displayTitle(workspaceRoot: nil)
+      }
+    }
+    dormant.onTitleChange = { dormantFires += 1 }
+    // 休眠宛の報告破棄では消えない。
+    dormant.applyReport(AgentHookReport(agent: "codex", state: "working", sessionId: "x"))
+    XCTAssertEqual(dormant.sessionTitle, "Dormant Chat")
+    dormant.recordMaterializationStarted()
+    XCTAssertEqual(unresolvedTitle, "Dormant Chat")
+    XCTAssertNil(dormant.sessionTitle)
+    XCTAssertEqual(dormant.surface.title, "")
+    XCTAssertEqual(dormantFires, 1)
+
+    // 初回起動・初回 sessionId 確定・続報・recordDetached ではタイトルを消さない。
+    let fresh = TerminalTab.alone(cwd: "/tmp")
+    fresh.surface.title = "pre-osc"
+    setReportedState(fresh, "working", command: "claude", sessionId: nil)
+    XCTAssertEqual(fresh.surface.title, "pre-osc", "初回起動で起動直前の OSC を消さない")
+    setReportedState(fresh, "working", command: "claude", sessionId: "s-1")
+    XCTAssertEqual(fresh.surface.title, "pre-osc", "初回 ID 確定で消さない")
+    fresh.applySessionTitle(.found("Active"), for: id1)
+    setReportedState(fresh, "done", command: "claude", sessionId: "s-1")
+    fresh.recordDetached(origin: .gesture)
+    XCTAssertEqual(fresh.sessionTitle, "Active", "続報と recordDetached は会話名を消さない")
   }
 
   // MARK: - tabState（復元単位）

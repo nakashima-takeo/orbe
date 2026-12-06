@@ -7,6 +7,7 @@ extension WindowController {
   /// フォルダそのものの用意は UI 言語の確定を待つ（`prepareHomeFolder`）。
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path)
+    if let homeIndex = store.homeIndex { syncLastEmittedTitles(in: workspaces[homeIndex]) }
     scheduleSave()
   }
 
@@ -60,7 +61,10 @@ extension WindowController {
   /// タブタイトルの相対パス基点に使われる。`~` はホーム展開する。
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
-    if index == activeWorkspace { refreshChrome() }  // displayTitle の相対パス基点が変わる
+    let ws = workspaces[index]
+    for tab in ws.tabs { emitDisplayTitleIfNeeded(for: tab, in: ws) }
+    // displayTitle の相対パス基点が変わる。背景 workspace でも横断索引の表示名を追従させる。
+    refreshChrome()
     syncBrowserLiveTargets()
     scheduleSave()
   }
@@ -89,13 +93,16 @@ extension WindowController {
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard workspaces.indices.contains(index) else { return }
     let removedId = workspaces[index].id
+    let removedTabIds = workspaces[index].tabs.map(\.id)
     switch store.closeWorkspace(index, origin: origin) {
     case .invalid:
       return
     case .activeChanged:
+      removeLastEmittedTitles(for: removedTabIds)
       MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
       activateCurrent()  // MRU 繰上げ先が0タブならボードか空表示（シェルは起こさない）
     case .backgroundChanged:
+      removeLastEmittedTitles(for: removedTabIds)
       MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
       refreshChrome()  // 背景 workspace の畳み込みでも chrome 横断 rollup を同期する
     }

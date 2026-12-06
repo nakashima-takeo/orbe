@@ -48,7 +48,14 @@ final class TerminalTab {
   var onIdentityTransition: ((IdentityTransition) -> Void)?
 
   /// Cmd+R で付けた明示タイトル（sticky・tab単位）。非nil・非空なら最優先。空入力で nil へ戻す。
-  var explicitTitle: String?
+  var explicitTitle: String? {
+    didSet {
+      if explicitTitle != oldValue { onTitleChange?() }
+    }
+  }
+
+  /// ローカル記録から解決した会話名（非永続・無害化済みの非空文字列のみ）。
+  private(set) var sessionTitle: String?
 
   /// このタブの agent スロット（none / dormant / live）。永続しない（休眠チケットの同一性
   /// だけが保存 schema へ写る）。`agent_state` 制御イベントの emit は didSet が一元で担う——
@@ -76,6 +83,8 @@ final class TerminalTab {
   var agentState: String? { agentReport?.state }
   /// 未消費の復元チケット（休眠 agent）を持つか。
   var isDormant: Bool { agentSlot.isDormant }
+  /// resume できる現在の同一性（sessionId が確定している session）。無ければ nil。
+  var sessionIdentity: SessionEvent.Agent? { identity(of: agentSlot) }
   private var wakeInput: String?
 
   /// 実効 cwd（OSC 7 報告前は起動時 cwd＝復元値）。永続・列挙・占有判定・タイトル導出・
@@ -86,22 +95,49 @@ final class TerminalTab {
   /// 所属の正は `group` の 1 か所で、ここはそれを読むだけ。同キーのタブが配列上で隣接する不変条件は `SessionStore` が保証する。
   var groupKey: String { group.key }
 
-  /// このタブの表示タイトル。① explicitTitle ?? ② アプリ報告タイトル ?? ③ derived(cwd, root)。
+  /// このタブの表示タイトル。① explicitTitle ?? ② sessionTitle ?? ③ アプリ報告タイトル ?? ④ derived(cwd, root)。
   /// rootPath は所属 Workspace が持つため呼び出し側（WindowController）から渡す。
-  /// ② は title が非空かつ currentPwd と異なるときだけ採用する。libghostty は明示タイトル
+  /// ③ は title が非空かつ currentPwd と異なるときだけ採用する。libghostty は明示タイトル
   /// （OSC 2）未受信の間、OSC 7 の生 pwd をタイトルに使う（stream_handler.zig reportPwd）ため、
-  /// title == currentPwd は pwd フォールバック＝③の仕事の重複。生 pwd は出さず③で整形する。
+  /// title == currentPwd は pwd フォールバック＝④の仕事の重複。生 pwd は出さず④で整形する。
   func displayTitle(workspaceRoot: String?) -> String {
     if let e = explicitTitle, !e.isEmpty { return e }
     return derivedTitle(workspaceRoot: workspaceRoot)
   }
 
-  /// explicitTitle を無視した派生タイトル（②③）。インライン改名の field を空にしたときの
+  /// explicitTitle を無視した派生タイトル（②③④）。インライン改名の field を空にしたときの
   /// 戻り先プレビュー（プレースホルダ）に使う。
   func derivedTitle(workspaceRoot: String?) -> String {
+    if let s = sessionTitle, !s.isEmpty { return s }
     let title = surface.title
     if !title.isEmpty, title != surface.currentPwd { return title }
     return TabTitle.derive(pwd: cwd, root: workspaceRoot)
+  }
+
+  /// 非同期解決した会話名を、現在の同一性と一致するときだけ反映する。
+  func applySessionTitle(_ lookup: SessionTitleLookup, for identity: SessionEvent.Agent) {
+    guard self.identity(of: agentSlot) == identity else { return }
+    let next: String?
+    switch lookup {
+    case .found(let title):
+      let cleaned = TabTitle.sanitize(title)
+      next = cleaned.isEmpty ? nil : cleaned
+    case .absent:
+      next = nil
+    case .unavailable:
+      return
+    }
+    guard sessionTitle != next else { return }
+    sessionTitle = next
+    onTitleChange?()
+  }
+
+  /// セッション終了・切替時に会話名と残留 OSC タイトルをまとめて消し、通知を 1 回だけ同期発火する。
+  private func clearSessionTitles() {
+    guard sessionTitle != nil || !surface.title.isEmpty else { return }
+    sessionTitle = nil
+    surface.clearTitleSilently()
+    onTitleChange?()
   }
 
   /// 通常タブは cwd だけ。エージェント起動タブは起動コマンドと追加環境変数も指定する。所属の連は呼び出し側が
@@ -156,6 +192,7 @@ final class TerminalTab {
         if let identity {
           onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil))
         }
+        clearSessionTitles()
       }
     }
     OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: id)
@@ -189,6 +226,7 @@ final class TerminalTab {
   /// 即時に届き、要求ごとに文言が違う）、保持すると別の待ちの文言が居残るため。
   @discardableResult
   func applyReport(_ report: AgentHookReport, now: Date = Date()) -> Bool {
+    let oldSession = agentSlot.session
     let before = identity(of: agentSlot)
     var changed = false
     // 遷移表そのもの。網羅 switch なので、`AgentSlot` にケースが増えたら必ずここの判断を求められる。
@@ -222,12 +260,26 @@ final class TerminalTab {
         changed = true
       }
     }
+    let newSession = agentSlot.session
     let after = identity(of: agentSlot)
     if let before, before != after {
       onIdentityTransition?(.closed(before, origin: .agent, reason: report.reason))
     }
+    if Self.didSwitchOrEndSession(from: oldSession, to: newSession) {
+      clearSessionTitles()
+    }
     if let after, before != after { onIdentityTransition?(.opened(after)) }
     return changed
+  }
+
+  private static func didSwitchOrEndSession(
+    from oldSession: AgentSession?, to newSession: AgentSession?
+  ) -> Bool {
+    guard let oldSession else { return false }
+    guard let newSession else { return true }
+    if oldSession.command != newSession.command { return true }
+    if let oldId = oldSession.sessionId, oldId != newSession.sessionId { return true }
+    return false
   }
 
   /// タブが store から外れる（`SessionStore` の口が配列から外す前に告げる）。同一性が残っていれば
@@ -261,7 +313,6 @@ final class TerminalTab {
 
   /// surface のタイトルが変わった（`SurfaceView.title` の didSet が実変化時だけ呼ぶ）。
   func titleChanged() {
-    ControlServer.shared.emit(.title(tabId: id, title: surface.title))
     onTitleChange?()
   }
 

@@ -54,7 +54,7 @@ extension WindowController {
       return self.agentLauncher.resumeSpawn(
         for: session, customCommand: custom, firstInput: input)
     }
-    return wire(TerminalTab(restoring: state, group: group, resumeSpawn: resume))
+    return wire(TerminalTab(restoring: state, group: group, resumeSpawn: resume), in: workspace)
   }
 
   /// 休眠チケット 1 枚を workspace へ足す。`restore_sessions` と ⇧⌘T が共有する復元単位。

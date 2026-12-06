@@ -13,9 +13,10 @@ enum IdGen {
 
 /// 外部 → Orbe の制御で起きた出来事。`wait_for_event` がフィルタして待ち、`prompt_agent` /
 /// `spawn_agent` の待機もこれで起きる。生の PTY 出力は libghostty が host に出さないため、
-/// 扱えるのは whitelist された OSC 由来シグナル（agent 状態・タイトル・cwd）とタブの
-/// ライフサイクルに限る。case ごとの payload は遷移時点の報告そのもの——配信時にタブを
-/// 読み直すと done→idle 消費や次の遷移と競合するので、イベントが運ぶ。
+/// 扱えるのはエージェントの状態報告（`agent_state`）・タブの表示タイトル `displayTitle` の実変化
+/// （`title`）・OSC 7 の cwd（`pwd`）・タブの消滅（`tab_closed`）に限る。case ごとの payload は
+/// 遷移時点の値そのもの——配信時にタブを読み直すと done→idle 消費や次の遷移と競合するので、
+/// イベントが運ぶ。
 enum ControlEvent {
   /// 導出 `agentState` の実変化。`state` nil は報告の消滅（SessionEnd）。`message` / `sessionId` は
   /// その遷移の報告が運んだもの。
@@ -45,7 +46,7 @@ enum ControlEvent {
     }
   }
 
-  /// kind 固有の値（agent_state なら状態語、title ならタイトル、pwd なら path）。
+  /// kind 固有の値（agent_state なら状態語、title なら表示タイトル、pwd なら path）。
   /// 報告の消滅は `report_agent` の入力語と同じ `clear`——`wait_for_event` の `value` と
   /// `prompt_agent` の `state` が同じ語で一致するように、語はここだけが持つ。
   var value: String? {
