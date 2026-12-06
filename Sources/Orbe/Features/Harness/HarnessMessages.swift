@@ -3,6 +3,8 @@ import Foundation
 /// セッション間配信メッセージと 4 ツールの受付・案内文面を生成する。
 enum HarnessMessages {
   private static let summaryLimit = 120
+  private static let deliveryOpenPrefix = "<<<ORBE_DELIVERY"
+  private static let deliveryClosePrefix = "<<<END_ORBE_DELIVERY"
 
   static func humanMessage(_ text: String) -> HarnessDelivery {
     HarnessDelivery(kind: .human, summary: summarize(text), shown: text, text: text)
@@ -127,7 +129,7 @@ enum HarnessMessages {
     _ deliveries: [HarnessDelivery],
     boundaryGenerator: () -> String = defaultBoundary
   ) -> String {
-    if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0].kind) {
+    if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0]) {
       return deliveries[0].text
     }
     var boundary = boundaryGenerator()
@@ -135,9 +137,9 @@ enum HarnessMessages {
       boundary = boundaryGenerator()
     }
     return deliveries.map { delivery in
-      "<<<ORBE_DELIVERY kind=\"\(delivery.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
+      "\(deliveryOpenPrefix) kind=\"\(delivery.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
         + "\(delivery.text)\n"
-        + "<<<END_ORBE_DELIVERY boundary=\"\(boundary)\">>>"
+        + "\(deliveryClosePrefix) boundary=\"\(boundary)\">>>"
     }.joined(separator: "\n\n")
   }
 
@@ -146,10 +148,13 @@ enum HarnessMessages {
     return hex64(rng.next()) + hex64(rng.next())
   }
 
-  private static func isUnframedSingleDelivery(_ kind: HarnessDeliveryKind) -> Bool {
-    switch kind {
-    case .human, .skill, .fromParent: true
-    case .childDone, .childFailed, .childQuestion, .userAnswer, .notice: false
+  private static func isUnframedSingleDelivery(_ delivery: HarnessDelivery) -> Bool {
+    switch delivery.kind {
+    case .human, .skill, .fromParent:
+      !delivery.text.contains(deliveryOpenPrefix)
+        && !delivery.text.contains(deliveryClosePrefix)
+    case .childDone, .childFailed, .childQuestion, .userAnswer, .notice:
+      false
     }
   }
 
