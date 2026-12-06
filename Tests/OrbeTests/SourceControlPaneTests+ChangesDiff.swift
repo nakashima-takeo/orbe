@@ -237,7 +237,8 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
-  /// ステージ済みの一覧の先頭の帯に「解除」が出ていて、押すとステージ済みのファイルがすべて解除される。
+  /// ステージ済みの一覧の先頭の帯に「すべて表示」と「解除」が出ていて、「解除」でステージ済みのファイルがすべて解除され、
+  /// 空の区分になっても総件数が 1 以上なら「すべて表示」が残り、押すと「すべての変更」の一覧が出て左の列でその行が選ばれる。
   func testTheStagedBandsUnstageUnstagesEveryStagedFile() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -250,38 +251,44 @@ extension SourceControlPaneTests {
       try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
     let lead = try XCTUnwrap(hosted.pane.diffList?.lead)
-    let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
-    let controls = elements.compactMap { (element: ZoneElement) -> ScmControl? in
-      guard case .button(let button) = element else { return nil }
-      return button.id.base as? ScmControl
+    func actions() -> [ScmListLead.Action] {
+      lead.picture(width: 600).layers.flatMap { $0.layer.elements }.compactMap { element in
+        guard case .button(let button) = element else { return nil }
+        return button.id.base as? ScmListLead.Action
+      }
     }
-    XCTAssertEqual(controls, [.unstageAll], "帯に「解除」が出る")
+    XCTAssertEqual(Set(actions()), [.showAll, .bulk(.unstageAll)], "帯に「すべて表示」と「解除」が出る")
 
-    lead.zone(.pressed(ScmControl.unstageAll))
+    lead.zone(.pressed(ScmListLead.Action.bulk(.unstageAll)))
     pumpMain(
       until: { hosted.scm.changes.staged.isEmpty && hosted.scm.changes.changes.count == 2 },
       "ステージ済みのファイルがすべて「変更」へ移る")
+    XCTAssertEqual(actions(), [.showAll], "空区分でも総件数が 1 以上なら「すべて表示」を残す")
+
+    lead.zone(.pressed(ScmListLead.Action.showAll))
+    XCTAssertEqual(hosted.pane.shownScmList, .allChanges)
+    XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 
   /// 区分の一覧の先頭の帯の一括操作は、入るファイルが無ければ押せない姿（全体を `Opacity.disabled` に薄める）で置き、押す
   /// 場所を置かない（押しても何もしない）。「変更」が競合と中身だけ変わったサブモジュールだけなら「破棄」「ステージ」の両方、
-  /// 中でコミットしたサブモジュールがあれば「ステージ」だけが押せる。
+  /// 中でコミットしたサブモジュールがあれば「ステージ」だけが押せる。総件数が 0 のときは「すべて表示」も出さない。
   func testTheBandsBulkButtonsAreDisabledWithoutFilesToTake() {
-    typealias Band = (pressable: Set<ScmControl>, alphas: [String: CGFloat])
+    typealias Band = (pressable: Set<ScmListLead.Action>, alphas: [String: CGFloat])
     func band(_ entries: [String: GitStatus.Entry]) -> Band {
       let changes = ScmChanges.build(
         GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
-      var performed: [ScmControl] = []
+      var performed: [ScmListLead.Action] = []
       let lead = ScmListLead(
         section: .changes, changes: { changes }, language: { .en },
-        perform: { performed.append($0) })
+        perform: { performed.append(.bulk($0)) }, showAll: { performed.append(.showAll) })
       let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
-      let pressable = elements.compactMap { (element: ZoneElement) -> ScmControl? in
+      let pressable = elements.compactMap { (element: ZoneElement) -> ScmListLead.Action? in
         guard case .button(let button) = element else { return nil }
-        return button.id.base as? ScmControl
+        return button.id.base as? ScmListLead.Action
       }
-      for control in pressable { lead.zone(.pressed(control)) }
-      XCTAssertEqual(performed, pressable, "押す場所のあるボタンだけが一括操作を呼ぶ")
+      for action in pressable { lead.zone(.pressed(action)) }
+      XCTAssertEqual(performed, pressable, "押す場所のあるボタンだけが操作を呼ぶ")
       var alphas: [String: CGFloat] = [:]
       for case .text(let line) in elements {
         guard let run = line.runs.first, ["Discard", "Stage"].contains(run.string) else { continue }
@@ -306,14 +313,15 @@ extension SourceControlPaneTests {
     let stage = alpha(Theme.Color.textPrimary)
     let thin = Theme.Opacity.disabled
 
+    XCTAssertEqual(band([:]).pressable, [], "総件数 0 では「すべて表示」も出さない")
     let none = band(["c.txt": conflict, "sub": content])
-    XCTAssertEqual(none.pressable, [], "競合と中身だけ変わったサブモジュールだけ")
+    XCTAssertEqual(none.pressable, [.showAll], "競合と中身だけ変わったサブモジュールだけ")
     XCTAssertEqual(none.alphas, ["Discard": discard * thin, "Stage": stage * thin], "破棄・ステージを薄める")
     let stageOnly = band(["c.txt": conflict, "sub": moved])
-    XCTAssertEqual(stageOnly.pressable, [.stageAll])
+    XCTAssertEqual(stageOnly.pressable, [.showAll, .bulk(.stageAll)])
     XCTAssertEqual(stageOnly.alphas, ["Discard": discard * thin, "Stage": stage])
     let both = band(["c.txt": conflict, "a.txt": edited])
-    XCTAssertEqual(both.pressable, [.discardAll, .stageAll])
+    XCTAssertEqual(both.pressable, [.showAll, .bulk(.discardAll), .bulk(.stageAll)])
     XCTAssertEqual(both.alphas, ["Discard": discard, "Stage": stage])
   }
 }

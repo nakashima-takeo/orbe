@@ -1,23 +1,27 @@
 import Foundation
 
-/// Changes の変更ファイルの一覧の行の組——ソース管理パネルの状態の 2 区分（どちらもパス順）の写し。区分ごとに親の行
-/// （区分の名前と件数。選ぶとその区分の一覧）を置き、その下にファイルの行を並べる。0 件の区分は親の行ごと出さない。行の番号
-/// から、親の行か、どの区分の何番目のファイルかを計算で答える。同一性は、親の行はその一覧の識別（`DiffListID`）、ファイルの
-/// 行はその行の diff の識別（`EditorDiff.Key`）。
+/// Changes の変更ファイルの一覧の行の組——先頭に「すべての変更」の親の行（件数 0 では出さない）を置き、続けてソース管理
+/// パネルの状態の 2 区分（どちらもパス順）を並べる。区分ごとに親の行（区分の名前と件数。選ぶとその区分の一覧）を置き、その下に
+/// ファイルの行を並べる。0 件の区分は親の行ごと出さない。行の番号から、親の行か、どの区分の何番目のファイルかを計算で答える。
+/// 同一性は、親の行はその一覧の識別（`DiffListID`）、ファイルの行はその行の diff の識別（`EditorDiff.Key`）。
 struct ScmChangedFilesRows: EditorItemListRows {
   let root: String
   let changes: ScmChanges
+  private let allTitle: String
   private let titles: [ScmSection: String]
   /// 出す区分と、その親の行の番号。
   private let sections: [(section: ScmSection, parent: Int)]
   let count: Int
 
-  init(root: String, changes: ScmChanges, titles: [ScmSection: String]) {
+  init(
+    root: String, changes: ScmChanges, allTitle: String, titles: [ScmSection: String]
+  ) {
     self.root = root
     self.changes = changes
+    self.allTitle = allTitle
     self.titles = titles
     var sections: [(section: ScmSection, parent: Int)] = []
-    var next = 0
+    var next = changes.all.isEmpty ? 0 : 1
     for section in [ScmSection.staged, .changes] {
       let files = changes.files(in: section).count
       guard files > 0 else { continue }
@@ -29,6 +33,9 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 
   func row(at index: Int) -> EditorItemListRow {
+    if !changes.all.isEmpty, index == 0 {
+      return .parent(title: allTitle, count: changes.count)
+    }
     let (section, offset) = locate(index)
     let files = changes.files(in: section)
     guard let offset else { return .parent(title: titles[section] ?? "", count: files.count) }
@@ -37,6 +44,7 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 
   func id(at index: Int) -> AnyHashable? {
+    if !changes.all.isEmpty, index == 0 { return DiffListID.allChanges }
     let (section, offset) = locate(index)
     guard let offset else { return DiffListID.section(section) }
     return EditorDiff.Key(
@@ -44,8 +52,11 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 
   func index(of id: AnyHashable) -> Int? {
-    if case .section(let section)? = id.base as? DiffListID {
-      return sections.first { $0.section == section }?.parent
+    if let list = id.base as? DiffListID {
+      switch list {
+      case .allChanges: return changes.all.isEmpty ? nil : 0
+      case .section(let section): return sections.first { $0.section == section }?.parent
+      }
     }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
       let section = ScmSection(key.kind),
@@ -157,6 +168,7 @@ final class ChangedFilesList: EditorItemListOwner {
     } else {
       rows = ScmChangedFilesRows(
         root: pane.scm.root, changes: pane.scm.changes,
+        allTitle: L10n.string(.editorScmAllChanges, language),
         titles: [
           .staged: L10n.string(.editorScmStaged, language),
           .changes: L10n.string(.editorScmChanges, language),

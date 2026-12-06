@@ -155,7 +155,8 @@ extension EditorPaneView {
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
           language: { [weak self] in self?.localization.language ?? .systemDefault },
-          perform: { [weak self] control in self?.scm.performBulk(control) })
+          perform: { [weak self] control in self?.scm.performBulk(control) },
+          showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
     let list = try session.showDiffList(
