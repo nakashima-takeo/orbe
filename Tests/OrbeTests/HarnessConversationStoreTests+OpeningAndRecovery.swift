@@ -77,6 +77,14 @@ extension HarnessConversationStoreTests {
         }
       ),
       (
+        "lowercase-workspace-id",
+        { db, id in
+          try db.run(
+            "UPDATE conversations SET workspace_id = ? WHERE id = ?",
+            [.text("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), .text(id)])
+        }
+      ),
+      (
         "orphan-conversation-no-root",
         { db, id in
           try db.run("DELETE FROM entries WHERE conversation_id = ?", [.text(id)])
@@ -110,6 +118,7 @@ extension HarnessConversationStoreTests {
   func testThreeTierCorruptionBoundaryIsolatesEntryAndModelCache() throws {
     let goodId = UUID().uuidString
     let badJSONId = UUID().uuidString
+    let badUTF8Id = UUID().uuidString
     let badTypeId = UUID().uuidString
     let codexChoice = HarnessModelChoice(
       configId: "model", currentValue: "m1", options: [.init(value: "m1", name: "M1")])
@@ -117,6 +126,7 @@ extension HarnessConversationStoreTests {
       let store = openStore()
       _ = seedConversation(in: store, id: goodId, title: "健全")
       _ = seedConversation(in: store, id: badJSONId, title: "JSON破損")
+      _ = seedConversation(in: store, id: badUTF8Id, title: "UTF8破損")
       _ = seedConversation(in: store, id: badTypeId, title: "種別不一致")
       store.updateModelCache(kind: .claude, choice: codexChoice, at: Self.baseTime)
       store.updateModelCache(kind: .codex, choice: codexChoice, at: Self.baseTime)
@@ -129,25 +139,31 @@ extension HarnessConversationStoreTests {
         [.text(badJSONId)]
       )
       try raw.run(
+        "UPDATE entries SET payload_json = X'FF' WHERE conversation_id = ?",
+        [.text(badUTF8Id)]
+      )
+      try raw.run(
         "UPDATE entries SET entry_type = 'thought' WHERE conversation_id = ?",
         [.text(badTypeId)]
       )
       try raw.run("UPDATE model_caches SET options_json = '{broken' WHERE kind = 'claude'", [])
     }
 
-    let store = openStore()
+    var faults: [String] = []
+    let store = openStore(onFault: { faults.append($0) })
     defer { store.close() }
     XCTAssertTrue(store.isAvailable)
     XCTAssertEqual(try quarantinedNames(), [], "個別行破損はフォルダ退避しない")
-    XCTAssertEqual(Set(try store.listConversations().map(\.id)), [goodId, badJSONId, badTypeId])
+    XCTAssertEqual(
+      Set(try store.listConversations().map(\.id)), [goodId, badJSONId, badUTF8Id, badTypeId])
     XCTAssertEqual(try store.loadConversation(id: goodId).title, "健全")
 
-    XCTAssertThrowsError(try store.loadConversation(id: badJSONId)) { error in
-      XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(badJSONId))
+    for corruptId in [badJSONId, badUTF8Id, badTypeId] {
+      XCTAssertThrowsError(try store.loadConversation(id: corruptId)) { error in
+        XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(corruptId))
+      }
     }
-    XCTAssertThrowsError(try store.loadConversation(id: badTypeId)) { error in
-      XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(badTypeId))
-    }
+    XCTAssertEqual(faults, [], "個別会話破損では onFault を発火しない")
     XCTAssertTrue(store.isAvailable, "個別会話破損でストアを停止しない")
     XCTAssertNil(store.modelChoice(for: .claude))
     XCTAssertEqual(store.modelChoice(for: .codex), codexChoice)
@@ -202,7 +218,7 @@ extension HarnessConversationStoreTests {
     let store = HarnessConversationStore(opening: .opened(opened), onFault: { faults.append($0) })
     let id = seedConversation(in: store, entries: [.message(text: "ok")])
 
-    // 重複 seq による SQLITE_CONSTRAINT は非破損扱い: ロールバックし接続維持。
+    // startSeq 不一致による書込時検証エラーは非破損扱い: ロールバックし接続維持。
     let duplicateOK = store.syncConversation(
       .init(
         conversationId: id, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
