@@ -263,16 +263,16 @@ private struct WorktreeCleanActionButton: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 4) {
+      HStack(spacing: 0) {
         if let key {
           Text(key)
             .foregroundStyle(Color.theme.accentBright)
             .fixedSize()
         }
-        Text(label)
-          .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
-          .lineLimit(1)
-          .truncationMode(.tail)
+        TruncatingSlot(label, leading: key == nil ? 0 : 4) {
+          Text($0)
+            .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+        }
       }
       .font(Font.theme.meta)
       .padding(.horizontal, 8)
