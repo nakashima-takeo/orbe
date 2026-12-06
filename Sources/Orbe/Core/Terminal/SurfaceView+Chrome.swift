@@ -1,12 +1,19 @@
 import AppKit
 
-/// chrome キー（Keybindings が先取りした ChromeAction）を surface 操作・ウィンドウ操作へ振り分ける。
+/// chrome キー（Keybindings が先取りした ChromeAction）の振り分けと、タブ表示タイトル連動の補助操作。
 extension SurfaceView {
-  /// セッション終了・切替時に `didSet` の通知を出さず `title` を空へ戻す。
+  /// セッション終了・切替時や pwd フォールバック消去時に `didSet` の通知を出さず `title` を空へ戻す。
   func clearTitleSilently() {
     suppressTitleNotification = true
     defer { suppressTitleNotification = false }
     title = ""
+  }
+
+  /// OSC 7 の cwd 更新前に、libghostty が直前の `pwd` を入れたフォールバックタイトルを無音消去する。
+  /// 旧生 `pwd` が新 `currentPwd` と不一致になって `.title` イベントへ誤送出されるのを防ぐ。
+  func notifyPwdChanged(from oldPwd: String?) {
+    if let oldPwd, !oldPwd.isEmpty, title == oldPwd { clearTitleSilently() }
+    tab?.pwdChanged()
   }
 
   func perform(_ action: ChromeAction) {

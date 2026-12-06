@@ -51,7 +51,7 @@ final class SurfaceView: NSView {
   /// シェルが OSC 7 で報告した現在の cwd（永続の保存値）。
   var currentPwd: String? {
     didSet {
-      if currentPwd != oldValue { tab?.pwdChanged() }
+      if currentPwd != oldValue { notifyPwdChanged(from: oldValue) }
     }
   }
   /// 起動 cwd（surface を working_directory 付きで起こす）。
