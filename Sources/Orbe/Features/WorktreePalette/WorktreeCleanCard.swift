@@ -9,6 +9,10 @@ import SwiftUI
 /// 実行順に並ぶ（未選択は畳んで非表示・群見出しは出さない）。
 struct WorktreeCleanList: View {
   @Bindable var model: WorktreeCleanModel
+  var listFocused = true
+  var onSelectFailure: (String) -> Void = { _ in }
+  var onRetryFailure: (String) -> Void = { _ in }
+  var onOpenFailure: (String) -> Void = { _ in }
   @Environment(\.localization) private var l10n
 
   /// 群見出しの並びと語彙（safe → caution → inUse の固定順）。
@@ -60,7 +64,7 @@ struct WorktreeCleanList: View {
       ForEach(Array(visible.enumerated()), id: \.element.group) { index, section in
         sectionLabel(section.key, warn: section.warn, first: index == 0)
         ForEach(model.rows.filter { $0.group == section.group }) { row in
-          WorktreeCleanRow(model: model, row: row)
+          WorktreeCleanRow(model: model, row: row, listFocused: listFocused)
         }
       }
     }
@@ -73,7 +77,10 @@ struct WorktreeCleanList: View {
         WorktreeCleanRunRow(
           request: request, state: run.states[index],
           cursor: model.phase == .failed && model.failureTargetPath == request.path,
-          showsActions: model.phase == .failed)
+          showsActions: model.phase == .failed,
+          onSelect: { onSelectFailure(request.path) },
+          onRetry: { onRetryFailure(request.path) },
+          onOpen: { onOpenFailure(request.path) })
       }
     }
   }
@@ -90,27 +97,17 @@ struct WorktreeCleanList: View {
   }
 }
 
-/// 掃除のフッターの中央。画面ごとに案内が入れ替わる（効かない操作の案内を残さない）。選択画面の削除の予告は
-/// クリックでも実行でき、0 件では押せない。
+/// 掃除のフッターの中央。画面ごとのヒント・進捗・件数のみを表示する（実行・再試行ボタンは
+/// `WorktreePaletteFooter` の専用スロットが持つ）。
 struct WorktreeCleanFooterCenter: View {
   @Bindable var model: WorktreeCleanModel
-  let onExecute: () -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
     switch model.phase {
     case .selecting:
-      HStack(spacing: 0) {
-        Text(l10n.string(.worktreeCleanSelectHint) + " · ")
-          .foregroundStyle(Color.theme.textMuted)
-          .fixedSize()
-        Text(executeLabel)
-          .foregroundStyle(model.canExecute ? Color.theme.accentBright : Color.theme.textMuted)
-          .lineLimit(1)
-          .truncationMode(.tail)
-          .contentShape(Rectangle())
-          .onTapGesture { if model.canExecute { onExecute() } }
-      }
+      Text(l10n.string(.worktreeCleanSelectHint))
+        .foregroundStyle(Color.theme.textMuted)
     case .deleting:
       // 分子は完了した件数（成功＋失敗）。分母が総数なので、成功だけだと ✓/✕ の付いた行と食い違う。
       Text(
@@ -119,18 +116,17 @@ struct WorktreeCleanFooterCenter: View {
       )
       .foregroundStyle(Color.theme.textMuted)
     case .failed:
-      (Text(l10n.format(.worktreeCleanTally, model.doneCount, model.failedCount))
+      Text(l10n.format(.worktreeCleanTally, model.doneCount, model.failedCount))
         .foregroundStyle(CleanTone.danger.foreground)
-        + Text(" · " + l10n.string(.worktreeCleanRetryAll)).foregroundStyle(Color.theme.textMuted))
     }
   }
 
-  /// 削除の予告（＝実行の総量）。ブランチも消える行が選ばれているときだけ内訳を付ける
+  /// 削除ボタンの文言（＝実行の総量）。ブランチも消える行が選ばれているときだけ内訳を付ける
   /// ——0 件の内訳はノイズなので、無いときは worktree 数だけを言う。
   ///
   /// 件数付きの名詞は**断片として `plural` で組んでから**テンプレートへ差す（`%@` は損失の内訳と
   /// 同じ組み方）。2 つの数がそれぞれ単複を持つので、テンプレート側に数を渡すとキーが組合せで増える。
-  private var executeLabel: String {
+  static func executeLabel(model: WorktreeCleanModel, l10n: LocalizationStore) -> String {
     let worktrees = l10n.plural(
       model.selectedCount, one: .worktreeCleanExecuteWorktreesOne,
       other: .worktreeCleanExecuteWorktreesOther)
@@ -149,6 +145,7 @@ struct WorktreeCleanFooterCenter: View {
 /// クリックで切り替え）を出す。
 struct WorktreeCleanPreview: View {
   @Bindable var model: WorktreeCleanModel
+  var onChooseBranch: ((CleanBranchChoice) -> Void)?
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -210,8 +207,12 @@ struct WorktreeCleanPreview: View {
   }
 
   private func segment(_ key: L10nKey, choice: CleanBranchChoice, row: CleanRow) -> some View {
-    CleanCapsule(text: l10n.string(key), active: model.branchChoice(of: row) == choice)
-      .contentShape(Capsule())
-      .onTapGesture { model.chooseBranch(choice) }
+    CleanCapsuleButton(text: l10n.string(key), active: model.branchChoice(of: row) == choice) {
+      if let onChooseBranch {
+        onChooseBranch(choice)
+      } else {
+        model.chooseBranch(choice)
+      }
+    }
   }
 }

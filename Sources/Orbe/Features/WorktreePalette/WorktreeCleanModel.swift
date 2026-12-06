@@ -295,17 +295,14 @@ final class CleanRunToken {
     runToken = nil
   }
 
-  /// 失敗行だけの再実行の依頼を返す。**実行の瞬間に確定した依頼のまま**で、成功行は `.done` のまま
-  /// 残る。中断のトークンも作り直す（中断後の再試行が即座に打ち切られない）。
-  ///
-  /// **失敗行はここでは待機へ戻さない**——実際に実行された行だけを `markRunning` が動かすので、
-  /// 再試行の途中で中断しても、まだ実行していない行は失敗のまま（理由と生ログごと）残る。
-  ///
-  /// ブランチ削除だけが落ちた行は worktree が既に消えているので、その事実を依頼へ書き戻す。
-  func retryRequests() -> [CleanDeleteRequest] {
+  /// 失敗行だけの再実行の依頼を返す（`path` 指定時はその 1 行だけ）。成功行は `.done` のまま残し、
+  /// 失敗行もここでは待機へ戻さない（再試行の中断時に未実行行の失敗理由と生ログを保つ）。
+  /// ブランチ削除だけが落ちた行は `worktreeAlreadyRemoved` を立て、中断トークンも作り直す。
+  func retryRequests(path: String? = nil) -> [CleanDeleteRequest] {
     guard phase == .failed, var run else { return [] }
     var out: [CleanDeleteRequest] = []
     for index in run.states.indices {
+      if let path, run.requests[index].path != path { continue }
       guard case .failed(let failure) = run.states[index] else { continue }
       if failure.step == .branch { run.requests[index].worktreeAlreadyRemoved = true }
       out.append(run.requests[index])
@@ -316,6 +313,16 @@ final class CleanRunToken {
     runToken = CleanRunToken()
     failureCursor = 0
     return out
+  }
+
+  /// 一部失敗画面のカーソルを指定パスの失敗行へ移す。該当する失敗行があれば true。
+  @discardableResult
+  func selectFailure(path: String) -> Bool {
+    guard phase == .failed, let run,
+      let index = failedIndices.firstIndex(where: { run.requests[$0].path == path })
+    else { return false }
+    failureCursor = index
+    return true
   }
 
   var totalCount: Int { run?.requests.count ?? 0 }

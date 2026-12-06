@@ -219,14 +219,22 @@ struct WorktreePaletteCard: View {
         .contentShape(Rectangle())
         .onTapGesture { model.focusList() }
     case .clean:
-      WorktreeCleanList(model: model.clean)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .simultaneousGesture(TapGesture().onEnded { model.focusList() })
+      WorktreeCleanList(
+        model: model.clean,
+        listFocused: model.activePane == .list,
+        onSelectFailure: { model.clean.selectFailure(path: $0) },
+        onRetryFailure: { model.retryClean(at: $0) },
+        onOpenFailure: { model.openCleanFailure(at: $0) }
+      )
+      .frame(maxHeight: .infinity, alignment: .top)
+      .simultaneousGesture(TapGesture().onEnded { model.focusList() })
       if model.clean.phase == .selecting {
-        WorktreeCleanPreview(model: model.clean)
-          .contentShape(Rectangle())
-          // ブランチの扱いを切り替えるクリックにも負けないよう、同時に受ける。
-          .simultaneousGesture(TapGesture().onEnded { model.focusList() })
+        WorktreeCleanPreview(model: model.clean) { choice in
+          model.focusList()
+          model.clean.chooseBranch(choice)
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { model.focusList() })
       }
     case .refresh:
       if let refresh = model.refresh {
@@ -354,9 +362,9 @@ struct WorktreePaletteCard: View {
     case .pullRequests: "Pull requests"
     }
   }
+}
 
-  // MARK: - フッター
-
+extension WorktreePaletteCard {
   @ViewBuilder private var footer: some View {
     switch model.mode {
     case .list, .clean:

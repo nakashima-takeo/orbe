@@ -58,8 +58,9 @@ struct WorktreePaletteFooter: View {
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
       if !model.isLocked {
+        cleanActionButton
         escape
-          .layoutPriority(1)
+          .layoutPriority(2)
       }
     }
     .padding(.horizontal, 14)
@@ -110,10 +111,7 @@ struct WorktreePaletteFooter: View {
         key: nil, template: l10n.string(.worktreePaletteFilterExec),
         slots: [.plain("←→"), .emphasis("space / ↵"), .plain("↓")])
     } else if model.mode == .clean {
-      WorktreeCleanFooterCenter(model: model.clean) {
-        model.focusList()
-        model.executeClean()
-      }
+      WorktreeCleanFooterCenter(model: model.clean)
     } else if case .unavailable(let reason)? = model.selectedItemPlan {
       Text(l10n.format(.worktreePaletteCannotOpen, reason.text(l10n, short: true)))
         .foregroundStyle(Color.theme.textMuted)
@@ -125,13 +123,37 @@ struct WorktreePaletteFooter: View {
     }
   }
 
+  @ViewBuilder private var cleanActionButton: some View {
+    if model.mode == .clean {
+      switch model.clean.phase {
+      case .selecting:
+        WorktreeCleanActionButton(
+          key: model.activePane == .list && model.clean.canExecute ? "⌘↵" : nil,
+          label: WorktreeCleanFooterCenter.executeLabel(model: model.clean, l10n: l10n),
+          enabled: model.clean.canExecute
+        ) {
+          model.focusList()
+          model.executeClean()
+        }
+        .layoutPriority(1)
+      case .failed:
+        WorktreeCleanActionButton(
+          key: "↵", label: l10n.string(.worktreeCleanRetryAll), enabled: true
+        ) {
+          model.confirmClean()
+        }
+        .layoutPriority(1)
+      case .deleting:
+        EmptyView()
+      }
+    }
+  }
+
   @ViewBuilder private var escape: some View {
     if model.mode == .clean, model.clean.phase == .deleting {
-      Text(l10n.string(.worktreeCleanCancelHint))
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .lineLimit(1)
-        .fixedSize()
+      WorktreeCleanCancelButton(label: l10n.string(.worktreeCleanCancelHint)) {
+        model.exitOrCancelClean()
+      }
     } else {
       PaletteKeyHint(key: "esc", label: l10n.string(.worktreePaletteHintClose))
         .font(Font.theme.meta)
@@ -226,5 +248,89 @@ struct WorktreePaletteTargetButton: View {
     }
     .buttonStyle(.plain)
     .focusable(false)
+  }
+}
+
+/// 掃除の実行・失敗分再試行ボタン。`key` は実際にキー操作が効く状態のときだけ渡す。
+private struct WorktreeCleanActionButton: View {
+  let key: String?
+  let label: String
+  let enabled: Bool
+  let action: () -> Void
+  @State private var hovering = false
+
+  private var isHovered: Bool { hovering && enabled }
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        if let key {
+          Text(key)
+            .foregroundStyle(Color.theme.accentBright)
+            .fixedSize()
+        }
+        Text(label)
+          .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+      .font(Font.theme.meta)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
+      .background(RoundedRectangle(cornerRadius: 5).fill(fill))
+      .overlay(
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(borderColor, lineWidth: Theme.Stroke.hairline)
+      )
+      .opacity(enabled ? 1 : Theme.Opacity.disabled)
+      .contentShape(RoundedRectangle(cornerRadius: 5))
+    }
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .focusable(false)
+    .disabled(!enabled)
+    .onHover { hovering = $0 }
+    .onChange(of: enabled) { if !enabled { hovering = false } }
+  }
+
+  private var fill: Color {
+    guard enabled else { return .clear }
+    return isHovered ? Color.theme.accentPrimary.opacity(0.20) : Color.theme.tintAccent
+  }
+
+  private var borderColor: Color {
+    guard enabled else { return Color.theme.surface1 }
+    return Color.theme.accentPrimary.opacity(isHovered ? 0.85 : 0.55)
+  }
+}
+
+/// 掃除の削除中の中断ボタン。初回実行中・再試行中を問わず常時押下可能（`exitOrCancelClean` は冪等）。
+private struct WorktreeCleanCancelButton: View {
+  let label: String
+  let action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      Text(label)
+        .font(Font.theme.meta)
+        .foregroundStyle(hovering ? Color.theme.textPrimary : Color.theme.textMuted)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(
+          RoundedRectangle(cornerRadius: 5).fill(hovering ? Color.theme.plainPillFill : .clear)
+        )
+        .overlay(
+          RoundedRectangle(cornerRadius: 5)
+            .strokeBorder(
+              hovering ? Color.theme.borderInk.opacity(0.35) : Color.theme.surface2,
+              lineWidth: Theme.Stroke.hairline)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 5))
+    }
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .focusable(false)
+    .onHover { hovering = $0 }
   }
 }

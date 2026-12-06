@@ -48,8 +48,8 @@ extension L10n {
     ),
     .worktreeCleanSectionCaution: ("確認 — 消えるものがあります", "Check — something will be lost"),
     .worktreeCleanSectionInUse: ("使用中 — 削除できません", "In use — can't be deleted"),
-    .worktreeCleanExecute: ("⌘↵ %@を削除", "⌘↵ Delete %@"),
-    .worktreeCleanExecuteWithBranches: ("⌘↵ %@と%@を削除", "⌘↵ Delete %@ (+%@)"),
+    .worktreeCleanExecute: ("%@を削除", "Delete %@"),
+    .worktreeCleanExecuteWithBranches: ("%@と%@を削除", "Delete %@ (+%@)"),
     .worktreeCleanExecuteWorktreesOne: ("worktree %lld 件", "%lld worktree"),
     .worktreeCleanExecuteWorktreesOther: ("worktree %lld 件", "%lld worktrees"),
     .worktreeCleanExecuteBranchesOne: ("ローカルブランチ %lld 件", "%lld branch"),
@@ -78,8 +78,8 @@ extension L10n {
     ),
     .worktreeCleanRowSkipped: ("中断のため未実行", "Not run (stopped)"),
     .worktreeCleanTally: ("%lld 成功 · %lld 失敗", "%lld succeeded · %lld failed"),
-    .worktreeCleanRetryAll: ("↵ 失敗分を再試行", "↵ Retry the failures"),
-    .worktreeCleanRetry: ("↵ 再試行", "↵ Retry"),
+    .worktreeCleanRetryAll: ("失敗分を再試行", "Retry the failures"),
+    .worktreeCleanRetry: ("再試行", "Retry"),
     .worktreeCleanOpenTab: ("o タブで開く", "o Open in a tab"),
     .worktreeCleanFailedDirty: (
       "未コミットの変更があるため中止しました", "Stopped: there are uncommitted changes"

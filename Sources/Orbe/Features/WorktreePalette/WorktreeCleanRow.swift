@@ -37,6 +37,7 @@ extension CleanTone {
 struct WorktreeCleanRow: View {
   @Bindable var model: WorktreeCleanModel
   let row: CleanRow
+  var listFocused = true
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -94,12 +95,17 @@ struct WorktreeCleanRow: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(
       RoundedRectangle(cornerRadius: Theme.Radius.row)
-        .fill(cursor ? Color.theme.selectionFill : .clear)
+        .fill(fill)
     )
     .opacity(inUse ? 0.45 : 1)
     .contentShape(Rectangle())
     .onTapGesture { if !inUse && !pending { model.toggle(at: row.id) } }
     .id(row.id)
+  }
+
+  private var fill: Color {
+    guard cursor else { return .clear }
+    return listFocused ? Color.theme.selectionFill : Color.theme.plainPillFill
   }
 }
 
@@ -109,9 +115,12 @@ struct WorktreeCleanRunRow: View {
   let state: CleanRunState
   /// 一部失敗画面で `o` / `⏎` の対象になっている失敗行か。
   let cursor: Bool
-  /// 対処の案内（`⏎ 再試行` / `o タブで開く`）を出すか。**削除中は出さない**——駆動中は ⏎ も `o` も
+  /// 対処のボタン（`再試行` / `o タブで開く`）を出すか。**削除中は出さない**——駆動中は再試行も `o` も
   /// 効かないので、効かない案内を残さない。
   let showsActions: Bool
+  var onSelect: () -> Void = {}
+  var onRetry: () -> Void = {}
+  var onOpen: () -> Void = {}
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -126,6 +135,8 @@ struct WorktreeCleanRunRow: View {
       main
       if failure != nil { subline }
     }
+    .contentShape(Rectangle())
+    .onTapGesture { if failure != nil, showsActions { onSelect() } }
     .id(request.path)
   }
 
@@ -176,9 +187,14 @@ struct WorktreeCleanRunRow: View {
       }
       Spacer(minLength: 0)
       if showsActions {
-        chip(.worktreeCleanRetry, filled: true)
+        CleanCapsuleButton(
+          text: l10n.string(.worktreeCleanRetry), active: true, dimmed: !cursor, action: onRetry)
         // worktree がもう無い行（ブランチ削除だけが落ちた）には開く先が無い。
-        if failure?.step != .branch { chip(.worktreeCleanOpenTab, filled: false) }
+        if failure?.step != .branch {
+          CleanCapsuleButton(
+            text: l10n.string(.worktreeCleanOpenTab), active: false, dimmed: !cursor,
+            action: onOpen)
+        }
       }
     }
     .font(Font.theme.meta)
@@ -188,11 +204,6 @@ struct WorktreeCleanRunRow: View {
     .padding(.bottom, 7)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(CleanRowShape(bottomOnly: true).fill(CleanTone.danger.fill))
-  }
-
-  private func chip(_ key: L10nKey, filled: Bool) -> some View {
-    CleanCapsule(text: l10n.string(key), active: filled)
-      .opacity(cursor ? 1 : Theme.Opacity.disabled)
   }
 
   /// 行頭 13px の枠に、進捗をそのまま描く。待機は**選んだときのチェックがそのまま残る**。
@@ -243,24 +254,65 @@ struct WorktreeCleanRunRow: View {
   }
 }
 
-/// カプセル。**下部プレビューの `残す` / `削除` と失敗行の対処チップが共有する装飾**で、
+/// カプセル。**下部プレビューの `残す` / `削除` と失敗行の対処ボタン、最新化の再試行ピルが共有する装飾**で、
 /// 強調側は塗り・非強調側は線。枠の分で高さが動かないよう、塗り側にも透明の線を敷く。
 struct CleanCapsule: View {
   let text: String
   let active: Bool
+  var hovering = false
 
   var body: some View {
     Text(text)
-      .foregroundStyle(active ? Color.theme.accentBright : Color.theme.textMuted)
+      .foregroundStyle(foreground)
       .lineLimit(1)
       .fixedSize()
       .padding(.horizontal, 10)
       .padding(.vertical, Theme.Space.hair)
-      .background(Capsule().fill(active ? Color.theme.accentPrimary.opacity(0.16) : .clear))
-      .overlay(
-        Capsule().strokeBorder(
-          active ? .clear : Color.theme.borderInk.opacity(0.2), lineWidth: Theme.Stroke.hairline)
-      )
+      .background(Capsule().fill(fill))
+      .overlay(Capsule().strokeBorder(borderColor, lineWidth: Theme.Stroke.hairline))
+  }
+
+  private var foreground: Color {
+    if hovering { return Color.theme.textPrimary }
+    return active ? Color.theme.accentBright : Color.theme.textMuted
+  }
+
+  private var fill: Color {
+    if active { return Color.theme.accentPrimary.opacity(hovering ? 0.24 : 0.16) }
+    return hovering ? Color.theme.plainPillFill : .clear
+  }
+
+  private var borderColor: Color {
+    if active { return hovering ? Color.theme.accentPrimary.opacity(0.55) : .clear }
+    return Color.theme.borderInk.opacity(hovering ? 0.35 : 0.2)
+  }
+}
+
+/// 押下可能な `CleanCapsule`。`dimmed` は非カーソル失敗行の減光で、ホバー中は解除する。
+struct CleanCapsuleButton: View {
+  let text: String
+  let active: Bool
+  var dimmed = false
+  let action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      CleanCapsule(text: text, active: active, hovering: hovering)
+        .contentShape(Capsule())
+    }
+    .opacity(dimmed && !hovering ? Theme.Opacity.disabled : 1)
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .focusable(false)
+    .onHover { hovering = $0 }
+  }
+}
+
+/// 掃除のボタン共通の押下フィードバック（システム枠を付けず `Theme.Opacity.pressed` のみ適用）。
+struct WorktreeCleanPressedButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .opacity(configuration.isPressed ? Theme.Opacity.pressed : 1)
   }
 }
 
