@@ -25,7 +25,7 @@ extension WindowController {
     model.closedAgentsPalette?.setItems(currentClosedAgentItems())
   }
 
-  private func currentClosedAgentItems() -> [ClosedAgentItem] {
+  func currentClosedAgentItems() -> [ClosedAgentItem] {
     ClosedAgentsSnapshot.items(
       events: sessionLog.events,
       present: store.presentSessionIds,

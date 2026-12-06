@@ -24,7 +24,10 @@ enum WorktreePaletteCardKeys {
     switch model.mode {
     case .list, .basePicker: .ignored
     case .clean:
-      if model.activePane == .rail { rail(press, model) } else { clean(press, model) }
+      switch model.activePane {
+      case .rail: rail(press, model)
+      case .list, .filter: clean(press, model)
+      }
     case .refresh: refresh(press, model)
     }
   }

@@ -54,6 +54,8 @@ extension DesignFlowSnapshotTests {
       window: window, stage: stage, faces: scene.group.view, browser: browser, idx: &idx)
     try captureSidebarPopoverAndNewTab(window: window, stage: stage, browser: browser, idx: &idx)
     try captureBrowserTools(window: window, stage: stage, browser: browser, idx: &idx)
+    try captureBrowserLiveShots(
+      window: window, stage: stage, faces: scene.group.view, browser: browser, idx: &idx)
   }
 
   /// サイドバー（自由・ローカル）・プロファイルポップオーバー・新しいタブ画面・360pt 狭幅オーバーレイを撮る。

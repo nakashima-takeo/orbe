@@ -10,27 +10,27 @@ extension BrowserSession {
     runtime.onDidCommitDocument = { [weak self, weak runtime] url in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime else { return }
       self.applyStoredZoom(for: url, to: runtime)
-      if self.store.activeTab?.id == runtime.tabId {
+      if self.activeTarget?.id == runtime.tabId {
         self.onActiveDocumentCommit?(runtime)
       }
     }
     runtime.onConsoleChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.store.activeTab?.id == runtime.tabId,
+        self.activeTarget?.id == runtime.tabId,
         self.handoffStates[runtime.tabId] == nil
       else { return }
       self.onActiveConsoleChange?(runtime)
     }
     runtime.onDialogChange = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.store.activeTab?.id == runtime.tabId
+        self.activeTarget?.id == runtime.tabId
       else { return }
       self.onActiveDialogChange?(runtime)
     }
     wireRuntimeDownloadHooks(runtime)
     runtime.canPresentJSDialog = { [weak self, weak runtime] in
       guard let self, let runtime, self.runtimes[runtime.tabId] === runtime,
-        self.store.activeTab?.id == runtime.tabId,
+        self.activeTarget?.id == runtime.tabId,
         self.handoffStates[runtime.tabId] == nil
       else { return false }
       return self.canPresentJSDialogForTab?(runtime.tabId) ?? false
@@ -77,7 +77,7 @@ extension BrowserSession {
     }
     runtime.storedTabURL = { [weak self, weak runtime] in
       guard let self, let runtime else { return nil }
-      return self.store.tab(id: runtime.tabId)?.url
+      return self.storedURL(for: runtime.tabId)
     }
     runtime.onEmptyTabDownloadConverted = { [weak self, weak runtime] in
       guard let self, let runtime,
@@ -90,7 +90,7 @@ extension BrowserSession {
         return false
       }
       self.cleaner.recount()
-      let isActive = self.store.activeTab?.id == runtime.tabId
+      let isActive = self.activeTarget?.id == runtime.tabId
       self.withDetachedRuntimes([runtime.tabId]) {
         if isActive {
           self.syncActiveDisplay(preservingChromeInteraction: true)
@@ -100,14 +100,14 @@ extension BrowserSession {
     }
   }
 
-  /// 現在アクティブタブの有効な HTTP(S) URL。案内カード表示中はカードの転送先 URL を返す。
+  /// 現在アクティブ対象の有効な HTTP(S) URL。案内カード表示中はカードの転送先 URL を返す。
   var activeHTTPURL: URL? {
     if let handoff = activeHandoffState {
       return BrowserURLInput.isValidHTTPNavigationURL(handoff.url) ? handoff.url : nil
     }
     let candidate =
       activeRuntime?.committedURL ?? activeRuntime?.lastRequestedURL
-      ?? store.activeTab?.url
+      ?? activeTarget?.storedURL
     return BrowserURLInput.isValidHTTPNavigationURL(candidate) ? candidate : nil
   }
 
@@ -123,7 +123,7 @@ extension BrowserSession {
 
   var activeProfileId: UUID? {
     if let runtime = activeRuntime { return runtime.profileId }
-    if let tab = store.activeTab { return store.profileId(forTab: tab.id) }
+    if let target = activeTarget { return target.profileId(in: store) }
     return store.activeSpace?.profileId
   }
 
@@ -184,9 +184,10 @@ extension BrowserSession {
   func openActivePageExternally() -> URL? {
     guard let url = activeHTTPURL else { return nil }
     guard services.openExternalURL(url) else { return nil }
-    if let tabId = store.activeTab?.id, var state = handoffStates[tabId], !state.openedExternally {
+    if let targetId = activeTarget?.id, var state = handoffStates[targetId], !state.openedExternally
+    {
       state.openedExternally = true
-      handoffStates[tabId] = state
+      handoffStates[targetId] = state
     }
     return url
   }
