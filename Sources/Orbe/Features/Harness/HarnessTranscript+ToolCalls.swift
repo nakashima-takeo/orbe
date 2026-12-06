@@ -62,8 +62,6 @@ extension HarnessTranscript {
       if let startedEpoch = runningToolEpochs.removeValue(forKey: id) {
         rewindToolEpoch(from: startedEpoch)
       }
-    } else {
-      runningToolEpochs.removeValue(forKey: id)
     }
   }
 
@@ -158,7 +156,6 @@ extension HarnessTranscript {
     if status == .completed || status == .failed {
       finishedToolTitles[id] = title
       mergedCalls.removeValue(forKey: id)
-      runningToolEpochs.removeValue(forKey: id)
       appendEntry(.tool(entry), into: &effect)
     } else {
       runningOrder.append(id)
