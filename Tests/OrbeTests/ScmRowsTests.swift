@@ -263,9 +263,14 @@ final class ScmRowsTests: OrbeTestCase {
   /// 無ければ「一致するファイルがありません。」）。絞り込みは、大文字小文字を区別せず、パスに絞り込みの文字列を含むファイルを
   /// 残す。注記の行は選べない。
   func testBothHeadersAlwaysShowAndRowlessSectionsGetANote() {
-    let changes = ScmChanges(
-      staged: [], changes: ScmChanges.build(status).changes.filter { $0.path.hasPrefix("src/") },
-      head: nil, stagedVersions: [:])
+    let srcEntries = status.entries.filter { $0.key.hasPrefix("src/") }.mapValues {
+      GitStatus.Entry(
+        staged: nil, unstaged: $0.unstaged, originalPath: $0.originalPath,
+        unstagedSubmodule: $0.unstagedSubmodule, workingTree: $0.workingTree,
+        existsInHead: $0.existsInHead)
+    }
+    let changes = ScmChanges.build(
+      GitStatus(entries: srcEntries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
     func rows(_ layout: ScmLayout) -> [ScmLayout.Item] { layout.items }
     let file = { (path: String) in
       ScmLayout.Item.file(.changes, changes.changes.first { $0.path == path }!)

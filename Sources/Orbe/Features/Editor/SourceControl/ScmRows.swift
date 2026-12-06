@@ -94,14 +94,13 @@ struct ScmChanges {
   /// 変更のあるファイルの数（両方の区分に在るファイルは 1 と数える）。
   var count: Int { all.count }
 
-  init(
-    staged: [File], changes: [File], all: [File]? = nil, head: String?,
+  private init(
+    staged: [File], changes: [File], all: [File], head: String?,
     stagedVersions: [String: GitStatus.IndexVersion]
   ) {
     self.staged = staged
     self.changes = changes
-    let merged = all ?? Self.mergeAll(staged: staged, changes: changes)
-    self.all = merged
+    self.all = all
     self.head = head
     self.stagedVersions = stagedVersions
     committable = changes.filter { !$0.isConflicted && $0.canStage }
@@ -116,7 +115,7 @@ struct ScmChanges {
     }
     stagedSetKey = Self.setKey(of: staged)
     changesSetKey = Self.setKey(of: changes)
-    allSetKey = Self.setKey(of: merged)
+    allSetKey = Self.setKey(of: all)
   }
 
   static let empty = ScmChanges(staged: [], changes: [], all: [], head: nil, stagedVersions: [:])
@@ -217,36 +216,6 @@ struct ScmChanges {
     var hasher = Hasher()
     for file in files { hasher.combine(file.path) }
     return hasher.finalize()
-  }
-
-  /// パス順の 2 区分を突き合わせて重複のない列を作る。
-  private static func mergeAll(staged: [File], changes: [File]) -> [File] {
-    var result: [File] = []
-    result.reserveCapacity(max(staged.count, changes.count))
-    var i = 0
-    var j = 0
-    while i < staged.count && j < changes.count {
-      let s = staged[i]
-      let c = changes[j]
-      if s.path == c.path {
-        result.append(c)
-        i += 1
-        j += 1
-      } else {
-        let order = FileNameOrder.comparePaths(
-          FileNameOrder.PathKey(s.path), FileNameOrder.PathKey(c.path))
-        if order == .orderedAscending || (order == .orderedSame && s.path < c.path) {
-          result.append(s)
-          i += 1
-        } else {
-          result.append(c)
-          j += 1
-        }
-      }
-    }
-    if i < staged.count { result.append(contentsOf: staged[i...]) }
-    if j < changes.count { result.append(contentsOf: changes[j...]) }
-    return result
   }
 
   /// 件数だけ（パネルを出していない間。並べ替えない）。変更のあるファイルの数で、両方の区分に在るファイルは 1 と数える。

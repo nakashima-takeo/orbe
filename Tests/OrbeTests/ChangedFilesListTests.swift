@@ -11,15 +11,15 @@ final class ChangedFilesListTests: OrbeTestCase {
   private static let root = "/r"
 
   private func rows(staged: [String], changes: [String]) -> ScmChangedFilesRows {
-    let file = { (path: String) in
-      ScmChanges.File(
-        row: GitStatus.Row(path: path, originalPath: nil), badge: .modified, opensAsFile: true,
-        discardMovesToTrash: false)
+    var entries: [String: GitStatus.Entry] = [:]
+    for path in staged { entries[path] = GitStatus.Entry(staged: .modified, unstaged: nil) }
+    for path in changes {
+      entries[path] = GitStatus.Entry(staged: entries[path]?.staged, unstaged: .modified)
     }
     return ScmChangedFilesRows(
       root: Self.root,
-      changes: ScmChanges(
-        staged: staged.map(file), changes: changes.map(file), head: nil, stagedVersions: [:]),
+      changes: ScmChanges.build(
+        GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:])),
       allTitle: "all", titles: [.staged: "staged", .changes: "changes"])
   }
 

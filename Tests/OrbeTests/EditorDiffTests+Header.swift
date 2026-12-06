@@ -83,8 +83,12 @@ extension EditorDiffTests {
   /// ソース管理の区分の列から、パスでファイルを引く（列はパス順——同じ階層ではファイルがフォルダより先。区分が違えば
   /// 引かない）。
   func testTheChangesListFindsAFileByPath() {
-    let files = ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map { file($0, .modified, opens: true) }
-    let changes = ScmChanges(staged: [], changes: files, head: nil, stagedVersions: [:])
+    let entries = Dictionary(
+      uniqueKeysWithValues: ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map {
+        ($0, GitStatus.Entry(staged: nil, unstaged: .modified))
+      })
+    let changes = ScmChanges.build(
+      GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
     for path in ["a/b.txt", "a/c/d.txt", "b.txt", "z.txt"] {
       XCTAssertEqual(changes.file(in: .changes, path: path)?.path, path)
     }
