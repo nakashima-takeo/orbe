@@ -12,7 +12,7 @@ import XCTest
 /// `claude` の手動改名が自動生成名へ降格する、日本語の `agy` 会話名が文字化けまたは欠落する、
 /// 書き込み途中の破損で表示名がチラついて消える、あるいは不正な `sessionId` で範囲外のファイルを読む。
 final class AgentSessionTitleReaderTests: OrbeTestCase {
-  private func makeRoots(_ name: String = "roots") throws -> AgentSessionTitleReader.Roots {
+  func makeRoots(_ name: String = "roots") throws -> AgentSessionTitleReader.Roots {
     let base = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
     let claude = base.appendingPathComponent("claude-projects", isDirectory: true)
     let codex = base.appendingPathComponent("codex-session-index.jsonl")
@@ -23,13 +23,13 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
   }
 
-  private func writeUTF8(_ text: String, to url: URL) throws {
+  func writeUTF8(_ text: String, to url: URL) throws {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url, options: .atomic)
   }
 
-  private func claudeJSONLURL(
+  func claudeJSONLURL(
     roots: AgentSessionTitleReader.Roots, dirName: String, sessionId: String
   ) -> URL {
     roots.claudeProjectsDir
@@ -37,7 +37,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       .appendingPathComponent("\(sessionId).jsonl")
   }
 
-  private func paddingBlock(bytes: Int) -> String {
+  func paddingBlock(bytes: Int) -> String {
     let line = "{\"type\":\"user\",\"text\":\"" + String(repeating: "x", count: 960) + "\"}\n"
     let lineBytes = line.utf8.count
     let count = max(0, bytes / lineBytes)
@@ -73,152 +73,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
         "claude: \(badId)")
     }
     XCTAssertEqual(reader.lookup(command: "codex", sessionId: "valid"), .found("ok"))
-  }
-
-  // MARK: - claude
-
-  /// `claude` は symlink 経由 cwd の実パス展開・起動時 cwd・`projects/` 直下 1 階層走査で解決し、
-  /// 削除後は `.absent` へ戻って別ディレクトリ再配置も再解決できる。
-  func testClaudeResolvesViaRealpathFallbackCwdAndProjectsScanAndClearsOnDelete() throws {
-    let roots = try makeRoots()
-    let reader = AgentSessionTitleReader(roots: roots)
-    let fm = FileManager.default
-    let realProject = TestScratch.caseDir.appendingPathComponent("real/proj_a", isDirectory: true)
-    let linkProject = TestScratch.caseDir.appendingPathComponent("link-proj")
-    try fm.createDirectory(at: realProject, withIntermediateDirectories: true)
-    try fm.createSymbolicLink(at: linkProject, withDestinationURL: realProject)
-
-    let resolvedReal = try XCTUnwrap(
-      realpath(realProject.path, nil).map { ptr -> String in
-        defer { free(ptr) }
-        return String(cString: ptr)
-      })
-    let encodedReal = AgentSessionTitleReader.encodeClaudeProjectDir(resolvedReal)
-    let fileByReal = claudeJSONLURL(roots: roots, dirName: encodedReal, sessionId: "s-1")
-    try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Via Link\"}\n", to: fileByReal)
-
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: [linkProject.path]),
-      .found("Via Link"), "symlink 経由でも realpath 展開したディレクトリへ命中する")
-    XCTAssertEqual(
-      reader.lookup(
-        command: "claude", sessionId: "s-1", cwdHints: ["/nonexistent/after-cd", linkProject.path]),
-      .found("Via Link"), "cd 後でも 2 番目の起動時 cwd ヒントで解決する")
-
-    try fm.removeItem(at: fileByReal)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: [linkProject.path]),
-      .absent, "削除されたファイルはキャッシュを残さず .absent に戻る")
-
-    let scanned = claudeJSONLURL(roots: roots, dirName: "-moved-worktree", sessionId: "s-1")
-    try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Scanned\"}\n", to: scanned)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: ["/unmatched/path"]),
-      .found("Scanned"), "ヒント外でも projects 直下の 1 階層走査で見つける")
-  }
-
-  /// `claude` は後続 `ai-title` より `custom-title` を優先し、空文字で種別解除・別 sessionId と破損末尾行を無視・
-  /// XML タグは保持しつつ制御文字と Bidi 書式文字を無害化する。
-  func testClaudePrefersCustomTitleOverLaterAITitleAndHandlesClearsAndNoise() throws {
-    let roots = try makeRoots()
-    let reader = AgentSessionTitleReader(roots: roots)
-    let url = claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "s-1")
-
-    let initial = [
-      #"{"type":"custom-title","sessionId":"s-1","customTitle":"  <cmd>\u202EManual\nName\t "}"#,
-      #"{"type":"ai-title","sessionId":"s-1","aiTitle":"Auto Name"}"#,
-      #"{"type":"custom-title","sessionId":"other","customTitle":"Foreign"}"#,
-      #"{"type":"custom-title","sessionId":"s-1","customTitle":"truncated"#,
-    ].joined(separator: "\n")
-    try writeUTF8(initial, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: ["/proj"]),
-      .found("<cmd>Manual Name"), "直後に ai-title が続いても custom-title が勝ち、XML タグを残して無害化される")
-
-    let clearedCustom =
-      [
-        #"{"type":"custom-title","sessionId":"s-1","customTitle":"Manual"}"#,
-        #"{"type":"ai-title","sessionId":"s-1","aiTitle":"Fallback AI"}"#,
-        #"{"type":"custom-title","sessionId":"s-1","customTitle":"   "}"#,
-      ].joined(separator: "\n") + "\n"
-    try writeUTF8(clearedCustom, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: ["/proj"]),
-      .found("Fallback AI"), "空の custom-title は手動名を解除して ai-title へ降りる")
-
-    let clearedBoth = clearedCustom + #"{"type":"ai-title","sessionId":"s-1","aiTitle":""}"# + "\n"
-    try writeUTF8(clearedBoth, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "s-1", cwdHints: ["/proj"]),
-      .absent, "両種別が空で解除されれば .absent")
-  }
-
-  /// `claude` の末尾チャンク段階拡大: 64KB 超手前のタイトルを拡大取得し、1MB 超手前は `.unavailable`、
-  /// チャンク先頭 4KB 境界付近に `ai-title` だけ見える場合も拡大して手前の `custom-title` を救う。
-  func testClaudeExpandsTailChunksAndProtectsBoundaryCustomTitle() throws {
-    let roots = try makeRoots()
-    let reader = AgentSessionTitleReader(roots: roots)
-
-    let deepURL = claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "deep")
-    try writeUTF8(
-      "{\"type\":\"ai-title\",\"aiTitle\":\"Deep AI\"}\n" + paddingBlock(bytes: 80 * 1024),
-      to: deepURL)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "deep", cwdHints: ["/proj"]),
-      .found("Deep AI"), "64KB 内に無くても 256KB チャンクへ拡大して取得する")
-
-    try writeUTF8(
-      "{\"type\":\"ai-title\",\"aiTitle\":\"Ancient\"}\n" + paddingBlock(bytes: 1_100 * 1024),
-      to: deepURL)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "deep", cwdHints: ["/proj"]),
-      .unavailable, "1MB 上限まで未観測なら .absent ではなく .unavailable で既存値を守る")
-
-    // custom-title をチャンク境界を跨ぐ位置へ置き、直後の ai-title だけ先頭 4KB 以内へ残す。
-    let customLine = "{\"type\":\"custom-title\",\"customTitle\":\"Boundary Manual\"}\n"
-    let aiLine = "{\"type\":\"ai-title\",\"aiTitle\":\"Boundary AI\"}\n"
-    let tailFor64K = paddingBlock(bytes: 64 * 1024 - aiLine.utf8.count - 16)
-    let split64K = paddingBlock(bytes: 4096) + customLine + aiLine + tailFor64K
-    let boundaryURL = claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "boundary")
-    try writeUTF8(split64K, to: boundaryURL)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "boundary", cwdHints: ["/proj"]),
-      .found("Boundary Manual"), "64KB 境界で分断された隣接 custom-title を上位チャンク拡大で拾う")
-
-    let tailFor1M = paddingBlock(bytes: 1024 * 1024 - aiLine.utf8.count - 16)
-    let split1M = paddingBlock(bytes: 4096) + customLine + aiLine + tailFor1M
-    try writeUTF8(split1M, to: boundaryURL)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "boundary", cwdHints: ["/proj"]),
-      .unavailable, "1MB 境界でも 4KB マージン内に ai-title のみなら降格させず .unavailable")
-  }
-
-  /// 一度 `custom-title` を観測したセッションへ 64KB 超の追記＋単独 `ai-title` が来ても `ai-title` へ降格しない。
-  func testClaudeDoesNotDemoteObservedCustomTitleOnLaterAIOnlyAppend() throws {
-    let roots = try makeRoots()
-    let reader = AgentSessionTitleReader(roots: roots)
-    let url = claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "pinned")
-
-    let base = "{\"type\":\"custom-title\",\"customTitle\":\"Pinned\"}\n"
-    try writeUTF8(base, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "pinned", cwdHints: ["/proj"]),
-      .found("Pinned"))
-
-    let with80K =
-      base + paddingBlock(bytes: 80 * 1024) + "{\"type\":\"ai-title\",\"aiTitle\":\"Later AI\"}\n"
-    try writeUTF8(with80K, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "pinned", cwdHints: ["/proj"]),
-      .found("Pinned"), "256KB へ拡大して観測済み custom-title を維持する")
-
-    let with1M =
-      base + paddingBlock(bytes: 1_100 * 1024)
-      + "{\"type\":\"ai-title\",\"aiTitle\":\"Much Later AI\"}\n"
-    try writeUTF8(with1M, to: url)
-    XCTAssertEqual(
-      reader.lookup(command: "claude", sessionId: "pinned", cwdHints: ["/proj"]),
-      .unavailable, "1MB 超でも単独 ai-title へ降格させず .unavailable")
   }
 
   // MARK: - codex
@@ -278,6 +132,8 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       }
       items: [{ title: "ignored-list" }]
       [pkg.ext]: "meta"
+      raw_bytes: "\\377\\376" # title 以外のトップレベル非 UTF-8 バイト列と隣接連結は許容
+                 '\\x80'
       title: '\\344\\274\\232\\350\\251\\261' # 隣接連結の途中コメント
              " \\x41\\uD83D\\uDE00\\U00000021\\t\\"ok\\""
       """
@@ -304,6 +160,9 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       #"title: "\400""#,
       #"title: "\uD83D""#,
       #"title: "\xff\xfe""#,
+      #"raw_bytes: "\xff"#,
+      #"raw_bytes: "\q""#,
+      #"raw_bytes: "ok" "broken"#,
       "title:",
     ]
     for sample in malformedInputs {
