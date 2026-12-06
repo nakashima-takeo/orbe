@@ -150,12 +150,12 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
 
     let content = try XCTUnwrap(window.contentView)
-    let initialScroll = try XCTUnwrap(firstScrollView(in: content))
-    let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
     model.move(1)
     XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
     model.focusFilter(.assigned)
     flush(window)
+    let initialScroll = try XCTUnwrap(firstScrollView(in: content))
+    let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
     // 1 行目（非選択行、上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
     let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
     click(openButtonPoint, in: window)
