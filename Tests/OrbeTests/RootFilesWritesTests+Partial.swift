@@ -77,10 +77,116 @@ extension RootFilesWritesTests {
       GitStatus.Entry(staged: nil, unstaged: .modified))
   }
 
-  func testPartialWritesSerializeFIFOAndRespectCancel() throws {
+  /// 複数書き込みが投げた順に直列化（FIFO）され、順番待ちのキャンセルは前段を待たずに返り、
+  /// 実行中のキャンセルも `index.lock` を残さず後続へ進む。
+  func testPartialWritesSerializeFIFOAndRespectQueuedAndRunningCancel() throws {
+    let slow = try makeSlowPartialFixture()
+    defer { slow.fixture.release() }
+    let files = slow.files
+
+    var events: [String] = []
+    let first = WriteOutcome(files)
+    let firstWrite = files.stagePartial(slow.xReq) {
+      events.append("first-done")
+      first.receive($0)
+    }
+    firstWrite.whenStarted { events.append("first-start") }
+    XCTAssertTrue(slow.fixture.pumpUntilHung(), "前提: 1 件目が clean filter で止まっている")
+
+    let cancelled = WriteOutcome(files)
+    let queuedToCancel = files.stagePartial(slow.bReq) {
+      events.append("cancelled-done")
+      cancelled.receive($0)
+    }
+    let second = WriteOutcome(files)
+    let secondWrite = files.stagePartial(slow.bReq) {
+      events.append("second-done")
+      second.receive($0)
+    }
+    secondWrite.whenStarted { events.append("second-start") }
+
+    // 順番待ちをキャンセルすると 1 件目の完了を待たず即座に .cancelled で返り、2 件目はまだ開始しない。
+    queuedToCancel.cancel()
+    pumpMain(until: { cancelled.finished }, "順番待ちキャンセル")
+    XCTAssertEqual(cancelled.failure, .cancelled)
+    XCTAssertFalse(first.finished)
+    XCTAssertFalse(events.contains("second-start"), "1 件目の実行中は 2 件目が開始しない")
+
+    // 1 件目を完走させると、1 件目の後で 2 件目が FIFO 順で開始・完了する。
+    slow.fixture.release()
+    pumpMain(until: { first.finished && second.finished }, timeout: 20, "1・2 件目の FIFO 完了")
+    XCTAssertNil(first.failure)
+    XCTAssertNil(second.failure)
+    XCTAssertEqual(second.statusAtCompletion?.entries["x.slow"]?.staged, .added)
+    XCTAssertEqual(second.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
+    XCTAssertEqual(
+      events.filter { $0 == "first-start" || $0 == "second-start" },
+      ["first-start", "second-start"])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: files.root + "/.git/index.lock"))
+  }
+
+  /// 実行中の部分ステージを止めると `.cancelled` で返り、後続の書き込みが `index.lock` に阻まれず完了する。
+  func testCancellingRunningPartialWriteUnblocksQueuedWriteWithoutIndexLock() throws {
+    let slow = try makeSlowPartialFixture()
+    defer { slow.fixture.release() }
+
+    let first = WriteOutcome(slow.files)
+    let runningWrite = slow.files.stagePartial(slow.xReq, completion: first.receive)
+    XCTAssertTrue(slow.fixture.pumpUntilHung(), "前提: 実行中書き込みが clean filter で止まっている")
+
+    let next = WriteOutcome(slow.files)
+    _ = slow.files.stagePartial(slow.bReq, completion: next.receive)
+
+    runningWrite.cancel()
+    pumpMain(until: { first.finished && next.finished }, timeout: 20, "実行中キャンセルと後続完了")
+    XCTAssertEqual(first.failure, .cancelled)
+    XCTAssertNil(next.failure)
+    XCTAssertEqual(next.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: slow.files.root + "/.git/index.lock"))
+  }
+
+  func testPartialWritesRefuseUnmanagedRoot() throws {
+    let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+    let unmanaged = RootFiles(root: GitWorktreeRoot.normalizedPath(outside.path))
+    pumpMain(until: { unmanaged.isResolved })
+    XCTAssertEqual(
+      finish(unmanaged) {
+        unmanaged.stagePartial(
+          GitPartialStage(
+            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
+          completion: $0)
+      }.failure,
+      .notManaged)
+    XCTAssertEqual(
+      finish(unmanaged) {
+        unmanaged.unstagePartial(
+          GitPartialUnstage(
+            path: "a.txt", originalPath: nil, expectedHead: .absent, expectedIndex: .absent,
+            selection: .init()),
+          completion: $0)
+      }.failure,
+      .notManaged)
+    XCTAssertEqual(
+      finish(unmanaged) {
+        unmanaged.discardPartial(
+          GitPartialDiscard(
+            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
+          completion: $0)
+      }.failure,
+      .notManaged)
+  }
+
+  private struct SlowPartialFixture {
+    let fixture: GitHangFixture
+    let files: RootFiles
+    let xReq: GitPartialStage
+    let bReq: GitPartialStage
+  }
+
+  private func makeSlowPartialFixture() throws -> SlowPartialFixture {
     let fixture = try GitHangFixture()
     let clean = try fixture.installScript("hang-clean.sh", body: fixture.waitingBody + "\ncat")
-    defer { fixture.release() }
     let root = GitWorktreeRoot.normalizedPath(fixture.root)
     try Data("*.slow filter=slow\n".utf8).write(
       to: URL(fileURLWithPath: root + "/.gitattributes"))
@@ -104,55 +210,8 @@ extension RootFilesWritesTests {
       path: "b.txt", expectedIndex: .blob(oid: bOid),
       expectedWorktree: .digest(Data(SHA256.hash(data: bBytes))),
       selection: .init(oldLines: [0], newLines: [0]))
-
     let files = RootFiles(root: root)
     pumpMain(until: { files.status != nil }, "status 初回取得")
-    var order: [String] = []
-    let first = WriteOutcome(files)
-    let runningWrite = files.stagePartial(xReq) {
-      order.append("first")
-      first.receive($0)
-    }
-    XCTAssertTrue(fixture.pumpUntilHung(), "前提: 1 件目の部分ステージが clean filter で止まっている")
-
-    let cancelled = WriteOutcome(files)
-    let queuedToCancel = files.stagePartial(bReq) {
-      order.append("cancelled")
-      cancelled.receive($0)
-    }
-    let third = WriteOutcome(files)
-    _ = files.stagePartial(bReq) {
-      order.append("third")
-      third.receive($0)
-    }
-
-    queuedToCancel.cancel()
-    pumpMain(until: { cancelled.finished }, "順番待ちキャンセル")
-    XCTAssertEqual(cancelled.failure, .cancelled)
-    XCTAssertFalse(first.finished)
-    XCTAssertFalse(third.finished)
-
-    runningWrite.cancel()
-    pumpMain(until: { first.finished && third.finished }, timeout: 20, "1 件目中断と 3 件目完了")
-    XCTAssertEqual(first.failure, .cancelled)
-    XCTAssertNil(third.failure)
-    XCTAssertEqual(third.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: root + "/.git/index.lock"))
-    XCTAssertEqual(order.first, "cancelled")
-  }
-
-  func testPartialWritesRefuseUnmanagedRoot() throws {
-    let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
-    let unmanaged = RootFiles(root: GitWorktreeRoot.normalizedPath(outside.path))
-    pumpMain(until: { unmanaged.isResolved })
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.stagePartial(
-          GitPartialStage(
-            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
+    return SlowPartialFixture(fixture: fixture, files: files, xReq: xReq, bReq: bReq)
   }
 }

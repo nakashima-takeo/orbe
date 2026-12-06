@@ -150,6 +150,7 @@ extension RootFilesTests {
     XCTAssertEqual(count(), RootFiles.blobFailureBudget, "上限に達した OID は取り直さない")
     let version = try XCTUnwrap(files.version(of: url, at: .index))
     XCTAssertEqual(files.state(of: version), .failed)
+    XCTAssertEqual(files.versionSnapshot(of: version), .unsupported, "失敗で焼き付いた OID を外へ漏らさない")
     XCTAssertEqual(recorder.versionChanges, [version], "取れないと決まったときに 1 回知らせる")
 
     try repo.write("a.txt", "two\n")
@@ -330,5 +331,33 @@ extension RootFilesTests {
     pumpMain(
       until: { files.versionSnapshot(of: vIta) == .intentToAdd },
       "同一空 blob OID でも intent-to-add へ戻る")
+  }
+
+  /// バグ疑い 3: `git add -N`（`.intentToAdd`）から `git add` されて blob 取得（smudge）が一時失敗したときも、
+  /// `.absent` と同様に古い `.intentToAdd` を保たず `.failed` / `.unsupported` へ決まるべき。
+  func testBlobFailureAfterIntentToAddSettlesAsFailed() throws {
+    try repo.write(".gitattributes", "ita-flaky.txt filter=flaky\n")
+    XCTAssertTrue(repo.git(["config", "filter.flaky.smudge", "exit 1"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.clean", "cat"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.required", "true"]).isSuccess)
+    try repo.write("ita-flaky.txt", "n\n")
+    XCTAssertTrue(repo.git(["add", "-N", "ita-flaky.txt"]).isSuccess)
+
+    let files = RootFiles(root: repo.root)
+    let recorder = Recorder()
+    let url = repo.url("ita-flaky.txt")
+    files.addObserver(recorder, interest: url)
+    let version = try XCTUnwrap(files.version(of: url, at: .index))
+    pumpMain(until: { files.versionSnapshot(of: version) == .intentToAdd }, "前提: intent-to-add")
+
+    XCTAssertTrue(repo.git(["add", "ita-flaky.txt"]).isSuccess)
+    var refreshed = false
+    files.requestVersionRefresh { refreshed = true }
+    pumpMain(until: { refreshed }, timeout: 20, "1 回目の取り直し完了")
+
+    XCTExpectFailure("バグ疑い 3: .intentToAdd が非 nil OID を保持するため一時 smudge 失敗で .failed へ遷移しない") {
+      XCTAssertEqual(files.state(of: version), .failed)
+      XCTAssertEqual(files.versionSnapshot(of: version), .unsupported)
+    }
   }
 }
