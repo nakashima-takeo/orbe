@@ -59,7 +59,7 @@ enum IMECall {
 
 @MainActor
 extension EngineTestCase {
-  /// 面の view に偽の IME を差し込む。
+  /// 並びの view に偽の IME を差し込む。
   @discardableResult
   func fakeInputMethod(_ opened: Opened) -> FakeInputContext {
     let context = FakeInputContext(client: opened.surface.placed.view)

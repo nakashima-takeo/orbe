@@ -214,7 +214,7 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(thread.events.count, count, "外で離せば押下でない")
   }
 
-  /// 絵の差し込みの中の座標 `local` の、面の view の座標。
+  /// 絵の差し込みの中の座標 `local` の、並びの view の座標。
   func viewPoint(_ surface: MetalTextSurface, _ zone: SurfaceZone, _ local: CGPoint) -> CGPoint {
     let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) ?? 0
     return CGPoint(

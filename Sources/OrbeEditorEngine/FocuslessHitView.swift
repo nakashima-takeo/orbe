@@ -1,9 +1,9 @@
 import AppKit
 
-/// 押しても焦点を取らない所（→ `MetalTextView.takesNoFocus(at:)`）の押下を受ける、面の view の子。面の view と同じ大きさで
-/// 重なるが、当たるのはその所の上だけ（ほかは面の view が受ける）。焦点を取らないので、そこを押しても窓は焦点を面の view へ
-/// 移さない——検索バーや左の列で打っていた続きが本文に入らない。押下とドラッグは面の view の入口へそのまま渡し、ホイールと
-/// 右クリックは応答の連鎖で面の view へ流れる。描かない（層の中身を持たない）。
+/// 押しても焦点を取らない所（→ `MetalTextView.takesNoFocus(at:)`）の押下を受ける、並びの view の子。並びの view と同じ
+/// 大きさで重なるが、当たるのはその所の上だけ（ほかは並びの view が受ける）。焦点を取らないので、そこを押しても窓は焦点を
+/// 並びの view へ移さない——検索バーや左の列で打っていた続きが本文に入らない。押下とドラッグは並びの view の入口へそのまま
+/// 渡し、ホイールと右クリックは応答の連鎖で並びの view へ流れる。描かない（層の中身を持たない）。
 final class FocuslessHitView: NSView {
   override var acceptsFirstResponder: Bool { false }
   override var isFlipped: Bool { true }

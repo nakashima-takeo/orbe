@@ -85,7 +85,7 @@ private struct RowsFlow {
     settleFades()
   }
 
-  /// 絵の差し込みの中の点の、面の view の座標。
+  /// 絵の差し込みの中の点の、並びの view の座標。
   private func point(_ local: CGPoint) -> CGPoint {
     CGPoint(
       x: surface.surfaceLayout.text.minX + local.x,

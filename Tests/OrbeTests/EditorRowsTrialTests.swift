@@ -89,7 +89,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     runShownWindow(for: 0.5)
     let scale = window.backingScaleFactor
     let left = surface.surfaceLayout.text.minX
-    // 面の view の点 → 受けるコマ（窓の枠全体。上が原点）の画素。
+    // 並びの view の点 → 受けるコマ（窓の枠全体。上が原点）の画素。
     let image = { (x: CGFloat, y: CGFloat) -> (Int, Int) in
       let point = surface.placeView.convert(NSPoint(x: x, y: y), to: nil)
       return (Int(point.x * scale), Int((window.frame.height - point.y) * scale))

@@ -7,7 +7,7 @@ enum PointerArea {
   case numbers, marks, text, overview
 }
 
-/// view の点を本文の言葉にしたもの。
+/// 面の座標の点を本文の言葉にしたもの。
 struct PointerHit {
   var area: PointerArea
   var row: Int
@@ -32,7 +32,7 @@ extension MetalTextSurface {
     return nil
   }
 
-  /// view の点（flipped、pt）の場所。行は縦の並び（`RowLayout`）で引き、推定が無い——遠くへ飛んだ直後でも、ポインタの
+  /// 面の座標の点（flipped、pt）の場所。行は縦の並び（`RowLayout`）で引き、推定が無い——遠くへ飛んだ直後でも、ポインタの
   /// 下の行・字に当たる。差し込みと帯の上は、その下の文書の行の行頭（最終行の後の塊の上なら本文の終わり）に当たる。
   /// 当たる所はいつも見えている行——その行か本文の終わりが畳まれていれば、その先の最初の見えている行の行頭（先に無ければ、
   /// 手前の最後の見えている行の行末）に当たる。`position` はスクロールの位置（省けば今の位置）。
@@ -48,7 +48,7 @@ extension MetalTextSurface {
     return hit
   }
 
-  /// 畳みを数えない、view の点の場所（→ `hit`）。
+  /// 畳みを数えない、面の座標の点の場所（→ `hit`）。
   private func rawHit(_ point: CGPoint, position: SIMD2<Double>?) -> PointerHit? {
     guard let env = bodySite.editingEnvironment() else { return nil }
     let text = env.text

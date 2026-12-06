@@ -4,7 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 編集できる面のテストの足場。面の view を窓に載せる（画面には出さない・前面を取らない）と、焦点・キー・マウスの出来事が
+/// 編集できる面のテストの足場。並びの view を窓に載せる（画面には出さない・前面を取らない）と、焦点・キー・マウスの出来事が
 /// 本物の経路で届く。
 @MainActor
 extension EngineTestCase {

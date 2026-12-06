@@ -130,7 +130,7 @@ final class FramePerfTests: EngineTestCase {
   }
 
   /// 本文 `text` を開いて描画スレッドに結ぶ。`pointer` を与えれば、面を画面に出さない
-  /// 窓に載せ、窓のポインタをその点（面の view の座標）に置く（ポインタの下の行を引き直す場面）。窓に載せると view の
+  /// 窓に載せ、窓のポインタをその点（並びの view の座標）に置く（ポインタの下の行を引き直す場面）。窓に載せると view の
   /// display link を結ぶので、窓に載せてから描画スレッドを計測の刻みに結び直す。`size` は面の大きさ。
   func attach(
     _ text: String, holdsPresents: Bool = false, pointer: CGPoint? = nil,

@@ -54,7 +54,7 @@ final class EditorSurfaceHostTests: OrbeTestCase {
     defer { window.contentView = nil }
     let url = try caseFile("a.swift", "let a = 1\n")
     let document = try tab.group.editor.open(url, as: .pinned)
-    XCTAssertTrue(document.surface.placeView is InputMethodKeyEquivalents, "面の view は窓の根の口に答える")
+    XCTAssertTrue(document.surface.placeView is InputMethodKeyEquivalents, "並びの view は窓の根の口に答える")
     window.makeFirstResponder(document.surface.placeView)
     let client = try XCTUnwrap(document.surface.placeView as? NSTextInputClient)
     client.setMarkedText(

@@ -143,7 +143,7 @@ extension FramePerfTests {
     var changed: Bool
   }
 
-  /// 窓 `window` のポインタを点の列 `points`（面の view の座標）へ実機の刻みで動かし、面の view へ移動の出来事を渡す。
+  /// 窓 `window` のポインタを点の列 `points`（並びの view の座標）へ実機の刻みで動かし、並びの view へ移動の出来事を渡す。
   func movePointer(
     _ surface: MetalTextSurface, _ window: PointerWindow, through points: [CGPoint]
   ) -> [PointerMove] {

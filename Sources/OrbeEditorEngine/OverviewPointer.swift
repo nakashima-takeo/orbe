@@ -28,7 +28,8 @@ final class OverviewPointer {
   /// 材料に書いた操作の状態。
   private var input = OverviewInput()
 
-  /// 点（view の座標、pt）の上の俯瞰の区画（→ `MetalTextSurface.overviewArea`）。
+  /// 点（並びの view の座標、pt）の上の俯瞰の区画（→ `MetalTextSurface.overviewArea`）。俯瞰を描く面は文書の形の並びの
+  /// ただ 1 つの面で、描く矩形の左上が並びの view の左上なので、並びの view の座標がそのまま面の座標になる。
   func area(at point: CGPoint) -> Area? {
     surface?.overviewArea(at: point)
   }
