@@ -113,6 +113,11 @@ extension DesignGallerySnapshotTests {
       "worktree_clean_failure_multi.png", DesignSceneFixtures.worktreeCleanMultiFailureModel())
     // 右クラスタが 2 枚のピルで最も詰まる画面なので、狭窓の証拠を残す。
     try write("worktree_clean_narrow.png", DesignSceneFixtures.worktreeCleanModel(), 420, 620)
+    // キー表記が無い状態（左レール操作中・0 件）の極狭幅でも空枠のボタンを残さない。
+    try write(
+      "worktree_clean_rail_narrow.png", DesignSceneFixtures.worktreeCleanRailModel(), 420, 620)
+    try write(
+      "worktree_clean_empty_narrow.png", DesignSceneFixtures.worktreeCleanEmptyModel(), 420, 620)
     // 最新化の 3 画面: 選択（既定）/ 最新化中（busy フッタ）/ 失敗（行 0 が失敗・カーソルは行 1）。
     try write(
       "worktree_palette_refresh.png", DesignSceneFixtures.worktreePaletteRefreshModel())

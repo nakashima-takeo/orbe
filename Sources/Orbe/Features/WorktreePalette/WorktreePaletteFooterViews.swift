@@ -263,18 +263,40 @@ private struct WorktreeCleanActionButton: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 0) {
+      Group {
         if let key {
-          Text(key)
-            .foregroundStyle(Color.theme.accentBright)
-            .fixedSize()
-        }
-        TruncatingSlot(label, leading: key == nil ? 0 : 4) {
-          Text($0)
-            .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+          surface {
+            HStack(spacing: 0) {
+              Text(key)
+                .foregroundStyle(Color.theme.accentBright)
+                .fixedSize()
+              TruncatingSlot(label, leading: 4) { labelText($0) }
+            }
+          }
+        } else {
+          // キー表記が無い状態でラベルが読める幅に満たないときは、空枠を残さずボタンごと畳む。
+          TruncatingSlot(label) { text in
+            surface { labelText(text) }
+          }
+          .contentShape(Rectangle())
         }
       }
       .font(Font.theme.meta)
+    }
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .focusable(false)
+    .disabled(!enabled)
+    .onHover { hovering = $0 }
+    .onChange(of: enabled) { if !enabled { hovering = false } }
+  }
+
+  private func labelText(_ text: String) -> some View {
+    Text(text)
+      .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+  }
+
+  private func surface<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    content()
       .padding(.horizontal, 8)
       .padding(.vertical, 2)
       .background(RoundedRectangle(cornerRadius: 5).fill(fill))
@@ -284,12 +306,6 @@ private struct WorktreeCleanActionButton: View {
       )
       .opacity(enabled ? 1 : Theme.Opacity.disabled)
       .contentShape(RoundedRectangle(cornerRadius: 5))
-    }
-    .buttonStyle(WorktreeCleanPressedButtonStyle())
-    .focusable(false)
-    .disabled(!enabled)
-    .onHover { hovering = $0 }
-    .onChange(of: enabled) { if !enabled { hovering = false } }
   }
 
   private var fill: Color {
