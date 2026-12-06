@@ -27,8 +27,8 @@ struct Transaction {
   var revealingRows: (from: RowPosition, to: RowPosition)?
   /// 見せる縦の範囲を、絵の差し込みの中の範囲で頼んだ（本文の場。`revealing` は横の寄せだけに使う）。
   var revealingZone: ZoneSpan?
-  /// 見せ方の前に置くスクロールの位置（スクロールだけのキー・ドラッグの自動スクロール）。
-  var scrollTo: SIMD2<Double>?
+  /// 見せ方の前に置くスクロールの位置（スクロールだけのキー・ドラッグの自動スクロール・位置を置く口）。
+  var scrollTo = ScrollRequest()
   /// 取引を起こした打鍵の出来事の時刻（打鍵→画面の遅れを、本文と同じ書き込みで材料へ添える）。
   var keystroke: Double?
   /// 取引の中で差し込みの高さを変える前の縦の並び（変えなければ nil。面自身の編集でずらすのは含めない）。
@@ -48,6 +48,23 @@ struct Transaction {
   let primary: Primary
 }
 
+/// 取引の中で頼まれた位置——軸ごとに後から頼んだものが勝ち、頼まれていない軸は確定のときの位置のまま（面が縦を置く口と、
+/// 並びが横を置く口を同じ取引で呼んでも、呼んだ順に依らず互いに上書きしない）。縦は縦の並びの中の位置でも頼め、確定の
+/// ときの縦の並び（同じ取引の中で置き替えた見え方・差し込みを当てたもの）で位置にする。
+struct ScrollRequest {
+  enum Vertical {
+    /// 縦の位置（pt）。
+    case offset(Double)
+    /// 縦の並びの中の位置を上端に置く。
+    case row(RowPosition)
+  }
+
+  var x: Double?
+  var y: Vertical?
+
+  var isEmpty: Bool { x == nil && y == nil }
+}
+
 extension MetalTextSurface {
   /// 今の写し（本文の場の写し）。
   var currentContent: SurfaceContent? { bodySite.currentContent }
@@ -65,7 +82,10 @@ extension MetalTextSurface {
       openTransaction()
       SurfaceTransactions.began()
     }
-    if let scrollTo { transaction?.scrollTo = scrollTo }
+    if let scrollTo {
+      transaction?.scrollTo.x = scrollTo.x
+      transaction?.scrollTo.y = .offset(scrollTo.y)
+    }
     if let keystroke { transaction?.keystroke = keystroke }
     body()
     guard opens else { return }
@@ -125,7 +145,7 @@ extension MetalTextSurface {
     let lineCount = text?.lineCount ?? 1
     settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
     pending.limits = limits(lineCount: lineCount)
-    if let p = position(after: finished, span: span) {
+    if let p = position(after: finished, span: span, lineCount: lineCount) {
       stack?.place(p, from: self)
     }
     if let content = change.content { pending.content = content }
@@ -238,7 +258,7 @@ extension MetalTextSurface {
   private func settleRows(
     _ finished: Transaction, lineCount: Int, rewrapped: RowLayout?, partner: PartnerRows?
   ) {
-    if let before = finished.anchor ?? rewrapped, finished.scrollTo == nil {
+    if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
     }
     guard rows.version != writtenRows else { return }

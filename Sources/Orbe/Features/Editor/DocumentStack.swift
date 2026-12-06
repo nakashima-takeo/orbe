@@ -36,16 +36,16 @@ final class DocumentStack {
   }
 
   /// 差分から面が返された（借り手が自分の並びから外した後に呼ぶ）——面を載せ直し、縦は `top`（nil なら貸す前の位置）を
-  /// 上端に、横は貸す前の位置に置く。縦と横は、同じ確定で並びの 1 つの位置になる。
+  /// 上端に、横は貸す前の位置に置く。縦と横は、同じ確定で並びの 1 つの位置になる。縦の位置は、確定のときの縦の並び（載せる
+  /// 側が同じ取引の中で載せ替えた見え方を当てたもの）で、行から決まる。
   func giveBack(top: RowPosition?) {
     guard let lent else { return }
     self.lent = nil
-    surfaces.transact(
-      {
-        mount()
-        document.surface.scroll(to: top ?? lent.top)
-      },
-      then: { [stack] in stack.scroll(toX: lent.x) })
+    surfaces.transact {
+      mount()
+      document.surface.scroll(to: top ?? lent.top)
+      stack.scroll(toX: lent.x)
+    }
   }
 
   /// 面を載せ、キーの行き先に置く。

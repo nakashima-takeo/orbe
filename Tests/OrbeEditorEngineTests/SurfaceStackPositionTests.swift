@@ -128,4 +128,38 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.stack.position.y, topB + 150 * line, accuracy: 0.001)
     XCTAssertEqual(s.b.surface.scrollPosition.y, 150 * line, accuracy: 0.001)
   }
+
+  /// 面を載せ直す取引の中で、面が縦を置く口と並びが横を置く口を呼ぶと、呼んだ順に依らず、どちらも残る（片方がもう片方を
+  /// 上書きしない）。
+  func testVerticalFromTheSurfaceAndHorizontalFromTheStackSettleInEitherOrder() throws {
+    let long = String(repeating: "x", count: 300)
+    for surfaceFirst in [true, false] {
+      let name = surfaceFirst ? "面が先" : "並びが先"
+      let opened = try open(
+        (0..<80).map { "let v\($0) = \(long)" }.joined(separator: "\n"), wraps: false)
+      // 横の範囲は描画スレッドが組んだ行で測るので、撮影でその場のコマを組ませる。
+      let deadline = Date().addingTimeInterval(10)
+      while opened.surface.scrollState().limits.maximum.x <= 400, Date() < deadline {
+        _ = opened.surface.snapshot()
+      }
+      XCTAssertGreaterThan(
+        opened.surface.scrollState().limits.maximum.x, 400, "\(name): 前提: 長い行を測る")
+      opened.stack.setSections([], layout: StackLayout())
+      opened.stack.flush()
+      transactMetalTextSurfaces {
+        opened.stack.setSections(
+          [StackSection(id: 0, body: .surface(opened.surface))], layout: StackLayout())
+        if surfaceFirst {
+          opened.surface.scroll(to: RowPosition(line: 30))
+          opened.stack.scroll(toX: 400)
+        } else {
+          opened.stack.scroll(toX: 400)
+          opened.surface.scroll(to: RowPosition(line: 30))
+        }
+      }
+      opened.stack.flush()
+      XCTAssertEqual(opened.surface.viewport.top, RowPosition(line: 30), "\(name): 縦は面が置いた行")
+      XCTAssertEqual(opened.stack.horizontalPosition, 400, "\(name): 横は並びが置いた位置")
+    }
+  }
 }

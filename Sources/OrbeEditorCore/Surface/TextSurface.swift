@@ -28,7 +28,9 @@ public protocol TextSurface: AnyObject {
   /// 行う。選択は動かさない。
   func reveal(_ range: NSRange, policy: TextReveal)
 
-  /// 縦の並びの中の位置 `position` を先頭（上端）に置く（スクロールできる範囲の端で止まる）。横は動かさない。
+  /// 縦の並びの中の位置 `position` を先頭（上端）に置く（スクロールできる範囲の端で止まる）。横は動かさない。位置は取引の
+  /// 確定のときの縦の並びで決まる——同じ取引の中で、この呼び出しの前後に、表示の構成と並びを置き替えても `position` が
+  /// 先頭に来る。
   func scroll(to position: RowPosition)
 
   /// 縦の並びの中の位置 `position` を、行の前の差し込みのうち差し込んだ行だけを数えた座標（と、その項目の中の段）に直す

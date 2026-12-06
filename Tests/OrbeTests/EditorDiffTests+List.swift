@@ -226,10 +226,12 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url(paths[0]), as: .pinned)
     let surface = try engine(document.surface)
+    tab.group.editor.selectScreen(.files)
     tab.group.view.editor.layoutSubtreeIfNeeded()
     surface.scroll(toFirstLine: 45)
     surface.flush()
     let filesTop = surface.viewport.top
+    XCTAssertEqual(filesTop.line, 45, "前提: Files で行 45 を読む")
 
     let list = try openList(tab, paths)
     let key = id(paths[0], .workingTree)

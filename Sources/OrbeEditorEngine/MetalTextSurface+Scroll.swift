@@ -30,12 +30,12 @@ extension MetalTextSurface {
     guard let text = currentContent?.text else { return }
     let last = rows.lastUnit(lineCount: text.lineCount)
     let clamped = min(max(0, Double(line)), last)
-    place(SIMD2(scrollPosition.x, clamped * Double(config.lineHeight)))
+    transact { transaction?.scrollTo.y = .offset(clamped * Double(config.lineHeight)) }
   }
 
   /// 横の位置を置く（縦は動かさない）。
   func scroll(toX x: CGFloat) {
-    place(SIMD2(Double(x), scrollPosition.y))
+    transact { transaction?.scrollTo.x = Double(x) }
   }
 
   /// 区間を方針どおりに見せる。縦の位置は取引の終わりに出す前の位置から決め、横は描画スレッドが区間の行を組んで寄せる
@@ -44,9 +44,9 @@ extension MetalTextSurface {
     bodySite.transact(reveal: .showing(policy), of: range)
   }
 
+  /// 縦の並びの中の位置 `position` を上端に置く——位置にするのは取引の確定のとき（→ `ScrollRequest`）。
   func scroll(to position: RowPosition) {
-    guard let text = currentContent?.text else { return }
-    scroll(toFirstLine: CGFloat(rows.unit(of: position, lineCount: text.lineCount)))
+    transact { transaction?.scrollTo.y = .row(position) }
   }
 
   func lineRow(of position: RowPosition) -> LineRow { rows.lineRow(of: position) }
@@ -91,9 +91,11 @@ extension MetalTextSurface {
   /// 取引の後に置く位置——頼まれた位置から、見せ方に従って縦の範囲 `span`（見せ方を頼んだ場が出した、区間の行の縦の
   /// 範囲。表示の単位）を縦に置いた位置（本文の横は描画スレッドが行を組んで寄せる）。ページ送りの量は本文の場だけが
   /// 送る。今の位置から動かなければ nil。
-  func position(after transaction: Transaction, span: Range<Double>?) -> SIMD2<Double>? {
+  func position(after transaction: Transaction, span: Range<Double>?, lineCount: Int)
+    -> SIMD2<Double>?
+  {
     let now = scrollPosition
-    var p = transaction.scrollTo ?? now
+    var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
     let lineHeight = Double(config.lineHeight)
     let policy: TextReveal
     switch transaction.reveal {
@@ -111,6 +113,23 @@ extension MetalTextSurface {
     // 見せている間の位置が端へ収められる）。
     if first != current { p.y = first * lineHeight }
     return p == now ? nil : p
+  }
+
+  /// 頼まれた位置 `request` を、今の位置 `now` に当てた位置——頼まれていない軸は今のまま。縦の並びの中の位置は、行の数が
+  /// `lineCount` の今の縦の並びで位置にし、最後の項目の上端までに収める。
+  func position(_ request: ScrollRequest, over now: SIMD2<Double>, lineCount: Int) -> SIMD2<Double>
+  {
+    var p = now
+    if let x = request.x { p.x = x }
+    switch request.y {
+    case .none: break
+    case .offset(let y): p.y = y
+    case .row(let position):
+      let unit = min(
+        max(0, rows.unit(of: position, lineCount: lineCount)), rows.lastUnit(lineCount: lineCount))
+      p.y = unit * Double(config.lineHeight)
+    }
+    return p
   }
 
   /// 行の数が `lineCount` のときの範囲の値（縦の端は今の縦の並びの最後の項目）。見えている大きさは本文の区画から上端の

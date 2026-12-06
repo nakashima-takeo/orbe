@@ -22,7 +22,16 @@ extension MetalSurfaceStack {
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
     let top = top(of: surface) ?? 0
-    let placed = surface.transaction?.scrollTo.map { SIMD2($0.x, $0.y + top) } ?? pendingPosition
+    var placed = pendingPosition
+    if let request = surface.transaction?.scrollTo, !request.isEmpty {
+      let now = place.scroll.peek(
+        at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
+      ).position
+      let p = surface.position(
+        request, over: SIMD2(now.x, now.y - top),
+        lineCount: surface.currentContent?.text.lineCount ?? 1)
+      placed = SIMD2(p.x, p.y + top)
+    }
     let shown = place.scroll.peek(
       at: t, shift: anchorShift(at: t), limits: limits(), place: placed)
     var limits = ScrollPhysics.Limits()
