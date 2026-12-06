@@ -163,6 +163,22 @@ final class SurfaceStackPositionTests: EngineTestCase {
     }
   }
 
+  /// 行で頼んだ縦の位置は、確定のときの縦の並びで決まる——頼んだ後に、同じ取引の中で縦の並びを置き替えても、その行が
+  /// 上端に来る（畳んだ行の中の行を頼み、畳みの無い並びに置き替える）。
+  func testARowPositionSettlesOnTheRowsAtTheEndOfTheTransaction() throws {
+    let target = RowPosition(line: 45)
+    let presentation = SurfacePresentation(showsMinimap: false)
+    let opened = try open(rows(80))
+    opened.surface.setPresentation(presentation, rows: SurfaceRows(folds: [10..<70]))
+    opened.stack.flush()
+    transactMetalTextSurfaces {
+      opened.surface.scroll(to: target)
+      opened.surface.setPresentation(presentation, rows: SurfaceRows())
+    }
+    opened.stack.flush()
+    XCTAssertEqual(opened.surface.viewport.top, target, "頼んだ行が上端")
+  }
+
   /// 文書の形の並びで端を越えて引っ張っている間も、面の見えている範囲は端の位置で数える——上端を越えても見えている高さは
   /// 減らず、最後の行の高さより大きく下端を越えても空にならない（並びの位置を範囲に収めてから面と交わらせる）。
   func testTheViewportCountsAtTheEdgeWhileADocumentIsPulledPastIt() throws {
