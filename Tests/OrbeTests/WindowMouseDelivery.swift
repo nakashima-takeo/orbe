@@ -24,11 +24,12 @@ extension OrbeTestCase {
       return XCTFail("マウスは並んだ窓にしか届かない。先に placeOffscreen で並べる", file: file, line: line)
     }
     let now = ProcessInfo.processInfo.systemUptime
+    let eventNumber = MouseEventNumber.next()
     let make = { (type: NSEvent.EventType) in
       NSEvent.mouseEvent(
         with: type, location: location, modifierFlags: [],
         timestamp: now, windowNumber: window.windowNumber,
-        context: nil, eventNumber: 0, clickCount: clickCount,
+        context: nil, eventNumber: eventNumber, clickCount: clickCount,
         pressure: type == .leftMouseDown ? 1 : 0)!
     }
     let up = make(.leftMouseUp)
@@ -39,5 +40,15 @@ extension OrbeTestCase {
     {
       NSApp.sendEvent(up)
     }
+  }
+}
+
+/// クリック（押下と離上の組）ごとに単調増加する `NSEvent.eventNumber` を発行する。
+private enum MouseEventNumber {
+  private nonisolated(unsafe) static var current = 0
+
+  static func next() -> Int {
+    current += 1
+    return current
   }
 }

@@ -162,7 +162,9 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     model.focusRail()
     flush(window)
-    click(emptyBottom, in: window)
+    // 直前クリックと doubleClickInterval 内に同一座標で clickCount: 1 を連打すると実機のイベント列と食い違うため、
+    // 同じ下側余白内の別の点をクリックする。
+    click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
     XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
 
     model.focusFilter(.assigned)
