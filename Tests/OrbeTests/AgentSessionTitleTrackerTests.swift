@@ -77,6 +77,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
   }
 
   /// 休眠タブは初回 1 回だけ解決されファイル更新では自動再読込されず、起床後に最新化＋自動追従へ移る。
+  /// 初回・起床とも `onResolve` 到着時点で監視開始済みであることを、追加バリア無しで直接検証する。
   func testDormantResolvesOnceWithoutWatchingAndWatchesAfterWake() throws {
     let roots = try makeRoots()
     let dormantFile = roots.agyAnnotationsDir.appendingPathComponent("d-1.pbtxt")
@@ -94,7 +95,6 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     pumpMain(
       until: { received[dormant.id] == [.found("D1")] && received[live.id] == [.found("L1")] },
       "休眠・稼働とも初回解決が届く")
-    waitForWorkerBarrier(tracker, via: live) { received[live.id]?.count ?? 0 }
 
     // 休眠ファイルを先に更新し、稼働ファイルのデバウンス配達を 2 周期完走させて未監視を確かめる。
     try writeUTF8("title: \"D2\"\n", to: dormantFile)
@@ -107,7 +107,6 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     dormant.recordMaterializationStarted()
     tracker.reconcile(tabs: [dormant, live])
     pumpMain(until: { received[dormant.id]?.last == .found("D2") }, "起床時の reconcile で最新化")
-    waitForWorkerBarrier(tracker, via: dormant) { received[dormant.id]?.count ?? 0 }
 
     try writeUTF8("title: \"D3\"\n", to: dormantFile)
     pumpMain(until: { received[dormant.id]?.last == .found("D3") }, "起床後はファイル更新へ自動追従")
@@ -121,12 +120,8 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
       to: roots.codexSessionIndexURL)
 
     var latest: [Int: SessionTitleLookup] = [:]
-    var counts: [Int: Int] = [:]
     let tracker = makeTracker(roots: roots) { batch in
-      for item in batch {
-        latest[item.tabId] = item.lookup
-        counts[item.tabId, default: 0] += 1
-      }
+      for item in batch { latest[item.tabId] = item.lookup }
     }
     let tab1 = liveTab(command: "codex", sessionId: "c-1")
     let tab2 = liveTab(command: "codex", sessionId: "c-2")
@@ -134,7 +129,6 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     pumpMain(
       until: { latest[tab1.id] == .found("One") && latest[tab2.id] == .found("Two") },
       "初回解決")
-    waitForWorkerBarrier(tracker, via: tab1) { counts[tab1.id] ?? 0 }
 
     try writeUTF8(
       "{\"id\":\"c-1\",\"thread_name\":\"One v2\"}\n{\"id\":\"c-2\",\"thread_name\":\"Two v2\"}\n",
@@ -142,6 +136,27 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     pumpMain(
       until: { latest[tab1.id] == .found("One v2") && latest[tab2.id] == .found("Two v2") },
       "共有インデックス更新が両タブへ届く")
+  }
+
+  /// 初回 `reconcile` で `claude` の JSONL が推測ディレクトリ外から発見された場合も、
+  /// `onResolve` 到着時点で監視が実パスへ張り替わっており直後の更新を自動追従する。
+  func testInitialReconcileReattachesClaudeWatcherWhenResolvedOutsideGuessedDir() throws {
+    let roots = try makeRoots()
+    let actual = roots.claudeProjectsDir
+      .appendingPathComponent("-actual-init-dir", isDirectory: true)
+      .appendingPathComponent("cl-init.jsonl")
+    try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Init\"}\n", to: actual)
+
+    var latest: [Int: SessionTitleLookup] = [:]
+    let tracker = makeTracker(roots: roots) { batch in
+      for item in batch { latest[item.tabId] = item.lookup }
+    }
+    let tab = liveTab(command: "claude", sessionId: "cl-init", cwd: "/guessed/init")
+    tracker.reconcile(tabs: [tab])
+    pumpMain(until: { latest[tab.id] == .found("Init") }, "推測外の実パスから初回解決")
+
+    try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Updated\"}\n", to: actual)
+    pumpMain(until: { latest[tab.id] == .found("Updated") }, "張り替え済み実パスの更新を自動追従")
   }
 
   /// `refreshIfTracked` は既に `.live` 追跡中の同一性のみ即時再読込し、`claude` の実パスが
@@ -242,7 +257,6 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     pumpMain(until: { latest.count == cap + 1 }, "上限超過分を含む全タブが初回解決される")
     let watched = tabs[0]
     let overflow = tabs[cap]
-    waitForWorkerBarrier(tracker, via: watched) { counts[watched.id] ?? 0 }
 
     try writeUTF8("title: \"overflow-1\"\n", to: try XCTUnwrap(files[overflow.id]))
     try writeUTF8(
@@ -257,7 +271,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     pumpMain(
       until: { latest[overflow.id] == .found("overflow-1") }, "超過タブも hook 再読込で最新化される")
 
-    // 先頭 1 枚を外すと超過タブが監視へ繰り上がる。
+    // 先頭 1 枚を外すと超過タブが監視へ繰り上がる（離脱のみの reconcile は onResolve を出さないため完了を同期）。
     tracker.reconcile(tabs: Array(tabs.dropFirst()))
     waitForWorkerBarrier(tracker, via: tabs[1]) { counts[tabs[1].id] ?? 0 }
     try writeUTF8("title: \"promoted\"\n", to: try XCTUnwrap(files[overflow.id]))
