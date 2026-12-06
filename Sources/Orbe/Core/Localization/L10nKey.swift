@@ -699,11 +699,18 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffFailed
   case editorDiffNowhereInWorkingTree
   case editorDiffNowhereStaged
+  case editorDiffNowhereAllChanges
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
   case editorDiffFoldOne
   case editorDiffFoldOther
+  case editorDiffStepStagedRange
+  case editorDiffStepUnstaged
+  case editorDiffStepUnstagedRange
+  case editorDiffStepReadOnly
+  case editorDiffStepEditableSide
+  case editorDiffStepEditableInline
 
   // MARK: - Editor 面（PR）
   case editorPrRefresh
