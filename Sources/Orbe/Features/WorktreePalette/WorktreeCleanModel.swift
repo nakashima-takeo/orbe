@@ -209,11 +209,12 @@ import Foundation
 
   /// 削除後の git の列挙の再取得が着地した（失敗があったときの終端。一部失敗の画面へ進む）。
   func markLanded() {
-    guard run?.hasLanded == false else { return }
-    run?.hasLanded = true
+    guard var run, !run.hasLanded else { return }
+    run.hasLanded = true
+    self.run = run
     if let anchor = retryFailureAnchor {
       retryFailureAnchor = nil
-      restoreFailureCursor(anchor: anchor.path, previous: anchor.previous)
+      restoreFailureCursor(in: run, anchor: anchor.path, previous: anchor.previous)
     } else {
       failureCursor = 0
     }
@@ -317,11 +318,7 @@ import Foundation
 
   // MARK: - 内部
 
-  private func restoreFailureCursor(anchor: String, previous: Int) {
-    guard let run else {
-      failureCursor = 0
-      return
-    }
+  private func restoreFailureCursor(in run: CleanRun, anchor: String, previous: Int) {
     let indices = failedIndices
     if let index = indices.firstIndex(where: { run.requests[$0].path == anchor }) {
       failureCursor = index
