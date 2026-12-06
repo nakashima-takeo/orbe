@@ -71,6 +71,9 @@ final class TestIsolationTests: OrbeTestCase {
       XCTAssertTrue(
         BrowserAppleHandoffPublisher.make() is BrowserAppleHandoffPublisherFake,
         "Apple Handoff 公開窓口は毎テスト隔離フェイクへ差し替えられている")
+      XCTAssertTrue(
+        BrowserLiveMonitorFactory.make() is NoopBrowserLiveMonitor,
+        "LIVE 監視器は毎テスト無害な NoopBrowserLiveMonitor へ差し替えられている")
     }
     // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)

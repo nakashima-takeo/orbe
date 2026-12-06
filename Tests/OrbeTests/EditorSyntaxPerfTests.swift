@@ -32,7 +32,7 @@ final class EditorSyntaxPerfTests: OrbeTestCase {
       document.surface.selectedRange = caret
       document.surface.reveal(caret, policy: .center)
       for character in "let v = f" {
-        document.surface.responder.keyDown(with: .key(String(character), []))
+        document.surface.placeView.keyDown(with: .key(String(character), []))
       }
       XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
       let parse = try incrementalParse(of: document, inserting: "(")
@@ -41,7 +41,7 @@ final class EditorSyntaxPerfTests: OrbeTestCase {
       let began = CPUClock()
       let start = DispatchTime.now().uptimeNanoseconds
       let changes = document.visibleRoleChanges(
-        after: { document.surface.responder.keyDown(with: .key("(", [])) }, since: start)
+        after: { document.surface.placeView.keyDown(with: .key("(", [])) }, since: start)
       XCTAssertTrue(document.isCaughtUp)
       let complete = began.elapsed
       let cpu = began.backgroundCPU
@@ -58,7 +58,7 @@ final class EditorSyntaxPerfTests: OrbeTestCase {
       let parsed = document.syntax?.parseCount ?? 0
       let burst = CPUClock()
       for index in 0..<50 {
-        document.surface.responder.keyDown(with: .key(index % 2 == 0 ? "a" : "b", []))
+        document.surface.placeView.keyDown(with: .key(index % 2 == 0 ? "a" : "b", []))
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
       }
       let typing = burst.backgroundCPU

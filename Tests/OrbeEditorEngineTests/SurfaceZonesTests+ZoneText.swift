@@ -27,7 +27,7 @@ extension SurfaceZonesTests {
     try mouse(opened, .leftMouseDown, at: point(first, from))
     try mouse(opened, .leftMouseDragged, at: point(second, to))
     try mouse(opened, .leftMouseUp, at: point(second, to))
-    surface.place.view.copy(nil)
+    surface.placed.view.copy(nil)
     let expected = (comment as NSString).substring(with: NSRange(location: from, length: to - from))
     XCTAssertEqual(board.string(forType: .string), expected)
   }
@@ -65,14 +65,14 @@ extension SurfaceZonesTests {
     try mouse(opened, .leftMouseDown, at: at(first, first.x(of: codeStart) + 1))
     try mouse(opened, .leftMouseDragged, at: at(last, last.x(of: NSMaxRange(last.range) - 2)))
     try mouse(opened, .leftMouseUp, at: at(last, last.x(of: NSMaxRange(last.range) - 2)))
-    surface.place.view.copy(nil)
+    surface.placed.view.copy(nil)
     let to = NSMaxRange(last.range) - 2
     XCTAssertEqual(
       board.string(forType: .string),
       (comment as NSString).substring(with: NSRange(location: codeStart, length: to - codeStart)),
       "余白の上から始めたドラッグ")
-    surface.place.view.selectAll(nil)
-    surface.place.view.copy(nil)
+    surface.placed.view.selectAll(nil)
+    surface.placed.view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), comment, "⌘A")
   }
 
@@ -89,11 +89,11 @@ extension SurfaceZonesTests {
     }
     try mouse(opened, .leftMouseDown, at: at(7), clicks: 2)
     try mouse(opened, .leftMouseUp, at: at(7), clicks: 2)
-    surface.place.view.copy(nil)
+    surface.placed.view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), "beta")
     try mouse(opened, .leftMouseDown, at: at(13), flags: .shift)
     try mouse(opened, .leftMouseUp, at: at(13), flags: .shift)
-    surface.place.view.copy(nil)
+    surface.placed.view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), "beta gamma")
   }
 
@@ -115,7 +115,7 @@ extension SurfaceZonesTests {
     comments.comments.insert(("a", "a new comment arrives above"), at: 0)
     surface.redrawZone(comments)
     XCTAssertEqual(surface.primary, .zoneText)
-    surface.place.view.copy(nil)
+    surface.placed.view.copy(nil)
     XCTAssertEqual(board.string(forType: .string), "comment", "同じまとまりの同じ語")
     comments.comments[1].1 = "short"
     surface.redrawZone(comments)

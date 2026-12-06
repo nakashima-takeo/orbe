@@ -42,7 +42,7 @@ extension EditorRowsTrialTests {
     pumpMain(until: { scene.isDiffReady }, "StateHooks.swift の diff が揃う")
     if writes == "conflict" { scene.review.createPendingReviewElsewhere() }
     if let surface = scene.pane.diff?.newSurface as? MetalTextSurface {
-      window.makeFirstResponder(surface.responder)
+      window.makeFirstResponder(surface.placeView)
     }
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }

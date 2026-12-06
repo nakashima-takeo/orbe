@@ -61,7 +61,8 @@
         let session = group.editor
         try session.open(directory.appendingPathComponent("docs/spec/editor/shell.md"), as: .pinned)
         let notes = try session.open(directory.appendingPathComponent("notes.txt"), as: .pinned)
-        notes.surface.responder.perform(Selector(("insertText:")), with: "- ")
+        session.documentStack(of: notes).responder.perform(
+          Selector(("insertText:")), with: "- ")
         try "# outside\n".write(
           to: directory.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
         for name in ["tokens.json", "FileTree.swift"] {
@@ -132,7 +133,8 @@
       group.view.show(terminal: tab.terminal)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
-      readmeDocument.surface.responder.perform(Selector(("insertText:")), with: "# ")
+      group.editor.documentStack(of: readmeDocument).responder.perform(
+        Selector(("insertText:")), with: "# ")
       _ = try group.editor.open(dir.appendingPathComponent("docs/design/tokens.json"), as: .preview)
       _ = try group.editor.open(
         dir.appendingPathComponent("Sources/Orbe/Features/Editor/FileTree.swift"), as: .pinned)

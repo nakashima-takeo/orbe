@@ -16,7 +16,9 @@ extension WindowController {
 
   func startBrowserSession() {
     MainActor.assumeIsolated {
+      syncBrowserLiveVisibility()
       browserSession.start(initialWorkspaceId: current.id, workspaceName: current.name)
+      syncBrowserLiveTargets()
     }
   }
 
@@ -73,6 +75,7 @@ extension WindowController {
     browserView.onAppleHandoffContextChange = { [weak self] in
       self?.syncBrowserAppleHandoffActivity()
     }
+    wireBrowserLive()
   }
 
   /// 端末リンククリック由来の HTTP(S) URL を共通ルータで振り分け、内蔵ブラウザまたは既定外部ブラウザで開く。
@@ -112,16 +115,25 @@ extension WindowController {
 
   /// Z=2 ブラウザ層のモード変更の単一入口（単独操作用）。
   /// `optionHold` を打ち切ってから `syncPeekState` で Z=1/Z=2 の透かしと露出端末の `done` 消費を同期する。
-  func setBrowserMode(_ next: BrowserMode, animated: Bool) {
+  func setBrowserMode(_ next: BrowserMode, animated: Bool, focusingBrowser: Bool = true) {
     guard next != browserMode else { return }
     let previous = browserMode
     let hadBrowserFocus = previous == .full || browserView.focusIsInside || browserWasFocused
+    if previous.isOpen && next == .closed {
+      MainActor.assumeIsolated {
+        browserSession.recordManualCloseIfViewingRunningLive()
+      }
+    }
     applyBrowserMode(next, animated: animated)
     syncPeekState(animated: animated)
     if next.isOpen {
-      browserWasFocused = true
-      if model.overlay == .none {
-        browserView.focusBrowser()
+      if focusingBrowser {
+        browserWasFocused = true
+        if model.overlay == .none {
+          browserView.focusBrowser()
+        }
+      } else {
+        browserWasFocused = false
       }
     } else if previous.isOpen {
       browserWasFocused = false
@@ -186,17 +198,19 @@ extension WindowController {
     syncBrowserFocusVisual()
   }
 
-  /// 窓がキーになったときのブラウザ層同期（フォーカス復帰・見た目・Apple Handoff）。
+  /// 窓がキーになったときのブラウザ層同期（フォーカス復帰・見た目・Apple Handoff・LIVE 監視間隔）。
   func browserWindowDidBecomeKey() {
     browserView.windowDidBecomeKey()
     syncBrowserFocusVisual()
     syncBrowserAppleHandoffActivity()
+    syncBrowserLiveVisibility()
   }
 
-  /// 窓がキーを失ったときのブラウザ層同期（ドラッグ中断・ホバー解除・待機 JS ダイアログ取消・非焦点化・Apple Handoff 取り下げ）。
+  /// 窓がキーを失ったときのブラウザ層同期（ドラッグ中断・ホバー解除・待機 JS ダイアログ取消・非焦点化・Apple Handoff 取り下げ・LIVE 監視間隔）。
   func browserWindowDidResignKey() {
     browserView.windowDidResignKey()
     syncBrowserAppleHandoffActivity()
+    syncBrowserLiveVisibility()
   }
 
   /// 窓の key 状態・前面オーバーレイ非表示・実 first responder からブラウザ層の見た目（影・左層ベール・ツールバー減光）を同期する。

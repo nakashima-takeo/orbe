@@ -13,7 +13,7 @@ import XCTest
 extension EditorDiffTests {
   private func type(_ text: String, at location: Int, on surface: MetalTextSurface) {
     surface.selectedRange = NSRange(location: location, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: text)
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
   }
 
   private func string(_ text: TextRope?) -> String? {
@@ -67,7 +67,7 @@ extension EditorDiffTests {
     XCTAssertEqual(right.rows.style(ofLine: 3), DiffStyle.added, "足した行は追加")
     XCTAssertTrue(aligned(), "裏の結果の後も揃う")
     right.selectedRange = NSRange(location: 13, length: 4)
-    right.responder.deleteBackward(nil)
+    right.placed.view.deleteBackward(nil)
     XCTAssertEqual(string(document.text), "one\nTWO\nthree\nfour\n", "前提: 足した行を消した")
     XCTAssertTrue(aligned(), "消した直後も揃う")
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -108,7 +108,7 @@ extension EditorDiffTests {
     let surface = try engine(diff.newSurface)
     tab.group.view.editor.focusDiff(surface)
     surface.selectedRange = NSRange(location: 13, length: 0)
-    let client = try XCTUnwrap(surface.responder as? NSTextInputClient)
+    let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
     client.setMarkedText(
       "か", selectedRange: NSRange(location: 1, length: 0), replacementRange: whole)

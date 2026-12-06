@@ -71,12 +71,6 @@ final class ScrollBox: Sendable {
 
   // MARK: - 描画スレッド
 
-  /// 描画スレッドが版 `material` の材料を引き取った。それ以前の版に組む位置はもう要らない（後のコマはこれより新しい材料を
-  /// 引き取る）。
-  func taken(material: Int) {
-    state.withLock { s in s.pairs.removeAll { $0.version <= material } }
-  }
-
   /// 描画スレッドが、取引の頼んだ区間を組んだ行の x（`x`）が、横に見えている幅 `area` に見えるところまで最小限動かす。
   /// `lineWidth` は範囲の横の量に直したその行の幅で、範囲を伸ばす（縮めない）。位置か範囲が変わったら true。
   func reveal(_ x: ClosedRange<Double>, lineWidth: Double, area: Double) -> Bool {

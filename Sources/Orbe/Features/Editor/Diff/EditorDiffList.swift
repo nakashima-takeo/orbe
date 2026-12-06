@@ -36,6 +36,8 @@ final class EditorDiffList {
   let surfaces: EditorSurfaces
   let lead: SurfaceZone?
   let makeDiff: (EditorDiff.Key) throws -> EditorDiff
+  /// 新しい側の文書の、面を貸す文書の並びを引く口。
+  let documentStack: (EditorDocument) -> DocumentStack
   let index: [EditorDiff.Key: Int]
   var states: [EditorDiff.Key: SectionState] = [:]
   /// 用意している区画の差分 1 つ。
@@ -65,8 +67,8 @@ final class EditorDiffList {
   var needsCommit = false
   /// 用意している区画のほかに、次に置き直す区画（手放した・畳んだ・開いた区画）。
   var unsettled: Set<EditorDiff.Key> = []
-  /// 載せている文書の面と、載せる前に Files で見せていた先頭の所（→ `commitSections`）。
-  var mountedDocuments: [ObjectIdentifier: (document: EditorDocument, filesTop: RowPosition)] = [:]
+  /// 面を借りている文書の並び（返すまで持つ。→ `commitSections`）。
+  var lenders: [ObjectIdentifier: DocumentStack] = [:]
   /// 見出しの値の元の観測の世代（最後に結んだ観測の変化だけを受ける）。
   var headerTracking = 0
   /// 値を導いた見出しの区画（近くの区画から外れたら忘れる）。
@@ -93,19 +95,22 @@ final class EditorDiffList {
   var onRelease: ((EditorDiff) -> Void)?
 
   /// 区画 `files`（重ならない）と先頭の絵の区画 `lead` の並び。個別（`files` が 1 つ）は、唯一の区画の差分 1 つをここで作り、
-  /// 作れなければ失敗する。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// 作れなければ失敗する。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。新しい側の文書の面は、
+  /// `documentStack` が引く文書の並びから借りる。
   init(
     shape: Shape, lead: SurfaceZone? = nil, files: [EditorDiff.Key], surfaces: EditorSurfaces,
+    documentStack: @escaping (EditorDocument) -> DocumentStack,
     makeDiff: @escaping (EditorDiff.Key) throws -> EditorDiff
   ) throws {
     precondition(shape == .files || files.count == 1, "個別の差分の並びは区画が 1 つ")
-    guard let stack = surfaces.makeStack() else { throw EditorSurfaceError.noMetalDevice }
+    guard let stack = surfaces.makeStack(.thumbs) else { throw EditorSurfaceError.noMetalDevice }
     self.shape = shape
     self.lead = shape == .files ? lead : nil
     self.files = files
     self.stack = stack
     self.surfaces = surfaces
     self.makeDiff = makeDiff
+    self.documentStack = documentStack
     index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
     layout = StackLayout(
       divider: StackLayout.Divider(
@@ -168,8 +173,8 @@ final class EditorDiffList {
     perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
-  /// 見せるのをやめる——全部の区画の中身を空きにして面を並びから外し（文書の面を、Files が自分の view に載せられるように
-  /// する。位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 見せるのをやめる——全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。位置と区画の
+  /// 高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
   func dismiss() {
     guard presented != nil else { return }
     perform { presented = nil }

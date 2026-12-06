@@ -25,7 +25,7 @@ final class MetalLineMarksTests: EngineTestCase {
   }
 
   private func shoot(_ opened: Opened) throws -> Shot {
-    let id = opened.surface.place.id
+    let id = opened.surface.placed.id
     let black = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
     opened.surface.flush()
     let image = try XCTUnwrap(

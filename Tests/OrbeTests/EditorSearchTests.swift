@@ -34,7 +34,7 @@ final class EditorSearchTests: OrbeTestCase {
     window.appearance = NSAppearance(named: .darkAqua)
     let document = try tab.group.editor.open(try caseFile(name, text), as: .pinned)
     pane.layoutSubtreeIfNeeded()
-    window.makeFirstResponder(document.surface.responder)
+    window.makeFirstResponder(document.surface.placeView)
     pumpMain(until: { document.surface.viewport.visibleLines > 0 }, "viewport が出る")
     return Hosted(tab: tab, pane: pane, document: document, window: window)
   }
@@ -56,7 +56,7 @@ final class EditorSearchTests: OrbeTestCase {
 
   /// 本文の `line` 行目（1 始まり）・`column` 桁目（0 始まり）のセルの中心（pane の座標）。地の有無は字の無いセルで読む。
   func cellCenter(_ hosted: Hosted, line: Int, column: Int) -> NSPoint {
-    let surface = hosted.document.surface.view
+    let surface = hosted.document.surface.placeView
     let origin = hosted.pane.convert(surface.bounds, from: surface).origin
     let cell = (" " as NSString).size(withAttributes: [.font: style.font]).width
     return NSPoint(
@@ -190,13 +190,13 @@ final class EditorSearchTests: OrbeTestCase {
     catchUp(pane)
     XCTAssertEqual(pane.search.matches.count, 2)
     document.surface.selectedRange = NSRange(location: 5, length: 0)
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     var refresh: (() -> Void)?
     pane.search.refreshDelay.schedule = { delay, fire in
       XCTAssertEqual(delay, 0.1, "本文の変更から 100ms 間引く")
       refresh = fire
     }
-    for character in " ab" { document.surface.responder.keyDown(with: .key(String(character), [])) }
+    for character in " ab" { document.surface.placeView.keyDown(with: .key(String(character), [])) }
     XCTAssertEqual(bodyText(document), "ab ab ab\n")
     XCTAssertEqual(
       pane.search.matches, [NSRange(location: 0, length: 2), NSRange(location: 3, length: 2)],
@@ -292,7 +292,7 @@ final class EditorSearchTests: OrbeTestCase {
     bar.onClose?()
     catchUp(pane)
     XCTAssertNil(pane.findField.model)
-    XCTAssertTrue(hosted.window.firstResponder === document.surface.responder, "焦点はテキスト面へ")
+    XCTAssertTrue(hosted.window.firstResponder === document.surface.placeView, "焦点はテキスト面へ")
     XCTAssertEqual(document.surface.selectedRange, NSRange(location: 2, length: 3), "選択は残る")
     XCTAssertEqual(pane.search.matches, [])
     XCTAssertEqual(pane.occurrences.selectionOccurrences, [NSRange(location: 10, length: 3)])

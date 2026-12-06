@@ -1108,6 +1108,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomSameAsDone
   case settingsMenuBarNotificationDuration
   case settingsScmAutoFetch
+  case settingsBrowserLiveAutoOpen
   case settingsSecondsValue
   case settingsRunsValueOne
   case settingsRunsValueOther
@@ -1293,6 +1294,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserSidebarLocalTag
   case browserSidebarLocalFallback
   case browserSidebarProfileTooltip
+  case browserSidebarSectionLive
+  case browserSidebarLiveAutoCount
+  case browserSidebarLiveStopped
+  case browserSidebarLiveRemoveTooltip
   case browserSidebarSectionPinned
   case browserSidebarSectionToday
   case browserSidebarClearToday
@@ -1301,6 +1306,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserSidebarCloseTabTooltip
   case browserSidebarAddSpaceTooltip
   case browserSidebarLocalTooltip
+  case browserSidebarLocalTooltipLive
   case browserSidebarSpaceTooltip
   case browserMenuPin
   case browserMenuAddFavorite
@@ -1310,6 +1316,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserMenuCloseTab
   case browserMenuEditSpace
   case browserMenuDeleteSpace
+  case browserMenuLiveOpen
+  case browserMenuLiveOpenExternal
+  case browserMenuLiveClose
+  case browserMenuLiveRemove
   case browserProfileHeading
   case browserProfileCookieNote
   case browserProfileMCPAllowed

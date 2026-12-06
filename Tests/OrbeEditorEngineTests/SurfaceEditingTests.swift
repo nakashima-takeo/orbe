@@ -33,7 +33,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testClearAndControlSlashActLikeNSTextView() throws {
     let opened = try open("abc")
     _ = host(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
     view.doCommand(by: #selector(MetalTextView.delete(_:)))
     XCTAssertEqual(text(opened.document), "abc")
@@ -75,7 +75,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testUndoGroupsLikeVSCode() throws {
     let opened = try open("")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     type(opened, "abc def")
     opened.surface.editor.perform(.newline(indents: true))
     type(opened, "gh")
@@ -99,7 +99,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testMovesAndSavesBreakTheUndoGroup() throws {
     let opened = try open("")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     type(opened, "ab")
     opened.surface.editor.perform(.move(.left, extending: false))
     type(opened, "X")
@@ -118,7 +118,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testEditsThatChangeNothingLeaveNoTrace() throws {
     let opened = try open("ABC abc\n")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     let version = opened.document.version
     opened.surface.selectedRange = NSRange(location: 0, length: 3)
     opened.surface.editor.perform(.changeCase(.upper))
@@ -135,7 +135,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testReplacingFromDiskIsUndoable() throws {
     let opened = try open("one\ntwo\n")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     opened.surface.selectedRange = NSRange(location: 3, length: 0)
     type(opened, "!")
     try Data("one\ntwo\nthree\n".utf8).write(to: opened.document.url)
@@ -155,7 +155,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testUndoingToTheSavedTextTakesTheExternalChangeAndDropsRedo() throws {
     let opened = try open("one\n")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     opened.surface.selectedRange = NSRange(location: 3, length: 0)
     type(opened, "!")
     try Data("theirs\n".utf8).write(to: opened.document.url)
@@ -181,7 +181,7 @@ final class SurfaceEditingTests: EngineTestCase {
     let original = (0..<3000).map { "line \($0)" }.joined(separator: "\n") + "\n"
     let opened = try open(original)
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     let far = opened.document.text.lineStart(2500)
     opened.surface.selectedRange = NSRange(location: far, length: 0)
     type(opened, "far")
@@ -201,7 +201,7 @@ final class SurfaceEditingTests: EngineTestCase {
   func testMismatchedUndoClearsTheHistoryWithoutTouchingTheText() throws {
     let opened = try open("abc\n")
     _ = host(opened)
-    let undo = try XCTUnwrap(opened.surface.responder.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     type(opened, "xyz")
     opened.document.surface(
       opened.surface,
@@ -270,12 +270,14 @@ final class SurfaceEditingTests: EngineTestCase {
   }
 
   /// 出す 1 か所は材料の版を先に決め、見せ方の位置をその版に結んでから材料を書く——材料を書く時点で位置は置いてあり、
-  /// 描画スレッドは新しい材料を読むまで前の位置を描く（新しい本文を古い位置で描くコマを出さない）。
+  /// 描画スレッドは新しい材料を読むまで前の位置を描く（新しい本文を古い位置で描くコマを出さない）。位置と対になる版は、
+  /// 置き場の材料の版。
   func testTheScrollIsPlacedBeforeTheMaterialIsWritten() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 400, height: 200))
-    let scroll = opened.surface.place.scroll
-    let revision = opened.surface.drawn.revision
+    let scroll = opened.surface.placed.scroll
+    let box = opened.surface.placed.box
+    let revision = box.revision
     let seen = OSAllocatedUnfairLock<(placed: Double, shown: Double)?>(initialState: nil)
     opened.surface.transact {
       opened.surface.editor.perform(.move(.documentEnd, extending: false))
@@ -290,7 +292,7 @@ final class SurfaceEditingTests: EngineTestCase {
     let (placed, shown) = try XCTUnwrap(seen.withLock { $0 })
     XCTAssertGreaterThan(placed, 0, "材料を書く前に、見せ方の位置は置いてある")
     XCTAssertEqual(shown, 0, "古い材料のコマは前の位置")
-    XCTAssertEqual(opened.surface.material.revision, revision + 1)
+    XCTAssertEqual(box.revision, revision + 1)
     XCTAssertEqual(
       scroll.frame(at: 0, material: revision + 1).position.y, placed)
   }
@@ -318,7 +320,7 @@ final class SurfaceEditingTests: EngineTestCase {
     type(opened, "y")
     _ = opened.surface.snapshot()
     pumpMain(until: { opened.surface.hiddenColumns > 0 }, "前提: 行の末尾まで寄せる")
-    opened.surface.place.scroll(
+    opened.surface.placed.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(100_000, 0), precise: true))
     XCTAssertEqual(opened.surface.hiddenColumns, 0, "前提: 人が行頭へ戻した")
     _ = opened.surface.snapshot()

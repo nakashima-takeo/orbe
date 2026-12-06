@@ -33,7 +33,7 @@ extension SurfaceMouseTests {
     window.makeFirstResponder(nil)
     try pressGutter(opened, 3)
     XCTAssertEqual(opened.surface.selectedRange, line(3, opened))
-    XCTAssertTrue(window.firstResponder === opened.surface.responder, "焦点は本文へ")
+    XCTAssertTrue(window.firstResponder === opened.surface.placed.view, "焦点は本文へ")
 
     let tail = try open("a\nb")
     _ = host(tail)
@@ -118,8 +118,8 @@ extension SurfaceMouseTests {
     let opened = try open("see https://example.com/a now\n")
     _ = host(opened)
     opened.surface.updateFocus(true)
-    let view = opened.surface.view
-    let pointer = opened.surface.place.view.pointer
+    let view = opened.surface.placed.view
+    let pointer = opened.surface.placed.view.pointer
     func shape(at point: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> NSCursor {
       pointer.updatePointer(
         at: view.convert(point, to: nil), flags: flags, of: opened.surface, in: view)

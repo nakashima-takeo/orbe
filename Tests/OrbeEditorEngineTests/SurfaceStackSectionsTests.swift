@@ -21,7 +21,7 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   ) throws -> Stacked {
     let a = try openForStack(lines("a", 30))
     let b = try openForStack(lines("b", 40))
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 200), scale: 2, space: FrameMaterial.defaultSpace,

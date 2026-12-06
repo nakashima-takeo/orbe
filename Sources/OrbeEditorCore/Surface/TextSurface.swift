@@ -10,8 +10,9 @@ import AppKit
 /// 地・字下げと改行の作法・丸ごとの置き換え・undo の区切り、と delegate への知らせは本文だけを指す。入力欄を指す口は
 /// 名前で分ける。
 ///
-/// 面の並び（`SurfaceStack`）に載っている間は、次のとおり。
-/// - `view`・`responder` は使わない（並びのものを使う）。
+/// 面は、面の並び（`SurfaceStack`）に載っている間だけ描かれ、位置と見えている範囲を持つ。載せる側は、並びの `view`・
+/// `responder` を使う。載っていない面の `viewport` は空で、区間を見せる口と `scroll(to:)` は何もしない。選択・undo・縦の
+/// 並び・絵の差し込みは、載っているかに依らない。載っている間は、次のとおり。
 /// - 面の中の縦の位置は、並びの位置から、面を載せた区画（`StackSection`）の上端を引いた値。面の範囲には収めない（区画の
 ///   上端が並びの見えている上端より下に在れば負、面の全体が見えている範囲より上に在れば面の縦の並びの高さを超える）。
 /// - 区間を見せる口と `scroll(to:)` は、この位置と、並びの見えている高さ（上端に留まった見出しの下から数える）で行き先を
@@ -19,11 +20,6 @@ import AppKit
 /// - `viewport` は、並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。
 @MainActor
 public protocol TextSurface: AnyObject {
-  /// 器へ載せる view（スクロールを含む全体）。
-  var view: NSView { get }
-  /// first responder にする view。
-  var responder: NSView { get }
-
   /// 見えている範囲を本文の言葉で（面の pt は出ない）。
   var viewport: TextViewport { get }
 
@@ -32,7 +28,9 @@ public protocol TextSurface: AnyObject {
   /// 行う。選択は動かさない。
   func reveal(_ range: NSRange, policy: TextReveal)
 
-  /// 縦の並びの中の位置 `position` を先頭（上端）に置く（スクロールできる範囲の端で止まる）。横は動かさない。
+  /// 縦の並びの中の位置 `position` を先頭（上端）に置く（スクロールできる範囲の端で止まる）。横は動かさない。位置は取引の
+  /// 確定のときの縦の並びで決まる——同じ取引の中で、この呼び出しの前後に、表示の構成と並びを置き替えても `position` が
+  /// 先頭に来る。
   func scroll(to position: RowPosition)
 
   /// 縦の並びの中の位置 `position` を、行の前の差し込みのうち差し込んだ行だけを数えた座標（と、その項目の中の段）に直す
@@ -173,13 +171,14 @@ public protocol TextSurfaceDelegate: AnyObject {
   /// 本文が変わった（置換後の文字列つき）。面の本文のすべての変更がここを通る。1 回の操作の編集を束で渡す——束は重ならない
   /// 昇順の列で、どの範囲も束の前の本文の座標で書く（VS Code の編集の適用と同じ）。
   func surface(_ surface: any TextSurface, didChange edits: [TextEdit])
-  /// 面の view が first responder になった・外れた（入力欄で打つ間も、面の view が first responder）。
+  /// 面に焦点が来た・外れた——面を載せた並びの view が first responder で、面がその並びのキーの行き先か（入力欄で打つ間も
+  /// 同じ）。
   func surface(_ surface: any TextSurface, focusDidChange focused: Bool)
   /// `viewport` が変わった（スクロール・窓の高さ）。
   func surfaceDidChangeViewport(_ surface: any TextSurface)
-  /// 利用者が面を操作した（スクロール・押下・打鍵）。数えるのは、面の view が受けたスクロールホイール・押下・`keyDown` と、
-  /// key equivalent の段で面が自分で処理する打鍵（入力欄の ⌘↵・複数カーソルのキー。キーリピートも）。面が処理せずに流す
-  /// キー（アプリのショートカット）と、載せる側が頼んだ移動（区間を見せる・位置を置く）は含まない。
+  /// 利用者が面を操作した（スクロール・押下・打鍵）。数えるのは、面を載せた並びの view が面へ回したスクロールホイール・
+  /// 押下・`keyDown` と、key equivalent の段で面が自分で処理する打鍵（入力欄の ⌘↵・複数カーソルのキー。キーリピートも）。
+  /// 面が処理せずに流すキー（アプリのショートカット）と、載せる側が頼んだ移動（区間を見せる・位置を置く）は含まない。
   func surfaceDidReceiveUserInput(_ surface: any TextSurface)
   /// 選択が変わった——どれかのカーソルの選択か、続いている ⌘D の問いが変わった。
   func surfaceDidChangeSelection(_ surface: any TextSurface)

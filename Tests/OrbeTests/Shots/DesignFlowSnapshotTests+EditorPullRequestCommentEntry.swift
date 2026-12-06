@@ -84,16 +84,16 @@ private struct EntrySteps {
   }
 
   private func mouse(_ type: NSEvent.EventType, at point: CGPoint) {
-    guard let surface, let window = surface.place.view.window,
+    guard let surface, let window = surface.placed.view.window,
       let event = NSEvent.mouseEvent(
-        with: type, location: surface.place.view.convert(point, to: nil), modifierFlags: [],
+        with: type, location: surface.placed.view.convert(point, to: nil), modifierFlags: [],
         timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1)
     else { return XCTFail("前提: 面が窓にある") }
     switch type {
-    case .leftMouseDown: surface.place.view.mouseDown(with: event)
-    case .leftMouseDragged: surface.place.view.mouseDragged(with: event)
-    default: surface.place.view.mouseUp(with: event)
+    case .leftMouseDown: surface.placed.view.mouseDown(with: event)
+    case .leftMouseDragged: surface.placed.view.mouseDragged(with: event)
+    default: surface.placed.view.mouseUp(with: event)
     }
   }
 
@@ -102,7 +102,7 @@ private struct EntrySteps {
   /// 窓のポインタを面 `surface` の点 `point` に置いて（nil なら窓の外へ）、ポインタの下の行を引き直させる。
   private func point(_ surface: MetalTextSurface, at point: CGPoint?) {
     window.pointer =
-      point.map { surface.place.view.convert($0, to: nil) } ?? NSPoint(x: -100, y: -100)
+      point.map { surface.placed.view.convert($0, to: nil) } ?? NSPoint(x: -100, y: -100)
     surface.refreshPointer()
   }
 
@@ -128,7 +128,7 @@ private struct EntrySteps {
     point(surface, at: start)
     mouse(.leftMouseDown, at: start)
     let end = rowPoint(surface, row: 9, x: 200)
-    window.pointer = surface.place.view.convert(end, to: nil)
+    window.pointer = surface.placed.view.convert(end, to: nil)
     mouse(.leftMouseDragged, at: end)
     settle()
   }

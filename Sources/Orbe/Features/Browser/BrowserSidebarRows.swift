@@ -274,6 +274,7 @@ struct BrowserFreeSpaceButton: View {
 struct BrowserLocalSpaceButton: View {
   let workspaceName: String
   let isActive: Bool
+  var liveRunningCount = 0
   let localization: LocalizationStore
   let onSelect: () -> Void
   @State private var isHovered = false
@@ -281,7 +282,11 @@ struct BrowserLocalSpaceButton: View {
 
   var body: some View {
     let textColor = isActive || isHovered ? Color.theme.textPrimary : Color.theme.textSecondary
-    HStack(spacing: Theme.Space.note) {
+    let tooltip =
+      liveRunningCount > 0
+      ? localization.format(.browserSidebarLocalTooltipLive, workspaceName, liveRunningCount)
+      : localization.format(.browserSidebarLocalTooltip, workspaceName)
+    HStack(spacing: liveRunningCount > 0 ? Theme.Space.tick : Theme.Space.note) {
       BrowserLocalBadgeView(
         workspaceName: workspaceName, size: Theme.Layout.browserSidebarSwitcherLocalBadge)
       fontResolver.text(workspaceName, base: Theme.Typography.browserSwitcherLocal)
@@ -289,9 +294,12 @@ struct BrowserLocalSpaceButton: View {
         .foregroundStyle(textColor)
         .lineLimit(1)
         .truncationMode(.tail)
+      if liveRunningCount > 0 {
+        BrowserLiveCountPill(count: liveRunningCount)
+      }
     }
     .padding(.leading, 7)
-    .padding(.trailing, 9)
+    .padding(.trailing, liveRunningCount > 0 ? 6 : 9)
     .frame(height: Theme.Layout.browserSidebarSwitcherIconH)
     .browserMaxWidth(Theme.Layout.browserSidebarSwitcherLocalMaxW)
     .background(
@@ -308,7 +316,7 @@ struct BrowserLocalSpaceButton: View {
     .contentShape(Rectangle())
     .onHover { isHovered = $0 }
     .onTapGesture(perform: onSelect)
-    .help(localization.format(.browserSidebarLocalTooltip, workspaceName))
+    .help(tooltip)
   }
 
   private var switcherBg: Color {

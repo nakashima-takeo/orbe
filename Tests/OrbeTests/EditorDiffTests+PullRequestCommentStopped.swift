@@ -32,7 +32,7 @@ extension EditorDiffTests {
     let state = try XCTUnwrap(opened.tab.group.view.editor.pullRequest.state)
     let diff = opened.diff
     let surface = try engine(diff.newSurface)
-    let window = try XCTUnwrap(surface.place.view.window)
+    let window = try XCTUnwrap(surface.placed.view.window)
     let shown = { () -> Set<String> in
       surface.flush()
       return Set(
@@ -46,7 +46,7 @@ extension EditorDiffTests {
     pumpMain(until: { shown() == ["T_above", "T_empty", "T_draft"] }, "前提: スレッドが置かれる")
     let empty = try XCTUnwrap(diff.comments?.zone(thread: "T_empty"))
     let draft = try XCTUnwrap(diff.comments?.zone(thread: "T_draft"))
-    window.makeFirstResponder(surface.place.view)
+    window.makeFirstResponder(surface.placed.view)
     surface.focus(draft.composer.field)
     surface.replaceText(of: draft.composer.field, with: "書きかけ")
     surface.focus(empty.composer.field)
@@ -60,7 +60,7 @@ extension EditorDiffTests {
     state.reload()
     pumpMain(until: { state.stoppedAligning && shown() == ["T_draft"] }, "書きかけの無い絵は外れる")
     XCTAssertEqual(surface.primary, .body, "外した欄の焦点は本文へ移る")
-    XCTAssertTrue(window.firstResponder === surface.place.view, "焦点は diff の面に残る")
+    XCTAssertTrue(window.firstResponder === surface.placed.view, "焦点は diff の面に残る")
     XCTAssertEqual(draft.composer.text, "書きかけ", "書きかけの欄は残る")
 
     remote.head = head

@@ -65,6 +65,7 @@ extension WindowController {
     for tab in ws.tabs { emitDisplayTitleIfNeeded(for: tab, in: ws) }
     // displayTitle の相対パス基点が変わる。背景 workspace でも横断索引の表示名を追従させる。
     refreshChrome()
+    syncBrowserLiveTargets()
     scheduleSave()
   }
 

@@ -117,7 +117,7 @@ final class SurfaceMultiCursorVSCodeTests: EngineTestCase {
   }
 
   private func act(_ action: Cases.Action, _ opened: Opened, _ board: NSPasteboard) throws {
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     switch action {
     case .command(let name):
       view.perform(try XCTUnwrap(Self.selectors[name], "面のセレクタの無いコマンド: \(name)"), with: nil)

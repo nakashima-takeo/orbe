@@ -22,7 +22,7 @@ final class UnsavedGateTests: OrbeTestCase {
   }
 
   func edit(_ document: EditorDocument, _ text: String = "x") {
-    document.surface.responder.perform(Selector(("insertText:")), with: text)
+    document.surface.placeView.perform(Selector(("insertText:")), with: text)
   }
 
   // MARK: - 解決の規則
@@ -199,7 +199,7 @@ final class UnsavedGateTests: OrbeTestCase {
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    window.makeFirstResponder(a.surface.responder)
+    window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
 

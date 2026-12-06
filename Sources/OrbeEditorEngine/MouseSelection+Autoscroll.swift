@@ -69,7 +69,7 @@ extension MouseSelection {
     case .left(let distance): p.x -= horizontal(distance)
     case .right(let distance): p.x += horizontal(distance)
     }
-    p = surface.clampedScroll(p, limits: limits)
+    p = surface.clampedScroll(p)
     switch drag {
     case .zoneText, .leadingMark:
       return extendVertically(edge, at: p, in: view)
@@ -110,7 +110,7 @@ extension MouseSelection {
     }
   }
 
-  /// 縦にだけ伸ばすドラッグを、点 `point`（view の座標）まで伸ばす。`position` はスクロールの位置（省けば今の位置）。
+  /// 縦にだけ伸ばすドラッグを、点 `point`（面の座標）まで伸ばす。`position` はスクロールの位置（省けば今の位置）。
   func extendVerticalDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
     if case .leadingMark = drag {
       surface?.extendLeadingMarkDrag(to: point, position: position)

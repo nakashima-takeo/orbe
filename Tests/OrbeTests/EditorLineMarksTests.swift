@@ -41,8 +41,8 @@ final class EditorLineMarksTests: OrbeTestCase {
       defaultScreen: .files)
     let document = try session.open(url, as: .pinned)
     let ground = Ground(frame: NSRect(origin: .zero, size: size))
-    document.surface.view.frame = ground.bounds
-    ground.addSubview(document.surface.view)
+    document.surface.placeView.frame = ground.bounds
+    ground.addSubview(document.surface.placeView)
     let window = OrbeWindowFake(
       contentRect: ground.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)

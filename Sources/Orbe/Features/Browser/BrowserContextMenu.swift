@@ -81,4 +81,44 @@ enum BrowserContextMenu {
       FreeSpaceMenuEntry(action: .delete, titleKey: .browserMenuDeleteSpace),
     ]
   }
+
+  enum LiveAction: Equatable {
+    case open
+    case copyURL
+    case openExternal
+    case closeRunning
+    case removeStopped
+  }
+
+  enum LiveMenuEntry: Equatable, Identifiable {
+    case action(LiveAction, L10nKey)
+    case separator
+
+    var id: String {
+      switch self {
+      case .action(let action, _): "\(action)"
+      case .separator: "separator"
+      }
+    }
+  }
+
+  static func liveItems(isRunning: Bool, hasRetainedRuntime: Bool = false) -> [LiveMenuEntry] {
+    if isRunning {
+      return [
+        .action(.open, .browserMenuLiveOpen),
+        .action(.copyURL, .browserMoreCopyURL),
+        .action(.openExternal, .browserMenuLiveOpenExternal),
+        .separator,
+        .action(.closeRunning, .browserMenuLiveClose),
+      ]
+    }
+    var items: [LiveMenuEntry] = []
+    if hasRetainedRuntime {
+      items.append(.action(.open, .browserMenuLiveOpen))
+    }
+    items.append(.action(.copyURL, .browserMoreCopyURL))
+    items.append(.separator)
+    items.append(.action(.removeStopped, .browserMenuLiveRemove))
+    return items
+  }
 }

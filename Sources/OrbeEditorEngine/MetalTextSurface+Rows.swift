@@ -10,7 +10,8 @@ extension MetalTextSurface {
       (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
       "差し込みと畳みはミニマップを出していない面にだけ置く")
     precondition(
-      stackPlace == nil || !presentation.showsMinimap, "並びに載っている面は、ミニマップを出さない構成の面")
+      !presentation.showsMinimap || stack?.overview != .thumbs,
+      "つまみの並びに載っている面は、ミニマップを出さない構成の面")
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
@@ -149,10 +150,9 @@ extension MetalTextSurface {
     let previousBand = self.presentation.foldBand
     transact {
       self.presentation = presentation
-      let (stacked, inset) = (self.arrangement.stacked, self.arrangement.stackInset)
+      let placing = arrangement.placing
       arrangement = SurfaceArrangement(presentation)
-      arrangement.stacked = stacked
-      arrangement.stackInset = inset
+      arrangement.placing = placing
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }
@@ -243,7 +243,7 @@ extension MetalTextSurface {
 
   /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか
   /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
-  /// 出していない置く位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
+  /// 出していない並びの置いた位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
   /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
   /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
   /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
@@ -273,8 +273,8 @@ extension MetalTextSurface {
     }
     let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
     guard dy != 0 else { return }
-    if let placed = pending.position {
-      pending.position = SIMD2(placed.x, placed.y + dy)
+    if let stack, stack.pendingPosition != nil {
+      stack.shiftPendingPosition(by: dy)
     } else {
       pending.shift += dy
     }

@@ -52,7 +52,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   /// 前と変換の前に、同じ描画スレッドの経路で見えている行を描かせる（窓は画面に出さず、画面外に描く）。
   func testKeystrokeMainTime() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     try compose(into: warm, count: 20)
     warm.window.orderOut(nil)
     let long = String(repeating: "x", count: 9_990) + "\n" + Self.swiftSource(bytes: 20_000)
@@ -72,7 +72,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   /// 同じ（打鍵のたびに、打った行の折り返しを計算し直す仕事を含む）。
   func testKeystrokeMainTimeInJapanese() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     try compose(into: warm, count: 20)
     warm.window.orderOut(nil)
     let root = URL(fileURLWithPath: #filePath)
@@ -109,7 +109,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
     var wall: [Double] = []
     for character in String(repeating: "let value = compute(offset) ok ", count: 3) {
       let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-      opened.document.surface.responder.keyDown(with: .key(String(character), []))
+      opened.document.surface.placeView.keyDown(with: .key(String(character), []))
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6)
       wall.append((CACurrentMediaTime() - began.1) * 1000)
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
@@ -146,7 +146,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   /// ハンクをずらす——も同じ予算。
   func testMultiCursorKeystrokeMainTime() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     for (expected, needle, limit) in [(1000, "marker", 16.0), (10_000, "offset", 160.0)] {
       let opened = try openEditor(Self.markedSource(bytes: 1_000_000, markers: 1000))
@@ -157,17 +157,17 @@ final class EditorTypingPerfTests: OrbeTestCase {
       pumpMain(until: { !opened.pane.search.matches.isEmpty }, "一致が届く")
       let matches = opened.pane.search.matches.count
       let surface = document.surface
-      opened.window.makeFirstResponder(surface.responder)
+      opened.window.makeFirstResponder(surface.placeView)
       let first =
         (document.text.substring(NSRange(location: 0, length: document.text.length))
         as NSString).range(of: needle)
       surface.selectedRange = first
-      surface.responder.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+      surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
       let cursors = surface.cursorSelections.count
       func type(_ keys: [String]) -> [Double] {
         keys.map { key in
           let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          surface.responder.keyDown(with: .key(key, []))
+          surface.placeView.keyDown(with: .key(key, []))
           let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
           RunLoop.main.run(until: Date().addingTimeInterval(0.1))
           return cpu
@@ -203,7 +203,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   /// 160ms 以下）。
   func testMultiCursorKeystrokeMainTimeOnWrappedLines() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     for (expected, perLine, limit) in [(1000, 1, 16.0), (10_000, 10, 160.0)] {
       let words = "wrapped words flow on to the next segment of the line "
@@ -215,14 +215,14 @@ final class EditorTypingPerfTests: OrbeTestCase {
       XCTAssertTrue(pumpUntilCaughtUp(document))
       let surface = document.surface
       XCTAssertNotNil(try XCTUnwrap(surface as? MetalTextSurface).rows.wrapping, "前提: 本文は折り返す")
-      opened.window.makeFirstResponder(surface.responder)
+      opened.window.makeFirstResponder(surface.placeView)
       surface.selectedRange = (text as NSString).range(of: "marker")
-      surface.responder.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+      surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
       let cursors = surface.cursorSelections.count
       var cpu: [Double] = []
       for key in String(repeating: "abc ", count: 8).map(String.init) {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        surface.responder.keyDown(with: .key(key, []))
+        surface.placeView.keyDown(with: .key(key, []))
         cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
       }
@@ -261,7 +261,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   private func compose(into opened: OpenedEditor, count: Int = 60) throws -> (
     starting: MainTimes, continuing: MainTimes
   ) {
-    let client = try XCTUnwrap(opened.document.surface.responder as? NSTextInputClient)
+    let client = try XCTUnwrap(opened.document.surface.placeView as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
     var starting = MainTimes()
     var continuing = MainTimes()
@@ -309,7 +309,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
     document.surface.reveal(NSRange(location: caret, length: 0), policy: .center)
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     for character in "let value = compute(offset) ok" {
-      document.surface.responder.keyDown(with: .key(String(character), []))
+      document.surface.placeView.keyDown(with: .key(String(character), []))
       RunLoop.main.run(until: Date().addingTimeInterval(0.005))
     }
   }

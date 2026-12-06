@@ -83,18 +83,20 @@ class EngineTestCase: XCTestCase {
       hideDelay: 0.5)
   }
 
-  /// 開いた文書と、それに結んだ面。
+  /// 開いた文書と、それに結んだ面と、面を載せた文書の形の並び（面を外して開いたなら空の並び）。
   struct Opened {
     let document: EditorDocument
     let surface: MetalTextSurface
+    let stack: MetalSurfaceStack
   }
 
-  /// `text` を `name` のファイルとして開き、面を結んで `size` の大きさを与える（窓には載せない）。`wraps` が false なら、
-  /// 折り返す字の量の上限が 0 の見え方で作る（どの本文も折り返さず、横にスクロールする面）。
+  /// `text` を `name` のファイルとして開き、面を結んで、`size` の大きさの文書の形の並びに載せ、キーの行き先に置く（窓には
+  /// 載せない）。`placed` が false なら面を並びに載せず、面へ直に大きさを与える（ほかの並びへ載せる面）。`wraps` が false なら、折り返す字の量の
+  /// 上限が 0 の見え方で作る（どの本文も折り返さず、横にスクロールする面）。
   func open(
     _ text: String, name: String = "a.swift", size: CGSize = CGSize(width: 800, height: 600),
     scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true,
-    wraps: Bool = true
+    wraps: Bool = true, placed: Bool = true
   ) throws -> Opened {
     let url = TestScratch.caseDir.appendingPathComponent(UUID().uuidString).appendingPathComponent(
       name)
@@ -107,10 +109,19 @@ class EngineTestCase: XCTestCase {
     let document = EditorDocument(
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
-    surface.view.appearance = NSAppearance(named: .darkAqua)
-    surface.viewStateDidChange(size: size, scale: scale, visible: false)
+    let stack = MetalSurfaceStack(style: style, overview: .document)
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
+    if placed {
+      stack.setSections(
+        [StackSection(id: 0, body: .surface(surface))], layout: StackLayout())
+      stack.keySurface = surface
+    } else {
+      surface.viewStateDidChange(size: size, scale: scale)
+    }
     if waitForColors { XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30)) }
-    return Opened(document: document, surface: surface)
+    return Opened(document: document, surface: surface, stack: stack)
   }
 
   /// queries はテスト実行体の隣（`.build/<config>`）の資源バンドルから解く。
@@ -154,7 +165,7 @@ extension EngineTestCase {
     _ opened: Opened, at time: Double? = nil,
     background: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
   ) throws -> PixelShot {
-    let id = opened.surface.place.id
+    let id = opened.surface.placed.id
     opened.surface.flush()
     let image = try XCTUnwrap(
       RenderThread.shared.performAndWait {
@@ -233,5 +244,26 @@ final class InsertedText: SurfaceRowSource {
     let changed = roles.replace(range, with: [HighlightSpan(range: range, role: role)])
     content = SurfaceContent(text: text, roles: roles, version: 0)
     return changed
+  }
+}
+
+extension MetalTextSurface {
+  /// 面が載っている置き場（面を載せてから使う）。
+  var placed: SurfacePlace {
+    guard let place else { preconditionFailure("面は並びに載っている") }
+    return place
+  }
+
+  /// 面を、開いたときに載せた文書の形の並びから外す（ほかの並びへ載せる前に。載っていなければ何もしない）。
+  func leaveDocumentStack() {
+    guard let stack else { return }
+    precondition(stack.overview == .document, "外すのは、開いたときに載せた文書の形の並び")
+    stack.setSections([], layout: StackLayout())
+  }
+
+  /// 面が載っている並びへ、view の大きさ・倍率・見えているかを渡す（並びが、区画の中の幅で面へ渡す）。
+  func placeStateDidChange(size: CGSize, scale: CGFloat = 2, visible: Bool = false) {
+    placed.viewStateDidChange(
+      size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: visible)
   }
 }

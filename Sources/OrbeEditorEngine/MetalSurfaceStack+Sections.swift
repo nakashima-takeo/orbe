@@ -7,12 +7,15 @@ extension MetalSurfaceStack {
   func setSections(_ list: [StackSection], layout: StackLayout) {
     guard !isClosed else { return }
     precondition(Set(list.map(\.id)).count == list.count, "区画の id は列の中で一意")
+    precondition(overview == .thumbs || Self.fitsDocument(list), "文書の形の区画の列は、見出しの無い面 1 枚の区画 1 つか空")
     guard layout != self.layout || !matches(list) else { return }
     for index in sections.indices where sections[index].holdsContent {
       lastHeights[sections[index].id] = bodyHeight(of: index)
     }
     let previous = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
-    let next = list.map { Section($0, body: body(of: $0, previous: previous[$0.id])) }
+    let next = list.map {
+      Section($0, body: body(of: $0, previous: previous[$0.id]), inset: documentInset)
+    }
     let before = state(of: sections)
     release(sections, keeping: next)
     let drawn = headers.compactMap { index, entry in
@@ -35,6 +38,9 @@ extension MetalSurfaceStack {
   func updateSections(_ list: [StackSection], layout: StackLayout) {
     guard !isClosed else { return }
     let changed = changes(in: list)
+    precondition(
+      overview == .thumbs || Self.fitsDocument(changed.map(\.section)),
+      "文書の形の区画の列は、見出しの無い面 1 枚の区画 1 つか空")
     let relaid = layout != self.layout
     guard !changed.isEmpty || relaid else { return }
     for (index, _) in changed where sections[index].holdsContent {
@@ -42,7 +48,9 @@ extension MetalSurfaceStack {
     }
     let old = changed.map { sections[$0.index] }
     let next = changed.map {
-      Section($0.section, body: body(of: $0.section, previous: sections[$0.index]))
+      Section(
+        $0.section, body: body(of: $0.section, previous: sections[$0.index]),
+        inset: documentInset)
     }
     let before = state(of: old)
     release(old, keeping: next)
@@ -92,7 +100,7 @@ extension MetalSurfaceStack {
   }
 
   /// 外す区画 `old` の面のうち、次の区画 `next` に無い面を外す——キーの行き先なら行き先を無くし、無くなる左右の面の対を
-  /// 解き、面自身の置き場へ戻す。
+  /// 解き、並びから外す（外した面は描かれない）。
   private func release(_ old: [Section], keeping next: [Section]) {
     let kept = state(of: next)
     let leaving = old.flatMap(\.surfaces).filter { !kept.surfaces.contains(ObjectIdentifier($0)) }
@@ -106,8 +114,8 @@ extension MetalSurfaceStack {
     for surface in leaving { surface.move(to: nil) }
   }
 
-  /// 区画 `indices` の面を載せる——前の状態 `before` に無かった面を並びへ移し、どの面にも幅と上端の余白（見出しの高さ）を
-  /// 渡し、新しい左右の面の対を互いの相手にする。
+  /// 区画 `indices` の面を載せる——前の状態 `before` に無かった面を並びへ載せ、どの面にも幅と、置き場が渡す配置（俯瞰を
+  /// 描くのは文書の形だけ。上端の帯の高さは区画の帯の高さ）を渡し、新しい左右の面の対を互いの相手にする。
   private func mount(
     _ indices: some Sequence<Int>,
     addedTo before: (surfaces: Set<ObjectIdentifier>, pairs: Set<StackPairKey>)
@@ -117,11 +125,12 @@ extension MetalSurfaceStack {
       for surface in section.surfaces {
         let added = !before.surfaces.contains(ObjectIdentifier(surface))
         if added {
-          surface.move(to: place)
+          surface.move(to: self)
           surface.updateFocus(false)
         }
+        surface.setPlacement(
+          PlacingArrangement(drawsOverview: overview == .document, inset: CGFloat(section.band)))
         resize(surface, force: added)
-        surface.setStackInset(CGFloat(section.header?.height ?? 0))
       }
       guard case .pair(let left, let right) = section.body, let pair = section.pairKey,
         !before.pairs.contains(pair)
@@ -142,20 +151,29 @@ extension MetalSurfaceStack {
       paint(entry)
       return .picture(entry)
     case .surface(let surface):
-      return .surface(Self.metal(surface))
+      return .surface(metal(surface))
     case .pair(let left, let right):
-      return .pair(Self.metal(left), Self.metal(right))
+      return .pair(metal(left), metal(right))
     case .space(let estimate):
       return .space(lastHeights[section.id] ?? Double(max(0, estimate)))
     }
   }
 
-  private static func metal(_ surface: any TextSurface) -> MetalTextSurface {
+  private func metal(_ surface: any TextSurface) -> MetalTextSurface {
     guard let surface = surface as? MetalTextSurface else {
       preconditionFailure("並びに載せる面は、makeMetalTextSurface で作った面")
     }
-    precondition(!surface.presentation.showsMinimap, "並びに載せる面は、ミニマップを出さない構成の面")
+    precondition(
+      overview == .document || !surface.presentation.showsMinimap,
+      "つまみの並びに載せる面は、ミニマップを出さない構成の面")
     return surface
+  }
+
+  /// 区画 `list` が文書の形に置けるか（見出しの無い、面 1 枚の区画が高々 1 つ）。
+  private static func fitsDocument(_ list: [StackSection]) -> Bool {
+    guard let section = list.first else { return true }
+    guard list.count == 1, section.header == nil, case .surface = section.body else { return false }
+    return true
   }
 
   /// 区画の列が今と同じか（同じ値の押し直しは何もしない）。
@@ -212,14 +230,12 @@ extension MetalSurfaceStack {
 }
 
 extension MetalSurfaceStack.Section {
-  init(_ section: StackSection, body: MetalSurfaceStack.Body) {
-    self.init(
-      id: section.id,
-      header: section.header.map {
-        MetalSurfaceStack.Header(
-          zone: $0.zone, height: Double(max(0, $0.height)), shadow: $0.shadow)
-      },
-      body: body)
+  /// 並びの区画 `section`（中身は `body`。見出しが無ければ、帯の高さは `inset`）。
+  init(_ section: StackSection, body: MetalSurfaceStack.Body, inset: Double) {
+    let header = section.header.map {
+      MetalSurfaceStack.Header(zone: $0.zone, height: Double(max(0, $0.height)), shadow: $0.shadow)
+    }
+    self.init(id: section.id, header: header, body: body, band: header?.height ?? inset)
   }
 
   /// 見出しと、絵だけの区画の絵。
@@ -239,7 +255,6 @@ extension MetalSurfaceStack.Section {
       case .pair(let left, let right): .pair(left.id, right.id)
       case .space(let height): .space(height)
       }
-    return PlaceSection(
-      header: header.map { PlaceSection.Header(height: $0.height, shadow: $0.shadow) }, body: body)
+    return PlaceSection(band: band, header: header?.shadow, body: body)
   }
 }

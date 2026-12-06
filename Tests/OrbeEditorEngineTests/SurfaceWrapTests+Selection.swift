@@ -79,7 +79,7 @@ extension SurfaceWrapTests {
     let wrap = try wrap(opened)
     opened.surface.selectedRange = NSRange(location: wrap.start(of: 2) - 2, length: 0)
     replay([.mark("かなかなかなかな")], on: opened)
-    let client = opened.surface.place.view
+    let client = opened.surface.placed.view
     let marked = client.markedRange()
     let rows = opened.surface.rows
     let segment = rows.segment(containing: marked.location, line: 0)
@@ -115,7 +115,7 @@ extension SurfaceWrapTests {
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
     opened.surface.editor.perform(.move(.end, extending: false))
     XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "前提: 段の終わり（付き）")
-    let client = opened.surface.place.view
+    let client = opened.surface.placed.view
     let caret = client.convert(
       window.convertFromScreen(
         client.firstRect(
@@ -192,7 +192,7 @@ extension SurfaceWrapTests {
     let opened = try opened((0..<600).map { "w\($0)" }.joined(separator: " ") + "\n")
     let surface = opened.surface
     let wrap = try wrap(opened)
-    let pointer = try XCTUnwrap((surface.responder as? MetalTextView)?.pointer)
+    let pointer = try XCTUnwrap((surface.placed.view as? MetalTextView)?.pointer)
     surface.scroll(toFirstLine: 20)
     try mouse(opened, .leftMouseDown, at: point(opened, row: 3, column: 2))
     try mouse(opened, .leftMouseDragged, at: CGPoint(x: 100, y: 1))
@@ -212,10 +212,10 @@ extension SurfaceWrapTests {
     let last = (0..<600).map { "w\($0)" }.joined(separator: " ")
     let opened = try opened(String(repeating: "line\n", count: 30) + last)
     let surface = opened.surface
-    let pointer = try XCTUnwrap((surface.responder as? MetalTextView)?.pointer)
+    let pointer = try XCTUnwrap((surface.placed.view as? MetalTextView)?.pointer)
     surface.scroll(toFirstLine: 30)
     try mouse(opened, .leftMouseDown, at: point(opened, row: 2, column: 2))
-    let below = CGPoint(x: 100, y: surface.view.bounds.height + 1)
+    let below = CGPoint(x: 100, y: surface.placed.view.bounds.height + 1)
     try mouse(opened, .leftMouseDragged, at: below)
     // 窓は画面に出ないので display link は回らない。自動スクロールのコマを、時刻を渡して 2 回進める。
     pointer.frame(now: 10)

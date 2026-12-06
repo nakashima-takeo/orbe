@@ -31,7 +31,7 @@ struct BrowserMoreMenuPopover: View {
     let hasURL = activeURL != nil
     let hasLivePage = session.hasLiveWebPage
     let hasUnderlyingHandoffPage = session.activeHandoffState?.hasUnderlyingPage ?? false
-    let activeTab = store.activeTab
+    let activeTab = session.activeStandardTab
     let activeProfileId = session.activeProfileId
     let activeProfile = activeProfileId.flatMap { store.profile(id: $0) }
     let activeHost = session.activeSiteHostKey

@@ -36,7 +36,7 @@ extension UnsavedGateTests {
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    window.makeFirstResponder(a.surface.responder)
+    window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
 
@@ -55,7 +55,7 @@ extension UnsavedGateTests {
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    window.makeFirstResponder(a.surface.responder)
+    window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
     pumpMain(until: { a.isDiskChanged }, "外部変更の印")

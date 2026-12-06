@@ -89,9 +89,9 @@ final class EditorRowsTrialTests: OrbeTestCase {
     runShownWindow(for: 0.5)
     let scale = window.backingScaleFactor
     let left = surface.surfaceLayout.text.minX
-    // 面の view の点 → 受けるコマ（窓の枠全体。上が原点）の画素。
+    // 並びの view の点 → 受けるコマ（窓の枠全体。上が原点）の画素。
     let image = { (x: CGFloat, y: CGFloat) -> (Int, Int) in
-      let point = surface.view.convert(NSPoint(x: x, y: y), to: nil)
+      let point = surface.placeView.convert(NSPoint(x: x, y: y), to: nil)
       return (Int(point.x * scale), Int((window.frame.height - point.y) * scale))
     }
     let box = try XCTUnwrap(
@@ -111,10 +111,10 @@ final class EditorRowsTrialTests: OrbeTestCase {
     wait(for: [started], timeout: 10)
     if let failure { throw failure }
     runShownWindow(for: 0.3)
-    let down = scroll(surface.view, flick: 6000)
+    let down = scroll(surface.placeView, flick: 6000)
     runShownWindow(for: 1.6)
-    scroll(surface.view, drag: 0.4, speed: -9000)
-    let bounce = scroll(surface.view, flick: -6000)
+    scroll(surface.placeView, drag: 0.4, speed: -9000)
+    let bounce = scroll(surface.placeView, flick: -6000)
     runShownWindow(for: 1.6)
     let stopped = expectation(description: "コマを受け終える")
     Task {
@@ -154,16 +154,17 @@ final class EditorRowsTrialTests: OrbeTestCase {
 
   // MARK: - 窓
 
-  /// 前面に出した窓と、その面。
+  /// 前面に出した窓と、その面と、面を載せた文書の並び。
   private struct Shown {
     /// 面の文書を生かしておく（面は文書を弱く持つ）。
     let document: EditorDocument
     let window: NSWindow
     let surface: MetalTextSurface
+    let stack: DocumentStack
   }
 
-  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。面と文書は試しの場が作り、pane の本体と同じ地で窓に
-  /// 直に載せる——pane は本体の文書の面に、配置のたびにコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に
+  /// 1200×800 の動かせる窓に `text` を開き、差し込みを置いて前面に出す。面と文書と文書の並びは試しの場が作り、pane の本体と
+  /// 同じ地で窓に直に載せる——pane は本体の文書の面に、配置のたびにコードの見え方（並びなし）を丸ごと載せ直すので、pane の文書の面に
   /// 置いた差し込みは次の配置で外れる。
   private func show(_ text: String) throws -> Shown {
     let surfaces = EditorSurfaces(
@@ -179,7 +180,9 @@ final class EditorRowsTrialTests: OrbeTestCase {
     window.title = "差し込みの試しの場"
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
-    window.contentView = TrialGround(surface.view)
+    let stack = DocumentStack(
+      document: document, stack: try XCTUnwrap(surfaces.makeStack(.document)))
+    window.contentView = TrialGround(stack.view)
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     let (insertions, threads) = insertions(lineCount: document.text.lineCount)
     for thread in threads { thread.surface = surface }
@@ -188,10 +191,10 @@ final class EditorRowsTrialTests: OrbeTestCase {
       rows: SurfaceRows(insertions: insertions, source: Self.removedLines))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    window.makeFirstResponder(surface.responder)
+    window.makeFirstResponder(surface.placeView)
     runShownWindow(for: 0.5)
-    XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
-    return Shown(document: document, window: window, surface: surface)
+    XCTAssertTrue(surface.stack?.visible == true, "前提: 窓が見えていると面の並びが知っている")
+    return Shown(document: document, window: window, surface: surface, stack: stack)
   }
 
   /// 文書に無い行の字。

@@ -49,6 +49,7 @@ extension EditorDiffPerfTests {
     let open = try mainTime {
       let list = try EditorDiffList(
         shape: .files, files: keys, surfaces: surfaces,
+        documentStack: { editor.documentStack(of: $0) },
         makeDiff: { key in
           EditorDiff(id: key, source: ListPerfSource(texts), surfaces: surfaces)
         })

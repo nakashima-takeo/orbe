@@ -44,7 +44,7 @@ extension PullRequestPaneTests {
     let root = try registeredRoot()
     let hosted = host(root)
     let document = try openedFile(root, hosted)
-    XCTAssertTrue(hosted.window.firstResponder === document.surface.responder, "前提: 本文にフォーカス")
+    XCTAssertTrue(hosted.window.firstResponder === document.surface.placeView, "前提: 本文にフォーカス")
 
     press(tab, in: hosted)
     XCTAssertEqual(screen(hosted), .files, "本文の Tab は字下げで、画面は替わらない")
@@ -79,7 +79,7 @@ extension PullRequestPaneTests {
     shownWithRows(hosted)
     pumpMain(until: { hosted.window.firstResponder === hosted.list }, "前提: 一覧にフォーカス")
     func bodyFocused(_ message: String) {
-      pumpMain(until: { hosted.window.firstResponder === document.surface.responder }, message)
+      pumpMain(until: { hosted.window.firstResponder === document.surface.placeView }, message)
     }
 
     press(tab, in: hosted)
@@ -100,7 +100,7 @@ extension PullRequestPaneTests {
     press(tab, .control, in: hosted)
     XCTAssertEqual(screen(hosted), .files, "前提: PR を経て Files へ戻る")
     bodyFocused("前提: 着いた本文にフォーカス")
-    pressMouse(at: document.surface.view.centerInWindow, in: hosted)
+    pressMouse(at: document.surface.placeView.centerInWindow, in: hosted)
     press(tab, in: hosted)
     XCTAssertEqual(screen(hosted), .files, "本文を押せば、本文の Tab は字下げに戻る")
 
@@ -138,8 +138,8 @@ extension PullRequestPaneTests {
     press(tab, .control, in: hosted)
     XCTAssertEqual(screen(hosted), .files, "前提: PR を経て Files へ戻る（循環の途中）")
     pumpMain(
-      until: { hosted.window.firstResponder === document.surface.responder }, "前提: 本文にフォーカス")
-    let client = try XCTUnwrap(document.surface.responder as? NSTextInputClient)
+      until: { hosted.window.firstResponder === document.surface.placeView }, "前提: 本文にフォーカス")
+    let client = try XCTUnwrap(document.surface.placeView as? NSTextInputClient)
     client.setMarkedText(
       "か", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))

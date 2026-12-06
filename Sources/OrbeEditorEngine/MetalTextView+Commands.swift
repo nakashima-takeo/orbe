@@ -73,12 +73,11 @@ extension MetalTextView {
 
   // MARK: - スクロールだけ
 
-  /// スクロールだけのキー（絵の差し込みの文が主の間は効かない）。受けるのは、面自身の置き場では面、面の並びでは並び
-  /// （キーの行き先の面の有無と位置に依らず、並びを今の位置から動かす）。
-  private func scroll(_ body: (any ScrollKeyTarget) -> Void) {
+  /// スクロールだけのキー（絵の差し込みの文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
+  /// 並びを今の位置から動かす）。
+  private func scroll(_ body: (MetalSurfaceStack) -> Void) {
     guard let place, surface?.primary != .zoneText else { return }
-    guard let target: any ScrollKeyTarget = place.stack ?? surface else { return }
-    place.inputScope { body(target) }
+    place.inputScope { body(place.stack) }
   }
 
   override func scrollPageUp(_ sender: Any?) { scroll { $0.scrollPages(-1) } }
@@ -245,15 +244,3 @@ extension MetalTextView: NSMenuItemValidation {
     }
   }
 }
-
-/// スクロールだけのキーの受け手。
-@MainActor
-protocol ScrollKeyTarget: AnyObject {
-  func scrollPages(_ pages: Int)
-  func scrollLines(_ lines: Int)
-  func scrollToDocumentEdge(end: Bool)
-}
-
-extension MetalTextSurface: ScrollKeyTarget {}
-
-extension MetalSurfaceStack: ScrollKeyTarget {}

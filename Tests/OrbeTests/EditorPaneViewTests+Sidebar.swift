@@ -33,7 +33,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.bodyRect.minY, bar, "文書があっても本体の上端はバーのすぐ下")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     window.setContentSize(NSSize(width: 360, height: 400))
     tab.group.view.layoutSubtreeIfNeeded()
@@ -42,7 +42,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertEqual(pane.bodyRect.minX, 199 + 1)
     XCTAssertEqual(pane.bodyRect.width, 160)
     XCTAssertEqual(pane.sidebar.width, 264, "記憶の幅は変えない")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
     try assertSidebarContentFills(pane, width: 199)
 
     window.setContentSize(NSSize(width: 120, height: 400))
@@ -61,7 +61,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertFalse(pane.sidebar.isOpen, "バーの左端で閉じる")
     XCTAssertEqual(pane.bodyRect.minX, 0, "本体が全幅になる")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     pane.toggleSidebar()
     tab.group.view.layoutSubtreeIfNeeded()
