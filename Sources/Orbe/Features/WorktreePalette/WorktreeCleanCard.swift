@@ -145,7 +145,7 @@ struct WorktreeCleanFooterCenter: View {
 /// クリックで切り替え）を出す。
 struct WorktreeCleanPreview: View {
   @Bindable var model: WorktreeCleanModel
-  var onChooseBranch: ((CleanBranchChoice) -> Void)?
+  var onChooseBranch: (CleanBranchChoice) -> Void = { _ in }
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -208,11 +208,7 @@ struct WorktreeCleanPreview: View {
 
   private func segment(_ key: L10nKey, choice: CleanBranchChoice, row: CleanRow) -> some View {
     CleanCapsuleButton(text: l10n.string(key), active: model.branchChoice(of: row) == choice) {
-      if let onChooseBranch {
-        onChooseBranch(choice)
-      } else {
-        model.chooseBranch(choice)
-      }
+      onChooseBranch(choice)
     }
   }
 }
