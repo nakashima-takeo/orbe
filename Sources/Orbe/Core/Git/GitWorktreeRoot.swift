@@ -65,22 +65,23 @@ enum GitWorktreeRoot {
   /// 無ければ `main`（reftable のリポジトリは ref をファイルに持たないので、origin/HEAD があっても
   /// `main`）。git の外・ファイルを読めない・形が違うときは nil。
   static func defaultBranch(at root: String) -> String? {
-    guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: root) else { return nil }
-    var commonDir = gitDir
-    if let pointer = try? String(
-      contentsOfFile: (gitDir as NSString).appendingPathComponent("commondir"), encoding: .utf8),
-      let line = pointer.split(whereSeparator: \.isNewline).first
-    {
-      let path = String(line)
-      commonDir =
-        path.hasPrefix("/")
-        ? path
-        : ((gitDir as NSString).appendingPathComponent(path) as NSString)
-          .standardizingPath
-    }
+    guard let commonDir = unverifiedCommonDir(at: root) else { return nil }
     let originHead = (commonDir as NSString).appendingPathComponent("refs/remotes/origin/HEAD")
     guard FileManager.default.fileExists(atPath: originHead) else { return "main" }
     return symbolicRef(atPath: originHead, under: "refs/remotes/origin/")
+  }
+
+  /// ブランチ表示専用の非検証 commonDir 解決（信頼スコープには `HarnessRepositoryTarget` を使う）。
+  private static func unverifiedCommonDir(at root: String) -> String? {
+    guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: root) else { return nil }
+    let commondirPath = (gitDir as NSString).appendingPathComponent("commondir")
+    guard let pointer = GitWorktreeOperationProbe.readSmallRegularFile(atPath: commondirPath),
+      let target = GitWorktreeOperationProbe.trimmedFirstLine(of: pointer)
+    else {
+      return gitDir
+    }
+    guard !target.hasPrefix("/") else { return (target as NSString).standardizingPath }
+    return ((gitDir as NSString).appendingPathComponent(target) as NSString).standardizingPath
   }
 
   /// `ref: <prefix><name>` を書いたファイルの name。読めない・形が違う・ブランチ名として不正（`.` で始まる段

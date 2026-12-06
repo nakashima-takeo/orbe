@@ -58,19 +58,90 @@ enum GitWorktreeOperationProbe {
     return .none
   }
 
-  /// worktree の gitdir。`.git` がディレクトリならそれ自身（本体 worktree）、ファイルなら `gitdir:` 行の
-  /// 指す先（リンク worktree）。相対パスは worktree 基準で解決する。読めなければ nil。
+  static let maxPointerFileBytes = 8_192
+
+  /// worktree の gitdir。`.git` が実ディレクトリならそれ自身（本体 worktree）、通常ファイルなら
+  /// 先頭行 `gitdir:` の指す先（リンク worktree）。相対パスは worktree 基準で解決する。
+  /// symlink・特殊ファイル・上限超過・読込不能時は nil。
   static func gitDir(worktreeAt path: String) -> String? {
     let dotGit = (path as NSString).appendingPathComponent(".git")
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isDirectory) else {
+    let fd = open(dotGit, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    var st = stat()
+    guard fstat(fd, &st) == 0 else { return nil }
+    switch st.st_mode & S_IFMT {
+    case S_IFDIR:
+      return dotGit
+    case S_IFREG:
+      guard let text = readSmallRegularFile(fd: fd) else { return nil }
+      return parseGitDirPointer(from: text, worktreeAt: path)
+    default:
       return nil
     }
-    if isDirectory.boolValue { return dotGit }
-    guard let text = try? String(contentsOfFile: dotGit, encoding: .utf8),
-      let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") })
+  }
+
+  static func readSmallRegularFile(
+    atPath path: String, maxBytes: Int = maxPointerFileBytes
+  ) -> String? {
+    guard !path.isEmpty, !path.contains("\0") else { return nil }
+    let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    return readSmallRegularFile(fd: fd, maxBytes: maxBytes)
+  }
+
+  static func readSmallRegularFile(
+    dirFd: Int32, name: String, maxBytes: Int = maxPointerFileBytes
+  ) -> String? {
+    guard !name.isEmpty, !name.contains("\0") else { return nil }
+    let fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    return readSmallRegularFile(fd: fd, maxBytes: maxBytes)
+  }
+
+  static func readSmallRegularFile(fd: Int32, maxBytes: Int = maxPointerFileBytes) -> String? {
+    var st = stat()
+    guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+    guard st.st_size >= 0, st.st_size <= Int64(maxBytes) else { return nil }
+    var data = Data()
+    data.reserveCapacity(min(Int(st.st_size), maxBytes))
+    var buffer = [UInt8](repeating: 0, count: 4_096)
+    while true {
+      let count = buffer.withUnsafeMutableBytes { raw in
+        read(fd, raw.baseAddress, raw.count)
+      }
+      if count > 0 {
+        guard data.count + count <= maxBytes else { return nil }
+        data.append(buffer, count: count)
+      } else if count == 0 {
+        break
+      } else if errno == EINTR {
+        continue
+      } else {
+        return nil
+      }
+    }
+    guard !data.contains(0) else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  static func trimmedFirstLine(of text: String) -> String? {
+    let rawLine = text.firstIndex(of: "\n").map { text[..<$0] } ?? text[...]
+    let withoutCR = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
+    guard !withoutCR.contains("\r"), !withoutCR.contains("\0") else { return nil }
+    let trimmed = withoutCR.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  static func parseGitDirPointer(from text: String, worktreeAt path: String) -> String? {
+    let rawLine = text.firstIndex(of: "\n").map { text[..<$0] } ?? text[...]
+    let withoutCR = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
+    guard !withoutCR.contains("\r"), !withoutCR.contains("\0"), withoutCR.hasPrefix("gitdir:")
     else { return nil }
-    let target = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+    let target = withoutCR.dropFirst("gitdir:".count).trimmingCharacters(
+      in: .whitespacesAndNewlines)
     guard !target.isEmpty else { return nil }
     guard !target.hasPrefix("/") else { return (target as NSString).standardizingPath }
     return ((path as NSString).appendingPathComponent(target) as NSString).standardizingPath
