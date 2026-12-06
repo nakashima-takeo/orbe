@@ -238,6 +238,9 @@ enum TestIsolation {
     try? FileManager.default.createDirectory(at: ghConfig, withIntermediateDirectories: true)
     setenv("GH_CONFIG_DIR", ghConfig.path, 1)
 
+    // AF_UNIX の sun_path 上限（104 バイト）のため caseDir ではなく TestScratch.root 直下へ向ける。
+    HarnessSocketDirectory.baseOverride = TestScratch.root
+
     // 端末のクリップボード。general はシステム全域の実環境で、書けば履歴アプリやユニバーサル
     // クリップボードへ流れ、落ちたテストは開発者の中身を戻せない。テストごとに一意名の pasteboard へ向ける。
     Ghostty.pasteboard = NSPasteboard(
