@@ -1,0 +1,165 @@
+import Foundation
+
+enum HarnessHubError: Error, LocalizedError, Equatable {
+  case hubClosed
+  case registryShuttingDown
+  case invalidConversationId(String)
+  case invalidWorkspaceRootPath
+  case conversationAlreadyOpen(String)
+  case conversationCurrentlyOpen(String)
+  case invalidSavedConversation(String)
+  case inquiryNotFound(String)
+  case inquiryAnswerTypeMismatch(inquiryId: String)
+  case invalidPermissionOption(inquiryId: String, optionId: String)
+  case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
+  case toolRejected(message: String, reason: HarnessToolRejectReason?)
+  case roleUnavailable(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .hubClosed:
+      "会話は終了しています。"
+    case .registryShuttingDown:
+      "会話レジストリの終了処理中です。"
+    case .invalidConversationId(let id):
+      "会話 ID が不正です: \(id)"
+    case .invalidWorkspaceRootPath:
+      "workspace のルートパスが空です。"
+    case .conversationAlreadyOpen(let id):
+      "会話はすでに起動中です: \(id)"
+    case .conversationCurrentlyOpen(let id):
+      "起動中または停止処理中の会話は削除できません: \(id)"
+    case .invalidSavedConversation(let detail):
+      "保存済み会話の構造が不正です: \(detail)"
+    case .inquiryNotFound(let id):
+      "問い合わせが見つかりません: \(id)"
+    case .inquiryAnswerTypeMismatch(let id):
+      "問い合わせ \(id) に対する回答種別が一致しません。"
+    case .invalidPermissionOption(let inquiryId, let optionId):
+      "許可要求 \(inquiryId) に選択肢 \(optionId) は存在しません。"
+    case .invalidQuestionAnswerCount(let inquiryId, let expected, let actual):
+      "質問 \(inquiryId) の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
+    case .toolRejected(let message, _):
+      message
+    case .roleUnavailable(let reason):
+      reason
+    }
+  }
+}
+
+struct HarnessSessionSnapshot: Equatable, Sendable {
+  let id: String
+  let seq: Int
+  let kind: HarnessAgentKind
+  let parentId: String?
+  let role: String?
+  let roleSource: HarnessRoleSource?
+  let model: String?
+  let agentSessionId: String?
+  let state: HarnessSessionState
+  let waits: [HarnessWait]
+  let isConnected: Bool
+}
+
+enum HarnessHubEvent: Equatable {
+  case entriesAppended(sessionId: String, entries: [HarnessEntry])
+  case pendingChanged(sessionId: String)
+  case sessionsChanged
+  case inquiriesChanged
+  case unreadCompletionChanged(Bool)
+  case fatal(String)
+}
+
+enum HarnessSetModelResult: Equatable, Sendable {
+  case switched(String)
+  case rejected(String)
+}
+
+struct HarnessHubOptions {
+  let conversationId: String?
+  let cwd: String
+  let workspaceId: UUID
+  let workspaceRootPath: String?
+  let kind: HarnessAgentKind
+  let model: String?
+  let defaultModels: [HarnessAgentKind: String]
+  let adapterLauncher: HarnessAdapterLauncher
+  let contextProvider: HarnessContextProvider
+  let store: HarnessConversationStore?
+  let relayBinaryPath: String?
+  let processTiming: HarnessProcess.Timing
+  let cancelGrace: TimeInterval
+  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  let onFatal: ((String) -> Void)?
+
+  init(
+    conversationId: String? = nil,
+    cwd: String,
+    workspaceId: UUID,
+    workspaceRootPath: String? = nil,
+    kind: HarnessAgentKind,
+    model: String? = nil,
+    defaultModels: [HarnessAgentKind: String] = [:],
+    adapterLauncher: @escaping HarnessAdapterLauncher,
+    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    store: HarnessConversationStore? = nil,
+    relayBinaryPath: String? = nil,
+    processTiming: HarnessProcess.Timing = .default,
+    cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onFatal: ((String) -> Void)? = nil
+  ) {
+    self.conversationId = conversationId
+    self.cwd = cwd
+    self.workspaceId = workspaceId
+    self.workspaceRootPath = workspaceRootPath
+    self.kind = kind
+    self.model = model
+    self.defaultModels = defaultModels
+    self.adapterLauncher = adapterLauncher
+    self.contextProvider = contextProvider
+    self.store = store
+    self.relayBinaryPath = relayBinaryPath
+    self.processTiming = processTiming
+    self.cancelGrace = cancelGrace
+    self.onModelChoiceUpdated = onModelChoiceUpdated
+    self.onFatal = onFatal
+  }
+}
+
+struct HarnessHubResumeOptions {
+  let model: String?
+  let defaultModels: [HarnessAgentKind: String]
+  let adapterLauncher: HarnessAdapterLauncher
+  let contextProvider: HarnessContextProvider
+  let store: HarnessConversationStore?
+  let relayBinaryPath: String?
+  let processTiming: HarnessProcess.Timing
+  let cancelGrace: TimeInterval
+  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  let onFatal: ((String) -> Void)?
+
+  init(
+    model: String? = nil,
+    defaultModels: [HarnessAgentKind: String] = [:],
+    adapterLauncher: @escaping HarnessAdapterLauncher,
+    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    store: HarnessConversationStore? = nil,
+    relayBinaryPath: String? = nil,
+    processTiming: HarnessProcess.Timing = .default,
+    cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onFatal: ((String) -> Void)? = nil
+  ) {
+    self.model = model
+    self.defaultModels = defaultModels
+    self.adapterLauncher = adapterLauncher
+    self.contextProvider = contextProvider
+    self.store = store
+    self.relayBinaryPath = relayBinaryPath
+    self.processTiming = processTiming
+    self.cancelGrace = cancelGrace
+    self.onModelChoiceUpdated = onModelChoiceUpdated
+    self.onFatal = onFatal
+  }
+}

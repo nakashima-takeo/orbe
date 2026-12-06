@@ -1,0 +1,200 @@
+import Foundation
+
+extension HarnessTranscript {
+  func handleToolEvent(
+    _ info: HarnessACPToolCallInfo,
+    kind: HarnessAgentKind,
+    exposedTools: Set<String>,
+    into effect: inout Effect
+  ) {
+    let id = info.toolCallId
+    if harnessCallIds.contains(id) {
+      if let title = sanitizedToolTitle(info.title) ?? sanitizedToolTitle(info.name) {
+        harnessCallTitles[id] = title
+      }
+      return
+    }
+    let merged = Self.mergeToolCall(existing: mergedCalls[id], incoming: info)
+    if kind.isToolOfServer(merged, server: HarnessMCPServer.serverName, exposedTools: exposedTools)
+    {
+      markHarnessCall(id, merged: merged, into: &effect)
+      return
+    }
+    if let finishedTitle = finishedToolTitles[id] {
+      recordDelayedToolContent(info, id: id, fallbackTitle: finishedTitle, into: &effect)
+      return
+    }
+    mergedCalls[id] = merged
+
+    let extra = kind.extraOutput(from: info).map(HarnessTextSanitizer.sanitizeOutput) ?? ""
+    if var existing = runningById[id] {
+      updateRunningTool(&existing, with: info, extraOutput: extra)
+      runningById[id] = existing
+      effect.pendingChanged = true
+      if existing.status == .completed || existing.status == .failed {
+        finishTool(id: id, into: &effect)
+      }
+    } else {
+      startNewTool(id: id, merged: merged, extraOutput: extra, into: &effect)
+    }
+  }
+
+  @discardableResult
+  func markHarnessCall(_ id: String, merged: HarnessACPToolCallInfo) -> Effect {
+    var effect = Effect()
+    markHarnessCall(id, merged: merged, into: &effect)
+    return effect
+  }
+
+  private func markHarnessCall(
+    _ id: String,
+    merged: HarnessACPToolCallInfo,
+    into effect: inout Effect
+  ) {
+    harnessCallIds.insert(id)
+    if let title = sanitizedToolTitle(merged.title) ?? sanitizedToolTitle(merged.name) {
+      harnessCallTitles[id] = title
+    }
+    mergedCalls.removeValue(forKey: id)
+    if runningById.removeValue(forKey: id) != nil {
+      runningOrder.removeAll { $0 == id }
+      effect.pendingChanged = true
+      if let startedEpoch = runningToolEpochs.removeValue(forKey: id) {
+        rewindToolEpoch(from: startedEpoch)
+      }
+    }
+  }
+
+  func closeRunningToolsOnly(into effect: inout Effect) {
+    guard !runningOrder.isEmpty else { return }
+    let order = runningOrder
+    let items = runningById
+    runningOrder.removeAll()
+    runningById.removeAll()
+    for id in order {
+      guard var entry = items[id] else { continue }
+      entry.status = .unknown
+      finishedToolTitles[id] = entry.title
+      mergedCalls.removeValue(forKey: id)
+      runningToolEpochs.removeValue(forKey: id)
+      appendEntry(.tool(entry), into: &effect)
+    }
+    effect.pendingChanged = true
+  }
+
+  static func resolvedToolTitle(
+    merged: HarnessACPToolCallInfo,
+    fallbackTitle: String? = nil
+  ) -> String {
+    let limit = HarnessTextSanitizer.maxToolTitleLimit
+    return HarnessTextSanitizer.sanitizeOptionalTitle(merged.title, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(merged.name, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(fallbackTitle, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(merged.toolCallId, limit: limit)
+      ?? "tool"
+  }
+
+  static func mergeToolCall(
+    existing: HarnessACPToolCallInfo?,
+    incoming: HarnessACPToolCallInfo
+  ) -> HarnessACPToolCallInfo {
+    guard let existing else { return incoming }
+    return HarnessACPToolCallInfo(
+      toolCallId: incoming.toolCallId,
+      title: incoming.title ?? existing.title,
+      name: incoming.name ?? existing.name,
+      kind: incoming.kind ?? existing.kind,
+      status: incoming.status ?? existing.status,
+      content: incoming.content.flatMap { $0.isEmpty ? nil : $0 } ?? existing.content,
+      rawInput: incoming.rawInput ?? existing.rawInput,
+      meta: mergeDictionaries(existing.meta, incoming.meta)
+    )
+  }
+
+  private func recordDelayedToolContent(
+    _ info: HarnessACPToolCallInfo,
+    id: String,
+    fallbackTitle: String,
+    into effect: inout Effect
+  ) {
+    guard let content = info.content, !content.isEmpty else { return }
+    let title = sanitizedToolTitle(info.title) ?? fallbackTitle
+    finishedToolTitles[id] = title
+    appendEntry(.toolContent(id: id, title: title, content: content), into: &effect)
+  }
+
+  private func updateRunningTool(
+    _ entry: inout HarnessToolEntry,
+    with info: HarnessACPToolCallInfo,
+    extraOutput: String
+  ) {
+    if let title = sanitizedToolTitle(info.title) { entry.title = title }
+    if let toolKind = info.kind { entry.kind = toolKind }
+    if let status = info.status { entry.status = HarnessToolEntryStatus(acpStatus: status) }
+    if let content = info.content, !content.isEmpty { entry.content = content }
+    if !extraOutput.isEmpty { entry.output.append(extraOutput) }
+  }
+
+  private func startNewTool(
+    id: String,
+    merged: HarnessACPToolCallInfo,
+    extraOutput: String,
+    into effect: inout Effect
+  ) {
+    flushSpeech(into: &effect)
+    let title = Self.resolvedToolTitle(merged: merged)
+    let status = merged.status.map(HarnessToolEntryStatus.init(acpStatus:)) ?? .pending
+    let entry = HarnessToolEntry(
+      id: id,
+      title: title,
+      kind: merged.kind,
+      status: status,
+      content: merged.content ?? [],
+      output: extraOutput
+    )
+    toolEpoch += 1
+    if status == .completed || status == .failed {
+      finishedToolTitles[id] = title
+      mergedCalls.removeValue(forKey: id)
+      appendEntry(.tool(entry), into: &effect)
+    } else {
+      runningOrder.append(id)
+      runningById[id] = entry
+      runningToolEpochs[id] = toolEpoch
+      effect.pendingChanged = true
+    }
+  }
+
+  private func finishTool(id: String, into effect: inout Effect) {
+    flushSpeech(into: &effect)
+    guard let entry = runningById.removeValue(forKey: id) else { return }
+    runningOrder.removeAll { $0 == id }
+    finishedToolTitles[id] = entry.title
+    mergedCalls.removeValue(forKey: id)
+    runningToolEpochs.removeValue(forKey: id)
+    appendEntry(.tool(entry), into: &effect)
+    effect.pendingChanged = true
+  }
+
+  private func sanitizedToolTitle(_ raw: String?) -> String? {
+    HarnessTextSanitizer.sanitizeOptionalTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+
+  private static func mergeDictionaries(
+    _ base: [String: HarnessJSONValue]?,
+    _ overlay: [String: HarnessJSONValue]?
+  ) -> [String: HarnessJSONValue]? {
+    guard let overlay else { return base }
+    guard var merged = base else { return overlay }
+    for (key, value) in overlay {
+      if case .object(let lhs) = merged[key], case .object(let rhs) = value,
+        let nested = mergeDictionaries(lhs, rhs)
+      {
+        merged[key] = .object(nested)
+      } else {
+        merged[key] = value
+      }
+    }
+    return merged
+  }
+}

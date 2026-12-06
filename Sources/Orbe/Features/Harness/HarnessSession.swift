@@ -1,0 +1,317 @@
+import Foundation
+
+enum HarnessProcessState: Equatable, Sendable {
+  case none
+  case connecting
+  case ready
+  case closing
+}
+
+struct HarnessInboxItem: Equatable, Sendable {
+  let delivery: HarnessDelivery
+  var startsTurn: Bool
+}
+
+final class HarnessTurnState {
+  var cancelled: HarnessCancelCause?
+}
+
+enum HarnessTurnResult: Equatable {
+  case completed
+  case cancelled(HarnessCancelCause)
+  case failed(String)
+}
+
+@MainActor
+protocol HarnessSessionHost: AnyObject {
+  var isClosing: Bool { get }
+  var cwd: String { get }
+  var adapterLauncher: HarnessAdapterLauncher { get }
+  var contextProvider: HarnessContextProvider { get }
+  var relayBinaryPath: String? { get }
+  var processTiming: HarnessProcess.Timing { get }
+
+  func makeToolExposure(
+    for session: HarnessSession,
+    role: HarnessRoleDefinition?,
+    token: UInt64
+  ) -> HarnessToolExposure
+  func handlePermission(
+    _ request: HarnessACPPermissionRequest,
+    for session: HarnessSession
+  ) async -> HarnessACPPermissionOutcome
+  func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry])
+  func onSessionPendingChanged(_ session: HarnessSession)
+  func onSessionStateChanged(_ session: HarnessSession)
+  func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
+  func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
+  func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
+  func onChildConnectFailed(_ session: HarnessSession, reason: String)
+  func onTopSessionExited(_ reason: HarnessACPExitReason)
+  func onRootStartingInboxEnqueued()
+}
+
+/// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
+@MainActor
+final class HarnessSession {
+  struct Config {
+    let id: String
+    let seq: Int
+    let kind: HarnessAgentKind
+    let parent: HarnessSession?
+    let roleIdentity: HarnessRoleIdentity?
+    let requestedInitialModel: String?
+    let restoredModel: String?
+    let restoredAgentSessionId: String?
+    let restoredEntries: [HarnessEntry]
+    let initialRoleDefinition: HarnessRoleDefinition?
+  }
+
+  let id: String
+  let seq: Int
+  let kind: HarnessAgentKind
+  weak var parent: HarnessSession?
+  let roleIdentity: HarnessRoleIdentity?
+  let transcript: HarnessTranscript
+
+  var requestedInitialModel: String?
+  var initialRoleDefinition: HarnessRoleDefinition?
+  var currentModel: String?
+  var agentSessionId: String?
+  var process: HarnessProcessState = .none
+  var inbox: [HarnessInboxItem] = []
+  var waits: [HarnessWait] = []
+  var heldReports: [String] = []
+  var turn: HarnessTurnState?
+  var opening = false
+  var openCancelled = false
+  var isModelSwitching = false
+  var stopped = false
+  var hasFailedInitialConnect = false
+  var connection: HarnessACPConnection?
+  var mcpServer: HarnessMCPServer?
+  var connectionToken: UInt64 = 0
+  var connectTask: Task<HarnessACPConnection, Error>?
+  var pumpTask: Task<Void, Never>?
+  var openContinuation: CheckedContinuation<Void, Error>?
+  var latestModelChoice: HarnessModelChoice?
+  weak var host: HarnessSessionHost?
+
+  init(config: Config, host: HarnessSessionHost) {
+    self.id = config.id
+    self.seq = config.seq
+    self.kind = config.kind
+    self.parent = config.parent
+    self.roleIdentity = config.roleIdentity
+    self.requestedInitialModel = config.requestedInitialModel
+    self.initialRoleDefinition = config.initialRoleDefinition
+    self.currentModel = config.restoredModel
+    self.agentSessionId = config.restoredAgentSessionId
+    self.transcript = HarnessTranscript(restored: config.restoredEntries)
+    self.host = host
+  }
+
+  var parentId: String? { parent?.id }
+  var role: String? { roleIdentity?.name }
+  var roleSource: HarnessRoleSource? { roleIdentity?.source }
+  var isRoot: Bool { parent == nil }
+  var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
+  var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
+  var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
+  var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+
+  /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。
+  var isPendingUnconnectedChild: Bool {
+    !isRoot && agentSessionId == nil && !hasFailedInitialConnect
+  }
+
+  var isInitialConnectFailure: Bool {
+    hasFailedInitialConnect
+      || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
+  }
+
+  func state(hasPermission: Bool) -> HarnessSessionState {
+    if process == .connecting { return .connecting }
+    if turn != nil { return hasPermission ? .permission : .working }
+    if !stopped, process == .ready, hasStartingInbox { return .working }
+    if !stopped, opening || hasStartingInbox { return .connecting }
+    if waits.contains(where: Self.isUserWait) { return .waitingUser }
+    if waits.contains(.parent) { return .waitingParent }
+    if !waits.isEmpty { return .waitingChild }
+
+    switch transcript.lastBoundary() {
+    case .outcome(.failed):
+      return .failed
+    case .cancelled, .outcome(.cancelled):
+      return .cancelled
+    case .outcome(.completed(_, let reportedTo, _)) where !isRoot && reportedTo != nil:
+      return .done
+    default:
+      return .idle
+    }
+  }
+
+  func snapshot(hasPermission: Bool) -> HarnessSessionSnapshot {
+    HarnessSessionSnapshot(
+      id: id,
+      seq: seq,
+      kind: kind,
+      parentId: parentId,
+      role: role,
+      roleSource: roleSource,
+      model: currentModel,
+      agentSessionId: agentSessionId,
+      state: state(hasPermission: hasPermission),
+      waits: waits,
+      isConnected: process == .ready
+    )
+  }
+
+  func openWait(_ wait: HarnessWait) {
+    if !waits.contains(wait) {
+      waits.append(wait)
+    }
+  }
+
+  func waitsFor(_ wait: HarnessWait) -> Bool {
+    waits.contains(wait)
+  }
+
+  func removeWait(_ wait: HarnessWait) {
+    waits.removeAll { $0 == wait }
+  }
+
+  func closeWaits() -> [HarnessWait] {
+    let closed = waits
+    waits.removeAll()
+    return closed
+  }
+
+  func enqueue(delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool) {
+    if let answers { removeWait(answers) }
+    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: startsTurn))
+    if isRoot, startsTurn {
+      host?.onRootStartingInboxEnqueued()
+    }
+    if startsTurn {
+      reconcile()
+    }
+  }
+
+  func enqueueRestored(delivery: HarnessDelivery) {
+    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
+  }
+
+  struct PartitionedInbox {
+    let recoveredHumans: [HarnessDelivery]
+    let removedControlMessages: Bool
+  }
+
+  /// `quiesce` 用に受信箱を整理する（`human`/`skill` 回収、`fromParent`/`childQuestion` 削除、他は `startsTurn = false`）。
+  func partitionInboxForQuiesce() -> PartitionedInbox {
+    var recovered: [HarnessDelivery] = []
+    var kept: [HarnessInboxItem] = []
+    var removedControl = false
+    for var item in inbox {
+      switch item.delivery.kind {
+      case .human, .skill:
+        recovered.append(item.delivery)
+      case .fromParent, .childQuestion:
+        removedControl = true
+      default:
+        item.startsTurn = false
+        kept.append(item)
+      }
+    }
+    inbox = kept
+    return PartitionedInbox(recoveredHumans: recovered, removedControlMessages: removedControl)
+  }
+
+  /// サブツリー局所停止用に `fromParent`/`childQuestion` を削除し、他を `startsTurn = false` にする。
+  func scrubInboxForSubtreeQuiesce() -> Bool {
+    var kept: [HarnessInboxItem] = []
+    var removedControl = false
+    for var item in inbox {
+      switch item.delivery.kind {
+      case .fromParent, .childQuestion:
+        removedControl = true
+      default:
+        item.startsTurn = false
+        kept.append(item)
+      }
+    }
+    inbox = kept
+    return removedControl
+  }
+
+  func nonNoticeInboxDeliveries() -> [HarnessDelivery] {
+    inbox.map(\.delivery).filter { $0.kind != .notice }
+  }
+
+  func appendHeldReport(_ text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty { heldReports.append(trimmed) }
+  }
+
+  func takeHeldReportsOnly() -> String? {
+    guard !heldReports.isEmpty else { return nil }
+    let joined = heldReports.joined(separator: "\n\n")
+    heldReports.removeAll()
+    return joined
+  }
+
+  func takeJoinedReportBody() -> String {
+    var parts = heldReports
+    heldReports.removeAll()
+    let last = transcript.finalMessage()
+    if !last.isEmpty { parts.append(last) }
+    return parts.joined(separator: "\n\n")
+  }
+
+  func appendCommitted(_ entry: HarnessEntry) {
+    let effect = transcript.add(entry)
+    emitEffect(effect)
+  }
+
+  func applyModelSwitch(actual: String, choice: HarnessModelChoice) {
+    currentModel = actual
+    latestModelChoice = choice
+  }
+
+  func cancelConnection() {
+    connection?.cancel()
+  }
+
+  func cancelConnectTask() {
+    connectTask?.cancel()
+  }
+
+  func cancelReconnecting() {
+    guard !isRoot, agentSessionId != nil, process == .connecting else { return }
+    connectionToken &+= 1
+    connectTask?.cancel()
+    connectTask = nil
+    process = .none
+    host?.onSessionStateChanged(self)
+  }
+
+  func markStopped() {
+    stopped = true
+    failOpen(HarnessHubError.hubClosed)
+  }
+
+  func emitEffect(_ effect: HarnessTranscript.Effect) {
+    guard let host, !host.isClosing else { return }
+    if !effect.appended.isEmpty {
+      host.onSessionCommitted(self, entries: effect.appended)
+    }
+    if effect.pendingChanged {
+      host.onSessionPendingChanged(self)
+    }
+  }
+
+  private static func isUserWait(_ wait: HarnessWait) -> Bool {
+    if case .user = wait { return true }
+    return false
+  }
+}

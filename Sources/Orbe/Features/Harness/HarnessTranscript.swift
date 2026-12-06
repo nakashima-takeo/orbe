@@ -1,0 +1,272 @@
+import Foundation
+
+/// 1 セッションの確定履歴・進行中表示・`toolEpoch`・遅延 `tool-content`・メタ補完を管理する。
+@MainActor
+final class HarnessTranscript {
+  struct Effect: Equatable {
+    var appended: [HarnessEntry] = []
+    var pendingChanged = false
+  }
+
+  private enum SpeechKind {
+    case message
+    case thought
+  }
+
+  private struct ActiveSpeech {
+    let kind: SpeechKind
+    var text: String
+    var epoch: Int
+  }
+
+  private(set) var committed: [HarnessEntry]
+  var runningOrder: [String] = []
+  var runningById: [String: HarnessToolEntry] = [:]
+  var runningToolEpochs: [String: Int] = [:]
+  private var activeSpeech: ActiveSpeech?
+  var toolEpoch = 0
+  var turnEpochBase = 0
+  private var turnStart = 0
+  private var committedSpeechEpochs: [Int: Int] = [:]
+  var mergedCalls: [String: HarnessACPToolCallInfo] = [:]
+  var harnessCallIds: Set<String> = []
+  var harnessCallTitles: [String: String] = [:]
+  var finishedToolTitles: [String: String] = [:]
+
+  init(restored: [HarnessEntry] = []) {
+    self.committed = restored
+    for entry in restored {
+      if case .tool(let tool) = entry {
+        finishedToolTitles[tool.id] = tool.title
+      }
+    }
+  }
+
+  var pending: [HarnessPendingEntry] {
+    var items: [HarnessPendingEntry] = runningOrder.compactMap { id in
+      runningById[id].map(HarnessPendingEntry.tool)
+    }
+    if let speech = activeSpeech {
+      switch speech.kind {
+      case .message: items.append(.message(text: speech.text))
+      case .thought: items.append(.thought(text: speech.text))
+      }
+    }
+    return items
+  }
+
+  @discardableResult
+  func startTurn() -> Effect {
+    var effect = Effect()
+    flushSpeech(into: &effect)
+    turnStart = committed.count
+    committedSpeechEpochs.removeAll()
+    toolEpoch += 1
+    turnEpochBase = toolEpoch
+    return effect
+  }
+
+  @discardableResult
+  func add(_ entry: HarnessEntry) -> Effect {
+    var effect = Effect()
+    if case .toolContent = entry {
+      appendEntry(entry, into: &effect)
+      return effect
+    }
+    flushSpeech(into: &effect)
+    appendEntry(entry, into: &effect)
+    if entry.advancesToolEpoch {
+      toolEpoch += 1
+    }
+    if case .tool(let tool) = entry {
+      finishedToolTitles[tool.id] = tool.title
+    }
+    return effect
+  }
+
+  @discardableResult
+  func apply(
+    _ update: HarnessACPSessionUpdate,
+    kind: HarnessAgentKind,
+    exposedTools: Set<String>
+  ) -> Effect {
+    var effect = Effect()
+    switch update {
+    case .agentMessageChunk(let text):
+      appendSpeech(kind: .message, text: text, into: &effect)
+    case .agentThoughtChunk(let text):
+      appendSpeech(kind: .thought, text: text, into: &effect)
+    case .toolCall(let info), .toolCallUpdate(let info):
+      handleToolEvent(info, kind: kind, exposedTools: exposedTools, into: &effect)
+    case .configOptionUpdate:
+      break
+    }
+    return effect
+  }
+
+  @discardableResult
+  func endTurn(closeRunningTools: Bool) -> Effect {
+    var effect = Effect()
+    flushSpeech(into: &effect)
+    if closeRunningTools {
+      closeRunningToolsOnly(into: &effect)
+    }
+    return effect
+  }
+
+  @discardableResult
+  func closeRunning() -> Effect {
+    var effect = Effect()
+    flushSpeech(into: &effect)
+    closeRunningToolsOnly(into: &effect)
+    return effect
+  }
+
+  func finalMessage() -> String {
+    var chunks: [String] = []
+    if turnStart < committed.count {
+      for index in turnStart..<committed.count {
+        if committedSpeechEpochs[index] == toolEpoch,
+          case .message(let text) = committed[index]
+        {
+          chunks.append(text)
+        }
+      }
+    }
+    if let speech = activeSpeech, speech.kind == .message, speech.epoch == toolEpoch {
+      chunks.append(speech.text)
+    }
+    return chunks.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  func mergedToolCall(for incoming: HarnessACPToolCallInfo) -> HarnessACPToolCallInfo {
+    Self.mergeToolCall(existing: mergedCalls[incoming.toolCallId], incoming: incoming)
+  }
+
+  func isHarnessCall(_ id: String) -> Bool {
+    harnessCallIds.contains(id)
+  }
+
+  func resetConnectionToolTracking() {
+    harnessCallIds.removeAll()
+    harnessCallTitles.removeAll()
+    mergedCalls.removeAll()
+    runningToolEpochs.removeAll()
+  }
+
+  func rewindToolEpoch(from startedEpoch: Int) {
+    guard startedEpoch > turnEpochBase else { return }
+    for (index, epoch) in committedSpeechEpochs where epoch >= startedEpoch {
+      committedSpeechEpochs[index] = epoch - 1
+    }
+    if var speech = activeSpeech, speech.epoch >= startedEpoch {
+      speech.epoch -= 1
+      activeSpeech = speech
+    }
+    for (toolId, epoch) in runningToolEpochs where epoch >= startedEpoch {
+      runningToolEpochs[toolId] = epoch - 1
+    }
+    toolEpoch -= 1
+  }
+
+  func lastBoundary() -> HarnessBoundary? {
+    for entry in committed.reversed() {
+      switch entry {
+      case .outcome(let outcome): return .outcome(outcome)
+      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
+      default: continue
+      }
+    }
+    return nil
+  }
+
+  func endsInsideTurn() -> Bool {
+    for entry in committed.reversed() {
+      switch entry {
+      case .delivered: return true
+      case .outcome, .cancelled: return false
+      default: continue
+      }
+    }
+    return false
+  }
+
+  func hasUndeliveredAfterLastBoundary() -> Bool {
+    for entry in committed.reversed() {
+      switch entry {
+      case .undelivered: return true
+      case .outcome, .cancelled: return false
+      default: continue
+      }
+    }
+    return false
+  }
+
+  /// 直近ターン以降の最新 `.undelivered` を返す（再起動を繰り返しても重複投入しない）。
+  func trailingUndelivered() -> [HarnessDelivery] {
+    for entry in committed.reversed() {
+      switch entry {
+      case .undelivered(let items): return items
+      case .delivered, .outcome: return []
+      default: continue
+      }
+    }
+    return []
+  }
+
+  /// 同一配列内の元 `.tool(id:)` の `content` を `.toolContent` で後勝ち置換し、適用済み行を除去する。
+  static func applyToolContents(_ entries: [HarnessEntry]) -> [HarnessEntry] {
+    var result: [HarnessEntry] = []
+    result.reserveCapacity(entries.count)
+    var toolIndexById: [String: Int] = [:]
+
+    for entry in entries {
+      switch entry {
+      case .tool(let tool):
+        toolIndexById[tool.id] = result.count
+        result.append(entry)
+      case .toolContent(let id, _, let content):
+        if let index = toolIndexById[id], case .tool(var tool) = result[index] {
+          tool.content = content
+          result[index] = .tool(tool)
+        } else {
+          result.append(entry)
+        }
+      default:
+        result.append(entry)
+      }
+    }
+    return result
+  }
+
+  func appendEntry(_ entry: HarnessEntry, into effect: inout Effect) {
+    committed.append(entry)
+    effect.appended.append(entry)
+  }
+
+  func flushSpeech(into effect: inout Effect) {
+    guard let speech = activeSpeech else { return }
+    activeSpeech = nil
+    effect.pendingChanged = true
+    let index = committed.count
+    switch speech.kind {
+    case .message:
+      committedSpeechEpochs[index] = speech.epoch
+      appendEntry(.message(text: speech.text), into: &effect)
+    case .thought:
+      appendEntry(.thought(text: speech.text), into: &effect)
+    }
+  }
+
+  private func appendSpeech(kind: SpeechKind, text: String, into effect: inout Effect) {
+    guard !text.isEmpty else { return }
+    if var current = activeSpeech, current.kind == kind, current.epoch == toolEpoch {
+      current.text.append(text)
+      activeSpeech = current
+    } else {
+      flushSpeech(into: &effect)
+      activeSpeech = ActiveSpeech(kind: kind, text: text, epoch: toolEpoch)
+    }
+    effect.pendingChanged = true
+  }
+}

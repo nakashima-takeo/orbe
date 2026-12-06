@@ -1,0 +1,205 @@
+import Foundation
+
+enum HarnessACPDecode {
+  struct InitializeResult {
+    let agentName: String
+    let agentVersion: String
+    let systemPromptDelivery: HarnessSystemPromptDelivery
+  }
+
+  static func initializeResult(
+    _ value: HarnessJSONValue,
+    defaultName: String
+  ) throws -> InitializeResult {
+    guard let obj = value.objectValue else {
+      throw HarnessACPError.invalidResponse(method: "initialize", detail: "オブジェクトではありません")
+    }
+    guard obj["protocolVersion"] == .int(1) else {
+      throw HarnessACPError.unsupportedProtocolVersion(obj["protocolVersion"])
+    }
+    let capabilities = obj["agentCapabilities"]?.objectValue
+    let sessionCaps = capabilities?["sessionCapabilities"]?.objectValue
+    guard sessionCaps?["resume"]?.objectValue != nil else {
+      throw HarnessACPError.unsupportedCapability(.resume)
+    }
+    let delivery: HarnessSystemPromptDelivery
+    if sessionCaps?["systemPrompt"]?.objectValue != nil {
+      delivery = .standard
+    } else if capabilities?["_meta"]?["antigravity"]?["systemPrompt"]?["append"]?.boolValue
+      == true
+    {
+      delivery = .antigravityMeta
+    } else {
+      throw HarnessACPError.unsupportedCapability(.systemPromptAppend)
+    }
+    let agentInfo = obj["agentInfo"]?.objectValue
+    let name = agentInfo?["name"]?.stringValue ?? defaultName
+    let version = agentInfo?["version"]?.stringValue ?? "不明"
+    return InitializeResult(
+      agentName: name,
+      agentVersion: version,
+      systemPromptDelivery: delivery
+    )
+  }
+
+  static func stopReason(_ value: HarnessJSONValue) throws -> HarnessACPStopReason {
+    guard let raw = value["stopReason"]?.stringValue,
+      let reason = HarnessACPStopReason(rawValue: raw)
+    else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/prompt",
+        detail: "stopReason が不正です"
+      )
+    }
+    return reason
+  }
+
+  static func configOptions(_ array: [HarnessJSONValue]) -> [HarnessACPConfigOption] {
+    array.compactMap(decodeConfigOption)
+  }
+
+  private static func decodeConfigOption(_ value: HarnessJSONValue) -> HarnessACPConfigOption? {
+    guard let obj = value.objectValue,
+      obj["type"]?.stringValue == "select",
+      let id = obj["id"]?.stringValue,
+      let currentValue = obj["currentValue"]?.stringValue,
+      let rawOptions = obj["options"]?.arrayValue
+    else {
+      return nil
+    }
+    let name = obj["name"]?.stringValue ?? id
+    let category = obj["category"]?.stringValue
+    var flattened: [HarnessACPSelectOption] = []
+    for entry in rawOptions {
+      guard let entryObj = entry.objectValue else { continue }
+      if let nested = entryObj["options"]?.arrayValue {
+        for sub in nested {
+          if let option = decodeSelectOption(sub) { flattened.append(option) }
+        }
+      } else if let option = decodeSelectOption(entry) {
+        flattened.append(option)
+      }
+    }
+    return HarnessACPConfigOption(
+      id: id,
+      name: name,
+      category: category,
+      currentValue: currentValue,
+      options: flattened
+    )
+  }
+
+  private static func decodeSelectOption(_ value: HarnessJSONValue) -> HarnessACPSelectOption? {
+    guard let obj = value.objectValue,
+      let optionValue = obj["value"]?.stringValue,
+      let name = obj["name"]?.stringValue
+    else {
+      return nil
+    }
+    return HarnessACPSelectOption(value: optionValue, name: name)
+  }
+
+  static func sessionUpdate(_ params: HarnessJSONValue?) -> HarnessACPSessionUpdate? {
+    guard let update = params?["update"]?.objectValue,
+      let kind = update["sessionUpdate"]?.stringValue
+    else {
+      return nil
+    }
+    switch kind {
+    case "agent_message_chunk":
+      return textContent(update["content"]).map(HarnessACPSessionUpdate.agentMessageChunk)
+    case "agent_thought_chunk":
+      return textContent(update["content"]).map(HarnessACPSessionUpdate.agentThoughtChunk)
+    case "tool_call":
+      return toolCallInfo(update).map(HarnessACPSessionUpdate.toolCall)
+    case "tool_call_update":
+      return toolCallInfo(update).map(HarnessACPSessionUpdate.toolCallUpdate)
+    case "config_option_update":
+      guard let raw = update["configOptions"]?.arrayValue else { return nil }
+      return .configOptionUpdate(configOptions(raw))
+    default:
+      return nil
+    }
+  }
+
+  private static func textContent(_ value: HarnessJSONValue?) -> String? {
+    guard let obj = value?.objectValue,
+      obj["type"]?.stringValue == "text",
+      let text = obj["text"]?.stringValue
+    else {
+      return nil
+    }
+    return text
+  }
+
+  static func toolCallInfo(_ obj: [String: HarnessJSONValue]) -> HarnessACPToolCallInfo? {
+    guard let toolCallId = obj["toolCallId"]?.stringValue else { return nil }
+    return HarnessACPToolCallInfo(
+      toolCallId: toolCallId,
+      title: obj["title"]?.stringValue,
+      name: obj["name"]?.stringValue,
+      kind: obj["kind"]?.stringValue,
+      status: obj["status"]?.stringValue.map(HarnessACPToolStatus.init(acpValue:)),
+      content: obj["content"]?.arrayValue.map(toolContents),
+      rawInput: nonNull(obj["rawInput"]),
+      meta: obj["_meta"]?.objectValue
+    )
+  }
+
+  private static func nonNull(_ value: HarnessJSONValue?) -> HarnessJSONValue? {
+    guard let value, !value.isNull else { return nil }
+    return value
+  }
+
+  static func toolContents(_ array: [HarnessJSONValue]) -> [HarnessACPToolContent] {
+    array.compactMap { item in
+      guard let obj = item.objectValue, let type = obj["type"]?.stringValue else { return nil }
+      switch type {
+      case "diff":
+        guard let path = obj["path"]?.stringValue,
+          let newText = obj["newText"]?.stringValue
+        else { return nil }
+        return .diff(path: path, oldText: obj["oldText"]?.stringValue, newText: newText)
+      case "content":
+        return textContent(obj["content"]).map(HarnessACPToolContent.text)
+      default:
+        return nil
+      }
+    }
+  }
+
+  static func permissionRequest(_ params: HarnessJSONValue?) -> HarnessACPPermissionRequest? {
+    guard let obj = params?.objectValue,
+      let sessionId = obj["sessionId"]?.stringValue,
+      let rawToolCall = obj["toolCall"]?.objectValue,
+      let toolCall = toolCallInfo(rawToolCall),
+      let rawOptions = obj["options"]?.arrayValue
+    else {
+      return nil
+    }
+    let options = rawOptions.compactMap(decodePermissionOption)
+    return HarnessACPPermissionRequest(
+      sessionId: sessionId,
+      toolCall: toolCall,
+      options: options,
+      meta: obj["_meta"]?.objectValue
+    )
+  }
+
+  private static func decodePermissionOption(
+    _ value: HarnessJSONValue
+  ) -> HarnessACPPermissionOption? {
+    guard let obj = value.objectValue,
+      let optionId = obj["optionId"]?.stringValue,
+      let name = obj["name"]?.stringValue,
+      let kind = obj["kind"]?.stringValue
+    else {
+      return nil
+    }
+    return HarnessACPPermissionOption(
+      optionId: optionId,
+      name: name,
+      kind: HarnessACPPermissionOptionKind(acpValue: kind)
+    )
+  }
+}

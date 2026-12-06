@@ -7,6 +7,10 @@ import OrbeProcess
 // tools/call を Orbe.app の control.sock（同じく JSON-RPC）へ、要求の封筒に呼び出し元タブを載せて転送する薄い層。
 // ツール定義をここに置くことで、Orbe 本体を再ビルド/再起動せずツールを反復できる。
 
+if CommandLine.arguments.dropFirst().first == "--relay" {
+  runRelay(arguments: Array(CommandLine.arguments.dropFirst()))
+}
+
 // control.sock の解決は OrbePaths.controlSocketPath() に一本化（GUI 本体・cli と同一実装）。
 // ORBE_STATE_DIR 直下・最優先 → ORBE_SOCK → Apple 規定の既定パス。
 let socketPath: String = OrbePaths.controlSocketPath() ?? ""
@@ -45,31 +49,7 @@ enum ControlResult {
 }
 
 func connectControl() -> Int32? {
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard fd >= 0 else { return nil }
-  var addr = sockaddr_un()
-  addr.sun_family = sa_family_t(AF_UNIX)
-  let pathBytes = socketPath.utf8CString
-  guard pathBytes.count <= 104 else {
-    close(fd)
-    return nil
-  }
-  withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-    raw.withMemoryRebound(to: CChar.self, capacity: 104) { dst in
-      pathBytes.withUnsafeBufferPointer { src in
-        dst.update(from: src.baseAddress!, count: src.count)
-      }
-    }
-  }
-  let len = socklen_t(MemoryLayout<sockaddr_un>.size)
-  let connected = withUnsafePointer(to: &addr) {
-    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, len) }
-  }
-  guard connected == 0 else {
-    close(fd)
-    return nil
-  }
-  return fd
+  connectUnixSocket(path: socketPath)
 }
 
 func writeAll(_ fd: Int32, _ data: Data) -> Bool {

@@ -67,6 +67,9 @@ extension OrbeTestCase {
   func tasksFile() throws -> URL { try XCTUnwrap(TaskPersistence.fileURL) }
   func automationsFolder() throws -> URL { try XCTUnwrap(AutomationPersistence.folder) }
   func browserFolder() throws -> URL { try XCTUnwrap(BrowserPersistence.folder) }
+  func harnessConversationsFolder() throws -> URL {
+    try XCTUnwrap(HarnessConversationPersistence.folder)
+  }
 }
 
 /// テストプロセス全体の隔離。`installOnce()` は冪等で、最初の 1 回だけ実際に張る。
@@ -237,6 +240,14 @@ enum TestIsolation {
     let ghConfig = dir.appendingPathComponent("gh-config", isDirectory: true)
     try? FileManager.default.createDirectory(at: ghConfig, withIntermediateDirectories: true)
     setenv("GH_CONFIG_DIR", ghConfig.path, 1)
+
+    // AF_UNIX の sun_path 上限（104 バイト）のため caseDir ではなく TestScratch.root 直下へ向ける。
+    HarnessSocketDirectory.baseOverride = TestScratch.root
+    // 退避先名（conversations-broken-<日時>）と兄弟分離を本番の 2 階層構成に揃える。作成は DB 起動時に委ねる。
+    HarnessConversationPersistence.folderOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("conversations", isDirectory: true)
 
     // 端末のクリップボード。general はシステム全域の実環境で、書けば履歴アプリやユニバーサル
     // クリップボードへ流れ、落ちたテストは開発者の中身を戻せない。テストごとに一意名の pasteboard へ向ける。

@@ -1,0 +1,302 @@
+import Foundation
+import OrbeSessionLog
+import SQLite3
+
+/// ハーネス会話 DB の同期 CRUD。`ON DELETE CASCADE` の連鎖消失を防ぐため更新はすべて `ON CONFLICT ... DO UPDATE` を使う。
+final class HarnessConversationDatabase {
+  struct Opened {
+    let database: HarnessConversationDatabase
+    let modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
+  }
+
+  struct ConversationRowInput {
+    let id: String
+    let cwd: String
+    let workspaceId: UUID
+    let workspaceRootPath: String
+    let title: String
+    let createdAt: Date
+    let updatedAt: Date
+  }
+
+  struct SessionRowInput {
+    let conversationId: String
+    let id: String
+    let seq: Int
+    let kind: HarnessAgentKind
+    let parentId: String?
+    let role: String?
+    let roleSource: HarnessRoleSource?
+    let model: String?
+    let agentSessionId: String
+  }
+
+  let db: SQLiteDatabase
+  let encoder: JSONEncoder
+  let decoder: JSONDecoder
+
+  init(_ db: SQLiteDatabase) {
+    self.db = db
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    self.encoder = encoder
+    self.decoder = JSONDecoder()
+  }
+
+  func transaction<T>(_ body: () throws -> T) throws -> T {
+    try db.transaction(body)
+  }
+
+  func upsertConversation(_ input: ConversationRowInput) throws {
+    let sanitizedTitle = HarnessTextSanitizer.sanitizeTitle(input.title)
+    try db.run(
+      """
+      INSERT INTO conversations (
+        id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
+        closed_at, close_origin, closed_title
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        updated_at = excluded.updated_at
+      """,
+      [
+        .text(input.id),
+        .text(input.cwd),
+        .text(input.workspaceId.uuidString),
+        .text(input.workspaceRootPath),
+        .text(sanitizedTitle),
+        Self.instant(input.createdAt),
+        Self.instant(input.updatedAt),
+      ]
+    )
+  }
+
+  func upsertSession(_ input: SessionRowInput) throws {
+    try db.run(
+      """
+      INSERT INTO sessions (
+        conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(conversation_id, id) DO UPDATE SET
+        model = excluded.model,
+        agent_session_id = excluded.agent_session_id
+      """,
+      [
+        .text(input.conversationId),
+        .text(input.id),
+        .integer(Int64(input.seq)),
+        .text(input.kind.rawValue),
+        Self.text(input.parentId),
+        Self.text(input.role),
+        Self.text(input.roleSource?.rawValue),
+        Self.text(input.model),
+        .text(input.agentSessionId),
+      ]
+    )
+  }
+
+  func hasRootSession(conversationId: String) throws -> Bool {
+    try db.select(
+      "SELECT 1 FROM sessions WHERE conversation_id = ? AND id = 's1' LIMIT 1",
+      [.text(conversationId)]
+    ) { _ in true }.first ?? false
+  }
+
+  func sessionSeq(conversationId: String, sessionId: String) throws -> Int? {
+    try db.select(
+      "SELECT seq FROM sessions WHERE conversation_id = ? AND id = ?",
+      [.text(conversationId), .text(sessionId)]
+    ) { $0.int(at: 0) }.first
+  }
+
+  func nextEntrySeq(conversationId: String, sessionId: String) throws -> Int {
+    try db.select(
+      """
+      SELECT COALESCE(MAX(seq) + 1, 0) FROM entries
+      WHERE conversation_id = ? AND session_id = ?
+      """,
+      [.text(conversationId), .text(sessionId)]
+    ) { $0.int(at: 0) }.first ?? 0
+  }
+
+  func insertEntry(
+    conversationId: String,
+    sessionId: String,
+    seq: Int,
+    entry: HarnessEntry,
+    createdAt: Date
+  ) throws {
+    let json = try encodeJSON(entry)
+    try db.run(
+      """
+      INSERT INTO entries (conversation_id, session_id, seq, entry_type, payload_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      """,
+      [
+        .text(conversationId),
+        .text(sessionId),
+        .integer(Int64(seq)),
+        .text(entry.entryType),
+        .text(json),
+        Self.instant(createdAt),
+      ]
+    )
+  }
+
+  func markClosed(
+    id: String,
+    closure: HarnessConversationClosure,
+    workspaceRootPath: String?,
+    onlyIfOpen: Bool = false
+  ) throws {
+    let whereClause = onlyIfOpen ? "WHERE id = ? AND closed_at IS NULL" : "WHERE id = ?"
+    if let rootPath = workspaceRootPath {
+      guard !rootPath.isEmpty else { throw HarnessStoreError.invalidWorkspaceRootPath }
+      try db.run(
+        """
+        UPDATE conversations
+        SET workspace_root_path = ?, closed_at = ?, close_origin = ?, closed_title = ?
+        \(whereClause)
+        """,
+        [
+          .text(rootPath),
+          Self.instant(closure.closedAt),
+          .text(closure.origin.rawValue),
+          Self.text(closure.title),
+          .text(id),
+        ]
+      )
+      return
+    }
+    try db.run(
+      """
+      UPDATE conversations
+      SET closed_at = ?, close_origin = ?, closed_title = ?
+      \(whereClause)
+      """,
+      [
+        Self.instant(closure.closedAt),
+        .text(closure.origin.rawValue),
+        Self.text(closure.title),
+        .text(id),
+      ]
+    )
+  }
+
+  func markOpened(id: String) throws {
+    try db.run(
+      """
+      UPDATE conversations
+      SET closed_at = NULL, close_origin = NULL, closed_title = NULL
+      WHERE id = ?
+      """,
+      [.text(id)]
+    )
+  }
+
+  func deleteConversation(id: String) throws {
+    try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+  }
+
+  func pruneClosedConversations(holding: Set<String>, limit: Int) throws -> Int {
+    let cap = max(0, limit)
+    let closedIds = try db.select(
+      """
+      SELECT id FROM conversations
+      WHERE closed_at IS NOT NULL
+      ORDER BY closed_at DESC, updated_at DESC, id DESC
+      """,
+      []
+    ) { $0.text(at: 0) ?? "" }
+
+    var kept = 0
+    var toDelete: [String] = []
+    for id in closedIds where !holding.contains(id) {
+      if kept < cap {
+        kept += 1
+      } else {
+        toDelete.append(id)
+      }
+    }
+    for id in toDelete {
+      try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+    }
+    return toDelete.count
+  }
+
+  func appendInputHistory(cwd: String, text: String, createdAt: Date, limit: Int) throws -> Bool {
+    let cap = max(0, limit)
+    if cap == 0 {
+      try db.run("DELETE FROM input_history WHERE cwd = ?", [.text(cwd)])
+      return false
+    }
+    let latest = try db.select(
+      "SELECT text FROM input_history WHERE cwd = ? ORDER BY id DESC LIMIT 1",
+      [.text(cwd)]
+    ) { $0.text(at: 0) }.first.flatMap { $0 }
+    if latest == text { return false }
+
+    try db.run(
+      "INSERT INTO input_history (cwd, text, created_at) VALUES (?, ?, ?)",
+      [.text(cwd), .text(text), Self.instant(createdAt)]
+    )
+    try db.run(
+      """
+      DELETE FROM input_history
+      WHERE cwd = ? AND id NOT IN (
+        SELECT id FROM input_history WHERE cwd = ? ORDER BY id DESC LIMIT ?
+      )
+      """,
+      [.text(cwd), .text(cwd), .integer(Int64(cap))]
+    )
+    return true
+  }
+
+  func upsertModelCache(
+    kind: HarnessAgentKind,
+    choice: HarnessModelChoice,
+    updatedAt: Date
+  ) throws {
+    let optionsJSON = try encodeJSON(choice.options)
+    try db.run(
+      """
+      INSERT INTO model_caches (kind, config_id, current_value, options_json, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(kind) DO UPDATE SET
+        config_id = excluded.config_id,
+        current_value = excluded.current_value,
+        options_json = excluded.options_json,
+        updated_at = excluded.updated_at
+      """,
+      [
+        .text(kind.rawValue),
+        .text(choice.configId),
+        .text(choice.currentValue),
+        .text(optionsJSON),
+        Self.instant(updatedAt),
+      ]
+    )
+  }
+
+  private func encodeJSON<T: Encodable>(_ value: T) throws -> String {
+    let data = try encoder.encode(value)
+    guard let json = String(bytes: data, encoding: .utf8) else {
+      throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")
+    }
+    return json
+  }
+
+  static func instant(_ date: Date) -> SQLiteValue {
+    .integer(HarnessConversationPersistence.millis(date))
+  }
+
+  static func text(_ value: String?) -> SQLiteValue {
+    value.map(SQLiteValue.text) ?? .null
+  }
+
+  static func corrupt(_ message: String) -> SQLiteError {
+    SQLiteError(code: SQLITE_CORRUPT, message: message)
+  }
+}

@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 制御 API（外部 → Orbe）
@@ -177,6 +177,8 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 `orbe-mcp` 実行ターゲット（GhosttyKit/AppKit 非依存）。MCP stdio を喋りツール定義を保持し、tools/call を control.sock へ転送する薄い層——ツールの反復に Orbe 本体の再ビルド/再起動が要らない。応答はそのまま本文に出し、control のエラーは code を落として `isError` の文言に畳む（ツール説明はコード番号でなく文言で案内する）。ツール説明が導線を持つ——エージェントに問うなら `prompt_agent`、生の入力は `send_text`＋`send_key`、特殊な待ち（`spawn_agent` に `prompt` を添えて起こした後の結果待ちなど）だけ `wait_for_event`。codex への最初の入力は、起こした直後のタブへ送らず `spawn_agent` の `prompt` に添える。普段のツールのうち、状態を変えず（Orbe の状態もファイルも書かず、プロセスも起こさない）、待たずに返り、タブの画面の中身を返さないもの——workspace・タブ・agent・タスク・自動化・回の記録・候補・ボードのウィジェットの一覧と寿命ログ——は MCP の注釈 `readOnlyHint: true` を持ち、ほかのツールは注釈を何も持たない。注釈で承認の要否を決めるクライアント（codex）は、`readOnlyHint` を持つツールの呼び出しに承認を求めない。`readOnlyHint` の無いツールにも `destructiveHint` と `openWorldHint` がどちらも偽なら承認を求めないので、状態を変えるツールに事実どおりの注釈を付けると、その呼び出しへの承認が消える。状態を変える呼び出しへの承認を保つため、申告するのは状態を変えないことだけにする。タブの画面（`get_tab_text`）は、どの workspace のタブの中身も返すので、承認を求めるままにする。長く待つツール（`wait_for_event`・`get_automation_trial`）に付けないのは、codex・claude が `readOnlyHint` を持つツールを並べて呼び、ブリッジは呼び出しに 1 件ずつ応えるので、後ろの呼び出しがクライアント側の時間切れで失敗するため。自動化の 9 動詞の説明は英語で、動詞の文（呼び方・引数・返すもの）に、定義と仕組みの説明の正本（`OrbeAutomationReference`。定義・自動化の一覧・回の記録・流し・止める・試走・試走の結果・候補の節）のうちその動詞が持ち主の節を続ける（定義は `set_automation`、一覧は `list_automations` のように）。ほかの動詞は持ち主の動詞を指すだけにする——`tools/list` は Orbe のプラグインが入ったすべての claude の文脈に載るので、同じ節を何度も載せない。定義の例の節は `orb automation --help` にだけ出し、MCP の説明には載せない。claude は MCP のツールの説明を、ツールを探して読み込む既定の構成では 16,384 字、最初からすべて読み込む構成では 4,096 字で切るので、`set_automation` の説明は前者に余裕を持って収め、後者の構成では定義の節の途中から先が届かない——そのときは `orb automation --help` を読むよう、`set_automation` の動詞の文（説明の先頭にあり、後者の構成でも届く）が案内する。節は動詞名と引数名を書かず、定義と応答の JSON と振る舞いの規則だけを持つので、[`orb automation --help`](cli.md) も同じ節をそのまま出せる——説明のコピーを 2 つ持つと、欄名を照合しても意味の食い違いが残り、またコピーが古くなるため。
 
 環境に `ORBE_RUN_TOKEN`（裏で動く agent の回の札）があれば、`ORBE_RUN_TOOLS` に並んだその回の道具だけを出し、呼び出しを札付きの `run_tool` に渡して、答えの塊をそのまま本文に、断った答えを `isError` にする。普段のツールは出さない（→ [background](../platform/background.md#非対話の-agent)）。
+
+第 1 引数が `--relay` の場合（`orbe-mcp --relay <socketPath>`）は、`control.sock` の解決・`codex` の位置引数判定・`ORBE_RUN_TOKEN`・`ORBE_TAB` を一切評価せず、stdio と指定された Unix ドメインソケット間の常設 1 接続の透過双方向バイト中継として動作する。`stdin` EOF ではソケットの書き込み側を `shutdown(SHUT_WR)` して残りの応答を `stdout` へ書き切り、上流・下流の I/O エラー（`stdout` の `EPIPE` を除く）は stderr へ出して終了コード 1、引数不正は終了コード 2 で終了する。ハーネス実行層の 4 ツール MCP サーバーへの接続に用いる（→ [agent/harness](../agent/harness.md#mcp-透過中継とソケット契約)）。
 
 配布は `.app` 同梱とエージェントプラグインで行う。`orbe-mcp` は `.app` に同梱され、タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながり、`ORBE_TAB` を呼び出し元として封筒に載せる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
 

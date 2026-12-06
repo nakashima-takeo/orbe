@@ -1,0 +1,222 @@
+import Foundation
+
+enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
+  case human
+  case skill
+  case childDone
+  case childFailed
+  case childQuestion
+  case fromParent
+  case userAnswer
+  case notice
+}
+
+struct HarnessDelivery: Codable, Equatable, Sendable {
+  let kind: HarnessDeliveryKind
+  let summary: String
+  let shown: String
+  let text: String
+}
+
+/// `delivered` エントリに記録する配信要約（プロンプト本文 `text` は除外する）。
+struct HarnessDeliveredItem: Codable, Equatable, Sendable {
+  let kind: HarnessDeliveryKind
+  let summary: String
+  let shown: String
+
+  init(kind: HarnessDeliveryKind, summary: String, shown: String) {
+    self.kind = kind
+    self.summary = summary
+    self.shown = shown
+  }
+
+  init(from delivery: HarnessDelivery) {
+    self.kind = delivery.kind
+    self.summary = delivery.summary
+    self.shown = delivery.shown
+  }
+}
+
+enum HarnessCancelCause: String, Codable, Equatable, Sendable {
+  case interrupt
+  case exit
+}
+
+enum HarnessWait: Hashable, Equatable, Sendable {
+  case child(String)
+  case parent
+  case user(String)
+}
+
+enum HarnessToolEntryStatus: String, Codable, Equatable, Sendable {
+  case pending
+  case inProgress = "in_progress"
+  case completed
+  case failed
+  case unknown
+
+  init(acpStatus: HarnessACPToolStatus) {
+    switch acpStatus {
+    case .pending: self = .pending
+    case .inProgress: self = .inProgress
+    case .completed: self = .completed
+    case .failed: self = .failed
+    case .unknown: self = .unknown
+    }
+  }
+}
+
+struct HarnessToolEntry: Equatable, Sendable {
+  let id: String
+  var title: String
+  var kind: String?
+  var status: HarnessToolEntryStatus
+  var content: [HarnessACPToolContent]
+  var output: String
+}
+
+struct HarnessConnectedEntry: Equatable, Sendable {
+  let resumed: Bool
+  let agent: String
+  let version: String
+  let role: String?
+  let roleSource: HarnessRoleSource?
+  let systemPromptDelivery: HarnessSystemPromptDelivery
+  let tools: [String]
+  let allowedSkills: [String]?
+  let allowedRoles: [String]?
+  let model: String?
+}
+
+struct HarnessAgentStartedEntry: Equatable, Sendable {
+  let child: String
+  let childKind: HarnessAgentKind
+  let role: String
+  let roleSource: HarnessRoleSource
+  let skill: String?
+  let group: String?
+  let model: String?
+  let assigned: Bool
+}
+
+enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
+  case interrupted
+  case skillUnavailable = "skill-unavailable"
+  case roleUnavailable = "role-unavailable"
+  case roleSkillUnavailable = "role-skill-unavailable"
+}
+
+enum HarnessGroupWaitingFor: Equatable, Sendable {
+  case turnEnd
+  case sessions([String])
+}
+
+enum HarnessModelEventResult: String, Codable, Equatable, Sendable {
+  case switched
+  case rejected
+  case listed
+  case fallback
+}
+
+struct HarnessModelEntry: Equatable, Sendable {
+  let result: HarnessModelEventResult
+  let requested: String?
+  let current: String?
+  let options: [HarnessACPSelectOption]
+  let error: String?
+}
+
+enum HarnessTurnOutcome: Equatable, Sendable {
+  case completed(waits: [HarnessWait], reportedTo: String?, held: Bool)
+  case cancelled(cause: HarnessCancelCause)
+  case failed(reason: String, waits: [HarnessWait])
+}
+
+enum HarnessBoundary: Equatable, Sendable {
+  case outcome(HarnessTurnOutcome)
+  case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
+}
+
+/// 追記専用の確定トランスクリプトエントリ（22 種）。`entryType` は DB の `entry_type` 列と一致する。
+enum HarnessEntry: Equatable, Sendable {
+  case message(text: String)
+  case thought(text: String)
+  case tool(HarnessToolEntry)
+  case toolContent(id: String, title: String, content: [HarnessACPToolContent])
+  case connected(HarnessConnectedEntry)
+  case released(exited: Bool)
+  case delivered(items: [HarnessDeliveredItem])
+  case undelivered(items: [HarnessDelivery])
+  case skillAccepted(skill: String, args: String?)
+  case agentStarted(HarnessAgentStartedEntry)
+  case agentResumed(child: String, childKind: HarnessAgentKind, group: String?)
+  case askParentAccepted(question: String)
+  case askUserAccepted(question: String, questions: [HarnessUserQuestion])
+  case userAnswered(question: String, answers: [String])
+  case toolRejected(tool: String, error: String, reason: HarnessToolRejectReason?)
+  case autoApproved(title: String)
+  case groupHeld(group: String, waitingFor: HarnessGroupWaitingFor)
+  case groupDelivered(group: String, children: [String])
+  case model(HarnessModelEntry)
+  case deadlock(waitingChildren: [String])
+  case outcome(HarnessTurnOutcome)
+  case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
+
+  var entryType: String {
+    switch self {
+    case .message: "message"
+    case .thought: "thought"
+    case .tool: "tool"
+    case .toolContent: "tool-content"
+    case .connected: "connected"
+    case .released: "released"
+    case .delivered: "delivered"
+    case .undelivered: "undelivered"
+    case .skillAccepted: "skill-accepted"
+    case .agentStarted: "agent-started"
+    case .agentResumed: "agent-resumed"
+    case .askParentAccepted: "ask-parent-accepted"
+    case .askUserAccepted: "ask-user-accepted"
+    case .userAnswered: "user-answered"
+    case .toolRejected: "tool-rejected"
+    case .autoApproved: "auto-approved"
+    case .groupHeld: "group-held"
+    case .groupDelivered: "group-delivered"
+    case .model: "model"
+    case .deadlock: "deadlock"
+    case .outcome: "outcome"
+    case .cancelled: "cancelled"
+    }
+  }
+
+  var advancesToolEpoch: Bool {
+    switch self {
+    case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,
+      .toolRejected:
+      true
+    default:
+      false
+    }
+  }
+}
+
+/// 確定前の進行中エントリ（実行中ツール + 進行中発話）。
+enum HarnessPendingEntry: Equatable, Sendable {
+  case tool(HarnessToolEntry)
+  case message(text: String)
+  case thought(text: String)
+}
+
+/// セッション状態（保持せず都度導出する 10 値）。
+enum HarnessSessionState: String, Equatable, Sendable {
+  case connecting
+  case working
+  case permission
+  case waitingUser
+  case waitingParent
+  case waitingChild
+  case done
+  case cancelled
+  case failed
+  case idle
+}
