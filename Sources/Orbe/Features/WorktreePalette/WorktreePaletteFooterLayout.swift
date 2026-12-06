@@ -9,24 +9,23 @@ struct WorktreePaletteFooterLayout: Layout {
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     guard !subviews.isEmpty else { return .zero }
-    let widths = resolveWidths(subviews: subviews, proposal: proposal)
+    let widths = resolveWidths(subviews: subviews, availableWidth: proposal.width)
     let total = totalWidth(widths)
     let height =
       zip(subviews, widths).map { subview, width in
-        subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height
+        subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
       }.max() ?? 0
     if let proposed = proposal.width, proposed.isFinite {
-      return CGSize(width: max(proposed, total), height: proposal.height ?? height)
+      return CGSize(width: max(proposed, total), height: height)
     }
-    return CGSize(width: total, height: proposal.height ?? height)
+    return CGSize(width: total, height: height)
   }
 
   func placeSubviews(
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
   ) {
     guard !subviews.isEmpty else { return }
-    let widths = resolveWidths(
-      subviews: subviews, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    let widths = resolveWidths(subviews: subviews, availableWidth: bounds.width)
     let slack = max(0, bounds.width - totalWidth(widths))
     let firstTrailing = subviews.indices.first { widths[$0] > 0 && subviews[$0].priority > 0 }
     var x = bounds.minX
@@ -49,14 +48,12 @@ struct WorktreePaletteFooterLayout: Layout {
     }
   }
 
-  private func resolveWidths(subviews: Subviews, proposal: ProposedViewSize) -> [CGFloat] {
-    guard let available = proposal.width, available.isFinite else {
-      return subviews.map {
-        $0.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)).width
-      }
+  private func resolveWidths(subviews: Subviews, availableWidth: CGFloat?) -> [CGFloat] {
+    guard let available = availableWidth, available.isFinite else {
+      return subviews.map { $0.sizeThatFits(.unspecified).width }
     }
     var widths = subviews.map {
-      $0.sizeThatFits(ProposedViewSize(width: 0, height: proposal.height)).width
+      $0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width
     }
     var nonEmpty = widths.count { $0 > 0 }
     var remaining = available - totalWidth(widths)
@@ -73,7 +70,7 @@ struct WorktreePaletteFooterLayout: Layout {
       guard budget > 0 else { continue }
       let target = widths[index] + budget
       let measured = subviews[index].sizeThatFits(
-        ProposedViewSize(width: target, height: proposal.height)
+        ProposedViewSize(width: target, height: nil)
       ).width
       if widths[index] == 0 {
         guard measured > 0, measured <= budget + 1e-6 else { continue }
