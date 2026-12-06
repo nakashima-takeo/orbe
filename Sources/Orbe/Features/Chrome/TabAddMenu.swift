@@ -169,6 +169,7 @@ struct TabAddMenuCard: View {
         .fill(selected ? Color.theme.selectionFill : Color.clear)
     )
     .opacity(enabled ? 1 : Theme.Opacity.disabled)
+    // 無効行もタップを受けて背景幕の閉じる判定へ流さない（抑止は model.activate が担う）。
     .contentShape(Rectangle())
     .onTapGesture { model.activate(at: index) }
     .onHover { if $0 { model.select(at: index) } }
