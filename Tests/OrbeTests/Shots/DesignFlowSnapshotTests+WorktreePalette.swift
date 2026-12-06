@@ -178,7 +178,7 @@ extension DesignFlowSnapshotTests {
             _ = WorktreePaletteFieldKeys.handle(KeyInput(.upArrow), model: palette)
           }
         ),
-        ("toggle_return", { palette.submit() }),
+        ("toggle_return", field(palette, .return)),
       ])
   }
 

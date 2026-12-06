@@ -4,7 +4,9 @@ import SwiftUI
 /// 入力欄が受けるキー（一覧とベースを選ぶ画面）。握らないキーは焦点が入力欄から外へ逃げ、↑↓ と打鍵が
 /// 効かなくなるので、⇥・⇧⇥ はどの画面でも捕捉する。矢印は単一の catch-all で ⌘ 有無を分ける
 /// （bare ハンドラが ⌘↑ を食う不確実性を構造で排除する共通規約）。入力ロック中はどれも握り潰す。
-/// ↵ は入力欄の確定（`submit`）が受け、左レールの間は一覧へ移る。`⌘I` はどの画面でも捕捉し、効くのは一覧だけ。
+/// 一覧とベースを選ぶ画面の ↵ は入力欄の確定（`submit`）が受ける。左レール・絞り込みチップの ↵ はここで消費し、
+/// AppKit の `NSTextField` 確定による検索語の全選択を防ぐ（IME 変換確定の ↵ は `OrbeWindow.sendEvent` が
+/// field editor へ直送するため届かない）。`⌘I` はどの画面でも捕捉し、効くのは一覧だけ。
 enum WorktreePaletteFieldKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.mode {
@@ -48,7 +50,8 @@ enum WorktreePaletteFieldKeys {
     case .tab: model.cycleTarget()
     case .escape: model.onDismiss()
     case .leftArrow, .backtab: break
-    case .return where !press.modifiers.isEmpty: break
+    case .return:
+      if press.modifiers.isEmpty, !press.isRepeat { model.focusList() }
     default: return .ignored
     }
     return .handled
@@ -78,8 +81,8 @@ enum WorktreePaletteFieldKeys {
       }
     case .space where press.modifiers.isEmpty:
       if !press.isRepeat { model.toggleFocusedFilter() }
-    case .return where !press.modifiers.isEmpty:
-      break
+    case .return:
+      if press.modifiers.isEmpty, !press.isRepeat { model.toggleFocusedFilter() }
     case .tab:
       model.cycleTarget()
     case .backtab:
