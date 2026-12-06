@@ -41,10 +41,11 @@ final class SurfaceView: NSView {
   private var windowObservers: [NSObjectProtocol] = []
   /// 所属タブ。シェルが報告した事実（タイトル・cwd）と閉鎖要求の通知先。
   weak var tab: TerminalTab?
+  var suppressTitleNotification = false
   /// シェルが報告するタイトル（OSC 0/2）。タブ表示に使う。
   var title: String = "" {
     didSet {
-      if title != oldValue { tab?.titleChanged() }
+      if !suppressTitleNotification, title != oldValue { tab?.titleChanged() }
     }
   }
   /// シェルが OSC 7 で報告した現在の cwd（永続の保存値）。

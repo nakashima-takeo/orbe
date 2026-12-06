@@ -24,8 +24,9 @@ extension WindowController {
   ) -> OpenedTab? {
     guard workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex)
-    let group = group(for: initialCwd, in: workspaces[workspaceIndex])
-    let tab = wire(TerminalTab(cwd: initialCwd, group: group, command: command, env: env))
+    let ws = workspaces[workspaceIndex]
+    let group = group(for: initialCwd, in: ws)
+    let tab = wire(TerminalTab(cwd: initialCwd, group: group, command: command, env: env), in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selects: selects)
   }
 

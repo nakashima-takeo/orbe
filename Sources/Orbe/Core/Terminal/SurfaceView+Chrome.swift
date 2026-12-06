@@ -2,6 +2,13 @@ import AppKit
 
 /// chrome キー（Keybindings が先取りした ChromeAction）を surface 操作・ウィンドウ操作へ振り分ける。
 extension SurfaceView {
+  /// セッション終了・切替時に `didSet` の通知を出さず `title` を空へ戻す。
+  func clearTitleSilently() {
+    suppressTitleNotification = true
+    defer { suppressTitleNotification = false }
+    title = ""
+  }
+
   func perform(_ action: ChromeAction) {
     // window コマンドは単一ソース mapping で一本化（面の経路・window レベル経路が共有）。
     // availableWithoutTabs のコマンドは surface 在席時も root が先に消費するためここへは来ないが、

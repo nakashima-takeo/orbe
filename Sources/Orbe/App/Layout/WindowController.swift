@@ -70,6 +70,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   // chrome 更新の coalesce 状態。高頻度 report でも runloop tick 単位に 1 回へ間引く。
   private var chromeDirty = false
   private var chromeFlushScheduled = false
+  var lastEmittedTitles: [Int: String] = [:]
+  private(set) var sessionTitleTracker: AgentSessionTitleTracker?
   // 設定の in-memory SSOT（global 層）。パレット・control・opacity 系・AgentLauncher の default 解決が読む。
   let settingsStore = SettingsStore()
   // タスク一覧の唯一の正。制御 API と画面が同じ変異メソッドを呼び、変異ごとに tasks.json へ即時保存される。
@@ -163,6 +165,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     store = SessionStore()  // 実体の populate は super.init 後（wire に self が要る）
     optionHold = OptionHoldMonitor(window: window)
     super.init()
+    sessionTitleTracker = makeSessionTitleTracker()
     wireOptionHold()
     wireBrowser()
 
@@ -219,7 +222,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     window.center()
   }
 
-  deinit { stopBrowserSession() }
+  deinit {
+    sessionTitleTracker?.stop()
+    stopBrowserSession()
+  }
 
   /// chrome（StatusRow・SwiftUI ルート）からの操作コールバック配線。
   private func wireChromeCallbacks() {
@@ -273,10 +279,11 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   /// タブ（TerminalTab）に上位への通知クロージャを配線する。生成は呼び出し側。
   /// 制御チャネル（WindowController+Control）も使うため internal。
-  func wire(_ tab: TerminalTab) -> TerminalTab {
+  func wire(_ tab: TerminalTab, in ws: Workspace) -> TerminalTab {
+    lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: ws.rootPath)
     tab.onClose = { [weak self, weak tab] origin in self?.closeTab(tab, origin: origin) }
-    tab.onTitleChange = { [weak self] in self?.refreshChrome() }
-    tab.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
+    tab.onTitleChange = { [weak self, weak tab, weak ws] in self?.tabDidChangeTitle(tab, in: ws) }
+    tab.onPwdChange = { [weak self, weak tab, weak ws] in self?.tabDidReportPwd(tab, in: ws) }
     tab.onAgentStateChange = { [weak self] in
       self?.consumeVisibleTabDone()
       self?.refreshChrome()
@@ -328,13 +335,15 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
     refreshWorktreeAgents()  // タスク画面の agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
+    syncSessionTitles()
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
   /// タブを移し（アクティブ workspace の順が変わったときだけ打ちかけの改名を畳む）、content を照合し、行の cwd 表示を
   /// 更新し、永続保存を予約する。
-  private func tabDidReportPwd(_ tab: TerminalTab?) {
+  private func tabDidReportPwd(_ tab: TerminalTab?, in workspace: Workspace?) {
     guard let tab else { return }
+    if let workspace { emitDisplayTitleIfNeeded(for: tab, in: workspace) }
     let key = GitWorktreeRoot.root(of: tab.cwd)
     guard key != tab.groupKey else {
       refreshChrome()

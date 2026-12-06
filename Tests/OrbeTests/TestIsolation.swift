@@ -198,6 +198,14 @@ enum TestIsolation {
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
 
+    // エージェント会話名のローカル記録根。ディレクトリ実体は作らず未作成 URL を向ける
+    // （`TestIsolationTests.testCaseDirIsFreshForEachTest` の直下エントリ検証を保つ）。
+    let sessionTitles = dir.appendingPathComponent("agent-session-titles", isDirectory: true)
+    AgentSessionTitleReader.rootsOverride = AgentSessionTitleReader.Roots(
+      claudeProjectsDir: sessionTitles.appendingPathComponent("claude-projects", isDirectory: true),
+      codexSessionIndexURL: sessionTitles.appendingPathComponent("codex-session-index.jsonl"),
+      agyAnnotationsDir: sessionTitles.appendingPathComponent("agy-annotations", isDirectory: true))
+
     // ghostty の user 層。ファイルは作らない＝不在なので読まれない。テストが層を立てるときは
     // ここへ書くので、他と同じく caseDir の下に置く（書いた中身がテスト終了の削除に乗る）。
     Config.userFileURLOverride = dir.appendingPathComponent("ghostty-user.conf")
