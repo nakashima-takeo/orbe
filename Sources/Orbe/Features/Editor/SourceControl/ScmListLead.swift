@@ -55,32 +55,12 @@ final class ScmListLead: SurfaceZone {
         ZoneBox(
           frame: CGRect(x: 0, y: band, width: width, height: line), fill: Ink.editorDiffFoldLine)),
     ]
-    func label(_ run: ZoneTextRun, x: CGFloat, top: CGFloat, height: CGFloat) {
-      let baseline = PrCommentStyle.baseline(top: top, height: height, font: run.font)
-      elements.append(.text(ZoneTextLine(origin: CGPoint(x: x, y: baseline), runs: [run])))
-    }
-    var x = Size.editorScmBandLeading
-    let title = L10n.string(
-      section == .staged ? .editorScmListStaged : .editorScmListChanges, language)
-    let titleInk = section == .staged ? Ink.accentBright : Ink.textPrimary
-    label(
-      ZoneTextRun(title, font: Fonts.editorScmBand, color: titleInk), x: x, top: 0, height: band)
-    x += DiffHeaderPicture.width(title, Fonts.editorScmBand) + Size.editorScmBandGap
-    let count = L10n.format(
-      files.count == 1 ? .editorScmListFilesOne : .editorScmListFilesOther, language, files.count)
-    label(
-      ZoneTextRun(count, font: Fonts.editorScmBandCount, color: Ink.editorTertiary), x: x, top: 0,
-      height: band)
-    var right = width - Size.editorScmBandTrailing
-    for button in buttons(current, language).reversed() {
-      let buttonWidth = Self.width(of: button)
-      right -= buttonWidth
-      let rect = CGRect(
-        x: right, y: (band - Size.editorTextButton) / 2, width: buttonWidth,
-        height: Size.editorTextButton)
-      append(button, at: rect, to: &elements)
-      right -= Size.editorScmBandGap
-    }
+    let buttonsLeft = appendBandButtons(
+      current, language: language, width: width, band: band, to: &elements)
+    let labelLimit =
+      buttonsLeft.map { $0 - Size.editorScmBandGap } ?? (width - Size.editorScmBandTrailing)
+    appendBandLabels(
+      fileCount: files.count, language: language, band: band, limit: labelLimit, to: &elements)
     guard files.isEmpty else {
       return ZonePicture(height: height, layers: [(.zero, ZoneLayer(elements: elements))])
     }
@@ -88,9 +68,9 @@ final class ScmListLead: SurfaceZone {
     let lineHeight = font.pointSize * Fonts.editorDiffNoticeLineHeight
     let empty = L10n.string(
       section == .staged ? .editorScmListEmptyStaged : .editorScmListEmptyChanges, language)
-    label(
+    appendLabel(
       ZoneTextRun(empty, font: font, color: Ink.editorMuted), x: Size.editorDiffNoticePadX,
-      top: height + Size.editorDiffNoticePadY, height: lineHeight)
+      top: height + Size.editorDiffNoticePadY, height: lineHeight, to: &elements)
     let total = height + Size.editorDiffNoticePadY * 2 + lineHeight
     elements.append(
       .box(
@@ -98,6 +78,69 @@ final class ScmListLead: SurfaceZone {
           frame: CGRect(x: 0, y: total - line, width: width, height: line),
           fill: Ink.editorDiffFoldLine)))
     return ZonePicture(height: total, layers: [(.zero, ZoneLayer(elements: elements))])
+  }
+
+  private func appendLabel(
+    _ run: ZoneTextRun, x: CGFloat, top: CGFloat, height: CGFloat, to elements: inout [ZoneElement]
+  ) {
+    let baseline = PrCommentStyle.baseline(top: top, height: height, font: run.font)
+    elements.append(.text(ZoneTextLine(origin: CGPoint(x: x, y: baseline), runs: [run])))
+  }
+
+  private func appendBandButtons(
+    _ current: ScmChanges, language: Language, width: CGFloat, band: CGFloat,
+    to elements: inout [ZoneElement]
+  ) -> CGFloat? {
+    var right = width - Size.editorScmBandTrailing
+    var buttonsLeft: CGFloat?
+    for button in buttons(current, language).reversed() {
+      let buttonWidth = Self.width(of: button)
+      let x = right - buttonWidth
+      guard x >= Size.editorScmBandLeading else { break }
+      let rect = CGRect(
+        x: x, y: (band - Size.editorTextButton) / 2, width: buttonWidth,
+        height: Size.editorTextButton)
+      append(button, at: rect, to: &elements)
+      buttonsLeft = x
+      right = x - Size.editorScmBandGap
+    }
+    return buttonsLeft
+  }
+
+  private func appendBandLabels(
+    fileCount: Int, language: Language, band: CGFloat, limit: CGFloat,
+    to elements: inout [ZoneElement]
+  ) {
+    let leading = Size.editorScmBandLeading
+    let gap = Size.editorScmBandGap
+    let available = limit - leading
+    guard available > 0 else { return }
+    let title = L10n.string(
+      section == .staged ? .editorScmListStaged : .editorScmListChanges, language)
+    let titleInk = section == .staged ? Ink.accentBright : Ink.textPrimary
+    let titleWidth = DiffHeaderPicture.width(title, Fonts.editorScmBand)
+    let count = L10n.format(
+      fileCount == 1 ? .editorScmListFilesOne : .editorScmListFilesOther, language, fileCount)
+    let countWidth = DiffHeaderPicture.width(count, Fonts.editorScmBandCount)
+    if titleWidth + gap + countWidth <= available {
+      appendLabel(
+        ZoneTextRun(title, font: Fonts.editorScmBand, color: titleInk), x: leading, top: 0,
+        height: band, to: &elements)
+      appendLabel(
+        ZoneTextRun(count, font: Fonts.editorScmBandCount, color: Ink.editorTertiary),
+        x: leading + titleWidth + gap, top: 0, height: band, to: &elements)
+    } else if titleWidth <= available {
+      appendLabel(
+        ZoneTextRun(title, font: Fonts.editorScmBand, color: titleInk), x: leading, top: 0,
+        height: band, to: &elements)
+    } else {
+      let truncated = Self.tailTruncated(title, font: Fonts.editorScmBand, width: available)
+      if !truncated.isEmpty {
+        appendLabel(
+          ZoneTextRun(truncated, font: Fonts.editorScmBand, color: titleInk), x: leading, top: 0,
+          height: band, to: &elements)
+      }
+    }
   }
 
   func zone(_ event: ZoneEvent) {
@@ -166,6 +209,24 @@ final class ScmListLead: SurfaceZone {
     let icon = button.glyph == nil ? 0 : Size.editorScmBandGlyph + Size.editorTextButtonGap
     return Size.editorTextButtonPadX * 2 + icon
       + DiffHeaderPicture.width(button.title, Fonts.editorTextButton)
+  }
+
+  /// `string` が幅 `width` に収まらなければ末尾を省いて「…」を付ける（書記素クラスタ境界で切る）。
+  /// 1 字も残せなければ「…」だけ、「…」も収まらなければ空文字列。
+  private static func tailTruncated(_ string: String, font: NSFont, width: CGFloat) -> String {
+    guard DiffHeaderPicture.width(string, font) > width else { return string }
+    let ends = Array(string.indices.dropFirst())
+    let fits = { (count: Int) in
+      DiffHeaderPicture.width(String(string[..<ends[count - 1]]) + "…", font) <= width
+    }
+    var low = 0
+    var high = ends.count
+    while low < high {
+      let mid = (low + high + 1) / 2
+      if fits(mid) { low = mid } else { high = mid - 1 }
+    }
+    if low > 0 { return String(string[..<ends[low - 1]]) + "…" }
+    return DiffHeaderPicture.width("…", font) <= width ? "…" : ""
   }
 
   /// テキストボタン（高さ 22・左右 7・角丸 6・任意のアイコン 12 と間隔 5・文字 11.5。通常時は text.secondary、ホバー時は背景

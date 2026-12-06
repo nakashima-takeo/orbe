@@ -206,6 +206,88 @@ extension SourceControlPaneTests {
     XCTAssertEqual(fresh.scm.selection, .section(.staged), "初回構築後に保留していた一覧行が選ばれる")
   }
 
+  /// 区分の一覧の先頭の帯（`ScmListLead`）は、狭幅でも左のタイトル・件数と右寄せボタン群が重ならず枠内に収まる。
+  func testScmListLeadNeverOverlapsLabelsAndButtonsAtNarrowWidths() {
+    var entries: [String: GitStatus.Entry] = [:]
+    for i in 0..<12 {
+      entries["file\(i).swift"] = GitStatus.Entry(staged: .modified, unstaged: .modified)
+    }
+    let changes = ScmChanges.build(
+      GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+    for language in [Language.ja, .en] {
+      for section in ScmSection.allCases {
+        let lead = ScmListLead(
+          section: section, changes: { changes }, language: { language }, perform: { _ in },
+          showAll: {})
+        for width: CGFloat in [120, 200, 260, 320, 380, 420, 450, 500, 600] {
+          assertLeadHasNoOverlap(lead, width: width, context: "\(language) \(section) w=\(width)")
+        }
+      }
+    }
+
+    let jaChanges = ScmListLead(
+      section: .changes, changes: { changes }, language: { .ja }, perform: { _ in }, showAll: {})
+    let wide = leadSnapshot(jaChanges, width: 600)
+    XCTAssertEqual(wide.labels.map(\.text), ["未ステージの変更のみ表示", "12 ファイル"])
+    XCTAssertEqual(wide.buttons.count, 3)
+    let medium = leadSnapshot(jaChanges, width: 420)
+    XCTAssertEqual(medium.labels.map(\.text), ["未ステージの変更のみ表示"])
+    XCTAssertEqual(medium.buttons.count, 3)
+    let narrow = leadSnapshot(jaChanges, width: 320)
+    XCTAssertEqual(narrow.buttons.count, 3)
+    XCTAssertEqual(narrow.labels.count, 1)
+    XCTAssertTrue(narrow.labels[0].text.hasSuffix("…"), "320pt ではタイトル末尾が省略される")
+  }
+
+  private struct LeadLabel {
+    let minX: CGFloat
+    let maxX: CGFloat
+    let text: String
+  }
+
+  private func leadSnapshot(_ lead: ScmListLead, width: CGFloat) -> (
+    labels: [LeadLabel], buttons: [CGRect]
+  ) {
+    let elements = lead.picture(width: width).layers.flatMap { $0.layer.elements }
+    let buttons = elements.compactMap { element -> CGRect? in
+      if case .button(let button) = element { return button.frame }
+      return nil
+    }.sorted { $0.minX < $1.minX }
+    let labels = elements.compactMap { element -> LeadLabel? in
+      guard case .text(let line) = element, let run = line.runs.first else { return nil }
+      guard !buttons.contains(where: { $0.minX <= line.origin.x && line.origin.x <= $0.maxX })
+      else { return nil }
+      let textWidth = DiffHeaderPicture.width(run.string, run.font)
+      return LeadLabel(minX: line.origin.x, maxX: line.origin.x + textWidth, text: run.string)
+    }.sorted { $0.minX < $1.minX }
+    return (labels, buttons)
+  }
+
+  private func assertLeadHasNoOverlap(_ lead: ScmListLead, width: CGFloat, context: String) {
+    let gap = Theme.Layout.editorScmBandGap
+    let leading = Theme.Layout.editorScmBandLeading
+    let trailing = Theme.Layout.editorScmBandTrailing
+    let snap = leadSnapshot(lead, width: width)
+    for (i, frame) in snap.buttons.enumerated() {
+      XCTAssertGreaterThanOrEqual(frame.minX, leading - 0.01, context)
+      XCTAssertLessThanOrEqual(frame.maxX, width - trailing + 0.01, context)
+      if i > 0 {
+        XCTAssertLessThanOrEqual(
+          snap.buttons[i - 1].maxX + gap, frame.minX + 0.01, "ボタン同士が重ならない (\(context))")
+      }
+    }
+    let rightLimit = snap.buttons.first.map { $0.minX - gap } ?? (width - trailing)
+    for (i, label) in snap.labels.enumerated() {
+      XCTAssertGreaterThanOrEqual(label.minX, leading - 0.01, context)
+      XCTAssertLessThanOrEqual(
+        label.maxX, rightLimit + 0.5, "ラベル「\(label.text)」が右ボタン群と重ならない (\(context))")
+      if i > 0 {
+        XCTAssertLessThanOrEqual(
+          snap.labels[i - 1].maxX + gap, label.minX + 0.5, "タイトルと件数が重ならない (\(context))")
+      }
+    }
+  }
+
   /// `view` が何も描かない（全画素が透明）。
   private func isBlank(_ view: NSView) throws -> Bool {
     let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
