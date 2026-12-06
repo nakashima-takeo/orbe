@@ -1,0 +1,172 @@
+import Darwin
+import Foundation
+
+struct FakeACPConfig {
+  enum SystemPromptMode: String {
+    case standard
+    case antigravity
+  }
+
+  enum CLIStyle: String {
+    case claude
+    case codex
+    case agy
+  }
+
+  var noConnect = false
+  var noResume = false
+  var noSystemPrompt = false
+  var systemPromptMode: SystemPromptMode = .standard
+  var groupedModels = false
+  var ignoreSigterm = false
+  var spawnGrandchildPidFile: String?
+  var dumpEnvPath: String?
+  var dumpSessionPath: String?
+  var exitCode: Int32?
+  var startupStderr: String?
+  var cliStyle: CLIStyle = .claude
+
+  static func parse(_ arguments: [String]) -> FakeACPConfig {
+    var config = FakeACPConfig()
+    var index = 0
+    while index < arguments.count {
+      let arg = arguments[index]
+      let nextValue: () -> String? = {
+        guard index + 1 < arguments.count else { return nil }
+        index += 1
+        return arguments[index]
+      }
+      switch arg {
+      case "--no-connect": config.noConnect = true
+      case "--no-resume": config.noResume = true
+      case "--no-system-prompt": config.noSystemPrompt = true
+      case "--system-prompt-mode":
+        if let raw = nextValue(), let mode = SystemPromptMode(rawValue: raw) {
+          config.systemPromptMode = mode
+        }
+      case "--grouped-models": config.groupedModels = true
+      case "--ignore-sigterm": config.ignoreSigterm = true
+      case "--spawn-grandchild": config.spawnGrandchildPidFile = nextValue()
+      case "--dump-env": config.dumpEnvPath = nextValue()
+      case "--dump-session": config.dumpSessionPath = nextValue()
+      case "--exit-code":
+        if let raw = nextValue(), let code = Int32(raw) { config.exitCode = code }
+      case "--stderr": config.startupStderr = nextValue()
+      case "--cli-style":
+        if let raw = nextValue(), let style = CLIStyle(rawValue: raw) { config.cliStyle = style }
+      default:
+        break
+      }
+      index += 1
+    }
+    return config
+  }
+}
+
+struct MCPServerConfig {
+  let command: String
+  let args: [String]
+}
+
+final class FakeSession {
+  let id: String
+  let resumed: Bool
+  let cwd: String
+  let systemPrompt: Any?
+  let meta: Any?
+  let mcpServer: MCPServerConfig?
+  var model: String
+
+  private let cancelCondition = NSCondition()
+  private var cancelled = false
+
+  init(id: String, resumed: Bool, params: [String: Any], initialModel: String) {
+    self.id = id
+    self.resumed = resumed
+    self.cwd = params["cwd"] as? String ?? ""
+    self.systemPrompt = params["systemPrompt"]
+    self.meta = params["_meta"]
+    self.model = initialModel
+    if let servers = params["mcpServers"] as? [[String: Any]],
+      let first = servers.first,
+      let command = first["command"] as? String
+    {
+      self.mcpServer = MCPServerConfig(command: command, args: first["args"] as? [String] ?? [])
+    } else {
+      self.mcpServer = nil
+    }
+  }
+
+  func resetCancel() {
+    cancelCondition.lock()
+    cancelled = false
+    cancelCondition.unlock()
+  }
+
+  func markCancelled() {
+    cancelCondition.lock()
+    cancelled = true
+    cancelCondition.broadcast()
+    cancelCondition.unlock()
+  }
+
+  func waitForCancel() {
+    cancelCondition.lock()
+    while !cancelled { cancelCondition.wait() }
+    cancelCondition.unlock()
+  }
+}
+
+func invokeMCP(
+  config: MCPServerConfig,
+  method: String,
+  params: [String: Any]
+) -> [String: Any]? {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: config.command)
+  process.arguments = config.args
+  let inPipe = Pipe()
+  let outPipe = Pipe()
+  process.standardInput = inPipe
+  process.standardOutput = outPipe
+  process.standardError = FileHandle.nullDevice
+  do {
+    try process.run()
+  } catch {
+    return ["error": ["message": "spawn failed: \(error.localizedDescription)"]]
+  }
+
+  let messages: [[String: Any]] = [
+    [
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": [
+        "protocolVersion": "2025-06-18",
+        "capabilities": [String: Any](),
+        "clientInfo": ["name": "orbe-fake-acp", "version": "0.1.0"],
+      ],
+    ],
+    ["jsonrpc": "2.0", "method": "notifications/initialized"],
+    ["jsonrpc": "2.0", "id": 2, "method": method, "params": params],
+  ]
+  for message in messages {
+    if var data = try? JSONSerialization.data(withJSONObject: message) {
+      data.append(0x0A)
+      inPipe.fileHandleForWriting.write(data)
+    }
+  }
+  try? inPipe.fileHandleForWriting.close()
+
+  let rawOutput = outPipe.fileHandleForReading.readDataToEndOfFile()
+  process.waitUntilExit()
+
+  for slice in rawOutput.split(separator: 0x0A) {
+    if let obj = try? JSONSerialization.jsonObject(with: Data(slice)) as? [String: Any],
+      obj["id"] as? Int == 2
+    {
+      return obj
+    }
+  }
+  return nil
+}
