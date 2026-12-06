@@ -9,14 +9,16 @@ import XCTest
 /// 見出しはその区分の一覧を、ファイルの行はその個別を開く。個別を開いても、保持している一覧は、それが戻り先なら保つ。区分の
 /// 中身が替われば、出している一覧のファイルの列が追従し、区分を移ったファイルの個別は移った先の同じファイルの個別に替わる。
 /// 変更が 1 件も無くなると、本体の差分の表示は消える。一覧の見出しのパスと個別の見出しの「一覧」で、一覧と個別を行き来する。
-/// 行の無いファイルの個別は左の列で何も選ばない。区分の一覧の先頭の帯から一括操作を呼べる。
+/// 行の無いファイルの個別は左の列で何も選ばない。区分の一覧の先頭の帯から一括操作を呼べ、入るファイルが無い一括操作は
+/// 押せない姿で置く。
 ///
 /// 壊れると何が起きるか。Changes を出しても本体が空のまま。コミットのメッセージを打ち始めたのに、自動で出した一覧が焦点を
 /// 奪う。見出しを押しても一覧が出ない。個別から一覧へ戻ると位置と区画の状態が失われる（作り直される）。ステージした途端に
 /// 本体の差分が消える・ステージ前の差分が残る・左の列の選択が外れる・列がスクロールして、続けて押す位置がずれる。ステージした
 /// ファイルが一覧に残る。変更が無くなっても前の差分が本体に残る。一覧から個別へ入って戻ると、一覧が作り直されて位置を失う。
 /// 個別でステージしてから戻ると、別の一覧へ戻るか、ステージしたファイルが一覧に残る。行の無いファイルの個別から戻れない。
-/// 帯の「解除」を押しても何も起きない。
+/// 帯の「解除」を押しても何も起きない。「変更」が競合と中身だけ変わったサブモジュールだけのとき、帯の「ステージ」「破棄」が
+/// 押せそうに見えるのに、押しても何も起きない。
 extension SourceControlPaneTests {
   /// 上のバーで Changes を出すと、差分の表示が無ければ「変更」の一覧が本体に出て、「変更」の見出しが選ばれる。自動で出した
   /// 一覧は焦点を動かさない（メッセージ欄に入れた焦点はそのまま残る）。
@@ -210,5 +212,59 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { hosted.scm.changes.staged.isEmpty && hosted.scm.changes.changes.count == 2 },
       "ステージ済みのファイルがすべて「変更」へ移る")
+  }
+
+  /// 区分の一覧の先頭の帯の一括操作は、入るファイルが無ければ押せない姿（全体を `Opacity.disabled` に薄める）で置き、押す
+  /// 場所を置かない（押しても何もしない）。「変更」が競合と中身だけ変わったサブモジュールだけなら「破棄」「ステージ」の両方、
+  /// 中でコミットしたサブモジュールがあれば「ステージ」だけが押せる。
+  func testTheBandsBulkButtonsAreDisabledWithoutFilesToTake() {
+    typealias Band = (pressable: Set<ScmControl>, alphas: [String: CGFloat])
+    func band(_ entries: [String: GitStatus.Entry]) -> Band {
+      let changes = ScmChanges.build(
+        GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
+      var performed: [ScmControl] = []
+      let lead = ScmListLead(
+        section: .changes, changes: { changes }, language: { .en },
+        perform: { performed.append($0) })
+      let elements = lead.picture(width: 600).layers.flatMap { $0.layer.elements }
+      let pressable = elements.compactMap { (element: ZoneElement) -> ScmControl? in
+        guard case .button(let button) = element else { return nil }
+        return button.id.base as? ScmControl
+      }
+      for control in pressable { lead.zone(.pressed(control)) }
+      XCTAssertEqual(performed, pressable, "押す場所のあるボタンだけが一括操作を呼ぶ")
+      var alphas: [String: CGFloat] = [:]
+      for case .text(let line) in elements {
+        guard let run = line.runs.first, ["Discard", "Stage"].contains(run.string) else { continue }
+        alphas[run.string] = alpha(run.color)
+      }
+      return (Set(pressable), alphas)
+    }
+    func alpha(_ color: NSColor) -> CGFloat {
+      var alpha: CGFloat = 0
+      NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+        alpha = color.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+      }
+      return alpha
+    }
+    let conflict = GitStatus.Entry(staged: .unmerged, unstaged: .unmerged)
+    let content = GitStatus.Entry(staged: nil, unstaged: .modified, unstagedSubmodule: .content)
+    let moved = GitStatus.Entry(
+      staged: nil, unstaged: .modified, unstagedSubmodule: .commit(dirty: false))
+    let edited = GitStatus.Entry(staged: nil, unstaged: .modified)
+
+    let discard = alpha(Theme.Color.textSecondary)
+    let stage = alpha(Theme.Color.textPrimary)
+    let thin = Theme.Opacity.disabled
+
+    let none = band(["c.txt": conflict, "sub": content])
+    XCTAssertEqual(none.pressable, [], "競合と中身だけ変わったサブモジュールだけ")
+    XCTAssertEqual(none.alphas, ["Discard": discard * thin, "Stage": stage * thin], "破棄・ステージを薄める")
+    let stageOnly = band(["c.txt": conflict, "sub": moved])
+    XCTAssertEqual(stageOnly.pressable, [.stageAll])
+    XCTAssertEqual(stageOnly.alphas, ["Discard": discard * thin, "Stage": stage])
+    let both = band(["c.txt": conflict, "a.txt": edited])
+    XCTAssertEqual(both.pressable, [.discardAll, .stageAll])
+    XCTAssertEqual(both.alphas, ["Discard": discard, "Stage": stage])
   }
 }
