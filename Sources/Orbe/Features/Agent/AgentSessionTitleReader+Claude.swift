@@ -6,6 +6,7 @@ extension AgentSessionTitleReader {
   struct ClaudeChunkScan: Equatable {
     let sawCustom: Bool
     let lastCustom: String?
+    let sawAI: Bool
     let lastAI: String?
     let lastAIOffset: Int?
     let firstCompleteLineOffset: Int
@@ -143,9 +144,10 @@ extension AgentSessionTitleReader {
         claudeHasCustomTitle.insert(sessionId)
         return .found(custom)
       }
+      // 末尾側の空 custom-title で過去の手動名は解除済み。ai-title を観測していれば確定し、未観測なら上位チャンクへ拡大する。
       claudeHasCustomTitle.remove(sessionId)
-      guard let ai = scan.lastAI else { return .absent }
-      return isNearChunkHead(scan) ? nil : .found(ai)
+      guard scan.sawAI else { return nil }
+      return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
     }
     guard let ai = scan.lastAI else { return nil }
     if claudeHasCustomTitle.contains(sessionId) || isNearChunkHead(scan) { return nil }
@@ -229,7 +231,7 @@ extension AgentSessionTitleReader {
     if isPartialHead {
       guard let nl = data.firstIndex(of: 0x0A) else {
         return ClaudeChunkScan(
-          sawCustom: false, lastCustom: nil, lastAI: nil, lastAIOffset: nil,
+          sawCustom: false, lastCustom: nil, sawAI: false, lastAI: nil, lastAIOffset: nil,
           firstCompleteLineOffset: data.count)
       }
       start = nl + 1
@@ -248,13 +250,15 @@ extension AgentSessionTitleReader {
       cursor = lineEnd < end ? lineEnd + 1 : end
     }
     return ClaudeChunkScan(
-      sawCustom: state.sawCustom, lastCustom: state.lastCustom, lastAI: state.lastAI,
-      lastAIOffset: state.lastAIOffset, firstCompleteLineOffset: firstCompleteLineOffset)
+      sawCustom: state.sawCustom, lastCustom: state.lastCustom, sawAI: state.sawAI,
+      lastAI: state.lastAI, lastAIOffset: state.lastAIOffset,
+      firstCompleteLineOffset: firstCompleteLineOffset)
   }
 
   private struct ClaudeScanState {
     var sawCustom = false
     var lastCustom: String?
+    var sawAI = false
     var lastAI: String?
     var lastAIOffset: Int?
   }
@@ -280,6 +284,7 @@ extension AgentSessionTitleReader {
     case "ai-title":
       guard let raw = obj["aiTitle"] as? String else { return }
       let cleaned = TabTitle.sanitize(raw)
+      state.sawAI = true
       state.lastAI = cleaned.isEmpty ? nil : cleaned
       state.lastAIOffset = cleaned.isEmpty ? nil : relativeStart
     default:
