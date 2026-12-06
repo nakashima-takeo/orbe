@@ -80,7 +80,7 @@ extension L10n {
     .worktreeCleanTally: ("%lld 成功 · %lld 失敗", "%lld succeeded · %lld failed"),
     .worktreeCleanRetryAll: ("失敗分を再試行", "Retry the failures"),
     .worktreeCleanRetry: ("再試行", "Retry"),
-    .worktreeCleanOpenTab: ("o タブで開く", "o Open in a tab"),
+    .worktreeCleanOpenTab: ("タブで開く", "Open in a tab"),
     .worktreeCleanFailedDirty: (
       "未コミットの変更があるため中止しました", "Stopped: there are uncommitted changes"
     ),

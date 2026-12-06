@@ -341,7 +341,7 @@ final class CleanRunToken {
   var settledCount: Int { doneCount + failedCount }
 
   /// 可視域へ追従させる行 id。**画面ごとに追う対象が違う**ので、分岐は View でなくここが持つ
-  /// （選択＝カーソル行 / 削除中＝実行中の行 / 一部失敗＝`⏎`・`o` の対象）。
+  /// （選択＝カーソル行 / 削除中＝実行中の行 / 一部失敗＝`o` の対象）。
   var scrollTargetID: String? {
     switch phase {
     case .selecting: return cursorRow?.id
@@ -361,14 +361,14 @@ final class CleanRunToken {
     }
   }
 
-  /// 一部失敗画面のカーソルが指す失敗行（ハイライトと `⏎` / `o` の対象）。
+  /// 一部失敗画面のカーソルが指す失敗行（強調表示と `o` の対象）。
   var failureTargetPath: String? {
     let indices = failedIndices
     guard indices.indices.contains(failureCursor), let run else { return nil }
     return run.requests[indices[failureCursor]].path
   }
 
-  /// `o タブで開く` で開ける失敗行。**ブランチ削除だけが落ちた行は worktree がもう無い**ので、
+  /// タブで開ける失敗行（`o` キーの対象）。**ブランチ削除だけが落ちた行は worktree がもう無い**ので、
   /// 開く先が存在しない（案内も出さない）。
   var openableFailurePath: String? {
     guard let path = failureTargetPath, let run,

@@ -113,9 +113,9 @@ struct WorktreeCleanRow: View {
 struct WorktreeCleanRunRow: View {
   let request: CleanDeleteRequest
   let state: CleanRunState
-  /// 一部失敗画面で `o` / `⏎` の対象になっている失敗行か。
+  /// 一部失敗画面でカーソルが指している失敗行か（`o` キーの対象）。
   let cursor: Bool
-  /// 対処のボタン（`再試行` / `o タブで開く`）を出すか。**削除中は出さない**——駆動中は再試行も `o` も
+  /// 対処のボタン（`再試行` / `タブで開く`）を出すか。**削除中は出さない**——駆動中は再試行も `o` も
   /// 効かないので、効かない案内を残さない。
   let showsActions: Bool
   var onSelect: () -> Void = {}
@@ -191,8 +191,9 @@ struct WorktreeCleanRunRow: View {
           text: l10n.string(.worktreeCleanRetry), active: true, dimmed: !cursor, action: onRetry)
         // worktree がもう無い行（ブランチ削除だけが落ちた）には開く先が無い。
         if failure?.step != .branch {
+          let label = l10n.string(.worktreeCleanOpenTab)
           CleanCapsuleButton(
-            text: l10n.string(.worktreeCleanOpenTab), active: false, dimmed: !cursor,
+            text: cursor ? "o \(label)" : label, active: false, dimmed: !cursor,
             action: onOpen)
         }
       }
