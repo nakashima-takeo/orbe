@@ -33,6 +33,20 @@ extension DesignSceneFixtures {
     return model
   }
 
+  /// Issues で先頭フィルター（オフ）にキーボードフォーカスがあるところ。
+  static func worktreePaletteIssuesFilterFocusModel() -> WorktreePaletteModel {
+    let model = worktreePaletteIssuesModel()
+    model.focusFilter(.assigned)
+    return model
+  }
+
+  /// Issues で先頭フィルター（オン）にキーボードフォーカスがあるところ。
+  static func worktreePaletteIssuesFilterFocusOnModel() -> WorktreePaletteModel {
+    let model = worktreePaletteIssuesAssignedModel()
+    model.focusFilter(.assigned)
+    return model
+  }
+
   /// Issues で `⌘I` を押し、最初の入力を渡さない状態にしたところ。
   static func worktreePaletteFirstInputOffModel() -> WorktreePaletteModel {
     let model = worktreePaletteIssuesModel()

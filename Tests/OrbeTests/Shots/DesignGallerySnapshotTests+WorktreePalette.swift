@@ -53,6 +53,12 @@ extension DesignGallerySnapshotTests {
       "worktree_github_issues_assigned.png",
       DesignSceneFixtures.worktreePaletteIssuesAssignedModel())
     try write(
+      "worktree_github_issues_filter_focus.png",
+      DesignSceneFixtures.worktreePaletteIssuesFilterFocusModel())
+    try write(
+      "worktree_github_issues_filter_focus_on.png",
+      DesignSceneFixtures.worktreePaletteIssuesFilterFocusOnModel())
+    try write(
       "worktree_github_first_input_off.png",
       DesignSceneFixtures.worktreePaletteFirstInputOffModel())
     try write("worktree_github_prs.png", DesignSceneFixtures.worktreePalettePullRequestsModel())
@@ -88,6 +94,7 @@ extension DesignGallerySnapshotTests {
     { try writeWorktreePalette(n, m, w, h, dir: dir) }
     // 掃除の 3 画面: 選択（既定 / 0 件 / ブランチも削除）/ 削除中 / 一部失敗。
     try write("worktree_clean.png", DesignSceneFixtures.worktreeCleanModel())
+    try write("worktree_clean_rail.png", DesignSceneFixtures.worktreeCleanRailModel())
     try write("worktree_clean_empty.png", DesignSceneFixtures.worktreeCleanEmptyModel())
     // 行ごとの準備完了の途中経過（未確定行は回転グリフ・確定した安全行だけチェックが灯る）。
     try write(
@@ -102,6 +109,8 @@ extension DesignGallerySnapshotTests {
       "worktree_clean_deleting.png", DesignSceneFixtures.worktreeCleanDeletingModel())
     try write(
       "worktree_clean_failure.png", DesignSceneFixtures.worktreeCleanFailureModel())
+    try write(
+      "worktree_clean_failure_multi.png", DesignSceneFixtures.worktreeCleanMultiFailureModel())
     // 右クラスタが 2 枚のピルで最も詰まる画面なので、狭窓の証拠を残す。
     try write("worktree_clean_narrow.png", DesignSceneFixtures.worktreeCleanModel(), 420, 620)
     // 最新化の 3 画面: 選択（既定）/ 最新化中（busy フッタ）/ 失敗（行 0 が失敗・カーソルは行 1）。

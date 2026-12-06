@@ -150,6 +150,38 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// フィルターのキーボード操作: Issues 先頭行から `↑` で先頭チップへ移り、`Space` でオン（フォーカス維持）、
+  /// `→` で次チップ、`←`×2 で左レール、`→` で一覧、絞り込み 0 件から `↑` でフィルターへ復帰し `↵` で解除する。
+  func testWorktreeFilterKeys() throws {
+    let palette = DesignSceneFixtures.worktreePaletteIssuesModel()
+    try worktreePaletteFlow(
+      "worktree_filter_keys", palette,
+      steps: [
+        ("start", {}),
+        ("focus_first", field(palette, .upArrow)),
+        ("toggle_space", field(palette, .space)),
+        ("next_chip", field(palette, .rightArrow)),
+        (
+          "rail",
+          {
+            for _ in 0..<2 {
+              _ = WorktreePaletteFieldKeys.handle(KeyInput(.leftArrow), model: palette)
+            }
+          }
+        ),
+        ("list", field(palette, .rightArrow)),
+        (
+          "empty_up",
+          {
+            palette.query = "worktree"
+            palette.onQueryChanged()
+            _ = WorktreePaletteFieldKeys.handle(KeyInput(.upArrow), model: palette)
+          }
+        ),
+        ("toggle_return", { palette.submit() }),
+      ])
+  }
+
   /// Issue・PR の検索: すべてで `#21` を打つと番号の前方一致で Issue・PR が残り、Issues で一致しない語を打つと
   /// すべてへの案内が出る、までを撮る。
   func testWorktreeGithubSearch() throws {
