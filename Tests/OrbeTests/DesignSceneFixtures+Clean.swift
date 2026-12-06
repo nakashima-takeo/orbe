@@ -16,6 +16,13 @@ extension DesignSceneFixtures {
     return model
   }
 
+  /// 掃除の画面 1（選択）で左レールにフォーカスがある姿。
+  static func worktreeCleanRailModel() -> WorktreePaletteModel {
+    let model = worktreeCleanModel()
+    model.focusRail()
+    return model
+  }
+
   /// 掃除の画面 1 の途中経過。**一部の行がまだ確定していない**（行頭が回転グリフ・選べない）姿で、
   /// 確定済みの安全行にだけチェックが灯っている。行ごとの準備完了という状態を画像で残す
   /// ——PR の取得は head 単位に着地するので、この「まだらな途中」が実機で必ず通る時点になる。
@@ -83,6 +90,24 @@ extension DesignSceneFixtures {
         CleanFailure(
           step: .worktree, log: "fatal: validation failed, cannot remove working tree")))
     model.clean.markFinished(path: paths[3], outcome: .succeeded(branch: "ship/…", pruned: false))
+    model.settleCleanRun()
+    return model
+  }
+
+  /// 掃除の画面 3（一部失敗・複数件）。非カーソル失敗行のボタン減光を確認する。
+  static func worktreeCleanMultiFailureModel() -> WorktreePaletteModel {
+    let model = worktreeCleanRunModel()
+    let paths = runPaths(model)
+    model.clean.markFinished(
+      path: paths[2],
+      outcome: .failed(
+        CleanFailure(
+          step: .worktree, log: "fatal: validation failed, cannot remove working tree")))
+    model.clean.markFinished(
+      path: paths[3],
+      outcome: .failed(
+        CleanFailure(
+          step: .branch, log: "error: the branch 'ship/…' is not fully merged")))
     model.settleCleanRun()
     return model
   }
