@@ -132,7 +132,6 @@ struct BrowserLiveEngine: Sendable {
       socketsByKey[socket.observedKey] = socket
       aliveCacheKeys.insert(ProbeCacheKey(identity: socket.identity, port: socket.port))
     }
-    probeCache = probeCache.filter { aliveCacheKeys.contains($0.key) }
 
     expireMissingTracks(presentKeys: Set(socketsByKey.keys), now: now)
 
@@ -141,6 +140,17 @@ struct BrowserLiveEngine: Sendable {
       guard let socket = socketsByKey[key] else { continue }
       reconcileObservedSocket(socket, key: key, context: context, probesToRun: &probesToRun)
     }
+
+    for (key, track) in tracks {
+      switch track.phase {
+      case .running(let state), .pendingDisappear(let state, _),
+        .replacingPendingAppear(let state, _, _), .replacingProbing(let state, _, _):
+        aliveCacheKeys.insert(ProbeCacheKey(identity: state.identity, port: key.port))
+      case .pendingAppear, .probing:
+        break
+      }
+    }
+    probeCache = probeCache.filter { aliveCacheKeys.contains($0.key) }
 
     let completedRoots = scannedRoots ?? Set(filteredSockets.map(\.worktreeRoot))
     if let watchedRoots {
@@ -171,6 +181,7 @@ struct BrowserLiveEngine: Sendable {
           identity: outcome.identity,
           socketHost: candidate.displayHost,
           resolvedHost: resolvedHost,
+          addresses: candidate.addresses,
           port: outcome.key.port)
         {
           tracks[outcome.key]?.phase = .running(state)

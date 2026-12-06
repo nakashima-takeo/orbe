@@ -201,6 +201,7 @@ extension BrowserLiveEngine {
         identity: candidate.identity,
         socketHost: candidate.displayHost,
         resolvedHost: resolvedHost,
+        addresses: candidate.addresses,
         port: key.port)
       {
         tracks[key]?.phase = .running(state)
@@ -272,6 +273,7 @@ extension BrowserLiveEngine {
       identity: socket.identity,
       socketHost: socket.displayHost,
       resolvedHost: resolvedHost,
+      addresses: socket.probeAddresses,
       port: key.port)
     {
       tracks[key]?.phase = .running(state)
@@ -292,6 +294,7 @@ extension BrowserLiveEngine {
         identity: socket.identity,
         socketHost: socket.displayHost,
         resolvedHost: resolvedHost,
+        addresses: socket.probeAddresses,
         port: key.port)
       {
         tracks[key] = ObservedTrack(isBaseline: replacement.isBaseline, phase: .running(state))
@@ -333,9 +336,19 @@ extension BrowserLiveEngine {
     identity: BrowserLiveProcessIdentity,
     socketHost: String,
     resolvedHost: String?,
+    addresses: [BrowserLiveProbeAddress],
     port: UInt16
   ) -> RunningState? {
-    let host = socketHost == "localhost" ? (resolvedHost ?? socketHost) : socketHost
+    let host: String
+    if socketHost == "localhost",
+      let resolvedHost,
+      BrowserLivePortFilter.isStandardLoopbackHost(resolvedHost),
+      addresses.contains(where: { $0.hostString == resolvedHost })
+    {
+      host = resolvedHost
+    } else {
+      host = socketHost
+    }
     guard let url = BrowserLivePortFilter.serverURL(displayHost: host, port: port) else {
       return nil
     }
