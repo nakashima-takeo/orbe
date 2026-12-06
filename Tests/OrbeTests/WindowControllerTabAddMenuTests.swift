@@ -1,5 +1,4 @@
 import AppKit
-import OrbeSessionLog
 import OrbeTestSupport
 import XCTest
 
@@ -226,6 +225,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     XCTAssertFalse(mainMenu.isEnabled(.resumeSession), "別 workspace の履歴だけでは有効にならない")
     let resumeIndex = try XCTUnwrap(mainMenu.rows.firstIndex(of: .resumeSession))
     mainMenu.activate(at: resumeIndex)
+    flush(wc.window)
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "無効行を実行してもメニューは閉じない")
     XCTAssertNil(wc.model.closedAgentsPalette, "無効行を実行してもパレットは開かない")
     wc.dismissPalette()
@@ -245,7 +245,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     press(Key.returnKey, "\r", to: wc)
     XCTAssertEqual(
       wc.presentedOverlay, .closedAgentsPalette,
-      "有効行の起動で即座に閉じたエージェント パレットへ移る（無効時の非遷移確認と対）")
+      "有効行の起動で閉じたエージェント パレットへ移る（無効時の非遷移確認と同一時点の対）")
     XCTAssertNil(wc.model.tabAddMenu, "メニューは解放されて残らない")
     XCTAssertEqual(wc.model.closedAgentsPalette?.items.map(\.sessionId), ["o-1"])
 

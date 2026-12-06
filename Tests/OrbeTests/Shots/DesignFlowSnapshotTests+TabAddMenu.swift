@@ -15,10 +15,10 @@ extension DesignFlowSnapshotTests {
     let agents = ["claude", "codex", "agy"].map {
       ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
     }
-    let open: (Bool) -> Void = { canResume in
+    let open = {
       let menu = TabAddMenuModel(workspaceId: UUID(), tabId: 0)
       menu.setAgents(agents, defaultCommand: "claude")
-      menu.setCanResumeSession(canResume)
+      menu.setCanResumeSession(true)
       model.tabAddMenu = menu
       model.overlay = .tabAddMenu
     }
@@ -32,7 +32,7 @@ extension DesignFlowSnapshotTests {
       appearances: [true, false],
       steps: [
         ("closed", {}),
-        ("open", { open(true) }),
+        ("open", open),
         ("select_codex", { model.tabAddMenu?.move(1) }),
         ("set_default", { model.tabAddMenu?.setAgents(agents, defaultCommand: "codex") }),
         ("select_resume", { model.tabAddMenu?.move(-1) }),
@@ -48,7 +48,7 @@ extension DesignFlowSnapshotTests {
           "en_open",
           {
             language = .en
-            open(true)
+            open()
           }
         ),
         ("en_select_resume", { model.tabAddMenu?.move(-1) }),
@@ -61,7 +61,7 @@ extension DesignFlowSnapshotTests {
             status.selection = .tab(4)
           }
         ),
-        ("single_open", { open(true) }),
+        ("single_open", open),
       ])
   }
 
