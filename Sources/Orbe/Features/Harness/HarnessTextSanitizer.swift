@@ -1,13 +1,21 @@
 import Foundation
 
-/// タイトルの制御文字・Bidi 無害化と端末出力の ANSI/CR 除去を担う。
-/// Markdown 本文や diff の `oldText` / `newText` には適用せず原本を保持する。
+/// タイトルの制御文字・Bidi 無害化、端末出力の ANSI/CR 除去、承認プレビューの無害化・整形を担う。
+/// 確定履歴の Markdown 本文や diff の `oldText` / `newText` には適用せず原本を保持する。
 enum HarnessTextSanitizer {
   static let defaultTitleLimit = 200
   static let maxToolTitleLimit = 500
 
   static func sanitizeTitle(_ raw: String, limit: Int = defaultTitleLimit) -> String {
-    guard limit > 0, !raw.isEmpty else { return "" }
+    sanitizeTitleResult(raw, limit: limit).text
+  }
+
+  static func sanitizeTitleResult(
+    _ raw: String,
+    limit: Int = defaultTitleLimit
+  ) -> (text: String, truncated: Bool) {
+    guard !raw.isEmpty else { return ("", false) }
+    guard limit > 0 else { return ("", true) }
     let maxScanned = limit.multipliedReportingOverflow(by: 8).overflow ? Int.max : limit * 8
     var scalars: [UnicodeScalar] = []
     let estimatedCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
@@ -16,26 +24,57 @@ enum HarnessTextSanitizer {
     var pendingSpace = false
 
     for scalar in raw.unicodeScalars {
-      if scalars.count >= limit || scanned >= maxScanned { break }
+      if scanned >= maxScanned { return (trimmedTitle(scalars), true) }
       scanned += 1
       if scalars.isEmpty && CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
-      let props = scalar.properties
-      if props.isBidiControl { continue }
-      if isInlineBreak(scalar, category: props.generalCategory) {
-        if !scalars.isEmpty { pendingSpace = true }
+      switch classifyTitleScalar(scalar) {
+      case .ignore:
         continue
+      case .space:
+        if !scalars.isEmpty { pendingSpace = true }
+      case .keep(let kept):
+        if !appendTitleScalar(kept, limit: limit, scalars: &scalars, pendingSpace: &pendingSpace) {
+          return (trimmedTitle(scalars), true)
+        }
       }
-      if props.generalCategory == .control { continue }
-      if pendingSpace {
-        scalars.append(" ")
-        pendingSpace = false
-        if scalars.count >= limit { break }
-      }
-      scalars.append(scalar)
     }
 
-    return String(String.UnicodeScalarView(scalars))
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return (trimmedTitle(scalars), false)
+  }
+
+  private enum TitleScalarAction {
+    case ignore
+    case space
+    case keep(UnicodeScalar)
+  }
+
+  private static func classifyTitleScalar(_ scalar: UnicodeScalar) -> TitleScalarAction {
+    let props = scalar.properties
+    if props.isBidiControl { return .ignore }
+    if isInlineBreak(scalar, category: props.generalCategory) { return .space }
+    if props.generalCategory == .control { return .ignore }
+    return .keep(scalar)
+  }
+
+  private static func appendTitleScalar(
+    _ scalar: UnicodeScalar,
+    limit: Int,
+    scalars: inout [UnicodeScalar],
+    pendingSpace: inout Bool
+  ) -> Bool {
+    if pendingSpace, scalars.count < limit {
+      scalars.append(" ")
+      pendingSpace = false
+    }
+    if scalars.count >= limit {
+      return CharacterSet.whitespacesAndNewlines.contains(scalar)
+    }
+    scalars.append(scalar)
+    return true
+  }
+
+  private static func trimmedTitle(_ scalars: [UnicodeScalar]) -> String {
+    String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   static func sanitizeOptionalTitle(_ raw: String?, limit: Int = defaultTitleLimit) -> String? {

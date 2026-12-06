@@ -61,11 +61,12 @@ extension HarnessHub {
       }
     }
 
+    let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(request.options)
     let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
     let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
     let inquiry = HarnessPermissionInquiry(
       toolCallId: request.toolCall.toolCallId, title: title, kind: merged.kind,
-      options: request.options, content: previewContent.items,
+      options: previewOptions, content: previewContent.items,
       contentTruncated: previewContent.truncated, rawInput: previewInput.text,
       rawInputTruncated: previewInput.truncated
     )

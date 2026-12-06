@@ -14,7 +14,20 @@ extension HarnessTextSanitizer {
   private struct SanitizedDiff {
     let item: HarnessACPToolContent
     let usedBytes: Int
-    let truncated: Bool
+    let bodyTruncated: Bool
+    let pathTruncated: Bool
+  }
+
+  static func sanitizePermissionOptions(
+    _ options: [HarnessACPPermissionOption]
+  ) -> [HarnessACPPermissionOption] {
+    options.map { option in
+      let name =
+        sanitizeOptionalTitle(option.name, limit: defaultTitleLimit)
+        ?? sanitizeOptionalTitle(option.optionId, limit: defaultTitleLimit)
+        ?? "option"
+      return HarnessACPPermissionOption(optionId: option.optionId, name: name, kind: option.kind)
+    }
   }
 
   static func sanitizePermissionContent(
@@ -23,23 +36,21 @@ extension HarnessTextSanitizer {
     guard let items, !items.isEmpty else { return ([], false) }
     var result: [HarnessACPToolContent] = []
     var remaining = maxPermissionContentBytes
-    var truncated = false
+    var pathTruncated = false
 
     for item in items {
       guard result.count < maxPermissionContentItems, remaining > 0 else {
-        truncated = true
-        break
+        return (result, true)
       }
       switch item {
       case .text(let raw):
         let safe = sanitizeMultilinePreview(raw, maxBytes: remaining)
         if safe.text.isEmpty, safe.truncated {
-          truncated = true
           return (result, true)
         }
         remaining -= safe.bytes
         result.append(.text(safe.text))
-        if safe.truncated { truncated = true }
+        if safe.truncated { return (result, true) }
       case .diff(let path, let oldText, let newText):
         guard
           let diff = sanitizePermissionDiff(
@@ -49,10 +60,11 @@ extension HarnessTextSanitizer {
         }
         remaining -= diff.usedBytes
         result.append(diff.item)
-        if diff.truncated { truncated = true }
+        if diff.pathTruncated { pathTruncated = true }
+        if diff.bodyTruncated { return (result, true) }
       }
     }
-    return (result, truncated)
+    return (result, pathTruncated)
   }
 
   static func formatPermissionRawInput(
@@ -70,31 +82,29 @@ extension HarnessTextSanitizer {
     newText: String,
     remaining: Int
   ) -> SanitizedDiff? {
-    let safePath = sanitizeTitle(path, limit: maxToolTitleLimit)
+    let safePath = sanitizeTitleResult(path, limit: maxToolTitleLimit)
     guard let oldText else {
       let safeNew = sanitizeMultilinePreview(newText, maxBytes: remaining)
       if safeNew.text.isEmpty, safeNew.truncated { return nil }
       return SanitizedDiff(
-        item: .diff(path: safePath, oldText: nil, newText: safeNew.text),
+        item: .diff(path: safePath.text, oldText: nil, newText: safeNew.text),
         usedBytes: safeNew.bytes,
-        truncated: safeNew.truncated
+        bodyTruncated: safeNew.truncated,
+        pathTruncated: safePath.truncated
       )
     }
 
-    let oldHasContent = hasPreviewScalar(oldText)
-    let newHasContent = hasPreviewScalar(newText)
-    if oldHasContent, newHasContent, remaining < 2 { return nil }
-
     let (safeOld, safeNew) = splitDiffTexts(oldText: oldText, newText: newText, budget: remaining)
-    if (oldHasContent && safeOld.text.isEmpty && safeOld.truncated)
-      || (newHasContent && safeNew.text.isEmpty && safeNew.truncated)
+    if (safeOld.text.isEmpty && safeOld.truncated)
+      || (safeNew.text.isEmpty && safeNew.truncated)
     {
       return nil
     }
     return SanitizedDiff(
-      item: .diff(path: safePath, oldText: safeOld.text, newText: safeNew.text),
+      item: .diff(path: safePath.text, oldText: safeOld.text, newText: safeNew.text),
       usedBytes: safeOld.bytes + safeNew.bytes,
-      truncated: safeOld.truncated || safeNew.truncated
+      bodyTruncated: safeOld.truncated || safeNew.truncated,
+      pathTruncated: safePath.truncated
     )
   }
 
@@ -124,15 +134,11 @@ extension HarnessTextSanitizer {
     }
     let safeOld =
       oldTrial.bytes <= oldBudget
-      ? oldTrial : sanitizeMultilinePreview(oldText, maxBytes: oldBudget)
+      ? oldTrial : sanitizeMultilinePreview(oldTrial.text, maxBytes: oldBudget)
     let safeNew =
       newTrial.bytes <= newBudget
-      ? newTrial : sanitizeMultilinePreview(newText, maxBytes: newBudget)
+      ? newTrial : sanitizeMultilinePreview(newTrial.text, maxBytes: newBudget)
     return (safeOld, safeNew)
-  }
-
-  private static func hasPreviewScalar(_ raw: String) -> Bool {
-    raw.unicodeScalars.contains { previewScalar($0) != nil }
   }
 
   private static func sanitizeMultilinePreview(
@@ -277,9 +283,6 @@ private struct BoundedJSONWriter {
     while remaining >= 2 {
       guard appendAtom("  ") else { return false }
       remaining -= 2
-    }
-    if remaining == 1 {
-      return appendAtom(" ")
     }
     return true
   }
