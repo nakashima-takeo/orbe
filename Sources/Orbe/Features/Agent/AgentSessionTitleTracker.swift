@@ -208,10 +208,10 @@ private final class SessionTitleWorker {
     liveTabsByKey = nextLive
     reader.prune(activeClaudeIds: activeClaude, activeAgyIds: activeAgy)
 
-    // 監視開始前に初回解決を済ませ、`claude` の実パスが判明していれば最初から実パスへ張る。
-    if !immediateRequests.isEmpty { deliver(immediateRequests.map(resolve)) }
+    // 先に監視を開始してから初回解決を行い、初回読取〜監視登録間の更新取りこぼしを防ぐ。
     syncCodexWatcher()
     syncIndividualWatchers()
+    if !immediateRequests.isEmpty { deliver(resolveImmediate(immediateRequests)) }
   }
 
   func refresh(_ request: SessionTitleRequest) {
@@ -222,9 +222,30 @@ private final class SessionTitleWorker {
       list[idx] = request
       liveTabsByKey[request.key] = list
     }
-    let result = resolve(request)
-    if request.key.command == "claude" { reattachIndividualWatcherIfNeeded(for: request.key) }
+    var result = resolve(request)
+    // 実パス判明に伴う張り替え直前の更新を落とさないよう、新 watcher 開始後に再解決する（未変化時は FileStamp でスキップ）。
+    if request.key.command == "claude", reattachIndividualWatcherIfNeeded(for: request.key) {
+      result = resolve(request)
+    }
     deliver([result])
+  }
+
+  private func resolveImmediate(_ requests: [SessionTitleRequest])
+    -> [AgentSessionTitleTracker.Resolution]
+  {
+    var results = requests.map(resolve)
+    var reattached: Set<SessionTitleKey> = []
+    for request in requests where request.key.command == "claude" {
+      if reattachIndividualWatcherIfNeeded(for: request.key) {
+        reattached.insert(request.key)
+      }
+    }
+    if !reattached.isEmpty {
+      for i in requests.indices where reattached.contains(requests[i].key) {
+        results[i] = resolve(requests[i])
+      }
+    }
+    return results
   }
 
   func stop() {
@@ -292,13 +313,15 @@ private final class SessionTitleWorker {
     }
   }
 
-  private func reattachIndividualWatcherIfNeeded(for key: SessionTitleKey) {
+  @discardableResult
+  private func reattachIndividualWatcherIfNeeded(for key: SessionTitleKey) -> Bool {
     guard let existing = individualWatchers[key],
       let desired = individualWatchTarget(for: key),
       existing.targetPath != desired
-    else { return }
+    else { return false }
     existing.cancel()
     installIndividualWatcher(for: key, targetPath: desired)
+    return true
   }
 
   private func individualWatchTarget(for key: SessionTitleKey) -> String? {
@@ -356,8 +379,11 @@ private final class SessionTitleWorker {
       guard let self else { return }
       self.individualDebounces.removeValue(forKey: key)
       guard !self.stopped, let requests = self.liveTabsByKey[key], !requests.isEmpty else { return }
-      let results = requests.sorted { $0.tabId < $1.tabId }.map(self.resolve)
-      if key.command == "claude" { self.reattachIndividualWatcherIfNeeded(for: key) }
+      let sorted = requests.sorted { $0.tabId < $1.tabId }
+      var results = sorted.map(self.resolve)
+      if key.command == "claude", self.reattachIndividualWatcherIfNeeded(for: key) {
+        results = sorted.map(self.resolve)
+      }
       self.deliver(results)
     }
     individualDebounces[key] = current
