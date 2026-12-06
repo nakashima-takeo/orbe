@@ -2,11 +2,13 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の本体の決まり（既定の一覧・戻り先・区分を移ったファイルの追従・表示に合う行・一覧のファイルの列）。
+/// Changes の本体の決まり（戻り先・区分を移ったファイルの追従・一覧のファイルの列）。既定の一覧（本体が空のときに出す一覧）と、
+/// 本体の表示に合う左の列の行は、pane のテスト（`SourceControlPaneTests+ChangesDiff`）が、本体に出た一覧と左の列の選択を
+/// 見て守る。
 ///
-/// 壊れると何が起きるか。「変更」の区分が空のとき、ステージ済みの一覧が出ない。左の列に行の無いファイルの個別から「一覧」で
-/// 戻れない。ステージしたファイルの個別が「行の無いファイル」に化けて、左の列の選択が外れる。区分に残っているファイルまで
-/// 追従で開き直す。一覧に別の区分のファイルや別の種類の差分が混ざる。
+/// 壊れると何が起きるか。左の列に行の無いファイルの個別から、「一覧」で戻れない。ステージしたファイルの個別が行の無い
+/// ファイルとして扱われ、左の列の選択が外れる。区分に残っているファイルまで追従で開き直す。一覧に別の区分のファイルや別の
+/// 種類の差分が混ざる。
 final class ScmBodyRulesTests: OrbeTestCase {
   private let root = "/repo"
 
@@ -25,13 +27,6 @@ final class ScmBodyRulesTests: OrbeTestCase {
 
   private func key(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
     EditorDiff.Key(root: root, path: path, kind: kind)
-  }
-
-  func testTheDefaultListPrefersChangesThenStaged() {
-    XCTAssertEqual(
-      ScmBodyRules.defaultList(changes(staged: ["a"], changed: ["b"])), .section(.changes))
-    XCTAssertEqual(ScmBodyRules.defaultList(changes(staged: ["a"])), .section(.staged))
-    XCTAssertNil(ScmBodyRules.defaultList(changes()))
   }
 
   func testTheReturnListIsTheFilesSectionOrElseTheDefault() {
@@ -56,16 +51,6 @@ final class ScmBodyRulesTests: OrbeTestCase {
     XCTAssertNil(
       ScmBodyRules.follow(key("a", .workingTree), from: changes(staged: ["a"]), to: staged),
       "前の区分の中身でも「変更」の区分に無かった")
-  }
-
-  func testRowsMatchTheShownBody() {
-    let changes = changes(staged: ["a"])
-    XCTAssertEqual(
-      ScmBodyRules.row(of: key("a", .staged), in: changes),
-      ScmRowID(section: .staged, path: "a"))
-    XCTAssertNil(ScmBodyRules.row(of: key("a", .workingTree), in: changes))
-    XCTAssertEqual(
-      ScmBodyRules.row(of: .section(.changes)), ScmRowID(section: .changes, path: nil))
   }
 
   func testAListsFilesAreItsSectionsFilesAsThatSectionsKind() {

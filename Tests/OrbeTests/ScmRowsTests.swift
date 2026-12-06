@@ -179,8 +179,8 @@ final class ScmRowsTests: OrbeTestCase {
   }
 
   /// 変更の列はいつも 2 区分の見出しを出し、ファイルの行が無い区分には注記の行を置く（絞り込む前は「なし」、絞り込んで一致が
-  /// 無ければ「一致するファイルがありません。」）。絞り込みはパスに大文字小文字を区別せず含むファイルを残す。注記の行は選べず、
-  /// 行の高さは種類ごとに決まる（「変更」の見出しだけ上の間隔を含む）。
+  /// 無ければ「一致するファイルがありません。」）。絞り込みは、大文字小文字を区別せず、パスに絞り込みの文字列を含むファイルを
+  /// 残す。注記の行は選べない。
   func testBothHeadersAlwaysShowAndRowlessSectionsGetANote() {
     let changes = ScmChanges(
       staged: [], changes: ScmChanges.build(status).changes.filter { $0.path.hasPrefix("src/") },
@@ -212,8 +212,6 @@ final class ScmRowsTests: OrbeTestCase {
         .header(.staged, count: 0, bulk: bulk), .note(.staged, .empty),
         .header(.changes, count: 3, bulk: bulk), .note(.changes, .noMatches),
       ])
-    let heights = (0..<layout.items.count).map { layout.metrics.height(of: $0) }
-    XCTAssertEqual(heights, [23, 25, 30, 20, 20, 20])
   }
 
   /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。

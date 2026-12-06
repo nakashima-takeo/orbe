@@ -74,8 +74,8 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// Files の画面にいる間に変更が全部無くなれば、Changes へ切り替えたとき、列に前の行が残っていても、変更の無いファイルの
-  /// diff は開かない。列には 2 つの区分の見出しが残るので、焦点は列へ渡る。
+  /// Files の画面にいる間に変更が全部無くなれば、Changes へ切り替えたとき、列に前の行が残っていても、本体に個別の diff も
+  /// diff の一覧も出さない。列には 2 つの区分の見出しが残るので、焦点は列へ渡る。
   func testSwitchingToChangesAfterTheChangesWentAwayOpensNoDiff() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -95,6 +95,6 @@ extension SourceControlPaneTests {
         hosted.scm.layout.items.count == 4 && hosted.window.firstResponder === pane.scmList.list
           && pane.heldListFocus == nil
       }, "区分の見出しと注記の行に作り直し、焦点は列へ")
-    XCTAssertNil(hosted.tab.group.editor.diff(on: .changes), "変更の無いファイルの diff は開かない")
+    XCTAssertNil(hosted.tab.group.editor.diffList(on: .changes), "個別の diff も diff の一覧も出さない")
   }
 }
