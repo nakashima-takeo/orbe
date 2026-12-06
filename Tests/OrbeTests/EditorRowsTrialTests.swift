@@ -188,7 +188,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     for thread in threads { thread.surface = surface }
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false),
-      rows: SurfaceRows(insertions: insertions, source: Self.removedLines))
+      rows: SurfaceRows(insertions: insertions, sources: [Self.removedLines]))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     window.makeFirstResponder(surface.placeView)

@@ -20,7 +20,7 @@ extension EditorDiff {
       switch mode {
       case .inline:
         var rows = DiffRows.inline(hunks, new: newSide, notes: notes, folds: folds)
-        rows.source = old
+        rows.sources = [old]
         rows.leadingMarkTarget = comments
         rows.foldTarget = self
         look(

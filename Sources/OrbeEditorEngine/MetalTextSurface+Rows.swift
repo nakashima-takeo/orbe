@@ -36,8 +36,8 @@ extension MetalTextSurface {
     precondition(
       Self.foldsAreValid(rows.folds, lineCount: lineCount),
       "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    let sourceContent = rows.source?.rowSourceContent
-    let sourceLines = sourceContent?.text.lineCount ?? 0
+    let sourceContents = rows.sources.map(\.rowSourceContent)
+    let sourceLines = sourceContents.map(\.text.lineCount)
     precondition(
       Self.insertedLinesAreValid(insertions, sourceLines: sourceLines),
       "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める")
@@ -58,16 +58,19 @@ extension MetalTextSurface {
         publishLeadingMark()
       }
       dropFoldBandHover()
-      let sameSource = rows.source === rowSource
-      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
-      let keepsLines = kept.lines == .whole
-      rowSource = rows.source
+      let sameSources = rows.sources.indices.map { i in
+        i < rowSources.count && rowSources[i].value != nil
+          && rowSources[i].value === rows.sources[i]
+      }
+      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSources: sameSources)
+      rowSources = rows.sources.map { WeakRowSource(value: $0) }
       leadingMarkTarget = rows.leadingMarkTarget
       foldTarget = rows.foldTarget
-      write { $0.rowSourceContent = sourceContent }
+      write { $0.rowSourceContents = sourceContents }
       syncZones(zoneList)
-      if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
-      inserted.content = sourceContent
+      syncInsertedSources(
+        insertions: insertions, contents: sourceContents, sameSources: sameSources,
+        keepsLines: kept.lines == .whole)
       let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
       self.rows.replace(
         blocks(insertions), spans: rows.spans, folds: rows.folds, wrapping: wrapping)
@@ -77,6 +80,25 @@ extension MetalTextSurface {
           head: kept.itemHead, tail: kept.itemTail, before: kept.itemsBefore, count: kept.items)
       }
     }
+  }
+
+  /// 出どころごとの写し・折り返しメモ・バイト計を、添字ごとの一致結果（`sameSources`）に従って引き継ぐ。
+  private func syncInsertedSources(
+    insertions: [RowInsertion], contents: [SurfaceContent], sameSources: [Bool], keepsLines: Bool
+  ) {
+    var next: [InsertedSource] = contents.indices.map { index in
+      if sameSources[index], index < inserted.count {
+        var kept = inserted[index]
+        kept.content = contents[index]
+        return kept
+      }
+      return InsertedSource(content: contents[index])
+    }
+    if !keepsLines {
+      let bytes = Self.insertedBytes(insertions, in: contents)
+      for index in next.indices { next[index].bytes = bytes[index] }
+    }
+    inserted = next
   }
 
   /// 取引の確定の最初に、畳みの添字を畳みの知らせの受け手へ渡す——選択が変わってキャレット（空の選択）が在る畳みと、本文の
@@ -132,10 +154,18 @@ extension MetalTextSurface {
     }
   }
 
-  /// 出どころの役割が変わった。写しを引き直して材料に置く（差し込んだ行の色は描くたびに写しから引くので、置けば描き直る）。
+  /// 出どころの役割が変わった。生きている全出どころの写しを引き直して材料に置く（解放済みの要素は直前の写しを維持する）。
   func rowSourceRolesDidChange(_ ranges: IndexSet) {
-    guard let content = rowSource?.rowSourceContent else { return }
-    write { $0.rowSourceContent = content }
+    guard !rowSources.isEmpty else { return }
+    var updated = false
+    for index in rowSources.indices {
+      guard let content = rowSources[index].value?.rowSourceContent else { continue }
+      if index < inserted.count { inserted[index].content = content }
+      updated = true
+    }
+    guard updated else { return }
+    let contents = inserted.map(\.content)
+    write { $0.rowSourceContents = contents }
   }
 
   /// 表示の構成を置く（取引の中で）。
@@ -202,23 +232,32 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 差し込んだ行が指す行は、指すものがあれば、どれも出どころの 0..<`sourceLines` に収まる。
-  private static func insertedLinesAreValid(_ insertions: [RowInsertion], sourceLines: Int) -> Bool
+  /// 差し込んだ行が指す行は、指すものがあれば、どれも指定の出どころの 0..<行数 に収まる。
+  private static func insertedLinesAreValid(_ insertions: [RowInsertion], sourceLines: [Int])
+    -> Bool
   {
     for insertion in insertions {
       guard case .lines(let lines) = insertion.content else { continue }
       for inserted in lines {
-        if let line = inserted.line, !(0..<sourceLines).contains(line) { return false }
+        guard let line = inserted.line else { continue }
+        guard sourceLines.indices.contains(inserted.source),
+          (0..<sourceLines[inserted.source]).contains(line)
+        else { return false }
       }
     }
     return true
   }
 
-  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころ。受け手は比べない
+  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手は比べない
   /// （→ `retarget`）。
   private func holds(_ rows: SurfaceRows) -> Bool {
-    rows.source === rowSource && rows.spans == self.rows.spans
+    holdsSources(rows.sources) && rows.spans == self.rows.spans
       && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
+  }
+
+  private func holdsSources(_ sources: [any SurfaceRowSource]) -> Bool {
+    sources.count == rowSources.count
+      && zip(sources, rowSources).allSatisfy { new, old in old.value != nil && old.value === new }
   }
 
   /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ

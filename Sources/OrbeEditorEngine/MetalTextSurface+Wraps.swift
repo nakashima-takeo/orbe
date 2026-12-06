@@ -9,11 +9,14 @@ import OrbeEditorCore
 /// 面自身の編集は、変わった文書の行だけを、その取引の中で計算し直す。差し込んだ行の折り返しは、出どころの行ごとに覚え
 /// （→ `SourceWraps`）、並びを置き直すたびには計算し直さない。
 extension MetalTextSurface {
+  /// 差し込んだ行が指す全出どころの行の UTF-8 バイト数の合計。
+  var insertedBytesTotal: Int { inserted.reduce(0) { $0 + $1.bytes } }
+
   /// 本文 `text` の面を折り返すか——本文と、今の並びの差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計に、
   /// 相手の面の同じ合計を足した量が、上限（相手が居れば、2 面の上限の小さい方）以下。
   func wraps(_ text: TextRope) -> Bool {
     let limit = min(style.wrapLimit, partner?.style.wrapLimit ?? .max)
-    return text.utf8Length + inserted.bytes + (partner?.wrapBytes ?? 0) <= limit
+    return text.utf8Length + insertedBytesTotal + (partner?.wrapBytes ?? 0) <= limit
   }
 
   /// 折り返しているかが、今の字の量と食い違っている（相手の面の字の量が変わって、合計が上限を
@@ -100,13 +103,15 @@ extension MetalTextSurface {
     let replaced = head..<(next.inserted.lineCount - tail)
     let end = kept.items - kept.itemsBefore + replaced.upperBound
     guard head < end || !replaced.isEmpty else { return next }
-    var middle: [Int] = []
+    var middle: [RowLayout.InsertedRef?] = []
     var before = 0
     for insertion in insertions where before < end {
       guard case .lines(let lines) = insertion.content else { continue }
       let (from, to) = (max(head, before), min(end, before + lines.count))
       if from < to {
-        for line in lines[(from - before)..<(to - before)] { middle.append(line.line ?? -1) }
+        for line in lines[(from - before)..<(to - before)] {
+          middle.append(line.line.map { RowLayout.InsertedRef(source: line.source, line: $0) })
+        }
       }
       before += lines.count
     }
@@ -125,92 +130,122 @@ extension MetalTextSurface {
     }
   }
 
-  /// 差し込んだ行ごとの折り返し——`sources` は、行が指す出どころの行（何も指さない行は −1。その行と、出どころの写しが
-  /// 無い行は 1 段）。並びを置いたときに引いた
-  /// 出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み `tabWidth` で計算して
-  /// 覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、覚えを捨てて作り直す。
-  func insertedWraps(_ sources: [Int], width: Double, tabWidth: Double) -> [WrappedLine?] {
-    guard let content = inserted.content else {
-      var plain = SourceWraps(source: nil, width: width, tabWidth: tabWidth, lineCount: 0)
-      return Self.insertedWraps(sources, memo: &plain) { _ in [] }
+  /// 差し込んだ行ごとの折り返し——`refs` は、行が指す出どころの添字と行（何も指さない行は nil）。並びを置いたときに引いた
+  /// 各出どころの写しで、出どころの行ごとの覚えを引き、覚えに無い行だけを、幅 `width`・タブの刻み `tabWidth` で計算して
+  /// 覚える。覚えの鍵（出どころの同一性・幅・タブの刻み）が違えば、その出どころの覚えだけを捨てて作り直す。
+  func insertedWraps(
+    _ refs: [RowLayout.InsertedRef?], width: Double, tabWidth: Double
+  ) -> [WrappedLine?] {
+    guard !refs.isEmpty else { return [] }
+    guard !inserted.isEmpty else { return Array(repeating: nil, count: refs.count) }
+    var metrics: LineWrap.Metrics?
+    for sourceIndex in inserted.indices {
+      guard refs.contains(where: { $0?.source == sourceIndex }) else { continue }
+      let content = inserted[sourceIndex].content
+      let owner = sourceIndex < rowSources.count ? rowSources[sourceIndex].value : nil
+      var memo = inserted[sourceIndex].wraps
+      inserted[sourceIndex].wraps = nil
+      if memo?.matches(owner, width: width, tabWidth: tabWidth) != true {
+        memo = SourceWraps(
+          source: owner, width: width, tabWidth: tabWidth, lineCount: content.text.lineCount)
+      }
+      let resolved =
+        metrics
+        ?? {
+          let created = wrapMetrics(width: width, tabWidth: tabWidth)
+          metrics = created
+          return created
+        }()
+      Self.fillSourceWraps(refs, source: sourceIndex, memo: &memo!) {
+        LineWrap.wrap(rows: $0, in: content.text, resolved)
+      }
+      inserted[sourceIndex].wraps = memo
     }
-    var memo = inserted.wraps
-    inserted.wraps = nil
-    if memo?.matches(rowSource, width: width, tabWidth: tabWidth) != true {
-      memo = SourceWraps(
-        source: rowSource, width: width, tabWidth: tabWidth, lineCount: content.text.lineCount)
-    }
-    let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
-    let result = Self.insertedWraps(sources, memo: &memo!) {
-      LineWrap.wrap(rows: $0, in: content.text, metrics)
-    }
-    inserted.wraps = memo
-    return result
+    return Self.collectInsertedWraps(refs, from: inserted)
   }
 
-  /// `insertedWraps` の、行の数に比例する仕事（差し込んだ行が指す出どころの行 `sources` の覚えを引く・覚えに無い、続く
-  /// 行をまとめて `wrap` で計算して覚える）。行ごとの仕事を閉包に渡さない——main に隔離された閉包は、呼ぶたびに main で
-  /// 呼ばれたかを確かめる（動的な隔離の確かめ）ので、行の数だけ呼ぶと重い。
-  private nonisolated static func insertedWraps(
-    _ sources: [Int], memo: inout SourceWraps, wrap: (Range<Int>) -> [WrappedLine?]
-  ) -> [WrappedLine?] {
+  /// 出どころ `source` を指す行のうち、覚えに無い続く行をまとめて `wrap` で計算して `memo` に覚える。
+  private nonisolated static func fillSourceWraps(
+    _ refs: [RowLayout.InsertedRef?], source: Int, memo: inout SourceWraps,
+    wrap: (Range<Int>) -> [WrappedLine?]
+  ) {
     let slots = memo.slots.count
     var start = -1
     var end = -1
-    for row in sources where row >= 0 && row < slots && memo.claim(row) {
-      if row == end {
+    for ref in refs {
+      guard let ref, ref.source == source, ref.line >= 0, ref.line < slots, memo.claim(ref.line)
+      else { continue }
+      if ref.line == end {
         end += 1
         continue
       }
       if start >= 0 { memo.remember(start..<end, wrap(start..<end)) }
-      (start, end) = (row, row + 1)
+      (start, end) = (ref.line, ref.line + 1)
     }
     if start >= 0 { memo.remember(start..<end, wrap(start..<end)) }
+  }
+
+  private nonisolated static func collectInsertedWraps(
+    _ refs: [RowLayout.InsertedRef?], from sources: [InsertedSource]
+  ) -> [WrappedLine?] {
     var lines: [WrappedLine?] = []
-    lines.reserveCapacity(sources.count)
-    for row in sources { lines.append(row >= 0 && row < slots ? memo.wrap(ofLine: row) : nil) }
+    lines.reserveCapacity(refs.count)
+    for ref in refs {
+      guard let ref, sources.indices.contains(ref.source), let memo = sources[ref.source].wraps,
+        ref.line >= 0, ref.line < memo.slots.count
+      else {
+        lines.append(nil)
+        continue
+      }
+      lines.append(memo.wrap(ofLine: ref.line))
+    }
     return lines
   }
 
-  /// 差し込みの列 `insertions` の差し込んだ行が指す、写し `text` の行の UTF-8 のバイト数の合計（行の終わりの改行を含む）。
-  /// 続く行は 1 つの区間にまとめ、区間が出どころの行の昇順に並べば（インラインの diff の削除行）、区間の両端の行頭を、
-  /// 本文の写しを前から 1 度だけ辿って引く。
-  static func insertedBytes(_ insertions: [RowInsertion], in text: TextRope?) -> Int {
-    guard let text else { return 0 }
-    var ends: [Int] = []
-    var ascending = true
+  /// 差し込みの列 `insertions` の差し込んだ行が指す、各出どころの写し `contents` の行の UTF-8 のバイト数の合計（行の終わりの
+  /// 改行を含む）。続く行は出どころごとに 1 つの区間にまとめ、区間が昇順に並べば本文の写しを前から 1 度だけ辿って引く。
+  static func insertedBytes(_ insertions: [RowInsertion], in contents: [SurfaceContent]) -> [Int] {
+    guard !contents.isEmpty else { return [] }
+    var ends = Array(repeating: [Int](), count: contents.count)
+    var ascending = Array(repeating: true, count: contents.count)
     for insertion in insertions {
       guard case .lines(let lines) = insertion.content else { continue }
       for line in lines {
-        guard let row = line.line else { continue }
-        if let last = ends.last, last == row {
-          ends[ends.count - 1] = row + 1
+        guard let row = line.line, contents.indices.contains(line.source) else { continue }
+        let s = line.source
+        if let last = ends[s].last, last == row {
+          ends[s][ends[s].count - 1] = row + 1
           continue
         }
-        if let last = ends.last, last > row { ascending = false }
-        ends.append(row)
-        ends.append(row + 1)
+        if let last = ends[s].last, last > row { ascending[s] = false }
+        ends[s].append(row)
+        ends[s].append(row + 1)
       }
     }
-    guard ascending else {
-      return stride(from: 0, to: ends.count, by: 2).reduce(0) {
-        $0 + text.utf8Length(ofRows: ends[$1]..<ends[$1 + 1])
+    return contents.indices.map { s in
+      let ranges = ends[s]
+      guard !ranges.isEmpty else { return 0 }
+      let text = contents[s].text
+      guard ascending[s] else {
+        return stride(from: 0, to: ranges.count, by: 2).reduce(0) {
+          $0 + text.utf8Length(ofRows: ranges[$1]..<ranges[$1 + 1])
+        }
       }
+      let starts = text.utf8Starts(ofAscendingRows: ranges)
+      var total = 0
+      for index in stride(from: 0, to: starts.count, by: 2) {
+        total += starts[index + 1] - starts[index]
+      }
+      return total
     }
-    let starts = text.utf8Starts(ofAscendingRows: ends)
-    var total = 0
-    for index in stride(from: 0, to: starts.count, by: 2) {
-      total += starts[index + 1] - starts[index]
-    }
-    return total
   }
 }
 
-/// 差し込んだ行の出どころから引いたもの（main だけが持つ）——並びを置いたときに引いた出どころの写し（差し込んだ行の折り返しを
-/// 計算する本文）と、今の並びの差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計（折り返すかを決める量に足す）と、
-/// 出どころの行ごとの折り返しの覚え。
+/// 差し込んだ行の出どころ 1 件から引いたもの（main だけが持つ）——並びを置いたときに引いた出どころの写し（差し込んだ行の
+/// 折り返しを計算する本文）と、今の並びの差し込んだ行が指すその出どころの行の UTF-8 のバイト数の合計と、出どころの行ごとの
+/// 折り返しの覚え。
 struct InsertedSource {
-  var content: SurfaceContent?
+  var content: SurfaceContent
   var bytes = 0
   var wraps: SourceWraps?
 }

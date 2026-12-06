@@ -184,10 +184,12 @@ extension FrameBuilder {
       let baseline = (Double(c.config.baseline) * g.scale).rounded()
       drawSign(style, baseline: top + baseline, cache: cache, source, c)
     }
-    guard let row = inserted.line, let origin = source.material.rowSourceContent,
-      row < origin.text.lineCount
+    guard let row = inserted.line,
+      source.material.rowSourceContents.indices.contains(inserted.source)
     else { return }
-    if c.gutter.other != nil, headVisible {
+    let origin = source.material.rowSourceContents[inserted.source]
+    guard row < origin.text.lineCount else { return }
+    if c.gutter.other != nil, inserted.showsNumber, headVisible {
       let font = c.fonts.id(c.config.gutterFont)
       drawNumber(row + 1, rowTop: top, inset: c.gutter.otherInset, font: font, c)
     }

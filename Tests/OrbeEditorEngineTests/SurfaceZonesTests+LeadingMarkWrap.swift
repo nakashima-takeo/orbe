@@ -24,7 +24,7 @@ extension SurfaceZonesTests {
       Self.presentation,
       rows: SurfaceRows(
         insertions: [RowInsertion(line: 2, content: .lines(inserted))],
-        spans: [LineSpan(line: 0, markGroup: 0)], source: source, leadingMarkTarget: target))
+        spans: [LineSpan(line: 0, markGroup: 0)], sources: [source], leadingMarkTarget: target))
     return Marked(opened: opened, target: target, thread: ThreadZone(comment: ""))
   }
 

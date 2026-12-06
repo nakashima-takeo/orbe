@@ -235,7 +235,9 @@ struct RowLayout: Sendable {
     var result = 0
     for content in contents {
       guard case .lines(let lines) = content else { continue }
-      for line in lines { result = max(result, line.line.map { $0 + 1 } ?? 0) }
+      for line in lines where line.showsNumber {
+        result = max(result, line.line.map { $0 + 1 } ?? 0)
+      }
     }
     for (span, next) in zip(spans, spans.dropFirst()) {
       guard let number = span.otherNumber, next.line > span.line else { continue }

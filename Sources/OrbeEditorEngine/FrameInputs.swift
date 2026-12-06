@@ -258,8 +258,8 @@ struct FrameMaterial: Sendable {
   var marks = LineMarks.empty
   /// 縦の並び（写しと同じ書き込みで置く——描画スレッドは引き取った写しの行の並びで描く）。
   var rows = RowLayout(lineHeight: 1)
-  /// 差し込んだ行の出どころの写し（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
-  var rowSourceContent: SurfaceContent?
+  /// 差し込んだ行の出どころの写しの配列（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
+  var rowSourceContents: [SurfaceContent] = []
   /// 表示の構成のうち、配置と描き方に効くもの。
   var arrangement = SurfaceArrangement()
   /// 絵の差し込みを描く材料（絵の差し込みの同一性で引く。並びの塊の中身と同じ書き込みで置く）。
@@ -323,7 +323,7 @@ final class MaterialBox: Sendable {
   @discardableResult
   func update(_ body: @Sendable (inout FrameMaterial) -> Void) -> Int {
     let (revision, before) = state.withLock { material in
-      let before = Copies(content: material.content, rowSourceContent: material.rowSourceContent)
+      let before = Copies(content: material.content, rowSourceContents: material.rowSourceContents)
       body(&material)
       material.revision += 1
       return (material.revision, before)
@@ -333,10 +333,10 @@ final class MaterialBox: Sendable {
     return revision
   }
 
-  /// 書き換える前の写し（裏で手放す。配列にしない——打鍵ごとの書き換えで main に確保を足さない）。
+  /// 書き換える前の写し（裏で手放す）。
   private struct Copies: Sendable {
     let content: SurfaceContent?
-    let rowSourceContent: SurfaceContent?
+    let rowSourceContents: [SurfaceContent]
   }
 
   func read() -> FrameMaterial { state.withLock { $0 } }
