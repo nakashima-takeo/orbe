@@ -64,6 +64,17 @@ final class TestIsolationTests: OrbeTestCase {
       let url = try XCTUnwrap(url, "per-test の override が張られていない")
       XCTAssertEqual(url.deletingLastPathComponent().path, dir.path)
     }
+    // ハーネス会話 DB は退避先名と兄弟分離を本番に合わせるため `harness/conversations` の 2 階層に置く。
+    let harnessConversations = try XCTUnwrap(
+      HarnessConversationPersistence.folderOverride,
+      "ハーネス会話 DB の override が張られていない")
+    let harnessParent = harnessConversations.deletingLastPathComponent()
+    XCTAssertEqual(harnessConversations.lastPathComponent, "conversations")
+    XCTAssertEqual(harnessParent.lastPathComponent, "harness")
+    XCTAssertEqual(harnessParent.deletingLastPathComponent().path, dir.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessParent.path),
+      "ハーネス会話 DB のフォルダは開始時点で事前作成しない")
     MainActor.assumeIsolated {
       XCTAssertTrue(
         BrowserToolsServices.make() is BrowserToolsServicesFake,
