@@ -140,7 +140,7 @@ struct WorktreePaletteFooter: View {
         WorktreeCleanActionButton(
           key: "↵", label: l10n.string(.worktreeCleanRetryAll), enabled: true
         ) {
-          model.confirmClean()
+          model.retryClean()
         }
         .layoutPriority(1)
       case .deleting:
@@ -152,7 +152,7 @@ struct WorktreePaletteFooter: View {
   @ViewBuilder private var escape: some View {
     if model.mode == .clean, model.clean.phase == .deleting {
       WorktreeCleanCancelButton(label: l10n.string(.worktreeCleanCancelHint)) {
-        model.exitOrCancelClean()
+        model.clean.cancelRun()
       }
     } else {
       PaletteKeyHint(key: "esc", label: l10n.string(.worktreePaletteHintClose))
@@ -316,7 +316,7 @@ private struct WorktreeCleanActionButton: View {
   }
 }
 
-/// 掃除の削除中の中断ボタン。初回実行中・再試行中を問わず常時押下可能（`exitOrCancelClean` は冪等）。
+/// 掃除の削除中の中断ボタン。初回実行中・再試行中を問わず常時押下可能（`clean.cancelRun()` は `.deleting` に閉じた冪等操作）。
 private struct WorktreeCleanCancelButton: View {
   let label: String
   let action: () -> Void
