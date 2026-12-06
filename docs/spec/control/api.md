@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 制御 API（外部 → Orbe）
@@ -50,11 +50,11 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## イベントと履歴（seq）
 
-制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化とタブの消滅で、libghostty が host に出す OSC 由来シグナル（[libghostty](../terminal/libghostty.md)）とエージェントの報告（[agent/notify](../agent/notify.md)）から生まれる。**生の PTY 出力はイベントにならない**。
+制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`（タブの表示タイトル `displayTitle` の実変化）・`pwd`・`tab_closed`。イベント源はタブの表示タイトル（明示タイトル・会話名・OSC 0/2・`cwd` や所属 workspace の `rootPath` 変化による実変化）・cwd・agentState の実変化とタブの消滅で、libghostty が host に出す OSC 由来シグナル（[libghostty](../terminal/libghostty.md)）・エージェントの報告（[agent/notify](../agent/notify.md)）・会話名の解決（[agent/session-title](../agent/session-title.md)）・改名や workspace の root 変更から生まれる。`title` は明示タイトルや会話名が優先されている間の下位タイトル変化では発火しない。**生の PTY 出力はイベントにならない**。
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
-イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。
+イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` は画面と同一の表示タイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。
 
 **成功応答の最上位には常に `seq`** が載る——その操作の時点での履歴位置で、これより大きい seq のイベントはその操作より後に起きたもの。`send_text` や `spawn_agent` の応答の `seq` をそのまま次の待機の `after` に渡せる。イベントで完結する応答（`wait_for_event` の一致・`prompt_agent` の結果・spawn / resume の ready）の `seq` は**そのイベントの seq**であって応答時点の最新ではない——履歴から返した場合に、そのイベントと応答の間のイベントを次の `after` で取りこぼさないため。エラー応答には載らない。
 
@@ -65,7 +65,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ（裏で動く agent の回の道具は、`run_tool` を通る別の名前の集まり → [MCP ブリッジ](#mcp-ブリッジ)）。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`run_tool` は socket 専用で、普段のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`run_tool` を呼ぶのは、回の札を持つ `orbe-mcp`。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
 
 - `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount・hasBoard。`hasBoard` はその workspace が[ボード](../chrome/board.md)を持つか（今は Home だけが true）で、ボードのウィジェットの 3 動詞の宛先を外から選ぶ唯一の手がかり——Home の root を知らない agent でも宛先を選べ、ボードを持つ workspace が増えても呼び手は変わらない。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠agent）タブ数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
-- `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・title・cwd・agentState・agentSessionId（resume 用・未設定なら null）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[ボード](../chrome/board.md)を選んでいる workspace ではどのタブも false）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。ボードはタブではないので出ない。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
+- `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・title（画面と同一の表示タイトル。解決規則は [chrome](../chrome/chrome.md#タブタイトルの解決)）・cwd・agentState・agentSessionId（resume 用・未設定なら null）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[ボード](../chrome/board.md)を選んでいる workspace ではどのタブも false）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。ボードはタブではないので出ない。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。`wait_for_event` の `title` イベントと値の意味を揃えており、`seq` を `after` に渡して表示タイトルの変化を追える。
 - `list_agents {workspaceId?}` → `{agents:[…]}` … 指定 workspace（省略はアクティブ WS、未知 id は `-32004`）で利用可能なエージェント CLI（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）を列挙する（読み取り専用）。各要素は `{command, path, launchCommand?}` で、`path` は PATH 解決済みの絶対パス（PATH 未検出かつカスタム設定のみの要素は `null`）、`launchCommand` は実効カスタム起動コマンドが設定されているときだけ載る。アプリ保持の検出結果と実効設定をそのまま返し、新規検出（login shell 起動）は起こさない。検出未完了かつカスタム設定無しでもエラーにせず**空配列を返す**。`spawn_agent` / `resume_agent` に渡す command の候補源。
 - `get_tab_text {tabId, scrollback?}` → `{text}` … 画面テキスト平文。scrollback 真で履歴全体、偽で可視範囲。
 - `send_text {tabId, text}` … ペースト相当で PTY へ書く。bracketed paste 下では改行を含めても**自己実行せず**プロンプトに留まる。コマンド実行は別途 `send_key` の enter。
@@ -82,7 +82,7 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 - `config_set {key, value, scope, workspaceId?}` → `{ok, key, value, scope}` … 設定を適用する（設定パレットと同一経路）。**全設定**が `scope` ∈ {global, workspace}。workspace は `workspaceId` 省略でアクティブ WS、指定でその WS（非アクティブ可・未知 id は `-32004`）の上書き層へ書く。global は workspace に属さない層なので、`workspaceId` を添えると `-32602`（添えた ID を読まずに捨てて global を書かない）。**保存は常に、ライブ反映は global か対象がアクティブ WS の時だけ**（非アクティブ WS 上書きは次回 activate 時に効く）。値検証はレジストリの domain 駆動＝唯一の検証点で、`value: null` は「解除（継承へ戻す）」として受理する。`agent-command-{claude,codex,agy}` は 2 段構文検証（同期字句検査＋`/bin/sh -n`）を通して前後 ASCII スペースを除去し、正規化後の値を保存して応答の `value` に返す。未知 key・型不一致・値域外・不正 enum・構文違反は `-32602`。socket 専用。
 - `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` を渡してそれが空（trim 後）も `-32602`（省略はホームディレクトリ。`~` 展開あり）。socket 専用。
 - `rename_workspace {workspaceId, name}` … 未知 id は `-32004`、`name` 空は `-32602`。socket 専用。
-- `set_workspace_root {workspaceId, rootPath}` … GUI パレットのディレクトリ変更と同一経路（trim・`~` 展開・実在チェックなし・アクティブなら chrome 即時更新・永続化）。未知 id は `-32004`、[Home](../platform/workspace.md#home) は `-32000`、空は `-32602`。socket 専用。
+- `set_workspace_root {workspaceId, rootPath}` … GUI パレットのディレクトリ変更と同一経路（trim・`~` 展開・実在チェックなし・対象 workspace の全タブについて表示タイトル実変化の `title` イベント同期送出・chrome と横断索引の更新・永続化）。未知 id は `-32004`、[Home](../platform/workspace.md#home) は `-32000`、空は `-32602`。socket 専用。
 - `remove_workspace {workspaceId}` … 未知 id は `-32004`。Home と最後の通常 workspace は削除不可で `-32000`（理由はメッセージで分かる。可否は [workspace](../platform/workspace.md#home) の判断に従う）。socket 専用。
 - `focus_tab {tabId}` … そのタブを選択して（ボードを選んでいればボードから外れて）、エディターを開いていれば閉じ、そのタブの端末へフォーカスを移す（→ [chrome/layout](../chrome/layout.md) のフォーカス）。別 workspace のタブなら activate を伴う（手元 Mac のアクティブ workspace も切り替わる。途中の workspace は描かない）。冪等。未知 tab は `-32004`。socket 専用。
 - `open_file {tabId, path}` … そのタブの連のエディター（同じ worktree のタブが共有する → [editor/faces](../editor/faces.md)）でファイルを開いて Files の画面を選び（→ [editor/code](../editor/code.md)・[editor/shell](../editor/shell.md) の画面と本体）、タブを選び、エディターを開いてテキスト面へフォーカスを移す（別 workspace のタブなら activate を伴う）。`path` は絶対か、`~` 展開の上でタブの実効 cwd からの相対——symlink は実体へ解く（別の綴りで開いても同じ文書、保存も実体へ届く）。既に開いているファイルは今の文書にするだけ。開いた文書は普通の文書として開いている文書の列に入り（既に仮の文書として開いていれば普通の文書に変わる——人の次のクリックが入れ替えない）、連の根の下なら Files の画面の左の列のエクスプローラーがその祖先を開いて選択表示する（→ [editor/shell](../editor/shell.md)）。未知 tab は `-32004`、`path` 欠落・空は `-32602`、読めない・UTF-8 でないファイルと、Metal の装置が取れずテキスト面を作れない環境では `-32000`（それぞれ `cannot read: <path>`・`not UTF-8: <path>`・`no Metal device: <path>`。面は変わらない）。socket 専用。
