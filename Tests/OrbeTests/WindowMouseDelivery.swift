@@ -8,12 +8,16 @@ extension OrbeTestCase {
   /// （2 ならダブルクリックの 2 回目）。イベントは今の時刻を持つ（SwiftUI のジェスチャーとホバーは時刻 0 のイベントを取りこぼす）。
   ///
   /// 押下の配送中に文字部品（入力欄、`.textSelection(.enabled)` の付いた選べる文字）が追跡ループへ入り、
-  /// `NSApplication.nextEvent(matching:until:inMode:dequeue:)` で離すイベントをブロッキング待機するときは、
-  /// その呼び出し口から作った離すイベントそのものを 1 回だけ直接返す（`PendingMouseRelease`）。
+  /// `NSApplication.nextEvent(matching:until:inMode:dequeue:)` で離すイベントを `dequeue: true` のブロッキング待機
+  /// （`expiration` が現在より未来）するときに限り、その呼び出し口から作った離すイベントそのものを 1 回だけ直接返す
+  /// （`PendingMouseRelease`）。`dequeue: false` のブロッキング peek は対象外で元実装へ通すため、将来使う部品が
+  /// 増えない前提とする。
   /// 追跡ループが消費しなかった場合は、本番の `NSApp.run()` と同じくランループ 1 周の境界（`pumpMainOnce`）を
   /// 挟んでから同じ離すイベントを `NSApp.sendEvent` で配る（押下で生じた `CATransaction`・SwiftUI 更新を離上の前に反映させる）。
   /// OS のイベントキューを経由させずに手元の `NSEvent` を渡すため、macOS 26 でキュー経由時に生じる
   /// 離すイベントの欠落や画面外ウィンドウの座標置換を避けられる。
+  /// 一方で OS のイベントキューを経由しないため、`deliverClick` 全体で `NSApp.currentEvent` は更新されず直前のイベントが残る
+  /// （`NSApp.currentEvent` に依存する検証では別途設定が必要）。
   /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数だけにする（`.swiftlint.yml` の `test_mouse_delivery`）。
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
@@ -43,7 +47,8 @@ extension OrbeTestCase {
 }
 
 /// 押下の配送中だけ `NSApplication.nextEvent(matching:until:inMode:dequeue:)` を差し替え、
-/// 追跡ループのブロッキング待機に保留中の離すイベントを 1 回だけオンデマンド供給する。
+/// 追跡ループの `dequeue: true` のブロッキング待機（`expiration` が現在より未来）に限り、保留中の離すイベントを
+/// 1 回だけオンデマンド供給する。`dequeue: false` のブロッキング peek は元実装へ通す。
 /// ライフサイクルは `FirstMouse`（`OffscreenWindowPlacement.swift`）と同じく参照カウントで復元する。
 private enum PendingMouseRelease {
   private typealias NextEventIMP =
