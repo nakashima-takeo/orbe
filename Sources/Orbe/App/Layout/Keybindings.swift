@@ -16,14 +16,14 @@ enum ChromeAction {
   case launchDefaultAgent  // デフォルトエージェントを新タブで起動
   case showAgentPalette  // エージェント起動パレットを開く
   case showWorktreePalette  // worktree パレット（worktree・ブランチを選んで新しいタブを開く）を開く
-  case newTab  // 今の場所（選んでいるタブの cwd、無ければ workspace の root）に shell の新しいタブを開く
-  case openEditor  // アクティブタブの cwd を GUI エディタで開く
+  case newTab  // 基点（選んでいるタブの cwd、無ければ workspace の root）に shell の新しいタブを開く
+  case openEditor  // 基点（選んでいるタブの cwd、無ければ workspace の root）を GUI エディタで開く
   case rename  // フォーカス中タブをリネーム
   case showSettings  // 設定パレットを開く
   case scrollToTop  // スクロールバック先頭へジャンプ
   case scrollToBottom  // スクロールバック末尾へジャンプ
   case toggleHelp  // ヘルプオーバーレイ（ショートカットチートシート）をトグル開閉
-  case toggleEditorFace  // エディターを開く・閉じる
+  case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ新しいタブをエディターで開く
   case toggleBrowser  // 内蔵ブラウザを開く・閉じる
   case saveDocument  // エディター焦点の文書を保存
   case toggleEditorSidebar  // エディターの左の列（ツリー）を開く・閉じる
@@ -181,11 +181,10 @@ extension WindowCommand {
   var availableWithoutTabs: Bool {
     switch self {
     case .showClosedAgentsPalette, .switchWorkspace,
-      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .showSettings,
-      .toggleHelp, .toggleBrowser:
+      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
+      .showSettings, .toggleHelp, .toggleEditorFace, .toggleBrowser:
       return true
-    case .nextTab, .prevTab, .openEditor, .renameTab, .closeTab, .toggleEditorFace,
-      .findInProject:
+    case .nextTab, .prevTab, .renameTab, .closeTab, .findInProject:
       return false
     }
   }

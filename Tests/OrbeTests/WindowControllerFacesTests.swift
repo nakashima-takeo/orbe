@@ -137,7 +137,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.closeTab(c, origin: .gesture)
     XCTAssertTrue(a.group.view.isEditorOpen, "選んでいないタブが閉じてもエディターのまま")
 
-    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selects: false)
+    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
     XCTAssertTrue(a.group.view.isEditorOpen, "選ばずに足したタブではエディターのまま")
 
     wc.closeTab(a, origin: .gesture)

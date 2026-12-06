@@ -17,7 +17,7 @@ extension WindowController {
     let workspace = current
     let p = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
-      cwd: store.newTabCwd(inWorkspaceAt: store.activeWorkspace), model: p,
+      cwd: store.baseDirectory(inWorkspaceAt: store.activeWorkspace), model: p,
       localization: localization,
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],

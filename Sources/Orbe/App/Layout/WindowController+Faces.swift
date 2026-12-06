@@ -117,10 +117,14 @@ extension WindowController {
     syncBrowserAppleHandoffActivity()
   }
 
-  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）no-op。
+  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）、⌘T と同じ規則で
+  /// 新しいタブを起こし、選んでエディターで見せる。
   /// 全面ブラウザ表示中は反転せず全面を閉じてエディターを開き、右シート表示中は右シートを残して下層だけを切り替える。
   func toggleEditorFace() {
-    guard let tab = activeTab else { return }
+    guard let tab = activeTab else {
+      openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
+      return
+    }
     let wasFull = browserMode == .full
     yieldBrowserToUnderlay(animated: true)
     editorShownTab = wasFull ? tab : (editorShownTab === tab ? nil : tab)
