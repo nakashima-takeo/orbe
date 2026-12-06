@@ -83,31 +83,36 @@ extension BrowserLiveStateTests {
     XCTAssertEqual(engine.snapshot.running.first?.isBaseline, true)
 
     let s2 = makeSocket(root: "/repo", port: 5173, identity: id2)
-    let pending = engine.ingestScan([s2], scannedRoots: ["/repo", "/seed"], now: base + 2.0)
+    let tReplace = base + 2.0
+    let tReplaceProbe = tReplace + engine.config.appearDebounce
+    let pending = engine.ingestScan([s2], scannedRoots: ["/repo", "/seed"], now: tReplace)
     XCTAssertTrue(pending.probesToRun.isEmpty)
     XCTAssertEqual(pending.snapshot.running.map(\.identity), [id1], "出現デバウンス中も旧稼働を維持")
 
-    let probing = engine.ingestScan([s2], scannedRoots: ["/repo", "/seed"], now: base + 2.8)
+    let probing = engine.ingestScan([s2], scannedRoots: ["/repo", "/seed"], now: tReplaceProbe)
     XCTAssertEqual(probing.probesToRun.count, 1)
     XCTAssertEqual(probing.snapshot.running.map(\.identity), [id1], "プローブ中も旧稼働を維持")
 
     // .replacingProbing 中に cancelInFlightProbes() しても再プローブで無停止昇格できる。
     engine.cancelInFlightProbes()
-    let reprobing = engine.ingestScan([s2], scannedRoots: ["/repo", "/seed"], now: base + 2.85)
+    let reprobing = engine.ingestScan(
+      [s2], scannedRoots: ["/repo", "/seed"], now: tReplaceProbe + 0.05)
     XCTAssertEqual(reprobing.probesToRun.count, 1)
     let swapped = engine.applyProbeOutcomes(
       [.init(key: s2.observedKey, identity: id2, result: .html(resolvedHost: nil))],
-      now: base + 2.9)
+      now: tReplaceProbe + 0.1)
     XCTAssertEqual(swapped.snapshot.running.map(\.identity), [id2])
     XCTAssertEqual(swapped.snapshot.running.first?.isBaseline, true, "新 PID 昇格後も isBaseline を継承")
 
     // 2. キャッシュ済み .html の新 PID は即時無停止置換し isBaseline を継承する。
     let seedSock = makeSocket(root: "/seed", port: 5173, identity: idCached)
-    _ = engine.ingestScan([s2, seedSock], scannedRoots: ["/repo", "/seed"], now: base + 4.0)
-    _ = engine.ingestScan([s2, seedSock], scannedRoots: ["/repo", "/seed"], now: base + 4.8)
+    let tSeed = base + 4.0
+    let tSeedProbe = tSeed + engine.config.appearDebounce
+    _ = engine.ingestScan([s2, seedSock], scannedRoots: ["/repo", "/seed"], now: tSeed)
+    _ = engine.ingestScan([s2, seedSock], scannedRoots: ["/repo", "/seed"], now: tSeedProbe)
     _ = engine.applyProbeOutcomes(
       [.init(key: seedSock.observedKey, identity: idCached, result: .html(resolvedHost: nil))],
-      now: base + 4.85)
+      now: tSeedProbe + 0.05)
     let cachedReplacement = makeSocket(root: "/repo", port: 5173, identity: idCached)
     let instant = engine.ingestScan(
       [cachedReplacement], scannedRoots: ["/repo", "/seed"], now: base + 5.0)
@@ -129,30 +134,38 @@ extension BrowserLiveStateTests {
     // 1. 置換中消失: 元の missingSince から 1.0s 未満は .pendingDisappear へ復帰し満了で除去。
     var engine = BrowserLiveEngine()
     promote(&engine, socket: s1, at: base)
-    _ = engine.ingestScan([], now: base + 2.0)
-    _ = engine.ingestScan([s2], now: base + 2.4)
-    let reverted = engine.ingestScan([], now: base + 2.8)
+    let tMiss = base + 2.0
+    _ = engine.ingestScan([], now: tMiss)
+    _ = engine.ingestScan([s2], now: tMiss + 0.4)
+    let reverted = engine.ingestScan([], now: tMiss + 0.8)
     XCTAssertEqual(reverted.snapshot.running.map(\.identity), [id1], "猶予未満なら旧稼働を維持")
-    let expired = engine.ingestScan([], now: base + 3.0)
+    let expired = engine.ingestScan([], now: tMiss + engine.config.disappearDebounce)
     XCTAssertTrue(expired.snapshot.running.isEmpty, "元の消失時刻から 1.0s で除去")
 
     // 2. 置換候補が .nonHTML 確定なら旧稼働を終了する。
     promote(&engine, socket: s1, at: base + 5.0)
-    _ = engine.ingestScan([s2], now: base + 7.0)
-    _ = engine.ingestScan([s2], now: base + 7.8)
+    let tReject = base + 7.0
+    let tRejectProbe = tReject + engine.config.appearDebounce
+    _ = engine.ingestScan([s2], now: tReject)
+    _ = engine.ingestScan([s2], now: tRejectProbe)
     let rejected = engine.applyProbeOutcomes(
-      [.init(key: s2.observedKey, identity: id2, result: .nonHTML)], now: base + 7.85)
+      [.init(key: s2.observedKey, identity: id2, result: .nonHTML)], now: tRejectProbe + 0.05)
     XCTAssertTrue(rejected.snapshot.running.isEmpty)
 
     // 3. 置換候補が .retryable なら旧稼働を終了して通常 .pendingAppear リトライへ降格する。
     promote(&engine, socket: s1, at: base + 10.0)
-    _ = engine.ingestScan([s3], now: base + 12.0)
-    _ = engine.ingestScan([s3], now: base + 12.8)
+    let tDemote = base + 12.0
+    let tDemoteProbe = tDemote + engine.config.appearDebounce
+    let tRetryStart = tDemoteProbe + 0.05
+    _ = engine.ingestScan([s3], now: tDemote)
+    _ = engine.ingestScan([s3], now: tDemoteProbe)
     let demoted = engine.applyProbeOutcomes(
-      [.init(key: s3.observedKey, identity: id3, result: .retryable)], now: base + 12.85)
+      [.init(key: s3.observedKey, identity: id3, result: .retryable)], now: tRetryStart)
     XCTAssertTrue(demoted.snapshot.running.isEmpty, ".retryable 時は旧稼働を落として降格する")
-    XCTAssertTrue(engine.ingestScan([s3], now: base + 14.7).probesToRun.isEmpty)
-    XCTAssertEqual(engine.ingestScan([s3], now: base + 14.85).probesToRun.count, 1)
+    let retryDelay = engine.config.retryDelays[0]
+    XCTAssertTrue(
+      engine.ingestScan([s3], now: tRetryStart + (retryDelay - 0.15)).probesToRun.isEmpty)
+    XCTAssertEqual(engine.ingestScan([s3], now: tRetryStart + retryDelay).probesToRun.count, 1)
   }
 
   func testEngineDynamicDisplayHostSwitchAndResolvedHostAdoption() {
@@ -183,14 +196,16 @@ extension BrowserLiveStateTests {
     let multiSock = makeSocket(
       root: "/repo", host: "localhost", port: 5175, identity: idMulti,
       addresses: [.ipv6("::1"), .ipv4("127.0.0.1")])
-    _ = engine.ingestScan([multiSock], now: base + 10.0)
-    _ = engine.ingestScan([multiSock], now: base + 10.8)
+    let tMulti = base + 10.0
+    let tMultiProbe = tMulti + engine.config.appearDebounce
+    _ = engine.ingestScan([multiSock], now: tMulti)
+    _ = engine.ingestScan([multiSock], now: tMultiProbe)
     let resolved = engine.applyProbeOutcomes(
       [
         .init(
           key: multiSock.observedKey, identity: idMulti, result: .html(resolvedHost: "127.0.0.1"))
       ],
-      now: base + 10.85)
+      now: tMultiProbe + 0.05)
     let adopted = resolved.snapshot.running.first { $0.port == 5175 }
     XCTAssertEqual(adopted?.displayHost, "127.0.0.1")
     XCTAssertEqual(adopted?.url.absoluteString, "http://127.0.0.1:5175/")
@@ -200,15 +215,17 @@ extension BrowserLiveStateTests {
     let idLiteral = BrowserLiveProcessIdentity(pid: 3003, startSec: 1, startUsec: 0)
     let literalSock = makeSocket(
       root: "/repo", host: "::1", port: 5176, identity: idLiteral, addresses: [.ipv6("::1")])
-    _ = engine.ingestScan([literalSock], now: base + 14.0)
-    _ = engine.ingestScan([literalSock], now: base + 14.8)
+    let tLiteral = base + 14.0
+    let tLiteralProbe = tLiteral + engine.config.appearDebounce
+    _ = engine.ingestScan([literalSock], now: tLiteral)
+    _ = engine.ingestScan([literalSock], now: tLiteralProbe)
     let literalApplied = engine.applyProbeOutcomes(
       [
         .init(
           key: literalSock.observedKey, identity: idLiteral,
           result: .html(resolvedHost: "127.0.0.1"))
       ],
-      now: base + 14.85)
+      now: tLiteralProbe + 0.05)
     XCTAssertEqual(literalApplied.snapshot.running.first { $0.port == 5176 }?.displayHost, "::1")
   }
 
@@ -227,14 +244,16 @@ extension BrowserLiveStateTests {
     let sockB = makeSocket(
       root: "/repo/b", port: 4002,
       identity: BrowserLiveProcessIdentity(pid: 4002, startSec: 1, startUsec: 0))
-    _ = engine.ingestScan([sockA, sockB], scannedRoots: ["/repo/a", "/repo/b"], now: base + 1.0)
-    _ = engine.ingestScan([sockA, sockB], scannedRoots: ["/repo/a", "/repo/b"], now: base + 1.8)
+    let tAdded = base + 1.0
+    let tAddedProbe = tAdded + engine.config.appearDebounce
+    _ = engine.ingestScan([sockA, sockB], scannedRoots: ["/repo/a", "/repo/b"], now: tAdded)
+    _ = engine.ingestScan([sockA, sockB], scannedRoots: ["/repo/a", "/repo/b"], now: tAddedProbe)
     let first = engine.applyProbeOutcomes(
       [
         .init(key: sockA.observedKey, identity: sockA.identity, result: .html(resolvedHost: nil)),
         .init(key: sockB.observedKey, identity: sockB.identity, result: .html(resolvedHost: nil)),
       ],
-      now: base + 1.85)
+      now: tAddedProbe + 0.05)
     XCTAssertEqual(first.snapshot.running.first { $0.worktreeRoot == "/repo/a" }?.isBaseline, false)
     XCTAssertEqual(first.snapshot.running.first { $0.worktreeRoot == "/repo/b" }?.isBaseline, true)
 

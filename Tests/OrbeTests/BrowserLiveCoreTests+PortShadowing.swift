@@ -84,7 +84,7 @@ extension BrowserLiveCoreTests {
     XCTAssertEqual(matchB.probeAddresses, [.ipv4("127.0.0.1")])
 
     // 別 PID が反対ファミリのワイルドカード（:: v6-only）を持つ場合も特定 127.0.0.1 は "127.0.0.1" へ回避し、
-    // 解決済み displayHost の preferredPIDsByKey を引き継ぐ。
+    // 同一 (worktreeRoot, baseHost, port) キーの preferredPIDsByKey を引き継ぐ。
     var ownWildcardV6 = BrowserLivePortOwnership()
     ownWildcardV6.record(pid: 999, bindings: [.wildcard(.ipv6("::1"))])
     let preferredKey = BrowserLiveObservedKey(

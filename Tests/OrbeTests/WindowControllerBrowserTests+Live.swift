@@ -192,7 +192,7 @@ extension WindowControllerBrowserTests {
   }
 
   @MainActor
-  func testManualBrowserCloseRecordsLivePortWhileYieldAndStopDoNot() throws {
+  func testManualBrowserCloseRecordsLivePortWhileYieldDoesNot() throws {
     let port = try LocalLoopbackHTTPServer.reserveClosedPort()
     let monitor = ControllableLiveMonitor()
     BrowserLiveMonitorFactory.makeOverride = { monitor }

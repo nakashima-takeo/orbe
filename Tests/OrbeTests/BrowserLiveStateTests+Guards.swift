@@ -13,19 +13,20 @@ extension BrowserLiveStateTests {
 
     // 1. 初回スキャンで現れた一時ポートが 0.8s 未満で閉じるとプローブせず、baseline 属性も残留しない。
     let ephemeralId = BrowserLiveProcessIdentity(pid: 400, startSec: 1, startUsec: 0)
-    let ephemeral = socket(root: "/repo", port: 5174, identity: ephemeralId)
+    let ephemeral = makeSocket(root: "/repo", port: 5174, identity: ephemeralId)
     XCTAssertTrue(engine.ingestScan([ephemeral], now: base).probesToRun.isEmpty)
     XCTAssertTrue(engine.ingestScan([], now: base + 0.4).probesToRun.isEmpty)
     XCTAssertTrue(engine.snapshot.running.isEmpty)
 
     let devId = BrowserLiveProcessIdentity(pid: 401, startSec: 2, startUsec: 0)
-    let dev = socket(root: "/repo", port: 5174, identity: devId)
-    _ = engine.ingestScan([dev], now: base + 1.0)
-    let probeStep = engine.ingestScan([dev], now: base + 1.8)
+    let dev = makeSocket(root: "/repo", port: 5174, identity: devId)
+    let tDev = base + 1.0
+    _ = engine.ingestScan([dev], now: tDev)
+    let probeStep = engine.ingestScan([dev], now: tDev + engine.config.appearDebounce)
     XCTAssertEqual(probeStep.probesToRun.count, 1)
     let promoted = engine.applyProbeOutcomes(
       [.init(key: dev.observedKey, identity: devId, result: .html(resolvedHost: nil))],
-      now: base + 1.85)
+      now: tDev + engine.config.appearDebounce + 0.05)
     XCTAssertEqual(promoted.snapshot.running.first?.isBaseline, false)
 
     // 2. 消失デバウンス（1.0s）未満で同一プロセスが復帰すると再プローブせず稼働状態を維持する。
@@ -38,24 +39,26 @@ extension BrowserLiveStateTests {
 
     // 3. 同一 (pid, startSec, startUsec, port) は .nonHTML キャッシュが効き、PID 再利用（開始時刻変化）は再プローブする。
     let nonHTMLId = BrowserLiveProcessIdentity(pid: 500, startSec: 10, startUsec: 0)
-    let nonHTMLSock = socket(root: "/repo", port: 6000, identity: nonHTMLId)
-    _ = engine.ingestScan([nonHTMLSock], now: base + 5.0)
-    let firstProbe = engine.ingestScan([nonHTMLSock], now: base + 5.8)
+    let nonHTMLSock = makeSocket(root: "/repo", port: 6000, identity: nonHTMLId)
+    let tNonHTML = base + 5.0
+    _ = engine.ingestScan([nonHTMLSock], now: tNonHTML)
+    let firstProbe = engine.ingestScan([nonHTMLSock], now: tNonHTML + engine.config.appearDebounce)
     XCTAssertEqual(firstProbe.probesToRun.count, 1)
     _ = engine.applyProbeOutcomes(
-      [.init(key: nonHTMLSock.observedKey, identity: nonHTMLId, result: .nonHTML)], now: base + 5.85
-    )
+      [.init(key: nonHTMLSock.observedKey, identity: nonHTMLId, result: .nonHTML)],
+      now: tNonHTML + engine.config.appearDebounce + 0.05)
     let cachedSkip = engine.ingestScan([nonHTMLSock], now: base + 7.0)
     XCTAssertTrue(cachedSkip.probesToRun.isEmpty, "同一プロセス同一ポートの .nonHTML は再プローブしない")
 
     let reusedPID = BrowserLiveProcessIdentity(pid: 500, startSec: 11, startUsec: 0)
-    let reusedSock = socket(root: "/repo", port: 6000, identity: reusedPID)
-    _ = engine.ingestScan([reusedSock], now: base + 8.0)
-    let reprobe = engine.ingestScan([reusedSock], now: base + 8.8)
+    let reusedSock = makeSocket(root: "/repo", port: 6000, identity: reusedPID)
+    let tReused = base + 8.0
+    _ = engine.ingestScan([reusedSock], now: tReused)
+    let reprobe = engine.ingestScan([reusedSock], now: tReused + engine.config.appearDebounce)
     XCTAssertEqual(reprobe.probesToRun.count, 1, "同一 PID でも開始時刻が異なればキャッシュを引き継がない")
     let upgraded = engine.applyProbeOutcomes(
       [.init(key: reusedSock.observedKey, identity: reusedPID, result: .html(resolvedHost: nil))],
-      now: base + 8.85)
+      now: tReused + engine.config.appearDebounce + 0.05)
     XCTAssertEqual(upgraded.snapshot.running.first?.identity, reusedPID)
   }
 
@@ -67,7 +70,7 @@ extension BrowserLiveStateTests {
     let scanner = GateableStubScanner()
     let prober = FixedResultProber(result: .html(resolvedHost: nil))
     let id = BrowserLiveProcessIdentity(pid: 888, startSec: 1, startUsec: 0)
-    scanner.sockets = [socket(root: "/repo", port: 5173, identity: id)]
+    scanner.sockets = [makeSocket(root: "/repo", port: 5173, identity: id)]
 
     let monitor = SystemBrowserLiveMonitor(
       scanner: scanner, prober: prober, clock: timers.clock, scanQueue: scanQueue)
@@ -87,9 +90,9 @@ extension BrowserLiveStateTests {
     // 背面可視（5.0s 周期）では 2.0s 経過しても発火せず、5.0s 到達で走査する。
     monitor.updateVisibility(.backgroundVisible)
     let countInBackground = scanner.scanCount
-    manual.advance(by: 2.0)
-    scanQueue.sync {}
+    XCTAssertEqual(manual.advance(by: 2.0), 0, "背面可視では 2.0s で発火しない")
     nextTurn()
+    scanQueue.sync {}
     XCTAssertEqual(scanner.scanCount, countInBackground, "背面可視では 2.0s で走査しない")
     manual.advance(by: 3.0)
     pumpMain(
@@ -178,14 +181,6 @@ extension BrowserLiveStateTests {
       timeout: 5, "再開後に .probing がスタックせず再プローブされて稼働へ昇格")
     XCTAssertEqual(snapshots.last?.running.first?.identity, id)
     monitor.stop()
-  }
-
-  private func socket(
-    root: String, port: UInt16, identity: BrowserLiveProcessIdentity
-  ) -> BrowserLiveListeningSocket {
-    BrowserLiveListeningSocket(
-      worktreeRoot: root, displayHost: "localhost", port: port,
-      identity: identity, probeAddresses: [.ipv4("127.0.0.1")])
   }
 }
 

@@ -61,6 +61,9 @@ extension BrowserLiveCoreTests {
       shortProber.probe(
         addresses: [.ipv4("127.0.0.1")], displayHost: "localhost", port: hanging.port),
       .retryable, "応答を返さないサーバーは全体タイムアウトで .retryable を返す")
+    pumpMain(
+      until: { hanging.acceptedCount >= 1 },
+      timeout: 5, "HangingLoopbackServer がプローブ接続を受理している")
     XCTAssertEqual(hanging.acceptedCount, 1)
 
     let oversizeListener = try LoopbackListener(label: "test.browser.live.prober.oversize")

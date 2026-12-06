@@ -184,6 +184,13 @@ extension BrowserLayerViewTests {
     browser.focusBrowser()
     browser.toggleSidebar()
     XCTAssertTrue(browser.isSidebarOverlay)
+    // ランタイム未生成の停止カード選択は無動作で、オーバーレイも閉じず WKWebView を作らない。
+    browser.sidebarActions.onSelectLive(unretained.id)
+    XCTAssertNil(session.activeLiveEntry)
+    XCTAssertEqual(session.activeStandardTab?.id, underlyingToday.id)
+    XCTAssertNil(session.runtimes[unretained.id])
+    XCTAssertTrue(browser.isSidebarOverlay, "未生成停止カード選択で狭幅オーバーレイを閉じない")
+
     browser.sidebarActions.onSelectLive(running.id)
     XCTAssertEqual(session.activeLiveEntry?.id, running.id)
     XCTAssertFalse(browser.isSidebarOpen, "狭幅オーバーレイ中の LIVE 選択で自動閉鎖する")
@@ -196,11 +203,6 @@ extension BrowserLayerViewTests {
     browser.toggleActiveTabPin()
     XCTAssertEqual(session.store.tab(id: underlyingToday.id)?.section, .today, "裏の TODAY をピンしない")
     XCTAssertNil(browser.toastModel.message)
-
-    // ランタイム未生成の停止カード選択は無動作で WKWebView を作らない。
-    browser.sidebarActions.onSelectLive(unretained.id)
-    XCTAssertEqual(session.activeLiveEntry?.id, running.id)
-    XCTAssertNil(session.runtimes[unretained.id])
 
     browser.sidebarActions.onLiveMenuAction(.copyURL, running.id)
     XCTAssertEqual(services.copiedTexts.last, running.url.absoluteString)

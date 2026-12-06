@@ -88,6 +88,7 @@ extension BrowserSessionTests {
     XCTAssertNil(session.activeStandardTab)
     let runtime = try XCTUnwrap(session.ensureRuntime(for: target))
     XCTAssertTrue(session.runtimes[entry.id] === runtime)
+    XCTAssertEqual(session.liveStore.retainedRuntimeIds, [entry.id])
 
     // ルートから外れると即座に一覧除去・ランタイム 2 段階解放・activeLiveId 解除される。
     session.updateLiveWorkspaceTargets([
@@ -96,6 +97,7 @@ extension BrowserSessionTests {
     XCTAssertTrue(session.liveStore.entries(for: wsId).isEmpty)
     XCTAssertNil(session.activeLiveEntry)
     XCTAssertNil(session.runtimes[entry.id])
+    XCTAssertTrue(session.liveStore.retainedRuntimeIds.isEmpty)
     XCTAssertTrue(runtime.isInvalidated)
     XCTAssertEqual(monitor.watchedRootsHistory.last, ["/repo/wt-other"])
 
@@ -263,9 +265,11 @@ extension BrowserSessionTests {
     XCTAssertNotNil(session.selectLiveEntry(running.id))
     let runningRuntime = try XCTUnwrap(
       session.ensureRuntime(for: try XCTUnwrap(session.activeTarget)))
+    XCTAssertTrue(session.liveStore.retainedRuntimeIds.contains(running.id))
     XCTAssertNotNil(session.closeRunningLiveEntry(running.id))
     XCTAssertTrue(session.liveStore.isManuallyClosed(running.endpointKey))
     XCTAssertNil(session.runtimes[running.id])
+    XCTAssertFalse(session.liveStore.retainedRuntimeIds.contains(running.id))
     XCTAssertTrue(runningRuntime.isInvalidated)
     XCTAssertNil(session.activeLiveEntry)
     XCTAssertNotNil(session.liveStore.entry(id: running.id, in: wsId))
@@ -279,6 +283,7 @@ extension BrowserSessionTests {
     XCTAssertNotNil(session.removeStoppedLiveEntry(toStop.id))
     XCTAssertFalse(session.liveStore.isManuallyClosed(toStop.endpointKey))
     XCTAssertNil(session.runtimes[toStop.id])
+    XCTAssertFalse(session.liveStore.retainedRuntimeIds.contains(toStop.id))
     XCTAssertTrue(stoppedRuntime.isInvalidated)
     XCTAssertNil(session.liveStore.entry(id: toStop.id, in: wsId))
 
@@ -288,8 +293,10 @@ extension BrowserSessionTests {
     XCTAssertNotNil(session.selectLiveEntry(running.id))
     let beforeProfile = try XCTUnwrap(
       session.ensureRuntime(for: try XCTUnwrap(session.activeTarget)))
+    XCTAssertTrue(session.liveStore.retainedRuntimeIds.contains(running.id))
     XCTAssertTrue(session.setSpaceProfile(localSpace.id, profileId: otherProfile.id))
     XCTAssertNil(session.runtimes[running.id])
+    XCTAssertFalse(session.liveStore.retainedRuntimeIds.contains(running.id))
     XCTAssertTrue(beforeProfile.isInvalidated)
 
     // removeLocalSpace で liveStore と watchedRoots・ランタイムがすべて片づく。
@@ -298,6 +305,7 @@ extension BrowserSessionTests {
     session.removeLocalSpace(for: wsId)
     XCTAssertTrue(session.liveStore.entries(for: wsId).isEmpty)
     XCTAssertNil(session.runtimes[running.id])
+    XCTAssertTrue(session.liveStore.retainedRuntimeIds.isEmpty)
     XCTAssertTrue(beforeRemove.isInvalidated)
     XCTAssertEqual(monitor.watchedRootsHistory.last, [])
   }

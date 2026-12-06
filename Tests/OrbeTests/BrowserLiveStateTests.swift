@@ -26,21 +26,25 @@ final class BrowserLiveStateTests: OrbeTestCase {
 
     // 起動時に非 HTML だったポートが別 PID の HTML サーバーとして再起動したときは isBaseline == false。
     let sock2 = makeSocket(root: "/repo", port: 5173, identity: id2)
-    _ = engine.ingestScan([sock2], now: base + 2.0)
+    let tRestart = base + 2.0
+    let tRestartProbe = tRestart + engine.config.appearDebounce
+    _ = engine.ingestScan([sock2], now: tRestart)
     XCTAssertEqual(engine.cachedProbeCount, 0, "旧 PID の probeCache は自動 GC される")
-    let scan4 = engine.ingestScan([sock2], now: base + 2.8)
+    let scan4 = engine.ingestScan([sock2], now: tRestartProbe)
     XCTAssertEqual(scan4.probesToRun.count, 1)
     let promoted = engine.applyProbeOutcomes(
       [.init(key: sock2.observedKey, identity: id2, result: .html(resolvedHost: nil))],
-      now: base + 2.85)
+      now: tRestartProbe + 0.05)
     XCTAssertEqual(promoted.snapshot.running.count, 1)
     XCTAssertEqual(promoted.snapshot.running.first?.isBaseline, false)
 
     // 消失デバウンス 1.0s 未満は稼働維持、満了で除去。
-    let missing1 = engine.ingestScan([], now: base + 4.0)
+    let tMissing = base + 4.0
+    let tMissingExpire = tMissing + engine.config.disappearDebounce
+    let missing1 = engine.ingestScan([], now: tMissing)
     XCTAssertEqual(missing1.snapshot.running.count, 1)
-    XCTAssertEqual(engine.nextDeadline(now: base + 4.0, visibility: .foreground), base + 5.0)
-    let missing2 = engine.ingestScan([], now: base + 5.0)
+    XCTAssertEqual(engine.nextDeadline(now: tMissing, visibility: .foreground), tMissingExpire)
+    let missing2 = engine.ingestScan([], now: tMissingExpire)
     XCTAssertTrue(missing2.snapshot.running.isEmpty)
   }
 
@@ -100,13 +104,18 @@ final class BrowserLiveStateTests: OrbeTestCase {
     let e2 = try XCTUnwrap(store.entries(for: ws2).first)
     XCTAssertNotEqual(e1.id, e2.id, "別 workspace は同一 worktree でも固有 UUID を持つ")
     XCTAssertEqual(first.autoOpenCandidate?.id, e1.id)
+    store.updateRetainedRuntimeIds([e1.id, e2.id, UUID()])
+    XCTAssertEqual(
+      store.retainedRuntimeIds, [e1.id, e2.id], "存在しない UUID は retainedRuntimeIds から除外する")
 
-    // 停止 → 削除しても manuallyClosedKeys へは登録されない。
+    // 停止 → 削除しても manuallyClosedKeys へは登録されず、retainedRuntimeIds は回収される。
     _ = store.project(
-      snapshot: .empty, targets: targets, now: now.addingTimeInterval(10), activeWorkspaceId: ws1)
+      snapshot: .empty, targets: targets, now: now.addingTimeInterval(10), activeWorkspaceId: ws1,
+      retainedRuntimeIds: [e1.id, e2.id])
     XCTAssertEqual(store.entries(for: ws1).first?.isRunning, false)
     XCTAssertNotNil(store.removeStoppedEntry(e1.id, in: ws1))
     XCTAssertFalse(store.isManuallyClosed(e1.endpointKey))
+    XCTAssertEqual(store.retainedRuntimeIds, [e2.id], "停止削除で retainedRuntimeIds から回収される")
 
     // 再起動時は同じ workspace 固有 UUID を再利用し、再度 autoOpen 候補になる。
     let restarted = store.project(
@@ -121,12 +130,15 @@ final class BrowserLiveStateTests: OrbeTestCase {
     XCTAssertEqual(store.entries(for: ws1).count, 1)
     XCTAssertTrue(store.isManuallyClosed(e1.endpointKey))
 
-    // 監視ルートから外れた（cd / タブ閉鎖）ら停止遷移せず即除去され removedEntryIds に含まれる。
+    // 監視ルートから外れた（cd / タブ閉鎖）ら停止遷移せず即除去され removedEntryIds と retainedRuntimeIds が整合する。
+    store.updateRetainedRuntimeIds([e1.id, e2.id])
     let detached = store.project(
       snapshot: BrowserLiveObservedSnapshot(running: [s1]),
       targets: [BrowserLiveWorkspaceTarget(workspaceId: ws1, roots: ["/other"])],
-      now: now.addingTimeInterval(30), activeWorkspaceId: ws1)
+      now: now.addingTimeInterval(30), activeWorkspaceId: ws1,
+      retainedRuntimeIds: [e1.id, e2.id])
     XCTAssertEqual(Set(detached.removedEntryIds), [e1.id, e2.id])
+    XCTAssertTrue(store.retainedRuntimeIds.isEmpty, "ルート離脱で retainedRuntimeIds を回収する")
   }
 
   @MainActor
@@ -174,6 +186,12 @@ final class BrowserLiveStateTests: OrbeTestCase {
     XCTAssertEqual(store.entries(for: ws).count, 16)
     XCTAssertEqual(store.runningCount(for: ws), 15)
     XCTAssertEqual(store.entries(for: ws).last?.port, 3000)
+    XCTAssertTrue(store.retainedRuntimeIds.isEmpty, "停止上限淘汰で retainedRuntimeIds から回収される")
+
+    store.updateRetainedRuntimeIds([activeEntry.id])
+    XCTAssertEqual(store.retainedRuntimeIds, [activeEntry.id])
+    _ = store.removeWorkspace(ws)
+    XCTAssertTrue(store.retainedRuntimeIds.isEmpty, "workspace 削除で retainedRuntimeIds を回収する")
   }
 
   @MainActor
@@ -215,6 +233,14 @@ final class BrowserLiveStateTests: OrbeTestCase {
     pumpMain(
       until: { scanner.scanCount == beforeResume + 1 && manual.scheduled.count == 1 },
       timeout: 5, "不可視復帰時の即時走査と単一タイマー予約")
+
+    // 監視ルートが空になると即時空スナップショットを配信し、定期走査タイマーを停止する。
+    let countBeforeClear = scanner.scanCount
+    monitor.updateWatchedRoots([])
+    XCTAssertEqual(snapshots.last, .empty, "空ルート更新で即時空スナップショットを配信する")
+    XCTAssertTrue(manual.scheduled.isEmpty, "空ルート更新で走査タイマーを停止する")
+    XCTAssertEqual(manual.advance(by: 10.0), 0, "空ルート中はタイマーが発火しない")
+    XCTAssertEqual(scanner.scanCount, countBeforeClear, "空ルート更新で新規走査を開始しない")
 
     monitor.stop()
     XCTAssertTrue(manual.scheduled.isEmpty)
