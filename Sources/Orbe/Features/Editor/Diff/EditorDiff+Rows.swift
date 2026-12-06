@@ -87,7 +87,7 @@ extension EditorDiff {
       if case .overlap = $0.kind { return true }
       return false
     }
-    let middle = hasOverlap ? ensureMiddle() : nil
+    let middle = hasOverlap ? ensureMiddle() : self.middle
     let editable = document != nil
     let language = surfaces.language()
     switch c.mode {

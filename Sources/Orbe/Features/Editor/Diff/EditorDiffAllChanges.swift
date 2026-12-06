@@ -9,8 +9,15 @@ final class EditorDiffAllChanges: EditorDiffSource {
   let id: EditorDiff.Key
   let files: RootFiles
   var onChange: ((EditorDiff.SourceChange) -> Void)?
+  private struct EqualCheck {
+    let head: String
+    let index: String
+    let equal: Bool
+  }
+
   private let workingTree: WorkingTreeSide
   private var catchUp: RootFilesCatchUp?
+  private var cachedEqual: EqualCheck?
 
   /// テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   init(id: EditorDiff.Key, documents: EditorDiff.Documents) throws {
@@ -85,12 +92,21 @@ final class EditorDiffAllChanges: EditorDiffSource {
 
   // MARK: - 作業ツリーの姿ごとの解決
 
+  private func textsEqual(_ head: String, _ index: String) -> Bool {
+    if let cached = cachedEqual, cached.head == head, cached.index == index {
+      return cached.equal
+    }
+    let equal = head == index
+    cachedEqual = EqualCheck(head: head, index: index, equal: equal)
+    return equal
+  }
+
   private func resolveDocument(
     _ document: EditorDocument, head: RootFiles.VersionState, index: RootFiles.VersionState
   ) -> EditorDiff.Resolution {
     switch (head, index) {
     case (.text(let headText), .text(let indexText)):
-      if headText == indexText {
+      if textsEqual(headText, indexText) {
         guard document.hunksBase == indexText else { return .wait }
         return .document(base: indexText)
       }
@@ -113,7 +129,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
   ) -> EditorDiff.Resolution {
     switch (head, index) {
     case (.text(let headText), .text(let indexText)):
-      return headText == indexText
+      return textsEqual(headText, indexText)
         ? .revisions(EditorDiff.SideTexts(old: headText, new: nil))
         : .layeredRevisions(head: headText, index: indexText, worktree: nil)
     case (.absent, .text(let indexText)):
