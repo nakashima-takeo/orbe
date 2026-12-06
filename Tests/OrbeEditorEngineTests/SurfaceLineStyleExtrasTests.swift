@@ -48,6 +48,7 @@ final class SurfaceLineStyleExtrasTests: EngineTestCase {
     let y1 = config.topInset + 1.5 * config.lineHeight
 
     XCTAssertEqual(shot.rgb(1, y0), [0, 255, 0], "文書行の左端に leadingBar")
+    XCTAssertNotEqual(shot.rgb(4.5, y0), [0, 255, 0], "leadingBar の幅の外にはバー色が漏れない")
     let blended = shot.rgb(10, y0)
     XCTAssertGreaterThan(blended[0], 115, "半透明の赤の地が載る")
     XCTAssertLessThan(blended[1], 10)
@@ -112,5 +113,46 @@ final class SurfaceLineStyleExtrasTests: EngineTestCase {
     let rightX = size.width + 1
     XCTAssertEqual(shot.rgb(rightX + 1, docBlankY), [0, 255, 0], "右の折り返し続きの段に左端縦バー")
     XCTAssertEqual(shot.rgb(rightX + 10, docBlankY), [0, 0, 255], "右の折り返し続きの段に下地色")
+  }
+
+  /// 上書きの地（`LineOverride`）は下地色の上に重なり左端縦バーを保ち、`.gap` 塊には `gapStyle` の下地色・左端縦バーを
+  /// 描かない。
+  func testLineOverrideAndGapBlockRespectUnderlayAndLeadingBar() throws {
+    let left = try open("line0\nline1\n", name: "a.txt", size: size, placed: false)
+    let right = try open("line0\nline1\n", name: "b.txt", size: size, placed: false)
+    let zone = BoxZone(height: 30)
+    let presentation = SurfacePresentation(
+      showsMinimap: false, showsMarks: false,
+      lineStyles: [
+        LineStyle(underlay: blue, leadingBar: LeadingBar(width: 3, color: green)),
+        LineStyle(
+          background: .color(white), underlay: blue,
+          leadingBar: LeadingBar(width: 3, color: green)),
+      ],
+      lineOverrides: [LineOverride(background: redHalf)],
+      gapStyle: 1)
+    left.surface.setPresentation(
+      presentation,
+      rows: SurfaceRows(
+        insertions: [RowInsertion(line: 1, content: .gap(zone))],
+        spans: [LineSpan(line: 0, style: 0, override: 0), LineSpan(line: 1)]))
+    right.surface.setPresentation(
+      presentation,
+      rows: SurfaceRows(
+        insertions: [RowInsertion(line: 1, content: .zone(zone))],
+        spans: [LineSpan(line: 0, style: 0, override: 0), LineSpan(line: 1)]))
+    let stack = stackPair(left.surface, right.surface, size: size)
+
+    let shot = try stack.pixelShot()
+    let config = left.surface.config
+    let y0 = 0.5 * config.lineHeight
+    XCTAssertEqual(shot.rgb(1, y0), [0, 255, 0], "LineOverride 適用行も左端縦バーが残る")
+    let over = shot.rgb(10, y0)
+    XCTAssertGreaterThan(over[0], 115, "LineOverride の半透明赤地が載る")
+    XCTAssertGreaterThan(over[2], 115, "下の青下地色が透けて合成される")
+
+    let gapY = CGFloat(left.surface.rows.top(ofBlock: 0)) + 15
+    XCTAssertEqual(shot.rgb(1, gapY), [255, 255, 255], ".gap 塊には gapStyle の leadingBar を塗らない")
+    XCTAssertEqual(shot.rgb(20, gapY), [255, 255, 255], ".gap 塊は background のみ塗る")
   }
 }

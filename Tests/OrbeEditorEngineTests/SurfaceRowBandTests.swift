@@ -9,15 +9,15 @@ import XCTest
 /// 通常の境線の差し引きとホバー強調線の維持、見出し下での切り取り、非インタラクティブな当たりとドラッグ選択の連続性を確かめる。
 @MainActor
 final class SurfaceRowBandTests: EngineTestCase {
-  private let size = CGSize(width: 360, height: 300)
-  private let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-  private let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
-  private let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
-  private let blueHalf = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.5)
-  private let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-  private let yellow = NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)
+  let size = CGSize(width: 360, height: 300)
+  let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+  let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+  let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+  let blueHalf = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.5)
+  let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  let yellow = NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)
 
-  private struct BandOptions {
+  struct BandOptions {
     var height: CGFloat = 26
     var background: NSColor?
     var topLine: RowBand.BandLine?
@@ -29,7 +29,7 @@ final class SurfaceRowBandTests: EngineTestCase {
   }
 
   /// 1 色で塗った `NSImage` を作る（アイコン描画の検証用）。
-  private func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
+  func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
     let image = NSImage(size: NSSize(width: side, height: side))
     image.lockFocus()
     color.setFill()
@@ -39,7 +39,7 @@ final class SurfaceRowBandTests: EngineTestCase {
   }
 
   /// テスト用の `RowBand` を組む。
-  private func makeBand(_ options: BandOptions = BandOptions()) -> RowBand {
+  func makeBand(_ options: BandOptions = BandOptions()) -> RowBand {
     let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
     let subFont = NSFont.systemFont(ofSize: 11, weight: .regular)
     return RowBand(
@@ -121,15 +121,26 @@ final class SurfaceRowBandTests: EngineTestCase {
     XCTAssertGreaterThan(dashOff, 15, "破線の隙間区間は背景が抜ける")
 
     XCTAssertEqual(shot.rgb(18, midY), [255, 0, 0], "アイコンが描かれる")
-    XCTAssertTrue(hasLabelInk(in: shot, x: 30..<130, y: (topY + 6)..<(topY + 22)), "見出しが描かれる")
+    XCTAssertTrue(
+      hasColorInk(in: shot, x: 30..<100, y: (topY + 6)..<(topY + 22)) {
+        $0[0] > 180 && $0[1] > 180 && $0[2] > 180
+      }, "主見出し（白）が描かれる")
+    XCTAssertTrue(
+      hasColorInk(in: shot, x: 85..<145, y: (topY + 6)..<(topY + 22)) {
+        $0[0] > 180 && $0[1] > 180 && $0[2] < 80
+      }, "副見出し（黄）が主見出しと別色で描かれる")
     XCTAssertTrue(
       hasLabelInk(in: shot, x: (size.width - 90)..<(size.width - 10), y: (topY + 6)..<(topY + 22)),
       "広い幅では右注記が描かれる")
 
-    // 幅を狭めて左見出しと右注記の間隔が 8pt 未満になると、右注記のみ省略される。
+    // 幅を狭めて左見出しと右注記の間隔が 8pt 未満になると、左見出しを残したまま右注記のみ省略される。
     let narrowWidth: CGFloat = 190
     surface.placeStateDidChange(size: CGSize(width: narrowWidth, height: size.height))
     let narrowShot = try pixelShot(opened)
+    XCTAssertTrue(
+      hasColorInk(in: narrowShot, x: 30..<100, y: (topY + 6)..<(topY + 22)) {
+        $0[0] > 180 && $0[1] > 180 && $0[2] > 180
+      }, "狭幅でも左の主見出しは残る")
     XCTAssertFalse(
       hasLabelInk(
         in: narrowShot, x: 140..<(narrowWidth - 10), y: (topY + 6)..<(topY + 22)),
@@ -237,43 +248,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     XCTAssertEqual(NSMaxRange(surface.selectedRange), opened.document.text.lineStart(2) + 3)
   }
 
-  /// 並列 `.pair` で左面の `.rowBand` を押しても、右面の `keySurface`・フォーカス・キャレットを奪わない。
-  func testPairedRowBandClickDoesNotStealKeySurfaceOrSelection() throws {
-    let pairSize = CGSize(width: 240, height: 220)
-    let left = try open("left0\nleft1\n", name: "l.txt", size: pairSize, placed: false)
-    let right = try open("right0\nright1\n", name: "r.txt", size: pairSize, placed: false)
-    let presentation = SurfacePresentation(
-      showsMinimap: false, showsMarks: false, rowBands: [makeBand()])
-    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))])
-    left.surface.setPresentation(presentation, rows: rows)
-    right.surface.setPresentation(presentation, rows: rows)
-
-    let stack = stackPair(left.surface, right.surface, size: pairSize)
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: pairSize.width * 2 + 1, height: pairSize.height),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = stack.place.view
-    window.makeFirstResponder(stack.responder)
-    stack.place.updateFocus(true)
-    right.surface.selectedRange = NSRange(location: 3, length: 0)
-    addTeardownBlock { @MainActor in window.contentView = nil }
-
-    let leftBandPoint = CGPoint(x: 40, y: CGFloat(left.surface.rows.top(ofBlock: 0) + 13))
-    let view = stack.place.view
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      let event = try XCTUnwrap(
-        NSEvent.mouseEvent(
-          with: type, location: view.convert(leftBandPoint, to: nil), modifierFlags: [],
-          timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-      if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
-    }
-    XCTAssertTrue(stack.keySurfaceIfMounted === right.surface, "左面の帯押下で keySurface は移らない")
-    XCTAssertTrue(right.surface.focused)
-    XCTAssertEqual(right.surface.selectedRange, NSRange(location: 3, length: 0))
-  }
-
   private struct PairedBandSetup {
     let stack: MetalSurfaceStack
     let window: PointerWindow
@@ -332,13 +306,19 @@ final class SurfaceRowBandTests: EngineTestCase {
   }
 
   /// 矩形領域内に青系の地から離れた文字（白・黄）の画素があるか。
-  private func hasLabelInk(
+  func hasLabelInk(
     in shot: PixelShot, x: Range<CGFloat>, y: Range<CGFloat>
+  ) -> Bool {
+    hasColorInk(in: shot, x: x, y: y) { $0[0] > 40 || $0[1] > 40 }
+  }
+
+  /// 矩形領域内に条件 `predicate` を満たす画素があるか。
+  func hasColorInk(
+    in shot: PixelShot, x: Range<CGFloat>, y: Range<CGFloat>, predicate: ([Int]) -> Bool
   ) -> Bool {
     stride(from: y.lowerBound, to: y.upperBound, by: 1).contains { py in
       stride(from: x.lowerBound, to: x.upperBound, by: 1).contains { px in
-        let rgb = shot.rgb(px, py)
-        return rgb[0] > 40 || rgb[1] > 40
+        predicate(shot.rgb(px, py))
       }
     }
   }

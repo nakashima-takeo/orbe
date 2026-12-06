@@ -108,6 +108,20 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(rope.utf8Starts(ofAscendingRows: []), [], "空の列", file: file, line: line)
   }
 
+  /// 多数の塊にまたがる本文への疎な昇順問い合わせ（木探索経路）で、同一塊内の別行・重複行・塊境界跨ぎ・範囲外行が
+  /// 頭からの累積と一致する。
+  func testSparseUTF8StartsAcrossManyChunksMatchesFullScan() {
+    let lines = (0..<1_200).map { "line-\($0)-あいうえお-😀-\($0 * 17)" }
+    let text = lines.joined(separator: "\n") + "\n"
+    let rope = TextRope(text)
+    let total = rope.lineCount
+    let queries = [0, 1, 2, total / 3, total / 3, total / 3 + 1, total / 2, total - 1, total + 5]
+    XCTAssertEqual(
+      rope.utf8Starts(ofAscendingRows: queries),
+      queries.map { rope.utf8Length(ofRows: 0..<$0) },
+      "木探索経路で同一塊内の別行・重複行・境界跨ぎ・範囲外行が一致する")
+  }
+
   /// 乱択の置換（挿入・削除・置換・大きな貼り付け・改行と CRLF とサロゲートを含む）を NSString と同じに追う。
   func testRandomEditsMatchAStringReference() {
     var generator = SeededGenerator(seed: 7)

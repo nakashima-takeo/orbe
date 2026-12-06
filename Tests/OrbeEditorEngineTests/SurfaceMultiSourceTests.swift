@@ -67,30 +67,38 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertTrue(inked(after, textRange, middleY(3), isKeyword), "出どころ 1 の役割更新が反映される")
   }
 
-  /// `showsNumber: false` の差し込んだ行は、2 列の左列の最大桁幅に含めない。
+  /// `showsNumber: false` の差し込んだ行は、2 列の左列の最大桁幅を広げない。
   func testHiddenNumberLinesDoNotWidenTheOtherNumberColumn() throws {
     let opened = try open(rows(5), size: size)
     let surface = opened.surface
     let source = InsertedText()
     _ = source.lines((0..<1_000).map { "line \($0)" })
-    surface.setPresentation(
-      inline,
-      rows: SurfaceRows(
+    var narrowColumn = inline
+    narrowColumn.numberWidth = 16
+    surface.setPresentation(narrowColumn, rows: SurfaceRows())
+    let baseOther = try XCTUnwrap(surface.surfaceLayout.gutter.other)
+
+    surface.setRows(
+      SurfaceRows(
         insertions: [
           RowInsertion(line: 1, content: .lines([InsertedLine(line: 999, showsNumber: false)]))
         ], sources: [source]))
-    XCTAssertEqual(surface.rows.otherNumberMax(lineCount: 6), 0)
+    XCTAssertEqual(
+      surface.surfaceLayout.gutter.other, baseOther,
+      "showsNumber: false の 4 桁行は左列の幅を広げない")
 
     surface.setRows(
       SurfaceRows(
         insertions: [
           RowInsertion(line: 1, content: .lines([InsertedLine(line: 999, showsNumber: true)]))
         ], sources: [source]))
-    XCTAssertEqual(surface.rows.otherNumberMax(lineCount: 6), 1_000)
+    XCTAssertGreaterThan(
+      try XCTUnwrap(surface.surfaceLayout.gutter.other), baseOther,
+      "showsNumber: true の 4 桁行は左列の幅を広げる")
   }
 
-  /// 面は出どころを弱参照で保持し、呼び手が手放せば解放される。解放済みの要素があっても `rowSourceRolesDidChange` は安全に
-  /// 生きている出どころを引き直す。
+  /// 面は出どころを弱参照で保持し、呼び手が手放せば解放される。解放済みの要素があっても `rowSourceRolesDidChange` や
+  /// 幅変更による折り返し再計算は安全に動き、生きている出どころの役割が反映される。
   func testRowSourcesAreHeldWeaklyAndDeallocatedEntriesDoNotBreakRoleUpdates() throws {
     let opened = try open(rows(5), size: size)
     let surface = opened.surface
@@ -114,6 +122,7 @@ final class SurfaceMultiSourceTests: EngineTestCase {
           ], sources: [first, second]))
     }
     XCTAssertNil(weakFirst, "出どころ 0 は面から強参照されず解放される")
+    surface.placeStateDidChange(size: CGSize(width: 260, height: size.height))
     let changed = second.setRole(.keyword, line: 0)
     surface.rowSourceRolesDidChange(changed)
     let config = surface.config
@@ -126,9 +135,8 @@ final class SurfaceMultiSourceTests: EngineTestCase {
       }, "出どころ 0 解放後も、生きている出どころ 1 の役割が更新される")
   }
 
-  /// `[old]` から `[old, middle]` へ出どころが増えたとき、添字 0 の `SourceWraps` メモは破棄されず引き継がれる。
-  /// 同じ行番号 0 でも出どころ添字 0 と 1 を取り違えず、折り返しとバイト計が正しく切り替わる。
-  func testAppendingSecondSourcePreservesFirstSourceWrapsAndDistinguishesSameLineNumbers() throws {
+  /// 複数出どころの増減・差し替えで添字ごとの折り返しメモが引き継がれ、同じ行番号でも出どころ添字を取り違えない。
+  func testMultipleSourcesDistinguishSameLineNumbersAndPreserveFirstSourceWraps() throws {
     let opened = try open("a\nb\nc\n", name: "a.txt", size: size)
     _ = host(opened, size: size)
     let surface = opened.surface
@@ -138,6 +146,8 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     _ = old.lines([long("oldA"), long("oldB")])
     let middle = InsertedText()
     _ = middle.lines(["short", long("midLong")])
+    let middle2 = InsertedText()
+    _ = middle2.lines([long("mid2Long"), "tiny"])
 
     surface.setPresentation(
       inline,
@@ -150,7 +160,7 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertGreaterThanOrEqual(oldWrap0.segments, 2, "前提: 出どころ 0 の行 0 は折り返す")
     XCTAssertNotNil(surface.inserted[0].wraps?.wrap(ofLine: 1), "前提: 出どころ 0 の行 1 も覚えている")
 
-    // 出どころ 1 を追加し、行 1（old）を外しても、添字 0 のメモは引き継がれる。
+    // [old] → [old, middle] で添字 0 のメモを保持したまま添字 1 を折り返す。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -164,7 +174,7 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     let midWrap1 = try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 1))
     XCTAssertGreaterThanOrEqual(midWrap1.segments, 2, "出どころ 1 の長い行も折り返す")
 
-    // 同じ行番号 0 を指していても、source 0（長い）から source 1（短い）へ替えれば 1 段に更新される。
+    // 同じ行番号 0 でも source 0（長行）から source 1（短行）へ替えると 1 段になる。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -173,15 +183,51 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "source 1 の行 0 は短いので 1 段")
     XCTAssertEqual(surface.rows.y(ofLine: 0), lineHeight)
 
-    // 合計バイト数は全出どころ分を合算する。
-    let huge = InsertedText()
-    _ = huge.lines([String(repeating: "x", count: Self.wrapLimit)])
+    // 添字 1 だけ別インスタンスへ差し替えても添字 0 のメモは引き継ぎ、添字 1 は新しい内容で折り返す。
+    surface.setRows(
+      SurfaceRows(
+        insertions: [
+          RowInsertion(line: 0, content: .lines([InsertedLine(line: 0, source: 1)]))
+        ], sources: [old, middle2]))
+    XCTAssertNotNil(
+      surface.inserted[0].wraps?.wrap(ofLine: 1), "添字 1 の差し替えで添字 0 のメモは捨てない")
+    XCTAssertGreaterThanOrEqual(
+      try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 0)).segments, 2,
+      "差し替えた添字 1 の長い行が折り返す")
+
+    // [old, middle2] → [old] へ縮小しても添字 0 はそのまま維持される。
+    surface.setRows(
+      SurfaceRows(
+        insertions: [
+          RowInsertion(line: 0, content: .lines([InsertedLine(line: 0, source: 0)]))
+        ], sources: [old]))
+    XCTAssertEqual(surface.rows.wrap(ofInserted: 0, inBlock: 0), oldWrap0)
+  }
+
+  /// 折り返し上限の判定は、本文と全出どころの参照行 UTF-8 バイト数の合計で行う。
+  func testWrapLimitSumsInsertedBytesAcrossAllSources() throws {
+    let opened = try open("a\nb\nc\n", name: "a.txt", size: size)
+    _ = host(opened, size: size)
+    let surface = opened.surface
+    let first = InsertedText()
+    _ = first.lines([String(repeating: "a", count: Self.wrapLimit / 2)])
+    let second = InsertedText()
+    _ = second.lines([String(repeating: "b", count: Self.wrapLimit / 2 + 10)])
+
+    surface.setPresentation(
+      inline,
+      rows: SurfaceRows(
+        insertions: [
+          RowInsertion(line: 0, content: .lines([InsertedLine(line: 0, source: 0)]))
+        ], sources: [first, second]))
+    XCTAssertNotNil(surface.rows.wrapping, "前提: 片方だけ参照すれば上限内")
+
     surface.setRows(
       SurfaceRows(
         insertions: [
           RowInsertion(line: 0, content: .lines([InsertedLine(line: 0, source: 0)])),
           RowInsertion(line: 1, content: .lines([InsertedLine(line: 0, source: 1)])),
-        ], sources: [old, huge]))
-    XCTAssertNil(surface.rows.wrapping, "2 つ目の出どころの行を含めた合計が上限を超えれば折り返さない")
+        ], sources: [first, second]))
+    XCTAssertNil(surface.rows.wrapping, "2 つ目の出どころを含めた合計が上限を超えれば折り返さない")
   }
 }
