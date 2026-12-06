@@ -150,6 +150,9 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
 
     let content = try XCTUnwrap(window.contentView)
+    let diag = EmptyListClickDiagnostics(model: model, window: window, content: content)
+    addTeardownBlock { MainActor.assumeIsolated { diag.stop() } }
+
     model.move(1)
     XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
     model.focusFilter(.assigned)
@@ -158,27 +161,38 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
     // 1 行目（非選択行、上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
     let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
-    click(openButtonPoint, in: window)
-    XCTAssertEqual(opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く")
-    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
-    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない")
+    diag.recordClick("#1(open)", at: openButtonPoint) { click(openButtonPoint, in: window) }
+    XCTAssertEqual(
+      opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く\n\(diag.summary())")
+    XCTAssertEqual(
+      model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない\n\(diag.summary())")
+    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない\n\(diag.summary())")
 
     type("221", into: window)
     XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
     let scrollView = try XCTUnwrap(firstScrollView(in: content))
     let frame = scrollView.convert(scrollView.bounds, to: nil)
+    diag.recordNote("after type(221) before focusFilter", frame: frame)
 
     model.focusFilter(.assigned)
     flush(window)
-    click(NSPoint(x: frame.midX, y: frame.minY + 12), in: window)
-    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
+    let frameAfterFilter = scrollView.convert(scrollView.bounds, to: nil)
+    diag.recordNote("after focusFilter+flush", frame: frameAfterFilter)
+    let emptyCenter = NSPoint(x: frame.midX, y: frame.minY + 12)
+    diag.recordClick("#2(empty-filter)", at: emptyCenter) { click(emptyCenter, in: window) }
+    diag.assertReturnedToList(
+      "#2(empty-filter)", extraFlush: { flush(window) },
+      "1 行時の下側余白クリックでフィルターから一覧へ戻る")
 
     model.focusRail()
     flush(window)
     // 直前クリックと doubleClickInterval 内に同一座標で clickCount: 1 を連打すると実機のイベント列と食い違うため、
     // 同じ下側余白内の別の点をクリックする。
-    click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
-    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
+    let emptyRight = NSPoint(x: frame.midX + 40, y: frame.minY + 12)
+    diag.recordClick("#3(empty-rail)", at: emptyRight) { click(emptyRight, in: window) }
+    diag.assertReturnedToList(
+      "#3(empty-rail)", extraFlush: { flush(window) },
+      "1 行時の下側余白クリックで左レールから一覧へ戻る")
 
     model.query = "worktree"
     model.onQueryChanged()
@@ -186,8 +200,11 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
     model.focusFilter(.assigned)
     flush(window)
-    click(NSPoint(x: frame.midX - 40, y: frame.minY + 12), in: window)
-    XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
+    let emptyLeft = NSPoint(x: frame.midX - 40, y: frame.minY + 12)
+    diag.recordClick("#4(empty-zero)", at: emptyLeft) { click(emptyLeft, in: window) }
+    diag.assertReturnedToList(
+      "#4(empty-zero)", extraFlush: { flush(window) },
+      "0 行時の下側余白クリックでフィルターから一覧へ戻る")
   }
 
   /// フィルター・左レール上の無修飾 `↵` は検索語を全選択せずキャレット位置を保ち、直後の打鍵が末尾に追記される。
@@ -263,5 +280,115 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
       if let found = firstScrollView(in: subview) { return found }
     }
     return nil
+  }
+}
+
+/// macOS 26 CI で断続失敗する空き余白クリックテストの一時診断記録。失敗時メッセージにのみ展開する。
+@MainActor
+private final class EmptyListClickDiagnostics {
+  private let model: WorktreePaletteModel
+  private let window: NSWindow
+  private let content: NSView
+  private var monitor: Any?
+  private var lines: [String] = []
+  private var totalEvents = 0
+  private var recentEvents: [String] = []
+  private var recentResponders: [String] = []
+
+  init(model: WorktreePaletteModel, window: NSWindow, content: NSView) {
+    (self.model, self.window, self.content) = (model, window, content)
+    let handler: (NSEvent) -> NSEvent? = { [weak self] event in
+      MainActor.assumeIsolated { self?.record(event) }
+      return event
+    }
+    monitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.leftMouseDown, .leftMouseUp], handler: handler)
+    (window as? OrbeWindow)?.onFirstResponderChange = { [weak self] in
+      self?.recentResponders.append(Self.typeName($0))
+    }
+  }
+  func stop() {
+    if let monitor { NSEvent.removeMonitor(monitor) }
+    monitor = nil
+    (window as? OrbeWindow)?.onFirstResponderChange = nil
+  }
+  func recordNote(_ label: String, frame: NSRect) {
+    lines.append("[\(label)] frame=\(Self.rect(frame)) \(snapshot(point: nil))")
+  }
+  func recordClick(_ label: String, at point: NSPoint, perform: () -> Void) {
+    if !recentEvents.isEmpty { lines.append("[\(label) strayEvents] \(recentEvents)") }
+    (recentEvents, recentResponders) = ([], [])
+    lines.append("[\(label) before] pt=\(Self.point(point)) \(snapshot(point: point))")
+    perform()
+    let pending = NSApp.nextEvent(
+      matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false
+    ).map(formatEvent)
+    lines.append("[\(label) after] pt=\(Self.point(point)) \(snapshot(point: point))")
+    lines.append(
+      "[\(label) ev(\(recentEvents.count))] \(recentEvents)"
+        + " frSeq=\(recentResponders) pendingUp=\(pending ?? "nil")")
+    (recentEvents, recentResponders) = ([], [])
+  }
+  func assertReturnedToList(
+    _ label: String, extraFlush: () -> Void, _ reason: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let pane = model.activePane
+    guard pane != .list else { return }
+    let tok = model.focusToken
+    (recentEvents, recentResponders) = ([], [])
+    extraFlush()
+    lines.append(
+      "[\(label) extraFlush] pane=\(pane)->\(model.activePane)"
+        + " tok=\(tok)->\(model.focusToken) fr=\(Self.typeName(window.firstResponder))"
+        + " ev=\(recentEvents) frSeq=\(recentResponders)")
+    XCTAssertEqual(pane, .list, "\(reason)\n\(summary())", file: file, line: line)
+  }
+  func summary() -> String {
+    let os = ProcessInfo.processInfo.operatingSystemVersionString
+    let dbl = String(format: "%.3f", NSEvent.doubleClickInterval)
+    return (["--- click diag (os=\(os), dbl=\(dbl)s, totalEv=\(totalEvents)) ---"] + lines)
+      .joined(separator: "\n")
+  }
+  private func record(_ event: NSEvent) {
+    totalEvents += 1
+    recentEvents.append(formatEvent(event))
+  }
+  private func formatEvent(_ e: NSEvent) -> String {
+    let kind = e.type == .leftMouseDown ? "down" : "up"
+    let hitAFM = content.hitTest(e.locationInWindow)?.acceptsFirstMouse(for: e)
+    let ts = String(format: "%.6f", e.timestamp)
+    return "\(kind)(loc=\(Self.point(e.locationInWindow)),win=\(e.windowNumber),"
+      + "clicks=\(e.clickCount),num=\(e.eventNumber),ts=\(ts),"
+      + "fr=\(Self.typeName(window.firstResponder)),pane=\(model.activePane),"
+      + "tok=\(model.focusToken),afmHit=\(hitAFM.map(String.init) ?? "nil"),"
+      + "afmRoot=\(content.acceptsFirstMouse(for: e)))"
+  }
+  private func snapshot(point: NSPoint?) -> String {
+    let scrolls = Self.allScrollViews(in: content).map { s in
+      let addr = Unmanaged.passUnretained(s).toOpaque()
+      let doc = s.documentView.map { Self.rect($0.frame) } ?? "nil"
+      return "\(addr):\(Self.rect(s.convert(s.bounds, to: nil)))/doc=\(doc)"
+    }
+    let card = content.subviews.first.map { Self.rect($0.convert($0.bounds, to: nil)) } ?? "nil"
+    let hit = point.map { p in
+      content.hitTest(p).map { "\(Self.typeName($0))@\(Self.rect($0.convert($0.bounds, to: nil)))" }
+        ?? "nil"
+    }
+    return "winF=\(Self.rect(window.frame)) winNum=\(window.windowNumber)"
+      + " vis=\(window.isVisible) key=\(window.isKeyWindow) cardF=\(card)"
+      + " pane=\(model.activePane) tok=\(model.focusToken) sel=\(model.selected)"
+      + " items=\(model.items.count) fr=\(Self.typeName(window.firstResponder))"
+      + " scrolls(\(scrolls.count))=\(scrolls)\(hit.map { " hit=\($0)" } ?? "")"
+  }
+  private static func allScrollViews(in root: NSView) -> [NSScrollView] {
+    ((root as? NSScrollView).map { [$0] } ?? []) + root.subviews.flatMap(allScrollViews)
+  }
+  private static func typeName(_ o: AnyObject?) -> String {
+    o.map { String(describing: Swift.type(of: $0)) } ?? "nil"
+  }
+  private static func point(_ p: NSPoint) -> String { String(format: "(%.1f,%.1f)", p.x, p.y) }
+  private static func rect(_ r: NSRect) -> String {
+    String(format: "(%.1f,%.1f,%.1f,%.1f)", r.origin.x, r.origin.y, r.size.width, r.size.height)
   }
 }
