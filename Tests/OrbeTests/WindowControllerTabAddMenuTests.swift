@@ -4,19 +4,22 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ追加メニュー（選んでいるタブの連の右端の「＋」から開くメニュー）の提示・キー操作・閉鎖・起動と、「既定に」で替わる
-/// 実効の既定エージェント。実 `WindowController` の窓で確かめる。
+/// タブ追加メニュー（選んでいるタブの連の右端の「＋」から開くメニュー）の提示・キー操作・閉鎖・起動・「会話を再開」の
+/// 追従およびパレット遷移と、「既定に」で替わる実効の既定エージェント。実 `WindowController` の窓で確かめる。
 ///
 /// 壊れると何が起きるか。メニューが焦点を取れないと、↑↓・↵ が端末へ流れる。閉じても焦点が戻らないと、続けて打った文字が
 /// どこにも入らない。選択が替わっても閉じないと、別のタブの連の上にメニューが残る。別のパレットへ差し替わってもメニューが
-/// 残ると、そのパレットの上に重なる。行を選んでも選んでいるタブの場所で開かないと、別の worktree にタブが増える。workspace に
-/// `default-agent` の上書きがあるのに全体の設定へ書くと、「既定に」を押しても ⌘⇧C の起動先が替わらない。
+/// 残ると、そのパレットの上に重なる。行を選んでも選んでいるタブの場所で開かないと、別の worktree にタブが増える。「会話を再開」が
+/// アクティブ workspace の履歴や表示中の閉鎖・復元に追従しないと、履歴があるのに押せないか、0 件のまま空パレットが開く。
+/// workspace に `default-agent` の上書きがあるのに全体の設定へ書くと、「既定に」を押しても ⌘⇧C の起動先が替わらない。
 ///
 /// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerTabAddMenuTests: OrbeTestCase {
   private enum Key {
+    static let returnKey: UInt16 = 36
     static let escape: UInt16 = 53
     static let down: UInt16 = 125
+    static let up: UInt16 = 126
   }
 
   private let otherId = UUID()
@@ -36,8 +39,9 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
         WorkspaceState(
-          name: "main", rootPath: "/tmp", activeTab: 0, tabs: tabs, settingsOverride: override),
-        WorkspaceState(name: "other", rootPath: "/tmp", activeTab: 0, tabs: tabs, id: otherId),
+          name: "main", rootPath: "/tmp/main", activeTab: 0, tabs: tabs, settingsOverride: override),
+        WorkspaceState(
+          name: "other", rootPath: "/tmp/other", activeTab: 0, tabs: tabs, id: otherId),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
@@ -54,16 +58,26 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   }
 
   private func press(_ keyCode: UInt16, _ characters: String, to wc: WindowController) {
+    let flags: NSEvent.ModifierFlags =
+      (keyCode == Key.down || keyCode == Key.up) ? [.numericPad, .function] : []
     guard
       let event = NSEvent.keyEvent(
-        with: .keyDown, location: .zero,
-        modifierFlags: keyCode == Key.down ? [.numericPad, .function] : [],
+        with: .keyDown, location: .zero, modifierFlags: flags,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: wc.window.windowNumber,
         context: nil, characters: characters, charactersIgnoringModifiers: characters,
         isARepeat: false, keyCode: keyCode)
     else { return XCTFail("キーイベントを作れない") }
     deliverKeyDown(event, to: wc.window)
     flush(wc.window)
+  }
+
+  private func openBackgroundAgentTab(
+    _ wc: WindowController, in workspace: Int, id: String
+  ) throws -> TerminalTab {
+    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: workspace, cwd: "/tmp", selects: false))
+    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
+    return tab
   }
 
   // MARK: - 提示と閉鎖
@@ -124,7 +138,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     wc.showTabAddMenu()
     let shellMenu = try XCTUnwrap(wc.model.tabAddMenu)
-    shellMenu.activate(at: shellMenu.rows.count - 1)
+    let shell = try XCTUnwrap(shellMenu.rows.firstIndex(of: .shell))
+    shellMenu.activate(at: shell)
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 3)
@@ -194,5 +209,72 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
         try defaultAgent(of: otherId, in: wc), "claude", "\(entry.name): ほかの workspace の既定は替わらない")
       wc.dismissPalette()
     }
+  }
+
+  // MARK: - 会話を再開
+
+  /// アクティブ workspace の履歴だけで「会話を再開」行が有効になり、無効時は起動してもメニューが閉じずパレットも開かない。
+  /// 有効時は ↑ → ↵ でメニューを解放して閉じたエージェント パレットへ移り、esc で閉じて端末へ焦点が戻る。
+  func testResumeSessionRowReflectsActiveWorkspaceAndOpensClosedAgentsPalette() throws {
+    let wc = try restore()
+    let otherTab = try openBackgroundAgentTab(wc, in: 1, id: "o-1")
+    wc.closeTab(otherTab, origin: .gesture)
+
+    wc.showTabAddMenu()
+    let mainMenu = try XCTUnwrap(wc.model.tabAddMenu)
+    XCTAssertFalse(mainMenu.isEnabled(.resumeSession), "別 workspace の履歴だけでは有効にならない")
+    let resumeIndex = try XCTUnwrap(mainMenu.rows.firstIndex(of: .resumeSession))
+    mainMenu.activate(at: resumeIndex)
+    flush(wc.window)
+    XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "無効行を実行してもメニューは閉じない")
+    XCTAssertNil(wc.model.closedAgentsPalette, "無効行を実行してもパレットは開かない")
+    wc.dismissPalette()
+
+    wc.switchWorkspace(to: 1)
+    let responder = { wc.window.firstResponder }
+    XCTAssertTrue(waitUntil { responder() is SurfaceView }, "前提: 切替後は端末が焦点を持つ")
+
+    wc.statusModel.onOpenTabAddMenu()
+    let otherMenu = try XCTUnwrap(wc.model.tabAddMenu)
+    XCTAssertTrue(otherMenu.isEnabled(.resumeSession), "アクティブ workspace に履歴があれば有効")
+    XCTAssertTrue(waitUntil { responder() is ChromeHostingView }, "メニューが焦点を取る")
+
+    press(Key.up, "\u{F700}", to: wc)
+    XCTAssertEqual(otherMenu.rows[otherMenu.selected], .resumeSession, "↑ で会話を再開を選ぶ")
+
+    press(Key.returnKey, "\r", to: wc)
+    XCTAssertEqual(
+      wc.presentedOverlay, .closedAgentsPalette,
+      "有効行の起動で閉じたエージェント パレットへ移る（無効時の非遷移確認と同一時点の対）")
+    XCTAssertNil(wc.model.tabAddMenu, "メニューは解放されて残らない")
+    XCTAssertEqual(wc.model.closedAgentsPalette?.items.map(\.sessionId), ["o-1"])
+
+    press(Key.escape, "\u{1B}", to: wc)
+    XCTAssertEqual(wc.presentedOverlay, .none, "遷移後のパレットが esc を受けて閉じる")
+    XCTAssertTrue(waitUntil { responder() is SurfaceView }, "閉じると端末へ焦点が戻る")
+  }
+
+  /// メニューを開いたまま背景のエージェントタブが閉じると「会話を再開」が有効になり、選択中に外部経路で復元されると
+  /// 無効に戻って選択が shell へ退避する。
+  func testOpenMenuFollowsClosedAgentAvailabilityAcrossCloseAndRestore() throws {
+    let wc = try restore()
+    let backgroundTab = try openBackgroundAgentTab(wc, in: 0, id: "m-1")
+    wc.showTabAddMenu()
+    let menu = try XCTUnwrap(wc.model.tabAddMenu)
+    XCTAssertFalse(menu.isEnabled(.resumeSession), "前提: 生存中のセッションだけでは無効")
+
+    wc.closeTab(backgroundTab, origin: .process)
+    wc.flushChrome()
+    XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "背景タブの閉鎖ではメニューは閉じない")
+    XCTAssertTrue(menu.isEnabled(.resumeSession), "閉鎖後の更新で有効になる")
+
+    menu.move(-1)
+    XCTAssertEqual(menu.rows[menu.selected], .resumeSession, "前提: 会話を再開を選択")
+
+    _ = wc.controlRestoreSessions(sessionIds: ["m-1"])
+    wc.flushChrome()
+    XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "外部復元ではメニューは閉じない")
+    XCTAssertFalse(menu.isEnabled(.resumeSession), "最後の 1 件が戻ると無効になる")
+    XCTAssertEqual(menu.rows[menu.selected], .shell, "選択中だった会話を再開から shell へ退避する")
   }
 }
