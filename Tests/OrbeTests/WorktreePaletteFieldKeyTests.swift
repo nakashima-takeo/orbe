@@ -135,4 +135,89 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
       WorktreePaletteFieldKeys.handle(KeyInput(KeyEquivalent("[")), model: typing), .ignored)
     XCTAssertEqual(typing.category, .all)
   }
+
+  // MARK: - 上部フィルター
+
+  /// フィルター操作中は検索欄に文字があっても `←`/`→` でチップ移動（先頭 `←` で左レール・末尾 `→` は停止）し、
+  /// `↑` は停止、`Space` で切り替えて留まる（リピートは無視）。`↓` / `⌘↓` / `⌘]` で一覧へ戻る。
+  func testFilterKeysMoveToggleAndReturnToListEvenWithQuery() {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    model.query = "2"
+    model.onQueryChanged()
+    XCTAssertGreaterThan(model.items.count, 1, "前提: 複数件が一致する非空クエリ")
+
+    send(.upArrow, to: model)
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+
+    send(.rightArrow, to: model)
+    XCTAssertEqual(model.activePane, .filter(.authored), "文字があってもチップが動く")
+    send(.rightArrow, to: model)
+    XCTAssertEqual(model.activePane, .filter(.authored), "末尾では停止")
+    send(.upArrow, to: model)
+    XCTAssertEqual(model.activePane, .filter(.authored), "↑ は末尾行へ回り込まず停止")
+
+    send(.space, to: model)
+    XCTAssertEqual(model.issueFilters, [.authored], "Space でチップがオンになる")
+    XCTAssertEqual(model.activePane, .filter(.authored), "切替後もフィルターに留まる")
+    XCTAssertEqual(
+      WorktreePaletteFieldKeys.handle(KeyInput(.space, isRepeat: true), model: model), .handled)
+    XCTAssertEqual(model.issueFilters, [.authored], "Space のリピートは再切替しない")
+
+    send(.leftArrow, to: model)
+    send(.leftArrow, to: model)
+    XCTAssertEqual(model.activePane, .rail, "先頭からの ← で左レールへ移る")
+
+    model.focusFilter(.assigned)
+    send(.downArrow, to: model)
+    XCTAssertEqual(model.activePane, .list)
+    XCTAssertEqual(model.selected, 0)
+
+    model.focusFilter(.assigned)
+    send(.downArrow, .command, to: model)
+    XCTAssertEqual(model.activePane, .list)
+    XCTAssertEqual(model.selected, model.items.count - 1, "⌘↓ は一覧の末尾行へ移る")
+
+    model.focusFilter(.assigned)
+    send(KeyEquivalent("]"), .command, to: model)
+    XCTAssertEqual(model.category, .pullRequests)
+    XCTAssertEqual(model.activePane, .list, "⌘] でカテゴリを替えると一覧へ戻る")
+  }
+
+  /// フィルター操作中の修飾付き矢印・修飾付き `↵`・`⇧⇥`・`⌘I` は消費して無反応。`⇥` は起動先を巡回し、
+  /// `esc` は閉じる。無修飾 `↵`・修飾付き `Space`・通常文字は透過する。
+  func testFilterKeysConsumeBlockedKeysAndPassThroughTextAndModifiedSpace() {
+    let model = DesignSceneFixtures.worktreePaletteIssuesFilterFocusModel()
+    var dismissed = 0
+    model.onDismiss = { dismissed += 1 }
+    let firstTarget = model.selectedTargetName
+
+    send(.leftArrow, .shift, to: model)
+    send(.rightArrow, .option, to: model)
+    send(.leftArrow, .command, to: model)
+    send(.downArrow, .option, to: model)
+    send(.return, .command, to: model)
+    send(.backtab, .shift, to: model)
+    send(KeyEquivalent("i"), .command, to: model)
+
+    XCTAssertEqual(model.activePane, .filter(.assigned), "修飾付き矢印・↵・⇧⇥・⌘I では動かない")
+    XCTAssertTrue(model.issueFilters.isEmpty)
+    XCTAssertTrue(model.passesFirstInput, "フィルター中の ⌘I は効かない")
+
+    send(.tab, to: model)
+    XCTAssertNotEqual(model.selectedTargetName, firstTarget, "⇥ で起動先が巡回する")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "⇥ ではフィルターに留まる")
+
+    XCTAssertEqual(
+      WorktreePaletteFieldKeys.handle(KeyInput(.return), model: model), .ignored,
+      "無修飾 ↵ は onSubmit へ通す")
+    XCTAssertEqual(
+      WorktreePaletteFieldKeys.handle(KeyInput(.space, modifiers: .command), model: model),
+      .ignored, "修飾付き Space はシステムショートカットを妨げない")
+    XCTAssertEqual(
+      WorktreePaletteFieldKeys.handle(KeyInput(KeyEquivalent("a")), model: model), .ignored,
+      "通常文字は入力欄へ通す")
+
+    send(.escape, to: model)
+    XCTAssertEqual(dismissed, 1)
+  }
 }
