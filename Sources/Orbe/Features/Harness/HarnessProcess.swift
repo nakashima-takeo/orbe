@@ -1,0 +1,365 @@
+import Darwin
+import Foundation
+
+/// 独立プロセスグループで動作する双方向 NDJSON 子プロセス。
+/// リーダーは `Finished` の `waitpid` まで回収せず、`pgid` 再利用による誤シグナルを防ぐ。
+final class HarnessProcess: @unchecked Sendable {
+  private enum State {
+    case running
+    case waitingExit
+    case terminating
+    case leaderExited
+    case finished
+  }
+
+  static let maxLineBytes = 32 << 20
+  static let maxStdinBufferBytes = 32 << 20
+  static let maxStderrTailBytes = 2_000
+  private static let readChunkBytes = 64 * 1024
+
+  let pid: pid_t
+  private let queue: DispatchQueue
+  private let timing: Timing
+  private var onLine: ((Data) -> Void)?
+  private var onExit: ((HarnessACPExitReason) -> Void)?
+
+  private var state: State = .running
+  private var terminationCause: TerminationCause?
+  private var leaderExited = false
+  private var stdoutEOF = false
+  private var stderrEOF = false
+
+  private var stdinFD: Int32
+  private var stdoutFD: Int32
+  private var stderrFD: Int32
+  private var stdinClosed = false
+  private var stdinWriteSource: DispatchSourceWrite?
+  private var stdinWriteSourceActive = false
+  private var stdinBuffer = Data()
+  private var stdinStart = 0
+
+  private var stdoutSource: DispatchSourceRead?
+  private var stderrSource: DispatchSourceRead?
+  private var exitSource: DispatchSourceProcess?
+  private var exitWaitTimer: DispatchWorkItem?
+  private var killGraceTimer: DispatchWorkItem?
+  private var drainGraceTimer: DispatchWorkItem?
+  private var terminationWaiters: [CheckedContinuation<Void, Never>] = []
+  private var framer = LineFramer(maxLineBytes: maxLineBytes)
+  private var stderrTail = Data()
+
+  private init(spawned: SpawnedChild, queue: DispatchQueue, timing: Timing) {
+    self.pid = spawned.pid
+    self.stdinFD = spawned.stdinFD
+    self.stdoutFD = spawned.stdoutFD
+    self.stderrFD = spawned.stderrFD
+    self.queue = queue
+    self.timing = timing
+  }
+
+  static func launch(_ spec: LaunchSpec, queue: DispatchQueue) throws -> HarnessProcess {
+    let env = sanitizedEnvironment(from: spec.environment)
+    guard let resolved = resolveExecutable(spec.executable, path: env["PATH"]) else {
+      throw HarnessACPError.executableNotFound(spec.executable)
+    }
+    let spawned = try spawnChild(resolvedExecutable: resolved, spec: spec, environment: env)
+    return HarnessProcess(spawned: spawned, queue: queue, timing: spec.timing)
+  }
+
+  func start(
+    onLine: @escaping (Data) -> Void,
+    onExit: @escaping (HarnessACPExitReason) -> Void
+  ) {
+    queue.async { [self] in
+      self.onLine = onLine
+      self.onExit = onExit
+      let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+      exit.setEventHandler { [self] in handleLeaderExit() }
+      exitSource = exit
+      exit.resume()
+
+      let outFD = stdoutFD
+      stdoutFD = -1
+      stdoutSource = makeReadSource(fd: outFD) { [self] in readStdout(fd: outFD) }
+      let errFD = stderrFD
+      stderrFD = -1
+      stderrSource = makeReadSource(fd: errFD) { [self] in readStderr(fd: errFD) }
+
+      var info = siginfo_t()
+      let rc = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG)
+      if rc == 0, info.si_pid == pid { handleLeaderExit() }
+    }
+  }
+
+  @discardableResult
+  func write(_ data: Data) -> Bool {
+    dispatchPrecondition(condition: .onQueue(queue))
+    guard !stdinClosed, state == .running || state == .waitingExit else { return false }
+    if stdinBuffer.count - stdinStart + data.count > Self.maxStdinBufferBytes {
+      closeStdin()
+      beginTerminate(cause: .stdinBufferLimitExceeded)
+      return false
+    }
+    stdinBuffer.append(data)
+    flushStdin()
+    return !stdinClosed
+  }
+
+  func requestTerminate(cause: TerminationCause) {
+    queue.async { [self] in beginTerminate(cause: cause) }
+  }
+
+  func terminate(cause: TerminationCause) async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      queue.async { [self] in
+        if state == .finished {
+          continuation.resume()
+          return
+        }
+        terminationWaiters.append(continuation)
+        beginTerminate(cause: cause)
+      }
+    }
+  }
+
+  private func makeReadSource(fd: Int32, handler: @escaping () -> Void) -> DispatchSourceRead {
+    let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+    source.setEventHandler(handler: handler)
+    source.setCancelHandler { Darwin.close(fd) }
+    source.resume()
+    return source
+  }
+
+  private func recordCause(_ cause: TerminationCause) {
+    if terminationCause == nil { terminationCause = cause }
+  }
+
+  private func cancelTimer(_ timer: inout DispatchWorkItem?) {
+    timer?.cancel()
+    timer = nil
+  }
+
+  private func scheduleTimer(
+    after seconds: TimeInterval,
+    body: @escaping () -> Void
+  ) -> DispatchWorkItem {
+    let item = DispatchWorkItem(block: body)
+    queue.asyncAfter(deadline: .now() + max(0, seconds), execute: item)
+    return item
+  }
+
+  private func enterWaitingExit(timeoutCause: TerminationCause) {
+    state = .waitingExit
+    cancelTimer(&exitWaitTimer)
+    exitWaitTimer = scheduleTimer(after: timing.exitWaitGrace) { [weak self] in
+      guard let self, self.state == .waitingExit else { return }
+      self.beginTerminate(cause: timeoutCause)
+    }
+  }
+
+  private func beginTerminate(cause: TerminationCause) {
+    guard state != .finished else { return }
+    recordCause(cause)
+    guard state == .running || state == .waitingExit else { return }
+    cancelTimer(&exitWaitTimer)
+    state = .terminating
+    _ = killpg(pid, SIGTERM)
+    killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
+      guard let self, self.state == .terminating, !self.leaderExited else { return }
+      _ = killpg(self.pid, SIGKILL)
+    }
+  }
+
+  private func handleLeaderExit() {
+    guard !leaderExited, state != .finished else { return }
+    leaderExited = true
+    cancelTimer(&exitWaitTimer)
+    cancelTimer(&killGraceTimer)
+    exitSource?.cancel()
+    exitSource = nil
+    state = .leaderExited
+    if terminationCause == nil { _ = killpg(pid, SIGTERM) }
+    if stdoutEOF, stderrEOF {
+      finish()
+      return
+    }
+    drainGraceTimer = scheduleTimer(after: timing.drainGrace) { [self] in finish() }
+  }
+
+  private func finish() {
+    guard state != .finished else { return }
+    state = .finished
+    cancelTimer(&exitWaitTimer)
+    cancelTimer(&killGraceTimer)
+    cancelTimer(&drainGraceTimer)
+    _ = killpg(pid, SIGKILL)
+    closeStdin()
+    stdoutSource?.cancel()
+    stdoutSource = nil
+    stderrSource?.cancel()
+    stderrSource = nil
+    exitSource?.cancel()
+    exitSource = nil
+    closeUnownedFD(&stdoutFD)
+    closeUnownedFD(&stderrFD)
+    framer = LineFramer(maxLineBytes: Self.maxLineBytes)
+
+    let (exitCode, sig) = Self.reapChild(pid)
+    let reason = HarnessACPExitReason(
+      cause: terminationCause,
+      exitCode: exitCode,
+      signal: sig,
+      stderrTail: Self.decodeUTF8Tail(stderrTail)
+    )
+    let exitCallback = onExit
+    onLine = nil
+    onExit = nil
+    exitCallback?(reason)
+    let waiters = terminationWaiters
+    terminationWaiters.removeAll()
+    for waiter in waiters { waiter.resume() }
+  }
+
+  private func closeUnownedFD(_ fd: inout Int32) {
+    if fd >= 0 {
+      Darwin.close(fd)
+      fd = -1
+    }
+  }
+}
+
+extension HarnessProcess {
+  private func readStdout(fd: Int32) {
+    var buffer = [UInt8](repeating: 0, count: Self.readChunkBytes)
+    while true {
+      let n = Darwin.read(fd, &buffer, buffer.count)
+      if n > 0 {
+        switch framer.feed(Data(buffer[0..<n])) {
+        case .overflow:
+          handleStdoutLineLimitExceeded()
+          return
+        case .lines(let lines):
+          for line in lines {
+            if line.count > Self.maxLineBytes {
+              handleStdoutLineLimitExceeded()
+              return
+            }
+            onLine?(line)
+            if stdoutEOF || state == .finished { return }
+          }
+        }
+        continue
+      }
+      if n < 0, errno == EINTR { continue }
+      if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { return }
+      stdoutSource?.cancel()
+      stdoutSource = nil
+      stdoutEOF = true
+      if state == .running {
+        enterWaitingExit(timeoutCause: .stdoutEOFTimedOut)
+      } else if state == .leaderExited, stderrEOF {
+        finish()
+      }
+      return
+    }
+  }
+
+  private func readStderr(fd: Int32) {
+    var buffer = [UInt8](repeating: 0, count: Self.readChunkBytes)
+    while true {
+      let n = Darwin.read(fd, &buffer, buffer.count)
+      if n > 0 {
+        appendStderr(Data(buffer[0..<n]))
+        continue
+      }
+      if n < 0, errno == EINTR { continue }
+      if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { return }
+      stderrSource?.cancel()
+      stderrSource = nil
+      stderrEOF = true
+      if state == .leaderExited, stdoutEOF { finish() }
+      return
+    }
+  }
+
+  private func appendStderr(_ chunk: Data) {
+    if chunk.count >= Self.maxStderrTailBytes {
+      stderrTail = Data(chunk.suffix(Self.maxStderrTailBytes))
+      return
+    }
+    stderrTail.append(chunk)
+    let excess = stderrTail.count - Self.maxStderrTailBytes
+    if excess > 0 { stderrTail.removeFirst(excess) }
+  }
+
+  private func handleStdoutLineLimitExceeded() {
+    stdoutSource?.cancel()
+    stdoutSource = nil
+    stdoutEOF = true
+    framer = LineFramer(maxLineBytes: Self.maxLineBytes)
+    beginTerminate(cause: .stdoutLineLimitExceeded)
+  }
+
+  private func flushStdin() {
+    while stdinStart < stdinBuffer.count {
+      let written = stdinBuffer.withUnsafeBytes { raw -> Int in
+        guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+        return Darwin.write(stdinFD, base + stdinStart, stdinBuffer.count - stdinStart)
+      }
+      if written > 0 {
+        stdinStart += written
+        continue
+      }
+      if written < 0, errno == EINTR { continue }
+      if written < 0, errno == EAGAIN || errno == EWOULDBLOCK {
+        if stdinStart >= stdinBuffer.count - stdinStart {
+          stdinBuffer.removeSubrange(stdinBuffer.startIndex..<(stdinBuffer.startIndex + stdinStart))
+          stdinStart = 0
+        }
+        resumeStdinWriteSource()
+        return
+      }
+      let code = written == 0 ? EPIPE : errno
+      closeStdin()
+      recordCause(.stdinBroken(code))
+      if state == .running { enterWaitingExit(timeoutCause: .stdinBroken(code)) }
+      return
+    }
+    stdinBuffer.removeAll(keepingCapacity: false)
+    stdinStart = 0
+    if stdinWriteSourceActive {
+      stdinWriteSource?.suspend()
+      stdinWriteSourceActive = false
+    }
+  }
+
+  private func resumeStdinWriteSource() {
+    if stdinWriteSource == nil {
+      let fd = stdinFD
+      let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+      source.setEventHandler { [weak self] in self?.flushStdin() }
+      source.setCancelHandler { Darwin.close(fd) }
+      stdinWriteSource = source
+    }
+    if !stdinWriteSourceActive {
+      stdinWriteSource?.resume()
+      stdinWriteSourceActive = true
+    }
+  }
+
+  private func closeStdin() {
+    guard !stdinClosed else { return }
+    stdinClosed = true
+    stdinBuffer.removeAll(keepingCapacity: false)
+    stdinStart = 0
+    if let source = stdinWriteSource {
+      if !stdinWriteSourceActive { source.resume() }
+      source.cancel()
+      stdinWriteSource = nil
+      stdinWriteSourceActive = false
+      stdinFD = -1
+    } else {
+      closeUnownedFD(&stdinFD)
+    }
+  }
+}

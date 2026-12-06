@@ -26,6 +26,16 @@ enum OrbeRuntimeEnv {
 
   static var markerNames: [String] { Marker.allCases.map(\.rawValue) }
 
+  /// 親エージェントセッションから継承されると子セッション誤判定や履歴欠落を起こす環境変数。
+  static let inheritedSessionMarkers = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_EFFORT",
+    "AI_AGENT",
+  ]
+
   /// `.app` 同梱の状態報告 binary（`<bundle>/Contents/Resources/bin/orbe-report`）の絶対パス。
   /// `swift run`（バンドル無し）では nil → env 未注入で hook が no-op。
   static var reportBinaryPath: String? { bundledExecutable("orbe-report") }
