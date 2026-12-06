@@ -45,6 +45,7 @@ final class HarnessTranscriptTests: OrbeTestCase {
     transcript.add(
       .model(.init(result: .listed, requested: nil, current: nil, options: [], error: nil)))
     transcript.add(.userAnswered(question: "q1", answers: ["yes"]))
+    transcript.add(.deadlock(waitingChildren: ["s2"]))
     transcript.apply(.agentMessageChunk("後半"), kind: .claude, exposedTools: Self.allExposedTools)
 
     // 完了済みツールへの遅延 tool-content では進行中発話を確定しない。
@@ -203,6 +204,9 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let dirtyTitle = "a\u{202E}b\n\r\t\u{2028}\u{2029}c\u{0007}d"
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle(dirtyTitle), "ab cd")
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle("abcdef", limit: 4), "abcd")
+    XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle("   \n\tabcd", limit: 4), "abcd")
+    XCTAssertEqual(
+      HarnessTextSanitizer.sanitizeTitle(String(repeating: " ", count: 32) + "x", limit: 4), "")
     XCTAssertNil(HarnessTextSanitizer.sanitizeOptionalTitle(" \u{202E}\u{0000}\n "))
 
     let dirtyOutput =
@@ -236,14 +240,18 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let queue = HarnessInquiryQueue()
     let permOption = HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)
     var outcome: HarnessACPPermissionOutcome?
+    var p1Notified = false
     let permTask = Task { @MainActor in
       outcome = await queue.enqueuePermission(
         sessionId: "s1",
         inquiry: .init(toolCallId: "t1", title: "run", kind: nil, options: [permOption]),
-        onChanged: {}
+        onChanged: { p1Notified = true }
       )
     }
     pumpMain(until: { queue.items.count == 1 }, timeout: 2)
+    XCTAssertTrue(
+      p1Notified,
+      "通常許可登録では onChanged が同期発火する（対: 本テスト後半の事前キャンセル登録）")
     let qId = queue.enqueueQuestion(
       sessionId: "s1",
       questions: [.init(question: "q", header: "h", options: [], multiSelect: false)],
@@ -292,7 +300,7 @@ final class HarnessTranscriptTests: OrbeTestCase {
     XCTAssertFalse(notified, "事前キャンセル時は登録通知を出さない（対: 本テスト前半の p1 登録）")
   }
 
-  private func makeCall(
+  func makeCall(
     id: String,
     title: String? = nil,
     name: String? = nil,
