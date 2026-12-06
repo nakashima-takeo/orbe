@@ -97,7 +97,7 @@ extension HarnessSession {
       host.onSessionConfigUpdated(self, modelChoice: choice)
       return
     }
-    emitEffect(transcript.apply(update, kind: kind))
+    emitEffect(transcript.apply(update, kind: kind, exposedTools: currentExposedTools))
   }
 
   private func handlePermission(

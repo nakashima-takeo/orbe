@@ -149,7 +149,7 @@ extension HarnessACPConnectionTests {
     }
     _ = try HarnessTestSupport.awaitResult {
       try await conn.prompt(
-        "!mcp-permission harness Skill\n!terminal-delta t1 run chunk1\n!delayed-diff a.txt old new"
+        "!mcp-permission orbeharness Skill\n!terminal-delta t1 run chunk1\n!delayed-diff a.txt old new"
       )
     }
     HarnessTestSupport.closeConnection(conn)
@@ -168,11 +168,12 @@ extension HarnessACPConnectionTests {
         return info
       }.first
     )
-    XCTAssertTrue(kind.isToolOfServer(mcpToolCall, server: "harness"), "\(kind): 自前ツール判定")
-    XCTAssertFalse(kind.isToolOfServer(mcpToolCall, server: "other"), "\(kind): 他サーバー除外")
+    let tools: Set<String> = ["Skill", "Agent", "AskParent", "AskUserQuestion"]
+    XCTAssertTrue(kind.isToolOfServer(mcpToolCall, server: "orbeharness", exposedTools: tools))
+    XCTAssertFalse(kind.isToolOfServer(mcpToolCall, server: "other", exposedTools: tools))
     if kind == .claude {
       let reqCall = try XCTUnwrap(permCalls.get().first)
-      XCTAssertFalse(kind.isToolOfServer(reqCall, server: "harness"))
+      XCTAssertFalse(kind.isToolOfServer(reqCall, server: "orbeharness", exposedTools: tools))
     }
     let deltas = recorded.compactMap { update -> String? in
       guard case .toolCallUpdate(let info) = update else { return nil }

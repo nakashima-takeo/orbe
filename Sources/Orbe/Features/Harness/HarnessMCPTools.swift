@@ -61,7 +61,15 @@ struct HarnessMCPValidationError: Error {
 struct HarnessMCPToolRegistry {
   typealias Invocation = () async throws -> String
 
+  enum PreparedCall {
+    case invoke(Invocation)
+    case protocolError(String)
+    case toolError(String)
+  }
+
   let toolDefinitions: [HarnessJSONValue]
+  let toolNames: [String]
+  let toolNameSet: Set<String>
   private let skill: HarnessToolExposure.SkillHandler?
   private let agent: HarnessToolExposure.AgentHandler?
   private let askParent: HarnessToolExposure.AskParentHandler
@@ -82,26 +90,38 @@ struct HarnessMCPToolRegistry {
     }
 
     var defs: [HarnessJSONValue] = []
-    if self.skill != nil { defs.append(Self.skillDefinition) }
-    if self.agent != nil { defs.append(Self.agentDefinition) }
+    var names: [String] = []
+    if self.skill != nil {
+      defs.append(Self.skillDefinition)
+      names.append("Skill")
+    }
+    if self.agent != nil {
+      defs.append(Self.agentDefinition)
+      names.append("Agent")
+    }
     defs.append(Self.askParentDefinition)
+    names.append("AskParent")
     defs.append(Self.askUserDefinition)
+    names.append("AskUserQuestion")
     toolDefinitions = defs
+    toolNames = names
+    toolNameSet = Set(names)
   }
 
-  func prepareCall(
-    params: HarnessJSONValue?
-  ) -> Result<Invocation, HarnessMCPValidationError> {
+  func prepareCall(params: HarnessJSONValue?) -> PreparedCall {
     guard let obj = params?.objectValue else {
-      return .failure(HarnessMCPValidationError(message: "params はオブジェクトである必要があります。"))
+      return .protocolError("params はオブジェクトである必要があります。")
     }
     guard let name = obj["name"]?.stringValue else {
-      return .failure(HarnessMCPValidationError(message: "ツール名 name が不正です。"))
+      return .protocolError("ツール名 name が不正です。")
+    }
+    guard toolNameSet.contains(name) else {
+      return .protocolError("未登録のツールです: \(name)")
     }
     let arguments: [String: HarnessJSONValue]
     if let rawArgs = obj["arguments"] {
       guard let dict = rawArgs.objectValue else {
-        return .failure(HarnessMCPValidationError(message: "arguments はオブジェクトである必要があります。"))
+        return .toolError("arguments はオブジェクトである必要があります。")
       }
       arguments = dict
     } else {
@@ -109,11 +129,11 @@ struct HarnessMCPToolRegistry {
     }
 
     do {
-      return .success(try buildInvocation(name: name, arguments: arguments))
+      return .invoke(try buildInvocation(name: name, arguments: arguments))
     } catch let error as HarnessMCPValidationError {
-      return .failure(error)
+      return .toolError(error.message)
     } catch {
-      return .failure(HarnessMCPValidationError(message: String(describing: error)))
+      return .toolError(String(describing: error))
     }
   }
 
@@ -123,11 +143,15 @@ struct HarnessMCPToolRegistry {
   ) throws -> Invocation {
     switch name {
     case "Skill":
-      guard let handler = skill else { throw unknownTool(name) }
+      guard let handler = skill else {
+        throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")
+      }
       let input = try Self.validateSkill(arguments)
       return { try await handler(input) }
     case "Agent":
-      guard let handler = agent else { throw unknownTool(name) }
+      guard let handler = agent else {
+        throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")
+      }
       let input = try Self.validateAgent(arguments)
       return { try await handler(input) }
     case "AskParent":
@@ -139,12 +163,8 @@ struct HarnessMCPToolRegistry {
       let handler = askUser
       return { try await handler(input) }
     default:
-      throw unknownTool(name)
+      throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")
     }
-  }
-
-  private func unknownTool(_ name: String) -> HarnessMCPValidationError {
-    HarnessMCPValidationError(message: "未登録のツールです: \(name)")
   }
 }
 

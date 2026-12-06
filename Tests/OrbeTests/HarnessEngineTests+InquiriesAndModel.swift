@@ -11,7 +11,7 @@ extension HarnessEngineTests {
 
   // MARK: - 自前ツール自動許可とガード優先
 
-  /// 3 CLI（`claude` / `codex` / `agy`）で自前 `harness` ツール許可は `.autoApproved` で即選択され、
+  /// 3 CLI（`claude` / `codex` / `agy`）で自前 `orbeharness` ツール許可は `.autoApproved` で即選択され、
   /// 他サーバーは問い合わせ待ちへ入る。中断・終了後の自前ツール許可は `.autoApproved` を記録せず `.cancelled` を返す。
   func testSelfToolPermissionAutoApprovedAcrossClisAndGuardedAfterInterruptOrClose() throws {
     for kind in [HarnessAgentKind.claude, .codex, .agy] {
@@ -20,7 +20,7 @@ extension HarnessEngineTests {
       }
       defer { Support.shutdown(hub) }
 
-      hub.submitHuman("!mcp-permission harness Skill\n!mcp-permission other external")
+      hub.submitHuman("!mcp-permission orbeharness Skill\n!mcp-permission other external")
       let external = try Support.waitForPermission(in: hub, title: "external", sessionId: "s1")
       XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .permission)
       XCTAssertTrue(
@@ -246,7 +246,10 @@ extension HarnessEngineTests {
           "jsonrpc": "2.0", "id": 99, "method": "session/request_permission",
           "params": {
             "sessionId": "s-py",
-            "toolCall": {"toolCallId": "tc1", "title": "Skill", "rawInput": {"server": "harness"}},
+            "toolCall": {
+              "toolCallId": "tc1", "title": "Skill",
+              "rawInput": {"server": "orbeharness", "tool": "Skill"}
+            },
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
           }
         }), flush=True)

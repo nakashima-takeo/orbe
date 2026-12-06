@@ -23,11 +23,6 @@ enum HarnessTurnResult: Equatable {
   case failed(String)
 }
 
-struct HarnessSessionToolExposure {
-  let exposure: HarnessToolExposure
-  let toolNames: [String]
-}
-
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
@@ -39,8 +34,9 @@ protocol HarnessSessionHost: AnyObject {
 
   func makeToolExposure(
     for session: HarnessSession,
-    role: HarnessRoleDefinition?
-  ) -> HarnessSessionToolExposure
+    role: HarnessRoleDefinition?,
+    token: UInt64
+  ) -> HarnessToolExposure
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
     for session: HarnessSession
@@ -122,6 +118,7 @@ final class HarnessSession {
   var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
   var isEstablishedInDB: Bool { !(agentSessionId ?? "").isEmpty }
   var activeConnection: HarnessACPConnection? { connection }
+  var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
   /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。

@@ -83,7 +83,11 @@ final class HarnessTranscript {
   }
 
   @discardableResult
-  func apply(_ update: HarnessACPSessionUpdate, kind: HarnessAgentKind) -> Effect {
+  func apply(
+    _ update: HarnessACPSessionUpdate,
+    kind: HarnessAgentKind,
+    exposedTools: Set<String>
+  ) -> Effect {
     var effect = Effect()
     switch update {
     case .agentMessageChunk(let text):
@@ -91,7 +95,7 @@ final class HarnessTranscript {
     case .agentThoughtChunk(let text):
       appendSpeech(kind: .thought, text: text, into: &effect)
     case .toolCall(let info), .toolCallUpdate(let info):
-      handleToolEvent(info, kind: kind, into: &effect)
+      handleToolEvent(info, kind: kind, exposedTools: exposedTools, into: &effect)
     case .configOptionUpdate:
       break
     }

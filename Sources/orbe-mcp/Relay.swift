@@ -58,20 +58,7 @@ private final class RelayErrorBox {
 
 private func writeStderr(_ message: String) {
   let bytes = Array(message.utf8)
-  bytes.withUnsafeBufferPointer { buf in
-    guard let base = buf.baseAddress else { return }
-    var sent = 0
-    while sent < buf.count {
-      let n = Darwin.write(STDERR_FILENO, base + sent, buf.count - sent)
-      if n > 0 {
-        sent += n
-      } else if n < 0, errno == EINTR {
-        continue
-      } else {
-        break
-      }
-    }
-  }
+  _ = relayWriteAll(fd: STDERR_FILENO, buffer: bytes, count: bytes.count)
 }
 
 private func relayWriteAll(fd: Int32, buffer: [UInt8], count: Int) -> Int32? {

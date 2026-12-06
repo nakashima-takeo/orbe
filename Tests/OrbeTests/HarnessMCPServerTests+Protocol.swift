@@ -142,7 +142,7 @@ extension HarnessMCPServerTests {
     try client.sendLine(initReq)
     let echoed = try XCTUnwrap(try client.readJSON())
     XCTAssertEqual(echoed["result"]?["protocolVersion"]?.stringValue, "2024-11-05")
-    XCTAssertEqual(echoed["result"]?["serverInfo"]?["name"]?.stringValue, "harness")
+    XCTAssertEqual(echoed["result"]?["serverInfo"]?["name"]?.stringValue, "orbeharness")
 
     try client.sendLine(#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}"#)
     XCTAssertEqual(try client.readJSON()?["result"]?["protocolVersion"]?.stringValue, "2025-06-18")

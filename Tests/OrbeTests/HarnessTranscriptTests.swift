@@ -13,33 +13,45 @@ import XCTest
 /// コード差分が改変される、または誤回答・キャンセル競合で問い合わせ待ちが永久ハングする。
 @MainActor
 final class HarnessTranscriptTests: OrbeTestCase {
+  private static let allExposedTools: Set<String> = [
+    "Skill", "Agent", "AskParent", "AskUserQuestion",
+  ]
+
   /// 世代更新契機（ターン開始・非自前ツール開始・6 種のツール受付/拒否）と非更新契機
   /// （思考・ツール完了・遅延差分・自動許可・組通知・モデル・回答）に従い最終発言を抽出し、
   /// 遅延 `.toolContent` では進行中発話を閉じない。
   func testToolEpochAndFinalMessageBoundaries() {
     let transcript = HarnessTranscript()
     transcript.startTurn()
-    transcript.apply(.agentMessageChunk("前段発言"), kind: .claude)
+    transcript.apply(.agentMessageChunk("前段発言"), kind: .claude, exposedTools: Self.allExposedTools)
     transcript.apply(
-      .toolCall(makeCall(id: "t1", title: "build", status: .inProgress)), kind: .claude)
+      .toolCall(makeCall(id: "t1", title: "build", status: .inProgress)),
+      kind: .claude,
+      exposedTools: Self.allExposedTools
+    )
     XCTAssertEqual(transcript.finalMessage(), "", "非自前ツール開始で世代が進む")
 
     // 非更新契機を挟んでも同一世代の通常発言は連結される。
-    transcript.apply(.agentMessageChunk("  前半 "), kind: .claude)
-    transcript.apply(.agentThoughtChunk("思考"), kind: .claude)
-    transcript.apply(.toolCallUpdate(makeCall(id: "t1", status: .completed)), kind: .claude)
+    transcript.apply(.agentMessageChunk("  前半 "), kind: .claude, exposedTools: Self.allExposedTools)
+    transcript.apply(.agentThoughtChunk("思考"), kind: .claude, exposedTools: Self.allExposedTools)
+    transcript.apply(
+      .toolCallUpdate(makeCall(id: "t1", status: .completed)),
+      kind: .claude,
+      exposedTools: Self.allExposedTools
+    )
     transcript.add(.autoApproved(title: "Skill"))
     transcript.add(.groupHeld(group: "g", waitingFor: .turnEnd))
     transcript.add(.groupDelivered(group: "g", children: ["s2"]))
     transcript.add(
       .model(.init(result: .listed, requested: nil, current: nil, options: [], error: nil)))
     transcript.add(.userAnswered(question: "q1", answers: ["yes"]))
-    transcript.apply(.agentMessageChunk("後半"), kind: .claude)
+    transcript.apply(.agentMessageChunk("後半"), kind: .claude, exposedTools: Self.allExposedTools)
 
     // 完了済みツールへの遅延 tool-content では進行中発話を確定しない。
     transcript.apply(
       .toolCallUpdate(makeCall(id: "t1", content: [.text("delayed")])),
-      kind: .claude
+      kind: .claude,
+      exposedTools: Self.allExposedTools
     )
     XCTAssertEqual(transcript.pending, [.message(text: "後半")])
     XCTAssertEqual(transcript.finalMessage(), "前半 後半")
@@ -58,11 +70,12 @@ final class HarnessTranscriptTests: OrbeTestCase {
       .toolRejected(tool: "Agent", error: "err", reason: nil),
     ]
     for entry in advancing {
-      transcript.apply(.agentMessageChunk("旧"), kind: .claude)
+      transcript.apply(.agentMessageChunk("旧"), kind: .claude, exposedTools: Self.allExposedTools)
       transcript.add(entry)
       XCTAssertEqual(transcript.finalMessage(), "", "\(entry.entryType) は世代を進める")
     }
-    transcript.apply(.agentMessageChunk("  最終\n"), kind: .claude)
+    transcript.apply(
+      .agentMessageChunk("  最終\n"), kind: .claude, exposedTools: Self.allExposedTools)
     transcript.endTurn(closeRunningTools: false)
     XCTAssertEqual(transcript.finalMessage(), "最終")
   }
@@ -77,13 +90,24 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let transcript = HarnessTranscript(restored: [.tool(initial)])
 
     let emptyEffect = transcript.apply(
-      .toolCallUpdate(makeCall(id: "t1", content: [])), kind: .claude)
+      .toolCallUpdate(makeCall(id: "t1", content: [])),
+      kind: .claude,
+      exposedTools: Self.allExposedTools
+    )
     XCTAssertTrue(emptyEffect.appended.isEmpty, "空 content の遅延更新は無視する")
 
     let d1 = HarnessACPToolContent.diff(path: "a.swift", oldText: "v0", newText: "v1")
     let d2 = HarnessACPToolContent.diff(path: "a.swift", oldText: "v0", newText: "v2")
-    transcript.apply(.toolCallUpdate(makeCall(id: "t1", content: [d1])), kind: .claude)
-    transcript.apply(.toolCallUpdate(makeCall(id: "t1", content: [d2])), kind: .claude)
+    transcript.apply(
+      .toolCallUpdate(makeCall(id: "t1", content: [d1])),
+      kind: .claude,
+      exposedTools: Self.allExposedTools
+    )
+    transcript.apply(
+      .toolCallUpdate(makeCall(id: "t1", content: [d2])),
+      kind: .claude,
+      exposedTools: Self.allExposedTools
+    )
     transcript.add(.toolContent(id: "orphan", title: "missing", content: [.text("keep")]))
 
     // 元 .tool は上書きせず追記専用を保つ。
@@ -110,7 +134,7 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let second: HarnessACPToolCallInfo
   }
 
-  /// 3 CLI（`claude` / `codex` / `agy`）で 2 回目以降の更新により自前 `harness` ツールと判明した場合は
+  /// 3 CLI（`claude` / `codex` / `agy`）で 2 回目以降の更新により自前 `orbeharness` ツールと判明した場合は
   /// 実行中一覧から除去し、`codex` の追加端末出力は ANSI/CR 無害化付きで二重追記せず連結する。
   func testThreeCliToolMergeLateSelfToolRemovalAndCodexExtraOutput() {
     let cases: [LateSelfToolCase] = [
@@ -119,24 +143,28 @@ final class HarnessTranscriptTests: OrbeTestCase {
         first: makeCall(
           id: "c1", status: .inProgress, meta: ["claudeCode": .object(["other": .bool(true)])]),
         second: makeCall(
-          id: "c1", meta: ["claudeCode": .object(["toolName": .string("mcp__harness__Skill")])])
+          id: "c1", meta: ["claudeCode": .object(["toolName": .string("mcp__orbeharness__Skill")])])
       ),
       .init(
         kind: .codex,
         first: makeCall(id: "c2", status: .pending),
-        second: makeCall(id: "c2", rawInput: .object(["server": .string("harness")]))
+        second: makeCall(
+          id: "c2",
+          rawInput: .object(["server": .string("orbeharness"), "tool": .string("Skill")])
+        )
       ),
       .init(
         kind: .agy,
         first: makeCall(id: "c3", status: .pending),
-        second: makeCall(id: "c3", name: "mcp_harness_Agent")
+        second: makeCall(id: "c3", name: "mcp_orbeharness_Agent")
       ),
     ]
     for item in cases {
       let transcript = HarnessTranscript()
-      transcript.apply(.toolCall(item.first), kind: item.kind)
+      transcript.apply(.toolCall(item.first), kind: item.kind, exposedTools: Self.allExposedTools)
       XCTAssertEqual(transcript.pending.count, 1, "\(item.kind): 初回は実行中へ入る")
-      let effect = transcript.apply(.toolCallUpdate(item.second), kind: item.kind)
+      let effect = transcript.apply(
+        .toolCallUpdate(item.second), kind: item.kind, exposedTools: Self.allExposedTools)
       XCTAssertTrue(effect.pendingChanged, "\(item.kind): 除外時に pendingChanged を通知する")
       XCTAssertTrue(transcript.pending.isEmpty, "\(item.kind): 自前ツール判明後に実行中から除去する")
       XCTAssertTrue(transcript.isHarnessCall(item.first.toolCallId))
@@ -149,7 +177,8 @@ final class HarnessTranscriptTests: OrbeTestCase {
           id: "run1", title: "test", status: .inProgress,
           meta: ["terminal_output_delta": .object(["data": .string("\u{1B}[32mok\u{1B}[0m\r\n")])]
         )),
-      kind: .codex
+      kind: .codex,
+      exposedTools: Self.allExposedTools
     )
     codex.apply(
       .toolCallUpdate(
@@ -157,7 +186,8 @@ final class HarnessTranscriptTests: OrbeTestCase {
           id: "run1",
           meta: ["terminal_output_delta": .object(["data": .string("prog\rdone")])]
         )),
-      kind: .codex
+      kind: .codex,
+      exposedTools: Self.allExposedTools
     )
     codex.closeRunning()
     guard case .tool(let closed)? = codex.committed.last else {
@@ -181,14 +211,15 @@ final class HarnessTranscriptTests: OrbeTestCase {
 
     let rawCode = "\u{1B}[31mraw\u{202E}\r\n"
     let transcript = HarnessTranscript()
-    transcript.apply(.agentMessageChunk(rawCode), kind: .claude)
+    transcript.apply(.agentMessageChunk(rawCode), kind: .claude, exposedTools: Self.allExposedTools)
     transcript.apply(
       .toolCall(
         makeCall(
           id: "d1", title: "edit\n\u{202E}file", status: .completed,
           content: [.diff(path: "a.swift", oldText: rawCode, newText: rawCode)]
         )),
-      kind: .claude
+      kind: .claude,
+      exposedTools: Self.allExposedTools
     )
     XCTAssertEqual(transcript.committed[0], .message(text: rawCode))
     if case .tool(let tool) = transcript.committed[1] {

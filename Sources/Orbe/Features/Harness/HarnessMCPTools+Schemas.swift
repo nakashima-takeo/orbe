@@ -41,7 +41,7 @@ extension HarnessMCPToolRegistry {
           "prompt": stringProperty("子エージェントへの依頼またはメッセージ"),
           "role": stringProperty("新規起動する子エージェントの役割名"),
           "skill": stringProperty("新規起動する子エージェントへ渡すスキル名"),
-          "group": stringProperty("報告をまとめて受け取るグループ名", minLength: 1),
+          "group": stringProperty("報告をまとめて受け取るグループ名（空文字不可）", minLength: 1),
           "resume": stringProperty("続行メッセージを送る既存の子エージェント識別子"),
         ]),
         "required": .array([.string("prompt")]),

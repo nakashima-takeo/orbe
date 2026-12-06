@@ -26,10 +26,12 @@ enum HarnessMCPError: Error, LocalizedError, Equatable {
 
 /// 1 セッション接続につき 1 ソケットを待ち受けるハーネス専用 MCP サーバー。
 final class HarnessMCPServer {
-  static let serverName = "harness"
+  static let serverName = "orbeharness"
 
   let mcpServerSpec: HarnessACPMCPServer
   var socketPath: String { allocation.socketPath }
+  var exposedToolNames: [String] { registry.toolNames }
+  var exposedToolNameSet: Set<String> { registry.toolNameSet }
 
   private let allocation: HarnessSocketAllocation
   private let registry: HarnessMCPToolRegistry

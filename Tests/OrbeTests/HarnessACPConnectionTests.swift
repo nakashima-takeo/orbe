@@ -143,7 +143,7 @@ final class HarnessACPConnectionTests: OrbeTestCase {
     connBox.set(conn)
 
     let stop = try HarnessTestSupport.awaitResult {
-      try await conn.prompt("!config-update large\n!mcp-permission harness Skill\n!say tail")
+      try await conn.prompt("!config-update large\n!mcp-permission orbeharness Skill\n!say tail")
     }
     XCTAssertEqual(stop, .endTurn)
     // prompt() の継続再開自体が deliveryQueue に積まれるため、drain 前に末尾 chunk が到着済み。

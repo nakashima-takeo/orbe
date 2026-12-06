@@ -3,42 +3,33 @@ import Foundation
 extension HarnessHub {
   func makeToolExposure(
     for session: HarnessSession,
-    role: HarnessRoleDefinition?
-  ) -> HarnessSessionToolExposure {
-    let skill = makeToolHandler(name: "Skill", session: session) { hub, target, input in
-      try hub.executeSkill(input, session: target)
+    role: HarnessRoleDefinition?,
+    token: UInt64
+  ) -> HarnessToolExposure {
+    let skill = makeToolHandler(name: "Skill", session: session, token: token) {
+      try $0.executeSkill($2, session: $1)
     }
-    let agent = makeToolHandler(name: "Agent", session: session) { hub, target, input in
-      try hub.executeAgent(input, session: target)
+    let agent = makeToolHandler(name: "Agent", session: session, token: token) {
+      try $0.executeAgent($2, session: $1)
     }
-    let askParent = makeToolHandler(name: "AskParent", session: session) { hub, target, input in
-      try hub.executeAskParent(input, session: target)
+    let askParent = makeToolHandler(name: "AskParent", session: session, token: token) {
+      try $0.executeAskParent($2, session: $1)
     }
-    let askUser = makeToolHandler(name: "AskUserQuestion", session: session) { hub, target, input in
-      hub.executeAskUser(input, session: target)
+    let askUser = makeToolHandler(name: "AskUserQuestion", session: session, token: token) {
+      $0.executeAskUser($2, session: $1)
     }
 
     if session.isRoot {
-      return HarnessSessionToolExposure(
-        exposure: .root(skill: skill, agent: agent, askParent: askParent, askUser: askUser),
-        toolNames: ["Skill", "Agent", "AskParent", "AskUserQuestion"]
-      )
+      return .root(skill: skill, agent: agent, askParent: askParent, askUser: askUser)
     }
 
     let allowSkill = !(role?.allowedSkills.isEmpty ?? true)
     let allowAgent = !(role?.allowedRoles.isEmpty ?? true)
-    var names: [String] = []
-    if allowSkill { names.append("Skill") }
-    if allowAgent { names.append("Agent") }
-    names.append(contentsOf: ["AskParent", "AskUserQuestion"])
-    return HarnessSessionToolExposure(
-      exposure: .child(
-        skill: allowSkill ? skill : nil,
-        agent: allowAgent ? agent : nil,
-        askParent: askParent,
-        askUser: askUser
-      ),
-      toolNames: names
+    return .child(
+      skill: allowSkill ? skill : nil,
+      agent: allowAgent ? agent : nil,
+      askParent: askParent,
+      askUser: askUser
     )
   }
 
@@ -52,11 +43,15 @@ extension HarnessHub {
     let title = Self.sanitizedPermissionTitle(from: merged)
     let isSelfTool =
       session.transcript.isHarnessCall(request.toolCall.toolCallId)
-      || session.kind.isToolOfServer(merged, server: HarnessMCPServer.serverName)
+      || session.kind.isPermissionOfServer(
+        request,
+        merged: merged,
+        server: HarnessMCPServer.serverName,
+        exposedTools: session.currentExposedTools
+      )
 
     if isSelfTool,
       let autoOption = request.options.first(where: { $0.kind == .allowOnce })
-        ?? request.options.first(where: { $0.kind == .allowAlways })
     {
       session.appendCommitted(.autoApproved(title: title))
       return .selected(optionId: autoOption.optionId)
@@ -115,11 +110,15 @@ extension HarnessHub {
   private func makeToolHandler<Input>(
     name: String,
     session: HarnessSession,
+    token: UInt64,
     execute: @escaping @MainActor (HarnessHub, HarnessSession, Input) throws -> String
   ) -> (Input) async throws -> String {
     { [weak self, weak session] input in
       try await MainActor.run {
-        guard let self, let session else { throw HarnessHubError.hubClosed }
+        guard let self, let session, !self.closing else { throw HarnessHubError.hubClosed }
+        guard !Task.isCancelled, token == session.connectionToken else {
+          throw CancellationError()
+        }
         return try self.runTool(name: name, session: session) {
           try execute(self, session, input)
         }
@@ -175,7 +174,6 @@ extension HarnessHub {
       throw Self.reject(HarnessMessages.agentSkillRequiresRoleError)
     }
     if let group = input.group {
-      guard !group.isEmpty else { throw Self.reject("Agent.group は 1 文字以上である必要があります。") }
       try groupTracker.assertOpen(parentId: session.id, name: group)
     }
     if let roleName = input.role {

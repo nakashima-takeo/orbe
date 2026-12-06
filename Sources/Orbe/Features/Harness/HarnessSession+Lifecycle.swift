@@ -108,7 +108,6 @@ extension HarnessSession {
 
   private struct PreparedConnection {
     let role: HarnessRoleDefinition?
-    let toolNames: [String]
     let server: HarnessMCPServer
     let options: HarnessACPStartOptions
   }
@@ -120,17 +119,17 @@ extension HarnessSession {
     }
     if isRoot, !opening { return }
     let resumed = agentSessionId != nil
+    connectionToken &+= 1
+    let token = connectionToken
     let prepared: PreparedConnection
     do {
-      prepared = try prepareConnection(host: host, resumed: resumed)
+      prepared = try prepareConnection(host: host, resumed: resumed, token: token)
     } catch {
-      handleConnectFailure(error, server: nil, token: connectionToken)
+      handleConnectFailure(error, server: nil, token: token)
       return
     }
 
     process = .connecting
-    connectionToken &+= 1
-    let token = connectionToken
     mcpServer = prepared.server
     host.onSessionStateChanged(self)
 
@@ -154,13 +153,14 @@ extension HarnessSession {
 
   private func prepareConnection(
     host: HarnessSessionHost,
-    resumed: Bool
+    resumed: Bool,
+    token: UInt64
   ) throws -> PreparedConnection {
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
     let command = try host.adapterLauncher(kind)
-    let exposed = host.makeToolExposure(for: self, role: roleDef)
+    let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
     let server = try HarnessMCPServer(
-      exposure: exposed.exposure,
+      exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
     )
     let systemPrompt = host.contextProvider.composeSystemPrompt(kind: kind, role: roleDef)
@@ -180,7 +180,6 @@ extension HarnessSession {
     )
     return PreparedConnection(
       role: roleDef,
-      toolNames: exposed.toolNames,
       server: server,
       options: options
     )
@@ -241,7 +240,7 @@ extension HarnessSession {
       role: role,
       roleSource: roleSource,
       systemPromptDelivery: conn.info.systemPromptDelivery,
-      tools: prepared.toolNames,
+      tools: prepared.server.exposedToolNames,
       allowedSkills: prepared.role?.allowedSkills,
       allowedRoles: prepared.role?.allowedRoles,
       model: currentModel

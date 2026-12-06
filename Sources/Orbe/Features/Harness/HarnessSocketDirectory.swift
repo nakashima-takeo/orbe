@@ -28,15 +28,26 @@ enum HarnessSocketDirectory {
       return HarnessSocketAllocation(socketPath: path, ownedDirectory: nil)
     }
 
-    if let userTemp = darwinUserTempDir() {
-      let sample = "\(userTemp)/oh-XXXXXX/s.sock"
-      if sample.utf8.count <= maxSunPathBytes {
-        let dir = try makeTempDirectory(in: userTemp)
-        return HarnessSocketAllocation(socketPath: "\(dir)/s.sock", ownedDirectory: dir)
+    return try allocate(userTempDir: darwinUserTempDir(), fallbackDir: "/tmp")
+  }
+
+  static func allocate(
+    userTempDir: String?,
+    fallbackDir: String
+  ) throws -> HarnessSocketAllocation {
+    if let rawUserTemp = userTempDir {
+      let userTemp = trimTrailingSlashes(rawUserTemp)
+      if !userTemp.isEmpty {
+        let sample = "\(userTemp)/oh-XXXXXX/s.sock"
+        if sample.utf8.count <= maxSunPathBytes {
+          let dir = try makeTempDirectory(in: userTemp)
+          return HarnessSocketAllocation(socketPath: "\(dir)/s.sock", ownedDirectory: dir)
+        }
       }
     }
 
-    let dir = try makeTempDirectory(in: "/tmp")
+    let fallback = trimTrailingSlashes(fallbackDir)
+    let dir = try makeTempDirectory(in: fallback)
     let path = "\(dir)/s.sock"
     guard path.utf8.count <= maxSunPathBytes else {
       _ = rmdir(dir)

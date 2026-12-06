@@ -182,7 +182,8 @@ enum HarnessACPDecode {
     return HarnessACPPermissionRequest(
       sessionId: sessionId,
       toolCall: toolCall,
-      options: options
+      options: options,
+      meta: obj["_meta"]?.objectValue
     )
   }
 

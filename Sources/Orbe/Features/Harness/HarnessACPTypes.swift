@@ -196,6 +196,7 @@ struct HarnessACPPermissionRequest: Equatable, Sendable {
   let sessionId: String
   let toolCall: HarnessACPToolCallInfo
   let options: [HarnessACPPermissionOption]
+  let meta: [String: HarnessJSONValue]?
 }
 
 enum HarnessACPPermissionOutcome: Equatable, Sendable {

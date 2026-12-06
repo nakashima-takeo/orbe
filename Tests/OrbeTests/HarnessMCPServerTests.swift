@@ -23,8 +23,50 @@ final class HarnessMCPServerTests: OrbeTestCase {
     let expected: [String]
   }
 
+  private struct ValidationCase {
+    let label: String
+    let params: String
+    let isProtocolError: Bool
+  }
+
+  private static let validationCases: [ValidationCase] = [
+    .init(
+      label: "unknown_tool", params: #"{"name":"Unknown","arguments":{}}"#, isProtocolError: true),
+    .init(
+      label: "args_not_object", params: #"{"name":"Skill","arguments":"str"}"#,
+      isProtocolError: false),
+    .init(
+      label: "missing_required", params: #"{"name":"Skill","arguments":{}}"#, isProtocolError: false
+    ),
+    .init(
+      label: "unknown_key", params: #"{"name":"Skill","arguments":{"skill":"a","extra":"b"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "null_optional", params: #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#,
+      isProtocolError: false),
+    .init(
+      label: "empty_group", params: #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#,
+      isProtocolError: false),
+    .init(
+      label: "empty_questions", params: #"{"name":"AskUserQuestion","arguments":{"questions":[]}}"#,
+      isProtocolError: false),
+    .init(
+      label: "int_as_multiselect",
+      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
+        + #"{"question":"q","header":"h","options":[],"multiSelect":1}]}}"#,
+      isProtocolError: false
+    ),
+    .init(
+      label: "option_unknown_key",
+      params: #"{"name":"AskUserQuestion","arguments":{"questions":["#
+        + #"{"question":"q","header":"h","options":[{"label":"l","description":"d","x":1}],"#
+        + #""multiSelect":false}]}}"#,
+      isProtocolError: false
+    ),
+  ]
+
   /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
-  /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "harness"`）を公開し、業務エラーは `isError: true` になる。
+  /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
   func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(
@@ -36,7 +78,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
       relayBinaryPath: HarnessTestSupport.orbeMcpPath
     )
     defer { server.close() }
-    XCTAssertEqual(server.mcpServerSpec.name, "harness")
+    XCTAssertEqual(server.mcpServerSpec.name, "orbeharness")
     XCTAssertEqual(server.mcpServerSpec.args, ["--relay", server.socketPath])
     XCTAssertEqual(server.mcpServerSpec.env, [])
 
@@ -128,7 +170,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
     }
   }
 
-  /// 未登録ツール・スキーマ違反・`Bool`/数値混同を `-32602` で拒否しハンドラを呼ばない。空 `options` は受理する。
+  /// 未登録ツールは `-32602`、登録済みツールの引数スキーマ違反・`Bool`/数値混同は `isError: true` で拒否しハンドラを呼ばない。空 `options` は受理する。
   func testToolCallValidationRejectsSchemaViolationsAndTypeConfusion() throws {
     let calls = LockedBox(0)
     let server = try HarnessMCPServer(
@@ -156,31 +198,17 @@ final class HarnessMCPServerTests: OrbeTestCase {
     let client = try RawUnixSocketClient(path: server.socketPath)
     defer { client.close() }
 
-    let invalidParams: [(String, String)] = [
-      ("unknown_tool", #"{"name":"Unknown","arguments":{}}"#),
-      ("args_not_object", #"{"name":"Skill","arguments":"str"}"#),
-      ("missing_required", #"{"name":"Skill","arguments":{}}"#),
-      ("unknown_key", #"{"name":"Skill","arguments":{"skill":"a","extra":"b"}}"#),
-      ("null_optional", #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#),
-      ("empty_group", #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#),
-      ("empty_questions", #"{"name":"AskUserQuestion","arguments":{"questions":[]}}"#),
-      (
-        "int_as_multiselect",
-        #"{"name":"AskUserQuestion","arguments":{"questions":["#
-          + #"{"question":"q","header":"h","options":[],"multiSelect":1}]}}"#
-      ),
-      (
-        "option_unknown_key",
-        #"{"name":"AskUserQuestion","arguments":{"questions":["#
-          + #"{"question":"q","header":"h","options":[{"label":"l","description":"d","x":1}],"#
-          + #""multiSelect":false}]}}"#
-      ),
-    ]
-    for (index, item) in invalidParams.enumerated() {
-      let line = #"{"jsonrpc":"2.0","id":\#(index + 1),"method":"tools/call","params":\#(item.1)}"#
+    for (index, item) in Self.validationCases.enumerated() {
+      let line =
+        #"{"jsonrpc":"2.0","id":\#(index + 1),"method":"tools/call","params":\#(item.params)}"#
       try client.sendLine(line)
-      let res = try XCTUnwrap(try client.readJSON(), "\(item.0): 応答なし")
-      XCTAssertEqual(res["error"]?["code"]?.intValue, -32602, "\(item.0): -32602 を期待")
+      let res = try XCTUnwrap(try client.readJSON(), "\(item.label): 応答なし")
+      if item.isProtocolError {
+        XCTAssertEqual(res["error"]?["code"]?.intValue, -32602, "\(item.label): -32602")
+      } else {
+        XCTAssertNil(res["error"], "\(item.label): ツールエラーを期待")
+        XCTAssertEqual(res["result"]?["isError"], .bool(true), "\(item.label): isError: true")
+      }
     }
     XCTAssertEqual(calls.get(), 0, "検証失敗時はハンドラを実行しない")
 

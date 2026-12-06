@@ -178,21 +178,26 @@ final class HarnessMCPConnection: Hashable, @unchecked Sendable {
       return
     }
     switch registry.prepareCall(params: params) {
-    case .failure(let error):
-      sendError(id: rawId, code: -32602, message: error.message)
-    case .success(let invoke):
+    case .protocolError(let message):
+      sendError(id: rawId, code: -32602, message: message)
+    case .toolError(let message):
+      sendResult(id: rawId, result: Self.toolErrorPayload(message))
+    case .invoke(let invoke):
       if let previous = inFlight.removeValue(forKey: callId) {
         previous.task.cancel()
       }
       let token = nextCallToken
       nextCallToken &+= 1
       let task = Task { [weak self] in
+        guard !Task.isCancelled else { return }
         let payload = await Self.executeTool(invoke)
         guard let self else { return }
         self.queue.async {
           guard !self.closed, self.inFlight[callId]?.token == token else { return }
           self.inFlight.removeValue(forKey: callId)
-          self.sendResult(id: rawId, result: payload)
+          if let payload {
+            self.sendResult(id: rawId, result: payload)
+          }
           self.closeIfDrained()
         }
       }
@@ -201,20 +206,28 @@ final class HarnessMCPConnection: Hashable, @unchecked Sendable {
   }
 
   private static func executeTool(_ invoke: HarnessMCPToolRegistry.Invocation) async
-    -> HarnessJSONValue
+    -> HarnessJSONValue?
   {
     do {
       let text = try await invoke()
+      guard !Task.isCancelled else { return nil }
       return .object([
         "content": .array([.object(["type": .string("text"), "text": .string(text)])])
       ])
+    } catch is CancellationError {
+      return nil
     } catch {
+      guard !Task.isCancelled else { return nil }
       let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-      return .object([
-        "content": .array([.object(["type": .string("text"), "text": .string(message)])]),
-        "isError": .bool(true),
-      ])
+      return toolErrorPayload(message)
     }
+  }
+
+  private static func toolErrorPayload(_ message: String) -> HarnessJSONValue {
+    .object([
+      "content": .array([.object(["type": .string("text"), "text": .string(message)])]),
+      "isError": .bool(true),
+    ])
   }
 
   private func sendResult(id: HarnessJSONValue, result: HarnessJSONValue) {

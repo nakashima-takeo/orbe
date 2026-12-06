@@ -30,18 +30,56 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  func isToolOfServer(_ call: HarnessACPToolCallInfo, server: String) -> Bool {
+  func isToolOfServer(
+    _ call: HarnessACPToolCallInfo,
+    server: String,
+    exposedTools: Set<String>
+  ) -> Bool {
     switch self {
     case .claude:
-      guard let toolName = call.meta?["claudeCode"]?["toolName"]?.stringValue else {
+      let prefix = "mcp__\(server)__"
+      guard let toolName = call.meta?["claudeCode"]?["toolName"]?.stringValue,
+        toolName.hasPrefix(prefix)
+      else {
         return false
       }
-      return toolName.hasPrefix("mcp__\(server)__")
+      return exposedTools.contains(String(toolName.dropFirst(prefix.count)))
     case .codex:
-      return call.rawInput?["server"]?.stringValue == server
+      guard call.rawInput?["server"]?.stringValue == server,
+        let tool = call.rawInput?["tool"]?.stringValue,
+        exposedTools.contains(tool)
+      else {
+        return false
+      }
+      if let flag = call.meta?["is_mcp_tool_call"] {
+        return flag == .bool(true)
+      }
+      return true
     case .agy:
-      return call.name?.hasPrefix("mcp_\(server)_") == true
+      let prefix = "mcp_\(server)_"
+      guard let name = call.name, name.hasPrefix(prefix) else { return false }
+      return exposedTools.contains(String(name.dropFirst(prefix.count)))
     }
+  }
+
+  func isPermissionOfServer(
+    _ request: HarnessACPPermissionRequest,
+    merged: HarnessACPToolCallInfo,
+    server: String,
+    exposedTools: Set<String>
+  ) -> Bool {
+    if isToolOfServer(merged, server: server, exposedTools: exposedTools) {
+      return true
+    }
+    guard self == .codex,
+      request.meta?["is_mcp_tool_approval"] == .bool(true),
+      merged.rawInput?["serverName"]?.stringValue == server
+    else {
+      return false
+    }
+    guard let rawTool = merged.rawInput?["tool"] else { return true }
+    guard let tool = rawTool.stringValue else { return false }
+    return exposedTools.contains(tool)
   }
 
   func extraOutput(from update: HarnessACPToolCallUpdate) -> String? {
