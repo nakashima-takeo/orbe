@@ -8,6 +8,7 @@ final class EditorItemListRowView: ListRowView {
     case heading(title: TextLine, count: TextLine, key: TextLine?)
     case file(FileContent)
     case action(title: TextLine, key: TextLine?)
+    case parent(title: TextLine, count: TextLine)
   }
 
   private struct FileContent {
@@ -69,6 +70,11 @@ final class EditorItemListRowView: ListRowView {
         title: TextLine(title, Theme.Typography.editorItemListAction),
         key: key.map { TextLine($0, Theme.Typography.editorKeyCap) })
       setAccessibilityLabel(title)
+    case .parent(let title, let count):
+      content = .parent(
+        title: TextLine(title, Theme.Typography.editorItemListName),
+        count: TextLine(count.formatted(), Theme.Typography.editorItemListCount))
+      setAccessibilityLabel("\(title) \(count)")
     }
     needsDisplay = true
   }
@@ -144,6 +150,8 @@ final class EditorItemListRowView: ListRowView {
       draw(file, colors, item, in: context)
     case .action(let title, let key):
       drawAction(title, key, colors, in: context)
+    case .parent(let title, let count):
+      drawParent(title, count, colors, in: context)
     case nil:
       break
     }
@@ -177,6 +185,25 @@ final class EditorItemListRowView: ListRowView {
       at: padX, top: top(title), width: max(0, bounds.width - padX * 2 - capWidth),
       colors.primary, context)
   }
+
+  /// 親: 一覧を表すアイコン（ファイルのアイコンと同じ寸法・muted）・題（ファイルの名前と同じ字）・数（mono 10.5・muted）。
+  private func drawParent(
+    _ title: TextLine, _ count: TextLine, _ colors: RowColors, in context: CGContext
+  ) {
+    let gap = Theme.Layout.editorItemListRowGap
+    var x = Theme.Layout.editorItemListRowPadX
+    drawIcon(Self.parentIcon, at: x)
+    x += Theme.Layout.editorFileIcon + gap
+    let limit = bounds.width - Theme.Layout.editorItemListRowPadX
+    let countWidth = snap(count.width, .up)
+    let titleWidth = min(snap(title.width, .up), max(0, limit - x - gap - countWidth))
+    title.draw(at: x, top: top(title), width: titleWidth, colors.primary, context)
+    x += titleWidth + gap
+    count.draw(at: x, top: top(count), colors.muted, context)
+  }
+
+  private static let parentIcon = EditorGlyphs.image(
+    EditorGlyphs.viewAsList, size: Theme.Layout.editorFileIcon, color: Theme.Color.editorMuted)
 
   /// キーの札を、行の右端から `right` の位置に右寄せで描き、札の幅を返す。
   @discardableResult

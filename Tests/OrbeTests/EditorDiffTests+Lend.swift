@@ -20,7 +20,7 @@ extension EditorDiffTests {
     let document = try editor.open(repo.url("a.txt"), as: .pinned)
     editor.documentStack(of: document).responder.perform(Selector(("insertText:")), with: "Z")
     XCTAssertTrue(document.isDirty, "前提: Files で打って未保存")
-    let diff = try editor.openDiff(id("a.txt", .workingTree))
+    let diff = try editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     let list = try XCTUnwrap(editor.diffList(on: .changes))

@@ -129,7 +129,7 @@ final class PrRowView: ListRowView {
     let pr = PrRowColors.of(effectiveAppearance)
     let scm = ScmRowColors.of(effectiveAppearance)
     if isHovered, !isSelected {
-      fill(groundRect, radius: Theme.Layout.editorTreeRowRadius, scm.fileHover, in: context)
+      fill(groundRect, radius: Theme.Layout.editorTreeRowRadius, scm.rowHover, in: context)
     }
     switch content {
     case .overview(let name): draw(overview: name, colors, in: context)

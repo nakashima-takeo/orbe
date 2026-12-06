@@ -21,17 +21,19 @@ extension EditorPaneView {
   private func listOwner(_ item: EditorShellModel.CurrentItem) -> EditorItemListOwner {
     switch item {
     case .file: openFilesList
-    case .diff, .overview: changedFilesList
+    case .diff, .list, .overview: changedFilesList
     }
   }
 
   /// 今の項目——画面が Files で、今の文書があるとき、そのファイル。画面が Changes か PR で、左の列を閉じていて、本体が
-  /// 個別の差分のとき、その差分。画面が PR で、左の列を閉じていて、本体が概要で、PR の中身が読めているとき、概要。
+  /// 個別の差分のとき、その差分。画面が Changes で、左の列を閉じていて、本体が区分の一覧のとき、その一覧。画面が PR で、
+  /// 左の列を閉じていて、本体が概要で、PR の中身が読めているとき、概要。
   private var currentItemValue: EditorShellModel.CurrentItem? {
     guard let session = group?.editor else { return nil }
     guard session.screen == .files else {
       guard !sidebar.isOpen else { return nil }
       if let subject = headerSubject { return .diff(subject) }
+      if let list = shownScmList { return .list(list) }
       guard case .overview = body, pullRequest.state?.content != nil else { return nil }
       return .overview
     }

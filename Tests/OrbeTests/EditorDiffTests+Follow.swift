@@ -14,7 +14,8 @@ extension EditorDiffTests {
   func testAWorkingTreeDiffFollowsTheIndexAndExternalWrites() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    detachBodyFromChanges(tab)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     waitRows(diff, "ステージすれば作業ツリーの変更は無い") { $0.isEmpty && $0.spans.allSatisfy { $0.style == nil } }
@@ -30,7 +31,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     tab.group.editor.show(document)
     let responder = document.surface.placeView
@@ -50,7 +51,7 @@ extension EditorDiffTests {
   func testTheRowsStayOnTheTextWhenItShrinksBeforeTheNewBaseArrives() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     document.baseline = "zero\n"
@@ -72,7 +73,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("b.txt", "b\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     waitRows(diff, "消せば全部が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
@@ -89,7 +90,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     try Data([0xFF, 0xFE, 0x00, 0x01]).write(to: repo.url("a.txt"))
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -105,7 +106,7 @@ extension EditorDiffTests {
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     let responder = document.surface.placeView
     responder.perform(Selector(("insertText:")), with: "Z")
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")
@@ -129,7 +130,7 @@ extension EditorDiffTests {
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "long.txt"]).isSuccess)
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .staged), keeping: nil)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pumpMain(until: { diff.placement == .placed }, "位置を決める")
     openAllFolds(diff)
@@ -152,7 +153,7 @@ extension EditorDiffTests {
     XCTAssertEqual(after.viewport.top.line, top)
 
     let (other, _) = self.tab()
-    let fresh = try other.group.editor.openDiff(id("long.txt", .staged))
+    let fresh = try other.group.editor.openDiff(id("long.txt", .staged), keeping: nil)
     waitRows(fresh, "開き直した diff") { !$0.isEmpty }
     pumpMain(until: { fresh.placement == .placed }, "開き直した diff の位置を決める")
     openAllFolds(fresh)
@@ -176,7 +177,7 @@ extension EditorDiffTests {
     let (tab, window) = tab()
     for mode in [EditorDiff.Mode.inline, .side] {
       resize(window, width: mode == .side ? Self.sideWidth : 900)
-      let diff = try tab.group.editor.openDiff(id("head.txt", .staged))
+      let diff = try tab.group.editor.openDiff(id("head.txt", .staged), keeping: nil)
       pumpMain(until: { diff.placement == .placed }, "\(mode): 最初の変更区間へ送る")
       let before = try engine(diff.newSurface)
       before.flush()
@@ -215,7 +216,7 @@ extension EditorDiffTests {
       XCTAssertTrue(self.repo.git(["add", "long.txt"]).isSuccess)
     }
     try stage(index)
-    let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .staged), keeping: nil)
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
     struct Read {
       let top: RowPosition
@@ -279,7 +280,7 @@ extension EditorDiffTests {
       try repo.write(path, staged)
       XCTAssertTrue(repo.git(["add", path]).isSuccess)
       try repo.write(path, working)
-      let diff = try tab.group.editor.openDiff(id(path, .workingTree))
+      let diff = try tab.group.editor.openDiff(id(path, .workingTree), keeping: nil)
       pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
       let document = try XCTUnwrap(diff.document)
       XCTAssertTrue(document.waitUntilCaughtUp())
@@ -302,7 +303,7 @@ extension EditorDiffTests {
   func testSideBySideKeepsSharingTheScrollWhenTheFileIsRemoved() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     pumpMain(until: { diff.document == nil && diff.oldSurface != nil }, "消えたファイルの並列")
@@ -315,7 +316,8 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    detachBodyFromChanges(tab)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let left = try XCTUnwrap(diff.oldSurface)
     pane.focusDiff(left)
@@ -342,7 +344,7 @@ extension EditorDiffTests {
     try repo.write("big.txt", staged.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "big.txt"]).isSuccess)
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("big.txt", .staged))
+    let diff = try tab.group.editor.openDiff(id("big.txt", .staged), keeping: nil)
     let observer = try XCTUnwrap(diff.rootObserver)
 
     waitUntil(10) {

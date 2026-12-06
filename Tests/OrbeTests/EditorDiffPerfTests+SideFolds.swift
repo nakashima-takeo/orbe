@@ -44,14 +44,14 @@ extension EditorDiffPerfTests {
       let name = "\(label) side"
       var opened: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
-        opened.append(try mainTime { settle(try session.openDiff(key), name) })
+        opened.append(try mainTime { settle(try session.openDiff(key, keeping: nil), name) })
         if let document = session.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
         session.closeDiff(on: .changes)
       }
       reportTimes("open \(name) first", opened)
-      let diff = try session.openDiff(key)
+      let diff = try session.openDiff(key, keeping: nil)
       settle(diff, name)
       var resized: [(cpu: Double, wall: Double)] = []
       for width in [1600, 1400, 1600] as [CGFloat] {

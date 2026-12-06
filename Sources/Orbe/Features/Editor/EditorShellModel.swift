@@ -37,6 +37,7 @@ final class EditorShellModel {
   enum CurrentItem: Equatable {
     case file(CurrentFile)
     case diff(DiffFileHeader.Subject)
+    case list(DiffListID)
     case overview
   }
 

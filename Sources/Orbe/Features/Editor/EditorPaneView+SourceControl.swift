@@ -1,11 +1,11 @@
 import AppKit
 import OrbeEditorCore
 
-/// ソース管理パネルの結線——行から diff・ファイルを開く・破棄の確認・親を畳むときの焦点・列の ⌘↑（コミットのポップアップを
-/// 開く）。
+/// ソース管理パネルの結線——行から一覧と個別を開く・区分の中身の差し替えに本体を追わせる・破棄の確認・グラフのタブへ切り替える
+/// ときの焦点・列の ⌘↑（コミットのポップアップを開く）。
 extension EditorPaneView {
   static func scmList(_ scm: ScmPanel) -> RowList<ScmListSource> {
-    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorScmRow)
+    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
   }
 
   static func scmGraphList(_ scm: ScmPanel) -> RowList<ScmGraphSource> {
@@ -13,12 +13,13 @@ extension EditorPaneView {
   }
 
   func wireSourceControl() {
-    scm.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
-    scm.onChangesDidApply = { [weak self] emptied in self?.changesDidApply(emptied: emptied) }
-    scm.onOpenFile = { [weak self] url in self?.open(url, as: .pinned) }
+    scm.onOpenRow = { [weak self] id, opening in self?.openScmRow(id, opening) }
+    scm.onChangesDidApply = { [weak self] previous, emptied in
+      self?.changesDidApply(previous: previous, emptied: emptied)
+    }
     scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
     scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
-    scm.onRepositoryWillClose = { [weak self] in
+    scm.onListWillHide = { [weak self] in
       guard let self, focusIsInSourceControl else { return }
       reclaimSidebarFocus()
     }
@@ -27,12 +28,35 @@ extension EditorPaneView {
     commitPopup.menuDidClose = { [weak self] dismissal in self?.containerDidClose(dismissal) }
   }
 
-  /// ソース管理の件数と行の組が差し替わった。件数が 1 以上から 0 になったら Changes の diff を閉じ、本体の diff を整合させ、
-  /// 開いている変更ファイルの一覧の中身を作り直す。
-  private func changesDidApply(emptied: Bool) {
+  /// ソース管理の件数と行の組が差し替わった。件数が 1 以上から 0 になったら Changes の差分の表示を閉じ、区分の中身を作り
+  /// 直していれば本体を追わせ、本体の差分を整合させ、開いている変更ファイルの一覧の中身を作り直す。
+  private func changesDidApply(previous: ScmChanges?, emptied: Bool) {
     if emptied { group?.editor.closeDiff(on: .changes) }
+    if let previous { followChanges(from: previous) }
     reconcileWithLists()
     refreshCurrentItem()
+  }
+
+  /// 区分の中身が `previous` から作り直された。本体に出ている一覧には、その区分のファイルの集合が変わったときだけファイルの
+  /// 並びを渡し（見せていない一覧には渡さず、出すときに合わせる）、先頭の帯を描き直させる。個別のファイルが区分を移っていれば、
+  /// 移った先の同じファイルの個別を開き（保持している一覧は残す）、左の列でその行を選ぶ（列は動かさない——続けて押す働きの錨を
+  /// 外さない）。
+  private func followChanges(from previous: ScmChanges) {
+    guard let session = group?.editor else { return }
+    let changes = scm.changes
+    if let held = session.heldDiffList(on: .changes) {
+      if session.diff(on: .changes) == nil, case .section(let section) = held.id,
+        previous.fileSetKeys[section] != changes.fileSetKeys[section]
+      {
+        held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
+      }
+      held.list.redrawLead()
+    }
+    guard let key = session.diff(on: .changes)?.id,
+      let next = ScmBodyRules.follow(key, from: previous, to: changes),
+      (try? session.openDiff(next, keeping: session.heldDiffList(on: .changes)?.id)) != nil
+    else { return }
+    if let row = ScmBodyRules.row(of: next, in: changes) { scm.select(row, reveals: false) }
   }
 
   /// 面の workspace の実効設定が変わった（裏の fetch を欲しがるか決め直す）。
@@ -43,14 +67,34 @@ extension EditorPaneView {
   /// ソース管理パネルが見えている（左の列が開いていて、ソース管理のパネルを出している）。
   var showsSourceControl: Bool { sidebar.isOpen && shell.panel == .sourceControl }
 
-  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）にあるか。
+  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）か絞り込みの欄にあるか。
   var focusIsInSourceControl: Bool {
-    showsSourceControl && focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes)
+    showsSourceControl
+      && (scm.isFilterFocused
+        || focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes))
   }
 
-  /// 行の diff を開き、その種類の画面（作業ツリー・ステージ済みは Changes、PR は PR）を選ぶ。開けなければ beep し、画面を
-  /// 選ばない。本文へ焦点を移す開き方でなければ焦点に触らない（列に残る。遅れて走るキーの開きが、その間に人が移した焦点を
-  /// 奪わない）。
+  /// 行を開く——区分の見出しはその区分の一覧、ファイルの行はその個別（保持している一覧は、そのファイルの戻り先なら残す）。
+  /// Changes の画面を選ぶ。開けなければ beep し、画面を選ばない。左の列の選択は、列が自分で動かしたまま。本文へ焦点を移す
+  /// 開き方でなければ焦点に触らない（列に残る。遅れて走るキーの開きが、その間に人が移した焦点を奪わない）。
+  func openScmRow(_ id: ScmRowID, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      if let key = scm.diffKey(of: id) {
+        try group.editor.openDiff(key, keeping: returnList(of: key))
+      } else {
+        try showScmList(.section(id.section))
+      }
+    } catch {
+      NSSound.beep()
+      return
+    }
+    group.editor.selectScreen(.changes)
+    focusBodyIfAsked(opening)
+  }
+
+  /// diff `key` を開き、左の列でその行を選んで見える所へ送り、その種類の画面（作業ツリー・ステージ済みは Changes、PR は PR）を
+  /// 選ぶ（列の外から開く入口）。開けなければ beep し、画面を選ばない。
   func openScmDiff(_ key: EditorDiff.Key, _ opening: ScmPanel.Opening) {
     guard let group else { return }
     do {
@@ -60,10 +104,37 @@ extension EditorPaneView {
       return
     }
     group.editor.selectScreen(key.kind.screen)
-    if opening.focusesText {
-      layoutSubtreeIfNeeded()
-      focusEditor()
+    focusBodyIfAsked(opening)
+  }
+
+  /// 一覧 `id` を本体に出し、左の列でその区分の見出しを選んで見える所へ送り、Changes の画面を選ぶ（列の外から開く入口）。
+  /// 出せなければ beep し、画面を選ばない。
+  func openScmList(_ id: DiffListID, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      try showScmList(id)
+    } catch {
+      NSSound.beep()
+      return
     }
+    _ = scm.reveal(ScmBodyRules.row(of: id))
+    group.editor.selectScreen(id.screen)
+    focusBodyIfAsked(opening)
+  }
+
+  /// 本体に出ている Changes の区分の一覧の識別（本体が個別か、一覧を出していなければ nil）。
+  var shownScmList: DiffListID? {
+    guard let session = group?.editor, session.screen == .changes,
+      session.diff(on: .changes) == nil
+    else { return nil }
+    return session.heldDiffList(on: .changes)?.id
+  }
+
+  /// 本文へ焦点を移す開き方なら、配置を済ませて本文へ焦点を移す。
+  private func focusBodyIfAsked(_ opening: ScmPanel.Opening) {
+    guard opening.focusesText else { return }
+    layoutSubtreeIfNeeded()
+    focusEditor()
   }
 
   /// 破棄。戻すパスを含めば面の中の確認を出し、「破棄」で、確認した中身（見えていた行と行き先）をそのまま渡す（確定までに

@@ -65,23 +65,24 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     pumpMain(until: { service == nil }, "最後の握り手が消えれば根のサービスも解放される")
   }
 
-  /// 連が消えると、面が窓に残っていても、本体に見せていた Changes の diff はセッションと一緒に解放され、面の本体は空になる
-  /// （消えたセッションの diff が根のファイルの変化を受け続けない）。
+  /// 連が消えると、面が窓に残っていても、本体に見せていた Changes の差分の並びはセッションと一緒に解放され、面の本体は空に
+  /// なる（消えたセッションの差分が根のファイルの変化を受け続けない）。
   func testTheChangesDiffGoesWithTheGroupEvenIfThePaneStaysInAWindow() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
     let window = paneWindow()
-    weak var diff: EditorDiff?
+    weak var list: EditorDiffList?
     weak var pane: EditorPaneView?
     autoreleasepool {
       let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       window.contentView = tab.group.view.editor
-      pumpMain(until: { tab.group.view.editor.diff != nil }, "前提: 本体に Changes の diff が出る")
-      diff = tab.group.view.editor.diff
+      pumpMain(
+        until: { tab.group.view.editor.diffList != nil }, "前提: 本体に Changes の区分の一覧が出る")
+      list = tab.group.view.editor.diffList
       pane = tab.group.view.editor
     }
-    XCTAssertNil(diff, "diff はセッションと一緒に解放される")
+    XCTAssertNil(list, "差分の並びはセッションと一緒に解放される")
     let shown = try XCTUnwrap(pane, "前提: 面は窓に残る")
     guard case .empty = shown.body else { return XCTFail("面の本体は空") }
   }
@@ -111,7 +112,7 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
       tab.group.editor.selectScreen(.pullRequest)
       window.contentView = tab.group.view.editor
       try tab.group.editor.openDiff(
-        EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(state)))
+        EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(state)), keeping: nil)
       XCTAssertTrue(state.isWatched, "前提: 本体に出た PR の diff が PR ごとの状態を見ている")
     }
     XCTAssertFalse(state.isWatched, "PR ごとの状態を見ている者は残らない")

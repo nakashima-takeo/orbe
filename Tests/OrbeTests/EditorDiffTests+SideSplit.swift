@@ -28,7 +28,7 @@ extension EditorDiffTests {
   /// `path` の作業ツリー diff を開き、並列の左右の面が出るまで待つ。
   private func openSideDiff(_ tab: TerminalTab, _ path: String) throws -> EditorDiff {
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id(path, .workingTree))
+    let diff = try tab.group.editor.openDiff(id(path, .workingTree), keeping: nil)
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
     return diff
   }

@@ -80,7 +80,7 @@ extension EditorDiffTests {
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
 
-    let diff = try tab.group.editor.openDiff(id("b.txt", .pullRequest(state)))
+    let diff = try tab.group.editor.openDiff(id("b.txt", .pullRequest(state)), keeping: nil)
 
     waitRows(diff, "元のパスと比べた 1 行の変更") { self.removedLines($0) == [2] }
     XCTAssertNil(diff.document, "新しい側は版の本文で、作業ツリーの文書ではない")
@@ -115,7 +115,7 @@ extension EditorDiffTests {
     reply.content = content(base: base, head: head)
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
-    let diff = try tab.group.editor.openDiff(id("x.bad", .pullRequest(state)))
+    let diff = try tab.group.editor.openDiff(id("x.bad", .pullRequest(state)), keeping: nil)
     pumpMain(until: { diff.content == .unavailable(.failed) }, "前提: 版の本文を読めない")
 
     XCTAssertTrue(repo.git(["config", "filter.bad.smudge", "cat"]).isSuccess)
@@ -141,7 +141,7 @@ extension EditorDiffTests {
     let (tab, _) = pullRequestTab()
 
     let diff = try tab.group.editor.openDiff(
-      id("sub", .pullRequest(try pullRequest(reply))))
+      id("sub", .pullRequest(try pullRequest(reply))), keeping: nil)
 
     waitRows(diff, "1 行の差") { self.removedLines($0) == [0] }
     XCTAssertEqual(text(diff.old), "Subproject commit \(first)")
@@ -155,14 +155,14 @@ extension EditorDiffTests {
     let reply = Reply()
     reply.content = content(base: repo.head(), head: repo.head())
     let nowhere = try tab.group.editor.openDiff(
-      id("nope.txt", .pullRequest(try pullRequest(reply))))
+      id("nope.txt", .pullRequest(try pullRequest(reply))), keeping: nil)
     pumpMain(until: { pane.diffNotice == .editorDiffNowherePullRequest }, "どちらの側にもない")
     XCTAssertEqual(nowhere.content, .unavailable(.nowhere))
 
     let missing = Reply()
     missing.content = content(base: repo.head(), head: String(repeating: "0", count: 40), number: 6)
     _ = try tab.group.editor.openDiff(
-      id("a.txt", .pullRequest(try pullRequest(missing, number: 6))))
+      id("a.txt", .pullRequest(try pullRequest(missing, number: 6))), keeping: nil)
     pumpMain(
       until: { pane.diffNotice == .editorDiffPullRequestCommitsMissing }, "コミットを取得できない")
   }
@@ -180,7 +180,7 @@ extension EditorDiffTests {
     pumpMain(until: { reply.requests == 1 }, "前提: ほかの者が見始めて読んだ")
     let (tab, _) = pullRequestTab()
 
-    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)), keeping: nil)
 
     waitRows(diff, "先に読んである中身で出る") { _ in diff.newRevision != nil }
     XCTAssertEqual(reply.requests, 1, "開いても問い直さない")
@@ -199,7 +199,7 @@ extension EditorDiffTests {
     reply.content = content(base: base, head: repo.head())
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)), keeping: nil)
     pumpMain(until: { self.text(diff.newRevision) == first }, "前提: 本体に出た diff が中身を読む")
     XCTAssertEqual(reply.requests, 1)
 

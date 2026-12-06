@@ -84,7 +84,8 @@ final class RowListView<Source: RowListSource>: NSView {
     DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
     let count = source.rowCount(in: drawn)
     metrics =
-      source.rowHeights(in: drawn).map { RowListMetrics(heights: $0, fallback: rowHeight) }
+      source.rowMetrics(in: drawn)
+      ?? source.rowHeights(in: drawn).map { RowListMetrics(heights: $0, fallback: rowHeight) }
       ?? RowListMetrics(uniform: rowHeight, count: count)
     holdAnchor()
     resizeDocument()

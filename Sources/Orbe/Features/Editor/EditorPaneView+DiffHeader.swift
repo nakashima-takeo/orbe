@@ -4,30 +4,53 @@ import OrbeEditorCore
 /// 差分のファイルの見出し——差分の並びが区画ごとに描く絵（→ `DiffHeaderZone`）。pane は見出しの値を導く材料（左の列の
 /// 一覧が持つファイルの事実と行数）を並びへ渡し、押されたときの操作と、見出しと同じ口のキー（v・c）を受ける。
 extension EditorPaneView {
-  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil。一覧の間は今の項目を出さない）。
+  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil）。
   var headerSubject: DiffFileHeader.Subject? {
     diff.map(DiffFileHeader.Subject.init)
   }
 
-  /// 区画 `key` の見出しの事実と行数（区画の差分 `diff` を用意していなければ `diff` に nil を渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には
-  /// 行数を出さない。
-  func headerFacts(_ key: EditorDiff.Key, _ diff: EditorDiff?) -> (
-    header: DiffFileHeader, lineCounts: GitLineCounts?
-  ) {
+  /// 区画 `key` の見出しの事実と行数と、一覧と個別を行き来する部品（区画の差分 `diff` を用意していなければ `diff` に nil を
+  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。Changes の個別は「一覧」を、Changes の
+  /// 一覧はパスのリンクを出す。
+  func headerFacts(
+    _ key: EditorDiff.Key, _ diff: EditorDiff?, _ shape: EditorDiffList.Shape
+  ) -> DiffHeaderFacts {
     let subject =
       diff.map(DiffFileHeader.Subject.init)
       ?? DiffFileHeader.Subject(key: key, usesDocument: false, mark: .none)
     let unavailable = if case .unavailable? = diff?.content { true } else { false }
-    return (subject.header(scm: scm), unavailable ? nil : subject.lineCounts(scm: scm))
+    let navigation: DiffHeaderNavigation? =
+      switch shape {
+      case _ where key.kind.isPullRequest: nil
+      case .single: .back
+      case .files: .path
+      }
+    return DiffHeaderFacts(
+      header: subject.header(scm: scm),
+      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation)
   }
 
-  /// 区画 `key` の見出しの「確認済みにする」「ファイルを開く」が押された。
+  /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、保持している一覧があればそれを、無ければ押した時点の
+  /// 戻り先の一覧を出して、左の列でその見出しを選ぶ（戻り先も無ければ差分の表示を閉じる）。パスはそのファイルの個別を開く（出して
+  /// いた一覧は戻り先として保つ）。出せなければ beep する。
   func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .check, .viewed: toggleViewed(key)
     case .openFile: open(key.url, as: .pinned)
+    case .back: backToList(from: key)
+    case .path:
+      if (try? openDiff(key)) == nil { NSSound.beep() }
     case .toggle: break
     }
+  }
+
+  private func backToList(from key: EditorDiff.Key) {
+    guard let session = group?.editor else { return }
+    guard let id = session.heldDiffList(on: .changes)?.id ?? returnList(of: key) else {
+      return session.closeDiff(on: .changes)
+    }
+    guard (try? showScmList(id)) != nil else { return NSSound.beep() }
+    _ = scm.reveal(ScmBodyRules.row(of: id))
   }
 
   /// PR の差分のファイル `key` の確認済みを付け外しする（差分が持つ PR ごとの状態へ書く）。
@@ -47,7 +70,7 @@ extension EditorPaneView {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
       group?.editor.screen == .pullRequest, let list = diffList, let diff = list.keyDiff,
-      headerFacts(diff.id, diff).header.viewed != nil, let place = viewedKeyPlace(),
+      headerFacts(diff.id, diff, list.shape).header.viewed != nil, let place = viewedKeyPlace(),
       place == .body || list.shape == .single
     else { return false }
     guard !event.isARepeat else { return true }

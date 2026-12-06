@@ -131,7 +131,7 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertEqual(status.badge(of: "a.txt"), .added)
     XCTAssertEqual(status.badge(of: "am.txt"), .modified, "index に追加した後の編集は unstaged 側が勝つ")
     XCTAssertEqual(status.badge(of: "t.txt"), .modified)
-    XCTAssertEqual(status.badge(of: "d.txt"), .modified, "削除も M")
+    XCTAssertEqual(status.badge(of: "d.txt"), .deleted)
     XCTAssertEqual(status.badge(of: "r.txt"), .modified, "rename も M")
     XCTAssertEqual(status.badge(of: "c.txt"), .conflicted)
     XCTAssertEqual(status.badge(of: "u.txt"), .untracked)

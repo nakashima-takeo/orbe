@@ -93,7 +93,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.layoutSubtreeIfNeeded()
@@ -114,7 +114,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let surface = try engine(diff.newSurface)
@@ -134,7 +134,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
     let (tab, _) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     func counts() -> GitLineCounts? {
@@ -159,10 +159,10 @@ extension EditorDiffTests {
       pane.diffHeader?.lineCounts
     }
 
-    _ = try tab.group.editor.openDiff(id("new.txt", .workingTree))
+    _ = try tab.group.editor.openDiff(id("new.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     pumpMain(until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "未追跡は空と比べる")
-    let renamed = try tab.group.editor.openDiff(id("b.txt", .staged))
+    let renamed = try tab.group.editor.openDiff(id("b.txt", .staged), keeping: nil)
     pumpMain(
       until: {
         pane.diff === renamed
@@ -175,7 +175,7 @@ extension EditorDiffTests {
     try Data([0xFF, 0x0A]).write(to: repo.dir.appendingPathComponent("latin.txt"))
     let (tab, _) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("latin.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("latin.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .unavailable(.notText) }, "前提: 表示できない")
     pumpMain(
@@ -190,7 +190,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let surface = try engine(diff.newSurface)
@@ -214,7 +214,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.headerDidPress(diff.id, .openFile)

@@ -254,12 +254,13 @@ extension GitStatus.Badge {
     switch self {
     case .modified: return "M"
     case .added: return "A"
+    case .deleted: return "D"
     case .untracked: return "U"
     case .conflicted: return "C"
     }
   }
 
-  /// 状態の字の色。M は git の変更、A / U は git の追加、競合は conflict。
+  /// 状態の字の色。M は git の変更、A / U は git の追加、D は差分の削除、競合は失敗の色。
   var color: Color { Color(nsColor: ink) }
 
   /// 状態の字の色（`color` の NSColor 版。見出しの絵が使う）。
@@ -267,7 +268,8 @@ extension GitStatus.Badge {
     switch self {
     case .modified: return Theme.Color.diffModified
     case .added, .untracked: return Theme.Color.diffAdded
-    case .conflicted: return Theme.Color.conflict
+    case .deleted: return Theme.Color.diffRemoved
+    case .conflicted: return Theme.Color.danger
     }
   }
 }

@@ -109,12 +109,13 @@ struct GitStatus: Equatable {
 
   /// ファイル 1 つに付く印。
   enum Badge: Equatable {
-    case modified, added, untracked, conflicted
+    case modified, added, deleted, untracked, conflicted
 
     /// 変化の印（エクスプローラーとソース管理の行が共有する写し）。
     init(_ change: Change) {
       switch change {
       case .added: self = .added
+      case .deleted: self = .deleted
       case .untracked: self = .untracked
       case .unmerged: self = .conflicted
       default: self = .modified

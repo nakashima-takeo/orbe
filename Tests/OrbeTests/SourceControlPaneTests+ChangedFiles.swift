@@ -4,16 +4,17 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の画面の上のバーにある、今のファイルのボタンと変更ファイルの一覧——左の列を閉じている間だけ、本体の diff のファイル
-/// （状態の字と名前）のボタンが出て、押すか ⌘P で、2 区分（「ステージされている変更」「変更」）の一覧が出る。開いたときの
-/// 選択は本体の diff の行で、↑↓ は見出しを飛ばす。行を決めると、その diff が本体に出て、一覧が閉じ、本文へフォーカスが移る。
+/// Changes の画面の上のバーにある、今の項目のボタンと変更ファイルの一覧——左の列を閉じている間だけ、本体の diff のファイル
+/// （状態の字と名前）か区分の一覧の名前のボタンが出て、押すか ⌘P で、2 区分（「ステージ済み」「変更」）の親の行とファイルの行の
+/// 一覧が出る。開いたときの選択は本体の diff か一覧の行。ファイルの行を決めるとその diff が、親の行を決めるとその区分の一覧が
+/// 本体に出て、一覧が閉じ、本文へフォーカスが移る。
 ///
 /// 壊れると何が起きるか。左の列を閉じると、別のファイルの差分へ移る手段が無くなる。ボタンが本体と違うファイルを示す。
 /// 左の列を開いても一覧が残る。一覧から選んでも本文にフォーカスが来ない・左の列の選択が古いまま。status が変わっても開いた
 /// 一覧が古い行のまま。
 extension SourceControlPaneTests {
-  /// ステージ済みの追加 1 つ（src/new.swift）と、変更 2 つ（a.txt・b.txt）の場。左の列は開いていて、本体に先頭の行の
-  /// diff が出ている。
+  /// ステージ済みの追加 1 つ（src/new.swift）と、変更 2 つ（a.txt・b.txt）の場。左の列は開いていて、本体に左の列の先頭の
+  /// ファイル（src/new.swift）の個別が出ている。
   private func changedFilesHost() throws -> Hosted {
     let repo = try TempGitRepo()
     try repo.write("src/new.swift", "new\n")
@@ -24,7 +25,8 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 2 },
       "前提: 2 区分が揃う")
-    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に diff が出る")
+    hosted.scm.click(try row(hosted, .staged, "src/new.swift"), in: hosted.scm.layout)
+    pumpMain(until: { hosted.pane.diff != nil }, "前提: 本体に個別が出る")
     return hosted
   }
 
@@ -69,8 +71,8 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.pane.shell.currentItem == nil }, "左の列を開くと消える")
   }
 
-  /// 押すと 2 区分の一覧が出て、開いたときの選択は本体の diff の行。↓ は見出しを飛ばす。行を押すと、その diff が本体に出て、
-  /// 一覧が閉じ、本文へフォーカスが移り、左の列の一覧でもその行が選ばれる。
+  /// 押すと 2 区分の一覧が出て、開いたときの選択は本体の diff の行。↓ は次の区分の親の行にも止まる。行を押すと、その diff が
+  /// 本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧でもその行が選ばれる。
   func testTheListShowsBothSectionsAndOpensTheChosenDiff() throws {
     let hosted = try changedFilesHost()
     closeSidebar(hosted)
@@ -82,10 +84,9 @@ extension SourceControlPaneTests {
     XCTAssertEqual(rows.count, 5)
     let language = hosted.pane.localization.language
     XCTAssertEqual(
-      rows.row(at: 0), .heading(title: L10n.string(.editorScmStaged, language), count: 1, key: nil))
+      rows.row(at: 0), .parent(title: L10n.string(.editorScmStaged, language), count: 1))
     XCTAssertEqual(
-      rows.row(at: 2),
-      .heading(title: L10n.string(.editorScmChanges, language), count: 2, key: nil))
+      rows.row(at: 2), .parent(title: L10n.string(.editorScmChanges, language), count: 2))
     XCTAssertEqual(fileRow(hosted, 1)?.directory, "src")
     XCTAssertEqual(fileRow(hosted, 1)?.badge, .added)
     XCTAssertEqual([3, 4].compactMap { fileRow(hosted, $0)?.name }, ["a.txt", "b.txt"])
@@ -94,9 +95,7 @@ extension SourceControlPaneTests {
 
     listKey(hosted, String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!))
     XCTAssertEqual(
-      itemList.selection,
-      AnyHashable(EditorDiff.Key(root: hosted.repo.root, path: "a.txt", kind: .workingTree)),
-      "見出しを飛ばす")
+      itemList.selection, AnyHashable(DiffListID.section(.changes)), "親の行に止まる")
 
     click(hosted, row: 4)
     let chosen = EditorDiff.Key(root: hosted.repo.root, path: "b.txt", kind: .workingTree)
@@ -130,22 +129,23 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.pane.shell.currentItem)
   }
 
-  /// 左の列で畳んだ区分のファイルを一覧から選ぶと、左の列はその区分を開いて、そのファイルの行を選ぶ（本体の diff と左の列の
-  /// 選択が食い違わない）。
-  func testChoosingAFileOfACollapsedSectionOpensTheSectionAndSelectsTheRow() throws {
+  /// 親の行を押すと、その区分の一覧が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧ではその区分の見出しが
+  /// 選ばれる。ボタンは区分の一覧の名前を示し、もう一度開くと、選択はその親の行。
+  func testAParentRowShowsItsSectionsList() throws {
     let hosted = try changedFilesHost()
-    hosted.scm.toggle(.changes)
-    pumpMain(
-      until: { hosted.scm.layout.index[ScmRowID(section: .changes, path: "b.txt")] == nil },
-      "前提: 区分「変更」を畳む")
     closeSidebar(hosted)
     hosted.pane.shell.toggleItemList()
+    let itemList = hosted.pane.itemList
 
-    click(hosted, row: 4)
-    XCTAssertEqual(hosted.pane.diff?.id.path, "b.txt")
-    XCTAssertTrue(hosted.scm.isOpen(.changes), "畳んだ区分を開く")
-    pumpMain(
-      until: { hosted.scm.selection == ScmRowID(section: .changes, path: "b.txt") },
-      "左の列でもそのファイルの行を選ぶ")
+    click(hosted, row: 2)
+    XCTAssertNil(hosted.pane.diff)
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
+    XCTAssertFalse(itemList.isOpen)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "本文へ")
+    XCTAssertEqual(hosted.scm.selection, ScmRowID(section: .changes, path: nil))
+    XCTAssertEqual(hosted.pane.shell.currentItem, .list(.section(.changes)), "ボタンは一覧を示す")
+
+    hosted.pane.shell.toggleItemList()
+    XCTAssertEqual(itemList.selection, AnyHashable(DiffListID.section(.changes)))
   }
 }

@@ -99,7 +99,7 @@ extension EditorDiffTests {
     into: TerminalTab? = nil
   ) throws -> (diff: EditorDiff, tab: TerminalTab) {
     let tab = into ?? tab(width: width).0
-    let diff = try tab.group.editor.openDiff(id(path, .pullRequest(state)))
+    let diff = try tab.group.editor.openDiff(id(path, .pullRequest(state)), keeping: nil)
     tab.group.editor.selectScreen(.pullRequest)
     pumpMain(
       until: {

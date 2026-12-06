@@ -1,19 +1,34 @@
 import Foundation
 import OrbeEditorCore
 
-/// ソース管理の子の区分（親「ソース管理」の中）。
-enum ScmSection: Hashable {
+/// 変更ファイルの区分——「ステージ済み」（index に入れた変更）と「変更」（まだステージしていない変更）。
+enum ScmSection: Hashable, CaseIterable {
   case staged
   case changes
+
+  /// この区分の差分の種類（ステージ済みは HEAD と index、変更は index と作業ツリー）。
+  var diffKind: EditorDiff.Kind { self == .staged ? .staged : .workingTree }
+
+  /// 差分の種類 `kind` に当たる区分（PR の差分は nil）。
+  init?(_ kind: EditorDiff.Kind) {
+    switch kind {
+    case .staged: self = .staged
+    case .workingTree: self = .changes
+    case .pullRequest: return nil
+    }
+  }
+
+  /// もう一方の区分。
+  var other: ScmSection { self == .staged ? .changes : .staged }
 }
 
-/// 列の行の同一性（行の番号がずれても同じ行を指す）。区分見出しは `path` が nil。
+/// 列の行の同一性（行の番号がずれても同じ行を指す）。区分の見出しは `path` が nil。
 struct ScmRowID: Hashable {
   let section: ScmSection
   let path: String?
 }
 
-/// status の 2 区分——「ステージされている変更」（index 側の変化。競合は含めない）と「変更」（作業ツリー側の変化と競合）。
+/// status の 2 区分——「ステージ済み」（index 側の変化。競合は含めない）と「変更」（作業ツリー側の変化と競合）。
 /// 同じファイルが両方に出ることがある（ステージした後に編集した・`.gitignore` に当たらないファイルを `git rm --cached`
 /// した）。並びはパス順（`FileNameOrder` のパスの比べ方。区切りごとに名前を比べ、同じ階層ではファイルが先）。status は
 /// 数万エントリになりうるので、裏で作る。
@@ -21,7 +36,7 @@ struct ScmChanges {
   struct File: Equatable {
     /// 操作に渡す行（rename なら元パスも）。
     let row: GitStatus.Row
-    /// その区分の変化の印（追加 A・未追跡 U・競合 C、ほか M）。
+    /// その区分の変化の印（追加 A・削除 D・未追跡 U・競合 C、ほか M）。
     let badge: GitStatus.Badge
     /// status が作業ツリーにファイルとして在ると言う（「ファイルを開く」が押せる。無いパスとサブモジュールは開けない）。
     /// `.gitignore` に当たるファイルを `git rm --cached` した行は、status に作業ツリー側の行（`?`）が出ないので、在っても
@@ -65,6 +80,11 @@ struct ScmChanges {
   /// ステージ済みの中身の鍵——`head` と `stagedVersions` のハッシュ（ステージ済みの変更の追加・削除の行数は、この 2 つだけで
   /// 決まる）。ステージ済みが空なら nil。数万件の辞書を main で比べないよう、組み立て（裏）で作る。
   let stagedKey: Int?
+  /// 区分ごとのファイルの集合のハッシュ値（集合が同じなら同じ値。並びはいつもパス順なので、列のパスから作る）。区分の一覧の
+  /// ファイルの列を差し替えるかを main で比べるだけで決められるよう、組み立て（裏）で作る。
+  let fileSetKeys: [ScmSection: Int]
+  /// 変更のあるファイルの数（両方の区分に在るファイルは 1 と数える）。
+  let count: Int
 
   init(
     staged: [File], changes: [File], head: String?,
@@ -84,12 +104,20 @@ struct ScmChanges {
       hasher.combine(stagedVersions)
       stagedKey = hasher.finalize()
     }
+    var keys: [ScmSection: Int] = [:]
+    for (section, files) in [(ScmSection.staged, staged), (.changes, changes)] {
+      var hasher = Hasher()
+      for file in files { hasher.combine(file.path) }
+      keys[section] = hasher.finalize()
+    }
+    fileSetKeys = keys
+    let shorter = staged.count < changes.count ? staged : changes
+    let longer = staged.count < changes.count ? changes : staged
+    let paths = Set(shorter.map(\.path))
+    count = longer.count + paths.count - longer.reduce(0) { $0 + (paths.contains($1.path) ? 1 : 0) }
   }
 
   static let empty = ScmChanges(staged: [], changes: [], head: nil, stagedVersions: [:])
-
-  /// 件数（ステージ済み＋変更の行）。
-  var count: Int { staged.count + changes.count }
 
   func files(in section: ScmSection) -> [File] {
     switch section {
@@ -150,11 +178,10 @@ struct ScmChanges {
       stagedVersions: status.stagedVersions)
   }
 
-  /// 件数だけ（パネルを出していない間。並べ替えない）。
+  /// 件数だけ（パネルを出していない間。並べ替えない）。変更のあるファイルの数で、両方の区分に在るファイルは 1 と数える。
   static func count(_ status: GitStatus) -> Int {
     status.entries.values.reduce(0) { count, entry in
-      if entry.isConflicted { return count + 1 }
-      return count + (entry.staged == nil ? 0 : 1) + (entry.unstaged == nil ? 0 : 1)
+      count + (entry.isConflicted || entry.staged != nil || entry.unstaged != nil ? 1 : 0)
     }
   }
 }
@@ -200,62 +227,98 @@ struct ScmBranch: Equatable {
   }
 }
 
-/// 変更の列の行の組——行の列・行の同一性の索引。status・開閉が変わるたびに裏で 1 つの値として作り、main で差し替える
-/// （行の数が数万でも、main の仕事は差し替えだけ）。
+/// 変更の列の行の組——行の列・行の同一性の索引。区分の中身か絞り込みの文字列が変わるたびに裏で 1 つの値として作り、main で
+/// 差し替える（行の数が数万でも、main の仕事は差し替えだけ）。区分の見出しは、ファイルが 0 でも 2 つとも出す。ファイルの行は、
+/// ルートからの相対のパスが絞り込みの文字列を大文字と小文字を区別せずに含むものだけ（空なら全部）。ファイルの行が 1 つも無い
+/// 区分は、見出しの下に注記の行を 1 つ出す。見出しの件数と一括操作の押せる・押せないは区分の中身で決め、絞り込みに依らない。
 struct ScmLayout {
-  /// 「変更」の見出しのすべてステージ・すべて破棄に入る行があるか。
-  struct Bulk {
+  /// 区分の見出しの一括操作に入るファイルがあるか。
+  struct Bulk: Equatable {
+    let canUnstageAll: Bool
     let canStageAll: Bool
     let canDiscardAll: Bool
 
-    static let none = Bulk(canStageAll: false, canDiscardAll: false)
+    init(_ changes: ScmChanges) {
+      canUnstageAll = !changes.staged.isEmpty
+      canStageAll = !changes.committable.isEmpty
+      canDiscardAll = !changes.discardable.isEmpty
+    }
+
+    init(canUnstageAll: Bool, canStageAll: Bool, canDiscardAll: Bool) {
+      self.canUnstageAll = canUnstageAll
+      self.canStageAll = canStageAll
+      self.canDiscardAll = canDiscardAll
+    }
   }
 
-  enum Item {
-    case header(ScmSection, count: Int, isOpen: Bool, bulk: Bulk)
+  /// 注記の行の中身。
+  enum Note: Equatable {
+    /// 区分にファイルが無い。
+    case empty
+    /// 絞り込みに合うファイルが無い。
+    case noMatches
+  }
+
+  enum Item: Equatable {
+    case header(ScmSection, count: Int, bulk: Bulk)
     case file(ScmSection, ScmChanges.File)
+    case note(ScmSection, Note)
   }
 
   let items: [Item]
-  /// 区分見出しとファイル行の位置。
+  /// 区分の見出しとファイルの行の位置（注記の行は選べないので入れない）。
   let index: [ScmRowID: Int]
-  /// 区分ごとのファイル行の範囲（見出しは含まない）。
+  /// 区分ごとのファイルの行の範囲（見出しと注記の行は含まない）。
   let fileRanges: [ScmSection: Range<Int>]
+  /// 行の並びの寸法（列が読み直すたびに作らない）。
+  let metrics: RowListMetrics
 
   static let empty = ScmLayout(items: [], index: [:], fileRanges: [:])
 
-  /// 行を作る（裏で呼ぶ）。区分は行が 0 なら見出しごと出さない。
-  static func build(_ changes: ScmChanges, collapsed: Set<ScmSection>) -> ScmLayout {
+  init(items: [Item], index: [ScmRowID: Int], fileRanges: [ScmSection: Range<Int>]) {
+    self.items = items
+    self.index = index
+    self.fileRanges = fileRanges
+    metrics = RowListMetrics(
+      heights: items.map(Self.height), fallback: Theme.Layout.editorRow)
+  }
+
+  /// 行の高さ。区分の見出しは、上下の間隔（ステージ済みは下 1、変更は上 7・下 1）を含む。
+  static func height(of item: Item) -> CGFloat {
+    switch item {
+    case .header(let section, _, _):
+      Theme.Layout.editorScmSectionHead + Theme.Layout.editorScmSectionGap
+        + (section == .changes ? Theme.Layout.editorScmSectionSpace : 0)
+    case .file: Theme.Layout.editorRow
+    case .note: Theme.Layout.editorScmNote
+    }
+  }
+
+  /// 行を作る（裏で呼ぶ）。
+  static func build(_ changes: ScmChanges, filter: String) -> ScmLayout {
     var items: [Item] = []
     var index: [ScmRowID: Int] = [:]
     var ranges: [ScmSection: Range<Int>] = [:]
-    items.reserveCapacity(changes.count + 2)
-    for section in [ScmSection.staged, .changes] {
+    items.reserveCapacity(changes.staged.count + changes.changes.count + 4)
+    let bulk = Bulk(changes)
+    for section in ScmSection.allCases {
       let files = changes.files(in: section)
-      guard !files.isEmpty else { continue }
-      let isOpen = !collapsed.contains(section)
       index[ScmRowID(section: section, path: nil)] = items.count
-      let bulk =
-        section == .changes
-        ? Bulk(
-          canStageAll: !changes.committable.isEmpty, canDiscardAll: !changes.discardable.isEmpty)
-        : .none
-      items.append(.header(section, count: files.count, isOpen: isOpen, bulk: bulk))
+      items.append(.header(section, count: files.count, bulk: bulk))
       let start = items.count
-      if isOpen {
-        for file in files {
-          index[ScmRowID(section: section, path: file.path)] = items.count
-          items.append(.file(section, file))
-        }
+      for file in files where filter.isEmpty || file.path.localizedCaseInsensitiveContains(filter) {
+        index[ScmRowID(section: section, path: file.path)] = items.count
+        items.append(.file(section, file))
       }
       ranges[section] = start..<items.count
+      if items.count == start { items.append(.note(section, files.isEmpty ? .empty : .noMatches)) }
     }
     return ScmLayout(items: items, index: index, fileRanges: ranges)
   }
 
-  /// 区分 `section` のファイル行のうち `offset` 番目の位置に来る行（範囲の外なら最後の行）。`skipped` の行は数えない——その行が
-  /// 抜けた後の並びで引く。区分に行が無ければ nil。選んだ行・押した行が区分から抜けたときに、次に指す行（同じ区分のその位置の
-  /// 行、無ければ前の行）。
+  /// 区分 `section` のファイルの行のうち `offset` 番目の位置に来る行（範囲の外なら最後の行）。`skipped` の行は数えない——その行が
+  /// 抜けた後の並びで引く。区分に行が無ければ nil。押した行が区分から抜けたときに、次に指す行（同じ区分のその位置の行、無ければ
+  /// 前の行）。
   func fileID(in section: ScmSection, at offset: Int, skipping skipped: Int? = nil) -> ScmRowID? {
     guard let range = fileRanges[section] else { return nil }
     let skips = skipped.map(range.contains) ?? false
@@ -266,7 +329,7 @@ struct ScmLayout {
     return id(at: row)
   }
 
-  /// ファイル行 `row` の部品を押した後に留める行（押した行と、それが抜けた後に同じ位置へ来る行。区分に他の行が無ければ
+  /// ファイルの行 `row` の部品を押した後に留める行（押した行と、それが抜けた後に同じ位置へ来る行。区分に他の行が無ければ
   /// 後継なし——押し続けの守りのために錨は返す）。
   func anchor(pressing row: Int, in section: ScmSection) -> RowListAnchor<ScmRowID>? {
     guard let pressed = id(at: row), let range = fileRanges[section] else { return nil }
@@ -275,17 +338,18 @@ struct ScmLayout {
       successor: fileID(in: section, at: row - range.lowerBound, skipping: row))
   }
 
-  /// 行 `row` の同一性（範囲の外なら nil）。
+  /// 行 `row` の同一性（範囲の外と注記の行は nil）。
   func id(at row: Int) -> ScmRowID? {
     guard row >= 0, row < items.count else { return nil }
     switch items[row] {
-    case .header(let section, _, _, _): return ScmRowID(section: section, path: nil)
+    case .header(let section, _, _): return ScmRowID(section: section, path: nil)
     case .file(let section, let file): return ScmRowID(section: section, path: file.path)
+    case .note: return nil
     }
   }
 }
 
-/// グラフの列の行の組——先頭のブランチの行・コミット・さらに表示。ブランチが無ければ空（グラフの枠を出さない）。高々数百行
+/// グラフの列の行の組——先頭のブランチの行・コミット・さらに表示。ブランチが無ければ空（グラフのタブに行を出さない）。高々数百行
 /// なので、グラフかブランチが変わった時点で main で作る（変更の組の裏の組み立てには相乗りしない——グラフだけの変化で
 /// 数万行の変更の組を作り直さない）。
 struct ScmGraphLayout: Equatable {

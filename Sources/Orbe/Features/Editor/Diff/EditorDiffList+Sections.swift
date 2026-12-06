@@ -28,7 +28,8 @@ extension EditorDiffList {
   /// 返すのはここだけで、位置の引き継ぎもここで行う——載せる前に借り、返すのは並びから外した後。版の面を外す差分には、外す
   /// 前に先頭に見えていた所を覚えさせる。個別の差分の並びは、借りるときに文書の並びが渡す Files の先頭の所を、載せた後に
   /// 位置の引き継ぎ（`carried`）で上端に置き（初めて見せるときは、最初の変更区間へのスクロールを優先する）、返すときは、
-  /// 自分の中で見せていた所を添える。一覧の差分の並びは所を添えずに返す（文書の並びが、貸す前の所に戻す）。返された所を
+  /// 自分の中で見せていた所を添える。一覧の差分の並びは所を添えずに返す（文書の並びが、貸す前の所に戻す）。ただし見出しの
+  /// 「ファイルを開く」を押した区画の文書（→ `handingOver`）には、一覧の中で見せていた所を添える。返された所を
   /// 置くのは文書の並びで、pane が本体に載せるとき（→ `DocumentStack.placeReturnedPosition`）。
   func commitSections() {
     let keys = unsettled.union(prepared.keys)
@@ -56,7 +57,9 @@ extension EditorDiffList {
     stack.updateSections(keys.compactMap(section(of:)), layout: layout)
     for (lender, shownTop) in leaving {
       lenders[ObjectIdentifier(lender.document)] = nil
-      lender.giveBack(top: shape == .single ? shownTop : nil)
+      let handsOver =
+        shape == .single || handingOver.remove(ObjectIdentifier(lender.document)) != nil
+      lender.giveBack(top: handsOver ? shownTop : nil)
     }
     for filesTop in borrowed {
       if let single, single.placement == .placed {

@@ -9,11 +9,13 @@ import XCTest
 /// 一覧の差分の並び——複数のファイルの区画を 1 本のスクロールに並べ、見えている範囲の近くの区画だけ差分を用意し、外れた区画を
 /// 手放す。見出しのトグルでそのファイルだけを畳み、開き直せる。外から行を見せる頼みは、畳んだファイルを開いてその行へ送る。
 /// 区画の中の作業ツリーの面で打って ⌘S で保存できる。見せ方と左右の境は全部のファイルで共通。一覧は先頭から出し、通り過ぎた
-/// ファイルの Files での位置を動かさない。
+/// ファイルの Files での位置を動かさない。ファイルの列を替えても、残るファイルの区画の状態は残る。セッションは、個別を開いている
+/// 間も戻り先の一覧を保つ。見出しの「ファイルを開く」で Files へ移ると、文書は区画で見えていた所から出る。
 ///
 /// 壊れると何が起きるか: 数千のファイルの一覧で全部の差分を作って固まる・遠くへ送っても前の差分を持ち続ける・トグルで別の
 /// ファイルが畳まれる・畳んだファイルの行を見せる頼みが何もしない・一覧の中で打った字を保存できない・ファイルごとに見せ方や
-/// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる。
+/// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる・ステージでファイルが抜けると
+/// ほかのファイルの畳みが戻る・個別から一覧へ戻ると畳みが失われる・一覧から開いたファイルが前に Files で見ていた所に飛ぶ。
 extension EditorDiffTests {
   /// 60 行のファイル `count` 個（どれも 30 行目を書き換えた作業ツリーの変更）。パスは f00.txt から。
   private func changedFiles(_ count: Int) throws -> [String] {
@@ -31,8 +33,8 @@ extension EditorDiffTests {
   /// 作業ツリーの変更 `paths` の一覧を Changes の画面に開き、見えている区画が用意されるまで待つ。
   private func openList(_ tab: TerminalTab, _ paths: [String]) throws -> EditorDiffList {
     tab.group.editor.selectScreen(.changes)
-    let list = try tab.group.editor.openDiffList(
-      paths.map { id($0, .workingTree) }, lead: nil, on: .changes)
+    let list = try tab.group.editor.showDiffList(
+      .section(.changes), files: paths.map { id($0, .workingTree) }, lead: nil)
     tab.group.view.editor.layoutSubtreeIfNeeded()
     pumpMain(
       until: {
@@ -96,8 +98,8 @@ extension EditorDiffTests {
     let paths = try changedFiles(3)
     let (tab, _) = tab()
     tab.group.editor.selectScreen(.changes)
-    let list = try tab.group.editor.openDiffList(
-      paths.map { id($0, .workingTree) }, lead: nil, on: .changes)
+    let list = try tab.group.editor.showDiffList(
+      .section(.changes), files: paths.map { id($0, .workingTree) }, lead: nil)
     tab.group.view.editor.layoutSubtreeIfNeeded()
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
     XCTAssertFalse(visible.isEmpty, "前提: 配置で見えている区画が決まる")
@@ -243,6 +245,85 @@ extension EditorDiffTests {
     tab.group.view.editor.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
+  }
+
+  /// ファイルの列を替えると、残るファイルは畳んだ状態と用意した差分を保ち、抜けたファイルは区画の状態と差分を手放す。同じ列なら
+  /// 何もしない。
+  func testSettingTheFilesKeepsTheStayingFilesAndReleasesTheLeavingOnes() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let list = try openList(tab, paths)
+    let keys = paths.map { id($0, .workingTree) }
+    pumpMain(until: { keys.allSatisfy { list.diff(of: $0)?.content == .ready } }, "3 区画を用意する")
+    try XCTUnwrap(list.headers[keys[1]]).zone(.pressed(DiffHeaderControl.toggle))
+    let kept = try XCTUnwrap(list.diff(of: keys[0]))
+
+    list.setFiles([keys[0], keys[1]])
+    XCTAssertEqual(list.files, [keys[0], keys[1]])
+    XCTAssertTrue(list.diff(of: keys[0]) === kept, "残るファイルの差分はそのまま")
+    XCTAssertTrue(list.isCollapsed(keys[1]), "残るファイルの畳んだ状態はそのまま")
+    XCTAssertNil(list.diff(of: keys[2]), "抜けたファイルの差分は手放す")
+    XCTAssertNil(list.headers[keys[2]], "抜けたファイルの見出しは手放す")
+    XCTAssertFalse(
+      list.stack.visibleSections.contains(AnyHashable(keys[2])), "抜けたファイルの区画は出ない")
+  }
+
+  /// 同じ識別の一覧を出し直すと、保持していた並びをそのまま使い（区画ごとの状態が残る）、ファイルの列だけを合わせる。個別を
+  /// 開くとき、残す識別が同じなら一覧を保ち、違えば（nil も）手放す。
+  func testTheSessionKeepsTheListWhileItsFilesAreShownAlone() throws {
+    let paths = try changedFiles(2)
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let editor = tab.group.editor
+    let list = try openList(tab, paths)
+    let keys = paths.map { id($0, .workingTree) }
+    try XCTUnwrap(list.headers[keys[1]]).zone(.pressed(DiffHeaderControl.toggle))
+
+    try editor.openDiff(keys[0], keeping: .section(.changes))
+    XCTAssertEqual(editor.diff(on: .changes)?.id, keys[0], "本体は個別")
+    XCTAssertTrue(editor.heldDiffList(on: .changes)?.list === list, "一覧は保つ")
+
+    let shown = try editor.showDiffList(.section(.changes), files: keys, lead: nil)
+    XCTAssertTrue(shown === list, "同じ並びを出し直す")
+    XCTAssertNil(editor.diff(on: .changes), "個別は手放す")
+    XCTAssertTrue(list.isCollapsed(keys[1]), "区画ごとの状態が残る")
+
+    try editor.openDiff(keys[0], keeping: .section(.staged))
+    XCTAssertNil(editor.heldDiffList(on: .changes), "識別が違えば手放す")
+  }
+
+  /// 一覧の見出しの「ファイルを開く」で Files へ移ると、文書は一覧の区画で見えていた所から出る。
+  func testOpeningAFileFromAListShowsWhereTheSectionWas() throws {
+    // 変更は末尾の近くだけ（見えている所より上に削除行を挟まず、区画の面の行と文書の行が揃う）。
+    let lines = (0..<80).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    var changed = lines
+    changed[75] = "CHANGED 75"
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let list = try openList(tab, ["a.txt"])
+    let key = id("a.txt", .workingTree)
+    let diff = try XCTUnwrap(list.diff(of: key))
+    XCTAssertTrue(diff.document === document, "前提: 区画の新しい側は開いている文書")
+    let surface = try engine(document.surface)
+    openAllFolds(diff)
+    list.reveal(.line(DiffLine(version: .new, line: 50)), in: key)
+    pumpMain(
+      until: {
+        surface.flush()
+        return diff.lineReveal == nil && surface.viewport.lines.contains { $0.contains(50) }
+      }, "前提: 区画の途中が見える")
+    let shown = surface.viewport.top
+    XCTAssertGreaterThan(shown.line, 0, "前提: 区画の途中が見えている")
+
+    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.openFile))
+    tab.group.view.editor.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertTrue(tab.group.editor.activeDocument === document)
+    XCTAssertEqual(surface.viewport.top, shown, "一覧で見えていた所から出る")
   }
 
   /// Files で行 45 を読んでいる文書と、それを借りている一覧。

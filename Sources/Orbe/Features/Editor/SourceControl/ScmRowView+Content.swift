@@ -4,48 +4,58 @@ import AppKit
 extension ScmRowView {
   static func key(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
-    case .header(let section, let count, let isOpen, let bulk):
-      "h\(section)\(count)\(isOpen)\(bulk.canStageAll)\(bulk.canDiscardAll)\(language)"
+    case .header(let section, let count, let bulk):
+      "h\(section)\(count)\(bulk.canUnstageAll)\(bulk.canStageAll)\(bulk.canDiscardAll)\(language)"
     case .file(let section, let file):
-      "f\(section)\(file.path)\u{0}\(file.badge)\(file.opensAsFile)\(file.canStage)"
-        + "\(file.canDiscard)\(language)"
+      "f\(section)\(file.path)\u{0}\(file.badge)\(file.canStage)\(file.canDiscard)\(language)"
+    case .note(let section, let note): "n\(section)\(note)\(language)"
     }
   }
 
   /// VoiceOver に渡す中身の文字列。
   static func label(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
-    case .header(let section, let count, _, _): "\(title(section, language)), \(count)"
+    case .header(let section, let count, _): "\(title(section, language)), \(count)"
     case .file(_, let file): file.path
+    case .note(_, let note): noteText(note, language)
     }
   }
 
   static func content(_ item: ScmLayout.Item, _ language: Language, _ emoji: NSFont?) -> Content {
     switch item {
-    case .header(let section, let count, let isOpen, let bulk):
-      .header(header(section, count: count, isOpen: isOpen, bulk: bulk, language))
+    case .header(let section, let count, let bulk):
+      .header(header(section, count: count, bulk: bulk, language))
     case .file(let section, let file): .file(self.file(section, file, language, emoji))
+    case .note(_, let note):
+      .note(TextLine(noteText(note, language), Theme.Typography.editorScmNote))
     }
   }
 
-  private static func title(_ section: ScmSection, _ language: Language) -> String {
+  static func title(_ section: ScmSection, _ language: Language) -> String {
     switch section {
     case .staged: L10n.string(.editorScmStaged, language)
     case .changes: L10n.string(.editorScmChanges, language)
     }
   }
 
-  /// 子の見出し: 「ステージされている変更」はすべて解除、「変更」はすべて破棄・すべてステージ。すべて破棄・
-  /// すべてステージは、入る行が無ければ押せない姿で置く（すべて解除の見出しは、行が 0 なら出ない）。
+  private static func noteText(_ note: ScmLayout.Note, _ language: Language) -> String {
+    switch note {
+    case .empty: L10n.string(.editorScmNone, language)
+    case .noMatches: L10n.string(.editorFilterNoMatches, language)
+    }
+  }
+
+  /// 区分の見出し: 「ステージ済み」はすべて解除、「変更」はすべて破棄・すべてステージ。入るファイルが無い一括操作は押せない
+  /// 姿で置く。
   private static func header(
-    _ section: ScmSection, count: Int, isOpen: Bool, bulk: ScmLayout.Bulk, _ language: Language
+    _ section: ScmSection, count: Int, bulk: ScmLayout.Bulk, _ language: Language
   ) -> Header {
     let button = { (control: ScmControl, glyph: RowGlyphShape, enabled: Bool, help: L10nKey) in
       Button(control: control, glyph: glyph, isEnabled: enabled, help: L10n.string(help, language))
     }
     let buttons: [Button] =
       switch section {
-      case .staged: [button(.unstageAll, .minus, true, .editorScmUnstageAll)]
+      case .staged: [button(.unstageAll, .minus, bulk.canUnstageAll, .editorScmUnstageAll)]
       case .changes:
         [
           button(.discardAll, .discard, bulk.canDiscardAll, .editorScmDiscardAll),
@@ -53,38 +63,34 @@ extension ScmRowView {
         ]
       }
     return Header(
-      isOpen: isOpen,
+      section: section,
       label: TextLine(title(section, language), Theme.Typography.editorScmSection),
       count: TextLine(count.formatted(), Theme.Typography.editorScmCount),
       buttons: buttons)
   }
 
-  /// ファイル行: ステージ済みは ファイルを開く・ステージを解除、変更は ファイルを開く・変更を破棄・ステージ。作業ツリーに
-  /// ファイルとして無い（消えた・サブモジュール）行の「ファイルを開く」と、git が何も変えない「変更を破棄」「ステージ」は
-  /// 押せない姿で置く（ボタンの位置は行どうしで揃う）。
+  /// ファイルの行: ステージ済みは解除、変更は破棄（ホバーか選択のときだけ見せる）・ステージ。git が何も変えない破棄と
+  /// ステージは押せない姿で置く（ボタンの位置は行どうしで揃う）。
   private static func file(
     _ section: ScmSection, _ file: ScmChanges.File, _ language: Language, _ emoji: NSFont?
   ) -> File {
     let button = { (control: ScmControl, glyph: RowGlyphShape, enabled: Bool, help: L10nKey) in
       Button(control: control, glyph: glyph, isEnabled: enabled, help: L10n.string(help, language))
     }
-    let open = button(.openFile, .openFile, file.opensAsFile, .editorScmOpenFile)
+    var discard = button(.discard, .discard, file.canDiscard, .editorScmDiscard)
+    discard.hoverOnly = true
     let buttons =
       section == .staged
-      ? [open, button(.unstage, .minus, true, .editorScmUnstage)]
-      : [
-        open,
-        button(.discard, .discard, file.canDiscard, .editorScmDiscard),
-        button(.stage, .plus, file.canStage, .editorScmStage),
-      ]
+      ? [button(.unstage, .minus, true, .editorScmUnstage)]
+      : [discard, button(.stage, .plus, file.canStage, .editorScmStage)]
     let name = (file.path as NSString).lastPathComponent
     return File(
       icon: FileIcons.adaptiveImage(forFile: name),
       name: TextLine(name, Theme.Typography.editorScmFile, glyphs: .chrome(emoji: emoji)),
       directory: TextLine(
-        (file.path as NSString).deletingLastPathComponent, Theme.Typography.editorScmDirectory,
+        (file.path as NSString).deletingLastPathComponent, Theme.Typography.editorScmPath,
         glyphs: .chrome(emoji: emoji)),
-      badge: TextLine(file.badge.label, Theme.Typography.editorBadge), badgeKind: file.badge,
+      badge: TextLine(file.badge.label, Theme.Typography.editorScmBadge), badgeKind: file.badge,
       buttons: buttons)
   }
 }

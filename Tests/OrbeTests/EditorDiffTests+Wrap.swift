@@ -30,7 +30,7 @@ extension EditorDiffTests {
     changed[2] = "rewritten " + lines[2] + " " + lines[2]
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree), keeping: nil)
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
     let surface = try engine(diff.newSurface)
     XCTAssertNotNil(surface.rows.wrap(ofLine: 2), "追加の行")
@@ -77,13 +77,13 @@ extension EditorDiffTests {
     }
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let first = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let first = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
     waitRows(first, "前提: 並びが届く") { $0.style(ofLine: 0) == DiffStyle.added }
     let surface = try engine(document.surface)
     surface.flush()
     let look = surface.presentation
     XCTAssertNotNil(surface.rows.wrapping, "前提: 並びに載った面は折り返している")
-    let second = try tab.group.editor.openDiff(id("b.txt", .workingTree))
+    let second = try tab.group.editor.openDiff(id("b.txt", .workingTree), keeping: nil)
     XCTAssertTrue(tab.group.view.editor.diff === second, "前提: 本体は次のファイルの diff")
     XCTAssertNil(first.presented)
     XCTAssertEqual(surface.presentation, look, "見せなくなった面の見え方を戻さない")
@@ -108,7 +108,7 @@ extension EditorDiffTests {
       XCTAssertTrue(self.repo.git(["add", "long.txt"]).isSuccess)
     }
     try stage(index)
-    let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
+    let diff = try tab.group.editor.openDiff(id("long.txt", .staged), keeping: nil)
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
     struct Read {
       let top: LineRow

@@ -8,6 +8,8 @@ enum EditorItemListRow: Equatable {
   case file(File)
   /// 操作の行。題・右端のキーの札。選べない操作の行は、押せない姿で描く。
   case action(String, key: String? = nil)
+  /// 一覧の親の行。題・数（選ぶと、その一覧を本体に出す）。
+  case parent(title: String, count: Int)
 
   struct File: Equatable {
     let name: String
