@@ -182,6 +182,114 @@ extension BrowserLiveStateTests {
     XCTAssertEqual(snapshots.last?.running.first?.identity, id)
     monitor.stop()
   }
+
+  @MainActor
+  func testStoreSuppressesAutoOpenWhenSecondWorkspaceAddsRunningRoot() throws {
+    let store = BrowserLiveStore()
+    let wsA = UUID()
+    let wsB = UUID()
+    let t0 = Date(timeIntervalSince1970: 8_000)
+    let initialTargets = [
+      BrowserLiveWorkspaceTarget(workspaceId: wsA, roots: ["/repo"]),
+      BrowserLiveWorkspaceTarget(workspaceId: wsB, roots: ["/other"]),
+    ]
+    _ = store.project(snapshot: .empty, targets: initialTargets, now: t0, activeWorkspaceId: wsA)
+
+    let existing = makeServer(root: "/repo", port: 5173, isBaseline: false, pid: 601)
+    let startedOnA = store.project(
+      snapshot: BrowserLiveObservedSnapshot(running: [existing]),
+      targets: initialTargets, now: t0.addingTimeInterval(1), activeWorkspaceId: wsA)
+    XCTAssertEqual(startedOnA.autoOpenCandidate?.port, 5173)
+
+    // wsB へ同 worktreeRoot を追加しても既稼働サーバーは自動オープンせず一覧・稼働件数にのみ反映する。
+    let sharedTargets = [
+      BrowserLiveWorkspaceTarget(workspaceId: wsA, roots: ["/repo"]),
+      BrowserLiveWorkspaceTarget(workspaceId: wsB, roots: ["/other", "/repo"]),
+    ]
+    let addedOnB = store.project(
+      snapshot: BrowserLiveObservedSnapshot(running: [existing]),
+      targets: sharedTargets, now: t0.addingTimeInterval(2), activeWorkspaceId: wsB)
+    XCTAssertNil(addedOnB.autoOpenCandidate, "新規追加ルートの既稼働サーバーは自動オープンしない")
+    XCTAssertEqual(store.runningCount(for: wsB), 1)
+    XCTAssertEqual(store.entries(for: wsB).map(\.port), [5173])
+
+    // 加入済みルートで後から起動した別ポートの新規サーバーは wsB で自動オープンする。
+    let newer = makeServer(root: "/repo", port: 5174, isBaseline: false, pid: 602)
+    let startedOnB = store.project(
+      snapshot: BrowserLiveObservedSnapshot(running: [existing, newer]),
+      targets: sharedTargets, now: t0.addingTimeInterval(3), activeWorkspaceId: wsB)
+    XCTAssertEqual(startedOnB.autoOpenCandidate?.port, 5174)
+  }
+
+  @MainActor
+  func testStoreSeparatesNonStandardLoopbackOnSameWorktreeAndPort() throws {
+    let store = BrowserLiveStore()
+    let ws = UUID()
+    let t0 = Date(timeIntervalSince1970: 9_000)
+    let targets = [BrowserLiveWorkspaceTarget(workspaceId: ws, roots: ["/repo"])]
+    let sStd = makeServer(root: "/repo", host: "127.0.0.1", port: 8080, isBaseline: true, pid: 701)
+    let sCustom = makeServer(
+      root: "/repo", host: "127.0.0.2", port: 8080, isBaseline: true, pid: 702)
+    _ = store.project(
+      snapshot: BrowserLiveObservedSnapshot(running: [sStd, sCustom]),
+      targets: targets, now: t0, activeWorkspaceId: ws)
+    let entries = store.entries(for: ws)
+    XCTAssertEqual(entries.count, 2)
+    let eStd = try XCTUnwrap(entries.first { $0.endpointKey.baseHost == "localhost" })
+    let eCustom = try XCTUnwrap(entries.first { $0.endpointKey.baseHost == "127.0.0.2" })
+    XCTAssertNotEqual(eStd.id, eCustom.id)
+    XCTAssertNotEqual(eStd.endpointKey, eCustom.endpointKey)
+
+    _ = store.closeRunningEntry(eStd.id, in: ws)
+    XCTAssertTrue(store.isManuallyClosed(eStd.endpointKey))
+    XCTAssertFalse(store.isManuallyClosed(eCustom.endpointKey))
+  }
+
+  func testEngineRetainsResolvedHostOnBriefAbsenceAndFallsBackOnDrop() {
+    let base = TimerClock.uptime.now()
+    var engine = BrowserLiveEngine()
+    let id = BrowserLiveProcessIdentity(pid: 901, startSec: 1, startUsec: 0)
+    let otherId = BrowserLiveProcessIdentity(pid: 902, startSec: 2, startUsec: 0)
+    let multiSock = makeSocket(
+      root: "/repo", host: "localhost", port: 5175, identity: id,
+      addresses: [.ipv6("::1"), .ipv4("127.0.0.1")])
+    let tProbe = base + engine.config.appearDebounce
+    _ = engine.ingestScan([multiSock], now: base)
+    XCTAssertEqual(engine.ingestScan([multiSock], now: tProbe).probesToRun.count, 1)
+    let promoted = engine.applyProbeOutcomes(
+      [.init(key: multiSock.observedKey, identity: id, result: .html(resolvedHost: "127.0.0.1"))],
+      now: tProbe + 0.05)
+    XCTAssertEqual(promoted.snapshot.running.first?.displayHost, "127.0.0.1")
+
+    // 瞬間欠落（.pendingDisappear）からの同一 PID 復帰で resolvedHost キャッシュを維持する。
+    let tMiss = base + 2.0
+    _ = engine.ingestScan([], now: tMiss)
+    XCTAssertEqual(engine.cachedProbeCount, 1, "消失猶予中は稼働中 PID の probeCache を回収しない")
+    let recovered = engine.ingestScan([multiSock], now: tMiss + 0.5)
+    XCTAssertTrue(recovered.probesToRun.isEmpty)
+    XCTAssertEqual(recovered.snapshot.running.first?.displayHost, "127.0.0.1")
+    XCTAssertEqual(recovered.snapshot.running.first?.url.absoluteString, "http://127.0.0.1:5175/")
+
+    // 一時的な別 PID 到来（.replacingPendingAppear）からの元 PID 復帰でも維持する。
+    let otherSock = makeSocket(root: "/repo", host: "localhost", port: 5175, identity: otherId)
+    let tTemp = base + 4.0
+    _ = engine.ingestScan([otherSock], now: tTemp)
+    let reverted = engine.ingestScan([multiSock], now: tTemp + 0.3)
+    XCTAssertEqual(reverted.snapshot.running.first?.displayHost, "127.0.0.1")
+
+    // probeAddresses から resolvedHost が外れたら socket.displayHost へフォールバックする。
+    let v6Only = makeSocket(
+      root: "/repo", host: "localhost", port: 5175, identity: id, addresses: [.ipv6("::1")])
+    let fallenBack = engine.ingestScan([v6Only], now: base + 5.0)
+    XCTAssertEqual(fallenBack.snapshot.running.first?.displayHost, "localhost")
+    XCTAssertEqual(fallenBack.snapshot.running.first?.url.absoluteString, "http://localhost:5175/")
+
+    // 消失猶予満了後は probeCache を回収する。
+    let tGone = base + 6.0
+    _ = engine.ingestScan([], now: tGone)
+    _ = engine.ingestScan([], now: tGone + engine.config.disappearDebounce)
+    XCTAssertEqual(engine.cachedProbeCount, 0)
+  }
 }
 
 private final class GateableStubScanner: BrowserLiveProcessScanning, @unchecked Sendable {

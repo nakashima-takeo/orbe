@@ -182,5 +182,116 @@ extension BrowserSessionTests {
     XCTAssertNil(session.activeLiveEntry, "未生成のまま停止した選択中 LIVE は開放時に解除する")
     XCTAssertNil(session.runtimes[stoppedWhileClosed.id], "停止済み LIVE の WKWebView を生成しない")
     XCTAssertEqual(session.activeStandardTab?.id, fallbackTab.id)
+    XCTAssertEqual(session.visibleTabId, fallbackTab.id)
+  }
+
+  func testClearingStoppedLiveSyncsVisibleTabLastActiveAndExpiryProtection() throws {
+    let ports = try LocalLoopbackHTTPServer.reserveClosedPorts(3)
+    let (fallbackPort, closedPort, profilePort) = (ports[0], ports[1], ports[2])
+    let t0 = Self.baseTime
+    var currentTime = t0
+    let monitor = SpyLiveMonitor()
+    let store = BrowserStore.inMemory(language: .ja, now: t0)
+    let session = BrowserSession(
+      store: store, liveMonitor: monitor, services: BrowserToolsServicesFake(),
+      now: { currentTime })
+    let wsId = UUID()
+    session.start(initialWorkspaceId: wsId, workspaceName: "orbe")
+    session.updateLiveWorkspaceTargets([
+      BrowserLiveWorkspaceTarget(workspaceId: wsId, roots: ["/repo/main"])
+    ])
+    let localSpace = try XCTUnwrap(session.store.currentLocalSpace)
+    let fallbackURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(fallbackPort)/today"))
+    let fallbackTab = try XCTUnwrap(
+      session.openTab(in: localSpace.id, section: .today, url: fallbackURL, activate: true))
+    XCTAssertEqual(session.store.tab(id: fallbackTab.id)?.lastActiveAt, t0)
+
+    // 1. 閉鎖中に選択していた未生成 LIVE が停止して開放すると、フォールバック TODAY が同期・保護される。
+    monitor.emit([try makeLiveServer(port: closedPort, pid: 301)])
+    let stoppedWhileClosed = try XCTUnwrap(session.liveStore.entries(for: wsId).first)
+    XCTAssertNotNil(session.selectLiveEntry(stoppedWhileClosed.id))
+    monitor.emit([])
+    let tOpen = t0.addingTimeInterval(BrowserStore.todayTabTTL - 60)
+    currentTime = tOpen
+    session.setBrowserOpen(true)
+    XCTAssertNil(session.activeLiveEntry)
+    XCTAssertEqual(session.visibleTabId, fallbackTab.id)
+    XCTAssertEqual(session.store.tab(id: fallbackTab.id)?.lastActiveAt, tOpen)
+    _ = session.sweepExpiredTodayTabs(now: tOpen.addingTimeInterval(BrowserStore.todayTabTTL * 2))
+    XCTAssertNotNil(session.store.tab(id: fallbackTab.id), "フォールバック先の表示中 TODAY タブを保護する")
+
+    // 2. 停止済み LIVE 閲覧中にプロファイル変更でランタイム解放された経路でも同期・保護される。
+    monitor.emit([try makeLiveServer(port: profilePort, pid: 302)])
+    let retainedStopped = try XCTUnwrap(
+      session.liveStore.entries(for: wsId).first { $0.port == profilePort })
+    XCTAssertNotNil(session.selectLiveEntry(retainedStopped.id))
+    XCTAssertNotNil(session.runtimes[retainedStopped.id])
+    monitor.emit([])
+    let tProfile = tOpen.addingTimeInterval(300)
+    currentTime = tProfile
+    let otherProfile = try XCTUnwrap(
+      session.store.profiles.first { $0.id != localSpace.profileId })
+    XCTAssertTrue(session.setSpaceProfile(localSpace.id, profileId: otherProfile.id))
+    XCTAssertNil(session.activeLiveEntry)
+    XCTAssertEqual(session.visibleTabId, fallbackTab.id)
+    XCTAssertEqual(session.store.tab(id: fallbackTab.id)?.lastActiveAt, tProfile)
+    _ = session.sweepExpiredTodayTabs(
+      now: tProfile.addingTimeInterval(BrowserStore.todayTabTTL * 2))
+    XCTAssertNotNil(session.store.tab(id: fallbackTab.id), "プロファイル変更後のフォールバック TODAY を保護する")
+  }
+
+  func testLoadOnLiteralIPLiveEscapesOnLocalhostOrOppositeFamily() throws {
+    let ports = try LocalLoopbackHTTPServer.reserveClosedPorts(3)
+    let (v4Port, v6Port, localPort) = (ports[0], ports[1], ports[2])
+    let fx = makeLiveSession()
+    let (session, monitor, wsId) = (fx.session, fx.monitor, fx.workspaceId)
+    let localSpace = try XCTUnwrap(session.store.currentLocalSpace)
+    monitor.emit([
+      try makeLiveServer(host: "127.0.0.1", port: v4Port, pid: 401),
+      try makeLiveServer(host: "::1", port: v6Port, pid: 402),
+      try makeLiveServer(host: "localhost", port: localPort, pid: 403),
+    ])
+    let v4Entry = try XCTUnwrap(session.liveStore.entries(for: wsId).first { $0.port == v4Port })
+    let v6Entry = try XCTUnwrap(session.liveStore.entries(for: wsId).first { $0.port == v6Port })
+    let localEntry = try XCTUnwrap(
+      session.liveStore.entries(for: wsId).first { $0.port == localPort })
+
+    // 127.0.0.1 表示中は同一リテラルのみ留まり、localhost と [::1] は新規 TODAY タブへ脱出する。
+    XCTAssertNotNil(session.selectLiveEntry(v4Entry.id))
+    XCTAssertTrue(session.load(try XCTUnwrap(URL(string: "http://127.0.0.1:\(v4Port)/same"))))
+    XCTAssertEqual(session.activeLiveEntry?.id, v4Entry.id)
+    XCTAssertTrue(session.store.tabs(in: localSpace.id).isEmpty)
+    for escapeString in ["http://localhost:\(v4Port)/a", "http://[::1]:\(v4Port)/b"] {
+      let targetURL = try XCTUnwrap(URL(string: escapeString))
+      XCTAssertNotNil(session.selectLiveEntry(v4Entry.id))
+      XCTAssertTrue(session.load(targetURL))
+      XCTAssertNil(session.activeLiveEntry, "\(escapeString) は LIVE から脱出する")
+      XCTAssertEqual(session.activeStandardTab?.section, .today)
+      XCTAssertEqual(session.activeStandardTab?.url, targetURL)
+    }
+
+    // ::1 表示中は同一リテラルのみ留まり、localhost と 127.0.0.1 は新規 TODAY タブへ脱出する。
+    let tabsBeforeV6 = session.store.tabs(in: localSpace.id).count
+    XCTAssertNotNil(session.selectLiveEntry(v6Entry.id))
+    XCTAssertTrue(session.load(try XCTUnwrap(URL(string: "http://[::1]:\(v6Port)/same"))))
+    XCTAssertEqual(session.activeLiveEntry?.id, v6Entry.id)
+    XCTAssertEqual(session.store.tabs(in: localSpace.id).count, tabsBeforeV6)
+    for escapeString in ["http://localhost:\(v6Port)/a", "http://127.0.0.1:\(v6Port)/b"] {
+      let targetURL = try XCTUnwrap(URL(string: escapeString))
+      XCTAssertNotNil(session.selectLiveEntry(v6Entry.id))
+      XCTAssertTrue(session.load(targetURL))
+      XCTAssertNil(session.activeLiveEntry, "\(escapeString) は LIVE から脱出する")
+      XCTAssertEqual(session.activeStandardTab?.section, .today)
+      XCTAssertEqual(session.activeStandardTab?.url, targetURL)
+    }
+
+    // 対照: localhost 表示中は標準ループバック 3 表記を同一サーバー扱いとして留まる。
+    let tabsBeforeLocal = session.store.tabs(in: localSpace.id).count
+    XCTAssertNotNil(session.selectLiveEntry(localEntry.id))
+    for sameString in ["http://127.0.0.1:\(localPort)/a", "http://[::1]:\(localPort)/b"] {
+      XCTAssertTrue(session.load(try XCTUnwrap(URL(string: sameString))))
+      XCTAssertEqual(session.activeLiveEntry?.id, localEntry.id)
+    }
+    XCTAssertEqual(session.store.tabs(in: localSpace.id).count, tabsBeforeLocal)
   }
 }

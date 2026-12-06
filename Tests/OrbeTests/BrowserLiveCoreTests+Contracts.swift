@@ -136,6 +136,59 @@ extension BrowserLiveCoreTests {
       BrowserLivePortFilter.isEligibleWorktreeRoot(siblingRepo.path, homeDirectory: fakeHome.path))
   }
 
+  func testNonStandardLoopbackBaseHostSeparatesObservedSockets() throws {
+    XCTAssertEqual(BrowserLivePortFilter.baseHost(for: "localhost"), "localhost")
+    XCTAssertEqual(BrowserLivePortFilter.baseHost(for: "127.0.0.1"), "localhost")
+    XCTAssertEqual(BrowserLivePortFilter.baseHost(for: "::1"), "localhost")
+    XCTAssertEqual(BrowserLivePortFilter.baseHost(for: "[::1]"), "localhost")
+    XCTAssertEqual(BrowserLivePortFilter.baseHost(for: "127.0.0.2"), "127.0.0.2")
+
+    // 同一 worktree・同ポートで別 PID が 127.0.0.1 と 127.0.0.2 を並立しても別キーへ分離される。
+    let pid1 = BrowserLiveProcessIdentity(pid: 100, startSec: 1, startUsec: 0)
+    let pid2 = BrowserLiveProcessIdentity(pid: 200, startSec: 1, startUsec: 0)
+    let separated = SystemBrowserLiveProcessScanner.resolveObservedSockets(
+      [
+        .init(
+          worktreeRoot: "/repo", port: 8080, identity: pid1,
+          bindings: [.specific(.ipv4("127.0.0.1"))]),
+        .init(
+          worktreeRoot: "/repo", port: 8080, identity: pid2,
+          bindings: [.specific(.ipv4("127.0.0.2"))]),
+      ],
+      ownershipByPort: [:])
+    XCTAssertEqual(separated.count, 2)
+    let stdMatch = try XCTUnwrap(separated.first { $0.observedKey.baseHost == "localhost" })
+    let customMatch = try XCTUnwrap(separated.first { $0.observedKey.baseHost == "127.0.0.2" })
+    XCTAssertEqual(stdMatch.identity, pid1)
+    XCTAssertEqual(stdMatch.probeAddresses, [.ipv4("127.0.0.1")])
+    XCTAssertEqual(customMatch.identity, pid2)
+    XCTAssertEqual(customMatch.displayHost, "127.0.0.2")
+    XCTAssertEqual(customMatch.probeAddresses, [.ipv4("127.0.0.2")])
+
+    // 単一 PID が同一ポートで 127.0.0.1 と 127.0.0.2 を併有しても probeAddresses を結合しない。
+    let dualPID = BrowserLiveProcessIdentity(pid: 300, startSec: 1, startUsec: 0)
+    let splitSingle = SystemBrowserLiveProcessScanner.resolveObservedSockets(
+      [
+        .init(
+          worktreeRoot: "/repo", port: 8081, identity: dualPID,
+          bindings: [.specific(.ipv4("127.0.0.1")), .specific(.ipv4("127.0.0.2"))])
+      ],
+      ownershipByPort: [:])
+    XCTAssertEqual(splitSingle.count, 2)
+    XCTAssertEqual(
+      Set(splitSingle.map(\.observedKey)),
+      [
+        BrowserLiveObservedKey(worktreeRoot: "/repo", baseHost: "localhost", port: 8081),
+        BrowserLiveObservedKey(worktreeRoot: "/repo", baseHost: "127.0.0.2", port: 8081),
+      ])
+    XCTAssertEqual(
+      splitSingle.first { $0.observedKey.baseHost == "localhost" }?.probeAddresses,
+      [.ipv4("127.0.0.1")])
+    XCTAssertEqual(
+      splitSingle.first { $0.observedKey.baseHost == "127.0.0.2" }?.probeAddresses,
+      [.ipv4("127.0.0.2")])
+  }
+
   private func bindIPv4MappedIPv6Loopback() throws -> (Int32, UInt16) {
     var skippedFDs: [Int32] = []
     defer {
