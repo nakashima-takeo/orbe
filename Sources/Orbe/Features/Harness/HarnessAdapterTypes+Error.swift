@@ -1,0 +1,103 @@
+import Foundation
+
+/// ACP アダプタの解決・Registry 取得・検証・導入・削除エラー。
+enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
+  case stateDirectoryUnavailable
+  case networkBlockedInTest
+  case cancelled
+  case operationInProgress(HarnessAgentKind)
+  case invalidCustomCommand(HarnessAgentKind, String)
+  case unsafeManagedPath(String)
+  case corruptManagedAdapter(HarnessAgentKind, String)
+  case missingNodeRuntime(HarnessAgentKind)
+  case missingNodeToolchain(missing: [String])
+  case adapterNotInstalled(HarnessAgentKind)
+  case alreadyUpToDate(HarnessAgentKind, installed: HarnessSemVer, requested: HarnessSemVer)
+  case downgradeNotAllowed(HarnessAgentKind, installed: HarnessSemVer, requested: HarnessSemVer)
+  case unsupportedPlatform(String)
+  case unsupportedDistribution(HarnessAgentKind)
+  case duplicateRegistryEntry(String)
+  case missingRegistryEntry(String)
+  case invalidRegistryFormat(String)
+  case insecureURL(String)
+  case tooManyRedirects(Int)
+  case httpError(statusCode: Int)
+  case responseTooLarge(limitBytes: Int64)
+  case networkError(String)
+  case checksumMismatch(expected: String, actual: String)
+  case invalidChecksum(String)
+  case invalidArchive(String)
+  case invalidRelativePath(String)
+  case invalidEnvironmentVariable(String)
+  case invalidPackageSpec(String)
+  case packageInstallFailed(String)
+  case invalidInstalledPackage(String)
+  case ioFailure(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .stateDirectoryUnavailable:
+      "状態ディレクトリの場所を解決できません。"
+    case .networkBlockedInTest:
+      "テスト環境では外部ネットワーク通信およびパッケージ導入が遮断されています。"
+    case .cancelled:
+      "操作はキャンセルされました。"
+    case .operationInProgress(let kind):
+      "\(kind.rawValue) のアダプタ操作が進行中です。"
+    case .invalidCustomCommand(let kind, let detail):
+      "\(kind.rawValue) のカスタムアダプタコマンド構文が不正です: \(detail)"
+    case .unsafeManagedPath(let detail):
+      "管理導入先のパスが安全ではありません: \(detail)"
+    case .corruptManagedAdapter(let kind, let detail):
+      "\(kind.rawValue) の管理導入済みアダプタが破損しています: \(detail)"
+    case .missingNodeRuntime(let kind):
+      "\(kind.rawValue) の管理導入済みアダプタ起動に必要な node が PATH に見つかりません。"
+    case .missingNodeToolchain(let missing):
+      "npx 配布アダプタの導入に必要なツールが見つかりません: \(missing.joined(separator: ", "))"
+    case .adapterNotInstalled(let kind):
+      "\(kind.rawValue) の ACP アダプタが見つかりません。"
+    case .alreadyUpToDate(let kind, let installed, _):
+      "\(kind.rawValue) は最新版（\(installed)）が導入済みです。"
+    case .downgradeNotAllowed(let kind, let installed, let requested):
+      "\(kind.rawValue) は導入済み版（\(installed)）より古い版（\(requested)）へ更新できません。"
+    case .unsupportedPlatform(let detail):
+      "非対応のプラットフォームです: \(detail)"
+    case .unsupportedDistribution(let kind):
+      "\(kind.rawValue) に対応する配布形式がありません。"
+    case .duplicateRegistryEntry(let id):
+      "Registry に対象エントリが重複しています: \(id)"
+    case .missingRegistryEntry(let id):
+      "Registry に対象エントリが見つかりません: \(id)"
+    case .invalidRegistryFormat(let detail):
+      "Registry の形式が不正です: \(detail)"
+    case .insecureURL(let raw):
+      "HTTPS 以外の URL または資格情報付き URL は許可されていません: \(raw)"
+    case .tooManyRedirects(let limit):
+      "HTTP リダイレクト回数が上限（\(limit)）を超えました。"
+    case .httpError(let statusCode):
+      "HTTP 応答エラーが発生しました（ステータス \(statusCode)）。"
+    case .responseTooLarge(let limitBytes):
+      "応答サイズが上限（\(limitBytes) バイト）を超えました。"
+    case .networkError(let detail):
+      "ネットワーク通信に失敗しました: \(detail)"
+    case .checksumMismatch(let expected, let actual):
+      "SHA-256 チェックサムが一致しません（期待: \(expected)、実際: \(actual)）。"
+    case .invalidChecksum(let detail):
+      "SHA-256 チェックサムの指定が不正です: \(detail)"
+    case .invalidArchive(let detail):
+      "ZIP アーカイブの検証に失敗しました: \(detail)"
+    case .invalidRelativePath(let path):
+      "相対パスが不正です: \(path)"
+    case .invalidEnvironmentVariable(let detail):
+      "環境変数の指定が不正です: \(detail)"
+    case .invalidPackageSpec(let spec):
+      "npm パッケージ指定が不正です: \(spec)"
+    case .packageInstallFailed(let detail):
+      "npm パッケージの導入に失敗しました: \(detail)"
+    case .invalidInstalledPackage(let detail):
+      "導入済み npm パッケージの検証に失敗しました: \(detail)"
+    case .ioFailure(let detail):
+      "ファイル操作に失敗しました: \(detail)"
+    }
+  }
+}
