@@ -3,10 +3,13 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットのフッター（`WorktreePaletteFooterLayout`・`WorktreePaletteFooter`）の幅配分と狭幅畳み契約。
+/// worktree パレットのフッター（`WorktreePaletteFooterLayout`・`WorktreePaletteFooter`）の幅配分・狭幅畳み・
+/// 1 行自然高の契約。
 ///
 /// 壊れると何が起きるか: 狭い窓で幅 0 に畳まれた子の両側に二重余白が入ってカード幅を超過・伸縮する。
 /// 確認ダイアログの無い削除・再試行ボタンがキー表記だけの無説明ボタンとして残る。
+/// 固定高を持たないフッターが提案高を返すと、高い窓や git 外カードで縦に膨張し、低い窓で圧潰して
+/// `chromeHeight` 経由で本体一覧高まで縮んだまま戻らなくなる。
 @MainActor
 final class WorktreePaletteFooterTests: OrbeTestCase {
 
@@ -61,17 +64,58 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
       footerWidth(cleanFailed, proposed: 1), listMin, accuracy: 0.5,
       "一部失敗画面（↵ 付き）の再試行ボタンも枠ごと畳まれる")
     XCTAssertGreaterThan(
-      naturalFooterWidth(cleanList), naturalFooterWidth(cleanEmpty),
+      naturalFooterSize(cleanList).width, naturalFooterSize(cleanEmpty).width,
       "前提: 十分な幅では削除ボタンが幅を持って表示される")
   }
 
-  private func footerWidth(_ model: WorktreePaletteModel, proposed: CGFloat) -> CGFloat {
-    NSHostingController(rootView: WorktreePaletteFooter(model: model))
-      .sizeThatFits(in: NSSize(width: proposed, height: 40)).width
+  /// 固定高を持たないフッターは、大きい提案高や `0` を渡されても子の 1 行自然高を返し、縦膨張も圧潰も
+  /// 起こさない（幅未指定の提案や、提案高に応じて伸縮する子の計測でも自然高を保つ）。
+  func testFooterKeepsNaturalSingleLineHeightAcrossProposedHeights() {
+    for model in [
+      DesignSceneFixtures.worktreePaletteModel(),
+      DesignSceneFixtures.worktreeCleanModel(),
+    ] {
+      let natural = naturalFooterSize(model).height
+      XCTAssertGreaterThan(natural, 0)
+      for proposedHeight: CGFloat in [0, 400] {
+        XCTAssertEqual(
+          footerSize(model, width: 768, height: proposedHeight).height, natural, accuracy: 0.5,
+          "有限幅・提案高 \(proposedHeight) で 1 行の自然高を保つ")
+        let unconstrainedWidth = NSHostingController(
+          rootView: WorktreePaletteFooter(model: model).fixedSize(horizontal: true, vertical: false)
+        ).sizeThatFits(in: NSSize(width: 768, height: proposedHeight)).height
+        XCTAssertEqual(
+          unconstrainedWidth, natural, accuracy: 0.5,
+          "幅未指定・提案高 \(proposedHeight) でも 1 行の自然高を保つ")
+      }
+    }
+
+    let flexibleChildLayout = WorktreePaletteFooterLayout(spacing: 10) {
+      Color.clear.frame(
+        minWidth: 20, maxWidth: 20, minHeight: 0, idealHeight: 24, maxHeight: .infinity)
+    }
+    for proposedHeight: CGFloat in [0, 400] {
+      let height = NSHostingController(rootView: flexibleChildLayout)
+        .sizeThatFits(in: NSSize(width: 200, height: proposedHeight)).height
+      XCTAssertEqual(
+        height, 24, accuracy: 0.5,
+        "提案高 \(proposedHeight) でも子計測が引きずられず自然高を返す")
+    }
   }
 
-  private func naturalFooterWidth(_ model: WorktreePaletteModel) -> CGFloat {
-    NSHostingView(rootView: WorktreePaletteFooter(model: model)).fittingSize.width
+  private func footerWidth(_ model: WorktreePaletteModel, proposed: CGFloat) -> CGFloat {
+    footerSize(model, width: proposed, height: 40).width
+  }
+
+  private func footerSize(
+    _ model: WorktreePaletteModel, width: CGFloat, height: CGFloat
+  ) -> CGSize {
+    NSHostingController(rootView: WorktreePaletteFooter(model: model))
+      .sizeThatFits(in: NSSize(width: width, height: height))
+  }
+
+  private func naturalFooterSize(_ model: WorktreePaletteModel) -> CGSize {
+    NSHostingView(rootView: WorktreePaletteFooter(model: model)).fittingSize
   }
 
   private func layoutFrames(
