@@ -56,7 +56,7 @@ updated: 2026-12-06
 
 1. **明示タイトル**（`Cmd+R` で付与・tab 単位・sticky・空入力確定で解除）
 2. **会話名**（`claude` / `codex` / `agy` のローカル記録から非同期解決する非永続タイトル → [agent/session-title](../agent/session-title.md)）。未存在・読取不能時は下位へ退避する。
-3. **アプリ報告タイトル**（OSC 0/2）。ただし `currentPwd` と同値のときは採用しない——libghostty が明示タイトル未受信の間に立てる pwd フォールバックを除外するため。
+3. **アプリ報告タイトル**（OSC 0/2）。ただし `currentPwd` と同値のときは採用しない——libghostty が明示タイトル未受信の間に立てる pwd フォールバックを除外するため。OSC 7 で `currentPwd` が更新された際、直前の `currentPwd` と同値のアプリ報告タイトルは通知前に無音消去する。
 4. **cwd 派生**。所属 workspace の `rootPath` 基準で整形する: 圧縮アンカーを root の親に置く＝root 以下なら root 名を先頭要素とする相対、root 外は `~` 基準、root ちょうどは basename。いずれも fish `prompt_pwd` 流に末尾要素以外を頭 1 字へ圧縮する（深さ上限なし）。
 
 同一タブでエージェントセッションが終了（`clear`）・別セッション／別 CLI へ切替・休眠起床で resume 未解決（`unresolved`）になったときは、寿命ログの `closed` 記録後に会話名と残留するアプリ報告タイトル（OSC 0/2）をまとめて消去する（[agent/session-title](../agent/session-title.md)）。
