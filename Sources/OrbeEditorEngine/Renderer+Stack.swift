@@ -10,18 +10,18 @@ import QuartzCore
 extension Renderer {
   /// 面の並びの置き場の刻み。置き場の材料・スクロールの状態・最後に描いた面の材料・点滅・つまみと面の俯瞰の濃さのどれも
   /// 変わらなければ描かない。文書の形の面の本文か配色がまだ無い間も描かない。
-  func tickStack(_ tick: Tick, _ box: PlaceBox) {
+  func tickStack(_ tick: Tick) {
     let place = tick.place
     let clock = tick.clock
     let target = tick.target
-    let material = box.read { $0 }
+    let material = place.box.read { $0 }
     guard material.visible, material.size.width > 0, material.size.height > 0,
       documentReady(material)
     else {
       pause(place, clock)
       return
     }
-    let changed = stackChanged(place, box, at: target)
+    let changed = stackChanged(place, at: target)
     let caret = stackCaret(place)
     let caretVisible = caret?.caretVisible(at: target) ?? false
     guard changed || caretVisible != place.drawnCaretVisible else {
@@ -44,7 +44,7 @@ extension Renderer {
       place.recorder.skipped()
       return
     }
-    drawStack(place, box, into: acquired, at: target, Pass(pipelines: tick.pipelines, atlas: atlas))
+    drawStack(place, into: acquired, at: target, Pass(pipelines: tick.pipelines, atlas: atlas))
     if !changed {
       pause(place, clock, blinking: caret, after: target, fading: stackFading(place))
     }
@@ -59,19 +59,28 @@ extension Renderer {
     return surface.content != nil && surface.palette != nil
   }
 
-  /// 次につまみか面の俯瞰が消え始める時刻（最後に描いた面のうち、最も早いもの）。
+  /// 次につまみか面の俯瞰が消え始める時刻（最後に描いた面のうち俯瞰を描く面と、並びのつまみのうち、最も早いもの）。
   func stackFading(_ place: PlaceSlot) -> Double? {
-    ([place.motion.wakeAt] + place.drawnSurfaces.map { self.slot($0)?.motion.wakeAt })
-      .compactMap { $0 }.min()
+    let surfaces = place.drawnSurfaces.map { id -> Double? in
+      guard let slot = slot(id), drawsOverview(slot) else { return nil }
+      return slot.motion.wakeAt
+    }
+    return ([place.motion.wakeAt] + surfaces).compactMap { $0 }.min()
+  }
+
+  /// 面 `slot` が俯瞰を描くか——面の俯瞰の濃さの時間の動きは、俯瞰を描く面だけが進める（→ `FrameBuilder.drawOverview`）。
+  /// 俯瞰を描かない並びへ移った面の動きは止まったまま残るので、刻みと起きる時刻はこれで面を選んで読む。
+  private func drawsOverview(_ slot: SurfaceSlot) -> Bool {
+    slot.material.read().arrangement.placing.drawsOverview
   }
 
   /// 面の並びの描くと決めたコマを組み立てて出す。
   private func drawStack(
-    _ place: PlaceSlot, _ box: PlaceBox, into acquired: AcquiredFrame, at target: Double,
+    _ place: PlaceSlot, into acquired: AcquiredFrame, at target: Double,
     _ pass: Pass
   ) {
     let began = CACurrentMediaTime()
-    var assembled = assemble(place, box) { material in
+    var assembled = assemble(place) { material in
       place.scroll.frame(at: target, material: material.revision)
     }
     let revealed = beginStack(place, &assembled, at: target)
@@ -115,13 +124,14 @@ extension Renderer {
   }
 
   /// 時刻 `t` のコマで描くものが変わったか——置き場の材料の版・スクロールの状態・最後に描いた面の材料の版・つまみと面の
-  /// 俯瞰の濃さ。
-  func stackChanged(_ place: PlaceSlot, _ box: PlaceBox, at t: Double) -> Bool {
-    box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
+  /// 俯瞰の濃さ（俯瞰を描く面だけ）。
+  func stackChanged(_ place: PlaceSlot, at t: Double) -> Bool {
+    place.box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
       || place.returning || place.atlasDirty || place.motion.due(at: t)
       || place.drawnSurfaces.contains { id in
         guard let slot = slot(id) else { return true }
-        return slot.material.revision != slot.drawnMaterial || slot.motion.due(at: t)
+        return slot.material.revision != slot.drawnMaterial
+          || (slot.motion.due(at: t) && drawsOverview(slot))
       }
   }
 
@@ -167,7 +177,7 @@ extension Renderer {
       let caretVisible = moment.steady ? caret.showsCaret : caret.caretVisible(at: moment.time)
       let x = material.rows.wrapping == nil ? frame.scroll.position.x : 0
       let limits =
-        material.arrangement.placing.overview
+        material.arrangement.placing.drawsOverview
         ? Self.overviewLimits(frame.scroll.limits, surface.slot, material) : frame.scroll.limits
       surface.slot.build(
         material,
@@ -261,10 +271,10 @@ extension Renderer {
 
   /// 面の並びの置き場の時刻 `time` のコマを画面外に描いた絵（→ `snapshot`）。
   func snapshotStack(
-    _ place: PlaceSlot, _ box: PlaceBox, at time: Double, pipelines: PipelineGate.Pipelines,
+    _ place: PlaceSlot, at time: Double, pipelines: PipelineGate.Pipelines,
     background: MTLClearColor?
   ) -> CGImage? {
-    let material = box.read { $0 }
+    let material = place.box.read { $0 }
     let (width, height) = Self.pixelSize(size: material.size, scale: material.scale)
     guard width > 0, height > 0, documentReady(material),
       let texture = snapshotTexture(width: width, height: height),
@@ -274,7 +284,7 @@ extension Renderer {
     if atlas.isFull { atlas.reset() }
     let pictures = place.pictures(device)
     if pictures.images.isFull { pictures.images.reset() }
-    var assembled = assemble(place, box) { _ in
+    var assembled = assemble(place) { _ in
       let shown = place.scroll.peek(at: time)
       return ScrollBox.Frame(
         position: shown.position, limits: shown.limits, returning: false, events: [],

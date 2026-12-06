@@ -155,8 +155,10 @@ extension MetalTextSurface {
   /// （候補窓が追従する）。絵の差し込みの押せる場所がポインタの下を動いたかもしれないので、ホバーとポインタの形も引き
   /// 直す。
   func refreshViewport() {
-    let (position, limits) = scrollState()
-    if let current = measureViewport(position: position, limits: limits), current != viewport {
+    let t = CACurrentMediaTime()
+    let (position, limits) = scrollState(at: t)
+    let y = stack?.viewportY(of: self, at: t) ?? position.y
+    if let current = measureViewport(y: y, limits: limits), current != viewport {
       viewport = current
       delegate?.surfaceDidChangeViewport(self)
     }
@@ -178,16 +180,15 @@ extension MetalTextSurface {
     context.textInputClientDidScroll()
   }
 
-  /// 見えている範囲——並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。先頭は縦の並びで先頭に見えて
-  /// いる所（段の粒度の位置）。見えている行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えて
-  /// いる高さが無ければ nil。
-  private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
-    -> TextViewport?
-  {
+  /// 見えている範囲——並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。並びの見えている範囲は、
+  /// 並びの位置を並びの範囲に収めたもので、`y` はそれを面の座標にした縦の位置（→ `MetalSurfaceStack.viewportY`）。先頭は
+  /// 縦の並びで先頭に見えている所（段の粒度の位置）。見えている行の区間の配列は、見えている高さに掛かる文書の行から畳んだ
+  /// 行を除いたもの。見えている高さが無ければ nil。
+  private func measureViewport(y: Double, limits: ScrollPhysics.Limits) -> TextViewport? {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
     let lineCount = text.lineCount
-    let top = max(0, position.y)
-    let height = min(rows.totalHeight(lineCount: lineCount), position.y + limits.viewport.y) - top
+    let top = max(0, y)
+    let height = min(rows.totalHeight(lineCount: lineCount), y + limits.viewport.y) - top
     guard height > 0 else { return .empty }
     let first = rows.item(atY: top)
     let key = ViewportLineRunsKey(

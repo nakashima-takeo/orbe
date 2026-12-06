@@ -162,4 +162,24 @@ final class SurfaceStackPositionTests: EngineTestCase {
       XCTAssertEqual(opened.stack.horizontalPosition, 400, "\(name): 横は並びが置いた位置")
     }
   }
+
+  /// 文書の形の並びで端を越えて引っ張っている間も、面の見えている範囲は端の位置で数える——上端を越えても見えている高さは
+  /// 減らず、最後の行の高さより大きく下端を越えても空にならない（並びの位置を範囲に収めてから面と交わらせる）。
+  func testTheViewportCountsAtTheEdgeWhileADocumentIsPulledPastIt() throws {
+    for (name, atEnd, pull) in [("上端", false, 2000.0), ("下端", true, -2000.0)] {
+      let opened = try open(rows(50), size: CGSize(width: 400, height: 184))
+      let surface = opened.surface
+      if atEnd { surface.scroll(toFirstLine: surface.contentLines) }
+      surface.flush()
+      let atEdge = surface.viewport
+      let now = CACurrentMediaTime()
+      surface.placed.scroll(ScrollInput(timestamp: now, delta: .zero, precise: true, phase: .began))
+      surface.placed.scroll(
+        ScrollInput(timestamp: now + 0.01, delta: SIMD2(0, pull), precise: true, phase: .changed))
+      let shown = opened.stack.place.scroll.peek(at: now + 0.01)
+      let past = atEnd ? shown.position.y - shown.limits.maximum.y : -shown.position.y
+      XCTAssertGreaterThan(past, line, "\(name): 前提: 端を 1 行より大きく越えて引っ張っている")
+      XCTAssertEqual(surface.viewport, atEdge, "\(name): 見えている範囲は端の位置のまま")
+    }
+  }
 }

@@ -21,6 +21,28 @@ extension MetalSurfaceStack {
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
+    let (shown, top) = shownState(of: surface, at: t)
+    var limits = ScrollPhysics.Limits()
+    (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
+    if surface.arrangement.placing.drawsOverview {
+      limits.longestLine = shown.limits.longestLine - shown.limits.viewport.x + limits.viewport.x
+    }
+    let position = shown.position
+    return (SIMD2(limits.wraps ? 0 : position.x, position.y - top), limits)
+  }
+
+  /// 載っている面 `surface` の見えている範囲を出す縦の位置——並びの位置を並びの範囲に収めてから、区画の上端を引いたもの
+  /// （端を越えて見せている間も、端への戻りの間も、端の位置で数える）。出す前の値を当てるのは `scrollState` と同じ。
+  func viewportY(of surface: MetalTextSurface, at t: Double) -> Double {
+    let (shown, top) = shownState(of: surface, at: t)
+    return shown.limits.clampedY(shown.position) - top
+  }
+
+  /// 今見せている並びの位置と並びの範囲（出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置——取引の中で面
+  /// `surface` が置いた位置を含む——を当てた値）と、面の区画の上端。
+  private func shownState(of surface: MetalTextSurface, at t: Double) -> (
+    shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double
+  ) {
     let top = top(of: surface) ?? 0
     var placed = pendingPosition
     if let request = surface.transaction?.scrollTo, !request.isEmpty {
@@ -34,13 +56,7 @@ extension MetalSurfaceStack {
     }
     let shown = place.scroll.peek(
       at: t, shift: anchorShift(at: t), limits: limits(), place: placed)
-    var limits = ScrollPhysics.Limits()
-    (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
-    if surface.arrangement.placing.overview {
-      limits.longestLine = shown.limits.longestLine - shown.limits.viewport.x + limits.viewport.x
-    }
-    let position = shown.position
-    return (SIMD2(limits.wraps ? 0 : position.x, position.y - top), limits)
+    return (shown, top)
   }
 
   /// 位置 `p`（載っている面 `surface` の座標）を、並びの範囲に収める。

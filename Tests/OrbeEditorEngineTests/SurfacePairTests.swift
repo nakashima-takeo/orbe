@@ -156,7 +156,7 @@ final class SurfacePairTests: EngineTestCase {
     transactMetalTextSurfaces {
       for opened in [both.left, both.right] {
         opened.surface.viewStateDidChange(
-          size: CGSize(width: 260, height: 300), scale: 2, visible: false)
+          size: CGSize(width: 260, height: 300), scale: 2)
       }
     }
     assertPaired(both)
@@ -184,12 +184,12 @@ final class SurfacePairTests: EngineTestCase {
     right.placed.view.insertText("r")
     XCTAssertNil(left.rows.wrapping, "前提: 和が上限を超えた")
     transactMetalTextSurfaces {
-      right.viewStateDidChange(size: size, scale: 2, visible: false)
+      right.viewStateDidChange(size: size, scale: 2)
       right.close()
     }
     XCTAssertNotNil(left.rows.wrapping, "残った面の字の量は上限以下")
     XCTAssertNil(right.rows.wrapping, "閉じた面は、確定を待っていた取引を確定しない")
-    right.viewStateDidChange(size: size, scale: 2, visible: false)
+    right.viewStateDidChange(size: size, scale: 2)
     XCTAssertNil(right.rows.wrapping, "閉じた後に開いた取引も確定しない")
   }
 
@@ -220,7 +220,7 @@ final class SurfacePairTests: EngineTestCase {
     left.surface.setPresentation(side, rows: SurfaceRows())
     var right: MetalTextSurface? = MetalTextSurface(
       style: Self.style(), omittedLabel: { "+\($0)" })
-    right?.viewStateDidChange(size: size, scale: 2, visible: false)
+    right?.viewStateDidChange(size: size, scale: 2)
     right?.setPresentation(side, rows: SurfaceRows())
     let stack = stackPair(left.surface, try XCTUnwrap(right), size: size)
     weak var released = right

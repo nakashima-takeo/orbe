@@ -66,9 +66,9 @@ extension Renderer {
 
   /// 置き場の鍵の中で、コマの元を組む。`frame` はこのコマの位置を読む（材料の版と対の位置）。
   func assemble(
-    _ place: PlaceSlot, _ box: PlaceBox, frame: (PlaceMaterial) -> ScrollBox.Frame
+    _ place: PlaceSlot, frame: (PlaceMaterial) -> ScrollBox.Frame
   ) -> StackFrame {
-    box.read { material in
+    place.box.read { material in
       var assembled = StackFrame(
         material: material, scroll: frame(material), baselines: place.scroll.baselines)
       let geometry = stackGeometry(material)

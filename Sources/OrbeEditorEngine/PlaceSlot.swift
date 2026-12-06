@@ -14,7 +14,7 @@ final class PlaceSlot {
   var clock: FrameClock?
   let recorder = FrameRecorder()
   /// 置き場の箱。
-  let stack: PlaceBox
+  let box: PlaceBox
   /// 最後に描いたコマの置き場の材料の版と、描いた面。
   var drawnPlace = -1
   var drawnSurfaces: [Int] = []
@@ -40,10 +40,10 @@ final class PlaceSlot {
   let motion = OverviewMotion()
   private var pictureResources: ZoneResources?
 
-  init(id: Int, scroll: ScrollBox, stack: PlaceBox, notify: @escaping @Sendable () -> Void) {
+  init(id: Int, scroll: ScrollBox, box: PlaceBox, notify: @escaping @Sendable () -> Void) {
     self.id = id
     self.scroll = scroll
-    self.stack = stack
+    self.box = box
     self.notify = notify
   }
 

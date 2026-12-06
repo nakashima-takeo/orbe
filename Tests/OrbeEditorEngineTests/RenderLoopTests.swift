@@ -87,6 +87,34 @@ final class RenderLoopTests: EngineTestCase {
       staysStopped(surface, for: Self.overviewStyle().hideDelay), "消え始める時刻を過ぎても起きない")
   }
 
+  /// つまみが消えていく途中の面をつまみの並びへ移しても、移した先の並びは描いてから止まる——面の俯瞰の濃さの動きは、
+  /// 俯瞰を描く並びでだけ進み、移した面では止まったまま残るので、その動きで刻み続けず、消え始める時刻にも起きない。
+  func testASurfaceMovedWhileItsThumbFadesLetsTheThumbsStackStop() throws {
+    let opened = try open(text)
+    let surface = opened.surface
+    surface.placeStateDidChange(size: CGSize(width: 800, height: 600), scale: 2, visible: true)
+    driver.bind(surface.placed.id)
+    waitUntilPaused(surface)
+    surface.placed.scroll(
+      ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
+    waitUntilPaused(surface)
+    XCTAssertNotNil(blinkWake(surface), "前提: 面のつまみが消え始める時刻に起きるタイマー")
+    let thumbs = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    thumbs.viewStateDidChange(
+      size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: true)
+    transactMetalTextSurfaces {
+      opened.stack.setSections([], layout: StackLayout())
+      surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
+      thumbs.setSections([StackSection(id: 0, body: .surface(surface))], layout: StackLayout())
+    }
+    driver.bind(surface.placed.id)
+    // 面のつまみが消え始める時刻は、スクロールの後、つまみを隠すまでの待ちが明けたとき。その待ちより長く見張れば、見張る
+    // あいだに、消え始める時刻も消えていく途中も過ぎる。
+    XCTAssertTrue(
+      staysStopped(surface, for: Self.overviewStyle().hideDelay + 0.3), "移した先の並びは止まる")
+  }
+
   /// 見えている幅より長い行がある文書を開いても、最初に長さを測ったことによる横の範囲の変化ではつまみを出さない。
   func testOpeningADocumentWithALongLineDoesNotShowTheThumb() throws {
     let opened = try open(String(repeating: "x", count: 400) + "\n" + text, wraps: false)

@@ -34,7 +34,7 @@ final class SurfacePlace {
       }
     }
     RenderThread.shared.perform { renderer in
-      renderer.attachPlace(id: id, scroll: scroll, stack: box, notify: notify)
+      renderer.attachPlace(id: id, scroll: scroll, box: box, notify: notify)
     }
   }
 

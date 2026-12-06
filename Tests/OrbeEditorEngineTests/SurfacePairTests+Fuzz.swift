@@ -125,7 +125,7 @@ extension SurfacePairTests {
     transactMetalTextSurfaces {
       for surface in surfaces {
         surface.viewStateDidChange(
-          size: CGSize(width: width, height: 300), scale: 2, visible: false)
+          size: CGSize(width: width, height: 300), scale: 2)
       }
     }
   }

@@ -261,7 +261,9 @@ final class FrameBuilder {
     zoneScissor = Self.scissor(x: 0, y: g.top, width: g.textRight, g)
     lineScissor = Self.scissor(x: 0, y: g.top, g)
     textWidth = layout.text.width
-    if source.material.arrangement.placing.overview { drawOverview(layout, source, content, c) }
+    if source.material.arrangement.placing.drawsOverview {
+      drawOverview(layout, source, content, c)
+    }
     guard g.height > g.top else { return }
     drawRows(source, content, cache: cache, c)
   }

@@ -107,7 +107,7 @@ extension SurfacePairTests {
     let head = wrap.start(of: 6)
     transactMetalTextSurfaces {
       for surface in [left, right] {
-        surface.viewStateDidChange(size: CGSize(width: 300, height: 300), scale: 2, visible: false)
+        surface.viewStateDidChange(size: CGSize(width: 300, height: 300), scale: 2)
       }
     }
     right.flush()

@@ -65,14 +65,14 @@ extension MetalSurfaceStack {
     let y = Double(point.y) + position
     let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
     let section = sections[index]
-    let header = section.header?.height ?? 0
-    let placed = geometry.placement(of: index, header: header, position: position)
-    if section.header != nil, placed.hitsHeader(Double(point.y), header: header) {
+    let band = section.band
+    let placed = geometry.placement(of: index, header: band, position: position)
+    if section.header != nil, placed.hitsHeader(Double(point.y), header: band) {
       return .header(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.headerTop)))
     }
     switch section.body {
     case .picture:
-      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.top + header)))
+      return .picture(index, CGPoint(x: point.x, y: point.y - CGFloat(placed.top + band)))
     case .surface(let surface):
       return .surface(surface)
     case .pair(let left, let right):

@@ -50,7 +50,7 @@ final class EditorPresentPerfTests: OrbeTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
     runShownWindow(for: 1)
     let surface = try XCTUnwrap(document.surface as? MetalTextSurface)
-    XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
+    XCTAssertTrue(surface.stack?.visible == true, "前提: 窓が見えていると面の並びが知っている")
     return (host.window, document)
   }
 

@@ -97,7 +97,7 @@ extension SurfaceConfig {
     SurfaceLayout(
       size: size, gutter: gutter(lineCount: lineCount, rows: rows, arrangement: arrangement),
       cell: cell, overview: overview, showsMinimap: arrangement.showsMinimap,
-      drawsOverview: arrangement.placing.overview)
+      drawsOverview: arrangement.placing.drawsOverview)
   }
 
   /// 行番号の列の配置。番号の列はどれも、最小の幅か、列の最大の番号が右の余白を残して収まる幅の広い方（最小の幅と余白は
@@ -153,7 +153,7 @@ struct SurfaceArrangement: Equatable, Sendable {
 /// 俯瞰と上端の影を描く）と、上端の帯の高さ（行はその下に潜る。俯瞰を描く置き場では見え方の上端の余白、つまみの並びでは
 /// 区画の見出しの高さ）。
 struct PlacingArrangement: Equatable, Sendable {
-  var overview = false
+  var drawsOverview = false
   var inset: CGFloat = 0
 }
 

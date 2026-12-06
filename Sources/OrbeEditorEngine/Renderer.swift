@@ -58,11 +58,11 @@ final class Renderer {
     _ = slot.material.clear()
   }
 
-  /// 置き場を足す。`stack` は置き場の箱。
+  /// 置き場を足す。`box` は置き場の箱。
   func attachPlace(
-    id: Int, scroll: ScrollBox, stack: PlaceBox, notify: @escaping @Sendable () -> Void
+    id: Int, scroll: ScrollBox, box: PlaceBox, notify: @escaping @Sendable () -> Void
   ) {
-    places[id] = PlaceSlot(id: id, scroll: scroll, stack: stack, notify: notify)
+    places[id] = PlaceSlot(id: id, scroll: scroll, box: box, notify: notify)
   }
 
   /// 置き場が閉じた。刻みを外す。
@@ -138,7 +138,7 @@ final class Renderer {
     adoptFramePeriod()
     let tick = Tick(
       place: place, clock: clock, frameTarget: frameTarget, target: target, pipelines: pipelines)
-    tickStack(tick, place.stack)
+    tickStack(tick)
   }
 
   /// 刻み 1 つ——置き場・刻み・描画先・このコマが画面に出る予定の時刻・描く準備の済んだパイプライン。

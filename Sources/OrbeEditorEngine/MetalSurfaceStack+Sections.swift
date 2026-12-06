@@ -129,7 +129,7 @@ extension MetalSurfaceStack {
           surface.updateFocus(false)
         }
         surface.setPlacement(
-          PlacingArrangement(overview: overview == .document, inset: CGFloat(section.band)))
+          PlacingArrangement(drawsOverview: overview == .document, inset: CGFloat(section.band)))
         resize(surface, force: added)
       }
       guard case .pair(let left, let right) = section.body, let pair = section.pairKey,

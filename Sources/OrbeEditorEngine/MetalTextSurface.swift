@@ -282,9 +282,9 @@ final class MetalTextSurface: TextSurface {
     }
   }
 
-  /// 置き場が渡す面の大きさ・倍率・描く色空間・見えているかが変わった。
+  /// 置き場が渡す面の大きさ・倍率・描く色空間が変わった。
   func viewStateDidChange(
-    size: CGSize, scale: CGFloat, space: CGColorSpace = FrameMaterial.defaultSpace, visible: Bool
+    size: CGSize, scale: CGFloat, space: CGColorSpace = FrameMaterial.defaultSpace
   ) {
     transact {
       self.size = size
@@ -292,7 +292,6 @@ final class MetalTextSurface: TextSurface {
         $0.size = size
         $0.scale = scale
         $0.space = space
-        $0.visible = visible
       }
       if scale != self.scale || space != self.space {
         self.scale = scale

@@ -193,7 +193,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     NSApp.activate(ignoringOtherApps: true)
     window.makeFirstResponder(surface.placeView)
     runShownWindow(for: 0.5)
-    XCTAssertTrue(surface.material.read().visible, "前提: 窓が見えていると面が知っている")
+    XCTAssertTrue(surface.stack?.visible == true, "前提: 窓が見えていると面の並びが知っている")
     return Shown(document: document, window: window, surface: surface, stack: stack)
   }
 

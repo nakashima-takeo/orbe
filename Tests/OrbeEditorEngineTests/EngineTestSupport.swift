@@ -118,7 +118,7 @@ class EngineTestCase: XCTestCase {
         [StackSection(id: 0, body: .surface(surface))], layout: StackLayout())
       stack.keySurface = surface
     } else {
-      surface.viewStateDidChange(size: size, scale: scale, visible: false)
+      surface.viewStateDidChange(size: size, scale: scale)
     }
     if waitForColors { XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30)) }
     return Opened(document: document, surface: surface, stack: stack)

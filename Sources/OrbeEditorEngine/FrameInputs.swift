@@ -293,8 +293,6 @@ struct FrameMaterial: Sendable {
   var scale: CGFloat = 2
   /// 描く色空間。面が載る窓の色空間（AppKit が窓の view を描く色空間）で、窓に無ければ sRGB。
   var space = FrameMaterial.defaultSpace
-  /// 面が画面に見えているか（窓にあり、隠れておらず、窓が覆われていない）。
-  var visible = false
   /// 何かが変わるたびに進む。
   var revision = 0
 

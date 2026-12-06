@@ -159,12 +159,12 @@ final class MetalSurfaceStack: SurfaceStack {
     invalidate()
   }
 
-  /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間・見えているかを渡す（`force` でなければ、面の大きさが
+  /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間を渡す（`force` でなければ、面の大きさが
   /// 変わるときだけ）。
   func resize(_ surface: MetalTextSurface, force: Bool) {
     let next = CGSize(width: frame(of: surface).width, height: size.height)
     guard force || next != surface.size else { return }
-    surface.viewStateDidChange(size: next, scale: scale, space: space, visible: visible)
+    surface.viewStateDidChange(size: next, scale: scale, space: space)
   }
 
   /// 面 `surface` の描く矩形の左端と幅（面 1 枚の区画は並びの幅、左右の面の区画は左が配置の左の幅、右が配置の右の幅——

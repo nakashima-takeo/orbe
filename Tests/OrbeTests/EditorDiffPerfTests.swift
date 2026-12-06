@@ -47,7 +47,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
         registry: LanguageRegistry(queriesRoot: nil))
       let source = RevisionDocument(
         text: old, name: url, registry: LanguageRegistry(queriesRoot: nil))
-      surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
+      surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
       let rows = { (hunks: [LineHunk]) -> SurfaceRows in
         var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
         rows.source = source
@@ -87,7 +87,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     revision.attach(left)
     let sides = (old: DiffRows.Side(TextRope(old)), new: DiffRows.Side(document.text))
     for surface in [left, right] {
-      surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2, visible: false)
+      surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2)
     }
     let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
@@ -137,7 +137,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       registry: LanguageRegistry(queriesRoot: nil))
     let revision = RevisionDocument(
       text: source, name: url, registry: LanguageRegistry(queriesRoot: nil))
-    surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
+    surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
     surface.setPresentation(DiffStyle.pullRequestInline, rows: SurfaceRows())
     let place = { (notes: DiffRows.Notes) -> Double in
       let started = CACurrentMediaTime()
