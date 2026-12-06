@@ -1,7 +1,9 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeEditorEngine
 
 /// 面の中身——焦点の文書があればそのテキスト面が全面に載り、焦点の行き先とクリックの受け方が変わる。
 ///
@@ -59,6 +61,42 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     first.surface.placeView.undoManager?.undo()
     XCTAssertEqual(bodyText(first), "one", "undo 履歴も文書ごとに残っている")
+  }
+
+  /// 文書を切り替えて戻ると、その文書は縦横とも切り替える前の位置に在る
+  /// （pane に面の並びを 1 つだけ置き、載せる文書の面を差し替える作りなら、戻ったときに位置が失われる）。
+  func testSwitchingDocumentsKeepsEachDocumentsScrollPosition() throws {
+    let tab = TerminalTab.alone(
+      cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil, style: EditorStyle.unwrapped))
+    let pane = tab.group.view.editor
+    hostEditor(tab, width: 600)
+    let long = (0..<100).map { "line \($0) " + String(repeating: "x", count: 300) }
+    let first = try tab.group.editor.open(
+      try caseFile("one.txt", long.joined(separator: "\n")), as: .pinned)
+    let second = try tab.group.editor.open(try caseFile("two.txt", "two"), as: .pinned)
+    tab.group.editor.activate(first)
+    pane.layoutSubtreeIfNeeded()
+    let surface = try XCTUnwrap(first.surface as? MetalTextSurface)
+    // 横の範囲は描画スレッドが組んだ行で測るので、撮影でその場のコマを組ませる。
+    pumpMain(
+      until: {
+        _ = surface.snapshot()
+        return surface.scrollState().limits.maximum.x > 400
+      }, "長い行を測る")
+    surface.scroll(toFirstLine: 40)
+    surface.scroll(toX: 400)
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 40, "前提: 先頭の行が 40")
+    XCTAssertEqual(surface.scrollPosition.x, 400, "前提: 横へ送った")
+
+    tab.group.editor.activate(second)
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertTrue(pane.document === second, "前提: 別の文書へ切り替えた")
+    tab.group.editor.activate(first)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top.line, 40, "縦の位置が残っている")
+    XCTAssertEqual(surface.scrollPosition.x, 400, "横の位置が残っている")
   }
 
   /// 見せる文書が入れ替わるとき、面の中にあった焦点は新しい行き先（次の文書の面・空状態なら面自身）へ移る。
