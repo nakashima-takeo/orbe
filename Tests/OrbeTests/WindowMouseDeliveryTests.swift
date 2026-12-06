@@ -2,16 +2,10 @@ import AppKit
 import SwiftUI
 import XCTest
 
-/// マウスを届けるテスト支援（`deliverClick`）が、押下で追跡ループに入りうる部品（入力欄、選べる文字）を押しても戻り、
-/// 押した部品に焦点を移し、離すイベントをキューに残さないこと。追跡ループに入らない部品には、離すイベントを押した点で
-/// 届けること。
-///
-/// 壊れると何が起きるか。入力欄や選べる文字を押すテストが、押下の配送の中で離すイベントを待ち続け、テストの実行が止まる。
-/// 離すイベントが押した点から外れて届くと、SwiftUI のタップが成り立たず、クリックで動くはずの部品を押すテストが落ちる。
-/// 離すイベントがキューに残ると、後のテストの配送に紛れ込む。窓を並べてランループを回した後の押下は、macOS 26 では追跡
-/// ループに入り、macOS 27 では入らない。キューを経た離すイベントの座標は、macOS 26 では置き換わることがあり、macOS 27 では
-/// 保たれる。そのため、手元の macOS 27 で通っても、追跡ループに入る場合に押下の `sendEvent` が戻ることも、座標が置き換わる
-/// 場合に離すイベントが押した点で届くことも確かめられない（どちらも CI の macOS 26 で確かめる）。
+/// マウスを届けるテスト支援（`deliverClick`）の契約を守る。
+/// - 押下で追跡ループに入る部品（入力欄、選べる文字、`nextEvent` / `trackEvents`）へ、押した点の離すイベントを 1 回だけ直接返して戻る。
+/// - 追跡ループに入らない部品や非ブロッキング照会のみの部品には、押下と離上の間にランループ 1 周の境界を挟んで離すイベントを押した点で 1 回届ける。
+/// - 配送後に `NSApplication.nextEvent` の実装を元へ戻し、イベントキューへ離すイベントを残さない。
 final class WindowMouseDeliveryTests: OrbeTestCase {
   /// 中身を、タイトルバーの無い窓に載せ、画面外へ並べる。
   private func shown(_ content: NSView) -> NSWindow {
@@ -22,6 +16,16 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     holdUntilTestEnds(window)
     placeOffscreen(window)
     flush(window)
+    return window
+  }
+
+  /// `OrbeWindowFake` に載せて画面外へ並べる。
+  private func shownFake(_ content: NSView) -> OrbeWindowFake {
+    let window = OrbeWindowFake(
+      contentRect: content.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = content
+    holdUntilTestEnds(window)
+    placeOffscreen(window)
     return window
   }
 
@@ -53,24 +57,24 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
   /// 追跡ループに入らない部品を押すと、押下と離すイベントが 1 回ずつ、押した点で届く。
   func testClickingAPlainViewDeliversTheReleaseAtThePressedPoint() {
     final class Recorder: NSView {
-      var downs: [NSPoint] = []
-      var ups: [NSPoint] = []
-      override func mouseDown(with event: NSEvent) { downs.append(event.locationInWindow) }
-      override func mouseUp(with event: NSEvent) { ups.append(event.locationInWindow) }
+      var downs: [(NSPoint, Int)] = []
+      var ups: [(NSPoint, Int)] = []
+      override func mouseDown(with event: NSEvent) {
+        downs.append((event.locationInWindow, event.eventNumber))
+      }
+      override func mouseUp(with event: NSEvent) {
+        ups.append((event.locationInWindow, event.eventNumber))
+      }
     }
     let recorder = Recorder(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
-    // 窓は、キューを経た離すイベントの座標が置き換わって落ちたテスト（エディターの面）と同じ `OrbeWindowFake` にする。
-    let window = OrbeWindowFake(
-      contentRect: recorder.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    window.contentView = recorder
-    holdUntilTestEnds(window)
-    placeOffscreen(window)
+    let window = shownFake(recorder)
     let point = NSPoint(x: 150, y: 30)
 
     deliverClick(at: point, in: window)
 
-    XCTAssertEqual(recorder.downs, [point], "押下が押した点で 1 回届く")
-    XCTAssertEqual(recorder.ups, [point], "離すイベントが押した点で 1 回届く")
+    XCTAssertEqual(recorder.downs.map(\.0), [point], "押下が押した点で 1 回届く")
+    XCTAssertEqual(recorder.ups.map(\.0), [point], "離すイベントが押した点で 1 回届く")
+    XCTAssertEqual(recorder.downs.map(\.1), recorder.ups.map(\.1), "押下と離上で eventNumber が一致する")
     assertNoReleaseLeft()
   }
 
@@ -86,6 +90,169 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     deliverClick(at: NSPoint(x: host.bounds.midX, y: host.bounds.midY), in: window)
 
     XCTAssertTrue(inHost(), "押した文字が焦点を取る")
+    assertNoReleaseLeft()
+  }
+
+  /// `NSApp.nextEvent` でブロッキング待機する追跡ループが、押した点の離すイベントを 1 回だけ受け取り、
+  /// `mouseUp` が重複配送されない。
+  func testTrackingLoopReceivesReleaseAtPressedPointOnceWithoutDuplicateMouseUp() {
+    final class TrackingView: NSView {
+      var downNumber: Int?
+      var tracked: NSEvent?
+      var secondPoll: NSEvent?
+      var mouseUpCount = 0
+
+      override func mouseDown(with event: NSEvent) {
+        downNumber = event.eventNumber
+        tracked = NSApp.nextEvent(
+          matching: [.leftMouseUp, .leftMouseDragged], until: .distantFuture,
+          inMode: .eventTracking, dequeue: true)
+        secondPoll = NSApp.nextEvent(
+          matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: true)
+      }
+
+      override func mouseUp(with event: NSEvent) {
+        mouseUpCount += 1
+      }
+    }
+
+    let view = TrackingView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    let window = shownFake(view)
+    let point = NSPoint(x: 132, y: 44)
+
+    deliverClick(at: point, in: window)
+
+    XCTAssertEqual(view.tracked?.type, .leftMouseUp, "追跡ループが離すイベントを受け取る")
+    XCTAssertEqual(view.tracked?.locationInWindow, point, "追跡ループの離すイベントが押した点の窓座標を保つ")
+    XCTAssertEqual(view.tracked?.eventNumber, view.downNumber, "押下と離上で eventNumber が一致する")
+    XCTAssertNil(view.secondPoll, "消費済みの離すイベントは再供給されない")
+    XCTAssertEqual(view.mouseUpCount, 0, "追跡ループが消費した離すイベントは mouseUp へ重複配送されない")
+    assertNoReleaseLeft()
+  }
+
+  /// `NSWindow.trackEvents` による追跡ループでも、押した点の離すイベントを受け取って戻る。
+  func testWindowTrackEventsReceivesReleaseAtPressedPointWithoutDuplicateMouseUp() {
+    final class TrackEventsView: NSView {
+      var trackedPoint: NSPoint?
+      var mouseUpCount = 0
+
+      override func mouseDown(with event: NSEvent) {
+        window?.trackEvents(
+          matching: [.leftMouseUp, .leftMouseDragged], timeout: NSEvent.foreverDuration,
+          mode: .eventTracking
+        ) { next, stop in
+          if next?.type == .leftMouseUp {
+            self.trackedPoint = next?.locationInWindow
+            stop.pointee = true
+          }
+        }
+      }
+
+      override func mouseUp(with event: NSEvent) {
+        mouseUpCount += 1
+      }
+    }
+
+    let view = TrackEventsView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    let window = shownFake(view)
+    let point = NSPoint(x: 88, y: 26)
+
+    deliverClick(at: point, in: window)
+
+    XCTAssertEqual(view.trackedPoint, point, "trackEvents が押した点の離すイベントを受け取る")
+    XCTAssertEqual(view.mouseUpCount, 0, "trackEvents で消費済みなら mouseUp を重複配送しない")
+    assertNoReleaseLeft()
+  }
+
+  /// 非ブロッキング照会や `dequeue: false` では保留中の離すイベントを消費せず、押下後に `mouseUp` が届く。
+  func testNonBlockingNextEventQueriesDoNotConsumePendingRelease() {
+    final class PollingView: NSView {
+      var pastDequeue: NSEvent?
+      var nilDateDequeue: NSEvent?
+      var peekOnly: NSEvent?
+      var ups: [NSPoint] = []
+
+      override func mouseDown(with event: NSEvent) {
+        pastDequeue = NSApp.nextEvent(
+          matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+        nilDateDequeue = NSApp.nextEvent(
+          matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true)
+        peekOnly = NSApp.nextEvent(
+          matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false)
+      }
+
+      override func mouseUp(with event: NSEvent) {
+        ups.append(event.locationInWindow)
+      }
+    }
+
+    let view = PollingView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    let window = shownFake(view)
+    let point = NSPoint(x: 64, y: 52)
+
+    deliverClick(at: point, in: window)
+
+    XCTAssertNil(view.pastDequeue, "distantPast の照会では消費しない")
+    XCTAssertNil(view.nilDateDequeue, "期限 nil の照会では消費しない")
+    XCTAssertNil(view.peekOnly, "dequeue: false の照会では消費しない")
+    XCTAssertEqual(view.ups, [point], "未消費の離すイベントが押した点で 1 回届く")
+    assertNoReleaseLeft()
+  }
+
+  /// 配送の完了後に `NSApplication.nextEvent` の実装が元へ戻り、連続クリックの `eventNumber` が単調増加する。
+  func testNextEventImplementationRestoresAndEventNumbersIncrease() throws {
+    final class NumberRecorder: NSView {
+      var numbers: [Int] = []
+      override func mouseDown(with event: NSEvent) { numbers.append(event.eventNumber) }
+    }
+
+    let selector = #selector(NSApplication.nextEvent(matching:until:inMode:dequeue:))
+    let method = try XCTUnwrap(class_getInstanceMethod(NSApplication.self, selector))
+    let before = method_getImplementation(method)
+    let view = NumberRecorder(frame: NSRect(x: 0, y: 0, width: 120, height: 60))
+    let window = shownFake(view)
+
+    deliverClick(at: NSPoint(x: 40, y: 30), in: window)
+    let afterFirst = method_getImplementation(method)
+    deliverClick(at: NSPoint(x: 40, y: 30), in: window)
+    let afterSecond = method_getImplementation(method)
+
+    XCTAssertEqual(afterFirst, before, "1 回目の配送後に元の IMP へ戻る")
+    XCTAssertEqual(afterSecond, before, "2 回目の配送後に元の IMP へ戻る")
+    XCTAssertEqual(view.numbers.count, 2)
+    XCTAssertLessThan(view.numbers[0], view.numbers[1], "連続クリックで eventNumber が単調増加する")
+  }
+
+  /// 追跡ループに入らないクリックでは、押下と離上の間にランループ終了 observer（レイアウト更新）が走る。
+  func testPlainClickRunsLayoutPassBetweenDownAndUp() {
+    final class LayoutOrderView: NSView {
+      var trace: [String] = []
+
+      override func mouseDown(with event: NSEvent) {
+        trace.append("down")
+        needsLayout = true
+      }
+
+      override func layout() {
+        super.layout()
+        if trace.last == "down" {
+          trace.append("layout")
+        }
+      }
+
+      override func mouseUp(with event: NSEvent) {
+        trace.append("up")
+      }
+    }
+
+    let view = LayoutOrderView(frame: NSRect(x: 0, y: 0, width: 120, height: 60))
+    let window = shownFake(view)
+    flush(window)
+    view.trace.removeAll()
+
+    deliverClick(at: NSPoint(x: 40, y: 30), in: window)
+
+    XCTAssertEqual(view.trace, ["down", "layout", "up"], "押下の更新パスが離上より前に走る")
     assertNoReleaseLeft()
   }
 }

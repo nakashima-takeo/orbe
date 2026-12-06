@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 extension OrbeTestCase {
@@ -6,15 +7,13 @@ extension OrbeTestCase {
   /// 同じく見る。マウスは並んだ窓にしか届かないので、窓は `placeOffscreen` で並べておく。`clickCount` は何回目の押下か
   /// （2 ならダブルクリックの 2 回目）。イベントは今の時刻を持つ（SwiftUI のジェスチャーとホバーは時刻 0 のイベントを取りこぼす）。
   ///
-  /// 離すイベントは、押下を送る前にキューへ入れる。文字を扱う部品（入力欄、選べる文字）は、押下を受けると、離すイベントが
-  /// キューに来るまで待つマウスの追跡ループに入ることがある。窓を並べてランループを回した後の押下は、macOS 26 では入り、
-  /// macOS 27 では入らない。macOS 27 でも、作ってからランループを回していない窓への押下は入る（テストの足場の外の使い捨ての
-  /// テストで確かめた）。追跡ループに入った場合、離すイベントを後から送ると、押下を送った `sendEvent` が戻らない。追跡
-  /// ループが取らずにキューに残った離すイベントは、取り出して捨て、作った離すイベントそのものを配る。キューを経た離す
-  /// イベントは AppKit が作り直したもので、macOS 26 では窓の座標が画面の座標に置き換わっていることがあり、画面外に並べた
-  /// 窓では押した点から大きく外れて、SwiftUI のタップが成り立たない。追跡ループが取る離すイベントもキューを経るので、
-  /// macOS 26 では位置が押した点から外れている見込みがある（確かめていない）。文字の部品の押した位置に依る結果（キャレットの
-  /// 位置、選択の範囲）は、CI の macOS 26 で押した点と違いうる。
+  /// 押下の配送中に文字部品（入力欄、`.textSelection(.enabled)` の付いた選べる文字）が追跡ループへ入り、
+  /// `NSApplication.nextEvent(matching:until:inMode:dequeue:)` で離すイベントをブロッキング待機するときは、
+  /// その呼び出し口から作った離すイベントそのものを 1 回だけ直接返す（`PendingMouseRelease`）。
+  /// 追跡ループが消費しなかった場合は、本番の `NSApp.run()` と同じくランループ 1 周の境界（`pumpMainOnce`）を
+  /// 挟んでから同じ離すイベントを `NSApp.sendEvent` で配る（押下で生じた `CATransaction`・SwiftUI 更新を離上の前に反映させる）。
+  /// OS のイベントキューを経由させずに手元の `NSEvent` を渡すため、macOS 26 でキュー経由時に生じる
+  /// 離すイベントの欠落や画面外ウィンドウの座標置換を避けられる。
   /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数だけにする（`.swiftlint.yml` の `test_mouse_delivery`）。
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
@@ -33,13 +32,82 @@ extension OrbeTestCase {
         pressure: type == .leftMouseDown ? 1 : 0)!
     }
     let up = make(.leftMouseUp)
-    NSApp.postEvent(up, atStart: false)
-    NSApp.sendEvent(make(.leftMouseDown))
-    if NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
-      != nil
-    {
+    let consumed = PendingMouseRelease.whileSending(up) {
+      NSApp.sendEvent(make(.leftMouseDown))
+    }
+    if !consumed {
+      pumpMainOnce()
       NSApp.sendEvent(up)
     }
+  }
+}
+
+/// 押下の配送中だけ `NSApplication.nextEvent(matching:until:inMode:dequeue:)` を差し替え、
+/// 追跡ループのブロッキング待機に保留中の離すイベントを 1 回だけオンデマンド供給する。
+/// ライフサイクルは `FirstMouse`（`OffscreenWindowPlacement.swift`）と同じく参照カウントで復元する。
+private enum PendingMouseRelease {
+  private typealias NextEventIMP =
+    @convention(c) (AnyObject, Selector, UInt64, NSDate?, NSString?, Bool) -> NSEvent?
+  private typealias NextEventBlock =
+    @convention(block) (AnyObject, UInt64, NSDate?, NSString?, Bool) -> NSEvent?
+
+  private nonisolated(unsafe) static var depth = 0
+  private nonisolated(unsafe) static var original: IMP?
+  private nonisolated(unsafe) static var pending: NSEvent?
+
+  private static let selector = #selector(NSApplication.nextEvent(matching:until:inMode:dequeue:))
+
+  private static var method: Method {
+    class_getInstanceMethod(NSApplication.self, selector)!
+  }
+
+  /// `body` の実行中に `release` を供給可能にし、消費されたかを返す。
+  static func whileSending(_ release: NSEvent, body: () -> Void) -> Bool {
+    let previous = pending
+    pending = release
+    begin()
+    defer {
+      end()
+      pending = previous
+    }
+    body()
+    return pending == nil
+  }
+
+  private static func begin() {
+    depth += 1
+    guard depth == 1 else { return }
+    let selector = Self.selector
+    let originalIMP = method_getImplementation(method)
+    let originalFn = unsafeBitCast(originalIMP, to: NextEventIMP.self)
+    let block: NextEventBlock = { app, mask, expiration, mode, dequeue in
+      if let release = takeIfMatching(mask: mask, expiration: expiration, dequeue: dequeue) {
+        return release
+      }
+      return originalFn(app, selector, mask, expiration, mode, dequeue)
+    }
+    original = method_setImplementation(method, imp_implementationWithBlock(block))
+  }
+
+  private static func end() {
+    depth -= 1
+    guard depth == 0, let original else { return }
+    imp_removeBlock(method_setImplementation(method, original))
+    self.original = nil
+  }
+
+  private static func takeIfMatching(
+    mask: UInt64, expiration: NSDate?, dequeue: Bool
+  ) -> NSEvent? {
+    guard Thread.isMainThread,
+      let release = pending,
+      dequeue,
+      (mask & NSEvent.EventTypeMask.leftMouseUp.rawValue) != 0,
+      let expiration,
+      expiration.timeIntervalSinceNow > 0
+    else { return nil }
+    pending = nil
+    return release
   }
 }
 
