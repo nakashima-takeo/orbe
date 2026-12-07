@@ -174,6 +174,139 @@ extension DiffRowsTests {
     }
   }
 
+  /// 古い側（`HEAD`）が同じで新しい側が変わる作り直しで、異なる `segments` 間に見えている位置（折り返し段を含む）を
+  /// インライン・並列とも引き継ぐ。
+  func testLayeredAnchorCarriesPositionAcrossDifferentSegments() {
+    let head = "k0\na=1\nk2\nb=10\nk4\n"
+    let index = "k0\na=2\nk2\nb=20\nk4\n"
+    let workBefore = "k0\na=3\nk2\nb=10\nk4\n"
+    let before = mergeLayers(head, index, workBefore)
+    let after = mergeLayers(head, index, "x0\nx1\nx2\n" + workBefore)
+
+    let inline: [LineRow: LineRow] = [
+      LineRow(line: 0, segment: 1): LineRow(line: 3, segment: 1),
+      LineRow(line: 1, offset: -3, segment: 2): LineRow(line: 4, offset: -3, segment: 2),
+      LineRow(line: 1, offset: -2, segment: 2): LineRow(line: 4, offset: -2, segment: 2),
+      LineRow(line: 1, offset: -1, segment: 2): LineRow(line: 4, offset: -1, segment: 2),
+      LineRow(line: 1, segment: 2): LineRow(line: 4, segment: 2),
+      LineRow(line: 2, segment: 1): LineRow(line: 5, segment: 1),
+    ]
+    for (top, moved) in inline {
+      XCTAssertEqual(
+        carryLayered(top, from: before, to: after, side: false), moved,
+        "インライン異 segments 引き継ぎ: \(top)")
+    }
+    let side: [LineRow: LineRow] = [
+      LineRow(line: 0, segment: 1): LineRow(line: 3, segment: 1),
+      LineRow(line: 1, offset: -1, segment: 2): LineRow(line: 4, offset: -1, segment: 2),
+      LineRow(line: 1, segment: 2): LineRow(line: 4, segment: 2),
+      LineRow(line: 2, segment: 1): LineRow(line: 5, segment: 1),
+    ]
+    for (top, moved) in side {
+      XCTAssertEqual(
+        carryLayered(top, from: before, to: after, side: true), moved,
+        "並列異 segments 引き継ぎ: \(top)")
+    }
+  }
+
+  /// 余剰行の縮小・消滅や `Int.min` 境界では先頭へクランプして折り返し段を 0 に戻す。
+  func testLayeredAnchorClampsWhenExtraRunsShrinkOrVanish() {
+    let head = "k0\na=1\nk2\n"
+    let index = "k0\na=2\nk2\n"
+    let longSegs = mergeLayers(head, index, "k0\nw1\nw2\nw3\nw4\nk2\n")
+    let shortSegs = mergeLayers(head, index, "k0\nw1\nk2\n")
+
+    XCTAssertEqual(
+      carryLayered(LineRow(line: 1, offset: -2, segment: 3), from: longSegs, to: shortSegs),
+      LineRow(line: 1, offset: -2, segment: 0),
+      "余剰行縮小で超過した anchor.added は先頭余剰行へクランプし段 0 へ戻す")
+    XCTAssertEqual(
+      carryLayered(LineRow(line: 1, segment: 2), from: longSegs, to: shortSegs),
+      LineRow(line: 1, offset: -2, segment: 0),
+      "余剰行縮小で収まらない文書行も先頭余剰行の段 0 へクランプ")
+    XCTAssertEqual(
+      carryLayered(LineRow(line: 1, offset: -2, segment: 3), from: longSegs, to: []),
+      LineRow(line: 2, segment: 0),
+      "余剰行が消滅（total == 0）したら対応する HEAD 行の段 0 へ落ちる")
+    XCTAssertEqual(
+      DiffRows.layeredAnchor(
+        at: LineRow(line: 1, offset: .min, segment: 3), longSegs, side: false),
+      DiffRows.Anchor(line: 1, added: 0, segment: 0),
+      "top.offset == .min でもオーバーフローせず先頭差し込み行・段 0 へクランプ")
+    XCTAssertEqual(
+      DiffRows.layeredLineRow(
+        of: DiffRows.Anchor(line: 2, added: .min, segment: 3), shortSegs, side: false),
+      LineRow(line: 1, offset: -2, segment: 0),
+      "anchor.added == .min でもオーバーフローせず先頭余剰行・段 0 へクランプ")
+  }
+
+  private func mergeLayers(_ head: String?, _ index: String?, _ work: String?)
+    -> [DiffLayers.Segment]
+  {
+    DiffLayers.merge(
+      staged: DiffRows.hunks(
+        old: head.map(TextRope.init), new: index.map(TextRope.init), limit: EditorDiff.hunkLimit),
+      unstaged: DiffRows.hunks(
+        old: index.map(TextRope.init), new: work.map(TextRope.init), limit: EditorDiff.hunkLimit))
+  }
+
+  private func carryLayered(
+    _ top: LineRow, from: [DiffLayers.Segment], to: [DiffLayers.Segment], side: Bool = false
+  ) -> LineRow {
+    DiffRows.layeredLineRow(of: DiffRows.layeredAnchor(at: top, from, side: side), to, side: side)
+  }
+
+  /// 3 層インラインの `layeredOldLines` が、差し込み先頭（`top.offset < 0`）・複数 `runs`（畳み分断）・
+  /// 最初の `run` より上の帯先頭・`runs: []`（全削除 `MD` の途中と `offset: .min`）を正しく `HEAD` 行へ写す。
+  func testLayeredOldLinesHandlesEmptyRunsMultipleRunsAndNegativeOffset() {
+    let head = "c0\na=1\nc1\nb=10\nc2\n"
+    let index = "c0\na=2\nc1\nb=20\nc2\n"
+    let work = "c0\na=3\nc1\nb=10\nc2\n"
+    let segments = DiffLayers.merge(
+      staged: DiffRows.hunks(
+        old: TextRope(head), new: TextRope(index), limit: EditorDiff.hunkLimit),
+      unstaged: DiffRows.hunks(
+        old: TextRope(index), new: TextRope(work), limit: EditorDiff.hunkLimit))
+
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 1, offset: -3), runs: [1...4], count: 3, segments),
+      [1...4], "上段 HEAD 削除行（offset -3）から始まる")
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 1, offset: -2), runs: [1...4], count: 3, segments),
+      [2...5], "上段 index 追加行（offset -2）は次の HEAD 行から始まる")
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 1, offset: -9), runs: [1...4], count: 3, segments),
+      [1...4], "差し込み上端を超えた負の offset は先頭 HEAD 行で止まる")
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 0), runs: [0...0, 3...4], count: 3, segments),
+      [0...2, 4...5], "畳みで分断された複数 runs は区間ごとの下の削除行を含めて HEAD 行へ写す")
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 0), runs: [2...4], count: 3, segments),
+      [2...5], "先頭が最初の run より上なら最初の run の先頭から写す")
+
+    // 全行削除 MD（runs: []）: 末尾の空行が HEAD/index で共通のため、
+    // 上段（HEAD 200 + index 200 + 共通空行 1）+ 下段（index 201）= 602 差し込み行。
+    let mdHead = (0..<200).map { "h\($0)" }.joined(separator: "\n") + "\n"
+    let mdIndex = (0..<200).map { "i\($0)" }.joined(separator: "\n") + "\n"
+    let mdSegs = DiffLayers.merge(
+      staged: DiffRows.hunks(
+        old: TextRope(mdHead), new: TextRope(mdIndex), limit: EditorDiff.hunkLimit),
+      unstaged: DiffRows.hunks(old: TextRope(mdIndex), new: nil, limit: EditorDiff.hunkLimit))
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 0, offset: -502), runs: [], count: 40, mdSegs),
+      [100...140], "runs: [] の途中（HEAD 100 付近）は見えている HEAD 削除行から返す")
+    XCTAssertEqual(
+      DiffRows.layeredOldLines(
+        from: LineRow(line: 0, offset: .min), runs: [], count: 40, mdSegs),
+      [0...40], "runs: [] の先頭（offset: .min）は HEAD 0 から返す")
+  }
+
   /// `SurfaceRows` に並ぶ全行（差し込み行＋文書行）が `layeredAnchor` ↔ `layeredLineRow` で厳密に往復一致し、
   /// 錨の `(line, added)` が上から下へ狭義単調増加することを検証する。
   private func assertEveryRowRoundTrips(

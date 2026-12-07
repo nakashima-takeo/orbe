@@ -13,7 +13,7 @@ extension DiffRowsTests {
       old: a.map(TextRope.init), new: b.map(TextRope.init), limit: EditorDiff.hunkLimit)
   }
 
-  /// 3 層インライン——重なり ①〜④・複数行部分重なり・`AM`・`AD`・`DU`・`MD` で帯順・出どころ・番号有無・スタイル・文脈復帰が正しい。
+  /// 3 層インライン——重なり ①〜③ で帯順・出どころ・番号有無・スタイル・文脈復帰が正しい。
   func testLayeredInlineBuildsStepBandsSourcesAndStyles() {
     let head = "k0\nlet a = 1\nk2\nlet b = 10\nk4\nk5\n"
     let index = "k0\nlet a = 2\nk2\nlet b = 20\nk4\nprint()\nk5\n"
@@ -172,9 +172,9 @@ extension DiffRowsTests {
       [0...4])
   }
 
-  /// 複数行部分重なり（内部文脈行のスタイルと番号有無）・`DU`・`AD`・畳み（`DiffFolds`）共存でインライン並びが正しい。
+  /// 複数行部分重なり（上段・下段それぞれの内部文脈行のスタイルと番号有無）・`DU`・`AD`・畳み（`DiffFolds`）共存でインライン並びが正しい。
   func testLayeredInlineCoversMultiLineContextDUADAndFolds() {
-    // 複数行部分重なり: 上段は s1..s4 全体が変更、下段は S2・S3 が未変更文脈行（stepUnstagedContext, otherNumber: nil）
+    // 複数行部分重なり（下段内部文脈行）: 上段は s1..s4 全体が変更、下段は S2・S3 が未変更文脈行（stepUnstagedContext, otherNumber: nil）
     let head = "h0\ns1\ns2\ns3\ns4\nh5\n"
     let index = "h0\nS1\nS2\nS3\nS4\nh5\n"
     let work = "h0\nW1\nS2\nS3\nW4\nh5\n"
@@ -202,6 +202,9 @@ extension DiffRowsTests {
     XCTAssertEqual(duLines.count, 1, "DU は上段の HEAD 削除行ブロックのみ")
     XCTAssertTrue(duLines[0].allSatisfy { $0.source == 0 && $0.showsNumber })
 
+    assertUpperStepContextInline()
+    assertADInline()
+
     // 畳み共存: ②元に戻す（行 10）と ③足して消す（境 25）の前後 3 行を残して未変更区間が畳まれる
     let base = (0..<40).map { "line\($0)" }
     var idx = base
@@ -221,8 +224,58 @@ extension DiffRowsTests {
     XCTAssertEqual(foldedRows.folds[1], 14..<22, "変更 10 の後 3 行と境 25 の前 3 行は残る")
   }
 
+  /// 上段内部文脈行（`stepStagedContext`）: 2 つのステージ済みハンクが 1 つの未ステージハンクに包含され、
+  /// ハンク間と末尾の未変更 HEAD 行が `source: 0, showsNumber: true` で並ぶ。
+  private func assertUpperStepContextInline() {
+    let head = "h0\ns1\nk2\ns3\nk4\nh5\n"
+    let index = "h0\nS1\nk2\nS3\nk4\nh5\n"
+    let work = "h0\nW1\nW2\nW3\nW4\nh5\n"
+    let segs = DiffLayers.merge(
+      staged: layeredHunks(head, index), unstaged: layeredHunks(index, work))
+    let rows = DiffRows.layeredInline(segs, new: DiffRows.Side(TextRope(work)))
+    let at1 = rows.insertions.filter { $0.line == 1 }
+    XCTAssertEqual(at1.count, 4, "stagedCap / 上段行 / unstagedCap / 下段 index 削除")
+    if case .lines(let stagedLines) = at1[1].content {
+      XCTAssertEqual(
+        stagedLines,
+        [
+          InsertedLine(line: 1, source: 0, showsNumber: true, style: DiffStyle.stepStagedRemoved),
+          InsertedLine(line: 1, source: 1, showsNumber: false, style: DiffStyle.stepStagedAdded),
+          InsertedLine(line: 2, source: 0, showsNumber: true, style: DiffStyle.stepStagedContext),
+          InsertedLine(line: 3, source: 0, showsNumber: true, style: DiffStyle.stepStagedRemoved),
+          InsertedLine(line: 3, source: 1, showsNumber: false, style: DiffStyle.stepStagedAdded),
+          InsertedLine(line: 4, source: 0, showsNumber: true, style: DiffStyle.stepStagedContext),
+        ], "上段のハンク間と末尾の未変更 HEAD 行が stepStagedContext・番号ありで並ぶ")
+    } else {
+      XCTFail("上段の差し込み行")
+    }
+  }
+
+  /// `AD`: HEAD と作業ツリーが共に不在で、上段に index 追加・下段に index 削除の 2 ステップが並ぶ。
+  private func assertADInline() {
+    let segs = DiffLayers.merge(
+      staged: layeredHunks(nil, "a0\na1\n"), unstaged: layeredHunks("a0\na1\n", nil))
+    let rows = DiffRows.layeredInline(segs, new: DiffRows.Side(nil))
+    XCTAssertEqual(rows.spans, [], "AD は作業ツリー不在なので span なし")
+    let added = (0..<3).map {
+      InsertedLine(line: $0, source: 1, showsNumber: false, style: DiffStyle.stepStagedAdded)
+    }
+    let removed = (0..<3).map {
+      InsertedLine(line: $0, source: 1, showsNumber: false, style: DiffStyle.stepUnstagedRemoved)
+    }
+    XCTAssertEqual(
+      rows.insertions,
+      [
+        RowInsertion(line: 0, content: .rowBand(DiffStepBand.stagedCap)),
+        RowInsertion(line: 0, content: .lines(added)),
+        RowInsertion(line: 0, content: .rowBand(DiffStepBand.unstagedCap)),
+        RowInsertion(line: 0, content: .lines(removed)),
+        RowInsertion(line: 0, content: .rowBand(DiffStepBand.blockEnd)),
+      ], "AD は上段に index 追加・下段に index 削除（source: 1, showsNumber: false）が並ぶ")
+  }
+
   /// 折り返しが生じる狭幅で左右の面を本物の対（`MetalSurfaceStack` `.pair`）に載せても、
-  /// 複数行部分重なり・`AM` で左右の帯 y 座標と後続文脈行の y 座標が 1 対 1 一致する。
+  /// 複数行部分重なりで左右の帯 y 座標と後続文脈行の y 座標が 1 対 1 一致する。
   func testLayeredSideWithPartnerAndWrappingAlignsBandsAndContext() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let long = (0..<30).map { "token\($0)" }.joined(separator: " ")
