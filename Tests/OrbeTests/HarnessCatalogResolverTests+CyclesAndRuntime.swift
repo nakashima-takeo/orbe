@@ -302,6 +302,57 @@ extension HarnessCatalogResolverTests {
       potByName["r2"]?.diagnostics.first?.code, .potentialRoleCycle(["r2", "u", "r2"]))
   }
 
+  /// 循環診断のコード配列とメッセージはともに最小回転で統一され、先頭ノードが診断上限で
+  /// BFS 対象外になっても他ノードの回転が変わらず、表示ラベルは制御文字・Bidi 文字が無害化される。
+  func testCycleDiagnosticsUseCanonicalRotationAndSanitizedLabels() {
+    let cap = HarnessFileConfinement.Limits.maxEntryDiagnostics
+    let warn64 = (0..<cap).map {
+      HarnessCatalogDiagnostic.warning(
+        .duplicateReference(key: "allowed-skills", name: "s\($0)"), "w")
+    }
+    let r1Full = HarnessRawRoleEntry(
+      name: "r1", source: .repository, filePath: "/tmp/r1.md",
+      description: "d", body: "b", allowedSkills: [], allowedRoles: ["r2"],
+      digestSHA256: Self.d1, diagnostics: warn64)
+    let potential = HarnessCatalogResolver.resolve(
+      input: .init(
+        repositoryTarget: Self.repoTarget,
+        repositoryRoles: [
+          r1Full,
+          rawRole("r2", source: .repository, roles: ["r3"], digest: Self.d1),
+          rawRole("r3", source: .repository, roles: ["r1"], digest: Self.d1),
+        ]),
+      config: .emptyAvailable)
+    let potByName = Dictionary(uniqueKeysWithValues: potential.full.roles.map { ($0.name, $0) })
+    for name in ["r2", "r3"] {
+      let diag = potByName[name]?.diagnostics.first
+      XCTAssertEqual(diag?.code, .potentialRoleCycle(["r1", "r2", "r3", "r1"]), name)
+      XCTAssertEqual(
+        diag?.message,
+        "信頼すると allowed-roles に循環参照が生じる可能性があります（r1 → r2 → r3 → r1）。", name)
+    }
+
+    let rawA = "a\u{0007}\u{202E}1"
+    let rawB = "b\t2"
+    let rawC = "c\n3"
+    let active = HarnessCatalogResolver.resolve(
+      input: .init(userRoles: [
+        rawRole(rawA, source: .user, roles: [rawB]),
+        rawRole(rawB, source: .user, roles: [rawA, rawC]),
+        rawRole(rawC, source: .user, roles: [rawB]),
+      ]),
+      config: .emptyAvailable)
+    let byName = Dictionary(uniqueKeysWithValues: active.full.roles.map { ($0.name, $0) })
+    XCTAssertEqual(byName[rawA]?.diagnostics.first?.code, .roleCycle([rawA, rawB, rawA]))
+    XCTAssertEqual(
+      byName[rawA]?.diagnostics.first?.message,
+      "allowed-roles に循環参照があります（a1 → b 2 → a1）。")
+    XCTAssertEqual(byName[rawC]?.diagnostics.first?.code, .roleCycle([rawB, rawC, rawB]))
+    XCTAssertEqual(
+      byName[rawC]?.diagnostics.first?.message,
+      "allowed-roles に循環参照があります（b 2 → c 3 → b 2）。")
+  }
+
   private func assertStartAvailable(
     _ result: HarnessStartRoleResolution, role: HarnessRoleIdentity, skill: String?,
     file: StaticString = #filePath, line: UInt = #line
