@@ -291,7 +291,10 @@ final class WindowController: NSObject, NSWindowDelegate {
         self.recordSessionEvent(transition, of: tab)
       }
     case .harness(let body):
-      body.hostView.isHostOverlayPresented = { [weak self] in self?.model.overlay != .none }
+      body.hostView.isHostOverlayPresented = { [weak self] in
+        guard let self else { return false }
+        return self.model.overlay != .none
+      }
       body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
     }
     return tab

@@ -85,8 +85,8 @@ extension HarnessTabShellTests {
     XCTAssertFalse(host.ownsKeyRouting)
   }
 
-  /// [バグ疑い・致命] 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
-  /// 単一降下ゲート・IME 変換中保護・`⌘E` / `.block` 裁定が機能すべき。
+  /// 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
+  /// 単一降下ゲート・IME 変換中保護・`⌘E` / `.block` 裁定が機能する。
   func testWindowKeyRoutingSingleDescentIMEProtectionAndOverlayGuard() throws {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeHarnessWindow(
@@ -100,22 +100,17 @@ extension HarnessTabShellTests {
     host.focusTarget = { editor }
     host.focus(in: window)
 
-    let reason =
-      "WindowController.swift:294 の self?.model.overlay != .none が Optional.none と推論され、"
-      + "isHostOverlayPresented() が常に true となり ownsKeyRouting が全滅する"
-    XCTExpectFailure(reason) {
-      XCTAssertTrue(host.ownsKeyRouting, "overlay なし＋焦点ありなら ownsKeyRouting == true")
-      editor.setMarkedText(
-        "へんかん", selectedRange: NSRange(location: 4, length: 0),
-        replacementRange: NSRange(location: NSNotFound, length: 0))
-      XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "変換中は ⌘B を横取りしない")
-      XCTAssertEqual(wc.browserMode, .closed)
-      editor.unmarkText()
+    XCTAssertTrue(host.ownsKeyRouting, "overlay なし＋焦点ありなら ownsKeyRouting == true")
+    editor.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "変換中は ⌘B を横取りしない")
+    XCTAssertEqual(wc.browserMode, .closed)
+    editor.unmarkText()
 
-      XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は block 消費する")
-      XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
-      XCTAssertTrue(tab.group.view.isEditorOpen)
-    }
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は block 消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
+    XCTAssertTrue(tab.group.view.isEditorOpen)
   }
 
   /// ハーネス単独連が content に載ってエディター開閉でき、全面ブラウザの Peek 直下表示が `.harness`、
