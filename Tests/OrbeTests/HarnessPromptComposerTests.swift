@@ -15,7 +15,7 @@ import XCTest
 final class HarnessPromptComposerTests: OrbeTestCase {
   private static let wsId = UUID(uuidString: "33333333-3333-4333-8333-333333333333")!
 
-  /// 実行時合成とプレビューの完全一致、固定追記順、改行正規化/トリム、symlink 重複非排除、
+  /// 実行時合成とプレビューの完全一致、固定追記順、改行正規化/トリム、
   /// および空層・非 git・`workspaceId == nil`・DB 利用不可時の省略を守る。
   func testRuntimeAndPreviewMatchOrderHeadingsAndOmitEmptyLayers() throws {
     let fx = try makeFullFixture()
@@ -263,6 +263,60 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       XCTAssertTrue(isolated.text.contains("ws-ok"))
       XCTAssertTrue(isolated.text.contains("ok-skill"), "ユーザー層は維持")
     }
+  }
+
+  /// プレビューの利用不可理由は `full` ビュー基準で定義不正優先・被上書き・自層不完全・不在を出し分ける。
+  func testPreviewUnavailableRoleReasonsFollowFullViewPriority() throws {
+    let base = TestScratch.caseDir.appendingPathComponent("preview-reasons", isDirectory: true)
+    let userRoot = base.appendingPathComponent("home", isDirectory: true)
+    let repo = base.appendingPathComponent("repo", isDirectory: true)
+    try writeRole(
+      at: userRoot.appendingPathComponent("roles/over.md"), yaml: "description: u\n", body: "u")
+    try writeRole(
+      at: repo.appendingPathComponent(".orbe/roles/over.md"), yaml: "description: r\n", body: "r")
+    try Data("broken".utf8).write(to: repo.appendingPathComponent(".orbe/roles/bad.md"))
+
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let seed = HarnessCatalogLoader.load(
+      userRoot: userRoot, repositoryPath: repo.path, workspaceId: nil, configStore: store)
+    let scope = try XCTUnwrap(seed.full.repositoryTarget?.scope)
+    let overDigest = try XCTUnwrap(
+      seed.full.roles.first { $0.identity == .init(name: "over", source: .repository) }?
+        .digestSHA256)
+    try store.setTrust(scope: scope, kind: .role, name: "over", digestSHA256: overDigest)
+
+    let badPreview = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(.init(name: "bad", source: .repository)),
+      tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil,
+      userRoot: userRoot, configStore: store)
+    XCTAssertEqual(
+      badPreview.roleUnavailableReason,
+      "リポジトリ層の役割「bad」は定義が不正なため利用できません。", "未信頼かつ構文不正でも定義不正優先")
+
+    let overriddenPreview = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(.init(name: "over", source: .user)),
+      tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil,
+      userRoot: userRoot, configStore: store)
+    XCTAssertEqual(
+      overriddenPreview.roleUnavailableReason,
+      "ユーザー層の役割「over」は信頼済みリポジトリ定義で上書きされているため現在無効です。")
+
+    let incompleteRepo = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(.init(name: "ghost", source: .repository)),
+      tabCwd: "relative/bad", workspaceRootPath: repo.path, workspaceId: nil,
+      userRoot: userRoot, configStore: store)
+    XCTAssertEqual(
+      incompleteRepo.roleUnavailableReason,
+      "リポジトリ層の役割「ghost」はリポジトリ層の読み込みが不完全なため利用できません。")
+
+    let missingUser = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(.init(name: "ghost", source: .user)),
+      tabCwd: "relative/bad", workspaceRootPath: repo.path, workspaceId: nil,
+      userRoot: userRoot, configStore: store)
+    XCTAssertEqual(
+      missingUser.roleUnavailableReason,
+      "ユーザー層の役割「ghost」が見つかりません。", "反対層の不完全を誤報しない")
   }
 }
 

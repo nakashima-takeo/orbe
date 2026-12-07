@@ -46,6 +46,28 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(catalog.full.untrustedSkillCount, 2, "信頼操作待ち（canTrust）のみを数える")
     XCTAssertEqual(catalog.full.invalidSkillCount, 1, "不正な定義は invalidSkillCount へ分離する")
 
+    let roleInput = HarnessRawCatalogInput(
+      repositoryTarget: Self.repoTarget,
+      repositoryRoles: [
+        rawRole("r-wait", source: .repository, digest: Self.d1),
+        HarnessRawRoleEntry(
+          name: "r-nodigest-saved", source: .repository, filePath: "/tmp/r1.md",
+          description: nil, body: nil, allowedSkills: [], allowedRoles: [],
+          digestSHA256: nil, diagnostics: [.error(.unreadable, "io")]),
+        HarnessRawRoleEntry(
+          name: "r-nodigest-new", source: .repository, filePath: "/tmp/r2.md",
+          description: nil, body: nil, allowedSkills: [], allowedRoles: [],
+          digestSHA256: nil, diagnostics: [.error(.unreadable, "io")]),
+      ])
+    let roleCatalog = HarnessCatalogResolver.resolve(
+      input: roleInput,
+      config: config(trust: [.init(kind: .role, name: "r-nodigest-saved", digest: Self.d1)]))
+    let rolesByName = Dictionary(uniqueKeysWithValues: roleCatalog.full.roles.map { ($0.name, $0) })
+    XCTAssertEqual(rolesByName["r-nodigest-saved"]?.untrustedReason, .digestUnavailable)
+    XCTAssertEqual(rolesByName["r-nodigest-new"]?.untrustedReason, .digestUnavailable)
+    XCTAssertEqual(roleCatalog.full.untrustedRoleCount, 1)
+    XCTAssertEqual(roleCatalog.full.invalidRoleCount, 2)
+
     let unavailable = HarnessCatalogResolver.resolve(
       input: input, config: .unavailable(reason: "locked"))
     let lockedEntry = unavailable.full.skills.first { $0.name == "trusted-ok" }

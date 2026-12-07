@@ -70,6 +70,7 @@ final class HarnessCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(catalog.full.skills.map(\.name), ["broken-skill", "dot-skill"])
     XCTAssertEqual(catalog.full.skills[0].diagnostics.first?.code, .brokenSymlink)
     XCTAssertNil(catalog.full.skills[1].digestSHA256, "ユーザー層は digest nil")
+    XCTAssertNil(catalog.full.roles.first?.digestSHA256, "ユーザー層役割も digest nil")
   }
 
   /// リポジトリ層の symlink コンテナ拒否（`skills`/`roles` 独立）・`name` 不一致のキー隔離・不正パスを守る。
@@ -252,15 +253,15 @@ final class HarnessCatalogLoaderTests: OrbeTestCase {
     XCTAssertTrue(catalog.full.userRolesIncomplete)
   }
 
-  private func writeSkill(at dir: URL, name: String, body: String = "body") throws {
+  func writeSkill(at dir: URL, name: String, body: String = "body") throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try Data("---\nname: \(name)\ndescription: desc\n---\n\(body)\n".utf8)
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  private func writeRole(at file: URL, description: String) throws {
+  func writeRole(at file: URL, description: String, yamlExtra: String = "") throws {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("---\ndescription: \(description)\n---\n".utf8).write(to: file)
+    try Data("---\ndescription: \(description)\n\(yamlExtra)---\n".utf8).write(to: file)
   }
 }

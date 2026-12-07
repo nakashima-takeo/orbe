@@ -115,16 +115,24 @@ extension HarnessCatalogResolverTests {
     XCTAssertTrue(isAvailable(userOnly.resolveSkill(name: "ok-skill", callerRole: leadUser)))
     XCTAssertTrue(isAvailable(userOnly.resolveRoleForResume(workerUser, callerRole: leadUser)))
     XCTAssertFalse(isAvailable(userOnly.resolveSkill(name: "other-skill", callerRole: leadUser)))
-    XCTAssertFalse(
-      isAvailable(
-        userOnly.resolveSkill(
-          name: "ok-skill", callerRole: .init(name: "lead", source: .repository))))
-    if case .roleUnavailable = userOnly.resolveRoleForStart(
-      name: "held-role", skillName: nil, callerRole: leadUser)
-    {
-    } else {
-      XCTFail("保留中役割の起動は拒否")
-    }
+    XCTAssertFalse(isAvailable(userOnly.resolveSkill(name: "held-skill", callerRole: leadUser)))
+    let leadRepo = HarnessRoleIdentity(name: "lead", source: .repository)
+    XCTAssertFalse(isAvailable(userOnly.resolveSkill(name: "ok-skill", callerRole: leadRepo)))
+    XCTAssertFalse(isAvailable(userOnly.resolveRoleForResume(workerUser, callerRole: leadRepo)))
+    assertRoleUnavailable(
+      userOnly.resolveRoleForStart(name: "worker", skillName: nil, callerRole: leadRepo))
+    assertRoleUnavailable(
+      userOnly.resolveRoleForStart(name: "unlisted", skillName: nil, callerRole: leadUser))
+    assertStartAvailable(
+      userOnly.resolveRoleForStart(name: "worker", skillName: nil, callerRole: leadUser),
+      role: workerUser, skill: nil)
+    assertStartAvailable(
+      userOnly.resolveRoleForStart(name: "worker", skillName: "ok-skill", callerRole: leadUser),
+      role: workerUser, skill: "ok-skill")
+    assertSkillUnavailable(
+      userOnly.resolveRoleForStart(name: "worker", skillName: "other-skill", callerRole: leadUser))
+    assertRoleUnavailable(
+      userOnly.resolveRoleForStart(name: "held-role", skillName: nil, callerRole: leadUser))
     XCTAssertFalse(
       isAvailable(
         userOnly.resolveRoleForResume(
@@ -164,8 +172,10 @@ extension HarnessCatalogResolverTests {
         rawSkill("other-skill", source: .user, digest: nil),
       ],
       userRoles: [
-        rawRole("lead", source: .user, skills: ["ok-skill"], roles: ["worker", "held-role"]),
+        rawRole(
+          "lead", source: .user, skills: ["ok-skill", "held-skill"], roles: ["worker", "held-role"]),
         rawRole("worker", source: .user, skills: ["ok-skill"]),
+        rawRole("unlisted", source: .user),
       ],
       repositorySkills: [rawSkill("held-skill", source: .repository, digest: Self.d1)],
       repositoryRoles: [
@@ -173,6 +183,164 @@ extension HarnessCatalogResolverTests {
           "worker", source: .repository, skills: ["ok-skill", "held-skill"], digest: Self.d1),
         rawRole("held-role", source: .repository, digest: Self.d1),
       ])
+  }
+
+  /// 層別 `RejectionIndex` が反対層の未信頼・不完全を誤報せず、保留継続と同名 2 層競合の理由を正しく出す。
+  func testRuntimeViewIsolatesLayerReasonsAndFormatsSourceConflicts() {
+    let leadRepo = HarnessRoleIdentity(name: "lead", source: .repository)
+    let workerUser = HarnessRoleIdentity(name: "worker", source: .user)
+    let workerRepo = HarnessRoleIdentity(name: "worker", source: .repository)
+    let goneUser = HarnessRoleIdentity(name: "gone", source: .user)
+
+    let rt = HarnessCatalogResolver.resolve(
+      input: .init(
+        repositoryTarget: Self.repoTarget,
+        userRoles: [rawRole("worker", source: .user)],
+        repositoryRoles: [
+          rawRole("lead", source: .repository, roles: ["worker", "gone"], digest: Self.d1),
+          rawRole("worker", source: .repository, digest: Self.d1),
+          rawRole("gone", source: .repository, digest: Self.d1),
+        ],
+        repositoryRolesIncomplete: true),
+      config: config(trust: [.init(kind: .role, name: "lead", digest: Self.d1)])
+    ).runtime
+
+    XCTAssertEqual(
+      unavailableReason(rt.resolveRoleForResume(goneUser, callerRole: nil)),
+      "ユーザー層の役割「gone」が見つかりません。", "反対層の未信頼・不完全を誤報しない")
+    XCTAssertEqual(
+      unavailableReason(rt.resolveRoleForResume(goneUser, callerRole: leadRepo)),
+      "ユーザー層の役割「gone」が見つかりません。", "削除済みユーザー役割にリポジトリ未信頼を誤報しない")
+    XCTAssertEqual(
+      unavailableReason(rt.resolveRoleForResume(workerUser, callerRole: leadRepo)),
+      "ユーザー層の役割「worker」は、リポジトリ定義が未信頼のため保留中であり継続できません。")
+    let repoConflict = unavailableReason(rt.resolveRoleForResume(workerRepo, callerRole: nil))
+    XCTAssertEqual(
+      repoConflict,
+      "リポジトリ層の役割「worker」は未信頼のため利用できません。ユーザー層定義への切り替えは禁止されています。")
+
+    let badUserRole = HarnessRawRoleEntry(
+      name: "worker", source: .user, filePath: "/tmp/u.md",
+      description: nil, body: nil, allowedSkills: [], allowedRoles: [],
+      digestSHA256: nil, diagnostics: [.error(.invalidSyntax, "bad")])
+    let userOverridden = HarnessCatalogResolver.resolve(
+      input: .init(
+        repositoryTarget: Self.repoTarget,
+        userRoles: [badUserRole],
+        repositoryRoles: [rawRole("worker", source: .repository, digest: Self.d1)]),
+      config: config(trust: [.init(kind: .role, name: "worker", digest: Self.d1)])
+    ).runtime
+    XCTAssertEqual(
+      unavailableReason(userOverridden.resolveRoleForResume(workerUser, callerRole: nil)),
+      "ユーザー層の役割「worker」は定義が不正なため利用できません。信頼済みリポジトリ定義で上書きされています。")
+  }
+
+  /// 診断上限（64 件）では `annotatePotentialCycles` が空き時のみ警告追記し、
+  /// 64 件満杯でも `.error` 昇格・`validity` 反転しない一方、未知参照超過は `.invalid` 化する。
+  func testDiagnosticCapKeepsPotentialCycleNonErrorAndCapsUnknownRefs() {
+    let cap = HarnessFileConfinement.Limits.maxEntryDiagnostics
+    let warn63 = (0..<(cap - 1)).map {
+      HarnessCatalogDiagnostic.warning(
+        .duplicateReference(key: "allowed-skills", name: "s\($0)"), "w")
+    }
+    let warn64 = warn63 + [.warning(.duplicateReference(key: "allowed-skills", name: "last"), "w")]
+    let r63 = HarnessRawRoleEntry(
+      name: "r63", source: .repository, filePath: "/tmp/r63.md",
+      description: "d", body: "b", allowedSkills: [], allowedRoles: ["u63"],
+      digestSHA256: Self.d1, diagnostics: warn63)
+    let r64 = HarnessRawRoleEntry(
+      name: "r64", source: .repository, filePath: "/tmp/r64.md",
+      description: "d", body: "b", allowedSkills: [], allowedRoles: ["u64"],
+      digestSHA256: Self.d1, diagnostics: warn64)
+    let rUnknown = HarnessRawRoleEntry(
+      name: "r-unk", source: .user, filePath: "/tmp/ru.md",
+      description: "d", body: "b", allowedSkills: ["missing"], allowedRoles: [],
+      digestSHA256: nil, diagnostics: warn64)
+
+    let catalog = HarnessCatalogResolver.resolve(
+      input: .init(
+        repositoryTarget: Self.repoTarget,
+        userRoles: [
+          rawRole("u63", source: .user, roles: ["r63"]),
+          rawRole("u64", source: .user, roles: ["r64"]),
+          rUnknown,
+        ],
+        repositoryRoles: [r63, r64]),
+      config: .emptyAvailable)
+    let byName = Dictionary(uniqueKeysWithValues: catalog.full.roles.map { ($0.name, $0) })
+
+    XCTAssertEqual(byName["r63"]?.validity, .valid)
+    XCTAssertEqual(byName["r63"]?.canTrust, true)
+    XCTAssertEqual(byName["r63"]?.diagnostics.count, cap)
+    if case .potentialRoleCycle = byName["r63"]?.diagnostics.last?.code {
+    } else {
+      XCTFail("63 件時は 64 件目として potentialRoleCycle 警告を追記")
+    }
+
+    XCTAssertEqual(byName["r64"]?.validity, .valid, "64 件満杯でも予測循環で invalid 化しない")
+    XCTAssertEqual(byName["r64"]?.canTrust, true)
+    XCTAssertEqual(byName["r64"]?.diagnostics.count, cap)
+    XCTAssertTrue(byName["r64"]?.diagnostics.allSatisfy { $0.severity == .warning } == true)
+
+    XCTAssertEqual(byName["r-unk"]?.validity, .invalid)
+    XCTAssertEqual(byName["r-unk"]?.diagnostics.count, cap)
+    XCTAssertEqual(byName["r-unk"]?.diagnostics.last?.code, .diagnosticLimitExceeded)
+  }
+
+  /// 合体 SCC（`a <-> b` と `b <-> c`）で各ノードへ自身を含む最短単純閉路が報告される。
+  func testMergedSCCReportsShortestCycleContainingEachNode() {
+    let figure8 = [
+      rawRole("a", source: .user, roles: ["b"]),
+      rawRole("b", source: .user, roles: ["a", "c"]),
+      rawRole("c", source: .user, roles: ["b"]),
+    ]
+    let active = HarnessCatalogResolver.resolve(
+      input: .init(userRoles: figure8), config: .emptyAvailable)
+    let activeByName = Dictionary(uniqueKeysWithValues: active.full.roles.map { ($0.name, $0) })
+    XCTAssertEqual(activeByName["a"]?.diagnostics.first?.code, .roleCycle(["a", "b", "a"]))
+    XCTAssertEqual(activeByName["b"]?.diagnostics.first?.code, .roleCycle(["a", "b", "a"]))
+    XCTAssertEqual(activeByName["c"]?.diagnostics.first?.code, .roleCycle(["c", "b", "c"]))
+
+    let repoFigure8 = [
+      rawRole("a", source: .repository, roles: ["b"], digest: Self.d1),
+      rawRole("b", source: .repository, roles: ["a", "c"], digest: Self.d1),
+      rawRole("c", source: .repository, roles: ["b"], digest: Self.d1),
+    ]
+    let potential = HarnessCatalogResolver.resolve(
+      input: .init(repositoryTarget: Self.repoTarget, repositoryRoles: repoFigure8),
+      config: .emptyAvailable)
+    let potByName = Dictionary(uniqueKeysWithValues: potential.full.roles.map { ($0.name, $0) })
+    XCTAssertEqual(potByName["c"]?.diagnostics.first?.code, .potentialRoleCycle(["c", "b", "c"]))
+  }
+
+  private func assertStartAvailable(
+    _ result: HarnessStartRoleResolution, role: HarnessRoleIdentity, skill: String?,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard case .available(let resolvedRole, let resolvedSkill) = result else {
+      return XCTFail("available を期待: \(result)", file: file, line: line)
+    }
+    XCTAssertEqual(resolvedRole.identity, role, file: file, line: line)
+    XCTAssertEqual(resolvedSkill?.name, skill, file: file, line: line)
+  }
+
+  private func assertRoleUnavailable(
+    _ result: HarnessStartRoleResolution, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    if case .roleUnavailable = result { return }
+    XCTFail("roleUnavailable を期待: \(result)", file: file, line: line)
+  }
+
+  private func assertSkillUnavailable(
+    _ result: HarnessStartRoleResolution, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    if case .skillUnavailable = result { return }
+    XCTFail("skillUnavailable を期待: \(result)", file: file, line: line)
+  }
+
+  private func unavailableReason(_ result: HarnessRoleResolution) -> String? {
+    if case .unavailable(let reason) = result { return reason }
+    return nil
   }
 
   private func isAvailable(_ result: HarnessSkillResolution) -> Bool {
