@@ -153,7 +153,7 @@ extension HarnessAdapterManagerTests {
         spec: .init(
           name: "@scope/claude-acp", version: version, binJSON: #""cli.js""#, entryPath: "cli.js"))
     }
-    let manager = HarnessAdapterManager(
+    let manager = Support.makeTestAdapterManager(
       transport: transport, npxRunner: npxRunner, pathProvider: { toolDir.path })
     let adaptersDir = try harnessAdaptersFolder()
 
@@ -255,7 +255,8 @@ extension HarnessAdapterManagerTests {
         "bin/agy-acp", content: Data("#!/bin/sh\necho agy\n".utf8), mode: 0o644)
     ])
     let url = "https://example.com/cli_mac_arm64.tar.gz"
-    let manager = HarnessAdapterManager(transport: makeBlobTransport(LockedBox([url: tarGz])))
+    let manager = Support.makeTestAdapterManager(
+      transport: makeBlobTransport(LockedBox([url: tarGz])))
     let entry = Support.makeBinaryEntry(
       kind: .agy, version: "1.5.22", archiveURL: url, sha256: Support.sha256Hex(tarGz),
       cmd: "bin/agy-acp")

@@ -1,0 +1,106 @@
+import Foundation
+
+/// `WindowController` が所有するハーネス実行基盤 5 部品と起動時旧世代回収タスクの寿命コンテナ。
+@MainActor
+final class HarnessRuntime {
+  nonisolated let conversationStore: HarnessConversationStore
+  nonisolated let configStore: HarnessConfigStore
+  nonisolated let hubRegistry: HarnessHubRegistry
+  nonisolated let adapterResolver: HarnessAdapterResolver
+  nonisolated let adapterManager: HarnessAdapterManager
+  private var adapterPruneTask: Task<Void, Never>?
+  private var didStartLaunchPrune = false
+
+  init(
+    conversationStore: HarnessConversationStore,
+    configStore: HarnessConfigStore,
+    hubRegistry: HarnessHubRegistry,
+    adapterResolver: HarnessAdapterResolver,
+    adapterManager: HarnessAdapterManager
+  ) {
+    self.conversationStore = conversationStore
+    self.configStore = configStore
+    self.hubRegistry = hubRegistry
+    self.adapterResolver = adapterResolver
+    self.adapterManager = adapterManager
+  }
+
+  static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {
+    let pruneOnOpen: Bool
+    let heldIds: Set<String>
+    switch outcome {
+    case .loaded(let file):
+      pruneOnOpen = true
+      heldIds = Set(
+        file.workspaces.flatMap { ws in
+          ws.tabs.compactMap { $0.conversationId?.uuidString }
+        })
+    case .absentOrEmpty:
+      pruneOnOpen = true
+      heldIds = []
+    case .unusable:
+      pruneOnOpen = false
+      heldIds = []
+    }
+    let conversationStore = HarnessConversationStore.open(
+      pruneOnOpen: pruneOnOpen,
+      holding: heldIds,
+      onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
+    )
+    let configStore = HarnessConfigStore.open(
+      onFault: { NSLog("%@", "[harness] config store fault: \($0)") }
+    )
+    let hubRegistry = HarnessHubRegistry(store: conversationStore, configStore: configStore)
+    let adapterResolver = HarnessAdapterResolver()
+    let adapterManager = HarnessAdapterManager(
+      isKindInUse: { [weak hubRegistry] kind in
+        hubRegistry?.isKindInUse(kind) ?? true
+      }
+    )
+    return HarnessRuntime(
+      conversationStore: conversationStore,
+      configStore: configStore,
+      hubRegistry: hubRegistry,
+      adapterResolver: adapterResolver,
+      adapterManager: adapterManager
+    )
+  }
+
+  var needsDeferredShutdown: Bool {
+    hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
+  }
+
+  func pruneUnusedAdaptersOnLaunch() {
+    guard !hubRegistry.isTerminating, !didStartLaunchPrune else { return }
+    didStartLaunchPrune = true
+    let manager = adapterManager
+    adapterPruneTask = Task { @MainActor [weak self] in
+      await manager.pruneUnusedGenerations()
+      self?.adapterPruneTask = nil
+    }
+  }
+
+  func cancelLaunchPrune() {
+    adapterPruneTask?.cancel()
+    adapterPruneTask = nil
+  }
+
+  @discardableResult
+  func beginShutdownAll() -> Task<Void, Never> {
+    let hubTask = hubRegistry.beginShutdownAll()
+    let manager = adapterManager
+    return Task { @MainActor in
+      await withTaskGroup(of: Void.self) { group in
+        group.addTask { await hubTask.value }
+        group.addTask { @MainActor in await manager.cancelAllAndWait() }
+      }
+    }
+  }
+
+  func finalizeForTermination() {
+    cancelLaunchPrune()
+    hubRegistry.forceImmediateShutdownForExit()
+    conversationStore.close()
+    configStore.close()
+  }
+}

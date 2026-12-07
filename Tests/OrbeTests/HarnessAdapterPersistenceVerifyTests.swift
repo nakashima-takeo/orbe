@@ -171,7 +171,7 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
       .file("bin/adapter", content: Data("#!/bin/sh\nexit 0\n".utf8), mode: 0o755)
     ])
     let sha = Support.sha256Hex(zip)
-    let manager = HarnessAdapterManager(
+    let manager = Support.makeTestAdapterManager(
       adaptersFolder: { raceRoot.url },
       transport: StubHarnessAdapterHTTPTransport(download: { _, dest, _, _ in
         try zip.write(to: dest)

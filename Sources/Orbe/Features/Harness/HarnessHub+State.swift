@@ -19,4 +19,13 @@ extension HarnessHub {
     if !inquiries.isEmpty { return true }
     return sessions.contains { $0.state.requiresCloseConfirmation }
   }
+
+  /// 親・子・孫および停止処理中セッションのいずれかが指定種別のアダプタを使用中か。
+  func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
+    (sessionList + stoppingSessions).contains { $0.kind == kind && $0.isAdapterInUse }
+  }
+
+  var hasAnyAdapterInUse: Bool {
+    (sessionList + stoppingSessions).contains(where: \.isAdapterInUse)
+  }
 }

@@ -73,7 +73,7 @@ final class HarnessAdapterManager {
     maxRegistryBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDataBytes,
     maxDownloadBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDownloadBytes,
     archiveLimits: HarnessArchiveLimits = .default,
-    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.deps = Dependencies(
@@ -90,6 +90,10 @@ final class HarnessAdapterManager {
       isKindInUse: isKindInUse,
       now: now
     )
+  }
+
+  var hasActiveTasks: Bool {
+    !activeOperations.isEmpty || !activePrunes.isEmpty || !activeRegistryFetches.isEmpty
   }
 
   func isOperationInProgress(for kind: HarnessAgentKind) -> Bool {
