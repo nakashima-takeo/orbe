@@ -310,8 +310,9 @@ extension WindowController {
     let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
     let hasSibling = workspace.tabs.contains { $0 !== tab && $0.group === tab.group }
     try MainActor.assumeIsolated {
-      let candidates = [dest, hasSibling ? nil : tab.group].compactMap { $0 }
-      if candidates.contains(where: { $0.editor.heldDocuments.contains { $0.url == resolved } }) {
+      if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
+        || (!hasSibling && tab.group.editor.document(at: resolved) != nil)
+      {
         return
       }
       _ = try EditorDocument.read(resolved)
