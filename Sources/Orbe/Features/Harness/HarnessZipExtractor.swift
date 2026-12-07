@@ -130,7 +130,7 @@ enum HarnessZipExtractor {
       targetBytes.append(contentsOf: chunk)
     }
 
-    guard !targetBytes.isEmpty, let target = String(bytes: targetBytes, encoding: .utf8) else {
+    guard !targetBytes.isEmpty, let target = String(validating: targetBytes, as: UTF8.self) else {
       throw HarnessAdapterError.invalidArchive("不正なシンボリックリンク先です")
     }
     try HarnessArchiveExtractor.createValidatedSymlink(

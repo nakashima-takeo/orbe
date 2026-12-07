@@ -7,6 +7,8 @@ extension HarnessTarGzExtractor {
   private static let paxPathKey: [UInt8] = Array("path".utf8)
   private static let paxLinkpathKey: [UInt8] = Array("linkpath".utf8)
   private static let paxSizeKey: [UInt8] = Array("size".utf8)
+  private static let paxGNUSparseKey: [UInt8] = Array("GNU.sparse".utf8)
+  private static let paxGNUSparsePrefix: [UInt8] = Array("GNU.sparse.".utf8)
   private static let ustarMagic: [UInt8] = [0x75, 0x73, 0x74, 0x61, 0x72, 0x00]
   private static let ustarVersion: [UInt8] = [0x30, 0x30]
   private static let oldGnuMagic: [UInt8] = [0x75, 0x73, 0x74, 0x61, 0x72, 0x20]
@@ -161,6 +163,9 @@ extension HarnessTarGzExtractor {
     into overrides: inout PAXOverrides,
     limits: HarnessArchiveLimits
   ) throws {
+    if key.elementsEqual(paxGNUSparseKey) || key.starts(with: paxGNUSparsePrefix) {
+      throw HarnessAdapterError.invalidArchive("PAX スパースファイルは非対応です")
+    }
     if key.elementsEqual(paxPathKey) {
       overrides.path = try decodePAXString(
         value, maxBytes: limits.maxPathBytes, allowClear: isGlobal)
@@ -191,7 +196,7 @@ extension HarnessTarGzExtractor {
       return nil
     }
     guard bytes.count <= maxBytes, !bytes.contains(0x00),
-      let text = String(bytes: bytes, encoding: .utf8)
+      let text = String(validating: bytes, as: UTF8.self)
     else {
       throw HarnessAdapterError.invalidArchive("PAX ヘッダの文字列が不正です")
     }
@@ -204,7 +209,7 @@ extension HarnessTarGzExtractor {
     }
     let trimmed = bytes.last == 0x00 ? bytes.dropLast() : bytes[...]
     guard !trimmed.isEmpty, trimmed.count <= maxBytes, !trimmed.contains(0x00),
-      let text = String(bytes: trimmed, encoding: .utf8)
+      let text = String(validating: trimmed, as: UTF8.self)
     else {
       throw HarnessAdapterError.invalidArchive("GNU 拡張ヘッダの文字列が不正です")
     }
@@ -251,15 +256,15 @@ extension HarnessTarGzExtractor {
     }
   }
 
-  static func decodeUstarCString(_ slice: ArraySlice<UInt8>) throws -> String {
+  private static func decodeUstarCString(_ slice: ArraySlice<UInt8>) throws -> String {
     let end = slice.firstIndex(of: 0x00) ?? slice.endIndex
-    guard let text = String(bytes: slice[slice.startIndex..<end], encoding: .utf8) else {
+    guard let text = String(validating: slice[slice.startIndex..<end], as: UTF8.self) else {
       throw HarnessAdapterError.invalidArchive("tar ヘッダに不正な UTF-8 文字列が含まれています")
     }
     return text
   }
 
-  static func parseHeaderSize(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
+  private static func parseHeaderSize(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
     let first = slice[slice.startIndex]
     if first == 0x80 {
       let rest = slice.dropFirst()
@@ -276,7 +281,7 @@ extension HarnessTarGzExtractor {
     return try parseOctal(slice)
   }
 
-  static func parseOctal(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
+  private static func parseOctal(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
     var cursor = slice.startIndex
     while cursor < slice.endIndex, slice[cursor] == 0x20 { cursor += 1 }
     var value: UInt64 = 0
@@ -297,7 +302,7 @@ extension HarnessTarGzExtractor {
     return value
   }
 
-  static func parseStrictPositiveDecimalInt(_ slice: ArraySlice<UInt8>) throws -> Int {
+  private static func parseStrictPositiveDecimalInt(_ slice: ArraySlice<UInt8>) throws -> Int {
     guard let first = slice.first, first != 0x30 else {
       throw HarnessAdapterError.invalidArchive("PAX レコード長に先頭ゼロまたは空値は許可されていません")
     }
@@ -308,7 +313,7 @@ extension HarnessTarGzExtractor {
     return value
   }
 
-  static func parseStrictDecimalUInt64(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
+  private static func parseStrictDecimalUInt64(_ slice: ArraySlice<UInt8>) throws -> UInt64 {
     guard let first = slice.first else {
       throw HarnessAdapterError.invalidArchive("PAX 数値が空です")
     }

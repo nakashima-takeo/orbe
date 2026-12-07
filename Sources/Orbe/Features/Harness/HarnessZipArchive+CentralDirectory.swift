@@ -27,8 +27,9 @@ extension HarnessZipArchive {
     var cursor = directory.offset
     var entries: [Entry] = []
     entries.reserveCapacity(Int(min(directory.totalEntries, 1_024)))
-    var pathTable = HarnessArchivePathTable()
+    var pathTable = HarnessArchivePathTable(maxTotalNodes: limits.maxTotalNodes)
     var declaredTotalUncompressed: UInt64 = 0
+    var declaredTotalCompressed: UInt64 = 0
 
     for _ in 0..<directory.totalEntries {
       try Task.checkCancellation()
@@ -51,6 +52,13 @@ extension HarnessZipArchive {
         throw HarnessAdapterError.invalidArchive("ZIP 展開サイズ合計が上限を超えています")
       }
       declaredTotalUncompressed = nextTotal
+
+      let (nextCompressed, compOverflow) = declaredTotalCompressed.addingReportingOverflow(
+        entry.compressedSize)
+      guard !compOverflow, nextCompressed <= directory.offset else {
+        throw HarnessAdapterError.invalidArchive("ZIP 圧縮サイズ合計がアーカイブ境界を超えています")
+      }
+      declaredTotalCompressed = nextCompressed
 
       guard try pathTable.register(components: entry.components, kind: entry.kind) else {
         continue
@@ -116,7 +124,7 @@ extension HarnessZipArchive {
       throw HarnessAdapterError.invalidArchive("STORE エントリの圧縮前・後サイズが一致しません")
     }
     guard !nameBytes.isEmpty, nameBytes.count <= limits.maxPathBytes,
-      let fileName = String(bytes: nameBytes, encoding: .utf8)
+      let fileName = String(validating: nameBytes, as: UTF8.self)
     else {
       throw HarnessAdapterError.invalidArchive("ZIP エントリ名が空・長すぎ・または不正 UTF-8 です")
     }

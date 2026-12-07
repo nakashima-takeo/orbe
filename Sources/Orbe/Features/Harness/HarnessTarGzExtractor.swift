@@ -31,7 +31,7 @@ enum HarnessTarGzExtractor {
   }
 
   struct ExtractionState {
-    var pathTable = HarnessArchivePathTable()
+    var pathTable: HarnessArchivePathTable
     var globalPAX = PAXOverrides()
     var pending = PendingExtended()
     var pendingSymlinks: [PendingSymlink] = []
@@ -40,6 +40,10 @@ enum HarnessTarGzExtractor {
     var processed = 0
     var totalDecompressed: UInt64 = 0
     var totalExtendedBytes: UInt64 = 0
+
+    init(maxTotalNodes: Int) {
+      self.pathTable = HarnessArchivePathTable(maxTotalNodes: maxTotalNodes)
+    }
   }
 
   private struct ExtractContext {
@@ -73,7 +77,7 @@ enum HarnessTarGzExtractor {
 
     let context = ExtractContext(
       reader: reader, destFD: destFD, limits: limits, onProgress: onProgress)
-    var state = ExtractionState()
+    var state = ExtractionState(maxTotalNodes: limits.maxTotalNodes)
     onProgress?(0, nil)
     try readAllTarBlocks(context: context, state: &state)
     try createAndVerifyPendingSymlinks(

@@ -4,6 +4,7 @@ import Foundation
 /// `.zip` / `.tar.gz` アーカイブ展開の共通上限値。
 struct HarnessArchiveLimits: Equatable, Sendable {
   let maxEntries: Int
+  let maxTotalNodes: Int
   let maxEntryUncompressedBytes: UInt64
   let maxTotalUncompressedBytes: UInt64
   let maxPathBytes: Int
@@ -15,6 +16,7 @@ struct HarnessArchiveLimits: Equatable, Sendable {
 
   init(
     maxEntries: Int = 50_000,
+    maxTotalNodes: Int? = nil,
     maxEntryUncompressedBytes: UInt64 = 1 << 30,
     maxTotalUncompressedBytes: UInt64 = 2 << 30,
     maxPathBytes: Int = HarnessAdapterPathValidator.defaultMaxPathBytes,
@@ -23,6 +25,13 @@ struct HarnessArchiveLimits: Equatable, Sendable {
     maxSymlinkHops: Int = HarnessAdapterPathValidator.defaultMaxSymlinkHops
   ) {
     self.maxEntries = maxEntries
+    if let maxTotalNodes {
+      self.maxTotalNodes = max(0, maxTotalNodes)
+    } else {
+      let base = max(0, maxEntries)
+      let (scaled, overflow) = base.multipliedReportingOverflow(by: 4)
+      self.maxTotalNodes = overflow ? Int.max : max(scaled, base)
+    }
     self.maxEntryUncompressedBytes = maxEntryUncompressedBytes
     self.maxTotalUncompressedBytes = maxTotalUncompressedBytes
     self.maxPathBytes = maxPathBytes
@@ -39,49 +48,121 @@ enum HarnessArchiveEntryKind: Equatable, Sendable {
   case symlink
 }
 
-/// case-insensitive APFS の畳み込み重複と双方向祖先衝突（親先出し・子先出し双方）を O(depth) で検知する表。
+/// case-insensitive APFS の畳み込み重複と双方向祖先衝突（親先出し・子先出し双方）を
+/// 配列アリーナ型 Trie で検知する表（暗黙親ディレクトリを含む総ノード数上限を強制する）。
 struct HarnessArchivePathTable {
-  private var seenKind: [String: HarnessArchiveEntryKind] = [:]
-  private var ancestorDirKeys: Set<String> = []
+  private struct Edge: Hashable {
+    let parent: Int
+    let name: String
+  }
 
-  /// 重複ディレクトリとしてスキップすべき場合のみ `false` を返す。衝突時は `.invalidArchive` を投げる。
+  private enum NodeKind {
+    case implicitDirectory
+    case directory
+    case regularFile
+    case symlink
+
+    init(_ entryKind: HarnessArchiveEntryKind) {
+      switch entryKind {
+      case .directory: self = .directory
+      case .regularFile: self = .regularFile
+      case .symlink: self = .symlink
+      }
+    }
+  }
+
+  private let maxTotalNodes: Int
+  private var edges: [Edge: Int] = [:]
+  private var kinds: [NodeKind] = [.implicitDirectory]
+
+  init(maxTotalNodes: Int = HarnessArchiveLimits.default.maxTotalNodes) {
+    self.maxTotalNodes = max(0, maxTotalNodes)
+  }
+
+  /// ルートを除く登録済み総ノード数（暗黙親ディレクトリを含む）。
+  var totalNodes: Int { kinds.count - 1 }
+
+  /// 重複ディレクトリとしてスキップすべき場合のみ `false` を返す。衝突または上限超過時は `.invalidArchive` を投げる。
   mutating func register(
     components: [String],
     kind: HarnessArchiveEntryKind
   ) throws -> Bool {
+    guard !components.isEmpty else { return false }
     let foldedParts = components.map { $0.lowercased() }
-    let folded = foldedParts.joined(separator: "/")
-    let display = HarnessTextSanitizer.sanitizeTitle(components.joined(separator: "/"))
+    let lastIndex = foldedParts.count - 1
+    let (parentNode, nextIndex) = try walkExistingAncestors(foldedParts: foldedParts)
 
-    if let existing = seenKind[folded] {
-      if existing == .directory, kind == .directory { return false }
-      throw HarnessAdapterError.invalidArchive("アーカイブ内に重複または種別衝突するパスがあります: \(display)")
-    }
-    if kind != .directory, ancestorDirKeys.contains(folded) {
-      throw HarnessAdapterError.invalidArchive("暗黙の親ディレクトリと同名のエントリが衝突しています: \(display)")
+    if nextIndex == lastIndex,
+      let existingLeaf = edges[Edge(parent: parentNode, name: foldedParts[lastIndex])]
+    {
+      return try resolveExistingLeaf(
+        existingLeaf, kind: kind, components: components)
     }
 
-    if foldedParts.count > 1 {
-      var prefix = ""
-      for (index, part) in foldedParts.dropLast().enumerated() {
-        prefix = index == 0 ? part : "\(prefix)/\(part)"
-        if let existingParent = seenKind[prefix] {
-          let safePrefix = HarnessTextSanitizer.sanitizeTitle(prefix)
-          if existingParent == .symlink {
-            throw HarnessAdapterError.invalidArchive(
-              "シンボリックリンク配下へのエントリは禁止されています: \(safePrefix)")
-          }
-          if existingParent == .regularFile {
-            throw HarnessAdapterError.invalidArchive(
-              "ファイルと同名の親ディレクトリが衝突しています: \(safePrefix)")
-          }
-        }
-        ancestorDirKeys.insert(prefix)
+    let needed = foldedParts.count - nextIndex
+    guard needed <= maxTotalNodes - totalNodes else {
+      throw HarnessAdapterError.invalidArchive(
+        "アーカイブ内の総パスノード数が上限（\(maxTotalNodes)）を超えています")
+    }
+
+    var node = parentNode
+    for index in nextIndex..<lastIndex {
+      node = appendNode(parent: node, name: foldedParts[index], kind: .implicitDirectory)
+    }
+    _ = appendNode(parent: node, name: foldedParts[lastIndex], kind: NodeKind(kind))
+    return true
+  }
+
+  private func walkExistingAncestors(foldedParts: [String]) throws -> (node: Int, index: Int) {
+    let lastIndex = foldedParts.count - 1
+    var node = 0
+    var index = 0
+    while index < lastIndex {
+      guard let next = edges[Edge(parent: node, name: foldedParts[index])] else { break }
+      switch kinds[next] {
+      case .symlink:
+        let safePrefix = HarnessTextSanitizer.sanitizeTitle(
+          foldedParts[0...index].joined(separator: "/"))
+        throw HarnessAdapterError.invalidArchive(
+          "シンボリックリンク配下へのエントリは禁止されています: \(safePrefix)")
+      case .regularFile:
+        let safePrefix = HarnessTextSanitizer.sanitizeTitle(
+          foldedParts[0...index].joined(separator: "/"))
+        throw HarnessAdapterError.invalidArchive(
+          "ファイルと同名の親ディレクトリが衝突しています: \(safePrefix)")
+      case .implicitDirectory, .directory:
+        node = next
+        index += 1
       }
     }
+    return (node, index)
+  }
 
-    seenKind[folded] = kind
-    return true
+  private mutating func resolveExistingLeaf(
+    _ leafID: Int,
+    kind: HarnessArchiveEntryKind,
+    components: [String]
+  ) throws -> Bool {
+    switch (kinds[leafID], kind) {
+    case (.directory, .directory):
+      return false
+    case (.implicitDirectory, .directory):
+      kinds[leafID] = .directory
+      return true
+    case (.implicitDirectory, _):
+      let display = HarnessTextSanitizer.sanitizeTitle(components.joined(separator: "/"))
+      throw HarnessAdapterError.invalidArchive("暗黙の親ディレクトリと同名のエントリが衝突しています: \(display)")
+    default:
+      let display = HarnessTextSanitizer.sanitizeTitle(components.joined(separator: "/"))
+      throw HarnessAdapterError.invalidArchive("アーカイブ内に重複または種別衝突するパスがあります: \(display)")
+    }
+  }
+
+  private mutating func appendNode(parent: Int, name: String, kind: NodeKind) -> Int {
+    let id = kinds.count
+    kinds.append(kind)
+    edges[Edge(parent: parent, name: name)] = id
+    return id
   }
 }
 
@@ -186,8 +267,9 @@ enum HarnessArchiveExtractor {
     defer { Darwin.close(parentFD) }
 
     guard symlinkat(target, parentFD, leaf) == 0 else {
+      let code = errno
       let safeLeaf = HarnessTextSanitizer.sanitizeTitle(leaf)
-      throw classifyArchiveFSError(errno, message: "シンボリックリンク \(safeLeaf) の作成に失敗しました")
+      throw classifyArchiveFSError(code, message: "シンボリックリンク \(safeLeaf) の作成に失敗しました")
     }
   }
 
