@@ -258,7 +258,7 @@ enum WorkspacePersistence {
   /// テスト用に保存先を差し替える（設定時はこちらを使う）。本番は nil。
   static var fileURLOverride: URL?
 
-  /// 使えなかった原本の退避と、退避できなかった原本への書き込み停止。`load()` が毎回更新する。
+  /// 使えなかった原本の退避と、退避できなかった原本への書き込み停止。`loadOutcome()` が毎回更新する。
   private static var quarantine = StateFileQuarantine()
 
   static var fileURL: URL? {
