@@ -4,7 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ行の複数出どころ・番号表示有無・弱参照保持・添字ごとの折り返し引き継ぎ（G1）。
+/// 差し込んだ行の複数出どころ・番号表示有無・弱参照保持・添字ごとの折り返し引き継ぎ。
 @MainActor
 final class SurfaceMultiSourceTests: EngineTestCase {
   private let size = CGSize(width: 480, height: 300)

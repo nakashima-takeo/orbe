@@ -111,11 +111,12 @@ final class TextRopeTests: XCTestCase {
   /// 多数の塊にまたがる本文への疎な昇順問い合わせ（木探索経路）で、同一塊内の別行・重複行・塊境界跨ぎ・範囲外行が
   /// 頭からの累積と一致する。
   func testSparseUTF8StartsAcrossManyChunksMatchesFullScan() {
-    let lines = (0..<1_200).map { "line-\($0)-あいうえお-😀-\($0 * 17)" }
+    let lines = (0..<2_000).map { "line-\($0)-あいうえお-😀-\($0 * 17)" }
     let text = lines.joined(separator: "\n") + "\n"
     let rope = TextRope(text)
     let total = rope.lineCount
     let queries = [0, 1, 2, total / 3, total / 3, total / 3 + 1, total / 2, total - 1, total + 5]
+    XCTAssertLessThan(queries.count * 4, rope.chunks.count, "前提: 木探索経路を通る")
     XCTAssertEqual(
       rope.utf8Starts(ofAscendingRows: queries),
       queries.map { rope.utf8Length(ofRows: 0..<$0) },

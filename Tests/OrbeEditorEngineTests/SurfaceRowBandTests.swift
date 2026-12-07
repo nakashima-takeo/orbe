@@ -5,7 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の境に置く値型の全幅飾り帯（`RowBand`・G3）——レイアウトと集計からの除外、単一面と並列 `.pair` 跨ぎの描画、
+/// 行の境に置く値型の全幅飾り帯（`RowBand`）——レイアウトと集計からの除外、単一面と並列 `.pair` 跨ぎの描画、
 /// 通常の境線の差し引きとホバー強調線の維持、見出し下での切り取り、非インタラクティブな当たりとドラッグ選択の連続性を確かめる。
 @MainActor
 final class SurfaceRowBandTests: EngineTestCase {
@@ -296,7 +296,7 @@ final class SurfaceRowBandTests: EngineTestCase {
         StackSection(
           id: "pair",
           header: StackSection.Header(
-            zone: SolidHeaderZone(
+            zone: BoxZone(
               height: headerHeight, color: NSColor(srgbRed: 0.2, green: 0.2, blue: 0.2, alpha: 1)),
             height: headerHeight),
           body: .pair(left: left.surface, right: right.surface))
@@ -322,26 +322,4 @@ final class SurfaceRowBandTests: EngineTestCase {
       }
     }
   }
-}
-
-/// 1 色で塗りつぶす固定高の見出しゾーン（クリップ検証用）。
-@MainActor
-private final class SolidHeaderZone: SurfaceZone {
-  private let height: CGFloat
-  private let color: NSColor
-
-  init(height: CGFloat, color: NSColor) {
-    self.height = height
-    self.color = color
-  }
-
-  func picture(width: CGFloat) -> ZonePicture {
-    ZonePicture.single(
-      height: height,
-      elements: [
-        .box(ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: height), fill: color))
-      ])
-  }
-
-  func zone(_ event: ZoneEvent) {}
 }

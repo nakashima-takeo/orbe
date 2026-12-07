@@ -4,7 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// `LineStyle` の下地色（`underlay`）と左端縦バー（`leadingBar`）（G2）。
+/// `LineStyle` の下地色（`underlay`）と左端縦バー（`leadingBar`）。
 @MainActor
 final class SurfaceLineStyleExtrasTests: EngineTestCase {
   private let size = CGSize(width: 360, height: 300)

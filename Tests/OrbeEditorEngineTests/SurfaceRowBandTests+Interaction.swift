@@ -63,8 +63,16 @@ extension SurfaceRowBandTests {
     hitView?.mouseDown(with: down)
     XCTAssertFalse(window.firstResponder === view, "帯クリックで本文面へ焦点が移らない")
 
-    let board = NSPasteboard.withUniqueName()
+    let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
+    addTeardownBlock { board.releaseGlobally() }
+    board.clearContents()
     board.setString("DROPPED", forType: .string)
+    XCTAssertEqual(board.string(forType: .string), "DROPPED", "前提: ペーストボードに文字列が入っている")
+    let bodyPoint = CGPoint(
+      x: opened.surface.surfaceLayout.text.minX + 20,
+      y: opened.surface.topInset + 0.5 * opened.surface.config.lineHeight)
+    let bodyDrag = FakeDraggingInfo(at: view.convert(bodyPoint, to: nil), pasteboard: board)
+    XCTAssertNotEqual(view.draggingUpdated(bodyDrag), [], "前提: 本文行は同じペーストボードを受け入れる")
     let drag = FakeDraggingInfo(at: view.convert(bandPoint, to: nil), pasteboard: board)
     XCTAssertEqual(view.draggingUpdated(drag), [], "帯上はドロップを受けない")
     XCTAssertFalse(view.performDragOperation(drag), "帯上へのドロップは失敗する")
