@@ -316,7 +316,8 @@ extension HarnessFileConfinement {
       do {
         let actual = try resolveActualEntryNameBytes(
           dirFd: dirFd, name: component, stat: st, maxEntries: Limits.maxSkillEntries)
-        state.trace?.resolvedPathBytes = state.joinedRelativePath(appending: actual)
+        let resolvedPath = state.joinedRelativePath(appending: actual)
+        state.trace?.resolvedPathBytes = resolvedPath
       } catch {
         resolved.closeFd()
         throw error
