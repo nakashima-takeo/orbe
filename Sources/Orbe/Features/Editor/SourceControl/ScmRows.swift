@@ -126,6 +126,7 @@ struct ScmChanges {
     case .allChanges: allSetKey
     case .section(.staged): stagedSetKey
     case .section(.changes): changesSetKey
+    case .pullRequestOverview: 0
     }
   }
 

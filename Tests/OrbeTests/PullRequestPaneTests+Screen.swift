@@ -11,32 +11,35 @@ import XCTest
 /// 壊れると何が起きるか: PR の画面を出しても本体が空のまま・先頭のファイルの差分が勝手に開く。ブランチの PR が替わった後も前の
 /// PR の diff が本体に残り、もう今の PR でない diff を見て確かめた気になる。上段の現在地が前の PR の番号のまま残る。
 extension PullRequestPaneTests {
-  /// 上のバーで PR を出すと、本体は概要で、左の列は「概要」の行を選ぶ（先頭のファイルの diff は開かない）。ファイルの行で
-  /// diff へ行き、「概要」の行で概要へ戻る。worktree の今の PR が替わると、前の PR の diff は本体から消え、次の PR の概要が
-  /// 出る。
+  /// 上のバーで PR を出すと、本体は概要の一覧で、左の列は「概要」の行を選ぶ（先頭のファイルの個別 diff は開かない）。ファイルの行で
+  /// 個別 diff へ行き、「概要」の行で概要の一覧へ戻る。worktree の今の PR が替わると、前の PR の diff は本体から消え、次の PR の
+  /// 概要の一覧が出る。
   func testThePullRequestScreenShowsTheOverviewOfTheCurrentPullRequest() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
     let panel = hosted.pane.pullRequest
-    guard case .overview = hosted.pane.body else { return XCTFail("本体は概要") }
+    let first = try XCTUnwrap(panel.state)
+    XCTAssertEqual(hosted.pane.shownDiffList, .pullRequestOverview(first), "本体は概要の一覧")
+    XCTAssertNil(hosted.pane.diff, "個別の差分は開かない")
     XCTAssertEqual(panel.selection, .overview)
-    XCTAssertFalse(hosted.pane.overviewHost.isHidden)
+    XCTAssertTrue(hosted.pane.pullRequestNoticeHost.isHidden)
 
     openDiff("b.swift", hosted)
-    XCTAssertTrue(hosted.pane.overviewHost.isHidden, "差分の間は概要を隠す")
+    XCTAssertNil(hosted.pane.shownDiffList, "個別の間は一覧でない")
+    XCTAssertTrue(hosted.pane.pullRequestNoticeHost.isHidden)
     panel.select(.overview)
     panel.openSelection(.browse)
-    guard case .overview = hosted.pane.body else { return XCTFail("「概要」の行で概要へ戻る") }
+    XCTAssertEqual(
+      hosted.pane.shownDiffList, .pullRequestOverview(first), "「概要」の行で概要の一覧へ戻る")
 
     openDiff("b.swift", hosted)
-    let previous = try XCTUnwrap(panel.state)
     gitHub.number = 10
     panel.refresh()
     pumpMain(
       until: {
-        guard case .overview = hosted.pane.body else { return false }
-        return panel.state.map { $0 !== previous } ?? false
-      }, "次の PR の概要に替わる")
+        guard let next = panel.state, next !== first else { return false }
+        return hosted.pane.shownDiffList == .pullRequestOverview(next)
+      }, "次の PR の概要の一覧に替わる")
     XCTAssertNil(hosted.pane.diff)
   }
 

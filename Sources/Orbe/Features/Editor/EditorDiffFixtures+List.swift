@@ -37,17 +37,9 @@
     /// PR の中身が読めていなければ nil。
     @discardableResult
     func openOverviewList() throws -> EditorDiffList? {
-      guard let state = panel.state, let content = state.content else { return nil }
-      let session = group.editor
-      session.selectScreen(.pullRequest)
-      let keys = content.files.map {
-        EditorDiff.Key(root: panel.root, path: $0.path, kind: .pullRequest(state))
-      }
-      let lead = PrOverviewZone(panel: panel, state: state, language: session.surfaces.language)
-      let list = try session.makeDiffList(.files, lead: lead, files: keys)
-      session.setSingle(list, on: .pullRequest)
-      session.onChange?()
-      return list
+      guard let state = panel.state, state.content != nil else { return nil }
+      group.editor.selectScreen(.pullRequest)
+      return try pane.showPullRequestOverviewList(of: state)
     }
   }
 

@@ -130,16 +130,19 @@ extension EditorPaneView {
     focusBodyIfAsked(opening)
   }
 
-  /// 本体に出ている Changes の区分の一覧の識別（本体が個別か、一覧を出していなければ nil）。
+  /// 本体に出ている一覧の識別（本体が個別か、一覧を出していなければ nil）。
+  var shownDiffList: DiffListID? {
+    guard let session = group?.editor, session.diff(on: session.screen) == nil else { return nil }
+    return session.heldDiffList(on: session.screen)?.id
+  }
+
+  /// 本体に出ている Changes の一覧の識別（本体が個別か、一覧を出していなければ nil）。
   var shownScmList: DiffListID? {
-    guard let session = group?.editor, session.screen == .changes,
-      session.diff(on: .changes) == nil
-    else { return nil }
-    return session.heldDiffList(on: .changes)?.id
+    shownDiffList.flatMap { $0.screen == .changes ? $0 : nil }
   }
 
   /// 本文へ焦点を移す開き方なら、配置を済ませて本文へ焦点を移す。
-  private func focusBodyIfAsked(_ opening: ScmPanel.Opening) {
+  func focusBodyIfAsked(_ opening: ScmPanel.Opening) {
     guard opening.focusesText else { return }
     layoutSubtreeIfNeeded()
     focusEditor()

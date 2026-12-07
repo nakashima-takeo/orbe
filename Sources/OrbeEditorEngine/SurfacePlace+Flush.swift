@@ -70,7 +70,15 @@ extension SurfacePlace {
   func flush() {
     FlushScheduler.shared.cancel(self)
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
-    guard !changed.isEmpty || stack.isDirty || stack.pendingPosition != nil else { return }
+    let wasGliding = stack.glideTarget != nil
+    guard !changed.isEmpty || stack.isDirty || stack.pendingPosition != nil else {
+      if wasGliding {
+        stack.retargetGlide()
+        for surface in stack.mounted { surface.refreshViewport() }
+        stack.refreshSections()
+      }
+      return
+    }
     stack.retargetGlide()
     stack.paintHeaders(at: stack.shownPosition.y)
     let shift = stack.anchorShift(at: CACurrentMediaTime())
@@ -101,7 +109,7 @@ extension SurfacePlace {
     }
     precondition(written == revision, "置き場の箱を書くのは main の出す 1 か所だけ")
     wake()
-    if shift != 0 || placed != nil || reshaped {
+    if shift != 0 || placed != nil || reshaped || wasGliding {
       for surface in stack.mounted { surface.refreshViewport() }
     }
     stack.refreshSections()

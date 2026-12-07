@@ -14,7 +14,8 @@ extension EditorDiff {
   /// 頼まれた行と、コメントの層が預かる、見せる要求の対象のスレッドが見える位置までスクロールする（初めて見せる位置を決め終えた後で、
   /// 見せている面が大きさを持っている間だけ。一覧の区画の面は、並びの見えている範囲の外に在っても送る）。
   func revealRequested() {
-    guard placement == .placed, isListed || surfacesAreSized, let plan = appliedPlan
+    guard presented != nil, placement == .placed, isListed || surfacesAreSized,
+      let plan = appliedPlan
     else { return }
     if let (line, motion) = lineReveal {
       lineReveal = nil

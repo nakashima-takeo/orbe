@@ -267,7 +267,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
       let body = pane.bodyRect
       XCTAssertGreaterThanOrEqual(body.width, 0, "幅 \(width): 本体の幅は負にならない")
       XCTAssertLessThanOrEqual(pane.sideHost.frame.maxX, body.minX, "幅 \(width): 左の列は本体に重ならない")
-      for host in [pane.faceHost, pane.overviewHost] as [NSView] {
+      for host in [pane.faceHost, pane.pullRequestNoticeHost] as [NSView] {
         XCTAssertGreaterThanOrEqual(host.frame.minX, body.minX, "幅 \(width): 本体の host は本体の左端の内側")
         XCTAssertLessThanOrEqual(host.frame.maxX, pane.bounds.maxX, "幅 \(width): 本体の host は面の右端の内側")
       }

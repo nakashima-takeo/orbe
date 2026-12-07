@@ -185,12 +185,6 @@ struct ThemeFonts {
   let editorSidebarTabCount = Font(Theme.Typography.editorSidebarTabCount as CTFont)
   // エディター面の PR のパネル
   let editorPrProgress = Font(Theme.Typography.editorPrProgress as CTFont)
-  // エディター面の PR の概要
-  let editorPrOverviewMeta = Font(Theme.Typography.editorPrOverviewMeta as CTFont)
-  let editorPrOverviewPill = Font(Theme.Typography.editorPrOverviewPill as CTFont)
-  let editorPrOverviewLines = Font(Theme.Typography.editorPrOverviewLines as CTFont)
-  let editorPrOverviewTitle = Font(Theme.Typography.editorPrOverviewTitle as CTFont)
-  let editorPrAvatar = Font(Theme.Typography.editorPrAvatar as CTFont)
 }
 
 extension NSFont {

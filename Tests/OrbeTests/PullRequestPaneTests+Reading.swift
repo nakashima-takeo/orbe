@@ -33,7 +33,11 @@ extension PullRequestPaneTests {
     func listGetsTheFocus(_ hosted: Hosted, _ message: String) {
       gitHub.release()
       pumpMain(until: { hosted.window.firstResponder === hosted.list }, message)
-      guard case .overview = hosted.pane.body else { return XCTFail("\(message): 本体は概要") }
+      guard let state = hosted.pane.pullRequest.state else {
+        return XCTFail("\(message): PR の状態がある")
+      }
+      XCTAssertEqual(
+        hosted.pane.shownDiffList, .pullRequestOverview(state), "\(message): 本体は概要の一覧")
     }
 
     gitHub.holdsLookups = true

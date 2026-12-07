@@ -132,7 +132,7 @@ extension EditorDiff {
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequested()
+    if surfacesAreSized { revealRequested() }
     sendVisibleRemovedLines(on: surface)
   }
 

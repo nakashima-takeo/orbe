@@ -165,6 +165,13 @@ final class EditorDiffList {
   /// 区画 `key` を畳んでいるか。
   func isCollapsed(_ key: EditorDiff.Key) -> Bool { states[key]?.collapsed ?? false }
 
+  /// 並びの上端にファイルの見出しが留まっている（先頭が PR の概要の絵の区画で見えている間は false）。
+  var hasStickyHeaderAtTop: Bool {
+    guard lead is PrOverviewZone else { return true }
+    guard let first = stack.visibleSections.first else { return false }
+    return first.base is EditorDiff.Key
+  }
+
   // MARK: - 見せる
 
   /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。

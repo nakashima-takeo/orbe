@@ -45,10 +45,12 @@ final class EditorPaneView: NSView {
   var isPeekingOverlay: () -> Bool = { false }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
-  /// PR の概要（本体が概要の間だけ見せ、隠すだけで壊さない）。
-  let overviewHost: NSHostingView<PrOverviewRoot>
+  /// PR の案内（本体が案内の間だけ見せ、隠すだけで壊さない）。
+  let pullRequestNoticeHost: NSHostingView<PrNoticeRoot>
   /// 本体（セッションが画面から導いた中身）。
   private(set) var body = EditorBody.empty
+  /// PR の概要の一覧へ最後に追従させた、PR の状態と確認済みの版。
+  var trackedPullRequestViewed: (state: ObjectIdentifier, version: Int)?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
@@ -179,7 +181,7 @@ final class EditorPaneView: NSView {
         pullRequestList: pullRequestList, pullRequestCommitList: pullRequestCommitList,
         sidebar: sidebar, localization: localization, fontResolver: fontResolver))
     faceHost = NSHostingView(rootView: EditorFaceRoot(localization: localization, scm: scm))
-    overviewHost = Self.overviewHost(pullRequest)
+    pullRequestNoticeHost = Self.pullRequestNoticeHost(pullRequest)
     itemListHost = EditorItemListHost(
       rootView: EditorItemListRoot(
         itemList: itemList, localization: localization, fontResolver: fontResolver,
@@ -235,7 +237,7 @@ final class EditorPaneView: NSView {
       pullRequestList: pullRequestList, pullRequestCommitList: pullRequestCommitList,
       sidebar: sidebar, localization: localization, fontResolver: fontResolver)
     faceHost.rootView = faceRoot()
-    overviewHost.rootView = overviewRoot()
+    pullRequestNoticeHost.rootView = pullRequestNoticeRoot()
     diffList?.refreshHeaders()
     itemListHost.rootView = EditorItemListRoot(
       itemList: itemList, localization: localization, fontResolver: fontResolver,
@@ -342,7 +344,7 @@ final class EditorPaneView: NSView {
         installBody(shown.view)
       case .diff(let list):
         showDiff(list)
-      case .overview, .empty: break
+      case .pullRequestNotice, .empty: break
       }
       placeBodySurfaces()
     }
@@ -380,7 +382,7 @@ final class EditorPaneView: NSView {
       shown.document.surface.setHighlights([], for: .currentFindMatch)
     case .diff(let list):
       hideDiff(list)
-    case .overview, .empty: break
+    case .pullRequestNotice, .empty: break
     }
   }
 }

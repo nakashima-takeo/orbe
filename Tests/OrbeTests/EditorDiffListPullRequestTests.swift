@@ -34,8 +34,10 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     scene.pane.layoutSubtreeIfNeeded()
     let scene = scene!
-    pumpMain(until: { scene.isReady }, "前提: PR の中身とレビュー・チェックの結果が揃う")
-    list = try XCTUnwrap(try scene.openOverviewList(), "前提: 概要の一覧が開く")
+    pumpMain(
+      until: { scene.isReady && scene.pane.diffList != nil },
+      "前提: PR の中身とレビュー・チェックの結果が揃い、概要の一覧が自動で出る")
+    list = try XCTUnwrap(scene.pane.diffList, "前提: 概要の一覧が開いている")
     scene.pane.layoutSubtreeIfNeeded()
     let list = list!
     pumpMain(until: { !list.stack.visibleSections.isEmpty }, "前提: 区画が見える")
@@ -54,6 +56,7 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
   /// 印の付いたファイルは畳み、外れたファイルは開く。合わせた後に手で開き直した区画は、ほかのファイルの印が変わっても
   /// 開いたままで、次に自分の印が変わったときだけ合わせ直す。区画の列を並びへ置き直すのは、印に合わせるたびに 1 回だけ。
   func testSectionsFollowMarksOnlyWhenTheirOwnMarkChanges() throws {
+    list.followMarks { _ in false }
     let readme = try key("README.md")
     let hooks = try key("src/agent/StateHooks.swift")
     var marked: Set<EditorDiff.Key> = [readme, hooks]
@@ -107,11 +110,13 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
 
   /// 置けないスレッド（PR のレビューのやりとりに無いスレッド）をなめらかに見せようとすると、代わりにその区画の頭へ送る。
   func testSmoothRevealOfAnUnplaceableThreadScrollsToTheSection() throws {
+    list.followMarks { _ in false }
     let readme = try key("README.md")
-    XCTAssertFalse(
-      list.stack.visibleSections.contains(AnyHashable(readme)), "前提: README.md は見えていない")
-    list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     let list = list!
+    pumpMain(
+      until: { !list.stack.visibleSections.contains(AnyHashable(readme)) },
+      "前提: README.md は見えていない")
+    list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     pumpMain(until: { list.stack.visibleSections.contains(AnyHashable(readme)) }, "区画の頭へ送る")
   }
 
@@ -120,5 +125,128 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     let state = try XCTUnwrap(scene.panel.state)
     XCTAssertEqual(
       state.placements.unresolvedCounts, ["README.md": 1, "src/agent/StateHooks.swift": 1])
+  }
+
+  /// 概要の一覧は確認済みのファイルを最初から畳んで開き、一覧表示中の確認済みの変化にも追従する（手で開き直したファイルは畳まない）。
+  func testOverviewListOpensWithViewedCollapsedAndFollowsViewedChanges() throws {
+    let state = try XCTUnwrap(scene.panel.state)
+    let emit = try key("src/agent/EmitBuffer.swift")
+    let hooks = try key("src/agent/StateHooks.swift")
+    XCTAssertTrue(list.isCollapsed(emit), "確認済みのファイルは最初から畳んである")
+    XCTAssertFalse(list.isCollapsed(hooks), "未確認のファイルは開いている")
+
+    list.setCollapsed(false, of: emit)
+    XCTAssertFalse(list.isCollapsed(emit), "手で開き直せる")
+
+    state.setViewed(true, paths: ["src/agent/StateHooks.swift"])
+    pumpMain(until: { self.list.isCollapsed(hooks) }, "確認済みにしたファイルは自動で畳む")
+    XCTAssertFalse(list.isCollapsed(emit), "手で開き直したファイルは開いたまま")
+
+    state.setViewed(false, paths: ["src/agent/StateHooks.swift"])
+    pumpMain(until: { !self.list.isCollapsed(hooks) }, "確認済みを外したファイルは自動で開く")
+  }
+
+  /// 一覧の見出しのパスで個別へ入り、個別の見出しの「概要」で同じ概要の一覧へ戻ると、区画の状態とスクロール位置が残る。
+  func testHeaderPathOpensSingleAndBackReturnsToSameOverviewListKeepingState() throws {
+    let pane = scene.pane
+    let emit = try key("src/agent/EmitBuffer.swift")
+    let readme = try key("README.md")
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    list.setCollapsed(false, of: emit)
+    list.stack.scroll(toSection: AnyHashable(readme), motion: .instant)
+    stack.place.flush()
+    let beforeY = stack.shownPosition.y
+    XCTAssertGreaterThan(beforeY, 0, "前提: 下へスクロールしている")
+
+    pane.headerDidPress(readme, .path)
+    XCTAssertEqual(pane.diff?.id, readme, "パスで個別の差分が開く")
+    XCTAssertEqual(pane.diffList?.headerValue(readme)?.navigation, .back(.overview))
+    XCTAssertEqual(scene.panel.selection, .file("README.md"))
+
+    pane.headerDidPress(readme, .back)
+    XCTAssertIdentical(pane.diffList, list, "同じ概要の一覧へ戻る")
+    XCTAssertFalse(list.isCollapsed(emit), "手で開いた区画の状態が残る")
+    XCTAssertEqual(stack.shownPosition.y, beforeY, accuracy: 1, "スクロールの位置が残る")
+    XCTAssertEqual(scene.panel.selection, .overview, "左の列も概要に戻る")
+  }
+
+  /// 概要の未解決のスレッドの「表示」とレビューのポップアップの未送信コメント行は、確認済みで畳んだファイルも開いて概要の一覧の
+  /// ままなめらかに見せて強調し、本文へ焦点を移す。
+  func testThreadShowAndPendingCommentRevealInOverviewList() throws {
+    let pane = scene.pane
+    let state = try XCTUnwrap(scene.panel.state)
+    let readme = try key("README.md")
+    state.setViewed(true, paths: ["README.md"])
+    pumpMain(until: { self.list.isCollapsed(readme) }, "前提: 確認済みで畳まれる")
+    let thread = try XCTUnwrap(state.placements.unresolvedThreads.first { $0.path == "README.md" })
+
+    scene.panel.showThread(thread)
+    XCTAssertIdentical(pane.diffList, list, "一覧のまま")
+    XCTAssertFalse(list.isCollapsed(readme), "確認済みで畳んでいたファイルを開く")
+    XCTAssertTrue(window.firstResponder === list.stack.responder, "本文へ焦点を移す")
+    pumpMain(
+      until: {
+        self.list.diff(of: readme)?.comments?.zone(thread: thread.thread)?.isHighlighted == true
+      },
+      "スレッドが見えて強調される")
+
+    let head = try XCTUnwrap(state.content?.headCommit)
+    var added = false
+    XCTAssertTrue(
+      state.writeReview(
+        .addThread(
+          path: "src/agent/StateHooks.swift", lines: .at(.new, 12), commit: head, body: "未送信")
+      ) { _ in added = true }, "前提: 未送信のコメントを追加する")
+    pumpMain(until: { added && !state.pendingComments.isEmpty }, "前提: 未送信のコメントが一覧に出る")
+    let pending = try XCTUnwrap(state.pendingComments.first)
+    pane.headerDidPress(readme, .path)
+    XCTAssertEqual(pane.diff?.id, readme, "前提: 個別の差分にいる")
+    pane.reviewPopup.press(pending)
+    XCTAssertIdentical(pane.diffList, list, "未送信コメント行から概要の一覧へ戻る")
+    let target = try key(pending.path)
+    pumpMain(
+      until: {
+        self.list.diff(of: target)?.comments?.zone(thread: pending.thread)?.isHighlighted == true
+      }, "未送信コメントのスレッドが見えて強調される")
+  }
+
+  /// キー v は PR の個別の差分だけで働き、概要の一覧では働かない。左列のツリー・リストの切替に概要の一覧の並びが追従する。
+  func testViewedKeyWorksOnlyInSingleAndOrderFollowsTreeMode() throws {
+    let pane = scene.pane
+    let state = try XCTUnwrap(scene.panel.state)
+    let hooks = try key("src/agent/StateHooks.swift")
+    pane.focusEditor()
+    XCTAssertFalse(pane.handleViewedKey(.key("v", [])), "概要の一覧では v は働かない")
+    XCTAssertFalse(state.isViewed("src/agent/StateHooks.swift"))
+
+    pane.headerDidPress(hooks, .path)
+    XCTAssertTrue(pane.handleViewedKey(.key("v", [])), "個別の差分では v が働く")
+    XCTAssertTrue(state.isViewed("src/agent/StateHooks.swift"))
+
+    pane.headerDidPress(hooks, .back)
+    let treeOrder = state.changedFiles.order(asTree: true).files.map(\.path)
+    let listOrder = state.changedFiles.order(asTree: false).files.map(\.path)
+    XCTAssertNotEqual(treeOrder, listOrder, "前提: ツリーとリストで並びが違う")
+    XCTAssertEqual(list.files.map(\.path), treeOrder)
+    scene.panel.toggleViewAsTree()
+    XCTAssertEqual(list.files.map(\.path), listOrder, "リスト表示へ切り替えると一覧の並びが追従する")
+  }
+
+  /// 本体の上端の帯の高さは、概要の絵が見えている間は 0、下へスクロールして概要の絵が画面外へ出ると見出しの高さになる。
+  func testBodyBandHeightTracksWhetherOverviewIsVisibleAtTop() throws {
+    let pane = scene.pane
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertEqual(pane.bodyBandHeight, 0, "概要の絵が見えている間は 0")
+    XCTAssertEqual(pane.shell.bodyBandHeight, 0)
+
+    list.followMarks { _ in false }
+    let readme = try key("README.md")
+    list.stack.scroll(toSection: AnyHashable(readme), motion: .instant)
+    pumpMain(
+      until: {
+        pane.layoutSubtreeIfNeeded()
+        return pane.bodyBandHeight == Theme.Layout.editorDiffHeader
+      }, "概要の絵が上へ出ると見出しの高さになる")
+    XCTAssertEqual(pane.shell.bodyBandHeight, Theme.Layout.editorDiffHeader)
   }
 }

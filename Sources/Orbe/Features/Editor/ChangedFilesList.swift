@@ -56,6 +56,7 @@ struct ScmChangedFilesRows: EditorItemListRows {
       switch list {
       case .allChanges: return changes.all.isEmpty ? nil : 0
       case .section(let section): return sections.first { $0.section == section }?.parent
+      case .pullRequestOverview: return nil
       }
     }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
@@ -73,16 +74,11 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 }
 
-/// PR の変更ファイルの一覧の行の組——「概要」の行、見出しの行（「変更ファイル N」）と、変更ファイルを PR のパネルの今の表示
-/// （ツリーかリスト）の並びに置いた列。行 0 が「概要」、行 1 が見出し、行 i + 2 がファイル i。確認済みは作った時点の写しで、
-/// 確認済みのファイルは名前を弱い色にする。同一性は、「概要」の行は `overview`、ファイルの行はその行の PR の diff の識別
-/// （`EditorDiff.Key`）。
+/// PR の変更ファイルの一覧の行の組——先頭に親の行「概要（すべての変更）」、見出しの行（「変更ファイル N」）と、変更ファイルを
+/// PR のパネルの今の表示（ツリーかリスト）の並びに置いた列。行 0 が親の行、行 1 が見出し、行 i + 2 がファイル i。確認済みは
+/// 作った時点の写しで、確認済みのファイルは名前を弱い色にする。同一性は、親の行はその概要の一覧の識別
+/// （`DiffListID.pullRequestOverview`）、ファイルの行はその行の PR の diff の識別（`EditorDiff.Key`）。
 struct PrChangedFilesRows: EditorItemListRows {
-  /// 「概要」の行の同一性。
-  struct Overview: Hashable {}
-
-  static let overview = AnyHashable(Overview())
-
   let root: String
   let state: PullRequestState
   /// 変更ファイルの並び（PR ごとの状態が持つ、ツリーかリストの並び）。
@@ -95,7 +91,7 @@ struct PrChangedFilesRows: EditorItemListRows {
 
   func row(at index: Int) -> EditorItemListRow {
     switch index {
-    case 0: return .action(overviewTitle)
+    case 0: return .parent(title: overviewTitle, count: nil, icon: .overview)
     case 1: return .heading(title: title, count: order.files.count, key: nil)
     default:
       let file = order.files[index - 2]
@@ -108,7 +104,7 @@ struct PrChangedFilesRows: EditorItemListRows {
 
   func id(at index: Int) -> AnyHashable? {
     switch index {
-    case 0: return Self.overview
+    case 0: return DiffListID.pullRequestOverview(state)
     case 1: return nil
     default:
       return EditorDiff.Key(
@@ -117,7 +113,9 @@ struct PrChangedFilesRows: EditorItemListRows {
   }
 
   func index(of id: AnyHashable) -> Int? {
-    if id == Self.overview { return 0 }
+    if case .pullRequestOverview(let other)? = id.base as? DiffListID {
+      return other === state ? 0 : nil
+    }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
       key.kind == .pullRequest(state)
     else { return nil }
@@ -149,11 +147,11 @@ final class ChangedFilesList: EditorItemListOwner {
     self.pane = pane
   }
 
-  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が区分の一覧ならその親の行、本体が概要なら
-  /// 「概要」の行。PR の行は worktree の今の PR の状態から組み、今の PR を読み直している間は、本体の PR の diff の状態から組む。
+  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が一覧ならその親の行。PR の行は worktree の
+  /// 今の PR の状態から組み、今の PR を読み直している間は、本体の PR の一覧や個別の状態から組む。
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
-    var shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownScmList.map { AnyHashable($0) }
+    let shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownDiffList.map { AnyHashable($0) }
     let rows: any EditorItemListRows
     if pane.group?.editor.screen == .pullRequest,
       let state = pane.pullRequest.state ?? shownPullRequestState
@@ -162,9 +160,8 @@ final class ChangedFilesList: EditorItemListOwner {
         root: pane.pullRequest.root, state: state,
         order: state.changedFiles.order(asTree: pane.pullRequest.asTree),
         viewed: state.viewedSnapshot,
-        overviewTitle: L10n.string(.editorPrOverview, language),
+        overviewTitle: L10n.string(.editorPrOverviewAllChanges, language),
         title: L10n.string(.editorPrFiles, language))
-      if case .overview = pane.body { shown = PrChangedFilesRows.overview }
     } else {
       rows = ScmChangedFilesRows(
         root: pane.scm.root, changes: pane.scm.changes,
@@ -185,19 +182,21 @@ final class ChangedFilesList: EditorItemListOwner {
       ])
   }
 
-  /// 本体の PR の diff の PR ごとの状態。
+  /// 本体の PR の個別または概要の一覧の PR ごとの状態。
   private var shownPullRequestState: PullRequestState? {
-    guard case .pullRequest(let state)? = pane.diff?.id.kind else { return nil }
-    return state
+    if case .pullRequest(let state)? = pane.diff?.id.kind { return state }
+    if case .pullRequestOverview(let state)? = pane.shownDiffList { return state }
+    return nil
   }
 
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }
 
   func itemListCommit(_ id: AnyHashable) -> EditorItemListOutcome {
-    if id == PrChangedFilesRows.overview {
-      pane.showOverview()
-    } else if let list = id.base as? DiffListID {
-      pane.openScmList(list, .commit)
+    if let list = id.base as? DiffListID {
+      switch list {
+      case .allChanges, .section: pane.openScmList(list, .commit)
+      case .pullRequestOverview(let state): pane.openPullRequestOverview(state, .commit)
+      }
     } else if let key = id.base as? EditorDiff.Key {
       pane.openScmDiff(key, .commit)
     }

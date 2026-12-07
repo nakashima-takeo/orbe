@@ -22,7 +22,7 @@ extension EditorPaneView {
     switch body {
     case .document(let shown): shown.responder
     case .diff(let list): list.stack.responder
-    case .overview, .empty: self
+    case .pullRequestNotice, .empty: self
     }
   }
 

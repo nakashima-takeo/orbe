@@ -5,34 +5,26 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// レビューのポップアップの未送信のコメントの行から、その場所へ移る——ポップアップが閉じ、PR の一覧でそのファイルの行を選び、
-/// そのファイルの PR の diff が本体に出て焦点が本文へ移る。スレッドを置いたら、その行と押したコメントが見える位置に来て、
-/// 畳んだスレッドが開く。概要の未解決のスレッドの「表示」も同じ所へ移る。見せる頼みは、利用者が diff を操作したら捨てる。PR の
-/// 中身とレビューのやりとりは差し替えの構造体が答える。
+/// レビューのポップアップの未送信のコメントの行から、その場所へ移る——ポップアップが閉じ、概要の一覧を本体に出して左の列で
+/// 「概要」の行を選び、焦点が本文へ移る。スレッドを置いたら、その行と押したコメントが見える位置へなめらかに動き、畳んだ
+/// スレッドが開いて強調される。概要の未解決のスレッドの「表示」も同じ所へ移る。見せる頼みは、利用者が diff を操作したら捨てる。
+/// PR の中身とレビューのやりとりは差し替えの構造体が答える。
 ///
 /// 壊れると何が起きるか: 未送信のコメントの行を押しても、別のファイルの diff のままになる。diff の先頭（最初の変更区間）に出て、
-/// コメントの行を探し直すことになる。解決済みで畳んだスレッドが畳まれたままで、コメントが見えない。同じファイルの diff を
+/// コメントの行を探し直すことになる。解決済みで畳んだスレッドが畳まれたままで、コメントが見えない。同じ概要の一覧を
 /// 見ている間に押しても、その行へ動かない。押した後の打鍵が本文に入らない。長いスレッドの下の方の押したコメントが画面の外に
 /// 残る。読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面が飛ぶ。
 extension EditorDiffTests {
-  /// ほかのファイルの diff を見ている間に、行 150 にある解決済みで畳んだスレッドについて、その未送信のコメントの行を押すと、ポップアップが
-  /// 閉じ、PR の一覧でそのファイルの行を選び、そのファイルの diff が出て焦点が本文へ移り、行 150 が見え、スレッドが開く。
-  /// 続けて同じファイルの、既に置いてある畳んだスレッド（行 80）のコメントの行を押すと、行 80 へ動き、そのスレッドが開く。
+  /// ほかのファイルの個別 diff を見ている間に、行 150 にある解決済みで畳んだスレッドについて、その未送信のコメントの行を押すと、
+  /// ポップアップが閉じ、概要の一覧が本体に出て左の列で「概要」を選び、焦点が本文へ移り、行 150 が見え、スレッドが開いて
+  /// 強調される。続けて同じ一覧の、既に置いてある畳んだスレッド（行 80）のコメントの行を押すと、行 80 へ動き、そのスレッドが開く。
   func testPressingAPendingCommentRevealsItsLineAndOpensItsThread() throws {
-    var lines = (1...200).map { "line \($0)" }
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
     let remote = Remote()
     remote.threads = [
       pendingThread("T_far", line: 150, resolved: true),
       pendingThread("T_mid", line: 80, resolved: true),
     ]
-    let opened = try commentedTab(remote) {
-      lines[2] = "THREE"
-      try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-      try self.repo.write("b.txt", "b\n")
-      XCTAssertTrue(self.repo.git(["add", "b.txt"]).isSuccess)
-    }
+    let opened = try longCommentedTab(remote, withSecondFile: true)
     let pane = opened.tab.group.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     _ = try open(state, path: "b.txt", into: opened.tab)
@@ -49,37 +41,31 @@ extension EditorDiffTests {
 
     review.press(try XCTUnwrap(state.pendingComments.first { $0.thread == "T_far" }))
     XCTAssertFalse(review.isOpen, "ポップアップが閉じる")
-    XCTAssertEqual(pane.pullRequest.selection, .file("a.txt"), "PR の一覧でそのファイルの行を選ぶ")
-    let diff = try XCTUnwrap(pane.diff)
-    XCTAssertEqual(diff.id.path, "a.txt", "そのファイルの diff が出る")
+    XCTAssertEqual(pane.pullRequest.selection, .overview, "PR の一覧で「概要」の行を選ぶ")
+    XCTAssertEqual(pane.shownDiffList, .pullRequestOverview(state), "概要の一覧が出る")
+    let overviewList = try XCTUnwrap(pane.diffList)
+    let diff = try overviewDiff("a.txt", in: pane)
     pumpMain(until: { pane.window?.firstResponder === pane.focusTarget }, "焦点は本文へ移る")
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "位置を決める")
     let surface = try engine(diff.newSurface)
     pumpMain(until: { self.shows(surface, line: 149) }, "行 150 が見える")
     XCTAssertEqual(diff.comments?.zone(thread: "T_far")?.isCollapsed, false, "畳んだスレッドが開く")
+    XCTAssertEqual(diff.comments?.zone(thread: "T_far")?.isHighlighted, true, "スレッドが強調される")
 
     pumpMain(
       until: { diff.comments?.zone(thread: "T_mid")?.isCollapsed == true },
       "前提: 行 80 の畳んだスレッドを置いてある")
     review.press(try XCTUnwrap(state.pendingComments.first { $0.thread == "T_mid" }))
-    XCTAssertTrue(pane.diff === diff, "前提: 同じ diff のまま")
-    XCTAssertTrue(shows(surface, line: 79), "置いてあるスレッドなら、押したその場で行 80 へ動く")
+    XCTAssertTrue(pane.diffList === overviewList, "前提: 同じ概要の一覧のまま")
+    pumpMain(until: { self.shows(surface, line: 79) }, "置いてあるスレッドなら、行 80 へ動く")
     XCTAssertEqual(diff.comments?.zone(thread: "T_mid")?.isCollapsed, false, "置いてある畳んだスレッドが開く")
   }
 
-  /// 概要の未解決のスレッドの「表示」も同じ所へ移る——ほかのファイルの diff から、そのファイルの diff の行 150 が見える所へ。
+  /// 概要の未解決のスレッドの「表示」も同じ所へ移る——ほかのファイルの個別 diff から、概要の一覧の行 150 が見える所へ。
   func testShowingAnUnresolvedThreadFromTheOverviewRevealsItsLine() throws {
-    var lines = (1...200).map { "line \($0)" }
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
     let remote = Remote()
     remote.threads = [pendingThread("T_far", line: 150)]
-    let opened = try commentedTab(remote) {
-      lines[2] = "THREE"
-      try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-      try self.repo.write("b.txt", "b\n")
-      XCTAssertTrue(self.repo.git(["add", "b.txt"]).isSuccess)
-    }
+    let opened = try longCommentedTab(remote, withSecondFile: true)
     let pane = opened.tab.group.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     _ = try open(state, path: "b.txt", into: opened.tab)
@@ -87,8 +73,8 @@ extension EditorDiffTests {
 
     pane.pullRequest.showThread(
       try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_far" }))
-    let diff = try XCTUnwrap(pane.diff)
-    XCTAssertEqual(diff.id.path, "a.txt", "そのファイルの diff が出る")
+    XCTAssertEqual(pane.shownDiffList, .pullRequestOverview(state), "概要の一覧が出る")
+    let diff = try overviewDiff("a.txt", in: pane)
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "位置を決める")
     let surface = try engine(diff.newSurface)
     pumpMain(until: { self.shows(surface, line: 149) }, "行 150 が見える")
@@ -112,22 +98,24 @@ extension EditorDiffTests {
     }
     let pane = opened.tab.group.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
-    let diff = opened.diff
     pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
-    pumpMain(until: { diff.placement == .placed }, "前提: 位置を決める")
     let press = { (thread: String) in
       pane.reviewPopup.press(try XCTUnwrap(state.pendingComments.first { $0.thread == thread }))
     }
 
     try press("T_context")
-    XCTAssertTrue(pane.diff === diff, "前提: 同じ diff のまま")
+    let overviewList = try XCTUnwrap(pane.diffList)
+    let diff = try overviewDiff("a.txt", in: pane)
+    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "前提: 位置を決める")
     let inline = try engine(diff.newSurface)
     pumpMain(until: { self.shows(inline, line: 99) }, "インラインで新しい版の行 100 が見える")
     pumpMain(until: { diff.comments?.zone(thread: "T_replaced") != nil }, "前提: スレッドが置かれる")
     try press("T_replaced")
+    XCTAssertTrue(pane.diffList === overviewList, "前提: 同じ概要の一覧のまま")
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "T_replaced"))
-    XCTAssertTrue(
-      shows(inline, zone: zone), "置いてあるスレッドなら押したその場で、差し込んだ削除行（古い版の行 60）の下のスレッドが見える")
+    pumpMain(
+      until: { self.shows(inline, zone: zone) },
+      "置いてあるスレッドなら、差し込んだ削除行（古い版の行 60）の下のスレッドが見える")
 
     resize(try XCTUnwrap(pane.window), width: Self.sideWidth)
     pumpMain(until: { diff.oldSurface != nil }, "前提: 並列")
@@ -136,16 +124,13 @@ extension EditorDiffTests {
       try engine(diff.newSurface).scroll(toFirstLine: 0)
       XCTAssertFalse(shows(left, line: line), "前提: 左の面の行 \(line + 1) は見えていない")
       try press(thread)
-      XCTAssertTrue(shows(left, line: line), "並列で左の面の行 \(line + 1) が見える")
+      pumpMain(until: { self.shows(left, line: line) }, "並列で左の面の行 \(line + 1) が見える")
     }
   }
 
   /// 見えている高さより長いスレッドの、最後の未送信のコメントの行を押すと、スレッドの本文を組み終えた後に、押したコメントが
-  /// 見える位置に来る——新しく開く diff でも、同じ diff を見ている間でも。
+  /// 見える位置に来る——新しく開く概要の一覧でも、同じ一覧を見ている間でも。
   func testPressingTheLastCommentOfALongThreadRevealsThatComment() throws {
-    var lines = (1...200).map { "line \($0)" }
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
     let remote = Remote()
     let body = (1...4).map { "段落 \($0)" }.joined(separator: "\n\n")
     remote.threads = [
@@ -159,12 +144,7 @@ extension EditorDiffTests {
             isPending: $0 == 30)
         })
     ]
-    let opened = try commentedTab(remote) {
-      lines[2] = "THREE"
-      try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-      try self.repo.write("b.txt", "b\n")
-      XCTAssertTrue(self.repo.git(["add", "b.txt"]).isSuccess)
-    }
+    let opened = try longCommentedTab(remote, withSecondFile: true)
     let pane = opened.tab.group.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
@@ -173,37 +153,32 @@ extension EditorDiffTests {
     XCTAssertEqual(pending.id, "C30", "前提: 押すのは最後のコメント")
 
     pane.reviewPopup.press(pending)
-    let diff = try XCTUnwrap(pane.diff)
-    XCTAssertEqual(diff.id.path, "a.txt", "前提: そのファイルの diff が出る")
+    let overviewList = try XCTUnwrap(pane.diffList)
+    let diff = try overviewDiff("a.txt", in: pane)
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "前提: 位置を決める")
     let surface = try engine(diff.newSurface)
-    pumpMain(until: { self.showsComment(surface, diff, "C30") }, "新しく開いた diff で、押したコメントが見える")
+    pumpMain(until: { self.showsComment(surface, diff, "C30") }, "概要の一覧で、押したコメントが見える")
 
     surface.scroll(toFirstLine: 0)
     XCTAssertFalse(showsComment(surface, diff, "C30"), "前提: 押したコメントは見えていない")
     pane.reviewPopup.press(pending)
-    XCTAssertTrue(pane.diff === diff, "前提: 同じ diff のまま")
-    XCTAssertTrue(showsComment(surface, diff, "C30"), "同じ diff なら、押したその場で押したコメントが見える")
+    XCTAssertTrue(pane.diffList === overviewList, "前提: 同じ概要の一覧のまま")
+    pumpMain(
+      until: { self.showsComment(surface, diff, "C30") }, "同じ一覧でも、押したコメントが見える")
   }
 
   /// 未送信のコメントの行を押した後、そのスレッドがまだ置かれていない間（スレッドを読んだ版と diff の版を揃える読みの答えを
   /// 待つ間）に、利用者が diff をスクロールするか、押下・打鍵するか、面が処理する ⌘ 付きのキーを押したら、後からそのスレッドが置かれても
   /// 画面を動かさない。操作が無ければ、置かれたときにその行が見える位置へ動く。
   func testAUserOperationBeforeTheThreadIsPlacedCancelsTheReveal() throws {
-    let lines = (1...200).map { "line \($0)" }
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
     let remote = Remote()
-    let opened = try commentedTab(remote) {
-      var changed = lines
-      changed[2] = "THREE"
-      try self.repo.write("a.txt", changed.joined(separator: "\n") + "\n")
-    }
-    let diff = opened.diff
+    let opened = try longCommentedTab(remote)
     let pane = opened.tab.group.view.editor
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
-    pumpMain(until: { diff.placement == .placed }, "前提: 位置を決める")
+    pane.showOverview()
+    let diff = try overviewDiff("a.txt", in: pane)
+    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "前提: 位置を決める")
     openAllFolds(diff)
     let surface = try engine(diff.newSurface)
     let head = remote.head
@@ -237,10 +212,10 @@ extension EditorDiffTests {
       pumpMain(
         until: { diff.comments?.zone(thread: id).map { !$0.isTypesetting } ?? false },
         "\(name): 前提: 版が揃ってスレッドが置かれ、本文を組み終える")
-      nextTurn()
       if index == 0 {
-        XCTAssertTrue(shows(surface, line: line - 1), "\(name): 置かれたスレッドの行が見える")
+        pumpMain(until: { self.shows(surface, line: line - 1) }, "\(name): 置かれたスレッドの行が見える")
       } else {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
         XCTAssertFalse(shows(surface, line: line - 1), "\(name): 置かれたスレッドへ画面を動かさない")
       }
     }
@@ -259,10 +234,11 @@ extension EditorDiffTests {
     let opened = try commentedTab(remote) {
       try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     }
-    let diff = opened.diff
     let pane = opened.tab.group.view.editor
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
+    pane.showOverview()
+    let diff = try overviewDiff("a.txt", in: pane)
     pumpMain(until: { diff.comments?.shownThreads["T"] != nil }, "前提: スレッドが置かれる")
     let release = {
       let answers = remote.heldReviews
@@ -306,8 +282,33 @@ extension EditorDiffTests {
     pumpMain(
       until: { diff.comments?.zone(thread: "T").map { !$0.isTypesetting } ?? false },
       "前提: 版が揃ってスレッドが置かれ、本文を組み終える")
-    nextTurn()
-    XCTAssertTrue(shows(try engine(diff.newSurface), line: 149), "置かれたスレッドの行が見える")
+    let shown = try engine(diff.newSurface)
+    pumpMain(until: { self.shows(shown, line: 149) }, "置かれたスレッドの行が見える")
+  }
+
+  /// 200 行の `a.txt` の 3 行目を書き換えた PR（`withSecondFile` なら `b.txt` も足す）を開く。
+  private func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
+    diff: EditorDiff, tab: TerminalTab
+  ) {
+    var lines = (1...200).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["commit", "-qam", "long"]).isSuccess)
+    return try commentedTab(remote) {
+      lines[2] = "THREE"
+      try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+      if withSecondFile {
+        try self.repo.write("b.txt", "b\n")
+        XCTAssertTrue(self.repo.git(["add", "b.txt"]).isSuccess)
+      }
+    }
+  }
+
+  /// 概要の一覧の `path` の区画の差分（用意されるまで待つ）。
+  private func overviewDiff(_ path: String, in pane: EditorPaneView) throws -> EditorDiff {
+    let list = try XCTUnwrap(pane.diffList)
+    let key = try XCTUnwrap(list.files.first { $0.path == path })
+    pumpMain(until: { list.diff(of: key) != nil }, "前提: \(path) の区画を用意する")
+    return try XCTUnwrap(list.diff(of: key))
   }
 
   /// 利用者の操作——無し・面のスクロール・面の押下・面への打鍵・面が処理する ⌘ 付きのキー（複数カーソルを下に足す）。

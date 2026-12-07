@@ -35,7 +35,10 @@ extension PrFixtures.Scene {
           : EditorDiff(id: key, source: ListPerfSource(), surfaces: surfaces)
       })
     list.onRelease = { [weak session] diff in session?.release(diff.document) }
-    session.setSingle(list, on: .pullRequest)
+    let previous = session.pullRequestHeldList?.list
+    session.pullRequestHeldList = (.pullRequestOverview(state), list)
+    previous?.close()
+    session.setSingle(nil, on: .pullRequest)
     session.onChange?()
     return list
   }

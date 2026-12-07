@@ -16,20 +16,20 @@ struct EditorFaceRoot: View {
   }
 }
 
-/// pane の本体の種類——文書（文書の並び）・差分の並び（面の並び）・PR の概要（PR の画面で差分の並びが無いとき）・空状態（Files と
+/// pane の本体の種類——文書（文書の並び）・差分の並び（面の並び）・PR の案内（PR の画面で差分の並びが無いとき）・空状態（Files と
 /// Changes）。本体の矩形・焦点の行き先・当たり・ファイル内検索の欄はこの種類で分かれる。
 enum EditorBody {
   case document(DocumentStack)
   case diff(EditorDiffList)
-  case overview
+  case pullRequestNotice
   case empty
 
-  /// `other` と同じ本体か（同じ文書・同じ差分の並び・どちらも概要・どちらも空）。
+  /// `other` と同じ本体か（同じ文書・同じ差分の並び・どちらも PR の案内・どちらも空）。
   func isSame(as other: EditorBody) -> Bool {
     switch (self, other) {
     case (.document(let x), .document(let y)): x === y
     case (.diff(let x), .diff(let y)): x === y
-    case (.overview, .overview), (.empty, .empty): true
+    case (.pullRequestNotice, .pullRequestNotice), (.empty, .empty): true
     default: false
     }
   }
