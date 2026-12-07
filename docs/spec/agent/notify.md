@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook が状態とセッション ID を .app 同梱 CLI 経由で制御ソケットへ報告し、発信元タブに保持する配管
-updated: 2026-12-02
+updated: 2026-12-08
 ---
 
 # エージェント通知の配管
@@ -47,6 +47,10 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 文言は **state の遷移で確定し直し、同じ state が続くあいだツール由来の文言はツール由来でない報告で上書きされない**（それ以外の組み合わせは上書きする）。1 つの待ちを複数の hook が順に報告する CLI があり（claude は AskUserQuestion のダイアログを開く時点で質問文を、その約 6 秒後に汎用の定型文を撃つ）、出所で守らないと具体的な文言が定型文に潰れるため。逆にツール由来でない報告どうしが上書きし合うのは、待ちの主体がこのタブのエージェントとは限らず（teammate の worker が出す承認要求はリーダーのタブへ届き、要求ごとに文言が違う）、保持すると別の待ちの文言が居残るため。
 
 状態変化時刻は **state の値が実際に変わったときだけ** now に進める（同値の連続報告で Attention 一覧の並びが暴れない）。タブ消滅で保持値も消える（本配管はファイルに置かない。永続は snapshot 側 → [persistence](../platform/persistence.md)）。hook 外の書き込みは、復元時の再設定（[persistence](../platform/persistence.md)）と、`idle` への書き戻し——done のフォーカス消費とタブのコンテキストメニューによるリセット（[chrome](../chrome/chrome.md)）——のみ。`idle` への書き戻しは state だけを変え、同一性・文言・状態変化時刻は進めない。状態変化は `agent_state` イベントを emit し、chrome 更新と制御 API の履歴（[control/api](../control/api.md)）へ流れる。イベントが運ぶのは状態語（報告が消えたときは `clear`）と、その遷移の時点でペインが持つ文言・session id。`waiting` / `done` への実変化は通知音へも流れる（→ [sound](sound.md)）。
+
+### ハーネスタブの状態投影との境界
+
+ハーネスタブは `orbe-report` hook を通さず、実行エンジンから導出した 4 値状態（`waiting` / `working` / `done` / `idle`）を同じタブ状態スナップショットと `agent_state` イベント（`sessionId` なし）へ投影する（導出優先順位は [harness](harness.md)）。通知音・メニューバー一過性表示は端末タブと同一規則（`waiting` / `done` への状態変化エッジのみ、前面視認中タブは抑制）で発火し、1 タブ内で複数問い合わせが積まれても初回 `waiting` 遷移時のみ 1 回通知する。前面視認による `done` の既読消費は端末タブと同じく `stateChangedAt` を据え置いて `idle` へ戻す一方、ハーネスは真の状態をエンジンが保持するため、タブ右クリックの「エージェント状態をリセット」はハーネスタブでは無効化する。
 
 ## 対象 CLI
 

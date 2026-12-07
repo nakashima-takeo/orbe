@@ -176,11 +176,6 @@ final class SessionStore {
     Set(allTabs().compactMap { $0.tab.terminalBody?.agentSlot.session?.sessionId })
   }
 
-  /// 全 workspace を通じて指定 `conversationId` のハーネスタブが存在するか。
-  func containsHarnessConversation(_ id: UUID) -> Bool {
-    allTabs().contains { $0.tab.harnessBody?.conversationId == id }
-  }
-
   /// 指定 workspace での新規タブ起動の初期 cwd（選択タブの cwd → rootPath）。
   func newTabCwd(inWorkspaceAt i: Int) -> String {
     tabCwd(inWorkspaceAt: i) ?? workspaces[i].rootPath

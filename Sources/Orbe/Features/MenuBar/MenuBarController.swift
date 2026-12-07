@@ -125,7 +125,7 @@ final class MenuBarController: NSObject {
       advance()
       windowController.window.bringToFront()
       switch transient.notice {
-      case .agent(let row): windowController.focusAttentionTab(tabId: row.tabId)
+      case .agent(let row): windowController.focusAttentionRow(row)
       case .task(let notice): windowController.showTaskPalette(selecting: notice.taskId)
       case .automation(let notice): windowController.showAutomation(notice.automationId)
       }
@@ -155,7 +155,7 @@ final class MenuBarController: NSObject {
       guard let self else { return }
       self.closeDropdown()
       self.windowController.window.bringToFront()  // 行クリック＝orbe 前面化＋タブへ移動
-      self.windowController.focusAttentionTab(tabId: row.tabId)
+      self.windowController.focusAttentionRow(row)
     }
     d.onOpenOrbe = { [weak self] in
       guard let self else { return }

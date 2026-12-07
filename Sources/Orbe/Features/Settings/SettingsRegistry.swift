@@ -148,6 +148,22 @@ enum SettingsRegistry {
         activation: .drillIn,
         defaultValue: { nil }, domain: .enumeration(values: { [] }),  // 検出済み一覧は control 側で動的に差す
         guiConf: nil,  // gui.conf 非経由（AgentLauncher 直行）
+        display: { v, store in
+          if case .string(let s) = v {
+            return AgentLaunchOption.displayName(for: s, l10n: store)
+          }
+          return ""
+        },
+        unsetPlaceholderKey: .settingsUnset),
+      SettingDescriptor(
+        id: .harnessDefaultAgent, key: "harness-default-agent",
+        labelKey: .settingsHarnessDefaultAgent, activation: .drillIn,
+        defaultValue: { nil },
+        domain: .enumeration(
+          values: { HarnessAgentKind.allCases.map(\.rawValue) },
+          dropsInvalidOnDecode: true
+        ),
+        guiConf: nil,
         display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
         unsetPlaceholderKey: .settingsUnset),
       SettingDescriptor(
@@ -281,6 +297,7 @@ enum SettingsRegistry {
   /// パレット非掲載（`orb config` / `control.sock` 専用）——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
+    .harnessDefaultAgent,
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
     .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,

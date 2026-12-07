@@ -107,14 +107,6 @@ enum HarnessTestSupport {
     .root(skill: skill, agent: agent, askParent: askParent, askUser: askUser)
   }
 
-  static func makePythonScript(named name: String, body: String) throws -> String {
-    let url = TestScratch.caseDir.appendingPathComponent(name)
-    let script = "#!/usr/bin/env python3\nimport signal\nsignal.alarm(30)\n" + body
-    try Data(script.utf8).write(to: url)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-    return url.path
-  }
-
   static func readJSON(atPath path: String) throws -> HarnessJSONValue {
     let data = try Data(contentsOf: URL(fileURLWithPath: path))
     return try XCTUnwrap(HarnessJSONValue.parse(line: data), "JSON の読み取りに失敗: \(path)")

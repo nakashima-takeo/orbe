@@ -21,6 +21,7 @@ extension SettingsPaletteModel {
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
       return .root  // stepper/toggle であって drillIn でない
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
+      .harnessDefaultAgent,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy:
       // root に行を持たない（`SettingsRegistry.nonRootIDs`）。

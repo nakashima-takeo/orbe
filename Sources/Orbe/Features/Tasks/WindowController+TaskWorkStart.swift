@@ -119,11 +119,14 @@ extension WindowController {
       return .failure(Self.taskNotFound(taskId))
     }
     if let busy = busyAgentTab(in: worktree) {
-      return .failure(
-        ControlError(
-          code: -32602,
-          message:
-            "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"))
+      let message =
+        switch busy.kind {
+        case .terminal:
+          "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"
+        case .harness:
+          "a harness agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); operate it in the GUI"
+        }
+      return .failure(ControlError(code: -32602, message: message))
     }
     do throws(TaskStoreError) {
       try taskStore.begin(taskId, worktree: worktree)
@@ -149,13 +152,35 @@ extension WindowController {
     return .success(result)
   }
 
+  private struct BusyAgentTab {
+    let tabId: Int
+    let state: String
+    let kind: TabState.Kind
+  }
+
   /// 作業場で作業中・入力待ちの agent のタブ（その場で全タブから引く。索引は合流点まで古いことがある）。
-  private func busyAgentTab(in worktree: TaskWorktree) -> (tabId: Int, state: String)? {
-    store.allTabs().lazy.compactMap { ref -> (tabId: Int, state: String)? in
-      guard ref.tab.groupKey == worktree.path, let state = ref.tab.agentState,
-        state == "working" || state == "waiting"
-      else { return nil }
-      return (ref.tab.id, state)
+  private func busyAgentTab(in worktree: TaskWorktree) -> BusyAgentTab? {
+    store.allTabs().lazy.compactMap { ref -> BusyAgentTab? in
+      let tab = ref.tab
+      guard tab.groupKey == worktree.path else { return nil }
+      switch tab.body {
+      case .terminal:
+        guard let state = tab.agentState, state == "working" || state == "waiting" else {
+          return nil
+        }
+        return BusyAgentTab(tabId: tab.id, state: state, kind: .terminal)
+      case .harness(let body):
+        if let state = tab.agentState {
+          guard state == "working" || state == "waiting" else { return nil }
+          return BusyAgentTab(tabId: tab.id, state: state, kind: .harness)
+        }
+        let isStarting = MainActor.assumeIsolated {
+          body.isConnecting
+            || self.harnessHubRegistry.isStarting(conversationId: body.conversationId.uuidString)
+        }
+        guard isStarting else { return nil }
+        return BusyAgentTab(tabId: tab.id, state: "working", kind: .harness)
+      }
     }.first
   }
 

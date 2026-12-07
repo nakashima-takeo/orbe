@@ -1,8 +1,15 @@
 import Foundation
 
-/// ハーネスの終了・閉鎖確認の文言分冊。本体 `L10n.table` が結合する。
+/// ハーネスの表示名・Attention 文言・終了／閉鎖確認の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let harnessTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessAgentName: ("ハーネス", "Harness"),
+    .harnessAttentionDeadlock: (
+      "子セッションが親の応答待ちで停止しています",
+      "Child sessions are waiting for parent response"
+    ),
+    .harnessAttentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
+    .harnessAttentionInquiryCount: ("%lld 件", "%lld"),
     .quitConfirmHarnessTitle: (
       "実行中のハーネス会話があります",
       "A harness conversation is still running"

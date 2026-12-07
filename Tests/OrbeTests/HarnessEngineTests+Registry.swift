@@ -300,6 +300,7 @@ extension HarnessEngineTests {
       named: name,
       body: """
         import json, os, signal, subprocess, sys, time
+        \(HarnessTestSupport.signalSafeStdinReader)
         \(spawnGC)
         def on_term(_sig, _frame):
           tmp = \(jsonLiteral(termFlag)) + ".tmp"
@@ -309,7 +310,7 @@ extension HarnessEngineTests {
             time.sleep(0.01)
           os._exit(0)
         signal.signal(signal.SIGTERM, on_term)
-        for line in sys.stdin:
+        for line in iter_stdin_lines():
           msg = json.loads(line)
           method, mid = msg.get("method"), msg.get("id")
           if method == "initialize":

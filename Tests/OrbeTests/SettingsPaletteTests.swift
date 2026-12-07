@@ -12,13 +12,14 @@ final class SettingsPaletteTests: OrbeTestCase {
     fontSize: Int? = nil, backgroundOpacity: Int? = nil, backgroundBlur: Bool? = nil,
     cursorStyleBlink: Bool? = nil,
     fontFamily: String? = nil, theme: ThemeMode? = nil,
-    defaultAgent: String? = nil, worktreeDir: String? = nil,
+    defaultAgent: String? = nil, agentCommandClaude: String? = nil, worktreeDir: String? = nil,
     menuBarNotificationDuration: Int? = nil,
     fontNames: [String] = [],
     agents: [String] = ["claude", "codex", "agy"],
     scope: SettingsScope = .global,
     override: SettingsLayer = SettingsLayer(),
-    language: Language = .ja
+    language: Language = .ja,
+    hasResolvedCatalog: Bool = true
   ) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = fontSize
@@ -28,12 +29,14 @@ final class SettingsPaletteTests: OrbeTestCase {
     global[SettingKeys.theme] = theme
     global[SettingKeys.fontFamily] = fontFamily
     global[SettingKeys.defaultAgent] = defaultAgent
+    global[SettingKeys.agentCommandClaude] = agentCommandClaude
     global[SettingKeys.worktreeDir] = worktreeDir
     global[SettingKeys.menuBarNotificationDuration] = menuBarNotificationDuration
     return SettingsPaletteModel(
       values: ScopedSettingsValues(scope: scope, global: global, override: override),
       fontNames: fontNames, agents: agents,
-      localization: LocalizationStore(language: language))
+      localization: LocalizationStore(language: language),
+      hasResolvedCatalog: hasResolvedCatalog)
   }
 
   /// 適用を捕捉する（単一代入を空レイヤに当てて結果を観測）。
@@ -75,10 +78,10 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertFalse(p.render.rows[6].label.contains("（未設定）"))
   }
 
-  /// 検出ゼロで解決不能のときだけエージェント行は「（未設定）」へ縮退する。
-  func testRootAgentUnsetPlaceholderWhenNoneDetected() {
+  /// 外部 CLI 検出ゼロでもハーネスが候補にあるため、エージェント行は「ハーネス」へ解決する。
+  func testRootAgentResolvesToHarnessWhenNoCLIDetected() {
     let p = model(agents: [])
-    XCTAssertTrue(p.render.rows[6].label.contains("（未設定）"))
+    XCTAssertTrue(p.render.rows[6].label.contains("ハーネス"))
   }
 
   // MARK: - font-size: ←→ 増減とクランプ

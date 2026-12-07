@@ -227,7 +227,7 @@ extension WindowController: ControlTarget {
       targetWorkspace = current
     }
     let global = settingsStore.global
-    let available = availableAgents(in: targetWorkspace).map(\.command)
+    let available = availableGUIAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
         descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
@@ -277,7 +277,7 @@ extension WindowController: ControlTarget {
       ]
     case .toggle:
       return ["values": [true, false]]
-    case .enumeration(let values):
+    case .enumeration(let values, _):
       return ["values": d.id == .defaultAgent ? availableAgents : values()]
     case .stringMap(let allowedKeys):
       // map の key は descriptor が名乗る（住人が agentStateIcons 1 つだった頃の固定応答にしない）。

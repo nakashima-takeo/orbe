@@ -96,7 +96,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     let wsRows = wc.controlListWorkspaces()
     let bgRow = try XCTUnwrap(wsRows.first { ($0["name"] as? String) == "bg" })
     XCTAssertEqual(bgRow["tabCount"] as? Int, 2)
-    XCTAssertEqual(bgRow["dormantAgentCount"] as? Int, 1, "休眠ハーネスは dormantAgentCount に含めない")
+    XCTAssertEqual(bgRow["dormantAgentCount"] as? Int, 2, "dormantAgentCount に休眠ハーネスも含める")
 
     let bgWs = try XCTUnwrap(wc.workspaces.first { $0.name == "bg" })
     let activated = try XCTUnwrap(wc.controlActivateWorkspace(workspaceId: bgWs.id))

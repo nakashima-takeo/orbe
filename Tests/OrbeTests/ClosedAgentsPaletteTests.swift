@@ -16,14 +16,14 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     title: String? = nil
   ) -> ClosedAgentItem {
     ClosedAgentItem(
-      sessionId: id, command: "claude", cwd: "/repo/\(id)", rootPath: "/repo", title: title,
-      closedAt: base.addingTimeInterval(seconds), origin: origin)
+      kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo/\(id)", rootPath: "/repo",
+      title: title, closedAt: base.addingTimeInterval(seconds), origin: origin)
   }
 
   private func model(_ items: [ClosedAgentItem]) -> (ClosedAgentsPaletteModel, () -> [String]) {
     let m = ClosedAgentsPaletteModel(localization: LocalizationStore(language: .ja))
     var restored: [String] = []
-    m.onRestore = { restored.append($0.sessionId) }
+    m.onRestore = { restored.append($0.anchorKey) }
     m.setItems(items)
     return (m, { restored })
   }
@@ -45,7 +45,7 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
 
     m.render.selected = 1
     m.activate()
-    XCTAssertEqual(restored(), ["b"], "↵ は選んだ 1 件だけ")
+    XCTAssertEqual(restored(), ["terminal:b"], "↵ は選んだ 1 件だけ")
   }
 
   func testSelectionFollowsTheSessionWhenNewerRowsArriveOrOthersLeave() {
@@ -68,5 +68,25 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     m.onDismiss = { dismissed = true }
     m.render.onEscape()
     XCTAssertTrue(dismissed)
+  }
+
+  /// 同一 UUID 文字列を持つ端末項目とハーネス項目が混在しても `anchorKey`（`terminal:` / `harness:`）で
+  /// 名前空間衝突せず選択追跡・復元ができる。
+  func testAnchorKeyAvoidsNamespaceCollisionBetweenTerminalAndHarnessWithSameUUID() {
+    let shared = UUID()
+    let termItem = ClosedAgentItem(
+      kind: .terminal(sessionId: shared.uuidString, command: "claude"), cwd: "/repo",
+      rootPath: "/repo", title: "端末", closedAt: base.addingTimeInterval(20), origin: .gesture)
+    let harnessItem = ClosedAgentItem(
+      kind: .harness(conversationId: shared, rootKind: .claude), cwd: "/repo",
+      rootPath: "/repo", title: "ハーネス会話", closedAt: base.addingTimeInterval(10), origin: .gesture)
+
+    let (m, restored) = model([termItem, harnessItem])
+    m.render.selected = 1  // harnessItem
+    m.setItems([item("newer", at: 30), termItem, harnessItem])
+    XCTAssertEqual(m.render.selected, 2, "同一 UUID でも terminal 側へ吸い込まれず harness 側を追跡する")
+
+    m.activate()
+    XCTAssertEqual(restored(), ["harness:\(shared.uuidString)"])
   }
 }

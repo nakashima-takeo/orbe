@@ -25,7 +25,7 @@ extension SettingsPaletteModel {
       assign(SettingChange(SettingKeys.theme, Self.themeModes[render.selected]))
       returnToRoot()
     case .agent:
-      guard agents.indices.contains(render.selected) else { return }
+      guard !isDetectingAgent, agents.indices.contains(render.selected) else { return }
       assign(SettingChange(SettingKeys.defaultAgent, agents[render.selected]))
       returnToRoot()
     case .agentLaunchCommands:

@@ -61,10 +61,10 @@ extension HarnessTabRestoreTests {
 
     wc.select(.tab(harnessTab))
 
-    guard case .saved(let saved, let resumeError) = harnessTab.harnessBody?.binding else {
+    guard case .saved(let saved, let failure) = harnessTab.harnessBody?.binding else {
       return XCTFail("選択後は .saved に再結合される")
     }
-    XCTAssertNil(resumeError)
+    XCTAssertNil(failure)
     XCTAssertEqual(saved.workspaceId, foreignWsId, "DB の workspace_id を書き換えず許容する")
     XCTAssertEqual(harnessTab.cwd, canonicalDir, "DB 正本 cwd へ更新される")
     XCTAssertTrue(harnessTab.group === canonicalTerminal.group, "正本 cwd の既存連へ移る")
@@ -148,7 +148,7 @@ extension HarnessTabRestoreTests {
     }
   }
 
-  /// `harnessResumeConnector` の失敗時は `.saved(..., resumeError:)` と DB 閉鎖マークを保ち、成功時は `.live(hub)` へ移る。
+  /// `harnessResumeConnector` の失敗時は `.saved(..., failure:)` と DB 閉鎖マークを保ち、成功時は `.live(hub)` へ移る。
   func testResumeConnectorFailurePreservesSavedAndClosureWhileSuccessAttachesHub() throws {
     let dir = try makeDir("resume-ok-fail")
     let failId = UUID()
@@ -191,7 +191,7 @@ extension HarnessTabRestoreTests {
         guard case .saved(_, let err) = failTab.harnessBody?.binding else { return false }
         return err != nil
       },
-      "接続失敗後の resumeError 反映")
+      "接続失敗後の failure 反映")
     let reloadedFail = try wc.harnessConversationStore.loadConversation(id: failId.uuidString)
     XCTAssertNotNil(reloadedFail.closure, "親 ACP 接続失敗時は clearClosure されない")
 

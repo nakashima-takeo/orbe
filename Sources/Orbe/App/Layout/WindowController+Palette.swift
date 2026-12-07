@@ -53,6 +53,7 @@ extension WindowController {
       self.localization.language = language  // @Observable が全 chrome を再描画
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }  // 確定を永続化
       self.onLanguageChanged?()  // AppKit メインメニューを新言語で再構築
+      self.refreshChrome()
       self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()

@@ -312,6 +312,7 @@ extension HarnessACPConnectionTests {
       named: "perm_on_term.py",
       body: """
         import json, os, signal, sys, time
+        \(HarnessTestSupport.signalSafeStdinReader)
         prompt_id = [None]
         def on_term(_sig, _frame):
           lines = [
@@ -328,7 +329,7 @@ extension HarnessACPConnectionTests {
             time.sleep(0.01)
           os._exit(0)
         signal.signal(signal.SIGTERM, on_term)
-        for line in sys.stdin:
+        for line in iter_stdin_lines():
           msg = json.loads(line)
           m = msg.get("method")
           if m == "initialize":

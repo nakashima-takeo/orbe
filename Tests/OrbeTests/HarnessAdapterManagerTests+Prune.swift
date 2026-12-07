@@ -74,7 +74,7 @@ extension HarnessAdapterManagerTests {
   /// (4) 孤立 `.staging` の自種別回収・他種別保持、(5) `VERSIONS/` 表記不一致スキップを守る。
   func testPruneSkipsCorruptGenerationOrStrayEntryAndCleansTempDSStoreAndStaging() throws {
     let adaptersDir = try harnessAdaptersFolder()
-    let manager = HarnessAdapterManager(transport: StubHarnessAdapterHTTPTransport())
+    let manager = Support.makeTestAdapterManager(transport: StubHarnessAdapterHTTPTransport())
 
     // claude: 正常現行 + stale + 正準 .current-<UUID>.tmp + 通常 .DS_Store
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))

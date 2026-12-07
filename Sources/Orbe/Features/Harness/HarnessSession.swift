@@ -93,8 +93,10 @@ final class HarnessSession {
   var closingConnection: HarnessACPConnection?
   var closingMCPServer: HarnessMCPServer?
   var connectionToken: UInt64 = 0
+  var activeConnectCount = 0
   var connectTask: Task<HarnessACPConnection, Error>?
   var pumpTask: Task<Void, Never>?
+  var stopTask: Task<Void, Never>?
   var openContinuation: CheckedContinuation<Void, Error>?
   var latestModelChoice: HarnessModelChoice?
   weak var host: HarnessSessionHost?
@@ -121,6 +123,12 @@ final class HarnessSession {
   var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+
+  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機を含む）でアダプタを使用中か。
+  var isAdapterInUse: Bool {
+    process != .none || opening || connection != nil || closingConnection != nil
+      || connectTask != nil || activeConnectCount > 0
+  }
 
   /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。
   var isPendingUnconnectedChild: Bool {

@@ -14,12 +14,13 @@ final class HarnessHubRegistry {
   let configStore: HarnessConfigStore?
   private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
+  var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var shutdownAllCount = 0
   private(set) var isTerminating = false
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
-  var hasAnyLiveEntries: Bool { !entries.isEmpty }
+  var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
 
   /// 終了確定を不可逆に記録する。一度立てたら戻さない。
   func markTerminating() {
@@ -150,18 +151,23 @@ final class HarnessHubRegistry {
       throw HarnessHubError.conversationAlreadyOpen(canonicalId)
     }
 
+    let effectiveWorkspaceRootPath =
+      options.contextWorkspaceRootPath.flatMap { $0.isEmpty ? nil : $0 }
+      ?? saved.workspaceRootPath
     let resolvedProvider =
       options.contextProvider
       ?? makeContextProvider(
         tabCwd: saved.cwd,
-        workspaceRootPath: saved.workspaceRootPath,
-        workspaceId: saved.workspaceId
+        workspaceRootPath: effectiveWorkspaceRootPath,
+        workspaceId: options.contextWorkspaceId ?? saved.workspaceId
       )
     let wiredOptions = HarnessHubResumeOptions(
       model: options.model,
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
       contextProvider: resolvedProvider,
+      contextWorkspaceId: options.contextWorkspaceId,
+      contextWorkspaceRootPath: options.contextWorkspaceRootPath,
       store: options.store ?? store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,
@@ -198,14 +204,19 @@ final class HarnessHubRegistry {
     do {
       try await open()
     } catch {
-      removeIfSameStarting(id: id, hub: hub)
+      if hub.hasAnyAdapterInUse || (hub.shutdownTask != nil && !hub.isShutdownComplete) {
+        _ = beginShutdown(hub: hub)
+      } else {
+        removeIfSameStarting(id: id, hub: hub)
+      }
       throw error
     }
     guard !isShuttingDown, !hub.isClosing,
       case .starting(let current) = entries[id], current === hub
     else {
-      removeIfSameStarting(id: id, hub: hub)
-      await hub.shutdown()
+      if let task = beginShutdown(hub: hub) {
+        await task.value
+      }
       throw HarnessHubError.hubClosed
     }
     entries[id] = .active(hub)
@@ -219,7 +230,10 @@ final class HarnessHubRegistry {
       case .starting(let current) where current === hub,
         .active(let current) where current === hub:
         self.entries[id] = .stopping(hub: hub, task: task)
+      case .stopping(let current, _) where current === hub:
+        return
       default:
+        _ = self.trackOrphanedStopping(hub, task: task)
         return
       }
       Task { @MainActor [weak self, weak hub] in
@@ -248,6 +262,31 @@ final class HarnessHubRegistry {
   func removeIfSameStopping(id: String, hub: HarnessHub) {
     if case .stopping(let current, _) = entries[id], current === hub {
       entries.removeValue(forKey: id)
+    }
+  }
+
+  @discardableResult
+  func trackOrphanedStopping(
+    _ hub: HarnessHub,
+    task: Task<Void, Never>
+  ) -> Task<Void, Never> {
+    let key = ObjectIdentifier(hub)
+    let trackedTask: Task<Void, Never>
+    if let existing = orphanedStoppingHubs[key], existing.hub === hub {
+      trackedTask = existing.task
+    } else {
+      orphanedStoppingHubs[key] = (hub: hub, task: task)
+      trackedTask = task
+    }
+    return Task { @MainActor [weak self] in
+      await trackedTask.value
+      self?.removeIfSameOrphaned(key: key, hub: hub)
+    }
+  }
+
+  func removeIfSameOrphaned(key: ObjectIdentifier, hub: HarnessHub) {
+    if let current = orphanedStoppingHubs[key], current.hub === hub {
+      orphanedStoppingHubs.removeValue(forKey: key)
     }
   }
 }

@@ -2,19 +2,19 @@ import Foundation
 
 /// ⇥ で巡回する起動先（検出した agent と shell）の選択。
 extension WorktreePaletteModel {
-  /// 利用可能 agent から巡回対象を組む。既定の agent を先頭に、残りの agent を順に、shell を末尾に並べる。既定が
-  /// 一覧に無ければ先頭を既定とする。初期選択は先頭。
-  func setTargets(agents: [ResolvedAgent], defaultCommand: String?) {
-    let defaultAgent = agents.first { $0.command == defaultCommand } ?? agents.first
-    let rest = agents.filter { $0 != defaultAgent }
-    targets = ((defaultAgent.map { [$0] } ?? []) + rest).map(WorktreePaletteTarget.agent) + [.shell]
+  /// 利用可能候補から巡回対象を組む。既定の候補を先頭に、残りを順に、shell を末尾に並べる。
+  /// `defaultCommand` が nil または一覧に無ければ既定印を付けない。初期選択は先頭。
+  func setTargets(agents: [AgentLaunchOption], defaultCommand: String?) {
+    let matchedDefault = defaultCommand.flatMap { cmd in agents.first { $0.command == cmd } }
+    let ordered =
+      if let matchedDefault {
+        [matchedDefault] + agents.filter { $0 != matchedDefault }
+      } else {
+        agents
+      }
+    targets = ordered.map(WorktreePaletteTarget.agent) + [.shell]
+    defaultTarget = matchedDefault.map(WorktreePaletteTarget.agent)
     selectedTargetIndex = 0
-  }
-
-  /// 既定の agent（印を付ける起動先）。agent が 1 つも無ければ nil。
-  var defaultTarget: WorktreePaletteTarget? {
-    guard case .agent = targets.first else { return nil }
-    return targets.first
   }
 
   /// ⇥ で選択起動先を巡回する。
@@ -34,6 +34,11 @@ extension WorktreePaletteModel {
     targets.indices.contains(selectedTargetIndex) ? targets[selectedTargetIndex] : nil
   }
 
-  /// フッターに出す起動先名。
+  /// フッターに出す起動先の識別名。
   var selectedTargetName: String { selectedTarget?.name ?? "" }
+
+  /// フッターに出すローカライズ済み起動先名。
+  func selectedTargetDisplayName(l10n: LocalizationStore) -> String {
+    selectedTarget?.displayName(l10n: l10n) ?? ""
+  }
 }

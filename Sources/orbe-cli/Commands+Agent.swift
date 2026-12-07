@@ -19,14 +19,17 @@ let agentUsage = """
   USAGE:
   \(usageBlock(agentUsageLines))
 
-  list shows agents available in the target workspace (detected on PATH or
-  configured with a custom agent-command-* setting). spawn / resume open a new
-  tab that runs the agent the way the GUI does, with the login shell PATH
+  list shows external agent CLIs (claude, codex, agy) available in the target
+  workspace (detected on PATH or configured with a custom agent-command-*
+  setting). spawn / resume target external CLIs only and open a new terminal
+  tab that runs the CLI the way the GUI does, with the login shell PATH
   injected (direct exec of the resolved absolute path by default, or via
   /bin/sh -c when a custom launch command is configured for that workspace).
-  <agent> defaults to the target
-  workspace's effective default-agent. --workspace opens in that workspace
-  **without bringing it to the front**; use `orb tab focus <tab>` to go there.
+  <agent> defaults to the target workspace's effective default-agent (when
+  default-agent is "harness", it falls back to the first available external
+  CLI; passing "harness" explicitly is rejected with -32602). --workspace opens
+  in that workspace **without bringing it to the front**; use
+  `orb tab focus <tab>` to go there.
   Both wait until the agent reports it is ready (its first idle) and then print
   ` ready (session <id>)`; --json carries ready:true and agentSessionId. Agents
   that cannot report idle (codex / agy) return at once with ready:false.

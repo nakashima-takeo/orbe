@@ -4,15 +4,21 @@ extension HarnessHub {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
     guard !closing else { return }
     withDatabaseBatch {
+      var shouldMarkUnread = false
       switch result {
       case .completed:
-        handleTurnCompleted(session)
+        shouldMarkUnread = handleTurnCompleted(session)
       case .cancelled(let cause):
         session.appendCommitted(.outcome(.cancelled(cause: cause)))
       case .failed(let reason):
-        handleTurnFailed(session, reason: reason)
+        shouldMarkUnread = handleTurnFailed(session, reason: reason)
       }
-      detectParentWaitDeadlockIfNeeded()
+      if detectParentWaitDeadlockIfNeeded() {
+        shouldMarkUnread = true
+      }
+      if shouldMarkUnread {
+        setUnreadCompletion(true)
+      }
     }
   }
 
@@ -26,15 +32,17 @@ extension HarnessHub {
         reason: reason,
         lastMessage: session.takeHeldReportsOnly()
       )
-      detectParentWaitDeadlockIfNeeded()
+      if detectParentWaitDeadlockIfNeeded() {
+        setUnreadCompletion(true)
+      }
     }
   }
 
-  private func detectParentWaitDeadlockIfNeeded() {
+  private func detectParentWaitDeadlockIfNeeded() -> Bool {
     let waiting = deadlockedChildIds
-    guard !waiting.isEmpty else { return }
+    guard !waiting.isEmpty else { return false }
     rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
-    setUnreadCompletion(true)
+    return true
   }
 
   /// 全セッションの進行中ターン・待機・問い合わせを一括中断し、未配信の `human`/`skill` 入力を返す。
@@ -111,6 +119,7 @@ extension HarnessHub {
         }
       }
       self?.stoppingSessions.removeAll()
+      self?.isShutdownComplete = true
     }
     shutdownTask = task
     return task
@@ -131,33 +140,31 @@ extension HarnessHub {
     prepareShutdown()
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
-    let message = reason.description
+    let message = HarnessTextSanitizer.sanitizeErrorMessage(
+      reason.description, fallback: "ACP プロセスが終了しました。")
     onFatal?(message)
     notify(.fatal(message))
   }
 
-  private func handleTurnCompleted(_ session: HarnessSession) {
+  private func handleTurnCompleted(_ session: HarnessSession) -> Bool {
     closeOpenGroups(for: session)
     guard let parent = session.parent else {
       session.appendCommitted(
         .outcome(.completed(waits: session.waits, reportedTo: nil, held: false))
       )
-      if session.waits.isEmpty, !session.hasStartingInbox {
-        setUnreadCompletion(true)
-      }
-      return
+      return session.waits.isEmpty && !session.hasStartingInbox
     }
     if !session.waits.isEmpty {
       session.appendCommitted(
         .outcome(.completed(waits: session.waits, reportedTo: nil, held: false))
       )
-      return
+      return false
     }
     if session.hasStartingInbox {
       let message = session.transcript.finalMessage()
       if !message.isEmpty { session.appendHeldReport(message) }
       session.appendCommitted(.outcome(.completed(waits: [], reportedTo: nil, held: true)))
-      return
+      return false
     }
     let body = session.takeJoinedReportBody()
     session.appendCommitted(.outcome(.completed(waits: [], reportedTo: parent.id, held: false)))
@@ -168,16 +175,14 @@ extension HarnessHub {
       group: groupTracker.groupName(forChild: session.id)
     )
     deliverChildReport(child: session, parent: parent, delivery: delivery)
+    return false
   }
 
-  private func handleTurnFailed(_ session: HarnessSession, reason: String) {
+  private func handleTurnFailed(_ session: HarnessSession, reason: String) -> Bool {
     guard let parent = session.parent else {
       closeOpenGroups(for: session)
       session.appendCommitted(.outcome(.failed(reason: reason, waits: session.waits)))
-      if session.waits.isEmpty, !session.hasStartingInbox {
-        setUnreadCompletion(true)
-      }
-      return
+      return session.waits.isEmpty && !session.hasStartingInbox
     }
     quiesceSubtree(root: session)
     reportChildFailure(
@@ -186,6 +191,7 @@ extension HarnessHub {
       reason: reason,
       lastMessage: session.takeJoinedReportBody()
     )
+    return false
   }
 
   private func reportChildFailure(

@@ -54,6 +54,7 @@ final class HarnessHub: HarnessSessionHost {
   private(set) var hasEstablishedConnection = false
   var closing = false
   var isClosing: Bool { closing }
+  var isShutdownComplete = false
   var didRecordClosure = false
 
   var sessionList: [HarnessSession] = []

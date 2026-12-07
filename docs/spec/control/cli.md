@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/タスク/自動化/ボードのウィジェット/セッションを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/task/automation/board/session/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Orbe CLI（`orb`）
@@ -14,7 +14,7 @@ updated: 2026-12-07
 
 - `orb config list [--workspace [<id|current>]] [--json]` … 設定の現在値・scope・domain。
 - `orb config get <key> [--workspace [<id|current>]] [--json]` … 単一設定（クライアントが list から抽出）。
-- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値／真偽〔`true/false/on/off/1/0`〕／文字列〔`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。全設定が `--workspace` で上書き可。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
+- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値／真偽〔`true/false/on/off/1/0`〕／文字列〔`default-agent`・`harness-default-agent`（`claude` / `codex` / `agy`）・`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。全設定が `--workspace` で上書き可。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
 - `orb config unset <key> [--workspace [<id|current>]]` … 上書きを解除して継承へ戻す。`--workspace` 省略は global 明示値の除去、指定はその WS 上書きの解除。
   - `--workspace` の値: フラグのみ＝アクティブ WS、`<id|current>` 指定＝**その WS**（非アクティブ可）。無指定は `set`/`unset` が global を書き、`list`/`get` はアクティブ WS の上書きを重ねた実効値を読む。
   - フラグを取り切った残余が位置引数の席に収まらなければ usage エラー（exit 2）。`--workspace=<id>`（= 区切り）・綴り誤り・2 個目の `--workspace`・席から溢れたトークン（`config set <key> <value> <余り>`）はここで落ちる——黙って捨てると exit 0 のまま指定と違う WS を触ることになる。`-` 始まりを値として通す席は `config set <key> <value>` の `<value>` だけで（`config set font-size -1`）、`<key>` の席は通さない。
@@ -26,7 +26,7 @@ updated: 2026-12-07
 
 タブ内は `ORBE_TAB` を現タブ既定に、外部は明示ターゲット必須。
 
-- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成する）。`--workspace` は `list_tabs` の `workspaceId` に乗り、今の workspace に無い ID は control が断る（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうる（ボードを選んでいる workspace ではどのタブも false）ので、前面かは workspace 一覧と合わせて判定する。前面 workspace が[ボード](../chrome/board.md)を選んでいれば、どのタブにも付かない。
+- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成し、接続済みハーネスタブの `agentState` も同じ列へ出力する）。`--workspace` は `list_tabs` の `workspaceId` に乗り、今の workspace に無い ID は control が断る（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうる（ボードを選んでいる workspace ではどのタブも false）ので、前面かは workspace 一覧と合わせて判定する。前面 workspace が[ボード](../chrome/board.md)を選んでいれば、どのタブにも付かない。
 - `orb tab new [--workspace <id|current>] [--dir <path>] [--cmd "…"]` … 新タブを開く。新 tabId を返す。
 - `orb tab close [<tab>]` … GUI の Cmd+W と同一（アクティブ WS の最後のタブを閉じても、ボードを持てばボード、持たなければ 0 タブの空状態で残す）。
 - `orb tab focus <tab>` … 別 WS なら activate 込み。位置引数必須。
@@ -38,12 +38,12 @@ updated: 2026-12-07
 
 ### エージェント（起動・再開・対話）
 
-- `orb agent list [--workspace <id|current>] [--json]` … 指定 workspace（省略はアクティブ WS）で利用可能なエージェント CLI（PATH 検出 ∪ 実効カスタム起動コマンド）。人間向け出力は、既定起動が `command\tpath`、カスタム起動コマンド設定時が `command\t<path または ->\t<launchCommand>`。利用可能ゼロはエラーではなく空の結果。
-- `orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 新タブでエージェントを起こし、**準備できるまで待つ**。`<agent>` 省略は**対象 workspace の**実効 `default-agent`。`--text` / `--stdin` は会話の最初の入力（`spawn_agent` の `prompt`）で、どちらも省けるが、両方は渡せない（値の規則は `tab send` と同じ）。入力を添えた起動では agent がすぐその入力に取り掛かるので、`ready` は agent によらず偽で、続けて `agent prompt` を送らない。結果は `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json` で待つ。`<seq>` は `agent spawn --json` の応答から取り、最初に返る working を読み飛ばして、`agent_state` の done / waiting / clear か `tab_closed` が出るまで、返った `seq` を次の `--after` に渡して繰り返す。時間切れ（exit 124）も `--json` では `seq` を出すので、それを `--after` に渡して待ち直す。長い作業では `--timeout-ms` を明示する（手順の正本は [api](api.md) の `spawn_agent`）。
-- `orb agent resume <agent> <session-id> [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 既存セッションを継いで起こす。`<session-id>` の出所は `orb tab list --json` の `agentSessionId`。
+- `orb agent list [--workspace <id|current>] [--json]` … 指定 workspace（省略はアクティブ WS）で利用可能な外部エージェント CLI（`claude` / `codex` / `agy`。PATH 検出 ∪ 実効カスタム起動コマンド）。人間向け出力は、既定起動が `command\tpath`、カスタム起動コマンド設定時が `command\t<path または ->\t<launchCommand>`。利用可能ゼロはエラーではなく空の結果。
+- `orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 新しい端末タブで外部 CLI エージェントを起こし、**準備できるまで待つ**（外部 CLI 限定）。`<agent>` 省略は**対象 workspace の**実効 `default-agent` から外部 CLI を解決する（`default-agent` が `"harness"` のときは利用可能な外部 CLI の先頭へフォールバックし、明示的な `"harness"` 指定は `-32602` で拒否する）。`--text` / `--stdin` は会話の最初の入力（`spawn_agent` の `prompt`）で、どちらも省けるが、両方は渡せない（値の規則は `tab send` と同じ）。入力を添えた起動では agent がすぐその入力に取り掛かるので、`ready` は agent によらず偽で、続けて `agent prompt` を送らない。結果は `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json` で待つ。`<seq>` は `agent spawn --json` の応答から取り、最初に返る working を読み飛ばして、`agent_state` の done / waiting / clear か `tab_closed` が出るまで、返った `seq` を次の `--after` に渡して繰り返す。時間切れ（exit 124）も `--json` では `seq` を出すので、それを `--after` に渡して待ち直す。長い作業では `--timeout-ms` を明示する（手順の正本は [api](api.md) の `spawn_agent`）。
+- `orb agent resume <agent> <session-id> [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 既存セッションを継いで起こす（外部 CLI 限定）。`<session-id>` の出所は `orb tab list --json` の `agentSessionId`。
 - `orb agent prompt <tab> (--text <text> | --stdin) [--timeout-ms <ms>] [--json]` … エージェントに問うて答えを待つ。テキストを送って enter を押し、その後に初めてターンが止まった状態で返る。`<tab>` は必須で `ORBE_TAB` に落ちない（自タブのエージェントに問う形は無い）。`--text` / `--stdin` の規則は `tab send` と同じ。
 
-いずれも GUI の起動（⌘⇧A / ⌘⇧C）と**同じタブ生成経路**を通る。CLI と GUI で起動のされ方が割れると、その差は「GUI からは動くが CLI からは動かない」という遠い形で出るため、経路を分けない。
+いずれも外部 CLI の GUI 起動（⌘⇧A / ⌘⇧C）と**同じ端末タブ生成経路**を通る（`harness` の起動は対象外）。CLI と GUI で起動のされ方が割れると、その差は「GUI からは動くが CLI からは動かない」という遠い形で出るため、経路を分けない。
 
 `--workspace` でその workspace にタブを開けるが、**前面化はしない**——見ている画面を CLI が勝手に奪わないため。前面化は `orb tab focus` が明示的に担う。開いたタブは前面化を待たずに `tab text` / `tab send` / `tab key` が効く。
 

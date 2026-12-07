@@ -9,9 +9,11 @@ extension WindowController {
         return TabStrip.Segment(
           cells: r.map { i in
             let tab = ws.tabs[i]
+            let glyph = tab.activated ? tab.agentStateKind : nil
             return TabStrip.Cell(
               index: i, title: tab.displayTitle(workspaceRoot: ws.rootPath),
-              glyph: tab.activated ? tab.agentStateKind : nil, tabId: tab.id)
+              glyph: glyph, tabId: tab.id,
+              canResetAgentState: tab.isTerminal && glyph != nil)
           },
           colorIndex: WorktreeColor.index(forKey: key), name: Self.segmentName(key: key))
       })

@@ -144,7 +144,9 @@ import SwiftUI
   /// 全 family（等幅制限なし）。タブタイトルフォントサブパレットの列挙が使う。
   let allFontNames: [String]
   /// PATH で検出されたエージェント一覧（起動パレットと同じ検出結果）。
-  let detectedAgents: [String]
+  var detectedAgents: [String]
+  /// 初回の外部 CLI 検出を一度でも完了したか。
+  var hasResolvedCatalog: Bool
   /// グローバル ⌘⌘（背面 global monitor）の権限判定。nil＝行を出さない（テスト・gallery の既定）。
   /// 開くたびに評価する（System Settings で付与して戻った直後の再表示に追従）。
   let cmdTapPermissionGranted: (() -> Bool)?
@@ -157,32 +159,38 @@ import SwiftUI
   var fontRows: [String] = []
   var fontDefaultRowVisible = false
 
-  /// 編集中スコープで利用可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
-  /// 同じパレット内で起動コマンドを設定・解除した直後に `デフォルトエージェント` 候補へ反映される。
-  var agents: [String] {
-    let supported = AgentCatalog.supported.filter { command in
-      detectedAgents.contains(command) || values.effAgentLaunchCommand(for: command) != nil
-    }
-    let extras = detectedAgents.filter { !AgentCatalog.supported.contains($0) }
-    return supported + extras
+  /// 編集中スコープの GUI 起動候補・既定・初回検出待ち（全 GUI 入口の単一真実源）。
+  var guiAgentState: AgentLaunchResolution {
+    AgentLauncher.resolveGUIState(
+      detected: detectedAgents.map { AgentCLI(command: $0, path: $0) },
+      settings: values.effective,
+      hasResolvedCatalog: hasResolvedCatalog
+    )
   }
 
-  /// 実際に起動される default agent。`AgentLauncher` と同一規則で現在スコープの実効値から解決する
-  /// （生値が未設定・未検出でも利用可能先頭へフォールバック）。root 表示・サブの ●・初期ハイライトがこの 1 つを読む。
+  /// 編集中スコープで利用可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド＋末尾 `harness`）。
+  /// 同じパレット内で起動コマンドを設定・解除した直後に `デフォルトエージェント` 候補へ反映される。
+  var agents: [String] {
+    guiAgentState.options.map(\.command)
+  }
+
+  /// 実際に起動される default agent。初回 CLI 検出待ちの過渡状態では nil を返し、
+  /// root 表示・サブの ●・初期ハイライトがこの 1 つを読む。
   var resolvedAgent: String? {
-    AgentLauncher.resolveDefault(configured: values.effDefaultAgent, available: agents)
+    guiAgentState.defaultCommand
   }
 
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
-    cmdTapPermissionGranted: (() -> Bool)? = nil
+    cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true
   ) {
     self.values = values
     self.update = update
     self.fontNames = fontNames
     self.allFontNames = allFontNames
     self.detectedAgents = agents
+    self.hasResolvedCatalog = hasResolvedCatalog
     self.localization = localization
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
     render.onScrimTap = { [weak self] in self?.onDismiss() }

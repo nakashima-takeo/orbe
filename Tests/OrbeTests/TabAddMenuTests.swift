@@ -10,7 +10,8 @@ import XCTest
 final class TabAddMenuTests: OrbeTestCase {
 
   private let agents = ["claude", "codex", "agy"].map {
-    ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
+    AgentLaunchOption.cli(
+      ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)")))
   }
 
   private func menu(defaultCommand: String?) -> TabAddMenuModel {
@@ -54,5 +55,27 @@ final class TabAddMenuTests: OrbeTestCase {
 
     XCTAssertEqual(launched, ["codex"])
     XCTAssertEqual(shells, 1)
+  }
+
+  /// `.harness` を含む候補では、`defaultCommand == "harness"` で先頭配置され、
+  /// 初回検出待ち（`defaultCommand == nil`）では先頭入替・既定印を付けない。
+  func testHarnessOptionDefaultOrderingAndPendingSuppression() {
+    let all = agents + [.harness]
+    let pending = TabAddMenuModel(workspaceId: UUID(), tabId: 1)
+    pending.setAgents(all, defaultCommand: nil)
+    XCTAssertEqual(
+      pending.rows,
+      [.agent(agents[0]), .agent(agents[1]), .agent(agents[2]), .agent(.harness), .shell])
+    XCTAssertNil(pending.defaultCommand, "初回検出待ちは既定印を付けない")
+
+    let explicit = TabAddMenuModel(workspaceId: UUID(), tabId: 1)
+    var launched: [AgentLaunchOption] = []
+    explicit.onLaunch = { launched.append($0) }
+    explicit.setAgents(all, defaultCommand: "harness")
+    XCTAssertEqual(explicit.rows.first, .agent(.harness), "default-agent = harness は先頭に並ぶ")
+    XCTAssertTrue(explicit.isDefault(.harness))
+    XCTAssertFalse(pending.isDefault(.harness))
+    explicit.activate()
+    XCTAssertEqual(launched, [.harness])
   }
 }

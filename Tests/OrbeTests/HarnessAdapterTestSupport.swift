@@ -237,6 +237,23 @@ enum HarnessAdapterTestSupport {
     return pkgDir
   }
 
+  @MainActor
+  static func makeTestAdapterManager(
+    adaptersFolder: (@Sendable () -> URL?)? = nil,
+    transport: (any HarnessAdapterHTTPTransport)? = nil,
+    npxRunner: (any HarnessAdapterNPXRunner)? = nil,
+    pathProvider: @escaping @Sendable () -> String = { ShellPATH.shared.value(wait: .settled) },
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false }
+  ) -> HarnessAdapterManager {
+    HarnessAdapterManager(
+      adaptersFolder: adaptersFolder,
+      transport: transport,
+      npxRunner: npxRunner,
+      pathProvider: pathProvider,
+      isKindInUse: isKindInUse
+    )
+  }
+
   static func makeToolchainDir(
     named name: String = "toolchain",
     includeNode: Bool = true,

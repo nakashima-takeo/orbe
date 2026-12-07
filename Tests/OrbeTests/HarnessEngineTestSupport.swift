@@ -290,4 +290,15 @@ enum HarnessEngineTestSupport {
   static func shutdownAll(_ registry: HarnessHubRegistry) {
     awaitMainVoid { await registry.shutdownAll() }
   }
+
+  static func stageBundledOrbeMcp() throws {
+    let binDir = try XCTUnwrap(BundledResources.root).appendingPathComponent(
+      "bin", isDirectory: true)
+    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
+    let dst = binDir.appendingPathComponent("orbe-mcp")
+    if !FileManager.default.fileExists(atPath: dst.path) {
+      try FileManager.default.createSymbolicLink(
+        atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
+    }
+  }
 }

@@ -30,7 +30,7 @@ extension HarnessAdapterManagerTests {
         try zipData.write(to: dest)
         return Int64(zipData.count)
       })
-    let manager = HarnessAdapterManager(transport: transport)
+    let manager = Support.makeTestAdapterManager(transport: transport)
     let claudeEntry = Support.makeBinaryEntry(
       kind: .claude, archiveURL: "https://example.com/claude.zip", sha256: sha)
     let codexEntry = Support.makeBinaryEntry(
@@ -118,7 +118,7 @@ extension HarnessAdapterManagerTests {
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
 
     let downloadCalled = LockedBox(false)
-    let manager = HarnessAdapterManager(
+    let manager = Support.makeTestAdapterManager(
       transport: StubHarnessAdapterHTTPTransport(download: { _, _, _, _ in
         downloadCalled.set(true)
         return 0
@@ -193,7 +193,7 @@ extension HarnessAdapterManagerTests {
       onProgress(.init(bytesReceived: Int64(zipData.count), totalBytes: Int64(zipData.count)))
       return Int64(zipData.count)
     })
-    let manager = HarnessAdapterManager(transport: transport)
+    let manager = Support.makeTestAdapterManager(transport: transport)
     var firstSubscriberCalls = 0
     var secondSubscriberCalls = 0
     var phases: [HarnessAdapterProgress.Phase] = []
@@ -256,7 +256,7 @@ extension HarnessAdapterManagerTests {
   func testDefaultFactoriesDoNotTouchNetworkOrCreateFolderOnInit() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let client = HarnessRegistryClient()
-    let manager = HarnessAdapterManager()
+    let manager = Support.makeTestAdapterManager()
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: adaptersDir.path),
       "初期化だけでは harness/adapters/ を作らない")
@@ -276,7 +276,7 @@ extension HarnessAdapterManagerTests {
     ) { XCTAssertEqual($0 as? HarnessAdapterError, .networkBlockedInTest) }
 
     let toolDir = try Support.makeToolchainDir(named: "blocked-tool")
-    let npxManager = HarnessAdapterManager(pathProvider: { toolDir.path })
+    let npxManager = Support.makeTestAdapterManager(pathProvider: { toolDir.path })
     XCTAssertThrowsError(
       try HarnessEngineTestSupport.awaitMain {
         try await npxManager.install(Support.makeNPXEntry())

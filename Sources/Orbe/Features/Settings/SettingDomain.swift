@@ -9,7 +9,7 @@ enum SettingDomain {
   case intRange(ClosedRange<Int>, step: Int, unit: String)
   case toggle
   /// theme（固定3値）・fontFamily（FontCatalog）・defaultAgent（検出済み）等の列挙。
-  case enumeration(values: () -> [String])
+  case enumeration(values: () -> [String], dropsInvalidOnDecode: Bool = false)
   /// agentStateIcons（状態名→SF Symbol 名）・カスタム音源（file/name/duration）。
   /// allowedKeys は提示用（control の domain が名乗る。値域として縛らない）。
   case stringMap(allowedKeys: () -> [String])
@@ -38,7 +38,7 @@ enum SettingDomain {
     case .toggle:
       guard let v = jsonValue as? Bool else { return nil }
       return .bool(v)
-    case .enumeration(let values):
+    case .enumeration(let values, _):
       guard let s = jsonValue as? String else { return nil }
       // 空の値域は「静的に閉じていない開いた列挙」＝任意文字列を受ける（defaultAgent は検出済みが
       // 動的なため静的値域を持たず、未検出のコマンド名も設定として保存できる）。theme/fontFamily は
@@ -78,7 +78,16 @@ enum SettingDomain {
       let v = try c.decode(Int.self, forKey: key)
       return .int(min(range.upperBound, max(range.lowerBound, v)))
     case .toggle: return .bool(try c.decode(Bool.self, forKey: key))
-    case .enumeration: return .string(try c.decode(String.self, forKey: key))
+    case .enumeration(let values, let dropsInvalidOnDecode):
+      let raw = try c.decode(String.self, forKey: key)
+      if dropsInvalidOnDecode {
+        let allowed = values()
+        guard allowed.isEmpty || allowed.contains(raw) else {
+          throw DecodingError.dataCorruptedError(
+            forKey: key, in: c, debugDescription: "invalid enumeration value")
+        }
+      }
+      return .string(raw)
     case .pathTemplate:
       let raw = try c.decode(String.self, forKey: key)
       guard WorktreePathTemplate.validate(raw) == nil else {

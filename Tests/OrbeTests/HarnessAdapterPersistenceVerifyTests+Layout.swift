@@ -227,7 +227,7 @@ extension HarnessAdapterPersistenceVerifyTests {
     ])
     let entry = Support.makeBinaryEntry(
       kind: .claude, version: "1.0.0", sha256: Support.sha256Hex(zip))
-    let manager = HarnessAdapterManager(
+    let manager = Support.makeTestAdapterManager(
       adaptersFolder: { root.url },
       transport: StubHarnessAdapterHTTPTransport(download: { _, dest, _, _ in
         try zip.write(to: dest)

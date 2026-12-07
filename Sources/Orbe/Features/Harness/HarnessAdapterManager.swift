@@ -73,7 +73,7 @@ final class HarnessAdapterManager {
     maxRegistryBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDataBytes,
     maxDownloadBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDownloadBytes,
     archiveLimits: HarnessArchiveLimits = .default,
-    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.deps = Dependencies(
@@ -90,6 +90,10 @@ final class HarnessAdapterManager {
       isKindInUse: isKindInUse,
       now: now
     )
+  }
+
+  var hasActiveTasks: Bool {
+    !activeOperations.isEmpty || !activePrunes.isEmpty || !activeRegistryFetches.isEmpty
   }
 
   func isOperationInProgress(for kind: HarnessAgentKind) -> Bool {
@@ -229,13 +233,17 @@ final class HarnessAdapterManager {
     await op.finished.value
   }
 
+  func cancelAll() {
+    for op in activeOperations.values { op.cancel() }
+    for prune in activePrunes.values { prune.cancel() }
+    for fetch in activeRegistryFetches.values { fetch.cancel() }
+  }
+
   func cancelAllAndWait() async {
     let ops = Array(activeOperations.values)
     let prunes = Array(activePrunes.values)
     let fetches = Array(activeRegistryFetches.values)
-    for op in ops { op.cancel() }
-    for prune in prunes { prune.cancel() }
-    for fetch in fetches { fetch.cancel() }
+    cancelAll()
     for op in ops { await op.finished.value }
     for prune in prunes { await prune.finished.value }
     for fetch in fetches { await fetch.finished.value }

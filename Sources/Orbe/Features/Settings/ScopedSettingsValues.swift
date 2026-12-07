@@ -36,7 +36,7 @@ struct ScopedSettingsValues {
     scope == .workspace ? global.overlaid(with: override) : global
   }
 
-  private var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
+  var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
 
   /// 型消去のまま現在スコープの実効値（明示 ?? 既定）を読む（stepper/toggle の generic 編集・表示が使う）。
   func effectiveValue(_ id: SettingID) -> SettingValue? {
@@ -52,7 +52,6 @@ struct ScopedSettingsValues {
   var effTabTitleFontFamily: String? { effective[SettingKeys.tabTitleFontFamily] }
   var effEmojiFont: EmojiFontMode { effective[SettingKeys.emojiFont] }
   var effTheme: ThemeMode { effective[SettingKeys.theme] }
-  var effDefaultAgent: String? { effective[SettingKeys.defaultAgent] }
   var effWorktreeDir: String { effective[SettingKeys.worktreeDir] }
 
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。

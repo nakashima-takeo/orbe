@@ -216,7 +216,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let bg = try XCTUnwrap(wc.workspaces.first { $0.name == "bg" })
     let bgHarness = bg.tabs[0]
 
-    XCTAssertEqual(front.dormantAgentCount(), 1, "dormantAgentCount は端末休眠チケットのみ数える")
+    XCTAssertEqual(front.dormantAgentCount(), 2, "dormantAgentCount は休眠端末と休眠ハーネスの双方を数える")
     // 対の確認: 同居する隠れ端末タブは後続 tick で自動起床する。
     pumpMain(until: { hiddenTerminal.activated }, "隠れ端末タブの自動起床")
     nextTurn()
@@ -259,11 +259,11 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let id1 = UUID()
     let id2 = UUID()
     let id3 = UUID()
-    // 背景 WS への selects: true は休眠のまま保持する。
+    // 背景 WS への新規作成（place 経路）は即時 materialize する。
     let bgOpened = try XCTUnwrap(
       wc.openHarnessTab(workspaceIndex: 1, cwd: dir, conversationId: id1, selects: true))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
-    XCTAssertFalse(bgTab.activated, "背景 WS のハーネスタブは offscreen materialize しない")
+    XCTAssertTrue(bgTab.activated, "新規ハーネスタブは背景 WS でも即座に activated になる")
     XCTAssertTrue(wc.store.containsHarnessConversation(id1))
     XCTAssertTrue(wc.store.presentSessionIds.isEmpty, "presentSessionIds にハーネスを含めない")
 

@@ -147,4 +147,34 @@ final class SettingsPersistenceTests: OrbeTestCase {
       loaded[SettingKeys.agentCommandAgy], "if true; then agy",
       "永続読出は第 1 段同期検査のみで /bin/sh -n 外部プロセスを起動しない")
   }
+
+  /// `harness-default-agent` は正常値が往復し、手編集の不正値は当該 1 キーのみ脱落して同層の他設定と
+  /// global の有効値継承を壊さない。
+  func testHarnessDefaultAgentDropsOnlyInvalidValueAndPreservesGlobalInheritance() throws {
+    var globalLayer = SettingsLayer()
+    globalLayer[SettingKeys.harnessDefaultAgent] = "codex"
+    SettingsPersistence.saveGlobal(globalLayer)
+    XCTAssertEqual(
+      SettingsPersistence.loadGlobal()[SettingKeys.harnessDefaultAgent], "codex",
+      "有効値は round-trip で保持される")
+
+    // global の不正値 1 キーのみ脱落し、同層の他キーは残る。
+    try Data(
+      #"{"version":1,"values":{"font-size":18,"harness-default-agent":"harness"}}"#.utf8
+    ).write(to: settingsFile())
+    let loadedGlobal = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(loadedGlobal[SettingKeys.fontSize], 18, "同層の健全キーは残る")
+    XCTAssertNil(loadedGlobal[SettingKeys.harnessDefaultAgent], "値域外は 1 キーだけ脱落する")
+
+    // workspace 上書きの不正値が脱落しても、global の有効値が継承される。
+    let wsRaw = Data(
+      #"{"font-size":20,"harness-default-agent":"invalid-cli"}"#.utf8)
+    let wsOverride = try JSONDecoder().decode(SettingsLayer.self, from: wsRaw)
+    XCTAssertEqual(wsOverride[SettingKeys.fontSize], 20, "WS 層の健全キーは残る")
+    XCTAssertNil(wsOverride[SettingKeys.harnessDefaultAgent], "WS 層の不正値のみ脱落する")
+    let effective = EffectiveSettings(globalLayer.overlaid(with: wsOverride))
+    XCTAssertEqual(
+      effective[SettingKeys.harnessDefaultAgent], "codex",
+      "WS 不正値の脱落後は global の有効値が継承される")
+  }
 }

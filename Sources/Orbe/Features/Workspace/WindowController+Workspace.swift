@@ -128,6 +128,13 @@ extension WindowController {
         }
       }
     }
+    MainActor.assumeIsolated {
+      do {
+        _ = try harnessConfigStore.deleteWorkspaceData(workspaceId: removedId)
+      } catch {
+        NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
+      }
+    }
     switch outcome {
     case .invalid:
       return

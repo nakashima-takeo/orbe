@@ -8,7 +8,7 @@ extension WindowController {
   /// `flushChrome` から呼ぶ snapshot 更新（既存 coalesce に相乗り。新たな走査タイミングは作らない）。
   /// パレット表示中は開いたまま行を追従させる（`reloadPalette` と同じ流儀）。
   func refreshAttentionSnapshot() {
-    attentionStore.apply(rows: AttentionSnapshot.rows(of: workspaces))
+    attentionStore.apply(rows: AttentionSnapshot.rows(of: workspaces, localization: localization))
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
@@ -41,9 +41,9 @@ extension WindowController {
     }
     let p = AttentionPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    p.onFocusTab = { [weak self] tabId in
+    p.onFocusRow = { [weak self] row in
       guard let self else { return }
-      _ = self.controlFocusTab(tabId: tabId)  // WS activate＋タブ選択＋surface focus（既存経路を共用）
+      self.focusAttentionRow(row, respectsModalGuard: false)
       self.dismissPalette()  // done のフォーカス消費は select() 経由で既存規律どおり効く
     }
     p.setRows(attentionStore.rows)
@@ -53,11 +53,18 @@ extension WindowController {
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
-  /// メニューバー②のクリック直行・行クリックが使う「そのタブへ移動」（前面化は呼び出し側）。差し替えてはならない
-  /// 画面の間は何もしない（焦点だけが裏の端末へ移り、画面に向けたキーが agent に届く）。
-  func focusAttentionTab(tabId: Int) {
-    guard !model.overlay.isModal else { return }
-    _ = controlFocusTab(tabId: tabId)
+  /// Attention パレット・メニューバー②クリック・ドロップダウン行クリックが共用するタブ移動口。
+  /// ハーネス待ち行では対象タブが現在 `waiting` 中のときに限り問い合わせ元セッションへのフォーカス要求を渡す
+  /// （行の問い合わせが既に解消済みなら現在の先頭問い合わせへフォールバック）。
+  func focusAttentionRow(_ row: AttentionRow, respectsModalGuard: Bool = true) {
+    if respectsModalGuard, model.overlay.isModal { return }
+    guard case .success = controlFocusTab(tabId: row.tabId) else { return }
+    guard let requestedSessionId = row.inquirySessionId,
+      let body = controlResolveTab(row.tabId)?.harnessBody
+    else { return }
+    MainActor.assumeIsolated {
+      body.requestFocusInquiry(preferredSessionId: requestedSessionId)
+    }
   }
 
   /// 知らせ 1 件を通知音と、メニューバー②か通知センターのどちらかへ流す。成立条件（見ているか・所属）は知らせを組む側が
@@ -118,16 +125,18 @@ extension WindowController {
     // 抑制するのは「見ているタブが実在し、かつそのタブ」のときだけ。visibleTab が
     // nil＝背面なら誰も見ていないので必ず成立する。
     if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let report = tab.terminalBody?.agentReport,
+    guard tab.activated, let status = tab.agentStatus,
       let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }
     let row = AttentionRow(
       tabId: tab.id,
       workspaceName: ws.name,
       tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
-      state: report.state,
-      message: report.state == "working" ? nil : report.message?.text,
-      stateChangedAt: report.stateChangedAt)
+      state: status.state,
+      message: status.state == "working" ? nil : status.message?.resolve(with: localization),
+      stateChangedAt: status.stateChangedAt,
+      inquirySessionId: status.inquirySessionId,
+      inquiryCount: status.inquiryCount)
     return ChromeNotification(
       notice: .agent(row), settings: settingsStore.effective(override: ws.settingsOverride))
   }

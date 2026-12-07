@@ -34,7 +34,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
       "https://example.com/bad.zip": badZip,
       "https://example.com/nocmd.zip": noCmdZip,
     ])
-    let manager = HarnessAdapterManager(transport: makeBlobTransport(blobs))
+    let manager = Support.makeTestAdapterManager(transport: makeBlobTransport(blobs))
     let adaptersDir = try harnessAdaptersFolder()
 
     let e1 = Support.makeBinaryEntry(
@@ -81,7 +81,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
   func testNPXInstallUpdateRollbackAndMissingToolchain() throws {
     let missingDir = try Support.makeToolchainDir(
       named: "no-npm", includeNode: true, includeNpm: false)
-    let missingMgr = HarnessAdapterManager(
+    let missingMgr = Support.makeTestAdapterManager(
       npxRunner: StubHarnessAdapterNPXRunner { _ in XCTFail("ツール欠落時は runner を呼ばない") },
       pathProvider: { missingDir.path })
     XCTAssertThrowsError(
@@ -96,7 +96,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     let pathCheckedOnMain = LockedBox<Bool?>(nil)
     let mode = LockedBox("v1")
     let runner = makeModeNPXRunner(mode: mode)
-    let manager = HarnessAdapterManager(
+    let manager = Support.makeTestAdapterManager(
       npxRunner: runner,
       pathProvider: {
         pathCheckedOnMain.set(Thread.isMainThread)
@@ -128,7 +128,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
   /// `uninstall` は未導入で冪等 `false`、導入済みで対象種別（`0o555` 含む）と同一種別の孤立 `.staging` のみ削除し、
   /// 他種別・兄弟 `harness/conversations/` に触れない。symlink は `.unsafeManagedPath` で拒否しリンク先も保護する。
   func testUninstallScopeIdempotencyAndSymlinkSafety() throws {
-    let manager = HarnessAdapterManager()
+    let manager = Support.makeTestAdapterManager()
     let removedEmpty = try HarnessEngineTestSupport.awaitMain {
       try await manager.uninstall(.claude)
     }
@@ -282,7 +282,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     }
 
     let downloadCalled = LockedBox(false)
-    let installManager = HarnessAdapterManager(
+    let installManager = Support.makeTestAdapterManager(
       transport: StubHarnessAdapterHTTPTransport(download: { _, _, _, _ in
         downloadCalled.set(true)
         return 0

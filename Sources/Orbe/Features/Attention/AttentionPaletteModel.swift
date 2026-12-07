@@ -10,7 +10,7 @@ import SwiftUI
 /// 描画は `PaletteOverlay`/`PaletteCard`。行の中身は `AttentionRowView`（customContent）。
 /// 表示中の更新は提示元（WindowController）が `flushChrome` の snapshot 更新時に `setRows` で流し込む。
 @Observable final class AttentionPaletteModel {
-  var onFocusTab: ((Int) -> Void)?
+  var onFocusRow: ((AttentionRow) -> Void)?
   var onDismiss: (() -> Void)?
 
   let render = PaletteModel()
@@ -67,7 +67,7 @@ import SwiftUI
 
   func activate() {
     guard rows.indices.contains(render.selected) else { return }
-    onFocusTab?(rows[render.selected].tabId)
+    onFocusRow?(rows[render.selected])
   }
 
   private func rebuild() {

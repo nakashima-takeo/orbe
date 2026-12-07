@@ -224,4 +224,28 @@ final class SettingsResolutionTests: OrbeTestCase {
         "空文字・型不一致・第 1 段/第 2 段構文違反は拒否する: \(bad)")
     }
   }
+
+  /// `harness-default-agent` は `claude`/`codex`/`agy` と `null` 解除を受理し、`"harness"` や不正値・型不一致を拒否する。
+  func testHarnessDefaultAgentAcceptsThreeKindsAndRejectsHarnessOrInvalidValues() {
+    for kind in ["claude", "codex", "agy"] {
+      XCTAssertEqual(
+        SettingChange(key: "harness-default-agent", jsonValue: kind),
+        SettingChange(SettingKeys.harnessDefaultAgent, kind))
+    }
+    XCTAssertEqual(
+      SettingChange(key: "harness-default-agent", jsonValue: NSNull()),
+      SettingChange(id: .harnessDefaultAgent, value: nil))
+    for bad: Any in ["harness", "", "unknown", 123, true] {
+      XCTAssertNil(
+        SettingChange(key: "harness-default-agent", jsonValue: bad),
+        "harness-default-agent の値域外は拒否する: \(bad)")
+    }
+
+    var global = SettingsLayer()
+    global[SettingKeys.harnessDefaultAgent] = "claude"
+    var override = SettingsLayer()
+    override[SettingKeys.harnessDefaultAgent] = "agy"
+    XCTAssertEqual(
+      EffectiveSettings(global.overlaid(with: override))[SettingKeys.harnessDefaultAgent], "agy")
+  }
 }

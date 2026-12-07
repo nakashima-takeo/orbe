@@ -8,16 +8,12 @@ final class AgentLauncher {
   weak var appModel: AppShellModel?
   /// 現在言語ホルダー（起動パレット・オンボーディングの文言引き）。WindowController が所有ストアを注入する。
   var localization = LocalizationStore(language: .systemDefault)
-  /// 新タブでの起動依頼（エージェントと、引き継ぐ追加環境変数）。
-  var onLaunch: ((ResolvedAgent, [String: String]) -> Void)?
+  /// 新タブでの起動依頼（起動候補と、引き継ぐ追加環境変数）。
+  var onLaunch: ((AgentLaunchOption, [String: String]) -> Void)?
   /// パレット/オンボーディングを閉じた通知（フォーカス返却用）。
   var onDismissPalette: (() -> Void)?
-  /// アクティブ WS で利用可能なエージェント（PATH 検出 ∪ カスタム起動コマンド）を返す provider。WindowController が注入。
-  /// 未注入時は生の PATH 検出結果（`.detected`）へフォールバックする。
-  var availableAgentsProvider: (() -> [ResolvedAgent])?
-  /// アクティブ WS の実効 default agent（生値・未設定/未検出もあり得る）を返す provider。WindowController が注入。
-  /// 実際に起動される default は resolvedDefaultCommand（利用可能エージェントへ解決）。
-  var configuredDefault: (() -> String?)?
+  /// アクティブ WS の実効設定を返す provider。WindowController が注入する。
+  var effectiveSettings: () -> EffectiveSettings = { EffectiveSettings(SettingsLayer()) }
   /// 起動パレットの「デフォルトに設定」で実効の default agent を替える窓口。WindowController が注入（書き込み先の層は
   /// WindowController の規則が決める）。
   var onSetDefault: ((String) -> Void)?
@@ -34,7 +30,7 @@ final class AgentLauncher {
   private var materializedPluginDir: URL?
 
   init() {
-    catalog.onChange = { [weak self] in self?.reloadPalette() }
+    catalog.onChange = { [weak self] in self?.reloadPalettes() }
     catalog.onResolved = { [weak self] in self?.handleResolved() }
     catalog.refresh()  // アプリ起動時の 1 回
   }
@@ -67,13 +63,14 @@ final class AgentLauncher {
       self?.reloadPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    // 初回検出 in-flight 中なら検出中を見せる（onResolved で立て下げて差し替え）。
-    p.detecting = !catalog.hasResolved
     appModel.agentPalette = p
     appModel.overlay = .agentPalette
     reloadPalette()
     p.focus()
   }
+
+  /// 初回の外部 CLI 検出を一度でも完了したか。
+  var hasResolvedCatalog: Bool { catalog.hasResolved }
 
   /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
   /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
@@ -83,40 +80,79 @@ final class AgentLauncher {
   /// 検出未完了なら空配列。
   var detectedAgents: [AgentCLI] { catalog.agents }
 
-  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
-  var availableAgents: [ResolvedAgent] {
-    availableAgentsProvider?()
-      ?? catalog.agents.map { ResolvedAgent(command: $0.command, source: .detected(path: $0.path)) }
+  /// 外部 CLI の初回検出完了前で、`harness` への自動確定を待つべき過渡状態か。
+  static func isInitialCLIDetectionPending(
+    hasResolvedCatalog: Bool,
+    hasCLI: Bool,
+    configuredDefault: String?
+  ) -> Bool {
+    !hasResolvedCatalog && !hasCLI && configuredDefault != AgentLaunchOption.harnessCommand
+  }
+
+  /// 指定設定と検出済み CLI から GUI 起動候補・既定・初回検出待ちを一括解決する単一純関数。
+  static func resolveGUIState(
+    detected: [AgentCLI],
+    settings: EffectiveSettings,
+    hasResolvedCatalog: Bool
+  ) -> AgentLaunchResolution {
+    let options =
+      AgentCatalog.availableAgents(detected: detected, settings: settings)
+      .map(AgentLaunchOption.cli) + [.harness]
+    let configuredDefault = settings[SettingKeys.defaultAgent]
+    let isDetecting = isInitialCLIDetectionPending(
+      hasResolvedCatalog: hasResolvedCatalog,
+      hasCLI: options.contains(where: \.isCLI),
+      configuredDefault: configuredDefault
+    )
+    let defaultOption: AgentLaunchOption?
+    if isDetecting {
+      defaultOption = nil
+    } else if let command = resolveDefault(
+      configured: configuredDefault, available: options.map(\.command))
+    {
+      defaultOption = options.first { $0.command == command }
+    } else {
+      defaultOption = nil
+    }
+    return AgentLaunchResolution(
+      options: options,
+      defaultOption: defaultOption,
+      isDetecting: isDetecting
+    )
   }
 
   /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
-  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
+  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順の先頭。
   /// 実起動（launchDefault）・起動パレットの ●・設定パレットの ●/ハイライトが同じこの 1 規則を読む
   /// （「現在のデフォルト」のキーを 1 つに保つ）。
   static func resolveDefault(configured: String?, available: [String]) -> String? {
     available.first(where: { $0 == configured }) ?? available.first
   }
 
-  /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口。
-  var resolvedDefaultCommand: String? {
-    Self.resolveDefault(configured: configuredDefault?(), available: availableAgents.map(\.command))
+  /// アクティブ WS の GUI 起動候補・既定・初回検出待ちの現在解決結果。
+  var guiState: AgentLaunchResolution {
+    Self.resolveGUIState(
+      detected: catalog.agents,
+      settings: effectiveSettings(),
+      hasResolvedCatalog: catalog.hasResolved
+    )
   }
 
-  /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される agent）。
-  private func resolvedDefault() -> ResolvedAgent? {
-    let available = availableAgents
-    guard
-      let command = Self.resolveDefault(
-        configured: configuredDefault?(), available: available.map(\.command))
-    else { return nil }
-    return available.first { $0.command == command }
+  /// 解決済みデフォルトの command。初回検出の過渡状態では nil。
+  var resolvedDefaultCommand: String? {
+    guiState.defaultCommand
+  }
+
+  /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される候補）。
+  private func resolvedDefault() -> AgentLaunchOption? {
+    guiState.defaultOption
   }
 
   /// 環境には解決済みの PATH を渡す（エージェントの子プロセスにも検出時と同じ解決を保証）。
-  private func launch(_ agent: ResolvedAgent) {
-    onLaunch?(agent, launchEnvironment)
+  private func launch(_ option: AgentLaunchOption) {
+    onLaunch?(option, launchEnvironment)
   }
 
   /// 起動時のプラグイン同期。`.app` 同梱があれば毎回安定パスへ実体化し（claude はここをライブ参照
@@ -255,20 +291,26 @@ final class AgentLauncher {
     return (command, env)
   }
 
-  /// 検出完了の単一窓口。提示中の onboarding／palette 双方の detecting を解いて結果へ差し替える。
+  /// 検出完了の単一窓口。提示中の onboarding・起動パレット・設定パレットの検出中表示を解いて結果へ差し替える。
   private func handleResolved() {
     if let m = appModel?.onboarding {
       m.setCommands(catalog.agents.map(\.command))
       m.detecting = false
     }
-    if let p = appModel?.agentPalette {
-      p.detecting = false
-      reloadPalette()
-    }
+    reloadPalettes()
+  }
+
+  private func reloadPalettes() {
+    reloadPalette()
+    appModel?.settingsPalette?.updateDetectedAgents(
+      catalog.agents.map(\.command), hasResolved: catalog.hasResolved)
   }
 
   private func reloadPalette() {
-    appModel?.agentPalette?.setAgents(availableAgents, defaultCommand: resolvedDefaultCommand)
+    guard let palette = appModel?.agentPalette else { return }
+    let state = guiState
+    palette.setAgents(
+      state.options, defaultCommand: state.defaultCommand, isDetecting: state.isDetecting)
   }
 
   private func dismissPalette() {

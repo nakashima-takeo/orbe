@@ -22,9 +22,8 @@ extension WindowController {
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
       tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase, openLists: .shared)
-    p.setTargets(
-      agents: availableAgents(in: workspace),
-      defaultCommand: resolveDefaultAgent(in: workspace)?.command)
+    let guiAgents = resolveGUIAgentState(in: workspace)
+    p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
 
     // クロージャは兄弟パレット同様 [weak self] のみとし、p/provider は self.model 経由で辿る
@@ -86,7 +85,7 @@ extension WindowController {
     dismissPalette()
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
-    case .agent(let agent):
+    case .agent(.cli(let agent)):
       openTab(
         workspaceIndex: index, cwd: dir,
         command: AgentCatalog.startCommand(
@@ -94,6 +93,10 @@ extension WindowController {
           firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) }
         ),
         env: agentLauncher.launchEnvironment)
+    case .agent(.harness):
+      launchHarnessTab(
+        workspaceIndex: index, cwd: dir,
+        firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
       // command を渡さない＝既定シェル起動。
       openTab(workspaceIndex: index, cwd: dir)

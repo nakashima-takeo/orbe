@@ -11,6 +11,7 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
   case corruptManagedAdapter(HarnessAgentKind, String)
   case missingNodeRuntime(HarnessAgentKind)
   case missingNodeToolchain(missing: [String])
+  case noAdapterInstalled
   case adapterNotInstalled(HarnessAgentKind)
   case alreadyUpToDate(HarnessAgentKind, installed: HarnessSemVer, requested: HarnessSemVer)
   case downgradeNotAllowed(HarnessAgentKind, installed: HarnessSemVer, requested: HarnessSemVer)
@@ -55,6 +56,8 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
       "\(kind.rawValue) の管理導入済みアダプタ起動に必要な node が PATH に見つかりません。"
     case .missingNodeToolchain(let missing):
       "npx 配布アダプタの導入に必要なツールが見つかりません: \(Self.sanitizeErrorDetail(missing.joined(separator: ", ")))"
+    case .noAdapterInstalled:
+      "利用可能な ACP アダプタが見つかりません。"
     case .adapterNotInstalled(let kind):
       "\(kind.rawValue) の ACP アダプタが見つかりません。"
     case .alreadyUpToDate(let kind, let installed, _):

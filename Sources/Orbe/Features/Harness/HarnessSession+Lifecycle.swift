@@ -52,37 +52,6 @@ extension HarnessSession {
     }
   }
 
-  func stop(cancelGrace: TimeInterval = 0.5) async {
-    stopped = true
-    connectTask?.cancel()
-    connection?.cancel()
-    failOpen(HarnessHubError.hubClosed)
-
-    if let runningPump = pumpTask {
-      await Self.waitForTask(runningPump, grace: cancelGrace)
-    }
-
-    if let conn = connection {
-      let server = mcpServer
-      connection = nil
-      mcpServer = nil
-      connectionToken &+= 1
-      process = .closing
-      await closeConnection(conn, server: server)
-    }
-    if let server = mcpServer {
-      mcpServer = nil
-      server.close()
-    }
-    if let host, !host.isClosing {
-      emitEffect(transcript.closeRunning())
-    }
-    if let remainingPump = pumpTask {
-      await remainingPump.value
-    }
-    process = .none
-  }
-
   func failOpen(_ error: Error) {
     opening = false
     openCancelled = false
@@ -173,6 +142,8 @@ extension HarnessSession {
 
     process = .connecting
     mcpServer = prepared.server
+    activeConnectCount += 1
+    defer { activeConnectCount -= 1 }
     host.onSessionStateChanged(self)
 
     let events = makeACPEvents(token: token)
@@ -378,17 +349,6 @@ extension HarnessSession {
       host.onChildConnectFailed(self, reason: Self.describeError(error))
     }
     host.onSessionStateChanged(self)
-  }
-
-  private static func waitForTask(_ task: Task<Void, Never>, grace: TimeInterval) async {
-    guard grace > 0 else { return }
-    let nanos = UInt64(min(grace, 60) * 1_000_000_000)
-    await withTaskGroup(of: Void.self) { group in
-      group.addTask { await task.value }
-      group.addTask { try? await Task.sleep(nanoseconds: nanos) }
-      _ = await group.next()
-      group.cancelAll()
-    }
   }
 
   static func describeError(_ error: Error) -> String {

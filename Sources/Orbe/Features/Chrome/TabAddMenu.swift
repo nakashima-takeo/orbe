@@ -141,7 +141,7 @@ struct TabAddMenuCard: View {
     switch row {
     case .agent(let agent):
       isDefault = model.isDefault(agent)
-      label = agent.command
+      label = agent.displayName(l10n: l10n)
     case .shell:
       isDefault = false
       label = "shell"

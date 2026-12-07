@@ -1,6 +1,41 @@
 import AppKit
 import OrbeSessionLog
 
+/// タブ 1 枚が外部（chrome・Attention・通知・タスク画面・制御 API）へ投影するエージェント状態スナップショット。
+struct TabAgentStatus: Equatable {
+  enum Message: Equatable {
+    case text(String)
+    case harness(HarnessProjectedMessage)
+
+    func resolve(with localization: LocalizationStore) -> String {
+      switch self {
+      case .text(let value): value
+      case .harness(let message): message.resolve(with: localization)
+      }
+    }
+  }
+
+  let state: String
+  let message: Message?
+  let stateChangedAt: Date
+  let inquirySessionId: String?
+  let inquiryCount: Int
+
+  init(
+    state: String,
+    message: Message?,
+    stateChangedAt: Date,
+    inquirySessionId: String? = nil,
+    inquiryCount: Int = 0
+  ) {
+    self.state = state
+    self.message = message
+    self.stateChangedAt = stateChangedAt
+    self.inquirySessionId = inquirySessionId
+    self.inquiryCount = inquiryCount
+  }
+}
+
 /// workspace に属するタブ 1 枚の共通殻（宛先 ID・所属連・明示タイトル・活性化状態）と、
 /// 排他直和 `Body`（端末／ハーネス）。エディターは連（`TabGroup`）が持つ。
 ///
@@ -60,8 +95,30 @@ final class WorkspaceTab {
   var terminal: SurfaceScrollView? { terminalBody?.terminal }
   var surface: SurfaceView? { terminalBody?.surface }
 
-  /// 報告中の状態文字列（タブのインジケータ・ロールアップが読む共通読み口）。
-  var agentState: String? { terminalBody?.agentState }
+  /// 端末・ハーネス両形態のエージェント状態スナップショット（単一読み口）。
+  var agentStatus: TabAgentStatus? {
+    switch body {
+    case .terminal(let b):
+      guard let report = b.agentReport else { return nil }
+      return TabAgentStatus(
+        state: report.state,
+        message: report.message.map { .text($0.text) },
+        stateChangedAt: report.stateChangedAt)
+    case .harness(let b):
+      return b.projectedStatus
+    }
+  }
+
+  /// 報告中の状態文字列（タブのインジケータ・ロールアップ・制御 API が読む共通読み口）。
+  var agentState: String? { agentStatus?.state }
+
+  /// 未消費の復元チケット（休眠エージェント）を保持しているか。
+  var isDormantAgent: Bool {
+    switch body {
+    case .terminal(let b): b.isDormant
+    case .harness(let b): !activated && b.isDormant
+    }
+  }
 
   var tabFace: GroupFacesView.TabFace {
     switch body {
