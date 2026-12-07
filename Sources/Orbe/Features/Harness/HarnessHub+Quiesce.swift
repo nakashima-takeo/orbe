@@ -119,7 +119,7 @@ extension HarnessHub {
         }
       }
       self?.stoppingSessions.removeAll()
-      self?.shutdownCompleted = true
+      self?.isShutdownComplete = true
     }
     shutdownTask = task
     return task
@@ -140,7 +140,8 @@ extension HarnessHub {
     prepareShutdown()
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
-    let message = reason.description
+    let message = HarnessTextSanitizer.sanitizeErrorMessage(
+      reason.description, fallback: "ACP プロセスが終了しました。")
     onFatal?(message)
     notify(.fatal(message))
   }

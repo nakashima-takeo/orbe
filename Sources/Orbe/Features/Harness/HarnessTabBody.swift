@@ -35,13 +35,8 @@ enum HarnessConnectFailure: Equatable, Sendable {
       }
     }
     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    let capped = String(detail.unicodeScalars.prefix(HarnessTextSanitizer.maxToolTitleLimit * 16))
-    let cleaned = HarnessTextSanitizer.sanitizeOutput(capped)
-    let message =
-      HarnessTextSanitizer.sanitizeOptionalTitle(
-        cleaned, limit: HarnessTextSanitizer.maxToolTitleLimit)
-      ?? "接続に失敗しました。"
-    return .other(message)
+    return .other(
+      HarnessTextSanitizer.sanitizeErrorMessage(detail, fallback: "接続に失敗しました。"))
   }
 }
 
@@ -275,7 +270,9 @@ final class HarnessTabBody {
       syncConversationTitle(next)
     case .fatal(let reason):
       removeCurrentObserver()
-      binding = .failed(reason)
+      binding = .failed(
+        HarnessTextSanitizer.sanitizeErrorMessage(
+          reason, fallback: "ACP プロセスが終了しました。"))
       clearProjection()
     case .entriesAppended, .pendingChanged:
       break

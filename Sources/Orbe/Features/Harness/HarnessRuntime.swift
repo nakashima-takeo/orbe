@@ -70,6 +70,8 @@ final class HarnessRuntime {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
   }
 
+  /// 会話 DB・設定 DB 双方の SQLite `EXCLUSIVE` ロック取得済み（`isAvailable`）を
+  /// 同一 `StateDir` 多重起動に対する fail-closed 排他条件として実行する。
   @discardableResult
   func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
     guard !hubRegistry.isTerminating, !didStartLaunchPrune,
@@ -92,6 +94,7 @@ final class HarnessRuntime {
 
   @discardableResult
   func beginShutdownAll() -> Task<Void, Never> {
+    cancelLaunchPrune()
     adapterManager.cancelAll()
     let hubTask = hubRegistry.beginShutdownAll()
     let manager = adapterManager

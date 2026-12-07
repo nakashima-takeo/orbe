@@ -83,6 +83,12 @@ enum HarnessTextSanitizer {
     return cleaned.isEmpty ? nil : cleaned
   }
 
+  static func sanitizeErrorMessage(_ raw: String, fallback: String) -> String {
+    let capped = String(raw.unicodeScalars.prefix(maxToolTitleLimit * 16))
+    let cleaned = sanitizeOutput(capped)
+    return sanitizeOptionalTitle(cleaned, limit: maxToolTitleLimit) ?? fallback
+  }
+
   static func sanitizeOutput(_ raw: String) -> String {
     guard !raw.isEmpty else { return "" }
     let input = Array(raw.unicodeScalars)

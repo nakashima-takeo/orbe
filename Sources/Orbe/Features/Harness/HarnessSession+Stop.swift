@@ -52,7 +52,7 @@ extension HarnessSession {
   private final class GraceWaiter {
     private var continuation: CheckedContinuation<Void, Never>?
 
-    func attach(_ continuation: CheckedContinuation<Void, Never>) {
+    init(_ continuation: CheckedContinuation<Void, Never>) {
       self.continuation = continuation
     }
 
@@ -63,12 +63,13 @@ extension HarnessSession {
     }
   }
 
+  /// `await task.value` は待機側タスクのキャンセルで中断されないため、
+  /// 猶予経過時に完了を待たず先行復帰できるよう非構造化待機で競合させる。
   private static func waitForTask(_ task: Task<Void, Never>, grace: TimeInterval) async {
     guard grace > 0 else { return }
     let seconds = min(grace, 60)
-    let waiter = GraceWaiter()
     await withCheckedContinuation { continuation in
-      waiter.attach(continuation)
+      let waiter = GraceWaiter(continuation)
       let timer = Task { @MainActor in
         try? await Task.sleep(for: .seconds(seconds))
         waiter.resume()
