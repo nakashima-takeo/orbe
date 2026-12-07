@@ -99,7 +99,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
   /// 開き、選ばれてエディターで表示される。
   /// 表示するタブが替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に
   /// 表示され、フォーカスはエディターへ移る。
-  func testCommandEWithoutASelectedTabOpensANewTabAtTheRootInTheEditor() throws {
+  func testCommandEInAWorkspaceWithoutTabsOpensANewTabAtTheRootInTheEditor() throws {
     let root = TestScratch.caseDir.path
     let wc = try restore([], rootPath: root)
     XCTAssertNil(wc.activeTab, "前提: 選んでいるタブが無い")
