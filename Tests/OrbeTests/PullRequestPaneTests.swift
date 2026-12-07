@@ -19,7 +19,7 @@ import XCTest
 final class PullRequestPaneTests: OrbeTestCase {
   struct Hosted {
     /// 連を生かしておく（面は連を弱く持つ）。
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     var list: NSView { pane.pullRequestList.list }
@@ -119,7 +119,7 @@ final class PullRequestPaneTests: OrbeTestCase {
 
   /// 根 `root` の連の面だけを Files の画面で窓に載せ、本文に焦点を置く。
   func host(_ root: String) -> Hosted {
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let pane = tab.group.view.editor
     let window = OrbeWindowFake(

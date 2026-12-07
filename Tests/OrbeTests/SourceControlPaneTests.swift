@@ -25,7 +25,7 @@ import XCTest
 final class SourceControlPaneTests: OrbeTestCase {
   struct Hosted {
     let repo: TempGitRepo
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     @MainActor var scm: ScmPanel { pane.scm }
@@ -316,7 +316,7 @@ extension SourceControlPaneTests {
   /// 根 `repo` の連の面だけを窓に載せ、上のバーで Changes の画面を出して、コミットのポップアップを開いてメッセージ欄から
   /// 始める（`showsPanel` が false なら Files の画面のエクスプローラー）。
   func host(_ repo: TempGitRepo, showsPanel: Bool = true) -> Hosted {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let pane = tab.group.view.editor
     let window = OrbeWindowFake(

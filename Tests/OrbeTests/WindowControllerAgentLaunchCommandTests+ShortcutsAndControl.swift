@@ -28,7 +28,7 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertEqual(wc.workspaces[0].tabs.count, wsACountBefore + 1)
     XCTAssertTrue(
-      (wc.workspaces[0].tabs.last?.surface.initialCommand ?? "").contains(
+      (wc.workspaces[0].tabs.last?.surface?.initialCommand ?? "").contains(
         "WSA=1 my-agy --dangerously-skip-permissions \"$@\""),
       "⌘⇧A の ↵ がアクティブ WS A のカスタム起動コマンドで新タブを開く")
 
@@ -36,7 +36,7 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertTrue(wc.handleWindowKeyCommand(.launchDefaultAgent))
     XCTAssertEqual(wc.workspaces[0].tabs.count, wsACountBefore + 2)
     XCTAssertTrue(
-      (wc.workspaces[0].tabs.last?.surface.initialCommand ?? "").contains(
+      (wc.workspaces[0].tabs.last?.surface?.initialCommand ?? "").contains(
         "WSA=1 my-agy --dangerously-skip-permissions \"$@\""),
       "⌘⇧C がアクティブ WS A のカスタム起動コマンドで新タブを開く")
 
@@ -46,7 +46,7 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertTrue(wc.handleWindowKeyCommand(.launchDefaultAgent))
     XCTAssertEqual(wc.workspaces[1].tabs.count, wsBCountBefore + 1)
     XCTAssertTrue(
-      (wc.workspaces[1].tabs.last?.surface.initialCommand ?? "").contains(
+      (wc.workspaces[1].tabs.last?.surface?.initialCommand ?? "").contains(
         "WSB=1 my-codex --no-daemon \"$@\""),
       "workspace 切替後の ⌘⇧C が切替先 WS B のカスタム起動コマンドを使う")
 
@@ -78,7 +78,7 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertEqual(spawned.agent?.command, "codex")
     XCTAssertEqual(spawned.agent?.customCommand, "WSB=1 my-codex --no-daemon")
     let spawnedTab = try XCTUnwrap(wc.controlResolveTab(spawned.tabId))
-    let spawnCmd = try XCTUnwrap(spawnedTab.surface.initialCommand)
+    let spawnCmd = try XCTUnwrap(spawnedTab.surface!.initialCommand)
     XCTAssertTrue(
       spawnCmd.contains("WSB=1 my-codex --no-daemon \"$@\"") && spawnCmd.contains("最初の入力"),
       "command 省略 spawn_agent が対象 WS B のカスタム起動コマンドと prompt を使う: \(spawnCmd)")
@@ -109,7 +109,7 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertEqual(resumed.workspaceId, wsBId)
     XCTAssertEqual(resumed.agent?.customCommand, "WSB=1 my-codex --no-daemon")
     let resumedTab = try XCTUnwrap(wc.controlResolveTab(resumed.tabId))
-    let resumeCmd = try XCTUnwrap(resumedTab.surface.initialCommand)
+    let resumeCmd = try XCTUnwrap(resumedTab.surface!.initialCommand)
     XCTAssertTrue(
       resumeCmd.contains("WSB=1 my-codex --no-daemon \"$@\"")
         && resumeCmd.contains("resume s-fresh"),

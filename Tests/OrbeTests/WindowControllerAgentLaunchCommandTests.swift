@@ -150,7 +150,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
           explicitTitle: nil)
       ])
     let dormant = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    XCTAssertTrue(dormant.isDormant, "前提: 背景 WS B の復元タブは休眠中")
+    XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 背景 WS B の復元タブは休眠中")
 
     // 起床直前に WS B のカスタム起動コマンドを設定する。
     _ = try wc.controlConfigSet(
@@ -159,7 +159,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     ).get()
 
     _ = wc.controlActivateWorkspace(workspaceId: wsBId)
-    let command = try XCTUnwrap(dormant.surface.initialCommand)
+    let command = try XCTUnwrap(dormant.surface!.initialCommand)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
     XCTAssertTrue(
       command.contains("WSB_LATE=1 my-claude \"$@\"") && command.contains("--resume s-dormant"),
@@ -187,7 +187,8 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(agentDict["launchCommand"] as? String, "HOME_TASK=1 my-codex --no-daemon")
     let startedTab = try XCTUnwrap(wc.controlResolveTab(try XCTUnwrap(started["tabId"] as? Int)))
     XCTAssertTrue(
-      (startedTab.surface.initialCommand ?? "").contains("HOME_TASK=1 my-codex --no-daemon \"$@\""),
+      (startedTab.surface!.initialCommand ?? "").contains(
+        "HOME_TASK=1 my-codex --no-daemon \"$@\""),
       "start_task が対象 WS のカスタム起動コマンドでタブを開く")
 
     // 解けた待ち: 再開先 WS A には設定が無いので .agentMissing、WS B には設定があるので再開成功。
@@ -222,7 +223,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertNil(wc.continueWait(taskId: okId))
     let resumedTab = try XCTUnwrap(wc.workspaces[1].tabs.last)
     XCTAssertTrue(
-      (resumedTab.surface.initialCommand ?? "").contains("WSB_TASK=1 my-codex --no-daemon \"$@\""),
+      (resumedTab.surface!.initialCommand ?? "").contains("WSB_TASK=1 my-codex --no-daemon \"$@\""),
       "continueWait が再開先 WS B のカスタム起動コマンドで再開する")
   }
 

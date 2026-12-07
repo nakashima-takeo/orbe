@@ -1,0 +1,290 @@
+import AppKit
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// ハーネスタブの起動時復元（`holding` 保護・重複 `conversationId` 除去・`activeTab` 写像・休眠維持）と
+/// 選択時 DB 再結合・一意性・生成配置契約を守る。
+///
+/// 壊れると何が起きるか。開きっぱなしの古い会話が起動時回収で消失する。
+/// 同一会話の二重タブ化で片方の閉鎖が稼働中会話を巻き添え停止する。
+/// 未選択ハーネスタブが起動時に無断起床し、あるいはキャッシュ `cwd` 乖離で連・制御 API と実行先が分裂する。
+@MainActor
+final class HarnessTabRestoreTests: OrbeTestCase {
+  typealias Support = HarnessEngineTestSupport
+
+  let baseTime = Date(timeIntervalSince1970: 1_760_000_000)
+  var wire: ControlWire?
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+  }
+
+  override func tearDown() {
+    wire?.teardown()
+    wire = nil
+    super.tearDown()
+  }
+
+  func seedConversation(
+    in store: HarnessConversationStore,
+    id: UUID,
+    cwd: String,
+    workspaceId: UUID = UUID(),
+    workspaceRootPath: String? = nil,
+    title: String = "会話タイトル",
+    at time: Date? = nil,
+    entries: [HarnessEntry] = [.message(text: "hello")],
+    closedAt: Date? = nil
+  ) {
+    let stamp = time ?? baseTime
+    let ok = store.syncConversation(
+      .init(
+        conversationId: id.uuidString,
+        cwd: cwd,
+        workspaceId: workspaceId,
+        workspaceRootPath: workspaceRootPath ?? cwd,
+        title: title,
+        createdAt: stamp,
+        updatedAt: stamp,
+        clearClosure: false,
+        sessions: [
+          .init(
+            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            model: "fake-small", agentSessionId: "agent-s1", startSeq: 0, newEntries: entries)
+        ]
+      ))
+    XCTAssertTrue(ok, "会話シードの保存に失敗した")
+    if let closedAt {
+      let marked = store.markClosed(
+        id: id.uuidString,
+        closure: HarnessConversationClosure(closedAt: closedAt, origin: .gesture, title: title),
+        workspaceRootPath: workspaceRootPath ?? cwd
+      )
+      XCTAssertTrue(marked, "閉鎖マークの保存に失敗した")
+    }
+  }
+
+  func writeWorkspaces(_ file: WorkspacesFile) throws {
+    let data = try JSONEncoder().encode(file)
+    try data.write(to: workspacesFile())
+  }
+
+  func makeDir(_ name: String) throws -> String {
+    let url = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url.path
+  }
+
+  /// 起動時の 100 件保持上限回収で、`workspaces.json` に載っている古い閉鎖済み会話だけが保護される。
+  func testLaunchHoldsPersistedHarnessConversationsAcrossPruneOnOpen() throws {
+    let dir = try makeDir("hold")
+    let heldId = UUID()
+    let prunedId = UUID()
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: heldId, cwd: dir, title: "保護", closedAt: baseTime)
+      seedConversation(
+        in: store, id: prunedId, cwd: dir, title: "回収対象",
+        closedAt: baseTime.addingTimeInterval(1))
+      for i in 0..<100 {
+        seedConversation(
+          in: store, id: UUID(), cwd: dir, title: "recent-\(i)",
+          closedAt: baseTime.addingTimeInterval(TimeInterval(10 + i)))
+      }
+    }
+
+    try writeWorkspaces(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0,
+        workspaces: [
+          WorkspaceState(name: "front", rootPath: dir, activeTab: 0, tabs: []),
+          WorkspaceState(
+            name: "bg", rootPath: dir, activeTab: 0,
+            tabs: [.harness(cwd: dir, conversationId: heldId)]),
+        ]))
+
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    XCTAssertNoThrow(
+      try wc.harnessConversationStore.loadConversation(id: heldId.uuidString),
+      "workspaces.json が参照する 101 件目以降の閉鎖済み会話は回収されない")
+    XCTAssertThrowsError(
+      try wc.harnessConversationStore.loadConversation(id: prunedId.uuidString),
+      "参照されていない古い閉鎖済み会話は回収される"
+    ) { error in
+      XCTAssertEqual(error as? HarnessStoreError, .conversationNotFound(prunedId.uuidString))
+    }
+  }
+
+  /// 全 workspace 横断で重複する `conversationId`（大小文字混在含む）は 2 個目以降が除去され、`activeTab` と `groups` が整合する。
+  func testRestoreDeduplicatesConversationIdsAcrossWorkspacesAndMapsActiveTab() throws {
+    let dirA = try makeDir("dedup-a")
+    let dirB = try makeDir("dedup-b")
+    let dirDropped = try makeDir("dedup-dropped")
+    let dup1 = UUID(uuidString: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA")!
+    let dup2 = UUID(uuidString: "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB")!
+    let unique = UUID(uuidString: "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC")!
+
+    let json = """
+      {
+        "version": \(WorkspacePersistence.version),
+        "activeWorkspace": 0,
+        "workspaces": [
+          {"name": "emptyFront", "rootPath": "\(dirA)", "activeTab": 0, "tabs": []},
+          {
+            "name": "ws1",
+            "rootPath": "\(dirA)",
+            "activeTab": 2,
+            "groups": [{"root": "\(dirDropped)", "editor": {"screen": "changes"}}],
+            "tabs": [
+              {"kind": "harness", "cwd": "\(dirA)", "conversationId": "\(dup1.uuidString)"},
+              {"kind": "harness", "cwd": "\(dirDropped)", "conversationId": "\(dup1.uuidString.lowercased())"},
+              {"kind": "harness", "cwd": "\(dirB)", "conversationId": "\(unique.uuidString)"}
+            ]
+          },
+          {
+            "name": "ws2",
+            "rootPath": "\(dirA)",
+            "activeTab": 1,
+            "tabs": [
+              {"kind": "harness", "cwd": "\(dirA)", "conversationId": "\(dup2.uuidString)"},
+              {"kind": "harness", "cwd": "\(dirA)", "conversationId": "\(dup1.uuidString)"}
+            ]
+          },
+          {
+            "name": "ws3",
+            "rootPath": "\(dirA)",
+            "activeTab": 0,
+            "tabs": [
+              {"kind": "harness", "cwd": "\(dirA)", "conversationId": "\(dup2.uuidString)"}
+            ]
+          }
+        ]
+      }
+      """
+    try Data(json.utf8).write(to: workspacesFile())
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    let ws1 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws1" })
+    XCTAssertEqual(ws1.tabs.compactMap { $0.harnessBody?.conversationId }, [dup1, unique])
+    XCTAssertEqual(ws1.selectedTab?.harnessBody?.conversationId, unique, "前方が消えたぶん左詰めされる")
+    XCTAssertFalse(ws1.groups.contains { $0.key == dirDropped }, "除去タブ専用の group 状態は作らない")
+
+    let ws2 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws2" })
+    XCTAssertEqual(ws2.tabs.compactMap { $0.harnessBody?.conversationId }, [dup2])
+    XCTAssertEqual(ws2.selectedTab?.harnessBody?.conversationId, dup2, "末尾の選択タブ除去は新末尾へクランプ")
+
+    let ws3 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws3" })
+    XCTAssertTrue(ws3.tabs.isEmpty)
+    XCTAssertEqual(ws3.selection, .empty, "全タブ除去で .empty になる")
+  }
+
+  /// 前面 workspace の隠れ端末タブは自動起床するが、隠れ・背景ハーネスタブは休眠を維持し保存で失われない。
+  func testHiddenAndBackgroundHarnessTabsStayDormantWhileHiddenTerminalsMount() throws {
+    let dir = try makeDir("dormant")
+    let hiddenHarnessId = UUID()
+    let bgHarnessId = UUID()
+    try writeWorkspaces(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0,
+        workspaces: [
+          WorkspaceState(
+            name: "front", rootPath: dir, activeTab: 0,
+            tabs: [
+              .terminal(cwd: dir),
+              .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"),
+              .terminal(cwd: dir, agent: AgentSession(command: "claude", sessionId: "s-term")),
+            ]),
+          WorkspaceState(
+            name: "bg", rootPath: dir, activeTab: 0,
+            tabs: [.harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h")]),
+        ]))
+
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    let front = try XCTUnwrap(wc.workspaces.first { $0.name == "front" })
+    let hiddenHarness = front.tabs[1]
+    let hiddenTerminal = front.tabs[2]
+    let bg = try XCTUnwrap(wc.workspaces.first { $0.name == "bg" })
+    let bgHarness = bg.tabs[0]
+
+    XCTAssertEqual(front.dormantAgentCount(), 1, "dormantAgentCount は端末休眠チケットのみ数える")
+    // 対の確認: 同居する隠れ端末タブは後続 tick で自動起床する。
+    pumpMain(until: { hiddenTerminal.activated }, "隠れ端末タブの自動起床")
+    nextTurn()
+
+    XCTAssertFalse(hiddenHarness.activated, "前面の隠れハーネスタブは自動起床しない")
+    guard case .dormant = hiddenHarness.harnessBody?.binding else {
+      return XCTFail("前面の隠れハーネスタブは .dormant のまま")
+    }
+    XCTAssertFalse(bgHarness.activated, "背景の選択中ハーネスタブも自動起床しない")
+    guard case .dormant = bgHarness.harnessBody?.binding else {
+      return XCTFail("背景のハーネスタブは .dormant のまま")
+    }
+
+    wc.flushSave()
+    let reloaded = try XCTUnwrap(WorkspacePersistence.load())
+    let savedFront = try XCTUnwrap(reloaded.workspaces.first { $0.name == "front" })
+    XCTAssertEqual(
+      savedFront.tabs[1],
+      .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"))
+    let savedBg = try XCTUnwrap(reloaded.workspaces.first { $0.name == "bg" })
+    XCTAssertEqual(
+      savedBg.tabs[0],
+      .harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h"))
+  }
+
+  /// 生成・復元口は重複 `conversationId`・範囲外・終了確定後を拒否し、空の前面 WS 選択時のみ即描画する。
+  func testOpenAndRestoreHarnessTabEnforceUniquenessAndPlacementRules() throws {
+    let dir = try makeDir("place")
+    try writeWorkspaces(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0,
+        workspaces: [
+          WorkspaceState(name: "front", rootPath: dir, activeTab: 0, tabs: []),
+          WorkspaceState(name: "bg", rootPath: dir, activeTab: 0, tabs: []),
+        ]))
+
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    let id1 = UUID()
+    let id2 = UUID()
+    let id3 = UUID()
+    // 背景 WS への selects: true は休眠のまま保持する。
+    let bgOpened = try XCTUnwrap(
+      wc.openHarnessTab(workspaceIndex: 1, cwd: dir, conversationId: id1, selects: true))
+    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+    XCTAssertFalse(bgTab.activated, "背景 WS のハーネスタブは offscreen materialize しない")
+    XCTAssertTrue(wc.store.containsHarnessConversation(id1))
+    XCTAssertTrue(wc.store.presentSessionIds.isEmpty, "presentSessionIds にハーネスを含めない")
+
+    // 全 WS 横断の重複・範囲外 index は nil。
+    XCTAssertNil(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, conversationId: id1))
+    XCTAssertNil(wc.restoreDormantHarnessTab(cwd: dir, conversationId: id1, intoWorkspaceAt: 0))
+    XCTAssertNil(wc.openHarnessTab(workspaceIndex: 99, cwd: dir, conversationId: id2))
+
+    // 空の前面 WS へ restoreDormantHarnessTab すると選択されて即 materialize する。
+    let firstRef = try XCTUnwrap(
+      wc.restoreDormantHarnessTab(cwd: dir, conversationId: id2, intoWorkspaceAt: 0))
+    XCTAssertTrue(firstRef.tab.activated, "空の前面 WS の選択になったハーネスは即描画する")
+
+    // 非空の前面 WS へ非選択追加したハーネスは休眠維持。
+    let secondRef = try XCTUnwrap(
+      wc.restoreDormantHarnessTab(cwd: dir, conversationId: id3, intoWorkspaceAt: 0))
+    XCTAssertFalse(secondRef.tab.activated, "非空の前面 WS の非選択ハーネスは休眠維持")
+
+    // 終了確定後は新規生成・復元を拒否する。
+    wc.beginTerminationGuard()
+    XCTAssertNil(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, conversationId: UUID()))
+    XCTAssertNil(wc.restoreDormantHarnessTab(cwd: dir, conversationId: UUID(), intoWorkspaceAt: 0))
+  }
+}

@@ -74,7 +74,7 @@ final class SurfaceClipboardTests: OrbeTestCase {
     let dump = try dump(.paste)
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface)
+    Self.commandV.type(into: dump.tab.surface!)
 
     let expected = TtyDumpTab.hex("\u{1b}[200~日本語\nsecond line\u{1b}[201~")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
@@ -85,7 +85,7 @@ final class SurfaceClipboardTests: OrbeTestCase {
     let dump = try dump(.legacy)
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface)
+    Self.commandV.type(into: dump.tab.surface!)
 
     let expected = TtyDumpTab.hex("日本語\rsecond line")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
@@ -94,10 +94,10 @@ final class SurfaceClipboardTests: OrbeTestCase {
   /// 選択の後にクリップボードが別の文字列へ変わっていても、⌘C で画面の選択がクリップボードの文字列を置き換える。
   func testCommandCCopiesSelectionToClipboard() throws {
     let dump = try dump(.legacy)
-    Self.commandA.type(into: dump.tab.surface)
+    Self.commandA.type(into: dump.tab.surface!)
     setClipboard("after select")
 
-    Self.commandC.type(into: dump.tab.surface)
+    Self.commandC.type(into: dump.tab.surface!)
 
     XCTAssertEqual(clipboard, "READY")
   }
@@ -107,7 +107,7 @@ final class SurfaceClipboardTests: OrbeTestCase {
     let dump = try dump(.legacy)
     setClipboard("before select")
 
-    Self.commandA.type(into: dump.tab.surface)
+    Self.commandA.type(into: dump.tab.surface!)
 
     XCTAssertEqual(clipboard, "READY")
   }
@@ -117,7 +117,7 @@ final class SurfaceClipboardTests: OrbeTestCase {
     let dump = try dump(.legacy)
     setClipboard("middle-click paste")
 
-    try Self.middleClick(into: dump.tab.surface)
+    try Self.middleClick(into: dump.tab.surface!)
 
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("middle-click paste"))
   }
@@ -127,7 +127,7 @@ final class SurfaceClipboardTests: OrbeTestCase {
     let dump = try dump(.legacy)
     setClipboard("selection paste")
 
-    Self.commandShiftV.type(into: dump.tab.surface)
+    Self.commandShiftV.type(into: dump.tab.surface!)
 
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("selection paste"))
   }

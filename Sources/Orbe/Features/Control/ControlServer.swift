@@ -39,6 +39,7 @@ final class ControlServer {
   }
 
   func stop() {
+    target = nil
     queue.sync {
       acceptSource?.cancel()
       acceptSource = nil
@@ -257,24 +258,30 @@ final class ControlServer {
 
   // MARK: - シェルの補完
 
-  /// `completion_update`（無応答）。タブ・文・カーソルが揃って読めたときだけ写す。
+  static let notATerminalTab = ControlError(code: -32000, message: "tab is not a terminal")
+  static let applicationTerminating = ControlError(
+    code: -32000, message: "application is terminating")
+
+  /// `completion_update`（無応答）。タブ・文・カーソルが揃って読めた端末タブにだけ写す。
   func completionUpdate(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId"), let buffer = try? p.optionalString("buffer"),
       let cursor = try? p.optionalInt("cursor")
     else { return }
     DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.surface.completionUpdate(
+      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionUpdate(
         buffer: buffer, cursor: cursor)
     }
   }
 
-  /// `completion_end`（無応答）。
+  /// `completion_end`（無応答）。端末タブにだけ写す。
   func completionEnd(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
-    DispatchQueue.main.async { self.target?.controlResolveTab(tabId)?.surface.completionEnd() }
+    DispatchQueue.main.async {
+      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionEnd()
+    }
   }
 
-  /// `completion_accept`。ウィンドウを問わず、タブが解けなければ -32004。`advance` は省略で次のトークンへ進む。
+  /// `completion_accept`。ウィンドウを問わず、タブが解けなければ -32004、端末タブでなければ -32000。
   func completionAccept(id: Any?, params p: ControlParams, conn: Connection) {
     let tabId: Int?
     let advance: Bool
@@ -286,10 +293,14 @@ final class ControlServer {
     }
     DispatchQueue.main.async {
       let result: Result<Any, ControlError>
-      if let surface = tabId.flatMap({ self.target?.controlResolveTab($0)?.surface }) {
-        let applied = surface.completionAccept(advance: advance)
-        result = .success(
-          applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
+      if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
+        if let terminal = tab.terminalBody {
+          let applied = terminal.surface.completionAccept(advance: advance)
+          result = .success(
+            applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
+        } else {
+          result = .failure(Self.notATerminalTab)
+        }
       } else {
         result = .failure(ControlError(code: -32004, message: "tab not found"))
       }

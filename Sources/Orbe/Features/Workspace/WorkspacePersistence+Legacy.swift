@@ -1,7 +1,7 @@
 import Foundation
 
 /// 旧 workspaces.json（version 2 / 3）の読みと現行形式への平坦化移行。旧形式を知るのはこのファイルだけで、
-/// 現行モデルからは `WorkspacePersistence.load()` の 1 箇所が呼ぶ。
+/// 現行モデルからは `WorkspacePersistence.loadOutcome()` の 1 箇所が呼ぶ。
 ///
 /// 旧形式はタブが分割ツリー（`LegacySplitTree` 二分木）を持っていた。葉ごとに 1 タブへ展開する。
 extension WorkspacePersistence {
@@ -73,7 +73,7 @@ private struct LegacyWorkspaceState: Decodable {
       let leaves = tab.tree.leaves
       for (j, leaf) in leaves.enumerated() {
         flat.append(
-          TabState(
+          .terminal(
             cwd: leaf.cwd ?? rootPath, agent: leaf.agent,
             explicitTitle: j == 0 ? tab.explicitTitle : nil))
       }

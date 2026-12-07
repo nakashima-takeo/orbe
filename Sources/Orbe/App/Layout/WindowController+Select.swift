@@ -84,34 +84,31 @@ extension WindowController {
 
   /// タブ 1 枚を materialize し（休眠チケットの消費と起動指示の確定）、content を照合する。端末はそこで連の器へ差さり、
   /// 窓に付いた時点で surface が生まれる（冪等に 1 度）。
-  func mountTab(_ tab: TerminalTab, in ws: Workspace) {
+  func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard store.recordMaterialization(of: tab, in: ws) else { return }
     reconcileContent()
   }
 
-  /// 未 materialize の隠れタブを後続 runloop tick で 1 枚ずつ materialize する（surface 誕生を分割）。
-  /// 全タブ最終 mount・resume 起動を保つ。フラッシュ時に対象 WS がまだアクティブか
-  /// 確認し、切替済みなら破棄する（次のアクティブ化でまた対象＝冪等）。
+  /// 未 materialize の隠れ端末タブを後続 runloop tick で 1 枚ずつ materialize する。
+  /// ハーネスタブは選択時にのみ会話 DB へ再結合するため対象外。
   private func scheduleHiddenMounts(for ws: Workspace) {
-    guard ws.tabs.contains(where: { !$0.activated }) else { return }
+    guard ws.tabs.contains(where: { !$0.activated && $0.isTerminal }) else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
       guard let self, let ws, self.current === ws else { return }
-      guard let tab = ws.tabs.first(where: { !$0.activated }) else { return }
-      self.mountTab(tab, in: ws)  // 隠れタブ＝不可視（surface 誕生・resume は走る）
+      guard let tab = ws.tabs.first(where: { !$0.activated && $0.isTerminal }) else { return }
+      self.mountTab(tab, in: ws)
       self.scheduleHiddenMounts(for: ws)
     }
   }
 
-  /// 見せているものへフォーカスを戻す——タブの端末ならその surface、タブのエディター（透かしを含む）ならエディター面のフォーカスの行き先、
-  /// ボードならボードの中の宛先、空なら無し（除去済みの surface に宙ぶらりんの first responder を残さない）。パレットの
-  /// dismiss・workspace の切替・`focus_tab` が共有する。
+  /// 見せているものへフォーカスを戻す。
   func focusSelection() {
     if browserMode == .full || (browserMode == .sheet && browserWasFocused) {
       if !browserView.focusIsInside { browserView.focusBrowser() }
       return
     }
     switch presentation {
-    case .terminal(let tab): window.makeFirstResponder(tab.surface)
+    case .tab(let tab): tab.focus(in: window)
     case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
     case .board: board.focus()
     case .empty: window.makeFirstResponder(nil)

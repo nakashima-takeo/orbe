@@ -19,7 +19,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
   }
 
   struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let document: EditorDocument
     let window: NSWindow
@@ -28,7 +28,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
   /// 時計を差し替えて、テキスト面に焦点を置いた pane（暗い外観の窓に載せる）。本文は語の外（行頭の空白）から始める
   /// ——焦点が入ると先頭のキャレットで語の出現を取りに行くので、語の上から始めるとその語の地が残る。
   func host(_ text: String, clock: Clock) throws -> Hosted {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor

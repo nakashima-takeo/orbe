@@ -29,7 +29,7 @@ extension EditorDiffTests {
   }
 
   /// 作業ツリーの変更 `paths` の一覧を Changes の画面に開き、見えている区画が用意されるまで待つ。
-  private func openList(_ tab: TerminalTab, _ paths: [String]) throws -> EditorDiffList {
+  private func openList(_ tab: WorkspaceTab, _ paths: [String]) throws -> EditorDiffList {
     tab.group.editor.selectScreen(.changes)
     let list = try tab.group.editor.openDiffList(
       paths.map { id($0, .workingTree) }, lead: nil, on: .changes)
@@ -247,7 +247,7 @@ extension EditorDiffTests {
 
   /// Files で行 45 を読んでいる文書と、それを借りている一覧。
   private struct ReadingInFiles {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let document: EditorDocument
     let list: EditorDiffList
     let key: EditorDiff.Key
@@ -270,7 +270,7 @@ extension EditorDiffTests {
   }
 
   /// 文書を Files で見せ直し、先頭に見えている行。
-  private func filesTopLine(_ tab: TerminalTab, _ document: EditorDocument) throws -> Int {
+  private func filesTopLine(_ tab: WorkspaceTab, _ document: EditorDocument) throws -> Int {
     tab.group.editor.show(document)
     tab.group.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(document.surface)

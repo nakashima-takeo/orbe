@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/タスク/自動化/ボードのウィジェット/セッションを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/task/automation/board/session/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-11-29
+updated: 2026-12-07
 ---
 
 # Orbe CLI（`orb`）
@@ -26,7 +26,7 @@ updated: 2026-11-29
 
 タブ内は `ORBE_TAB` を現タブ既定に、外部は明示ターゲット必須。
 
-- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（tabId/workspaceId/workspaceName/title/cwd/agentState/agentSessionId/active）。`--workspace` は `list_tabs` の `workspaceId` に乗り、今の workspace に無い ID は control が断る（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうる（ボードを選んでいる workspace ではどのタブも false）ので、前面かは workspace 一覧と合わせて判定する。前面 workspace が[ボード](../chrome/board.md)を選んでいれば、どのタブにも付かない。
+- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成する）。`--workspace` は `list_tabs` の `workspaceId` に乗り、今の workspace に無い ID は control が断る（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうる（ボードを選んでいる workspace ではどのタブも false）ので、前面かは workspace 一覧と合わせて判定する。前面 workspace が[ボード](../chrome/board.md)を選んでいれば、どのタブにも付かない。
 - `orb tab new [--workspace <id|current>] [--dir <path>] [--cmd "…"]` … 新タブを開く。新 tabId を返す。
 - `orb tab close [<tab>]` … GUI の Cmd+W と同一（アクティブ WS の最後のタブを閉じても、ボードを持てばボード、持たなければ 0 タブの空状態で残す）。
 - `orb tab focus <tab>` … 別 WS なら activate 込み。位置引数必須。

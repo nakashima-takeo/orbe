@@ -42,7 +42,7 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
   ///
   /// 毎回 idle→working と振るのは、`agentState` の didSet が**値が変わったときだけ** emit するから
   /// ——同じ状態を撃ち続けても 2 回目以降は何も出ない。よって掴む値は idle と working のどちらもある。
-  private func pumpAgentState(_ control: ControlProcess, tab: TerminalTab) -> DispatchSourceTimer {
+  private func pumpAgentState(_ control: ControlProcess, tab: WorkspaceTab) -> DispatchSourceTimer {
     let ticker = DispatchSource.makeTimerSource(queue: .main)
     ticker.schedule(deadline: .now(), repeating: .milliseconds(100))
     ticker.setEventHandler {

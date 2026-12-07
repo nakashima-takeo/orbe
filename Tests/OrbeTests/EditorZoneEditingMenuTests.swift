@@ -14,7 +14,7 @@ import XCTest
 final class EditorZoneEditingMenuTests: OrbeTestCase {
   private struct Scene {
     /// 連を生かしておく（面は連を弱く持ち、連が終わると本体を返す）。
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: NSWindow
     let document: EditorDocument
     let surface: MetalTextSurface
@@ -24,7 +24,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
   private static let source = "let a = 1\nlet b = 2\nlet c = 3\nlet d = 4\n"
 
   private func scene() throws -> Scene {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)

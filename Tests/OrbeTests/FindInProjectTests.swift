@@ -50,7 +50,7 @@ final class FindInProjectTests: OrbeTestCase {
   /// 実窓でエディターを開き、文書を開いて本文に焦点を置く。
   private struct Hosted {
     let wc: WindowController
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let document: EditorDocument
     var window: NSWindow { wc.window }
 

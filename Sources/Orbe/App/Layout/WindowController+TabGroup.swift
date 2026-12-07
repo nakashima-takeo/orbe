@@ -4,7 +4,7 @@ import AppKit
 /// キー K のタブの所属」で引く（表を持たない——連の隣接は `SessionStore` が保証する）。
 extension WindowController {
   /// `ws` の中で、`excluding` 以外のキー `key` のタブが属する連。無ければ nil。
-  func group(forKey key: String, in ws: Workspace, excluding: TerminalTab? = nil) -> TabGroup? {
+  func group(forKey key: String, in ws: Workspace, excluding: WorkspaceTab? = nil) -> TabGroup? {
     ws.tabs.first { $0 !== excluding && $0.groupKey == key }?.group
   }
 
@@ -39,7 +39,7 @@ extension WindowController {
   /// 新しい連）へ移る。元の連の最後のタブなら、行き先が無ければ連ごとキーを付け替え、あれば元のエディターの開いている
   /// 文書を行き先へ移して連を畳む（diff は移らない → `TabGroup.absorb`）。エディターで見せているかは窓の状態なので変わらず、
   /// 付け替えの後の照合が行き先の器へ写す。
-  func moveToGroup(_ tab: TerminalTab, key: String) {
+  func moveToGroup(_ tab: WorkspaceTab, key: String) {
     guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else { return }
     let old = tab.group
     let dest = group(forKey: key, in: ws, excluding: tab)
@@ -66,13 +66,13 @@ extension WindowController {
   /// （エクスプローラー）が根のサービスを握るか決まり、差した端末はその寸法で surface を起こす。器を初めて載せるときに
   /// 連の文書を戻す（`TabGroup.materialize`）。
   func reconcileContent() {
-    reconcileTerminals()
+    reconcileTabFaces()
     let selected = current.selectedTab
     var wanted: [NSView] = []
-    for group in current.groups where !group.view.terminals.isEmpty {
+    for group in current.groups where !group.view.tabFaces.isEmpty {
       let view = group.view
       view.isHidden = group !== selected?.group
-      if let selected, group === selected.group { view.show(terminal: selected.terminal) }
+      if let selected, group === selected.group { view.show(face: selected.tabFace) }
       view.show(facesMode(of: group), animated: false)
       if view.superview !== model.content {
         fitToContent(view)
@@ -83,34 +83,34 @@ extension WindowController {
     }
     if store.hasBoard(current) { wanted.append(placeBoard()) }
     for sub in model.content.subviews where !wanted.contains(where: { $0 === sub }) {
-      (sub as? GroupFacesView)?.show(.terminal, animated: false)
+      (sub as? GroupFacesView)?.show(.tab, animated: false)
       sub.removeFromSuperview()
     }
     let empty = current.selection == .empty
     if model.contentIsEmpty != empty { model.contentIsEmpty = empty }
   }
 
-  /// 全 workspace の器の端末面を、その連の materialize 済みのタブの端末にそろえる。
-  private func reconcileTerminals() {
-    var placements: [(group: TabGroup, terminals: [SurfaceScrollView])] = []
+  /// 全 workspace の器のタブ面を、その連の materialize 済みタブにそろえる。
+  private func reconcileTabFaces() {
+    var placements: [(group: TabGroup, faces: [GroupFacesView.TabFace])] = []
     for ws in workspaces {
       for group in ws.groups {
         placements.append(
-          (group, ws.tabs.filter { $0.group === group && $0.activated }.map(\.terminal)))
+          (group, ws.tabs.filter { $0.group === group && $0.activated }.map(\.tabFace)))
       }
     }
-    for (group, terminals) in placements {
-      for terminal in group.view.terminals where !terminals.contains(where: { $0 === terminal }) {
-        group.view.remove(terminal: terminal)
+    for (group, faces) in placements {
+      for face in group.view.tabFaces where !faces.contains(where: { $0.isSame(as: face) }) {
+        group.view.remove(face: face)
       }
     }
-    for (group, terminals) in placements {
-      let missing = terminals.filter { terminal in
-        !group.view.terminals.contains { $0 === terminal }
+    for (group, faces) in placements {
+      let missing = faces.filter { face in
+        !group.view.tabFaces.contains { $0.isSame(as: face) }
       }
       guard !missing.isEmpty else { continue }
       fitToContent(group.view)
-      missing.forEach(group.view.add(terminal:))
+      missing.forEach(group.view.add(face:))
     }
   }
 

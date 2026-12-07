@@ -34,7 +34,7 @@ extension EditorDiffPerfTests {
 
   /// `count` ファイルの一覧を開いて、開く 1 回と 1 歩の main の CPU 時間（ms）を返す。続けて、全部の区画を 1 歩ずつではなく
   /// 約 50 か所に分けて端まで送り、送るたびに（5 か所ごとに見えている区画の帯を開いて）用意している差分の数を上限と比べる。
-  private func measureList(_ tab: TerminalTab, _ repo: TempGitRepo, count: Int) throws -> (
+  private func measureList(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws -> (
     open: Double, step: Double
   ) {
     let editor = tab.group.editor

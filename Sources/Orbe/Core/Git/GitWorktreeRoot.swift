@@ -28,7 +28,7 @@ enum GitWorktreeRoot {
   }
 
   /// パスが属する根。「それを含む worktree のルート、git の外なら正規化したそのパス」の規則の唯一の置き場。
-  /// タブの連（`TerminalTab.groupKey`）・エディターの根（文書の結線が属する根のサービス）・タスクの worktree
+  /// タブの連（`WorkspaceTab.groupKey`）・エディターの根（文書の結線が属する根のサービス）・タスクの worktree
   /// （`TaskWorktree`）が同じこの値で比べる。
   static func root(of path: String) -> String {
     locate(cwd: path) ?? normalizedPath(path)

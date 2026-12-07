@@ -43,7 +43,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
     let wc = try restore([plain("main", rootPath: "/tmp/root")])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.surface.currentPwd = "/tmp/root/src"
+    tab.surface!.currentPwd = "/tmp/root/src"
 
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
@@ -82,7 +82,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testRemoveWorkspaceViaControlClosesAsControlAPI() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    tab.applyReport(AgentHookReport(agent: "codex", state: "idle", sessionId: "c-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "codex", state: "idle", sessionId: "c-1"))
     let doomedId = wc.workspaces[1].id
 
     guard case .success = wc.controlRemoveWorkspace(workspaceId: doomedId) else {
@@ -133,7 +133,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testDeletingAWorkspaceFromThePaletteClosesAsGesture() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "g-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "g-1"))
 
     wc.showWorkspacePalette()
     try XCTUnwrap(wc.model.workspacePalette).onClose?(1)

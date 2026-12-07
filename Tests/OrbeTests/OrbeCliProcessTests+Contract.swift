@@ -317,7 +317,7 @@ extension OrbeCliProcessTests {
   func testTabSendReadsTheBodyFromStdin() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
-    let surface = tab.surface
+    let surface = tab.surface!
 
     // シェルが rc を読み終える前に送ると tty の type-ahead に賭けることになる。プロンプトを待つ。
     XCTAssertTrue(

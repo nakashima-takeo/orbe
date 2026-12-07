@@ -92,7 +92,10 @@ extension ControlServer {
         guard let tab = target.controlResolveTab(tabId) else {
           return .failure(ControlError(code: -32004, message: "tab not found"))
         }
-        if let refusal = target.controlPromptAgent(tab: tab, text: text) {
+        guard let terminal = tab.terminalBody else {
+          return .failure(Self.notATerminalTab)
+        }
+        if let refusal = target.controlPromptAgent(tab: tab, terminal: terminal, text: text) {
           return .failure(refusal)
         }
         return .success(())

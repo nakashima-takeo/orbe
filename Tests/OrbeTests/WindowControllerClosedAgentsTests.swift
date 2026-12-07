@@ -37,7 +37,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
   ) throws {
     let opened = try XCTUnwrap(wc.openTab(workspaceIndex: workspace, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     wc.closeTab(tab, origin: origin)
   }
 
@@ -74,7 +74,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .none, "復元でパレットは閉じる")
     XCTAssertEqual(
-      wc.current.tabs.map { $0.agentSlot.session?.sessionId }, [nil, "m-1", nil],
+      wc.current.tabs.map { $0.terminalBody!.agentSlot.session?.sessionId }, [nil, "m-1", nil],
       "戻るのは選んだ 1 件だけで、末尾ではなく同じ cwd の連（/tmp）の右端に足す")
     XCTAssertEqual(wc.current.selectedTabIndex, 1, "復元したタブを選択して起こす")
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "m-1")?.kind, .opened, "起床で opened が付く")
@@ -99,7 +99,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     palette.activate()
 
     XCTAssertEqual(
-      wc.current.tabs.map { $0.agentSlot.session?.sessionId }, ["m-1"], "0 タブからも戻る")
+      wc.current.tabs.map { $0.terminalBody!.agentSlot.session?.sessionId }, ["m-1"], "0 タブからも戻る")
     XCTAssertEqual(wc.current.selectedTabIndex, 0, "唯一のタブを指す")
     XCTAssertTrue(wc.current.tabs[0].activated, "選択して起こす")
   }
@@ -108,7 +108,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     let wc = try restore()
     let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertTrue(palette.items.isEmpty, "前提: 生きている同一性は出ない")

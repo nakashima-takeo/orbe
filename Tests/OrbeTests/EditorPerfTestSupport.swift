@@ -7,7 +7,7 @@ import XCTest
 
 /// エディターの計測（`EditorTypingPerfTests`・`EditorSyntaxPerfTests`）が文書を開く窓と、時間の出し方。
 struct OpenedEditor {
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let pane: EditorPaneView
   let window: NSWindow
   let document: EditorDocument
@@ -15,7 +15,7 @@ struct OpenedEditor {
 
 /// 文書を開く前の窓とタブ。
 struct EditorWindow {
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let pane: EditorPaneView
   let window: NSWindow
 }
@@ -39,7 +39,7 @@ extension OrbeTestCase {
   @MainActor
   func editorWindow() throws -> EditorWindow {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: queries))
     let window = mountEditor(tab, width: 1200, height: 800)

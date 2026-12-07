@@ -1,7 +1,7 @@
 import Carbon.HIToolbox
 import GhosttyKit
 
-/// タブ（TerminalTab）の宛先 ID 発番（プロセス内で単調増加）。
+/// タブ（WorkspaceTab）の宛先 ID 発番（プロセス内で単調増加）。
 /// main スレッド規律下でのみ呼ばれる（全オブジェクト生成は main）。
 enum IdGen {
   nonisolated(unsafe) private static var counter = 0
