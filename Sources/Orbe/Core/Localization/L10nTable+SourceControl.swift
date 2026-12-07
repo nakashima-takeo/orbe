@@ -112,6 +112,10 @@ extension L10n {
       "画面の表示とまだ食い違う変更があったため、何も書き込みませんでした。表示が追いつくのを待ってから、もう一度押してください。",
       "Something changed that the list doesn't show yet, so nothing was written. Wait for it to update, then retry."
     ),
+    .editorScmFailureUnsupportedForPartial: (
+      "このファイルは行や変更箇所ごとの操作に対応していません。ファイル単位で操作してください。",
+      "This file doesn't support partial staging or discarding. Use file-level actions instead."
+    ),
     .editorScmFailureNetworkBusy: (
       "この worktree で別のプル・プッシュ・フェッチが走っていたため、始めませんでした。終わってからもう一度試してください。",
       "Another pull, push, or fetch was running in this worktree, so this one didn't start. Try again when it finishes."

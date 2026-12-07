@@ -33,6 +33,8 @@ public final class EditorDocument {
   public var version: Int { log.version }
   /// 本文が保存時の本文と違う（または同じかを裏で確かめている）。
   public var isDirty: Bool { diskSync.isDirty }
+  /// 最後にディスクと揃えた生バイト列（BOM を含む）の SHA-256 ダイジェスト。
+  public var diskDigest: Data { Data(diskSync.snapshot.digest) }
   public var onDirtyChange: ((Bool) -> Void)?
   /// ディスクの内容が最後に読んだ／書いたものと違い、差し替えられていない（未保存の本文がある、または
   /// UTF-8 として読めない内容が書かれている）。照合のたびに導出し直す（消えた・同じ・差し替えたなら false）。

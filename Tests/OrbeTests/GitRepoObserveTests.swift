@@ -235,6 +235,27 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(try XCTUnwrap(headEntries(git, [nfd])).count, 1)
   }
 
+  /// index の観測は作業ツリーに存在する `git add -N` を通常の空ファイルと区別して `.intentToAdd` で返す。
+  func testIndexEntriesDistinguishIntentToAddFromEmptyFile() throws {
+    let git = try repo.open()
+    try repo.write("ita.txt", "hello\n")
+    try repo.write("empty.txt", "")
+    XCTAssertTrue(repo.git(["add", "-N", "ita.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["add", "empty.txt"]).isSuccess)
+    let emptyOid = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+
+    let first = try XCTUnwrap(indexVersions(git, ["ita.txt", "empty.txt", "a.txt"]))
+    XCTAssertEqual(first["ita.txt"], .intentToAdd(emptyOid))
+    XCTAssertEqual(first["empty.txt"], .file(emptyOid))
+    XCTAssertNotNil(files(first)?["a.txt"])
+
+    // 作業ツリーを空にして `git add` すると同じ空 blob OID でも通常ファイルへ変わる。
+    try repo.write("ita.txt", "")
+    XCTAssertTrue(repo.git(["add", "ita.txt"]).isSuccess)
+    let second = try XCTUnwrap(indexVersions(git, ["ita.txt"]))
+    XCTAssertEqual(second["ita.txt"], .file(emptyOid))
+  }
+
   private func status(_ git: GitRepo) -> GitStatus? {
     guard case .changed(let status) = read(git, comparedTo: nil) else { return nil }
     return status

@@ -207,7 +207,7 @@ extension GitRepo {
   }
 
   /// 裏のスレッドで `paths` を引き、1 件ずつゴミ箱へ移し、その都度止められたかを見る。completion は main で返る。
-  private func moveToTrash(
+  func moveToTrash(
     _ paths: @escaping () -> [String], handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
@@ -253,7 +253,7 @@ extension GitRepo {
     ) { completion(.of($0)) }
   }
 
-  private func url(of relativePath: String) -> URL {
+  func url(of relativePath: String) -> URL {
     URL(fileURLWithPath: root).appendingPathComponent(relativePath)
   }
 

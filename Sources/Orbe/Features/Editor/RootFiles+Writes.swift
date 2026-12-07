@@ -81,6 +81,30 @@ extension RootFiles {
     enqueue({ $0.discard(content, handle: $1, completion: $2) }, completion)
   }
 
+  /// 指定したハンク・行だけを index へステージする（ディスク基準・原子的 CAS 更新）。
+  @discardableResult
+  func stagePartial(
+    _ request: GitPartialStage, completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    enqueue({ $0.stagePartial(request, handle: $1, completion: $2) }, completion)
+  }
+
+  /// 指定したハンク・行だけのステージを解除する（HEAD と index 基準・原子的 CAS 更新）。
+  @discardableResult
+  func unstagePartial(
+    _ request: GitPartialUnstage, completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    enqueue({ $0.unstagePartial(request, handle: $1, completion: $2) }, completion)
+  }
+
+  /// 指定したハンク・行だけの作業ツリー変更を破棄する（直前再照合・権限保持置換／未追跡全行はゴミ箱へ）。
+  @discardableResult
+  func discardPartial(
+    _ request: GitPartialDiscard, completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    enqueue({ $0.discardPartial(request, handle: $1, completion: $2) }, completion)
+  }
+
   /// `content` をコミットする（`amend` なら直前のコミットを差し替える）。先にステージする行は、ステージとコミットを 1 つの
   /// 書き込みとして続けて走らせる（間に別の書き込みが割り込まない）。index に競合が残っていれば何も書かずに
   /// `conflictsRemain`、コミットに入るものが `content` と違えば何も書かずに `contentMismatch`。amend でメッセージが空

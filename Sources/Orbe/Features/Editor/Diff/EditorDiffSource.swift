@@ -108,7 +108,10 @@ extension EditorDiff {
 
   /// 版の状態の、diff の側の本文（ファイルは本文、サブモジュールは「Subproject commit」の 1 行、その版に無ければ nil）。
   static func sideText(_ state: RootFiles.VersionState) -> String? {
-    if case .submodule(let commit) = state { return subproject(commit) }
-    return state.text
+    switch state {
+    case .text(let text): text
+    case .submodule(let commit): subproject(commit)
+    case .intentToAdd, .absent, .notText, .failed: nil
+    }
   }
 }

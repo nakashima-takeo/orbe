@@ -41,6 +41,7 @@ enum ScmFailureText {
     case .contentMismatch: L10n.string(.editorScmFailureContentMismatch, language)
     case .headPushed: L10n.string(.editorScmFailureHeadPushed, language)
     case .shallowBoundary: L10n.string(.editorScmFailureShallow, language)
+    case .unsupportedForPartial: L10n.string(.editorScmFailureUnsupportedForPartial, language)
     case .remoteRefused(let reason), .reason(let reason): reason
     }
   }

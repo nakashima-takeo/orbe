@@ -306,6 +306,23 @@ extension EditorDiffTests {
     }
   }
 
+  /// `git add -N`（intent-to-add）は index に本文が無い状態として扱う——先頭空行を含むファイルでも作業ツリー diff は
+  /// 全行追加（古い側不在）になり、ステージ済み diff は両側不在（nowhere）になる。
+  func testIntentToAddTreatsIndexAsAbsentInWorkingTreeAndStagedDiffs() throws {
+    try repo.write("ita.txt", "\nsecond\n")
+    XCTAssertTrue(repo.git(["add", "-N", "ita.txt"]).isSuccess)
+    let (tab, _) = tab()
+    let working = try tab.group.editor.openDiff(id("ita.txt", .workingTree))
+    waitRows(working, "先頭空行も追加行として出る") {
+      $0.style(ofLine: 0) == DiffStyle.added && $0.style(ofLine: 1) == DiffStyle.added
+    }
+    XCTAssertEqual(working.oldSource, .some(nil))
+    XCTAssertNil(working.document?.baseline)
+
+    let staged = try tab.group.editor.openDiff(id("ita.txt", .staged))
+    pumpMain(until: { staged.content == .unavailable(.nowhere) }, "ステージ済み変更はまだ無い")
+  }
+
   func text(_ revision: RevisionDocument?) -> String? {
     revision.map { String(decoding: $0.text.contiguousUnits(), as: UTF16.self) }
   }

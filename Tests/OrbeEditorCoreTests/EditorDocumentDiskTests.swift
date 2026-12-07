@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OrbeTestSupport
 import XCTest
@@ -324,5 +325,30 @@ final class EditorDocumentDiskTests: XCTestCase {
       XCTAssertEqual(surface.text, replacement, "前提: 面は差し替わった")
       XCTAssertEqual(Array(document.text.utf16), Array(replacement.utf16), "写しの UTF-16 が面と同じ")
     }
+  }
+
+  /// `diskDigest` は最後にディスクと揃えた BOM 込み生バイト列の SHA-256 を返し、未保存の編集では動かず、
+  /// 保存や外部変更の取り込みで追従する。
+  func testDiskDigestMatchesSyncedRawBytesIncludingBOM() throws {
+    let bom = Data([0xEF, 0xBB, 0xBF])
+    let initial = bom + Data("hello\n".utf8)
+    let url = try temp("digest.txt", "")
+    try initial.write(to: url)
+    let (document, surface) = try open(url)
+    XCTAssertEqual(document.diskDigest, Data(SHA256.hash(data: initial)))
+
+    surface.replace(NSRange(location: 0, length: 0), with: "x")
+    XCTAssertEqual(
+      document.diskDigest, Data(SHA256.hash(data: initial)), "未保存の編集では揃えたダイジェストは動かない")
+
+    try document.save()
+    let saved = bom + Data("xhello\n".utf8)
+    XCTAssertEqual(document.diskDigest, Data(SHA256.hash(data: saved)))
+
+    let external = Data("xhello\n".utf8)
+    try external.write(to: url)
+    document.reconcileWithDisk()
+    XCTAssertEqual(
+      document.diskDigest, Data(SHA256.hash(data: external)), "BOM が落ちた外部変更の受け入れも追従する")
   }
 }

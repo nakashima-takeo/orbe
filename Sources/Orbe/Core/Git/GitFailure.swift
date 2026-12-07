@@ -62,6 +62,8 @@ enum GitWriteFailure: Error, Equatable {
   /// 最後のコミットの親が手元に無い（shallow clone の境界）。取り消すと、ブランチを消して履歴とつながらない初回コミット前に
   /// 化けるので取り消さない。
   case shallowBoundary
+  /// ハンク・行単位の部分操作の対象外（サブモジュール・シンボリックリンク・非 UTF-8 等）。
+  case unsupportedForPartial
   /// その他。git の実質的な理由をそのまま。
   case reason(String)
 

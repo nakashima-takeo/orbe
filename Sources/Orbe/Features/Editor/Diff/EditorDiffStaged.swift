@@ -48,7 +48,9 @@ final class EditorDiffStaged: EditorDiffSource {
       if state == .notText { return .unavailable(.notText) }
       if state == .failed { return .unavailable(.failed) }
     }
-    if head == .absent, index == .absent { return .unavailable(.nowhere) }
+    let headAbsent = head == .absent || head == .intentToAdd
+    let indexAbsent = index == .absent || index == .intentToAdd
+    if headAbsent, indexAbsent { return .unavailable(.nowhere) }
     let texts = EditorDiff.SideTexts(
       old: EditorDiff.sideText(head), new: EditorDiff.sideText(index))
     return Self.replaces(head, index) ? .revisionsReplacing(texts) : .revisions(texts)
