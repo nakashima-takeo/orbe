@@ -117,10 +117,21 @@ extension WindowController {
     syncBrowserAppleHandoffActivity()
   }
 
-  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）no-op。
+  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）、⌘T が新しいタブを
+  /// 入れる連（root の連）の左端のタブを選んでエディターで見せる。その連が無ければ、⌘T と同じ規則で新しいタブを起こし、
+  /// 選んでエディターで見せる。エディターは連が持つので、既存の連があるのに新しいタブを足しても、使わないシェルのタブが
+  /// 増えるだけになる。
   /// 全面ブラウザ表示中は反転せず全面を閉じてエディターを開き、右シート表示中は右シートを残して下層だけを切り替える。
   func toggleEditorFace() {
-    guard let tab = activeTab else { return }
+    guard let tab = activeTab else {
+      let key = GitWorktreeRoot.root(of: store.baseDirectory(inWorkspaceAt: activeWorkspace))
+      if let lead = leadingTab(ofKey: key, in: current) {
+        showInEditor(lead)
+      } else {
+        openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
+      }
+      return
+    }
     let wasFull = browserMode == .full
     yieldBrowserToUnderlay(animated: true)
     editorShownTab = wasFull ? tab : (editorShownTab === tab ? nil : tab)

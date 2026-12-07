@@ -9,24 +9,34 @@ extension WindowController {
     let workspaceId: UUID
   }
 
-  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・⌘T・エージェント起動・タブ追加メニュー・worktree パレット（キー・
+  /// `openTab` が起こしたタブの見せ方。ウィンドウは、エディターを開いているかを前面の workspace の分だけ持つので、`.editor` が
+  /// 効くのは前面の workspace に足すときだけ（前面でなければ `.terminal` と同じ）。
+  enum NewTabSelection {
+    /// 選んで端末で見せる。
+    case terminal
+    /// 選んでエディターで見せる（⌘E）。
+    case editor
+    /// 選ばずに起こす（`wakeUnselected`）。人が見ている workspace とタブを変えずに、裏でタブを起こす経路
+    /// （`start_task`・`select: false` の `spawn`）が使う。
+    case unselected
+  }
+
+  /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・⌘T・タブが無いときの ⌘E・エージェント起動・タブ追加メニュー・worktree パレット（キー・
   /// タブ行の `worktree` ボタン）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
   /// され方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という形で後から必ず出る。
   ///
-  /// `cwd` に nil を渡すと対象 workspace のアクティブタブの cwd → その workspace の rootPath へ落ちる
-  /// （`newTabCwd(inWorkspaceAt:)`）。戻り値は生えたタブ・workspace の id で、
-  /// workspaceIndex が範囲外ならタブを作らず nil。`selects` が偽なら選ばずに起こす（`wakeUnselected`）——人が
-  /// 見ている workspace とタブを変えずに、裏でタブを起こす経路（`start_task`・`select: false` の `spawn`）が使う。
+  /// `cwd` に nil を渡すと対象 workspace の基点（`baseDirectory(inWorkspaceAt:)`）で起こす。戻り値は、作ったタブの id と
+  /// workspace の id で、workspaceIndex が範囲外ならタブを作らず nil。見せ方は `selection`。
   @discardableResult
   func openTab(
     workspaceIndex: Int, cwd: String?, command: String? = nil, env: [String: String] = [:],
-    selects: Bool = true
+    selection: NewTabSelection = .terminal
   ) -> OpenedTab? {
     guard workspaces.indices.contains(workspaceIndex) else { return nil }
-    let initialCwd = cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex)
+    let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
     let tab = wire(TerminalTab(cwd: initialCwd, group: group, command: command, env: env))
-    return place(tab, workspaceIndex: workspaceIndex, selects: selects)
+    return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
   /// 会話を新しいタブで再開する（続きから・`resume_agent`）。休眠のタブとして足して `openTab` と同じ規則で
@@ -38,27 +48,30 @@ extension WindowController {
   ) -> OpenedTab? {
     guard workspaces.indices.contains(workspaceIndex) else { return nil }
     let state = TabState(
-      cwd: cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex), agent: session,
+      cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
     if let firstInput { tab.addWakeInput(firstInput) }
-    let opened = place(tab, workspaceIndex: workspaceIndex, selects: true)
+    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .terminal)
     refreshAgentSessionTabs()
     return opened
   }
 
-  private func place(_ tab: TerminalTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
-    if selects {
+  private func place(_ tab: TerminalTab, workspaceIndex: Int, selection: NewTabSelection)
+    -> OpenedTab
+  {
+    if selection == .unselected {
+      _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
+      wakeUnselected(tab)
+    } else {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)  // 背景 WS はここで選択も新タブへ
       if workspaceIndex == activeWorkspace {
-        select(.tab(tab))  // surface を起こす（mount）
+        // surface を起こす（mount）
+        select(.tab(tab), inWorkspaceAt: workspaceIndex, inEditor: selection == .editor)
       } else {
         materializeOffscreen(tab, in: workspaces[workspaceIndex])
       }
-    } else {
-      _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      wakeUnselected(tab)
     }
     scheduleSave()
     return OpenedTab(tabId: tab.id, workspaceId: workspaces[workspaceIndex].id)

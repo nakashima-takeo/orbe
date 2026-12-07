@@ -149,9 +149,6 @@ final class SessionStore {
     workspaces[i].selectedTab?.cwd
   }
 
-  /// アクティブ workspace の選んでいるタブの実効 cwd。ボード・空は nil。
-  func activeTabCwd() -> String? { tabCwd(inWorkspaceAt: activeWorkspace) }
-
   /// 新しい workspace の root の既定。作成画面の初期値と、制御 API で rootPath を省いたときが読む。
   /// ホームなのは、今いる場所はたいてい既存の workspace の中だから。
   static var defaultNewWorkspaceRoot: String {
@@ -177,14 +174,12 @@ final class SessionStore {
     Set(allTabs().compactMap { $0.tab.agentSlot.session?.sessionId })
   }
 
-  /// 指定 workspace での新規タブ起動の初期 cwd。GUI・エージェント起動・制御 API は `openTab` 越しに
-  /// ここを通り、worktree パレットもリポジトリを探す基点として読む（worktree パレットは workspace 内に新タブを開く面
-  /// なので、新タブの開始地点を基点にする）。
-  /// 当該 workspace の選んでいるタブの cwd を継ぎ、選んでいるタブが無い（ボード・空）ならその workspace の rootPath
-  /// へ落とす——開くタブはその workspace のものだから。
+  /// 指定 workspace で作業を始める基点——選んでいるタブの実効 cwd、選んでいるタブが無い（ボード・空）ならその workspace の
+  /// rootPath。新しいタブの初期 cwd（`openTab`）、worktree パレット・タスク画面がリポジトリを探す場所、⌘⇧E の開く場所が読む。
+  /// 上段の現在地（見せているものに追従し、ボードでは出ない）とは別の値。
   /// nil を surface へ渡すと ghostty がホームへ解決してしまうため、ここで必ず確定させる。
   /// workspace index の妥当性は呼び出し側が保証する。
-  func newTabCwd(inWorkspaceAt i: Int) -> String {
+  func baseDirectory(inWorkspaceAt i: Int) -> String {
     tabCwd(inWorkspaceAt: i) ?? workspaces[i].rootPath
   }
 
