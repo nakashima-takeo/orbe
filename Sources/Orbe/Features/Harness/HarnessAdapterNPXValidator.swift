@@ -6,9 +6,6 @@ enum HarnessAdapterNPXValidator {
   private static let maxPackageJSONBytes = 2 * 1024 * 1024
   private static let shebangProbeBytes = 256
   private static let nodeExtensions: Set<String> = ["js", "mjs", "cjs"]
-  private static let envOptionsWithArgument: Set<String> = [
-    "-u", "-C", "-P", "--unset", "--chdir",
-  ]
 
   struct ValidatedEntry: Equatable, Sendable {
     let entryRelativePath: String
@@ -192,91 +189,6 @@ enum HarnessAdapterNPXValidator {
       break
     }
     return Array(buf[0..<count])
-  }
-
-  static func isNodeShebangLine(_ line: String) -> Bool {
-    let tokens = splitASCIIWhitespace(line)
-    guard let first = tokens.first else { return false }
-    if lastPathSegmentUTF8(first) == "node" { return true }
-    guard lastPathSegmentUTF8(first) == "env" else { return false }
-
-    var queue = Array(tokens.dropFirst())
-    var index = 0
-    var parsingOptions = true
-    var usedSplitString = false
-
-    while index < queue.count {
-      let token = usedSplitString ? stripOuterQuotes(queue[index]) : queue[index]
-      if parsingOptions, token.utf8.first == 0x2D {
-        if token == "--" {
-          parsingOptions = false
-          index += 1
-          continue
-        }
-        let step = consumeEnvOption(token, usedSplitString: &usedSplitString)
-        if let injected = step.injected, !injected.isEmpty {
-          queue.insert(injected, at: index + 1)
-        }
-        index += step.advance
-        continue
-      }
-      if token.utf8.contains(0x3D) {
-        index += 1
-        continue
-      }
-      return lastPathSegmentUTF8(token) == "node"
-    }
-    return false
-  }
-
-  private static func consumeEnvOption(
-    _ token: String,
-    usedSplitString: inout Bool
-  ) -> (advance: Int, injected: String?) {
-    if envOptionsWithArgument.contains(token) { return (2, nil) }
-    if token == "-S" || token == "--split-string" {
-      usedSplitString = true
-      return (1, nil)
-    }
-    let splitPrefix = "--split-string=".utf8
-    if token.utf8.starts(with: splitPrefix) {
-      usedSplitString = true
-      let rest = String(bytes: token.utf8.dropFirst(splitPrefix.count), encoding: .utf8)
-      return (1, rest.map(stripOuterQuotes))
-    }
-    if token.utf8.starts(with: "--".utf8) { return (1, nil) }
-
-    let bytes = Array(token.utf8.dropFirst())
-    for (pos, byte) in bytes.enumerated() {
-      if byte == 0x75 || byte == 0x43 || byte == 0x50 {  // -u, -C, -P
-        return (pos == bytes.count - 1 ? 2 : 1, nil)
-      }
-      if byte == 0x53 {  // -S
-        usedSplitString = true
-        let rest = String(bytes: bytes[(pos + 1)...], encoding: .utf8)
-        return (1, rest.map(stripOuterQuotes))
-      }
-    }
-    return (1, nil)
-  }
-
-  private static func splitASCIIWhitespace(_ raw: String) -> [String] {
-    raw.utf8.split(whereSeparator: { $0 == 0x20 || $0 == 0x09 }).compactMap {
-      String(bytes: $0, encoding: .utf8)
-    }
-  }
-
-  private static func lastPathSegmentUTF8(_ token: String) -> String {
-    let bytes = Array(token.utf8)
-    let start = bytes.lastIndex(of: 0x2F).map { $0 + 1 } ?? 0
-    return String(bytes: bytes[start...], encoding: .utf8) ?? ""
-  }
-
-  private static func stripOuterQuotes(_ token: String) -> String {
-    var slice = token.utf8[...]
-    if let first = slice.first, first == 0x22 || first == 0x27 { slice = slice.dropFirst() }
-    if let last = slice.last, last == 0x22 || last == 0x27 { slice = slice.dropLast() }
-    return String(bytes: slice, encoding: .utf8) ?? token
   }
 
   private static func normalizePackagePath(_ raw: String) throws -> [String] {
