@@ -158,7 +158,7 @@ extension HarnessEngineTests {
     try configStore.setInstruction("ws-a-only", scope: .workspace(wsA))
     try configStore.setInstruction("ws-b-only", scope: .workspace(wsB))
     try configStore.setSharedInstructionPolicy(
-      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(commonDir))
+      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(target.scope))
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: configStore.snapshot())
     try configStore.setTrust(

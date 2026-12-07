@@ -60,40 +60,86 @@ extension HarnessConfigStoreTests {
   /// チーム共有方針の解決順（repo 上書き → global → default `cli-native`）、外側辞書キー除去、
   /// NFC/NFD 独立、および `instruction_file` 信頼記録の往復とファイル名検証を守る。
   func testSharedPoliciesResolutionCleanupAndInstructionFileTrust() throws {
-    let nfcDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/\u{304C}/.git"))
-    let nfdDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
-    let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir(nfcDir.path))
+    let nfcScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
+    let nfdScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
+    let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/\u{304C}/.git"))
     let folder = TestScratch.caseDir.appendingPathComponent("pol-rt/config", isDirectory: true)
 
     let store = HarnessConfigStore.open(folder: folder)
     XCTAssertEqual(
-      store.resolveSharedInstructionPolicy(file: .claudeMd, agent: .claude, commonDir: nfcDir),
+      store.resolveSharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: nfcScope),
       .defaultPolicy)
 
     try store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global)
     try store.setSharedInstructionPolicy(
-      .cliNative, file: .claudeMd, agent: .codex, scope: .repository(nfcDir))
+      .cliNative, file: .claudeMd, agent: .codex, scope: .repository(nfcScope))
     try store.setSharedInstructionPolicy(
-      .orbeAppend, file: .agentsMd, agent: .claude, scope: .repository(nfdDir))
+      .orbeAppend, file: .agentsMd, agent: .claude, scope: .repository(nfdScope))
+    try store.setSharedInstructionPolicy(
+      .orbeAppend, file: .agentsMd, agent: .codex, scope: .repository(dirScope))
 
     let overridden = store.resolveSharedInstructionPolicy(
-      file: .claudeMd, agent: .codex, commonDir: nfcDir)
+      file: .claudeMd, agent: .codex, scope: nfcScope)
     XCTAssertEqual(overridden.mode, .cliNative)
-    XCTAssertEqual(overridden.source, .repositoryOverride(nfcDir))
+    XCTAssertEqual(overridden.source, .repositoryOverride(nfcScope))
     XCTAssertEqual(overridden.globalMode, .orbeAppend)
     XCTAssertEqual(overridden.repositoryOverride, .cliNative)
 
-    let nonGit = store.resolveSharedInstructionPolicy(
-      file: .claudeMd, agent: .codex, commonDir: nil)
-    XCTAssertEqual(nonGit.mode, .orbeAppend)
-    XCTAssertEqual(nonGit.source, .global)
-    XCTAssertNil(nonGit.repositoryOverride)
+    let unresolved = store.resolveSharedInstructionPolicy(
+      file: .claudeMd, agent: .codex, scope: nil)
+    XCTAssertEqual(unresolved.mode, .orbeAppend)
+    XCTAssertEqual(unresolved.source, .global)
+    XCTAssertNil(unresolved.repositoryOverride)
     XCTAssertEqual(
-      store.resolveSharedInstructionPolicy(file: .agentsMd, agent: .claude, commonDir: nfcDir)
-        .mode,
+      store.resolveSharedInstructionPolicy(file: .agentsMd, agent: .claude, scope: nfcScope).mode,
       .cliNative, "NFD 上書きは NFC へ漏れない")
+    XCTAssertEqual(
+      store.resolveSharedInstructionPolicy(file: .agentsMd, agent: .codex, scope: dirScope).source,
+      .repositoryOverride(dirScope), "directory スコープも個別上書きできる")
+    XCTAssertEqual(
+      store.resolveSharedInstructionPolicy(file: .agentsMd, agent: .codex, scope: nfcScope).mode,
+      .cliNative, "directory と git は同名パスでも独立")
 
+    try assertInstructionFileTrust(in: store, scope: nfcScope)
+    try assertRemoveAndReopenSharedPolicies(
+      store: store, folder: folder, nfcScope: nfcScope, nfdScope: nfdScope, dirScope: dirScope)
+  }
+
+  private func assertRemoveAndReopenSharedPolicies(
+    store: HarnessConfigStore, folder: URL, nfcScope: HarnessRepositoryScope,
+    nfdScope: HarnessRepositoryScope, dirScope: HarnessRepositoryScope
+  ) throws {
+    XCTAssertTrue(
+      try store.removeSharedInstructionPolicy(
+        file: .claudeMd, agent: .codex, scope: .repository(nfcScope)))
+    XCTAssertFalse(
+      try store.removeSharedInstructionPolicy(
+        file: .claudeMd, agent: .codex, scope: .repository(nfcScope)))
+    XCTAssertNil(
+      store.snapshot().instructions.repositorySharedPolicies[nfcScope],
+      "最後の 1 件削除で外側キーも除去する")
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [])
+    XCTAssertEqual(
+      reopened.sharedInstructionPolicy(file: .claudeMd, agent: .codex, scope: .global), .orbeAppend)
+    XCTAssertEqual(
+      reopened.sharedInstructionPolicy(
+        file: .agentsMd, agent: .claude, scope: .repository(nfdScope)),
+      .orbeAppend)
+    XCTAssertEqual(
+      reopened.sharedInstructionPolicy(
+        file: .agentsMd, agent: .codex, scope: .repository(dirScope)),
+      .orbeAppend)
+    XCTAssertEqual(reopened.trustRecords().map(\.name), ["AGENTS.md", "CLAUDE.md", "lint"])
+  }
+
+  private func assertInstructionFileTrust(
+    in store: HarnessConfigStore, scope: HarnessRepositoryScope
+  ) throws {
     try store.setTrust(
       scope: scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: Self.digest1)
     try store.setTrust(
@@ -105,28 +151,6 @@ extension HarnessConfigStoreTests {
           scope: scope, kind: .instructionFile, name: invalidName, digestSHA256: Self.digest1),
         .invalidTargetName(invalidName))
     }
-
-    XCTAssertTrue(
-      try store.removeSharedInstructionPolicy(
-        file: .claudeMd, agent: .codex, scope: .repository(nfcDir)))
-    XCTAssertFalse(
-      try store.removeSharedInstructionPolicy(
-        file: .claudeMd, agent: .codex, scope: .repository(nfcDir)))
-    XCTAssertNil(
-      store.snapshot().instructions.repositorySharedPolicies[nfcDir],
-      "最後の 1 件削除で外側キーも除去する")
-    store.close()
-
-    let reopened = HarnessConfigStore.open(folder: folder)
-    defer { reopened.close() }
-    XCTAssertEqual(try quarantinedNames(for: folder), [])
-    XCTAssertEqual(
-      reopened.sharedInstructionPolicy(file: .claudeMd, agent: .codex, scope: .global), .orbeAppend)
-    XCTAssertEqual(
-      reopened.sharedInstructionPolicy(file: .agentsMd, agent: .claude, scope: .repository(nfdDir)),
-      .orbeAppend)
-    XCTAssertEqual(
-      reopened.trustRecords().map(\.name), ["AGENTS.md", "CLAUDE.md", "lint"])
   }
 
   /// 書込検証順（利用可否 → UTF-8 1 MiB 上限 → NUL 禁止 → 空白削除）と、
@@ -220,7 +244,7 @@ extension HarnessConfigStoreTests {
       (
         "repo-policy-bad-dir",
         "INSERT INTO repository_shared_instruction_policies VALUES "
-          + "('/private/var/r', 'CLAUDE.md', 'claude', 'orbe-append', 1)"
+          + "('git', '/private/var/r', 'CLAUDE.md', 'claude', 'orbe-append', 1)"
       ),
     ]
     for (label, sql) in violations {
@@ -298,22 +322,23 @@ extension HarnessConfigStoreTests {
     let folder = TestScratch.caseDir.appendingPathComponent(
       "inst-corrupt/config", isDirectory: true)
     let missingDir = try XCTUnwrap(HarnessGitCommonDir("/nonexistent/orbe/repo/.git"))
+    let missingScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir(missingDir.path))
     let seed = HarnessConfigStore.open(folder: folder)
     try seed.setInstruction("global-note", scope: .global)
     try seed.setInstruction("repo-note", scope: .repository(missingDir))
     try seed.setSharedInstructionPolicy(
-      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(missingDir))
+      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(missingScope))
     let locked = HarnessConfigStore.open(folder: folder)
     XCTAssertNil(locked.instruction(scope: .global))
     XCTAssertEqual(
       locked.resolveSharedInstructionPolicy(
-        file: .claudeMd, agent: .claude, commonDir: missingDir),
+        file: .claudeMd, agent: .claude, scope: missingScope),
       .defaultPolicy)
     seed.close()
     XCTAssertNil(seed.instruction(scope: .global), "close で指示キャッシュ消去")
     XCTAssertNil(
       seed.sharedInstructionPolicy(
-        file: .claudeMd, agent: .claude, scope: .repository(missingDir)),
+        file: .claudeMd, agent: .claude, scope: .repository(missingScope)),
       "close で方針キャッシュ消去")
 
     let dbFile = folder.appendingPathComponent("db.sqlite")
@@ -340,7 +365,7 @@ extension HarnessConfigStoreTests {
     XCTAssertNil(store.instruction(scope: .repository(missingDir)))
     XCTAssertEqual(
       store.resolveSharedInstructionPolicy(
-        file: .claudeMd, agent: .claude, commonDir: missingDir),
+        file: .claudeMd, agent: .claude, scope: missingScope),
       .defaultPolicy)
     XCTAssertEqual(store.snapshot().instructions, .empty)
     XCTAssertEqual(faults.count, 1)

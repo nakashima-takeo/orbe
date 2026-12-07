@@ -93,12 +93,9 @@ enum HarnessSharedInstructionLoader {
     target: HarnessRepositoryTarget?,
     config: HarnessConfigSnapshot
   ) -> HarnessCLISharedInstructionsSnapshot {
-    let commonDir = target?.gitCommonDir
+    let scope = target?.scope
     let entries = HarnessSharedInstructionFile.allCases.map { file in
-      let policy =
-        config.isAvailable
-        ? config.resolveSharedInstructionPolicy(file: file, agent: kind, commonDir: commonDir)
-        : .defaultPolicy
+      let policy = config.resolveSharedInstructionPolicy(file: file, agent: kind, scope: scope)
       let evaluated = evaluateFile(
         file,
         shouldLoad: policy.mode == .orbeAppend,
@@ -127,14 +124,12 @@ enum HarnessSharedInstructionLoader {
     target: HarnessRepositoryTarget?,
     config: HarnessConfigSnapshot
   ) -> HarnessSharedInstructionsSnapshot {
-    let commonDir = target?.gitCommonDir
+    let scope = target?.scope
     let entries = HarnessSharedInstructionFile.allCases.map { file in
       var policies: [HarnessAgentKind: HarnessResolvedSharedPolicy] = [:]
       for agent in HarnessAgentKind.allCases {
-        policies[agent] =
-          config.isAvailable
-          ? config.resolveSharedInstructionPolicy(file: file, agent: agent, commonDir: commonDir)
-          : .defaultPolicy
+        policies[agent] = config.resolveSharedInstructionPolicy(
+          file: file, agent: agent, scope: scope)
       }
       let shouldLoad = policies.values.contains { $0.mode == .orbeAppend }
       let evaluated = evaluateFile(

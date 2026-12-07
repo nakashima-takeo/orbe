@@ -167,15 +167,14 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     try Data("plain-doc".utf8).write(to: plainDir.appendingPathComponent("CLAUDE.md"))
 
     let mainTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: mainRepo.path))
-    let commonDir = try XCTUnwrap(mainTarget.gitCommonDir)
     let store = HarnessConfigStore.open()
     defer { store.close() }
     try store.setSharedInstructionPolicy(
-      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(commonDir))
+      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(mainTarget.scope))
     try store.setSharedInstructionPolicy(
-      .orbeAppend, file: .claudeMd, agent: .codex, scope: .repository(commonDir))
+      .orbeAppend, file: .claudeMd, agent: .codex, scope: .repository(mainTarget.scope))
     try store.setSharedInstructionPolicy(
-      .orbeAppend, file: .agentsMd, agent: .claude, scope: .repository(commonDir))
+      .orbeAppend, file: .agentsMd, agent: .claude, scope: .repository(mainTarget.scope))
 
     let initial = HarnessSharedInstructionLoader.loadAll(
       tabCwd: mainRepo.path, workspaceRootPath: mainRepo.path, configStore: store)
@@ -215,13 +214,9 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
 extension HarnessSharedInstructionLoaderTests {
   @MainActor
   private func assertTamperCliNativeAndNonGitIsolation(
-    linkedWt: URL,
-    plainDir: URL,
-    mainTarget: HarnessRepositoryTarget,
-    originalDigest: String,
-    store: HarnessConfigStore
+    linkedWt: URL, plainDir: URL, mainTarget: HarnessRepositoryTarget,
+    originalDigest: String, store: HarnessConfigStore
   ) throws {
-    let commonDir = try XCTUnwrap(mainTarget.gitCommonDir)
     try (Data([0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF]) + Data("a\nb\nc".utf8))
       .write(to: linkedWt.appendingPathComponent("CLAUDE.md"))
     let tampered = HarnessSharedInstructionLoader.loadForCLI(
@@ -236,14 +231,23 @@ extension HarnessSharedInstructionLoaderTests {
       originalDigest, "改変しても既存信頼記録を自動削除しない")
 
     try store.setSharedInstructionPolicy(
-      .cliNative, file: .claudeMd, agent: .claude, scope: .repository(commonDir))
+      .cliNative, file: .claudeMd, agent: .claude, scope: .repository(mainTarget.scope))
     XCTAssertEqual(
       store.trustedDigest(scope: mainTarget.scope, kind: .instructionFile, name: "CLAUDE.md"),
       originalDigest, "cli-native 戻しでも信頼記録を保持")
 
     let plainSnap = HarnessSharedInstructionLoader.loadAll(
       tabCwd: plainDir.path, workspaceRootPath: plainDir.path, configStore: store)
-    XCTAssertEqual(plainSnap.entries[0].status, .skippedCliNative, "非 git は repo 上書き非適用")
+    XCTAssertEqual(plainSnap.entries[0].status, .skippedCliNative, "別スコープの上書きは非 git へ適用されない")
+    let plainTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: plainDir.path))
+    try store.setSharedInstructionPolicy(
+      .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(plainTarget.scope))
+    let plainStatus = HarnessSharedInstructionLoader.loadForCLI(
+      .claude, target: plainTarget, config: store.snapshot()
+    ).entries[0].status
+    guard case .loaded("plain-doc", _, .untrusted, .notRecorded) = plainStatus else {
+      return XCTFail("非 git でも directory スコープ上書きで読込できる: \(plainStatus)")
+    }
   }
   private func assertCaseMatchingAndRelativeSymlink(
     base: URL, config: HarnessConfigSnapshot
@@ -260,13 +264,10 @@ extension HarnessSharedInstructionLoaderTests {
     let mismatch = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: config)
     XCTAssertEqual(mismatch.entries[0].status, .absent, "生バイト不一致の claude.md は .absent")
-    guard
-      case .loaded(let caseInsensitiveBody, _, .untrusted, .notRecorded) =
-        mismatch.entries[1].status
-    else {
-      return XCTFail("symlink 先は展開後 OS 規則で解決する: \(mismatch.entries[1].status)")
+    if case .loaded("inside", _, .untrusted, .notRecorded) = mismatch.entries[1].status {
+    } else {
+      XCTFail("symlink 先は展開後 OS 規則で解決する: \(mismatch.entries[1].status)")
     }
-    XCTAssertEqual(caseInsensitiveBody, "inside")
 
     try FileManager.default.removeItem(at: dir.appendingPathComponent("AGENTS.md"))
     try FileManager.default.createSymbolicLink(

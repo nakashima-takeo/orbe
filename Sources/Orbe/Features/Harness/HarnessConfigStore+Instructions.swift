@@ -73,12 +73,12 @@ extension HarnessConfigStore {
           try database.upsertGlobalSharedPolicy(mode, key: key, updatedAt: storedAt)
         }
         instructionState.globalSharedPolicies[key] = mode
-      case .repository(let commonDir):
+      case .repository(let repoScope):
         try database.transaction {
           try database.upsertRepositorySharedPolicy(
-            mode, commonDir: commonDir, key: key, updatedAt: storedAt)
+            mode, scope: repoScope, key: key, updatedAt: storedAt)
         }
-        instructionState.repositorySharedPolicies[commonDir, default: [:]][key] = mode
+        instructionState.repositorySharedPolicies[repoScope, default: [:]][key] = mode
       }
     } catch {
       faultIfBroken(error)
@@ -102,13 +102,13 @@ extension HarnessConfigStore {
         }
         instructionState.globalSharedPolicies.removeValue(forKey: key)
         return removed
-      case .repository(let commonDir):
+      case .repository(let repoScope):
         let removed = try database.transaction {
-          try database.deleteRepositorySharedPolicy(commonDir: commonDir, key: key)
+          try database.deleteRepositorySharedPolicy(scope: repoScope, key: key)
         }
-        instructionState.repositorySharedPolicies[commonDir]?.removeValue(forKey: key)
-        if instructionState.repositorySharedPolicies[commonDir]?.isEmpty == true {
-          instructionState.repositorySharedPolicies.removeValue(forKey: commonDir)
+        instructionState.repositorySharedPolicies[repoScope]?.removeValue(forKey: key)
+        if instructionState.repositorySharedPolicies[repoScope]?.isEmpty == true {
+          instructionState.repositorySharedPolicies.removeValue(forKey: repoScope)
         }
         return removed
       }
@@ -128,21 +128,21 @@ extension HarnessConfigStore {
     switch scope {
     case .global:
       return instructionState.globalSharedPolicies[key]
-    case .repository(let commonDir):
-      return instructionState.repositorySharedPolicies[commonDir]?[key]
+    case .repository(let repoScope):
+      return instructionState.repositorySharedPolicies[repoScope]?[key]
     }
   }
 
   func resolveSharedInstructionPolicy(
     file: HarnessSharedInstructionFile,
     agent: HarnessAgentKind,
-    commonDir: HarnessGitCommonDir?
+    scope: HarnessRepositoryScope?
   ) -> HarnessResolvedSharedPolicy {
     guard isAvailable else { return .defaultPolicy }
     return HarnessResolvedSharedPolicy.resolve(
       file: file,
       agent: agent,
-      commonDir: commonDir,
+      scope: scope,
       global: instructionState.globalSharedPolicies,
       repository: instructionState.repositorySharedPolicies
     )

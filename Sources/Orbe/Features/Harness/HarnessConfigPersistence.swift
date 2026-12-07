@@ -58,10 +58,6 @@ enum HarnessConfigPersistence {
     HarnessConversationPersistence.decodeCanonicalUUID(raw)
   }
 
-  static func isValidScopePath(_ path: String) -> Bool {
-    HarnessRepositoryScope.isCanonicalScopePath(path)
-  }
-
   static func isValidTargetName(_ name: String, kind: HarnessTrustTargetKind) -> Bool {
     switch kind {
     case .skill:
@@ -246,13 +242,13 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   func resolveSharedInstructionPolicy(
     file: HarnessSharedInstructionFile,
     agent: HarnessAgentKind,
-    commonDir: HarnessGitCommonDir?
+    scope: HarnessRepositoryScope?
   ) -> HarnessResolvedSharedPolicy {
     guard isAvailable else { return .defaultPolicy }
     return HarnessResolvedSharedPolicy.resolve(
       file: file,
       agent: agent,
-      commonDir: commonDir,
+      scope: scope,
       global: instructions.globalSharedPolicies,
       repository: instructions.repositorySharedPolicies
     )

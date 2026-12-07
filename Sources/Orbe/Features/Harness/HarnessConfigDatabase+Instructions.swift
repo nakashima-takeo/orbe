@@ -101,22 +101,23 @@ extension HarnessConfigDatabase {
 
   func upsertRepositorySharedPolicy(
     _ mode: HarnessSharedInstructionMode,
-    commonDir: HarnessGitCommonDir,
+    scope: HarnessRepositoryScope,
     key: HarnessSharedPolicyKey,
     updatedAt: Date
   ) throws {
     try db.run(
       """
       INSERT INTO repository_shared_instruction_policies (
-        repo_common_dir, file_name, agent, mode, updated_at
+        repo_scope_kind, repo_scope_path, file_name, agent, mode, updated_at
       )
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(repo_common_dir, file_name, agent) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(repo_scope_kind, repo_scope_path, file_name, agent) DO UPDATE SET
         mode = excluded.mode,
         updated_at = excluded.updated_at
       """,
       [
-        .text(commonDir.path),
+        .text(scope.kind.rawValue),
+        .text(scope.path),
         .text(key.file.rawValue),
         .text(key.agent.rawValue),
         .text(mode.rawValue),
@@ -126,15 +127,16 @@ extension HarnessConfigDatabase {
   }
 
   func deleteRepositorySharedPolicy(
-    commonDir: HarnessGitCommonDir, key: HarnessSharedPolicyKey
+    scope: HarnessRepositoryScope, key: HarnessSharedPolicyKey
   ) throws -> Bool {
     try db.run(
       """
       DELETE FROM repository_shared_instruction_policies
-      WHERE repo_common_dir = ? AND file_name = ? AND agent = ?
+      WHERE repo_scope_kind = ? AND repo_scope_path = ? AND file_name = ? AND agent = ?
       """,
       [
-        .text(commonDir.path),
+        .text(scope.kind.rawValue),
+        .text(scope.path),
         .text(key.file.rawValue),
         .text(key.agent.rawValue),
       ]
@@ -240,34 +242,36 @@ extension HarnessConfigDatabase {
   }
 
   private func loadAndVerifyRepositorySharedPolicies() throws
-    -> [HarnessGitCommonDir: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
+    -> [HarnessRepositoryScope: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
   {
-    var policies: [HarnessGitCommonDir: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]] =
+    var policies: [HarnessRepositoryScope: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]] =
       [:]
     _ = try db.select(
       """
-      SELECT repo_common_dir, file_name, agent, mode, updated_at
+      SELECT repo_scope_kind, repo_scope_path, file_name, agent, mode, updated_at
       FROM repository_shared_instruction_policies
       """,
       []
     ) { statement in
-      guard let rawDir = statement.text(at: 0),
-        let commonDir = HarnessGitCommonDir(rawDir),
-        let fileRaw = statement.text(at: 1),
+      guard let kindRaw = statement.text(at: 0),
+        let scopeKind = HarnessRepositoryScopeKind(rawValue: kindRaw),
+        let scopePath = statement.text(at: 1),
+        let scope = HarnessRepositoryScope(kind: scopeKind, path: scopePath),
+        let fileRaw = statement.text(at: 2),
         let file = HarnessSharedInstructionFile(rawValue: fileRaw),
-        let agentRaw = statement.text(at: 2),
+        let agentRaw = statement.text(at: 3),
         let agent = HarnessAgentKind(rawValue: agentRaw),
-        let modeRaw = statement.text(at: 3),
+        let modeRaw = statement.text(at: 4),
         let mode = HarnessSharedInstructionMode(rawValue: modeRaw),
-        statement.optionalInt64(at: 4) != nil
+        statement.optionalInt64(at: 5) != nil
       else {
         throw Self.corrupt("invalid repository_shared_instruction_policies row")
       }
       let key = HarnessSharedPolicyKey(file: file, agent: agent)
-      guard policies[commonDir]?[key] == nil else {
+      guard policies[scope]?[key] == nil else {
         throw Self.corrupt("duplicate repository_shared_instruction_policies key")
       }
-      policies[commonDir, default: [:]][key] = mode
+      policies[scope, default: [:]][key] = mode
     }
     return policies
   }

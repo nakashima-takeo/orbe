@@ -55,12 +55,13 @@ extension HarnessConfigDatabase {
     ) STRICT;
 
     CREATE TABLE repository_shared_instruction_policies (
-      repo_common_dir TEXT NOT NULL CHECK (length(repo_common_dir) > 0),
+      repo_scope_kind TEXT NOT NULL CHECK (repo_scope_kind IN ('git', 'directory')),
+      repo_scope_path TEXT NOT NULL CHECK (length(repo_scope_path) > 0),
       file_name TEXT NOT NULL CHECK (file_name IN ('CLAUDE.md', 'AGENTS.md')),
       agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
       mode TEXT NOT NULL CHECK (mode IN ('cli-native', 'orbe-append')),
       updated_at INTEGER NOT NULL,
-      PRIMARY KEY (repo_common_dir, file_name, agent)
+      PRIMARY KEY (repo_scope_kind, repo_scope_path, file_name, agent)
     ) STRICT;
     """
 }

@@ -20,7 +20,7 @@ enum HarnessInstructionScope: Equatable, Hashable, Sendable {
 
 enum HarnessSharedPolicyScope: Equatable, Hashable, Sendable {
   case global
-  case repository(HarnessGitCommonDir)
+  case repository(HarnessRepositoryScope)
 }
 
 struct HarnessSharedPolicyKey: Equatable, Hashable, Sendable {
@@ -29,7 +29,7 @@ struct HarnessSharedPolicyKey: Equatable, Hashable, Sendable {
 }
 
 enum HarnessSharedPolicySource: Equatable, Sendable {
-  case repositoryOverride(HarnessGitCommonDir)
+  case repositoryOverride(HarnessRepositoryScope)
   case global
   case `default`
 }
@@ -50,17 +50,17 @@ struct HarnessResolvedSharedPolicy: Equatable, Sendable {
   static func resolve(
     file: HarnessSharedInstructionFile,
     agent: HarnessAgentKind,
-    commonDir: HarnessGitCommonDir?,
+    scope: HarnessRepositoryScope?,
     global: [HarnessSharedPolicyKey: HarnessSharedInstructionMode],
-    repository: [HarnessGitCommonDir: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
+    repository: [HarnessRepositoryScope: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
   ) -> HarnessResolvedSharedPolicy {
     let key = HarnessSharedPolicyKey(file: file, agent: agent)
     let globalValue = global[key]
-    let repositoryValue = commonDir.flatMap { repository[$0]?[key] }
-    if let commonDir, let repositoryValue {
+    let repositoryValue = scope.flatMap { repository[$0]?[key] }
+    if let scope, let repositoryValue {
       return HarnessResolvedSharedPolicy(
         mode: repositoryValue,
-        source: .repositoryOverride(commonDir),
+        source: .repositoryOverride(scope),
         globalMode: globalValue,
         repositoryOverride: repositoryValue
       )
@@ -85,7 +85,7 @@ struct HarnessConfigInstructionState: Equatable, Sendable {
   var workspaceInstructions: [UUID: String]
   var globalSharedPolicies: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]
   var repositorySharedPolicies:
-    [HarnessGitCommonDir: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
+    [HarnessRepositoryScope: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]]
 
   init(
     globalInstruction: String? = nil,
@@ -93,7 +93,7 @@ struct HarnessConfigInstructionState: Equatable, Sendable {
     workspaceInstructions: [UUID: String] = [:],
     globalSharedPolicies: [HarnessSharedPolicyKey: HarnessSharedInstructionMode] = [:],
     repositorySharedPolicies:
-      [HarnessGitCommonDir: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]] = [:]
+      [HarnessRepositoryScope: [HarnessSharedPolicyKey: HarnessSharedInstructionMode]] = [:]
   ) {
     self.globalInstruction = globalInstruction
     self.repositoryInstructions = repositoryInstructions
