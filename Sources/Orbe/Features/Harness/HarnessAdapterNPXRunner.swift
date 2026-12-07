@@ -76,13 +76,17 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     ]
   }
 
-  /// 親環境の `npm_config_*`（大小非区別）を除去し、キャッシュ隔離・タイムアウト・無色出力および
-  /// `npm_config_git` / `npm_config_script_shell` を設定する。
+  /// 親環境の `npm_config_*`（大小非区別）を除去し、キャッシュ隔離・デバッグログ生成抑止
+  /// （`npm_config_logs_max=0`）・タイムアウト・無色出力および `npm_config_git` /
+  /// `npm_config_script_shell` を設定する。
   /// `npm_config_allow_{git,remote,file,directory}=none` は best-effort の多層防御であり、
-  /// `npm >= 11.15.0` で全 4 変数が有効、`11.9.0..11.13.x` は `allow-git` のみ有効、
+  /// 通常レジストリは `npm >= 11.15.0`、`replace-registry-host` ミラー／プロキシは
+  /// `npm >= 11.18.0` で全 4 変数が有効、`11.9.0..11.13.x` は `allow-git` のみ有効、
   /// それ以前の版（`10.9.x` 等）では未知変数として無視される。
-  /// `npm 11.14.0` / `11.14.1` の Arborist 不具合や、メタデータと tarball のオリジン／パス分離型
-  /// プライベートレジストリでは `EALLOWREMOTE` で失敗し得る。
+  /// `npm 11.14.0` / `11.14.1` の Arborist 不具合で `EALLOWREMOTE` が発生し得るほか、
+  /// `npm_config_allow_remote=none` の環境変数強制により `~/.npmrc` の `allow-remote` は
+  /// 上書きできないため、メタデータと tarball のオリジン／パスが真に分離された
+  /// プライベートレジストリは管理導入対象外（カスタムコマンド設定または `ShellPATH` 手動導入を利用）。
   static func buildEnvironment(
     base: [String: String]?,
     shellPATH: String,
@@ -98,6 +102,7 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     env["npm_config_fund"] = "false"
     env["npm_config_audit"] = "false"
     env["npm_config_color"] = "false"
+    env["npm_config_logs_max"] = "0"
     env["npm_config_fetch_timeout"] = "600000"
     env["npm_config_allow_git"] = "none"
     env["npm_config_allow_remote"] = "none"
@@ -152,8 +157,8 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
       let detail = Self.formatStderrTail(outcome.stderr.data)
       let suffix = detail.isEmpty ? "" : ": \(detail)"
       let hint =
-        detail.contains("EALLOWREMOTE")
-        ? "（npm 11.15.0 以上への更新またはレジストリ設定を確認してください）"
+        Self.containsAllowRemoteError(outcome.stderr.data)
+        ? "（npm 11.18.0 以上へ更新するか、分離型プライベートレジストリではカスタムコマンド設定または手動導入を利用してください）"
         : ""
       throw HarnessAdapterError.packageInstallFailed(
         "npm install が終了コード \(code) で失敗しました\(suffix)\(hint)")
@@ -168,8 +173,7 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
   }
 
   static func formatStderrTail(_ data: Data) -> String {
-    let decoded = HarnessProcess.decodeUTF8Tail(data.suffix(stderrTailBytes))
-    let sanitized = HarnessTextSanitizer.sanitizeOutput(decoded)
+    let sanitized = decodeAndSanitizeStderr(data.suffix(stderrTailBytes))
     var collapsed = String.UnicodeScalarView()
     var pendingSpace = false
     for scalar in sanitized.unicodeScalars {
@@ -186,5 +190,13 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     let tail = collapsed.suffix(stderrTailScalarLimit)
     let trimmed = tail.drop { $0 == " " }
     return String(trimmed)
+  }
+
+  private static func decodeAndSanitizeStderr(_ data: Data) -> String {
+    HarnessTextSanitizer.sanitizeOutput(HarnessProcess.decodeUTF8Tail(data))
+  }
+
+  private static func containsAllowRemoteError(_ data: Data) -> Bool {
+    decodeAndSanitizeStderr(data).range(of: "EALLOWREMOTE", options: .literal) != nil
   }
 }

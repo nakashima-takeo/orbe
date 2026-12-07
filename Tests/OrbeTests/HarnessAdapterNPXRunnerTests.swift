@@ -129,7 +129,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       XCTAssertFalse(detail.contains("[31m"), "ANSI CSI パラメータが残留しない: \(detail)")
       XCTAssertFalse(detail.contains("[0m"), "ANSI リセットシーケンスが残留しない: \(detail)")
       XCTAssertFalse(detail.contains("\u{202E}"), "Bidi が除去される")
-      XCTAssertFalse(detail.contains("11.15.0"), "通常失敗には EALLOWREMOTE 案内を付けない")
+      XCTAssertFalse(detail.contains("11.18.0"), "通常失敗には EALLOWREMOTE 案内を付けない")
     }
 
     let allowRemoteNpm = try HarnessTestSupport.makePythonScript(
@@ -146,7 +146,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
         return XCTFail("expected packageInstallFailed, got \(error)")
       }
       XCTAssertTrue(detail.contains("EALLOWREMOTE"), detail)
-      XCTAssertTrue(detail.contains("npm 11.15.0"), "EALLOWREMOTE 時は更新案内を補足: \(detail)")
+      XCTAssertTrue(detail.contains("npm 11.18.0"), "EALLOWREMOTE 時は更新案内を補足: \(detail)")
     }
 
     // 4 KiB 境界が 4B 文字（F0 9F 98 80）の継続バイト 0x9F に当たり、
