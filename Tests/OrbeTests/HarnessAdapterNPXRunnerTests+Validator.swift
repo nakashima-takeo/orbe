@@ -25,13 +25,13 @@ extension HarnessAdapterNPXRunnerTests {
     XCTAssertEqual(r1.entryRelativePath, "node_modules/@scope/my-cli/bin/main.mjs")
     XCTAssertEqual(r1.runtime, .node)
 
-    // 1 件辞書 + env オプション付き node shebang -> .node
+    // 1 件辞書 + 単純 node shebang -> .node
     let p2 = try freshPayload("p2")
     try Support.writeNPXPackage(
       in: p2,
       spec: .init(
         name: "tool", version: "1.2.3", binJSON: #"{"alias":"bin/run"}"#,
-        entryPath: "bin/run", entryBody: "#!/usr/bin/env -u FOO node\nconsole.log(1)\n"))
+        entryPath: "bin/run", entryBody: "#!/usr/bin/env node\nconsole.log(1)\n"))
     XCTAssertEqual(
       try HarnessAdapterNPXValidator.validateInstalledPackage(
         in: p2, packageName: "tool", expectedVersion: ver
@@ -54,12 +54,20 @@ extension HarnessAdapterNPXRunnerTests {
     try assertNPXBoundarySymlinkRejections(expectedVersion: ver)
   }
 
-  /// `isNodeShebangLine` が `env` の引数付きオプション・`-S`・`--`・`KEY=VAL` を正しく解釈し、
-  /// 引数値としての `node` を誤認しない。
+  /// `isNodeShebangLine` が単純な `node` / `env node` shebang のみ受理し、
+  /// オプション・`KEY=VAL`・追加引数付き shebang を `.direct` 側へ回す。
   func testNodeShebangDetectsEnvOptionsWithoutFalsePositives() {
     let accepted = [
       "/usr/local/bin/node",
+      "/opt/homebrew/bin/node",
       "/usr/bin/env node",
+      "  \t /usr/bin/env \t node \t \r",
+    ]
+    for line in accepted {
+      XCTAssertTrue(HarnessAdapterNPXValidator.isNodeShebangLine(line), "受理すべき: \(line)")
+    }
+
+    let rejected = [
       "/usr/bin/env -u FOO node",
       "/usr/bin/env -C /tmp node",
       "/usr/bin/env -P /usr/bin node",
@@ -71,19 +79,11 @@ extension HarnessAdapterNPXRunnerTests {
       "/usr/bin/env --split-string=node",
       "/usr/bin/env -- node",
       "/usr/bin/env FOO=1 /opt/homebrew/bin/node",
-    ]
-    for line in accepted {
-      XCTAssertTrue(HarnessAdapterNPXValidator.isNodeShebangLine(line), "受理すべき: \(line)")
-    }
-
-    let rejected = [
+      "/usr/bin/env node --experimental-vm-modules",
+      "/usr/local/bin/node --max-old-space-size=4096",
       "/usr/bin/env -u node python3",
-      "/usr/bin/env -C node python3",
-      "/usr/bin/env -P node python3",
-      "/usr/bin/env --unset node python3",
-      "/usr/bin/env --chdir node python3",
-      "/usr/bin/env -iu node python3",
       "/usr/bin/env -S python3 node",
+      "node",
       "/bin/sh",
       "",
     ]

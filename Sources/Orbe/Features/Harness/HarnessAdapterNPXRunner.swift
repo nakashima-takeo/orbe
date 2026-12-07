@@ -76,7 +76,13 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     ]
   }
 
-  /// 親環境の `npm_config_*`（大小非区別）を除去し、推移的外部依存の遮断とタイムアウト・無色出力を強制する。
+  /// 親環境の `npm_config_*`（大小非区別）を除去し、キャッシュ隔離・タイムアウト・無色出力および
+  /// `npm_config_git` / `npm_config_script_shell` を設定する。
+  /// `npm_config_allow_{git,remote,file,directory}=none` は best-effort の多層防御であり、
+  /// `npm >= 11.15.0` で全 4 変数が有効、`11.9.0..11.13.x` は `allow-git` のみ有効、
+  /// それ以前の版（`10.9.x` 等）では未知変数として無視される。
+  /// `npm 11.14.0` / `11.14.1` の Arborist 不具合や、メタデータと tarball のオリジン／パス分離型
+  /// プライベートレジストリでは `EALLOWREMOTE` で失敗し得る。
   static func buildEnvironment(
     base: [String: String]?,
     shellPATH: String,
@@ -98,6 +104,7 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     env["npm_config_allow_file"] = "none"
     env["npm_config_allow_directory"] = "none"
     env["npm_config_git"] = "/usr/bin/false"
+    env["npm_config_script_shell"] = "/usr/bin/false"
     return env
   }
 
@@ -122,7 +129,7 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
       elapsedLimit: Self.elapsedLimit,
       idleLimit: Self.idleLimit,
       stdout: .collect(.init(limit: Self.captureLimit, overflowStops: false)),
-      stderr: .init(limit: Self.captureLimit, overflowStops: false)
+      stderr: .init(limit: Self.captureLimit, overflowStops: false, retention: .tail)
     )
     let box = ProcessBox(BackgroundProcess(spec))
     let outcome = await withTaskCancellationHandler {
@@ -144,7 +151,12 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     case .exited(let code):
       let detail = Self.formatStderrTail(outcome.stderr.data)
       let suffix = detail.isEmpty ? "" : ": \(detail)"
-      throw HarnessAdapterError.packageInstallFailed("npm install が終了コード \(code) で失敗しました\(suffix)")
+      let hint =
+        detail.contains("EALLOWREMOTE")
+        ? "（npm 11.15.0 以上への更新またはレジストリ設定を確認してください）"
+        : ""
+      throw HarnessAdapterError.packageInstallFailed(
+        "npm install が終了コード \(code) で失敗しました\(suffix)\(hint)")
     case .signaled(let sig):
       throw HarnessAdapterError.packageInstallFailed("npm install がシグナル \(sig) で終了しました")
     case .limited(let limit):
