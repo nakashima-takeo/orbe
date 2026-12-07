@@ -35,6 +35,8 @@ final class ScrollBox: Sendable {
     var position: SIMD2<Double>?
     /// 位置 `position` へなめらかに送る動き（nil ならその場で置く）。
     var glide: ScrollGlide?
+    /// 送っている途中の縦の目的地だけを差し替える位置（`position` が nil のときだけ効く）。
+    var retargetGlideY: Double?
   }
 
   private let state = OSAllocatedUnfairLock(initialState: ScrollState())

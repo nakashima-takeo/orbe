@@ -171,7 +171,7 @@ final class MetalTextSurface: TextSurface {
       transact {
         bodySite.editor.finishComposition(.commit)
         bodySite.isEditable = newValue
-        if place?.isFirstResponder == true { _ = NSTextInputContext.current }
+        place?.syncInputContext()
       }
     }
   }

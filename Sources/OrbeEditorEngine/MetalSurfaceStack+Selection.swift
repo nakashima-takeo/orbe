@@ -83,9 +83,9 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 区画の列が変わった——選んだ絵が列から消えたら、主を面へ戻す。
+  /// 区画の列や描いている見出しが変わった——選んだ絵が描かれなくなったら、主を面へ戻す。
   func dropTextSelectionIfRemoved() {
-    guard let selection = textSelection, indexByZone[selection.zone] == nil else { return }
+    guard let selection = textSelection, drawnEntry(of: selection.zone) == nil else { return }
     place.returnPrimaryToKeySurface()
   }
 

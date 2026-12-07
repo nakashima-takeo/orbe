@@ -119,10 +119,10 @@ final class MetalSurfaceStack: SurfaceStack {
   func makeKey(_ surface: MetalTextSurface?) {
     let next = surface.flatMap { indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil }
     guard next !== key else { return }
-    place.returnPrimaryToKeySurface()
     let previous = key
     previous?.primarySite?.editor.finishComposition(.commit)
     key = next
+    place.returnPrimaryToKeySurface()
     let focused = place.isFocused
     if place.isFirstResponder {
       previous?.inputScope { previous?.primarySite?.editor.focusDidLeave() }
@@ -131,6 +131,7 @@ final class MetalSurfaceStack: SurfaceStack {
     }
     previous?.updateFocus(false)
     next?.updateFocus(focused)
+    place.syncInputContext()
     delegate?.stackDidChangeKeySurface(self)
   }
 

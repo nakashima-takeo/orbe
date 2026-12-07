@@ -96,7 +96,10 @@ extension MetalSurfaceStack {
     let count = headers.count
     headers = headers.filter { range.contains($0.key) }
     guard changed || headers.count != count else { return }
-    if headers.count != count { keepImages() }
+    if headers.count != count {
+      dropTextSelectionIfRemoved()
+      keepImages()
+    }
     isDirty = true
   }
 
@@ -159,7 +162,7 @@ extension MetalSurfaceStack {
     guard let index = indexByID[id] else { return }
     let p = SIMD2(shownPosition.x, geometry.top(index))
     let target = motion.resolvedGlide.map {
-      GlideTarget(id: id, offset: 0, x: p.x, glide: $0, top: p.y)
+      GlideTarget(id: id, offset: 0, glide: $0, top: p.y)
     }
     placePosition(p, toward: target)
   }

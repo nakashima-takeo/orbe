@@ -54,13 +54,17 @@ struct ScrollState: Sendable {
       } else {
         physics.place(p)
       }
+    } else if let y = commit.retargetGlideY {
+      physics.retargetGlide(toY: y, at: CACurrentMediaTime())
     }
     moved()
   }
 
   /// `commit` がずらし・範囲・位置を変えるか。
   private func changes(_ commit: ScrollBox.Commit) -> Bool {
-    guard commit.shift == 0, commit.position == nil else { return true }
+    guard commit.shift == 0, commit.position == nil, commit.retargetGlideY == nil else {
+      return true
+    }
     guard let update = commit.limits else { return false }
     var updated = limits
     update.apply(to: &updated)

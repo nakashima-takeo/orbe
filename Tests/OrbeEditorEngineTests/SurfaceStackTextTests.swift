@@ -310,11 +310,9 @@ final class SurfaceStackTextTests: EngineTestCase {
 
     h.stack.scroll(toSection: "a")
     h.stack.flush()
-    XCTExpectFailure("既知の不具合: paintHeaders が nearby 外の見出しを捨てる際に選択を解除しないため幽霊選択が残る") {
-      XCTAssertTrue(h.a.surface.focused, "見出しが nearby から外れたら主が面へ戻る")
-      h.stack.place.view.insertText("Z")
-      XCTAssertTrue(text(h.a.document).hasPrefix("Z"), "本文へ打鍵が戻る")
-    }
+    XCTAssertTrue(h.a.surface.focused, "見出しが nearby から外れたら主が面へ戻る")
+    h.stack.place.view.insertText("Z")
+    XCTAssertTrue(text(h.a.document).hasPrefix("Z"), "本文へ打鍵が戻る")
   }
 }
 

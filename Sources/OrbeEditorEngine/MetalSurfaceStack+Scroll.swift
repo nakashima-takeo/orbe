@@ -12,12 +12,11 @@ struct CommittedSections {
   let geometry: StackGeometry
 }
 
-/// なめらかに送る目的地——区画 `id` の上端から `offset` 下の位置（横は `x`）と、送る動き。`top` は、最後に目的地を渡した
+/// なめらかに送る目的地——区画 `id` の上端から `offset` 下の位置と、送る動き。`top` は、最後に目的地を渡した
 /// ときの区画の上端。
 struct GlideTarget {
   let id: AnyHashable
   var offset: Double
-  var x: Double
   let glide: ScrollGlide
   var top: Double
 
@@ -32,17 +31,33 @@ struct GlideTarget {
 /// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし、なめらかに送る
 /// 目的地。
 extension MetalSurfaceStack {
-  /// なめらかに送っている間に、目的地の区画の上端が変わっていれば（上の区画の高さが変わった）、目的地を出し直して置く
-  /// （動きの続きとして目的地だけが替わる）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
-  func retargetGlide() {
-    guard pendingPosition == nil, let target = glideTarget else { return }
-    guard place.scroll.isGliding(at: CACurrentMediaTime()), let index = indexByID[target.id] else {
-      glideTarget = nil
+  /// まだ出していないなめらかな送りの縦の目的地を、最新の区画の上端で出し直す（出す前に上の区画の高さが変わった分を
+  /// 反映する）。
+  func resolvePendingGlide() {
+    guard pendingPosition != nil, let target = pendingGlide, let index = indexByID[target.id] else {
       return
     }
+    pendingPosition?.y = geometry.top(index) + target.offset
+  }
+
+  /// なめらかに送っている間に、目的地の区画の上端か見えている先頭のずらし `shift` が変わっていれば、新しい縦の目的地を
+  /// 返す（動きの続きとして縦の目的地だけを替える）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
+  func retargetGlide(shift: Double, at t: Double) -> Double? {
+    guard pendingPosition == nil, let target = glideTarget else { return nil }
+    guard place.scroll.isGliding(at: t), let index = indexByID[target.id] else {
+      glideTarget = nil
+      return nil
+    }
     let top = geometry.top(index)
-    guard top != target.top else { return }
-    placePosition(SIMD2(target.x, top + target.offset), toward: target)
+    guard top != target.top || shift != 0 else { return nil }
+    glideTarget = target.at(top: top)
+    return top + target.offset
+  }
+
+  /// 着いたか止まったか、区画が列から消えたなめらかな送りの目的地を捨てる。
+  func pruneGlideTarget(at t: Double) {
+    guard let target = glideTarget else { return }
+    if !place.scroll.isGliding(at: t) || indexByID[target.id] == nil { glideTarget = nil }
   }
 
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
@@ -104,7 +119,7 @@ extension MetalSurfaceStack {
     let top = index.map { geometry.top($0) } ?? 0
     var target: GlideTarget?
     if let glide, let index {
-      target = GlideTarget(id: sections[index].id, offset: p.y, x: p.x, glide: glide, top: top)
+      target = GlideTarget(id: sections[index].id, offset: p.y, glide: glide, top: top)
     }
     placePosition(SIMD2(p.x, p.y + top), toward: target)
   }
@@ -145,7 +160,6 @@ extension MetalSurfaceStack {
 
   func scroll(toX x: CGFloat) {
     pendingPosition = SIMD2(Double(x), shownPosition.y)
-    pendingGlide?.x = Double(x)
     place.flushLater()
   }
 

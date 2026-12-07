@@ -216,8 +216,9 @@ struct ScrollPhysics: Sendable {
       guard !ignoresMomentum else { return false }
       switch input.momentum {
       case .began, .changed:
+        let stopped = isAdvancing
         if case .tracking = mode {} else { startTracking(at: t) }
-        guard drag(input) else { return false }
+        guard drag(input) else { return stopped }
         if edge(of: position.x, axis: 0) != nil || edge(of: position.y, axis: 1) != nil {
           startReturning(at: t, velocity: velocity)
         }
@@ -238,12 +239,14 @@ struct ScrollPhysics: Sendable {
       startTracking(at: t)
       return true
     case .began:
+      let stopped = isAdvancing
       ignoresMomentum = false
       startTracking(at: t)
-      return drag(input)
+      return drag(input) || stopped
     case .changed:
+      let stopped = isAdvancing
       if case .tracking = mode {} else { startTracking(at: t) }
-      return drag(input)
+      return drag(input) || stopped
     case .ended, .cancelled:
       return release(at: t)
     case .none:
@@ -275,6 +278,15 @@ struct ScrollPhysics: Sendable {
     }
     position = from
     mode = .gliding(from: from, to: target, start: t, glide: glide)
+  }
+
+  /// 送っている途中の、縦の目的地だけを `y`（範囲に収める）へ替える（横の位置・始まりの時刻・始まりの位置は保つ）。
+  mutating func retargetGlide(toY y: Double, at t: Double) {
+    guard case .gliding(let from, var to, let start, let glide) = mode,
+      t - start < glide.duration
+    else { return }
+    to.y = min(max(0, y), max(0, maximum.y))
+    mode = .gliding(from: from, to: to, start: start, glide: glide)
   }
 
   /// 横の位置だけを `x` にする（描画スレッドの横の寄せ）。送っている途中なら、縦の動きを保って横を置く。

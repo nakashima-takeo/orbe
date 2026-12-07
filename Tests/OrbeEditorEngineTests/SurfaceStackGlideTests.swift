@@ -181,11 +181,9 @@ final class SurfaceStackGlideTests: EngineTestCase {
     lead.height = 400
     stack.redrawZone(lead)
     stack.flush()
-    XCTExpectFailure("既知の不具合: 上向き glide 中に目的地自身が伸びると top 不変で retargetGlide が走らず shift 分ずれる") {
-      XCTAssertEqual(
-        stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 0, accuracy: 0.001,
-        "lead の上端 0 に着く")
-    }
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 0, accuracy: 0.001,
+      "lead の上端 0 に着く")
   }
 
   /// なめらかな送りを置いた直後、最初の flush の前に上の区画の高さが変わっても、新しい上端へ送る。
@@ -196,11 +194,9 @@ final class SurfaceStackGlideTests: EngineTestCase {
     mid.height = 400
     stack.redrawZone(mid)
     stack.flush()
-    XCTExpectFailure("既知の不具合: pendingPosition の flush 前リサイズで古い座標へ発進し glideTarget.top が新値で上書きされる") {
-      XCTAssertEqual(
-        stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2500, accuracy: 0.001,
-        "flush 前の高さ変化を反映した b の上端 2500 に着く")
-    }
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2500, accuracy: 0.001,
+      "flush 前の高さ変化を反映した b の上端 2500 に着く")
   }
 
   /// なめらかな送りの途中で横の寄せが入った後に上の区画の高さが変わっても、横の位置が元へ戻らない。
@@ -209,15 +205,15 @@ final class SurfaceStackGlideTests: EngineTestCase {
     let (stack, mid) = (glided.stack, glided.mid)
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
-    XCTAssertTrue(stack.place.scroll.reveal(120...140, lineWidth: 2000, area: 800))
+    XCTAssertTrue(stack.place.scroll.reveal(900...920, lineWidth: 2000, area: 800))
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime()).position.x, 120, accuracy: 0.001,
+      "前提: 横寄せで横位置が 120 になる")
     mid.height = 400
     stack.redrawZone(mid)
     stack.flush()
     let end = stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position
     XCTAssertEqual(end.y, 2500, accuracy: 0.001)
-    XCTExpectFailure("既知の不具合: retargetGlide が保存時の target.x(0) で placePosition し、途中の placeX を上書きする")
-    {
-      XCTAssertEqual(end.x, 120, accuracy: 0.001, "途中の横寄せを保つ")
-    }
+    XCTAssertEqual(end.x, 120, accuracy: 0.001, "途中の横寄せを保つ")
   }
 }

@@ -122,9 +122,7 @@ extension ScrollPhysicsTests {
     let changed = p.apply(
       ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .began))
     XCTAssertFalse(p.isGliding(at: 1.15), "送りは止まる")
-    XCTExpectFailure("既知の不具合: began(delta: 0) で gliding→tracking へ遷移しても drag が false を返す") {
-      XCTAssertTrue(changed, "送りを止めた以上、状態変化ありとして true を返す")
-    }
+    XCTAssertTrue(changed, "送りを止めた以上、状態変化ありとして true を返す")
   }
 
   /// 曲線は端で 0 と 1、制御点どおり始めに速く終わりに遅い（ease-out 寄り）。

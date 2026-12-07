@@ -64,7 +64,7 @@ final class SurfacePlace {
   }
 
   /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、その面の
-  /// 絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせる。
+  /// 絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせ、AppKit に入力の文脈を取り直させる。
   func stackTextDidTakePrimary() {
     guard primary != .stackText else { return }
     if let key = keySurface {
@@ -73,15 +73,23 @@ final class SurfacePlace {
       key.updateFocus(false)
     }
     primary = .stackText
+    syncInputContext()
   }
 
   /// 主をキーの行き先の面へ戻す——面が主を名乗った（→ `MetalTextSurface.setPrimary`）・キーの行き先の面が替わった・Esc・
-  /// 選んだまとまりが消えた。並びの絵の文の選択を解き、キーの行き先の面を今の焦点で描かせる。
+  /// 選んだまとまりが消えた。並びの絵の文の選択を解き、キーの行き先の面を今の焦点で描かせ、AppKit に入力の文脈を取り直させる。
   func returnPrimaryToKeySurface() {
     guard primary == .stackText else { return }
     primary = .keySurface
     stack.clearTextSelection()
     keySurface?.updateFocus(isFocused)
+    syncInputContext()
+  }
+
+  /// AppKit に入力の文脈を取り直させる——first responder の `inputContext` と食い違えば、AppKit が前の文脈を
+  /// deactivate・新しい文脈を activate する（activate・deactivate はシステムが呼ぶ口なので直に呼ばない）。
+  func syncInputContext() {
+    if isFirstResponder { _ = NSTextInputContext.current }
   }
 
   /// 点（view の座標）の下の区画の面。
