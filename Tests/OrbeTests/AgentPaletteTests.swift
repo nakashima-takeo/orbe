@@ -128,7 +128,7 @@ final class AgentPaletteTests: OrbeTestCase {
   }
 
   /// 確定済みの `isDetecting` が真の間だけ検出中表示を出し、偽へ切り替われば即座に一覧を表示して起動できる。
-  func testDetectingShowsListImmediatelyWhenCustomAgentIsAlreadyAvailable() {
+  func testIsDetectingFlagSwitchesBetweenDetectingRowAndLaunchableList() {
     let custom = AgentLaunchOption.cli(
       ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
     let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
@@ -145,7 +145,7 @@ final class AgentPaletteTests: OrbeTestCase {
   }
 
   /// `isDetecting == true` の間は起動・ドリルを抑止し、確定後は `.harness` を日英表示名で一覧表示・起動できる。
-  func testDetectingWithOnlyHarnessSuppressesActivationUntilExplicitDefault() {
+  func testIsDetectingSuppressesActionsAndClearedStateShowsLocalizedHarness() {
     let ja = LocalizationStore(language: .ja)
     let p = AgentPaletteModel(localization: ja)
     var launched: [AgentLaunchOption] = []

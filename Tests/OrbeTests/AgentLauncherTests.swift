@@ -193,9 +193,137 @@ final class AgentLauncherTests: OrbeTestCase {
 
     // 検出完了後は未設定でも harness へ解決して起動する。
     release.signal()
-    pumpMain(until: { launcher.hasResolvedCatalog }, "初回検出完了")
+    pumpMain(
+      until: {
+        launcher.hasResolvedCatalog
+          && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
+      },
+      "初回検出完了とキャッシュ反映")
     settings[SettingKeys.defaultAgent] = nil
     launcher.launchDefault()
     XCTAssertEqual(launched, [.harness, .harness])
+  }
+}
+
+extension AgentLauncherTests {
+  /// `resolveGUIState` が初回検出待ち・カスタム外部 CLI あり・`"harness"` 明示・
+  /// 解決済み優先順（`claude > codex > agy > harness`）・無効設定フォールバックを一貫して解決する。
+  func testResolveGUIStateCoversPendingCustomExplicitHarnessAndFallback() {
+    let empty = EffectiveSettings(SettingsLayer())
+    let pending = AgentLauncher.resolveGUIState(
+      detected: [], settings: empty, hasResolvedCatalog: false)
+    XCTAssertEqual(pending.options, [.harness])
+    XCTAssertNil(pending.defaultOption)
+    XCTAssertTrue(pending.isDetecting, "初回未解決・外部 CLI 空・未設定は検出待ち")
+
+    var customLayer = SettingsLayer()
+    customLayer[SettingKeys.agentCommandCodex] = "mise exec -- codex --no-daemon"
+    let customCodex = AgentLaunchOption.cli(
+      ResolvedAgent(
+        command: "codex",
+        source: .custom(command: "mise exec -- codex --no-daemon", detectedPath: nil)))
+    let withCustom = AgentLauncher.resolveGUIState(
+      detected: [], settings: EffectiveSettings(customLayer), hasResolvedCatalog: false)
+    XCTAssertEqual(withCustom.options, [customCodex, .harness])
+    XCTAssertEqual(withCustom.defaultOption, customCodex)
+    XCTAssertFalse(withCustom.isDetecting, "初回未解決でもカスタム外部 CLI があれば即確定")
+
+    var harnessLayer = SettingsLayer()
+    harnessLayer[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
+    let explicitHarness = AgentLauncher.resolveGUIState(
+      detected: [], settings: EffectiveSettings(harnessLayer), hasResolvedCatalog: false)
+    XCTAssertEqual(explicitHarness.options, [.harness])
+    XCTAssertEqual(explicitHarness.defaultOption, .harness)
+    XCTAssertFalse(explicitHarness.isDetecting, "harness 明示は初回検出完了を待たずに確定")
+
+    let resolvedEmpty = AgentLauncher.resolveGUIState(
+      detected: [], settings: empty, hasResolvedCatalog: true)
+    XCTAssertEqual(resolvedEmpty.options, [.harness])
+    XCTAssertEqual(resolvedEmpty.defaultOption, .harness)
+    XCTAssertFalse(resolvedEmpty.isDetecting, "検出完了後は外部 CLI 空でも harness へ解決")
+
+    let claudeCLI = AgentCLI(command: "claude", path: "/usr/local/bin/claude")
+    let agyCLI = AgentCLI(command: "agy", path: "/usr/local/bin/agy")
+    var configured = customLayer
+    configured[SettingKeys.defaultAgent] = "codex"
+    let mixed = AgentLauncher.resolveGUIState(
+      detected: [agyCLI, claudeCLI], settings: EffectiveSettings(configured),
+      hasResolvedCatalog: true)
+    XCTAssertEqual(mixed.options.map(\.command), ["claude", "codex", "agy", "harness"])
+    XCTAssertEqual(mixed.defaultOption, customCodex, "有効な default-agent 指定を優先")
+    XCTAssertFalse(mixed.isDetecting)
+
+    configured[SettingKeys.defaultAgent] = "missing"
+    let fallback = AgentLauncher.resolveGUIState(
+      detected: [agyCLI, claudeCLI], settings: EffectiveSettings(configured),
+      hasResolvedCatalog: true)
+    XCTAssertEqual(
+      fallback.defaultOption,
+      .cli(ResolvedAgent(command: "claude", source: .detected(path: "/usr/local/bin/claude"))),
+      "無効な設定値は利用可能集合の先頭へフォールバック")
+  }
+
+  /// 初回検出未完了でもカスタム外部 CLI あり／`"harness"` 明示なら `showPalette()` で即一覧表示され、
+  /// 検出待ち表示のまま開いた起動パレットは `handleResolved()` で自動的に一覧へ差し替わる。
+  func testShowPaletteReflectsCustomAndExplicitHarnessDuringPendingAndReloadsOnResolve() throws {
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let previousPATH = ShellPATH.shared
+    ShellPATH.shared = ShellPATH(probe: {
+      entered.signal()
+      _ = release.wait(timeout: .now() + 10)
+      return "/usr/bin:/bin"
+    })
+    defer {
+      release.signal()
+      ShellPATH.shared = previousPATH
+    }
+
+    let launcher = AgentLauncher()
+    launcher.localization = LocalizationStore(language: .ja)
+    let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
+    launcher.appModel = model
+    var settings = SettingsLayer()
+    launcher.effectiveSettings = { EffectiveSettings(settings) }
+    XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe に到達")
+    nextTurn()
+    XCTAssertFalse(launcher.hasResolvedCatalog, "前提: ターン経過後も初回検出未完了")
+
+    // 1. カスタム外部 CLI あり → 初回検出未完了でも即一覧表示。
+    settings[SettingKeys.agentCommandClaude] = "FOO=1 claude"
+    launcher.showPalette()
+    let customPalette = try XCTUnwrap(model.agentPalette)
+    XCTAssertFalse(customPalette.isDetecting)
+    XCTAssertEqual(customPalette.render.rows.map(\.enabled), [true, true])
+    XCTAssertEqual(customPalette.render.rows.map(\.label), ["● claude", "  ハーネス"])
+    customPalette.goBack()
+
+    // 2. default-agent = "harness" 明示 → 初回検出未完了でも即一覧表示。
+    settings = SettingsLayer()
+    settings[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
+    launcher.showPalette()
+    let explicitPalette = try XCTUnwrap(model.agentPalette)
+    XCTAssertFalse(explicitPalette.isDetecting)
+    XCTAssertEqual(explicitPalette.render.rows.map(\.enabled), [true])
+    XCTAssertEqual(explicitPalette.render.rows.map(\.label), ["● ハーネス"])
+    explicitPalette.goBack()
+
+    // 3. 未設定・外部 CLI 空で検出待ちパレットを開いたまま検出完了 → 自動で一覧へ差し替わる。
+    settings = SettingsLayer()
+    launcher.showPalette()
+    let pendingPalette = try XCTUnwrap(model.agentPalette)
+    XCTAssertTrue(pendingPalette.isDetecting)
+    XCTAssertEqual(pendingPalette.render.rows.map(\.enabled), [false])
+
+    release.signal()
+    pumpMain(
+      until: {
+        launcher.hasResolvedCatalog
+          && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
+      },
+      "初回検出完了とキャッシュ反映")
+    XCTAssertFalse(pendingPalette.isDetecting, "handleResolved で開中パレットの検出中表示が解ける")
+    XCTAssertEqual(pendingPalette.render.rows.map(\.enabled), [true])
+    XCTAssertEqual(pendingPalette.render.rows.map(\.label), ["● ハーネス"])
   }
 }

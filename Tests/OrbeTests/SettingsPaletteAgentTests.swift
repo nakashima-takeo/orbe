@@ -115,4 +115,99 @@ extension SettingsPaletteTests {
     let resolved = model(defaultAgent: nil, agents: [], hasResolvedCatalog: true)
     XCTAssertEqual(resolved.resolvedAgent, "harness", "対の検証: 検出完了後はハーネスへ解決する")
   }
+
+  /// 初回検出未完了（`hasResolvedCatalog == false`）のままでも、スコープ切替や同一パレット内での
+  /// カスタム起動コマンド設定・解除に追随して `isDetectingAgent` が動的に解除・復帰する。
+  func testPendingInitialDetectionTogglesDynamicallyOnScopeSwitchAndCustomCommand() {
+    var wsOverride = SettingsLayer()
+    wsOverride[SettingKeys.agentCommandCodex] = "codex --no-daemon"
+    let scoped = model(
+      defaultAgent: nil, agents: [], scope: .global, override: wsOverride, hasResolvedCatalog: false
+    )
+    XCTAssertTrue(scoped.isDetectingAgent, "global は外部 CLI 空かつ未設定のため検出待ち")
+    XCTAssertTrue(scoped.render.rows[6].label.contains("CLI を検出中…"))
+
+    // スコープを workspace へ反転するとカスタム起動コマンドが効き検出待ちが解除される。
+    scoped.render.selected = 0
+    scoped.render.onActivate()
+    XCTAssertFalse(scoped.isDetectingAgent)
+    XCTAssertEqual(scoped.resolvedAgent, "codex")
+    XCTAssertTrue(scoped.render.rows[6].label.contains("codex"))
+
+    scoped.render.onActivate()  // global へ戻すと再び検出待ち
+    XCTAssertTrue(scoped.isDetectingAgent)
+    XCTAssertTrue(scoped.render.rows[6].label.contains("CLI を検出中…"))
+
+    // 同一パレット内でカスタム起動コマンドを設定・解除しても動的に解除・復帰する。
+    let live = model(defaultAgent: nil, agents: [], hasResolvedCatalog: false)
+    XCTAssertTrue(live.isDetectingAgent)
+    live.render.selected = 7  // エージェントの起動コマンド行
+    live.render.onActivate()
+    live.agentLaunchCommandEditor?.selectTab("codex")
+    live.agentLaunchCommandEditor?.currentDraft = "mise exec -- codex --no-daemon"
+    live.render.onActivate()
+    live.render.onEscape()
+    XCTAssertFalse(live.isDetectingAgent)
+    XCTAssertEqual(live.resolvedAgent, "codex")
+    XCTAssertTrue(live.render.rows[6].label.contains("codex"))
+    live.render.selected = 6
+    live.render.onActivate()
+    XCTAssertEqual(live.render.rows.map(\.label), ["● codex", "  ハーネス"])
+    live.render.onEscape()
+
+    live.render.selected = 7
+    live.render.onActivate()
+    live.agentLaunchCommandEditor?.reset()
+    live.render.onEscape()
+    XCTAssertTrue(live.isDetectingAgent, "カスタム起動コマンド解除で再び検出待ちへ戻る")
+    XCTAssertTrue(live.render.rows[6].label.contains("CLI を検出中…"))
+  }
+
+  /// `updateDetectedAgents(_:hasResolved:)` が `.root` のライブ更新、`.agent` の検出中→`●` 行自動配置・
+  /// 一覧表示中の選択コマンド維持と消失時 `●` 行フォールバック、他サブパレット表示中の非干渉を守る。
+  func testUpdateDetectedAgentsLiveUpdatesRootAndAgentWhilePreservingOtherSubpalettes() {
+    // 1. .root 表示中に初回検出完了（0 件→ハーネス）および後続 PATH 変化がライブ反映される。
+    let rootModel = model(defaultAgent: nil, agents: [], hasResolvedCatalog: false)
+    XCTAssertTrue(rootModel.render.rows[6].label.contains("CLI を検出中…"))
+    rootModel.updateDetectedAgents([], hasResolved: true)
+    XCTAssertFalse(rootModel.isDetectingAgent)
+    XCTAssertTrue(rootModel.render.rows[6].label.contains("ハーネス"))
+    rootModel.updateDetectedAgents(["claude"], hasResolved: true)
+    XCTAssertTrue(rootModel.render.rows[6].label.contains("claude"))
+
+    // 2. .agent 検出待ちから解決済みへ遷移したとき、先頭以外の ● 行へ自動配置される。
+    let agentModel = model(defaultAgent: "codex", agents: [], hasResolvedCatalog: false)
+    moveToAgentRow(agentModel)
+    agentModel.render.onActivate()
+    XCTAssertEqual(agentModel.render.rows.map(\.enabled), [false])
+    agentModel.updateDetectedAgents(["claude", "codex"], hasResolved: true)
+    XCTAssertEqual(agentModel.render.rows.map(\.label), ["  claude", "● codex", "  ハーネス"])
+    XCTAssertEqual(agentModel.render.selected, 1, "解決直後は ● 行へ自動配置する")
+
+    // 3. .agent 一覧表示中の PATH 変化では選択コマンドを維持し、選択コマンド消失時は ● 行へ戻す。
+    let listModel = model(
+      defaultAgent: "agy", agents: ["claude", "codex", "agy"], hasResolvedCatalog: true)
+    moveToAgentRow(listModel)
+    listModel.render.onActivate()
+    XCTAssertEqual(listModel.render.selected, 2, "前提: ● agy が選択")
+    listModel.render.onUp()  // codex（index 1）へ移動
+    listModel.updateDetectedAgents(["codex", "agy"], hasResolved: true)
+    XCTAssertEqual(listModel.render.rows.map(\.label), ["  codex", "● agy", "  ハーネス"])
+    XCTAssertEqual(listModel.render.selected, 0, "候補変化後も選択コマンド codex を維持する")
+    listModel.updateDetectedAgents(["claude", "agy"], hasResolved: true)
+    XCTAssertEqual(listModel.render.rows.map(\.label), ["  claude", "● agy", "  ハーネス"])
+    XCTAssertEqual(listModel.render.selected, 1, "選択コマンド消失時は ● 行へフォールバックする")
+
+    // 4. 他サブパレット（.theme）表示中は面・選択を邪魔せず、root 復帰時に最新検出結果を反映する。
+    let themeModel = model(defaultAgent: nil, agents: [], hasResolvedCatalog: false)
+    moveToThemeRow(themeModel)
+    themeModel.render.onActivate()
+    themeModel.render.onDown()  // Dark（index 1）
+    let rowsBefore = themeModel.render.rows.map(\.label)
+    themeModel.updateDetectedAgents(["claude"], hasResolved: true)
+    XCTAssertEqual(themeModel.render.rows.map(\.label), rowsBefore, "他サブパレットの行を壊さない")
+    XCTAssertEqual(themeModel.render.selected, 1, "他サブパレットの選択位置を壊さない")
+    themeModel.render.onEscape()
+    XCTAssertTrue(themeModel.render.rows[6].label.contains("claude"), "root 復帰時に最新結果を反映")
+  }
 }

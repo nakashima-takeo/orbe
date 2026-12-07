@@ -215,9 +215,10 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(fallbackMessage, "ACP プロセスが終了しました。", "空落ち時は汎用文言へフォールバック")
   }
 
-  /// `WindowController.showSettingsPalette()` は初回 CLI 検出完了前の `hasResolvedCatalog == false` を
-  /// `SettingsPaletteModel` へ引き継ぎ、検出完了後にのみ未設定の既定を `"harness"` へ解決する。
+  /// `WindowController.showSettingsPalette()` は初回 CLI 検出完了前の `hasResolvedCatalog == false` で
+  /// 検出中表示・確定抑止を維持し、開いたまま初回検出が完了すると候補一覧と `●` へ自動追随する。
   func testShowSettingsPalettePreservesPendingInitialDetectionUntilCatalogResolves() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let previousPATH = ShellPATH.shared
@@ -237,20 +238,38 @@ extension HarnessLaunchAndFirstInputTests {
     defer { wc.finalizeHarnessForTermination() }
 
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe 到達")
-    XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: 初回検出未完了")
+    nextTurn()
+    XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: ターン経過後も初回検出未完了")
 
     wc.showSettingsPalette()
-    XCTAssertNil(
-      wc.model.settingsPalette?.resolvedAgent,
-      "初回検出完了前の設定パレットはハーネスへ誤跳ねしない")
-    wc.dismissPalette()
+    let palette = try XCTUnwrap(wc.model.settingsPalette)
+    XCTAssertTrue(palette.isDetectingAgent)
+    XCTAssertNil(palette.resolvedAgent, "初回検出完了前はハーネスへ自動確定しない")
+    XCTAssertTrue(palette.render.rows[6].label.contains("CLI を検出中…"))
 
+    palette.render.selected = 6
+    palette.render.onActivate()
+    XCTAssertEqual(palette.render.rows.map(\.label), ["CLI を検出中…"])
+    XCTAssertEqual(palette.render.rows.map(\.enabled), [false])
+    palette.render.onActivate()
+    XCTAssertNil(wc.settingsStore.global[SettingKeys.defaultAgent], "検出待ち中は Enter 確定不可")
+    XCTAssertEqual(palette.render.rows.map(\.enabled), [false])
+
+    // 設定パレット（.agent 面）を開いたまま初回検出完了 → 閉じ直さず自動追随する。
     release.signal()
-    pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "初回検出完了")
-    wc.showSettingsPalette()
-    XCTAssertEqual(
-      wc.model.settingsPalette?.resolvedAgent, "harness",
-      "検出完了後は未設定でもハーネスへ解決する")
+    pumpMain(
+      until: {
+        wc.agentLauncher.hasResolvedCatalog
+          && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
+      },
+      "初回検出完了とキャッシュ反映")
+    XCTAssertFalse(palette.isDetectingAgent)
+    XCTAssertEqual(palette.resolvedAgent, "harness")
+    XCTAssertEqual(palette.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(palette.render.rows.map(\.enabled), [true])
+    XCTAssertEqual(palette.render.selected, 0)
+    palette.render.onEscape()
+    XCTAssertTrue(palette.render.rows[6].label.contains("ハーネス"))
     wc.dismissPalette()
   }
 
