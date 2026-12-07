@@ -50,7 +50,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
   private func defaultAgent(of workspaceId: UUID, in wc: WindowController) throws -> String? {
     let ws = try XCTUnwrap(wc.workspaces.first { $0.id == workspaceId })
-    return wc.resolveDefaultGUIAgent(in: ws)?.command
+    return wc.resolveGUIAgentState(in: ws).defaultCommand
   }
 
   private func press(_ keyCode: UInt16, _ characters: String, to wc: WindowController) {

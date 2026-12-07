@@ -52,7 +52,6 @@ struct ScopedSettingsValues {
   var effTabTitleFontFamily: String? { effective[SettingKeys.tabTitleFontFamily] }
   var effEmojiFont: EmojiFontMode { effective[SettingKeys.emojiFont] }
   var effTheme: ThemeMode { effective[SettingKeys.theme] }
-  var effDefaultAgent: String? { effective[SettingKeys.defaultAgent] }
   var effWorktreeDir: String { effective[SettingKeys.worktreeDir] }
 
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。

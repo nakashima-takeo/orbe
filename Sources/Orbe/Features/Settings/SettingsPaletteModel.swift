@@ -144,9 +144,9 @@ import SwiftUI
   /// 全 family（等幅制限なし）。タブタイトルフォントサブパレットの列挙が使う。
   let allFontNames: [String]
   /// PATH で検出されたエージェント一覧（起動パレットと同じ検出結果）。
-  let detectedAgents: [String]
+  var detectedAgents: [String]
   /// 初回の外部 CLI 検出を一度でも完了したか。
-  let hasResolvedCatalog: Bool
+  var hasResolvedCatalog: Bool
   /// グローバル ⌘⌘（背面 global monitor）の権限判定。nil＝行を出さない（テスト・gallery の既定）。
   /// 開くたびに評価する（System Settings で付与して戻った直後の再表示に追従）。
   let cmdTapPermissionGranted: (() -> Bool)?
@@ -160,7 +160,7 @@ import SwiftUI
   var fontDefaultRowVisible = false
 
   /// 編集中スコープの GUI 起動候補・既定・初回検出待ち（全 GUI 入口の単一真実源）。
-  private var guiAgentState: AgentLaunchResolution {
+  var guiAgentState: AgentLaunchResolution {
     AgentLauncher.resolveGUIState(
       detected: detectedAgents.map { AgentCLI(command: $0, path: $0) },
       settings: values.effective,

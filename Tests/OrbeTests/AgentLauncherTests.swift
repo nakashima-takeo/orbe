@@ -114,17 +114,20 @@ final class AgentLauncherTests: OrbeTestCase {
     XCTAssertTrue(spawned.command.contains("--resume sess-1 -- '続き'"), spawned.command)
   }
 
-  /// `launchDefault` は注入された `availableAgentsProvider`（カスタム設定のみの未検出エージェント含む）と
-  /// `configuredDefault` から解決した `ResolvedAgent` を `onLaunch` へ渡す。
+  /// `launchDefault` は注入された `effectiveSettings`（カスタム設定のみの未検出エージェントと
+  /// `default-agent`）から解決した `ResolvedAgent` を `onLaunch` へ渡す。
   func testLaunchDefaultUsesAvailableAgentsProviderIncludingCustomOnlyAgent() {
     let launcher = AgentLauncher()
+    var settings = SettingsLayer()
+    settings[SettingKeys.agentCommandClaude] = "FOO=1 claude"
+    settings[SettingKeys.agentCommandAgy] = "mise exec -- agy"
+    settings[SettingKeys.defaultAgent] = "agy"
+    launcher.effectiveSettings = { EffectiveSettings(settings) }
     let customAgy = AgentLaunchOption.cli(
       ResolvedAgent(command: "agy", source: .custom(command: "mise exec -- agy", detectedPath: nil))
     )
     let customClaude = AgentLaunchOption.cli(
       ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
-    launcher.availableAgentsProvider = { [customClaude, customAgy] }
-    launcher.configuredDefault = { "agy" }
 
     var launched: AgentLaunchOption?
     launcher.onLaunch = { agent, _ in launched = agent }
@@ -132,7 +135,7 @@ final class AgentLauncherTests: OrbeTestCase {
     launcher.launchDefault()
     XCTAssertEqual(launched, customAgy, "設定値が利用可能集合にあればそれを起動")
 
-    launcher.configuredDefault = { "codex" }
+    settings[SettingKeys.defaultAgent] = "codex"
     launcher.launchDefault()
     XCTAssertEqual(launched, customClaude, "設定値が利用不可なら利用可能集合の先頭へフォールバック")
   }
@@ -169,28 +172,29 @@ final class AgentLauncherTests: OrbeTestCase {
     let launcher = AgentLauncher()
     let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
     launcher.appModel = model
-    launcher.availableAgentsProvider = { [.harness] }
+    var settings = SettingsLayer()
+    launcher.effectiveSettings = { EffectiveSettings(settings) }
     var launched: [AgentLaunchOption] = []
     launcher.onLaunch = { option, _ in launched.append(option) }
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe に到達")
     XCTAssertFalse(launcher.hasResolvedCatalog, "前提: 初回検出未完了")
 
     // 未設定のまま ⌘⇧C → harness を誤起動せず検出中パレットを開く。
-    launcher.configuredDefault = { nil }
+    settings[SettingKeys.defaultAgent] = nil
     launcher.launchDefault()
     XCTAssertTrue(launched.isEmpty, "初回検出待ち中は harness を自動起動しない")
     XCTAssertEqual(model.overlay, .agentPalette)
     XCTAssertEqual(model.agentPalette?.render.rows.map(\.enabled), [false])
 
     // default-agent = "harness" 明示時は初回検出完了を待たずに起動できる。
-    launcher.configuredDefault = { "harness" }
+    settings[SettingKeys.defaultAgent] = "harness"
     launcher.launchDefault()
     XCTAssertEqual(launched, [.harness])
 
     // 検出完了後は未設定でも harness へ解決して起動する。
     release.signal()
     pumpMain(until: { launcher.hasResolvedCatalog }, "初回検出完了")
-    launcher.configuredDefault = { nil }
+    settings[SettingKeys.defaultAgent] = nil
     launcher.launchDefault()
     XCTAssertEqual(launched, [.harness, .harness])
   }

@@ -8,7 +8,7 @@ import XCTest
 /// `controlResumeAgent`（未知 WS ガード・ライブタブ不在時の新規カスタム再開）の結合検証。
 extension WindowControllerAgentLaunchCommandTests {
 
-  /// ⌘⇧C・⌘⇧A は `availableAgentsProvider` / `reloadPalette` / `onLaunch` を通じてアクティブ WS の
+  /// ⌘⇧C・⌘⇧A は `effectiveSettings` / `reloadPalette` / `onLaunch` を通じてアクティブ WS の
   /// カスタム起動コマンドに追従し、workspace 切替後も切替先 WS のカスタム設定だけを使う。
   func testShortcutsLaunchAndShowPaletteFollowingActiveWorkspaceCustomCommand() throws {
     var wsAOverride = SettingsLayer()

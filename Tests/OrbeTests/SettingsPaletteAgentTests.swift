@@ -78,15 +78,28 @@ extension SettingsPaletteTests {
   }
 
   /// 初回 CLI 検出完了前かつ外部 CLI 空の過渡状態では `default-agent = "harness"` 明示時を除き
-  /// `resolvedAgent == nil`（root は「（未設定）」・サブパレットは `●` なし）となりハーネスへ誤跳ねしない。
+  /// `resolvedAgent == nil`（root・サブパレットとも「CLI を検出中…」で確定不可）となり、
+  /// 検出完了時に開いたまま候補一覧と `●`＋初期ハイライトへ差し替わる。
   func testAgentPendingInitialDetectionStaysUnsetUnlessExplicitHarnessOrCLIAvailable() {
     let pending = model(defaultAgent: nil, agents: [], hasResolvedCatalog: false)
     XCTAssertNil(pending.resolvedAgent, "初回検出完了前はハーネスへ自動確定しない")
-    XCTAssertTrue(pending.render.rows[6].label.contains("（未設定）"))
+    XCTAssertTrue(pending.isDetectingAgent)
+    XCTAssertTrue(pending.render.rows[6].label.contains("CLI を検出中…"))
     XCTAssertFalse(pending.render.rows[6].label.contains("ハーネス"))
     moveToAgentRow(pending)
     pending.render.onActivate()
-    XCTAssertEqual(pending.render.rows.map(\.label), ["  ハーネス"], "過渡状態は ● を付けない")
+    XCTAssertEqual(pending.render.rows.map(\.label), ["CLI を検出中…"])
+    XCTAssertEqual(pending.render.rows.map(\.enabled), [false])
+    XCTAssertEqual(pending.render.hint, pending.localization.string(.onboardingHintDetecting))
+    var applied: SettingChange?
+    pending.onApply = { change, _ in applied = change }
+    pending.render.onActivate()
+    XCTAssertNil(applied, "初回検出待ち中は Enter で確定できない")
+
+    pending.updateDetectedAgents(["claude"], hasResolved: true)
+    XCTAssertFalse(pending.isDetectingAgent)
+    XCTAssertEqual(pending.render.rows.map(\.label), ["● claude", "  ハーネス"])
+    XCTAssertEqual(pending.render.selected, 0)
 
     let explicit = model(defaultAgent: "harness", agents: [], hasResolvedCatalog: false)
     XCTAssertEqual(explicit.resolvedAgent, "harness", "harness 明示時は検出完了前でも即解決する")

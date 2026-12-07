@@ -121,15 +121,11 @@ extension WindowController {
     view.removeFromSuperview()  // detach。surface は生存
   }
 
-  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝⌘⇧A パレットは
+  /// AgentLauncher の実効設定・default agent 配線（読み＝アクティブ WS の実効設定・書込＝⌘⇧A パレットは
   /// 実効値を決めている層、オンボーディングは global スコープの設定変更）。
   func configureAgentDefaults() {
-    agentLauncher.availableAgentsProvider = { [weak self] in
-      guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
-      return self.availableGUIAgents(in: self.current)
-    }
-    agentLauncher.configuredDefault = { [weak self] in
-      self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
+    agentLauncher.effectiveSettings = { [weak self] in
+      self?.activeEffectiveSettings() ?? EffectiveSettings(SettingsLayer())
     }
     agentLauncher.onSetDefault = { [weak self] command in self?.setDefaultAgent(command) }
     agentLauncher.onSetGlobalDefault = { [weak self] command in
@@ -194,10 +190,5 @@ extension WindowController {
         configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
     else { return nil }
     return available.first { $0.command == command }
-  }
-
-  /// 指定 workspace の実効デフォルト GUI 起動候補（初回検出の過渡状態は nil）。
-  func resolveDefaultGUIAgent(in workspace: Workspace) -> AgentLaunchOption? {
-    resolveGUIAgentState(in: workspace).defaultOption
   }
 }

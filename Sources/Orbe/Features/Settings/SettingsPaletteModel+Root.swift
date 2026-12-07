@@ -91,9 +91,10 @@ extension SettingsPaletteModel {
   }
 
   /// root 設定行の現在値表示（そのスコープの実効値）。defaultAgent は解決済みデフォルト
-  /// （初回 CLI 検出待ちで未確定のときだけ「（未設定）」へ縮退）、フォント未設定は既定の実フォント名。
+  /// （初回 CLI 検出待ちで未確定の間は検出中案内）、フォント未設定は既定の実フォント名。
   private func rootValueDisplay(_ d: SettingDescriptor) -> String {
     if case .defaultAgent = d.id {
+      if isDetectingAgent { return localization.string(.onboardingDetecting) }
       return resolvedAgent.map { AgentLaunchOption.displayName(for: $0, l10n: localization) }
         ?? unsetText(d)
     }
