@@ -268,7 +268,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     if let message { XCTAssertEqual(err.message, message, file: file, line: line) }
   }
 
-  /// [バグ疑い] キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_file` は正本連で開くべき。
+  /// キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_file` は正本連で開く。
   func testOpenFileOnDormantHarnessWithDivergedCwdOpensInCanonicalGroup() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()
@@ -289,17 +289,15 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     defer { wc.finalizeHarnessForTermination() }
 
     let harnessTab = wc.current.tabs[1]
-    XCTExpectFailure("controlOpenFile が showInEditor 前の旧キャッシュ cwd/group で開くため、兄弟タブ残存時に旧連へ置き去りになる") {
-      guard case .success = wc.controlOpenFile(tabId: harnessTab.id, path: "target.txt") else {
-        return XCTFail("正本 cwd からの相対パス target.txt を開けるべき")
-      }
-      XCTAssertEqual(
-        harnessTab.group.editor.activeDocument?.url,
-        repoB.url("target.txt").resolvingSymlinksInPath())
+    guard case .success = wc.controlOpenFile(tabId: harnessTab.id, path: "target.txt") else {
+      return XCTFail("正本 cwd からの相対パス target.txt を開けるべき")
     }
+    XCTAssertEqual(
+      harnessTab.group.editor.activeDocument?.url,
+      repoB.url("target.txt").resolvingSymlinksInPath())
   }
 
-  /// [バグ疑い] キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_diff` は正本 worktree を受理すべき。
+  /// キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_diff` は正本 worktree を受理する。
   func testOpenDiffOnDormantHarnessWithDivergedCwdAcceptsCanonicalWorktree() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()
@@ -320,14 +318,10 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     defer { wc.finalizeHarnessForTermination() }
 
     let harnessTab = wc.current.tabs[1]
-    XCTExpectFailure(
-      "controlOpenDiff が showInEditor 前の旧 group.key で判定するため正本 worktree を -32000 で拒否する"
-    ) {
-      let result = wc.controlOpenDiff(
-        tabId: harnessTab.id, path: repoB.url("a.txt").path, kind: .workingTree)
-      guard case .success = result else {
-        return XCTFail("正本 worktree の diff を受理すべき: \(result)")
-      }
+    let result = wc.controlOpenDiff(
+      tabId: harnessTab.id, path: repoB.url("a.txt").path, kind: .workingTree)
+    guard case .success = result else {
+      return XCTFail("正本 worktree の diff を受理すべき: \(result)")
     }
   }
 }

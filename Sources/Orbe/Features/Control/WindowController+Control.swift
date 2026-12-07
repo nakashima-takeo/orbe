@@ -153,12 +153,13 @@ extension WindowController: ControlTarget {
   /// 指定タブの連のエディターでファイルを開き、Files の画面で見せる（open_file）。`path` は絶対か、`~` 展開の上でタブの
   /// 実効 cwd からの相対。開けたらタブを選んでエディターで見せ（別 WS ならその WS へ移る）、first responder を移す。
   func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError> {
-    guard let tab = controlResolveTab(tabId) else {
+    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let url = Self.controlURL(path, cwd: tab.cwd)
+    let location = resolveControlLocation(for: tab)
+    let url = Self.controlURL(path, cwd: location.cwd)
     do {
-      try tab.group.openFile(url)
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, file: url)
     } catch EditorDocumentError.notUTF8 {
       return .failure(ControlError(code: -32000, message: "not UTF-8: \(url.path)"))
     } catch EditorSurfaceError.noMetalDevice {
@@ -166,8 +167,6 @@ extension WindowController: ControlTarget {
     } catch {
       return .failure(ControlError(code: -32000, message: "cannot read: \(url.path)"))
     }
-    showInEditor(tab)
-    focusSelection()
     return .success(["ok": true])
   }
 
@@ -177,10 +176,11 @@ extension WindowController: ControlTarget {
   /// タブを選んでエディターで見せ、本体へ焦点を移す。
   func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
   {
-    guard let tab = controlResolveTab(tabId) else {
+    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let url = Self.controlURL(path, cwd: tab.cwd).standardizedFileURL
+    let location = resolveControlLocation(for: tab)
+    let url = Self.controlURL(path, cwd: location.cwd).standardizedFileURL
     // 消したファイルは親ごと消えていることもあるので、実在する祖先まで解く（根は実在するので正準形で返る）。
     let directory = GitWorktreeRoot.normalizedPath(
       evenIfMissing: url.deletingLastPathComponent().path)
@@ -189,17 +189,16 @@ extension WindowController: ControlTarget {
     else {
       return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
     }
-    guard root == tab.group.key else {
+    guard root == location.groupKey else {
       return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
     }
     let relative = String((directory + "/" + url.lastPathComponent).dropFirst(root.count + 1))
+    let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
     do {
-      try tab.group.openDiff(EditorDiff.Key(root: root, path: relative, kind: kind))
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, diff: diffKey)
     } catch {
       return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
     }
-    showInEditor(tab)
-    focusSelection()
     return .success(["ok": true])
   }
 

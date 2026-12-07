@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 
 /// ハーネスタブの生成・休眠復元・選択時 DB 再結合・確認シート・終了停止口。
 extension WindowController {
@@ -214,6 +215,114 @@ extension WindowController {
     }
     harnessHubRegistry.forceImmediateShutdownForExit()
     harnessConversationStore.close()
+  }
+
+  struct ControlTabLocation {
+    let cwd: String
+    let groupKey: String
+    let needsGroupConvergence: Bool
+  }
+
+  /// 休眠ハーネスタブの `open_file` / `open_diff` 用に、副作用なしで DB 正本 `cwd` と実効連キーを解決する。
+  /// DB 利用不可・破損・未発見時および終了確定後はキャッシュへフォールバックする。
+  func resolveControlLocation(for tab: WorkspaceTab) -> ControlTabLocation {
+    guard !isTerminatingHarness, let body = tab.harnessBody, case .dormant = body.binding else {
+      return ControlTabLocation(
+        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
+    }
+    let savedCwd: String? = MainActor.assumeIsolated {
+      try? harnessConversationStore.loadConversation(id: body.conversationId.uuidString).cwd
+    }
+    guard let savedCwd, savedCwd != tab.cwd else {
+      return ControlTabLocation(
+        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
+    }
+    let effectiveKey = GitWorktreeRoot.root(of: savedCwd)
+    return ControlTabLocation(
+      cwd: savedCwd, groupKey: effectiveKey, needsGroupConvergence: effectiveKey != tab.group.key)
+  }
+
+  func openInControlEditor(
+    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation, file url: URL
+  ) throws {
+    try openInControlEditor(
+      for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
+      prevalidate: {
+        try prevalidateDormantOpenFile(
+          url, for: tab, effectiveKey: location.groupKey, in: workspace)
+      },
+      open: { try $0.openFile(url) })
+  }
+
+  func openInControlEditor(
+    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation,
+    diff key: EditorDiff.Key
+  ) throws {
+    try openInControlEditor(
+      for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
+      prevalidate: {
+        try prevalidateDormantOpenDiff(
+          key, for: tab, effectiveKey: location.groupKey, in: workspace)
+      },
+      open: { try $0.openDiff(key) })
+  }
+
+  private func openInControlEditor(
+    for tab: WorkspaceTab,
+    in workspace: Workspace,
+    convergingGroup: Bool,
+    prevalidate: () throws -> Void,
+    open: (TabGroup) throws -> Void
+  ) throws {
+    if convergingGroup {
+      try prevalidate()
+      store.recordMaterialization(of: tab, in: workspace)
+    }
+    do {
+      try open(tab.group)
+    } catch {
+      if convergingGroup {
+        if statusModel.editingIndex != nil, workspace === current { endTabRename() }
+        reconcileContent()
+        refreshChrome()
+      }
+      throw error
+    }
+    showInEditor(tab)
+    focusSelection()
+  }
+
+  private func prevalidateDormantOpenFile(
+    _ url: URL, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
+  ) throws {
+    let resolved = url.resolvingSymlinksInPath()
+    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
+    let hasSibling = workspace.tabs.contains { $0 !== tab && $0.group === tab.group }
+    try MainActor.assumeIsolated {
+      let candidates = [dest, hasSibling ? nil : tab.group].compactMap { $0 }
+      if candidates.contains(where: { $0.editor.heldDocuments.contains { $0.url == resolved } }) {
+        return
+      }
+      _ = try EditorDocument.read(resolved)
+      guard editorSurfaces.make() != nil, editorSurfaces.makeStack(.document) != nil else {
+        throw EditorSurfaceError.noMetalDevice
+      }
+    }
+  }
+
+  private func prevalidateDormantOpenDiff(
+    _ key: EditorDiff.Key, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
+  ) throws {
+    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
+    try MainActor.assumeIsolated {
+      if dest?.editor.diff(on: key.kind.screen)?.id == key { return }
+      guard editorSurfaces.makeStack(.thumbs) != nil,
+        editorSurfaces.make() != nil,
+        editorSurfaces.makeStack(.document) != nil
+      else {
+        throw EditorSurfaceError.noMetalDevice
+      }
+    }
   }
 
   func confirmCloseBusyHarness(
