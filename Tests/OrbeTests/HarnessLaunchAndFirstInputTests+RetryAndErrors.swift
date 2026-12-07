@@ -88,13 +88,19 @@ extension HarnessLaunchAndFirstInputTests {
     let missingTab = wc.current.tabs[2]
     let missingBody = try XCTUnwrap(missingTab.harnessBody)
 
-    // 1. 未起床 .dormant への retryHarnessConnect は tab.activated ガードで no-op。
+    // 1. 未起床タブへの retryHarnessConnect は tab.activated ガードで no-op（.fresh でも開始しない）。
     XCTAssertFalse(savedTab.activated)
     wc.retryHarnessConnect(for: savedTab)
     nextTurn()
     XCTAssertFalse(savedTab.activated, "未起床 .dormant は retryHarnessConnect で起床しない")
     XCTAssertFalse(savedBody.isConnecting)
     guard case .dormant = savedBody.binding else { return XCTFail(".dormant を維持するべき") }
+    savedBody.binding = .fresh()
+    wc.retryHarnessConnect(for: savedTab)
+    nextTurn()
+    XCTAssertFalse(savedTab.activated, "未起床タブは .fresh でも retryHarnessConnect で起床しない")
+    XCTAssertFalse(savedBody.isConnecting, "tab.activated ガード単独で接続開始を抑止する")
+    savedBody.binding = .dormant
 
     // 2. .saved 失敗 → アダプタ設定後に retryHarnessConnect で .live 復帰。
     try verifySavedAndFatalRetry(tab: savedTab, body: savedBody, in: wc)
@@ -130,13 +136,8 @@ extension HarnessLaunchAndFirstInputTests {
     let sanitized = HarnessConnectFailure.from(
       HarnessACPError.rpcError(method: "initialize", code: -1, message: dirty))
     guard case .other(let cleaned) = sanitized else { return XCTFail(".other を期待") }
-    XCTAssertFalse(cleaned.contains("\u{1B}"), "ESC を除去する")
-    XCTAssertFalse(cleaned.contains("[31m"), "CSI 残骸を残さない")
-    XCTAssertFalse(cleaned.contains("osc-title"), "OSC ペイロードを残さない")
-    XCTAssertFalse(cleaned.contains("\u{202E}"), "Bidi 制御文字を除去する")
-    XCTAssertFalse(cleaned.contains("\u{0007}"), "制御文字を除去する")
-    XCTAssertFalse(cleaned.contains("\n"), "改行を単一行へ正規化する")
-    XCTAssertTrue(cleaned.contains("赤エラー") && cleaned.contains("bidi") && cleaned.contains("改行"))
+    assertSanitizedError(
+      cleaned, forbiddenTokens: ["osc-title"], expectedTokens: ["赤エラー", "bidi", "改行"])
 
     let huge = String(repeating: "あ", count: 20_000)
     guard
@@ -151,6 +152,67 @@ extension HarnessLaunchAndFirstInputTests {
       HarnessConnectFailure.from(RawLocalizedError(errorDescription: emptyAfterClean)),
       .other("接続に失敗しました。"),
       "無害化後に空文字へ落ちたら汎用失敗文言へフォールバックする")
+  }
+
+  /// 外部 ACP の異常終了 `stderrTail`（`onTopSessionExited`）および `HarnessTabBody` への直接 `.fatal` 理由が、
+  /// 単一行・ANSI/OSC/制御文字/Bidi 除去・500 スカラー上限・空落ちフォールバック契約を統一して満たす。
+  func testFatalExitAndTabBodySanitizeReasonAndFallbackWhenEmpty() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    var callbackFatals: [String] = []
+    var eventFatals: [String] = []
+
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(onFatal: { callbackFatals.append($0) }))
+    }
+    _ = hub.addObserver {
+      if case .fatal(let msg) = $0 { eventFatals.append(msg) }
+    }
+    let body = HarnessTabBody(
+      conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
+      cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { body.detachForClose() }
+    body.attachHub(hub)
+
+    let dirty =
+      "\u{1B}[31m赤異常\u{1B}[0m\u{1B}]0;osc-fatal\u{07}\u{202E}bidi\u{0007}"
+      + String(repeating: "あ", count: 600)
+    hub.submitHuman("!crash 1 \(dirty)")
+    pumpMain(
+      until: {
+        if case .failed = body.binding { return !callbackFatals.isEmpty && !eventFatals.isEmpty }
+        return false
+      },
+      "異常終了で onFatal / .fatal / HarnessTabBody.failed へ着地")
+    guard case .failed(let bodyMessage) = body.binding else { return XCTFail(".failed を期待") }
+    for msg in [try XCTUnwrap(callbackFatals.first), try XCTUnwrap(eventFatals.first), bodyMessage]
+    {
+      assertSanitizedError(msg, forbiddenTokens: ["osc-fatal"], expectedTokens: ["赤異常", "bidi"])
+    }
+
+    // HarnessTabBody 自身の .fatal 経路でも生テキスト無害化と空落ちフォールバックが独立して機能する。
+    let directHub = try Support.awaitMain { try await registry.openNew(Support.makeOptions()) }
+    let directId = try XCTUnwrap(UUID(uuidString: directHub.conversationId))
+    let dirtyBody = HarnessTabBody(
+      conversationId: directId, cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { dirtyBody.detachForClose() }
+    dirtyBody.attachHub(directHub)
+    directHub.notify(
+      .fatal(
+        "\u{1B}[31m直異常\u{1B}[0m\u{1B}]0;osc-fatal\u{07}\u{202E}\u{0007}\n"
+          + String(repeating: "い", count: 600)))
+    guard case .failed(let directCleaned) = dirtyBody.binding else { return XCTFail(".failed を期待") }
+    assertSanitizedError(directCleaned, forbiddenTokens: ["osc-fatal"], expectedTokens: ["直異常"])
+
+    let emptyBody = HarnessTabBody(
+      conversationId: directId, cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { emptyBody.detachForClose() }
+    emptyBody.attachHub(directHub)
+    directHub.notify(.fatal("\u{1B}[31m\u{202E}\u{0007}   \n\t"))
+    guard case .failed(let fallbackMessage) = emptyBody.binding else {
+      return XCTFail(".failed を期待")
+    }
+    XCTAssertEqual(fallbackMessage, "ACP プロセスが終了しました。", "空落ち時は汎用文言へフォールバック")
   }
 
   /// `WindowController.showSettingsPalette()` は初回 CLI 検出完了前の `hasResolvedCatalog == false` を
@@ -193,6 +255,24 @@ extension HarnessLaunchAndFirstInputTests {
   }
 
   // MARK: - Helpers
+
+  private func assertSanitizedError(
+    _ message: String,
+    forbiddenTokens: [String],
+    expectedTokens: [String],
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    for forbidden in ["\u{1B}", "[31m", "\u{202E}", "\u{0007}", "\n"] + forbiddenTokens {
+      XCTAssertFalse(message.contains(forbidden), "禁止トークン \(forbidden) を除去", file: file, line: line)
+    }
+    XCTAssertLessThanOrEqual(
+      message.unicodeScalars.count, HarnessTextSanitizer.maxToolTitleLimit, file: file, line: line)
+    for token in expectedTokens {
+      XCTAssertTrue(
+        message.contains(token), "可視本文 \(token) を保持: \(message)", file: file, line: line)
+    }
+  }
 
   private func verifySavedAndFatalRetry(
     tab: WorkspaceTab,

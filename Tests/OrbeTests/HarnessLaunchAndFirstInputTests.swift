@@ -256,8 +256,8 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
 
   /// 背景 WS への新規起動が即起床・`.live` 接続され、後続の選択と `.live` に対する `retryHarnessConnect`
   /// のいずれでも二重起動やハブ破壊が起きないことを検証する。
-  func testRetryHarnessConnectOnUnmaterializedFreshTabDoesNotRebindOnLaterSelect() throws {
-    let dirB = TestScratch.caseDir.appendingPathComponent("ws-retry-bug", isDirectory: true)
+  func testBackgroundFreshLaunchStartsImmediatelyAndIgnoresRetryOnLiveAndLaterSelect() throws {
+    let dirB = TestScratch.caseDir.appendingPathComponent("ws-bg-live", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()

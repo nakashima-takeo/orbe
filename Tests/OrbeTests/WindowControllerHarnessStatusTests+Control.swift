@@ -93,8 +93,8 @@ extension WindowControllerHarnessStatusTests {
     XCTAssertTrue(focused.isEmpty, "非 waiting タブへの古い問い合わせジャンプで onFocusInquiry が誤発火しない")
   }
 
-  /// 複数問い合わせの `waiting → waiting` 繰り上がり時に、解消済み `pendingFocusInquirySessionId` が
-  /// `recomputeProjection` で掃除され、古い `AttentionRow` の `focusAttentionRow` が最新先頭へフォールバックする。
+  /// 複数問い合わせの `waiting → waiting` 繰り上がり時に、`requestFocusInquiry(preferredSessionId:)` の
+  /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否と `pendingFocusInquirySessionId` 掃除を検証する。
   func testWaitingRolloverClearsResolvedPendingInquiryAndFocusFallsBackToHead() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -123,6 +123,9 @@ extension WindowControllerHarnessStatusTests {
     let headInquiry = try XCTUnwrap(hub.inquiries.first { $0.sessionId == headSessionId })
     let nextInquiry = try XCTUnwrap(hub.inquiries.first { $0.sessionId != headSessionId })
 
+    // 2 件待ち中に非先頭の問い合わせ ID を指定した場合は先頭へ潰さず一致セッションを採用する。
+    body.requestFocusInquiry(preferredSessionId: nextInquiry.sessionId)
+    XCTAssertEqual(body.pendingFocusInquirySessionId, nextInquiry.sessionId)
     wc.focusAttentionRow(staleRow)
     XCTAssertEqual(body.pendingFocusInquirySessionId, headSessionId, "前提: 先頭問い合わせが保留される")
 
@@ -134,19 +137,19 @@ extension WindowControllerHarnessStatusTests {
           && body.projectedStatus?.inquirySessionId == nextInquiry.sessionId
       },
       "先頭解消で次問い合わせへ繰り上がり")
-    XCTAssertNil(
-      body.pendingFocusInquirySessionId,
-      "waiting 継続中でも解消済み pendingFocusInquirySessionId が recomputeProjection で掃除される")
+    XCTAssertNil(body.pendingFocusInquirySessionId, "解消済み保留が recomputeProjection で掃除される")
 
-    // 解消済み sessionId を持つ古い AttentionRow でも現在 waiting 中の最新先頭へフォールバックする。
+    // 解消済み行は最新先頭へフォールバックし、閉鎖済みタブでは保留も配送も行わない。
     wc.focusAttentionRow(staleRow)
-    XCTAssertEqual(
-      body.pendingFocusInquirySessionId, nextInquiry.sessionId,
-      "解消済み行のクリックは最新の先頭問い合わせへフォールバックする")
+    XCTAssertEqual(body.pendingFocusInquirySessionId, nextInquiry.sessionId)
     var delivered: [String] = []
     body.onFocusInquiry = { delivered.append($0) }
     wc.focusAttentionRow(staleRow)
     XCTAssertEqual(delivered, [nextInquiry.sessionId], "ハンドラ接続済みでも最新先頭へ届く")
+    wc.closeTab(harnessTab, origin: .controlAPI)
+    body.requestFocusInquiry(preferredSessionId: nextInquiry.sessionId)
+    XCTAssertNil(body.pendingFocusInquirySessionId, "閉鎖済みタブでは保留を残さない")
+    XCTAssertEqual(delivered, [nextInquiry.sessionId], "閉鎖済みタブではハンドラを再発火しない")
   }
 
   /// `start_task` の `busyAgentTab` は未投影起動中（`isConnecting` 単独・`isStarting` 単独）を
@@ -262,10 +265,6 @@ extension WindowControllerHarnessStatusTests {
     let holdInit = dir.appendingPathComponent("start-task-hold").path
     let termFlag = dir.appendingPathComponent("start-task-term").path
     let allowExit = dir.appendingPathComponent("start-task-allow").path
-    defer {
-      FileManager.default.createFile(atPath: holdInit, contents: Data())
-      FileManager.default.createFile(atPath: allowExit, contents: Data())
-    }
     let gated = try HarnessEngineTests.makeTimedGatedACPScript(
       named: "start_task_starting.py", termFlag: termFlag, allowExit: allowExit,
       holdInitializeUntil: holdInit)
@@ -281,6 +280,10 @@ extension WindowControllerHarnessStatusTests {
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
+    }
+    defer {
+      FileManager.default.createFile(atPath: holdInit, contents: Data())
+      FileManager.default.createFile(atPath: allowExit, contents: Data())
     }
 
     // 1. body.isConnecting == false かつ registry.isStarting == true → 固定 "working" で拒否。

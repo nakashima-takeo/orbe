@@ -16,7 +16,7 @@ extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
   private typealias AdapterSupport = HarnessAdapterTestSupport
 
-  /// 同一ターン開始・`cancelReconnecting` + `stoppingSessions` 待機・異種 CLI 子セッション・孤立ハブの
+  /// 同一ターン開始・未接続子中断後の `stoppingSessions` 待機・異種 CLI 子セッション・孤立ハブの
   /// 全区間で `isKindInUse` が `true` を保ち、実 `HarnessAdapterManager.pruneUnusedGenerations()` から
   /// 旧世代を保護し、回収完了後にのみ削除可能へ戻ることを検証する。
   func testIsKindInUseProtectsAdaptersAcrossStartCancelChildAndOrphanedHubs() throws {

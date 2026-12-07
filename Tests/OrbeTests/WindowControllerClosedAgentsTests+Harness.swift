@@ -17,7 +17,7 @@ import XCTest
 extension WindowControllerClosedAgentsTests {
   private typealias Support = HarnessEngineTestSupport
 
-  private func makeHarnessController(
+  func makeHarnessController(
     dirA: String,
     dirB: String,
     adapterCommand: String

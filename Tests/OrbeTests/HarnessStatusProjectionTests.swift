@@ -10,7 +10,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。問い合わせ待ちが作業中で隠れる。既読にした相互待ち膠着が `working` へ戻ったり
 /// 完了済み子セッションで `done` が永久残留したりする。前面タブで `done → idle` が二重 emit される。
-/// 同一状態内の問い合わせ追加や既読消費で経過時刻がリセットされる。
+/// 同一状態内の問い合わせ継続や既読消費で経過時刻がリセットされる。
 @MainActor
 final class HarnessStatusProjectionTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -114,7 +114,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     XCTAssertEqual(transitions, ["working", "done", "idle"], "前面同期消費で done → idle が重複しない")
   }
 
-  /// `HarnessTabBody` は同一状態内の問い合わせ増加で `stateChangedAt` を据え置き、`consumeDoneState()` の
+  /// `HarnessTabBody` は同一状態内の問い合わせ継続（`waiting → waiting`）で `stateChangedAt` を据え置き、`consumeDoneState()` の
   /// `done → idle` でも時刻を据え置き、`.fatal` による投影消去（`clear`）を最大 1 回だけ通知する。
   func testHarnessTabBodyPreservesTimestampOnSameStateAndDoneConsumeAndClearsOnceOnFatal() throws {
     let registry = HarnessHubRegistry()
@@ -136,7 +136,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     }
     body.attachHub(hub)
 
-    // 2 子が両方許可待ち（inquiryCount == 2）に揃った後に clock を進めて先頭 1 件を回答し、
+    // 2 子が両方許可待ち（inquiryCount == 2）に揃った後に clock を進めて 1 件を回答し、
     // 決定論的に waiting → waiting（2 → 1）の stateChangedAt 据え置きを検証する。
     clock = Date(timeIntervalSince1970: 2_000)
     let a = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission first-p"])
@@ -149,7 +149,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
     clock = Date(timeIntervalSince1970: 3_000)
     try hub.answer(inquiryId: firstInq.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { body.projectedStatus?.inquiryCount == 1 }, "先頭回答で waiting 2 → 1")
+    pumpMain(until: { body.projectedStatus?.inquiryCount == 1 }, "1 件回答で waiting 2 → 1")
     XCTAssertEqual(body.projectedStatus?.state, "waiting")
     XCTAssertEqual(body.projectedStatus?.inquiryCount, 1)
     XCTAssertEqual(
