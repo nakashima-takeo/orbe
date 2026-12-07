@@ -63,6 +63,7 @@ enum SettingsRegistry {
   /// notification-sound-custom-done / -waiting / -waiting-same-as-done〔いずれも同〕→
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→ browser-live-auto-open〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
+  /// harness-adapter-command-claude / -codex / -agy〔同〕→
   /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
@@ -267,7 +268,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（自動オープン判定時に workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + automationRetention
+    ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -276,10 +277,12 @@ enum SettingsRegistry {
 
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
   /// 奥（カスタム設定サブ）でだけ編集され、エージェント起動コマンドの 3 件は root の
-  /// 「エージェントの起動コマンド」1 行へ集約される——`all ⊇ rootOrder` であって等しくはない、
+  /// 「エージェントの起動コマンド」1 行へ集約される。`harness-adapter-command-*` の 3 件は
+  /// パレット非掲載（`orb config` / `control.sock` 専用）——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
+    .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
   ]

@@ -145,6 +145,7 @@ let package = Package(
         .linkedFramework("JavaScriptCore"),
         .linkedFramework("WebKit"),
         .linkedLibrary("stdc++"),
+        .linkedLibrary("z"),
       ]
     ),
     // 外部 → Orbe 制御チャネルの MCP ブリッジ（control.sock へ転送する薄い層）。

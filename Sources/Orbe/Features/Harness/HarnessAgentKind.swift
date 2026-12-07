@@ -6,6 +6,44 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
   case codex
   case agy
 
+  var registryId: String {
+    switch self {
+    case .claude: "claude-acp"
+    case .codex: "codex-acp"
+    case .agy: "antigravity-acp"
+    }
+  }
+
+  static func from(registryId: String) -> HarnessAgentKind? {
+    allCases.first { $0.registryId == registryId }
+  }
+
+  var pathExecutable: String {
+    switch self {
+    case .claude: "claude-agent-acp"
+    case .codex: "codex-acp"
+    case .agy: "agy"
+    }
+  }
+
+  var pathArguments: [String] {
+    switch self {
+    case .claude, .codex: []
+    case .agy: ["acp"]
+    }
+  }
+
+  var defaultAdapterCommand: String {
+    ([pathExecutable] + pathArguments).joined(separator: " ")
+  }
+
+  var requiredAdapterEnvironment: [String: String] {
+    switch self {
+    case .codex: ["DISABLE_MCP_CONFIG_FILTERING": "true"]
+    case .claude, .agy: [:]
+    }
+  }
+
   private static let claudeDisallowedTools = [
     "Skill",
     "Agent",

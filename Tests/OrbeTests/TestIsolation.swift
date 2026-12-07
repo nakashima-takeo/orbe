@@ -70,6 +70,9 @@ extension OrbeTestCase {
   func harnessConversationsFolder() throws -> URL {
     try XCTUnwrap(HarnessConversationPersistence.folder)
   }
+  func harnessAdaptersFolder() throws -> URL {
+    try XCTUnwrap(HarnessAdapterPersistence.folder)
+  }
 }
 
 /// テストプロセス全体の隔離。`installOnce()` は冪等で、最初の 1 回だけ実際に張る。
@@ -248,6 +251,13 @@ enum TestIsolation {
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("conversations", isDirectory: true)
+    // DB 退避対象外の兄弟フォルダとして遅延作成する。通信・npm 実行も毎テスト無条件で遮断する。
+    HarnessAdapterPersistence.folderOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("adapters", isDirectory: true)
+    HarnessAdapterHTTPTransportFactory.makeOverride = { BlockedHarnessAdapterHTTPTransport() }
+    HarnessAdapterNPXRunnerFactory.makeOverride = { BlockedHarnessAdapterNPXRunner() }
 
     // 端末のクリップボード。general はシステム全域の実環境で、書けば履歴アプリやユニバーサル
     // クリップボードへ流れ、落ちたテストは開発者の中身を戻せない。テストごとに一意名の pasteboard へ向ける。

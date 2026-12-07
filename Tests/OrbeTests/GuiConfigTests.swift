@@ -150,7 +150,7 @@ final class GuiConfigTests: OrbeTestCase {
     case .enumeration(let values): return .string(values().last ?? "sample")
     case .stringMap: return .stringMap(["file": "/tmp/sample.wav"])
     case .pathTemplate: return .string("~/worktrees/{slug}")
-    case .launchCommand(let agent): return .string(AgentLaunchCommand.defaultCommand(for: agent))
+    case .launchCommand(let defaultCommand): return .string(defaultCommand)
     }
   }
 

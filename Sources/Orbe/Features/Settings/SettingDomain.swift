@@ -16,7 +16,7 @@ enum SettingDomain {
   /// worktreeDir（作成先テンプレート）。値域は列挙でなく構文（`WorktreePathTemplate.validate`）で縛る。
   case pathTemplate
   /// エージェント起動コマンド（1 行のシェルコマンド文字列）。構文検証は `AgentLaunchCommand` に一本化する。
-  case launchCommand(agent: String)
+  case launchCommand(defaultCommand: String)
 
   /// control config_list の type 提示。
   var typeName: String {

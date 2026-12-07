@@ -29,6 +29,7 @@ extension SettingsRegistryTests {
       SettingsRegistry.nonRootIDs,
       [
         .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
+        .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
         .notificationSoundCustomDone, .notificationSoundCustomWaiting,
         .notificationSoundCustomWaitingSameAsDone,
       ], "root に出さないのは、集約・奥のサブ面でだけ編集する項目だけ")
