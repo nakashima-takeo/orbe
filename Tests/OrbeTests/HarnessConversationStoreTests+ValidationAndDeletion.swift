@@ -7,6 +7,52 @@ import XCTest
 /// 会話 DB の `workspace_id` 絞り込み・`onlyIfOpen` 閉鎖・書込時構造検証・
 /// `loadConversation` Tier 1 破損境界・モデルキャッシュロールバック・削除 API を守る。
 extension HarnessConversationStoreTests {
+  /// `markClosed` の `matchingWorkspaceId` は SQL 側で `workspace_id` 一致時のみ `workspace_root_path` を更新し、
+  /// 不一致時は既存値を保持しつつ閉鎖を記録し、空パス拒否と `onlyIfOpen` 保護を維持する。
+  func testMarkClosedUpdatesWorkspaceRootPathOnlyWhenMatchingWorkspaceIdMatches() throws {
+    let ws1 = Self.defaultWorkspaceId
+    let ws2 = UUID(uuidString: "44444444-4444-4444-8444-444444444444")!
+    let t0 = Self.baseTime
+    let store = openStore()
+    defer { store.close() }
+
+    let idMatch = seedConversation(
+      in: store, cwd: "/ws1/a", workspaceId: ws1, workspaceRootPath: "/ws1", title: "M", at: t0)
+    let idMismatch = seedConversation(
+      in: store, cwd: "/ws1/b", workspaceId: ws1, workspaceRootPath: "/ws1", title: "X", at: t0)
+
+    let close1 = HarnessConversationClosure(closedAt: t0.addingTimeInterval(10), origin: .gesture)
+    let close2 = HarnessConversationClosure(
+      closedAt: t0.addingTimeInterval(20), origin: .controlAPI)
+
+    XCTAssertFalse(
+      store.markClosed(
+        id: idMatch, closure: close1, workspaceRootPath: "", matchingWorkspaceId: ws1),
+      "matchingWorkspaceId 指定時も空の workspaceRootPath は拒否する")
+    XCTAssertNil(try store.loadConversation(id: idMatch).closure)
+
+    XCTAssertTrue(
+      store.markClosed(
+        id: idMatch, closure: close1, workspaceRootPath: "/ws1-new", matchingWorkspaceId: ws1,
+        onlyIfOpen: true))
+    XCTAssertTrue(
+      store.markClosed(
+        id: idMatch, closure: close2, workspaceRootPath: "/ws1-later", matchingWorkspaceId: ws1,
+        onlyIfOpen: true))
+    XCTAssertTrue(
+      store.markClosed(
+        id: idMismatch, closure: close1, workspaceRootPath: "/ws2-new", matchingWorkspaceId: ws2,
+        onlyIfOpen: true))
+
+    let loadedMatch = try store.loadConversation(id: idMatch)
+    XCTAssertEqual(loadedMatch.workspaceRootPath, "/ws1-new", "一致時は更新し onlyIfOpen で再上書きしない")
+    XCTAssertEqual(loadedMatch.closure, close1)
+
+    let loadedMismatch = try store.loadConversation(id: idMismatch)
+    XCTAssertEqual(loadedMismatch.workspaceRootPath, "/ws1", "不一致時は既存値を保持する")
+    XCTAssertEqual(loadedMismatch.closure, close1, "不一致時も閉鎖記録は書き込む")
+  }
+
   /// `workspace_id` は `markClosed` でも不変で、`listConversations(workspaceId:)` で同一パス別
   /// workspace を分離でき、`onlyIfOpen: true` は既閉鎖行を上書きしない。`syncConversation` は
   /// 小文字 UUID を大文字へ正規化し、入力履歴上限 0 は該当 `cwd` の既存行だけを削除する。

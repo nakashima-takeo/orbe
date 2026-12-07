@@ -251,26 +251,100 @@ extension HarnessTerminationAndCloseGateTests {
     wc.closeTab(tMatch, origin: .controlAPI)
     wc.closeTab(tForeign, origin: .controlAPI)
 
-    XCTAssertEqual(
-      try wc.harnessConversationStore.loadConversation(id: matchTab.uuidString).workspaceRootPath,
-      "/new-root-1", "workspace_id 一致時は閉鎖元 rootPath へ更新")
-    XCTAssertEqual(
-      try wc.harnessConversationStore.loadConversation(id: foreignTab.uuidString).workspaceRootPath,
-      "/foreign-1", "異 workspace_id は既存 workspace_root_path を保持")
-    XCTAssertEqual(
-      try wc.harnessConversationStore.loadConversation(id: dormantTab.uuidString).workspaceRootPath,
-      "/new-root-1", "休眠タブ閉鎖でも DB 上の workspace_id 一致時は閉鎖元 rootPath へ更新")
+    let savedMatchTab = try wc.harnessConversationStore.loadConversation(id: matchTab.uuidString)
+    let savedForeignTab = try wc.harnessConversationStore.loadConversation(
+      id: foreignTab.uuidString)
+    let savedDormantTab = try wc.harnessConversationStore.loadConversation(
+      id: dormantTab.uuidString)
+    XCTAssertEqual(savedMatchTab.workspaceRootPath, "/new-root-1", "workspace_id 一致時は更新")
+    XCTAssertEqual(savedForeignTab.workspaceRootPath, "/foreign-1", "異 workspace_id は保持")
+    XCTAssertEqual(savedForeignTab.closure?.origin, .controlAPI)
+    XCTAssertEqual(savedDormantTab.workspaceRootPath, "/new-root-1", "休眠でも一致時は更新")
+    XCTAssertEqual(savedDormantTab.closure?.origin, .controlAPI)
 
     // ws2: 両タブを選択して再結合したうえで workspace ごと削除。
     wc.switchWorkspace(to: 1)
     wc.select(.tab(wc.workspaces[1].tabs[1]))
     wc.closeWorkspace(1, origin: .controlAPI)
 
-    XCTAssertEqual(
-      try wc.harnessConversationStore.loadConversation(id: matchWs.uuidString).workspaceRootPath,
-      "/new-root-2", "WS 削除でも workspace_id 一致時のみ更新")
-    XCTAssertEqual(
-      try wc.harnessConversationStore.loadConversation(id: foreignWs.uuidString).workspaceRootPath,
-      "/foreign-2", "WS 削除でも異 workspace_id は既存値を保持")
+    let savedMatchWs = try wc.harnessConversationStore.loadConversation(id: matchWs.uuidString)
+    let savedForeignWs = try wc.harnessConversationStore.loadConversation(id: foreignWs.uuidString)
+    XCTAssertEqual(savedMatchWs.workspaceRootPath, "/new-root-2", "WS 削除でも一致時は更新")
+    XCTAssertEqual(savedForeignWs.workspaceRootPath, "/foreign-2", "WS 削除でも不一致時は保持")
+    XCTAssertEqual(savedForeignWs.closure?.origin, .controlAPI)
+  }
+
+  private struct ClosureRootCase {
+    let id = UUID()
+    let ws: UUID
+    let seed: String
+    let expected: String
+    var corrupt = false
+    let label: String
+  }
+
+  /// 異 `workspace_id` の休眠タブ・`.unavailable` タブ・`.live` ハブ閉鎖、および休眠タブを含む WS 削除で
+  /// DB 側 `workspace_id` 一致時のみ `workspace_root_path` を更新し、全件に閉鎖記録を残す。
+  func testClosureWorkspaceRootPathForDormantForeignUnavailableAndLiveTabs() throws {
+    let (ws1Id, ws2Id, foreignId) = (UUID(), UUID(), UUID())
+    let cases: [ClosureRootCase] = [
+      .init(ws: foreignId, seed: "/df", expected: "/df", label: "異 WS 休眠タブは保持"),
+      .init(ws: ws1Id, seed: "/um", expected: "/root-1", corrupt: true, label: "同 WS 破損は更新"),
+      .init(ws: foreignId, seed: "/uf", expected: "/uf", corrupt: true, label: "異 WS 破損は保持"),
+      .init(ws: ws1Id, seed: "/lm", expected: "/root-1", label: "同 WS .live は更新"),
+      .init(ws: foreignId, seed: "/lf", expected: "/lf", label: "異 WS .live は保持"),
+      .init(ws: ws2Id, seed: "/wdm", expected: "/root-2", label: "同 WS 休眠 WS 削除は更新"),
+      .init(ws: foreignId, seed: "/wdf", expected: "/wdf", label: "異 WS 休眠 WS 削除は保持"),
+    ]
+    for item in cases {
+      seedConversationRow(
+        id: item.id, workspaceId: item.ws, workspaceRootPath: item.seed, title: item.seed)
+    }
+    let dbURL = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
+    for item in cases where item.corrupt {
+      try SQLiteDatabase(url: dbURL).run(
+        "UPDATE entries SET payload_json = '{\"type\":\"unknown\"}' WHERE conversation_id = ?",
+        [.text(item.id.uuidString)])
+    }
+
+    let ws1Tabs: [TabState] =
+      [.terminal(cwd: repo.root)]
+      + cases[0..<5].map { .harness(cwd: repo.root, conversationId: $0.id) }
+    let ws2Tabs = cases[5..<7].map { TabState.harness(cwd: repo.root, conversationId: $0.id) }
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "ws1", rootPath: "/root-1", activeTab: 0, tabs: ws1Tabs, id: ws1Id),
+      WorkspaceState(name: "ws2", rootPath: "/root-2", activeTab: 0, tabs: ws2Tabs, id: ws2Id),
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let tabs = wc.workspaces[0].tabs
+    wc.closeTab(tabs[1], origin: .controlAPI)
+    for tab in [tabs[2], tabs[3]] {
+      wc.select(.tab(tab))
+      guard case .unavailable(.corruptConversation) = tab.harnessBody?.binding else {
+        return XCTFail("前提: 個別破損会話は .unavailable")
+      }
+      wc.closeTab(tab, origin: .controlAPI)
+    }
+    for (tab, item) in [(tabs[4], cases[3]), (tabs[5], cases[4])] {
+      let hub = try Support.awaitMain {
+        try await wc.harnessHubRegistry.openResumed(
+          conversationId: item.id.uuidString, options: Support.makeResumeOptions())
+      }
+      tab.harnessBody?.attachHub(hub)
+      wc.closeTab(tab, origin: .controlAPI)
+    }
+    wc.closeWorkspace(1, origin: .controlAPI)
+
+    let byId = Dictionary(
+      uniqueKeysWithValues: try wc.harnessConversationStore.listConversations().map { ($0.id, $0) })
+    for item in cases {
+      let summary = try XCTUnwrap(byId[item.id.uuidString], item.label)
+      XCTAssertEqual(summary.workspaceRootPath, item.expected, item.label)
+      XCTAssertEqual(summary.closure?.origin, .controlAPI, "\(item.label)（閉鎖記録あり）")
+    }
   }
 }
