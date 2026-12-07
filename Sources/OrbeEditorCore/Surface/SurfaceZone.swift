@@ -208,7 +208,7 @@ public struct ZoneStyledText: Equatable, Sendable {
 /// その幅ずつ押し出す（CSS のインラインの padding）。余白のある見え方は、周りの文と独立した向きのかたまりとして並び、先頭の余白は
 /// かたまりの向きの始まりの側に、末尾の余白はその反対の側に付く——右から左の字のコードでも、余白はコードの外に出る。
 /// 地は、余白を含めたかたまりの x 範囲に置く（→ `ZoneTextLayout.TypesetLine.spans(of:)`）。折り返しで割れた側と、改行で割れた
-/// 側には余白が付かない。
+/// 側には余白が付かない。`kern` は字間（pt。0 は字体の既定）。
 ///
 /// 字体は CTFont で持ち（載せる側の NSFont は、ここで受けるときに CTFont として持つ）、値はどのスレッドへも渡せる。
 public struct ZoneTextStyle: Equatable, Sendable {
@@ -221,13 +221,15 @@ public struct ZoneTextStyle: Equatable, Sendable {
   public var color: NSColor
   public var leadingPadding: CGFloat
   public var trailingPadding: CGFloat
+  public var kern: CGFloat
   private var typeface: Typeface
 
-  public init(font: NSFont, color: NSColor, padding: CGFloat = 0) {
+  public init(font: NSFont, color: NSColor, padding: CGFloat = 0, kern: CGFloat = 0) {
     self.typeface = Typeface(font: font as CTFont)
     self.color = color
     self.leadingPadding = padding
     self.trailingPadding = padding
+    self.kern = kern
   }
 
   /// 余白を外した見え方（行を割る位置を探す段落を組む）。

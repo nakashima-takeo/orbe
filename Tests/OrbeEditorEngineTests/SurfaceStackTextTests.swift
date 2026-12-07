@@ -10,14 +10,14 @@ import XCTest
 /// 描き直しで全区画を渡し直す。
 @MainActor
 final class SurfaceStackTextTests: EngineTestCase {
-  private struct Hosted {
+  struct Hosted {
     let stack: MetalSurfaceStack
     let lead: TitleZone
     let a: Opened
     let board: NSPasteboard
   }
 
-  private func hosted(withSurface: Bool = true) throws -> Hosted {
+  func hosted(withSurface: Bool = true) throws -> Hosted {
     let a = try openForStack((0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"))
     let lead = TitleZone()
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
@@ -46,7 +46,7 @@ final class SurfaceStackTextTests: EngineTestCase {
   }
 
   /// 絵 `zone` のまとまり `text` の位置 `offset` の点（並びの view の座標）。
-  private func point(
+  func point(
     _ h: Hosted, in zone: SurfaceZone, _ text: AnyHashable, _ offset: Int, top: CGFloat = 0
   ) throws -> CGPoint {
     let entry = try XCTUnwrap(h.stack.drawnEntry(of: ObjectIdentifier(zone)))
@@ -54,11 +54,11 @@ final class SurfaceStackTextTests: EngineTestCase {
     return CGPoint(x: line.x(of: offset) + 0.5, y: top + line.origin.y - 3)
   }
 
-  private func point(_ h: Hosted, _ text: AnyHashable, _ offset: Int) throws -> CGPoint {
+  func point(_ h: Hosted, _ text: AnyHashable, _ offset: Int) throws -> CGPoint {
     try point(h, in: h.lead, text, offset)
   }
 
-  private func mouse(
+  func mouse(
     _ h: Hosted, _ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1,
     flags: NSEvent.ModifierFlags = []
   ) throws {
@@ -75,19 +75,19 @@ final class SurfaceStackTextTests: EngineTestCase {
     }
   }
 
-  private func drag(_ h: Hosted, _ text: AnyHashable, from: Int, to: Int) throws {
+  func drag(_ h: Hosted, _ text: AnyHashable, from: Int, to: Int) throws {
     try mouse(h, .leftMouseDown, at: point(h, text, from))
     try mouse(h, .leftMouseDragged, at: point(h, text, to))
     try mouse(h, .leftMouseUp, at: point(h, text, to))
   }
 
-  private func copyString(_ h: Hosted) -> String? {
+  func copyString(_ h: Hosted) -> String? {
     h.board.clearContents()
     h.stack.place.view.copy(nil)
     return h.board.string(forType: .string)
   }
 
-  private func validates(_ view: MetalTextView, _ selector: Selector) -> Bool {
+  func validates(_ view: MetalTextView, _ selector: Selector) -> Bool {
     view.validateMenuItem(NSMenuItem(title: "", action: selector, keyEquivalent: ""))
   }
 
@@ -318,7 +318,7 @@ final class SurfaceStackTextTests: EngineTestCase {
 
 /// 題と説明の 2 つの選べる文と、重なる押せる場所を持つ絵（高さ 100。説明を隠せば高さ 60）。
 @MainActor
-private final class TitleZone: SurfaceZone {
+final class TitleZone: SurfaceZone {
   static let title: AnyHashable = "title"
   static let body: AnyHashable = "body"
   static let bodyText = "A description of the change"

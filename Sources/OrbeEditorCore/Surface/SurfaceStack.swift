@@ -32,6 +32,16 @@ public protocol SurfaceStack: AnyObject {
   /// 押すと、その面に移る。行き先の面が並びから外れたら nil。
   var keySurface: (any TextSurface)? { get set }
 
+  /// 並びの主がキーの行き先の面にあり、かつその面の主が本文にあるか（並びの絵の文・面の絵の差し込みの文・入力欄が主の
+  /// ときと、キーの行き先の面が無いときは false）。
+  var isBodyPrimary: Bool { get }
+
+  /// 主を本文へ戻す（選択とキャレットは変えない）。`surface` が非 nil なら `surface` をキーの行き先の面（並びに載って
+  /// いない面なら行き先を無くす）にしてその面の本文を主にする。`surface` が nil なら並びの絵の文の選択を解いて主を面側へ
+  /// 戻し、今のキーの行き先の面があればその面の主を本文へ戻す。離れる入力欄・絵の差し込みの文の変換は確定し、入力の文脈を
+  /// 揃える。
+  func focusBody(of surface: (any TextSurface)?)
+
   /// 見えている区画の id（上から）。
   var visibleSections: [AnyHashable] { get }
   /// 見えている範囲を、上下に配置の「近くの区画」の余白ぶん広げた範囲に掛かる区画の id（上から。載せる側が、面を用意する

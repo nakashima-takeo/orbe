@@ -5,6 +5,32 @@ import OrbeEditorCore
 /// 並びが持つのは、絵の当たりの表の引き方と、選択の地を置き場の材料へ書くことだけ。選べる文の上を押すと、主が並びの絵の文に
 /// なる（→ `SurfacePlace.primary`）。選択の地は、絵の箱の上・字の下に描く（置き場に焦点があれば焦点のある選択の色）。
 extension MetalSurfaceStack {
+  var isBodyPrimary: Bool {
+    place.primary == .keySurface && keySurfaceIfMounted?.primary == .body
+  }
+
+  func focusBody(of surface: (any TextSurface)?) {
+    let previous = keySurfaceIfMounted
+    if let surface {
+      let target = (surface as? MetalTextSurface).flatMap {
+        indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil
+      }
+      if let previous, previous !== target, previous.primary != .body {
+        previous.setPrimary(.body)
+      }
+      if let target, target.primary != .body {
+        target.setPrimary(.body)
+      }
+      makeKey(target)
+      place.returnPrimaryToKeySurface()
+    } else {
+      place.returnPrimaryToKeySurface()
+      if let previous, previous.primary != .body {
+        previous.setPrimary(.body)
+      }
+    }
+  }
+
   /// 絵 `zone` の今の写し（見出しは描いているときだけ）。
   func drawnEntry(of zone: ObjectIdentifier) -> ZoneEntry? {
     guard let index = indexByZone[zone] else { return nil }

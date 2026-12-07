@@ -120,6 +120,9 @@ private final class StackRecorder: SurfaceStack {
     set { inner.keySurface = newValue }
   }
 
+  var isBodyPrimary: Bool { inner.isBodyPrimary }
+  func focusBody(of surface: (any TextSurface)?) { inner.focusBody(of: surface) }
+
   var visibleSections: [AnyHashable] { inner.visibleSections }
   var nearbySections: [AnyHashable] { inner.nearbySections }
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
