@@ -169,14 +169,17 @@ extension WindowController {
           return nil
         }
         return BusyAgentTab(tabId: tab.id, state: state, kind: .terminal)
-      case .harness:
-        if let state = tab.agentState, state == "working" || state == "waiting" {
+      case .harness(let body):
+        if let state = tab.agentState {
+          guard state == "working" || state == "waiting" else { return nil }
           return BusyAgentTab(tabId: tab.id, state: state, kind: .harness)
         }
-        if self.hasActiveOrWaitingHarnessWork(tab) {
-          return BusyAgentTab(tabId: tab.id, state: tab.agentState ?? "working", kind: .harness)
+        let isStarting = MainActor.assumeIsolated {
+          body.isConnecting
+            || self.harnessHubRegistry.isStarting(conversationId: body.conversationId.uuidString)
         }
-        return nil
+        guard isStarting else { return nil }
+        return BusyAgentTab(tabId: tab.id, state: "working", kind: .harness)
       }
     }.first
   }

@@ -54,14 +54,22 @@ extension WindowController {
   }
 
   /// Attention パレット・メニューバー②クリック・ドロップダウン行クリックが共用するタブ移動口。
-  /// ハーネス待ち行では先頭問い合わせセッションへのフォーカス要求も渡す。
+  /// ハーネス待ち行では対象タブが現在 `waiting` 中のときに限り問い合わせ元セッションへのフォーカス要求を渡す
+  /// （行の問い合わせが既に解消済みなら現在の先頭問い合わせへフォールバック）。
   func focusAttentionRow(_ row: AttentionRow, respectsModalGuard: Bool = true) {
     if respectsModalGuard, model.overlay.isModal { return }
     guard case .success = controlFocusTab(tabId: row.tabId) else { return }
-    if let sessionId = row.inquirySessionId,
+    guard let requestedSessionId = row.inquirySessionId,
       let body = controlResolveTab(row.tabId)?.harnessBody
-    {
-      MainActor.assumeIsolated { body.requestFocusInquiry(sessionId: sessionId) }
+    else { return }
+    MainActor.assumeIsolated {
+      if body.hasActiveInquiry(sessionId: requestedSessionId) {
+        body.requestFocusInquiry(sessionId: requestedSessionId)
+      } else if body.projectedStatus?.state == "waiting",
+        let latestSessionId = body.projectedStatus?.inquirySessionId
+      {
+        body.requestFocusInquiry(sessionId: latestSessionId)
+      }
     }
   }
 

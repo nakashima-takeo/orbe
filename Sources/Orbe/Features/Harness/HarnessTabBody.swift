@@ -214,8 +214,16 @@ final class HarnessTabBody {
   }
 
   @MainActor
+  func hasActiveInquiry(sessionId: String) -> Bool {
+    guard !isClosed, case .live(let hub) = binding, projectedStatus?.state == "waiting" else {
+      return false
+    }
+    return hub.inquiries.contains { $0.sessionId == sessionId }
+  }
+
+  @MainActor
   func requestFocusInquiry(sessionId: String) {
-    guard !isClosed else { return }
+    guard hasActiveInquiry(sessionId: sessionId) else { return }
     if let handler = onFocusInquiry {
       pendingFocusInquirySessionId = nil
       handler(sessionId)
@@ -276,6 +284,11 @@ final class HarnessTabBody {
 
   @MainActor
   private func recomputeProjection(from hub: HarnessHub, preserveTimestampOnDoneToIdle: Bool) {
+    if let pending = pendingFocusInquirySessionId,
+      !hub.inquiries.contains(where: { $0.sessionId == pending })
+    {
+      pendingFocusInquirySessionId = nil
+    }
     applyProjection(
       HarnessStatusProjection.derive(from: hub),
       preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle

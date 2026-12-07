@@ -56,8 +56,8 @@ extension WindowControllerHarnessStatusTests {
     try verifyStartTaskBusyAndFallback(wc: wc, hub: hub, inquiry: inq, liveTab: liveTab)
   }
 
-  /// 【バグ疑い・xfail】既に `waiting` を離脱したタブへ古い `AttentionRow`（`inquirySessionId` 付き）で
-  /// `focusAttentionRow` が呼ばれたとき、非 `waiting` 状態のまま `pendingFocusInquirySessionId` を残留させてはならない。
+  /// 既に `waiting` を離脱したタブへ古い `AttentionRow`（`inquirySessionId` 付き）で
+  /// `focusAttentionRow` が呼ばれたとき、非 `waiting` 状態のまま `pendingFocusInquirySessionId` を残留させない。
   func testFocusAttentionRowOnNonWaitingTabDoesNotLeaveStalePendingInquiry() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -84,13 +84,9 @@ extension WindowControllerHarnessStatusTests {
     pumpMain(until: { harnessTab.agentState == "idle" }, "idle 復帰")
 
     wc.focusAttentionRow(staleRow)
-    XCTExpectFailure(
-      "requestFocusInquiry が非 waiting 状態を確認せず pendingFocusInquirySessionId を保存するため残留する"
-    ) {
-      XCTAssertNil(
-        body.pendingFocusInquirySessionId,
-        "非 waiting タブへの古い問い合わせジャンプで pendingFocusInquirySessionId が残留してはならない")
-    }
+    XCTAssertNil(
+      body.pendingFocusInquirySessionId,
+      "非 waiting タブへの古い問い合わせジャンプで pendingFocusInquirySessionId が残留してはならない")
   }
 
   // MARK: - Helpers
