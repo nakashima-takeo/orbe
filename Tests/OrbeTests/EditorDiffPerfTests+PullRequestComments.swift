@@ -15,7 +15,7 @@ extension EditorDiffPerfTests {
   /// 含むので、どちらの欄でも `pr comment keystroke-main` から外して参考に別に出す。
   func testTypingInAPullRequestCommentField() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let opened = try openCommentedPullRequestDiff()
     defer {
@@ -27,7 +27,7 @@ extension EditorDiffPerfTests {
     let zone = try XCTUnwrap(opened.diff.comments?.zone(thread: "thread"))
     pumpMain(until: { !zone.isTypesetting }, "スレッドの本文を組み終える")
     surface.reveal(zone, from: 0, to: zone.pictureHeight, policy: .minimal)
-    opened.window.makeFirstResponder(surface.responder)
+    opened.window.makeFirstResponder(surface.placeView)
     surface.focus(zone.composer.field)
     typeKeys(on: surface, "1MB pr diff reply field")
     XCTAssertEqual(zone.composer.text, Self.typed.joined(), "前提: 打った字が返信欄に入る")
@@ -50,7 +50,7 @@ extension EditorDiffPerfTests {
     var cpu: [Double] = []
     for key in Self.typed {
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      surface.responder.keyDown(with: .key(key == "\n" ? "\r" : key, []))
+      surface.placeView.keyDown(with: .key(key == "\n" ? "\r" : key, []))
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }

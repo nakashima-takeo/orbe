@@ -29,7 +29,7 @@ extension EditorDiffTests {
   }
 
   /// パスは最後の `/` でフォルダとファイル名に分かれ、Changes の状態の字と「ファイルを開く」を押せるかは、その区分の行が決める。
-  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff だけ。
+  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff と「すべての変更」だけ。
   func testTheChangesHeaderComesFromTheRow() {
     let header = DiffFileHeader(
       key("Sources/App/a.swift", .workingTree),
@@ -41,6 +41,12 @@ extension EditorDiffTests {
     XCTAssertEqual(header.mark, .diskChanged)
     XCTAssertTrue(header.canOpenFile)
     XCTAssertNil(header.viewed, "Changes に確認済みは無い")
+
+    let allChanges = DiffFileHeader(
+      key("Sources/App/a.swift", .allChanges),
+      facts: .changes(file("Sources/App/a.swift", .added, opens: true), usesDocument: true),
+      mark: .unsaved)
+    XCTAssertEqual(allChanges.mark, .unsaved, "「すべての変更」も未保存・ディスク変更の印を出す")
 
     let removed = DiffFileHeader(
       key("gone.txt", .staged),
@@ -77,8 +83,12 @@ extension EditorDiffTests {
   /// ソース管理の区分の列から、パスでファイルを引く（列はパス順——同じ階層ではファイルがフォルダより先。区分が違えば
   /// 引かない）。
   func testTheChangesListFindsAFileByPath() {
-    let files = ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map { file($0, .modified, opens: true) }
-    let changes = ScmChanges(staged: [], changes: files, head: nil, stagedVersions: [:])
+    let entries = Dictionary(
+      uniqueKeysWithValues: ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map {
+        ($0, GitStatus.Entry(staged: nil, unstaged: .modified))
+      })
+    let changes = ScmChanges.build(
+      GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
     for path in ["a/b.txt", "a/c/d.txt", "b.txt", "z.txt"] {
       XCTAssertEqual(changes.file(in: .changes, path: path)?.path, path)
     }
@@ -106,7 +116,7 @@ extension EditorDiffTests {
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
     XCTAssertNil(pane.diffList, "文書")
-    XCTAssertEqual(document.surface.view.frame.minY, pane.bodyRect.minY)
+    XCTAssertEqual(document.surface.placeView.frame.minY, pane.bodyRect.minY)
   }
 
   /// 打って未保存になると見出しに未保存の丸が出て、保存すると消える。
@@ -121,7 +131,7 @@ extension EditorDiffTests {
     pane.focusDiff(surface)
     XCTAssertEqual(pane.diffHeader?.header.mark, EditorItemListRow.Mark.none)
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "未保存の丸が出る")
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     pumpMain(
@@ -197,7 +207,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(diff.document)
     pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
+    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "前提: 未保存の丸")
 
     try repo.write("a.txt", "theirs\n")
@@ -222,7 +232,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url, repo.url("a.txt").resolvingSymlinksInPath())
     XCTAssertNil(tab.group.editor.preview, "仮の文書ではない")
-    pumpMain(until: { window.firstResponder === document.surface.responder }, "本文に焦点")
+    pumpMain(until: { window.firstResponder === document.surface.placeView }, "本文に焦点")
   }
 
   /// 新しいコメントの欄に焦点があるまま見出しのチェックを押すと、確認済みが付き、焦点は欄に残る（空の欄も閉じない）。

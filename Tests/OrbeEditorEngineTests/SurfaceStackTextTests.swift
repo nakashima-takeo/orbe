@@ -19,7 +19,7 @@ final class SurfaceStackTextTests: EngineTestCase {
   private func hosted(withSurface: Bool = true) throws -> Hosted {
     let a = try openForStack((0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"))
     let lead = TitleZone()
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
@@ -162,7 +162,7 @@ final class SurfaceStackTextTests: EngineTestCase {
     let h = try hosted()
     try drag(h, TitleZone.title, from: 0, to: 4)
     h.stack.flush()
-    let selection = try XCTUnwrap(h.stack.place.box?.read { $0.textSelection })
+    let selection = try XCTUnwrap(h.stack.place.box.read { $0.textSelection })
     XCTAssertEqual(selection.index, 0)
     XCTAssertFalse(selection.header)
     XCTAssertEqual(selection.rects.count, 1)

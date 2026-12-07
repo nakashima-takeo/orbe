@@ -40,7 +40,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
       inline,
       rows: SurfaceRows(
         insertions: [RowInsertion(line: line, content: .lines(lines + [InsertedLine(style: 0)]))],
-        source: source))
+        sources: [source]))
     _ = opened.surface.snapshot()
     return opened
   }
@@ -78,7 +78,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
         insertions: [
           RowInsertion(line: 0, content: .lines([lines[0]])),
           RowInsertion(line: 1, content: .lines([lines[2]])),
-        ], source: source))
+        ], sources: [source]))
     XCTAssertNotNil(surface.rows.wrap(ofLine: 0), "指す行の合計が上限以下なら本文も折り返す")
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "削除行も折り返す")
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 1), "2 つ目の区間の削除行も折り返す")
@@ -95,7 +95,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     let source = InsertedText()
     let lines = source.lines([long("w"), "gone"], style: 0)
     let rows = { (line: InsertedLine, source: InsertedText) in
-      SurfaceRows(insertions: [RowInsertion(line: 0, content: .lines([line]))], source: source)
+      SurfaceRows(insertions: [RowInsertion(line: 0, content: .lines([line]))], sources: [source])
     }
     surface.setPresentation(inline, rows: rows(lines[0], source))
     let wrapped = try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 0), "前提: 長い削除行は折り返す")
@@ -123,7 +123,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
       ], style: 0)
     let (a, b, c, x, y) = (removed[0], removed[1], removed[2], removed[3], removed[4])
     let rows = { (lines: [InsertedLine]) in
-      SurfaceRows(insertions: [RowInsertion(line: 1, content: .lines(lines))], source: source)
+      SurfaceRows(insertions: [RowInsertion(line: 1, content: .lines(lines))], sources: [source])
     }
     let placed = { (lines: [InsertedLine]) throws -> RowLayout in
       let opened = try self.open("one\ntwo\n", name: "a.txt", size: self.size)
@@ -163,7 +163,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     let top = surface.lineRow(of: surface.viewport.top)
     XCTAssertEqual(top, target, "前提: 削除行の 3 段目が先頭")
     let head = try XCTUnwrap(rows.wrap(of: top)).start(of: top.segment)
-    surface.viewStateDidChange(
+    surface.placeStateDidChange(
       size: CGSize(width: 340, height: size.height), scale: 2, visible: false)
     _ = surface.snapshot()
     let now = surface.lineRow(of: surface.viewport.top)

@@ -32,7 +32,7 @@ final class EditorPaneViewFilterTests: OrbeTestCase {
     let document = try tab.group.editor.open(a, as: .pinned)
     pumpMain(
       until: { tab.group.view.editor.tree.rows.contains { $0.name == "readme.md" } }, "ファイルの行が出る")
-    return Hosted(tab: tab, window: window, body: document.surface.responder)
+    return Hosted(tab: tab, window: window, body: document.surface.placeView)
   }
 
   /// 絞り込みの欄を押す（窓は `placeOffscreen` で並べておくこと）。

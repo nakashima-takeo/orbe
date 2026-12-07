@@ -16,10 +16,10 @@ struct EditorFaceRoot: View {
   }
 }
 
-/// pane の本体の種類——文書（文書の面）・差分の並び（面の並び）・PR の概要（PR の画面で差分の並びが無いとき）・空状態（Files と
+/// pane の本体の種類——文書（文書の並び）・差分の並び（面の並び）・PR の概要（PR の画面で差分の並びが無いとき）・空状態（Files と
 /// Changes）。本体の矩形・焦点の行き先・当たり・ファイル内検索の欄はこの種類で分かれる。
 enum EditorBody {
-  case document(EditorDocument)
+  case document(DocumentStack)
   case diff(EditorDiffList)
   case overview
   case empty

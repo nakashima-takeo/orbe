@@ -3,7 +3,7 @@ import OrbeEditorCore
 import SwiftUI
 
 /// エディター面の AppKit 側の根。骨の幾何——上のバー、その下に左の列（開いているとき）｜本体——を `layout()` が解き、
-/// SwiftUI の root（上のバー・左の列・本体が空のときの器・一覧の器）と本体（セッションが画面から導いた中身——文書のテキスト面か
+/// SwiftUI の root（上のバー・左の列・本体が空のときの器・一覧の器）と本体（セッションが画面から導いた中身——文書の並びか
 /// 差分の面の並び）を frame で置く。上のバーとその地のほかは 1 枚の view（`belowBar`）にまとめ、⌥ の
 /// 透かしの濃さはそこへ掛かる。地は chrome と同じ veil を、バーの分とバーより下の分に分けて塗る。
 ///
@@ -53,8 +53,12 @@ final class EditorPaneView: NSView {
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
   var watchedDiffList: EditorDiffList?
-  /// 開いた diff の行が左の列の一覧にまだ無い間の、その diff（行ができたら選択表示する）。
-  var diffAwaitingRow: EditorDiff.Key?
+  /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する）。
+  enum AwaitingRow {
+    case diff(EditorDiff.Key)
+    case list(DiffListID)
+  }
+  var diffAwaitingRow: AwaitingRow?
   /// 焦点を預かっている一覧の画面（Changes・PR。行が出たら一覧へ渡す。→ `holdListFocus`）。
   var heldListFocus: EditorScreen?
   /// ツリーの × を押した後の押し続けの守り（→ `closeFromTree`）。
@@ -265,7 +269,7 @@ final class EditorPaneView: NSView {
 
   /// 本体が文書なら、その文書（ファイル内検索・出現の強調・一致の地の相手）。
   var document: EditorDocument? {
-    if case .document(let document) = body { return document }
+    if case .document(let shown) = body { return shown.document }
     return nil
   }
 
@@ -313,10 +317,11 @@ final class EditorPaneView: NSView {
     refreshOpenMarks()
   }
 
-  /// 本体を置き換える 1 か所——前の本体を外し（文書の面は外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる）、
+  /// 本体を置き換える 1 か所——前の本体を外し（文書の並びは外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる）、
   /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、差分には今の見せ方の見え方を、見せる前に丸ごと載せる）。
-  /// 外す・見え方を載せる・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる（面は最後の姿で 1 回だけ
-  /// 折り返す）。
+  /// 文書の並びが差分から返されてまだ置いていない位置を持っていれば、見え方を載せた後に置く（行はコードの見え方の縦の
+  /// 並びで pt になる）。外す・見え方を載せる・位置を置く・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる
+  /// （面は最後の姿で 1 回だけ折り返す）。
   /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
   /// `prepareBodyIfVisible`）。検索を新しい文書に結び直し（同じ needle で敷き直すだけ）、文書が無くなれば欄は閉じる。
   /// 文書の知らせは、本体で編集する文書へ結び直す（→ `bindEditedDocument`）。
@@ -330,10 +335,11 @@ final class EditorPaneView: NSView {
       unbind(body)
       body = next
       switch next {
-      case .document(let document):
-        documentLook.apply(to: document.surface)
-        document.surface.host = self
-        installBody(document.surface.view)
+      case .document(let shown):
+        documentLook.apply(to: shown.document.surface)
+        shown.placeReturnedPosition()
+        shown.document.surface.host = self
+        installBody(shown.view)
       case .diff(let list):
         showDiff(list)
       case .overview, .empty: break
@@ -342,7 +348,7 @@ final class EditorPaneView: NSView {
     }
     if document == nil { closeSearch() }
     search.bind(document)
-    occurrences.bind(document)
+    occurrences.bind(document, focused: window?.firstResponder === focusTarget)
     bindEditedDocument()
     pushFindGround()
     refreshFace()
@@ -360,18 +366,18 @@ final class EditorPaneView: NSView {
     unbind(body)
     body = .empty
     search.bind(nil)
-    occurrences.bind(nil)
+    occurrences.bind(nil, focused: false)
     bindEditedDocument()
     updateDiffWatching()
   }
 
-  /// 本体を外す——文書の面は外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
+  /// 本体を外す——文書の並びは外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
   private func unbind(_ body: EditorBody) {
     switch body {
-    case .document(let document):
-      document.surface.view.removeFromSuperview()
-      document.surface.setHighlights([], for: .findMatch)
-      document.surface.setHighlights([], for: .currentFindMatch)
+    case .document(let shown):
+      shown.view.removeFromSuperview()
+      shown.document.surface.setHighlights([], for: .findMatch)
+      shown.document.surface.setHighlights([], for: .currentFindMatch)
     case .diff(let list):
       hideDiff(list)
     case .overview, .empty: break

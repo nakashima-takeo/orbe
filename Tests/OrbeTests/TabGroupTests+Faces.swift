@@ -17,7 +17,7 @@ extension TabGroupTests {
     return holdUntilTestEnds(window)
   }
 
-  /// エディター焦点中、タブ水準のキー（⌘E・⌘W・タブ切替）は window コマンドとして上位へ届く。
+  /// エディター焦点中、タブ水準のキー（⌘W・タブ切替）は window コマンドとして上位へ届く。
   func testEditorPaneForwardsTabLevelKeysAsWindowCommands() {
     let tab = TerminalTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []
@@ -25,11 +25,10 @@ extension TabGroupTests {
     hosted(tab)
     let pane = tab.group.view.editor
 
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("e")))
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("w")))
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("}", [.command, .shift])))
 
-    XCTAssertEqual(received, [.toggleEditorFace, .closeTab, .nextTab])
+    XCTAssertEqual(received, [.closeTab, .nextTab])
   }
 
   /// 端末固有の chrome キー（フォント）は消費して何も起こさず、両面のキーのうち ⌘F は面が取り（空状態では何も

@@ -187,6 +187,23 @@ final class LocalLoopbackHTTPServer: @unchecked Sendable {
     return boundPort
   }
 
+  /// 互いに重複しない未起動ポート番号を `count` 個確保して即閉じる。
+  static func reserveClosedPorts(_ count: Int) throws -> [UInt16] {
+    var fds: [Int32] = []
+    var ports: [UInt16] = []
+    fds.reserveCapacity(count)
+    ports.reserveCapacity(count)
+    defer {
+      for fd in fds { Darwin.close(fd) }
+    }
+    for _ in 0..<count {
+      let (fd, port) = try LoopbackListener.bindLoopback(port: 0, listenBacklog: nil)
+      fds.append(fd)
+      ports.append(port)
+    }
+    return ports
+  }
+
   func url(for path: String) -> URL {
     URL(string: "http://127.0.0.1:\(port)\(path)")!
   }

@@ -39,7 +39,7 @@ extension EditorPaneView {
     guard let responder = window?.firstResponder as? NSView, !focusIsInSearchPanel else {
       return nil
     }
-    if let document, responder === document.surface.responder {
+    if let document, responder === focusTarget {
       let selection = document.surface.selectedRange
       guard selection.length > 0,
         searchPlacedSelection?.isSelection(selection, in: document) != true
@@ -91,7 +91,9 @@ extension EditorPaneView {
       document.surface.selectedRange = range
       document.surface.reveal(range, policy: .center)
     }
-    if opening.focusesText { window?.makeFirstResponder(document.surface.responder) }
+    if opening.focusesText {
+      window?.makeFirstResponder(group.editor.documentStack(of: document).responder)
+    }
     pushFindGround()
   }
 

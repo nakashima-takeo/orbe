@@ -35,7 +35,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     }
     tab.group.editor.selectScreen(.files)
     if let document = tab.group.editor.activeDocument {
-      window.makeFirstResponder(document.surface.responder)
+      window.makeFirstResponder(document.surface.placeView)
     }
     return Hosted(tab: tab, window: window)
   }
@@ -104,7 +104,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   func testTheMarksShowOnTheButtonAndTheRows() throws {
     let hosted = try host(["a.txt", "b.txt"])
     let b = try XCTUnwrap(hosted.session.activeDocument)
-    b.surface.responder.perform(Selector(("insertText:")), with: "x")
+    b.surface.placeView.perform(Selector(("insertText:")), with: "x")
     XCTAssertEqual(file(hosted)?.mark, .unsaved)
     hosted.pane.toggleItemList()
     XCTAssertEqual(fileRow(hosted, 1)?.mark, .unsaved)
@@ -137,7 +137,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     hosted.itemList.perform(.enter)
     XCTAssertEqual(names(hosted), ["b.txt", "c.txt", "a.txt"])
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.placeView)
 
     hosted.pane.toggleItemList()
     hosted.itemList.perform(.enter)
@@ -155,7 +155,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     hosted.pane.shell.toggleItemList()
     hosted.pane.shell.toggleItemList()
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.placeView)
   }
 
   /// 行の × は、その文書を閉じ、一覧は開いたままでフォーカスも一覧に残る。今の文書を閉じると 1 つ前に使った文書が本体に出る。
@@ -183,7 +183,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   func testClosingAnUnsavedFileAsks() throws {
     let hosted = try host(["a.txt", "b.txt"])
     let a = try XCTUnwrap(hosted.session.documents.last)
-    a.surface.responder.perform(Selector(("insertText:")), with: "x")
+    a.surface.placeView.perform(Selector(("insertText:")), with: "x")
     hosted.pane.toggleItemList()
     try pressMark(hosted, row: 2)
     let sheet = try XCTUnwrap(hosted.window.attachedSheet, "確認が出る")
@@ -272,7 +272,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertTrue(hosted.itemList.isOpen)
     XCTAssertTrue(hosted.pane.performKeyEquivalent(with: commandP), "一覧にフォーカスがあっても効く")
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.placeView)
 
     hosted.pane.switchScreen(.changes)
     XCTAssertTrue(hosted.pane.performKeyEquivalent(with: commandP), "ボタンが無くてもキーは消費する")
@@ -296,7 +296,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     let preview = TestScratch.caseDir.appendingPathComponent("p.txt")
     try Data("needle".utf8).write(to: preview)
     let document = try hosted.session.open(preview, as: .preview)
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     XCTAssertEqual(file(hosted)?.isPreview, true)
     XCTAssertEqual(file(hosted)?.showsKeepOpenKey, false, "本文にフォーカスがある間は札なし")
 
@@ -305,12 +305,12 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertEqual(file(hosted)?.showsKeepOpenKey, false, "検索の入力欄にフォーカスがある間は札なし")
     hosted.window.makeFirstResponder(hosted.pane.searchResults.list)
     pumpMain(until: { self.file(hosted)?.showsKeepOpenKey == true }, "検索結果の列にフォーカスがある間は札あり")
-    hosted.window.makeFirstResponder(document.surface.responder)
+    hosted.window.makeFirstResponder(document.surface.placeView)
     pumpMain(until: { self.file(hosted)?.showsKeepOpenKey == false }, "本文へ戻ると札なし")
 
     hosted.pane.shell.keepOpen()
     XCTAssertNil(hosted.session.preview, "普通の文書になる")
     XCTAssertEqual(file(hosted)?.isPreview, false, "札とボタンが消える")
-    XCTAssertTrue(hosted.window.firstResponder === document.surface.responder, "フォーカスは動かない")
+    XCTAssertTrue(hosted.window.firstResponder === document.surface.placeView, "フォーカスは動かない")
   }
 }

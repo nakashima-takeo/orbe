@@ -95,7 +95,7 @@ final class EditorItemListTests: OrbeTestCase {
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
-    window.makeFirstResponder(document.surface.responder)
+    window.makeFirstResponder(document.surface.placeView)
     return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
   }
 
@@ -129,7 +129,7 @@ final class EditorItemListTests: OrbeTestCase {
     key(hosted, .enter)
     XCTAssertEqual(owner.commits, [AnyHashable(1)])
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder, "本文へ戻る")
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView, "本文へ戻る")
     XCTAssertTrue(hosted.pane.itemListHost.isHidden)
   }
 
@@ -193,6 +193,23 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertEqual(hosted.itemList.selection, AnyHashable(4))
   }
 
+  /// 行が 0 件の一覧は開かず、開いている間に 0 件へ変わったら閉じる。
+  func testAnEmptyItemListDoesNotOpenAndClosesWhenEmptied() throws {
+    let hosted = try host()
+    let owner = Owner(rows: Rows(count: 0), initial: nil)
+    hosted.itemList.open(owner)
+    XCTAssertFalse(hosted.itemList.isOpen, "0 行では開かない")
+
+    owner.rows = Rows(count: 3)
+    owner.initial = 1
+    hosted.itemList.open(owner)
+    XCTAssertTrue(hosted.itemList.isOpen)
+
+    owner.rows = Rows(count: 0)
+    hosted.itemList.contentDidChange()
+    XCTAssertFalse(hosted.itemList.isOpen, "開いている間に 0 行になったら閉じる")
+  }
+
   // MARK: - 閉じ方とフォーカス
 
   /// esc は閉じて本文へフォーカスを戻す。フォーカスが一覧の外へ移って閉じたときは、移った先から動かさない。
@@ -201,7 +218,7 @@ final class EditorItemListTests: OrbeTestCase {
     hosted.itemList.open(Owner(rows: Rows(count: 4)))
     key(hosted, .escape)
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
 
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
     hosted.tab.group.view.addSubview(outsider)
@@ -231,7 +248,7 @@ final class EditorItemListTests: OrbeTestCase {
     pane.isPeeking = false
     pane.pressWillArrive(.mouse(.leftMouseDown, at: outside, in: hosted.window))
     XCTAssertFalse(hosted.itemList.isOpen)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
   /// 上バーの項目ボタン座標の押下はボタン自身が露出していれば閉じないが、Z=2 オーバーレイが重なっているときは
@@ -253,7 +270,7 @@ final class EditorItemListTests: OrbeTestCase {
     hosted.window.contentView?.addSubview(overlay)
     pane.pressWillArrive(.mouse(.leftMouseDown, at: buttonPoint, in: hosted.window))
     XCTAssertFalse(hosted.itemList.isOpen, "Z=2 オーバーレイに覆われた項目ボタン座標の押下は閉じる")
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder)
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
   // MARK: - 性能

@@ -37,7 +37,7 @@ extension SurfacePairTests {
     let before = a.surface.rows.heights[0]
     try XCTUnwrap(stacks.last).keySurface = a.surface
     a.surface.focus(field)
-    a.surface.place.view.insertNewline(nil)
+    a.surface.placed.view.insertNewline(nil)
     XCTAssertGreaterThan(a.surface.rows.heights[0], before, "前提: 入力欄が伸びた")
     assertAligned(a, b, after: 11, "入力欄が伸びる")
 

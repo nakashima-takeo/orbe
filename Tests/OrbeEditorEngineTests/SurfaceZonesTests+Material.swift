@@ -44,7 +44,7 @@ extension SurfaceZonesTests {
     surface.setRows(self.zone(zone, at: 2))
     let look = { (color: NSColor) in
       InkColor(
-        color, appearance: surface.place.view.effectiveAppearance, space: surface.space,
+        color, appearance: surface.placed.view.effectiveAppearance, space: surface.space,
         scale: surface.scale)
     }
     let runs = try material(surface, zone).runs
@@ -83,7 +83,7 @@ extension SurfaceZonesTests {
       material.runs.first {
         $0.ink.color
           == FrameColor(
-            ink, appearance: surface.place.view.effectiveAppearance, space: surface.space)
+            ink, appearance: surface.placed.view.effectiveAppearance, space: surface.space)
       }?.xs[0] ?? -1
     }
     XCTAssertEqual(first(pushed, Self.red), first(bare, Self.red) + 4, accuracy: 1e-4, "行頭の余白で右へ")
@@ -157,7 +157,7 @@ extension SurfaceZonesTests {
       x: surface.surfaceLayout.text.minX + side / 2,
       y: top + CGFloat(visible) * (side + 4) + side / 2)
     XCTAssertGreaterThan(center.y, surface.config.topInset, "前提: 画像は見えている")
-    XCTAssertLessThan(center.y, surface.view.bounds.height)
+    XCTAssertLessThan(center.y, surface.placed.view.bounds.height)
     XCTAssertEqual(shot.rgb(center.x, center.y), [255, 0, 0], "見えている画像を描く")
   }
 
@@ -217,14 +217,14 @@ extension SurfaceZonesTests {
     surface.setRows(zone(thread, at: 4))
     surface.updateFocus(true)
     surface.focus(field)
-    surface.place.view.insertText("返信")
+    surface.placed.view.insertText("返信")
     let site = try XCTUnwrap(surface.fields["reply"])
     let caret = site.textRect(
       NSRange(location: field.text.length, length: 0), row: 0,
       try XCTUnwrap(site.editingEnvironment()), marked: nil)
     let point = CGPoint(x: caret.minX + 0.5, y: caret.midY)
     XCTAssertEqual(try pixelShot(opened).rgb(point.x, point.y), [255, 255, 255], "入力欄のキャレット")
-    surface.place.view.cancelOperation(nil)
+    surface.placed.view.cancelOperation(nil)
     XCTAssertNotEqual(try pixelShot(opened).rgb(point.x, point.y), [255, 255, 255], "主でなければ描かない")
   }
 
@@ -239,7 +239,7 @@ extension SurfaceZonesTests {
     surface.setRows(zone(thread, at: 4))
     surface.updateFocus(true)
     surface.focus(field)
-    surface.place.view.insertText(String(repeating: "long reply ", count: 40))
+    surface.placed.view.insertText(String(repeating: "long reply ", count: 40))
     _ = surface.snapshot()
     let site = try XCTUnwrap(surface.fields["reply"])
     XCTAssertGreaterThan(site.horizontal.x, 0, "前提: 長い 1 行で送られた")
@@ -258,7 +258,7 @@ extension SurfaceZonesTests {
     surface.setRows(zone(thread, at: 4))
     surface.updateFocus(true)
     surface.focus(field)
-    surface.place.view.insertText("返信")
+    surface.placed.view.insertText("返信")
     let site = try XCTUnwrap(surface.fields["reply"])
     surface.flush()
     XCTAssertEqual(surface.material.read().fields[site.serial]?.caret.blinks, true, "前提: 点滅する")

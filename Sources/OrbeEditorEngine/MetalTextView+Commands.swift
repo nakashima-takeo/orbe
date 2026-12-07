@@ -12,7 +12,7 @@ extension MetalTextView {
 
   /// 主の選べる文で選んでいる文（空なら nil）。
   var zoneSelectedText: String? {
-    place?.primary == .stackText ? place?.stack?.selectedText : surface?.zoneSelectedText
+    place?.primary == .stackText ? place?.stack.selectedText : surface?.zoneSelectedText
   }
 
   /// コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
@@ -82,12 +82,11 @@ extension MetalTextView {
 
   // MARK: - スクロールだけ
 
-  /// スクロールだけのキー（選べる文が主の間は効かない）。受けるのは、面自身の置き場では面、面の並びでは並び
-  /// （キーの行き先の面の有無と位置に依らず、並びを今の位置から動かす）。
-  private func scroll(_ body: (any ScrollKeyTarget) -> Void) {
+  /// スクロールだけのキー（選べる文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
+  /// 並びを今の位置から動かす）。
+  private func scroll(_ body: (MetalSurfaceStack) -> Void) {
     guard let place, !zoneTextIsPrimary else { return }
-    guard let target: any ScrollKeyTarget = place.stack ?? surface else { return }
-    place.inputScope { body(target) }
+    place.inputScope { body(place.stack) }
   }
 
   override func scrollPageUp(_ sender: Any?) { scroll { $0.scrollPages(-1) } }
@@ -106,8 +105,8 @@ extension MetalTextView {
 
   /// 全部を選ぶ（主が選べる文なら、そのまとまり全体）。
   override func selectAll(_ sender: Any?) {
-    if let place, let stack = place.stack, place.primary == .stackText {
-      return place.inputScope { stack.selectAllText() }
+    if let place, place.primary == .stackText {
+      return place.inputScope { place.stack.selectAllText() }
     }
     guard let surface, surface.primary == .zoneText else { return run(.selectAll) }
     surface.inputScope { surface.selectAllZoneText() }
@@ -261,15 +260,3 @@ extension MetalTextView: NSMenuItemValidation {
     }
   }
 }
-
-/// スクロールだけのキーの受け手。
-@MainActor
-protocol ScrollKeyTarget: AnyObject {
-  func scrollPages(_ pages: Int)
-  func scrollLines(_ lines: Int)
-  func scrollToDocumentEdge(end: Bool)
-}
-
-extension MetalTextSurface: ScrollKeyTarget {}
-
-extension MetalSurfaceStack: ScrollKeyTarget {}

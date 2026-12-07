@@ -12,7 +12,7 @@ import XCTest
 /// 新しい根の diff を開く。行の ＋ を同じ位置で続けて押すと、次の行が次々にステージされる。未追跡の行を破棄した直後の
 /// コミットは、その破棄を数える。
 ///
-/// 壊れると何が起きるか。「ステージされている変更」の行で作業ツリーの diff が開き、コミットする中身と違うものを見て確かめた
+/// 壊れると何が起きるか。「ステージ済み」の行で作業ツリーの diff が開き、コミットする中身と違うものを見て確かめた
 /// ことになる。追跡中のファイルの編集が、確認なしに、または確認で ↵ を 1 回押しただけで消え、戻せない。未追跡の行を破棄して
 /// すぐ ↵ を打つと、自分の破棄のせいで「表示と食い違う」と断られる。同期のボタンに先行がある間に欄で ⌘↵ を打つと、同期が走る。⇧↵ の改行がコミットを起こす・↵ が
 /// 改行を入れて押せないことに気づかない・⌃↵ が見えない字をメッセージに入れる。改行しても欄が伸びず、打った行が見えない。タイ文字の欄が 10 行分の手前で止まる。
@@ -31,7 +31,7 @@ final class SourceControlPaneTests: OrbeTestCase {
     @MainActor var scm: ScmPanel { pane.scm }
   }
 
-  /// 「ステージされている変更」の行はステージ済みの diff を、「変更」の行は作業ツリーの diff を、Changes の diff として開く
+  /// 「ステージ済み」の行はステージ済みの diff を、「変更」の行は作業ツリーの diff を、Changes の diff として開く
   /// （前の diff と入れ替わり、Changes の画面を選ぶ）。
   func testRowsOpenTheDiffOfTheirSectionAsTheChangesDiff() throws {
     let repo = try TempGitRepo()
@@ -333,6 +333,16 @@ extension SourceControlPaneTests {
   }
 
   func row(_ hosted: Hosted, _ section: ScmSection, _ path: String) throws -> Int {
-    try XCTUnwrap(hosted.scm.layout.index[ScmRowID(section: section, path: path)])
+    try XCTUnwrap(hosted.scm.layout.index[.file(section, path)])
+  }
+
+  /// ソース管理パネルの絞り込みの欄（Changes の画面の左の列の、ただ 1 つの入力欄）。
+  func scmFilterField(_ hosted: Hosted) throws -> NSView {
+    func fields(in view: NSView) -> [NSView] {
+      (view is EditorTextField.Field ? [view] : []) + view.subviews.flatMap(fields(in:))
+    }
+    let found = fields(in: hosted.pane.sideHost)
+    XCTAssertEqual(found.count, 1, "前提: 左の列の入力欄は絞り込みの欄だけ")
+    return try XCTUnwrap(found.first)
   }
 }

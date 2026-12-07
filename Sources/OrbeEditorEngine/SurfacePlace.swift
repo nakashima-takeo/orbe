@@ -3,11 +3,9 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// 置き場（main 側）——面が載って描かれる先。view・描画先と刻み・スクロールの箱・出す 1 か所を 1 つずつ持ち、載っている面を
-/// 1 コマに描く。面は大きさ・倍率・色空間・外観・見えているか・焦点・位置と範囲を、載っている置き場から受ける。
-///
-/// 載せるものの決め方は 2 通り——面 1 枚を view の全体に載せる（面自身の置き場。面は作られたときに持つ）か、面の並びの
-/// 区画の列を上から積む（→ `MetalSurfaceStack`）。view・Metal の層・表示の刻みは、view が初めて要るときに作る。
+/// 置き場（main 側）——面の並び（→ `MetalSurfaceStack`）が持ち、並びの区画の列を上から積んで描く先。view・描画先と刻み・
+/// スクロールの箱・出す 1 か所を 1 つずつ持ち、載っている面を 1 コマに描く。面は大きさ・倍率・色空間・外観・見えているか・
+/// 焦点・位置と範囲を、載っている置き場から受ける。view・Metal の層・表示の刻みは、view が初めて要るときに作る。
 @MainActor
 final class SurfacePlace {
   /// 主を持つもの——キーの行き先の面か、面の並びが描く絵の文か。
@@ -18,11 +16,9 @@ final class SurfacePlace {
 
   let id: Int
   let scroll: ScrollBox
-  /// 全体に載っている面（面自身の置き場は面が持つので、面を弱く持つ）。
-  private(set) weak var surface: MetalTextSurface?
-  /// 面の並び（面の並びの置き場は並びが持つ）と、置き場の箱。
-  private(set) weak var stack: MetalSurfaceStack?
-  let box: PlaceBox?
+  /// 置き場を持つ面の並びと、置き場の箱。
+  unowned let stack: MetalSurfaceStack
+  let box = PlaceBox()
   private var loadedView: MetalTextView?
   /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
   var inputDepth = 0
@@ -33,23 +29,12 @@ final class SurfacePlace {
   private(set) var primary = Primary.keySurface
   private var hasDisplayLink = false
 
-  /// 面 `surface` 自身の置き場。
-  convenience init(surface: MetalTextSurface) {
-    self.init(surface: surface, stack: nil)
-  }
-
   /// 面の並び `stack` の置き場。
-  convenience init(stack: MetalSurfaceStack) {
-    self.init(surface: nil, stack: stack)
-  }
-
-  private init(surface: MetalTextSurface?, stack: MetalSurfaceStack?) {
+  init(stack: MetalSurfaceStack) {
     id = RenderIDs.next()
     scroll = ScrollBox()
-    self.surface = surface
     self.stack = stack
-    let box = stack.map { _ in PlaceBox() }
-    self.box = box
+    let box = box
     let id = id
     let scroll = scroll
     let notify: @Sendable () -> Void = { [weak self] in
@@ -57,10 +42,8 @@ final class SurfacePlace {
         MainActor.assumeIsolated { self?.scrollDidAdvance() }
       }
     }
-    let surfaceID = surface?.id
     RenderThread.shared.perform { renderer in
-      renderer.attachPlace(id: id, scroll: scroll, stack: box, notify: notify)
-      if let surfaceID { renderer.mount(surfaceID, on: id) }
+      renderer.attachPlace(id: id, scroll: scroll, box: box, notify: notify)
     }
   }
 
@@ -70,13 +53,10 @@ final class SurfacePlace {
   }
 
   /// 載っている面。
-  var surfaces: [MetalTextSurface] { stack?.mounted ?? surface.map { [$0] } ?? [] }
+  var surfaces: [MetalTextSurface] { stack.mounted }
 
-  /// キーと IME の行き先の面（面の並びでは並びが持つ。行き先が無ければ nil）。
-  var keySurface: MetalTextSurface? {
-    if let stack { return stack.keySurfaceIfMounted }
-    return surface
-  }
+  /// キーと IME の行き先の面（並びが持つ。行き先が無ければ nil）。
+  var keySurface: MetalTextSurface? { stack.keySurfaceIfMounted }
 
   /// 主を持つ面——キーと IME とコマンドが効く面（並びの絵の文が主を持つ間は nil）。
   var primarySurface: MetalTextSurface? {
@@ -86,7 +66,7 @@ final class SurfacePlace {
   /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、その面の
   /// 絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせる。
   func stackTextDidTakePrimary() {
-    guard stack != nil, primary != .stackText else { return }
+    guard primary != .stackText else { return }
     if let key = keySurface {
       key.primarySite?.editor.finishComposition(.commit)
       if key.primary == .zoneText { key.setPrimary(.body) }
@@ -100,29 +80,24 @@ final class SurfacePlace {
   func returnPrimaryToKeySurface() {
     guard primary == .stackText else { return }
     primary = .keySurface
-    stack?.clearTextSelection()
+    stack.clearTextSelection()
     keySurface?.updateFocus(isFocused)
   }
 
-  /// 点（view の座標）の下の面——全体に載っている面か、並びの点の下の区画の面。
-  func surface(at point: CGPoint) -> MetalTextSurface? {
-    if let stack { return stack.surface(at: point) }
-    return surface
-  }
+  /// 点（view の座標）の下の区画の面。
+  func surface(at point: CGPoint) -> MetalTextSurface? { stack.surface(at: point) }
 
-  /// 面 `surface` の描く矩形の左上（view の座標。面の並びの左右の面の区画の右の面は、境の線の右）。
+  /// 面 `surface` の描く矩形の左上（view の座標。左右の面の区画の右の面は、境の線の右）。
   func origin(of surface: MetalTextSurface) -> CGPoint {
-    guard let stack else { return .zero }
-    return CGPoint(x: stack.frame(of: surface).x, y: 0)
+    CGPoint(x: stack.frame(of: surface).x, y: 0)
   }
 
-  /// 面 `surface` の点の下の行き先 `target` を押した。面の並びでは、本文・入力欄・絵の差し込みの選べる文とほかに当たらない
-  /// 所を押せば、その面がキーの行き先になる。
+  /// 面 `surface` の点の下の行き先 `target` を押した。本文・入力欄・絵の差し込みの選べる文と、ほかに当たらない所を押せば、
+  /// その面がキーの行き先になる。
   func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
-    guard let stack else { return }
     switch target {
     case .body, .field, .zoneText, .zoneSpace: stack.makeKey(surface)
-    case .button, .leadingMark, .foldBand: break
+    case .button, .leadingMark, .foldBand, .rowBand: break
     }
   }
 
@@ -147,30 +122,29 @@ final class SurfacePlace {
   }
 
   /// 色を解く外観（view が無ければアプリの外観）。
-  var appearance: NSAppearance {
-    loadedView?.effectiveAppearance ?? NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
+  var appearance: NSAppearance { loadedView?.effectiveAppearance ?? Self.applicationAppearance }
+
+  /// アプリの外観。
+  static var applicationAppearance: NSAppearance {
+    NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
   }
 
   /// view の大きさ・倍率・描く色空間・見えているかが変わった。
   func viewStateDidChange(size: CGSize, scale: CGFloat, space: CGColorSpace, visible: Bool) {
-    surface?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
-    stack?.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
+    stack.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
   }
 
   /// 焦点（first responder で、窓が key）が変わりうる。並びでは、主を持つキーの行き先の面だけが焦点のある姿になる。
   func updateFocus(_ focused: Bool) {
     isFocused = focused
-    surface?.updateFocus(focused)
-    if let stack {
-      let holder = primarySurface
-      for surface in stack.mounted { surface.updateFocus(focused && surface === holder) }
-      stack.textSelectionFocusDidChange()
-    }
+    let holder = primarySurface
+    for surface in stack.mounted { surface.updateFocus(focused && surface === holder) }
+    stack.textSelectionFocusDidChange()
   }
 
   func appearanceDidChange() {
     for surface in surfaces { surface.appearanceDidChange() }
-    stack?.appearanceDidChange()
+    stack.appearanceDidChange()
   }
 
   func setCaretBlinks(_ blinks: Bool) {
@@ -191,9 +165,9 @@ final class SurfacePlace {
     }
   }
 
-  /// 俯瞰の上の区画（面が俯瞰を描いていなければ nil）。
-  func overviewArea(at point: CGPoint) -> OverviewPointer.Area? {
-    surface?.overviewArea(at: point)
+  /// 俯瞰を描く面——文書の形の並びに載っている面（無ければ nil）。
+  var overviewSurface: MetalTextSurface? {
+    stack.overview == .document ? stack.mounted.first : nil
   }
 
   // MARK: - スクロール
@@ -202,10 +176,7 @@ final class SurfacePlace {
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    if let stack { return stack.scrollState(of: surface, at: t) }
-    return scroll.peek(
-      at: t, shift: surface.pending.shift, limits: surface.pending.limits,
-      place: surface.transaction?.scrollTo ?? surface.pending.position)
+    stack.scrollState(of: surface, at: t)
   }
 
   /// 指のスクロールの始まりと終わりを IME にも知らせる（候補窓・音声入力の印をスクロールの間は隠し、終わりで置き直す）。
@@ -225,16 +196,16 @@ final class SurfacePlace {
   /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
   func scroll(_ input: ScrollInput) {
     inputScope {
-      if stack?.pendingPosition != nil || stack?.isDirty == true
-        || surfaces.contains(where: { $0.pending.position != nil || $0.pending.limits != nil })
+      if stack.pendingPosition != nil || stack.isDirty
+        || surfaces.contains(where: { $0.pending.limits != nil })
       {
         flush()
       }
       guard scroll.apply(input) else { return }
-      stack?.glideTarget = nil
+      stack.glideTarget = nil
       wake()
       for surface in surfaces { surface.refreshViewport() }
-      stack?.refreshSections()
+      stack.refreshSections()
     }
   }
 
@@ -242,7 +213,7 @@ final class SurfacePlace {
   /// 変換していれば、候補窓を新しい送りに付いてこさせる。
   func scrollDidAdvance() {
     for surface in surfaces { surface.refreshViewport() }
-    stack?.refreshSections()
+    stack.refreshSections()
     for surface in surfaces {
       if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
         site.inputMethodCoordinatesDidChange()

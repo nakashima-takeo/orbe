@@ -25,12 +25,13 @@ final class EditingSite {
   let serial: Int
   private(set) lazy var editor = SurfaceEditor(site: self)
   /// 入力の文脈（場ごとに 1 つ——macOS の入力ソースの書類ごとの切り替えが場ごとに効く）。置き場の view は主の場の文脈を
-  /// 返す。受け手は面が載っている置き場の view で、面が置き場を替えると作り直す（→ `placeDidChange`）。テストは偽の IME
-  /// に差し替える。
+  /// 返す。受け手は面が載っている置き場の view で、面が置き場を替えると作り直す（→ `placeDidChange`）。載っていない面は
+  /// 文脈を持たない（nil）。テストは偽の IME に差し替える。
   var inputContext: NSTextInputContext? {
     get {
       if let madeInputContext { return madeInputContext }
-      let made = NSTextInputContext(client: surface.place.view)
+      guard let view = surface.place?.view else { return nil }
+      let made = NSTextInputContext(client: view)
       madeInputContext = .some(made)
       return made
     }
@@ -54,7 +55,7 @@ final class EditingSite {
   /// 入力欄の場の外観で解いた色（外観が変われば解き直す）。
   var palette: FieldPalette?
   /// 文を編集できるか（本文の場だけが読むだけになれる——入力欄の場はいつも編集できる）。読むだけの場では、文を変える
-  /// コマンドと IME は編集係の入口で、undo / redo は面の view の入口で止め、文の丸ごとの置き換えは undo に載せない。
+  /// コマンドと IME は編集係の入口で、undo / redo は並びの view の入口で止め、文の丸ごとの置き換えは undo に載せない。
   var isEditable = true
   private let fieldStops: LineStopsCache?
   /// 入力欄の場のタブの桁と刻み（既定の字下げの桁 × 入力欄の字体の空白）。

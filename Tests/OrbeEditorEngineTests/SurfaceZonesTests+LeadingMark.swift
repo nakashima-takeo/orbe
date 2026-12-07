@@ -71,7 +71,7 @@ extension SurfaceZonesTests {
         spans: [
           LineSpan(line: 0), LineSpan(line: 3, markGroup: 0), LineSpan(line: 8),
           LineSpan(line: 9, markGroup: 1), LineSpan(line: 12),
-        ], source: source, leadingMarkTarget: target))
+        ], sources: [source], leadingMarkTarget: target))
     return Marked(opened: opened, target: target, thread: thread)
   }
 
@@ -132,7 +132,7 @@ extension SurfaceZonesTests {
     surface.hover(at: rowPoint(surface, row: 4))
     shot = try pixelShot(setup.opened)
     XCTAssertEqual(shot.rgb(12, rowPoint(surface, row: 4).y), [0, 255, 0], "頭の列の絵")
-    surface.place.view.appearance = NSAppearance(named: .aqua)
+    surface.placed.view.appearance = NSAppearance(named: .aqua)
     surface.hover(at: rowPoint(surface, row: 4))
     shot = try pixelShot(setup.opened)
     XCTAssertEqual(shot.rgb(12, rowPoint(surface, row: 4).y), [255, 0, 255], "明るい外観の絵")
@@ -231,7 +231,7 @@ extension SurfaceZonesTests {
     surface.setRows(
       SurfaceRows(
         insertions: [RowInsertion(line: lineCount, content: .lines(inserted))],
-        spans: [LineSpan(line: 0), LineSpan(line: lineCount - 2, markGroup: 0)], source: source,
+        spans: [LineSpan(line: 0), LineSpan(line: lineCount - 2, markGroup: 0)], sources: [source],
         leadingMarkTarget: target))
     let blank = CGPoint(x: 200, y: surface.size.height - 10)
     XCTAssertGreaterThan(
@@ -275,13 +275,13 @@ extension SurfaceZonesTests {
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.answersAsKey = true
-    window.contentView = surface.view
-    surface.viewStateDidChange(size: CGSize(width: 600, height: 400), scale: 2, visible: false)
+    window.contentView = surface.placed.view
+    surface.placeStateDidChange(size: CGSize(width: 600, height: 400), scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
     surface.setPresentation(Self.presentation, rows: SurfaceRows())
     let markable = [LineSpan(line: 0, markGroup: 0)]
     surface.setRows(SurfaceRows(spans: markable))
-    window.pointer = surface.place.view.convert(rowPoint(surface, row: 4), to: nil)
+    window.pointer = surface.placed.view.convert(rowPoint(surface, row: 4), to: nil)
     surface.refreshPointer()
     XCTAssertEqual(surface.drawn.leadingMark?.hover, .document(4), "前提: ポインタの下の行に絵が出る")
     surface.scroll(to: RowPosition(line: 2))
@@ -301,19 +301,19 @@ extension SurfaceZonesTests {
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.answersAsKey = true
-    window.contentView = surface.view
-    surface.viewStateDidChange(size: size, scale: 2, visible: false)
+    window.contentView = surface.placed.view
+    surface.placeStateDidChange(size: size, scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
     surface.setPresentation(
       Self.presentation,
       rows:
         SurfaceRows(spans: [LineSpan(line: 0, markGroup: 0)], leadingMarkTarget: MarkRecorder()))
-    let pointer = surface.place.view.pointer
+    let pointer = surface.placed.view.pointer
 
     try mouse(opened, .leftMouseDown, at: rowPoint(surface, row: 2, x: 12))
     let held = rowPoint(surface, row: 5)
     try mouse(opened, .leftMouseDragged, at: held)
-    window.pointer = surface.place.view.convert(held, to: nil)
+    window.pointer = surface.placed.view.convert(held, to: nil)
     surface.scroll(to: RowPosition(line: 3))
     XCTAssertEqual(
       surface.drawn.leadingMark?.range?.last, .document(8), "ポインタを置いたままのスクロール")
@@ -323,7 +323,7 @@ extension SurfaceZonesTests {
       lineCount: 80)
     guard case .document(let shown) = bottom?.row else { return XCTFail("前提: 下端の行") }
     let below = CGPoint(x: 12, y: size.height + 20)
-    window.pointer = surface.place.view.convert(below, to: nil)
+    window.pointer = surface.placed.view.convert(below, to: nil)
     try mouse(opened, .leftMouseDragged, at: below)
     XCTAssertTrue(pointer.isAutoscrolling)
     pointer.frame(now: 10)

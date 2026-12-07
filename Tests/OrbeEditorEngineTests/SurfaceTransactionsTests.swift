@@ -30,10 +30,10 @@ final class SurfaceTransactionsTests: EngineTestCase {
     let before = surface.viewport
     var seen: [CGFloat] = []
     transactMetalTextSurfaces {
-      surface.viewStateDidChange(size: CGSize(width: 400, height: 150), scale: 2, visible: false)
+      surface.placeStateDidChange(size: CGSize(width: 400, height: 150), scale: 2, visible: false)
       XCTAssertEqual(surface.viewport, before, "まとめた操作の中では、見えている範囲は確定の前の値")
       transactMetalTextSurfaces {
-        surface.viewStateDidChange(size: CGSize(width: 400, height: 600), scale: 2, visible: false)
+        surface.placeStateDidChange(size: CGSize(width: 400, height: 600), scale: 2, visible: false)
       } then: {
         seen.append(surface.viewport.visibleLines)
       }
@@ -49,19 +49,20 @@ final class SurfaceTransactionsTests: EngineTestCase {
   /// まとめた操作の中で幅を 2 回変えても、全部の行の折り返しは 1 回——縦の並びの版は、別々に確定したときより少なく進む。
   func testABatchWrapsAllLinesOnce() throws {
     let text = rows(50, width: 200)
-    let separate = try open(text, size: size).surface
-    let batched = try open(text, size: size).surface
+    let separateOpened = try open(text, size: size)
+    let batchedOpened = try open(text, size: size)
+    let (separate, batched) = (separateOpened.surface, batchedOpened.surface)
     let widths: [CGFloat] = [360, 300]
     var version = separate.rows.version
     for width in widths {
-      separate.viewStateDidChange(
+      separate.placeStateDidChange(
         size: CGSize(width: width, height: 300), scale: 2, visible: false)
     }
     let apart = separate.rows.version - version
     version = batched.rows.version
     transactMetalTextSurfaces {
       for width in widths {
-        batched.viewStateDidChange(
+        batched.placeStateDidChange(
           size: CGSize(width: width, height: 300), scale: 2, visible: false)
       }
     }

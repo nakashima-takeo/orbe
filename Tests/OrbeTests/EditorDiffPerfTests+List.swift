@@ -49,10 +49,11 @@ extension EditorDiffPerfTests {
     let open = try mainTime {
       let list = try EditorDiffList(
         shape: .files, files: keys, surfaces: surfaces,
+        documentStack: { editor.documentStack(of: $0) },
         makeDiff: { key in
           EditorDiff(id: key, source: ListPerfSource(texts), surfaces: surfaces)
         })
-      editor.setDiffList(list, on: .changes)
+      editor.changesHeldList = (.section(.staged), list)
       editor.onChange?()
       pane.layoutSubtreeIfNeeded()
       pumpMain(until: { Self.visibleReady(list) }, timeout: 60, "\(count) files: 見えている区画が出る")

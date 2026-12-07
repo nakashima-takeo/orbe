@@ -2,8 +2,8 @@ import AppKit
 import Metal
 import simd
 
-/// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマーと、載っている面の
-/// 持ち物（→ `SurfaceSlot`）。
+/// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマー。置き場は面の並びの
+/// もので、載っている面の持ち物は面ごとに在る（→ `SurfaceSlot`）。
 final class PlaceSlot {
   let id: Int
   let scroll: ScrollBox
@@ -13,11 +13,9 @@ final class PlaceSlot {
   var target: FrameTarget?
   var clock: FrameClock?
   let recorder = FrameRecorder()
-  /// 全体に載っている面（面自身の置き場）。
-  var surface: SurfaceSlot?
-  /// 面の並びの置き場の箱（面の並びの置き場だけ）。
-  let stack: PlaceBox?
-  /// 最後に描いたコマの置き場の材料の版と、描いた面（面の並びの置き場だけ）。
+  /// 置き場の箱。
+  let box: PlaceBox
+  /// 最後に描いたコマの置き場の材料の版と、描いた面。
   var drawnPlace = -1
   var drawnSurfaces: [Int] = []
   /// 出したコマのうち、まだ画面に出ていない（present も破棄もされていない）数。
@@ -43,10 +41,10 @@ final class PlaceSlot {
   let motion = OverviewMotion()
   private var pictureResources: ZoneResources?
 
-  init(id: Int, scroll: ScrollBox, stack: PlaceBox?, notify: @escaping @Sendable () -> Void) {
+  init(id: Int, scroll: ScrollBox, box: PlaceBox, notify: @escaping @Sendable () -> Void) {
     self.id = id
     self.scroll = scroll
-    self.stack = stack
+    self.box = box
     self.notify = notify
   }
 
@@ -56,15 +54,5 @@ final class PlaceSlot {
     let resources = ZoneResources(device: device)
     pictureResources = resources
     return resources
-  }
-
-  /// 全体に載っている面 `slot` の材料を引き取り、まだ受け取っていない変わった行と打鍵を受け取る。スクロールの箱は、
-  /// 引き取った版より前の材料に組む位置を捨てる。
-  func take(_ slot: SurfaceSlot) -> FrameMaterial {
-    let material = slot.material.take()
-    scroll.taken(material: material.revision)
-    slot.receive(material)
-    keystrokes += material.keystrokes
-    return material
   }
 }

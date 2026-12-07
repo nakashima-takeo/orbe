@@ -23,7 +23,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
       ], on: opened)
     XCTAssertEqual(text(opened.document), "let a = 仮名\n")
     XCTAssertEqual(opened.surface.caretLocation, 10)
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "let a = \n", "確定は 1 回の undo で戻り、読みは履歴に出ない")
     XCTAssertFalse(undo.canUndo)
@@ -50,11 +50,11 @@ final class SurfaceInputMethodTests: EngineTestCase {
     try key(opened, "k")
     XCTAssertEqual(opened.surface.drawn.revision, revision + 1, "描く材料は打鍵の後の 1 回")
     XCTAssertEqual(text(opened.document), "abかき")
-    XCTAssertEqual(opened.surface.place.view.markedRange(), NSRange(location: 3, length: 1))
+    XCTAssertEqual(opened.surface.placed.view.markedRange(), NSRange(location: 3, length: 1))
     context.onEvent = nil
     replay([.insert("木")], on: opened)
     XCTAssertEqual(text(opened.document), "abか木")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "", "確定は前後の打鍵と同じまとまり")
     assertUndoRoundTrip(opened, first: "", last: "abか木")
@@ -69,9 +69,9 @@ final class SurfaceInputMethodTests: EngineTestCase {
     opened.surface.selectedRange = NSRange(location: 1, length: 0)
     replay([.mark("x\ny", selected: NSRange(location: 3, length: 0))], on: opened)
     XCTAssertEqual(text(opened.document), "ax\r\ny\r\n")
-    XCTAssertEqual(opened.surface.place.view.markedRange(), NSRange(location: 1, length: 4))
+    XCTAssertEqual(opened.surface.placed.view.markedRange(), NSRange(location: 1, length: 4))
     XCTAssertEqual(
-      opened.surface.place.view.selectedRange(), NSRange(location: 5, length: 0), "y の後")
+      opened.surface.placed.view.selectedRange(), NSRange(location: 5, length: 0), "y の後")
     replay([.insert("p\nq")], on: opened)
     XCTAssertEqual(text(opened.document), "ap\r\nq\r\n")
   }
@@ -88,7 +88,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
         .mark("漢字", selected: NSRange(location: 0, length: 2)), .insert("漢字"),
       ], on: opened)
     XCTAssertEqual(text(opened.document), "漢字")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "かんじ", "再変換だけが戻る")
     undo.undo()
@@ -104,7 +104,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
     replay([.insert("é", replacement: NSRange(location: 3, length: 1))], on: opened)
     XCTAssertEqual(text(opened.document), "café")
     XCTAssertEqual(opened.surface.caretLocation, 4)
-    try XCTUnwrap(opened.surface.place.view.undoManager).undo()
+    try XCTUnwrap(opened.surface.placed.view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "cafe")
   }
 
@@ -115,14 +115,14 @@ final class SurfaceInputMethodTests: EngineTestCase {
     let context = fakeInputMethod(opened)
     type(opened, "ab")
     replay([.mark("か")], on: opened)
-    opened.surface.place.view.undo(nil)
+    opened.surface.placed.view.undo(nil)
     XCTAssertEqual(text(opened.document), "ab", "変換だけが消える")
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
     XCTAssertEqual(context.discards, 1, "IME にも古い未確定を捨てさせる")
     replay([.mark("き")], on: opened)
-    opened.surface.place.view.redo(nil)
+    opened.surface.placed.view.redo(nil)
     XCTAssertEqual(text(opened.document), "ab")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "", "履歴は変換の前のまま")
   }
@@ -135,8 +135,8 @@ final class SurfaceInputMethodTests: EngineTestCase {
     replay([.mark("あ")], on: opened)
     opened.surface.replaceAll(with: "b\n")
     XCTAssertEqual(text(opened.document), "b\n")
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
-    try XCTUnwrap(opened.surface.place.view.undoManager).undo()
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
+    try XCTUnwrap(opened.surface.placed.view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "a\n", "読みは履歴に残らない")
   }
 
@@ -149,7 +149,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
     let surface = opened.surface
     opened.document.onSelectionChange = { notified.append(surface.selectedRange) }
     replay([.mark("かなかな", selected: NSRange(location: 0, length: 2))], on: opened)
-    XCTAssertEqual(opened.surface.place.view.selectedRange(), NSRange(location: 0, length: 2))
+    XCTAssertEqual(opened.surface.placed.view.selectedRange(), NSRange(location: 0, length: 2))
     XCTAssertEqual(notified, [NSRange(location: 4, length: 0)])
     XCTAssertEqual(opened.surface.drawn.caret.carets, [], "文節を選んでいる間は主のキャレットを描かない")
     replay([.mark("かなかな", selected: NSRange(location: 1, length: 0))], on: opened)
@@ -162,7 +162,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
     let opened = try open("ab\n")
     _ = host(opened)
     let context = fakeInputMethod(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let key = try XCTUnwrap(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
@@ -196,7 +196,7 @@ final class SurfaceInputMethodTests: EngineTestCase {
   /// 自動修正・置換・予測入力・Writing Tools は働かない。
   func testSubstitutionsAndPredictionsAreOff() throws {
     let opened = try open("")
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     for trait in [
       view.autocorrectionType, view.spellCheckingType, view.grammarCheckingType,
       view.smartQuotesType,

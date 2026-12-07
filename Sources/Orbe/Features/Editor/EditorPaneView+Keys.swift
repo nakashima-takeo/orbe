@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 焦点とキー。焦点の行き先は本体の面（文書の面・差分の面の並び）、面が無ければ pane 自身。
+/// 焦点とキー。焦点の行き先は本体の並び（文書の並び・差分の面の並び）、面が無ければ pane 自身。
 /// chrome キーは first responder が自分か配下のときだけ先取りする。
 extension EditorPaneView {
   /// first responder が自分か配下にあるか。
@@ -16,11 +16,11 @@ extension EditorPaneView {
     focusIsInside && !focusIsInSidebar && !focusIsInItemList && !focusIsInDock && !focusIsInConfirm
   }
 
-  /// 焦点の行き先。文書の本体ならそのテキスト面、差分の本体なら面の並び（キーはその行き先の面が受ける）、面が無ければ
+  /// 焦点の行き先。文書の本体なら文書の並び、差分の本体なら差分の面の並び（キーはその行き先の面が受ける）、面が無ければ
   /// （概要・空を含む）自分。
   var focusTarget: NSView {
     switch body {
-    case .document(let document): document.surface.responder
+    case .document(let shown): shown.responder
     case .diff(let list): list.stack.responder
     case .overview, .empty: self
     }
@@ -92,7 +92,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（⌘E・タブの切り替えなど）は今までどおり連経由で上位へ
+  /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（タブの切り替え・⌘W など）は今までどおり連経由で上位へ
   /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘⇧B・⌘P）と、
   /// 端末のキー・ブラウザのキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。

@@ -87,9 +87,9 @@ extension FramePerfTests {
       load?.invalidate()
       load = nil
     }
-    let ticks = driver.ticks(right.surface.place.id)
+    let ticks = driver.ticks(right.surface.placed.id)
     RunLoop.main.run(until: Date().addingTimeInterval(1))
-    let wakes = driver.ticks(right.surface.place.id) - ticks
+    let wakes = driver.ticks(right.surface.placed.id) - ticks
     print("PERF-FRAMES 1MB pr side idle-wakes/s", wakes)
     XCTAssertEqual(wakes, 0, "止まっている間は描画スレッドを起こさない")
   }
@@ -110,7 +110,7 @@ extension FramePerfTests {
     surface.isEditable = false
     surface.scroll(to: RowPosition(line: opened.document.text.lineCount / 2))
     waitUntilIdle(surface)
-    let window = try XCTUnwrap(surface.view.window as? PointerWindow)
+    let window = try XCTUnwrap(surface.placed.view.window as? PointerWindow)
     var points: [CGPoint] = []
     var y: CGFloat = 40
     var step: CGFloat = 3
@@ -143,7 +143,7 @@ extension FramePerfTests {
     var changed: Bool
   }
 
-  /// 窓 `window` のポインタを点の列 `points`（面の view の座標）へ実機の刻みで動かし、面の view へ移動の出来事を渡す。
+  /// 窓 `window` のポインタを点の列 `points`（並びの view の座標）へ実機の刻みで動かし、並びの view へ移動の出来事を渡す。
   func movePointer(
     _ surface: MetalTextSurface, _ window: PointerWindow, through points: [CGPoint]
   ) -> [PointerMove] {
@@ -159,7 +159,7 @@ extension FramePerfTests {
           MainActor.assumeIsolated {
             let surface = target.value
             let window = windowTarget.value
-            let windowPoint = surface.place.view.convert(point, to: nil)
+            let windowPoint = surface.placed.view.convert(point, to: nil)
             window.pointer = windowPoint
             guard
               let event = NSEvent.mouseEvent(
@@ -169,7 +169,7 @@ extension FramePerfTests {
             else { return }
             let before = surface.leadingMarkHover?.row
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            surface.place.view.mouseMoved(with: event)
+            surface.placed.view.mouseMoved(with: event)
             let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
             let changed = surface.leadingMarkHover?.row != before
             moves.withLock { $0.append(PointerMove(cpu: cpu, changed: changed)) }
@@ -296,7 +296,7 @@ extension FramePerfTests {
       old += 3
       spans.append(LineSpan(line: start + 6, style: 0, markGroup: group))
     }
-    return SurfaceRows(insertions: insertions, spans: spans, source: source)
+    return SurfaceRows(insertions: insertions, spans: spans, sources: [source])
   }
 
   /// 並列の左右——12 行ごとの周期の 6 行目から 3 行の詰め物を、左は奇数、右は偶数の周期に置き（→ `paddedRows`）、4 周期の

@@ -33,14 +33,15 @@ final class SurfaceFlushTests: EngineTestCase {
     let material = surface.material.read()
     XCTAssertEqual(material.caret.selections, [NSRange(location: target, length: 3)])
     XCTAssertEqual(
-      surface.place.scroll.frame(at: 0, material: material.revision).position.y,
+      surface.placed.scroll.frame(at: 0, material: material.revision).position.y,
       Double(first) * Double(surface.config.lineHeight), accuracy: 1e-6, "同じ書き込みで位置も出る")
   }
 
   /// ⌘ の URL の下線の位置は取引に書くだけで、Orbe から始まる呼び出しの並びの途中では箱へ書かず、周の終わりに出す。面が
   /// 焦点を失えば消える。
   func testTheLinkPointerIsWrittenWithTheTurnAndClearedWhenTheFocusLeaves() throws {
-    let surface = try open(rows(20)).surface
+    let opened = try open(rows(20))
+    let surface = opened.surface
     surface.updateFocus(true)
     pumpMainOnce()
     let before = surface.material.revision
@@ -98,7 +99,7 @@ final class SurfaceFlushTests: EngineTestCase {
     let opened = try open("abc def\nghi\n")
     _ = host(opened)
     let surface = opened.surface
-    let view = surface.place.view
+    let view = surface.placed.view
     let board = privatePasteboard(opened)
     fakeInputMethod(opened)
     surface.flush()
@@ -128,14 +129,15 @@ final class SurfaceFlushTests: EngineTestCase {
 
   /// 描画スレッドが版 N の材料を引き取ってから位置を読むまでに main が次の版を出しても、コマは版 N に組む位置で描く——
   /// 次の一致へ続けて飛んだとき、新しい選択に古い位置（一致が見えないコマ）も、古い選択に新しい位置も出ない。窓に
-  /// 載せない面は描画スレッドが刻まないので、引き取りと位置の読みの間に次の版を出す並びを決定論的に作れる。
+  /// 載せない面は描画スレッドが刻まないので、引き取りと位置の読みの間に次の版を出す並びを決定論的に作れる。位置と対に
+  /// なる版は、置き場の材料の版。
   func testAFrameDrawsThePositionPairedWithTheMaterialItTook() throws {
     let opened = try open(rows(500), size: CGSize(width: 400, height: 184))
     let surface = opened.surface
     let text = opened.document.text
     surface.flush()
-    let start = surface.place.scroll.frame(at: 0, material: surface.material.revision)
-      .position.y
+    let box = surface.placed.box
+    let start = surface.placed.scroll.frame(at: 0, material: box.revision).position.y
     func jump(to row: Int) -> Double {
       surface.selectedRange = NSRange(location: text.lineStart(row), length: 3)
       surface.reveal(NSRange(location: text.lineStart(row), length: 0), policy: .center)
@@ -144,20 +146,21 @@ final class SurfaceFlushTests: EngineTestCase {
       return y
     }
     let first = jump(to: 200)
-    let taken = surface.material.read()
-    XCTAssertEqual(taken.caret.selections.first?.location, text.lineStart(200), "前提: 版 N は 200 行")
+    let taken = box.revision
+    XCTAssertEqual(
+      surface.material.read().caret.selections.first?.location, text.lineStart(200),
+      "前提: 版 N は 200 行")
     let second = jump(to: 400)
     XCTAssertNotEqual(first, second, "前提: 飛んだ先が違う")
     XCTAssertEqual(
-      surface.place.scroll.frame(at: 0, material: taken.revision - 1).position.y,
+      surface.placed.scroll.frame(at: 0, material: taken - 1).position.y,
       start,
       "版 N より前の材料は飛ぶ前の位置")
     XCTAssertEqual(
-      surface.place.scroll.frame(at: 0, material: taken.revision).position.y, first,
+      surface.placed.scroll.frame(at: 0, material: taken).position.y, first,
       "版 N の材料は 200 行を中央に見せる位置")
     XCTAssertEqual(
-      surface.place.scroll.frame(at: 0, material: surface.material.revision).position
-        .y, second,
+      surface.placed.scroll.frame(at: 0, material: box.revision).position.y, second,
       "版 N+1 の材料は 400 行を中央に見せる位置")
   }
 
@@ -168,10 +171,10 @@ final class SurfaceFlushTests: EngineTestCase {
     surface.flush()
     let lineHeight = Double(surface.config.lineHeight)
     surface.scroll(toFirstLine: 100)
-    surface.place.scroll(
+    surface.placed.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -30), precise: true))
     XCTAssertEqual(
-      surface.place.scroll.peek(at: CACurrentMediaTime()).position.y, 100 * lineHeight + 30)
+      surface.placed.scroll.peek(at: CACurrentMediaTime()).position.y, 100 * lineHeight + 30)
     XCTAssertTrue(surface.pending.isEmpty, "指の出来事の処理の終わりに出している")
   }
 
@@ -188,14 +191,14 @@ final class SurfaceFlushTests: EngineTestCase {
         return shown / lineHeight * lineHeight != shown
       }, "前提: 往復で 1ulp ずれる位置がある")
     let now = CACurrentMediaTime()
-    surface.place.scroll(ScrollInput(timestamp: now, delta: .zero, precise: true, phase: .began))
-    surface.place.scroll(
+    surface.placed.scroll(ScrollInput(timestamp: now, delta: .zero, precise: true, phase: .began))
+    surface.placed.scroll(
       ScrollInput(timestamp: now + 0.01, delta: SIMD2(0, pull), precise: true, phase: .changed))
-    let pulled = surface.place.scroll.peek(at: now + 0.01).position.y
+    let pulled = surface.placed.scroll.peek(at: now + 0.01).position.y
     XCTAssertLessThan(pulled, 0, "前提: 先頭より上へ引っ張っている")
     surface.editor.perform(.insert("x"))
     surface.flush()
     XCTAssertEqual(opened.document.text.length, rows(50).utf16.count + 1, "前提: 打った")
-    XCTAssertEqual(surface.place.scroll.peek(at: now + 0.01).position.y, pulled, "引っ張っている位置のまま")
+    XCTAssertEqual(surface.placed.scroll.peek(at: now + 0.01).position.y, pulled, "引っ張っている位置のまま")
   }
 }

@@ -3,7 +3,8 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// スクロール——main の操作（区間を見せる・俯瞰の操作の位置）、取引の見せ方、スクロールだけのキー（指の出来事は置き場が受ける）。
+/// スクロール——main の操作（区間を見せる・俯瞰の操作で決めた位置）と、取引の終わりに当てる見せ方（指の出来事とスクロールだけのキーは並びが受ける）。
+/// 位置は載っている並びのもので、載っていない面への位置の操作は何もしない。
 extension MetalTextSurface {
   /// 利用者が面を操作した（スクロール・押下・打鍵）ことを載せる側へ知らせる。
   func userDidInput() {
@@ -29,12 +30,12 @@ extension MetalTextSurface {
     guard let text = currentContent?.text else { return }
     let last = rows.lastUnit(lineCount: text.lineCount)
     let clamped = min(max(0, Double(line)), last)
-    place(SIMD2(scrollPosition.x, clamped * Double(config.lineHeight)))
+    transact { transaction?.scrollTo.y = .offset(clamped * Double(config.lineHeight)) }
   }
 
   /// 横の位置を置く（縦は動かさない）。
   func scroll(toX x: CGFloat) {
-    place(SIMD2(Double(x), scrollPosition.y))
+    transact { transaction?.scrollTo.x = Double(x) }
   }
 
   /// 区間を方針どおりに見せる。縦の位置は取引の終わりに出す前の位置から決め、横は描画スレッドが区間の行を組んで寄せる
@@ -43,9 +44,9 @@ extension MetalTextSurface {
     bodySite.transact(reveal: .showing(policy), of: range)
   }
 
+  /// 縦の並びの中の位置 `position` を上端に置く——位置にするのは取引の確定のとき（→ `ScrollRequest`）。
   func scroll(to position: RowPosition) {
-    guard let text = currentContent?.text else { return }
-    scroll(toFirstLine: CGFloat(rows.unit(of: position, lineCount: text.lineCount)))
+    transact { transaction?.scrollTo.y = .row(position) }
   }
 
   func lineRow(of position: RowPosition) -> LineRow { rows.lineRow(of: position) }
@@ -79,34 +80,9 @@ extension MetalTextSurface {
     }
   }
 
-  // MARK: - スクロールだけのキー（キャレットは動かない。面の並びでは並びが受ける）
-
-  /// PageUp・PageDown——見えている高さから 1 行を残した量ずつ。
-  func scrollPages(_ pages: Int) {
-    let visible = scrollState().limits.viewport.y - Double(config.lineHeight)
-    scrollBy(Double(pages) * max(Double(config.lineHeight), visible))
-  }
-
-  func scrollLines(_ lines: Int) {
-    scrollBy(Double(lines) * Double(config.lineHeight))
-  }
-
-  /// Home は先頭、End は最後の 1 画面（最後の項目を下端に）。
-  func scrollToDocumentEdge(end: Bool) {
-    guard let text = currentContent?.text else { return }
-    let bottom = rows.totalHeight(lineCount: text.lineCount) - scrollState().limits.viewport.y
-    place(SIMD2(scrollPosition.x, end ? max(0, bottom) : 0))
-  }
-
-  private func scrollBy(_ dy: Double) {
-    let now = scrollPosition
-    place(SIMD2(now.x, now.y + dy))
-  }
-
-  /// 位置 `p` を置ける位置に収める——面自身の置き場では範囲 `limits`、面の並びでは並びの範囲（面の座標で）。
-  func clampedScroll(_ p: SIMD2<Double>, limits: ScrollPhysics.Limits) -> SIMD2<Double> {
-    if let stack = stackPlace?.stack { return stack.clamp(p, of: self) }
-    return simd_clamp(p, .zero, simd_max(limits.maximum, .zero))
+  /// 位置 `p` を、載っている並びの範囲（面の座標で）に収める。
+  func clampedScroll(_ p: SIMD2<Double>) -> SIMD2<Double> {
+    stack?.clamp(p, of: self) ?? p
   }
 
   /// 位置を置く（アニメーションしない。取引の終わりに置く）。
@@ -122,9 +98,11 @@ extension MetalTextSurface {
   /// 取引の後に置く位置——頼まれた位置から、見せ方に従って縦の範囲 `span`（見せ方を頼んだ場が出した、区間の行の縦の
   /// 範囲。表示の単位）を縦に置いた位置（本文の横は描画スレッドが行を組んで寄せる）。ページ送りの量は本文の場だけが
   /// 送る。今の位置から動かなければ nil。
-  func position(after transaction: Transaction, span: Range<Double>?) -> SIMD2<Double>? {
+  func position(after transaction: Transaction, span: Range<Double>?, lineCount: Int)
+    -> SIMD2<Double>?
+  {
     let now = scrollPosition
-    var p = transaction.scrollTo ?? now
+    var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
     let lineHeight = Double(config.lineHeight)
     let policy: TextReveal
     switch transaction.reveal {
@@ -142,6 +120,23 @@ extension MetalTextSurface {
     // 見せている間の位置が端へ収められる）。
     if first != current { p.y = first * lineHeight }
     return p == now ? nil : p
+  }
+
+  /// 頼まれた位置 `request` を、今の位置 `now` に当てた位置——頼まれていない軸は今のまま。縦の並びの中の位置は、行の数が
+  /// `lineCount` の今の縦の並びで位置にし、最後の項目の上端までに収める。
+  func position(_ request: ScrollRequest, over now: SIMD2<Double>, lineCount: Int) -> SIMD2<Double>
+  {
+    var p = now
+    if let x = request.x { p.x = x }
+    switch request.y {
+    case .none: break
+    case .offset(let y): p.y = y
+    case .row(let position):
+      let unit = min(
+        max(0, rows.unit(of: position, lineCount: lineCount)), rows.lastUnit(lineCount: lineCount))
+      p.y = unit * Double(config.lineHeight)
+    }
+    return p
   }
 
   /// 行の数が `lineCount` のときの範囲の値（縦の端は今の縦の並びの最後の項目）。見えている大きさは本文の区画から上端の
@@ -167,8 +162,10 @@ extension MetalTextSurface {
   /// （候補窓が追従する）。絵の差し込みの押せる場所がポインタの下を動いたかもしれないので、ホバーとポインタの形も引き
   /// 直す。
   func refreshViewport() {
-    let (position, limits) = scrollState()
-    if let current = measureViewport(position: position, limits: limits), current != viewport {
+    let t = CACurrentMediaTime()
+    let (position, limits) = scrollState(at: t)
+    let y = stack?.viewportY(of: self, at: t) ?? position.y
+    if let current = measureViewport(y: y, limits: limits), current != viewport {
       viewport = current
       delegate?.surfaceDidChangeViewport(self)
     }
@@ -182,7 +179,7 @@ extension MetalTextSurface {
   private func inputMethodScrollDidChange(_ position: SIMD2<Double>) {
     guard position != inputMethodPosition else { return }
     inputMethodPosition = position
-    guard primarySite?.editor.isComposing == true, let context = place.viewIfLoaded?.inputContext
+    guard primarySite?.editor.isComposing == true, let context = place?.viewIfLoaded?.inputContext
     else {
       return
     }
@@ -190,21 +187,16 @@ extension MetalTextSurface {
     context.textInputClientDidScroll()
   }
 
-  /// 見えている範囲。先頭は縦の並びで先頭に見えている所（段の粒度の位置）で、端を越えて見せている分は端で数える。見えて
-  /// いる行の区間の配列は、見えている高さに掛かる文書の行から畳んだ行を除いたもの。見えている高さが無ければ nil。面の並びに
-  /// 載っている面は、並びの見えている範囲と面の交わりで、交わりが無ければ見えている高さ 0。
-  private func measureViewport(position: SIMD2<Double>, limits: ScrollPhysics.Limits)
-    -> TextViewport?
-  {
+  /// 見えている範囲——並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。並びの見えている範囲は、
+  /// 並びの位置を並びの範囲に収めたもので、`y` はそれを面の座標にした縦の位置（→ `MetalSurfaceStack.viewportY`）。先頭は
+  /// 縦の並びで先頭に見えている所（段の粒度の位置）。見えている行の区間の配列は、見えている高さに掛かる文書の行から畳んだ
+  /// 行を除いたもの。見えている高さが無ければ nil。
+  private func measureViewport(y: Double, limits: ScrollPhysics.Limits) -> TextViewport? {
     guard limits.viewport.y > 0, let text = currentContent?.text else { return nil }
     let lineCount = text.lineCount
-    var top = limits.clampedY(position)
-    var height = limits.viewport.y
-    if arrangement.stacked {
-      top = max(0, position.y)
-      height = min(rows.totalHeight(lineCount: lineCount), position.y + height) - top
-      guard height > 0 else { return .empty }
-    }
+    let top = max(0, y)
+    let height = min(rows.totalHeight(lineCount: lineCount), y + limits.viewport.y) - top
+    guard height > 0 else { return .empty }
     let first = rows.item(atY: top)
     let key = ViewportLineRunsKey(
       top: top, height: height, lineCount: lineCount, rows: rows.version)

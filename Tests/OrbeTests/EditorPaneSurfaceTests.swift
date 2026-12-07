@@ -33,7 +33,7 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
           scrollWheelEvent2Source: SyntheticInput.source, units: .line, wheelCount: 1,
           wheel1: -notches, wheel2: 0,
           wheel3: 0))
-      surface.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+      surface.placeView.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
       XCTAssertEqual(
         surface.scrollPosition.y, Double(lineScroll) * Double(notches), accuracy: 1e-6,
         "\(notches) 目盛り")
@@ -54,7 +54,7 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(pane.search.matches.count, 30, "前提")
     pane.search.refreshDelay.schedule = { _, _ in }
-    let responder = document.surface.responder
+    let responder = document.surface.placeView
     responder.selectAll(nil)
     responder.insertTab(nil)
     let text = { document.text.substring(NSRange(location: 0, length: document.text.length)) }

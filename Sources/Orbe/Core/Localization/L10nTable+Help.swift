@@ -70,8 +70,8 @@ extension L10n {
     .helpShortcutNextTab: ("次のタブへ", "Next tab"),
     .helpShortcutPrevTab: ("前のタブへ", "Previous tab"),
     .helpShortcutCloseTab: (
-      "タブを閉じる（ブラウザは TODAY タブを閉じる）",
-      "Close tab (TODAY tab in browser)"
+      "タブを閉じる（ブラウザは TODAY タブ / LIVE を閉じる）",
+      "Close tab (TODAY tab / LIVE in browser)"
     ),
     .helpShortcutLaunchDefaultAgent: (
       "デフォルトエージェントを起動（ブラウザは URL をコピー）",

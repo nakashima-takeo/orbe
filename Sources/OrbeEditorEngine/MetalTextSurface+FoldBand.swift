@@ -53,7 +53,7 @@ extension MetalTextSurface {
     let icons = presentation.foldBand.flatMap { band in
       band.label.map { label in
         let look = ZonePainter.Look(
-          appearance: place.appearance, space: space, scale: scale)
+          appearance: appearance, space: space, scale: scale)
         let frame = CGRect(
           x: label.leading, y: (band.height - label.imageSize) / 2, width: label.imageSize,
           height: label.imageSize)

@@ -51,8 +51,8 @@ final class SurfaceDecorTests: EngineTestCase {
 
   /// 焦点のある面に載せ、⌘ を押して（`command`）`point` へポインタを動かした——ポインタの出来事の入口と同じ 1 か所を通す。
   private func hover(_ opened: Opened, at point: CGPoint, command: Bool = true) {
-    let view = opened.surface.view
-    opened.surface.place.view.pointer.updatePointer(
+    let view = opened.surface.placed.view
+    opened.surface.placed.view.pointer.updatePointer(
       at: view.convert(point, to: nil), flags: command ? .command : [], of: opened.surface,
       in: view)
   }

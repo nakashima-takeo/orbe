@@ -9,8 +9,13 @@ extension TextRope {
   }
 
   /// 減らない行の列 `rows` それぞれの、行頭より前を UTF-8 にしたときのバイト数（`utf8Length(ofRows: 0..<row)` と同じ値。
-  /// 行の数を越える行は本文の全部）。塊を前から 1 度だけ辿るので、1 回は塊の数と行の数に比例する（行ごとに木を引かない）。
+  /// 行の数を越える行は本文の全部）。行数が塊の数に比べて少なければ木から直接引き（同じ塊の続きは再探索しない）、
+  /// 多ければ塊を前から 1 度だけ辿る。
   public func utf8Starts(ofAscendingRows rows: [Int]) -> [Int] {
+    guard !rows.isEmpty else { return [] }
+    if rows.count * 4 < chunks.count {
+      return utf8StartsByLocate(ofAscendingRows: rows)
+    }
     var result: [Int] = []
     result.reserveCapacity(rows.count)
     var elements = chunks.elements(from: 0)
@@ -36,6 +41,39 @@ extension TextRope {
         chunk = elements.next()
       }
       result.append(utf8Before + Int(chunk!.newlinesUTF8[newline - newlinesBefore]) + 1)
+    }
+    return result
+  }
+
+  private func utf8StartsByLocate(ofAscendingRows rows: [Int]) -> [Int] {
+    var result: [Int] = []
+    result.reserveCapacity(rows.count)
+    var current: Chunk?
+    var newlinesBefore = 0
+    var utf8Before = 0
+    var previous = Int.min
+    for row in rows {
+      precondition(previous <= row, "行の列は減らない")
+      previous = row
+      guard row > 0 else {
+        result.append(0)
+        continue
+      }
+      guard row < lineCount else {
+        result.append(utf8Length)
+        continue
+      }
+      let newline = row - 1
+      if let chunk = current, newline - newlinesBefore < chunk.newlines.count {
+        result.append(utf8Before + Int(chunk.newlinesUTF8[newline - newlinesBefore]) + 1)
+        continue
+      }
+      let (index, before) = chunks.locate(newline, by: \.newlines)
+      let chunk = chunks[index]
+      current = chunk
+      newlinesBefore = before.newlines
+      utf8Before = before.utf8
+      result.append(utf8Before + Int(chunk.newlinesUTF8[newline - newlinesBefore]) + 1)
     }
     return result
   }

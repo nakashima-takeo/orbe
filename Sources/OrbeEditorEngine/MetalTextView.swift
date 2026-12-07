@@ -19,7 +19,7 @@ final class MetalTextView: TextSurfaceInputView {
   weak var place: SurfacePlace? {
     didSet {
       pointer.surface = surface
-      overview.surface = surface
+      overview.place = place
     }
   }
   /// 点を持たない出来事を受ける面（主を持つキーの行き先の面。並びの絵の文が主を持つ間は nil）。点を持つ出来事は点の下の面が
@@ -165,7 +165,7 @@ final class MetalTextView: TextSurfaceInputView {
       pointer.cancel()
       place?.inputScope {
         overview.cancel()
-        place?.stack?.cancelPress()
+        place?.stack.cancelPress()
       }
       surface?.primarySite?.editor.finishComposition(.commit)
       return
@@ -271,7 +271,7 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func scrollWheel(with event: NSEvent) {
     surface?.userDidInput()
-    place?.stack?.userDidInput()
+    place?.stack.userDidInput()
     place?.scrollWheel(event)
   }
 
@@ -283,7 +283,8 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     if composing, inputContext?.handleEvent(event) == true { return }
-    if let place, let stack = place.stack {
+    if let place {
+      let stack = place.stack
       stack.userDidInput()
       var used = false
       place.inputScope { used = stack.mouseDown(event, at: point) }
@@ -291,11 +292,11 @@ final class MetalTextView: TextSurfaceInputView {
     }
     guard let surface = place?.surface(at: point) else { return }
     surface.userDidInput()
+    pointer.surface = surface
     surface.input {
       if overview.mouseDown(at: point) { return }
       let target = surface.target(at: surface.local(point))
       place?.press(surface, target)
-      pointer.surface = surface
       pointer.mouseDown(event, in: self, target: target)
     }
   }
@@ -303,8 +304,8 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseDragged(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
-    if let place, let stack = place.stack, stack.press != nil {
-      place.inputScope { _ = stack.mouseDragged(to: point) }
+    if let place, place.stack.press != nil {
+      place.inputScope { _ = place.stack.mouseDragged(to: point) }
       return
     }
     pointer.surface?.input {
@@ -316,8 +317,8 @@ final class MetalTextView: TextSurfaceInputView {
   override func mouseUp(with event: NSEvent) {
     if composing, inputContext?.handleEvent(event) == true { return }
     let point = convert(event.locationInWindow, from: nil)
-    if let place, let stack = place.stack, stack.press != nil {
-      place.inputScope { _ = stack.mouseUp(at: point) }
+    if let place, place.stack.press != nil {
+      place.inputScope { _ = place.stack.mouseUp(at: point) }
       return
     }
     pointer.surface?.input {
@@ -336,7 +337,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// DefaultKeyBinding の連続セレクタ）も、IME が「確定 → 次の未確定」を続けて呼ぶ打鍵も、呼び出しごとの状態はその場で
   /// 更新し、描くのは打鍵の後の 1 状態だけ。打鍵の時刻は取引が材料へ添える（打鍵→画面の遅れ）。
   override func keyDown(with event: NSEvent) {
-    place?.stack?.userDidInput()
+    place?.stack.userDidInput()
     guard let surface else {
       // 面の並びでキーの行き先が無い間も、スクロールだけのキーは並びが受ける。
       place?.inputScope { interpretKeyEvents([event]) }

@@ -19,11 +19,11 @@ extension SurfaceInputMethodTests {
         .mark("かんじ", replacement: NSRange(location: 0, length: 3)),
         .mark("漢字", selected: NSRange(location: 0, length: 2)),
       ], on: opened)
-    opened.surface.place.view.undo(nil)
+    opened.surface.placed.view.undo(nil)
     XCTAssertEqual(text(opened.document), "かんじ", "置き換えた元の字が戻る")
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 3, length: 0))
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "", "履歴は打鍵の 1 要素だけ")
     XCTAssertFalse(undo.canUndo)
@@ -39,15 +39,15 @@ extension SurfaceInputMethodTests {
     opened.surface.selectedRange = NSRange(location: 0, length: 3)
     replay([.mark("か")], on: opened)
     XCTAssertEqual(text(opened.document), "か")
-    opened.surface.place.view.undo(nil)
+    opened.surface.placed.view.undo(nil)
     XCTAssertEqual(text(opened.document), "xyz")
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 3), "選択も戻る")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "", "履歴は変換の前のまま")
     XCTAssertFalse(undo.canUndo)
     replay([.mark("き")], on: opened)
-    opened.surface.place.view.redo(nil)
+    opened.surface.placed.view.redo(nil)
     XCTAssertEqual(text(opened.document), "")
     XCTAssertTrue(undo.canRedo, "やり直しの履歴を失わない")
   }
@@ -65,7 +65,7 @@ extension SurfaceInputMethodTests {
       ], on: opened)
     opened.surface.replaceAll(with: "new\n")
     XCTAssertEqual(text(opened.document), "new\n")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "かんじ")
     undo.undo()
@@ -85,8 +85,8 @@ extension SurfaceInputMethodTests {
         .mark("漢字", selected: NSRange(location: 0, length: 2)), .mark(""),
       ], on: opened)
     XCTAssertEqual(text(opened.document), "", "未確定を消した本文のまま")
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "かんじ", "再変換の前へ戻る")
     undo.undo()
@@ -101,9 +101,9 @@ extension SurfaceInputMethodTests {
     let context = fakeInputMethod(opened)
     replay([.mark("か"), .mark("かな"), .unmark], on: opened)
     XCTAssertEqual(text(opened.document), "かな")
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
     XCTAssertEqual(context.discards, 0)
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "")
   }
@@ -124,7 +124,7 @@ extension SurfaceInputMethodTests {
         "い", selectedRange: NSRange(location: 1, length: 0), replacementRange: IMECall.notFound)
     }
     opened.surface.selectedRange = NSRange(location: 0, length: 0)
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText(), "捨てさせた後に未確定が残らない")
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText(), "捨てさせた後に未確定が残らない")
     XCTAssertEqual(text(opened.document).filter { $0 == "い" }.count, 1)
   }
 
@@ -137,7 +137,7 @@ extension SurfaceInputMethodTests {
     let hostSide = RecordingHost()
     opened.surface.host = hostSide
     let board = privatePasteboard(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     func once(_ message: String, notifies: Bool = true, _ body: () throws -> Void) rethrows {
       board.declareTypes([.string], owner: nil)
       board.setString("z", forType: .string)
@@ -190,7 +190,7 @@ extension SurfaceInputMethodTests {
     let context = fakeInputMethod(opened)
     replay([.mark("か")], on: opened)
     window.contentView = nil
-    XCTAssertFalse(opened.surface.place.view.hasMarkedText())
+    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
     XCTAssertEqual(text(opened.document), "かab\n")
     XCTAssertEqual(context.discards, 1)
   }
@@ -204,7 +204,7 @@ extension SurfaceInputMethodTests {
     replay(
       [.mark("abc", replacement: NSRange(location: 0, length: 2)), .insert("abc")], on: opened)
     XCTAssertEqual(text(opened.document), "abc")
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "ab", "変換だけが戻る")
   }
@@ -217,7 +217,7 @@ extension SurfaceInputMethodTests {
     opened.surface.selectedRange = NSRange(location: 1, length: 2)
     replay([.mark("か"), .mark("かな"), .insert("仮名")], on: opened)
     XCTAssertEqual(text(opened.document), "x仮名\n")
-    try XCTUnwrap(opened.surface.place.view.undoManager).undo()
+    try XCTUnwrap(opened.surface.placed.view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "xyz\n")
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 1, length: 2))
   }
@@ -237,7 +237,7 @@ extension SurfaceInputMethodTests {
       ], on: opened)
     XCTAssertEqual(text(opened.document), "01234axy56789")
     XCTAssertEqual(opened.surface.caretLocation, 8)
-    let undo = try XCTUnwrap(opened.surface.place.view.undoManager)
+    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
     undo.undo()
     XCTAssertEqual(text(opened.document), "0123456789")
     XCTAssertFalse(undo.canUndo)

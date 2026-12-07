@@ -180,14 +180,14 @@ extension WindowControllerBrowserTests {
     XCTAssertTrue(window.performKeyEquivalent(with: .key("b")))
     XCTAssertEqual(wc.browserMode, .closed)
     XCTAssertTrue(
-      window.firstResponder === doc.surface.responder, "ブラウザ焦点中の右シート閉鎖は下層本文へ復帰する")
+      window.firstResponder === doc.surface.placeView, "ブラウザ焦点中の右シート閉鎖は下層本文へ復帰する")
 
     wc.setBrowserMode(.sheet, animated: false)
     window.makeFirstResponder(nil)
     XCTAssertTrue(window.performKeyEquivalent(with: .key("b")))
     XCTAssertEqual(wc.browserMode, .closed)
     XCTAssertTrue(
-      window.firstResponder === doc.surface.responder, "下層外へ焦点落下していた閉鎖は下層本文へ復帰する")
+      window.firstResponder === doc.surface.placeView, "下層外へ焦点落下していた閉鎖は下層本文へ復帰する")
   }
 }
 

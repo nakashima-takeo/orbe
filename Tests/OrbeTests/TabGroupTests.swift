@@ -112,8 +112,8 @@ final class TabGroupTests: OrbeTestCase {
 
   // MARK: - cd で連が畳まれる
 
-  /// Changes の diff が自動で開いただけの連は画面を選んだことにならない——最後のタブが git 管理外のフォルダへ cd して根が
-  /// 付け替わると、Files で開き、前の根の Changes の diff は残らない。
+  /// Changes の一覧が自動で出ただけの連は画面を選んだことにならない——最後のタブが git 管理外のフォルダへ cd して根が
+  /// 付け替わると、Files で開き、前の根の Changes の差分の表示は残らない。
   func testAGroupWhoseChangesDiffOnlyOpenedByItselfOpensOnFilesOutsideGit() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -121,13 +121,13 @@ final class TabGroupTests: OrbeTestCase {
     let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
-    pumpMain(until: { pane.diff != nil }, "前提: Changes の diff が自動で開く")
+    pumpMain(until: { pane.diffList != nil }, "前提: Changes の一覧が自動で出る")
     XCTAssertNil(tab.group.groupState(), "画面を選んでいないので、書くものが無い")
 
     tab.group.rekey(TestScratch.caseDir.path)
     XCTAssertEqual(tab.group.editor.screen, .files)
     tab.group.editor.selectScreen(.changes)
-    XCTAssertNil(pane.diff, "前の根の diff は残らない")
+    XCTAssertNil(pane.diffList, "前の根の差分の表示は残らない")
   }
 
   /// 連の最後のタブが行き先の無い根へ移ると、連ごとキーとエディター面の根が付け替わる（文書はそのまま）。
@@ -152,7 +152,7 @@ final class TabGroupTests: OrbeTestCase {
     let a = try dest.editor.open(try file("a.txt"), as: .pinned)
     _ = try dest.editor.open(shared, as: .pinned)
     let edited = try from.editor.open(shared, as: .pinned)
-    edited.surface.responder.perform(Selector(("insertText:")), with: "y")
+    edited.surface.placeView.perform(Selector(("insertText:")), with: "y")
     let b = try from.editor.open(try file("b.txt"), as: .pinned)
     var changes = 0
     dest.onEditorChange = { changes += 1 }
@@ -174,9 +174,9 @@ final class TabGroupTests: OrbeTestCase {
     let from = group()
     let shared = try file("shared.txt")
     let mine = try dest.editor.open(shared, as: .pinned)
-    mine.surface.responder.perform(Selector(("insertText:")), with: "m")
+    mine.surface.placeView.perform(Selector(("insertText:")), with: "m")
     let theirs = try from.editor.open(shared, as: .pinned)
-    theirs.surface.responder.perform(Selector(("insertText:")), with: "t")
+    theirs.surface.placeView.perform(Selector(("insertText:")), with: "t")
 
     dest.absorb(from)
 
@@ -205,7 +205,7 @@ final class TabGroupTests: OrbeTestCase {
     let url = try file("a.txt")
     _ = try dest.editor.open(url, as: .preview)
     let edited = try from.editor.open(url, as: .pinned)
-    edited.surface.responder.perform(Selector(("insertText:")), with: "y")
+    edited.surface.placeView.perform(Selector(("insertText:")), with: "y")
 
     dest.absorb(from)
     _ = try dest.editor.open(try file("b.txt"), as: .preview)
@@ -220,7 +220,7 @@ final class TabGroupTests: OrbeTestCase {
     let from = group()
     let url = try file("a.txt")
     let moved = try from.editor.open(url, as: .pinned)
-    moved.surface.responder.perform(Selector(("insertText:")), with: "mine ")
+    moved.surface.placeView.perform(Selector(("insertText:")), with: "mine ")
     dest.absorb(from)
     var changes = 0
     dest.onEditorChange = { changes += 1 }

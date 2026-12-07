@@ -4,10 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの階層の flow（fixture は `ScmFixtures`）: 親「ソース管理」を開いて変更の行を選ぶ → 子の見出しを選ぶ →
-/// グラフの見出しに乗る（地は見出しの帯だけ）→ 境目を上へ引く（グラフの枠が伸びる）→ グラフを畳む（見出しが下端に寄る）→
-/// 親を畳む（グラフの枠が上へ伸びる）→ 両方畳む → 両方開いてサイドバーを幅 190 に狭める。階層の見た目を確かめるので、
-/// 各手順を dark と light（`_light`）の両方で撮る。
+/// ソース管理パネルの左の列の flow（fixture は `ScmFixtures`）: 変更の行を選ぶ → 別のファイルの行に乗る（ホバーの地と「破棄」）
+/// → 区分の見出しを選ぶ → 見出しの一括操作に乗る → グラフのタブ → 変更のタブへ戻して左の列を幅 190 に狭める。左の列の見た目を
+/// 確かめるので、各手順を dark と light（`_light`）の両方で撮る。
 extension DesignFlowSnapshotTests {
   func testEditorScmLayers() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -19,30 +18,29 @@ extension DesignFlowSnapshotTests {
     let pane = scene.pane
     let width = pane.sidebar.width
     defer { pane.sidebar.setWidth(width) }
-    let graphHeight = pane.sidebar.graphHeight
-    defer { pane.sidebar.setGraphHeight(graphHeight) }
-    var hovers = false
-    var rise: CGFloat?
+    var hover: (id: ScmRowID, control: ScmControl?)?
     let steps: [(label: String, action: () -> Void)] = [
-      ("open", { panel.click(ScmRowID(section: .changes, path: Self.opened)) }),
-      ("header_selected", { panel.select(ScmRowID(section: .changes, path: nil)) }),
-      ("graph_hover", { hovers = true }),
-      ("resized", { (hovers, rise) = (false, 66) }),
-      ("graph_closed", { panel.isGraphOpen.toggle() }),
+      ("open", { panel.click(.file(.changes, Self.opened)) }),
+      ("file_hover", { hover = (.file(.changes, "README.md"), nil) }),
       (
-        "repository_closed",
+        "header_selected",
         {
-          panel.isGraphOpen.toggle()
-          panel.setRepositoryOpen(false)
+          hover = nil
+          panel.select(.section(.changes))
         }
       ),
-      ("both_closed", { panel.isGraphOpen.toggle() }),
+      ("bulk_hover", { hover = (.section(.staged), .unstageAll) }),
+      (
+        "graph",
+        {
+          hover = nil
+          panel.show(.graph)
+        }
+      ),
       (
         "narrow",
         {
-          panel.isGraphOpen.toggle()
-          panel.setRepositoryOpen(true)
-          pane.sidebar.setGraphHeight(graphHeight)
+          panel.show(.changes)
           pane.sidebar.setWidth(190)
         }
       ),
@@ -56,12 +54,9 @@ extension DesignFlowSnapshotTests {
             scene.view, size: size, dark: dark,
             until: {
               guard panel.isHeadPushed != nil, pane.showsDiff(of: Self.opened) else { return false }
-              if let amount = rise {
-                Self.dragHandle(in: pane, by: amount)
-                rise = nil
-              }
-              if hovers { Self.hoverGraphHeader(in: pane) }
-              return true
+              Self.clearHover(in: pane)
+              guard let hover else { return true }
+              return Self.hover(hover.id, hover.control, in: pane)
             }))
         let name = String(
           format: "editor_scm_layers_%02d_%@%@.png", index, step.label, dark ? "" : "_light")
@@ -75,33 +70,27 @@ extension DesignFlowSnapshotTests {
   /// 最初の手順で押し、以降の手順でも本体に出ている diff のファイル。
   private static let opened = "src/agent/StateHooks.swift"
 
-  /// 境目の当たりを掴んで上へ `rise` 引いて離す（窓の座標で）。
-  private static func dragHandle(in pane: EditorPaneView, by rise: CGFloat) {
-    guard let handle = view(ScmSplitHandleView.self, in: pane), let window = handle.window else {
-      return
-    }
-    let start = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
-    handle.mouseDown(with: .mouse(.leftMouseDown, at: start, in: window))
-    handle.mouseDragged(
-      with: .mouse(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y + rise), in: window))
-    handle.mouseUp(
-      with: .mouse(.leftMouseUp, at: NSPoint(x: start.x, y: start.y + rise), in: window))
-    pane.layoutSubtreeIfNeeded()
+  /// 行 `id` を描いている行の view にポインタを乗せる（`control` があればそのボタンの上、無ければ行の中央）。行がまだ描かれて
+  /// いなければ false。
+  private static func hover(_ id: ScmRowID, _ control: ScmControl?, in pane: EditorPaneView)
+    -> Bool
+  {
+    guard let row = pane.scm.layout.index[id],
+      let view = rows(in: pane).first(where: { $0.row == row && !$0.isHidden })
+    else { return false }
+    let button = control.flatMap { control in view.buttonRects().first { $0.0.control == control } }
+    view.pointer =
+      button.map { NSPoint(x: $0.1.midX, y: $0.1.midY) }
+      ?? NSPoint(x: view.bounds.midX, y: view.band.midY)
+    return true
   }
 
-  /// グラフの見出し（境目の当たりの 11 下）にポインタを乗せる。
-  private static func hoverGraphHeader(in pane: EditorPaneView) {
-    guard let handle = view(ScmSplitHandleView.self, in: pane), let window = handle.window else {
-      return
-    }
-    let point = handle.convert(
-      NSPoint(x: handle.bounds.midX, y: handle.bounds.midY - Theme.Layout.editorScmRow / 2),
-      to: nil)
-    pane.sideHost.mouseEntered(with: .mouse(.mouseMoved, at: point, in: window))
-    pane.sideHost.mouseMoved(with: .mouse(.mouseMoved, at: point, in: window))
+  private static func clearHover(in pane: EditorPaneView) {
+    for view in rows(in: pane) where view.pointer != nil { view.pointer = nil }
   }
 
-  private static func view<T: NSView>(_ type: T.Type, in root: NSView) -> T? {
-    (root as? T) ?? root.subviews.lazy.compactMap { view(type, in: $0) }.first
+  /// 変更の列に載っている行の view。
+  private static func rows(in pane: EditorPaneView) -> [ScmRowView] {
+    pane.scmList.list.subviews.compactMap { $0 as? ScmRowView }
   }
 }

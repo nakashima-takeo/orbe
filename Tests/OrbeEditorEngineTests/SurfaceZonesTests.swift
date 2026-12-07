@@ -81,7 +81,7 @@ final class SurfaceZonesTests: EngineTestCase {
         insertions: [RowInsertion(line: 30, content: .lines(upper))]
           + zones.map { RowInsertion(line: 30, content: .zone($0)) }
           + [RowInsertion(line: 30, content: .lines(lower))],
-        source: source)
+        sources: [source])
     }
     surface.setRows(placed([box]))
     surface.scroll(toFirstLine: 30 + 5.25)
@@ -130,7 +130,7 @@ final class SurfaceZonesTests: EngineTestCase {
       comment: String(repeating: "幅で折り返す本文。", count: 12))
     surface.setRows(zone(thread, at: 3))
     let wide = surface.rows.heights[0]
-    surface.viewStateDidChange(size: CGSize(width: 320, height: 400), scale: 2, visible: false)
+    surface.placeStateDidChange(size: CGSize(width: 320, height: 400), scale: 2, visible: false)
     XCTAssertEqual(thread.widths.count, 2)
     XCTAssertEqual(thread.widths.last, surface.surfaceLayout.text.width)
     XCTAssertGreaterThan(surface.rows.heights[0], wide, "狭くなれば折り返しが増えて高くなる")
@@ -214,7 +214,7 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(thread.events.count, count, "外で離せば押下でない")
   }
 
-  /// 絵の差し込みの中の座標 `local` の、面の view の座標。
+  /// 絵の差し込みの中の座標 `local` の、並びの view の座標。
   func viewPoint(_ surface: MetalTextSurface, _ zone: SurfaceZone, _ local: CGPoint) -> CGPoint {
     let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) ?? 0
     return CGPoint(

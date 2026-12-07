@@ -13,7 +13,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("ab\n")
     _ = host(opened)
     fakeInputMethod(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let recorder = RecordingHost()
     opened.surface.host = recorder
     replay([.mark("か")], on: opened)
@@ -30,7 +30,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("")
     _ = host(opened)
     fakeInputMethod(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     func enabled(_ action: Selector) -> Bool {
       view.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: ""))
     }
@@ -47,7 +47,7 @@ extension SurfaceInputMethodTests {
     let opened = try open("ab\n")
     _ = host(opened)
     let context = fakeInputMethod(opened)
-    let view = opened.surface.place.view
+    let view = opened.surface.placed.view
     let key = try XCTUnwrap(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,

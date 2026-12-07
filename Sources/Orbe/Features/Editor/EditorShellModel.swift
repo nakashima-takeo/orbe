@@ -37,6 +37,7 @@ final class EditorShellModel {
   enum CurrentItem: Equatable {
     case file(CurrentFile)
     case diff(DiffFileHeader.Subject)
+    case list(DiffListID)
     case overview
   }
 
@@ -63,6 +64,8 @@ final class EditorShellModel {
   var bodyBandHeight: CGFloat = 0
   /// 今の項目（無ければボタンを出さない）。書くのは pane だけで、ボタンの表示・⌘P・一覧の器の開閉が同じ値を読む。
   var currentItem: CurrentItem?
+  /// 今の項目のボタンと ⌘P で一覧を開けるか（Changes で変更ファイルが 0 件の間は false）。
+  var canOpenItemList = false
 
   @ObservationIgnored var open: (URL, EditorSession.OpenMode) -> Void = { _, _ in }
   @ObservationIgnored var createFile: () -> Void = {}

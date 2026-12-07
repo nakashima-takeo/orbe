@@ -56,7 +56,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
         ]))
     let text = opened.document.text
     surface.selectedRange = NSRange(location: text.lineStart(2), length: 0)
-    surface.place.view.insertText("new\n")
+    surface.placed.view.insertText("new\n")
     XCTAssertEqual(surface.rows.spans.map(\.line), [0, 6])
     XCTAssertEqual(surface.rows.otherNumber(ofLine: 6), 40, "旧番号は変わらない")
     XCTAssertEqual(surface.rows.style(ofLine: 6), 0)
@@ -94,7 +94,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
       SurfaceRows(
         insertions: [RowInsertion(line: 4, content: .lines([removed[1], InsertedLine(style: 0)]))],
         spans: [LineSpan(line: 0, otherNumber: 1), LineSpan(line: 2, style: 0), LineSpan(line: 3)],
-        source: source))
+        sources: [source]))
     let shot = try pixelShot(opened)
     let config = surface.config
     let layout = surface.surfaceLayout
@@ -173,7 +173,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     var presentation = inline
     presentation.numbersOwnLines = false
     let rows = SurfaceRows(
-      insertions: [RowInsertion(line: 0, content: .lines(removed))], source: source)
+      insertions: [RowInsertion(line: 0, content: .lines(removed))], sources: [source])
     surface.setPresentation(presentation, rows: rows)
     let config = surface.config
     let layout = surface.surfaceLayout
@@ -201,7 +201,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let source = InsertedText()
     let lines = source.lines(["a    b"])
     surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 2, content: .lines(lines))], source: source))
+      SurfaceRows(insertions: [RowInsertion(line: 2, content: .lines(lines))], sources: [source]))
     let shot = try pixelShot(opened)
     let config = surface.config
     let left = surface.surfaceLayout.text.minX
@@ -221,7 +221,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let source = InsertedText()
     let lines = source.lines(["let gone = 1"])
     surface.setRows(
-      SurfaceRows(insertions: [RowInsertion(line: 2, content: .lines(lines))], source: source))
+      SurfaceRows(insertions: [RowInsertion(line: 2, content: .lines(lines))], sources: [source]))
     let config = surface.config
     let layout = surface.surfaceLayout
     let y = config.topInset + 2.5 * config.lineHeight
@@ -249,7 +249,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
     let plain = InsertedText()
     _ = plain.lines(["let gone = 1"])
     let insertions = [RowInsertion(line: 2, content: .lines(lines))]
-    surface.setRows(SurfaceRows(insertions: insertions, source: colored))
+    surface.setRows(SurfaceRows(insertions: insertions, sources: [colored]))
     let config = surface.config
     let layout = surface.surfaceLayout
     let y = config.topInset + 2.5 * config.lineHeight
@@ -259,7 +259,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
       }
     }
     XCTAssertTrue(keyword(try pixelShot(opened)), "前提: 前の出どころの役割の色")
-    surface.setRows(SurfaceRows(insertions: insertions, source: plain))
+    surface.setRows(SurfaceRows(insertions: insertions, sources: [plain]))
     XCTAssertFalse(keyword(try pixelShot(opened)), "新しい出どころの写しで描く")
   }
 
@@ -273,7 +273,7 @@ final class SurfaceDiffGearTests: EngineTestCase {
       SurfaceRows(
         insertions: [
           RowInsertion(line: 3, content: .lines(source.lines(["gone"])))
-        ], source: source))
+        ], sources: [source]))
     surface.selectedRange = NSRange(location: 1, length: 0)
     let config = surface.config
     let at = CGPoint(x: 4, y: config.topInset + 3.5 * config.lineHeight)

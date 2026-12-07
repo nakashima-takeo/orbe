@@ -14,6 +14,7 @@ extension EditorDiffTests {
   func testAWorkingTreeDiffFollowsTheIndexAndExternalWrites() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -33,7 +34,7 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     tab.group.editor.show(document)
-    let responder = document.surface.responder
+    let responder = document.surface.placeView
     responder.perform(#selector(NSResponder.moveToBeginningOfDocument(_:)), with: nil)
     responder.perform(Selector(("insertText:")), with: "zero\n")
     XCTAssertEqual(document.text.lineCount, 6, "前提: 先頭に 1 行足した")
@@ -88,6 +89,7 @@ extension EditorDiffTests {
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
@@ -103,7 +105,7 @@ extension EditorDiffTests {
   func testADiffCatchesUpWithTheWorkingTreeOnceTheDocumentIsNoLongerUnsaved() throws {
     let (tab, _) = tab()
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let responder = document.surface.responder
+    let responder = document.surface.placeView
     responder.perform(Selector(("insertText:")), with: "Z")
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
@@ -259,7 +261,7 @@ extension EditorDiffTests {
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     // 並びのつまみ（右端に重ねて描く。スクロールで現れる）の列を除く。
-    let view = surface.place.view.bounds.width
+    let view = surface.placed.view.bounds.width
     let width = Int((view - 16) * CGFloat(image.width) / view)
     return (0..<image.height).flatMap { row in
       bytes[(row * image.width * 4)..<(row * image.width * 4 + width * 4)]
@@ -315,6 +317,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let left = try XCTUnwrap(diff.oldSurface)

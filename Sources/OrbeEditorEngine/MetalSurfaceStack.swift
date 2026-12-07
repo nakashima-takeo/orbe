@@ -5,15 +5,18 @@ import OrbeEditorCore
 /// 上から積む。区画の上端は値として持たず、区画の高さ（見出しの高さ + 中身の高さ。面は縦の並びの高さ、左右の面は高い方、
 /// 絵は絵の高さ、空きは並びが覚えた高さ）から、描画スレッドと同じ式（→ `StackGeometry`）で導く。
 ///
-/// 載っている面の上端の余白は、その区画の見出しの高さ。面の中の縦の位置は「並びの位置 − 区画の上端」で決まり、
-/// 面は見出しの帯の下から見せ、描く。上端に留まった見出しは、その区画の面の最初に見える行のすぐ上に来る。
+/// 区画の上端には帯（→ `Section.band`）が在る——見出しの高さで、文書の形では見え方の上端の余白（絵の無い、上端に留まる
+/// 帯として扱う）。載っている面の上端の余白は、その区画の帯の高さ。面の中の縦の位置は「並びの位置 − 区画の上端」で
+/// 決まり、面は帯の下から見せ、描く。上端に留まった見出しは、その区画の面の最初に見える行のすぐ上に来る。
 @MainActor
 final class MetalSurfaceStack: SurfaceStack {
-  /// 区画 1 つ（空きの高さは置いたときに決める）。
+  /// 区画 1 つ（空きの高さは置いたときに決める）。`band` は区画の上端の帯の高さ——見出しの高さ（文書の形では、見出しの
+  /// 代わりに上端の余白）。
   struct Section {
     let id: AnyHashable
     let header: Header?
     let body: Body
+    let band: Double
   }
 
   struct Header {
@@ -31,6 +34,7 @@ final class MetalSurfaceStack: SurfaceStack {
   }
 
   let style: TextSurfaceStyle
+  let overview: StackOverview
   weak var delegate: SurfaceStackDelegate?
   var sections: [Section] = []
   var layout = StackLayout()
@@ -56,8 +60,8 @@ final class MetalSurfaceStack: SurfaceStack {
   private(set) var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
   /// 出す前の、並びに置いた位置と、そこへなめらかに送るときの目的地（→ `placePosition`）。
-  private(set) var pendingPosition: SIMD2<Double>?
-  private(set) var pendingGlide: GlideTarget?
+  var pendingPosition: SIMD2<Double>?
+  var pendingGlide: GlideTarget?
   /// なめらかに送っている目的地（→ `retargetGlide`）。
   var glideTarget: GlideTarget?
   /// キーと IME の行き先の面。
@@ -87,10 +91,14 @@ final class MetalSurfaceStack: SurfaceStack {
   var isClosed = false
   private(set) lazy var place = SurfacePlace(stack: self)
 
-  init(style: TextSurfaceStyle) {
+  init(style: TextSurfaceStyle, overview: StackOverview) {
     self.style = style
+    self.overview = overview
     _ = place
   }
+
+  /// 見出しの無い区画の上端の帯の高さ（文書の形では上端の余白、つまみの並びでは 0）。
+  var documentInset: Double { overview == .document ? Double(style.topInset) : 0 }
 
   var view: NSView { place.view }
   var responder: NSView { place.view }
@@ -164,12 +172,12 @@ final class MetalSurfaceStack: SurfaceStack {
     invalidate()
   }
 
-  /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間・見えているかを渡す（`force` でなければ、面の大きさが
+  /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間を渡す（`force` でなければ、面の大きさが
   /// 変わるときだけ）。
   func resize(_ surface: MetalTextSurface, force: Bool) {
     let next = CGSize(width: frame(of: surface).width, height: size.height)
     guard force || next != surface.size else { return }
-    surface.viewStateDidChange(size: next, scale: scale, space: space, visible: visible)
+    surface.viewStateDidChange(size: next, scale: scale, space: space)
   }
 
   /// 面 `surface` の描く矩形の左端と幅（面 1 枚の区画は並びの幅、左右の面の区画は左が配置の左の幅、右が配置の右の幅——
@@ -245,9 +253,9 @@ final class MetalSurfaceStack: SurfaceStack {
     return geometry
   }
 
-  /// 区画 `index` の高さ（見出しの高さ + 中身の高さ）。
+  /// 区画 `index` の高さ（帯の高さ + 中身の高さ）。
   private func sectionHeight(of index: Int) -> Double {
-    (sections[index].header?.height ?? 0) + bodyHeight(of: index)
+    sections[index].band + bodyHeight(of: index)
   }
 
   /// 範囲の値——縦の端は、最後の区画の中身が面なら、その最後の項目の上端が、上端に留まった見出しのすぐ下に来る位置（末尾の
@@ -299,6 +307,7 @@ final class MetalSurfaceStack: SurfaceStack {
     let selection = textSelectionMaterial()
     let palette = StackPalette(style: style, divider: layout.divider, place.appearance, space)
     let thumb = thumbInput
+    let overview = overview
     let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
     let dragging = press?.isDivider == true
     return { material in
@@ -315,6 +324,7 @@ final class MetalSurfaceStack: SurfaceStack {
       material.textSelection = selection
       material.palette = palette
       material.thumb = thumb
+      material.overview = overview
     }
   }
 

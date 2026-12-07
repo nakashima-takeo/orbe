@@ -143,8 +143,8 @@ extension FramePerfTests {
   func attachSide(_ diff: SideDiff, size: CGSize = sideSize) throws -> (
     left: Opened, right: Opened
   ) {
-    let left = try open(diff.old ?? "", size: size, waitForColors: true)
-    let right = try open(diff.new ?? "", size: size, waitForColors: true)
+    let left = try open(diff.old ?? "", size: size, placed: false)
+    let right = try open(diff.new ?? "", size: size, placed: false)
     let rows = Self.sideRows(
       diff.hunks, old: diff.old == nil ? 0 : left.document.text.lineCount,
       new: diff.new == nil ? 0 : right.document.text.lineCount)
@@ -159,7 +159,9 @@ extension FramePerfTests {
   /// 結ぶ（製品の並列の diff と同じ載せ方）。キーの行き先は右の面。`pointer` を渡せば、並びの view を窓に載せ、窓の
   /// ポインタをその点（並びの view の座標）に置く。
   func stackSide(_ left: Opened, _ right: Opened, size: CGSize, pointer: CGPoint? = nil) {
-    let stack = MetalSurfaceStack(style: Self.style())
+    left.surface.leaveDocumentStack()
+    right.surface.leaveDocumentStack()
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     let whole = CGSize(width: size.width * 2 + 1, height: size.height)
     if let pointer {

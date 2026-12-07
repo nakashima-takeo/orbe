@@ -20,7 +20,7 @@ final class SurfaceStackGlideTests: EngineTestCase {
   private func makeStack() throws -> Glided {
     let b = try openForStack((0..<40).map { "let b\($0) = \($0)" }.joined(separator: "\n"))
     let lead = BoxZone(height: 100)
-    let stack = MetalSurfaceStack(style: Self.style())
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,

@@ -16,8 +16,8 @@ struct CommittedSections {
 /// ときの区画の上端。
 struct GlideTarget {
   let id: AnyHashable
-  let offset: Double
-  let x: Double
+  var offset: Double
+  var x: Double
   let glide: ScrollGlide
   var top: Double
 
@@ -47,19 +47,47 @@ extension MetalSurfaceStack {
 
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
-  /// 面の幅と、並びの高さから見出しの高さを引いた高さ）。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の
-  /// 中で面が置いた位置を含む）を当てた値。
+  /// 面の本文の幅と、並びの高さから帯の高さを引いた高さ）。俯瞰を描く面の範囲は、横の範囲の端が並びと同じになる最も長い
+  /// 行の幅も持つ。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の中で面が置いた位置を含む）を当てた値。
   func scrollState(of surface: MetalTextSurface, at t: Double) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    let top = top(of: surface) ?? 0
-    let placed = surface.transaction?.scrollTo.map { SIMD2($0.x, $0.y + top) } ?? pendingPosition
-    let shown = place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: limits(), place: placed
-    ).position
+    let (shown, top) = shownState(of: surface, at: t)
     var limits = ScrollPhysics.Limits()
     (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
-    return (SIMD2(limits.wraps ? 0 : shown.x, shown.y - top), limits)
+    if surface.arrangement.placing.drawsOverview {
+      limits.longestLine = shown.limits.longestLine - shown.limits.viewport.x + limits.viewport.x
+    }
+    let position = shown.position
+    return (SIMD2(limits.wraps ? 0 : position.x, position.y - top), limits)
+  }
+
+  /// 載っている面 `surface` の見えている範囲を出す縦の位置——並びの位置を並びの範囲に収めてから、区画の上端を引いたもの
+  /// （端を越えて見せている間も、端への戻りの間も、端の位置で数える）。出す前の値を当てるのは `scrollState` と同じ。
+  func viewportY(of surface: MetalTextSurface, at t: Double) -> Double {
+    let (shown, top) = shownState(of: surface, at: t)
+    return shown.limits.clampedY(shown.position) - top
+  }
+
+  /// 今見せている並びの位置と並びの範囲（出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置——取引の中で面
+  /// `surface` が置いた位置を含む——を当てた値）と、面の区画の上端。
+  private func shownState(of surface: MetalTextSurface, at t: Double) -> (
+    shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double
+  ) {
+    let top = top(of: surface) ?? 0
+    var placed = pendingPosition
+    if let request = surface.transaction?.scrollTo, !request.isEmpty {
+      let now = place.scroll.peek(
+        at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
+      ).position
+      let p = surface.position(
+        request, over: SIMD2(now.x, now.y - top),
+        lineCount: surface.currentContent?.text.lineCount ?? 1)
+      placed = SIMD2(p.x, p.y + top)
+    }
+    let shown = place.scroll.peek(
+      at: t, shift: anchorShift(at: t), limits: limits(), place: placed)
+    return (shown, top)
   }
 
   /// 位置 `p`（載っている面 `surface` の座標）を、並びの範囲に収める。
@@ -81,6 +109,12 @@ extension MetalSurfaceStack {
     placePosition(SIMD2(p.x, p.y + top), toward: target)
   }
 
+  /// 出す前の置いた位置を、縦に `dy` ずらす（置いた後に、載っている面の見えている先頭の所が、縦の並びの変化で動いた）。
+  func shiftPendingPosition(by dy: Double) {
+    pendingPosition?.y += dy
+    pendingGlide?.offset += dy
+  }
+
   /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
   var shownPosition: SIMD2<Double> {
     let t = CACurrentMediaTime()
@@ -89,13 +123,13 @@ extension MetalSurfaceStack {
     ).position
   }
 
-  /// PageUp・PageDown——並びの見えている高さ（上端に留まった見出しの下から数える）から 1 行を残した量ずつ。
+  /// PageUp・PageDown——並びの見えている高さ（上端に留まった帯の下から数える）から 1 行を残した量ずつ。
   func scrollPages(_ pages: Int) {
     let line = limits().lineHeight
     let y = shownPosition.y
     let top = geometry.sections(from: y, to: y).lowerBound
-    let header = sections.indices.contains(top) ? sections[top].header?.height ?? 0 : 0
-    scrollBy(Double(pages) * max(line, Double(size.height) - header - line))
+    let band = sections.indices.contains(top) ? sections[top].band : 0
+    scrollBy(Double(pages) * max(line, Double(size.height) - band - line))
   }
 
   func scrollLines(_ lines: Int) {
@@ -105,6 +139,14 @@ extension MetalSurfaceStack {
   /// Home は並びの頭、End は最後の区画の中身の終わりが見えている下端に来る位置（末尾の余白へは送らない）。横は動かさない。
   func scrollToDocumentEdge(end: Bool) {
     placePosition(SIMD2(shownPosition.x, end ? max(0, geometry.total - Double(size.height)) : 0))
+  }
+
+  var horizontalPosition: CGFloat { CGFloat(shownPosition.x) }
+
+  func scroll(toX x: CGFloat) {
+    pendingPosition = SIMD2(Double(x), shownPosition.y)
+    pendingGlide?.x = Double(x)
+    place.flushLater()
   }
 
   private func scrollBy(_ dy: Double) {

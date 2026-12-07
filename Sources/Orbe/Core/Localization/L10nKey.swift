@@ -197,6 +197,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteReasonCannotCreateShort
   case worktreePaletteRailHint
   case worktreePaletteRailExec
+  case worktreePaletteFilterExec
   case worktreePaletteMainTag
   case worktreePaletteMainDefault
   case worktreePaletteQuickCreate
@@ -699,11 +700,18 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffFailed
   case editorDiffNowhereInWorkingTree
   case editorDiffNowhereStaged
+  case editorDiffNowhereAllChanges
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
   case editorDiffFoldOne
   case editorDiffFoldOther
+  case editorDiffStepStagedRange
+  case editorDiffStepUnstaged
+  case editorDiffStepUnstagedRange
+  case editorDiffStepReadOnly
+  case editorDiffStepEditableSide
+  case editorDiffStepEditableInline
 
   // MARK: - Editor 面（PR）
   case editorPrRefresh
@@ -879,10 +887,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorSearchCouldNotStart
 
   // MARK: - Editor 面（ソース管理。L10nTable+SourceControl）
-  case editorScmTitle
+  case editorScmAllChanges
   case editorScmStaged
   case editorScmChanges
   case editorScmGraph
+  case editorScmNone
+  case editorScmListStaged
+  case editorScmListChanges
+  case editorScmListTitleStaged
+  case editorScmListTitleChanges
+  case editorScmListFilesOne
+  case editorScmListFilesOther
+  case editorScmListEmptyStaged
+  case editorScmListEmptyChanges
+  case editorScmBandShowAll
+  case editorScmBandUnstage
+  case editorScmBandDiscard
+  case editorScmBandStage
+  case editorDiffBack
   case editorScmPlaceholder
   case editorScmCommit
   case editorScmStagedDetail
@@ -1108,6 +1130,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomSameAsDone
   case settingsMenuBarNotificationDuration
   case settingsScmAutoFetch
+  case settingsBrowserLiveAutoOpen
   case settingsSecondsValue
   case settingsRunsValueOne
   case settingsRunsValueOther
@@ -1146,6 +1169,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case tabAddMenuHeading
   case tabAddMenuDefaultTag
   case tabAddMenuSetDefault
+  case tabAddMenuResumeSession
   case tabAddMenuHintOpen
   case tabAddMenuHintClose
 
@@ -1293,6 +1317,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserSidebarLocalTag
   case browserSidebarLocalFallback
   case browserSidebarProfileTooltip
+  case browserSidebarSectionLive
+  case browserSidebarLiveAutoCount
+  case browserSidebarLiveStopped
+  case browserSidebarLiveRemoveTooltip
   case browserSidebarSectionPinned
   case browserSidebarSectionToday
   case browserSidebarClearToday
@@ -1301,6 +1329,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserSidebarCloseTabTooltip
   case browserSidebarAddSpaceTooltip
   case browserSidebarLocalTooltip
+  case browserSidebarLocalTooltipLive
   case browserSidebarSpaceTooltip
   case browserMenuPin
   case browserMenuAddFavorite
@@ -1310,6 +1339,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserMenuCloseTab
   case browserMenuEditSpace
   case browserMenuDeleteSpace
+  case browserMenuLiveOpen
+  case browserMenuLiveOpenExternal
+  case browserMenuLiveClose
+  case browserMenuLiveRemove
   case browserProfileHeading
   case browserProfileCookieNote
   case browserProfileMCPAllowed

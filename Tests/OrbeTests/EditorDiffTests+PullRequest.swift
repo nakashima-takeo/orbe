@@ -84,7 +84,7 @@ extension EditorDiffTests {
 
     waitRows(diff, "元のパスと比べた 1 行の変更") { self.removedLines($0) == [2] }
     XCTAssertNil(diff.document, "新しい側は版の本文で、作業ツリーの文書ではない")
-    diff.newSurface?.responder.perform(Selector(("insertText:")), with: "x")
+    diff.newSurface?.placeView.perform(Selector(("insertText:")), with: "x")
     XCTAssertEqual(diff.newRevision?.text.lineCount, 5, "打鍵で本文が変わらない")
 
     XCTAssertTrue(repo.git(["switch", "-q", "feat"]).isSuccess)

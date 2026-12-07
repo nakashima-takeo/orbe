@@ -70,7 +70,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
         scrollWheelEvent2Source: SyntheticInput.source, units: .pixel, wheelCount: 1, wheel1: -90,
         wheel2: 0,
         wheel3: 0))
-    opened.surface.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+    opened.surface.placed.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
     XCTAssertEqual(notified, 1)
     XCTAssertEqual(opened.surface.viewportLines.first, 5, accuracy: 1e-9)
   }
@@ -118,7 +118,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
       .map { bytes[$0 + 1] }.filter { $0 != 128 }
     }
     XCTAssertGreaterThan(try textInk().max() ?? 0, 200, "ダークでは白い字")
-    opened.surface.view.appearance = NSAppearance(named: .aqua)
+    opened.surface.placed.view.appearance = NSAppearance(named: .aqua)
     let light = try textInk()
     XCTAssertFalse(light.isEmpty)
     XCTAssertLessThan(light.max() ?? 255, 128, "ライトに変えると黒い字（灰色の地より暗い）")
@@ -127,7 +127,8 @@ final class MetalTextSurfaceTests: EngineTestCase {
   /// 描く色空間は窓の色空間（AppKit が窓の view を描く色空間）——層の色合わせの宛先・字の色・撮影の絵がそれに従い、窓の
   /// 色空間が変われば解き直す。窓に無ければ sRGB。
   func testDrawsInTheWindowsColorSpace() throws {
-    let surface = try open("let a = 1\n").surface
+    let opened = try open("let a = 1\n")
+    let surface = opened.surface
     let srgb = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
     XCTAssertEqual(surface.drawn.space, srgb, "窓に無ければ sRGB")
@@ -137,8 +138,8 @@ final class MetalTextSurfaceTests: EngineTestCase {
     window.isReleasedWhenClosed = false
     defer { window.contentView = nil }
     window.colorSpace = .displayP3
-    window.contentView = surface.view
-    XCTAssertEqual((surface.view.layer as? CAMetalLayer)?.colorspace, p3)
+    window.contentView = surface.placed.view
+    XCTAssertEqual((surface.placed.view.layer as? CAMetalLayer)?.colorspace, p3)
     XCTAssertEqual(surface.drawn.space, p3)
     let keyword = try XCTUnwrap(surface.drawn.palette?.ink(.keyword)).color.packed
     let expected = try XCTUnwrap(
@@ -151,7 +152,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
     XCTAssertEqual(surface.snapshot()?.colorSpace, p3, "撮影の絵も窓の色空間")
     // 窓が別の色空間の画面へ移ると AppKit が知らせる（色空間を直に置いただけでは知らせないので、同じ知らせを送る）。
     window.colorSpace = .sRGB
-    surface.view.viewDidChangeBackingProperties()
+    surface.placed.view.viewDidChangeBackingProperties()
     XCTAssertEqual(surface.drawn.space, srgb, "窓の色空間が変われば解き直す")
   }
 
@@ -165,7 +166,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
     _ = wide.surface.snapshot()
     // 「短い行は続かない」の対。同じ時点で、起きる場合を待たずに確かめる。
     XCTAssertTrue(wide.surface.clipsRight, "組んだ行で範囲が伸びれば続く")
-    wide.surface.place.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-10_000, 0), precise: false))
+    wide.surface.placed.scroll(ScrollInput(timestamp: 0, delta: SIMD2(-10_000, 0), precise: false))
     XCTAssertFalse(wide.surface.clipsRight, "右端まで送れば続かない")
   }
 
@@ -208,7 +209,7 @@ final class MetalTextSurfaceTests: EngineTestCase {
 
   /// 灰色の地に描いた今の位置の 1 コマの画素（BGRA）と幅（px）。
   private func shoot(_ opened: Opened) throws -> (bytes: [UInt8], width: Int) {
-    let id = opened.surface.place.id
+    let id = opened.surface.placed.id
     let gray = MTLClearColor(red: 128.0 / 255, green: 128.0 / 255, blue: 128.0 / 255, alpha: 1)
     opened.surface.flush()
     let image = try XCTUnwrap(

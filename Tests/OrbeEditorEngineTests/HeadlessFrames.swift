@@ -69,7 +69,7 @@ final class HeadlessDriver: @unchecked Sendable {
   /// 再開させる知らせは残っていない。
   @MainActor
   func waitUntilStopped(_ surface: MetalTextSurface) -> Bool {
-    let id = surface.place.id
+    let id = surface.placed.id
     surface.flush()
     RenderThread.shared.performAndWait { _ in }
     for _ in 0..<5 {

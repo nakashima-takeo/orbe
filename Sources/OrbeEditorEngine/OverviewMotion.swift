@@ -11,7 +11,8 @@ struct OverviewInput: Equatable, Sendable {
 
   /// ポインタが面（本体）の上にある。
   var hovering = false
-  /// 俯瞰（ミニマップ・縦横のスクロールバー）の上にあるポインタの位置（面の view の座標、pt）。
+  /// 俯瞰（ミニマップ・縦横のスクロールバー）の上にあるポインタの位置（pt。面の俯瞰では面の座標、並びのつまみでは
+  /// 並びの view の座標）。
   var pointer: CGPoint?
   var drag: Drag?
   /// 動きを減らす設定（帯とつまみが時間を掛けずに現れ・消える）。

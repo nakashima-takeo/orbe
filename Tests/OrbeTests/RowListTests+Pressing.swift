@@ -22,6 +22,120 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.pressedVersions, [0], "描いている組")
   }
 
+  /// 2 クリック目以降の部品押下は 1 クリック目と同じ部品 ID のときだけ通す（アローリスト）。
+  /// 地クリック後に現れた部品・非アクティブ窓からの直接ダブルクリック・`reloadRows()` 挟み込み・隣接行への微小ずれでは
+  /// 部品を誤発火せず、地どうしのダブルクリックは維持する。
+  func testDoubleClickOnGroundDoesNotTriggerControlRevealedByFirstClick() {
+    let hosted = host(rowCount: 4)
+    hosted.source.revealsControlOnSelect = true
+    hosted.rows.update(rowsVersion: 1, selection: nil, emoji: nil, wantsFocus: false)
+    let groundSpot = NSPoint(x: 40, y: 1.5 * rowHeight)
+    let revealSpot = NSPoint(x: 155, y: 1.5 * rowHeight)
+    let visibleSpot = NSPoint(x: 190, y: 1.5 * rowHeight)
+    let nextRowRevealSpot = NSPoint(x: 155, y: 2.5 * rowHeight)
+
+    // 1. 1 クリック目が地 → 選択で部品 1 が出現 → 2 クリック目で部品 1 に当たっても発火しない。
+    press(hosted, at: revealSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: revealSpot, clickCount: 2)
+    XCTAssertEqual(hosted.source.clicks, ["click 1"], "1 クリック目で現れた部品を誤発火しない")
+
+    // 2. 1 クリック目が地 → 2 クリック目も地なら通常どおりダブルクリックになる。
+    press(hosted, at: groundSpot, clickCount: 1)
+    press(hosted, at: groundSpot, clickCount: 2)
+    XCTAssertEqual(hosted.source.clicks.suffix(2), ["click 1", "double 1"], "地どうしのダブルクリックは維持")
+
+    // 3. 非アクティブ窓からの直接ダブルクリック（1 クリック目未着のまま clickCount == 2 で部品に当たる）でも発火しない。
+    let inactive = host(rowCount: 4)
+    inactive.source.revealsControlOnSelect = true
+    inactive.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    press(inactive, at: revealSpot, clickCount: 2)
+    press(inactive, at: visibleSpot, clickCount: 2)
+    XCTAssertEqual(inactive.source.clicks, [], "非アクティブ窓からの直接ダブルクリックで部品が発火しない")
+
+    // 4. 1〜2 クリック目の間に reloadRows() が挟まっても、地ヒットから現れた部品を誤発火しない。
+    hosted.rows.update(rowsVersion: 2, selection: nil, emoji: nil, wantsFocus: false)
+    let beforeReload = hosted.source.clicks.count
+    press(hosted, at: revealSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 3, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: revealSpot, clickCount: 2)
+    XCTAssertEqual(
+      Array(hosted.source.clicks.dropFirst(beforeReload)), ["click 1"],
+      "reloadRows() を挟んでも新出現部品を誤発火しない")
+
+    // 5. 1 クリック目が地（行 1）→ 2 クリック目が隣接行（行 2）の部品へ微小ずれしても誤発火しない。
+    hosted.rows.update(rowsVersion: 3, selection: 2, emoji: nil, wantsFocus: false)
+    let beforeDrift = hosted.source.clicks.count
+    press(hosted, at: revealSpot, clickCount: 1)
+    press(hosted, at: nextRowRevealSpot, clickCount: 2)
+    XCTAssertEqual(
+      Array(hosted.source.clicks.dropFirst(beforeDrift)), ["click 1"],
+      "隣接行の部品へずれた 2 クリック目で誤発火しない")
+  }
+
+  /// 見えている同一部品の連打は `reloadRows()` を跨いでも継続し、別部品・地・押せない部品上では何も発火しない。
+  /// ポインタ退出・キー・行外クリック・窓の付け替えで 1 クリック目の部品記憶がクリアされる。
+  func testMultiClickControlContinuesAcrossReloadAndResetsOnExitOrOtherInput() {
+    let hosted = host(rowCount: 4)
+    hosted.source.revealsControlOnSelect = true
+    hosted.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    let groundSpot = NSPoint(x: 40, y: 1.5 * rowHeight)
+    let revealSpot = NSPoint(x: 155, y: 1.5 * rowHeight)
+    let visibleSpot = NSPoint(x: 190, y: 1.5 * rowHeight)
+    let outsideRowsSpot = NSPoint(x: 40, y: 4.5 * rowHeight)
+
+    // 同一部品の連打は reloadRows() を跨いでも継続し、別部品・地へずれた 2 クリック目以降は何もしない。
+    press(hosted, at: visibleSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 2, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: visibleSpot, clickCount: 2)
+    press(hosted, at: revealSpot, clickCount: 3)
+    press(hosted, at: groundSpot, clickCount: 4)
+    XCTAssertEqual(
+      hosted.source.clicks, ["press 1 0", "press 1 0"],
+      "同一部品の連打は reloadRows() 後も続き、別部品・地へのずれは何もしない")
+
+    // 押せない部品の 1 クリック目も部品 ID を記憶し、2 クリック目の別部品・地で誤発火しない。
+    hosted.source.disabledRows = [1]
+    hosted.rows.update(rowsVersion: 3, selection: 1, emoji: nil, wantsFocus: false)
+    let beforeDisabled = hosted.source.clicks.count
+    press(hosted, at: visibleSpot, clickCount: 1)
+    press(hosted, at: visibleSpot, clickCount: 2)
+    press(hosted, at: groundSpot, clickCount: 3)
+    XCTAssertEqual(
+      Array(hosted.source.clicks.dropFirst(beforeDisabled)), [],
+      "押せない部品上の連続押下で何も発火しない")
+    hosted.source.disabledRows = []
+    hosted.rows.update(rowsVersion: 4, selection: 1, emoji: nil, wantsFocus: false)
+
+    // ポインタ退出・キー・行外クリック・窓の付け替えで記憶が消え、直後の clickCount == 2 は通らず 1 クリック目で戻る。
+    let resets: [(String, () -> Void)] = [
+      ("ポインタ退出", { hosted.list.pointerMoved(inside: false) }),
+      ("キー入力", { hosted.list.keyDown(with: self.key(.downArrow)) }),
+      ("行外クリック", { self.press(hosted, at: outsideRowsSpot, clickCount: 1) }),
+      (
+        "窓の付け替え",
+        {
+          hosted.window.contentView = nil
+          hosted.window.contentView = hosted.rows
+          hosted.rows.layoutSubtreeIfNeeded()
+        }
+      ),
+    ]
+    for (name, reset) in resets {
+      let before = hosted.source.clicks.count
+      press(hosted, at: visibleSpot, clickCount: 1)
+      reset()
+      press(hosted, at: visibleSpot, clickCount: 2)
+      XCTAssertEqual(
+        Array(hosted.source.clicks.dropFirst(before)), ["press 1 0"],
+        "\(name)後は clickCount == 2 で部品を発火しない")
+      press(hosted, at: visibleSpot, clickCount: 1)
+      XCTAssertEqual(
+        Array(hosted.source.clicks.dropFirst(before)), ["press 1 0", "press 1 0"],
+        "\(name)後の 1 クリック目からは通常どおり部品を押せる")
+    }
+  }
+
   /// 上の帯が出入りして列が窓の中で動き大きさが変わっても、上へ送れる間は、押した行の上端は押したときの窓の高さに留まる。
   func testThePressedRowStaysUnderThePointerWhileABandAboveComesAndGoes() throws {
     let banded = try hostUnderABand(scrolledBy: 100)
@@ -103,6 +217,63 @@ extension RowListTests {
       move(hosted)
       XCTAssertEqual(hosted.list.frame.height, 9 * rowHeight + rowHeight, name)
     }
+  }
+
+  /// `revealVersion` を渡す列では、同じ版のまま選択を変えてもスクロールせず、版が進んだときだけ同一選択でも
+  /// 見える位置へ再スクロールする。大きさが付く前の版進行も大きさが付いた後に反映される。
+  func testRevealVersionSeparatesSelectionUpdatesFromScrolling() {
+    let hosted = host()
+    let list = hosted.list
+    hosted.rows.update(
+      rowsVersion: 0, selection: 50, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 50)
+    XCTAssertEqual(list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "初回の版で選択を見せる")
+
+    // 同じ revealVersion のまま画面外の選択へ変えても、selectedRow だけ変わりスクロールしない。
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 2, "選択自体は追従する")
+    XCTAssertEqual(list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "同じ版では送らない")
+
+    // 同じ選択のまま revealVersion を進めると、画面外の行 2 へ再スクロールする。
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 1, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 2 * rowHeight, accuracy: 0.5, "版進行で同一選択も再スクロール")
+
+    // 選択済みの行を画面外へ手動スクロールしても、同じ選択のまま版を進めれば再スクロールする。
+    scroll(hosted, by: 400)
+    XCTAssertGreaterThan(list.visibleRect.minY, 10 * rowHeight, "前提: 行 2 が画面外")
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 2, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 2 * rowHeight, accuracy: 0.5, "手動スクロール後も版進行で戻る")
+
+    // 大きさが付く前の版進行は大きさが付いてから送られる。
+    let unsized = RowList(source: Source(), rowHeight: rowHeight)
+    unsized.update(rowsVersion: 0, selection: 50, revealVersion: 1, emoji: nil, wantsFocus: false)
+    unsized.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+    unsized.tile()
+    XCTAssertEqual(unsized.list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "大きさが付いてから送る")
+  }
+
+  /// `revealVersion` が変わらない選択更新（区分移り追従等）では連続操作の錨（一時の空き）を外さず、
+  /// `revealVersion` が進んだときにのみ送って一時の空きを閉じる。
+  func testRevealVersionKeepsAnchorGapUntilVersionAdvances() {
+    let hosted = hostWithABottomGap()
+    let list = hosted.list
+    // 初期の revealVersion: 0 だけ合わせ、その後同じ版で画面外の行 3 へ選択を変える。
+    hosted.rows.update(
+      rowsVersion: 1, selection: nil, revealVersion: 0, emoji: nil, wantsFocus: false)
+    hosted.rows.update(
+      rowsVersion: 1, selection: 3, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 3, "選択は移る")
+    XCTAssertEqual(list.visibleRect.minY, 120, "同じ版ではスクロールしない")
+    XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight + 20, "同じ版では錨の一時の空きを保つ")
+
+    // 版が進めば行 3 へ送り、一時の空きを外す。
+    hosted.rows.update(
+      rowsVersion: 1, selection: 3, revealVersion: 1, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 3 * rowHeight, accuracy: 0.5, "版進行で行 3 へ送る")
+    XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight, "版進行で一時の空きを外す")
   }
 
   /// 10 行の列を末尾まで送り、行 8 の部品を押した後に行が 1 つ減って、行 8（の位置に来た行）を押した高さに留めるため下に

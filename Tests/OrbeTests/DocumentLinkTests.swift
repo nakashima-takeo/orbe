@@ -34,14 +34,14 @@ final class DocumentLinkTests: OrbeTestCase {
     XCTAssertFalse(document.isDirty)
     XCTAssertFalse(document.isDiskChanged)
     XCTAssertEqual(changes, 1, "未保存も印も変わらず、通知は状態の字の 1 本だけ")
-    document.surface.responder.undoManager?.undo()
+    document.surface.placeView.undoManager?.undo()
     XCTAssertEqual(bodyText(document), "one\n", "⌘Z で戻せる")
   }
 
   func testExternalWriteMarksADirtyDocumentAndSaveFailsUntilForced() throws {
     let session = session()
     let document = try session.open(repo.url("a.txt"), as: .pinned)
-    document.surface.responder.perform(Selector(("insertText:")), with: "mine ")
+    document.surface.placeView.perform(Selector(("insertText:")), with: "mine ")
     var changes = 0
     session.onChange = { changes += 1 }
 
@@ -70,7 +70,7 @@ final class DocumentLinkTests: OrbeTestCase {
     let documentB = try second.open(url, as: .pinned)
     pumpMain(until: { documentA.baseline == "one\n" && documentB.baseline == "one\n" }, "両方に届く")
 
-    documentB.surface.responder.perform(Selector(("insertText:")), with: "x")
+    documentB.surface.placeView.perform(Selector(("insertText:")), with: "x")
     pumpMain(
       until: { documentB.hunks == [LineHunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 1)] },
       "編集でハンク")

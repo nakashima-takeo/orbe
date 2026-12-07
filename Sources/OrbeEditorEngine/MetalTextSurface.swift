@@ -5,9 +5,9 @@ import QuartzCore
 import simd
 
 /// `TextSurface` の Metal 実装（main 側）。本文を持たず、文書の写し（本文・役割・版）を契約の口（`surfaceContent`）で
-/// 引いて描く側。面は置き場（→ `SurfacePlace`）に載って描かれ、view・スクロールの箱・出す 1 か所は置き場が持つ。main が
-/// するのは「写し・選択・見え方を出す前の状態に積み、置き場の出す 1 か所（`flush`）で描く材料の箱に置く」だけで、組版も
-/// 描画も描画スレッドが行う。写しは自分の欄に持たず、要るとき
+/// 引いて描く側。面は面の並びの置き場（→ `SurfacePlace`）に載っている間だけ描かれ、view・スクロールの箱・出す 1 か所は
+/// 置き場が持つ。main がするのは「写し・選択・見え方を出す前の状態に積み、出す 1 か所（`flush`）で描く材料の箱に置く」
+/// だけで、組版も描画も描画スレッドが行う。写しは自分の欄に持たず、要るとき
 /// （`viewport` の計算・編集の規則・行の印の行への写像）は出す前の状態か箱から読む。
 ///
 /// 編集は面の編集の場（`EditingSite`）の編集係（`SurfaceEditor`）が持ち、1 回の操作を 1 つの取引にする（→ `transact`）。
@@ -18,8 +18,6 @@ final class MetalTextSurface: TextSurface {
   let id: Int
   let config: SurfaceConfig
   let material = MaterialBox()
-  /// 面自身の置き場（面 1 枚を view の全体に載せる。描画スレッドが面を受け取った後に作る）。
-  private(set) lazy var ownPlace = SurfacePlace(surface: self)
   /// 並びの左右の面の区画の相手と、自分が先に結んだ面か（→ `pairInStack`）。
   weak var partner: MetalTextSurface?
   var leadsPair = false
@@ -32,18 +30,18 @@ final class MetalTextSurface: TextSurface {
   private(set) lazy var bodySite = EditingSite(surface: self, body: DocumentText(surface: self))
   let lineStops: LineStopsCache
 
-  /// 載っている面の並びの置き場（並びに載っていなければ nil）と、並びに載っている間に出した面の範囲の値（並びのスクロールの
-  /// 箱は面ごとの範囲を持たない）。
-  weak var stackPlace: SurfacePlace?
+  /// 載っている面の並び（載っていなければ nil）と、並びに載っている間に出した面の範囲の値（並びのスクロールの箱は面ごとの
+  /// 範囲を持たない）。並びを弱く持つので、並びが手放されると、面は載っていない面になる。
+  weak var stack: MetalSurfaceStack?
   var stackedLimits: LimitsUpdate?
-  /// 載っている置き場。
-  var place: SurfacePlace { stackPlace ?? ownPlace }
-  /// 配色と絵を解いた外観（→ `appearanceDidChange`。置き場を替えたとき、行き先の外観と違えば解き直す）。
+  /// 載っている並びの置き場。
+  var place: SurfacePlace? { stack?.place }
+  /// 配色と絵を解いた外観（→ `appearanceDidChange`。載せ外しで、行き先の外観と違えば解き直す）。
   var resolvedAppearance: NSAppearance.Name?
-  /// 上端の余白（面の並びに載っている間は、区画の見出しの高さ）。
-  var topInset: CGFloat { arrangement.topInset(config.topInset) }
-  var view: NSView { ownPlace.view }
-  var responder: NSView { ownPlace.view }
+  /// 色を解く外観——載っている置き場の外観（載っていなければアプリの外観）。
+  var appearance: NSAppearance { place?.appearance ?? SurfacePlace.applicationAppearance }
+  /// 上端の帯の高さ（→ `PlacingArrangement`）。
+  var topInset: CGFloat { arrangement.placing.inset }
   weak var delegate: TextSurfaceDelegate? {
     didSet { pullContent() }
   }
@@ -74,12 +72,12 @@ final class MetalTextSurface: TextSurface {
   var writtenRows: Int?
   /// 本文の字体の ASCII の字の幅（折り返しの寸法）。
   private(set) lazy var asciiWidths = GlyphFonts.asciiWidths(config.font)
-  /// 差し込んだ行の出どころと、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころから引いたもの
-  /// （→ `InsertedSource`。どれも並びと一緒に置く）。
-  weak var rowSource: (any SurfaceRowSource)?
+  /// 差し込んだ行の出どころの弱参照配列と、行の頭の印の知らせの受け手と、畳みの知らせの受け手と、出どころごとの写し・
+  /// 折り返しメモ（→ `InsertedSource`。どれも並びと一緒に置く）。
+  var rowSources: [WeakRowSource] = []
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
   weak var foldTarget: (any SurfaceFoldTarget)?
-  var inserted = InsertedSource()
+  var inserted: [InsertedSource] = []
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
   var leadingMarkDrag: LeadingMarkDrag?
@@ -89,6 +87,8 @@ final class MetalTextSurface: TextSurface {
   /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
   var foldBandHover: Int?
   var foldBandIcons: FoldBandIcons?
+  /// 行の境の飾り帯のアイコン画素。
+  var rowBandIcons: [ZonePixels?] = []
   /// 表示の構成と、そのうち配置と描き方に効くもの。
   var presentation = SurfacePresentation.code
   var arrangement = SurfaceArrangement()
@@ -171,7 +171,7 @@ final class MetalTextSurface: TextSurface {
       transact {
         bodySite.editor.finishComposition(.commit)
         bodySite.isEditable = newValue
-        if place.isFirstResponder { _ = NSTextInputContext.current }
+        if place?.isFirstResponder == true { _ = NSTextInputContext.current }
       }
     }
   }
@@ -192,7 +192,7 @@ final class MetalTextSurface: TextSurface {
   /// 取り消しも捨てる）。この面から始めた本文のドラッグの途中なら、運んでいる範囲は古い本文の位置なので手放し、以後は
   /// コピーとして落とす（元の字は消さない）。
   func replaceAll(with text: String) {
-    if let view = place.viewIfLoaded, view.draggedText?.surface === self { view.draggedText = nil }
+    if let view = place?.viewIfLoaded, view.draggedText?.surface === self { view.draggedText = nil }
     editor.replaceAll(with: text)
   }
 
@@ -247,7 +247,7 @@ final class MetalTextSurface: TextSurface {
 
   /// 色付きで写す HTML の見え方（今の外観で sRGB に解いた色。HTML の色は sRGB）。
   func htmlStyle() -> HTMLCopy.Style {
-    let appearance = place.appearance
+    let appearance = appearance
     let hex = { (color: NSColor) -> String in
       let packed = FrameColor(color, appearance: appearance, space: FrameMaterial.defaultSpace)
         .packed
@@ -268,7 +268,7 @@ final class MetalTextSurface: TextSurface {
 
   /// 外観・色空間・倍率で色を解き直して置く。
   func appearanceDidChange() {
-    let appearance = place.appearance
+    let appearance = appearance
     resolvedAppearance = appearance.name
     let palette = FramePalette(
       style: style, presentation: presentation, appearance: appearance,
@@ -276,6 +276,9 @@ final class MetalTextSurface: TextSurface {
     write { $0.palette = palette }
     zonesAppearanceDidChange()
     if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
+    if presentation.rowBands.contains(where: { $0.leading?.icon != nil }) || !rowBandIcons.isEmpty {
+      paintRowBands()
+    }
     if presentation.leadingMark != nil {
       transact {
         paintLeadingMark()
@@ -284,9 +287,9 @@ final class MetalTextSurface: TextSurface {
     }
   }
 
-  /// 置き場が渡す面の大きさ・倍率・描く色空間・見えているかが変わった。
+  /// 置き場が渡す面の大きさ・倍率・描く色空間が変わった。
   func viewStateDidChange(
-    size: CGSize, scale: CGFloat, space: CGColorSpace = FrameMaterial.defaultSpace, visible: Bool
+    size: CGSize, scale: CGFloat, space: CGColorSpace = FrameMaterial.defaultSpace
   ) {
     transact {
       self.size = size
@@ -294,7 +297,6 @@ final class MetalTextSurface: TextSurface {
         $0.size = size
         $0.scale = scale
         $0.space = space
-        $0.visible = visible
       }
       if scale != self.scale || space != self.space {
         self.scale = scale
@@ -338,10 +340,16 @@ final class MetalTextSurface: TextSurface {
     delegate?.surface(self, focusDidChange: focused)
   }
 
-  /// 載っている置き場の今の位置の 1 コマを画面外に描いた絵（→ `SurfacePlace.snapshot`）。
+  /// 載っている置き場の今の位置の 1 コマを画面外に描いた絵（→ `SurfacePlace.snapshot`。載っていなければ nil）。
   func snapshot() -> CGImage? {
-    place.snapshot()
+    place?.snapshot()
   }
+}
+
+/// 差し込んだ行の出どころを弱く保持する枠（diff 終了後に古い版を握り続けない）。
+@MainActor
+struct WeakRowSource {
+  weak var value: (any SurfaceRowSource)?
 }
 
 /// アクセシビリティの「点滅しない挿入ポイント」。独自のキャレットを描くアプリはこれに従う。

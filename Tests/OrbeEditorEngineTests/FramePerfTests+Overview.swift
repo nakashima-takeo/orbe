@@ -123,7 +123,7 @@ extension FramePerfTests {
         while CACurrentMediaTime() < start + item.at { usleep(200) }
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            let view = target.value.place.view
+            let view = target.value.placed.view
             guard
               let event = NSEvent.mouseEvent(
                 with: item.type, location: view.convert(item.point, to: nil), modifierFlags: [],
@@ -245,7 +245,7 @@ extension FramePerfTests {
   }
 }
 
-/// 合成するマウスの出来事 1 つ（`at` は流し始めからの秒、点は面の view の座標）。
+/// 合成するマウスの出来事 1 つ（`at` は流し始めからの秒、点は並びの view の座標）。
 private struct MouseStep {
   let at: Double
   let type: NSEvent.EventType

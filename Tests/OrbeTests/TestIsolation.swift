@@ -185,6 +185,7 @@ enum TestIsolation {
       "downloads", isDirectory: true)
     BrowserToolsServices.makeOverride = { BrowserToolsServicesFake() }
     BrowserAppleHandoffPublisher.makeOverride = { BrowserAppleHandoffPublisherFake() }
+    BrowserLiveMonitorFactory.makeOverride = { NoopBrowserLiveMonitor() }
 
     // 同梱リソースの探索根。既定は Xcode の bin を指しており空でも中立でもないため、管理下の
     // 空ディレクトリを用意する（層1 の `orbe-defaults.conf` は不在になる）。テストが同梱物を

@@ -44,7 +44,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
         until: { before.newEntry?.generation != generation }, timeout: 5,
         "\(how): 入力の状態が落ちる")
       pumpMain(
-        until: { window.firstResponder === document.surface.responder }, timeout: 5,
+        until: { window.firstResponder === document.surface.placeView }, timeout: 5,
         "\(how): 入力欄に居た焦点は面の行き先へ")
     }
     try endsWhenTheStateDrops("左の列を閉じる") { pane.toggleSidebar() }
@@ -82,14 +82,14 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     pane.shell.open(a, .preview)
     XCTAssertEqual(pane.document?.url.lastPathComponent, "a.swift", "ツリーの行で開く")
     XCTAssertTrue(tab.group.editor.preview === pane.document, "ツリーの行の 1 回目は仮の文書")
-    XCTAssertTrue(window.firstResponder === pane.document?.surface.responder, "焦点はテキスト面へ")
+    XCTAssertTrue(window.firstResponder === pane.document?.surface.placeView, "焦点はテキスト面へ")
     pane.shell.open(a, .pinned)
     XCTAssertNil(tab.group.editor.preview, "2 回目（ダブルクリック）で普通の文書")
     pane.shell.open(b, .preview)
     window.makeFirstResponder(nil)
     pane.activate(a)
     XCTAssertEqual(pane.document?.url.lastPathComponent, "a.swift", "開いている文書を切り替える")
-    XCTAssertTrue(window.firstResponder === pane.document?.surface.responder, "切り替えても焦点はテキスト面へ")
+    XCTAssertTrue(window.firstResponder === pane.document?.surface.placeView, "切り替えても焦点はテキスト面へ")
 
     pane.tree.toggle("d")
     XCTAssertEqual(pane.tree.expanded, ["d"], "ツリーのディレクトリが開く")

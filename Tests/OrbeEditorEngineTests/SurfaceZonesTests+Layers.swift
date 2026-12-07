@@ -34,13 +34,13 @@ extension SurfaceZonesTests {
         body = Self.bodyLayer(
           Self.randomText(&random), width: CGFloat(Int.random(in: 60...260, using: &random)))
       case 4:
-        let dark = surface.place.view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
-        surface.place.view.appearance = NSAppearance(named: dark == .darkAqua ? .aqua : .darkAqua)
+        let dark = surface.placed.view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        surface.placed.view.appearance = NSAppearance(named: dark == .darkAqua ? .aqua : .darkAqua)
       default: break
       }
       if change != 4 { surface.redrawZone(zone) }
       let look = ZonePainter.Look(
-        appearance: surface.place.view.effectiveAppearance, space: surface.space,
+        appearance: surface.placed.view.effectiveAppearance, space: surface.space,
         scale: surface.scale
       )
       let fresh = ZonePainter().paint(entry.picture, look) { _ in 0 }
@@ -97,7 +97,7 @@ extension SurfaceZonesTests {
     XCTAssertEqual(offset, 0)
     try mouse(opened, .leftMouseDown, at: point(CGPoint(x: 31, y: 91)))
     try mouse(opened, .leftMouseUp, at: point(CGPoint(x: 31, y: 91)))
-    surface.place.view.selectAll(nil)
+    surface.placed.view.selectAll(nil)
     let rect = try XCTUnwrap(surface.drawn.zoneSelection?.rects.first)
     XCTAssertEqual(rect.minX, 30, accuracy: 1e-4, "選択の地は層の原点の分ずれる")
     XCTAssertEqual(

@@ -38,7 +38,7 @@ final class EditorConfirmTests: OrbeTestCase {
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
-    window.makeFirstResponder(document.surface.responder)
+    window.makeFirstResponder(document.surface.placeView)
     return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
   }
 
@@ -143,7 +143,7 @@ final class EditorConfirmTests: OrbeTestCase {
   }
 
   /// 確認が出ている間、⌘ つきのエディターのキー（⌘⇧B）やブラウザ専用 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は消費して
-  /// 何もせず、窓のキー（⌘E）は窓へ渡す。確認が無ければ、同じ ⌘⇧B は左の列を開閉する。
+  /// 何もせず、窓のキー（⌘W）は窓へ渡す。確認が無ければ、同じ ⌘⇧B は左の列を開閉する。
   func testWhileShownTheEditorsCommandKeysDoNothingAndTheWindowsKeysPassOn() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -168,8 +168,8 @@ final class EditorConfirmTests: OrbeTestCase {
     }
     XCTAssertTrue(commands.isEmpty, "エディター・ブラウザ所有キーは窓へ渡らない")
     XCTAssertTrue(hosted.confirm.isShown)
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("e")))
-    XCTAssertEqual(commands, [.toggleEditorFace], "⌘E は窓へ渡る")
+    XCTAssertTrue(pane.performKeyEquivalent(with: .key("w")))
+    XCTAssertEqual(commands, [.closeTab], "⌘W は窓へ渡る")
   }
 
   /// 画面を切り替える・根が変わる（cd）・面が隠れる（⌘E）・フォーカスが確認の外へ移る・面が窓から外れると、確認は確定せずに
@@ -216,7 +216,7 @@ final class EditorConfirmTests: OrbeTestCase {
 
     try XCTUnwrap(hosted.window.firstResponder).keyDown(with: .key("\u{1b}", []))
     XCTAssertFalse(hosted.confirm.isShown)
-    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.responder, "esc で本体へ戻る")
+    XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView, "esc で本体へ戻る")
 
     show(hosted)
     hosted.window.makeFirstResponder(nil)
@@ -224,7 +224,7 @@ final class EditorConfirmTests: OrbeTestCase {
     XCTAssertFalse(hosted.confirm.isShown, "窓へ落ちると閉じる")
     XCTAssertEqual(confirmed, 0)
     XCTAssertTrue(
-      hosted.window.firstResponder === hosted.document.surface.responder, "窓へ落ちても本体へ戻る")
+      hosted.window.firstResponder === hosted.document.surface.placeView, "窓へ落ちても本体へ戻る")
   }
 
   /// ⌥ で透かしている間、確認は閉じずにフォーカスを持ったまま見えなくなり、透かし終えると見える。

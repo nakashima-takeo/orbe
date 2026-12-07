@@ -53,9 +53,9 @@ final class ProjectSearchPaneTests: OrbeTestCase {
   func replace(_ document: EditorDocument, _ range: NSRange, with text: String) {
     document.surface.selectedRange = range
     if text.isEmpty {
-      document.surface.responder.deleteBackward(nil)
+      document.surface.placeView.deleteBackward(nil)
     } else {
-      document.surface.responder.perform(#selector(NSResponder.insertText(_:)), with: text)
+      document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
     }
   }
 

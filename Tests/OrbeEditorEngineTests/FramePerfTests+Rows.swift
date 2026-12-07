@@ -57,7 +57,7 @@ extension FramePerfTests {
       at: insertions.firstIndex { $0.line > middle } ?? insertions.count)
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false),
-      rows: SurfaceRows(insertions: insertions, source: source))
+      rows: SurfaceRows(insertions: insertions, sources: [source]))
     surface.updateFocus(true)
     surface.focus(field)
     surface.reveal(
@@ -68,7 +68,7 @@ extension FramePerfTests {
     surface.redrawZone(thread)
     let one = CACurrentMediaTime() - started
     started = CACurrentMediaTime()
-    surface.viewStateDidChange(size: CGSize(width: 700, height: 600), scale: 2, visible: true)
+    surface.placeStateDidChange(size: CGSize(width: 700, height: 600), scale: 2, visible: true)
     let all = CACurrentMediaTime() - started
     print(
       "PERF-FRAMES zone picture main: one zone", Self.ms(one * 1000), "/ width change",
@@ -205,7 +205,7 @@ extension FramePerfTests {
     surface.setRows(
       SurfaceRows(
         insertions: Self.rowInsertions(lineCount: opened.document.text.lineCount, source: source),
-        source: source))
+        sources: [source]))
     surface.flush()
   }
 

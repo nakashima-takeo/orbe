@@ -13,9 +13,13 @@ extension EditorDiffTests {
 
   /// 根のタブを窓に載せる。タブ（連とセッション）は、製品で workspace が持つのと同じく、このテストがテストの終わりまで持つ——
   /// pane は連が生きている間だけ本体を見せるので、呼び手がタブを捨てても diff と文書の持ち主が残る。
-  /// 窓の幅は `width`。左の列は開いているので、既定の 900 なら diff はインライン、`sideWidth` なら並列で出る。
-  func tab(width: CGFloat = 900, height: CGFloat = 400) -> (TerminalTab, NSWindow) {
-    let surfaces = EditorSurfaces(queriesRoot: nil, language: { Self.language })
+  /// 窓の幅は `width`。左の列は開いているので、既定の 900 なら diff はインライン、`sideWidth` なら並列で出る。面の見え方は
+  /// `style`。
+  func tab(
+    width: CGFloat = 900, height: CGFloat = 400,
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+  ) -> (TerminalTab, NSWindow) {
+    let surfaces = EditorSurfaces(queriesRoot: nil, language: { Self.language }, style: style)
     let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
     tab.group.view.editor.configure(
@@ -33,6 +37,12 @@ extension EditorDiffTests {
   func resize(_ window: NSWindow, width: CGFloat) {
     window.setContentSize(NSSize(width: width, height: window.frame.height))
     window.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  /// pane が区分の中身の差し替えに本体を合わせる（区分を移ったファイルの個別を開き直す・変更が無くなったら閉じる）のを止める。
+  /// 開いた diff 自体が index と作業ツリーに追従するのを、区分を移る操作のまま確かめるテストが使う。
+  func detachBodyFromChanges(_ tab: TerminalTab) {
+    tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
   }
 
   func id(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {

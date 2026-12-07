@@ -161,7 +161,7 @@ extension MetalTextView: NSDraggingSource {
       case .field(let site):
         showDrop(nil)
         operation = dropPlan(sender, site: site).operation
-      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand:
+      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand:
         showDrop(nil)
       }
     }
@@ -199,7 +199,7 @@ extension MetalTextView: NSDraggingSource {
     switch surface.target(at: surface.local(viewPoint)) {
     case .body: site = surface.bodySite
     case .field(let field): site = field
-    case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand:
+    case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand:
       showDrop(nil)
       return false
     }
@@ -275,12 +275,11 @@ extension MetalTextView: NSDraggingSource {
       return
     }
     guard let last = dropScrollTime else { return }
-    let (position, limits) = surface.scrollState(at: now)
     let visible = (bounds.height - surface.topInset) / band
     let speed = DragScrollSpeed.speed(outside: min(abs(depth), band) / band, visible: visible)
-    var p = position
+    var p = surface.scrollState(at: now).position
     p.y += Double((depth < 0 ? -speed : speed) * CGFloat(now - last) * band)
-    surface.place(surface.clampedScroll(p, limits: limits))
+    surface.place(surface.clampedScroll(p))
   }
 }
 

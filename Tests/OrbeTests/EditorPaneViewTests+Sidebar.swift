@@ -33,7 +33,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.bodyRect.minY, bar, "文書があっても本体の上端はバーのすぐ下")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     window.setContentSize(NSSize(width: 360, height: 400))
     tab.group.view.layoutSubtreeIfNeeded()
@@ -42,7 +42,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertEqual(pane.bodyRect.minX, 199 + 1)
     XCTAssertEqual(pane.bodyRect.width, 160)
     XCTAssertEqual(pane.sidebar.width, 264, "記憶の幅は変えない")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
     try assertSidebarContentFills(pane, width: 199)
 
     window.setContentSize(NSSize(width: 120, height: 400))
@@ -61,7 +61,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertFalse(pane.sidebar.isOpen, "バーの左端で閉じる")
     XCTAssertEqual(pane.bodyRect.minX, 0, "本体が全幅になる")
-    XCTAssertEqual(document.surface.view.frame, pane.bodyRect)
+    XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     pane.toggleSidebar()
     tab.group.view.layoutSubtreeIfNeeded()
@@ -283,7 +283,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     scene.warmUp()
     pumpMain(until: { scene.isReady }, "前提: 行・グラフ・HEAD の push 済みが揃う")
     let path = "src/agent/StateHooks.swift"
-    scene.panel.click(ScmRowID(section: .changes, path: path))
+    scene.panel.click(.file(.changes, path))
     pumpMain(until: { scene.pane.showsDiff(of: path) }, "前提: 変更の diff が出る")
     let pane = scene.pane
     pane.window?.setContentSize(NSSize(width: 360, height: 640))

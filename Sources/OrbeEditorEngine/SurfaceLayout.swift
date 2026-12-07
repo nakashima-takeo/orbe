@@ -6,7 +6,7 @@ import OrbeEditorCore
 /// ミニマップ｜縦スクロールバー、本文の区画の下端に横スクロールバーが重なる。ミニマップの幅は VS Code の式（Core の
 /// `MinimapLayout.width`）に面の実の行番号の列の幅を入れて出す。ミニマップを出さない構成では、右列は縦スクロールバー
 /// だけ。当たり・自動スクロールの境・見せるところまで・見えている範囲・IME の文字の矩形・切り取りは、どれもこの 1 つの
-/// 配置を使う（描いた位置と当たりが食い違わない）。座標は面の view の pt（左上が原点、y は下向き）。
+/// 配置を使う（描いた位置と当たりが食い違わない）。座標は面の座標の pt（面の描く矩形の左上が原点、y は下向き）。
 struct SurfaceLayout: Equatable, Sendable {
   let size: CGSize
   /// 行番号の列の中の配置。
@@ -15,15 +15,16 @@ struct SurfaceLayout: Equatable, Sendable {
   let scrollbarWidth: CGFloat
   let horizontalScrollbarHeight: CGFloat
 
-  /// `stacked` は面の並びに載っている面（縦スクロールバーの列を取らない。ミニマップを出す構成の面は載らない）。
+  /// `drawsOverview` は置き場が面に俯瞰を描かせるか（描かせなければ、縦スクロールバーの列を取らない。そのときミニマップを
+  /// 出す構成の面は置き場に載らない）。
   init(
     size: CGSize, gutter: GutterColumns, cell: CGFloat, overview: SurfaceConfig.Overview,
-    showsMinimap: Bool, stacked: Bool = false
+    showsMinimap: Bool, drawsOverview: Bool
   ) {
     self.size = size
     self.gutter = gutter
     let column = gutter.width
-    let scrollbar = stacked ? 0 : min(overview.scrollbarWidth, max(0, size.width))
+    let scrollbar = drawsOverview ? min(overview.scrollbarWidth, max(0, size.width)) : 0
     scrollbarWidth = scrollbar
     if showsMinimap {
       let minimap = MinimapLayout.width(
@@ -96,7 +97,7 @@ extension SurfaceConfig {
     SurfaceLayout(
       size: size, gutter: gutter(lineCount: lineCount, rows: rows, arrangement: arrangement),
       cell: cell, overview: overview, showsMinimap: arrangement.showsMinimap,
-      stacked: arrangement.stacked)
+      drawsOverview: arrangement.placing.drawsOverview)
   }
 
   /// 行番号の列の配置。番号の列はどれも、最小の幅か、列の最大の番号が右の余白を残して収まる幅の広い方（最小の幅と余白は
@@ -127,13 +128,9 @@ struct SurfaceArrangement: Equatable, Sendable {
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
-  /// 面の並びに載っている（俯瞰・上端の影を描かず、右端のスクロールバーの列を取らない）。
-  var stacked = false
-  /// 面の並びに載っている間の上端の余白——区画の見出しの高さ（上端に留まった見出しが覆う帯）。
-  var stackInset: CGFloat = 0
-
-  /// 上端の余白（並びに載っていなければ見え方の値 `topInset`）。
-  func topInset(_ topInset: CGFloat) -> CGFloat { stacked ? stackInset : topInset }
+  var rowBands: [RowBandArrangement] = []
+  /// 置き場が渡す配置（表示の構成を置き直しても変わらない）。
+  var placing = PlacingArrangement()
 
   init() {}
 
@@ -150,7 +147,15 @@ struct SurfaceArrangement: Equatable, Sendable {
         width: $0.width, lineWidth: $0.lineWidth, dragOverride: $0.dragOverride)
     }
     foldBand = presentation.foldBand.map(FoldBandArrangement.init)
+    rowBands = presentation.rowBands.map(RowBandArrangement.init)
   }
+}
+
+/// 置き場が面へ渡す配置——俯瞰を描くか、上端の帯の高さ（行はその下に潜る）、左右の面の区画（`.pair`）の面か。
+struct PlacingArrangement: Equatable, Sendable {
+  var drawsOverview = false
+  var inset: CGFloat = 0
+  var isPaired = false
 }
 
 /// 帯の、配置と描き方に効くもの（pt。色は `FramePalette.foldBand`、アイコンは材料の `foldBandIcons`）。書体は不変で、Core
@@ -183,6 +188,73 @@ struct FoldBandArrangement: Equatable, @unchecked Sendable {
       Label(
         leading: $0.leading, imageSize: $0.imageSize, spacing: $0.spacing, font: $0.font as CTFont,
         text: $0.text)
+    }
+  }
+}
+
+/// 行の境の飾り帯（`RowBand`）の配置と描き方に効くもの（pt。色は `FramePalette.rowBands`、アイコンは
+/// `FrameMaterial.rowBandIcons`）。書体は不変で、Core Text はスレッドをまたいだ利用を保証する。
+struct RowBandArrangement: Equatable, @unchecked Sendable {
+  var height: CGFloat
+  var topLine: TopLine?
+  var leadingBarWidth: CGFloat?
+  var leading: Leading?
+  var trailing: Trailing?
+
+  struct TopLine: Equatable, Sendable {
+    var width: CGFloat
+    var dash: RowBand.Dash?
+  }
+
+  struct Label: Equatable {
+    var text: String
+    var font: CTFont
+
+    /// 字の基線の y（帯の上端から、帯の縦の中央の画素の整数の位置）。
+    func baseline(height: CGFloat) -> CGFloat {
+      ((height + CTFontGetAscent(font) - CTFontGetDescent(font)) / 2).rounded()
+    }
+  }
+
+  struct Icon: Equatable, Sendable {
+    var size: CGFloat
+    var spacing: CGFloat
+  }
+
+  struct Subtitle: Equatable {
+    var label: Label
+    var spacing: CGFloat
+  }
+
+  struct Leading: Equatable {
+    var inset: CGFloat
+    var icon: Icon?
+    var title: Label
+    var subtitle: Subtitle?
+  }
+
+  struct Trailing: Equatable {
+    var inset: CGFloat
+    var label: Label
+  }
+
+  init(_ band: RowBand) {
+    height = max(0, band.height)
+    topLine = band.topLine.map { TopLine(width: $0.width, dash: $0.dash) }
+    leadingBarWidth = band.leadingBar?.width
+    leading = band.leading.map { lead in
+      Leading(
+        inset: lead.inset,
+        icon: lead.icon.map { Icon(size: $0.size, spacing: $0.spacing) },
+        title: Label(text: lead.title.text, font: lead.title.font as CTFont),
+        subtitle: lead.subtitle.map {
+          Subtitle(
+            label: Label(text: $0.label.text, font: $0.label.font as CTFont), spacing: $0.spacing)
+        })
+    }
+    trailing = band.trailing.map { trail in
+      Trailing(
+        inset: trail.inset, label: Label(text: trail.label.text, font: trail.label.font as CTFont))
     }
   }
 }

@@ -28,13 +28,14 @@ extension PrFixtures.Scene {
       shape: .files,
       lead: PrOverviewZone(panel: panel, state: state, language: surfaces.language),
       files: padding + real, surfaces: surfaces,
+      documentStack: { [unowned session] in session.documentStack(of: $0) },
       makeDiff: { key in
         paths.contains(key.path)
           ? try EditorDiff(id: key, documents: documents, surfaces: surfaces)
           : EditorDiff(id: key, source: ListPerfSource(), surfaces: surfaces)
       })
     list.onRelease = { [weak session] diff in session?.release(diff.document) }
-    session.setDiffList(list, on: .pullRequest)
+    session.setSingle(list, on: .pullRequest)
     session.onChange?()
     return list
   }

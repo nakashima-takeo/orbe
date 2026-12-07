@@ -19,6 +19,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var browserMode: BrowserMode = .closed
   /// overlay・改名欄から戻す先がブラウザ層かを記憶する（見た目の焦点判定には使わない）。
   var browserWasFocused = false
+  var browserLiveRootCache: [UUID: (raw: String, canonical: String)] = [:]
   /// SwiftUI ルート（`AppShell`）を載せる NSHostingView（overlay は `AppShell` の `.overlay` で compose）。
   private let hostingView: ChromeHostingView
   // ドメイン/セッション状態（workspaces/activeWorkspace）の所有者。配列の CRUD・index 演算は
@@ -289,7 +290,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     return tab
   }
 
-  /// 今の workspace に shell のタブを開く（場所は選んでいるタブの cwd、無ければ workspace の root）。
+  /// 今の workspace の基点（選んでいるタブの cwd、無ければ workspace の root）に shell のタブを開く。
   /// 初回起動・⌘T・タブ追加メニューの `shell` の行が呼ぶ。
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
@@ -325,9 +326,11 @@ final class WindowController: NSObject, NSWindowDelegate {
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
     refreshAttentionSnapshot()  // Attention 一覧も同じ coalesce 契機で追従（WindowController+Attention）
     refreshClosedAgentsPalette()  // ⇧⌘T の一覧も同じ契機で追従（WindowController+ClosedAgents）
+    refreshTabAddMenuClosedAgents()  // タブ追加メニューの「会話を再開」有効状態も同じ契機で追従
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
     refreshWorktreeAgents()  // タスク画面の agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
+    syncBrowserLiveTargets()
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば

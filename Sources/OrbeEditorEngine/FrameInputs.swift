@@ -258,8 +258,8 @@ struct FrameMaterial: Sendable {
   var marks = LineMarks.empty
   /// 縦の並び（写しと同じ書き込みで置く——描画スレッドは引き取った写しの行の並びで描く）。
   var rows = RowLayout(lineHeight: 1)
-  /// 差し込んだ行の出どころの写し（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
-  var rowSourceContent: SurfaceContent?
+  /// 差し込んだ行の出どころの写しの配列（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
+  var rowSourceContents: [SurfaceContent] = []
   /// 表示の構成のうち、配置と描き方に効くもの。
   var arrangement = SurfaceArrangement()
   /// 絵の差し込みを描く材料（絵の差し込みの同一性で引く。並びの塊の中身と同じ書き込みで置く）。
@@ -273,6 +273,8 @@ struct FrameMaterial: Sendable {
   /// 帯のアイコン（帯が字とアイコンを持つ間だけ）と、強調する帯の畳み（ポインタが帯に乗っている間だけ）。
   var foldBandIcons: FoldBandIcons?
   var foldHover: Int?
+  /// 行の境の飾り帯のアイコン画素（構成の `rowBands` の番号で引く。アイコンを持つ帯が無ければ空）。
+  var rowBandIcons: [ZonePixels?] = []
   /// 本文の選択の地とキャレット。`focused` は「本文が主で、面に焦点がある」。
   var caret = CaretMaterial()
   /// まだ解いていないかもしれない横の「見えるところまで」（本文を変えて見せない取引は、古い区間を捨てる）。
@@ -283,7 +285,7 @@ struct FrameMaterial: Sendable {
   var highlights = Highlights()
   /// 俯瞰の操作の状態。
   var overview = OverviewInput()
-  /// ⌘ を押している間の、本文の上のポインタの位置（面の view の座標、pt）。描画スレッドがそのコマの配置で下の URL に
+  /// ⌘ を押している間の、本文の上のポインタの位置（面の座標、pt）。描画スレッドがそのコマの配置で下の URL に
   /// 下線を引く（スクロールで URL がポインタの下から外れれば引かない）。
   var linkPointer: CGPoint?
   var palette: FramePalette?
@@ -293,8 +295,6 @@ struct FrameMaterial: Sendable {
   var scale: CGFloat = 2
   /// 描く色空間。面が載る窓の色空間（AppKit が窓の view を描く色空間）で、窓に無ければ sRGB。
   var space = FrameMaterial.defaultSpace
-  /// 面が画面に見えているか（窓にあり、隠れておらず、窓が覆われていない）。
-  var visible = false
   /// 何かが変わるたびに進む。
   var revision = 0
 
@@ -325,7 +325,7 @@ final class MaterialBox: Sendable {
   @discardableResult
   func update(_ body: @Sendable (inout FrameMaterial) -> Void) -> Int {
     let (revision, before) = state.withLock { material in
-      let before = Copies(content: material.content, rowSourceContent: material.rowSourceContent)
+      let before = Copies(content: material.content, rowSourceContents: material.rowSourceContents)
       body(&material)
       material.revision += 1
       return (material.revision, before)
@@ -335,10 +335,10 @@ final class MaterialBox: Sendable {
     return revision
   }
 
-  /// 書き換える前の写し（裏で手放す。配列にしない——打鍵ごとの書き換えで main に確保を足さない）。
+  /// 書き換える前の写し（裏で手放す）。
   private struct Copies: Sendable {
     let content: SurfaceContent?
-    let rowSourceContent: SurfaceContent?
+    let rowSourceContents: [SurfaceContent]
   }
 
   func read() -> FrameMaterial { state.withLock { $0 } }

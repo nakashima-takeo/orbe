@@ -6,7 +6,7 @@ extension BrowserLayerView {
   /// アクティブタブの実行体を `contentView` へ差し替え、新タブ画面・外部転送案内カード・ツールバー・焦点を同期する。
   func mountRuntime(_ next: BrowserTabRuntime?, preservingChromeInteraction: Bool = false) {
     let nextSpaceId = session.store.activeSpace?.id
-    let nextTabId = session.store.activeTab?.id
+    let nextTabId = session.activeTarget?.id
     if mountedRuntime === next && displayedSpaceId == nextSpaceId && displayedTabId == nextTabId {
       syncSameDisplayedTab(next)
       return
@@ -139,7 +139,7 @@ extension BrowserLayerView {
       toolbar.canReloadOrStop = runtime.canReloadOrStop
       toolbar.isLoading = runtime.isLoading
       toolbar.estimatedProgress = runtime.estimatedProgress
-    } else if let url = session.store.activeTab?.url {
+    } else if let url = session.activeTarget?.storedURL {
       toolbar.displayURL = BrowserURLInput.display(url, isSecure: false)
       toolbar.canGoBack = false
       toolbar.canGoForward = false

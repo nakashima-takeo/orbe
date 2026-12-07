@@ -4,8 +4,8 @@
 
   /// diff の flow fixture の一覧——同じリポジトリの Changes の画面の変更（作業ツリーの書き換え・長い行の Markdown・削除の多い
   /// 区間・未追跡の新しいファイル・ステージしたバイナリ）を、先頭に試しの絵の区画を置いた差分の並びにする。PR の fixture
-  /// （`PrFixtures`）では、先頭に概要の絵の区画を置いた PR の全変更ファイルの一覧にする。入口を持たない一覧を、flow と試しの
-  /// 場で出して確かめるためのもの。
+  /// （`PrFixtures`）では、先頭に概要の絵の区画を置いた PR の全変更ファイルの一覧にする。区分をまたぐファイルと試しの絵の区画の
+  /// 一覧を、flow と試しの場で出して確かめるためのもの。
   extension EditorDiffFixtures {
     /// 一覧の区画にするファイル（並びの順）。
     static let listed: [(path: String, kind: EditorDiff.Kind)] = [
@@ -27,8 +27,8 @@
     @discardableResult
     func openList() throws -> EditorDiffList {
       group.editor.selectScreen(.changes)
-      return try group.editor.openDiffList(
-        listedKeys, lead: EditorDiffFixtureLead(), on: .changes)
+      return try group.editor.showDiffList(
+        .section(.changes), files: listedKeys, lead: EditorDiffFixtureLead())
     }
   }
 
@@ -44,7 +44,10 @@
         EditorDiff.Key(root: panel.root, path: $0.path, kind: .pullRequest(state))
       }
       let lead = PrOverviewZone(panel: panel, state: state, language: session.surfaces.language)
-      return try session.openDiffList(keys, lead: lead, on: .pullRequest)
+      let list = try session.makeDiffList(.files, lead: lead, files: keys)
+      session.setSingle(list, on: .pullRequest)
+      session.onChange?()
+      return list
     }
   }
 

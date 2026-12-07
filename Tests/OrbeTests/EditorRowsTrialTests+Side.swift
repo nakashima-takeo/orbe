@@ -134,7 +134,7 @@ extension EditorRowsTrialTests {
       pane.surface.setPresentation(DiffStyle.side, rows: rows)
       pane.surface.isEditable = false
     }
-    let stack = MetalSurfaceStack(style: EditorStyle.make())
+    let stack = MetalSurfaceStack(style: EditorStyle.make(), overview: .thumbs)
     let toggle = SideRowsToggle(surfaces: panes.map(\.surface), rows: rows)
     let content = SideTrialView(
       stack: stack, left: panes[0].surface, right: panes[1].surface, toggle: toggle)

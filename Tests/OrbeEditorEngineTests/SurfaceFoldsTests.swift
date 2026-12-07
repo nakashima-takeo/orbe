@@ -111,13 +111,13 @@ final class SurfaceFoldsTests: EngineTestCase {
     let surface = opened.surface
     surface.setRows(folded([10..<50, 60..<150]))
     caret(surface, atLine: 55)
-    surface.place.view.insertText(
+    surface.placed.view.insertText(
       "NEW\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     surface.flush()
     XCTAssertEqual(surface.rows.fold(0), 10..<50)
     XCTAssertEqual(surface.rows.fold(1), 61..<151)
     caret(surface, atLine: 56)
-    surface.place.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
     surface.flush()
     XCTAssertEqual(surface.rows.fold(1), 60..<150)
   }
@@ -129,17 +129,17 @@ final class SurfaceFoldsTests: EngineTestCase {
     let surface = opened.surface
     surface.setRows(folded([10..<50, 190..<201]))
     caret(surface, atLine: 9)
-    surface.place.view.doCommand(by: #selector(NSResponder.moveDown(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.moveDown(_:)))
     XCTAssertEqual(line(of: surface), 50)
-    surface.place.view.doCommand(by: #selector(NSResponder.moveUp(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.moveUp(_:)))
     XCTAssertEqual(line(of: surface), 9)
     surface.selectedRange = NSRange(
       location: surface.currentContent!.text.lineStart(10) - 1, length: 0)
-    surface.place.view.doCommand(by: #selector(NSResponder.moveRight(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.moveRight(_:)))
     XCTAssertEqual(surface.selectedRange.location, surface.currentContent!.text.lineStart(50))
-    surface.place.view.doCommand(by: #selector(NSResponder.moveToEndOfDocument(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.moveToEndOfDocument(_:)))
     XCTAssertEqual(line(of: surface), 189)
-    surface.place.view.doCommand(by: #selector(NSResponder.moveDownAndModifySelection(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.moveDownAndModifySelection(_:)))
     XCTAssertEqual(line(of: surface), 189, "進む先に見えている行が無ければ手前で止まる")
   }
 
@@ -158,14 +158,14 @@ final class SurfaceFoldsTests: EngineTestCase {
       XCTAssertEqual(folds, IndexSet(integer: 0))
       surface.setRows(self.folded([60..<150], target: target))
     }
-    surface.place.view.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+    surface.placed.view.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
     surface.flush()
     XCTAssertEqual(target.entered, [IndexSet(integer: 0)])
     XCTAssertEqual(surface.rows.foldCount, 1, "受け手が置き直した並び")
     XCTAssertEqual(surface.rows.fold(0), 60..<150)
 
     target.onEnter = nil
-    surface.place.view.doCommand(by: #selector(NSResponder.selectAll(_:)))
+    surface.placed.view.doCommand(by: #selector(NSResponder.selectAll(_:)))
     surface.flush()
     XCTAssertEqual(target.entered.count, 1, "範囲の選択では呼ばない")
   }
@@ -186,10 +186,10 @@ final class SurfaceFoldsTests: EngineTestCase {
     surface.flush()
     target.onEnter = { _ in surface.setRows(self.folded([], target: target)) }
     let next = #selector(MetalTextView.addSelectionToNextFindMatch(_:))
-    surface.place.view.doCommand(by: next)
+    surface.placed.view.doCommand(by: next)
     surface.flush()
     XCTAssertEqual(target.entered, [], "見えている行の語を選ぶだけでは呼ばない")
-    surface.place.view.doCommand(by: next)
+    surface.placed.view.doCommand(by: next)
     surface.flush()
     XCTAssertEqual(target.entered, [IndexSet(integer: 0)], "足した一致の畳みの添字を渡す")
     XCTAssertEqual(surface.rows.foldCount, 0, "受け手が置き直した並び")
@@ -217,7 +217,7 @@ final class SurfaceFoldsTests: EngineTestCase {
         left.surface.rows.y(ofLine: line), right.surface.rows.y(ofLine: line), "行 \(line)")
     }
     caret(right.surface, atLine: 55)
-    right.surface.place.view.insertText(
+    right.surface.placed.view.insertText(
       String(repeating: "z", count: 400), replacementRange: NSRange(location: NSNotFound, length: 0)
     )
     right.surface.flush()

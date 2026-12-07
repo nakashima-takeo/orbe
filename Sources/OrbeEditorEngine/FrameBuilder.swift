@@ -11,7 +11,7 @@ struct GlyphInstance {
   var pad: UInt32 = 0
 }
 
-/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形。`pattern` は斜線の模様（→ `hatch`）。
+/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形、3 が水平破線。`pattern` は斜線・水平破線の模様（→ `hatch`・`dash`）。
 /// シェーダの `Shape` と同じ並び。
 struct ShapeInstance {
   var rect: SIMD4<Float>
@@ -104,8 +104,8 @@ final class FrameBuilder {
     }
     return
       ([
-        lineBackgrounds, shapes, decorShapes, overlays.under, highlightShapes, overlays.over,
-        minimap.decorations,
+        lineBackgrounds, wide.shapes, shapes, decorShapes, overlays.under, highlightShapes,
+        overlays.over, minimap.decorations,
         shadowShapes, overviewShapes, zoneSelectionShapes,
       ] + fields.flatMap { [$0.overlays.under, $0.overlays.over] })
       .reduce(boxes + glyphs + cells + ((MemoryLayout<GlyphInstance>.stride + 255) & ~255)) {
@@ -239,7 +239,7 @@ final class FrameBuilder {
     let g = Geometry(
       scale: s, width: Double(source.pixels.width), height: Double(source.pixels.height),
       scrollX: (source.position.x * s).rounded(), scrollY: (source.position.y * s).rounded(),
-      top: (Double(source.material.arrangement.topInset(config.topInset)) * s).rounded(),
+      top: (Double(source.material.arrangement.placing.inset) * s).rounded(),
       lineHeight: Double(config.lineHeight) * s,
       column: (Double(layout.column) * s).rounded(),
       textRight: (Double(layout.text.maxX) * s).rounded(), rows: rows)
@@ -261,7 +261,9 @@ final class FrameBuilder {
     zoneScissor = Self.scissor(x: 0, y: g.top, width: g.textRight, g)
     lineScissor = Self.scissor(x: 0, y: g.top, g)
     textWidth = layout.text.width
-    if !source.material.arrangement.stacked { drawOverview(layout, source, content, c) }
+    if source.material.arrangement.placing.drawsOverview {
+      drawOverview(layout, source, content, c)
+    }
     guard g.height > g.top else { return }
     drawRows(source, content, cache: cache, c)
   }

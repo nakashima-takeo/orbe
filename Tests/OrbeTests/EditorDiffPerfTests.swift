@@ -47,10 +47,10 @@ final class EditorDiffPerfTests: OrbeTestCase {
         registry: LanguageRegistry(queriesRoot: nil))
       let source = RevisionDocument(
         text: old, name: url, registry: LanguageRegistry(queriesRoot: nil))
-      surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
+      surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
       let rows = { (hunks: [LineHunk]) -> SurfaceRows in
         var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
-        rows.source = source
+        rows.sources = [source]
         return rows
       }
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
@@ -87,13 +87,14 @@ final class EditorDiffPerfTests: OrbeTestCase {
     revision.attach(left)
     let sides = (old: DiffRows.Side(TextRope(old)), new: DiffRows.Side(document.text))
     for surface in [left, right] {
-      surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2, visible: false)
+      surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2)
     }
     let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
     document.hunkLimit = EditorDiff.hunkLimit
-    let stack = try XCTUnwrap(makeMetalSurfaceStack(style: style) as? MetalSurfaceStack)
+    let stack = try XCTUnwrap(
+      makeMetalSurfaceStack(style: style, overview: .thumbs) as? MetalSurfaceStack)
     stack.viewStateDidChange(
       size: CGSize(width: 568 * 2 + 1, height: 700), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -136,12 +137,12 @@ final class EditorDiffPerfTests: OrbeTestCase {
       registry: LanguageRegistry(queriesRoot: nil))
     let revision = RevisionDocument(
       text: source, name: url, registry: LanguageRegistry(queriesRoot: nil))
-    surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2, visible: false)
+    surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
     surface.setPresentation(DiffStyle.pullRequestInline, rows: SurfaceRows())
     let place = { (notes: DiffRows.Notes) -> Double in
       let started = CACurrentMediaTime()
       var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope), notes: notes)
-      rows.source = revision
+      rows.sources = [revision]
       surface.setPresentation(DiffStyle.pullRequestInline, rows: rows)
       surface.flush()
       return CACurrentMediaTime() - started
@@ -176,7 +177,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
   /// `diff keystroke-main` から外して（関門も、上限に近い diff の記録も、外した後の値で見る）参考に別に出す。
   func testTypingInAWorkingTreeDiff() throws {
     let warm = try openEditor("warm\n")
-    warm.document.surface.responder.keyDown(with: .key("/", []))
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
     warm.window.orderOut(nil)
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let lines = source.components(separatedBy: "\n")
