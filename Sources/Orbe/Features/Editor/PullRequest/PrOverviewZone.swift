@@ -34,6 +34,9 @@ final class PrOverviewZone: EditorDiffLead {
 
   private static let tick: TimeInterval = 60
 
+  var coversTop: Bool { true }
+  var rulesFirstHeader: Bool { true }
+
   init(panel: PrPanel, state: PullRequestState, language: @escaping () -> Language) {
     self.panel = panel
     self.state = state

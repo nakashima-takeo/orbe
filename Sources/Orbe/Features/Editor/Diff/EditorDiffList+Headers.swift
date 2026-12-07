@@ -24,7 +24,8 @@ extension EditorDiffList {
       header: facts.header, lineCounts: facts.lineCounts, navigation: facts.navigation,
       unresolvedCount: facts.unresolvedCount, isPullRequest: key.kind.isPullRequest,
       collapsed: shape == .files ? isCollapsed(key) : nil,
-      rulesTop: shape == .files && (index[key] != 0 || lead is PrOverviewZone),
+      rulesTop: shape == .files
+        && (index[key] != 0 || (lead as? EditorDiffLead)?.rulesFirstHeader == true),
       language: surfaces.language())
   }
 
