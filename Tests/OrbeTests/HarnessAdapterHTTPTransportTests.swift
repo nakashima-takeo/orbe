@@ -361,7 +361,7 @@ private extension HarnessAdapterHTTPTransportTests {
   }
 }
 
-private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
+final class StubURLProtocol: URLProtocol, @unchecked Sendable {
   private struct Handlers {
     var start: ((StubURLProtocol) -> Void)?
     var stop: ((StubURLProtocol) -> Void)?
