@@ -73,6 +73,8 @@ extension HarnessCatalogLoader {
     LayerLoadResult(
       skillsIncomplete: true,
       rolesIncomplete: true,
+      skillsContentIncomplete: true,
+      rolesContentIncomplete: true,
       diagnostics: [
         HarnessCatalogLayerDiagnostic(
           source: source, kind: .root, path: path, diagnostic: .fromConfinement(failure))

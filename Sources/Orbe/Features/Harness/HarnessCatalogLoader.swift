@@ -28,6 +28,8 @@ enum HarnessCatalogLoader {
     var skippedRoles: Set<String> = []
     var skillsIncomplete = false
     var rolesIncomplete = false
+    var skillsContentIncomplete = false
+    var rolesContentIncomplete = false
     var diagnostics: [HarnessCatalogLayerDiagnostic] = []
   }
 
@@ -35,6 +37,7 @@ enum HarnessCatalogLoader {
     let entries: [Entry]
     let skippedNames: Set<String>
     let incomplete: Bool
+    let contentIncomplete: Bool
     let diagnostics: [HarnessCatalogLayerDiagnostic]
   }
 
@@ -124,8 +127,7 @@ enum HarnessCatalogLoader {
       let userLayer = loadUserLayer(userRoot: userRoot, config: config, runtimeOnly: true)
       let input = makeInvalidRepositoryPathInput(
         repositoryPath: repositoryPath, workspaceId: workspaceId, userLayer: userLayer)
-      let runtime = HarnessCatalogResolver.resolveRuntime(
-        input: input, skippedRepositorySkills: [], skippedRepositoryRoles: [], config: config)
+      let runtime = HarnessCatalogResolver.resolveRuntime(input: input, config: config)
       return RuntimeLoadResult(repositoryTarget: nil, runtime: runtime)
     }
     return loadRuntime(
@@ -146,11 +148,7 @@ enum HarnessCatalogLoader {
     let input = makeRawInput(
       repositoryTarget: repositoryTarget, workspaceId: workspaceId,
       userLayer: userLayer, repoLayer: repoLayer)
-    let runtime = HarnessCatalogResolver.resolveRuntime(
-      input: input,
-      skippedRepositorySkills: repoLayer.skippedSkills,
-      skippedRepositoryRoles: repoLayer.skippedRoles,
-      config: config)
+    let runtime = HarnessCatalogResolver.resolveRuntime(input: input, config: config)
     return RuntimeLoadResult(repositoryTarget: repositoryTarget, runtime: runtime)
   }
 }
@@ -169,10 +167,14 @@ extension HarnessCatalogLoader {
       userRoles: userLayer.roles,
       repositorySkills: repoLayer.skills,
       repositoryRoles: repoLayer.roles,
+      skippedRepositorySkills: repoLayer.skippedSkills,
+      skippedRepositoryRoles: repoLayer.skippedRoles,
       userSkillsIncomplete: userLayer.skillsIncomplete,
       userRolesIncomplete: userLayer.rolesIncomplete,
       repositorySkillsIncomplete: repoLayer.skillsIncomplete,
       repositoryRolesIncomplete: repoLayer.rolesIncomplete,
+      repositorySkillsContentIncomplete: repoLayer.skillsContentIncomplete,
+      repositoryRolesContentIncomplete: repoLayer.rolesContentIncomplete,
       layerDiagnostics: userLayer.diagnostics + repoLayer.diagnostics
     )
   }
@@ -263,11 +265,13 @@ extension HarnessCatalogLoader {
       result.skills = loaded.entries
       result.skippedSkills = loaded.skippedNames
       result.skillsIncomplete = loaded.incomplete
+      result.skillsContentIncomplete = loaded.contentIncomplete
       result.diagnostics.append(contentsOf: loaded.diagnostics)
     case .absent:
       break
     case .failed(let failure):
       result.skillsIncomplete = true
+      result.skillsContentIncomplete = true
       result.diagnostics.append(
         HarnessCatalogLayerDiagnostic(
           source: req.source, kind: .skills, path: skillsPath, diagnostic: .fromConfinement(failure)
@@ -285,11 +289,13 @@ extension HarnessCatalogLoader {
       result.roles = loaded.entries
       result.skippedRoles = loaded.skippedNames
       result.rolesIncomplete = loaded.incomplete
+      result.rolesContentIncomplete = loaded.contentIncomplete
       result.diagnostics.append(contentsOf: loaded.diagnostics)
     case .absent:
       break
     case .failed(let failure):
       result.rolesIncomplete = true
+      result.rolesContentIncomplete = true
       result.diagnostics.append(
         HarnessCatalogLayerDiagnostic(
           source: req.source, kind: .roles, path: rolesPath, diagnostic: .fromConfinement(failure)))

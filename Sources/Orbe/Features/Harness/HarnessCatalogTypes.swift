@@ -77,10 +77,14 @@ struct HarnessRawCatalogInput: Equatable, Sendable {
   let userRoles: [HarnessRawRoleEntry]
   let repositorySkills: [HarnessRawSkillEntry]
   let repositoryRoles: [HarnessRawRoleEntry]
+  let skippedRepositorySkills: Set<String>
+  let skippedRepositoryRoles: Set<String>
   let userSkillsIncomplete: Bool
   let userRolesIncomplete: Bool
   let repositorySkillsIncomplete: Bool
   let repositoryRolesIncomplete: Bool
+  let repositorySkillsContentIncomplete: Bool
+  let repositoryRolesContentIncomplete: Bool
   let layerDiagnostics: [HarnessCatalogLayerDiagnostic]
 
   init(
@@ -90,10 +94,14 @@ struct HarnessRawCatalogInput: Equatable, Sendable {
     userRoles: [HarnessRawRoleEntry] = [],
     repositorySkills: [HarnessRawSkillEntry] = [],
     repositoryRoles: [HarnessRawRoleEntry] = [],
+    skippedRepositorySkills: Set<String> = [],
+    skippedRepositoryRoles: Set<String> = [],
     userSkillsIncomplete: Bool = false,
     userRolesIncomplete: Bool = false,
     repositorySkillsIncomplete: Bool = false,
     repositoryRolesIncomplete: Bool = false,
+    repositorySkillsContentIncomplete: Bool = false,
+    repositoryRolesContentIncomplete: Bool = false,
     layerDiagnostics: [HarnessCatalogLayerDiagnostic] = []
   ) {
     self.repositoryTarget = repositoryTarget
@@ -102,10 +110,16 @@ struct HarnessRawCatalogInput: Equatable, Sendable {
     self.userRoles = userRoles
     self.repositorySkills = repositorySkills
     self.repositoryRoles = repositoryRoles
+    self.skippedRepositorySkills = skippedRepositorySkills
+    self.skippedRepositoryRoles = skippedRepositoryRoles
     self.userSkillsIncomplete = userSkillsIncomplete
     self.userRolesIncomplete = userRolesIncomplete
     self.repositorySkillsIncomplete = repositorySkillsIncomplete
     self.repositoryRolesIncomplete = repositoryRolesIncomplete
+    self.repositorySkillsContentIncomplete =
+      repositorySkillsIncomplete || repositorySkillsContentIncomplete
+    self.repositoryRolesContentIncomplete =
+      repositoryRolesIncomplete || repositoryRolesContentIncomplete
     self.layerDiagnostics = layerDiagnostics
   }
 }

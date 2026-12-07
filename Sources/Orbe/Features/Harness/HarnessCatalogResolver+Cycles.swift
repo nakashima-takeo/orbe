@@ -4,7 +4,7 @@ extension HarnessCatalogResolver {
   /// Step 3a: 有効候補グラフの反復 Tarjan SCC。混合 SCC はリポジトリ層側のみを不正化してユーザー層を保護する。
   static func resolveActiveCycles(
     userRoles: inout [String: EvaluatedRole],
-    repoRoles: inout [String: EvaluatedRole],
+    repoRoles: inout [String: RepoEntry<EvaluatedRole>],
     repoRolesIncomplete: Bool
   ) {
     while true {
@@ -33,9 +33,9 @@ extension HarnessCatalogResolver {
             "allowed-roles に循環参照があります（\(formatted)）。")
           switch node.source {
           case .repository:
-            if var entry = repoRoles[node.name], entry.validity == .valid {
+            if case .evaluated(var entry) = repoRoles[node.name], entry.validity == .valid {
               entry.appendValidationDiagnostic(diagnostic)
-              repoRoles[node.name] = entry
+              repoRoles[node.name] = .evaluated(entry)
               removedAny = true
             }
           case .user:
@@ -54,7 +54,7 @@ extension HarnessCatalogResolver {
   /// Step 3b: 未信頼リポジトリ役割を仮に信頼済みとした予測循環検出。`.warning` のみを付与し有効性は変えない。
   static func annotatePotentialCycles(
     userRoles: [String: EvaluatedRole],
-    repoRoles: inout [String: EvaluatedRole],
+    repoRoles: inout [String: RepoEntry<EvaluatedRole>],
     repoRolesIncomplete: Bool
   ) {
     var excludedUntrusted: Set<String> = []
@@ -72,14 +72,16 @@ extension HarnessCatalogResolver {
       var flaggedAny = false
       for scc in cyclicSCCs {
         let targets = scc.filter { node in
-          guard node.source == .repository, let entry = repoRoles[node.name] else { return false }
-          return !entry.isUnverified && entry.trustState == .untrusted && entry.validity == .valid
+          guard node.source == .repository, let entry = repoRoles[node.name]?.evaluated else {
+            return false
+          }
+          return entry.trustState == .untrusted && entry.validity == .valid
             && !excludedUntrusted.contains(node.name)
         }
         let cycles = cyclesByNode(for: targets, in: scc, edges: edges)
 
         for node in targets {
-          guard var entry = repoRoles[node.name],
+          guard case .evaluated(var entry) = repoRoles[node.name],
             excludedUntrusted.insert(node.name).inserted
           else { continue }
           if entry.diagnostics.count < HarnessFileConfinement.Limits.maxEntryDiagnostics {
@@ -91,7 +93,7 @@ extension HarnessCatalogResolver {
                 .potentialRoleCycle(cyclePath),
                 "信頼すると allowed-roles に循環参照が生じる可能性があります（\(formatted)）。"))
           }
-          repoRoles[node.name] = entry
+          repoRoles[node.name] = .evaluated(entry)
           flaggedAny = true
         }
       }
@@ -101,7 +103,7 @@ extension HarnessCatalogResolver {
 
   private static func buildGraph(
     userRoles: [String: EvaluatedRole],
-    repoRoles: [String: EvaluatedRole],
+    repoRoles: [String: RepoEntry<EvaluatedRole>],
     includeUntrustedRepo: Bool,
     excludedUntrustedRepo: Set<String>,
     repoRolesIncomplete: Bool
@@ -114,7 +116,8 @@ extension HarnessCatalogResolver {
       activeUser.insert(name)
       vertices.append(RoleNode(name: name, source: .user))
     }
-    for (name, role) in repoRoles where !role.isUnverified && role.validity == .valid {
+    for (name, item) in repoRoles {
+      guard case .evaluated(let role) = item, role.validity == .valid else { continue }
       if role.trustState == .trusted
         || (includeUntrustedRepo && !excludedUntrustedRepo.contains(name))
       {
@@ -129,7 +132,7 @@ extension HarnessCatalogResolver {
     for node in vertices {
       let allowed =
         node.source == .repository
-        ? (repoRoles[node.name]?.raw.allowedRoles ?? [])
+        ? (repoRoles[node.name]?.evaluated?.raw.allowedRoles ?? [])
         : (userRoles[node.name]?.raw.allowedRoles ?? [])
       let targets = resolveOutgoingEdges(
         source: node.source, allowed: allowed,

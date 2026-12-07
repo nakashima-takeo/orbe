@@ -13,16 +13,32 @@ enum HarnessCatalogResolver {
     let hasSavedTrust: Bool
   }
 
+  enum RepoEntry<Entry> {
+    case evaluated(Entry)
+    case unverified(name: String, untrustedReason: HarnessUntrustedReason)
+
+    var evaluated: Entry? {
+      if case .evaluated(let entry) = self { return entry }
+      return nil
+    }
+
+    func mapEvaluated<T>(_ transform: (Entry) -> T) -> RepoEntry<T> {
+      switch self {
+      case .evaluated(let entry): .evaluated(transform(entry))
+      case .unverified(let name, let reason): .unverified(name: name, untrustedReason: reason)
+      }
+    }
+  }
+
   struct EvaluatedSkill {
     let raw: HarnessRawSkillEntry
     let trustState: HarnessTrustState
     let untrustedReason: HarnessUntrustedReason?
     let hasSavedTrust: Bool
-    let isUnverified: Bool
     let validity: HarnessEntryValidity
     let diagnostics: [HarnessCatalogDiagnostic]
 
-    var isUsable: Bool { !isUnverified && trustState == .trusted && validity == .valid }
+    var isUsable: Bool { trustState == .trusted && validity == .valid }
 
     func statusSummary(kind: String) -> EntryStatusSummary {
       EntryStatusSummary(
@@ -37,11 +53,10 @@ enum HarnessCatalogResolver {
     let trustState: HarnessTrustState
     let untrustedReason: HarnessUntrustedReason?
     let hasSavedTrust: Bool
-    let isUnverified: Bool
     var validity: HarnessEntryValidity
     var diagnostics: [HarnessCatalogDiagnostic]
 
-    var isUsable: Bool { !isUnverified && trustState == .trusted && validity == .valid }
+    var isUsable: Bool { trustState == .trusted && validity == .valid }
 
     @discardableResult
     mutating func appendValidationDiagnostic(_ diagnostic: HarnessCatalogDiagnostic) -> Bool {
@@ -64,9 +79,9 @@ enum HarnessCatalogResolver {
     let input: HarnessRawCatalogInput
     let config: HarnessConfigSnapshot
     let userSkills: [String: EvaluatedSkill]
-    let repoSkills: [String: EvaluatedSkill]
+    let repoSkills: [String: RepoEntry<EvaluatedSkill>]
     var userRoles: [String: EvaluatedRole]
-    var repoRoles: [String: EvaluatedRole]
+    var repoRoles: [String: RepoEntry<EvaluatedRole>]
   }
 
   struct RoleNode: Hashable, Comparable {
@@ -100,8 +115,7 @@ extension HarnessCatalogResolver {
     input: HarnessRawCatalogInput,
     config: HarnessConfigSnapshot
   ) -> HarnessCatalog {
-    var context = makeContext(
-      input: input, skippedRepositorySkills: [], skippedRepositoryRoles: [], config: config)
+    var context = makeContext(input: input, config: config)
     validateUnknownReferences(source: .user, context: &context)
     validateUnknownReferences(source: .repository, context: &context)
     resolveActiveCycles(
@@ -117,19 +131,12 @@ extension HarnessCatalogResolver {
     return buildViews(context: context)
   }
 
-  /// 実行時専用解決。未読込リポジトリ候補を専用集合で受け取り、予測循環警告と全件ビュー構築を省略する。
+  /// 実行時専用解決。予測循環警告と全件ビュー構築を省略する。
   static func resolveRuntime(
     input: HarnessRawCatalogInput,
-    skippedRepositorySkills: Set<String>,
-    skippedRepositoryRoles: Set<String>,
     config: HarnessConfigSnapshot
   ) -> HarnessCatalogRuntimeView {
-    var context = makeContext(
-      input: input,
-      skippedRepositorySkills: skippedRepositorySkills,
-      skippedRepositoryRoles: skippedRepositoryRoles,
-      config: config
-    )
+    var context = makeContext(input: input, config: config)
     validateUnknownReferences(source: .user, context: &context)
     validateUnknownReferences(source: .repository, context: &context)
     resolveActiveCycles(
@@ -142,20 +149,26 @@ extension HarnessCatalogResolver {
 
   private static func makeContext(
     input: HarnessRawCatalogInput,
-    skippedRepositorySkills: Set<String>,
-    skippedRepositoryRoles: Set<String>,
     config: HarnessConfigSnapshot
   ) -> ResolutionContext {
     let scope = input.repositoryTarget?.scope
-    var repoSkills = indexSkills(
-      input.repositorySkills.map { evaluateSkill($0, scope: scope, config: config) })
-    for name in skippedRepositorySkills where repoSkills[name] == nil {
-      repoSkills[name] = makeUnverifiedSkill(name: name, config: config)
+    let unverifiedReason: HarnessUntrustedReason =
+      config.isAvailable ? .notRecorded : .storeUnavailable
+    var repoSkills = Dictionary(
+      input.repositorySkills.map {
+        ($0.name, RepoEntry.evaluated(evaluateSkill($0, scope: scope, config: config)))
+      },
+      uniquingKeysWith: { _, latest in latest })
+    for name in input.skippedRepositorySkills where repoSkills[name] == nil {
+      repoSkills[name] = .unverified(name: name, untrustedReason: unverifiedReason)
     }
-    var repoRoles = indexRoles(
-      input.repositoryRoles.map { evaluateRole($0, scope: scope, config: config) })
-    for name in skippedRepositoryRoles where repoRoles[name] == nil {
-      repoRoles[name] = makeUnverifiedRole(name: name, config: config)
+    var repoRoles = Dictionary(
+      input.repositoryRoles.map {
+        ($0.name, RepoEntry.evaluated(evaluateRole($0, scope: scope, config: config)))
+      },
+      uniquingKeysWith: { _, latest in latest })
+    for name in input.skippedRepositoryRoles where repoRoles[name] == nil {
+      repoRoles[name] = .unverified(name: name, untrustedReason: unverifiedReason)
     }
     return ResolutionContext(
       input: input,
@@ -211,7 +224,6 @@ extension HarnessCatalogResolver {
       trustState: trust.trustState,
       untrustedReason: trust.untrustedReason,
       hasSavedTrust: trust.hasSavedTrust,
-      isUnverified: false,
       validity: validity,
       diagnostics: diagnostics
     )
@@ -242,42 +254,8 @@ extension HarnessCatalogResolver {
       trustState: trust.trustState,
       untrustedReason: trust.untrustedReason,
       hasSavedTrust: trust.hasSavedTrust,
-      isUnverified: false,
       validity: validity,
       diagnostics: diagnostics
-    )
-  }
-
-  private static func makeUnverifiedSkill(
-    name: String, config: HarnessConfigSnapshot
-  ) -> EvaluatedSkill {
-    EvaluatedSkill(
-      raw: HarnessRawSkillEntry(
-        name: name, source: .repository, directoryPath: "", filePath: "",
-        description: nil, body: nil, digestSHA256: nil, diagnostics: []),
-      trustState: .untrusted,
-      untrustedReason: config.isAvailable ? .notRecorded : .storeUnavailable,
-      hasSavedTrust: false,
-      isUnverified: true,
-      validity: .valid,
-      diagnostics: []
-    )
-  }
-
-  private static func makeUnverifiedRole(
-    name: String, config: HarnessConfigSnapshot
-  ) -> EvaluatedRole {
-    EvaluatedRole(
-      raw: HarnessRawRoleEntry(
-        name: name, source: .repository, filePath: "",
-        description: nil, body: nil, allowedSkills: [], allowedRoles: [],
-        digestSHA256: nil, diagnostics: []),
-      trustState: .untrusted,
-      untrustedReason: config.isAvailable ? .notRecorded : .storeUnavailable,
-      hasSavedTrust: false,
-      isUnverified: true,
-      validity: .valid,
-      diagnostics: []
     )
   }
 
@@ -299,12 +277,11 @@ extension HarnessCatalogResolver {
       !context.input.repositorySkillsIncomplete && !context.input.userSkillsIncomplete
     let rolesComplete =
       !context.input.repositoryRolesIncomplete && !context.input.userRolesIncomplete
-    let keys = (source == .user ? context.userRoles.keys : context.repoRoles.keys).sorted()
+    let keys =
+      source == .user ? context.userRoles.keys.sorted() : context.repoRoles.keys.sorted()
     for name in keys {
-      guard var entry = (source == .user ? context.userRoles[name] : context.repoRoles[name]),
-        !entry.isUnverified,
-        entry.validity == .valid
-      else { continue }
+      let current = source == .user ? context.userRoles[name] : context.repoRoles[name]?.evaluated
+      guard var entry = current, entry.validity == .valid else { continue }
       if skillsComplete {
         for ref in entry.raw.allowedSkills
         where context.repoSkills[ref] == nil && context.userSkills[ref] == nil {
@@ -326,7 +303,7 @@ extension HarnessCatalogResolver {
       if source == .user {
         context.userRoles[name] = entry
       } else {
-        context.repoRoles[name] = entry
+        context.repoRoles[name] = .evaluated(entry)
       }
     }
   }

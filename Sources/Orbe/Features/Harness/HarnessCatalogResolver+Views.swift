@@ -45,8 +45,8 @@ extension HarnessCatalogResolver {
       layerDiagnostics: input.layerDiagnostics,
       userSkillsIncomplete: input.userSkillsIncomplete,
       userRolesIncomplete: input.userRolesIncomplete,
-      repositorySkillsIncomplete: input.repositorySkillsIncomplete,
-      repositoryRolesIncomplete: input.repositoryRolesIncomplete
+      repositorySkillsIncomplete: input.repositorySkillsContentIncomplete,
+      repositoryRolesIncomplete: input.repositoryRolesContentIncomplete
     )
     let runtime = makeRuntimeView(skillViews: skillViews, roleViews: roleViews, input: input)
     return HarnessCatalog(full: full, runtime: runtime)
@@ -84,11 +84,12 @@ extension HarnessCatalogResolver {
     for name in allNames {
       let repo = context.repoSkills[name]
       let user = context.userSkills[name]
-      let repoActive = repo?.isUsable ?? false
+      let repoEvaluated = repo?.evaluated
+      let repoActive = repoEvaluated?.isUsable ?? false
       let userActive = !repoActive && (user?.isUsable ?? false)
       let hasBoth = repo != nil && user != nil
 
-      if let repo {
+      if let repoEvaluated {
         let options = SkillAppendOptions(
           isActive: repoActive,
           overridesUser: hasBoth,
@@ -98,7 +99,7 @@ extension HarnessCatalogResolver {
           configAvailable: context.config.isAvailable,
           includeFull: includeFull
         )
-        appendSkill(repo, options: options, into: &result)
+        appendSkill(repoEvaluated, options: options, into: &result)
       }
       if let user {
         let options = SkillAppendOptions(
@@ -114,7 +115,8 @@ extension HarnessCatalogResolver {
       }
       if !repoActive, !userActive {
         result.inactiveReasons[name] = formatInactiveReason(
-          kind: "スキル", name: name, repo: repo?.statusSummary(kind: "スキル"),
+          kind: "スキル", name: name,
+          repo: repo?.mapEvaluated { $0.statusSummary(kind: "スキル") },
           user: user?.statusSummary(kind: "スキル"), preferUntrusted: true)
       }
     }
@@ -165,20 +167,27 @@ extension HarnessCatalogResolver {
     for name in allNames {
       let repo = context.repoRoles[name]
       let user = context.userRoles[name]
-      let repoActive = repo?.isUsable ?? false
+      let repoActive = repo?.evaluated?.isUsable ?? false
       let userActive = !repoActive && (user?.isUsable ?? false)
       let hasBoth = repo != nil && user != nil
       let assignment = context.config.resolveRoleAssignment(
         for: name, workspaceId: context.input.workspaceId)
 
-      if let repo {
+      switch repo {
+      case .evaluated(let entry):
         let status = overrideStatus(
           for: .repository, repoUsable: repoActive, userValid: user?.validity == .valid,
           hasBoth: hasBoth)
         let options = RoleAppendOptions(
           isActive: repoActive, status: status, assignment: assignment,
           overridesUser: hasBoth, recordIdentityReason: !repoActive, includeFull: includeFull)
-        recordRoleEntry(repo, options: options, context: context, into: &result)
+        recordRoleEntry(entry, options: options, context: context, into: &result)
+      case .unverified(let repoName, let reason):
+        let identity = HarnessRoleIdentity(name: repoName, source: .repository)
+        result.inactiveIdentityReasons[identity] = formatUnverifiedReason(
+          kind: "役割", name: repoName, untrustedReason: reason)
+      case nil:
+        break
       }
       if let user {
         let status = overrideStatus(
@@ -192,7 +201,8 @@ extension HarnessCatalogResolver {
       }
       if !repoActive, !userActive {
         result.inactiveReasons[name] = formatInactiveReason(
-          kind: "役割", name: name, repo: repo?.statusSummary(kind: "役割"),
+          kind: "役割", name: name,
+          repo: repo?.mapEvaluated { $0.statusSummary(kind: "役割") },
           user: user?.statusSummary(kind: "役割"), preferUntrusted: true)
       }
     }

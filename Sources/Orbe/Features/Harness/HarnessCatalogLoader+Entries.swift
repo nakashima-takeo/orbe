@@ -1,136 +1,164 @@
 import Foundation
 
 extension HarnessCatalogLoader {
+  private struct BudgetTruncationState {
+    var hitSizeLimit = false
+    var resolutionIncomplete = false
+    var skipped: Set<String> = []
+
+    mutating func truncate(
+      remaining: ArraySlice<ScannedCandidate>,
+      isUntrustedRepo: Bool,
+      entryName: (ScannedCandidate) -> String
+    ) {
+      hitSizeLimit = true
+      if isUntrustedRepo {
+        for candidate in remaining {
+          skipped.insert(entryName(candidate))
+        }
+      } else {
+        resolutionIncomplete = true
+      }
+    }
+  }
+
   static func loadSkills(_ ctx: ContainerLoadContext) -> LoadedEntries<HarnessRawSkillEntry> {
     let scan = scanContainer(
       dirFd: ctx.dirFd, containerPath: ctx.containerPath, source: ctx.source, kind: .skills)
     let ordered = orderedCandidates(scan.candidates, ctx: ctx, kind: .skill, entryName: \.name)
     var entries: [HarnessRawSkillEntry] = []
-    var skipped: Set<String> = []
     var remainingBudget = HarnessFileConfinement.Limits.maxSkillLayerTotalBytes
-    var hitSizeLimit = false
+    var budget = BudgetTruncationState()
 
-    for candidate in ordered {
-      if remainingBudget < 0 {
-        hitSizeLimit = true
-        break
-      }
-      if shouldSkipRepositoryCandidate(name: candidate.name, kind: .skill, ctx: ctx) {
-        skipped.insert(candidate.name)
+    for (index, candidate) in ordered.enumerated() {
+      let isUntrustedRepo = isUntrustedRepositoryCandidate(
+        name: candidate.name, kind: .skill, ctx: ctx)
+      if ctx.runtimeOnly, isUntrustedRepo {
+        budget.skipped.insert(candidate.name)
         continue
       }
       let dirPath = (ctx.containerPath as NSString).appendingPathComponent(candidate.name)
       let filePath = (dirPath as NSString).appendingPathComponent("SKILL.md")
-      if let failure = candidate.prefailure {
-        entries.append(
-          failedSkillEntry(
-            name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
-            diagnostics: [.fromConfinement(failure)]))
-        continue
-      }
-      if ctx.runtimeOnly, ctx.source == .user,
-        !HarnessCatalogIdentifier.isValidSkillName(candidate.name)
+      if let immediate = immediateInvalidSkillEntry(
+        candidate, ctx: ctx, dirPath: dirPath, filePath: filePath)
       {
-        entries.append(
-          failedSkillEntry(
-            name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
-            diagnostics: HarnessFrontmatterParser.validateExpectedSkillName(candidate.name)))
+        entries.append(immediate)
         continue
       }
-      guard
+      guard remainingBudget >= 0,
         let entry = readAndParseSkill(
           candidate.name, ctx: ctx, dirPath: dirPath, filePath: filePath,
           remainingBudget: &remainingBudget)
       else {
-        hitSizeLimit = true
+        budget.truncate(
+          remaining: ordered[index...], isUntrustedRepo: isUntrustedRepo, entryName: \.name)
         break
       }
       entries.append(entry)
-      if remainingBudget < 0 {
-        hitSizeLimit = true
-        break
-      }
     }
-    return finalizeLoadedEntries(
-      entries: entries, skipped: skipped, scan: scan, hitSizeLimit: hitSizeLimit, ctx: ctx)
+    return finalizeLoadedEntries(entries: entries, scan: scan, budget: budget, ctx: ctx)
   }
 
   static func loadRoles(_ ctx: ContainerLoadContext) -> LoadedEntries<HarnessRawRoleEntry> {
     let scan = scanContainer(
       dirFd: ctx.dirFd, containerPath: ctx.containerPath, source: ctx.source, kind: .roles)
     let ordered = orderedCandidates(
-      scan.candidates, ctx: ctx, kind: .role, entryName: { String($0.name.dropLast(3)) })
+      scan.candidates, ctx: ctx, kind: .role, entryName: roleName(of:))
     var entries: [HarnessRawRoleEntry] = []
-    var skipped: Set<String> = []
     var remainingBudget = HarnessFileConfinement.Limits.maxRoleLayerTotalBytes
-    var hitSizeLimit = false
+    var budget = BudgetTruncationState()
 
-    for candidate in ordered {
-      if remainingBudget < 0 {
-        hitSizeLimit = true
-        break
-      }
-      let roleName = String(candidate.name.dropLast(3))
-      if shouldSkipRepositoryCandidate(name: roleName, kind: .role, ctx: ctx) {
-        skipped.insert(roleName)
+    for (index, candidate) in ordered.enumerated() {
+      let name = roleName(of: candidate)
+      let isUntrustedRepo = isUntrustedRepositoryCandidate(name: name, kind: .role, ctx: ctx)
+      if ctx.runtimeOnly, isUntrustedRepo {
+        budget.skipped.insert(name)
         continue
       }
       let filePath = (ctx.containerPath as NSString).appendingPathComponent(candidate.name)
-      if let failure = candidate.prefailure {
-        entries.append(
-          failedRoleEntry(
-            name: roleName, source: ctx.source, filePath: filePath,
-            diagnostics: [.fromConfinement(failure)]))
+      if let immediate = immediateInvalidRoleEntry(
+        candidate, roleName: name, ctx: ctx, filePath: filePath)
+      {
+        entries.append(immediate)
         continue
       }
-      if ctx.runtimeOnly, ctx.source == .user, !HarnessCatalogIdentifier.isValidRoleName(roleName) {
-        let label = HarnessCatalogDiagnostic.safeLabel(roleName)
-        entries.append(
-          failedRoleEntry(
-            name: roleName, source: ctx.source, filePath: filePath,
-            diagnostics: [.error(.invalidRoleName(roleName), "役割名「\(label)」が規約に違反しています。")]))
-        continue
-      }
-      guard
+      guard remainingBudget >= 0,
         let entry = readAndParseRole(
-          fileName: candidate.name, roleName: roleName, ctx: ctx, filePath: filePath,
+          fileName: candidate.name, roleName: name, ctx: ctx, filePath: filePath,
           remainingBudget: &remainingBudget)
       else {
-        hitSizeLimit = true
+        budget.truncate(
+          remaining: ordered[index...], isUntrustedRepo: isUntrustedRepo, entryName: roleName(of:))
         break
       }
       entries.append(entry)
-      if remainingBudget < 0 {
-        hitSizeLimit = true
-        break
-      }
     }
-    return finalizeLoadedEntries(
-      entries: entries, skipped: skipped, scan: scan, hitSizeLimit: hitSizeLimit, ctx: ctx)
+    return finalizeLoadedEntries(entries: entries, scan: scan, budget: budget, ctx: ctx)
   }
 
-  /// 全件読込のリポジトリ層では信頼済み候補を先行読込し、未信頼大容量候補による隠蔽を防ぐ。
+  private static func roleName(of candidate: ScannedCandidate) -> String {
+    String(candidate.name.dropLast(3))
+  }
+
+  private static func immediateInvalidSkillEntry(
+    _ candidate: ScannedCandidate, ctx: ContainerLoadContext, dirPath: String, filePath: String
+  ) -> HarnessRawSkillEntry? {
+    if let failure = candidate.prefailure {
+      return failedSkillEntry(
+        name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
+        diagnostics: [.fromConfinement(failure)])
+    }
+    if ctx.source == .user, !HarnessCatalogIdentifier.isValidSkillName(candidate.name) {
+      return failedSkillEntry(
+        name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
+        diagnostics: HarnessFrontmatterParser.validateExpectedSkillName(candidate.name))
+    }
+    return nil
+  }
+
+  private static func immediateInvalidRoleEntry(
+    _ candidate: ScannedCandidate, roleName: String, ctx: ContainerLoadContext, filePath: String
+  ) -> HarnessRawRoleEntry? {
+    if let failure = candidate.prefailure {
+      return failedRoleEntry(
+        name: roleName, source: ctx.source, filePath: filePath,
+        diagnostics: [.fromConfinement(failure)])
+    }
+    if ctx.source == .user, !HarnessCatalogIdentifier.isValidRoleName(roleName) {
+      let label = HarnessCatalogDiagnostic.safeLabel(roleName)
+      return failedRoleEntry(
+        name: roleName, source: ctx.source, filePath: filePath,
+        diagnostics: [.error(.invalidRoleName(roleName), "役割名「\(label)」が規約に違反しています。")])
+    }
+    return nil
+  }
+
+  /// リポジトリ層では全件読込・実行時専用経路とも信頼済み候補を先行させ、読込順と予算消費を一致させる。
   private static func orderedCandidates(
     _ candidates: [ScannedCandidate],
     ctx: ContainerLoadContext,
     kind: HarnessTrustTargetKind,
     entryName: (ScannedCandidate) -> String
   ) -> [ScannedCandidate] {
-    guard !ctx.runtimeOnly, ctx.source == .repository, ctx.config.isAvailable, let scope = ctx.scope
-    else { return candidates }
-    let trusted = candidates.filter {
-      ctx.config.trustedDigest(scope: scope, kind: kind, name: entryName($0)) != nil
+    guard ctx.source == .repository, ctx.config.isAvailable, ctx.scope != nil else {
+      return candidates
     }
-    let untrusted = candidates.filter {
-      ctx.config.trustedDigest(scope: scope, kind: kind, name: entryName($0)) == nil
+    var trusted: [ScannedCandidate] = []
+    var untrusted: [ScannedCandidate] = []
+    for candidate in candidates {
+      if isUntrustedRepositoryCandidate(name: entryName(candidate), kind: kind, ctx: ctx) {
+        untrusted.append(candidate)
+      } else {
+        trusted.append(candidate)
+      }
     }
     return trusted + untrusted
   }
 
-  private static func shouldSkipRepositoryCandidate(
+  private static func isUntrustedRepositoryCandidate(
     name: String, kind: HarnessTrustTargetKind, ctx: ContainerLoadContext
   ) -> Bool {
-    guard ctx.runtimeOnly, ctx.source == .repository else { return false }
+    guard ctx.source == .repository else { return false }
     guard ctx.config.isAvailable, let scope = ctx.scope else { return true }
     let valid =
       kind == .skill
@@ -234,13 +262,11 @@ extension HarnessCatalogLoader {
   }
 
   private static func finalizeLoadedEntries<Entry>(
-    entries: [Entry], skipped: Set<String>, scan: ContainerScanResult,
-    hitSizeLimit: Bool, ctx: ContainerLoadContext
+    entries: [Entry], scan: ContainerScanResult,
+    budget: BudgetTruncationState, ctx: ContainerLoadContext
   ) -> LoadedEntries<Entry> {
     var diagnostics = scan.diagnostics
-    var incomplete = scan.incomplete
-    if hitSizeLimit {
-      incomplete = true
+    if budget.hitSizeLimit {
       let limitLabel = ctx.kind == .skills ? "64 MiB" : "16 MiB"
       diagnostics.append(
         HarnessCatalogLayerDiagnostic(
@@ -250,6 +276,10 @@ extension HarnessCatalogLoader {
             "層の合計読み込みサイズが上限（\(limitLabel)）を超えたため読み込みを打ち切りました。")))
     }
     return LoadedEntries(
-      entries: entries, skippedNames: skipped, incomplete: incomplete, diagnostics: diagnostics)
+      entries: entries,
+      skippedNames: budget.skipped,
+      incomplete: scan.incomplete || budget.resolutionIncomplete,
+      contentIncomplete: scan.incomplete || budget.hitSizeLimit,
+      diagnostics: diagnostics)
   }
 }

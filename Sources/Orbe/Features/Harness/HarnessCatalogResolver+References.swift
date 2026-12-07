@@ -14,20 +14,29 @@ extension HarnessCatalogResolver {
     case missing
   }
 
-  private struct RepoReferenceStatus {
-    let trusted: Bool
-    let valid: Bool
-    let hasSavedTrust: Bool
-    let untrustedReason: HarnessUntrustedReason?
+  private enum RepoReferenceStatus {
+    case evaluated(
+      trusted: Bool, valid: Bool, hasSavedTrust: Bool, untrustedReason: HarnessUntrustedReason?)
+    case unverified
+
+    var isUsable: Bool {
+      if case .evaluated(let trusted, let valid, _, _) = self { return trusted && valid }
+      return false
+    }
 
     func holdReason(preferUntrusted: Bool) -> HarnessReferenceHoldReason {
-      if preferUntrusted, !trusted {
-        if hasSavedTrust, untrustedReason == .digestUnavailable {
-          return .invalidRepositoryEntry
-        }
+      switch self {
+      case .unverified:
         return .untrustedRepositoryEntry
+      case .evaluated(let trusted, let valid, let hasSavedTrust, let untrustedReason):
+        if preferUntrusted, !trusted {
+          if hasSavedTrust, untrustedReason == .digestUnavailable {
+            return .invalidRepositoryEntry
+          }
+          return .untrustedRepositoryEntry
+        }
+        return valid ? .untrustedRepositoryEntry : .invalidRepositoryEntry
       }
-      return valid ? .untrustedRepositoryEntry : .invalidRepositoryEntry
     }
   }
 
@@ -74,13 +83,27 @@ extension HarnessCatalogResolver {
   }
 
   static func formatInactiveReason(
-    kind: String, name: String, repo: EntryStatusSummary?, user: EntryStatusSummary?,
+    kind: String, name: String, repo: RepoEntry<EntryStatusSummary>?, user: EntryStatusSummary?,
     preferUntrusted: Bool
   ) -> String {
-    if let summary = repo ?? user {
+    switch repo {
+    case .evaluated(let summary):
       return formatSingleInactiveReason(summary, preferUntrusted: preferUntrusted)
+    case .unverified(let repoName, let reason):
+      return formatUnverifiedReason(kind: kind, name: repoName, untrustedReason: reason)
+    case nil:
+      if let user {
+        return formatSingleInactiveReason(user, preferUntrusted: preferUntrusted)
+      }
+      return "\(kind)「\(HarnessCatalogDiagnostic.safeLabel(name))」は利用できません。"
     }
-    return "\(kind)「\(HarnessCatalogDiagnostic.safeLabel(name))」は利用できません。"
+  }
+
+  static func formatUnverifiedReason(
+    kind: String, name: String, untrustedReason: HarnessUntrustedReason
+  ) -> String {
+    formatUntrustedReason(
+      kind: kind, safeName: HarnessCatalogDiagnostic.safeLabel(name), reason: untrustedReason)
   }
 
   static func formatSingleInactiveReason(
@@ -91,14 +114,16 @@ extension HarnessCatalogResolver {
       preferUntrusted && summary.source == .repository && summary.trustState == .untrusted
       && !(summary.hasSavedTrust && summary.untrustedReason == .digestUnavailable)
     if showUntrustedFirst {
-      return formatUntrustedReason(summary, safeName: safe)
+      return formatUntrustedReason(
+        kind: summary.kind, safeName: safe, reason: summary.untrustedReason)
     }
     if summary.validity == .invalid {
       let layer = summary.source == .repository ? "リポジトリ層" : "ユーザー層"
       return "\(layer)の\(summary.kind)「\(safe)」は定義が不正なため利用できません。"
     }
     if summary.source == .repository, summary.trustState == .untrusted {
-      return formatUntrustedReason(summary, safeName: safe)
+      return formatUntrustedReason(
+        kind: summary.kind, safeName: safe, reason: summary.untrustedReason)
     }
     return "\(summary.kind)「\(safe)」は利用できません。"
   }
@@ -107,10 +132,15 @@ extension HarnessCatalogResolver {
     _ name: String, in context: ResolutionContext
   ) -> ReferenceLookupResult {
     ReferenceLookupResult(
-      repo: context.repoSkills[name].map {
-        RepoReferenceStatus(
-          trusted: $0.trustState == .trusted, valid: $0.validity == .valid,
-          hasSavedTrust: $0.hasSavedTrust, untrustedReason: $0.untrustedReason)
+      repo: context.repoSkills[name].map { entry in
+        switch entry {
+        case .evaluated(let skill):
+          .evaluated(
+            trusted: skill.trustState == .trusted, valid: skill.validity == .valid,
+            hasSavedTrust: skill.hasSavedTrust, untrustedReason: skill.untrustedReason)
+        case .unverified:
+          .unverified
+        }
       },
       userValid: context.userSkills[name].map { $0.validity == .valid }
     )
@@ -120,10 +150,15 @@ extension HarnessCatalogResolver {
     _ name: String, in context: ResolutionContext
   ) -> ReferenceLookupResult {
     ReferenceLookupResult(
-      repo: context.repoRoles[name].map {
-        RepoReferenceStatus(
-          trusted: $0.trustState == .trusted, valid: $0.validity == .valid,
-          hasSavedTrust: $0.hasSavedTrust, untrustedReason: $0.untrustedReason)
+      repo: context.repoRoles[name].map { entry in
+        switch entry {
+        case .evaluated(let role):
+          .evaluated(
+            trusted: role.trustState == .trusted, valid: role.validity == .valid,
+            hasSavedTrust: role.hasSavedTrust, untrustedReason: role.untrustedReason)
+        case .unverified:
+          .unverified
+        }
       },
       userValid: context.userRoles[name].map { $0.validity == .valid }
     )
@@ -152,7 +187,7 @@ extension HarnessCatalogResolver {
     switch config.callerSource {
     case .repository:
       if let repo = status.repo {
-        if repo.trusted && repo.valid { return .resolved(.repository) }
+        if repo.isUsable { return .resolved(.repository) }
         return .held(repo.holdReason(preferUntrusted: config.preferUntrusted))
       }
       if config.repoIncomplete { return .held(.layerUnavailable(.repository)) }
@@ -161,7 +196,7 @@ extension HarnessCatalogResolver {
       }
       return config.userIncomplete ? .held(.layerUnavailable(.user)) : .missing
     case .user:
-      if let repo = status.repo, repo.trusted && repo.valid { return .resolved(.repository) }
+      if let repo = status.repo, repo.isUsable { return .resolved(.repository) }
       if let userValid = status.userValid {
         return userValid ? .resolved(.user) : .held(.invalidUserEntry)
       }
@@ -174,15 +209,15 @@ extension HarnessCatalogResolver {
   }
 
   private static func formatUntrustedReason(
-    _ summary: EntryStatusSummary, safeName: String
+    kind: String, safeName: String, reason: HarnessUntrustedReason?
   ) -> String {
-    switch summary.untrustedReason {
+    switch reason {
     case .storeUnavailable:
-      "リポジトリ層の\(summary.kind)「\(safeName)」は設定データベースが利用不可のため未信頼扱いです。"
+      "リポジトリ層の\(kind)「\(safeName)」は設定データベースが利用不可のため未信頼扱いです。"
     case .digestChanged:
-      "リポジトリ層の\(summary.kind)「\(safeName)」は内容が変更されたため再信頼が必要です。"
+      "リポジトリ層の\(kind)「\(safeName)」は内容が変更されたため再信頼が必要です。"
     case .notRecorded, .digestUnavailable, .none:
-      "リポジトリ層の\(summary.kind)「\(safeName)」は未信頼のため利用できません。"
+      "リポジトリ層の\(kind)「\(safeName)」は未信頼のため利用できません。"
     }
   }
 }
