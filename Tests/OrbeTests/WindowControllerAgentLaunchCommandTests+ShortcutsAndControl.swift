@@ -116,4 +116,54 @@ extension WindowControllerAgentLaunchCommandTests {
         && resumeCmd.contains("resume s-fresh"),
       "ライブタブ不在時は対象 WS B のカスタム起動コマンドで新規再開する: \(resumeCmd)")
   }
+
+  /// `config_list`/`config_set` の `harness-default-agent` 値域整合と、`default-agent = "harness"` 設定時に
+  /// `spawn_agent` が外部 CLI 先頭へフォールバックし明示 `"harness"` を `-32602` 拒否する境界を守る。
+  func testHarnessDefaultAgentControlDomainAndSpawnAgentIsolationFromHarness() throws {
+    var wsBOverride = SettingsLayer()
+    wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 my-codex --no-daemon"
+    wsBOverride[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
+    let wc = try launch(wsBOverride: wsBOverride)
+
+    let list = try XCTUnwrap(
+      try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
+    let entries = try XCTUnwrap(list["settings"] as? [[String: Any]])
+    let harnessEntry = try XCTUnwrap(
+      entries.first { $0["key"] as? String == "harness-default-agent" })
+    XCTAssertEqual(harnessEntry["type"] as? String, "enum")
+    XCTAssertEqual(
+      (harnessEntry["domain"] as? [String: Any])?["values"] as? [String],
+      ["claude", "codex", "agy"])
+    let defaultEntry = try XCTUnwrap(entries.first { $0["key"] as? String == "default-agent" })
+    XCTAssertEqual(
+      (defaultEntry["domain"] as? [String: Any])?["values"] as? [String],
+      ["codex", "harness"])
+
+    XCTAssertNoThrow(
+      try wc.controlConfigSet(
+        key: "harness-default-agent", value: "agy", scope: "workspace", workspaceId: wsBId
+      ).get())
+    if case .failure(let err) = wc.controlConfigSet(
+      key: "harness-default-agent", value: "harness", scope: "global", workspaceId: nil)
+    {
+      XCTAssertEqual(err.code, -32602, "harness-default-agent に harness は拒否する")
+    } else {
+      XCTFail("harness-default-agent への harness 設定が通った")
+    }
+
+    // default-agent = "harness" でも spawn_agent 省略時は外部 CLI 先頭へフォールバック。
+    let spawned = try wc.controlSpawnAgent(
+      command: nil, workspaceId: wsBId, cwd: nil, prompt: nil
+    ).get()
+    XCTAssertEqual(spawned.agent?.command, "codex")
+
+    // 明示 "harness" は -32602 拒否。
+    if case .failure(let err) = wc.controlSpawnAgent(
+      command: "harness", workspaceId: wsBId, cwd: nil, prompt: nil)
+    {
+      XCTAssertEqual(err.code, -32602, "spawn_agent の明示 harness 指定は拒否する")
+    } else {
+      XCTFail("spawn_agent の明示 harness 指定が通った")
+    }
+  }
 }

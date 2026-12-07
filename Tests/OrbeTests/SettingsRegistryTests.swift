@@ -18,6 +18,8 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).key, "theme")
     XCTAssertEqual(SettingsRegistry.descriptor(.defaultAgent).key, "default-agent")
     XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessDefaultAgent).key, "harness-default-agent")
+    XCTAssertEqual(
       SettingsRegistry.descriptor(.agentCommandClaude).key, "agent-command-claude")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).key, "agent-command-codex")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).key, "agent-command-agy")
@@ -122,6 +124,7 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.fontSize).domain.typeName, "int")
     XCTAssertEqual(SettingsRegistry.descriptor(.backgroundBlur).domain.typeName, "bool")
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).domain.typeName, "enum")
+    XCTAssertEqual(SettingsRegistry.descriptor(.harnessDefaultAgent).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentStateIcons).domain.typeName, "map")
     XCTAssertEqual(SettingsRegistry.descriptor(.worktreeDir).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandClaude).domain.typeName, "string")
