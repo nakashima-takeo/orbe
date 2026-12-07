@@ -31,6 +31,7 @@ extension HarnessEngineTests {
     let allowLit = Self.jsonLiteral(allowExit)
     let lines: [String] = [
       "import json, os, signal, sys, time",
+      HarnessTestSupport.signalSafeStdinReader,
       "def write_atomic(path, text):",
       "  with open(path + '.tmp', 'w') as f: f.write(text)",
       "  os.replace(path + '.tmp', path)",
@@ -45,7 +46,7 @@ extension HarnessEngineTests {
       "init_path = \(initPathLit)",
       "caps = {'sessionCapabilities':{'resume':{},'systemPrompt':{}}}",
       "init_res = {'protocolVersion':1,'agentInfo':{'name':'py','version':'1'},'agentCapabilities':caps}",
-      "for line in sys.stdin:",
+      "for line in iter_stdin_lines():",
       "  msg = json.loads(line)",
       "  method, mid = msg.get('method'), msg.get('id')",
       "  if method == 'initialize':",
