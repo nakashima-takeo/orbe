@@ -134,6 +134,7 @@ extension HarnessAdapterPathValidator {
         "ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）")
     }
     defer { closedir(dir) }
+    rewinddir(dir)
 
     var names: [String] = []
     while true {

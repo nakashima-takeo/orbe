@@ -81,7 +81,8 @@ extension HarnessAdapterPersistence {
       let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil
     else { return }
     defer { Darwin.close(rootFD) }
-    guard (try? assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)) != nil
+    guard let realRoot = HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD),
+      (try? assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)) != nil
     else { return }
 
     let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -93,7 +94,9 @@ extension HarnessAdapterPersistence {
     }
     defer { Darwin.close(kindFD) }
 
-    guard let plan = inspectPrunePlan(kindFD: kindFD, kind: kind) else { return }
+    guard let plan = inspectPrunePlan(kindFD: kindFD, realRoot: realRoot, kind: kind) else {
+      return
+    }
     if !plan.stale.isEmpty || plan.activeGeneration == nil {
       let inUse = await MainActor.run { isKindInUse(kind) }
       if inUse || Task.isCancelled { return }
@@ -231,40 +234,42 @@ extension HarnessAdapterPersistence {
       parentFD: stagingFD, name: trashName, context: "remove \(label) for \(kind.rawValue)")
   }
 
-  private static func inspectPrunePlan(kindFD: Int32, kind: HarnessAgentKind) -> PrunePlan? {
-    var vStat = stat()
-    let vRC = fstatat(kindFD, versionsDirectoryName, &vStat, AT_SYMLINK_NOFOLLOW)
-    if vRC == 0, (vStat.st_mode & S_IFMT) != S_IFDIR { return nil }
-    if vRC != 0, errno != ENOENT { return nil }
-    let hasVersions = (vRC == 0)
+  private static func inspectPrunePlan(
+    kindFD: Int32, realRoot: String, kind: HarnessAgentKind
+  ) -> PrunePlan? {
+    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if versionsFD < 0, errno != ENOENT { return nil }
+    defer { if versionsFD >= 0 { Darwin.close(versionsFD) } }
 
-    let activeGen: String?
     switch readCurrentPointer(in: kindFD, kind: kind) {
-    case .present(let pointer):
-      activeGen = pointer.generation
     case .invalid:
       return nil
     case .absent:
       guard case .notInstalled = classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) else {
         return nil
       }
-      activeGen = nil
+      return buildPrunePlan(versionsFD: versionsFD, activeGeneration: nil)
+    case .present(let pointer):
+      guard versionsFD >= 0,
+        hasOnlyAllowedKindEntries(in: kindFD, allowCurrentPointer: true),
+        (try? verifyGeneration(
+          in: versionsFD, realRoot: realRoot, kind: kind, generation: pointer.generation)) != nil
+      else { return nil }
+      return buildPrunePlan(versionsFD: versionsFD, activeGeneration: pointer.generation)
     }
+  }
 
-    guard hasVersions else {
-      return PrunePlan(activeGeneration: activeGen, hasVersions: false, stale: [])
+  private static func buildPrunePlan(versionsFD: Int32, activeGeneration: String?) -> PrunePlan? {
+    guard versionsFD >= 0 else {
+      return PrunePlan(activeGeneration: activeGeneration, hasVersions: false, stale: [])
     }
-    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard versionsFD >= 0 else { return nil }
-    defer { Darwin.close(versionsFD) }
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: versionsFD) else {
       return nil
     }
     let stale = names.filter { name in
-      guard let activeGen else { return true }
-      return !name.utf8.elementsEqual(activeGen.utf8)
+      activeGeneration.map { !name.utf8.elementsEqual($0.utf8) } ?? true
     }
-    return PrunePlan(activeGeneration: activeGen, hasVersions: true, stale: stale)
+    return PrunePlan(activeGeneration: activeGeneration, hasVersions: true, stale: stale)
   }
 
   private static func evictStaleGenerations(

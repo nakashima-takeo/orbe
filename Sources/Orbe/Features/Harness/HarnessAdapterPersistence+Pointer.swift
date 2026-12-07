@@ -203,6 +203,13 @@ extension HarnessAdapterPersistence {
     return name.utf8.elementsEqual(versionsDirectoryName.utf8) || isCurrentTempFile(name)
   }
 
+  static func hasOnlyAllowedKindEntries(in kindFD: Int32, allowCurrentPointer: Bool) -> Bool {
+    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
+      return false
+    }
+    return names.allSatisfy { isAllowedKindEntry($0, allowCurrentPointer: allowCurrentPointer) }
+  }
+
   static func classifyAbsentCurrentPointer(
     kindFD: Int32,
     kind: HarnessAgentKind

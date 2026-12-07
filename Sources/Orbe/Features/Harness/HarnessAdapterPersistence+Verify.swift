@@ -209,7 +209,16 @@ extension HarnessAdapterPersistence {
         "versions ディレクトリを開けません（\(String(cString: strerror(code)))）")
     }
     defer { Darwin.close(versionsFD) }
+    return try verifyGeneration(
+      in: versionsFD, realRoot: realRoot, kind: kind, generation: generation)
+  }
 
+  static func verifyGeneration(
+    in versionsFD: Int32,
+    realRoot: String,
+    kind: HarnessAgentKind,
+    generation: String
+  ) throws -> VerifiedManagedAdapter {
     let genFD = openat(versionsFD, generation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard genFD >= 0 else {
       let code = errno
