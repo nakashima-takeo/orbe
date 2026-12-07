@@ -112,6 +112,54 @@ extension WindowControllerBoardTests {
     assertShows(wc, opened)
   }
 
+  /// ボードで ⌘E を押すと（焦点が依頼の欄にあっても）、Home に root の連が無ければ、ほかの連のタブを選ばずに Home の root で
+  /// 新しいタブが開き、選ばれてエディターで表示される。
+  @MainActor func testCommandEFromTheBoardOpensANewTabAtHomeRootWithoutARootGroup() throws {
+    let wc = WindowController()
+    let home = try XCTUnwrap(wc.store.homeIndex)
+    wc.switchWorkspace(to: home)
+    _ = wc.openTab(workspaceIndex: home, cwd: "/tmp")
+    let other = try XCTUnwrap(wc.activeTab)
+    wc.statusModel.onSelectBoard()
+    awaitRequestField(wc)
+
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
+
+    let opened = try XCTUnwrap(wc.activeTab, "新しいタブが選ばれる")
+    XCTAssertFalse(opened === other, "ほかの連のタブではなく、新しいタブを開く")
+    XCTAssertEqual(opened.cwd, wc.current.rootPath, "Home の root で開く")
+    XCTAssertTrue(opened.group.view.isEditorOpen, "エディターで表示される")
+    XCTAssertTrue(
+      wc.window.firstResponder === opened.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
+  }
+
+  /// ボードで ⌘E を押すと（焦点が依頼の欄にあっても）、Home の root の連にタブがあれば、タブを増やさずにその連の左端の
+  /// タブが選ばれ、エディターで表示される。root の連でないタブも、ボードを選ぶ前に選んでいたタブも選ばない。
+  @MainActor func testCommandEFromTheBoardShowsTheLeadingTabOfTheHomeRootGroupInTheEditor() throws {
+    let wc = WindowController()
+    let home = try XCTUnwrap(wc.store.homeIndex)
+    wc.switchWorkspace(to: home)
+    let root = wc.current.rootPath
+    _ = wc.openTab(workspaceIndex: home, cwd: "/tmp")
+    _ = wc.openTab(workspaceIndex: home, cwd: root)
+    let lead = try XCTUnwrap(wc.activeTab)
+    _ = wc.openTab(workspaceIndex: home, cwd: root)
+    let lastSelected = try XCTUnwrap(wc.activeTab)
+    XCTAssertTrue(lead.group === lastSelected.group, "前提: root の連にタブが 2 枚ある")
+    let count = wc.current.tabs.count
+    wc.statusModel.onSelectBoard()
+    awaitRequestField(wc)
+
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
+
+    XCTAssertEqual(wc.current.tabs.count, count, "タブは増えない")
+    XCTAssertTrue(wc.activeTab === lead, "root の連の左端のタブが選ばれる")
+    XCTAssertTrue(lead.group.view.isEditorOpen, "エディターで表示される")
+    assertShows(wc, lead)
+    XCTAssertTrue(
+      wc.window.firstResponder === lead.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
+  }
+
   /// 裏で起こすタブ（`select: false` の spawn——`start_task` と同じ経路）は、ボードを押しのけずに起きる。
   ///
   /// 選ばずに起こしたタブがボードを押しのける場合は無いので、この確かめには対のテストを置けない。押しのけが起きるなら、

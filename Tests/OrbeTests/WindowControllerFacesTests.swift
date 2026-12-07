@@ -5,11 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// エディターの開閉を実窓で固定する——⌘E の往復と焦点、開閉で端末の寸法が変わらないこと、タブを選ぶ操作でエディターが
+/// エディターの開閉を実窓で固定する——⌘E の往復と焦点、選んでいるタブが無いときの ⌘E、開閉で端末の寸法が変わらないこと、タブを選ぶ操作でエディターが
 /// 閉じること（選んでいないタブの増減では閉じない）、`focus_tab`・workspace の切替、開閉を保存しないこと、⌘W の
 /// 発火源、chrome への投影（現在地）、エディターを開いたまま見せる端末が替わったときの描く端末。
 ///
-/// 壊れると何が起きるか。⌘E が見せている面へ first responder を運ばないとキーが隠れた面へ届く。開閉で端末が resize されると
+/// 壊れると何が起きるか。⌘E が見せている面へ first responder を運ばないとキーが隠れた面へ届く。タブが無いときの ⌘E が
+/// 効かないと、空の workspace でエディターを開くのに ⌘T を挟む手間が戻る。開閉で端末が resize されると
 /// scrollback が折り返し直される。タブを選んでもエディターが閉じないと、選んだタブの端末が見えない。裏のタブが閉じただけで
 /// エディターが閉じると、読んでいた文書が消える。閉じて開き直したときに文書が戻らないと、⌘E のたびに開き直す手間が生じる。
 /// ⌘W の発火源が `.gesture` でなくなると寿命ログが人の操作を「落ちた」と記録し、⇧⌘T のバッジと `orb session closed` の
@@ -94,6 +95,26 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(tab.surface.bounds.size, content, "閉じても変わらない")
   }
 
+  /// タブが 0 枚の workspace で ⌘E を押すと、root の連（root と同じ worktree のタブの並び）が無いので、root で新しいタブが
+  /// 開き、選ばれてエディターで表示される。
+  /// 表示するタブが替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に
+  /// 表示され、フォーカスはエディターへ移る。
+  func testCommandEInAWorkspaceWithoutTabsOpensANewTabAtTheRootInTheEditor() throws {
+    let root = TestScratch.caseDir.path
+    let wc = try restore([], rootPath: root)
+    XCTAssertNil(wc.activeTab, "前提: 選んでいるタブが無い")
+
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
+
+    let tab = try XCTUnwrap(wc.activeTab, "新しいタブが選ばれる")
+    XCTAssertEqual(wc.current.tabs.count, 1)
+    XCTAssertEqual(tab.cwd, root, "workspace の root で開く")
+    XCTAssertTrue(tab.group.view.isEditorOpen, "エディターで表示される")
+    XCTAssertFalse(tab.group.view.isFading, "開くアニメーションを付けずに即時に表示される")
+    XCTAssertTrue(
+      wc.window.firstResponder === tab.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
+  }
+
   // MARK: - タブを選ぶとエディターは閉じる
 
   /// タブ行のクリック（今のタブを含む）・巡回のキー・新しいタブは、エディターを閉じてそのタブの端末を出す。閉じても文書は
@@ -137,7 +158,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.closeTab(c, origin: .gesture)
     XCTAssertTrue(a.group.view.isEditorOpen, "選んでいないタブが閉じてもエディターのまま")
 
-    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selects: false)
+    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
     XCTAssertTrue(a.group.view.isEditorOpen, "選ばずに足したタブではエディターのまま")
 
     wc.closeTab(a, origin: .gesture)

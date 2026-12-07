@@ -70,8 +70,8 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
     pane.shell.createFile()
     let field = try inputField(pane, in: window)
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("e")), "⌘E は面が先取りする")
-    XCTAssertEqual(commands, [.toggleEditorFace])
+    XCTAssertTrue(pane.performKeyEquivalent(with: .key("w")), "⌘W は面が先取りする")
+    XCTAssertEqual(commands, [.closeTab])
     field.insertText("typed", replacementRange: NSRange(location: 0, length: 0))
     XCTAssertEqual(field.string, "typed", "通常の打鍵は入力欄に入る")
     XCTAssertNotNil(pane.tree.newEntry, "chrome キーで入力は終わらない")
