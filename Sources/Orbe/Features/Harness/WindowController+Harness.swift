@@ -8,20 +8,27 @@ extension WindowController {
     -> HarnessHub
 
   static func openHarnessRuntime(
-    for file: WorkspacesFile?
+    for outcome: WorkspacePersistence.LoadOutcome
   ) -> (HarnessConversationStore, HarnessHubRegistry) {
-    let heldIds: Set<String> =
-      if let file {
-        Set(
-          file.workspaces.flatMap { ws in
-            ws.tabs.compactMap { $0.conversationId?.uuidString }
-          })
-      } else {
-        []
-      }
+    let pruneOnOpen: Bool
+    let heldIds: Set<String>
+    switch outcome {
+    case .loaded(let file):
+      pruneOnOpen = true
+      heldIds = Set(
+        file.workspaces.flatMap { ws in
+          ws.tabs.compactMap { $0.conversationId?.uuidString }
+        })
+    case .absentOrEmpty:
+      pruneOnOpen = true
+      heldIds = []
+    case .unusable:
+      pruneOnOpen = false
+      heldIds = []
+    }
     return MainActor.assumeIsolated {
       let store = HarnessConversationStore.open(
-        pruneOnOpen: true,
+        pruneOnOpen: pruneOnOpen,
         holding: heldIds,
         onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
       )

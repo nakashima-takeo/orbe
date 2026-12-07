@@ -266,24 +266,36 @@ enum WorkspacePersistence {
     return StateDir.base()?.appendingPathComponent("workspaces.json")
   }
 
-  /// 読み込み。欠落・壊れ・非互換 version は nil（呼び出し側が既定で fallback）。
+  enum LoadOutcome: Equatable {
+    case loaded(WorkspacesFile)
+    case absentOrEmpty
+    /// 読込不能・構造破損・v5 厳格デコード拒否・非互換版（退避済み／退避失敗を含む）。
+    case unusable
+  }
+
+  /// 読み込み結果を返す。不在・空構成（`.absentOrEmpty`）と、原本が在るのに使えない状態（`.unusable`）を区別する。
   /// version を先に読み、現行（5）は厳格 decode、v4 は `userInfo` フラグで無損失移行、旧 v2 / v3 は
   /// 移行専用 decoder（`WorkspacePersistence+Legacy`）で読んで平坦化する。受理後、次回 save で
   /// snapshotFile が version:5 で書き直す＝自動移行。
   ///
-  /// 原本が「在るのに使えない」ときは nil を返す前に退避する。直後の既定起動が打つ save が
+  /// 原本が「在るのに使えない」ときは `.unusable` を返す前に退避する。直後の既定起動が打つ save が
   /// `.atomic` write で原本を完全に潰すため、ここで残さないと復元手段が消える。
   /// 不在（初回起動）と空 workspaces は失う構成が無いので退避しない（毎起動のゴミを作らない）。
-  static func load() -> WorkspacesFile? {
+  static func loadOutcome() -> LoadOutcome {
     quarantine.reset()
-    guard let url = fileURL else { return nil }  // 保存先が決まらない。save も同じ guard で書かない
-    guard FileManager.default.fileExists(atPath: url.path) else { return nil }  // 初回起動
+    guard let url = fileURL else { return .absentOrEmpty }  // 保存先が決まらない。save も同じ guard で書かない
+    guard FileManager.default.fileExists(atPath: url.path) else { return .absentOrEmpty }  // 初回起動
     guard let data = try? Data(contentsOf: url), let file = decode(data) else {
       quarantine.quarantine(url)  // 読めない・構造破損・非互換 version＝ユーザー構成が入っている原本
-      return nil
+      return .unusable
     }
-    guard !file.workspaces.isEmpty else { return nil }  // 中身が無い＝失う構成が無い
-    return file
+    guard !file.workspaces.isEmpty else { return .absentOrEmpty }  // 中身が無い＝失う構成が無い
+    return .loaded(file)
+  }
+
+  static func load() -> WorkspacesFile? {
+    if case .loaded(let file) = loadOutcome() { return file }
+    return nil
   }
 
   private struct VersionProbe: Decodable {

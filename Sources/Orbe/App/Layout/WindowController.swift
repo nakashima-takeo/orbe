@@ -147,8 +147,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   init(window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
-    let persistedFile = WorkspacePersistence.load()
-    (harnessConversationStore, harnessHubRegistry) = Self.openHarnessRuntime(for: persistedFile)
+    let persistedOutcome = WorkspacePersistence.loadOutcome()
+    (harnessConversationStore, harnessHubRegistry) = Self.openHarnessRuntime(for: persistedOutcome)
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
     browserSession = Self.makeBrowserSession(language: localization.language)
@@ -186,7 +186,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     // 言語が決まっていれば、復元が Home のタブを起こすより前にフォルダを用意する
     // （無いままだと、そのタブだけ Orbe の操作の指示が無いまま起きる）。初回は言語選択の確定を待つ（showFirstRunFlow）。
     if AppStatePersistence.load()?.preferredLanguage != nil { prepareHomeFolder() }
-    if let file = persistedFile {
+    if case .loaded(let file) = persistedOutcome {
       restore(from: file)  // activateCurrent 経由で applyActiveWorkspaceConfig（外観＋gui.conf）が走る
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
