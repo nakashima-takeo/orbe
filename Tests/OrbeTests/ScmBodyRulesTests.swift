@@ -29,14 +29,18 @@ final class ScmBodyRulesTests: OrbeTestCase {
     EditorDiff.Key(root: root, path: path, kind: kind)
   }
 
-  func testDefaultListAndCanShowDependOnTotalCountForAllChanges() {
+  func testDefaultListAndCanShowDependOnTotalCount() {
     XCTAssertNil(ScmBodyRules.defaultList(.empty))
-    XCTAssertEqual(ScmBodyRules.defaultList(changes(staged: ["a"])), .allChanges)
+    let stagedOnly = changes(staged: ["a"])
+    XCTAssertEqual(ScmBodyRules.defaultList(stagedOnly), .allChanges)
     XCTAssertEqual(ScmBodyRules.defaultList(changes(changed: ["b"])), .allChanges)
     XCTAssertFalse(ScmBodyRules.canShow(.allChanges, in: .empty))
-    XCTAssertTrue(ScmBodyRules.canShow(.allChanges, in: changes(staged: ["a"])))
-    XCTAssertTrue(ScmBodyRules.canShow(.section(.staged), in: .empty), "区分の一覧は空でも可")
-    XCTAssertTrue(ScmBodyRules.canShow(.section(.changes), in: .empty))
+    XCTAssertFalse(ScmBodyRules.canShow(.section(.staged), in: .empty), "総件数 0 では区分の一覧も出せない")
+    XCTAssertFalse(ScmBodyRules.canShow(.section(.changes), in: .empty))
+    XCTAssertTrue(ScmBodyRules.canShow(.allChanges, in: stagedOnly))
+    XCTAssertTrue(ScmBodyRules.canShow(.section(.staged), in: stagedOnly))
+    XCTAssertTrue(
+      ScmBodyRules.canShow(.section(.changes), in: stagedOnly), "総件数 1 以上なら片方の区分が空でも出せる")
   }
 
   func testTheReturnListIsTheFilesSectionOrElseTheDefault() {

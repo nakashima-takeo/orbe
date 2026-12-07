@@ -118,8 +118,8 @@ extension SourceControlPaneTests {
   }
 
   /// 個別のファイルをステージすると、本体はステージ済みの同じファイルの個別に替わり、左の列はその行を選ぶ（列はスクロール
-  /// しない）。変更が 1 件も無くなると本体から差分が消える。件数 0 のときに左列の「すべての変更」行を選ぶと、空の区分一覧を
-  /// 閉じて既存の「変更なし」表示になる。
+  /// しない）。変更が 1 件も無くなると本体から差分が消える。件数 0 のときは、区分見出しも「すべての変更」行も
+  /// 一覧を出さず差分の表示を閉じて「変更なし」表示になる。
   func testAFileThatMovesSectionsIsFollowedAndTheBodyGoesWithTheLastChange() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -141,11 +141,20 @@ extension SourceControlPaneTests {
 
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
-    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "空の区分の一覧は出せる")
+    XCTAssertNil(hosted.pane.diffList, "件数 0 の区分見出しは空の区分一覧を出さない")
+    XCTAssertEqual(hosted.scm.selection, .section(.staged))
 
+    // 0 件で行なし個別を開いた状態から区分見出し・「すべての変更」行を選んでも差分を閉じて「変更なし」にする。
+    let clean = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    try hosted.tab.group.openDiff(clean)
+    XCTAssertEqual(hosted.pane.diff?.id, clean, "前提: open_diff で行なし個別を開ける")
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    XCTAssertNil(hosted.pane.diffList, "件数 0 の区分見出しは開いている個別も閉じて変更なしにする")
+
+    try hosted.tab.group.openDiff(clean)
     let allRow = try XCTUnwrap(hosted.scm.layout.index[.allChanges])
     hosted.scm.click(allRow, in: hosted.scm.layout)
-    XCTAssertNil(hosted.pane.diffList, "件数 0 の「すべての変更」は差分を閉じて変更なしにする")
+    XCTAssertNil(hosted.pane.diffList, "件数 0 の「すべての変更」も差分を閉じて変更なしにする")
     XCTAssertEqual(hosted.scm.selection, .allChanges)
   }
 

@@ -181,7 +181,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.focusIsInItemList, "焦点も一覧に残る")
   }
 
-  /// 変更 0 件時に空の区分一覧や `open_diff` を開いて左の列を閉じても、上のバーの項目ボタンは無効になり、
+  /// 変更 0 件時は区分見出しから空一覧を開けず、`open_diff` を開いて左の列を閉じても上のバーの項目ボタンは無効になり、
   /// 押下や ⌘P で 0 行の空ポップオーバーが開かない。変更が増えれば有効に戻って一覧が開く。
   func testZeroChangesDisablesItemButtonAndBlocksEmptyPopover() throws {
     let repo = try TempGitRepo()
@@ -191,26 +191,27 @@ extension SourceControlPaneTests {
     let hosted = host(repo)
     pumpMain(until: { hosted.scm.rowsVersion > 0 && !hosted.scm.changesArePending }, "0 件が揃う")
 
-    // 1. 0 件の空区分一覧を表示して左の列を閉じる。
+    // 1. 0 件では区分見出しを押しても空の区分一覧は開かず、左の列を閉じてもボタン無し・⌘P 無反応。
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
-    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "空区分一覧自体は開ける")
-    closeSidebar(hosted)
-    XCTAssertEqual(hosted.pane.shell.currentItem, .list(.section(.staged)))
+    XCTAssertNil(hosted.pane.shownScmList, "0 件では空区分一覧を開けない")
+    hosted.pane.toggleSidebar()
+    XCTAssertNil(hosted.pane.shell.currentItem, "0 件で本体が空なら項目ボタンも出ない")
+    hosted.window.makeFirstResponder(hosted.pane.focusTarget)
+    XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("p")))
+    XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P で 0 行ポップオーバーが開かない")
+
+    // 2. 0 件のまま open_diff で行なし個別を開くと項目ボタンは出るが無効になり、押下・⌘P とも開かない。
+    let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
+    try hosted.tab.group.openDiff(clean)
+    XCTAssertEqual(hosted.pane.diff?.id, clean, "open_diff 自体の表示は維持する")
+    pumpMain(until: { hosted.pane.shell.currentItem != nil }, "項目ボタンが出る")
     XCTAssertFalse(hosted.pane.shell.canOpenItemList, "0 件ではボタン無効")
     hosted.pane.shell.toggleItemList()
     XCTAssertFalse(hosted.pane.itemList.isOpen, "ボタン押下で 0 行ポップオーバーが開かない")
     hosted.window.makeFirstResponder(hosted.pane.focusTarget)
     XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("p")))
     XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P でも 0 行ポップオーバーが開かない")
-
-    // 2. 0 件のまま open_diff で行なし個別を開いても同じ。
-    let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(clean)
-    XCTAssertEqual(hosted.pane.diff?.id, clean, "open_diff 自体の表示は維持する")
-    XCTAssertFalse(hosted.pane.shell.canOpenItemList)
-    hosted.pane.shell.toggleItemList()
-    XCTAssertFalse(hosted.pane.itemList.isOpen)
 
     // 3. 変更が増えればボタンが有効になり一覧が開く。
     try repo.write("new.txt", "hello\n")

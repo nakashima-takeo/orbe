@@ -139,7 +139,7 @@ extension EditorPaneView {
     key.kind.isPullRequest ? nil : ScmBodyRules.returnList(of: key, in: scm.changes)
   }
 
-  /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（「すべての変更」で件数 0）なら差分の表示を閉じる。先頭の帯は、
+  /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（変更の総件数が 0 件のとき）なら差分の表示を閉じる。先頭の帯は、
   /// 区分の一覧で同じ識別の一覧を保持していなければ作る。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func showScmList(_ id: DiffListID) throws {
     guard let group else { return }

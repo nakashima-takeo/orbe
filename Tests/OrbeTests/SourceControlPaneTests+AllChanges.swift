@@ -206,11 +206,12 @@ extension SourceControlPaneTests {
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")
     XCTAssertEqual(hosted.scm.selection, .section(.changes))
 
-    // 4. 初回構築前（layout が空）に openScmList した場合は、最初の行の組が届いた時点で左列が同期する。
+    // 4. 初回構築前（layout が空）に一覧を表示して revealListRow した場合は、最初の行の組が届いた時点で左列が同期する。
     let fresh = host(repo)
     XCTAssertTrue(fresh.scm.layout.items.isEmpty)
     XCTAssertTrue(fresh.scm.changesArePending)
-    fresh.pane.openScmList(.section(.staged), .browse)
+    try fresh.tab.group.editor.showDiffList(.section(.staged), files: [], lead: nil)
+    fresh.pane.revealListRow(.section(.staged))
     XCTAssertEqual(fresh.pane.shownScmList, .section(.staged))
     pumpMain(until: { !fresh.scm.changesArePending }, "初回の行の組が届く")
     XCTAssertEqual(fresh.scm.selection, .section(.staged), "初回構築後に保留していた一覧行が選ばれる")

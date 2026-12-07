@@ -5,12 +5,9 @@ enum ScmBodyRules {
     changes.all.isEmpty ? nil : .allChanges
   }
 
-  /// 一覧 `id` を今出せるか——「すべての変更」は件数が 1 以上のときだけ、区分の一覧は空でも出せる。
+  /// 一覧 `id` を今出せるか——変更の総件数が 1 以上のときだけ（総件数 1 以上なら片方の区分だけ空でも出せる）。
   static func canShow(_ id: DiffListID, in changes: ScmChanges) -> Bool {
-    switch id {
-    case .allChanges: !changes.all.isEmpty
-    case .section: true
-    }
+    !changes.all.isEmpty
   }
 
   /// 一覧から入っていない個別 `key` の戻り先——`key` の種類に当たる区分に同じパスのファイルが在ればその区分、無ければ既定の
