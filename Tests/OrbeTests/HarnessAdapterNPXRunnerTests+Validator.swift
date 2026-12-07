@@ -83,12 +83,136 @@ extension HarnessAdapterNPXRunnerTests {
       "/usr/local/bin/node --max-old-space-size=4096",
       "/usr/bin/env -u node python3",
       "/usr/bin/env -S python3 node",
+      "env node",
+      "/usr/bin/env /usr/bin/node",
+      "/usr/bin/node/",
+      "/usr/bin/node\0",
+      "/usr/bin/node\n",
+      "\u{FEFF}/usr/bin/node",
       "node",
       "/bin/sh",
       "",
     ]
     for line in rejected {
       XCTAssertFalse(HarnessAdapterNPXValidator.isNodeShebangLine(line), "拒否すべき: \(line)")
+    }
+  }
+
+  /// 単純 shebang 判定の `.js`/`.mjs`/`.cjs` 分岐・512B 境界（改行/EOF/超過）・BOM/NUL/不正 UTF-8、
+  /// および `0o000` 拒否・`0o111` 実行専用バイナリ許容（非 `.js` のみ）を守る。
+  func testValidatorShebang512ByteBoundaryExtensionsAndPermissions() throws {
+    let ver = HarnessSemVer(major: 1, minor: 2, patch: 3)
+    try assertNodeExtensionShebangPrecedence(expectedVersion: ver)
+
+    let exact512NL = "#!/" + String(repeating: "a", count: 503) + "/node\n"
+    XCTAssertEqual(exact512NL.utf8.count, 512)
+    let exact512EOF = "#!/" + String(repeating: "a", count: 504) + "/node"
+    XCTAssertEqual(exact512EOF.utf8.count, 512)
+    let over512NL = "#!/" + String(repeating: "a", count: 504) + "/node\n"
+    XCTAssertEqual(over512NL.utf8.count, 513)
+
+    struct ShebangProbeCase {
+      let label: String
+      let entry: String
+      let bytes: Data
+      let expected: HarnessNPXRuntime
+    }
+    let probeCases: [ShebangProbeCase] = [
+      .init(
+        label: "512-nl", entry: "cli", bytes: Data((exact512NL + "console.log(1)\n").utf8),
+        expected: .node),
+      .init(label: "512-eof", entry: "cli", bytes: Data(exact512EOF.utf8), expected: .node),
+      .init(label: "513-over-noext", entry: "cli", bytes: Data(over512NL.utf8), expected: .direct),
+      .init(label: "513-over-js", entry: "cli.js", bytes: Data(over512NL.utf8), expected: .direct),
+      .init(
+        label: "nul", entry: "cli.js", bytes: Data("#!/usr/bin/node\0\n".utf8), expected: .direct),
+      .init(
+        label: "invalid-utf8", entry: "cli.js",
+        bytes: Data([0x23, 0x21, 0x2F, 0xFF, 0x2F, 0x6E, 0x6F, 0x64, 0x65, 0x0A]),
+        expected: .direct),
+      .init(
+        label: "bom", entry: "cli.js", bytes: Data("#!\u{FEFF}/usr/bin/node\n".utf8),
+        expected: .direct),
+    ]
+    for item in probeCases {
+      let dir = try freshPayload("probe-\(item.label)")
+      let pkg = try Support.writeNPXPackage(
+        in: dir,
+        spec: .init(
+          name: "tool", version: "1.2.3", binJSON: #""\#(item.entry)""#, entryPath: item.entry))
+      try item.bytes.write(to: pkg.appendingPathComponent(item.entry))
+      let res = try HarnessAdapterNPXValidator.validateInstalledPackage(
+        in: dir, packageName: "tool", expectedVersion: ver)
+      XCTAssertEqual(res.runtime, item.expected, item.label)
+    }
+    try assertEntryPermissionHandling(expectedVersion: ver)
+  }
+
+  private func assertNodeExtensionShebangPrecedence(expectedVersion ver: HarnessSemVer) throws {
+    for ext in ["js", "mjs", "cjs"] {
+      let plainDir = try freshPayload("plain-\(ext)")
+      try Support.writeNPXPackage(
+        in: plainDir,
+        spec: .init(
+          name: "tool", version: "1.2.3", binJSON: #""cli.\#(ext)""#,
+          entryPath: "cli.\(ext)", entryBody: "console.log(1)\n"))
+      XCTAssertEqual(
+        try HarnessAdapterNPXValidator.validateInstalledPackage(
+          in: plainDir, packageName: "tool", expectedVersion: ver
+        ).runtime, .node, "#! なし .\(ext) は .node")
+
+      let modDir = try freshPayload("mod-\(ext)")
+      try Support.writeNPXPackage(
+        in: modDir,
+        spec: .init(
+          name: "tool", version: "1.2.3", binJSON: #""cli.\#(ext)""#,
+          entryPath: "cli.\(ext)", entryBody: "#!/usr/bin/env -S FOO=1 node\nconsole.log(1)\n",
+          entryMode: 0o644))
+      XCTAssertEqual(
+        try HarnessAdapterNPXValidator.validateInstalledPackage(
+          in: modDir, packageName: "tool", expectedVersion: ver
+        ).runtime, .direct, "修飾子付き shebang の .\(ext) は .direct")
+      let modPath = modDir.appendingPathComponent("node_modules/tool/cli.\(ext)").path
+      XCTAssertEqual(access(modPath, X_OK), 0)
+    }
+  }
+
+  private func assertEntryPermissionHandling(expectedVersion ver: HarnessSemVer) throws {
+    guard geteuid() != 0 else { return }
+    let execOnlyBin = try freshPayload("exec-only-bin")
+    let execBinPkg = try Support.writeNPXPackage(
+      in: execOnlyBin,
+      spec: .init(
+        name: "tool", version: "1.2.3", binJSON: #""bin/native""#,
+        entryPath: "bin/native", entryBody: "#!/bin/sh\n", entryMode: 0o111))
+    let execBinPath = execBinPkg.appendingPathComponent("bin/native").path
+    defer { _ = chmod(execBinPath, 0o600) }
+    XCTAssertEqual(
+      try HarnessAdapterNPXValidator.validateInstalledPackage(
+        in: execOnlyBin, packageName: "tool", expectedVersion: ver
+      ).runtime, .direct, "0o111 実行専用非 .js バイナリは .direct 許容")
+
+    for (label, entry, mode) in [
+      ("000-noext", "bin/run", mode_t(0o000)),
+      ("000-js", "bin/run.js", mode_t(0o000)),
+      ("111-js", "bin/run.js", mode_t(0o111)),
+    ] {
+      let dir = try freshPayload("perm-\(label)")
+      let pkg = try Support.writeNPXPackage(
+        in: dir,
+        spec: .init(
+          name: "tool", version: "1.2.3", binJSON: #""\#(entry)""#,
+          entryPath: entry, entryBody: "console.log(1)\n", entryMode: mode))
+      let path = pkg.appendingPathComponent(entry).path
+      defer { _ = chmod(path, 0o600) }
+      XCTAssertThrowsError(
+        try HarnessAdapterNPXValidator.validateInstalledPackage(
+          in: dir, packageName: "tool", expectedVersion: ver), label
+      ) { err in
+        guard case .ioFailure = err as? HarnessAdapterError else {
+          return XCTFail("\(label): ioFailure を期待, got \(err)")
+        }
+      }
     }
   }
 
@@ -132,13 +256,33 @@ extension HarnessAdapterNPXRunnerTests {
       in: noPkg, packageName: "tool", version: ver, label: "package.json 不在",
       forbidSymlinkWord: true)
 
-    for (label, size) in [("0B", 0), ("2MiB 超", 2 * 1024 * 1024 + 1)] {
-      let dir = try freshPayload("bad-size-\(size)")
-      let pkg = dir.appendingPathComponent("node_modules/tool", isDirectory: true)
-      try FileManager.default.createDirectory(at: pkg, withIntermediateDirectories: true)
-      try Data(repeating: 0x20, count: size).write(to: pkg.appendingPathComponent("package.json"))
-      expectInvalidPackage(in: dir, packageName: "tool", version: ver, label: label)
-    }
+    let zeroDir = try freshPayload("bad-size-0")
+    let zeroPkg = try Support.writeNPXPackage(
+      in: zeroDir,
+      spec: .init(name: "tool", version: "1.2.3", binJSON: #""cli.js""#, entryPath: "cli.js"))
+    try Data().write(to: zeroPkg.appendingPathComponent("package.json"))
+    expectInvalidPackage(in: zeroDir, packageName: "tool", version: ver, label: "0B")
+
+    // 有効 JSON の末尾を空白パディングして 2 MiB ちょうど受理・2 MiB + 1 拒否を検証する。
+    let maxBytes = 2 * 1024 * 1024
+    let validPrefix = Data(#"{"name":"tool","version":"1.2.3","bin":"cli.js"}"#.utf8)
+    let exactDir = try freshPayload("size-exact-2m")
+    let exactPkg = try Support.writeNPXPackage(
+      in: exactDir,
+      spec: .init(name: "tool", version: "1.2.3", binJSON: #""cli.js""#, entryPath: "cli.js"))
+    let exactJSON = validPrefix + Data(repeating: 0x20, count: maxBytes - validPrefix.count)
+    try exactJSON.write(to: exactPkg.appendingPathComponent("package.json"))
+    XCTAssertEqual(
+      try HarnessAdapterNPXValidator.validateInstalledPackage(
+        in: exactDir, packageName: "tool", expectedVersion: ver
+      ).runtime, .node)
+
+    let overDir = try freshPayload("size-over-2m")
+    let overPkg = try Support.writeNPXPackage(
+      in: overDir,
+      spec: .init(name: "tool", version: "1.2.3", binJSON: #""cli.js""#, entryPath: "cli.js"))
+    try (exactJSON + Data([0x20])).write(to: overPkg.appendingPathComponent("package.json"))
+    expectInvalidPackage(in: overDir, packageName: "tool", version: ver, label: "2MiB 超")
 
     try assertUnreadablePackageJSONPropagatesIOFailure(expectedVersion: ver)
   }
@@ -191,10 +335,13 @@ extension HarnessAdapterNPXRunnerTests {
       in: sibling, packageName: "tool", version: ver, label: "兄弟パッケージ symlink bin")
 
     let nmLink = try freshPayload("bad-nm-link")
+    try Support.writeNPXPackage(
+      in: nmLink,
+      spec: .init(name: "tool", version: "1.2.3", binJSON: #""cli.js""#, entryPath: "cli.js"))
+    let nmURL = nmLink.appendingPathComponent("node_modules", isDirectory: true)
     let realNM = nmLink.appendingPathComponent("real_nm", isDirectory: true)
-    try FileManager.default.createDirectory(at: realNM, withIntermediateDirectories: true)
-    try FileManager.default.createSymbolicLink(
-      atPath: nmLink.appendingPathComponent("node_modules").path, withDestinationPath: "real_nm")
+    try FileManager.default.moveItem(at: nmURL, to: realNM)
+    try FileManager.default.createSymbolicLink(atPath: nmURL.path, withDestinationPath: "real_nm")
     expectInvalidPackage(
       in: nmLink, packageName: "tool", version: ver, label: "node_modules symlink")
 

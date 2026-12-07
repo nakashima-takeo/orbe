@@ -96,6 +96,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     XCTAssertEqual(childEnv["npm_config_allow_file"]?.stringValue, "none")
     XCTAssertEqual(childEnv["npm_config_allow_directory"]?.stringValue, "none")
     XCTAssertEqual(childEnv["npm_config_git"]?.stringValue, "/usr/bin/false")
+    XCTAssertEqual(childEnv["npm_config_script_shell"]?.stringValue, "/usr/bin/false")
     XCTAssertEqual(childEnv["HTTPS_PROXY"]?.stringValue, "http://proxy.local:8080")
     XCTAssertEqual(childEnv["NODE_EXTRA_CA_CERTS"]?.stringValue, "/etc/ssl/custom.pem")
   }
@@ -104,11 +105,12 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     runner: BackgroundProcessHarnessAdapterNPXRunner,
     payloadDir: URL, cacheDir: URL, env: [String: String]
   ) throws {
+    // 64 KiB 超の stderr でも末尾保持で原因行を抽出し、ANSI 残骸（[31m/[0m）・Bidi を除去する。
     let failingNpm = try HarnessTestSupport.makePythonScript(
       named: "fail-npm.py",
       body: """
         import sys
-        sys.stderr.write("HEAD_WARN_000 " + ("w" * 420) + "\\n\\x1b[31m\\u202eTAIL_MARKER_E404\\x1b[0m\\n")
+        sys.stderr.write("HEAD_WARN_000 " + ("w" * 70000) + "\\n\\x1b[31m\\u202eTAIL_MARKER_E404\\x1b[0m\\n")
         sys.exit(2)
         """)
     XCTAssertThrowsError(
@@ -121,17 +123,41 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       guard case .packageInstallFailed(let detail) = error as? HarnessAdapterError else {
         return XCTFail("expected packageInstallFailed, got \(error)")
       }
-      XCTAssertTrue(detail.contains("TAIL_MARKER_E404"), "末尾エラー行が残る: \(detail)")
+      XCTAssertTrue(detail.hasSuffix("TAIL_MARKER_E404"), "末尾エラー行が残る: \(detail)")
       XCTAssertFalse(detail.contains("HEAD_WARN_000"), "先頭警告は切り捨てられる: \(detail)")
-      XCTAssertFalse(detail.contains("\u{001B}"), "ANSI が除去される")
+      XCTAssertFalse(detail.contains("\u{001B}"), "ANSI ESC が除去される")
+      XCTAssertFalse(detail.contains("[31m"), "ANSI CSI パラメータが残留しない: \(detail)")
+      XCTAssertFalse(detail.contains("[0m"), "ANSI リセットシーケンスが残留しない: \(detail)")
       XCTAssertFalse(detail.contains("\u{202E}"), "Bidi が除去される")
+      XCTAssertFalse(detail.contains("11.15.0"), "通常失敗には EALLOWREMOTE 案内を付けない")
     }
 
-    // 4 KiB 境界で UTF-8 4 バイト文字が途中切断されても末尾 300 スカラ以内で復号する。
-    let multiByte = Data((String(repeating: "😀", count: 1_200) + " END_MB").utf8)
+    let allowRemoteNpm = try HarnessTestSupport.makePythonScript(
+      named: "allow-remote-npm.py",
+      body: "import sys\nsys.stderr.write('npm error code EALLOWREMOTE\\n')\nsys.exit(1)\n")
+    XCTAssertThrowsError(
+      try HarnessTestSupport.awaitResult {
+        try await runner.installPackage(
+          pinnedPackage: "pkg@1.0.0", payloadDirectory: payloadDir, cacheDirectory: cacheDir,
+          npmExecutable: allowRemoteNpm, environment: env)
+      }
+    ) { error in
+      guard case .packageInstallFailed(let detail) = error as? HarnessAdapterError else {
+        return XCTFail("expected packageInstallFailed, got \(error)")
+      }
+      XCTAssertTrue(detail.contains("EALLOWREMOTE"), detail)
+      XCTAssertTrue(detail.contains("npm 11.15.0"), "EALLOWREMOTE 時は更新案内を補足: \(detail)")
+    }
+
+    // 4 KiB 境界が 4B 文字（F0 9F 98 80）の継続バイト 0x9F に当たり、
+    // 空白畳み込み後も末尾 300 スカラ内に残る入力で U+FFFD 非混入を検証する。
+    let multiByte =
+      Data("😀".utf8) + Data(repeating: 0x20, count: 4_087) + Data("END_MB".utf8)
+    XCTAssertEqual(multiByte.count, 4_097)
+    XCTAssertEqual(multiByte.suffix(4_096).first, 0x9F)
     let formatted = BackgroundProcessHarnessAdapterNPXRunner.formatStderrTail(multiByte)
-    XCTAssertTrue(formatted.hasSuffix("END_MB"))
-    XCTAssertLessThanOrEqual(formatted.unicodeScalars.count, 300)
+    XCTAssertEqual(formatted, "END_MB")
+    XCTAssertFalse(formatted.contains("\u{FFFD}"))
   }
 
   private func assertPreCancelledThrowsAdapterCancelled(
