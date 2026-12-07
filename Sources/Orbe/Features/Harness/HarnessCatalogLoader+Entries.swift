@@ -108,7 +108,7 @@ extension HarnessCatalogLoader {
         name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
         diagnostics: [.fromConfinement(failure)])
     }
-    if ctx.source == .user, !HarnessCatalogIdentifier.isValidSkillName(candidate.name) {
+    if !HarnessCatalogIdentifier.isValidSkillName(candidate.name) {
       return failedSkillEntry(
         name: candidate.name, source: ctx.source, dirPath: dirPath, filePath: filePath,
         diagnostics: HarnessFrontmatterParser.validateExpectedSkillName(candidate.name))
@@ -124,7 +124,7 @@ extension HarnessCatalogLoader {
         name: roleName, source: ctx.source, filePath: filePath,
         diagnostics: [.fromConfinement(failure)])
     }
-    if ctx.source == .user, !HarnessCatalogIdentifier.isValidRoleName(roleName) {
+    if !HarnessCatalogIdentifier.isValidRoleName(roleName) {
       let label = HarnessCatalogDiagnostic.safeLabel(roleName)
       return failedRoleEntry(
         name: roleName, source: ctx.source, filePath: filePath,
