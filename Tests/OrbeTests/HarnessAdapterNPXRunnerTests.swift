@@ -65,7 +65,8 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       HarnessAdapterPathValidator.canonicalRealPath(dump["cwd"]?.stringValue ?? ""), realPayload)
     let argv = dump["argv"]?.arrayValue?.compactMap(\.stringValue) ?? []
     for required in [
-      "install", "--ignore-scripts", "--include=optional", "--omit=dev", "--save-exact",
+      "install", "--ignore-scripts", "--include=dev", "--include=optional", "--include=peer",
+      "--no-offline", "--install-strategy=hoisted", "--save-exact",
       "--no-global", "--location=project", "--no-dry-run", "--no-package-lock-only",
       "--workspaces=false", "--no-audit", "--no-fund",
     ] {

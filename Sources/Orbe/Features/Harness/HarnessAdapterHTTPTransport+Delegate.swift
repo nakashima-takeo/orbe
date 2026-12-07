@@ -36,6 +36,7 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
   private var expectedTotalBytes: Int64?
   private var rejectionError: HarnessAdapterError?
   private var cancelled = false
+  private var resumed = false
   private var completed = false
   private var session: URLSession?
   private var dataTask: URLSessionDataTask?
@@ -73,41 +74,45 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
     queue.maxConcurrentOperationCount = 1
     queue.name = "dev.orbe.harness.adapter.http"
 
-    var request = URLRequest(
-      url: url,
-      cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
-      timeoutInterval: requestTimeout
-    )
-    request.httpMethod = "GET"
+    let request = makeGETRequest(url: url)
 
-    let shouldCancelImmediately: Bool = lock.withLock {
+    let taskToResume: URLSessionDataTask? = lock.withLock {
       self.continuation = continuation
       if cancelled || Task.isCancelled {
         cancelled = true
         completed = true
         closeAndCleanupFileLocked(removeFile: true)
         self.continuation = nil
-        return true
+        return nil
       }
       let newSession = URLSession(
         configuration: configuration, delegate: self, delegateQueue: queue)
       let task = newSession.dataTask(with: request)
       self.session = newSession
       self.dataTask = task
-      return false
+      return task
     }
 
-    if shouldCancelImmediately {
+    guard let taskToResume else {
       continuation.resume(throwing: HarnessAdapterError.cancelled)
       return
     }
-    lock.withLock { dataTask }?.resume()
+    taskToResume.resume()
+
+    let (cancelTask, invalidateSession): (URLSessionDataTask?, URLSession?) = lock.withLock {
+      resumed = true
+      guard cancelled, !completed else { return (nil, nil) }
+      return (dataTask, session)
+    }
+    cancelTask?.cancel()
+    invalidateSession?.invalidateAndCancel()
   }
 
   func cancelFromTask() {
     let (taskToCancel, sessionToInvalidate): (URLSessionDataTask?, URLSession?) = lock.withLock {
       guard !completed else { return (nil, nil) }
       cancelled = true
+      guard resumed else { return (nil, nil) }
       return (dataTask, session)
     }
     taskToCancel?.cancel()
@@ -140,7 +145,8 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
         recordRejectionLocked(error)
         return error
       } catch {
-        let wrapped = HarnessAdapterError.insecureURL(nextURL.absoluteString)
+        let wrapped = HarnessAdapterError.insecureURL(
+          HarnessAdapterURLPolicy.redactForError(nextURL.absoluteString))
         recordRejectionLocked(wrapped)
         return wrapped
       }
@@ -152,13 +158,7 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
       return
     }
     // クロスオリジン遷移時に Authorization / Cookie 等を引き継がないよう GET 要求を作り直す。
-    var sanitized = URLRequest(
-      url: nextURL,
-      cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
-      timeoutInterval: requestTimeout
-    )
-    sanitized.httpMethod = "GET"
-    completionHandler(sanitized)
+    completionHandler(makeGETRequest(url: nextURL))
   }
 
   func urlSession(
@@ -225,10 +225,31 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    completeTransfer(transportError: error, allowSuccess: true)
+  }
+
+  func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+    completeTransfer(transportError: error, allowSuccess: false)
+  }
+
+  private func makeGETRequest(url: URL) -> URLRequest {
+    var request = URLRequest(
+      url: url,
+      cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+      timeoutInterval: requestTimeout
+    )
+    request.httpMethod = "GET"
+    if isFileMode {
+      request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    }
+    return request
+  }
+
+  private func completeTransfer(transportError: Error?, allowSuccess: Bool) {
     let finishState: FinishState? = lock.withLock {
       guard !completed else { return nil }
       completed = true
-      let result = resolveOutcomeLocked(transportError: error)
+      let result = resolveOutcomeLocked(transportError: transportError, allowSuccess: allowSuccess)
       let isFailure: Bool
       if case .failure = result { isFailure = true } else { isFailure = false }
       closeAndCleanupFileLocked(removeFile: isFailure)
@@ -252,14 +273,22 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
     }
   }
 
-  private func resolveOutcomeLocked(transportError: Error?) -> Result<TransferResult, Error> {
+  private func resolveOutcomeLocked(
+    transportError: Error?,
+    allowSuccess: Bool
+  ) -> Result<TransferResult, Error> {
     if let rejectionError { return .failure(rejectionError) }
     if cancelled { return .failure(HarnessAdapterError.cancelled) }
     if let transportError {
       if (transportError as? URLError)?.code == .cancelled {
         return .failure(HarnessAdapterError.cancelled)
       }
-      return .failure(HarnessAdapterError.networkError(transportError.localizedDescription))
+      return .failure(
+        HarnessAdapterError.networkError(
+          HarnessTextSanitizer.sanitizeTitle(transportError.localizedDescription)))
+    }
+    guard allowSuccess else {
+      return .failure(HarnessAdapterError.networkError("HTTP セッションが予期せず無効化されました"))
     }
     return isFileMode ? .success(.bytes(bytesReceived)) : .success(.data(buffer))
   }

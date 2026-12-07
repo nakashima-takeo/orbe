@@ -51,8 +51,7 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       dupSnap.result(for: .agy), .failure(.duplicateRegistryEntry("antigravity-acp")))
   }
 
-  /// `binary` キー存在時の型不正・検証失敗は同一エントリの `npx` へフォールバックせず拒否する。
-  /// 有効な `binary` 辞書に対象プラットフォームキーが不在のときのみ `npx` を採用する。
+  /// `binary` キー存在時は型不正・検証失敗・対象プラットフォーム不在のいずれでも `npx` へフォールバックせず拒否する。
   func testBinaryValidationRejectsWithoutFallbackToNPX() throws {
     for (label, binaryField) in invalidBinarySnippets() {
       let json = """
@@ -83,10 +82,9 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       """
     let snap = try HarnessRegistryClient.parse(
       data: Data(fallbackJSON.utf8), targetPlatform: "darwin-aarch64")
-    if case .npx(let npx) = snap.entry(for: .codex)?.distribution {
-      XCTAssertEqual(npx.pinnedPackage, "@openai/codex-acp@2.0.0")
-    } else {
-      XCTFail("対象プラットフォーム不在時は npx を選ぶ")
+    assertFailure(snap.result(for: .codex), label: "binary 対象プラットフォーム欠落") {
+      if case .unsupportedPlatform = $0 { return true }
+      return false
     }
     XCTAssertEqual(snap.result(for: .agy), .failure(.unsupportedDistribution(.agy)))
   }

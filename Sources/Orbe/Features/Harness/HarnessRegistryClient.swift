@@ -2,7 +2,7 @@ import Foundation
 
 /// 公式 ACP Registry（安定版チャネル）の取得と `HarnessJSONValue` ベースの厳密解析。
 /// 対象 3 CLI（`claude-acp` / `codex-acp` / `antigravity-acp`）のみを個別 `Result` で隔離し、
-/// `binary` キー存在時の型不正・検証失敗では `npx` へフォールバックしない。
+/// `binary` キー存在時は対象プラットフォーム欠落・型不正・検証失敗のいずれでも `npx` へフォールバックしない。
 struct HarnessRegistryClient: Sendable {
   static let defaultRegistryURL = URL(
     string: "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")!
@@ -148,13 +148,15 @@ struct HarnessRegistryClient: Sendable {
         throw HarnessAdapterError.invalidRegistryFormat(
           "\(kind.registryId) の binary 配布がオブジェクトではありません")
       }
-      if let targetValue = binaryMap[targetPlatform] {
-        guard case .object(let targetObj) = targetValue else {
-          throw HarnessAdapterError.invalidRegistryFormat(
-            "\(kind.registryId) の \(targetPlatform) 配布がオブジェクトではありません")
-        }
-        return .binary(try parseBinary(targetObj, platform: targetPlatform))
+      guard let targetValue = binaryMap[targetPlatform] else {
+        throw HarnessAdapterError.unsupportedPlatform(
+          "\(kind.registryId) の binary 配布に \(targetPlatform) が含まれていません")
       }
+      guard case .object(let targetObj) = targetValue else {
+        throw HarnessAdapterError.invalidRegistryFormat(
+          "\(kind.registryId) の \(targetPlatform) 配布がオブジェクトではありません")
+      }
+      return .binary(try parseBinary(targetObj, platform: targetPlatform))
     }
 
     if let npxValue = distObj["npx"] {
@@ -237,7 +239,8 @@ struct HarnessRegistryClient: Sendable {
     result.reserveCapacity(map.count)
     for (key, val) in map {
       guard case .string(let s) = val else {
-        throw HarnessAdapterError.invalidRegistryFormat("env.\(key) が文字列ではありません")
+        let safeKey = HarnessTextSanitizer.sanitizeTitle(key)
+        throw HarnessAdapterError.invalidRegistryFormat("env.\(safeKey) が文字列ではありません")
       }
       result[key] = s
     }

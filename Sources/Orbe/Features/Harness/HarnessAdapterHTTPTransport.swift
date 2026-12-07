@@ -39,9 +39,7 @@ struct BlockedHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
 }
 
 /// `URLSession`（`ephemeral`・キャッシュ/Cookie/資格情報無効）による HTTPS 転送実装。
-final class URLSessionHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport,
-  @unchecked Sendable
-{
+final class URLSessionHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
   static let defaultMaxDataBytes: Int64 = 4 * 1024 * 1024
   static let defaultMaxDownloadBytes: Int64 = 1 << 30
   static let maxRedirects = 8
