@@ -111,7 +111,9 @@ extension WindowController {
     try Task.checkCancellation()
     guard !registry.isTerminating else { throw HarnessHubError.registryShuttingDown }
     let options = HarnessHubResumeOptions(
-      adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
+      adapterLauncher: makeHarnessAdapterLauncher(for: workspace),
+      contextWorkspaceId: workspace.id,
+      contextWorkspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath
     )
     return try await registry.openResumed(saved: saved, options: options)
   }

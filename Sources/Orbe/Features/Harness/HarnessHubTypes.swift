@@ -133,6 +133,8 @@ struct HarnessHubResumeOptions {
   let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider?
+  let contextWorkspaceId: UUID?
+  let contextWorkspaceRootPath: String?
   let store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
@@ -145,6 +147,8 @@ struct HarnessHubResumeOptions {
     defaultModels: [HarnessAgentKind: String] = [:],
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
+    contextWorkspaceId: UUID? = nil,
+    contextWorkspaceRootPath: String? = nil,
     store: HarnessConversationStore? = nil,
     relayBinaryPath: String? = nil,
     processTiming: HarnessProcess.Timing = .default,
@@ -156,6 +160,8 @@ struct HarnessHubResumeOptions {
     self.defaultModels = defaultModels
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
+    self.contextWorkspaceId = contextWorkspaceId
+    self.contextWorkspaceRootPath = contextWorkspaceRootPath
     self.store = store
     self.relayBinaryPath = relayBinaryPath
     self.processTiming = processTiming

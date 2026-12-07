@@ -70,14 +70,19 @@ final class HarnessRuntime {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
   }
 
-  func pruneUnusedAdaptersOnLaunch() {
-    guard !hubRegistry.isTerminating, !didStartLaunchPrune else { return }
+  @discardableResult
+  func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
+    guard !hubRegistry.isTerminating, !didStartLaunchPrune,
+      conversationStore.isAvailable, configStore.isAvailable
+    else { return nil }
     didStartLaunchPrune = true
     let manager = adapterManager
-    adapterPruneTask = Task { @MainActor [weak self] in
+    let task = Task { @MainActor [weak self] in
       await manager.pruneUnusedGenerations()
       self?.adapterPruneTask = nil
     }
+    adapterPruneTask = task
+    return task
   }
 
   func cancelLaunchPrune() {
@@ -87,6 +92,7 @@ final class HarnessRuntime {
 
   @discardableResult
   func beginShutdownAll() -> Task<Void, Never> {
+    adapterManager.cancelAll()
     let hubTask = hubRegistry.beginShutdownAll()
     let manager = adapterManager
     return Task { @MainActor in
@@ -99,6 +105,7 @@ final class HarnessRuntime {
 
   func finalizeForTermination() {
     cancelLaunchPrune()
+    adapterManager.cancelAll()
     hubRegistry.forceImmediateShutdownForExit()
     conversationStore.close()
     configStore.close()

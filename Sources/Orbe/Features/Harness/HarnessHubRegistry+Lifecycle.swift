@@ -156,6 +156,9 @@ extension HarnessHubRegistry {
     {
       return beginShutdown(conversationId: canonicalId)
     }
+    if hub.isShutdownComplete {
+      return nil
+    }
     let task: Task<Void, Never>
     if let existing = hub.shutdownTask {
       task = existing

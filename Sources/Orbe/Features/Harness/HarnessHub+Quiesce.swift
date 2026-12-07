@@ -119,6 +119,7 @@ extension HarnessHub {
         }
       }
       self?.stoppingSessions.removeAll()
+      self?.shutdownCompleted = true
     }
     shutdownTask = task
     return task

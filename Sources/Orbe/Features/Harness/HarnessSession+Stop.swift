@@ -48,14 +48,36 @@ extension HarnessSession {
     process = .none
   }
 
+  @MainActor
+  private final class GraceWaiter {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func attach(_ continuation: CheckedContinuation<Void, Never>) {
+      self.continuation = continuation
+    }
+
+    func resume() {
+      guard let continuation else { return }
+      self.continuation = nil
+      continuation.resume()
+    }
+  }
+
   private static func waitForTask(_ task: Task<Void, Never>, grace: TimeInterval) async {
     guard grace > 0 else { return }
-    let nanos = UInt64(min(grace, 60) * 1_000_000_000)
-    await withTaskGroup(of: Void.self) { group in
-      group.addTask { await task.value }
-      group.addTask { try? await Task.sleep(nanoseconds: nanos) }
-      _ = await group.next()
-      group.cancelAll()
+    let seconds = min(grace, 60)
+    let waiter = GraceWaiter()
+    await withCheckedContinuation { continuation in
+      waiter.attach(continuation)
+      let timer = Task { @MainActor in
+        try? await Task.sleep(for: .seconds(seconds))
+        waiter.resume()
+      }
+      Task { @MainActor in
+        await task.value
+        timer.cancel()
+        waiter.resume()
+      }
     }
   }
 }

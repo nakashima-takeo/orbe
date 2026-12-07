@@ -151,18 +151,23 @@ final class HarnessHubRegistry {
       throw HarnessHubError.conversationAlreadyOpen(canonicalId)
     }
 
+    let effectiveWorkspaceRootPath =
+      options.contextWorkspaceRootPath.flatMap { $0.isEmpty ? nil : $0 }
+      ?? saved.workspaceRootPath
     let resolvedProvider =
       options.contextProvider
       ?? makeContextProvider(
         tabCwd: saved.cwd,
-        workspaceRootPath: saved.workspaceRootPath,
-        workspaceId: saved.workspaceId
+        workspaceRootPath: effectiveWorkspaceRootPath,
+        workspaceId: options.contextWorkspaceId ?? saved.workspaceId
       )
     let wiredOptions = HarnessHubResumeOptions(
       model: options.model,
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
       contextProvider: resolvedProvider,
+      contextWorkspaceId: options.contextWorkspaceId,
+      contextWorkspaceRootPath: options.contextWorkspaceRootPath,
       store: options.store ?? store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,
@@ -199,7 +204,7 @@ final class HarnessHubRegistry {
     do {
       try await open()
     } catch {
-      if hub.hasAnyAdapterInUse || hub.shutdownTask != nil {
+      if hub.hasAnyAdapterInUse || (hub.shutdownTask != nil && !hub.isShutdownComplete) {
         _ = beginShutdown(hub: hub)
       } else {
         removeIfSameStarting(id: id, hub: hub)

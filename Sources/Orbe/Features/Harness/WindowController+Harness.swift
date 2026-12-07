@@ -26,7 +26,7 @@ extension WindowController {
   }
 
   func pruneUnusedHarnessAdaptersOnLaunch() {
-    MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
+    MainActor.assumeIsolated { _ = harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
   @discardableResult
