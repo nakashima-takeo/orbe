@@ -83,8 +83,12 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
       "", "1ABC", "A B", "A=B", "BASH_FUNC_ls%%", "あ",
       "ZDOTDIR", "zdotdir", "FPATH", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_EXTRA_CA_CERTS",
       "OPENSSL_CONF", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "GIT_SSH_COMMAND",
-      "JAVA_TOOL_OPTIONS", "SSH_ASKPASS",
-      "PERL5OPT", "RUBYOPT", "GIT_CONFIG_COUNT", "npm_config_cache",
+      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERLLIB", "SSH_ASKPASS",
+      "SHELLOPTS", "BASHOPTS", "PS4", "PROMPT_COMMAND", "CDPATH",
+      "SSLKEYLOGFILE", "CURL_HOME", "XDG_CONFIG_HOME",
+      "PERL5OPT", "RUBYOPT", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_EXTERNAL_DIFF", "git_dir",
+      "OPENSSL_CONF_INCLUDE", "NODE_COMPILE_CACHE", "NODE_REDIRECT_WARNINGS", "node_options",
+      "npm_config_cache",
     ]
     for key in badKeys {
       XCTAssertThrowsError(try HarnessAdapterEnvValidator.validate([key: "v"]), key) { err in
@@ -119,21 +123,22 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
 
     let combining = HarnessAdapterURLPolicy.redactForError(
       "https://user:sec@\u{0301}cdn.example.com/a.zip?\u{0301}sig=tok#\u{0301}frag")
-    XCTAssertFalse(combining.contains("sec"))
-    XCTAssertFalse(combining.contains("sig"))
-    XCTAssertFalse(combining.contains("frag"))
+    XCTAssertEqual(combining, "https://\u{0301}cdn.example.com/a.zip")
 
+    // 制御文字・Bidi を ? や 500 スカラ切り詰め位置より前に置き、配線が空振りしないようにする。
     let urlErr = HarnessAdapterError.insecureURL(
-      "https://u:pw@host.example/a.zip?token=xyz\n\u{202E}evil")
+      "https://u:pw@host.example/a\n\u{202E}b.zip?token=xyz")
     let urlDesc = urlErr.errorDescription ?? ""
+    XCTAssertTrue(urlDesc.contains("https://host.example/ab.zip"), urlDesc)
     XCTAssertFalse(urlDesc.contains("pw"))
     XCTAssertFalse(urlDesc.contains("token"))
     XCTAssertFalse(urlDesc.contains("\n"))
     XCTAssertFalse(urlDesc.contains("\u{202E}"))
 
     let longErr = HarnessAdapterError.invalidRegistryFormat(
-      String(repeating: "a", count: 800) + "\n\u{202E}tail")
+      "head\n\u{202E}mid" + String(repeating: "a", count: 800))
     let longDesc = longErr.errorDescription ?? ""
+    XCTAssertTrue(longDesc.contains("head mid"), longDesc)
     XCTAssertFalse(longDesc.contains("\n"))
     XCTAssertFalse(longDesc.contains("\u{202E}"))
     XCTAssertLessThan(longDesc.unicodeScalars.count, 600)
@@ -156,10 +161,11 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
 
     let deepURL = base.appendingPathComponent(deepName, isDirectory: true)
     try HarnessAdapterPathValidator.validateSymlinks(under: deepURL)
+    try assertDeepFileReturnsPathTooLong(deepURL: deepURL, depth: depth)
     try HarnessAdapterPersistence.removeTreeRelative(parentFD: baseFD, name: deepName)
     XCTAssertFalse(FileManager.default.fileExists(atPath: deepURL.path))
 
-    // MAXNAMLEN (255B) を超える 300B UTF-8 ファイル名の列挙
+    // MAXNAMLEN (255B) を超える 300B UTF-8 ファイル名の列挙と rewinddir による再列挙
     let longDir = base.appendingPathComponent("long-utf8", isDirectory: true)
     try FileManager.default.createDirectory(at: longDir, withIntermediateDirectories: true)
     let longName = String(repeating: "あ", count: 100)  // 300 bytes in UTF-8
@@ -170,8 +176,9 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     defer { Darwin.close(longFD) }
     let names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: longFD)
     XCTAssertEqual(names, [longName])
+    XCTAssertEqual(try HarnessAdapterPathValidator.listDirectoryNames(dirFD: longFD), [longName])
 
-    // 中間 symlink 経由 bounce-back が realpath ではなく advanceResolution の escapedRoot で拒否される（#38）。
+    // 中間 symlink 経由 bounce-back が realpath ではなく advanceResolution の escapedRoot で拒否される。
     let symRoot = base.appendingPathComponent("sym-bounce-direct", isDirectory: true)
     try FileManager.default.createDirectory(
       at: symRoot.appendingPathComponent("r"), withIntermediateDirectories: true)
@@ -213,6 +220,23 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     XCTAssertEqual(z64.compressedSize, 0x0000_0002_0000_0020)
   }
 
+  private func assertDeepFileReturnsPathTooLong(deepURL: URL, depth: Int) throws {
+    let deepFD = Darwin.open(deepURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    XCTAssertGreaterThanOrEqual(deepFD, 0)
+    defer { Darwin.close(deepFD) }
+    let realDeep = try XCTUnwrap(HarnessAdapterPathValidator.canonicalPath(ofFD: deepFD))
+    let components = Array(repeating: "ddddd", count: depth) + ["leaf.txt"]
+    let relPath = components.joined(separator: "/")
+    XCTAssertThrowsError(
+      try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: components, rootFD: deepFD, realRoot: realDeep)
+    ) { err in
+      XCTAssertEqual(
+        err as? HarnessAdapterPathValidator.PathResolutionError,
+        .pathTooLong(path: relPath, viaSymlink: false))
+    }
+  }
+
   private func buildDeepTree(
     parentFD: Int32, rootName: String, segment: String, depth: Int
   ) throws {
@@ -230,6 +254,7 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     let fileFD = openat(curFD, "leaf.txt", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     XCTAssertGreaterThanOrEqual(fileFD, 0)
     Darwin.close(fileFD)
+    XCTAssertEqual(symlinkat("leaf.txt", curFD, "leaf-link"), 0)
     // 末端ディレクトリを読取専用にして removeTreeRelative の権限復旧も併せて確認する。
     XCTAssertEqual(fchmod(curFD, 0o555), 0)
   }
