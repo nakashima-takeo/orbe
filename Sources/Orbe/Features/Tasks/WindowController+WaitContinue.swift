@@ -35,7 +35,7 @@ extension WindowController {
   /// 届けられなかった理由はタスク画面のフッターに出す（nil は届けた、または会話のタブへ移った）。
   ///
   /// - 休眠のタブ: 起こすときの再開に最初の入力を 1 度だけ添えて、そのタブへ移る。
-  /// - 生きたタブ: そのタブへ移る。会話へ今貼ってよい（`TerminalTab.acceptsConversationInput`）ときだけ、起きたことを
+  /// - 生きたタブ: そのタブへ移る。会話へ今貼ってよい（`TerminalTabBody.acceptsConversationInput`）ときだけ、起きたことを
   ///   貼り付けて Enter を押す。それ以外（作業中・確認待ち・agent が前面にいない）は移るだけで、起きたことを残す。
   /// - タブが無い: 記録した workspace（無ければタスクの、それも無ければ今の workspace）に、記録した作業ディレクトリで
   ///   会話を最初の入力付きで再開する新しいタブを開いて前面にする。
@@ -47,19 +47,20 @@ extension WindowController {
     else { return nil }
     let input = WaitContinueText.firstInput(resolution, l10n: localization, timeZone: .current)
     if let entry = agentSessionTabs.tabs[conversation.sessionId],
-      let tab = controlResolveTab(entry.tabId)
+      let tab = controlResolveTab(entry.tabId),
+      let terminal = tab.terminalBody
     {
       dismissPalette()
-      if tab.isDormant {
-        tab.addWakeInput(input)
+      if terminal.isDormant {
+        terminal.addWakeInput(input)
         _ = controlFocusTab(tabId: tab.id)
         taskStore.clearResolution(taskId)
         return nil
       }
       _ = controlFocusTab(tabId: tab.id)
-      if tab.acceptsConversationInput {
-        tab.surface.controlSendText(input)
-        tab.surface.controlSendKey(ControlKey.enter)
+      if terminal.acceptsConversationInput {
+        terminal.surface.controlSendText(input)
+        terminal.surface.controlSendKey(ControlKey.enter)
         taskStore.clearResolution(taskId)
       }
       return nil

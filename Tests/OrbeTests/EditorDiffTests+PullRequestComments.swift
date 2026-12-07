@@ -30,7 +30,7 @@ extension EditorDiffTests {
     _ remote: Remote, path: String = "a.txt",
     change: GitHubPullRequestContent.Change = .modified, width: CGFloat = 900,
     edit: (() throws -> Void)? = nil
-  ) throws -> (diff: EditorDiff, tab: TerminalTab) {
+  ) throws -> (diff: EditorDiff, tab: WorkspaceTab) {
     let base = repo.head()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     try (edit ?? { try self.repo.write("a.txt", "one\ntwo\nTHREE\nfour\n") })()
@@ -96,8 +96,8 @@ extension EditorDiffTests {
   /// PR の状態 `state` のファイル `path` の diff を、タブ `into`（無ければ新しいタブ）の PR の画面で開く。
   func open(
     _ state: PullRequestState, path: String = "a.txt", width: CGFloat = 900,
-    into: TerminalTab? = nil
-  ) throws -> (diff: EditorDiff, tab: TerminalTab) {
+    into: WorkspaceTab? = nil
+  ) throws -> (diff: EditorDiff, tab: WorkspaceTab) {
     let tab = into ?? tab(width: width).0
     let diff = try tab.group.editor.openDiff(id(path, .pullRequest(state)))
     tab.group.editor.selectScreen(.pullRequest)

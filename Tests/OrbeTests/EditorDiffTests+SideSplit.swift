@@ -16,7 +16,7 @@ import XCTest
 /// diff の上のドラッグで比が書き換わる。
 extension EditorDiffTests {
   /// 本体の幅が `body` になる窓で、根のタブを窓に載せる（左の列は既定の幅で開いている）。
-  private func tab(body: CGFloat) -> (TerminalTab, NSWindow) {
+  private func tab(body: CGFloat) -> (WorkspaceTab, NSWindow) {
     tab(width: body + Theme.Layout.editorSidebar + Theme.Stroke.hairline)
   }
 
@@ -26,7 +26,7 @@ extension EditorDiffTests {
   }
 
   /// `path` の作業ツリー diff を開き、並列の左右の面が出るまで待つ。
-  private func openSideDiff(_ tab: TerminalTab, _ path: String) throws -> EditorDiff {
+  private func openSideDiff(_ tab: WorkspaceTab, _ path: String) throws -> EditorDiff {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id(path, .workingTree))
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")

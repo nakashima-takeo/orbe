@@ -44,13 +44,15 @@ extension WindowController {
     agentSessionTabs.update(
       store.allTabs().compactMap { ref in
         let tab = ref.tab
-        guard let sessionId = tab.agentSlot.session?.sessionId else { return nil }
+        guard let terminal = tab.terminalBody,
+          let sessionId = terminal.agentSlot.session?.sessionId
+        else { return nil }
         return AgentSessionTabs.Entry(
           sessionId: sessionId,
           tab: AgentSessionTabs.Tab(
             tabId: tab.id,
             title: tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath)),
-          isDormant: tab.isDormant)
+          isDormant: terminal.isDormant)
       })
   }
 }

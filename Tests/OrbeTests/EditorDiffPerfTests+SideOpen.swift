@@ -125,7 +125,7 @@ extension EditorDiffPerfTests {
   /// 作業ツリー diff `key` の新しい側の文書を Files の画面で見せて、面が大きさを持って追いついてから、diff を開いて Changes
   /// の画面へ替え、並びを出し終えるまでの main の時間を 3 回測る（回ごとに、diff と文書を閉じる）。
   private func openAfterFiles(
-    _ tab: TerminalTab, _ window: NSWindow, _ key: EditorDiff.Key, _ name: String
+    _ tab: WorkspaceTab, _ window: NSWindow, _ key: EditorDiff.Key, _ name: String
   ) throws -> [(cpu: Double, wall: Double)] {
     let session = tab.group.editor
     var times: [(cpu: Double, wall: Double)] = []

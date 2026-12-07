@@ -12,7 +12,7 @@ struct TabStrip: Equatable {
     let index: Int
     let title: String
     let glyph: AgentStateIcon.Kind?
-    /// タブの同一性（`TerminalTab.id`）。流し込まないホスト（gallery 等）では nil。
+    /// タブの同一性（`WorkspaceTab.id`）。流し込まないホスト（gallery 等）では nil。
     let tabId: Int?
     var id: Int { index }
   }

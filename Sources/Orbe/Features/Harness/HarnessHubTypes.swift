@@ -67,6 +67,7 @@ enum HarnessHubEvent: Equatable {
   case sessionsChanged
   case inquiriesChanged
   case unreadCompletionChanged(Bool)
+  case titleChanged(String)
   case fatal(String)
 }
 

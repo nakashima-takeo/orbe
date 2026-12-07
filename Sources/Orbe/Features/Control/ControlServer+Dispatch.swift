@@ -15,7 +15,8 @@ extension ControlServer {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    return .success(["text": tab.surface.controlReadText(scrollback: scrollback) ?? ""])
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
+    return .success(["text": terminal.surface.controlReadText(scrollback: scrollback) ?? ""])
   }
 
   static func sendText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -25,7 +26,8 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    tab.surface.controlSendText(text)
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
+    terminal.surface.controlSendText(text)
     return .success(["ok": true])
   }
 
@@ -36,7 +38,8 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    tab.surface.controlSendKey(key)
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
+    terminal.surface.controlSendKey(key)
     return .success(["ok": true])
   }
 
@@ -108,8 +111,11 @@ extension ControlServer {
         guard var report else {
           return .failure(ControlError(code: -32602, message: "missing agent/state"))
         }
+        guard let terminal = tab.terminalBody else {
+          return .failure(Self.notATerminalTab)
+        }
         report.reporterGroup = reporterGroup
-        target.controlReportAgent(tab: tab, report: report)
+        target.controlReportAgent(tab: tab, terminal: terminal, report: report)
         return .success(["ok": true])
       }
       self.queue.async { conn.respond(id: id, result: result) }

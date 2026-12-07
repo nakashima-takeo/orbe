@@ -65,42 +65,81 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// workspace を閉じる。`SessionStore.removalBlocker` があれば閉じない。`origin` は呼び手が名乗る（WorkspacePalette の削除は
-  /// `.gesture`・`remove_workspace` は `.controlAPI`）——配下のタブが同一性の終わり方として写す。
-  /// 人の操作で、配下の連のエディターに未保存の文書があれば合計で 1 回 sheet で確認する（`closeTab` と
-  /// 同じ関門。`store.closeWorkspace` はタブを直接外し `closeTab` を通らない）。
+  /// workspace を閉じる。終了確定後や `SessionStore.removalBlocker` がある場合は閉じない。
+  /// `.gesture` 時は未保存文書と稼働中ハーネス会話を再評価ループで順に確認する。
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {
-    guard workspaces.indices.contains(index), store.removalBlocker(index) == nil else { return }
-    let unsaved =
-      origin == .gesture ? workspaces[index].groups.flatMap { $0.unsavedDocuments() } : []
-    guard !unsaved.isEmpty else {
+    guard !isTerminatingHarness, workspaces.indices.contains(index),
+      store.removalBlocker(index) == nil
+    else { return }
+    guard origin == .gesture else {
       performCloseWorkspace(index, origin: origin)
       return
     }
     let workspace = workspaces[index]
-    confirmDiscard(unsaved) { [weak self, weak workspace] in
-      guard let self, let workspace,
-        let index = self.workspaces.firstIndex(where: { $0 === workspace })
-      else { return }
-      self.performCloseWorkspace(index, origin: origin)
-    }
+    beginGestureClose(
+      GestureCloseTarget(
+        scope: .workspace,
+        evaluate: { [weak self, weak workspace] in
+          guard let self, let workspace,
+            let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace }),
+            self.store.removalBlocker(currentIndex) == nil
+          else { return nil }
+          let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
+          return (unsaved, self.activeOrWaitingHarnessCount(in: workspace))
+        },
+        perform: { [weak self, weak workspace] in
+          guard let self, let workspace,
+            let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace })
+          else { return }
+          self.performCloseWorkspace(currentIndex, origin: .gesture)
+        }
+      ))
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
-    guard workspaces.indices.contains(index) else { return }
-    let removedId = workspaces[index].id
-    switch store.closeWorkspace(index, origin: origin) {
+    guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
+    let ws = workspaces[index]
+    struct HarnessClosureItem {
+      let body: HarnessTabBody
+      let title: String?
+    }
+    let removedId = ws.id
+    let removedRoot = ws.rootPath.isEmpty ? nil : ws.rootPath
+    let harnessClosures: [HarnessClosureItem] = ws.tabs.compactMap { tab in
+      guard let body = tab.harnessBody else { return nil }
+      return HarnessClosureItem(
+        body: body,
+        title: body.closureTitle(explicitTitle: tab.explicitTitle)
+      )
+    }
+    let outcome = store.closeWorkspace(index, origin: origin)
+    guard outcome != .invalid else { return }
+    if !harnessClosures.isEmpty {
+      MainActor.assumeIsolated {
+        for item in harnessClosures {
+          item.body.detachForClose()
+          harnessHubRegistry.beginShutdown(
+            conversationId: item.body.conversationId.uuidString,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin, title: item.title),
+            workspaceRootPath: removedRoot,
+            matchingWorkspaceId: removedId
+          )
+        }
+      }
+    }
+    switch outcome {
     case .invalid:
       return
     case .activeChanged:
       MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
-      activateCurrent()  // MRU 繰上げ先が0タブならボードか空表示（シェルは起こさない）
+      activateCurrent()
     case .backgroundChanged:
       MainActor.assumeIsolated { browserSession.removeLocalSpace(for: removedId) }
-      refreshChrome()  // 背景 workspace の畳み込みでも chrome 横断 rollup を同期する
+      refreshChrome()
     }
-    reloadPalette()  // パレット表示中の外因変異（shell exit 等）でも表示を実状態へ追従させる
+    reloadPalette()
     scheduleSave()
-    collectCustomSoundGarbage()  // 消えた workspace が持っていたカスタム音源も一緒に片づく
+    collectCustomSoundGarbage()
   }
 }

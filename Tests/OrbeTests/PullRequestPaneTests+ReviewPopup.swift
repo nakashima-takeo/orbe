@@ -54,7 +54,7 @@ extension PullRequestPaneTests {
     let other = host(root)
     shownWithRows(other)
     let previous = try XCTUnwrap(hosted.pane.pullRequest.state)
-    hosted.tab.group.view.show(.terminal, animated: false)
+    hosted.tab.group.view.show(.tab, animated: false)
     gitHub.number = 10
     other.pane.pullRequest.refresh()
     pumpMain(

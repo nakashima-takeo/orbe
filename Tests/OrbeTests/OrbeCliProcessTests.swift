@@ -245,7 +245,8 @@ final class OrbeCliProcessTests: OrbeTestCase {
     let second = "l4-sess-2"
     let opened = try XCTUnwrap(control.target.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(control.target.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: second))
+    tab.terminalBody!.applyReport(
+      AgentHookReport(agent: "claude", state: "idle", sessionId: second))
     control.target.closeTab(tab, origin: .gesture)
 
     let human = step(control, ["session", "closed"], expect: "1 session closed (gesture)")
@@ -311,7 +312,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
   func testBareOrbResolvesToBundledCliInsideTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
-    let surface = tab.surface
+    let surface = tab.surface!
     XCTAssertEqual(control.target.current.tabs.count, 1, "前提: 1 タブ")
 
     // PATH 前置の解決先そのもの。`PATH` に種を置くのは、前置が空なら親プロセスの PATH を読むため。

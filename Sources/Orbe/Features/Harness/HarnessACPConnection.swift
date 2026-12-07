@@ -77,7 +77,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       try await withTaskCancellationHandler {
         try await conn.performHandshake(options)
       } onCancel: {
-        process.requestTerminate(cause: .requested)
+        process.terminateSignalSync(cause: .requested)
       }
       return conn
     } catch {
@@ -142,6 +142,11 @@ final class HarnessACPConnection: @unchecked Sendable {
     }
   }
 
+  /// `process.queue === ioQueue` のため、二重 `sync` を避けて `process` へ直接委譲する。
+  func terminateSignalSync() {
+    process.terminateSignalSync(cause: .requested)
+  }
+
   func close() async {
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       ioQueue.async { [self] in
@@ -149,6 +154,7 @@ final class HarnessACPConnection: @unchecked Sendable {
         for id in Array(pendingPermissions.keys) {
           cancelPermission(id: id, replyCancelled: false)
         }
+        process.beginTerminate(cause: .requested)
         continuation.resume()
       }
     }

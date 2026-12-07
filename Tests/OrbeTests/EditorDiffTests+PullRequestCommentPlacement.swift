@@ -92,13 +92,13 @@ extension EditorDiffTests {
     let remote: Remote
     let state: PullRequestState
     let diff: EditorDiff
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let disagreement: () -> String?
     /// `settle` が、main のキューが回るたびに見つけた読み手どうしの食い違い。
     private(set) var disagreements: [String] = []
 
     init(
-      remote: Remote, state: PullRequestState, opened: (diff: EditorDiff, tab: TerminalTab),
+      remote: Remote, state: PullRequestState, opened: (diff: EditorDiff, tab: WorkspaceTab),
       disagreement: @escaping () -> String?
     ) {
       self.remote = remote

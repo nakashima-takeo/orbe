@@ -1,7 +1,7 @@
 ---
 title: workspace
 description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに属さないタスクの居場所 Home とそのタスクの作業場、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # workspace
@@ -19,12 +19,12 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 ## 保持・切替
 
 - **0 タブ（休眠）でもエントリを保持する。** 0 タブ workspace のアクティブ化（切替・復元・削除後の MRU 繰上げ）は、ボードを持てばボード、持たなければ空状態を表示し、シェルは自動起動しない。シェルの起こしは新規作成の明示動作にのみ残す。タブを 1 枚も持たない workspace を配列から削除することはない。
-- 非アクティブ workspace の `TerminalTab` は保持され、surface は生存する（同一セッション内 keep-alive）。切替は前 workspace のビューを外して切替先を載せるだけで、keep-alive 済みなら再生成ゼロ。背景 workspace は載せず休眠する。
-- アクティブ workspace は**全タブ**の surface をウィンドウ階層に載せ、アクティブタブのみ可視・他タブは hidden にする——非アクティブタブもフォーカスを待たず surface が起動して復帰でき、タブ切替が可視/非可視のトグルだけで済む（surface を再生成しない）。
-- 隠れタブ・背景 workspace・occluded ウィンドウの surface は**描画のみ**停止する（端末状態・pty は前進。表示復帰時に 1 フレーム描画。可視性同期の契約は [terminal/core](../terminal/core.md)）。
-- アクティブ化では可視タブを即時 mount し、未 mount の隠れタブは後続 runloop tick で 1 枚ずつ mount する——1 turn で N 個の surface を同期生成しないため。隠れタブも最終的に必ず mount され surface が起動する不変は保つ（resume 起動も走る）。その mount の途中で別 workspace へ切り替えたら進行中バッチは破棄し（孤児 mount を防ぐ）、次のアクティブ化で再 mount する（冪等）。
-- タブはセッション内だけの `activated` を持ち、window hierarchyへのattachを開始する直前にtrueとなる。この materialize 開始の時点で、復元 agent の resume 解決と起動指示の確定を行う（解決できないタブは素のシェルで起きる → [persistence](persistence.md)）。workspaceの `activated` は配下にactivatedタブが1枚以上あるかから導出する現在値で、0タブまたは全タブ未activatedならfalse。workspace内には起動済みタブと休眠タブが混在でき、最後のactivatedタブを閉じれば残るタブがすべて休眠のworkspaceへ戻る。いずれも永続せず、タブは現仕様では一度trueになると閉じるまで戻らない。
-- 背景workspaceへ新規タブを明示作成したときは、その1枚だけをオフスクリーンでmaterializeする。computedなworkspaceもactivatedになるが、既存の復元タブは起こさず休眠のまま保つ。通常のworkspace前面化は上記どおり全タブを順次起こす。タブ単位の起床・再休眠を直接操作する公開UI/APIは持たない。
+- 非アクティブ workspace の `WorkspaceTab` は保持され、materialize 済みの面（端末タブの surface・ハーネスタブのホスト面）は生存する（同一セッション内 keep-alive）。切替は前 workspace のビューを外して切替先を載せるだけで、keep-alive 済みなら再生成ゼロ。背景 workspace は載せず休眠する。
+- アクティブ workspace では、**端末タブ**は全タブの surface をウィンドウ階層に載せ、アクティブタブのみ可視・他タブは hidden にする——非アクティブな端末タブもフォーカスを待たず surface が起動して復帰でき、タブ切替が可視/非可視のトグルだけで済む（surface を再生成しない）。**ハーネスタブ**は選択されるまで休眠を維持し、選択時（または検証通過後の `open_file` / `open_diff`）に会話 DB へ再結合して初めてウィンドウ階層に載る。
+- 隠れタブ・背景 workspace・occluded ウィンドウの端末 surface は**描画のみ**停止する（端末状態・pty は前進。表示復帰時に 1 フレーム描画。可視性同期の契約は [terminal/core](../terminal/core.md)）。
+- アクティブ化では選択中の可視タブを即時 materialize（端末は mount、ハーネスは会話 DB 再結合）し、未 mount の隠れ**端末**タブは後続 runloop tick で 1 枚ずつ mount する——1 turn で N 個の surface を同期生成しないため。隠れ端末タブも最終的に必ず mount され surface が起動する不変は保つ（resume 起動も走る）。隠れハーネスタブはこの自動起床の対象外で、選択まで休眠を維持する。その mount の途中で別 workspace へ切り替えたら進行中バッチは破棄し（孤児 mount を防ぐ）、次のアクティブ化で再 mount する（冪等）。
+- タブはセッション内だけの `activated` を持ち、materialize を開始する直前に true となる。端末タブはこの時点で復元 agent の resume 解決と起動指示の確定を行い（解決できないタブは素のシェルで起きる → [persistence](persistence.md)）、ハーネスタブはこの時点で会話 DB への再結合を行う。workspace の `activated` は配下に activated タブが 1 枚以上あるかから導出する現在値で、0 タブまたは全タブ未 activated なら false。workspace 内には起動済みタブと休眠タブが混在でき、最後の activated タブを閉じれば残るタブがすべて休眠の workspace へ戻る。いずれも永続せず、タブは現仕様では一度 true になると閉じるまで戻らない。
+- 背景 workspace へ新規**端末**タブを明示作成したときは、その 1 枚だけをオフスクリーンで materialize する。computed な workspace も activated になるが、既存の復元タブは起こさず休眠のまま保つ。背景 workspace や非選択で追加した**ハーネス**タブはオフスクリーン materialize を行わず休眠のまま保持する（空の前面 workspace の選択になった場合のみ即時表示する）。通常の workspace 前面化は上記どおり選択中タブを即時 materialize し、隠れ端末タブを順次起こす。タブ単位の起床・再休眠を直接操作する公開 UI/API は持たない。
 - 人が見ている workspace とタブを変えずに、裏でタブを起こす経路（[`start_task`](../control/api.md)・`select: false` の [`spawn`](../control/api.md)）は、タブを**選ばずに**起こす。対象が背景 workspace なら上と同じく前面化せずにその 1 枚を起こし、前面の workspace なら隠れタブとして mount する（その workspace が何も出していなかった——空表示だった——ときだけは、見えないタブを作らないよう、選んで見せる。ボードを持つ workspace は空にならないので、そのタブはボードの裏で起きる）。
 - workspaceの `active`（現在前面にあるか）と `activated`（起動済みタブがあるか）、`lastUsedAt`（前面で利用したMRU）は別の事実である。0タブworkspaceを前面化すると `active: true / activated: false` のままMRUだけを更新する。背景でのmaterialize、背景workspaceのtab close、前面workspaceを0tab化して空表示にするcloseではMRUを動かさない。一方、前面workspaceでtab close後も残存tabかボードを表示し続ける場合は、新たなforeground useとしてMRUを更新する。
 - 新規 workspace の root path は、作成フォーム経由では入力パス（clone なら clone 先）。制御 API `create_workspace` で rootPath を省略したときはホームディレクトリ。作成フォームの初期値も同じホームディレクトリで、両者は 1 つの既定を読む——今いる場所はたいてい既存の workspace の中にあり、新しい workspace の起点としては中立なホームが適するため。起動時の default の root（ホーム）はこの既定とは別の決定で、片方を変えてももう片方は変わらない。

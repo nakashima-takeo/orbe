@@ -34,7 +34,7 @@ final class WindowControllerTaskControlTests: OrbeTestCase {
       workspaceUUID(wc.controlListWorkspaces().first { $0["name"] as? String == name }?["id"]))
   }
 
-  func backgroundTab(_ wc: WindowController) throws -> TerminalTab {
+  func backgroundTab(_ wc: WindowController) throws -> WorkspaceTab {
     try XCTUnwrap(wc.workspaces.first { $0.name == "background" }?.tabs.first)
   }
 

@@ -68,13 +68,13 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let agentPalette = try openPalette(wc, agent: true)
     agentPalette.onExecute(try XCTUnwrap(mainDirectory(agentPalette)), issue)
     XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 1 }, "agent のタブが開く")
-    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.surface.initialCommand)
+    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
     XCTAssertTrue(agentCommand.contains(issueURL), agentCommand)
 
     let shellPalette = try openPalette(wc, agent: false)
     shellPalette.onExecute(try XCTUnwrap(mainDirectory(shellPalette)), issue)
     XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 2 }, "shell のタブが開く")
-    let shellCommand = wc.current.tabs.last?.surface.initialCommand ?? ""
+    let shellCommand = wc.current.tabs.last?.surface?.initialCommand ?? ""
     XCTAssertFalse(shellCommand.contains(issueURL), shellCommand)
   }
 
@@ -88,7 +88,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     palette.confirmRefresh(.asIs)
 
     XCTAssertTrue(waitUntil(30) { wc.current.tabs.count == 1 }, "stale の worktree でタブが開く")
-    let command = try XCTUnwrap(wc.current.tabs.last?.surface.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
     XCTAssertTrue(command.contains(issueURL), command)
   }
 }

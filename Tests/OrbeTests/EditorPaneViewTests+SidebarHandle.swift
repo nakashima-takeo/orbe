@@ -12,7 +12,7 @@ extension EditorPaneViewTests {
   /// 境のダブルクリックで標準の幅 264 に戻り、2 回目の押下では掴みを始めない（続くドラッグで幅が動かない）。
   func testDoubleClickingTheHandleResetsTheWidth() throws {
     let state = EditorSidebarState(width: 400)
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.view.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -39,7 +39,7 @@ extension EditorPaneViewTests {
   /// 左の列の境の当たりは、ポインタが載っている間と掴んでから離すまでの間だけ境を強調する（掴んだまま
   /// ポインタが外へ出ても強調は残り、離すと消える）。当たりが隠れれば強調も消える。
   func testTheHandleHighlightsWhileHoveredOrGrabbed() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)

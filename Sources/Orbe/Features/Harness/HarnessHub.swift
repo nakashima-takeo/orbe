@@ -148,6 +148,7 @@ final class HarnessHub: HarnessSessionHost {
     title = sanitized
     updatedAt = HarnessConversationPersistence.storedInstant(Date())
     flushDatabaseIfReady()
+    notify(.titleChanged(title))
   }
 
   func submitHuman(_ text: String) {
@@ -221,9 +222,10 @@ final class HarnessHub: HarnessSessionHost {
 
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry]) {
     guard !closing else { return }
-    materializeIfFirstRootDelivery(session: session, entries: entries)
+    let didChangeTitle = materializeIfFirstRootDelivery(session: session, entries: entries)
     updatedAt = HarnessConversationPersistence.storedInstant(Date())
     flushDatabaseIfReady()
+    if didChangeTitle { notify(.titleChanged(title)) }
     notify(.entriesAppended(sessionId: session.id, entries: entries))
   }
 
@@ -305,18 +307,6 @@ final class HarnessHub: HarnessSessionHost {
     }
   }
 
-  private func materializeIfFirstRootDelivery(session: HarnessSession, entries: [HarnessEntry]) {
-    guard !isMaterialized, session.isRoot else { return }
-    for entry in entries {
-      guard case .delivered(let items) = entry else { continue }
-      if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {
-        isMaterialized = true
-        if title.isEmpty { title = HarnessMessages.conversationTitle(from: first.shown) }
-        return
-      }
-    }
-  }
-
   private func handleSlashModel(argument: String?) {
     if let argument, !argument.isEmpty {
       Task { @MainActor [weak self] in _ = await self?.setModel(argument) }
@@ -339,6 +329,27 @@ final class HarnessHub: HarnessSessionHost {
 }
 
 extension HarnessHub {
+  fileprivate func materializeIfFirstRootDelivery(
+    session: HarnessSession, entries: [HarnessEntry]
+  ) -> Bool {
+    guard !isMaterialized, session.isRoot else { return false }
+    for entry in entries {
+      guard case .delivered(let items) = entry else { continue }
+      if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {
+        isMaterialized = true
+        if title.isEmpty {
+          let derived = HarnessMessages.conversationTitle(from: first.shown)
+          if derived != title {
+            title = derived
+            return true
+          }
+        }
+        return false
+      }
+    }
+    return false
+  }
+
   var deadlockedChildIds: [String] {
     guard inquiryQueue.isEmpty else { return [] }
     let allQuiescent = sessionList.allSatisfy { session in

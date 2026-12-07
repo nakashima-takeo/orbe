@@ -12,7 +12,7 @@
     static let branch = "feature/agent-hooks"
 
     @MainActor final class Scene {
-      private let tab: TerminalTab
+      private let tab: WorkspaceTab
       /// fixture のリポジトリ（git 管理外の場ならただのフォルダ）と bare の origin（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       let origin: URL?
@@ -21,7 +21,7 @@
       var panel: ScmPanel { pane.scm }
       private var warmWindow: NSWindow?
 
-      init(tab: TerminalTab, directory: URL, origin: URL?) {
+      init(tab: WorkspaceTab, directory: URL, origin: URL?) {
         self.tab = tab
         self.directory = directory
         self.origin = origin
@@ -111,9 +111,9 @@
       var settings = SettingsLayer()
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = TerminalTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.changes)
       return Scene(tab: tab, directory: dir, origin: origin)
     }
@@ -127,9 +127,9 @@
       try Data("# notes\n".utf8).write(to: dir.appendingPathComponent("README.md"))
       let group = TabGroup(
         key: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = TerminalTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.changes)
       return Scene(tab: tab, directory: dir, origin: nil)
     }

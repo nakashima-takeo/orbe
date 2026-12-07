@@ -8,7 +8,7 @@ import SwiftUI
 /// 命令的コーディネータとして残す。端末タブの view は AppKit を命令的に reparent するしかなく
 /// （NSView 同一性依存の keep-alive・scrollback は declarative で表現不能＝NSViewRepresentable＋
 /// Coordinator 境界そのもの）、chrome は `refreshChrome()` の Snapshot 投影で既に reactive。
-/// 生ドメインを View に晒すと SwiftUI が AppKit 型（`TerminalTab` 等）へ結合し分離が悪化する。
+/// 生ドメインを View に晒すと SwiftUI が AppKit 型（`WorkspaceTab` 等）へ結合し分離が悪化する。
 @Observable final class AppShellModel {
   /// 前面 overlay の種別。`AppShell` が `.overlay` で対応する SwiftUI を compose する。
   enum Overlay {

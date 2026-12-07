@@ -8,29 +8,29 @@ extension WindowController {
     restoreWindowSize(file.windowSize)
     var restored: [Workspace] = []
     var seenIds = Set<UUID>()
+    var seenConversationIds = Set<UUID>()
     for state in file.workspaces {
       // ID は制御の宛先なので一意でなければならない。重なった 2 個目以降には新しく振る（先の方が元の ID を保つ）。
       let id = seenIds.insert(state.id).inserted ? state.id : UUID()
       let ws = Workspace(name: state.name, rootPath: state.rootPath, id: id)
-      ws.lastUsedAt = state.lastUsedAt  // MRU 並べ替えキーを読み戻す（旧データは nil）
-      ws.settingsOverride = state.settingsOverride  // 設定上書きを読み戻す（旧データは nil＝global 継承）
+      ws.lastUsedAt = state.lastUsedAt
+      ws.settingsOverride = state.settingsOverride
       ws.lastWorktreeBase = state.lastWorktreeBase
-      ws.boardWidgets = state.boardWidgets  // 重なりは下の store.load が落とす
-      // 連はキー（cwd の根）ごとに 1 つ作り、その連の保存状態で起こす。隣接の正規化は下の store.load。
-      let keys = state.tabs.map { GitWorktreeRoot.root(of: $0.cwd) }
+      ws.boardWidgets = state.boardWidgets
+      // 全 workspace 横断でハーネス conversationId の重複（2 個目以降）を除去し、activeTab を写像する。
+      let (filteredTabs, activeIndex) = Self.deduplicateHarnessTabs(
+        state.tabs, activeTab: state.activeTab, seen: &seenConversationIds)
+      let keys = filteredTabs.map { GitWorktreeRoot.root(of: $0.cwd) }
       let groupStates = state.groupStates(keys: keys)
-      for (tab, key) in zip(state.tabs, keys) {
+      for (tab, key) in zip(filteredTabs, keys) {
         let group =
           group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
         ws.tabs.append(makeTab(from: tab, group: group, in: ws))
       }
-      // 0タブ（休眠）workspace はそのまま残す。アクティブ化（切替・下の activateCurrent）はボードか空表示
-      // で、シェルは自動起動しない。背景の休眠 workspace も空のまま keep する。ボードを持つかは Home を知る
-      // store.load が決め、そこで選択も不変条件へそろえる。
       if state.boardSelected {
         ws.selection = .board
-      } else if !ws.tabs.isEmpty {
-        ws.selection = .tab(ws.tabs[min(max(0, state.activeTab), ws.tabs.count - 1)])
+      } else if let activeIndex, ws.tabs.indices.contains(activeIndex) {
+        ws.selection = .tab(ws.tabs[activeIndex])
       }
       restored.append(ws)
     }
@@ -42,19 +42,45 @@ extension WindowController {
     activateCurrent()  // 復元アクティブが0タブ（休眠保存）ならボードか空表示（シェルは起こさない）
   }
 
-  /// TabState 1 枚から、所属の連 `group` のタブを起こして配線する。起動時復元（restore）・`restoreDormantTab`・`openResumedTab` の共通経路
-  /// ——agent 付きは休眠チケットのまま起こし、resume 解決（と解決不能時の素シェル化）は
-  /// タブ起床時に走る（`TerminalTab.recordMaterializationStarted`）。起床時点で所属 workspace の最新実効設定から
-  /// カスタム起動コマンドを引いて渡す。会話の再開の組み立てはすべてこの resolver を通る。
-  func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> TerminalTab {
-    let resume: TerminalTab.ResumeSpawn = { [weak self, weak workspace] session, input in
-      guard let self else { return nil }
-      let custom = self.settingsStore.effective(override: workspace?.settingsOverride)
-        .agentLaunchCommand(for: session.command)
-      return self.agentLauncher.resumeSpawn(
-        for: session, customCommand: custom, firstInput: input)
+  private static func deduplicateHarnessTabs(
+    _ tabs: [TabState], activeTab: Int, seen: inout Set<UUID>
+  ) -> (tabs: [TabState], activeIndex: Int?) {
+    var filtered: [TabState] = []
+    var mappedActive: Int?
+    var keptBeforeActive = 0
+    for (index, tab) in tabs.enumerated() {
+      if case .harness(let id) = tab.payload, !seen.insert(id).inserted {
+        continue
+      }
+      if index == activeTab { mappedActive = filtered.count }
+      if index < activeTab { keptBeforeActive += 1 }
+      filtered.append(tab)
     }
-    return wire(TerminalTab(restoring: state, group: group, resumeSpawn: resume))
+    guard !filtered.isEmpty else { return ([], nil) }
+    let target = mappedActive ?? keptBeforeActive
+    return (filtered, min(max(0, target), filtered.count - 1))
+  }
+
+  /// TabState 1 枚から所属の連 `group` のタブを起こして配線する。
+  func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> WorkspaceTab {
+    switch state.payload {
+    case .terminal(let agent):
+      let resume: WorkspaceTab.ResumeSpawn = { [weak self, weak workspace] session, input in
+        guard let self else { return nil }
+        let custom = self.settingsStore.effective(override: workspace?.settingsOverride)
+          .agentLaunchCommand(for: session.command)
+        return self.agentLauncher.resumeSpawn(
+          for: session, customCommand: custom, firstInput: input)
+      }
+      return wire(
+        WorkspaceTab(
+          restoringTerminalCwd: state.cwd, agent: agent, explicitTitle: state.explicitTitle,
+          group: group, resumeSpawn: resume))
+    case .harness(let conversationId):
+      return makeDormantHarnessTab(
+        conversationId: conversationId, cwd: state.cwd, explicitTitle: state.explicitTitle,
+        group: group, in: workspace)
+    }
   }
 
   /// 休眠チケット 1 枚を workspace へ足す。`restore_sessions` と ⇧⌘T が共有する復元単位。

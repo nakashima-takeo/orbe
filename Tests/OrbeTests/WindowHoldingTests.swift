@@ -31,7 +31,7 @@ final class WindowHoldingTests: OrbeTestCase {
   }
 
   func testAnEditorWindowLivesUntilTheTeardownBlocks() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 600)
     let view = tab.group.view

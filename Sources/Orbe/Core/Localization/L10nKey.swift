@@ -29,6 +29,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Quit confirm（実行中プロセスの終了確認）
   case quitConfirmTitle
   case quitConfirmMessage
+  case quitConfirmHarnessTitle
+  case quitConfirmHarnessMessage
+  case quitConfirmBothTitle
+  case quitConfirmBothMessage
   case quitConfirmQuit
   case quitConfirmCancel
 
@@ -1288,6 +1292,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserSnapFull
   case browserSnapClose
   case browserPeekShowTerminal
+  case browserPeekShowHarness
   case browserPeekShowEditor
   case browserPeekShowBoard
   case browserPeekShowWindow
@@ -1448,4 +1453,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserToastDownloadStarted
   case browserToastDownloadCompleted
   case browserToastDownloadFailed
+
+  // MARK: Harness
+  case harnessCloseConfirmTabTitle
+  case harnessCloseConfirmTabMessage
+  case harnessCloseConfirmClose
+  case harnessCloseConfirmWorkspaceTitleOne
+  case harnessCloseConfirmWorkspaceTitleOther
+  case harnessCloseConfirmWorkspaceMessage
+  case harnessCloseConfirmRemoveWorkspace
 }

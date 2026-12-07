@@ -12,6 +12,7 @@ enum BrowserMode: Equatable {
 /// 全面ブラウザ表示中の `⌥` 長押し（Peek）でツールバーに示す、直下の層の種別。
 enum BrowserPeekUnderlay: Equatable {
   case terminal
+  case harness
   case editor
   case board
   case window
@@ -19,6 +20,7 @@ enum BrowserPeekUnderlay: Equatable {
   var labelKey: L10nKey {
     switch self {
     case .terminal: .browserPeekShowTerminal
+    case .harness: .browserPeekShowHarness
     case .editor: .browserPeekShowEditor
     case .board: .browserPeekShowBoard
     case .window: .browserPeekShowWindow

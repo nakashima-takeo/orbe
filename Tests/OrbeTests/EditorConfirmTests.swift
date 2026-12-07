@@ -19,7 +19,7 @@ import XCTest
 @MainActor
 final class EditorConfirmTests: OrbeTestCase {
   struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     let document: EditorDocument
@@ -34,7 +34,7 @@ final class EditorConfirmTests: OrbeTestCase {
 
   /// 文書を 1 つ開いた面（Files の画面）を窓に載せ、本文にフォーカスを置く。
   private func host() throws -> Hosted {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
     let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
@@ -192,7 +192,7 @@ final class EditorConfirmTests: OrbeTestCase {
     pumpMain(until: { !hosted.confirm.isShown }, "cd で閉じる")
 
     show(hosted)
-    hosted.tab.group.view.show(.terminal, animated: false)
+    hosted.tab.group.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.confirm.isShown, "面が隠れると閉じる")
 
     hosted.tab.group.view.show(.editor, animated: false)

@@ -114,11 +114,11 @@ extension WindowController {
   /// 成立しないのは 2 つ。**見ているタブ**——端末にその結果もプロンプトも出ている面で、
   /// 注意を二重に奪わないため。もう 1 つは**未activatedタブ**——対象は一覧と同じ activatedタブの
   /// ライブスロットのみで、一覧にもピルにも出ない通知だけが届くとユーザは出所を辿れない。
-  func agentNotification(for tab: TerminalTab) -> ChromeNotification? {
+  func agentNotification(for tab: WorkspaceTab) -> ChromeNotification? {
     // 抑制するのは「見ているタブが実在し、かつそのタブ」のときだけ。visibleTab が
     // nil＝背面なら誰も見ていないので必ず成立する。
     if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let report = tab.agentReport,
+    guard tab.activated, let report = tab.terminalBody?.agentReport,
       let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }
     let row = AttentionRow(

@@ -37,7 +37,7 @@ final class WindowControllerWorktreeAgentsTests: OrbeTestCase {
     return (WindowController(), GitWorktreeRoot.normalizedPath(root))
   }
 
-  private func report(_ state: String, on tab: TerminalTab, in wc: WindowController) {
+  private func report(_ state: String, on tab: WorkspaceTab, in wc: WindowController) {
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: state, sessionId: "s-1"))
   }
