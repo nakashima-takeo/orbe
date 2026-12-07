@@ -2,8 +2,8 @@ import Foundation
 import OrbeEditorCore
 
 /// 「すべての変更」diff の出どころ——HEAD（rename なら元パス）・index・作業ツリーの 3 版を扱う。
-/// `HEAD == index` のファイルは既存の `.document(base:)` / `.revisions` 経路を返し、
-/// `HEAD != index` のファイルは `.layeredDocument` / `.layeredRevisions` を返す。
+/// `HEAD == index` のファイル（`git add -N` の仮登録を含む）は 2 層経路を返し、
+/// `HEAD != index` のファイル（サブモジュール・ファイル⇄サブモジュール置換を含む）は 3 層経路を返す。
 @MainActor
 final class EditorDiffAllChanges: EditorDiffSource {
   let id: EditorDiff.Key
@@ -23,7 +23,8 @@ final class EditorDiffAllChanges: EditorDiffSource {
   init(id: EditorDiff.Key, documents: EditorDiff.Documents) throws {
     self.id = id
     files = RootFiles.shared(for: id.root)
-    workingTree = try WorkingTreeSide(id: id, files: files, documents: documents)
+    workingTree = try WorkingTreeSide(
+      id: id, files: files, documents: documents, respectsIgnoredRemoval: true)
     workingTree.onChange = { [weak self] in self?.onChange?($0) }
     files.addObserver(
       self, versions: interests,
@@ -40,6 +41,14 @@ final class EditorDiffAllChanges: EditorDiffSource {
 
   private var headPath: String {
     files.status?.entries[id.path]?.originalPath ?? id.path
+  }
+
+  /// `git add -N`（intent-to-add）で index に空 blob が仮登録されているだけの状態か。
+  /// ステージ済み変更ではないため index 不在と同等に扱う。
+  private var isIntentToAdd: Bool {
+    guard let entry = files.status?.entries[id.path] else { return false }
+    if entry.unstaged == .added { return true }
+    return entry.staged == nil && entry.unstaged == .renamed && !entry.existsInHead
   }
 
   private var interests: Set<RootFiles.Version> {
@@ -70,6 +79,16 @@ final class EditorDiffAllChanges: EditorDiffSource {
       case .absent: nil
       }
     }
+
+    var isText: Bool {
+      if case .text = self { return true }
+      return false
+    }
+
+    var isSubmodule: Bool {
+      if case .submodule = self { return true }
+      return false
+    }
   }
 
   private enum CheckedVersion {
@@ -96,15 +115,16 @@ final class EditorDiffAllChanges: EditorDiffSource {
     let indexState = files.state(of: RootFiles.Version(path: id.path, revision: .index))
     guard let headState, let indexState else { return .wait }
     let head: ResolvedVersion
-    let index: ResolvedVersion
+    let rawIndex: ResolvedVersion
     switch Self.checkVersion(headState) {
     case .ready(let value): head = value
     case .unavailable(let reason): return .unavailable(reason)
     }
     switch Self.checkVersion(indexState) {
-    case .ready(let value): index = value
+    case .ready(let value): rawIndex = value
     case .unavailable(let reason): return .unavailable(reason)
     }
+    let index: ResolvedVersion = isIntentToAdd ? .absent : rawIndex
     switch workingTree.side {
     case .document(let document):
       return resolveDocument(document, head: head, index: index)
@@ -119,7 +139,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
 
   var isCaughtUp: Bool {
     guard catchUp?.resolvedAfterSettling == true else { return false }
-    guard let document,
+    guard !isIntentToAdd, let document,
       case .text(let indexText)? = files.state(
         of: RootFiles.Version(path: id.path, revision: .index))
     else { return true }
@@ -129,6 +149,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
   // MARK: - 作業ツリーの姿ごとの解決
 
   private func textsEqual(_ head: String, _ index: String) -> Bool {
+    // 同一 String ストレージの O(1) 一致で毎回の O(N) 比較を避ける。
     if let cached = cachedEqual, cached.head == head, cached.index == index {
       return cached.equal
     }
@@ -137,46 +158,50 @@ final class EditorDiffAllChanges: EditorDiffSource {
     return equal
   }
 
+  private func versionsEqual(_ head: ResolvedVersion, _ index: ResolvedVersion) -> Bool {
+    switch (head, index) {
+    case (.absent, .absent): true
+    case (.text(let a), .text(let b)): textsEqual(a, b)
+    case (.submodule(let a), .submodule(let b)): a == b
+    default: false
+    }
+  }
+
+  private static func isTypeSwap(_ a: ResolvedVersion, _ b: ResolvedVersion) -> Bool {
+    (a.isText && b.isSubmodule) || (a.isSubmodule && b.isText)
+  }
+
   private func resolveDocument(
     _ document: EditorDocument, head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
-    switch (head, index) {
-    case (.text(let headText), .text(let indexText)):
-      if textsEqual(headText, indexText) {
+    if versionsEqual(head, index) {
+      if case .text(let indexText) = index {
         guard document.hunksBase == indexText else { return .wait }
         return .document(base: indexText)
       }
-      return .layeredDocument(head: headText, index: indexText)
-    case (.absent, .text(let indexText)):
-      return .layeredDocument(head: nil, index: indexText)
-    case (.text(let headText), .absent):
-      return .layeredDocument(head: headText, index: nil)
-    case (.absent, .absent):
-      return .documentReplacing(old: nil)
-    case (.submodule, _), (_, .submodule):
       return .documentReplacing(old: head.sideText)
     }
+    return .layeredDocument(
+      EditorDiff.LayeredDocument(
+        head: head.sideText, index: index.sideText,
+        stagedReplaces: Self.isTypeSwap(head, index), unstagedReplaces: index.isSubmodule))
   }
 
   private func resolveMissing(
     head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
-    switch (head, index) {
-    case (.text(let headText), .text(let indexText)):
-      return textsEqual(headText, indexText)
-        ? .revisions(EditorDiff.SideTexts(old: headText, new: nil))
-        : .layeredRevisions(head: headText, index: indexText, worktree: nil)
-    case (.absent, .text(let indexText)):
-      return .layeredRevisions(head: nil, index: indexText, worktree: nil)
-    case (.text(let headText), .absent), (.text(let headText), .submodule):
-      return .revisions(EditorDiff.SideTexts(old: headText, new: nil))
-    case (.submodule, _):
+    if case (.absent, .absent) = (head, index) { return .unavailable(.nowhere) }
+    if case .absent = index {
+      // index と作業ツリーが共に不在（D.・.gitignore の git rm --cached 等）なら未ステージ変更は無く 2 層削除と同値。
       return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
-    case (.absent, .submodule(let commit)):
-      return .layeredRevisions(head: nil, index: EditorDiff.subproject(commit), worktree: nil)
-    case (.absent, .absent):
-      return .unavailable(.nowhere)
     }
+    if versionsEqual(head, index) {
+      return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
+    }
+    return .layeredRevisions(
+      EditorDiff.LayeredRevisions(
+        head: head.sideText, index: index.sideText, worktree: nil,
+        stagedReplaces: Self.isTypeSwap(head, index)))
   }
 
   private func resolveDirectory(
@@ -194,9 +219,14 @@ final class EditorDiffAllChanges: EditorDiffSource {
     case .decided(let decided):
       return decided
     case .text(let newText):
-      let texts = EditorDiff.SideTexts(old: head.sideText, new: newText)
-      if case .text = head { return .revisionsReplacing(texts) }
-      return .revisions(texts)
+      if versionsEqual(head, index) {
+        let texts = EditorDiff.SideTexts(old: head.sideText, new: newText)
+        return head.isText ? .revisionsReplacing(texts) : .revisions(texts)
+      }
+      return .layeredRevisions(
+        EditorDiff.LayeredRevisions(
+          head: head.sideText, index: index.sideText, worktree: newText,
+          stagedReplaces: Self.isTypeSwap(head, index), unstagedReplaces: index.isText))
     }
   }
 }

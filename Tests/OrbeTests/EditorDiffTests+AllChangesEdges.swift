@@ -184,5 +184,90 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.content, .ready, "HEAD=.text, index=.submodule, worktree=.missing は表示可能")
     XCTAssertEqual(diff.oldSource, .some("x\ny\n"))
     XCTAssertTrue(diff.newRevisionSide.isAbsent)
+    XCTAssertNotNil(diff.middle, "HEAD != index なので 3 層として中間サブモジュールを保持する")
+  }
+
+  /// `git add -N`（intent-to-add）は 2 層の未ステージ追加、`.gitignore` 対象の `git rm --cached` は
+  /// ディスク実体を開かず作業ツリー不在の 2 層削除として扱う。
+  func testAllChangesHandlesIntentToAddAndIgnoredCachedRemovalAsTwoWay() throws {
+    try repo.write("ign.txt", "i0\ni1\n")
+    try repo.write(".gitignore", "ign.txt\n")
+    XCTAssertTrue(repo.git(["add", "-f", "ign.txt", ".gitignore"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "ign"]).isSuccess)
+
+    // git add -N: index 空 blob をステージ済み変更として 2 ステップ連結にしない。
+    try repo.write("intent.txt", "a\nb\n")
+    XCTAssertTrue(repo.git(["add", "-N", "intent.txt"]).isSuccess)
+    // .gitignore 対象の git rm --cached: ディスクに実ファイルが残っていても作業ツリー不在の 2 層削除。
+    XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
+
+    let (tab, _) = tab()
+    let intent = try tab.group.editor.openDiff(id("intent.txt", .allChanges), keeping: nil)
+    pumpMain(until: { intent.isCaughtUp }, "intent-to-add が追いつく")
+    guard case .twoWay? = intent.appliedPlan else {
+      return XCTFail("intent-to-add は 2 層: \(String(describing: intent.appliedPlan))")
+    }
+    XCTAssertNotNil(intent.document)
+    XCTAssertNil(intent.middle)
+    XCTAssertFalse(try engine(intent.newSurface).rows.hasRowBands)
+
+    let ignored = try tab.group.editor.openDiff(id("ign.txt", .allChanges), keeping: nil)
+    pumpMain(until: { ignored.isCaughtUp }, "ignored 削除が追いつく")
+    guard case .twoWay? = ignored.appliedPlan else {
+      return XCTFail(
+        "ignored の git rm --cached は 2 層削除: \(String(describing: ignored.appliedPlan))")
+    }
+    XCTAssertNil(ignored.document, "無視されたディスク実体を開かない")
+    XCTAssertNil(ignored.middle)
+    XCTAssertTrue(ignored.newRevisionSide.isAbsent)
+    XCTAssertEqual(ignored.oldSource, .some("i0\ni1\n"))
+  }
+
+  /// サブモジュールの `HEAD != index`（`HEAD=A → index=B → worktree=A`）ではステージ済み変更が消えず
+  /// 3 層の 2 ステップ連結になり、`HEAD=A → index=B → worktree=B` では 1 ステップ、`HEAD == index` では 2 層になる。
+  func testAllChangesUnifiesSubmoduleThreeWayAndDropsMiddleOnTwoWayReturn() throws {
+    try repo.write("sub/f.txt", "v1\n")
+    for args in [
+      ["-C", "sub", "init", "-q", "-b", "main"], ["-C", "sub", "add", "f.txt"],
+      ["-C", "sub", "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "v1"],
+    ] {
+      XCTAssertTrue(repo.git(args).isSuccess, "\(args)")
+    }
+    let commitA = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "sub A"]).isSuccess)
+
+    // sub を B へ進めてステージし、作業ツリーだけ A へ戻す（HEAD=A, index=B, worktree=A）
+    try repo.write("sub/f.txt", "v2\n")
+    for args in [
+      ["-C", "sub", "add", "f.txt"],
+      ["-C", "sub", "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "v2"],
+    ] {
+      XCTAssertTrue(repo.git(args).isSuccess, "\(args)")
+    }
+    let commitB = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
+    XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitA]).isSuccess)
+
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let diff = try tab.group.editor.openDiff(id("sub", .allChanges), keeping: nil)
+    waitRows(diff, "A → B → A は 2 ステップ連結で表示される") { $0.hasRowBands }
+    XCTAssertNil(diff.document)
+    XCTAssertEqual(diff.oldSource, .some(EditorDiff.subproject(commitA)))
+    XCTAssertEqual(diff.middleSource, EditorDiff.subproject(commitB))
+
+    // ステージ解除で HEAD=A == index=A、作業ツリーも B へ戻せば非同期 2 層 .revisions になり middle が解放される。
+    XCTAssertTrue(repo.git(["restore", "--staged", "sub"]).isSuccess)
+    XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitB]).isSuccess)
+    pumpMain(
+      until: {
+        if case .twoWay? = diff.appliedPlan, diff.isCaughtUp { return true }
+        return false
+      }, "HEAD == index で非同期 2 層 .revisions へ遷移")
+    XCTAssertNil(diff.middle, "2 層遷移後に middle がリーク残留しない")
+    XCTAssertNil(diff.stagedHunksCache, "2 層遷移後に stagedHunksCache も解放される")
   }
 }

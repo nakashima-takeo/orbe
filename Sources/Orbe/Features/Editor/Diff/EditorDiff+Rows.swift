@@ -252,19 +252,23 @@ extension EditorDiff {
       return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
     case .revisions(_, let hunks, _):
       return .twoWay(hunks: hunks, newSide: newRevisionSide)
-    case .layeredDocument(_, let index, let stagedHunks):
+    case .layeredDocument(_, let index, let stagedHunks, let unstagedReplaces):
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
       let unstagedHunks: [LineHunk]
       if let index {
-        guard document.hunksBase == index else { return nil }
-        unstagedHunks = document.hunks
+        if unstagedReplaces {
+          unstagedHunks = [LineHunk(old: 0..<TextRope(index).lineCount, new: 0..<side.lines)]
+        } else {
+          guard document.hunksBase == index else { return nil }
+          unstagedHunks = document.hunks
+        }
       } else {
         unstagedHunks = side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)]
       }
       return .layered(
         segments: DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks), newSide: side)
-    case .layeredRevisions(_, _, _, let segments):
+    case .layeredRevisions(_, let segments):
       return .layered(segments: segments, newSide: newRevisionSide)
     }
   }

@@ -26,6 +26,10 @@ final class WorkingTreeSide {
   let files: RootFiles
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   private let documents: EditorDiff.Documents
+  /// true のとき、status が「ステージ済み削除のみ・作業ツリー不在」（`.gitignore` 対象の `git rm --cached`）なら
+  /// ディスク上の無視ファイルを開かず作業ツリー不在として扱う。
+  private let respectsIgnoredRemoval: Bool
+  private var wasIgnoredRemoval = false
   private(set) var side: Side
   private(set) var isStale = false
   /// 作業ツリーのサブモジュールが取り出しているコミット（外側の nil は未取得、内側の nil は取り出していない）と
@@ -35,11 +39,16 @@ final class WorkingTreeSide {
   private var readsSubmoduleHead = false
 
   /// テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
-  init(id: EditorDiff.Key, files: RootFiles, documents: EditorDiff.Documents) throws {
+  init(
+    id: EditorDiff.Key, files: RootFiles, documents: EditorDiff.Documents,
+    respectsIgnoredRemoval: Bool = false
+  ) throws {
     self.id = id
     self.files = files
     self.documents = documents
+    self.respectsIgnoredRemoval = respectsIgnoredRemoval
     side = .missing
+    wasIgnoredRemoval = isIgnoredRemoval
     side = try readWorkingTree()
     // 監視の知らせより先に開いても（エージェントが書いた直後の open_diff）、書いた中身で始める。
     document?.reconcileWithDisk()
@@ -76,9 +85,14 @@ final class WorkingTreeSide {
     onChange?(.material)
   }
 
-  /// status が変わった（サブモジュールの状態を読み直す）。
+  /// status が変わった（サブモジュールの状態と `.gitignore` 削除扱いを読み直す）。
   func statusDidChange() {
     forgetSubmoduleHead()
+    let ignoredNow = isIgnoredRemoval
+    if ignoredNow != wasIgnoredRemoval {
+      wasIgnoredRemoval = ignoredNow
+      isStale = true
+    }
   }
 
   /// 入れ子の git dir が変わった。ディレクトリならサブモジュールの HEAD 読みをやり直すため true を返す。
@@ -117,9 +131,15 @@ final class WorkingTreeSide {
     documents.switched(previous)
   }
 
+  private var isIgnoredRemoval: Bool {
+    guard respectsIgnoredRemoval, let entry = files.status?.entries[id.path] else { return false }
+    return entry.staged == .deleted && entry.unstaged == nil && entry.workingTree == .absent
+  }
+
   /// 作業ツリーの姿——在るか・シンボリックリンクか・ディレクトリか・UTF-8 か・読めるか。
   /// 途中のディレクトリがシンボリックリンクなら、git と同じく無い（リンク先を開かない）。
   private func readWorkingTree() throws -> Side {
+    if isIgnoredRemoval { return .missing }
     let url = id.url
     let parent = (id.root as NSString).appendingPathComponent(
       (id.path as NSString).deletingLastPathComponent)

@@ -22,8 +22,10 @@ extension EditorDiff {
   private func resolve() -> Content {
     let prevRevisions = revisionsComputing
     let prevStaged = stagedComputing
+    let prevLayeredRevisions = layeredRevisionsComputing
     revisionsComputing = nil
     stagedComputing = nil
+    layeredRevisionsComputing = nil
     pending = false
     let resolution = source.resolve()
     let waiting: Content = content == .ready ? .ready : .loading
@@ -32,40 +34,28 @@ extension EditorDiff {
       pending = true
       return waiting
     case .unavailable(let reason):
-      resolved = .none
+      setResolved(.none)
       appliedPlan = nil
-      dropMiddle()
-      stagedHunksCache = nil
       return .unavailable(reason)
     case .document(let base):
-      dropMiddle()
-      stagedHunksCache = nil
       setOld(base)
-      resolved = .document(base: base)
+      setResolved(.document(base: base))
       return .ready
     case .documentReplacing(let old):
-      dropMiddle()
-      stagedHunksCache = nil
       setOld(old)
-      resolved = .documentReplacing
+      setResolved(.documentReplacing)
       return .ready
     case .revisionsReplacing(let texts):
-      dropMiddle()
-      stagedHunksCache = nil
       swapRevisions(texts, lineDiff: false) { old, new in
         [LineHunk(old: 0..<DiffRows.Side(old).lines, new: 0..<DiffRows.Side(new).lines)]
       }
       return .ready
     case .revisions(let texts):
-      dropMiddle()
-      stagedHunksCache = nil
       return resolveRevisions(texts, previous: prevRevisions, waiting: waiting)
-    case .layeredDocument(let head, let index):
-      return resolveLayeredDocument(
-        head: head, index: index, previousStaged: prevStaged, waiting: waiting)
-    case .layeredRevisions(let head, let index, let worktree):
-      return resolveLayeredRevisions(
-        head: head, index: index, worktree: worktree, previousStaged: prevStaged, waiting: waiting)
+    case .layeredDocument(let spec):
+      return resolveLayeredDocument(spec, previousStaged: prevStaged, waiting: waiting)
+    case .layeredRevisions(let spec):
+      return resolveLayeredRevisions(spec, previous: prevLayeredRevisions, waiting: waiting)
     }
   }
 
@@ -88,52 +78,67 @@ extension EditorDiff {
   /// 3 層文書の解決——`HEAD ↔ index` の行差分を `document.hunks` と並列先行起動し、
   /// 両方が揃うまで `setOld` も面差し替えもせず前の整合状態を維持する。
   private func resolveLayeredDocument(
-    head: String?, index: String?, previousStaged: SideTexts?, waiting: Content
+    _ spec: LayeredDocument, previousStaged: SideTexts?, waiting: Content
   ) -> Content {
-    guard let index else {
-      dropMiddle()
-      stagedHunksCache = nil
-      setOld(head)
+    guard let index = spec.index else {
+      setOld(spec.head)
       let stagedHunks = oldSide.isAbsent ? [] : [LineHunk(old: 0..<oldSide.lines, new: 0..<0)]
-      resolved = .layeredDocument(head: head, index: nil, stagedHunks: stagedHunks)
+      setResolved(
+        .layeredDocument(
+          head: spec.head, index: nil, stagedHunks: stagedHunks, unstagedReplaces: false))
       return .ready
     }
-    let stagedHunks = obtainStagedHunks(head: head, index: index, previous: previousStaged)
-    guard let stagedHunks, let document, document.hunksBase == index else {
+    let stagedHunks: [LineHunk]?
+    if spec.stagedReplaces {
+      stagedHunks = Self.wholeReplaceHunks(old: spec.head, new: index)
+    } else {
+      stagedHunks = obtainStagedHunks(head: spec.head, index: index, previous: previousStaged)
+    }
+    guard let stagedHunks, let document, spec.unstagedReplaces || document.hunksBase == index else {
       pending = true
       return waiting
     }
-    setOld(head)
-    if middleSource != index { dropMiddle() }
-    resolved = .layeredDocument(head: head, index: index, stagedHunks: stagedHunks)
+    setOld(spec.head)
+    setResolved(
+      .layeredDocument(
+        head: spec.head, index: index, stagedHunks: stagedHunks,
+        unstagedReplaces: spec.unstagedReplaces))
     return .ready
   }
 
-  /// 3 層版（`AD`・`MD` 等）の解決——`HEAD ↔ index` が揃った時点で 1 回の取引で両側・中間・並びを差し替える。
+  /// 3 層版（`AD`・`MD`・サブモジュール 3 層等）の解決。
+  /// 片側 nil や丸ごと置換だけで O(1) 計算できる場合のみ同期解決し、行差分が要る場合は裏スレッドで両層を揃える。
   private func resolveLayeredRevisions(
-    head: String?, index: String, worktree: String?, previousStaged: SideTexts?, waiting: Content
+    _ spec: LayeredRevisions, previous computing: LayeredRevisions?, waiting: Content
   ) -> Content {
-    if case .layeredRevisions(let h, let i, let w, _) = resolved,
-      h == head, i == index, w == worktree
-    {
+    if case .layeredRevisions(let made, _) = resolved, made == spec { return .ready }
+    let staged = immediateHunks(
+      old: spec.head, new: spec.index, replaces: spec.stagedReplaces, usesStagedCache: true)
+    let unstaged = immediateHunks(
+      old: spec.index, new: spec.worktree, replaces: spec.unstagedReplaces, usesStagedCache: false)
+    if let staged, let unstaged {
+      applyLayeredRevisions(spec, segments: DiffLayers.merge(staged: staged, unstaged: unstaged))
       return .ready
     }
-    guard let stagedHunks = obtainStagedHunks(head: head, index: index, previous: previousStaged)
-    else {
-      pending = true
-      return waiting
+    pending = true
+    layeredRevisionsComputing = spec
+    if spec != computing { requestLayeredRevisionSegments(spec) }
+    return waiting
+  }
+
+  /// `LineDiff` を走らせず O(1) で得られるハンク列（丸ごと置換・片側 nil・キャッシュ一致）。
+  private func immediateHunks(
+    old: String?, new: String?, replaces: Bool, usesStagedCache: Bool
+  ) -> [LineHunk]? {
+    if replaces || old == nil || new == nil {
+      return Self.wholeReplaceHunks(old: old, new: new)
     }
-    let keepsOld = oldSource == .some(head)
-    setOld(head)
-    setNewRevision(worktree, keepsOld: keepsOld)
-    if middleSource != index { dropMiddle() }
-    let indexRope = TextRope(index)
-    let unstagedHunks = DiffRows.hunks(
-      old: indexRope, new: newRevisionSide.isAbsent ? nil : newRevision?.text, limit: Self.hunkLimit
-    )
-    let segments = DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks)
-    resolved = .layeredRevisions(head: head, index: index, worktree: worktree, segments: segments)
-    return .ready
+    if usesStagedCache, let cached = stagedHunksCache,
+      cached.texts == SideTexts(old: old, new: new)
+    {
+      return cached.hunks
+    }
+    return nil
   }
 
   /// `head ↔ index` の行差分をキャッシュ・同期 O(1)・裏計算の順で得る。未計算なら裏計算を先行起動して nil を返す。
@@ -141,15 +146,14 @@ extension EditorDiff {
     head: String?, index: String, previous computing: SideTexts?
   ) -> [LineHunk]? {
     let pair = SideTexts(old: head, new: index)
-    if case .layeredDocument(let h, let i, let hunks) = resolved, h == head, i == index {
+    if case .layeredDocument(let h, let i, let hunks, _) = resolved, h == head, i == index {
       return hunks
     }
     if let cached = stagedHunksCache, cached.texts == pair {
       return cached.hunks
     }
     if Self.diffsInPlace(pair) {
-      let hunks = DiffRows.hunks(
-        old: head.map(TextRope.init), new: TextRope(index), limit: Self.hunkLimit)
+      let hunks = Self.wholeReplaceHunks(old: head, new: index)
       stagedHunksCache = (pair, hunks)
       return hunks
     }
@@ -195,8 +199,60 @@ extension EditorDiff {
     }
   }
 
+  private func requestLayeredRevisionSegments(_ spec: LayeredRevisions) {
+    let limit = Self.hunkLimit
+    Task.detached(priority: .userInitiated) { [weak self] in
+      let staged =
+        spec.stagedReplaces || spec.head == nil || spec.index == nil
+        ? Self.wholeReplaceHunks(old: spec.head, new: spec.index)
+        : DiffRows.hunks(
+          old: spec.head.map(TextRope.init), new: spec.index.map(TextRope.init), limit: limit)
+      let unstaged =
+        spec.unstagedReplaces || spec.index == nil || spec.worktree == nil
+        ? Self.wholeReplaceHunks(old: spec.index, new: spec.worktree)
+        : DiffRows.hunks(
+          old: spec.index.map(TextRope.init), new: spec.worktree.map(TextRope.init), limit: limit)
+      let segments = DiffLayers.merge(staged: staged, unstaged: unstaged)
+      await MainActor.run { [weak self] in
+        guard let self, layeredRevisionsComputing == spec else { return }
+        layeredRevisionsComputing = nil
+        pending = false
+        surfaces.transact {
+          self.applyLayeredRevisions(spec, segments: segments)
+          if self.content != .ready {
+            self.content = .ready
+            self.surfacesChanged = true
+          }
+          self.applyRows()
+          self.settleSurfaces()
+        }
+      }
+    }
+  }
+
+  private func applyLayeredRevisions(_ spec: LayeredRevisions, segments: [DiffLayers.Segment]) {
+    let keepsOld = oldSource == .some(spec.head)
+    setOld(spec.head)
+    setNewRevision(spec.worktree, keepsOld: keepsOld)
+    setResolved(.layeredRevisions(spec, segments: segments))
+  }
+
   private static func diffsInPlace(_ texts: SideTexts) -> Bool {
     texts.old == nil || texts.new == nil
+  }
+
+  private nonisolated static func lineCount(of text: String?) -> Int {
+    guard let text else { return 0 }
+    var count = 1
+    for byte in text.utf8 where byte == 0x0A { count += 1 }
+    return count
+  }
+
+  private nonisolated static func wholeReplaceHunks(old: String?, new: String?) -> [LineHunk] {
+    let oldLines = lineCount(of: old)
+    let newLines = lineCount(of: new)
+    guard oldLines > 0 || newLines > 0 else { return [] }
+    return [LineHunk(old: 0..<oldLines, new: 0..<newLines)]
   }
 
   private func swapRevisions(
@@ -207,6 +263,6 @@ extension EditorDiff {
     setNewRevision(texts.new, keepsOld: keepsOld)
     let made = hunks(
       oldSide.isAbsent ? nil : old?.text, newRevisionSide.isAbsent ? nil : newRevision?.text)
-    resolved = .revisions(texts: texts, hunks: made, lineDiff: lineDiff)
+    setResolved(.revisions(texts: texts, hunks: made, lineDiff: lineDiff))
   }
 }

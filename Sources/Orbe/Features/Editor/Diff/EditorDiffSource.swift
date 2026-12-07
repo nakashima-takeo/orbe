@@ -65,9 +65,9 @@ extension EditorDiff {
     /// 新しい側は出どころの文書、古い側は文書の底ではない本文 `old`（無ければ nil）。並びは丸ごとの置き換え。
     case documentReplacing(old: String?)
     /// 3 層文書——古い側は HEAD（無ければ nil）、中間は index（無ければ nil：`DU`）、新しい側は出どころの文書。
-    case layeredDocument(head: String?, index: String?)
-    /// 3 層版——古い側は HEAD（無ければ nil）、中間は index、新しい側は作業ツリーの版（無ければ nil：`AD`・`MD`）。
-    case layeredRevisions(head: String?, index: String, worktree: String?)
+    case layeredDocument(LayeredDocument)
+    /// 3 層版——古い側は HEAD、中間は index、新しい側は作業ツリーの版（無ければ nil：`AD`・`MD` 等）。
+    case layeredRevisions(LayeredRevisions)
   }
 
   /// 出どころの変化。

@@ -27,8 +27,8 @@ final class EditorDiff {
   private var hiddenTop: RowPosition?
   /// 並列の古い側の面（並列で見せている間だけ）。
   var oldSurface: (any TextSurface)?
-  /// 解決済みの両側・3 層状態。2 層⇄3 層の遷移時に旧状態が残らないよう 1 箇所で排他管理する。
-  var resolved: ResolvedState = .none
+  /// 解決済みの両側・3 層状態。2 層⇄3 層の遷移時に旧状態が残らないよう `setResolved` 1 箇所で排他管理する。
+  private(set) var resolved: ResolvedState = .none
   /// 直近に `applyRows()` で面へ置いた並び計画（可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
   var appliedPlan: RowPlan?
   var content: Content = .loading
@@ -47,9 +47,10 @@ final class EditorDiff {
   private var newSource: String??
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
-  /// 裏で計算中の 2 層版行差分・3 層ステージ済み行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
+  /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
   var revisionsComputing: SideTexts?
   var stagedComputing: SideTexts?
+  var layeredRevisionsComputing: LayeredRevisions?
   var stagedHunksCache: (texts: SideTexts, hunks: [LineHunk])?
   /// 見せている側と並びが、出どころの今の材料に揃っていない。
   var pending = false
@@ -139,12 +140,22 @@ final class EditorDiff {
     dropOldSurface()
     surfacesChanged = true
     content = .loading
-    resolved = .none
+    setResolved(.none)
     appliedPlan = nil
-    dropMiddle()
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     follow(document)
+  }
+
+  /// 解決状態を切り替え、中間文書（`middle`）と 3 層ステージ済みハンクキャッシュの寿命を揃える。
+  func setResolved(_ next: ResolvedState) {
+    resolved = next
+    if let index = next.layeredIndex {
+      if middleSource != index { dropMiddle() }
+    } else {
+      dropMiddle()
+      stagedHunksCache = nil
+    }
   }
 
   // MARK: - 見せる
@@ -217,7 +228,8 @@ final class EditorDiff {
   private var needsTextEditRefresh: Bool {
     switch resolved {
     case .documentReplacing: true
-    case .layeredDocument(_, let index, _): index == nil
+    case .layeredDocument(_, let index, _, let unstagedReplaces):
+      index == nil || unstagedReplaces
     default: false
     }
   }
@@ -250,13 +262,7 @@ final class EditorDiff {
 
   /// 重なりがあるときだけ呼ぶ、中間（`index` 版）の遅延生成。`index` 本文が変わるまで使い回す。
   func ensureMiddle() -> RevisionDocument? {
-    let indexText: String? =
-      switch resolved {
-      case .layeredDocument(_, let index, _): index
-      case .layeredRevisions(_, let index, _, _): index
-      default: nil
-      }
-    guard let indexText else { return nil }
+    guard let indexText = resolved.layeredIndex else { return nil }
     if let middle, middleSource == indexText { return middle }
     let revision = RevisionDocument(text: indexText, name: id.url, registry: surfaces.registry)
     revision.onRolesChange = { [weak self] ranges in
