@@ -99,17 +99,21 @@ extension WindowController {
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
     let ws = workspaces[index]
+    struct HarnessClosureItem {
+      let body: HarnessTabBody
+      let title: String?
+      let rootPath: String?
+    }
     let removedId = ws.id
     let removedRoot = ws.rootPath
-    let harnessClosures: [(body: HarnessTabBody, title: String?, rootPath: String?)] = ws.tabs
-      .compactMap { tab in
-        guard let body = tab.harnessBody else { return nil }
-        return (
-          body,
-          body.closureTitle(explicitTitle: tab.explicitTitle),
-          body.closureWorkspaceRootPath(workspaceId: removedId, rootPath: removedRoot)
-        )
-      }
+    let harnessClosures: [HarnessClosureItem] = ws.tabs.compactMap { tab in
+      guard let body = tab.harnessBody else { return nil }
+      return HarnessClosureItem(
+        body: body,
+        title: body.closureTitle(explicitTitle: tab.explicitTitle),
+        rootPath: body.closureWorkspaceRootPath(workspaceId: removedId, rootPath: removedRoot)
+      )
+    }
     let outcome = store.closeWorkspace(index, origin: origin)
     guard outcome != .invalid else { return }
     if !harnessClosures.isEmpty {
