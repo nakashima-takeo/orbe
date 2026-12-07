@@ -23,18 +23,21 @@ extension EditorDiffList {
       self.revealing = nil
     }
     let wanted = Set(wanted)
-    var released: [EditorDiff] = []
     for (key, diff) in prepared where !wanted.contains(key) {
       prepared[key] = nil
       unsettled.insert(key)
-      released.append(diff)
-    }
-    if !released.isEmpty {
-      DispatchQueue.main.async { [weak self] in
-        for diff in released { self?.detach(diff) }
-      }
+      pendingDetach.append(diff)
     }
     schedulePreparing()
+  }
+
+  /// 手放しを保留している差分を同期で後始末する（区画の置き直しを終えた外側と `close()` で呼ぶ）。
+  func drainPendingDetach() {
+    while !pendingDetach.isEmpty {
+      let released = pendingDetach
+      pendingDetach = []
+      for diff in released { detach(diff) }
+    }
   }
 
   /// 見えている区画がみな用意済みになるまで、見えている区画を今用意し、見えていた区画を返す（用意した区画が見積もりの高さより

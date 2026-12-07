@@ -67,6 +67,8 @@ final class EditorDiffList {
   var needsCommit = false
   /// 用意している区画のほかに、次に置き直す区画（手放した・畳んだ・開いた区画）。
   var unsettled: Set<EditorDiff.Key> = []
+  /// 区画の置き直し後に同期で後始末する差分（→ `drainPendingDetach`）。
+  var pendingDetach: [EditorDiff] = []
   /// 面を借りている文書の並び（返すまで持つ。→ `commitSections`）。
   var lenders: [ObjectIdentifier: DocumentStack] = [:]
   /// 一覧で、返すときに一覧の中で見せていた所を添える文書（見出しの「ファイルを開く」を押した区画の文書）。
@@ -182,9 +184,17 @@ final class EditorDiffList {
     for diff in prepared.values { diff.dismiss() }
   }
 
-  /// 手放す——見せるのをやめ、用意している差分 1 つを全部手放し、面の並びを閉じる。
+  /// 手放す——pane 向けの通知を解き、見せるのをやめ、用意している差分 1 つを全部手放し、面の並びを閉じる。
   func close() {
+    onChange = nil
+    onFocusChange = nil
+    onConfirm = nil
+    onHeaderPress = nil
+    onDividerDrag = nil
+    onDividerReset = nil
+    headerFacts = nil
     dismiss()
+    drainPendingDetach()
     setWatching(false)
     let released = Array(prepared.values)
     prepared = [:]

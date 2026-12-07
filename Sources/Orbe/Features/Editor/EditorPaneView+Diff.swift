@@ -129,7 +129,7 @@ extension EditorPaneView {
     guard let group else { return }
     try group.editor.openDiff(key, keeping: list)
     revealRow(of: key)
-    if diffAwaitingRow != nil, !key.kind.isPullRequest, !scm.changesArePending {
+    if diffAwaitingRow != nil, !key.kind.isPullRequest {
       scm.select(nil)
     }
   }

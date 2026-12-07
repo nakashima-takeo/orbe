@@ -161,4 +161,23 @@ extension SourceControlPaneTests {
     hosted.pane.shell.toggleItemList()
     XCTAssertEqual(itemList.selection, AnyHashable(DiffListID.allChanges))
   }
+
+  /// 区分の一覧を表示中に変更ファイルの一覧（⌘P）を開いている状態で別戻り先の個別 diff を開いても、破棄される旧一覧からの
+  /// 再入で変更ファイルの一覧が誤って閉じられない。
+  func testOpeningADiffWithDifferentReturnListKeepsChangedFilesListOpen() throws {
+    let hosted = try changedFilesHost()
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "前提: ステージ済みの一覧")
+    closeSidebar(hosted)
+    hosted.pane.shell.toggleItemList()
+    XCTAssertTrue(hosted.pane.itemList.isOpen, "前提: 変更ファイルの一覧が開いている")
+
+    let other = EditorDiff.Key(root: hosted.repo.root, path: "a.txt", kind: .workingTree)
+    try hosted.pane.openDiff(other)
+    XCTAssertEqual(hosted.pane.diff?.id, other, "別戻り先の個別 diff が開く")
+    XCTAssertNil(hosted.tab.group.editor.heldDiffList(on: .changes), "前の保持一覧は手放す")
+    XCTAssertTrue(hosted.pane.itemList.isOpen, "旧一覧の close による不整合再入で閉じない")
+    XCTAssertTrue(hosted.pane.focusIsInItemList, "焦点も一覧に残る")
+  }
 }

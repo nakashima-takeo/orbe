@@ -19,7 +19,10 @@ extension EditorDiffList {
       }
       batching -= 1
     }
-    if batching == 0 { onChange?() }
+    if batching == 0 {
+      drainPendingDetach()
+      onChange?()
+    }
   }
 
   /// 用意している区画と、置き直しを待つ区画（→ `unsettled`）を、配置とともに面の並びへ置き直し、キーの行き先を決め直す。

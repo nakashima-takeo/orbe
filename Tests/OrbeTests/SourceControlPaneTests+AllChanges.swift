@@ -206,6 +206,28 @@ extension SourceControlPaneTests {
     XCTAssertEqual(fresh.scm.selection, .section(.staged), "初回構築後に保留していた一覧行が選ばれる")
   }
 
+  /// status 再構築中（`changesArePending == true`）に行の無いファイルの `openDiff` を呼ぶと、古い選択が即座に外れ、
+  /// 構築完了後も残留しない。
+  func testRowlessOpenDiffWhileChangesArePendingClearsStaleSelection() throws {
+    let repo = try TempGitRepo()
+    try repo.write("clean.txt", "same\n")
+    XCTAssertTrue(repo.git(["add", "clean.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "clean"]).isSuccess)
+    try repo.write("dirty.txt", "changed\n")
+    let hosted = host(repo)
+    pumpMain(
+      until: { hosted.scm.selection == .allChanges && !hosted.scm.changesArePending },
+      "前提: 左列に「すべての変更」が選ばれている")
+
+    hosted.scm.statusDidChange()
+    XCTAssertTrue(hosted.scm.changesArePending, "前提: status 再構築中")
+    let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
+    try hosted.tab.group.openDiff(clean)
+    XCTAssertNil(hosted.scm.selection, "行の無いファイルを開いた時点で古い選択を外す")
+    pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了を待つ")
+    XCTAssertNil(hosted.scm.selection, "構築完了後も古い選択が残留しない")
+  }
+
   /// 区分の一覧の先頭の帯（`ScmListLead`）は、狭幅でも左のタイトル・件数と右寄せボタン群が重ならず枠内に収まる。
   func testScmListLeadNeverOverlapsLabelsAndButtonsAtNarrowWidths() {
     var entries: [String: GitStatus.Entry] = [:]
