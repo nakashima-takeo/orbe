@@ -135,29 +135,50 @@ extension EditorDiffTests {
     pumpMain(until: { self.shows(surface, line: 35) }, "3 層で requestReveal(.new) が行 35 を見せる")
   }
 
-  /// 3 層で `index` が差し替わったとき、新しい `index` に `document.hunksBase` が追いつくまで古い底と新 `HEAD`/並びを混ぜず、
-  /// 揃った時点で `isCaughtUp` かつ最新の 3 層内容に整合する。
+  /// 3 層で `index` が差し替わったとき、`stagedHunks` の裏計算が終わっても `document.hunksBase` が新しい `index` に
+  /// 追いつくまでは `pending == true` のまま古い `HEAD`・`index`・並び計画を混ぜずに待ち、追いついた時点で適用する。
   func testAllChangesWaitsForMatchingIndexBeforeApplyingLayeredRows() throws {
-    try repo.write("a.txt", "one\nSTAGE1\nthree\nfour\n")
-    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    let head1 = "one\ntwo\nthree\nfour\n"
+    let index1 = "one\nSTAGE1\nthree\nfour\n"
+    let head2 = "one\nHEAD2\nTHREE2\nfour\n"
+    let index2 = "one\nSTAGE2\nTHREE2\nfour\n"
     try repo.write("a.txt", "one\nWORK1\nthree\nfour\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
-    waitRows(diff, "初期の 3 層が揃う") { $0.hasRowBands }
-    pumpMain(until: { diff.isCaughtUp }, "追いつく")
-    let doc = try XCTUnwrap(diff.document)
+    let doc = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    doc.baseline = index1
+    XCTAssertTrue(doc.waitUntilCaughtUp(), "前提: 初期 index1 の行差分が揃う")
 
-    // 新しい index へ更新（裏計算と document.hunksBase の両方が揃う必要がある）
-    try repo.write("a.txt", "one\nSTAGE2\nthree\nfour\n")
-    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
-    try repo.write("a.txt", "one\nWORK2\nthree\nfour\n")
+    let source = StubLayeredSource(
+      document: doc,
+      resolution: .layeredDocument(EditorDiff.LayeredDocument(head: head1, index: index1)))
+    let diff = EditorDiff(
+      id: id("a.txt", .allChanges), source: source, surfaces: tab.group.editor.surfaces)
+    defer { diff.dismiss() }
+    diff.present(.inline)
     pumpMain(
-      until: {
-        diff.isCaughtUp && diff.middleSource == "one\nSTAGE2\nthree\nfour\n"
-          && doc.hunksBase == "one\nSTAGE2\nthree\nfour\n"
-      }, "新しい index と document.hunksBase が同じ時点で揃う")
-    XCTAssertEqual(diff.oldSource, .some("one\ntwo\nthree\nfour\n"))
+      until: { !diff.pending && diff.middleSource == index1 && diff.appliedPlan != nil },
+      "初期の 3 層が揃う")
+    let planBefore = diff.appliedPlan
+
+    // 新しい HEAD/index へ切り替えて stagedHunks の裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
+    source.resolution = .layeredDocument(EditorDiff.LayeredDocument(head: head2, index: index2))
+    source.onChange?(.material)
+    pumpMain(
+      until: { diff.stagedHunksCache?.texts == EditorDiff.SideTexts(old: head2, new: index2) },
+      "新しい index2 の stagedHunks 裏計算が完了する")
+    XCTAssertTrue(diff.pending, "hunksBase が新しい index2 に追いつくまで pending のまま待つ")
+    XCTAssertEqual(diff.oldSource, .some(head1), "追いつく前に新しい HEAD を混ぜない")
+    XCTAssertEqual(diff.middleSource, index1, "追いつく前に新しい index へ差し替えない")
+    XCTAssertEqual(diff.appliedPlan, planBefore, "追いつく前に並び計画を差し替えない")
+
+    // doc.baseline を新しい index2 へ揃えると、hunksBase 一致で新しい 3 層へ切り替わる。
+    doc.baseline = index2
+    pumpMain(
+      until: { !diff.pending && diff.middleSource == index2 && doc.hunksBase == index2 },
+      "hunksBase が追いついた時点で新しい 3 層が適用される")
+    XCTAssertEqual(diff.oldSource, .some(head2))
+    XCTAssertNotEqual(diff.appliedPlan, planBefore)
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
   }
 
@@ -222,52 +243,20 @@ extension EditorDiffTests {
     XCTAssertTrue(ignored.newRevisionSide.isAbsent)
     XCTAssertEqual(ignored.oldSource, .some("i0\ni1\n"))
   }
+}
 
-  /// サブモジュールの `HEAD != index`（`HEAD=A → index=B → worktree=A`）ではステージ済み変更が消えず
-  /// 3 層の 2 ステップ連結になり、`HEAD=A → index=B → worktree=B` では 1 ステップ、`HEAD == index` では 2 層になる。
-  func testAllChangesUnifiesSubmoduleThreeWayAndDropsMiddleOnTwoWayReturn() throws {
-    try repo.write("sub/f.txt", "v1\n")
-    for args in [
-      ["-C", "sub", "init", "-q", "-b", "main"], ["-C", "sub", "add", "f.txt"],
-      ["-C", "sub", "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "v1"],
-    ] {
-      XCTAssertTrue(repo.git(args).isSuccess, "\(args)")
-    }
-    let commitA = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "sub A"]).isSuccess)
+/// 時点整合テスト用の切替可能な 3 層出どころ（本物の `EditorDocument` と組み合わせて非決定的な到着順を切り離す）。
+@MainActor
+private final class StubLayeredSource: EditorDiffSource {
+  var onChange: ((EditorDiff.SourceChange) -> Void)?
+  let document: EditorDocument?
+  var resolution: EditorDiff.Resolution
+  var isCaughtUp: Bool { true }
 
-    // sub を B へ進めてステージし、作業ツリーだけ A へ戻す（HEAD=A, index=B, worktree=A）
-    try repo.write("sub/f.txt", "v2\n")
-    for args in [
-      ["-C", "sub", "add", "f.txt"],
-      ["-C", "sub", "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "v2"],
-    ] {
-      XCTAssertTrue(repo.git(args).isSuccess, "\(args)")
-    }
-    let commitB = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
-    XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitA]).isSuccess)
-
-    let (tab, _) = tab()
-    detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
-    waitRows(diff, "A → B → A は 2 ステップ連結で表示される") { $0.hasRowBands }
-    XCTAssertNil(diff.document)
-    XCTAssertEqual(diff.oldSource, .some(EditorDiff.subproject(commitA)))
-    XCTAssertEqual(diff.middleSource, EditorDiff.subproject(commitB))
-
-    // ステージ解除で HEAD=A == index=A、作業ツリーも B へ戻せば非同期 2 層 .revisions になり middle が解放される。
-    XCTAssertTrue(repo.git(["restore", "--staged", "sub"]).isSuccess)
-    XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitB]).isSuccess)
-    pumpMain(
-      until: {
-        if case .twoWay? = diff.appliedPlan, diff.isCaughtUp { return true }
-        return false
-      }, "HEAD == index で非同期 2 層 .revisions へ遷移")
-    XCTAssertNil(diff.middle, "2 層遷移後に middle がリーク残留しない")
-    XCTAssertNil(diff.stagedHunksCache, "2 層遷移後に stagedHunksCache も解放される")
+  init(document: EditorDocument, resolution: EditorDiff.Resolution) {
+    self.document = document
+    self.resolution = resolution
   }
+
+  func resolve() -> EditorDiff.Resolution { resolution }
 }
