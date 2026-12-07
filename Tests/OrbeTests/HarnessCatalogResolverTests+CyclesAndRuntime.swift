@@ -268,7 +268,7 @@ extension HarnessCatalogResolverTests {
     let activeByName = Dictionary(uniqueKeysWithValues: active.full.roles.map { ($0.name, $0) })
     XCTAssertEqual(activeByName["a"]?.diagnostics.first?.code, .roleCycle(["a", "b", "a"]))
     XCTAssertEqual(activeByName["b"]?.diagnostics.first?.code, .roleCycle(["a", "b", "a"]))
-    XCTAssertEqual(activeByName["c"]?.diagnostics.first?.code, .roleCycle(["c", "b", "c"]))
+    XCTAssertEqual(activeByName["c"]?.diagnostics.first?.code, .roleCycle(["b", "c", "b"]))
 
     // 長さ 3（a -> b -> c -> a）と長さ 2（b -> d -> b）の合体 SCC: b/d は長さ 2 を受ける。
     let mixedLength = [

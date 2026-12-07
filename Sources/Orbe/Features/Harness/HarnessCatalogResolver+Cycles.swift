@@ -243,6 +243,7 @@ extension HarnessCatalogResolver {
 
   private struct CycleSearchWorkspace {
     let scc: [RoleNode]
+    let safeLabels: [String]
     let indexOf: [RoleNode: Int]
     let adj: [[Int]]
     var seenGen: [Int]
@@ -253,6 +254,7 @@ extension HarnessCatalogResolver {
 
     init(scc: [RoleNode], edges: [RoleNode: [RoleNode]]) {
       self.scc = scc
+      self.safeLabels = scc.map { HarnessCatalogDiagnostic.safeLabel($0.name) }
       let count = scc.count
       var indexOf: [RoleNode: Int] = [:]
       indexOf.reserveCapacity(count)
@@ -308,13 +310,16 @@ extension HarnessCatalogResolver {
       let key = Self.canonicalRotation(ring)
       if let cached = byCanonicalKey[key] { return cached }
       var names: [String] = []
-      names.reserveCapacity(ring.count + 1)
-      for idx in ring {
+      var labels: [String] = []
+      names.reserveCapacity(key.count + 1)
+      labels.reserveCapacity(key.count + 1)
+      for idx in key {
         names.append(scc[idx].name)
+        labels.append(safeLabels[idx])
       }
-      names.append(scc[ring[0]].name)
-      let formatted = names.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
-      let entry = FormattedCycle(names: names, formatted: formatted)
+      names.append(scc[key[0]].name)
+      labels.append(safeLabels[key[0]])
+      let entry = FormattedCycle(names: names, formatted: labels.joined(separator: " → "))
       byCanonicalKey[key] = entry
       return entry
     }
