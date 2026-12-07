@@ -203,7 +203,7 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertNil(try wc.harnessConversationStore.loadConversation(id: wsConvId.uuidString).closure)
   }
 
-  /// 閉鎖時（タブ閉鎖・workspace 削除）の `workspace_root_path` は `workspace_id` 一致確認済みかつ非空のときのみ更新する。
+  /// 閉鎖時（タブ閉鎖・workspace 削除）の `workspace_root_path` は DB 上の `workspace_id` 一致かつ非空のときのみ更新する。
   func testClosureWorkspaceRootPathUpdatesOnlyWhenWorkspaceIdMatches() throws {
     let ws1Id = UUID()
     let ws2Id = UUID()
@@ -253,13 +253,13 @@ extension HarnessTerminationAndCloseGateTests {
 
     XCTAssertEqual(
       try wc.harnessConversationStore.loadConversation(id: matchTab.uuidString).workspaceRootPath,
-      "/new-root-1", "workspace_id 一致確認済みは閉鎖元 rootPath へ更新")
+      "/new-root-1", "workspace_id 一致時は閉鎖元 rootPath へ更新")
     XCTAssertEqual(
       try wc.harnessConversationStore.loadConversation(id: foreignTab.uuidString).workspaceRootPath,
       "/foreign-1", "異 workspace_id は既存 workspace_root_path を保持")
     XCTAssertEqual(
       try wc.harnessConversationStore.loadConversation(id: dormantTab.uuidString).workspaceRootPath,
-      "/dormant-1", "未読込の休眠タブ閉鎖は既存 workspace_root_path を保持")
+      "/new-root-1", "休眠タブ閉鎖でも DB 上の workspace_id 一致時は閉鎖元 rootPath へ更新")
 
     // ws2: 両タブを選択して再結合したうえで workspace ごと削除。
     wc.switchWorkspace(to: 1)
@@ -268,7 +268,7 @@ extension HarnessTerminationAndCloseGateTests {
 
     XCTAssertEqual(
       try wc.harnessConversationStore.loadConversation(id: matchWs.uuidString).workspaceRootPath,
-      "/new-root-2", "WS 削除でも workspace_id 一致確認済みのみ更新")
+      "/new-root-2", "WS 削除でも workspace_id 一致時のみ更新")
     XCTAssertEqual(
       try wc.harnessConversationStore.loadConversation(id: foreignWs.uuidString).workspaceRootPath,
       "/foreign-2", "WS 削除でも異 workspace_id は既存値を保持")

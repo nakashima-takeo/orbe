@@ -111,9 +111,8 @@ extension WindowController {
     guard !isTerminatingHarness else { return }
     if statusModel.editingIndex != nil { endTabRename() }
     let ws = store.workspaceIndex(of: tab).map { workspaces[$0] }
-    let rootPath = ws.flatMap {
-      tab.harnessBody?.closureWorkspaceRootPath(workspaceId: $0.id, rootPath: $0.rootPath)
-    }
+    let workspaceId = ws?.id
+    let rootPath = ws.flatMap { $0.rootPath.isEmpty ? nil : $0.rootPath }
     let closureTitle = tab.harnessBody?.closureTitle(explicitTitle: tab.explicitTitle)
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
@@ -123,7 +122,8 @@ extension WindowController {
         harnessHubRegistry.beginShutdown(
           conversationId: body.conversationId.uuidString,
           closure: HarnessConversationClosure(origin: origin.sessionLogOrigin, title: closureTitle),
-          workspaceRootPath: rootPath
+          workspaceRootPath: rootPath,
+          matchingWorkspaceId: workspaceId
         )
       }
     }

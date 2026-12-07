@@ -102,16 +102,14 @@ extension WindowController {
     struct HarnessClosureItem {
       let body: HarnessTabBody
       let title: String?
-      let rootPath: String?
     }
     let removedId = ws.id
-    let removedRoot = ws.rootPath
+    let removedRoot = ws.rootPath.isEmpty ? nil : ws.rootPath
     let harnessClosures: [HarnessClosureItem] = ws.tabs.compactMap { tab in
       guard let body = tab.harnessBody else { return nil }
       return HarnessClosureItem(
         body: body,
-        title: body.closureTitle(explicitTitle: tab.explicitTitle),
-        rootPath: body.closureWorkspaceRootPath(workspaceId: removedId, rootPath: removedRoot)
+        title: body.closureTitle(explicitTitle: tab.explicitTitle)
       )
     }
     let outcome = store.closeWorkspace(index, origin: origin)
@@ -124,7 +122,8 @@ extension WindowController {
             conversationId: item.body.conversationId.uuidString,
             closure: HarnessConversationClosure(
               origin: origin.sessionLogOrigin, title: item.title),
-            workspaceRootPath: item.rootPath
+            workspaceRootPath: removedRoot,
+            matchingWorkspaceId: removedId
           )
         }
       }

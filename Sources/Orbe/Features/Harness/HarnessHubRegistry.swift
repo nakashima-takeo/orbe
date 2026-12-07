@@ -233,7 +233,8 @@ final class HarnessHubRegistry {
     id: String,
     hub: HarnessHub,
     closure: HarnessConversationClosure?,
-    workspaceRootPath: String?
+    workspaceRootPath: String?,
+    matchingWorkspaceId: UUID? = nil
   ) {
     guard let closure, hub.isMaterialized, !hub.didRecordClosure else { return }
     let targetStore = hub.store ?? store
@@ -242,6 +243,7 @@ final class HarnessHubRegistry {
       id: id,
       closure: closure,
       workspaceRootPath: workspaceRootPath,
+      matchingWorkspaceId: matchingWorkspaceId,
       onlyIfOpen: onlyIfOpen
     ) == true {
       hub.didRecordClosure = true

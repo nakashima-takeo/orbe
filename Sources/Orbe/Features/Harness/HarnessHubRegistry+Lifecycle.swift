@@ -36,7 +36,8 @@ extension HarnessHubRegistry {
   func beginShutdown(
     conversationId: String,
     closure: HarnessConversationClosure? = nil,
-    workspaceRootPath: String? = nil
+    workspaceRootPath: String? = nil,
+    matchingWorkspaceId: UUID? = nil
   ) -> Task<Void, Never>? {
     guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
     else {
@@ -48,6 +49,7 @@ extension HarnessHubRegistry {
           id: canonicalId,
           closure: closure,
           workspaceRootPath: workspaceRootPath,
+          matchingWorkspaceId: matchingWorkspaceId,
           onlyIfOpen: true
         )
       }
@@ -72,7 +74,8 @@ extension HarnessHubRegistry {
         id: canonicalId,
         hub: hub,
         closure: closure,
-        workspaceRootPath: workspaceRootPath
+        workspaceRootPath: workspaceRootPath,
+        matchingWorkspaceId: matchingWorkspaceId
       )
     }
 
@@ -107,12 +110,14 @@ extension HarnessHubRegistry {
   func shutdown(
     conversationId: String,
     closure: HarnessConversationClosure? = nil,
-    workspaceRootPath: String? = nil
+    workspaceRootPath: String? = nil,
+    matchingWorkspaceId: UUID? = nil
   ) async {
     if let waitTask = beginShutdown(
       conversationId: conversationId,
       closure: closure,
-      workspaceRootPath: workspaceRootPath
+      workspaceRootPath: workspaceRootPath,
+      matchingWorkspaceId: matchingWorkspaceId
     ) {
       await waitTask.value
     }
