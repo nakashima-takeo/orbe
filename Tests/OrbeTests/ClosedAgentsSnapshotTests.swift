@@ -44,4 +44,56 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
       ClosedAgentsSnapshot.items(events: events, present: [], rootPath: "/nowhere").isEmpty,
       "一致する workspace が無ければ空")
   }
+
+  /// 端末ログとハーネス会話 DB の閉鎖済み会話を `closedAt` 降順で統合し、
+  /// `workspaceId` または `workspaceRootPath` 一致で抽出し、`openConversationIds` を除外し、
+  /// `closure.title ?? summary.title` と日英 `agentLabel` を返す。
+  func testMergesTerminalAndHarnessClosedConversationsWithWorkspaceMatchAndExclusions() {
+    let wsId = UUID()
+    let idMatch = UUID()
+    let rootMatch = UUID()
+    let alreadyOpen = UUID()
+    let otherWS = UUID()
+    let unclosed = UUID()
+
+    let events = [
+      event("term-1", at: 0),
+      event("term-1", at: 20, closed: .gesture, title: "端末作業"),
+    ]
+    func summary(
+      _ id: UUID, ws: UUID, root: String, title: String, kind: HarnessAgentKind = .codex,
+      closedAt: TimeInterval?, closureTitle: String? = nil
+    ) -> HarnessConversationSummary {
+      HarnessConversationSummary(
+        id: id.uuidString, cwd: root + "/sub", workspaceId: ws, workspaceRootPath: root,
+        title: title, rootKind: kind, rootModel: nil, createdAt: base, updatedAt: base,
+        closure: closedAt.map {
+          HarnessConversationClosure(
+            closedAt: base.addingTimeInterval($0), origin: .gesture, title: closureTitle)
+        })
+    }
+
+    let summaries = [
+      summary(idMatch, ws: wsId, root: "/moved", title: "移動後会話", closedAt: 30),
+      summary(
+        rootMatch, ws: UUID(), root: "/repo", title: "元名", kind: .claude, closedAt: 10,
+        closureTitle: "閉鎖名"),
+      summary(alreadyOpen, ws: wsId, root: "/repo", title: "開中", closedAt: 40),
+      summary(otherWS, ws: UUID(), root: "/other", title: "別WS", closedAt: 50),
+      summary(unclosed, ws: wsId, root: "/repo", title: "未閉鎖", closedAt: nil),
+    ]
+    let items = ClosedAgentsSnapshot.items(
+      events: events, present: [], closedConversations: summaries,
+      openConversationIds: [alreadyOpen.uuidString], workspaceId: wsId, rootPath: "/repo")
+
+    XCTAssertEqual(
+      items.map(\.anchorKey),
+      ["harness:\(idMatch.uuidString)", "terminal:term-1", "harness:\(rootMatch.uuidString)"],
+      "closedAt 降順で統合し、開中・別 WS・未閉鎖を除外する")
+    XCTAssertEqual(items.map(\.title), ["移動後会話", "端末作業", "閉鎖名"])
+    XCTAssertEqual(
+      items[0].agentLabel(l10n: LocalizationStore(language: .ja)), "ハーネス · codex")
+    XCTAssertEqual(
+      items[0].agentLabel(l10n: LocalizationStore(language: .en)), "Harness · codex")
+  }
 }

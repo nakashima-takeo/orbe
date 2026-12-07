@@ -69,4 +69,24 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     m.render.onEscape()
     XCTAssertTrue(dismissed)
   }
+
+  /// 同一 UUID 文字列を持つ端末項目とハーネス項目が混在しても `anchorKey`（`terminal:` / `harness:`）で
+  /// 名前空間衝突せず選択追跡・復元ができる。
+  func testAnchorKeyAvoidsNamespaceCollisionBetweenTerminalAndHarnessWithSameUUID() {
+    let shared = UUID()
+    let termItem = ClosedAgentItem(
+      kind: .terminal(sessionId: shared.uuidString, command: "claude"), cwd: "/repo",
+      rootPath: "/repo", title: "端末", closedAt: base.addingTimeInterval(20), origin: .gesture)
+    let harnessItem = ClosedAgentItem(
+      kind: .harness(conversationId: shared, rootKind: .claude), cwd: "/repo",
+      rootPath: "/repo", title: "ハーネス会話", closedAt: base.addingTimeInterval(10), origin: .gesture)
+
+    let (m, restored) = model([termItem, harnessItem])
+    m.render.selected = 1  // harnessItem
+    m.setItems([item("newer", at: 30), termItem, harnessItem])
+    XCTAssertEqual(m.render.selected, 2, "同一 UUID でも terminal 側へ吸い込まれず harness 側を追跡する")
+
+    m.activate()
+    XCTAssertEqual(restored(), ["harness:\(shared.uuidString)"])
+  }
 }
