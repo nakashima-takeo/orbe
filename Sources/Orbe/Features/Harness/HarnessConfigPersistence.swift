@@ -1,6 +1,6 @@
 import Foundation
 
-/// ハーネス設定 DB（リポジトリ信頼・役割割当）の永続入口。
+/// ハーネス設定 DB（リポジトリ信頼・役割割当・ローカル指示・チーム共有方針）の永続入口。
 /// state の `harness/config/` フォルダの SQLite DB（`StateDatabase`、`user_version = 1`）を開く。
 enum HarnessConfigPersistence {
   static let version: Int32 = 1
@@ -68,6 +68,8 @@ enum HarnessConfigPersistence {
       HarnessCatalogIdentifier.isValidSkillName(name)
     case .role:
       HarnessCatalogIdentifier.isValidRoleName(name)
+    case .instructionFile:
+      HarnessSharedInstructionFile(rawValue: name) != nil
     }
   }
 
@@ -92,6 +94,7 @@ enum HarnessConfigPersistence {
 enum HarnessTrustTargetKind: String, Codable, Equatable, Hashable, Sendable {
   case skill
   case role
+  case instructionFile = "instruction_file"
 }
 
 struct HarnessTrustKey: Equatable, Hashable, Sendable {
@@ -168,6 +171,23 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   let trustRecords: [HarnessTrustKey: HarnessTrustRecord]
   let globalRoleAssignments: [String: HarnessRoleAssignment]
   let workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]]
+  let instructions: HarnessConfigInstructionState
+
+  init(
+    isAvailable: Bool,
+    unavailableReason: String?,
+    trustRecords: [HarnessTrustKey: HarnessTrustRecord],
+    globalRoleAssignments: [String: HarnessRoleAssignment],
+    workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]],
+    instructions: HarnessConfigInstructionState = .empty
+  ) {
+    self.isAvailable = isAvailable
+    self.unavailableReason = unavailableReason
+    self.trustRecords = trustRecords
+    self.globalRoleAssignments = globalRoleAssignments
+    self.workspaceRoleAssignments = workspaceRoleAssignments
+    self.instructions = instructions
+  }
 
   static func unavailable(reason: String? = nil) -> HarnessConfigSnapshot {
     HarnessConfigSnapshot(
@@ -175,7 +195,8 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       unavailableReason: reason,
       trustRecords: [:],
       globalRoleAssignments: [:],
-      workspaceRoleAssignments: [:]
+      workspaceRoleAssignments: [:],
+      instructions: .empty
     )
   }
 
@@ -184,7 +205,8 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
     unavailableReason: nil,
     trustRecords: [:],
     globalRoleAssignments: [:],
-    workspaceRoleAssignments: [:]
+    workspaceRoleAssignments: [:],
+    instructions: .empty
   )
 
   func trustedDigest(
@@ -208,6 +230,33 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       workspace: workspaceRoleAssignments
     )
   }
+
+  func instruction(scope: HarnessInstructionScope) -> String? {
+    guard isAvailable else { return nil }
+    switch scope {
+    case .global:
+      return instructions.globalInstruction
+    case .repository(let commonDir):
+      return instructions.repositoryInstructions[commonDir]
+    case .workspace(let workspaceId):
+      return instructions.workspaceInstructions[workspaceId]
+    }
+  }
+
+  func resolveSharedInstructionPolicy(
+    file: HarnessSharedInstructionFile,
+    agent: HarnessAgentKind,
+    commonDir: HarnessGitCommonDir?
+  ) -> HarnessResolvedSharedPolicy {
+    guard isAvailable else { return .defaultPolicy }
+    return HarnessResolvedSharedPolicy.resolve(
+      file: file,
+      agent: agent,
+      commonDir: commonDir,
+      global: instructions.globalSharedPolicies,
+      repository: instructions.repositorySharedPolicies
+    )
+  }
 }
 
 enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
@@ -216,6 +265,8 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case invalidRoleName(String)
   case invalidDigest(String)
   case invalidModel(String)
+  case instructionTooLarge(maxBytes: Int)
+  case invalidInstructionContent(String)
   case operationFailed(String)
 
   var errorDescription: String? {
@@ -230,6 +281,10 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
       "SHA-256 ダイジェストの形式が不正です。"
     case .invalidModel:
       "モデル名の形式が不正です。"
+    case .instructionTooLarge(let maxBytes):
+      "指示本文のサイズが上限（\(maxBytes) バイト）を超えています。"
+    case .invalidInstructionContent(let detail):
+      "指示本文の内容が不正です: \(detail)"
     case .operationFailed(let detail):
       "設定データベースの操作に失敗しました: \(detail)"
     }

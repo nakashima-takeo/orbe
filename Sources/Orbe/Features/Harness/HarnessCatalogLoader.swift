@@ -22,7 +22,7 @@ enum HarnessCatalogLoader {
     let diagnostics: [HarnessCatalogLayerDiagnostic]
   }
 
-  private struct LayerLoadResult {
+  struct LayerLoadResult {
     var skills: [HarnessRawSkillEntry] = []
     var roles: [HarnessRawRoleEntry] = []
     var skillsIncomplete = false
@@ -106,6 +106,9 @@ enum HarnessCatalogLoader {
 
   private static func loadUserLayer(userRoot: URL) -> LayerLoadResult {
     let rootPath = userRoot.path
+    guard HarnessInstructionText.isValidUserRoot(userRoot) else {
+      return failedLayer(source: .user, path: rootPath, failure: .unreadable)
+    }
     switch HarnessFileConfinement.openUserDirectory(path: rootPath) {
     case .absent:
       return LayerLoadResult()
@@ -189,19 +192,6 @@ enum HarnessCatalogLoader {
           source: source, kind: .roles, path: rolesPath, diagnostic: .fromConfinement(failure)))
     }
     return result
-  }
-
-  private static func failedLayer(
-    source: HarnessRoleSource, path: String, failure: HarnessFileConfinement.Failure
-  ) -> LayerLoadResult {
-    LayerLoadResult(
-      skillsIncomplete: true,
-      rolesIncomplete: true,
-      diagnostics: [
-        HarnessCatalogLayerDiagnostic(
-          source: source, kind: .root, path: path, diagnostic: .fromConfinement(failure))
-      ]
-    )
   }
 
   private static func loadSkills(

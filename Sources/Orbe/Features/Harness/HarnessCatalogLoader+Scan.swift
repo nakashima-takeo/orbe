@@ -2,6 +2,19 @@ import Darwin
 import Foundation
 
 extension HarnessCatalogLoader {
+  static func failedLayer(
+    source: HarnessRoleSource, path: String, failure: HarnessFileConfinement.Failure
+  ) -> LayerLoadResult {
+    LayerLoadResult(
+      skillsIncomplete: true,
+      rolesIncomplete: true,
+      diagnostics: [
+        HarnessCatalogLayerDiagnostic(
+          source: source, kind: .root, path: path, diagnostic: .fromConfinement(failure))
+      ]
+    )
+  }
+
   /// 生エントリ上限（4,096 件）で即打ち切り、候補は生 UTF-8 バイト列辞書順で先頭 512 件のみ保持する。
   static func scanContainer(
     dirFd: Int32, containerPath: String, source: HarnessRoleSource, kind: HarnessCatalogLayerKind
