@@ -4,7 +4,9 @@ import AppKit
 /// キー K のタブの所属」で引く（表を持たない——連の隣接は `SessionStore` が保証する）。
 extension WindowController {
   /// `ws` の中で連のキーが `key` のタブ（`excluding` を除く）のうち、左端のもの。無ければ nil。
-  func leadingTab(ofKey key: String, in ws: Workspace, excluding: TerminalTab? = nil) -> TerminalTab? {
+  func leadingTab(ofKey key: String, in ws: Workspace, excluding: TerminalTab? = nil)
+    -> TerminalTab?
+  {
     ws.tabs.first { $0 !== excluding && $0.groupKey == key }
   }
 
