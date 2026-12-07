@@ -85,7 +85,7 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(harnessTab.reportedTitle, "更新後")
   }
 
-  private func writeSingleWorkspace(dir: String, tabs: [TabState]) throws {
+  func writeSingleWorkspace(dir: String, tabs: [TabState]) throws {
     try writeWorkspaces(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -219,8 +219,10 @@ extension HarnessTabRestoreTests {
 
     let closedGate = AsyncGate()
     let closedStarted = LockedBox(false)
+    let closedReturned = LockedBox(false)
     let termGate = AsyncGate()
     let termStarted = LockedBox(false)
+    let termReturned = LockedBox(false)
 
     try writeSingleWorkspace(
       dir: dir,
@@ -236,9 +238,11 @@ extension HarnessTabRestoreTests {
       if saved.id == closedId.uuidString {
         closedStarted.set(true)
         _ = await closedGate.wait(resumeOnCancel: false)
+        closedReturned.set(true)
       } else {
         termStarted.set(true)
         _ = await termGate.wait(resumeOnCancel: false)
+        termReturned.set(true)
       }
       return hub
     }
@@ -252,23 +256,27 @@ extension HarnessTabRestoreTests {
     let closedTab = wc.current.tabs[0]
     pumpMain(until: { closedStarted.get() }, "閉鎖レース用 connector 到達")
     wc.closeTab(closedTab, origin: .controlAPI)
-    closedGate.release()
-    pumpMain(
-      until: { !wc.harnessHubRegistry.openConversationIds.contains(closedId.uuidString) },
-      "閉鎖後に遅着した hub の回収")
-    if case .live = closedTab.harnessBody?.binding {
-      XCTFail("閉鎖済みタブへ遅着 hub をアタッチしない")
-    }
+    assertLateHubDiscarded(
+      tab: closedTab, id: closedId, gate: closedGate, returned: closedReturned, in: wc)
 
     let termTab = wc.current.tabs[0]
     pumpMain(until: { termStarted.get() }, "終了レース用 connector 到達")
     wc.beginTerminationGuard()
-    termGate.release()
+    assertLateHubDiscarded(
+      tab: termTab, id: termId, gate: termGate, returned: termReturned, in: wc)
+  }
+
+  private func assertLateHubDiscarded(
+    tab: WorkspaceTab, id: UUID, gate: AsyncGate, returned: LockedBox<Bool>,
+    in wc: WindowController
+  ) {
+    gate.release()
+    pumpMain(until: { returned.get() }, "遅着 connector 復帰")
+    nextTurn()
     pumpMain(
-      until: { !wc.harnessHubRegistry.openConversationIds.contains(termId.uuidString) },
-      "終了確定後に遅着した hub の回収")
-    if case .live = termTab.harnessBody?.binding {
-      XCTFail("終了確定後に遅着 hub をアタッチしない")
-    }
+      until: { !wc.harnessHubRegistry.openConversationIds.contains(id.uuidString) },
+      "遅着 hub の回収")
+    if case .live = tab.harnessBody?.binding { XCTFail("遅着 hub をアタッチしない") }
+    XCTAssertNil(tab.harnessBody?.resumeTask)
   }
 }

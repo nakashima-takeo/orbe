@@ -45,7 +45,7 @@ extension WorkspacePersistenceTests {
       ]}]}
       """
     let loaded = try XCTUnwrap(try loadRawJSON(json))
-    XCTAssertEqual(loaded.version, 5)
+    XCTAssertEqual(loaded.version, WorkspacePersistence.version)
     XCTAssertEqual(
       loaded.workspaces[0].tabs,
       [
@@ -112,7 +112,7 @@ extension WorkspacePersistenceTests {
     let json = makeV4MigrationJSON(wsId: wsId, homeId: homeId, widgetKind: widget.rawValue)
 
     let loaded = try XCTUnwrap(try loadRawJSON(json))
-    XCTAssertEqual(loaded.version, 5)
+    XCTAssertEqual(loaded.version, WorkspacePersistence.version)
     XCTAssertEqual(loaded.activeWorkspace, 1)
     XCTAssertEqual(loaded.windowSize, WindowSize(width: 1280, height: 800))
     XCTAssertEqual(loaded.homeWorkspaceId, homeId)
@@ -202,5 +202,38 @@ extension WorkspacePersistenceTests {
       XCTAssertNil(try loadRawJSON(raw), "v4 の不正混入タブは拒否される: \(tab)")
       XCTAssertEqual(try quarantineFiles().count, 1, "原本が退避される: \(tab)")
     }
+  }
+
+  /// `loadOutcome()` は不在・空構成（`.absentOrEmpty`）と読込不能・破損・厳格拒否・非互換版（`.unusable`）を区別する。
+  func testLoadOutcomeDistinguishesLoadedAbsentEmptyAndUnusable() throws {
+    let url = try workspacesFile()
+    try? FileManager.default.removeItem(at: url)
+    XCTAssertEqual(WorkspacePersistence.loadOutcome(), .absentOrEmpty)
+    XCTAssertTrue(try quarantineFiles().isEmpty)
+
+    let emptyJSON =
+      #"{"version":\#(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[]}"#
+    try Data(emptyJSON.utf8).write(to: url)
+    XCTAssertEqual(WorkspacePersistence.loadOutcome(), .absentOrEmpty)
+    XCTAssertTrue(try quarantineFiles().isEmpty, "空 workspaces は退避しない")
+
+    let unusableCases: [(label: String, json: String)] = [
+      ("破損 JSON", "{broken"),
+      ("v5 厳格デコード拒否", v5JSON(tab: #"{"cwd":"/repo"}"#)),
+      ("非互換バージョン", #"{"version":99,"activeWorkspace":0,"workspaces":[]}"#),
+    ]
+    for item in unusableCases {
+      for existing in try quarantineFiles() { try? FileManager.default.removeItem(at: existing) }
+      try Data(item.json.utf8).write(to: url)
+      XCTAssertEqual(WorkspacePersistence.loadOutcome(), .unusable, item.label)
+      XCTAssertEqual(try quarantineFiles().count, 1, "\(item.label) は退避される")
+    }
+
+    let valid = v5JSON(tab: #"{"kind":"terminal","cwd":"/repo"}"#)
+    try Data(valid.utf8).write(to: url)
+    guard case .loaded(let file) = WorkspacePersistence.loadOutcome() else {
+      return XCTFail("有効な v5 は .loaded を返す")
+    }
+    XCTAssertEqual(file.workspaces.count, 1)
   }
 }

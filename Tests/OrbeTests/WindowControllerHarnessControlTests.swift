@@ -28,16 +28,20 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func restore(_ active: Int, _ workspaces: [WorkspaceState]) throws -> WindowController {
+  func restore(
+    _ active: Int,
+    _ workspaces: [WorkspaceState],
+    resumeConnector: WindowController.HarnessResumeConnector? = nil
+  ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let window = OrbeWindowFake()
     window.isKey = true
-    return WindowController(window: window)
+    return WindowController(window: window, harnessResumeConnector: resumeConnector)
   }
 
-  private func seedConversation(id: UUID, cwd: String, title: String) {
+  func seedConversation(id: UUID, cwd: String, title: String) {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let now = Date(timeIntervalSince1970: 1_760_000_000)
@@ -181,7 +185,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     let task = try XCTUnwrap(added?["task"] as? [String: Any])
     let taskId = try XCTUnwrap(task["taskId"] as? Int)
     XCTAssertEqual(task["workspaceId"] as? String, targetWs.id.uuidString, "既定 WS を採用")
-    XCTAssertTrue(task["createdBy"] == nil || task["createdBy"] is NSNull, "createdBy を付与しない")
+    XCTAssertNil(task["createdBy"], "createdBy を付与しない")
 
     let req = WaitConditionRequest(
       description: "完了待ち", command: "exit 1", everyMinutes: 10,
@@ -193,71 +197,94 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     let wait = try XCTUnwrap((updated?["task"] as? [String: Any])?["waiting"] as? [String: Any])
     let cond = try XCTUnwrap(wait["condition"] as? [String: Any])
     XCTAssertEqual(cond["directory"] as? String, subDir.path, "caller.cwd を採用")
-    XCTAssertTrue(cond["agent"] == nil || cond["agent"] is NSNull, "conversation を付与しない")
+    XCTAssertNil(cond["agent"], "conversation を付与しない")
+  }
+
+  private func attachPermissionBusyHub(
+    to tab: WorkspaceTab, in wc: WindowController, workspace: Workspace, title: String
+  ) throws -> HarnessHub {
+    let body = try XCTUnwrap(tab.harnessBody)
+    let hub = try Support.awaitMain {
+      try await wc.harnessHubRegistry.openNew(
+        Support.makeOptions(
+          conversationId: body.conversationId.uuidString, cwd: tab.cwd, workspaceId: workspace.id,
+          workspaceRootPath: workspace.rootPath, store: wc.harnessConversationStore))
+    }
+    body.attachHub(hub)
+    hub.submitHuman("!permission \(title)")
+    _ = try Support.waitForPermission(in: hub, title: title, sessionId: "s1")
+    XCTAssertTrue(hub.hasActiveOrWaitingWork, "前提: 確認が必要な稼働・待ち中状態")
+    return hub
   }
 
   /// `close_tab` / `remove_workspace` は稼働中ハーネスを確認なしで同期停止・閉鎖記録し、終了確定後は `-32000` で拒否する。
   func testCloseTabAndRemoveWorkspaceCloseWithoutSheetAndRejectWhenTerminating() throws {
     let dir = TestScratch.caseDir.path
-    let convId = UUID()
+    let (conv1, conv2) = (UUID(), UUID())
     let wc = try restore(
       0,
       [
         WorkspaceState(
           name: "ws1", rootPath: dir, activeTab: 0,
-          tabs: [.harness(cwd: dir, conversationId: convId)]),
-        WorkspaceState(name: "ws2", rootPath: dir, activeTab: 0, tabs: [.terminal(cwd: dir)]),
+          tabs: [.harness(cwd: dir, conversationId: conv1), .terminal(cwd: dir)]),
+        WorkspaceState(
+          name: "ws2", rootPath: dir, activeTab: 0,
+          tabs: [.harness(cwd: dir, conversationId: conv2)]),
       ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
 
-    let hub = try Support.awaitMain {
-      try await wc.harnessHubRegistry.openNew(
-        Support.makeOptions(
-          conversationId: convId.uuidString, cwd: dir, workspaceId: wc.workspaces[0].id,
-          workspaceRootPath: dir, store: wc.harnessConversationStore))
-    }
-    let tabId: Int
-    do {
-      let tab = wc.workspaces[0].tabs[0]
-      tab.harnessBody?.attachHub(hub)
-      tabId = tab.id
-    }
-    hub.submitHuman("hello")
-    Support.waitForOutcomes(in: hub, atLeast: 1)
+    let (ws1, ws2) = (wc.workspaces[0], wc.workspaces[1])
+    let (tab1Id, remainTabId) = (ws1.tabs[0].id, ws1.tabs[1].id)
+    let hub1 = try attachPermissionBusyHub(
+      to: ws1.tabs[0], in: wc, workspace: ws1, title: "close-tab")
+    let hub2 = try attachPermissionBusyHub(
+      to: ws2.tabs[0], in: wc, workspace: ws2, title: "close-ws")
 
     let w = ControlWire(target: nil)
     wire = w
     w.send([
       "jsonrpc": "2.0", "id": 1, "method": "wait_for_event",
-      "params": ["kinds": ["tab_closed"], "tabId": tabId],
+      "params": ["kinds": ["tab_closed"], "tabId": tab1Id],
     ])
     w.barrier()
 
-    guard case .success = wc.controlCloseTab(tabId: tabId) else {
-      return XCTFail("controlCloseTab が成功する")
-    }
-    XCTAssertNil(wc.window.attachedSheet, "制御 API 経由では確認シートを出さない")
-    XCTAssertTrue(hub.isClosing, "同一ターンで同期停止開始される")
-    let closedRow = try wc.harnessConversationStore.loadConversation(id: convId.uuidString)
-    XCTAssertEqual(closedRow.closure?.origin, .controlAPI)
+    guard case .success = wc.controlCloseTab(tabId: tab1Id) else { return XCTFail("close_tab 失敗") }
+    XCTAssertNil(wc.window.attachedSheet, "稼働中ハーネスでも close_tab は確認シートを出さない")
+    XCTAssertTrue(hub1.isClosing, "同一ターンで同期停止開始される")
+    XCTAssertEqual(
+      try wc.harnessConversationStore.loadConversation(id: conv1.uuidString).closure?.origin,
+      .controlAPI)
     _ = try XCTUnwrap(w.nextResponse())
 
-    // 終了確定後は -32000（未知 ID は -32004、Home/最後 WS より先に終了中エラー）。
+    guard case .success = wc.controlRemoveWorkspace(workspaceId: ws2.id) else {
+      return XCTFail("remove_workspace 失敗")
+    }
+    XCTAssertNil(wc.window.attachedSheet, "稼働中ハーネスでも remove_workspace は確認シートを出さない")
+    XCTAssertTrue(hub2.isClosing, "同一ターンで同期停止開始される")
+    XCTAssertFalse(wc.workspaces.contains { $0 === ws2 })
+    XCTAssertEqual(
+      try wc.harnessConversationStore.loadConversation(id: conv2.uuidString).closure?.origin,
+      .controlAPI)
+
+    // 終了確定後は -32000（未知 ID は -32004、Home / 最後の通常 WS より先に終了中エラー）。
     wc.beginTerminationGuard()
     assertControlError(
-      wc.controlCloseTab(tabId: wc.workspaces[1].tabs[0].id), code: -32000,
-      message: "application is terminating")
+      wc.controlCloseTab(tabId: remainTabId), code: -32000, message: "application is terminating")
     assertControlError(wc.controlCloseTab(tabId: 999_999), code: -32004)
+    assertControlError(wc.controlRemoveWorkspace(workspaceId: UUID()), code: -32004)
     let homeWs = try XCTUnwrap(wc.workspaces.first { $0.id == wc.store.homeWorkspaceId })
     assertControlError(
       wc.controlRemoveWorkspace(workspaceId: homeWs.id), code: -32000,
       message: "application is terminating")
+    assertControlError(
+      wc.controlRemoveWorkspace(workspaceId: ws1.id), code: -32000,
+      message: "application is terminating")
   }
 
-  private func assertControlError(
+  func assertControlError(
     _ result: Result<Any, ControlError>, code: Int, message: String? = nil,
     file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -266,62 +293,5 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     }
     XCTAssertEqual(err.code, code, file: file, line: line)
     if let message { XCTAssertEqual(err.message, message, file: file, line: line) }
-  }
-
-  /// キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_file` は正本連で開く。
-  func testOpenFileOnDormantHarnessWithDivergedCwdOpensInCanonicalGroup() throws {
-    let repoA = try TempGitRepo()
-    let repoB = try TempGitRepo()
-    try repoB.write("target.txt", "canonical\n")
-    let convId = UUID()
-    seedConversation(id: convId, cwd: repoB.root, title: "正本B")
-
-    let wc = try restore(
-      0,
-      [
-        WorkspaceState(
-          name: "main", rootPath: repoA.root, activeTab: 0,
-          tabs: [
-            .terminal(cwd: repoA.root),
-            .harness(cwd: repoA.root, conversationId: convId),
-          ])
-      ])
-    defer { wc.finalizeHarnessForTermination() }
-
-    let harnessTab = wc.current.tabs[1]
-    guard case .success = wc.controlOpenFile(tabId: harnessTab.id, path: "target.txt") else {
-      return XCTFail("正本 cwd からの相対パス target.txt を開けるべき")
-    }
-    XCTAssertEqual(
-      harnessTab.group.editor.activeDocument?.url,
-      repoB.url("target.txt").resolvingSymlinksInPath())
-  }
-
-  /// キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネス宛 `open_diff` は正本 worktree を受理する。
-  func testOpenDiffOnDormantHarnessWithDivergedCwdAcceptsCanonicalWorktree() throws {
-    let repoA = try TempGitRepo()
-    let repoB = try TempGitRepo()
-    try repoB.write("a.txt", "modified-in-b\n")
-    let convId = UUID()
-    seedConversation(id: convId, cwd: repoB.root, title: "正本B")
-
-    let wc = try restore(
-      0,
-      [
-        WorkspaceState(
-          name: "main", rootPath: repoA.root, activeTab: 0,
-          tabs: [
-            .terminal(cwd: repoA.root),
-            .harness(cwd: repoA.root, conversationId: convId),
-          ])
-      ])
-    defer { wc.finalizeHarnessForTermination() }
-
-    let harnessTab = wc.current.tabs[1]
-    let result = wc.controlOpenDiff(
-      tabId: harnessTab.id, path: repoB.url("a.txt").path, kind: .workingTree)
-    guard case .success = result else {
-      return XCTFail("正本 worktree の diff を受理すべき: \(result)")
-    }
   }
 }

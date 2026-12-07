@@ -133,7 +133,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
 
     let json = """
       {
-        "version": 5,
+        "version": \(WorkspacePersistence.version),
         "activeWorkspace": 0,
         "workspaces": [
           {"name": "emptyFront", "rootPath": "\(dirA)", "activeTab": 0, "tabs": []},
