@@ -29,7 +29,7 @@ extension HarnessEngineTests {
 
     try verifySameTurnStartProtectsAdapter(
       kind: .claude, adaptersDir: adaptersDir, registry: registry, manager: manager)
-    try verifyDifferentKindChildCancelReconnectingAndReap(
+    try verifyUnconnectedChildStoppingSessionsProtectsAdapter(
       adaptersDir: adaptersDir, registry: registry, manager: manager)
     try verifyOrphanedStoppingHubTrackedInIsKindInUseAndShutdownAll(registry: registry)
   }
@@ -123,22 +123,9 @@ extension HarnessEngineTests {
     // 直接 openNew / openResumed の即時拒否契約は維持される。
     assertStoppingRejectsDirectOpen(registry: registry, conversationId: convId, store: store)
 
-    // 待機タスクのキャンセルは CancellationError で即復帰し、裏の停止タスクは継続する。
-    let cancelledResult = LockedBox<Result<Void, Error>?>(nil)
-    let cancelTask = Task { @MainActor in
-      do {
-        try await registry.waitForStoppingIfNeeded(conversationId: convId.lowercased())
-        cancelledResult.set(.success(()))
-      } catch {
-        cancelledResult.set(.failure(error))
-      }
-    }
-    cancelTask.cancel()
-    pumpMain(until: { cancelledResult.get() != nil }, "キャンセル即復帰")
-    XCTAssertThrowsError(try XCTUnwrap(cancelledResult.get()).get()) {
-      XCTAssertTrue($0 is CancellationError, "CancellationError で抜ける: \($0)")
-    }
-    XCTAssertTrue(registry.hasAnyLiveEntries, "待機キャンセルは裏の停止タスクを中断しない")
+    // 待機タスクが .stopping 待機（StoppingWaiter 登録）へ入った後にキャンセルすると、
+    // onCancel 経由で CancellationError 即復帰し、裏の停止タスクは壊さない。
+    try assertWaitForStoppingCancelsDuringWait(registry: registry, conversationId: convId)
 
     // 別の待機タスクは回収完了まで待ち、復帰直後の openResumed が成功する。
     let resumedResult = LockedBox<Result<HarnessHub, Error>?>(nil)
@@ -225,7 +212,7 @@ extension HarnessEngineTests {
       "停止完了後は旧世代を回収できる")
   }
 
-  private func verifyDifferentKindChildCancelReconnectingAndReap(
+  private func verifyUnconnectedChildStoppingSessionsProtectsAdapter(
     adaptersDir: URL,
     registry: HarnessHubRegistry,
     manager: HarnessAdapterManager
@@ -275,12 +262,12 @@ extension HarnessEngineTests {
     XCTAssertTrue(registry.isKindInUse(.codex), "子種別（.connecting）が使用中")
     XCTAssertFalse(registry.isKindInUse(.agy), "無関係な種別は未使用")
 
-    // interrupt() は未接続の子を cancelReconnecting() + stoppingSessions へ移す。
+    // interrupt() は初回未接続の子を detachPendingUnconnectedChildren → stoppingSessions へ移す。
     _ = hub.interrupt()
     pumpMain(until: { FileManager.default.fileExists(atPath: childTerm) }, "子への SIGTERM 到達")
     XCTAssertTrue(
       registry.isKindInUse(.codex),
-      "cancelReconnecting 後もプロセス回収完了まで isKindInUse == true")
+      "未接続子の中断後も stoppingSessions の回収完了まで isKindInUse == true")
     Support.awaitMainVoid { await manager.pruneUnusedGenerations(for: [.codex]) }
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: codexStale.path),
@@ -335,6 +322,38 @@ extension HarnessEngineTests {
     pumpMain(until: { shutdownAllDone }, "孤立ハブ回収で shutdownAll 完了")
     XCTAssertFalse(registry.hasAnyLiveEntries)
     XCTAssertFalse(registry.isKindInUse(.agy))
+
+    // 停止完了済みハブへの beginShutdown(hub:) 再呼出は orphanedStoppingHubs へ再登録しない。
+    XCTAssertTrue(orphan.isShutdownComplete)
+    XCTAssertNil(registry.beginShutdown(hub: orphan), "停止完了済みハブは nil を返す")
+    XCTAssertFalse(registry.hasAnyLiveEntries, "停止完了済みハブを孤立停止追跡へ再登録しない")
+    XCTAssertFalse(registry.isKindInUse(.agy))
+  }
+
+  private func assertWaitForStoppingCancelsDuringWait(
+    registry: HarnessHubRegistry,
+    conversationId: String
+  ) throws {
+    let cancelledResult = LockedBox<Result<Void, Error>?>(nil)
+    var enteredWait = false
+    let cancelTask = Task { @MainActor in
+      enteredWait = true
+      do {
+        try await registry.waitForStoppingIfNeeded(conversationId: conversationId.lowercased())
+        cancelledResult.set(.success(()))
+      } catch {
+        cancelledResult.set(.failure(error))
+      }
+    }
+    pumpMain(until: { enteredWait }, "waitForStoppingIfNeeded が待機入り")
+    nextTurn()
+    XCTAssertNil(cancelledResult.get(), "前提: StoppingWaiter で .stopping 完了を待機中")
+    cancelTask.cancel()
+    pumpMain(until: { cancelledResult.get() != nil }, "待機中キャンセルで onCancel から即復帰")
+    XCTAssertThrowsError(try XCTUnwrap(cancelledResult.get()).get()) {
+      XCTAssertTrue($0 is CancellationError, "CancellationError で抜ける: \($0)")
+    }
+    XCTAssertTrue(registry.hasAnyLiveEntries, "待機キャンセルは裏の停止タスクを中断しない")
   }
 
   private func assertStoppingRejectsDirectOpen(

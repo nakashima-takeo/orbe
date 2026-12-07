@@ -24,18 +24,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     repo = try TempGitRepo()
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-    try stageBundledOrbeMcp()
-  }
-
-  private func stageBundledOrbeMcp() throws {
-    let binDir = try XCTUnwrap(BundledResources.root).appendingPathComponent(
-      "bin", isDirectory: true)
-    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
-    let dst = binDir.appendingPathComponent("orbe-mcp")
-    if !FileManager.default.fileExists(atPath: dst.path) {
-      try FileManager.default.createSymbolicLink(
-        atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
-    }
+    try Support.stageBundledOrbeMcp()
   }
 
   private func fakeACPCommand() -> String {

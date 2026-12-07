@@ -43,14 +43,14 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     // 1. adapters/ 不在時はディレクトリを作らず外部通信ゼロで完了。
     let emptyRuntime = HarnessRuntime.open(for: .absentOrEmpty)
-    emptyRuntime.pruneUnusedAdaptersOnLaunch()
-    pumpMain(until: { !emptyRuntime.adapterManager.hasActiveTasks }, "空環境の起動時 prune 完了")
+    let emptyTask = try XCTUnwrap(emptyRuntime.pruneUnusedAdaptersOnLaunch())
+    Support.awaitMainVoid { await emptyTask.value }
     emptyRuntime.finalizeForTermination()
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: adaptersDir.path),
       "adapters/ 不在時は起動時 prune でディレクトリを作成しない")
 
-    // 2. 初回のみ旧世代を回収し、2 回目の呼出では追加回収しない。
+    // 2. 初回のみ旧世代を回収し、2 回目の呼出は nil を返して追加回収しない。
     try AdapterSupport.seedManagedBinary(
       in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
     let firstStale = adaptersDir.appendingPathComponent(
@@ -59,19 +59,21 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     let onceRuntime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { onceRuntime.finalizeForTermination() }
-    onceRuntime.pruneUnusedAdaptersOnLaunch()
-    pumpMain(
-      until: { !FileManager.default.fileExists(atPath: firstStale.path) },
+    let firstTask = try XCTUnwrap(onceRuntime.pruneUnusedAdaptersOnLaunch())
+    Support.awaitMainVoid { await firstTask.value }
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: firstStale.path),
       "初回の起動時 prune で未使用世代が回収される")
 
     let secondStale = adaptersDir.appendingPathComponent(
       "claude/versions/\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: secondStale, withIntermediateDirectories: true)
-    onceRuntime.pruneUnusedAdaptersOnLaunch()
-    nextTurn()
+    XCTAssertNil(
+      onceRuntime.pruneUnusedAdaptersOnLaunch(),
+      "2 回目の pruneUnusedAdaptersOnLaunch は 1 回限り契約で nil を返す")
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: secondStale.path),
-      "2 回目の pruneUnusedAdaptersOnLaunch は 1 回限り契約で実行しない")
+      "2 回目の呼出では追加回収しない")
 
     // 3. hubRegistry 弱参照失効後は isKindInUse が安全側（true）に倒れ旧世代を削除しない。
     onceRuntime.finalizeForTermination()
@@ -139,6 +141,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     XCTAssertEqual(busyPrompts, 0, "アダプタ管理タスクのみでは確認モーダルを出さない")
+    pumpMain(until: { gate.wasCancelled }, "終了処理からアダプタ管理タスクへキャンセルが伝播")
     nextTurn()
     XCTAssertTrue(replies.isEmpty, "タスク回収完了前には reply(true) を呼ばない")
 
@@ -204,5 +207,86 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let countBefore = wc.workspaces.count
     wc.closeWorkspace(1, origin: .controlAPI)
     XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
+  }
+}
+
+extension HarnessRuntimeAndTerminationTests {
+  /// 会話 DB または設定 DB の排他ロックを取得できない後発 `HarnessRuntime` では、
+  /// `pruneUnusedAdaptersOnLaunch()` が `nil` を返して旧世代・`.staging` に一切触れない。
+  func testLaunchPruneFailsClosedWhenEitherDatabaseLockIsUnavailable() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    try AdapterSupport.seedManagedBinary(
+      in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let staleGen = adaptersDir.appendingPathComponent(
+      "claude/versions/\(UUID().uuidString)", isDirectory: true)
+    let stagingEntry = adaptersDir.appendingPathComponent(
+      ".staging/claude-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: stagingEntry, withIntermediateDirectories: true)
+
+    // 1. 会話 DB ロック競合時は nil を返し、旧世代・.staging に触れない。
+    do {
+      let convBlocker = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { convBlocker.close() }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      defer { runtime.finalizeForTermination() }
+      XCTAssertFalse(runtime.conversationStore.isAvailable, "前提: 会話 DB ロック取得不可")
+      XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "会話 DB 不達時は起動時 prune しない")
+      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+    }
+
+    // 2. 設定 DB ロック競合時も nil を返し、旧世代・.staging に触れない。
+    do {
+      let configBlocker = HarnessConfigStore.open()
+      defer { configBlocker.close() }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      defer { runtime.finalizeForTermination() }
+      XCTAssertFalse(runtime.configStore.isAvailable, "前提: 設定 DB ロック取得不可")
+      XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "設定 DB 不達時は起動時 prune しない")
+      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+    }
+
+    // 対の検証: 両 DB ロック取得可能なら起動時 prune が完走し旧世代・.staging とも回収される。
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let task = try XCTUnwrap(runtime.pruneUnusedAdaptersOnLaunch())
+    Support.awaitMainVoid { await task.value }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: staleGen.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stagingEntry.path))
+  }
+
+  /// `.terminateLater` を経ない `finalizeForTermination()` でも、`adapterManager` の進行中タスクへ
+  /// 同期キャンセルが伝播する。
+  func testFinalizeForTerminationCancelsActiveAdapterManagerTasksSynchronously() throws {
+    let gate = AsyncGate()
+    let previousFactory = HarnessAdapterHTTPTransportFactory.makeOverride
+    HarnessAdapterHTTPTransportFactory.makeOverride = {
+      StubHarnessAdapterHTTPTransport(fetch: { _, _ in
+        _ = await gate.wait(resumeOnCancel: true)
+        try Task.checkCancellation()
+        return Data(#"{"agents":[]}"#.utf8)
+      })
+    }
+    defer {
+      HarnessAdapterHTTPTransportFactory.makeOverride = previousFactory
+      gate.release()
+    }
+
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    var finished = false
+    let fetchTask = Task { @MainActor in
+      _ = try? await runtime.adapterManager.fetchRegistry()
+      finished = true
+    }
+    defer { fetchTask.cancel() }
+    pumpMain(
+      until: { gate.hasEntered && runtime.adapterManager.hasActiveTasks },
+      "adapterManager タスクが進行中へ到達")
+
+    runtime.finalizeForTermination()
+    XCTAssertTrue(gate.wasCancelled, "finalizeForTermination は同期で adapterManager タスクをキャンセルする")
+    pumpMain(until: { finished }, "キャンセルされた fetch タスクが回収完了する")
   }
 }

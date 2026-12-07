@@ -17,23 +17,12 @@ import XCTest
 extension WindowControllerClosedAgentsTests {
   private typealias Support = HarnessEngineTestSupport
 
-  private func stageBundledOrbeMcp() throws {
-    let binDir = try XCTUnwrap(BundledResources.root).appendingPathComponent(
-      "bin", isDirectory: true)
-    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
-    let dst = binDir.appendingPathComponent("orbe-mcp")
-    if !FileManager.default.fileExists(atPath: dst.path) {
-      try FileManager.default.createSymbolicLink(
-        atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
-    }
-  }
-
   private func makeHarnessController(
     dirA: String,
     dirB: String,
     adapterCommand: String
   ) throws -> WindowController {
-    try stageBundledOrbeMcp()
+    try Support.stageBundledOrbeMcp()
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = adapterCommand
     SettingsPersistence.saveGlobal(global)
@@ -204,5 +193,112 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(
       wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:term-survives"],
       "DB 不達時も端末セッション復元一覧は継続する")
+  }
+
+  /// 別 workspace（削除→再作成で ID が変わった同パス workspace 含む）で `⌘⇧T` 復元した会話は、
+  /// DB の旧 `workspace_id` を書き換えずに維持しつつ、現在 workspace のローカル指示・役割割当を適用する。
+  func testRestoreClosedHarnessInAnotherWorkspaceUsesCurrentWorkspaceContext() throws {
+    let dirA = TestScratch.caseDir.appendingPathComponent("ctx-ws", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+    let oldWsId = UUID()
+    let currentWsId = UUID()
+    let wc = try makeTwoWorkspaceContextController(
+      dir: dirA.path, oldWsId: oldWsId, currentWsId: currentWsId)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    // old WS で会話を保存して閉じる。
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
+    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
+    pumpMain(
+      until: {
+        guard case .live(let hub) = originalTab.harnessBody?.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "old WS で初回ターン保存")
+    wc.closeTab(originalTab, origin: .gesture)
+    pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "old WS タブ閉鎖完了")
+
+    // recreated WS（別 ID）へ切替し ⌘⇧T から復元して現在 WS の指示・役割割当を観測する。
+    wc.switchWorkspace(to: 1)
+    wc.showClosedAgentsPalette()
+    let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
+    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
+    palette.activate()
+
+    let restoredTab = try XCTUnwrap(
+      wc.current.tabs.first { $0.harnessBody?.conversationId == convId })
+    pumpMain(
+      until: {
+        if case .live = restoredTab.harnessBody?.binding { return true }
+        return false
+      },
+      "recreated WS で復元再開完了")
+    guard case .live(let hub) = restoredTab.harnessBody?.binding else {
+      return XCTFail(".live でない")
+    }
+
+    try assertCurrentWorkspaceContextApplied(hub: hub)
+    let persisted = try wc.harnessConversationStore.loadConversation(id: convId.uuidString)
+    XCTAssertEqual(persisted.workspaceId, oldWsId, "DB の conversations.workspace_id 列自体は不変維持")
+  }
+
+  private func makeTwoWorkspaceContextController(
+    dir: String,
+    oldWsId: UUID,
+    currentWsId: UUID
+  ) throws -> WindowController {
+    try Support.stageBundledOrbeMcp()
+    let rolesDir = HomeFolder.url.appendingPathComponent("roles", isDirectory: true)
+    try FileManager.default.createDirectory(at: rolesDir, withIntermediateDirectories: true)
+    try Data("---\ndescription: helper\n---\n役割本文\n".utf8)
+      .write(to: rolesDir.appendingPathComponent("helper.md"))
+
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+    global[SettingKeys.harnessAdapterCommandCodex] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    SettingsPersistence.saveGlobal(global)
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(name: "old", rootPath: dir, activeTab: 0, tabs: [], id: oldWsId),
+        WorkspaceState(name: "recreated", rootPath: dir, activeTab: 0, tabs: [], id: currentWsId),
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let wc = WindowController(window: OrbeWindowFake())
+    try wc.harnessConfigStore.setInstruction("old-ws-instruction", scope: .workspace(oldWsId))
+    try wc.harnessConfigStore.setInstruction(
+      "current-ws-instruction", scope: .workspace(currentWsId))
+    try wc.harnessConfigStore.setRoleAssignment(
+      HarnessRoleAssignment(kind: .claude), for: "helper", scope: .workspace(oldWsId))
+    try wc.harnessConfigStore.setRoleAssignment(
+      HarnessRoleAssignment(kind: .codex), for: "helper", scope: .workspace(currentWsId))
+    return wc
+  }
+
+  private func assertCurrentWorkspaceContextApplied(hub: HarnessHub) throws {
+    hub.submitHuman("!session-info")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    let rawInfo = hub.entries(forSession: "s1").reversed().compactMap { entry -> String? in
+      if case .message(let text) = entry { return text }
+      return nil
+    }.first
+    let infoJSON = try XCTUnwrap(
+      HarnessJSONValue.parse(line: Data((rawInfo ?? "").utf8))?.objectValue)
+    let sysPrompt =
+      infoJSON["systemPrompt"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+    XCTAssertTrue(sysPrompt.contains("current-ws-instruction"), "現在 WS のローカル指示を適用する")
+    XCTAssertFalse(sysPrompt.contains("old-ws-instruction"), "旧 WS のローカル指示は適用しない")
+
+    hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "!say child-done"]))
+    pumpMain(until: { hub.sessionSnapshot(id: "s2") != nil }, "子セッション起動")
+    XCTAssertEqual(
+      hub.sessionSnapshot(id: "s2")?.kind, .codex, "現在 WS の役割割当（.codex）を適用する")
   }
 }
