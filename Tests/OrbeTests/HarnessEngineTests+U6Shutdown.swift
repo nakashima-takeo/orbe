@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 停止処理中（`await conn.close()` 待機中）の `closingConnection` / `closingMCPServer` 退避と
+/// 停止処理中（`await conn.close()` 待機中）の `closingMCPServer` 退避と
 /// `forceImmediateShutdownForExit()` による MCP ソケット即時閉鎖を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
