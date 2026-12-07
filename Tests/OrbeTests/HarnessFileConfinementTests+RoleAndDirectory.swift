@@ -98,13 +98,12 @@ extension HarnessFileConfinementTests {
     try FileManager.default.createDirectory(at: accentOut, withIntermediateDirectories: true)
     try Data("leak".utf8).write(to: root.appendingPathComponent("secret.txt"))
     try Data("leak2".utf8).write(to: accentOut.appendingPathComponent("secret.md"))
-    try Data("ok".utf8).write(to: boundary.appendingPathComponent("safe.md"))
     try Data("ok".utf8).write(to: boundary.appendingPathComponent("safe\u{0600}"))
 
     try link(at: boundary.appendingPathComponent("pre-esc.md"), to: "\u{0600}/../../secret.txt")
     try link(at: boundary.appendingPathComponent("hop2-esc.md"), to: "../\u{0301}/secret.md")
     try link(at: boundary.appendingPathComponent("hop1-esc.md"), to: "hop2-esc.md")
-    try link(at: boundary.appendingPathComponent("hop2-slash.md"), to: "safe.md/")
+    try link(at: boundary.appendingPathComponent("hop2-slash.md"), to: "safe\u{0600}/")
     try link(at: boundary.appendingPathComponent("hop1-slash.md"), to: "hop2-slash.md")
 
     assertFailure(
