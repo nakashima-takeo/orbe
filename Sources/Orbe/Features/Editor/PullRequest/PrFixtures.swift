@@ -101,15 +101,6 @@
         panel.select(.file(path))
         panel.openSelection(.commit)
       }
-
-      /// 開いた PR の diff の中身・並び・最初の位置・スレッドの絵（本文の測り・印を出せる行）が揃った（表示できない diff は、
-      /// 理由が決まった時点で揃った）。
-      var isDiffReady: Bool {
-        guard let diff = pane.diff else { return false }
-        if case .unavailable = diff.content { return true }
-        return diff.content == .ready && diff.placement == .placed && !diff.pending
-          && diff.comments?.isSettled ?? true
-      }
     }
 
     /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
@@ -364,6 +355,26 @@
       func makeNSView(context: Context) -> EditorPaneView { pane }
 
       func updateNSView(_ view: EditorPaneView, context: Context) {}
+    }
+  }
+
+  extension PrFixtures.Scene {
+    /// 開いた PR の個別または一覧の diff の中身・並び・最初の位置・スレッドの絵（本文の測り・印を出せる行）が揃った（表示
+    /// できない diff は、理由が決まった時点で揃った）。
+    var isDiffReady: Bool {
+      if let diff = pane.diff { return Self.isReady(diff) }
+      guard let list = pane.diffList, list.presented != nil, !list.stack.visibleSections.isEmpty
+      else { return false }
+      let keys = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }.filter {
+        !list.isCollapsed($0)
+      }
+      return keys.allSatisfy { key in list.diff(of: key).map(Self.isReady) ?? false }
+    }
+
+    private static func isReady(_ diff: EditorDiff) -> Bool {
+      if case .unavailable = diff.content { return true }
+      return diff.content == .ready && diff.placement == .placed && !diff.pending
+        && diff.comments?.isSettled ?? true
     }
   }
 

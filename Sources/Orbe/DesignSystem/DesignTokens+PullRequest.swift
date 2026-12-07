@@ -69,9 +69,22 @@ extension Theme.Layout {
   static let editorPrBranchChipPadX: CGFloat = 8
   static let editorPrBranchChipRadius: CGFloat = 6
   static let editorPrOverviewGlyph: CGFloat = 12
+  /// 概要の行の中の間——頭の行とブランチの行の部品の間 8・頭文字の丸と名前の間 6・追加と削除の行数の間 6・状態の札の点と字の
+  /// 間 6・ブランチの札の印と名前の間 5・ずれの文の前の空き 6。区分の中の上の空き——題 8・ブランチの行 10・次の行へ送った
+  /// ずれの文 8・説明 12。
+  static let editorPrOverviewMetaGap: CGFloat = 8
+  static let editorPrOverviewAvatarGap: CGFloat = 6
+  static let editorPrOverviewLinesGap: CGFloat = 6
+  static let editorPrPillDotGap: CGFloat = 6
+  static let editorPrOverviewChipGlyphGap: CGFloat = 5
+  static let editorPrOverviewDriftLeading: CGFloat = 6
+  static let editorPrOverviewTitleTop: CGFloat = 8
+  static let editorPrOverviewBranchTop: CGFloat = 10
+  static let editorPrOverviewDriftTop: CGFloat = 8
+  static let editorPrOverviewDescriptionTop: CGFloat = 12
   /// 概要の区分の見出し（上 16・最小の高さ 24・間 8）、状態の表（上 8・角丸 10・行の最小の高さ 40・間 12・左 14 右 10・
   /// 項目名の幅 64・値の幅 152 と印との間 7・印 13・詳細の間 8）、レビュアーの札（高さ 22・左 3 右 10・間 6）、チェックの一覧の
-  /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・上下 6・左右 10・角丸 10・間 8・頭文字の丸 26・
+  /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・左右 10・角丸 10・間 8・頭文字の丸 26・
   /// 本文の左 4 右 6・2 行目の上 1・書いた人の後 8・1 行目の高さ 18・2 行目の高さ 16）。
   static let editorPrSectionTop: CGFloat = 16
   static let editorPrSection: CGFloat = 24
@@ -95,7 +108,6 @@ extension Theme.Layout {
   static let editorPrTodoTop: CGFloat = 8
   static let editorPrTodoGap: CGFloat = 4
   static let editorPrTodoRow: CGFloat = 48
-  static let editorPrTodoPadY: CGFloat = 6
   static let editorPrTodoPadX: CGFloat = 10
   static let editorPrTodoRadius: CGFloat = 10
   static let editorPrTodoRowGap: CGFloat = 8
@@ -106,6 +118,8 @@ extension Theme.Layout {
   static let editorPrTodoAuthorGap: CGFloat = 8
   static let editorPrTodoTextLine: CGFloat = 18
   static let editorPrTodoPlaceLine: CGFloat = 16
+  /// 未解決のスレッドの行の場所の字の、ホバーの下線の基線からの下がり。
+  static let editorPrTodoUnderlineOffset: CGFloat = 2
   /// 上のバーの印（PR の札のブランチ名の間の →・「レビュー」のボタンの吹き出し）の大きさと、ボタンの印と数の間。
   static let editorPrBarGlyph: CGFloat = 12
   static let editorPrBarCountGap: CGFloat = 3
@@ -131,6 +145,9 @@ extension Theme.Color {
   static let editorPrThreadGround = prDynAB(light: (0xffffff, 0.85), dark: (0x1e1a26, 0.85))
   static let editorPrThreadBorder = accentPrimary.withAlphaComponent(0.35)
   static let editorPrThreadShadow = prDynAB(light: (0x5a4696, 0.35), dark: (0x000000, 0.35))
+  /// 強調しているスレッドの箱の外側の輪（accent の α .25）と影（黒の α .3）。
+  static let editorPrThreadHighlightRing = accentPrimary.withAlphaComponent(0.25)
+  static let editorPrThreadHighlightShadow = NSColor.black.withAlphaComponent(0.3)
   /// インラインコードの地（accent の α .12）。
   static let editorPrInlineCode = accentPrimary.withAlphaComponent(0.12)
   /// 入力欄のフォーカスのある枠（accent の α .6）と、その中の選択の地。
@@ -210,6 +227,11 @@ extension Theme.Layout {
   static let editorPrThreadRadius: CGFloat = 9
   static let editorPrThreadShadowY: CGFloat = 8
   static let editorPrThreadShadowBlur: CGFloat = 22
+  /// 強調しているスレッドの箱——内側の枠 1.5（accent.bright）・外側の輪 3・影 0 10 26。
+  static let editorPrThreadHighlightStroke: CGFloat = 1.5
+  static let editorPrThreadHighlightRing: CGFloat = 3
+  static let editorPrThreadHighlightShadowY: CGFloat = 10
+  static let editorPrThreadHighlightShadowBlur: CGFloat = 26
   static let editorPrThreadHead: CGFloat = 34
   static let editorPrThreadPadX: CGFloat = 12
   static let editorPrThreadGap: CGFloat = 8
@@ -318,6 +340,9 @@ extension Theme.Opacity {
   /// 概要の状態の表と未解決のスレッドの行の地、レビュアーの札の地（どれも `surfaceInk` の α）。
   static let editorPrStatusGround: Double = 0.045
   static let editorPrReviewerChip: Double = 0.07
+  /// 概要の状態の札の地（札の色の α）とブランチの札の地（`EditorStyle.fill` の α）。
+  static let editorPrPillGround: Double = 0.17
+  static let editorPrBranchChip: Double = 0.07
   /// 提案の段の頭の地（`surfaceInk` の α）と枠（`borderInk` の α）。
   static let editorPrSuggestionHead: Double = 0.045
   static let editorPrSuggestionBorder: Double = 0.15
@@ -335,4 +360,9 @@ extension Theme.Opacity {
   static let editorPrPopupRef: Double = 0.2
   static let editorPrPopupBand: Double = 0.1
   static let editorPrPopupBandLine: Double = 0.3
+}
+
+extension Theme.Motion {
+  /// 見せるよう頼まれたスレッドを強調しておく時間（秒）。
+  static let editorPrThreadHighlight: Double = 2
 }

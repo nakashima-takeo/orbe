@@ -61,34 +61,52 @@ extension SurfacePlace {
     FlushScheduler.shared.schedule(self)
   }
 
-  /// 出す——出した後に見せる位置の近くの区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、見えている先頭を
-  /// 保つずらし・並びの範囲・置いた位置をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の状態を持つ面の
-  /// 材料を書き、描画スレッドを 1 回起こす（置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の
-  /// 版と対の位置で描く）。位置を先・材料を後の順でなければ「新しい位置に古い本文」のコマが出る。面の範囲は面に覚える。
-  /// ずらすか置けば、載っている面の見えている範囲を知らせ直す。見えている区画か近くの区画が変われば、載せる側へ知らせる。
-  /// 出す前の状態が空なら何もしない。
+  /// 出す——なめらかに送っている目的地の区画の上端か内部位置が変わっていれば目的地を出し直し、出した後に見せる位置の近くの
+  /// 区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置（と送る
+  /// 動き）をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の状態を持つ面の材料を書き、描画スレッドを 1 回
+  /// 起こす（置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で描く）。位置を先・
+  /// 材料を後の順でなければ「新しい位置に古い本文」のコマが出る。面の範囲は面に覚える。ずらすか置けば、載っている面の見えて
+  /// いる範囲を知らせ直す。見えている区画か近くの区画が変われば、載せる側へ知らせる。出す前の状態が空でも、なめらかな送りの
+  /// 目的地が残っていれば着地済みの掃除と見えている範囲・区画の更新だけは行う（目的地も無ければ何もしない）。
   func flush() {
     FlushScheduler.shared.cancel(self)
-    let changed = stack.mounted.filter { !$0.pending.isEmpty }
-    guard !changed.isEmpty || stack.isDirty || stack.pendingPosition != nil else { return }
+    let now = CACurrentMediaTime()
+    let hasSurfaceChanges = stack.mounted.contains { !$0.pending.isEmpty }
+    let wasGliding = stack.glideTarget != nil
+    guard hasSurfaceChanges || stack.isDirty || stack.pendingPosition != nil else {
+      if wasGliding {
+        stack.pruneGlideTarget(at: now)
+        for surface in stack.mounted { surface.refreshViewport() }
+        stack.refreshSections()
+      }
+      return
+    }
+    stack.resolvePendingGlide()
     stack.paintHeaders(at: stack.shownPosition.y)
-    let shift = stack.anchorShift(at: CACurrentMediaTime())
+    let shift = stack.anchorShift(at: now)
+    let retargetY = stack.retargetGlide(shift: shift, at: now)
     let placed = stack.pendingPosition
+    let glide = stack.pendingGlide?.glide
     // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
     let limits = stack.limits()
     let reshaped = limits != stack.committedLimits
     let write = stack.didFlush(limits: limits)
+    // `paintHeaders` が近くから外れた見出しを破棄する際に選択解除で `keySurface` の出す前の状態と `flushLater()` を起こし
+    // うるため、見出しを問い終えたこの時点で変更のある面を集め直し、予約も取り消す。
+    let changed = stack.mounted.filter { !$0.pending.isEmpty }
     let outs = changed.map { surface in
       let out = surface.pending
       surface.pending = Pending()
       if let limits = out.limits { surface.stackedLimits = limits }
       return out
     }
+    FlushScheduler.shared.cancel(self)
     let revision = box.revision + 1
     scroll.commit(
       ScrollBox.Commit(
         material: revision, remeasure: outs.contains { $0.remeasure != nil } ? revision : nil,
-        shift: shift, limits: reshaped ? limits : nil, position: placed))
+        shift: shift, limits: reshaped ? limits : nil, position: placed, glide: glide,
+        retargetGlideY: retargetY))
     let written = box.update { material in
       write?(&material)
       for (surface, out) in zip(changed, outs) where !out.writes.isEmpty {
@@ -99,7 +117,7 @@ extension SurfacePlace {
     }
     precondition(written == revision, "置き場の箱を書くのは main の出す 1 か所だけ")
     wake()
-    if shift != 0 || placed != nil || reshaped {
+    if shift != 0 || placed != nil || retargetY != nil || reshaped || wasGliding {
       for surface in stack.mounted { surface.refreshViewport() }
     }
     stack.refreshSections()

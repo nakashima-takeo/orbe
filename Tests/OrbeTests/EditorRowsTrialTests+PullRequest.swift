@@ -47,3 +47,54 @@ extension EditorRowsTrialTests {
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }
 }
+
+/// 試しの場の、概要の一覧の型（→ `EditorRowsTrialTests`）。
+extension EditorRowsTrialTests {
+  /// 概要の一覧の型（`ORBE_EDITOR_ROWS_MODE=pr-list`）: fixture の PR（未解決のスレッドの付いた概要
+  /// の見本）の、先頭に概要の絵の区画を置いた一覧を、pane ごと窓に出す。一覧の区画の数は
+  /// `ORBE_EDITOR_ROWS_FILES`（既定 50。足りない分は、一覧の前の方にどれも同じ 60 行の本文の偽のフ
+  /// ァイルを足す）で決め、`ORBE_EDITOR_ROWS_SECONDS` 秒（既定 180）前面に置く。概要の未解決のスレ
+  /// ッドの場所（ファイルのパスと行番号）か「表示」を押すと、一覧のままそのスレッドへなめらかに送っ
+  /// て強調し、左の列で確認済みを付け外しすると、一覧の区画の畳みが追従する。見るのは、送る動きと強
+  /// 調の出方と消え方・確認済みでの畳み・概要から一覧へ続くスクロール。
+  func pullRequestList() throws {
+    let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+    let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    defer { scene.cleanup() }
+    scene.review.showOverviewThreads()
+    let count = Int(environment["ORBE_EDITOR_ROWS_FILES"] ?? "") ?? 50
+    let window = OrbeWindow(
+      contentRect: NSRect(x: 120, y: 120, width: 1200, height: 800),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    window.title = "概要の一覧の試しの場（\(count) 区画）"
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = scene.pane
+    scene.pane.configure(
+      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
+      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
+    defer { window.orderOut(nil) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    pumpMain(until: { scene.isReady }, "PR の中身と帯が揃う")
+    let state = try XCTUnwrap(scene.panel.state)
+    let list = try XCTUnwrap(try scene.openOverviewList(fileCount: count))
+    scene.pane.layoutSubtreeIfNeeded()
+    scene.panel.onRevealThread = { thread in
+      guard let key = list.files.first(where: { $0.path == thread.path }) else { return }
+      list.reveal(
+        .thread(thread.thread, comment: thread.comment, highlight: true), in: key,
+        motion: .editorSmooth)
+    }
+    func follow() {
+      withObservationTracking {
+        list.followMarks { state.isViewed($0.path) }
+      } onChange: {
+        DispatchQueue.main.async { follow() }
+      }
+    }
+    follow()
+    window.makeFirstResponder(list.stack.responder)
+    runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
+  }
+}

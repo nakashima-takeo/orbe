@@ -40,6 +40,7 @@ final class PullRequestPaneTests: OrbeTestCase {
     /// ブランチの PR の問い合わせと PR の中身の読みを、`release` まで答えずに留めるか。
     var holdsLookups = false
     var holdsContents = false
+    var files = ["src/a.swift", "b.swift"]
     /// 留めている問い合わせと読み。
     private(set) var held: [() -> Void] = []
     private let me = GitHubRepoName(nameWithOwner: "me/r")
@@ -52,7 +53,7 @@ final class PullRequestPaneTests: OrbeTestCase {
           url: "https://github.com/me/r/pull/\(number)", isDraft: false, state: state, body: "",
           author: "me", baseRefName: "main", headRefName: "feat", baseCommit: head,
           headCommit: head, commitCount: 0, commits: [],
-          files: ["src/a.swift", "b.swift"].map {
+          files: files.map {
             .init(path: $0, change: .modified, isViewed: false)
           })
       }

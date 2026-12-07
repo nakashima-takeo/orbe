@@ -45,7 +45,9 @@ extension PullRequestStateTests {
         pendingReview: .init(id: "R", commentCount: 3), threads: threads)
       let placements = PullRequestState.Placements(
         PullRequestState.PlacementInputs(
-          review: review, head: "h", ends: item.ends, files: .empty, readsStopped: item.readsStopped
+          review: review, head: "h", ends: item.ends,
+          files: PrChangedFiles([.init(path: "a", change: .modified, isViewed: false)]),
+          readsStopped: item.readsStopped
         ), previous: .empty)
       XCTAssertEqual(
         placements.pendingComments.filter(\.isPlaceable).map(\.thread).sorted(), item.placeable,
@@ -53,6 +55,81 @@ extension PullRequestStateTests {
       XCTAssertEqual(placements.outdatedThreadCount, item.outdated, "\(item.name): 置けない数")
       XCTAssertEqual(placements.commentCounts, item.counts, "\(item.name): ファイルのコメント数")
     }
+  }
+
+  /// ファイルごとの未解決スレッド数は、今の diff に置ける未解決スレッドだけをパス別に数え、置けないスレッド・解決済み・
+  /// 置ける未解決が 0 件のファイルは含めない。
+  func testUnresolvedCountsCountOnlyPlaceableUnresolvedThreadsPerFile() {
+    let make = { (id: String, path: String, line: Int?, resolved: Bool) in
+      GitHubPullRequestReview.Thread(
+        id: id, path: path, lines: line.map { .at(.new, $0) }, isResolved: resolved,
+        canReply: true, canResolve: !resolved, canUnresolve: resolved,
+        comments: [
+          .init(
+            id: "\(id)-1", author: "me", body: "本文", createdAt: Date(timeIntervalSince1970: 0),
+            isPending: false)
+        ])
+    }
+    let review = GitHubPullRequestReview(
+      viewerIsAuthor: false, headCommit: "h", pendingReview: nil,
+      threads: [
+        make("A1", "a.swift", 10, false),
+        make("A2", "a.swift", nil, false),
+        make("A3", "a.swift", 20, true),
+        make("B1", "b.swift", 5, false),
+        make("C1", "c.swift", 1, true),
+        make("D1", "d.swift", nil, false),
+        make("E1", "outside.swift", 3, false),
+      ])
+    let files = PrChangedFiles(
+      ["a.swift", "b.swift", "c.swift", "d.swift"].map {
+        .init(path: $0, change: .modified, isViewed: false)
+      })
+    let ends = PullRequestState.DiffEnds(mergeBase: "b", head: "h", renames: [:])
+    let placements = PullRequestState.Placements(
+      PullRequestState.PlacementInputs(
+        review: review, head: "h", ends: .ready(ends, isCurrent: true), files: files,
+        readsStopped: false), previous: .empty)
+    XCTAssertEqual(placements.unresolvedCounts, ["a.swift": 1, "b.swift": 1])
+    XCTAssertEqual(placements.outdatedThreadCount, 3, "行なし 2 件と変更ファイル外 1 件は置けない未解決スレッド")
+  }
+
+  /// 版が揃っているのに変更ファイルに含まれないパスのスレッドは置けない扱いになり、版を揃える読みの途中は未確定のまま
+  /// 置けるとみなす。
+  func testThreadsOutsideChangedFilesAreUnplaceableWhenHeadsMatch() {
+    let outside = GitHubPullRequestReview.Thread(
+      id: "T_out", path: "outside.swift", lines: .at(.new, 4), isResolved: false, canReply: true,
+      canResolve: true, canUnresolve: false,
+      comments: [
+        .init(
+          id: "C_out", author: "me", body: "本文", createdAt: Date(timeIntervalSince1970: 0),
+          isPending: true)
+      ])
+    let files = PrChangedFiles([.init(path: "a.swift", change: .modified, isViewed: false)])
+    let ends = PullRequestState.DiffEnds(mergeBase: "b", head: "h", renames: [:])
+
+    let matchedReview = GitHubPullRequestReview(
+      viewerIsAuthor: false, headCommit: "h", pendingReview: .init(id: "R", commentCount: 1),
+      threads: [outside])
+    let matched = PullRequestState.Placements(
+      PullRequestState.PlacementInputs(
+        review: matchedReview, head: "h", ends: .ready(ends, isCurrent: true), files: files,
+        readsStopped: false), previous: .empty)
+    XCTAssertEqual(matched.pendingComments.map(\.isPlaceable), [false])
+    XCTAssertEqual(matched.unresolvedThreads.map(\.isPlaceable), [false])
+    XCTAssertEqual(matched.outdatedThreadCount, 1)
+    XCTAssertTrue(matched.unresolvedCounts.isEmpty)
+    XCTAssertTrue(matched.commentCounts.isEmpty)
+
+    let aligningReview = GitHubPullRequestReview(
+      viewerIsAuthor: false, headCommit: "h_new", pendingReview: .init(id: "R", commentCount: 1),
+      threads: [outside])
+    let aligning = PullRequestState.Placements(
+      PullRequestState.PlacementInputs(
+        review: aligningReview, head: "h", ends: .ready(ends, isCurrent: true), files: files,
+        readsStopped: false), previous: .empty)
+    XCTAssertEqual(aligning.pendingComments.map(\.isPlaceable), [true], "版を揃える読みの途中は未確定で置けるとみなす")
+    XCTAssertEqual(aligning.unresolvedThreads.map(\.isPlaceable), [true])
   }
 
   /// 両端の様子 1 つと、そのときに導く値。

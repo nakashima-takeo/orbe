@@ -32,12 +32,13 @@ final class EditorSession {
   private(set) var documents: [EditorDocument] = []
   /// Files の仮の文書（列の中の 1 つか nil）。
   private(set) var previewURL: URL?
-  /// Changes の保持している一覧（識別つき）と個別の差分の並び（作業ツリーかステージ済み）、PR の差分の並び（個別だけ）。
-  /// `changesPinnedReturnList` は一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別は nil）。
+  /// Changes と PR の、保持している一覧（識別つき）と個別の差分の並び。
+  /// `changesPinnedReturnList` は Changes の一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別は nil）。
   var changesHeldList: (id: DiffListID, list: EditorDiffList)?
   var changesSingle: EditorDiffList?
   var changesPinnedReturnList: DiffListID?
-  var pullRequestDiffList: EditorDiffList?
+  var pullRequestHeldList: (id: DiffListID, list: EditorDiffList)?
+  var pullRequestSingle: EditorDiffList?
   /// 文書ごとの持ち物。文書と同寿命（閉じれば捨てる）。
   private var held: [ObjectIdentifier: Held] = [:]
   /// 画面・列・今の文書・仮の文書・diff・未保存の有無・「ディスクが変わった」の有無・文書の状態の字が変わった。
@@ -64,13 +65,13 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 本体——画面の中身。Files は今の文書、Changes は Changes の個別か保持している一覧（無ければ空）、PR は PR の差分の並び
-  /// （無ければ概要）。
+  /// 本体——画面の中身。Files は今の文書、Changes は Changes の個別か保持している一覧（無ければ空）、PR は PR の個別か
+  /// 保持している一覧（無ければ案内）。
   var body: EditorBody {
     switch screen {
     case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty
     case .changes: diffList(on: .changes).map(EditorBody.diff) ?? .empty
-    case .pullRequest: pullRequestDiffList.map(EditorBody.diff) ?? .overview
+    case .pullRequest: diffList(on: .pullRequest).map(EditorBody.diff) ?? .pullRequestNotice
     }
   }
 
@@ -79,7 +80,7 @@ final class EditorSession {
     switch body {
     case .document(let shown): shown.document
     case .diff(let list): list.editedDocument
-    case .overview, .empty: nil
+    case .pullRequestNotice, .empty: nil
     }
   }
 

@@ -26,13 +26,14 @@ extension PullRequestPaneTests {
       "前提: 本体に出していないファイルは、確認済みにすると消える")
     XCTAssertNotNil(panel.layout.index[.file("b.swift")], "本体に出しているファイルは残る")
 
+    let state = try XCTUnwrap(panel.state)
     panel.select(.overview)
     panel.openSelection(.browse)
     pumpMain(
       until: {
-        guard case .overview = hosted.pane.body else { return false }
-        return panel.layout.index[.file("b.swift")] == nil
-      }, "本体が概要へ移ると消える")
+        hosted.pane.shownDiffList == .pullRequestOverview(state)
+          && panel.layout.index[.file("b.swift")] == nil
+      }, "本体が概要の一覧へ移ると消える")
   }
 
   /// PR のパネルの絞り込みの欄（PR の画面の左の列の、ただ 1 つの入力欄）。

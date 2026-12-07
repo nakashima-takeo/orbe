@@ -221,6 +221,23 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
+  /// 開く（四角から右上へ抜ける矢印 `M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5`。stroke 1.25）。
+  static let openExternal = Glyph(viewBox: 16, stroke: 1.25) { k in
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+    var path = Path()
+    path.move(to: p(9, 3))
+    path.addLine(to: p(13, 3))
+    path.addLine(to: p(13, 7))
+    path.move(to: p(13, 3))
+    path.addLine(to: p(7.5, 8.5))
+    path.move(to: p(11, 9.5))
+    path.addLine(to: p(11, 13))
+    path.addLine(to: p(3, 13))
+    path.addLine(to: p(3, 5))
+    path.addLine(to: p(6.5, 5))
+    return [(path, 1)]
+  }
+
   /// 変更を破棄: 戻る矢印（stroke 1.2）。
   static let discard = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }

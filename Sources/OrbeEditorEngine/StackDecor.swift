@@ -3,8 +3,8 @@ import CoreText
 import Metal
 
 /// 面の並びが面の上に描くもの（描画スレッドだけ）——絵だけの区画の絵・境の線・並列区画の跨ぎ飾り帯・見出しの絵と影・
-/// つまみを、描く順の切れ端の列にする。切れ端はそれぞれ切り取り（描く先の px）を持ち、箱 → 図形 → 画像 → 字 → 色付きの字
-/// の順に積む。
+/// つまみを、描く順の切れ端の列にする。切れ端はそれぞれ切り取り（描く先の px）を持ち、箱 → 図形（絵の文の選択の地・線・影）
+/// → 画像 → 字 → 色付きの字の順に積む。
 final class StackDecor {
   /// 切れ端 1 つ。
   struct Piece {
@@ -49,13 +49,25 @@ final class StackDecor {
   ) {
     reset()
     guard let palette = frame.material.palette else { return }
+    let selection = frame.material.textSelection
+    let ink = selection.map { $0.focused ? palette.selection : palette.inactiveSelection }
+    func selected(_ index: Int, header: Bool) -> (rects: [CGRect], ink: FrameColor)? {
+      guard let selection, let ink, selection.index == index, selection.header == header else {
+        return nil
+      }
+      return (selection.rects, ink)
+    }
     for picture in frame.pictures {
-      self.picture(picture.picture, top: picture.top, clip: picture.clip, t)
+      self.picture(
+        picture.picture, top: picture.top, clip: picture.clip,
+        selection: selected(picture.index, header: false), t)
     }
     drawDividersAndBands(frame, palette: palette, t)
     for header in frame.headers {
       if let picture = header.picture {
-        self.picture(picture, top: header.y, clip: header.y...(header.y + header.height), t)
+        self.picture(
+          picture, top: header.y, clip: header.y...(header.y + header.height),
+          selection: selected(header.index, header: true), t)
       }
       if header.shadow {
         shadow(below: header.y + header.height, until: header.bottom, palette.shadow, t)
@@ -120,12 +132,26 @@ final class StackDecor {
     }
   }
 
-  /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。
-  func picture(_ picture: ZoneMaterial, top: Double, clip: ClosedRange<Double>, _ t: Target) {
+  /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。`selection`
+  /// は絵の文の選択の地（絵の座標の矩形と色）で、箱の上・画像と字の下に塗る。
+  func picture(
+    _ picture: ZoneMaterial, top: Double, clip: ClosedRange<Double>,
+    selection: (rects: [CGRect], ink: FrameColor)? = nil, _ t: Target
+  ) {
     let s = t.scale
     var piece = Piece(clip: Self.scissor(x: 0..<t.width, y: clip, t))
     guard piece.clip.height > 0 else { return }
     let origin = (left: 0.0, top: (top * s).rounded())
+    for rect in selection?.rects ?? [] {
+      let x0 = (Double(rect.minX) * s).rounded()
+      let x1 = (Double(rect.maxX) * s).rounded()
+      let y0 = (origin.top + Double(rect.minY) * s).rounded()
+      let y1 = (origin.top + Double(rect.maxY) * s).rounded()
+      piece.layers.shapes.append(
+        ShapeInstance(
+          rect: SIMD4(Float(x0), Float(y0), Float(x1 - x0), Float(y1 - y0)),
+          color: selection?.ink.packed ?? 0, radius: 0, kind: 0))
+    }
     for (layerOrigin, layer) in picture.layers {
       let left = origin.left + Double(layerOrigin.x) * s
       let top = origin.top + Double(layerOrigin.y) * s
@@ -187,7 +213,9 @@ final class StackDecor {
         kind: 0))
     pieces.append(piece)
   }
+}
 
+extension StackDecor {
   /// 通常の境の線（view の pt）から、跨ぎ飾り帯の縦区間 `excluding`（px・昇順）だけを差し引いて描く。
   private func fillDivider(
     x: Range<Double>, y: Range<Double>, excluding holes: [Range<Double>], _ color: UInt32,

@@ -132,7 +132,7 @@ extension EditorDiff {
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
-    revealRequested()
+    if surfacesAreSized { revealRequested() }
     sendVisibleRemovedLines(on: surface)
   }
 
@@ -208,7 +208,8 @@ extension EditorDiff {
     }
   }
 
-  private var surfacesAreSized: Bool {
+  /// 見せている面（並列なら左右とも）が大きさを持っている。
+  var surfacesAreSized: Bool {
     guard newSurface?.viewport.visibleLines ?? 0 > 0 else { return false }
     return presented != .side || oldSurface?.viewport.visibleLines ?? 0 > 0
   }

@@ -6,11 +6,11 @@ private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
 /// 差分のファイルの見出しの絵（`ZonePicture`。テキスト面が描く描画の値）を、値・ホバー・幅から組む純関数。デザインの見本の
-/// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10。左から、（Changes の個別の差分だけ）「一覧」と
+/// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10。左から、（個別の差分だけ）「一覧」または「概要」と
 /// 区切り線・（一覧だけ）折りたたみのトグル・（PR だけ）確認済みのチェック・ファイルのアイコン・パス（フォルダは頭から省く。
-/// Changes の一覧では押せる）・（新しい側の文書に印があれば）印の丸・状態の文字・追加と削除の行数・区切り線・（PR だけ）
-/// 「確認済みにする」とそのキーキャップ v・「ファイルを開く」。部品は左から間隔 8 で詰めて並べ、右に余りを残す。一覧の先頭で
-/// ない見出しは、上端にも罫線を引く。
+/// 一覧では押せる）・（新しい側の文書に印があれば）印の丸・状態の文字・追加と削除の行数。その右は、Changes は区切り線と
+/// 「ファイルを開く」を左から詰め、PR は「未解決 N」（あれば）・「確認済みにする」とそのキーキャップ v・「開く」を右端へ寄せる。
+/// 一覧の先頭でない見出しと、概要の絵の直後の先頭見出しは、上端にも罫線を引く。
 @MainActor
 enum DiffHeaderPicture {
   static func compose(_ value: DiffHeaderValue, hovered: DiffHeaderControl?, width: CGFloat)
@@ -66,7 +66,7 @@ extension DiffHeaderPicture {
 
 /// 見出しの帯の中の 1 行（縦の範囲 `top`〜`top + height`）を、左から詰めて組む。
 @MainActor
-private struct DiffHeaderRow {
+struct DiffHeaderRow {
   let top: CGFloat
   let height: CGFloat
   let hovered: DiffHeaderControl?
@@ -79,10 +79,8 @@ private struct DiffHeaderRow {
   mutating func compose(_ value: DiffHeaderValue, right: CGFloat) {
     let header = value.header
     let gap = Size.editorDiffHeaderGap
-    if value.navigation == .back {
-      textButton(
-        .back, L10n.string(.editorDiffBack, language), glyph: DiffHeaderGlyphs.back, keyCap: nil,
-        enabled: true, padX: Size.editorDiffHeaderBackPadX)
+    if case .back(let back) = value.navigation {
+      backButton(back)
       x += gap
       divider()
       x += gap
@@ -103,7 +101,8 @@ private struct DiffHeaderRow {
             frame: CGRect(x: x, y: mid - icon / 2, width: icon, height: icon), image: image)))
     }
     x += icon + gap
-    let trail = trailingWidth(value)
+    let trailing = trailingItems(for: value)
+    let trail = metaWidth(value) + (trailing.items.isEmpty ? 0 : gap + trailingWidth(trailing))
     path(header, room: right - x - trail, links: value.navigation == .path)
     if header.mark == .unsaved || header.mark == .diskChanged {
       x += gap - 2
@@ -122,22 +121,19 @@ private struct DiffHeaderRow {
       x += gap
       lineCounts(counts)
     }
-    x += gap
-    divider()
-    if let viewed = header.viewed {
-      x += gap
-      textButton(
-        .viewed, L10n.string(viewed ? .editorPrUnmarkViewed : .editorPrMarkViewed, language),
-        glyph: nil, keyCap: "v", enabled: true)
-    }
-    x += gap
+    place(trailing, right: right)
+  }
+
+  private mutating func backButton(_ back: DiffHeaderNavigation.Back) {
+    let title: L10nKey = back == .overview ? .editorPrOverview : .editorDiffBack
+    let glyph = back == .overview ? DiffHeaderGlyphs.backOverview : DiffHeaderGlyphs.back
     textButton(
-      .openFile, L10n.string(.editorScmOpenFile, language), glyph: DiffHeaderGlyphs.openFile,
-      keyCap: nil, enabled: header.canOpenFile)
+      .back, L10n.string(title, language), glyph: glyph, keyCap: nil, enabled: true,
+      padX: Size.editorDiffHeaderBackPadX)
   }
 
   /// 区切り線（左右に空き 6）。
-  private mutating func divider() {
+  mutating func divider() {
     x += Size.editorDiffHeaderDividerInset
     let height = Size.editorDiffHeaderDivider
     elements.append(
@@ -148,8 +144,8 @@ private struct DiffHeaderRow {
     x += Theme.Stroke.hairline + Size.editorDiffHeaderDividerInset
   }
 
-  /// パスより右の部品の幅（パスに残す幅を決める）。
-  private func trailingWidth(_ value: DiffHeaderValue) -> CGFloat {
+  /// パスの直後に並ぶ、丸・状態の字・追加と削除の行数の幅。
+  private func metaWidth(_ value: DiffHeaderValue) -> CGFloat {
     let header = value.header
     let gap = Size.editorDiffHeaderGap
     var width: CGFloat = 0
@@ -160,16 +156,6 @@ private struct DiffHeaderRow {
     if let counts = value.lineCounts, counts.added > 0 || counts.deleted > 0 {
       width += gap + Self.lineCountsWidth(counts)
     }
-    width += gap + Size.editorDiffHeaderDividerInset * 2 + Theme.Stroke.hairline
-    if let viewed = header.viewed {
-      width +=
-        gap
-        + Self.buttonWidth(
-          L10n.string(viewed ? .editorPrUnmarkViewed : .editorPrMarkViewed, language),
-          glyph: false, keyCap: "v")
-    }
-    width +=
-      gap + Self.buttonWidth(L10n.string(.editorScmOpenFile, language), glyph: true, keyCap: nil)
     return width
   }
 
@@ -292,7 +278,7 @@ private struct DiffHeaderRow {
 
   /// テキストボタン（エディター面の `EditorTextButton` と同じ形——高さ 22・左右の余白 7・角丸 6・フォントサイズ 11.5。前にアイコン 14 と間隔 5、後ろに
   /// 間隔 11 とキーキャップ）。ホバーで `surfaceInk` の α .08 の背景と primary の文字色。無効状態は全体を薄め、ヒット領域を置かない。
-  private mutating func textButton(
+  mutating func textButton(
     _ control: DiffHeaderControl, _ title: String, glyph: DiffHeaderGlyphs.Set?, keyCap: String?,
     enabled: Bool, padX: CGFloat = Size.editorTextButtonPadX
   ) {
@@ -342,7 +328,7 @@ private struct DiffHeaderRow {
     x += width
   }
 
-  private static func buttonWidth(
+  static func buttonWidth(
     _ title: String, glyph: Bool, keyCap: String?, padX: CGFloat = Size.editorTextButtonPadX
   ) -> CGFloat {
     var width = padX * 2 + DiffHeaderPicture.width(title, Fonts.editorTextButton)
@@ -359,7 +345,7 @@ private struct DiffHeaderRow {
   }
 
   /// テキストの行（縦位置は、指定が無ければ見出しの行の中央）。
-  private mutating func label(
+  mutating func label(
     _ string: String, _ font: NSFont, _ color: NSColor, x: CGFloat, top: CGFloat? = nil,
     height: CGFloat? = nil
   ) {

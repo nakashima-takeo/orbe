@@ -64,14 +64,14 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// PR: README.md を確認済みにして、本体が概要のまま左の列を閉じる（「概要」のボタン）→ 押す（先頭の「概要」の行が選ばれ、
-  /// 確認済みの行は弱い色）→ ↓ → ↵（その diff が本体に出る）→ もう一度押す → ↑ → ↵（概要へ戻る）。
+  /// PR: README.md を確認済みにして、本体が概要の一覧のまま左の列を閉じる（「概要（すべての変更）」のボタン）→ 押す（先頭の
+  /// 「概要（すべての変更）」の親の行が選ばれ、確認済みの行は弱い色）→ ↓ → ↵（その個別の diff が本体に出る）→ もう一度押す → ↑ → ↵（概要の一覧へ戻る）。
   func testEditorPrChangedFiles() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
     scene.warmUp()
-    pumpMain(until: { scene.isReady }, "PR の中身と手元とのずれが揃う")
+    pumpMain(until: { scene.isReady && scene.isDiffReady }, "PR の中身と概要の一覧が揃う")
     scene.panel.toggleViewed("README.md")
     let pane = scene.pane
     try renderInPlace(
@@ -79,7 +79,15 @@ extension DesignFlowSnapshotTests {
       steps: changedFilesSteps(pane) + [
         ("list_again", { pane.shell.toggleItemList() }),
         ("up", { self.listKey(pane, Self.arrow(.upArrow)) }),
-        ("overview", { self.listKey(pane, "\r") }),
+        (
+          "overview",
+          {
+            self.listKey(pane, "\r")
+            pumpMain(
+              until: { pane.diff == nil && pane.shownDiffList != nil && scene.isDiffReady },
+              "概要の一覧へ戻る")
+          }
+        ),
       ])
   }
 

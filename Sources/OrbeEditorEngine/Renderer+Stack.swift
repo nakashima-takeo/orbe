@@ -127,7 +127,7 @@ extension Renderer {
   /// 俯瞰の濃さ（俯瞰を描く面だけ）。
   func stackChanged(_ place: PlaceSlot, at t: Double) -> Bool {
     place.box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
-      || place.returning || place.atlasDirty || place.motion.due(at: t)
+      || place.advancing || place.atlasDirty || place.motion.due(at: t)
       || place.drawnSurfaces.contains { id in
         guard let slot = slot(id) else { return true }
         return slot.material.revision != slot.drawnMaterial
@@ -287,7 +287,7 @@ extension Renderer {
     var assembled = assemble(place) { _ in
       let shown = place.scroll.peek(at: time)
       return ScrollBox.Frame(
-        position: shown.position, limits: shown.limits, returning: false, events: [],
+        position: shown.position, limits: shown.limits, advancing: false, events: [],
         gesture: 0, revision: place.scroll.revision)
     }
     let revealed = beginStack(place, &assembled, at: time)

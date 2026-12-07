@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import os
 import simd
 
@@ -15,8 +16,10 @@ final class ScrollBox: Sendable {
     var position: SIMD2<Double>
     /// その位置の範囲（見せ続けている前の位置には、そのときの範囲）。
     var limits: ScrollPhysics.Limits
-    /// 描画スレッドだけが進める動き（戻り）の途中か。
-    var returning: Bool
+    /// 描画スレッドだけが進める動き（端への戻り・目的地へ送る動き）の途中か。
+    var advancing: Bool
+    /// このコマで描画スレッドだけが進める動きが着地して止まったか。
+    var settled = false
     /// このコマで初めて入った指の出来事の時刻。
     var events: [Double]
     var gesture: Int
@@ -32,6 +35,10 @@ final class ScrollBox: Sendable {
     var shift: Double = 0
     var limits: LimitsUpdate?
     var position: SIMD2<Double>?
+    /// 位置 `position` へなめらかに送る動き（nil ならその場で置く）。
+    var glide: ScrollGlide?
+    /// 送っている途中の縦の目的地だけを差し替える位置（`position` が nil のときだけ効く）。
+    var retargetGlideY: Double?
   }
 
   private let state = OSAllocatedUnfairLock(initialState: ScrollState())
@@ -50,6 +57,16 @@ final class ScrollBox: Sendable {
       guard s.physics.apply(input) else { return false }
       s.revision += 1
       if input.precise, input.phase != .mayBegin { s.pendingEvents.append(input.timestamp) }
+      return true
+    }
+  }
+
+  /// 目的地へ送っている途中なら、時刻 `t` の位置で止める。止めたら true。
+  @discardableResult
+  func stopGlide(at t: Double) -> Bool {
+    state.withLock { s in
+      guard s.physics.stopGlide(at: t) else { return false }
+      s.moved()
       return true
     }
   }
@@ -80,15 +97,16 @@ final class ScrollBox: Sendable {
         s.limits.longestLine = lineWidth
         s.syncLimits()
       }
-      var p = s.physics.shown(at: CACurrentMediaTime())
-      let before = p.x
-      if x.lowerBound < p.x || x.upperBound - x.lowerBound > area {
-        p.x = x.lowerBound
-      } else if x.upperBound > p.x + area {
-        p.x = x.upperBound - area
+      let now = CACurrentMediaTime()
+      let before = s.physics.shown(at: now).x
+      var next = before
+      if x.lowerBound < next || x.upperBound - x.lowerBound > area {
+        next = x.lowerBound
+      } else if x.upperBound > next + area {
+        next = x.upperBound - area
       }
-      let moved = p.x != before
-      if moved { s.physics.place(p) }
+      let moved = next != before
+      if moved { s.physics.placeX(next, at: now) }
       guard widened || moved else { return false }
       s.moved()
       return true
@@ -126,16 +144,23 @@ final class ScrollBox: Sendable {
   /// 描画スレッドがコマの時刻で読む。`material` はこのコマで描く材料の版。このコマで初めて入った出来事を引き取る。
   func frame(at t: Double, material: Int) -> Frame {
     state.withLock { s in
+      let wasAdvancing = s.physics.isAdvancing
       s.physics.settle(at: t)
+      let settled = wasAdvancing && !s.physics.isAdvancing
       let events = s.pendingEvents
       s.pendingEvents.removeAll(keepingCapacity: true)
       s.pairs.removeAll { $0.version <= material }
       let (position, limits) =
         s.pairs.first.map { ($0.position, $0.limits) } ?? (s.physics.shown(at: t), s.limits)
       return Frame(
-        position: position, limits: limits, returning: s.physics.isReturning, events: events,
-        gesture: s.gesture, revision: s.revision)
+        position: position, limits: limits, advancing: s.physics.isAdvancing, settled: settled,
+        events: events, gesture: s.gesture, revision: s.revision)
     }
+  }
+
+  /// 時刻 `t` に、目的地へ送っている途中か。
+  func isGliding(at t: Double) -> Bool {
+    state.withLock { $0.physics.isGliding(at: t) }
   }
 
   /// 出来事を引き取らずに、今の位置を読む（撮影）。

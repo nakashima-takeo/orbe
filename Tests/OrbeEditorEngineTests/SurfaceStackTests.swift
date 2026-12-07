@@ -123,8 +123,8 @@ extension EngineTestCase {
   }
 
   /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で、並びに載せずに開く。
-  func openForStack(_ text: String) throws -> Opened {
-    let opened = try open(text, placed: false)
+  func openForStack(_ text: String, wraps: Bool = true) throws -> Opened {
+    let opened = try open(text, wraps: wraps, placed: false)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }

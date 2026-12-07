@@ -10,8 +10,8 @@ extension EditorPaneView {
   }
 
   /// 区画 `key` の見出しの事実と行数と、一覧と個別を行き来する部品（区画の差分 `diff` を用意していなければ `diff` に nil を
-  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。Changes の個別は「一覧」を、Changes の
-  /// 一覧はパスのリンクを出す。
+  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。個別は戻りボタン（「一覧」または
+  /// 「概要」）を、一覧はパスのリンクを出す。
   func headerFacts(
     _ key: EditorDiff.Key, _ diff: EditorDiff?, _ shape: EditorDiffList.Shape
   ) -> DiffHeaderFacts {
@@ -19,15 +19,21 @@ extension EditorPaneView {
       diff.map(DiffFileHeader.Subject.init)
       ?? DiffFileHeader.Subject(key: key, usesDocument: false, mark: .none)
     let unavailable = if case .unavailable? = diff?.content { true } else { false }
-    let navigation: DiffHeaderNavigation? =
+    let navigation: DiffHeaderNavigation =
       switch shape {
-      case _ where key.kind.isPullRequest: nil
-      case .single: .back
+      case .single: .back(key.kind.isPullRequest ? .overview : .list)
       case .files: .path
+      }
+    let unresolved =
+      if case .pullRequest(let state) = key.kind {
+        state.placements.unresolvedCounts[key.path] ?? 0
+      } else {
+        0
       }
     return DiffHeaderFacts(
       header: subject.header(scm: scm),
-      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation)
+      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation,
+      unresolvedCount: unresolved)
   }
 
   /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、一覧の見出しパスから入った個別ならその固定の戻り先を、
@@ -40,22 +46,33 @@ extension EditorPaneView {
     case .openFile: open(key.url, as: .pinned)
     case .back: backToList(from: key)
     case .path:
-      let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
-      let target: EditorSession.DiffReturn =
-        shownScmList.map(EditorSession.DiffReturn.fixed)
-        ?? .dynamic(keeping: returnList(of: single))
-      if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+      if key.kind.isPullRequest {
+        if (try? openDiff(key)) == nil { NSSound.beep() }
+      } else {
+        let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
+        let target: EditorSession.DiffReturn =
+          shownScmList.map(EditorSession.DiffReturn.fixed)
+          ?? .dynamic(keeping: returnList(of: single))
+        if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+      }
     case .toggle: break
     }
   }
 
   private func backToList(from key: EditorDiff.Key) {
     guard let session = group?.editor else { return }
-    guard let id = session.pinnedReturnList(on: .changes) ?? returnList(of: key) else {
-      return session.closeDiff(on: .changes)
+    let screen = key.kind.screen
+    guard let id = session.pinnedReturnList(on: screen) ?? returnList(of: key) else {
+      return session.closeDiff(on: screen)
     }
-    guard (try? showScmList(id)) != nil else { return NSSound.beep() }
-    revealListRow(id)
+    switch id {
+    case .allChanges, .section:
+      guard (try? showScmList(id)) != nil else { return NSSound.beep() }
+      revealListRow(id)
+    case .pullRequestOverview(let state):
+      guard (try? showPullRequestOverviewList(of: state)) != nil else { return NSSound.beep() }
+      revealListRow(id)
+    }
   }
 
   /// PR の差分のファイル `key` の確認済みを付け外しする（差分が持つ PR ごとの状態へ書く）。
@@ -64,26 +81,24 @@ extension EditorPaneView {
     state.setViewed(!state.isViewed(key.path), paths: [key.path])
   }
 
-  /// PR の画面のキー v: 本体の PR の差分の並びの、キーの行き先の区画のファイル（個別の差分ならそのファイル）の確認済みを
-  /// 付け外しする（見出しの「確認済みにする」と同じ口。キー c と同じ区画に効く）。修飾の無い字のキーは key equivalent として
-  /// pane に届かず、first responder の keyDown へ直行する（読むだけの面は黙って捨てる）ので、ここで拾う。働くのは、その区画の
-  /// 見出しに確認済みの部品が出ていて、焦点が次のどれかにあるとき（どれも字を打てない場所）: キーの行き先が読むだけの本文で
-  /// ある、差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR のパネルの列（本体が個別の差分のときだけ）。
-  /// 焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いてから付け外しし、開けなければ
+  /// PR の画面のキー v: 本体が PR の個別の差分のとき、そのファイルの確認済みを付け外しする（見出しの「確認済みにする」と同じ
+  /// 口）。修飾の無い字のキーは key equivalent として pane に届かず、first responder の keyDown へ直行する（読むだけの面は
+  /// 黙って捨てる）ので、ここで拾う。働くのは、本体が PR の個別の差分で、見出しに確認済みの部品が出ていて、焦点が次のどれかに
+  /// あるとき（どれも字を打てない場所）: 差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR のパネルの
+  /// 列。焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いてから付け外しし、開けなければ
   /// ビープ音を鳴らして拒否する。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
   func handleViewedKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
-      group?.editor.screen == .pullRequest, let list = diffList, let diff = list.keyDiff,
-      headerFacts(diff.id, diff, list.shape).header.viewed != nil, let place = viewedKeyPlace(),
-      place == .body || list.shape == .single
+      group?.editor.screen == .pullRequest, let diff = self.diff,
+      headerFacts(diff.id, diff, .single).header.viewed != nil, let place = viewedKeyPlace()
     else { return false }
     guard !event.isARepeat else { return true }
     if place == .list, !alignBodyWithListSelection() {
       NSSound.beep()
       return true
     }
-    if let diff = diffList?.keyDiff { toggleViewed(diff.id) }
+    if let diff = self.diff { toggleViewed(diff.id) }
     return true
   }
 
@@ -98,6 +113,7 @@ extension EditorPaneView {
       group?.editor.screen == .pullRequest, let diffList, let diff = diffList.keyDiff,
       let comments = diff.comments, !focusTakesTyping,
       window?.firstResponder === diffList.stack.responder,
+      diffList.stack.isBodyPrimary,
       let surface = diffList.stack.keySurface,
       surface === diff.newSurface || surface === diff.oldSurface
     else { return false }

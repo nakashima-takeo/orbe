@@ -2,10 +2,19 @@ import AppKit
 
 /// 標準のセレクタ（NSStandardKeyBindingResponding）→ 編集のコマンドの表。割り当ては macOS のキー割り当てに任せ、意味は
 /// VS Code の同じ役のコマンドに合わせる（→ `EditCommands`）。`perform(#selector(...))` で呼ばれても効く。コマンドは
-/// 主の場の編集係が行う。スクロールだけのセレクタは編集の状態に触れず、面がスクロールの位置を置く。絵の差し込みの文が
-/// 主の間は `copy:`・`selectAll:`・`cancelOperation:` だけが効き、ほかは何もしない（メニューでも無効）。表に無い
+/// 主の場の編集係が行う。スクロールだけのセレクタは編集の状態に触れず、面がスクロールの位置を置く。選べる文（絵の差し込みの
+/// 文か、面の並びが描く絵の文）が主の間は `copy:`・`selectAll:`・`cancelOperation:` だけが効き、ほかは何もしない（メニュー
+/// でも無効）。表に無い
 /// セレクタは AppKit の既定（responder chain で探し、無ければ警告音）。
 extension MetalTextView {
+  /// 主が選べる文（並びの絵の文か、キーの行き先の面の絵の差し込みの文）か。その間は ⌘C・⌘A・Esc だけが効く。
+  var zoneTextIsPrimary: Bool { place?.primary == .stackText || surface?.primary == .zoneText }
+
+  /// 主の選べる文で選んでいる文（空なら nil）。
+  var zoneSelectedText: String? {
+    place?.primary == .stackText ? place?.stack.selectedText : surface?.zoneSelectedText
+  }
+
   /// コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
   private func run(_ command: EditCommand) {
     surface?.inputScope { surface?.primarySite?.editor.perform(command) }
@@ -73,10 +82,10 @@ extension MetalTextView {
 
   // MARK: - スクロールだけ
 
-  /// スクロールだけのキー（絵の差し込みの文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
+  /// スクロールだけのキー（選べる文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
   /// 並びを今の位置から動かす）。
   private func scroll(_ body: (MetalSurfaceStack) -> Void) {
-    guard let place, surface?.primary != .zoneText else { return }
+    guard let place, !zoneTextIsPrimary else { return }
     place.inputScope { body(place.stack) }
   }
 
@@ -94,8 +103,11 @@ extension MetalTextView {
 
   // MARK: - 選択
 
-  /// 全部を選ぶ（主が絵の差し込みの文なら、そのまとまり全体）。
+  /// 全部を選ぶ（主が選べる文なら、そのまとまり全体）。
   override func selectAll(_ sender: Any?) {
+    if let place, place.primary == .stackText {
+      return place.inputScope { place.stack.selectAllText() }
+    }
     guard let surface, surface.primary == .zoneText else { return run(.selectAll) }
     surface.inputScope { surface.selectAllZoneText() }
   }
@@ -159,9 +171,13 @@ extension MetalTextView {
     surface?.inputScope { surface?.primarySite?.editor.undoCursors() }
   }
 
-  /// Esc——主が絵の差し込みの文か入力欄なら本文を主にする。本文が主なら、先に載せる側へ問い（検索バーを閉じる）、
-  /// 使われなければカーソルを 1 本に戻すか選択を解く。変換中（IME が使わなかった）は何もしない。
+  /// Esc——主が面の並びの絵の文なら、主をキーの行き先の面へ戻す。主が絵の差し込みの文か入力欄なら本文を主にする。本文が
+  /// 主なら、先に載せる側へ問い（検索バーを閉じる）、使われなければカーソルを 1 本に戻すか選択を解く。変換中（IME が
+  /// 使わなかった）は何もしない。
   override func cancelOperation(_ sender: Any?) {
+    if let place, place.primary == .stackText {
+      return place.inputScope { place.returnPrimaryToKeySurface() }
+    }
     guard !composing, let surface else { return }
     surface.inputScope {
       guard surface.primary == .body else { return surface.setPrimary(.body) }
@@ -205,7 +221,7 @@ extension MetalTextView {
     }
   }
 
-  /// 主の場が文を編集できる（主が絵の差し込みの文なら false）。
+  /// 主の場が文を編集できる（主が選べる文なら false）。
   var editable: Bool { surface?.primarySite?.isEditable ?? false }
 
   /// メニューに出る、文を変えるセレクタ（読むだけの主の場では無効。コマンドそのものは編集係が止める）。
@@ -222,12 +238,12 @@ extension MetalTextView {
 
 extension MetalTextView: NSMenuItemValidation {
   /// 変換中の取り消す・やり直すは、変換の取り消しとしていつも有効。コピー・カットはいつも有効（選択が空なら行を写す）。
-  /// ペーストは平文かファイルがあるときだけ。絵の差し込みの文が主の間は、コピー（選択があるとき）と全部を選ぶだけが
-  /// 有効。主の場が読むだけなら、文を変える項目は無効。
+  /// ペーストは平文かファイルがあるときだけ。選べる文が主の間は、コピー（選択があるとき）と全部を選ぶだけが有効。主の場が
+  /// 読むだけなら、文を変える項目は無効。
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if surface?.primary == .zoneText {
+    if zoneTextIsPrimary {
       switch menuItem.action {
-      case #selector(copy(_:))?: return surface?.zoneSelectedText != nil
+      case #selector(copy(_:))?: return zoneSelectedText != nil
       case #selector(selectAll(_:))?: return true
       default: return false
       }
@@ -241,6 +257,33 @@ extension MetalTextView: NSMenuItemValidation {
     case #selector(copy(_:))?, #selector(cut(_:))?: return true
     case #selector(paste(_:))?, #selector(pasteAsPlainText(_:))?: return canPaste
     default: return responds(to: menuItem.action)
+    }
+  }
+}
+
+/// キーの組——修飾（⌘⇧⌥⌃）と、矢印か修飾を除いた字（小文字）。矢印に付く function・numericPad の印は見ない。
+struct KeyChord: Hashable {
+  private let key: String
+  private let modifiers: NSEvent.ModifierFlags.RawValue
+
+  private static let relevant: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+
+  init(_ character: String, _ modifiers: NSEvent.ModifierFlags) {
+    key = character
+    self.modifiers = modifiers.intersection(Self.relevant).rawValue
+  }
+
+  init(_ special: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags) {
+    self.init("special:\(special.rawValue)", modifiers)
+  }
+
+  init(_ event: NSEvent) {
+    if let special = event.specialKey,
+      [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(special)
+    {
+      self.init(special, event.modifierFlags)
+    } else {
+      self.init(event.charactersIgnoringModifiers?.lowercased() ?? "", event.modifierFlags)
     }
   }
 }

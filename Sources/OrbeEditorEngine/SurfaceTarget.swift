@@ -92,8 +92,10 @@ extension MetalTextSurface {
   }
 
   /// 主を `next` にする（取引の中）。離れる場の変換を確定し、⌘D の続きを終え、AppKit に入力の文脈を取り直させる。
-  /// 絵の差し込みの文から離れれば、その選択を解く。入力欄には主になった・外れたを知らせる。
+  /// 絵の差し込みの文から離れれば、その選択を解く。入力欄には主になった・外れたを知らせる。面の並びのキーの行き先の面なら、
+  /// 同じ主を置き直すときも、主を並びの絵の文から面へ戻す（→ `SurfacePlace.returnPrimaryToKeySurface`）。
   func setPrimary(_ next: Primary) {
+    if let place, place.keySurface === self { place.returnPrimaryToKeySurface() }
     guard next != primary else { return }
     transact {
       let leaving = primarySite
@@ -102,9 +104,7 @@ extension MetalTextSurface {
       let before = primary
       primary = next
       if next != .zoneText { clearZoneSelection() }
-      // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
-      // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if place?.isFirstResponder == true { _ = NSTextInputContext.current }
+      place?.syncInputContext()
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

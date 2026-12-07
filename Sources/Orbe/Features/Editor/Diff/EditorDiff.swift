@@ -60,8 +60,12 @@ final class EditorDiff {
   var placement = Placement.catchingUp
   /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回）。
   private(set) var hasBeenShown = false
-  /// 見せるよう頼まれた行。
-  var lineReveal: DiffLine?
+  /// 見せるよう頼まれた行（初めての位置を決めた後に、行の並びを面へ載せたときに送る）。
+  var lineReveal: (line: DiffLine, motion: ScrollMotion)?
+  /// なめらかに見せる頼みが、表示できない・置けないために終わった（載せる側が、代わりの所へ同じ送り方で送る）。
+  var onRevealFail: ((ScrollMotion) -> Void)?
+  /// 見せる頼みのスクロール先の面が確定した（載せる側が、キーの行き先と主をその面の本文へ揃える）。
+  var onRevealSurface: ((any TextSurface) -> Void)?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
   /// 新しい側の版の面を作り直したとき、新しい面で先頭に置く所。
@@ -91,6 +95,7 @@ final class EditorDiff {
     }
     comments?.onRowsChange = { [weak self] in self?.applyRows(then: $0) }
     comments?.onRevealChange = { [weak self] in self?.revealRequested() }
+    comments?.onRevealFail = { [weak self] motion in self?.onRevealFail?(motion) }
     comments?.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
   }
 

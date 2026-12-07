@@ -3,7 +3,7 @@ import OrbeEditorCore
 import os
 
 /// 面の並びの置き場の材料——区画の列・左右の面の区画の割り方・並びの view の大きさ・倍率・描く色空間・見えているか・
-/// 並びが描く絵（見出しと絵だけの区画）の材料・色・つまみの操作の状態。main の出す 1 か所が置き場の箱に書き、描画スレッドが
+/// 並びが描く絵（見出しと絵だけの区画）の材料とその文の選択の地・色・つまみの操作の状態。main の出す 1 か所が置き場の箱に書き、描画スレッドが
 /// コマごとに読む。
 struct PlaceMaterial: @unchecked Sendable {
   /// 版（書くたびに 1 進む。スクロールの箱は、この版と対で位置を覚える）。
@@ -21,6 +21,7 @@ struct PlaceMaterial: @unchecked Sendable {
   /// 絵だけの区画の絵と、見出しの絵（区画の番号で引く。見出しは見えている区画の近くの分だけ）。
   var pictures: [Int: ZoneMaterial] = [:]
   var headers: [Int: ZoneMaterial] = [:]
+  var textSelection: StackTextSelection?
   var palette: StackPalette?
   /// つまみの操作の状態（ポインタが並びの上か・つまみの上の点・つまみを引いているか・動きを減らす設定）。
   var thumb = OverviewInput()
@@ -46,7 +47,7 @@ struct PlaceSection: Sendable {
 }
 
 /// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）と縦のつまみの幅・横のつまみの高さ（pt）と現れ・消える
-/// 時間、見出しの下の影、境の線とその強調（色と幅。出さなければ nil）。
+/// 時間、見出しの下の影、境の線とその強調（色と幅。出さなければ nil）、絵の文の選択の地（焦点がある・無い）。
 struct StackPalette: Sendable {
   var thumb: FrameColor
   var thumbHover: FrameColor
@@ -56,6 +57,8 @@ struct StackPalette: Sendable {
   var shadow: FrameColor
   var divider: FrameColor
   var highlight: (color: FrameColor, width: Double)?
+  var selection: FrameColor
+  var inactiveSelection: FrameColor
 
   @MainActor
   init(
@@ -71,6 +74,8 @@ struct StackPalette: Sendable {
     shadow = resolve(style.overview.topShadow)
     self.divider = resolve(divider.color)
     highlight = divider.highlight.map { (resolve($0.color), Double($0.width)) }
+    selection = resolve(style.selectionColor)
+    inactiveSelection = resolve(style.inactiveSelectionColor)
   }
 }
 

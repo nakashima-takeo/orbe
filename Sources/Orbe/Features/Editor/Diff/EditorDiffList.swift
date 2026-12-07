@@ -23,10 +23,10 @@ final class EditorDiffList {
     var folding = EditorDiff.Folding()
   }
 
-  /// 見せる頼み。
+  /// 見せる頼み。スレッドは、`highlight` なら見せた後にしばらく強調する。
   enum RevealTarget {
     case line(DiffLine)
-    case thread(String, comment: String)
+    case thread(String, comment: String, highlight: Bool = false)
   }
 
   let shape: Shape
@@ -34,12 +34,15 @@ final class EditorDiffList {
   /// エンジンの面の並び（pane が view を本体に置く）。
   let stack: any SurfaceStack
   let surfaces: EditorSurfaces
-  let lead: SurfaceZone?
+  let lead: (any EditorDiffLead)?
   let makeDiff: (EditorDiff.Key) throws -> EditorDiff
   /// 新しい側の文書の、面を貸す文書の並びを引く口。
   let documentStack: (EditorDocument) -> DocumentStack
   private(set) var index: [EditorDiff.Key: Int]
   var states: [EditorDiff.Key: SectionState] = [:]
+  /// ファイルごとの、区画の畳みを最後に印へ合わせたときの確認済みの印（変化の無い区画で辞書を引かないよう `files` と同じ順の
+  /// 配列で持つ。合わせていなければ nil。→ `followMarks`）。
+  var marks: [Bool?]
   /// 用意している区画の差分 1 つ。
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
   var headers: [EditorDiff.Key: DiffHeaderZone] = [:]
@@ -101,7 +104,8 @@ final class EditorDiffList {
   /// 作れなければ失敗する。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。新しい側の文書の面は、
   /// `documentStack` が引く文書の並びから借りる。
   init(
-    shape: Shape, lead: SurfaceZone? = nil, files: [EditorDiff.Key], surfaces: EditorSurfaces,
+    shape: Shape, lead: (any EditorDiffLead)? = nil, files: [EditorDiff.Key],
+    surfaces: EditorSurfaces,
     documentStack: @escaping (EditorDocument) -> DocumentStack,
     makeDiff: @escaping (EditorDiff.Key) throws -> EditorDiff
   ) throws {
@@ -115,6 +119,7 @@ final class EditorDiffList {
     self.makeDiff = makeDiff
     self.documentStack = documentStack
     index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
+    marks = Array(repeating: nil, count: files.count)
     layout = StackLayout(
       divider: StackLayout.Divider(
         width: Theme.Stroke.hairline, color: EditorStyle.hairline(Theme.Opacity.editorDiffDivider),
@@ -122,6 +127,7 @@ final class EditorDiffList {
         highlight: StackLayout.DividerHighlight(
           color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
     stack.delegate = self
+    self.lead?.redraw = { [weak self] in self?.redrawLead() }
     for key in files { headers[key] = makeHeader(key) }
     stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
@@ -156,6 +162,13 @@ final class EditorDiffList {
 
   /// 区画 `key` を畳んでいるか。
   func isCollapsed(_ key: EditorDiff.Key) -> Bool { states[key]?.collapsed ?? false }
+
+  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
+  var hasStickyHeaderAtTop: Bool {
+    guard lead?.coversTop == true else { return true }
+    guard let first = stack.visibleSections.first else { return false }
+    return first.base is EditorDiff.Key
+  }
 
   // MARK: - 見せる
 
@@ -202,10 +215,11 @@ final class EditorDiffList {
     stack.close()
   }
 
-  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ）。用意している差分 1 つへ配る。
+  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ）。先頭の絵の区画と、用意している差分 1 つへ配る。
   func setWatching(_ on: Bool) {
     guard watching != on else { return }
     watching = on
+    lead?.setWatching(on)
     for diff in prepared.values {
       if on { diff.beginWatching() } else { diff.endWatching() }
     }
@@ -243,7 +257,9 @@ final class EditorDiffList {
         if revealing == key { revealing = nil }
         if keySection == key { keySection = nil }
       }
+      let nextMarks = next.map { key in index[key].map { marks[$0] } ?? nil }
       files = next
+      marks = nextMarks
       index = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1, $0) })
       for key in next where headers[key] == nil { headers[key] = makeHeader(key) }
       stack.setSections(sections(), layout: layout)
@@ -292,7 +308,7 @@ final class EditorDiffList {
     for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
   }
 
-  // MARK: - 畳む・見せる
+  // MARK: - 畳む
 
   /// 区画 `key` を畳む・開く（畳んだ区画は見出しだけ）。
   func setCollapsed(_ collapsed: Bool, of key: EditorDiff.Key) {
@@ -304,38 +320,6 @@ final class EditorDiffList {
       update()
     }
     refreshHeader(key)
-  }
-
-  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、区画の頭を上端へ送り、その差分 1 つが行の
-  /// 並びを面へ載せた後に、行またはスレッドを見える位置へ送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
-  func reveal(_ target: RevealTarget, in key: EditorDiff.Key) {
-    guard index[key] != nil else { return }
-    let wasCollapsed = isCollapsed(key)
-    perform {
-      if wasCollapsed {
-        states[key, default: SectionState()].collapsed = false
-        unsettled.insert(key)
-      }
-      revealing = key
-      if presented != nil, prepared[key] == nil { prepare(key) }
-      if shape == .files { stack.scroll(toSection: AnyHashable(key)) }
-    }
-    if wasCollapsed { refreshHeader(key) }
-    guard let diff = prepared[key] else { return }
-    switch target {
-    case .line(let line): diff.requestReveal(line)
-    case .thread(let thread, let comment):
-      diff.comments?.requestReveal(thread: thread, comment: comment)
-    }
-  }
-
-  /// 見せる頼みを捨てる（面が隠れた）。
-  func endReveal() {
-    revealing = nil
-    for diff in prepared.values {
-      diff.lineReveal = nil
-      diff.comments?.endReveal()
-    }
   }
 }
 

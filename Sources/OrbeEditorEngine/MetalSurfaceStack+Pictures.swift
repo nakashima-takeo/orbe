@@ -5,34 +5,40 @@ import OrbeEditorCore
 /// （高さが要る）、見出しの絵は近くの区画の分だけ問う（高さは載せる側が添えている）。どちらも幅が変わったら問い直し、外観が
 /// 変わったら写し直す。
 extension MetalSurfaceStack {
-  /// 絵を描く材料と当たりの表に写す（前の写しと同じ層は使い回す→ `ZonePainter`）。
+  /// 絵を描く材料と当たりの表に写す（前の写しと同じ層は使い回す→ `ZonePainter`）。絵の文の選択を確かめ直す。
   func paint(_ entry: ZoneEntry) {
+    let previous = entry.hits
     let painted = painter.paint(
       entry.picture, ZonePainter.Look(appearance: place.appearance, space: space, scale: scale),
       reusing: (entry.material, entry.hits),
       serial: { _ in preconditionFailure("並びが描く絵に入力欄は置けない") })
-    precondition(
-      painted.hits.layers.allSatisfy { $0.hits.texts.isEmpty }, "並びが描く絵に選べる文は置けない")
     entry.material = painted.material
     entry.hits = painted.hits
+    validateTextSelection(entry, previous: previous)
   }
 
-  /// 絵 `entry` を幅 `width` で問い直して写す。高さが変われば区画の上端を出し直す。
-  private func repaint(_ entry: ZoneEntry, width: CGFloat) {
+  /// 絵 `entry` を幅 `width` で問い直して写す。高さが変われば区画の上端を出し直し、true を返す。
+  @discardableResult
+  private func repaint(_ entry: ZoneEntry, width: CGFloat) -> Bool {
     let height = entry.picture.height
     entry.width = width
     entry.picture = entry.zone.picture(width: width)
     paint(entry)
-    if entry.picture.height != height { sectionsRevision += 1 }
+    guard entry.picture.height != height else { return false }
+    sectionsRevision += 1
+    return true
   }
 
+  /// 絵だけの区画の絵は、高さが変わったときだけ区画の列を置き直す（高さが同じなら、絵の材料だけを渡す——仕事が区画の数に
+  /// 依らない）。
   func redrawZone(_ zone: SurfaceZone) {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return }
     let section = sections[index]
     if case .picture(let entry) = section.body, entry.zone === zone {
-      repaint(entry, width: entry.width)
-      unmeasured?.insert(index)
-      listDirty = true
+      if repaint(entry, width: entry.width) {
+        unmeasured?.insert(index)
+        listDirty = true
+      }
     } else if let entry = headers[index] {
       repaint(entry, width: entry.width)
     } else {
@@ -90,7 +96,10 @@ extension MetalSurfaceStack {
     let count = headers.count
     headers = headers.filter { range.contains($0.key) }
     guard changed || headers.count != count else { return }
-    if headers.count != count { keepImages() }
+    if headers.count != count {
+      dropTextSelectionIfRemoved()
+      keepImages()
+    }
     isDirty = true
   }
 
@@ -149,10 +158,13 @@ extension MetalSurfaceStack {
     delegate?.stackDidChangeSections(self)
   }
 
-  func scroll(toSection id: AnyHashable) {
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
     guard let index = indexByID[id] else { return }
-    pendingPosition = SIMD2(shownPosition.x, geometry.top(index))
-    place.flushLater()
+    let p = SIMD2(shownPosition.x, geometry.top(index))
+    let target = place.resolveGlide(motion).map {
+      GlideTarget(id: id, offset: 0, glide: $0, committedY: p.y)
+    }
+    placePosition(p, toward: target)
   }
 }
 

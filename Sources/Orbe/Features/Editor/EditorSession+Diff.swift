@@ -1,8 +1,8 @@
 import Foundation
 import OrbeEditorCore
 
-/// 差分の並び——Changes と PR の画面の本体に出す差分の並びを開き、入れ替え、閉じる。Changes は、保持している一覧（識別つき）と
-/// 個別の 2 つを持ち、本体に出るのは個別があれば個別、無ければ一覧。PR は個別だけ。
+/// 差分の並び——Changes と PR の画面の本体に出す差分の並びを開き、入れ替え、閉じる。どちらの画面も、保持している一覧
+/// （識別つき）と個別の 2 つを持ち、本体に出るのは個別があれば個別、無ければ一覧。
 extension EditorSession {
   /// Changes の個別の差分の戻り先の決め方。
   enum DiffReturn: Equatable {
@@ -55,7 +55,7 @@ extension EditorSession {
   /// 出す（位置と区画ごとの状態は残る）。違えば前の一覧を手放し、先頭の絵の区画 `lead` を添えて作る。面の並びを作れなければ
   /// `EditorSurfaceError.noMetalDevice` で失敗し、前の差分の並びは変わらない。
   @discardableResult
-  func showDiffList(_ id: DiffListID, files: [EditorDiff.Key], lead: SurfaceZone?) throws
+  func showDiffList(_ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?) throws
     -> EditorDiffList
   {
     let list: EditorDiffList
@@ -64,8 +64,8 @@ extension EditorSession {
       list.setFiles(files)
     } else {
       list = try makeDiffList(.files, lead: lead, files: files)
-      let previous = changesHeldList?.list
-      changesHeldList = (id, list)
+      let previous = heldDiffList(on: id.screen)?.list
+      setHeldList((id, list), on: id.screen)
       previous?.close()
     }
     setSingle(nil, on: id.screen)
@@ -73,9 +73,13 @@ extension EditorSession {
     return list
   }
 
-  /// 画面 `screen` の、保持している一覧の識別と並び（Changes だけ）。
+  /// 画面 `screen` の、保持している一覧の識別と並び（Changes と PR）。
   func heldDiffList(on screen: EditorScreen) -> (id: DiffListID, list: EditorDiffList)? {
-    screen == .changes ? changesHeldList : nil
+    switch screen {
+    case .changes: changesHeldList
+    case .pullRequest: pullRequestHeldList
+    case .files: nil
+    }
   }
 
   /// 画面 `screen` の、一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別や個別が無い間は nil）。
@@ -87,7 +91,7 @@ extension EditorSession {
   func diffList(on screen: EditorScreen) -> EditorDiffList? {
     switch screen {
     case .changes: changesSingle ?? changesHeldList?.list
-    case .pullRequest: pullRequestDiffList
+    case .pullRequest: pullRequestSingle ?? pullRequestHeldList?.list
     case .files: nil
     }
   }
@@ -114,8 +118,8 @@ extension EditorSession {
       changesSingle = list
       changesPinnedReturnList = list == nil ? nil : pinnedReturnList
     case .pullRequest:
-      previous = pullRequestDiffList
-      pullRequestDiffList = list
+      previous = pullRequestSingle
+      pullRequestSingle = list
     case .files: return
     }
     previous?.close()
@@ -125,7 +129,7 @@ extension EditorSession {
   @discardableResult
   func releaseHeldList(on screen: EditorScreen, unless kept: DiffListID?) -> Bool {
     guard let held = heldDiffList(on: screen), held.id != kept else { return false }
-    changesHeldList = nil
+    setHeldList(nil, on: screen)
     held.list.close()
     return true
   }
@@ -135,10 +139,21 @@ extension EditorSession {
     setSingle(nil, on: .changes)
     releaseHeldList(on: .changes, unless: nil)
     setSingle(nil, on: .pullRequest)
+    releaseHeldList(on: .pullRequest, unless: nil)
+  }
+
+  private func setHeldList(
+    _ entry: (id: DiffListID, list: EditorDiffList)?, on screen: EditorScreen
+  ) {
+    switch screen {
+    case .changes: changesHeldList = entry
+    case .pullRequest: pullRequestHeldList = entry
+    case .files: break
+    }
   }
 
   func makeDiffList(
-    _ shape: EditorDiffList.Shape, lead: SurfaceZone?, files: [EditorDiff.Key]
+    _ shape: EditorDiffList.Shape, lead: (any EditorDiffLead)?, files: [EditorDiff.Key]
   ) throws -> EditorDiffList {
     let list = try EditorDiffList(
       shape: shape, lead: lead, files: files, surfaces: surfaces,

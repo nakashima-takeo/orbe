@@ -8,6 +8,12 @@ import simd
 /// 焦点・位置と範囲を、載っている置き場から受ける。view・Metal の層・表示の刻みは、view が初めて要るときに作る。
 @MainActor
 final class SurfacePlace {
+  /// 主を持つもの——キーの行き先の面か、面の並びが描く絵の文か。
+  enum Primary {
+    case keySurface
+    case stackText
+  }
+
   let id: Int
   let scroll: ScrollBox
   /// 置き場を持つ面の並びと、置き場の箱。
@@ -18,6 +24,15 @@ final class SurfacePlace {
   var inputDepth = 0
   /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
   private(set) var isFocused = false
+  /// 主を持つもの。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
+  /// 面に焦点があるかの描き方は、これで決まる。
+  private(set) var primary = Primary.keySurface
+  /// 動きを減らす設定（「視差効果を減らす」）。なめらかな送りを一瞬に落とすかと、つまみのフェードに使われる。
+  var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    didSet {
+      if reduceMotion != oldValue { stack.invalidate() }
+    }
+  }
   private var hasDisplayLink = false
 
   /// 面の並び `stack` の置き場。
@@ -48,6 +63,41 @@ final class SurfacePlace {
 
   /// キーと IME の行き先の面（並びが持つ。行き先が無ければ nil）。
   var keySurface: MetalTextSurface? { stack.keySurfaceIfMounted }
+
+  /// 主を持つ面——キーと IME とコマンドが効く面（並びの絵の文が主を持つ間は nil）。
+  var primarySurface: MetalTextSurface? {
+    primary == .keySurface ? keySurface : nil
+  }
+
+  /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、⌘D の続きを
+  /// 終え、その面の絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせ、AppKit に入力の文脈を取り直させる。
+  func stackTextDidTakePrimary() {
+    guard primary != .stackText else { return }
+    if let key = keySurface {
+      key.primarySite?.editor.finishComposition(.commit)
+      key.primarySite?.editor.focusDidLeave()
+      if key.primary == .zoneText { key.setPrimary(.body) }
+      key.updateFocus(false)
+    }
+    primary = .stackText
+    syncInputContext()
+  }
+
+  /// 主をキーの行き先の面へ戻す——面が主を名乗った（→ `MetalTextSurface.setPrimary`）・キーの行き先の面が替わった・Esc・
+  /// 選んだまとまりが消えた。並びの絵の文の選択を解き、キーの行き先の面を今の焦点で描かせ、AppKit に入力の文脈を取り直させる。
+  func returnPrimaryToKeySurface() {
+    guard primary == .stackText else { return }
+    primary = .keySurface
+    stack.clearTextSelection()
+    keySurface?.updateFocus(isFocused)
+    syncInputContext()
+  }
+
+  /// AppKit に入力の文脈を取り直させる——first responder の `inputContext` と食い違えば、AppKit が前の文脈を
+  /// deactivate・新しい文脈を activate する（activate・deactivate はシステムが呼ぶ口なので直に呼ばない）。
+  func syncInputContext() {
+    if isFirstResponder { _ = NSTextInputContext.current }
+  }
 
   /// 点（view の座標）の下の区画の面。
   func surface(at point: CGPoint) -> MetalTextSurface? { stack.surface(at: point) }
@@ -99,10 +149,12 @@ final class SurfacePlace {
     stack.viewStateDidChange(size: size, scale: scale, space: space, visible: visible)
   }
 
-  /// 焦点（first responder で、窓が key）が変わりうる。
+  /// 焦点（first responder で、窓が key）が変わりうる。並びでは、主を持つキーの行き先の面だけが焦点のある姿になる。
   func updateFocus(_ focused: Bool) {
     isFocused = focused
-    for surface in stack.mounted { surface.updateFocus(focused && surface === keySurface) }
+    let holder = primarySurface
+    for surface in stack.mounted { surface.updateFocus(focused && surface === holder) }
+    stack.textSelectionFocusDidChange()
   }
 
   func appearanceDidChange() {
@@ -165,15 +217,22 @@ final class SurfacePlace {
         flush()
       }
       guard scroll.apply(input) else { return }
+      stack.glideTarget = nil
       wake()
       for surface in surfaces { surface.refreshViewport() }
       stack.refreshSections()
     }
   }
 
-  /// 描画スレッドだけが変える位置と範囲（端への戻り・組んだ行で伸びた横の範囲・入力欄の横の送り）が変わった。入力欄で
-  /// 変換していれば、候補窓を新しい送りに付いてこさせる。
+  /// 送り方 `motion` の動きを解く（一瞬か「視差効果を減らす」の間は nil）。
+  func resolveGlide(_ motion: ScrollMotion) -> ScrollGlide? {
+    reduceMotion ? nil : motion.glide
+  }
+
+  /// 描画スレッドだけが変える位置と範囲（端への戻り・目的地への送り・組んだ行で伸びた横の範囲・入力欄の横の送り）が
+  /// 変わった。着地済みの目的地を捨て、見えている範囲・区画を更新し、入力欄で変換していれば候補窓を追従させる。
   func scrollDidAdvance() {
+    stack.pruneGlideTarget(at: CACurrentMediaTime())
     for surface in surfaces { surface.refreshViewport() }
     stack.refreshSections()
     for surface in surfaces {

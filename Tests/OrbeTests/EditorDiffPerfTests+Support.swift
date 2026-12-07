@@ -159,3 +159,27 @@ extension EditorDiffPerfTests {
     return NSRange(location: text.lineStart(row) + 4, length: 0)
   }
 }
+
+/// 両側とも決まった版の本文を返す出どころ（git を読まない）。
+@MainActor
+final class ListPerfSource: EditorDiffSource {
+  var onChange: ((EditorDiff.SourceChange) -> Void)?
+  private let texts: EditorDiff.SideTexts
+
+  /// 一覧の区画の両側——60 行の本文と、その 30 行目を書き換えたもの。
+  static let sample: EditorDiff.SideTexts = {
+    let lines = (0..<60).map { "let value\($0) = compute(\($0))" }
+    var changed = lines
+    changed[30] = "let value30 = compute(30) + 1"
+    return EditorDiff.SideTexts(
+      old: lines.joined(separator: "\n") + "\n", new: changed.joined(separator: "\n") + "\n")
+  }()
+
+  init(_ texts: EditorDiff.SideTexts = ListPerfSource.sample) {
+    self.texts = texts
+  }
+
+  func resolve() -> EditorDiff.Resolution { .revisions(texts) }
+
+  var isCaughtUp: Bool { true }
+}

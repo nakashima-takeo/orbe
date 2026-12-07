@@ -320,6 +320,20 @@ extension MetalTextSurface {
     let (position, limits) = scrollState()
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
+    let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
+    guard dy != 0 else { return }
+    if let stack, stack.pendingPosition != nil {
+      stack.shiftPendingPosition(
+        by: dy, from: self, beforeHeight: before.totalHeight(lineCount: lineCount))
+    } else {
+      pending.shift += dy
+    }
+  }
+
+  /// 並びが `before` から今の並びに変わったとき、`before` で縦位置 `top` にあった行（段）の移動量（pt）。
+  func rowShift(at top: Double, from before: RowLayout, lineCount: Int, partner: PartnerRows?)
+    -> Double
+  {
     let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
     var now = rows.unit(ofLineRow: row)
     if row.segment > 0 {
@@ -337,13 +351,7 @@ extension MetalTextSurface {
       }
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }
-    let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
-    guard dy != 0 else { return }
-    if let stack, stack.pendingPosition != nil {
-      stack.shiftPendingPosition(by: dy)
-    } else {
-      pending.shift += dy
-    }
+    return (now - before.unit(ofLineRow: row)) * rows.lineHeight
   }
 
   /// 相手と同じ高さの空きの高さ——相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。

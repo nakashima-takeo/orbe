@@ -155,18 +155,19 @@ extension EditorDiffTests {
     // 1. setCollapsed 経路（#24）: settle より前に detach されるため lineReveal が返却先面へ誤発火・消費されない。
     let targetLine = DiffLine(version: .new, line: 2)
     let diffA = try XCTUnwrap(list.diff(of: keyA))
-    diffA.lineReveal = targetLine
+    diffA.lineReveal = (targetLine, .instant)
     list.setCollapsed(true, of: keyA)
     XCTAssertTrue(list.pendingDetach.isEmpty)
     XCTAssertNil(docA.onViewportChange, "settle より前に doc の購読が解かれている")
-    XCTAssertEqual(diffA.lineReveal, targetLine, "手放した diff へ settle 経由の reveal が発火しない")
+    XCTAssertEqual(diffA.lineReveal?.line, targetLine, "手放した diff へ settle 経由の reveal が発火しない")
 
     // 2. setFiles 経路（#27）: 列から外しても settle より前に detach され、同様に lineReveal が誤発火しない。
     let diffB = try XCTUnwrap(list.diff(of: keyB))
-    diffB.lineReveal = targetLine
+    diffB.lineReveal = (targetLine, .instant)
     list.setFiles([keyA])
     XCTAssertTrue(list.pendingDetach.isEmpty)
     XCTAssertNil(docB.onViewportChange, "setFiles でも settle より前に doc の購読が解かれている")
-    XCTAssertEqual(diffB.lineReveal, targetLine, "setFiles で抜けた diff へ settle 経由の reveal が発火しない")
+    XCTAssertEqual(
+      diffB.lineReveal?.line, targetLine, "setFiles で抜けた diff へ settle 経由の reveal が発火しない")
   }
 }

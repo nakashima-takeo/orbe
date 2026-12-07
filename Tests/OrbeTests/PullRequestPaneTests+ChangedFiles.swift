@@ -5,10 +5,10 @@ import XCTest
 @testable import Orbe
 
 /// PR の画面の上のバーにある、今の項目のボタンと変更ファイルの一覧。左の列を閉じている間、本体の PR の diff のファイルか
-/// 「概要」のボタンが出て、押すと、先頭の「概要」の行と「変更ファイル N」の一覧が出る。一覧の並びは左の列の今の表示と同じ
+/// 「概要（すべての変更）」のボタンが出て、押すと、先頭の「概要（すべての変更）」の行と「変更ファイル N」の一覧が出る。一覧の並びは左の列の今の表示と同じ
 /// （ツリー表示ならツリーを全部開いたときの順、リスト表示ならパスの順）で、表示を替えれば開いている一覧も並び替わる。
 /// 確認済みのファイルは名前を弱い色にし、開いている間に付け外しすれば、その行も替わる。ファイルの行を決めると、その PR の
-/// diff が本体に出て、左の列の一覧でもその行が選ばれる。「概要」の行を決めると、本体が概要に戻る。
+/// diff が本体に出て、左の列の一覧でもその行が選ばれる。「概要（すべての変更）」の行を決めると、本体が概要の一覧に戻る。
 ///
 /// 壊れると何が起きるか。左の列を閉じた PR の画面で、別のファイルの差分へ移れない・概要へ戻れない。左の列を開いているときと
 /// 閉じているときで「次のファイル」が違う。一覧で確認済みかどうかが読めない・古いまま。一覧から選んだファイルと、左の列で
@@ -27,7 +27,10 @@ extension PullRequestPaneTests {
     let itemList = hosted.pane.itemList
     let rows = try XCTUnwrap(itemList.content?.rows)
     let language = hosted.pane.localization.language
-    XCTAssertEqual(rows.row(at: 0), .action(L10n.string(.editorPrOverview, language)))
+    XCTAssertEqual(
+      rows.row(at: 0),
+      .parent(
+        title: L10n.string(.editorPrOverviewAllChanges, language), count: nil, icon: .overview))
     XCTAssertEqual(
       rows.row(at: 1),
       .heading(title: L10n.string(.editorPrFiles, language), count: 2, key: nil))
@@ -64,30 +67,34 @@ extension PullRequestPaneTests {
     XCTAssertEqual(hosted.pane.pullRequest.selection, .file("b.swift"), "左の列の一覧でも選ばれる")
   }
 
-  /// 左の列を閉じていて本体が概要なら、今の項目のボタンは「概要」で、一覧を開くと「概要」の行が選ばれている。ファイルの行で
-  /// 差分へ行き、「概要」の行を決めると、本体が概要に戻り、左の列でも「概要」の行が選ばれる。
+  /// 左の列を閉じていて本体が概要の一覧なら、今の項目のボタンは一覧で、一覧を開くと「概要（すべての変更）」の親の行が選ばれている。
+  /// ファイルの行で個別差分へ行き、親の行を決めると、本体が概要の一覧に戻り、左の列でも「概要」の行が選ばれる。
   func testTheOverviewRowOfTheChangedFilesListBringsBackTheOverview() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
+    let state = try XCTUnwrap(hosted.pane.pullRequest.state)
+    let overview = DiffListID.pullRequestOverview(state)
     hosted.pane.toggleSidebar()
-    pumpMain(until: { hosted.pane.shell.currentItem == .overview }, "左の列を閉じると「概要」のボタンが出る")
+    pumpMain(
+      until: { hosted.pane.shell.currentItem == .list(overview) },
+      "左の列を閉じると概要の一覧のボタンが出る")
 
     hosted.pane.shell.toggleItemList()
     let itemList = hosted.pane.itemList
-    XCTAssertEqual(itemList.selection, PrChangedFilesRows.overview, "本体が概要なら「概要」の行")
+    XCTAssertEqual(itemList.selection, AnyHashable(overview), "本体が概要の一覧なら親の行")
     itemList.close(.toggle)
     choose("b.swift", hosted)
-    pumpMain(until: { hosted.pane.shell.currentItem != .overview }, "差分のボタンに替わる")
+    pumpMain(until: { hosted.pane.shell.currentItem != .list(overview) }, "個別のボタンに替わる")
 
     hosted.pane.shell.toggleItemList()
     XCTAssertEqual(itemList.selection, AnyHashable(try XCTUnwrap(hosted.pane.diff).id))
     itemList.list.list.mouseDown(
       with: itemList.list.list.mouseEvent(
         .leftMouseDown, at: NSPoint(x: 40, y: 0.5 * Theme.Layout.editorItemListRow)))
-    guard case .overview = hosted.pane.body else { return XCTFail("本体は概要") }
+    XCTAssertEqual(hosted.pane.shownDiffList, overview, "本体は概要の一覧")
     XCTAssertFalse(itemList.isOpen)
     XCTAssertEqual(hosted.pane.pullRequest.selection, .overview, "左の列でも「概要」の行")
-    XCTAssertEqual(hosted.pane.shell.currentItem, .overview)
+    XCTAssertEqual(hosted.pane.shell.currentItem, .list(overview))
   }
 
   /// 左の列で閉じたフォルダの中のファイルを一覧から選ぶと、左の列はそのフォルダを開いて、そのファイルの行を選ぶ（本体の diff と
@@ -122,8 +129,9 @@ extension PullRequestPaneTests {
     pumpMain(until: { hosted.pane.shell.currentItem != nil }, "左の列を閉じるとボタンが出る")
     hosted.pane.shell.toggleItemList()
     let itemList = hosted.pane.itemList
-    let overview = EditorItemListRow.action(
-      L10n.string(.editorPrOverview, hosted.pane.localization.language))
+    let overview = EditorItemListRow.parent(
+      title: L10n.string(.editorPrOverviewAllChanges, hosted.pane.localization.language),
+      count: nil, icon: .overview)
     let firstRow = { itemList.content.flatMap { $0.rows.count > 0 ? $0.rows.row(at: 0) : nil } }
     XCTAssertEqual(firstRow(), overview, "前提: PR の行")
 
@@ -137,6 +145,33 @@ extension PullRequestPaneTests {
     XCTAssertEqual(itemList.selection, hosted.pane.diff.map { AnyHashable($0.id) })
     gitHub.holdsLookups = false
     gitHub.release()
+  }
+
+  /// 変更ファイルが 0 件の PR でも、左の列を閉じると今の項目は概要の一覧になり、⌘P は親行「概要（すべての変更）」を選んで開く。
+  func testZeroChangedFilesPullRequestShowsOnlyTheOverviewRowInChangedFilesList() throws {
+    gitHub.files = []
+    let hosted = host(try registeredRoot())
+    shownWithRows(hosted)
+    let state = try XCTUnwrap(hosted.pane.pullRequest.state)
+    let overview = DiffListID.pullRequestOverview(state)
+    hosted.pane.toggleSidebar()
+    pumpMain(
+      until: { hosted.pane.shell.currentItem == .list(overview) },
+      "変更ファイル 0 件でも今の項目は概要の一覧")
+
+    hosted.pane.shell.toggleItemList()
+    let itemList = hosted.pane.itemList
+    let rows = try XCTUnwrap(itemList.content?.rows)
+    let language = hosted.pane.localization.language
+    XCTAssertEqual(rows.count, 2, "親行と見出し「変更ファイル 0」のみ")
+    XCTAssertEqual(
+      rows.row(at: 0),
+      .parent(
+        title: L10n.string(.editorPrOverviewAllChanges, language), count: nil, icon: .overview))
+    XCTAssertEqual(
+      rows.row(at: 1),
+      .heading(title: L10n.string(.editorPrFiles, language), count: 0, key: nil))
+    XCTAssertEqual(itemList.selection, AnyHashable(overview), "親行が初期選択されている")
   }
 
   /// 上のバーの一覧を開き、名前 `name` のファイルの行を押す（製品の押下と同じ入口）。

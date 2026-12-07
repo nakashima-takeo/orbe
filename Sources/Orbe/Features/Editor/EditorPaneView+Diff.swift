@@ -36,6 +36,11 @@ extension EditorPaneView {
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
     list.headerFacts = { [weak self] key, diff, shape in self?.headerFacts(key, diff, shape) }
+    if let held = group?.editor.heldDiffList(on: .pullRequest), held.list === list,
+      case .pullRequestOverview(let state) = held.id
+    {
+      syncPullRequestOverviewList(list, of: state)
+    }
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths)
     list.refreshHeaders()
@@ -95,12 +100,14 @@ extension EditorPaneView {
     layoutSubtreeIfNeeded()
   }
 
-  /// 本体が空のときの器と、PR の概要の host の見え隠れと中身。
+  /// 本体が空のときの器と、PR の案内の host の見え隠れと中身。
   func refreshFace() {
     let isEmpty = if case .empty = body { true } else { false }
     if faceHost.isHidden == isEmpty { faceHost.isHidden = !isEmpty }
-    let showsOverview = if case .overview = body { true } else { false }
-    if overviewHost.isHidden == showsOverview { overviewHost.isHidden = !showsOverview }
+    let showsNotice = if case .pullRequestNotice = body { true } else { false }
+    if pullRequestNoticeHost.isHidden == showsNotice {
+      pullRequestNoticeHost.isHidden = !showsNotice
+    }
     let screen = emptyScreen
     if faceHost.rootView.screen != screen { faceHost.rootView = faceRoot() }
   }
@@ -134,9 +141,10 @@ extension EditorPaneView {
     }
   }
 
-  /// 個別 `key` の戻り先の一覧（PR の差分は一覧を持たないので nil）。
+  /// 個別 `key` の戻り先の一覧（PR はその PR の概要の一覧、Changes はソース管理の規則）。
   func returnList(of key: EditorDiff.Key) -> DiffListID? {
-    key.kind.isPullRequest ? nil : ScmBodyRules.returnList(of: key, in: scm.changes)
+    if case .pullRequest(let state) = key.kind { return .pullRequestOverview(state) }
+    return ScmBodyRules.returnList(of: key, in: scm.changes)
   }
 
   /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（変更の総件数が 0 件のとき）なら差分の表示を閉じる。先頭の帯は、
@@ -150,7 +158,7 @@ extension EditorPaneView {
     }
     let lead: ScmListLead? =
       switch id {
-      case .allChanges: nil
+      case .allChanges, .pullRequestOverview: nil
       case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
@@ -159,9 +167,8 @@ extension EditorPaneView {
           showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
-    let list = try session.showDiffList(
+    _ = try session.showDiffList(
       id, files: ScmBodyRules.files(of: id, root: scm.root, in: scm.changes), lead: lead)
-    lead?.redraw = { [weak list] in list?.redrawLead() }
   }
 
   /// diff `key` の行を左の列の一覧で選び、見える所へ送る。一覧にまだ無ければ、行ができたときに選ぶ。
@@ -178,7 +185,18 @@ extension EditorPaneView {
 
   /// 一覧 `id` の行を左の列で選び、見える所へ送る。まだ行の組ができていなければ、できたときに選ぶ。
   func revealListRow(_ id: DiffListID) {
-    let revealed = scm.reveal(ScmBodyRules.row(of: id))
+    let revealed: Bool
+    switch id {
+    case .allChanges, .section:
+      revealed = ScmBodyRules.row(of: id).map { scm.reveal($0) } ?? false
+    case .pullRequestOverview(let state):
+      if pullRequest.state === state, !pullRequest.layout.items.isEmpty {
+        pullRequest.select(.overview)
+        revealed = true
+      } else {
+        revealed = false
+      }
+    }
     diffAwaitingRow = revealed ? nil : .list(id)
   }
 
@@ -186,19 +204,24 @@ extension EditorPaneView {
   /// 今の PR に合わせる 1 か所。きっかけは、セッションの変化（画面が替わった・diff が閉じた）・面の可視性の変化・一覧の行の
   /// 組み直し・一覧の状態の変化・worktree の今の PR の答えの変化。
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
-  /// - PR の diff の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（本体は新しい PR の概要になる）。
-  /// - 開いた diff の行を待っていれば、行ができたときに選ぶ。
+  /// - PR の保持している一覧や個別の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（中身が読めていれば
+  ///   続けて新しい PR の概要の一覧を出し直す）。
+  /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ。
   /// - 面が見えていて、画面が Changes で差分の表示が無く、区分の中身が今の status に追いついていれば、既定の一覧を出し、その
-  ///   区分の見出しを選ぶ。追いつくまでは、前の行が見えていても出さない。画面は選ばず、焦点も動かさない。出せなければ何も
-  ///   しない（次のきっかけまで試さない）。PR の画面は差分が無ければ概要を出すので、出さない。
+  ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。画面は選ばず、焦点も動かさない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
     let session = group.editor
-    if case .pullRequest(let state)? = session.diffList(on: .pullRequest)?.files.first?.kind,
-      hasPullRequestAnswer,
-      pullRequest.state !== state
-    {
+    let shownPullRequest: PullRequestState? =
+      if case .pullRequestOverview(let state)? = session.heldDiffList(on: .pullRequest)?.id {
+        state
+      } else if case .pullRequest(let state)? = session.diff(on: .pullRequest)?.id.kind {
+        state
+      } else {
+        nil
+      }
+    if let state = shownPullRequest, hasPullRequestAnswer, pullRequest.state !== state {
       session.closeDiff(on: .pullRequest)
       return
     }
@@ -218,11 +241,18 @@ extension EditorPaneView {
         }
       }
     }
-    guard isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
+    if isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
       !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
       (try? showScmList(id)) != nil
-    else { return }
-    revealListRow(id)
+    {
+      revealListRow(id)
+    }
+    if isFaceVisible, session.screen == .pullRequest, session.diffList(on: .pullRequest) == nil,
+      let state = pullRequest.state, state.content != nil,
+      (try? showPullRequestOverviewList(of: state)) != nil
+    {
+      revealListRow(.pullRequestOverview(state))
+    }
   }
 
   /// worktree の今の PR の答えが出ている（読んでいる最中でない）。

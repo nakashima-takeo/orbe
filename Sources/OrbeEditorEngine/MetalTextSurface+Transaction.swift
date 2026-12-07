@@ -27,6 +27,8 @@ struct Transaction {
   var revealingRows: (from: RowPosition, to: RowPosition)?
   /// 見せる縦の範囲を、絵の差し込みの中の範囲で頼んだ（本文の場。`revealing` は横の寄せだけに使う）。
   var revealingZone: ZoneSpan?
+  /// 見せ方の位置へなめらかに送る動き（nil ならその場で置く）。
+  var glide: ScrollGlide?
   /// 見せ方の前に置くスクロールの位置（スクロールだけのキー・ドラッグの自動スクロール・位置を置く口）。
   var scrollTo = ScrollRequest()
   /// 取引を起こした打鍵の出来事の時刻（打鍵→画面の遅れを、本文と同じ書き込みで材料へ添える）。
@@ -146,7 +148,7 @@ extension MetalTextSurface {
     settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
     pending.limits = limits(lineCount: lineCount)
     if let p = position(after: finished, span: span, lineCount: lineCount) {
-      stack?.place(p, from: self)
+      stack?.place(p, from: self, glide: finished.glide)
     }
     if let content = change.content { pending.content = content }
     let refocused = focused != finished.focused || primary != finished.primary
@@ -260,6 +262,9 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
+      stack?.shiftGlideOffset(from: self) { offset in
+        rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
+      }
     }
     guard rows.version != writtenRows else { return }
     writtenRows = rows.version

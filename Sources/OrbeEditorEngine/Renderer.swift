@@ -176,13 +176,13 @@ final class Renderer {
     let id = place.id
     place.unpresented += 1
     let moving = place.drawnPosition != frame.position
-    let wasReturning = place.returning
+    let wasAdvancing = place.advancing
     place.drawnScroll = frame.revision
     place.drawnCaretVisible = drawn.caretVisible
     let keystrokes = place.keystrokes
     place.keystrokes.removeAll(keepingCapacity: true)
     place.drawnPosition = frame.position
-    place.returning = frame.returning
+    place.advancing = frame.advancing
     place.atlasDirty = drawn.atlasDirty
     commands.addCompletedHandler { _ in
       RenderThread.shared.perform { $0.commandsDidComplete(bufferIndex) }
@@ -197,7 +197,9 @@ final class Renderer {
         frame: frameID, target: drawn.target, cpu: committed - drawn.began, shaped: drawn.shaped,
         committed: committed, events: frame.events, keystrokes: keystrokes, moving: moving,
         gesture: frame.gesture, mismatch: drawn.mismatch))
-    if frame.returning || wasReturning || drawn.moved || drawn.fieldRevealed { place.notify() }
+    if frame.advancing || wasAdvancing || frame.settled || drawn.moved || drawn.fieldRevealed {
+      place.notify()
+    }
     if let last = keystrokes.max() { scheduleTypingFlush(place.id, after: last) }
   }
 

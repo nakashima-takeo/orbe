@@ -27,6 +27,9 @@ import XCTest
 ///
 /// PR の型（`ORBE_EDITOR_ROWS_MODE=pr`）: fixture の PR の diff を窓に出し、返信欄を人が触る（→ `pullRequest`）。
 ///
+/// 概要の一覧の型（`ORBE_EDITOR_ROWS_MODE=pr-list`）: fixture の PR の、先頭に概要の絵の区画を置いた一覧を窓に出し、
+/// スレッドへ送る動きと強調、確認済みでの折りたたみを人が見る（→ `pullRequestList`）。
+///
 /// 一覧の型（`ORBE_EDITOR_ROWS_MODE=list`）: fixture の一覧の差分の並びを pane ごと窓に出し、人が触る（→ `list`）。
 ///
 /// 並びの型（`ORBE_EDITOR_ROWS_MODE=stack`）: 200KB の文書を分けた面（編集できる面と読むだけの面を交互に）を、頭の絵の
@@ -65,6 +68,7 @@ final class EditorRowsTrialTests: OrbeTestCase {
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side" { return try sideBySide() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "side-synthetic" { return try sideSynthetic() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "pr" { return try pullRequest() }
+    if environment["ORBE_EDITOR_ROWS_MODE"] == "pr-list" { return try pullRequestList() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "list" { return try list() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "stack" { return try stack() }
     if environment["ORBE_EDITOR_ROWS_MODE"] == "stack-synthetic" { return try stackSynthetic() }

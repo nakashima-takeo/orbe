@@ -35,6 +35,7 @@ extension PullRequestState {
   /// - 行を持たない（ファイル単位）・diff を表示できない → 置けない。
   /// - スレッドを読んだ版と diff の版が違う・分からない → 揃える読みをやめていなければまだ分からない（揃う読みを待つ）。揃える
   ///   読みをやめていれば（次に人が再読込するまで読まない）置けない（待っても揃わない）。
+  /// - 変更ファイルに含まれないパス → 置けない。
   /// - 新しい側の行 → 置ける。
   /// - 古い側の行 → 今の PR の両端を求め終えていれば、rename の判定が GitHub と手元で同じなら置け、違えば置けない（古い側の
   ///   行の対応が変わる）。求めている最中・diff が前の両端を見せている間は、まだ分からない。
@@ -45,6 +46,7 @@ extension PullRequestState {
     guard let head = inputs.head, inputs.review?.headCommit == head else {
       return inputs.readsStopped ? .unplaceable : .unknown
     }
+    guard inputs.files.contains(thread.path) else { return .unplaceable }
     guard thread.side == .old else { return .placeable }
     guard case .ready(let ends, isCurrent: true) = inputs.ends else { return .unknown }
     return agreesOnRename(of: thread.path, inputs.files, ends) ? .placeable : .unplaceable
@@ -143,6 +145,8 @@ extension PullRequestState {
     /// 最後に読めたレビューのやりとりの、未解決のスレッド（並びは未送信のコメントと同じ）と、解決済みのスレッドの数。
     let unresolvedThreads: [UnresolvedThread]
     let resolvedThreadCount: Int
+    /// ファイルごとの、今の diff に置ける未解決のスレッドの数。
+    let unresolvedCounts: [String: Int]
     /// 今の diff に置けない未解決のスレッドの数。
     let outdatedThreadCount: Int
     /// ファイルごとの、今の diff に置けるスレッドのコメントの総数。
@@ -151,8 +155,8 @@ extension PullRequestState {
     let answers: [String: PlacementAnswer]
 
     static let empty = Placements(
-      pendingComments: [], unresolvedThreads: [], resolvedThreadCount: 0, outdatedThreadCount: 0,
-      commentCounts: [:], answers: [:])
+      pendingComments: [], unresolvedThreads: [], resolvedThreadCount: 0, unresolvedCounts: [:],
+      outdatedThreadCount: 0, commentCounts: [:], answers: [:])
 
     /// 一覧の並び——パスの順 → 終わりの行の順（行を持たないものはそのファイルの最後）→ 書いた時刻の順。
     private static func precedes(
@@ -204,10 +208,15 @@ extension PullRequestState {
         UnresolvedThread(
           thread: thread.id, comment: comment.id, path: thread.path, lines: thread.lines,
           author: comment.author,
-          firstLine: comment.body.split(whereSeparator: \.isNewline).first.map(String.init) ?? "",
+          firstLine: PrCommentPicture.firstLine(comment.body),
           createdAt: comment.createdAt, isPlaceable: placement(thread) != .unplaceable)
       }
       resolvedThreadCount = threads.count(where: \.isResolved)
+      var unresolved: [String: Int] = [:]
+      for thread in threads where !thread.isResolved && placement(thread) == .placeable {
+        unresolved[thread.path, default: 0] += 1
+      }
+      unresolvedCounts = unresolved
       outdatedThreadCount = threads.count { !$0.isResolved && placement($0) == .unplaceable }
       var counts: [String: Int] = [:]
       for thread in threads where placement(thread) == .placeable {
@@ -219,12 +228,13 @@ extension PullRequestState {
 
     private init(
       pendingComments: [PendingComment], unresolvedThreads: [UnresolvedThread],
-      resolvedThreadCount: Int, outdatedThreadCount: Int, commentCounts: [String: Int],
-      answers: [String: PlacementAnswer]
+      resolvedThreadCount: Int, unresolvedCounts: [String: Int], outdatedThreadCount: Int,
+      commentCounts: [String: Int], answers: [String: PlacementAnswer]
     ) {
       self.pendingComments = pendingComments
       self.unresolvedThreads = unresolvedThreads
       self.resolvedThreadCount = resolvedThreadCount
+      self.unresolvedCounts = unresolvedCounts
       self.outdatedThreadCount = outdatedThreadCount
       self.commentCounts = commentCounts
       self.answers = answers

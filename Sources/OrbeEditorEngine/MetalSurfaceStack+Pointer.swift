@@ -19,10 +19,20 @@ struct StackButton: Equatable {
   let id: AnyHashable
 }
 
-/// 押している並びのもの——押せる場所、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と
-/// 点のその向きの座標 `from` から引く）。
+/// 押している押せる場所——絵・id・押した位置（並びの view の座標）と、重なる選べる文（まとまりと位置）。
+struct StackButtonPress {
+  let zone: ObjectIdentifier
+  let id: AnyHashable
+  let down: CGPoint
+  let text: (AnyHashable, Int)?
+}
+
+/// 押している並びのもの——押せる場所（選べる文に重なれば 4pt を越えてドラッグしたときに選択へ切り替わる）、絵の選べる文
+/// （引けば選択を伸ばす）、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と点のその向きの
+/// 座標 `from` から引く）。
 enum StackPress {
-  case button(StackButton)
+  case button(StackButtonPress)
+  case text
   case divider(grab: CGFloat)
   case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
   /// 何も受けない所（離すまで何もしない）。
@@ -95,7 +105,7 @@ extension MetalSurfaceStack {
   }
 
   /// 区画 `index` の見出しか絵だけの区画の絵（見出しは描いているときだけ）。
-  private func entry(of hit: StackHit) -> (ZoneEntry, CGPoint)? {
+  func entry(of hit: StackHit) -> (ZoneEntry, CGPoint)? {
     switch hit {
     case .header(let index, let point):
       return headers[index].map { ($0, point) }
@@ -116,8 +126,12 @@ extension MetalSurfaceStack {
 
   // MARK: - 押す・引く・離す
 
-  /// 押した。点の下が並びのもの（区画の中身の面でないもの）なら受けて true——押せる場所は押下を覚え、境はダブルクリックを
-  /// 知らせるか引き始め、つまみは引き始める。
+  /// 押してからこれ以上動けば、選べる文に重なる押せる場所から選択へ切り替える（`MouseSelection` と同じ 4pt）。
+  private static let clickSlop: CGFloat = 4
+
+  /// 押した。点の下が並びのもの（区画の中身の面でないもの）なら受けて true——押せる場所は押下を覚え、絵の選べる文は
+  /// 押した回数と ⇧ で選び始め、余白は既に選択があれば解き、境はダブルクリックを知らせるか引き始め、つまみは引き始める。
+  /// ⌃ の押下は右クリックのメニューに任せる。
   func mouseDown(_ event: NSEvent, at point: CGPoint) -> Bool {
     let hit = hit(at: point)
     switch hit {
@@ -132,20 +146,35 @@ extension MetalSurfaceStack {
         invalidate()
       }
     case .thumb(let axis):
+      stopGlide()
       guard let thumb = thumb(axis) else { return true }
       press = .thumb(axis, thumb.geometry, from: axis.coordinate(of: point))
       invalidate()
     case .header, .picture, .none:
-      if let (entry, button) = button(at: point) {
-        press = .button(StackButton(zone: ObjectIdentifier(entry.zone), id: button.id))
+      guard !event.modifierFlags.contains(.control) else {
+        press = .idle
+        return true
+      }
+      if let (entry, local) = self.entry(of: hit), let button = entry.hits.button(at: local) {
+        press = .button(
+          StackButtonPress(
+            zone: ObjectIdentifier(entry.zone), id: button.id, down: point,
+            text: entry.hits.text(at: local)))
+      } else if let found = text(at: point) {
+        press = .text
+        beginTextSelection(
+          found.entry, text: found.spot.text, offset: found.spot.offset, clicks: event.clickCount,
+          extending: event.modifierFlags.contains(.shift))
       } else {
+        if textSelection != nil { place.returnPrimaryToKeySurface() }
         press = .idle
       }
     }
     return true
   }
 
-  /// 引いた。並びのものを押していれば受けて true——境は左の面の幅を、つまみは並びのその向きの位置を、点から出す。
+  /// 引いた。並びのものを押していれば受けて true——選べる文に重なる押せる場所は 4pt を越えて動けば選択へ切り替え、
+  /// 絵の選べる文は選択を点まで伸ばし、境は左の面の幅を、つまみは並びのその向きの位置を、点から出す。
   func mouseDragged(to point: CGPoint) -> Bool {
     guard let press else { return false }
     switch press {
@@ -158,9 +187,18 @@ extension MetalSurfaceStack {
       case .vertical: position.y = dragged
       case .horizontal: position.x = dragged
       }
-      pendingPosition = position
-      place.flushLater()
-    case .button, .idle:
+      placePosition(position)
+    case .button(let pressed):
+      guard hypot(point.x - pressed.down.x, point.y - pressed.down.y) > Self.clickSlop,
+        let (text, offset) = pressed.text, let entry = drawnEntry(of: pressed.zone)
+      else { break }
+      self.press = .text
+      place.viewIfLoaded?.window?.makeFirstResponder(place.viewIfLoaded)
+      beginTextSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
+      extendTextSelection(to: point)
+    case .text:
+      extendTextSelection(to: point)
+    case .idle:
       break
     }
     return true
@@ -179,7 +217,7 @@ extension MetalSurfaceStack {
       }
     case .thumb, .divider:
       invalidate()
-    case .idle:
+    case .text, .idle:
       break
     }
     return true
@@ -198,7 +236,7 @@ extension MetalSurfaceStack {
     input.hovering = pointer != nil
     input.pointer = pointer
     input.drag = press?.thumbAxis?.drag
-    input.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    input.reduceMotion = place.reduceMotion
     return input
   }
 
@@ -234,14 +272,15 @@ extension MetalSurfaceStack {
     return nil
   }
 
-  /// 点の下が並びのものなら、そのポインタの形（押せる場所は載せる側が決めた形、境は左右の矢印、ほかは矢印）。区画の中身の
-  /// 面の上なら nil。
+  /// 点の下が並びのものなら、そのポインタの形（押せる場所は載せる側が決めた形、絵の選べる文は I ビーム、境は左右の矢印、
+  /// ほかは矢印）。区画の中身の面の上なら nil。
   func cursor(at point: CGPoint) -> NSCursor? {
     switch hit(at: point) {
     case .surface: return nil
     case .divider: return .resizeLeftRight
     case .thumb, .none: return .arrow
-    case .header, .picture: return button(at: point)?.1.cursor ?? .arrow
+    case .header, .picture:
+      return button(at: point)?.1.cursor ?? (text(at: point) != nil ? .iBeam : .arrow)
     }
   }
 }

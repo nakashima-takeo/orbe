@@ -39,6 +39,7 @@ final class OverviewPointer {
   /// 押下のままドラッグへ移る。
   func mouseDown(at point: CGPoint) -> Bool {
     guard let surface, let area = area(at: point) else { return false }
+    place?.stack.stopGlide()
     let layout = surface.surfaceLayout
     switch area {
     case .minimap:

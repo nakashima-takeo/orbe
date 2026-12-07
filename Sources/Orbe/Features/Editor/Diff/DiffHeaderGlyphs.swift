@@ -12,7 +12,13 @@ enum DiffHeaderGlyphs {
   }
 
   static let back = glyphSet(EditorGlyphs.viewAsList)
+  static let backOverview = glyphSet(EditorGlyphs.overview)
   static let openFile = glyphSet(EditorGlyphs.openFile)
+  static let openExternal = glyphSet(EditorGlyphs.openExternal)
+  /// PR の見出しの「未解決 N」の吹き出し（12×12・待ちの字の色）。
+  static let unresolvedComment = EditorGlyphs.image(
+    EditorGlyphs.comment, size: Theme.Layout.editorDiffHeaderUnresolvedGlyph,
+    color: Theme.Color.editorWaiting)
 
   private static func glyphSet(_ glyph: EditorGlyphs.Glyph) -> Set {
     let size = Theme.Layout.editorTextButtonGlyph

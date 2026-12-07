@@ -7,7 +7,10 @@ enum ScmBodyRules {
 
   /// 一覧 `id` を今出せるか——変更の総件数が 1 以上のときだけ（総件数 1 以上なら片方の区分だけ空でも出せる）。
   static func canShow(_ id: DiffListID, in changes: ScmChanges) -> Bool {
-    !changes.all.isEmpty
+    switch id {
+    case .allChanges, .section: !changes.all.isEmpty
+    case .pullRequestOverview: false
+    }
   }
 
   /// 一覧から入っていない個別 `key` の戻り先——`key` の種類に当たる区分に同じパスのファイルが在ればその区分、無ければ既定の
@@ -49,10 +52,11 @@ enum ScmBodyRules {
   }
 
   /// 一覧 `id` に合う左の列の行（「すべての変更」の行、またはその区分の見出し）。
-  static func row(of id: DiffListID) -> ScmRowID {
+  static func row(of id: DiffListID) -> ScmRowID? {
     switch id {
     case .allChanges: .allChanges
     case .section(let section): .section(section)
+    case .pullRequestOverview: nil
     }
   }
 
@@ -65,6 +69,7 @@ enum ScmBodyRules {
       changes.files(in: section).map {
         EditorDiff.Key(root: root, path: $0.path, kind: section.diffKind)
       }
+    case .pullRequestOverview: []
     }
   }
 }

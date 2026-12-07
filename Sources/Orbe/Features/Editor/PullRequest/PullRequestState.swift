@@ -46,7 +46,11 @@ final class PullRequestState {
       refreshPlacements()
     }
   }
-  private(set) var changedFiles = PrChangedFiles.empty
+  private(set) var changedFiles = PrChangedFiles.empty {
+    didSet { filesVersion &+= 1 }
+  }
+  /// 変更ファイルの列（`changedFiles`）が変わるたびに進む。
+  private(set) var filesVersion = 0
   /// 中身の最後の読みの失敗。次に中身が読めたら消える（読み直している間は前の失敗を残す）。
   var contentFailure: GitHubFailure?
   /// 最後の確認済みの書き込みの失敗。失敗の知らせを閉じたとき・次の確認済みの書き込みを始めたときに消える。
