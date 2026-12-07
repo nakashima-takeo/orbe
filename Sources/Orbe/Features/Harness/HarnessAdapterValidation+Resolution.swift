@@ -29,7 +29,8 @@ extension HarnessAdapterPathValidator {
     rootFD: Int32,
     rootID: DirectoryID,
     limits: ResolutionLimits,
-    remainingSteps: inout Int
+    remainingSteps: inout Int,
+    checkCancellation: Bool = true
   ) throws -> ResolvedTarget {
     let initialFD = dup(rootFD)
     guard initialFD >= 0 else {
@@ -46,7 +47,7 @@ extension HarnessAdapterPathValidator {
     }
 
     while let comp = state.pending.popLast() {
-      try Task.checkCancellation()
+      if checkCancellation { try Task.checkCancellation() }
       guard remainingSteps > 0 else {
         throw PathResolutionError.resolutionLimitExceeded(limits.maxTotalSteps)
       }
@@ -170,11 +171,8 @@ extension HarnessAdapterPathValidator {
     displayPath: String,
     maxBytes: Int
   ) throws -> (segments: [String], trailingSlash: Bool) {
-    var buffer = [UInt8](repeating: 0, count: maxBytes + 2)
-    let length = buffer.withUnsafeMutableBytes { raw -> Int in
-      guard let base = raw.bindMemory(to: CChar.self).baseAddress else { return -1 }
-      return readlinkat(parentFD, name, base, maxBytes + 1)
-    }
+    var buffer = [CChar](repeating: 0, count: maxBytes + 2)
+    let length = readlinkat(parentFD, name, &buffer, maxBytes + 1)
     if length < 0 {
       throw classifyReadlinkError(errno, path: displayPath)
     }

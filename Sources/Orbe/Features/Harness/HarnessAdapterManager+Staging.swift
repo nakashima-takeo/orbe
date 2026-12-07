@@ -58,6 +58,7 @@ extension HarnessAdapterManager {
     }
 
     try verifyEligibility(for: entry, requireUpgrade: requireUpgrade, in: root)
+    try Task.checkCancellation()
     HarnessAdapterPersistence.cleanupOrphanStaging(for: entry.kind, in: root)
 
     let job = try HarnessAdapterPersistence.createStagingJob(for: entry.kind, in: root)

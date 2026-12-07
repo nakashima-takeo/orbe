@@ -103,7 +103,8 @@ extension HarnessAdapterPathValidator {
       rootFD: rootFD,
       rootID: DirectoryID(rootStat),
       limits: limits,
-      remainingSteps: &remainingSteps
+      remainingSteps: &remainingSteps,
+      checkCancellation: false
     )
     guard !resolved.components.isEmpty, (resolved.mode & S_IFMT) == S_IFREG else {
       throw PathResolutionError.notARegularFile(path: relPath)

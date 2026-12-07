@@ -30,7 +30,7 @@ struct HarnessArchiveLimits: Equatable, Sendable {
     } else {
       let base = max(0, maxEntries)
       let (scaled, overflow) = base.multipliedReportingOverflow(by: 4)
-      self.maxTotalNodes = overflow ? Int.max : max(scaled, base)
+      self.maxTotalNodes = overflow ? Int.max : scaled
     }
     self.maxEntryUncompressedBytes = maxEntryUncompressedBytes
     self.maxTotalUncompressedBytes = maxTotalUncompressedBytes
