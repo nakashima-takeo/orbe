@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitRepo` 部分操作の並行競合・原子的 CAS・`index.lock`・一時ファイル非残留、および既知不具合の再現テスト。
+/// `GitRepo` 部分操作の並行競合・原子的 CAS・`index.lock`・一時ファイル非残留、およびファイル/ディレクトリ置換の境界テスト。
 extension GitRepoPartialTests {
   @MainActor
   func testConcurrentExternalIndexModificationIsCaughtByCASOnStageAndUnstage() throws {
@@ -215,10 +215,10 @@ extension GitRepoPartialTests {
     try assertNoPartialTempFiles(in: fixture.root)
   }
 
-  // MARK: - 既知不具合の再現（XCTExpectFailure）
+  // MARK: - ファイル/ディレクトリ置換・ディレクトリパス境界
 
-  /// バグ疑い 1: `ls-files -s -z -- :(literal)<dir>` が配下ファイルを返すため、ディレクトリパスや
-  /// ファイル→ディレクトリ置換（`D  foo` + `A  foo/bar.txt`）で配下エントリを誤一致させず `.unsupportedForPartial` を返すべき。
+  /// `ls-files -s -z -- :(literal)<dir>` が配下ファイルを返しても、ディレクトリパスや
+  /// ファイル→ディレクトリ置換（`D  foo` + `A  foo/bar.txt`）で配下エントリを誤一致させず `.unsupportedForPartial` を返す。
   func testDirectoryPathAndFileReplacedByDirectoryAreNotMatchedAsDescendantIndexEntry() throws {
     try repo.write("dir/child.txt", "c\n")
     try repo.write("foo", "head-file\n")
@@ -229,26 +229,24 @@ extension GitRepoPartialTests {
     XCTAssertTrue(repo.git(["add", "foo/bar.txt"]).isSuccess)
 
     let git = try repo.open()
-    XCTExpectFailure("バグ疑い 1: parseSingleIndexRecord が ls-files の配下エントリを誤一致する") {
-      XCTAssertEqual(
-        runStage(
-          git,
-          GitPartialStage(
-            path: "dir", expectedIndex: .absent, expectedWorktree: .absent,
-            selection: .init(newLines: [0]))),
-        .unsupportedForPartial)
-      XCTAssertEqual(
-        runDiscard(
-          git,
-          GitPartialDiscard(
-            path: "foo", expectedIndex: .absent, expectedWorktree: .absent,
-            selection: .init(oldLines: [0]))),
-        .unsupportedForPartial)
-    }
+    XCTAssertEqual(
+      runStage(
+        git,
+        GitPartialStage(
+          path: "dir", expectedIndex: .absent, expectedWorktree: .absent,
+          selection: .init(newLines: [0]))),
+      .unsupportedForPartial)
+    XCTAssertEqual(
+      runDiscard(
+        git,
+        GitPartialDiscard(
+          path: "foo", expectedIndex: .absent, expectedWorktree: .absent,
+          selection: .init(oldLines: [0]))),
+      .unsupportedForPartial)
   }
 
-  /// バグ疑い 2: `HEAD` にディレクトリ `swap/` があり index で通常ファイル `swap` へ置き換えた（`A  swap`）場合、
-  /// `HEAD` の `tree` エントリは `.absent` として扱い、部分解除が成功すべき。
+  /// `HEAD` にディレクトリ `swap/` があり index で通常ファイル `swap` へ置き換えた（`A  swap`）場合、
+  /// `HEAD` の `tree` エントリは `.absent` として扱い、部分解除が成功する。
   func testUnstagePartialSucceedsWhenHeadHadDirectoryReplacedByFile() throws {
     try repo.write("swap/child.txt", "c\n")
     XCTAssertTrue(repo.git(["add", "swap/child.txt"]).isSuccess)
@@ -258,14 +256,12 @@ extension GitRepoPartialTests {
     XCTAssertTrue(repo.git(["add", "swap"]).isSuccess)
 
     let git = try repo.open()
-    XCTExpectFailure("バグ疑い 2: parseHeadTreeRecord が HEAD の tree エントリを .unsupportedForPartial にする") {
-      XCTAssertNil(
-        runUnstage(
-          git,
-          GitPartialUnstage(
-            path: "swap", originalPath: nil, expectedHead: .absent,
-            expectedIndex: .blob(oid: indexOid("swap")), selection: .init(newLines: [1]))))
-      XCTAssertEqual(indexText("swap"), "one\n")
-    }
+    XCTAssertNil(
+      runUnstage(
+        git,
+        GitPartialUnstage(
+          path: "swap", originalPath: nil, expectedHead: .absent,
+          expectedIndex: .blob(oid: indexOid("swap")), selection: .init(newLines: [1]))))
+    XCTAssertEqual(indexText("swap"), "one\n")
   }
 }

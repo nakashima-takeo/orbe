@@ -58,7 +58,7 @@ extension GitRepo {
       ["ls-files", "-s", "-z", "--", ":(literal)" + path], cwd: root, handle: handle
     ) { [self] output in
       if let failure = GitWriteFailure.of(output) { return completion(.failure(failure)) }
-      switch Self.parseSingleIndexRecord(output.stdout) {
+      switch Self.parseSingleIndexRecord(output.stdout, matching: path) {
       case .failure(let failure):
         return completion(.failure(failure))
       case .success(nil):
@@ -94,7 +94,7 @@ extension GitRepo {
   }
 
   private static func parseSingleIndexRecord(
-    _ stdout: Data
+    _ stdout: Data, matching path: String
   ) -> Result<RawIndexRecord?, GitWriteFailure> {
     var stageZero: RawIndexRecord?
     for record in stdout.split(separator: 0) {
@@ -102,13 +102,14 @@ extension GitRepo {
       guard let line = String(bytes: record, encoding: .utf8),
         let tab = line.firstIndex(of: "\t")
       else { continue }
+      let recordPath = String(line[line.index(after: tab)...])
+      guard recordPath == path else { continue }
       let fields = line[..<tab].split(separator: " ")
       guard fields.count == 3 else { continue }
       if fields[2] != "0" { return .failure(.conflictsRemain) }
       let mode = String(fields[0])
       guard regularFileModes.contains(mode) else { return .failure(.unsupportedForPartial) }
-      stageZero = RawIndexRecord(
-        mode: mode, oid: String(fields[1]), path: String(line[line.index(after: tab)...]))
+      stageZero = RawIndexRecord(mode: mode, oid: String(fields[1]), path: recordPath)
     }
     return .success(stageZero)
   }
@@ -125,7 +126,7 @@ extension GitRepo {
       guard output.isSuccess else {
         return probeUnbornHead(originalError: output, handle: handle, completion: completion)
       }
-      completion(Self.parseHeadTreeRecord(output.stdout))
+      completion(Self.parseHeadTreeRecord(output.stdout, matching: path))
     }
   }
 
@@ -141,19 +142,24 @@ extension GitRepo {
   }
 
   private static func parseHeadTreeRecord(
-    _ stdout: Data
+    _ stdout: Data, matching path: String
   ) -> Result<PartialHeadState, GitWriteFailure> {
-    guard let first = stdout.split(separator: 0).first else { return .success(.absent) }
-    // `<mode> <type> <oid>\t<path>`
-    guard let line = String(bytes: first, encoding: .utf8),
-      let tab = line.firstIndex(of: "\t")
-    else { return .failure(.unsupportedForPartial) }
-    let fields = line[..<tab].split(separator: " ")
-    guard fields.count == 3, fields[1] == "blob",
-      regularFileModes.contains(String(fields[0]))
-    else { return .failure(.unsupportedForPartial) }
-    let treePath = String(line[line.index(after: tab)...])
-    return .success(.blob(mode: String(fields[0]), oid: String(fields[2]), treePath: treePath))
+    for record in stdout.split(separator: 0) {
+      // `<mode> <type> <oid>\t<path>`
+      guard let line = String(bytes: record, encoding: .utf8),
+        let tab = line.firstIndex(of: "\t")
+      else { continue }
+      let treePath = String(line[line.index(after: tab)...])
+      guard treePath == path else { continue }
+      let fields = line[..<tab].split(separator: " ")
+      guard fields.count == 3 else { return .failure(.unsupportedForPartial) }
+      if fields[1] == "tree" { return .success(.absent) }
+      guard fields[1] == "blob", regularFileModes.contains(String(fields[0])) else {
+        return .failure(.unsupportedForPartial)
+      }
+      return .success(.blob(mode: String(fields[0]), oid: String(fields[2]), treePath: treePath))
+    }
+    return .success(.absent)
   }
 
   // MARK: - 版の作業ツリー姿取得
