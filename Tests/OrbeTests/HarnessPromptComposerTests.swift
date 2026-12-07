@@ -240,7 +240,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       kind: .claude, target: .role(.init(name: "lead", source: .repository)),
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil,
       userRoot: userRoot, configStore: store)
-    XCTAssertNotNil(badRole.roleUnavailableReason)
+    XCTAssertEqual(badRole.roleUnavailableReason, "リポジトリ層の役割「lead」は未信頼のため利用できません。")
     XCTAssertFalse(badRole.sections[0].text.contains("## Skill"))
     XCTAssertFalse(badRole.sections[0].text.contains("## Agent"))
     XCTAssertFalse(

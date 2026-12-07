@@ -161,10 +161,12 @@ final class HarnessHub: HarnessSessionHost {
         handleSlashModel(argument: slash.argument)
         return
       }
-      if case .available(let skill) = contextProvider.resolveSkill(
-        name: slash.command,
-        callerRole: nil
-      ) {
+      if HarnessCatalogIdentifier.isValidSkillName(slash.command),
+        case .available(let skill) = contextProvider.resolveSkill(
+          name: slash.command,
+          callerRole: nil
+        )
+      {
         let delivery = HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
         rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
         notify(.sessionsChanged)

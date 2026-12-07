@@ -161,7 +161,9 @@ extension HarnessSession {
     let token = connectionToken
     let prepared: PreparedConnection
     do {
-      prepared = try prepareConnection(host: host, resumed: resumed, token: token)
+      prepared = try host.contextProvider.withConnectionContext {
+        try prepareConnection(host: host, resumed: resumed, token: token)
+      }
     } catch {
       handleConnectFailure(error, server: nil, token: token)
       return

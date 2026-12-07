@@ -1,19 +1,6 @@
 import Foundation
 
 extension HarnessCatalogResolver {
-  private enum ReferenceOutcome {
-    case resolved(HarnessRoleSource)
-    case held(HarnessReferenceHoldReason)
-    case missing
-  }
-
-  private struct ResolvedRoleRefs {
-    let resolvedSkills: [HarnessResolvedReference]
-    let heldSkills: [HarnessHeldReference]
-    let resolvedRoles: [HarnessResolvedReference]
-    let heldRoles: [HarnessHeldReference]
-  }
-
   private struct SkillViews {
     var full: [HarnessSkillCatalogEntry] = []
     var runtime: [HarnessRuntimeSkill] = []
@@ -27,9 +14,26 @@ extension HarnessCatalogResolver {
     var inactiveIdentityReasons: [HarnessRoleIdentity: String] = [:]
   }
 
+  private struct SkillAppendOptions {
+    let isActive: Bool
+    let overridesUser: Bool
+    let status: HarnessOverrideStatus
+    let configAvailable: Bool
+    let includeFull: Bool
+  }
+
+  private struct RoleAppendOptions {
+    let isActive: Bool
+    let status: HarnessOverrideStatus
+    let assignment: HarnessResolvedRoleAssignment
+    let overridesUser: Bool
+    let recordIdentityReason: Bool
+    let includeFull: Bool
+  }
+
   static func buildViews(context: ResolutionContext) -> HarnessCatalog {
-    let skillViews = buildSkillViews(context: context)
-    let roleViews = buildRoleViews(context: context)
+    let skillViews = buildSkillViews(context: context, includeFull: true)
+    let roleViews = buildRoleViews(context: context, includeFull: true)
     let input = context.input
 
     let full = HarnessCatalogFullView(
@@ -44,23 +48,37 @@ extension HarnessCatalogResolver {
       repositorySkillsIncomplete: input.repositorySkillsIncomplete,
       repositoryRolesIncomplete: input.repositoryRolesIncomplete
     )
-    let runtime = HarnessCatalogRuntimeView(
+    let runtime = makeRuntimeView(skillViews: skillViews, roleViews: roleViews, input: input)
+    return HarnessCatalog(full: full, runtime: runtime)
+  }
+
+  static func buildRuntimeView(context: ResolutionContext) -> HarnessCatalogRuntimeView {
+    let skillViews = buildSkillViews(context: context, includeFull: false)
+    let roleViews = buildRoleViews(context: context, includeFull: false)
+    return makeRuntimeView(skillViews: skillViews, roleViews: roleViews, input: context.input)
+  }
+
+  private static func makeRuntimeView(
+    skillViews: SkillViews, roleViews: RoleViews, input: HarnessRawCatalogInput
+  ) -> HarnessCatalogRuntimeView {
+    HarnessCatalogRuntimeView(
       skills: skillViews.runtime,
       roles: roleViews.runtime,
       rejectionIndex: HarnessCatalogRuntimeView.RejectionIndex(
         inactiveSkillReasons: skillViews.inactiveReasons,
         inactiveRoleReasons: roleViews.inactiveReasons,
         inactiveRoleIdentityReasons: roleViews.inactiveIdentityReasons,
-        skillLayerIncomplete: firstIncomplete(
-          repo: input.repositorySkillsIncomplete, user: input.userSkillsIncomplete),
-        roleLayerIncomplete: firstIncomplete(
-          repo: input.repositoryRolesIncomplete, user: input.userRolesIncomplete)
+        repositorySkillsIncomplete: input.repositorySkillsIncomplete,
+        userSkillsIncomplete: input.userSkillsIncomplete,
+        repositoryRolesIncomplete: input.repositoryRolesIncomplete,
+        userRolesIncomplete: input.userRolesIncomplete
       )
     )
-    return HarnessCatalog(full: full, runtime: runtime)
   }
 
-  private static func buildSkillViews(context: ResolutionContext) -> SkillViews {
+  private static func buildSkillViews(
+    context: ResolutionContext, includeFull: Bool
+  ) -> SkillViews {
     var result = SkillViews()
     let allNames = Set(context.userSkills.keys).union(context.repoSkills.keys).sorted()
     for name in allNames {
@@ -77,7 +95,8 @@ extension HarnessCatalogResolver {
           status: overrideStatus(
             for: .repository, repoUsable: repoActive, userValid: user?.validity == .valid,
             hasBoth: hasBoth),
-          configAvailable: context.config.isAvailable
+          configAvailable: context.config.isAvailable,
+          includeFull: includeFull
         )
         appendSkill(repo, options: options, into: &result)
       }
@@ -88,24 +107,18 @@ extension HarnessCatalogResolver {
           status: overrideStatus(
             for: .user, repoUsable: repoActive, userValid: user.validity == .valid,
             hasBoth: hasBoth),
-          configAvailable: context.config.isAvailable
+          configAvailable: context.config.isAvailable,
+          includeFull: includeFull
         )
         appendSkill(user, options: options, into: &result)
       }
       if !repoActive, !userActive {
         result.inactiveReasons[name] = formatInactiveReason(
           kind: "スキル", name: name, repo: repo?.statusSummary(kind: "スキル"),
-          user: user?.statusSummary(kind: "スキル"))
+          user: user?.statusSummary(kind: "スキル"), preferUntrusted: true)
       }
     }
     return result
-  }
-
-  private struct SkillAppendOptions {
-    let isActive: Bool
-    let overridesUser: Bool
-    let status: HarnessOverrideStatus
-    let configAvailable: Bool
   }
 
   private static func appendSkill(
@@ -113,25 +126,27 @@ extension HarnessCatalogResolver {
     options: SkillAppendOptions,
     into result: inout SkillViews
   ) {
-    let canTrust =
-      options.configAvailable && entry.raw.source == .repository && entry.trustState == .untrusted
-      && entry.raw.digestSHA256 != nil && entry.validity == .valid
-    result.full.append(
-      HarnessSkillCatalogEntry(
-        identity: HarnessSkillIdentity(name: entry.raw.name, source: entry.raw.source),
-        directoryPath: entry.raw.directoryPath,
-        filePath: entry.raw.filePath,
-        description: entry.raw.description,
-        body: entry.raw.body,
-        digestSHA256: entry.raw.digestSHA256,
-        trustState: entry.trustState,
-        untrustedReason: entry.untrustedReason,
-        validity: entry.validity,
-        diagnostics: entry.diagnostics,
-        isActive: options.isActive,
-        canTrust: canTrust,
-        overrideStatus: options.status
-      ))
+    if options.includeFull {
+      let canTrust =
+        options.configAvailable && entry.raw.source == .repository && entry.trustState == .untrusted
+        && entry.raw.digestSHA256 != nil && entry.validity == .valid
+      result.full.append(
+        HarnessSkillCatalogEntry(
+          identity: HarnessSkillIdentity(name: entry.raw.name, source: entry.raw.source),
+          directoryPath: entry.raw.directoryPath,
+          filePath: entry.raw.filePath,
+          description: entry.raw.description,
+          body: entry.raw.body,
+          digestSHA256: entry.raw.digestSHA256,
+          trustState: entry.trustState,
+          untrustedReason: entry.untrustedReason,
+          validity: entry.validity,
+          diagnostics: entry.diagnostics,
+          isActive: options.isActive,
+          canTrust: canTrust,
+          overrideStatus: options.status
+        ))
+    }
     if options.isActive, let description = entry.raw.description, let body = entry.raw.body {
       result.runtime.append(
         HarnessRuntimeSkill(
@@ -144,7 +159,7 @@ extension HarnessCatalogResolver {
     }
   }
 
-  private static func buildRoleViews(context: ResolutionContext) -> RoleViews {
+  private static func buildRoleViews(context: ResolutionContext, includeFull: Bool) -> RoleViews {
     var result = RoleViews()
     let allNames = Set(context.userRoles.keys).union(context.repoRoles.keys).sorted()
     for name in allNames {
@@ -162,7 +177,7 @@ extension HarnessCatalogResolver {
           hasBoth: hasBoth)
         let options = RoleAppendOptions(
           isActive: repoActive, status: status, assignment: assignment,
-          overridesUser: hasBoth, recordIdentityReason: !repoActive)
+          overridesUser: hasBoth, recordIdentityReason: !repoActive, includeFull: includeFull)
         recordRoleEntry(repo, options: options, context: context, into: &result)
       }
       if let user {
@@ -171,24 +186,17 @@ extension HarnessCatalogResolver {
           hasBoth: hasBoth)
         let options = RoleAppendOptions(
           isActive: userActive, status: status, assignment: assignment,
-          overridesUser: false, recordIdentityReason: !userActive && !repoActive)
+          overridesUser: false, recordIdentityReason: !userActive && user.validity == .invalid,
+          includeFull: includeFull)
         recordRoleEntry(user, options: options, context: context, into: &result)
       }
       if !repoActive, !userActive {
         result.inactiveReasons[name] = formatInactiveReason(
           kind: "役割", name: name, repo: repo?.statusSummary(kind: "役割"),
-          user: user?.statusSummary(kind: "役割"))
+          user: user?.statusSummary(kind: "役割"), preferUntrusted: true)
       }
     }
     return result
-  }
-
-  private struct RoleAppendOptions {
-    let isActive: Bool
-    let status: HarnessOverrideStatus
-    let assignment: HarnessResolvedRoleAssignment
-    let overridesUser: Bool
-    let recordIdentityReason: Bool
   }
 
   private static func recordRoleEntry(
@@ -197,137 +205,43 @@ extension HarnessCatalogResolver {
     context: ResolutionContext,
     into result: inout RoleViews
   ) {
-    let refs = resolveRoleReferences(caller: entry, context: context)
     let identity = HarnessRoleIdentity(name: entry.raw.name, source: entry.raw.source)
-    let canTrust =
-      context.config.isAvailable && entry.raw.source == .repository
-      && entry.trustState == .untrusted && entry.raw.digestSHA256 != nil
-      && entry.validity == .valid
-    result.full.append(
-      HarnessRoleCatalogEntry(
-        identity: identity,
-        filePath: entry.raw.filePath,
-        description: entry.raw.description,
-        body: entry.raw.body,
-        allowedSkillNames: entry.raw.allowedSkills,
-        allowedRoleNames: entry.raw.allowedRoles,
-        digestSHA256: entry.raw.digestSHA256,
-        trustState: entry.trustState,
-        untrustedReason: entry.untrustedReason,
-        validity: entry.validity,
-        diagnostics: entry.diagnostics,
-        isActive: options.isActive,
-        canTrust: canTrust,
-        overrideStatus: options.status,
-        resolvedSkills: refs.resolvedSkills,
-        heldSkills: refs.heldSkills,
-        resolvedRoles: refs.resolvedRoles,
-        heldRoles: refs.heldRoles,
-        assignmentResolution: options.assignment
-      ))
+    if options.includeFull {
+      let fullRefs = resolveRoleReferences(
+        caller: entry, context: context, preferUntrusted: false)
+      let canTrust =
+        context.config.isAvailable && entry.raw.source == .repository
+        && entry.trustState == .untrusted && entry.raw.digestSHA256 != nil
+        && entry.validity == .valid
+      result.full.append(
+        HarnessRoleCatalogEntry(
+          identity: identity, filePath: entry.raw.filePath, description: entry.raw.description,
+          body: entry.raw.body, allowedSkillNames: entry.raw.allowedSkills,
+          allowedRoleNames: entry.raw.allowedRoles, digestSHA256: entry.raw.digestSHA256,
+          trustState: entry.trustState, untrustedReason: entry.untrustedReason,
+          validity: entry.validity, diagnostics: entry.diagnostics, isActive: options.isActive,
+          canTrust: canTrust, overrideStatus: options.status,
+          resolvedSkills: fullRefs.resolvedSkills, heldSkills: fullRefs.heldSkills,
+          resolvedRoles: fullRefs.resolvedRoles, heldRoles: fullRefs.heldRoles,
+          assignmentResolution: options.assignment
+        ))
+    }
     if options.isActive, let description = entry.raw.description, let body = entry.raw.body {
+      let runtimeRefs = resolveRoleReferences(
+        caller: entry, context: context, preferUntrusted: true)
       result.runtime.append(
         HarnessRuntimeRole(
           definition: HarnessRoleDefinition(
-            identity: identity,
-            prompt: body,
-            allowedSkills: entry.raw.allowedSkills,
-            allowedRoles: entry.raw.allowedRoles,
-            assignment: options.assignment.assignment
+            identity: identity, prompt: body, allowedSkills: entry.raw.allowedSkills,
+            allowedRoles: entry.raw.allowedRoles, assignment: options.assignment.assignment
           ),
-          description: description,
-          overridesUser: options.overridesUser,
-          resolvedSkills: refs.resolvedSkills,
-          resolvedRoles: refs.resolvedRoles,
-          heldSkills: refs.heldSkills,
-          heldRoles: refs.heldRoles
+          description: description, overridesUser: options.overridesUser,
+          resolvedSkills: runtimeRefs.resolvedSkills, resolvedRoles: runtimeRefs.resolvedRoles,
+          heldSkills: runtimeRefs.heldSkills, heldRoles: runtimeRefs.heldRoles
         ))
     } else if options.recordIdentityReason {
       result.inactiveIdentityReasons[identity] = formatSingleInactiveReason(
-        entry.statusSummary(kind: "役割"))
-    }
-  }
-
-  private static func resolveRoleReferences(
-    caller: EvaluatedRole, context: ResolutionContext
-  ) -> ResolvedRoleRefs {
-    let skills = resolveReferenceList(
-      names: caller.raw.allowedSkills,
-      callerSource: caller.raw.source,
-      repoIncomplete: context.input.repositorySkillsIncomplete,
-      userIncomplete: context.input.userSkillsIncomplete
-    ) { name in
-      (
-        context.repoSkills[name].map { ($0.trustState == .trusted, $0.validity == .valid) },
-        context.userSkills[name].map { $0.validity == .valid }
-      )
-    }
-    let roles = resolveReferenceList(
-      names: caller.raw.allowedRoles,
-      callerSource: caller.raw.source,
-      repoIncomplete: context.input.repositoryRolesIncomplete,
-      userIncomplete: context.input.userRolesIncomplete
-    ) { name in
-      (
-        context.repoRoles[name].map { ($0.trustState == .trusted, $0.validity == .valid) },
-        context.userRoles[name].map { $0.validity == .valid }
-      )
-    }
-    return ResolvedRoleRefs(
-      resolvedSkills: skills.resolved, heldSkills: skills.held,
-      resolvedRoles: roles.resolved, heldRoles: roles.held)
-  }
-
-  private static func resolveReferenceList(
-    names: [String],
-    callerSource: HarnessRoleSource,
-    repoIncomplete: Bool,
-    userIncomplete: Bool,
-    lookup: (String) -> (repo: (trusted: Bool, valid: Bool)?, userValid: Bool?)
-  ) -> (resolved: [HarnessResolvedReference], held: [HarnessHeldReference]) {
-    var resolved: [HarnessResolvedReference] = []
-    var held: [HarnessHeldReference] = []
-    for name in names {
-      let status = lookup(name)
-      switch resolveReference(
-        callerSource: callerSource,
-        repoStatus: status.repo,
-        userValid: status.userValid,
-        repoIncomplete: repoIncomplete,
-        userIncomplete: userIncomplete
-      ) {
-      case .resolved(let src): resolved.append(.init(name: name, source: src))
-      case .held(let reason): held.append(.init(name: name, reason: reason))
-      case .missing: break
-      }
-    }
-    return (resolved, held)
-  }
-
-  private static func resolveReference(
-    callerSource: HarnessRoleSource,
-    repoStatus: (trusted: Bool, valid: Bool)?,
-    userValid: Bool?,
-    repoIncomplete: Bool,
-    userIncomplete: Bool
-  ) -> ReferenceOutcome {
-    switch callerSource {
-    case .repository:
-      if let repo = repoStatus {
-        if repo.trusted && repo.valid { return .resolved(.repository) }
-        return .held(repo.valid ? .untrustedRepositoryEntry : .invalidRepositoryEntry)
-      }
-      if repoIncomplete { return .held(.layerUnavailable(.repository)) }
-      if let userValid { return userValid ? .resolved(.user) : .held(.invalidUserEntry) }
-      return userIncomplete ? .held(.layerUnavailable(.user)) : .missing
-    case .user:
-      if let repo = repoStatus, repo.trusted && repo.valid { return .resolved(.repository) }
-      if let userValid { return userValid ? .resolved(.user) : .held(.invalidUserEntry) }
-      if let repo = repoStatus {
-        return .held(repo.valid ? .untrustedRepositoryEntry : .invalidRepositoryEntry)
-      }
-      if userIncomplete { return .held(.layerUnavailable(.user)) }
-      return repoIncomplete ? .held(.layerUnavailable(.repository)) : .missing
+        entry.statusSummary(kind: "役割"), preferUntrusted: true)
     }
   }
 
@@ -342,37 +256,5 @@ extension HarnessCatalogResolver {
       if repoUsable { return .overriddenByRepository }
       return userValid ? .protectedFromCandidate : .none
     }
-  }
-
-  private static func formatInactiveReason(
-    kind: String, name: String, repo: EntryStatusSummary?, user: EntryStatusSummary?
-  ) -> String {
-    if let summary = repo ?? user {
-      return formatSingleInactiveReason(summary)
-    }
-    return "\(kind)「\(HarnessCatalogDiagnostic.safeLabel(name))」は利用できません。"
-  }
-
-  private static func formatSingleInactiveReason(_ s: EntryStatusSummary) -> String {
-    let safe = HarnessCatalogDiagnostic.safeLabel(s.name)
-    if s.validity == .invalid {
-      let layer = s.source == .repository ? "リポジトリ層" : "ユーザー層"
-      return "\(layer)の\(s.kind)「\(safe)」は定義が不正なため利用できません。"
-    }
-    if s.source == .repository, s.trustState == .untrusted {
-      switch s.untrustedReason {
-      case .storeUnavailable:
-        return "リポジトリ層の\(s.kind)「\(safe)」は設定データベースが利用不可のため未信頼扱いです。"
-      case .digestChanged:
-        return "リポジトリ層の\(s.kind)「\(safe)」は内容が変更されたため再信頼が必要です。"
-      case .notRecorded, .none:
-        return "リポジトリ層の\(s.kind)「\(safe)」は未信頼のため利用できません。"
-      }
-    }
-    return "\(s.kind)「\(safe)」は利用できません。"
-  }
-
-  private static func firstIncomplete(repo: Bool, user: Bool) -> HarnessRoleSource? {
-    repo ? .repository : (user ? .user : nil)
   }
 }

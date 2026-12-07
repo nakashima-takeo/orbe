@@ -90,6 +90,7 @@ enum HarnessCatalogDiagnosticCode: Equatable, Sendable {
   case skillTooManyEntries
   case skillDepthExceeded
   case entryLimitExceeded
+  case layerSizeLimitExceeded
   case invalidEntryName
   case permissionDenied
   case unreadable

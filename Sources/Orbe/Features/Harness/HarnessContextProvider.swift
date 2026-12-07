@@ -106,6 +106,13 @@ protocol HarnessContextProvider {
     callerRole: HarnessRoleIdentity?
   ) -> HarnessRoleResolution
   func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String
+  func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
+}
+
+extension HarnessContextProvider {
+  func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T {
+    try body()
+  }
 }
 
 /// カタログ未接続時の既定実装。すべてのスキル・役割を未利用可能として返す。

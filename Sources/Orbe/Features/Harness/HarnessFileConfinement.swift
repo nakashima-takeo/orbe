@@ -10,6 +10,8 @@ enum HarnessFileConfinement {
     static let maxEntryDiagnostics = 64
     static let maxSequenceItems = 1_024
     static let maxSkillTotalBytes = 16_777_216
+    static let maxSkillLayerTotalBytes = 67_108_864
+    static let maxRoleLayerTotalBytes = 16_777_216
     static let maxSkillEntries = 1_024
     static let maxSkillDepth = 32
     static let maxLayerRawEntries = 4_096
@@ -31,6 +33,8 @@ enum HarnessFileConfinement {
       self.inode = st.st_ino
     }
   }
+
+  struct LayerBudgetExceeded: Error {}
 
   enum Failure: Error, Equatable, Sendable {
     case notFound

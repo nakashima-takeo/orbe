@@ -4,11 +4,18 @@ import Foundation
 /// カタログを同期評価する `HarnessContextProvider` 実装。
 @MainActor
 final class HarnessLiveContextProvider: HarnessContextProvider {
+  private struct ScopedContext {
+    let config: HarnessConfigSnapshot
+    let loaded: HarnessCatalogLoader.RuntimeLoadResult
+  }
+
   private let tabCwd: String?
   private let workspaceRootPath: String
   private let workspaceId: UUID
   private let userRoot: () -> URL
   private let configSnapshot: () -> HarnessConfigSnapshot
+  private var inConnectionScope = false
+  private var scopedContext: ScopedContext?
 
   init(
     tabCwd: String?,
@@ -40,8 +47,24 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     )
   }
 
+  func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T {
+    let ownsScope = !inConnectionScope
+    if ownsScope { inConnectionScope = true }
+    defer {
+      if ownsScope {
+        inConnectionScope = false
+        scopedContext = nil
+      }
+    }
+    return try body()
+  }
+
   func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
-    loadRuntime().resolveSkill(name: name, callerRole: callerRole)
+    if callerRole == nil, !HarnessCatalogIdentifier.isValidSkillName(name) {
+      let safe = HarnessCatalogDiagnostic.safeLabel(name)
+      return .unavailable(reason: "スキル「\(safe)」は利用できません。")
+    }
+    return currentContext().loaded.runtime.resolveSkill(name: name, callerRole: callerRole)
   }
 
   func resolveRoleForStart(
@@ -49,38 +72,45 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     skillName: String?,
     callerRole: HarnessRoleIdentity?
   ) -> HarnessStartRoleResolution {
-    loadRuntime().resolveRoleForStart(name: name, skillName: skillName, callerRole: callerRole)
+    currentContext().loaded.runtime.resolveRoleForStart(
+      name: name, skillName: skillName, callerRole: callerRole)
   }
 
   func resolveRoleForResume(
     _ role: HarnessRoleIdentity,
     callerRole: HarnessRoleIdentity?
   ) -> HarnessRoleResolution {
-    loadRuntime().resolveRoleForResume(role, callerRole: callerRole)
+    currentContext().loaded.runtime.resolveRoleForResume(role, callerRole: callerRole)
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
-    HarnessPromptComposer.composeForRuntime(
+    let current = currentContext()
+    return HarnessPromptComposer.composeForRuntime(
       kind: kind,
       role: role,
-      tabCwd: tabCwd,
-      workspaceRootPath: workspaceRootPath,
       workspaceId: workspaceId,
-      userRoot: userRoot(),
-      config: configSnapshot()
+      preloaded: current.loaded,
+      config: current.config
     ).text
   }
 
-  private func loadRuntime() -> HarnessCatalogRuntimeView {
+  private func currentContext() -> ScopedContext {
+    if let scopedContext { return scopedContext }
+    let config = configSnapshot()
     let effectivePath = HarnessRepositoryTarget.effectivePath(
       tabCwd: tabCwd,
       workspaceRootPath: workspaceRootPath
     )
-    return HarnessCatalogLoader.load(
+    let loaded = HarnessCatalogLoader.loadRuntime(
       userRoot: userRoot(),
       repositoryPath: effectivePath,
       workspaceId: workspaceId,
-      config: configSnapshot()
-    ).runtime
+      config: config
+    )
+    let context = ScopedContext(config: config, loaded: loaded)
+    if inConnectionScope {
+      scopedContext = context
+    }
+    return context
   }
 }

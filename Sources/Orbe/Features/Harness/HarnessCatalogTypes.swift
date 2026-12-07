@@ -9,6 +9,7 @@ enum HarnessUntrustedReason: Equatable, Sendable {
   case notRecorded
   case digestChanged
   case storeUnavailable
+  case digestUnavailable
 }
 
 enum HarnessEntryValidity: String, Equatable, Sendable {
@@ -167,11 +168,19 @@ struct HarnessCatalogFullView: Equatable, Sendable {
   let repositoryRolesIncomplete: Bool
 
   var untrustedSkillCount: Int {
-    skills.filter { $0.source == .repository && $0.trustState == .untrusted }.count
+    skills.filter(\.canTrust).count
   }
 
   var untrustedRoleCount: Int {
-    roles.filter { $0.source == .repository && $0.trustState == .untrusted }.count
+    roles.filter(\.canTrust).count
+  }
+
+  var invalidSkillCount: Int {
+    skills.filter { $0.validity == .invalid }.count
+  }
+
+  var invalidRoleCount: Int {
+    roles.filter { $0.validity == .invalid }.count
   }
 }
 

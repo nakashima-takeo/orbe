@@ -198,6 +198,9 @@ extension HarnessCatalogLoader {
     }
     switch lst.st_mode & S_IFMT {
     case S_IFREG:
+      if source == .repository, HarnessCatalogIdentifier.isValidSkillName(name) {
+        return ScannedCandidate(name: name, nameBytes: nameBytes, prefailure: .notADirectory)
+      }
       return nil
     case S_IFDIR:
       return ScannedCandidate(name: name, nameBytes: nameBytes, prefailure: nil)

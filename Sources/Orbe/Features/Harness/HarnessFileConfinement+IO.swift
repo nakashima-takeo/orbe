@@ -112,7 +112,8 @@ extension HarnessFileConfinement {
     switch resolved {
     case .regularFile(let fd, _, _):
       defer { close(fd) }
-      return try streamReadAndHash(fd: fd, maxBytes: maxBytes)
+      var budget = maxBytes
+      return try streamReadAndHash(fd: fd, maxBytes: maxBytes, remainingBudget: &budget)
     case .directory(let fd, _, _):
       close(fd)
       throw Failure.notARegularFile
@@ -122,6 +123,14 @@ extension HarnessFileConfinement {
   static func readRepositoryRole(
     rolesDirFd: Int32, fileName: String
   ) throws -> ConfinedFileResult {
+    var budget = Limits.maxRoleLayerTotalBytes
+    return try readRepositoryRole(
+      rolesDirFd: rolesDirFd, fileName: fileName, remainingBudget: &budget)
+  }
+
+  static func readRepositoryRole(
+    rolesDirFd: Int32, fileName: String, remainingBudget: inout Int
+  ) throws -> ConfinedFileResult {
     var st = stat()
     guard fstatat(rolesDirFd, fileName, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
       throw mapErrno(errno, whenSymlink: false)
@@ -130,7 +139,8 @@ extension HarnessFileConfinement {
     case S_IFREG:
       let fd = try openVerifiedRegularFile(dirFd: rolesDirFd, name: fileName, expected: st)
       defer { close(fd) }
-      return try streamReadAndHash(fd: fd, maxBytes: Limits.maxMarkdownBytes)
+      return try streamReadAndHash(
+        fd: fd, maxBytes: Limits.maxMarkdownBytes, remainingBudget: &remainingBudget)
     case S_IFLNK:
       let targetBytes = try readlinkatBytes(dirFd: rolesDirFd, name: fileName)
       let target = try decodeRelativeLinkTarget(targetBytes)
@@ -139,7 +149,8 @@ extension HarnessFileConfinement {
       switch resolved {
       case .regularFile(let fd, _, _):
         defer { close(fd) }
-        return try streamReadAndHash(fd: fd, maxBytes: Limits.maxMarkdownBytes)
+        return try streamReadAndHash(
+          fd: fd, maxBytes: Limits.maxMarkdownBytes, remainingBudget: &remainingBudget)
       case .directory(let fd, _, _):
         close(fd)
         throw Failure.notARegularFile
@@ -152,6 +163,14 @@ extension HarnessFileConfinement {
   }
 
   static func readUserSkillMarkdown(skillsDirFd: Int32, directoryName: String) throws -> Data {
+    var budget = Limits.maxSkillLayerTotalBytes
+    return try readUserSkillMarkdown(
+      skillsDirFd: skillsDirFd, directoryName: directoryName, remainingBudget: &budget)
+  }
+
+  static func readUserSkillMarkdown(
+    skillsDirFd: Int32, directoryName: String, remainingBudget: inout Int
+  ) throws -> Data {
     var entryStat = stat()
     guard fstatat(skillsDirFd, directoryName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 else {
       throw mapErrno(errno, whenSymlink: false)
@@ -167,14 +186,25 @@ extension HarnessFileConfinement {
     guard try hasExactDirectoryEntry(dirFd: skillDirFd, name: "SKILL.md", stat: mdStat) else {
       throw Failure.missingSkillFile
     }
-    return try readUserMarkdownFile(dirFd: skillDirFd, name: "SKILL.md")
+    return try readUserMarkdownFile(
+      dirFd: skillDirFd, name: "SKILL.md", remainingBudget: &remainingBudget)
   }
 
   static func readUserRoleMarkdown(rolesDirFd: Int32, fileName: String) throws -> Data {
-    try readUserMarkdownFile(dirFd: rolesDirFd, name: fileName)
+    var budget = Limits.maxRoleLayerTotalBytes
+    return try readUserRoleMarkdown(
+      rolesDirFd: rolesDirFd, fileName: fileName, remainingBudget: &budget)
   }
 
-  private static func readUserMarkdownFile(dirFd: Int32, name: String) throws -> Data {
+  static func readUserRoleMarkdown(
+    rolesDirFd: Int32, fileName: String, remainingBudget: inout Int
+  ) throws -> Data {
+    try readUserMarkdownFile(dirFd: rolesDirFd, name: fileName, remainingBudget: &remainingBudget)
+  }
+
+  private static func readUserMarkdownFile(
+    dirFd: Int32, name: String, remainingBudget: inout Int
+  ) throws -> Data {
     var lst = stat()
     guard fstatat(dirFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       throw mapErrno(errno, whenSymlink: false)
@@ -187,7 +217,8 @@ extension HarnessFileConfinement {
     guard fstat(fd, &st) == 0 else { throw Failure.unreadable }
     switch st.st_mode & S_IFMT {
     case S_IFREG:
-      return try streamRead(fd: fd, maxBytes: Limits.maxMarkdownBytes)
+      return try streamRead(
+        fd: fd, maxBytes: Limits.maxMarkdownBytes, remainingBudget: &remainingBudget)
     case S_IFDIR:
       throw Failure.notARegularFile
     default:
@@ -256,11 +287,15 @@ extension HarnessFileConfinement {
     return target
   }
 
-  private static func streamReadAndHash(fd: Int32, maxBytes: Int) throws -> ConfinedFileResult {
+  private static func streamReadAndHash(
+    fd: Int32, maxBytes: Int, remainingBudget: inout Int
+  ) throws -> ConfinedFileResult {
     var hasher = SHA256()
     var data = Data()
     try readChunks(fd: fd) { buffer, count in
+      remainingBudget -= count
       guard data.count + count <= maxBytes else { throw Failure.fileTooLarge }
+      guard remainingBudget >= 0 else { throw LayerBudgetExceeded() }
       buffer.withUnsafeBytes { raw in
         hasher.update(bufferPointer: UnsafeRawBufferPointer(start: raw.baseAddress, count: count))
       }
@@ -269,10 +304,14 @@ extension HarnessFileConfinement {
     return ConfinedFileResult(data: data, digestSHA256: sha256Hex(hasher.finalize()))
   }
 
-  private static func streamRead(fd: Int32, maxBytes: Int) throws -> Data {
+  private static func streamRead(
+    fd: Int32, maxBytes: Int, remainingBudget: inout Int
+  ) throws -> Data {
     var data = Data()
     try readChunks(fd: fd) { buffer, count in
+      remainingBudget -= count
       guard data.count + count <= maxBytes else { throw Failure.fileTooLarge }
+      guard remainingBudget >= 0 else { throw LayerBudgetExceeded() }
       data.append(buffer, count: count)
     }
     return data

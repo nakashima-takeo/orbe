@@ -133,7 +133,7 @@ enum HarnessMessages {
       return deliveries[0].text
     }
     var boundary = boundaryGenerator()
-    while deliveries.contains(where: { $0.text.contains(boundary) }) {
+    while deliveries.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()
     }
     return deliveries.map { delivery in
@@ -151,8 +151,8 @@ enum HarnessMessages {
   private static func isUnframedSingleDelivery(_ delivery: HarnessDelivery) -> Bool {
     switch delivery.kind {
     case .human, .skill, .fromParent:
-      !delivery.text.contains(deliveryOpenPrefix)
-        && !delivery.text.contains(deliveryClosePrefix)
+      delivery.text.range(of: deliveryOpenPrefix, options: .literal) == nil
+        && delivery.text.range(of: deliveryClosePrefix, options: .literal) == nil
     case .childDone, .childFailed, .childQuestion, .userAnswer, .notice:
       false
     }
@@ -228,7 +228,7 @@ enum HarnessMessages {
     HarnessTextSanitizer.sanitizeTitle(shown)
   }
 
-  static func formatSkillBody(
+  private static func formatSkillBody(
     skill: HarnessSkillDefinition,
     args: String?,
     tailHeading: String

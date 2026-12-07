@@ -6,14 +6,18 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
     let inactiveSkillReasons: [String: String]
     let inactiveRoleReasons: [String: String]
     let inactiveRoleIdentityReasons: [HarnessRoleIdentity: String]
-    let skillLayerIncomplete: HarnessRoleSource?
-    let roleLayerIncomplete: HarnessRoleSource?
+    let repositorySkillsIncomplete: Bool
+    let userSkillsIncomplete: Bool
+    let repositoryRolesIncomplete: Bool
+    let userRolesIncomplete: Bool
 
     func skillReason(for name: String) -> String {
       if let reason = inactiveSkillReasons[name] { return reason }
       let label = HarnessCatalogDiagnostic.safeLabel(name)
-      if let source = skillLayerIncomplete {
-        return "スキル「\(label)」は\(Self.layerName(source))の読み込みが不完全なため利用できません。"
+      if let phrase = Self.incompleteLayersPhrase(
+        repo: repositorySkillsIncomplete, user: userSkillsIncomplete)
+      {
+        return "スキル「\(label)」は\(phrase)の読み込みが不完全なため利用できません。"
       }
       return "スキル「\(label)」が見つかりません。"
     }
@@ -21,19 +25,37 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
     func roleReason(for name: String) -> String {
       if let reason = inactiveRoleReasons[name] { return reason }
       let label = HarnessCatalogDiagnostic.safeLabel(name)
-      if let source = roleLayerIncomplete {
-        return "役割「\(label)」は\(Self.layerName(source))の読み込みが不完全なため利用できません。"
+      if let phrase = Self.incompleteLayersPhrase(
+        repo: repositoryRolesIncomplete, user: userRolesIncomplete)
+      {
+        return "役割「\(label)」は\(phrase)の読み込みが不完全なため利用できません。"
       }
       return "役割「\(label)」が見つかりません。"
     }
 
     func roleResumeReason(for role: HarnessRoleIdentity) -> String {
       if let reason = inactiveRoleIdentityReasons[role] { return reason }
-      return roleReason(for: role.name)
+      let label = HarnessCatalogDiagnostic.safeLabel(role.name)
+      let layer = Self.layerName(role.source)
+      let incomplete =
+        role.source == .repository ? repositoryRolesIncomplete : userRolesIncomplete
+      if incomplete {
+        return "\(layer)の役割「\(label)」は\(layer)の読み込みが不完全なため利用できません。"
+      }
+      return "\(layer)の役割「\(label)」が見つかりません。"
     }
 
     static func layerName(_ source: HarnessRoleSource) -> String {
       source == .repository ? "リポジトリ層" : "ユーザー層"
+    }
+
+    private static func incompleteLayersPhrase(repo: Bool, user: Bool) -> String? {
+      switch (repo, user) {
+      case (true, true): "リポジトリ層とユーザー層"
+      case (true, false): "リポジトリ層"
+      case (false, true): "ユーザー層"
+      case (false, false): nil
+      }
     }
   }
 
@@ -140,7 +162,7 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
       }
       if let held = caller.heldRoles.first(where: { $0.name == role.name }) {
         return .unavailable(
-          reason: Self.heldReason(kind: "役割", name: safeName, reason: held.reason))
+          reason: heldResumeReason(for: role, safeName: safeName, reason: held.reason))
       }
       guard let resolved = caller.resolvedRoles.first(where: { $0.name == role.name }) else {
         let safeCaller = HarnessCatalogDiagnostic.safeLabel(callerRole.name)
@@ -148,7 +170,7 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
           reason: "役割「\(safeCaller)」には役割「\(safeName)」の継続が許可されていません。")
       }
       guard resolved.source == role.source else {
-        return .unavailable(reason: Self.sourceChangedReason(role))
+        return .unavailable(reason: sourceChangedReason(for: role))
       }
       guard let target = rolesByName[role.name], target.identity == role else {
         return .unavailable(reason: rejectionIndex.roleResumeReason(for: role))
@@ -159,7 +181,7 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
       return .unavailable(reason: rejectionIndex.roleResumeReason(for: role))
     }
     guard target.identity == role else {
-      return .unavailable(reason: Self.sourceChangedReason(role))
+      return .unavailable(reason: sourceChangedReason(for: role))
     }
     return .available(target.definition)
   }
@@ -179,28 +201,57 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
     return "呼び出し元の役割「\(safeName)」は現在無効または未信頼のため利用できません。"
   }
 
-  private static func sourceChangedReason(_ role: HarnessRoleIdentity) -> String {
+  private func sourceChangedReason(for role: HarnessRoleIdentity) -> String {
     let safeName = HarnessCatalogDiagnostic.safeLabel(role.name)
     switch role.source {
     case .user:
+      if let detail = rejectionIndex.inactiveRoleIdentityReasons[role] {
+        return "\(detail)信頼済みリポジトリ定義で上書きされています。"
+      }
       return "役割「\(safeName)」は信頼済みリポジトリ定義で上書きされたため継続できません。"
     case .repository:
-      return "リポジトリ層の役割「\(safeName)」は利用不可となり、ユーザー層定義への切り替えは禁止されています。"
+      return "\(rejectionIndex.roleResumeReason(for: role))ユーザー層定義への切り替えは禁止されています。"
+    }
+  }
+
+  private func heldResumeReason(
+    for role: HarnessRoleIdentity, safeName: String, reason: HarnessReferenceHoldReason
+  ) -> String {
+    let causeSource = Self.holdCauseSource(reason)
+    if role.source == causeSource {
+      return Self.heldReason(kind: "役割", name: safeName, reason: reason)
+    }
+    if role.source == .user, causeSource == .repository, rolesByName[role.name]?.identity == role {
+      return "ユーザー層の役割「\(safeName)」は、\(Self.holdCausePhrase(reason))ため保留中であり継続できません。"
+    }
+    return rejectionIndex.roleResumeReason(for: role)
+  }
+
+  private static func holdCauseSource(_ reason: HarnessReferenceHoldReason) -> HarnessRoleSource {
+    switch reason {
+    case .untrustedRepositoryEntry, .invalidRepositoryEntry, .layerUnavailable(.repository):
+      .repository
+    case .invalidUserEntry, .layerUnavailable(.user):
+      .user
+    }
+  }
+
+  private static func holdCausePhrase(_ reason: HarnessReferenceHoldReason) -> String {
+    switch reason {
+    case .untrustedRepositoryEntry:
+      "リポジトリ定義が未信頼の"
+    case .invalidRepositoryEntry:
+      "リポジトリ定義が不正な"
+    case .invalidUserEntry:
+      "ユーザー定義が不正な"
+    case .layerUnavailable(let source):
+      "\(RejectionIndex.layerName(source))の読み込みが不完全な"
     }
   }
 
   private static func heldReason(
     kind: String, name: String, reason: HarnessReferenceHoldReason
   ) -> String {
-    switch reason {
-    case .untrustedRepositoryEntry:
-      "\(kind)「\(name)」はリポジトリ定義が未信頼のため保留中です。"
-    case .invalidRepositoryEntry:
-      "\(kind)「\(name)」はリポジトリ定義が不正なため保留中です。"
-    case .invalidUserEntry:
-      "\(kind)「\(name)」はユーザー定義が不正なため保留中です。"
-    case .layerUnavailable(let source):
-      "\(kind)「\(name)」は\(RejectionIndex.layerName(source))の読み込みが不完全なため保留中です。"
-    }
+    "\(kind)「\(name)」は\(holdCausePhrase(reason))ため保留中です。"
   }
 }

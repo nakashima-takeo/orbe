@@ -88,12 +88,35 @@ enum HarnessPromptComposer {
     userRoot: URL = HomeFolder.url,
     config: HarnessConfigSnapshot
   ) -> HarnessSystemPromptPreview {
-    let request = ContextRequest(
-      kind: kind, tabCwd: tabCwd, workspaceRootPath: workspaceRootPath,
-      workspaceId: workspaceId, userRoot: userRoot, config: config)
-    let context = resolveContext(request)
+    let effectivePath = HarnessRepositoryTarget.effectivePath(
+      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
+    let loaded = HarnessCatalogLoader.loadRuntime(
+      userRoot: userRoot,
+      repositoryPath: effectivePath,
+      workspaceId: workspaceId,
+      config: config
+    )
+    return composeForRuntime(
+      kind: kind, role: role, workspaceId: workspaceId, preloaded: loaded, config: config)
+  }
+
+  static func composeForRuntime(
+    kind: HarnessAgentKind,
+    role: HarnessRoleDefinition?,
+    workspaceId: UUID?,
+    preloaded: HarnessCatalogLoader.RuntimeLoadResult,
+    config: HarnessConfigSnapshot
+  ) -> HarnessSystemPromptPreview {
+    let shared = HarnessSharedInstructionLoader.loadForCLI(
+      kind, target: preloaded.repositoryTarget, config: config)
+    let context = ResolvedContext(
+      repositoryTarget: preloaded.repositoryTarget,
+      runtime: preloaded.runtime,
+      sharedInstructions: shared
+    )
     let plan = makeRuntimePlan(role: role, runtime: context.runtime)
-    return buildPreview(request: request, plan: plan, context: context)
+    return buildPreview(
+      kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
 
   // swiftlint:disable:next function_parameter_count
@@ -109,7 +132,7 @@ enum HarnessPromptComposer {
     let request = ContextRequest(
       kind: kind, tabCwd: tabCwd, workspaceRootPath: workspaceRootPath,
       workspaceId: workspaceId, userRoot: userRoot, config: config)
-    let context = resolveContext(request)
+    let (context, full) = resolveFullContext(request)
     let plan: SessionPlan
     switch target {
     case .root:
@@ -118,10 +141,11 @@ enum HarnessPromptComposer {
       if let active = context.runtime.rolesByName[identity.name], active.identity == identity {
         plan = makeRuntimePlan(role: active.definition, runtime: context.runtime)
       } else {
-        plan = makeUnavailableRolePlan(identity: identity, runtime: context.runtime)
+        plan = makeUnavailableRolePlan(identity: identity, full: full)
       }
     }
-    return buildPreview(request: request, plan: plan, context: context)
+    return buildPreview(
+      kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
 
   @MainActor
@@ -160,7 +184,9 @@ enum HarnessPromptComposer {
 }
 
 extension HarnessPromptComposer {
-  private static func resolveContext(_ request: ContextRequest) -> ResolvedContext {
+  private static func resolveFullContext(
+    _ request: ContextRequest
+  ) -> (ResolvedContext, HarnessCatalogFullView) {
     let effectivePath = HarnessRepositoryTarget.effectivePath(
       tabCwd: request.tabCwd, workspaceRootPath: request.workspaceRootPath)
     let catalog = HarnessCatalogLoader.load(
@@ -172,8 +198,9 @@ extension HarnessPromptComposer {
     let target = catalog.full.repositoryTarget
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       request.kind, target: target, config: request.config)
-    return ResolvedContext(
+    let context = ResolvedContext(
       repositoryTarget: target, runtime: catalog.runtime, sharedInstructions: shared)
+    return (context, catalog.full)
   }
 
   private static func makeRuntimePlan(
@@ -204,21 +231,47 @@ extension HarnessPromptComposer {
   }
 
   private static func makeUnavailableRolePlan(
-    identity: HarnessRoleIdentity, runtime: HarnessCatalogRuntimeView
+    identity: HarnessRoleIdentity, full: HarnessCatalogFullView
   ) -> SessionPlan {
-    let reason: String?
-    switch runtime.resolveRoleForResume(identity, callerRole: nil) {
-    case .unavailable(let detail): reason = detail
-    case .available: reason = nil
-    }
+    let reason = unavailableRoleReason(identity: identity, full: full)
     return SessionPlan(
       isRoot: false, hasSkillTool: false, hasAgentTool: false,
       roleIdentity: identity, roleBodyDefinition: nil,
       skills: [], roles: [], roleUnavailableReason: reason)
   }
 
+  private static func unavailableRoleReason(
+    identity: HarnessRoleIdentity, full: HarnessCatalogFullView
+  ) -> String {
+    let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
+    let layer = HarnessCatalogRuntimeView.RejectionIndex.layerName(identity.source)
+    if let entry = full.roles.first(where: { $0.identity == identity }) {
+      if entry.validity == .invalid || entry.trustState == .untrusted {
+        let summary = HarnessCatalogResolver.EntryStatusSummary(
+          kind: "役割", name: entry.name, source: entry.source,
+          trustState: entry.trustState, untrustedReason: entry.untrustedReason,
+          validity: entry.validity, hasSavedTrust: entry.untrustedReason == .digestChanged)
+        return HarnessCatalogResolver.formatSingleInactiveReason(summary, preferUntrusted: false)
+      }
+      if entry.overrideStatus == .overriddenByRepository {
+        return "ユーザー層の役割「\(safeName)」は信頼済みリポジトリ定義で上書きされているため現在無効です。"
+      }
+      return "\(layer)の役割「\(safeName)」は利用できません。"
+    }
+    let incomplete =
+      identity.source == .repository ? full.repositoryRolesIncomplete : full.userRolesIncomplete
+    if incomplete {
+      return "\(layer)の役割「\(safeName)」は\(layer)の読み込みが不完全なため利用できません。"
+    }
+    return "\(layer)の役割「\(safeName)」が見つかりません。"
+  }
+
   private static func buildPreview(
-    request: ContextRequest, plan: SessionPlan, context: ResolvedContext
+    kind: HarnessAgentKind,
+    workspaceId: UUID?,
+    config: HarnessConfigSnapshot,
+    plan: SessionPlan,
+    context: ResolvedContext
   ) -> HarnessSystemPromptPreview {
     var sections: [HarnessPromptSection] = [
       HarnessPromptSection(
@@ -228,14 +281,13 @@ extension HarnessPromptComposer {
       )
     ]
     appendInstructionSections(
-      into: &sections, context: context,
-      workspaceId: request.workspaceId, config: request.config)
+      into: &sections, context: context, workspaceId: workspaceId, config: config)
     appendCatalogSections(into: &sections, plan: plan, runtime: context.runtime)
     if let role = plan.roleBodyDefinition {
       sections.append(makeRoleBodySection(role: role))
     }
     return HarnessSystemPromptPreview(
-      kind: request.kind,
+      kind: kind,
       role: plan.roleIdentity,
       repositoryTarget: context.repositoryTarget,
       sections: sections,
@@ -311,10 +363,7 @@ extension HarnessPromptComposer {
     for role: HarnessRuntimeRole, in runtime: HarnessCatalogRuntimeView
   ) -> [HarnessRuntimeSkill] {
     role.resolvedSkills.compactMap { ref in
-      guard let skill = runtime.skillsByName[ref.name], skill.source == ref.source else {
-        return nil
-      }
-      return skill
+      runtime.skillsByName[ref.name].flatMap { $0.source == ref.source ? $0 : nil }
     }
   }
 
@@ -322,10 +371,7 @@ extension HarnessPromptComposer {
     for role: HarnessRuntimeRole, in runtime: HarnessCatalogRuntimeView
   ) -> [HarnessRuntimeRole] {
     role.resolvedRoles.compactMap { ref in
-      guard let child = runtime.rolesByName[ref.name], child.source == ref.source else {
-        return nil
-      }
-      return child
+      runtime.rolesByName[ref.name].flatMap { $0.source == ref.source ? $0 : nil }
     }
   }
 

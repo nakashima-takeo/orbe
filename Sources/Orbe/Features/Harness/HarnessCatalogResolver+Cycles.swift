@@ -20,28 +20,27 @@ extension HarnessCatalogResolver {
 
       var removedAny = false
       for scc in cyclicSCCs {
-        let cyclePath = representativeCycle(in: scc, edges: edges)
         let hasRepo = scc.contains { $0.source == .repository }
         let hasUser = scc.contains { $0.source == .user }
         let targets = (hasRepo && hasUser) ? scc.filter { $0.source == .repository } : scc
-        let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
-        let diagnostic = HarnessCatalogDiagnostic.error(
-          .roleCycle(cyclePath),
-          "allowed-roles に循環参照があります（\(formatted)）。")
+        let cycles = cyclesByNode(for: targets, in: scc, edges: edges)
 
         for node in targets {
+          let cyclePath = cycles[node] ?? (scc.map(\.name) + [node.name])
+          let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
+          let diagnostic = HarnessCatalogDiagnostic.error(
+            .roleCycle(cyclePath),
+            "allowed-roles に循環参照があります（\(formatted)）。")
           switch node.source {
           case .repository:
             if var entry = repoRoles[node.name], entry.validity == .valid {
-              entry.diagnostics.append(diagnostic)
-              entry.validity = .invalid
+              entry.appendValidationDiagnostic(diagnostic)
               repoRoles[node.name] = entry
               removedAny = true
             }
           case .user:
             if var entry = userRoles[node.name], entry.validity == .valid {
-              entry.diagnostics.append(diagnostic)
-              entry.validity = .invalid
+              entry.appendValidationDiagnostic(diagnostic)
               userRoles[node.name] = entry
               removedAny = true
             }
@@ -72,19 +71,26 @@ extension HarnessCatalogResolver {
 
       var flaggedAny = false
       for scc in cyclicSCCs {
-        let cyclePath = representativeCycle(in: scc, edges: edges)
-        let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
-        let warning = HarnessCatalogDiagnostic.warning(
-          .potentialRoleCycle(cyclePath),
-          "信頼すると allowed-roles に循環参照が生じる可能性があります（\(formatted)）。")
+        let targets = scc.filter { node in
+          guard node.source == .repository, let entry = repoRoles[node.name] else { return false }
+          return !entry.isUnverified && entry.trustState == .untrusted && entry.validity == .valid
+            && !excludedUntrusted.contains(node.name)
+        }
+        let cycles = cyclesByNode(for: targets, in: scc, edges: edges)
 
-        for node in scc where node.source == .repository {
+        for node in targets {
           guard var entry = repoRoles[node.name],
-            entry.trustState == .untrusted,
-            entry.validity == .valid,
             excludedUntrusted.insert(node.name).inserted
           else { continue }
-          entry.diagnostics.append(warning)
+          if entry.diagnostics.count < HarnessFileConfinement.Limits.maxEntryDiagnostics {
+            let cyclePath = cycles[node] ?? (scc.map(\.name) + [node.name])
+            let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(
+              separator: " → ")
+            entry.diagnostics.append(
+              .warning(
+                .potentialRoleCycle(cyclePath),
+                "信頼すると allowed-roles に循環参照が生じる可能性があります（\(formatted)）。"))
+          }
           repoRoles[node.name] = entry
           flaggedAny = true
         }
@@ -108,7 +114,7 @@ extension HarnessCatalogResolver {
       activeUser.insert(name)
       vertices.append(RoleNode(name: name, source: .user))
     }
-    for (name, role) in repoRoles where role.validity == .valid {
+    for (name, role) in repoRoles where !role.isUnverified && role.validity == .valid {
       if role.trustState == .trusted
         || (includeUntrustedRepo && !excludedUntrustedRepo.contains(name))
       {
@@ -118,6 +124,7 @@ extension HarnessCatalogResolver {
     }
     vertices.sort()
 
+    let repoNames = Set(repoRoles.keys)
     var edges: [RoleNode: [RoleNode]] = [:]
     for node in vertices {
       let allowed =
@@ -126,7 +133,7 @@ extension HarnessCatalogResolver {
         : (userRoles[node.name]?.raw.allowedRoles ?? [])
       let targets = resolveOutgoingEdges(
         source: node.source, allowed: allowed,
-        repoNames: Set(repoRoles.keys),
+        repoNames: repoNames,
         active: (user: activeUser, repo: activeRepo),
         repoRolesIncomplete: repoRolesIncomplete)
       if !targets.isEmpty {
@@ -225,18 +232,32 @@ extension HarnessCatalogResolver {
     }
   }
 
-  /// 強連結成分内の最小ノードから BFS で最短の単純閉路を決定的に抽出する。
-  private static func representativeCycle(
-    in scc: [RoleNode], edges: [RoleNode: [RoleNode]]
-  ) -> [String] {
-    guard let start = scc.first else { return [] }
+  /// 合体 SCC の各対象ノードに対し、自身を含む最短単純閉路を `RoleNode` 単位で共有キャッシュして求める。
+  private static func cyclesByNode(
+    for targets: [RoleNode], in scc: [RoleNode], edges: [RoleNode: [RoleNode]]
+  ) -> [RoleNode: [String]] {
     let members = Set(scc)
+    var cache: [RoleNode: [String]] = [:]
+    for node in targets.sorted() where cache[node] == nil {
+      let cycleNodes = shortestCycle(startingAt: node, members: members, edges: edges)
+      let names = cycleNodes.map(\.name)
+      for covered in cycleNodes where cache[covered] == nil {
+        cache[covered] = names
+      }
+    }
+    return cache
+  }
+
+  /// 指定ノードを起点に BFS で自身へ戻る最短の単純閉路を決定的に抽出する。
+  private static func shortestCycle(
+    startingAt start: RoleNode, members: Set<RoleNode>, edges: [RoleNode: [RoleNode]]
+  ) -> [RoleNode] {
     var parent: [RoleNode: RoleNode] = [:]
     var queue: [RoleNode] = []
     var head = 0
 
     for neighbor in edges[start] ?? [] where members.contains(neighbor) {
-      if neighbor == start { return [start.name, start.name] }
+      if neighbor == start { return [start, start] }
       if parent[neighbor] == nil {
         parent[neighbor] = start
         queue.append(neighbor)
@@ -250,24 +271,24 @@ extension HarnessCatalogResolver {
         if neighbor == start {
           return reconstructCycle(start: start, end: current, parent: parent)
         }
-        if neighbor != start, parent[neighbor] == nil {
+        if parent[neighbor] == nil {
           parent[neighbor] = current
           queue.append(neighbor)
         }
       }
     }
-    return scc.map(\.name) + [start.name]
+    return [start, start]
   }
 
   private static func reconstructCycle(
     start: RoleNode, end: RoleNode, parent: [RoleNode: RoleNode]
-  ) -> [String] {
+  ) -> [RoleNode] {
     var reversed: [RoleNode] = [end]
     var cursor = end
     while cursor != start, let prev = parent[cursor] {
       reversed.append(prev)
       cursor = prev
     }
-    return reversed.reversed().map(\.name) + [start.name]
+    return Array(reversed.reversed()) + [start]
   }
 }

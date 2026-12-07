@@ -16,7 +16,7 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
   static let d2 = String(repeating: "2", count: 64)
   static let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-  /// 信頼状態・未信頼理由・`canTrust`・`untrusted*Count`・プレビュー用本文保持を守る。
+  /// 信頼状態・未信頼理由・`canTrust`・`untrusted*Count` / `invalid*Count` 分離・プレビュー用本文保持を守る。
   func testTrustEvaluationCanTrustAndUntrustedReasons() {
     let input = HarnessRawCatalogInput(
       repositoryTarget: Self.repoTarget,
@@ -43,7 +43,8 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(
       byId[.init(name: "changed-ok", source: .repository)]?.untrustedReason, .digestChanged)
     XCTAssertEqual(byId[.init(name: "bad-repo", source: .repository)]?.canTrust, false)
-    XCTAssertEqual(catalog.full.untrustedSkillCount, 3, "不正な未信頼リポジトリ定義も件数へ含む")
+    XCTAssertEqual(catalog.full.untrustedSkillCount, 2, "信頼操作待ち（canTrust）のみを数える")
+    XCTAssertEqual(catalog.full.invalidSkillCount, 1, "不正な定義は invalidSkillCount へ分離する")
 
     let unavailable = HarnessCatalogResolver.resolve(
       input: input, config: .unavailable(reason: "locked"))

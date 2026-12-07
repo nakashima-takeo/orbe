@@ -16,18 +16,45 @@ enum HarnessCatalogLoader {
     let diagnostics: [HarnessCatalogLayerDiagnostic]
   }
 
-  private struct LoadedEntries<Entry> {
-    let entries: [Entry]
-    let incomplete: Bool
-    let diagnostics: [HarnessCatalogLayerDiagnostic]
+  struct RuntimeLoadResult: Equatable, Sendable {
+    let repositoryTarget: HarnessRepositoryTarget?
+    let runtime: HarnessCatalogRuntimeView
   }
 
   struct LayerLoadResult {
     var skills: [HarnessRawSkillEntry] = []
     var roles: [HarnessRawRoleEntry] = []
+    var skippedSkills: Set<String> = []
+    var skippedRoles: Set<String> = []
     var skillsIncomplete = false
     var rolesIncomplete = false
     var diagnostics: [HarnessCatalogLayerDiagnostic] = []
+  }
+
+  struct LoadedEntries<Entry> {
+    let entries: [Entry]
+    let skippedNames: Set<String>
+    let incomplete: Bool
+    let diagnostics: [HarnessCatalogLayerDiagnostic]
+  }
+
+  struct ContainerLoadContext {
+    let dirFd: Int32
+    let containerPath: String
+    let source: HarnessRoleSource
+    let kind: HarnessCatalogLayerKind
+    let scope: HarnessRepositoryScope?
+    let config: HarnessConfigSnapshot
+    let runtimeOnly: Bool
+  }
+
+  private struct SubdirRequest {
+    let parentFd: Int32
+    let parentPath: String
+    let source: HarnessRoleSource
+    let scope: HarnessRepositoryScope?
+    let config: HarnessConfigSnapshot
+    let runtimeOnly: Bool
   }
 
   @MainActor
@@ -56,24 +83,9 @@ enum HarnessCatalogLoader {
         userRoot: userRoot, repositoryTarget: nil, workspaceId: workspaceId, config: config)
     }
     guard let target = HarnessRepositoryTarget.resolve(path: repositoryPath) else {
-      let userLayer = loadUserLayer(userRoot: userRoot)
-      let rootDiag = HarnessCatalogLayerDiagnostic(
-        source: .repository,
-        kind: .root,
-        path: repositoryPath,
-        diagnostic: .error(.invalidEntryName, "リポジトリパスは絶対パスである必要があります。")
-      )
-      let input = HarnessRawCatalogInput(
-        repositoryTarget: nil,
-        workspaceId: workspaceId,
-        userSkills: userLayer.skills,
-        userRoles: userLayer.roles,
-        userSkillsIncomplete: userLayer.skillsIncomplete,
-        userRolesIncomplete: userLayer.rolesIncomplete,
-        repositorySkillsIncomplete: true,
-        repositoryRolesIncomplete: true,
-        layerDiagnostics: userLayer.diagnostics + [rootDiag]
-      )
+      let userLayer = loadUserLayer(userRoot: userRoot, config: config, runtimeOnly: false)
+      let input = makeInvalidRepositoryPathInput(
+        repositoryPath: repositoryPath, workspaceId: workspaceId, userLayer: userLayer)
       return HarnessCatalogResolver.resolve(input: input, config: config)
     }
     return load(
@@ -86,9 +98,71 @@ enum HarnessCatalogLoader {
     workspaceId: UUID?,
     config: HarnessConfigSnapshot
   ) -> HarnessCatalog {
-    let userLayer = loadUserLayer(userRoot: userRoot)
-    let repoLayer = repositoryTarget.map(loadRepositoryLayer) ?? LayerLoadResult()
-    let input = HarnessRawCatalogInput(
+    let userLayer = loadUserLayer(userRoot: userRoot, config: config, runtimeOnly: false)
+    let repoLayer =
+      repositoryTarget.map {
+        loadRepositoryLayer(target: $0, config: config, runtimeOnly: false)
+      } ?? LayerLoadResult()
+    let input = makeRawInput(
+      repositoryTarget: repositoryTarget, workspaceId: workspaceId,
+      userLayer: userLayer, repoLayer: repoLayer)
+    return HarnessCatalogResolver.resolve(input: input, config: config)
+  }
+
+  /// 実行時専用経路。未信頼・DB 不可・不正名のリポジトリ候補はファイル読込を省略し名前のみ渡す。
+  static func loadRuntime(
+    userRoot: URL = HomeFolder.url,
+    repositoryPath: String?,
+    workspaceId: UUID?,
+    config: HarnessConfigSnapshot
+  ) -> RuntimeLoadResult {
+    guard let repositoryPath else {
+      return loadRuntime(
+        userRoot: userRoot, repositoryTarget: nil, workspaceId: workspaceId, config: config)
+    }
+    guard let target = HarnessRepositoryTarget.resolve(path: repositoryPath) else {
+      let userLayer = loadUserLayer(userRoot: userRoot, config: config, runtimeOnly: true)
+      let input = makeInvalidRepositoryPathInput(
+        repositoryPath: repositoryPath, workspaceId: workspaceId, userLayer: userLayer)
+      let runtime = HarnessCatalogResolver.resolveRuntime(
+        input: input, skippedRepositorySkills: [], skippedRepositoryRoles: [], config: config)
+      return RuntimeLoadResult(repositoryTarget: nil, runtime: runtime)
+    }
+    return loadRuntime(
+      userRoot: userRoot, repositoryTarget: target, workspaceId: workspaceId, config: config)
+  }
+
+  static func loadRuntime(
+    userRoot: URL = HomeFolder.url,
+    repositoryTarget: HarnessRepositoryTarget?,
+    workspaceId: UUID?,
+    config: HarnessConfigSnapshot
+  ) -> RuntimeLoadResult {
+    let userLayer = loadUserLayer(userRoot: userRoot, config: config, runtimeOnly: true)
+    let repoLayer =
+      repositoryTarget.map {
+        loadRepositoryLayer(target: $0, config: config, runtimeOnly: true)
+      } ?? LayerLoadResult()
+    let input = makeRawInput(
+      repositoryTarget: repositoryTarget, workspaceId: workspaceId,
+      userLayer: userLayer, repoLayer: repoLayer)
+    let runtime = HarnessCatalogResolver.resolveRuntime(
+      input: input,
+      skippedRepositorySkills: repoLayer.skippedSkills,
+      skippedRepositoryRoles: repoLayer.skippedRoles,
+      config: config)
+    return RuntimeLoadResult(repositoryTarget: repositoryTarget, runtime: runtime)
+  }
+}
+
+extension HarnessCatalogLoader {
+  private static func makeRawInput(
+    repositoryTarget: HarnessRepositoryTarget?,
+    workspaceId: UUID?,
+    userLayer: LayerLoadResult,
+    repoLayer: LayerLoadResult
+  ) -> HarnessRawCatalogInput {
+    HarnessRawCatalogInput(
       repositoryTarget: repositoryTarget,
       workspaceId: workspaceId,
       userSkills: userLayer.skills,
@@ -101,10 +175,33 @@ enum HarnessCatalogLoader {
       repositoryRolesIncomplete: repoLayer.rolesIncomplete,
       layerDiagnostics: userLayer.diagnostics + repoLayer.diagnostics
     )
-    return HarnessCatalogResolver.resolve(input: input, config: config)
   }
 
-  private static func loadUserLayer(userRoot: URL) -> LayerLoadResult {
+  private static func makeInvalidRepositoryPathInput(
+    repositoryPath: String, workspaceId: UUID?, userLayer: LayerLoadResult
+  ) -> HarnessRawCatalogInput {
+    let rootDiag = HarnessCatalogLayerDiagnostic(
+      source: .repository,
+      kind: .root,
+      path: repositoryPath,
+      diagnostic: .error(.invalidEntryName, "リポジトリパスは絶対パスである必要があります。")
+    )
+    return HarnessRawCatalogInput(
+      repositoryTarget: nil,
+      workspaceId: workspaceId,
+      userSkills: userLayer.skills,
+      userRoles: userLayer.roles,
+      userSkillsIncomplete: userLayer.skillsIncomplete,
+      userRolesIncomplete: userLayer.rolesIncomplete,
+      repositorySkillsIncomplete: true,
+      repositoryRolesIncomplete: true,
+      layerDiagnostics: userLayer.diagnostics + [rootDiag]
+    )
+  }
+
+  private static func loadUserLayer(
+    userRoot: URL, config: HarnessConfigSnapshot, runtimeOnly: Bool
+  ) -> LayerLoadResult {
     guard let rootPath = validatedUserRootPath(userRoot) else {
       return failedLayer(source: .user, path: userRoot.absoluteString, failure: .unreadable)
     }
@@ -116,15 +213,15 @@ enum HarnessCatalogLoader {
     case .opened(let rootFd):
       defer { close(rootFd) }
       return loadSubdirectories(
-        parentFd: rootFd,
-        parentPath: rootPath,
-        source: .user,
-        openSub: HarnessFileConfinement.openUserSubdirectory
-      )
+        SubdirRequest(
+          parentFd: rootFd, parentPath: rootPath, source: .user, scope: nil,
+          config: config, runtimeOnly: runtimeOnly))
     }
   }
 
-  private static func loadRepositoryLayer(target: HarnessRepositoryTarget) -> LayerLoadResult {
+  private static func loadRepositoryLayer(
+    target: HarnessRepositoryTarget, config: HarnessConfigSnapshot, runtimeOnly: Bool
+  ) -> LayerLoadResult {
     switch HarnessFileConfinement.openRepositoryRoot(path: target.worktreeRoot) {
     case .absent:
       return LayerLoadResult()
@@ -141,28 +238,30 @@ enum HarnessCatalogLoader {
       case .opened(let orbeFd):
         defer { close(orbeFd) }
         return loadSubdirectories(
-          parentFd: orbeFd,
-          parentPath: orbePath,
-          source: .repository,
-          openSub: HarnessFileConfinement.openRepositorySubdirectory
-        )
+          SubdirRequest(
+            parentFd: orbeFd, parentPath: orbePath, source: .repository, scope: target.scope,
+            config: config, runtimeOnly: runtimeOnly))
       }
     }
   }
 
-  private static func loadSubdirectories(
-    parentFd: Int32,
-    parentPath: String,
-    source: HarnessRoleSource,
-    openSub: (Int32, String) -> HarnessFileConfinement.DirectoryOpenOutcome
-  ) -> LayerLoadResult {
+  private static func loadSubdirectories(_ req: SubdirRequest) -> LayerLoadResult {
+    let openSub: (Int32, String) -> HarnessFileConfinement.DirectoryOpenOutcome =
+      req.source == .repository
+      ? HarnessFileConfinement.openRepositorySubdirectory
+      : HarnessFileConfinement.openUserSubdirectory
     var result = LayerLoadResult()
-    let skillsPath = (parentPath as NSString).appendingPathComponent("skills")
-    switch openSub(parentFd, "skills") {
+
+    let skillsPath = (req.parentPath as NSString).appendingPathComponent("skills")
+    switch openSub(req.parentFd, "skills") {
     case .opened(let fd):
       defer { close(fd) }
-      let loaded = loadSkills(dirFd: fd, containerPath: skillsPath, source: source)
+      let ctx = ContainerLoadContext(
+        dirFd: fd, containerPath: skillsPath, source: req.source, kind: .skills,
+        scope: req.scope, config: req.config, runtimeOnly: req.runtimeOnly)
+      let loaded = loadSkills(ctx)
       result.skills = loaded.entries
+      result.skippedSkills = loaded.skippedNames
       result.skillsIncomplete = loaded.incomplete
       result.diagnostics.append(contentsOf: loaded.diagnostics)
     case .absent:
@@ -171,15 +270,20 @@ enum HarnessCatalogLoader {
       result.skillsIncomplete = true
       result.diagnostics.append(
         HarnessCatalogLayerDiagnostic(
-          source: source, kind: .skills, path: skillsPath, diagnostic: .fromConfinement(failure)))
+          source: req.source, kind: .skills, path: skillsPath, diagnostic: .fromConfinement(failure)
+        ))
     }
 
-    let rolesPath = (parentPath as NSString).appendingPathComponent("roles")
-    switch openSub(parentFd, "roles") {
+    let rolesPath = (req.parentPath as NSString).appendingPathComponent("roles")
+    switch openSub(req.parentFd, "roles") {
     case .opened(let fd):
       defer { close(fd) }
-      let loaded = loadRoles(dirFd: fd, containerPath: rolesPath, source: source)
+      let ctx = ContainerLoadContext(
+        dirFd: fd, containerPath: rolesPath, source: req.source, kind: .roles,
+        scope: req.scope, config: req.config, runtimeOnly: req.runtimeOnly)
+      let loaded = loadRoles(ctx)
       result.roles = loaded.entries
+      result.skippedRoles = loaded.skippedNames
       result.rolesIncomplete = loaded.incomplete
       result.diagnostics.append(contentsOf: loaded.diagnostics)
     case .absent:
@@ -188,123 +292,8 @@ enum HarnessCatalogLoader {
       result.rolesIncomplete = true
       result.diagnostics.append(
         HarnessCatalogLayerDiagnostic(
-          source: source, kind: .roles, path: rolesPath, diagnostic: .fromConfinement(failure)))
+          source: req.source, kind: .roles, path: rolesPath, diagnostic: .fromConfinement(failure)))
     }
     return result
-  }
-
-  private static func loadSkills(
-    dirFd: Int32, containerPath: String, source: HarnessRoleSource
-  ) -> LoadedEntries<HarnessRawSkillEntry> {
-    let scan = scanContainer(
-      dirFd: dirFd, containerPath: containerPath, source: source, kind: .skills)
-    let entries = scan.candidates.map { candidate -> HarnessRawSkillEntry in
-      let dirPath = (containerPath as NSString).appendingPathComponent(candidate.name)
-      let filePath = (dirPath as NSString).appendingPathComponent("SKILL.md")
-      if let failure = candidate.prefailure {
-        return HarnessRawSkillEntry(
-          name: candidate.name, source: source, directoryPath: dirPath, filePath: filePath,
-          description: nil, body: nil, digestSHA256: nil,
-          diagnostics: [.fromConfinement(failure)])
-      }
-      return readAndParseSkill(
-        dirFd: dirFd, name: candidate.name, source: source, dirPath: dirPath, filePath: filePath)
-    }
-    return LoadedEntries(
-      entries: entries, incomplete: scan.incomplete, diagnostics: scan.diagnostics)
-  }
-
-  private static func readAndParseSkill(
-    dirFd: Int32, name: String, source: HarnessRoleSource, dirPath: String, filePath: String
-  ) -> HarnessRawSkillEntry {
-    do {
-      let data: Data
-      let digest: String?
-      switch source {
-      case .repository:
-        let read = try HarnessFileConfinement.readRepositorySkill(
-          skillsDirFd: dirFd, directoryName: name)
-        data = read.skillMarkdownData
-        digest = read.digestSHA256
-      case .user:
-        data = try HarnessFileConfinement.readUserSkillMarkdown(
-          skillsDirFd: dirFd, directoryName: name)
-        digest = nil
-      }
-      let parsed = HarnessFrontmatterParser.parseSkill(data: data, expectedName: name)
-      return HarnessRawSkillEntry(
-        name: name, source: source, directoryPath: dirPath, filePath: filePath,
-        description: parsed.value?.description, body: parsed.value?.body,
-        digestSHA256: digest, diagnostics: parsed.diagnostics)
-    } catch let failure as HarnessFileConfinement.Failure {
-      return HarnessRawSkillEntry(
-        name: name, source: source, directoryPath: dirPath, filePath: filePath,
-        description: nil, body: nil, digestSHA256: nil,
-        diagnostics: [.fromConfinement(failure)])
-    } catch {
-      return HarnessRawSkillEntry(
-        name: name, source: source, directoryPath: dirPath, filePath: filePath,
-        description: nil, body: nil, digestSHA256: nil,
-        diagnostics: [.fromConfinement(.unreadable)])
-    }
-  }
-
-  private static func loadRoles(
-    dirFd: Int32, containerPath: String, source: HarnessRoleSource
-  ) -> LoadedEntries<HarnessRawRoleEntry> {
-    let scan = scanContainer(
-      dirFd: dirFd, containerPath: containerPath, source: source, kind: .roles)
-    let entries = scan.candidates.map { candidate -> HarnessRawRoleEntry in
-      let filePath = (containerPath as NSString).appendingPathComponent(candidate.name)
-      let roleName = String(candidate.name.dropLast(3))
-      if let failure = candidate.prefailure {
-        return HarnessRawRoleEntry(
-          name: roleName, source: source, filePath: filePath,
-          description: nil, body: nil, allowedSkills: [], allowedRoles: [],
-          digestSHA256: nil, diagnostics: [.fromConfinement(failure)])
-      }
-      return readAndParseRole(
-        dirFd: dirFd, fileName: candidate.name, roleName: roleName,
-        source: source, filePath: filePath)
-    }
-    return LoadedEntries(
-      entries: entries, incomplete: scan.incomplete, diagnostics: scan.diagnostics)
-  }
-
-  private static func readAndParseRole(
-    dirFd: Int32, fileName: String, roleName: String, source: HarnessRoleSource, filePath: String
-  ) -> HarnessRawRoleEntry {
-    do {
-      let data: Data
-      let digest: String?
-      switch source {
-      case .repository:
-        let read = try HarnessFileConfinement.readRepositoryRole(
-          rolesDirFd: dirFd, fileName: fileName)
-        data = read.data
-        digest = read.digestSHA256
-      case .user:
-        data = try HarnessFileConfinement.readUserRoleMarkdown(
-          rolesDirFd: dirFd, fileName: fileName)
-        digest = nil
-      }
-      let parsed = HarnessFrontmatterParser.parseRole(data: data, expectedName: roleName)
-      return HarnessRawRoleEntry(
-        name: roleName, source: source, filePath: filePath,
-        description: parsed.value?.description, body: parsed.value?.body,
-        allowedSkills: parsed.value?.allowedSkills ?? [],
-        allowedRoles: parsed.value?.allowedRoles ?? [],
-        digestSHA256: digest, diagnostics: parsed.diagnostics)
-    } catch let failure as HarnessFileConfinement.Failure {
-      return HarnessRawRoleEntry(
-        name: roleName, source: source, filePath: filePath,
-        description: nil, body: nil, allowedSkills: [], allowedRoles: [],
-        digestSHA256: nil, diagnostics: [.fromConfinement(failure)])
-    } catch {
-      return HarnessRawRoleEntry(
-        name: roleName, source: source, filePath: filePath,
-        description: nil, body: nil, allowedSkills: [], allowedRoles: [],
-        digestSHA256: nil, diagnostics: [.fromConfinement(.unreadable)])
-    }
   }
 }

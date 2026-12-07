@@ -30,10 +30,18 @@ extension HarnessFileConfinement {
     }
   }
 
+  static func readRepositorySkill(
+    skillsDirFd: Int32, directoryName: String
+  ) throws -> SkillReadResult {
+    var budget = Limits.maxSkillLayerTotalBytes
+    return try readRepositorySkill(
+      skillsDirFd: skillsDirFd, directoryName: directoryName, remainingBudget: &budget)
+  }
+
   /// リポジトリ層スキルディレクトリを単一パスで有界走査し、`SKILL.md` 単一ストリーム読込と
   /// 決定論的マニフェスト SHA-256 を返す。
   static func readRepositorySkill(
-    skillsDirFd: Int32, directoryName: String
+    skillsDirFd: Int32, directoryName: String, remainingBudget: inout Int
   ) throws -> SkillReadResult {
     var rootLst = stat()
     guard fstatat(skillsDirFd, directoryName, &rootLst, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -52,7 +60,9 @@ extension HarnessFileConfinement {
     guard fstat(rootFd, &rootStat) == 0 else { throw Failure.unreadable }
     let rootId = FileId(rootStat)
 
-    var walker = SkillWalker(boundaryFd: rootFd, rootId: rootId)
+    var walker = SkillWalker(
+      boundaryFd: rootFd, rootId: rootId, remainingBudget: remainingBudget)
+    defer { remainingBudget = walker.remainingBudget }
     try walker.walkRoot()
     guard let skillMdBytes = walker.skillMdBytes else { throw Failure.unreadable }
     try walker.verifySkillSymlinkIfNeeded()
@@ -66,6 +76,7 @@ extension HarnessFileConfinement {
   private struct SkillWalker {
     let boundaryFd: Int32
     let rootId: FileId
+    var remainingBudget: Int
     var entryCount = 0
     var totalReadBytes = 0
     var skillMdBytes: Data?
@@ -77,9 +88,10 @@ extension HarnessFileConfinement {
     var dirVertices: [FileId]
     var dirEdges: [FileId: [FileId]] = [:]
 
-    init(boundaryFd: Int32, rootId: FileId) {
+    init(boundaryFd: Int32, rootId: FileId, remainingBudget: Int) {
       self.boundaryFd = boundaryFd
       self.rootId = rootId
+      self.remainingBudget = remainingBudget
       self.dirVertices = [rootId]
     }
 
@@ -273,17 +285,21 @@ extension HarnessFileConfinement {
       var captured = Data()
 
       try readChunks(fd: fd) { chunk, count in
+        remainingBudget -= count
         totalReadBytes += count
         guard totalReadBytes <= Limits.maxSkillTotalBytes else { throw Failure.skillTooLarge }
+        if isSkillMarkdown {
+          guard captured.count + count <= Limits.maxMarkdownBytes else {
+            throw Failure.fileTooLarge
+          }
+        }
+        guard remainingBudget >= 0 else { throw LayerBudgetExceeded() }
         fileBytes += count
         chunk.withUnsafeBytes { raw in
           hasher.update(
             bufferPointer: UnsafeRawBufferPointer(start: raw.baseAddress, count: count))
         }
         if isSkillMarkdown {
-          guard captured.count + count <= Limits.maxMarkdownBytes else {
-            throw Failure.fileTooLarge
-          }
           captured.append(chunk, count: count)
         }
       }
