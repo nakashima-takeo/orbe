@@ -41,15 +41,14 @@ enum HarnessAdapterURLPolicy {
     limit: Int = HarnessTextSanitizer.defaultTitleLimit
   ) -> String {
     var bytes = Array(raw.utf8)
-    if let cutIdx = bytes.firstIndex(where: { $0 == 0x3F || $0 == 0x23 }) {
-      bytes.removeSubrange(cutIdx...)
-    }
-    if let sepIdx = firstSchemeSeparatorIndex(in: bytes) {
-      let authorityStart = sepIdx + 3
+    if let authorityStart = firstAuthorityStartIndex(in: bytes) {
       let authorityEnd = bytes[authorityStart...].firstIndex(of: 0x2F) ?? bytes.count
       if let atIdx = bytes[authorityStart..<authorityEnd].lastIndex(of: 0x40) {
         bytes.removeSubrange(authorityStart...atIdx)
       }
+    }
+    if let cutIdx = bytes.firstIndex(where: { $0 == 0x3F || $0 == 0x23 }) {
+      bytes.removeSubrange(cutIdx...)
     }
     let redacted = String(bytes: bytes, encoding: .utf8) ?? ""
     return HarnessTextSanitizer.sanitizeTitle(redacted, limit: limit)
@@ -79,11 +78,18 @@ enum HarnessAdapterURLPolicy {
       "archive は .zip または .tar.gz 形式である必要があります: \(redactForError(raw))")
   }
 
-  private static func firstSchemeSeparatorIndex(in bytes: [UInt8]) -> Int? {
+  private static func firstAuthorityStartIndex(in bytes: [UInt8]) -> Int? {
+    if let firstNonSpace = bytes.firstIndex(where: { $0 > 0x20 }),
+      firstNonSpace + 1 < bytes.count,
+      bytes[firstNonSpace] == 0x2F,
+      bytes[firstNonSpace + 1] == 0x2F
+    {
+      return firstNonSpace + 2
+    }
     guard bytes.count >= 3 else { return nil }
     for idx in 0...(bytes.count - 3)
     where bytes[idx] == 0x3A && bytes[idx + 1] == 0x2F && bytes[idx + 2] == 0x2F {
-      return idx
+      return idx + 3
     }
     return nil
   }
