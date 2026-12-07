@@ -333,8 +333,8 @@ extension RootFilesTests {
       "同一空 blob OID でも intent-to-add へ戻る")
   }
 
-  /// バグ疑い 3: `git add -N`（`.intentToAdd`）から `git add` されて blob 取得（smudge）が一時失敗したときも、
-  /// `.absent` と同様に古い `.intentToAdd` を保たず `.failed` / `.unsupported` へ決まるべき。
+  /// `git add -N`（`.intentToAdd`）から `git add` されて blob 取得（smudge）が一時失敗したときも、
+  /// `.absent` と同様に古い `.intentToAdd` を保たず `.failed` / `.unsupported` へ決まる。
   func testBlobFailureAfterIntentToAddSettlesAsFailed() throws {
     try repo.write(".gitattributes", "ita-flaky.txt filter=flaky\n")
     XCTAssertTrue(repo.git(["config", "filter.flaky.smudge", "exit 1"]).isSuccess)
@@ -355,9 +355,8 @@ extension RootFilesTests {
     files.requestVersionRefresh { refreshed = true }
     pumpMain(until: { refreshed }, timeout: 20, "1 回目の取り直し完了")
 
-    XCTExpectFailure("バグ疑い 3: .intentToAdd が非 nil OID を保持するため一時 smudge 失敗で .failed へ遷移しない") {
-      XCTAssertEqual(files.state(of: version), .failed)
-      XCTAssertEqual(files.versionSnapshot(of: version), .unsupported)
-    }
+    XCTAssertEqual(files.state(of: version), .failed)
+    XCTAssertEqual(files.versionSnapshot(of: version), .unsupported)
+    XCTAssertEqual(recorder.versionChanges, [version, version])
   }
 }

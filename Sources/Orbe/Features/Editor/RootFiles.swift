@@ -83,12 +83,6 @@ final class RootFiles {
     let counted: Set<CountedDiff>
   }
 
-  /// 取り終えた版——OID（その版に無い・まだ状態の無い版で取れなかったときは nil）と本文の状態。
-  struct Settled {
-    let oid: String?
-    let state: VersionState
-  }
-
   /// blob の取得が git の失敗で落ちた回数（版 → その OID と回数）。`blobFailureBudget` 回で諦める。
   private var blobFailures: [Version: (oid: String, count: Int)] = [:]
   /// 同じ OID を取り直す上限。一時失敗（LFS のネットワーク等）は次の取り直しで回復させ、恒久失敗
@@ -304,26 +298,28 @@ final class RootFiles {
           // 「取れない」にする——関心を申告した者が、決まらない状態のまま待ち続けない。次の取り直しで取れれば置き換わる。
           guard let oids = version.revision == .index ? indexOIDs : headOIDs else {
             if versions[version] == nil {
-              versions[version] = Settled(oid: nil, state: .failed)
+              versions[version] = .failed(oid: nil)
               changed.append(version)
             }
             continue
           }
           switch oids[version.path] {
           case .file(let oid)?:
-            if versions[version]?.oid != oid || versions[version]?.state == .intentToAdd {
+            if versions[version]?.blobOid != oid {
               fetch.append((version, oid))
             }
-          case .intentToAdd(let oid)?:
+          case .intentToAdd?:
             blobFailures[version] = nil
             if versions[version]?.state != .intentToAdd { changed.append(version) }
-            versions[version] = Settled(oid: oid, state: .intentToAdd)
+            versions[version] = .intentToAdd
           case .submodule(let commit)?:
+            blobFailures[version] = nil
             if versions[version]?.state != .submodule(commit) { changed.append(version) }
-            versions[version] = Settled(oid: commit, state: .submodule(commit))
+            versions[version] = .submodule(commit)
           case nil:
+            blobFailures[version] = nil
             if versions[version]?.state != .absent { changed.append(version) }
-            versions[version] = Settled(oid: nil, state: .absent)
+            versions[version] = .absent
           }
         }
         fetchBlobs(fetch[...], changed: changed, waiters: waiters)
@@ -345,24 +341,26 @@ final class RootFiles {
       var changed = changed
       let version = next.version
       // git の失敗（smudge の失敗・打ち切り。一時的でありうる）は上限までは OID を焼かず、次の取り直しで同じ OID を
-      // 取り直す——前の本文（OID のある状態）を持つ版は前を保ち、それ以外（まだ状態の無い版・「その版に無い」だった版）は
-      // OID の無い「取れない」にする（関心を申告した者が、決まらない状態や事実と違う「無い」のまま待ち続けない）。上限に
-      // 達したら OID ごと「取れない」を焼き、OID が変わるまで諦める。
+      // 取り直す——前の本文（`.text`）を持つ版は前を保ち、それ以外（まだ状態の無い版・`.absent`・`.intentToAdd` 等、
+      // 前の本文を持たない版）は OID 無しの「取れない」にする（決まらない状態や事実と違う前の状態のまま待ち続けない）。
+      // 上限に達したら OID ごと「取れない」を焼き、OID が変わるまで諦める。
       // UTF-8 でない中身は恒久なので即座に OID ごと「読めない」を記録する。
       let settled: Settled?
       if let data {
         blobFailures[version] = nil
-        settled = Settled(
-          oid: next.oid,
-          state: String(data: data, encoding: .utf8).map(VersionState.text) ?? .notText)
+        settled =
+          String(data: data, encoding: .utf8).map { .text($0, oid: next.oid) }
+          ?? .notText(oid: next.oid)
       } else {
         let previous = blobFailures[version]
         let count = (previous?.oid == next.oid ? previous?.count ?? 0 : 0) + 1
         blobFailures[version] = (next.oid, count)
         if count >= Self.blobFailureBudget {
-          settled = Settled(oid: next.oid, state: .failed)
+          settled = .failed(oid: next.oid)
+        } else if case .text = versions[version] {
+          settled = nil
         } else {
-          settled = versions[version]?.oid == nil ? Settled(oid: nil, state: .failed) : nil
+          settled = .failed(oid: nil)
         }
       }
       if let settled {

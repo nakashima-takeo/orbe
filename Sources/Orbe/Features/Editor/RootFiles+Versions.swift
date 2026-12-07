@@ -26,7 +26,7 @@ extension RootFiles {
     case absent
     /// UTF-8 として読めない。
     case notText
-    /// git から取れない（取り直しの上限に達した・まだ状態の無い版で OID の一覧か本文を取れなかった・「その版に無い」だった版で本文を取れなかった）。
+    /// git から取れない（取り直しの上限に達した・OID の一覧を取れなかった・前の本文を持たない版で本文を取れなかった）。
     case failed
 
     var text: String? {
@@ -43,6 +43,45 @@ extension RootFiles {
     case unsupported
   }
 
+  /// 取り終えた版。blob 解決済みの状態だけが blob OID を持つ。
+  enum Settled {
+    case text(String, oid: String)
+    case notText(oid: String)
+    /// `oid != nil` は取り直し上限に達して諦めた版、`oid == nil` は次の取り直しで再試行する一時失敗。
+    case failed(oid: String?)
+    case intentToAdd
+    case submodule(String)
+    case absent
+
+    var blobOid: String? {
+      switch self {
+      case .text(_, let oid), .notText(let oid): oid
+      case .failed(let oid): oid
+      case .intentToAdd, .submodule, .absent: nil
+      }
+    }
+
+    var state: VersionState {
+      switch self {
+      case .text(let text, _): .text(text)
+      case .notText: .notText
+      case .failed: .failed
+      case .intentToAdd: .intentToAdd
+      case .submodule(let commit): .submodule(commit)
+      case .absent: .absent
+      }
+    }
+
+    var snapshot: VersionSnapshot {
+      switch self {
+      case .text(let text, let oid): .text(text, oid: oid)
+      case .intentToAdd: .intentToAdd
+      case .absent: .absent
+      case .notText, .failed, .submodule: .unsupported
+      }
+    }
+  }
+
   /// 関心を申告した版の本文の状態（まだ取れていなければ nil）。
   func state(of version: Version) -> VersionState? {
     versions[version]?.state
@@ -50,16 +89,7 @@ extension RootFiles {
 
   /// 関心を申告した版の確定した本文と OID の組（まだ取れていなければ nil）。
   func versionSnapshot(of version: Version) -> VersionSnapshot? {
-    guard let settled = versions[version] else { return nil }
-    switch settled.state {
-    case .absent: return .absent
-    case .intentToAdd: return .intentToAdd
-    case .text(let text):
-      guard let oid = settled.oid else { return .unsupported }
-      return .text(text, oid: oid)
-    case .submodule, .notText, .failed:
-      return .unsupported
-    }
+    versions[version]?.snapshot
   }
 
   /// 作業ツリーのサブモジュール `path`（根からの相対パス）が取り出しているコミット（→ `GitRepo.submoduleHead`。管理外なら
