@@ -82,6 +82,28 @@ extension HarnessHubRegistry {
     }
   }
 
+  /// 参照同一性（`===`）が現在エントリと一致するときのみレジストリ経由で停止し、
+  /// 不一致・未登録の孤立ハブは他ハブを巻き込まず個別停止する。
+  @discardableResult
+  func beginShutdown(hub: HarnessHub) -> Task<Void, Never>? {
+    if let canonicalId = HarnessConversationPersistence.canonicalUUIDString(hub.conversationId),
+      let entry = entries[canonicalId],
+      Self.entryHub(entry) === hub
+    {
+      return beginShutdown(conversationId: canonicalId)
+    }
+    guard !hub.isClosing else { return nil }
+    hub.prepareShutdown()
+    return hub.startShutdownTask()
+  }
+
+  private static func entryHub(_ entry: Entry) -> HarnessHub {
+    switch entry {
+    case .starting(let hub), .active(let hub), .stopping(let hub, _):
+      hub
+    }
+  }
+
   func shutdown(
     conversationId: String,
     closure: HarnessConversationClosure? = nil,

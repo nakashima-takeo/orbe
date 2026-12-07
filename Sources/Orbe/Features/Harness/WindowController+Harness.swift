@@ -150,24 +150,28 @@ extension WindowController {
     workspace: Workspace?
   ) {
     guard let connector = harnessResumeConnector, !harnessHubRegistry.isTerminating else { return }
+    let registry = harnessHubRegistry
     body.resumeTask = Task { @MainActor [weak self, weak tab, weak workspace] in
-      guard let self, let tab, let workspace, !Task.isCancelled,
-        let body = tab.harnessBody, !body.isClosed, !self.harnessHubRegistry.isTerminating,
-        self.store.workspaceIndex(of: tab) != nil
+      defer { tab?.harnessBody?.resumeTask = nil }
+      guard let startTab = tab, let startWorkspace = workspace,
+        let isEligible = self.map({
+          !Task.isCancelled && startTab.harnessBody?.isClosed == false && !registry.isTerminating
+            && $0.store.workspaceIndex(of: startTab) != nil
+        }), isEligible
       else { return }
       do {
-        let hub = try await connector(saved, tab, workspace, self.harnessHubRegistry)
-        guard !Task.isCancelled, !body.isClosed, !self.harnessHubRegistry.isTerminating,
-          self.store.workspaceIndex(of: tab) != nil
+        let hub = try await connector(saved, startTab, startWorkspace, registry)
+        guard let self, let body = startTab.harnessBody, !Task.isCancelled, !body.isClosed,
+          !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil,
+          hub.conversationId == body.conversationId.uuidString,
+          registry.activeHub(for: hub.conversationId) === hub
         else {
-          self.harnessHubRegistry.beginShutdown(conversationId: hub.conversationId)
+          registry.beginShutdown(hub: hub)
           return
         }
         body.attachHub(hub)
-        body.resumeTask = nil
       } catch {
-        body.resumeTask = nil
-        if !Task.isCancelled, !body.isClosed {
+        if let body = startTab.harnessBody, !Task.isCancelled, !body.isClosed {
           body.binding = .saved(saved, resumeError: error.localizedDescription)
         }
       }
