@@ -17,7 +17,7 @@ extension EditorDiffList {
   /// 手放さない。
   func update() {
     guard shape == .files else { return }
-    if let revealing, prepared[revealing]?.lineReveal == nil,
+    if let revealing, let diff = prepared[revealing], !diff.hasPendingReveal,
       stack.visibleSections.contains(AnyHashable(revealing))
     {
       self.revealing = nil
@@ -98,6 +98,42 @@ extension EditorDiffList {
     attach(diff, key)
   }
 
+  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、その差分 1 つが行の並びを面へ載せた後に、
+  /// 行またはスレッドを見える位置へ送り方 `motion` で送る。一瞬なら先に区画の頭を上端へ送る。なめらかなら区画の頭へは送らず、
+  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
+  func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
+    guard index[key] != nil else { return }
+    endReveal()
+    let wasCollapsed = isCollapsed(key)
+    perform {
+      if wasCollapsed {
+        states[key, default: SectionState()].collapsed = false
+        unsettled.insert(key)
+      }
+      revealing = key
+      if presented != nil, prepared[key] == nil { prepare(key) }
+      if shape == .files, motion == .instant { stack.scroll(toSection: AnyHashable(key)) }
+    }
+    if wasCollapsed { refreshHeader(key) }
+    guard let diff = prepared[key] else { return revealDidFail(in: key, motion: motion) }
+    switch target {
+    case .line(let line): diff.requestReveal(line, motion: motion)
+    case .thread(let thread, let comment, let highlight):
+      guard let comments = diff.comments else { return revealDidFail(in: key, motion: motion) }
+      comments.requestReveal(
+        thread: thread, comment: comment, motion: motion, highlight: highlight)
+    }
+  }
+
+  /// 見せる頼みを捨てる（面が隠れた・新しい見せる頼みへ切り替えた）。
+  func endReveal() {
+    revealing = nil
+    for diff in prepared.values {
+      diff.lineReveal = nil
+      diff.comments?.endReveal()
+    }
+  }
+
   /// 区画 `key` の見せる頼みを、見せられずに終えた。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに
   /// 区画の頭へ送ってある）。
   func revealDidFail(in key: EditorDiff.Key, motion: ScrollMotion) {
@@ -117,7 +153,7 @@ extension EditorDiffList {
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
     diff.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
     diff.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
-    diff.comments?.onRevealFail = { [weak self] motion in
+    diff.onRevealFail = { [weak self] motion in
       self?.revealDidFail(in: key, motion: motion)
     }
     prepared[key] = diff
@@ -133,6 +169,7 @@ extension EditorDiffList {
     diff.onFocusChange = nil
     diff.onConfirm = nil
     diff.onFoldsOpen = nil
+    diff.onRevealFail = nil
     onRelease?(diff)
   }
 

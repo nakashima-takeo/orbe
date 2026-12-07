@@ -15,6 +15,7 @@ extension EditorDiff {
       }
       applyRows()
       settleSurfaces()
+      if case .unavailable = content { failReveals() }
     }
   }
 

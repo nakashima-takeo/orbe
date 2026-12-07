@@ -310,7 +310,7 @@ final class EditorDiffList {
     for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
   }
 
-  // MARK: - 畳む・見せる
+  // MARK: - 畳む
 
   /// 区画 `key` を畳む・開く（畳んだ区画は見出しだけ）。
   func setCollapsed(_ collapsed: Bool, of key: EditorDiff.Key) {
@@ -322,41 +322,6 @@ final class EditorDiffList {
       update()
     }
     refreshHeader(key)
-  }
-
-  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、その差分 1 つが行の並びを面へ載せた後に、
-  /// 行またはスレッドを見える位置へ送り方 `motion` で送る。一瞬なら先に区画の頭を上端へ送る。なめらかなら区画の頭へは送らず、
-  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
-  func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
-    guard index[key] != nil else { return }
-    let wasCollapsed = isCollapsed(key)
-    perform {
-      if wasCollapsed {
-        states[key, default: SectionState()].collapsed = false
-        unsettled.insert(key)
-      }
-      revealing = key
-      if presented != nil, prepared[key] == nil { prepare(key) }
-      if shape == .files, motion == .instant { stack.scroll(toSection: AnyHashable(key)) }
-    }
-    if wasCollapsed { refreshHeader(key) }
-    guard let diff = prepared[key] else { return revealDidFail(in: key, motion: motion) }
-    switch target {
-    case .line(let line): diff.requestReveal(line, motion: motion)
-    case .thread(let thread, let comment, let highlight):
-      guard let comments = diff.comments else { return revealDidFail(in: key, motion: motion) }
-      comments.requestReveal(
-        thread: thread, comment: comment, motion: motion, highlight: highlight)
-    }
-  }
-
-  /// 見せる頼みを捨てる（面が隠れた）。
-  func endReveal() {
-    revealing = nil
-    for diff in prepared.values {
-      diff.lineReveal = nil
-      diff.comments?.endReveal()
-    }
   }
 }
 

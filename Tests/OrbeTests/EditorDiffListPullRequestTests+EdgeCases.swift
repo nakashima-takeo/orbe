@@ -144,13 +144,11 @@ extension EditorDiffListPullRequestTests {
       until: {
         if case .unavailable? = self.list.diff(of: readme)?.content { true } else { false }
       }, "前提: README.md の差分は表示不可として確定する")
-    nextTurn()
-    stack.place.flush()
-    XCTExpectFailure("既知の不具合: .unavailable で applyRows が早期 return し onRevealFail が呼ばれない") {
-      XCTAssertTrue(
-        list.stack.visibleSections.contains(AnyHashable(readme)),
-        "表示できない区画でも区画の頭へフォールバックする")
-    }
+    pumpMain(
+      until: {
+        stack.place.flush()
+        return self.list.stack.visibleSections.contains(AnyHashable(readme))
+      }, "表示できない区画でも区画の頭へフォールバックする")
   }
 
   /// 既に用意済み（content == .ready）の区画へ置けないスレッドをなめらか reveal したとき、区画の頭へフォールバックする。
@@ -176,11 +174,9 @@ extension EditorDiffListPullRequestTests {
     list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     nextTurn()
     stack.place.flush()
-    XCTExpectFailure("既知の不具合: 用意済み区画では次回の applyRows が起きず settleRevealRequest/onRevealFail が発火しない") {
-      XCTAssertTrue(
-        list.stack.visibleSections.contains(AnyHashable(readme)),
-        "用意済み区画の置けないスレッドでも区画の頭へフォールバックする")
-    }
+    XCTAssertTrue(
+      list.stack.visibleSections.contains(AnyHashable(readme)),
+      "用意済み区画の置けないスレッドでも区画の頭へフォールバックする")
   }
 
   /// 別区画へ連続して reveal したとき、前の区画の強調と頼みは破棄され、新しい区画のスレッドだけが強調される。
@@ -199,30 +195,24 @@ extension EditorDiffListPullRequestTests {
     pumpMain(
       until: { self.list.diff(of: readme)?.comments?.zone(thread: "T_ren")?.isHighlighted == true },
       "別区画 README.md の T_ren が強調される")
-    XCTExpectFailure("既知の不具合: EditorDiffList.reveal が他区画の endReveal を呼ばず 2 スレッド同時強調になる") {
-      XCTAssertEqual(
-        list.diff(of: hooks)?.comments?.zone(thread: "T_sora")?.isHighlighted, false,
-        "前の区画の強調は下りている")
-    }
+    XCTAssertEqual(
+      list.diff(of: hooks)?.comments?.zone(thread: "T_sora")?.isHighlighted, false,
+      "前の区画の強調は下りている")
   }
 
-  /// スレッド reveal 待機中に対象区画が一瞬見えて update() が走っても、comments.revealRequest が残る間は revealing を維持する。
+  /// スレッド reveal 待機中に対象区画が見えて update() が走っても、comments.revealRequest が残る間は revealing を維持する。
   func testThreadRevealKeepsTheSectionWantedWhileCommentsArePending() throws {
-    let hooks = try key("src/agent/StateHooks.swift")
+    let readme = try key("README.md")
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    list.followMarks { _ in false }
-    list.stack.scroll(toSection: AnyHashable(hooks), motion: .instant)
+    list.setCollapsed(true, of: readme)
+    XCTAssertNil(list.diff(of: readme), "前提: 畳んだ README.md は手放されている")
+    list.stack.scroll(toSection: AnyHashable(readme), motion: .instant)
     stack.place.flush()
-    pumpMain(
-      until: {
-        self.list.stack.visibleSections.contains(AnyHashable(hooks))
-          && self.list.diff(of: hooks)?.content == .ready
-      }, "前提: StateHooks.swift が見えて用意済み")
-    list.reveal(.thread("T_unsettled", comment: "C_x"), in: hooks, motion: .editorSmooth)
-    XCTAssertNotNil(list.diff(of: hooks)?.comments?.revealRequest, "前提: スレッド reveal 待機中")
+    XCTAssertTrue(list.stack.visibleSections.contains(AnyHashable(readme)), "前提: README.md が見えている")
+    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .editorSmooth)
+    XCTAssertEqual(list.diff(of: readme)?.content, .loading, "前提: 差分は読み込み中")
+    XCTAssertNotNil(list.diff(of: readme)?.comments?.revealRequest, "前提: スレッド reveal 待機中")
     list.update()
-    XCTExpectFailure("既知の不具合: EditorDiffList.update が lineReveal == nil だけを見て revealing を落としてしまう") {
-      XCTAssertEqual(list.revealing, hooks, "comments.revealRequest が残る間は revealing を落とさない")
-    }
+    XCTAssertEqual(list.revealing, readme, "comments.revealRequest が残る間は revealing を落とさない")
   }
 }

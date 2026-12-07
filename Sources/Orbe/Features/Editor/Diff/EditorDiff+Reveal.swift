@@ -11,12 +11,21 @@ extension EditorDiff {
     revealRequested()
   }
 
+  /// 見せる頼み（行またはスレッド）を預かっている。
+  var hasPendingReveal: Bool {
+    lineReveal != nil || comments?.revealRequest != nil
+  }
+
   /// 頼まれた行と、コメントの層が預かる、見せる要求の対象のスレッドが見える位置までスクロールする（初めて見せる位置を決め終えた後で、
-  /// 見せている面が大きさを持っている間だけ。一覧の区画の面は、並びの見えている範囲の外に在っても送る）。
+  /// 見せている面が大きさを持っている間だけ。一覧の区画の面は、並びの見えている範囲の外に在っても送る）。差分を表示できなければ、
+  /// 頼みを失敗として終わらせる。
   func revealRequested() {
-    guard presented != nil, placement == .placed, isListed || surfacesAreSized,
-      let plan = appliedPlan
-    else { return }
+    guard presented != nil else { return }
+    if case .unavailable = content {
+      failReveals()
+      return
+    }
+    guard placement == .placed, isListed || surfacesAreSized, let plan = appliedPlan else { return }
     if let (line, motion) = lineReveal {
       lineReveal = nil
       let surface =
@@ -55,6 +64,14 @@ extension EditorDiff {
     surface.reveal(
       from: surface.position(ofLineRow: row(line)), to: surface.position(ofLineRow: row(line + 1)),
       policy: .center, motion: motion)
+  }
+
+  /// 差分を表示できないため、預かっている行とスレッドの見せる頼みを失敗として終わらせる。
+  func failReveals() {
+    let lineMotion = lineReveal?.motion
+    lineReveal = nil
+    if let lineMotion, lineMotion != .instant { onRevealFail?(lineMotion) }
+    comments?.failRevealIfPending()
   }
 
   /// 利用者が diff の面を操作した（スクロール・押下・打鍵）。行とスレッドを見せるという頼みを破棄する。

@@ -40,6 +40,7 @@ extension PrCommentLayer {
     revealRequest = RevealRequest(
       thread: thread, comment: comment, motion: motion, highlight: highlight)
     threads[thread]?.isCollapsed = false
+    if let placed, shownThreads[thread] == nil { settleRevealRequest(ends: placed.ends) }
     onRevealChange()
   }
 
@@ -108,6 +109,12 @@ extension PrCommentLayer {
   private func failReveal() {
     if let motion = revealRequest?.motion, motion != .instant { onRevealFail(motion) }
     endReveal()
+  }
+
+  /// 預かっている見せる頼みがあれば、置けずに終わったとして終える（差分を表示できない）。
+  func failRevealIfPending() {
+    guard revealRequest != nil else { return }
+    failReveal()
   }
 
   /// diff が両端 `ends` を見せているときに、この PR が今の open の PR でなくなった・頼まれたスレッドが見せている先頭で読んだ
