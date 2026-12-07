@@ -208,7 +208,10 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
       if let detail = rejectionIndex.inactiveRoleIdentityReasons[role] {
         return "\(detail)信頼済みリポジトリ定義で上書きされています。"
       }
-      return "役割「\(safeName)」は信頼済みリポジトリ定義で上書きされたため継続できません。"
+      if rolesByName[role.name]?.overridesUser == true {
+        return "役割「\(safeName)」は信頼済みリポジトリ定義で上書きされたため継続できません。"
+      }
+      return "\(rejectionIndex.roleResumeReason(for: role))リポジトリ層定義への切り替えは禁止されています。"
     case .repository:
       return "\(rejectionIndex.roleResumeReason(for: role))ユーザー層定義への切り替えは禁止されています。"
     }
