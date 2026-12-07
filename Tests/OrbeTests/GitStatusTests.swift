@@ -39,7 +39,7 @@ final class GitStatusTests: OrbeTestCase {
       status.entries["src/mod.swift"], GitStatus.Entry(staged: nil, unstaged: .modified))
     XCTAssertEqual(
       status.entries["src/new.swift"],
-      GitStatus.Entry(staged: .added, unstaged: nil, existsInHead: false))
+      GitStatus.Entry(staged: .added, unstaged: nil, head: .absent))
     XCTAssertEqual(status.entries["gone.txt"], GitStatus.Entry(staged: nil, unstaged: .deleted))
     XCTAssertEqual(
       status.entries["new name.txt"],
@@ -52,7 +52,7 @@ final class GitStatusTests: OrbeTestCase {
       status.entries["conflict.txt"], GitStatus.Entry(staged: .unmerged, unstaged: .unmerged))
     XCTAssertEqual(
       status.entries["notes.txt"],
-      GitStatus.Entry(staged: nil, unstaged: .untracked, existsInHead: false))
+      GitStatus.Entry(staged: nil, unstaged: .untracked, head: .absent))
     XCTAssertEqual(status.untrackedDirectories, ["scratch"])
     XCTAssertNil(status.entries["scratch/"])
     XCTAssertNil(status.entries["build/"], "ignored は捨てる")
@@ -191,10 +191,13 @@ final class GitStatusTests: OrbeTestCase {
       "? cached1.txt",
       "? cached2.txt",
       "1 D. N... 100644 000000 000000 \(zero) \(zero) cached2.txt",
+      "1 D. S... 160000 000000 000000 \(zero) \(zero) sub",
     ])
+    XCTAssertEqual(status.entries["added.txt"]?.head, .absent)
     XCTAssertEqual(status.entries["added.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["intent.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["ad.txt"]?.existsInHead, false)
+    XCTAssertEqual(status.entries["mod.txt"]?.head, .file)
     XCTAssertEqual(status.entries["mod.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["ren.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["copy.txt"]?.existsInHead, true)
@@ -204,6 +207,8 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertEqual(status.entries["untracked.txt"]?.existsInHead, false)
     XCTAssertEqual(status.entries["cached1.txt"]?.existsInHead, true)
     XCTAssertEqual(status.entries["cached2.txt"]?.existsInHead, true)
+    XCTAssertEqual(status.entries["sub"]?.head, .submodule)
+    XCTAssertEqual(status.entries["sub"]?.existsInHead, true)
   }
 }
 

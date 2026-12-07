@@ -266,8 +266,7 @@ final class ScmRowsTests: OrbeTestCase {
     let srcEntries = status.entries.filter { $0.key.hasPrefix("src/") }.mapValues {
       GitStatus.Entry(
         staged: nil, unstaged: $0.unstaged, originalPath: $0.originalPath,
-        unstagedSubmodule: $0.unstagedSubmodule, workingTree: $0.workingTree,
-        existsInHead: $0.existsInHead)
+        unstagedSubmodule: $0.unstagedSubmodule, workingTree: $0.workingTree, head: $0.head)
     }
     let changes = ScmChanges.build(
       GitStatus(entries: srcEntries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))

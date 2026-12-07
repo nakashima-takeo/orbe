@@ -17,8 +17,8 @@ struct GitStatus: Equatable {
     case content
   }
 
-  /// 作業ツリーに在るそのパスの種類（porcelain v2 の作業ツリーの mode）。
-  enum WorkingTreeKind: Equatable {
+  /// そのパスに在るエントリの種類（porcelain v2 の HEAD・作業ツリーの mode）。
+  enum EntryKind: Equatable {
     case absent, file, submodule
 
     /// `000000` は無い、`160000` はサブモジュール、ほか（シンボリックリンクを含む）はファイル。
@@ -39,21 +39,24 @@ struct GitStatus: Equatable {
     /// 作業ツリー側の変化がサブモジュールのままの変化なら、その変わり方。
     let unstagedSubmodule: SubmoduleChange?
     /// 作業ツリーに在るそのパスの種類。未追跡の行はファイル。
-    let workingTree: WorkingTreeKind
-    /// HEAD にこのパス（rename なら元パス）が存在するか（porcelain v2 の HEAD mode != `000000`）。
-    let existsInHead: Bool
+    let workingTree: EntryKind
+    /// HEAD に在るそのパス（rename なら元パス）の種類（porcelain v2 の HEAD mode）。
+    let head: EntryKind
+
+    /// HEAD にこのパス（rename なら元パス）が存在するか。
+    var existsInHead: Bool { head != .absent }
 
     init(
       staged: Change?, unstaged: Change?, originalPath: String? = nil,
-      unstagedSubmodule: SubmoduleChange? = nil, workingTree: WorkingTreeKind = .file,
-      existsInHead: Bool = true
+      unstagedSubmodule: SubmoduleChange? = nil, workingTree: EntryKind = .file,
+      head: EntryKind = .file
     ) {
       self.staged = staged
       self.unstaged = unstaged
       self.originalPath = originalPath
       self.unstagedSubmodule = unstagedSubmodule
       self.workingTree = workingTree
-      self.existsInHead = existsInHead
+      self.head = head
     }
 
     var isConflicted: Bool { staged == .unmerged || unstaged == .unmerged }
@@ -177,8 +180,7 @@ struct GitStatus: Equatable {
       case "u ":
         if let line = unmerged(token) {
           entries[line.path] = Entry(
-            staged: .unmerged, unstaged: .unmerged, workingTree: line.workingTree,
-            existsInHead: line.existsInHead)
+            staged: .unmerged, unstaged: .unmerged, workingTree: line.workingTree, head: line.head)
         }
       case "? ":
         let path = String(token.dropFirst(2))
@@ -186,7 +188,7 @@ struct GitStatus: Equatable {
           directories.append(String(path.dropLast()))
         } else {
           entries[path] = merge(
-            entries[path], Entry(staged: nil, unstaged: .untracked, existsInHead: false))
+            entries[path], Entry(staged: nil, unstaged: .untracked, head: .absent))
         }
       default:
         break
@@ -231,7 +233,7 @@ struct GitStatus: Equatable {
       originalPath: tracked.originalPath,
       unstagedSubmodule: tracked.unstagedSubmodule,
       workingTree: untracked.workingTree,
-      existsInHead: tracked.existsInHead)
+      head: tracked.head)
   }
 
   /// `# branch.oid <commit | (initial)>`・`# branch.head <name | (detached)>`・`# branch.upstream <name>`・
@@ -301,23 +303,23 @@ struct GitStatus: Equatable {
       entry: Entry(
         staged: entry.staged, unstaged: entry.unstaged, originalPath: original,
         unstagedSubmodule: entry.unstagedSubmodule, workingTree: entry.workingTree,
-        existsInHead: entry.existsInHead),
+        head: entry.head),
       index: IndexVersion(mode: fields[4], object: fields[7]))
   }
 
   /// `u XY sub m1 m2 m3 mW h1 h2 h3 path`
   private struct UnmergedLine {
     let path: String
-    let workingTree: WorkingTreeKind
-    let existsInHead: Bool
+    let workingTree: EntryKind
+    let head: EntryKind
   }
 
   private static func unmerged(_ token: String) -> UnmergedLine? {
     let fields = token.split(separator: " ", maxSplits: 10, omittingEmptySubsequences: false)
     guard fields.count == 11 else { return nil }
     return UnmergedLine(
-      path: String(fields[10]), workingTree: WorkingTreeKind(mode: fields[6]),
-      existsInHead: fields[4] != "000000")
+      path: String(fields[10]), workingTree: EntryKind(mode: fields[6]),
+      head: EntryKind(mode: fields[4]))
   }
 
   /// `sub` は `N...`（サブモジュールでない）か `S<c><m><u>`（`c` はチェックアウトしているコミットが変わったら `C`、`m` は
@@ -338,7 +340,7 @@ struct GitStatus: Equatable {
       ? (flags[1] == "C" ? .commit(dirty: dirty) : dirty ? .content : nil) : nil
     return Entry(
       staged: change(chars[0]), unstaged: unstaged, unstagedSubmodule: submodule,
-      workingTree: WorkingTreeKind(mode: mode), existsInHead: headMode != "000000")
+      workingTree: EntryKind(mode: mode), head: EntryKind(mode: headMode))
   }
 
   private static func change(_ c: Character) -> Change? {

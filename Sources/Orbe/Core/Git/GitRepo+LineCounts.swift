@@ -14,9 +14,9 @@ enum GitFileDiff: Equatable {
   case untracked
   /// HEAD ↔ index。rename なら HEAD の側は元のパス `originalPath`。
   case staged(originalPath: String?)
-  /// HEAD ↔ 作業ツリー。HEAD の存否・作業ツリーの種類・rename の元パス・index からの削除で 4 象限に分けて測る。
+  /// HEAD ↔ 作業ツリー。HEAD と作業ツリーの種類・rename の元パス・index からの削除で測り方を決める。
   case headToWorkingTree(
-    existsInHead: Bool, workingTree: GitStatus.WorkingTreeKind,
+    head: GitStatus.EntryKind, workingTree: GitStatus.EntryKind,
     originalPath: String? = nil, removedFromIndex: Bool = false)
 }
 
@@ -52,45 +52,31 @@ extension GitRepo {
   func lineCounts(
     of path: String, in diff: GitFileDiff, completion: @escaping (GitLineCounts?) -> Void
   ) {
-    guard let invocation = Self.lineCountInvocation(of: path, in: diff) else {
+    switch Self.lineCountPlan(of: path, in: diff) {
+    case .zero:
       DispatchQueue.main.async { completion(GitLineCounts(added: 0, deleted: 0)) }
-      return
+    case .run(let args, let selection):
+      runNumstat(args: args, selection: selection, completion: completion)
+    case .addedFile(let path, let deleted):
+      countAddedFile(at: path, deleted: deleted, completion: completion)
+    case .headBlobToWorktree(let headPath, let worktreePath):
+      countHeadBlobToWorktree(
+        headPath: headPath, worktreePath: worktreePath, completion: completion)
     }
-    runner.run(
-      invocation.args, cwd: root,
-      transform: { output -> LineCountOutcome in
-        let differs = output.ending == .completed && output.status == 1
-        let succeeded = output.isSuccess || (invocation.allowsExitCodeOne && differs)
-        if !succeeded {
-          if let fallback = invocation.gitlinkFallback,
-            output.ending == .completed, output.status == 128
-          {
-            return .gitlinkFallback(
-              headPath: fallback.headPath, worktreePath: fallback.worktreePath)
-          }
-          return .resolved(nil)
-        }
-        guard let files = Self.parseNumstat(output.stdout) else { return .resolved(nil) }
-        return .resolved(Self.selectCounts(from: files, using: invocation.selection))
-      },
-      completion: { [self] outcome in
-        switch outcome {
-        case .resolved(let counts): completion(counts)
-        case .gitlinkFallback(let headPath, let worktreePath):
-          countGitlinkToFile(headPath: headPath, worktreePath: worktreePath, completion: completion)
-        }
-      })
   }
 
-  private enum LineCountOutcome {
-    case resolved(GitLineCounts?)
-    case gitlinkFallback(headPath: String, worktreePath: String)
+  private enum LineCountPlan {
+    case zero
+    case run(args: [String], selection: NumstatSelection)
+    case addedFile(path: String, deleted: Int)
+    case headBlobToWorktree(headPath: String, worktreePath: String)
   }
 
   private enum NumstatSelection {
-    case matching(String)
+    /// 対象パス集合に一致するレコードの行数を合算する（`headPath` 跡地配下の無関係な別ファイルを除外する）。
+    case matching(Set<String>)
+    /// 単一比較（blob OID ↔ 作業ツリー）の先頭レコードを取る（空出力は差分なし 0 行）。
     case first
-    case sum
   }
 
   private struct NumstatFile {
@@ -99,23 +85,75 @@ extension GitRepo {
     let isBinary: Bool
   }
 
-  /// 1 ファイルの行数計測に使う git 引数と出力の読み方。`AD` のように HEAD にも作業ツリーにも無い場合は nil。
-  private struct LineCountInvocation {
-    let args: [String]
-    /// `--no-index` は差分があると終了コード 1 を返す。
-    let allowsExitCodeOne: Bool
-    let selection: NumstatSelection
-    /// `HEAD:<headPath>` が gitlink（`160000`）で `rc=128` になったときのフォールバック先。
-    let gitlinkFallback: (headPath: String, worktreePath: String)?
+  private func runNumstat(
+    args: [String], selection: NumstatSelection, completion: @escaping (GitLineCounts?) -> Void
+  ) {
+    runner.run(
+      args, cwd: root,
+      transform: { output in
+        guard output.isSuccess, let files = Self.parseNumstat(output.stdout) else { return nil }
+        return Self.selectCounts(from: files, using: selection)
+      }, completion: completion)
+  }
 
-    init(
-      args: [String], allowsExitCodeOne: Bool, selection: NumstatSelection,
-      gitlinkFallback: (headPath: String, worktreePath: String)? = nil
-    ) {
-      self.args = args
-      self.allowsExitCodeOne = allowsExitCodeOne
-      self.selection = selection
-      self.gitlinkFallback = gitlinkFallback
+  /// 作業ツリーのファイル（未追跡・新規追加・サブモジュール→ファイル置換）の追加行数を数える。
+  /// `git diff --no-index` は FIFO・ディレクトリ向け symlink を辿るため、先に裏スレッドで `lstat` を確認し、
+  /// symlink は `readlink` の文字列から行数を算出、通常ファイルのみ `"./" + path` で `--no-index` を呼ぶ。
+  private func countAddedFile(
+    at path: String, deleted: Int, completion: @escaping (GitLineCounts?) -> Void
+  ) {
+    let fullPath = (root as NSString).appendingPathComponent(path)
+    DispatchQueue.global(qos: .userInitiated).async {
+      var info = stat()
+      guard lstat(fullPath, &info) == 0 else {
+        DispatchQueue.main.async { completion(nil) }
+        return
+      }
+      switch info.st_mode & S_IFMT {
+      case S_IFLNK:
+        let counts = Self.readlinkLineCount(at: fullPath, sizeHint: Int(info.st_size)).map {
+          GitLineCounts(added: $0, deleted: deleted)
+        }
+        DispatchQueue.main.async { completion(counts) }
+      case S_IFREG:
+        // ファイル名 `"-"` が標準入力として解釈されないよう `./` を前置する。
+        let args =
+          Self.diffCommand + ["--no-index"] + Self.numstatOptions + [
+            "--", "/dev/null", "./" + path,
+          ]
+        self.runner.run(
+          args, cwd: self.root,
+          transform: { output in
+            let differs = output.ending == .completed && output.status == 1
+            // 0 バイト空ファイルでも 1 レコード返る。空出力の rc=1 は不在・型変化等の失敗。
+            guard output.isSuccess || differs, let files = Self.parseNumstat(output.stdout),
+              let first = files.first
+            else { return nil }
+            return first.isBinary
+              ? GitLineCounts(added: 0, deleted: 0)
+              : GitLineCounts(added: first.counts.added, deleted: deleted)
+          }, completion: completion)
+      default:
+        DispatchQueue.main.async { completion(nil) }
+      }
+    }
+  }
+
+  /// `RM` / `DU` で `HEAD:<headPath>` を直接 `git diff` に渡すと `..` を含むパスでリビジョン範囲インジェクションが起きるため、
+  /// 先に `ls-tree` で blob OID を解決し `--end-of-options <oid> -- :(literal)<worktreePath>` で比べる。
+  private func countHeadBlobToWorktree(
+    headPath: String, worktreePath: String, completion: @escaping (GitLineCounts?) -> Void
+  ) {
+    treeEntries(at: "HEAD", relativePaths: [headPath]) { [self] entries in
+      guard case .file(let oid)? = entries?[headPath] else {
+        completion(nil)
+        return
+      }
+      let args =
+        Self.diffCommand + Self.numstatOptions + [
+          "--end-of-options", oid, "--", ":(literal)" + worktreePath,
+        ]
+      runNumstat(args: args, selection: .first, completion: completion)
     }
   }
 
@@ -123,117 +161,106 @@ extension GitRepo {
     from files: [NumstatFile], using selection: NumstatSelection
   ) -> GitLineCounts {
     switch selection {
-    case .matching(let path):
-      return files.first { $0.path == path }?.counts ?? GitLineCounts(added: 0, deleted: 0)
+    case .matching(let paths):
+      return files.reduce(GitLineCounts(added: 0, deleted: 0)) { total, file in
+        guard let path = file.path, paths.contains(path) else { return total }
+        return GitLineCounts(
+          added: total.added + file.counts.added, deleted: total.deleted + file.counts.deleted)
+      }
     case .first:
       return files.first?.counts ?? GitLineCounts(added: 0, deleted: 0)
-    case .sum:
-      return GitLineCounts(
-        added: files.reduce(0) { $0 + $1.counts.added },
-        deleted: files.reduce(0) { $0 + $1.counts.deleted })
     }
   }
 
-  /// `HEAD:<headPath>` が gitlink（`160000`）であることを `ls-tree` で確認したうえで、作業ツリーの通常ファイルとの差を
-  /// `git diff HEAD` の型変更（submodule → file）と同じ基準（テキストは `+N −1`、バイナリは `0/0`）で数える。
-  private func countGitlinkToFile(
-    headPath: String, worktreePath: String, completion: @escaping (GitLineCounts?) -> Void
-  ) {
-    runner.run(
-      ["--no-optional-locks", "ls-tree", "-z", "HEAD", "--", ":(literal)" + headPath], cwd: root,
-      transform: { output in
-        output.isSuccess && output.stdout.starts(with: "160000 ".utf8)
-      },
-      completion: { [self] isGitlink in
-        guard isGitlink else {
-          completion(nil)
-          return
-        }
-        runner.run(
-          Self.diffCommand + ["--no-index"] + Self.numstatOptions + [
-            "--", "/dev/null", worktreePath,
-          ],
-          cwd: root,
-          transform: { output in
-            let differs = output.ending == .completed && output.status == 1
-            guard output.isSuccess || differs, let files = Self.parseNumstat(output.stdout) else {
-              return nil
-            }
-            guard let first = files.first else { return GitLineCounts(added: 0, deleted: 1) }
-            return first.isBinary
-              ? GitLineCounts(added: 0, deleted: 0)
-              : GitLineCounts(added: first.counts.added, deleted: 1)
-          }, completion: completion)
-      })
-  }
-
-  private static func lineCountInvocation(of path: String, in diff: GitFileDiff)
-    -> LineCountInvocation?
-  {
+  private static func lineCountPlan(of path: String, in diff: GitFileDiff) -> LineCountPlan {
     switch diff {
     case .workingTree:
-      return LineCountInvocation(
+      return .run(
         args: diffCommand + ["--no-renames"] + numstatOptions + ["--", ":(literal)" + path],
-        allowsExitCodeOne: false, selection: .matching(path))
+        selection: .matching([path]))
     case .untracked:
-      return LineCountInvocation(
-        args: diffCommand + ["--no-index"] + numstatOptions + ["--", "/dev/null", path],
-        allowsExitCodeOne: true, selection: .first)
+      return .addedFile(path: path, deleted: 0)
     case .staged(let originalPath):
       let paths = ([originalPath].compactMap { $0 } + [path]).map { ":(literal)" + $0 }
-      return LineCountInvocation(
+      return .run(
         args: diffCommand + ["--cached", "-M"] + numstatOptions + ["--"] + paths,
-        allowsExitCodeOne: false, selection: .matching(path))
-    case .headToWorkingTree(let inHead, let workingTree, let originalPath, let removedFromIndex):
-      return headToWorkingTreeInvocation(
-        path: path, existsInHead: inHead, workingTree: workingTree,
+        selection: .matching([path]))
+    case .headToWorkingTree(let head, let workingTree, let originalPath, let removedFromIndex):
+      return headToWorkingTreePlan(
+        path: path, head: head, workingTree: workingTree,
         originalPath: originalPath, removedFromIndex: removedFromIndex)
     }
   }
 
-  /// HEAD ↔ 作業ツリーの 4 象限のコマンド組み立て。
-  private static func headToWorkingTreeInvocation(
-    path: String, existsInHead: Bool, workingTree: GitStatus.WorkingTreeKind,
+  /// HEAD ↔ 作業ツリーのコマンド組み立て。
+  private static func headToWorkingTreePlan(
+    path: String, head: GitStatus.EntryKind, workingTree: GitStatus.EntryKind,
     originalPath: String?, removedFromIndex: Bool
-  ) -> LineCountInvocation? {
+  ) -> LineCountPlan {
     let headPath = originalPath ?? path
-    switch (existsInHead, workingTree) {
-    case (false, .absent):
-      return nil
-    case (false, .file):
-      return LineCountInvocation(
-        args: diffCommand + ["--no-index"] + numstatOptions + ["--", "/dev/null", path],
-        allowsExitCodeOne: true, selection: .first)
-    case (false, .submodule):
-      return LineCountInvocation(
+    switch (head, workingTree) {
+    case (.absent, .absent):
+      return .zero
+    case (.absent, .file):
+      return .addedFile(path: path, deleted: 0)
+    case (.absent, .submodule):
+      // 新規追加サブモジュールは作業ツリーに `.git` があり `--no-index` で測れないため `--cached` で gitlink 1 行を取る。
+      return .run(
         args: diffCommand + ["--cached", "--no-renames"] + numstatOptions + [
           "--", ":(literal)" + path,
         ],
-        allowsExitCodeOne: false, selection: .matching(path))
-    case (true, .absent):
-      return LineCountInvocation(
+        selection: .matching([path]))
+    case (.file, .absent), (.submodule, .absent):
+      return .run(
         args: diffCommand + ["--no-renames"] + numstatOptions + [
           "HEAD", "--", ":(literal)" + headPath,
         ],
-        allowsExitCodeOne: false, selection: .matching(headPath))
-    case (true, .file) where originalPath != nil || removedFromIndex:
-      // rename 後の重編集（RM）や index から消した後の再作成（DU）は HEAD:<headPath> と作業ツリーを直に比べる。
-      return LineCountInvocation(
-        args: diffCommand + numstatOptions + ["HEAD:" + headPath, "./" + path],
-        allowsExitCodeOne: false, selection: .first,
-        gitlinkFallback: (headPath: headPath, worktreePath: path))
-    case (true, .submodule) where originalPath != nil:
+        selection: .matching([headPath]))
+    case (.submodule, .file):
+      // サブモジュール→ファイル置換（`DU`・`T`）は git の型変更と同じ基準（テキスト `+N −1`、バイナリ `0/0`）で数える。
+      return .addedFile(path: path, deleted: 1)
+    case (.file, .file) where originalPath != nil || removedFromIndex:
+      return .headBlobToWorktree(headPath: headPath, worktreePath: path)
+    case (.submodule, .submodule) where originalPath != nil,
+      (.file, .submodule) where originalPath != nil:
+      // サブモジュール rename はコミット移動で削除＋追加 2 レコードへ割れうるため `-M` と対象 2 パス一致合算を使う。
       let paths = [headPath, path].map { ":(literal)" + $0 }
-      return LineCountInvocation(
+      return .run(
         args: diffCommand + ["-M"] + numstatOptions + ["HEAD", "--"] + paths,
-        allowsExitCodeOne: false, selection: .sum)
-    case (true, .file), (true, .submodule):
-      return LineCountInvocation(
+        selection: .matching([headPath, path]))
+    case (.file, .file), (.submodule, .submodule), (.file, .submodule):
+      return .run(
         args: diffCommand + ["--no-renames"] + numstatOptions + [
           "HEAD", "--", ":(literal)" + path,
         ],
-        allowsExitCodeOne: false, selection: .matching(path))
+        selection: .matching([path]))
     }
+  }
+
+  private static func readlinkLineCount(at path: String, sizeHint: Int) -> Int? {
+    var capacity = max(sizeHint + 1, Int(PATH_MAX))
+    for _ in 0..<4 {
+      var buffer = [CChar](repeating: 0, count: capacity)
+      let length = buffer.withUnsafeMutableBufferPointer { pointer -> Int in
+        guard let base = pointer.baseAddress else { return -1 }
+        return readlink(path, base, pointer.count)
+      }
+      guard length >= 0 else { return nil }
+      if length < capacity {
+        return lineCount(of: buffer.prefix(length))
+      }
+      capacity *= 2
+    }
+    return nil
+  }
+
+  private static func lineCount(of bytes: ArraySlice<CChar>) -> Int {
+    guard !bytes.isEmpty else { return 0 }
+    let newline = CChar(0x0A)
+    var lines = 0
+    for byte in bytes where byte == newline { lines += 1 }
+    if bytes.last != newline { lines += 1 }
+    return lines
   }
 
   /// `--numstat -z` の出力の、ファイルごとの行数と新しい側のパス（UTF-8 として読めなければ nil）。1 件は

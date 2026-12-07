@@ -157,7 +157,7 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       [.modificationDate: Date(timeIntervalSinceNow: -100)], ofItemAtPath: temp.root + "/a.txt")
     let beforeIndex = try Data(contentsOf: URL(fileURLWithPath: indexPath))
     XCTAssertEqual(
-      counts(temp, "a.txt", .headToWorkingTree(existsInHead: true, workingTree: .file)),
+      counts(temp, "a.txt", .headToWorkingTree(head: .file, workingTree: .file)),
       GitLineCounts(added: 0, deleted: 0))
     XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: indexPath)), beforeIndex)
 
@@ -235,24 +235,70 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       XCTAssertTrue(temp.git(args).isSuccess, "\(args)")
     }
 
+    // サブモジュール rename 跡地ディレクトリ配下に別ファイルがあっても合算されない。
+    try FileManager.default.createDirectory(
+      at: temp.url("sub_old"), withIntermediateDirectories: true)
+    try temp.write("sub_old/Wrapper.swift", "1\n2\n3\n4\n5\n")
+    XCTAssertTrue(temp.git(["add", "sub_old/Wrapper.swift"]).isSuccess)
+
     let duCount = counts(
       temp, "sub_du",
-      .headToWorkingTree(existsInHead: true, workingTree: .file, removedFromIndex: true))
+      .headToWorkingTree(head: .submodule, workingTree: .file, removedFromIndex: true))
     let duBinCount = counts(
       temp, "sub_du_bin",
-      .headToWorkingTree(existsInHead: true, workingTree: .file, removedFromIndex: true))
+      .headToWorkingTree(head: .submodule, workingTree: .file, removedFromIndex: true))
     let renamedCount = counts(
       temp, "sub_new",
-      .headToWorkingTree(
-        existsInHead: true, workingTree: .submodule, originalPath: "sub_old"))
+      .headToWorkingTree(head: .submodule, workingTree: .submodule, originalPath: "sub_old"))
     let movedCount = counts(
       temp, "sub_move_new",
-      .headToWorkingTree(
-        existsInHead: true, workingTree: .submodule, originalPath: "sub_move_old"))
+      .headToWorkingTree(head: .submodule, workingTree: .submodule, originalPath: "sub_move_old"))
     XCTAssertEqual(duCount, GitLineCounts(added: 2, deleted: 1), "サブモジュール DU は +2 -1")
     XCTAssertEqual(duBinCount, GitLineCounts(added: 0, deleted: 0), "バイナリ置換のサブモジュール DU は 0/0")
-    XCTAssertEqual(renamedCount, GitLineCounts(added: 0, deleted: 0), "無変更 rename は 0 行")
+    XCTAssertEqual(renamedCount, GitLineCounts(added: 0, deleted: 0), "無変更 rename は跡地配下を合算しない")
     XCTAssertEqual(movedCount, GitLineCounts(added: 1, deleted: 1), "コミット移動付き rename は +1 -1")
+  }
+
+  /// リビジョン範囲風パス（`..HEAD`）の `RM`/`DU`、ファイル名 `"-"`、ディレクトリ/FIFO 向け symlink、
+  /// 空ファイル・不在/ディレクトリの `--no-index`、`.gitignore` 対象の `git rm --cached` を安全かつ正確に数える。
+  func testLineCountsHandlesSpecialPathsSymlinksAndIgnoredCachedRemoval() throws {
+    let temp = try TempGitRepo()
+    try temp.write("..HEAD", "h1\nh2\n")
+    try temp.write("ign.txt", "i1\ni2\ni3\n")
+    try temp.write(".gitignore", "ign.txt\n")
+    XCTAssertTrue(temp.git(["add", "-f", "--", "..HEAD", "ign.txt", ".gitignore"]).isSuccess)
+    XCTAssertTrue(temp.git(["commit", "-qm", "special"]).isSuccess)
+
+    // RM で元パスが "..HEAD" でもリビジョン範囲インジェクションを起こさず blob OID で比べる。
+    XCTAssertTrue(temp.git(["mv", "--", "..HEAD", "renamed.txt"]).isSuccess)
+    try temp.write("renamed.txt", "h1\nH2\nh3\n")
+    // ファイル名 "-" が標準入力扱いにならず実ファイルの行数を返す。
+    try temp.write("-", "d1\nd2\n")
+    // 0 バイト空ファイルは 0/0、不在・ディレクトリは nil。
+    try temp.write("empty.txt", "")
+    try FileManager.default.createDirectory(at: temp.url("adir"), withIntermediateDirectories: true)
+    // ディレクトリ・FIFO 向け symlink はリンク先を辿らず readlink 文字列から 1 行を返す。
+    try FileManager.default.createSymbolicLink(
+      atPath: temp.root + "/sym_dir", withDestinationPath: "/tmp")
+    XCTAssertEqual(mkfifo(temp.root + "/pipe", 0o600), 0)
+    try FileManager.default.createSymbolicLink(
+      atPath: temp.root + "/sym_fifo", withDestinationPath: "pipe")
+    // .gitignore 対象の git rm --cached は作業ツリーに実ファイルが残っていても全行削除を返す。
+    XCTAssertTrue(temp.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
+
+    assertAllChangesCounts(
+      in: temp,
+      expected: [
+        "renamed.txt": GitLineCounts(added: 2, deleted: 1),
+        "-": GitLineCounts(added: 2, deleted: 0),
+        "empty.txt": GitLineCounts(added: 0, deleted: 0),
+        "sym_dir": GitLineCounts(added: 1, deleted: 0),
+        "sym_fifo": GitLineCounts(added: 1, deleted: 0),
+        "ign.txt": GitLineCounts(added: 0, deleted: 3),
+      ])
+    XCTAssertNil(counts(temp, "missing.txt", .untracked), "不在ファイルは nil")
+    XCTAssertNil(counts(temp, "adir", .untracked), "ディレクトリは nil")
+    XCTAssertNil(counts(temp, "pipe", .untracked), "FIFO は nil")
   }
 
   private func assertAllChangesCounts(in temp: TempGitRepo, expected: [String: GitLineCounts]) {

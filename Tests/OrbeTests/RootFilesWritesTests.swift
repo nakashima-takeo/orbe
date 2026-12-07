@@ -395,5 +395,5 @@ private func gone(staged: GitStatus.Change?, unstaged: GitStatus.Change?) -> Git
   GitStatus.Entry(staged: staged, unstaged: unstaged, workingTree: .absent)
 }
 
-private let addedEntry = GitStatus.Entry(staged: .added, unstaged: nil, existsInHead: false)
-private let untrackedEntry = GitStatus.Entry(staged: nil, unstaged: .untracked, existsInHead: false)
+private let addedEntry = GitStatus.Entry(staged: .added, unstaged: nil, head: .absent)
+private let untrackedEntry = GitStatus.Entry(staged: nil, unstaged: .untracked, head: .absent)

@@ -76,11 +76,11 @@ extension RootFiles {
       return .staged(originalPath: entry?.originalPath)
     case .allChanges:
       guard let entry else {
-        let hasHead = status.branch?.commit != nil
-        return .headToWorkingTree(existsInHead: hasHead, workingTree: hasHead ? .file : .absent)
+        let kind: GitStatus.EntryKind = status.branch?.commit != nil ? .file : .absent
+        return .headToWorkingTree(head: kind, workingTree: kind)
       }
       return .headToWorkingTree(
-        existsInHead: entry.existsInHead, workingTree: entry.workingTree,
+        head: entry.head, workingTree: entry.workingTree,
         originalPath: entry.originalPath, removedFromIndex: entry.staged == .deleted)
     }
   }
