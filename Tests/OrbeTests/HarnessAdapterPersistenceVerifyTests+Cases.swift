@@ -16,7 +16,10 @@ extension HarnessAdapterPersistenceVerifyTests {
         "symlink",
         { kindDir in
           let cur = kindDir.appendingPathComponent("current.json")
-          let ext = kindDir.appendingPathComponent("ext.json")
+          let extDir = TestScratch.caseDir.appendingPathComponent(
+            "ext-ptr-\(UUID().uuidString)", isDirectory: true)
+          try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+          let ext = extDir.appendingPathComponent("current.json")
           try FileManager.default.moveItem(at: cur, to: ext)
           try FileManager.default.createSymbolicLink(at: cur, withDestinationURL: ext)
         }

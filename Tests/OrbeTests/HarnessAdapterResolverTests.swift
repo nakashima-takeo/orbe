@@ -128,7 +128,10 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o755], ofItemAtPath: claudeTarget.path)
     _ = try resolver.resolveCommand(for: .claude, settings: empty)
-    let realManifest = TestScratch.caseDir.appendingPathComponent("ext-manifest.json")
+    let realManifestDir = TestScratch.caseDir.appendingPathComponent(
+      "ext-manifest", isDirectory: true)
+    try FileManager.default.createDirectory(at: realManifestDir, withIntermediateDirectories: true)
+    let realManifest = realManifestDir.appendingPathComponent("manifest.json")
     let manifestURL = claudeGen.appendingPathComponent("manifest.json")
     try FileManager.default.moveItem(at: manifestURL, to: realManifest)
     try FileManager.default.createSymbolicLink(at: manifestURL, withDestinationURL: realManifest)
@@ -138,7 +141,7 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     }
 
     // adapters/<kind> 自体が symlink → .unsafeManagedPath
-    let externalDir = TestScratch.caseDir.appendingPathComponent("ext-agy", isDirectory: true)
+    let externalDir = TestScratch.caseDir.appendingPathComponent("ext-agy/agy", isDirectory: true)
     try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
       at: adaptersDir.appendingPathComponent("agy"), withDestinationURL: externalDir)
@@ -250,7 +253,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     }
 
     let stateRoot = TestScratch.caseDir.appendingPathComponent("custom-state", isDirectory: true)
-    let realHarness = TestScratch.caseDir.appendingPathComponent("real-harness", isDirectory: true)
+    let realHarness = TestScratch.caseDir.appendingPathComponent(
+      "real-harness/harness", isDirectory: true)
     try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: realHarness, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(

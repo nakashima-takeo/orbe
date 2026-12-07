@@ -121,7 +121,8 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     }
 
     let stateRoot = TestScratch.caseDir.appendingPathComponent("read-parent", isDirectory: true)
-    let realHarness = TestScratch.caseDir.appendingPathComponent("read-real", isDirectory: true)
+    let realHarness = TestScratch.caseDir.appendingPathComponent(
+      "read-real/harness", isDirectory: true)
     try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(
       at: realHarness.appendingPathComponent("adapters"), withIntermediateDirectories: true)
@@ -184,15 +185,17 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     let readCount = LockedBox(0)
     let stop = LockedBox(false)
     let group = DispatchGroup()
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      defer { group.leave() }
-      while !stop.get() {
-        let lookup = HarnessAdapterPersistence.loadManagedAdapter(for: .claude, in: raceRoot)
-        readCount.mutate { $0 += 1 }
-        if case .corrupt(let err) = lookup {
-          corruptSeen.set("\(err)")
-          return
+    for _ in 0..<4 {
+      group.enter()
+      DispatchQueue.global(qos: .userInitiated).async {
+        defer { group.leave() }
+        while !stop.get() {
+          let lookup = HarnessAdapterPersistence.loadManagedAdapter(for: .claude, in: raceRoot)
+          readCount.mutate { $0 += 1 }
+          if case .corrupt(let err) = lookup {
+            corruptSeen.mutate { if $0 == nil { $0 = "\(err)" } }
+            return
+          }
         }
       }
     }
@@ -205,17 +208,17 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
         waitUntil(10) { readCount.get() > base || corruptSeen.get() != nil }, label)
     }
     awaitReaderProgress(after: 0, label: "開始前に最低 1 回読取完了")
-    for minor in 1...15 {
-      if corruptSeen.get() != nil { break }
+    for minor in 1...10 where corruptSeen.get() == nil {
       let next = Support.makeBinaryEntry(kind: .claude, version: "1.\(minor).0", sha256: sha)
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.update(using: next) }
       awaitReaderProgress(after: readCount.get(), label: "update \(minor) 後の読取完了")
     }
-    if corruptSeen.get() == nil {
+    // 非稼働 uninstall → 即再 install の連続跨ぎでも .unsafeManagedPath / .corrupt を誤報しない。
+    for _ in 0..<15 where corruptSeen.get() == nil {
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) }
-      awaitReaderProgress(after: readCount.get(), label: "uninstall 後の読取完了")
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(initial) }
-      awaitReaderProgress(after: readCount.get(), label: "再 install 後の読取完了")
+    }
+    if corruptSeen.get() == nil {
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) }
     }
     stop.set(true)

@@ -266,7 +266,8 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
   private func assertSymlinkRejectedForUninstallAndInstall(
     manager: HarnessAdapterManager, in adaptersDir: URL
   ) throws {
-    let outsideDir = TestScratch.caseDir.appendingPathComponent("outside-agy", isDirectory: true)
+    let outsideDir = TestScratch.caseDir.appendingPathComponent(
+      "outside-agy/agy", isDirectory: true)
     try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
     let outsideFile = outsideDir.appendingPathComponent("secret.txt")
     try Data("safe".utf8).write(to: outsideFile)
