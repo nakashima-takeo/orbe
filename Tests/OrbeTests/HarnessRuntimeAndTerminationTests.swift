@@ -1,0 +1,208 @@
+import AppKit
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `HarnessRuntime` の弱参照失効時 fail-closed・起動時 1 回限りの旧世代回収、
+/// `HarnessAdapterManager.hasActiveTasks` を含む `AppDelegate` の遅延終了ゲート・両 DB ロック解放、
+/// およびハーネスタブ 0 枚の workspace 削除での `harnessConfigStore` 孤立設定回収を守る。
+///
+/// 壊れると何が起きるか。`hubRegistry` 解放後に `prune` が使用中世代を誤削除する。
+/// 起動時回収が外部通信や空ディレクトリ作成を起こすか多重起動する。
+/// アダプタ管理タスク実行中の終了が早抜けして破損導入物を残す。
+/// ハーネスタブを閉じた後に workspace を消すと孤立設定行が DB に永久残留し、DB 不達で workspace 削除まで詰まる。
+@MainActor
+final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
+  private typealias Support = HarnessEngineTestSupport
+  private typealias AdapterSupport = HarnessAdapterTestSupport
+
+  private var repo: TempGitRepo!
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    repo = try TempGitRepo()
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+  }
+
+  private func restoreWorkspaces(_ workspaces: [WorkspaceState], active: Int = 0) throws
+    -> WindowController
+  {
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    return WindowController(window: OrbeWindowFake())
+  }
+
+  /// 起動時 `pruneUnusedAdaptersOnLaunch()` が `adapters/` 不在時は無作成・無通信で終え、
+  /// 旧世代回収を最大 1 回だけ実行すること、および `hubRegistry` 弱参照失効時の fail-closed（`true`）を守る。
+  func testLaunchPruneRunsOnceWithoutNetworkAndWeakRegistryFailsClosed() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+
+    // 1. adapters/ 不在時はディレクトリを作らず外部通信ゼロで完了。
+    let emptyRuntime = HarnessRuntime.open(for: .absentOrEmpty)
+    emptyRuntime.pruneUnusedAdaptersOnLaunch()
+    pumpMain(until: { !emptyRuntime.adapterManager.hasActiveTasks }, "空環境の起動時 prune 完了")
+    emptyRuntime.finalizeForTermination()
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: adaptersDir.path),
+      "adapters/ 不在時は起動時 prune でディレクトリを作成しない")
+
+    // 2. 初回のみ旧世代を回収し、2 回目の呼出では追加回収しない。
+    try AdapterSupport.seedManagedBinary(
+      in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let firstStale = adaptersDir.appendingPathComponent(
+      "claude/versions/\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: firstStale, withIntermediateDirectories: true)
+
+    let onceRuntime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { onceRuntime.finalizeForTermination() }
+    onceRuntime.pruneUnusedAdaptersOnLaunch()
+    pumpMain(
+      until: { !FileManager.default.fileExists(atPath: firstStale.path) },
+      "初回の起動時 prune で未使用世代が回収される")
+
+    let secondStale = adaptersDir.appendingPathComponent(
+      "claude/versions/\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: secondStale, withIntermediateDirectories: true)
+    onceRuntime.pruneUnusedAdaptersOnLaunch()
+    nextTurn()
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: secondStale.path),
+      "2 回目の pruneUnusedAdaptersOnLaunch は 1 回限り契約で実行しない")
+
+    // 3. hubRegistry 弱参照失効後は isKindInUse が安全側（true）に倒れ旧世代を削除しない。
+    onceRuntime.finalizeForTermination()
+    var ownedRuntime: HarnessRuntime? = HarnessRuntime.open(for: .absentOrEmpty)
+    let leakedManager = try XCTUnwrap(ownedRuntime).adapterManager
+    ownedRuntime?.finalizeForTermination()
+    ownedRuntime = nil
+    Support.awaitMainVoid { await leakedManager.pruneUnusedGenerations(for: [.claude]) }
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: secondStale.path),
+      "hubRegistry 失効時は fail-closed（true）で旧世代を保護する")
+
+    // 対の検証: 生存中 hubRegistry なら同じ stale 世代を回収できる。
+    let liveRuntime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { liveRuntime.finalizeForTermination() }
+    Support.awaitMainVoid {
+      await liveRuntime.adapterManager.pruneUnusedGenerations(for: [.claude])
+    }
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: secondStale.path),
+      "対の検証: 生存中 hubRegistry では同じ旧世代が回収される")
+  }
+
+  /// 生存ハブ 0 件でも `HarnessAdapterManager.hasActiveTasks` が真なら `AppDelegate` が確認なしで
+  /// `.terminateLater` に移行し、タスク回収後に `reply(true)` を 1 回だけ返し、終了時に両 DB ロックを解放する。
+  func testAppDelegateDefersQuitForActiveAdapterTaskAndReleasesBothDBLocks() throws {
+    let gate = AsyncGate()
+    let previousFactory = HarnessAdapterHTTPTransportFactory.makeOverride
+    HarnessAdapterHTTPTransportFactory.makeOverride = {
+      StubHarnessAdapterHTTPTransport(fetch: { _, _ in
+        _ = await gate.wait(resumeOnCancel: false)
+        try Task.checkCancellation()
+        return Data(#"{"agents":[]}"#.utf8)
+      })
+    }
+    defer {
+      HarnessAdapterHTTPTransportFactory.makeOverride = previousFactory
+      gate.release()
+    }
+
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    let fetchTask = Task { @MainActor in
+      _ = try? await wc.harnessAdapterManager.fetchRegistry()
+    }
+    defer { fetchTask.cancel() }
+    pumpMain(
+      until: { gate.hasEntered && wc.harnessAdapterManager.hasActiveTasks }, "adapterManager 開始")
+    XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "前提: 生存ハブは 0 件")
+    XCTAssertTrue(wc.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
+
+    let delegate = AppDelegate()
+    var busyPrompts = 0
+    var replies: [Bool] = []
+    delegate.confirmUnsaved = { _, _ in true }
+    delegate.hasTerminalProcessForQuit = { false }
+    delegate.confirmBusy = { _, _ in
+      busyPrompts += 1
+      return true
+    }
+    delegate.replyToShouldTerminate = { replies.append($0) }
+
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
+    XCTAssertEqual(busyPrompts, 0, "アダプタ管理タスクのみでは確認モーダルを出さない")
+    nextTurn()
+    XCTAssertTrue(replies.isEmpty, "タスク回収完了前には reply(true) を呼ばない")
+
+    gate.release()
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "タスク回収完了")
+    XCTAssertEqual(replies, [true], "回収完了後に reply(true) を 1 回だけ呼ぶ")
+    XCTAssertFalse(wc.needsDeferredHarnessShutdown)
+
+    wc.finalizeHarnessForTermination()
+    let reopenedConv = HarnessConversationStore.open(pruneOnOpen: false)
+    defer { reopenedConv.close() }
+    let reopenedConfig = HarnessConfigStore.open()
+    defer { reopenedConfig.close() }
+    XCTAssertTrue(reopenedConv.isAvailable, "終了時に会話 DB の排他ロックが解放される")
+    XCTAssertTrue(reopenedConfig.isAvailable, "終了時に設定 DB の排他ロックが解放される")
+  }
+
+  /// ハーネスタブ 0 枚の workspace 削除でも `harnessConfigStore` の当該 workspace 設定行が回収され、
+  /// 他 workspace と global は維持され、削除拒否時は消えず、DB 利用不可でも workspace 削除自体は完走する。
+  func testCloseWorkspaceDeletesHarnessConfigWithoutHarnessTabsAndSurvivesUnavailableDB() throws {
+    let dirA = TestScratch.caseDir.appendingPathComponent("ws-a", isDirectory: true)
+    let dirB = TestScratch.caseDir.appendingPathComponent("ws-b", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(name: "drop", rootPath: dirA.path, activeTab: 0, tabs: []),
+      WorkspaceState(name: "keep", rootPath: dirB.path, activeTab: 0, tabs: []),
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    let dropId = wc.workspaces[1].id
+    let keepId = wc.workspaces[2].id
+    let assignment = HarnessRoleAssignment(kind: .codex, model: nil)
+    try wc.harnessConfigStore.setRoleAssignment(assignment, for: "reviewer", scope: .global)
+    try wc.harnessConfigStore.setRoleAssignment(
+      assignment, for: "reviewer", scope: .workspace(dropId))
+    try wc.harnessConfigStore.setRoleAssignment(
+      assignment, for: "reviewer", scope: .workspace(keepId))
+    try wc.harnessConfigStore.setInstruction("global-rule", scope: .global)
+    try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
+    try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
+
+    // ハーネスタブ 0 枚の workspace 削除で当該 workspace 設定だけ回収される。
+    wc.closeWorkspace(1, origin: .controlAPI)
+    XCTAssertNil(wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(dropId)))
+    XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
+    XCTAssertEqual(
+      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(keepId)), assignment)
+    XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(keepId)), "keep-rule")
+    XCTAssertEqual(
+      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .global), assignment)
+    XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .global), "global-rule")
+
+    // 削除が拒否される場合（範囲外）は残存 workspace の設定が消えない。
+    wc.closeWorkspace(99, origin: .controlAPI)
+    XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(keepId)), "keep-rule")
+
+    // DB 利用不可でも workspace 削除自体は失敗しない。
+    wc.harnessConfigStore.close()
+    XCTAssertFalse(wc.harnessConfigStore.isAvailable)
+    let countBefore = wc.workspaces.count
+    wc.closeWorkspace(1, origin: .controlAPI)
+    XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
+  }
+}
