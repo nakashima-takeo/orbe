@@ -16,6 +16,8 @@ enum HarnessTestZipBuilder {
     var lfhMethodOverride: UInt16?
     var crcOverride: UInt32?
     var declaredUncompressedOverride: UInt64?
+    var localHeaderOffsetOverride: UInt64?
+    var omitLocalRecord = false
 
     static func file(
       _ name: String,
@@ -60,20 +62,22 @@ enum HarnessTestZipBuilder {
     var central = Data()
 
     for item in items {
-      let lfhOffset = UInt64(archive.count)
+      let lfhOffset = item.localHeaderOffsetOverride ?? UInt64(archive.count)
       let encoded = encodePayload(item)
       let crc = item.crcOverride ?? computeCRC32(item.payload)
       let uncompSize = item.declaredUncompressedOverride ?? UInt64(item.payload.count)
       let compSize = UInt64(encoded.count)
 
-      appendLocalHeader(
-        to: &archive, item: item, crc: crc, compSize: compSize, uncompSize: uncompSize)
-      archive.append(encoded)
-      if (item.flags & 0x0008) != 0 {
-        appendUInt32LE(&archive, 0x0807_4B50)
-        appendUInt32LE(&archive, crc)
-        appendUInt32LE(&archive, UInt32(truncatingIfNeeded: compSize))
-        appendUInt32LE(&archive, UInt32(truncatingIfNeeded: uncompSize))
+      if !item.omitLocalRecord {
+        appendLocalHeader(
+          to: &archive, item: item, crc: crc, compSize: compSize, uncompSize: uncompSize)
+        archive.append(encoded)
+        if (item.flags & 0x0008) != 0 {
+          appendUInt32LE(&archive, 0x0807_4B50)
+          appendUInt32LE(&archive, crc)
+          appendUInt32LE(&archive, UInt32(truncatingIfNeeded: compSize))
+          appendUInt32LE(&archive, UInt32(truncatingIfNeeded: uncompSize))
+        }
       }
 
       appendCentralHeader(

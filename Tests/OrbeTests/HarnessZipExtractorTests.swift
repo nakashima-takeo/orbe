@@ -32,7 +32,7 @@ final class HarnessZipExtractorTests: OrbeTestCase {
 
     let items: [Item] = [
       .directory("./"),
-      .directory("a\u{0600}/"),
+      .file("a\u{0600}/", content: Data()),
       .file("plain.txt", content: Data("stored".utf8), mode: 0o640, deflate: false),
       zip64Item, ddItem, dosItem,
       .symlink("bin/tool-link", target: "tool", deflate: true),
@@ -87,13 +87,9 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     var spoofedSingle = Item.file(
       "bomb", content: Data(repeating: 0x41, count: 4096), deflate: true)
     spoofedSingle.declaredUncompressedOverride = 16
-    var spoofedReg = Item.file(
-      "target.txt", content: Data(repeating: 0x41, count: 12), deflate: true)
-    spoofedReg.declaredUncompressedOverride = 4
+    let validReg = Item.file("target.txt", content: Data(repeating: 0x41, count: 12), deflate: true)
     var spoofedSym = Item.symlink("link", target: "target.txt", deflate: true)
     spoofedSym.declaredUncompressedOverride = 4
-    var spoofedSymLen = Item.symlink("link", target: "target.txt", deflate: true)
-    spoofedSymLen.declaredUncompressedOverride = 4
 
     let cases: [ZipCase] = [
       .init(label: "LFH ファイル名不一致", data: Zip.build([badName])),
@@ -105,14 +101,12 @@ final class HarnessZipExtractorTests: OrbeTestCase {
         label: "偽装 DEFLATE 単体 zip-bomb", data: Zip.build([spoofedSingle]),
         limits: .init(maxEntryUncompressedBytes: 1024)),
       .init(
-        label: "偽装 DEFLATE 合算 zip-bomb", data: Zip.build([spoofedReg, spoofedSym]),
-        limits: .init(maxTotalUncompressedBytes: 16)),
-      .init(
         label: "偽装 DEFLATE symlink 長超過",
-        data: Zip.build([.file("target.txt", content: Data()), spoofedSymLen]),
+        data: Zip.build([.file("target.txt", content: Data()), spoofedSym]),
         limits: .init(maxSymlinkTargetBytes: 4)),
     ]
     try assertAllRejected(cases, options: .init(prefix: "p23", requirePass1Success: true))
+    try assertPass3SpoofedSymlinkAfterPass2(validReg: validReg, spoofedSym: spoofedSym)
 
     var bigBomb = Item.file(
       "bomb", content: Data(repeating: 0x41, count: 128 * 1024), deflate: true)

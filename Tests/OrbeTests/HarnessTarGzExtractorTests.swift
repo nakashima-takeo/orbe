@@ -26,7 +26,9 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
         Tar.directory("dup/"),
         Tar.directory("dup/"),
         Tar.file("tool", content: Data("ustar".utf8), mode: 0o7755, prefix: "usr/local"),
-        Tar.file("old.txt", content: Data("gnu".utf8), mode: 0o640, format: .oldGnu),
+        Tar.file(
+          "old.txt", content: Data("gnu".utf8), mode: 0o640, prefix: "ignored-prefix",
+          format: .oldGnu),
         Tar.paxHeader(records: [
           Tar.paxRecord(key: "path", value: "pax/override.txt"),
           Tar.paxRecord(key: "size", value: "5"),
@@ -35,8 +37,17 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
         Tar.entry(.init(name: "ignored", sizeOverride: 0, payload: Data("hello".utf8))),
         Tar.paxHeader(isGlobal: true, records: [Tar.paxRecord(key: "path", value: "g/one.txt")]),
         Tar.file("fallback-ignored", content: Data("g1".utf8)),
-        Tar.paxHeader(isGlobal: true, records: [Tar.paxRecord(key: "path", value: "")]),
+        Tar.paxHeader(
+          isGlobal: true,
+          records: [
+            Tar.paxRecord(key: "path", value: ""),
+            Tar.paxRecord(key: "linkpath", value: "one.txt"),
+          ]),
         Tar.file("g/two.txt", content: Data("g2".utf8)),
+        Tar.symlink("g/link1", target: "ignored"),
+        Tar.symlink("g/link2", target: "ignored"),
+        Tar.paxHeader(isGlobal: true, records: [Tar.paxRecord(key: "linkpath", value: "")]),
+        Tar.symlink("g/link3", target: "two.txt"),
       ], trailingZeroBlocks: 0)
     let part2 = Tar.buildTar(
       [
@@ -54,37 +65,6 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
     }
     try assertNormalExtractionResults(
       in: dest, longName: longName, longLinkTarget: longLinkTarget, events: progressLog.get())
-  }
-
-  private func assertNormalExtractionResults(
-    in dest: URL, longName: String, longLinkTarget: String, events: [(Int, Int?)]
-  ) throws {
-    var toolStat = stat()
-    XCTAssertEqual(lstat(dest.appendingPathComponent("usr/local/tool").path, &toolStat), 0)
-    XCTAssertEqual(toolStat.st_mode & 0o7777, 0o755, "setuid/setgid/sticky は除去される")
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent("old.txt")), Data("gnu".utf8))
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent("pax/override.txt")), Data("hello".utf8))
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent("g/one.txt")), Data("g1".utf8))
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent("g/two.txt")), Data("g2".utf8))
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent(longName)), Data("long-body".utf8))
-    XCTAssertEqual(
-      try FileManager.default.destinationOfSymbolicLink(
-        atPath: dest.appendingPathComponent("deep/link").path),
-      longLinkTarget)
-    XCTAssertEqual(
-      try Data(contentsOf: dest.appendingPathComponent("b256.bin")), Data("base256".utf8))
-
-    XCTAssertEqual(events.first?.0, 0)
-    XCTAssertNil(events.first?.1, "展開中は total == nil")
-    XCTAssertTrue(events.dropLast().allSatisfy { $0.1 == nil })
-    let last = try XCTUnwrap(events.last)
-    XCTAssertGreaterThan(last.0, 0)
-    XCTAssertEqual(last.1, last.0, "完了時は確定総数を通知")
   }
 
   /// ハードリンク・特殊ファイル・ヘッダ不正・パス脱出（結合文字含む）・双方向祖先衝突・
@@ -123,17 +103,21 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
     let destTrunc = try expectFailure(
       .init(label: "defer-eof", data: truncatedEOF), name: "defer-eof")
     var st = stat()
+    XCTAssertEqual(lstat(destTrunc.appendingPathComponent("target.txt").path, &st), 0)
     XCTAssertNotEqual(
       lstat(destTrunc.appendingPathComponent("link").path, &st), 0,
       "EOF 未確定の段階では symlink を作成してはならない")
 
-    // gzip CRC 破損でも同様に symlink 未作成
-    var badCRC = Tar.buildTarGz([
-      Tar.file("target.txt", content: Data("ok".utf8)),
-      Tar.symlink("link", target: "target.txt"),
-    ])
+    // 64 KiB 超の終端ゼロを付けてブロック 0 以降を処理させてから CRC 破損を発火させる。
+    var badCRC = Tar.buildTarGz(
+      [
+        Tar.file("target.txt", content: Data("ok".utf8)),
+        Tar.symlink("link", target: "target.txt"),
+      ],
+      extraTrailing: Data(repeating: 0, count: 64 * 1024))
     badCRC[badCRC.count - 6] ^= 0xFF
     let destCRC = try expectFailure(.init(label: "defer-crc", data: badCRC), name: "defer-crc")
+    XCTAssertEqual(lstat(destCRC.appendingPathComponent("target.txt").path, &st), 0)
     XCTAssertNotEqual(lstat(destCRC.appendingPathComponent("link").path, &st), 0)
 
     let unsafeLinks: [TarCase] = [
