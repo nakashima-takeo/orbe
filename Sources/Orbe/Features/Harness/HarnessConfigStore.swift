@@ -1,7 +1,7 @@
 import Foundation
 
 /// ハーネス設定 DB の `@MainActor` 窓口。
-/// 起動時拒否・`close()`・運転中破損時は接続とメモリ上の信頼/割当キャッシュを同時に空にして安全側（全未信頼）へ倒す。
+/// 起動時拒否・`close()`・運転中破損時は接続とメモリ上の全キャッシュを同時に空にして安全側へ倒す。
 @MainActor
 final class HarnessConfigStore {
   private var database: HarnessConfigDatabase?
@@ -9,6 +9,7 @@ final class HarnessConfigStore {
   private var trustRecordsByKey: [HarnessTrustKey: HarnessTrustRecord]
   private var globalAssignments: [String: HarnessRoleAssignment]
   private var workspaceAssignments: [UUID: [String: HarnessRoleAssignment]]
+  var instructionState: HarnessConfigInstructionState
   var onFault: ((String) -> Void)?
   private var didNotifyFault = false
 
@@ -26,12 +27,14 @@ final class HarnessConfigStore {
       self.trustRecordsByKey = opened.initialState.trustRecords
       self.globalAssignments = opened.initialState.globalRoleAssignments
       self.workspaceAssignments = opened.initialState.workspaceRoleAssignments
+      self.instructionState = opened.initialState.instructions
     case .refused(let reason):
       self.database = nil
       self.unavailableReason = reason
       self.trustRecordsByKey = [:]
       self.globalAssignments = [:]
       self.workspaceAssignments = [:]
+      self.instructionState = .empty
     }
   }
 
@@ -250,6 +253,7 @@ final class HarnessConfigStore {
         try database.deleteWorkspaceData(workspaceId: workspaceId)
       }
       workspaceAssignments.removeValue(forKey: workspaceId)
+      instructionState.workspaceInstructions.removeValue(forKey: workspaceId)
       return deleted
     } catch {
       faultIfBroken(error)
@@ -266,11 +270,12 @@ final class HarnessConfigStore {
       unavailableReason: nil,
       trustRecords: trustRecordsByKey,
       globalRoleAssignments: globalAssignments,
-      workspaceRoleAssignments: workspaceAssignments
+      workspaceRoleAssignments: workspaceAssignments,
+      instructions: instructionState
     )
   }
 
-  private func requireDatabase() throws -> HarnessConfigDatabase {
+  func requireDatabase() throws -> HarnessConfigDatabase {
     guard let database else {
       throw HarnessConfigStoreError.databaseUnavailable(unavailableReason ?? "unknown reason")
     }
@@ -281,9 +286,10 @@ final class HarnessConfigStore {
     trustRecordsByKey = [:]
     globalAssignments = [:]
     workspaceAssignments = [:]
+    instructionState = .empty
   }
 
-  private func faultIfBroken(_ error: Error) {
+  func faultIfBroken(_ error: Error) {
     guard let sqliteError = error as? SQLiteError, sqliteError.isBroken else { return }
     guard database != nil else { return }
     let reason = "harness config database broke while running: \(sqliteError)"
@@ -297,7 +303,7 @@ final class HarnessConfigStore {
     }
   }
 
-  private func mapError(_ error: Error) -> HarnessConfigStoreError {
+  func mapError(_ error: Error) -> HarnessConfigStoreError {
     if let storeError = error as? HarnessConfigStoreError { return storeError }
     return .operationFailed(String(describing: error))
   }

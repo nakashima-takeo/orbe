@@ -7,6 +7,7 @@ final class HarnessConfigDatabase {
     let trustRecords: [HarnessTrustKey: HarnessTrustRecord]
     let globalRoleAssignments: [String: HarnessRoleAssignment]
     let workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]]
+    let instructions: HarnessConfigInstructionState
   }
 
   struct Opened {
@@ -14,7 +15,7 @@ final class HarnessConfigDatabase {
     let initialState: LoadedState
   }
 
-  private let db: SQLiteDatabase
+  let db: SQLiteDatabase
 
   init(_ db: SQLiteDatabase) {
     self.db = db
@@ -31,10 +32,12 @@ final class HarnessConfigDatabase {
     let trust = try database.loadAndVerifyTrustRecords()
     let global = try database.loadAndVerifyGlobalAssignments()
     let workspace = try database.loadAndVerifyWorkspaceAssignments()
+    let instructions = try database.loadAndVerifyInstructions()
     return LoadedState(
       trustRecords: trust,
       globalRoleAssignments: global,
-      workspaceRoleAssignments: workspace
+      workspaceRoleAssignments: workspace,
+      instructions: instructions
     )
   }
 
@@ -135,11 +138,12 @@ final class HarnessConfigDatabase {
   }
 
   func deleteWorkspaceData(workspaceId: UUID) throws -> Int {
-    try db.run(
-      "DELETE FROM workspace_role_assignments WHERE workspace_id = ?",
-      [.text(workspaceId.uuidString)]
-    )
-    return try changesCount()
+    let idText = SQLiteValue.text(workspaceId.uuidString)
+    try db.run("DELETE FROM workspace_role_assignments WHERE workspace_id = ?", [idText])
+    let assignmentCount = try changesCount()
+    try db.run("DELETE FROM workspace_instructions WHERE workspace_id = ?", [idText])
+    let instructionCount = try changesCount()
+    return assignmentCount + instructionCount
   }
 
   private func loadAndVerifyTrustRecords() throws -> [HarnessTrustKey: HarnessTrustRecord] {
@@ -242,11 +246,11 @@ final class HarnessConfigDatabase {
     return model
   }
 
-  private func changesCount() throws -> Int {
+  func changesCount() throws -> Int {
     try db.select("SELECT changes()", []) { $0.int(at: 0) }.first ?? 0
   }
 
-  private static func corrupt(_ message: String) -> SQLiteError {
+  static func corrupt(_ message: String) -> SQLiteError {
     SQLiteError(code: SQLITE_CORRUPT, message: message)
   }
 }
