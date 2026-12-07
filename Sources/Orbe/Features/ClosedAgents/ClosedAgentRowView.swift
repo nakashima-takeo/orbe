@@ -49,6 +49,7 @@ struct ClosedAgentRowView: View {
   let item: ClosedAgentItem
 
   @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.localization) private var l10n
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -58,7 +59,7 @@ struct ClosedAgentRowView: View {
         .lineLimit(1)
         .truncationMode(.tail)
       HStack(spacing: Theme.Space.step) {
-        fontResolver.text(item.command, base: Theme.Typography.chrome)
+        fontResolver.text(item.agentLabel(l10n: l10n), base: Theme.Typography.chrome)
           .font(Font.theme.chrome)
           .foregroundStyle(Color.theme.textSecondary)
           .lineLimit(1)

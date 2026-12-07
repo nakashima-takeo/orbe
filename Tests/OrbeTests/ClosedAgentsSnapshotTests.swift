@@ -30,14 +30,16 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     ]
     let items = ClosedAgentsSnapshot.items(events: events, present: [], rootPath: "/repo")
 
-    XCTAssertEqual(items.map(\.sessionId), ["c", "b", "a"], "平らに新しい順・他 WS は落ちる・生きているものは出ない")
+    XCTAssertEqual(
+      items.map(\.anchorKey), ["terminal:c", "terminal:b", "terminal:a"],
+      "平らに新しい順・他 WS は落ちる・生きているものは出ない")
     XCTAssertEqual(items.map(\.origin), [.gesture, .process, .process])
     XCTAssertEqual(
       items.map(\.title), ["release notes", nil, "deploy-api"], "closed の title をそのまま持つ")
     XCTAssertEqual(
       ClosedAgentsSnapshot.items(events: events, present: ["b"], rootPath: "/repo").map(
-        \.sessionId),
-      ["c", "a"], "present は除く")
+        \.anchorKey),
+      ["terminal:c", "terminal:a"], "present は除く")
     XCTAssertTrue(
       ClosedAgentsSnapshot.items(events: events, present: [], rootPath: "/nowhere").isEmpty,
       "一致する workspace が無ければ空")

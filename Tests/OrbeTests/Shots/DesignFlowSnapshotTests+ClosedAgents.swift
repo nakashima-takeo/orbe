@@ -19,8 +19,8 @@ private struct ClosedAgentsFixture {
     origin: SessionEvent.CloseOrigin
   ) -> ClosedAgentItem {
     ClosedAgentItem(
-      sessionId: id, command: "claude", cwd: cwd, rootPath: closedAgentsRoot, title: title,
-      closedAt: now.addingTimeInterval(-ago), origin: origin)
+      kind: .terminal(sessionId: id, command: "claude"), cwd: cwd, rootPath: closedAgentsRoot,
+      title: title, closedAt: now.addingTimeInterval(-ago), origin: origin)
   }
 
   /// 各 origin のバッジが 1 つずつ揃うタイトル付きの一覧。同じ事故で落ちた 3 行（process）はそのまま並ぶ。

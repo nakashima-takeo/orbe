@@ -16,14 +16,14 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     title: String? = nil
   ) -> ClosedAgentItem {
     ClosedAgentItem(
-      sessionId: id, command: "claude", cwd: "/repo/\(id)", rootPath: "/repo", title: title,
-      closedAt: base.addingTimeInterval(seconds), origin: origin)
+      kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo/\(id)", rootPath: "/repo",
+      title: title, closedAt: base.addingTimeInterval(seconds), origin: origin)
   }
 
   private func model(_ items: [ClosedAgentItem]) -> (ClosedAgentsPaletteModel, () -> [String]) {
     let m = ClosedAgentsPaletteModel(localization: LocalizationStore(language: .ja))
     var restored: [String] = []
-    m.onRestore = { restored.append($0.sessionId) }
+    m.onRestore = { restored.append($0.anchorKey) }
     m.setItems(items)
     return (m, { restored })
   }
@@ -45,7 +45,7 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
 
     m.render.selected = 1
     m.activate()
-    XCTAssertEqual(restored(), ["b"], "↵ は選んだ 1 件だけ")
+    XCTAssertEqual(restored(), ["terminal:b"], "↵ は選んだ 1 件だけ")
   }
 
   func testSelectionFollowsTheSessionWhenNewerRowsArriveOrOthersLeave() {
