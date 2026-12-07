@@ -34,7 +34,7 @@
     }
 
     @MainActor final class Scene {
-      private let tab: TerminalTab
+      private let tab: WorkspaceTab
       let directory: URL
       /// 差し替えの GitHub のレビューのやりとり（書き込みの答え方を変えられる）。
       let review: PrFixtureReview
@@ -48,7 +48,7 @@
       private var warmWindow: NSWindow?
 
       init(
-        tab: TerminalTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
+        tab: WorkspaceTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
         faults: Faults
       ) {
         self.tab = tab
@@ -132,9 +132,9 @@
       var settings = SettingsLayer()
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = TerminalTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.pullRequest)
       return Scene(tab: tab, directory: dir, review: review, results: results, faults: faults)
     }

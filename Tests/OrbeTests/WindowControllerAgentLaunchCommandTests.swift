@@ -99,6 +99,52 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       (codexCmd["domain"] as? [String: Any])?["default"] as? String, "codex --no-daemon")
   }
 
+  /// `config_list` が ACP アダプタ 3 キーに端末タブ用でなく ACP 既定コマンドと `string` 型を返し、
+  /// `config_set` が前後 ASCII スペース正規化・workspace 上書き・`/bin/sh -n` 構文違反拒否（`-32602`）を行う。
+  func testControlConfigListAndSetExposeHarnessAdapterCommands() throws {
+    let wc = try launch()
+    let expectedDefaults: [(String, String)] = [
+      ("harness-adapter-command-claude", "claude-agent-acp"),
+      ("harness-adapter-command-codex", "codex-acp"),
+      ("harness-adapter-command-agy", "agy acp"),
+    ]
+
+    let setRes =
+      try wc.controlConfigSet(
+        key: "harness-adapter-command-codex", value: "  FOO=1 custom-codex-acp  ",
+        scope: "workspace", workspaceId: wsBId
+      ).get() as? [String: Any]
+    XCTAssertEqual(setRes?["value"] as? String, "FOO=1 custom-codex-acp")
+
+    if case .failure(let err) = wc.controlConfigSet(
+      key: "harness-adapter-command-claude", value: "if true; then claude-agent-acp",
+      scope: "global", workspaceId: nil)
+    {
+      XCTAssertEqual(err.code, -32602, "第 2 段構文違反は -32602")
+    } else {
+      XCTFail("POSIX 構文違反が config_set を通過した")
+    }
+
+    let configA = try XCTUnwrap(
+      try wc.controlConfigList(workspaceId: wsAId).get() as? [String: Any])
+    let rowsA = try XCTUnwrap(configA["settings"] as? [[String: Any]])
+    for (key, expectedDefault) in expectedDefaults {
+      let row = try XCTUnwrap(rowsA.first { $0["key"] as? String == key }, key)
+      XCTAssertEqual(row["type"] as? String, "string", key)
+      XCTAssertEqual((row["domain"] as? [String: Any])?["default"] as? String, expectedDefault, key)
+    }
+    let codexA = try XCTUnwrap(
+      rowsA.first { $0["key"] as? String == "harness-adapter-command-codex" })
+    XCTAssertTrue(codexA["value"] is NSNull, "別 workspace の上書きは ws-a へ漏れない")
+
+    let configB = try XCTUnwrap(
+      try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
+    let rowsB = try XCTUnwrap(configB["settings"] as? [[String: Any]])
+    let codexB = try XCTUnwrap(
+      rowsB.first { $0["key"] as? String == "harness-adapter-command-codex" })
+    XCTAssertEqual(codexB["value"] as? String, "FOO=1 custom-codex-acp")
+  }
+
   /// `resume_agent` は全 WS 横断で既存ライブタブを先に検出し、アクティブ WS に設定が無くても
   /// そのライブタブを返し、応答の `workspaceId` と `agent` をそのライブタブ所属 WS の実効設定へ揃える。
   /// 所属 WS のカスタム解除後（再解決不能）は `path: null`・`launchCommand` なしで返す。
@@ -150,7 +196,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
           explicitTitle: nil)
       ])
     let dormant = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    XCTAssertTrue(dormant.isDormant, "前提: 背景 WS B の復元タブは休眠中")
+    XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 背景 WS B の復元タブは休眠中")
 
     // 起床直前に WS B のカスタム起動コマンドを設定する。
     _ = try wc.controlConfigSet(
@@ -159,7 +205,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     ).get()
 
     _ = wc.controlActivateWorkspace(workspaceId: wsBId)
-    let command = try XCTUnwrap(dormant.surface.initialCommand)
+    let command = try XCTUnwrap(dormant.surface!.initialCommand)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
     XCTAssertTrue(
       command.contains("WSB_LATE=1 my-claude \"$@\"") && command.contains("--resume s-dormant"),
@@ -187,7 +233,8 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(agentDict["launchCommand"] as? String, "HOME_TASK=1 my-codex --no-daemon")
     let startedTab = try XCTUnwrap(wc.controlResolveTab(try XCTUnwrap(started["tabId"] as? Int)))
     XCTAssertTrue(
-      (startedTab.surface.initialCommand ?? "").contains("HOME_TASK=1 my-codex --no-daemon \"$@\""),
+      (startedTab.surface!.initialCommand ?? "").contains(
+        "HOME_TASK=1 my-codex --no-daemon \"$@\""),
       "start_task が対象 WS のカスタム起動コマンドでタブを開く")
 
     // 解けた待ち: 再開先 WS A には設定が無いので .agentMissing、WS B には設定があるので再開成功。
@@ -222,7 +269,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertNil(wc.continueWait(taskId: okId))
     let resumedTab = try XCTUnwrap(wc.workspaces[1].tabs.last)
     XCTAssertTrue(
-      (resumedTab.surface.initialCommand ?? "").contains("WSB_TASK=1 my-codex --no-daemon \"$@\""),
+      (resumedTab.surface!.initialCommand ?? "").contains("WSB_TASK=1 my-codex --no-daemon \"$@\""),
       "continueWait が再開先 WS B のカスタム起動コマンドで再開する")
   }
 

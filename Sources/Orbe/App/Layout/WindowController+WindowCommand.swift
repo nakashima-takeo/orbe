@@ -52,10 +52,15 @@ extension WindowController {
       return true
     }
     guard model.overlay == .none, statusModel.editingIndex == nil else { return false }
-    if browserView.ownsKeyRouting {
+    if browserView.ownsKeyRouting || activeHarnessOwnsKeyRouting {
       return false
     }
     handleWindowCommand(command)
     return true
+  }
+
+  private var activeHarnessOwnsKeyRouting: Bool {
+    guard case .tab(let tab) = presentation else { return false }
+    return tab.harnessBody?.hostView.ownsKeyRouting == true
   }
 }

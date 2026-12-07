@@ -39,7 +39,7 @@ final class SecretaryTests: OrbeTestCase {
     return wc
   }
 
-  func homeTabs(_ wc: WindowController) throws -> [TerminalTab] {
+  func homeTabs(_ wc: WindowController) throws -> [WorkspaceTab] {
     try XCTUnwrap(wc.workspaces.first { $0.id == homeId }).tabs
   }
 
@@ -58,7 +58,7 @@ final class SecretaryTests: OrbeTestCase {
     let tab = try XCTUnwrap(try homeTabs(wc).first, "Home に claude のタブが起きる")
     XCTAssertEqual(wc.current.id, homeId, "Home へ移る")
     XCTAssertEqual(wc.activeTab?.id, tab.id, "そのタブを選ぶ")
-    let command = try XCTUnwrap(tab.surface.initialCommand)
+    let command = try XCTUnwrap(tab.surface!.initialCommand)
     XCTAssertTrue(
       command.contains("--append-system-prompt") && command.contains("add_task")
         && !command.contains("set_automation"), "タスクを足す役目を添える: \(command)")
@@ -82,7 +82,7 @@ final class SecretaryTests: OrbeTestCase {
     XCTAssertNil(wc.board.refusal, "断らない")
     let tab = try XCTUnwrap(try homeTabs(wc).first, "Home に claude のタブが起きる")
     XCTAssertEqual(wc.activeTab?.id, tab.id, "そのタブへ移る")
-    let command = try XCTUnwrap(tab.surface.initialCommand)
+    let command = try XCTUnwrap(tab.surface!.initialCommand)
     let skill = (wc.secretaryPluginName.map { "\($0):" } ?? "") + "automation"
     XCTAssertTrue(
       command.contains("`\(skill)`") && !command.contains("add_task"),
@@ -132,7 +132,7 @@ final class SecretaryTests: OrbeTestCase {
     ).get()
     try wc.secretary.ask("議事録をまとめて", from: .palette)
     let tab = try XCTUnwrap(try homeTabs(wc).first)
-    let command = try XCTUnwrap(tab.surface.initialCommand)
+    let command = try XCTUnwrap(tab.surface!.initialCommand)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
     XCTAssertTrue(
       command.contains("HOME_SECRETARY=1 my-claude \"$@\"")

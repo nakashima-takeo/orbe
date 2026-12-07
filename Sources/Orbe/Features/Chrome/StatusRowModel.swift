@@ -101,7 +101,7 @@ enum TrafficLights: Equatable {
     let strip: TabStrip
     let selection: Selection
     let boardLabel: String?
-    let location: TerminalTab.Location?
+    let location: WorkspaceTab.Location?
     let rollup: [(state: String, count: Int)]
   }
 
@@ -116,7 +116,7 @@ enum TrafficLights: Equatable {
 
   /// 事実 → 表現の写し（1 か所）。`~` 短縮は純粋なパス片（根・パス）にかけてから区切り `/` を足す
   /// （`abbreviatingWithTildeInPath` は末尾の `/` を落とす）。
-  static func parts(of location: TerminalTab.Location) -> [LocationPart] {
+  static func parts(of location: WorkspaceTab.Location) -> [LocationPart] {
     let short = { (path: String) in (path as NSString).abbreviatingWithTildeInPath }
     switch location {
     case .cwd(let path): return [.dim(short(path))]

@@ -1,11 +1,11 @@
 import Foundation
 
-/// Attention 一覧の 1 行（値型 snapshot）。`TerminalTab` 参照を UI に漏らさず、
+/// Attention 一覧の 1 行（値型 snapshot）。`WorkspaceTab` 参照を UI に漏らさず、
 /// パレット・メニューバードロップダウンが同じ形を読む。
 struct AttentionRow: Equatable {
   let tabId: Int
   let workspaceName: String
-  /// TerminalTab.displayTitle(workspaceRoot:) の導出タイトル。
+  /// WorkspaceTab.displayTitle(workspaceRoot:) の導出タイトル。
   let tabTitle: String
   /// "waiting" | "done" | "working"（builder が対象状態のみ集める）。
   let state: String
@@ -26,7 +26,8 @@ enum AttentionSnapshot {
     var out: [AttentionRow] = []
     for ws in workspaces {
       for tab in ws.tabs where tab.activated {
-        guard let report = tab.agentReport, attentionStates.contains(report.state) else {
+        guard let report = tab.terminalBody?.agentReport, attentionStates.contains(report.state)
+        else {
           continue
         }
         out.append(

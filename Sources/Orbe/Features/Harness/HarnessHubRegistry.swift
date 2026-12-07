@@ -4,7 +4,7 @@ import Foundation
 /// 同一会話の二重起動・削除を防ぎつつ CLI 別モデル候補キャッシュと一括終了を共有する。
 @MainActor
 final class HarnessHubRegistry {
-  private enum Entry {
+  enum Entry {
     case starting(HarnessHub)
     case active(HarnessHub)
     case stopping(hub: HarnessHub, task: Task<Void, Never>)
@@ -13,11 +13,18 @@ final class HarnessHubRegistry {
   let store: HarnessConversationStore?
   let configStore: HarnessConfigStore?
   private let userRoot: () -> URL
-  private var entries: [String: Entry] = [:]
+  var entries: [String: Entry] = [:]
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
-  private var shutdownAllCount = 0
+  var shutdownAllCount = 0
+  private(set) var isTerminating = false
 
-  var isShuttingDown: Bool { shutdownAllCount > 0 }
+  var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
+  var hasAnyLiveEntries: Bool { !entries.isEmpty }
+
+  /// 終了確定を不可逆に記録する。一度立てたら戻さない。
+  func markTerminating() {
+    isTerminating = true
+  }
 
   init(
     store: HarnessConversationStore? = nil,
@@ -168,84 +175,6 @@ final class HarnessHubRegistry {
     }
   }
 
-  func shutdown(
-    conversationId: String,
-    closure: HarnessConversationClosure? = nil,
-    workspaceRootPath: String? = nil
-  ) async {
-    guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
-    else {
-      return
-    }
-    guard let entry = entries[canonicalId] else {
-      if let closure {
-        _ = store?.markClosed(
-          id: canonicalId,
-          closure: closure,
-          workspaceRootPath: workspaceRootPath,
-          onlyIfOpen: true
-        )
-      }
-      return
-    }
-
-    let hub: HarnessHub
-    let task: Task<Void, Never>
-    switch entry {
-    case .starting(let current), .active(let current):
-      hub = current
-      hub.prepareShutdown()
-      task = hub.startShutdownTask()
-      entries[canonicalId] = .stopping(hub: hub, task: task)
-    case .stopping(let current, let existingTask):
-      hub = current
-      task = existingTask
-    }
-
-    applyClosureIfNeeded(
-      id: canonicalId,
-      hub: hub,
-      closure: closure,
-      workspaceRootPath: workspaceRootPath
-    )
-    await task.value
-    removeIfSameStopping(id: canonicalId, hub: hub)
-  }
-
-  private struct PendingShutdown {
-    let id: String
-    let hub: HarnessHub
-    let task: Task<Void, Never>
-  }
-
-  /// 全 `.starting`/`.active` へ先に同期 `prepareShutdown()` を実行してから全件のプロセス停止を並列待機する。
-  func shutdownAll() async {
-    shutdownAllCount += 1
-    defer { shutdownAllCount -= 1 }
-
-    var pending: [PendingShutdown] = []
-    for (id, entry) in entries {
-      switch entry {
-      case .starting(let hub), .active(let hub):
-        hub.prepareShutdown()
-        let task = hub.startShutdownTask()
-        entries[id] = .stopping(hub: hub, task: task)
-        pending.append(PendingShutdown(id: id, hub: hub, task: task))
-      case .stopping(let hub, let task):
-        pending.append(PendingShutdown(id: id, hub: hub, task: task))
-      }
-    }
-
-    await withTaskGroup(of: Void.self) { group in
-      for item in pending {
-        group.addTask { await item.task.value }
-      }
-    }
-    for item in pending {
-      removeIfSameStopping(id: item.id, hub: item.hub)
-    }
-  }
-
   func deleteConversation(id: String) throws {
     guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(id) else {
       throw HarnessHubError.invalidConversationId(id)
@@ -316,7 +245,7 @@ final class HarnessHubRegistry {
     }
   }
 
-  private func removeIfSameStopping(id: String, hub: HarnessHub) {
+  func removeIfSameStopping(id: String, hub: HarnessHub) {
     if case .stopping(let current, _) = entries[id], current === hub {
       entries.removeValue(forKey: id)
     }
@@ -324,11 +253,12 @@ final class HarnessHubRegistry {
 }
 
 extension HarnessHubRegistry {
-  private func applyClosureIfNeeded(
+  func applyClosureIfNeeded(
     id: String,
     hub: HarnessHub,
     closure: HarnessConversationClosure?,
-    workspaceRootPath: String?
+    workspaceRootPath: String?,
+    matchingWorkspaceId: UUID? = nil
   ) {
     guard let closure, hub.isMaterialized, !hub.didRecordClosure else { return }
     let targetStore = hub.store ?? store
@@ -337,6 +267,7 @@ extension HarnessHubRegistry {
       id: id,
       closure: closure,
       workspaceRootPath: workspaceRootPath,
+      matchingWorkspaceId: matchingWorkspaceId,
       onlyIfOpen: onlyIfOpen
     ) == true {
       hub.didRecordClosure = true

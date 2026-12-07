@@ -66,7 +66,7 @@ extension EditorDiffPerfTests {
   /// 開いた PR の diff と、そのタブと窓。
   private struct OpenedPullRequestDiff {
     let diff: EditorDiff
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: NSWindow
   }
 
@@ -100,7 +100,7 @@ extension EditorDiffPerfTests {
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     _ = BranchPullRequest.shared(for: repo.root, source: state.source)
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries, language: { .ja }))
     let window = mountEditor(tab, width: 1200, height: 800)
     tab.group.view.editor.configure(

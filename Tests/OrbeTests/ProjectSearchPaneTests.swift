@@ -15,7 +15,7 @@ import XCTest
 final class ProjectSearchPaneTests: OrbeTestCase {
   struct Hosted {
     let repo: TempGitRepo
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     @MainActor var search: ProjectSearch { pane.projectSearch }
@@ -25,7 +25,7 @@ final class ProjectSearchPaneTests: OrbeTestCase {
   func host(_ files: [String: String]) throws -> Hosted {
     let repo = try TempGitRepo(name: "orbe-search-pane")
     for (path, text) in files { try repo.write(path, text) }
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],

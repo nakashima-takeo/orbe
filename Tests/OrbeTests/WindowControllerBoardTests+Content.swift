@@ -50,7 +50,7 @@ extension WindowControllerBoardTests {
     awaitRequestField(wc)
     let moved = wc.current.tabs[1]
 
-    moved.surface.currentPwd = "/tmp"  // OSC 7
+    moved.surface!.currentPwd = "/tmp"  // OSC 7
 
     XCTAssertFalse(moved.group === wc.current.tabs[0].group, "前提: 別の連へ移る")
     XCTAssertEqual(wc.current.selection, .board)
@@ -69,7 +69,7 @@ extension WindowControllerBoardTests {
     XCTAssertEqual(wc.current.selection, .board)
     XCTAssertEqual(visibleContent(wc), [wc.boardView])
     let tab = try XCTUnwrap(wc.workspaces[other].tabs.first { $0.id == opened.tabId })
-    XCTAssertNotNil(tab.surface.surfacePtr, "そのタブは裏で起きる")
+    XCTAssertNotNil(tab.surface!.surfacePtr, "そのタブは裏で起きる")
   }
 
   /// ボードを選んだまま再起動すると、Home の休眠のタブが裏で順に起き終わっても、ボードが出たまま。
@@ -126,7 +126,7 @@ extension WindowControllerBoardTests {
       .get()
 
     let opened = try XCTUnwrap(wc.controlResolveTab(tabId))
-    XCTAssertTrue(waitUntil { opened.surface.surfacePtr != nil }, "そのタブは起きる")
+    XCTAssertTrue(waitUntil { opened.surface!.surfacePtr != nil }, "そのタブは起きる")
     XCTAssertEqual(wc.current.selection, .board, "ボードのまま")
     XCTAssertEqual(visibleContent(wc), [wc.boardView])
   }

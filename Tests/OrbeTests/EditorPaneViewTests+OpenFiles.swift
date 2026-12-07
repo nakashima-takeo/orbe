@@ -14,7 +14,7 @@ import XCTest
 @MainActor
 final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: OrbeWindowFake
     var pane: EditorPaneView { tab.group.view.editor }
     var session: EditorSession { tab.group.editor }
@@ -24,7 +24,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   /// 根の下に `names` のファイルを作って順に開き（最後が今の文書）、本文にフォーカスを置いた面。タブは返す値が持つ。
   func host(_ names: [String] = ["a.txt", "b.txt", "c.txt"]) throws -> Hosted {
     let dir = TestScratch.caseDir
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = try XCTUnwrap(hostEditor(tab, width: 1000, height: 600) as? OrbeWindowFake)
     for name in names {
       let url = dir.appendingPathComponent(name)
@@ -247,7 +247,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     let home = try TempGitRepo(name: "orbe-open-files-home")
     let repo = try TempGitRepo(name: "orbe-open-files-other")
     try repo.write("n.txt", "n\n")
-    let tab = TerminalTab.alone(cwd: home.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: home.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 1000, height: 600)
     try tab.group.editor.open(repo.url("n.txt"), as: .pinned)
     tab.group.editor.selectScreen(.files)

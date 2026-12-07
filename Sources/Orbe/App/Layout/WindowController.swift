@@ -2,11 +2,8 @@ import AppKit
 import GhosttyKit
 import SwiftUI
 
-/// 1 ウィンドウを所有し、複数の workspace を束ねる。
-/// workspace = 名前付きコンテナ（root path ＋ 複数タブ）。各タブは端末 surface 1 枚
-/// （TerminalTab）。非アクティブ workspace の TerminalTab はオブジェクトとして
-/// 保持され続け、配下 surface は生きたまま（keep-alive）。
-/// 構成はディスクに永続化し、起動時に復元する（WorkspacePersistence）。
+/// 1 ウィンドウを所有し、複数の workspace（`WorkspaceTab` の集合）を束ねる。
+/// 構成は `WorkspacePersistence` で永続化し、起動時に復元する。
 final class WindowController: NSObject, NSWindowDelegate {
   let window: OrbeWindow
   // chrome（StatusRow）の状態。WindowController が所有して更新する（読みは同モジュールのテストも使う）。
@@ -25,6 +22,11 @@ final class WindowController: NSObject, NSWindowDelegate {
   // ドメイン/セッション状態（workspaces/activeWorkspace）の所有者。配列の CRUD・index 演算は
   // すべてここへ委譲し、WindowController は NSView 副作用と chrome 投影のコーディネータに徹する。
   let store: SessionStore
+  let harnessConversationStore: HarnessConversationStore
+  let harnessHubRegistry: HarnessHubRegistry
+  let harnessResumeConnector: HarnessResumeConnector?
+  /// タブ閉鎖・workspace 削除の `.gesture` 確認シート多重起動を抑止する単一フラグ。
+  var isConfirmingClose = false
   // chrome 各面（StatusRow・パレットのカード・端末上に浮く検索バー／補完 popup）へ背景透過/ブラーを
   // 届ける観測可能ホルダー。
   // 値は syncWindowOpacity と同一 tick で更新し、各 NSHostingView root へ Environment 注入する。
@@ -50,16 +52,12 @@ final class WindowController: NSObject, NSWindowDelegate {
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。
   var pendingConfigReload: DispatchWorkItem?
-  // 記憶するウィンドウサイズ（ユーザーが選んだ意図サイズ。表示用クランプは含めない）。
-  // 保存はこの値を書き、現フレームは書かない——小画面で起動した際のクランプ縮小値が
-  // 記憶を上書きして大画面用サイズを消すのを防ぐ。
+  // 記憶するウィンドウサイズ（表示用クランプを含めない意図サイズ）。
   var rememberedWindowSize: WindowSize?
   // 復元時の programmatic な setFrame を windowDidResize の取り込みから除外するフラグ。
   var isApplyingRestoredSize = false
-  /// エディターで見せているタブ。無ければエディターは閉じている。あるなら前面の workspace で選んでいるタブ（揃えるのは
-  /// `renderSelection` の冒頭）。書き手は選ぶ命令・エディターで見せる命令・⌘E だけで、保存しない。ブラウザが閉じている
-  /// （めくり対象がエディター側の）間だけ、替われば ⌥ だけの長押しを打ち切る。
-  var editorShownTab: TerminalTab? {
+  /// エディターで見せているタブ（無ければ閉じている）。
+  var editorShownTab: WorkspaceTab? {
     didSet {
       if editorShownTab !== oldValue, browserMode == .closed {
         optionHold.interrupt()
@@ -68,13 +66,12 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
   /// ⌥ だけの長押しの判定。成立しているかは入力の事実としてここだけが持つ（窓は複製しない）。
   let optionHold: OptionHoldMonitor
-  // chrome 更新の coalesce 状態。高頻度 report でも runloop tick 単位に 1 回へ間引く。
+  // chrome 更新の coalesce 状態。高頻度 report を runloop tick 単位に間引く。
   private var chromeDirty = false
   private var chromeFlushScheduled = false
-  // 設定の in-memory SSOT（global 層）。パレット・control・opacity 系・AgentLauncher の default 解決が読む。
+  // 設定の in-memory SSOT（global 層）。
   let settingsStore = SettingsStore()
-  // タスク一覧の唯一の正。制御 API と画面が同じ変異メソッドを呼び、変異ごとに tasks.json へ即時保存される。
-  // workspace の参照は表示・応答のときに解くので、workspace の復元との順序の依存は無い。
+  // タスク一覧の唯一の正（変異ごとに tasks.json へ即時保存）。
   let taskStore = TaskStore()
   // 自動化の走らせ役。定義の変異はここを通して番人の登録を合わせ、読みと提案のさばきは `automationStore` が持つ。
   // 保持の値は Home の実効設定から読む（自動化は workspace に属さない。通知の設定と同じ読み方）。
@@ -139,17 +136,19 @@ final class WindowController: NSObject, NSWindowDelegate {
     return view
   }()
 
-  // 読みは store へ転送する（制御チャネル・chrome・パレット・永続・テストが多数の箇所で読むため、
-  // 従来の可視性（internal）を保って読み site を無改変にする）。所有と全ミューテーションは store。
+  // 読みは store へ転送する。所有と全ミューテーションは store。
   var workspaces: [Workspace] { store.workspaces }
   var activeWorkspace: Int { store.activeWorkspace }
   var current: Workspace { store.current }
   /// 前面 overlay の種別（テスト用の検査面）。
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  /// `window` は、この controller が中身を載せるウィンドウ。省けば標準の形の `OrbeWindow` を作る。
-  init(window: OrbeWindow = OrbeWindow()) {
+  /// `window` は中身を載せるウィンドウ。`harnessResumeConnector` は選択時 DB 再結合後の接続口（既定 `nil`）。
+  init(window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil) {
     self.window = window
+    self.harnessResumeConnector = harnessResumeConnector
+    let persistedOutcome = WorkspacePersistence.loadOutcome()
+    (harnessConversationStore, harnessHubRegistry) = Self.openHarnessRuntime(for: persistedOutcome)
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
     browserSession = Self.makeBrowserSession(language: localization.language)
@@ -187,7 +186,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     // 言語が決まっていれば、復元が Home のタブを起こすより前にフォルダを用意する
     // （無いままだと、そのタブだけ Orbe の操作の指示が無いまま起きる）。初回は言語選択の確定を待つ（showFirstRunFlow）。
     if AppStatePersistence.load()?.preferredLanguage != nil { prepareHomeFolder() }
-    if let file = WorkspacePersistence.load() {
+    if case .loaded(let file) = persistedOutcome {
       restore(from: file)  // activateCurrent 経由で applyActiveWorkspaceConfig（外観＋gui.conf）が走る
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -220,7 +219,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     window.center()
   }
 
-  deinit { stopBrowserSession() }
+  deinit {
+    stopBrowserSession()
+    MainActor.assumeIsolated { finalizeHarnessForTermination() }
+  }
 
   /// chrome（StatusRow・SwiftUI ルート）からの操作コールバック配線。
   private func wireChromeCallbacks() {
@@ -272,21 +274,29 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   // MARK: - タブ（アクティブ workspace 内）
 
-  /// タブ（TerminalTab）に上位への通知クロージャを配線する。生成は呼び出し側。
-  /// 制御チャネル（WindowController+Control）も使うため internal。
-  func wire(_ tab: TerminalTab) -> TerminalTab {
+  /// タブ（WorkspaceTab）に上位への通知クロージャを配線する。生成は呼び出し側。
+  func wire(_ tab: WorkspaceTab) -> WorkspaceTab {
     tab.onClose = { [weak self, weak tab] origin in self?.closeTab(tab, origin: origin) }
     tab.onTitleChange = { [weak self] in self?.refreshChrome() }
-    tab.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
-    tab.onAgentStateChange = { [weak self] in
-      self?.consumeVisibleTabDone()
-      self?.refreshChrome()
-    }
-    tab.onIdentityTransition = { [weak self, weak tab] transition in
-      guard let self, let tab else { return }
-      self.recordSessionEvent(transition, of: tab)
-    }
     tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
+    switch tab.body {
+    case .terminal(let body):
+      body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
+      body.onAgentStateChange = { [weak self] in
+        self?.consumeVisibleTabDone()
+        self?.refreshChrome()
+      }
+      body.onIdentityTransition = { [weak self, weak tab] transition in
+        guard let self, let tab else { return }
+        self.recordSessionEvent(transition, of: tab)
+      }
+    case .harness(let body):
+      body.hostView.isHostOverlayPresented = { [weak self] in
+        guard let self else { return false }
+        return self.model.overlay != .none || self.browserMode == .full
+      }
+      body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
+    }
     return tab
   }
 
@@ -297,7 +307,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   /// アクティブ workspace の選んでいるタブ。ボード・空なら nil（ボードには場所も面も無いので、0 タブと同じ扱い）。
-  var activeTab: TerminalTab? { current.selectedTab }
+  var activeTab: WorkspaceTab? { current.selectedTab }
 
   /// chrome 更新を要求する。`window.title`（Mission Control 用・O(1)）は即時反映し、重い StatusRow
   /// snapshot（全 workspace×全タブ走査）は dirty を立て runloop tick 末尾に 1 回だけ予約。
@@ -335,7 +345,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
   /// タブを移し（アクティブ workspace の順が変わったときだけ打ちかけの改名を畳む）、content を照合し、行の cwd 表示を
   /// 更新し、永続保存を予約する。
-  private func tabDidReportPwd(_ tab: TerminalTab?) {
+  private func tabDidReportPwd(_ tab: WorkspaceTab?) {
     guard let tab else { return }
     let key = GitWorktreeRoot.root(of: tab.cwd)
     guard key != tab.groupKey else {

@@ -59,8 +59,7 @@ extension HarnessSession {
     mcpServer = nil
     connectionToken &+= 1
     process = .closing
-    await conn.close()
-    server?.close()
+    await closeConnection(conn, server: server)
     transcript.resetConnectionToolTracking()
     process = .none
     if let host, !host.isClosing {

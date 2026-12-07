@@ -141,7 +141,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 4)
     XCTAssertEqual(wc.current.selectedTabIndex, 2, "新しいタブを選ぶ")
     XCTAssertEqual(SessionStore.segments(of: wc.current.tabs), [0..<3, 3..<4], "同じ連の右端に入る")
-    let command = try XCTUnwrap(wc.current.tabs[2].surface.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs[2].surface!.initialCommand)
     XCTAssertTrue(command.contains("codex --orbe-test"), "codex を起動する（実際: \(command)）")
   }
 

@@ -30,10 +30,12 @@ extension WindowController: ControlTarget {
         let tab = ref.tab
         return [
           "tabId": tab.id, "workspaceId": ws.id.uuidString, "workspaceName": ws.name,
-          "title": tab.surface.title,
+          "kind": tab.kind.rawValue,
+          "title": tab.reportedTitle,
           "cwd": tab.cwd,
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
-          "agentSessionId": tab.agentSlot.session?.sessionId.map { $0 as Any } ?? NSNull(),
+          "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }
+            ?? NSNull(),
           "active": ref.tab === ws.selectedTab,
         ]
       })
@@ -60,7 +62,7 @@ extension WindowController: ControlTarget {
   }
 
   /// タブを id で解決する（全 workspace の tabs を走査）。
-  func controlResolveTab(_ id: Int) -> TerminalTab? {
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     for ws in workspaces {
       for tab in ws.tabs where tab.id == id { return tab }
     }
@@ -68,35 +70,31 @@ extension WindowController: ControlTarget {
   }
 
   /// エージェント hook の状態報告を発信元タブへ適用する。
-  /// 遷移表と同一性の寿命の判断はタブ（`TerminalTab.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
+  /// 遷移表と同一性の寿命の判断はタブ（`TerminalTabBody.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
   /// （`agentNotification`）として成立させ、メニューバーの一過性表示と通知音という 2 つの面へ流す
   /// （成立条件——見ているタブ・未activatedタブでは通知しない——は通知側が 1 回だけ解く）。
-  func controlReportAgent(tab: TerminalTab, report: AgentHookReport) {
-    let changed = tab.applyReport(report)
+  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
+    let changed = terminal.applyReport(report)
     guard changed, report.state == "waiting" || report.state == "done",
       let notification = agentNotification(for: tab)
     else { return }
     deliver(notification)
   }
 
-  /// タブのエージェントへ text を送って Enter を押す（制御 API の prompt_agent）。届くのは入力欄が
-  /// 空いている状態（idle / done / 報告なし）だけ。`waiting` は permission ダイアログ / 質問
-  /// （claude の AskUserQuestion・agy の ask_question）が開いている状態で、そこへ text＋Enter を
-  /// 打つと既定選択の確定＝ツール実行の承認が副作用として起きるので拒む（waiting への応答は `send_key`
-  /// の領分）。判定は hook 報告の派生値 `agentState` だけなので、拒めるのは報告される待ちに限る。
-  /// agy が報告する待ちは質問だけで、コマンド実行などの確認の待ちは報告されない。報告経路の無いタブ
-  /// （未導入・codex の初回報告前）では、承認ダイアログが開いていても素通りし、既定選択の確定を防げない。
-  func controlPromptAgent(tab: TerminalTab, text: String) -> ControlError? {
-    if let state = tab.agentState, state == "working" || state == "waiting" {
+  /// タブの端末エージェントへ text＋Enter を送る（`prompt_agent`）。working / waiting・未 mount は -32000。
+  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+    -> ControlError?
+  {
+    if let state = terminal.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard tab.surface.surfacePtr != nil else {
+    guard terminal.surface.surfacePtr != nil else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    tab.surface.controlSendText(text)
-    tab.surface.controlSendKey(ControlKey.enter)
+    terminal.surface.controlSendText(text)
+    terminal.surface.controlSendKey(ControlKey.enter)
     return nil
   }
 
@@ -116,7 +114,8 @@ extension WindowController: ControlTarget {
     return .success(opened.tabId)
   }
 
-  /// 背景/休眠 workspace を前面化し全タブを mount する（制御 API の activate_workspace）。
+  /// 背景/休眠 workspace を前面化し、選択タブを即時 mount／再結合したうえで隠れ端末タブを順次 mount する
+  /// （隠れハーネスタブは休眠維持。制御 API の activate_workspace）。
   /// 切替実体は `switchWorkspace(to:)` に委譲（既アクティブ no-op・0タブはボードか空表示〔自動起動なし〕・mount・
   /// フォーカス・保存を既存経路が担う）。
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
@@ -140,11 +139,13 @@ extension WindowController: ControlTarget {
     return .success(["ok": true])
   }
 
-  /// 指定タブ（TerminalTab.id）を閉じる（close_tab）。id 解決の上で internal 化した closeTab へ
-  /// 素直に委譲し、カスケード（最後のタブを閉じればボードか空表示）を GUI（Cmd+W）と完全一致させる。
+  /// 指定タブを閉じる（`close_tab`）。未解決は -32004、終了確定後は -32000。
   func controlCloseTab(tabId: Int) -> Result<Any, ControlError> {
     guard let tab = controlResolveTab(tabId) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
     }
     closeTab(tab, origin: .controlAPI)
     return .success(["ok": true])
@@ -153,12 +154,13 @@ extension WindowController: ControlTarget {
   /// 指定タブの連のエディターでファイルを開き、Files の画面で見せる（open_file）。`path` は絶対か、`~` 展開の上でタブの
   /// 実効 cwd からの相対。開けたらタブを選んでエディターで見せ（別 WS ならその WS へ移る）、first responder を移す。
   func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError> {
-    guard let tab = controlResolveTab(tabId) else {
+    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let url = Self.controlURL(path, cwd: tab.cwd)
+    let location = resolveControlLocation(for: tab)
+    let url = Self.controlURL(path, cwd: location.cwd)
     do {
-      try tab.group.openFile(url)
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, file: url)
     } catch EditorDocumentError.notUTF8 {
       return .failure(ControlError(code: -32000, message: "not UTF-8: \(url.path)"))
     } catch EditorSurfaceError.noMetalDevice {
@@ -166,8 +168,6 @@ extension WindowController: ControlTarget {
     } catch {
       return .failure(ControlError(code: -32000, message: "cannot read: \(url.path)"))
     }
-    showInEditor(tab)
-    focusSelection()
     return .success(["ok": true])
   }
 
@@ -177,10 +177,11 @@ extension WindowController: ControlTarget {
   /// タブを選んでエディターで見せ、本体へ焦点を移す。
   func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
   {
-    guard let tab = controlResolveTab(tabId) else {
+    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let url = Self.controlURL(path, cwd: tab.cwd).standardizedFileURL
+    let location = resolveControlLocation(for: tab)
+    let url = Self.controlURL(path, cwd: location.cwd).standardizedFileURL
     // 消したファイルは親ごと消えていることもあるので、実在する祖先まで解く（根は実在するので正準形で返る）。
     let directory = GitWorktreeRoot.normalizedPath(
       evenIfMissing: url.deletingLastPathComponent().path)
@@ -189,17 +190,16 @@ extension WindowController: ControlTarget {
     else {
       return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
     }
-    guard root == tab.group.key else {
+    guard root == location.groupKey else {
       return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
     }
     let relative = String((directory + "/" + url.lastPathComponent).dropFirst(root.count + 1))
+    let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
     do {
-      try tab.group.openDiff(EditorDiff.Key(root: root, path: relative, kind: kind))
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, diff: diffKey)
     } catch {
       return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
     }
-    showInEditor(tab)
-    focusSelection()
     return .success(["ok": true])
   }
 
@@ -290,8 +290,8 @@ extension WindowController: ControlTarget {
       return json
     case .pathTemplate:
       return ["placeholders": WorktreePathTemplate.placeholders]
-    case .launchCommand(let agent):
-      return ["default": AgentLaunchCommand.defaultCommand(for: agent)]
+    case .launchCommand(let defaultCommand):
+      return ["default": defaultCommand]
     }
   }
 
@@ -376,6 +376,9 @@ extension WindowController: ControlTarget {
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError> {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
     }
     // closeWorkspace は消せない workspace を no-op で握るため、CLI へ明示エラーを返すべく事前に理由を引く。
     switch store.removalBlocker(index) {

@@ -1,12 +1,12 @@
 ---
 title: 設定パレット
-description: ⌘, で開く設定パレット。スコープ行＋root 設定行＋ドリルインのサブパレットで全設定を編集し、ライブ反映する
-updated: 2026-12-03
+description: ⌘, で開く設定パレット。スコープ行＋root 設定行＋ドリルインのサブパレットで設定を編集し、ライブ反映する（`harness-adapter-command-*` 3 キーは非掲載で `orb config` / `control.sock` で編集）
+updated: 2026-12-07
 ---
 
 # 設定パレット（⌘,）
 
-すべての設定をパレット 1 枚で編集する面。Cmd+, で開く（既に開いていれば再フォーカスのみ）。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc / scrim タップで閉じ、閉じると見せているもの（全面ブラウザ、ブラウザに焦点があった右シート、または選んでいるタブ／ボード）へフォーカスが返る。
+パレット 1 枚で設定を編集する面（`harness-adapter-command-{claude,codex,agy}` の 3 キーは設定パレット非掲載の例外とし、`orb config` / `control.sock` で編集する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）。Cmd+, で開く（既に開いていれば再フォーカスのみ）。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc / scrim タップで閉じ、閉じると見せているもの（全面ブラウザ、ブラウザに焦点があった右シート、または選んでいるタブ／ボード）へフォーカスが返る。
 
 root 行は「スコープ行」と「設定行」の 2 種としてモデル化され、`←→`/`Enter`/`⌫` の意味は行 index ではなくこの種別と設定レジストリ（root 型は stepper / toggle / drillIn の 3 種）から駆動する——行の並びが変わってもキー操作の意味が壊れないため。
 

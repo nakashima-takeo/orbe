@@ -11,15 +11,31 @@ extension WindowController {
   }
 
   /// 未保存の確認を sheet で出し、保存／保存しないで進んでよければ `proceed` を呼ぶ（保存が外部変更で
-  /// 失敗すれば呼ばない）。タブを閉じる・workspace を閉じるの 2 入口が共有する。sheet は非同期に
-  /// 確定する——`tab.close` は main-queue のブロックから届き、その中のモーダルは端末描画と制御 API を
-  /// 止める（`windowShouldClose` の注記）。
-  func confirmDiscard(_ unsaved: [EditorDocument], then proceed: @escaping () -> Void) {
+  /// 失敗すれば呼ばない）。応答時に終了確定済みまたは対象消滅（`currentUnsaved() == nil`）なら保存せず
+  /// `onCancel` を呼び、成立時も提示文書のうち現在も対象に属する未保存文書のみを解決へ渡す。タブを閉じる・
+  /// workspace を閉じるの 2 入口が共有する。sheet は非同期に確定する——`tab.close` は main-queue の
+  /// ブロックから届き、その中のモーダルは端末描画と制御 API を止める（`windowShouldClose` の注記）。
+  func confirmDiscard(
+    _ unsaved: [EditorDocument],
+    currentUnsaved: @escaping () -> [EditorDocument]?,
+    then proceed: @escaping () -> Void,
+    onCancel: @escaping () -> Void = {}
+  ) {
     MainActor.assumeIsolated {
       UnsavedGate.alert(count: unsaved.count, language: localization.language).beginSheetModal(
         for: window
-      ) { response in
-        if UnsavedGate.proceed(response, discarding: unsaved) { proceed() }
+      ) { [weak self] response in
+        guard let self, !self.isTerminatingHarness, let current = currentUnsaved() else {
+          onCancel()
+          return
+        }
+        let currentIds = Set(current.map(ObjectIdentifier.init))
+        let discarding = unsaved.filter { $0.isDirty && currentIds.contains(ObjectIdentifier($0)) }
+        if UnsavedGate.proceed(response, discarding: discarding) {
+          proceed()
+        } else {
+          onCancel()
+        }
       }
     }
   }

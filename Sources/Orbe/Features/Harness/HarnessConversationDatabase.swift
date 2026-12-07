@@ -149,39 +149,39 @@ final class HarnessConversationDatabase {
     id: String,
     closure: HarnessConversationClosure,
     workspaceRootPath: String?,
+    matchingWorkspaceId: UUID? = nil,
     onlyIfOpen: Bool = false
   ) throws {
     let whereClause = onlyIfOpen ? "WHERE id = ? AND closed_at IS NULL" : "WHERE id = ?"
+    let rootClause: String
+    var values: [SQLiteValue] = []
     if let rootPath = workspaceRootPath {
       guard !rootPath.isEmpty else { throw HarnessStoreError.invalidWorkspaceRootPath }
-      try db.run(
-        """
-        UPDATE conversations
-        SET workspace_root_path = ?, closed_at = ?, close_origin = ?, closed_title = ?
-        \(whereClause)
-        """,
-        [
-          .text(rootPath),
-          Self.instant(closure.closedAt),
-          .text(closure.origin.rawValue),
-          Self.text(closure.title),
-          .text(id),
-        ]
-      )
-      return
+      if let matchingWorkspaceId {
+        rootClause =
+          "workspace_root_path = CASE WHEN workspace_id = ? THEN ? ELSE workspace_root_path END, "
+        values.append(.text(matchingWorkspaceId.uuidString))
+        values.append(.text(rootPath))
+      } else {
+        rootClause = "workspace_root_path = ?, "
+        values.append(.text(rootPath))
+      }
+    } else {
+      rootClause = ""
     }
+    values.append(contentsOf: [
+      Self.instant(closure.closedAt),
+      .text(closure.origin.rawValue),
+      Self.text(closure.title),
+      .text(id),
+    ])
     try db.run(
       """
       UPDATE conversations
-      SET closed_at = ?, close_origin = ?, closed_title = ?
+      SET \(rootClause)closed_at = ?, close_origin = ?, closed_title = ?
       \(whereClause)
       """,
-      [
-        Self.instant(closure.closedAt),
-        .text(closure.origin.rawValue),
-        Self.text(closure.title),
-        .text(id),
-      ]
+      values
     )
   }
 

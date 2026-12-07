@@ -121,7 +121,7 @@ extension WindowControllerBrowserTests {
     window.isKey = true
     layout(wc)
     let tab = try XCTUnwrap(wc.activeTab)
-    let terminalSize = tab.surface.bounds.size
+    let terminalSize = tab.surface!.bounds.size
     window.makeFirstResponder(tab.surface)
 
     try assertLiveAutoOpenGuardsBlockWhenUnmet(
@@ -139,7 +139,7 @@ extension WindowControllerBrowserTests {
     XCTAssertFalse(wc.browserWasFocused)
     XCTAssertFalse(wc.browserView.isBrowserFocused)
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, terminalSize, "端末寸法を 1px も変えない")
+    XCTAssertEqual(tab.surface!.bounds.size, terminalSize, "端末寸法を 1px も変えない")
 
     // 条件①: ブラウザ既開中（自由スペース閲覧中）は割り込まない。
     let freeSpace = try XCTUnwrap(wc.browserSession.store.freeSpaces.first)

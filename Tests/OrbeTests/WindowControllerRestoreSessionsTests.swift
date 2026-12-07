@@ -58,7 +58,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertEqual(workspaceUUID(rows[0]["workspaceId"]), wc.workspaces[1].id)
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.last)
     XCTAssertEqual(rows[0]["tabId"] as? Int, tab.id)
-    XCTAssertTrue(tab.isDormant, "休眠チケットのまま（起こさない）")
+    XCTAssertTrue(tab.terminalBody!.isDormant, "休眠チケットのまま（起こさない）")
     XCTAssertEqual(tab.cwd, "/tmp/bg/src")
     XCTAssertEqual(wc.workspaces[1].selectedTabIndex, 0, "背景 WS の選択は動かさない")
     XCTAssertTrue(wc.current.selectedTab === selected, "前面 WS の選択も動かさない")
@@ -78,7 +78,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertTrue(wc.current.selectedTab === tab)
     XCTAssertEqual(
       wc.model.content.subviews.filter { !$0.isHidden }, [tab.group.view], "そのタブの連の器が見える")
-    XCTAssertTrue(tab.group.view.shownTerminal === tab.terminal, "器はそのタブの端末を見せる")
+    XCTAssertTrue(tab.group.view.shownFace?.view === tab.terminal, "器はそのタブの端末を見せる")
     XCTAssertFalse(wc.model.contentIsEmpty, "空表示の地を重ねない")
     XCTAssertTrue(wc.window.firstResponder === tab.surface, "焦点はそのタブ")
   }
@@ -102,7 +102,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     let wc = try restore()
     wc.sessionLog.record(closed("m-1", rootPath: "/tmp/main"))
     let live = try XCTUnwrap(wc.current.tabs.first)
-    live.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "live-1"))
+    live.terminalBody!.applyReport(
+      AgentHookReport(agent: "claude", state: "idle", sessionId: "live-1"))
 
     let rows = try results(
       wc.controlRestoreSessions(sessionIds: ["m-1", "m-1", "live-1", "nope"]))

@@ -11,7 +11,7 @@ import XCTest
 /// 既存の `ControlWireTests+WaitForEvent` は `emit` を直叩きするので、surface の変化がタブを経て
 /// wire に出ることはここでしか測られない。
 ///
-/// `TerminalTab` は window 未接続なら libghostty surface を生成しないため、純ロジックとして駆動できる。
+/// `WorkspaceTab` は window 未接続なら libghostty surface を生成しないため、純ロジックとして駆動できる。
 /// 「流れない」は barrier で決定論的に示す。
 final class TabEventEmitTests: OrbeTestCase {
   private var wire: ControlWire?
@@ -42,10 +42,10 @@ final class TabEventEmitTests: OrbeTestCase {
 
   /// surface のタイトル変化は `title` に新値を載せて流れ、同値の再代入では流れない。
   func testTitleChangeEmitsTitleOnlyOnRealChange() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
 
-    tab.surface.title = "vim"
+    tab.surface!.title = "vim"
 
     let first = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(first["kind"] as? String, "title")
@@ -53,19 +53,19 @@ final class TabEventEmitTests: OrbeTestCase {
     XCTAssertEqual(first["value"] as? String, "vim")
 
     _ = armWait(id: 2, kind: "title", tabId: tab.id)
-    tab.surface.title = "vim"
+    tab.surface!.title = "vim"
     w.barrier()  // barrier が先に返る＝同値の再代入はイベントを出していない
 
-    tab.surface.title = "zsh"
+    tab.surface!.title = "zsh"
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "zsh", "実変化では張った待機が起きる")
   }
 
   /// OSC 7 の cwd 報告は `pwd` に新値を載せて流れ、同じ cwd の再報告では流れない。
   func testPwdChangeEmitsPwdOnlyOnRealChange() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "pwd", tabId: tab.id)
 
-    tab.surface.currentPwd = "/work"
+    tab.surface!.currentPwd = "/work"
 
     let first = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(first["kind"] as? String, "pwd")
@@ -73,10 +73,10 @@ final class TabEventEmitTests: OrbeTestCase {
     XCTAssertEqual(first["value"] as? String, "/work")
 
     _ = armWait(id: 2, kind: "pwd", tabId: tab.id)
-    tab.surface.currentPwd = "/work"
+    tab.surface!.currentPwd = "/work"
     w.barrier()
 
-    tab.surface.currentPwd = "/work/api"
+    tab.surface!.currentPwd = "/work/api"
     XCTAssertEqual(
       event(w.nextResponse())?["value"] as? String, "/work/api", "実変化では張った待機が起きる")
   }
@@ -85,7 +85,7 @@ final class TabEventEmitTests: OrbeTestCase {
 
   /// タブが消滅すると `tab_closed` がそのタブの id で流れる。
   func testTabDeallocationEmitsTabClosed() throws {
-    var tab: TerminalTab? = TerminalTab.alone(cwd: "/tmp")
+    var tab: WorkspaceTab? = WorkspaceTab.alone(cwd: "/tmp")
     let id = try XCTUnwrap(tab?.id)
     let w = armWait(id: 1, kind: "tab_closed", tabId: id)
 

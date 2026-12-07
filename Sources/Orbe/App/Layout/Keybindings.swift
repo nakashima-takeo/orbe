@@ -81,6 +81,13 @@ enum BrowserKeyRouting: Equatable {
   case passthrough
 }
 
+/// ハーネスタブ面（Z=0）に焦点がある間の `ChromeAction` 振り分け分類。
+enum HarnessKeyRouting: Equatable {
+  case window(WindowCommand)
+  case block
+  case passthrough
+}
+
 extension ChromeAction {
   /// ブラウザ焦点時の単一キー振り分け（default 無しの網羅 switch）。
   var browserRouting: BrowserKeyRouting {
@@ -112,6 +119,34 @@ extension ChromeAction {
     case .showSettings: return .window(.showSettings)
     case .toggleHelp: return .window(.toggleHelp)
     case .toggleEditorSidebar:
+      return .block
+    case .scrollToTop, .scrollToBottom:
+      return .passthrough
+    }
+  }
+
+  /// ハーネスタブ焦点時の単一キー振り分け（default 無しの網羅 switch）。
+  var harnessRouting: HarnessKeyRouting {
+    switch self {
+    case .closeTab: return .window(.closeTab)
+    case .showClosedAgentsPalette: return .window(.showClosedAgentsPalette)
+    case .nextTab: return .window(.nextTab)
+    case .prevTab: return .window(.prevTab)
+    case .switchWorkspace: return .window(.switchWorkspace)
+    case .launchDefaultAgent: return .window(.launchDefaultAgent)
+    case .showAgentPalette: return .window(.showAgentPalette)
+    case .showWorktreePalette: return .window(.showWorktreePalette)
+    case .newTab: return .window(.newTab)
+    case .openEditor: return .window(.openEditor)
+    case .rename: return .window(.renameTab)
+    case .showSettings: return .window(.showSettings)
+    case .toggleHelp: return .window(.toggleHelp)
+    case .toggleEditorFace: return .window(.toggleEditorFace)
+    case .toggleBrowser: return .window(.toggleBrowser)
+    case .findInProject: return .window(.findInProject)
+    case .increaseFontSize, .decreaseFontSize, .resetFontSize, .saveDocument,
+      .toggleEditorSidebar, .toggleEditorItemList, .browserFocusAddressBar, .browserDownloads,
+      .browserOpenExternal, .browserToggleConsole, .find:
       return .block
     case .scrollToTop, .scrollToBottom:
       return .passthrough

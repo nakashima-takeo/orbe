@@ -1,7 +1,7 @@
 import Foundation
 
 /// 名前付きの、プロジェクト/文脈レベルのコンテナ。
-/// root path（拠点）を持ち、複数タブ（TerminalTab）を束ねる。
+/// root path（拠点）を持ち、複数タブ（WorkspaceTab）を束ねる。
 /// 非アクティブな間も生存し続け、配下 surface は生きたまま（keep-alive）。
 final class Workspace {
   /// workspace の ID。起動をまたいで変わらず、改名・root の変更でも変わらず、使い回さない。制御チャネルの宛先も、タスク・
@@ -12,12 +12,12 @@ final class Workspace {
   /// 並びは「同じ `groupKey` のタブは配列上で必ず隣接する」不変条件を持ち、保証者は `SessionStore` だけ
   /// ——変異は SessionStore 経由（復元の組み立てだけは直接 append し、直後の `SessionStore.load` の
   /// 正規化を必ず通す）。
-  var tabs: [TerminalTab] = []
+  var tabs: [WorkspaceTab] = []
   /// 選んでいるもの。不変条件（`.tab` のタブは `tabs` にある・`.board` はボードを持つ workspace だけ・`.empty` はタブが 0 で
   /// ボードを持たないときだけ）の保証者は `SessionStore`。
   var selection: Selection = .empty
   /// 選んでいるタブ。ボード・空なら nil。
-  var selectedTab: TerminalTab? {
+  var selectedTab: WorkspaceTab? {
     if case .tab(let tab) = selection { return tab }
     return nil
   }
@@ -50,7 +50,7 @@ final class Workspace {
     /// タブが 0 で、ボードも無い。
     case empty
     case board
-    case tab(TerminalTab)
+    case tab(WorkspaceTab)
 
     static func == (a: Selection, b: Selection) -> Bool {
       switch (a, b) {

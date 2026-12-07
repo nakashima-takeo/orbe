@@ -121,6 +121,7 @@ final class HarnessConversationStore {
     id: String,
     closure: HarnessConversationClosure,
     workspaceRootPath: String? = nil,
+    matchingWorkspaceId: UUID? = nil,
     onlyIfOpen: Bool = false
   ) -> Bool {
     guard let database, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
@@ -133,6 +134,7 @@ final class HarnessConversationStore {
           id: canonical,
           closure: closure,
           workspaceRootPath: workspaceRootPath,
+          matchingWorkspaceId: matchingWorkspaceId,
           onlyIfOpen: onlyIfOpen
         )
       }

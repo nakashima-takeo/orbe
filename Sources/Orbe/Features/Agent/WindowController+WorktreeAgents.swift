@@ -7,8 +7,9 @@ extension WindowController {
     worktreeAgents.update(
       store.allTabs().compactMap { ref in
         let tab = ref.tab
-        guard let report = tab.agentReport, let state = AgentStateIcon.kind(state: report.state),
-          let session = tab.agentSlot.session
+        guard let terminal = tab.terminalBody, let report = terminal.agentReport,
+          let state = AgentStateIcon.kind(state: report.state),
+          let session = terminal.agentSlot.session
         else { return nil }
         let title = tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath)
         return (

@@ -15,7 +15,7 @@ final class TerminalTabTests: OrbeTestCase {
   /// 上位が surface を解放すると、戻った先が解放済みの view を触る。
   func testCloseFiresOnCloseCarryingOrigin() {
     for origin in [TabCloseOrigin.gesture, .process, .controlAPI] {
-      let tab = TerminalTab.alone(cwd: "/tmp")
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
       let exp = expectation(description: "onClose fires for \(origin)")
       var received: TabCloseOrigin?
       tab.onClose = {
@@ -32,38 +32,38 @@ final class TerminalTabTests: OrbeTestCase {
   /// ⌘W（`.closeTab`）は端末面からタブ水準の window コマンドとして上位へ届く。閉じる実体と発火源（`.gesture`）は
   /// `WindowController.handleWindowCommand` が持つ。
   func testCloseTabChromeActionRequestsWindowCommand() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []
     tab.onWindowCommand = { received.append($0) }
-    tab.surface.perform(.closeTab)  // ⌘W の届き先（Keybindings → SurfaceView.perform）
+    tab.surface!.perform(.closeTab)  // ⌘W の届き先（Keybindings → SurfaceView.perform）
     XCTAssertEqual(received, [.closeTab], "⌘W は window コマンドとして上位へ渡す")
   }
 
   /// 変化判定は値を持つ surface 側にある——同値の再代入は通知しない。
   func testPwdChangeForwardsOnlyOnRealChange() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
-    tab.onPwdChange = { fired += 1 }
-    tab.surface.currentPwd = "/work"
-    tab.surface.currentPwd = "/work"
+    tab.terminalBody!.onPwdChange = { fired += 1 }
+    tab.surface!.currentPwd = "/work"
+    tab.surface!.currentPwd = "/work"
     XCTAssertEqual(fired, 1)
     XCTAssertEqual(tab.cwd, "/work", "実効 cwd は報告値が勝つ")
   }
 
   func testTitleChangeForwardsOnlyOnRealChange() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
     tab.onTitleChange = { fired += 1 }
-    tab.surface.title = "vim"
-    tab.surface.title = "vim"
+    tab.surface!.title = "vim"
+    tab.surface!.title = "vim"
     XCTAssertEqual(fired, 1)
   }
 
   /// chrome の再投影はスロットの実変化で鳴る（状態語が同じでも文言・sessionId の更新は変化）。
   func testAgentSlotChangeFiresOnAgentStateChange() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
-    tab.onAgentStateChange = { fired += 1 }
+    tab.terminalBody!.onAgentStateChange = { fired += 1 }
     let at = Date(timeIntervalSince1970: 1000)
     setReportedState(tab, "working", at: at)
     setReportedState(tab, "working", at: at)  // 同値の再代入
@@ -75,16 +75,16 @@ final class TerminalTabTests: OrbeTestCase {
   // MARK: - displayTitle の precedence（① explicitTitle ?? ② title ?? ③ derived）
 
   func testDisplayTitleExplicitWins() {
-    let tab = TerminalTab.alone(cwd: "/Users/me/proj/src")
-    tab.surface.title = "vim"
+    let tab = WorkspaceTab.alone(cwd: "/Users/me/proj/src")
+    tab.surface!.title = "vim"
     tab.explicitTitle = "build"
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "build", "① explicitTitle が最優先")
   }
 
   func testDisplayTitleEmptyExplicitFallsThrough() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.surface.title = "vim"
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.surface!.title = "vim"
     tab.explicitTitle = ""  // 空は採用しない（②③へ戻る）
     XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ② へ")
   }
@@ -92,9 +92,9 @@ final class TerminalTabTests: OrbeTestCase {
   func testDisplayTitleIgnoresPwdFallbackTitle() {
     // libghostty は明示タイトル未受信の間、生 pwd を title に入れる（OSC 7 フォールバック）。
     // title == currentPwd ならそれは pwd フォールバックなので②を飛ばし③で圧縮整形する。
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.surface.currentPwd = "/Users/me/proj/src/app"
-    tab.surface.title = "/Users/me/proj/src/app"  // Ghostty の pwd フォールバックと同値
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.surface!.currentPwd = "/Users/me/proj/src/app"
+    tab.surface!.title = "/Users/me/proj/src/app"  // Ghostty の pwd フォールバックと同値
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app",
       "title == currentPwd（pwd フォールバック）は ② にせず ③ で圧縮")
@@ -102,9 +102,9 @@ final class TerminalTabTests: OrbeTestCase {
 
   func testDisplayTitleKeepsAppTitleDifferingFromPwd() {
     // 本物のアプリタイトル（pwd と異なる）は②としてそのまま採用する。
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.surface.currentPwd = "/Users/me/proj/src/app"
-    tab.surface.title = "vim"
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.surface!.currentPwd = "/Users/me/proj/src/app"
+    tab.surface!.title = "vim"
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "vim",
       "title != currentPwd は本物のアプリタイトル → ②")
@@ -113,8 +113,8 @@ final class TerminalTabTests: OrbeTestCase {
   // MARK: - tabState（復元単位）
 
   func testTabStateCarriesCwdSessionAndExplicitTitle() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.surface.currentPwd = "/work"
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.surface!.currentPwd = "/work"
     tab.explicitTitle = "api"
     let session = AgentSession(command: "claude", sessionId: "s-1")
     setReportedState(tab, "idle", sessionId: "s-1")
@@ -123,7 +123,7 @@ final class TerminalTabTests: OrbeTestCase {
   }
 
   func testTabStateOmitsSessionWithoutId() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(tab, "working")  // sessionId 未確定
     XCTAssertNil(tab.tabState().agent, "resume 不能な同一性は書かない")
   }
@@ -131,10 +131,10 @@ final class TerminalTabTests: OrbeTestCase {
   func testRestoringStateSeedsDormantSlotAndTitle() {
     let state = TabState(
       cwd: "/work", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "api")
-    let tab = TerminalTab.alone(restoring: state, resumeSpawn: { _, _ in nil })
-    XCTAssertEqual(tab.surface.initialCwd, "/work")
+    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _, _ in nil })
+    XCTAssertEqual(tab.surface!.initialCwd, "/work")
     XCTAssertEqual(tab.explicitTitle, "api")
-    XCTAssertTrue(tab.isDormant)
+    XCTAssertTrue(tab.terminalBody!.isDormant)
     XCTAssertFalse(tab.activated)
   }
 }

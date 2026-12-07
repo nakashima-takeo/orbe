@@ -56,7 +56,7 @@ extension EditorDiffTests {
   /// 決まる（制御 API が、窓に載っていない連に diff を開く・⌘E で閉じている間に窓の幅が変わる）。
   func testADiffShowsTheModeOfTheBodyOnceTheFaceIsVisible() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     addTeardownBlock { withExtendedLifetime(tab) {} }
     try tab.group.openDiff(id("a.txt", .workingTree))
     let window = hostEditor(tab, width: Self.sideWidth)
@@ -64,7 +64,7 @@ extension EditorDiffTests {
     let diff = try XCTUnwrap(pane.diff)
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "窓に載って並列")
 
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     resize(window, width: 900)
     tab.group.view.show(.editor, animated: false)
     pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "見えてインライン")

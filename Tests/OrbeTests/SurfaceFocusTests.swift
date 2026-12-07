@@ -23,7 +23,7 @@ final class SurfaceFocusTests: OrbeTestCase {
     let dump = try dump(.focusReport, window: window)
     XCTAssertEqual(dump.next(), Self.focusOut, "前提: 有効にした時点のフォーカス（無し）が届く")
     XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    PhysicalKey.a.type(into: dump.tab.surface)
+    PhysicalKey.a.type(into: dump.tab.surface!)
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"), "ウィンドウが key でない間は first responder でもフォーカスを得ない")
 
     window.isKey = true

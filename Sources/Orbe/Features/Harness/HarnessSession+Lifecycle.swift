@@ -63,10 +63,12 @@ extension HarnessSession {
     }
 
     if let conn = connection {
+      let server = mcpServer
       connection = nil
+      mcpServer = nil
       connectionToken &+= 1
       process = .closing
-      await conn.close()
+      await closeConnection(conn, server: server)
     }
     if let server = mcpServer {
       mcpServer = nil
@@ -225,11 +227,7 @@ extension HarnessSession {
       deliveryQueue: .main,
       timing: host.processTiming
     )
-    return PreparedConnection(
-      role: roleDef,
-      server: server,
-      options: options
-    )
+    return PreparedConnection(role: roleDef, server: server, options: options)
   }
 
   private func resolveRoleForConnect(
@@ -267,9 +265,8 @@ extension HarnessSession {
       closingToken = connectionToken
       process = .closing
     }
-    await conn.close()
-    server.close()
     if mcpServer === server { mcpServer = nil }
+    await closeConnection(conn, server: server)
     guard let closingToken, connectionToken == closingToken else { return }
     process = .none
     failOpen(error)

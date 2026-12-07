@@ -28,7 +28,7 @@ extension DesignFlowSnapshotTests {
     for (appearance, suffix) in [(NSAppearance.Name.darkAqua, ""), (.aqua, "_light")] {
       window.appearance = NSAppearance(named: appearance)
       for (label, mode) in [
-        ("closed", GroupFacesView.Mode.terminal), ("open", .editor), ("peek", .peek),
+        ("closed", GroupFacesView.Mode.tab), ("open", .editor), ("peek", .peek),
       ] {
         view.show(mode, animated: false)
         view.layoutSubtreeIfNeeded()

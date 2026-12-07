@@ -91,6 +91,12 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
+  func signalImmediateStop() {
+    for session in sessionList + stoppingSessions {
+      session.signalImmediateStop()
+    }
+  }
+
   @discardableResult
   func startShutdownTask() -> Task<Void, Never> {
     if let existing = shutdownTask { return existing }

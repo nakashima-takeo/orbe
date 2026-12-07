@@ -290,7 +290,7 @@ extension DesignFlowSnapshotTests {
     try writeBrowserShot(
       stage: stage, browser: browser, captureWeb: false, idx: &idx, label: "full_peek_editor")
 
-    faces.show(.terminal, animated: false)
+    faces.show(.tab, animated: false)
     browser.setPeekUnderlay(.terminal)
     try writeBrowserShot(
       stage: stage, browser: browser, captureWeb: false, idx: &idx, label: "full_peek_terminal")
