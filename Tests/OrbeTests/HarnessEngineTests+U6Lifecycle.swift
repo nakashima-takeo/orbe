@@ -13,14 +13,7 @@ import XCTest
 /// 閉鎖直後の強制終了で未配信報告や閉鎖記録が失われ、アプリ終了で会話が閉鎖扱いになる。
 /// `.terminateLater` を経ない終了やハンドシェイク取消で ACP 子プロセスと MCP ソケットが残留する。
 extension HarnessEngineTests {
-  private typealias U6Support = HarnessEngineTestSupport
-
-  private static func pyLiteral(_ value: String) throws -> String {
-    let data = try JSONSerialization.data(
-      withJSONObject: [value], options: [.withoutEscapingSlashes])
-    let array = try XCTUnwrap(String(bytes: data, encoding: .utf8))
-    return String(array.dropFirst().dropLast())
-  }
+  private typealias Support = HarnessEngineTestSupport
 
   /// 30 秒の自己終了時限を持つ gated SIGTERM ACP スクリプト（任意で MCP ソケットパスと PID も記録）。
   static func makeTimedGatedACPScript(
@@ -31,14 +24,13 @@ extension HarnessEngineTests {
     mcpSocketRecord: String? = nil,
     holdInitializeUntil: String? = nil
   ) throws -> String {
-    let mcpPathLit = try mcpSocketRecord.map(pyLiteral) ?? "None"
-    let initPathLit = try holdInitializeUntil.map(pyLiteral) ?? "None"
-    let pidPathLit = try pidFile.map(pyLiteral) ?? "None"
-    let termLit = try pyLiteral(termFlag)
-    let allowLit = try pyLiteral(allowExit)
+    let mcpPathLit = mcpSocketRecord.map(Self.jsonLiteral) ?? "None"
+    let initPathLit = holdInitializeUntil.map(Self.jsonLiteral) ?? "None"
+    let pidPathLit = pidFile.map(Self.jsonLiteral) ?? "None"
+    let termLit = Self.jsonLiteral(termFlag)
+    let allowLit = Self.jsonLiteral(allowExit)
     let lines: [String] = [
       "import json, os, signal, sys, time",
-      "signal.alarm(30)",
       "def write_atomic(path, text):",
       "  with open(path + '.tmp', 'w') as f: f.write(text)",
       "  os.replace(path + '.tmp', path)",
@@ -78,10 +70,10 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
-    defer { U6Support.shutdownAll(registry) }
+    defer { Support.shutdownAll(registry) }
 
-    let hub = try U6Support.awaitMain {
-      try await registry.openNew(U6Support.makeOptions(store: store))
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(store: store))
     }
     var observed: [(title: String, dbTitle: String?)] = []
     _ = hub.addObserver { event in
@@ -92,13 +84,13 @@ extension HarnessEngineTests {
 
     // 初回 human 配信で自動命名され、通知時点で DB に同期済み。
     hub.submitHuman("設計方針の相談")
-    U6Support.waitForOutcomes(in: hub, atLeast: 1)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(observed.count, 1)
     XCTAssertEqual(observed[0].title, observed[0].dbTitle)
 
     // 2 回目配信・同値・空白サニタイズ同値では発火しない。
     hub.submitHuman("追加の質問")
-    U6Support.waitForOutcomes(in: hub, atLeast: 2)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
     hub.updateTitle(observed[0].title)
     hub.updateTitle("  \(observed[0].title)  ")
     XCTAssertEqual(observed.count, 1)
@@ -118,15 +110,15 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.skills["review"] = HarnessSkillDefinition(
       name: "review", directory: TestScratch.caseDir.path, body: "レビューする")
-    let skillHub = try U6Support.awaitMain {
-      try await registry.openNew(U6Support.makeOptions(contextProvider: provider, store: store))
+    let skillHub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(contextProvider: provider, store: store))
     }
     var skillTitles: [String] = []
     _ = skillHub.addObserver { event in
       if case .titleChanged(let next) = event { skillTitles.append(next) }
     }
     skillHub.submitHuman("/review 差分")
-    U6Support.waitForOutcomes(in: skillHub, atLeast: 1)
+    Support.waitForOutcomes(in: skillHub, atLeast: 1)
     XCTAssertEqual(skillTitles.count, 1)
     XCTAssertFalse(skillTitles[0].isEmpty)
   }
@@ -136,9 +128,9 @@ extension HarnessEngineTests {
     rootPath: String? = nil
   ) throws -> HarnessHub {
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
-    return try U6Support.awaitMain {
+    return try Support.awaitMain {
       try await registry.openNew(
-        U6Support.makeOptions(
+        Support.makeOptions(
           workspaceRootPath: rootPath,
           launcher: { _ in
             .init(executable: script, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
@@ -152,7 +144,6 @@ extension HarnessEngineTests {
   func testBeginShutdownSyncTurnGuaranteeAndIrreversibleTermination() throws {
     let dir = TestScratch.caseDir
     let allow = dir.appendingPathComponent("allow-exit").path
-    defer { FileManager.default.createFile(atPath: allow, contents: Data()) }
     let scriptA = try Self.makeTimedGatedACPScript(
       named: "gate_a.py", termFlag: dir.appendingPathComponent("term-a").path, allowExit: allow)
     let scriptB = try Self.makeTimedGatedACPScript(
@@ -160,15 +151,16 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
-    defer { U6Support.shutdownAll(registry) }
+    defer { Support.shutdownAll(registry) }
+    defer { FileManager.default.createFile(atPath: allow, contents: Data()) }
 
     let hubA = try Self.openGatedHub(
       in: registry, script: scriptA, store: store, rootPath: "/orig-root")
     let hubB = try Self.openGatedHub(in: registry, script: scriptB, store: store)
     hubA.submitHuman("msg-a")
     hubB.submitHuman("msg-b")
-    U6Support.waitForOutcomes(in: hubA, atLeast: 1)
-    U6Support.waitForOutcomes(in: hubB, atLeast: 1)
+    Support.waitForOutcomes(in: hubA, atLeast: 1)
+    Support.waitForOutcomes(in: hubB, atLeast: 1)
 
     // 1. beginShutdown: 返却直後（同一ターン・子未終了）に isClosing / .stopping / DB closure が確定する。
     let waitA = registry.beginShutdown(
@@ -189,16 +181,23 @@ extension HarnessEngineTests {
     XCTAssertTrue(hubB.isClosing)
     XCTAssertNil(try store.loadConversation(id: hubB.conversationId).closure, "一括終了は閉鎖マーク無し")
 
-    // 3. markTerminating() は beginShutdownAll() 完了後も不可逆で、openNew と markClosed を永続遮断する。
+    // 3. markTerminating() 後の .stopping 残存中・完了後とも markClosed と openNew を永続遮断する。
     registry.markTerminating()
+    _ = registry.beginShutdown(
+      conversationId: hubB.conversationId,
+      closure: HarnessConversationClosure(origin: .gesture, title: "停止中閉鎖"))
+    XCTAssertNil(
+      try store.loadConversation(id: hubB.conversationId).closure,
+      ".stopping 残存中の終了確定下 beginShutdown は markClosed しない")
+
     FileManager.default.createFile(atPath: allow, contents: Data())
-    U6Support.awaitMainVoid { await waitAll.value }
+    Support.awaitMainVoid { await waitAll.value }
     XCTAssertTrue(registry.isTerminating)
     XCTAssertTrue(registry.isShuttingDown)
     XCTAssertFalse(registry.hasAnyLiveEntries)
 
     XCTAssertThrowsError(
-      try U6Support.awaitMain { try await registry.openNew(U6Support.makeOptions(store: store)) }
+      try Support.awaitMain { try await registry.openNew(Support.makeOptions(store: store)) }
     ) { XCTAssertEqual($0 as? HarnessHubError, .registryShuttingDown) }
 
     _ = registry.beginShutdown(
@@ -220,7 +219,6 @@ extension HarnessEngineTests {
     let pidHSPath = dir.appendingPathComponent("hs.pid").path
     let mcpSockRecord = dir.appendingPathComponent("mcp.sock.path").path
     let neverInit = dir.appendingPathComponent("never-init").path
-    defer { FileManager.default.createFile(atPath: allow, contents: Data()) }
 
     let liveScript = try Self.makeTimedGatedACPScript(
       named: "sync_live.py", termFlag: termLive, allowExit: allow,
@@ -232,12 +230,13 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
-    defer { U6Support.shutdownAll(registry) }
+    defer { Support.shutdownAll(registry) }
+    defer { FileManager.default.createFile(atPath: allow, contents: Data()) }
 
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
-    let hub = try U6Support.awaitMain {
+    let hub = try Support.awaitMain {
       try await registry.openNew(
-        U6Support.makeOptions(
+        Support.makeOptions(
           launcher: { _ in
             .init(executable: liveScript, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
           },
@@ -257,6 +256,7 @@ extension HarnessEngineTests {
           executable: hsScript, arguments: [], timing: longKill),
         events: HarnessTestSupport.makeEvents())
     }
+    defer { hsTask.cancel() }
     let hsPid = try HarnessTestSupport.waitForPid(atPath: pidHSPath)
     defer { _ = kill(hsPid, SIGKILL) }
     hsTask.cancel()
@@ -278,57 +278,99 @@ extension HarnessEngineTests {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(hsPid))
   }
 
-  /// `hasActiveOrWaitingWork` / `activeOrWaitingConversationCount` が `.starting`・待ち中・`.idle`・`.stopping` を正しく集計する。
-  func testHasActiveOrWaitingWorkTracksStartingInquiryIdleAndStopping() throws {
+  /// `hasActiveOrWaitingWork` / `activeOrWaitingConversationCount` が `.starting`・問い合わせ無しの `.working`・
+  /// 問い合わせ待ち・`.idle`・`.stopping` を正しく集計する。
+  func testHasActiveOrWaitingWorkTracksStartingWorkingInquiryIdleAndStopping() throws {
     let dir = TestScratch.caseDir
     let initRelease = dir.appendingPathComponent("init-release").path
     let termFlag = dir.appendingPathComponent("term-start").path
     let allow = dir.appendingPathComponent("allow-start").path
-    defer {
-      FileManager.default.createFile(atPath: initRelease, contents: Data())
-      FileManager.default.createFile(atPath: allow, contents: Data())
-    }
     let gatedInit = try Self.makeTimedGatedACPScript(
       named: "gated_init.py", termFlag: termFlag, allowExit: allow,
       holdInitializeUntil: initRelease)
 
     let registry = HarnessHubRegistry()
-    defer { U6Support.shutdownAll(registry) }
+    defer { Support.shutdownAll(registry) }
+    defer {
+      FileManager.default.createFile(atPath: initRelease, contents: Data())
+      FileManager.default.createFile(atPath: allow, contents: Data())
+    }
 
     let startingId = UUID().uuidString
     let openTask = Task { @MainActor in
       try? await registry.openNew(
-        U6Support.makeOptions(
+        Support.makeOptions(
           conversationId: startingId,
           launcher: { _ in
             .init(executable: gatedInit, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
           }))
     }
+    defer { openTask.cancel() }
     pumpMain(
       until: { registry.openConversationIds.contains(startingId) },
       ".starting 登録完了")
     XCTAssertTrue(registry.hasActiveOrWaitingWork(conversationId: startingId), ".starting は確認対象")
     XCTAssertEqual(registry.activeOrWaitingConversationCount, 1)
 
-    let hub = try U6Support.awaitMain { try await registry.openNew(U6Support.makeOptions()) }
+    let hub = try Support.awaitMain { try await registry.openNew(Support.makeOptions()) }
     XCTAssertFalse(
       registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), ".idle は対象外")
     XCTAssertEqual(registry.activeOrWaitingConversationCount, 1)
 
+    assertWorkingWithoutInquiries(hub: hub, in: registry, expectedCount: 2)
+
+    let outcomesBefore = Support.outcomeCount(in: hub)
     hub.submitHuman("!permission gate-work")
-    let inquiry = try U6Support.waitForPermission(in: hub, title: "gate-work", sessionId: "s1")
+    let inquiry = try Support.waitForPermission(in: hub, title: "gate-work", sessionId: "s1")
     XCTAssertTrue(
-      registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), ".permission は対象")
-    XCTAssertEqual(registry.activeOrWaitingConversationCount, 2)
+      registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), "問い合わせ待ちは対象")
 
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
-    U6Support.waitForOutcomes(in: hub, atLeast: 1)
+    Support.waitForOutcomes(in: hub, atLeast: outcomesBefore + 1)
     XCTAssertFalse(registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), "完了後は対象外")
 
     _ = registry.beginShutdown(conversationId: startingId)
     XCTAssertFalse(registry.hasActiveOrWaitingWork(conversationId: startingId), ".stopping は対象外")
     FileManager.default.createFile(atPath: initRelease, contents: Data())
     FileManager.default.createFile(atPath: allow, contents: Data())
-    U6Support.awaitMainVoid { _ = await openTask.value }
+    Support.awaitMainVoid { _ = await openTask.value }
+  }
+
+  private func assertWorkingWithoutInquiries(
+    hub: HarnessHub, in registry: HarnessHubRegistry, expectedCount: Int
+  ) {
+    var promptStarted = false
+    let obsId = hub.addObserver { event in
+      if case .pendingChanged = event { promptStarted = true }
+    }
+    hub.submitHuman("!say ready\n!hang")
+    pumpMain(
+      until: { promptStarted && hub.sessionSnapshot(id: "s1")?.state == .working },
+      "問い合わせ無しの .working 遷移")
+    hub.removeObserver(obsId)
+    XCTAssertTrue(hub.inquiries.isEmpty, "前提: !inquiries.isEmpty で短絡していない")
+    XCTAssertTrue(
+      registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), ".working は対象")
+    XCTAssertEqual(registry.activeOrWaitingConversationCount, expectedCount)
+    _ = hub.interrupt()
+    pumpMain(
+      until: { hub.sessionSnapshot(id: "s1")?.state != .working },
+      "interrupt 後の .working 離脱")
+    XCTAssertFalse(
+      registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), "中断後は対象外")
+  }
+
+  /// `HarnessSessionState.requiresCloseConfirmation` の 10 値分類（稼働・待ち 6 値が true、静止 4 値が false）を守る。
+  func testHarnessSessionStateRequiresCloseConfirmationClassification() {
+    let required: [HarnessSessionState] = [
+      .connecting, .working, .permission, .waitingUser, .waitingParent, .waitingChild,
+    ]
+    let notRequired: [HarnessSessionState] = [.done, .cancelled, .failed, .idle]
+    for state in required {
+      XCTAssertTrue(state.requiresCloseConfirmation, "\(state.rawValue) は確認対象")
+    }
+    for state in notRequired {
+      XCTAssertFalse(state.requiresCloseConfirmation, "\(state.rawValue) は確認対象外")
+    }
   }
 }
