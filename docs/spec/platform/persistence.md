@@ -8,7 +8,7 @@ updated: 2026-12-07
 
 アプリを再起動しても作業の構成——workspace・タブ・cwd・エージェントセッション——が戻るための永続層。
 
-保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、settings.json・tasks.json・自動化の DB のフォルダ `automations/`・内蔵ブラウザの DB のフォルダ `browser/`・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB の退避対象外）・内蔵ブラウザの隔離ダウンロード保存先 `downloads/`・gui.conf・取り込んだ通知音の `sounds/`・[制御 API](../control/api.md) の control.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
+保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、settings.json・tasks.json・自動化の DB のフォルダ `automations/`・内蔵ブラウザの DB のフォルダ `browser/`・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・内蔵ブラウザの隔離ダウンロード保存先 `downloads/`・gui.conf・取り込んだ通知音の `sounds/`・[制御 API](../control/api.md) の control.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
 ## workspaces.json — 構成の永続
 

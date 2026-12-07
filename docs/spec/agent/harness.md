@@ -100,24 +100,35 @@ stdio 上の改行区切り JSON-RPC 2.0 で通信し、`initialize`・`session/
 
 起動コマンドは次の 3 段階で解決する。
 
-1. **カスタムコマンド設定**（`harness-adapter-command-{claude,codex,agy}`、workspace 上書き → global 継承、`gui.conf` 非経由・設定パレット root 非掲載）: 既存の起動コマンドと同じ 2 段構文検証（同期字句検査と保存時 `/bin/sh -n`）を共有し、`/bin/sh -c -- '<command> "$@"' _` で起動する。
-2. **管理導入先**（`StateDir.base()/harness/adapters/<種別>/`、`ORBE_STATE_DIR` 隔離時はその配下）: `manifest.json` と `payload/` の実体・境界包含・実行権限を統一ヘルパで検証して起動する。`npx` 配布の `.node` ランタイムは `ShellPATH` 上の `node` でエントリポイントを直接実行し、`.direct` は実行ファイルを直接起動する。
-3. **`ShellPATH` 検出**: 管理導入先ディレクトリが不在の場合のみ、対応する実行名と引数へ解決する。未検出キャッシュは持たない。
+1. **カスタムコマンド設定**（`harness-adapter-command-{claude,codex,agy}`、workspace 上書き → global 継承、`gui.conf` 非経由・設定パレット非掲載で `orb config` / `control.sock` 経由で編集）: `agent-command-*` と構文検証規則を統一するため末尾 `"$@"` 連結前提の制約を持ち、2 段構文検証（同期字句検査と保存時 `/bin/sh -n`）を共有して `/bin/sh -c -- '<command> "$@"' _` で起動する。
+2. **管理導入先**（`StateDir.base()/harness/adapters/<種別>/versions/<UUID>/{manifest.json, payload/}` と現行ポインタ `current.json`、`ORBE_STATE_DIR` 隔離時はその配下）: `current.json` が指す大文字正準 UUID 世代の `manifest.json` と `payload/` の実体・境界包含・実行権限を単一 FD 鎖と統一ヘルパで検証して起動する。`npx` 配布の `.node` ランタイムは `ShellPATH` 上の `node` でエントリポイントを直接実行し、`.direct` は実行ファイルを直接起動する。
+3. **`ShellPATH` 検出**: 管理導入先ディレクトリ不在、または `current.json` 不在かつ `versions/`（および一時ポインタ `.current-<UUID>.tmp`）以外の異常配置が無い未導入状態の場合のみ、対応する実行名と引数へ解決する。未検出キャッシュは持たない。
 
-カスタム設定の構文不正、管理導入先が実ディレクトリでない状態（シンボリックリンク等）、存在する管理導入物の破損・実行権限欠落、`npx`（`.node`）起動時の `node` 未検出はいずれも fail-closed とし、下位段階へ暗黙フォールバックしない。
+カスタム設定は正規保存経路（`orb config` / `control.sock`）で 2 段構文検証により拒否する。永続 JSON 手編集時の第 1 段字句不正は読出時に当該 1 キーのみ脱落し（[platform/persistence](../platform/persistence.md)）、`EffectiveSettings` 上に字句不正値が載っている場合は解決時に fail-closed とする。手編集による第 2 段 `/bin/sh -n` のみの違反は `inspect()` の同期字句検査を通過し、起動時に `/bin/sh` の失敗として扱う（下位段階へフォールバックしない）。管理導入先骨格ディレクトリ（`harness/`・`adapters/`・`<種別>/`・`versions/`）が実ディレクトリでない状態（シンボリックリンク等）、存在する管理導入物や `current.json` の破損・異常配置・実行権限欠落、`npx`（`.node`）起動時の `node` 未検出、および非 `ENOENT` / 非 `ELOOP`・`ENOTDIR` の I/O 失敗も fail-closed とし、下位段階へ暗黙フォールバックしない。
 
-ランチャーは生成時に設定を固定せず、親・子・孫の起動および休眠子の `session/resume` 再接続のたびに最新の実効設定を動的評価する。環境変数は Orbe マーカー等を除去したベース環境に検証済みマニフェスト `env` を重ねたうえで、`PATH`（`ShellPATH`）と `.codex` の `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する（`DISABLE_MCP_CONFIG_FILTERING` 自体はマニフェスト禁止キーに含めない）。`ShellPATH` の待ち戦略は、メインスレッド同期解決では上限付き待機、背景スレッドの管理導入・更新では着地待ちを使う。
+ランチャーは生成時に設定を固定せず、呼び出し元が供給する `EffectiveSettings` を親・子・孫の起動および休眠子の `session/resume` 再接続のたびに都度動的評価する契約を持つ（本体起動導線への配線は未接続）。環境変数は Orbe マーカー等を除去したベース環境に検証済みマニフェスト `env` を重ねたうえで、`PATH`（`ShellPATH`）と `.codex` の `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する（`NODE_ENV` と `DISABLE_MCP_CONFIG_FILTERING` はマニフェスト禁止キーに含めない）。`ShellPATH` の待ち戦略は、メインスレッド同期解決では上限付き待機、背景スレッドの管理導入・更新では着地待ちを使う。
 
 ### 公式 Registry 解析と配布検証
 
 - **安定版・対象限定・個別隔離**: 対象は Apple Silicon macOS（`darwin-aarch64`）の安定版チャネルのみ（`preview` は無視、非対応アーキテクチャは `binary` / `npx` とも拒否）。対象 3 ID のみを個別 `Result` で解析し、他エージェントの不備や他 ID の不備を巻き込まない。重複 ID・未掲載 ID は該当種別のエラーとする。`version` は厳密な `X.Y.Z`（先頭ゼロ不可）のみ受理し、更新判定は導入済み版との比較で更新あり・最新・Registry より先行を返す。
-- **`binary` 優先と無断フォールバック禁止**: `distribution` に `binary` キーが存在する場合、型不正や対象プラットフォーム配下の検証失敗（非 HTTPS・資格情報付き URL・`.zip` 以外・`sha256` 欠落または 64 桁 hex 不正・不正相対 `cmd`・禁止環境変数）であっても、同一エントリ内の `npx` へ自動切替せずエラーとする。
-- **HTTPS 転送と SHA-256 独立検証**: 呼び出し側と `URLSession`（`ephemeral`・キャッシュ/Cookie/資格情報無効）の二段で HTTPS・非空ホスト・資格情報なしを検証する。クロスオリジン HTTPS リダイレクトは回数上限付きで許可し、`GET` 化と認証・Cookie ヘッダ除去を行う。リダイレクト拒否時は `3xx` ではなく拒否理由のエラーを返し、ステータスは `200` のみ受理、サイズ上限超過時は即中断する。ダウンロード後の SHA-256 検証は転送境界と分離してストリーミング実行する。
-- **ZIP 3 パス展開**: 外部ライブラリを使わず `zlib` で展開する。Pass 1 で EOCD・ZIP64・Central Directory 全件を検証（マルチディスク・暗号化・STORE/DEFLATE 以外・特殊ファイル・非 UTF-8・パス脱出・大文字小文字畳み込み衝突・シンボリックリンク配下エントリを拒否、UNIX/macOS 以外の Host OS は POSIX モード解釈しない）。Pass 2（通常ファイル）と Pass 3（相対シンボリックリンク）で単一の Local File Header・CRC-32・合算展開サイズ上限検証ヘルパを共用し、FD 相対（`O_NOFOLLOW | O_EXCL`）で書き込む。`setuid`/`setgid`/`sticky` ビットは除去し、`cmd` は所有者実行ビット欠落時のみ付与する。展開後は全シンボリックリンクを要素単位で追跡（ホップ上限・中間絶対パス/脱出/ぶら下がり拒否）し、`realpath` 厳密包含とディレクトリ到達可能グラフの閉路検査で相互循環を排除する。
-- **`npx` 固定版導入**: パッケージ指定は厳密な `[@scope/]name[@X.Y.Z]` のみ受理し、明示 `@version` はエントリ版と一致必須（省略時はエントリ版で固定）。`node` と `npm` の両方が `ShellPATH` に存在することを前提に、親環境の `npm_config_*`（大小非区別）を除去し一時キャッシュへ隔離したうえで、`--ignore-scripts`・`--include=optional`・プロジェクトローカル固定の `npm install` を実行する（プロキシ・CA 変数と `~/.npmrc` は維持）。導入後は本番・スタブ共通パスで `package.json` の `name`/`version` 一致、`bin` の一意解決、`node_modules` 境界包含とシンボリックリンク検証、拡張子・shebang による `.node` / `.direct` 判定を実行する。
+- **`binary` 優先と無断切替禁止**: `distribution` に `binary` キーが存在する場合、`darwin-aarch64` の欠落・型不正・検証失敗（非 HTTPS・資格情報付き URL・末尾 `/` URL・`.zip` / `.tar.gz` 以外・`sha256` 欠落または 64 桁 hex 不正・不正相対 `cmd`・ASCII `[A-Za-z_][A-Za-z0-9_]*` 違反や禁止環境変数）のいずれでも、同一エントリ内の `npx` へ自動切替せずエラーとする（`darwin-aarch64` 欠落は非対応プラットフォームエラー）。
+- **導入・更新の状態別許可**: ダウンロードや `npm` 実行の前に管理導入状態を検査し、骨格の非ディレクトリ異常や I/O 失敗は即時拒否する。
 
-### 原子的交換・ライフサイクル・通信隔離
+| 現在の管理導入状態 | `install` | `update` |
+|---|---|---|
+| 未導入 | 許可 | 拒否（未導入） |
+| 導入済み（要求版 > 現行版） | 許可 | 許可（`binary` → `npx` 切替は拒否） |
+| 導入済み（要求版 == 現行版） | 許可（新世代で再導入） | 拒否（最新版） |
+| 導入済み（要求版 < 現行版） | 拒否（ダウングレード不可） | 拒否（ダウングレード不可） |
+| 導入物破損 | 許可（新世代配置で修復） | 拒否（破損） |
+| 非ディレクトリ異常 / I/O 失敗 | 拒否 | 拒否 |
 
-- **原子的交換と安全削除**: `harness/adapters/<種別>/` に `manifest.json` と `payload/` を同居させ、`.staging/<種別>-<UUID>/install/` を完成・統一検証し、一時アーカイブや `npm` キャッシュを削除してから `renameatx_np`（新規排他／更新スワップ、`ENOTSUP` 時のみ退避付き `renameat` 2 手）で切り替える。旧版の再帰削除は交換成功後に FD 相対（`O_NOFOLLOW`・読取専用ディレクトリの権限復旧込み）でベストエフォート実行し、旧版削除失敗で確定済みの新版を失敗扱いにしない。削除操作は対象種別ディレクトリを `.staging` へ原子退避してから除去し、同一種別の孤立 `.staging` のみを掃除する（他種別・親・兄弟フォルダ `harness/conversations/` には触れない）。
-- **排他・構造化キャンセル・単調進捗**: 管理マネージャはメインスレッド上で種別単位に操作を直列化し、異なる種別は並行実行できる。呼び出し側タスクのキャンセルは内部タスク（HTTP 転送・`npm` プロセス・`.staging` 後片付け）へ伝播し、後片付けとスロット解放の完了を待ってからキャンセルエラーを返す。Registry 取得も一括キャンセル待機対象に含める。進捗通知はフェーズ順とカウンタの逆行を破棄し、開始・進捗・完了・失敗・取消のすべてを単一コールバックで通知する。
+- **HTTPS 転送と SHA-256 独立検証**: 呼び出し側と `URLSession`（`ephemeral`・キャッシュ/Cookie/資格情報無効）の二段で HTTPS・非空ホスト・資格情報なしを検証する。ファイルダウンロードでは初回・リダイレクト再構築とも `Accept-Encoding: identity` を付与する。クロスオリジン HTTPS リダイレクトは回数上限付きで許可し、`GET` 化と認証・Cookie ヘッダ除去を行う。リダイレクト拒否時は `3xx` ではなく拒否理由のエラーを返し、ステータスは `200` のみ受理、サイズ上限超過時は即中断する。エラー文言内の URL は UTF-8 生バイト探索で資格情報・クエリ・フラグメントを剥離し、制御文字・Bidi 文字を無害化する。ダウンロード後の SHA-256 検証は転送境界と分離してストリーミング実行する。
+- **アーカイブ安全展開（`.zip` / `.tar.gz`）**: 外部 SwiftPM 依存を使わず `zlib` と共通上限・共通衝突表（APFS 大小文字畳み込み重複と双方向祖先衝突）・FD 相対排他書込（`O_NOFOLLOW | O_EXCL`）で展開する。`.zip` は 3 パス展開（Pass 1 で EOCD・ZIP64・Central Directory 全件検証、Pass 2 の通常ファイルと Pass 3 の相対シンボリックリンクで Local File Header・CRC-32・合算サイズ上限を共用検証、UNIX/macOS 以外の Host OS は POSIX モード非解釈）。`.tar.gz` は POSIX ustar / PAX（`x`・`g`、未知キー無視） / GNU（`L`・`K`）および連結 gzip メンバー（CRC-32 / ISIZE・圧縮爆弾上限・2 連続ゼロブロック後 1 MiB 以下の全ゼロ終端検証）を 1 パスで展開し、ハードリンク（`'1'`）と特殊ファイルを拒否、シンボリックリンクは tar EOF と gzip 終端検証完了後に遅延作成する。両形式とも `setuid`/`setgid`/`sticky` ビットを除去し、`cmd` は所有者実行ビット欠落時のみ付与する。パス判定は UTF-8 `0x2F`/`0x2E` バイト境界で行い、展開後のシンボリックリンク検証は要素単位追跡（末尾 `/` は POSIX `dir/.` 展開、ホップ上限・絶対パス/脱出/ぶら下がり拒否）・`realpath` 厳密包含・`(st_dev, st_ino)` ベースの 3 色 DFS 閉路検査・O(1) FD 反復走査を用いる。
+- **`npx` 固定版導入**: パッケージ指定は厳密な `[@scope/]name[@X.Y.Z]` のみ受理し、明示 `@version` はエントリ版と一致必須（省略時はエントリ版で固定）。`node` と `npm` の両方が `ShellPATH` に存在することを前提に、親環境の `npm_config_*`（大小非区別）を除去して一時キャッシュへ隔離し、`--ignore-scripts`・`--no-offline`・`--install-strategy=hoisted`・`--include=dev`・`--include=optional`・`--include=peer`・プロジェクトローカル固定で `npm install` を実行する（プロキシ・CA 変数と `~/.npmrc` は維持、`npm_config_allow_{git,remote,file,directory}=none` と `npm_config_git=/usr/bin/false` で推移的 Git / 非レジストリ依存を遮断、`elapsedLimit` 600 秒・無出力打ち切りなし・`fetch-timeout` 600 秒・無色出力・失敗時 `stderr` 末尾抽出）。導入後は本番・スタブ共通パスで `package.json` の `name`/`version` 一致、`bin` の一意解決、`node_modules/<packageName>/` の厳密接頭辞と `O_NOFOLLOW` 包含検証、全シンボリックリンク検証、拡張子・shebang による `.node` / `.direct` 判定を実行する。
+
+### 世代別不変配置・ライフサイクル・通信隔離
+
+- **世代切替・遅延回収・安全削除**: `.staging/<種別>-<UUID>/install/` を完成・統一検証し、一時アーカイブや `npm` キャッシュを削除してから `versions/<UUID>/` へ排他配置（`renameatx_np(..., RENAME_EXCL)`、`ENOTSUP` 時 `renameat`）し、`current.json` を `renameat` で原子置換する（ディレクトリ状の破損 `current.json` は `.staging` へ退避してから置換）。置換後にメインスレッド上で `isKindInUse` を評価し、非稼働時のみ旧世代を `.staging` 経由で即時回収し、稼働中は旧世代を保持する。再帰削除は明示スタック＋1 要素 `openat` リレーの O(1) FD 反復（`O_NOFOLLOW`・読取専用ディレクトリの権限復旧込み）で行い、確定後の回収失敗はログ出力のみで新版を失敗扱いにしない。`uninstall` は骨格ディレクトリの安全確認後に `current.json` を除去し、非稼働時は `<種別>/` ごと `.staging` へ退避して全撤去、稼働時は `versions/` を保持したまま異常エントリのみを除去する（他種別・親・兄弟フォルダ `harness/conversations/` には触れない）。残存した非現行世代と孤立 `.staging` は、公開操作スロットと分離された `pruneUnusedGenerations()`（ユーザー操作開始時は即キャンセル・合流待機、破損・異常配置のある種別はスキップ）または非稼働時の後続操作で回収する。
+- **排他・構造化キャンセル・単調進捗**: 管理マネージャはメインスレッド上で種別単位に排他制御し（同一種別の重複操作は拒否し）、異なる種別は並行実行できる。呼び出し側タスクのキャンセルは内部タスク（HTTP 転送・`npm` プロセス・`.staging` 後片付け）へ伝播し、後片付けとスロット解放の完了を待ってからキャンセルエラーを返す。Registry 取得および未使用世代回収も一括キャンセル待機対象に含める。進捗通知はフェーズ順とカウンタの逆行を破棄し（展開総数は `.zip` が確定値、`.tar.gz` は展開中 `nil`・完了時確定値）、開始・進捗・完了・失敗・取消のすべてを単一コールバックで通知する。
 - **明示操作時限定通信とテスト隔離**: 起動時・初期化時に外部ネットワーク通信やパッケージ導入は行わず、明示操作時のみ実行する。テスト環境では保存先をケース専用ディレクトリ配下の `harness/adapters/`（遅延作成）へ向け、HTTP 転送と `npm` 導入ランナーを毎テスト無条件で遮断実装へ差し替える。

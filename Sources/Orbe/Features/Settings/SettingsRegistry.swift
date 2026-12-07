@@ -277,7 +277,8 @@ enum SettingsRegistry {
 
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
   /// 奥（カスタム設定サブ）でだけ編集され、エージェント起動コマンドの 3 件は root の
-  /// 「エージェントの起動コマンド」1 行へ集約される——`all ⊇ rootOrder` であって等しくはない、
+  /// 「エージェントの起動コマンド」1 行へ集約される。`harness-adapter-command-*` の 3 件は
+  /// パレット非掲載（`orb config` / `control.sock` 専用）——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
