@@ -112,7 +112,7 @@ extension HarnessAdapterManagerTests {
   }
 
   /// 境界通知（`uninstall` の `.removing`、`install` の `.downloading(0, nil)`）のコールバック内で
-  /// キャンセルすると、削除やダウンロード本体を実行せず `.cancelled` で終了する（`#4`）。
+  /// キャンセルすると、削除やダウンロード本体を実行せず `.cancelled` で終了する。
   func testCancellationInsideBoundaryNotificationAbortsBeforeMutation() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
@@ -182,7 +182,7 @@ extension HarnessAdapterManagerTests {
     let zipData = Zip.build([.file("bin/adapter", content: Data(body.utf8), mode: 0o755)])
     let midGate = AsyncGate()
     let transport = StubHarnessAdapterHTTPTransport(download: { _, dest, _, onProgress in
-      // 先頭 0/100 を送った直後でも進捗率 50/100 がスロットルで落ちないことを検証する（#6）。
+      // 先頭 0/100 を送った直後でも進捗率 50/100 がスロットルで落ちないことを検証する。
       onProgress(.init(bytesReceived: 0, totalBytes: 100))
       onProgress(.init(bytesReceived: 50, totalBytes: 100))
       _ = await midGate.wait(resumeOnCancel: true)

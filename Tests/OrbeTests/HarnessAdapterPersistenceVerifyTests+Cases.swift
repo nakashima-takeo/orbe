@@ -32,18 +32,26 @@ extension HarnessAdapterPersistenceVerifyTests {
       ("empty", writePtr("")),
       (
         "oversize",
-        {
-          try Data(repeating: 0x20, count: 64 * 1024 + 1)
-            .write(to: $0.appendingPathComponent("current.json"))
-        }
+        { try self.padFile($0.appendingPathComponent("current.json"), to: 64 * 1024 + 1) }
       ),
       ("bad-json", writePtr("{")),
-      ("bad-schema", writePtr(#"{"schemaVersion":2,"kind":"claude","generation":"\#(id)"}"#)),
-      ("wrong-kind", writePtr(#"{"schemaVersion":1,"kind":"codex","generation":"\#(id)"}"#)),
       (
-        "lowercase-uuid",
-        writePtr(#"{"schemaVersion":1,"kind":"claude","generation":"\#(id.lowercased())"}"#)
+        "bad-schema",
+        {
+          try self.replaceInFile(
+            $0.appendingPathComponent("current.json"),
+            of: #""schemaVersion" : 1"#, with: #""schemaVersion" : 2"#)
+        }
       ),
+      (
+        "wrong-kind",
+        {
+          try self.replaceInFile(
+            $0.appendingPathComponent("current.json"),
+            of: #""kind" : "claude""#, with: #""kind" : "codex""#)
+        }
+      ),
+      ("lowercase-uuid", { try self.renameGenerationToLowercase(in: $0) }),
       (
         "missing-generation",
         writePtr(#"{"schemaVersion":1,"kind":"claude","generation":"\#(id)"}"#)
@@ -80,10 +88,7 @@ extension HarnessAdapterPersistenceVerifyTests {
       ("manifest-empty", { try Data().write(to: $0.appendingPathComponent("manifest.json")) }),
       (
         "manifest-oversize",
-        {
-          try Data(repeating: 0x20, count: 1024 * 1024 + 1)
-            .write(to: $0.appendingPathComponent("manifest.json"))
-        }
+        { try self.padFile($0.appendingPathComponent("manifest.json"), to: 1024 * 1024 + 1) }
       ),
       ("unknown-dist-type", swapManifest(#""type" : "binary""#, #""type" : "uvx""#)),
       ("bad-schema", swapManifest(#""schemaVersion" : 1"#, #""schemaVersion" : 9"#)),
@@ -158,9 +163,17 @@ extension HarnessAdapterPersistenceVerifyTests {
     [
       (
         "bad-package-name",
-        {
+        { genDir in
+          let nm = genDir.appendingPathComponent("payload/node_modules", isDirectory: true)
+          try FileManager.default.moveItem(
+            at: nm.appendingPathComponent("@scope/codex-acp", isDirectory: true),
+            to: nm.appendingPathComponent("BadUpper", isDirectory: true))
           try self.replaceInManifest(
-            in: $0, of: #""packageName" : "@scope/codex-acp""#, with: #""packageName" : "../evil""#)
+            in: genDir, of: #""packageName" : "@scope/codex-acp""#,
+            with: #""packageName" : "BadUpper""#)
+          try self.replaceInManifest(
+            in: genDir, of: "node_modules/@scope/codex-acp/dist/index.js",
+            with: "node_modules/BadUpper/dist/index.js")
         }
       ),
       (
@@ -253,11 +266,33 @@ extension HarnessAdapterPersistenceVerifyTests {
     ]
   }
 
+  private func padFile(_ url: URL, to size: Int) throws {
+    let valid = try Data(contentsOf: url)
+    try (valid + Data(repeating: 0x20, count: size - valid.count)).write(to: url)
+  }
+
+  private func renameGenerationToLowercase(in kindDir: URL) throws {
+    let ptrURL = kindDir.appendingPathComponent("current.json")
+    let pointer = try JSONDecoder().decode(
+      HarnessAdapterCurrentPointer.self, from: Data(contentsOf: ptrURL))
+    let versions = kindDir.appendingPathComponent("versions", isDirectory: true)
+    let upperDir = versions.appendingPathComponent(pointer.generation, isDirectory: true)
+    let tmpDir = versions.appendingPathComponent("tmp-case-rename", isDirectory: true)
+    let lowerName = pointer.generation.lowercased()
+    let lowerDir = versions.appendingPathComponent(lowerName, isDirectory: true)
+    try FileManager.default.moveItem(at: upperDir, to: tmpDir)
+    try FileManager.default.moveItem(at: tmpDir, to: lowerDir)
+    try replaceInFile(ptrURL, of: pointer.generation, with: lowerName)
+  }
+
   private func replaceInManifest(in genDir: URL, of target: String, with replacement: String) throws
   {
-    let url = genDir.appendingPathComponent("manifest.json")
+    try replaceInFile(genDir.appendingPathComponent("manifest.json"), of: target, with: replacement)
+  }
+
+  private func replaceInFile(_ url: URL, of target: String, with replacement: String) throws {
     let raw = try String(contentsOf: url, encoding: .utf8)
-    XCTAssertTrue(raw.contains(target), "manifest 置換対象が不在: \(target)")
+    XCTAssertTrue(raw.contains(target), "置換対象が不在 (\(url.lastPathComponent)): \(target)")
     try Data(raw.replacingOccurrences(of: target, with: replacement).utf8).write(to: url)
   }
 }

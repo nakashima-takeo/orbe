@@ -160,7 +160,11 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
         return XCTFail("expected unsafeManagedPath, got \(err)")
       }
     }
+    try assertConcurrentSwapAvoidsCorrupt()
+  }
 
+  @MainActor
+  private func assertConcurrentSwapAvoidsCorrupt() throws {
     let raceRoot = try freshRoot("race")
     let zip = HarnessTestZipBuilder.build([
       .file("bin/adapter", content: Data("#!/bin/sh\nexit 0\n".utf8), mode: 0o755)
@@ -177,15 +181,16 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(initial) }
 
     let corruptSeen = LockedBox<String?>(nil)
+    let readCount = LockedBox(0)
     let stop = LockedBox(false)
     let group = DispatchGroup()
     group.enter()
     DispatchQueue.global(qos: .userInitiated).async {
       defer { group.leave() }
       while !stop.get() {
-        if case .corrupt(let err) = HarnessAdapterPersistence.loadManagedAdapter(
-          for: .claude, in: raceRoot)
-        {
+        let lookup = HarnessAdapterPersistence.loadManagedAdapter(for: .claude, in: raceRoot)
+        readCount.mutate { $0 += 1 }
+        if case .corrupt(let err) = lookup {
           corruptSeen.set("\(err)")
           return
         }
@@ -195,17 +200,28 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
       stop.set(true)
       group.wait()
     }
+    func awaitReaderProgress(after base: Int, label: String) {
+      XCTAssertTrue(
+        waitUntil(10) { readCount.get() > base || corruptSeen.get() != nil }, label)
+    }
+    awaitReaderProgress(after: 0, label: "開始前に最低 1 回読取完了")
     for minor in 1...15 {
       if corruptSeen.get() != nil { break }
       let next = Support.makeBinaryEntry(kind: .claude, version: "1.\(minor).0", sha256: sha)
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.update(using: next) }
+      awaitReaderProgress(after: readCount.get(), label: "update \(minor) 後の読取完了")
     }
     if corruptSeen.get() == nil {
+      _ = try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) }
+      awaitReaderProgress(after: readCount.get(), label: "uninstall 後の読取完了")
+      _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(initial) }
+      awaitReaderProgress(after: readCount.get(), label: "再 install 後の読取完了")
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) }
     }
     stop.set(true)
     group.wait()
-    XCTAssertNil(corruptSeen.get(), "既導入状態の並行更新・削除で .corrupt 誤報が出てはならない")
+    XCTAssertGreaterThan(readCount.get(), 15, "並行読取が空振りしていないこと")
+    XCTAssertNil(corruptSeen.get(), "並行更新・削除・再導入で .corrupt 誤報が出てはならない")
   }
 
   func freshRoot(_ name: String) throws -> HarnessAdapterPersistence.RootLocation {

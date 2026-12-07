@@ -110,7 +110,7 @@ extension HarnessAdapterManagerTests {
       "agy/versions/\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: agyStale, withIntermediateDirectories: true)
     try Data("{broken".utf8).write(
-      atPathIfNeeded: adaptersDir.appendingPathComponent("agy/current.json"))
+      to: adaptersDir.appendingPathComponent("agy/current.json"), options: .atomic)
 
     inUseKinds.set([.claude])
     HarnessEngineTestSupport.awaitMainVoid { await manager.pruneUnusedGenerations() }
@@ -128,18 +128,10 @@ extension HarnessAdapterManagerTests {
     XCTAssertEqual(try versionNames(for: .claude, in: adaptersDir), [claudeActive])
     XCTAssertEqual(stateChanges, 0)
 
-    // prune 開始直後に同一 kind の install を開始しても .operationInProgress にならず合流して成功する
-    let extraStale = adaptersDir.appendingPathComponent(
-      "claude/versions/\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: extraStale, withIntermediateDirectories: true)
-    let pruneTask = Task { @MainActor in await manager.pruneUnusedGenerations(for: [.claude]) }
-    let e2 = Support.makeBinaryEntry(
-      kind: .claude, version: "2.0.0", archiveURL: "https://example.com/v2.zip",
-      sha256: Support.sha256Hex(v2Zip))
-    let installed = try HarnessEngineTestSupport.awaitMain { try await manager.install(e2) }
-    XCTAssertEqual(installed.version, HarnessSemVer(major: 2, minor: 0, patch: 0))
-    HarnessEngineTestSupport.awaitMainVoid { await pruneTask.value }
-    XCTAssertEqual(try versionNames(for: .claude, in: adaptersDir).count, 1)
+    // prune 実行中（activePrunes 登録後の 2 回目 isKindInUse）に公開スロット非占有を確認し、
+    // 同一 kind の install を enqueue して .operationInProgress にならず合流成功することを決定論的に検証する。
+    try assertPruneDoesNotOccupyPublicSlotAndJoinsInstall(
+      adaptersDir: adaptersDir, v2Zip: v2Zip)
   }
 
   /// `install` / `update` の状態別許可表（ダウングレード拒否・同版新世代再導入・破損および
@@ -292,15 +284,9 @@ extension HarnessAdapterManagerTests {
       }, ".tar.gz 展開完了時は確定総数が通知される")
   }
 
-  private func versionNames(for kind: HarnessAgentKind, in adaptersDir: URL) throws -> [String] {
+  func versionNames(for kind: HarnessAgentKind, in adaptersDir: URL) throws -> [String] {
     let dir = adaptersDir.appendingPathComponent("\(kind.rawValue)/versions", isDirectory: true)
     guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
     return try FileManager.default.contentsOfDirectory(atPath: dir.path)
-  }
-}
-
-private extension Data {
-  func write(atPathIfNeeded url: URL) throws {
-    try write(to: url, options: .atomic)
   }
 }
