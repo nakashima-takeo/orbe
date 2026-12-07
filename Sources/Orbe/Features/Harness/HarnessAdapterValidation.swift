@@ -55,13 +55,28 @@ enum HarnessAdapterURLPolicy {
     return HarnessTextSanitizer.sanitizeTitle(redacted, limit: limit)
   }
 
-  static func validateZipArchiveURL(_ raw: String) throws -> URL {
+  static func validateArchiveURL(_ raw: String) throws -> (url: URL, format: HarnessArchiveFormat) {
     let url = try validateHTTPSString(raw)
-    guard url.pathExtension.lowercased() == "zip" else {
-      throw HarnessAdapterError.invalidRegistryFormat(
-        "archive は .zip 形式である必要があります: \(redactForError(raw))")
+    guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
+      throw HarnessAdapterError.insecureURL(redactForError(raw))
     }
-    return url
+    let pathBytes = Array(components.percentEncodedPath.utf8)
+    guard pathBytes.last != 0x2F else {
+      throw HarnessAdapterError.invalidRegistryFormat(
+        "archive URL の末尾にスラッシュを含めることはできません: \(redactForError(raw))")
+    }
+    let segmentStart = pathBytes.lastIndex(of: 0x2F).map { $0 + 1 } ?? 0
+    let lowerSegment = pathBytes[segmentStart...].map { byte -> UInt8 in
+      (0x41...0x5A).contains(byte) ? (byte + 0x20) : byte
+    }
+    if lowerSegment.count > 7, lowerSegment.suffix(7).elementsEqual(".tar.gz".utf8) {
+      return (url, .tarGz)
+    }
+    if lowerSegment.count > 4, lowerSegment.suffix(4).elementsEqual(".zip".utf8) {
+      return (url, .zip)
+    }
+    throw HarnessAdapterError.invalidRegistryFormat(
+      "archive は .zip または .tar.gz 形式である必要があります: \(redactForError(raw))")
   }
 
   private static func firstSchemeSeparatorIndex(in bytes: [UInt8]) -> Int? {

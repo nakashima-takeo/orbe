@@ -11,7 +11,6 @@ enum HarnessTestZipBuilder {
     var flags: UInt16 = 0
     var hostOS: UInt8 = 3
     var posixMode: UInt16 = 0o100644
-    var dosAttributes: UInt32 = 0
     var useZip64Extra = false
     var lfhNameOverride: Data?
     var lfhMethodOverride: UInt16?
@@ -201,7 +200,7 @@ enum HarnessTestZipBuilder {
       appendUInt64LE(&extra, meta.comp)
       appendUInt64LE(&extra, meta.offset)
     }
-    let extAttr = (UInt32(item.posixMode) << 16) | (item.dosAttributes & 0xFFFF)
+    let extAttr = UInt32(item.posixMode) << 16
     appendUInt32LE(&data, 0x0201_4B50)
     appendUInt16LE(&data, (UInt16(item.hostOS) << 8) | (item.useZip64Extra ? 45 : 20))
     appendUInt16LE(&data, item.useZip64Extra ? 45 : 20)

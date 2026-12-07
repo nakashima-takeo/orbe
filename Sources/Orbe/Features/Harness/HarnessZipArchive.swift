@@ -3,46 +3,10 @@ import Foundation
 
 /// ZIP / ZIP64 の EOCD・Central Directory 解析と Pass 1 全件検証。
 struct HarnessZipArchive: Sendable {
-  struct Limits: Equatable, Sendable {
-    let maxEntries: Int
-    let maxEntryUncompressedBytes: UInt64
-    let maxTotalUncompressedBytes: UInt64
-    let maxPathBytes: Int
-    let maxPathDepth: Int
-    let maxSymlinkTargetBytes: Int
-    let maxSymlinkHops: Int
-
-    static let `default` = Limits()
-
-    init(
-      maxEntries: Int = 50_000,
-      maxEntryUncompressedBytes: UInt64 = 1 << 30,
-      maxTotalUncompressedBytes: UInt64 = 2 << 30,
-      maxPathBytes: Int = 1_024,
-      maxPathDepth: Int = 64,
-      maxSymlinkTargetBytes: Int = 1_024,
-      maxSymlinkHops: Int = 16
-    ) {
-      self.maxEntries = maxEntries
-      self.maxEntryUncompressedBytes = maxEntryUncompressedBytes
-      self.maxTotalUncompressedBytes = maxTotalUncompressedBytes
-      self.maxPathBytes = maxPathBytes
-      self.maxPathDepth = maxPathDepth
-      self.maxSymlinkTargetBytes = maxSymlinkTargetBytes
-      self.maxSymlinkHops = maxSymlinkHops
-    }
-  }
-
-  enum EntryKind: Equatable, Sendable {
-    case directory
-    case regularFile
-    case symlink
-  }
-
   struct Entry: Equatable, Sendable {
     let rawNameBytes: Data
     let components: [String]
-    let kind: EntryKind
+    let kind: HarnessArchiveEntryKind
     let compressionMethod: UInt16
     let generalPurposeFlags: UInt16
     let crc32: UInt32
@@ -75,10 +39,10 @@ struct HarnessZipArchive: Sendable {
 
   let fileSize: UInt64
   let centralDirectoryOffset: UInt64
-  let centralDirectorySize: UInt64
   let entries: [Entry]
 
-  static func parse(fd: Int32, limits: Limits = .default) throws -> HarnessZipArchive {
+  static func parse(fd: Int32, limits: HarnessArchiveLimits = .default) throws -> HarnessZipArchive
+  {
     var st = stat()
     guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size >= 0 else {
       throw HarnessAdapterError.invalidArchive("ZIP ファイルの属性が不正です")
@@ -90,7 +54,6 @@ struct HarnessZipArchive: Sendable {
     return HarnessZipArchive(
       fileSize: fileSize,
       centralDirectoryOffset: directory.offset,
-      centralDirectorySize: directory.size,
       entries: entries
     )
   }
@@ -128,14 +91,16 @@ struct HarnessZipArchive: Sendable {
   }
 
   static func readUInt16LE(_ data: Data, at offset: Int) -> UInt16 {
-    UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    let index = data.startIndex + offset
+    return UInt16(data[index]) | (UInt16(data[index + 1]) << 8)
   }
 
   static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
-    UInt32(data[offset])
-      | (UInt32(data[offset + 1]) << 8)
-      | (UInt32(data[offset + 2]) << 16)
-      | (UInt32(data[offset + 3]) << 24)
+    let index = data.startIndex + offset
+    return UInt32(data[index])
+      | (UInt32(data[index + 1]) << 8)
+      | (UInt32(data[index + 2]) << 16)
+      | (UInt32(data[index + 3]) << 24)
   }
 
   static func readUInt64LE(_ data: Data, at offset: Int) -> UInt64 {
@@ -203,7 +168,7 @@ private extension HarnessZipArchive {
   static func locateCentralDirectory(
     fd: Int32,
     fileSize: UInt64,
-    limits: Limits
+    limits: HarnessArchiveLimits
   ) throws -> DirectoryLocation {
     let eocd = try findEOCD(fd: fd, fileSize: fileSize)
     let resolved = try resolveEOCD(eocd, fd: fd, fileSize: fileSize)
@@ -328,7 +293,10 @@ private extension HarnessZipArchive {
       let len = Int(readUInt16LE(extra, at: pos + 2))
       pos += 4
       guard pos + len <= extra.count else { return nil }
-      if id == headerID { return Data(extra[pos..<(pos + len)]) }
+      if id == headerID {
+        let start = extra.startIndex + pos
+        return extra[start..<(start + len)]
+      }
       pos += len
     }
     return nil

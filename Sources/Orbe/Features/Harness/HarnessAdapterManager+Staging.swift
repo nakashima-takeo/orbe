@@ -128,14 +128,14 @@ extension HarnessAdapterManager {
     guard bin.platform == targetPlatform else {
       throw HarnessAdapterError.unsupportedPlatform(bin.platform)
     }
-    let archiveURL = try HarnessAdapterURLPolicy.validateZipArchiveURL(
+    let (archiveURL, format) = try HarnessAdapterURLPolicy.validateArchiveURL(
       bin.archiveURL.absoluteString)
     let normalizedSHA = try HarnessAdapterIntegrity.normalizeSHA256(bin.sha256)
     let normalizedCmd = try HarnessAdapterPathValidator.normalizeRelativePathString(bin.cmd)
     let args = try HarnessAdapterEnvValidator.validateArguments(bin.args)
     let env = try HarnessAdapterEnvValidator.validate(bin.env)
 
-    let downloadURL = job.jobDir.appendingPathComponent("download.zip")
+    let downloadURL = job.jobDir.appendingPathComponent(format.stagingFileName)
     let dlThrottle = ProgressThrottle()
     await emitter.emitBoundary(.downloading(bytesReceived: 0, totalBytes: nil))
     let totalBytes = try await deps.transport.downloadFile(
@@ -156,12 +156,13 @@ extension HarnessAdapterManager {
 
     try Task.checkCancellation()
     let extractThrottle = ProgressThrottle()
-    let totalEntries = try HarnessZipExtractor.extract(
+    let totalEntries = try HarnessArchiveExtractor.extract(
       archiveURL: downloadURL,
+      format: format,
       to: job.payloadDir,
-      limits: deps.zipLimits
+      limits: deps.archiveLimits
     ) { processed, total in
-      if extractThrottle.shouldEmit(current: Int64(processed), total: Int64(total)) {
+      if extractThrottle.shouldEmit(current: Int64(processed), total: total.map(Int64.init)) {
         emitter.emitChunk(.extracting(entriesProcessed: processed, totalEntries: total))
       }
     }

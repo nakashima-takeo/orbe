@@ -60,6 +60,19 @@ struct HarnessSemVer: Equatable, Hashable, Comparable, Codable, CustomStringConv
   }
 }
 
+/// `binary` 配布でサポートするアーカイブ形式。
+enum HarnessArchiveFormat: Equatable, Sendable {
+  case zip
+  case tarGz
+
+  var stagingFileName: String {
+    switch self {
+    case .zip: "download.zip"
+    case .tarGz: "download.tar.gz"
+    }
+  }
+}
+
 /// `npx` 配布アダプタの起動ランタイム種別。
 enum HarnessNPXRuntime: String, Equatable, Codable, Sendable {
   case node
@@ -290,7 +303,7 @@ struct HarnessAdapterProgress: Equatable, Sendable {
   enum Phase: Equatable, Sendable {
     case downloading(bytesReceived: Int64, totalBytes: Int64?)
     case verifying
-    case extracting(entriesProcessed: Int, totalEntries: Int)
+    case extracting(entriesProcessed: Int, totalEntries: Int?)
     case installingPackage
     case activating
     case removing
@@ -309,8 +322,10 @@ struct HarnessAdapterProgress: Equatable, Sendable {
       switch (previous, self) {
       case (.downloading(let oldBytes, _), .downloading(let newBytes, _)):
         return newBytes >= oldBytes
-      case (.extracting(let oldDone, _), .extracting(let newDone, _)):
-        return newDone >= oldDone
+      case (.extracting(let oldDone, let oldTotal), .extracting(let newDone, let newTotal)):
+        if newDone > oldDone { return true }
+        if newDone == oldDone { return oldTotal == nil && newTotal != nil }
+        return false
       default:
         return orderRank > previous.orderRank
       }

@@ -64,7 +64,7 @@ final class HarnessZipExtractorTests: OrbeTestCase {
   private struct ZipCase {
     let label: String
     let data: Data
-    var limits: HarnessZipArchive.Limits = .default
+    var limits: HarnessArchiveLimits = .default
   }
 
   /// Pass 1 がマルチディスク・暗号化・未対応圧縮・特殊ファイル・非 UTF-8・パス脱出・
@@ -223,7 +223,7 @@ final class HarnessZipExtractorTests: OrbeTestCase {
   private func extractToFreshDir(
     _ zipData: Data,
     name: String,
-    limits: HarnessZipArchive.Limits = .default
+    limits: HarnessArchiveLimits = .default
   ) throws -> URL {
     let zipURL = TestScratch.caseDir.appendingPathComponent("\(name).zip")
     let dest = TestScratch.caseDir.appendingPathComponent("out-\(name)", isDirectory: true)

@@ -14,7 +14,7 @@ final class HarnessAdapterManager {
     let targetPlatform: String?
     let maxRegistryBytes: Int64
     let maxDownloadBytes: Int64
-    let zipLimits: HarnessZipArchive.Limits
+    let archiveLimits: HarnessArchiveLimits
     let now: @Sendable () -> Date
   }
 
@@ -64,7 +64,7 @@ final class HarnessAdapterManager {
     targetPlatform: String? = HarnessRegistryClient.defaultTargetPlatform,
     maxRegistryBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDataBytes,
     maxDownloadBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDownloadBytes,
-    zipLimits: HarnessZipArchive.Limits = .default,
+    archiveLimits: HarnessArchiveLimits = .default,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.deps = Dependencies(
@@ -77,7 +77,7 @@ final class HarnessAdapterManager {
       targetPlatform: targetPlatform,
       maxRegistryBytes: maxRegistryBytes,
       maxDownloadBytes: maxDownloadBytes,
-      zipLimits: zipLimits,
+      archiveLimits: archiveLimits,
       now: now
     )
   }

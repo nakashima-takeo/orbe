@@ -28,21 +28,6 @@ extension HarnessZipExtractor {
     }
   }
 
-  static func writeAll(_ chunk: UnsafeBufferPointer<UInt8>, to fd: Int32) throws {
-    guard let base = chunk.baseAddress else { return }
-    var offset = 0
-    while offset < chunk.count {
-      let written = Darwin.write(fd, base.advanced(by: offset), chunk.count - offset)
-      if written > 0 {
-        offset += written
-        continue
-      }
-      if written < 0, errno == EINTR { continue }
-      throw HarnessAdapterError.ioFailure(
-        "ZIP 展開中の書込に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-  }
-
   private static func validateLocalFileHeader(
     entry: HarnessZipArchive.Entry,
     context: Context
@@ -229,7 +214,7 @@ extension HarnessZipExtractor {
   private static func accountBytes(
     _ delta: UInt64,
     entry: HarnessZipArchive.Entry,
-    limits: HarnessZipArchive.Limits,
+    limits: HarnessArchiveLimits,
     entryOut: inout UInt64,
     totalDecompressed: inout UInt64
   ) throws {
@@ -238,11 +223,8 @@ extension HarnessZipExtractor {
     else {
       throw HarnessAdapterError.invalidArchive("単体エントリの展開サイズが宣言値または上限を超えています")
     }
-    let (nextTotal, tOv) = totalDecompressed.addingReportingOverflow(delta)
-    guard !tOv, nextTotal <= limits.maxTotalUncompressedBytes else {
-      throw HarnessAdapterError.invalidArchive("累積展開サイズが上限を超えています")
-    }
+    try HarnessArchiveExtractor.accountTotalBytes(
+      delta, maxTotal: limits.maxTotalUncompressedBytes, total: &totalDecompressed)
     entryOut = nextEntry
-    totalDecompressed = nextTotal
   }
 }

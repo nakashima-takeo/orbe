@@ -188,7 +188,10 @@ final class HarnessRegistryClientTests: OrbeTestCase {
         "資格情報付き",
         wrap(binaryObject(archive: "https://u:p@e.com/a.zip", sha: lowerSHA, cmd: "a"))
       ),
-      ("zip 以外", wrap(binaryObject(archive: "https://e.com/a.tar.gz", sha: lowerSHA, cmd: "a"))),
+      (
+        "zip/tar.gz 以外",
+        wrap(binaryObject(archive: "https://e.com/a.tar.bz2", sha: lowerSHA, cmd: "a"))
+      ),
       ("cmd 脱出", wrap(binaryObject(archive: "https://e.com/a.zip", sha: lowerSHA, cmd: "../a"))),
       (
         "禁止 env DYLD_",

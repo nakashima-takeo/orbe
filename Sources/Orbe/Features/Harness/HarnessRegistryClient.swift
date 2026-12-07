@@ -175,7 +175,7 @@ struct HarnessRegistryClient: Sendable {
     guard case .string(let rawArchive) = obj["archive"] else {
       throw HarnessAdapterError.invalidRegistryFormat("binary.archive が欠落または文字列ではありません")
     }
-    let archiveURL = try HarnessAdapterURLPolicy.validateZipArchiveURL(rawArchive)
+    let (archiveURL, _) = try HarnessAdapterURLPolicy.validateArchiveURL(rawArchive)
 
     guard case .string(let rawSHA) = obj["sha256"] else {
       throw HarnessAdapterError.invalidChecksum("binary.sha256 が欠落または文字列ではありません")

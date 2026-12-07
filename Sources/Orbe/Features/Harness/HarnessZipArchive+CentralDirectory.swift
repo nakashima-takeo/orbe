@@ -21,14 +21,13 @@ extension HarnessZipArchive {
     fd: Int32,
     fileSize: UInt64,
     directory: DirectoryLocation,
-    limits: Limits
+    limits: HarnessArchiveLimits
   ) throws -> [Entry] {
     let cdEnd = directory.offset + directory.size
     var cursor = directory.offset
     var entries: [Entry] = []
     entries.reserveCapacity(Int(min(directory.totalEntries, 1_024)))
-    var seenKind: [String: EntryKind] = [:]
-    var symlinkKeys: Set<String> = []
+    var pathTable = HarnessArchivePathTable()
     var declaredTotalUncompressed: UInt64 = 0
 
     for _ in 0..<directory.totalEntries {
@@ -53,21 +52,15 @@ extension HarnessZipArchive {
       }
       declaredTotalUncompressed = nextTotal
 
-      let folded = foldKey(entry.components)
-      if let existing = seenKind[folded] {
-        if existing == .directory, entry.kind == .directory { continue }
-        throw HarnessAdapterError.invalidArchive(
-          "ZIP 内に重複または種別衝突するパスがあります: \(entry.components.joined(separator: "/"))")
+      guard try pathTable.register(components: entry.components, kind: entry.kind) else {
+        continue
       }
-      seenKind[folded] = entry.kind
-      if entry.kind == .symlink { symlinkKeys.insert(folded) }
       entries.append(entry)
     }
 
     guard cursor == cdEnd else {
       throw HarnessAdapterError.invalidArchive("Central Directory に余剰データがあります")
     }
-    try validateAncestorConflicts(entries: entries, seenKind: seenKind, symlinkKeys: symlinkKeys)
     return entries
   }
 
@@ -102,7 +95,7 @@ extension HarnessZipArchive {
     nameBytes: Data,
     extraBytes: Data,
     cdOffset: UInt64,
-    limits: Limits
+    limits: HarnessArchiveLimits
   ) throws -> Entry? {
     guard (raw.flags & 0x0001) == 0, (raw.flags & 0x0040) == 0 else {
       throw HarnessAdapterError.invalidArchive("暗号化 ZIP エントリは非対応です")
@@ -129,7 +122,7 @@ extension HarnessZipArchive {
     }
 
     let classified = try classifyEntry(
-      raw: raw, hasTrailingSlash: fileName.hasSuffix("/"),
+      raw: raw, hasTrailingSlash: nameBytes.last == 0x2F,
       uncompressedSize: sizes.uncompressedSize, limits: limits)
     let components = try HarnessAdapterPathValidator.normalizeRelativePath(
       fileName,
@@ -157,8 +150,8 @@ extension HarnessZipArchive {
     raw: RawCDHeader,
     hasTrailingSlash: Bool,
     uncompressedSize: UInt64,
-    limits: Limits
-  ) throws -> (kind: EntryKind, permissions: mode_t?) {
+    limits: HarnessArchiveLimits
+  ) throws -> (kind: HarnessArchiveEntryKind, permissions: mode_t?) {
     if raw.hostOS == 3 || raw.hostOS == 19 {
       let posix = mode_t((raw.externalAttr >> 16) & 0xFFFF)
       let fileType = posix & S_IFMT
@@ -198,31 +191,6 @@ extension HarnessZipArchive {
       return (.directory, nil)
     }
     return (.regularFile, nil)
-  }
-
-  private static func validateAncestorConflicts(
-    entries: [Entry],
-    seenKind: [String: EntryKind],
-    symlinkKeys: Set<String>
-  ) throws {
-    for entry in entries where entry.components.count > 1 {
-      var prefix: [String] = []
-      prefix.reserveCapacity(entry.components.count - 1)
-      for comp in entry.components.dropLast() {
-        prefix.append(comp.lowercased())
-        let key = prefix.joined(separator: "/")
-        if symlinkKeys.contains(key) {
-          throw HarnessAdapterError.invalidArchive("シンボリックリンク配下へのエントリは禁止されています: \(key)")
-        }
-        if seenKind[key] == .regularFile {
-          throw HarnessAdapterError.invalidArchive("ファイルと同名の親ディレクトリが衝突しています: \(key)")
-        }
-      }
-    }
-  }
-
-  private static func foldKey(_ components: [String]) -> String {
-    components.map { $0.lowercased() }.joined(separator: "/")
   }
 
   private static func readCDSlice(
