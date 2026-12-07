@@ -186,4 +186,10 @@ final class HarnessFileConfinementTests: OrbeTestCase {
     defer { close(fd) }
     return try HarnessFileConfinement.readRepositorySkill(skillsDirFd: fd, directoryName: name)
   }
+
+  func openDirFd(_ url: URL) -> Int32 {
+    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    XCTAssertGreaterThanOrEqual(fd, 0)
+    return fd
+  }
 }

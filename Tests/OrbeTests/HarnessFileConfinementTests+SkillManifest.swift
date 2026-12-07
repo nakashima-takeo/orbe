@@ -157,6 +157,172 @@ extension HarnessFileConfinementTests {
     assertFailure(try readSkill(in: skills, name: "big-skill"), .skillTooLarge)
   }
 
+  private struct SkillFailureCase {
+    let name: String
+    let expected: HarnessFileConfinement.Failure
+    let setup: (URL) throws -> Void
+  }
+
+  /// スキルルート・付属 symlink・`SKILL.md`（通常／symlink）の脱出・種別不正・壊れ・
+  /// 40/41 ホップ境界を拒否する。
+  func testReadRepositorySkillRejectsRootAndNestedEscapesAndInvalidTargets() throws {
+    let skills = TestScratch.caseDir.appendingPathComponent("skill-invalid", isDirectory: true)
+    let sibling = try makeSkill(in: skills, name: "sibling", body: "secret")
+    let outside = sibling.appendingPathComponent("secret.txt")
+    try Data("secret".utf8).write(to: outside)
+
+    try link(at: skills.appendingPathComponent("root-link"), to: "sibling")
+    try Data("file".utf8).write(to: skills.appendingPathComponent("root-file"))
+    assertFailure(try readSkill(in: skills, name: "root-link"), .symlinkRejected)
+    assertFailure(try readSkill(in: skills, name: "root-file"), .unsupportedFileType)
+
+    let auxCases: [SkillFailureCase] = [
+      .init(name: "aux-sibling", expected: .symlinkEscape) {
+        try self.link(at: $0.appendingPathComponent("x"), to: "../sibling/secret.txt")
+      },
+      .init(name: "aux-abs", expected: .symlinkEscape) {
+        try self.link(at: $0.appendingPathComponent("x"), to: outside.path)
+      },
+      .init(name: "aux-broken", expected: .brokenSymlink) {
+        try self.link(at: $0.appendingPathComponent("x"), to: "missing")
+      },
+      .init(name: "aux-fifo", expected: .unsupportedFileType) {
+        XCTAssertEqual(mkfifo($0.appendingPathComponent("p").path, 0o600), 0)
+        try self.link(at: $0.appendingPathComponent("x"), to: "p")
+      },
+    ]
+    for item in auxCases {
+      try item.setup(try makeSkill(in: skills, name: item.name))
+      assertFailure(try readSkill(in: skills, name: item.name), item.expected)
+    }
+
+    try assertSkillMarkdownInvalidTargets(in: skills, outside: outside)
+    try assertSkillSymlinkHopBoundaries(in: skills)
+  }
+
+  private func assertSkillMarkdownInvalidTargets(in skills: URL, outside: URL) throws {
+    let mdCases: [SkillFailureCase] = [
+      .init(name: "md-dir", expected: .notARegularFile) {
+        try FileManager.default.createDirectory(
+          at: $0.appendingPathComponent("SKILL.md"), withIntermediateDirectories: true)
+      },
+      .init(name: "md-fifo", expected: .unsupportedFileType) {
+        XCTAssertEqual(mkfifo($0.appendingPathComponent("SKILL.md").path, 0o600), 0)
+      },
+      .init(name: "md-link-sib", expected: .symlinkEscape) {
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: "../sibling/SKILL.md")
+      },
+      .init(name: "md-link-abs", expected: .symlinkEscape) {
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: outside.path)
+      },
+      .init(name: "md-link-broken", expected: .brokenSymlink) {
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: "missing.md")
+      },
+      .init(name: "md-link-dir", expected: .notARegularFile) {
+        try FileManager.default.createDirectory(
+          at: $0.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: "sub")
+      },
+      .init(name: "md-link-fifo", expected: .unsupportedFileType) {
+        XCTAssertEqual(mkfifo($0.appendingPathComponent("pipe").path, 0o600), 0)
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: "pipe")
+      },
+      .init(name: "md-link-self", expected: .symlinkLoop) {
+        try self.link(at: $0.appendingPathComponent("SKILL.md"), to: "SKILL.md")
+      },
+    ]
+    for item in mdCases {
+      let dir = skills.appendingPathComponent(item.name, isDirectory: true)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      try item.setup(dir)
+      assertFailure(try readSkill(in: skills, name: item.name), item.expected)
+    }
+
+    let bigDir = skills.appendingPathComponent("md-link-big", isDirectory: true)
+    try FileManager.default.createDirectory(at: bigDir, withIntermediateDirectories: true)
+    let overSize = HarnessFileConfinement.Limits.maxMarkdownBytes + 1
+    try Data(count: overSize).write(to: bigDir.appendingPathComponent("real.md"))
+    try link(at: bigDir.appendingPathComponent("SKILL.md"), to: "real.md")
+    let fd = openDirFd(skills)
+    defer { close(fd) }
+    var budget = overSize - 1
+    assertFailure(
+      try HarnessFileConfinement.readRepositorySkill(
+        skillsDirFd: fd, directoryName: "md-link-big", remainingBudget: &budget),
+      .fileTooLarge)
+    XCTAssertLessThan(budget, 0, "symlink SKILL.md 超過時も単一ストリーム読込分を予算から減算する")
+  }
+
+  private func assertSkillSymlinkHopBoundaries(in skills: URL) throws {
+    let okMd = skills.appendingPathComponent("md-h40", isDirectory: true)
+    try FileManager.default.createDirectory(at: okMd, withIntermediateDirectories: true)
+    try Data("ok".utf8).write(to: okMd.appendingPathComponent("h0"))
+    for step in 1...40 {
+      try link(at: okMd.appendingPathComponent("h\(step)"), to: "h\(step - 1)")
+    }
+    try link(at: okMd.appendingPathComponent("SKILL.md"), to: "h39")
+    XCTAssertEqual(try readSkill(in: skills, name: "md-h40").skillMarkdownData, Data("ok".utf8))
+    try FileManager.default.removeItem(at: okMd.appendingPathComponent("SKILL.md"))
+    try link(at: okMd.appendingPathComponent("SKILL.md"), to: "h40")
+    assertFailure(try readSkill(in: skills, name: "md-h40"), .symlinkLoop)
+
+    let auxHop = try makeSkill(in: skills, name: "aux-hop")
+    try Data("ok".utf8).write(to: auxHop.appendingPathComponent("h0"))
+    for step in 1...40 {
+      try link(at: auxHop.appendingPathComponent("h\(step)"), to: "h\(step - 1)")
+    }
+    try link(at: auxHop.appendingPathComponent("a"), to: "h39")
+    _ = try readSkill(in: skills, name: "aux-hop")
+    try FileManager.default.removeItem(at: auxHop.appendingPathComponent("a"))
+    try link(at: auxHop.appendingPathComponent("a"), to: "h40")
+    assertFailure(try readSkill(in: skills, name: "aux-hop"), .symlinkLoop)
+  }
+
+  /// 先頭 UTF-8 BOM 名（`\u{FEFF}..`）の脱出防止、`SKILL.md` symlink の経由ディレクトリ／中間リンク／
+  /// ケース違い照合、ハードリンク＋ケース違い fail-closed、および層バイト予算減算を守る。
+  func testReadRepositorySkillPreservesBomNamesTracesSymlinksAndTracksBudget() throws {
+    let skills = TestScratch.caseDir.appendingPathComponent("skill-bom-trace", isDirectory: true)
+    try FileManager.default.createDirectory(at: skills, withIntermediateDirectories: true)
+    try Data("parent-secret".utf8).write(to: skills.appendingPathComponent("secret.txt"))
+
+    let bomSkill = try makeSkill(in: skills, name: "bom-dir", body: "bom-ok")
+    let bomDotDot = bomSkill.appendingPathComponent("\u{FEFF}..", isDirectory: true)
+    try FileManager.default.createDirectory(at: bomDotDot, withIntermediateDirectories: true)
+    try Data("inside".utf8).write(to: bomDotDot.appendingPathComponent("note.txt"))
+    XCTAssertEqual(
+      try readSkill(in: skills, name: "bom-dir").skillMarkdownData, Data("bom-ok".utf8))
+    try link(at: bomSkill.appendingPathComponent("bom-link"), to: "\u{FEFF}../secret.txt")
+    assertFailure(try readSkill(in: skills, name: "bom-dir"), .brokenSymlink)
+
+    let traced = skills.appendingPathComponent("traced", isDirectory: true)
+    let dirB = traced.appendingPathComponent("a/b", isDirectory: true)
+    let dirC = traced.appendingPathComponent("a/c", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dirC, withIntermediateDirectories: true)
+    try Data("via-pop".utf8).write(to: dirC.appendingPathComponent("main.md"))
+    try link(at: traced.appendingPathComponent("mid"), to: "a/b/../c/MAIN.md")
+    try link(at: traced.appendingPathComponent("SKILL.md"), to: "mid")
+    let tracedResult = try readSkill(in: skills, name: "traced")
+    XCTAssertEqual(tracedResult.skillMarkdownData, Data("via-pop".utf8))
+
+    let ambiguous = skills.appendingPathComponent("ambig-hl", isDirectory: true)
+    try FileManager.default.createDirectory(at: ambiguous, withIntermediateDirectories: true)
+    let alias1 = ambiguous.appendingPathComponent("alias1.md")
+    try Data("hl".utf8).write(to: alias1)
+    XCTAssertEqual(Darwin.link(alias1.path, ambiguous.appendingPathComponent("alias2.md").path), 0)
+    try link(at: ambiguous.appendingPathComponent("SKILL.md"), to: "ALIAS1.md")
+    assertFailure(try readSkill(in: skills, name: "ambig-hl"), .unreadable)
+
+    let fd = openDirFd(skills)
+    defer { close(fd) }
+    var budget = 2
+    XCTAssertThrowsError(
+      try HarnessFileConfinement.readRepositorySkill(
+        skillsDirFd: fd, directoryName: "traced", remainingBudget: &budget)
+    ) { XCTAssertTrue($0 is HarnessFileConfinement.LayerBudgetExceeded) }
+    XCTAssertLessThan(budget, 0)
+  }
+
   private func makeSkill(in skillsDir: URL, name: String, body: String = "body") throws -> URL {
     let dir = skillsDir.appendingPathComponent(name, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
