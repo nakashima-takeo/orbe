@@ -5,6 +5,7 @@ import OrbeEditorCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
   enum TerminationState: Equatable {
     case idle
+    case confirming
     case shuttingDown
     case readyToTerminate
   }
@@ -115,10 +116,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     switch terminationState {
     case .readyToTerminate:
       return .terminateNow
+    case .confirming:
+      return .terminateCancel
     case .shuttingDown:
       return .terminateLater
     case .idle:
-      guard confirmQuitIfNeeded(windowController: target) else { return .terminateCancel }
+      terminationState = .confirming
+      guard confirmQuitIfNeeded(windowController: target) else {
+        terminationState = .idle
+        return .terminateCancel
+      }
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
       guard let target, target.hasAnyLiveHarnessEntries else {

@@ -39,6 +39,7 @@ final class ControlServer {
   }
 
   func stop() {
+    target = nil
     queue.sync {
       acceptSource?.cancel()
       acceptSource = nil

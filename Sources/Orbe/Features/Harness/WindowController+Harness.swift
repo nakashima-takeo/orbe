@@ -126,7 +126,7 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
-    guard !body.isClosed else { return }
+    guard !body.isClosed, !isTerminatingHarness else { return }
     do {
       let saved = try harnessConversationStore.loadConversation(id: body.conversationId.uuidString)
       body.applySavedConversation(saved)
