@@ -126,33 +126,32 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
     newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) {
-    let rejection: HarnessAdapterError? = lock.withLock {
+    let allow: Bool = lock.withLock {
+      guard rejectionError == nil, !cancelled, !completed else { return false }
       redirectCount += 1
       if redirectCount > redirectLimit {
-        let error = HarnessAdapterError.tooManyRedirects(redirectLimit)
-        recordRejectionLocked(error)
-        return error
+        recordRejectionLocked(.tooManyRedirects(redirectLimit))
+        return false
       }
       guard let nextURL = request.url else {
-        let error = HarnessAdapterError.insecureURL("")
-        recordRejectionLocked(error)
-        return error
+        recordRejectionLocked(.insecureURL(""))
+        return false
       }
       do {
         _ = try HarnessAdapterURLPolicy.validateHTTPS(nextURL)
-        return nil
+        return true
       } catch let error as HarnessAdapterError {
         recordRejectionLocked(error)
-        return error
+        return false
       } catch {
         let wrapped = HarnessAdapterError.insecureURL(
           HarnessAdapterURLPolicy.redactForError(nextURL.absoluteString))
         recordRejectionLocked(wrapped)
-        return wrapped
+        return false
       }
     }
 
-    guard rejection == nil, let nextURL = request.url else {
+    guard allow, let nextURL = request.url else {
       task.cancel()
       completionHandler(nil)
       return
