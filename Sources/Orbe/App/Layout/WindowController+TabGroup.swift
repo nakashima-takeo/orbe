@@ -3,9 +3,14 @@ import AppKit
 /// 連（`TabGroup`）の寿命と、content の照合。連を作る・付け替える・畳むのはここだけで、キー K の連は「同じ workspace の
 /// キー K のタブの所属」で引く（表を持たない——連の隣接は `SessionStore` が保証する）。
 extension WindowController {
+  /// `ws` の中で連のキーが `key` のタブ（`excluding` を除く）のうち、左端のもの。無ければ nil。
+  func leadingTab(ofKey key: String, in ws: Workspace, excluding: TerminalTab? = nil) -> TerminalTab? {
+    ws.tabs.first { $0 !== excluding && $0.groupKey == key }
+  }
+
   /// `ws` の中で、`excluding` 以外のキー `key` のタブが属する連。無ければ nil。
   func group(forKey key: String, in ws: Workspace, excluding: TerminalTab? = nil) -> TabGroup? {
-    ws.tabs.first { $0 !== excluding && $0.groupKey == key }?.group
+    leadingTab(ofKey: key, in: ws, excluding: excluding)?.group
   }
 
   /// 新しく足すタブの所属: `ws` の中の `cwd` の根の連、無ければ新しい連。
