@@ -57,7 +57,6 @@ extension HarnessTarGzExtractor {
       let initRC = inflateInit2_(
         &stream, 16 + MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
       guard initRC == Z_OK else {
-        Darwin.close(opened)
         throw HarnessAdapterError.invalidArchive("zlib gzip 初期化に失敗しました（\(initRC)）")
       }
       self.streamInitialized = true
@@ -151,7 +150,7 @@ extension HarnessTarGzExtractor {
         try Task.checkCancellation()
         if inOffset == inCount {
           try refillInput(minimumBytes: 1)
-          if inCount == 0, fileEOF {
+          if inOffset == inCount, fileEOF {
             throw HarnessAdapterError.invalidArchive("gzip ストリームが途中で終了しています")
           }
         }
