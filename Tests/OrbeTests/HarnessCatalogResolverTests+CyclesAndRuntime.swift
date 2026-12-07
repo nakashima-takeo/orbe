@@ -146,7 +146,9 @@ extension HarnessCatalogResolverTests {
       input: input,
       config: config(trust: [.init(kind: .role, name: "worker", digest: Self.d1)])
     ).runtime
-    XCTAssertFalse(isAvailable(overridden.resolveRoleForResume(workerUser, callerRole: nil)))
+    XCTAssertEqual(
+      unavailableReason(overridden.resolveRoleForResume(workerUser, callerRole: nil)),
+      "役割「worker」は信頼済みリポジトリ定義で上書きされたため継続できません。")
     XCTAssertFalse(isAvailable(overridden.resolveRoleForResume(workerUser, callerRole: leadUser)))
     if case .skillUnavailable = overridden.resolveRoleForStart(
       name: "worker", skillName: "held-skill", callerRole: leadUser)
@@ -185,58 +187,9 @@ extension HarnessCatalogResolverTests {
       ])
   }
 
-  /// 層別 `RejectionIndex` が反対層の未信頼・不完全を誤報せず、保留継続と同名 2 層競合の理由を正しく出す。
-  func testRuntimeViewIsolatesLayerReasonsAndFormatsSourceConflicts() {
-    let leadRepo = HarnessRoleIdentity(name: "lead", source: .repository)
-    let workerUser = HarnessRoleIdentity(name: "worker", source: .user)
-    let workerRepo = HarnessRoleIdentity(name: "worker", source: .repository)
-    let goneUser = HarnessRoleIdentity(name: "gone", source: .user)
-
-    let rt = HarnessCatalogResolver.resolve(
-      input: .init(
-        repositoryTarget: Self.repoTarget,
-        userRoles: [rawRole("worker", source: .user)],
-        repositoryRoles: [
-          rawRole("lead", source: .repository, roles: ["worker", "gone"], digest: Self.d1),
-          rawRole("worker", source: .repository, digest: Self.d1),
-          rawRole("gone", source: .repository, digest: Self.d1),
-        ],
-        repositoryRolesIncomplete: true),
-      config: config(trust: [.init(kind: .role, name: "lead", digest: Self.d1)])
-    ).runtime
-
-    XCTAssertEqual(
-      unavailableReason(rt.resolveRoleForResume(goneUser, callerRole: nil)),
-      "ユーザー層の役割「gone」が見つかりません。", "反対層の未信頼・不完全を誤報しない")
-    XCTAssertEqual(
-      unavailableReason(rt.resolveRoleForResume(goneUser, callerRole: leadRepo)),
-      "ユーザー層の役割「gone」が見つかりません。", "削除済みユーザー役割にリポジトリ未信頼を誤報しない")
-    XCTAssertEqual(
-      unavailableReason(rt.resolveRoleForResume(workerUser, callerRole: leadRepo)),
-      "ユーザー層の役割「worker」は、リポジトリ定義が未信頼のため保留中であり継続できません。")
-    let repoConflict = unavailableReason(rt.resolveRoleForResume(workerRepo, callerRole: nil))
-    XCTAssertEqual(
-      repoConflict,
-      "リポジトリ層の役割「worker」は未信頼のため利用できません。ユーザー層定義への切り替えは禁止されています。")
-
-    let badUserRole = HarnessRawRoleEntry(
-      name: "worker", source: .user, filePath: "/tmp/u.md",
-      description: nil, body: nil, allowedSkills: [], allowedRoles: [],
-      digestSHA256: nil, diagnostics: [.error(.invalidSyntax, "bad")])
-    let userOverridden = HarnessCatalogResolver.resolve(
-      input: .init(
-        repositoryTarget: Self.repoTarget,
-        userRoles: [badUserRole],
-        repositoryRoles: [rawRole("worker", source: .repository, digest: Self.d1)]),
-      config: config(trust: [.init(kind: .role, name: "worker", digest: Self.d1)])
-    ).runtime
-    XCTAssertEqual(
-      unavailableReason(userOverridden.resolveRoleForResume(workerUser, callerRole: nil)),
-      "ユーザー層の役割「worker」は定義が不正なため利用できません。信頼済みリポジトリ定義で上書きされています。")
-  }
-
   /// 診断上限（64 件）では `annotatePotentialCycles` が空き時のみ警告追記し、
-  /// 64 件満杯でも `.error` 昇格・`validity` 反転しない一方、未知参照超過は `.invalid` 化する。
+  /// 64 件満杯でも `.error` 昇格・`validity` 反転しない一方、除外登録を維持して後続反復の循環を検出する。
+  /// 未知参照超過は `.invalid` 化する。
   func testDiagnosticCapKeepsPotentialCycleNonErrorAndCapsUnknownRefs() {
     let cap = HarnessFileConfinement.Limits.maxEntryDiagnostics
     let warn63 = (0..<(cap - 1)).map {
@@ -263,31 +216,47 @@ extension HarnessCatalogResolverTests {
         userRoles: [
           rawRole("u63", source: .user, roles: ["r63"]),
           rawRole("u64", source: .user, roles: ["r64"]),
+          // 1 周目で repo r64 が除外登録された後、2 周目で u-bridge -> user r64 -> r-hidden が露出する。
+          rawRole("r64", source: .user, roles: ["r-hidden"]),
+          rawRole("u-bridge", source: .user, roles: ["r64"]),
           rUnknown,
         ],
-        repositoryRoles: [r63, r64]),
+        repositoryRoles: [
+          r63,
+          r64,
+          rawRole("r-hidden", source: .repository, roles: ["u-bridge"], digest: Self.d1),
+        ]),
       config: .emptyAvailable)
-    let byName = Dictionary(uniqueKeysWithValues: catalog.full.roles.map { ($0.name, $0) })
+    let byId = Dictionary(uniqueKeysWithValues: catalog.full.roles.map { ($0.identity, $0) })
+    let repo63 = byId[.init(name: "r63", source: .repository)]
+    let repo64 = byId[.init(name: "r64", source: .repository)]
+    let repoHidden = byId[.init(name: "r-hidden", source: .repository)]
+    let userUnknown = byId[.init(name: "r-unk", source: .user)]
 
-    XCTAssertEqual(byName["r63"]?.validity, .valid)
-    XCTAssertEqual(byName["r63"]?.canTrust, true)
-    XCTAssertEqual(byName["r63"]?.diagnostics.count, cap)
-    if case .potentialRoleCycle = byName["r63"]?.diagnostics.last?.code {
+    XCTAssertEqual(repo63?.validity, .valid)
+    XCTAssertEqual(repo63?.canTrust, true)
+    XCTAssertEqual(repo63?.diagnostics.count, cap)
+    if case .potentialRoleCycle = repo63?.diagnostics.last?.code {
     } else {
       XCTFail("63 件時は 64 件目として potentialRoleCycle 警告を追記")
     }
 
-    XCTAssertEqual(byName["r64"]?.validity, .valid, "64 件満杯でも予測循環で invalid 化しない")
-    XCTAssertEqual(byName["r64"]?.canTrust, true)
-    XCTAssertEqual(byName["r64"]?.diagnostics.count, cap)
-    XCTAssertTrue(byName["r64"]?.diagnostics.allSatisfy { $0.severity == .warning } == true)
+    XCTAssertEqual(repo64?.validity, .valid, "64 件満杯でも予測循環で invalid 化しない")
+    XCTAssertEqual(repo64?.canTrust, true)
+    XCTAssertEqual(repo64?.diagnostics.count, cap)
+    XCTAssertTrue(repo64?.diagnostics.allSatisfy { $0.severity == .warning } == true)
+    XCTAssertEqual(
+      repoHidden?.diagnostics.map(\.code),
+      [.potentialRoleCycle(["r-hidden", "u-bridge", "r64", "r-hidden"])],
+      "64 件満杯の r64 も excludedUntrusted へ登録され 2 周目の裏循環を検出する")
 
-    XCTAssertEqual(byName["r-unk"]?.validity, .invalid)
-    XCTAssertEqual(byName["r-unk"]?.diagnostics.count, cap)
-    XCTAssertEqual(byName["r-unk"]?.diagnostics.last?.code, .diagnosticLimitExceeded)
+    XCTAssertEqual(userUnknown?.validity, .invalid)
+    XCTAssertEqual(userUnknown?.diagnostics.count, cap)
+    XCTAssertEqual(userUnknown?.diagnostics.last?.code, .diagnosticLimitExceeded)
   }
 
-  /// 合体 SCC（`a <-> b` と `b <-> c`）で各ノードへ自身を含む最短単純閉路が報告される。
+  /// 合体 SCC（長さ 2 同士・長さ 3 と長さ 2 の活性／予測循環）で
+  /// 先行ノードの長い閉路を押し付けず、各対象ノードへ自身を含む最短単純閉路を報告する。
   func testMergedSCCReportsShortestCycleContainingEachNode() {
     let figure8 = [
       rawRole("a", source: .user, roles: ["b"]),
@@ -301,16 +270,36 @@ extension HarnessCatalogResolverTests {
     XCTAssertEqual(activeByName["b"]?.diagnostics.first?.code, .roleCycle(["a", "b", "a"]))
     XCTAssertEqual(activeByName["c"]?.diagnostics.first?.code, .roleCycle(["c", "b", "c"]))
 
-    let repoFigure8 = [
-      rawRole("a", source: .repository, roles: ["b"], digest: Self.d1),
-      rawRole("b", source: .repository, roles: ["a", "c"], digest: Self.d1),
-      rawRole("c", source: .repository, roles: ["b"], digest: Self.d1),
+    // 長さ 3（a -> b -> c -> a）と長さ 2（b -> d -> b）の合体 SCC: b/d は長さ 2 を受ける。
+    let mixedLength = [
+      rawRole("a", source: .user, roles: ["b"]),
+      rawRole("b", source: .user, roles: ["c", "d"]),
+      rawRole("c", source: .user, roles: ["a"]),
+      rawRole("d", source: .user, roles: ["b"]),
     ]
+    let mixedRes = HarnessCatalogResolver.resolve(
+      input: .init(userRoles: mixedLength), config: .emptyAvailable)
+    let mixedByName = Dictionary(uniqueKeysWithValues: mixedRes.full.roles.map { ($0.name, $0) })
+    XCTAssertEqual(mixedByName["a"]?.diagnostics.first?.code, .roleCycle(["a", "b", "c", "a"]))
+    XCTAssertEqual(mixedByName["b"]?.diagnostics.first?.code, .roleCycle(["b", "d", "b"]))
+    XCTAssertEqual(mixedByName["c"]?.diagnostics.first?.code, .roleCycle(["a", "b", "c", "a"]))
+    XCTAssertEqual(mixedByName["d"]?.diagnostics.first?.code, .roleCycle(["b", "d", "b"]))
+
+    // 予測循環の合体 SCC: u -> [r1, r2], r1 -> [r2], r2 -> [u] で r2 は長さ 2 を受ける。
     let potential = HarnessCatalogResolver.resolve(
-      input: .init(repositoryTarget: Self.repoTarget, repositoryRoles: repoFigure8),
+      input: .init(
+        repositoryTarget: Self.repoTarget,
+        userRoles: [rawRole("u", source: .user, roles: ["r1", "r2"])],
+        repositoryRoles: [
+          rawRole("r1", source: .repository, roles: ["r2"], digest: Self.d1),
+          rawRole("r2", source: .repository, roles: ["u"], digest: Self.d1),
+        ]),
       config: .emptyAvailable)
     let potByName = Dictionary(uniqueKeysWithValues: potential.full.roles.map { ($0.name, $0) })
-    XCTAssertEqual(potByName["c"]?.diagnostics.first?.code, .potentialRoleCycle(["c", "b", "c"]))
+    XCTAssertEqual(
+      potByName["r1"]?.diagnostics.first?.code, .potentialRoleCycle(["r1", "r2", "u", "r1"]))
+    XCTAssertEqual(
+      potByName["r2"]?.diagnostics.first?.code, .potentialRoleCycle(["r2", "u", "r2"]))
   }
 
   private func assertStartAvailable(
@@ -338,7 +327,7 @@ extension HarnessCatalogResolverTests {
     XCTFail("skillUnavailable を期待: \(result)", file: file, line: line)
   }
 
-  private func unavailableReason(_ result: HarnessRoleResolution) -> String? {
+  func unavailableReason(_ result: HarnessRoleResolution) -> String? {
     if case .unavailable(let reason) = result { return reason }
     return nil
   }
