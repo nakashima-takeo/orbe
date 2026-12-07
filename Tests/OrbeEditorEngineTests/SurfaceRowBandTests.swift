@@ -57,34 +57,34 @@ final class SurfaceRowBandTests: EngineTestCase {
       })
   }
 
-  /// `.band` は帯の高さだけ占め、差し込んだ行や並列対の項目数から除外され、編集の行シフトと帯の高さ更新に追従する。
+  /// `.rowBand` は帯の高さだけ占め、差し込んだ行や並列対の項目数から除外され、編集の行シフトと帯の高さ更新に追従する。
   func testBandLayoutExclusionShiftAndHeightUpdate() throws {
     let opened = try open("line0\nline1\nline2\nline3\n", name: "a.txt", size: size)
     let surface = opened.surface
     let lineHeight = Double(surface.config.lineHeight)
-    let rows = SurfaceRows(insertions: [RowInsertion(line: 2, content: .band(0))])
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 2, content: .rowBand(0))])
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, rowBands: [makeBand()]),
       rows: rows)
 
     XCTAssertTrue(surface.rows.hasRowBands)
-    XCTAssertEqual(surface.rows.insertedCount, 0, ".band は差し込んだ行に含めない")
+    XCTAssertEqual(surface.rows.insertedCount, 0, ".rowBand は差し込んだ行に含めない")
     XCTAssertEqual(
-      surface.rows.itemCount, opened.document.text.lineCount, ".band は並列の項目数に含めない")
+      surface.rows.itemCount, opened.document.text.lineCount, ".rowBand は並列の項目数に含めない")
     XCTAssertEqual(surface.rows.y(ofLine: 2), 2 * lineHeight + 26, accuracy: 0.001)
     XCTAssertEqual(
       surface.rows.lineRow(of: RowPosition(line: 2, offset: -1)), LineRow(line: 2),
-      ".band は LineRow の差し込んだ行に含めず直下の文書行へ落とす")
+      ".rowBand は LineRow の差し込んだ行に含めず直下の文書行へ落とす")
 
     // 帯より上へ 1 行足すと、帯の境界行が 1 つ下へずれる。
     surface.selectedRange = NSRange(location: 0, length: 0)
     surface.placed.view.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     surface.flush()
-    XCTAssertEqual(surface.rows.boundaries, [3], "編集で .band の境界行がシフトする")
+    XCTAssertEqual(surface.rows.boundaries, [3], "編集で .rowBand の境界行がシフトする")
     XCTAssertEqual(surface.rows.y(ofLine: 3), 3 * lineHeight + 26, accuracy: 0.001)
 
     // 同じ差し込みのまま帯の高さだけ変えると、レイアウトの高さが追従する。
-    let shiftedRows = SurfaceRows(insertions: [RowInsertion(line: 3, content: .band(0))])
+    let shiftedRows = SurfaceRows(insertions: [RowInsertion(line: 3, content: .rowBand(0))])
     surface.setPresentation(
       SurfacePresentation(
         showsMinimap: false, showsMarks: false, rowBands: [makeBand(BandOptions(height: 40))]),
@@ -105,7 +105,7 @@ final class SurfaceRowBandTests: EngineTestCase {
         title: "LongTitle", subtitle: "Sub", trailing: "RIGHT_NOTE"))
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, rowBands: [band]),
-      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))]))
+      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))]))
 
     let shot = try pixelShot(opened)
     let topY = surface.topInset + CGFloat(surface.rows.top(ofBlock: 0))
@@ -207,7 +207,7 @@ final class SurfaceRowBandTests: EngineTestCase {
     view.frame = NSRect(origin: .zero, size: size)
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, rowBands: [makeBand()]),
-      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))]))
+      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))]))
 
     let bandPoint = CGPoint(
       x: surface.surfaceLayout.text.minX + 20,
@@ -268,7 +268,7 @@ final class SurfaceRowBandTests: EngineTestCase {
         icon: solidImage(size: 12, color: red), title: "Group", trailing: "TAG"))
     let presentation = SurfacePresentation(
       showsMinimap: false, showsMarks: false, rowBands: [band])
-    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))])
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))])
     left.surface.setPresentation(presentation, rows: rows)
     right.surface.setPresentation(presentation, rows: rows)
 

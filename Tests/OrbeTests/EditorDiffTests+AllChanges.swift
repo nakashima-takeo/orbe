@@ -185,7 +185,7 @@ extension EditorDiffTests {
 
   private func bandIDs(in layout: RowLayout) -> [Int] {
     layout.contents.compactMap { content -> Int? in
-      if case .band(let id) = content { return id }
+      if case .rowBand(let id) = content { return id }
       return nil
     }
   }

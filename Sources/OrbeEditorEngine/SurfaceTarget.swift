@@ -49,7 +49,7 @@ extension MetalTextSurface {
     }
     guard case .block(let index) = item else { return .body }
     switch rows.contents[index] {
-    case .band:
+    case .rowBand:
       return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .rowBand : .body
     case .zone(let id):
       guard let entry = zones[id] else { return .body }

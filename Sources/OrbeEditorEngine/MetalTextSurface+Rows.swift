@@ -161,9 +161,9 @@ extension MetalTextSurface {
         RowLayout.Block(
           line: insertion.line, content: .gap(ObjectIdentifier(zone)),
           height: gapHeight(ObjectIdentifier(zone)))
-      case .band(let index):
+      case .rowBand(let index):
         RowLayout.Block(
-          line: insertion.line, content: .band(index),
+          line: insertion.line, content: .rowBand(index),
           height: Double(max(0, presentation.rowBands[index].height)))
       }
     }
@@ -269,7 +269,7 @@ extension MetalTextSurface {
   /// 飾り帯の番号がすべて 0..<`count` に収まる。
   private static func rowBandsAreValid(_ insertions: [RowInsertion], count: Int) -> Bool {
     for insertion in insertions {
-      if case .band(let index) = insertion.content, !(0..<count).contains(index) { return false }
+      if case .rowBand(let index) = insertion.content, !(0..<count).contains(index) { return false }
     }
     return true
   }
@@ -301,7 +301,7 @@ extension MetalTextSurface {
       case (.lines(let lines), .lines(let laid)): lines == laid
       case (.zone(let zone), .zone(let id)), (.gap(let zone), .gap(let id)):
         ObjectIdentifier(zone) == id
-      case (.band(let a), .band(let b)): a == b
+      case (.rowBand(let a), .rowBand(let b)): a == b
       default: false
       }
     }

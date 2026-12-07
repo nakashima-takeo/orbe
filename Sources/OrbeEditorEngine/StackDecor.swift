@@ -256,7 +256,7 @@ final class StackDecor {
       var items: [BandItem] = []
       var holes: [Range<Double>] = []
       for index in rows.blocks(from: from, to: to, scale: s) {
-        guard case .band(let band) = rows.contents[index],
+        guard case .rowBand(let band) = rows.contents[index],
           material.arrangement.rowBands.indices.contains(band),
           palette.rowBands.indices.contains(band)
         else { continue }

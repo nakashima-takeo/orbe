@@ -37,7 +37,7 @@ public struct SurfacePresentation: Equatable {
   public var gapStyle: Int?
   /// 畳みの帯の見え方（nil なら帯を出さず、畳んだ行は高さ 0）。
   public var foldBand: FoldBand?
-  /// 行の境に置く非インタラクティブな全幅の飾り帯（`RowInsertion.Content.band` が番号で指す）。
+  /// 行の境に置く非インタラクティブな全幅の飾り帯（`RowInsertion.Content.rowBand` が番号で指す）。
   public var rowBands: [RowBand]
 
   public init(

@@ -16,7 +16,7 @@ extension FrameBuilder {
     }
   }
 
-  /// 行の境の飾り帯（→ `RowBand`）——単一面（`!isPaired`）のときだけ見えている `.band` ブロックを `wide` 層へ描く。
+  /// 行の境の飾り帯（→ `RowBand`）——単一面（`!isPaired`）のときだけ見えている `.rowBand` ブロックを `wide` 層へ描く。
   /// 並列（`.pair`）では面自身の描画を抑え、`StackDecor` が左右の面と中央境線を跨いで 1 本で描く。
   func drawRowBands(_ source: Source, _ c: Context) {
     let g = c.g
@@ -28,7 +28,7 @@ extension FrameBuilder {
       scale: g.scale, visibleY: g.top..<g.height, atlas: c.atlas, fonts: c.fonts,
       resources: source.zones)
     for index in g.rows.blocks(from: g.scrollY, to: bottom, scale: g.scale) {
-      guard case .band(let bandIndex) = g.rows.contents[index],
+      guard case .rowBand(let bandIndex) = g.rows.contents[index],
         c.arrangement.rowBands.indices.contains(bandIndex),
         c.palette.rowBands.indices.contains(bandIndex)
       else { continue }

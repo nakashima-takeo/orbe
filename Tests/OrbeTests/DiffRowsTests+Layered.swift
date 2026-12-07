@@ -24,7 +24,7 @@ extension DiffRowsTests {
 
     // ① 1→2→3（境 1）、② 10→20→10（境 3）、③ なし→print→なし（境 5）の 3 ブロック
     let bands = rows.insertions.compactMap { ins -> (Int, Int)? in
-      if case .band(let id) = ins.content { return (ins.line, id) }
+      if case .rowBand(let id) = ins.content { return (ins.line, id) }
       return nil
     }
     XCTAssertEqual(bands.map(\.0), [1, 1, 2, 3, 3, 4, 5, 5, 5])
@@ -272,7 +272,7 @@ extension DiffRowsTests {
 
   private func bandPositions(in layout: RowLayout) -> [BandPosition] {
     layout.contents.enumerated().compactMap { idx, content in
-      guard case .band(let id) = content else { return nil }
+      guard case .rowBand(let id) = content else { return nil }
       return BandPosition(band: id, y: layout.top(ofBlock: idx))
     }
   }

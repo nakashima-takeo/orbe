@@ -9,7 +9,7 @@ extension MetalTextSurface {
     guard rows.hasRowBands else { return }
     var changed: [Int: Double] = [:]
     for (index, content) in rows.contents.enumerated() {
-      guard case .band(let band) = content else { continue }
+      guard case .rowBand(let band) = content else { continue }
       precondition(
         presentation.rowBands.indices.contains(band),
         "飾り帯の番号は表示の構成の rowBands の範囲に収める")

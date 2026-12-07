@@ -29,7 +29,7 @@ struct RowLayout: Sendable {
     /// 相手の面の絵の差し込み（同一性）と同じ高さの空き。
     case gap(ObjectIdentifier)
     /// 行の境に置く非インタラクティブな全幅の飾り帯（`SurfacePresentation.rowBands` の番号）。
-    case band(Int)
+    case rowBand(Int)
   }
 
   /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
@@ -123,7 +123,7 @@ struct RowLayout: Sendable {
       switch content {
       case .zone(let id): zoneBlocks[id] = index
       case .gap: hasGaps = true
-      case .band: hasRowBands = true
+      case .rowBand: hasRowBands = true
       case .lines: break
       }
     }

@@ -124,14 +124,14 @@ public struct RowInsertion: Equatable {
     /// （`SurfacePresentation.gapStyle`）のほかは何も描かず、選べず、当たらない。
     case gap(SurfaceZone)
     /// 行の境に置く非インタラクティブな全幅の飾り帯（`SurfacePresentation.rowBands` の番号）。
-    case band(Int)
+    case rowBand(Int)
 
     public static func == (lhs: Content, rhs: Content) -> Bool {
       switch (lhs, rhs) {
       case (.lines(let a), .lines(let b)): a == b
       case (.zone(let a), .zone(let b)): a === b
       case (.gap(let a), .gap(let b)): a === b
-      case (.band(let a), .band(let b)): a == b
+      case (.rowBand(let a), .rowBand(let b)): a == b
       default: false
       }
     }

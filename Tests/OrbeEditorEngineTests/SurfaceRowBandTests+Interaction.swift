@@ -14,7 +14,7 @@ extension SurfaceRowBandTests {
     let right = try open("right0\nright1\n", name: "r.txt", size: pairSize, placed: false)
     let presentation = SurfacePresentation(
       showsMinimap: false, showsMarks: false, rowBands: [makeBand()])
-    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))])
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))])
     left.surface.setPresentation(presentation, rows: rows)
     right.surface.setPresentation(presentation, rows: rows)
 
@@ -164,7 +164,7 @@ extension SurfaceRowBandTests {
       BandOptions(height: 28, background: blue, icon: solidImage(size: 12, color: red)))
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, rowBands: [band]),
-      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))]))
+      rows: SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))]))
     let midY = surface.topInset + CGFloat(surface.rows.top(ofBlock: 0)) + 14
 
     let srgbShot = try pixelShot(opened)
@@ -190,7 +190,7 @@ extension SurfaceRowBandTests {
         height: 26, background: blueHalf, title: "HEAD → index", trailing: "Editable on right"))
     let presentation = SurfacePresentation(
       showsMinimap: false, showsMarks: false, rowBands: [band])
-    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))])
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .rowBand(0))])
     left.surface.setPresentation(presentation, rows: rows)
     right.surface.setPresentation(presentation, rows: rows)
 
@@ -275,8 +275,8 @@ extension SurfaceRowBandTests {
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, rowBands: [makeBand()]),
       rows: SurfaceRows(insertions: [
-        RowInsertion(line: 1, content: .band(0)),
-        RowInsertion(line: endLine, content: .band(0)),
+        RowInsertion(line: 1, content: .rowBand(0)),
+        RowInsertion(line: endLine, content: .rowBand(0)),
       ]))
     let bandPoint = CGPoint(
       x: surface.surfaceLayout.text.minX + 20,
@@ -301,9 +301,9 @@ extension SurfaceRowBandTests {
     let presentation = SurfacePresentation(
       showsMinimap: false, showsMarks: false, rowBands: [upperCap, lowerCap, bottomLine])
     let rows = SurfaceRows(insertions: [
-      RowInsertion(line: 1, content: .band(0)),
-      RowInsertion(line: 2, content: .band(1)),
-      RowInsertion(line: 3, content: .band(2)),
+      RowInsertion(line: 1, content: .rowBand(0)),
+      RowInsertion(line: 2, content: .rowBand(1)),
+      RowInsertion(line: 3, content: .rowBand(2)),
     ])
     left.surface.setPresentation(presentation, rows: rows)
     right.surface.setPresentation(presentation, rows: rows)

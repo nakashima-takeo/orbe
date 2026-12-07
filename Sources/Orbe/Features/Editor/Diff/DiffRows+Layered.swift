@@ -2,7 +2,7 @@ import Foundation
 import OrbeEditorCore
 
 /// 3 層差分（HEAD・index・作業ツリー）の並び・可視行・錨の純関数。
-/// 同一境に `.lines` と `.band` が複数並ぶ順を厳密に保つため、境の昇順ビルダーで直接構築する。
+/// 同一境に `.lines` と `.rowBand` が複数並ぶ順を厳密に保つため、境の昇順ビルダーで直接構築する。
 extension DiffRows {
   /// 3 層インライン——出どころは呼び手が `[old]`（重なりありなら `[old, middle]`）を添える。
   /// 上段の `HEAD` 行は `source: 0, showsNumber: true`、`index` 行は `source: 1, showsNumber: false`。
@@ -269,7 +269,7 @@ extension DiffRows {
     }
 
     mutating func appendBand(at boundary: Int, _ band: Int) {
-      items.append(RowInsertion(line: boundary, content: .band(band)))
+      items.append(RowInsertion(line: boundary, content: .rowBand(band)))
     }
   }
 
