@@ -153,11 +153,9 @@ extension WindowController {
     let registry = harnessHubRegistry
     body.resumeTask = Task { @MainActor [weak self, weak tab, weak workspace] in
       defer { tab?.harnessBody?.resumeTask = nil }
-      guard let startTab = tab, let startWorkspace = workspace,
-        let isEligible = self.map({
-          !Task.isCancelled && startTab.harnessBody?.isClosed == false && !registry.isTerminating
-            && $0.store.workspaceIndex(of: startTab) != nil
-        }), isEligible
+      guard let startTab = tab, let startWorkspace = workspace, !Task.isCancelled,
+        startTab.harnessBody?.isClosed == false, !registry.isTerminating,
+        self?.store.workspaceIndex(of: startTab) != nil
       else { return }
       do {
         let hub = try await connector(saved, startTab, startWorkspace, registry)
