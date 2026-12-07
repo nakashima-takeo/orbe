@@ -35,6 +35,11 @@ extension PrFixtures.Scene {
           : EditorDiff(id: key, source: ListPerfSource(), surfaces: surfaces)
       })
     list.onRelease = { [weak session] diff in session?.release(diff.document) }
+    // 偽のファイル列を載せる試行・計測では、PR の変更ファイル列への自動同期で偽の区画を上書きしない。
+    panel.onPullRequestChange = { [weak pane] in
+      pane?.reviewPopup.pullRequestDidChange()
+      pane?.refreshCurrentItem()
+    }
     let previous = session.pullRequestHeldList?.list
     session.pullRequestHeldList = (.pullRequestOverview(state), list)
     previous?.close()

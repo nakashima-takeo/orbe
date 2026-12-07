@@ -31,6 +31,8 @@ extension EditorDiffPerfTests {
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     scene.pane.layoutSubtreeIfNeeded()
     pumpMain(until: { scene.isReady }, timeout: 60, "PR の中身とレビュー・チェックの結果が揃う")
+    scene.group.editor.selectScreen(.files)
+    scene.group.editor.closeDiff(on: .pullRequest)
     _ = try measureOverviewList(scene, count: 50)
     var measured: [Int: OverviewListTimes] = [:]
     for count in [50, 5_000] {
@@ -113,6 +115,7 @@ extension EditorDiffPerfTests {
       "ms step p50", String(format: "%.2f", times.step), "ms mark p50",
       String(format: "%.2f", times.mark), "ms hover p50", String(format: "%.2f", times.hover),
       "ms glide", String(format: "%.1f", times.glide), "ms")
+    scene.group.editor.selectScreen(.files)
     scene.group.editor.closeDiff(on: .pullRequest)
     return times
   }
@@ -132,6 +135,7 @@ extension EditorDiffPerfTests {
   /// 見えている区画（絵の区画を除く）の差分が全部出ている。
   private static func overviewReady(_ list: EditorDiffList) -> Bool {
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
+      .filter { !list.isCollapsed($0) }
     return visible.allSatisfy { list.diff(of: $0)?.content == .ready }
       && !list.stack.visibleSections.isEmpty
   }
