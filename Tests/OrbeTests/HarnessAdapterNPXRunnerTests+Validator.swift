@@ -86,8 +86,8 @@ extension HarnessAdapterNPXRunnerTests {
       "env node",
       "/usr/bin/env /usr/bin/node",
       "/usr/bin/node/",
-      "/usr/bin/node\0",
-      "/usr/bin/node\n",
+      "/usr/\0/bin/node",
+      "/usr/\n/bin/node",
       "\u{FEFF}/usr/bin/node",
       "node",
       "/bin/sh",
@@ -125,7 +125,7 @@ extension HarnessAdapterNPXRunnerTests {
       .init(label: "513-over-noext", entry: "cli", bytes: Data(over512NL.utf8), expected: .direct),
       .init(label: "513-over-js", entry: "cli.js", bytes: Data(over512NL.utf8), expected: .direct),
       .init(
-        label: "nul", entry: "cli.js", bytes: Data("#!/usr/bin/node\0\n".utf8), expected: .direct),
+        label: "nul", entry: "cli.js", bytes: Data("#!/usr/\0/bin/node\n".utf8), expected: .direct),
       .init(
         label: "invalid-utf8", entry: "cli.js",
         bytes: Data([0x23, 0x21, 0x2F, 0xFF, 0x2F, 0x6E, 0x6F, 0x64, 0x65, 0x0A]),

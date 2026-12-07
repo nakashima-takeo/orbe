@@ -37,6 +37,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
         "PATH": "/stale",
         "npm_config_omit": "optional",
         "NPM_CONFIG_PREFIX": "/evil",
+        "NPM_CONFIG_LOGS_MAX": "10",
         "npm_config_allow_git": "all",
         "ORBE_TAB": "leak",
         "HTTPS_PROXY": "http://proxy.local:8080",
@@ -90,6 +91,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     XCTAssertNil(childEnv["ORBE_TAB"])
     XCTAssertEqual(childEnv["npm_config_cache"]?.stringValue, cacheDir.path)
     XCTAssertEqual(childEnv["npm_config_color"]?.stringValue, "false")
+    XCTAssertEqual(childEnv["npm_config_logs_max"]?.stringValue, "0")
     XCTAssertEqual(childEnv["npm_config_fetch_timeout"]?.stringValue, "600000")
     XCTAssertEqual(childEnv["npm_config_allow_git"]?.stringValue, "none")
     XCTAssertEqual(childEnv["npm_config_allow_remote"]?.stringValue, "none")
@@ -110,7 +112,8 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       named: "fail-npm.py",
       body: """
         import sys
-        sys.stderr.write("HEAD_WARN_000 " + ("w" * 70000) + "\\n\\x1b[31m\\u202eTAIL_MARKER_E404\\x1b[0m\\n")
+        sys.stderr.write("HEAD_WARN_000 " + ("w" * 70000) + "\\nnpm error code ENOTCACHED\\n")
+        sys.stderr.write("\\x1b[31m\\u202eTAIL_MARKER_E404\\x1b[0m\\n")
         sys.exit(2)
         """)
     XCTAssertThrowsError(
@@ -130,11 +133,29 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       XCTAssertFalse(detail.contains("[0m"), "ANSI リセットシーケンスが残留しない: \(detail)")
       XCTAssertFalse(detail.contains("\u{202E}"), "Bidi が除去される")
       XCTAssertFalse(detail.contains("11.18.0"), "通常失敗には EALLOWREMOTE 案内を付けない")
+      XCTAssertFalse(detail.contains("カスタムコマンド"), "通常失敗には代替案内を付けない")
     }
 
+    try assertAllowRemoteHintAndStderrTailBoundaries(
+      runner: runner, payloadDir: payloadDir, cacheDir: cacheDir, env: env)
+  }
+
+  private func assertAllowRemoteHintAndStderrTailBoundaries(
+    runner: BackgroundProcessHarnessAdapterNPXRunner,
+    payloadDir: URL, cacheDir: URL, env: [String: String]
+  ) throws {
+    // EALLOWREMOTE の後に 4 KiB 超（かつ 64 KiB 未満）のログが続き detail（末尾 300 スカラ）から
+    // 押し出されていても、切り詰め前 stderr から判定して npm 11.18.0 以上・代替案内を付与する。
     let allowRemoteNpm = try HarnessTestSupport.makePythonScript(
       named: "allow-remote-npm.py",
-      body: "import sys\nsys.stderr.write('npm error code EALLOWREMOTE\\n')\nsys.exit(1)\n")
+      body: """
+        import sys
+        sys.stderr.write("npm error code EALLOWREMOTE\\n")
+        sys.stderr.write("npm error Refusing to fetch pkg\\n")
+        sys.stderr.write("npm error " + ("x" * 4500) + "\\n")
+        sys.stderr.write("npm error A complete log of this run can be found in: /cache/_logs/debug-0.log\\n")
+        sys.exit(1)
+        """)
     XCTAssertThrowsError(
       try HarnessTestSupport.awaitResult {
         try await runner.installPackage(
@@ -142,11 +163,18 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
           npmExecutable: allowRemoteNpm, environment: env)
       }
     ) { error in
-      guard case .packageInstallFailed(let detail) = error as? HarnessAdapterError else {
+      guard let adapterError = error as? HarnessAdapterError,
+        case .packageInstallFailed(let detail) = adapterError
+      else {
         return XCTFail("expected packageInstallFailed, got \(error)")
       }
-      XCTAssertTrue(detail.contains("EALLOWREMOTE"), detail)
+      XCTAssertFalse(detail.contains("EALLOWREMOTE"), "detail から押し出されている前提: \(detail)")
+      XCTAssertTrue(detail.contains("debug-0.log"), detail)
       XCTAssertTrue(detail.contains("npm 11.18.0"), "EALLOWREMOTE 時は更新案内を補足: \(detail)")
+      XCTAssertTrue(detail.contains("カスタムコマンド設定または手動導入"), detail)
+      XCTAssertTrue(
+        adapterError.errorDescription?.contains("npm 11.18.0") == true,
+        "errorDescription 上限（500 スカラ）で案内が欠落しない")
     }
 
     // 4 KiB 境界が 4B 文字（F0 9F 98 80）の継続バイト 0x9F に当たり、
@@ -158,6 +186,13 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     let formatted = BackgroundProcessHarnessAdapterNPXRunner.formatStderrTail(multiByte)
     XCTAssertEqual(formatted, "END_MB")
     XCTAssertFalse(formatted.contains("\u{FFFD}"))
+
+    // 4 KiB 未満かつ 300 スカラ超のマルチバイト入力で末尾 300 スカラ上限切り詰めを検証する。
+    let overScalarLimit = Data((String(repeating: "😀", count: 350) + " END_MB").utf8)
+    XCTAssertEqual(overScalarLimit.count, 1_407)
+    let truncated = BackgroundProcessHarnessAdapterNPXRunner.formatStderrTail(overScalarLimit)
+    XCTAssertEqual(truncated.unicodeScalars.count, 300)
+    XCTAssertEqual(truncated, String(repeating: "😀", count: 293) + " END_MB")
   }
 
   private func assertPreCancelledThrowsAdapterCancelled(
