@@ -15,9 +15,9 @@ import XCTest
 /// ハーネスタブで端末専用の「状態をリセット」が有効に見えたり状態を壊したりする。
 @MainActor
 final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
+  typealias Support = HarnessEngineTestSupport
 
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -27,11 +27,11 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     try Support.stageBundledOrbeMcp()
   }
 
-  private func fakeACPCommand() -> String {
+  func fakeACPCommand() -> String {
     "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
   }
 
-  private func restoreWorkspaces(
+  func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
     global: SettingsLayer = SettingsLayer()
