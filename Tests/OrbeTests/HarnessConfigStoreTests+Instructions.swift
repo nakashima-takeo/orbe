@@ -29,17 +29,20 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(store.instruction(scope: .repository(nfdDir)), "nfd-body")
     XCTAssertEqual(store.instruction(scope: .workspace(Self.wsA)), " \u{0301}", "結合文字は非空白")
     XCTAssertEqual(store.instruction(scope: .workspace(Self.wsB)), "\u{FEFF}", "BOM は非 White_Space")
-    try store.setInstruction("\u{200B}", scope: .workspace(Self.wsB))
-    XCTAssertEqual(
-      store.instruction(scope: .workspace(Self.wsB)), "\u{200B}", "ZWSP は非 White_Space")
     store.close()
 
     let reopened = HarnessConfigStore.open(folder: folder)
     defer { reopened.close() }
-    XCTAssertEqual(try quarantinedNames(for: folder), [], "NFC/NFD 共存で誤退避しない")
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "NFC/NFD 共存と単独 BOM で誤退避しない")
     XCTAssertEqual(reopened.instruction(scope: .global), rawGlobal)
     XCTAssertEqual(reopened.instruction(scope: .repository(nfcDir)), "nfc-body")
     XCTAssertEqual(reopened.instruction(scope: .repository(nfdDir)), "nfd-body")
+    XCTAssertEqual(
+      reopened.instruction(scope: .workspace(Self.wsB)).map { Array($0.utf8) },
+      Array("\u{FEFF}".utf8), "単独 BOM が再オープンで剥離されず保持される")
+    try reopened.setInstruction("\u{200B}", scope: .workspace(Self.wsB))
+    XCTAssertEqual(
+      reopened.instruction(scope: .workspace(Self.wsB)), "\u{200B}", "ZWSP は非 White_Space")
 
     // Unicode White_Space（ASCII・全角・NBSP・行区切り）のみの保存は行削除として扱う。
     try reopened.setInstruction(" \t\r\n\u{0085}\u{00A0}\u{2028}\u{3000}", scope: .global)

@@ -52,6 +52,44 @@ final class HarnessConfigStoreTests: OrbeTestCase {
     XCTAssertNil(reopened.trustedDigest(scope: dirScope, kind: .skill, name: "review"))
   }
 
+  /// `repository_trust` は NFC・NFD スコープを生 UTF-8 で共存させ、再オープンで誤退避せず、
+  /// 片方の取消が他方へ波及せず、一覧を生 UTF-8 バイト昇順で返す。
+  func testTrustRecordsIsolateAndSortNfcNfdScopesByRawUtf8() throws {
+    let nfc = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
+    let nfd = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "trust-nfc-nfd/config", isDirectory: true)
+
+    let store = HarnessConfigStore.open(folder: folder)
+    try store.setTrust(
+      scope: nfc, kind: .skill, name: "deploy", digestSHA256: Self.digest1, at: Self.baseTime)
+    try store.setTrust(
+      scope: nfd, kind: .skill, name: "deploy", digestSHA256: Self.digest2, at: Self.baseTime)
+    XCTAssertEqual(store.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+    XCTAssertEqual(store.trustedDigest(scope: nfd, kind: .skill, name: "deploy"), Self.digest2)
+    // U+304B (E3 81 8B) < U+304C (E3 81 8C) のため生 UTF-8 昇順は NFD が先。
+    XCTAssertEqual(
+      store.trustRecords().map { Array($0.scope.path.utf8) },
+      [Array(nfd.path.utf8), Array(nfc.path.utf8)],
+      "trustRecords は生 UTF-8 バイト昇順")
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "NFC/NFD 共存で誤退避しない")
+    XCTAssertEqual(reopened.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+    XCTAssertEqual(reopened.trustedDigest(scope: nfd, kind: .skill, name: "deploy"), Self.digest2)
+    XCTAssertTrue(try reopened.revokeTrust(scope: nfd, kind: .skill, name: "deploy"))
+    XCTAssertFalse(try reopened.revokeTrust(scope: nfd, kind: .skill, name: "deploy"))
+    XCTAssertEqual(reopened.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+    reopened.close()
+
+    let afterRevoke = HarnessConfigStore.open(folder: folder)
+    defer { afterRevoke.close() }
+    XCTAssertNil(afterRevoke.trustedDigest(scope: nfd, kind: .skill, name: "deploy"))
+    XCTAssertEqual(
+      afterRevoke.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+  }
+
   /// 役割割当は `(agent, model?)` 組ごと原子的に上書きされ、workspace → global → inherited で解決する。
   /// 上書き解除・最後の 1 件削除・`deleteWorkspaceData` 一括回収が他データを壊さず永続化される。
   func testRoleAssignmentResolutionOverrideRemovalAndWorkspaceDeletion() throws {

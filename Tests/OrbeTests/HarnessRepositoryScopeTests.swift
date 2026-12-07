@@ -35,14 +35,67 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       "同名パスでも git と directory は別名前空間")
   }
 
-  /// 結合文字が `/` の直後に来ても非正準成分と `/private` 接頭辞を拒否し、正当な絶対パスを受理する。
+  /// 結合文字や `Prepend` 文字が `/` に隣接しても非正準成分と `/private` 接頭辞を拒否し、
+  /// 正当な絶対パスを受理する。
   func testCanonicalScopePathHandlesCombiningMarksAfterSlash() {
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/../\u{0301}"))
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a//\u{0301}"))
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/./\u{0301}"))
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/private/tmp/\u{0301}"))
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/\u{0600}/../b"))
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/\u{0600}/"))
     XCTAssertTrue(HarnessRepositoryScope.isCanonicalScopePath("/\u{0301}"))
     XCTAssertNotNil(HarnessRepositoryTarget.resolve(path: "/\u{0301}"))
+  }
+
+  /// `HarnessRepositoryScope` / `HarnessRepositoryTarget` は NFC・NFD を生 UTF-8 で区別し、
+  /// `displayName` は先頭 UTF-8 BOM を剥離しない。
+  func testScopeAndTargetUseRawUtf8EqualityAndPreserveLeadingBom() throws {
+    let nfcScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
+    let nfdScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
+    XCTAssertNotEqual(nfcScope, nfdScope)
+    let scopeMap: [HarnessRepositoryScope: String] = [nfcScope: "nfc", nfdScope: "nfd"]
+    XCTAssertEqual(scopeMap[nfcScope], "nfc")
+    XCTAssertEqual(scopeMap[nfdScope], "nfd")
+
+    let sharedScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/shared"))
+    let nfcTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/\u{304C}", scope: sharedScope)
+    let nfdTarget = HarnessRepositoryTarget(
+      worktreeRoot: "/tmp/\u{304B}\u{3099}", scope: sharedScope)
+    XCTAssertNotEqual(nfcTarget, nfdTarget)
+    let targetMap: [HarnessRepositoryTarget: String] = [nfcTarget: "nfc", nfdTarget: "nfd"]
+    XCTAssertEqual(targetMap[nfcTarget], "nfc")
+    XCTAssertEqual(targetMap[nfdTarget], "nfd")
+
+    let bomScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{FEFF}app/.git"))
+    let bomTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/\u{FEFF}wt", scope: bomScope)
+    XCTAssertEqual(Array(bomTarget.displayName.utf8), Array("\u{FEFF}app".utf8))
+    let bomDirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/\u{FEFF}plain"))
+    let bomDirTarget = HarnessRepositoryTarget(
+      worktreeRoot: "/tmp/\u{FEFF}plain", scope: bomDirScope)
+    XCTAssertEqual(Array(bomDirTarget.displayName.utf8), Array("\u{FEFF}plain".utf8))
+  }
+
+  /// 大文字 `.GIT`（本体ディレクトリ・linked 通常ファイルとも）は APFS 上でも `git` 扱いにせず
+  /// `directory` スコープへフォールバックする。
+  func testResolveRejectsUppercaseDotGitDirectoryAndFile() throws {
+    let root = TestScratch.caseDir.appendingPathComponent("upper-dotgit", isDirectory: true)
+    let mainUpper = root.appendingPathComponent("main-upper", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: mainUpper.appendingPathComponent(".GIT"), withIntermediateDirectories: true)
+    XCTAssertEqual(try resolveKind(mainUpper), .directory, "大文字 .GIT ディレクトリは拒否")
+
+    let linkedUpper = root.appendingPathComponent("linked-upper", isDirectory: true)
+    let wtGit = root.appendingPathComponent("common-upper/worktrees/u1", isDirectory: true)
+    try FileManager.default.createDirectory(at: linkedUpper, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: wtGit, withIntermediateDirectories: true)
+    let upperFile = linkedUpper.appendingPathComponent(".GIT")
+    try "gitdir: \(wtGit.path)\n".write(to: upperFile, atomically: true, encoding: .utf8)
+    try "../..\n".write(
+      to: wtGit.appendingPathComponent("commondir"), atomically: true, encoding: .utf8)
+    try "\(linkedUpper.appendingPathComponent(".git").path)\n".write(
+      to: wtGit.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+    XCTAssertEqual(try resolveKind(linkedUpper), .directory, "大文字 .GIT 通常ファイルは拒否")
   }
 
   /// 実リポジトリ本体と linked worktree（配下サブディレクトリ・不在子含む）は同一の `git` スコープを共有し、
@@ -168,6 +221,18 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     let validWt = try makeFakeWorktree(
       at: root.appendingPathComponent("wt-ok"), gitDir: validGit, commonDirContent: "../..")
     XCTAssertEqual(try resolveKind(validWt), .git, "3 点すべて一致すれば git スコープ")
+  }
+
+  /// linked worktree の `gitdir` 逆参照が末尾 `/` を持つ場合は `directory` へフォールバックする。
+  func testResolveRejectsTrailingSlashInGitDirBackPointer() throws {
+    let root = TestScratch.caseDir.appendingPathComponent("trailing-back", isDirectory: true)
+    let wt = root.appendingPathComponent("wt", isDirectory: true)
+    let created = try makeFakeWorktree(
+      at: wt,
+      gitDir: root.appendingPathComponent("common/worktrees/w"),
+      commonDirContent: "../..",
+      backPointer: wt.appendingPathComponent(".git").path + "/")
+    XCTAssertEqual(try resolveKind(created), .directory, "gitdir 逆参照末尾 / を拒否")
   }
 
   private func resolveKind(_ url: URL) throws -> HarnessRepositoryScopeKind {
