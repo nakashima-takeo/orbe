@@ -113,13 +113,20 @@ final class KeybindingsTests: OrbeTestCase {
     XCTAssertEqual(
       handled, [.newTab, .showWorktreePalette], "⌘⇧X でハンドラが .showWorktreePalette で1回呼ばれる")
 
+    XCTAssertTrue(
+      view.performKeyEquivalent(with: .key("E", [.command, .shift])), "⌘⇧E（GUI エディタで開く）は横取りして処理する")
+    XCTAssertEqual(
+      handled, [.newTab, .showWorktreePalette, .openEditor], "⌘⇧E でハンドラが .openEditor で1回呼ばれる")
+
     _ = view.performKeyEquivalent(with: .key("w"))
     XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette], "⌘W（closeTab・surface 操作系）は横取りせずハンドラを呼ばない")
+      handled, [.newTab, .showWorktreePalette, .openEditor],
+      "⌘W（closeTab・surface 操作系）は横取りせずハンドラを呼ばない")
 
     _ = view.performKeyEquivalent(with: .key("r"))
     XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette], "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
+      handled, [.newTab, .showWorktreePalette, .openEditor],
+      "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
 
     for browserOnly in [
       NSEvent.key("l"), .key("j"), .key("O", [.command, .shift]), .key("i", [.command, .option]),
@@ -127,7 +134,8 @@ final class KeybindingsTests: OrbeTestCase {
       _ = view.performKeyEquivalent(with: browserOnly)
     }
     XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette], "ブラウザ所有 4 キーは 0 タブ時でも window レベルで横取りしない")
+      handled, [.newTab, .showWorktreePalette, .openEditor],
+      "ブラウザ所有 4 キーは 0 タブ時でも window レベルで横取りしない")
   }
 
   /// ブラウザ所有 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は `owner == .browser` かつ `windowCommand == nil` であり、
