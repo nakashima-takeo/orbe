@@ -7,7 +7,7 @@ enum HarnessAdapterURLPolicy {
   static func validateHTTPS(_ url: URL) throws -> URL {
     let raw = url.absoluteString
     guard !raw.isEmpty, !containsDisallowedURLScalar(raw) else {
-      throw HarnessAdapterError.insecureURL(raw)
+      throw HarnessAdapterError.insecureURL(redactForError(raw))
     }
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
       components.scheme?.lowercased() == "https",
@@ -16,7 +16,7 @@ enum HarnessAdapterURLPolicy {
       components.user == nil, components.password == nil,
       components.percentEncodedUser == nil, components.percentEncodedPassword == nil
     else {
-      throw HarnessAdapterError.insecureURL(raw)
+      throw HarnessAdapterError.insecureURL(redactForError(raw))
     }
     return url
   }
@@ -25,7 +25,7 @@ enum HarnessAdapterURLPolicy {
     guard !raw.isEmpty, !containsDisallowedURLScalar(raw),
       let url = URL(string: raw, encodingInvalidCharacters: false)
     else {
-      throw HarnessAdapterError.insecureURL(raw)
+      throw HarnessAdapterError.insecureURL(redactForError(raw))
     }
     return try validateHTTPS(url)
   }
@@ -35,12 +35,42 @@ enum HarnessAdapterURLPolicy {
     return try? validateHTTPSString(raw)
   }
 
+  /// エラー表示用に URL の資格情報・クエリ・フラグメントを UTF-8 生バイト探索で剥離して無害化する。
+  static func redactForError(
+    _ raw: String,
+    limit: Int = HarnessTextSanitizer.defaultTitleLimit
+  ) -> String {
+    var bytes = Array(raw.utf8)
+    if let cutIdx = bytes.firstIndex(where: { $0 == 0x3F || $0 == 0x23 }) {
+      bytes.removeSubrange(cutIdx...)
+    }
+    if let sepIdx = firstSchemeSeparatorIndex(in: bytes) {
+      let authorityStart = sepIdx + 3
+      let authorityEnd = bytes[authorityStart...].firstIndex(of: 0x2F) ?? bytes.count
+      if let atIdx = bytes[authorityStart..<authorityEnd].lastIndex(of: 0x40) {
+        bytes.removeSubrange(authorityStart...atIdx)
+      }
+    }
+    let redacted = String(bytes: bytes, encoding: .utf8) ?? ""
+    return HarnessTextSanitizer.sanitizeTitle(redacted, limit: limit)
+  }
+
   static func validateZipArchiveURL(_ raw: String) throws -> URL {
     let url = try validateHTTPSString(raw)
     guard url.pathExtension.lowercased() == "zip" else {
-      throw HarnessAdapterError.invalidRegistryFormat("archive は .zip 形式である必要があります: \(raw)")
+      throw HarnessAdapterError.invalidRegistryFormat(
+        "archive は .zip 形式である必要があります: \(redactForError(raw))")
     }
     return url
+  }
+
+  private static func firstSchemeSeparatorIndex(in bytes: [UInt8]) -> Int? {
+    guard bytes.count >= 3 else { return nil }
+    for idx in 0...(bytes.count - 3)
+    where bytes[idx] == 0x3A && bytes[idx + 1] == 0x2F && bytes[idx + 2] == 0x2F {
+      return idx
+    }
+    return nil
   }
 
   private static func containsDisallowedURLScalar(_ raw: String) -> Bool {
@@ -59,7 +89,7 @@ enum HarnessAdapterIntegrity {
     guard raw.utf8.count == 64,
       raw.unicodeScalars.allSatisfy(isASCIIHexDigit)
     else {
-      throw HarnessAdapterError.invalidChecksum(raw)
+      throw HarnessAdapterError.invalidChecksum(HarnessTextSanitizer.sanitizeTitle(raw))
     }
     return raw.lowercased()
   }
@@ -115,34 +145,54 @@ enum HarnessAdapterEnvValidator {
   static let forbiddenExactKeys: Set<String> = {
     let base = [
       "PATH", "HOME", "SHELL", "USER", "TMPDIR", "IFS", "ENV", "BASH_ENV",
-      "NODE_OPTIONS", "NODE_PATH", "ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS",
+      "ZDOTDIR", "FPATH",
+      "NODE_OPTIONS", "NODE_PATH", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_EXTRA_CA_CERTS",
+      "NODE_USE_ENV_PROXY", "NODE_REPL_EXTERNAL_MODULE", "NODE_V8_COVERAGE",
+      "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES",
+      "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+      "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE",
+      "GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO",
+      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
+      "GIT_SSH_COMMAND", "GIT_SSH", "GIT_EXEC_PATH", "SSH_ASKPASS", "GIT_ASKPASS",
+      "ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS",
     ]
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
     return Set((base + markers).map { $0.uppercased() })
   }()
 
-  static let forbiddenPrefixes = ["DYLD_", "LD_", "ORBE_", "PYTHON"]
+  static let forbiddenPrefixes = [
+    "DYLD_", "LD_", "ORBE_", "PYTHON", "PERL5", "RUBY", "GIT_CONFIG_", "NPM_CONFIG_",
+  ]
 
   static func validate(_ env: [String: String]) throws -> [String: String] {
     for (key, value) in env {
-      guard !key.isEmpty,
-        key.unicodeScalars.allSatisfy({
-          $0.isASCII && $0 != "=" && $0 != "\0" && $0.value >= 0x20 && $0.value != 0x7F
-        })
-      else {
-        throw HarnessAdapterError.invalidEnvironmentVariable("不正な環境変数キー: \(key)")
+      let safeKey = HarnessTextSanitizer.sanitizeTitle(key)
+      guard isValidEnvKey(key) else {
+        throw HarnessAdapterError.invalidEnvironmentVariable("不正な環境変数キー: \(safeKey)")
       }
       let upper = key.uppercased()
       if forbiddenExactKeys.contains(upper)
         || forbiddenPrefixes.contains(where: { upper.hasPrefix($0) })
       {
-        throw HarnessAdapterError.invalidEnvironmentVariable("禁止された環境変数キー: \(key)")
+        throw HarnessAdapterError.invalidEnvironmentVariable("禁止された環境変数キー: \(safeKey)")
       }
       if containsControlOrNUL(value) {
-        throw HarnessAdapterError.invalidEnvironmentVariable("環境変数 \(key) の値に制御文字が含まれます")
+        throw HarnessAdapterError.invalidEnvironmentVariable("環境変数 \(safeKey) の値に制御文字が含まれます")
       }
     }
     return env
+  }
+
+  private static func isValidEnvKey(_ key: String) -> Bool {
+    let bytes = key.utf8
+    guard let first = bytes.first, isASCIIAlphaOrUnderscore(first) else { return false }
+    return bytes.dropFirst().allSatisfy {
+      isASCIIAlphaOrUnderscore($0) || (0x30...0x39).contains($0)
+    }
+  }
+
+  private static func isASCIIAlphaOrUnderscore(_ byte: UInt8) -> Bool {
+    (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte) || byte == 0x5F
   }
 
   static func validateArguments(_ args: [String]) throws -> [String] {
@@ -162,21 +212,19 @@ struct HarnessAdapterPackageSpec: Equatable, Sendable {
   let packageName: String
   let explicitVersion: HarnessSemVer?
 
-  var unscopedName: String {
-    packageName.split(separator: "/").last.map(String.init) ?? packageName
-  }
-
   static func isValidPackageName(_ name: String) -> Bool {
     guard let spec = try? parse(name) else { return false }
     return spec.explicitVersion == nil && spec.packageName == name
   }
 
   static func parse(_ raw: String) throws -> HarnessAdapterPackageSpec {
+    let safeRaw = HarnessTextSanitizer.sanitizeTitle(raw)
     guard !raw.isEmpty,
-      !raw.hasPrefix("-"), !raw.hasPrefix("."), !raw.hasPrefix("/"), !raw.hasPrefix("~"),
+      !raw.hasPrefix("-"), !raw.hasPrefix("."),
+      !HarnessAdapterPathValidator.hasLeadingSlash(raw), !raw.hasPrefix("~"),
       !raw.contains("://"), !raw.contains("\\"), !raw.contains("..")
     else {
-      throw HarnessAdapterError.invalidPackageSpec(raw)
+      throw HarnessAdapterError.invalidPackageSpec(safeRaw)
     }
 
     let scope: String?
@@ -184,11 +232,11 @@ struct HarnessAdapterPackageSpec: Equatable, Sendable {
     if raw.hasPrefix("@") {
       let afterAt = raw.dropFirst()
       guard let slash = afterAt.firstIndex(of: "/") else {
-        throw HarnessAdapterError.invalidPackageSpec(raw)
+        throw HarnessAdapterError.invalidPackageSpec(safeRaw)
       }
       let scopePart = afterAt[..<slash]
       guard isValidSegment(scopePart) else {
-        throw HarnessAdapterError.invalidPackageSpec(raw)
+        throw HarnessAdapterError.invalidPackageSpec(safeRaw)
       }
       scope = String(scopePart)
       remainder = afterAt[afterAt.index(after: slash)...]
@@ -199,17 +247,17 @@ struct HarnessAdapterPackageSpec: Equatable, Sendable {
 
     let nameAndVersion = remainder.split(separator: "@", omittingEmptySubsequences: false)
     guard nameAndVersion.count == 1 || nameAndVersion.count == 2 else {
-      throw HarnessAdapterError.invalidPackageSpec(raw)
+      throw HarnessAdapterError.invalidPackageSpec(safeRaw)
     }
     let namePart = nameAndVersion[0]
     guard isValidSegment(namePart) else {
-      throw HarnessAdapterError.invalidPackageSpec(raw)
+      throw HarnessAdapterError.invalidPackageSpec(safeRaw)
     }
 
     let explicitVersion: HarnessSemVer?
     if nameAndVersion.count == 2 {
       guard let parsed = HarnessSemVer(strict: String(nameAndVersion[1])) else {
-        throw HarnessAdapterError.invalidPackageSpec(raw)
+        throw HarnessAdapterError.invalidPackageSpec(safeRaw)
       }
       explicitVersion = parsed
     } else {
@@ -278,32 +326,33 @@ enum HarnessAdapterPathValidator {
     maxBytes: Int = defaultMaxPathBytes,
     maxDepth: Int = defaultMaxPathDepth
   ) throws -> [String] {
+    let safeRaw = HarnessTextSanitizer.sanitizeTitle(raw)
     guard !raw.isEmpty,
       raw.utf8.count <= maxBytes,
-      !raw.hasPrefix("/"),
+      !hasLeadingSlash(raw),
       !containsControlOrBackslash(raw),
       !hasWindowsDrivePrefix(raw)
     else {
-      throw HarnessAdapterError.invalidRelativePath(raw)
+      throw HarnessAdapterError.invalidRelativePath(safeRaw)
     }
 
-    let trimmed = allowDirectoryMarker && raw.hasSuffix("/") ? String(raw.dropLast()) : raw
-    let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+    let trimmed = allowDirectoryMarker && hasTrailingSlash(raw) ? dropTrailingSlashUTF8(raw) : raw
+    let parts = splitSlashUTF8(trimmed)
     var components: [String] = []
     components.reserveCapacity(parts.count)
     for part in parts {
-      if part.isEmpty || part == ".." {
-        throw HarnessAdapterError.invalidRelativePath(raw)
+      if part.isEmpty || isDotDotUTF8(part) {
+        throw HarnessAdapterError.invalidRelativePath(safeRaw)
       }
-      if part == "." { continue }
-      components.append(String(part))
+      if isDotUTF8(part) { continue }
+      components.append(part)
     }
 
     guard components.count <= maxDepth else {
-      throw HarnessAdapterError.invalidRelativePath(raw)
+      throw HarnessAdapterError.invalidRelativePath(safeRaw)
     }
     if !allowDirectoryMarker, components.isEmpty {
-      throw HarnessAdapterError.invalidRelativePath(raw)
+      throw HarnessAdapterError.invalidRelativePath(safeRaw)
     }
     return components
   }
@@ -313,14 +362,6 @@ enum HarnessAdapterPathValidator {
   }
 
   static func canonicalRealPath(_ path: String) -> String? {
-    guard let resolved = Darwin.realpath(path, nil) else { return nil }
-    defer { free(resolved) }
-    return String(cString: resolved)
-  }
-
-  static func isStrictlyInside(realPath: String, realRoot: String) -> Bool {
-    guard !realPath.isEmpty, !realRoot.isEmpty, realPath != realRoot else { return false }
-    let prefix = realRoot == "/" ? "/" : realRoot + "/"
-    return realPath.hasPrefix(prefix)
+    canonicalRealPathWithErrno(path).path
   }
 }

@@ -190,7 +190,7 @@ enum HarnessAdapterNPXValidator {
     }
 
     let pkgJSON = try readPackageJSON(
-      realPackageDir: realPackageDir, payloadDir: payloadDir,
+      realPackageDir: realPackageDir, realPayload: realPayload,
       payloadFD: payloadFD, packageName: packageName)
     guard pkgJSON["name"]?.stringValue == packageName else {
       throw HarnessAdapterError.invalidInstalledPackage("package.json の name が一致しません")
@@ -203,8 +203,13 @@ enum HarnessAdapterNPXValidator {
     let binNormalized = try HarnessAdapterPathValidator.normalizeRelativePathString(rawBin)
     let entryRelativePath = "node_modules/\(packageName)/\(binNormalized)"
     let entryComponents = try HarnessAdapterPathValidator.normalizeRelativePath(entryRelativePath)
-    let target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
-      components: entryComponents, rootDir: payloadDir, rootFD: payloadFD)
+    let target: (realPath: String, mode: mode_t)
+    do {
+      target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: entryComponents, rootFD: payloadFD, realRoot: realPayload)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError(HarnessAdapterError.invalidInstalledPackage)
+    }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
         realPath: target.realPath, realRoot: realPackageDir)
@@ -215,8 +220,8 @@ enum HarnessAdapterNPXValidator {
     do {
       try HarnessAdapterPathValidator.validateSymlinks(
         under: payloadDir, maxHops: HarnessAdapterPathValidator.defaultMaxSymlinkHops)
-    } catch let error as HarnessAdapterError {
-      throw HarnessAdapterError.invalidInstalledPackage(error.localizedDescription)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError(HarnessAdapterError.invalidInstalledPackage)
     }
 
     let runtime = try detectRuntime(realTargetPath: target.realPath, mode: target.mode)
@@ -225,14 +230,19 @@ enum HarnessAdapterNPXValidator {
 
   private static func readPackageJSON(
     realPackageDir: String,
-    payloadDir: URL,
+    realPayload: String,
     payloadFD: Int32,
     packageName: String
   ) throws -> [String: HarnessJSONValue] {
     let relComponents = try HarnessAdapterPathValidator.normalizeRelativePath(
       "node_modules/\(packageName)/package.json")
-    let resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
-      components: relComponents, rootDir: payloadDir, rootFD: payloadFD)
+    let resolved: (realPath: String, mode: mode_t)
+    do {
+      resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: relComponents, rootFD: payloadFD, realRoot: realPayload)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError(HarnessAdapterError.invalidInstalledPackage)
+    }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
         realPath: resolved.realPath, realRoot: realPackageDir)

@@ -192,9 +192,17 @@ extension HarnessAdapterManager {
     }
     defer { Darwin.close(payloadFD) }
 
+    guard let realPayload = HarnessAdapterPathValidator.canonicalPath(ofFD: payloadFD) else {
+      throw HarnessAdapterError.ioFailure("payload の実体パスを解決できません")
+    }
     let components = try HarnessAdapterPathValidator.normalizeRelativePath(normalizedCmd)
-    let resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
-      components: components, rootDir: payloadDir, rootFD: payloadFD)
+    let resolved: (realPath: String, mode: mode_t)
+    do {
+      resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: components, rootFD: payloadFD, realRoot: realPayload)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError(HarnessAdapterError.invalidRelativePath)
+    }
     if (resolved.mode & 0o100) == 0 {
       guard chmod(resolved.realPath, (resolved.mode & 0o777) | 0o100) == 0 else {
         throw HarnessAdapterError.ioFailure(

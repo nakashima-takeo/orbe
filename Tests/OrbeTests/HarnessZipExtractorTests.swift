@@ -188,7 +188,7 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     }
   }
 
-  /// case-insensitive APFS 上で大小文字違いのディレクトリ symlink による自己・相互循環も拒否する。
+  /// case-insensitive APFS 上で大小文字違いのディレクトリ symlink による相互循環も拒否する。
   func testRejectsCaseVariantCyclicSymlinksOnCaseInsensitiveAPFS() throws {
     let probeA = TestScratch.caseDir.appendingPathComponent("case-probe")
     let probeB = TestScratch.caseDir.appendingPathComponent("CASE-PROBE")
@@ -202,14 +202,9 @@ final class HarnessZipExtractorTests: OrbeTestCase {
       .symlink("a/to_b", target: "../B"),
       .symlink("b/to_a", target: "../A"),
     ])
-    XCTExpectFailure(
-      "HarnessAdapterValidation+Symlinks.swift:55 がリンク先表記のまま directoryEdges に登録するため、APFS 大小文字違いの閉路を見逃す"
-    ) {
-      do {
-        _ = try extractToFreshDir(mutual, name: "sym-case-cycle")
-        XCTFail("APFS 大小文字違いの相互循環 symlink が通過した")
-      } catch {}
-    }
+    XCTAssertThrowsError(
+      try extractToFreshDir(mutual, name: "sym-case-cycle"),
+      "APFS 大小文字違いの相互循環 symlink を拒否する")
   }
 
   /// 末尾 `/` 付きの中間ディレクトリ symlink（`dirlink -> realdir/`）を経由する通常ファイルを受理する。
@@ -219,17 +214,9 @@ final class HarnessZipExtractorTests: OrbeTestCase {
       .symlink("dirlink", target: "realdir/"),
       .symlink("tool-link", target: "dirlink/tool"),
     ])
-    XCTExpectFailure(
-      "HarnessAdapterValidation+Symlinks.swift:187 が pending.isEmpty 未確認で mustBeDirectory を立て誤拒否する"
-    ) {
-      do {
-        let dest = try extractToFreshDir(data, name: "sym-trailing-slash")
-        XCTAssertEqual(
-          try Data(contentsOf: dest.appendingPathComponent("tool-link")), Data("ok".utf8))
-      } catch {
-        XCTFail("正当な末尾 / 付き中間ディレクトリ symlink 経由の通常ファイルが拒否された: \(error)")
-      }
-    }
+    let dest = try extractToFreshDir(data, name: "sym-trailing-slash")
+    XCTAssertEqual(
+      try Data(contentsOf: dest.appendingPathComponent("tool-link")), Data("ok".utf8))
   }
 
   @discardableResult

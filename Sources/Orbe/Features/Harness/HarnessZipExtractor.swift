@@ -73,11 +73,15 @@ enum HarnessZipExtractor {
     }
 
     if !symlinks.isEmpty {
-      try HarnessAdapterPathValidator.validateSymlinks(
-        under: destinationDir,
-        maxHops: limits.maxSymlinkHops,
-        maxTargetBytes: limits.maxSymlinkTargetBytes
-      )
+      do {
+        try HarnessAdapterPathValidator.validateSymlinks(
+          under: destinationDir,
+          maxHops: limits.maxSymlinkHops,
+          maxTargetBytes: limits.maxSymlinkTargetBytes
+        )
+      } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+        throw error.mapToAdapterError(HarnessAdapterError.invalidArchive)
+      }
     }
     onProgress?(total, total)
     return total

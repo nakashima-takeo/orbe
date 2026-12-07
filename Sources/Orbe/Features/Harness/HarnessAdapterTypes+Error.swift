@@ -45,15 +45,15 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     case .operationInProgress(let kind):
       "\(kind.rawValue) のアダプタ操作が進行中です。"
     case .invalidCustomCommand(let kind, let detail):
-      "\(kind.rawValue) のカスタムアダプタコマンド構文が不正です: \(detail)"
+      "\(kind.rawValue) のカスタムアダプタコマンド構文が不正です: \(Self.sanitizeErrorDetail(detail))"
     case .unsafeManagedPath(let detail):
-      "管理導入先のパスが安全ではありません: \(detail)"
+      "管理導入先のパスが安全ではありません: \(Self.sanitizeErrorDetail(detail))"
     case .corruptManagedAdapter(let kind, let detail):
-      "\(kind.rawValue) の管理導入済みアダプタが破損しています: \(detail)"
+      "\(kind.rawValue) の管理導入済みアダプタが破損しています: \(Self.sanitizeErrorDetail(detail))"
     case .missingNodeRuntime(let kind):
       "\(kind.rawValue) の管理導入済みアダプタ起動に必要な node が PATH に見つかりません。"
     case .missingNodeToolchain(let missing):
-      "npx 配布アダプタの導入に必要なツールが見つかりません: \(missing.joined(separator: ", "))"
+      "npx 配布アダプタの導入に必要なツールが見つかりません: \(Self.sanitizeErrorDetail(missing.joined(separator: ", ")))"
     case .adapterNotInstalled(let kind):
       "\(kind.rawValue) の ACP アダプタが見つかりません。"
     case .alreadyUpToDate(let kind, let installed, _):
@@ -61,17 +61,17 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     case .downgradeNotAllowed(let kind, let installed, let requested):
       "\(kind.rawValue) は導入済み版（\(installed)）より古い版（\(requested)）へ更新できません。"
     case .unsupportedPlatform(let detail):
-      "非対応のプラットフォームです: \(detail)"
+      "非対応のプラットフォームです: \(Self.sanitizeErrorDetail(detail))"
     case .unsupportedDistribution(let kind):
       "\(kind.rawValue) に対応する配布形式がありません。"
     case .duplicateRegistryEntry(let id):
-      "Registry に対象エントリが重複しています: \(id)"
+      "Registry に対象エントリが重複しています: \(Self.sanitizeErrorDetail(id))"
     case .missingRegistryEntry(let id):
-      "Registry に対象エントリが見つかりません: \(id)"
+      "Registry に対象エントリが見つかりません: \(Self.sanitizeErrorDetail(id))"
     case .invalidRegistryFormat(let detail):
-      "Registry の形式が不正です: \(detail)"
+      "Registry の形式が不正です: \(Self.sanitizeErrorDetail(detail))"
     case .insecureURL(let raw):
-      "HTTPS 以外の URL または資格情報付き URL は許可されていません: \(raw)"
+      "HTTPS 以外の URL または資格情報付き URL は許可されていません: \(Self.redactURLDetail(raw))"
     case .tooManyRedirects(let limit):
       "HTTP リダイレクト回数が上限（\(limit)）を超えました。"
     case .httpError(let statusCode):
@@ -79,25 +79,33 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     case .responseTooLarge(let limitBytes):
       "応答サイズが上限（\(limitBytes) バイト）を超えました。"
     case .networkError(let detail):
-      "ネットワーク通信に失敗しました: \(detail)"
+      "ネットワーク通信に失敗しました: \(Self.sanitizeErrorDetail(detail))"
     case .checksumMismatch(let expected, let actual):
-      "SHA-256 チェックサムが一致しません（期待: \(expected)、実際: \(actual)）。"
+      "SHA-256 チェックサムが一致しません（期待: \(Self.sanitizeErrorDetail(expected))、実際: \(Self.sanitizeErrorDetail(actual))）。"
     case .invalidChecksum(let detail):
-      "SHA-256 チェックサムの指定が不正です: \(detail)"
+      "SHA-256 チェックサムの指定が不正です: \(Self.sanitizeErrorDetail(detail))"
     case .invalidArchive(let detail):
-      "ZIP アーカイブの検証に失敗しました: \(detail)"
+      "アーカイブの検証に失敗しました: \(Self.sanitizeErrorDetail(detail))"
     case .invalidRelativePath(let path):
-      "相対パスが不正です: \(path)"
+      "相対パスが不正です: \(Self.sanitizeErrorDetail(path))"
     case .invalidEnvironmentVariable(let detail):
-      "環境変数の指定が不正です: \(detail)"
+      "環境変数の指定が不正です: \(Self.sanitizeErrorDetail(detail))"
     case .invalidPackageSpec(let spec):
-      "npm パッケージ指定が不正です: \(spec)"
+      "npm パッケージ指定が不正です: \(Self.sanitizeErrorDetail(spec))"
     case .packageInstallFailed(let detail):
-      "npm パッケージの導入に失敗しました: \(detail)"
+      "npm パッケージの導入に失敗しました: \(Self.sanitizeErrorDetail(detail))"
     case .invalidInstalledPackage(let detail):
-      "導入済み npm パッケージの検証に失敗しました: \(detail)"
+      "導入済み npm パッケージの検証に失敗しました: \(Self.sanitizeErrorDetail(detail))"
     case .ioFailure(let detail):
-      "ファイル操作に失敗しました: \(detail)"
+      "ファイル操作に失敗しました: \(Self.sanitizeErrorDetail(detail))"
     }
+  }
+
+  private static func sanitizeErrorDetail(_ raw: String) -> String {
+    HarnessTextSanitizer.sanitizeTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+
+  private static func redactURLDetail(_ raw: String) -> String {
+    HarnessAdapterURLPolicy.redactForError(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 }

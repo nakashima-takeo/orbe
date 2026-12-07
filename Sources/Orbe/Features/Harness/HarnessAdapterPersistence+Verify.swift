@@ -158,16 +158,23 @@ extension HarnessAdapterPersistence {
     _ = try HarnessAdapterEnvValidator.validateArguments(bin.args)
     _ = try HarnessAdapterEnvValidator.validate(bin.env)
     let components = try HarnessAdapterPathValidator.normalizeRelativePath(bin.cmd)
-    guard components.joined(separator: "/") == bin.cmd else {
+    guard components.joined(separator: "/").utf8.elementsEqual(bin.cmd.utf8) else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "cmd が正規化されていません")
     }
-    let target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
-      components: components, rootDir: payloadURL, rootFD: payloadFD)
+    let target: (realPath: String, mode: mode_t)
+    do {
+      target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: components, rootFD: payloadFD, realRoot: realPayload)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
+    }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
-        realPath: target.realPath, realRoot: realPayload),
-      access(target.realPath, X_OK) == 0
+        realPath: target.realPath, realRoot: realPayload)
     else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "実行ファイルが payload 配下外を指しています")
+    }
+    guard access(target.realPath, X_OK) == 0 else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "実行ファイルに実行権限がありません")
     }
     return target.realPath
@@ -201,8 +208,13 @@ extension HarnessAdapterPersistence {
     else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "パッケージディレクトリが不在または境界外です")
     }
-    let target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
-      components: components, rootDir: payloadURL, rootFD: payloadFD)
+    let target: (realPath: String, mode: mode_t)
+    do {
+      target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+        components: components, rootFD: payloadFD, realRoot: realPayload)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
+    }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
         realPath: target.realPath, realRoot: realPackageDir)

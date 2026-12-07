@@ -235,13 +235,11 @@ enum HarnessAdapterUpdateState: Equatable, Sendable {
 struct HarnessNodeToolchain: Equatable, Sendable {
   let node: String?
   let npm: String?
-  let npx: String?
 
   static func resolve(in path: String) -> HarnessNodeToolchain {
     HarnessNodeToolchain(
       node: HarnessProcess.resolveExecutable("node", path: path),
-      npm: HarnessProcess.resolveExecutable("npm", path: path),
-      npx: HarnessProcess.resolveExecutable("npx", path: path)
+      npm: HarnessProcess.resolveExecutable("npm", path: path)
     )
   }
 
