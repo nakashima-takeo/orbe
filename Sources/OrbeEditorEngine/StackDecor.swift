@@ -217,7 +217,7 @@ final class StackDecor {
 
 extension StackDecor {
   /// 通常の境の線（view の pt）から、跨ぎ飾り帯の縦区間 `excluding`（px・昇順）だけを差し引いて描く。
-  func fillDivider(
+  private func fillDivider(
     x: Range<Double>, y: Range<Double>, excluding holes: [Range<Double>], _ color: UInt32,
     _ t: Target
   ) {
@@ -249,14 +249,14 @@ extension StackDecor {
     if !piece.layers.shapes.isEmpty { pieces.append(piece) }
   }
 
-  struct BandItem {
+  private struct BandItem {
     let band: Int
     let topPx: Double
     let bottomPx: Double
   }
 
   /// 見えている並列区画 1 つ分の跨ぎ飾り帯の並び。
-  struct VisiblePairBands {
+  private struct VisiblePairBands {
     let section: Renderer.StackedPairBands
     let palette: FramePalette
     let clip: MTLScissorRect
@@ -265,7 +265,7 @@ extension StackDecor {
   }
 
   /// 並列区画の可視な跨ぎ飾り帯を集める。帯を持たないコマでは即座に空を返す。
-  func collectPairBands(_ frame: Renderer.StackFrame, _ t: Target) -> [VisiblePairBands] {
+  private func collectPairBands(_ frame: Renderer.StackFrame, _ t: Target) -> [VisiblePairBands] {
     guard !frame.pairBands.isEmpty else { return [] }
     let s = t.scale
     var result: [VisiblePairBands] = []
@@ -305,7 +305,7 @@ extension StackDecor {
   }
 
   /// 並列区画の可視な跨ぎ飾り帯を `RowBandPainter` で描く。
-  func drawPairBands(_ entry: VisiblePairBands, _ t: Target) {
+  private func drawPairBands(_ entry: VisiblePairBands, _ t: Target) {
     let material = entry.section.material
     let clipTop = Double(entry.clip.y)
     let clipBottom = Double(entry.clip.y + entry.clip.height)
@@ -347,7 +347,7 @@ extension StackDecor {
   }
 
   /// 横の範囲 `x`（px）・縦の範囲 `y`（view の pt）の切り取り（描く先の px に収める）。
-  static func scissor(x: Range<Double>, y: ClosedRange<Double>, _ t: Target)
+  private static func scissor(x: Range<Double>, y: ClosedRange<Double>, _ t: Target)
     -> MTLScissorRect
   {
     let s = t.scale

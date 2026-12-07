@@ -325,6 +325,7 @@ final class TitleZone: SurfaceZone {
   static let overlapPoint = CGPoint(x: 310, y: 20)
   var hovered = false
   var showsBody = true
+  private(set) var pressedButtons: [AnyHashable] = []
 
   func picture(width: CGFloat) -> ZonePicture {
     var texts = [
@@ -344,7 +345,9 @@ final class TitleZone: SurfaceZone {
       height: showsBody ? 100 : 60, elements: [.box(mark), .button(button)], texts: texts)
   }
 
-  func zone(_ event: ZoneEvent) {}
+  func zone(_ event: ZoneEvent) {
+    if case .pressed(let id) = event { pressedButtons.append(id) }
+  }
 }
 
 @MainActor

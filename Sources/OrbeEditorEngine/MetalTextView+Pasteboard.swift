@@ -117,13 +117,15 @@ extension MetalTextView {
 
   /// 右クリック・⌃クリックのメニュー（中身と文言は載せる側が組む）。先に変換を確定し、焦点を取り、点の下の行き先を
   /// 主にする。本文と入力欄は、選択の外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。
-  /// 絵の差し込みの選べる文は、選択の外で押せば押した点を選び、メニューはコピーだけにする。絵の差し込みの、
+  /// 絵の差し込みと面の並びの絵の選べる文は、選択の外で押せば押した点を選び、メニューはコピーだけにする。絵の差し込みの、
   /// ほかに当たらない所は本文を主にするだけで、押せる場所にはメニューを出さない。
   override func menu(for event: NSEvent) -> NSMenu? {
     let viewPoint = convert(event.locationInWindow, from: nil)
-    guard let surface = place?.surface(at: viewPoint), let host = surface.host,
-      overview.area(at: viewPoint) == nil
-    else { return nil }
+    guard overview.area(at: viewPoint) == nil else { return nil }
+    if let place, let found = place.stack.text(at: viewPoint) {
+      return stackTextMenu(for: found, in: place)
+    }
+    guard let surface = place?.surface(at: viewPoint), let host = surface.host else { return nil }
     let point = surface.local(viewPoint)
     let target = surface.target(at: point)
     switch target {
@@ -165,6 +167,55 @@ extension MetalTextView {
       }
     }
     return menu
+  }
+
+  /// 並びが描く絵の選べる文の上での右クリック——変換を確定し、焦点を取り、選択の外なら押した点を選んで主を並びの絵の文にし、
+  /// コピー項目だけのメニューを返す（キーの行き先の面が無い並びでも最小のコピーメニューを返す）。
+  private func stackTextMenu(
+    for found: (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int)), in place: SurfacePlace
+  ) -> NSMenu {
+    place.inputScope {
+      self.surface?.primarySite?.editor.finishComposition(.commit)
+      window?.makeFirstResponder(self)
+      let selection = place.stack.textSelection
+      let zone = ObjectIdentifier(found.entry.zone)
+      let inside =
+        selection?.zone == zone && selection?.text == found.spot.text
+        && selection.map {
+          NSLocationInRange(found.spot.offset, $0.range)
+            || found.spot.offset == NSMaxRange($0.range)
+        } == true
+      if !inside {
+        place.stack.beginTextSelection(
+          found.entry, text: found.spot.text, offset: found.spot.offset, clicks: 1,
+          extending: false)
+      } else {
+        place.stackTextDidTakePrimary()
+      }
+    }
+    if let host = place.keySurface?.host ?? place.surfaces.compactMap(\.host).first {
+      let menu = host.contextMenu()
+      menu.automaticallyInsertsWritingToolsItems = false
+      for item in menu.items.reversed() where item.action != #selector(copy(_:)) {
+        menu.removeItem(item)
+      }
+      if !menu.items.isEmpty { return menu }
+    }
+    let menu = NSMenu()
+    menu.automaticallyInsertsWritingToolsItems = false
+    menu.addItem(
+      withTitle: Self.copyMenuTitle(), action: #selector(copy(_:)), keyEquivalent: "")
+    return menu
+  }
+
+  /// キーの行き先の面が無い並びで出す最小メニューのコピー項目名（アプリの Edit メニューにコピーがあればその文言）。
+  private static func copyMenuTitle() -> String {
+    for item in NSApp?.mainMenu?.items ?? [] {
+      if let found = item.submenu?.items.first(where: { $0.action == #selector(copy(_:)) }) {
+        return found.title
+      }
+    }
+    return "Copy"
   }
 
   /// 右クリックの点が場の選択の外なら、キャレットをそこへ動かす。

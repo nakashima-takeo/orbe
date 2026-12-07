@@ -73,8 +73,9 @@ final class MetalSurfaceStack: SurfaceStack {
   let painter = ZonePainter()
   /// 最後に知らせた、見えている区画と近くの区画。
   var announced = AnnouncedSections()
-  /// 並びが描く絵の文の選択（→ `MetalSurfaceStack+Selection`）。
+  /// 並びが描く絵の文の選択と、キャッシュした選択の地の矩形（→ `MetalSurfaceStack+Selection`）。
   var textSelection: ZoneTextSelection?
+  var textSelectionRects: [CGRect] = []
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?

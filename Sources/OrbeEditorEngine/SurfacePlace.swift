@@ -24,7 +24,7 @@ final class SurfacePlace {
   var inputDepth = 0
   /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
   private(set) var isFocused = false
-  /// 主を持つもの（面自身の置き場では、いつも面）。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
+  /// 主を持つもの。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
   /// 面に焦点があるかの描き方は、これで決まる。
   private(set) var primary = Primary.keySurface
   /// 動きを減らす設定（「視差効果を減らす」）。なめらかな送りを一瞬に落とすかと、つまみのフェードに使われる。
@@ -69,12 +69,13 @@ final class SurfacePlace {
     primary == .keySurface ? keySurface : nil
   }
 
-  /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、その面の
-  /// 絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせ、AppKit に入力の文脈を取り直させる。
+  /// 面の並びが描く絵の文が主を持つ（並びが、絵の選べる文の上の押下で呼ぶ）——キーの行き先の面の変換を確定し、⌘D の続きを
+  /// 終え、その面の絵の差し込みの文の選択を解き、その面を焦点の無い姿で描かせ、AppKit に入力の文脈を取り直させる。
   func stackTextDidTakePrimary() {
     guard primary != .stackText else { return }
     if let key = keySurface {
       key.primarySite?.editor.finishComposition(.commit)
+      key.primarySite?.editor.focusDidLeave()
       if key.primary == .zoneText { key.setPrimary(.body) }
       key.updateFocus(false)
     }

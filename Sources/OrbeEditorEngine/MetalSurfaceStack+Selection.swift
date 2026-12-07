@@ -59,6 +59,7 @@ extension MetalSurfaceStack {
     guard let next = ZoneTextSelection.pressed(press, in: entry.hits, current: textSelection)
     else { return }
     textSelection = next
+    textSelectionRects = next.rects(in: entry.hits)
     place.stackTextDidTakePrimary()
     invalidate()
   }
@@ -70,6 +71,7 @@ extension MetalSurfaceStack {
       let next = selection.extended(toward: local, in: entry.hits), next != selection
     else { return }
     textSelection = next
+    textSelectionRects = next.rects(in: entry.hits)
     invalidate()
   }
 
@@ -79,6 +81,7 @@ extension MetalSurfaceStack {
       let next = selection.selectingAll(in: entry.hits)
     else { return }
     textSelection = next
+    textSelectionRects = next.rects(in: entry.hits)
     invalidate()
   }
 
@@ -94,17 +97,20 @@ extension MetalSurfaceStack {
   func clearTextSelection() {
     guard textSelection != nil else { return }
     textSelection = nil
+    textSelectionRects = []
     invalidate()
   }
 
-  /// 絵 `entry` を描き直した——選んだまとまりが残らなければ主を面へ戻し、行が変わりうるなら選択の地を描き直す。
+  /// 絵 `entry` を描き直した——選んだまとまりが残らなければ主を面へ戻し、行が変わりうるなら選択の地を作り直して描き直す。
   func validateTextSelection(_ entry: ZoneEntry, previous: ZoneHits) {
     guard let selection = textSelection, selection.zone == ObjectIdentifier(entry.zone) else {
       return
     }
     switch selection.repaint(entry.hits, previous: previous) {
     case .unchanged: break
-    case .moved: invalidate()
+    case .moved:
+      textSelectionRects = selection.rects(in: entry.hits)
+      invalidate()
     case .lost: place.returnPrimaryToKeySurface()
     }
   }
@@ -127,7 +133,7 @@ extension MetalSurfaceStack {
     else { return nil }
     return StackTextSelection(
       index: index, header: sections[index].header?.zone === entry.zone,
-      rects: selection.rects(in: entry.hits), focused: place.isFocused)
+      rects: textSelectionRects, focused: place.isFocused)
   }
 
   /// 点（並びの view の座標）の、絵 `zone` の中の座標（絵を描いていなければ nil）。見出しは今描いている上端（上端に

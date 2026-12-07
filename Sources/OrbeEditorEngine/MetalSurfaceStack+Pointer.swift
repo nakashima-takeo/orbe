@@ -19,10 +19,19 @@ struct StackButton: Equatable {
   let id: AnyHashable
 }
 
-/// 押している並びのもの——押せる場所、絵の選べる文（引けば選択を伸ばす）、境（押した点から左の面の右端までの距離を保って
-/// 引く）、つまみ（押したときの位置と点のその向きの座標 `from` から引く）。
+/// 押している押せる場所——絵・id・押した位置（並びの view の座標）と、重なる選べる文（まとまりと位置）。
+struct StackButtonPress {
+  let zone: ObjectIdentifier
+  let id: AnyHashable
+  let down: CGPoint
+  let text: (AnyHashable, Int)?
+}
+
+/// 押している並びのもの——押せる場所（選べる文に重なれば 4pt を越えてドラッグしたときに選択へ切り替わる）、絵の選べる文
+/// （引けば選択を伸ばす）、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と点のその向きの
+/// 座標 `from` から引く）。
 enum StackPress {
-  case button(StackButton)
+  case button(StackButtonPress)
   case text
   case divider(grab: CGFloat)
   case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
@@ -117,8 +126,12 @@ extension MetalSurfaceStack {
 
   // MARK: - 押す・引く・離す
 
+  /// 押してからこれ以上動けば、選べる文に重なる押せる場所から選択へ切り替える（`MouseSelection` と同じ 4pt）。
+  private static let clickSlop: CGFloat = 4
+
   /// 押した。点の下が並びのもの（区画の中身の面でないもの）なら受けて true——押せる場所は押下を覚え、絵の選べる文は
-  /// 押した回数と ⇧ で選び始め、境はダブルクリックを知らせるか引き始め、つまみは引き始める。
+  /// 押した回数と ⇧ で選び始め、余白は既に選択があれば解き、境はダブルクリックを知らせるか引き始め、つまみは引き始める。
+  /// ⌃ の押下は右クリックのメニューに任せる。
   func mouseDown(_ event: NSEvent, at point: CGPoint) -> Bool {
     let hit = hit(at: point)
     switch hit {
@@ -138,22 +151,30 @@ extension MetalSurfaceStack {
       press = .thumb(axis, thumb.geometry, from: axis.coordinate(of: point))
       invalidate()
     case .header, .picture, .none:
-      if let (entry, button) = button(at: point) {
-        press = .button(StackButton(zone: ObjectIdentifier(entry.zone), id: button.id))
+      guard !event.modifierFlags.contains(.control) else {
+        press = .idle
+        return true
+      }
+      if let (entry, local) = self.entry(of: hit), let button = entry.hits.button(at: local) {
+        press = .button(
+          StackButtonPress(
+            zone: ObjectIdentifier(entry.zone), id: button.id, down: point,
+            text: entry.hits.text(at: local)))
       } else if let found = text(at: point) {
         press = .text
         beginTextSelection(
           found.entry, text: found.spot.text, offset: found.spot.offset, clicks: event.clickCount,
           extending: event.modifierFlags.contains(.shift))
       } else {
+        if textSelection != nil { place.returnPrimaryToKeySurface() }
         press = .idle
       }
     }
     return true
   }
 
-  /// 引いた。並びのものを押していれば受けて true——絵の選べる文は選択を点まで伸ばし、境は左の面の幅を、つまみは並びの
-  /// その向きの位置を、点から出す。
+  /// 引いた。並びのものを押していれば受けて true——選べる文に重なる押せる場所は 4pt を越えて動けば選択へ切り替え、
+  /// 絵の選べる文は選択を点まで伸ばし、境は左の面の幅を、つまみは並びのその向きの位置を、点から出す。
   func mouseDragged(to point: CGPoint) -> Bool {
     guard let press else { return false }
     switch press {
@@ -167,9 +188,17 @@ extension MetalSurfaceStack {
       case .horizontal: position.x = dragged
       }
       placePosition(position)
+    case .button(let pressed):
+      guard hypot(point.x - pressed.down.x, point.y - pressed.down.y) > Self.clickSlop,
+        let (text, offset) = pressed.text, let entry = drawnEntry(of: pressed.zone)
+      else { break }
+      self.press = .text
+      place.viewIfLoaded?.window?.makeFirstResponder(place.viewIfLoaded)
+      beginTextSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
+      extendTextSelection(to: point)
     case .text:
       extendTextSelection(to: point)
-    case .button, .idle:
+    case .idle:
       break
     }
     return true
