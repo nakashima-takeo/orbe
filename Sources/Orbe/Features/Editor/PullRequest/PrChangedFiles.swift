@@ -35,6 +35,9 @@ struct PrChangedFiles {
   /// ツリー表示なら `tree`、リスト表示なら `list`。
   func order(asTree: Bool) -> Order { asTree ? tree : list }
 
+  /// ファイル `path` が変更ファイルに含まれるか（O(1)）。
+  func contains(_ path: String) -> Bool { list.index[path] != nil }
+
   /// ファイル `path` の変化の種類（変更ファイルに無ければ nil）。
   func change(of path: String) -> GitHubPullRequestContent.Change? {
     list.index[path].map { list.files[$0].change }

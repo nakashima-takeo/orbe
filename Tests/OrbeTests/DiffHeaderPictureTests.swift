@@ -43,6 +43,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let unresolvedLabel = L10n.format(.editorPrHeaderUnresolved, .ja, 2)
     XCTAssertTrue(texts.contains(L10n.string(.editorPrOverview, .ja)), "PR 個別の戻りボタンは「概要」")
     XCTAssertTrue(texts.contains(unresolvedLabel), "未解決スレッド数を右側に表示する")
+    XCTAssertTrue(texts.contains("v"), "PR 個別の確認済みボタンにはキーの札 v を付ける")
     XCTAssertTrue(texts.contains(L10n.string(.editorPrOpenFile, .ja)), "PR の開くボタンは「開く」")
     XCTAssertNil(buttons[.path], "個別ではパスは押せない")
     let unresolvedLine = try XCTUnwrap(
@@ -131,6 +132,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let buttons = headerButtons(in: picture)
     XCTAssertTrue(texts.contains("StateHooks.swift"), "ファイル名は省略しない")
     XCTAssertTrue(texts.contains { $0.hasPrefix("…") }, "フォルダは頭から省略する")
+    XCTAssertFalse(texts.contains("v"), "一覧の見出しの確認済みボタンにはキーの札 v を付けない")
     let path = try XCTUnwrap(buttons[.path])
     let viewed = try XCTUnwrap(buttons[.viewed])
     let open = try XCTUnwrap(buttons[.openFile])

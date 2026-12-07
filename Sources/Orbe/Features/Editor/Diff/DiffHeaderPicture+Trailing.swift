@@ -42,7 +42,7 @@ extension DiffHeaderRow {
         .button(
           .viewed,
           title: L10n.string(viewed ? .editorPrUnmarkViewed : .editorPrMarkViewed, language),
-          glyph: nil, keyCap: "v", enabled: true))
+          glyph: nil, keyCap: value.navigation == .path ? nil : "v", enabled: true))
     }
     items.append(
       .button(

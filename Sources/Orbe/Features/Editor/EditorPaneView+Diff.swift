@@ -39,7 +39,7 @@ extension EditorPaneView {
     if let held = group?.editor.heldDiffList(on: .pullRequest), held.list === list,
       case .pullRequestOverview(let state) = held.id
     {
-      followPullRequestMarks(list, of: state)
+      syncPullRequestOverviewList(list, of: state)
     }
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths)
@@ -248,9 +248,10 @@ extension EditorPaneView {
       revealListRow(id)
     }
     if isFaceVisible, session.screen == .pullRequest, session.diffList(on: .pullRequest) == nil,
-      let state = pullRequest.state, state.content != nil
+      let state = pullRequest.state, state.content != nil,
+      (try? showPullRequestOverviewList(of: state)) != nil
     {
-      _ = try? showPullRequestOverviewList(of: state)
+      revealListRow(.pullRequestOverview(state))
     }
   }
 

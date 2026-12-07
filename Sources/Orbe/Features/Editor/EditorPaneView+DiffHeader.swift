@@ -71,7 +71,7 @@ extension EditorPaneView {
       revealListRow(id)
     case .pullRequestOverview(let state):
       guard (try? showPullRequestOverviewList(of: state)) != nil else { return NSSound.beep() }
-      if pullRequest.state === state { pullRequest.select(.overview) }
+      revealListRow(id)
     }
   }
 

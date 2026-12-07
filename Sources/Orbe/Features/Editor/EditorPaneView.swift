@@ -49,8 +49,10 @@ final class EditorPaneView: NSView {
   let pullRequestNoticeHost: NSHostingView<PrNoticeRoot>
   /// 本体（セッションが画面から導いた中身）。
   private(set) var body = EditorBody.empty
-  /// PR の概要の一覧へ最後に追従させた、PR の状態と確認済みの版。
-  var trackedPullRequestViewed: (state: ObjectIdentifier, version: Int)?
+  /// PR の概要の一覧へ最後に同期させたファイル列の元（一致すれば配列生成と比較を O(1) で省く）。
+  var trackedPullRequestOverviewFiles: PullRequestOverviewFilesKey?
+  /// PR の概要の一覧へ最後に追従させた一覧・PR の状態と確認済みの版。
+  var trackedPullRequestViewed: PullRequestViewedKey?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。

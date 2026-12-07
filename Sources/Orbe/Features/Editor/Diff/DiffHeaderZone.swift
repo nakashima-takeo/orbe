@@ -17,21 +17,6 @@ struct DiffHeaderValue: Equatable {
   /// 上の罫線を引く（一覧の先頭でない区画、または概要の絵の直後の先頭区画）。
   let rulesTop: Bool
   let language: Language
-
-  init(
-    header: DiffFileHeader, lineCounts: GitLineCounts?, navigation: DiffHeaderNavigation?,
-    unresolvedCount: Int = 0, isPullRequest: Bool, collapsed: Bool?, rulesTop: Bool,
-    language: Language
-  ) {
-    self.header = header
-    self.lineCounts = lineCounts
-    self.navigation = navigation
-    self.unresolvedCount = unresolvedCount
-    self.isPullRequest = isPullRequest
-    self.collapsed = collapsed
-    self.rulesTop = rulesTop
-    self.language = language
-  }
 }
 
 /// 見出しの値のうち、pane がソース管理・PR のパネルの状態と、本体の表示の形（一覧か個別か）から導くもの。
