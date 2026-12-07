@@ -9,10 +9,10 @@ import XCTest
 /// nil を surface へ渡すと ghostty がホームへ解決してしまうため、非 Optional であること自体が契約。
 final class SessionStoreCwdTests: OrbeTestCase {
 
-  private func makeStore(rootPath: String, tabs: [TerminalTab]) -> SessionStore {
+  private func makeStore(rootPath: String, tabs: [TerminalTab], selected: Int = 0) -> SessionStore {
     let ws = Workspace(name: "ws", rootPath: rootPath)
     ws.tabs = tabs
-    if let first = tabs.first { ws.selection = .tab(first) }
+    if tabs.indices.contains(selected) { ws.selection = .tab(tabs[selected]) }
     return (SessionStore(workspaces: [ws], activeWorkspace: 0))
   }
 
@@ -22,9 +22,12 @@ final class SessionStoreCwdTests: OrbeTestCase {
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/ws-root")
   }
 
-  /// タブ有り：アクティブタブの cwd（ここでは initialCwd）を継ぎ、rootPath は使わない。
-  func testActiveTabCwdWinsOverRootPath() {
-    let store = makeStore(rootPath: "/tmp/ws-root", tabs: [TerminalTab.alone(cwd: "/tmp/tab-cwd")])
+  /// タブ有り：選んでいるタブの cwd（ここでは initialCwd）を引き継ぎ、選んでいないタブの cwd も rootPath も使わない。
+  func testSelectedTabCwdWinsOverOtherTabsAndRootPath() {
+    let store = makeStore(
+      rootPath: "/tmp/ws-root",
+      tabs: [TerminalTab.alone(cwd: "/tmp/other"), TerminalTab.alone(cwd: "/tmp/tab-cwd")],
+      selected: 1)
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/tab-cwd")
   }
 
