@@ -35,25 +35,6 @@ enum HarnessAdapterURLPolicy {
     return try? validateHTTPSString(raw)
   }
 
-  /// エラー表示用に URL の資格情報・クエリ・フラグメントを UTF-8 生バイト探索で剥離して無害化する。
-  static func redactForError(
-    _ raw: String,
-    limit: Int = HarnessTextSanitizer.defaultTitleLimit
-  ) -> String {
-    var bytes = Array(raw.utf8)
-    if let authorityStart = firstAuthorityStartIndex(in: bytes) {
-      let authorityEnd = bytes[authorityStart...].firstIndex(of: 0x2F) ?? bytes.count
-      if let atIdx = bytes[authorityStart..<authorityEnd].lastIndex(of: 0x40) {
-        bytes.removeSubrange(authorityStart...atIdx)
-      }
-    }
-    if let cutIdx = bytes.firstIndex(where: { $0 == 0x3F || $0 == 0x23 }) {
-      bytes.removeSubrange(cutIdx...)
-    }
-    let redacted = String(bytes: bytes, encoding: .utf8) ?? ""
-    return HarnessTextSanitizer.sanitizeTitle(redacted, limit: limit)
-  }
-
   static func validateArchiveURL(_ raw: String) throws -> (url: URL, format: HarnessArchiveFormat) {
     let url = try validateHTTPSString(raw)
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
@@ -76,22 +57,6 @@ enum HarnessAdapterURLPolicy {
     }
     throw HarnessAdapterError.invalidRegistryFormat(
       "archive は .zip または .tar.gz 形式である必要があります: \(redactForError(raw))")
-  }
-
-  private static func firstAuthorityStartIndex(in bytes: [UInt8]) -> Int? {
-    if let firstNonSpace = bytes.firstIndex(where: { $0 > 0x20 }),
-      firstNonSpace + 1 < bytes.count,
-      bytes[firstNonSpace] == 0x2F,
-      bytes[firstNonSpace + 1] == 0x2F
-    {
-      return firstNonSpace + 2
-    }
-    guard bytes.count >= 3 else { return nil }
-    for idx in 0...(bytes.count - 3)
-    where bytes[idx] == 0x3A && bytes[idx + 1] == 0x2F && bytes[idx + 2] == 0x2F {
-      return idx + 3
-    }
-    return nil
   }
 
   private static func containsDisallowedURLScalar(_ raw: String) -> Bool {
@@ -161,20 +126,20 @@ enum HarnessAdapterIntegrity {
   }
 }
 
-/// 配布マニフェスト由来の環境変数・引数検証。`DISABLE_MCP_CONFIG_FILTERING` は禁止対象に含めない。
+/// 配布マニフェスト由来の環境変数・引数検証。`NODE_ENV` と `DISABLE_MCP_CONFIG_FILTERING` は禁止対象に含めない。
 enum HarnessAdapterEnvValidator {
+  static let allowedExactKeys: Set<String> = ["NODE_ENV"]
+
   static let forbiddenExactKeys: Set<String> = {
     let base = [
       "PATH", "HOME", "SHELL", "USER", "TMPDIR", "IFS", "ENV", "BASH_ENV",
       "ZDOTDIR", "FPATH",
-      "NODE_OPTIONS", "NODE_PATH", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_EXTRA_CA_CERTS",
-      "NODE_USE_ENV_PROXY", "NODE_REPL_EXTERNAL_MODULE", "NODE_V8_COVERAGE",
-      "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES",
+      "SHELLOPTS", "BASHOPTS", "PS4", "PROMPT_COMMAND", "CDPATH",
       "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-      "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE",
-      "GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO",
-      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
-      "GIT_SSH_COMMAND", "GIT_SSH", "GIT_EXEC_PATH", "SSH_ASKPASS", "GIT_ASKPASS",
+      "SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE",
+      "CURL_CA_BUNDLE", "CURL_HOME", "REQUESTS_CA_BUNDLE", "XDG_CONFIG_HOME",
+      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+      "PERLLIB", "SSH_ASKPASS",
       "ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS",
     ]
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
@@ -182,7 +147,7 @@ enum HarnessAdapterEnvValidator {
   }()
 
   static let forbiddenPrefixes = [
-    "DYLD_", "LD_", "ORBE_", "PYTHON", "PERL5", "RUBY", "GIT_CONFIG_", "NPM_CONFIG_",
+    "DYLD_", "LD_", "ORBE_", "PYTHON", "PERL5", "RUBY", "GIT_", "OPENSSL_", "NODE_", "NPM_CONFIG_",
   ]
 
   static func validate(_ env: [String: String]) throws -> [String: String] {
@@ -192,9 +157,11 @@ enum HarnessAdapterEnvValidator {
         throw HarnessAdapterError.invalidEnvironmentVariable("不正な環境変数キー: \(safeKey)")
       }
       let upper = key.uppercased()
-      if forbiddenExactKeys.contains(upper)
-        || forbiddenPrefixes.contains(where: { upper.hasPrefix($0) })
-      {
+      let isForbidden =
+        !allowedExactKeys.contains(upper)
+        && (forbiddenExactKeys.contains(upper)
+          || forbiddenPrefixes.contains(where: { upper.hasPrefix($0) }))
+      if isForbidden {
         throw HarnessAdapterError.invalidEnvironmentVariable("禁止された環境変数キー: \(safeKey)")
       }
       if containsControlOrNUL(value) {
