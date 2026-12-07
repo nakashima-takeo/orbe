@@ -172,20 +172,4 @@ extension HarnessHubRegistry {
       }
     }
   }
-
-  /// 現時点で `.stopping` のタスク群のみを並列待機する。
-  func waitForPendingShutdowns() async {
-    let pending: [PendingShutdown] = entries.compactMap { id, entry in
-      guard case .stopping(let hub, let task) = entry else { return nil }
-      return PendingShutdown(id: id, hub: hub, task: task)
-    }
-    await withTaskGroup(of: Void.self) { group in
-      for item in pending {
-        group.addTask { await item.task.value }
-      }
-    }
-    for item in pending {
-      removeIfSameStopping(id: item.id, hub: item.hub)
-    }
-  }
 }

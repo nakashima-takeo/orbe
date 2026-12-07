@@ -46,7 +46,6 @@ final class WorkspaceTab {
   }
 
   var isTerminal: Bool { kind == .terminal }
-  var isHarness: Bool { kind == .harness }
 
   var terminalBody: TerminalTabBody? {
     if case .terminal(let b) = body { return b }

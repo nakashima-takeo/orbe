@@ -15,7 +15,7 @@ extension ControlServer {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    let terminal = try tab.requireTerminalBody()
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
     return .success(["text": terminal.surface.controlReadText(scrollback: scrollback) ?? ""])
   }
 
@@ -26,7 +26,7 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    let terminal = try tab.requireTerminalBody()
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
     terminal.surface.controlSendText(text)
     return .success(["ok": true])
   }
@@ -38,7 +38,7 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    let terminal = try tab.requireTerminalBody()
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
     terminal.surface.controlSendKey(key)
     return .success(["ok": true])
   }
@@ -238,13 +238,5 @@ extension ControlServer {
     -> Result<Any, ControlError>
   {
     target.controlRemoveWorkspace(workspaceId: try p.workspaceId())
-  }
-}
-
-extension WorkspaceTab {
-  /// 制御 API の端末専用動詞向けに端末本体を要求する。ハーネスタブは `-32000` で拒否する。
-  func requireTerminalBody() throws(ControlError) -> TerminalTabBody {
-    guard let body = terminalBody else { throw ControlServer.notATerminalTab }
-    return body
   }
 }

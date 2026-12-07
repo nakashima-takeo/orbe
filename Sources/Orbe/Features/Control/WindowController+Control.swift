@@ -70,7 +70,7 @@ extension WindowController: ControlTarget {
   }
 
   /// エージェント hook の状態報告を発信元タブへ適用する。
-  /// 遷移表と同一性の寿命の判断はタブ（`WorkspaceTab.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
+  /// 遷移表と同一性の寿命の判断はタブ（`TerminalTabBody.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
   /// （`agentNotification`）として成立させ、メニューバーの一過性表示と通知音という 2 つの面へ流す
   /// （成立条件——見ているタブ・未activatedタブでは通知しない——は通知側が 1 回だけ解く）。
   func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
@@ -114,7 +114,8 @@ extension WindowController: ControlTarget {
     return .success(opened.tabId)
   }
 
-  /// 背景/休眠 workspace を前面化し全タブを mount する（制御 API の activate_workspace）。
+  /// 背景/休眠 workspace を前面化し、選択タブを即時 mount／再結合したうえで隠れ端末タブを順次 mount する
+  /// （隠れハーネスタブは休眠維持。制御 API の activate_workspace）。
   /// 切替実体は `switchWorkspace(to:)` に委譲（既アクティブ no-op・0タブはボードか空表示〔自動起動なし〕・mount・
   /// フォーカス・保存を既存経路が担う）。
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {

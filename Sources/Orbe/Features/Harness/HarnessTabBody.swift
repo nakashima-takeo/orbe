@@ -20,7 +20,7 @@ final class HarnessTabBody {
   typealias Rebind = @MainActor (HarnessTabBody) -> Void
 
   let conversationId: UUID
-  var cwd: String
+  private(set) var cwd: String
   let hostView: HarnessTabHostView
   var binding: HarnessTabBinding
   private(set) var conversationTitle: String?

@@ -111,10 +111,6 @@ final class HarnessProcess: @unchecked Sendable {
     return !stdinClosed
   }
 
-  func requestTerminate(cause: TerminationCause) {
-    queue.async { [self] in beginTerminate(cause: cause) }
-  }
-
   /// 終了安全網用の同期 `SIGTERM`。`queue` 内で状態検査してから `killpg` する。
   func terminateSignalSync(cause: TerminationCause) {
     queue.sync { [self] in beginTerminate(cause: cause) }
