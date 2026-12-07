@@ -127,27 +127,24 @@ final class AgentPaletteTests: OrbeTestCase {
     XCTAssertEqual(launched, claude, "潜り先が消えたら一覧へ戻り、Enter は起動として働く")
   }
 
-  /// 初回検出中（`detecting == true`）でも、カスタム起動コマンド等により利用可能エージェントが
-  /// 1 件以上あれば検出中表示を出さず即座に一覧を表示して起動できる。空のときだけ検出中表示になる。
+  /// 確定済みの `isDetecting` が真の間だけ検出中表示を出し、偽へ切り替われば即座に一覧を表示して起動できる。
   func testDetectingShowsListImmediatelyWhenCustomAgentIsAlreadyAvailable() {
     let custom = AgentLaunchOption.cli(
       ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
     let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
     var launched: AgentLaunchOption?
     p.onLaunch = { launched = $0 }
-    p.detecting = true
 
-    p.setAgents([], defaultCommand: nil)
-    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "利用可能ゼロかつ検出中だけ情報行を出す")
+    p.setAgents([], defaultCommand: nil, isDetecting: true)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "検出待ち中は情報行を出す")
 
-    p.setAgents([custom], defaultCommand: "claude")
-    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "カスタム設定済みなら検出中でも一覧を出す")
+    p.setAgents([custom], defaultCommand: "claude", isDetecting: false)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "検出待ち解除後は一覧を出す")
     key(p, kReturn)
-    XCTAssertEqual(launched, custom, "検出中でもカスタム設定済みエージェントを即起動できる")
+    XCTAssertEqual(launched, custom, "カスタム設定済みエージェントを即起動できる")
   }
 
-  /// 検出中に `.harness` だけが存在する場合、未明示では `isShowingDetecting` により起動・ドリルを抑止し、
-  /// `defaultCommand == "harness"` 明示時は即一覧表示（日英表示名）して起動できる。
+  /// `isDetecting == true` の間は起動・ドリルを抑止し、確定後は `.harness` を日英表示名で一覧表示・起動できる。
   func testDetectingWithOnlyHarnessSuppressesActivationUntilExplicitDefault() {
     let ja = LocalizationStore(language: .ja)
     let p = AgentPaletteModel(localization: ja)
@@ -155,9 +152,8 @@ final class AgentPaletteTests: OrbeTestCase {
     var setDefault: [AgentLaunchOption] = []
     p.onLaunch = { launched.append($0) }
     p.onSetDefault = { setDefault.append($0) }
-    p.detecting = true
 
-    p.setAgents([.harness], defaultCommand: nil)
+    p.setAgents([.harness], defaultCommand: nil, isDetecting: true)
     XCTAssertEqual(p.render.rows.map(\.enabled), [false], "検出中表示は選択不可の情報行 1 件")
     key(p, kReturn)
     key(p, kRight)
@@ -165,14 +161,14 @@ final class AgentPaletteTests: OrbeTestCase {
     XCTAssertTrue(launched.isEmpty, "検出中表示は activate を抑止する")
     XCTAssertTrue(setDefault.isEmpty, "検出中表示は drillIn を抑止する")
 
-    p.setAgents([.harness], defaultCommand: "harness")
-    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "harness 明示時は検出中でも即一覧表示する")
+    p.setAgents([.harness], defaultCommand: "harness", isDetecting: false)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "確定時は一覧表示する")
     XCTAssertEqual(p.render.rows.map(\.label), ["● ハーネス"])
     key(p, kReturn)
     XCTAssertEqual(launched, [.harness])
 
     ja.language = .en
-    p.setAgents([.harness], defaultCommand: "harness")
+    p.setAgents([.harness], defaultCommand: "harness", isDetecting: false)
     XCTAssertEqual(p.render.rows.map(\.label), ["● Harness"])
   }
 }

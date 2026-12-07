@@ -67,8 +67,6 @@ final class AgentLauncher {
       self?.reloadPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    // 初回検出 in-flight 中なら検出中を見せる（onResolved で立て下げて差し替え）。
-    p.detecting = !catalog.hasResolved
     appModel.agentPalette = p
     appModel.overlay = .agentPalette
     reloadPalette()
@@ -103,6 +101,50 @@ final class AgentLauncher {
     !hasResolvedCatalog && !hasCLI && configuredDefault != AgentLaunchOption.harnessCommand
   }
 
+  /// 指定設定と検出済み CLI から GUI 起動候補・既定・初回検出待ちを一括解決する単一純関数。
+  static func resolveGUIState(
+    detected: [AgentCLI],
+    settings: EffectiveSettings,
+    hasResolvedCatalog: Bool
+  ) -> AgentLaunchResolution {
+    let options =
+      AgentCatalog.availableAgents(detected: detected, settings: settings)
+      .map(AgentLaunchOption.cli) + [.harness]
+    return resolveGUIState(
+      options: options,
+      configuredDefault: settings[SettingKeys.defaultAgent],
+      hasResolvedCatalog: hasResolvedCatalog
+    )
+  }
+
+  /// 組み立て済みの GUI 起動候補と設定値から既定・初回検出待ちを解決する単一純関数。
+  static func resolveGUIState(
+    options: [AgentLaunchOption],
+    configuredDefault: String?,
+    hasResolvedCatalog: Bool
+  ) -> AgentLaunchResolution {
+    let isDetecting = isInitialCLIDetectionPending(
+      hasResolvedCatalog: hasResolvedCatalog,
+      hasCLI: options.contains(where: \.isCLI),
+      configuredDefault: configuredDefault
+    )
+    let defaultOption: AgentLaunchOption?
+    if isDetecting {
+      defaultOption = nil
+    } else if let command = resolveDefault(
+      configured: configuredDefault, available: options.map(\.command))
+    {
+      defaultOption = options.first { $0.command == command }
+    } else {
+      defaultOption = nil
+    }
+    return AgentLaunchResolution(
+      options: options,
+      defaultOption: defaultOption,
+      isDetecting: isDetecting
+    )
+  }
+
   /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
@@ -113,24 +155,23 @@ final class AgentLauncher {
     available.first(where: { $0 == configured }) ?? available.first
   }
 
+  /// アクティブ WS の GUI 起動候補・既定・初回検出待ちの現在解決結果。
+  var guiState: AgentLaunchResolution {
+    Self.resolveGUIState(
+      options: availableAgents,
+      configuredDefault: configuredDefault?(),
+      hasResolvedCatalog: catalog.hasResolved
+    )
+  }
+
   /// 解決済みデフォルトの command。初回検出の過渡状態では nil。
   var resolvedDefaultCommand: String? {
-    resolvedDefault()?.command
+    guiState.defaultCommand
   }
 
   /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される候補）。
   private func resolvedDefault() -> AgentLaunchOption? {
-    let available = availableAgents
-    let configured = configuredDefault?()
-    guard
-      !Self.isInitialCLIDetectionPending(
-        hasResolvedCatalog: catalog.hasResolved,
-        hasCLI: available.contains(where: \.isCLI),
-        configuredDefault: configured
-      ),
-      let command = Self.resolveDefault(configured: configured, available: available.map(\.command))
-    else { return nil }
-    return available.first { $0.command == command }
+    guiState.defaultOption
   }
 
   /// 環境には解決済みの PATH を渡す（エージェントの子プロセスにも検出時と同じ解決を保証）。
@@ -274,20 +315,21 @@ final class AgentLauncher {
     return (command, env)
   }
 
-  /// 検出完了の単一窓口。提示中の onboarding／palette 双方の detecting を解いて結果へ差し替える。
+  /// 検出完了の単一窓口。提示中の onboarding／palette 双方の検出中表示を解いて結果へ差し替える。
   private func handleResolved() {
     if let m = appModel?.onboarding {
       m.setCommands(catalog.agents.map(\.command))
       m.detecting = false
     }
-    if let p = appModel?.agentPalette {
-      p.detecting = false
+    if appModel?.agentPalette != nil {
       reloadPalette()
     }
   }
 
   private func reloadPalette() {
-    appModel?.agentPalette?.setAgents(availableAgents, defaultCommand: resolvedDefaultCommand)
+    let state = guiState
+    appModel?.agentPalette?.setAgents(
+      state.options, defaultCommand: state.defaultCommand, isDetecting: state.isDetecting)
   }
 
   private func dismissPalette() {

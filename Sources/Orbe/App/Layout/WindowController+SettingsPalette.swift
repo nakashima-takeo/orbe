@@ -21,7 +21,8 @@ extension WindowController {
       agents: agentLauncher.detectedCommands,  // PATH 検出済み（カスタム設定分はパレット内 values から動的合成）
       localization: localization,
       update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
-      cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted })
+      cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog)
     p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {

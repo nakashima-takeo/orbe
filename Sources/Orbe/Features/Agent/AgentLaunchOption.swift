@@ -28,3 +28,12 @@ enum AgentLaunchOption: Equatable {
     command == harnessCommand ? l10n.string(.harnessAgentName) : command
   }
 }
+
+/// GUI のエージェント起動候補・既定・初回検出待ちの解決結果（全 GUI 入口の単一真実源）。
+struct AgentLaunchResolution: Equatable {
+  let options: [AgentLaunchOption]
+  let defaultOption: AgentLaunchOption?
+  let isDetecting: Bool
+
+  var defaultCommand: String? { defaultOption?.command }
+}

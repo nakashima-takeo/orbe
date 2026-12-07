@@ -245,17 +245,17 @@ final class WorktreePaletteTests: OrbeTestCase {
   }
 
   /// worktree パレットの `.harness` ターゲットは Issue/PR 行で最初の入力を許容し日英表示名を返し、
-  /// 初回検出待ち（`showDefaultBadge: false`）では既定印を抑止する。
+  /// 既定未確定（`defaultCommand: nil`）では既定印を抑止する。
   func testHarnessTargetOffersFirstInputHidesDefaultBadgeWhenPendingAndLocalizes() {
     let repo = WorktreePaletteRepository.designSample().withDesignGitHub(
       now: Date(timeIntervalSince1970: 1_780_000_000))
     let p = makeModel(.repository(repo))
     p.query = "#221"
     p.onQueryChanged()
-    p.setTargets(agents: [.harness], defaultCommand: "harness", showDefaultBadge: false)
+    p.setTargets(agents: [.harness], defaultCommand: nil)
     XCTAssertEqual(p.selectedTarget, .agent(.harness))
     XCTAssertTrue(p.offersFirstInput, "harness ターゲットは Issue/PR の最初の入力を受け取る")
-    XCTAssertNil(p.defaultTarget, "初回検出待ち（showDefaultBadge == false）は既定印を出さない")
+    XCTAssertNil(p.defaultTarget, "既定未確定（defaultCommand == nil）は既定印を出さない")
     XCTAssertEqual(
       p.selectedTargetDisplayName(l10n: LocalizationStore(language: .ja)), "ハーネス")
     XCTAssertEqual(
@@ -265,7 +265,7 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertEqual(p.selectedTarget, .shell)
     XCTAssertFalse(p.offersFirstInput, "対の検証: shell では offersFirstInput が偽になる")
 
-    p.setTargets(agents: [.harness], defaultCommand: "harness", showDefaultBadge: true)
+    p.setTargets(agents: [.harness], defaultCommand: "harness")
     XCTAssertEqual(p.defaultTarget, .agent(.harness))
   }
 }

@@ -147,19 +147,19 @@ extension WindowController {
     return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
   }
 
-  /// 指定 workspace で GUI から起動可能な候補一覧（外部 CLI ＋ 末尾 `harness`）。
-  func availableGUIAgents(in workspace: Workspace) -> [AgentLaunchOption] {
-    availableAgents(in: workspace).map(AgentLaunchOption.cli) + [.harness]
+  /// 指定 workspace の GUI 起動候補・既定・初回検出待ちの解決結果（単一真実源）。
+  func resolveGUIAgentState(in workspace: Workspace) -> AgentLaunchResolution {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    return AgentLauncher.resolveGUIState(
+      detected: agentLauncher.detectedAgents,
+      settings: settings,
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog
+    )
   }
 
-  /// 初回外部 CLI 検出完了前で `harness` への自動確定を待つべき過渡状態か。
-  func isInitialCLIDetectionPending(in workspace: Workspace) -> Bool {
-    let configured = settingsStore.effective(override: workspace.settingsOverride)[
-      SettingKeys.defaultAgent]
-    return AgentLauncher.isInitialCLIDetectionPending(
-      hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
-      hasCLI: !availableAgents(in: workspace).isEmpty,
-      configuredDefault: configured)
+  /// 指定 workspace で GUI から起動可能な候補一覧（外部 CLI ＋ 末尾 `harness`）。
+  func availableGUIAgents(in workspace: Workspace) -> [AgentLaunchOption] {
+    resolveGUIAgentState(in: workspace).options
   }
 
   /// アクティブ workspace の新しいタブで GUI 起動候補を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニュー）。
@@ -202,13 +202,6 @@ extension WindowController {
 
   /// 指定 workspace の実効デフォルト GUI 起動候補（初回検出の過渡状態は nil）。
   func resolveDefaultGUIAgent(in workspace: Workspace) -> AgentLaunchOption? {
-    guard !isInitialCLIDetectionPending(in: workspace) else { return nil }
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    let available = availableGUIAgents(in: workspace)
-    guard
-      let command = AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
-    else { return nil }
-    return available.first { $0.command == command }
+    resolveGUIAgentState(in: workspace).defaultOption
   }
 }

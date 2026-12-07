@@ -22,10 +22,8 @@ extension WindowController {
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
       tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase, openLists: .shared)
-    p.setTargets(
-      agents: availableGUIAgents(in: workspace),
-      defaultCommand: resolveDefaultGUIAgent(in: workspace)?.command,
-      showDefaultBadge: !isInitialCLIDetectionPending(in: workspace))
+    let guiAgents = resolveGUIAgentState(in: workspace)
+    p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
 
     // クロージャは兄弟パレット同様 [weak self] のみとし、p/provider は self.model 経由で辿る

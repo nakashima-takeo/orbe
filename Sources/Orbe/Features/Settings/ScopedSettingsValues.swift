@@ -36,7 +36,7 @@ struct ScopedSettingsValues {
     scope == .workspace ? global.overlaid(with: override) : global
   }
 
-  private var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
+  var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
 
   /// 型消去のまま現在スコープの実効値（明示 ?? 既定）を読む（stepper/toggle の generic 編集・表示が使う）。
   func effectiveValue(_ id: SettingID) -> SettingValue? {

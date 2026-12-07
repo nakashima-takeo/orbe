@@ -31,9 +31,8 @@ extension WindowController {
 
   /// 開いているメニューの agent の行を、アクティブ workspace の GUI 起動候補と実効の既定から組み直す。
   func reloadTabAddMenu() {
-    model.tabAddMenu?.setAgents(
-      availableGUIAgents(in: current),
-      defaultCommand: resolveDefaultGUIAgent(in: current)?.command)
+    let state = resolveGUIAgentState(in: current)
+    model.tabAddMenu?.setAgents(state.options, defaultCommand: state.defaultCommand)
   }
 
   /// メニューが結び付いた workspace、または選んでいたタブが、今のものと違えば閉じる。選択が動きうる全経路の終端

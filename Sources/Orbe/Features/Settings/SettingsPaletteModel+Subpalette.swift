@@ -95,8 +95,8 @@ extension SettingsPaletteModel {
       ]
   }
 
-  /// agent: 検出済み CLI の行（絞り込み欄なし・検出ゼロは情報行 1 つ）。
-  /// 現在値は解決済みデフォルト＝実際に起動される agent（起動パレットの ● と同じキー）。
+  /// agent: 利用可能な外部 CLI と末尾のハーネス（絞り込み欄なし）。
+  /// 現在値は解決済みデフォルト＝実際に起動される候補（初回 CLI 検出待ちで未確定の間は ● なし）。
   func rebuildAgent() {
     render.fieldVisible = false
     render.fieldIsFilter = false
@@ -104,15 +104,10 @@ extension SettingsPaletteModel {
     render.placeholder = ""
     render.hint = localization.string(.settingsSubHintApply)
     currentRowIndex = resolvedAgent.flatMap { agents.firstIndex(of: $0) }
-    render.rows =
-      agents.isEmpty
-      ? [
-        PaletteModel.RowItem(label: localization.string(.agentNotFoundCLI), enabled: false)
-      ]
-      : agents.indices.map {
-        PaletteModel.RowItem(
-          label: marker($0) + AgentLaunchOption.displayName(for: agents[$0], l10n: localization))
-      }
+    render.rows = agents.indices.map {
+      PaletteModel.RowItem(
+        label: marker($0) + AgentLaunchOption.displayName(for: agents[$0], l10n: localization))
+    }
   }
 
   /// font: 絞り込み欄あり。クエリ空のときだけ先頭に解除行（`fontFamily(nil)`＝その ↵ がそのスコープで

@@ -16,8 +16,8 @@ import SwiftUI
   var onSetDefault: ((AgentLaunchOption) -> Void)?
   var onDismiss: (() -> Void)?
 
-  /// CLI 検出が未完了か（初回検出 in-flight 中で外部 CLI 未検出かつ harness 明示でないとき検出中を見せる）。
-  var detecting = false { didSet { rebuild() } }
+  /// 提示元が解決済みの初回 CLI 検出待ち状態か。
+  private(set) var isDetecting = false
 
   let render = PaletteModel()
   private var agents: [AgentLaunchOption] = []
@@ -50,23 +50,18 @@ import SwiftUI
   /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { render.focus() }
 
-  /// 利用可能候補とデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
+  /// 利用可能候補・確定済みデフォルト・検出待ち状態を反映して再描画する
   /// （開いたまま裏の再検出が届いたときの再読込にも使う）。
-  func setAgents(_ agents: [AgentLaunchOption], defaultCommand: String?) {
+  func setAgents(
+    _ agents: [AgentLaunchOption], defaultCommand: String?, isDetecting: Bool = false
+  ) {
     self.agents = agents
     self.defaultCommand = defaultCommand
+    self.isDetecting = isDetecting
     if let command = submenuAgent?.command {
       submenuAgent = agents.first(where: { $0.command == command })  // 再検出で消えたら一覧へ
     }
     rebuild()
-  }
-
-  private var isShowingDetecting: Bool {
-    AgentLauncher.isInitialCLIDetectionPending(
-      hasResolvedCatalog: !detecting,
-      hasCLI: agents.contains(where: \.isCLI),
-      configuredDefault: defaultCommand
-    )
   }
 
   // MARK: - 描画
@@ -76,7 +71,7 @@ import SwiftUI
       render.breadcrumb = "‹ " + agent.displayName(l10n: localization)
       render.hint = localization.string(.wsPaletteHintSubmenu)
       render.rows = [PaletteModel.RowItem(label: localization.string(.agentPaletteSetDefault))]
-    } else if isShowingDetecting {
+    } else if isDetecting {
       render.breadcrumb = nil
       render.hint = localization.string(.onboardingHintDetecting)
       render.rows = [
@@ -107,13 +102,13 @@ import SwiftUI
     if let agent = submenuAgent {
       onSetDefault?(agent)
       backToList()
-    } else if !isShowingDetecting, agents.indices.contains(render.selected) {
+    } else if !isDetecting, agents.indices.contains(render.selected) {
       onLaunch?(agents[render.selected])
     }
   }
 
   func drillIn() {
-    guard submenuAgent == nil, !isShowingDetecting, agents.indices.contains(render.selected) else {
+    guard submenuAgent == nil, !isDetecting, agents.indices.contains(render.selected) else {
       return
     }
     submenuAgent = agents[render.selected]
