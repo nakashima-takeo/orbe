@@ -37,8 +37,8 @@ final class RowListView<Source: RowListSource>: NSView {
   private var pressGuard: RowListPressGuard?
   /// ポインタが列の中に居るか（入った・中で動いた・押したで立ち、出た・外で動いた・窓に載り直したで下りる）。
   private var pointerIsInside = false
-  /// 1 クリック目で行の地に当たった行の番号（2 クリック目以降に現れた部品を誤って押さないため）。
-  private var groundClickRow: Int?
+  /// 1 クリック目で当たった部品の番号（2 クリック目以降は同じ部品だけを通し、地や別部品からの誤発火を防ぐ）。
+  private var multiClickControl: Int?
   private var slots: [Source.RowView] = []
 
   /// 選んでいる行の番号（源の選択を写したもの）。
@@ -67,7 +67,7 @@ final class RowListView<Source: RowListSource>: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     endPressGuard()
-    groundClickRow = nil
+    multiClickControl = nil
     guard window != nil else { return }
     applyFocusRequest()
     // 列が出た更新そのものには載せず、次の周回で済ませる。
@@ -82,7 +82,6 @@ final class RowListView<Source: RowListSource>: NSView {
   /// 行の組を写し直し、行の数・高さ（行の並びの寸法）・中身を読み直す。見えている行の枠は捨てずに中身だけを差し替える。錨があれば、留める行を
   /// 押した行の高さへ送る。前の写しは裏で手放す（列が最後の持ち主になりうるので、数万行の組の解放を main に載せない）。
   func reloadRows() {
-    groundClickRow = nil
     let previous = drawn
     drawn = source.rows
     DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
@@ -236,6 +235,7 @@ final class RowListView<Source: RowListSource>: NSView {
   /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
   func pointerMoved(inside: Bool) {
     pointerIsInside = inside
+    if !inside { multiClickControl = nil }
     updatePointer()
   }
 
@@ -295,33 +295,34 @@ final class RowListView<Source: RowListSource>: NSView {
     if source.acceptsFocus { window?.makeFirstResponder(self) }
     let point = convert(event.locationInWindow, from: nil)
     guard let row = row(at: point) else {
-      groundClickRow = nil
+      multiClickControl = nil
       return
     }
-    let continuesGroundClick = event.clickCount >= 2 && groundClickRow == row
-    if !continuesGroundClick {
-      groundClickRow = nil
-      if let slot = slot(showing: row), let control = slot.control(at: convert(point, to: slot)) {
-        guard control.isEnabled else { return }
-        let windowY = convert(NSPoint(x: 0, y: slot.frame.minY), to: nil).y
-        endPressGuard()
-        if let rows = source.press(row, control: control.id, in: drawn) {
-          anchor = (rows, windowY)
-          guard let window else { return }
-          pressGuard = RowListPressGuard(
-            window: window, frame: slot.convert(control.frame, to: nil)
-          ) { [weak self] event in self?.admits(event, control: control.id) ?? false }
-        } else {
-          releaseAnchor()
-        }
+    if let slot = slot(showing: row), let control = slot.control(at: convert(point, to: slot)) {
+      if event.clickCount <= 1 {
+        multiClickControl = control.id
+      } else if multiClickControl != control.id {
         return
       }
+      guard control.isEnabled else { return }
+      let windowY = convert(NSPoint(x: 0, y: slot.frame.minY), to: nil).y
+      endPressGuard()
+      if let rows = source.press(row, control: control.id, in: drawn) {
+        anchor = (rows, windowY)
+        guard let window else { return }
+        pressGuard = RowListPressGuard(
+          window: window, frame: slot.convert(control.frame, to: nil)
+        ) { [weak self] event in self?.admits(event, control: control.id) ?? false }
+      } else {
+        releaseAnchor()
+      }
+      return
     }
-    if event.clickCount >= 2 {
-      source.doubleClick(row, in: drawn)
-    } else {
-      groundClickRow = row
+    if event.clickCount <= 1 {
+      multiClickControl = nil
       source.click(row, in: drawn)
+    } else if multiClickControl == nil {
+      source.doubleClick(row, in: drawn)
     }
   }
 
@@ -332,6 +333,7 @@ final class RowListView<Source: RowListSource>: NSView {
 
   override func keyDown(with event: NSEvent) {
     releaseAnchor()
+    multiClickControl = nil
     keyIsRepeat = event.isARepeat
     defer { keyIsRepeat = false }
     interpretKeyEvents([event])

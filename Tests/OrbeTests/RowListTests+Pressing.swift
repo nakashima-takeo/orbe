@@ -22,34 +22,118 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.pressedVersions, [0], "描いている組")
   }
 
-  /// 1 クリック目で行の地に当たった行の 2 クリック目は、1 クリック目で部品が現れても部品押下ではなくダブルクリックになる。
-  /// 最初から見えている部品の連打や、`reloadRows()`・行外クリックの後は通常どおり部品を押せる。
+  /// 2 クリック目以降の部品押下は 1 クリック目と同じ部品 ID のときだけ通す（アローリスト）。
+  /// 地クリック後に現れた部品・非アクティブ窓からの直接ダブルクリック・`reloadRows()` 挟み込み・隣接行への微小ずれでは
+  /// 部品を誤発火せず、地どうしのダブルクリックは維持する。
   func testDoubleClickOnGroundDoesNotTriggerControlRevealedByFirstClick() {
     let hosted = host(rowCount: 4)
-    hosted.source.selectsWithRevealControl = true
+    hosted.source.revealsControlOnSelect = true
     hosted.rows.update(rowsVersion: 1, selection: nil, emoji: nil, wantsFocus: false)
+    let groundSpot = NSPoint(x: 40, y: 1.5 * rowHeight)
     let revealSpot = NSPoint(x: 155, y: 1.5 * rowHeight)
+    let visibleSpot = NSPoint(x: 190, y: 1.5 * rowHeight)
+    let nextRowRevealSpot = NSPoint(x: 155, y: 2.5 * rowHeight)
 
+    // 1. 1 クリック目が地 → 選択で部品 1 が出現 → 2 クリック目で部品 1 に当たっても発火しない。
     press(hosted, at: revealSpot, clickCount: 1)
     hosted.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
     press(hosted, at: revealSpot, clickCount: 2)
-    XCTAssertEqual(hosted.source.clicks, ["click 1", "double 1"], "1 クリック目で現れた部品を誤発火しない")
+    XCTAssertEqual(hosted.source.clicks, ["click 1"], "1 クリック目で現れた部品を誤発火しない")
 
-    // すでに選択されて部品が見えている状態なら、1 クリック目から連打で部品を押せる。
-    press(hosted, at: revealSpot, clickCount: 1)
-    press(hosted, at: revealSpot, clickCount: 2)
-    XCTAssertEqual(
-      hosted.source.clicks, ["click 1", "double 1", "press 1 1", "press 1 1"],
-      "見えている部品の連続押下は維持する")
+    // 2. 1 クリック目が地 → 2 クリック目も地なら通常どおりダブルクリックになる。
+    press(hosted, at: groundSpot, clickCount: 1)
+    press(hosted, at: groundSpot, clickCount: 2)
+    XCTAssertEqual(hosted.source.clicks.suffix(2), ["click 1", "double 1"], "地どうしのダブルクリックは維持")
 
-    // `reloadRows()` を挟むと 1 クリック目の地ヒット記録は消える。
+    // 3. 非アクティブ窓からの直接ダブルクリック（1 クリック目未着のまま clickCount == 2 で部品に当たる）でも発火しない。
+    let inactive = host(rowCount: 4)
+    inactive.source.revealsControlOnSelect = true
+    inactive.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    press(inactive, at: revealSpot, clickCount: 2)
+    press(inactive, at: visibleSpot, clickCount: 2)
+    XCTAssertEqual(inactive.source.clicks, [], "非アクティブ窓からの直接ダブルクリックで部品が発火しない")
+
+    // 4. 1〜2 クリック目の間に reloadRows() が挟まっても、地ヒットから現れた部品を誤発火しない。
     hosted.rows.update(rowsVersion: 2, selection: nil, emoji: nil, wantsFocus: false)
+    let beforeReload = hosted.source.clicks.count
     press(hosted, at: revealSpot, clickCount: 1)
     hosted.rows.update(rowsVersion: 3, selection: 1, emoji: nil, wantsFocus: false)
     press(hosted, at: revealSpot, clickCount: 2)
     XCTAssertEqual(
-      hosted.source.clicks.suffix(2), ["click 1", "press 1 1"],
-      "読み直し後は 1 クリック目の地ヒットを引き継がない")
+      Array(hosted.source.clicks.dropFirst(beforeReload)), ["click 1"],
+      "reloadRows() を挟んでも新出現部品を誤発火しない")
+
+    // 5. 1 クリック目が地（行 1）→ 2 クリック目が隣接行（行 2）の部品へ微小ずれしても誤発火しない。
+    hosted.rows.update(rowsVersion: 3, selection: 2, emoji: nil, wantsFocus: false)
+    let beforeDrift = hosted.source.clicks.count
+    press(hosted, at: revealSpot, clickCount: 1)
+    press(hosted, at: nextRowRevealSpot, clickCount: 2)
+    XCTAssertEqual(
+      Array(hosted.source.clicks.dropFirst(beforeDrift)), ["click 1"],
+      "隣接行の部品へずれた 2 クリック目で誤発火しない")
+  }
+
+  /// 見えている同一部品の連打は `reloadRows()` を跨いでも継続し、別部品・地・押せない部品上では何も発火しない。
+  /// ポインタ退出・キー・行外クリック・窓の付け替えで 1 クリック目の部品記憶がクリアされる。
+  func testMultiClickControlContinuesAcrossReloadAndResetsOnExitOrOtherInput() {
+    let hosted = host(rowCount: 4)
+    hosted.source.revealsControlOnSelect = true
+    hosted.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    let groundSpot = NSPoint(x: 40, y: 1.5 * rowHeight)
+    let revealSpot = NSPoint(x: 155, y: 1.5 * rowHeight)
+    let visibleSpot = NSPoint(x: 190, y: 1.5 * rowHeight)
+    let outsideRowsSpot = NSPoint(x: 40, y: 4.5 * rowHeight)
+
+    // 同一部品の連打は reloadRows() を跨いでも継続し、別部品・地へずれた 2 クリック目以降は何もしない。
+    press(hosted, at: visibleSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 2, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: visibleSpot, clickCount: 2)
+    press(hosted, at: revealSpot, clickCount: 3)
+    press(hosted, at: groundSpot, clickCount: 4)
+    XCTAssertEqual(
+      hosted.source.clicks, ["press 1 0", "press 1 0"],
+      "同一部品の連打は reloadRows() 後も続き、別部品・地へのずれは何もしない")
+
+    // 押せない部品の 1 クリック目も部品 ID を記憶し、2 クリック目の別部品・地で誤発火しない。
+    hosted.source.disabledRows = [1]
+    hosted.rows.update(rowsVersion: 3, selection: 1, emoji: nil, wantsFocus: false)
+    let beforeDisabled = hosted.source.clicks.count
+    press(hosted, at: visibleSpot, clickCount: 1)
+    press(hosted, at: visibleSpot, clickCount: 2)
+    press(hosted, at: groundSpot, clickCount: 3)
+    XCTAssertEqual(
+      Array(hosted.source.clicks.dropFirst(beforeDisabled)), [],
+      "押せない部品上の連続押下で何も発火しない")
+    hosted.source.disabledRows = []
+    hosted.rows.update(rowsVersion: 4, selection: 1, emoji: nil, wantsFocus: false)
+
+    // ポインタ退出・キー・行外クリック・窓の付け替えで記憶が消え、直後の clickCount == 2 は通らず 1 クリック目で戻る。
+    let resets: [(String, () -> Void)] = [
+      ("ポインタ退出", { hosted.list.pointerMoved(inside: false) }),
+      ("キー入力", { hosted.list.keyDown(with: self.key(.downArrow)) }),
+      ("行外クリック", { self.press(hosted, at: outsideRowsSpot, clickCount: 1) }),
+      (
+        "窓の付け替え",
+        {
+          hosted.window.contentView = nil
+          hosted.window.contentView = hosted.rows
+          hosted.rows.layoutSubtreeIfNeeded()
+        }
+      ),
+    ]
+    for (name, reset) in resets {
+      let before = hosted.source.clicks.count
+      press(hosted, at: visibleSpot, clickCount: 1)
+      reset()
+      press(hosted, at: visibleSpot, clickCount: 2)
+      XCTAssertEqual(
+        Array(hosted.source.clicks.dropFirst(before)), ["press 1 0"],
+        "\(name)後は clickCount == 2 で部品を発火しない")
+      press(hosted, at: visibleSpot, clickCount: 1)
+      XCTAssertEqual(
+        Array(hosted.source.clicks.dropFirst(before)), ["press 1 0", "press 1 0"],
+        "\(name)後の 1 クリック目からは通常どおり部品を押せる")
+    }
   }
 
   /// 上の帯が出入りして列が窓の中で動き大きさが変わっても、上へ送れる間は、押した行の上端は押したときの窓の高さに留まる。

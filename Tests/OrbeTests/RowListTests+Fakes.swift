@@ -31,8 +31,8 @@ extension RowListTests {
     var disabledRows: Set<Int> = []
     /// 行の中身の頭。
     var label = "row"
-    /// クリックで行を選択し、選択時だけ現れる部品（id 1）を行に置くか。
-    var selectsWithRevealControl = false
+    /// 選択時だけ現れる部品（id 1）を行に置くか。
+    var revealsControlOnSelect = false
     /// 部品の押下で渡された組の版。
     private(set) var pressedVersions: [Int] = []
     /// 行ごとの高さ（nil なら列の行の高さ）。
@@ -44,7 +44,7 @@ extension RowListTests {
       if row >= rowCount { outOfRange += 1 }
       view.show("\(label) \(row)")
       view.isControlEnabled = !disabledRows.contains(row)
-      view.revealsControlOnSelect = selectsWithRevealControl
+      view.revealsControlOnSelect = revealsControlOnSelect
     }
     func row(of selection: Int, in rows: SourceRows) -> Int? {
       selection < rowCount ? selection : nil
