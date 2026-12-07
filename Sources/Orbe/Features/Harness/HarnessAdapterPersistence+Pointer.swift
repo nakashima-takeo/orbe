@@ -8,11 +8,11 @@ extension HarnessAdapterPersistence {
     case invalid(HarnessAdapterError)
   }
 
-  struct UninstallState {
-    let kind: HarnessAgentKind
-    let hadCurrent: Bool
-    let evictedCurrentTrash: String?
-    let unexpected: [String]
+  enum DSStoreCheck {
+    case regularFile
+    case absent
+    case disallowed
+    case ioFailure(String)
   }
 
   static func isCurrentTempFile(_ name: String) -> Bool {
@@ -22,7 +22,8 @@ extension HarnessAdapterPersistence {
     guard bytes.count == prefix.count + 36 + suffix.count,
       bytes.starts(with: prefix),
       bytes.suffix(suffix.count).elementsEqual(suffix),
-      let mid = String(bytes: bytes[prefix.count..<(bytes.count - suffix.count)], encoding: .utf8)
+      let mid = String(
+        validating: bytes[prefix.count..<(bytes.count - suffix.count)], as: UTF8.self)
     else { return false }
     return HarnessAdapterCurrentPointer.isCanonicalUUID(mid)
   }
@@ -36,106 +37,6 @@ extension HarnessAdapterPersistence {
     } catch {
       throw HarnessAdapterError.ioFailure(
         "manifest.json の書込に失敗しました（\(error.localizedDescription)）")
-    }
-  }
-
-  static func openProductionRoot(
-    parentPath: String,
-    rootName: String,
-    createIfMissing: Bool
-  ) throws -> Int32? {
-    if createIfMissing, mkdir(parentPath, 0o700) != 0, errno != EEXIST {
-      throw HarnessAdapterError.ioFailure(
-        "harness ディレクトリを作成できません（\(String(cString: strerror(errno)))）")
-    }
-    let parentFD = Darwin.open(parentPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if parentFD < 0 {
-      return try handleRootOpenFailure(
-        errno, label: "harness ディレクトリ", createIfMissing: createIfMissing)
-    }
-    defer { Darwin.close(parentFD) }
-
-    if createIfMissing, mkdirat(parentFD, rootName, 0o700) != 0, errno != EEXIST {
-      throw HarnessAdapterError.ioFailure(
-        "adapters ルートを作成できません（\(String(cString: strerror(errno)))）")
-    }
-    let rootFD = openat(parentFD, rootName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if rootFD < 0 {
-      return try handleRootOpenFailure(
-        errno, label: "adapters ルート", createIfMissing: createIfMissing)
-    }
-    return rootFD
-  }
-
-  static func handleRootOpenFailure(
-    _ code: Int32,
-    label: String,
-    createIfMissing: Bool
-  ) throws -> Int32? {
-    if !createIfMissing, code == ENOENT { return nil }
-    if code == ELOOP || code == ENOTDIR {
-      throw HarnessAdapterError.unsafeManagedPath("\(label)が実ディレクトリではありません")
-    }
-    throw HarnessAdapterError.ioFailure(
-      "\(label)を開けません（\(String(cString: strerror(code)))）")
-  }
-
-  static func openOptionalKindDir(rootFD: Int32, kind: HarnessAgentKind) throws -> Int32? {
-    let fd = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard fd >= 0 else {
-      let code = errno
-      if code == ENOENT { return nil }
-      if code == ELOOP || code == ENOTDIR {
-        throw HarnessAdapterError.unsafeManagedPath("\(kind.rawValue) が実ディレクトリではありません")
-      }
-      throw HarnessAdapterError.ioFailure(
-        "\(kind.rawValue) を開けません（\(String(cString: strerror(code)))）")
-    }
-    return fd
-  }
-
-  static func openOrCreateSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    if mkdirat(parentFD, name, 0o700) != 0, errno != EEXIST {
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) を作成できません（\(String(cString: strerror(errno)))）")
-    }
-    return try openExistingSubdir(parentFD: parentFD, name: name)
-  }
-
-  static func createExclusiveSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    guard mkdirat(parentFD, name, 0o700) == 0 else {
-      throw HarnessAdapterError.ioFailure(
-        "作業ディレクトリ \(name) を作成できません（\(String(cString: strerror(errno)))）")
-    }
-    return try openExistingSubdir(parentFD: parentFD, name: name)
-  }
-
-  static func openExistingSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard fd >= 0 else {
-      if errno == ELOOP || errno == ENOTDIR {
-        throw HarnessAdapterError.unsafeManagedPath("\(name) が実ディレクトリではありません")
-      }
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) を開けません（\(String(cString: strerror(errno)))）")
-    }
-    return fd
-  }
-
-  static func assertOptionalRealSubdir(
-    parentFD: Int32,
-    name: String,
-    label: String? = nil
-  ) throws {
-    var st = stat()
-    let display = label ?? name
-    if fstatat(parentFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
-      if errno == ENOENT { return }
-      throw HarnessAdapterError.ioFailure(
-        "\(display) の確認に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    guard (st.st_mode & S_IFMT) == S_IFDIR else {
-      throw HarnessAdapterError.unsafeManagedPath("\(display) が実ディレクトリではありません")
     }
   }
 
@@ -170,6 +71,14 @@ extension HarnessAdapterPersistence {
     }
     defer { Darwin.close(fd) }
 
+    guard let base = canonicalBasename(ofFD: fd) else {
+      return .invalid(.ioFailure("current.json の実体パスを解決できません"))
+    }
+    if !base.utf8.elementsEqual(currentPointerFileName.utf8) {
+      if isEntryAbsent(in: kindFD, name: currentPointerFileName) { return .absent }
+      return .invalid(.corruptManagedAdapter(kind, "current.json のファイル名表記が正規名と一致しません"))
+    }
+
     let data: Data
     do {
       data = try HarnessAdapterPathValidator.readRegularFileFD(
@@ -196,18 +105,38 @@ extension HarnessAdapterPersistence {
     case corrupt(HarnessAdapterError)
   }
 
-  static func isAllowedKindEntry(_ name: String, allowCurrentPointer: Bool) -> Bool {
-    if allowCurrentPointer, name.utf8.elementsEqual(currentPointerFileName.utf8) {
-      return true
+  static func inspectDSStore(in kindFD: Int32) -> DSStoreCheck {
+    var st = stat()
+    guard fstatat(kindFD, dsStoreFileName, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+      let code = errno
+      if code == ENOENT { return .absent }
+      return .ioFailure(".DS_Store の確認に失敗しました（\(String(cString: strerror(code)))）")
     }
-    return name.utf8.elementsEqual(versionsDirectoryName.utf8) || isCurrentTempFile(name)
+    return (st.st_mode & S_IFMT) == S_IFREG ? .regularFile : .disallowed
   }
 
-  static func hasOnlyAllowedKindEntries(in kindFD: Int32, allowCurrentPointer: Bool) -> Bool {
-    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
-      return false
+  static func validateAllowedKindEntries(
+    in kindFD: Int32,
+    allowCurrentPointer: Bool,
+    kind: HarnessAgentKind
+  ) -> HarnessAdapterError? {
+    let names: [String]
+    do {
+      names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
+    } catch let error as HarnessAdapterError {
+      return error
+    } catch {
+      return .ioFailure(error.localizedDescription)
     }
-    return names.allSatisfy { isAllowedKindEntry($0, allowCurrentPointer: allowCurrentPointer) }
+    for name in names {
+      if let error = checkKindEntry(
+        name, in: kindFD, allowCurrentPointer: allowCurrentPointer, kind: kind,
+        unexpectedMessage: "管理導入先に予期しないファイルが存在します")
+      {
+        return error
+      }
+    }
+    return nil
   }
 
   static func classifyAbsentCurrentPointer(
@@ -225,10 +154,34 @@ extension HarnessAdapterPersistence {
     if names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) }) {
       return .retry
     }
-    if names.contains(where: { !isAllowedKindEntry($0, allowCurrentPointer: false) }) {
-      return .corrupt(.corruptManagedAdapter(kind, "current.json が不在ですが予期しないファイルが存在します"))
+    for name in names {
+      if let error = checkKindEntry(
+        name, in: kindFD, allowCurrentPointer: false, kind: kind,
+        unexpectedMessage: "current.json が不在ですが予期しないファイルが存在します")
+      {
+        return .corrupt(error)
+      }
     }
     return .notInstalled
+  }
+
+  private static func checkKindEntry(
+    _ name: String,
+    in kindFD: Int32,
+    allowCurrentPointer: Bool,
+    kind: HarnessAgentKind,
+    unexpectedMessage: String
+  ) -> HarnessAdapterError? {
+    if allowCurrentPointer, name.utf8.elementsEqual(currentPointerFileName.utf8) { return nil }
+    if name.utf8.elementsEqual(versionsDirectoryName.utf8) || isCurrentTempFile(name) { return nil }
+    if name.utf8.elementsEqual(dsStoreFileName.utf8) {
+      switch inspectDSStore(in: kindFD) {
+      case .regularFile, .absent: return nil
+      case .disallowed: return .corruptManagedAdapter(kind, unexpectedMessage)
+      case .ioFailure(let detail): return .ioFailure(detail)
+      }
+    }
+    return .corruptManagedAdapter(kind, unexpectedMessage)
   }
 
   static func evictDirectoryCurrentPointerIfNeeded(
@@ -258,6 +211,7 @@ extension HarnessAdapterPersistence {
     generation: String
   ) throws -> String? {
     let data = try encodeCurrentPointer(kind: kind, generation: generation)
+    try normalizeExistingCurrentPointerCase(in: kindFD)
     let tmpName = ".current-\(UUID().uuidString).tmp"
     try writeExclusiveTempFile(data, name: tmpName, in: kindFD)
 
@@ -289,6 +243,18 @@ extension HarnessAdapterPersistence {
         "current.json の置換に失敗しました（\(String(cString: strerror(code)))）")
     }
     return evictedTrash
+  }
+
+  private static func normalizeExistingCurrentPointerCase(in kindFD: Int32) throws {
+    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD),
+      !names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) })
+    else { return }
+    for name in names where name.lowercased() == currentPointerFileName {
+      if renameat(kindFD, name, kindFD, currentPointerFileName) != 0, errno != ENOENT {
+        throw HarnessAdapterError.ioFailure(
+          "current.json のファイル名正規化に失敗しました（\(String(cString: strerror(errno)))）")
+      }
+    }
   }
 
   private static func encodeCurrentPointer(

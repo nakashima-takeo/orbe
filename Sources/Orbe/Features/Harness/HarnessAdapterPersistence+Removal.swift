@@ -7,12 +7,6 @@ extension HarnessAdapterPersistence {
     let entered: Bool
   }
 
-  private struct PrunePlan {
-    let activeGeneration: String?
-    let hasVersions: Bool
-    let stale: [String]
-  }
-
   static func removeStagingJob(_ job: StagingJob, in root: RootLocation) {
     guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
     defer { Darwin.close(rootFD) }
@@ -25,26 +19,23 @@ extension HarnessAdapterPersistence {
 
   static func cleanupOrphanStaging(
     for kind: HarnessAgentKind,
-    in root: RootLocation,
-    excluding activeJobName: String? = nil
+    in root: RootLocation
   ) {
     guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
     defer { Darwin.close(rootFD) }
-    let excluded = activeJobName.map { Set([$0]) } ?? []
-    cleanupOrphanStaging(for: kind, inRootFD: rootFD, excluding: excluded)
+    cleanupOrphanStaging(for: kind, inRootFD: rootFD)
   }
 
   static func cleanupOrphanStaging(
     for kind: HarnessAgentKind,
     inRootFD rootFD: Int32,
-    excluding: Set<String> = [],
     checkCancellation: Bool = false
   ) {
     guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
     else { return }
     defer { Darwin.close(stagingFD) }
     cleanupOrphanStaging(
-      for: kind, inStagingFD: stagingFD, excluding: excluding, checkCancellation: checkCancellation)
+      for: kind, inStagingFD: stagingFD, checkCancellation: checkCancellation)
   }
 
   static func cleanupOrphanStaging(
@@ -69,58 +60,6 @@ extension HarnessAdapterPersistence {
       } catch {
         NSLog("%@", "[harness] failed to remove orphan staging \(name): \(error)")
       }
-    }
-  }
-
-  static func pruneUnusedGenerations(
-    for kind: HarnessAgentKind,
-    in root: RootLocation,
-    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool
-  ) async {
-    guard !Task.isCancelled,
-      let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil
-    else { return }
-    defer { Darwin.close(rootFD) }
-    guard let realRoot = HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD),
-      (try? assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)) != nil
-    else { return }
-
-    let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if kindFD < 0 {
-      if errno == ENOENT {
-        cleanupOrphanStaging(for: kind, inRootFD: rootFD, checkCancellation: true)
-      }
-      return
-    }
-    defer { Darwin.close(kindFD) }
-
-    guard let plan = inspectPrunePlan(kindFD: kindFD, realRoot: realRoot, kind: kind) else {
-      return
-    }
-    if !plan.stale.isEmpty || plan.activeGeneration == nil {
-      let inUse = await MainActor.run { isKindInUse(kind) }
-      if inUse || Task.isCancelled { return }
-    }
-    finishPrune(plan: plan, kindFD: kindFD, rootFD: rootFD, kind: kind)
-  }
-
-  private static func finishPrune(
-    plan: PrunePlan,
-    kindFD: Int32,
-    rootFD: Int32,
-    kind: HarnessAgentKind
-  ) {
-    if !plan.stale.isEmpty {
-      evictStaleGenerations(plan.stale, kindFD: kindFD, rootFD: rootFD, kind: kind)
-    }
-    guard !Task.isCancelled else { return }
-    if let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) {
-      unlinkTempFilesBestEffort(names.filter(isCurrentTempFile), in: kindFD, kind: kind)
-    }
-    cleanupOrphanStaging(for: kind, inRootFD: rootFD, checkCancellation: true)
-    if plan.activeGeneration == nil, !Task.isCancelled {
-      if plan.hasVersions { _ = unlinkat(kindFD, versionsDirectoryName, AT_REMOVEDIR) }
-      _ = unlinkat(rootFD, kind.rawValue, AT_REMOVEDIR)
     }
   }
 
@@ -164,15 +103,24 @@ extension HarnessAdapterPersistence {
 
   static func cleanupUnexpectedKindEntriesBestEffort(
     kindFD: Int32,
+    versionsFD: Int32,
     stagingFD: Int32,
     kind: HarnessAgentKind
   ) {
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
       return
     }
-    for name in names where name != currentPointerFileName && name != versionsDirectoryName {
+    var versionsStat = stat()
+    let versionsID =
+      fstat(versionsFD, &versionsStat) == 0
+      ? HarnessAdapterPathValidator.DirectoryID(versionsStat) : nil
+    for name in names
+    where !name.utf8.elementsEqual(currentPointerFileName.utf8)
+      && !name.utf8.elementsEqual(versionsDirectoryName.utf8)
+    {
       var st = stat()
       guard fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+      if let versionsID, HarnessAdapterPathValidator.DirectoryID(st) == versionsID { continue }
       if (st.st_mode & S_IFMT) == S_IFDIR {
         evictAndRemoveBestEffort(
           parentFD: kindFD, name: name, stagingFD: stagingFD, kind: kind, label: "leftover dir")
@@ -209,6 +157,13 @@ extension HarnessAdapterPersistence {
     }
   }
 
+  static func unlinkDSStoreBestEffort(in kindFD: Int32, kind: HarnessAgentKind) {
+    if unlinkat(kindFD, dsStoreFileName, 0) != 0, errno != ENOENT {
+      let msg = String(cString: strerror(errno))
+      NSLog("%@", "[harness] failed to unlink .DS_Store for \(kind.rawValue): \(msg)")
+    }
+  }
+
   static func removeTreeBestEffort(parentFD: Int32, name: String, context: String) {
     do {
       try removeTreeRelative(parentFD: parentFD, name: name, checkCancellation: false)
@@ -234,75 +189,6 @@ extension HarnessAdapterPersistence {
       parentFD: stagingFD, name: trashName, context: "remove \(label) for \(kind.rawValue)")
   }
 
-  private static func inspectPrunePlan(
-    kindFD: Int32, realRoot: String, kind: HarnessAgentKind
-  ) -> PrunePlan? {
-    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if versionsFD < 0, errno != ENOENT { return nil }
-    defer { if versionsFD >= 0 { Darwin.close(versionsFD) } }
-
-    switch readCurrentPointer(in: kindFD, kind: kind) {
-    case .invalid:
-      return nil
-    case .absent:
-      guard case .notInstalled = classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) else {
-        return nil
-      }
-      return buildPrunePlan(versionsFD: versionsFD, activeGeneration: nil)
-    case .present(let pointer):
-      guard versionsFD >= 0,
-        hasOnlyAllowedKindEntries(in: kindFD, allowCurrentPointer: true),
-        (try? verifyGeneration(
-          in: versionsFD, realRoot: realRoot, kind: kind, generation: pointer.generation)) != nil
-      else { return nil }
-      return buildPrunePlan(versionsFD: versionsFD, activeGeneration: pointer.generation)
-    }
-  }
-
-  private static func buildPrunePlan(versionsFD: Int32, activeGeneration: String?) -> PrunePlan? {
-    guard versionsFD >= 0 else {
-      return PrunePlan(activeGeneration: activeGeneration, hasVersions: false, stale: [])
-    }
-    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: versionsFD) else {
-      return nil
-    }
-    let stale = names.filter { name in
-      activeGeneration.map { !name.utf8.elementsEqual($0.utf8) } ?? true
-    }
-    return PrunePlan(activeGeneration: activeGeneration, hasVersions: true, stale: stale)
-  }
-
-  private static func evictStaleGenerations(
-    _ stale: [String],
-    kindFD: Int32,
-    rootFD: Int32,
-    kind: HarnessAgentKind
-  ) {
-    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard versionsFD >= 0 else { return }
-    defer { Darwin.close(versionsFD) }
-    guard let stagingFD = try? openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    else { return }
-    defer { Darwin.close(stagingFD) }
-
-    for name in stale {
-      if Task.isCancelled { return }
-      let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-      guard renameat(versionsFD, name, stagingFD, trashName) == 0 else {
-        let msg = String(cString: strerror(errno))
-        NSLog("%@", "[harness] failed to evict stale generation for \(kind.rawValue): \(msg)")
-        continue
-      }
-      do {
-        try removeTreeRelative(parentFD: stagingFD, name: trashName, checkCancellation: true)
-      } catch HarnessAdapterError.cancelled {
-        return
-      } catch {
-        NSLog("%@", "[harness] failed to remove stale generation for \(kind.rawValue): \(error)")
-      }
-    }
-  }
-
   private static func openDirRecoveringPermission(parentFD: Int32, name: String) throws -> Int32? {
     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     if fd < 0, errno == EACCES {
@@ -310,10 +196,11 @@ extension HarnessAdapterPersistence {
       fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     }
     guard fd >= 0 else {
-      if errno == ENOENT { return nil }
+      let code = errno
+      if code == ENOENT { return nil }
       let safe = HarnessTextSanitizer.sanitizeTitle(name)
       throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(safe) を開けません（\(String(cString: strerror(errno)))）")
+        "ディレクトリ \(safe) を開けません（\(String(cString: strerror(code)))）")
     }
     return fd
   }
@@ -391,9 +278,10 @@ extension HarnessAdapterPersistence {
     defer { Darwin.close(parentFD) }
 
     if unlinkat(parentFD, leaf, AT_REMOVEDIR) != 0, errno != ENOENT {
+      let code = errno
       let safe = HarnessTextSanitizer.sanitizeTitle(leaf)
       throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(safe) の削除に失敗しました（\(String(cString: strerror(errno)))）")
+        "ディレクトリ \(safe) の削除に失敗しました（\(String(cString: strerror(code)))）")
     }
   }
 }

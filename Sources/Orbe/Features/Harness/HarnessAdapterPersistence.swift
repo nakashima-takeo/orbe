@@ -7,6 +7,7 @@ enum HarnessAdapterPersistence {
   static let stagingDirectoryName = ".staging"
   static let versionsDirectoryName = "versions"
   static let currentPointerFileName = "current.json"
+  static let dsStoreFileName = ".DS_Store"
   static let manifestFileName = "manifest.json"
   static let payloadDirectoryName = "payload"
   static let installDirectoryName = "install"
@@ -63,33 +64,6 @@ enum HarnessAdapterPersistence {
         .appendingPathComponent("adapters", isDirectory: true)
     else { return nil }
     return RootLocation(url: url, checkParentHarnessDir: true)
-  }
-
-  static func openAdaptersRoot(_ root: RootLocation, createIfMissing: Bool) throws -> Int32? {
-    let parentURL = root.url.deletingLastPathComponent()
-    if root.checkParentHarnessDir {
-      return try openProductionRoot(
-        parentPath: parentURL.path, rootName: root.url.lastPathComponent,
-        createIfMissing: createIfMissing)
-    }
-    if createIfMissing {
-      do {
-        try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
-      } catch {
-        throw HarnessAdapterError.ioFailure(
-          "親ディレクトリを作成できません（\(error.localizedDescription)）")
-      }
-      if mkdir(root.url.path, 0o700) != 0, errno != EEXIST {
-        throw HarnessAdapterError.ioFailure(
-          "adapters ルートを作成できません（\(String(cString: strerror(errno)))）")
-      }
-    }
-    let fd = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if fd < 0 {
-      return try handleRootOpenFailure(
-        errno, label: "adapters ルート", createIfMissing: createIfMissing)
-    }
-    return fd
   }
 
   static func createStagingJob(
@@ -169,7 +143,8 @@ enum HarnessAdapterPersistence {
     }
     removeTreeBestEffort(
       parentFD: stagingFD, name: job.jobName, context: "remove staging job \(job.jobName)")
-    cleanupUnexpectedKindEntriesBestEffort(kindFD: kindFD, stagingFD: stagingFD, kind: kind)
+    cleanupUnexpectedKindEntriesBestEffort(
+      kindFD: kindFD, versionsFD: versionsFD, stagingFD: stagingFD, kind: kind)
 
     let inUse = await MainActor.run { isKindInUse(kind) }
     if !inUse {
@@ -194,7 +169,7 @@ enum HarnessAdapterPersistence {
     }
     var kindFDClosed = false
     defer { if !kindFDClosed { Darwin.close(kindFD) } }
-    try assertOptionalRealSubdir(
+    let versionsID = try assertOptionalRealSubdir(
       parentFD: kindFD, name: versionsDirectoryName,
       label: "\(kind.rawValue)/\(versionsDirectoryName)")
 
@@ -204,15 +179,13 @@ enum HarnessAdapterPersistence {
     let currentRemoval = try removeCurrentPointer(
       kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, kind: kind)
     let remaining = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
-    let unexpected = remaining.filter {
-      $0 != currentPointerFileName && $0 != versionsDirectoryName && !isCurrentTempFile($0)
-    }
-    let tempFiles = remaining.filter(isCurrentTempFile)
+    let partitioned = try partitionKindEntries(remaining, in: kindFD, versionsID: versionsID)
     let state = UninstallState(
       kind: kind,
       hadCurrent: currentRemoval.hadCurrent,
       evictedCurrentTrash: currentRemoval.evictedTrash,
-      unexpected: unexpected
+      unexpected: partitioned.unexpected,
+      versionsID: versionsID
     )
 
     let inUse = await MainActor.run { isKindInUse(kind) }
@@ -224,13 +197,76 @@ enum HarnessAdapterPersistence {
 
     try removeUnexpectedEntriesStrictly(
       kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, state: state)
-    unlinkTempFilesBestEffort(tempFiles, in: kindFD, kind: kind)
+    unlinkTempFilesBestEffort(partitioned.tempFiles, in: kindFD, kind: kind)
+    if partitioned.hasRegularDSStore {
+      unlinkDSStoreBestEffort(in: kindFD, kind: kind)
+    }
     cleanupOrphanStaging(for: kind, inRootFD: rootFD)
     return state.hadCurrent || !state.unexpected.isEmpty
   }
 }
 
-extension HarnessAdapterPersistence {
+private extension HarnessAdapterPersistence {
+  struct UninstallState {
+    let kind: HarnessAgentKind
+    let hadCurrent: Bool
+    let evictedCurrentTrash: String?
+    let unexpected: [String]
+    let versionsID: HarnessAdapterPathValidator.DirectoryID?
+  }
+
+  struct PartitionedKindEntries {
+    let unexpected: [String]
+    let tempFiles: [String]
+    let hasRegularDSStore: Bool
+  }
+
+  static func partitionKindEntries(
+    _ names: [String],
+    in kindFD: Int32,
+    versionsID: HarnessAdapterPathValidator.DirectoryID?
+  ) throws -> PartitionedKindEntries {
+    var unexpected: [String] = []
+    var tempFiles: [String] = []
+    var hasRegularDSStore = false
+    for name in names {
+      if name.utf8.elementsEqual(currentPointerFileName.utf8)
+        || name.utf8.elementsEqual(versionsDirectoryName.utf8)
+      {
+        continue
+      }
+      if isCurrentTempFile(name) {
+        tempFiles.append(name)
+        continue
+      }
+      if name.utf8.elementsEqual(dsStoreFileName.utf8) {
+        switch inspectDSStore(in: kindFD) {
+        case .regularFile: hasRegularDSStore = true
+        case .absent: break
+        case .disallowed: unexpected.append(name)
+        case .ioFailure(let detail): throw HarnessAdapterError.ioFailure(detail)
+        }
+        continue
+      }
+      if let versionsID, isSameDirectoryEntry(name, in: kindFD, expectedID: versionsID) {
+        continue
+      }
+      unexpected.append(name)
+    }
+    return PartitionedKindEntries(
+      unexpected: unexpected, tempFiles: tempFiles, hasRegularDSStore: hasRegularDSStore)
+  }
+
+  static func isSameDirectoryEntry(
+    _ name: String,
+    in dirFD: Int32,
+    expectedID: HarnessAdapterPathValidator.DirectoryID
+  ) -> Bool {
+    var st = stat()
+    guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+    return HarnessAdapterPathValidator.DirectoryID(st) == expectedID
+  }
+
   static func removeCurrentPointer(
     kindFD: Int32,
     rootFD: Int32,
@@ -304,6 +340,11 @@ extension HarnessAdapterPersistence {
         throw HarnessAdapterError.ioFailure(
           "異常エントリ \(safe) の確認に失敗しました（\(String(cString: strerror(errno)))）")
       }
+      if let versionsID = state.versionsID,
+        HarnessAdapterPathValidator.DirectoryID(st) == versionsID
+      {
+        continue
+      }
       if (st.st_mode & S_IFMT) == S_IFDIR {
         let sfd = try ensureStagingFD(rootFD: rootFD, stagingFD: &stagingFD)
         let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
@@ -326,7 +367,7 @@ extension HarnessAdapterPersistence {
     }
   }
 
-  private static func ensureStagingFD(rootFD: Int32, stagingFD: inout Int32) throws -> Int32 {
+  static func ensureStagingFD(rootFD: Int32, stagingFD: inout Int32) throws -> Int32 {
     if stagingFD < 0 {
       stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
     }

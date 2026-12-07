@@ -29,29 +29,27 @@ extension HarnessAdapterPersistence {
       return .corrupt(.ioFailure("adapters ルートの実体パスを解決できません"))
     }
 
-    for attempt in 0..<2 {
+    for _ in 0..<2 {
       let outcome = attemptLoadManagedAdapter(rootFD: rootFD, realRoot: realRoot, kind: kind)
       switch outcome {
       case .resolved(let lookup):
         return lookup
-      case .retry where attempt == 0:
-        continue
       case .retry:
-        return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
+        continue
       case .failedGeneration(let generation, let error):
         switch recheckAfterGenerationFailure(
           rootFD: rootFD, kind: kind, previousGeneration: generation)
         {
         case .notInstalled:
           return .notInstalled
-        case .retry where attempt == 0:
+        case .retry:
           continue
-        case .retry, .confirmFailure:
+        case .confirmFailure:
           return .corrupt(error)
         }
       }
     }
-    return .notInstalled
+    return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
   }
 
   /// ステージング検証用の URL 入口。`O_NOFOLLOW` で開いて FD 検証へ委譲する。
@@ -141,15 +139,16 @@ extension HarnessAdapterPersistence {
     realRoot: String,
     kind: HarnessAgentKind
   ) -> AttemptOutcome {
-    let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if kindFD < 0 {
-      let code = errno
-      if code == ENOENT { return .resolved(.notInstalled) }
-      if code == ELOOP || code == ENOTDIR {
-        return .resolved(.corrupt(.unsafeManagedPath("\(kind.rawValue) が実ディレクトリではありません")))
+    let kindFD: Int32
+    do {
+      guard let opened = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
+        return .resolved(.notInstalled)
       }
-      return .resolved(
-        .corrupt(.ioFailure("\(kind.rawValue) を開けません（\(String(cString: strerror(code)))）")))
+      kindFD = opened
+    } catch let error as HarnessAdapterError {
+      return .resolved(.corrupt(error))
+    } catch {
+      return .resolved(.corrupt(.ioFailure(error.localizedDescription)))
     }
     defer { Darwin.close(kindFD) }
 
@@ -174,6 +173,11 @@ extension HarnessAdapterPersistence {
     case .invalid(let error):
       return .resolved(.corrupt(error))
     case .present(let parsed):
+      if let entryError = validateAllowedKindEntries(
+        in: kindFD, allowCurrentPointer: true, kind: kind)
+      {
+        return .resolved(.corrupt(entryError))
+      }
       pointer = parsed
     }
 
@@ -184,8 +188,7 @@ extension HarnessAdapterPersistence {
     } catch let error as HarnessAdapterError {
       return .failedGeneration(pointer.generation, error)
     } catch {
-      return .failedGeneration(
-        pointer.generation, .corruptManagedAdapter(kind, error.localizedDescription))
+      return .failedGeneration(pointer.generation, .ioFailure(error.localizedDescription))
     }
   }
 
@@ -195,18 +198,8 @@ extension HarnessAdapterPersistence {
     kind: HarnessAgentKind,
     generation: String
   ) throws -> VerifiedManagedAdapter {
-    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard versionsFD >= 0 else {
-      let code = errno
-      if code == ENOENT {
-        throw HarnessAdapterError.corruptManagedAdapter(kind, "versions ディレクトリが不在です")
-      }
-      if code == ELOOP || code == ENOTDIR {
-        throw HarnessAdapterError.unsafeManagedPath(
-          "\(kind.rawValue)/\(versionsDirectoryName) が実ディレクトリではありません")
-      }
-      throw HarnessAdapterError.ioFailure(
-        "versions ディレクトリを開けません（\(String(cString: strerror(code)))）")
+    guard let versionsFD = try openOptionalVersionsDir(kindFD: kindFD, kind: kind) else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "versions ディレクトリが不在です")
     }
     defer { Darwin.close(versionsFD) }
     return try verifyGeneration(
@@ -244,9 +237,14 @@ extension HarnessAdapterPersistence {
     kind: HarnessAgentKind,
     previousGeneration: String
   ) -> RecheckAction {
-    let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if kindFD < 0 {
-      return errno == ENOENT ? .notInstalled : .confirmFailure
+    let kindFD: Int32
+    do {
+      guard let opened = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
+        return .notInstalled
+      }
+      kindFD = opened
+    } catch {
+      return .confirmFailure
     }
     defer { Darwin.close(kindFD) }
 
@@ -316,12 +314,6 @@ extension HarnessAdapterPersistence {
     let target = try mapVerifyResolution(kind: kind) {
       try HarnessAdapterPathValidator.resolveContainedRegularFile(
         components: components, rootFD: payloadFD, realRoot: realPayload)
-    }
-    guard
-      HarnessAdapterPathValidator.isStrictlyInside(
-        realPath: target.realPath, realRoot: realPayload)
-    else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "実行ファイルが payload 配下外を指しています")
     }
     guard access(target.realPath, X_OK) == 0 else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "実行ファイルに実行権限がありません")
