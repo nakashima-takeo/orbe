@@ -346,7 +346,7 @@ extension HarnessCatalogLoaderTests {
     let overEntry = try XCTUnwrap(withoutNext.entries.first { $0.name == "z-over" })
     XCTAssertEqual(overEntry.diagnostics.map(\.code), [.fileTooLarge])
 
-    try writeRole(at: roles.appendingPathComponent("zz-after.md"), description: "next")
+    try Data().write(to: roles.appendingPathComponent("zz-after.md"))
     let withNext = HarnessCatalogLoader.loadRoles(ctx)
     XCTAssertTrue(withNext.incomplete, "後続候補があれば残予算負で打ち切る")
     XCTAssertTrue(withNext.contentIncomplete)

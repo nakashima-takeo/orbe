@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// `userRoot` URL 検証、リポジトリ層役割ライフサイクル、`.orbe/skills/` 通常ファイル遮蔽、
-/// 実行時専用経路 `loadRuntime`・信頼済み先行読込・層バイト上限・`HarnessLiveContextProvider` を守る。
+/// 実行時専用経路 `loadRuntime`・`HarnessLiveContextProvider` を守る。
 extension HarnessCatalogLoaderTests {
   /// `validatedUserRootPath` が `%2F`・不正 UTF-8 `%FF`・非ローカルホスト・付帯 URL 要素を拒否し、
   /// `localhost`・リテラル `%2500` / `%252F`・末尾 `/` 除去を受理する。
