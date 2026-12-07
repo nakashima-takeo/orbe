@@ -30,9 +30,8 @@ extension Theme.Layout {
   static let editorScmRef: CGFloat = 15
   static let editorScmDot: CGFloat = 7
   static let editorScmDotColumn: CGFloat = 16
-  /// 変更の列の左右と下の余白、グラフの列の上の余白、「すべての変更」の行の下の間隔と印の寸法。
+  /// 変更の列の行の左右の余白、グラフの列の上の余白、「すべての変更」の行の下の間隔と印の寸法。
   static let editorScmListInset: CGFloat = 6
-  static let editorScmListBottom: CGFloat = 8
   static let editorScmGraphTop: CGFloat = 4
   static let editorScmAllGap: CGFloat = 3
   static let editorScmAllGlyph: CGFloat = 14

@@ -10,8 +10,9 @@ extension ScmRowView {
     let gap = Theme.Layout.editorScmFileGap
     let glyph = Theme.Layout.editorScmAllGlyph
     let color = isSelected ? colors.primary : colors.secondary
+    let iconX = band.minX + pad
     RowGlyphShape.viewAsList.draw(
-      in: NSRect(x: pad, y: snap(band.midY - glyph / 2), width: glyph, height: glyph), color,
+      in: NSRect(x: iconX, y: snap(band.midY - glyph / 2), width: glyph, height: glyph), color,
       in: context)
     let countWidth = max(
       Theme.Layout.editorScmCountMin,
@@ -24,7 +25,7 @@ extension ScmRowView {
     all.count.draw(
       at: snap(badge.midX - all.count.width / 2), top: centered(all.count, in: badge),
       colors.secondary, context)
-    let nameX = pad + glyph + gap
+    let nameX = iconX + glyph + gap
     all.label.draw(
       at: nameX, top: centered(all.label, in: band), width: max(0, badge.minX - gap - nameX),
       color, context)
@@ -34,7 +35,7 @@ extension ScmRowView {
   /// 間 6・件数のバッジ（最小幅 17・高さ 15・丸。ステージ済みはアクセントの地と字）・右端に一括操作。
   func draw(_ header: Header, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
     let band = self.band
-    let x = Theme.Layout.editorScmSectionLeading
+    let x = band.minX + Theme.Layout.editorScmSectionLeading
     let staged = header.section == .staged
     let lit = staged || isHovered || isSelected
     let rects = buttonRects()
@@ -63,11 +64,12 @@ extension ScmRowView {
   /// ファイルの行 20（padding 0 8）: アイコン 13・間 6・名前 12（省かない）・間 6・ディレクトリ mono 11（控えめな字。残りに
   /// 詰めて末尾を省く）・操作のボタン 20（間 2）・間 4・状態の字（幅 12・中央）。名前は普通の字の色（選んでいれば primary）。
   func draw(_ file: File, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
+    let band = self.band
     let gap = Theme.Layout.editorScmFileGap
-    var x = Theme.Layout.editorScmFilePadX
+    var x = band.minX + Theme.Layout.editorScmFilePadX
     drawIcon(file.icon, at: x)
     x += Theme.Layout.editorFileIcon + gap
-    let column = bounds.width - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
+    let column = band.maxX - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
     file.badge.draw(
       at: snap(column + (Theme.Layout.editorScmBadge - file.badge.width) / 2),
       top: top(file.badge), scm.badge(file.badgeKind), context)

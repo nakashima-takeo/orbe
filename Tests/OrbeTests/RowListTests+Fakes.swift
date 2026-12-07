@@ -31,6 +31,8 @@ extension RowListTests {
     var disabledRows: Set<Int> = []
     /// 行の中身の頭。
     var label = "row"
+    /// クリックで行を選択し、選択時だけ現れる部品（id 1）を行に置くか。
+    var selectsWithRevealControl = false
     /// 部品の押下で渡された組の版。
     private(set) var pressedVersions: [Int] = []
     /// 行ごとの高さ（nil なら列の行の高さ）。
@@ -42,6 +44,7 @@ extension RowListTests {
       if row >= rowCount { outOfRange += 1 }
       view.show("\(label) \(row)")
       view.isControlEnabled = !disabledRows.contains(row)
+      view.revealsControlOnSelect = selectsWithRevealControl
     }
     func row(of selection: Int, in rows: SourceRows) -> Int? {
       selection < rowCount ? selection : nil
@@ -72,6 +75,7 @@ extension RowListTests {
     private(set) var label: String?
     private(set) var draws = 0
     var isControlEnabled = true
+    var revealsControlOnSelect = false
 
     func show(_ label: String) {
       guard label != self.label else { return }
@@ -83,6 +87,12 @@ extension RowListTests {
     override func drawContent(_ colors: RowColors, in context: CGContext) { draws += 1 }
 
     override func control(at point: NSPoint) -> ListRowControl? {
+      if revealsControlOnSelect, isSelected {
+        let revealed = NSRect(x: bounds.maxX - 60, y: 0, width: 30, height: bounds.height)
+        if revealed.contains(point) {
+          return ListRowControl(id: 1, frame: revealed, isEnabled: isControlEnabled)
+        }
+      }
       let frame = NSRect(x: bounds.maxX - 30, y: 0, width: 30, height: bounds.height)
       return frame.contains(point)
         ? ListRowControl(id: 0, frame: frame, isEnabled: isControlEnabled) : nil

@@ -25,8 +25,6 @@ struct ScmPanelView: View {
         case .changes:
           ScmFilterRow(panel: panel, focusBody: focusBody)
           ScmList(panel: panel, list: list)
-            .padding(.horizontal, Theme.Layout.editorScmListInset)
-            .padding(.bottom, Theme.Layout.editorScmListBottom)
         case .graph:
           ScmGraphList(panel: panel, list: graphList)
             .padding(.top, Theme.Layout.editorScmGraphTop)
@@ -47,7 +45,9 @@ private struct ScmTabs: View {
   var body: some View {
     EditorSidebarTabs(
       items: [
-        .init(tab: .changes, title: l10n.string(.editorScmChanges), count: panel.count),
+        .init(
+          tab: .changes, title: l10n.string(.editorScmChanges),
+          count: panel.count > 0 ? panel.count : nil),
         .init(tab: .graph, title: l10n.string(.editorScmGraph), count: nil),
       ], selected: panel.tab, select: panel.show
     ) {

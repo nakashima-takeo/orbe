@@ -331,3 +331,38 @@ final class ScmRowsTests: OrbeTestCase {
       .empty)
   }
 }
+
+extension ScmRowsTests {
+  /// `ScmRowView` の帯は左右に 6pt の余白を取り、見出しの一括操作ボタンは右端のスクロールバー（幅 10）と重ならない。
+  /// 狭い幅（0〜24pt）で選択・ホバーを描画しても角丸クランプで落ちない。
+  @MainActor
+  func testScmRowBandAvoidsScrollbarAndDrawsSafelyAtNarrowWidths() throws {
+    let changes = ScmChanges.build(status)
+    let layout = ScmLayout.build(changes, filter: "")
+    let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 200, height: 30))
+    let headerRow = try XCTUnwrap(layout.index[.section(.changes)])
+    view.show(layout.items[headerRow], language: .en, emoji: nil)
+    XCTAssertEqual(view.band.minX, Theme.Layout.editorScmListInset)
+    XCTAssertEqual(view.band.maxX, 200 - Theme.Layout.editorScmListInset)
+    let rightmostButton = try XCTUnwrap(view.buttonRects().map(\.1.maxX).max())
+    XCTAssertLessThanOrEqual(
+      rightmostButton, 200 - Theme.Layout.editorSidebarScrollbar,
+      "見出しの一括ボタンが右端のスクロールバーと重ならない")
+
+    for width: CGFloat in [0, 1, 6, 12, 13, 18, 23, 24] {
+      view.frame = NSRect(x: 0, y: 0, width: width, height: 22)
+      view.isSelected = true
+      view.pointer = NSPoint(x: width / 2, y: 11)
+      let bitmap = try XCTUnwrap(
+        NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: max(1, Int(width)), pixelsHigh: 22,
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+      let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = context
+      view.draw(view.bounds)
+      NSGraphicsContext.restoreGraphicsState()
+    }
+  }
+}

@@ -93,6 +93,8 @@ struct EditorSidebarTabs<Tab: Hashable, Trailing: View>: View {
       }
       Spacer(minLength: 0)
       trailing
+        .fixedSize()
+        .layoutPriority(1)
     }
     .padding(.top, Theme.Layout.editorSidebarTabsTop)
     .padding(.horizontal, Theme.Layout.editorSidebarTabsPadX)
@@ -111,11 +113,17 @@ private struct EditorSidebarTab: View {
 
   var body: some View {
     HStack(spacing: 6) {
-      Text(title).font(Font.theme.editorSidebarTab)
-      if let count { Text(count.formatted()).font(Font.theme.editorSidebarTabCount) }
+      Text(title)
+        .font(Font.theme.editorSidebarTab)
+        .truncationMode(.tail)
+      if let count {
+        Text(count.formatted())
+          .font(Font.theme.editorSidebarTabCount)
+          .fixedSize()
+          .layoutPriority(1)
+      }
     }
     .lineLimit(1)
-    .fixedSize()
     .foregroundStyle(
       isOn
         ? Color.theme.textPrimary : hovering ? Color.theme.textSecondary : Color.theme.editorMuted

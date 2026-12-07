@@ -68,17 +68,20 @@ final class ScmRowView: ListRowView {
 
   // MARK: - 寸法
 
-  /// 地と中身を描く帯——「すべての変更」は下の間隔を除いた高さ 20、区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全体。
+  /// 地と中身を描く帯——左右に `editorScmListInset`（6）の余白を取り、「すべての変更」は下の間隔を除いた高さ 20、
+  /// 区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全高。
   var band: NSRect {
-    switch content {
+    let inset = Theme.Layout.editorScmListInset
+    let width = max(0, bounds.width - inset * 2)
+    return switch content {
     case .allChanges:
-      NSRect(x: 0, y: 0, width: bounds.width, height: Theme.Layout.editorRow)
+      NSRect(x: inset, y: 0, width: width, height: Theme.Layout.editorRow)
     case .header(let header):
       NSRect(
-        x: 0, y: header.section == .changes ? Theme.Layout.editorScmSectionSpace : 0,
-        width: bounds.width, height: Theme.Layout.editorScmSectionHead)
+        x: inset, y: header.section == .changes ? Theme.Layout.editorScmSectionSpace : 0,
+        width: width, height: Theme.Layout.editorScmSectionHead)
     case .file, .note, nil:
-      bounds
+      NSRect(x: inset, y: 0, width: width, height: bounds.height)
     }
   }
 
@@ -94,12 +97,12 @@ final class ScmRowView: ListRowView {
       buttons = header.buttons
       size = NSSize(
         width: Theme.Layout.editorScmBulkWidth, height: Theme.Layout.editorScmBulkHeight)
-      x = band.width - Theme.Layout.editorScmSectionTrailing
+      x = band.maxX - Theme.Layout.editorScmSectionTrailing
     case .file(let file):
       buttons = file.buttons
       size = NSSize(width: Theme.Layout.editorScmRowButton, height: Theme.Layout.editorScmRowButton)
       x =
-        band.width - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
+        band.maxX - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
         - Theme.Layout.editorScmBadgeGap
     case .allChanges, .note, nil:
       return []
@@ -162,9 +165,10 @@ final class ScmRowView: ListRowView {
     case .header(let header): draw(header, colors, scm, in: context)
     case .file(let file): draw(file, colors, scm, in: context)
     case .note(let text):
+      let band = self.band
       text.draw(
-        at: Theme.Layout.editorScmNoteLeading, top: snap(Theme.Layout.editorScmNoteTop),
-        width: max(0, bounds.width - Theme.Layout.editorScmNoteLeading), colors.tertiary, context)
+        at: band.minX + Theme.Layout.editorScmNoteLeading, top: snap(Theme.Layout.editorScmNoteTop),
+        width: max(0, band.width - Theme.Layout.editorScmNoteLeading), colors.muted, context)
     case nil: break
     }
   }

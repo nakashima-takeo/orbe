@@ -22,6 +22,36 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.pressedVersions, [0], "描いている組")
   }
 
+  /// 1 クリック目で行の地に当たった行の 2 クリック目は、1 クリック目で部品が現れても部品押下ではなくダブルクリックになる。
+  /// 最初から見えている部品の連打や、`reloadRows()`・行外クリックの後は通常どおり部品を押せる。
+  func testDoubleClickOnGroundDoesNotTriggerControlRevealedByFirstClick() {
+    let hosted = host(rowCount: 4)
+    hosted.source.selectsWithRevealControl = true
+    hosted.rows.update(rowsVersion: 1, selection: nil, emoji: nil, wantsFocus: false)
+    let revealSpot = NSPoint(x: 155, y: 1.5 * rowHeight)
+
+    press(hosted, at: revealSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 1, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: revealSpot, clickCount: 2)
+    XCTAssertEqual(hosted.source.clicks, ["click 1", "double 1"], "1 クリック目で現れた部品を誤発火しない")
+
+    // すでに選択されて部品が見えている状態なら、1 クリック目から連打で部品を押せる。
+    press(hosted, at: revealSpot, clickCount: 1)
+    press(hosted, at: revealSpot, clickCount: 2)
+    XCTAssertEqual(
+      hosted.source.clicks, ["click 1", "double 1", "press 1 1", "press 1 1"],
+      "見えている部品の連続押下は維持する")
+
+    // `reloadRows()` を挟むと 1 クリック目の地ヒット記録は消える。
+    hosted.rows.update(rowsVersion: 2, selection: nil, emoji: nil, wantsFocus: false)
+    press(hosted, at: revealSpot, clickCount: 1)
+    hosted.rows.update(rowsVersion: 3, selection: 1, emoji: nil, wantsFocus: false)
+    press(hosted, at: revealSpot, clickCount: 2)
+    XCTAssertEqual(
+      hosted.source.clicks.suffix(2), ["click 1", "press 1 1"],
+      "読み直し後は 1 クリック目の地ヒットを引き継がない")
+  }
+
   /// 上の帯が出入りして列が窓の中で動き大きさが変わっても、上へ送れる間は、押した行の上端は押したときの窓の高さに留まる。
   func testThePressedRowStaysUnderThePointerWhileABandAboveComesAndGoes() throws {
     let banded = try hostUnderABand(scrolledBy: 100)
