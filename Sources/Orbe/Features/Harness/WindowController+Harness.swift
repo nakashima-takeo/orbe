@@ -137,52 +137,6 @@ extension WindowController {
     }
   }
 
-  @MainActor
-  func startHarnessResumeIfNeeded(
-    saved: HarnessSavedConversation,
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
-    body.binding = .saved(saved, failure: nil)
-    let registry = harnessHubRegistry
-    let customConnector = harnessResumeConnector
-    let defaultOptions = workspace.map { makeResumeHarnessOptions(for: $0) }
-    body.beginConnectTask { token in
-      Task { @MainActor [weak self, weak tab, weak workspace] in
-        defer { tab?.harnessBody?.finishConnectTask(token: token) }
-        guard self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
-        else { return }
-        do {
-          let hub: HarnessHub
-          if let customConnector {
-            guard let startTab = tab, let startWorkspace = workspace else { return }
-            hub = try await customConnector(saved, startTab, startWorkspace, registry)
-          } else {
-            guard let defaultOptions else { return }
-            hub = try await Self.defaultResumeHarness(
-              saved: saved, options: defaultOptions, registry: registry)
-          }
-          let shouldAttach =
-            self?.canAttachHarnessHub(
-              hub, conversationId: saved.id, tab: tab, token: token) == true
-          guard shouldAttach, let attachedBody = tab?.harnessBody else {
-            registry.beginShutdown(hub: hub)
-            return
-          }
-          attachedBody.attachHub(hub)
-        } catch {
-          if Self.shouldRecordConnectFailure(
-            for: tab?.harnessBody, token: token, registry: registry)
-          {
-            tab?.harnessBody?.binding = .saved(saved, failure: .from(error))
-          }
-        }
-      }
-    }
-  }
-
   /// DB 正本の `cwd` と `workspaces.json` キャッシュの乖離を連・保存へ収束させる。
   /// `renderSelection()` / `mountTab()` の `reconcileContent()` 直前に同期実行される。
   func syncHarnessCwd(_ tab: WorkspaceTab?) {

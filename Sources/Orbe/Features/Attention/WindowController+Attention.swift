@@ -63,13 +63,7 @@ extension WindowController {
       let body = controlResolveTab(row.tabId)?.harnessBody
     else { return }
     MainActor.assumeIsolated {
-      if body.hasActiveInquiry(sessionId: requestedSessionId) {
-        body.requestFocusInquiry(sessionId: requestedSessionId)
-      } else if body.projectedStatus?.state == "waiting",
-        let latestSessionId = body.projectedStatus?.inquirySessionId
-      {
-        body.requestFocusInquiry(sessionId: latestSessionId)
-      }
+      body.requestFocusInquiry(preferredSessionId: requestedSessionId)
     }
   }
 

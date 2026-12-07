@@ -40,25 +40,94 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
+    startHarnessConnect(
+      mode: .fresh(conversationId: body.conversationId.uuidString),
+      body: body, tab: tab, workspace: workspace)
+  }
+
+  @MainActor
+  func startHarnessResumeIfNeeded(
+    saved: HarnessSavedConversation,
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
+    startHarnessConnect(
+      mode: .resume(saved: saved, customConnector: harnessResumeConnector),
+      body: body, tab: tab, workspace: workspace)
+  }
+
+  private enum HarnessConnectMode {
+    case fresh(conversationId: String)
+    case resume(saved: HarnessSavedConversation, customConnector: HarnessResumeConnector?)
+
+    var conversationId: String {
+      switch self {
+      case .fresh(let conversationId): conversationId
+      case .resume(let saved, _): saved.id
+      }
+    }
+
+    var initialBinding: HarnessTabBinding {
+      switch self {
+      case .fresh: .fresh()
+      case .resume(let saved, _): .saved(saved, failure: nil)
+      }
+    }
+
+    func failureBinding(_ failure: HarnessConnectFailure) -> HarnessTabBinding {
+      switch self {
+      case .fresh: .fresh(failure: failure)
+      case .resume(let saved, _): .saved(saved, failure: failure)
+      }
+    }
+  }
+
+  private enum HarnessConnectPlan {
+    case skip
+    case fresh(HarnessHubOptions)
+    case resume(HarnessSavedConversation, HarnessHubResumeOptions)
+  }
+
+  /// 新規・再開の非同期接続を単一骨格で実行する。
+  /// `WindowController.deinit` 解放を妨げないよう、`await` を跨いで `self` を強参照保持せず
+  /// `[weak self]` と `static` 待機関数に分離する。
+  @MainActor
+  private func startHarnessConnect(
+    mode: HarnessConnectMode,
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
     guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
-    body.binding = .fresh()
+    body.binding = mode.initialBinding
     let registry = harnessHubRegistry
-    let conversationId = body.conversationId.uuidString
+    let conversationId = mode.conversationId
     body.beginConnectTask { token in
       Task { @MainActor [weak self, weak tab, weak workspace] in
         defer { tab?.harnessBody?.finishConnectTask(token: token) }
         guard self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
         else { return }
         do {
-          try await Self.waitForStoppingBeforeConnect(
-            conversationId: conversationId, registry: registry)
-          let options: HarnessHubOptions? = try {
-            guard let self else { return nil }
-            return try self.makeNewHarnessOptions(
-              conversationId: conversationId, tab: tab, workspace: workspace, token: token)
-          }()
-          guard let options else { return }
-          let hub = try await Self.executeNewHarnessConnect(options: options, registry: registry)
+          let hub: HarnessHub
+          if case .resume(let saved, let customConnector?) = mode {
+            guard let startTab = tab, let startWorkspace = workspace else { return }
+            hub = try await customConnector(saved, startTab, startWorkspace, registry)
+          } else {
+            try await Self.waitForStoppingBeforeConnect(
+              conversationId: conversationId, registry: registry)
+            let plan =
+              try self?.prepareHarnessConnectPlan(
+                mode: mode, tab: tab, workspace: workspace, token: token) ?? .skip
+            switch plan {
+            case .skip:
+              return
+            case .fresh(let options):
+              hub = try await registry.openNew(options)
+            case .resume(let saved, let options):
+              hub = try await registry.openResumed(saved: saved, options: options)
+            }
+          }
           let shouldAttach =
             self?.canAttachHarnessHub(
               hub, conversationId: conversationId, tab: tab, token: token) == true
@@ -71,7 +140,7 @@ extension WindowController {
           if Self.shouldRecordConnectFailure(
             for: tab?.harnessBody, token: token, registry: registry)
           {
-            tab?.harnessBody?.binding = .fresh(failure: .from(error))
+            tab?.harnessBody?.binding = mode.failureBinding(.from(error))
           }
         }
       }
@@ -79,7 +148,35 @@ extension WindowController {
   }
 
   @MainActor
-  func canContinueHarnessConnect(
+  private func prepareHarnessConnectPlan(
+    mode: HarnessConnectMode,
+    tab: WorkspaceTab?,
+    workspace: Workspace?,
+    token: UInt64
+  ) throws -> HarnessConnectPlan {
+    guard canContinueHarnessConnect(tab: tab, workspace: workspace, token: token),
+      let body = tab?.harnessBody, let workspace
+    else { return .skip }
+    switch mode {
+    case .fresh(let conversationId):
+      let settings = settingsStore.effective(override: workspace.settingsOverride)
+      let kind = try harnessAdapterResolver.resolveDefaultKind(settings: settings).get()
+      let options = HarnessHubOptions(
+        conversationId: conversationId,
+        cwd: body.cwd,
+        workspaceId: workspace.id,
+        workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+        kind: kind,
+        adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
+      )
+      return .fresh(options)
+    case .resume(let saved, _):
+      return .resume(saved, makeResumeHarnessOptions(for: workspace))
+    }
+  }
+
+  @MainActor
+  private func canContinueHarnessConnect(
     tab: WorkspaceTab?,
     workspace: Workspace?,
     token: UInt64
@@ -92,7 +189,7 @@ extension WindowController {
   }
 
   @MainActor
-  func canAttachHarnessHub(
+  private func canAttachHarnessHub(
     _ hub: HarnessHub,
     conversationId: String,
     tab: WorkspaceTab?,
@@ -108,7 +205,7 @@ extension WindowController {
   }
 
   @MainActor
-  static func shouldRecordConnectFailure(
+  private static func shouldRecordConnectFailure(
     for body: HarnessTabBody?,
     token: UInt64,
     registry: HarnessHubRegistry
@@ -120,29 +217,7 @@ extension WindowController {
   }
 
   @MainActor
-  private func makeNewHarnessOptions(
-    conversationId: String,
-    tab: WorkspaceTab?,
-    workspace: Workspace?,
-    token: UInt64
-  ) throws -> HarnessHubOptions? {
-    guard canContinueHarnessConnect(tab: tab, workspace: workspace, token: token),
-      let body = tab?.harnessBody, let workspace
-    else { return nil }
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    let kind = try harnessAdapterResolver.resolveDefaultKind(settings: settings).get()
-    return HarnessHubOptions(
-      conversationId: conversationId,
-      cwd: body.cwd,
-      workspaceId: workspace.id,
-      workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-      kind: kind,
-      adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
-    )
-  }
-
-  @MainActor
-  func makeResumeHarnessOptions(for workspace: Workspace) -> HarnessHubResumeOptions {
+  private func makeResumeHarnessOptions(for workspace: Workspace) -> HarnessHubResumeOptions {
     HarnessHubResumeOptions(
       adapterLauncher: makeHarnessAdapterLauncher(for: workspace),
       contextWorkspaceId: workspace.id,
@@ -158,24 +233,6 @@ extension WindowController {
     try await registry.waitForStoppingIfNeeded(conversationId: conversationId)
     try Task.checkCancellation()
     guard !registry.isTerminating else { throw HarnessHubError.registryShuttingDown }
-  }
-
-  @MainActor
-  private static func executeNewHarnessConnect(
-    options: HarnessHubOptions,
-    registry: HarnessHubRegistry
-  ) async throws -> HarnessHub {
-    try await registry.openNew(options)
-  }
-
-  @MainActor
-  static func defaultResumeHarness(
-    saved: HarnessSavedConversation,
-    options: HarnessHubResumeOptions,
-    registry: HarnessHubRegistry
-  ) async throws -> HarnessHub {
-    try await waitForStoppingBeforeConnect(conversationId: saved.id, registry: registry)
-    return try await registry.openResumed(saved: saved, options: options)
   }
 
   @MainActor

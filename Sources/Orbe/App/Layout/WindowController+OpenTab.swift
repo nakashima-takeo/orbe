@@ -54,40 +54,36 @@ extension WindowController {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
       if workspaceIndex == activeWorkspace {
         select(.tab(tab))
-      } else if tab.isTerminal {
-        materializeOffscreen(tab, in: ws)
       } else {
-        mountTab(tab, in: ws)
-        refreshChrome()
+        wakeBackgroundTab(tab, in: ws)
       }
     } else {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      if tab.isTerminal {
-        wakeUnselected(tab)
-      } else if workspaceIndex == activeWorkspace, ws.selectedTab === tab {
-        renderSelection()
-      } else {
-        mountTab(tab, in: ws)
-        refreshChrome()
-      }
+      wakeUnselected(tab, inWorkspaceAt: workspaceIndex)
     }
     scheduleSave()
     return OpenedTab(tabId: tab.id, workspaceId: ws.id)
   }
 
-  /// `place` が足したばかりのタブの surface を、選ばずに起こす。
-  /// 背景 workspace なら前面化せずに起こし（`materializeOffscreen`）、前面の workspace なら隠れタブとして mount する。
+  /// `place` が足したばかりのタブを、選ばずに起こす。
+  /// 背景 workspace なら前面化せずに起こし、前面の workspace なら隠れタブとして mount する。
   /// 前面の workspace の選択がそのタブなら（空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態に
   /// なるので、描いて見せる。ボードを持つ workspace は空にならないので、そのタブはボードの裏で起きる。
-  private func wakeUnselected(_ tab: WorkspaceTab) {
-    guard
-      let index = workspaces.firstIndex(where: { ws in ws.tabs.contains { $0 === tab } })
-    else { return }
+  private func wakeUnselected(_ tab: WorkspaceTab, inWorkspaceAt index: Int) {
     let ws = workspaces[index]
-    guard index == activeWorkspace else { return materializeOffscreen(tab, in: ws) }
+    guard index == activeWorkspace else { return wakeBackgroundTab(tab, in: ws) }
     if ws.selectedTab === tab { return renderSelection() }
     mountTab(tab, in: ws)
     refreshChrome()
+  }
+
+  private func wakeBackgroundTab(_ tab: WorkspaceTab, in ws: Workspace) {
+    if tab.isTerminal {
+      materializeOffscreen(tab, in: ws)
+    } else {
+      mountTab(tab, in: ws)
+      refreshChrome()
+    }
   }
 
   /// 背景 workspace に生えたタブの surface を、前面化せずに起こす。端末をその連の器へ差し（照合）、器ごと一瞬

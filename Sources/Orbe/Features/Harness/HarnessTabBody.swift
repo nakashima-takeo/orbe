@@ -209,21 +209,20 @@ final class HarnessTabBody {
   }
 
   @MainActor
-  func hasActiveInquiry(sessionId: String) -> Bool {
+  func requestFocusInquiry(preferredSessionId: String) {
     guard !isClosed, case .live(let hub) = binding, projectedStatus?.state == "waiting" else {
-      return false
+      return
     }
-    return hub.inquiries.contains { $0.sessionId == sessionId }
-  }
-
-  @MainActor
-  func requestFocusInquiry(sessionId: String) {
-    guard hasActiveInquiry(sessionId: sessionId) else { return }
+    let targetSessionId =
+      hub.inquiries.contains { $0.sessionId == preferredSessionId }
+      ? preferredSessionId
+      : hub.currentInquiry?.sessionId
+    guard let targetSessionId else { return }
     if let handler = onFocusInquiry {
       pendingFocusInquirySessionId = nil
-      handler(sessionId)
+      handler(targetSessionId)
     } else {
-      pendingFocusInquirySessionId = sessionId
+      pendingFocusInquirySessionId = targetSessionId
     }
   }
 
@@ -330,9 +329,6 @@ final class HarnessTabBody {
     )
     guard updated != previous else { return }
     projectedStatus = updated
-    if updated.state != "waiting" {
-      pendingFocusInquirySessionId = nil
-    }
     onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
   }
 
