@@ -7,7 +7,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 「すべての変更」の重なり箇所 2 ステップ連結の flow（fixture は `ScmFixtures.allChangesScene`、Dark / Light 両方）。
-/// 見本 `design-v4` 案 A・`stage=u15` の `Settings.swift`（ステージ済みのみ・①再編集・②元に戻す・③足して消す・未ステージ）の
+/// `Settings.swift`（ステージ済みのみ・①再編集・②元に戻す・③足して消す・未ステージ）の
 /// 並列・インライン、右ペインでの 1⇄2 ステップ編集遷移、④消して戻す・複数行部分重なり（折り返し含む）・隣接分離、
 /// ファイル単位の重なり（`AM`・`AD`・`DU`）、`RM`・`git add -N`・`U`・`D`、狭幅ステップ見出しを連番で撮る。
 extension DesignFlowSnapshotTests {

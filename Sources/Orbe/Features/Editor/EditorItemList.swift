@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 一覧の器に載せる 1 行の値。行の view は 1 つで、3 種類を描き分ける。
+/// 一覧の器に載せる 1 行の値。行の view は 1 つで、4 種類を描き分ける。
 enum EditorItemListRow: Equatable {
   /// 見出しの行（選べない）。題・数・右端のキーの札。
   case heading(title: String, count: Int, key: String?)
