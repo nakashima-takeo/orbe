@@ -109,7 +109,7 @@ extension Renderer {
         caretVisible: built.contains(where: \.caretVisible),
         shaped: assembled.surfaces.contains { $0.slot.lines.shapedInFrame > 0 },
         mismatch: texture.width != pixels.width || texture.height != pixels.height,
-        atlasDirty: pass.atlas.isFull || place.decor.dropped
+        atlasDirty: pass.atlas.isFull || place.pictures(device).images.isFull
           || assembled.surfaces.contains { $0.slot.zones.images.isFull },
         moved: widened || revealed,
         fieldRevealed: assembled.surfaces.contains { $0.slot.builder.fieldRevealed }),

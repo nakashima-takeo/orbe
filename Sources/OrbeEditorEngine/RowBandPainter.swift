@@ -85,23 +85,19 @@ struct RowBandPainter {
   let rect: Rect
   let context: Context
 
-  /// 帯 1 本を `layers` へ積む。アトラス満杯で置けなかった字・画像があれば true を返す。
-  @discardableResult
-  func paint(into layers: inout WideFrame) -> Bool {
+  /// 帯 1 本を `layers` へ積む。
+  func paint(into layers: inout WideFrame) {
     let heightPx = rect.bottomPx - rect.topPx
     let widthPx = (rect.widthPt * context.scale).rounded()
-    guard heightPx > 0, widthPx > 0 else { return false }
+    guard heightPx > 0, widthPx > 0 else { return }
     let bg = SIMD4<Float>(0, Float(rect.topPx), Float(widthPx), Float(heightPx))
     layers.boxes.append(
       BoxInstance(
         quad: bg, box: bg, radius: .zero, strokeWidth: 0, sigma: 0, shadowOffset: 0,
         fill: spec.ink.background.packed, stroke: 0, shadow: 0))
     paintLines(heightPx: heightPx, widthPx: widthPx, into: &layers)
-    var dropped = false
-    let leadingRightPt = paintLeading(
-      heightPx: heightPx, widthPx: widthPx, into: &layers, dropped: &dropped)
-    paintTrailing(leadingRightPt: leadingRightPt, into: &layers, dropped: &dropped)
-    return dropped
+    let leadingRightPt = paintLeading(heightPx: heightPx, widthPx: widthPx, into: &layers)
+    paintTrailing(leadingRightPt: leadingRightPt, into: &layers)
   }
 
   private func paintLines(heightPx: Double, widthPx: Double, into layers: inout WideFrame) {
@@ -137,7 +133,7 @@ struct RowBandPainter {
   }
 
   private func paintLeading(
-    heightPx: Double, widthPx: Double, into layers: inout WideFrame, dropped: inout Bool
+    heightPx: Double, widthPx: Double, into layers: inout WideFrame
   ) -> Double {
     guard let leading = spec.band.leading else { return 0 }
     let s = context.scale
@@ -156,67 +152,53 @@ struct RowBandPainter {
                 size: SIMD2(Float(entry.width), Float(entry.height)),
                 uv: SIMD2(Float(entry.x), Float(entry.y)), color: 0xFFFF_FFFF),
               to: &layers.images, page: entry.page)
-          } else {
-            dropped = true
           }
         }
       }
       cursorPt += Double(iconSpec.size + iconSpec.spacing)
     }
     let title = context.resources.rowBandLabel(leading.title.text, font: leading.title.font)
-    if let titleInk = spec.ink.title,
+    if let titleInk = spec.ink.title {
       place(leading.title, runs: title.runs, xPt: cursorPt, ink: titleInk, into: &layers)
-    {
-      dropped = true
     }
     cursorPt += Double(title.width)
     if let subtitle = leading.subtitle {
       cursorPt += Double(subtitle.spacing)
       let sub = context.resources.rowBandLabel(subtitle.label.text, font: subtitle.label.font)
-      if let subInk = spec.ink.subtitle,
+      if let subInk = spec.ink.subtitle {
         place(subtitle.label, runs: sub.runs, xPt: cursorPt, ink: subInk, into: &layers)
-      {
-        dropped = true
       }
       cursorPt += Double(sub.width)
     }
     return cursorPt
   }
 
-  private func paintTrailing(
-    leadingRightPt: Double, into layers: inout WideFrame, dropped: inout Bool
-  ) {
+  private func paintTrailing(leadingRightPt: Double, into layers: inout WideFrame) {
     guard let trailing = spec.band.trailing, let trailingInk = spec.ink.trailing else { return }
     let typeset = context.resources.rowBandLabel(trailing.label.text, font: trailing.label.font)
     let leftPt = rect.widthPt - Double(trailing.inset) - Double(typeset.width)
     let minimumLeft = spec.band.leading != nil ? leadingRightPt + Self.trailingGap : 0
     guard leftPt >= minimumLeft else { return }
-    if place(trailing.label, runs: typeset.runs, xPt: leftPt, ink: trailingInk, into: &layers) {
-      dropped = true
-    }
+    place(trailing.label, runs: typeset.runs, xPt: leftPt, ink: trailingInk, into: &layers)
   }
 
   private func place(
     _ label: RowBandArrangement.Label, runs: [ZoneTextLayout.GlyphRun], xPt: Double,
     ink: InkColor, into layers: inout WideFrame
-  ) -> Bool {
+  ) {
     let s = context.scale
     let baselinePx = rect.topPx + Double(label.baseline(height: spec.band.height)) * s
     let reach = Double(CTFontGetSize(label.font)) * 2 * s
     guard baselinePx + reach > context.visibleY.lowerBound,
       baselinePx - reach < context.visibleY.upperBound
-    else { return false }
-    var dropped = false
+    else { return }
     for run in runs {
       let fontID = context.fonts.id(instance: run.font)
       for i in run.glyphs.indices {
         let y = run.ys.isEmpty ? baselinePx : baselinePx - Double(run.ys[i]) * s
         let glyph = FrameBuilder.Glyph(
           font: fontID, glyph: run.glyphs[i], x: (xPt + Double(run.xs[i])) * s, baseline: y)
-        guard let placed = FrameBuilder.placed(glyph, ink, atlas: context.atlas) else {
-          dropped = true
-          continue
-        }
+        guard let placed = FrameBuilder.placed(glyph, ink, atlas: context.atlas) else { continue }
         if placed.isColor {
           FrameBuilder.append(placed.instance, to: &layers.color, page: placed.page)
         } else {
@@ -224,6 +206,5 @@ struct RowBandPainter {
         }
       }
     }
-    return dropped
   }
 }

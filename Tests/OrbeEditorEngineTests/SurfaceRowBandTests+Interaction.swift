@@ -180,6 +180,62 @@ extension SurfaceRowBandTests {
     XCTAssertGreaterThan(iconP3[1], 30, "Display P3 変換後の緑成分が出る")
   }
 
+  /// 空白文字を含む `RowBand` と見出しテキストを `.pair` 区画に載せても `atlasDirty` が立たず描画ループが停止する。
+  func testPairedBandAndHeaderWithWhitespaceStopRenderLoop() throws {
+    let pairSize = CGSize(width: 240, height: 220)
+    let left = try open("line0\nline1\n", name: "l.txt", size: pairSize, placed: false)
+    let right = try open("line0\nline1\n", name: "r.txt", size: pairSize, placed: false)
+    let band = makeBand(
+      BandOptions(
+        height: 26, background: blueHalf, title: "HEAD → index", trailing: "Editable on right"))
+    let presentation = SurfacePresentation(
+      showsMinimap: false, showsMarks: false, rowBands: [band])
+    let rows = SurfaceRows(insertions: [RowInsertion(line: 1, content: .band(0))])
+    left.surface.setPresentation(presentation, rows: rows)
+    right.surface.setPresentation(presentation, rows: rows)
+
+    let totalWidth = pairSize.width * 2 + 1
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let layout = StackLayout(
+      leftWidth: pairSize.width,
+      divider: StackLayout.Divider(width: 1, color: green, hitWidth: 8, highlight: nil))
+    let headerFont = NSFont.systemFont(ofSize: 12)
+    let header = PictureZone { width in
+      ZonePicture.single(
+        height: 24,
+        elements: [
+          .box(ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: 24), fill: self.blue)),
+          .text(
+            ZoneTextLine(
+              origin: CGPoint(x: 8, y: 16),
+              runs: [ZoneTextRun("Open File", font: headerFont, color: self.white)])),
+        ])
+    }
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: CGSize(width: totalWidth, height: pairSize.height), scale: 2,
+      space: FrameMaterial.defaultSpace, visible: true)
+    stack.setSections(
+      [
+        StackSection(
+          id: "pair", header: StackSection.Header(zone: header, height: 24),
+          body: .pair(left: left.surface, right: right.surface))
+      ], layout: layout)
+    stack.flush()
+
+    let driver = HeadlessDriver()
+    driver.start()
+    defer { driver.stop() }
+    waitForPipelines()
+    let id = stack.place.id
+    let target = driver.bind(id)
+    XCTAssertTrue(
+      waitUntil(5) { target.acquired > 0 && driver.isPaused(id) },
+      "空白グリフを含む跨ぎ帯と見出しを描画した後に刻みが止まる")
+    let dirty = RenderThread.shared.performAndWait { $0.place(id)?.atlasDirty ?? true }
+    XCTAssertFalse(dirty, "空白グリフで atlasDirty が立たない")
+  }
+
   // MARK: - 補助
 
   private struct HostedBandWindow {

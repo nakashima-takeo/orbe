@@ -13,8 +13,6 @@ final class StackDecor {
   }
 
   private(set) var pieces: [Piece] = []
-  /// 置けなかった字か画像があった（地図が埋まった。作り直してもう一度描く）。
-  private(set) var dropped = false
 
   /// GPU の buffer に要る大きさ（配列ごとに 256 バイトに揃える）。
   var byteCount: Int {
@@ -29,7 +27,6 @@ final class StackDecor {
 
   func reset() {
     pieces.removeAll(keepingCapacity: true)
-    dropped = false
   }
 
   /// 描く先の大きさ（px）と倍率・字の地図・字体の番号・並びの画像とラベル組版の持ち物。
@@ -139,10 +136,7 @@ final class StackDecor {
         let x = (left + Double(image.frame.minX) * s).rounded()
         let y = (top + Double(image.frame.minY) * s).rounded()
         guard y < t.height, y + Double(image.pixels.height) > 0 else { continue }
-        guard let entry = t.images.entry(image.pixels) else {
-          dropped = true
-          continue
-        }
+        guard let entry = t.images.entry(image.pixels) else { continue }
         FrameBuilder.append(
           GlyphInstance(
             position: SIMD2(Float(x), Float(y)),
@@ -169,10 +163,7 @@ final class StackDecor {
       let y = run.ys.isEmpty ? baseline : baseline - Double(run.ys[i]) * s
       let glyph = FrameBuilder.Glyph(
         font: font, glyph: run.glyphs[i], x: left + (x + Double(run.xs[i])) * s, baseline: y)
-      guard let placed = FrameBuilder.placed(glyph, run.ink, atlas: t.atlas) else {
-        dropped = true
-        continue
-      }
+      guard let placed = FrameBuilder.placed(glyph, run.ink, atlas: t.atlas) else { continue }
       if placed.isColor {
         FrameBuilder.append(placed.instance, to: &piece.layers.color, page: placed.page)
       } else {
@@ -304,7 +295,7 @@ final class StackDecor {
         rect: RowBandPainter.Rect(
           topPx: item.topPx, bottomPx: item.bottomPx, widthPt: entry.section.pairWidth),
         context: context)
-      if painter.paint(into: &piece.layers) { dropped = true }
+      painter.paint(into: &piece.layers)
     }
     pieces.append(piece)
   }
