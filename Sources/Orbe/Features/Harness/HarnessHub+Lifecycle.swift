@@ -46,7 +46,7 @@ extension HarnessHub {
     let runtime = RuntimeDependencies(
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
-      contextProvider: options.contextProvider,
+      contextProvider: options.contextProvider ?? HarnessEmptyContextProvider(),
       store: options.store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,
@@ -97,7 +97,7 @@ extension HarnessHub {
     let runtime = RuntimeDependencies(
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
-      contextProvider: options.contextProvider,
+      contextProvider: options.contextProvider ?? HarnessEmptyContextProvider(),
       store: options.store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,

@@ -93,6 +93,7 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
 /// 親セッションからの評価は `callerRole == nil`、子・孫は自身の `roleIdentity` を渡す。
 /// `callerRole` が指定された際に該当役割が失効・未存在・非信頼であれば fail-closed（利用不可）を返し、
 /// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
+@MainActor
 protocol HarnessContextProvider {
   func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution
   func resolveRoleForStart(
@@ -109,6 +110,9 @@ protocol HarnessContextProvider {
 
 /// カタログ未接続時の既定実装。すべてのスキル・役割を未利用可能として返す。
 struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
+  // swiftlint:disable:next unneeded_synthesized_initializer
+  nonisolated init() {}
+
   func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
     .unavailable(reason: "スキル「\(name)」は利用できません。")
   }

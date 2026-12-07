@@ -84,7 +84,7 @@ struct HarnessHubOptions {
   let model: String?
   let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider
+  let contextProvider: HarnessContextProvider?
   let store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
@@ -101,7 +101,7 @@ struct HarnessHubOptions {
     model: String? = nil,
     defaultModels: [HarnessAgentKind: String] = [:],
     adapterLauncher: @escaping HarnessAdapterLauncher,
-    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    contextProvider: HarnessContextProvider? = nil,
     store: HarnessConversationStore? = nil,
     relayBinaryPath: String? = nil,
     processTiming: HarnessProcess.Timing = .default,
@@ -131,7 +131,7 @@ struct HarnessHubResumeOptions {
   let model: String?
   let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider
+  let contextProvider: HarnessContextProvider?
   let store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
@@ -143,7 +143,7 @@ struct HarnessHubResumeOptions {
     model: String? = nil,
     defaultModels: [HarnessAgentKind: String] = [:],
     adapterLauncher: @escaping HarnessAdapterLauncher,
-    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    contextProvider: HarnessContextProvider? = nil,
     store: HarnessConversationStore? = nil,
     relayBinaryPath: String? = nil,
     processTiming: HarnessProcess.Timing = .default,

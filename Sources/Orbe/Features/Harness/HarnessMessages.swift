@@ -19,12 +19,12 @@ enum HarnessMessages {
       kind: .skill,
       summary: "/\(skill.name)",
       shown: shown,
-      text: formatSkillBody(skill: skill, args: args)
+      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数")
     )
   }
 
   static func skillToolResult(skill: HarnessSkillDefinition, args: String?) -> String {
-    formatSkillBody(skill: skill, args: args)
+    formatSkillBody(skill: skill, args: args, tailHeading: "引数")
   }
 
   static func childStartPrompt(
@@ -33,7 +33,7 @@ enum HarnessMessages {
   ) -> HarnessDelivery {
     let text: String
     if let skill {
-      text = "\(formatSkillBody(skill: skill, args: nil))\n\n\(prompt)"
+      text = formatSkillBody(skill: skill, args: prompt, tailHeading: "依頼内容")
     } else {
       text = prompt
     }
@@ -228,17 +228,28 @@ enum HarnessMessages {
     HarnessTextSanitizer.sanitizeTitle(shown)
   }
 
-  private static func formatSkillBody(skill: HarnessSkillDefinition, args: String?) -> String {
-    var parts = [
+  static func formatSkillBody(
+    skill: HarnessSkillDefinition,
+    args: String?,
+    tailHeading: String
+  ) -> String {
+    let header = [
       "スキル: \(skill.name)",
       "スキルのディレクトリ: \(skill.directory)",
-    ]
-    if let args {
-      let trimmed = args.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty { parts.append("引数: \(trimmed)") }
+      "本文中の相対パス（references/ や scripts/ など）は、このディレクトリを起点に解決してください。",
+    ].joined(separator: "\n")
+    var blocks = [header]
+    let trimmedBody = HarnessInstructionText.trimUnicodeWhitespace(skill.body)
+    if !trimmedBody.isEmpty {
+      blocks.append(trimmedBody)
     }
-    if !skill.body.isEmpty { parts.append(skill.body) }
-    return parts.joined(separator: "\n")
+    if let args {
+      let trimmedArgs = HarnessInstructionText.trimUnicodeWhitespace(args)
+      if !trimmedArgs.isEmpty {
+        blocks.append("## \(tailHeading)\n\n\(trimmedArgs)")
+      }
+    }
+    return blocks.joined(separator: "\n\n")
   }
 
   private static func summarize(_ raw: String) -> String {
