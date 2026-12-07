@@ -75,63 +75,25 @@ extension WindowController {
       performCloseWorkspace(index, origin: origin)
       return
     }
-    guard !isConfirmingClose else { return }
-    isConfirmingClose = true
-    continueGestureCloseWorkspace(
-      workspaces[index], confirmedDiscardIds: [], harnessConfirmed: false)
-  }
-
-  private func continueGestureCloseWorkspace(
-    _ workspace: Workspace,
-    confirmedDiscardIds: Set<ObjectIdentifier>,
-    harnessConfirmed: Bool
-  ) {
-    guard !isTerminatingHarness,
-      let index = workspaces.firstIndex(where: { $0 === workspace }),
-      store.removalBlocker(index) == nil
-    else {
-      isConfirmingClose = false
-      return
-    }
-    let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
-    let unconfirmed = unsaved.filter { !confirmedDiscardIds.contains(ObjectIdentifier($0)) }
-    if !unconfirmed.isEmpty {
-      let nextConfirmed = confirmedDiscardIds.union(unsaved.map(ObjectIdentifier.init))
-      confirmDiscard(
-        unsaved,
-        then: { [weak self, weak workspace] in
-          guard let self else { return }
-          guard let workspace else {
-            self.isConfirmingClose = false
-            return
-          }
-          self.continueGestureCloseWorkspace(
-            workspace, confirmedDiscardIds: nextConfirmed, harnessConfirmed: harnessConfirmed)
-        },
-        onCancel: { [weak self] in self?.isConfirmingClose = false }
-      )
-      return
-    }
-    let busyCount = activeOrWaitingHarnessCount(in: workspace)
-    if !harnessConfirmed, busyCount > 0 {
-      confirmCloseBusyHarness(
-        count: busyCount,
+    let workspace = workspaces[index]
+    beginGestureClose(
+      GestureCloseTarget(
         scope: .workspace,
-        then: { [weak self, weak workspace] in
-          guard let self else { return }
-          guard let workspace else {
-            self.isConfirmingClose = false
-            return
-          }
-          self.continueGestureCloseWorkspace(
-            workspace, confirmedDiscardIds: confirmedDiscardIds, harnessConfirmed: true)
+        evaluate: { [weak self, weak workspace] in
+          guard let self, let workspace,
+            let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace }),
+            self.store.removalBlocker(currentIndex) == nil
+          else { return nil }
+          let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
+          return (unsaved, self.activeOrWaitingHarnessCount(in: workspace))
         },
-        onCancel: { [weak self] in self?.isConfirmingClose = false }
-      )
-      return
-    }
-    isConfirmingClose = false
-    performCloseWorkspace(index, origin: .gesture)
+        perform: { [weak self, weak workspace] in
+          guard let self, let workspace,
+            let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace })
+          else { return }
+          self.performCloseWorkspace(currentIndex, origin: .gesture)
+        }
+      ))
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {

@@ -174,7 +174,7 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 }, "最後の通常 WS になったら削除を中止する")
   }
 
-  /// [バグ疑い] 1 枚目で「保存しない」にした文書 A は、2 枚目中に汚れた文書 B の「保存」で保存されてはならない。
+  /// 1 枚目で「保存しない」にした文書 A は、2 枚目中に汚れた文書 B の「保存」で保存されない。
   func testGestureCloseTabDoesNotSavePreviouslyDiscardedDocumentWhenSecondBecomesDirty() throws {
     try repo.write("b.txt", "orig-b\n")
     let wc = try restoreWorkspaces([
@@ -207,14 +207,10 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(reconfirm, returnCode: .alertFirstButtonReturn)
 
     let onDiskA = try String(contentsOf: repo.url("a.txt"), encoding: .utf8)
-    XCTExpectFailure(
-      "WindowController+CloseTab.swift:31 が unconfirmed でなく全 unsaved を confirmDiscard へ渡すため、破棄済みの文書 A まで保存される"
-    ) {
-      XCTAssertEqual(onDiskA, "one\n", "「保存しない」を選んだ文書 A は上書き保存されないべき")
-    }
+    XCTAssertEqual(onDiskA, "one\n", "「保存しない」を選んだ文書 A は上書き保存されない")
   }
 
-  /// [バグ疑い] 1 枚目で「保存」した文書 A が 2 枚目シート中に再編集されたら、再確認シートを出すべき。
+  /// 1 枚目で「保存」した文書 A が 2 枚目シート中に再編集されたら、再確認シートを出す。
   func testGestureCloseTabReconfirmsDocumentReeditedAfterSaveDuringHarnessPrompt() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -241,10 +237,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(docA.isDirty)
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
 
-    XCTExpectFailure(
-      "WindowController+CloseTab.swift:30 が保存済みの ObjectIdentifier も confirmedDiscardIds へ入れるため、再編集が無確認で破棄される"
-    ) {
-      XCTAssertNotNil(wc.window.attachedSheet, "保存後の再編集には未保存確認シートが出るべき")
-    }
+    XCTAssertNotNil(wc.window.attachedSheet, "保存後の再編集には未保存確認シートが出る")
   }
 }

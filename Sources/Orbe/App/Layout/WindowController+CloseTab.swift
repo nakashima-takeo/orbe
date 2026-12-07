@@ -1,7 +1,14 @@
 import AppKit
+import OrbeEditorCore
 
 /// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存文書・稼働中ハーネス会話）。
 extension WindowController {
+  struct GestureCloseTarget {
+    let scope: HarnessCloseGate.Scope
+    let evaluate: () -> (unsaved: [EditorDocument], busyHarnessCount: Int)?
+    let perform: () -> Void
+  }
+
   /// タブを閉じる唯一の合流点。終了確定後は遮断する。
   /// `.gesture` 時は `isConfirmingClose` で多重シートを防ぎ、各シート応答後に状態を再評価する。
   func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
@@ -10,58 +17,84 @@ extension WindowController {
       performClose(tab, origin: origin)
       return
     }
+    beginGestureClose(
+      GestureCloseTarget(
+        scope: .tab,
+        evaluate: { [weak self, weak tab] in
+          guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
+          let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
+          return (unsaved, self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0)
+        },
+        perform: { [weak self, weak tab] in
+          guard let self, let tab else { return }
+          self.performClose(tab, origin: .gesture)
+        }
+      ))
+  }
+
+  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。
+  func beginGestureClose(_ target: GestureCloseTarget) {
     guard !isConfirmingClose else { return }
     isConfirmingClose = true
-    continueGestureClose(tab, confirmedDiscardIds: [], harnessConfirmed: false)
+    continueGestureClose(target, confirmedDiscardVersions: [:], harnessConfirmed: false)
   }
 
   private func continueGestureClose(
-    _ tab: WorkspaceTab,
-    confirmedDiscardIds: Set<ObjectIdentifier>,
+    _ target: GestureCloseTarget,
+    confirmedDiscardVersions: [ObjectIdentifier: Int],
     harnessConfirmed: Bool
   ) {
-    guard !isTerminatingHarness, store.workspaceIndex(of: tab) != nil else {
+    guard !isTerminatingHarness, let state = target.evaluate() else {
       isConfirmingClose = false
       return
     }
-    let unsaved = isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
-    let unconfirmed = unsaved.filter { !confirmedDiscardIds.contains(ObjectIdentifier($0)) }
+    let (activeConfirmed, unconfirmed, presentedVersions) = MainActor.assumeIsolated {
+      let activeIds = Set(state.unsaved.map(ObjectIdentifier.init))
+      let active = confirmedDiscardVersions.filter { activeIds.contains($0.key) }
+      let pending = state.unsaved.filter { active[ObjectIdentifier($0)] != $0.version }
+      let versions = Dictionary(
+        uniqueKeysWithValues: pending.map { (ObjectIdentifier($0), $0.version) })
+      return (active, pending, versions)
+    }
     if !unconfirmed.isEmpty {
-      let nextConfirmed = confirmedDiscardIds.union(unsaved.map(ObjectIdentifier.init))
       confirmDiscard(
-        unsaved,
-        then: { [weak self, weak tab] in
+        unconfirmed,
+        then: { [weak self] in
           guard let self else { return }
-          guard let tab else {
-            self.isConfirmingClose = false
-            return
+          let nextConfirmed = MainActor.assumeIsolated {
+            var next = activeConfirmed
+            for doc in unconfirmed {
+              let id = ObjectIdentifier(doc)
+              if doc.isDirty, let version = presentedVersions[id] {
+                next[id] = version
+              } else {
+                next.removeValue(forKey: id)
+              }
+            }
+            return next
           }
           self.continueGestureClose(
-            tab, confirmedDiscardIds: nextConfirmed, harnessConfirmed: harnessConfirmed)
+            target, confirmedDiscardVersions: nextConfirmed, harnessConfirmed: harnessConfirmed)
         },
         onCancel: { [weak self] in self?.isConfirmingClose = false }
       )
       return
     }
-    if !harnessConfirmed, hasActiveOrWaitingHarnessWork(tab) {
+    if !harnessConfirmed, state.busyHarnessCount > 0 {
       confirmCloseBusyHarness(
-        count: 1,
-        scope: .tab,
-        then: { [weak self, weak tab] in
+        count: state.busyHarnessCount,
+        scope: target.scope,
+        then: { [weak self] in
           guard let self else { return }
-          guard let tab else {
-            self.isConfirmingClose = false
-            return
-          }
           self.continueGestureClose(
-            tab, confirmedDiscardIds: confirmedDiscardIds, harnessConfirmed: true)
+            target, confirmedDiscardVersions: activeConfirmed, harnessConfirmed: true)
         },
         onCancel: { [weak self] in self?.isConfirmingClose = false }
       )
       return
     }
     isConfirmingClose = false
-    performClose(tab, origin: .gesture)
+    target.perform()
   }
 
   /// タブが所属 workspace の中で連の最後の 1 枚か。
