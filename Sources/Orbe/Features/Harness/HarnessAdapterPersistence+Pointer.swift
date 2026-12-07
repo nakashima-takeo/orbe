@@ -190,10 +190,23 @@ extension HarnessAdapterPersistence {
     return .present(pointer)
   }
 
+  enum AbsentPointerClassification {
+    case notInstalled
+    case retry
+    case corrupt(HarnessAdapterError)
+  }
+
+  static func isAllowedKindEntry(_ name: String, allowCurrentPointer: Bool) -> Bool {
+    if allowCurrentPointer, name.utf8.elementsEqual(currentPointerFileName.utf8) {
+      return true
+    }
+    return name.utf8.elementsEqual(versionsDirectoryName.utf8) || isCurrentTempFile(name)
+  }
+
   static func classifyAbsentCurrentPointer(
     kindFD: Int32,
     kind: HarnessAgentKind
-  ) -> ManagedLookup {
+  ) -> AbsentPointerClassification {
     let names: [String]
     do {
       names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
@@ -202,8 +215,10 @@ extension HarnessAdapterPersistence {
     } catch {
       return .corrupt(.ioFailure(error.localizedDescription))
     }
-    let hasUnexpected = names.contains { $0 != versionsDirectoryName && !isCurrentTempFile($0) }
-    if hasUnexpected {
+    if names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) }) {
+      return .retry
+    }
+    if names.contains(where: { !isAllowedKindEntry($0, allowCurrentPointer: false) }) {
       return .corrupt(.corruptManagedAdapter(kind, "current.json が不在ですが予期しないファイルが存在します"))
     }
     return .notInstalled

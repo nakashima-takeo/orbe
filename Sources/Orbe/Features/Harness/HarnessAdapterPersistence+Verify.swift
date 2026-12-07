@@ -34,6 +34,10 @@ extension HarnessAdapterPersistence {
       switch outcome {
       case .resolved(let lookup):
         return lookup
+      case .retry where attempt == 0:
+        continue
+      case .retry:
+        return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
       case .failedGeneration(let generation, let error):
         switch recheckAfterGenerationFailure(
           rootFD: rootFD, kind: kind, previousGeneration: generation)
@@ -128,6 +132,7 @@ extension HarnessAdapterPersistence {
 
   private enum AttemptOutcome {
     case resolved(ManagedLookup)
+    case retry
     case failedGeneration(String, HarnessAdapterError)
   }
 
@@ -161,7 +166,11 @@ extension HarnessAdapterPersistence {
     let pointer: HarnessAdapterCurrentPointer
     switch readCurrentPointer(in: kindFD, kind: kind) {
     case .absent:
-      return .resolved(classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind))
+      switch classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) {
+      case .notInstalled: return .resolved(.notInstalled)
+      case .retry: return .retry
+      case .corrupt(let error): return .resolved(.corrupt(error))
+      }
     case .invalid(let error):
       return .resolved(.corrupt(error))
     case .present(let parsed):
@@ -234,10 +243,11 @@ extension HarnessAdapterPersistence {
 
     switch readCurrentPointer(in: kindFD, kind: kind) {
     case .absent:
-      if case .notInstalled = classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) {
-        return .notInstalled
+      switch classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) {
+      case .notInstalled: return .notInstalled
+      case .retry: return .retry
+      case .corrupt: return .confirmFailure
       }
-      return .confirmFailure
     case .present(let latest):
       return latest.generation.utf8.elementsEqual(previousGeneration.utf8)
         ? .confirmFailure : .retry
