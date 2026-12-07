@@ -132,7 +132,8 @@ final class WorkingTreeSide {
   }
 
   private var isIgnoredRemoval: Bool {
-    guard respectsIgnoredRemoval, let entry = files.status?.entries[id.path] else { return false }
+    guard respectsIgnoredRemoval, let status = files.status else { return false }
+    guard let entry = status.entries[id.path] else { return wasIgnoredRemoval }
     return entry.staged == .deleted && entry.unstaged == nil && entry.workingTree == .absent
   }
 

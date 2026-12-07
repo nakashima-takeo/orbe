@@ -189,11 +189,14 @@ final class EditorDiff {
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ、文書のハンクを追うのをやめる。
+  /// 見せるのをやめる——古い側の面を閉じ、走っている裏計算の受け取りを止め、文書のハンクを追うのをやめる。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
     stale = true
+    revisionsComputing = nil
+    stagedComputing = nil
+    layeredRevisionsComputing = nil
     dropOldSurface()
     if let document { release(document) }
   }

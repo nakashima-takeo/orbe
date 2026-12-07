@@ -66,7 +66,7 @@ extension RootFiles {
   }
 
   /// 差分 `diff` を git に数えさせる形——ステージ済みの rename は元のパスと比べ、未追跡のファイルは空と比べ、
-  /// すべての変更は HEAD と作業ツリーの 4 象限で比べる。
+  /// すべての変更は HEAD と作業ツリーの種類（不在・ファイル・サブモジュール）で比べる。
   private static func fileDiff(_ diff: CountedDiff, _ status: GitStatus) -> GitFileDiff {
     let entry = status.entries[diff.path]
     switch diff.kind {

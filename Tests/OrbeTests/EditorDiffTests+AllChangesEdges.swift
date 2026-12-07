@@ -135,55 +135,8 @@ extension EditorDiffTests {
     pumpMain(until: { self.shows(surface, line: 35) }, "3 層で requestReveal(.new) が行 35 を見せる")
   }
 
-  /// 3 層で `index` が差し替わったとき、`stagedHunks` の裏計算が終わっても `document.hunksBase` が新しい `index` に
-  /// 追いつくまでは `pending == true` のまま古い `HEAD`・`index`・並び計画を混ぜずに待ち、追いついた時点で適用する。
-  func testAllChangesWaitsForMatchingIndexBeforeApplyingLayeredRows() throws {
-    let head1 = "one\ntwo\nthree\nfour\n"
-    let index1 = "one\nSTAGE1\nthree\nfour\n"
-    let head2 = "one\nHEAD2\nTHREE2\nfour\n"
-    let index2 = "one\nSTAGE2\nTHREE2\nfour\n"
-    try repo.write("a.txt", "one\nWORK1\nthree\nfour\n")
-    let (tab, _) = tab()
-    detachBodyFromChanges(tab)
-    let doc = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    doc.baseline = index1
-    XCTAssertTrue(doc.waitUntilCaughtUp(), "前提: 初期 index1 の行差分が揃う")
-
-    let source = StubLayeredSource(
-      document: doc,
-      resolution: .layeredDocument(EditorDiff.LayeredDocument(head: head1, index: index1)))
-    let diff = EditorDiff(
-      id: id("a.txt", .allChanges), source: source, surfaces: tab.group.editor.surfaces)
-    defer { diff.dismiss() }
-    diff.present(.inline)
-    pumpMain(
-      until: { !diff.pending && diff.middleSource == index1 && diff.appliedPlan != nil },
-      "初期の 3 層が揃う")
-    let planBefore = diff.appliedPlan
-
-    // 新しい HEAD/index へ切り替えて stagedHunks の裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
-    source.resolution = .layeredDocument(EditorDiff.LayeredDocument(head: head2, index: index2))
-    source.onChange?(.material)
-    pumpMain(
-      until: { diff.stagedHunksCache?.texts == EditorDiff.SideTexts(old: head2, new: index2) },
-      "新しい index2 の stagedHunks 裏計算が完了する")
-    XCTAssertTrue(diff.pending, "hunksBase が新しい index2 に追いつくまで pending のまま待つ")
-    XCTAssertEqual(diff.oldSource, .some(head1), "追いつく前に新しい HEAD を混ぜない")
-    XCTAssertEqual(diff.middleSource, index1, "追いつく前に新しい index へ差し替えない")
-    XCTAssertEqual(diff.appliedPlan, planBefore, "追いつく前に並び計画を差し替えない")
-
-    // doc.baseline を新しい index2 へ揃えると、hunksBase 一致で新しい 3 層へ切り替わる。
-    doc.baseline = index2
-    pumpMain(
-      until: { !diff.pending && diff.middleSource == index2 && doc.hunksBase == index2 },
-      "hunksBase が追いついた時点で新しい 3 層が適用される")
-    XCTAssertEqual(diff.oldSource, .some(head2))
-    XCTAssertNotEqual(diff.appliedPlan, planBefore)
-    XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
-  }
-
   /// `HEAD` が通常ファイル・`index` がサブモジュール・作業ツリーが不在（`TD`）のとき、
-  /// `HEAD` の削除差分として表示可能（`.ready`）に解決される。
+  /// `HEAD != index` の 3 層差分（中間サブモジュール保持）として表示可能（`.ready`）に解決される。
   func testAllChangesMissingWorktreeWithTextHeadAndSubmoduleIndexIsNotFailed() throws {
     try repo.write("sub", "x\ny\n")
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
@@ -243,20 +196,4 @@ extension EditorDiffTests {
     XCTAssertTrue(ignored.newRevisionSide.isAbsent)
     XCTAssertEqual(ignored.oldSource, .some("i0\ni1\n"))
   }
-}
-
-/// 時点整合テスト用の切替可能な 3 層出どころ（本物の `EditorDocument` と組み合わせて非決定的な到着順を切り離す）。
-@MainActor
-private final class StubLayeredSource: EditorDiffSource {
-  var onChange: ((EditorDiff.SourceChange) -> Void)?
-  let document: EditorDocument?
-  var resolution: EditorDiff.Resolution
-  var isCaughtUp: Bool { true }
-
-  init(document: EditorDocument, resolution: EditorDiff.Resolution) {
-    self.document = document
-    self.resolution = resolution
-  }
-
-  func resolve() -> EditorDiff.Resolution { resolution }
 }

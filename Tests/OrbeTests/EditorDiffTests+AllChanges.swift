@@ -168,6 +168,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nEDIT2\nthree\nfour\nfive\n")
     waitRows(diff, "再編集で重なり 2 ステップへ遷移") { $0.hasRowBands }
     XCTAssertNotNil(diff.middle)
+    XCTAssertNotNil(diff.stagedHunksCache, "3 層文書経路で stagedHunksCache が充填されている")
     pumpMain(
       until: { pane.scm.lineCounts(of: diff.id) == GitLineCounts(added: 2, deleted: 1) },
       "見出し行数が HEAD ↔ 作業ツリーの実測値に一致")
@@ -180,6 +181,7 @@ extension EditorDiffTests {
         return false
       }, "ステージ解除で 2 層へ復帰")
     XCTAssertNil(diff.middle, "2 層へ戻れば middle を破棄する")
+    XCTAssertNil(diff.stagedHunksCache, "2 層へ戻れば stagedHunksCache も解放する")
     XCTAssertFalse(try engine(diff.newSurface).rows.hasRowBands)
   }
 

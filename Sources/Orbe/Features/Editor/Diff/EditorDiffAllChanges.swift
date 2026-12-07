@@ -40,15 +40,24 @@ final class EditorDiffAllChanges: EditorDiffSource {
   var document: EditorDocument? { workingTree.document }
 
   private var headPath: String {
-    files.status?.entries[id.path]?.originalPath ?? id.path
+    guard let entry = files.status?.entries[id.path],
+      entry.staged == .renamed || entry.staged == .copied,
+      let original = entry.originalPath
+    else { return id.path }
+    return original
   }
 
   /// `git add -N`（intent-to-add）で index に空 blob が仮登録されているだけの状態か。
-  /// ステージ済み変更ではないため index 不在と同等に扱う。
+  /// porcelain v2 では作業ツリー側の追加（`1 .A`）・rename（`2 .R`）としてだけ出るため、ステージ済み変更とみなさず index 不在と同等に扱う。
   private var isIntentToAdd: Bool {
     guard let entry = files.status?.entries[id.path] else { return false }
-    if entry.unstaged == .added { return true }
-    return entry.staged == nil && entry.unstaged == .renamed && !entry.existsInHead
+    return entry.unstaged == .added || entry.unstaged == .renamed
+  }
+
+  /// `git add -N` の後に作業ツリーから削除された状態（`1 .D`・`HEAD` 不在）か。
+  private func isDeletedIntentToAdd(head: ResolvedVersion) -> Bool {
+    guard case .absent = head, let entry = files.status?.entries[id.path] else { return false }
+    return entry.staged == nil && entry.unstaged == .deleted
   }
 
   private var interests: Set<RootFiles.Version> {
@@ -124,7 +133,8 @@ final class EditorDiffAllChanges: EditorDiffSource {
     case .ready(let value): rawIndex = value
     case .unavailable(let reason): return .unavailable(reason)
     }
-    let index: ResolvedVersion = isIntentToAdd ? .absent : rawIndex
+    let index: ResolvedVersion =
+      isIntentToAdd || isDeletedIntentToAdd(head: head) ? .absent : rawIndex
     switch workingTree.side {
     case .document(let document):
       return resolveDocument(document, head: head, index: index)
@@ -207,14 +217,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
   private func resolveDirectory(
     hasRepository: Bool, head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
-    let fallback: String? =
-      if case .submodule(let commit) = index {
-        commit
-      } else if case .submodule(let commit) = head {
-        commit
-      } else {
-        nil
-      }
+    let fallback: String? = if case .submodule(let commit) = index { commit } else { nil }
     switch workingTree.submoduleSide(fallbackCommit: fallback, hasRepository: hasRepository) {
     case .decided(let decided):
       return decided

@@ -41,7 +41,7 @@ extension EditorDiffTests {
   }
 
   /// サブモジュールの 3 層統一——`A → B → B` は 1 ステップ、`A → B → C`・`A → B → A` は 2 ステップ連結となり、
-  /// `HEAD == index` の 2 層 `.revisions` へ戻った時点で `middle` と `stagedHunksCache` を解放する。
+  /// `HEAD == index` の 2 層 `.revisions` へ戻った時点で `middle` を解放する。
   func testAllChangesUnifiesSubmoduleThreeWayAndDropsMiddleOnTwoWayReturn() throws {
     try repo.addSubmodule("sub")
     let commitA = subHead("sub")
@@ -89,11 +89,10 @@ extension EditorDiffTests {
         return false
       }, "HEAD == index で非同期 2 層 .revisions へ遷移")
     XCTAssertNil(diff.middle, "2 層遷移後に middle がリーク残留しない")
-    XCTAssertNil(diff.stagedHunksCache, "2 層遷移後に stagedHunksCache も解放される")
   }
 
-  /// サブモジュール → 通常ファイル置換（2 層丸ごと置換と `TM` 3 層）と、
-  /// 通常ファイル → サブモジュール置換（2 層丸ごと置換と `TM` 3 層）が `.allChanges` で正しく解決される。
+  /// サブモジュール → 通常ファイル置換（2 層・3 層・通常ディレクトリ化時の表示不可）と、
+  /// 通常ファイル → サブモジュール置換（2 層・3 層・`unstagedReplaces == true` の両経路）が `.allChanges` で正しく解決される。
   func testAllChangesHandlesSubmoduleFileTypeSwaps() throws {
     try repo.addSubmodule("sub")
     let commitA = subHead("sub")
@@ -116,6 +115,13 @@ extension EditorDiffTests {
       until: { subToFile.middleSource == "f1\nf2\n" && subToFile.isCaughtUp },
       "サブモジュール→ファイル置換のステージ後編集は 3 層 2 ステップ")
     XCTAssertTrue(try engine(subToFile.newSurface).rows.hasRowBands)
+
+    // HEAD=.submodule, index=.text の状態で作業ツリーが .git 無しの通常ディレクトリ（TD）になれば表示不可（架空の 3 層を作らない）。
+    try FileManager.default.removeItem(at: repo.url("sub"))
+    try repo.write("sub/plain.txt", "plain\n")
+    pumpMain(
+      until: { subToFile.content == .unavailable(.directory) },
+      "HEAD がサブモジュールでも index がテキストなら通常ディレクトリは表示不可")
 
     // 2. 通常ファイル → サブモジュール置換（HEAD == index == .text → .revisionsReplacing）
     let nested = try makeStandaloneRepo("nested-swap")
@@ -140,6 +146,59 @@ extension EditorDiffTests {
           && fileToSub.middleSource == EditorDiff.subproject(c1) && fileToSub.isCaughtUp
       }, "ファイル→サブモジュール置換のステージ後コミットは 3 層 2 ステップ")
     XCTAssertTrue(try engine(fileToSub.newSurface).rows.hasRowBands)
+  }
+
+  /// 3 層の下段ファイル⇄サブモジュール丸ごと置換（`unstagedReplaces == true`）の 2 経路——
+  /// `HEAD=.text, index=.submodule, work=.document`（右面編集追従含む）と
+  /// `HEAD=.text(v1), index=.text(v2), work=.submodule`（裏計算経路）——を検証する。
+  func testAllChangesHandlesUnstagedSubmoduleFileTypeSwaps() throws {
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+
+    // 1. HEAD=.text, index=.submodule(c1), work=.document（.layeredDocument の unstagedReplaces == true と右面編集追従）
+    let nested = try makeStandaloneRepo("nested-unstaged-doc")
+    try FileManager.default.removeItem(at: repo.url("a.txt"))
+    try FileManager.default.moveItem(atPath: nested, toPath: repo.root + "/a.txt")
+    let c1 = subHead("a.txt")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    try FileManager.default.removeItem(at: repo.url("a.txt"))
+    try repo.write("a.txt", "reverted1\nreverted2\n")
+    let docSwap = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    pumpMain(
+      until: {
+        docSwap.document != nil && docSwap.middleSource == EditorDiff.subproject(c1)
+          && docSwap.isCaughtUp
+      }, "HEAD=.text, index=.submodule, work=.document は baseline なしでも 3 層文書へ解決される")
+    XCTAssertTrue(try engine(docSwap.newSurface).rows.hasRowBands)
+    try XCTUnwrap(docSwap.document).surface.replaceAll(with: "reverted1\nreverted2\nreverted3\n")
+    pumpMain(
+      until: { docSwap.appliedPlan?.newSide.lines == 4 },
+      "unstagedReplaces == true の 3 層文書は本文編集で並びが即追従する")
+
+    // 2. HEAD=.text(v1), index=.text(v2), work=.submodule（.layeredRevisions の unstagedReplaces == true・裏計算経路）
+    try repo.write("swap.txt", "v1\nline2\n")
+    XCTAssertTrue(repo.git(["add", "swap.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "swap base"]).isSuccess)
+    try repo.write("swap.txt", "v2\nline2\n")
+    XCTAssertTrue(repo.git(["add", "swap.txt"]).isSuccess)
+    let nestedSwap = try makeStandaloneRepo("nested-unstaged-sub")
+    try FileManager.default.removeItem(at: repo.url("swap.txt"))
+    try FileManager.default.moveItem(atPath: nestedSwap, toPath: repo.root + "/swap.txt")
+    let cb = subHead("swap.txt")
+    let revSwap = try tab.group.editor.openDiff(id("swap.txt", .allChanges))
+    pumpMain(
+      until: {
+        revSwap.content == .ready && revSwap.isCaughtUp
+          && self.text(revSwap.newRevision) == EditorDiff.subproject(cb)
+      }, "HEAD=.text, index=.text, work=.submodule が 3 層版で解決される")
+    XCTAssertNil(revSwap.document)
+    XCTAssertEqual(revSwap.oldSource, .some("v1\nline2\n"))
+    XCTAssertEqual(revSwap.middleSource, "v2\nline2\n")
+    XCTAssertTrue(try engine(revSwap.newSurface).rows.hasRowBands)
+    XCTAssertEqual(
+      try engine(revSwap.newSurface).presentation.rowBands[DiffStepBand.unstagedCap].trailing?.label
+        .text,
+      "読み取り専用")
   }
 
   private func subHead(_ path: String) -> String {

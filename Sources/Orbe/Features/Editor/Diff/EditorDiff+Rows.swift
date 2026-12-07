@@ -258,7 +258,7 @@ extension EditorDiff {
       let unstagedHunks: [LineHunk]
       if let index {
         if unstagedReplaces {
-          unstagedHunks = [LineHunk(old: 0..<TextRope(index).lineCount, new: 0..<side.lines)]
+          unstagedHunks = [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)]
         } else {
           guard document.hunksBase == index else { return nil }
           unstagedHunks = document.hunks

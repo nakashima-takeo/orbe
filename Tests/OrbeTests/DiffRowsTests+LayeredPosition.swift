@@ -72,9 +72,9 @@ extension DiffRowsTests {
       Sample(name: "DU", head: "d0\nd1\n", index: nil, work: "w0\nw1\nw2\n"),
       Sample(
         name: "複数行部分重なり",
-        head: "h0\ns1\ns2\ns3\ns4\nh5\n",
-        index: "h0\nS1a\nS1b\ns2\ns3\nS4\nh5\n",
-        work: "h0\nW1\nS1b\ns2\ns3\nW4a\nW4b\nh5\n"
+        head: "h0\na1\na2\na3\na4\na5\na6\nh7\n",
+        index: "h0\nS1\nS2\nS3\nS4\nS5\nS6\nS7\nh7\n",
+        work: "h0\nW1a\nW1b\nS2\nW3\nS5\nS6\nW7\nh7\n"
       ),
     ]
     for sample in samples {
@@ -85,6 +85,14 @@ extension DiffRowsTests {
         old: sample.index.map(TextRope.init), new: sample.work.map(TextRope.init),
         limit: EditorDiff.hunkLimit)
       let segments = DiffLayers.merge(staged: sHunks, unstaged: uHunks)
+      if sample.name == "複数行部分重なり" {
+        XCTAssertEqual(segments.count, 1, "前提: 単一の .overlap セグメント")
+        if case .overlap(_, let unstaged)? = segments.first?.kind {
+          XCTAssertGreaterThanOrEqual(unstaged.count, 3, "前提: 複数の未ステージハンクを含む")
+        } else {
+          XCTFail("前提: .overlap")
+        }
+      }
       let oldSide = DiffRows.Side(sample.head.map(TextRope.init))
       let newSide = DiffRows.Side(sample.work.map(TextRope.init))
       for side in [false, true] {

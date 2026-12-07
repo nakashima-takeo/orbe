@@ -241,7 +241,7 @@ extension EditorDiff {
     texts.old == nil || texts.new == nil
   }
 
-  private nonisolated static func lineCount(of text: String?) -> Int {
+  nonisolated static func lineCount(of text: String?) -> Int {
     guard let text else { return 0 }
     var count = 1
     for byte in text.utf8 where byte == 0x0A { count += 1 }
