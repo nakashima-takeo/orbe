@@ -215,8 +215,9 @@ extension EditorDiffTests {
       if index == 0 {
         pumpMain(until: { self.shows(surface, line: line - 1) }, "\(name): 置かれたスレッドの行が見える")
       } else {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-        XCTAssertFalse(shows(surface, line: line - 1), "\(name): 置かれたスレッドへ画面を動かさない")
+        XCTAssertTrue(
+          holds(for: Theme.Motion.slow + 0.1) { !self.shows(surface, line: line - 1) },
+          "\(name): 置かれたスレッドへ画面を動かさない")
       }
     }
   }

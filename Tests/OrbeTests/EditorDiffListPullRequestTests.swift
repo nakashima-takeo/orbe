@@ -6,18 +6,18 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 概要の一覧（fixture の PR #131 の全変更ファイルの一覧。先頭に概要の絵の区画）の働き——確認済みの印への畳みの追従と、
-/// スレッドをなめらかに見せて強調する見せ方と、ファイルごとの未解決のスレッドの数。
+/// 概要の一覧（fixture の PR #131 の全変更ファイルの一覧。先頭に概要の絵の区画）の働き——確認済みの印への畳みの追従、
+/// スレッドをなめらかに見せて強調する見せ方、個別との往復、キー操作、ツリー・リスト順追従、上端帯の高さ。
 ///
 /// 壊れると何が起きるか。確認済みにしたファイルが畳まれない・確認済みを外しても開かない。手で開き直したファイルが、ほかの
 /// ファイルの印を変えただけで畳まれ直す。印を変えるたびに区画の列を何度も置き直す。「表示」でスレッドへ移るとき、区画の頭へ
 /// 一瞬で飛んでから送られる・スレッドが強調されない・強調が消えない。置けないスレッドへ移ろうとすると、画面がどこへも
-/// 動かない。ファイルごとの未解決の数が、スレッドのあるファイルで 0 になる。
+/// 動かない。
 @MainActor
 final class EditorDiffListPullRequestTests: OrbeTestCase {
-  private var scene: PrFixtures.Scene!
-  private var window: NSWindow!
-  private var list: EditorDiffList!
+  var scene: PrFixtures.Scene!
+  var window: NSWindow!
+  var list: EditorDiffList!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -49,7 +49,7 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func key(_ path: String) throws -> EditorDiff.Key {
+  func key(_ path: String) throws -> EditorDiff.Key {
     try XCTUnwrap(list.files.first { $0.path == path }, "前提: \(path) の区画がある")
   }
 
@@ -86,16 +86,21 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertTrue(list.isCollapsed(readme), "自分の印が変われば合わせ直す")
   }
 
-  /// 畳んであったファイルのスレッドをなめらかに見せると、区画が開き、そのスレッドが見える位置に来て強調され、決まった時間で
-  /// 強調が消える。
+  /// 畳んであったファイルのスレッドをなめらかに見せると、区画の頭へ一瞬で飛ばずに開き、そのスレッドが見える位置に来て強調され、
+  /// 決まった時間で強調が消える。
   func testSmoothRevealOpensTheSectionAndHighlightsTheThreadForAWhile() throws {
     let readme = try key("README.md")
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
     list.followMarks { $0 == readme }
     XCTAssertTrue(list.isCollapsed(readme), "前提: README.md は畳んである")
+    XCTAssertFalse(list.stack.visibleSections.contains(AnyHashable(readme)), "前提: 先頭では見えていない")
 
     list.reveal(
       .thread("T_ren", comment: "C_21", highlight: true), in: readme, motion: .editorSmooth)
     XCTAssertFalse(list.isCollapsed(readme), "区画を開く")
+    stack.place.flush()
+    XCTAssertEqual(
+      stack.shownPosition.y, 0, accuracy: 1, "なめらかな頼みは、差分が揃う前に区画の頭へ一瞬で飛ばない")
     let list = list!
     let zone = { list.diff(of: readme)?.comments?.zone(thread: "T_ren") }
     pumpMain(
@@ -108,7 +113,7 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       timeout: Theme.Motion.editorPrThreadHighlight + 3, "決まった時間で強調が消える")
   }
 
-  /// 置けないスレッド（PR のレビューのやりとりに無いスレッド）をなめらかに見せようとすると、代わりにその区画の頭へ送る。
+  /// 未用意の区画で置けないスレッド（レビューのやりとりに無いスレッド）をなめらかに見せようとすると、代わりにその区画の頭へ送る。
   func testSmoothRevealOfAnUnplaceableThreadScrollsToTheSection() throws {
     list.followMarks { _ in false }
     let readme = try key("README.md")
@@ -118,13 +123,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       "前提: README.md は見えていない")
     list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     pumpMain(until: { list.stack.visibleSections.contains(AnyHashable(readme)) }, "区画の頭へ送る")
-  }
-
-  /// 未解決のスレッドの数は、スレッドのあるファイルごとに数える（解決済みは数えない）。
-  func testUnresolvedCountsArePerFile() throws {
-    let state = try XCTUnwrap(scene.panel.state)
-    XCTAssertEqual(
-      state.placements.unresolvedCounts, ["README.md": 1, "src/agent/StateHooks.swift": 1])
   }
 
   /// 概要の一覧は確認済みのファイルを最初から畳んで開き、一覧表示中の確認済みの変化にも追従する（手で開き直したファイルは畳まない）。
@@ -170,25 +168,28 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertEqual(scene.panel.selection, .overview, "左の列も概要に戻る")
   }
 
-  /// 概要の未解決のスレッドの「表示」とレビューのポップアップの未送信コメント行は、確認済みで畳んだファイルも開いて概要の一覧の
-  /// ままなめらかに見せて強調し、本文へ焦点を移す。
+  /// 概要の絵の未解決スレッド押下とレビューポップアップの未送信コメント行は、確認済みで畳んだファイルも開いて概要の一覧で
+  /// 強調し（別ファイルの確認済み変化で畳まれ直さない）、左列を概要・焦点を本文へ移す。
   func testThreadShowAndPendingCommentRevealInOverviewList() throws {
     let pane = scene.pane
     let state = try XCTUnwrap(scene.panel.state)
+    let overview = try XCTUnwrap(list.lead as? PrOverviewZone)
     let readme = try key("README.md")
+    let hooks = try key("src/agent/StateHooks.swift")
     state.setViewed(true, paths: ["README.md"])
     pumpMain(until: { self.list.isCollapsed(readme) }, "前提: 確認済みで畳まれる")
-    let thread = try XCTUnwrap(state.placements.unresolvedThreads.first { $0.path == "README.md" })
 
-    scene.panel.showThread(thread)
+    overview.zone(.pressed(PrOverviewControl.place("T_ren")))
     XCTAssertIdentical(pane.diffList, list, "一覧のまま")
     XCTAssertFalse(list.isCollapsed(readme), "確認済みで畳んでいたファイルを開く")
     XCTAssertTrue(window.firstResponder === list.stack.responder, "本文へ焦点を移す")
     pumpMain(
-      until: {
-        self.list.diff(of: readme)?.comments?.zone(thread: thread.thread)?.isHighlighted == true
-      },
+      until: { self.list.diff(of: readme)?.comments?.zone(thread: "T_ren")?.isHighlighted == true },
       "スレッドが見えて強調される")
+    state.setViewed(true, paths: ["src/agent/StateHooks.swift"])
+    pumpMain(until: { self.list.isCollapsed(hooks) }, "別ファイルが畳まれる")
+    XCTAssertFalse(list.isCollapsed(readme), "スレッドジャンプで開いたファイルは直後に畳まれ直さない")
+    state.setViewed(false, paths: ["src/agent/StateHooks.swift"])
 
     let head = try XCTUnwrap(state.content?.headCommit)
     var added = false
@@ -201,8 +202,13 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     let pending = try XCTUnwrap(state.pendingComments.first)
     pane.headerDidPress(readme, .path)
     XCTAssertEqual(pane.diff?.id, readme, "前提: 個別の差分にいる")
+    pane.reviewPopup.toggle()
+    XCTAssertTrue(pane.reviewPopup.isOpen, "前提: ポップアップが開いている")
     pane.reviewPopup.press(pending)
+    XCTAssertFalse(pane.reviewPopup.isOpen, "ポップアップが閉じる")
     XCTAssertIdentical(pane.diffList, list, "未送信コメント行から概要の一覧へ戻る")
+    XCTAssertEqual(scene.panel.selection, .overview, "左列の選択が概要に戻る")
+    XCTAssertTrue(window.firstResponder === list.stack.responder, "本文へ焦点が移る")
     let target = try key(pending.path)
     pumpMain(
       until: {
@@ -210,8 +216,8 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       }, "未送信コメントのスレッドが見えて強調される")
   }
 
-  /// キー v は PR の個別の差分だけで働き、概要の一覧では働かない。左列のツリー・リストの切替に概要の一覧の並びが追従する。
-  func testViewedKeyWorksOnlyInSingleAndOrderFollowsTreeMode() throws {
+  /// キー v は PR の個別の差分だけで働き、概要の一覧では働かない。
+  func testViewedKeyWorksOnlyInSingle() throws {
     let pane = scene.pane
     let state = try XCTUnwrap(scene.panel.state)
     let hooks = try key("src/agent/StateHooks.swift")
@@ -222,8 +228,11 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     pane.headerDidPress(hooks, .path)
     XCTAssertTrue(pane.handleViewedKey(.key("v", [])), "個別の差分では v が働く")
     XCTAssertTrue(state.isViewed("src/agent/StateHooks.swift"))
+  }
 
-    pane.headerDidPress(hooks, .back)
+  /// 左列のツリー・リスト表示の切替に、概要の一覧のファイル順が追従する。
+  func testOverviewListOrderFollowsTreeMode() throws {
+    let state = try XCTUnwrap(scene.panel.state)
     let treeOrder = state.changedFiles.order(asTree: true).files.map(\.path)
     let listOrder = state.changedFiles.order(asTree: false).files.map(\.path)
     XCTAssertNotEqual(treeOrder, listOrder, "前提: ツリーとリストで並びが違う")

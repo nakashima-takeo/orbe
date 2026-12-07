@@ -147,6 +147,33 @@ extension PullRequestPaneTests {
     gitHub.release()
   }
 
+  /// 変更ファイルが 0 件の PR でも、左の列を閉じると今の項目は概要の一覧になり、⌘P は親行「概要（すべての変更）」を選んで開く。
+  func testZeroChangedFilesPullRequestShowsOnlyTheOverviewRowInChangedFilesList() throws {
+    gitHub.files = []
+    let hosted = host(try registeredRoot())
+    shownWithRows(hosted)
+    let state = try XCTUnwrap(hosted.pane.pullRequest.state)
+    let overview = DiffListID.pullRequestOverview(state)
+    hosted.pane.toggleSidebar()
+    pumpMain(
+      until: { hosted.pane.shell.currentItem == .list(overview) },
+      "変更ファイル 0 件でも今の項目は概要の一覧")
+
+    hosted.pane.shell.toggleItemList()
+    let itemList = hosted.pane.itemList
+    let rows = try XCTUnwrap(itemList.content?.rows)
+    let language = hosted.pane.localization.language
+    XCTAssertEqual(rows.count, 2, "親行と見出し「変更ファイル 0」のみ")
+    XCTAssertEqual(
+      rows.row(at: 0),
+      .parent(
+        title: L10n.string(.editorPrOverviewAllChanges, language), count: nil, icon: .overview))
+    XCTAssertEqual(
+      rows.row(at: 1),
+      .heading(title: L10n.string(.editorPrFiles, language), count: 0, key: nil))
+    XCTAssertEqual(itemList.selection, AnyHashable(overview), "親行が初期選択されている")
+  }
+
   /// 上のバーの一覧を開き、名前 `name` のファイルの行を押す（製品の押下と同じ入口）。
   private func choose(_ name: String, _ hosted: Hosted) {
     hosted.pane.shell.toggleItemList()
