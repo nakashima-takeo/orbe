@@ -136,4 +136,62 @@ final class AgentLauncherTests: OrbeTestCase {
     launcher.launchDefault()
     XCTAssertEqual(launched, customClaude, "設定値が利用不可なら利用可能集合の先頭へフォールバック")
   }
+
+  /// 外部 CLI の初回検出完了前かつ外部 CLI 空の間は、`default-agent = "harness"` 明示時を除き
+  /// `⌘⇧C` が `harness` を誤起動せず検出中パレットを開き、完了後に `harness` へ解決される。
+  func testInitialCLIDetectionPendingBlocksImplicitHarnessUntilExplicitOrResolved() {
+    XCTAssertTrue(
+      AgentLauncher.isInitialCLIDetectionPending(
+        hasResolvedCatalog: false, hasCLI: false, configuredDefault: nil))
+    XCTAssertFalse(
+      AgentLauncher.isInitialCLIDetectionPending(
+        hasResolvedCatalog: false, hasCLI: false, configuredDefault: "harness"))
+    XCTAssertFalse(
+      AgentLauncher.isInitialCLIDetectionPending(
+        hasResolvedCatalog: false, hasCLI: true, configuredDefault: nil))
+    XCTAssertFalse(
+      AgentLauncher.isInitialCLIDetectionPending(
+        hasResolvedCatalog: true, hasCLI: false, configuredDefault: nil))
+
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let previousPATH = ShellPATH.shared
+    ShellPATH.shared = ShellPATH(probe: {
+      entered.signal()
+      _ = release.wait(timeout: .now() + 10)
+      return "/usr/bin:/bin"
+    })
+    defer {
+      release.signal()
+      ShellPATH.shared = previousPATH
+    }
+
+    let launcher = AgentLauncher()
+    let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
+    launcher.appModel = model
+    launcher.availableAgentsProvider = { [.harness] }
+    var launched: [AgentLaunchOption] = []
+    launcher.onLaunch = { option, _ in launched.append(option) }
+    XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe に到達")
+    XCTAssertFalse(launcher.hasResolvedCatalog, "前提: 初回検出未完了")
+
+    // 未設定のまま ⌘⇧C → harness を誤起動せず検出中パレットを開く。
+    launcher.configuredDefault = { nil }
+    launcher.launchDefault()
+    XCTAssertTrue(launched.isEmpty, "初回検出待ち中は harness を自動起動しない")
+    XCTAssertEqual(model.overlay, .agentPalette)
+    XCTAssertEqual(model.agentPalette?.render.rows.map(\.enabled), [false])
+
+    // default-agent = "harness" 明示時は初回検出完了を待たずに起動できる。
+    launcher.configuredDefault = { "harness" }
+    launcher.launchDefault()
+    XCTAssertEqual(launched, [.harness])
+
+    // 検出完了後は未設定でも harness へ解決して起動する。
+    release.signal()
+    pumpMain(until: { launcher.hasResolvedCatalog }, "初回検出完了")
+    launcher.configuredDefault = { nil }
+    launcher.launchDefault()
+    XCTAssertEqual(launched, [.harness, .harness])
+  }
 }

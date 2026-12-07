@@ -145,4 +145,34 @@ final class AgentPaletteTests: OrbeTestCase {
     key(p, kReturn)
     XCTAssertEqual(launched, custom, "検出中でもカスタム設定済みエージェントを即起動できる")
   }
+
+  /// 検出中に `.harness` だけが存在する場合、未明示では `isShowingDetecting` により起動・ドリルを抑止し、
+  /// `defaultCommand == "harness"` 明示時は即一覧表示（日英表示名）して起動できる。
+  func testDetectingWithOnlyHarnessSuppressesActivationUntilExplicitDefault() {
+    let ja = LocalizationStore(language: .ja)
+    let p = AgentPaletteModel(localization: ja)
+    var launched: [AgentLaunchOption] = []
+    var setDefault: [AgentLaunchOption] = []
+    p.onLaunch = { launched.append($0) }
+    p.onSetDefault = { setDefault.append($0) }
+    p.detecting = true
+
+    p.setAgents([.harness], defaultCommand: nil)
+    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "検出中表示は選択不可の情報行 1 件")
+    key(p, kReturn)
+    key(p, kRight)
+    key(p, kReturn)
+    XCTAssertTrue(launched.isEmpty, "検出中表示は activate を抑止する")
+    XCTAssertTrue(setDefault.isEmpty, "検出中表示は drillIn を抑止する")
+
+    p.setAgents([.harness], defaultCommand: "harness")
+    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "harness 明示時は検出中でも即一覧表示する")
+    XCTAssertEqual(p.render.rows.map(\.label), ["● ハーネス"])
+    key(p, kReturn)
+    XCTAssertEqual(launched, [.harness])
+
+    ja.language = .en
+    p.setAgents([.harness], defaultCommand: "harness")
+    XCTAssertEqual(p.render.rows.map(\.label), ["● Harness"])
+  }
 }
