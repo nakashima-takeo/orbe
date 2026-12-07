@@ -30,10 +30,7 @@ extension L10n {
     .helpFooterEscClose: ("閉じる", "close"),
     .helpShortcutHelp: ("ヘルプ / チートシート", "Help / cheat sheet"),
     .helpShortcutSettings: ("設定を開く", "Open settings"),
-    .helpShortcutOpenEditor: (
-      "タブの cwd を GUI エディタで開く（タブが無ければワークスペースの root）",
-      "Open tab's cwd in GUI editor (workspace root if no tab)"
-    ),
+    .helpShortcutOpenEditor: ("cwd を GUI エディタで開く", "Open cwd in GUI editor"),
     .helpShortcutToggleEditorFace: ("エディターとターミナルを切替", "Switch editor / terminal"),
     .helpShortcutToggleBrowser: ("ブラウザを開く・閉じる", "Show or hide the browser"),
     .helpShortcutPeekTerminal: (
