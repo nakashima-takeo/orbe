@@ -5,9 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// PR のパネルの flow（fixture は `PrFixtures`——本物の git の場と、PR #131 を答える差し替えの出どころ）:
-/// 初期状態（本体は概要）→ 変更ファイルを開く（PR の diff）→ 確認済みを付ける → フォルダの配下をまとめて外す → リスト表示
-/// → ツリーで字の絞り込み → 未確認だけ → コメントのあるだけ → 一致なし → コミットの切り替え → 「概要」の行で概要へ戻る →
-/// 「説明を表示」→ 左の列を閉じる（上のバーの「概要」。一覧は `editor_pr_changed_files`）→ PR が無い（作成の入口）→ ブランチが未公開
+/// 初期状態（本体は概要の一覧）→ 変更ファイルを開く（PR の個別の diff）→ 確認済みを付ける → フォルダの配下をまとめて外す → リスト表示
+/// → ツリーで字の絞り込み → 未確認だけ → コメントのあるだけ → 一致なし → コミットの切り替え → 「概要」の行で概要の一覧へ戻る →
+/// 「説明を表示」→ 左の列を閉じる（上のバーの「概要（すべての変更）」。一覧は `editor_pr_changed_files`）→ PR が無い（作成の入口）→ ブランチが未公開
 /// → gh が認証されていない → PR の先頭が手元に無い（数えない違い）→ 既定のブランチ → コミットの題とファイル名に絵文字
 /// → 変更ファイルが無い。
 extension DesignFlowSnapshotTests {
@@ -32,7 +32,7 @@ extension DesignFlowSnapshotTests {
     try flow(
       "editor_pr", size: NSSize(width: 1100, height: 640), render: { current.view },
       until: {
-        current.isReady && (current.pane.diff == nil || current.isDiffReady)
+        current.isReady && (current.pane.diffList == nil || current.isDiffReady)
           && (!current.panel.isDescriptionOpen
             || current.panel.state?.content.map {
               $0.body.isEmpty || current.panel.pullRequestDescription.isConverted($0.body)

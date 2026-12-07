@@ -51,6 +51,7 @@ extension DesignFlowSnapshotTests {
         }
         .background(Color.theme.bgBase)
       },
-      until: { pullRequest.isReady }, appearances: [true, false], steps: steps)
+      until: { pullRequest.isReady && pullRequest.isDiffReady }, appearances: [true, false],
+      steps: steps)
   }
 }

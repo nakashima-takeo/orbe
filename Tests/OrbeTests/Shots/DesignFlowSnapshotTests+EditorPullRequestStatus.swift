@@ -3,11 +3,13 @@ import SwiftUI
 import XCTest
 
 @testable import Orbe
+@testable import OrbeEditorEngine
 
 /// PR の概要の「状態」と未解決のスレッドの flow（fixture は `PrFixtures`。スレッドは概要のスレッド——未解決 2・解決済み 4）:
-/// 初期状態（見本と同じ——修正依頼と失敗 1）→「すべて表示」→ StateHooks.swift のスレッドの「表示」（差分が開き、スレッドが
-/// 見える）→ 概要へ戻って実行中のチェック → 全部成功 → チェックもレビューも無く、
-/// 未解決のスレッドも無い → 結果を一度も読めずに失敗した（「取得できません」と失敗の札）。
+/// 初期状態（見本と同じ——修正依頼と失敗 1）→「すべて表示」→ StateHooks.swift のスレッドの「表示」（概要の一覧のまま
+/// スレッドが見える位置へ送られ強調される）→ 概要の先頭へ戻って実行中のチェック → 全部成功 → チェックもレビューも無く、
+/// 未解決のスレッドも無い → 結果を一度も読めずに失敗した（「取得できません」と失敗の札）。面を付けた窓の中で撮る（窓から
+/// 外れるとスレッドの強調が消える）。
 extension DesignFlowSnapshotTests {
   func testEditorPrStatus() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -15,27 +17,33 @@ extension DesignFlowSnapshotTests {
     defer { scene.cleanup() }
     scene.review.showOverviewThreads()
     scene.warmUp(size: Self.statusSize)
-    pumpMain(until: { scene.isReady }, "PR の中身と結果が揃う")
+    pumpMain(
+      until: { scene.isReady && (scene.pane.diffList == nil || scene.isDiffReady) },
+      "PR の中身と結果と概要の一覧が揃う")
     let failed = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { failed.cleanup() }
     failed.review.showOverviewThreads()
     failed.results.readFailure = .unreachable
-    var current = scene
-    try flow(
-      "editor_pr_status", size: Self.statusSize, render: { current.view },
-      until: { current.isReady && (current.pane.diff == nil || current.isDiffReady) },
-      appearances: [true, false],
-      steps: prStatusSteps(scene)
-        + [
-          (
-            "read_failure",
-            {
-              failed.warmUp(size: Self.statusSize)
-              pumpMain(until: { failed.isReady }, "結果の読みが失敗する")
-              current = failed
-            }
-          )
-        ])
+    let dir = previewDir("flows")
+    let steps = prStatusSteps(scene)
+    try renderInPlace(
+      scene.pane, name: "editor_pr_status", dir: dir, appearances: [true, false], steps: steps)
+    failed.warmUp(size: Self.statusSize)
+    pumpMain(
+      until: { failed.isReady && (failed.pane.diffList == nil || failed.isDiffReady) },
+      "結果の読みが失敗する")
+    for dark in [true, false] {
+      failed.pane.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+      failed.pane.layoutSubtreeIfNeeded()
+      let rep = try XCTUnwrap(failed.pane.bitmapImageRepForCachingDisplay(in: failed.pane.bounds))
+      failed.pane.cacheDisplay(in: failed.pane.bounds, to: rep)
+      let url = dir.appendingPathComponent(
+        String(
+          format: "editor_pr_status_%02d_read_failure%@.png", steps.count, dark ? "" : "_light"))
+      try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+      print("[flow] wrote \(url.path)")
+    }
   }
 
   /// 同じ fixture の上で、「すべて表示」・スレッドの「表示」・結果の姿の読み直しを順に動かす手順。
@@ -57,13 +65,25 @@ extension DesignFlowSnapshotTests {
             })
           else { return XCTFail("StateHooks.swift の未解決のスレッド") }
           scene.panel.showThread(thread)
-          pumpMain(until: { scene.isDiffReady }, "スレッドの差分が開く")
+          pumpMain(
+            until: {
+              guard let list = scene.pane.diffList,
+                let key = list.files.first(where: { $0.path == thread.path })
+              else { return false }
+              return list.diff(of: key)?.comments?.zone(thread: thread.thread)?.isHighlighted
+                == true && scene.isDiffReady
+            }, "スレッドが見える位置に来て強調される")
         }
       ),
       (
         "running",
         {
           scene.panel.click(.overview)
+          if let stack = scene.pane.diffList?.stack as? MetalSurfaceStack,
+            let first = stack.sections.first?.id
+          {
+            stack.scroll(toSection: first, motion: .instant)
+          }
           reread(.running) { $0.results?.checkCounts[.running] == 1 }
         }
       ),

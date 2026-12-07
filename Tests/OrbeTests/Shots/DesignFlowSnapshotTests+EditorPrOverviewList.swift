@@ -7,9 +7,11 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 概要の一覧の flow（fixture は `PrFixtures` の PR #131——レビューの修正依頼と承認・チェックの失敗 1・未解決のスレッド 2・
-/// 解決済み 4——と、先頭に概要の絵の区画を置いた PR の全変更ファイルの一覧）。開いた直後（Dark）、説明を開いた所、チェックの
-/// 一覧を開いた所、題を選んだ所（選択の地）、本体（エディターの右の、一覧を出す領域）が狭い所、Light の外観、未解決の
-/// スレッドへなめらかに送って強調した所、変更ファイルが 0 の PR（概要だけの一覧）を撮る。
+/// 解決済み 4——を製品の自動表示の道で開いた、先頭に概要の絵の区画を置いた PR の全変更ファイルの一覧）。
+/// 自動表示（確認済み 3 ファイル畳み）→ 確認済みのファイルをトグルで開き直した所（見本 `08` 照合）→ 確認済みにした直後 →
+/// 確認済みを外した直後 → 説明を開いた所 → チェックの一覧を開いた所 → 題を選んだ所 → 狭い幅 → Light →
+/// 確認済みで畳んだファイルの未解決スレッドへ「表示」でなめらかに送って強調した所 → 見出しパスから個別（戻りボタン「概要」）→
+/// 戻りボタンで戻った一覧（位置維持）→ 一覧の中でコメントを足す・返信する → 変更ファイル 0 の PR（概要だけの一覧）。
 extension DesignFlowSnapshotTests {
   func testEditorPrOverviewList() throws {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -22,6 +24,9 @@ extension DesignFlowSnapshotTests {
       "editor_pr_overview_list", to: previewDir("flows"), current: { current },
       steps: [
         ("opened", { try stage.open() }),
+        ("reopened_viewed", { try stage.reopenViewed("src/agent/EmitBuffer.swift") }),
+        ("viewed_marked", { try stage.toggleViewed("src/agent/StateHooks.swift", to: true) }),
+        ("viewed_unmarked", { try stage.toggleViewed("src/agent/StateHooks.swift", to: false) }),
         (
           "description_open",
           {
@@ -53,9 +58,13 @@ extension DesignFlowSnapshotTests {
           "thread_revealed",
           {
             stage.window.appearance = NSAppearance(named: .darkAqua)
-            try stage.revealThread()
+            stage.scene.panel.isChecksOpen = false
+            try stage.revealCollapsedThread()
           }
         ),
+        ("single", { try stage.openSingleFromHeader("src/agent/StateHooks.swift") }),
+        ("back", { try stage.backToOverviewList() }),
+        ("list_comment", { try stage.commentInList() }),
         (
           "no_files",
           {
@@ -102,8 +111,26 @@ private final class OverviewStage {
   }
 
   func open() throws {
-    try XCTUnwrap(try scene.openOverviewList(), "PR の中身が読めている")
+    let pane = pane
+    pumpMain(until: { pane.diffList != nil }, "PR の中身が揃って概要の一覧が自動で出る")
     pane.layoutSubtreeIfNeeded()
+    try settle()
+  }
+
+  /// 確認済みで畳まれたファイル `path` をトグルで開き直し、見本 `08` と同じ構図にする。
+  func reopenViewed(_ path: String) throws {
+    let list = try list()
+    let key = try XCTUnwrap(list.files.first { $0.path == path })
+    list.setCollapsed(false, of: key)
+    try settle()
+  }
+
+  /// `path` の確認済みを切り替え、一覧の畳み追従が反映されるまで待つ。
+  func toggleViewed(_ path: String, to expected: Bool) throws {
+    let list = try list()
+    let key = try XCTUnwrap(list.files.first { $0.path == path })
+    scene.panel.toggleViewed(path)
+    pumpMain(until: { list.isCollapsed(key) == expected }, "確認済みの変化に一覧の畳みが追従する")
     try settle()
   }
 
@@ -122,15 +149,56 @@ private final class OverviewStage {
     try settle()
   }
 
-  /// README.md の未解決のスレッドへなめらかに送って強調し、強調が出ている間に撮れるよう、強調が出るまで待つ。
-  func revealThread() throws {
+  /// README.md を確認済みにして畳んだ上で、概要の「表示」と同じ入口から未解決スレッドへ送って強調する。
+  func revealCollapsedThread() throws {
+    try toggleViewed("README.md", to: true)
     let list = try list()
     let readme = try XCTUnwrap(list.files.first { $0.path == "README.md" })
-    list.reveal(
-      .thread("T_ren", comment: "C_21", highlight: true), in: readme, motion: .editorSmooth)
+    let thread = try XCTUnwrap(
+      scene.panel.state?.placements.unresolvedThreads.first { $0.path == "README.md" })
+    scene.panel.showThread(thread)
     pumpMain(
-      until: { list.diff(of: readme)?.comments?.zone(thread: "T_ren")?.isHighlighted == true },
-      "スレッドへ送って強調する")
+      until: {
+        !list.isCollapsed(readme)
+          && list.diff(of: readme)?.comments?.zone(thread: thread.thread)?.isHighlighted == true
+      }, "畳んでいたファイルが開き、スレッドへ送って強調される")
+    try settle()
+  }
+
+  /// 一覧の見出しのパス押下から個別の差分を開く（戻りボタン「概要」と未解決数が出る）。
+  func openSingleFromHeader(_ path: String) throws {
+    let key = try XCTUnwrap(try list().files.first { $0.path == path })
+    pane.headerDidPress(key, .path)
+    let pane = pane
+    pumpMain(until: { pane.diff?.id == key }, "個別の差分が開く")
+    try settle()
+  }
+
+  /// 個別の見出しの戻りボタン「概要」から一覧へ戻る（保持していた位置が残る）。
+  func backToOverviewList() throws {
+    let key = try XCTUnwrap(pane.diff?.id)
+    pane.headerDidPress(key, .back)
+    let pane = pane
+    pumpMain(until: { pane.diff == nil && pane.diffList != nil }, "概要の一覧へ戻る")
+    try settle()
+  }
+
+  /// 一覧の中で StateHooks.swift の行に新しいコメント欄を開いて入力し、既存スレッドへも返信を打つ。
+  func commentInList() throws {
+    let list = try list()
+    let key = try XCTUnwrap(list.files.first { $0.path == PrFixtureReview.path })
+    list.reveal(.line(DiffLine(version: .new, line: 10)), in: key, motion: .instant)
+    try settle()
+    let diff = try XCTUnwrap(list.diff(of: key))
+    let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
+    diff.comments?.openDraft(.at(.new, 7))
+    try settle()
+    if let draft = diff.comments?.draft(at: .at(.new, 7)) {
+      surface.replaceText(of: draft.composer.field, with: "一覧のまま新しいコメントを足せる。")
+    }
+    if let thread = diff.comments?.zone(thread: "T_sora") {
+      surface.replaceText(of: thread.composer.field, with: "テストを追加して対応します。")
+    }
     try settle()
   }
 

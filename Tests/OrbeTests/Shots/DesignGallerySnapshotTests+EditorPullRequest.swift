@@ -62,19 +62,20 @@ extension DesignGallerySnapshotTests {
     overview.warmUp()
     pumpMain(until: { overview.isReady }, "PR の中身と手元とのずれと結果が揃う")
     try writePNG(
-      overview.view, size: size, name: "editor_pr.png", dir: dir, until: { overview.isReady })
+      overview.view, size: size, name: "editor_pr.png", dir: dir,
+      until: { overview.isReady && overview.isDiffReady })
     try writePNG(
       overview.view, size: NSSize(width: 760, height: 480), name: "editor_pr_narrow.png",
-      dir: dir, until: { overview.isReady })
+      dir: dir, until: { overview.isReady && overview.isDiffReady })
     overview.pane.toggleSidebar()
     try writePNG(
       overview.view, size: size, name: "editor_pr_focus.png", dir: dir,
-      until: { overview.isReady })
+      until: { overview.isReady && overview.isDiffReady })
     overview.pane.toggleSidebar()
     overview.panel.show(.commits)
     try writePNG(
       overview.view, size: size, name: "editor_pr_commits.png", dir: dir,
-      until: { overview.isReady })
+      until: { overview.isReady && overview.isDiffReady })
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
     scene.warmUp()
