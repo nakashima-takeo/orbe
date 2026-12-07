@@ -112,25 +112,31 @@ extension WindowControllerBoardTests {
     assertShows(wc, opened)
   }
 
-  /// ボードで ⌘E を押すと（焦点が依頼の欄にあっても）、Home にタブがあっても新しいタブが Home の root で起き、選ばれて
-  /// エディターで出る。ボードを選ぶ前に選んでいたタブのエディターは開かない。
-  @MainActor func testCommandEFromTheBoardOpensANewTabAtHomeRootInTheEditor() throws {
+  /// ボードで ⌘E を押すと（焦点が依頼の欄にあっても）、Home の root の連にタブがあれば、タブを増やさずにその連の左端の
+  /// タブが選ばれ、エディターで表示される。root の連でないタブも、ボードを選ぶ前に選んでいたタブも選ばない。
+  @MainActor func testCommandEFromTheBoardShowsTheLeadingTabOfTheHomeRootGroupInTheEditor() throws {
     let wc = WindowController()
     let home = try XCTUnwrap(wc.store.homeIndex)
     wc.switchWorkspace(to: home)
+    let root = wc.current.rootPath
     _ = wc.openTab(workspaceIndex: home, cwd: "/tmp")
-    let earlier = try XCTUnwrap(wc.activeTab)
+    _ = wc.openTab(workspaceIndex: home, cwd: root)
+    let lead = try XCTUnwrap(wc.activeTab)
+    _ = wc.openTab(workspaceIndex: home, cwd: root)
+    let lastSelected = try XCTUnwrap(wc.activeTab)
+    XCTAssertTrue(lead.group === lastSelected.group, "前提: root の連にタブが 2 枚ある")
+    let count = wc.current.tabs.count
     wc.statusModel.onSelectBoard()
     awaitRequestField(wc)
 
     XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("e")))
 
-    let opened = try XCTUnwrap(wc.activeTab, "新しいタブが選ばれる")
-    XCTAssertFalse(opened === earlier, "前に選んでいたタブではなく、新しいタブを起こす")
-    XCTAssertEqual(opened.cwd, wc.current.rootPath, "Home の root で起きる")
-    XCTAssertTrue(opened.group.view.isEditorOpen, "エディターで出る")
+    XCTAssertEqual(wc.current.tabs.count, count, "タブは増えない")
+    XCTAssertTrue(wc.activeTab === lead, "root の連の左端のタブが選ばれる")
+    XCTAssertTrue(lead.group.view.isEditorOpen, "エディターで表示される")
+    assertShows(wc, lead)
     XCTAssertTrue(
-      wc.window.firstResponder === opened.group.view.editor.focusTarget, "焦点はエディターへ移る")
+      wc.window.firstResponder === lead.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
   }
 
   /// 裏で起こすタブ（`select: false` の spawn——`start_task` と同じ経路）は、ボードを押しのけずに起きる。

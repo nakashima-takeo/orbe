@@ -95,9 +95,10 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(tab.surface.bounds.size, content, "閉じても変わらない")
   }
 
-  /// 選んでいるタブが無い workspace で ⌘E を押すと、root で新しいタブが開き、選ばれてエディターで表示される。表示するタブが
-  /// 替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に表示され、フォーカスは
-  /// エディターへ移る。
+  /// タブが 0 枚の workspace で ⌘E を押すと、root の連（root と同じ worktree のタブの並び）が無いので、root で新しいタブが
+  /// 開き、選ばれてエディターで表示される。
+  /// 表示するタブが替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に
+  /// 表示され、フォーカスはエディターへ移る。
   func testCommandEWithoutASelectedTabOpensANewTabAtTheRootInTheEditor() throws {
     let root = TestScratch.caseDir.path
     let wc = try restore([], rootPath: root)
