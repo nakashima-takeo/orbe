@@ -118,6 +118,64 @@ final class HarnessFrontmatterParserTests: OrbeTestCase {
       over.diagnostics.contains { $0.code == .tooManySequenceItems(key: "allowed-skills") })
   }
 
+  /// 本文の NUL を改行混在でも正確な行番号で拒否し、単独 CR を LF 化して先頭 BOM を保持する。
+  func testBodyRejectsNulWithLineNumberNormalizesBareCRAndPreservesBom() {
+    let bodyWithNul = "---\nname: s\ndescription: d\n---\nl1\r\nl2\rl3\na\0b\n"
+    let rejected = HarnessFrontmatterParser.parseSkill(
+      data: Data(bodyWithNul.utf8), expectedName: "s")
+    XCTAssertNil(rejected.value)
+    XCTAssertEqual(rejected.diagnostics.first?.code, .forbiddenCharacter)
+    XCTAssertEqual(rejected.diagnostics.first?.line, 8, "CRLF・単独 CR・LF を各 1 行として数える")
+
+    let bomAndCr = "---\nname: s\ndescription: d\n---\n\u{FEFF}a\rb\r\nc\r"
+    let parsed = HarnessFrontmatterParser.parseSkill(
+      data: Data(bomAndCr.utf8), expectedName: "s")
+    XCTAssertEqual(parsed.diagnostics, [])
+    XCTAssertEqual(
+      parsed.value.map { Array($0.body.utf8) },
+      Array("\u{FEFF}a\nb\nc".utf8), "単独 CR を LF 化し先頭 BOM を保持する")
+
+    let lineNormalized = HarnessInstructionText.normalizeLineEndings("\u{FEFF}a\r\nb\rc")
+    XCTAssertEqual(Array(lineNormalized.utf8), Array("\u{FEFF}a\nb\nc".utf8))
+  }
+
+  /// frontmatter キー数上限（64 件）と 1 エントリ診断上限（64 件）の境界を守る。
+  func testFrontmatterKeyCountAndEntryDiagnosticLimits() {
+    let keyCap = HarnessFileConfinement.Limits.maxFrontmatterKeys
+    let extraKeys64 = (1...(keyCap - 2)).map { "k\($0): v" }.joined(separator: "\n")
+    let atKeyLimit = HarnessFrontmatterParser.parseSkill(
+      data: Data("---\nname: s\ndescription: d\n\(extraKeys64)\n---\n".utf8),
+      expectedName: "s")
+    XCTAssertNil(atKeyLimit.value)
+    XCTAssertFalse(atKeyLimit.diagnostics.contains { $0.code == .tooManyFrontmatterKeys })
+    XCTAssertEqual(atKeyLimit.diagnostics.count, keyCap - 2)
+
+    let overKeyLimit = HarnessFrontmatterParser.parseSkill(
+      data: Data("---\nname: s\ndescription: d\n\(extraKeys64)\nk_over: v\n---\n".utf8),
+      expectedName: "s")
+    XCTAssertNil(overKeyLimit.value)
+    XCTAssertEqual(overKeyLimit.diagnostics.map(\.code), [.tooManyFrontmatterKeys])
+    XCTAssertEqual(overKeyLimit.diagnostics.first?.line, keyCap + 2)
+
+    let diagCap = HarnessFileConfinement.Limits.maxEntryDiagnostics
+    let dup64 = (0..<diagCap).flatMap { ["s\($0)", "s\($0)"] }.joined(separator: ", ")
+    let atDiagLimit = HarnessFrontmatterParser.parseRole(
+      data: Data("---\ndescription: d\nallowed-skills: [\(dup64)]\n---\n".utf8),
+      expectedName: "r")
+    XCTAssertNotNil(atDiagLimit.value, "警告 64 件ちょうどは切り捨てず有効")
+    XCTAssertEqual(atDiagLimit.diagnostics.count, diagCap)
+    XCTAssertTrue(atDiagLimit.diagnostics.allSatisfy { $0.severity == .warning })
+
+    let dup65 = dup64 + ", s_over, s_over"
+    let overDiagLimit = HarnessFrontmatterParser.parseRole(
+      data: Data("---\ndescription: d\nallowed-skills: [\(dup65)]\n---\n".utf8),
+      expectedName: "r")
+    XCTAssertNil(overDiagLimit.value, "65 件目到達時はエラー差し替えで不正化")
+    XCTAssertEqual(overDiagLimit.diagnostics.count, diagCap)
+    XCTAssertEqual(overDiagLimit.diagnostics.last?.severity, .error)
+    XCTAssertEqual(overDiagLimit.diagnostics.last?.code, .diagnosticLimitExceeded)
+  }
+
   /// 制御文字や Bidi 書式文字を含む外部名が診断メッセージへ生で混入しない。
   func testDiagnosticMessagesSanitizeControlAndBidiCharacters() {
     let hostile = "evil\u{202E}\u{0007}\nname"
