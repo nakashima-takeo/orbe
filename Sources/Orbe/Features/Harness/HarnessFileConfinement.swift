@@ -315,7 +315,7 @@ extension HarnessFileConfinement {
     if state.trace != nil {
       do {
         let actual = try resolveActualEntryNameBytes(
-          dirFd: dirFd, name: component, stat: st, maxEntries: Limits.maxSkillEntries)
+          dirFd: dirFd, name: component, stat: resolved.stat, maxEntries: Limits.maxSkillEntries)
         let resolvedPath = state.joinedRelativePath(appending: actual)
         state.trace?.resolvedPathBytes = resolvedPath
       } catch {
