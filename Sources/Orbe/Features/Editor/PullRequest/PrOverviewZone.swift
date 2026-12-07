@@ -29,6 +29,8 @@ final class PrOverviewZone: EditorDiffLead {
   private var threads: Cached<ThreadsKey>?
   /// 最後に描いた説明のリンクの行き先（押せる場所の通し番号 → URL）。
   private var links: [Int: URL] = [:]
+  /// 説明を開いている間に最後に組めた本文（本文が書き換わっても新しい本文を組み終えるまで保つ）。
+  private var lastDescription: PrCommentBody?
 
   private static let tick: TimeInterval = 60
 
@@ -39,12 +41,22 @@ final class PrOverviewZone: EditorDiffLead {
     bodies.done = { [weak self] in self?.redraw() }
   }
 
+  deinit {
+    timer?.invalidate()
+  }
+
   func setWatching(_ on: Bool) {
     timer?.invalidate()
     timer = nil
     guard on else { return }
-    timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.advance() }
+    timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] timer in
+      MainActor.assumeIsolated {
+        guard let self else {
+          timer.invalidate()
+          return
+        }
+        self.advance()
+      }
     }
     advance()
   }
@@ -152,20 +164,27 @@ final class PrOverviewZone: EditorDiffLead {
       language: language())
   }
 
-  /// 開いている説明の本文の区分（組み終えるまでは、ほかの幅で組んだ本文か、無ければ nil）。
+  /// 開いている説明の本文の区分（組み終えるまでは、ほかの幅で組んだ本文か、書き換える前の本文を残し、無ければ nil）。
   private func description(_ body: String, open: Bool?, width: CGFloat) -> PrOverviewPicture
     .Section?
   {
-    guard open == true,
-      let composed = bodies.bodies(
-        [(PrOverviewPicture.descriptionID, body)], suggestion: nil, width: width)[
-          PrOverviewPicture.descriptionID]
-    else {
+    guard open == true else {
+      lastDescription = nil
       links = [:]
       return nil
     }
-    links = composed.links
-    return PrOverviewPicture.Section(layer: composed.layer, height: composed.height)
+    if let composed = bodies.bodies(
+      [(PrOverviewPicture.descriptionID, body)], suggestion: nil, width: width)[
+        PrOverviewPicture.descriptionID]
+    {
+      lastDescription = composed
+    }
+    guard let shown = lastDescription else {
+      links = [:]
+      return nil
+    }
+    links = shown.links
+    return PrOverviewPicture.Section(layer: shown.layer, height: shown.height)
   }
 
   private func press(_ control: PrOverviewControl) {

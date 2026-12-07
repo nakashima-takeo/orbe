@@ -270,9 +270,7 @@ final class PrOverviewZoneTests: OrbeTestCase {
     f.state.reload()
     redraws = 0
     let whileTypesetting = f.zone.picture(width: 900)
-    XCTExpectFailure("既知の不具合: PrCommentBodies が新本文未組版で nil を返し、組版完了まで前の説明が消える") {
-      XCTAssertEqual(whileTypesetting.layers.count, 4, "新しい本文の組版完了前も前の説明を残す")
-    }
+    XCTAssertEqual(whileTypesetting.layers.count, 4, "新しい本文の組版完了前も前の説明を残す")
     pumpMain(until: { redraws > 0 }, "新しい本文を組み終えて再描画する")
     XCTAssertEqual(f.zone.picture(width: 900).layers.count, 4, "組版完了後は 4 層に戻る")
   }
@@ -288,8 +286,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
     }
     let active = try XCTUnwrap(leaked)
     addTeardownBlock { @MainActor in active.invalidate() }
-    XCTExpectFailure("既知の不具合: PrOverviewZone に deinit がなく、setWatching(false) を経ない解放でタイマーが残留する") {
-      XCTAssertFalse(active.isValid, "解放時にタイマーが invalidate される")
-    }
+    XCTAssertFalse(active.isValid, "解放時にタイマーが invalidate される")
   }
 }
