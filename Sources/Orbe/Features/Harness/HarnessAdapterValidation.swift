@@ -158,9 +158,9 @@ enum HarnessAdapterEnvValidator {
       }
       let upper = key.uppercased()
       let isForbidden =
-        !allowedExactKeys.contains(upper)
-        && (forbiddenExactKeys.contains(upper)
-          || forbiddenPrefixes.contains(where: { upper.hasPrefix($0) }))
+        forbiddenExactKeys.contains(upper)
+        || (!allowedExactKeys.contains(upper)
+          && forbiddenPrefixes.contains(where: { upper.hasPrefix($0) }))
       if isForbidden {
         throw HarnessAdapterError.invalidEnvironmentVariable("禁止された環境変数キー: \(safeKey)")
       }

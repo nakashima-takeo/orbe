@@ -9,7 +9,7 @@ import XCTest
 /// `currentFD` 解決の `..` 後退・総ステップ上限・キャンセル、UTF-8 BOM 非剥離を守る。
 extension HarnessAdapterValidationTests {
   /// スキーム相対・不可視文字挿入・曖昧な `?`/`#`/`@`・パスワード内 `/`・非標準区切りを
-  /// fail-closed で剥離し、正当なポート付き URL・IPv6・先頭 BOM は保持する。
+  /// fail-closed で剥離し、正当なポート付き URL・IPv6 は保持、BOM 等の書式文字は除去する。
   func testRedactForErrorHandlesAmbiguousAtInvisibleCharsNonStandardSlashesAndBOM() {
     let longSecret = String(repeating: "p", count: 250)
     let cases: [(input: String, expected: String)] = [
@@ -46,10 +46,10 @@ extension HarnessAdapterValidationTests {
       ("https:user:pw@host", "host"),
       ("https:user:pw@host/a.zip", "host/a.zip"),
       ("user:secret@host/a.zip", "host/a.zip"),
-      // 正当なポート付き URL・IPv6・先頭 BOM 保持
+      // 正当なポート付き URL・IPv6 は保持し、BOM 等の Unicode 書式文字は除去
       ("https://host:8443/users/@alice", "https://host:8443/users/@alice"),
       ("https://[2001:db8::1]:8443/users/@alice?k=v", "https://[2001:db8::1]:8443/users/@alice"),
-      ("https://\u{FEFF}host.example/a.zip", "https://\u{FEFF}host.example/a.zip"),
+      ("https://\u{FEFF}host.example/a.zip", "https://host.example/a.zip"),
     ]
     for item in cases {
       XCTAssertEqual(
