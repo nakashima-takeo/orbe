@@ -293,7 +293,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     case .harness(let body):
       body.hostView.isHostOverlayPresented = { [weak self] in
         guard let self else { return false }
-        return self.model.overlay != .none
+        return self.model.overlay != .none || self.browserMode == .full
       }
       body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
     }
