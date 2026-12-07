@@ -21,6 +21,8 @@ struct PrCommentBody: Sendable {
   let suggestion: Suggestion?
   /// 本文に提案の段がある（材料が変われば組み直す）。
   let hasSuggestions: Bool
+  /// 変換した段が 1 つも無い（空文字や HTML のコメントと空白だけ）。
+  let isEmpty: Bool
   let layer: ZoneLayer
   let height: CGFloat
   let links: [Int: URL]
@@ -45,8 +47,8 @@ struct PrCommentBody: Sendable {
     }
     return PrCommentBody(
       source: source, suggestion: suggestion, hasSuggestions: hasSuggestions,
-      layer: ZoneLayer(elements: parts.elements, texts: parts.texts), height: y,
-      links: parts.links)
+      isEmpty: blocks.isEmpty, layer: ZoneLayer(elements: parts.elements, texts: parts.texts),
+      height: y, links: parts.links)
   }
 
   /// 本文 `source` を、提案の段の材料 `suggestion` で組んだものか（違えば組み直す）。

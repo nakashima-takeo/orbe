@@ -26,7 +26,7 @@ struct Strip {
 
   var mid: CGFloat { top + height / 2 }
 
-  /// 区切りの縦線（幅 1・高さ 16）と左右の空き 4 の幅。
+  /// 区切りの縦線（幅 1・高さ 16）と左右の空き 6 の幅。
   static let separatorWidth = Theme.Stroke.hairline + Theme.Space.note * 2
 
   mutating func gap(_ width: CGFloat) {
@@ -136,14 +136,22 @@ struct Strip {
   }
 
   /// 手元のブランチと PR のブランチとのずれ（`.okt`。印と字の間 5）: 一致は success の字とチェックマーク、ほかは注意の色と警告の印。
+  /// 1 行に収まると判定したずれの文は省かずそのまま置く。
   mutating func driftNote(_ text: String, inSync: Bool) {
     let side = Size.editorPrOverviewGlyph
-    glyph(inSync ? PrOverviewGlyphs.inSync : PrOverviewGlyphs.caution, size: side)
-    gap(Size.editorPrOverviewChipGlyphGap)
-    self.text(text, Fonts.editorPrOverviewMeta, inSync ? Ink.success : Ink.editorCaution)
+    let font = Fonts.editorPrOverviewMeta
+    let color = inSync ? Ink.success : Ink.editorCaution
+    let width = side + Size.editorPrOverviewChipGlyphGap + PrCommentStyle.width(text, font)
+    guard let left = take(width) else { return }
+    elements.append(
+      .image(
+        ZoneImage(
+          frame: CGRect(x: left, y: mid - side / 2, width: side, height: side),
+          image: inSync ? PrOverviewGlyphs.inSync : PrOverviewGlyphs.caution)))
+    label(text, font, color, x: left + side + Size.editorPrOverviewChipGlyphGap)
   }
 
-  /// 区切りの縦線（上のバーの区切り `EditorBarSeparator` と同じ。幅 1・高さ 16・ink .15・左右に 4）。
+  /// 区切りの縦線（上のバーの区切り `EditorBarSeparator` と同じ。幅 1・高さ 16・ink .15・左右に 6）。
   mutating func separator() {
     guard let left = take(Self.separatorWidth) else { return }
     let lineHeight = Size.editorBarSeparator

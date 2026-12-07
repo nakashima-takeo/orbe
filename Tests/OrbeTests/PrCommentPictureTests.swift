@@ -213,6 +213,27 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
+  /// 数万文字の 1 行・結合記号連打・RTL／双方向制御文字を含む長大文字列でも、高速かつ幅超過なく省略され書記素境界を壊さない。
+  func testTruncatedHandlesHugeSingleLinesAndRTLQuicklyAndAccurately() {
+    let font = Theme.Typography.editorPrTodoText
+    let limit: CGFloat = 200
+    let hugeASCII = String(repeating: "a", count: 65_536)
+    let combiningAttack = "e" + String(repeating: "\u{0301}", count: 5_000)
+    let rtlHuge = "\u{202E}" + String(repeating: "مرحبا بالعالم ", count: 2_000)
+    let start = Date()
+    for (name, input) in [
+      ("ASCII 65536", hugeASCII), ("結合記号連打", combiningAttack), ("RTL 長大行", rtlHuge),
+    ] {
+      let cut = PrCommentPicture.truncated(input, font: font, width: limit)
+      XCTAssertTrue(cut.hasSuffix("…"), "\(name): 末尾に「…」が付く")
+      XCTAssertLessThanOrEqual(
+        PrCommentStyle.width(cut, font), limit, "\(name): 幅 \(limit) を超えない")
+      let prefix = cut.dropLast()
+      XCTAssertTrue(input.hasPrefix(prefix), "\(name): 元の書記素境界を壊さない")
+    }
+    XCTAssertLessThan(Date().timeIntervalSince(start), 2.0, "長大 1 行・RTL でもメインスレッドを止めない")
+  }
+
   /// 畳んだスレッドの幅を、頭の要約（最初のコメントの書いた人と本文の先頭 1 行）の全部が出る幅から 1 ずつ狭めていくと、
   /// 要約の残る字の数は、減るだけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。出なくなると
   /// したら、残る字が 1 字まで減った後だけ。どの幅でも、要約は頭のほかの字（「行 N」・状態・「解決」）に重ならない。

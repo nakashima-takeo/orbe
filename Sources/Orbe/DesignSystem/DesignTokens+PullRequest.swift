@@ -84,7 +84,7 @@ extension Theme.Layout {
   static let editorPrOverviewDescriptionTop: CGFloat = 12
   /// 概要の区分の見出し（上 16・最小の高さ 24・間 8）、状態の表（上 8・角丸 10・行の最小の高さ 40・間 12・左 14 右 10・
   /// 項目名の幅 64・値の幅 152 と印との間 7・印 13・詳細の間 8）、レビュアーの札（高さ 22・左 3 右 10・間 6）、チェックの一覧の
-  /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・上下 6・左右 10・角丸 10・間 8・頭文字の丸 26・
+  /// 行（高さ 32）、未解決のスレッドの一覧（上 8・行の間 4）と行（最小の高さ 48・左右 10・角丸 10・間 8・頭文字の丸 26・
   /// 本文の左 4 右 6・2 行目の上 1・書いた人の後 8・1 行目の高さ 18・2 行目の高さ 16）。
   static let editorPrSectionTop: CGFloat = 16
   static let editorPrSection: CGFloat = 24
@@ -108,7 +108,6 @@ extension Theme.Layout {
   static let editorPrTodoTop: CGFloat = 8
   static let editorPrTodoGap: CGFloat = 4
   static let editorPrTodoRow: CGFloat = 48
-  static let editorPrTodoPadY: CGFloat = 6
   static let editorPrTodoPadX: CGFloat = 10
   static let editorPrTodoRadius: CGFloat = 10
   static let editorPrTodoRowGap: CGFloat = 8

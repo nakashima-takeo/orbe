@@ -109,10 +109,57 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     XCTAssertGreaterThan(wrapped.height, twoLine.height, "極狭幅ではずれの文が折り返される")
     let drift = PrPanelText.drift(.diverged(ahead: 2, behind: 1), LocalizationStore(language: .ja))
     let joined = Self.texts(in: wrapped).joined()
-    XCTAssertTrue(drift.allSatisfy { joined.contains($0) }, "折り返したずれの文は欠けずに全文が残る")
+    XCTAssertTrue(joined.contains(drift), "折り返したずれの文は欠けずに全文が残る")
+
+    // 幅 300pt 付近（見本が入らない狭幅）では先頭 2〜3 字の中略へ潰れず、下限（先頭 4 字＋「…」）になる。
+    let baseFloor = ReadableName.floor(
+      head.baseRef, prefix: Theme.Layout.editorBarChipReadablePrefix)
+    let tight = PrOverviewPicture.head(
+      head, hovered: nil, width: PrOverviewPicture.contentWidth(300), language: .ja)
+    let tightTexts = Self.texts(in: tight)
+    XCTAssertTrue(tightTexts.contains(floor), "見本が入らない狭幅では head が下限を返す: \(tightTexts)")
+    XCTAssertTrue(tightTexts.contains(baseFloor), "見本が入らない狭幅では base が下限を返す: \(tightTexts)")
+    XCTAssertFalse(
+      tightTexts.contains { $0.contains("…") && $0 != floor && $0 != baseFloor },
+      "先頭 2〜3 字の中略へ潰れない: \(tightTexts)")
   }
 
-  /// 状態の表が狭いときは詳細が先に縮み、チェック行の「折りたたむ」ボタンは右端に残って重ならない。
+  /// 全角・絵文字を含む不均等なブランチ名でも、1 行表示と判定した幅で合計幅が空きを超過せず、ずれの文と「説明を表示」ボタンが残る。
+  func testUnevenWideBranchNamesKeepDriftAndToggleButtonOnOneLine() throws {
+    let head = PrOverviewValue.Head(
+      number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
+      isDraft: false, headRef: "機能/日本語ブランチ名がとても長いテスト🚀🎉",
+      baseRef: "release/2026-main", drift: .inSync, descriptionOpen: false)
+    let drift = PrPanelText.drift(.inSync, LocalizationStore(language: .ja))
+    var checkedOneLine = false
+    for bodyWidth in stride(from: 420 as CGFloat, through: 760, by: 4) {
+      let contentWidth = PrOverviewPicture.contentWidth(bodyWidth)
+      let section = PrOverviewPicture.head(head, hovered: nil, width: contentWidth, language: .ja)
+      let texts = Self.texts(in: section)
+      let buttons = section.layer.elements.compactMap { element -> PrOverviewControl? in
+        guard case .button(let button) = element else { return nil }
+        return button.id.base as? PrOverviewControl
+      }
+      // 1 行に収まった幅（高さが 2 行に増えていない幅）で、ずれの文と説明開閉ボタンが欠けない。
+      let wideHeight = PrOverviewPicture.head(
+        head, hovered: nil, width: PrOverviewPicture.contentWidth(1100), language: .ja
+      ).height
+      if abs(section.height - wideHeight) < 0.5 {
+        checkedOneLine = true
+        XCTAssertTrue(
+          texts.contains(drift), "幅 \(bodyWidth): 1 行表示のずれの文が省略・消失しない")
+        XCTAssertTrue(
+          buttons.contains(.description), "幅 \(bodyWidth): 1 行表示で「説明を表示」ボタンが消えない")
+      }
+      for element in section.layer.elements {
+        XCTAssertLessThanOrEqual(
+          Self.right(of: element), contentWidth + 0.5, "幅 \(bodyWidth): 右端を越える部品がある")
+      }
+    }
+    XCTAssertTrue(checkedOneLine, "前提: 1 行表示の境界幅を通過した")
+  }
+
+  /// 状態の表が狭いときは詳細が先に縮み、チェック行の「ログを表示」「折りたたむ」・チェック一覧の「ログを表示」が右端に残って重ならない。
   func testStatusTableShrinksDetailBeforeButtonsAtNarrowWidths() throws {
     let narrowWidth = PrOverviewPicture.contentWidth(540)
     let section = PrOverviewPicture.status(
@@ -123,17 +170,35 @@ final class PrOverviewNarrowTests: OrbeTestCase {
       else { return nil }
       return (control, button.frame)
     }
+    let logButton = try XCTUnwrap(
+      buttons.first {
+        if case .log = $0.0 { true } else { false }
+      }?.1, "失敗チェックの「ログを表示」ボタンが残る")
     let checksButton = try XCTUnwrap(buttons.first { $0.0 == .checks }?.1, "チェック一覧開閉ボタンは残る")
-    let checksLabel = L10n.string(.editorPrCollapseChecks, .ja)
-    let logLabel = L10n.string(.editorPrViewLog, .ja)
-    for element in section.layer.elements {
-      guard case .text(let line) = element else { continue }
-      let string = line.runs.map(\.string).joined()
-      guard string != checksLabel, string != logLabel else { continue }
-      let rect = CGRect(
-        x: line.origin.x, y: line.origin.y - 6, width: ZoneTextLayout.width(line.runs), height: 1)
-      XCTAssertFalse(
-        rect.intersects(checksButton), "狭幅の状態表で「\(string)」がチェック開閉ボタンに重なる")
+    XCTAssertLessThan(logButton.maxX, checksButton.minX, "「ログを表示」は「折りたたむ」の左に重ならず並ぶ")
+    let checkLogButtons = buttons.filter {
+      if case .checkLog = $0.0 { true } else { false }
+    }
+    XCTAssertFalse(checkLogButtons.isEmpty, "前提: チェック一覧の「ログを表示」ボタンがある")
+    let buttonLabels: [PrOverviewControl: String] = Dictionary(
+      uniqueKeysWithValues: buttons.map { control, _ in
+        switch control {
+        case .checks: (control, L10n.string(.editorPrCollapseChecks, .ja))
+        case .log, .checkLog: (control, L10n.string(.editorPrViewLog, .ja))
+        default: (control, "")
+        }
+      })
+    for (control, frame) in buttons {
+      let ownLabel = buttonLabels[control]
+      for element in section.layer.elements {
+        guard case .text(let line) = element else { continue }
+        let string = line.runs.map(\.string).joined()
+        let rect = CGRect(
+          x: line.origin.x, y: line.origin.y - 6, width: ZoneTextLayout.width(line.runs), height: 1)
+        if string == ownLabel, frame.contains(CGPoint(x: line.origin.x, y: frame.midY)) { continue }
+        XCTAssertFalse(
+          rect.intersects(frame), "狭幅の状態表で「\(string)」がボタン \(control) に重なる")
+      }
     }
   }
 

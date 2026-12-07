@@ -246,7 +246,7 @@ enum PrCommentPicture {
 
   /// 本文の先頭の、空でない 1 行（長ければ先頭だけ）。読む字は、最初の空白でない字までと、その行の上限の字（Unicode の
   /// スカラー）の数まで（畳んだスレッドの描き直しの仕事が本文の長さに依らない——結合記号を続けた 1 字でも組む字が増えない）。
-  static func firstLine(_ body: String) -> String {
+  nonisolated static func firstLine(_ body: String) -> String {
     guard let text = body.firstIndex(where: { !$0.isWhitespace }) else { return "" }
     let start =
       body[..<text].lastIndex(where: \.isNewline).map(body.index(after:)) ?? body.startIndex
@@ -255,7 +255,7 @@ enum PrCommentPicture {
   }
 
   /// 畳んだ頭に出す本文の先頭の、字（Unicode のスカラー）の数の上限（組む字を本文の長さに依らず抑える）。
-  private static let summaryLimit = 200
+  private nonisolated static let summaryLimit = 200
 
   /// `string` を幅 `width` に収めたもの（収まらなければ末尾を省く）。省いて 1 字も残らなければ nil。
   static func fitted(_ string: String, font: NSFont, width: CGFloat) -> String? {
@@ -266,38 +266,68 @@ enum PrCommentPicture {
   /// `string` が幅 `width` に収まらなければ、末尾を省いて「…」を付ける。残すのは、「…」を付けた幅が `width` に収まる、
   /// いちばん長い先頭（字の塊の境で切る）。1 字も残せなければ「…」だけ、「…」も収まらなければ空の文字列。返す文字列の
   /// 幅は `width` を超えない。収まるかは覚えた幅で確かめ、省いた結果は、字と字体と幅ごとに、最近使ったものを覚える
-  /// ——同じ幅の描き直しでは字を組まない。
+  /// ——同じ幅の描き直しでは字を組まない。極端に長い 1 行は、書記素の境を壊さず先頭の一定スカラー数で打ち切ってから
+  /// 省略する（幅の測定へ無制限の文字列を渡さない）。
   static func truncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard width > 0 else { return "" }
-    guard PrCommentStyle.width(string, font) > width else { return string }
-    return cuts.value(for: CutKey(text: PrCommentStyle.TextKey(string, font), width: width)) {
-      cut(string, font: font, width: width)
+    let (source, capped) = capScalars(string)
+    if !capped, PrCommentStyle.width(source, font) <= width { return source }
+    return cuts.value(
+      for: CutKey(text: PrCommentStyle.TextKey(source, font), width: width, capped: capped)
+    ) {
+      cut(source, font: font, width: width, capped: capped)
     }
   }
 
-  /// 幅 `width` に収まらない `string` の、末尾を省いたもの（→ `truncated`）。
-  private static func cut(_ string: String, font: NSFont, width: CGFloat) -> String {
+  /// 幅測定と省略へ渡す先頭の Unicode スカラー数の上限。
+  private static let truncateScalarLimit = 1_024
+
+  /// `string` が上限スカラー数を超えるときは、書記素の境を壊さず上限内に収まる先頭へ切り詰めて `(text, true)` を返す。
+  private static func capScalars(_ string: String) -> (text: String, capped: Bool) {
+    let scalars = string.unicodeScalars
+    guard
+      let scalarEnd = scalars.index(
+        scalars.startIndex, offsetBy: truncateScalarLimit, limitedBy: scalars.endIndex),
+      scalarEnd < string.endIndex
+    else { return (string, false) }
+    var index = string.startIndex
+    while index < scalarEnd {
+      let next = string.index(after: index)
+      if next > scalarEnd { break }
+      index = next
+    }
+    return (String(string[..<index]), true)
+  }
+
+  /// 幅 `width` に収まらない `string` の、末尾を省いたもの（→ `truncated`）。`capped` のときは `string` の後ろに元の字が
+  /// 残っていたため、`string` 全体＋「…」も候補に含める。
+  private static func cut(_ string: String, font: NSFont, width: CGFloat, capped: Bool) -> String {
     let fits = { (end: String.Index) in
       PrCommentStyle.width(String(string[..<end]) + ellipsis, font) <= width
     }
-    // 切る所の見当は、幅から「…」の幅を引いた位置にいちばん近い字の境目に付け、そこから実際の幅で前後へ合わせる（見当が
-    // ずれるのは、境目への丸めと、「…」との間の詰めがあるため）。
-    let ends = Array(string.indices)
-    let guess = string.utf16.index(
-      string.utf16.startIndex,
-      offsetBy: PrCommentStyle.line(string, font).offset(
-        atX: max(0, width - PrCommentStyle.width(ellipsis, font))))
-    var cut = ends.lastIndex { $0 <= guess } ?? 0
-    while cut > 0, !fits(ends[cut]) { cut -= 1 }
-    while cut + 1 < ends.count, fits(ends[cut + 1]) { cut += 1 }
-    guard cut > 0 || fits(ends[0]) else { return "" }
-    return String(string[..<ends[cut]]) + ellipsis
+    var ends = Array(string.indices)
+    if capped { ends.append(string.endIndex) }
+    guard !ends.isEmpty else { return "" }
+    var low = 0
+    var high = ends.count - 1
+    while low < high {
+      let mid = (low + high + 1) / 2
+      if fits(ends[mid]) { low = mid } else { high = mid - 1 }
+    }
+    var best = low > 0 || fits(ends[0]) ? low : nil
+    // 合字やカーニングで 1〜数文字先の幅が局所的に狭くなる場合を吸収する。
+    let slack = 4
+    let upper = min(ends.count, (best ?? 0) + 1 + slack)
+    for next in (low + 1)..<upper where fits(ends[next]) { best = next }
+    guard let best else { return "" }
+    return String(string[..<ends[best]]) + ellipsis
   }
 
-  /// 末尾を省いた結果の覚えの鍵——字の連なりと字体と幅。
+  /// 末尾を省いた結果の覚えの鍵——字の連なりと字体と幅と、事前打ち切りの有無。
   private struct CutKey: Hashable {
     let text: PrCommentStyle.TextKey
     let width: CGFloat
+    let capped: Bool
   }
 
   private static var cuts = RecentMemo<CutKey, String>(limit: 256)

@@ -91,26 +91,28 @@ struct Branches {
     Size.editorPrOverviewGlyph + Size.editorPrOverviewChipGlyphGap + width(of: text)
   }
 
-  /// 名前 2 つを幅 `room` に収めた文字列（それぞれ、下限の幅 `floors` より縮めない）。短い名前は全部を出し、残りを長い名前へ回す。
+  /// 名前 2 つを幅 `room` に収めた文字列（それぞれ、下限の幅 `floors` より縮めない）。先に各名前の下限（または全幅の
+  /// 小さい方）を確保し、残った幅を不足分へ配分する（短い名前は全部を出し、残りを長い名前へ回す）。
   private func allot(room: CGFloat, floors: [CGFloat], prefix: Int) -> [String] {
     let names = [head.headRef, head.baseRef]
     let full = names.map(width(of:))
-    guard full.reduce(0, +) > room else { return names }
-    let half = room / 2
-    let widths: [CGFloat] =
-      if full[0] <= half {
-        [full[0], room - full[0]]
-      } else if full[1] <= half {
-        [room - full[1], full[1]]
+    guard full[0] + full[1] > room else { return names }
+    let base = [min(full[0], floors[0]), min(full[1], floors[1])]
+    let extra = max(0, room - base[0] - base[1])
+    let need = [max(0, full[0] - base[0]), max(0, full[1] - base[1])]
+    let half = extra / 2
+    let share: [CGFloat] =
+      if need[0] <= half {
+        [need[0], min(need[1], extra - need[0])]
+      } else if need[1] <= half {
+        [min(need[0], extra - need[1]), need[1]]
       } else {
         [half, half]
       }
     return names.indices.map { index in
-      let target = max(floors[index], widths[index])
+      let target = base[index] + share[index]
       guard full[index] > target else { return names[index] }
-      return ReadableName.middleTruncated(
-        names[index], font: font, width: target,
-        floor: ReadableName.floor(names[index], prefix: prefix))
+      return ReadableName.middleTruncated(names[index], font: font, width: target, prefix: prefix)
     }
   }
 
@@ -152,22 +154,25 @@ enum ReadableName {
     name.count > prefix + 1 ? String(name.prefix(prefix)) + "…" : name
   }
 
-  /// `name` を幅 `width` に収めた、中ほどを省いた文字列（先頭と末尾の文字数は、先頭が多いか同じ）。`floor` より短くはしない。
+  /// `name` を幅 `width` に収めた、中ほどを省いた文字列（先頭と末尾の文字数は、先頭が多いか同じ）。全文が収まらず、見本
+  /// （先頭と末尾の `prefix` 字と「…」）も入らない幅では、中略せず読める下限（先頭 `prefix` 字と「…」）を返す。
   @MainActor
-  static func middleTruncated(_ name: String, font: NSFont, width: CGFloat, floor: String)
-    -> String
-  {
+  static func middleTruncated(_ name: String, font: NSFont, width: CGFloat, prefix: Int) -> String {
+    guard PrCommentStyle.width(name, font) > width else { return name }
+    let minKept = prefix * 2
     let characters = Array(name)
+    let floor = Self.floor(name, prefix: prefix)
+    guard characters.count > minKept else { return floor }
+    guard PrCommentStyle.width(sample(name, prefix: prefix), font) <= width else { return floor }
     let shaped = { (kept: Int) in
       String(characters.prefix((kept + 1) / 2)) + "…" + String(characters.suffix(kept / 2))
     }
-    var low = 0
+    var low = minKept
     var high = characters.count - 1
     while low < high {
       let mid = (low + high + 1) / 2
       if PrCommentStyle.width(shaped(mid), font) <= width { low = mid } else { high = mid - 1 }
     }
-    let cut = shaped(low)
-    return PrCommentStyle.width(cut, font) < PrCommentStyle.width(floor, font) ? floor : cut
+    return shaped(low)
   }
 }

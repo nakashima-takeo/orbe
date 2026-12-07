@@ -34,9 +34,7 @@ extension DesignFlowSnapshotTests {
       until: {
         current.isReady && (current.pane.diffList == nil || current.isDiffReady)
           && (!current.panel.isDescriptionOpen
-            || current.panel.state?.content.map {
-              $0.body.isEmpty || current.panel.pullRequestDescription.isConverted($0.body)
-            } ?? true)
+            || (current.pane.diffList?.lead as? PrOverviewZone)?.isDescriptionSettled == true)
       },
       appearances: [true, false],
       steps: prPanelSteps(scene) + prOverviewSteps(scene) + prAnswerSteps(switchTo))

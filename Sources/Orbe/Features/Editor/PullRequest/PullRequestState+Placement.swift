@@ -206,7 +206,7 @@ extension PullRequestState {
         UnresolvedThread(
           thread: thread.id, comment: comment.id, path: thread.path, lines: thread.lines,
           author: comment.author,
-          firstLine: comment.body.split(whereSeparator: \.isNewline).first.map(String.init) ?? "",
+          firstLine: PrCommentPicture.firstLine(comment.body),
           createdAt: comment.createdAt, isPlaceable: placement(thread) != .unplaceable)
       }
       resolvedThreadCount = threads.count(where: \.isResolved)

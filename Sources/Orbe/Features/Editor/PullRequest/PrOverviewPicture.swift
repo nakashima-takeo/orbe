@@ -119,7 +119,13 @@ enum PrOverviewPicture {
     let titleFont = Fonts.editorPrOverviewTitle
     let lineHeight = (titleFont.pointSize * Fonts.editorPrOverviewTitleLineHeight).rounded()
     let typeset = ZoneTextLayout.typeset(
-      ZoneStyledText([(head.title, ZoneTextStyle(font: titleFont, color: Ink.textPrimary))]),
+      ZoneStyledText([
+        (
+          head.title,
+          ZoneTextStyle(
+            font: titleFont, color: Ink.textPrimary, kern: Fonts.editorPrOverviewTitleTracking)
+        )
+      ]),
       width: width)
     let lines = max(1, typeset.lines.count)
     let title = ZoneText(

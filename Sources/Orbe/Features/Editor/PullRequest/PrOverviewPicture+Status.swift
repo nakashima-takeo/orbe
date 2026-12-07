@@ -121,12 +121,13 @@ private struct StatusRows {
     let buttonsWidth = list.reduce(0) { $0 + gap + Strip.buttonWidth($1.title, trailing: false) }
     let valueRight = min(right, valueLeft + Size.editorPrStatusValue)
     var value = Strip(top: y, height: height, right: valueRight, x: valueLeft)
-    let detailLeft = valueLeft + Size.editorPrStatusValue + gap
+    let valueEnd = valueLeft + Size.editorPrStatusValue
+    let detailLeft = valueEnd + gap
     var detail = Strip(
       top: y, height: height, right: max(detailLeft, right - buttonsWidth), x: detailLeft)
     content(&value, &detail)
     elements += head.elements + value.elements + detail.elements
-    var tail = Strip(top: y, height: height, right: right, x: max(detailLeft, right - buttonsWidth))
+    var tail = Strip(top: y, height: height, right: right, x: max(valueEnd, right - buttonsWidth))
     for button in list {
       tail.gap(gap)
       tail.button(
@@ -327,7 +328,7 @@ private struct StatusRows {
       elements += strip.elements
       if let url {
         var tail = Strip(
-          top: y, height: height, right: right, x: max(valueLeft, right - buttonWidth) + gap)
+          top: y, height: height, right: right, x: max(valueLeft, right - buttonWidth + gap))
         tail.button(
           .checkLog(index, url), title, trailing: nil, filled: false,
           lit: hovered == .checkLog(index, url))

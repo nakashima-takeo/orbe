@@ -27,15 +27,7 @@ extension DesignFlowSnapshotTests {
         ("reopened_viewed", { try stage.reopenViewed("src/agent/EmitBuffer.swift") }),
         ("viewed_marked", { try stage.toggleViewed("src/agent/StateHooks.swift", to: true) }),
         ("viewed_unmarked", { try stage.toggleViewed("src/agent/StateHooks.swift", to: false) }),
-        (
-          "description_open",
-          {
-            stage.scene.panel.isDescriptionOpen = true
-            pumpMain(
-              until: { stage.scene.panel.pullRequestDescription.blocks != nil }, "説明を段の列へ変換し終える")
-            try stage.settle()
-          }
-        ),
+        ("description_open", { try stage.openDescription() }),
         (
           "checks_open",
           {
@@ -137,6 +129,16 @@ private final class OverviewStage {
   func resize(width: CGFloat) throws {
     window.setContentSize(NSSize(width: width, height: window.frame.height))
     pane.layoutSubtreeIfNeeded()
+    try settle()
+  }
+
+  /// 説明を開き、実際の組版完了を待つ。
+  func openDescription() throws {
+    scene.panel.isDescriptionOpen = true
+    let pane = pane
+    pumpMain(
+      until: { (pane.diffList?.lead as? PrOverviewZone)?.isDescriptionSettled == true },
+      "説明の本文を組み終える")
     try settle()
   }
 

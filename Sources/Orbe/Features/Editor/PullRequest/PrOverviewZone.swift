@@ -20,10 +20,10 @@ final class PrOverviewZone: EditorDiffLead {
   /// 相対の時刻を出す今の時刻（並びが見せている間、1 分ごとに進む）。
   private var now = Date()
   private var timer: Timer?
+  /// 並びが見せている間 true（false の間は観測も 1 分タイマーも組版完了からの再描画も止める）。
+  private var watching = false
   /// `withObservationTracking` で絵を組むたびに 1 つ進む番号（最後に組んだときの変化だけを受けて描き直す）。
   private var tracking = 0
-  /// バックグラウンドで段の列へ変換している説明の本文（→ `PrDescription.convert`）。
-  private var converting: String?
   private var head: Cached<HeadKey>?
   private var status: Cached<StatusKey>?
   private var threads: Cached<ThreadsKey>?
@@ -31,17 +31,27 @@ final class PrOverviewZone: EditorDiffLead {
   private var links: [Int: URL] = [:]
   /// 説明を開いている間に最後に組めた本文（本文が書き換わっても新しい本文を組み終えるまで保つ）。
   private var lastDescription: PrCommentBody?
+  /// 開いて組み終えた結果が空（HTML のコメントと空白だけ）だった説明の本文。
+  private var emptyDescriptionBody: String?
 
   private static let tick: TimeInterval = 60
 
   var coversTop: Bool { true }
   var rulesFirstHeader: Bool { true }
 
+  /// 説明の本文の組版が今の状態と本文に追いついている（閉じていれば true、開いていれば今の本文が組み終えて
+  /// 表示へ載っているか、空と分かって閉じている）。
+  var isDescriptionSettled: Bool {
+    guard let body = state.content?.body, panel.isDescriptionOpen else { return true }
+    guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+    return lastDescription?.matches(body, nil) == true && !bodies.isTypesetting
+  }
+
   init(panel: PrPanel, state: PullRequestState, language: @escaping () -> Language) {
     self.panel = panel
     self.state = state
     self.language = language
-    bodies.done = { [weak self] in self?.redraw() }
+    bodies.done = { [weak self] in self?.bodiesDidFinish() }
   }
 
   deinit {
@@ -49,10 +59,12 @@ final class PrOverviewZone: EditorDiffLead {
   }
 
   func setWatching(_ on: Bool) {
+    watching = on
+    tracking += 1
     timer?.invalidate()
     timer = nil
     guard on else { return }
-    timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] timer in
+    let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] timer in
       MainActor.assumeIsolated {
         guard let self else {
           timer.invalidate()
@@ -61,22 +73,30 @@ final class PrOverviewZone: EditorDiffLead {
         self.advance()
       }
     }
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
     advance()
   }
 
   func picture(width: CGFloat) -> ZonePicture {
+    let contentWidth = PrOverviewPicture.contentWidth(width)
+    let descriptionSection = resolveDescription(width: contentWidth)
     tracking += 1
     let generation = tracking
-    let value = withObservationTracking {
-      derive()
-    } onChange: { [weak self] in
-      DispatchQueue.main.async {
-        guard let self, self.tracking == generation else { return }
-        self.redraw()
+    let value: PrOverviewValue? =
+      if watching {
+        withObservationTracking {
+          derive()
+        } onChange: { [weak self] in
+          DispatchQueue.main.async {
+            guard let self, self.watching, self.tracking == generation else { return }
+            self.redraw()
+          }
+        }
+      } else {
+        derive()
       }
-    }
-    guard let value, let content = state.content else { return ZonePicture(height: 0) }
-    let contentWidth = PrOverviewPicture.contentWidth(width)
+    guard let value else { return ZonePicture(height: 0) }
     let language = value.language
     let head = cached(
       &head,
@@ -116,9 +136,7 @@ final class PrOverviewZone: EditorDiffLead {
       }
     }
     return PrOverviewPicture.compose(
-      head: head,
-      description: description(content.body, open: value.head.descriptionOpen, width: contentWidth),
-      status: status, threads: threads)
+      head: head, description: descriptionSection, status: status, threads: threads)
   }
 
   func zone(_ event: ZoneEvent) {
@@ -136,19 +154,11 @@ final class PrOverviewZone: EditorDiffLead {
     }
   }
 
-  /// 値（PR の中身がまだ無ければ nil）。説明の本文を段の列へ変換し終えていなければ、バックグラウンドで変換し始める（「説明を
-  /// 表示」を出すかは、変換した結果が空かで決まる）。
+  /// 値（PR の中身がまだ無ければ nil）。
   private func derive() -> PrOverviewValue? {
     guard let content = state.content else { return nil }
-    let description = panel.pullRequestDescription
     let body = content.body
-    if !body.isEmpty, !description.isConverted(body), converting != body {
-      converting = body
-      Task { [weak self] in
-        await description.convert(body)
-        self?.converting = nil
-      }
-    }
+    let isEmpty = isDescriptionEmpty(body)
     let placements = state.review == nil ? nil : state.placements
     return PrOverviewValue(
       head: PrOverviewValue.Head(
@@ -156,7 +166,7 @@ final class PrOverviewZone: EditorDiffLead {
         commitCount: content.commitCount, additions: content.additions,
         deletions: content.deletions, isDraft: content.isDraft, headRef: content.headRefName,
         baseRef: content.baseRefName, drift: panel.pullRequest.drift,
-        descriptionOpen: description.isEmpty(body) ? nil : panel.isDescriptionOpen),
+        descriptionOpen: isEmpty ? nil : panel.isDescriptionOpen),
       status: PrOverviewValue.Status(
         results: state.results, failed: state.resultsFailure != nil,
         checksOpen: panel.isChecksOpen),
@@ -167,11 +177,26 @@ final class PrOverviewZone: EditorDiffLead {
       language: language())
   }
 
+  private func isDescriptionEmpty(_ body: String) -> Bool {
+    body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || emptyDescriptionBody == body
+  }
+
   /// 開いている説明の本文の区分（組み終えるまでは、ほかの幅で組んだ本文か、書き換える前の本文を残し、無ければ nil）。
-  private func description(_ body: String, open: Bool?, width: CGFloat) -> PrOverviewPicture
-    .Section?
-  {
-    guard open == true else {
+  /// 開いて組み終えた結果が空だった本文は空と覚え、開閉状態も閉じた姿へ戻す。
+  private func resolveDescription(width: CGFloat) -> PrOverviewPicture.Section? {
+    guard let body = state.content?.body else {
+      lastDescription = nil
+      links = [:]
+      return nil
+    }
+    if let empty = emptyDescriptionBody, empty != body { emptyDescriptionBody = nil }
+    if isDescriptionEmpty(body) {
+      if panel.isDescriptionOpen { panel.isDescriptionOpen = false }
+      lastDescription = nil
+      links = [:]
+      return nil
+    }
+    guard panel.isDescriptionOpen else {
       lastDescription = nil
       links = [:]
       return nil
@@ -180,6 +205,13 @@ final class PrOverviewZone: EditorDiffLead {
       [(PrOverviewPicture.descriptionID, body)], suggestion: nil, width: width)[
         PrOverviewPicture.descriptionID]
     {
+      if composed.isEmpty {
+        emptyDescriptionBody = body
+        panel.isDescriptionOpen = false
+        lastDescription = nil
+        links = [:]
+        return nil
+      }
       lastDescription = composed
     }
     guard let shown = lastDescription else {
@@ -188,6 +220,11 @@ final class PrOverviewZone: EditorDiffLead {
     }
     links = shown.links
     return PrOverviewPicture.Section(layer: shown.layer, height: shown.height)
+  }
+
+  private func bodiesDidFinish() {
+    guard watching else { return }
+    redraw()
   }
 
   private func press(_ control: PrOverviewControl) {
