@@ -47,7 +47,7 @@ struct HarnessAdapterResolver: Sendable {
         firstNonMissingError = firstNonMissingError ?? .ioFailure(error.localizedDescription)
       }
     }
-    return .failure(firstNonMissingError ?? .adapterNotInstalled(.claude))
+    return .failure(firstNonMissingError ?? .noAdapterInstalled)
   }
 
   /// 子・孫の起動や休眠子の `session/resume` 再接続のたびに最新 `EffectiveSettings` を動的評価する。

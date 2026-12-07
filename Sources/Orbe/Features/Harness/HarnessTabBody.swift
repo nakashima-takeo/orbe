@@ -7,26 +7,41 @@ enum HarnessTabUnavailableReason: Equatable {
 }
 
 enum HarnessConnectFailure: Equatable, Sendable {
-  case adapterNotInstalled(HarnessAgentKind)
+  case adapterNotInstalled(HarnessAgentKind?)
   case other(String)
 
   var localizedMessage: String {
     switch self {
     case .adapterNotInstalled(let kind):
-      HarnessAdapterError.adapterNotInstalled(kind).localizedDescription
+      if let kind {
+        HarnessAdapterError.adapterNotInstalled(kind).localizedDescription
+      } else {
+        HarnessAdapterError.noAdapterInstalled.localizedDescription
+      }
     case .other(let message):
       message
     }
   }
 
   static func from(_ error: Error) -> Self {
-    if let adapterError = error as? HarnessAdapterError,
-      case .adapterNotInstalled(let kind) = adapterError
-    {
-      return .adapterNotInstalled(kind)
+    if let adapterError = error as? HarnessAdapterError {
+      switch adapterError {
+      case .adapterNotInstalled(let kind):
+        return .adapterNotInstalled(kind)
+      case .noAdapterInstalled:
+        return .adapterNotInstalled(nil)
+      default:
+        break
+      }
     }
     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    return .other(detail)
+    let capped = String(detail.unicodeScalars.prefix(HarnessTextSanitizer.maxToolTitleLimit * 16))
+    let cleaned = HarnessTextSanitizer.sanitizeOutput(capped)
+    let message =
+      HarnessTextSanitizer.sanitizeOptionalTitle(
+        cleaned, limit: HarnessTextSanitizer.maxToolTitleLimit)
+      ?? "接続に失敗しました。"
+    return .other(message)
   }
 }
 
@@ -126,15 +141,21 @@ final class HarnessTabBody {
     return pendingFirstInput
   }
 
-  /// 永続復元（`.dormant`）と GUI 新規起動（`.fresh`）の双方で遅延初期化を 1 回だけ起動する。
+  /// 永続復元（`.dormant`）タブの遅延 DB 再結合を 1 回だけ起動する。
   func materialize() {
-    guard let action = rebind else { return }
+    guard !isClosed, case .dormant = binding, let action = rebind else { return }
     rebind = nil
     MainActor.assumeIsolated { action(self) }
   }
 
   @MainActor
+  func isCurrentConnectTask(token: UInt64) -> Bool {
+    connectTaskToken == token
+  }
+
+  @MainActor
   func beginConnectTask(_ make: (UInt64) -> Task<Void, Never>) {
+    rebind = nil
     cancelResumeTask()
     connectTaskToken &+= 1
     let token = connectTaskToken
@@ -154,6 +175,7 @@ final class HarnessTabBody {
     failure: HarnessConnectFailure? = nil
   ) {
     guard !isClosed else { return }
+    rebind = nil
     binding = .saved(saved, failure: failure)
     syncConversationTitle(saved.title)
     if saved.cwd != cwd {
@@ -165,6 +187,7 @@ final class HarnessTabBody {
   @MainActor
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
+    rebind = nil
     removeCurrentObserver()
     binding = .live(hub)
     syncConversationTitle(hub.title)
@@ -226,6 +249,7 @@ final class HarnessTabBody {
   @MainActor
   func detachForClose() {
     isClosed = true
+    rebind = nil
     cancelResumeTask()
     removeCurrentObserver()
     pendingFocusInquirySessionId = nil

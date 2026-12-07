@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 独立 4 番目エージェント `harness` の GUI 起動導線（`availableGUIAgents`・`⌘⇧C`・タブ追加メニュー・
-/// `firstInput` 自動送信／失敗時保持／`retryHarnessConnect` 再送信・背景遅延 `materialize()`）、
+/// `firstInput` 自動送信／失敗時保持／`retryHarnessConnect` 再送信・背景即時起動）、
 /// `connectTaskToken` 世代保護、およびタブ右クリック「エージェント状態をリセット」の無効化を守る。
 ///
 /// 壊れると何が起きるか。`default-agent = "harness"` で `⌘⇧C` やタブ追加メニューが起動できない。
@@ -119,7 +119,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
   }
 
   /// アダプタ未導入時に `firstInput` が破棄されず保持され、`retryHarnessConnect` 成功時に送信されること、
-  /// および背景 WS への起動が選択時まで休眠保持し 1 回限り `materialize()` で起動・送信されることを検証する。
+  /// および背景 WS への新規起動が即起床・接続・`firstInput` 送信を開始し、後続選択で二重起動しないことを検証する。
   func testFirstInputHeldAcrossAdapterNotInstalledAndSentOnRetryAndBackgroundSelect() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-b", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
@@ -132,14 +132,14 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. アダプタ未導入で失敗 → .fresh(failure: .adapterNotInstalled(.claude)) かつ pendingFirstInput 保持。
+    // 1. 全種未導入で失敗 → .fresh(failure: .adapterNotInstalled(nil)) かつ pendingFirstInput 保持。
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say retry-input"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     pumpMain(
-      until: { body.connectFailure == .adapterNotInstalled(.claude) && !body.isConnecting },
-      "アダプタ未導入エラー着地")
+      until: { body.connectFailure == .adapterNotInstalled(nil) && !body.isConnecting },
+      "全種アダプタ未導入エラー着地")
     XCTAssertEqual(body.pendingFirstInput, "!say retry-input", "失敗時は firstInput を保持する")
 
     // 2. アダプタ設定後に retryHarnessConnect → 接続成功して保持済み firstInput が送信される。
@@ -156,26 +156,29 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("retry-input"))
     XCTAssertNil(body.pendingFirstInput)
 
-    // 3. 背景 WS への起動は選択まで未起動のまま pendingFirstInput を保持し、選択で 1 回だけ起動・送信。
+    // 3. 背景 WS への新規起動は選択を待たずに即起床・接続・firstInput 送信し、後続選択でも同一ハブを維持する。
     let bgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-delayed"))
+      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-immediate"))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
-    nextTurn()
-    XCTAssertFalse(bgTab.activated, "背景 WS へのハーネス起動は選択まで未起動")
-    XCTAssertFalse(bgBody.isConnecting)
-    XCTAssertEqual(bgBody.pendingFirstInput, "!say bg-delayed")
-
-    wc.switchWorkspace(to: 1)
+    XCTAssertTrue(bgTab.activated, "背景 WS へのハーネス新規起動は即座に activated になる")
+    XCTAssertEqual(wc.workspaces[1].dormantAgentCount(), 0, "新規起動タブは休眠計上に含めない")
     pumpMain(
       until: {
         guard case .live(let bgHub) = bgBody.binding else { return false }
         return Support.outcomeCount(in: bgHub) >= 1
       },
-      "背景 WS 選択で materialize され firstInput が送信される")
+      "背景 WS の新規起動が即接続され firstInput が送信される")
     guard case .live(let bgHub) = bgBody.binding else { return XCTFail(".live でない") }
-    XCTAssertTrue(Support.messages(in: bgHub, sessionId: "s1").contains("bg-delayed"))
+    XCTAssertTrue(Support.messages(in: bgHub, sessionId: "s1").contains("bg-immediate"))
     XCTAssertNil(bgBody.pendingFirstInput)
+
+    wc.switchWorkspace(to: 1)
+    nextTurn()
+    guard case .live(let afterSelectHub) = bgBody.binding else {
+      return XCTFail("選択後も .live が維持されるべき")
+    }
+    XCTAssertTrue(afterSelectHub === bgHub, "後続選択で二重起動・ハブ差し替えを起こさない")
   }
 
   /// `connectTaskToken` 世代保護により、キャンセル済み旧接続タスクが遅着終了しても
@@ -262,9 +265,8 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertEqual(harnessTab.agentState, "waiting", "ハーネスタブへの resetAgentState は no-op")
   }
 
-  /// 【バグ疑い・xfail】背景未選択の `.fresh(failure: nil)` タブへ `retryHarnessConnect` で `.live` 接続した後、
-  /// タブを選択して `materialize()` が走っても live ハブを破棄・再起動して失敗に落としてはならない。
-  /// 現状は `retryHarnessConnect` が `rebind` を消費せず、選択時に二重起動で `.conversationAlreadyOpen` 失敗になる。
+  /// 背景 WS への新規起動が即起床・`.live` 接続され、後続の選択と `.live` に対する `retryHarnessConnect`
+  /// のいずれでも二重起動やハブ破壊が起きないことを検証する。
   func testRetryHarnessConnectOnUnmaterializedFreshTabDoesNotRebindOnLaterSelect() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-retry-bug", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
@@ -285,26 +287,31 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
-
-    // 未選択のまま retryHarnessConnect で .live 接続させる（u12 アダプタ導入完了後の再試行経路）。
-    wc.retryHarnessConnect(for: bgTab)
+    XCTAssertTrue(bgTab.activated, "背景 WS 新規起動は即座に activated になる")
     pumpMain(
       until: {
         if case .live = bgBody.binding { return true }
         return false
       },
-      "背景タブが retryHarnessConnect で .live に到達")
+      "背景タブが新規起動直後に .live に到達")
+    guard case .live(let initialHub) = bgBody.binding else { return XCTFail(".live でない") }
 
-    // 後から背景 WS へ切り替えてタブを選択しても .live が維持されるべき。
-    wc.switchWorkspace(to: 1)
-    pumpMain(until: { !bgBody.isConnecting }, "選択後の接続タスク収束")
-
-    XCTExpectFailure(
-      "retryHarnessConnect が未消費 rebind を残すため、後続選択の materialize() で二重起動し .fresh(failure:) に落ちる"
-    ) {
-      guard case .live = bgBody.binding else {
-        return XCTFail("選択後も .live が維持されるべきだが \(bgBody.binding) に遷移した")
-      }
+    // .live 状態に対する retryHarnessConnect は no-op でハブを壊さない。
+    wc.retryHarnessConnect(for: bgTab)
+    nextTurn()
+    XCTAssertFalse(bgBody.isConnecting)
+    guard case .live(let afterRetryHub) = bgBody.binding else {
+      return XCTFail("retryHarnessConnect 後も .live が維持されるべきだが \(bgBody.binding) に遷移した")
     }
+    XCTAssertTrue(afterRetryHub === initialHub)
+
+    // 後から背景 WS へ切り替えてタブを選択しても二重起動せず同一 .live ハブが維持される。
+    wc.switchWorkspace(to: 1)
+    nextTurn()
+    XCTAssertFalse(bgBody.isConnecting)
+    guard case .live(let afterSelectHub) = bgBody.binding else {
+      return XCTFail("選択後も .live が維持されるべきだが \(bgBody.binding) に遷移した")
+    }
+    XCTAssertTrue(afterSelectHub === initialHub)
   }
 }

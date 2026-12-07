@@ -10,7 +10,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。利用者が `harness-default-agent` で固定した CLI が未導入のとき別の CLI が
 /// 黙って起動する。`agy` のみ導入済みの環境で事前設定なしに起動できない。管理導入物破損や `node` 欠落の原因が
-/// `.adapterNotInstalled(.claude)` で隠される。
+/// `.noAdapterInstalled` で隠される。
 extension HarnessAdapterResolverTests {
   private typealias AdapterSupport = HarnessAdapterTestSupport
 
@@ -47,9 +47,9 @@ extension HarnessAdapterResolverTests {
     let resolver = HarnessAdapterResolver(pathProvider: { binDir.path })
     let empty = EffectiveSettings(SettingsLayer())
 
-    // 1. 全種未導入 → .adapterNotInstalled(.claude)。
+    // 1. 全種未導入 → .noAdapterInstalled。
     if case .failure(let error) = resolver.resolveDefaultKind(settings: empty) {
-      XCTAssertEqual(error, .adapterNotInstalled(.claude))
+      XCTAssertEqual(error, .noAdapterInstalled)
     } else {
       XCTFail("全種未導入は失敗する")
     }

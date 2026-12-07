@@ -49,27 +49,30 @@ extension WindowController {
   }
 
   func place(_ tab: WorkspaceTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
+    let ws = workspaces[workspaceIndex]
     if selects {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
       if workspaceIndex == activeWorkspace {
         select(.tab(tab))
       } else if tab.isTerminal {
-        materializeOffscreen(tab, in: workspaces[workspaceIndex])
+        materializeOffscreen(tab, in: ws)
       } else {
+        mountTab(tab, in: ws)
         refreshChrome()
       }
     } else {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
       if tab.isTerminal {
         wakeUnselected(tab)
-      } else if workspaceIndex == activeWorkspace, workspaces[workspaceIndex].selectedTab === tab {
+      } else if workspaceIndex == activeWorkspace, ws.selectedTab === tab {
         renderSelection()
       } else {
+        mountTab(tab, in: ws)
         refreshChrome()
       }
     }
     scheduleSave()
-    return OpenedTab(tabId: tab.id, workspaceId: workspaces[workspaceIndex].id)
+    return OpenedTab(tabId: tab.id, workspaceId: ws.id)
   }
 
   /// `place` が足したばかりのタブの surface を、選ばずに起こす。

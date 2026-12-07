@@ -148,33 +148,35 @@ extension WindowController {
     body.binding = .saved(saved, failure: nil)
     let registry = harnessHubRegistry
     let customConnector = harnessResumeConnector
+    let defaultOptions = workspace.map { makeResumeHarnessOptions(for: $0) }
     body.beginConnectTask { token in
       Task { @MainActor [weak self, weak tab, weak workspace] in
         defer { tab?.harnessBody?.finishConnectTask(token: token) }
-        guard let self, let startTab = tab, let startWorkspace = workspace,
-          let currentBody = startTab.harnessBody, !Task.isCancelled, !currentBody.isClosed,
-          !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil
+        guard self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
         else { return }
         do {
           let hub: HarnessHub
           if let customConnector {
+            guard let startTab = tab, let startWorkspace = workspace else { return }
             hub = try await customConnector(saved, startTab, startWorkspace, registry)
           } else {
-            hub = try await self.defaultResumeHarness(
-              saved: saved, workspace: startWorkspace, registry: registry)
+            guard let defaultOptions else { return }
+            hub = try await Self.defaultResumeHarness(
+              saved: saved, options: defaultOptions, registry: registry)
           }
-          guard let attachedBody = startTab.harnessBody, !Task.isCancelled, !attachedBody.isClosed,
-            !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil,
-            hub.conversationId == attachedBody.conversationId.uuidString,
-            registry.activeHub(for: hub.conversationId) === hub
-          else {
+          let shouldAttach =
+            self?.canAttachHarnessHub(
+              hub, conversationId: saved.id, tab: tab, token: token) == true
+          guard shouldAttach, let attachedBody = tab?.harnessBody else {
             registry.beginShutdown(hub: hub)
             return
           }
           attachedBody.attachHub(hub)
         } catch {
-          if let failedBody = startTab.harnessBody, !Task.isCancelled, !failedBody.isClosed {
-            failedBody.binding = .saved(saved, failure: .from(error))
+          if Self.shouldRecordConnectFailure(
+            for: tab?.harnessBody, token: token, registry: registry)
+          {
+            tab?.harnessBody?.binding = .saved(saved, failure: .from(error))
           }
         }
       }

@@ -259,11 +259,11 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let id1 = UUID()
     let id2 = UUID()
     let id3 = UUID()
-    // 背景 WS への selects: true は休眠のまま保持する。
+    // 背景 WS への新規作成（place 経路）は即時 materialize する。
     let bgOpened = try XCTUnwrap(
       wc.openHarnessTab(workspaceIndex: 1, cwd: dir, conversationId: id1, selects: true))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
-    XCTAssertFalse(bgTab.activated, "背景 WS のハーネスタブは offscreen materialize しない")
+    XCTAssertTrue(bgTab.activated, "新規ハーネスタブは背景 WS でも即座に activated になる")
     XCTAssertTrue(wc.store.containsHarnessConversation(id1))
     XCTAssertTrue(wc.store.presentSessionIds.isEmpty, "presentSessionIds にハーネスを含めない")
 
