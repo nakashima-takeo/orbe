@@ -26,11 +26,10 @@ extension HarnessCatalogResolver {
         let cycles = cyclesByNode(for: targets, in: scc, edges: edges)
 
         for node in targets {
-          let cyclePath = cycles[node] ?? (scc.map(\.name) + [node.name])
-          let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
+          let cycle = cycles[node] ?? fallbackCycle(for: node, in: scc)
           let diagnostic = HarnessCatalogDiagnostic.error(
-            .roleCycle(cyclePath),
-            "allowed-roles に循環参照があります（\(formatted)）。")
+            .roleCycle(cycle.names),
+            "allowed-roles に循環参照があります（\(cycle.formatted)）。")
           switch node.source {
           case .repository:
             if case .evaluated(var entry) = repoRoles[node.name], entry.validity == .valid {
@@ -78,20 +77,22 @@ extension HarnessCatalogResolver {
           return entry.trustState == .untrusted && entry.validity == .valid
             && !excludedUntrusted.contains(node.name)
         }
-        let cycles = cyclesByNode(for: targets, in: scc, edges: edges)
+        let bfsTargets = targets.filter { node in
+          guard let entry = repoRoles[node.name]?.evaluated else { return false }
+          return entry.diagnostics.count < HarnessFileConfinement.Limits.maxEntryDiagnostics
+        }
+        let cycles = cyclesByNode(for: bfsTargets, in: scc, edges: edges)
 
         for node in targets {
           guard case .evaluated(var entry) = repoRoles[node.name],
             excludedUntrusted.insert(node.name).inserted
           else { continue }
           if entry.diagnostics.count < HarnessFileConfinement.Limits.maxEntryDiagnostics {
-            let cyclePath = cycles[node] ?? (scc.map(\.name) + [node.name])
-            let formatted = cyclePath.map(HarnessCatalogDiagnostic.safeLabel).joined(
-              separator: " → ")
+            let cycle = cycles[node] ?? fallbackCycle(for: node, in: scc)
             entry.diagnostics.append(
               .warning(
-                .potentialRoleCycle(cyclePath),
-                "信頼すると allowed-roles に循環参照が生じる可能性があります（\(formatted)）。"))
+                .potentialRoleCycle(cycle.names),
+                "信頼すると allowed-roles に循環参照が生じる可能性があります（\(cycle.formatted)）。"))
           }
           repoRoles[node.name] = .evaluated(entry)
           flaggedAny = true
@@ -235,63 +236,136 @@ extension HarnessCatalogResolver {
     }
   }
 
-  /// 合体 SCC の各対象ノードに対し、自身を含む最短単純閉路を `RoleNode` 単位で共有キャッシュして求める。
+  private struct FormattedCycle {
+    let names: [String]
+    let formatted: String
+  }
+
+  private struct CycleSearchWorkspace {
+    let scc: [RoleNode]
+    let indexOf: [RoleNode: Int]
+    let adj: [[Int]]
+    var seenGen: [Int]
+    var parent: [Int]
+    var queue: [Int]
+    var generation = 0
+    var byCanonicalKey: [[Int]: FormattedCycle] = [:]
+
+    init(scc: [RoleNode], edges: [RoleNode: [RoleNode]]) {
+      self.scc = scc
+      let count = scc.count
+      var indexOf: [RoleNode: Int] = [:]
+      indexOf.reserveCapacity(count)
+      for (idx, node) in scc.enumerated() {
+        indexOf[node] = idx
+      }
+      var adj = [[Int]](repeating: [], count: count)
+      for (idx, node) in scc.enumerated() {
+        if let neighbors = edges[node] {
+          adj[idx] = neighbors.compactMap { indexOf[$0] }
+        }
+      }
+      self.indexOf = indexOf
+      self.adj = adj
+      self.seenGen = [Int](repeating: 0, count: count)
+      self.parent = [Int](repeating: -1, count: count)
+      self.queue = [Int](repeating: 0, count: count)
+    }
+
+    mutating func shortestCycleRing(startingAt start: Int) -> [Int] {
+      generation += 1
+      let gen = generation
+      var head = 0
+      var tail = 0
+      for neighbor in adj[start] {
+        if neighbor == start { return [start] }
+        if seenGen[neighbor] != gen {
+          seenGen[neighbor] = gen
+          parent[neighbor] = start
+          queue[tail] = neighbor
+          tail += 1
+        }
+      }
+      while head < tail {
+        let current = queue[head]
+        head += 1
+        for neighbor in adj[current] {
+          if neighbor == start {
+            return reconstructRing(start: start, end: current)
+          }
+          if seenGen[neighbor] != gen {
+            seenGen[neighbor] = gen
+            parent[neighbor] = current
+            queue[tail] = neighbor
+            tail += 1
+          }
+        }
+      }
+      return [start]
+    }
+
+    mutating func formattedCycle(for ring: [Int]) -> FormattedCycle {
+      let key = Self.canonicalRotation(ring)
+      if let cached = byCanonicalKey[key] { return cached }
+      var names: [String] = []
+      names.reserveCapacity(ring.count + 1)
+      for idx in ring {
+        names.append(scc[idx].name)
+      }
+      names.append(scc[ring[0]].name)
+      let formatted = names.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
+      let entry = FormattedCycle(names: names, formatted: formatted)
+      byCanonicalKey[key] = entry
+      return entry
+    }
+
+    private func reconstructRing(start: Int, end: Int) -> [Int] {
+      var reversed: [Int] = [end]
+      var cursor = end
+      while cursor != start, parent[cursor] >= 0 {
+        cursor = parent[cursor]
+        reversed.append(cursor)
+      }
+      return reversed.reversed()
+    }
+
+    private static func canonicalRotation(_ ring: [Int]) -> [Int] {
+      guard ring.count > 1 else { return ring }
+      var minPos = 0
+      for pos in 1..<ring.count where ring[pos] < ring[minPos] {
+        minPos = pos
+      }
+      return minPos == 0 ? ring : Array(ring[minPos...]) + ring[..<minPos]
+    }
+  }
+
+  /// 各対象ノードに対し、SCC 誘導部分グラフ上の BFS で自身を含む最短単純閉路を求める。
+  /// 自己ループは事前除外済みのため長さ 2 閉路のみ対向ノードと共有し、同一閉路の表示文字列は最小回転キーで共有する。
   private static func cyclesByNode(
     for targets: [RoleNode], in scc: [RoleNode], edges: [RoleNode: [RoleNode]]
-  ) -> [RoleNode: [String]] {
-    let members = Set(scc)
-    var cache: [RoleNode: [String]] = [:]
-    for node in targets.sorted() where cache[node] == nil {
-      let cycleNodes = shortestCycle(startingAt: node, members: members, edges: edges)
-      let names = cycleNodes.map(\.name)
-      for covered in cycleNodes where cache[covered] == nil {
-        cache[covered] = names
-      }
-    }
-    return cache
-  }
-
-  /// 指定ノードを起点に BFS で自身へ戻る最短の単純閉路を決定的に抽出する。
-  private static func shortestCycle(
-    startingAt start: RoleNode, members: Set<RoleNode>, edges: [RoleNode: [RoleNode]]
-  ) -> [RoleNode] {
-    var parent: [RoleNode: RoleNode] = [:]
-    var queue: [RoleNode] = []
-    var head = 0
-
-    for neighbor in edges[start] ?? [] where members.contains(neighbor) {
-      if neighbor == start { return [start, start] }
-      if parent[neighbor] == nil {
-        parent[neighbor] = start
-        queue.append(neighbor)
-      }
-    }
-
-    while head < queue.count {
-      let current = queue[head]
-      head += 1
-      for neighbor in edges[current] ?? [] where members.contains(neighbor) {
-        if neighbor == start {
-          return reconstructCycle(start: start, end: current, parent: parent)
-        }
-        if parent[neighbor] == nil {
-          parent[neighbor] = current
-          queue.append(neighbor)
+  ) -> [RoleNode: FormattedCycle] {
+    guard !targets.isEmpty else { return [:] }
+    var workspace = CycleSearchWorkspace(scc: scc, edges: edges)
+    var result: [RoleNode: FormattedCycle] = [:]
+    result.reserveCapacity(targets.count)
+    for node in targets.sorted() where result[node] == nil {
+      guard let start = workspace.indexOf[node] else { continue }
+      let ring = workspace.shortestCycleRing(startingAt: start)
+      let cycle = workspace.formattedCycle(for: ring)
+      result[node] = cycle
+      if ring.count == 2 {
+        let partner = scc[ring[1]]
+        if result[partner] == nil {
+          result[partner] = cycle
         }
       }
     }
-    return [start, start]
+    return result
   }
 
-  private static func reconstructCycle(
-    start: RoleNode, end: RoleNode, parent: [RoleNode: RoleNode]
-  ) -> [RoleNode] {
-    var reversed: [RoleNode] = [end]
-    var cursor = end
-    while cursor != start, let prev = parent[cursor] {
-      reversed.append(prev)
-      cursor = prev
-    }
-    return Array(reversed.reversed()) + [start]
+  private static func fallbackCycle(for node: RoleNode, in scc: [RoleNode]) -> FormattedCycle {
+    let names = scc.map(\.name) + [node.name]
+    let formatted = names.map(HarnessCatalogDiagnostic.safeLabel).joined(separator: " → ")
+    return FormattedCycle(names: names, formatted: formatted)
   }
 }
