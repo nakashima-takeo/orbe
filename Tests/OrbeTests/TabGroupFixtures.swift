@@ -8,15 +8,41 @@ extension WorkspaceTab {
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
     let tab = WorkspaceTab(cwd: cwd, group: group)
-    group.view.add(terminal: tab.terminal)
-    group.view.show(terminal: tab.terminal)
+    group.view.add(face: tab.tabFace)
+    group.view.show(face: tab.tabFace)
     return tab
   }
 
-  /// 休眠のまま。端末は器に差さない（器に入るのは起きたタブの端末だけ）。
+  /// ハーネスタブをその連の器に差して見せる。
+  static func aloneHarness(
+    cwd: String,
+    conversationId: UUID = UUID(),
+    binding: HarnessTabBinding = .fresh,
+    explicitTitle: String? = nil,
+    conversationTitle: String? = nil,
+    editorSurfaces: EditorSurfaces = .shared
+  ) -> WorkspaceTab {
+    let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
+    let tab = WorkspaceTab(
+      harnessConversationId: conversationId,
+      cwd: cwd,
+      group: group,
+      binding: binding,
+      explicitTitle: explicitTitle,
+      conversationTitle: conversationTitle
+    )
+    group.view.add(face: tab.tabFace)
+    group.view.show(face: tab.tabFace)
+    return tab
+  }
+
+  /// 休眠のまま。端末は器に差さない（器に入るのは起きたタブの面だけ）。
   static func alone(restoring state: TabState, resumeSpawn: @escaping ResumeSpawn) -> WorkspaceTab {
     WorkspaceTab(
-      restoring: state, group: TabGroup(key: GitWorktreeRoot.root(of: state.cwd)),
+      restoringTerminalCwd: state.cwd,
+      agent: state.agent,
+      explicitTitle: state.explicitTitle,
+      group: TabGroup(key: GitWorktreeRoot.root(of: state.cwd)),
       resumeSpawn: resumeSpawn)
   }
 }

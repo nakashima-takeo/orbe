@@ -70,8 +70,8 @@ extension SurfaceMouseHandoffTests {
 
     let tab0 = wc.current.tabs[0]
     let tab1 = wc.current.tabs[1]
-    let surface0 = tab0.surface
-    let surface1 = tab1.surface
+    let surface0 = tab0.surface!
+    let surface1 = tab1.surface!
     // tab1 も一度表示して実 surface を生成させたうえで tab0 へ戻し、生きた裏タブ（surfacePtr != nil）にする。
     wc.select(.tab(tab1), inWorkspaceAt: 0)
     window.contentView?.layoutSubtreeIfNeeded()

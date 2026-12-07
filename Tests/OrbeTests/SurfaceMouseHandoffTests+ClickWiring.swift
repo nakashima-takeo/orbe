@@ -101,7 +101,7 @@ extension SurfaceMouseHandoffTests {
       command: "/usr/bin/python3 \(scriptURL.path) \(url.absoluteString)"
     ).get()
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    let surface = tab.surface
+    let surface = tab.surface!
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(

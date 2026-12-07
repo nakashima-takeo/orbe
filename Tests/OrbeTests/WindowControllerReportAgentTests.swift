@@ -107,7 +107,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     let (wc, tab) = try makeControllerAndTab()
 
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
-    let first = try XCTUnwrap(tab.agentReport?.stateChangedAt)
+    let first = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
 
     // 同値の連続報告（working→working）では動かない。
     wc.controlReportAgent(
@@ -115,7 +115,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "working", sessionId: nil,
         message: AgentMessage(text: "m")))
-    XCTAssertEqual(tab.agentReport?.stateChangedAt, first, "同値報告で stateChangedAt は動かない")
+    XCTAssertEqual(
+      tab.terminalBody!.agentReport?.stateChangedAt, first, "同値報告で stateChangedAt は動かない")
 
     // 実変化（working→waiting）で動く。
     wc.controlReportAgent(
@@ -123,12 +124,13 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
-    let second = try XCTUnwrap(tab.agentReport?.stateChangedAt)
+    let second = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
     XCTAssertNotEqual(second, first, "実変化で stateChangedAt が更新される")
 
     // 実変化を挟んだ後の同値報告（waiting→waiting）でも動かない＝打刻が drift しない。
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(tab.agentReport?.stateChangedAt, second, "実変化後の同値報告でも stateChangedAt は動かない")
+    XCTAssertEqual(
+      tab.terminalBody!.agentReport?.stateChangedAt, second, "実変化後の同値報告でも stateChangedAt は動かない")
   }
 
   /// waiting / done への実変化だけが一過性イベント（メニューバー②）を立て、通知音を鳴らす。
@@ -245,10 +247,10 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
     // 非 nil で拾う——Optional のまま比べると、report が打刻しなくなった退行が nil == nil で
     // 素通りして、このテストが名乗る契約が黙って検証されなくなる。
-    let at = try XCTUnwrap(tab.agentReport?.stateChangedAt)
+    let at = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
     wc.current.tabs[0].consumeDoneState()
     XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(tab.agentReport?.stateChangedAt, at)
-    XCTAssertEqual(tab.agentReport?.message?.text, "d")
+    XCTAssertEqual(tab.terminalBody!.agentReport?.stateChangedAt, at)
+    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "d")
   }
 }

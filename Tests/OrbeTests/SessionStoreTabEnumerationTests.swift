@@ -11,9 +11,10 @@ final class SessionStoreTabEnumerationTests: OrbeTestCase {
   func testPresentSessionIdsSpanLiveAndDormantTabsOfEveryWorkspace() {
     let live = Workspace(name: "live", rootPath: "/tmp")
     let liveTab = WorkspaceTab.alone(cwd: "/tmp")
-    liveTab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "l-1"))
+    liveTab.terminalBody!.applyReport(
+      AgentHookReport(agent: "claude", state: "idle", sessionId: "l-1"))
     let unnamed = WorkspaceTab.alone(cwd: "/tmp")
-    unnamed.applyReport(AgentHookReport(agent: "claude", state: "idle"))
+    unnamed.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle"))
     live.tabs = [liveTab, unnamed, WorkspaceTab.alone(cwd: "/tmp")]
     let dormant = Workspace(name: "dormant", rootPath: "/tmp")
     dormant.tabs = [

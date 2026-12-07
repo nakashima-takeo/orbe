@@ -26,7 +26,7 @@ extension WorkspacePersistenceTests {
   func testUnreadableEditorDropsOnlyThatGroup() throws {
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"w","rootPath":"/","activeTab":0,"tabs":[{"cwd":"/a"}],"groups":[\
+      {"name":"w","rootPath":"/","activeTab":0,"tabs":[{"kind":"terminal","cwd":"/a"}],"groups":[\
       {"root":"/a","editor":"garbage"},\
       {"root":"/b","editor":{"open":["/b/x"]}},\
       {"root":"/c","editor":{"open":[],"active":""}},\
@@ -54,16 +54,24 @@ extension WorkspacePersistenceTests {
       EditorState(documents: .init(open: ["/f/x", "/f/y"], active: "/f/x", preview: "/f/y")))
   }
 
-  /// 全フィールドを非既定にした TabState・GroupState は、全キーが JSON に現れ、往復で等しい。
+  /// 全フィールドを非既定にした TabState（terminal / harness 和集合）・GroupState は、全キーが JSON に現れ、往復で等しい。
   func testEveryCodingKeyRoundTrips() throws {
-    let tab = TabState(
+    let terminalTab = TabState.terminal(
       cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "t")
-    let tabData = try JSONEncoder().encode(tab)
-    let tabObject = try XCTUnwrap(JSONSerialization.jsonObject(with: tabData) as? [String: Any])
-    for key in TabState.CodingKeys.allCases {
-      XCTAssertNotNil(tabObject[key.rawValue], "\(key) が encode に現れない")
-    }
-    XCTAssertEqual(try JSONDecoder().decode(TabState.self, from: tabData), tab)
+    let harnessTab = TabState.harness(
+      cwd: "/w", conversationId: UUID(), explicitTitle: "h")
+    let terminalData = try JSONEncoder().encode(terminalTab)
+    let harnessData = try JSONEncoder().encode(harnessTab)
+    let terminalObject = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: terminalData) as? [String: Any])
+    let harnessObject = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: harnessData) as? [String: Any])
+    XCTAssertNil(terminalObject[TabState.CodingKeys.conversationId.rawValue])
+    XCTAssertNil(harnessObject[TabState.CodingKeys.agent.rawValue])
+    let encodedKeys = Set(terminalObject.keys).union(harnessObject.keys)
+    XCTAssertEqual(encodedKeys, Set(TabState.CodingKeys.allCases.map(\.rawValue)))
+    XCTAssertEqual(try JSONDecoder().decode(TabState.self, from: terminalData), terminalTab)
+    XCTAssertEqual(try JSONDecoder().decode(TabState.self, from: harnessData), harnessTab)
 
     let group = GroupState(
       root: "/w",
@@ -96,7 +104,7 @@ extension WorkspacePersistenceTests {
     let search = #"{"pattern":"needle","isRegex":true}"#
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"w","rootPath":"/","activeTab":0,"tabs":[{"cwd":"/a"}],"groups":[\
+      {"name":"w","rootPath":"/","activeTab":0,"tabs":[{"kind":"terminal","cwd":"/a"}],"groups":[\
       {"root":"/a","editor":{"search":\(search)}},\
       {"root":"/b","editor":{"open":"garbage","search":\(search)}},\
       {"root":"/c","editor":{"open":["/c/x"],"active":"/c/x","search":"garbage"}}]}]}

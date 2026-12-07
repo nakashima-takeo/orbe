@@ -94,9 +94,9 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(
       captured, AgentSession(command: "claude", sessionId: "abc-123"),
       "消費時に resumeSpawn へ解決を依頼する")
-    XCTAssertEqual(tab.surface.initialCommand, "claude --resume abc-123", "解決した起動指示が spawn に効く")
-    XCTAssertEqual(tab.surface.initialEnv["PATH"], "/usr/bin")
-    XCTAssertEqual(tab.surface.initialEnv["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
+    XCTAssertEqual(tab.surface!.initialCommand, "claude --resume abc-123", "解決した起動指示が spawn に効く")
+    XCTAssertEqual(tab.surface!.initialEnv["PATH"], "/usr/bin")
+    XCTAssertEqual(tab.surface!.initialEnv["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
     XCTAssertEqual(tab.tabState(), state, "消費後の tabState も agent セッションを保つ（冪等）")
   }
 
@@ -109,8 +109,8 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(tab.tabState(), state, "休眠のあいだセッション記録は保持される")
 
     tab.recordMaterializationStarted()
-    XCTAssertEqual(tab.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
-    XCTAssertNil(tab.surface.initialCommand)
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
+    XCTAssertNil(tab.surface!.initialCommand)
     XCTAssertEqual(
       tab.tabState(), TabState(cwd: "/w", agent: nil, explicitTitle: nil),
       "素シェル化後の tabState に agent は付かない")
@@ -124,7 +124,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
       {"name":"default","rootPath":"/r","activeTab":0,"tabs":[\
-      {"cwd":"/r/a","agent":{"command":"claude"}}]}]}
+      {"kind":"terminal","cwd":"/r/a","agent":{"command":"claude"}}]}]}
       """
     try Data(json.utf8).write(to: tmp)
 
@@ -149,7 +149,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     let live = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(live, "working", command: "claude")
     XCTAssertEqual(
-      live.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
+      live.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
       "前提: 報告が sessionId を運ぶ前の稼働")
     XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
   }

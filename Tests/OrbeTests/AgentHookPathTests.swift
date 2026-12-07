@@ -89,7 +89,8 @@ final class AgentHookPathTests: OrbeTestCase {
       "hook の報告が、シムが返った時点でタブ \(tab.id) に届いていない（シムは \(took) 秒で返った）。"
         + "これが待たずに成り立たなくなれば、testHookOutsideOrbeTabLeavesTabStateUntouched の確かめる時点も成り立たない")
     XCTAssertEqual(
-      tab.agentSlot.session?.sessionId, "s-1", "stdin の session_id が resume 鍵としてタブまで届く")
+      tab.terminalBody!.agentSlot.session?.sessionId, "s-1",
+      "stdin の session_id が resume 鍵としてタブまで届く")
   }
 
   /// タブの中の agent が起こした hook の報告だけが、会話へ貼ってよい前面を覚えさせる。同じタブを名乗っても、タブの
@@ -104,12 +105,12 @@ final class AgentHookPathTests: OrbeTestCase {
     let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
 
     XCTAssertTrue(
-      waitUntil(5) { tab.acceptsConversationInput },
+      waitUntil(5) { tab.terminalBody!.acceptsConversationInput },
       "タブの前面の hook の報告で貼ってよくならない（agentState=\(tab.agentState ?? "nil")）")
 
     runShim(shim, env: tabEnv(tab), state: "idle", stdin: "{}")
     XCTAssertTrue(
-      waitUntil(5) { !tab.acceptsConversationInput }, "タブの外から来た報告で前面を覚えたまま")
+      waitUntil(5) { !tab.terminalBody!.acceptsConversationInput }, "タブの外から来た報告で前面を覚えたまま")
   }
 
   /// タブの端末で動く codex（デーモンを使わない codex）が実行した hook は、そのタブに状態とセッション ID を付ける。codex と
@@ -143,7 +144,8 @@ final class AgentHookPathTests: OrbeTestCase {
         waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "working" },
         "\(shape): タブ上の codex が実行した hook の報告がそのタブに届かない（agentState=\(tab.agentState ?? "nil")）")
       XCTAssertEqual(
-        tab.agentSlot.session, AgentSession(command: "codex", sessionId: "s-\(index)"), shape)
+        tab.terminalBody!.agentSlot.session,
+        AgentSession(command: "codex", sessionId: "s-\(index)"), shape)
     }
   }
 

@@ -61,7 +61,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(
       wc.window.firstResponder === tab.group.view.editor, "エディター pane が first responder")
     settle(tab)
-    XCTAssertTrue(tab.terminal.isHiddenOrHasHiddenAncestor, "開き終われば下の端末を見せない")
+    XCTAssertTrue(tab.terminal!.isHiddenOrHasHiddenAncestor, "開き終われば下の端末を見せない")
 
     wc.handleWindowCommand(.toggleEditorFace)
     XCTAssertFalse(tab.group.view.isEditorOpen)
@@ -75,23 +75,23 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
     layout(wc)
-    let size = tab.surface.bounds.size
+    let size = tab.surface!.bounds.size
     XCTAssertGreaterThan(size.width, 0, "前提: 端末が実サイズを持つ")
 
     wc.handleWindowCommand(.toggleEditorFace)
     settle(tab)
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, size, "開いても変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, size, "開いても変わらない")
 
     wc.window.setContentSize(NSSize(width: 1000, height: 600))
     layout(wc)
     let content = wc.model.content.bounds.size
-    XCTAssertEqual(tab.surface.bounds.size, content, "覆われている間も窓の resize に追従する")
+    XCTAssertEqual(tab.surface!.bounds.size, content, "覆われている間も窓の resize に追従する")
 
     wc.handleWindowCommand(.toggleEditorFace)
     settle(tab)
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, content, "閉じても変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, content, "閉じても変わらない")
   }
 
   // MARK: - タブを選ぶとエディターは閉じる
@@ -210,8 +210,8 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.showInEditor(b)
 
     XCTAssertTrue(b.group.view.isEditorOpen, "前提: エディターのまま")
-    XCTAssertTrue(b.surface.wantsRendering, "覆われたまま見せ始めた端末が描く")
-    XCTAssertFalse(a.surface.wantsRendering, "見せなくなった端末は止まる")
+    XCTAssertTrue(b.surface!.wantsRendering, "覆われたまま見せ始めた端末が描く")
+    XCTAssertFalse(a.surface!.wantsRendering, "見せなくなった端末は止まる")
   }
 
   // MARK: - 開閉は保存しない
@@ -223,7 +223,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let root = GitWorktreeRoot.root(of: TestScratch.caseDir.path)
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"main","rootPath":"/tmp","activeTab":0,"tabs":[{"cwd":"\(TestScratch.caseDir.path)"}],\
+      {"name":"main","rootPath":"/tmp","activeTab":0,"tabs":[{"kind":"terminal","cwd":"\(TestScratch.caseDir.path)"}],\
       "groups":[{"root":"\(root)","faces":{"editorRatio":0.5,"focus":"editor"},\
       "editor":{"open":["\(file.path)"],"active":"\(file.path)"}}]}]}
       """

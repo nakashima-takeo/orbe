@@ -64,7 +64,7 @@ extension EditorDiffTests {
     let diff = try XCTUnwrap(pane.diff)
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "窓に載って並列")
 
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     resize(window, width: 900)
     tab.group.view.show(.editor, animated: false)
     pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "見えてインライン")

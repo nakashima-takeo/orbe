@@ -87,7 +87,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
   private func waitForScreen(_ tab: WorkspaceTab, contains needle: String) -> String {
     var text = ""
     let seen = waitUntil(ControlProcess.tabSettleTimeout) {
-      text = tab.surface.controlReadText(scrollback: true) ?? ""
+      text = tab.surface!.controlReadText(scrollback: true) ?? ""
       return text.contains(needle)
     }
     XCTAssertTrue(seen, "タブに \"\(needle)\" が出ない: \(text)")
@@ -128,7 +128,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
           reporterGroup: foregroundReporter(dump.tab)))
       XCTAssertNil(deliver(wc, id))
 
-      dump.tab.surface.controlSendText("x")
+      dump.tab.surface!.controlSendText("x")
       XCTAssertEqual(dump.next(), TtyDumpTab.hex("x"), "\(state): 目印より先に何も届いていない")
       XCTAssertNotNil(resolution(wc, id), "\(state): 起きたことは残る（もう一度 ⌘↵ を押せる）")
     }
@@ -138,13 +138,13 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "idle", sessionId: "s-1",
         reporterGroup: foregroundReporter(dump.tab)))
-    let group = try XCTUnwrap(dump.tab.surface.foregroundProcessGroup)
+    let group = try XCTUnwrap(dump.tab.surface!.foregroundProcessGroup)
     kill(-group, SIGSTOP)
     XCTAssertTrue(waitUntil { !ProcessGroup.isRunning(group) }, "前提: 止まる")
     XCTAssertNil(deliver(wc, id))
     kill(-group, SIGCONT)
 
-    dump.tab.surface.controlSendText("x")
+    dump.tab.surface!.controlSendText("x")
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("x"), "止まっている間に何も届いていない")
     XCTAssertNotNil(resolution(wc, id), "起きたことは残る")
   }
@@ -170,7 +170,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
         cwd: dir, agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil)
     ])
     let dormant = try XCTUnwrap(try conversationTabs(wc).first)
-    XCTAssertTrue(dormant.isDormant, "前提: 会話のタブは休眠のまま")
+    XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 会話のタブは休眠のまま")
     let id = try resolved(wc, directory: dir, output: "LGTM")
 
     XCTAssertNil(deliver(wc, id))

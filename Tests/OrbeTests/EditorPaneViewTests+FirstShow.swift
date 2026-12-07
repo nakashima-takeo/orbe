@@ -13,7 +13,7 @@ extension EditorPaneViewTests {
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 600)
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     tab.group.view.layoutSubtreeIfNeeded()
     let document = try tab.group.editor.open(try caseFile("h.swift", "let a = 1\n"), as: .pinned)
     XCTAssertTrue(tab.group.view.editor.isHiddenOrHasHiddenAncestor, "前提: エディター面は閉じている")

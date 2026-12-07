@@ -77,7 +77,7 @@ final class WindowControllerBrowserTests: OrbeTestCase {
     window.isKey = true
     let tab = try XCTUnwrap(wc.activeTab)
     layout(wc)
-    let terminalSize = tab.surface.bounds.size
+    let terminalSize = tab.surface!.bounds.size
     XCTAssertGreaterThan(terminalSize.width, 0, "前提: 端末が実サイズを持つ")
     XCTAssertNil(wc.browserView.webView, "起動直後は WKWebView を作らない")
 
@@ -86,15 +86,15 @@ final class WindowControllerBrowserTests: OrbeTestCase {
     XCTAssertEqual(wc.browserMode, .sheet)
     XCTAssertTrue(wc.browserView.focusIsInside, "開くとブラウザへ焦点が移る")
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, terminalSize, "右シート表示で端末寸法が変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, terminalSize, "右シート表示で端末寸法が変わらない")
 
     wc.browserView.setSheetRatio(0.72)
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, terminalSize, "幅変更で端末寸法が変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, terminalSize, "幅変更で端末寸法が変わらない")
 
     wc.setBrowserMode(.full, animated: false)
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, terminalSize, "全面切替で端末寸法が変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, terminalSize, "全面切替で端末寸法が変わらない")
     XCTAssertEqual(wc.browserView.sheetRatio, 0.72, accuracy: 0.001, "全面切替で比率が巻き戻らない")
     wc.setBrowserMode(.sheet, animated: false)
     XCTAssertEqual(wc.browserView.sheetRatio, 0.72, accuracy: 0.001, "右シート復帰後も設定比率を保つ")
@@ -111,7 +111,7 @@ final class WindowControllerBrowserTests: OrbeTestCase {
     XCTAssertFalse(wc.browserView.isEditingURL)
     XCTAssertTrue(wc.window.firstResponder === tab.surface, "閉じると端末へ焦点が戻る")
     layout(wc)
-    XCTAssertEqual(tab.surface.bounds.size, terminalSize, "閉じても端末寸法が変わらない")
+    XCTAssertEqual(tab.surface!.bounds.size, terminalSize, "閉じても端末寸法が変わらない")
 
     // 0 タブ（空状態）でも ⌘B が開閉できる。
     wc.closeTab(tab, origin: .gesture)

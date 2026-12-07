@@ -24,16 +24,16 @@ final class WorkspaceActivationTests: OrbeTestCase {
       resumeSpawn: { _, _ in (command: "claude --resume resume-1", env: ["PROBE": "1"]) })
 
     XCTAssertFalse(tab.activated)
-    XCTAssertTrue(tab.isDormant)
+    XCTAssertTrue(tab.terminalBody!.isDormant)
     XCTAssertEqual(
-      tab.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
+      tab.terminalBody!.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
       "復元チケットは同一性ごと凍結され、消費まで resume を解決しない")
 
     tab.recordMaterializationStarted()
     XCTAssertTrue(tab.activated)
-    XCTAssertFalse(tab.isDormant)
+    XCTAssertFalse(tab.terminalBody!.isDormant)
     XCTAssertEqual(
-      tab.agentSlot,
+      tab.terminalBody!.agentSlot,
       .live(session: AgentSession(command: "claude", sessionId: "resume-1"), report: nil),
       "消費で同一性を引き継いで live 化する（報告はまだ無い）")
   }
@@ -42,8 +42,8 @@ final class WorkspaceActivationTests: OrbeTestCase {
     let restoredPlain = WorkspaceTab.alone(
       restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
     let new = WorkspaceTab.alone(cwd: "/tmp")
-    XCTAssertFalse(restoredPlain.isDormant)
-    XCTAssertFalse(new.isDormant)
+    XCTAssertFalse(restoredPlain.terminalBody!.isDormant)
+    XCTAssertFalse(new.terminalBody!.isDormant)
   }
 
   func testRecordMaterializationValidatesOwnershipAndIsIdempotent() {
@@ -61,9 +61,9 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertTrue(store.recordMaterialization(of: target, in: owned))
     XCTAssertTrue(target.activated)
     XCTAssertTrue(owned.activated)
-    XCTAssertFalse(target.isDormant)
+    XCTAssertFalse(target.terminalBody!.isDormant)
     XCTAssertFalse(sibling.activated)
-    XCTAssertTrue(sibling.isDormant)
+    XCTAssertTrue(sibling.terminalBody!.isDormant)
     XCTAssertEqual(owned.selectedTabIndex, 1)
     XCTAssertEqual(owned.lastUsedAt, Date(timeIntervalSinceReferenceDate: 123))
 
@@ -76,8 +76,8 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertFalse(store.recordMaterialization(of: outsideTab, in: outside), "store 外は変更しない")
     XCTAssertFalse(foreignTab.activated)
     XCTAssertFalse(outsideTab.activated)
-    XCTAssertTrue(foreignTab.isDormant)
-    XCTAssertTrue(outsideTab.isDormant)
+    XCTAssertTrue(foreignTab.terminalBody!.isDormant)
+    XCTAssertTrue(outsideTab.terminalBody!.isDormant)
   }
 
   func testSelectionAndWorkspaceUseDoNotMaterializeTabs() throws {
@@ -109,7 +109,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
 
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()
-    XCTAssertFalse(liveA.isDormant)
+    XCTAssertFalse(liveA.terminalBody!.isDormant)
     XCTAssertEqual(ws.dormantAgentCount(), 1)
     XCTAssertEqual(ws.agentCounts(), [:], "hook 報告前は live 状態も 0")
 

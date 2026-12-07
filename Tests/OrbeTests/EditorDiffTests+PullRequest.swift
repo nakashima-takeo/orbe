@@ -216,7 +216,7 @@ extension EditorDiffTests {
     pumpMain(until: { self.text(diff.newRevision) == pushed }, "出し直すと読み直し、新しい両端になる")
     XCTAssertEqual(reply.requests, 2)
 
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     tab.group.view.layoutSubtreeIfNeeded()
     state.reload()
     XCTAssertEqual(reply.requests, 2, "エディターを閉じている間は読まない")

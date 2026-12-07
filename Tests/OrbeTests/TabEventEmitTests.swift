@@ -45,7 +45,7 @@ final class TabEventEmitTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
 
-    tab.surface.title = "vim"
+    tab.surface!.title = "vim"
 
     let first = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(first["kind"] as? String, "title")
@@ -53,10 +53,10 @@ final class TabEventEmitTests: OrbeTestCase {
     XCTAssertEqual(first["value"] as? String, "vim")
 
     _ = armWait(id: 2, kind: "title", tabId: tab.id)
-    tab.surface.title = "vim"
+    tab.surface!.title = "vim"
     w.barrier()  // barrier が先に返る＝同値の再代入はイベントを出していない
 
-    tab.surface.title = "zsh"
+    tab.surface!.title = "zsh"
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "zsh", "実変化では張った待機が起きる")
   }
 
@@ -65,7 +65,7 @@ final class TabEventEmitTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "pwd", tabId: tab.id)
 
-    tab.surface.currentPwd = "/work"
+    tab.surface!.currentPwd = "/work"
 
     let first = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(first["kind"] as? String, "pwd")
@@ -73,10 +73,10 @@ final class TabEventEmitTests: OrbeTestCase {
     XCTAssertEqual(first["value"] as? String, "/work")
 
     _ = armWait(id: 2, kind: "pwd", tabId: tab.id)
-    tab.surface.currentPwd = "/work"
+    tab.surface!.currentPwd = "/work"
     w.barrier()
 
-    tab.surface.currentPwd = "/work/api"
+    tab.surface!.currentPwd = "/work/api"
     XCTAssertEqual(
       event(w.nextResponse())?["value"] as? String, "/work/api", "実変化では張った待機が起きる")
   }

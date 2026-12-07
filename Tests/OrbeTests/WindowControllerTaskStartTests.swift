@@ -115,7 +115,7 @@ final class WindowControllerTaskStartTests: OrbeTestCase {
       try XCTUnwrap(wc.workspaces.first { $0.id == homeWorkspace }).tabs.contains {
         $0 === opened
       }, "Home に開く")
-    let command = try XCTUnwrap(opened.surface.initialCommand)
+    let command = try XCTUnwrap(opened.surface!.initialCommand)
     for part in ["見積もりを 山田さん/経理 に送る", "急ぎで"] {
       XCTAssertTrue(command.contains(part), "最初の入力に \(part): \(command)")
     }

@@ -63,7 +63,8 @@ extension TerminalTabTests {
     tab.consumeDoneState()
 
     XCTAssertEqual(tab.agentState, "idle", "done は idle(休止)へ")
-    XCTAssertEqual(tab.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
+    XCTAssertEqual(
+      tab.terminalBody!.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
   }
 
   // MARK: - resetAgentState（タブのコンテキストメニューによるリセット）
@@ -91,9 +92,11 @@ extension TerminalTabTests {
     tab.resetAgentState()
 
     XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(tab.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
-    XCTAssertEqual(tab.agentSlot.report?.message, question, "文言は保持")
-    XCTAssertEqual(tab.agentSlot.report?.stateChangedAt, reportedAt, "報告以外の書き戻しは打刻を進めない")
+    XCTAssertEqual(
+      tab.terminalBody!.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.report?.message, question, "文言は保持")
+    XCTAssertEqual(
+      tab.terminalBody!.agentSlot.report?.stateChangedAt, reportedAt, "報告以外の書き戻しは打刻を進めない")
   }
 
   func testResetLeavesSlotsWithoutAReportedStateUntouched() {
@@ -105,9 +108,9 @@ extension TerminalTabTests {
       liveUnreportedTab(session: ticket),
     ]
     for tab in tabs {
-      let slot = tab.agentSlot
+      let slot = tab.terminalBody!.agentSlot
       tab.resetAgentState()
-      XCTAssertEqual(tab.agentSlot, slot, "素のシェル / 未消費チケット / 報告前の live には何も生やさない")
+      XCTAssertEqual(tab.terminalBody!.agentSlot, slot, "素のシェル / 未消費チケット / 報告前の live には何も生やさない")
     }
   }
 
@@ -121,6 +124,7 @@ extension TerminalTabTests {
     tab.resetAgentState()
 
     XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(tab.agentSlot.report?.stateChangedAt, reportedAt, "打刻も動かない＝何も起きていない")
+    XCTAssertEqual(
+      tab.terminalBody!.agentSlot.report?.stateChangedAt, reportedAt, "打刻も動かない＝何も起きていない")
   }
 }

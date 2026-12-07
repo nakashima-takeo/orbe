@@ -33,7 +33,7 @@ final class SessionStoreCwdTests: OrbeTestCase {
   /// OSC 7 の報告があればそちらが勝つ（`WorkspaceTab.cwd` の定義）。
   func testReportedPwdWinsOverInitialCwd() {
     let tab = WorkspaceTab.alone(cwd: "/tmp/tab-cwd")
-    tab.surface.currentPwd = "/tmp/reported"
+    tab.surface!.currentPwd = "/tmp/reported"
     let store = makeStore(rootPath: "/tmp/ws-root", tabs: [tab])
     XCTAssertEqual(store.newTabCwd(inWorkspaceAt: 0), "/tmp/reported")
   }
@@ -53,7 +53,7 @@ final class SessionStoreCwdTests: OrbeTestCase {
     background.selection = .tab(background.tabs[0])
     let active = Workspace(name: "active", rootPath: "/tmp/ws-root")
     let viewed = WorkspaceTab.alone(cwd: "/tmp/viewed")
-    viewed.surface.currentPwd = "/tmp/viewed/reported"
+    viewed.surface!.currentPwd = "/tmp/viewed/reported"
     active.tabs = [WorkspaceTab.alone(cwd: "/tmp/other"), viewed]
     active.selection = .tab(active.tabs[1])
     let store = SessionStore(workspaces: [background, active], activeWorkspace: 1)

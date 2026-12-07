@@ -63,9 +63,9 @@ extension TabGroupTests {
     window.contentView = tab.group.view
     window.makeFirstResponder(tab.surface)
 
-    tab.surface.keyDown(with: .key("f"))
+    tab.surface!.keyDown(with: .key("f"))
 
-    XCTAssertNotNil(tab.surface.searchBar)
+    XCTAssertNotNil(tab.surface!.searchBar)
     XCTAssertNil(tab.group.view.editor.findField.model)
   }
 

@@ -107,8 +107,8 @@ private final class ScmPlainScene {
       key: GitWorktreeRoot.root(of: directory.path),
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
     tab = WorkspaceTab(cwd: directory.path, group: group)
-    group.view.add(terminal: tab.terminal)
-    group.view.show(terminal: tab.terminal)
+    group.view.add(face: tab.tabFace)
+    group.view.show(face: tab.tabFace)
     group.editor.selectScreen(.changes)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640), styleMask: [.borderless],

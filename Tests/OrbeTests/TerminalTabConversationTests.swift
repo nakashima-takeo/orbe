@@ -21,9 +21,9 @@ final class TerminalTabConversationTests: OrbeTestCase {
         return ("codex resume s-1", [:])
       })
 
-    tab.addWakeInput("レビューが付いた")
+    tab.terminalBody!.addWakeInput("レビューが付いた")
     tab.recordMaterializationStarted()
-    tab.addWakeInput("起きた後の入力")
+    tab.terminalBody!.addWakeInput("起きた後の入力")
     tab.recordMaterializationStarted()
 
     XCTAssertEqual(inputs, ["レビューが付いた"], "起こすときに 1 度だけ添える")
@@ -36,25 +36,25 @@ final class TerminalTabConversationTests: OrbeTestCase {
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface.controlReadText(scrollback: true) ?? "").contains("%")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
       }, "zsh のプロンプトが出ない")
     let shell = try foreground(tab)
 
     run(tab, "sleep 600")
     let agent = try foreground(tab, other: shell)
-    tab.applyReport(idle(ProcessGroup.terminalGroup(of: agent)))
-    XCTAssertTrue(tab.acceptsConversationInput, "前面で動いている agent")
+    tab.terminalBody!.applyReport(idle(ProcessGroup.terminalGroup(of: agent)))
+    XCTAssertTrue(tab.terminalBody!.acceptsConversationInput, "前面で動いている agent")
 
     kill(-agent, SIGTSTP)
-    XCTAssertTrue(waitUntil { tab.surface.foregroundProcessGroup == shell }, "シェルが前面に戻る")
-    XCTAssertFalse(tab.acceptsConversationInput, "Ctrl+Z で止めた後の前面はシェル")
+    XCTAssertTrue(waitUntil { tab.surface!.foregroundProcessGroup == shell }, "シェルが前面に戻る")
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput, "Ctrl+Z で止めた後の前面はシェル")
 
     run(tab, "fg")
-    XCTAssertTrue(waitUntil { tab.acceptsConversationInput }, "fg で戻せば、また貼ってよい")
+    XCTAssertTrue(waitUntil { tab.terminalBody!.acceptsConversationInput }, "fg で戻せば、また貼ってよい")
 
     kill(-agent, SIGKILL)
-    XCTAssertTrue(waitUntil { tab.surface.foregroundProcessGroup == shell }, "シェルが前面に戻る")
-    XCTAssertFalse(tab.acceptsConversationInput, "agent が終わった後の前面はシェル")
+    XCTAssertTrue(waitUntil { tab.surface!.foregroundProcessGroup == shell }, "シェルが前面に戻る")
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput, "agent が終わった後の前面はシェル")
   }
 
   /// タブのコマンドとして起こした agent（前面を取り返すシェルが無い）: 止まっている間は前面のままでも貼らない。
@@ -62,25 +62,25 @@ final class TerminalTabConversationTests: OrbeTestCase {
     let (controller, tab) = try openTab("/bin/sleep 600")
     defer { withExtendedLifetime(controller) {} }
     let agent = try foreground(tab)
-    tab.applyReport(
+    tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "done", sessionId: "s-1",
         reporterGroup: ProcessGroup.terminalGroup(of: agent)))
-    XCTAssertTrue(tab.acceptsConversationInput)
+    XCTAssertTrue(tab.terminalBody!.acceptsConversationInput)
 
     kill(-agent, SIGSTOP)
     XCTAssertTrue(waitUntil { !ProcessGroup.isRunning(agent) }, "止まる")
-    XCTAssertEqual(tab.surface.foregroundProcessGroup, agent, "前提: 前面のまま")
-    XCTAssertFalse(tab.acceptsConversationInput)
+    XCTAssertEqual(tab.surface!.foregroundProcessGroup, agent, "前提: 前面のまま")
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput)
 
     kill(-agent, SIGCONT)
-    XCTAssertTrue(waitUntil { tab.acceptsConversationInput }, "動き出せば、また貼ってよい")
+    XCTAssertTrue(waitUntil { tab.terminalBody!.acceptsConversationInput }, "動き出せば、また貼ってよい")
 
-    tab.applyReport(
+    tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "working", sessionId: "s-1",
         reporterGroup: ProcessGroup.terminalGroup(of: agent)))
-    XCTAssertFalse(tab.acceptsConversationInput, "作業中は貼らない")
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput, "作業中は貼らない")
   }
 
   /// tmux の中の agent: 報告者は別の端末（tmux のペイン）に属し、タブの前面（tmux のクライアント）は動いていても報告者の
@@ -94,12 +94,12 @@ final class TerminalTabConversationTests: OrbeTestCase {
     ).get()
     let pane = try foreground(try XCTUnwrap(controller.controlResolveTab(paneTabId)))
 
-    tab.applyReport(idle(ProcessGroup.terminalGroup(of: pane)))
+    tab.terminalBody!.applyReport(idle(ProcessGroup.terminalGroup(of: pane)))
     XCTAssertTrue(ProcessGroup.isRunning(client), "前提: 前面は動いている")
-    XCTAssertFalse(tab.acceptsConversationInput, "報告者が前面のグループに属さない")
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput, "報告者が前面のグループに属さない")
 
-    tab.applyReport(idle(ProcessGroup.terminalGroup(of: client)))
-    XCTAssertTrue(tab.acceptsConversationInput, "前面の agent が報告し直せば貼ってよい")
+    tab.terminalBody!.applyReport(idle(ProcessGroup.terminalGroup(of: client)))
+    XCTAssertTrue(tab.terminalBody!.acceptsConversationInput, "前面の agent が報告し直せば貼ってよい")
   }
 
   /// 前面がシェルへ戻った後に届いた agent の報告は、シェルを agent として覚えない（シェルは報告者の祖先でも）。
@@ -108,17 +108,17 @@ final class TerminalTabConversationTests: OrbeTestCase {
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface.controlReadText(scrollback: true) ?? "").contains("%")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
       }, "zsh のプロンプトが出ない")
     let shell = try foreground(tab)
     run(tab, "sleep 600")
     let agent = try foreground(tab, other: shell)
     let reporter = ProcessGroup.terminalGroup(of: agent)
     kill(-agent, SIGTSTP)
-    XCTAssertTrue(waitUntil { tab.surface.foregroundProcessGroup == shell }, "シェルが前面に戻る")
+    XCTAssertTrue(waitUntil { tab.surface!.foregroundProcessGroup == shell }, "シェルが前面に戻る")
 
-    tab.applyReport(idle(reporter))
-    XCTAssertFalse(tab.acceptsConversationInput)
+    tab.terminalBody!.applyReport(idle(reporter))
+    XCTAssertFalse(tab.terminalBody!.acceptsConversationInput)
     kill(-agent, SIGKILL)
   }
 
@@ -128,7 +128,7 @@ final class TerminalTabConversationTests: OrbeTestCase {
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface.controlReadText(scrollback: true) ?? "").contains("%")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
       }, "zsh のプロンプトが出ない")
     let shell = try foreground(tab)
     let pidFile = TestScratch.caseDir.appendingPathComponent("hook.pid").path
@@ -195,14 +195,14 @@ final class TerminalTabConversationTests: OrbeTestCase {
   private func foreground(_ tab: WorkspaceTab, other: pid_t? = nil) throws -> pid_t {
     var group: pid_t?
     _ = waitUntil(ControlProcess.tabSettleTimeout) {
-      group = tab.surface.foregroundProcessGroup
+      group = tab.surface!.foregroundProcessGroup
       return group != nil && group != other
     }
     return try XCTUnwrap(group.flatMap { $0 == other ? nil : $0 }, "前面のプロセスグループが取れない")
   }
 
   private func run(_ tab: WorkspaceTab, _ line: String) {
-    tab.surface.controlSendText(line)
-    tab.surface.controlSendKey(ControlKey.enter)
+    tab.surface!.controlSendText(line)
+    tab.surface!.controlSendKey(ControlKey.enter)
   }
 }

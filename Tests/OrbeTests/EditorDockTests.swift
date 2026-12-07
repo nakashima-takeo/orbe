@@ -199,7 +199,7 @@ final class EditorDockTests: OrbeTestCase {
     pumpMain(until: { !hosted.popup.isOpen }, "cd で閉じる")
 
     hosted.popup.toggle(owner)
-    hosted.tab.group.view.show(.terminal, animated: false)
+    hosted.tab.group.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.popup.isOpen, "面が隠れると閉じる")
 
     hosted.tab.group.view.show(.editor, animated: false)

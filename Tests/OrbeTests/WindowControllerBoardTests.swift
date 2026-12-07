@@ -52,13 +52,13 @@ final class WindowControllerBoardTests: OrbeTestCase {
     _ wc: WindowController, _ tab: WorkspaceTab, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertEqual(visibleContent(wc), [tab.group.view], file: file, line: line)
-    XCTAssertTrue(tab.group.view.shownTerminal === tab.terminal, file: file, line: line)
+    XCTAssertTrue(tab.group.view.shownFace?.view === tab.terminal, file: file, line: line)
   }
 
   /// content に載っている器のどれかが `tab` の端末を抱えているか。
   func contentHolds(_ wc: WindowController, terminalOf tab: WorkspaceTab) -> Bool {
     wc.model.content.subviews.contains { view in
-      (view as? GroupFacesView)?.terminals.contains { $0 === tab.terminal } == true
+      (view as? GroupFacesView)?.tabFaces.contains { $0.view === tab.terminal } == true
     }
   }
 
@@ -115,7 +115,7 @@ final class WindowControllerBoardTests: OrbeTestCase {
     XCTAssertEqual(wc.current.selection, .board, "ボードのまま")
     XCTAssertNil(wc.statusModel.editingIndex, "⌘R で隠れたタブの改名は始まらない")
     XCTAssertTrue(tabs.allSatisfy { !$0.group.view.isEditorOpen }, "⌘E でエディターは開かない")
-    XCTAssertTrue(tabs.allSatisfy { $0.surface.searchBar == nil }, "⌘F で検索は開かない")
+    XCTAssertTrue(tabs.allSatisfy { $0.surface!.searchBar == nil }, "⌘F で検索は開かない")
   }
 
   /// ボードに焦点がある間も ⌘⇧] は効き、ボードから先頭のタブへ移る。

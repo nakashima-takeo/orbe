@@ -63,9 +63,9 @@ final class AgentStateEmitTests: OrbeTestCase {
 
     w.barrier()
     XCTAssertEqual(
-      dormant.agentSlot, .live(session: ticket, report: nil),
+      dormant.terminalBody!.agentSlot, .live(session: ticket, report: nil),
       "前提: チケットは消費されて live へ移っている")
-    XCTAssertEqual(plain.agentSlot, .none, "前提: 素のタブは消費を素通りする")
+    XCTAssertEqual(plain.terminalBody!.agentSlot, .none, "前提: 素のタブは消費を素通りする")
   }
 
   /// resume を解決できないチケットの消費（素シェル化）でも流れない。
@@ -79,7 +79,7 @@ final class AgentStateEmitTests: OrbeTestCase {
     tab.recordMaterializationStarted()
 
     w.barrier()
-    XCTAssertEqual(tab.agentSlot, .none, "前提: 素シェルへ落ちている")
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "前提: 素シェルへ落ちている")
   }
 
   // MARK: - consumeDoneState

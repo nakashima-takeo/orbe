@@ -192,7 +192,7 @@ final class EditorConfirmTests: OrbeTestCase {
     pumpMain(until: { !hosted.confirm.isShown }, "cd で閉じる")
 
     show(hosted)
-    hosted.tab.group.view.show(.terminal, animated: false)
+    hosted.tab.group.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.confirm.isShown, "面が隠れると閉じる")
 
     hosted.tab.group.view.show(.editor, animated: false)

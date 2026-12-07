@@ -154,7 +154,7 @@ final class TtyDumpTab {
     bytes.utf8.map { String(format: "%02x", $0) }.joined()
   }
 
-  private func screen() -> String { tab.surface.controlReadText(scrollback: true) ?? "" }
+  private func screen() -> String { tab.surface!.controlReadText(scrollback: true) ?? "" }
 
   private func received() -> [String] {
     screen().split(separator: "\n").compactMap { line in

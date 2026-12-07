@@ -156,12 +156,23 @@ final class FakeControlTarget: ControlTarget {
 
   // MARK: - 宛先
 
-  /// 解決可能な唯一のタブ。id は `IdGen` のプロセス単調増加なので、テストは必ずここから読む。
+  /// 解決可能な端末タブとハーネスタブ。id は `IdGen` のプロセス単調増加なので、テストは必ずここから読む。
+  /// ハーネスタブは初回参照時に生成し、端末のみを前提とする既存テストの未知 ID（`tabId + 1` 等）と衝突させない。
   let tab = WorkspaceTab.alone(cwd: "/tmp")
+  private var createdHarnessTab: WorkspaceTab?
+  var harnessTab: WorkspaceTab {
+    if let existing = createdHarnessTab { return existing }
+    let created = WorkspaceTab.aloneHarness(cwd: "/tmp")
+    createdHarnessTab = created
+    return created
+  }
   var tabId: Int { tab.id }
+  var harnessTabId: Int { harnessTab.id }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
-    id == tab.id ? tab : nil
+    if id == tab.id { return tab }
+    if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
+    return nil
   }
 
   // MARK: - ControlTarget
@@ -223,7 +234,9 @@ final class FakeControlTarget: ControlTarget {
 
   /// `prompt_agent` の到達記録。`domainFailure` が立っていればそれで拒み、無ければ送れたことにする
   /// （surface 不在で `controlSendText` は no-op なので、実 `WindowController` 経路はプロセス境界のテストが測る）。
-  func controlPromptAgent(tab: WorkspaceTab, text: String) -> ControlError? {
+  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+    -> ControlError?
+  {
     prompts.append(Prompt(tabId: tab.id, text: text))
     if let failure = domainFailure { return failure }
     promptSideEffect?()
@@ -235,7 +248,7 @@ final class FakeControlTarget: ControlTarget {
     return activateResult
   }
 
-  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport) {
+  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
     reportedAgents.append(
       ReportedAgent(
         tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,
