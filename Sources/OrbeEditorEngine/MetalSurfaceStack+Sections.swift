@@ -122,6 +122,7 @@ extension MetalSurfaceStack {
   ) {
     for index in indices {
       let section = sections[index]
+      let paired = if case .pair = section.body { true } else { false }
       for surface in section.surfaces {
         let added = !before.surfaces.contains(ObjectIdentifier(surface))
         if added {
@@ -129,7 +130,8 @@ extension MetalSurfaceStack {
           surface.updateFocus(false)
         }
         surface.setPlacement(
-          PlacingArrangement(drawsOverview: overview == .document, inset: CGFloat(section.band)))
+          PlacingArrangement(
+            drawsOverview: overview == .document, inset: CGFloat(section.band), isPaired: paired))
         resize(surface, force: added)
       }
       guard case .pair(let left, let right) = section.body, let pair = section.pairKey,

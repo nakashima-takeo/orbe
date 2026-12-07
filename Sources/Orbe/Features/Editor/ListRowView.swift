@@ -79,9 +79,10 @@ class ListRowView: NSView {
 
   /// 角丸の塗り。
   final func fill(_ rect: NSRect, radius: CGFloat, _ color: CGColor, in context: CGContext) {
+    guard rect.width > 0, rect.height > 0 else { return }
+    let r = max(0, min(radius, rect.width / 2, rect.height / 2))
     context.setFillColor(color)
-    context.addPath(
-      CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+    context.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
     context.fillPath()
   }
 

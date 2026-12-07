@@ -14,6 +14,7 @@ extension EditorDiffTests {
   func testAWorkingTreeDiffFollowsTheIndexAndExternalWrites() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -88,6 +89,7 @@ extension EditorDiffTests {
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
@@ -315,6 +317,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
     let pane = tab.group.view.editor
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let left = try XCTUnwrap(diff.oldSurface)

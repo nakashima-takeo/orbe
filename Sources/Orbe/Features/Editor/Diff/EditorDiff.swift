@@ -1,12 +1,9 @@
 import Foundation
 import OrbeEditorCore
 
-/// diff 1 つ——根の下の 1 つのパスの、古い側と新しい側と、その行差分。両側の本文は種類ごとの出どころ（`EditorDiffSource`）が
-/// 決める——作業ツリー: index の版 ↔ 文書（Files の開いている文書と同じ文書と面。開いていれば未保存を含む今の本文で、diff の中でも
-/// 編集できる）／ステージ済み: HEAD の版（rename なら元のパス）↔ index の版／PR: PR のマージベースのコミットの版（rename
-/// なら元のパス）↔ PR の先頭のコミットの版。diff が持つのは、種類に依らない見せ方・面・並び・初めての位置決めと、版の本文
-/// から作る読むだけの文書。両側とも版の本文なら、どちらかが変わったときに 1 回、両側と並びを入れ替える——行差分をその場で
-/// 取るか裏で取るかは本文から決め（→ `diffsInPlace`）、ファイルとサブモジュールの置き換えは行差分を取らない。
+/// diff 1 つ——根の下の 1 つのパスの、古い側と新しい側と、その行差分（すべての変更では HEAD・index・作業ツリーの 3 版）。
+/// 両側の本文は種類ごとの出どころ（`EditorDiffSource`）が決める。diff が持つのは、種類に依らない見せ方・面・並び計画・
+/// 初めての位置決めと、版の本文から作る読むだけの文書。
 ///
 /// 見せ方（インライン / 並列）と見え方の付け外しは `present` / `dismiss` の 2 つの口だけで行う。見せていない間は版と
 /// 文書の変化を追わず、見せたときに今の版で作り直す（打鍵中に隠れた diff が裏の仕事を起こさない）。面を本体へ置くのは、
@@ -20,52 +17,50 @@ final class EditorDiff {
   let id: Key
   let source: any EditorDiffSource
   let surfaces: EditorSurfaces
-  /// 古い側と、新しい側が版の本文のときの新しい側（その面も diff が持つ）。その版に無い側も空の本文の文書を持つ（面は空の
-  /// 行を 1 つ持つが、大きさ `oldSide`・`newRevisionSide` は 0 行で、その行に番号を描かない）。
+  /// 古い側・中間（3 層差分で重なりがあるときだけ遅延生成する index 版）・新しい側が版の本文のときの文書と面。
+  /// その版に無い側も空の本文の文書を持つ（面は空の行を 1 つ持つが、大きさは 0 行で、その行に番号を描かない）。
   private(set) var old: RevisionDocument?
+  private(set) var middle: RevisionDocument?
   private(set) var newRevision: RevisionDocument?
-  private var newRevisionSurface: (any TextSurface)?
-  /// 新しい側の版の面を並びから外したとき、外す前に先頭に見えていた所（外している間だけ在る。載っていない面は位置を持たない
-  /// ので、隠している間に版の面を作り直すときの引き継ぎに使う）。
+  var newRevisionSurface: (any TextSurface)?
+  /// 新しい側の版の面を並びから外したとき、外す前に先頭に見えていた所（外している間だけ在る）。
   private var hiddenTop: RowPosition?
   /// 並列の古い側の面（並列で見せている間だけ）。
   var oldSurface: (any TextSurface)?
-  /// 版の本文どうしの並び——行差分。ファイルとサブモジュールの置き換えなら、丸ごとの置き換え（新しい側が文書なら、
-  /// 文書のハンクを直に使う——`currentRows`）。
-  private(set) var revisionHunks: [LineHunk] = []
-  /// `revisionHunks` を作った両側の本文と、`revisionHunks` が行差分か。この値は、両側を入れ替えて並びを置いたときだけ
-  /// 付け、どちらかの側が替われば外す——どの経路で側が替わっても、この値が付いている間だけ、`revisionHunks` は今の両側の
-  /// 並びである（→ `currentRows`）。
-  private(set) var revisionHunksSides: (texts: SideTexts, lineDiff: Bool)?
-  private(set) var content: Content = .loading
+  /// 解決済みの両側・3 層状態。2 層⇄3 層の遷移時に旧状態が残らないよう `setResolved` 1 箇所で排他管理する。
+  private(set) var resolved: ResolvedState = .none
+  /// 直近に `applyRows()` で面へ置いた並び計画（可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
+  var appliedPlan: RowPlan?
+  var content: Content = .loading
   /// 面の焦点が変わった（古い側・新しい側の版の本文の面。作り直した文書にも結び直す）。
   var onFocusChange: ((Bool) -> Void)?
   /// 見せている見せ方（見せていなければ nil）。
   private(set) var presented: Mode?
   /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。差分の並びが区画の中身を置き直す）。
   var onPresentationChange: (() -> Void)?
-  /// 一覧の区画として見せる（個別の差分でない）。一覧の区画は最初の変更へ送らず、作り直した面の位置の引き継ぎは、区画が
-  /// 見えている先頭に掛かっているとき（`isAtTop`）だけ行う。
+  /// 一覧の区画として見せる（個別の差分でない）。
   var isListed = false
   var isAtTop: () -> Bool = { true }
-  /// 今の古い側・新しい側の本文の元（その版に無ければ nil。まだ決めていなければ外側の nil）と大きさ。
+  /// 今の古い側・中間・新しい側の本文の元と大きさ。
   private(set) var oldSource: String??
+  var middleSource: String?
   private var newSource: String??
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
-  /// 新しい側が文書のとき、古い側が文書の行差分の底であるか。そうでなければ、並びは丸ごとの置き換え。
-  private(set) var oldIsBase = true
-  /// 裏で行差分を取っている両側の版の本文（取っていなければ nil）。
-  private var revisionsComputing: SideTexts?
-  /// 見せている側と並びが、出どころの今の材料に揃っていない（出どころが待つと答えた、または頼んだ行差分が届いていない）。
-  private(set) var pending = false
+  /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
+  var revisionsComputing: SideTexts?
+  var stagedComputing: SideTexts?
+  var layeredRevisionsComputing: LayeredRevisions?
+  var stagedHunksCache: (texts: SideTexts, hunks: [LineHunk])?
+  /// 見せている側と並びが、出どころの今の材料に揃っていない。
+  var pending = false
   /// 見せていない間に変わった。
   var stale = true
   /// 初めての位置決めの段階。
   var placement = Placement.catchingUp
-  /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回。版の本文を作り直しても待ち直さない）。
+  /// 初めて画面に出す前の色の上限待ちを済ませた（diff ごとに 1 回）。
   private(set) var hasBeenShown = false
-  /// 見せるよう頼まれた行（初めての位置を決めた後に、行の並びを面へ載せたときに送る）。
+  /// 見せるよう頼まれた行。
   var lineReveal: DiffLine?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
@@ -99,14 +94,16 @@ final class EditorDiff {
     comments?.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
   }
 
-  /// 種類の出どころで開く。作業ツリー diff は `documents`（セッション）から新しい側の文書を引く。テキスト面を作れなければ
-  /// `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// 種類の出どころで開く。作業ツリー・すべての変更の diff は `documents` から新しい側の文書を引く。
   convenience init(id: Key, documents: Documents, surfaces: EditorSurfaces) throws {
     switch id.kind {
     case .workingTree:
       try self.init(
         id: id, source: EditorDiffWorkingTree(id: id, documents: documents), surfaces: surfaces)
     case .staged: self.init(id: id, source: EditorDiffStaged(id: id), surfaces: surfaces)
+    case .allChanges:
+      try self.init(
+        id: id, source: EditorDiffAllChanges(id: id, documents: documents), surfaces: surfaces)
     case .pullRequest(let state):
       let source = EditorDiffPullRequest(id: id, state: state)
       self.init(
@@ -126,22 +123,44 @@ final class EditorDiff {
     return document?.surface ?? newRevisionSurface
   }
 
-  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）——前の文書のハンクを追うのをやめ、今の文書の
-  /// ハンクを追う（見せていれば）。面が替わるので古い側の面も閉じ、差分の並びに置き直させる。新しい側で並びを置けるように
-  /// なるまで、中身は「読み込み中」（本体に何も出さない。開くときと同じ）——文書が無くなって版の本文に替わるときも同じ。
+  /// 2 層版の行差分（2 層版でなければ空）。
+  var revisionHunks: [LineHunk] {
+    if case .revisions(_, let hunks, _) = resolved { return hunks }
+    return []
+  }
+
+  /// 2 層版で見せている両側の本文（PR コメント層が対象の両端を照合するために使う）。
+  var shownRevisionTexts: SideTexts? {
+    if case .revisions(let texts, _, _) = resolved { return texts }
+    return nil
+  }
+
+  /// 新しい側の文書が `previous` から替わった（出どころが知らせる）。
   func documentDidSwitch(from previous: EditorDocument?) {
     dropOldSurface()
     surfacesChanged = true
     content = .loading
+    setResolved(.none)
+    appliedPlan = nil
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     follow(document)
   }
 
+  /// 解決状態を切り替え、中間文書（`middle`）と 3 層ステージ済みハンクキャッシュの寿命を揃える。
+  func setResolved(_ next: ResolvedState) {
+    resolved = next
+    if let index = next.layeredIndex {
+      if middleSource != index { dropMiddle() }
+    } else {
+      dropMiddle()
+      stagedHunksCache = nil
+    }
+  }
+
   // MARK: - 見せる
 
-  /// 見せ方 `mode` で見せる——古い側・新しい側の本文と並びを今の版に合わせ、面に diff の見え方を載せる。並列なら古い側の
-  /// 面を作る。個別の差分は、初めて見せるときに最初の変更区間へ送る。
+  /// 見せ方 `mode` で見せる——古い側・新しい側の本文と並びを今の版に合わせ、面に diff の見え方を載せる。
   func present(_ mode: Mode) {
     surfaces.transact {
       let switching = presented != nil && presented != mode
@@ -152,7 +171,6 @@ final class EditorDiff {
     }
   }
 
-  /// 新しい側の文書のハンク・本文・見えている範囲を追い、行差分の上限を diff の上限にする（見せている間だけ）。
   private func follow(_ document: EditorDocument) {
     document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
     document.onEdit = { [weak self] in self?.documentTextDidChange() }
@@ -160,29 +178,29 @@ final class EditorDiff {
     document.hunkLimit = Self.hunkLimit
   }
 
-  /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。古い側の版の文書・新しい側の版の文書・作業
-  /// ツリーの文書を、期限 `deadline` まで順に待つ。待つ前に見えている範囲——インラインの古い側は見えている削除行——を裏へ
-  /// 渡す。位置を決める前に出る画面と、待った後に作り直した版の文書では待たない。
+  /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。
   func prepareToShow(until deadline: DispatchTime) {
     guard content == .ready, placement == .placed, !hasBeenShown else { return }
     hasBeenShown = true
     viewportDidChange()
     old?.prepareToShow(until: deadline)
+    middle?.prepareToShow(until: deadline)
     newRevision?.prepareToShow(until: deadline)
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ、文書のハンクを追うのをやめる（次に見せるときに今の版で作り直す）。
+  /// 見せるのをやめる——古い側の面を閉じ、走っている裏計算の受け取りを止め、文書のハンクを追うのをやめる。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
     stale = true
+    revisionsComputing = nil
+    stagedComputing = nil
+    layeredRevisionsComputing = nil
     dropOldSurface()
     if let document { release(document) }
   }
 
-  /// 文書のハンク・本文・見えている範囲を追うのをやめ、行差分の上限をガターの上限へ戻す。文書の面の見え方（表示の構成と並び）は
-  /// 戻さない——次にその面を見せる側が、見せる前に自分の見え方を丸ごと載せる（見せなくなる面を、戻した構成で折り返さない）。
   private func release(_ document: EditorDocument) {
     document.onHunksChange = nil
     document.onEdit = nil
@@ -190,8 +208,7 @@ final class EditorDiff {
     document.hunkLimit = LineDiff.gutter
   }
 
-  /// 並列の古い側の面を閉じる（区画の中身から外すのは差分の並び）。
-  private func dropOldSurface() {
+  func dropOldSurface() {
     oldSurface?.close()
     old?.detach()
     guard oldSurface != nil else { return }
@@ -199,143 +216,40 @@ final class EditorDiff {
     surfacesChanged = true
   }
 
-  /// 面を置き換えた・外したら pane へ知らせる。
-  private func settleSurfaces() {
+  func settleSurfaces() {
     guard surfacesChanged else { return }
     surfacesChanged = false
     onPresentationChange?()
   }
 
-  /// 新しい側の文書の本文が変わった（diff の中の編集・外部変更の差し替え）。古い側が文書の底ではない diff
-  /// （`oldReplacesWhole`）は、並びを今の行の数で置き直す。この diff では、新しい側の文書は底を持たず、ハンクの知らせも
-  /// 来ない。
+  /// 底を持たない文書 diff（丸ごと置換・`DU`）は `onHunksChange` が来ないため、本文変化で再構築を駆動する。
   private func documentTextDidChange() {
-    guard presented != nil, oldReplacesWhole else { return }
+    guard presented != nil, needsTextEditRefresh else { return }
     sourcesDidChange()
   }
 
-  // MARK: - 出どころ
+  private var needsTextEditRefresh: Bool {
+    switch resolved {
+    case .documentReplacing: true
+    case .layeredDocument(_, let index, _, let unstagedReplaces):
+      index == nil || unstagedReplaces
+    default: false
+    }
+  }
 
-  /// 出どころの材料が変わった。見せていれば今作り直し、見せていなければ次に見せるときに作り直す。
+  // MARK: - 出どころと側
+
   func sourcesDidChange() {
     stale = true
     guard presented != nil else { return }
     refresh()
   }
 
-  // MARK: - 作り直し
-
-  /// 今の版の本文の状態から中身・側・行差分を作り直し、見せていれば並びを置く。面を作り直す・見え方を載せる・結ぶ・
-  /// pane へ知らせる（pane はその中で面を載せて枠を置く）、は面への 1 つの取引にまとめる（半端な組で確定しない）。
-  func refresh() {
-    surfaces.transact {
-      stale = false
-      let next = resolve()
-      if next != content {
-        content = next
-        if next != .ready { dropOldSurface() }
-        surfacesChanged = true
-      }
-      applyRows()
-      settleSurfaces()
-    }
-  }
-
-  /// 出どころの答えに従って、両側と並びを今の材料に合わせ、中身を決める。実行中の行差分の依頼は、出どころが答えた両側の
-  /// 本文がその依頼の本文と同じときだけ続けて待つ。出どころが別の本文を答えた後や、表示できないと答えた後に届いた結果は使わない。
-  private func resolve() -> Content {
-    let computing = revisionsComputing
-    revisionsComputing = nil
-    pending = false
-    // 出どころが `resolve` の中で新しい側の文書を替えると、その知らせ（→ `documentDidSwitch`）で中身が読み込み中に戻るので、
-    // 待つ間の中身は答えを受けた後で決める。
-    let resolution = source.resolve()
-    let waiting: Content = content == .ready ? .ready : .loading
-    switch resolution {
-    case .wait:
-      oldIsBase = true
-      pending = true
-      return waiting
-    case .unavailable(let reason):
-      return .unavailable(reason)
-    case .document(let base):
-      oldIsBase = true
-      setOld(base)
-      return .ready
-    case .documentReplacing(let old):
-      oldIsBase = false
-      setOld(old)
-      return .ready
-    case .revisionsReplacing(let texts):
-      oldIsBase = true
-      swapRevisions(texts, lineDiff: false) { old, new in
-        [LineHunk(old: 0..<DiffRows.Side(old).lines, new: 0..<DiffRows.Side(new).lines)]
-      }
-      return .ready
-    case .revisions(let texts):
-      oldIsBase = true
-      // 今の並びがこの両側の本文の行差分なら、実行中の依頼を手放すだけで済む。
-      if let made = revisionHunksSides, made.lineDiff, made.texts == texts { return .ready }
-      if Self.diffsInPlace(texts) {
-        swapRevisions(texts, lineDiff: true) {
-          DiffRows.hunks(old: $0, new: $1, limit: Self.hunkLimit)
-        }
-        return .ready
-      }
-      pending = true
-      revisionsComputing = texts
-      if texts != computing { requestRevisionHunks(texts) }
-      return waiting
-    }
-  }
-
-  /// 両側の本文 `texts` の行差分を裏で取り、届いたときにまだその本文を待っていれば、両側と並びを一緒に入れ替える。
-  private func requestRevisionHunks(_ texts: SideTexts) {
-    let limit = Self.hunkLimit
-    Task.detached(priority: .userInitiated) { [weak self] in
-      let hunks = DiffRows.hunks(
-        old: texts.old.map(TextRope.init), new: texts.new.map(TextRope.init), limit: limit)
-      await MainActor.run { [weak self] in
-        guard let self, revisionsComputing == texts else { return }
-        revisionsComputing = nil
-        pending = false
-        surfaces.transact {
-          self.swapRevisions(texts, lineDiff: true) { _, _ in hunks }
-          if self.content != .ready {
-            self.content = .ready
-            self.surfacesChanged = true
-          }
-          self.applyRows()
-          self.settleSurfaces()
-        }
-      }
-    }
-  }
-
-  /// 両側の版の本文どうしの行差分を、その場で取れる——片側が無い（行差分は区間 1 つで、手間は本文の大きさに依らない）。
-  private static func diffsInPlace(_ texts: SideTexts) -> Bool {
-    texts.old == nil || texts.new == nil
-  }
-
-  /// 両側を版の本文 `texts` にし、並びを `hunks`（入れ替えた両側の文書の本文から求める。その版に無い側は nil）にする。
-  /// `lineDiff` は、`hunks` が両側の行差分か（ファイルとサブモジュールの置き換えの丸ごとの並びでないか）。古い側が
-  /// 変わらなければ、作り直す新しい側の面では古い側の行を錨にして、前の面で先頭に見えていた所を先頭に置く。
-  private func swapRevisions(
-    _ texts: SideTexts, lineDiff: Bool, hunks: (_ old: TextRope?, _ new: TextRope?) -> [LineHunk]
-  ) {
-    let keepsOld = oldSource == .some(texts.old)
-    setOld(texts.old)
-    setNewRevision(texts.new, keepsOld: keepsOld)
-    revisionHunks = hunks(
-      oldSide.isAbsent ? nil : old?.text, newRevisionSide.isAbsent ? nil : newRevision?.text)
-    revisionHunksSides = (texts, lineDiff)
-  }
-
   /// 古い側を本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。変われば作り直す。
-  private func setOld(_ text: String?) {
+  func setOld(_ text: String?) {
     guard oldSource != .some(text) else { return }
     oldSource = .some(text)
-    revisionHunksSides = nil
+    appliedPlan = nil
     dropOldSurface()
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     revision.onRolesChange = { [weak self] ranges in
@@ -349,8 +263,26 @@ final class EditorDiff {
     oldSide = DiffRows.Side(text == nil ? nil : revision.text)
   }
 
-  /// 差分の並びが区画を置き直す前に知らせる——新しい側の版の面が、置き直した後に載る面 `mounted` に無ければ、外す前に
-  /// 先頭に見えていた所を覚え（外している間は覚えたまま）、載っていれば忘れる。
+  /// 重なりがあるときだけ呼ぶ、中間（`index` 版）の遅延生成。`index` 本文が変わるまで使い回す。
+  func ensureMiddle() -> RevisionDocument? {
+    guard let indexText = resolved.layeredIndex else { return nil }
+    if let middle, middleSource == indexText { return middle }
+    let revision = RevisionDocument(text: indexText, name: id.url, registry: surfaces.registry)
+    revision.onRolesChange = { [weak self] ranges in
+      guard let self else { return }
+      oldSurface?.rowSourceRolesDidChange(ranges)
+      (document?.surface ?? newRevisionSurface)?.rowSourceRolesDidChange(ranges)
+    }
+    middle = revision
+    middleSource = indexText
+    return revision
+  }
+
+  func dropMiddle() {
+    middle = nil
+    middleSource = nil
+  }
+
   func surfacesWillMove(keeping mounted: [any TextSurface]) {
     guard let surface = newRevisionSurface else { return }
     if mounted.contains(where: { $0 === surface }) {
@@ -360,27 +292,19 @@ final class EditorDiff {
     }
   }
 
-  /// 新しい側を版の本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。文書と面は 1 対 1 なので、面も
-  /// 作り直す——前の面で先頭に見えていた所を新しい面でも先頭に置き（`keepsOld` なら変わらない古い側の行を錨に写し、
-  /// 古い側も変わるなら前の位置のまま）、並列なら古い側の面も作り直す。行差分（`revisionHunks`）は
-  /// まだ前の並びのもの。
-  private func setNewRevision(_ text: String?, keepsOld: Bool) {
+  /// 新しい側を版の本文 `text` にする。作り直す前に今の `appliedPlan` から錨を退避し、作り直し後に `appliedPlan` を空にする。
+  func setNewRevision(_ text: String?, keepsOld: Bool) {
     guard newSource != .some(text) else { return }
     newSource = .some(text)
-    revisionHunksSides = nil
     if let previous = newRevisionSurface {
       let top = hiddenTop ?? previous.viewport.top
-      // 位置を決める前の作り直しは引き継がない（追いついた並びで 1 回だけ決める）。
       if placement == .placed {
-        carried =
-          keepsOld
-          ? .anchor(
-            DiffRows.anchor(at: previous.lineRow(of: top), revisionHunks, side: presented == .side))
-          : .position(top)
+        carried = keepsOld ? carriedAnchor(at: top, on: previous) : .position(top)
       }
       dropOldSurface()
       surfacesChanged = true
     }
+    appliedPlan = nil
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     newRevision?.detach()
     revision.onViewportChange = { [weak self] in self?.viewportDidChange() }
@@ -391,5 +315,16 @@ final class EditorDiff {
     newRevisionSurface = surfaces.make()
     hiddenTop = nil
     if let surface = newRevisionSurface { revision.attach(surface) }
+  }
+
+  private func carriedAnchor(at top: RowPosition, on surface: any TextSurface) -> Carried {
+    guard let plan = appliedPlan else { return .position(top) }
+    let row = surface.lineRow(of: top)
+    switch plan {
+    case .twoWay(let hunks, _):
+      return .anchor(DiffRows.anchor(at: row, hunks, side: presented == .side))
+    case .layered(let segments, _):
+      return .anchor(DiffRows.layeredAnchor(at: row, segments, side: presented == .side))
+    }
   }
 }

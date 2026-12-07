@@ -5,10 +5,17 @@ import Foundation
 /// 取り直すので、保存・ステージ・コミットでディスクと index が変われば付いてくる。保存していない編集は数に入らない）。
 /// 読みは 1 本ずつで、読んでいる間に来た要求は「終わったらもう 1 回」に畳む。読めなかった差分は前の数を残す。
 extension RootFiles {
-  /// 行数を数える差分——パス `path` の、作業ツリー（index ↔ 作業ツリー）かステージ済み（HEAD ↔ index）の差分。
+  /// 行数を数える差分の種類——作業ツリー（index ↔ 作業ツリー）・ステージ済み（HEAD ↔ index）・すべての変更（HEAD ↔ 作業ツリー）。
+  enum CountedDiffKind: Hashable {
+    case workingTree
+    case staged
+    case allChanges
+  }
+
+  /// 行数を数える差分——パス `path` と種類 `kind`。
   struct CountedDiff: Hashable {
     let path: String
-    let staged: Bool
+    let kind: CountedDiffKind
   }
 
   /// 数えた行数（SwiftUI の見出しが観測する）。まだ数えていない差分は持たない。
@@ -58,10 +65,23 @@ extension RootFiles {
     }
   }
 
-  /// 差分 `diff` を git に数えさせる形——ステージ済みの rename は元のパスと比べ、未追跡のファイルは空と比べる。
+  /// 差分 `diff` を git に数えさせる形——ステージ済みの rename は元のパスと比べ、未追跡のファイルは空と比べ、
+  /// すべての変更は HEAD と作業ツリーの種類（不在・ファイル・サブモジュール）で比べる。
   private static func fileDiff(_ diff: CountedDiff, _ status: GitStatus) -> GitFileDiff {
     let entry = status.entries[diff.path]
-    if diff.staged { return .staged(originalPath: entry?.originalPath) }
-    return entry?.unstaged == .untracked ? .untracked : .workingTree
+    switch diff.kind {
+    case .workingTree:
+      return entry?.unstaged == .untracked ? .untracked : .workingTree
+    case .staged:
+      return .staged(originalPath: entry?.originalPath)
+    case .allChanges:
+      guard let entry else {
+        let kind: GitStatus.EntryKind = status.branch?.commit != nil ? .file : .absent
+        return .headToWorkingTree(head: kind, workingTree: kind)
+      }
+      return .headToWorkingTree(
+        head: entry.head, workingTree: entry.workingTree,
+        originalPath: entry.originalPath, removedFromIndex: entry.staged == .deleted)
+    }
   }
 }

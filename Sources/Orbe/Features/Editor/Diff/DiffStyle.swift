@@ -9,6 +9,14 @@ enum DiffStyle {
   static let added = 0
   static let removed = 1
   static let pad = 2
+  static let stepStagedAdded = 3
+  static let stepStagedRemoved = 4
+  static let stepStagedContext = 5
+  static let stepStagedPad = 6
+  static let stepUnstagedAdded = 7
+  static let stepUnstagedRemoved = 8
+  static let stepUnstagedContext = 9
+  static let stepUnstagedPad = 10
   /// 行の上書きの番号——スレッドのある行（地だけを替える）と、書いている範囲（地と頭の線を替える。行の頭の印を引いている
   /// 範囲も同じ見え方）。
   static let threadOverride = 0
@@ -30,6 +38,26 @@ enum DiffStyle {
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
       lineStyles: lineStyles, gapStyle: pad)
 
+  /// 3 層差分（すべての変更）のインライン・並列左（左端縦バーあり）・並列右（左端縦バーなし）。
+  static let layeredInline =
+    SurfacePresentation(
+      showsMinimap: false, numberColumns: 2, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingInline,
+      signWidth: Theme.Layout.editorDiffSign, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: true))
+
+  static let layeredSideLeft =
+    SurfacePresentation(
+      showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: true), gapStyle: pad)
+
+  static let layeredSideRight =
+    SurfacePresentation(
+      showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: false), gapStyle: pad)
+
   /// PR の diff のインラインと並列の片側——ほかの diff の構成に、行の頭のコメントの印と、行の上書きを足したもの。
   static let pullRequestInline = commenting(inline)
   static let pullRequestSide = commenting(side)
@@ -41,6 +69,10 @@ enum DiffStyle {
     return presentation
   }
 
+  private static let hatch = LineBackground.hatch(
+    color: Theme.Color.editorDiffHatch, width: Theme.Layout.editorDiffHatchLine,
+    spacing: Theme.Layout.editorDiffHatchSpacing)
+
   /// 追加（diff.added の地と ＋）・削除（diff.removed の地と −）・詰め物（斜線の模様）。
   private static let lineStyles: [LineStyle] =
     [
@@ -50,11 +82,38 @@ enum DiffStyle {
       LineStyle(
         background: .color(Theme.Color.editorDiffRemovedRow), sign: "−",
         signColor: Theme.Color.diffRemoved),
-      LineStyle(
-        background: .hatch(
-          color: Theme.Color.editorDiffHatch, width: Theme.Layout.editorDiffHatchLine,
-          spacing: Theme.Layout.editorDiffHatchSpacing)),
+      LineStyle(background: hatch),
     ]
+
+  /// 3 層差分用の行の型（0〜2 は通常差分と共通、3〜6 は重なり上段、7〜10 は重なり下段）。
+  private static func layeredLineStyles(withBar: Bool) -> [LineStyle] {
+    let stagedBar =
+      withBar
+      ? LeadingBar(width: Theme.Layout.editorDiffStepBar, color: Theme.Color.accentPrimary) : nil
+    let unstagedBar =
+      withBar
+      ? LeadingBar(
+        width: Theme.Layout.editorDiffStepBar, color: Theme.Color.editorDiffStepUnstagedBar) : nil
+    let stagedGround = Theme.Color.editorDiffStepStagedGround
+    return lineStyles + [
+      LineStyle(
+        background: .color(Theme.Color.editorDiffStepStagedAddedRow), underlay: stagedGround,
+        leadingBar: stagedBar, sign: "+", signColor: Theme.Color.diffAdded),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffStepStagedRemovedRow), underlay: stagedGround,
+        leadingBar: stagedBar, sign: "−", signColor: Theme.Color.diffRemoved),
+      LineStyle(underlay: stagedGround, leadingBar: stagedBar),
+      LineStyle(background: hatch, underlay: stagedGround, leadingBar: stagedBar),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffAddedRow), leadingBar: unstagedBar, sign: "+",
+        signColor: Theme.Color.diffAdded),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffRemovedRow), leadingBar: unstagedBar, sign: "−",
+        signColor: Theme.Color.diffRemoved),
+      LineStyle(leadingBar: unstagedBar),
+      LineStyle(background: hatch, leadingBar: unstagedBar),
+    ]
+  }
 
   /// スレッドのある行（地は accent の α `editorPrThreadRow`）と、書いている範囲（地は accent の α `editorPrDraftRow`、頭の線は
   /// `accentBright`）。

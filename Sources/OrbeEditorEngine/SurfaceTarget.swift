@@ -26,6 +26,8 @@ enum SurfaceTarget {
   case leadingMark(LeadingMarkSpot)
   /// 畳みの帯（畳みの添字）。
   case foldBand(Int)
+  /// 行の境に置く非インタラクティブな飾り帯。
+  case rowBand
 }
 
 /// 行き先を決める 1 段——並びの view の入口が、点の下の面を決めた後に最初に通る。点を持つ入口（押す・ドラッグ・右クリック・落とす・字の位置・
@@ -37,7 +39,7 @@ extension MetalTextSurface {
   /// 点（面の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
+    guard rows.hasZones || rows.hasBands || rows.hasRowBands, overviewArea(at: point) == nil,
       point.y >= topInset
     else { return .body }
     let y = Double(point.y - topInset) + scrollPosition.y
@@ -45,22 +47,28 @@ extension MetalTextSurface {
     if case .band(let index) = item {
       return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
     }
-    guard case .block(let index) = item, case .zone(let id) = rows.contents[index],
-      let entry = zones[id]
-    else { return .body }
-    let left = surfaceLayout.text.minX
-    guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
-    let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
-    if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
-      return .field(site)
+    guard case .block(let index) = item else { return .body }
+    switch rows.contents[index] {
+    case .rowBand:
+      return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .rowBand : .body
+    case .zone(let id):
+      guard let entry = zones[id] else { return .body }
+      let left = surfaceLayout.text.minX
+      guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
+      let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
+      if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
+        return .field(site)
+      }
+      if let button = entry.hits.button(at: local) {
+        return .button(entry, button)
+      }
+      if let (text, offset) = entry.hits.text(at: local) {
+        return .zoneText(entry, text: text, offset: offset)
+      }
+      return .zoneSpace(entry)
+    case .lines, .gap:
+      return .body
     }
-    if let button = entry.hits.button(at: local) {
-      return .button(entry, button)
-    }
-    if let (text, offset) = entry.hits.text(at: local) {
-      return .zoneText(entry, text: text, offset: offset)
-    }
-    return .zoneSpace(entry)
   }
 
   /// 点（面の座標）の、絵の差し込み `zone` の中の座標（並びに無ければ nil）。`position` はスクロールの位置。

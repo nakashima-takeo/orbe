@@ -93,7 +93,6 @@ struct ThemeColors {
   let editorGhost = Color(nsColor: Theme.Color.editorGhost)
   let editorListSelection = Color(nsColor: Theme.Color.editorListSelection)
   let editorSidebarGround = Color(nsColor: Theme.Color.editorSidebarGround)
-  let editorIcon = Color(nsColor: Theme.Color.editorIcon)
   let editorText = Color(nsColor: Theme.Color.editorText)
   let editorTertiary = Color(nsColor: Theme.Color.editorTertiary)
   let editorMuted = Color(nsColor: Theme.Color.editorMuted)
@@ -173,21 +172,18 @@ struct ThemeFonts {
   let editorItemButtonName = Font(Theme.Typography.editorItemButtonName as CTFont)
   let editorTag = Font(Theme.Typography.editorTag as CTFont)
   let editorItemListHint = Font(Theme.Typography.editorItemListHint as CTFont)
-  let editorPanelTitle = Font(Theme.Typography.editorPanelTitle as CTFont)
   let editorTreeRow = Font(Theme.Typography.editorTreeRow as CTFont)
   let editorTreeFolder = Font(Theme.Typography.editorTreeFolder as CTFont)
   let editorTreeBadge = Font(Theme.Typography.editorTreeBadge as CTFont)
   let editorTreeFilter = Font(Theme.Typography.editorTreeFilter as CTFont)
-  let editorBadge = Font(Theme.Typography.editorBadge as CTFont)
   let editorSearchTitle = Font(Theme.Typography.editorSearchTitle as CTFont)
   let editorSearchField = Font(Theme.Typography.editorSearchField as CTFont)
   let editorSearchOption = Font(Theme.Typography.editorSearchOption as CTFont)
   let editorSearchNote = Font(Theme.Typography.editorSearchNote as CTFont)
-  // エディター面のソース管理
-  let editorScmSection = Font(Theme.Typography.editorScmSection as CTFont)
+  // エディター面の左の列のタブ
+  let editorSidebarTab = Font(Theme.Typography.editorSidebarTab as CTFont)
+  let editorSidebarTabCount = Font(Theme.Typography.editorSidebarTabCount as CTFont)
   // エディター面の PR のパネル
-  let editorPrTab = Font(Theme.Typography.editorPrTab as CTFont)
-  let editorPrTabCount = Font(Theme.Typography.editorPrTabCount as CTFont)
   let editorPrProgress = Font(Theme.Typography.editorPrProgress as CTFont)
   // エディター面の PR の概要
   let editorPrOverviewMeta = Font(Theme.Typography.editorPrOverviewMeta as CTFont)

@@ -128,6 +128,7 @@ struct SurfaceArrangement: Equatable, Sendable {
   var showsMarks = true
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
+  var rowBands: [RowBandArrangement] = []
   /// 置き場が渡す配置（表示の構成を置き直しても変わらない）。
   var placing = PlacingArrangement()
 
@@ -146,15 +147,15 @@ struct SurfaceArrangement: Equatable, Sendable {
         width: $0.width, lineWidth: $0.lineWidth, dragOverride: $0.dragOverride)
     }
     foldBand = presentation.foldBand.map(FoldBandArrangement.init)
+    rowBands = presentation.rowBands.map(RowBandArrangement.init)
   }
 }
 
-/// 置き場が面へ渡す配置——俯瞰を描くか（描けば、右端の縦スクロールバーの列と、表示の構成が出すならミニマップの列を取り、
-/// 俯瞰と上端の影を描く）と、上端の帯の高さ（行はその下に潜る。俯瞰を描く置き場では見え方の上端の余白、つまみの並びでは
-/// 区画の見出しの高さ）。
+/// 置き場が面へ渡す配置——俯瞰を描くか、上端の帯の高さ（行はその下に潜る）、左右の面の区画（`.pair`）の面か。
 struct PlacingArrangement: Equatable, Sendable {
   var drawsOverview = false
   var inset: CGFloat = 0
+  var isPaired = false
 }
 
 /// 帯の、配置と描き方に効くもの（pt。色は `FramePalette.foldBand`、アイコンは材料の `foldBandIcons`）。書体は不変で、Core
@@ -187,6 +188,73 @@ struct FoldBandArrangement: Equatable, @unchecked Sendable {
       Label(
         leading: $0.leading, imageSize: $0.imageSize, spacing: $0.spacing, font: $0.font as CTFont,
         text: $0.text)
+    }
+  }
+}
+
+/// 行の境の飾り帯（`RowBand`）の配置と描き方に効くもの（pt。色は `FramePalette.rowBands`、アイコンは
+/// `FrameMaterial.rowBandIcons`）。書体は不変で、Core Text はスレッドをまたいだ利用を保証する。
+struct RowBandArrangement: Equatable, @unchecked Sendable {
+  var height: CGFloat
+  var topLine: TopLine?
+  var leadingBarWidth: CGFloat?
+  var leading: Leading?
+  var trailing: Trailing?
+
+  struct TopLine: Equatable, Sendable {
+    var width: CGFloat
+    var dash: RowBand.Dash?
+  }
+
+  struct Label: Equatable {
+    var text: String
+    var font: CTFont
+
+    /// 字の基線の y（帯の上端から、帯の縦の中央の画素の整数の位置）。
+    func baseline(height: CGFloat) -> CGFloat {
+      ((height + CTFontGetAscent(font) - CTFontGetDescent(font)) / 2).rounded()
+    }
+  }
+
+  struct Icon: Equatable, Sendable {
+    var size: CGFloat
+    var spacing: CGFloat
+  }
+
+  struct Subtitle: Equatable {
+    var label: Label
+    var spacing: CGFloat
+  }
+
+  struct Leading: Equatable {
+    var inset: CGFloat
+    var icon: Icon?
+    var title: Label
+    var subtitle: Subtitle?
+  }
+
+  struct Trailing: Equatable {
+    var inset: CGFloat
+    var label: Label
+  }
+
+  init(_ band: RowBand) {
+    height = max(0, band.height)
+    topLine = band.topLine.map { TopLine(width: $0.width, dash: $0.dash) }
+    leadingBarWidth = band.leadingBar?.width
+    leading = band.leading.map { lead in
+      Leading(
+        inset: lead.inset,
+        icon: lead.icon.map { Icon(size: $0.size, spacing: $0.spacing) },
+        title: Label(text: lead.title.text, font: lead.title.font as CTFont),
+        subtitle: lead.subtitle.map {
+          Subtitle(
+            label: Label(text: $0.label.text, font: $0.label.font as CTFont), spacing: $0.spacing)
+        })
+    }
+    trailing = band.trailing.map { trail in
+      Trailing(
+        inset: trail.inset, label: Label(text: trail.label.text, font: trail.label.font as CTFont))
     }
   }
 }

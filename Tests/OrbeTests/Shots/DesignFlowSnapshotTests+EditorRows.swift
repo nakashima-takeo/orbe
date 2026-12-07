@@ -105,7 +105,7 @@ private struct RowsFlow {
             RowInsertion(line: 6, content: .lines(removed([1, 2]))),
             RowInsertion(line: 40, content: .zone(thread)),
             RowInsertion(line: document.text.lineCount, content: .lines(removed([3]))),
-          ], source: source))
+          ], sources: [source]))
     settle()
   }
 

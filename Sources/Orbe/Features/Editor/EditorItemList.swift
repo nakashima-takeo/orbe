@@ -1,13 +1,15 @@
 import AppKit
 import OrbeEditorCore
 
-/// 一覧の器に載せる 1 行の値。行の view は 1 つで、3 種類を描き分ける。
+/// 一覧の器に載せる 1 行の値。行の view は 1 つで、4 種類を描き分ける。
 enum EditorItemListRow: Equatable {
   /// 見出しの行（選べない）。題・数・右端のキーの札。
   case heading(title: String, count: Int, key: String?)
   case file(File)
   /// 操作の行。題・右端のキーの札。選べない操作の行は、押せない姿で描く。
   case action(String, key: String? = nil)
+  /// 一覧の親の行。題・数（選ぶと、その一覧を本体に出す）。
+  case parent(title: String, count: Int)
 
   struct File: Equatable {
     let name: String
@@ -131,10 +133,11 @@ final class EditorItemList {
   /// 行の数。
   var rowCount: Int { content?.rows.count ?? 0 }
 
-  /// `owner` の一覧で開く。
+  /// `owner` の一覧で開く（行が 0 件なら開かない）。
   func open(_ owner: EditorItemListOwner) {
     guard !isOpen else { return }
     let content = owner.itemListContent()
+    guard content.rows.count > 0 else { return }
     self.owner = owner
     detail = nil
     isOpen = true
@@ -171,13 +174,17 @@ final class EditorItemList {
   func contentDidChange() {
     guard isOpen, let owner else { return }
     guard let detail else {
-      show(owner.itemListContent(), keeping: selection)
+      let next = owner.itemListContent()
+      guard next.rows.count > 0 else { return close(.itemGone) }
+      show(next, keeping: selection)
       return
     }
     if let content = owner.itemListDetail(of: detail.id) {
       show(content, keeping: selection)
     } else {
-      back(to: owner.itemListContent())
+      let next = owner.itemListContent()
+      guard next.rows.count > 0 else { return close(.itemGone) }
+      back(to: next)
     }
   }
 

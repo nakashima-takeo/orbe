@@ -37,13 +37,16 @@ public struct SurfacePresentation: Equatable {
   public var gapStyle: Int?
   /// 畳みの帯の見え方（nil なら帯を出さず、畳んだ行は高さ 0）。
   public var foldBand: FoldBand?
+  /// 行の境に置く非インタラクティブな全幅の飾り帯（`RowInsertion.Content.rowBand` が番号で指す）。
+  public var rowBands: [RowBand]
 
   public init(
     showsMinimap: Bool = true, numberColumns: Int = 1, numbersOwnLines: Bool = true,
     numberWidth: CGFloat? = nil,
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
-    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil
+    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil,
+    rowBands: [RowBand] = []
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -58,10 +61,22 @@ public struct SurfacePresentation: Equatable {
     self.leadingMark = leadingMark
     self.gapStyle = gapStyle
     self.foldBand = foldBand
+    self.rowBands = rowBands
   }
 
   /// コードの面の構成。
   public static var code: SurfacePresentation { SurfacePresentation() }
+}
+
+/// 行または帯の左端に引く縦のバー（pt）。行番号の列の幅は変えず、左端から内側に描く。色は名前つき（dynamic）の NSColor。
+public struct LeadingBar: Equatable {
+  public var width: CGFloat
+  public var color: NSColor
+
+  public init(width: CGFloat, color: NSColor) {
+    self.width = width
+    self.color = color
+  }
 }
 
 /// 行の型——行の見え方。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。面は型の意味（追加・削除・
@@ -69,12 +84,21 @@ public struct SurfacePresentation: Equatable {
 public struct LineStyle: Equatable {
   /// 行の地（行番号の列の左端から面の右端——縦スクロールバーの列の下——まで）。
   public var background: LineBackground?
+  /// 行の地・斜線の模様・字の無い段の空きの下に敷く単色の下地（nil なら敷かない）。
+  public var underlay: NSColor?
+  /// 行の左端に引く縦のバー（行番号の列の幅は変えない。折り返した行の全段と字の無い段にも通す）。
+  public var leadingBar: LeadingBar?
   /// 記号の列に描く字と、その色（色が無ければ行番号の色）。
   public var sign: String?
   public var signColor: NSColor?
 
-  public init(background: LineBackground? = nil, sign: String? = nil, signColor: NSColor? = nil) {
+  public init(
+    background: LineBackground? = nil, underlay: NSColor? = nil, leadingBar: LeadingBar? = nil,
+    sign: String? = nil, signColor: NSColor? = nil
+  ) {
     self.background = background
+    self.underlay = underlay
+    self.leadingBar = leadingBar
     self.sign = sign
     self.signColor = signColor
   }
@@ -204,4 +228,118 @@ public final class FoldBandText: Equatable, Sendable {
   }
 
   public static func == (lhs: FoldBandText, rhs: FoldBandText) -> Bool { lhs === rhs }
+}
+
+/// 行の境に置く非インタラクティブな全幅の飾り帯（ステップ見出し・ブロック下端線など）。
+/// 単一面では面の幅いっぱい、並列では左右の面と中央の境の線を跨いだ全幅 1 本で描く。
+/// 色は名前つき（dynamic）の NSColor を渡し、外観は描くときに解く。アイコン画像は同一性で比べる。
+public struct RowBand: Equatable {
+  /// 帯の高さ（pt）。
+  public var height: CGFloat
+  public var background: NSColor
+  /// 上端の内側に引く線（nil なら引かない）。
+  public var topLine: BandLine?
+  /// 左端に引く縦のバー（nil なら引かない）。
+  public var leadingBar: LeadingBar?
+  /// 左側の見出し（任意アイコン・主見出し・任意副題）。
+  public var leading: Leading?
+  /// 右端の注記（左見出しとの間隔が 8pt 未満なら省略する）。
+  public var trailing: Trailing?
+
+  public struct Dash: Equatable, Sendable {
+    public var on: CGFloat
+    public var off: CGFloat
+
+    public init(on: CGFloat, off: CGFloat) {
+      self.on = on
+      self.off = off
+    }
+  }
+
+  public struct BandLine: Equatable {
+    public var color: NSColor
+    public var width: CGFloat
+    /// 水平破線（線と空きの長さ、pt。nil は実線）。
+    public var dash: Dash?
+
+    public init(color: NSColor, width: CGFloat, dash: Dash? = nil) {
+      self.color = color
+      self.width = width
+      self.dash = dash
+    }
+  }
+
+  public struct Label: Equatable {
+    public var text: String
+    public var font: NSFont
+    public var color: NSColor
+
+    public init(text: String, font: NSFont, color: NSColor) {
+      self.text = text
+      self.font = font
+      self.color = color
+    }
+  }
+
+  public struct Icon: Equatable {
+    public var image: NSImage
+    public var size: CGFloat
+    public var spacing: CGFloat
+
+    public init(image: NSImage, size: CGFloat, spacing: CGFloat) {
+      self.image = image
+      self.size = size
+      self.spacing = spacing
+    }
+
+    public static func == (lhs: Icon, rhs: Icon) -> Bool {
+      lhs.image === rhs.image && lhs.size == rhs.size && lhs.spacing == rhs.spacing
+    }
+  }
+
+  public struct Subtitle: Equatable {
+    public var label: Label
+    public var spacing: CGFloat
+
+    public init(label: Label, spacing: CGFloat) {
+      self.label = label
+      self.spacing = spacing
+    }
+  }
+
+  public struct Leading: Equatable {
+    public var inset: CGFloat
+    public var icon: Icon?
+    public var title: Label
+    public var subtitle: Subtitle?
+
+    public init(inset: CGFloat, icon: Icon? = nil, title: Label, subtitle: Subtitle? = nil) {
+      self.inset = inset
+      self.icon = icon
+      self.title = title
+      self.subtitle = subtitle
+    }
+  }
+
+  public struct Trailing: Equatable {
+    public var inset: CGFloat
+    public var label: Label
+
+    public init(inset: CGFloat, label: Label) {
+      self.inset = inset
+      self.label = label
+    }
+  }
+
+  public init(
+    height: CGFloat, background: NSColor, topLine: BandLine? = nil, leadingBar: LeadingBar? = nil,
+    leading: Leading? = nil, trailing: Trailing? = nil
+  ) {
+    self.height = height
+    self.background = background
+    self.topLine = topLine
+    self.leadingBar = leadingBar
+    self.leading = leading
+    self.trailing = trailing
+  }
 }

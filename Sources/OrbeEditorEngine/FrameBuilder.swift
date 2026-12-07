@@ -11,7 +11,7 @@ struct GlyphInstance {
   var pad: UInt32 = 0
 }
 
-/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形。`pattern` は斜線の模様（→ `hatch`）。
+/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形、3 が水平破線。`pattern` は斜線・水平破線の模様（→ `hatch`・`dash`）。
 /// シェーダの `Shape` と同じ並び。
 struct ShapeInstance {
   var rect: SIMD4<Float>
@@ -104,8 +104,8 @@ final class FrameBuilder {
     }
     return
       ([
-        lineBackgrounds, shapes, decorShapes, overlays.under, highlightShapes, overlays.over,
-        minimap.decorations,
+        lineBackgrounds, wide.shapes, shapes, decorShapes, overlays.under, highlightShapes,
+        overlays.over, minimap.decorations,
         shadowShapes, overviewShapes, zoneSelectionShapes,
       ] + fields.flatMap { [$0.overlays.under, $0.overlays.over] })
       .reduce(boxes + glyphs + cells + ((MemoryLayout<GlyphInstance>.stride + 255) & ~255)) {

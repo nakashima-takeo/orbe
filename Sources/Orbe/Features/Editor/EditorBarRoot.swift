@@ -88,12 +88,30 @@ struct EditorBarRoot: View {
       itemButton(help: .editorBarChangedFiles) {
         EditorCurrentDiffLabel(header: subject.header(scm: scm))
       }
+    case .list(let list):
+      itemButton(help: .editorBarChangedFiles) {
+        EditorReadableName(localization.string(Self.listTitle(list))) { title in
+          Text(title)
+            .font(Font.theme.editorItemButtonName)
+            .foregroundStyle(Color.theme.textPrimary)
+        }
+      }
     case .overview:
       itemButton(help: .editorBarChangedFiles) {
-        Text(localization.string(.editorPrOverview))
-          .font(Font.theme.editorItemButtonName)
-          .foregroundStyle(Color.theme.textPrimary)
+        EditorReadableName(localization.string(.editorPrOverview)) { title in
+          Text(title)
+            .font(Font.theme.editorItemButtonName)
+            .foregroundStyle(Color.theme.textPrimary)
+        }
       }
+    }
+  }
+
+  private static func listTitle(_ list: DiffListID) -> L10nKey {
+    switch list {
+    case .allChanges: .editorScmAllChanges
+    case .section(.staged): .editorScmListTitleStaged
+    case .section(.changes): .editorScmListTitleChanges
     }
   }
 
@@ -105,7 +123,7 @@ struct EditorBarRoot: View {
     HStack(spacing: Self.spacing) {
       EditorBarSeparator()
       EditorItemButton(
-        isOpen: itemList.isOpen, help: localization.string(help),
+        isOpen: itemList.isOpen, isEnabled: shell.canOpenItemList, help: localization.string(help),
         action: shell.toggleItemList, label: label
       )
       .onGeometryChange(for: CGRect.self) {

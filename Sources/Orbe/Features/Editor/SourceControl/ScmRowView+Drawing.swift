@@ -1,84 +1,111 @@
 import AppKit
 
-/// 変更の列の行の描き方（子の区分は親の見出しから 1 段字下げし、ファイル行の左もそれに合わせる）。
+/// 変更の列の行の描き方。
 extension ScmRowView {
-  /// 子の見出し 22（padding 0 12 0 12——親の見出しの 4 から 1 段字下げ）: シェブロン 16・題 11 bold・右端に一括操作と件数
-  /// バッジ。
-  func draw(
-    _ header: Header, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext
-  ) {
-    if isHovered, !isSelected {
-      context.setFillColor(scm.headerHover)
-      context.fill(bounds)
-    }
-    let chevron = Theme.Layout.editorChevron
-    let indent = Theme.Space.tick + Theme.Layout.editorScmIndent
-    (header.isOpen ? RowGlyphShape.chevronOpen : .chevron).draw(
-      in: NSRect(x: indent, y: bounds.midY - chevron / 2, width: chevron, height: chevron),
-      scm.icon, in: context)
-    let rects = buttonRects()
-    let width = countWidth(header.count)
-    let height = Theme.Layout.editorSearchCountHeight
+  /// 「すべての変更」の行（帯 20、padding 0 8）: 一覧アイコン 14・間 6・名前 12（選んでいれば primary、ほかは secondary）・
+  /// 右端に件数のバッジ（最小幅 17・高さ 15・丸）。
+  func draw(_ all: AllChanges, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
+    let band = self.band
+    let pad = Theme.Layout.editorScmFilePadX
+    let gap = Theme.Layout.editorScmFileGap
+    let glyph = Theme.Layout.editorScmAllGlyph
+    let color = isSelected ? colors.primary : colors.secondary
+    let iconX = band.minX + pad
+    RowGlyphShape.viewAsList.draw(
+      in: NSRect(x: iconX, y: snap(band.midY - glyph / 2), width: glyph, height: glyph), color,
+      in: context)
+    let countWidth = max(
+      Theme.Layout.editorScmCountMin,
+      snap(all.count.width, .up) + Theme.Layout.editorScmCountPadX * 2)
+    let height = Theme.Layout.editorScmCountHeight
     let badge = NSRect(
-      x: bounds.width - 12 - width, y: snap(bounds.midY - height / 2), width: width,
+      x: band.maxX - pad - countWidth, y: snap(band.midY - height / 2), width: countWidth,
       height: height)
-    fill(badge, radius: height / 2, scm.countStrong, in: context)
-    header.count.draw(
-      at: snap(badge.midX - header.count.width / 2),
-      top: snap(badge.midY - header.count.height / 2), colors.primary, context)
-    let right = (rects.first?.1.minX ?? badge.minX) - Theme.Space.note
-    drawButtons(rects, tool: true, colors, scm, in: context)
-    let x = indent + chevron
-    header.label.draw(
-      at: x, top: top(header.label), width: max(0, right - x), colors.text, context)
+    fill(badge, radius: height / 2, scm.count, in: context)
+    all.count.draw(
+      at: snap(badge.midX - all.count.width / 2), top: centered(all.count, in: badge),
+      colors.secondary, context)
+    let nameX = iconX + glyph + gap
+    all.label.draw(
+      at: nameX, top: centered(all.label, in: band), width: max(0, badge.minX - gap - nameX),
+      color, context)
   }
 
-  /// ファイル行 22（padding 0 12 0 28——子の区分の字下げぶん右で、アイコンが子の題の真下に揃う・gap 6）:
-  /// アイコン 13・名前 13（バッジの色）・ディレクトリ 11 tertiary・右端に行のボタン 18（常に出す）とバッジの字。名前を
-  /// 先に取り、ディレクトリは残りに詰める（右のボタンとの間は、伸びる余白の両側の gap で 12）。
+  /// 区分の見出し（帯 22、padding 0 4 0 8）: 名前 11 semibold（ステージ済みは primary、変更は secondary。乗れば primary）・
+  /// 間 6・件数のバッジ（最小幅 17・高さ 15・丸。ステージ済みはアクセントの地と字）・右端に一括操作。
+  func draw(_ header: Header, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
+    let band = self.band
+    let x = band.minX + Theme.Layout.editorScmSectionLeading
+    let staged = header.section == .staged
+    let lit = staged || isHovered || isSelected
+    let rects = buttonRects()
+    let countWidth = max(
+      Theme.Layout.editorScmCountMin,
+      snap(header.count.width, .up) + Theme.Layout.editorScmCountPadX * 2)
+    let right = (rects.first?.1.minX ?? band.maxX) - Theme.Layout.editorScmSectionNameGap
+    let labelWidth = min(
+      snap(header.label.width, .up),
+      max(0, right - x - Theme.Layout.editorScmSectionNameGap - countWidth))
+    header.label.draw(
+      at: x, top: centered(header.label, in: band), width: labelWidth,
+      lit ? colors.primary : colors.secondary, context)
+    let height = Theme.Layout.editorScmCountHeight
+    let badge = NSRect(
+      x: x + labelWidth + Theme.Layout.editorScmSectionNameGap,
+      y: snap(band.midY - height / 2), width: countWidth, height: height)
+    fill(badge, radius: height / 2, staged ? scm.stagedCount : scm.count, in: context)
+    header.count.draw(
+      at: snap(badge.midX - header.count.width / 2), top: centered(header.count, in: badge),
+      staged ? scm.accent : colors.secondary, context)
+    drawButtons(
+      rects, glyph: Theme.Layout.editorScmBulkGlyph, hover: scm.bulkHover, colors, in: context)
+  }
+
+  /// ファイルの行 20（padding 0 8）: アイコン 13・間 6・名前 12（省かない）・間 6・ディレクトリ mono 11（控えめな字。残りに
+  /// 詰めて末尾を省く）・操作のボタン 20（間 2）・間 4・状態の字（幅 12・中央）。名前は普通の字の色（選んでいれば primary）。
   func draw(_ file: File, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
-    if isHovered, !isSelected {
-      context.setFillColor(scm.fileHover)
-      context.fill(bounds)
-    }
-    let gap = Theme.Space.note
-    var x: CGFloat = 20 + Theme.Layout.editorScmIndent
+    let band = self.band
+    let gap = Theme.Layout.editorScmFileGap
+    var x = band.minX + Theme.Layout.editorScmFilePadX
     drawIcon(file.icon, at: x)
     x += Theme.Layout.editorFileIcon + gap
-    let badgeX = bounds.width - 12 - snap(file.badge.width, .up)
-    let color = scm.badge(file.badgeKind)
-    file.badge.draw(at: badgeX, top: top(file.badge), color, context)
+    let column = band.maxX - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
+    file.badge.draw(
+      at: snap(column + (Theme.Layout.editorScmBadge - file.badge.width) / 2),
+      top: top(file.badge), scm.badge(file.badgeKind), context)
     let rects = buttonRects()
-    drawButtons(rects, tool: false, colors, scm, in: context)
-    let limit = (rects.first?.1.minX ?? badgeX) - gap * 2
+    drawButtons(
+      rects.filter { isHovered || isSelected || !$0.0.hoverOnly },
+      glyph: Theme.Layout.editorScmRowGlyph, hover: scm.buttonHover, colors, in: context)
+    let limit = (rects.first?.1.minX ?? column) - gap
     let nameWidth = min(snap(file.name.width, .up), max(0, limit - x))
-    file.name.draw(at: x, top: top(file.name), width: nameWidth, color, context)
+    file.name.draw(
+      at: x, top: top(file.name), width: nameWidth, isSelected ? colors.primary : colors.secondary,
+      context)
     x += nameWidth + gap
     file.directory.draw(
       at: x, top: top(file.directory), width: max(0, limit - x), colors.tertiary, context)
   }
 
-  /// 行の中のボタン（見出しのツールは 20・radius 4・hover 地 fill .08 で字が上がる、行のボタンは 18・radius 3・hover 地
-  /// fill .10）。押せない姿は地を付けず、字をツールは muted .35、行のボタンは editor.text .3 にする。
+  /// 行の中のボタン（角丸 4。乗れば地と字が primary に上がる。既定の字 muted）。押せない姿は地を付けず、字を muted .35 にする。
   private func drawButtons(
-    _ rects: [(Button, NSRect)], tool: Bool, _ colors: RowColors, _ scm: ScmRowColors,
+    _ rects: [(Button, NSRect)], glyph size: CGFloat, hover: CGColor, _ colors: RowColors,
     in context: CGContext
   ) {
+    let scm = ScmRowColors.of(effectiveAppearance)
     for (button, rect) in rects {
       let hovered = button.isEnabled && pointer.map(rect.contains) == true
-      if hovered {
-        fill(
-          rect, radius: tool ? Theme.Radius.sm : Theme.Radius.xs,
-          tool ? scm.toolHover : scm.buttonHover, in: context)
-      }
+      if hovered { fill(rect, radius: Theme.Radius.sm, hover, in: context) }
       let color =
-        !button.isEnabled
-        ? (tool ? scm.toolDisabled : scm.buttonDisabled)
-        : tool ? (hovered ? colors.text : colors.muted) : colors.text
-      let size = Theme.Layout.editorScmGlyph
+        !button.isEnabled ? scm.buttonDisabled : hovered ? colors.primary : colors.muted
       button.glyph.draw(
         in: NSRect(x: rect.midX - size / 2, y: rect.midY - size / 2, width: size, height: size),
         color, in: context)
     }
+  }
+
+  /// 文字 `text` を枠 `rect` の縦の中央に置いたときの上端。
+  private func centered(_ text: TextLine, in rect: NSRect) -> CGFloat {
+    snap(rect.minY + (rect.height - text.height) / 2)
   }
 }

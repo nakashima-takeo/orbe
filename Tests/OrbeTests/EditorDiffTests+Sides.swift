@@ -183,6 +183,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub", "a file\nnow\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("sub", .workingTree))
     waitRows(diff, "置き換え") { self.removedLines($0) == [0] }
     XCTAssertNotNil(diff.document, "新しい側はファイルの文書")
@@ -210,6 +211,7 @@ extension EditorDiffTests {
     let inner = repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText.trimmingCharacters(
       in: .newlines)
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("sub", .workingTree))
     waitRows(diff, "ファイル → サブモジュールの置き換え") { _ in
       self.text(diff.newRevision) == "Subproject commit \(inner)"
@@ -239,6 +241,7 @@ extension EditorDiffTests {
   /// 全部の行の削除になる。index を元の本文に戻せば、その全部の行の削除に並び直す。
   func testDeletingAFileAgainAfterItsIndexChangedShowsTheNewIndexAsRemoved() throws {
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
@@ -264,6 +267,7 @@ extension EditorDiffTests {
     for hidden in [false, true] {
       if hidden { try setUpWithError() }
       let (tab, _) = tab()
+      detachBodyFromChanges(tab)
       try FileManager.default.removeItem(at: repo.url("a.txt"))
       let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
       waitRows(diff, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }

@@ -109,7 +109,7 @@ extension Renderer {
         caretVisible: built.contains(where: \.caretVisible),
         shaped: assembled.surfaces.contains { $0.slot.lines.shapedInFrame > 0 },
         mismatch: texture.width != pixels.width || texture.height != pixels.height,
-        atlasDirty: pass.atlas.isFull || place.decor.dropped
+        atlasDirty: pass.atlas.isFull || place.pictures(device).images.isFull
           || assembled.surfaces.contains { $0.slot.zones.images.isFull },
         moved: widened || revealed,
         fieldRevealed: assembled.surfaces.contains { $0.slot.builder.fieldRevealed }),
@@ -194,7 +194,7 @@ extension Renderer {
       StackDecor.Target(
         width: Double(target.pixels.width), height: Double(target.pixels.height),
         scale: Double(frame.material.scale), atlas: target.atlas, fonts: fonts,
-        images: place.pictures(device).images))
+        resources: pictures))
     return built
   }
 
@@ -259,11 +259,11 @@ extension Renderer {
     let pictures = place.pictures(device).images.pages
     for piece in decor.pieces {
       encoder.setScissorRect(piece.clip)
-      instances.boxes(piece.boxes, encoder, pass)
-      instances.glyphs(piece.images, pictures, pass.pipelines.color, encoder)
-      instances.glyphs(piece.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
-      instances.glyphs(piece.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
-      instances.shapes(piece.shapes, encoder, pass)
+      instances.boxes(piece.layers.boxes, encoder, pass)
+      instances.shapes(piece.layers.shapes, encoder, pass)
+      instances.glyphs(piece.layers.images, pictures, pass.pipelines.color, encoder)
+      instances.glyphs(piece.layers.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
+      instances.glyphs(piece.layers.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     }
     encoder.endEncoding()
     return index

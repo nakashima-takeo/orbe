@@ -50,7 +50,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
       let rows = { (hunks: [LineHunk]) -> SurfaceRows in
         var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
-        rows.source = source
+        rows.sources = [source]
         return rows
       }
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
@@ -142,7 +142,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let place = { (notes: DiffRows.Notes) -> Double in
       let started = CACurrentMediaTime()
       var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope), notes: notes)
-      rows.source = revision
+      rows.sources = [revision]
       surface.setPresentation(DiffStyle.pullRequestInline, rows: rows)
       surface.flush()
       return CACurrentMediaTime() - started

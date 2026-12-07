@@ -33,8 +33,17 @@ extension Renderer {
     let stuck: Bool
   }
 
+  /// 並列区画（`.pair`）の跨ぎ飾り帯を描くための元——左面の材料・区画の上端（pt）・区画の中身の切り取り縦範囲
+  /// （view の pt）・左右の面と境の線を合わせた幅（pt）。
+  struct StackedPairBands {
+    let material: FrameMaterial
+    let top: Double
+    let clip: ClosedRange<Double>
+    let pairWidth: Double
+  }
+
   /// 置き場の鍵の中で組んだ 1 コマの元——置き場の材料・位置・横の範囲の基準を取り直した測定の回数・面・絵だけの区画・境の線
-  /// （縦の範囲）・見出し（留まっていないもの → 留まっているもの）・縦横のつまみ。
+  /// （縦の範囲）・並列区画の跨ぎ飾り帯・見出し（留まっていないもの → 留まっているもの）・縦横のつまみ。
   struct StackFrame {
     let material: PlaceMaterial
     var scroll: ScrollBox.Frame
@@ -42,6 +51,7 @@ extension Renderer {
     var surfaces: [StackedSurface] = []
     var pictures: [StackedPicture] = []
     var dividers: [Range<Double>] = []
+    var pairBands: [StackedPairBands] = []
     var headers: [StackedHeader] = []
     var thumbs: [(axis: StackThumb.Axis, rect: CGRect)] = []
 
@@ -135,22 +145,30 @@ extension Renderer {
     }
     let clip =
       material.overview == .document ? 0...height : placed.bodyTop...max(placed.bodyTop, bottom)
-    func mount(_ id: Int, _ x: Double) {
-      guard let slot = slot(id) else { return }
+    @discardableResult
+    func mount(_ id: Int, _ x: Double) -> FrameMaterial? {
+      guard let slot = slot(id) else { return nil }
       let taken = slot.material.take()
       slot.receive(taken)
       place.keystrokes += taken.keystrokes
       frame.surfaces.append(
         StackedSurface(slot: slot, material: taken, top: geometry.top(index), x: x, clip: clip))
+      return taken
     }
     switch section.body {
     case .surface(let id):
       mount(id, 0)
     case .pair(let left, let right):
-      mount(left, 0)
-      mount(right, material.split.right)
+      let leftTaken = mount(left, 0)
+      let rightTaken = mount(right, material.split.right)
       if clip.upperBound > clip.lowerBound {
         frame.dividers.append(clip.lowerBound..<clip.upperBound)
+        if let leftTaken, let rightTaken, leftTaken.rows.hasRowBands {
+          let pairWidth = material.split.right + Double(rightTaken.size.width)
+          frame.pairBands.append(
+            StackedPairBands(
+              material: leftTaken, top: geometry.top(index), clip: clip, pairWidth: pairWidth))
+        }
       }
     case .picture:
       if let picture = material.pictures[index] {
