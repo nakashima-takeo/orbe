@@ -20,6 +20,7 @@ extension HarnessFileConfinement {
     var nameRefOffset: Int?
     var device: dev_t?
     var fileId: UInt64?
+    var mountStatus: UInt32?
     var linkCount: UInt32?
     var fixedEnd = 0
   }
@@ -34,15 +35,13 @@ extension HarnessFileConfinement {
     let overflowFailure: Failure
   }
 
+  private static let apfsFsTypeBytes: [UInt8] = [0x61, 0x70, 0x66, 0x73]
   private static let attrHeaderBytes =
     MemoryLayout<UInt32>.size + MemoryLayout<attribute_set_t>.size
   private static let exactAttrFixedMaxBytes =
     attrHeaderBytes + MemoryLayout<attrreference_t>.size + MemoryLayout<dev_t>.size
-    + MemoryLayout<UInt64>.size + MemoryLayout<UInt32>.size
+    + MemoryLayout<UInt64>.size + MemoryLayout<UInt32>.size * 2
   private static let exactAttrBufferWordCount = (exactAttrFixedMaxBytes + Int(MAXPATHLEN) + 7) / 4
-  private static let volAttrRequiredBytes =
-    attrHeaderBytes + MemoryLayout<vol_attributes_attr_t>.size
-  private static let volAttrBufferWordCount = (volAttrRequiredBytes + 3) / 4
 
   /// `f_offset` を共有しない独立したディレクトリ FD を複製する。
   static func cloneDirectoryFd(_ dirFd: Int32) throws -> Int32 {
@@ -118,8 +117,7 @@ extension HarnessFileConfinement {
       let request = EntryScanRequest(
         dirFd: dirFd, name: name, expected: Array(name.utf8), targetId: FileId(st),
         isDirectory: isDirectory, maxEntries: maxEntries, overflowFailure: overflowFailure)
-      return try scanEntryNameBytes(
-        request, requireExactBytes: requireExactBytes || (!isDirectory && st.st_nlink > 1))
+      return try scanEntryNameBytes(request, requireExactBytes: requireExactBytes)
     }
   }
 
@@ -137,8 +135,8 @@ extension HarnessFileConfinement {
       || (bytes.count == 2 && bytes[0] == 0x2E && bytes[1] == 0x2E)
   }
 
-  /// `getattrlistat` で実名・`FileId`・リンク数を同時取得し、オンディスク生バイト名を返す。
-  /// 非ディレクトリのハードリンクや `va_name` 非対応ボリュームでは `.fallback` を返す。
+  /// `getattrlistat` で実名・`FileId`・リンク数／マウント状態を同時取得し、オンディスク生バイト名を返す。
+  /// 非ディレクトリのハードリンク、マウントポイント、非 APFS ボリュームでは `.fallback` を返す。
   private static func exactEntryNameBytes(
     dirFd: Int32, name: String, stat st: stat
   ) throws -> EntryNameLookup {
@@ -152,7 +150,11 @@ extension HarnessFileConfinement {
     attrs.commonattr =
       attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME)
       | attrgroup_t(ATTR_CMN_DEVID) | attrgroup_t(ATTR_CMN_FILEID)
-    attrs.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT)
+    if isDirectory {
+      attrs.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS)
+    } else {
+      attrs.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT)
+    }
     var words = [UInt32](repeating: 0, count: exactAttrBufferWordCount)
     let status = words.withUnsafeMutableBytes { raw in
       getattrlistat(
@@ -172,6 +174,7 @@ extension HarnessFileConfinement {
     var attrs = attrlist()
     attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
     attrs.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME)
+    attrs.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS)
     var words = [UInt32](repeating: 0, count: exactAttrBufferWordCount)
     let status = words.withUnsafeMutableBytes { raw in
       fgetattrlist(fd, &attrs, raw.baseAddress, raw.count, UInt32(FSOPT_REPORT_FULLSIZE))
@@ -180,24 +183,13 @@ extension HarnessFileConfinement {
     return words.withUnsafeBytes { decodeOpenedEntryName($0) }
   }
 
-  /// XNU が `va_name` 非対応 FS で VFS namecache から合成する名前を避けるため、ネイティブ対応を確認する。
+  /// VFS namecache 合成や要求名保持 FS を避けるため、`va_name` がオンディスク実名を返す APFS のみ許可する。
   private static func volumeSupportsNativeCommonName(fd: Int32) -> Bool {
-    var attrs = attrlist()
-    attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-    attrs.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS)
-    attrs.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_ATTRIBUTES)
-    var words = [UInt32](repeating: 0, count: volAttrBufferWordCount)
-    let status = words.withUnsafeMutableBytes { raw in
-      fgetattrlist(fd, &attrs, raw.baseAddress, raw.count, UInt32(FSOPT_REPORT_FULLSIZE))
-    }
-    guard status == 0 else { return false }
-    return words.withUnsafeBytes { raw in
-      guard let header = decodeAttrHeader(raw, minimumLength: volAttrRequiredBytes),
-        (header.returned.volattr & attrgroup_t(ATTR_VOL_ATTRIBUTES)) != 0
-      else { return false }
-      let volAttrs = raw.loadUnaligned(
-        fromByteOffset: attrHeaderBytes, as: vol_attributes_attr_t.self)
-      return (volAttrs.nativeattr.commonattr & attrgroup_t(ATTR_CMN_NAME)) != 0
+    var sfs = statfs()
+    guard fstatfs(fd, &sfs) == 0 else { return false }
+    return withUnsafeBytes(of: sfs.f_fstypename) { raw in
+      let end = raw.firstIndex(of: 0) ?? raw.count
+      return raw[..<end].elementsEqual(apfsFsTypeBytes)
     }
   }
 
@@ -222,9 +214,14 @@ extension HarnessFileConfinement {
   }
 
   private static func decodeOpenedEntryName(_ raw: UnsafeRawBufferPointer) -> EntryNameLookup {
-    let fixedEnd = attrHeaderBytes + MemoryLayout<attrreference_t>.size
+    let mountStatusOffset = attrHeaderBytes + MemoryLayout<attrreference_t>.size
+    let fixedEnd = mountStatusOffset + MemoryLayout<UInt32>.size
     guard let header = decodeAttrHeader(raw, minimumLength: fixedEnd),
       (header.returned.commonattr & attrgroup_t(ATTR_CMN_NAME)) != 0,
+      (header.returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS)) != 0
+    else { return .fallback(requireExactBytes: false) }
+    let mountStatus = raw.loadUnaligned(fromByteOffset: mountStatusOffset, as: UInt32.self)
+    guard (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0,
       let bytes = decodeAttrCommonName(
         in: raw, refOffset: attrHeaderBytes, fixedEnd: fixedEnd, totalLength: header.totalLength)
     else { return .fallback(requireExactBytes: false) }
@@ -242,7 +239,11 @@ extension HarnessFileConfinement {
     guard device == expectedId.device, fileId == UInt64(expectedId.inode) else {
       throw Failure.unreadable
     }
-    if !isDirectory {
+    if isDirectory {
+      guard let mountStatus = parsed.mountStatus,
+        (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0
+      else { return .fallback(requireExactBytes: false) }
+    } else {
       guard let linkCount = parsed.linkCount else { return .fallback(requireExactBytes: false) }
       if linkCount != 1 { return .fallback(requireExactBytes: true) }
     }
@@ -274,6 +275,11 @@ extension HarnessFileConfinement {
       guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt64.self)
       else { return nil }
       result.fileId = value
+    }
+    if (returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS)) != 0 {
+      guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt32.self)
+      else { return nil }
+      result.mountStatus = value
     }
     if (returned.fileattr & attrgroup_t(ATTR_FILE_LINKCOUNT)) != 0 {
       guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt32.self)
