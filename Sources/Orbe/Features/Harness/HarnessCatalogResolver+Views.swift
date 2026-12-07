@@ -42,11 +42,15 @@ extension HarnessCatalogResolver {
       configUnavailableReason: context.config.unavailableReason,
       skills: skillViews.full,
       roles: roleViews.full,
+      skippedRepositorySkills: sortedSkippedNames(from: context.repoSkills),
+      skippedRepositoryRoles: sortedSkippedNames(from: context.repoRoles),
       layerDiagnostics: input.layerDiagnostics,
       userSkillsIncomplete: input.userSkillsIncomplete,
       userRolesIncomplete: input.userRolesIncomplete,
-      repositorySkillsIncomplete: input.repositorySkillsContentIncomplete,
-      repositoryRolesIncomplete: input.repositoryRolesContentIncomplete
+      repositorySkillsIncomplete: input.repositorySkillsIncomplete,
+      repositoryRolesIncomplete: input.repositoryRolesIncomplete,
+      repositorySkillsContentIncomplete: input.repositorySkillsContentIncomplete,
+      repositoryRolesContentIncomplete: input.repositoryRolesContentIncomplete
     )
     let runtime = makeRuntimeView(skillViews: skillViews, roleViews: roleViews, input: input)
     return HarnessCatalog(full: full, runtime: runtime)
@@ -253,6 +257,16 @@ extension HarnessCatalogResolver {
       result.inactiveIdentityReasons[identity] = formatSingleInactiveReason(
         entry.statusSummary(kind: "役割"), preferUntrusted: true)
     }
+  }
+
+  private static func sortedSkippedNames<Entry>(
+    from entries: [String: RepoEntry<Entry>]
+  ) -> [String] {
+    entries.values.compactMap { entry -> String? in
+      if case .unverified(let name, _) = entry { return name }
+      return nil
+    }
+    .sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
   }
 
   private static func overrideStatus(

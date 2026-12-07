@@ -186,6 +186,11 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
     return .available(target.definition)
   }
 
+  /// 指定された所属層・名前の役割が利用できない場合の単体理由（未読込・不完全・不在）を返す。
+  func roleUnavailableReason(for role: HarnessRoleIdentity) -> String {
+    rejectionIndex.roleResumeReason(for: role)
+  }
+
   private func activeCaller(for callerRole: HarnessRoleIdentity) -> HarnessRuntimeRole? {
     guard let found = rolesByName[callerRole.name], found.identity == callerRole else {
       return nil

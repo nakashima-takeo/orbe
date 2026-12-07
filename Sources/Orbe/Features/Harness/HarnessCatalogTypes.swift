@@ -175,11 +175,55 @@ struct HarnessCatalogFullView: Equatable, Sendable {
   let configUnavailableReason: String?
   let skills: [HarnessSkillCatalogEntry]
   let roles: [HarnessRoleCatalogEntry]
+  /// 層サイズ上限により本文未読込のまま除外した未信頼リポジトリスキル名（生 UTF-8 バイト列昇順）。
+  let skippedRepositorySkills: [String]
+  /// 層サイズ上限により本文未読込のまま除外した未信頼リポジトリ役割名（生 UTF-8 バイト列昇順）。
+  let skippedRepositoryRoles: [String]
   let layerDiagnostics: [HarnessCatalogLayerDiagnostic]
   let userSkillsIncomplete: Bool
   let userRolesIncomplete: Bool
+  /// リポジトリ層スキルの解決用不完全フラグ（不正パス・コンテナ異常・走査上限・信頼済み候補のバイト上限超過）。
   let repositorySkillsIncomplete: Bool
+  /// リポジトリ層役割の解決用不完全フラグ（不正パス・コンテナ異常・走査上限・信頼済み候補のバイト上限超過）。
   let repositoryRolesIncomplete: Bool
+  /// リポジトリ層スキルの内容読込不完全フラグ（解決用不完全および未信頼／DB 不可候補の層サイズ上限超過を含む）。
+  let repositorySkillsContentIncomplete: Bool
+  /// リポジトリ層役割の内容読込不完全フラグ（解決用不完全および未信頼／DB 不可候補の層サイズ上限超過を含む）。
+  let repositoryRolesContentIncomplete: Bool
+
+  init(
+    repositoryTarget: HarnessRepositoryTarget?,
+    isConfigAvailable: Bool,
+    configUnavailableReason: String?,
+    skills: [HarnessSkillCatalogEntry],
+    roles: [HarnessRoleCatalogEntry],
+    skippedRepositorySkills: [String] = [],
+    skippedRepositoryRoles: [String] = [],
+    layerDiagnostics: [HarnessCatalogLayerDiagnostic],
+    userSkillsIncomplete: Bool,
+    userRolesIncomplete: Bool,
+    repositorySkillsIncomplete: Bool,
+    repositoryRolesIncomplete: Bool,
+    repositorySkillsContentIncomplete: Bool = false,
+    repositoryRolesContentIncomplete: Bool = false
+  ) {
+    self.repositoryTarget = repositoryTarget
+    self.isConfigAvailable = isConfigAvailable
+    self.configUnavailableReason = configUnavailableReason
+    self.skills = skills
+    self.roles = roles
+    self.skippedRepositorySkills = skippedRepositorySkills
+    self.skippedRepositoryRoles = skippedRepositoryRoles
+    self.layerDiagnostics = layerDiagnostics
+    self.userSkillsIncomplete = userSkillsIncomplete
+    self.userRolesIncomplete = userRolesIncomplete
+    self.repositorySkillsIncomplete = repositorySkillsIncomplete
+    self.repositoryRolesIncomplete = repositoryRolesIncomplete
+    self.repositorySkillsContentIncomplete =
+      repositorySkillsIncomplete || repositorySkillsContentIncomplete
+    self.repositoryRolesContentIncomplete =
+      repositoryRolesIncomplete || repositoryRolesContentIncomplete
+  }
 
   var untrustedSkillCount: Int {
     skills.filter(\.canTrust).count

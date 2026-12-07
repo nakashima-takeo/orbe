@@ -192,7 +192,8 @@ extension HarnessCatalogLoaderTests {
     let rt = HarnessCatalogLoader.loadRuntime(
       userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: config)
 
-    XCTAssertTrue(full.full.repositoryRolesIncomplete)
+    XCTAssertFalse(full.full.repositoryRolesIncomplete)
+    XCTAssertTrue(full.full.repositoryRolesContentIncomplete)
     XCTAssertTrue(
       full.full.layerDiagnostics.contains { $0.diagnostic.code == .layerSizeLimitExceeded })
     XCTAssertEqual(full.runtime, rt.runtime)
@@ -247,7 +248,8 @@ extension HarnessCatalogLoaderTests {
     let rt = HarnessCatalogLoader.loadRuntime(
       userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: unavailable)
 
-    XCTAssertTrue(full.full.repositoryRolesIncomplete)
+    XCTAssertFalse(full.full.repositoryRolesIncomplete)
+    XCTAssertTrue(full.full.repositoryRolesContentIncomplete)
     XCTAssertEqual(full.runtime, rt.runtime)
     XCTAssertFalse(full.full.roles.contains { $0.name == "zzz-untrusted-tail" })
     let userRef = try XCTUnwrap(

@@ -316,8 +316,8 @@ extension HarnessCatalogResolverTests {
     let runtimeOnly = HarnessCatalogResolver.resolveRuntime(input: input, config: cfg)
 
     XCTAssertEqual(catalog.runtime, runtimeOnly)
-    XCTAssertTrue(catalog.full.repositorySkillsIncomplete)
-    XCTAssertTrue(catalog.full.repositoryRolesIncomplete)
+    XCTAssertTrue(catalog.full.repositorySkillsContentIncomplete)
+    XCTAssertTrue(catalog.full.repositoryRolesContentIncomplete)
     XCTAssertEqual(
       catalog.full.skills.map(\.identity),
       [

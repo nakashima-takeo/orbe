@@ -141,7 +141,7 @@ enum HarnessPromptComposer {
       if let active = context.runtime.rolesByName[identity.name], active.identity == identity {
         plan = makeRuntimePlan(role: active.definition, runtime: context.runtime)
       } else {
-        plan = makeUnavailableRolePlan(identity: identity, full: full)
+        plan = makeUnavailableRolePlan(identity: identity, full: full, runtime: context.runtime)
       }
     }
     return buildPreview(
@@ -231,9 +231,11 @@ extension HarnessPromptComposer {
   }
 
   private static func makeUnavailableRolePlan(
-    identity: HarnessRoleIdentity, full: HarnessCatalogFullView
+    identity: HarnessRoleIdentity,
+    full: HarnessCatalogFullView,
+    runtime: HarnessCatalogRuntimeView
   ) -> SessionPlan {
-    let reason = unavailableRoleReason(identity: identity, full: full)
+    let reason = unavailableRoleReason(identity: identity, full: full, runtime: runtime)
     return SessionPlan(
       isRoot: false, hasSkillTool: false, hasAgentTool: false,
       roleIdentity: identity, roleBodyDefinition: nil,
@@ -241,10 +243,10 @@ extension HarnessPromptComposer {
   }
 
   private static func unavailableRoleReason(
-    identity: HarnessRoleIdentity, full: HarnessCatalogFullView
+    identity: HarnessRoleIdentity,
+    full: HarnessCatalogFullView,
+    runtime: HarnessCatalogRuntimeView
   ) -> String {
-    let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
-    let layer = HarnessCatalogRuntimeView.RejectionIndex.layerName(identity.source)
     if let entry = full.roles.first(where: { $0.identity == identity }) {
       if entry.validity == .invalid || entry.trustState == .untrusted {
         let summary = HarnessCatalogResolver.EntryStatusSummary(
@@ -253,17 +255,14 @@ extension HarnessPromptComposer {
           validity: entry.validity, hasSavedTrust: entry.untrustedReason == .digestChanged)
         return HarnessCatalogResolver.formatSingleInactiveReason(summary, preferUntrusted: false)
       }
+      let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
       if entry.overrideStatus == .overriddenByRepository {
         return "ユーザー層の役割「\(safeName)」は信頼済みリポジトリ定義で上書きされているため現在無効です。"
       }
+      let layer = HarnessCatalogRuntimeView.RejectionIndex.layerName(identity.source)
       return "\(layer)の役割「\(safeName)」は利用できません。"
     }
-    let incomplete =
-      identity.source == .repository ? full.repositoryRolesIncomplete : full.userRolesIncomplete
-    if incomplete {
-      return "\(layer)の役割「\(safeName)」は\(layer)の読み込みが不完全なため利用できません。"
-    }
-    return "\(layer)の役割「\(safeName)」が見つかりません。"
+    return runtime.roleUnavailableReason(for: identity)
   }
 
   private static func buildPreview(
