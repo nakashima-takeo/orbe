@@ -133,6 +133,7 @@ extension MetalSurfaceStack {
         invalidate()
       }
     case .thumb(let axis):
+      stopGlide()
       guard let thumb = thumb(axis) else { return true }
       press = .thumb(axis, thumb.geometry, from: axis.coordinate(of: point))
       invalidate()
@@ -206,7 +207,7 @@ extension MetalSurfaceStack {
     input.hovering = pointer != nil
     input.pointer = pointer
     input.drag = press?.thumbAxis?.drag
-    input.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    input.reduceMotion = place.reduceMotion
     return input
   }
 

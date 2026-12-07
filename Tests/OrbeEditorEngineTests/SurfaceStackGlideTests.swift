@@ -9,25 +9,26 @@ import XCTest
 /// 上の区画の高さが変わったときに着く位置がずれたり、指で触れても動きが止まらなかったりする。
 @MainActor
 final class SurfaceStackGlideTests: EngineTestCase {
-  private let glide = ScrollGlide(
+  let glide = ScrollGlide(
     duration: 0.24, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
 
-  private struct Glided {
+  struct Glided {
     let stack: MetalSurfaceStack
     let lead: BoxZone
     let mid: BoxZone
     let b: Opened
   }
 
-  private func makeStack(longLine: Bool = false) throws -> Glided {
+  func makeStack(longLine: Bool = false) throws -> Glided {
     let lines = (0..<40).map { row -> String in
       if longLine, row == 0 { return String(repeating: "x", count: 240) }
       return "let b\(row) = \(row)"
     }.joined(separator: "\n")
-    let b = try openForStack(lines)
+    let b = try openForStack(lines, wraps: !longLine)
     let lead = BoxZone(height: 100)
     let mid = BoxZone(height: 100)
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    stack.place.reduceMotion = false
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,

@@ -18,6 +18,8 @@ final class ScrollBox: Sendable {
     var limits: ScrollPhysics.Limits
     /// 描画スレッドだけが進める動き（端への戻り・目的地へ送る動き）の途中か。
     var advancing: Bool
+    /// このコマで描画スレッドだけが進める動きが着地して止まったか。
+    var settled = false
     /// このコマで初めて入った指の出来事の時刻。
     var events: [Double]
     var gesture: Int
@@ -59,6 +61,16 @@ final class ScrollBox: Sendable {
     }
   }
 
+  /// 目的地へ送っている途中なら、時刻 `t` の位置で止める。止めたら true。
+  @discardableResult
+  func stopGlide(at t: Double) -> Bool {
+    state.withLock { s in
+      guard s.physics.stopGlide(at: t) else { return false }
+      s.moved()
+      return true
+    }
+  }
+
   /// まだ当てていないずらし `shift`・範囲 `update`・位置 `place` を当てたときに見せる位置と範囲（箱は書き換えない。main の
   /// 読み取り）。
   func peek(at t: Double, shift: Double, limits update: LimitsUpdate?, place: SIMD2<Double>?) -> (
@@ -85,7 +97,8 @@ final class ScrollBox: Sendable {
         s.limits.longestLine = lineWidth
         s.syncLimits()
       }
-      let before = s.physics.shown(at: CACurrentMediaTime()).x
+      let now = CACurrentMediaTime()
+      let before = s.physics.shown(at: now).x
       var next = before
       if x.lowerBound < next || x.upperBound - x.lowerBound > area {
         next = x.lowerBound
@@ -93,7 +106,7 @@ final class ScrollBox: Sendable {
         next = x.upperBound - area
       }
       let moved = next != before
-      if moved { s.physics.placeX(next) }
+      if moved { s.physics.placeX(next, at: now) }
       guard widened || moved else { return false }
       s.moved()
       return true
@@ -131,15 +144,17 @@ final class ScrollBox: Sendable {
   /// 描画スレッドがコマの時刻で読む。`material` はこのコマで描く材料の版。このコマで初めて入った出来事を引き取る。
   func frame(at t: Double, material: Int) -> Frame {
     state.withLock { s in
+      let wasAdvancing = s.physics.isAdvancing
       s.physics.settle(at: t)
+      let settled = wasAdvancing && !s.physics.isAdvancing
       let events = s.pendingEvents
       s.pendingEvents.removeAll(keepingCapacity: true)
       s.pairs.removeAll { $0.version <= material }
       let (position, limits) =
         s.pairs.first.map { ($0.position, $0.limits) } ?? (s.physics.shown(at: t), s.limits)
       return Frame(
-        position: position, limits: limits, advancing: s.physics.isAdvancing, events: events,
-        gesture: s.gesture, revision: s.revision)
+        position: position, limits: limits, advancing: s.physics.isAdvancing, settled: settled,
+        events: events, gesture: s.gesture, revision: s.revision)
     }
   }
 

@@ -27,7 +27,7 @@ final class MetalTextView: TextSurfaceInputView {
   var surface: MetalTextSurface? { place?.primarySurface }
   /// 落とす位置の印を出している面。
   weak var dropSurface: MetalTextSurface?
-  private var observers: [NSObjectProtocol] = []
+  private var observers: [(NotificationCenter, NSObjectProtocol)] = []
   let pointer = MouseSelection()
   /// 俯瞰の押下・ドラッグ・ホバー。
   let overview = OverviewPointer()
@@ -66,6 +66,10 @@ final class MetalTextView: TextSurfaceInputView {
   }
 
   required init?(coder: NSCoder) { fatalError("not supported") }
+
+  isolated deinit {
+    for (center, observer) in observers { center.removeObserver(observer) }
+  }
 
   override func makeBackingLayer() -> CALayer {
     let layer = CAMetalLayer()
@@ -159,7 +163,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// いる間に窓から外れると mouse-up は届かない（文書の切り替えが面を外す）ので、ここでマウスの操作を終える。
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     super.viewWillMove(toWindow: newWindow)
-    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    for (center, observer) in observers { center.removeObserver(observer) }
     observers = []
     guard let newWindow else {
       pointer.cancel()
@@ -180,29 +184,39 @@ final class MetalTextView: TextSurfaceInputView {
         self?.focusStateDidChange()
       }
     }
+    let local = NotificationCenter.default
     observers = names.map {
-      NotificationCenter.default.addObserver(
-        forName: $0, object: newWindow, queue: nil, using: changed)
+      (local, local.addObserver(forName: $0, object: newWindow, queue: nil, using: changed))
     }
     observers.append(
-      NotificationCenter.default.addObserver(
-        forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: nil
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.place?.appearanceDidChange() }
-      })
+      (
+        local,
+        local.addObserver(
+          forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.place?.appearanceDidChange() }
+        }
+      ))
+    let workspace = NSWorkspace.shared.notificationCenter
     observers.append(
-      NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil,
-        queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.reduceMotionDidChange() }
-      })
+      (
+        workspace,
+        workspace.addObserver(
+          forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil,
+          queue: .main
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.reduceMotionDidChange() }
+        }
+      ))
     observers.append(
-      NotificationCenter.default.addObserver(
-        forName: CaretBlinking.didChangeNotification, object: nil, queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.place?.setCaretBlinks(CaretBlinking.systemPreference) }
-      })
+      (
+        local,
+        local.addObserver(
+          forName: CaretBlinking.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.place?.setCaretBlinks(CaretBlinking.systemPreference) }
+        }
+      ))
   }
 
   override func viewDidMoveToWindow() {
@@ -327,10 +341,13 @@ final class MetalTextView: TextSurfaceInputView {
     }
   }
 
-  /// 動きを減らす設定を俯瞰へ写す。
+  /// 動きを減らす設定を置き場と俯瞰へ写す。
   private func reduceMotionDidChange() {
     let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    place?.inputScope { overview.setReduceMotion(reduce) }
+    place?.inputScope {
+      place?.reduceMotion = reduce
+      overview.setReduceMotion(reduce)
+    }
   }
 
   /// 打鍵を IME と macOS のキー割り当てに通す。1 打鍵を 1 つの取引にし、処理の終わりで出す——セレクタが 2 つ届く打鍵（⌥↓・⌃O・利用者の
@@ -340,11 +357,17 @@ final class MetalTextView: TextSurfaceInputView {
     place?.stack.userDidInput()
     guard let surface else {
       // 面の並びでキーの行き先が無い間も、スクロールだけのキーは並びが受ける。
-      place?.inputScope { interpretKeyEvents([event]) }
+      place?.inputScope {
+        if !zoneTextIsPrimary { place?.stack.stopGlide() }
+        interpretKeyEvents([event])
+      }
       return
     }
     surface.userDidInput()
-    surface.input(keystroke: event.timestamp) { interpretKeyEvents([event]) }
+    surface.inputScope {
+      if !zoneTextIsPrimary { place?.stack.stopGlide() }
+      surface.transact(keystroke: event.timestamp) { interpretKeyEvents([event]) }
+    }
   }
 
   override func becomeFirstResponder() -> Bool {
@@ -366,32 +389,5 @@ final class MetalTextView: TextSurfaceInputView {
       place?.updateFocus(false)
     }
     return result
-  }
-}
-
-/// キーの組——修飾（⌘⇧⌥⌃）と、矢印か修飾を除いた字（小文字）。矢印に付く function・numericPad の印は見ない。
-struct KeyChord: Hashable {
-  private let key: String
-  private let modifiers: NSEvent.ModifierFlags.RawValue
-
-  private static let relevant: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
-
-  init(_ character: String, _ modifiers: NSEvent.ModifierFlags) {
-    key = character
-    self.modifiers = modifiers.intersection(Self.relevant).rawValue
-  }
-
-  init(_ special: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags) {
-    self.init("special:\(special.rawValue)", modifiers)
-  }
-
-  init(_ event: NSEvent) {
-    if let special = event.specialKey,
-      [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(special)
-    {
-      self.init(special, event.modifierFlags)
-    } else {
-      self.init(event.charactersIgnoringModifiers?.lowercased() ?? "", event.modifierFlags)
-    }
   }
 }

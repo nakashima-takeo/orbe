@@ -109,7 +109,7 @@ extension ScrollPhysicsTests {
 
     var sideways = resting(at: 100)
     sideways.glide(to: SIMD2(0, 300), glide, at: 1.0)
-    sideways.placeX(50)
+    sideways.placeX(50, at: 1.05)
     XCTAssertTrue(sideways.isGliding(at: 1.1))
     sideways.settle(at: 1.3)
     XCTAssertEqual(sideways.shown(at: 1.3), SIMD2(50, 300))
@@ -134,5 +134,48 @@ extension ScrollPhysicsTests {
       duration: 1, control1: CGPoint(x: 1.0 / 3, y: 1.0 / 3),
       control2: CGPoint(x: 2.0 / 3, y: 2.0 / 3))
     XCTAssertEqual(linear.progress(at: 0.3), 0.3, accuracy: 1e-6)
+  }
+
+  /// 送っている途中に範囲が縮むと目的地も新しい範囲に収まり、オーバーシュートして着地時に跳ね戻らない。
+  func testShrinkingLimitsClampsTheRunningGlideTarget() {
+    var p = resting(at: 1400)
+    p.glide(to: SIMD2(0, p.maximum.y), glide, at: 1.0)
+    var smaller = p.limits
+    smaller.lastTop = 1500
+    p.setLimits(smaller)
+    XCTAssertLessThanOrEqual(p.shown(at: 1.12).y, 1500, "途中位置が新しい上限を越えない")
+    p.settle(at: 1.3)
+    XCTAssertEqual(p.shown(at: 1.3).y, 1500, accuracy: 1e-9, "新しい上限に着地する")
+  }
+
+  /// `stopGlide(at:)` は送っている途中だけその時刻の位置で止めて true を返し、待機中・端への戻り中は変えない。
+  func testStopGlideHaltsOnlyAGlidingMotion() {
+    var p = resting(at: 100)
+    XCTAssertFalse(p.stopGlide(at: 1.0), "待機中は false")
+    p.glide(to: SIMD2(0, 300), glide, at: 1.0)
+    let mid = p.shown(at: 1.1).y
+    XCTAssertTrue(p.stopGlide(at: 1.1))
+    XCTAssertFalse(p.isAdvancing)
+    XCTAssertEqual(p.shown(at: 1.5).y, mid, accuracy: 1e-9, "止めた時刻の位置に留まる")
+  }
+
+  /// `placeX(_:at:)` は送っている途中でも横の範囲に収め、仮想時刻 `at:` で非 gliding 中の縦位置を保つ。
+  func testPlaceXClampsDuringGlideAndUsesTheSuppliedTime() {
+    var p = resting(at: 100)
+    p.glide(to: SIMD2(0, 300), glide, at: 1.0)
+    p.placeX(99_999, at: 1.05)
+    XCTAssertEqual(p.shown(at: 1.1).x, p.maximum.x, accuracy: 1e-9, "上限へ収める")
+    p.placeX(-50, at: 1.05)
+    XCTAssertEqual(p.shown(at: 1.1).x, 0, accuracy: 1e-9, "下限 0 へ収める")
+
+    var returning = resting(at: 0)
+    _ = returning.apply(
+      ScrollInput(timestamp: 1.0, delta: SIMD2(0, 100), precise: true, phase: .began))
+    _ = returning.apply(
+      ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .ended))
+    XCTAssertTrue(returning.isReturning)
+    let expectedY = max(0, returning.shown(at: 1.15).y)
+    returning.placeX(40, at: 1.15)
+    XCTAssertEqual(returning.shown(at: 2.0), SIMD2(40, expectedY), "渡した仮想時刻の位置を使う")
   }
 }

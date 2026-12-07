@@ -59,7 +59,7 @@ extension MetalTextSurface {
     let head = text.lineStart(min(max(0, from.line), text.lineCount - 1))
     bodySite.transact(
       reveal: .showing(policy), of: NSRange(location: head, length: 0),
-      glide: motion.resolvedGlide
+      glide: place?.resolveGlide(motion)
     ) {
       transaction?.revealingRows = (from, to)
     }
@@ -74,7 +74,7 @@ extension MetalTextSurface {
     let line = min(max(0, rows.boundaries[block]), text.lineCount - 1)
     bodySite.transact(
       reveal: .showing(policy), of: NSRange(location: text.lineStart(line), length: 0),
-      glide: motion.resolvedGlide
+      glide: place?.resolveGlide(motion)
     ) {
       transaction?.revealingZone = ZoneSpan(zone: ObjectIdentifier(zone), top: top, bottom: bottom)
     }
@@ -103,23 +103,27 @@ extension MetalTextSurface {
   {
     let now = scrollPosition
     var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
+    let stopsGlide =
+      transaction.glide == nil
+      && (place?.scroll.isGliding(at: CACurrentMediaTime()) == true || stack?.pendingGlide != nil)
     let lineHeight = Double(config.lineHeight)
     let policy: TextReveal
     switch transaction.reveal {
-    case .none: return p == now ? nil : p
+    case .none:
+      return p == now && (!stopsGlide || transaction.scrollTo.isEmpty) ? nil : p
     case .showing(let shown): policy = shown
     case .page(let lines):
       if transaction.revealSite?.isBody != false { p.y += Double(lines) * lineHeight }
       policy = .minimal
     }
-    guard let span else { return p == now ? nil : p }
+    guard let span else { return p == now && !stopsGlide ? nil : p }
     let current = p.y / lineHeight
     let first = policy.firstLine(
       showing: span, first: current, visible: scrollState().limits.viewport.y / lineHeight)
     // 方針が動かさないときは今の先頭をそのまま返すので、置き直さない（行高との往復で 1ulp ずれた位置を置くと、端を越えて
-    // 見せている間の位置が端へ収められる）。
+    // 見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、一瞬の指示でその位置に止める。
     if first != current { p.y = first * lineHeight }
-    return p == now ? nil : p
+    return p == now && !stopsGlide ? nil : p
   }
 
   /// 頼まれた位置 `request` を、今の位置 `now` に当てた位置——頼まれていない軸は今のまま。縦の並びの中の位置は、行の数が

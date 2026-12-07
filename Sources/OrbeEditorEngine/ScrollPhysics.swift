@@ -39,18 +39,13 @@ struct ScrollInput: Sendable {
 
 extension ScrollInput.Phase {
   init(_ phase: NSEvent.Phase) {
-    if phase.contains(.mayBegin) {
-      self = .mayBegin
-    } else if phase.contains(.began) {
-      self = .began
-    } else if phase.contains(.changed) {
-      self = .changed
-    } else if phase.contains(.ended) {
-      self = .ended
-    } else if phase.contains(.cancelled) {
-      self = .cancelled
-    } else {
-      self = .none
+    switch phase {
+    case let p where p.contains(.mayBegin): self = .mayBegin
+    case let p where p.contains(.began): self = .began
+    case let p where p.contains(.changed): self = .changed
+    case let p where p.contains(.ended): self = .ended
+    case let p where p.contains(.cancelled): self = .cancelled
+    default: self = .none
     }
   }
 }
@@ -280,25 +275,33 @@ struct ScrollPhysics: Sendable {
     mode = .gliding(from: from, to: target, start: t, glide: glide)
   }
 
+  /// 送っている途中なら、時刻 `t` の位置で止める（止めたら true）。
+  @discardableResult
+  mutating func stopGlide(at t: Double) -> Bool {
+    guard case .gliding = mode else { return false }
+    position = clamp(shown(at: t))
+    mode = .idle
+    return true
+  }
+
   /// 送っている途中の、縦の目的地だけを `y`（範囲に収める）へ替える（横の位置・始まりの時刻・始まりの位置は保つ）。
-  mutating func retargetGlide(toY y: Double, at t: Double) {
-    guard case .gliding(let from, var to, let start, let glide) = mode,
-      t - start < glide.duration
-    else { return }
+  mutating func retargetGlide(toY y: Double) {
+    guard case .gliding(let from, var to, let start, let glide) = mode else { return }
     to.y = min(max(0, y), max(0, maximum.y))
     mode = .gliding(from: from, to: to, start: start, glide: glide)
   }
 
-  /// 横の位置だけを `x` にする（描画スレッドの横の寄せ）。送っている途中なら、縦の動きを保って横を置く。
-  mutating func placeX(_ x: Double) {
+  /// 横の位置だけを `x`（範囲に収める）にする（描画スレッドの横の寄せ）。送っている途中なら、縦の動きを保って横を置く。
+  mutating func placeX(_ x: Double, at t: Double) {
+    let clampedX = min(max(0, x), max(0, maximum.x))
     if case .gliding(var from, var to, let start, let glide) = mode {
-      from.x = x
-      to.x = x
+      from.x = clampedX
+      to.x = clampedX
       mode = .gliding(from: from, to: to, start: start, glide: glide)
       return
     }
-    var p = shown(at: CACurrentMediaTime())
-    p.x = x
+    var p = shown(at: t)
+    p.x = clampedX
     place(p)
   }
 
@@ -317,10 +320,15 @@ struct ScrollPhysics: Sendable {
     }
   }
 
-  /// 範囲が変わった。止まっていれば範囲に収める。
+  /// 範囲が変わった。止まっていれば位置を、送っている途中なら目的地を範囲に収める。
   mutating func setLimits(_ limits: Limits) {
     self.limits = limits
-    if case .idle = mode { position = clamp(position) }
+    switch mode {
+    case .idle: position = clamp(position)
+    case .gliding(let from, let to, let start, let glide):
+      mode = .gliding(from: from, to: clamp(to), start: start, glide: glide)
+    case .tracking, .returning: break
+    }
   }
 
   private mutating func startTracking(at t: Double) {

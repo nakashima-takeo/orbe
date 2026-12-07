@@ -292,7 +292,7 @@ final class MetalSurfaceStack: SurfaceStack {
     committedLimits = limits
     if pendingPosition != nil {
       glideTarget = pendingGlide.flatMap { target in
-        indexByID[target.id].map { target.at(top: geometry.top($0)) }
+        indexByID[target.id].map { target.committed(at: geometry.top($0) + target.offset) }
       }
     }
     pendingPosition = nil

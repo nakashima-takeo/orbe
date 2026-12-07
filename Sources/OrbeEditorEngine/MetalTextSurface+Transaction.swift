@@ -262,6 +262,9 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
+      stack?.shiftGlideOffset(from: self) { offset in
+        rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
+      }
     }
     guard rows.version != writtenRows else { return }
     writtenRows = rows.version

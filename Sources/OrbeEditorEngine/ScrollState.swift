@@ -40,22 +40,21 @@ struct ScrollState: Sendable {
   mutating func commit(_ commit: ScrollBox.Commit) {
     if let from = commit.remeasure { remeasureFrom = from }
     guard changes(commit) else { return }
+    let now = CACurrentMediaTime()
     if let material = commit.material {
-      pairs.append(
-        Pair(
-          position: physics.shown(at: CACurrentMediaTime()), limits: limits, version: material))
+      pairs.append(Pair(position: physics.shown(at: now), limits: limits, version: material))
     }
     if commit.shift != 0 { physics.shift(by: commit.shift) }
     commit.limits?.apply(to: &limits)
     syncLimits()
     if let p = commit.position {
       if let glide = commit.glide {
-        physics.glide(to: p, glide, at: CACurrentMediaTime())
+        physics.glide(to: p, glide, at: now)
       } else {
         physics.place(p)
       }
     } else if let y = commit.retargetGlideY {
-      physics.retargetGlide(toY: y, at: CACurrentMediaTime())
+      physics.retargetGlide(toY: y)
     }
     moved()
   }

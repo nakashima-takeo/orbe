@@ -27,6 +27,12 @@ final class SurfacePlace {
   /// 主を持つもの（面自身の置き場では、いつも面）。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
   /// 面に焦点があるかの描き方は、これで決まる。
   private(set) var primary = Primary.keySurface
+  /// 動きを減らす設定（「視差効果を減らす」）。なめらかな送りを一瞬に落とすかと、つまみのフェードに使われる。
+  var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    didSet {
+      if reduceMotion != oldValue { stack.invalidate() }
+    }
+  }
   private var hasDisplayLink = false
 
   /// 面の並び `stack` の置き場。
@@ -217,9 +223,15 @@ final class SurfacePlace {
     }
   }
 
-  /// 描画スレッドだけが変える位置と範囲（端への戻り・組んだ行で伸びた横の範囲・入力欄の横の送り）が変わった。入力欄で
-  /// 変換していれば、候補窓を新しい送りに付いてこさせる。
+  /// 送り方 `motion` の動きを解く（一瞬か「視差効果を減らす」の間は nil）。
+  func resolveGlide(_ motion: ScrollMotion) -> ScrollGlide? {
+    reduceMotion ? nil : motion.glide
+  }
+
+  /// 描画スレッドだけが変える位置と範囲（端への戻り・目的地への送り・組んだ行で伸びた横の範囲・入力欄の横の送り）が
+  /// 変わった。着地済みの目的地を捨て、見えている範囲・区画を更新し、入力欄で変換していれば候補窓を追従させる。
   func scrollDidAdvance() {
+    stack.pruneGlideTarget(at: CACurrentMediaTime())
     for surface in surfaces { surface.refreshViewport() }
     stack.refreshSections()
     for surface in surfaces {

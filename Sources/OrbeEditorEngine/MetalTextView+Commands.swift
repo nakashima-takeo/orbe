@@ -260,3 +260,30 @@ extension MetalTextView: NSMenuItemValidation {
     }
   }
 }
+
+/// キーの組——修飾（⌘⇧⌥⌃）と、矢印か修飾を除いた字（小文字）。矢印に付く function・numericPad の印は見ない。
+struct KeyChord: Hashable {
+  private let key: String
+  private let modifiers: NSEvent.ModifierFlags.RawValue
+
+  private static let relevant: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+
+  init(_ character: String, _ modifiers: NSEvent.ModifierFlags) {
+    key = character
+    self.modifiers = modifiers.intersection(Self.relevant).rawValue
+  }
+
+  init(_ special: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags) {
+    self.init("special:\(special.rawValue)", modifiers)
+  }
+
+  init(_ event: NSEvent) {
+    if let special = event.specialKey,
+      [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(special)
+    {
+      self.init(special, event.modifierFlags)
+    } else {
+      self.init(event.charactersIgnoringModifiers?.lowercased() ?? "", event.modifierFlags)
+    }
+  }
+}

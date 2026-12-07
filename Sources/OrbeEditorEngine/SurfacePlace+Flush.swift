@@ -61,12 +61,13 @@ extension SurfacePlace {
     FlushScheduler.shared.schedule(self)
   }
 
-  /// 出す——なめらかに送っている目的地の区画の上端が変わっていれば目的地を出し直し、出した後に見せる位置の近くの区画の
-  /// 見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置（と送る動き）
-  /// をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の状態を持つ面の材料を書き、描画スレッドを 1 回起こす
-  /// （置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で描く）。位置を先・材料を
-  /// 後の順でなければ「新しい位置に古い本文」のコマが出る。面の範囲は面に覚える。ずらすか置けば、載っている面の見えている範囲を
-  /// 知らせ直す。見えている区画か近くの区画が変われば、載せる側へ知らせる。出す前の状態が空なら何もしない。
+  /// 出す——なめらかに送っている目的地の区画の上端か内部位置が変わっていれば目的地を出し直し、出した後に見せる位置の近くの
+  /// 区画の見出しの絵を問い、版 N（置き場の材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置（と送る
+  /// 動き）をスクロールの箱へ置き、置き場の鍵の中で、置き場の材料と、出す前の状態を持つ面の材料を書き、描画スレッドを 1 回
+  /// 起こす（置き場の材料は面だけが変わっても書き、版を進める——描画スレッドは置き場の材料の版と対の位置で描く）。位置を先・
+  /// 材料を後の順でなければ「新しい位置に古い本文」のコマが出る。面の範囲は面に覚える。ずらすか置けば、載っている面の見えて
+  /// いる範囲を知らせ直す。見えている区画か近くの区画が変われば、載せる側へ知らせる。出す前の状態が空でも、なめらかな送りの
+  /// 目的地が残っていれば着地済みの掃除と見えている範囲・区画の更新だけは行う（目的地も無ければ何もしない）。
   func flush() {
     FlushScheduler.shared.cancel(self)
     let now = CACurrentMediaTime()
@@ -90,6 +91,8 @@ extension SurfacePlace {
     let limits = stack.limits()
     let reshaped = limits != stack.committedLimits
     let write = stack.didFlush(limits: limits)
+    // `paintHeaders` が近くから外れた見出しを破棄する際に選択解除で `keySurface` の出す前の状態と `flushLater()` を起こし
+    // うるため、見出しを問い終えたこの時点で変更のある面を集め直し、予約も取り消す。
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
     let outs = changed.map { surface in
       let out = surface.pending
@@ -124,13 +127,6 @@ extension SurfacePlace {
   func wake() {
     let id = id
     RenderThread.shared.perform { $0.wake(id) }
-  }
-}
-
-extension ScrollMotion {
-  /// 位置を置くときに送る動き（一瞬なら nil。「視差効果を減らす」の間は、なめらかでも nil）。
-  @MainActor var resolvedGlide: ScrollGlide? {
-    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : glide
   }
 }
 

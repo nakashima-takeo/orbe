@@ -197,7 +197,9 @@ final class Renderer {
         frame: frameID, target: drawn.target, cpu: committed - drawn.began, shaped: drawn.shaped,
         committed: committed, events: frame.events, keystrokes: keystrokes, moving: moving,
         gesture: frame.gesture, mismatch: drawn.mismatch))
-    if frame.advancing || wasAdvancing || drawn.moved || drawn.fieldRevealed { place.notify() }
+    if frame.advancing || wasAdvancing || frame.settled || drawn.moved || drawn.fieldRevealed {
+      place.notify()
+    }
     if let last = keystrokes.max() { scheduleTypingFlush(place.id, after: last) }
   }
 
