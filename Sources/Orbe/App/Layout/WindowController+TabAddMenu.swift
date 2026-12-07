@@ -2,7 +2,8 @@ import AppKit
 
 /// タブ追加メニュー（選んでいるタブの連＝同じ worktree のタブの並びの右端の「＋」から開くメニュー）の提示・起動・既定の変更と、
 /// 選択が動いたときに自動で閉じる処理。
-/// メニューはパレット類と同じオーバーレイ状態に載り、閉じるのはすべて `dismissPalette()`。
+/// メニューはパレット類と同じオーバーレイ状態に載り、閉じるときは `dismissPalette()`、別オーバーレイへ差し替えるときは
+/// `overlay` の更新で自動解放される。
 extension WindowController {
   /// 連内「＋」。選んでいるタブがあり、オーバーレイが無いときだけ開く。開いた時点の workspace と選んでいるタブに結び付ける。
   func showTabAddMenu() {
@@ -17,6 +18,7 @@ extension WindowController {
       self?.dismissPalette()
       self?.newTab()
     }
+    menu.onResumeSession = { [weak self] in self?.showClosedAgentsPalette() }
     menu.onSetDefault = { [weak self] agent in
       self?.setDefaultAgent(agent.command)
       self?.reloadTabAddMenu()
@@ -25,6 +27,7 @@ extension WindowController {
     model.tabAddMenu = menu
     model.overlay = .tabAddMenu
     reloadTabAddMenu()
+    refreshTabAddMenuClosedAgents()
     menu.focus()
     reconfirmFocusNextTick()
   }
@@ -33,6 +36,12 @@ extension WindowController {
   func reloadTabAddMenu() {
     model.tabAddMenu?.setAgents(
       availableAgents(in: current), defaultCommand: resolveDefaultAgent(in: current)?.command)
+  }
+
+  /// `flushChrome` から呼ぶ追従（既存 coalesce に相乗り）。表示中だけ「会話を再開」行の有効状態を更新する。
+  func refreshTabAddMenuClosedAgents() {
+    guard model.overlay == .tabAddMenu else { return }
+    model.tabAddMenu?.setCanResumeSession(!currentClosedAgentItems().isEmpty)
   }
 
   /// メニューが結び付いた workspace、または選んでいたタブが、今のものと違えば閉じる。選択が動きうる全経路の終端

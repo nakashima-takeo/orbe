@@ -138,4 +138,130 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(36, "\r", to: window)
     XCTAssertEqual(executed.count, 1)
   }
+
+  /// 一覧の空き余白クリックでフィルター・左レールから `.list` へ戻る（1 行時・0 行時とも）。
+  /// 行内「ブラウザで開く」クリックは URL を開くだけで選択もペインも動かさない。
+  func testClickingEmptyListAreaReturnsToListWithoutBreakingOpenInBrowser() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    var opened: [URL] = []
+    model.onOpenURL = { opened.append($0) }
+    let window = mount(model)
+    placeOffscreen(window)
+    XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
+
+    let content = try XCTUnwrap(window.contentView)
+    model.move(1)
+    XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
+    model.focusFilter(.assigned)
+    flush(window)
+    let initialScroll = try XCTUnwrap(firstScrollView(in: content))
+    let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
+    // 1 行目（非選択行、上端 padding 6 + 行高 28 の中央）の右端（padding 6 + 行右 padding 10 + ボタン幅 19 の中央）。
+    let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
+    click(openButtonPoint, in: window)
+    XCTAssertEqual(opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
+    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない")
+
+    type("221", into: window)
+    XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
+    let scrollView = try XCTUnwrap(firstScrollView(in: content))
+    let frame = scrollView.convert(scrollView.bounds, to: nil)
+
+    model.focusFilter(.assigned)
+    flush(window)
+    click(NSPoint(x: frame.midX, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
+
+    model.focusRail()
+    flush(window)
+    // 直前クリックと doubleClickInterval 内に同一座標で clickCount: 1 を連打すると実機のイベント列と食い違うため、
+    // 同じ下側余白内の別の点をクリックする。
+    click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
+
+    model.query = "worktree"
+    model.onQueryChanged()
+    model.toggleFilter(.assigned)
+    XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
+    model.focusFilter(.assigned)
+    flush(window)
+    click(NSPoint(x: frame.midX - 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
+  }
+
+  /// フィルター・左レール上の無修飾 `↵` は検索語を全選択せずキャレット位置を保ち、直後の打鍵が末尾に追記される。
+  func testEnterOnFilterAndRailPreservesCaretAndAppendsTyping() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    type("22", into: window)
+    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "前提: キャレットが末尾")
+
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: ↑ でフィルターへ移る")
+    send(36, "\r", repeating: true, to: window)
+    XCTAssertTrue(model.issueFilters.isEmpty, "リピートでは切り替わらない")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "無修飾 ↵ でチップが切り替わる")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+
+    send(51, "\u{08}", to: window)
+    XCTAssertEqual(model.query, "22", "前提: Backspace で 22 に戻す")
+    send(126, "\u{F700}", to: window)
+    send(123, "\u{F702}", to: window)
+    XCTAssertEqual(model.activePane, .rail, "前提: フィルター先頭から ← で左レールへ移る")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.activePane, .list, "左レールの無修飾 ↵ で一覧へ戻る")
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+  }
+
+  /// モデル自身の `query` 書き換えは描画更新で `onQueryChanged` へ跳ね返らずフィルターを維持し、フィルター中の
+  /// `Space` は検索欄へ空白を入れずにチップを切り替える（リピート無視）。検索欄（overlay）のクリックで一覧へ戻り、
+  /// 以降の `Space` は検索欄へ空白を打つ。
+  ///
+  /// モデル自身の `query` 書き換えが跳ね返ってよい場合は無いため、その 1 点には対のテストを置けない。跳ね返るなら
+  /// `flush` の 1 回の更新で `.list` へ落ちる前提（`WorktreePaletteCard` に `.onChange(of: model.query)` を戻すと
+  /// 落ちることを確認済み。query 変更の届け方を変えたときは確かめ直す）。
+  func testFilterSpaceAndProgrammaticQueryKeepFilterUntilFieldClickReturnsToList() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    placeOffscreen(window)
+    let content = try XCTUnwrap(window.contentView)
+
+    type("22", into: window)
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: 打鍵直後の ↑ でフィルターへ移る")
+
+    model.query = "221"
+    model.focusFilter(.assigned)
+    flush(window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "モデル自身の query 更新が跳ね返らない")
+
+    send(49, " ", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space でチップがオンになる")
+    XCTAssertEqual(model.query, "221", "フィルター中の Space は検索欄に空白を入れない")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+
+    send(49, " ", repeating: true, to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space のリピートは再切替しない")
+
+    click(NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24), in: window)
+    XCTAssertEqual(model.activePane, .list, "検索欄クリックで一覧へ戻る")
+    send(49, " ", to: window)
+    XCTAssertEqual(model.query, "221 ", "一覧復帰後の Space は空白を打つ（同期入力の対）")
+  }
+
+  private func firstScrollView(in root: NSView) -> NSScrollView? {
+    if let scroll = root as? NSScrollView { return scroll }
+    for subview in root.subviews {
+      if let found = firstScrollView(in: subview) { return found }
+    }
+    return nil
+  }
 }

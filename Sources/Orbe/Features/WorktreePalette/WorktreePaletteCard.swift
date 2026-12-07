@@ -98,19 +98,29 @@ struct WorktreePaletteCard: View {
   /// spacing を両側で消費するので、spacing に任せると `❯` と中身の間が 2 倍に開く。
   private var header: some View {
     let gap = Theme.Space.step + Theme.Space.hair
+    let interceptsFieldTap = model.mode == .list && model.activePane != .list
     return HStack(spacing: 0) {
       Text("❯")
         .font(Font.theme.title)
         .foregroundStyle(Color.theme.accentPrimary)
+        .allowsHitTesting(false)
       queryField
         .frame(maxWidth: hasField ? .infinity : 0)
         .padding(.leading, gap)
         .opacity(hasField ? 1 : 0)
-        .allowsHitTesting(hasField)
+        .allowsHitTesting(hasField && !interceptsFieldTap)
+        .overlay {
+          if interceptsFieldTap {
+            Color.clear.contentShape(Rectangle()).onTapGesture {
+              model.focusList()
+              model.focus()
+            }
+          }
+        }
       switch model.mode {
       case .list:
         Spacer(minLength: Theme.Space.step)
-        openingKeyCap.padding(.leading, gap)
+        openingKeyCap.padding(.leading, gap).allowsHitTesting(false)
       case .basePicker:
         Spacer(minLength: Theme.Space.step)
         Text(l10n.string(.worktreeCleanBack))
@@ -133,6 +143,11 @@ struct WorktreePaletteCard: View {
     }
     .padding(.horizontal, Theme.Space.bar)
     .padding(.vertical, Theme.Space.beat)
+    .background(
+      Color.clear.contentShape(Rectangle()).onTapGesture {
+        if model.mode == .list { model.focusList() }
+      }
+    )
     .background(chromeProbe)
   }
 
@@ -165,7 +180,6 @@ struct WorktreePaletteCard: View {
         l10n.string(placeholderKey), showWhenEmpty: queryBinding.wrappedValue.isEmpty,
         focused: focus == .field, font: Font.theme.title, color: Color.theme.textMuted
       )
-      .onChange(of: model.query) { model.onQueryChanged() }
       // 実行＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。行タップと同じ決定 funnel。
       // 押し続けた ↵ のリピートでは確定しない（タスク画面で ⌘↵ を押し始めて worktree パレットに替わっても、押し続けたリピートで行を開かない）。
       .onSubmitIgnoringKeyRepeat { model.submit() }
@@ -174,12 +188,19 @@ struct WorktreePaletteCard: View {
   }
 
   /// 画面に応じた入力の行き先。一覧の入力ロック中（作成中・行が決まるまで保留した ↵ の待ち）は打鍵を握り潰す
-  /// （focus は保持し、失敗後すぐ操作へ戻れる）。
+  /// （focus は保持し、失敗後すぐ操作へ戻れる）。`onQueryChanged` は `PaletteCard` と同じく setter から同期的に呼び、
+  /// 非同期 `.onChange` が直後のペイン移動（`↑` によるフィルター移動等）を `.list` へ巻き戻すのを防ぐ。
   private var queryBinding: Binding<String> {
     if model.mode == .basePicker, let picker = model.basePicker {
       return Binding(get: { picker.query }, set: { picker.query = $0 })
     }
-    return Binding(get: { model.query }, set: { if !model.isLocked { model.query = $0 } })
+    return Binding(
+      get: { model.query },
+      set: { edited in
+        guard !model.isLocked, edited != model.query else { return }
+        model.query = edited
+        model.onQueryChanged()
+      })
   }
 
   /// リポジトリの中では Issue・PR も探せることを言う。
@@ -195,23 +216,31 @@ struct WorktreePaletteCard: View {
     switch model.mode {
     case .list:
       if let bar = model.listSummary.chipBar {
-        WorktreePaletteChipBarView(bar: bar) { filter in
-          model.toggleFilter(filter)
-        }
+        WorktreePaletteChipBarView(
+          bar: bar, focusedFilter: model.focusedFilter, isLocked: model.isLocked
+        ) { model.toggleFilter($0) }
       }
       list
       WorktreePalettePreview(model: model)
         .contentShape(Rectangle())
         .onTapGesture { model.focusList() }
     case .clean:
-      WorktreeCleanList(model: model.clean)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .simultaneousGesture(TapGesture().onEnded { model.focusList() })
+      WorktreeCleanList(
+        model: model.clean,
+        listFocused: model.activePane == .list,
+        onSelectFailure: { model.clean.selectFailure(path: $0) },
+        onRetryFailure: { model.retryClean(at: $0) },
+        onOpenFailure: { model.openCleanFailure(at: $0) }
+      )
+      .frame(maxHeight: .infinity, alignment: .top)
+      .simultaneousGesture(TapGesture().onEnded { model.focusList() })
       if model.clean.phase == .selecting {
-        WorktreeCleanPreview(model: model.clean)
-          .contentShape(Rectangle())
-          // ブランチの扱いを切り替えるクリックにも負けないよう、同時に受ける。
-          .simultaneousGesture(TapGesture().onEnded { model.focusList() })
+        WorktreeCleanPreview(model: model.clean) { choice in
+          model.focusList()
+          model.clean.chooseBranch(choice)
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { model.focusList() })
       }
     case .refresh:
       if let refresh = model.refresh {
@@ -235,7 +264,8 @@ struct WorktreePaletteCard: View {
             let rows = WorktreePaletteListRow.rows(model.visibleSections)
             ForEach(rows) { row in
               switch row {
-              case .header(_, let title): sectionLabel(title, first: row.id == rows.first?.id)
+              case .header(_, let title):
+                sectionLabel(title, first: row.id == rows.first?.id)
               case .item(let index, let item): itemRow(index, item)
               }
             }
@@ -254,13 +284,15 @@ struct WorktreePaletteCard: View {
         }
         .padding(6)
       }
-      // 本体の固定高の残りを一覧が受け、超過分は内部スクロールに回る（末尾の行まで確実に到達できる）。
-      .frame(maxHeight: .infinity)
       .scrollIndicators(.automatic)
       .onChange(of: model.selected) { scrollToSelection(proxy) }
       .onChange(of: bodyHeight) { scrollToSelection(proxy) }
       .onAppear { scrollToSelection(proxy) }
     }
+    // 本体の固定高の残りを一覧が受け、超過分は内部スクロールに回る（末尾の行まで確実に到達できる）。
+    .frame(maxHeight: .infinity)
+    .contentShape(Rectangle())
+    .onTapGesture { model.focusList() }
   }
 
   private func itemRow(_ index: Int, _ item: WorktreePaletteItem) -> some View {
@@ -334,9 +366,9 @@ struct WorktreePaletteCard: View {
     case .pullRequests: "Pull requests"
     }
   }
+}
 
-  // MARK: - フッター
-
+extension WorktreePaletteCard {
   @ViewBuilder private var footer: some View {
     switch model.mode {
     case .list, .clean:
@@ -357,30 +389,3 @@ struct WorktreePaletteCard: View {
     }
   }
 }
-
-#if DEBUG
-  #Preview("worktree パレット — sample") {
-    let model = WorktreePaletteModel()
-    model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
-      defaultCommand: "claude")
-    model.setSource(.designSample)
-    return ZStack {
-      BackgroundGlow()
-      WorktreePaletteOverlay(model: model)
-    }
-    .frame(width: 820, height: 620)
-  }
-
-  #Preview("worktree パレット — skeleton") {
-    let model = WorktreePaletteModel()
-    model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
-      defaultCommand: "claude")
-    return ZStack {
-      BackgroundGlow()
-      WorktreePaletteOverlay(model: model)
-    }
-    .frame(width: 820, height: 620)
-  }
-#endif

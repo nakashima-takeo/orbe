@@ -197,6 +197,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteReasonCannotCreateShort
   case worktreePaletteRailHint
   case worktreePaletteRailExec
+  case worktreePaletteFilterExec
   case worktreePaletteMainTag
   case worktreePaletteMainDefault
   case worktreePaletteQuickCreate
@@ -1147,6 +1148,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case tabAddMenuHeading
   case tabAddMenuDefaultTag
   case tabAddMenuSetDefault
+  case tabAddMenuResumeSession
   case tabAddMenuHintOpen
   case tabAddMenuHintClose
 

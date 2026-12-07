@@ -4,10 +4,68 @@ import XCTest
 @testable import Orbe
 
 extension DesignFlowSnapshotTests {
-  /// タブ追加メニュー: 製品の根（`AppShell`）で、複数タブの連の連内「＋」からメニューを開き → 既定でない行を選んで「既定に」を
-  /// 出し → 既定を替え → shell の行へ移り → 1 枚の連へ選択を移して開き直す過程を、Dark と Light で撮る。
+  /// タブ追加メニュー: 製品の根（`AppShell`）で、履歴あり／選択／履歴 0 件減光（選択退避）／agent 0 個／英語表示／
+  /// 1 枚の連での表示を Dark と Light で撮る。
   func testTabAddMenu() throws {
     let size = NSSize(width: 760, height: 300)
+    let status = Self.makeTabAddMenuStatus()
+    let model = AppShellModel(statusModel: status, content: NSView())
+    model.windowIsMain = true
+    var language: Language = .ja
+    let agents = ["claude", "codex", "agy"].map {
+      ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
+    }
+    let open = {
+      let menu = TabAddMenuModel(workspaceId: UUID(), tabId: 0)
+      menu.setAgents(agents, defaultCommand: "claude")
+      menu.setCanResumeSession(true)
+      model.tabAddMenu = menu
+      model.overlay = .tabAddMenu
+    }
+    try flow(
+      "tab_add_menu", size: size,
+      render: {
+        AppShell(
+          model: model, translucency: ChromeTranslucency(), agentIconResolver: AgentIconResolver(),
+          fontResolver: ChromeFontResolver(), localization: LocalizationStore(language: language))
+      },
+      appearances: [true, false],
+      steps: [
+        ("closed", {}),
+        ("open", open),
+        ("select_codex", { model.tabAddMenu?.move(1) }),
+        ("set_default", { model.tabAddMenu?.setAgents(agents, defaultCommand: "codex") }),
+        ("select_resume", { model.tabAddMenu?.move(-1) }),
+        ("empty_history", { model.tabAddMenu?.setCanResumeSession(false) }),
+        (
+          "no_agents",
+          {
+            model.tabAddMenu?.setAgents([], defaultCommand: nil)
+            model.tabAddMenu?.setCanResumeSession(true)
+          }
+        ),
+        (
+          "en_open",
+          {
+            language = .en
+            open()
+          }
+        ),
+        ("en_select_resume", { model.tabAddMenu?.move(-1) }),
+        ("en_empty_history", { model.tabAddMenu?.setCanResumeSession(false) }),
+        (
+          "single_closed",
+          {
+            language = .ja
+            model.overlay = .none
+            status.selection = .tab(4)
+          }
+        ),
+        ("single_open", open),
+      ])
+  }
+
+  private static func makeTabAddMenuStatus() -> StatusRowModel {
     let status = StatusRowModel()
     status.workspace = "orbe"
     status.strip = TabStrip(
@@ -19,39 +77,6 @@ extension DesignFlowSnapshotTests {
     status.selection = .tab(0)
     status.location = [.dim("~/wt/issue-212/Sources/Orbe")]
     status.rollup = [("working", 2), ("waiting", 1), ("done", 1)]
-    let model = AppShellModel(statusModel: status, content: NSView())
-    model.windowIsMain = true
-    let agents = ["claude", "codex", "agy"].map {
-      ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
-    }
-    let open = {
-      let menu = TabAddMenuModel(workspaceId: UUID(), tabId: 0)
-      menu.setAgents(agents, defaultCommand: "claude")
-      model.tabAddMenu = menu
-      model.overlay = .tabAddMenu
-    }
-    try flow(
-      "tab_add_menu", size: size,
-      render: {
-        AppShell(
-          model: model, translucency: ChromeTranslucency(), agentIconResolver: AgentIconResolver(),
-          fontResolver: ChromeFontResolver(), localization: LocalizationStore(language: .ja))
-      },
-      appearances: [true, false],
-      steps: [
-        ("closed", {}),
-        ("open", open),
-        ("select_codex", { model.tabAddMenu?.move(1) }),
-        ("set_default", { model.tabAddMenu?.setAgents(agents, defaultCommand: "codex") }),
-        ("select_shell", { model.tabAddMenu?.move(-1) }),
-        (
-          "single_closed",
-          {
-            model.overlay = .none
-            status.selection = .tab(4)
-          }
-        ),
-        ("single_open", open),
-      ])
+    return status
   }
 }
