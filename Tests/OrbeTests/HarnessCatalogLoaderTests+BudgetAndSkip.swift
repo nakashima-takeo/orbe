@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `loadSkills` / `loadRoles` の I/O 省略（`runtimeOnly` およびユーザー層不正名・予約名 `model`）、
+/// `loadSkills` / `loadRoles` の `runtimeOnly` I/O 省略、
 /// 層サイズ上限の不完全フラグ分離・`load`/`loadRuntime` および `preview`/`composeForRuntime` 一致、
 /// 最終候補の単一上限超過境界を守る。
 extension HarnessCatalogLoaderTests {
@@ -88,47 +88,6 @@ extension HarnessCatalogLoaderTests {
           scope: scope, config: cfg, runtimeOnly: true))
       XCTAssertTrue(emptyRoles.entries.isEmpty)
       XCTAssertEqual(emptyRoles.skippedNames, ["trusted-ok", "untrusted", "Bad"])
-    }
-  }
-
-  private func assertUserInvalidNameSkipsIO(base: URL) throws {
-    let userSkills = base.appendingPathComponent("user-skills", isDirectory: true)
-    let userRoles = base.appendingPathComponent("user-roles", isDirectory: true)
-    // SKILL.md 不在の空ディレクトリ／ディレクトリ役割により、I/O 実行時は
-    // .missingSkillFile / .notARegularFile へ変わることで非 I/O 確定を識別する。
-    for name in ["ok-missing", "Bad", "model"] {
-      try FileManager.default.createDirectory(
-        at: userSkills.appendingPathComponent(name, isDirectory: true),
-        withIntermediateDirectories: true)
-    }
-    for name in ["ok-dir.md", "Bad.md"] {
-      try FileManager.default.createDirectory(
-        at: userRoles.appendingPathComponent(name, isDirectory: true),
-        withIntermediateDirectories: true)
-    }
-    let skillFd = openContainerFd(userSkills)
-    defer { close(skillFd) }
-    let roleFd = openContainerFd(userRoles)
-    defer { close(roleFd) }
-
-    for runtimeOnly in [false, true] {
-      let loadedSkills = HarnessCatalogLoader.loadSkills(
-        .init(
-          dirFd: skillFd, containerPath: userSkills.path, source: .user, kind: .skills,
-          scope: nil, config: .emptyAvailable, runtimeOnly: runtimeOnly))
-      let skillsByName = Dictionary(
-        uniqueKeysWithValues: loadedSkills.entries.map { ($0.name, $0) })
-      XCTAssertEqual(skillsByName["Bad"]?.diagnostics.map(\.code), [.invalidSkillName("Bad")])
-      XCTAssertEqual(skillsByName["model"]?.diagnostics.map(\.code), [.reservedSkillName("model")])
-      XCTAssertEqual(skillsByName["ok-missing"]?.diagnostics.map(\.code), [.missingSkillFile])
-
-      let loadedRoles = HarnessCatalogLoader.loadRoles(
-        .init(
-          dirFd: roleFd, containerPath: userRoles.path, source: .user, kind: .roles,
-          scope: nil, config: .emptyAvailable, runtimeOnly: runtimeOnly))
-      let rolesByName = Dictionary(uniqueKeysWithValues: loadedRoles.entries.map { ($0.name, $0) })
-      XCTAssertEqual(rolesByName["Bad"]?.diagnostics.map(\.code), [.invalidRoleName("Bad")])
-      XCTAssertEqual(rolesByName["ok-dir"]?.diagnostics.map(\.code), [.notARegularFile])
     }
   }
 
@@ -301,25 +260,6 @@ extension HarnessCatalogLoaderTests {
     }
   }
 
-  /// ユーザー層 `load()` で不正名の大容量役割群（16 MiB 超）が本文 I/O を省略し、
-  /// 後続の正常ユーザー役割を取りこぼさないことを守る。
-  func testUserLayerInvalidNameRolesSkipIOAndPreserveBudget() throws {
-    let base = TestScratch.caseDir.appendingPathComponent("user-invalid-budget", isDirectory: true)
-    let userRoot = base.appendingPathComponent("home", isDirectory: true)
-    let roles = userRoot.appendingPathComponent("roles", isDirectory: true)
-    let pad = Data("---\ndescription: big\n---\n".utf8) + Data(repeating: 0x62, count: 1_000_000)
-    try writeHardlinkedCopies(in: roles, prefix: "Bad-", count: 17, data: pad)
-    try writeRole(at: roles.appendingPathComponent("z-ok.md"), description: "keep")
-
-    let catalog = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: nil, workspaceId: nil, config: .emptyAvailable)
-    XCTAssertFalse(catalog.full.userRolesIncomplete)
-    XCTAssertEqual(catalog.full.layerDiagnostics, [])
-    XCTAssertEqual(catalog.runtime.roles.map(\.name), ["z-ok"])
-    let bad = try XCTUnwrap(catalog.full.roles.first { $0.name == "Bad-00" })
-    XCTAssertEqual(bad.diagnostics.map(\.code), [.invalidRoleName("Bad-00")])
-  }
-
   /// 最終候補が単一上限超過と同時に残予算を負にした場合（未処理候補 0 件）は
   /// 層サイズ上限超過を立てず、後続候補が存在する場合のみ打ち切る。
   func testFinalRoleSingleFileOverflowWithNegativeBudgetDoesNotSetLayerSizeLimit() throws {
@@ -354,13 +294,13 @@ extension HarnessCatalogLoaderTests {
     XCTAssertFalse(withNext.entries.contains { $0.name == "zz-after" })
   }
 
-  private func openContainerFd(_ url: URL) -> Int32 {
+  func openContainerFd(_ url: URL) -> Int32 {
     let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     XCTAssertGreaterThanOrEqual(fd, 0)
     return fd
   }
 
-  private func writeHardlinkedCopies(
+  func writeHardlinkedCopies(
     in dir: URL, prefix: String, count: Int, data: Data
   ) throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
