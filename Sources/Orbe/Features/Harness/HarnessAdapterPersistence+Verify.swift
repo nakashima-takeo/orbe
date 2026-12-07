@@ -173,9 +173,7 @@ extension HarnessAdapterPersistence {
     case .invalid(let error):
       return .resolved(.corrupt(error))
     case .present(let parsed):
-      if let entryError = validateAllowedKindEntries(
-        in: kindFD, allowCurrentPointer: true, kind: kind)
-      {
+      if let entryError = validateAllowedKindEntries(in: kindFD, kind: kind) {
         return .resolved(.corrupt(entryError))
       }
       pointer = parsed
@@ -264,15 +262,18 @@ extension HarnessAdapterPersistence {
   }
 
   private static func readManifestBytes(adapterFD: Int32, kind: HarnessAgentKind) throws -> Data {
-    let fd = openat(adapterFD, manifestFileName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else {
-      let code = errno
-      if code == ENOENT || code == ELOOP || code == ENOTDIR || code == EISDIR {
-        throw HarnessAdapterError.corruptManagedAdapter(
-          kind, "manifest.json が不在またはシンボリックリンクです")
-      }
-      throw HarnessAdapterError.ioFailure(
-        "manifest.json を開けません（\(String(cString: strerror(code)))）")
+    let fd: Int32
+    switch openOptionalExactFile(parentFD: adapterFD, name: manifestFileName) {
+    case .opened(let opened):
+      fd = opened
+    case .absent, .invalidType:
+      throw HarnessAdapterError.corruptManagedAdapter(
+        kind, "manifest.json が不在またはシンボリックリンクです")
+    case .nameMismatch:
+      throw HarnessAdapterError.corruptManagedAdapter(
+        kind, "manifest.json のファイル名表記が正規名と一致しません")
+    case .ioFailure(let message):
+      throw HarnessAdapterError.ioFailure(message)
     }
     defer { Darwin.close(fd) }
 

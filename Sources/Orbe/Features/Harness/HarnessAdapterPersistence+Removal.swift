@@ -105,7 +105,8 @@ extension HarnessAdapterPersistence {
     kindFD: Int32,
     versionsFD: Int32,
     stagingFD: Int32,
-    kind: HarnessAgentKind
+    kind: HarnessAgentKind,
+    currentPointerID: HarnessAdapterPathValidator.DirectoryID? = nil
   ) {
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
       return
@@ -120,7 +121,9 @@ extension HarnessAdapterPersistence {
     {
       var st = stat()
       guard fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
-      if let versionsID, HarnessAdapterPathValidator.DirectoryID(st) == versionsID { continue }
+      let entryID = HarnessAdapterPathValidator.DirectoryID(st)
+      if let versionsID, entryID == versionsID { continue }
+      if let currentPointerID, entryID == currentPointerID { continue }
       if (st.st_mode & S_IFMT) == S_IFDIR {
         evictAndRemoveBestEffort(
           parentFD: kindFD, name: name, stagingFD: stagingFD, kind: kind, label: "leftover dir")

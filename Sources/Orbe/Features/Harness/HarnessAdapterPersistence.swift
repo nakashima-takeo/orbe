@@ -126,17 +126,19 @@ enum HarnessAdapterPersistence {
       try placeExclusiveGeneration(jobFD: jobFD, versionsFD: versionsFD, generation: newGeneration)
     }
 
-    let evictedCurrentTrash: String?
+    let placed: (evictedTrash: String?, pointerID: HarnessAdapterPathValidator.DirectoryID)
     do {
-      evictedCurrentTrash = try writeCurrentPointerAtomic(
+      placed = try replaceCurrentPointerAtomic(
         in: kindFD, stagingFD: stagingFD, kind: kind, generation: newGeneration)
     } catch {
       try? removeTreeRelative(parentFD: versionsFD, name: newGeneration, checkCancellation: false)
       throw error
     }
+    // ポインタ置換済みのため、事後正規化が失敗しても参照先となる newGeneration は削除しない。
+    try normalizePlacedCurrentPointerCase(in: kindFD, expectedID: placed.pointerID)
 
     // ここから先は新世代確定済みのため、キャンセル検査も throw も行わない。
-    if let evictedCurrentTrash {
+    if let evictedCurrentTrash = placed.evictedTrash {
       removeTreeBestEffort(
         parentFD: stagingFD, name: evictedCurrentTrash,
         context: "remove evicted current.json directory for \(kind.rawValue)")
@@ -144,7 +146,12 @@ enum HarnessAdapterPersistence {
     removeTreeBestEffort(
       parentFD: stagingFD, name: job.jobName, context: "remove staging job \(job.jobName)")
     cleanupUnexpectedKindEntriesBestEffort(
-      kindFD: kindFD, versionsFD: versionsFD, stagingFD: stagingFD, kind: kind)
+      kindFD: kindFD,
+      versionsFD: versionsFD,
+      stagingFD: stagingFD,
+      kind: kind,
+      currentPointerID: placed.pointerID
+    )
 
     let inUse = await MainActor.run { isKindInUse(kind) }
     if !inUse {

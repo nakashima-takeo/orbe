@@ -59,25 +59,20 @@ extension HarnessAdapterPersistence {
     in kindFD: Int32,
     kind: HarnessAgentKind
   ) -> CurrentPointerLookup {
-    let fd = openat(kindFD, currentPointerFileName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else {
-      let code = errno
-      if code == ENOENT { return .absent }
-      if code == ELOOP || code == ENOTDIR || code == EISDIR {
-        return .invalid(.corruptManagedAdapter(kind, "current.json の種別が不正です"))
-      }
-      return .invalid(
-        .ioFailure("current.json を開けません（\(String(cString: strerror(code)))）"))
+    let fd: Int32
+    switch openOptionalExactFile(parentFD: kindFD, name: currentPointerFileName) {
+    case .opened(let opened):
+      fd = opened
+    case .absent:
+      return .absent
+    case .invalidType:
+      return .invalid(.corruptManagedAdapter(kind, "current.json の種別が不正です"))
+    case .nameMismatch:
+      return .invalid(.corruptManagedAdapter(kind, "current.json のファイル名表記が正規名と一致しません"))
+    case .ioFailure(let message):
+      return .invalid(.ioFailure(message))
     }
     defer { Darwin.close(fd) }
-
-    guard let base = canonicalBasename(ofFD: fd) else {
-      return .invalid(.ioFailure("current.json の実体パスを解決できません"))
-    }
-    if !base.utf8.elementsEqual(currentPointerFileName.utf8) {
-      if isEntryAbsent(in: kindFD, name: currentPointerFileName) { return .absent }
-      return .invalid(.corruptManagedAdapter(kind, "current.json のファイル名表記が正規名と一致しません"))
-    }
 
     let data: Data
     do {
@@ -117,7 +112,6 @@ extension HarnessAdapterPersistence {
 
   static func validateAllowedKindEntries(
     in kindFD: Int32,
-    allowCurrentPointer: Bool,
     kind: HarnessAgentKind
   ) -> HarnessAdapterError? {
     let names: [String]
@@ -130,7 +124,7 @@ extension HarnessAdapterPersistence {
     }
     for name in names {
       if let error = checkKindEntry(
-        name, in: kindFD, allowCurrentPointer: allowCurrentPointer, kind: kind,
+        name, in: kindFD, allowCurrentPointer: true, kind: kind,
         unexpectedMessage: "管理導入先に予期しないファイルが存在します")
       {
         return error
@@ -204,19 +198,18 @@ extension HarnessAdapterPersistence {
     return trashName
   }
 
-  static func writeCurrentPointerAtomic(
+  static func replaceCurrentPointerAtomic(
     in kindFD: Int32,
     stagingFD: Int32,
     kind: HarnessAgentKind,
     generation: String
-  ) throws -> String? {
+  ) throws -> (evictedTrash: String?, pointerID: HarnessAdapterPathValidator.DirectoryID) {
     let data = try encodeCurrentPointer(kind: kind, generation: generation)
-    try normalizeExistingCurrentPointerCase(in: kindFD)
     let tmpName = ".current-\(UUID().uuidString).tmp"
-    try writeExclusiveTempFile(data, name: tmpName, in: kindFD)
+    let newID = try writeExclusiveTempFile(data, name: tmpName, in: kindFD)
 
     if renameat(kindFD, tmpName, kindFD, currentPointerFileName) == 0 {
-      return nil
+      return (nil, newID)
     }
     let firstErr = errno
     guard firstErr == EISDIR else {
@@ -242,18 +235,34 @@ extension HarnessAdapterPersistence {
       throw HarnessAdapterError.ioFailure(
         "current.json の置換に失敗しました（\(String(cString: strerror(code)))）")
     }
-    return evictedTrash
+    return (evictedTrash, newID)
   }
 
-  private static func normalizeExistingCurrentPointerCase(in kindFD: Int32) throws {
-    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD),
-      !names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) })
-    else { return }
-    for name in names where name.lowercased() == currentPointerFileName {
-      if renameat(kindFD, name, kindFD, currentPointerFileName) != 0, errno != ENOENT {
-        throw HarnessAdapterError.ioFailure(
-          "current.json のファイル名正規化に失敗しました（\(String(cString: strerror(errno)))）")
+  /// `renameat` 後の実名を確認し、case-insensitive APFS で旧表記（Unicode 畳み込み含む）が
+  /// 残った場合は新品一時ファイルの一意 `DirectoryID` で特定して正規名へ 1 回リネームする。
+  static func normalizePlacedCurrentPointerCase(
+    in kindFD: Int32,
+    expectedID: HarnessAdapterPathValidator.DirectoryID
+  ) throws {
+    let names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
+    if names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) }) {
+      return
+    }
+    var matches: [String] = []
+    for name in names {
+      var st = stat()
+      guard fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+      if HarnessAdapterPathValidator.DirectoryID(st) == expectedID {
+        matches.append(name)
       }
+    }
+    guard matches.count == 1, let actualName = matches.first else {
+      throw HarnessAdapterError.ioFailure(
+        "current.json のファイル名正規化対象を一意に特定できません（一致件数: \(matches.count)）")
+    }
+    guard renameat(kindFD, actualName, kindFD, currentPointerFileName) == 0 else {
+      throw HarnessAdapterError.ioFailure(
+        "current.json のファイル名正規化に失敗しました（\(String(cString: strerror(errno)))）")
     }
   }
 
@@ -276,14 +285,25 @@ extension HarnessAdapterPersistence {
     }
   }
 
-  private static func writeExclusiveTempFile(_ data: Data, name: String, in dirFD: Int32) throws {
+  private static func writeExclusiveTempFile(
+    _ data: Data,
+    name: String,
+    in dirFD: Int32
+  ) throws -> HarnessAdapterPathValidator.DirectoryID {
     let fd = openat(dirFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     guard fd >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "current.json の一時ファイルを作成できません（\(String(cString: strerror(errno)))）")
     }
+    let fileID: HarnessAdapterPathValidator.DirectoryID
     do {
       try HarnessArchiveExtractor.writeAll(data, to: fd)
+      var st = stat()
+      guard fstat(fd, &st) == 0 else {
+        throw HarnessAdapterError.ioFailure(
+          "current.json の一時ファイルの属性取得に失敗しました（\(String(cString: strerror(errno)))）")
+      }
+      fileID = HarnessAdapterPathValidator.DirectoryID(st)
     } catch {
       Darwin.close(fd)
       _ = unlinkat(dirFD, name, 0)
@@ -295,5 +315,6 @@ extension HarnessAdapterPersistence {
       throw HarnessAdapterError.ioFailure(
         "current.json の一時ファイルのクローズに失敗しました（\(String(cString: strerror(code)))）")
     }
+    return fileID
   }
 }

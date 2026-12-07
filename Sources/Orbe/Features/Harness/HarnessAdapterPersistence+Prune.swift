@@ -105,9 +105,7 @@ extension HarnessAdapterPersistence {
         NSLog("%@", "[harness] skip prune for \(kind.rawValue): versions directory missing")
         return nil
       }
-      if let entryError = validateAllowedKindEntries(
-        in: kindFD, allowCurrentPointer: true, kind: kind)
-      {
+      if let entryError = validateAllowedKindEntries(in: kindFD, kind: kind) {
         NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(entryError)")
         return nil
       }
