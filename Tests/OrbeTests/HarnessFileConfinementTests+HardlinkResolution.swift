@@ -6,7 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// 多重ハードリンク時の `SKILL.md` symlink 生バイト完全一致受理、別ディレクトリハードリンクへの
-/// ケース違い fail-closed、`getattrlistat` 属性同時検証、および走査上限の `.skillTooManyEntries` を守る。
+/// ケース違い fail-closed、APFS 実名属性の高速パスとフォールバック境界（マウントポイント・非 APFS）、
+/// `FileId` 不一致拒否、および走査上限の `.skillTooManyEntries` を守る。
 extension HarnessFileConfinementTests {
   /// 同一ディレクトリ内の 5 本ハードリンク通常ファイルおよび 3 本ハードリンク中間 symlink のすべてを、
   /// `readdir` 順に依らず生バイト完全一致で受理する。
@@ -89,10 +90,16 @@ extension HarnessFileConfinementTests {
     var oldStat = stat()
     XCTAssertEqual(lstat(solo.path, &oldStat), 0)
     XCTAssertEqual(oldStat.st_nlink, 1)
-    XCTAssertEqual(Darwin.link(solo.path, raceDir.appendingPathComponent("extra.md").path), 0)
-
     let raceFd = openDirFd(raceDir)
     defer { close(raceFd) }
+    if fileSystemInfo(of: raceFd)?.type == "apfs" {
+      XCTAssertEqual(
+        try HarnessFileConfinement.resolveActualEntryNameBytes(
+          dirFd: raceFd, name: "SOLO.md", stat: oldStat, maxEntries: 0),
+        Array("solo.md".utf8), "単一リンクのケース違いは getattrlistat 高速パスで実名を返す")
+    }
+    XCTAssertEqual(Darwin.link(solo.path, raceDir.appendingPathComponent("extra.md").path), 0)
+
     assertFailure(
       try HarnessFileConfinement.resolveActualEntryNameBytes(
         dirFd: raceFd, name: "SOLO.md", stat: oldStat, maxEntries: 16),
@@ -127,6 +134,10 @@ extension HarnessFileConfinementTests {
     var hlStat = stat()
     XCTAssertEqual(lstat(hl1.path, &hlStat), 0)
     XCTAssertEqual(hlStat.st_nlink, 2)
+    assertFailure(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: dirFd, name: "one.md", stat: hlStat, maxEntries: 16),
+      .unreadable)
 
     let subFd = openDirFd(sub)
     defer { close(subFd) }
@@ -144,5 +155,121 @@ extension HarnessFileConfinementTests {
     }
     XCTAssertEqual(succeeded, 1, "readdir 先頭 1 件は上限内で受理")
     XCTAssertEqual(overflowed, 1, "2 件目は既定 overflowFailure の .skillTooManyEntries")
+  }
+
+  /// APFS 上の通常ファイル・通常ディレクトリ（`ATTR_DIR_MOUNTSTATUS == 0`）が `readdir` へ
+  /// サイレントフォールバックせず `getattrlistat` / `fgetattrlist` 高速パスを通過することを守る。
+  func testAPFSNonMountEntriesUseNativeCommonNameFastPath() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("apfs-fast", isDirectory: true)
+    let sub = dir.appendingPathComponent("sub", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    let one = dir.appendingPathComponent("one.md")
+    let two = dir.appendingPathComponent("two.md")
+    try Data("1".utf8).write(to: one)
+    try Data("2".utf8).write(to: two)
+
+    let dirFd = openDirFd(dir)
+    defer { close(dirFd) }
+    guard fileSystemInfo(of: dirFd)?.type == "apfs" else {
+      throw XCTSkip("APFS 以外のボリューム")
+    }
+
+    var oneStat = stat()
+    var twoStat = stat()
+    var subStat = stat()
+    XCTAssertEqual(lstat(one.path, &oneStat), 0)
+    XCTAssertEqual(lstat(two.path, &twoStat), 0)
+    XCTAssertEqual(lstat(sub.path, &subStat), 0)
+
+    XCTAssertEqual(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: dirFd, name: "one.md", stat: oneStat, maxEntries: 0),
+      Array("one.md".utf8))
+    assertFailure(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: dirFd, name: "one.md", stat: twoStat, maxEntries: 0),
+      .unreadable)
+    XCTAssertEqual(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: dirFd, name: "sub", stat: subStat, maxEntries: 0),
+      Array("sub".utf8))
+
+    assertOpenedAndClose(
+      HarnessFileConfinement.finalizeOpenedRepositoryDirectory(
+        fd: openDirFd(sub), expectedName: "sub"))
+    if case .absent = HarnessFileConfinement.finalizeOpenedRepositoryDirectory(
+      fd: openDirFd(sub), expectedName: "wrong")
+    {
+    } else {
+      XCTFail("APFS 通常ディレクトリで不一致名は .absent（サイレント .fallback しない）")
+    }
+  }
+
+  /// APFS のマウントポイント境界（`/System/Volumes/Data`）と非 APFS（`/dev/fd`）では
+  /// `getattrlistat` / `fgetattrlist` 高速パスを使わず `.fallback` へ倒れることを守る。
+  func testMountPointAndNonAPFSFallBackFromNativeCommonName() throws {
+    let parentFd = open("/System/Volumes", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    let dataFd = open("/System/Volumes/Data", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    let devFd = open("/dev", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    let devFdDir = open("/dev/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    defer {
+      if parentFd >= 0 { close(parentFd) }
+      if devFd >= 0 { close(devFd) }
+    }
+    guard parentFd >= 0, dataFd >= 0, devFd >= 0, devFdDir >= 0,
+      let dataInfo = fileSystemInfo(of: dataFd),
+      dataInfo.type == "apfs", dataInfo.mountPoint == "/System/Volumes/Data",
+      let devDirInfo = fileSystemInfo(of: devFdDir),
+      devDirInfo.type != "apfs", devDirInfo.mountPoint != "/dev/fd"
+    else {
+      if dataFd >= 0 { close(dataFd) }
+      if devFdDir >= 0 { close(devFdDir) }
+      throw XCTSkip("標準の APFS マウントポイントまたは非 APFS ディレクトリが利用できない環境")
+    }
+
+    var dataStat = stat()
+    XCTAssertEqual(fstatat(parentFd, "Data", &dataStat, AT_SYMLINK_NOFOLLOW), 0)
+    assertFailure(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: parentFd, name: "Data", stat: dataStat, maxEntries: 0),
+      .skillTooManyEntries)
+    assertOpenedAndClose(
+      HarnessFileConfinement.finalizeOpenedRepositoryDirectory(fd: dataFd, expectedName: "wrong"))
+
+    var devSubStat = stat()
+    XCTAssertEqual(fstatat(devFd, "fd", &devSubStat, AT_SYMLINK_NOFOLLOW), 0)
+    assertFailure(
+      try HarnessFileConfinement.resolveActualEntryNameBytes(
+        dirFd: devFd, name: "fd", stat: devSubStat, maxEntries: 0),
+      .skillTooManyEntries)
+    assertOpenedAndClose(
+      HarnessFileConfinement.finalizeOpenedRepositoryDirectory(
+        fd: devFdDir, expectedName: "wrong"))
+  }
+
+  private func fileSystemInfo(of fd: Int32) -> (type: String, mountPoint: String)? {
+    var sfs = statfs()
+    guard fstatfs(fd, &sfs) == 0,
+      let type = withUnsafeBytes(of: sfs.f_fstypename, utf8CString),
+      let mountPoint = withUnsafeBytes(of: sfs.f_mntonname, utf8CString)
+    else { return nil }
+    return (type, mountPoint)
+  }
+
+  private func utf8CString(_ raw: UnsafeRawBufferPointer) -> String? {
+    let end = raw.firstIndex(of: 0) ?? raw.count
+    return String(validating: raw[..<end], as: UTF8.self)
+  }
+
+  private func assertOpenedAndClose(
+    _ outcome: HarnessFileConfinement.DirectoryOpenOutcome,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    if case .opened(let fd) = outcome {
+      close(fd)
+    } else {
+      XCTFail(".opened を期待: \(outcome)", file: file, line: line)
+    }
   }
 }
