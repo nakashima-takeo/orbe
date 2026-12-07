@@ -4,7 +4,7 @@ import Foundation
 
 extension HarnessFileConfinement {
   static func openRepositoryRoot(path: String) -> DirectoryOpenOutcome {
-    guard !path.isEmpty, !path.contains("\0") else { return .failed(.unreadable) }
+    guard !path.isEmpty, !path.utf8.contains(0) else { return .failed(.unreadable) }
     let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard fd >= 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
@@ -13,41 +13,48 @@ extension HarnessFileConfinement {
   }
 
   static func openRepositorySubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
-    guard !name.isEmpty, !name.contains("\0") else { return .failed(.unreadable) }
+    guard !name.isEmpty, !name.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
     }
-    let mode = lst.st_mode & S_IFMT
-    if mode != S_IFDIR {
-      // 大文字小文字非区別 APFS で別表記のエントリを誤認しないよう生バイト名で照合する。
-      let matchesCase = (try? hasExactDirectoryEntry(dirFd: parentFd, name: name)) ?? true
-      guard matchesCase else { return .absent }
-      return .failed(mode == S_IFLNK ? .symlinkRejected : .notADirectory)
+    guard let exactOutcome = checkExactEntryOutcome(dirFd: parentFd, name: name, stat: lst) else {
+      let mode = lst.st_mode & S_IFMT
+      guard mode == S_IFDIR else {
+        return .failed(mode == S_IFLNK ? .symlinkRejected : .notADirectory)
+      }
+      let fd = openat(parentFd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else {
+        if errno == ENOENT { return .absent }
+        return .failed(errno == ELOOP ? .symlinkRejected : mapErrno(errno, whenSymlink: false))
+      }
+      var openedStat = stat()
+      guard fstat(fd, &openedStat) == 0,
+        (openedStat.st_mode & S_IFMT) == S_IFDIR,
+        FileId(openedStat) == FileId(lst)
+      else {
+        close(fd)
+        return .failed(.unreadable)
+      }
+      return finalizeOpenedRepositoryDirectory(fd: fd, expectedName: name)
     }
-    let fd = openat(parentFd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard fd >= 0 else {
-      if errno == ENOENT { return .absent }
-      if errno == ELOOP { return .failed(.symlinkRejected) }
-      return .failed(mapErrno(errno, whenSymlink: false))
-    }
-    var openedStat = stat()
-    guard fstat(fd, &openedStat) == 0,
-      (openedStat.st_mode & S_IFMT) == S_IFDIR,
-      FileId(openedStat) == FileId(lst)
-    else {
-      close(fd)
+    return exactOutcome
+  }
+
+  private static func checkExactEntryOutcome(
+    dirFd: Int32, name: String, stat st: stat
+  ) -> DirectoryOpenOutcome? {
+    do {
+      return try hasExactDirectoryEntry(dirFd: dirFd, name: name, stat: st) ? nil : .absent
+    } catch let failure as Failure {
+      return .failed(failure)
+    } catch {
       return .failed(.unreadable)
     }
-    if let actualName = lastPathComponent(ofFd: fd), actualName != name {
-      close(fd)
-      return .absent
-    }
-    return .opened(fd)
   }
 
   static func openUserDirectory(path: String) -> DirectoryOpenOutcome {
-    guard !path.isEmpty, !path.contains("\0") else { return .failed(.unreadable) }
+    guard !path.isEmpty, !path.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard lstat(path, &lst) == 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
@@ -62,13 +69,15 @@ extension HarnessFileConfinement {
   }
 
   static func openUserSubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
-    guard !name.isEmpty, !name.contains("\0") else { return .failed(.unreadable) }
+    guard !name.isEmpty, !name.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
     }
     do {
-      guard try hasExactDirectoryEntry(dirFd: parentFd, name: name) else { return .absent }
+      guard try hasExactDirectoryEntry(dirFd: parentFd, name: name, stat: lst) else {
+        return .absent
+      }
     } catch let failure as Failure {
       return .failed(failure)
     } catch {
@@ -90,7 +99,7 @@ extension HarnessFileConfinement {
     maxBytes: Int = Limits.maxMarkdownBytes,
     exactCase: Bool = true
   ) throws -> ConfinedFileResult {
-    guard !boundaryPath.isEmpty, !boundaryPath.contains("\0") else { throw Failure.unreadable }
+    guard !boundaryPath.isEmpty, !boundaryPath.utf8.contains(0) else { throw Failure.unreadable }
     let boundaryFd = open(boundaryPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard boundaryFd >= 0 else { throw mapErrno(errno, whenSymlink: false) }
     defer { close(boundaryFd) }
@@ -151,7 +160,11 @@ extension HarnessFileConfinement {
     let skillDirFd = openat(skillsDirFd, directoryName, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard skillDirFd >= 0 else { throw mapErrno(errno, whenSymlink: wasSymlink) }
     defer { close(skillDirFd) }
-    guard try hasExactDirectoryEntry(dirFd: skillDirFd, name: "SKILL.md") else {
+    var mdStat = stat()
+    guard fstatat(skillDirFd, "SKILL.md", &mdStat, AT_SYMLINK_NOFOLLOW) == 0 else {
+      throw errno == ENOENT ? Failure.missingSkillFile : mapErrno(errno, whenSymlink: false)
+    }
+    guard try hasExactDirectoryEntry(dirFd: skillDirFd, name: "SKILL.md", stat: mdStat) else {
       throw Failure.missingSkillFile
     }
     return try readUserMarkdownFile(dirFd: skillDirFd, name: "SKILL.md")
@@ -236,14 +249,14 @@ extension HarnessFileConfinement {
     guard !bytes.isEmpty, bytes.count < Limits.maxSymlinkTargetBytes, !bytes.contains(0) else {
       throw Failure.symlinkTargetInvalid
     }
-    if bytes.first == UInt8(ascii: "/") { throw Failure.symlinkEscape }
-    guard let target = String(bytes: bytes, encoding: .utf8) else {
+    if bytes.first == 0x2F { throw Failure.symlinkEscape }
+    guard let target = String(validating: bytes, as: UTF8.self) else {
       throw Failure.invalidUTF8Path
     }
     return target
   }
 
-  static func streamReadAndHash(fd: Int32, maxBytes: Int) throws -> ConfinedFileResult {
+  private static func streamReadAndHash(fd: Int32, maxBytes: Int) throws -> ConfinedFileResult {
     var hasher = SHA256()
     var data = Data()
     try readChunks(fd: fd) { buffer, count in
@@ -256,7 +269,7 @@ extension HarnessFileConfinement {
     return ConfinedFileResult(data: data, digestSHA256: sha256Hex(hasher.finalize()))
   }
 
-  static func streamRead(fd: Int32, maxBytes: Int) throws -> Data {
+  private static func streamRead(fd: Int32, maxBytes: Int) throws -> Data {
     var data = Data()
     try readChunks(fd: fd) { buffer, count in
       guard data.count + count <= maxBytes else { throw Failure.fileTooLarge }
@@ -277,73 +290,6 @@ extension HarnessFileConfinement {
         throw Failure.unreadable
       }
     }
-  }
-
-  /// `readdir` の生 `d_name` バイト一致でエントリ存在を確認する（大文字小文字非区別 APFS 対策）。
-  static func hasExactDirectoryEntry(
-    dirFd: Int32, name: String, maxEntries: Int? = nil
-  ) throws -> Bool {
-    if maxEntries == nil, try !entryExistsCaseInsensitive(dirFd: dirFd, name: name) {
-      return false
-    }
-    let dir = try duplicateAndOpenDir(dirFd)
-    defer { closedir(dir) }
-    let expected = Array(name.utf8)
-    var count = 0
-    while let bytes = try nextDirectoryEntryBytes(dir) {
-      if isDotOrDotDot(bytes) { continue }
-      if let maxEntries {
-        count += 1
-        guard count <= maxEntries else { throw Failure.skillTooManyEntries }
-      }
-      if bytes == expected { return true }
-    }
-    return false
-  }
-
-  private static func entryExistsCaseInsensitive(dirFd: Int32, name: String) throws -> Bool {
-    var st = stat()
-    if fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 { return true }
-    if errno == ENOENT { return false }
-    throw mapErrno(errno, whenSymlink: false)
-  }
-
-  static func duplicateAndOpenDir(_ dirFd: Int32) throws -> UnsafeMutablePointer<DIR> {
-    let dupFd = fcntl(dirFd, F_DUPFD_CLOEXEC, 0)
-    guard dupFd >= 0 else { throw Failure.unreadable }
-    guard let dir = fdopendir(dupFd) else {
-      close(dupFd)
-      throw Failure.unreadable
-    }
-    rewinddir(dir)
-    return dir
-  }
-
-  static func nextDirectoryEntryBytes(_ dir: UnsafeMutablePointer<DIR>) throws -> [UInt8]? {
-    errno = 0
-    guard let entry = readdir(dir) else {
-      if errno != 0 { throw Failure.unreadable }
-      return nil
-    }
-    return direntNameBytes(entry)
-  }
-
-  static func direntNameBytes(_ entry: UnsafePointer<dirent>) -> [UInt8] {
-    let length = Int(entry.pointee.d_namlen)
-    guard let offset = MemoryLayout<dirent>.offset(of: \.d_name) else { return [] }
-    let base = UnsafeRawPointer(entry).advanced(by: offset).assumingMemoryBound(to: UInt8.self)
-    return Array(UnsafeBufferPointer(start: base, count: length))
-  }
-
-  static func isDotOrDotDot(_ bytes: [UInt8]) -> Bool {
-    (bytes.count == 1 && bytes[0] == UInt8(ascii: "."))
-      || (bytes.count == 2 && bytes[0] == UInt8(ascii: ".") && bytes[1] == UInt8(ascii: "."))
-  }
-
-  static func lastPathComponent(ofFd fd: Int32) -> String? {
-    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-    guard fcntl(fd, F_GETPATH, &buffer) == 0 else { return nil }
-    return (String(cString: buffer) as NSString).lastPathComponent
   }
 
   static func sha256Hex(_ digest: SHA256.Digest) -> String {

@@ -144,24 +144,20 @@ final class HarnessFileConfinementTests: OrbeTestCase {
     XCTAssertGreaterThanOrEqual(rolesFd, 0)
     defer { close(rolesFd) }
 
-    try XCTExpectFailure(
-      "String.split / hasPrefix が \"/\\u{0301}\" を 1 書記素に融合し境界外ファイルを開ける（B1）"
-    ) {
-      assertFailure(
-        try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "escape.md"),
-        .symlinkEscape)
-      assertFailure(
-        try HarnessFileConfinement.readRepositoryRole(
-          rolesDirFd: rolesFd, fileName: "escape-vs.md"),
-        .symlinkEscape)
-      assertFailure(
-        try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "mid.md"),
-        .symlinkEscape)
-      assertFailure(
-        try HarnessFileConfinement.readConfinedFile(
-          boundaryPath: boundary.path, relativePath: "/\u{0301}nonexistent", exactCase: false),
-        .symlinkEscape)
-    }
+    assertFailure(
+      try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "escape.md"),
+      .symlinkEscape)
+    assertFailure(
+      try HarnessFileConfinement.readRepositoryRole(
+        rolesDirFd: rolesFd, fileName: "escape-vs.md"),
+      .symlinkEscape)
+    assertFailure(
+      try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "mid.md"),
+      .symlinkEscape)
+    assertFailure(
+      try HarnessFileConfinement.readConfinedFile(
+        boundaryPath: boundary.path, relativePath: "/\u{0301}nonexistent", exactCase: false),
+      .symlinkEscape)
   }
 
   func link(at url: URL, to destination: String) throws {

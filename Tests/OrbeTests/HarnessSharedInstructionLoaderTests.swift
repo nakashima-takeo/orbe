@@ -137,7 +137,7 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       .claude, target: missingTarget, config: config)
     XCTAssertEqual(missingSnap.entries[0].status, .absent)
 
-    // 3. 境界内相対 symlink 許可 + 大文字小文字違い拒否（直下 .absent / link 先 .brokenSymlink）。
+    // 3. 境界内相対 symlink 許可 + 直下エントリのみ生バイト完全一致（展開後は OS 規則）。
     try assertCaseMatchingAndRelativeSymlink(base: base, config: config)
 
     // 4. 脱出・絶対リンク・循環・壊れ・ディレクトリ・`.`・chmod 000・サイズ・NUL・不正 UTF-8。
@@ -260,9 +260,13 @@ extension HarnessSharedInstructionLoaderTests {
     let mismatch = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: config)
     XCTAssertEqual(mismatch.entries[0].status, .absent, "生バイト不一致の claude.md は .absent")
-    XCTAssertEqual(
-      diagnosticCode(mismatch.entries[1].status), .brokenSymlink,
-      "symlink 先の大文字小文字不一致は .brokenSymlink")
+    guard
+      case .loaded(let caseInsensitiveBody, _, .untrusted, .notRecorded) =
+        mismatch.entries[1].status
+    else {
+      return XCTFail("symlink 先は展開後 OS 規則で解決する: \(mismatch.entries[1].status)")
+    }
+    XCTAssertEqual(caseInsensitiveBody, "inside")
 
     try FileManager.default.removeItem(at: dir.appendingPathComponent("AGENTS.md"))
     try FileManager.default.createSymbolicLink(

@@ -105,9 +105,8 @@ enum HarnessCatalogLoader {
   }
 
   private static func loadUserLayer(userRoot: URL) -> LayerLoadResult {
-    let rootPath = userRoot.path
-    guard HarnessInstructionText.isValidUserRoot(userRoot) else {
-      return failedLayer(source: .user, path: rootPath, failure: .unreadable)
+    guard let rootPath = validatedUserRootPath(userRoot) else {
+      return failedLayer(source: .user, path: userRoot.absoluteString, failure: .unreadable)
     }
     switch HarnessFileConfinement.openUserDirectory(path: rootPath) {
     case .absent:

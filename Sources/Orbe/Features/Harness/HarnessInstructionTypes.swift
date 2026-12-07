@@ -202,10 +202,4 @@ enum HarnessInstructionText {
     guard !text.utf8.contains(0x00) else { return false }
     return !trimUnicodeWhitespace(text).isEmpty
   }
-
-  static func isValidUserRoot(_ url: URL) -> Bool {
-    guard url.isFileURL else { return false }
-    let pathBytes = url.path.utf8
-    return pathBytes.first == UInt8(ascii: "/") && !pathBytes.contains(0x00)
-  }
 }

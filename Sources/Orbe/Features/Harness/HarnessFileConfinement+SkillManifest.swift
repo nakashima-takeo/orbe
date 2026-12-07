@@ -3,9 +3,18 @@ import Darwin
 import Foundation
 
 extension HarnessFileConfinement {
-  private enum SkillMarkdownTarget {
-    case rootRegularFile
-    case symlinkTarget(FileId)
+  private static let skillMarkdownNameBytes = Array("SKILL.md".utf8)
+
+  private struct ExpectedSkillSymlink {
+    let fileId: FileId
+    let trace: SymlinkResolutionTrace
+  }
+
+  private struct DirectoryContext {
+    let fd: Int32
+    let id: FileId
+    let relativeDir: [String]
+    let depth: Int
   }
 
   private enum ManifestEntry {
@@ -21,7 +30,8 @@ extension HarnessFileConfinement {
     }
   }
 
-  /// リポジトリ層スキルディレクトリを有界走査し、`SKILL.md` 単一読込と決定論的マニフェスト SHA-256 を返す。
+  /// リポジトリ層スキルディレクトリを単一パスで有界走査し、`SKILL.md` 単一ストリーム読込と
+  /// 決定論的マニフェスト SHA-256 を返す。
   static func readRepositorySkill(
     skillsDirFd: Int32, directoryName: String
   ) throws -> SkillReadResult {
@@ -42,10 +52,10 @@ extension HarnessFileConfinement {
     guard fstat(rootFd, &rootStat) == 0 else { throw Failure.unreadable }
     let rootId = FileId(rootStat)
 
-    let target = try probeSkillMarkdownTarget(skillRootFd: rootFd)
-    var walker = SkillWalker(boundaryFd: rootFd, rootId: rootId, skillMdTarget: target)
+    var walker = SkillWalker(boundaryFd: rootFd, rootId: rootId)
     try walker.walkRoot()
     guard let skillMdBytes = walker.skillMdBytes else { throw Failure.unreadable }
+    try walker.verifySkillSymlinkIfNeeded()
     if hasDirectoryCycle(vertices: walker.dirVertices, edges: walker.dirEdges) {
       throw Failure.symlinkLoop
     }
@@ -53,138 +63,211 @@ extension HarnessFileConfinement {
     return SkillReadResult(skillMarkdownData: skillMdBytes, digestSHA256: digest)
   }
 
-  private static func probeSkillMarkdownTarget(skillRootFd: Int32) throws -> SkillMarkdownTarget {
-    let found = try hasExactDirectoryEntry(
-      dirFd: skillRootFd, name: "SKILL.md", maxEntries: Limits.maxSkillEntries)
-    guard found else { throw Failure.missingSkillFile }
-
-    var st = stat()
-    guard fstatat(skillRootFd, "SKILL.md", &st, AT_SYMLINK_NOFOLLOW) == 0 else {
-      throw mapErrno(errno, whenSymlink: false)
-    }
-    switch st.st_mode & S_IFMT {
-    case S_IFREG:
-      return .rootRegularFile
-    case S_IFLNK:
-      let targetBytes = try readlinkatBytes(dirFd: skillRootFd, name: "SKILL.md")
-      let target = try decodeRelativeLinkTarget(targetBytes)
-      let resolved = try resolveBeneath(
-        boundaryFd: skillRootFd, startRelativeDir: [], target: target, initialHops: 1)
-      switch resolved {
-      case .regularFile(let fd, let fileId, _):
-        close(fd)
-        return .symlinkTarget(fileId)
-      case .directory(let fd, _, _):
-        close(fd)
-        throw Failure.notARegularFile
-      }
-    case S_IFDIR:
-      throw Failure.notARegularFile
-    default:
-      throw Failure.unsupportedFileType
-    }
-  }
-
   private struct SkillWalker {
     let boundaryFd: Int32
     let rootId: FileId
-    let skillMdTarget: SkillMarkdownTarget
     var entryCount = 0
     var totalReadBytes = 0
     var skillMdBytes: Data?
+    var expectedSkillSymlink: ExpectedSkillSymlink?
+    var capturedSkillFileId: FileId?
+    var recordedDirectories: Set<[UInt8]> = []
+    var recordedSymlinks: [[UInt8]: [UInt8]] = [:]
     var entries: [ManifestEntry] = []
     var dirVertices: [FileId]
     var dirEdges: [FileId: [FileId]] = [:]
 
-    init(boundaryFd: Int32, rootId: FileId, skillMdTarget: SkillMarkdownTarget) {
+    init(boundaryFd: Int32, rootId: FileId) {
       self.boundaryFd = boundaryFd
       self.rootId = rootId
-      self.skillMdTarget = skillMdTarget
       self.dirVertices = [rootId]
     }
 
     mutating func walkRoot() throws {
-      let dupFd = fcntl(boundaryFd, F_DUPFD_CLOEXEC, 0)
-      guard dupFd >= 0 else { throw Failure.unreadable }
-      try walkOwnedDirectory(fd: dupFd, dirId: rootId, relativeDir: [], depth: 0)
+      var rootEntries = try collectRootEntries()
+      guard
+        let skillIndex = rootEntries.firstIndex(where: {
+          $0.nameBytes == skillMarkdownNameBytes
+        })
+      else {
+        throw Failure.missingSkillFile
+      }
+      if skillIndex != 0 {
+        let skillEntry = rootEntries.remove(at: skillIndex)
+        rootEntries.insert(skillEntry, at: 0)
+      }
+      let rootContext = DirectoryContext(fd: boundaryFd, id: rootId, relativeDir: [], depth: 0)
+      for item in rootEntries {
+        try visitEntry(name: item.name, nameBytes: item.nameBytes, context: rootContext)
+      }
+    }
+
+    func verifySkillSymlinkIfNeeded() throws {
+      guard let expected = expectedSkillSymlink else { return }
+      guard capturedSkillFileId == expected.fileId else { throw Failure.unreadable }
+      guard expected.trace.traversedDirectories.isSubset(of: recordedDirectories) else {
+        throw Failure.unreadable
+      }
+      for hop in expected.trace.traversedSymlinks {
+        guard recordedSymlinks[hop.pathBytes] == hop.targetBytes else {
+          throw Failure.unreadable
+        }
+      }
+    }
+
+    private mutating func collectRootEntries() throws -> [(name: String, nameBytes: [UInt8])] {
+      let dir = try duplicateAndOpenDir(boundaryFd)
+      defer { closedir(dir) }
+      var items: [(name: String, nameBytes: [UInt8])] = []
+      while let nameBytes = try nextDirectoryEntryBytes(dir) {
+        if isDotOrDotDot(nameBytes) { continue }
+        entryCount += 1
+        guard entryCount <= Limits.maxSkillEntries else { throw Failure.skillTooManyEntries }
+        let name = try decodeEntryName(nameBytes)
+        items.append((name: name, nameBytes: nameBytes))
+      }
+      return items
     }
 
     private mutating func walkOwnedDirectory(
       fd: Int32, dirId: FileId, relativeDir: [String], depth: Int
     ) throws {
       guard let dir = fdopendir(fd) else {
+        let code = errno
         close(fd)
-        throw Failure.unreadable
+        throw mapErrno(code, whenSymlink: false)
       }
       defer { closedir(dir) }
-      rewinddir(dir)
-      let currentFd = dirfd(dir)
+      let context = DirectoryContext(
+        fd: dirfd(dir), id: dirId, relativeDir: relativeDir, depth: depth)
 
       while let nameBytes = try nextDirectoryEntryBytes(dir) {
         if isDotOrDotDot(nameBytes) { continue }
         entryCount += 1
         guard entryCount <= Limits.maxSkillEntries else { throw Failure.skillTooManyEntries }
-        guard !nameBytes.contains(0), !nameBytes.contains(UInt8(ascii: "/")),
-          let name = String(bytes: nameBytes, encoding: .utf8)
-        else { throw Failure.invalidUTF8Path }
-
-        try visitEntry(
-          name: name, currentFd: currentFd, dirId: dirId, relativeDir: relativeDir, depth: depth)
+        let name = try decodeEntryName(nameBytes)
+        try visitEntry(name: name, nameBytes: nameBytes, context: context)
       }
     }
 
+    private func decodeEntryName(_ nameBytes: [UInt8]) throws -> String {
+      guard !nameBytes.contains(0), !nameBytes.contains(0x2F),
+        let name = String(validating: nameBytes, as: UTF8.self)
+      else { throw Failure.invalidUTF8Path }
+      return name
+    }
+
     private mutating func visitEntry(
-      name: String, currentFd: Int32, dirId: FileId, relativeDir: [String], depth: Int
+      name: String, nameBytes: [UInt8], context: DirectoryContext
     ) throws {
       var st = stat()
-      guard fstatat(currentFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+      guard fstatat(context.fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
         throw mapErrno(errno, whenSymlink: false)
       }
-      let relComponents = relativeDir + [name]
-      let relPath = relComponents.joined(separator: "/")
-      let relPathBytes = Array(relPath.utf8)
+      let relComponents = context.relativeDir + [name]
+      let relPathBytes = Array(relComponents.joined(separator: "/").utf8)
+
+      if context.depth == 0, nameBytes == skillMarkdownNameBytes {
+        try visitRootSkillMarkdown(
+          name: name, relPathBytes: relPathBytes, stat: st, context: context)
+        return
+      }
 
       switch st.st_mode & S_IFMT {
       case S_IFREG:
         try recordRegularFile(
-          dirFd: currentFd, name: name, relPath: relPath, relPathBytes: relPathBytes, expected: st)
+          dirFd: context.fd, name: name, relPathBytes: relPathBytes, expected: st)
       case S_IFDIR:
-        let nextDepth = depth + 1
-        guard nextDepth <= Limits.maxSkillDepth else { throw Failure.skillDepthExceeded }
-        let subFd = try openVerifiedDirectory(dirFd: currentFd, name: name, expected: st)
-        let subId = FileId(st)
-        entries.append(.directory(pathBytes: relPathBytes))
-        dirVertices.append(subId)
-        dirEdges[dirId, default: []].append(subId)
-        try walkOwnedDirectory(
-          fd: subFd, dirId: subId, relativeDir: relComponents, depth: nextDepth)
+        try visitSubdirectory(
+          name: name, relComponents: relComponents, relPathBytes: relPathBytes,
+          stat: st, context: context)
       case S_IFLNK:
-        let rawTargetBytes = try readlinkatBytes(dirFd: currentFd, name: name)
-        let target = try decodeRelativeLinkTarget(rawTargetBytes)
-        let resolved = try resolveBeneath(
-          boundaryFd: boundaryFd, startRelativeDir: relativeDir, target: target, initialHops: 1)
-        switch resolved {
-        case .regularFile(let fd, _, _):
-          close(fd)
-        case .directory(let fd, let targetDirId, _):
-          close(fd)
-          dirEdges[dirId, default: []].append(targetDirId)
-        }
-        entries.append(.symlink(pathBytes: relPathBytes, targetBytes: rawTargetBytes))
+        try visitSymlink(name: name, relPathBytes: relPathBytes, context: context)
       default:
         throw Failure.unsupportedFileType
       }
     }
 
+    private mutating func visitRootSkillMarkdown(
+      name: String, relPathBytes: [UInt8], stat st: stat, context: DirectoryContext
+    ) throws {
+      switch st.st_mode & S_IFMT {
+      case S_IFREG:
+        try recordRegularFile(
+          dirFd: context.fd, name: name, relPathBytes: relPathBytes, expected: st)
+      case S_IFDIR:
+        throw Failure.notARegularFile
+      case S_IFLNK:
+        let rawTargetBytes = try readlinkatBytes(dirFd: context.fd, name: name)
+        let target = try decodeRelativeLinkTarget(rawTargetBytes)
+        let (resolved, trace) = try resolveTracedBeneath(
+          boundaryFd: boundaryFd, target: target, initialHops: 1)
+        switch resolved {
+        case .regularFile(let fd, let fileId, _):
+          close(fd)
+          expectedSkillSymlink = ExpectedSkillSymlink(fileId: fileId, trace: trace)
+          entries.append(.symlink(pathBytes: relPathBytes, targetBytes: rawTargetBytes))
+        case .directory(let fd, _, _):
+          close(fd)
+          throw Failure.notARegularFile
+        }
+      default:
+        throw Failure.unsupportedFileType
+      }
+    }
+
+    private mutating func visitSubdirectory(
+      name: String, relComponents: [String], relPathBytes: [UInt8],
+      stat st: stat, context: DirectoryContext
+    ) throws {
+      let nextDepth = context.depth + 1
+      guard nextDepth <= Limits.maxSkillDepth else { throw Failure.skillDepthExceeded }
+      let subFd = try openVerifiedDirectory(dirFd: context.fd, name: name, expected: st)
+      let subId = FileId(st)
+      entries.append(.directory(pathBytes: relPathBytes))
+      if expectedSkillSymlink != nil {
+        recordedDirectories.insert(relPathBytes)
+      }
+      dirVertices.append(subId)
+      dirEdges[context.id, default: []].append(subId)
+      try walkOwnedDirectory(fd: subFd, dirId: subId, relativeDir: relComponents, depth: nextDepth)
+    }
+
+    private mutating func visitSymlink(
+      name: String, relPathBytes: [UInt8], context: DirectoryContext
+    ) throws {
+      let rawTargetBytes = try readlinkatBytes(dirFd: context.fd, name: name)
+      let target = try decodeRelativeLinkTarget(rawTargetBytes)
+      let resolved = try resolveBeneath(
+        boundaryFd: boundaryFd, startRelativeDir: context.relativeDir,
+        target: target, initialHops: 1)
+      switch resolved {
+      case .regularFile(let fd, _, _):
+        close(fd)
+      case .directory(let fd, let targetDirId, _):
+        close(fd)
+        dirEdges[context.id, default: []].append(targetDirId)
+      }
+      if expectedSkillSymlink != nil {
+        recordedSymlinks[relPathBytes] = rawTargetBytes
+      }
+      entries.append(.symlink(pathBytes: relPathBytes, targetBytes: rawTargetBytes))
+    }
+
     private mutating func recordRegularFile(
-      dirFd: Int32, name: String, relPath: String, relPathBytes: [UInt8], expected: stat
+      dirFd: Int32, name: String, relPathBytes: [UInt8], expected: stat
     ) throws {
       let fd = try openVerifiedRegularFile(dirFd: dirFd, name: name, expected: expected)
       defer { close(fd) }
       var opened = stat()
       guard fstat(fd, &opened) == 0 else { throw Failure.unreadable }
 
-      let shouldCapture = matchesSkillMarkdown(relPath: relPath, fileId: FileId(opened))
+      let isSkillMarkdown =
+        relPathBytes == skillMarkdownNameBytes
+        || relPathBytes == expectedSkillSymlink?.trace.resolvedPathBytes
+      if isSkillMarkdown, skillMdBytes != nil {
+        throw Failure.unreadable
+      }
       var hasher = SHA256()
       var fileBytes = 0
       var captured = Data()
@@ -197,7 +280,7 @@ extension HarnessFileConfinement {
           hasher.update(
             bufferPointer: UnsafeRawBufferPointer(start: raw.baseAddress, count: count))
         }
-        if shouldCapture {
+        if isSkillMarkdown {
           guard captured.count + count <= Limits.maxMarkdownBytes else {
             throw Failure.fileTooLarge
           }
@@ -205,7 +288,10 @@ extension HarnessFileConfinement {
         }
       }
 
-      if shouldCapture { skillMdBytes = captured }
+      if isSkillMarkdown {
+        skillMdBytes = captured
+        capturedSkillFileId = FileId(opened)
+      }
       entries.append(
         .file(
           pathBytes: relPathBytes,
@@ -214,18 +300,10 @@ extension HarnessFileConfinement {
           executable: (opened.st_mode & 0o111) != 0
         ))
     }
-
-    private func matchesSkillMarkdown(relPath: String, fileId: FileId) -> Bool {
-      guard skillMdBytes == nil else { return false }
-      switch skillMdTarget {
-      case .rootRegularFile: return relPath == "SKILL.md"
-      case .symlinkTarget(let targetId): return fileId == targetId
-      }
-    }
   }
 
   /// 全実ディレクトリの包含辺＋ディレクトリ symlink 辺に対する反復 3 色 DFS で閉路を検出する。
-  static func hasDirectoryCycle(vertices: [FileId], edges: [FileId: [FileId]]) -> Bool {
+  private static func hasDirectoryCycle(vertices: [FileId], edges: [FileId: [FileId]]) -> Bool {
     var color: [FileId: UInt8] = [:]
     color.reserveCapacity(vertices.count)
     for start in vertices where color[start] == nil {
