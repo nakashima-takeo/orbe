@@ -67,7 +67,7 @@ final class HarnessRegistryClientTests: OrbeTestCase {
     }
 
     let linuxBin = binaryObject(archive: "https://e.com/l.zip", sha: lowerSHA, cmd: "c")
-    let fallbackJSON = """
+    let missingPlatformJSON = """
       {"agents": [
         {
           "id": "codex-acp",
@@ -88,7 +88,7 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       ]}
       """
     let snap = try HarnessRegistryClient.parse(
-      data: Data(fallbackJSON.utf8), targetPlatform: "darwin-aarch64")
+      data: Data(missingPlatformJSON.utf8), targetPlatform: "darwin-aarch64")
     assertFailure(snap.result(for: .codex), label: "binary 対象プラットフォーム欠落") {
       if case .unsupportedPlatform = $0 { return true }
       return false
@@ -164,9 +164,11 @@ final class HarnessRegistryClientTests: OrbeTestCase {
     }
   }
 
-  /// `npx.package` の明示 `@version` はエントリ版と一致必須、不正指定は拒否。
-  /// 非 `arm64`（`targetPlatform == nil`）は `binary` / `npx` とも `.unsupportedPlatform` で拒否する。
+  /// `binary` なしの `npx` 単独配布の正常解析（`@version` 省略時ピン留め・明示一致・`args`/`env` 保持）、
+  /// 不正指定拒否、および非 `arm64`（`targetPlatform == nil`）の `.unsupportedPlatform` 拒否を守る。
   func testNPXPackageSpecValidationAndUnsupportedPlatform() throws {
+    try assertValidStandaloneNPXEntries()
+
     let invalidSpecs = [
       "@openai/codex-acp@1.0.1", "@openai/codex-acp@^1.0.0", "@openai/codex-acp@latest",
       "-evil", "https://example.com/pkg.tgz", "./local-pkg", "@scope/a..b@1.0.0",
@@ -322,5 +324,54 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       XCTFail("予期しない結果 (\(label)): \(result)", file: file, line: line)
       return
     }
+  }
+}
+
+private extension HarnessRegistryClientTests {
+  func assertValidStandaloneNPXEntries() throws {
+    let validNPXJSON = """
+      {"agents": [
+        {
+          "id": "codex-acp",
+          "version": "2.1.0",
+          "distribution": {
+            "npx": {
+              "package": "@openai/codex-acp",
+              "args": ["--acp"],
+              "env": {"NODE_ENV": "production"}
+            }
+          }
+        },
+        {
+          "id": "antigravity-acp",
+          "version": "1.4.0",
+          "distribution": {
+            "npx": {
+              "package": "antigravity-acp@1.4.0",
+              "args": ["--stdio"],
+              "env": {"DISABLE_MCP_CONFIG_FILTERING": "true"}
+            }
+          }
+        }
+      ]}
+      """
+    let validSnap = try HarnessRegistryClient.parse(
+      data: Data(validNPXJSON.utf8), targetPlatform: "darwin-aarch64")
+    XCTAssertEqual(
+      try XCTUnwrap(validSnap.entry(for: .codex)).distribution,
+      .npx(
+        .init(
+          packageName: "@openai/codex-acp",
+          version: HarnessSemVer(major: 2, minor: 1, patch: 0),
+          args: ["--acp"],
+          env: ["NODE_ENV": "production"])))
+    XCTAssertEqual(
+      try XCTUnwrap(validSnap.entry(for: .agy)).distribution,
+      .npx(
+        .init(
+          packageName: "antigravity-acp",
+          version: HarnessSemVer(major: 1, minor: 4, patch: 0),
+          args: ["--stdio"],
+          env: ["DISABLE_MCP_CONFIG_FILTERING": "true"])))
   }
 }
