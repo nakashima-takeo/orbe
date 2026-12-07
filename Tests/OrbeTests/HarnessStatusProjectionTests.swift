@@ -57,6 +57,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     hub.consumeUnreadCompletion()
 
     try verifyQuestionWaitingAndChildWaitingChildAndDoneNonResidue(hub: hub)
+    try verifyWaitingBeatsWorkingAndPureWorkingProjection(hub: hub)
     try verifyDeadlockDoneAndReadDeadlockStaysIdle(hub: hub)
 
     // closing で nil（clear）。
@@ -135,25 +136,28 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     }
     body.attachHub(hub)
 
-    // 2 子が順番に許可要求を出す（waiting → waiting で stateChangedAt 据え置き）。
+    // 2 子が両方許可待ち（inquiryCount == 2）に揃った後に clock を進めて先頭 1 件を回答し、
+    // 決定論的に waiting → waiting（2 → 1）の stateChangedAt 据え置きを検証する。
     clock = Date(timeIntervalSince1970: 2_000)
     let a = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission first-p"])
     let b = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission second-p"])
     hub.submitHuman("\(a)\n\(b)")
     let firstInq = try Support.waitForPermission(in: hub, title: "first-p")
+    let secondInq = try Support.waitForPermission(in: hub, title: "second-p")
+    pumpMain(until: { body.projectedStatus?.inquiryCount == 2 }, "2 件の問い合わせが投影に揃う")
     let firstWaitingAt = try XCTUnwrap(body.projectedStatus?.stateChangedAt)
 
     clock = Date(timeIntervalSince1970: 3_000)
-    let secondInq = try Support.waitForPermission(in: hub, title: "second-p")
+    try hub.answer(inquiryId: firstInq.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { body.projectedStatus?.inquiryCount == 1 }, "先頭回答で waiting 2 → 1")
     XCTAssertEqual(body.projectedStatus?.state, "waiting")
-    XCTAssertEqual(body.projectedStatus?.inquiryCount, 2)
+    XCTAssertEqual(body.projectedStatus?.inquiryCount, 1)
     XCTAssertEqual(
       body.projectedStatus?.stateChangedAt, firstWaitingAt,
-      "同値 waiting 継続の問い合わせ追加は stateChangedAt を据え置く")
+      "同値 waiting 継続（2 → 1）は stateChangedAt を据え置く")
 
-    // 両方回答して done（clock = 4000）→ clock = 5000 で consumeDoneState() しても時刻据え置き。
+    // 残り 1 件を回答して done（clock = 4000）→ clock = 5000 で consumeDoneState() しても時刻据え置き。
     clock = Date(timeIntervalSince1970: 4_000)
-    try hub.answer(inquiryId: firstInq.id, with: .permission(optionId: "allow"))
     try hub.answer(inquiryId: secondInq.id, with: .permission(optionId: "allow"))
     pumpMain(until: { body.projectedStatus?.state == "done" }, "done 到達")
     let doneAt = try XCTUnwrap(body.projectedStatus?.stateChangedAt)
@@ -222,6 +226,56 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     XCTAssertEqual(
       HarnessStatusProjection.derive(from: hub)?.state, "idle",
       "完了済み子セッション .done が残っても親既読後は done が残留せず idle になる")
+  }
+
+  /// 最優先契約「優先 1（問い合わせ待ち） > 優先 2（能動作業）」と優先 2（`"working"`, `message == nil`）を直接検証する。
+  private func verifyWaitingBeatsWorkingAndPureWorkingProjection(hub: HarnessHub) throws {
+    let askChild = try Support.toolLine(
+      "Agent", ["role": "worker", "prompt": "!permission p1-win"])
+    let busyChild = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say busy\n!hang"])
+    hub.submitHuman("\(askChild)\n\(busyChild)")
+    let permInq = try Support.waitForPermission(in: hub, title: "p1-win")
+    pumpMain(
+      until: {
+        hub.sessions.contains {
+          $0.id != "s1" && $0.id != permInq.sessionId && $0.state == .working
+        }
+      },
+      "別の子が能動作業（.working）へ到達")
+
+    // 優先 1 > 優先 2: 問い合わせ待ちと能動作業が同時成立しても waiting が勝つ。
+    XCTAssertEqual(
+      HarnessStatusProjection.derive(from: hub),
+      HarnessStatusProjection(
+        state: "waiting", message: .text("p1-win"),
+        inquirySessionId: permInq.sessionId, inquiryCount: 1),
+      "問い合わせ待ちと能動作業の同時成立では優先 1（waiting）が優先 2（working）に勝つ")
+
+    // 優先 2 直接検証: 問い合わせ解消後は能動作業のみが残り working / message == nil となる。
+    try hub.answer(inquiryId: permInq.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: {
+        hub.inquiries.isEmpty
+          && hub.sessions.contains {
+            $0.id != "s1" && $0.id != permInq.sessionId && $0.state == .working
+          }
+      },
+      "問い合わせ解消後に能動作業子のみが継続")
+    XCTAssertEqual(
+      HarnessStatusProjection.derive(from: hub),
+      HarnessStatusProjection(
+        state: "working", message: nil, inquirySessionId: nil, inquiryCount: 0),
+      "能動作業中の投影は優先 2（working, message == nil）になる")
+
+    _ = hub.interrupt()
+    pumpMain(
+      until: {
+        !hub.sessions.contains {
+          $0.state == .working || $0.state == .connecting || $0.state == .permission
+        }
+      },
+      "interrupt 後の静止復帰")
+    hub.consumeUnreadCompletion()
   }
 
   private func verifyDeadlockDoneAndReadDeadlockStaysIdle(hub: HarnessHub) throws {
