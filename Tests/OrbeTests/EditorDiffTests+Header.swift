@@ -250,12 +250,8 @@ extension EditorDiffTests {
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let check = try headerButtonFrame(.check, in: list, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list.stack.responder, "焦点は差分の面の並びのまま")
     XCTAssertTrue(list.stack.keySurface === surface, "キーの行き先は面のまま")
@@ -276,13 +272,73 @@ extension EditorDiffTests {
     XCTAssertTrue(window.firstResponder === list, "前提: 列に焦点")
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let diffList = try XCTUnwrap(pane.diffList)
+    let check = try headerButtonFrame(.check, in: diffList, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list, "焦点は列のまま")
+  }
+
+  /// PR の見出しの絵は、個別なら左端に「概要」を置き、右側に未解決の数（0 なら出さない）・確認済み・「開く」を右端へ寄せて並べる。
+  func testPullRequestHeaderDrawsBackOverviewAndRightAlignedTrailing() throws {
+    let header = DiffFileHeader(
+      key("Sources/a.swift", .workingTree), facts: .pullRequest(.modified, isViewed: false),
+      mark: .none)
+    let width: CGFloat = 900
+    let single = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: GitLineCounts(added: 3, deleted: 1),
+        navigation: .back(.overview), unresolvedCount: 2, isPullRequest: true, collapsed: nil,
+        rulesTop: false, language: .ja),
+      hovered: nil, width: width)
+    let texts = single.layers.flatMap(\.layer.elements).compactMap { element -> String? in
+      guard case .text(let line) = element else { return nil }
+      return line.runs.map(\.string).joined()
+    }
+    let elements = single.layers.flatMap(\.layer.elements)
+    let buttons = Dictionary(
+      uniqueKeysWithValues: elements.compactMap { element -> (DiffHeaderControl, CGRect)? in
+        guard case .button(let button) = element,
+          let control = button.id.base as? DiffHeaderControl
+        else { return nil }
+        return (control, button.frame)
+      })
+    XCTAssertTrue(texts.contains("概要"), "PR 個別の戻りボタンは「概要」")
+    XCTAssertTrue(texts.contains("未解決 2"), "未解決スレッド数を右側に表示する")
+    XCTAssertTrue(texts.contains("開く"), "PR の開くボタンは「開く」")
+    let open = try XCTUnwrap(buttons[.openFile])
+    let viewed = try XCTUnwrap(buttons[.viewed])
+    XCTAssertEqual(
+      open.maxX, width - Theme.Layout.editorDiffHeaderTrailing, accuracy: 0.5, "右端へ寄せる")
+    XCTAssertLessThan(viewed.maxX, open.minX, "確認済みの右に開くが並ぶ")
+
+    let clean = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        isPullRequest: true, collapsed: false, rulesTop: true, language: .ja),
+      hovered: nil, width: width)
+    let cleanTexts = clean.layers.flatMap(\.layer.elements).compactMap { element -> String? in
+      guard case .text(let line) = element else { return nil }
+      return line.runs.map(\.string).joined()
+    }
+    XCTAssertFalse(cleanTexts.contains { $0.contains("未解決") }, "未解決 0 件では出さない")
+    let topRule = clean.layers.flatMap(\.layer.elements).contains { element in
+      guard case .box(let box) = element else { return false }
+      return box.frame.minY == 0 && box.frame.height == Theme.Stroke.hairline
+    }
+    XCTAssertTrue(topRule, "rulesTop が true なら上端に罫線を引く")
+  }
+
+  private func headerButtonFrame(
+    _ control: DiffHeaderControl, in list: EditorDiffList, of key: EditorDiff.Key, width: CGFloat
+  ) throws -> CGRect {
+    let zone = try XCTUnwrap(list.headers[key])
+    let picture = zone.picture(width: width)
+    return try XCTUnwrap(
+      picture.layers.flatMap(\.layer.elements).compactMap { element -> CGRect? in
+        guard case .button(let button) = element, button.id.base as? DiffHeaderControl == control
+        else { return nil }
+        return button.frame
+      }.first)
   }
 }

@@ -22,9 +22,10 @@ extension EditorDiffList {
     guard let facts = headerFacts?(key, prepared[key], shape) ?? nil else { return nil }
     return DiffHeaderValue(
       header: facts.header, lineCounts: facts.lineCounts, navigation: facts.navigation,
-      isPullRequest: key.kind.isPullRequest,
+      unresolvedCount: facts.unresolvedCount, isPullRequest: key.kind.isPullRequest,
       collapsed: shape == .files ? isCollapsed(key) : nil,
-      rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
+      rulesTop: shape == .files && (index[key] != 0 || lead is PrOverviewZone),
+      language: surfaces.language())
   }
 
   /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を、返すときに一覧の中で見せていた所を添える文書に

@@ -726,6 +726,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrViewedCount
   case editorPrMarkViewed
   case editorPrUnmarkViewed
+  case editorPrOpenFile
+  case editorPrHeaderUnresolved
   case editorPrListView
   case editorPrUnviewedOnly
   case editorPrCommentedOnly

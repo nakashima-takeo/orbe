@@ -10,8 +10,8 @@ extension EditorPaneView {
   }
 
   /// 区画 `key` の見出しの事実と行数と、一覧と個別を行き来する部品（区画の差分 `diff` を用意していなければ `diff` に nil を
-  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。Changes の個別は「一覧」を、Changes の
-  /// 一覧はパスのリンクを出す。
+  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。個別は戻りボタン（「一覧」または
+  /// 「概要」）を、一覧はパスのリンクを出す。
   func headerFacts(
     _ key: EditorDiff.Key, _ diff: EditorDiff?, _ shape: EditorDiffList.Shape
   ) -> DiffHeaderFacts {
@@ -19,15 +19,21 @@ extension EditorPaneView {
       diff.map(DiffFileHeader.Subject.init)
       ?? DiffFileHeader.Subject(key: key, usesDocument: false, mark: .none)
     let unavailable = if case .unavailable? = diff?.content { true } else { false }
-    let navigation: DiffHeaderNavigation? =
+    let navigation: DiffHeaderNavigation =
       switch shape {
-      case _ where key.kind.isPullRequest: nil
-      case .single: .back
+      case .single: .back(key.kind.isPullRequest ? .overview : .list)
       case .files: .path
+      }
+    let unresolved =
+      if case .pullRequest(let state) = key.kind {
+        state.placements.unresolvedCounts[key.path] ?? 0
+      } else {
+        0
       }
     return DiffHeaderFacts(
       header: subject.header(scm: scm),
-      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation)
+      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation,
+      unresolvedCount: unresolved)
   }
 
   /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、一覧の見出しパスから入った個別ならその固定の戻り先を、
@@ -38,13 +44,22 @@ extension EditorPaneView {
     switch control {
     case .check, .viewed: toggleViewed(key)
     case .openFile: open(key.url, as: .pinned)
-    case .back: backToList(from: key)
+    case .back:
+      if key.kind.isPullRequest {
+        showOverview()
+      } else {
+        backToList(from: key)
+      }
     case .path:
-      let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
-      let target: EditorSession.DiffReturn =
-        shownScmList.map(EditorSession.DiffReturn.fixed)
-        ?? .dynamic(keeping: returnList(of: single))
-      if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+      if key.kind.isPullRequest {
+        if (try? openDiff(key)) == nil { NSSound.beep() }
+      } else {
+        let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
+        let target: EditorSession.DiffReturn =
+          shownScmList.map(EditorSession.DiffReturn.fixed)
+          ?? .dynamic(keeping: returnList(of: single))
+        if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+      }
     case .toggle: break
     }
   }
