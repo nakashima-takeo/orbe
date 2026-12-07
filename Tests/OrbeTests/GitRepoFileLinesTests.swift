@@ -196,15 +196,15 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
-  /// サブモジュールの通常ファイル置換（`DU`・テキスト/バイナリ）や rename（無変更・コミット移動）で、
-  /// HEAD ↔ 作業ツリーの行数計測が実 git と一致する。
+  /// サブモジュールの通常ファイル置換（`DU`・テキスト/バイナリ）、rename（無変更・コミット移動・跡地配下ファイル共存）、
+  /// 新規ステージ済み追加（`A.`）が `GitStatus`・`RootFiles.fileDiff` 経由で実 git の行数と一致する。
   func testHeadToWorkingTreeCountsSubmoduleDUAndRenameAccurately() throws {
     let temp = try TempGitRepo()
     func addSubmodule(_ name: String) throws {
-      try temp.write("\(name)/f.txt", "f\n")
+      try temp.write("\(name)/f.txt", "\(name)\n")
       for args in [
         ["-C", name, "init", "-q", "-b", "main"], ["-C", name, "add", "f.txt"],
-        ["-C", name, "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init"],
+        ["-C", name, "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init \(name)"],
       ] {
         XCTAssertTrue(temp.git(args).isSuccess, "\(args)")
       }
@@ -215,6 +215,9 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     try addSubmodule("sub_old")
     try addSubmodule("sub_move_old")
     XCTAssertTrue(temp.git(["commit", "-qm", "subs"]).isSuccess)
+
+    // 新規ステージ済みサブモジュール（HEAD=.absent, workingTree=.submodule → +1 -0）
+    try addSubmodule("sub_added")
 
     // サブモジュールを index から外して通常ファイルへ置換（DU: テキスト 2 行 → +2 -1、バイナリ → 0/0）
     XCTAssertTrue(temp.git(["rm", "--cached", "-q", "sub_du"]).isSuccess)
@@ -241,22 +244,15 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     try temp.write("sub_old/Wrapper.swift", "1\n2\n3\n4\n5\n")
     XCTAssertTrue(temp.git(["add", "sub_old/Wrapper.swift"]).isSuccess)
 
-    let duCount = counts(
-      temp, "sub_du",
-      .headToWorkingTree(head: .submodule, workingTree: .file, removedFromIndex: true))
-    let duBinCount = counts(
-      temp, "sub_du_bin",
-      .headToWorkingTree(head: .submodule, workingTree: .file, removedFromIndex: true))
-    let renamedCount = counts(
-      temp, "sub_new",
-      .headToWorkingTree(head: .submodule, workingTree: .submodule, originalPath: "sub_old"))
-    let movedCount = counts(
-      temp, "sub_move_new",
-      .headToWorkingTree(head: .submodule, workingTree: .submodule, originalPath: "sub_move_old"))
-    XCTAssertEqual(duCount, GitLineCounts(added: 2, deleted: 1), "サブモジュール DU は +2 -1")
-    XCTAssertEqual(duBinCount, GitLineCounts(added: 0, deleted: 0), "バイナリ置換のサブモジュール DU は 0/0")
-    XCTAssertEqual(renamedCount, GitLineCounts(added: 0, deleted: 0), "無変更 rename は跡地配下を合算しない")
-    XCTAssertEqual(movedCount, GitLineCounts(added: 1, deleted: 1), "コミット移動付き rename は +1 -1")
+    assertAllChangesCounts(
+      in: temp,
+      expected: [
+        "sub_du": GitLineCounts(added: 2, deleted: 1),
+        "sub_du_bin": GitLineCounts(added: 0, deleted: 0),
+        "sub_new": GitLineCounts(added: 0, deleted: 0),
+        "sub_move_new": GitLineCounts(added: 1, deleted: 1),
+        "sub_added": GitLineCounts(added: 1, deleted: 0),
+      ])
   }
 
   /// リビジョン範囲風パス（`..HEAD`）の `RM`/`DU`、ファイル名 `"-"`、ディレクトリ/FIFO 向け symlink、
