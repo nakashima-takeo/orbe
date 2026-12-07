@@ -73,7 +73,7 @@ private struct LegacyWorkspaceState: Decodable {
       let leaves = tab.tree.leaves
       for (j, leaf) in leaves.enumerated() {
         flat.append(
-          TabState(
+          .terminal(
             cwd: leaf.cwd ?? rootPath, agent: leaf.agent,
             explicitTitle: j == 0 ? tab.explicitTitle : nil))
       }

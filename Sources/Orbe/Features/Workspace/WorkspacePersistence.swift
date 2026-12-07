@@ -244,38 +244,6 @@ struct GroupState: Codable, Equatable {
   }
 }
 
-/// 1 タブの永続表現。cwd・エージェントセッション・明示タイトル。
-struct TabState: Codable, Equatable {
-  var cwd: String
-  var agent: AgentSession?
-  var explicitTitle: String?
-  /// `CaseIterable` は「フィールドを足して encode / decode を忘れる」を検出する seam
-  /// （`WorkspacePersistenceTests` が全キーの往復を見る）。
-  enum CodingKeys: String, CodingKey, CaseIterable {
-    case cwd, agent, explicitTitle
-  }
-
-  init(cwd: String, agent: AgentSession?, explicitTitle: String?) {
-    self.cwd = cwd
-    self.agent = agent
-    self.explicitTitle = explicitTitle
-  }
-
-  init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    cwd = try c.decode(String.self, forKey: .cwd)
-    agent = try c.decodeIfPresent(AgentSession.self, forKey: .agent)
-    explicitTitle = try c.decodeIfPresent(String.self, forKey: .explicitTitle)
-  }
-
-  func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(cwd, forKey: .cwd)
-    try c.encodeIfPresent(agent, forKey: .agent)
-    try c.encodeIfPresent(explicitTitle, forKey: .explicitTitle)
-  }
-}
-
 /// タブで走るエージェントセッション＝agent の同一性・再開ハンドル。状態をまたいで持続する
 /// （復元で凍結 → 消費で live へ引き継ぎ → 報告で sessionId が後から確定する）。
 /// sessionId は optional——報告が sessionId を運ぶ前の稼働（live）を表現する。
@@ -285,7 +253,7 @@ struct AgentSession: Codable, Equatable {
 }
 
 enum WorkspacePersistence {
-  static let version = 4
+  static let version = 5
 
   /// テスト用に保存先を差し替える（設定時はこちらを使う）。本番は nil。
   static var fileURLOverride: URL?
@@ -299,9 +267,9 @@ enum WorkspacePersistence {
   }
 
   /// 読み込み。欠落・壊れ・非互換 version は nil（呼び出し側が既定で fallback）。
-  /// version を先に読み、現行（4）は素直に decode、旧 v2 / v3 は移行専用 decoder
-  /// （`WorkspacePersistence+Legacy`）で読んで平坦化する。受理後、次回 save で snapshotFile が
-  /// version:4 で書き直す＝自動移行。
+  /// version を先に読み、現行（5）は厳格 decode、v4 は `userInfo` フラグで無損失移行、旧 v2 / v3 は
+  /// 移行専用 decoder（`WorkspacePersistence+Legacy`）で読んで平坦化する。受理後、次回 save で
+  /// snapshotFile が version:5 で書き直す＝自動移行。
   ///
   /// 原本が「在るのに使えない」ときは nil を返す前に退避する。直後の既定起動が打つ save が
   /// `.atomic` write で原本を完全に潰すため、ここで残さないと復元手段が消える。
@@ -326,9 +294,18 @@ enum WorkspacePersistence {
     guard let probe = try? JSONDecoder().decode(VersionProbe.self, from: data) else { return nil }
     switch probe.version {
     case version: return try? JSONDecoder().decode(WorkspacesFile.self, from: data)
+    case 4: return loadV4(data)
     case 2, 3: return loadLegacy(data)
     default: return nil
     }
+  }
+
+  private static func loadV4(_ data: Data) -> WorkspacesFile? {
+    let decoder = JSONDecoder()
+    decoder.userInfo[TabState.legacyV4UserInfoKey] = true
+    guard var file = try? decoder.decode(WorkspacesFile.self, from: data) else { return nil }
+    file.version = version
+    return file
   }
 
   static func save(_ file: WorkspacesFile) {
