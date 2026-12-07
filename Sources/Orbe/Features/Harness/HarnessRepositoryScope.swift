@@ -66,7 +66,7 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
   fileprivate static func canonicalizeMacOSPrefix(_ path: String) -> String {
     let utf8 = path.utf8
     guard matchesMacOSPrefix(utf8) else { return path }
-    return String(validating: utf8.dropFirst(8), as: UTF8.self) ?? path
+    return String(validating: utf8.dropFirst("/private".utf8.count), as: UTF8.self) ?? path
   }
 
   private static func matchesMacOSPrefix(_ utf8: String.UTF8View) -> Bool {
@@ -198,7 +198,6 @@ struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
     guard !worktreeNameBytes.isEmpty,
       !worktreeNameBytes.elementsEqual([0x2E]),
       !worktreeNameBytes.elementsEqual([0x2E, 0x2E]),
-      !worktreeNameBytes.contains(0x2F),
       let worktreeName = String(validating: worktreeNameBytes, as: UTF8.self)
     else { return nil }
 

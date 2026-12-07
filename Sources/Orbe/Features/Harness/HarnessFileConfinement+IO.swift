@@ -18,27 +18,27 @@ extension HarnessFileConfinement {
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
     }
-    guard let exactOutcome = checkExactEntryOutcome(dirFd: parentFd, name: name, stat: lst) else {
-      let mode = lst.st_mode & S_IFMT
-      guard mode == S_IFDIR else {
-        return .failed(mode == S_IFLNK ? .symlinkRejected : .notADirectory)
-      }
-      let fd = openat(parentFd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-      guard fd >= 0 else {
-        if errno == ENOENT { return .absent }
-        return .failed(errno == ELOOP ? .symlinkRejected : mapErrno(errno, whenSymlink: false))
-      }
-      var openedStat = stat()
-      guard fstat(fd, &openedStat) == 0,
-        (openedStat.st_mode & S_IFMT) == S_IFDIR,
-        FileId(openedStat) == FileId(lst)
-      else {
-        close(fd)
-        return .failed(.unreadable)
-      }
-      return finalizeOpenedRepositoryDirectory(fd: fd, expectedName: name)
+    if let exactOutcome = checkExactEntryOutcome(dirFd: parentFd, name: name, stat: lst) {
+      return exactOutcome
     }
-    return exactOutcome
+    let mode = lst.st_mode & S_IFMT
+    guard mode == S_IFDIR else {
+      return .failed(mode == S_IFLNK ? .symlinkRejected : .notADirectory)
+    }
+    let fd = openat(parentFd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else {
+      if errno == ENOENT { return .absent }
+      return .failed(errno == ELOOP ? .symlinkRejected : mapErrno(errno, whenSymlink: false))
+    }
+    var openedStat = stat()
+    guard fstat(fd, &openedStat) == 0,
+      (openedStat.st_mode & S_IFMT) == S_IFDIR,
+      FileId(openedStat) == FileId(lst)
+    else {
+      close(fd)
+      return .failed(.unreadable)
+    }
+    return finalizeOpenedRepositoryDirectory(fd: fd, expectedName: name)
   }
 
   private static func checkExactEntryOutcome(
@@ -74,14 +74,8 @@ extension HarnessFileConfinement {
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? .absent : .failed(mapErrno(errno, whenSymlink: false))
     }
-    do {
-      guard try hasExactDirectoryEntry(dirFd: parentFd, name: name, stat: lst) else {
-        return .absent
-      }
-    } catch let failure as Failure {
-      return .failed(failure)
-    } catch {
-      return .failed(.unreadable)
+    if let exactOutcome = checkExactEntryOutcome(dirFd: parentFd, name: name, stat: lst) {
+      return exactOutcome
     }
     let wasSymlink = (lst.st_mode & S_IFMT) == S_IFLNK
     let fd = openat(parentFd, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
@@ -162,12 +156,6 @@ extension HarnessFileConfinement {
     }
   }
 
-  static func readUserSkillMarkdown(skillsDirFd: Int32, directoryName: String) throws -> Data {
-    var budget = Limits.maxSkillLayerTotalBytes
-    return try readUserSkillMarkdown(
-      skillsDirFd: skillsDirFd, directoryName: directoryName, remainingBudget: &budget)
-  }
-
   static func readUserSkillMarkdown(
     skillsDirFd: Int32, directoryName: String, remainingBudget: inout Int
   ) throws -> Data {
@@ -188,12 +176,6 @@ extension HarnessFileConfinement {
     }
     return try readUserMarkdownFile(
       dirFd: skillDirFd, name: "SKILL.md", remainingBudget: &remainingBudget)
-  }
-
-  static func readUserRoleMarkdown(rolesDirFd: Int32, fileName: String) throws -> Data {
-    var budget = Limits.maxRoleLayerTotalBytes
-    return try readUserRoleMarkdown(
-      rolesDirFd: rolesDirFd, fileName: fileName, remainingBudget: &budget)
   }
 
   static func readUserRoleMarkdown(
