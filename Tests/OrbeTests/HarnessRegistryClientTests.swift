@@ -77,7 +77,14 @@ final class HarnessRegistryClientTests: OrbeTestCase {
             "npx": {"package": "@openai/codex-acp"}
           }
         },
-        {"id": "antigravity-acp", "version": "1.0.0", "distribution": {"uvx": {"package": "agy"}}}
+        {
+          "id": "claude-acp",
+          "version": "1.0.0",
+          "distribution": {
+            "binary": {},
+            "npx": {"package": "@scope/claude-acp"}
+          }
+        }
       ]}
       """
     let snap = try HarnessRegistryClient.parse(
@@ -86,7 +93,75 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       if case .unsupportedPlatform = $0 { return true }
       return false
     }
-    XCTAssertEqual(snap.result(for: .agy), .failure(.unsupportedDistribution(.agy)))
+    assertFailure(snap.result(for: .claude), label: "空 binary 辞書") {
+      if case .unsupportedPlatform = $0 { return true }
+      return false
+    }
+    let uvxJSON = """
+      {"agents": [
+        {"id": "antigravity-acp", "version": "1.0.0", "distribution": {"uvx": {"package": "agy"}}}
+      ]}
+      """
+    let uvxSnap = try HarnessRegistryClient.parse(
+      data: Data(uvxJSON.utf8), targetPlatform: "darwin-aarch64")
+    XCTAssertEqual(uvxSnap.result(for: .agy), .failure(.unsupportedDistribution(.agy)))
+  }
+
+  /// `.tar.gz` 受理・末尾 `/` および拡張子のみ URL の拒否（クエリ剥離）・`env` 非文字列キー名の無害化を守る。
+  func testArchiveURLFormatAndEnvKeySanitization() throws {
+    let tarGzBin = binaryObject(
+      archive: "https://e.com/agy.TAR.GZ?v=1", sha: lowerSHA, cmd: "bin/agy")
+    let okJSON = """
+      {"agents": [{
+        "id": "antigravity-acp",
+        "version": "1.5.22",
+        "distribution": {"binary": {"darwin-aarch64": \(tarGzBin)}}
+      }]}
+      """
+    let okSnap = try HarnessRegistryClient.parse(
+      data: Data(okJSON.utf8), targetPlatform: "darwin-aarch64")
+    if case .binary(let agyBin) = try XCTUnwrap(okSnap.entry(for: .agy)).distribution {
+      XCTAssertEqual(agyBin.archiveURL.absoluteString, "https://e.com/agy.TAR.GZ?v=1")
+    } else {
+      XCTFail(".tar.gz binary 配布が受理される必要がある")
+    }
+
+    for badArchive in [
+      "https://e.com/dir.zip/?sig=secret", "https://e.com/dir.tar.gz/?sig=secret",
+      "https://e.com/.zip?sig=secret", "https://e.com/.tar.gz?sig=secret",
+    ] {
+      let binObj = binaryObject(archive: badArchive, sha: lowerSHA, cmd: "a")
+      let urlJSON = """
+        {"agents": [{
+          "id": "antigravity-acp",
+          "version": "1.0.0",
+          "distribution": {"binary": {"darwin-aarch64": \(binObj)}}
+        }]}
+        """
+      let badSnap = try HarnessRegistryClient.parse(
+        data: Data(urlJSON.utf8), targetPlatform: "darwin-aarch64")
+      assertFailure(badSnap.result(for: .agy), label: badArchive) { err in
+        guard case .invalidRegistryFormat(let detail) = err else { return false }
+        return !detail.contains("secret")
+      }
+    }
+
+    let badEnvBin = binaryObject(
+      archive: "https://e.com/a.zip", sha: lowerSHA, cmd: "a",
+      extra: #""env": {"BAD\n\u202EKEY": 123}"#)
+    let badEnvJSON = """
+      {"agents": [{
+        "id": "claude-acp",
+        "version": "1.0.0",
+        "distribution": {"binary": {"darwin-aarch64": \(badEnvBin)}}
+      }]}
+      """
+    let badEnvSnap = try HarnessRegistryClient.parse(
+      data: Data(badEnvJSON.utf8), targetPlatform: "darwin-aarch64")
+    assertFailure(badEnvSnap.result(for: .claude), label: "env 非文字列キー無害化") { err in
+      guard case .invalidRegistryFormat(let detail) = err else { return false }
+      return !detail.contains("\n") && !detail.contains("\u{202E}")
+    }
   }
 
   /// `npx.package` の明示 `@version` はエントリ版と一致必須、不正指定は拒否。
@@ -134,11 +209,18 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       called.set(true)
       return Data()
     })
-    for raw in ["http://example.com/registry.json", "https://user:pass@example.com/registry.json"] {
+    for raw in [
+      "http://example.com/registry.json?token=secret",
+      "https://user:pass@example.com/registry.json?token=secret#frag",
+    ] {
       let client = HarnessRegistryClient(registryURL: URL(string: raw)!, transport: transport)
       XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await client.fetch() }) { err in
-        if case .insecureURL = err as? HarnessAdapterError { return }
-        XCTFail("expected insecureURL for \(raw), got \(err)")
+        guard case .insecureURL(let redacted) = err as? HarnessAdapterError else {
+          return XCTFail("expected insecureURL for \(raw), got \(err)")
+        }
+        XCTAssertFalse(redacted.contains("pass"), "資格情報が露出してはならない: \(redacted)")
+        XCTAssertFalse(redacted.contains("secret"), "クエリが露出してはならない: \(redacted)")
+        XCTAssertFalse(redacted.contains("frag"), "フラグメントが露出してはならない: \(redacted)")
       }
     }
     XCTAssertFalse(called.get(), "事前検証で拒否したため transport は呼ばれない")

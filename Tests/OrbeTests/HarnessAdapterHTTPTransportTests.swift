@@ -75,16 +75,27 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     XCTAssertTrue(progressLog.get().allSatisfy { $0.totalBytes == nil })
     XCTAssertEqual(progressLog.get().last?.bytesReceived, Int64(payload.count))
 
-    let second = try XCTUnwrap(seenRequests.get().last)
+    let downloadRequests = seenRequests.get()
+    XCTAssertEqual(downloadRequests.count, 2)
+    XCTAssertTrue(
+      downloadRequests.allSatisfy { $0.value(forHTTPHeaderField: "Accept-Encoding") == "identity" },
+      "downloadFile 初回・リダイレクトとも Accept-Encoding: identity を付与")
+    let second = try XCTUnwrap(downloadRequests.last)
     XCTAssertEqual(second.url, targetURL)
     XCTAssertEqual(second.httpMethod, "GET")
     XCTAssertNil(second.value(forHTTPHeaderField: "Authorization"))
     XCTAssertNil(second.value(forHTTPHeaderField: "Cookie"))
 
+    seenRequests.set([])
     let fetched = try HarnessTestSupport.awaitResult {
       try await transport.fetchData(from: startURL, maxBytes: 1024)
     }
     XCTAssertEqual(fetched, payload)
+    XCTAssertTrue(
+      seenRequests.get().allSatisfy {
+        $0.value(forHTTPHeaderField: "Accept-Encoding") != "identity"
+      }
+    )
   }
 
   /// リダイレクト先での非 HTTPS 降格・資格情報付き遷移は `3xx` でなく `.insecureURL`、
@@ -93,7 +104,10 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     let transport = makeTransport(maxRedirects: 2)
     let origin = URL(string: "https://origin.example/start.zip")!
 
-    for badLocation in ["http://downgrade.example/a.zip", "https://u:p@cred.example/a.zip"] {
+    for badLocation in [
+      "http://downgrade.example/a.zip?sig=secret#frag",
+      "https://u:p@cred.example/a.zip?sig=secret#frag",
+    ] {
       let badURL = URL(string: badLocation)!
       StubURLProtocol.setHandler { proto in
         let resp = HTTPURLResponse(
@@ -108,8 +122,12 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
           try await transport.downloadFile(from: origin, to: dest, maxBytes: 1024) { _ in }
         }
       ) { error in
-        if case .insecureURL = error as? HarnessAdapterError { return }
-        XCTFail("3xx ではなく insecureURL を期待 (\(badLocation)): \(error)")
+        guard case .insecureURL(let redacted) = error as? HarnessAdapterError else {
+          return XCTFail("3xx ではなく insecureURL を期待 (\(badLocation)): \(error)")
+        }
+        XCTAssertFalse(redacted.contains("u:p"), "資格情報が露出してはならない: \(redacted)")
+        XCTAssertFalse(redacted.contains("secret"), "クエリが露出してはならない: \(redacted)")
+        XCTAssertFalse(redacted.contains("frag"), "フラグメントが露出してはならない: \(redacted)")
       }
       XCTAssertFalse(FileManager.default.fileExists(atPath: dest.path))
     }
@@ -189,61 +207,151 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     ) { error in
       XCTAssertEqual(error as? HarnessAdapterError, .responseTooLarge(limitBytes: 16))
     }
-    XCTAssertTrue(headerCancelled.get(), "Content-Length 超過でボディ受信前に中断される")
+    XCTAssertTrue(
+      waitUntil(10) { headerCancelled.get() }, "Content-Length 超過でボディ受信前に中断される")
     XCTAssertFalse(FileManager.default.fileExists(atPath: destHeader.path))
 
-    // Content-Length 偽装でチャンク累積超過
-    StubURLProtocol.setHandler { proto in
-      let resp = HTTPURLResponse(
-        url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-      proto.client?.urlProtocol(proto, didReceive: resp, cacheStoragePolicy: .notAllowed)
-      proto.client?.urlProtocol(proto, didLoad: Data(repeating: 0x41, count: 10))
-      proto.client?.urlProtocol(proto, didLoad: Data(repeating: 0x42, count: 10))
-      proto.client?.urlProtocolDidFinishLoading(proto)
-    }
-    let destChunk = TestScratch.caseDir.appendingPathComponent("chunk-over.zip")
-    XCTAssertThrowsError(
-      try HarnessTestSupport.awaitResult {
-        try await transport.downloadFile(from: url, to: destChunk, maxBytes: 16) { _ in }
-      }
-    ) { error in
-      XCTAssertEqual(error as? HarnessAdapterError, .responseTooLarge(limitBytes: 16))
-    }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: destChunk.path))
-
+    assertChunkOverflowCancelsImmediately(transport: transport, url: url)
     assertInFlightCancellationCleansPartialFile(transport: transport, url: url)
   }
 
-  private func assertInFlightCancellationCleansPartialFile(
+  /// 事前キャンセル済み `Task` と `didBecomeInvalidWithError`（`didCompleteWithError` 未達）が
+  /// continuation をハングさせずにエラー終了し部分ファイルを削除する。
+  func testPreCancelledDownloadAndSessionInvalidationDoNotHang() throws {
+    let transport = makeTransport()
+    let url = URL(string: "https://origin.example/never.zip")!
+    let called = LockedBox(false)
+    StubURLProtocol.setHandler { _ in called.set(true) }
+
+    let destPre = TestScratch.caseDir.appendingPathComponent("pre-cancel.zip")
+    let gate = AsyncGate()
+    let preOutcome = LockedBox<Result<Int64, Error>?>(nil)
+    let task = Task {
+      _ = await gate.wait(resumeOnCancel: true)
+      do {
+        let count = try await transport.downloadFile(from: url, to: destPre, maxBytes: 64) { _ in }
+        preOutcome.set(.success(count))
+      } catch {
+        preOutcome.set(.failure(error))
+      }
+    }
+    pumpMain(until: { gate.hasEntered }, "タスク起動待ち")
+    task.cancel()
+    pumpMain(until: { preOutcome.get() != nil }, "事前キャンセル後に即復帰")
+    if case .failure(let error) = preOutcome.get() {
+      XCTAssertEqual(error as? HarnessAdapterError, .cancelled)
+    } else {
+      XCTFail("expected cancelled, got \(String(describing: preOutcome.get()))")
+    }
+    XCTAssertFalse(called.get(), "事前キャンセルでは通信を開始しない")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destPre.path))
+
+    // didBecomeInvalidWithError(nil) は正常扱いにせず networkError で continuation を回収する。
+    let destInv = TestScratch.caseDir.appendingPathComponent("invalidated.zip")
+    let fd = Darwin.open(destInv.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    XCTAssertGreaterThanOrEqual(fd, 0)
+    let delegate = HarnessAdapterHTTPTransferDelegate(
+      mode: .file(destination: destInv, fd: fd, onProgress: { _ in }),
+      maxBytes: 64, redirectLimit: 2, requestTimeout: 5)
+    let config = URLSessionHarnessAdapterHTTPTransport.makeEphemeralConfiguration(
+      requestTimeout: 5, resourceTimeout: 5)
+    config.protocolClasses = [StubURLProtocol.self]
+    let started = LockedBox(false)
+    StubURLProtocol.setHandler { _ in started.set(true) }
+    typealias TransferRes = URLSessionHarnessAdapterHTTPTransport.TransferResult
+    let invOutcome = LockedBox<Result<TransferRes, Error>?>(nil)
+    Task {
+      do {
+        invOutcome.set(
+          .success(
+            try await withCheckedThrowingContinuation {
+              delegate.start(url: url, configuration: config, continuation: $0)
+            }))
+      } catch { invOutcome.set(.failure(error)) }
+    }
+    pumpMain(until: { started.get() }, "delegate 転送開始")
+    let dummySession = URLSession(configuration: .ephemeral)
+    defer { dummySession.invalidateAndCancel() }
+    delegate.urlSession(dummySession, didBecomeInvalidWithError: nil)
+    pumpMain(until: { invOutcome.get() != nil }, "didBecomeInvalid でハングせず完了")
+    if case .failure(let error) = invOutcome.get(),
+      case .networkError = error as? HarnessAdapterError
+    {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: destInv.path))
+    } else {
+      XCTFail("expected networkError, got \(String(describing: invOutcome.get()))")
+    }
+  }
+}
+
+private extension HarnessAdapterHTTPTransportTests {
+  func assertChunkOverflowCancelsImmediately(
     transport: URLSessionHarnessAdapterHTTPTransport, url: URL
   ) {
-    let started = LockedBox(false)
+    let chunkCancelled = LockedBox(false)
+    let secondChunkSent = LockedBox(false)
+    let activeProto = LockedBox<StubURLProtocol?>(nil)
+    StubURLProtocol.setHandler(
+      start: { proto in
+        activeProto.set(proto)
+        let resp = HTTPURLResponse(
+          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          headerFields: ["Content-Type": "application/octet-stream", "Content-Length": "10"])!
+        proto.client?.urlProtocol(proto, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        proto.client?.urlProtocol(proto, didLoad: Data(repeating: 0x41, count: 10))
+      },
+      stop: { proto in
+        chunkCancelled.set(true)
+        proto.client?.urlProtocol(proto, didFailWithError: URLError(.cancelled))
+      })
+    let destChunk = TestScratch.caseDir.appendingPathComponent("chunk-over.zip")
+    XCTAssertThrowsError(
+      try HarnessTestSupport.awaitResult {
+        try await transport.downloadFile(from: url, to: destChunk, maxBytes: 16) { progress in
+          guard progress.bytesReceived == 10, !secondChunkSent.get() else { return }
+          secondChunkSent.set(true)
+          DispatchQueue.global().async {
+            if let proto = activeProto.get() {
+              proto.client?.urlProtocol(proto, didLoad: Data(repeating: 0x42, count: 10))
+            }
+          }
+        }
+      }
+    ) { XCTAssertEqual($0 as? HarnessAdapterError, .responseTooLarge(limitBytes: 16)) }
+    XCTAssertTrue(waitUntil(10) { chunkCancelled.get() }, "チャンク累積超過で即中断される")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destChunk.path))
+  }
+
+  func assertInFlightCancellationCleansPartialFile(
+    transport: URLSessionHarnessAdapterHTTPTransport, url: URL
+  ) {
+    let chunkReceived = LockedBox(false)
     StubURLProtocol.setHandler(
       start: { proto in
         let resp = HTTPURLResponse(
-          url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          headerFields: ["Content-Type": "application/octet-stream"])!
         proto.client?.urlProtocol(proto, didReceive: resp, cacheStoragePolicy: .notAllowed)
         proto.client?.urlProtocol(proto, didLoad: Data(repeating: 0x43, count: 8))
-        started.set(true)
       },
-      stop: { proto in
-        proto.client?.urlProtocol(proto, didFailWithError: URLError(.cancelled))
-      })
+      stop: { $0.client?.urlProtocol($0, didFailWithError: URLError(.cancelled)) })
     let destCancel = TestScratch.caseDir.appendingPathComponent("cancel.zip")
     let outcome = LockedBox<Result<Int64, Error>?>(nil)
-    let noop: @Sendable (HarnessAdapterTransferProgress) -> Void = { _ in }
     let task = Task {
       do {
-        let count = try await transport.downloadFile(
-          from: url, to: destCancel, maxBytes: 1024, onProgress: noop)
-        outcome.set(.success(count))
-      } catch {
-        outcome.set(.failure(error))
-      }
+        outcome.set(
+          .success(
+            try await transport.downloadFile(from: url, to: destCancel, maxBytes: 1024) {
+              if $0.bytesReceived == 8 { chunkReceived.set(true) }
+            }))
+      } catch { outcome.set(.failure(error)) }
     }
-    XCTAssertTrue(waitUntil(10) { started.get() }, "部分チャンク受信まで進んだ")
+    XCTAssertTrue(waitUntil(10) { chunkReceived.get() }, "8B の部分チャンク書込完了を観測")
+    var partialStat = stat()
+    XCTAssertEqual(lstat(destCancel.path, &partialStat), 0)
+    XCTAssertEqual(partialStat.st_size, 8, "キャンセル前に部分チャンクがディスクへ書込済み")
     task.cancel()
-    XCTAssertTrue(waitUntil(10) { outcome.get() != nil }, "キャンセル後に完了した")
+    XCTAssertTrue(waitUntil(10) { outcome.get() != nil }, "キャンセル後に完了")
     if case .failure(let error) = outcome.get() {
       XCTAssertEqual(error as? HarnessAdapterError, .cancelled)
     } else {
@@ -253,33 +361,28 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
   }
 }
 
-private final class StubURLProtocol: URLProtocol {
+private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
   private struct Handlers {
     var start: ((StubURLProtocol) -> Void)?
     var stop: ((StubURLProtocol) -> Void)?
   }
 
   private static let handlers = LockedBox(Handlers())
+  private let activeStop = LockedBox<((StubURLProtocol) -> Void)?>(nil)
 
   static func setHandler(
-    start: @escaping (StubURLProtocol) -> Void,
-    stop: ((StubURLProtocol) -> Void)? = nil
-  ) {
-    handlers.set(Handlers(start: start, stop: stop))
-  }
+    start: @escaping (StubURLProtocol) -> Void, stop: ((StubURLProtocol) -> Void)? = nil
+  ) { handlers.set(Handlers(start: start, stop: stop)) }
 
-  static func reset() {
-    handlers.set(Handlers())
-  }
-
+  static func reset() { handlers.set(Handlers()) }
   override static func canInit(with request: URLRequest) -> Bool { true }
   override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
   override func startLoading() {
-    Self.handlers.get().start?(self)
+    let snapshot = Self.handlers.get()
+    activeStop.set(snapshot.stop)
+    snapshot.start?(self)
   }
 
-  override func stopLoading() {
-    Self.handlers.get().stop?(self)
-  }
+  override func stopLoading() { activeStop.get()?(self) }
 }
