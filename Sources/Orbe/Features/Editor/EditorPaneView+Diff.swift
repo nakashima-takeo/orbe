@@ -167,9 +167,8 @@ extension EditorPaneView {
           showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
-    let list = try session.showDiffList(
+    _ = try session.showDiffList(
       id, files: ScmBodyRules.files(of: id, root: scm.root, in: scm.changes), lead: lead)
-    lead?.redraw = { [weak list] in list?.redrawLead() }
   }
 
   /// diff `key` の行を左の列の一覧で選び、見える所へ送る。一覧にまだ無ければ、行ができたときに選ぶ。

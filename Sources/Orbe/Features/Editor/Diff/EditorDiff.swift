@@ -64,6 +64,8 @@ final class EditorDiff {
   var lineReveal: (line: DiffLine, motion: ScrollMotion)?
   /// なめらかに見せる頼みが、表示できない・置けないために終わった（載せる側が、代わりの所へ同じ送り方で送る）。
   var onRevealFail: ((ScrollMotion) -> Void)?
+  /// 見せる頼みのスクロール先の面が確定した（載せる側が、キーの行き先と主をその面の本文へ揃える）。
+  var onRevealSurface: ((any TextSurface) -> Void)?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
   /// 新しい側の版の面を作り直したとき、新しい面で先頭に置く所。

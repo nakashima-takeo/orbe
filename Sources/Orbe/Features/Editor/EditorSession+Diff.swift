@@ -55,7 +55,7 @@ extension EditorSession {
   /// 出す（位置と区画ごとの状態は残る）。違えば前の一覧を手放し、先頭の絵の区画 `lead` を添えて作る。面の並びを作れなければ
   /// `EditorSurfaceError.noMetalDevice` で失敗し、前の差分の並びは変わらない。
   @discardableResult
-  func showDiffList(_ id: DiffListID, files: [EditorDiff.Key], lead: SurfaceZone?) throws
+  func showDiffList(_ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?) throws
     -> EditorDiffList
   {
     let list: EditorDiffList
@@ -153,7 +153,7 @@ extension EditorSession {
   }
 
   func makeDiffList(
-    _ shape: EditorDiffList.Shape, lead: SurfaceZone?, files: [EditorDiff.Key]
+    _ shape: EditorDiffList.Shape, lead: (any EditorDiffLead)?, files: [EditorDiff.Key]
   ) throws -> EditorDiffList {
     let list = try EditorDiffList(
       shape: shape, lead: lead, files: files, surfaces: surfaces,

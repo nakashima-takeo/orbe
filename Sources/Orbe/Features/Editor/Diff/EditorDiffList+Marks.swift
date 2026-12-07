@@ -23,6 +23,6 @@ extension EditorDiffList {
       }
       update()
     }
-    for (key, _) in changed { refreshHeader(key) }
+    for (key, _) in changed where derivedHeaders.contains(key) { refreshHeader(key) }
   }
 }

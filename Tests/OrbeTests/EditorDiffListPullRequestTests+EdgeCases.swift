@@ -9,8 +9,8 @@ import XCTest
 /// 概要の一覧の境界条件・強調ライフサイクル・一覧での c キー・既知不具合の再現。
 ///
 /// 壊れると何が起きるか。個別表示中に変えた確認済みが一覧へ戻ったときに反映されない・ファイル列の増減で畳みの覚えが残骸化する。
-/// スレッド強調が別スレッド切替や非表示で消えない。一覧で c キーが効かない・概要テキスト選択中に c で入力欄へ打鍵できない。
-/// 差分表示不可や用意済み区画への置けないスレッドジャンプで移動しない・別区画ジャンプで前の強調が残る。
+/// スレッド強調が別スレッド切替や非表示で消えない。一覧で c キーが効かない・概要テキスト選択中にも背後の本文へ c が効く。
+/// 差分表示不可や用意済み区画への置けないスレッドジャンプで移動しない・別区画ジャンプで前の強調や未完了の頼みが残る。
 extension EditorDiffListPullRequestTests {
   /// 個別表示中に確認済みを変えて「概要」へ戻ると追従する（手動開き維持）。`setFiles` で抜けた区画の覚えは破棄され、
   /// `followMarks` で畳む区画の reveal 宛先は捨てられ、個別の並びでは `followMarks` は何もしない。
@@ -37,14 +37,19 @@ extension EditorDiffListPullRequestTests {
     list.followMarks { $0 == hooks }
     XCTAssertNil(list.revealing, "畳まれた reveal 宛先は破棄される")
 
-    // setFiles で一度抜けた区画は覚えが消え、再追加後の追従で印どおりになる（残る区画の畳みは保持）。
+    // setFiles で一度抜けた区画は覚えが消え（marks == true のまま手動で開いた状態が破棄され）、
+    // 再追加後の同じ追従で初回として畳まれる（残る区画の畳みは保持）。
     let original = list.files
+    list.followMarks { $0 == readme }
+    XCTAssertTrue(list.isCollapsed(readme), "前提: readme の覚えを true にする")
+    list.setCollapsed(false, of: readme)
+    XCTAssertFalse(list.isCollapsed(readme), "前提: 覚えが true のまま手動で開いた状態")
     list.setCollapsed(true, of: hooks)
     list.setFiles(original.filter { $0 != readme })
     XCTAssertTrue(list.isCollapsed(hooks), "残る区画の畳みは保たれる")
     list.setFiles(original)
     list.followMarks { $0 == readme }
-    XCTAssertTrue(list.isCollapsed(readme), "再追加された区画は初回として印に追従する")
+    XCTAssertTrue(list.isCollapsed(readme), "再追加された区画は破棄後の初回として印に追従して畳まれる")
   }
 
   /// 強調は別スレッドへ移ると前が消えて次が光り、利用者操作では消えず、`endReveal()` で即座に消える。
@@ -78,8 +83,9 @@ extension EditorDiffListPullRequestTests {
       "endReveal で強調が即座に下りる")
   }
 
-  /// 概要の一覧でもキー行き先区画に c キーが効き、概要の題を選択中に c を押すとコメント欄が開いて入力欄へ打鍵できる。
-  func testCommentKeyWorksInOverviewListAndReturnsPrimaryFromOverviewText() throws {
+  /// 概要の一覧でも本文が主のときは c キーが効く。概要の題を選択して並びの絵の文が主になっている間は c が効かず、Esc で主が
+  /// 本文へ戻ると再び c が効く。
+  func testCommentKeyWorksInOverviewListAndIsDisabledWhileOverviewTextIsPrimary() throws {
     let pane = scene.pane
     let hooks = try key("src/agent/StateHooks.swift")
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -95,10 +101,11 @@ extension EditorDiffListPullRequestTests {
     let text = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text)
     pane.focusDiff(surface)
     surface.selectedRange = NSRange(location: text.lineStart(11), length: 0)
-    XCTAssertTrue(pane.handleCommentKey(.key("c", [])), "概要の一覧でも c キーでコメント欄が開く")
+    XCTAssertTrue(stack.isBodyPrimary, "前提: 本文が主")
+    XCTAssertTrue(pane.handleCommentKey(.key("c", [])), "概要の一覧でも本文が主なら c キーでコメント欄が開く")
     XCTAssertNotNil(diff.comments?.draft(at: .at(.new, 11)))
 
-    // 概要の題をドラッグ選択した状態から c を押すと、主が入力欄へ戻って打鍵が届く。
+    // 概要の題をドラッグ選択して並びの絵の文が主になっている間は c キーが効かない。
     surface.selectedRange = NSRange(location: text.lineStart(12), length: 0)
     let overview = try XCTUnwrap(list.lead as? PrOverviewZone)
     stack.scrollToDocumentEdge(end: false)
@@ -113,26 +120,36 @@ extension EditorDiffListPullRequestTests {
       with: NSEvent.mouse(.leftMouseDragged, at: view.convert(to, to: nil), in: window))
     view.mouseUp(with: NSEvent.mouse(.leftMouseUp, at: view.convert(to, to: nil), in: window))
     XCTAssertEqual(stack.place.primary, .stackText, "前提: 概要の題を選択している")
+    XCTAssertFalse(stack.isBodyPrimary, "並びの絵の文が主の間は本文が主でない")
 
-    XCTAssertTrue(pane.handleCommentKey(.key("c", [])), "選択中でも c キーでコメント欄が開く")
+    XCTAssertFalse(pane.handleCommentKey(.key("c", [])), "概要テキスト選択中は c キーを受け付けない")
+    XCTAssertNil(diff.comments?.draft(at: .at(.new, 12)))
+
+    // Esc で選択を解いて主が本文へ戻ると再び c キーが効く。
+    view.keyDown(with: .key("\u{1b}", []))
+    XCTAssertEqual(stack.place.primary, .keySurface, "Esc で主が本文側へ戻る")
+    XCTAssertTrue(stack.isBodyPrimary)
+    XCTAssertTrue(pane.handleCommentKey(.key("c", [])), "主が本文へ戻ると c キーでコメント欄が開く")
     let draft = try XCTUnwrap(diff.comments?.draft(at: .at(.new, 12)))
     view.insertText("本文入力")
-    XCTAssertEqual(draft.composer.field.string, "本文入力", "主が入力欄へ戻って打鍵が届く")
+    XCTAssertEqual(draft.composer.field.string, "本文入力", "入力欄へ打鍵が届く")
   }
 
-  /// 差分を表示できない（非 UTF-8 バイナリ）区画へなめらかスレッド reveal したとき、区画の頭へフォールバックする。
+  /// 差分を表示できない（非 UTF-8 バイナリ）区画へなめらかスレッド reveal したとき、未用意・用意済みのどちらでも区画の頭へ
+  /// フォールバックする。
   func testSmoothRevealInAnUnavailableSectionFallsBackToTheSectionTop() throws {
     let readme = try key("README.md")
+    let state = try XCTUnwrap(scene.panel.state)
     try Data([0xFF, 0x00, 0xFE, 0x0A]).write(
       to: scene.directory.appendingPathComponent("README.md"))
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-    process.currentDirectoryURL = scene.directory
-    process.arguments = ["commit", "-qam", "binary readme"]
-    try process.run()
-    process.waitUntilExit()
-    XCTAssertEqual(process.terminationStatus, 0, "前提: バイナリをコミットできる")
-    scene.panel.state?.reload()
+    try FixtureGit(directory: scene.directory)(["commit", "-qam", "binary readme"])
+    let headOutput = GitRunner.shared.runSync(["rev-parse", "HEAD"], cwd: scene.directory.path)
+    XCTAssertTrue(headOutput.isSuccess, "前提: 新しい HEAD を取得できる")
+    let binaryHead = try XCTUnwrap(String(bytes: headOutput.stdout, encoding: .utf8))
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    state.reload()
+    pumpMain(
+      until: { state.diffEnds?.head == binaryHead }, "前提: バイナリコミットへ両端が進む")
     list.followMarks { _ in false }
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
     pumpMain(
@@ -148,7 +165,27 @@ extension EditorDiffListPullRequestTests {
       until: {
         stack.place.flush()
         return self.list.stack.visibleSections.contains(AnyHashable(readme))
-      }, "表示できない区画でも区画の頭へフォールバックする")
+      }, "未用意の表示できない区画でも区画の頭へフォールバックする")
+
+    // 用意済み .unavailable のまま画面外（nearby 内）へ戻して再 reveal しても区画の頭へフォールバックする。
+    stack.scroll(toSection: AnyHashable(readme), motion: .instant)
+    stack.place.flush()
+    let readmeTop = stack.shownPosition.y
+    let backY = max(0, readmeTop - Double(stack.view.bounds.height) - 20)
+    stack.placePosition(SIMD2(0, backY))
+    stack.place.flush()
+    XCTAssertFalse(
+      list.stack.visibleSections.contains(AnyHashable(readme)), "前提: 画面外へ戻っている")
+    if case .unavailable? = list.diff(of: readme)?.content {
+    } else {
+      XCTFail("前提: README.md が用意済み .unavailable のまま残っている")
+    }
+    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .editorSmooth)
+    pumpMain(
+      until: {
+        stack.place.flush()
+        return self.list.stack.visibleSections.contains(AnyHashable(readme))
+      }, "用意済み .unavailable の再 reveal でも区画の頭へフォールバックする")
   }
 
   /// 既に用意済み（content == .ready）の区画へ置けないスレッドをなめらか reveal したとき、区画の頭へフォールバックする。
@@ -172,20 +209,29 @@ extension EditorDiffListPullRequestTests {
     XCTAssertFalse(list.stack.visibleSections.contains(AnyHashable(readme)))
 
     list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
-    nextTurn()
-    stack.place.flush()
-    XCTAssertTrue(
-      list.stack.visibleSections.contains(AnyHashable(readme)),
-      "用意済み区画の置けないスレッドでも区画の頭へフォールバックする")
+    pumpMain(
+      until: {
+        stack.place.flush()
+        return self.list.stack.visibleSections.contains(AnyHashable(readme))
+      }, "用意済み区画の置けないスレッドでも区画の頭へフォールバックする")
   }
 
-  /// 別区画へ連続して reveal したとき、前の区画の強調と頼みは破棄され、新しい区画のスレッドだけが強調される。
+  /// 別区画へ連続して reveal したとき、前の区画の未完了の頼みと強調は破棄され、新しい区画のスレッドだけが強調される。
   func testRevealingAnotherSectionCancelsThePreviousSectionRequestAndHighlight() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
     list.followMarks { _ in false }
+    list.setCollapsed(true, of: readme)
+    XCTAssertNil(list.diff(of: readme), "前提: 畳んだ README.md は未用意")
+
+    // 未完了の頼み（hasPendingReveal == true）が残る状態で別区画へ連続 reveal すると前の頼みが破棄される。
+    list.reveal(
+      .thread("T_ren", comment: "C_21", highlight: true), in: readme, motion: .editorSmooth)
+    let pendingReadme = try XCTUnwrap(list.diff(of: readme))
+    XCTAssertTrue(pendingReadme.hasPendingReveal, "前提: 最初の区画に未完了の頼みがある")
     list.reveal(
       .thread("T_sora", comment: "C_20", highlight: true), in: hooks, motion: .editorSmooth)
+    XCTAssertFalse(pendingReadme.hasPendingReveal, "別区画への連続 reveal で未完了の頼みが即座に破棄される")
     pumpMain(
       until: { self.list.diff(of: hooks)?.comments?.zone(thread: "T_sora")?.isHighlighted == true },
       "前提: StateHooks.swift の T_sora が強調される")

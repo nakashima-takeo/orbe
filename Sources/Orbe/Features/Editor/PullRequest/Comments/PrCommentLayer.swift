@@ -88,6 +88,7 @@ final class PrCommentLayer {
   deinit {
     let state = pullRequest.state
     clock?.invalidate()
+    highlightTimer?.invalidate()
     MainActor.assumeIsolated { state.removeCommentDraftsObserver(self) }
   }
 

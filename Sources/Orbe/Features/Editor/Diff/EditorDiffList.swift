@@ -34,14 +34,14 @@ final class EditorDiffList {
   /// エンジンの面の並び（pane が view を本体に置く）。
   let stack: any SurfaceStack
   let surfaces: EditorSurfaces
-  let lead: SurfaceZone?
+  let lead: (any EditorDiffLead)?
   let makeDiff: (EditorDiff.Key) throws -> EditorDiff
   /// 新しい側の文書の、面を貸す文書の並びを引く口。
   let documentStack: (EditorDocument) -> DocumentStack
   private(set) var index: [EditorDiff.Key: Int]
   var states: [EditorDiff.Key: SectionState] = [:]
-  /// ファイルごとの、区画の畳みを最後に印へ合わせたときの確認済みの印（`files` の順。合わせていなければ nil。→
-  /// `followMarks`）。
+  /// ファイルごとの、区画の畳みを最後に印へ合わせたときの確認済みの印（変化の無い区画で辞書を引かないよう `files` と同じ順の
+  /// 配列で持つ。合わせていなければ nil。→ `followMarks`）。
   var marks: [Bool?]
   /// 用意している区画の差分 1 つ。
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
@@ -104,7 +104,8 @@ final class EditorDiffList {
   /// 作れなければ失敗する。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。新しい側の文書の面は、
   /// `documentStack` が引く文書の並びから借りる。
   init(
-    shape: Shape, lead: SurfaceZone? = nil, files: [EditorDiff.Key], surfaces: EditorSurfaces,
+    shape: Shape, lead: (any EditorDiffLead)? = nil, files: [EditorDiff.Key],
+    surfaces: EditorSurfaces,
     documentStack: @escaping (EditorDocument) -> DocumentStack,
     makeDiff: @escaping (EditorDiff.Key) throws -> EditorDiff
   ) throws {
@@ -126,10 +127,7 @@ final class EditorDiffList {
         highlight: StackLayout.DividerHighlight(
           color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
     stack.delegate = self
-    (self.lead as? EditorDiffLead)?.redraw = { [weak self] in
-      guard let self, let lead = self.lead else { return }
-      self.stack.redrawZone(lead)
-    }
+    self.lead?.redraw = { [weak self] in self?.redrawLead() }
     for key in files { headers[key] = makeHeader(key) }
     stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
@@ -167,7 +165,7 @@ final class EditorDiffList {
 
   /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
   var hasStickyHeaderAtTop: Bool {
-    guard (lead as? EditorDiffLead)?.coversTop == true else { return true }
+    guard lead?.coversTop == true else { return true }
     guard let first = stack.visibleSections.first else { return false }
     return first.base is EditorDiff.Key
   }
@@ -221,7 +219,7 @@ final class EditorDiffList {
   func setWatching(_ on: Bool) {
     guard watching != on else { return }
     watching = on
-    (lead as? EditorDiffLead)?.setWatching(on)
+    lead?.setWatching(on)
     for diff in prepared.values {
       if on { diff.beginWatching() } else { diff.endWatching() }
     }

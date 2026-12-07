@@ -113,6 +113,7 @@ extension EditorPaneView {
       group?.editor.screen == .pullRequest, let diffList, let diff = diffList.keyDiff,
       let comments = diff.comments, !focusTakesTyping,
       window?.firstResponder === diffList.stack.responder,
+      diffList.stack.isBodyPrimary,
       let surface = diffList.stack.keySurface,
       surface === diff.newSurface || surface === diff.oldSurface
     else { return false }

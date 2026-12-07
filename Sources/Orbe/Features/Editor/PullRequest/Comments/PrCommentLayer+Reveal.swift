@@ -52,13 +52,13 @@ extension PrCommentLayer {
       let shown = shownThreads[request.thread], let zone = shown.zone as? PrCommentZone,
       let surface = zone.surface
     else { return nil }
-    if request.highlight { raiseHighlight(request.thread) }
     if zone.isTypesetting {
       revealRequest?.typesetting = true
       revealRequest?.highlight = false
     } else {
       revealRequest = nil
     }
+    if request.highlight { raiseHighlight(request.thread) }
     return RevealTarget(
       zone: zone, surface: surface, version: shown.version, line: shown.line,
       comment: zone.commentSpans[request.comment], motion: request.motion)
@@ -89,11 +89,13 @@ extension PrCommentLayer {
     lowerHighlight()
     highlighted = thread
     threads[thread]?.isHighlighted = true
-    highlightTimer = Timer.scheduledTimer(
-      withTimeInterval: Theme.Motion.editorPrThreadHighlight, repeats: false
+    let timer = Timer(
+      timeInterval: Theme.Motion.editorPrThreadHighlight, repeats: false
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.lowerHighlight() }
     }
+    RunLoop.main.add(timer, forMode: .common)
+    highlightTimer = timer
   }
 
   /// 強調を下ろす。
@@ -107,8 +109,9 @@ extension PrCommentLayer {
 
   /// スレッドを置けずに、頼みを終える。なめらかな頼みなら、載せる側へ知らせる。
   private func failReveal() {
-    if let motion = revealRequest?.motion, motion != .instant { onRevealFail(motion) }
+    let motion = revealRequest?.motion
     endReveal()
+    if let motion, motion != .instant { onRevealFail(motion) }
   }
 
   /// 預かっている見せる頼みがあれば、置けずに終わったとして終える（差分を表示できない）。

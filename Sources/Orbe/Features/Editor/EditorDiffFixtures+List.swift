@@ -45,7 +45,8 @@
 
   /// 一覧の先頭の試しの絵の区画——題と添え書きの 2 行（PR の概要などの絵の区画が入る場所）。
   @MainActor
-  final class EditorDiffFixtureLead: SurfaceZone {
+  final class EditorDiffFixtureLead: EditorDiffLead {
+    var redraw: () -> Void = {}
     private static let padX: CGFloat = 18
     private static let padY: CGFloat = 16
     private static let title = NSFont.systemFont(ofSize: 15, weight: .semibold)

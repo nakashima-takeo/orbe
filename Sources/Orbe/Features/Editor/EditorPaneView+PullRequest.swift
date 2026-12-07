@@ -88,7 +88,7 @@ extension EditorPaneView {
   func showPullRequestOverviewList(of state: PullRequestState) throws -> EditorDiffList? {
     guard let session = group?.editor, state.content != nil else { return nil }
     let id = DiffListID.pullRequestOverview(state)
-    let lead: SurfaceZone? =
+    let lead: (any EditorDiffLead)? =
       session.heldDiffList(on: .pullRequest)?.id == id
       ? nil : PrOverviewZone(panel: pullRequest, state: state, language: session.surfaces.language)
     return try session.showDiffList(id, files: pullRequestOverviewFiles(of: state), lead: lead)

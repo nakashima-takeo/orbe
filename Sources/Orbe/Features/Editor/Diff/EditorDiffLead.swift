@@ -17,4 +17,5 @@ protocol EditorDiffLead: SurfaceZone {
 extension EditorDiffLead {
   var coversTop: Bool { false }
   var rulesFirstHeader: Bool { false }
+  func setWatching(_ on: Bool) {}
 }

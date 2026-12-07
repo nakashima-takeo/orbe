@@ -104,6 +104,7 @@ extension EditorDiffList {
   func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
     guard index[key] != nil else { return }
     endReveal()
+    stack.focusBody(of: nil)
     let wasCollapsed = isCollapsed(key)
     perform {
       if wasCollapsed {
@@ -134,10 +135,17 @@ extension EditorDiffList {
     }
   }
 
-  /// 区画 `key` の見せる頼みを、見せられずに終えた。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに
-  /// 区画の頭へ送ってある）。
+  /// 区画 `key` の見せる頼みを、見せられずに終えた。区画の差分が面を持っていればその面の本文へ、無ければ並びの主を本文側へ
+  /// 戻す。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに区画の頭へ送ってある）。
   func revealDidFail(in key: EditorDiff.Key, motion: ScrollMotion) {
     if revealing == key { revealing = nil }
+    surfaces.transact(
+      {},
+      then: { [weak self] in
+        guard let self, revealing == nil else { return }
+        let surface = prepared[key].flatMap { $0.newSurface ?? $0.oldSurface }
+        stack.focusBody(of: surface)
+      })
     guard shape == .files, motion != .instant else { return }
     stack.scroll(toSection: AnyHashable(key), motion: motion)
   }
@@ -156,6 +164,9 @@ extension EditorDiffList {
     diff.onRevealFail = { [weak self] motion in
       self?.revealDidFail(in: key, motion: motion)
     }
+    diff.onRevealSurface = { [weak self] surface in
+      self?.stack.focusBody(of: surface)
+    }
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
@@ -170,6 +181,7 @@ extension EditorDiffList {
     diff.onConfirm = nil
     diff.onFoldsOpen = nil
     diff.onRevealFail = nil
+    diff.onRevealSurface = nil
     onRelease?(diff)
   }
 

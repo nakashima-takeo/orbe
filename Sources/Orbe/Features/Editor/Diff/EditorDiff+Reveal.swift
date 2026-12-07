@@ -30,7 +30,10 @@ extension EditorDiff {
       lineReveal = nil
       let surface =
         line.version == .old && presented == .side ? oldSurface ?? newSurface : newSurface
-      if let surface { revealLine(line, on: surface, plan: plan, motion: motion) }
+      if let surface {
+        revealLine(line, on: surface, plan: plan, motion: motion)
+        onRevealSurface?(surface)
+      }
     }
     guard let comments, let target = comments.takeRevealTarget() else { return }
     revealLine(
@@ -41,6 +44,7 @@ extension EditorDiff {
         target.zone, from: span.lowerBound, to: span.upperBound, policy: .minimal,
         motion: target.motion)
     }
+    onRevealSurface?(target.surface)
   }
 
   /// 面 `surface` で、行 `target` の上端から次の行の上端まで（行の下に置いたスレッドの絵を含む）を中央に置いて見せる。
