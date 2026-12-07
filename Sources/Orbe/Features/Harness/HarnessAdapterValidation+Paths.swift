@@ -21,6 +21,7 @@ extension HarnessAdapterPathValidator {
   /// パス・シンボリックリンク検証の文脈非依存エラー。各呼出境界で 1 回だけ `HarnessAdapterError` へ変換する。
   enum PathResolutionError: Error, Equatable, Sendable {
     case entryNotFound(path: String, viaSymlink: Bool)
+    case pathTooLong(path: String, viaSymlink: Bool)
     case notADirectory(path: String, viaSymlink: Bool)
     case notARegularFile(path: String)
     case invalidFileSize(label: String)
@@ -28,6 +29,7 @@ extension HarnessAdapterPathValidator {
     case pointsToRoot
     case outsideBoundary(path: String, viaSymlink: Bool)
     case tooManySymlinkHops(Int)
+    case resolutionLimitExceeded(Int)
     case invalidSymlinkTarget(path: String, detail: String)
     case cyclicSymlink
     case invalidDirectory(path: String, detail: String)
@@ -41,6 +43,14 @@ extension HarnessAdapterPathValidator {
           return safe.isEmpty ? "シンボリックリンク先が存在しません" : "シンボリックリンク先が存在しません: \(safe)"
         }
         return safe.isEmpty ? "対象パスが存在しません" : "対象パスが存在しません: \(safe)"
+      case .pathTooLong(let path, let viaSymlink):
+        let safe = HarnessTextSanitizer.sanitizeTitle(path)
+        if viaSymlink {
+          return safe.isEmpty
+            ? "シンボリックリンクのパス長が上限を超えています"
+            : "シンボリックリンクのパス長が上限を超えています: \(safe)"
+        }
+        return safe.isEmpty ? "パス長が上限を超えています" : "パス長が上限を超えています: \(safe)"
       case .notADirectory(let path, let viaSymlink):
         let safe = HarnessTextSanitizer.sanitizeTitle(path)
         return viaSymlink
@@ -66,6 +76,8 @@ extension HarnessAdapterPathValidator {
         return safe.isEmpty ? "実体パスが許可境界外を指しています" : "実体パスが許可境界外を指しています: \(safe)"
       case .tooManySymlinkHops(let limit):
         return "シンボリックリンクの解決段数が上限（\(limit)）を超えました"
+      case .resolutionLimitExceeded(let limit):
+        return "シンボリックリンクの総解決ステップ数が上限（\(limit)）を超えました"
       case .invalidSymlinkTarget(let path, let detail):
         let safe = HarnessTextSanitizer.sanitizeTitle(path)
         return safe.isEmpty ? detail : "\(detail): \(safe)"
@@ -95,12 +107,12 @@ extension HarnessAdapterPathValidator {
 
   static func dropTrailingSlashUTF8(_ raw: String) -> String {
     guard hasTrailingSlash(raw) else { return raw }
-    return String(bytes: raw.utf8.dropLast(), encoding: .utf8) ?? raw
+    return String(validating: raw.utf8.dropLast(), as: UTF8.self) ?? raw
   }
 
   static func splitSlashUTF8(_ raw: String) -> [String] {
     raw.utf8.split(separator: 0x2F, omittingEmptySubsequences: false).map {
-      String(bytes: $0, encoding: .utf8) ?? ""
+      String(validating: $0, as: UTF8.self) ?? ""
     }
   }
 
@@ -182,7 +194,7 @@ extension HarnessAdapterPathValidator {
     guard rc == 0 else { return nil }
     let end = buf.firstIndex(of: 0) ?? buf.count
     guard end > 0 else { return nil }
-    return String(bytes: buf[0..<end], encoding: .utf8)
+    return String(validating: buf[0..<end], as: UTF8.self)
   }
 
   static func canonicalRealPathWithErrno(_ path: String) -> (path: String?, errno: Int32) {
@@ -291,8 +303,11 @@ extension HarnessAdapterPathValidator {
   }
 
   static func classifyDirectoryOpenError(_ code: Int32, path: String) -> PathResolutionError {
-    if code == ENOENT || code == ENAMETOOLONG {
+    if code == ENOENT {
       return .entryNotFound(path: path, viaSymlink: false)
+    }
+    if code == ENAMETOOLONG {
+      return .pathTooLong(path: path, viaSymlink: false)
     }
     if code == ELOOP || code == ENOTDIR {
       return .notADirectory(path: path, viaSymlink: false)
@@ -306,8 +321,11 @@ extension HarnessAdapterPathValidator {
     path: String,
     viaSymlink: Bool
   ) -> PathResolutionError {
-    if code == ENOENT || code == ENAMETOOLONG {
+    if code == ENOENT {
       return .entryNotFound(path: path, viaSymlink: viaSymlink)
+    }
+    if code == ENAMETOOLONG {
+      return .pathTooLong(path: path, viaSymlink: viaSymlink)
     }
     if code == ENOTDIR {
       return .notADirectory(path: path, viaSymlink: viaSymlink)
@@ -317,8 +335,11 @@ extension HarnessAdapterPathValidator {
   }
 
   static func classifyReadlinkError(_ code: Int32, path: String) -> PathResolutionError {
-    if code == ENOENT || code == ENAMETOOLONG {
+    if code == ENOENT {
       return .entryNotFound(path: path, viaSymlink: true)
+    }
+    if code == ENAMETOOLONG {
+      return .pathTooLong(path: path, viaSymlink: true)
     }
     if code == ENOTDIR || code == EINVAL {
       return .invalidSymlinkTarget(path: path, detail: "シンボリックリンク先を読み取れません")
@@ -329,8 +350,11 @@ extension HarnessAdapterPathValidator {
   }
 
   static func classifyRootOpenError(_ code: Int32) -> PathResolutionError {
-    if code == ENOENT || code == ENAMETOOLONG {
+    if code == ENOENT {
       return .entryNotFound(path: "", viaSymlink: false)
+    }
+    if code == ENAMETOOLONG {
+      return .pathTooLong(path: "", viaSymlink: false)
     }
     if code == ELOOP || code == ENOTDIR {
       return .invalidDirectory(path: "", detail: "展開先ルートが実ディレクトリではありません")

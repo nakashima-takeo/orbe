@@ -292,6 +292,7 @@ enum HarnessAdapterPathValidator {
   static let defaultMaxPathDepth = 64
   static let defaultMaxSymlinkTargetBytes = 1_024
   static let defaultMaxSymlinkHops = 16
+  static let defaultMaxTotalResolutionSteps = 500_000
 
   static func containsControlOrBackslash(_ raw: String) -> Bool {
     raw.unicodeScalars.contains {

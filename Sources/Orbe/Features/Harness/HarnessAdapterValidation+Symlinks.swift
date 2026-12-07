@@ -16,26 +16,14 @@ extension HarnessAdapterPathValidator {
     }
   }
 
-  private struct ResolvedTarget {
-    let components: [String]
-    let mode: mode_t
-    let dirID: DirectoryID
-  }
-
-  private struct ResolutionState {
-    var pending: [String]
-    var resolved: [String] = []
-    var dirIDStack: [DirectoryID]
-    var hops = 0
-    var lastMode: mode_t = S_IFDIR
-  }
-
-  /// `rootDir` 配下の全シンボリックリンクについて、要素単位の展開追跡（ホップ上限・絶対パス/脱出/ぶら下がり拒否）、
-  /// `realpath(3)` 厳密包含、および `(st_dev, st_ino)` ベースの 3 色 DFS 閉路検査を行う。
+  /// `rootDir` 配下の全シンボリックリンクについて、要素単位の展開追跡（ホップ上限・総ステップ上限・
+  /// 絶対パス/脱出/ぶら下がり拒否）、`realpath(3)` 厳密包含（`ENAMETOOLONG` 時は FD 再検証）、
+  /// および `(st_dev, st_ino)` ベースの 3 色 DFS 閉路検査を行う。
   static func validateSymlinks(
     under rootDir: URL,
     maxHops: Int = defaultMaxSymlinkHops,
-    maxTargetBytes: Int = defaultMaxSymlinkTargetBytes
+    maxTargetBytes: Int = defaultMaxSymlinkTargetBytes,
+    maxTotalResolutionSteps: Int = defaultMaxTotalResolutionSteps
   ) throws {
     let rootFD = Darwin.open(rootDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard rootFD >= 0 else {
@@ -56,23 +44,32 @@ extension HarnessAdapterPathValidator {
     var scan = TreeScanResult(rootID: rootID)
     try scanDirectoryTree(rootFD: rootFD, rootID: rootID, result: &scan)
 
+    let limits = ResolutionLimits(
+      maxHops: maxHops, maxTargetBytes: maxTargetBytes, maxTotalSteps: maxTotalResolutionSteps)
+    var remainingSteps = maxTotalResolutionSteps
     for symlink in scan.symlinks {
       try Task.checkCancellation()
       let resolved = try resolveComponentByComponent(
         symlink.components,
         rootFD: rootFD,
         rootID: rootID,
-        maxHops: maxHops,
-        maxTargetBytes: maxTargetBytes
+        limits: limits,
+        remainingSteps: &remainingSteps
       )
       guard !resolved.components.isEmpty else {
         throw PathResolutionError.pointsToRoot
       }
       let relPath = symlink.components.joined(separator: "/")
       let linkPath = joinPath(root: realRoot, relative: relPath)
-      let realTarget = try resolveCanonicalTarget(linkPath, displayPath: relPath, viaSymlink: true)
-      guard isStrictlyInside(realPath: realTarget, realRoot: realRoot) else {
-        throw PathResolutionError.outsideBoundary(path: relPath, viaSymlink: true)
+      do {
+        let realTarget = try resolveCanonicalTarget(
+          linkPath, displayPath: relPath, viaSymlink: true)
+        guard isStrictlyInside(realPath: realTarget, realRoot: realRoot) else {
+          throw PathResolutionError.outsideBoundary(path: relPath, viaSymlink: true)
+        }
+      } catch PathResolutionError.pathTooLong {
+        try verifyResolvedTargetByFD(
+          rootFD: rootFD, resolvedComponents: resolved.components, displayPath: relPath)
       }
       if (resolved.mode & S_IFMT) == S_IFDIR {
         scan.directoryEdges[symlink.parentID, default: []].insert(resolved.dirID)
@@ -95,12 +92,18 @@ extension HarnessAdapterPathValidator {
         "ルートの属性取得に失敗しました（\(String(cString: strerror(errno)))）")
     }
     let relPath = components.joined(separator: "/")
+    let limits = ResolutionLimits(
+      maxHops: maxHops,
+      maxTargetBytes: defaultMaxSymlinkTargetBytes,
+      maxTotalSteps: defaultMaxTotalResolutionSteps
+    )
+    var remainingSteps = defaultMaxTotalResolutionSteps
     let resolved = try resolveComponentByComponent(
       components,
       rootFD: rootFD,
       rootID: DirectoryID(rootStat),
-      maxHops: maxHops,
-      maxTargetBytes: defaultMaxSymlinkTargetBytes
+      limits: limits,
+      remainingSteps: &remainingSteps
     )
     guard !resolved.components.isEmpty, (resolved.mode & S_IFMT) == S_IFREG else {
       throw PathResolutionError.notARegularFile(path: relPath)
@@ -136,6 +139,10 @@ extension HarnessAdapterPathValidator {
     defer { closedir(dir) }
     rewinddir(dir)
 
+    guard let nameOffset = MemoryLayout<dirent>.offset(of: \.d_name) else {
+      throw HarnessAdapterError.ioFailure("ディレクトリエントリのレイアウト取得に失敗しました")
+    }
+
     var names: [String] = []
     while true {
       errno = 0
@@ -146,15 +153,13 @@ extension HarnessAdapterPathValidator {
         }
         break
       }
-      var nameBuf = entry.pointee.d_name
-      let capacity = MemoryLayout.size(ofValue: nameBuf)
-      let name = withUnsafePointer(to: &nameBuf) {
-        $0.withMemoryRebound(to: UInt8.self, capacity: capacity) { bytes in
-          let raw = UnsafeBufferPointer(start: bytes, count: capacity)
-          let length = raw.firstIndex(of: 0) ?? capacity
-          return String(bytes: raw[0..<length], encoding: .utf8) ?? String(cString: bytes)
-        }
-      }
+      let bounded = max(
+        0, min(Int(entry.pointee.d_namlen), Int(entry.pointee.d_reclen) - nameOffset))
+      let raw = UnsafeRawBufferPointer(
+        start: UnsafeRawPointer(entry).advanced(by: nameOffset), count: bounded)
+      let length = raw.firstIndex(of: 0) ?? bounded
+      // swiftlint:disable:next optional_data_string_conversion
+      let name = String(decoding: raw[0..<length], as: UTF8.self)
       if isDotUTF8(name) || isDotDotUTF8(name) { continue }
       names.append(name)
     }
@@ -179,8 +184,9 @@ extension HarnessAdapterPathValidator {
         var st = stat()
         let nextComponents = current.components + [name]
         guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+          let code = errno
           throw classifyStatError(
-            errno, path: nextComponents.joined(separator: "/"), viaSymlink: false)
+            code, path: nextComponents.joined(separator: "/"), viaSymlink: false)
         }
         switch st.st_mode & S_IFMT {
         case S_IFDIR:
@@ -205,97 +211,25 @@ extension HarnessAdapterPathValidator {
     }
   }
 
-  private static func resolveComponentByComponent(
-    _ initialComponents: [String],
+  private static func verifyResolvedTargetByFD(
     rootFD: Int32,
-    rootID: DirectoryID,
-    maxHops: Int,
-    maxTargetBytes: Int
-  ) throws -> ResolvedTarget {
-    var state = ResolutionState(
-      pending: Array(initialComponents.reversed()),
-      dirIDStack: [rootID]
-    )
-    while let comp = state.pending.popLast() {
-      try advanceResolution(
-        comp, state: &state, rootFD: rootFD, maxHops: maxHops, maxTargetBytes: maxTargetBytes)
-    }
-    return ResolvedTarget(
-      components: state.resolved,
-      mode: state.lastMode,
-      dirID: state.dirIDStack.last ?? rootID
-    )
-  }
-
-  private static func advanceResolution(
-    _ comp: String,
-    state: inout ResolutionState,
-    rootFD: Int32,
-    maxHops: Int,
-    maxTargetBytes: Int
+    resolvedComponents: [String],
+    displayPath: String
   ) throws {
-    if isDotUTF8(comp) { return }
-    if isDotDotUTF8(comp) {
-      guard !state.resolved.isEmpty else {
-        throw PathResolutionError.escapedRoot(viaSymlink: state.hops > 0)
-      }
-      state.resolved.removeLast()
-      state.dirIDStack.removeLast()
-      state.lastMode = S_IFDIR
-      return
+    guard let leaf = resolvedComponents.last else {
+      throw PathResolutionError.pointsToRoot
     }
-    let probePath = (state.resolved + [comp]).joined(separator: "/")
-    let parentFD = try openRelativeDirectory(rootFD: rootFD, components: state.resolved[...])
+    let parentFD = try openRelativeDirectory(
+      rootFD: rootFD, components: resolvedComponents.dropLast())
     defer { Darwin.close(parentFD) }
 
     var st = stat()
-    guard fstatat(parentFD, comp, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
-      throw classifyStatError(errno, path: probePath, viaSymlink: state.hops > 0)
+    guard fstatat(parentFD, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+      throw classifyStatError(errno, path: displayPath, viaSymlink: true)
     }
-    let fileType = st.st_mode & S_IFMT
-    if fileType == S_IFLNK {
-      state.hops += 1
-      guard state.hops <= maxHops else {
-        throw PathResolutionError.tooManySymlinkHops(maxHops)
-      }
-      let target = try readRelativeSymlinkTarget(
-        parentFD: parentFD, name: comp, displayPath: probePath, maxBytes: maxTargetBytes)
-      // POSIX `dir/` ≡ `dir/.`: 末尾 `/` は後続 `"."` として積み、通常ファイルへの末尾 `/` のみ拒否する。
-      if target.trailingSlash { state.pending.append(".") }
-      for seg in target.segments.reversed() { state.pending.append(seg) }
-      return
+    guard (st.st_mode & S_IFMT) != S_IFLNK else {
+      throw PathResolutionError.outsideBoundary(path: displayPath, viaSymlink: true)
     }
-    if fileType != S_IFDIR, !state.pending.isEmpty {
-      throw PathResolutionError.notADirectory(path: probePath, viaSymlink: state.hops > 0)
-    }
-    state.resolved.append(comp)
-    if fileType == S_IFDIR { state.dirIDStack.append(DirectoryID(st)) }
-    state.lastMode = st.st_mode
-  }
-
-  private static func readRelativeSymlinkTarget(
-    parentFD: Int32,
-    name: String,
-    displayPath: String,
-    maxBytes: Int
-  ) throws -> (segments: [String], trailingSlash: Bool) {
-    var buffer = [UInt8](repeating: 0, count: maxBytes + 2)
-    let length = buffer.withUnsafeMutableBytes { raw -> Int in
-      guard let base = raw.bindMemory(to: CChar.self).baseAddress else { return -1 }
-      return readlinkat(parentFD, name, base, maxBytes + 1)
-    }
-    if length < 0 {
-      throw classifyReadlinkError(errno, path: displayPath)
-    }
-    guard length > 0, length <= maxBytes else {
-      throw PathResolutionError.invalidSymlinkTarget(
-        path: displayPath, detail: "シンボリックリンク先の長さが不正です")
-    }
-    guard let target = String(bytes: buffer[0..<length], encoding: .utf8) else {
-      throw PathResolutionError.invalidSymlinkTarget(
-        path: displayPath, detail: "シンボリックリンク先が不正 UTF-8 です")
-    }
-    return try parseRelativeSymlinkTarget(target, contextPath: displayPath)
   }
 
   private static func assertAcyclic(directoryEdges: [DirectoryID: Set<DirectoryID>]) throws {
@@ -346,8 +280,11 @@ extension HarnessAdapterPathValidator {
     let result = canonicalRealPathWithErrno(fullPath)
     if let resolved = result.path { return resolved }
     let code = result.errno
-    if code == ENOENT || code == ENAMETOOLONG {
+    if code == ENOENT {
       throw PathResolutionError.entryNotFound(path: displayPath, viaSymlink: viaSymlink)
+    }
+    if code == ENAMETOOLONG {
+      throw PathResolutionError.pathTooLong(path: displayPath, viaSymlink: viaSymlink)
     }
     if code == ENOTDIR {
       throw PathResolutionError.notADirectory(path: displayPath, viaSymlink: viaSymlink)
