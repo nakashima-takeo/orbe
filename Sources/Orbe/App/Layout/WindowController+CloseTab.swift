@@ -59,6 +59,7 @@ extension WindowController {
     if !unconfirmed.isEmpty {
       confirmDiscard(
         unconfirmed,
+        currentUnsaved: { target.evaluate()?.unsaved },
         then: { [weak self] in
           guard let self else { return }
           let nextConfirmed = MainActor.assumeIsolated {
