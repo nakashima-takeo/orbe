@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # 制御 API（外部 → Orbe）
@@ -50,7 +50,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## イベントと履歴（seq）
 
-制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化とタブの消滅で、libghostty が host に出す OSC 由来シグナル（[libghostty](../terminal/libghostty.md)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。
+制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化とタブの消滅で、libghostty が host に出す OSC 由来シグナル（[libghostty](../terminal/libghostty.md)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
@@ -64,8 +64,8 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ（裏で動く agent の回の道具は、`run_tool` を通る別の名前の集まり → [MCP ブリッジ](#mcp-ブリッジ)）。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`run_tool` は socket 専用で、普段のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`run_tool` を呼ぶのは、回の札を持つ `orbe-mcp`。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
 
-- `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount・hasBoard。`hasBoard` はその workspace が[ボード](../chrome/board.md)を持つか（今は Home だけが true）で、ボードのウィジェットの 3 動詞の宛先を外から選ぶ唯一の手がかり——Home の root を知らない agent でも宛先を選べ、ボードを持つ workspace が増えても呼び手は変わらない。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠agent）タブ数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
-- `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態共通の報告タイトル。端末は `surface.title`、ハーネスは `conversationTitle` で未取得は `""`）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語。未報告またはハーネスタブは `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[ボード](../chrome/board.md)を選んでいる workspace ではどのタブも false）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。ボードはタブではないので出ない。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
+- `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount・hasBoard。`hasBoard` はその workspace が[ボード](../chrome/board.md)を持つか（今は Home だけが true）で、ボードのウィジェットの 3 動詞の宛先を外から選ぶ唯一の手がかり——Home の root を知らない agent でも宛先を選べ、ボードを持つ workspace が増えても呼び手は変わらない。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠端末エージェントと休眠ハーネスタブの合算）タブ数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
+- `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態共通の報告タイトル。端末は `surface.title`、ハーネスは `conversationTitle` で未取得は `""`）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語または接続済みハーネスタブの投影状態語 `"waiting"` / `"working"` / `"done"` / `"idle"`。未報告・未接続・休眠は `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[ボード](../chrome/board.md)を選んでいる workspace ではどのタブも false）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。ボードはタブではないので出ない。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
 - `list_agents {workspaceId?}` → `{agents:[…]}` … 指定 workspace（省略はアクティブ WS、未知 id は `-32004`）で利用可能なエージェント CLI（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）を列挙する（読み取り専用）。各要素は `{command, path, launchCommand?}` で、`path` は PATH 解決済みの絶対パス（PATH 未検出かつカスタム設定のみの要素は `null`）、`launchCommand` は実効カスタム起動コマンドが設定されているときだけ載る。アプリ保持の検出結果と実効設定をそのまま返し、新規検出（login shell 起動）は起こさない。検出未完了かつカスタム設定無しでもエラーにせず**空配列を返す**。`spawn_agent` / `resume_agent` に渡す command の候補源。
 - `get_tab_text {tabId, scrollback?}` → `{text}` … 画面テキスト平文。scrollback 真で履歴全体、偽で可視範囲。
 - `send_text {tabId, text}` … ペースト相当で PTY へ書く。bracketed paste 下では改行を含めても**自己実行せず**プロンプトに留まる。コマンド実行は別途 `send_key` の enter。
@@ -78,7 +78,7 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
   - `prompt` が要るのは codex への最初の入力。起こした直後の codex のタブへ文字と Enter を送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある。`resume_agent` で起こした codex のタブも同じで、`resume_agent` には最初の入力を渡す口が無い。agy は、[フォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)の確認の画面が出ている間に最初の入力を添えたときの挙動を確かめ切れていないので、`prompt` を勧める相手に含めない。claude は起動時に idle を報告してから入力を受けるので、`prompt` を渡さずに起こして `prompt_agent` で問う形も使える（結果を 1 回で受け取れる）。
   - 時間切れ（`timeoutMs` 既定 30 秒・上限 24 時間・不正は起動前に `-32602`）は `{…, ready:false, timedOut:true, seq}`——spawn は成功しているので宛先を捨てない。`timedOut` の有無で「報告できない agent」と区別する。待機中にそのタブが消えたら `-32000 "agent exited"`。
 - `activate_workspace {workspaceId}` → `{activeWorkspaceId, tabIds}` … 背景/休眠 workspace を前面化し、選択中タブを即時 mount（ハーネスタブは会話 DB へ再結合）したうえで隠れ端末タブを順次 mount する（隠れハーネスタブは選択まで休眠を維持）。0 タブ WS は GUI どおり、ボードを持てばボード、持たなければ空状態を出す（シェルは自動起動しない・tabIds 空）。未知 id は `-32004`、workspaceId 欠落は `-32602`。既にアクティブな WS への activate は no-op で成功（冪等）。手元 Mac のアクティブ workspace も実際に切り替わる。
-- `config_list {workspaceId?}` → `{settings:[{key, value, scope, type, domain}]}` … 全設定の実効値（global＋当該 WS 上書き＋既定を畳んだ値）・由来 scope（`global`/`workspace`/`default`）・型・ドメイン（stepper の範囲、bool/enum の候補、フォント名一覧、`tab-title-font-family` は開いた列挙〔候補は空提示・任意文字列受理〕、`default-agent` は対象 WS で利用可能な command、`agent-command-{claude,codex,agy}` は `type: "string"` で `domain` に既定コマンド `{"default": ...}`、`harness-adapter-command-{claude,codex,agy}` は `type: "string"` で `domain` に管理導入先不在時の `ShellPATH` フォールバックコマンド `{"default": ...}`〔値を明示設定すると管理導入先より優先され、未設定化は `value: null`〕、`agent-state-icons` は状態別 curated symbols）を返す。設定レジストリ走査の generic 1 実装。`workspaceId` 省略はアクティブ WS（未知 id は `-32004`）。読み取り専用。socket 専用。
+- `config_list {workspaceId?}` → `{settings:[{key, value, scope, type, domain}]}` … 全設定の実効値（global＋当該 WS 上書き＋既定を畳んだ値）・由来 scope（`global`/`workspace`/`default`）・型・ドメイン（stepper の範囲、bool/enum の候補、フォント名一覧、`tab-title-font-family` は開いた列挙〔候補は空提示・任意文字列受理〕、`default-agent` は対象 WS の GUI 起動候補〔利用可能な外部 CLI＋末尾 `"harness"`〕、`harness-default-agent` は閉じた列挙 `["claude", "codex", "agy"]`、`agent-command-{claude,codex,agy}` は `type: "string"` で `domain` に既定コマンド `{"default": ...}`、`harness-adapter-command-{claude,codex,agy}` は `type: "string"` で `domain` に管理導入先不在時の `ShellPATH` フォールバックコマンド `{"default": ...}`〔値を明示設定すると管理導入先より優先され、未設定化は `value: null`〕、`agent-state-icons` は状態別 curated symbols）を返す。設定レジストリ走査の generic 1 実装。`workspaceId` 省略はアクティブ WS（未知 id は `-32004`）。読み取り専用。socket 専用。
 - `config_set {key, value, scope, workspaceId?}` → `{ok, key, value, scope}` … 設定を適用する（設定パレットと同一経路）。**全設定**が `scope` ∈ {global, workspace}。workspace は `workspaceId` 省略でアクティブ WS、指定でその WS（非アクティブ可・未知 id は `-32004`）の上書き層へ書く。global は workspace に属さない層なので、`workspaceId` を添えると `-32602`（添えた ID を読まずに捨てて global を書かない）。**保存は常に、ライブ反映は global か対象がアクティブ WS の時だけ**（非アクティブ WS 上書きは次回 activate 時に効く）。値検証はレジストリの domain 駆動＝唯一の検証点で、`value: null` は「解除（継承へ戻す）」として受理する。`agent-command-{claude,codex,agy}` および `harness-adapter-command-{claude,codex,agy}` は 2 段構文検証（同期字句検査＋`/bin/sh -n`）を通して前後 ASCII スペースを除去し、正規化後の値を保存して応答の `value` に返す。未知 key・型不一致・値域外・不正 enum・構文違反は `-32602`。socket 専用。
 - `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` を渡してそれが空（trim 後）も `-32602`（省略はホームディレクトリ。`~` 展開あり）。socket 専用。
 - `rename_workspace {workspaceId, name}` … 未知 id は `-32004`、`name` 空は `-32602`。socket 専用。
@@ -123,7 +123,7 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
     | `branch` をここで作れない（名前か作成先がぶつかる・ブランチ名として不正） | `-32602` |
     | 行き着いた先がリポジトリの本体（main worktree。人の作業ツリーで agent を起こさない） | `-32602` |
     | 作業場がほかのタスクの worktree（エラーの理由に相手の taskId を入れる） | `-32602` |
-    | 作業場で端末タブの agent が作業中・入力待ち（競合判定は端末タブの `agentState` が対象。そのタブを添える。2 体目を起こさず `prompt_agent` で頼む） | `-32602` |
+    | 作業場でエージェントが作業中・入力待ち（端末タブは `prompt_agent` を案内、ハーネスタブ〔起動中含む〕は GUI 操作を案内して拒否） | `-32602` |
     | Home のフォルダが git の作業ツリーの中にある | `-32000` |
     | worktree の作成・最新化・フォルダの作成の失敗（理由を添える） | `-32000` |
     | ウィンドウ未接続・用意の間にタスクの workspace が消えた・タブを起こせない | `-32000` |
@@ -165,8 +165,8 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 
 | 区分 | 対象動詞 | 振る舞い |
 |---|---|---|
-| 共通・許可 | `list_tabs`, `focus_tab`, `close_tab`, `open_file`, `open_diff` | 両形態を許可。`list_tabs` は `kind: "harness"`・`title`（`conversationTitle ?? ""`）・`cwd`（休眠中は選択再結合前の保存キャッシュ値）・`agentState: null`・`agentSessionId: null` を返す。`open_file` / `open_diff` のみ休眠ハーネスに対して検証前に読み取り専用で DB 正本 `cwd` を参照し（未発見・利用不可／破損時はキャッシュ `cwd`）、失敗時は無副作用、通過後に再結合・正本連収束を行ってから正本連のエディターを開く（`cwd` 省略の `spawn` / `spawn_agent` / `resume_agent` も休眠中は保存キャッシュ値を用いる） |
-| イベント待機 | `wait_for_event` | 種別を問わず `event.tabId` と値一致（ハーネスタブは `tab_closed` と `conversationTitle` 実変化時の `title` のみ発火） |
+| 共通・許可 | `list_tabs`, `focus_tab`, `close_tab`, `open_file`, `open_diff` | 両形態を許可。`list_tabs` は `kind: "harness"`・`title`（`conversationTitle ?? ""`）・`cwd`（休眠中は選択再結合前の保存キャッシュ値）・`agentState`（接続済みは投影状態語、未接続／休眠は `null`）・`agentSessionId: null` を返す。`open_file` / `open_diff` のみ休眠ハーネスに対して検証前に読み取り専用で DB 正本 `cwd` を参照し（未発見・利用不可／破損時はキャッシュ `cwd`）、失敗時は無副作用、通過後に再結合・正本連収束を行ってから正本連のエディターを開く（`cwd` 省略の `spawn` / `spawn_agent` / `resume_agent` も休眠中は保存キャッシュ値を用いる） |
+| イベント待機 | `wait_for_event` | 種別を問わず `event.tabId` と値一致（ハーネスタブは `agent_state`〔`sessionId` なし、膠着・親ターン失敗の固定文言 `message` は現在 UI 言語〕・`title`・`tab_closed` を発火し、`pwd` は発火しない） |
 | `caller` 部分適用 | `add_task`, `set_wait_condition` | 共通属性（`add_task` の既定 `workspace`、`set_wait_condition` の `directory = caller.cwd`〔休眠中は保存キャッシュ値〕）のみ採用し、端末セッション属性（`createdBy` / `conversation`）は付与しない |
 | 端末専用・明示拒否 | `get_tab_text`, `send_text`, `send_key`, `prompt_agent`, `report_agent`, `completion_accept` | `-32000 "tab is not a terminal"`（状態変更・通知・待機登録なし） |
 | 端末専用・無応答無視 | `completion_update`, `completion_end` | 無応答で破棄 |
@@ -178,7 +178,7 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 - `report_agent`: ① 制御キュー上で全引数の型検証（`-32602`）→ ② ウィンドウ接続確認（`-32000 "no window"`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数（`agent` / `state`）検証（`-32602`）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
 - `completion_accept`: ① 制御キュー上で全引数の型検証（`-32602`）→ ② タブ存在解決（`-32004`、ウィンドウ未接続時および `tabId` 欠落時を含む）→ ③ 端末本体要求（`-32000 "tab is not a terminal"`）
 
-`list_workspaces` の `tabCount` / `activated` は両形態を含め、`dormantAgentCount` は端末の休眠チケットのみ数える。`activate_workspace` は全タブ ID を返しつつ隠れハーネスタブは休眠を維持する。`start_task` の稼働中エージェント競合判定は端末タブの `agentState` を対象とする。
+`list_workspaces` の `tabCount` / `activated` / `dormantAgentCount` は両形態を含める。`activate_workspace` は全タブ ID を返しつつ隠れハーネスタブは休眠を維持する。`start_task` の稼働中エージェント競合判定は端末タブとハーネスタブ（起動中を含む）の双方を対象とし、ハーネス競合時は GUI 操作を案内して `-32602` で拒否する。`spawn_agent` / `start_task` の起動対象と既定解決は外部 CLI に限定し、`default-agent` が `"harness"` の場合は外部 CLI 先頭へフォールバックする。
 
 ## 境界
 

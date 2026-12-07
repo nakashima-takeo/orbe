@@ -1,12 +1,12 @@
 ---
 title: 設定パレット
-description: ⌘, で開く設定パレット。スコープ行＋root 設定行＋ドリルインのサブパレットで設定を編集し、ライブ反映する（`harness-adapter-command-*` 3 キーは非掲載で `orb config` / `control.sock` で編集）
-updated: 2026-12-07
+description: ⌘, で開く設定パレット。スコープ行＋root 設定行＋ドリルインのサブパレットで設定を編集し、ライブ反映する（`harness-default-agent` と `harness-adapter-command-*` は非掲載で `orb config` / `control.sock` で編集）
+updated: 2026-12-08
 ---
 
 # 設定パレット（⌘,）
 
-パレット 1 枚で設定を編集する面（`harness-adapter-command-{claude,codex,agy}` の 3 キーは設定パレット非掲載の例外とし、`orb config` / `control.sock` で編集する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）。Cmd+, で開く（既に開いていれば再フォーカスのみ）。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc / scrim タップで閉じ、閉じると見せているもの（全面ブラウザ、ブラウザに焦点があった右シート、または選んでいるタブ／ボード）へフォーカスが返る。
+パレット 1 枚で設定を編集する面（`harness-default-agent` および `harness-adapter-command-{claude,codex,agy}` の 4 キーは設定パレット非掲載の例外とし、`orb config` / `control.sock` で編集する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）。Cmd+, で開く（既に開いていれば再フォーカスのみ）。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc / scrim タップで閉じ、閉じると見せているもの（全面ブラウザ、ブラウザに焦点があった右シート、または選んでいるタブ／ボード）へフォーカスが返る。
 
 root 行は「スコープ行」と「設定行」の 2 種としてモデル化され、`←→`/`Enter`/`⌫` の意味は行 index ではなくこの種別と設定レジストリ（root 型は stepper / toggle / drillIn の 3 種）から駆動する——行の並びが変わってもキー操作の意味が壊れないため。
 
@@ -43,7 +43,7 @@ root 行は「スコープ行」と「設定行」の 2 種としてモデル化
 
 **タブタイトルのフォント（絞り込み入力欄あり）**: フォントサブと同じ filter 基盤で、**等幅制限なしの全インストール family** を列挙する。入力空のときだけ先頭に解除行。確定は gui.conf を経由せず、chrome のフォント解決器がタブタイトルの描画と幅計測の基底フォントを解決し直配信する（解決不能名は既定へ退避）。任意文字列は `orb config set tab-title-font-family` 経路が受理する（[control/api](../control/api.md)）。
 
-**デフォルトエージェント（入力欄なし）**: 編集中スコープで利用可能なコマンド（PATH 検出 ∪ そのスコープの実効カスタム起動コマンド・[agent/launch](../agent/launch.md#検出と利用可能集合)）を列挙する。`●`＋ハイライトは起動パレットと同一の解決規則が返すデフォルトに乗る。利用可能ゼロは情報行 1 つの空状態。gui.conf は経由せず、実起動（Cmd+Shift+C）はアクティブ WS の実効値を読むため即追従する。同じパレット内で起動コマンドを変更すると、デフォルトエージェント候補にも即反映される。
+**デフォルトエージェント（入力欄なし）**: 編集中スコープの GUI 起動候補（PATH 検出 ∪ そのスコープの実効カスタム起動コマンド、さらに末尾へ常設の `harness`〔表示名は現在 UI 言語に追従、保存値は `"harness"` 固定〕・[agent/launch](../agent/launch.md#検出と利用可能集合)）を列挙する。`●`＋ハイライトは起動パレットと同一の解決規則が返すデフォルトに乗る（root の現在値表示・workspace 上書き注記もローカライズ済み表示名を使う）。gui.conf は経由せず、実起動（Cmd+Shift+C）はアクティブ WS の実効値を読むため即追従する。同じパレット内で起動コマンドを変更すると、デフォルトエージェント候補にも即反映される。
 
 **エージェントの起動コマンド（セグメントタブ＋コマンド入力面）**: `claude` / `codex` / `agy` の 3 設定（`agent-command-claude` / `agent-command-codex` / `agent-command-agy`）を 1 つの編集画面で扱う。
 

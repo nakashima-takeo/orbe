@@ -1,7 +1,7 @@
 ---
 title: workspace
 description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに属さないタスクの居場所 Home とそのタスクの作業場、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # workspace
@@ -30,7 +30,7 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 - 新規 workspace の root path は、作成フォーム経由では入力パス（clone なら clone 先）。制御 API `create_workspace` で rootPath を省略したときはホームディレクトリ。作成フォームの初期値も同じホームディレクトリで、両者は 1 つの既定を読む——今いる場所はたいてい既存の workspace の中にあり、新しい workspace の起点としては中立なホームが適するため。起動時の default の root（ホーム）はこの既定とは別の決定で、片方を変えてももう片方は変わらない。
 - workspace の選択は「何も無い（空）／ボード／どのタブか」の 1 つの値（→ [board](../chrome/board.md)）。選んでいるタブを閉じると右隣（末尾なら左隣、2 枚以上の連の右端なら同じ連の左隣）へ移り、他のタブが閉じても選択は動かない。
 - アクティブ workspace の最後のタブを閉じても、その workspace はアクティブに残る——ボードを持てばボードを、持たなければ 0 タブの空状態を出す（単一・複数 workspace 問わず。ウィンドウは閉じない）。背景 workspace の最後のタブが閉じても 0 タブのまま残す。
-- パレットの詳細メニューからの削除は、アクティブ workspace なら最近使った他 workspace（MRU）を次のアクティブにし、背景 workspace なら現アクティブは不変。Home と最後の通常 workspace は消せない（下記）。
+- パレットの詳細メニューからの削除は、アクティブ workspace なら最近使った他 workspace（MRU）を次のアクティブにし、背景 workspace なら現アクティブは不変。Home と最後の通常 workspace は消せない（下記）。workspace 削除時は（配下にハーネスタブが存在しない workspace を含めて）当該 workspace ID に紐づくハーネス設定 DB の孤立行（役割割当・workspace 固有指示）も回収する（→ [persistence](persistence.md#ハーネス設定の-db)）。
 
 ## Home
 
