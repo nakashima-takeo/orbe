@@ -272,4 +272,90 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(wc.current.tabs.isEmpty)
   }
+
+  /// 未保存確認シートの「保存」前にタブ消滅・WS 削除不能化・終了確定が起きた場合、保存せず解放する。
+  func testConfirmDiscardSaveSkipsWhenTargetGoneOrTerminating() throws {
+    try repo.write("b.txt", "orig-b\n")
+    try repo.write("c.txt", "orig-c\n")
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "ws1", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
+      WorkspaceState(
+        name: "ws2", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    // 1. タブ先行消滅後の「保存」はディスクを書かず解放する。
+    let tab1 = wc.workspaces[0].tabs[0]
+    edit(try tab1.group.editor.open(repo.url("a.txt"), as: .pinned), "GONE-")
+    wc.closeTab(tab1, origin: .gesture)
+    let goneSheet = try XCTUnwrap(wc.window.attachedSheet)
+    wc.closeTab(tab1, origin: .controlAPI)
+    wc.window.endSheet(goneSheet, returnCode: .alertFirstButtonReturn)
+    XCTAssertFalse(wc.isConfirmingClose)
+    XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "one\n")
+
+    // 2. 最後の通常 WS 化（removalBlocker 発生）後の「保存」はディスクを書かず解放する。
+    let ws2 = wc.workspaces[1]
+    edit(try ws2.tabs[0].group.editor.open(repo.url("b.txt"), as: .pinned), "BLOCKED-")
+    wc.closeWorkspace(1, origin: .gesture)
+    let wsSheet = try XCTUnwrap(wc.window.attachedSheet)
+    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.window.endSheet(wsSheet, returnCode: .alertFirstButtonReturn)
+    XCTAssertFalse(wc.isConfirmingClose)
+    XCTAssertTrue(wc.workspaces.contains { $0 === ws2 })
+    XCTAssertEqual(try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "orig-b\n")
+
+    // 3. 終了確定後の「保存」はディスクを書かずタブを残し解放する。
+    let tab2 = ws2.tabs[0]
+    edit(try tab2.group.editor.open(repo.url("c.txt"), as: .pinned), "TERM-")
+    wc.closeTab(tab2, origin: .gesture)
+    let termSheet = try XCTUnwrap(wc.window.attachedSheet)
+    wc.beginTerminationGuard()
+    wc.window.endSheet(termSheet, returnCode: .alertFirstButtonReturn)
+    XCTAssertFalse(wc.isConfirmingClose)
+    XCTAssertEqual(ws2.tabs.count, 1)
+    XCTAssertEqual(try String(contentsOf: repo.url("c.txt"), encoding: .utf8), "orig-c\n")
+  }
+
+  /// 未保存確認シートの「保存」は、提示文書のうち現在も対象に属する未保存文書（積集合）のみ保存する。
+  func testConfirmDiscardSaveWritesOnlyIntersectionOfPresentedAndCurrentUnsaved() throws {
+    try repo.write("b.txt", "orig-b\n")
+    try repo.write("c.txt", "orig-c\n")
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    let tab = wc.current.tabs[0]
+    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    edit(docA, "CLOSED-")
+    edit(docB, "KEEP-")
+
+    wc.closeTab(tab, origin: .gesture)
+    let sheet = try XCTUnwrap(wc.window.attachedSheet)
+    // 待機中に docA を閉じて対象から外し、未提示の docC を新規に汚す。
+    tab.group.editor.close(docA)
+    let docC = try tab.group.editor.open(repo.url("c.txt"), as: .pinned)
+    edit(docC, "NEW-")
+
+    wc.window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    XCTAssertEqual(
+      try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "one\n",
+      "待機中に閉じた文書 A は保存されない")
+    XCTAssertEqual(
+      try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "KEEP-orig-b\n",
+      "提示済みかつ残存する文書 B のみ保存される")
+    XCTAssertEqual(
+      try String(contentsOf: repo.url("c.txt"), encoding: .utf8), "orig-c\n",
+      "未提示の新規未保存文書 C は巻き込んで保存されない")
+    let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "未提示文書 C の再確認シートが出る")
+    wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
+    XCTAssertTrue(wc.current.tabs.isEmpty)
+  }
 }
