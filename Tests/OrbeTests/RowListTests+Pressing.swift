@@ -135,6 +135,63 @@ extension RowListTests {
     }
   }
 
+  /// `revealVersion` を渡す列では、同じ版のまま選択を変えてもスクロールせず、版が進んだときだけ同一選択でも
+  /// 見える位置へ再スクロールする。大きさが付く前の版進行も大きさが付いた後に反映される。
+  func testRevealVersionSeparatesSelectionUpdatesFromScrolling() {
+    let hosted = host()
+    let list = hosted.list
+    hosted.rows.update(
+      rowsVersion: 0, selection: 50, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 50)
+    XCTAssertEqual(list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "初回の版で選択を見せる")
+
+    // 同じ revealVersion のまま画面外の選択へ変えても、selectedRow だけ変わりスクロールしない。
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 2, "選択自体は追従する")
+    XCTAssertEqual(list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "同じ版では送らない")
+
+    // 同じ選択のまま revealVersion を進めると、画面外の行 2 へ再スクロールする。
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 1, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 2 * rowHeight, accuracy: 0.5, "版進行で同一選択も再スクロール")
+
+    // 選択済みの行を画面外へ手動スクロールしても、同じ選択のまま版を進めれば再スクロールする。
+    scroll(hosted, by: 400)
+    XCTAssertGreaterThan(list.visibleRect.minY, 10 * rowHeight, "前提: 行 2 が画面外")
+    hosted.rows.update(
+      rowsVersion: 0, selection: 2, revealVersion: 2, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 2 * rowHeight, accuracy: 0.5, "手動スクロール後も版進行で戻る")
+
+    // 大きさが付く前の版進行は大きさが付いてから送られる。
+    let unsized = RowList(source: Source(), rowHeight: rowHeight)
+    unsized.update(rowsVersion: 0, selection: 50, revealVersion: 1, emoji: nil, wantsFocus: false)
+    unsized.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+    unsized.tile()
+    XCTAssertEqual(unsized.list.visibleRect.maxY, 51 * rowHeight, accuracy: 0.5, "大きさが付いてから送る")
+  }
+
+  /// `revealVersion` が変わらない選択更新（区分移り追従等）では連続操作の錨（一時の空き）を外さず、
+  /// `revealVersion` が進んだときにのみ送って一時の空きを閉じる。
+  func testRevealVersionKeepsAnchorGapUntilVersionAdvances() {
+    let hosted = hostWithABottomGap()
+    let list = hosted.list
+    // 初期の revealVersion: 0 だけ合わせ、その後同じ版で画面外の行 3 へ選択を変える。
+    hosted.rows.update(
+      rowsVersion: 1, selection: nil, revealVersion: 0, emoji: nil, wantsFocus: false)
+    hosted.rows.update(
+      rowsVersion: 1, selection: 3, revealVersion: 0, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.selectedRow, 3, "選択は移る")
+    XCTAssertEqual(list.visibleRect.minY, 120, "同じ版ではスクロールしない")
+    XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight + 20, "同じ版では錨の一時の空きを保つ")
+
+    // 版が進めば行 3 へ送り、一時の空きを外す。
+    hosted.rows.update(
+      rowsVersion: 1, selection: 3, revealVersion: 1, emoji: nil, wantsFocus: false)
+    XCTAssertEqual(list.visibleRect.minY, 3 * rowHeight, accuracy: 0.5, "版進行で行 3 へ送る")
+    XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight, "版進行で一時の空きを外す")
+  }
+
   /// 10 行の列を末尾まで送り、行 8 の部品を押した後に行が 1 つ減って、行 8（の位置に来た行）を押した高さに留めるため下に
   /// 20 の空きがある列。
   private func hostWithABottomGap() -> Hosted {

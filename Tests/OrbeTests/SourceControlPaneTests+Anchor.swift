@@ -37,21 +37,23 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// 「ステージ済み」の唯一の行の − を同じ位置で続けて押すと、1 回目で解除され、ポインタの下には区分の注記の行が来て、
-  /// 2 回目は何も起きない（続けて押すつもりの押下で、ほかの部品を押さない）。ポインタを枠の外へ動かせば、「変更」へ移った
-  /// 行の ＋ を普通に押せる。押下はアプリの配送の口から送り、窓の段の守りも本物と同じく通す。
-  func testPressingOnAfterTheLastStagedRowLandsOnTheNote() throws {
+  /// 「ステージ済み」2 行の末尾の − を同じ位置で続けて押すと、1 回目で解除されて「変更」見出しの「すべて破棄」
+  /// （`.discardAll`）が元の − の中心直下へ滑り込むが、押し続けの守りが 2 回目の押下を止めて誤破棄を防ぐ。
+  /// ポインタを枠の外へ動かしてから戻って押せば `.discardAll` が普通に効く。押下はアプリの配送の口から送り、
+  /// 窓の段の守りも本物と同じく通す。
+  func testPressingOnAfterUnstagingLastOfTwoStagedRowsBlocksSlidingDiscardAll() throws {
     let repo = try TempGitRepo()
-    try repo.write("x1.txt", "x\n")
-    try repo.write("x2.txt", "x\n")
-    XCTAssertTrue(repo.git(["add", "x1.txt"]).isSuccess)
+    try repo.write("a.txt", "edited\n")
+    try repo.write("s1.txt", "1\n")
+    try repo.write("s2.txt", "2\n")
+    XCTAssertTrue(repo.git(["add", "s1.txt", "s2.txt"]).isSuccess)
     let hosted = host(repo)
     placeOffscreen(hosted.window)
     let scm = hosted.scm
-    pumpMain(until: { scm.changes.staged.count == 1 && scm.changes.changes.count == 1 }, "両方の区分")
-    let staged = try row(hosted, .staged, "x1.txt")
-    pumpMain(until: { self.slot(staged, in: hosted.pane) != nil }, timeout: 3, "載っている列に行")
-    let slot = try XCTUnwrap(slot(staged, in: hosted.pane))
+    pumpMain(until: { scm.changes.staged.count == 2 && scm.changes.changes.count == 1 }, "両方の区分")
+    let lastStaged = try row(hosted, .staged, "s2.txt")
+    pumpMain(until: { self.slot(lastStaged, in: hosted.pane) != nil }, timeout: 3, "載っている列に行")
+    let slot = try XCTUnwrap(slot(lastStaged, in: hosted.pane))
     let list = try XCTUnwrap(slot.superview as? RowListView<ScmListSource>)
     let minus = try XCTUnwrap(slot.buttonRects().first { $0.0.control == .unstage }?.1)
     let spot = slot.convert(NSPoint(x: minus.midX, y: minus.midY), to: nil)
@@ -62,23 +64,26 @@ extension SourceControlPaneTests {
     press(at: spot)
     pumpMain(
       until: {
-        scm.control.operations.isEmpty && scm.changes.staged.isEmpty
-          && list.rowCount == scm.layout.items.count
-      }, timeout: 20, "解除して列を読み直す")
-    let under = list.convert(spot, from: nil)
-    XCTAssertEqual(
-      list.rect(ofRow: 2).contains(under) ? scm.layout.items[2] : nil, .note(.staged, .empty),
-      "前提: ポインタの下は「ステージ済み」の注記の行")
-    press(at: spot)
-    XCTAssertTrue(scm.control.operations.isEmpty, "注記の行の上の押下は何もしない")
+        scm.control.operations.isEmpty && scm.changes.staged.count == 1
+          && scm.changes.changes.count == 2 && list.rowCount == scm.layout.items.count
+      }, timeout: 20, "末尾行を解除して列を読み直す")
 
-    let came = try XCTUnwrap(self.slot(try row(hosted, .changes, "x1.txt"), in: hosted.pane))
-    let plus = try XCTUnwrap(came.buttonRects().first { $0.0.control == .stage }?.1)
-    let target = came.convert(NSPoint(x: plus.midX, y: plus.midY), to: nil)
-    NSApp.sendEvent(.mouse(.mouseMoved, at: target, in: hosted.window))
-    press(at: target)
-    pumpMain(
-      until: { scm.control.operations.isEmpty && scm.changes.staged.count == 1 }, timeout: 20,
-      "枠の外へ動いた後は普通にステージできる")
+    let changesRow = try XCTUnwrap(scm.layout.index[.section(.changes)])
+    let changesSlot = try XCTUnwrap(self.slot(changesRow, in: hosted.pane))
+    let discardAll = try XCTUnwrap(
+      changesSlot.buttonRects().first { $0.0.control == .discardAll }?.1)
+    let under = changesSlot.convert(spot, from: nil)
+    XCTAssertTrue(
+      discardAll.contains(under), "前提: 元の − の中心直下に「変更」見出しの .discardAll が滑り込む")
+
+    press(at: spot)
+    XCTAssertFalse(hosted.pane.confirm.isShown, "押し続けの守りが .discardAll の誤発火を止める")
+    XCTAssertTrue(scm.control.operations.isEmpty, "誤破棄の操作は始まらない")
+
+    let outside = NSPoint(x: spot.x - 80, y: spot.y)
+    NSApp.sendEvent(.mouse(.mouseMoved, at: outside, in: hosted.window))
+    NSApp.sendEvent(.mouse(.mouseMoved, at: spot, in: hosted.window))
+    press(at: spot)
+    XCTAssertTrue(hosted.pane.confirm.isShown, "枠外へ動かした後の押下では .discardAll が効く")
   }
 }

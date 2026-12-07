@@ -118,13 +118,23 @@ extension SourceControlPaneTests {
       until: { hosted.pane.shell.currentItem == .list(.allChanges) },
       "左列を閉じると上のバーに「すべての変更」が出る")
 
-    // 読める下限幅の参照: 「す…」単体の描画幅 + ▾ 装飾分より大きいこと。
-    let floorHost = NSHostingView(
-      rootView: Text("す…").font(Font.theme.editorItemButtonName).fixedSize())
-    let floorTextWidth = floorHost.fittingSize.width
-    XCTAssertGreaterThan(floorTextWidth, 12, "前提: 下限 1 字＋「…」の幅が測れる")
+    // 読める下限幅の参照: 現在の言語の実タイトル先頭 1 字＋「…」の幅 + 実トークン装飾幅（36pt）。
+    let language = hosted.pane.localization.language
+    let decoration =
+      Theme.Layout.editorItemButtonPadX * 2 + Theme.Layout.editorItemButtonGap
+      + Theme.Layout.editorItemButtonCaret
+    func floorWidth(of key: L10nKey) -> CGFloat {
+      let title = L10n.string(key, language)
+      let sample = title.count > 2 ? String(title.prefix(1)) + "…" : title
+      return NSHostingView(
+        rootView: Text(sample).font(Font.theme.editorItemButtonName).fixedSize()
+      ).fittingSize.width
+    }
+    let allChangesFloor = floorWidth(of: .editorScmAllChanges)
+    let stagedFloor = floorWidth(of: .editorScmListTitleStaged)
+    XCTAssertGreaterThan(allChangesFloor, 10, "前提: 下限 1 字＋「…」の幅が測れる")
 
-    // 狭い窓幅（ブランチ札等を落とさせる幅）にしても、項目ボタンは「す…」を含めた幅を下回らない。
+    // 狭い窓幅（ブランチ札等を落とさせる幅）にしても、項目ボタンは先頭 1 字＋「…」と装飾幅を下回らない。
     let narrowWidth: CGFloat = 280
     hosted.window.setContentSize(NSSize(width: narrowWidth, height: 400))
     hosted.pane.frame = NSRect(x: 0, y: 0, width: narrowWidth, height: 400)
@@ -132,10 +142,9 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { (hosted.pane.itemButtonFrame?.width ?? 0) > 0 }, "項目ボタンの枠が測れる")
     let allChangesWidth = try XCTUnwrap(hosted.pane.itemButtonFrame).width
-    // ▾（10pt）＋余白（14pt）＋文字下限幅（floorTextWidth）が確保される。
     XCTAssertGreaterThanOrEqual(
-      allChangesWidth, floorTextWidth + 20,
-      "狭幅でも「すべての変更」ボタンが 0 字（▾ のみ）へ潰れず読める下限幅を保つ")
+      allChangesWidth, allChangesFloor + decoration - 0.5,
+      "狭幅でも「すべての変更」ボタンが「…」のみへ潰れず読める下限幅を保つ")
 
     // 区分一覧へ切り替えても同じく読める下限幅を保つ。
     hosted.scm.click(
@@ -147,7 +156,8 @@ extension SourceControlPaneTests {
     nextTurn()
     let stagedWidth = try XCTUnwrap(hosted.pane.itemButtonFrame).width
     XCTAssertGreaterThanOrEqual(
-      stagedWidth, floorTextWidth + 20, "狭幅でも区分一覧ボタンが読める下限幅を保つ")
+      stagedWidth, stagedFloor + decoration - 0.5,
+      "狭幅でも区分一覧ボタンが読める下限幅を保つ")
   }
 
   /// status 再構築中（`changesArePending == true`）に帯「すべて表示」・⌘P 親行（`openScmList`）・
