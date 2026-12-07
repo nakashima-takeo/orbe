@@ -288,3 +288,72 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
       workspaceRoleAssignments: [:])
   }
 }
+
+extension HarnessCatalogResolverTests {
+  /// `skippedRepository*` の未読込候補は `full` 一覧へ漏出せず、
+  /// `contentIncomplete` と解決用 `incomplete` を分離したまま `.untrustedRepositoryEntry` で保留する。
+  func testSkippedRepositoryEntriesStayOutOfFullViewAndKeepContentIncompleteSeparate() {
+    let input = HarnessRawCatalogInput(
+      repositoryTarget: Self.repoTarget,
+      userSkills: [
+        rawSkill("s-both", source: .user, digest: nil),
+        rawSkill("s-user-only", source: .user, digest: nil),
+      ],
+      userRoles: [
+        rawRole("u-caller", source: .user, skills: ["s-skip"], roles: ["r-skip"])
+      ],
+      repositoryRoles: [
+        rawRole(
+          "r-caller", source: .repository,
+          skills: ["s-skip", "s-user-only"], roles: ["r-skip"], digest: Self.d1)
+      ],
+      skippedRepositorySkills: ["s-skip", "s-both"],
+      skippedRepositoryRoles: ["r-skip"],
+      repositorySkillsContentIncomplete: true,
+      repositoryRolesContentIncomplete: true)
+    let cfg = config(trust: [.init(kind: .role, name: "r-caller", digest: Self.d1)])
+    let catalog = HarnessCatalogResolver.resolve(input: input, config: cfg)
+    let runtimeOnly = HarnessCatalogResolver.resolveRuntime(input: input, config: cfg)
+
+    XCTAssertEqual(catalog.runtime, runtimeOnly)
+    XCTAssertTrue(catalog.full.repositorySkillsIncomplete)
+    XCTAssertTrue(catalog.full.repositoryRolesIncomplete)
+    XCTAssertEqual(
+      catalog.full.skills.map(\.identity),
+      [
+        .init(name: "s-both", source: .user),
+        .init(name: "s-user-only", source: .user),
+      ])
+    XCTAssertEqual(
+      catalog.full.skills.first { $0.name == "s-both" }?.overrideStatus, .protectedFromCandidate)
+    XCTAssertFalse(catalog.full.roles.contains { $0.name == "r-skip" })
+
+    let fullRepoCaller = catalog.full.roles.first { $0.name == "r-caller" }
+    XCTAssertEqual(fullRepoCaller?.validity, .valid)
+    XCTAssertEqual(fullRepoCaller?.resolvedSkills, [.init(name: "s-user-only", source: .user)])
+    XCTAssertEqual(
+      fullRepoCaller?.heldSkills, [.init(name: "s-skip", reason: .untrustedRepositoryEntry)])
+    XCTAssertEqual(
+      fullRepoCaller?.heldRoles, [.init(name: "r-skip", reason: .untrustedRepositoryEntry)])
+    let fullUserCaller = catalog.full.roles.first { $0.name == "u-caller" }
+    XCTAssertEqual(fullUserCaller?.validity, .valid)
+    XCTAssertEqual(
+      fullUserCaller?.heldSkills, [.init(name: "s-skip", reason: .untrustedRepositoryEntry)])
+    XCTAssertEqual(
+      fullUserCaller?.heldRoles, [.init(name: "r-skip", reason: .untrustedRepositoryEntry)])
+
+    let unavail = HarnessConfigSnapshot.unavailable(reason: "locked")
+    let unavailCatalog = HarnessCatalogResolver.resolve(input: input, config: unavail)
+    XCTAssertEqual(
+      unavailCatalog.runtime, HarnessCatalogResolver.resolveRuntime(input: input, config: unavail))
+    XCTAssertEqual(
+      unavailCatalog.runtime.resolveSkill(name: "s-skip", callerRole: nil),
+      .unavailable(
+        reason: "リポジトリ層のスキル「s-skip」は設定データベースが利用不可のため未信頼扱いです。"))
+    XCTAssertEqual(
+      unavailCatalog.runtime.resolveRoleForResume(
+        .init(name: "r-skip", source: .repository), callerRole: nil),
+      .unavailable(
+        reason: "リポジトリ層の役割「r-skip」は設定データベースが利用不可のため未信頼扱いです。"))
+  }
+}

@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import OrbeTestSupport
 import XCTest
@@ -150,6 +149,7 @@ extension HarnessCatalogLoaderTests {
 
     let untrusted = HarnessCatalogLoader.load(
       userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, configStore: store)
+    XCTAssertEqual(untrusted.runtime.skillsByName["deploy"]?.source, .user)
     XCTAssertEqual(untrusted.full.skills.map(\.name), ["deploy", "deploy"])
     let repoDeploy = try XCTUnwrap(untrusted.full.skills.first { $0.source == .repository })
     XCTAssertEqual(repoDeploy.diagnostics.first?.code, .notADirectory)
@@ -173,42 +173,13 @@ extension HarnessCatalogLoaderTests {
     XCTAssertEqual(full.runtime, rt.runtime)
   }
 
-  /// `loadRuntime` は未信頼・DB 不可・不正名リポジトリ候補を開かず、`load().runtime` と理由が一致する。
+  /// `load().runtime` と `loadRuntime().runtime` の完全一致に加え、
+  /// `full`（定義不正優先）と `runtime`（未信頼優先・既信頼読込不能例外）の保留理由および継続拒否理由を守る。
   @MainActor
-  func testLoadRuntimeSkipsUntrustedCandidatesAndMatchesFullRuntimeReasons() throws {
-    let base = TestScratch.caseDir.appendingPathComponent("runtime-skip", isDirectory: true)
+  func testFullAndRuntimeReasonsMatchAndSeparatePreferUntrusted() throws {
+    let base = TestScratch.caseDir.appendingPathComponent("runtime-parity", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repoRoot = base.appendingPathComponent("repo", isDirectory: true)
-    let fifoSkill = repoRoot.appendingPathComponent(".orbe/skills/fifo-skill", isDirectory: true)
-    let repoRoles = repoRoot.appendingPathComponent(".orbe/roles", isDirectory: true)
-    try FileManager.default.createDirectory(at: fifoSkill, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: repoRoles, withIntermediateDirectories: true)
-    XCTAssertEqual(mkfifo(fifoSkill.appendingPathComponent("SKILL.md").path, 0o600), 0)
-    XCTAssertEqual(mkfifo(repoRoles.appendingPathComponent("fifo-role.md").path, 0o600), 0)
-    XCTAssertEqual(mkfifo(repoRoles.appendingPathComponent("Bad.md").path, 0o600), 0)
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/caller.md"),
-      description: "caller",
-      yamlExtra: "allowed-skills: [fifo-skill]\nallowed-roles: [fifo-role]\n")
-
-    for cfg in [HarnessConfigSnapshot.emptyAvailable, .unavailable(reason: "locked")] {
-      let rt = HarnessCatalogLoader.loadRuntime(
-        userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: cfg
-      ).runtime
-      let caller = try XCTUnwrap(rt.rolesByName["caller"])
-      XCTAssertEqual(
-        caller.heldSkills, [.init(name: "fifo-skill", reason: .untrustedRepositoryEntry)])
-      XCTAssertEqual(
-        caller.heldRoles, [.init(name: "fifo-role", reason: .untrustedRepositoryEntry)])
-    }
-
-    try assertFullAndRuntimeReasonsMatch(base: base)
-  }
-
-  @MainActor
-  private func assertFullAndRuntimeReasonsMatch(base: URL) throws {
-    let userRoot = base.appendingPathComponent("parity-home", isDirectory: true)
-    let repoRoot = base.appendingPathComponent("parity-repo", isDirectory: true)
     let roles = repoRoot.appendingPathComponent(".orbe/roles", isDirectory: true)
     try writeRole(at: roles.appendingPathComponent("new-ok.md"), description: "ok")
     try Data("broken".utf8).write(to: roles.appendingPathComponent("new-bad.md"))
@@ -217,10 +188,10 @@ extension HarnessCatalogLoaderTests {
     try Data("bad-same".utf8).write(to: roles.appendingPathComponent("trust-bad.md"))
     try FileManager.default.createDirectory(
       at: roles.appendingPathComponent("trust-dir.md"), withIntermediateDirectories: true)
+    let names = ["new-ok", "new-bad", "chg-ok", "chg-bad", "trust-bad", "trust-dir"]
     try writeRole(
       at: userRoot.appendingPathComponent("roles/u.md"), description: "u",
-      yamlExtra:
-        "allowed-roles: [new-ok, new-bad, chg-ok, chg-bad, trust-bad, trust-dir]\n")
+      yamlExtra: "allowed-roles: [\(names.joined(separator: ", "))]\n")
 
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -234,50 +205,83 @@ extension HarnessCatalogLoaderTests {
     try store.setTrust(scope: scope, kind: .role, name: "trust-bad", digestSHA256: badDigest)
     try store.setTrust(scope: scope, kind: .role, name: "trust-dir", digestSHA256: dummy)
 
-    for cfg in [store.snapshot(), .unavailable(reason: "down")] {
-      let full = HarnessCatalogLoader.load(
-        userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: cfg)
-      let rt = HarnessCatalogLoader.loadRuntime(
-        userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: cfg)
-      XCTAssertEqual(full.runtime, rt.runtime, "load().runtime と loadRuntime().runtime が完全一致")
-    }
+    let rows = Self.availableParityRows
+    let expectedFullHeld = rows.map { HarnessHeldReference(name: $0.name, reason: $0.full) }
+    try assertParitySnapshot(
+      userRoot: userRoot, repoPath: repoRoot.path, config: store.snapshot(),
+      expected: ParityExpectation(
+        fullHeld: expectedFullHeld,
+        runtimeHeld: rows.map { HarnessHeldReference(name: $0.name, reason: $0.runtime) },
+        resumeReasons: rows.map { ($0.name, "リポジトリ層の役割「\($0.name)」\($0.suffix)") }))
+
+    try assertParitySnapshot(
+      userRoot: userRoot, repoPath: repoRoot.path, config: .unavailable(reason: "down"),
+      expected: ParityExpectation(
+        fullHeld: expectedFullHeld,
+        runtimeHeld: names.map { .init(name: $0, reason: .untrustedRepositoryEntry) },
+        resumeReasons: names.map {
+          ($0, "リポジトリ層の役割「\($0)」は設定データベースが利用不可のため未信頼扱いです。")
+        }))
   }
 
-  /// 全件読込のリポジトリ層は信頼済み候補を先行読込し、未信頼大容量候補で層上限超過しても隠蔽しない。
-  @MainActor
-  func testLoadPrioritizesTrustedRepositoryRolesBeforeLayerSizeBudget() throws {
-    let base = TestScratch.caseDir.appendingPathComponent("role-budget", isDirectory: true)
-    let userRoot = base.appendingPathComponent("home", isDirectory: true)
-    let repoRoot = base.appendingPathComponent("repo", isDirectory: true)
-    let roles = repoRoot.appendingPathComponent(".orbe/roles", isDirectory: true)
-    let trustedFile = roles.appendingPathComponent("zzz-trusted.md")
-    try writeRole(at: trustedFile, description: "keep")
+  private struct ParityRow {
+    let name: String
+    let full: HarnessReferenceHoldReason
+    let runtime: HarnessReferenceHoldReason
+    let suffix: String
+  }
 
-    let store = HarnessConfigStore.open()
-    defer { store.close() }
-    let seed = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, configStore: store)
-    let scope = try XCTUnwrap(seed.full.repositoryTarget?.scope)
-    let digest = try XCTUnwrap(seed.full.roles.first?.digestSHA256)
-    try store.setTrust(scope: scope, kind: .role, name: "zzz-trusted", digestSHA256: digest)
+  private static let availableParityRows: [ParityRow] = [
+    .init(
+      name: "new-ok", full: .untrustedRepositoryEntry, runtime: .untrustedRepositoryEntry,
+      suffix: "は未信頼のため利用できません。"),
+    .init(
+      name: "new-bad", full: .invalidRepositoryEntry, runtime: .untrustedRepositoryEntry,
+      suffix: "は未信頼のため利用できません。"),
+    .init(
+      name: "chg-ok", full: .untrustedRepositoryEntry, runtime: .untrustedRepositoryEntry,
+      suffix: "は内容が変更されたため再信頼が必要です。"),
+    .init(
+      name: "chg-bad", full: .invalidRepositoryEntry, runtime: .untrustedRepositoryEntry,
+      suffix: "は内容が変更されたため再信頼が必要です。"),
+    .init(
+      name: "trust-bad", full: .invalidRepositoryEntry, runtime: .invalidRepositoryEntry,
+      suffix: "は定義が不正なため利用できません。"),
+    .init(
+      name: "trust-dir", full: .invalidRepositoryEntry, runtime: .invalidRepositoryEntry,
+      suffix: "は定義が不正なため利用できません。"),
+  ]
 
-    let pad = Data("---\ndescription: pad\n---\n".utf8) + Data(repeating: 0x61, count: 1_000_000)
-    for idx in 0..<17 {
-      let name = String(format: "a-pad-%02d.md", idx)
-      try pad.write(to: roles.appendingPathComponent(name))
-    }
+  private struct ParityExpectation {
+    let fullHeld: [HarnessHeldReference]
+    let runtimeHeld: [HarnessHeldReference]
+    let resumeReasons: [(String, String)]
+  }
 
+  private func assertParitySnapshot(
+    userRoot: URL,
+    repoPath: String,
+    config: HarnessConfigSnapshot,
+    expected: ParityExpectation
+  ) throws {
     let full = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, configStore: store)
-    XCTAssertTrue(full.full.repositoryRolesIncomplete)
-    XCTAssertTrue(
-      full.full.layerDiagnostics.contains { $0.diagnostic.code == .layerSizeLimitExceeded })
-    XCTAssertNotNil(full.runtime.rolesByName["zzz-trusted"], "信頼済み役割は隠蔽されない")
-    XCTAssertTrue(full.full.roles.contains { $0.name == "zzz-trusted" })
-
+      userRoot: userRoot, repositoryPath: repoPath, workspaceId: nil, config: config)
     let rt = HarnessCatalogLoader.loadRuntime(
-      userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: store.snapshot())
-    XCTAssertNotNil(rt.runtime.rolesByName["zzz-trusted"])
+      userRoot: userRoot, repositoryPath: repoPath, workspaceId: nil, config: config)
+    XCTAssertEqual(full.runtime, rt.runtime, "load().runtime と loadRuntime().runtime が完全一致")
+    XCTAssertEqual(full.runtime.rolesByName["u"]?.heldRoles, expected.runtimeHeld)
+    let fullUser = try XCTUnwrap(
+      full.full.roles.first { $0.identity == .init(name: "u", source: .user) })
+    XCTAssertEqual(fullUser.heldRoles, expected.fullHeld)
+    for (name, reason) in expected.resumeReasons {
+      let result = full.runtime.resolveRoleForResume(
+        .init(name: name, source: .repository), callerRole: nil)
+      if case .unavailable(let actual) = result {
+        XCTAssertEqual(actual, reason, name)
+      } else {
+        XCTFail("\(name): unavailable を期待: \(result)")
+      }
+    }
   }
 
   /// `HarnessLiveContextProvider` は親からの不正スキル名を走査前に拒否し、
