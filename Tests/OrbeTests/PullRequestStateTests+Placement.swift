@@ -55,6 +55,35 @@ extension PullRequestStateTests {
     }
   }
 
+  /// ファイルごとの未解決スレッド数は、置けない未解決スレッドも含めてパス別に数え、解決済みと 0 件のファイルは含めない。
+  func testUnresolvedCountsGroupUnresolvedThreadsPerFileIncludingUnplaceable() {
+    let make = { (id: String, path: String, line: Int?, resolved: Bool) in
+      GitHubPullRequestReview.Thread(
+        id: id, path: path, lines: line.map { .at(.new, $0) }, isResolved: resolved,
+        canReply: true, canResolve: !resolved, canUnresolve: resolved,
+        comments: [
+          .init(
+            id: "\(id)-1", author: "me", body: "本文", createdAt: Date(timeIntervalSince1970: 0),
+            isPending: false)
+        ])
+    }
+    let review = GitHubPullRequestReview(
+      viewerIsAuthor: false, headCommit: "h", pendingReview: nil,
+      threads: [
+        make("A1", "a.swift", 10, false),
+        make("A2", "a.swift", nil, false),
+        make("A3", "a.swift", 20, true),
+        make("B1", "b.swift", 5, false),
+        make("C1", "c.swift", 1, true),
+      ])
+    let ends = PullRequestState.DiffEnds(mergeBase: "b", head: "h", renames: [:])
+    let placements = PullRequestState.Placements(
+      PullRequestState.PlacementInputs(
+        review: review, head: "h", ends: .ready(ends, isCurrent: true), files: .empty,
+        readsStopped: false), previous: .empty)
+    XCTAssertEqual(placements.unresolvedCounts, ["a.swift": 2, "b.swift": 1])
+  }
+
   /// 両端の様子 1 つと、そのときに導く値。
   private struct Case {
     let name: String

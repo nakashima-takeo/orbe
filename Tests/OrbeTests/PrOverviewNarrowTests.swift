@@ -6,12 +6,11 @@ import XCTest
 @testable import Orbe
 
 /// PR の概要の絵は、本体（エディターの右の、一覧を出す領域）がどれほど狭くても区分の幅で組み、1 行に収まらない行は、
-/// 区分の右端（ページの右の余白の手前）で切れる。ブランチの名前は中ほどを省き、それでも入らなければ、手元とのずれを
-/// 次の行へ送る。
+/// 区分の右端（ページの右の余白の手前）で切れる。同じ行に並ぶ部品どうしは重ならない。ブランチの名前は中ほどを省き、
+/// それでも入らなければ、手元とのずれを次の行へ送って折り返す。状態の表は狭ければ詳細が先に縮む。
 ///
-/// 壊れると何が起きるか。頭の行・ブランチの行・状態の表・未解決のスレッドのどれかの部品が区分の右端を越え、ページの右の
-/// 余白や本体の外へ描かれる（状態の表とスレッドの行は、地の外へ字やボタンがはみ出す）。ずれの文が次の行へ送られず、
-/// ブランチの札が読めない幅まで潰れる。
+/// 壊れると何が起きるか。頭の行・ブランチの行・説明・状態の表・未解決のスレッドのどれかの部品が区分の右端を越える・
+/// 見出しの注記やスレッドの本文が右端のボタンに重なる。ずれの文が次の行へ送られず、ブランチの札が読めない幅まで潰れる。
 @MainActor
 final class PrOverviewNarrowTests: OrbeTestCase {
   private let value = PrOverviewValue(
@@ -19,7 +18,7 @@ final class PrOverviewNarrowTests: OrbeTestCase {
       number: 131, title: "エージェントのフックの登録と通知の経路を整理し、届いた順に配る", author: "mio",
       commitCount: 3, additions: 312, deletions: 148, isDraft: false,
       headRef: "feature/agent-hooks-registry-and-emit-buffer", baseRef: "release/2026-12-main",
-      drift: .diverged(ahead: 2, behind: 1), descriptionOpen: false),
+      drift: .diverged(ahead: 2, behind: 1), descriptionOpen: true),
     status: PrOverviewValue.Status(
       results: try? PrFixtureResults(head: { "head" }).read().get(), failed: false, checksOpen: true
     ),
@@ -37,51 +36,160 @@ final class PrOverviewNarrowTests: OrbeTestCase {
       ], resolved: 4, now: Date(timeIntervalSince1970: 600)),
     language: .ja)
 
-  func testEveryPartStaysInsideTheSectionWidth() throws {
+  /// どの幅でも、説明を含む全区分の部品が区分の右端を越えず、スレッド行の本文と「表示」・見出しと注記も重ならない。
+  func testEveryPartStaysInsideTheSectionWidthWithoutOverlap() throws {
     XCTAssertNotNil(value.status.results, "前提: 結果がある")
+    let bodySource = "概要の長い説明文。リンク [詳細](https://example.com) と `inline_code` を含む段落。"
     for width in [1100, 480, 320, 120] as [CGFloat] {
       let content = PrOverviewPicture.contentWidth(width)
-      let sections = [
-        PrOverviewPicture.head(value.head, hovered: nil, width: content, language: .ja),
-        PrOverviewPicture.status(value.status, hovered: nil, width: content, language: .ja),
-        try PrOverviewPicture.threads(
-          XCTUnwrap(value.threads), hovered: nil, width: content, language: .ja),
-      ]
-      for section in sections {
-        for element in section.layer.elements {
+      let body = PrCommentBody.make(
+        bodySource, comment: PrOverviewPicture.descriptionID, suggestion: nil, width: content)
+      let head = PrOverviewPicture.head(value.head, hovered: nil, width: content, language: .ja)
+      let status = PrOverviewPicture.status(
+        value.status, hovered: nil, width: content, language: .ja)
+      let threads = try PrOverviewPicture.threads(
+        XCTUnwrap(value.threads), hovered: nil, width: content, language: .ja)
+      let picture = PrOverviewPicture.compose(
+        head: head, description: .init(layer: body.layer, height: body.height), status: status,
+        threads: threads)
+      let rightLimit = Theme.Layout.editorPrOverviewLeading + content + 0.5
+      for (origin, layer) in picture.layers {
+        for element in layer.elements {
           XCTAssertLessThanOrEqual(
-            Self.right(of: element), content + 0.5, "本体の幅 \(width): 区分の右端を越える部品がある")
+            origin.x + Self.right(of: element), rightLimit, "本体の幅 \(width): 区分の右端を越える部品がある")
         }
-        for text in section.layer.texts {
-          for line in text.typeset.lines {
+        for text in layer.texts {
+          for (line, lineOrigin) in zip(text.typeset.lines, text.origins) {
             XCTAssertLessThanOrEqual(
-              line.width, content + 0.5, "本体の幅 \(width): 題（選べる文）の行が区分の右端を越える")
+              origin.x + lineOrigin.x + line.width, rightLimit,
+              "本体の幅 \(width): 選べる文の行が区分の右端を越える")
           }
         }
+      }
+      assertThreadRowsDoNotOverlapShowButton(threads, width: width)
+      assertSectionTitleAndNoteDoNotOverlap(threads, width: width)
+    }
+  }
+
+  /// ブランチの行は、広ければ省略なし 1 行、中間幅では名前を中ほどで省いて 1 行を維持し、さらに狭ければ下限を下回らずに
+  /// ずれを次の行へ送り、極狭幅ではずれの文を折り返して全文を保つ。
+  func testNarrowBranchLineTruncatesNamesThenMovesAndWrapsDrift() {
+    let head = PrOverviewValue.Head(
+      number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
+      isDraft: false, headRef: "feature/agent-hooks-registry-and-buffer",
+      baseRef: "release/2026-main", drift: .inSync, descriptionOpen: false)
+    let wide = PrOverviewPicture.head(
+      head, hovered: nil, width: PrOverviewPicture.contentWidth(1100), language: .ja)
+    let mid = PrOverviewPicture.head(
+      head, hovered: nil, width: PrOverviewPicture.contentWidth(620), language: .ja)
+    let narrow = PrOverviewPicture.head(
+      head, hovered: nil, width: PrOverviewPicture.contentWidth(440), language: .ja)
+    let wideTexts = Self.texts(in: wide)
+    let midTexts = Self.texts(in: mid)
+    let narrowTexts = Self.texts(in: narrow)
+
+    XCTAssertTrue(wideTexts.contains(head.headRef), "広ければ名前は省かない")
+    XCTAssertEqual(mid.height, wide.height, accuracy: 0.5, "中間幅では中略だけで 1 行を保つ")
+    XCTAssertTrue(
+      midTexts.contains { $0.hasPrefix("feat") && $0.contains("…") }, "中間幅では名前の中ほどを省く")
+    XCTAssertGreaterThan(narrow.height, wide.height, "狭ければずれの文を次の行へ送る")
+    let floor = ReadableName.floor(head.headRef, prefix: Theme.Layout.editorBarChipReadablePrefix)
+    XCTAssertTrue(
+      narrowTexts.contains { $0.hasPrefix(String(floor.dropLast())) && $0.contains("…") },
+      "名前は読める下限（先頭 4 字＋…）を下回らない")
+
+    let diverged = PrOverviewValue.Head(
+      number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
+      isDraft: false, headRef: head.headRef, baseRef: head.baseRef,
+      drift: .diverged(ahead: 2, behind: 1), descriptionOpen: false)
+    let twoLine = PrOverviewPicture.head(
+      diverged, hovered: nil, width: PrOverviewPicture.contentWidth(480), language: .ja)
+    let wrapped = PrOverviewPicture.head(
+      diverged, hovered: nil, width: PrOverviewPicture.contentWidth(200), language: .ja)
+    XCTAssertGreaterThan(wrapped.height, twoLine.height, "極狭幅ではずれの文が折り返される")
+    let drift = PrPanelText.drift(.diverged(ahead: 2, behind: 1), LocalizationStore(language: .ja))
+    let joined = Self.texts(in: wrapped).joined()
+    XCTAssertTrue(drift.allSatisfy { joined.contains($0) }, "折り返したずれの文は欠けずに全文が残る")
+  }
+
+  /// 状態の表が狭いときは詳細が先に縮み、チェック行の「折りたたむ」ボタンは右端に残って重ならない。
+  func testStatusTableShrinksDetailBeforeButtonsAtNarrowWidths() throws {
+    let narrowWidth = PrOverviewPicture.contentWidth(540)
+    let section = PrOverviewPicture.status(
+      value.status, hovered: nil, width: narrowWidth, language: .ja)
+    let buttons = section.layer.elements.compactMap { element -> (PrOverviewControl, CGRect)? in
+      guard case .button(let button) = element,
+        let control = button.id.base as? PrOverviewControl
+      else { return nil }
+      return (control, button.frame)
+    }
+    let checksButton = try XCTUnwrap(buttons.first { $0.0 == .checks }?.1, "チェック一覧開閉ボタンは残る")
+    let checksLabel = L10n.string(.editorPrCollapseChecks, .ja)
+    let logLabel = L10n.string(.editorPrViewLog, .ja)
+    for element in section.layer.elements {
+      guard case .text(let line) = element else { continue }
+      let string = line.runs.map(\.string).joined()
+      guard string != checksLabel, string != logLabel else { continue }
+      let rect = CGRect(
+        x: line.origin.x, y: line.origin.y - 6, width: ZoneTextLayout.width(line.runs), height: 1)
+      XCTAssertFalse(
+        rect.intersects(checksButton), "狭幅の状態表で「\(string)」がチェック開閉ボタンに重なる")
+    }
+  }
+
+  /// スレッド行の本文・場所の字が右端の「表示」ボタンに重ならない。
+  private func assertThreadRowsDoNotOverlapShowButton(
+    _ section: PrOverviewPicture.Section, width: CGFloat
+  ) {
+    let showLabel = L10n.string(.editorPrShowThread, .ja)
+    let showButtons = section.layer.elements.compactMap { element -> CGRect? in
+      guard case .button(let button) = element, case .show? = button.id.base as? PrOverviewControl
+      else { return nil }
+      return button.frame
+    }
+    for button in showButtons {
+      for element in section.layer.elements {
+        guard case .text(let line) = element else { continue }
+        let string = line.runs.map(\.string).joined()
+        guard string != showLabel else { continue }
+        let hitsRow = button.minY - 12 <= line.origin.y && line.origin.y <= button.maxY + 12
+        guard hitsRow else { continue }
+        let maxX = line.origin.x + ZoneTextLayout.width(line.runs)
+        XCTAssertLessThanOrEqual(
+          maxX, button.minX + 0.5, "本体の幅 \(width): 「\(string)」が表示ボタンに重なる")
       }
     }
   }
 
-  /// 広ければブランチの行は 1 行、狭ければブランチの名前を中ほどで省き、ずれの文を次の行へ送る。
-  func testNarrowBranchLineTruncatesNamesThenMovesTheDriftDown() {
-    let head = PrOverviewValue.Head(
-      number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
-      isDraft: false, headRef: value.head.headRef, baseRef: value.head.baseRef, drift: .inSync,
-      descriptionOpen: false)
-    let wide = PrOverviewPicture.head(
-      head, hovered: nil, width: PrOverviewPicture.contentWidth(1100), language: .ja)
-    let narrow = PrOverviewPicture.head(
-      head, hovered: nil, width: PrOverviewPicture.contentWidth(480), language: .ja)
-    let texts = { (section: PrOverviewPicture.Section) in
-      section.layer.elements.compactMap { element -> String? in
-        guard case .text(let line) = element else { return nil }
-        return line.runs.map(\.string).joined()
-      }
+  /// 区分の見出し（左）と右端の注記（「解決済み N」）が重ならない。
+  private func assertSectionTitleAndNoteDoNotOverlap(
+    _ section: PrOverviewPicture.Section, width: CGFloat
+  ) {
+    struct Span {
+      let text: String
+      let minX: CGFloat
+      let maxX: CGFloat
     }
-    XCTAssertTrue(texts(wide).contains(value.head.headRef), "広ければ名前は省かない")
-    XCTAssertGreaterThan(narrow.height, wide.height, "狭ければずれの文を次の行へ送る")
-    XCTAssertTrue(
-      texts(narrow).contains { $0.hasPrefix("feat") && $0.contains("…") }, "狭ければ名前の中ほどを省く")
+    let resolvedNote = L10n.format(.editorPrResolvedThreads, .ja, 4)
+    let headingLines = section.layer.elements.compactMap { element -> Span? in
+      guard case .text(let line) = element, line.origin.y < Theme.Layout.editorPrSectionTop + 26
+      else { return nil }
+      let string = line.runs.map(\.string).joined()
+      return Span(
+        text: string, minX: line.origin.x, maxX: line.origin.x + ZoneTextLayout.width(line.runs))
+    }
+    guard let note = headingLines.first(where: { $0.text == resolvedNote }) else { return }
+    for item in headingLines where item.text != resolvedNote {
+      XCTAssertLessThanOrEqual(
+        item.maxX, note.minX + 0.5, "本体の幅 \(width): 見出し「\(item.text)」が右端注記に重なる")
+    }
+  }
+
+  private static func texts(in section: PrOverviewPicture.Section) -> [String] {
+    section.layer.elements.compactMap { element in
+      guard case .text(let line) = element else { return nil }
+      return line.runs.map(\.string).joined()
+    }
   }
 
   /// 要素の右端（字は組んだ幅で）。
