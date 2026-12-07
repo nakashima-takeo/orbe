@@ -90,6 +90,8 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
+  var closingConnection: HarnessACPConnection?
+  var closingMCPServer: HarnessMCPServer?
   var connectionToken: UInt64 = 0
   var connectTask: Task<HarnessACPConnection, Error>?
   var pumpTask: Task<Void, Never>?
@@ -317,12 +319,28 @@ final class HarnessSession {
 }
 
 extension HarnessSession {
+  func closeConnection(_ conn: HarnessACPConnection, server: HarnessMCPServer?) async {
+    closingConnection = conn
+    closingMCPServer = server
+    defer {
+      if closingConnection === conn { closingConnection = nil }
+      if closingMCPServer === server { closingMCPServer = nil }
+    }
+    await conn.close()
+    server?.close()
+  }
+
   func signalImmediateStop() {
     stopped = true
     connectTask?.cancel()
     connection?.terminateSignalSync()
+    closingConnection?.terminateSignalSync()
     if let server = mcpServer {
       mcpServer = nil
+      server.close()
+    }
+    if let server = closingMCPServer {
+      closingMCPServer = nil
       server.close()
     }
   }

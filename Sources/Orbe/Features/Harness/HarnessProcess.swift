@@ -166,7 +166,8 @@ final class HarnessProcess: @unchecked Sendable {
     }
   }
 
-  private func beginTerminate(cause: TerminationCause) {
+  func beginTerminate(cause: TerminationCause) {
+    dispatchPrecondition(condition: .onQueue(queue))
     guard state != .finished else { return }
     recordCause(cause)
     guard state == .running || state == .waitingExit else { return }

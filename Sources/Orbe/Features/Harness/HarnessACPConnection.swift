@@ -154,6 +154,7 @@ final class HarnessACPConnection: @unchecked Sendable {
         for id in Array(pendingPermissions.keys) {
           cancelPermission(id: id, replyCancelled: false)
         }
+        process.beginTerminate(cause: .requested)
         continuation.resume()
       }
     }
