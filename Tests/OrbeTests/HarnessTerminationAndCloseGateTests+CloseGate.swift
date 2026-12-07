@@ -137,7 +137,7 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces[1].tabs.isEmpty)
   }
 
-  /// workspace 削除（`.gesture`）が `removalBlocker` 再評価・2 段シート・空 `rootPath` の `nil` 正規化を満たす。
+  /// workspace 削除（`.gesture`）が `removalBlocker` 再評価・空 `rootPath` の `nil` 正規化を満たす。
   func testGestureCloseWorkspaceReevaluatesBlockerAndNormalizesEmptyRootPath() throws {
     let id1 = UUID()
     let id2 = UUID()
@@ -207,7 +207,10 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(reconfirm, returnCode: .alertFirstButtonReturn)
 
     let onDiskA = try String(contentsOf: repo.url("a.txt"), encoding: .utf8)
+    let onDiskB = try String(contentsOf: repo.url("b.txt"), encoding: .utf8)
     XCTAssertEqual(onDiskA, "one\n", "「保存しない」を選んだ文書 A は上書き保存されない")
+    XCTAssertEqual(onDiskB, "SAVE-orig-b\n", "再確認で「保存」した文書 B は保存される")
+    XCTAssertTrue(wc.current.tabs.isEmpty, "再確認完了後にタブが閉じる")
   }
 
   /// 1 枚目で「保存」した文書 A が 2 枚目シート中に再編集されたら、再確認シートを出す。
@@ -238,5 +241,35 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
 
     XCTAssertNotNil(wc.window.attachedSheet, "保存後の再編集には未保存確認シートが出る")
+  }
+
+  /// 1 枚目で「保存しない」にした文書 A が 2 枚目シート中に追加編集されたら、再確認シートを出す。
+  func testGestureCloseTabReconfirmsDocumentEditedAfterDiscardDuringHarnessPrompt() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let tab = wc.current.tabs[0]
+    _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current, permissionTitle: "discard-edit")
+    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    edit(docA, "FIRST-")
+
+    wc.closeTab(tab, origin: .gesture)
+    // 1 枚目で「保存しない」。
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
+    let busySheet = try XCTUnwrap(wc.window.attachedSheet)
+    // 2 枚目シート中に同じ文書 A を追加編集（version 増加）。
+    edit(docA, "MORE-")
+    wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
+
+    let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "破棄後の追加編集には未保存確認シートが出る")
+    wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
+    XCTAssertTrue(wc.current.tabs.isEmpty)
   }
 }

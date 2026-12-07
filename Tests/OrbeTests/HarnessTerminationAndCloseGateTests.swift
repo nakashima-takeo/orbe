@@ -194,4 +194,83 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     FileManager.default.createFile(atPath: allow, contents: Data())
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(childPid))
   }
+
+  /// 終了確認モーダル実行中（`.confirming`）に `handleShouldTerminate` が再入しても再確認せず `.terminateCancel` を返し、
+  /// キャンセル完了後に `.idle` へ復帰する。
+  func testAppDelegateQuitBlocksReentryDuringConfirmationModal() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    edit(doc)
+
+    let delegate = AppDelegate()
+    var unsavedCalls = 0
+    var reentryInUnsaved: NSApplication.TerminateReply?
+    var busyCalls = 0
+    var reentryInBusy: NSApplication.TerminateReply?
+
+    delegate.confirmUnsaved = { _, _ in
+      unsavedCalls += 1
+      if unsavedCalls == 1 {
+        XCTAssertEqual(delegate.terminationState, .confirming)
+        reentryInUnsaved = delegate.handleShouldTerminate(windowController: wc)
+      }
+      return false
+    }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(reentryInUnsaved, .terminateCancel, "未保存モーダル中の再入を遮断する")
+    XCTAssertEqual(unsavedCalls, 1)
+    XCTAssertEqual(delegate.terminationState, .idle, "キャンセル後は .idle へ戻る")
+
+    delegate.confirmUnsaved = { _, _ in true }
+    delegate.hasTerminalProcessForQuit = { true }
+    delegate.confirmBusy = { _, _ in
+      busyCalls += 1
+      if busyCalls == 1 {
+        XCTAssertEqual(delegate.terminationState, .confirming)
+        reentryInBusy = delegate.handleShouldTerminate(windowController: wc)
+      }
+      return false
+    }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(reentryInBusy, .terminateCancel, "稼働中モーダル中の再入を遮断する")
+    XCTAssertEqual(busyCalls, 1)
+    XCTAssertEqual(delegate.terminationState, .idle, "キャンセル後は .idle へ戻る")
+    XCTAssertFalse(wc.isTerminatingHarness, "キャンセル後は終了確定状態にならない")
+  }
+
+  /// `HarnessCloseGate` のアラート組立（`quitAlert` 3 種出し分け・`closeAlert` 日英 `%lld` 展開・破壊ボタン・Esc）と
+  /// `shouldProceed` の両値を守る。
+  func testHarnessCloseGateAlertsAndShouldProceed() {
+    for language in [Language.ja, .en] {
+      let term = HarnessCloseGate.quitAlert(kind: .terminalOnly, language: language)
+      let harness = HarnessCloseGate.quitAlert(kind: .harnessOnly, language: language)
+      let both = HarnessCloseGate.quitAlert(kind: .both, language: language)
+      XCTAssertEqual(Set([term.messageText, harness.messageText, both.messageText]).count, 3)
+      for alert in [term, harness, both] {
+        XCTAssertEqual(alert.buttons.count, 2)
+        XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Esc はキャンセル")
+      }
+
+      let tabAlert = HarnessCloseGate.closeAlert(count: 1, scope: .tab, language: language)
+      let wsOne = HarnessCloseGate.closeAlert(count: 1, scope: .workspace, language: language)
+      let wsMany = HarnessCloseGate.closeAlert(count: 2, scope: .workspace, language: language)
+      XCTAssertNotEqual(wsOne.messageText, wsMany.messageText)
+      XCTAssertTrue(wsMany.messageText.contains("2"), "複数件は %lld が展開される: \(wsMany.messageText)")
+      XCTAssertFalse(wsMany.messageText.contains("%lld"), "未展開書式を残さない")
+      for alert in [tabAlert, wsOne, wsMany] {
+        XCTAssertEqual(alert.buttons.count, 2)
+        XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
+        XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Esc はキャンセル")
+      }
+    }
+
+    XCTAssertTrue(HarnessCloseGate.shouldProceed(.alertFirstButtonReturn))
+    XCTAssertFalse(HarnessCloseGate.shouldProceed(.alertSecondButtonReturn))
+  }
 }
