@@ -41,12 +41,11 @@ enum ClosedAgentsSnapshot {
     events: [SessionEvent],
     present: Set<String>,
     closedConversations: [HarnessConversationSummary] = [],
-    openConversationIds: Set<String> = [],
+    openConversationIds: Set<UUID> = [],
     workspaceId: UUID? = nil,
     rootPath: String
   ) -> [ClosedAgentItem] {
     let terminalItems = SessionLogQuery.closedNotPresent(events: events, present: present)
-      .reversed()
       .filter { $0.workspace.rootPath == rootPath }
       .compactMap(terminalItem)
     let harnessItems = closedConversations.compactMap { summary in
@@ -75,15 +74,14 @@ enum ClosedAgentsSnapshot {
 
   private static func harnessItem(
     _ summary: HarnessConversationSummary,
-    openConversationIds: Set<String>,
+    openConversationIds: Set<UUID>,
     workspaceId: UUID?,
     rootPath: String
   ) -> ClosedAgentItem? {
     guard let closure = summary.closure,
       let conversationId = UUID(uuidString: summary.id)
     else { return nil }
-    let canonicalId = conversationId.uuidString
-    guard !openConversationIds.contains(canonicalId),
+    guard !openConversationIds.contains(conversationId),
       summary.workspaceId == workspaceId || summary.workspaceRootPath == rootPath
     else { return nil }
     let title = closure.title ?? (summary.title.isEmpty ? nil : summary.title)

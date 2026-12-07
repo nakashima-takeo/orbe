@@ -84,7 +84,7 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     ]
     let items = ClosedAgentsSnapshot.items(
       events: events, present: [], closedConversations: summaries,
-      openConversationIds: [alreadyOpen.uuidString], workspaceId: wsId, rootPath: "/repo")
+      openConversationIds: [alreadyOpen], workspaceId: wsId, rootPath: "/repo")
 
     XCTAssertEqual(
       items.map(\.anchorKey),
