@@ -5,8 +5,6 @@ import SwiftUI
 extension Theme.Color {
   /// 沈んだ塗り（アバターの地など）。
   static let editorGhost = editorDyn(light: 0xd9d3e6, dark: 0x3d3752)
-  /// エディター面のアイコン・kbd の文字。dark / light とも kbKeyText と偶然同値だが役割が違うので別トークン。
-  static let editorIcon = editorDyn(light: 0x766e8d, dark: 0xa99fb8)
   /// エディター面の 2 段目の文字——コードの素文字・ファイル名。
   /// dark / light とも statusText と偶然同値だが役割が違うので別トークン。
   static let editorText = editorDyn(light: 0x4d4368, dark: 0xcdc7e2)
@@ -171,8 +169,6 @@ extension Theme.Typography {
   static let editorBarSwitch = NSFont.systemFont(ofSize: 12.5, weight: .medium)
   static let editorBarCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
   static let editorBarHint = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-  /// パネルヘッダーの題（sans 11・tracking 0.5）。
-  static let editorPanelTitle = NSFont.systemFont(ofSize: 11, weight: .regular)
   /// 左の列のタブ（ソース管理と PR のパネルの切り替え。sans 12.5 medium と数 mono 10.5 medium）。
   static let editorSidebarTab = NSFont.systemFont(ofSize: 12.5, weight: .medium)
   static let editorSidebarTabCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
@@ -183,8 +179,6 @@ extension Theme.Typography {
   static let editorTreeBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   /// ツリーの絞り込みの欄（sans 12）。
   static let editorTreeFilter = NSFont.systemFont(ofSize: 12, weight: .regular)
-  /// ソース管理・PR のパネルの行の git の字（mono 11）。
-  static let editorBadge = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   /// 検索パネルの見出しの題（sans 12.5 semibold）。
   static let editorSearchTitle = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
   /// 検索パネルの入力欄（mono 12）。
@@ -200,8 +194,6 @@ extension Theme.Typography {
   static let editorSearchMatch = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   /// 件数・打ち切り・0 件・エラーの文（sans 11）。
   static let editorSearchNote = NSFont.systemFont(ofSize: 11, weight: .regular)
-  /// パネルヘッダーの題の字間。
-  static let trackingPanelTitle: CGFloat = 0.5
 }
 
 extension Theme.Layout {
@@ -269,7 +261,6 @@ extension Theme.Layout {
   static let editorItemListFooter: CGFloat = 34
   static let editorItemListHintGap: CGFloat = 14
   static let editorItemListBottom: CGFloat = 12
-  static let editorPanelHeader: CGFloat = 28
   /// ツリーの行（Files のツリーと PR の変更ファイルの列）——行の高さ・エクスプローラーの上の行の余白と欄の高さ。
   static let editorRow: CGFloat = 20
   static let editorTreeTopPad: CGFloat = 8
@@ -309,8 +300,6 @@ extension Theme.Layout {
   static let editorMinimapMaxWidth: CGFloat = 120
   /// ミニマップを出さないエディター面の幅の上限（この幅以下の面では、Files の画面の文書にミニマップを出さない）。
   static let editorMinimapHiddenWidth: CGFloat = 1080
-  /// 折りたたみのシェブロン。
-  static let editorChevron: CGFloat = 16
   /// 検索パネル。見出しの高さ・左右の余白・部品の間、入力欄の高さと下の余白・件数の文の上の余白・オプションの角・結果の
   /// 行の高さ（見出しも一致も同じ）・一致の行の左の字下げ・件数バッジ（最小幅×高さ）・まとまりの見出しのシェブロンの幅。
   static let editorSearchHeader: CGFloat = 38

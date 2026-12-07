@@ -125,13 +125,13 @@ final class ScmPanel {
     }
   }
 
-  /// Changes の画面を出している間 true。出したら行を組み、グラフと HEAD の push 済みを読む。
-
   /// 左の列のタブ。
   enum Tab {
     case changes
     case graph
   }
+
+  /// Changes の画面を出している間 true。出したら行を組み、グラフと HEAD の push 済みを読む。
   @ObservationIgnored var isShown = false {
     didSet {
       guard isShown != oldValue else { return }
@@ -247,8 +247,9 @@ final class ScmPanel {
     self.branch = branch
     self.count = count
     var previous: ScmChanges?
+    var replaced: (changes: ScmChanges, layout: ScmLayout)?
     if let layout {
-      let replaced = (changes: self.changes, layout: self.layout)
+      replaced = (changes: self.changes, layout: self.layout)
       if let changes {
         previous = self.changes
         self.changes = changes
@@ -261,14 +262,18 @@ final class ScmPanel {
       }
       self.layout = layout
       rowsVersion &+= 1
-      DispatchQueue.global(qos: .utility).async { withExtendedLifetime(replaced) {} }
       updateGraphRows()
       stagedDidChange()
     }
     onChangesDidApply(previous, emptied)
+    previous = nil
     if buildJob.again {
       buildJob.again = false
       build()
+    }
+    if let old = replaced {
+      replaced = nil
+      DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} }
     }
   }
 

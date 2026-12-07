@@ -192,8 +192,11 @@ final class EditorItemListRowView: ListRowView {
   ) {
     let gap = Theme.Layout.editorItemListRowGap
     var x = Theme.Layout.editorItemListRowPadX
-    drawIcon(Self.parentIcon, at: x)
-    x += Theme.Layout.editorFileIcon + gap
+    let icon = Theme.Layout.editorFileIcon
+    RowGlyphShape.viewAsList.draw(
+      in: NSRect(x: snap(x), y: snap((bounds.height - icon) / 2), width: icon, height: icon),
+      colors.muted, in: context)
+    x += icon + gap
     let limit = bounds.width - Theme.Layout.editorItemListRowPadX
     let countWidth = snap(count.width, .up)
     let titleWidth = min(snap(title.width, .up), max(0, limit - x - gap - countWidth))
@@ -201,9 +204,6 @@ final class EditorItemListRowView: ListRowView {
     x += titleWidth + gap
     count.draw(at: x, top: top(count), colors.muted, context)
   }
-
-  private static let parentIcon = EditorGlyphs.image(
-    EditorGlyphs.viewAsList, size: Theme.Layout.editorFileIcon, color: Theme.Color.editorMuted)
 
   /// キーの札を、行の右端から `right` の位置に右寄せで描き、札の幅を返す。
   @discardableResult

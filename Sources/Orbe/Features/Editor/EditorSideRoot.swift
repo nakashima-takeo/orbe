@@ -142,27 +142,6 @@ private struct EditorSidebarTab: View {
   }
 }
 
-/// パネルヘッダー 28: 題と、右端のツール。
-struct EditorPanelHeader<Tools: View>: View {
-  let title: String
-  @ViewBuilder let tools: Tools
-
-  var body: some View {
-    HStack(spacing: 0) {
-      Text(title)
-        .font(Font.theme.editorPanelTitle)
-        .tracking(Theme.Typography.trackingPanelTitle)
-        .foregroundStyle(Color.theme.editorMuted)
-        .lineLimit(1)
-      Spacer(minLength: 0)
-      HStack(spacing: Theme.Space.hair) { tools }
-    }
-    .padding(.leading, 18)
-    .padding(.trailing, Theme.Space.step)
-    .frame(height: Theme.Layout.editorPanelHeader)
-  }
-}
-
 /// 22 角のアイコンボタン（radius 4。ホバーで地 fill .08 ＋ 文字が上がる）。
 struct EditorIconButton: View {
   let glyph: EditorGlyphs.Glyph
@@ -192,11 +171,11 @@ struct EditorIconButton: View {
   }
 }
 
-/// 折りたたみのシェブロン（既定 16・`editor.icon`）。開いていると 90° 回る。
+/// 折りたたみのシェブロン。開いていると 90° 回る。
 struct TreeChevron: View {
   let open: Bool
-  var size = Theme.Layout.editorChevron
-  var color = Color.theme.editorIcon
+  let size: CGFloat
+  let color: Color
 
   var body: some View {
     EditorGlyphView(glyph: EditorGlyphs.chevron, size: size, color: color)

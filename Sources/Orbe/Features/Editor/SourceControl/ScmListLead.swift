@@ -247,13 +247,13 @@ final class ScmListLead: SurfaceZone {
     }
     let look = Look(strong: lit || button.filled, enabled: button.isEnabled)
     var x = rect.minX + Size.editorTextButtonPadX
-    if let glyph = button.glyph, case .bulk(let control) = button.action {
+    if let glyph = button.glyph {
       let size = Size.editorScmBandGlyph
       elements.append(
         .image(
           ZoneImage(
             frame: CGRect(x: x, y: rect.midY - size / 2, width: size, height: size),
-            image: Self.image(control, glyph: glyph, look))))
+            image: Self.image(button.action, glyph: glyph, look))))
       x += size + Size.editorTextButtonGap
     }
     let font = Fonts.editorTextButton
@@ -276,14 +276,14 @@ final class ScmListLead: SurfaceZone {
   }
 
   /// アイコンの画像（テキスト面は同じ参照の画像を描いたものとして使い回すので、ボタンと色ごとに 1 度だけ作る）。
-  private static var images: [ScmControl: [Look: NSImage]] = [:]
+  private static var images: [Action: [Look: NSImage]] = [:]
 
   private static func image(
-    _ control: ScmControl, glyph: EditorGlyphs.Glyph, _ look: Look
+    _ action: Action, glyph: EditorGlyphs.Glyph, _ look: Look
   ) -> NSImage {
-    if let image = images[control]?[look] { return image }
+    if let image = images[action]?[look] { return image }
     let image = EditorGlyphs.image(glyph, size: Size.editorScmBandGlyph, color: look.ink)
-    images[control, default: [:]][look] = image
+    images[action, default: [:]][look] = image
     return image
   }
 }

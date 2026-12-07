@@ -2,7 +2,6 @@ import AppKit
 
 /// ソース管理の行だけが使う色（行に共通の色は `RowColors`）。外観ごとに 1 度だけ解いて使い回す。
 struct ScmRowColors {
-  let icon: CGColor
   /// ステージ済みの件数のバッジの字（`accentBright`）。
   let accent: CGColor
   /// 行の中のボタンの押せない字（muted .35。タブの行のツール `ScmToolButton` と同じ）。
@@ -29,7 +28,6 @@ struct ScmRowColors {
   @MainActor static func of(_ appearance: NSAppearance) -> ScmRowColors { resolved(appearance) }
 
   private init() {
-    icon = Theme.Color.editorIcon.cgColor
     accent = Theme.Color.accentBright.cgColor
     buttonDisabled = Theme.Color.editorMuted.withAlphaComponent(0.35).cgColor
     ground = Theme.Color.bgBase.cgColor
