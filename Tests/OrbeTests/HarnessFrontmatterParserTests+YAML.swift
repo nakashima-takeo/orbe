@@ -125,52 +125,42 @@ extension HarnessFrontmatterParserTests {
 
   /// 平文スカラー末尾・コメント前のタブで YAML 1.2 非文字列型判定をすり抜けない。
   func testPlainScalarTrailingTabDoesNotBypassYAML12TypeCheck() {
-    XCTExpectFailure("trimTrailingASCIISpaces がタブを削らず true\\t 等が .string に誤分類される（B4）") {
-      assertSkillError(
-        Data("---\nname: s\ndescription: true\t# comment\n---\n".utf8),
-        .typeMismatch(key: "description"))
-      assertSkillError(
-        Data("---\nname: s\ndescription: 123\t\n---\n".utf8),
-        .typeMismatch(key: "description"))
-      assertSkillError(
-        Data("---\nname: s\ndescription: null\t# c\n---\n".utf8),
-        .typeMismatch(key: "description"))
-      let named = HarnessFrontmatterParser.parseSkill(
-        data: Data("---\nname: s\t# comment\ndescription: ok\n---\n".utf8), expectedName: "s")
-      XCTAssertEqual(named.value?.name, "s")
-    }
+    assertSkillError(
+      Data("---\nname: s\ndescription: true\t# comment\n---\n".utf8),
+      .typeMismatch(key: "description"))
+    assertSkillError(
+      Data("---\nname: s\ndescription: 123\t\n---\n".utf8),
+      .typeMismatch(key: "description"))
+    assertSkillError(
+      Data("---\nname: s\ndescription: null\t# c\n---\n".utf8),
+      .typeMismatch(key: "description"))
+    let named = HarnessFrontmatterParser.parseSkill(
+      data: Data("---\nname: s\t# comment\ndescription: ok\n---\n".utf8), expectedName: "s")
+    XCTAssertEqual(named.value?.name, "s")
   }
 
   /// 先頭スペース直後の結合文字が `dropFirst` で消失せず、コメント・配列・ブロックスカラーが誤解析されない。
   func testLeadingSpaceBeforeCombiningMarkDoesNotDropAccent() {
-    XCTExpectFailure(
-      "unicodeScalars の空白数を Character 単位 dropFirst に渡し結合文字が消失する（B5）"
-    ) {
-      let fakeComment = "---\nname: s\n \u{0301}# not a comment\ndescription: d\n---\n"
-      XCTAssertNil(
-        HarnessFrontmatterParser.parseSkill(data: Data(fakeComment.utf8), expectedName: "s").value)
+    let fakeComment = "---\nname: s\n \u{0301}# not a comment\ndescription: d\n---\n"
+    XCTAssertNil(
+      HarnessFrontmatterParser.parseSkill(data: Data(fakeComment.utf8), expectedName: "s").value)
 
-      let fakeItem = "---\ndescription: d\nallowed-skills:\n  \u{0301}- foo\n---\n"
-      XCTAssertNil(
-        HarnessFrontmatterParser.parseRole(data: Data(fakeItem.utf8), expectedName: "r").value)
+    let fakeItem = "---\ndescription: d\nallowed-skills:\n  \u{0301}- foo\n---\n"
+    XCTAssertNil(
+      HarnessFrontmatterParser.parseRole(data: Data(fakeItem.utf8), expectedName: "r").value)
 
-      let block = "---\nname: s\ndescription: |2\n  \u{0301}abc\n---\n"
-      XCTAssertEqual(
-        HarnessFrontmatterParser.parseSkill(data: Data(block.utf8), expectedName: "s")
-          .value?.description,
-        "\u{0301}abc")
-    }
+    let block = "---\nname: s\ndescription: |2\n  \u{0301}abc\n---\n"
+    XCTAssertEqual(
+      HarnessFrontmatterParser.parseSkill(data: Data(block.utf8), expectedName: "s")
+        .value?.description,
+      "\u{0301}abc")
   }
 
   /// フロー配列の先頭・カンマ直後の空白＋`#` はコメント未終端 `.invalidSyntax` になる。
   func testFlowSequenceLeadingHashAfterSpaceIsCommentSyntaxError() {
-    XCTExpectFailure(
-      "readFlowPlainElement が空白消費後に previousWhitespace=false で開始し #foo を平文扱いする（B7）"
-    ) {
-      assertRoleError(
-        Data("---\ndescription: d\nallowed-skills: [ #foo]\n---\n".utf8), .invalidSyntax)
-      assertRoleError(
-        Data("---\ndescription: d\nallowed-skills: [a, #foo]\n---\n".utf8), .invalidSyntax)
-    }
+    assertRoleError(
+      Data("---\ndescription: d\nallowed-skills: [ #foo]\n---\n".utf8), .invalidSyntax)
+    assertRoleError(
+      Data("---\ndescription: d\nallowed-skills: [a, #foo]\n---\n".utf8), .invalidSyntax)
   }
 }

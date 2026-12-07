@@ -6,6 +6,8 @@ enum HarnessFileConfinement {
   enum Limits {
     static let maxMarkdownBytes = 1_048_576
     static let maxFrontmatterBytes = 65_536
+    static let maxFrontmatterKeys = 64
+    static let maxEntryDiagnostics = 64
     static let maxSequenceItems = 1_024
     static let maxSkillTotalBytes = 16_777_216
     static let maxSkillEntries = 1_024

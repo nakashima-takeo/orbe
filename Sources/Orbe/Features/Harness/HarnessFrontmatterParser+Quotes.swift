@@ -2,16 +2,15 @@ import Foundation
 
 extension HarnessFrontmatterParser {
   static func parseDoubleQuotedScalar(
-    _ slice: Substring, lineNumber: Int
-  ) throws -> (String, Substring) {
-    let scalars = slice.unicodeScalars
-    var index = scalars.index(after: scalars.startIndex)
+    _ slice: ScalarSlice, lineNumber: Int
+  ) throws -> (String, ScalarSlice) {
+    var index = slice.index(after: slice.startIndex)
     var output = String.UnicodeScalarView()
 
-    while index < scalars.endIndex {
-      let scalar = scalars[index]
+    while index < slice.endIndex {
+      let scalar = slice[index]
       if scalar == "\"" {
-        let next = scalars.index(after: index)
+        let next = slice.index(after: index)
         let text = String(output)
         if HarnessCatalogIdentifier.containsForbiddenScalarCharacter(text) {
           throw ParseFailure(
@@ -21,39 +20,35 @@ extension HarnessFrontmatterParser {
       }
       if scalar == "\\" {
         let (decoded, afterEscape) = try decodeDoubleQuotedEscape(
-          in: scalars, backslashIndex: index, lineNumber: lineNumber)
+          in: slice, backslashIndex: index, lineNumber: lineNumber)
         output.append(decoded)
         index = afterEscape
         continue
       }
       output.append(scalar)
-      index = scalars.index(after: index)
+      index = slice.index(after: index)
     }
     throw ParseFailure(
       diagnostic: .error(.invalidSyntax, "二重引用符の文字列が閉じられていません。", line: lineNumber))
   }
 
   static func parseSingleQuotedScalar(
-    _ slice: Substring, lineNumber: Int
-  ) throws -> (String, Substring) {
+    _ slice: ScalarSlice, lineNumber: Int
+  ) throws -> (String, ScalarSlice) {
     var index = slice.index(after: slice.startIndex)
-    var output = ""
+    var output = String.UnicodeScalarView()
     while index < slice.endIndex {
-      let ch = slice[index]
-      if ch == "'" {
+      let scalar = slice[index]
+      if scalar == "'" {
         let next = slice.index(after: index)
         if next < slice.endIndex, slice[next] == "'" {
           output.append("'")
           index = slice.index(after: next)
           continue
         }
-        if HarnessCatalogIdentifier.containsForbiddenScalarCharacter(output) {
-          throw ParseFailure(
-            diagnostic: .error(.forbiddenCharacter, "禁止された制御文字が含まれています。", line: lineNumber))
-        }
-        return (output, slice[next...])
+        return (String(output), slice[next...])
       }
-      output.append(ch)
+      output.append(scalar)
       index = slice.index(after: index)
     }
     throw ParseFailure(
@@ -70,10 +65,10 @@ extension HarnessFrontmatterParser {
   }
 
   private static func decodeDoubleQuotedEscape(
-    in scalars: Substring.UnicodeScalarView,
-    backslashIndex: Substring.UnicodeScalarView.Index,
+    in scalars: ScalarSlice,
+    backslashIndex: ScalarSlice.Index,
     lineNumber: Int
-  ) throws -> (UnicodeScalar, Substring.UnicodeScalarView.Index) {
+  ) throws -> (UnicodeScalar, ScalarSlice.Index) {
     let escIndex = scalars.index(after: backslashIndex)
     guard escIndex < scalars.endIndex else {
       throw ParseFailure(
@@ -121,11 +116,11 @@ extension HarnessFrontmatterParser {
   }
 
   private static func decodeHexEscape(
-    in scalars: Substring.UnicodeScalarView,
-    from start: Substring.UnicodeScalarView.Index,
+    in scalars: ScalarSlice,
+    from start: ScalarSlice.Index,
     digits: Int,
     lineNumber: Int
-  ) throws -> (UnicodeScalar, Substring.UnicodeScalarView.Index) {
+  ) throws -> (UnicodeScalar, ScalarSlice.Index) {
     var cursor = start
     var value: UInt32 = 0
     for _ in 0..<digits {

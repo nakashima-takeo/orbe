@@ -239,7 +239,7 @@ enum HarnessMessages {
       "本文中の相対パス（references/ や scripts/ など）は、このディレクトリを起点に解決してください。",
     ].joined(separator: "\n")
     var blocks = [header]
-    let trimmedBody = HarnessInstructionText.trimUnicodeWhitespace(skill.body)
+    let trimmedBody = HarnessInstructionText.normalizeForPrompt(skill.body)
     if !trimmedBody.isEmpty {
       blocks.append(trimmedBody)
     }

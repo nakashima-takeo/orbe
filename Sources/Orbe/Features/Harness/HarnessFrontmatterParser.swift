@@ -3,6 +3,8 @@ import Foundation
 /// 外部依存なしの厳密 YAML 1.2 サブセット frontmatter パーサ。
 /// トップレベル平坦マップ・単一行スカラー・ブロックスカラー・文字列配列のみを受理し、未知キーや未対応構文を拒否する。
 enum HarnessFrontmatterParser {
+  typealias ScalarSlice = Substring.UnicodeScalarView
+
   struct ParsedSkill: Equatable, Sendable {
     let name: String
     let description: String
@@ -44,16 +46,27 @@ enum HarnessFrontmatterParser {
   }
 
   struct ExtractedDocument {
-    let frontmatterLines: [String]
+    let frontmatterLines: [ScalarSlice]
     let body: String
+  }
+
+  private struct LocatedFrontmatter {
+    let lineRanges: [Range<String.Index>]
+    let bodyStart: String.Index
+    let closingLine: Int
+  }
+
+  private struct ScannedLine {
+    let range: Range<String.Index>
+    let nextIndex: String.Index
+    let nextOffset: Int
   }
 
   static func parseSkill(data: Data, expectedName: String) -> SkillParseOutcome {
     var diagnostics = validateExpectedSkillName(expectedName)
-    let parsed = parseDocumentMap(from: data)
-    switch parsed {
+    switch parseDocumentMap(from: data) {
     case .failure(let failure):
-      diagnostics.append(failure.diagnostic)
+      HarnessCatalogDiagnostic.appendBounded(failure.diagnostic, into: &diagnostics)
       return SkillParseOutcome(value: nil, diagnostics: diagnostics)
     case .success(let (document, map)):
       checkUnknownKeys(map: map, allowed: ["name", "description"], diagnostics: &diagnostics)
@@ -76,12 +89,13 @@ enum HarnessFrontmatterParser {
     var diagnostics: [HarnessCatalogDiagnostic] = []
     if !HarnessCatalogIdentifier.isValidRoleName(expectedName) {
       let label = HarnessCatalogDiagnostic.safeLabel(expectedName)
-      diagnostics.append(
-        .error(.invalidRoleName(expectedName), "役割名「\(label)」が規約に違反しています。"))
+      HarnessCatalogDiagnostic.appendBounded(
+        .error(.invalidRoleName(expectedName), "役割名「\(label)」が規約に違反しています。"),
+        into: &diagnostics)
     }
     switch parseDocumentMap(from: data) {
     case .failure(let failure):
-      diagnostics.append(failure.diagnostic)
+      HarnessCatalogDiagnostic.appendBounded(failure.diagnostic, into: &diagnostics)
       return RoleParseOutcome(value: nil, diagnostics: diagnostics)
     case .success(let (document, map)):
       checkUnknownKeys(
@@ -129,50 +143,44 @@ enum HarnessFrontmatterParser {
     guard data.count <= HarnessFileConfinement.Limits.maxMarkdownBytes else {
       throw ParseFailure(diagnostic: .error(.fileTooLarge, "ファイルサイズが上限（1 MiB）を超えています。"))
     }
-    let bytes = Array(data)
-    guard String(bytes: bytes, encoding: .utf8) != nil else {
+    guard let fullText = String(validating: data, as: UTF8.self) else {
       throw ParseFailure(
         diagnostic: .error(.invalidUTF8, "UTF-8 として解釈できないバイト列が含まれています。"))
     }
-    if bytes.count >= 3, bytes[0] == 0xEF, bytes[1] == 0xBB, bytes[2] == 0xBF {
+    let utf8 = fullText.utf8
+    if utf8.starts(with: [0xEF, 0xBB, 0xBF]) {
       throw ParseFailure(diagnostic: .error(.bomNotAllowed, "UTF-8 BOM は使用できません。", line: 1))
     }
 
-    let contentStart = try parseOpeningDelimiter(bytes)
-    let (contentEnd, bodyStart) = try locateClosingDelimiter(bytes, from: contentStart)
-    guard let fmText = String(bytes: bytes[contentStart..<contentEnd], encoding: .utf8) else {
-      throw ParseFailure(
-        diagnostic: .error(.invalidUTF8, "UTF-8 として解釈できないバイト列が含まれています。"))
-    }
-    let normalizedFM = fmText.replacingOccurrences(of: "\r\n", with: "\n")
-    let lines: [String]
-    if normalizedFM.isEmpty {
-      lines = []
-    } else {
-      var split = normalizedFM.split(separator: "\n", omittingEmptySubsequences: false).map(
-        String.init)
-      if split.last == "" { split.removeLast() }
-      lines = split
-    }
+    let contentStart = try parseOpeningDelimiter(utf8)
+    let located = try locateClosingDelimiter(utf8, from: contentStart)
+    let frontmatterLines = located.lineRanges.map { fullText.unicodeScalars[$0] }
 
-    let rawBody = String(bytes: bytes[bodyStart...], encoding: .utf8) ?? ""
-    let normalizedBody = rawBody.replacingOccurrences(of: "\r\n", with: "\n")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return ExtractedDocument(frontmatterLines: lines, body: normalizedBody)
+    if let nulLine = findBodyNulLine(utf8[located.bodyStart...], startLine: located.closingLine + 1)
+    {
+      throw ParseFailure(
+        diagnostic: .error(.forbiddenCharacter, "本文に NUL バイトは使用できません。", line: nulLine))
+    }
+    let normalizedBody = HarnessInstructionText.normalizeForPrompt(
+      String(fullText.unicodeScalars[located.bodyStart...]))
+    return ExtractedDocument(frontmatterLines: frontmatterLines, body: normalizedBody)
   }
 
-  private static func parseOpeningDelimiter(_ bytes: [UInt8]) throws -> Int {
-    guard isTripleDash(bytes, at: 0) else {
+  private static func parseOpeningDelimiter(_ utf8: String.UTF8View) throws -> String.Index {
+    guard let after = matchTripleDash(utf8, at: utf8.startIndex) else {
       throw ParseFailure(
         diagnostic: .error(.missingFrontmatter, "先頭行は厳密な `---` で始まる必要があります。", line: 1))
     }
-    if bytes.count == 3 {
+    if after == utf8.endIndex {
       throw ParseFailure(
         diagnostic: .error(.unterminatedFrontmatter, "frontmatter の終端 `---` がありません。", line: 1))
     }
-    if bytes[3] == UInt8(ascii: "\n") { return 4 }
-    if bytes[3] == UInt8(ascii: "\r") {
-      if bytes.count >= 5, bytes[4] == UInt8(ascii: "\n") { return 5 }
+    if utf8[after] == 0x0A { return utf8.index(after: after) }
+    if utf8[after] == 0x0D {
+      let next = utf8.index(after: after)
+      if next < utf8.endIndex, utf8[next] == 0x0A {
+        return utf8.index(after: next)
+      }
       throw ParseFailure(
         diagnostic: .error(.invalidLineEnding, "単独の CR 改行は使用できません。", line: 1))
     }
@@ -181,20 +189,25 @@ enum HarnessFrontmatterParser {
   }
 
   private static func locateClosingDelimiter(
-    _ bytes: [UInt8], from start: Int
-  ) throws -> (contentEnd: Int, bodyStart: Int) {
+    _ utf8: String.UTF8View, from start: String.Index
+  ) throws -> LocatedFrontmatter {
     let limit = HarnessFileConfinement.Limits.maxFrontmatterBytes
     var index = start
+    var offset = 0
     var lineNumber = 2
+    var lineRanges: [Range<String.Index>] = []
 
-    while index < bytes.count {
-      try ensureFrontmatterLimit(offset: index - start, limit: limit, line: lineNumber)
-      if let bodyStart = try matchClosingDelimiter(bytes, at: index, lineNumber: lineNumber) {
-        return (index, bodyStart)
+    while index < utf8.endIndex {
+      try ensureFrontmatterLimit(offset: offset, limit: limit, line: lineNumber)
+      if let bodyStart = try matchClosingDelimiter(utf8, at: index, lineNumber: lineNumber) {
+        return LocatedFrontmatter(
+          lineRanges: lineRanges, bodyStart: bodyStart, closingLine: lineNumber)
       }
-      let nextIndex = try scanFrontmatterLine(
-        bytes, from: index, contentStart: start, limit: limit, lineNumber: lineNumber)
-      index = nextIndex
+      let scanned = try scanFrontmatterLine(
+        utf8, from: index, startOffset: offset, limit: limit, lineNumber: lineNumber)
+      lineRanges.append(scanned.range)
+      index = scanned.nextIndex
+      offset = scanned.nextOffset
       lineNumber += 1
     }
     throw ParseFailure(
@@ -202,46 +215,79 @@ enum HarnessFrontmatterParser {
   }
 
   private static func matchClosingDelimiter(
-    _ bytes: [UInt8], at index: Int, lineNumber: Int
-  ) throws -> Int? {
-    guard isTripleDash(bytes, at: index) else { return nil }
-    let after = index + 3
-    if after == bytes.count { return after }
-    if bytes[after] == UInt8(ascii: "\n") { return after + 1 }
-    if bytes[after] == UInt8(ascii: "\r") {
-      guard after + 1 < bytes.count, bytes[after + 1] == UInt8(ascii: "\n") else {
+    _ utf8: String.UTF8View, at index: String.Index, lineNumber: Int
+  ) throws -> String.Index? {
+    guard let after = matchTripleDash(utf8, at: index) else { return nil }
+    if after == utf8.endIndex { return after }
+    if utf8[after] == 0x0A { return utf8.index(after: after) }
+    if utf8[after] == 0x0D {
+      let next = utf8.index(after: after)
+      guard next < utf8.endIndex, utf8[next] == 0x0A else {
         throw ParseFailure(
           diagnostic: .error(.invalidLineEnding, "単独の CR 改行は使用できません。", line: lineNumber))
       }
-      return after + 2
+      return utf8.index(after: next)
     }
     return nil
   }
 
   private static func scanFrontmatterLine(
-    _ bytes: [UInt8], from start: Int, contentStart: Int, limit: Int, lineNumber: Int
-  ) throws -> Int {
+    _ utf8: String.UTF8View, from start: String.Index, startOffset: Int, limit: Int, lineNumber: Int
+  ) throws -> ScannedLine {
     var cursor = start
-    while cursor < bytes.count, bytes[cursor] != UInt8(ascii: "\n") {
-      if bytes[cursor] == 0 {
+    var offset = startOffset
+    while cursor < utf8.endIndex, utf8[cursor] != 0x0A {
+      let byte = utf8[cursor]
+      if byte == 0x00 {
         throw ParseFailure(
           diagnostic: .error(.forbiddenCharacter, "NUL 文字は使用できません。", line: lineNumber))
       }
-      if bytes[cursor] == UInt8(ascii: "\r") {
-        guard cursor + 1 < bytes.count, bytes[cursor + 1] == UInt8(ascii: "\n") else {
+      if byte == 0x0D {
+        let next = utf8.index(after: cursor)
+        guard next < utf8.endIndex, utf8[next] == 0x0A else {
           throw ParseFailure(
             diagnostic: .error(.invalidLineEnding, "単独の CR 改行は使用できません。", line: lineNumber))
         }
-        try ensureFrontmatterLimit(
-          offset: cursor + 2 - contentStart, limit: limit, line: lineNumber)
-        return cursor + 2
+        offset += 2
+        try ensureFrontmatterLimit(offset: offset, limit: limit, line: lineNumber)
+        return ScannedLine(
+          range: start..<cursor, nextIndex: utf8.index(after: next), nextOffset: offset)
       }
-      cursor += 1
-      try ensureFrontmatterLimit(offset: cursor - contentStart, limit: limit, line: lineNumber)
+      cursor = utf8.index(after: cursor)
+      offset += 1
+      try ensureFrontmatterLimit(offset: offset, limit: limit, line: lineNumber)
     }
-    let nextIndex = cursor < bytes.count ? cursor + 1 : bytes.count
-    try ensureFrontmatterLimit(offset: nextIndex - contentStart, limit: limit, line: lineNumber)
-    return nextIndex
+    if cursor < utf8.endIndex {
+      offset += 1
+      try ensureFrontmatterLimit(offset: offset, limit: limit, line: lineNumber)
+      return ScannedLine(
+        range: start..<cursor, nextIndex: utf8.index(after: cursor), nextOffset: offset)
+    }
+    return ScannedLine(range: start..<cursor, nextIndex: utf8.endIndex, nextOffset: offset)
+  }
+
+  private static func findBodyNulLine(_ bodyUtf8: Substring.UTF8View, startLine: Int) -> Int? {
+    var line = startLine
+    var index = bodyUtf8.startIndex
+    while index < bodyUtf8.endIndex {
+      let byte = bodyUtf8[index]
+      if byte == 0x00 { return line }
+      if byte == 0x0A {
+        line += 1
+        index = bodyUtf8.index(after: index)
+      } else if byte == 0x0D {
+        line += 1
+        let next = bodyUtf8.index(after: index)
+        if next < bodyUtf8.endIndex, bodyUtf8[next] == 0x0A {
+          index = bodyUtf8.index(after: next)
+        } else {
+          index = next
+        }
+      } else {
+        index = bodyUtf8.index(after: index)
+      }
+    }
+    return nil
   }
 
   private static func ensureFrontmatterLimit(offset: Int, limit: Int, line: Int) throws {
@@ -252,9 +298,14 @@ enum HarnessFrontmatterParser {
     }
   }
 
-  private static func isTripleDash(_ bytes: [UInt8], at index: Int) -> Bool {
-    let dash = UInt8(ascii: "-")
-    return index + 2 < bytes.count
-      && bytes[index] == dash && bytes[index + 1] == dash && bytes[index + 2] == dash
+  private static func matchTripleDash(
+    _ utf8: String.UTF8View, at index: String.Index
+  ) -> String.Index? {
+    var cursor = index
+    for _ in 0..<3 {
+      guard cursor < utf8.endIndex, utf8[cursor] == 0x2D else { return nil }
+      cursor = utf8.index(after: cursor)
+    }
+    return cursor
   }
 }

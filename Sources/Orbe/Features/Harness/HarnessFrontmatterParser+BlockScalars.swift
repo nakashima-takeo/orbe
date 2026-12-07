@@ -24,7 +24,7 @@ extension HarnessFrontmatterParser {
   }
 
   static func parseBlockScalar(
-    header: Substring, lines: [String], from start: Int, startLine: Int
+    header: ScalarSlice, lines: [ScalarSlice], from start: Int, startLine: Int
   ) throws -> (String, Int) {
     let parsedHeader = try parseBlockHeader(header, lineNumber: startLine + start - 1)
     let collected = try collectBlockLines(
@@ -35,38 +35,34 @@ extension HarnessFrontmatterParser {
     )
     let decoded = decodeBlockLines(
       collected.lines, style: parsedHeader.style, chomp: parsedHeader.chomp)
-    if HarnessCatalogIdentifier.containsForbiddenScalarCharacter(decoded) {
-      throw ParseFailure(
-        diagnostic: .error(
-          .forbiddenCharacter, "禁止された制御文字が含まれています。", line: startLine + start - 1))
-    }
     return (decoded, collected.nextIndex)
   }
 
-  private static func parseBlockHeader(_ header: Substring, lineNumber: Int) throws -> BlockHeader {
+  private static func parseBlockHeader(_ header: ScalarSlice, lineNumber: Int) throws -> BlockHeader
+  {
     let style: BlockStyle = header.first == "|" ? .literal : .folded
     var chomp: BlockChomp?
     var explicitIndent: Int?
     var index = header.index(after: header.startIndex)
 
     while index < header.endIndex {
-      let ch = header[index]
-      if ch == " " || ch == "\t" {
+      let scalar = header[index]
+      if isHorizontalSpace(scalar) {
         try verifyTrailingComment(header[index...], lineNumber: lineNumber)
         break
       }
-      if ch == "-" || ch == "+" {
+      if scalar == "-" || scalar == "+" {
         guard chomp == nil else {
           throw ParseFailure(
             diagnostic: .error(.invalidSyntax, "ブロックスカラーの chomp 指定が重複しています。", line: lineNumber))
         }
-        chomp = ch == "-" ? .strip : .keep
-      } else if ch.isASCII, ch >= "1", ch <= "9" {
-        guard explicitIndent == nil, let digit = ch.wholeNumberValue else {
+        chomp = scalar == "-" ? .strip : .keep
+      } else if scalar.value >= 0x31, scalar.value <= 0x39 {
+        guard explicitIndent == nil else {
           throw ParseFailure(
             diagnostic: .error(.invalidSyntax, "ブロックスカラーのインデント指定が不正です。", line: lineNumber))
         }
-        explicitIndent = digit
+        explicitIndent = Int(scalar.value - 0x30)
       } else {
         throw ParseFailure(
           diagnostic: .error(.invalidSyntax, "ブロックスカラーのヘッダが不正です。", line: lineNumber))
@@ -82,7 +78,7 @@ extension HarnessFrontmatterParser {
   }
 
   private static func collectBlockLines(
-    explicitIndent: Int?, lines: [String], from start: Int, startLine: Int
+    explicitIndent: Int?, lines: [ScalarSlice], from start: Int, startLine: Int
   ) throws -> CollectedBlock {
     let indent: Int
     if let explicitIndent {
@@ -97,10 +93,8 @@ extension HarnessFrontmatterParser {
       let line = lines[index]
       let lineNumber = startLine + index
       let spaceCount = try countIndentSpaces(line, upTo: indent, lineNumber: lineNumber)
-      let isAllSpaces = isOnlyASCIISpaces(line)
-
-      if indent == 0 {
-        if isAllSpaces {
+      if indent == 0 || spaceCount < indent {
+        if isOnlyASCIISpaces(line) {
           collected.append(.empty)
           index += 1
           continue
@@ -108,21 +102,12 @@ extension HarnessFrontmatterParser {
         break
       }
 
-      if spaceCount < indent {
-        if isAllSpaces {
-          collected.append(.empty)
-          index += 1
-          continue
-        }
-        break
-      }
-
-      let content = String(line.dropFirst(indent))
-      if content.isEmpty {
+      let contentSlice = line.dropFirst(indent)
+      if contentSlice.isEmpty {
         collected.append(.empty)
       } else {
-        let moreIndented = content.first == " " || content.first == "\t"
-        collected.append(.text(content, moreIndented: moreIndented))
+        let moreIndented = contentSlice.first.map(isHorizontalSpace) ?? false
+        collected.append(.text(String(contentSlice), moreIndented: moreIndented))
       }
       index += 1
     }
@@ -130,20 +115,31 @@ extension HarnessFrontmatterParser {
   }
 
   private static func detectBlockIndent(
-    lines: [String], from start: Int, startLine: Int
+    lines: [ScalarSlice], from start: Int, startLine: Int
   ) throws -> Int {
     var maxEmptySpaces = 0
     var index = start
     while index < lines.count {
       let line = lines[index]
       let lineNumber = startLine + index
-      let spaces = try countLeadingSpaces(line, lineNumber: lineNumber)
-      if spaces == line.unicodeScalars.count {
+      var cursor = line.startIndex
+      var spaces = 0
+      while cursor < line.endIndex, line[cursor] == " " {
+        spaces += 1
+        cursor = line.index(after: cursor)
+      }
+      if cursor == line.endIndex {
         maxEmptySpaces = max(maxEmptySpaces, spaces)
         index += 1
         continue
       }
-      if spaces == 0 { return 0 }
+      if spaces == 0 {
+        if line[cursor] == "\t" {
+          throw ParseFailure(
+            diagnostic: .error(.tabIndentation, "タブインデントは使用できません。", line: lineNumber))
+        }
+        return 0
+      }
       guard maxEmptySpaces <= spaces else {
         throw ParseFailure(
           diagnostic: .error(
@@ -155,10 +151,10 @@ extension HarnessFrontmatterParser {
   }
 
   private static func countIndentSpaces(
-    _ line: String, upTo limit: Int, lineNumber: Int
+    _ line: ScalarSlice, upTo limit: Int, lineNumber: Int
   ) throws -> Int {
     var count = 0
-    for scalar in line.unicodeScalars {
+    for scalar in line {
       if limit > 0, count == limit { break }
       if scalar == " " {
         count += 1
@@ -172,8 +168,8 @@ extension HarnessFrontmatterParser {
     return count
   }
 
-  private static func isOnlyASCIISpaces(_ line: String) -> Bool {
-    line.unicodeScalars.allSatisfy { $0 == " " }
+  private static func isOnlyASCIISpaces(_ line: ScalarSlice) -> Bool {
+    line.allSatisfy { $0 == " " }
   }
 
   private static func decodeBlockLines(

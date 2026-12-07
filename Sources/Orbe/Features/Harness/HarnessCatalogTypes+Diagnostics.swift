@@ -32,7 +32,12 @@ enum HarnessCatalogIdentifier {
 
   /// 復号済み frontmatter スカラー値の禁止文字検査（NUL・DEL・`\t`/`\n` 以外の制御文字・Bidi・行/段落区切り）。
   static func containsForbiddenScalarCharacter(_ text: String) -> Bool {
-    text.unicodeScalars.contains { scalar in
+    containsForbiddenScalarCharacter(text[...].unicodeScalars)
+  }
+
+  /// スカラー列に対する禁止文字検査（NUL・DEL・`\t`/`\n` 以外の制御文字・Bidi・行/段落区切り）。
+  static func containsForbiddenScalarCharacter(_ scalars: Substring.UnicodeScalarView) -> Bool {
+    scalars.contains { scalar in
       if scalar.value == 0 || scalar.value == 0x7F { return true }
       let props = scalar.properties
       if props.isBidiControl { return true }
@@ -105,6 +110,8 @@ enum HarnessCatalogDiagnosticCode: Equatable, Sendable {
   case missingRequiredKey(String)
   case typeMismatch(key: String)
   case emptyValue(key: String)
+  case tooManyFrontmatterKeys
+  case diagnosticLimitExceeded
   case tooManySequenceItems(key: String)
   case invalidSkillName(String)
   case reservedSkillName(String)
@@ -145,6 +152,26 @@ struct HarnessCatalogDiagnostic: Equatable, Sendable {
     _ code: HarnessCatalogDiagnosticCode, _ message: String, line: Int? = nil
   ) -> HarnessCatalogDiagnostic {
     HarnessCatalogDiagnostic(severity: .warning, code: code, message: message, line: line)
+  }
+
+  /// 上限（64 件）まで診断を追加する。65 件目到達時は末尾を `.error(.diagnosticLimitExceeded)` へ
+  /// 差し替えて `false` を返す。
+  @discardableResult
+  static func appendBounded(
+    _ diagnostic: HarnessCatalogDiagnostic,
+    into list: inout [HarnessCatalogDiagnostic]
+  ) -> Bool {
+    let limit = HarnessFileConfinement.Limits.maxEntryDiagnostics
+    if list.count < limit {
+      list.append(diagnostic)
+      return true
+    }
+    if list[limit - 1].code != .diagnosticLimitExceeded {
+      list[limit - 1] = .error(
+        .diagnosticLimitExceeded,
+        "診断件数が上限（64 件）を超えたため、以降の診断を省略しました。")
+    }
+    return false
   }
 
   static func safeLabel(_ raw: String) -> String {
