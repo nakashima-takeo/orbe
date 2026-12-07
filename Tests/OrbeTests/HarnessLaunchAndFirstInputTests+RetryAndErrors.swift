@@ -153,6 +153,45 @@ extension HarnessLaunchAndFirstInputTests {
       "無害化後に空文字へ落ちたら汎用失敗文言へフォールバックする")
   }
 
+  /// `WindowController.showSettingsPalette()` は初回 CLI 検出完了前の `hasResolvedCatalog == false` を
+  /// `SettingsPaletteModel` へ引き継ぎ、検出完了後にのみ未設定の既定を `"harness"` へ解決する。
+  func testShowSettingsPalettePreservesPendingInitialDetectionUntilCatalogResolves() throws {
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let previousPATH = ShellPATH.shared
+    ShellPATH.shared = ShellPATH(probe: {
+      entered.signal()
+      _ = release.wait(timeout: .now() + 10)
+      return "/usr/bin:/bin"
+    })
+    defer {
+      release.signal()
+      ShellPATH.shared = previousPATH
+    }
+
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe 到達")
+    XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: 初回検出未完了")
+
+    wc.showSettingsPalette()
+    XCTAssertNil(
+      wc.model.settingsPalette?.resolvedAgent,
+      "初回検出完了前の設定パレットはハーネスへ誤跳ねしない")
+    wc.dismissPalette()
+
+    release.signal()
+    pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "初回検出完了")
+    wc.showSettingsPalette()
+    XCTAssertEqual(
+      wc.model.settingsPalette?.resolvedAgent, "harness",
+      "検出完了後は未設定でもハーネスへ解決する")
+    wc.dismissPalette()
+  }
+
   // MARK: - Helpers
 
   private func verifySavedAndFatalRetry(

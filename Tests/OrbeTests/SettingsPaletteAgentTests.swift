@@ -76,4 +76,30 @@ extension SettingsPaletteTests {
     p.render.onActivate()  // Enter → harness を設定
     XCTAssertEqual(applied, SettingChange(SettingKeys.defaultAgent, "harness"))
   }
+
+  /// 初回 CLI 検出完了前かつ外部 CLI 空の過渡状態では `default-agent = "harness"` 明示時を除き
+  /// `resolvedAgent == nil`（root は「（未設定）」・サブパレットは `●` なし）となりハーネスへ誤跳ねしない。
+  func testAgentPendingInitialDetectionStaysUnsetUnlessExplicitHarnessOrCLIAvailable() {
+    let pending = model(defaultAgent: nil, agents: [], hasResolvedCatalog: false)
+    XCTAssertNil(pending.resolvedAgent, "初回検出完了前はハーネスへ自動確定しない")
+    XCTAssertTrue(pending.render.rows[6].label.contains("（未設定）"))
+    XCTAssertFalse(pending.render.rows[6].label.contains("ハーネス"))
+    moveToAgentRow(pending)
+    pending.render.onActivate()
+    XCTAssertEqual(pending.render.rows.map(\.label), ["  ハーネス"], "過渡状態は ● を付けない")
+
+    let explicit = model(defaultAgent: "harness", agents: [], hasResolvedCatalog: false)
+    XCTAssertEqual(explicit.resolvedAgent, "harness", "harness 明示時は検出完了前でも即解決する")
+    XCTAssertTrue(explicit.render.rows[6].label.contains("ハーネス"))
+    moveToAgentRow(explicit)
+    explicit.render.onActivate()
+    XCTAssertEqual(explicit.render.rows.map(\.label), ["● ハーネス"])
+
+    let customCLI = model(
+      defaultAgent: nil, agentCommandClaude: "claude", agents: [], hasResolvedCatalog: false)
+    XCTAssertEqual(customCLI.resolvedAgent, "claude", "カスタム外部 CLI があれば過渡状態にしない")
+
+    let resolved = model(defaultAgent: nil, agents: [], hasResolvedCatalog: true)
+    XCTAssertEqual(resolved.resolvedAgent, "harness", "対の検証: 検出完了後はハーネスへ解決する")
+  }
 }
