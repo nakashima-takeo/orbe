@@ -70,6 +70,9 @@ extension OrbeTestCase {
   func harnessConversationsFolder() throws -> URL {
     try XCTUnwrap(HarnessConversationPersistence.folder)
   }
+  func harnessConfigFolder() throws -> URL {
+    try XCTUnwrap(HarnessConfigPersistence.folder)
+  }
   func harnessAdaptersFolder() throws -> URL {
     try XCTUnwrap(HarnessAdapterPersistence.folder)
   }
@@ -246,11 +249,15 @@ enum TestIsolation {
 
     // AF_UNIX の sun_path 上限（104 バイト）のため caseDir ではなく TestScratch.root 直下へ向ける。
     HarnessSocketDirectory.baseOverride = TestScratch.root
-    // 退避先名（conversations-broken-<日時>）と兄弟分離を本番の 2 階層構成に揃える。作成は DB 起動時に委ねる。
+    // 退避先名（conversations-broken-<日時> / config-broken-<日時>）と兄弟分離を本番の 2 階層構成に揃える。作成は DB 起動時に委ねる。
     HarnessConversationPersistence.folderOverride =
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("conversations", isDirectory: true)
+    HarnessConfigPersistence.folderOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("config", isDirectory: true)
     // DB 退避対象外の兄弟フォルダとして遅延作成する。通信・npm 実行も毎テスト無条件で遮断する。
     HarnessAdapterPersistence.folderOverride =
       dir

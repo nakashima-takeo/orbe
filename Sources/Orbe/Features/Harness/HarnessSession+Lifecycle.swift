@@ -163,7 +163,9 @@ extension HarnessSession {
     let token = connectionToken
     let prepared: PreparedConnection
     do {
-      prepared = try prepareConnection(host: host, resumed: resumed, token: token)
+      prepared = try host.contextProvider.withConnectionContext {
+        try prepareConnection(host: host, resumed: resumed, token: token)
+      }
     } catch {
       handleConnectFailure(error, server: nil, token: token)
       return
@@ -225,11 +227,7 @@ extension HarnessSession {
       deliveryQueue: .main,
       timing: host.processTiming
     )
-    return PreparedConnection(
-      role: roleDef,
-      server: server,
-      options: options
-    )
+    return PreparedConnection(role: roleDef, server: server, options: options)
   }
 
   private func resolveRoleForConnect(

@@ -11,6 +11,8 @@ final class HarnessHubRegistry {
   }
 
   let store: HarnessConversationStore?
+  let configStore: HarnessConfigStore?
+  private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var shutdownAllCount = 0
@@ -24,8 +26,14 @@ final class HarnessHubRegistry {
     isTerminating = true
   }
 
-  init(store: HarnessConversationStore? = nil) {
+  init(
+    store: HarnessConversationStore? = nil,
+    configStore: HarnessConfigStore? = nil,
+    userRoot: @escaping () -> URL = { HomeFolder.url }
+  ) {
     self.store = store
+    self.configStore = configStore
+    self.userRoot = userRoot
     if let store {
       for (kind, record) in store.modelCaches {
         modelCaches[kind] = record.choice
@@ -78,6 +86,13 @@ final class HarnessHubRegistry {
       throw HarnessHubError.conversationAlreadyOpen(canonicalId)
     }
 
+    let resolvedProvider =
+      options.contextProvider
+      ?? makeContextProvider(
+        tabCwd: options.cwd,
+        workspaceRootPath: options.workspaceRootPath ?? options.cwd,
+        workspaceId: options.workspaceId
+      )
     let wiredOptions = HarnessHubOptions(
       conversationId: canonicalId,
       cwd: options.cwd,
@@ -87,7 +102,7 @@ final class HarnessHubRegistry {
       model: options.model,
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
-      contextProvider: options.contextProvider,
+      contextProvider: resolvedProvider,
       store: options.store ?? store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,
@@ -135,11 +150,18 @@ final class HarnessHubRegistry {
       throw HarnessHubError.conversationAlreadyOpen(canonicalId)
     }
 
+    let resolvedProvider =
+      options.contextProvider
+      ?? makeContextProvider(
+        tabCwd: saved.cwd,
+        workspaceRootPath: saved.workspaceRootPath,
+        workspaceId: saved.workspaceId
+      )
     let wiredOptions = HarnessHubResumeOptions(
       model: options.model,
       defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
-      contextProvider: options.contextProvider,
+      contextProvider: resolvedProvider,
       store: options.store ?? store,
       relayBinaryPath: options.relayBinaryPath,
       processTiming: options.processTiming,
@@ -228,7 +250,9 @@ final class HarnessHubRegistry {
       entries.removeValue(forKey: id)
     }
   }
+}
 
+extension HarnessHubRegistry {
   func applyClosureIfNeeded(
     id: String,
     hub: HarnessHub,
@@ -248,5 +272,20 @@ final class HarnessHubRegistry {
     ) == true {
       hub.didRecordClosure = true
     }
+  }
+
+  private func makeContextProvider(
+    tabCwd: String?,
+    workspaceRootPath: String,
+    workspaceId: UUID
+  ) -> HarnessContextProvider {
+    guard let configStore else { return HarnessEmptyContextProvider() }
+    return HarnessLiveContextProvider(
+      tabCwd: tabCwd,
+      workspaceRootPath: workspaceRootPath,
+      workspaceId: workspaceId,
+      configStore: configStore,
+      userRoot: userRoot
+    )
   }
 }

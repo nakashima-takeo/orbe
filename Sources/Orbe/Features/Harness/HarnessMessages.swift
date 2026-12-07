@@ -19,12 +19,12 @@ enum HarnessMessages {
       kind: .skill,
       summary: "/\(skill.name)",
       shown: shown,
-      text: formatSkillBody(skill: skill, args: args)
+      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数")
     )
   }
 
   static func skillToolResult(skill: HarnessSkillDefinition, args: String?) -> String {
-    formatSkillBody(skill: skill, args: args)
+    formatSkillBody(skill: skill, args: args, tailHeading: "引数")
   }
 
   static func childStartPrompt(
@@ -33,7 +33,7 @@ enum HarnessMessages {
   ) -> HarnessDelivery {
     let text: String
     if let skill {
-      text = "\(formatSkillBody(skill: skill, args: nil))\n\n\(prompt)"
+      text = formatSkillBody(skill: skill, args: prompt, tailHeading: "依頼内容")
     } else {
       text = prompt
     }
@@ -133,7 +133,7 @@ enum HarnessMessages {
       return deliveries[0].text
     }
     var boundary = boundaryGenerator()
-    while deliveries.contains(where: { $0.text.contains(boundary) }) {
+    while deliveries.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()
     }
     return deliveries.map { delivery in
@@ -151,8 +151,8 @@ enum HarnessMessages {
   private static func isUnframedSingleDelivery(_ delivery: HarnessDelivery) -> Bool {
     switch delivery.kind {
     case .human, .skill, .fromParent:
-      !delivery.text.contains(deliveryOpenPrefix)
-        && !delivery.text.contains(deliveryClosePrefix)
+      delivery.text.range(of: deliveryOpenPrefix, options: .literal) == nil
+        && delivery.text.range(of: deliveryClosePrefix, options: .literal) == nil
     case .childDone, .childFailed, .childQuestion, .userAnswer, .notice:
       false
     }
@@ -228,17 +228,28 @@ enum HarnessMessages {
     HarnessTextSanitizer.sanitizeTitle(shown)
   }
 
-  private static func formatSkillBody(skill: HarnessSkillDefinition, args: String?) -> String {
-    var parts = [
+  private static func formatSkillBody(
+    skill: HarnessSkillDefinition,
+    args: String?,
+    tailHeading: String
+  ) -> String {
+    let header = [
       "スキル: \(skill.name)",
       "スキルのディレクトリ: \(skill.directory)",
-    ]
-    if let args {
-      let trimmed = args.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty { parts.append("引数: \(trimmed)") }
+      "本文中の相対パス（references/ や scripts/ など）は、このディレクトリを起点に解決してください。",
+    ].joined(separator: "\n")
+    var blocks = [header]
+    let trimmedBody = HarnessInstructionText.normalizeForPrompt(skill.body)
+    if !trimmedBody.isEmpty {
+      blocks.append(trimmedBody)
     }
-    if !skill.body.isEmpty { parts.append(skill.body) }
-    return parts.joined(separator: "\n")
+    if let args {
+      let trimmedArgs = HarnessInstructionText.trimUnicodeWhitespace(args)
+      if !trimmedArgs.isEmpty {
+        blocks.append("## \(tailHeading)\n\n\(trimmedArgs)")
+      }
+    }
+    return blocks.joined(separator: "\n\n")
   }
 
   private static func summarize(_ raw: String) -> String {
