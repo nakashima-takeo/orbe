@@ -100,11 +100,16 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
     let ws = workspaces[index]
     let removedId = ws.id
-    let removedRoot = ws.rootPath.isEmpty ? nil : ws.rootPath
-    let harnessClosures: [(body: HarnessTabBody, title: String?)] = ws.tabs.compactMap { tab in
-      guard let body = tab.harnessBody else { return nil }
-      return (body, body.closureTitle(explicitTitle: tab.explicitTitle))
-    }
+    let removedRoot = ws.rootPath
+    let harnessClosures: [(body: HarnessTabBody, title: String?, rootPath: String?)] = ws.tabs
+      .compactMap { tab in
+        guard let body = tab.harnessBody else { return nil }
+        return (
+          body,
+          body.closureTitle(explicitTitle: tab.explicitTitle),
+          body.closureWorkspaceRootPath(workspaceId: removedId, rootPath: removedRoot)
+        )
+      }
     let outcome = store.closeWorkspace(index, origin: origin)
     guard outcome != .invalid else { return }
     if !harnessClosures.isEmpty {
@@ -115,7 +120,7 @@ extension WindowController {
             conversationId: item.body.conversationId.uuidString,
             closure: HarnessConversationClosure(
               origin: origin.sessionLogOrigin, title: item.title),
-            workspaceRootPath: removedRoot
+            workspaceRootPath: item.rootPath
           )
         }
       }

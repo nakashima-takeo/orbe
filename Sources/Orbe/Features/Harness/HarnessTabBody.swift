@@ -24,6 +24,7 @@ final class HarnessTabBody {
   let hostView: HarnessTabHostView
   var binding: HarnessTabBinding
   private(set) var conversationTitle: String?
+  private(set) var knownWorkspaceId: UUID?
   private(set) var isClosed = false
 
   private var rebind: Rebind?
@@ -47,6 +48,14 @@ final class HarnessTabBody {
     self.hostView = hostView
     self.binding = binding
     self.conversationTitle = Self.normalizeTitle(conversationTitle)
+    switch binding {
+    case .saved(let saved, _):
+      self.knownWorkspaceId = saved.workspaceId
+    case .live(let hub):
+      self.knownWorkspaceId = hub.workspaceId
+    case .dormant, .fresh, .failed, .unavailable:
+      self.knownWorkspaceId = nil
+    }
     self.rebind = rebind
   }
 
@@ -56,9 +65,14 @@ final class HarnessTabBody {
 
   /// 既知タイトルのみを返す（未選択・読込失敗閉鎖で cwd 派生名が DB 本来の `title` を潰さない）。
   func closureTitle(explicitTitle: String?) -> String? {
-    if let explicitTitle, !explicitTitle.isEmpty { return explicitTitle }
-    if let conversationTitle, !conversationTitle.isEmpty { return conversationTitle }
-    return nil
+    HarnessTextSanitizer.sanitizeOptionalTitle(explicitTitle)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(conversationTitle)
+  }
+
+  /// DB 上の `workspace_id` が閉鎖元と一致確認済みかつ非空のときのみ `rootPath` を返す。
+  func closureWorkspaceRootPath(workspaceId: UUID, rootPath: String) -> String? {
+    guard knownWorkspaceId == workspaceId, !rootPath.isEmpty else { return nil }
+    return rootPath
   }
 
   func materialize() {
@@ -70,6 +84,7 @@ final class HarnessTabBody {
   @MainActor
   func applySavedConversation(_ saved: HarnessSavedConversation, resumeError: String? = nil) {
     guard !isClosed else { return }
+    knownWorkspaceId = saved.workspaceId
     binding = .saved(saved, resumeError: resumeError)
     syncConversationTitle(saved.title)
     if saved.cwd != cwd {
@@ -82,6 +97,7 @@ final class HarnessTabBody {
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
     removeCurrentObserver()
+    knownWorkspaceId = hub.workspaceId
     binding = .live(hub)
     syncConversationTitle(hub.title)
     observedHub = hub

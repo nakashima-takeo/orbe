@@ -110,7 +110,9 @@ extension WindowController {
     guard !isTerminatingHarness else { return }
     if statusModel.editingIndex != nil { endTabRename() }
     let ws = store.workspaceIndex(of: tab).map { workspaces[$0] }
-    let rootPath = ws.flatMap { $0.rootPath.isEmpty ? nil : $0.rootPath }
+    let rootPath = ws.flatMap {
+      tab.harnessBody?.closureWorkspaceRootPath(workspaceId: $0.id, rootPath: $0.rootPath)
+    }
     let closureTitle = tab.harnessBody?.closureTitle(explicitTitle: tab.explicitTitle)
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
