@@ -89,6 +89,7 @@ extension EditorDiffTests {
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
+    detachBodyFromChanges(tab)
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }

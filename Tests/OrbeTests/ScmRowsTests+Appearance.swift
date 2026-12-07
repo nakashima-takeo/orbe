@@ -71,6 +71,10 @@ extension ScmRowsTests {
     let panelHost = hostedPanel(
       ScmPanelView(panel: panel, list: list, graphList: graphList, focusBody: {})
         .environment(\.localization, LocalizationStore(language: .ja)))
+    defer {
+      panel.isShown = false
+      panel.isLive = false
+    }
     panel.isLive = true
     panel.isShown = true
     pumpMain(until: { panel.isManaged == true && !panel.changesArePending }, "0 件の status 完了")
