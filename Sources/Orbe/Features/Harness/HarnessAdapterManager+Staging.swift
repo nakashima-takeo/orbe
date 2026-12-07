@@ -11,9 +11,14 @@ extension HarnessAdapterManager {
     func shouldEmit(current: Int64, total: Int64?) -> Bool {
       let now = DispatchTime.now().uptimeNanoseconds
       return lock.withLock {
-        if current == 0 || (total != nil && current >= total!) {
+        if let total, current >= total {
           lastEmitNanos = now
-          lastPercent = total.map { $0 > 0 ? 100 : 0 } ?? lastPercent
+          lastPercent = total > 0 ? 100 : max(lastPercent, 0)
+          return true
+        }
+        if current == 0 {
+          lastEmitNanos = now
+          lastPercent = max(lastPercent, 0)
           return true
         }
         if let total, total > 0 {
@@ -52,10 +57,8 @@ extension HarnessAdapterManager {
       throw HarnessAdapterError.stateDirectoryUnavailable
     }
 
+    try verifyEligibility(for: entry, requireUpgrade: requireUpgrade, in: root)
     HarnessAdapterPersistence.cleanupOrphanStaging(for: entry.kind, in: root)
-    if requireUpgrade {
-      try verifyUpgradeEligibility(for: entry, in: root)
-    }
 
     let job = try HarnessAdapterPersistence.createStagingJob(for: entry.kind, in: root)
     var activated = false
@@ -88,32 +91,41 @@ extension HarnessAdapterManager {
     _ = try HarnessAdapterPersistence.verifyAdapterDirectory(
       job.installDir, expectedKind: entry.kind)
 
-    try Task.checkCancellation()
-    await emitter.emitBoundary(.activating)
-    try HarnessAdapterPersistence.activateStaging(job, for: entry.kind, in: root)
+    try await emitter.emitBoundary(.activating)
+    try await HarnessAdapterPersistence.activateStaging(
+      job, for: entry.kind, in: root, isKindInUse: deps.isKindInUse)
     activated = true
     return manifest
   }
 
-  private static nonisolated func verifyUpgradeEligibility(
+  private static nonisolated func verifyEligibility(
     for entry: HarnessRegistryEntry,
+    requireUpgrade: Bool,
     in root: HarnessAdapterPersistence.RootLocation
   ) throws {
     switch HarnessAdapterPersistence.loadManagedAdapter(for: entry.kind, in: root) {
     case .notInstalled:
-      throw HarnessAdapterError.adapterNotInstalled(entry.kind)
-    case .unsafePath(let detail):
-      throw HarnessAdapterError.unsafeManagedPath(detail)
+      if requireUpgrade { throw HarnessAdapterError.adapterNotInstalled(entry.kind) }
     case .corrupt(let error):
+      if case .corruptManagedAdapter = error, !requireUpgrade { return }
       throw error
     case .installed(let current):
-      if entry.version == current.manifest.version {
-        throw HarnessAdapterError.alreadyUpToDate(
-          entry.kind, installed: current.manifest.version, requested: entry.version)
-      }
       if entry.version < current.manifest.version {
         throw HarnessAdapterError.downgradeNotAllowed(
           entry.kind, installed: current.manifest.version, requested: entry.version)
+      }
+      if entry.version == current.manifest.version {
+        if requireUpgrade {
+          throw HarnessAdapterError.alreadyUpToDate(
+            entry.kind, installed: current.manifest.version, requested: entry.version)
+        }
+        return
+      }
+      if requireUpgrade,
+        case .binary = current.manifest.distribution,
+        case .npx = entry.distribution
+      {
+        throw HarnessAdapterError.unsupportedDistributionSwitch(entry.kind)
       }
     }
   }
@@ -137,7 +149,7 @@ extension HarnessAdapterManager {
 
     let downloadURL = job.jobDir.appendingPathComponent(format.stagingFileName)
     let dlThrottle = ProgressThrottle()
-    await emitter.emitBoundary(.downloading(bytesReceived: 0, totalBytes: nil))
+    try await emitter.emitBoundary(.downloading(bytesReceived: 0, totalBytes: nil))
     let totalBytes = try await deps.transport.downloadFile(
       from: archiveURL,
       to: downloadURL,
@@ -148,10 +160,9 @@ extension HarnessAdapterManager {
           .downloading(bytesReceived: progress.bytesReceived, totalBytes: progress.totalBytes))
       }
     }
-    await emitter.emitBoundary(.downloading(bytesReceived: totalBytes, totalBytes: totalBytes))
+    try await emitter.emitBoundary(.downloading(bytesReceived: totalBytes, totalBytes: totalBytes))
 
-    try Task.checkCancellation()
-    await emitter.emitBoundary(.verifying)
+    try await emitter.emitBoundary(.verifying)
     try HarnessAdapterIntegrity.verifySHA256(ofFileAt: downloadURL, expected: normalizedSHA)
 
     try Task.checkCancellation()
@@ -166,7 +177,7 @@ extension HarnessAdapterManager {
         emitter.emitChunk(.extracting(entriesProcessed: processed, totalEntries: total))
       }
     }
-    await emitter.emitBoundary(
+    try await emitter.emitBoundary(
       .extracting(entriesProcessed: totalEntries, totalEntries: totalEntries))
 
     _ = Darwin.unlink(downloadURL.path)
@@ -228,14 +239,20 @@ extension HarnessAdapterManager {
     let env = try HarnessAdapterEnvValidator.validate(npx.env)
 
     let shellPATH = deps.pathProvider()
+    try Task.checkCancellation()
     let toolchain = HarnessNodeToolchain.resolve(in: shellPATH)
     guard let npmExecutable = toolchain.npm, toolchain.node != nil else {
       throw HarnessAdapterError.missingNodeToolchain(missing: toolchain.missingForNPXInstall)
     }
 
-    await emitter.emitBoundary(.installingPackage)
+    try await emitter.emitBoundary(.installingPackage)
     let stubPkgURL = job.payloadDir.appendingPathComponent("package.json")
-    try Data("{\"private\":true}\n".utf8).write(to: stubPkgURL, options: .atomic)
+    do {
+      try Data("{\"private\":true}\n".utf8).write(to: stubPkgURL, options: .atomic)
+    } catch {
+      throw HarnessAdapterError.ioFailure(
+        "仮 package.json の書込に失敗しました（\(error.localizedDescription)）")
+    }
 
     let cacheName = "npm-cache"
     let cacheDir = job.jobDir.appendingPathComponent(cacheName, isDirectory: true)

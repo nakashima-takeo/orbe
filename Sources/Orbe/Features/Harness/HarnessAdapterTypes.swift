@@ -214,7 +214,28 @@ enum HarnessManagedDistribution: Equatable, Codable, Sendable {
   }
 }
 
-/// `harness/adapters/<kind>/manifest.json` の永続形式（`schemaVersion = 1`）。
+/// `harness/adapters/<kind>/current.json` の永続形式（`schemaVersion = 1`）。
+struct HarnessAdapterCurrentPointer: Equatable, Codable, Sendable {
+  static let currentSchemaVersion = 1
+
+  let schemaVersion: Int
+  let kind: HarnessAgentKind
+  let generation: String
+
+  func isValid(for expectedKind: HarnessAgentKind) -> Bool {
+    guard schemaVersion == Self.currentSchemaVersion, kind == expectedKind else {
+      return false
+    }
+    return Self.isCanonicalUUID(generation)
+  }
+
+  static func isCanonicalUUID(_ raw: String) -> Bool {
+    guard let uuid = UUID(uuidString: raw) else { return false }
+    return raw.utf8.elementsEqual(uuid.uuidString.utf8)
+  }
+}
+
+/// `harness/adapters/<kind>/versions/<UUID>/manifest.json` の永続形式（`schemaVersion = 1`）。
 struct HarnessManagedAdapterManifest: Equatable, Codable, Sendable {
   typealias Distribution = HarnessManagedDistribution
 

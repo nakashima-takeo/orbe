@@ -1,14 +1,18 @@
 import Darwin
 import Foundation
 
-/// `harness/adapters/` の永続管理・原子的交換・FD 相対安全削除。
+/// `harness/adapters/` の世代別不変配置・`current.json` 原子置換・FD 相対安全削除。
 /// `harness/conversations/`（`StateDatabase` 管轄）の兄弟に配置し、DB 破損退避の影響外に置く。
 enum HarnessAdapterPersistence {
   static let stagingDirectoryName = ".staging"
+  static let versionsDirectoryName = "versions"
+  static let currentPointerFileName = "current.json"
   static let manifestFileName = "manifest.json"
   static let payloadDirectoryName = "payload"
   static let installDirectoryName = "install"
   static let supportedPlatform = "darwin-aarch64"
+  static let maxCurrentPointerBytes = 64 * 1024
+  static let maxManifestBytes = 1 * 1024 * 1024
 
   /// テスト専用 seam。`TestIsolation.beginCase()` が `caseDir/harness/adapters` へ無条件設定する。
   nonisolated(unsafe) static var folderOverride: URL?
@@ -20,7 +24,7 @@ enum HarnessAdapterPersistence {
       .appendingPathComponent("adapters", isDirectory: true)
   }
 
-  /// 親 `harness/` の `lstat` 検査は本番既定経路のみ行い、DI パス（`/tmp/...` 等）での誤拒否を避ける。
+  /// 親 `harness/` の `O_NOFOLLOW` 検査は本番既定経路のみ行い、DI パス（`/tmp/...` 等）での誤拒否を避ける。
   struct RootLocation: Sendable {
     let url: URL
     let checkParentHarnessDir: Bool
@@ -34,7 +38,6 @@ enum HarnessAdapterPersistence {
   enum ManagedLookup: Equatable, Sendable {
     case notInstalled
     case installed(VerifiedManagedAdapter)
-    case unsafePath(String)
     case corrupt(HarnessAdapterError)
   }
 
@@ -44,12 +47,6 @@ enum HarnessAdapterPersistence {
     let installDir: URL
     let payloadDir: URL
     let manifestURL: URL
-  }
-
-  enum DirState {
-    case absent
-    case realDirectory
-    case unsafe(String)
   }
 
   static func resolveRootLocation(customProvider: (() -> URL?)? = nil) -> RootLocation? {
@@ -68,18 +65,40 @@ enum HarnessAdapterPersistence {
     return RootLocation(url: url, checkParentHarnessDir: true)
   }
 
-  static func writeManifest(_ manifest: HarnessManagedAdapterManifest, to url: URL) throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    let data = try encoder.encode(manifest)
-    try data.write(to: url, options: .atomic)
+  static func openAdaptersRoot(_ root: RootLocation, createIfMissing: Bool) throws -> Int32? {
+    let parentURL = root.url.deletingLastPathComponent()
+    if root.checkParentHarnessDir {
+      return try openProductionRoot(
+        parentPath: parentURL.path, rootName: root.url.lastPathComponent,
+        createIfMissing: createIfMissing)
+    }
+    if createIfMissing {
+      do {
+        try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
+      } catch {
+        throw HarnessAdapterError.ioFailure(
+          "親ディレクトリを作成できません（\(error.localizedDescription)）")
+      }
+      if mkdir(root.url.path, 0o700) != 0, errno != EEXIST {
+        throw HarnessAdapterError.ioFailure(
+          "adapters ルートを作成できません（\(String(cString: strerror(errno)))）")
+      }
+    }
+    let fd = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if fd < 0 {
+      return try handleRootOpenFailure(
+        errno, label: "adapters ルート", createIfMissing: createIfMissing)
+    }
+    return fd
   }
 
   static func createStagingJob(
     for kind: HarnessAgentKind,
     in root: RootLocation
   ) throws -> StagingJob {
-    let rootFD = try openOrCreateAdaptersRoot(root)
+    guard let rootFD = try openAdaptersRoot(root, createIfMissing: true) else {
+      throw HarnessAdapterError.ioFailure("adapters ルートを開けません")
+    }
     defer { Darwin.close(rootFD) }
     let stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
     defer { Darwin.close(stagingFD) }
@@ -106,278 +125,211 @@ enum HarnessAdapterPersistence {
     )
   }
 
-  /// `renameatx_np` で交換と旧版削除を分離する。交換成功後の旧版削除失敗はログのみ残して成功を返す。
+  /// 新世代 `versions/<UUID>` を排他配置して `current.json` を原子置換する。
+  /// 置換後に `@MainActor` で `isKindInUse` を評価し、非稼働時のみ旧世代を回収する。
   static func activateStaging(
     _ job: StagingJob,
     for kind: HarnessAgentKind,
-    in root: RootLocation
-  ) throws {
+    in root: RootLocation,
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool
+  ) async throws {
     try Task.checkCancellation()
-    let rootFD = try openExistingAdaptersRoot(root)
+    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else {
+      throw HarnessAdapterError.ioFailure("adapters ルートが不在です")
+    }
     defer { Darwin.close(rootFD) }
     let stagingFD = try openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
     defer { Darwin.close(stagingFD) }
-    let jobFD = try openExistingSubdir(parentFD: stagingFD, name: job.jobName)
-    defer { Darwin.close(jobFD) }
+    let kindFD = try openOrCreateSubdir(parentFD: rootFD, name: kind.rawValue)
+    defer { Darwin.close(kindFD) }
+    let versionsFD = try openOrCreateSubdir(parentFD: kindFD, name: versionsDirectoryName)
+    defer { Darwin.close(versionsFD) }
 
-    var st = stat()
-    let statRC = fstatat(rootFD, kind.rawValue, &st, AT_SYMLINK_NOFOLLOW)
-    if statRC != 0 {
-      guard errno == ENOENT else {
-        throw HarnessAdapterError.ioFailure(
-          "\(kind.rawValue) の確認に失敗しました（\(String(cString: strerror(errno)))）")
-      }
-      try placeNewAdapter(jobFD: jobFD, rootFD: rootFD, name: kind.rawValue)
-    } else if (st.st_mode & S_IFMT) == S_IFDIR {
-      try swapExistingAdapter(jobFD: jobFD, rootFD: rootFD, name: kind.rawValue)
-    } else {
-      throw HarnessAdapterError.unsafeManagedPath("\(kind.rawValue) が実ディレクトリではありません")
+    let newGeneration = UUID().uuidString
+    do {
+      let jobFD = try openExistingSubdir(parentFD: stagingFD, name: job.jobName)
+      defer { Darwin.close(jobFD) }
+      try placeExclusiveGeneration(jobFD: jobFD, versionsFD: versionsFD, generation: newGeneration)
     }
 
+    let evictedCurrentTrash: String?
     do {
-      try removeTreeRelative(parentFD: stagingFD, name: job.jobName)
+      evictedCurrentTrash = try writeCurrentPointerAtomic(
+        in: kindFD, stagingFD: stagingFD, kind: kind, generation: newGeneration)
     } catch {
-      NSLog("%@", "HarnessAdapterPersistence: 旧版 staging の削除に失敗しました: \(error.localizedDescription)")
+      try? removeTreeRelative(parentFD: versionsFD, name: newGeneration, checkCancellation: false)
+      throw error
+    }
+
+    // ここから先は新世代確定済みのため、キャンセル検査も throw も行わない。
+    if let evictedCurrentTrash {
+      removeTreeBestEffort(
+        parentFD: stagingFD, name: evictedCurrentTrash,
+        context: "remove evicted current.json directory for \(kind.rawValue)")
+    }
+    removeTreeBestEffort(
+      parentFD: stagingFD, name: job.jobName, context: "remove staging job \(job.jobName)")
+    cleanupUnexpectedKindEntriesBestEffort(kindFD: kindFD, stagingFD: stagingFD, kind: kind)
+
+    let inUse = await MainActor.run { isKindInUse(kind) }
+    if !inUse {
+      pruneOtherGenerationsBestEffort(
+        versionsFD: versionsFD, stagingFD: stagingFD, kind: kind, keeping: newGeneration)
     }
   }
 
-  static func removeStagingJob(_ job: StagingJob, in root: RootLocation) {
-    guard let rootFD = try? openExistingAdaptersRoot(root) else { return }
-    defer { Darwin.close(rootFD) }
-    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    else { return }
-    defer { Darwin.close(stagingFD) }
-    do {
-      try removeTreeRelative(parentFD: stagingFD, name: job.jobName)
-    } catch {
-      NSLog("%@", "HarnessAdapterPersistence: staging の後片付けに失敗しました: \(error.localizedDescription)")
-    }
-  }
-
-  static func cleanupOrphanStaging(
-    for kind: HarnessAgentKind,
+  static func uninstall(
+    kind: HarnessAgentKind,
     in root: RootLocation,
-    excluding activeJobName: String? = nil
-  ) {
-    guard let rootFD = try? openExistingAdaptersRoot(root) else { return }
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else { return false }
     defer { Darwin.close(rootFD) }
-    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    else { return }
-    defer { Darwin.close(stagingFD) }
-    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: stagingFD) else {
-      return
-    }
-    let jobPrefix = "\(kind.rawValue)-"
-    let trashPrefix = "trash-\(kind.rawValue)-"
-    for name in names where name != activeJobName {
-      guard name.hasPrefix(jobPrefix) || name.hasPrefix(trashPrefix) else { continue }
-      do {
-        try removeTreeRelative(parentFD: stagingFD, name: name)
-      } catch {
-        NSLog(
-          "%@",
-          "HarnessAdapterPersistence: 孤立 staging（\(name)）の削除に失敗しました: \(error.localizedDescription)"
-        )
-      }
-    }
-  }
+    try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
 
-  static func uninstall(kind: HarnessAgentKind, in root: RootLocation) throws -> Bool {
-    if root.checkParentHarnessDir {
-      switch inspectRealDirectoryState(at: root.url.deletingLastPathComponent().path) {
-      case .absent: return false
-      case .realDirectory: break
-      case .unsafe(let detail): throw HarnessAdapterError.unsafeManagedPath(detail)
-      }
+    guard let kindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
+      cleanupOrphanStaging(for: kind, inRootFD: rootFD)
+      return false
     }
-    switch inspectRealDirectoryState(at: root.url.path) {
-    case .absent: return false
-    case .realDirectory: break
-    case .unsafe(let detail): throw HarnessAdapterError.unsafeManagedPath(detail)
-    }
+    var kindFDClosed = false
+    defer { if !kindFDClosed { Darwin.close(kindFD) } }
+    try assertOptionalRealSubdir(
+      parentFD: kindFD, name: versionsDirectoryName,
+      label: "\(kind.rawValue)/\(versionsDirectoryName)")
 
-    let rootFD = try openExistingAdaptersRoot(root)
-    defer { Darwin.close(rootFD) }
+    var stagingFD: Int32 = -1
+    defer { if stagingFD >= 0 { Darwin.close(stagingFD) } }
 
-    var st = stat()
-    if fstatat(rootFD, kind.rawValue, &st, AT_SYMLINK_NOFOLLOW) != 0 {
-      if errno == ENOENT {
-        cleanupOrphanStaging(for: kind, in: root)
-        return false
-      }
-      throw HarnessAdapterError.ioFailure(
-        "\(kind.rawValue) の確認に失敗しました（\(String(cString: strerror(errno)))）")
+    let currentRemoval = try removeCurrentPointer(
+      kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, kind: kind)
+    let remaining = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
+    let unexpected = remaining.filter {
+      $0 != currentPointerFileName && $0 != versionsDirectoryName && !isCurrentTempFile($0)
     }
-    guard (st.st_mode & S_IFMT) == S_IFDIR else {
-      throw HarnessAdapterError.unsafeManagedPath("\(kind.rawValue) が実ディレクトリではありません")
+    let tempFiles = remaining.filter(isCurrentTempFile)
+    let state = UninstallState(
+      kind: kind,
+      hadCurrent: currentRemoval.hadCurrent,
+      evictedCurrentTrash: currentRemoval.evictedTrash,
+      unexpected: unexpected
+    )
+
+    let inUse = await MainActor.run { isKindInUse(kind) }
+    if !inUse {
+      Darwin.close(kindFD)
+      kindFDClosed = true
+      return try finishInactiveUninstall(rootFD: rootFD, stagingFD: &stagingFD, state: state)
     }
 
-    let stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    defer { Darwin.close(stagingFD) }
-
-    let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-    guard renameat(rootFD, kind.rawValue, stagingFD, trashName) == 0 else {
-      throw HarnessAdapterError.ioFailure(
-        "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-
-    do {
-      try removeTreeRelative(parentFD: stagingFD, name: trashName)
-    } catch {
-      NSLog("%@", "HarnessAdapterPersistence: 退避済みアダプタの削除に失敗しました: \(error.localizedDescription)")
-    }
-    cleanupOrphanStaging(for: kind, in: root)
-    return true
-  }
-
-  /// symlink を追従せず FD 相対で安全に再帰削除する（`0o555` 等の読取専用ディレクトリも権限を戻して除去）。
-  static func removeTreeRelative(parentFD: Int32, name: String) throws {
-    var st = stat()
-    if fstatat(parentFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
-      if errno == ENOENT { return }
-      throw HarnessAdapterError.ioFailure(
-        "削除対象 \(name) の属性取得に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    if (st.st_mode & S_IFMT) != S_IFDIR {
-      if unlinkat(parentFD, name, 0) != 0, errno != ENOENT {
-        throw HarnessAdapterError.ioFailure(
-          "ファイル \(name) の削除に失敗しました（\(String(cString: strerror(errno)))）")
-      }
-      return
-    }
-
-    var dirFD = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if dirFD < 0, errno == EACCES {
-      _ = fchmodat(parentFD, name, 0o700, AT_SYMLINK_NOFOLLOW)
-      dirFD = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    }
-    guard dirFD >= 0 else {
-      if errno == ENOENT { return }
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) を開けません（\(String(cString: strerror(errno)))）")
-    }
-    defer { Darwin.close(dirFD) }
-
-    _ = fchmod(dirFD, 0o700)
-    let children = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: dirFD)
-    for child in children {
-      try removeTreeRelative(parentFD: dirFD, name: child)
-    }
-    if unlinkat(parentFD, name, AT_REMOVEDIR) != 0, errno != ENOENT {
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) の削除に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-  }
-
-  static func inspectRealDirectoryState(at path: String) -> DirState {
-    var st = stat()
-    if lstat(path, &st) != 0 {
-      if errno == ENOENT { return .absent }
-      return .unsafe("パス \(path) の確認に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    guard (st.st_mode & S_IFMT) == S_IFDIR else {
-      return .unsafe("パス \(path) が実ディレクトリではありません")
-    }
-    return .realDirectory
+    try removeUnexpectedEntriesStrictly(
+      kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, state: state)
+    unlinkTempFilesBestEffort(tempFiles, in: kindFD, kind: kind)
+    cleanupOrphanStaging(for: kind, inRootFD: rootFD)
+    return state.hadCurrent || !state.unexpected.isEmpty
   }
 }
 
-private extension HarnessAdapterPersistence {
-  static func openOrCreateAdaptersRoot(_ root: RootLocation) throws -> Int32 {
-    let parentURL = root.url.deletingLastPathComponent()
-    if root.checkParentHarnessDir {
-      try ensureRealDirectory(at: parentURL.path)
-    } else {
-      try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
-    }
-    try ensureRealDirectory(at: root.url.path)
-    return try openExistingAdaptersRoot(root)
-  }
-
-  static func ensureRealDirectory(at path: String) throws {
-    if mkdir(path, 0o700) != 0, errno != EEXIST {
+extension HarnessAdapterPersistence {
+  static func removeCurrentPointer(
+    kindFD: Int32,
+    rootFD: Int32,
+    stagingFD: inout Int32,
+    kind: HarnessAgentKind
+  ) throws -> (hadCurrent: Bool, evictedTrash: String?) {
+    var st = stat()
+    if fstatat(kindFD, currentPointerFileName, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+      if errno == ENOENT { return (false, nil) }
       throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(path) を作成できません（\(String(cString: strerror(errno)))）")
+        "current.json の確認に失敗しました（\(String(cString: strerror(errno)))）")
     }
-    if case .unsafe(let detail) = inspectRealDirectoryState(at: path) {
-      throw HarnessAdapterError.unsafeManagedPath(detail)
+    if (st.st_mode & S_IFMT) == S_IFDIR {
+      let sfd = try ensureStagingFD(rootFD: rootFD, stagingFD: &stagingFD)
+      let trash = try evictDirectoryCurrentPointerIfNeeded(
+        kindFD: kindFD, stagingFD: sfd, kind: kind)
+      return (true, trash)
     }
+    if unlinkat(kindFD, currentPointerFileName, 0) != 0, errno != ENOENT {
+      throw HarnessAdapterError.ioFailure(
+        "current.json の削除に失敗しました（\(String(cString: strerror(errno)))）")
+    }
+    return (true, nil)
   }
 
-  static func openExistingAdaptersRoot(_ root: RootLocation) throws -> Int32 {
-    if root.checkParentHarnessDir,
-      case .unsafe(let detail) = inspectRealDirectoryState(
-        at: root.url.deletingLastPathComponent().path)
-    {
-      throw HarnessAdapterError.unsafeManagedPath(detail)
-    }
-    let fd = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard fd >= 0 else {
-      if errno == ELOOP || errno == ENOTDIR {
-        throw HarnessAdapterError.unsafeManagedPath("adapters ルートが実ディレクトリではありません")
+  static func finishInactiveUninstall(
+    rootFD: Int32,
+    stagingFD: inout Int32,
+    state: UninstallState
+  ) throws -> Bool {
+    let kind = state.kind
+    let sfd = try ensureStagingFD(rootFD: rootFD, stagingFD: &stagingFD)
+    let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
+    if renameat(rootFD, kind.rawValue, sfd, trashName) != 0 {
+      let err = HarnessAdapterError.ioFailure(
+        "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(errno)))）")
+      if !state.unexpected.isEmpty { throw err }
+      NSLog("%@", "[harness] failed to evict adapter directory \(kind.rawValue): \(err)")
+      if let evicted = state.evictedCurrentTrash {
+        removeTreeBestEffort(
+          parentFD: sfd, name: evicted, context: "remove evicted current.json for \(kind.rawValue)")
       }
-      throw HarnessAdapterError.ioFailure(
-        "adapters ルートを開けません（\(String(cString: strerror(errno)))）")
+      return state.hadCurrent
     }
-    return fd
+
+    removeTreeBestEffort(
+      parentFD: sfd, name: trashName,
+      context: "remove evicted adapter directory for \(kind.rawValue)")
+    if let evicted = state.evictedCurrentTrash {
+      removeTreeBestEffort(
+        parentFD: sfd, name: evicted, context: "remove evicted current.json for \(kind.rawValue)")
+    }
+    let excluded = Set([trashName, state.evictedCurrentTrash].compactMap { $0 })
+    cleanupOrphanStaging(for: kind, inStagingFD: sfd, excluding: excluded)
+    return state.hadCurrent || !state.unexpected.isEmpty
   }
 
-  static func openOrCreateSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    if mkdirat(parentFD, name, 0o700) != 0, errno != EEXIST {
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) を作成できません（\(String(cString: strerror(errno)))）")
-    }
-    return try openExistingSubdir(parentFD: parentFD, name: name)
-  }
-
-  static func createExclusiveSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    guard mkdirat(parentFD, name, 0o700) == 0 else {
-      throw HarnessAdapterError.ioFailure(
-        "作業ディレクトリ \(name) を作成できません（\(String(cString: strerror(errno)))）")
-    }
-    return try openExistingSubdir(parentFD: parentFD, name: name)
-  }
-
-  static func openExistingSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    guard fd >= 0 else {
-      if errno == ELOOP || errno == ENOTDIR {
-        throw HarnessAdapterError.unsafeManagedPath("\(name) が実ディレクトリではありません")
+  static func removeUnexpectedEntriesStrictly(
+    kindFD: Int32,
+    rootFD: Int32,
+    stagingFD: inout Int32,
+    state: UninstallState
+  ) throws {
+    let kind = state.kind
+    var trashes = state.evictedCurrentTrash.map { [$0] } ?? []
+    for name in state.unexpected {
+      let safe = HarnessTextSanitizer.sanitizeTitle(name)
+      var st = stat()
+      if fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+        if errno == ENOENT { continue }
+        throw HarnessAdapterError.ioFailure(
+          "異常エントリ \(safe) の確認に失敗しました（\(String(cString: strerror(errno)))）")
       }
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ \(name) を開けません（\(String(cString: strerror(errno)))）")
+      if (st.st_mode & S_IFMT) == S_IFDIR {
+        let sfd = try ensureStagingFD(rootFD: rootFD, stagingFD: &stagingFD)
+        let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
+        guard renameat(kindFD, name, sfd, trashName) == 0 else {
+          throw HarnessAdapterError.ioFailure(
+            "異常ディレクトリ \(safe) の退避に失敗しました（\(String(cString: strerror(errno)))）")
+        }
+        trashes.append(trashName)
+      } else if unlinkat(kindFD, name, 0) != 0, errno != ENOENT {
+        throw HarnessAdapterError.ioFailure(
+          "異常ファイル \(safe) の削除に失敗しました（\(String(cString: strerror(errno)))）")
+      }
     }
-    return fd
+    if stagingFD >= 0 {
+      for trash in trashes {
+        removeTreeBestEffort(
+          parentFD: stagingFD, name: trash,
+          context: "remove evicted unexpected entry for \(kind.rawValue)")
+      }
+    }
   }
 
-  static func placeNewAdapter(jobFD: Int32, rootFD: Int32, name: String) throws {
-    if renameatx_np(jobFD, installDirectoryName, rootFD, name, UInt32(RENAME_EXCL)) == 0 {
-      return
+  private static func ensureStagingFD(rootFD: Int32, stagingFD: inout Int32) throws -> Int32 {
+    if stagingFD < 0 {
+      stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
     }
-    if errno == ENOTSUP, renameat(jobFD, installDirectoryName, rootFD, name) == 0 {
-      return
-    }
-    throw HarnessAdapterError.ioFailure(
-      "\(name) の配置に失敗しました（\(String(cString: strerror(errno)))）")
-  }
-
-  static func swapExistingAdapter(jobFD: Int32, rootFD: Int32, name: String) throws {
-    if renameatx_np(jobFD, installDirectoryName, rootFD, name, UInt32(RENAME_SWAP)) == 0 {
-      return
-    }
-    guard errno == ENOTSUP else {
-      throw HarnessAdapterError.ioFailure(
-        "\(name) の原子的交換に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    guard renameat(rootFD, name, jobFD, "backup") == 0 else {
-      throw HarnessAdapterError.ioFailure(
-        "\(name) の退避に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    guard renameat(jobFD, installDirectoryName, rootFD, name) == 0 else {
-      let code = errno
-      _ = renameat(jobFD, "backup", rootFD, name)
-      throw HarnessAdapterError.ioFailure(
-        "\(name) の切替に失敗しました（\(String(cString: strerror(code)))）")
-    }
+    return stagingFD
   }
 }

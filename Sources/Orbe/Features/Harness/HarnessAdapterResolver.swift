@@ -1,6 +1,6 @@
 import Foundation
 
-/// 3 段階優先順（カスタム設定 → 管理導入先 `harness/adapters/<kind>/` → `ShellPATH` 検出）で
+/// 3 段階優先順（カスタム設定 → 管理導入先 `harness/adapters/<kind>/versions/<UUID>/` → `ShellPATH` 検出）で
 /// 外部 ACP アダプタの起動コマンドを一貫解決する。カスタム不正・管理導入物破損・`node` 欠落は fail-closed。
 struct HarnessAdapterResolver: Sendable {
   private let customAdaptersFolder: (@Sendable () -> URL?)?
@@ -60,9 +60,6 @@ struct HarnessAdapterResolver: Sendable {
     case .corrupt(let error):
       managedState = .corrupt(error)
       updateState = nil
-    case .unsafePath(let detail):
-      managedState = .corrupt(.unsafeManagedPath(detail))
-      updateState = nil
     }
 
     let resolution = evaluateActiveSource(
@@ -107,8 +104,6 @@ struct HarnessAdapterResolver: Sendable {
     switch lookupManaged(for: kind) {
     case .notInstalled:
       break
-    case .unsafePath(let detail):
-      throw HarnessAdapterError.unsafeManagedPath(detail)
     case .corrupt(let error):
       throw error
     case .installed(let verified):
@@ -211,8 +206,6 @@ struct HarnessAdapterResolver: Sendable {
       return (.managed(verified.manifest), nil)
     case .corrupt(let error):
       return (nil, error)
-    case .unsafePath(let detail):
-      return (nil, .unsafeManagedPath(detail))
     case .notInstalled:
       if let detectedPath {
         return (.shellPATH(executable: detectedPath, arguments: kind.pathArguments), nil)

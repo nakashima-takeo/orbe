@@ -1,7 +1,8 @@
 import Foundation
 
 /// 公式 ACP Registry 取得と管理導入アダプタの導入・更新・削除を統括する `@MainActor` マネージャ。
-/// `kind` 単位直列排他・構造化キャンセル合流（後片付け完了後に復帰）・単調進捗通知を担う。
+/// 種別単位に排他制御し（同一種別の重複操作は拒否し）、異なる種別は並行実行できる。
+/// 構造化キャンセル合流（後片付け完了後に復帰）・単調進捗通知・未使用世代の遅延回収を担う。
 @MainActor
 final class HarnessAdapterManager {
   struct Dependencies: Sendable {
@@ -15,39 +16,37 @@ final class HarnessAdapterManager {
     let maxRegistryBytes: Int64
     let maxDownloadBytes: Int64
     let archiveLimits: HarnessArchiveLimits
+    let isKindInUse: @MainActor @Sendable (HarnessAgentKind) -> Bool
     let now: @Sendable () -> Date
   }
 
   struct Emitter: Sendable {
-    let kind: HarnessAgentKind
     let emitChunk: @Sendable (HarnessAdapterProgress.Phase) -> Void
-    let emitBoundary: @Sendable (HarnessAdapterProgress.Phase) async -> Void
+    let emitBoundary: @Sendable (HarnessAdapterProgress.Phase) async throws -> Void
   }
 
   private struct ActiveOperation {
     let token: UInt64
-    let cancel: () -> Void
+    let cancel: @Sendable () -> Void
     let finished: Task<Void, Never>
     let onProgress: (@MainActor (HarnessAdapterProgress) -> Void)?
   }
 
-  private struct ActiveRegistryFetch {
+  private struct ActivePrune {
     let token: UInt64
-    let cancel: () -> Void
+    let cancel: @Sendable () -> Void
     let finished: Task<Void, Never>
   }
 
-  private final class ResultBox<T: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var result: Result<T, Error>?
-
-    func set(_ value: Result<T, Error>) { lock.withLock { result = value } }
-    func get() -> Result<T, Error>? { lock.withLock { result } }
+  private struct ActiveRegistryFetch {
+    let cancel: @Sendable () -> Void
+    let finished: Task<Void, Never>
   }
 
   private let deps: Dependencies
   private var tokenSequence: UInt64 = 0
   private var activeOperations: [HarnessAgentKind: ActiveOperation] = [:]
+  private var activePrunes: [HarnessAgentKind: ActivePrune] = [:]
   private var activeRegistryFetches: [UInt64: ActiveRegistryFetch] = [:]
   private var latestProgressByKind: [HarnessAgentKind: HarnessAdapterProgress] = [:]
 
@@ -65,6 +64,7 @@ final class HarnessAdapterManager {
     maxRegistryBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDataBytes,
     maxDownloadBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDownloadBytes,
     archiveLimits: HarnessArchiveLimits = .default,
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.deps = Dependencies(
@@ -78,6 +78,7 @@ final class HarnessAdapterManager {
       maxRegistryBytes: maxRegistryBytes,
       maxDownloadBytes: maxDownloadBytes,
       archiveLimits: archiveLimits,
+      isKindInUse: isKindInUse,
       now: now
     )
   }
@@ -94,7 +95,6 @@ final class HarnessAdapterManager {
     if Task.isCancelled { throw HarnessAdapterError.cancelled }
     let token = nextToken()
     let deps = self.deps
-    let box = ResultBox<HarnessRegistrySnapshot>()
 
     let worker = Task.detached(priority: .userInitiated) {
       () -> Result<HarnessRegistrySnapshot, Error> in
@@ -115,13 +115,12 @@ final class HarnessAdapterManager {
     }
 
     let finished = Task<Void, Never> { @MainActor [weak self] in
-      let outcome = await worker.value
-      box.set(outcome)
+      _ = await worker.value
       self?.activeRegistryFetches.removeValue(forKey: token)
     }
 
     activeRegistryFetches[token] = ActiveRegistryFetch(
-      token: token, cancel: { worker.cancel() }, finished: finished)
+      cancel: { worker.cancel() }, finished: finished)
 
     await withTaskCancellationHandler {
       await finished.value
@@ -129,8 +128,7 @@ final class HarnessAdapterManager {
       worker.cancel()
     }
 
-    guard let result = box.get() else { throw HarnessAdapterError.cancelled }
-    return try result.get()
+    return try await worker.value.get()
   }
 
   func install(
@@ -168,8 +166,47 @@ final class HarnessAdapterManager {
       else {
         throw HarnessAdapterError.stateDirectoryUnavailable
       }
-      await emitter.emitBoundary(.removing)
-      return try HarnessAdapterPersistence.uninstall(kind: kind, in: root)
+      try await emitter.emitBoundary(.removing)
+      return try await HarnessAdapterPersistence.uninstall(
+        kind: kind, in: root, isKindInUse: deps.isKindInUse)
+    }
+  }
+
+  /// 非稼働・非操作中の種別について、現行ポインタ以外の旧世代と孤立 `.staging` を回収する。
+  /// 公開操作スロット（`isOperationInProgress` / `latestProgress` / `onStateChange`）には影響しない。
+  func pruneUnusedGenerations(for kinds: [HarnessAgentKind] = HarnessAgentKind.allCases) async {
+    guard !Task.isCancelled,
+      let root = HarnessAdapterPersistence.resolveRootLocation(
+        customProvider: deps.customAdaptersFolder)
+    else { return }
+
+    var started: [ActivePrune] = []
+    for kind in kinds {
+      if Task.isCancelled { break }
+      guard activeOperations[kind] == nil, activePrunes[kind] == nil, !deps.isKindInUse(kind)
+      else { continue }
+      let token = nextToken()
+      let isKindInUse = deps.isKindInUse
+      let worker = Task.detached(priority: .utility) {
+        await HarnessAdapterPersistence.pruneUnusedGenerations(
+          for: kind, in: root, isKindInUse: isKindInUse)
+      }
+      let finished = Task<Void, Never> { @MainActor [weak self] in
+        await worker.value
+        if self?.activePrunes[kind]?.token == token {
+          self?.activePrunes.removeValue(forKey: kind)
+        }
+      }
+      let entry = ActivePrune(token: token, cancel: { worker.cancel() }, finished: finished)
+      activePrunes[kind] = entry
+      started.append(entry)
+    }
+
+    let cancellations = started.map(\.cancel)
+    await withTaskCancellationHandler {
+      for entry in started { await entry.finished.value }
+    } onCancel: {
+      for cancel in cancellations { cancel() }
     }
   }
 
@@ -185,10 +222,13 @@ final class HarnessAdapterManager {
 
   func cancelAllAndWait() async {
     let ops = Array(activeOperations.values)
+    let prunes = Array(activePrunes.values)
     let fetches = Array(activeRegistryFetches.values)
     for op in ops { op.cancel() }
+    for prune in prunes { prune.cancel() }
     for fetch in fetches { fetch.cancel() }
     for op in ops { await op.finished.value }
+    for prune in prunes { await prune.finished.value }
     for fetch in fetches { await fetch.finished.value }
   }
 
@@ -203,9 +243,11 @@ final class HarnessAdapterManager {
     if Task.isCancelled { throw HarnessAdapterError.cancelled }
 
     let token = nextToken()
-    let box = ResultBox<T>()
+    let runningPrune = activePrunes[kind]
+    runningPrune?.cancel()
+    let pruneFinished = runningPrune?.finished
+
     let emitter = Emitter(
-      kind: kind,
       emitChunk: { [weak self] phase in
         let manager = self
         Task { @MainActor in
@@ -214,15 +256,18 @@ final class HarnessAdapterManager {
         }
       },
       emitBoundary: { [weak self] phase in
+        try Task.checkCancellation()
         let manager = self
         await MainActor.run {
           manager?.publishProgress(
             token: token, progress: HarnessAdapterProgress(kind: kind, phase: phase))
         }
+        try Task.checkCancellation()
       }
     )
 
     let worker = Task.detached(priority: .userInitiated) { () -> Result<T, Error> in
+      if let pruneFinished { await pruneFinished.value }
       do {
         try Task.checkCancellation()
         return .success(try await work(emitter))
@@ -232,8 +277,7 @@ final class HarnessAdapterManager {
     }
 
     let finished = Task<Void, Never> { @MainActor [weak self] in
-      let outcome = await worker.value
-      box.set(outcome)
+      _ = await worker.value
       self?.finishOperation(kind: kind, token: token)
     }
 
@@ -252,8 +296,7 @@ final class HarnessAdapterManager {
       worker.cancel()
     }
 
-    guard let result = box.get() else { throw HarnessAdapterError.cancelled }
-    return try result.get()
+    return try await worker.value.get()
   }
 
   private func finishOperation(kind: HarnessAgentKind, token: UInt64) {

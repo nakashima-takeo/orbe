@@ -87,13 +87,48 @@ enum HarnessAdapterTestSupport {
     var body = "#!/bin/sh\nexit 0\n"
   }
 
+  static func currentGenerationDir(for kind: HarnessAgentKind, in adaptersDir: URL) throws -> URL {
+    let kindDir = adaptersDir.appendingPathComponent(kind.rawValue, isDirectory: true)
+    let pointerURL = kindDir.appendingPathComponent(
+      HarnessAdapterPersistence.currentPointerFileName)
+    let data = try Data(contentsOf: pointerURL)
+    let pointer = try JSONDecoder().decode(HarnessAdapterCurrentPointer.self, from: data)
+    return
+      kindDir
+      .appendingPathComponent(HarnessAdapterPersistence.versionsDirectoryName, isDirectory: true)
+      .appendingPathComponent(pointer.generation, isDirectory: true)
+  }
+
+  private static func writeCurrentPointer(
+    for kind: HarnessAgentKind,
+    generation: String,
+    in kindDir: URL
+  ) throws {
+    let pointer = HarnessAdapterCurrentPointer(
+      schemaVersion: HarnessAdapterCurrentPointer.currentSchemaVersion,
+      kind: kind,
+      generation: generation
+    )
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let data = try encoder.encode(pointer)
+    try data.write(
+      to: kindDir.appendingPathComponent(HarnessAdapterPersistence.currentPointerFileName),
+      options: .atomic)
+  }
+
   @discardableResult
   static func seedManagedBinary(
     in adaptersDir: URL,
     seed: ManagedBinarySeed = ManagedBinarySeed()
   ) throws -> HarnessManagedAdapterManifest {
-    let adapterDir = adaptersDir.appendingPathComponent(seed.kind.rawValue, isDirectory: true)
-    let payloadDir = adapterDir.appendingPathComponent("payload", isDirectory: true)
+    let generation = UUID().uuidString
+    let kindDir = adaptersDir.appendingPathComponent(seed.kind.rawValue, isDirectory: true)
+    let genDir =
+      kindDir
+      .appendingPathComponent(HarnessAdapterPersistence.versionsDirectoryName, isDirectory: true)
+      .appendingPathComponent(generation, isDirectory: true)
+    let payloadDir = genDir.appendingPathComponent("payload", isDirectory: true)
     let targetURL = payloadDir.appendingPathComponent(seed.cmd)
     try FileManager.default.createDirectory(
       at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -118,7 +153,8 @@ enum HarnessAdapterTestSupport {
         ))
     )
     try HarnessAdapterPersistence.writeManifest(
-      manifest, to: adapterDir.appendingPathComponent("manifest.json"))
+      manifest, to: genDir.appendingPathComponent("manifest.json"))
+    try writeCurrentPointer(for: seed.kind, generation: generation, in: kindDir)
     return manifest
   }
 
@@ -138,8 +174,13 @@ enum HarnessAdapterTestSupport {
     in adaptersDir: URL,
     seed: ManagedNPXSeed = ManagedNPXSeed()
   ) throws -> HarnessManagedAdapterManifest {
-    let adapterDir = adaptersDir.appendingPathComponent(seed.kind.rawValue, isDirectory: true)
-    let payloadDir = adapterDir.appendingPathComponent("payload", isDirectory: true)
+    let generation = UUID().uuidString
+    let kindDir = adaptersDir.appendingPathComponent(seed.kind.rawValue, isDirectory: true)
+    let genDir =
+      kindDir
+      .appendingPathComponent(HarnessAdapterPersistence.versionsDirectoryName, isDirectory: true)
+      .appendingPathComponent(generation, isDirectory: true)
+    let payloadDir = genDir.appendingPathComponent("payload", isDirectory: true)
     try writeNPXPackage(
       in: payloadDir,
       spec: NPXPackageSpec(
@@ -162,7 +203,8 @@ enum HarnessAdapterTestSupport {
         ))
     )
     try HarnessAdapterPersistence.writeManifest(
-      manifest, to: adapterDir.appendingPathComponent("manifest.json"))
+      manifest, to: genDir.appendingPathComponent("manifest.json"))
+    try writeCurrentPointer(for: seed.kind, generation: generation, in: kindDir)
     return manifest
   }
 

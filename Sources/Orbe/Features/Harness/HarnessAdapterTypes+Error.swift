@@ -16,6 +16,7 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
   case downgradeNotAllowed(HarnessAgentKind, installed: HarnessSemVer, requested: HarnessSemVer)
   case unsupportedPlatform(String)
   case unsupportedDistribution(HarnessAgentKind)
+  case unsupportedDistributionSwitch(HarnessAgentKind)
   case duplicateRegistryEntry(String)
   case missingRegistryEntry(String)
   case invalidRegistryFormat(String)
@@ -64,6 +65,8 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
       "非対応のプラットフォームです: \(Self.sanitizeErrorDetail(detail))"
     case .unsupportedDistribution(let kind):
       "\(kind.rawValue) に対応する配布形式がありません。"
+    case .unsupportedDistributionSwitch(let kind):
+      "\(kind.rawValue) は binary 配布から npx 配布へ自動切替できません。"
     case .duplicateRegistryEntry(let id):
       "Registry に対象エントリが重複しています: \(Self.sanitizeErrorDetail(id))"
     case .missingRegistryEntry(let id):

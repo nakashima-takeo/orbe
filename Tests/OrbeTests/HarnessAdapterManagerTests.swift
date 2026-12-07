@@ -55,7 +55,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [], ".staging に残骸なし")
 
     // 旧版配下に 0o555 読取専用ディレクトリを置いて更新（replaceItemAt 破綻ケース）
-    let roDir = adaptersDir.appendingPathComponent("claude/payload/ro", isDirectory: true)
+    let roDir = try currentPayloadURL(for: .claude, in: adaptersDir, relative: "ro")
     try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
     try Data("old".utf8).write(to: roDir.appendingPathComponent("locked"))
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
@@ -83,7 +83,8 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
         try HarnessEngineTestSupport.awaitMain { try await manager.update(using: entry) })
     }
     let body = try String(
-      contentsOf: adaptersDir.appendingPathComponent("claude/payload/bin/adapter"), encoding: .utf8)
+      contentsOf: currentPayloadURL(for: .claude, in: adaptersDir, relative: "bin/adapter"),
+      encoding: .utf8)
     XCTAssertTrue(body.contains("echo v2"), "失敗後も v2 が維持される")
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
@@ -137,8 +138,8 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     }
     let adaptersDir = try harnessAdaptersFolder()
     let entryBody = try String(
-      contentsOf: adaptersDir.appendingPathComponent(
-        "codex/payload/node_modules/@scope/codex-acp/dist/index.js"),
+      contentsOf: currentPayloadURL(
+        for: .codex, in: adaptersDir, relative: "node_modules/@scope/codex-acp/dist/index.js"),
       encoding: .utf8)
     XCTAssertEqual(entryBody, "// v1\n")
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
@@ -160,7 +161,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     try Data("db".utf8).write(to: convSentinel)
 
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
-    let roDir = adaptersDir.appendingPathComponent("claude/payload/ro", isDirectory: true)
+    let roDir = try currentPayloadURL(for: .claude, in: adaptersDir, relative: "ro")
     try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex))
@@ -234,6 +235,13 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
       onProgress(.init(bytesReceived: Int64(data.count), totalBytes: Int64(data.count)))
       return Int64(data.count)
     })
+  }
+
+  private func currentPayloadURL(
+    for kind: HarnessAgentKind, in adaptersDir: URL, relative: String
+  ) throws -> URL {
+    try Support.currentGenerationDir(for: kind, in: adaptersDir)
+      .appendingPathComponent("payload/\(relative)")
   }
 
   func stagingEntries(in adaptersDir: URL) throws -> [String] {

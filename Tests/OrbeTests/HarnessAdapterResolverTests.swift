@@ -69,8 +69,12 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         kind: .claude, packageName: "claude-acp", binRel: "bin/cli", runtime: .direct,
         mode: 0o755))
 
+    let agyGen = try Support.currentGenerationDir(for: .agy, in: adaptersDir)
     let managedAgy = try resolver.resolveCommand(for: .agy, settings: empty)
-    XCTAssertTrue(managedAgy.executable.hasSuffix("/agy/payload/bin/agy-acp"))
+    XCTAssertTrue(
+      managedAgy.executable.hasSuffix(
+        "/agy/versions/\(agyGen.lastPathComponent)/payload/bin/agy-acp")
+    )
     let managedCodex = try resolver.resolveCommand(for: .codex, settings: empty)
     XCTAssertEqual(managedCodex.executable, nodeBin.path)
     XCTAssertEqual(managedCodex.arguments.count, 2)
@@ -111,7 +115,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     }
 
     // 実行権限欠落 → PATH へ落とさない
-    let claudeTarget = adaptersDir.appendingPathComponent("claude/payload/bin/adapter")
+    let claudeGen = try Support.currentGenerationDir(for: .claude, in: adaptersDir)
+    let claudeTarget = claudeGen.appendingPathComponent("payload/bin/adapter")
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o644], ofItemAtPath: claudeTarget.path)
     assertError(try resolver.resolveCommand(for: .claude, settings: empty)) {
@@ -121,7 +126,7 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
 
     // manifest.json が symlink → 拒否
     let realManifest = TestScratch.caseDir.appendingPathComponent("ext-manifest.json")
-    let manifestURL = adaptersDir.appendingPathComponent("claude/manifest.json")
+    let manifestURL = claudeGen.appendingPathComponent("manifest.json")
     try FileManager.default.moveItem(at: manifestURL, to: realManifest)
     try FileManager.default.createSymbolicLink(at: manifestURL, withDestinationURL: realManifest)
     assertError(try resolver.resolveCommand(for: .claude, settings: empty)) {

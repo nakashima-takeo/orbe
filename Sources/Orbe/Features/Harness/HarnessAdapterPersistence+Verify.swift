@@ -2,69 +2,89 @@ import Darwin
 import Foundation
 
 extension HarnessAdapterPersistence {
-  private static let maxManifestBytes = 1 * 1024 * 1024
+  private enum RecheckAction {
+    case notInstalled
+    case retry
+    case confirmFailure
+  }
 
   static func loadManagedAdapter(
     for kind: HarnessAgentKind,
     in root: RootLocation
   ) -> ManagedLookup {
-    if root.checkParentHarnessDir {
-      switch inspectRealDirectoryState(at: root.url.deletingLastPathComponent().path) {
-      case .absent: return .notInstalled
-      case .realDirectory: break
-      case .unsafe(let detail): return .unsafePath(detail)
+    let rootFD: Int32
+    do {
+      guard let opened = try openAdaptersRoot(root, createIfMissing: false) else {
+        return .notInstalled
       }
-    }
-    switch inspectRealDirectoryState(at: root.url.path) {
-    case .absent: return .notInstalled
-    case .realDirectory: break
-    case .unsafe(let detail): return .unsafePath(detail)
-    }
-
-    let rootFD = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if rootFD < 0 {
-      if errno == ENOENT { return .notInstalled }
-      return .unsafePath("adapters ルートを開けません（\(String(cString: strerror(errno)))）")
+      rootFD = opened
+    } catch let error as HarnessAdapterError {
+      return .corrupt(error)
+    } catch {
+      return .corrupt(.ioFailure(error.localizedDescription))
     }
     defer { Darwin.close(rootFD) }
 
-    var st = stat()
-    if fstatat(rootFD, kind.rawValue, &st, AT_SYMLINK_NOFOLLOW) != 0 {
-      if errno == ENOENT { return .notInstalled }
-      return .unsafePath(
-        "\(kind.rawValue) の属性取得に失敗しました（\(String(cString: strerror(errno)))）")
-    }
-    guard (st.st_mode & S_IFMT) == S_IFDIR else {
-      return .unsafePath("\(kind.rawValue) が実ディレクトリではありません")
+    guard let realRoot = HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD) else {
+      return .corrupt(.ioFailure("adapters ルートの実体パスを解決できません"))
     }
 
-    let adapterDir = root.url.appendingPathComponent(kind.rawValue, isDirectory: true)
-    do {
-      return .installed(try verifyAdapterDirectory(adapterDir, expectedKind: kind))
-    } catch let error as HarnessAdapterError {
-      if case .corruptManagedAdapter = error { return .corrupt(error) }
-      return .corrupt(.corruptManagedAdapter(kind, error.localizedDescription))
-    } catch {
-      return .corrupt(.corruptManagedAdapter(kind, error.localizedDescription))
+    for attempt in 0..<2 {
+      let outcome = attemptLoadManagedAdapter(rootFD: rootFD, realRoot: realRoot, kind: kind)
+      switch outcome {
+      case .resolved(let lookup):
+        return lookup
+      case .failedGeneration(let generation, let error):
+        switch recheckAfterGenerationFailure(
+          rootFD: rootFD, kind: kind, previousGeneration: generation)
+        {
+        case .notInstalled:
+          return .notInstalled
+        case .retry where attempt == 0:
+          continue
+        case .retry, .confirmFailure:
+          return .corrupt(error)
+        }
+      }
     }
+    return .notInstalled
   }
 
-  /// 導入スワップ直前・`resolveCommand`・`inspect` で共用する単一導入物検証ヘルパ。
+  /// ステージング検証用の URL 入口。`O_NOFOLLOW` で開いて FD 検証へ委譲する。
   static func verifyAdapterDirectory(
     _ adapterDir: URL,
     expectedKind: HarnessAgentKind
   ) throws -> VerifiedManagedAdapter {
     let adapterFD = Darwin.open(adapterDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard adapterFD >= 0 else {
-      throw HarnessAdapterError.corruptManagedAdapter(
-        expectedKind, "アダプタディレクトリを開けません（\(String(cString: strerror(errno)))）")
+      let code = errno
+      if code == ENOENT || code == ELOOP || code == ENOTDIR {
+        throw HarnessAdapterError.corruptManagedAdapter(
+          expectedKind, "アダプタディレクトリが不在または不正です")
+      }
+      throw HarnessAdapterError.ioFailure(
+        "アダプタディレクトリを開けません（\(String(cString: strerror(code)))）")
     }
     defer { Darwin.close(adapterFD) }
+    return try verifyAdapterDirectory(
+      adapterFD: adapterFD, expectedKind: expectedKind, expectedRealPayload: nil)
+  }
 
+  /// 導入配置直前・`resolveCommand`・`inspect` で共用する単一導入物 FD 検証ヘルパ。
+  static func verifyAdapterDirectory(
+    adapterFD: Int32,
+    expectedKind: HarnessAgentKind,
+    expectedRealPayload: String?
+  ) throws -> VerifiedManagedAdapter {
     let payloadFD = openat(adapterFD, payloadDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard payloadFD >= 0 else {
-      throw HarnessAdapterError.corruptManagedAdapter(
-        expectedKind, "payload ディレクトリが不在または不正です")
+      let code = errno
+      if code == ENOENT || code == ELOOP || code == ENOTDIR {
+        throw HarnessAdapterError.corruptManagedAdapter(
+          expectedKind, "payload ディレクトリが不在または不正です")
+      }
+      throw HarnessAdapterError.ioFailure(
+        "payload ディレクトリを開けません（\(String(cString: strerror(code)))）")
     }
     defer { Darwin.close(payloadFD) }
 
@@ -80,69 +100,175 @@ extension HarnessAdapterPersistence {
     guard manifest.schemaVersion == HarnessManagedAdapterManifest.currentSchemaVersion,
       manifest.kind == expectedKind,
       manifest.registryId == expectedKind.registryId,
-      manifest.version.isValid,
       manifest.installedAtMillis >= 0
     else {
       throw HarnessAdapterError.corruptManagedAdapter(
         expectedKind, "manifest.json のヘッダ情報が不正です")
     }
 
-    let payloadURL = adapterDir.appendingPathComponent(payloadDirectoryName, isDirectory: true)
-    guard let realPayload = HarnessAdapterPathValidator.canonicalRealPath(payloadURL.path) else {
-      throw HarnessAdapterError.corruptManagedAdapter(
-        expectedKind, "payload の実体パスを解決できません")
+    guard let realPayload = HarnessAdapterPathValidator.canonicalPath(ofFD: payloadFD) else {
+      throw HarnessAdapterError.ioFailure("payload の実体パスを解決できません")
+    }
+    if let expectedRealPayload, !realPayload.utf8.elementsEqual(expectedRealPayload.utf8) {
+      throw HarnessAdapterError.unsafeManagedPath(
+        "\(expectedKind.rawValue) の payload パスが期待位置と一致しません")
     }
 
     let realTarget: String
     switch manifest.distribution {
     case .binary(let bin):
       realTarget = try verifyBinaryTarget(
-        bin, payloadURL: payloadURL, payloadFD: payloadFD, realPayload: realPayload,
-        kind: expectedKind)
+        bin, payloadFD: payloadFD, realPayload: realPayload, kind: expectedKind)
     case .npx(let npx):
       realTarget = try verifyNPXTarget(
-        npx, payloadURL: payloadURL, payloadFD: payloadFD, realPayload: realPayload,
-        kind: expectedKind)
+        npx, payloadFD: payloadFD, realPayload: realPayload, kind: expectedKind)
     }
     return VerifiedManagedAdapter(manifest: manifest, realTargetPath: realTarget)
   }
 
+  private enum AttemptOutcome {
+    case resolved(ManagedLookup)
+    case failedGeneration(String, HarnessAdapterError)
+  }
+
+  private static func attemptLoadManagedAdapter(
+    rootFD: Int32,
+    realRoot: String,
+    kind: HarnessAgentKind
+  ) -> AttemptOutcome {
+    let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if kindFD < 0 {
+      let code = errno
+      if code == ENOENT { return .resolved(.notInstalled) }
+      if code == ELOOP || code == ENOTDIR {
+        return .resolved(.corrupt(.unsafeManagedPath("\(kind.rawValue) が実ディレクトリではありません")))
+      }
+      return .resolved(
+        .corrupt(.ioFailure("\(kind.rawValue) を開けません（\(String(cString: strerror(code)))）")))
+    }
+    defer { Darwin.close(kindFD) }
+
+    do {
+      try assertOptionalRealSubdir(
+        parentFD: kindFD, name: versionsDirectoryName,
+        label: "\(kind.rawValue)/\(versionsDirectoryName)")
+    } catch let error as HarnessAdapterError {
+      return .resolved(.corrupt(error))
+    } catch {
+      return .resolved(.corrupt(.ioFailure(error.localizedDescription)))
+    }
+
+    let pointer: HarnessAdapterCurrentPointer
+    switch readCurrentPointer(in: kindFD, kind: kind) {
+    case .absent:
+      return .resolved(classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind))
+    case .invalid(let error):
+      return .resolved(.corrupt(error))
+    case .present(let parsed):
+      pointer = parsed
+    }
+
+    do {
+      let verified = try openAndVerifyGeneration(
+        kindFD: kindFD, realRoot: realRoot, kind: kind, generation: pointer.generation)
+      return .resolved(.installed(verified))
+    } catch let error as HarnessAdapterError {
+      return .failedGeneration(pointer.generation, error)
+    } catch {
+      return .failedGeneration(
+        pointer.generation, .corruptManagedAdapter(kind, error.localizedDescription))
+    }
+  }
+
+  private static func openAndVerifyGeneration(
+    kindFD: Int32,
+    realRoot: String,
+    kind: HarnessAgentKind,
+    generation: String
+  ) throws -> VerifiedManagedAdapter {
+    let versionsFD = openat(kindFD, versionsDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard versionsFD >= 0 else {
+      let code = errno
+      if code == ENOENT {
+        throw HarnessAdapterError.corruptManagedAdapter(kind, "versions ディレクトリが不在です")
+      }
+      if code == ELOOP || code == ENOTDIR {
+        throw HarnessAdapterError.unsafeManagedPath(
+          "\(kind.rawValue)/\(versionsDirectoryName) が実ディレクトリではありません")
+      }
+      throw HarnessAdapterError.ioFailure(
+        "versions ディレクトリを開けません（\(String(cString: strerror(code)))）")
+    }
+    defer { Darwin.close(versionsFD) }
+
+    let genFD = openat(versionsFD, generation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard genFD >= 0 else {
+      let code = errno
+      if code == ENOENT {
+        throw HarnessAdapterError.corruptManagedAdapter(kind, "現行世代ディレクトリが不在です")
+      }
+      if code == ELOOP || code == ENOTDIR {
+        throw HarnessAdapterError.corruptManagedAdapter(kind, "現行世代が実ディレクトリではありません")
+      }
+      throw HarnessAdapterError.ioFailure(
+        "現行世代ディレクトリを開けません（\(String(cString: strerror(code)))）")
+    }
+    defer { Darwin.close(genFD) }
+
+    let expectedRealPayload =
+      "\(realRoot)/\(kind.rawValue)/\(versionsDirectoryName)/\(generation)/\(payloadDirectoryName)"
+    return try verifyAdapterDirectory(
+      adapterFD: genFD, expectedKind: kind, expectedRealPayload: expectedRealPayload)
+  }
+
+  private static func recheckAfterGenerationFailure(
+    rootFD: Int32,
+    kind: HarnessAgentKind,
+    previousGeneration: String
+  ) -> RecheckAction {
+    let kindFD = openat(rootFD, kind.rawValue, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if kindFD < 0 {
+      return errno == ENOENT ? .notInstalled : .confirmFailure
+    }
+    defer { Darwin.close(kindFD) }
+
+    switch readCurrentPointer(in: kindFD, kind: kind) {
+    case .absent:
+      if case .notInstalled = classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) {
+        return .notInstalled
+      }
+      return .confirmFailure
+    case .present(let latest):
+      return latest.generation.utf8.elementsEqual(previousGeneration.utf8)
+        ? .confirmFailure : .retry
+    case .invalid:
+      return .confirmFailure
+    }
+  }
+
   private static func readManifestBytes(adapterFD: Int32, kind: HarnessAgentKind) throws -> Data {
-    let fd = openat(adapterFD, manifestFileName, O_RDONLY | O_NOFOLLOW)
+    let fd = openat(adapterFD, manifestFileName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "manifest.json が不在またはシンボリックリンクです")
+      let code = errno
+      if code == ENOENT || code == ELOOP || code == ENOTDIR || code == EISDIR {
+        throw HarnessAdapterError.corruptManagedAdapter(
+          kind, "manifest.json が不在またはシンボリックリンクです")
+      }
+      throw HarnessAdapterError.ioFailure(
+        "manifest.json を開けません（\(String(cString: strerror(code)))）")
     }
     defer { Darwin.close(fd) }
 
-    var st = stat()
-    guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
-      st.st_size > 0, st.st_size <= maxManifestBytes
-    else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "manifest.json の種別またはサイズが不正です")
+    do {
+      return try HarnessAdapterPathValidator.readRegularFileFD(
+        fd: fd, maxBytes: maxManifestBytes, label: manifestFileName)
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
     }
-
-    var data = Data()
-    data.reserveCapacity(Int(st.st_size))
-    var buf = [UInt8](repeating: 0, count: 16 * 1024)
-    while true {
-      let n = Darwin.read(fd, &buf, buf.count)
-      if n > 0 {
-        guard data.count + n <= maxManifestBytes else {
-          throw HarnessAdapterError.corruptManagedAdapter(kind, "manifest.json がサイズ上限を超えています")
-        }
-        data.append(contentsOf: buf[0..<n])
-        continue
-      }
-      if n == 0 { break }
-      if errno == EINTR { continue }
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "manifest.json の読込に失敗しました")
-    }
-    return data
   }
 
   private static func verifyBinaryTarget(
     _ bin: HarnessManagedDistribution.Binary,
-    payloadURL: URL,
     payloadFD: Int32,
     realPayload: String,
     kind: HarnessAgentKind
@@ -150,23 +276,27 @@ extension HarnessAdapterPersistence {
     guard bin.platform == supportedPlatform else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "非対応プラットフォーム: \(bin.platform)")
     }
-    _ = try HarnessAdapterURLPolicy.validateHTTPSString(bin.archiveURL)
-    let normalizedSHA = try HarnessAdapterIntegrity.normalizeSHA256(bin.sha256)
-    guard bin.sha256 == normalizedSHA else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "sha256 が小文字正規化されていません")
+    guard (try? HarnessAdapterURLPolicy.validateHTTPSString(bin.archiveURL)) != nil else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "archiveURL が不正です")
     }
-    _ = try HarnessAdapterEnvValidator.validateArguments(bin.args)
-    _ = try HarnessAdapterEnvValidator.validate(bin.env)
-    let components = try HarnessAdapterPathValidator.normalizeRelativePath(bin.cmd)
-    guard components.joined(separator: "/").utf8.elementsEqual(bin.cmd.utf8) else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "cmd が正規化されていません")
+    guard let normalizedSHA = try? HarnessAdapterIntegrity.normalizeSHA256(bin.sha256),
+      bin.sha256.utf8.elementsEqual(normalizedSHA.utf8)
+    else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "sha256 が不正または小文字正規化されていません")
     }
-    let target: (realPath: String, mode: mode_t)
-    do {
-      target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+    guard (try? HarnessAdapterEnvValidator.validateArguments(bin.args)) != nil,
+      (try? HarnessAdapterEnvValidator.validate(bin.env)) != nil
+    else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "args または env が不正です")
+    }
+    guard let components = try? HarnessAdapterPathValidator.normalizeRelativePath(bin.cmd),
+      components.joined(separator: "/").utf8.elementsEqual(bin.cmd.utf8)
+    else {
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "cmd が不正または正規化されていません")
+    }
+    let target = try mapVerifyResolution(kind: kind) {
+      try HarnessAdapterPathValidator.resolveContainedRegularFile(
         components: components, rootFD: payloadFD, realRoot: realPayload)
-    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
-      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
     }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
@@ -182,7 +312,6 @@ extension HarnessAdapterPersistence {
 
   private static func verifyNPXTarget(
     _ npx: HarnessManagedDistribution.NPX,
-    payloadURL: URL,
     payloadFD: Int32,
     realPayload: String,
     kind: HarnessAgentKind
@@ -190,30 +319,33 @@ extension HarnessAdapterPersistence {
     guard HarnessAdapterPackageSpec.isValidPackageName(npx.packageName) else {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "packageName が不正です")
     }
-    _ = try HarnessAdapterEnvValidator.validateArguments(npx.args)
-    _ = try HarnessAdapterEnvValidator.validate(npx.env)
-    let components = try HarnessAdapterPathValidator.normalizeRelativePath(npx.entryRelativePath)
-    guard components.joined(separator: "/") == npx.entryRelativePath else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "entryRelativePath が正規化されていません")
-    }
-    let packageDir =
-      payloadURL
-      .appendingPathComponent("node_modules", isDirectory: true)
-      .appendingPathComponent(npx.packageName, isDirectory: true)
-    var pkgStat = stat()
-    guard let realPackageDir = HarnessAdapterPathValidator.canonicalRealPath(packageDir.path),
-      HarnessAdapterPathValidator.isStrictlyInside(realPath: realPackageDir, realRoot: realPayload),
-      stat(realPackageDir, &pkgStat) == 0,
-      (pkgStat.st_mode & S_IFMT) == S_IFDIR
+    guard (try? HarnessAdapterEnvValidator.validateArguments(npx.args)) != nil,
+      (try? HarnessAdapterEnvValidator.validate(npx.env)) != nil
     else {
-      throw HarnessAdapterError.corruptManagedAdapter(kind, "パッケージディレクトリが不在または境界外です")
+      throw HarnessAdapterError.corruptManagedAdapter(kind, "args または env が不正です")
     }
-    let target: (realPath: String, mode: mode_t)
-    do {
-      target = try HarnessAdapterPathValidator.resolveContainedRegularFile(
+    guard
+      let components = try? HarnessAdapterPathValidator.normalizeRelativePath(
+        npx.entryRelativePath),
+      components.joined(separator: "/").utf8.elementsEqual(npx.entryRelativePath.utf8)
+    else {
+      throw HarnessAdapterError.corruptManagedAdapter(
+        kind, "entryRelativePath が不正または正規化されていません")
+    }
+    guard
+      HarnessAdapterPathValidator.hasNPXEntryPrefix(
+        components: components, packageName: npx.packageName)
+    else {
+      throw HarnessAdapterError.corruptManagedAdapter(
+        kind, "entryRelativePath が node_modules/\(npx.packageName)/ 配下ではありません")
+    }
+    let realPackageDir = try mapVerifyResolution(kind: kind) {
+      try HarnessAdapterPathValidator.verifyNPXPackageDirectory(
+        payloadFD: payloadFD, realPayload: realPayload, packageName: npx.packageName)
+    }
+    let target = try mapVerifyResolution(kind: kind) {
+      try HarnessAdapterPathValidator.resolveContainedRegularFile(
         components: components, rootFD: payloadFD, realRoot: realPayload)
-    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
-      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
     }
     guard
       HarnessAdapterPathValidator.isStrictlyInside(
@@ -225,5 +357,16 @@ extension HarnessAdapterPersistence {
       throw HarnessAdapterError.corruptManagedAdapter(kind, "直接実行エントリに実行権限がありません")
     }
     return target.realPath
+  }
+
+  private static func mapVerifyResolution<T>(
+    kind: HarnessAgentKind,
+    _ body: () throws -> T
+  ) throws -> T {
+    do {
+      return try body()
+    } catch let error as HarnessAdapterPathValidator.PathResolutionError {
+      throw error.mapToAdapterError { .corruptManagedAdapter(kind, $0) }
+    }
   }
 }
