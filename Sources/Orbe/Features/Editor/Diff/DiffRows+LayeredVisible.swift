@@ -64,9 +64,10 @@ extension DiffRows.LayeredMap {
       let segCount = segmentInsertedCount(seg, at: boundary)
       defer { before += segCount }
       guard segCount > 0, case .overlap = seg.kind, !seg.index.isEmpty else { continue }
-      let visible = max(0, viewStart - before)..<min(segCount, viewEnd - before)
-      guard !visible.isEmpty else { continue }
-      appendVisibleIndexRanges(seg, at: boundary, visible: visible, to: &ranges)
+      let lo = max(0, viewStart - before)
+      let hi = min(segCount, viewEnd - before)
+      guard lo < hi else { continue }
+      appendVisibleIndexRanges(seg, at: boundary, visible: lo..<hi, to: &ranges)
     }
     return ranges
   }

@@ -16,136 +16,60 @@ extension DiffRows {
   ) -> LineRow {
     LayeredMap(segments: segments, side: side).lineRow(of: anchor)
   }
-
-  /// 3 層並び（`segments` と並列/インラインの別 `side`）に対する座標変換と可視範囲計算の基盤。
-  struct LayeredMap {
-    let segments: [DiffLayers.Segment]
-    let side: Bool
-
-    func anchor(at top: LineRow) -> Anchor {
-      if top.offset < 0, let anchored = anchorInBoundary(top) { return anchored }
-      let start = firstWorktreeSegment(endingAtOrAfter: top.line)
-      var shift =
-        start > 0
-        ? segments[start - 1].head.upperBound - segments[start - 1].worktree.upperBound : 0
-      for seg in segments[start...] {
-        if top.line < seg.worktree.lowerBound { break }
-        if top.line < seg.worktree.upperBound {
-          return anchorInWorktree(line: top.line, segment: top.segment, of: seg)
-        }
-        shift = seg.head.upperBound - seg.worktree.upperBound
-      }
-      let line = top.line + shift
-      return Anchor(line: max(0, line), added: 0, segment: line >= 0 ? top.segment : 0)
-    }
-
-    func lineRow(of anchor: Anchor) -> LineRow {
-      if anchor.added < 0 {
-        let runs = extraRuns(beforeHead: anchor.line)
-        let total = runs.reduce(0) { $0 + $1.count }
-        if total > 0 {
-          let raw = total + max(anchor.added, -total - 1)
-          let target = max(0, raw)
-          let seg = raw >= 0 ? anchor.segment : 0
-          var cursor = 0
-          for run in runs {
-            if target < cursor + run.count {
-              return run.lineRow(at: target - cursor, segment: seg)
-            }
-            cursor += run.count
-          }
-        }
-      }
-      let segment = anchor.added < 0 ? 0 : anchor.segment
-      let start = firstSegment(endingAtOrAfter: anchor.line, upperBound: \.head.upperBound)
-      var shift =
-        start > 0
-        ? segments[start - 1].worktree.upperBound - segments[start - 1].head.upperBound : 0
-      for segIndex in start..<segments.count {
-        let seg = segments[segIndex]
-        if anchor.line < seg.head.lowerBound { break }
-        if anchor.line < seg.head.upperBound {
-          return lineRowInHead(anchor.line, segment: segment, segIndex: segIndex)
-        }
-        shift = seg.worktree.upperBound - seg.head.upperBound
-      }
-      let line = anchor.line + shift
-      return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
-    }
-
-    func firstSegment(
-      endingAtOrAfter line: Int, upperBound: (DiffLayers.Segment) -> Int
-    ) -> Int {
-      var (low, high) = (0, segments.count)
-      while low < high {
-        let mid = (low + high) / 2
-        if upperBound(segments[mid]) < line { low = mid + 1 } else { high = mid }
-      }
-      return low
-    }
-
-    func firstWorktreeSegment(endingAtOrAfter line: Int) -> Int {
-      firstSegment(endingAtOrAfter: line, upperBound: \.worktree.upperBound)
-    }
-
-    func boundaryInsertedTotal(at boundary: Int) -> Int {
-      boundarySpan(at: boundary, segIndex: segments.count).total
-    }
-
-    func boundarySpan(at boundary: Int, segIndex: Int) -> (before: Int, total: Int) {
-      var (before, total) = (0, 0)
-      for i in firstWorktreeSegment(endingAtOrAfter: boundary)..<segments.count {
-        let seg = segments[i]
-        if seg.worktree.lowerBound > boundary { break }
-        let count = segmentInsertedCount(seg, at: boundary)
-        if i < segIndex { before += count }
-        total += count
-      }
-      return (before, total)
-    }
-
-    func segmentInsertedCount(_ seg: DiffLayers.Segment, at boundary: Int) -> Int {
-      switch seg.kind {
-      case .staged, .unstaged:
-        if side {
-          return boundary == seg.worktree.upperBound
-            ? max(0, seg.head.count - seg.worktree.count) : 0
-        }
-        return boundary == seg.worktree.lowerBound ? seg.head.count : 0
-      case .overlap(let sHunks, let uHunks):
-        var count =
-          boundary == seg.worktree.lowerBound ? stagedInsertedCount(in: seg, staged: sHunks) : 0
-        for hunk in uHunks {
-          if side {
-            if hunk.newLines.upperBound == boundary {
-              count += max(0, hunk.oldLines.count - hunk.newLines.count)
-            }
-          } else if hunk.newLines.lowerBound == boundary {
-            count += hunk.oldLines.count
-          }
-        }
-        return count
-      }
-    }
-
-    func stagedInsertedCount(in seg: DiffLayers.Segment, staged sHunks: [LineHunk]) -> Int {
-      var (count, hPos) = (0, seg.head.lowerBound)
-      for hunk in sHunks {
-        count += (hunk.oldLines.lowerBound - hPos) + stagedHunkRows(hunk)
-        hPos = hunk.oldLines.upperBound
-      }
-      return count + (seg.head.upperBound - hPos)
-    }
-
-    func stagedHunkRows(_ hunk: LineHunk) -> Int {
-      side
-        ? max(hunk.oldLines.count, hunk.newLines.count)
-        : hunk.oldLines.count + hunk.newLines.count
-    }
-  }
 }
 
 extension DiffRows.LayeredMap {
+  func anchor(at top: LineRow) -> DiffRows.Anchor {
+    if top.offset < 0, let anchored = anchorInBoundary(top) { return anchored }
+    let start = firstWorktreeSegment(endingAtOrAfter: top.line)
+    var shift =
+      start > 0
+      ? segments[start - 1].head.upperBound - segments[start - 1].worktree.upperBound : 0
+    for seg in segments[start...] {
+      if top.line < seg.worktree.lowerBound { break }
+      if top.line < seg.worktree.upperBound {
+        return anchorInWorktree(line: top.line, segment: top.segment, of: seg)
+      }
+      shift = seg.head.upperBound - seg.worktree.upperBound
+    }
+    let line = top.line + shift
+    return DiffRows.Anchor(line: max(0, line), added: 0, segment: line >= 0 ? top.segment : 0)
+  }
+
+  func lineRow(of anchor: DiffRows.Anchor) -> LineRow {
+    if anchor.added < 0 {
+      let runs = extraRuns(beforeHead: anchor.line)
+      let total = runs.reduce(0) { $0 + $1.count }
+      if total > 0 {
+        let raw = total + max(anchor.added, -total - 1)
+        let target = max(0, raw)
+        let seg = raw >= 0 ? anchor.segment : 0
+        var cursor = 0
+        for run in runs {
+          if target < cursor + run.count {
+            return run.lineRow(at: target - cursor, segment: seg)
+          }
+          cursor += run.count
+        }
+      }
+    }
+    let segment = anchor.added < 0 ? 0 : anchor.segment
+    let start = firstSegment(endingAtOrAfter: anchor.line, upperBound: \.head.upperBound)
+    var shift =
+      start > 0
+      ? segments[start - 1].worktree.upperBound - segments[start - 1].head.upperBound : 0
+    for segIndex in start..<segments.count {
+      let seg = segments[segIndex]
+      if anchor.line < seg.head.lowerBound { break }
+      if anchor.line < seg.head.upperBound {
+        return lineRowInHead(anchor.line, segment: segment, segIndex: segIndex)
+      }
+      shift = seg.worktree.upperBound - seg.head.upperBound
+    }
+    let line = anchor.line + shift
+    return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
+  }
+
   /// `HEAD` 行の直前に並ぶ余剰行（文書行または境上の差し込み行の連なり）。正逆変換の双方が共有する。
   private enum ExtraRun {
     case document(Range<Int>)
@@ -240,27 +164,42 @@ extension DiffRows.LayeredMap {
     var wPos = seg.worktree.lowerBound
     var lastBoundary: Int?
     var boundaryCursor = 0
-    func appendInserted(at boundary: Int, count: Int) {
+    var lastSpan: (before: Int, total: Int) = (0, 0)
+    func appendInserted(at boundary: Int, count: Int, hunkIndex: Int) {
       if lastBoundary != boundary {
         lastBoundary = boundary
         boundaryCursor = boundary == seg.worktree.lowerBound ? stagedCount : 0
+        if boundary > seg.worktree.lowerBound && boundary < seg.worktree.upperBound {
+          // 厳密内部の境には他セグメントも上段も重ならないため、同じ境の連続ハンクだけを合算する。
+          var total = 0
+          var index = hunkIndex
+          while index < uHunks.count, unstagedBoundary(of: uHunks[index]) == boundary {
+            total += unstagedInsertedCount(of: uHunks[index])
+            index += 1
+          }
+          lastSpan = (before: 0, total: total)
+        } else {
+          lastSpan = boundarySpan(at: boundary, segIndex: segIndex)
+        }
       }
-      let (before, total) = boundarySpan(at: boundary, segIndex: segIndex)
-      let start = before + boundaryCursor
+      let start = lastSpan.before + boundaryCursor
       boundaryCursor += count
-      runs.append(.inserted(boundary: boundary, range: start..<(start + count), total: total))
+      runs.append(
+        .inserted(boundary: boundary, range: start..<(start + count), total: lastSpan.total))
     }
-    for hunk in uHunks {
+    for (index, hunk) in uHunks.enumerated() {
       if hunk.newLines.lowerBound > wPos { runs.append(.document(wPos..<hunk.newLines.lowerBound)) }
       if !side {
         if !hunk.oldLines.isEmpty {
-          appendInserted(at: hunk.newLines.lowerBound, count: hunk.oldLines.count)
+          appendInserted(at: hunk.newLines.lowerBound, count: hunk.oldLines.count, hunkIndex: index)
         }
         if !hunk.newLines.isEmpty { runs.append(.document(hunk.newLines)) }
       } else {
         if !hunk.newLines.isEmpty { runs.append(.document(hunk.newLines)) }
         let pads = hunk.oldLines.count - hunk.newLines.count
-        if pads > 0 { appendInserted(at: hunk.newLines.upperBound, count: pads) }
+        if pads > 0 {
+          appendInserted(at: hunk.newLines.upperBound, count: pads, hunkIndex: index)
+        }
       }
       wPos = hunk.newLines.upperBound
     }

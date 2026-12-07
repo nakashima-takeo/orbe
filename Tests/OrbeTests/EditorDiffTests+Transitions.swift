@@ -7,7 +7,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 1 つのパスの Changes の diff（作業ツリーかステージ済み）を開いたまま、作業ツリー・index・見せ方・出す画面（Files の文書との
-/// 行き来）・diff の種類を、種を決めた乱数の順で次々に変える。手を当てて落ち着いた後、見せている diff の両側が、git と作業ツリーから読み直した本文と一致し、並び（`currentRows`。
+/// 行き来）・diff の種類を、種を決めた乱数の順で次々に変える。手を当てて落ち着いた後、見せている diff の両側が、git と作業ツリーから読み直した本文と一致し、並び（`appliedPlan`。
 /// インラインなら面の削除行と追加の行も）が、その両側の行差分（ファイルとサブモジュールの置き換えなら丸ごとの置き換え）と
 /// 一致する。落ち着く前の途中の並びは見ない——既知の、途中で前の並びを置いて落ちる経路は、個別のテスト
 /// （`testReplacingARestoredFileWithARepositoryReplacesTheRowsWholeVisibleOrHidden` ほか）が決まった手順で守る。

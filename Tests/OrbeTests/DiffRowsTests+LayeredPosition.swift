@@ -138,6 +138,42 @@ extension DiffRowsTests {
       [0...40], "MD 下段 index 先頭")
   }
 
+  /// 同一 `worktree` 境に複数セグメント（先行削除＋後続 `.overlap`、先行 `.overlap`＋後続削除）が並ぶとき、
+  /// 表示窓が `.overlap` と交差しない前後両方向のスクロールでも `layeredIndexLines` がクラッシュせず空を返す。
+  func testLayeredIndexLinesAtMultiSegmentBoundaryDoesNotCrashWhenOutsideOverlap() {
+    // 先行 .unstaged 削除 50 行 + 後続 .overlap（同一 worktree 境 0 に並ぶ）
+    let beforeOverlap = [
+      DiffLayers.Segment(head: 0..<50, index: 0..<50, worktree: 0..<0, kind: .unstaged),
+      DiffLayers.Segment(
+        head: 50..<52, index: 50..<52, worktree: 0..<0,
+        kind: .overlap(
+          staged: [LineHunk(old: 50..<52, new: 50..<52)],
+          unstaged: [LineHunk(old: 50..<52, new: 0..<0)])),
+    ]
+    // 先行 .overlap + 後続 .staged 削除 50 行（同一 worktree 境 0 に並ぶ）
+    let afterOverlap = [
+      DiffLayers.Segment(
+        head: 0..<2, index: 0..<2, worktree: 0..<0,
+        kind: .overlap(
+          staged: [LineHunk(old: 0..<2, new: 0..<2)],
+          unstaged: [LineHunk(old: 0..<2, new: 0..<0)])),
+      DiffLayers.Segment(head: 2..<52, index: 2..<2, worktree: 0..<0, kind: .staged),
+    ]
+    for side in [false, true] {
+      let totalBefore = DiffRows.LayeredMap(segments: beforeOverlap, side: side)
+        .boundaryInsertedTotal(at: 0)
+      XCTAssertEqual(
+        DiffRows.layeredIndexLines(
+          from: LineRow(line: 0, offset: -totalBefore), runs: [], count: 10, beforeOverlap,
+          side: side),
+        [], "先行削除のみを見ている窓では .overlap と交差せず空 (side=\(side))")
+      XCTAssertEqual(
+        DiffRows.layeredIndexLines(
+          from: LineRow(line: 0, offset: -10), runs: [], count: 10, afterOverlap, side: side),
+        [], "後続削除のみを見ている窓では .overlap と交差せず空 (side=\(side))")
+    }
+  }
+
   /// `SurfaceRows` に並ぶ全行（差し込み行＋文書行）が `layeredAnchor` ↔ `layeredLineRow` で厳密に往復一致し、
   /// 錨の `(line, added)` が上から下へ狭義単調増加することを検証する。
   private func assertEveryRowRoundTrips(

@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層差分（HEAD・index・作業ツリー）の並び・可視行・錨の純関数。
+/// 3 層差分（HEAD・index・作業ツリー）の並びの純関数。
 /// 同一境に `.lines` と `.rowBand` が複数並ぶ順を厳密に保つため、境の昇順ビルダーで直接構築する。
 extension DiffRows {
   /// 3 層インライン——出どころは呼び手が `[old]`（重なりありなら `[old, middle]`）を添える。
@@ -41,7 +41,7 @@ extension DiffRows {
       spans.add(newNext, otherNumber: oldNext + 1)
     }
     return SurfaceRows(
-      insertions: insertions.items, spans: spans.items, folds: folds.map(\.new))
+      insertions: insertions.finish(), spans: spans.items, folds: folds.map(\.new))
   }
 
   private static func appendInlineOverlap(
@@ -137,9 +137,9 @@ extension DiffRows {
     }
     return (
       SurfaceRows(
-        insertions: left.insertions.items, spans: left.spans.items, folds: folds.map(\.old)),
+        insertions: left.insertions.finish(), spans: left.spans.items, folds: folds.map(\.old)),
       SurfaceRows(
-        insertions: right.insertions.items, spans: right.spans.items, folds: folds.map(\.new))
+        insertions: right.insertions.finish(), spans: right.spans.items, folds: folds.map(\.new))
     )
   }
 
@@ -251,25 +251,39 @@ extension DiffRows {
 
   /// 境昇順に差し込みを積むビルダー。同じ境に連続する `.lines` だけ 1 ブロックへまとめる。
   private struct InsertionBuilder {
-    private(set) var items: [RowInsertion] = []
+    private var items: [RowInsertion] = []
+    private var pendingBoundary: Int?
+    private var pendingLines: [InsertedLine] = []
 
     mutating func appendLines(at boundary: Int, _ lines: [InsertedLine]) {
       guard !lines.isEmpty else { return }
-      if let last = items.last, last.line == boundary, case .lines(var existing) = last.content {
-        existing.append(contentsOf: lines)
-        items[items.count - 1] = RowInsertion(line: boundary, content: .lines(existing))
-      } else {
-        items.append(RowInsertion(line: boundary, content: .lines(lines)))
-      }
+      if pendingBoundary != boundary { flush() }
+      pendingBoundary = boundary
+      pendingLines.append(contentsOf: lines)
     }
 
     mutating func appendPads(at boundary: Int, count: Int, style: Int) {
       guard count > 0 else { return }
-      appendLines(at: boundary, Array(repeating: InsertedLine(style: style), count: count))
+      if pendingBoundary != boundary { flush() }
+      pendingBoundary = boundary
+      pendingLines.append(contentsOf: repeatElement(InsertedLine(style: style), count: count))
     }
 
     mutating func appendBand(at boundary: Int, _ band: Int) {
+      flush()
       items.append(RowInsertion(line: boundary, content: .rowBand(band)))
+    }
+
+    mutating func finish() -> [RowInsertion] {
+      flush()
+      return items
+    }
+
+    private mutating func flush() {
+      guard let boundary = pendingBoundary else { return }
+      items.append(RowInsertion(line: boundary, content: .lines(pendingLines)))
+      pendingBoundary = nil
+      pendingLines = []
     }
   }
 
