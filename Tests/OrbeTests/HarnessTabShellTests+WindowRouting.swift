@@ -105,6 +105,7 @@ extension HarnessTabShellTests {
 
     // 実窓 overlay 表示中は背後ハーネスがキーを横取りしない（逆向き誤配線を防ぐ）。
     wc.showHelp()
+    XCTAssertTrue(host.focusIsInside, "前提: 焦点が背後ハーネスに残っている")
     XCTAssertFalse(host.ownsKeyRouting, "overlay 表示中は ownsKeyRouting == false")
     XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "overlay 表示中は ⌘E を横取りしない")
     XCTAssertFalse(tab.group.view.isEditorOpen)
@@ -117,9 +118,28 @@ extension HarnessTabShellTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "変換中は ⌘B を横取りしない")
     XCTAssertEqual(wc.browserMode, .closed)
 
-    // 全面ブラウザ表示中は背後ハーネスに焦点・変換が残っていても ⌘B を奪わず閉じる。
+    // 対照: 右シート表示中は背後ハーネス焦点の所有権を維持し、変換中 ⌘B も素通しする。
+    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: false)
+    XCTAssertTrue(host.ownsKeyRouting, "右シート表示中は ownsKeyRouting == true を維持")
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "右シート変換中は ⌘B を素通し")
+    XCTAssertEqual(wc.browserMode, .sheet)
+
+    // 全面ブラウザ表示中は焦点・変換が残っていても所有権を手放し、タブ不要 ⌘B は window 経路で閉じる。
     wc.setBrowserMode(.full, animated: false, focusingBrowser: false)
     XCTAssertTrue(host.focusIsInside, "前提: 焦点が背後ハーネスに残っている")
+    XCTAssertTrue(editor.hasMarkedText(), "前提: 変換状態が背後ハーネスに残っている")
+    XCTAssertFalse(host.ownsKeyRouting, "全面ブラウザ表示中は ownsKeyRouting == false")
+    editor.unmarkText()
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("w")), "全面ブラウザ中は背後 ⌘W を奪わない")
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("r")), "全面ブラウザ中は背後 ⌘R を奪わない")
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "全面ブラウザ中は背後 ⌘E を奪わない")
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("f")), "全面ブラウザ中は背後 .block ⌘F を奪わない")
+    XCTAssertEqual(wc.current.tabs.count, 1)
+    XCTAssertNil(wc.statusModel.editingIndex)
+    XCTAssertFalse(tab.group.view.isEditorOpen)
+    editor.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "全面ブラウザ時は window 経路で ⌘B を処理")
     XCTAssertEqual(wc.browserMode, .closed, "全面ブラウザが閉じる")
     editor.unmarkText()
