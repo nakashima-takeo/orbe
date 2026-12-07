@@ -1,0 +1,197 @@
+import AppKit
+import Darwin
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// アプリ終了（`AppDelegate.handleShouldTerminate` の統合 1 回確認・`.terminateLater`・再入・`reply(true)` 1 回保証）、
+/// `WindowController.deinit` の排他 DB ロック解放と同期 `SIGTERM`、および `.gesture` タブ閉鎖／workspace 削除の
+/// 再評価ループを守る。
+///
+/// 壊れると何が起きるか。終了確認が二重に出る、常駐 ACP 子プロセスが残ったまま終了する、`reply(true)` が未呼出または
+/// 多重呼出になる。`WindowController` 解放後も SQLite `EXCLUSIVE` ロックが残り再起動できない。
+/// 閉鎖シート待ち中の兄弟タブ消滅で未保存文書が無警告消失し、あるいは `isConfirmingClose` が固着して閉じられなくなる。
+@MainActor
+final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
+  typealias Support = HarnessEngineTestSupport
+
+  var repo: TempGitRepo!
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    repo = try TempGitRepo()
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+  }
+
+  func edit(_ document: EditorDocument, _ text: String = "x") {
+    document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
+  }
+
+  func restoreWorkspaces(_ workspaces: [WorkspaceState], active: Int = 0) throws -> WindowController
+  {
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    return WindowController(window: OrbeWindowFake())
+  }
+
+  func attachBusyHub(
+    to tab: WorkspaceTab,
+    in wc: WindowController,
+    workspace: Workspace,
+    permissionTitle: String = "gate"
+  ) throws -> (hub: HarnessHub, inquiry: HarnessInquiry) {
+    let body = try XCTUnwrap(tab.harnessBody)
+    let root = workspace.rootPath.isEmpty ? nil : workspace.rootPath
+    let hub = try Support.awaitMain {
+      try await wc.harnessHubRegistry.openNew(
+        Support.makeOptions(
+          conversationId: body.conversationId.uuidString, cwd: tab.cwd, workspaceId: workspace.id,
+          workspaceRootPath: root, store: wc.harnessConversationStore))
+    }
+    body.attachHub(hub)
+    hub.submitHuman("!permission \(permissionTitle)")
+    let inquiry = try Support.waitForPermission(
+      in: hub, title: permissionTitle, sessionId: "s1")
+    return (hub, inquiry)
+  }
+
+  /// 未保存→統合 busy（`.terminalOnly`/`.harnessOnly`/`.both` 各 1 回）の順で確認し、キャンセルで `.idle` 維持。
+  /// 生存ハブ 0 件なら `.terminateNow`、生存ハブあり（`.idle` 常駐親含む）なら `.terminateLater` で再入抑止し `reply(true)` は 1 回。
+  func testAppDelegateQuitConfirmsOnceAndDefersOnlyWhenLiveHubExists() throws {
+    let convId = UUID()
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: convId)])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let delegate = AppDelegate()
+    var unsavedCalls = 0
+    var busyKinds: [HarnessCloseGate.QuitBusyKind] = []
+    var replies: [Bool] = []
+    delegate.replyToShouldTerminate = { replies.append($0) }
+
+    // 1. 未保存キャンセル → busy 確認は出ず .terminateCancel。
+    let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    edit(doc)
+    delegate.confirmUnsaved = { _, _ in
+      unsavedCalls += 1; return false
+    }
+    delegate.confirmBusy = { kind, _ in
+      busyKinds.append(kind); return false
+    }
+    delegate.hasTerminalProcessForQuit = { true }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(unsavedCalls, 1)
+    XCTAssertTrue(busyKinds.isEmpty)
+    XCTAssertEqual(delegate.terminationState, .idle)
+
+    // 2. 統合確認の 3 種（terminalOnly / both / harnessOnly）が 1 回だけ呼ばれる。
+    delegate.confirmUnsaved = { _, _ in true }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(busyKinds, [.terminalOnly])
+
+    let (hub, inquiry) = try attachBusyHub(
+      to: wc.current.tabs[0], in: wc, workspace: wc.current, permissionTitle: "quit-gate")
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(busyKinds, [.terminalOnly, .both])
+
+    delegate.hasTerminalProcessForQuit = { false }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(busyKinds, [.terminalOnly, .both, .harnessOnly])
+
+    // 3. .idle 常駐親のみなら confirmBusy 未呼出のまま .terminateLater → 回収完了で reply(true) 1 回。
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    busyKinds.removeAll()
+
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
+    XCTAssertTrue(busyKinds.isEmpty, ".idle 常駐親では確認を出さない")
+    XCTAssertTrue(wc.isTerminatingHarness)
+    XCTAssertEqual(delegate.terminationState, .shuttingDown)
+    // .shuttingDown 中の再入は再確認せず .terminateLater。
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
+    XCTAssertTrue(busyKinds.isEmpty)
+
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "遅延終了の完了")
+    XCTAssertEqual(replies, [true], "reply(true) は 1 回だけ呼ばれる")
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateNow)
+    XCTAssertNil(
+      try wc.harnessConversationStore.loadConversation(id: convId.uuidString).closure,
+      "アプリ終了では DB に閉鎖マークを付けない")
+
+    // 4. 生存ハブ 0 件の別 AppDelegate は即時 .terminateNow。
+    let immediate = AppDelegate()
+    immediate.confirmUnsaved = { _, _ in true }
+    immediate.hasTerminalProcessForQuit = { false }
+    XCTAssertEqual(immediate.handleShouldTerminate(windowController: wc), .terminateNow)
+    XCTAssertEqual(immediate.terminationState, .readyToTerminate)
+  }
+
+  /// `WindowController.deinit` が子プロセスへ同期 `SIGTERM` を送り、回収未完のままでも SQLite `EXCLUSIVE` ロックを即解放する。
+  func testWindowControllerDeinitReleasesExclusiveDBLockAndSignalsLiveProcess() throws {
+    let dir = TestScratch.caseDir
+    let termFlag = dir.appendingPathComponent("deinit-term").path
+    let allow = dir.appendingPathComponent("deinit-allow").path
+    let pidPath = dir.appendingPathComponent("deinit.pid").path
+    defer { FileManager.default.createFile(atPath: allow, contents: Data()) }
+
+    let script = try HarnessEngineTests.makeTimedGatedACPScript(
+      named: "deinit_gate.py", termFlag: termFlag, allowExit: allow, pidFile: pidPath)
+    let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
+    let convId = UUID()
+    let childPid: pid_t
+
+    let repoRoot = repo.root
+    weak var weakWC: WindowController?
+    autoreleasepool {
+      do {
+        let wc = try restoreWorkspaces([
+          WorkspaceState(
+            name: "main", rootPath: repoRoot, activeTab: 0,
+            tabs: [.harness(cwd: repoRoot, conversationId: convId)])
+        ])
+        weakWC = wc
+        let registry = wc.harnessHubRegistry
+        let wsId = wc.current.id
+        let store = wc.harnessConversationStore
+        let hub = try Support.awaitMain {
+          try await registry.openNew(
+            Support.makeOptions(
+              conversationId: convId.uuidString, cwd: repoRoot, workspaceId: wsId,
+              workspaceRootPath: repoRoot,
+              launcher: { _ in
+                .init(executable: script, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
+              },
+              store: store, processTiming: longKill))
+        }
+        wc.current.tabs[0].harnessBody?.attachHub(hub)
+      } catch {
+        XCTFail("セットアップ失敗: \(error)")
+      }
+    }
+    childPid = try HarnessTestSupport.waitForPid(atPath: pidPath)
+    defer { _ = kill(childPid, SIGKILL) }
+    nextTurn()
+    XCTAssertNil(weakWC, "WindowController が deinit されている")
+
+    // 子プロセスが allowExit 待ちで生存中（＝回収タスクが hub を保持中）でも DB ロックが解放済み。
+    let reopened = HarnessConversationStore.open(pruneOnOpen: false)
+    defer { reopened.close() }
+    XCTAssertTrue(reopened.isAvailable, "deinit 後の明示 close() で排他ロックが即解放される")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: termFlag) },
+      "deinit の安全網で SIGTERM が届く")
+
+    FileManager.default.createFile(atPath: allow, contents: Data())
+    XCTAssertTrue(HarnessTestSupport.waitForProcessExit(childPid))
+  }
+}
