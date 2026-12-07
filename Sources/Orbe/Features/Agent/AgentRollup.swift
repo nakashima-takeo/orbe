@@ -53,6 +53,6 @@ extension Workspace {
   /// `.dormant` なタブを数えるだけ——チケットは materialize 開始で必ず消費されるため、
   /// activated タブに休眠は残らない。live / dormant が混在する間は正の値を返す。
   func dormantAgentCount() -> Int {
-    tabs.count(where: \.isDormant)
+    tabs.count { $0.terminalBody?.isDormant == true }
   }
 }

@@ -129,8 +129,8 @@
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
       let tab = WorkspaceTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
       group.editor.documentStack(of: readmeDocument).responder.perform(

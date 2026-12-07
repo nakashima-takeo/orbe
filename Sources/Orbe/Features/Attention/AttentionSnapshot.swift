@@ -26,7 +26,8 @@ enum AttentionSnapshot {
     var out: [AttentionRow] = []
     for ws in workspaces {
       for tab in ws.tabs where tab.activated {
-        guard let report = tab.agentReport, attentionStates.contains(report.state) else {
+        guard let report = tab.terminalBody?.agentReport, attentionStates.contains(report.state)
+        else {
           continue
         }
         out.append(

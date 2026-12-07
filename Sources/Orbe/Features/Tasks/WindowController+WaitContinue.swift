@@ -47,19 +47,20 @@ extension WindowController {
     else { return nil }
     let input = WaitContinueText.firstInput(resolution, l10n: localization, timeZone: .current)
     if let entry = agentSessionTabs.tabs[conversation.sessionId],
-      let tab = controlResolveTab(entry.tabId)
+      let tab = controlResolveTab(entry.tabId),
+      let terminal = tab.terminalBody
     {
       dismissPalette()
-      if tab.isDormant {
-        tab.addWakeInput(input)
+      if terminal.isDormant {
+        terminal.addWakeInput(input)
         _ = controlFocusTab(tabId: tab.id)
         taskStore.clearResolution(taskId)
         return nil
       }
       _ = controlFocusTab(tabId: tab.id)
-      if tab.acceptsConversationInput {
-        tab.surface.controlSendText(input)
-        tab.surface.controlSendKey(ControlKey.enter)
+      if terminal.acceptsConversationInput {
+        terminal.surface.controlSendText(input)
+        terminal.surface.controlSendKey(ControlKey.enter)
         taskStore.clearResolution(taskId)
       }
       return nil

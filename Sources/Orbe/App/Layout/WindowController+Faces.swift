@@ -8,9 +8,9 @@ extension WindowController {
   enum Presentation {
     case empty
     case board
-    case terminal(WorkspaceTab)
+    case tab(WorkspaceTab)
     case editor(WorkspaceTab)
-    /// エディターで見せているタブを、⌥ だけを押している間、端末で見せている（透かし）。焦点と現在地はエディターのまま。
+    /// エディターで見せているタブを、⌥ だけを押している間、タブ面で見せている（透かし）。焦点と現在地はエディターのまま。
     case peek(WorkspaceTab)
   }
 
@@ -40,7 +40,11 @@ extension WindowController {
   var browserPeekUnderlay: BrowserPeekUnderlay {
     switch presentation {
     case .editor, .peek: .editor
-    case .terminal: .terminal
+    case .tab(let tab):
+      switch tab.body {
+      case .terminal: .terminal
+      case .harness: .harness
+      }
     case .board: .board
     case .empty: .window
     }
@@ -52,7 +56,7 @@ extension WindowController {
     case .board: .board
     case .tab(let tab):
       if tab !== editorShownTab {
-        .terminal(tab)
+        .tab(tab)
       } else if optionHold.isHolding && peekTarget == .editor {
         .peek(tab)
       } else {
@@ -61,32 +65,30 @@ extension WindowController {
     }
   }
 
-  /// `group` の器の見せ方。見せているものがその連のタブのエディターか透かしならそれ、ほかは端末。
+  /// `group` の器の見せ方。見せているものがその連のタブのエディターか透かしならそれ、ほかはタブ面。
   func facesMode(of group: TabGroup) -> GroupFacesView.Mode {
     switch presentation {
     case .editor(let tab) where tab.group === group: .editor
     case .peek(let tab) where tab.group === group: .peek
-    default: .terminal
+    default: .tab
     }
   }
 
-  /// chrome の現在地。端末で見せているタブは cwd、エディターで見せているタブ（透かしを含む）はその連が導く値。
+  /// chrome の現在地。タブ面で見せているタブは cwd、エディターで見せているタブ（透かしを含む）はその連が導く値。
   var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
-    case .terminal(let tab): .cwd(tab.cwd)
+    case .tab(let tab): .cwd(tab.cwd)
     case .editor(let tab), .peek(let tab): tab.group.editorLocation
     case .board, .empty: nil
     }
   }
 
-  /// 「見ているタブ」＝ウィンドウがキー（前面）のときに、アクティブ workspace で端末が見えているタブ（端末で見せているか、
-  /// 透かしている。全面ブラウザが非めくりで覆っている間は除く）。背面・ボード・空・エディターで見せている間・全面ブラウザが
-  /// 覆っている間は nil。done のフォーカス消費・メニューバー②の抑制・通知音の抑制が、この 1 つの判定を共有する。
+  /// 「見ているタブ」＝ウィンドウがキー（前面）のときに、アクティブ workspace でタブ面が見えているタブ。
   var visibleTab: WorkspaceTab? {
     guard window.isKeyWindow else { return nil }
     if browserCoversUnderlay { return nil }
     switch presentation {
-    case .terminal(let tab), .peek(let tab): return tab
+    case .tab(let tab), .peek(let tab): return tab
     case .editor, .board, .empty: return nil
     }
   }

@@ -42,23 +42,31 @@ extension WindowController {
       explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
-    if let firstInput { tab.addWakeInput(firstInput) }
+    if let firstInput { tab.terminalBody?.addWakeInput(firstInput) }
     let opened = place(tab, workspaceIndex: workspaceIndex, selects: true)
     refreshAgentSessionTabs()
     return opened
   }
 
-  private func place(_ tab: WorkspaceTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
+  func place(_ tab: WorkspaceTab, workspaceIndex: Int, selects: Bool) -> OpenedTab {
     if selects {
-      store.insertTab(tab, intoWorkspaceAt: workspaceIndex)  // 背景 WS はここで選択も新タブへ
+      store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
       if workspaceIndex == activeWorkspace {
-        select(.tab(tab))  // surface を起こす（mount）
-      } else {
+        select(.tab(tab))
+      } else if tab.isTerminal {
         materializeOffscreen(tab, in: workspaces[workspaceIndex])
+      } else {
+        refreshChrome()
       }
     } else {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      wakeUnselected(tab)
+      if tab.isTerminal {
+        wakeUnselected(tab)
+      } else if workspaceIndex == activeWorkspace, workspaces[workspaceIndex].selectedTab === tab {
+        renderSelection()
+      } else {
+        refreshChrome()
+      }
     }
     scheduleSave()
     return OpenedTab(tabId: tab.id, workspaceId: workspaces[workspaceIndex].id)

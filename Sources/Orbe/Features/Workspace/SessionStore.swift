@@ -171,19 +171,17 @@ final class SessionStore {
     workspaces.firstIndex { ws in ws.tabs.contains { $0 === tab } }
   }
 
-  /// 今 Orbe に居る同一性（全 workspace・live / 休眠を問わない）。`list_tabs` の `agentSessionId` と
-  /// 同じ読み口なので、CLI 側の「戻っていない」の導出と一致する。
+  /// 今 Orbe に居る端末タブの同一性（全 workspace・live / 休眠を問わない）。
   var presentSessionIds: Set<String> {
-    Set(allTabs().compactMap { $0.tab.agentSlot.session?.sessionId })
+    Set(allTabs().compactMap { $0.tab.terminalBody?.agentSlot.session?.sessionId })
   }
 
-  /// 指定 workspace での新規タブ起動の初期 cwd。GUI・エージェント起動・制御 API は `openTab` 越しに
-  /// ここを通り、worktree パレットもリポジトリを探す基点として読む（worktree パレットは workspace 内に新タブを開く面
-  /// なので、新タブの開始地点を基点にする）。
-  /// 当該 workspace の選んでいるタブの cwd を継ぎ、選んでいるタブが無い（ボード・空）ならその workspace の rootPath
-  /// へ落とす——開くタブはその workspace のものだから。
-  /// nil を surface へ渡すと ghostty がホームへ解決してしまうため、ここで必ず確定させる。
-  /// workspace index の妥当性は呼び出し側が保証する。
+  /// 全 workspace を通じて指定 `conversationId` のハーネスタブが存在するか。
+  func containsHarnessConversation(_ id: UUID) -> Bool {
+    allTabs().contains { $0.tab.harnessBody?.conversationId == id }
+  }
+
+  /// 指定 workspace での新規タブ起動の初期 cwd（選択タブの cwd → rootPath）。
   func newTabCwd(inWorkspaceAt i: Int) -> String {
     tabCwd(inWorkspaceAt: i) ?? workspaces[i].rootPath
   }

@@ -118,7 +118,7 @@ extension WindowController {
     // 抑制するのは「見ているタブが実在し、かつそのタブ」のときだけ。visibleTab が
     // nil＝背面なら誰も見ていないので必ず成立する。
     if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let report = tab.agentReport,
+    guard tab.activated, let report = tab.terminalBody?.agentReport,
       let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }
     let row = AttentionRow(

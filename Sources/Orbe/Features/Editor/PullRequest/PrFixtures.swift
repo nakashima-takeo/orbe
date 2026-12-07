@@ -133,8 +133,8 @@
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
       let tab = WorkspaceTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.pullRequest)
       return Scene(tab: tab, directory: dir, review: review, results: results, faults: faults)
     }
