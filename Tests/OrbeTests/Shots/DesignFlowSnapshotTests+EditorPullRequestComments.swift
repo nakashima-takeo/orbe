@@ -282,15 +282,8 @@ private struct CommentSteps {
     else { return XCTFail("前提: 既定のスレッドの未送信のコメント") }
     scene.pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
     scene.pane.reviewPopup.press(comment)
-    let scene = scene
-    pumpMain(
-      until: {
-        guard let list = scene.pane.diffList,
-          let key = list.files.first(where: { $0.path == comment.path })
-        else { return false }
-        return list.diff(of: key)?.comments?.zone(thread: comment.thread)?.isHighlighted == true
-          && scene.isDiffReady
-      }, "未送信のスレッドが見えて強調される")
+    DesignFlowSnapshotTests.waitForThreadRevealSettled(
+      in: scene, path: comment.path, thread: comment.thread)
     settle()
   }
 

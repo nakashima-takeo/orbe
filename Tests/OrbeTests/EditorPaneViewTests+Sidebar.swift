@@ -255,7 +255,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   }
 
   /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
-  /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まる。
+  /// （文字だけの器・PR の案内）は本体の左右の端の内側に収まる。
   func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
     let tab = TerminalTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))

@@ -83,7 +83,9 @@ extension DesignFlowSnapshotTests {
           "overview",
           {
             self.listKey(pane, "\r")
-            pumpMain(until: { scene.isDiffReady }, "概要の一覧へ戻る")
+            pumpMain(
+              until: { pane.diff == nil && pane.shownDiffList != nil && scene.isDiffReady },
+              "概要の一覧へ戻る")
           }
         ),
       ])

@@ -154,16 +154,11 @@ private final class OverviewStage {
   /// README.md を確認済みにして畳んだ上で、概要の「表示」と同じ入口から未解決スレッドへ送って強調する。
   func revealCollapsedThread() throws {
     try toggleViewed("README.md", to: true)
-    let list = try list()
-    let readme = try XCTUnwrap(list.files.first { $0.path == "README.md" })
     let thread = try XCTUnwrap(
       scene.panel.state?.placements.unresolvedThreads.first { $0.path == "README.md" })
     scene.panel.showThread(thread)
-    pumpMain(
-      until: {
-        !list.isCollapsed(readme)
-          && list.diff(of: readme)?.comments?.zone(thread: thread.thread)?.isHighlighted == true
-      }, "畳んでいたファイルが開き、スレッドへ送って強調される")
+    DesignFlowSnapshotTests.waitForThreadRevealSettled(
+      in: scene, path: thread.path, thread: thread.thread)
     try settle()
   }
 
@@ -193,29 +188,22 @@ private final class OverviewStage {
     try settle()
     let diff = try XCTUnwrap(list.diff(of: key))
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
-    diff.comments?.openDraft(.at(.new, 7))
+    XCTAssertTrue(diff.comments?.openDraft(.at(.new, 7)) == true, "新しいコメント欄が開く")
     try settle()
-    if let draft = diff.comments?.draft(at: .at(.new, 7)) {
-      surface.replaceText(of: draft.composer.field, with: "一覧のまま新しいコメントを足せる。")
-    }
-    if let thread = diff.comments?.zone(thread: "T_sora") {
-      surface.replaceText(of: thread.composer.field, with: "テストを追加して対応します。")
-    }
+    let draft = try XCTUnwrap(diff.comments?.draft(at: .at(.new, 7)), "新しいコメント欄がある")
+    surface.replaceText(of: draft.composer.field, with: "一覧のまま新しいコメントを足せる。")
+    let thread = try XCTUnwrap(diff.comments?.zone(thread: "T_sora"), "既存スレッドがある")
+    surface.replaceText(of: thread.composer.field, with: "テストを追加して対応します。")
     try settle()
   }
 
-  /// 見えている区画の差分が届き、差分の文書の構文の色を付け終えるまで待つ。
+  /// 見えている区画の差分・配置・コメント層が揃い、差分の文書の構文の色を付け終えるまで待つ。
   func settle() throws {
     let list = try list()
-    let visible = {
-      list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
-        .filter { !list.isCollapsed($0) }
-    }
+    let scene = scene
     pumpMain(
-      until: {
-        !list.preparingScheduled
-          && visible().allSatisfy { list.diff(of: $0).map { $0.content != .loading } ?? false }
-      }, "見えている区画の差分が届く")
+      until: { !list.preparingScheduled && scene.isDiffReady },
+      "見えている区画の差分とコメントが揃う")
     for diff in list.prepared.values {
       diff.old?.waitUntilCaughtUp()
       diff.newRevision?.waitUntilCaughtUp()

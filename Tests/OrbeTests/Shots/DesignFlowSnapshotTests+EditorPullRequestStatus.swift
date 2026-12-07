@@ -1,4 +1,5 @@
 import OrbeTestSupport
+import QuartzCore
 import SwiftUI
 import XCTest
 
@@ -65,14 +66,7 @@ extension DesignFlowSnapshotTests {
             })
           else { return XCTFail("StateHooks.swift の未解決のスレッド") }
           scene.panel.showThread(thread)
-          pumpMain(
-            until: {
-              guard let list = scene.pane.diffList,
-                let key = list.files.first(where: { $0.path == thread.path })
-              else { return false }
-              return list.diff(of: key)?.comments?.zone(thread: thread.thread)?.isHighlighted
-                == true && scene.isDiffReady
-            }, "スレッドが見える位置に来て強調される")
+          Self.waitForThreadRevealSettled(in: scene, path: thread.path, thread: thread.thread)
         }
       ),
       (
@@ -98,6 +92,26 @@ extension DesignFlowSnapshotTests {
         }
       ),
     ]
+  }
+
+  /// 概要の一覧でスレッド `thread` が強調され、本文の組版となめらか送り（glide）まで完了するのを待ち、最終フレームを反映する。
+  static func waitForThreadRevealSettled(
+    in scene: PrFixtures.Scene, path: String, thread: String
+  ) {
+    pumpMain(
+      until: {
+        guard let list = scene.pane.diffList,
+          let stack = list.stack as? MetalSurfaceStack,
+          let key = list.files.first(where: { $0.path == path }),
+          !list.isCollapsed(key),
+          let comments = list.diff(of: key)?.comments,
+          let zone = comments.zone(thread: thread)
+        else { return false }
+        return zone.isHighlighted && comments.revealRequest == nil && !zone.isTypesetting
+          && stack.pendingGlide == nil && !stack.place.scroll.isGliding(at: CACurrentMediaTime())
+          && scene.isDiffReady
+      }, "スレッドの組版となめらか送りが完了して強調される")
+    (scene.pane.diffList?.stack as? MetalSurfaceStack)?.place.flush()
   }
 
   private static let statusSize = NSSize(width: 1100, height: 720)
