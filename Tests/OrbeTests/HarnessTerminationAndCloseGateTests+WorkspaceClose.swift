@@ -283,6 +283,19 @@ extension HarnessTerminationAndCloseGateTests {
     let label: String
   }
 
+  private func seedClosureRootCases(_ cases: [ClosureRootCase]) throws {
+    for item in cases {
+      seedConversationRow(
+        id: item.id, workspaceId: item.ws, workspaceRootPath: item.seed, title: item.seed)
+    }
+    let dbURL = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
+    for item in cases where item.corrupt {
+      try SQLiteDatabase(url: dbURL).run(
+        "UPDATE entries SET payload_json = '{\"type\":\"unknown\"}' WHERE conversation_id = ?",
+        [.text(item.id.uuidString)])
+    }
+  }
+
   /// 異 `workspace_id` の休眠タブ・`.unavailable` タブ・`.live` ハブ閉鎖、および休眠タブを含む WS 削除で
   /// DB 側 `workspace_id` 一致時のみ `workspace_root_path` を更新し、全件に閉鎖記録を残す。
   func testClosureWorkspaceRootPathForDormantForeignUnavailableAndLiveTabs() throws {
@@ -296,25 +309,21 @@ extension HarnessTerminationAndCloseGateTests {
       .init(ws: ws2Id, seed: "/wdm", expected: "/root-2", label: "同 WS 休眠 WS 削除は更新"),
       .init(ws: foreignId, seed: "/wdf", expected: "/wdf", label: "異 WS 休眠 WS 削除は保持"),
     ]
-    for item in cases {
-      seedConversationRow(
-        id: item.id, workspaceId: item.ws, workspaceRootPath: item.seed, title: item.seed)
-    }
-    let dbURL = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
-    for item in cases where item.corrupt {
-      try SQLiteDatabase(url: dbURL).run(
-        "UPDATE entries SET payload_json = '{\"type\":\"unknown\"}' WHERE conversation_id = ?",
-        [.text(item.id.uuidString)])
-    }
+    try seedClosureRootCases(cases)
 
     let ws1Tabs: [TabState] =
       [.terminal(cwd: repo.root)]
       + cases[0..<5].map { .harness(cwd: repo.root, conversationId: $0.id) }
     let ws2Tabs = cases[5..<7].map { TabState.harness(cwd: repo.root, conversationId: $0.id) }
-    let wc = try restoreWorkspaces([
-      WorkspaceState(name: "ws1", rootPath: "/root-1", activeTab: 0, tabs: ws1Tabs, id: ws1Id),
-      WorkspaceState(name: "ws2", rootPath: "/root-2", activeTab: 0, tabs: ws2Tabs, id: ws2Id),
-    ])
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(name: "ws1", rootPath: "/root-1", activeTab: 0, tabs: ws1Tabs, id: ws1Id),
+        WorkspaceState(name: "ws2", rootPath: "/root-2", activeTab: 0, tabs: ws2Tabs, id: ws2Id),
+      ],
+      harnessResumeConnector: { saved, _, _, registry in
+        try await registry.openResumed(saved: saved, options: Support.makeResumeOptions())
+      }
+    )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -329,12 +338,14 @@ extension HarnessTerminationAndCloseGateTests {
       }
       wc.closeTab(tab, origin: .controlAPI)
     }
-    for (tab, item) in [(tabs[4], cases[3]), (tabs[5], cases[4])] {
-      let hub = try Support.awaitMain {
-        try await wc.harnessHubRegistry.openResumed(
-          conversationId: item.id.uuidString, options: Support.makeResumeOptions())
-      }
-      tab.harnessBody?.attachHub(hub)
+    for tab in [tabs[4], tabs[5]] {
+      wc.select(.tab(tab))
+      pumpMain(
+        until: {
+          if case .live = tab.harnessBody?.binding { return true }
+          return false
+        },
+        timeout: Support.timeout, "再開接続で .live になる")
       wc.closeTab(tab, origin: .controlAPI)
     }
     wc.closeWorkspace(1, origin: .controlAPI)

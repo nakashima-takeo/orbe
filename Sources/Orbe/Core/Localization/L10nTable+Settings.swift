@@ -199,6 +199,7 @@ extension L10n {
     .settingsTabTitleFontSystemName: ("システム等幅", "System monospace"),
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
+    .settingsHarnessDefaultAgent: ("ハーネスの既定 CLI", "Harness Default CLI"),
     .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
     .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
     .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),

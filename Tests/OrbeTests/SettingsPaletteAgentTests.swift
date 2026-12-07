@@ -4,8 +4,8 @@ import XCTest
 
 /// 設定パレットの agent サブリスト（デフォルトエージェント行・root index 6）の検証。
 /// `SettingsPaletteTests` の拡張として helper（`model`）を共有する。
-/// 検出済み CLI のみ列挙し、↵ で default を設定（他項目と同じ `onApply` 経路）、空状態は情報行 1 つを出す。
-/// 「現在のデフォルト」は `AgentLauncher` と同じ解決済みデフォルト（設定値が検出済みならそれ、無ければ検出先頭）。
+/// 検出済み CLI と末尾のハーネスを列挙し、↵ で default を設定（他項目と同じ `onApply` 経路）。
+/// 「現在のデフォルト」は `AgentLauncher` と同じ解決済みデフォルト（設定値が利用可能ならそれ、無ければ先頭）。
 @MainActor
 extension SettingsPaletteTests {
   /// root からエージェント行（index 6）まで ↓ で降りる。
@@ -35,7 +35,7 @@ extension SettingsPaletteTests {
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
     XCTAssertEqual(p.render.selected, 1, "現 default（codex）の行がハイライト")
-    XCTAssertEqual(p.render.rows.map(\.label), ["  claude", "● codex", "  agy"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["  claude", "● codex", "  agy", "  ハーネス"])
   }
 
   /// 完了条件 3: 未設定でも検出先頭へ解決し、●/ハイライト/root 表示がその値を指す。
@@ -45,7 +45,7 @@ extension SettingsPaletteTests {
     XCTAssertFalse(p.render.rows[6].label.contains("（未設定）"))
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  ハーネス"])
     XCTAssertEqual(p.render.selected, 0)
     XCTAssertEqual(
       AgentLauncher.resolveDefault(configured: nil, available: ["claude", "codex"]), "claude",
@@ -58,22 +58,22 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[6].label.contains("claude"), "root は未検出の生値でなく解決済みを出す")
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  ハーネス"])
     XCTAssertEqual(p.render.selected, 0)
   }
 
-  // MARK: - agent: 検出済みのみ列挙
+  // MARK: - agent: 外部 CLI 未検出でもハーネスを選択可能
 
-  func testAgentEmptyStateInfoRowAndNoSet() {
-    let p = model(defaultAgent: "claude", agents: [])  // 検出ゼロ
+  func testAgentWhenNoCLIDetectedOffersHarness() {
+    let p = model(defaultAgent: "claude", agents: [])  // 外部 CLI 検出ゼロ
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.count, 1)
-    XCTAssertFalse(p.render.rows[0].enabled, "検出ゼロは情報行 1 つ（空状態）")
-    XCTAssertEqual(p.render.selected, 0, "現在値が無い（解決不能）ので選択は先頭")
-    var applied = false
-    p.onApply = { _, _ in applied = true }
-    p.render.onActivate()  // 情報行で Enter → 設定しない
-    XCTAssertFalse(applied)
+    XCTAssertEqual(p.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertTrue(p.render.rows[0].enabled, "外部 CLI ゼロでもハーネスを選択できる")
+    XCTAssertEqual(p.render.selected, 0)
+    var applied: SettingChange?
+    p.onApply = { change, _ in applied = change }
+    p.render.onActivate()  // Enter → harness を設定
+    XCTAssertEqual(applied, SettingChange(SettingKeys.defaultAgent, "harness"))
   }
 }

@@ -118,14 +118,15 @@ final class AgentLauncherTests: OrbeTestCase {
   /// `configuredDefault` から解決した `ResolvedAgent` を `onLaunch` へ渡す。
   func testLaunchDefaultUsesAvailableAgentsProviderIncludingCustomOnlyAgent() {
     let launcher = AgentLauncher()
-    let customAgy = ResolvedAgent(
-      command: "agy", source: .custom(command: "mise exec -- agy", detectedPath: nil))
-    let customClaude = ResolvedAgent(
-      command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil))
+    let customAgy = AgentLaunchOption.cli(
+      ResolvedAgent(command: "agy", source: .custom(command: "mise exec -- agy", detectedPath: nil))
+    )
+    let customClaude = AgentLaunchOption.cli(
+      ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
     launcher.availableAgentsProvider = { [customClaude, customAgy] }
     launcher.configuredDefault = { "agy" }
 
-    var launched: ResolvedAgent?
+    var launched: AgentLaunchOption?
     launcher.onLaunch = { agent, _ in launched = agent }
 
     launcher.launchDefault()

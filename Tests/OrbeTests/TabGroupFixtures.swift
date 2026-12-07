@@ -17,7 +17,7 @@ extension WorkspaceTab {
   static func aloneHarness(
     cwd: String,
     conversationId: UUID = UUID(),
-    binding: HarnessTabBinding = .fresh,
+    binding: HarnessTabBinding = .fresh(),
     explicitTitle: String? = nil,
     conversationTitle: String? = nil,
     editorSurfaces: EditorSurfaces = .shared

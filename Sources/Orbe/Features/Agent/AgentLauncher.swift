@@ -8,13 +8,13 @@ final class AgentLauncher {
   weak var appModel: AppShellModel?
   /// 現在言語ホルダー（起動パレット・オンボーディングの文言引き）。WindowController が所有ストアを注入する。
   var localization = LocalizationStore(language: .systemDefault)
-  /// 新タブでの起動依頼（エージェントと、引き継ぐ追加環境変数）。
-  var onLaunch: ((ResolvedAgent, [String: String]) -> Void)?
+  /// 新タブでの起動依頼（起動候補と、引き継ぐ追加環境変数）。
+  var onLaunch: ((AgentLaunchOption, [String: String]) -> Void)?
   /// パレット/オンボーディングを閉じた通知（フォーカス返却用）。
   var onDismissPalette: (() -> Void)?
-  /// アクティブ WS で利用可能なエージェント（PATH 検出 ∪ カスタム起動コマンド）を返す provider。WindowController が注入。
-  /// 未注入時は生の PATH 検出結果（`.detected`）へフォールバックする。
-  var availableAgentsProvider: (() -> [ResolvedAgent])?
+  /// アクティブ WS で利用可能な GUI 起動候補を返す provider。WindowController が注入。
+  /// 未注入時は生の PATH 検出結果（`.cli(.detected)`）＋末尾 `.harness` へフォールバックする。
+  var availableAgentsProvider: (() -> [AgentLaunchOption])?
   /// アクティブ WS の実効 default agent（生値・未設定/未検出もあり得る）を返す provider。WindowController が注入。
   /// 実際に起動される default は resolvedDefaultCommand（利用可能エージェントへ解決）。
   var configuredDefault: (() -> String?)?
@@ -75,6 +75,9 @@ final class AgentLauncher {
     p.focus()
   }
 
+  /// 初回の外部 CLI 検出を一度でも完了したか。
+  var hasResolvedCatalog: Bool { catalog.hasResolved }
+
   /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
   /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
   var detectedCommands: [String] { catalog.agents.map(\.command) }
@@ -83,40 +86,56 @@ final class AgentLauncher {
   /// 検出未完了なら空配列。
   var detectedAgents: [AgentCLI] { catalog.agents }
 
-  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
-  var availableAgents: [ResolvedAgent] {
+  /// アクティブ WS で起動可能な GUI 起動候補一覧（PATH 検出 ∪ 実効カスタム起動コマンド＋末尾 `harness`）。
+  var availableAgents: [AgentLaunchOption] {
     availableAgentsProvider?()
-      ?? catalog.agents.map { ResolvedAgent(command: $0.command, source: .detected(path: $0.path)) }
+      ?? (catalog.agents.map {
+        .cli(ResolvedAgent(command: $0.command, source: .detected(path: $0.path)))
+      } + [.harness])
+  }
+
+  /// 外部 CLI の初回検出完了前で、`harness` への自動確定を待つべき過渡状態か。
+  static func isInitialCLIDetectionPending(
+    hasResolvedCatalog: Bool,
+    hasCLI: Bool,
+    configuredDefault: String?
+  ) -> Bool {
+    !hasResolvedCatalog && !hasCLI && configuredDefault != AgentLaunchOption.harnessCommand
   }
 
   /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
-  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
+  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順の先頭。
   /// 実起動（launchDefault）・起動パレットの ●・設定パレットの ●/ハイライトが同じこの 1 規則を読む
   /// （「現在のデフォルト」のキーを 1 つに保つ）。
   static func resolveDefault(configured: String?, available: [String]) -> String? {
     available.first(where: { $0 == configured }) ?? available.first
   }
 
-  /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口。
+  /// 解決済みデフォルトの command。初回検出の過渡状態では nil。
   var resolvedDefaultCommand: String? {
-    Self.resolveDefault(configured: configuredDefault?(), available: availableAgents.map(\.command))
+    resolvedDefault()?.command
   }
 
-  /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される agent）。
-  private func resolvedDefault() -> ResolvedAgent? {
+  /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される候補）。
+  private func resolvedDefault() -> AgentLaunchOption? {
     let available = availableAgents
+    let configured = configuredDefault?()
     guard
-      let command = Self.resolveDefault(
-        configured: configuredDefault?(), available: available.map(\.command))
+      !Self.isInitialCLIDetectionPending(
+        hasResolvedCatalog: catalog.hasResolved,
+        hasCLI: available.contains(where: \.isCLI),
+        configuredDefault: configured
+      ),
+      let command = Self.resolveDefault(configured: configured, available: available.map(\.command))
     else { return nil }
     return available.first { $0.command == command }
   }
 
   /// 環境には解決済みの PATH を渡す（エージェントの子プロセスにも検出時と同じ解決を保証）。
-  private func launch(_ agent: ResolvedAgent) {
-    onLaunch?(agent, launchEnvironment)
+  private func launch(_ option: AgentLaunchOption) {
+    onLaunch?(option, launchEnvironment)
   }
 
   /// 起動時のプラグイン同期。`.app` 同梱があれば毎回安定パスへ実体化し（claude はここをライブ参照

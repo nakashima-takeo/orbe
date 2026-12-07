@@ -49,10 +49,8 @@ extension Workspace {
     return counts
   }
 
-  /// この workspace に現在残る、未消費の復元チケット（休眠 agent）の総数。
-  /// `.dormant` なタブを数えるだけ——チケットは materialize 開始で必ず消費されるため、
-  /// activated タブに休眠は残らない。live / dormant が混在する間は正の値を返す。
+  /// この workspace に現在残る、未消費の復元チケット（休眠端末・休眠ハーネス）の総数。
   func dormantAgentCount() -> Int {
-    tabs.count { $0.terminalBody?.isDormant == true }
+    tabs.count(where: \.isDormantAgent)
   }
 }

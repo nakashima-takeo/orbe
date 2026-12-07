@@ -44,8 +44,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     return WindowController()
   }
 
-  private func agent(_ command: String, in wc: WindowController) throws -> ResolvedAgent {
-    try XCTUnwrap(wc.availableAgents(in: wc.current).first { $0.command == command })
+  private func agent(_ command: String, in wc: WindowController) throws -> AgentLaunchOption {
+    try XCTUnwrap(wc.availableGUIAgents(in: wc.current).first { $0.command == command })
   }
 
   private func defaultAgent(of workspaceId: UUID, in wc: WindowController) throws -> String? {
@@ -165,22 +165,24 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   /// `default-agent` を上書きしている workspace では、メニューの「既定に」でも ⌘⇧A パレットの「デフォルトに設定」でも、
   /// その workspace の既定だけが替わる（全体の既定は替えない）。
   func testSetDefaultWithAWorkspaceOverrideChangesOnlyThatWorkspace() throws {
-    let entries: [(name: String, setDefault: (WindowController, ResolvedAgent) throws -> Void)] = [
-      (
-        "タブ追加メニュー",
-        { wc, agent in
-          wc.showTabAddMenu()
-          try XCTUnwrap(wc.model.tabAddMenu).onSetDefault(agent)
-        }
-      ),
-      (
-        "⌘⇧A パレット",
-        { wc, agent in
-          XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
-          try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
-        }
-      ),
-    ]
+    let entries:
+      [(name: String, setDefault: (WindowController, AgentLaunchOption) throws -> Void)] =
+        [
+          (
+            "タブ追加メニュー",
+            { wc, agent in
+              wc.showTabAddMenu()
+              try XCTUnwrap(wc.model.tabAddMenu).onSetDefault(agent)
+            }
+          ),
+          (
+            "⌘⇧A パレット",
+            { wc, agent in
+              XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
+              try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
+            }
+          ),
+        ]
     for entry in entries {
       var override = SettingsLayer()
       override[SettingKeys.defaultAgent] = "claude"

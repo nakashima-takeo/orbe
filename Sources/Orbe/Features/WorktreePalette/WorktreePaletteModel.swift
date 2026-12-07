@@ -94,6 +94,7 @@ import SwiftUI
   /// ⇥ で巡回する起動先。既定の agent、残りの検出 agent、shell の順。書くのは起動先の操作
   /// （`WorktreePaletteModel+Target.swift`）だけ。
   var targets: [WorktreePaletteTarget] = []
+  var showsDefaultTargetBadge = true
   /// ⇥ で巡回する選択起動先の index。初期は先頭。書くのは起動先の操作だけ。
   var selectedTargetIndex = 0
   /// Issue・PR から agent を起動するとき、その番号と URL を最初の入力として渡すか（`⌘I`）。開いている間はすべての

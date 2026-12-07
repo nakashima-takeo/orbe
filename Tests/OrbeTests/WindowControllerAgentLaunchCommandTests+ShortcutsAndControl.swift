@@ -21,7 +21,8 @@ extension WindowControllerAgentLaunchCommandTests {
     XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
     XCTAssertEqual(wc.model.overlay, .agentPalette)
     let paletteA = try XCTUnwrap(wc.model.agentPalette)
-    XCTAssertEqual(paletteA.render.rows.map(\.label), ["● agy"])
+    let harnessLabel = wc.localization.string(.harnessAgentName)
+    XCTAssertEqual(paletteA.render.rows.map(\.label), ["● agy", "  \(harnessLabel)"])
 
     let wsACountBefore = wc.workspaces[0].tabs.count
     paletteA.render.onActivate()
@@ -52,7 +53,7 @@ extension WindowControllerAgentLaunchCommandTests {
 
     XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
     let paletteB = try XCTUnwrap(wc.model.agentPalette)
-    XCTAssertEqual(paletteB.render.rows.map(\.label), ["● codex"])
+    XCTAssertEqual(paletteB.render.rows.map(\.label), ["● codex", "  \(harnessLabel)"])
   }
 
   /// `controlSpawnAgent` の `command` 省略経路（カスタム解決・利用可能ゼロの `-32000`）と、

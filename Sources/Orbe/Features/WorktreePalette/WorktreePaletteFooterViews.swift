@@ -75,7 +75,7 @@ struct WorktreePaletteFooter: View {
         .padding(.trailing, 3)
       ForEach(Array(model.targets.enumerated()), id: \.offset) { index, target in
         WorktreePaletteTargetButton(
-          title: target.name, isDefault: target == model.defaultTarget,
+          title: target.displayName(l10n: l10n), isDefault: target == model.defaultTarget,
           selected: index == model.selectedTargetIndex
         ) {
           model.focusList()
@@ -140,7 +140,7 @@ struct WorktreePaletteFooter: View {
   private func line(_ item: WorktreePaletteItem) -> (
     template: String, slots: [PaletteActionLine.Slot]
   ) {
-    let agent = PaletteActionLine.Slot.accent(model.selectedTargetName)
+    let agent = PaletteActionLine.Slot.accent(model.selectedTargetDisplayName(l10n: l10n))
     let base = model.selectedBaseName
     switch item.kind {
     case .directory(let path):

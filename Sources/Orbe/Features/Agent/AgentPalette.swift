@@ -12,17 +12,17 @@ import SwiftUI
 /// 描画は `PaletteOverlay`/`PaletteCard`（`AppShell` の `.overlay` が compose）。入力欄を持たず、
 /// カード自身が `.focusable()` でキーを捕捉する。本モデルが意味を駆動し `render` へ立て下げる。
 @Observable final class AgentPaletteModel {
-  var onLaunch: ((ResolvedAgent) -> Void)?
-  var onSetDefault: ((ResolvedAgent) -> Void)?
+  var onLaunch: ((AgentLaunchOption) -> Void)?
+  var onSetDefault: ((AgentLaunchOption) -> Void)?
   var onDismiss: (() -> Void)?
 
-  /// CLI 検出が未完了か（初回検出 in-flight 中に開いたとき、利用可能エージェントがまだ空なら検出中を見せる）。
+  /// CLI 検出が未完了か（初回検出 in-flight 中で外部 CLI 未検出かつ harness 明示でないとき検出中を見せる）。
   var detecting = false { didSet { rebuild() } }
 
   let render = PaletteModel()
-  private var agents: [ResolvedAgent] = []
+  private var agents: [AgentLaunchOption] = []
   private var defaultCommand: String?
-  private var submenuAgent: ResolvedAgent?  // nil = 一覧
+  private var submenuAgent: AgentLaunchOption?  // nil = 一覧
   /// 現在言語（提示元 AgentLauncher が所有ストアを渡す。preview/test の既定は systemDefault）。
   private let localization: LocalizationStore
 
@@ -50,9 +50,9 @@ import SwiftUI
   /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { render.focus() }
 
-  /// 利用可能エージェントとデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
+  /// 利用可能候補とデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
   /// （開いたまま裏の再検出が届いたときの再読込にも使う）。
-  func setAgents(_ agents: [ResolvedAgent], defaultCommand: String?) {
+  func setAgents(_ agents: [AgentLaunchOption], defaultCommand: String?) {
     self.agents = agents
     self.defaultCommand = defaultCommand
     if let command = submenuAgent?.command {
@@ -61,14 +61,22 @@ import SwiftUI
     rebuild()
   }
 
+  private var isShowingDetecting: Bool {
+    AgentLauncher.isInitialCLIDetectionPending(
+      hasResolvedCatalog: !detecting,
+      hasCLI: agents.contains(where: \.isCLI),
+      configuredDefault: defaultCommand
+    )
+  }
+
   // MARK: - 描画
 
   private func rebuild() {
     if let agent = submenuAgent {
-      render.breadcrumb = "‹ " + agent.command
+      render.breadcrumb = "‹ " + agent.displayName(l10n: localization)
       render.hint = localization.string(.wsPaletteHintSubmenu)
       render.rows = [PaletteModel.RowItem(label: localization.string(.agentPaletteSetDefault))]
-    } else if detecting && agents.isEmpty {
+    } else if isShowingDetecting {
       render.breadcrumb = nil
       render.hint = localization.string(.onboardingHintDetecting)
       render.rows = [
@@ -85,7 +93,9 @@ import SwiftUI
         ]
         : agents.map {
           PaletteModel.RowItem(
-            label: ($0.command == defaultCommand ? "● " : "  ") + $0.command, chevron: true)
+            label: ($0.command == defaultCommand ? "● " : "  ")
+              + $0.displayName(l10n: localization),
+            chevron: true)
         }
     }
     render.clampSelection()
@@ -97,13 +107,15 @@ import SwiftUI
     if let agent = submenuAgent {
       onSetDefault?(agent)
       backToList()
-    } else if agents.indices.contains(render.selected) {
+    } else if !isShowingDetecting, agents.indices.contains(render.selected) {
       onLaunch?(agents[render.selected])
     }
   }
 
   func drillIn() {
-    guard submenuAgent == nil, agents.indices.contains(render.selected) else { return }
+    guard submenuAgent == nil, !isShowingDetecting, agents.indices.contains(render.selected) else {
+      return
+    }
     submenuAgent = agents[render.selected]
     render.selected = 0
     rebuild()

@@ -109,7 +109,10 @@ extension SettingsPaletteModel {
       ? [
         PaletteModel.RowItem(label: localization.string(.agentNotFoundCLI), enabled: false)
       ]
-      : agents.indices.map { PaletteModel.RowItem(label: marker($0) + agents[$0]) }
+      : agents.indices.map {
+        PaletteModel.RowItem(
+          label: marker($0) + AgentLaunchOption.displayName(for: agents[$0], l10n: localization))
+      }
   }
 
   /// font: 絞り込み欄あり。クエリ空のときだけ先頭に解除行（`fontFamily(nil)`＝その ↵ がそのスコープで

@@ -6,18 +6,47 @@ enum HarnessTabUnavailableReason: Equatable {
   case loadFailed(String)
 }
 
+enum HarnessConnectFailure: Equatable, Sendable {
+  case adapterNotInstalled(HarnessAgentKind)
+  case other(String)
+
+  var localizedMessage: String {
+    switch self {
+    case .adapterNotInstalled(let kind):
+      HarnessAdapterError.adapterNotInstalled(kind).localizedDescription
+    case .other(let message):
+      message
+    }
+  }
+
+  static func from(_ error: Error) -> Self {
+    if let adapterError = error as? HarnessAdapterError,
+      case .adapterNotInstalled(let kind) = adapterError
+    {
+      return .adapterNotInstalled(kind)
+    }
+    let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    return .other(detail)
+  }
+}
+
 enum HarnessTabBinding {
   case dormant
-  case saved(HarnessSavedConversation, resumeError: String? = nil)
-  case fresh
+  case saved(HarnessSavedConversation, failure: HarnessConnectFailure? = nil)
+  case fresh(failure: HarnessConnectFailure? = nil)
   case live(HarnessHub)
   case failed(String)
   case unavailable(HarnessTabUnavailableReason)
 }
 
-/// ハーネスタブ固有の所有物（会話 ID・同期 cwd・ホストビュー・結合状態・ハブ購読）。
+/// ハーネスタブ固有の所有物（会話 ID・同期 cwd・ホストビュー・結合状態・ハブ購読・状態投影）。
 final class HarnessTabBody {
   typealias Rebind = @MainActor (HarnessTabBody) -> Void
+
+  struct ProjectionChange {
+    let previousState: String?
+    let current: TabAgentStatus?
+  }
 
   let conversationId: UUID
   private(set) var cwd: String
@@ -25,14 +54,38 @@ final class HarnessTabBody {
   var binding: HarnessTabBinding
   private(set) var conversationTitle: String?
   private(set) var isClosed = false
+  private(set) var pendingFirstInput: String?
+  private(set) var projectedStatus: TabAgentStatus?
+  private(set) var pendingFocusInquirySessionId: String?
 
   private var rebind: Rebind?
   private weak var observedHub: HarnessHub?
   private var observerId: UUID?
+  private var connectTaskToken: UInt64 = 0
+  private var isConsumingDone = false
   var resumeTask: Task<Void, Never>?
+  var now: () -> Date = { Date() }
 
   var onTitleChange: (() -> Void)?
   var onCwdSync: (() -> Void)?
+  var onProjectionChange: ((ProjectionChange) -> Void)?
+  var onFocusInquiry: ((String) -> Void)?
+
+  var isDormant: Bool {
+    if case .dormant = binding { return true }
+    return false
+  }
+
+  var isConnecting: Bool { resumeTask != nil }
+
+  var connectFailure: HarnessConnectFailure? {
+    switch binding {
+    case .fresh(let failure), .saved(_, let failure):
+      failure
+    case .dormant, .live, .failed, .unavailable:
+      nil
+    }
+  }
 
   init(
     conversationId: UUID,
@@ -60,16 +113,48 @@ final class HarnessTabBody {
       ?? HarnessTextSanitizer.sanitizeOptionalTitle(conversationTitle)
   }
 
+  func setPendingFirstInput(_ raw: String?) {
+    guard let raw else {
+      pendingFirstInput = nil
+      return
+    }
+    pendingFirstInput = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : raw
+  }
+
+  func takePendingFirstInput() -> String? {
+    defer { pendingFirstInput = nil }
+    return pendingFirstInput
+  }
+
+  /// 永続復元（`.dormant`）と GUI 新規起動（`.fresh`）の双方で遅延初期化を 1 回だけ起動する。
   func materialize() {
-    guard case .dormant = binding, let action = rebind else { return }
+    guard let action = rebind else { return }
     rebind = nil
     MainActor.assumeIsolated { action(self) }
   }
 
   @MainActor
-  func applySavedConversation(_ saved: HarnessSavedConversation, resumeError: String? = nil) {
+  func beginConnectTask(_ make: (UInt64) -> Task<Void, Never>) {
+    cancelResumeTask()
+    connectTaskToken &+= 1
+    let token = connectTaskToken
+    resumeTask = make(token)
+  }
+
+  @MainActor
+  func finishConnectTask(token: UInt64) {
+    if connectTaskToken == token {
+      resumeTask = nil
+    }
+  }
+
+  @MainActor
+  func applySavedConversation(
+    _ saved: HarnessSavedConversation,
+    failure: HarnessConnectFailure? = nil
+  ) {
     guard !isClosed else { return }
-    binding = .saved(saved, resumeError: resumeError)
+    binding = .saved(saved, failure: failure)
     syncConversationTitle(saved.title)
     if saved.cwd != cwd {
       cwd = saved.cwd
@@ -89,6 +174,37 @@ final class HarnessTabBody {
         self?.handleHubEvent(event)
       }
     }
+    if let input = takePendingFirstInput() {
+      hub.submitHuman(input)
+    }
+    if projectedStatus == nil {
+      recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: false)
+    }
+  }
+
+  @MainActor
+  func consumeDoneState() {
+    guard case .live(let hub) = binding, projectedStatus?.state == "done" else { return }
+    isConsumingDone = true
+    defer { isConsumingDone = false }
+    hub.consumeUnreadCompletion()
+  }
+
+  @MainActor
+  func requestFocusInquiry(sessionId: String) {
+    guard !isClosed else { return }
+    if let handler = onFocusInquiry {
+      pendingFocusInquirySessionId = nil
+      handler(sessionId)
+    } else {
+      pendingFocusInquirySessionId = sessionId
+    }
+  }
+
+  @MainActor
+  func consumePendingFocusInquirySessionId() -> String? {
+    defer { pendingFocusInquirySessionId = nil }
+    return pendingFocusInquirySessionId
   }
 
   @MainActor
@@ -99,9 +215,10 @@ final class HarnessTabBody {
     onTitleChange?()
   }
 
-  /// 終了確定時の再開接続キャンセル。`isClosed` は立てない。
+  /// 終了確定時・再接続前の再開接続キャンセル。`isClosed` は立てない。
   @MainActor
   func cancelResumeTask() {
+    connectTaskToken &+= 1
     resumeTask?.cancel()
     resumeTask = nil
   }
@@ -111,20 +228,78 @@ final class HarnessTabBody {
     isClosed = true
     cancelResumeTask()
     removeCurrentObserver()
+    pendingFocusInquirySessionId = nil
+    projectedStatus = nil
   }
 
   @MainActor
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
+    case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
+      if case .live(let hub) = binding {
+        recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: isConsumingDone)
+      }
     case .titleChanged(let next):
       syncConversationTitle(next)
     case .fatal(let reason):
       removeCurrentObserver()
       binding = .failed(reason)
-    case .entriesAppended, .pendingChanged, .sessionsChanged, .inquiriesChanged,
-      .unreadCompletionChanged:
+      clearProjection()
+    case .entriesAppended, .pendingChanged:
       break
     }
+  }
+
+  @MainActor
+  private func recomputeProjection(from hub: HarnessHub, preserveTimestampOnDoneToIdle: Bool) {
+    applyProjection(
+      HarnessStatusProjection.derive(from: hub),
+      preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle
+    )
+  }
+
+  @MainActor
+  private func clearProjection() {
+    applyProjection(nil, preserveTimestampOnDoneToIdle: false)
+  }
+
+  @MainActor
+  private func applyProjection(
+    _ next: HarnessStatusProjection?,
+    preserveTimestampOnDoneToIdle: Bool
+  ) {
+    let previous = projectedStatus
+    let previousState = previous?.state
+    guard let next else {
+      guard previous != nil else { return }
+      projectedStatus = nil
+      pendingFocusInquirySessionId = nil
+      onProjectionChange?(ProjectionChange(previousState: previousState, current: nil))
+      return
+    }
+    let timestamp: Date
+    if let previous, previous.state == next.state {
+      timestamp = previous.stateChangedAt
+    } else if let previous, preserveTimestampOnDoneToIdle,
+      previous.state == "done", next.state == "idle"
+    {
+      timestamp = previous.stateChangedAt
+    } else {
+      timestamp = now()
+    }
+    let updated = TabAgentStatus(
+      state: next.state,
+      message: next.message.map(TabAgentStatus.Message.harness),
+      stateChangedAt: timestamp,
+      inquirySessionId: next.inquirySessionId,
+      inquiryCount: next.inquiryCount
+    )
+    guard updated != previous else { return }
+    projectedStatus = updated
+    if updated.state != "waiting" {
+      pendingFocusInquirySessionId = nil
+    }
+    onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
   }
 
   @MainActor

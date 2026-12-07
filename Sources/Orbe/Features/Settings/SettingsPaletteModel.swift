@@ -157,14 +157,16 @@ import SwiftUI
   var fontRows: [String] = []
   var fontDefaultRowVisible = false
 
-  /// 編集中スコープで利用可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
+  /// 編集中スコープで利用可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド＋末尾 `harness`）。
   /// 同じパレット内で起動コマンドを設定・解除した直後に `デフォルトエージェント` 候補へ反映される。
   var agents: [String] {
     let supported = AgentCatalog.supported.filter { command in
       detectedAgents.contains(command) || values.effAgentLaunchCommand(for: command) != nil
     }
-    let extras = detectedAgents.filter { !AgentCatalog.supported.contains($0) }
-    return supported + extras
+    let extras = detectedAgents.filter {
+      !AgentCatalog.supported.contains($0) && $0 != AgentLaunchOption.harnessCommand
+    }
+    return supported + extras + [AgentLaunchOption.harnessCommand]
   }
 
   /// 実際に起動される default agent。`AgentLauncher` と同一規則で現在スコープの実効値から解決する

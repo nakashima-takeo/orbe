@@ -24,6 +24,32 @@ struct HarnessAdapterResolver: Sendable {
     try resolveCommand(for: kind, settings: settings, path: pathProvider())
   }
 
+  /// 親セッションの既定 CLI 種別を解決する。
+  /// 明示設定時はその種別へ固定し、未設定時は `claude > codex > agy` 順で解決できた最初を返す。
+  func resolveDefaultKind(settings: EffectiveSettings) -> Result<
+    HarnessAgentKind, HarnessAdapterError
+  > {
+    if let configured = settings[SettingKeys.harnessDefaultAgent].flatMap(
+      HarnessAgentKind.init(rawValue:))
+    {
+      return .success(configured)
+    }
+    let shellPATH = pathProvider()
+    var firstNonMissingError: HarnessAdapterError?
+    for kind in HarnessAgentKind.allCases {
+      do {
+        _ = try resolveCommand(for: kind, settings: settings, path: shellPATH)
+        return .success(kind)
+      } catch let error as HarnessAdapterError {
+        if case .adapterNotInstalled = error { continue }
+        firstNonMissingError = firstNonMissingError ?? error
+      } catch {
+        firstNonMissingError = firstNonMissingError ?? .ioFailure(error.localizedDescription)
+      }
+    }
+    return .failure(firstNonMissingError ?? .adapterNotInstalled(.claude))
+  }
+
   /// 子・孫の起動や休眠子の `session/resume` 再接続のたびに最新 `EffectiveSettings` を動的評価する。
   func makeLauncher(
     settingsProvider: @escaping () -> EffectiveSettings

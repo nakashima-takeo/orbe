@@ -216,7 +216,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let bg = try XCTUnwrap(wc.workspaces.first { $0.name == "bg" })
     let bgHarness = bg.tabs[0]
 
-    XCTAssertEqual(front.dormantAgentCount(), 1, "dormantAgentCount は端末休眠チケットのみ数える")
+    XCTAssertEqual(front.dormantAgentCount(), 2, "dormantAgentCount は休眠端末と休眠ハーネスの双方を数える")
     // 対の確認: 同居する隠れ端末タブは後続 tick で自動起床する。
     pumpMain(until: { hiddenTerminal.activated }, "隠れ端末タブの自動起床")
     nextTurn()

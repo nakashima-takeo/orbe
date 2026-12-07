@@ -127,7 +127,7 @@ extension WindowController {
   func configureAgentDefaults() {
     agentLauncher.availableAgentsProvider = { [weak self] in
       guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
-      return self.availableAgents(in: self.current)
+      return self.availableGUIAgents(in: self.current)
     }
     agentLauncher.configuredDefault = { [weak self] in
       self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
@@ -138,14 +138,38 @@ extension WindowController {
     }
   }
 
-  /// 指定 workspace で起動可能なエージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
+  /// 指定 workspace で起動可能な外部 CLI エージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
   func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
   }
 
-  /// アクティブ workspace の新しいタブで agent を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニューの起動）。cwd は選んでいるタブの
-  /// cwd（無ければ workspace の rootPath）。
+  /// 指定 workspace で GUI から起動可能な候補一覧（外部 CLI ＋ 末尾 `harness`）。
+  func availableGUIAgents(in workspace: Workspace) -> [AgentLaunchOption] {
+    availableAgents(in: workspace).map(AgentLaunchOption.cli) + [.harness]
+  }
+
+  /// 初回外部 CLI 検出完了前で `harness` への自動確定を待つべき過渡状態か。
+  func isInitialCLIDetectionPending(in workspace: Workspace) -> Bool {
+    let configured = settingsStore.effective(override: workspace.settingsOverride)[
+      SettingKeys.defaultAgent]
+    return AgentLauncher.isInitialCLIDetectionPending(
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
+      hasCLI: !availableAgents(in: workspace).isEmpty,
+      configuredDefault: configured)
+  }
+
+  /// アクティブ workspace の新しいタブで GUI 起動候補を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニュー）。
+  func launchGUIAgent(_ option: AgentLaunchOption, env: [String: String]) {
+    switch option {
+    case .cli(let agent):
+      launchAgent(agent, env: env)
+    case .harness:
+      launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
+    }
+  }
+
+  /// アクティブ workspace の新しいタブで外部 CLI agent を起こす。cwd は選んでいるタブの cwd（無ければ workspace の rootPath）。
   func launchAgent(_ agent: ResolvedAgent, env: [String: String]) {
     openTab(
       workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent), env: env
@@ -161,11 +185,23 @@ extension WindowController {
     applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
   }
 
-  /// 指定 workspace の実効デフォルトエージェント。
+  /// 指定 workspace の実効デフォルト外部 CLI エージェント（`spawn_agent` / `start_task` 専用）。
   func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     let available = AgentCatalog.availableAgents(
       detected: agentLauncher.detectedAgents, settings: settings)
+    guard
+      let command = AgentLauncher.resolveDefault(
+        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
+    else { return nil }
+    return available.first { $0.command == command }
+  }
+
+  /// 指定 workspace の実効デフォルト GUI 起動候補（初回検出の過渡状態は nil）。
+  func resolveDefaultGUIAgent(in workspace: Workspace) -> AgentLaunchOption? {
+    guard !isInitialCLIDetectionPending(in: workspace) else { return nil }
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    let available = availableGUIAgents(in: workspace)
     guard
       let command = AgentLauncher.resolveDefault(
         configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))

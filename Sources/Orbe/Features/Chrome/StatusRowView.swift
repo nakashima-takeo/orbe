@@ -287,7 +287,7 @@ struct StatusRowView: View {
       Button(l10n.string(.tabMenuResetAgentState)) {
         if let tabId { model.onResetAgentState(tabId) }
       }
-      .disabled(cell.glyph == nil || tabId == nil)
+      .disabled(!cell.canResetAgentState || tabId == nil)
     }
     .frame(width: width)
     // 掴んだセルは指に追従（セグメントの中に収める）・前面へ・わずかに透かして浮きを示す。

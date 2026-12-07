@@ -7,34 +7,11 @@ extension WindowController {
     @MainActor (HarnessSavedConversation, WorkspaceTab, Workspace, HarnessHubRegistry) async throws
     -> HarnessHub
 
-  static func openHarnessRuntime(
-    for outcome: WorkspacePersistence.LoadOutcome
-  ) -> (HarnessConversationStore, HarnessHubRegistry) {
-    let pruneOnOpen: Bool
-    let heldIds: Set<String>
-    switch outcome {
-    case .loaded(let file):
-      pruneOnOpen = true
-      heldIds = Set(
-        file.workspaces.flatMap { ws in
-          ws.tabs.compactMap { $0.conversationId?.uuidString }
-        })
-    case .absentOrEmpty:
-      pruneOnOpen = true
-      heldIds = []
-    case .unusable:
-      pruneOnOpen = false
-      heldIds = []
-    }
-    return MainActor.assumeIsolated {
-      let store = HarnessConversationStore.open(
-        pruneOnOpen: pruneOnOpen,
-        holding: heldIds,
-        onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
-      )
-      return (store, HarnessHubRegistry(store: store))
-    }
-  }
+  var harnessConversationStore: HarnessConversationStore { harnessRuntime.conversationStore }
+  var harnessConfigStore: HarnessConfigStore { harnessRuntime.configStore }
+  var harnessHubRegistry: HarnessHubRegistry { harnessRuntime.hubRegistry }
+  var harnessAdapterResolver: HarnessAdapterResolver { harnessRuntime.adapterResolver }
+  var harnessAdapterManager: HarnessAdapterManager { harnessRuntime.adapterManager }
 
   var isTerminatingHarness: Bool {
     MainActor.assumeIsolated { harnessHubRegistry.isTerminating }
@@ -42,6 +19,14 @@ extension WindowController {
 
   var hasAnyLiveHarnessEntries: Bool {
     MainActor.assumeIsolated { harnessHubRegistry.hasAnyLiveEntries }
+  }
+
+  var needsDeferredHarnessShutdown: Bool {
+    MainActor.assumeIsolated { harnessRuntime.needsDeferredShutdown }
+  }
+
+  func pruneUnusedHarnessAdaptersOnLaunch() {
+    MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
   @discardableResult
@@ -63,7 +48,7 @@ extension WindowController {
         cwd: initialCwd,
         group: group,
         translucency: chromeTranslucency,
-        binding: .fresh,
+        binding: .fresh(),
         explicitTitle: explicitTitle
       ))
     return place(tab, workspaceIndex: workspaceIndex, selects: selects)
@@ -126,13 +111,23 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
+    loadAndBindConversation(body: body, tab: tab, workspace: workspace)
+  }
+
+  @MainActor
+  func loadAndBindConversation(
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
     guard !body.isClosed, !isTerminatingHarness else { return }
     do {
       let saved = try harnessConversationStore.loadConversation(id: body.conversationId.uuidString)
       body.applySavedConversation(saved)
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.conversationNotFound {
-      body.binding = .fresh
+      body.binding = .fresh()
+      startNewHarnessIfNeeded(body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.corruptConversation {
       body.binding = .unavailable(.corruptConversation)
     } catch HarnessStoreError.databaseUnavailable(let reason) {
@@ -143,34 +138,44 @@ extension WindowController {
   }
 
   @MainActor
-  private func startHarnessResumeIfNeeded(
+  func startHarnessResumeIfNeeded(
     saved: HarnessSavedConversation,
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
-    guard let connector = harnessResumeConnector, !harnessHubRegistry.isTerminating else { return }
+    guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
+    body.binding = .saved(saved, failure: nil)
     let registry = harnessHubRegistry
-    body.resumeTask = Task { @MainActor [weak self, weak tab, weak workspace] in
-      defer { tab?.harnessBody?.resumeTask = nil }
-      guard let startTab = tab, let startWorkspace = workspace, !Task.isCancelled,
-        startTab.harnessBody?.isClosed == false, !registry.isTerminating,
-        self?.store.workspaceIndex(of: startTab) != nil
-      else { return }
-      do {
-        let hub = try await connector(saved, startTab, startWorkspace, registry)
-        guard let self, let body = startTab.harnessBody, !Task.isCancelled, !body.isClosed,
-          !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil,
-          hub.conversationId == body.conversationId.uuidString,
-          registry.activeHub(for: hub.conversationId) === hub
-        else {
-          registry.beginShutdown(hub: hub)
-          return
-        }
-        body.attachHub(hub)
-      } catch {
-        if let body = startTab.harnessBody, !Task.isCancelled, !body.isClosed {
-          body.binding = .saved(saved, resumeError: error.localizedDescription)
+    let customConnector = harnessResumeConnector
+    body.beginConnectTask { token in
+      Task { @MainActor [weak self, weak tab, weak workspace] in
+        defer { tab?.harnessBody?.finishConnectTask(token: token) }
+        guard let self, let startTab = tab, let startWorkspace = workspace,
+          let currentBody = startTab.harnessBody, !Task.isCancelled, !currentBody.isClosed,
+          !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil
+        else { return }
+        do {
+          let hub: HarnessHub
+          if let customConnector {
+            hub = try await customConnector(saved, startTab, startWorkspace, registry)
+          } else {
+            hub = try await self.defaultResumeHarness(
+              saved: saved, workspace: startWorkspace, registry: registry)
+          }
+          guard let attachedBody = startTab.harnessBody, !Task.isCancelled, !attachedBody.isClosed,
+            !registry.isTerminating, self.store.workspaceIndex(of: startTab) != nil,
+            hub.conversationId == attachedBody.conversationId.uuidString,
+            registry.activeHub(for: hub.conversationId) === hub
+          else {
+            registry.beginShutdown(hub: hub)
+            return
+          }
+          attachedBody.attachHub(hub)
+        } catch {
+          if let failedBody = startTab.harnessBody, !Task.isCancelled, !failedBody.isClosed {
+            failedBody.binding = .saved(saved, failure: .from(error))
+          }
         }
       }
     }
@@ -205,6 +210,7 @@ extension WindowController {
 
   func beginTerminationGuard() {
     MainActor.assumeIsolated {
+      harnessRuntime.cancelLaunchPrune()
       for ref in store.allTabs() {
         ref.tab.harnessBody?.cancelResumeTask()
       }
@@ -214,7 +220,7 @@ extension WindowController {
 
   @discardableResult
   func beginShutdownAllHarnesses() -> Task<Void, Never> {
-    MainActor.assumeIsolated { harnessHubRegistry.beginShutdownAll() }
+    MainActor.assumeIsolated { harnessRuntime.beginShutdownAll() }
   }
 
   @MainActor
@@ -222,8 +228,7 @@ extension WindowController {
     for ref in store.allTabs() {
       ref.tab.harnessBody?.cancelResumeTask()
     }
-    harnessHubRegistry.forceImmediateShutdownForExit()
-    harnessConversationStore.close()
+    harnessRuntime.finalizeForTermination()
   }
 
   struct ControlTabLocation {

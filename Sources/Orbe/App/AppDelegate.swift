@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     syncGlobalCmdTapMonitor()
+    windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
   /// 権限（Accessibility / Input Monitoring）の付与・剥奪を activation 契機で再評価し、
@@ -128,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
-      guard let target, target.hasAnyLiveHarnessEntries else {
+      guard let target, target.needsDeferredHarnessShutdown else {
         terminationState = .readyToTerminate
         return .terminateNow
       }

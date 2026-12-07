@@ -22,8 +22,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   // ドメイン/セッション状態（workspaces/activeWorkspace）の所有者。配列の CRUD・index 演算は
   // すべてここへ委譲し、WindowController は NSView 副作用と chrome 投影のコーディネータに徹する。
   let store: SessionStore
-  let harnessConversationStore: HarnessConversationStore
-  let harnessHubRegistry: HarnessHubRegistry
+  let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
   /// タブ閉鎖・workspace 削除の `.gesture` 確認シート多重起動を抑止する単一フラグ。
   var isConfirmingClose = false
@@ -148,7 +147,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
     let persistedOutcome = WorkspacePersistence.loadOutcome()
-    (harnessConversationStore, harnessHubRegistry) = Self.openHarnessRuntime(for: persistedOutcome)
+    harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: persistedOutcome) }
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
     browserSession = Self.makeBrowserSession(language: localization.language)
@@ -202,7 +201,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     agentLauncher.localization = localization  // 起動パレット・オンボーディングの文言引き用
     configureAgentDefaults()
     // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
-    agentLauncher.onLaunch = { [weak self] agent, env in self?.launchAgent(agent, env: env) }
+    agentLauncher.onLaunch = { [weak self] option, env in self?.launchGUIAgent(option, env: env) }
     // 起動/オンボーディング overlay の畳み込みも、他 overlay と同じく teardown 後の次 tick で focus を再確定する。
     agentLauncher.onDismissPalette = { [weak self] in
       self?.focusSelection()
@@ -291,11 +290,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         self.recordSessionEvent(transition, of: tab)
       }
     case .harness(let body):
-      body.hostView.isHostOverlayPresented = { [weak self] in
-        guard let self else { return false }
-        return self.model.overlay != .none || self.browserMode == .full
-      }
-      body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
+      wireHarnessBody(body, for: tab)
     }
     return tab
   }

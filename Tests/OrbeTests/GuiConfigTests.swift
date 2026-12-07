@@ -147,7 +147,7 @@ final class GuiConfigTests: OrbeTestCase {
     switch descriptor.domain {
     case .intRange(let range, _, _): return .int(range.lowerBound)
     case .toggle: return .bool(false)
-    case .enumeration(let values): return .string(values().last ?? "sample")
+    case .enumeration(let values, _): return .string(values().last ?? "sample")
     case .stringMap: return .stringMap(["file": "/tmp/sample.wav"])
     case .pathTemplate: return .string("~/worktrees/{slug}")
     case .launchCommand(let defaultCommand): return .string(defaultCommand)

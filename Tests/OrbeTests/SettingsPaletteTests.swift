@@ -75,10 +75,10 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertFalse(p.render.rows[6].label.contains("（未設定）"))
   }
 
-  /// 検出ゼロで解決不能のときだけエージェント行は「（未設定）」へ縮退する。
-  func testRootAgentUnsetPlaceholderWhenNoneDetected() {
+  /// 外部 CLI 検出ゼロでもハーネスが候補にあるため、エージェント行は「ハーネス」へ解決する。
+  func testRootAgentResolvesToHarnessWhenNoCLIDetected() {
     let p = model(agents: [])
-    XCTAssertTrue(p.render.rows[6].label.contains("（未設定）"))
+    XCTAssertTrue(p.render.rows[6].label.contains("ハーネス"))
   }
 
   // MARK: - font-size: ←→ 増減とクランプ

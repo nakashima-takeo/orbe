@@ -133,7 +133,7 @@ final class SettingsRegistryTests: OrbeTestCase {
 
   /// 通知音の選択は 12 案 ＋ `custom` の閉じた値域（control config_set の membership 検証もここを読む）。
   func testNotificationSoundDomainIncludesCustom() {
-    guard case .enumeration(let values) = SettingsRegistry.descriptor(.notificationSound).domain
+    guard case .enumeration(let values, _) = SettingsRegistry.descriptor(.notificationSound).domain
     else { return XCTFail("notification-sound の domain は enumeration") }
     XCTAssertEqual(values(), NotificationSound.allCases.map(\.rawValue) + ["custom"])
     XCTAssertNil(

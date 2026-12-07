@@ -14,7 +14,19 @@ struct TabStrip: Equatable {
     let glyph: AgentStateIcon.Kind?
     /// タブの同一性（`WorkspaceTab.id`）。流し込まないホスト（gallery 等）では nil。
     let tabId: Int?
+    let canResetAgentState: Bool
     var id: Int { index }
+
+    init(
+      index: Int, title: String, glyph: AgentStateIcon.Kind?, tabId: Int?,
+      canResetAgentState: Bool? = nil
+    ) {
+      self.index = index
+      self.title = title
+      self.glyph = glyph
+      self.tabId = tabId
+      self.canResetAgentState = canResetAgentState ?? (glyph != nil && tabId != nil)
+    }
   }
 
   /// 隣接する同 worktree のタブの連。

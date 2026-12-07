@@ -148,7 +148,8 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
   func testSavingAndClearingLaunchCommandUpdatesDefaultAgentCandidatesLive() {
     let p = makePalette(agents: [])
     let defaultIdx = p.rootRowIndex(for: .defaultAgent)!
-    XCTAssertTrue(p.render.rows[defaultIdx].label.contains("（未設定）"), "前提: 利用可能ゼロ")
+    XCTAssertTrue(
+      p.render.rows[defaultIdx].label.contains("ハーネス"), "前提: 外部 CLI ゼロ時はハーネスへ解決")
 
     p.render.selected = defaultIdx + 1
     p.render.onActivate()
@@ -162,15 +163,16 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
       "保存直後にデフォルトエージェントの解決値へ即反映される")
     p.render.selected = defaultIdx
     p.render.onActivate()
-    XCTAssertEqual(p.render.rows.map(\.label), ["● codex"], "デフォルトエージェント候補にも即現れる")
+    XCTAssertEqual(
+      p.render.rows.map(\.label), ["● codex", "  ハーネス"], "デフォルトエージェント候補にも即現れる")
     p.render.onEscape()
 
-    // 解除すると再び未設定へ戻る。
+    // 解除すると再びハーネスへ戻る。
     p.render.selected = defaultIdx + 1
     p.render.onActivate()
     p.agentLaunchCommandEditor?.reset()
     p.render.onEscape()
-    XCTAssertTrue(p.render.rows[defaultIdx].label.contains("（未設定）"))
+    XCTAssertTrue(p.render.rows[defaultIdx].label.contains("ハーネス"))
   }
 
   /// 編集画面のセグメント印・ヘッダスコープピル（WS 上書き時 accent）が編集・確定に追従し、

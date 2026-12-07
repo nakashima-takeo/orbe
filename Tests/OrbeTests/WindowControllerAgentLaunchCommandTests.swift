@@ -92,8 +92,8 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     let rows = try XCTUnwrap(configB["settings"] as? [[String: Any]])
     let defaultAgent = try XCTUnwrap(rows.first { $0["key"] as? String == "default-agent" })
     XCTAssertEqual(
-      (defaultAgent["domain"] as? [String: Any])?["values"] as? [String], ["codex"],
-      "config_list の default-agent 候補へ対象 WS のカスタム設定済みエージェントが入る")
+      (defaultAgent["domain"] as? [String: Any])?["values"] as? [String], ["codex", "harness"],
+      "config_list の default-agent 候補へ対象 WS のカスタム設定済みエージェントと harness が入る")
     let codexCmd = try XCTUnwrap(rows.first { $0["key"] as? String == "agent-command-codex" })
     XCTAssertEqual(
       (codexCmd["domain"] as? [String: Any])?["default"] as? String, "codex --no-daemon")
@@ -288,10 +288,12 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       try XCTUnwrap(wc.model.worktreePalette).targets,
       [
         .agent(
-          ResolvedAgent(
-            command: "agy",
-            source: .custom(
-              command: "WSA=1 agy --dangerously-skip-permissions", detectedPath: nil))),
+          .cli(
+            ResolvedAgent(
+              command: "agy",
+              source: .custom(
+                command: "WSA=1 agy --dangerously-skip-permissions", detectedPath: nil)))),
+        .agent(.harness),
         .shell,
       ])
   }

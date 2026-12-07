@@ -30,12 +30,16 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
   }
 
-  func restoreWorkspaces(_ workspaces: [WorkspaceState], active: Int = 0) throws -> WindowController
-  {
+  func restoreWorkspaces(
+    _ workspaces: [WorkspaceState],
+    active: Int = 0,
+    harnessResumeConnector: WindowController.HarnessResumeConnector? = nil
+  ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(window: OrbeWindowFake())
+    return WindowController(
+      window: OrbeWindowFake(), harnessResumeConnector: harnessResumeConnector)
   }
 
   func attachBusyHub(

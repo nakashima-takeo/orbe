@@ -1096,6 +1096,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTabTitleFontSystemName
   case settingsTheme
   case settingsDefaultAgent
+  case settingsHarnessDefaultAgent
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy
@@ -1455,6 +1456,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case browserToastDownloadFailed
 
   // MARK: Harness
+  case harnessAgentName
+  case harnessAttentionDeadlock
+  case harnessAttentionTurnFailed
+  case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle
   case harnessCloseConfirmTabMessage
   case harnessCloseConfirmClose

@@ -93,7 +93,10 @@ extension SettingsPaletteModel {
   /// root 設定行の現在値表示（そのスコープの実効値）。defaultAgent は解決済みデフォルト、
   /// フォント未設定は既定の実フォント名。検出ゼロで解決不能のときだけ「（未設定）」へ縮退する。
   private func rootValueDisplay(_ d: SettingDescriptor) -> String {
-    if case .defaultAgent = d.id { return resolvedAgent ?? unsetText(d) }
+    if case .defaultAgent = d.id {
+      return resolvedAgent.map { AgentLaunchOption.displayName(for: $0, l10n: localization) }
+        ?? unsetText(d)
+    }
     // 通知音の行は「今どう鳴るか」を出す。オフのときは案名でなく「なし」——保持している案を出すと、
     // 鳴らない設定なのに鳴りそうに読める。
     if case .notificationSound = d.id, !values.effNotificationSoundEnabled {

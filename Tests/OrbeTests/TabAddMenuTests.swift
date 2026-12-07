@@ -10,7 +10,8 @@ import XCTest
 final class TabAddMenuTests: OrbeTestCase {
 
   private let agents = ["claude", "codex", "agy"].map {
-    ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
+    AgentLaunchOption.cli(
+      ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)")))
   }
 
   private func menu(defaultCommand: String?) -> TabAddMenuModel {

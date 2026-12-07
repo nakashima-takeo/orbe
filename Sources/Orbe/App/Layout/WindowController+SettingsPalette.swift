@@ -36,6 +36,7 @@ extension WindowController {
       guard let self else { return }
       self.localization.language = language
       self.onLanguageChanged?()
+      self.refreshChrome()
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
     }
     // 通知音の試聴（サブパレットの行移動と root の音量行が共有する 1 経路）。nil は「なし」行だけで、

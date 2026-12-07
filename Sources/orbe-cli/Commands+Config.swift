@@ -13,6 +13,7 @@ import Foundation
 let allConfigKeys = [
   "font-size", "background-opacity", "background-blur", "cursor-style-blink", "theme",
   "font-family", "tab-title-font-family", "emoji-font", "default-agent",
+  "harness-default-agent",
   "agent-command-claude", "agent-command-codex", "agent-command-agy",
   "harness-adapter-command-claude", "harness-adapter-command-codex",
   "harness-adapter-command-agy", "agent-state-icons",
@@ -54,7 +55,8 @@ let configSetUsage = """
     notification-sound-custom-waiting-same-as-done, scm-auto-fetch,
     browser-live-auto-open   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
-    default-agent, agent-command-claude, agent-command-codex, agent-command-agy,
+    default-agent, harness-default-agent (claude/codex/agy),
+    agent-command-claude, agent-command-codex, agent-command-agy,
     harness-adapter-command-claude, harness-adapter-command-codex,
     harness-adapter-command-agy,
     worktree-dir, notification-sound (a sound name or custom)   string
