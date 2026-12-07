@@ -1,12 +1,42 @@
 import AppKit
 import GhosttyKit
+import OrbeEditorCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  enum TerminationState: Equatable {
+    case idle
+    case shuttingDown
+    case readyToTerminate
+  }
+
   private var windowController: WindowController!
   private var menuBarController: MenuBarController?
   // ⌘⌘ 検知の 2 面。local は前面時（権限不要・常時）、global は背面時（権限あるときだけ install）。
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
+  private(set) var terminationState: TerminationState = .idle
+
+  var confirmUnsaved: ([EditorDocument], Language) -> Bool = { unsaved, language in
+    MainActor.assumeIsolated {
+      let response = UnsavedGate.alert(count: unsaved.count, language: language).runModal()
+      return UnsavedGate.proceed(response, discarding: unsaved)
+    }
+  }
+
+  var confirmBusy: (HarnessCloseGate.QuitBusyKind, Language) -> Bool = { kind, language in
+    MainActor.assumeIsolated {
+      HarnessCloseGate.shouldProceed(
+        HarnessCloseGate.quitAlert(kind: kind, language: language).runModal())
+    }
+  }
+
+  var hasTerminalProcessForQuit: () -> Bool = {
+    ghostty_app_needs_confirm_quit(Ghostty.shared.app)
+  }
+
+  var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
+    NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController()
@@ -76,38 +106,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    confirmQuitIfNeeded() ? .terminateNow : .terminateCancel
+    handleShouldTerminate(windowController: windowController)
   }
 
-  /// エディターに未保存の文書があれば保存するか確認し（保存が外部変更で失敗すれば終了しない）、実行中
-  /// プロセスがあれば終了前に 1 回だけ確認する（無警告で殺さない）。窓の ✕・⌘Q／メニュー・
-  /// アップデートの再起動・ログアウトまで、あらゆる終了がこの 1 箇所を通る。文言は現在言語で引く
-  /// （言語ホルダーが立つ前に終了要求が届いたときは OS 追従。文言を引けないことは確認を省く理由にならない）。
-  private func confirmQuitIfNeeded() -> Bool {
-    let language = windowController?.localization.language ?? .systemDefault
-    if let unsaved = windowController?.unsavedDocuments(), !unsaved.isEmpty {
-      let response = MainActor.assumeIsolated {
-        UnsavedGate.alert(count: unsaved.count, language: language).runModal()
+  func handleShouldTerminate(
+    windowController target: WindowController?
+  ) -> NSApplication.TerminateReply {
+    switch terminationState {
+    case .readyToTerminate:
+      return .terminateNow
+    case .shuttingDown:
+      return .terminateLater
+    case .idle:
+      guard confirmQuitIfNeeded(windowController: target) else { return .terminateCancel }
+      ControlServer.shared.stop()
+      target?.beginTerminationGuard()
+      guard let target, target.hasAnyLiveHarnessEntries else {
+        terminationState = .readyToTerminate
+        return .terminateNow
       }
-      guard MainActor.assumeIsolated({ UnsavedGate.proceed(response, discarding: unsaved) }) else {
-        return false
+      terminationState = .shuttingDown
+      let task = target.beginShutdownAllHarnesses()
+      Task { @MainActor [weak self] in
+        await task.value
+        self?.completeDeferredTermination()
       }
+      return .terminateLater
     }
-    guard ghostty_app_needs_confirm_quit(Ghostty.shared.app) else { return true }
-    let alert = NSAlert()
-    alert.messageText = L10n.string(.quitConfirmTitle, language)
-    alert.informativeText = L10n.string(.quitConfirmMessage, language)
-    alert.addButton(withTitle: L10n.string(.quitConfirmQuit, language))
-    alert.addButton(withTitle: L10n.string(.quitConfirmCancel, language))
-    return alert.runModal() == .alertFirstButtonReturn
   }
 
-  // 終了時にデバウンス待ちの構成変更を取りこぼさず確定保存する。
+  @MainActor
+  private func completeDeferredTermination() {
+    guard terminationState == .shuttingDown else { return }
+    terminationState = .readyToTerminate
+    replyToShouldTerminate(true)
+  }
+
+  /// 未保存文書→端末プロセス＋ハーネス会話（統合 1 回）の順で終了確認する。
+  private func confirmQuitIfNeeded(windowController target: WindowController?) -> Bool {
+    let language = target?.localization.language ?? .systemDefault
+    if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
+      guard confirmUnsaved(unsaved, language) else { return false }
+    }
+    let hasTerminal = hasTerminalProcessForQuit()
+    let harnessCount = target?.activeOrWaitingHarnessConversationCount() ?? 0
+    guard
+      let busyKind = HarnessCloseGate.quitBusyKind(
+        hasTerminal: hasTerminal, harnessCount: harnessCount)
+    else { return true }
+    return confirmBusy(busyKind, language)
+  }
+
+  // 終了時に残存ハーネス子プロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     BackgroundRuns.shared.stopAll()
-    windowController?.settleTaskPaletteEditing()  // タスクのストアは変異ごとに即時保存する
+    windowController?.settleTaskPaletteEditing()
     windowController?.stopBrowserSession(flushingActiveTab: true)
+    MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()
   }
 }

@@ -14,12 +14,20 @@ extension WindowController {
   /// 失敗すれば呼ばない）。タブを閉じる・workspace を閉じるの 2 入口が共有する。sheet は非同期に
   /// 確定する——`tab.close` は main-queue のブロックから届き、その中のモーダルは端末描画と制御 API を
   /// 止める（`windowShouldClose` の注記）。
-  func confirmDiscard(_ unsaved: [EditorDocument], then proceed: @escaping () -> Void) {
+  func confirmDiscard(
+    _ unsaved: [EditorDocument],
+    then proceed: @escaping () -> Void,
+    onCancel: @escaping () -> Void = {}
+  ) {
     MainActor.assumeIsolated {
       UnsavedGate.alert(count: unsaved.count, language: localization.language).beginSheetModal(
         for: window
       ) { response in
-        if UnsavedGate.proceed(response, discarding: unsaved) { proceed() }
+        if UnsavedGate.proceed(response, discarding: unsaved) {
+          proceed()
+        } else {
+          onCancel()
+        }
       }
     }
   }
