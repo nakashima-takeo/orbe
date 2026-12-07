@@ -231,10 +231,9 @@ final class EditorDiffList {
   func setFiles(_ next: [EditorDiff.Key]) {
     guard shape == .files, next != files else { return }
     let kept = Set(next)
-    var released: [EditorDiff] = []
     perform {
       for key in files where !kept.contains(key) {
-        if let diff = prepared.removeValue(forKey: key) { released.append(diff) }
+        if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
         headers[key] = nil
         notices[key] = nil
         states[key] = nil
@@ -250,7 +249,6 @@ final class EditorDiffList {
       stack.setSections(sections(), layout: layout)
       update()
     }
-    for diff in released { detach(diff) }
   }
 
   /// 先頭の絵の区画を描き直させる（絵の元が変わった）。
@@ -264,8 +262,8 @@ final class EditorDiffList {
     perform {
       prepared[key] = nil
       unsettled.insert(key)
+      pendingDetach.append(diff)
     }
-    detach(diff)
     guard shape == .single else {
       perform { update() }
       return true

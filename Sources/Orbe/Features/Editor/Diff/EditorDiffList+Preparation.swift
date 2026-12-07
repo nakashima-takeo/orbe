@@ -31,7 +31,7 @@ extension EditorDiffList {
     schedulePreparing()
   }
 
-  /// 手放しを保留している差分を同期で後始末する（区画の置き直しを終えた外側と `close()` で呼ぶ）。
+  /// 手放しを保留している差分を同期で後始末する（区画の置き直し直後・トランザクション確定前と `close()` で呼ぶ）。
   func drainPendingDetach() {
     while !pendingDetach.isEmpty {
       let released = pendingDetach

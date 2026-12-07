@@ -27,17 +27,20 @@ extension EditorDiffTests {
     pumpMain(
       until: { list.diff(of: keyA)?.content == .ready && list.diff(of: keyB)?.content == .ready },
       "前提: 2 区画が用意される")
-    let docA = try XCTUnwrap(list.diff(of: keyA)?.document)
-    XCTAssertEqual(docA.hunkLimit, EditorDiff.hunkLimit, "前提: diff 上限が掛かっている")
-    XCTAssertTrue(editor.holds(docA), "前提: セッションが文書を保持している")
+    var docA: EditorDocument? = try XCTUnwrap(list.diff(of: keyA)?.document)
+    weak var weakDocA: EditorDocument?
+    weakDocA = docA
+    XCTAssertEqual(docA?.hunkLimit, EditorDiff.hunkLimit, "前提: diff 上限が掛かっている")
+    XCTAssertTrue(editor.holds(try XCTUnwrap(docA)), "前提: セッションが文書を保持している")
     XCTAssertTrue(list.diff(of: keyB)?.document === sharedB, "前提: b.txt は同一文書を共有")
 
-    // 1. 畳んで wanted から外れた時点で同期に detach され、次ターンを待たずにセッションから解放される。
-    //    直後に一覧を閉じても文書や hunkLimit がリークしない。
+    // 1. 畳んで wanted から外れた時点で同期に detach され、hunkLimit 復帰とセッションからの実解放が行われる。
     list.setCollapsed(true, of: keyA)
-    XCTAssertTrue(list.pendingDetach.isEmpty, "perform の外側で同期に drain 済み")
-    XCTAssertEqual(docA.hunkLimit, LineDiff.gutter, "同期にガター上限へ戻る")
-    XCTAssertFalse(editor.holds(docA), "開いている列に無い文書は同期に解放される")
+    XCTAssertTrue(list.pendingDetach.isEmpty, "perform のトランザクション内で同期に drain 済み")
+    XCTAssertEqual(docA?.hunkLimit, LineDiff.gutter, "同期にガター上限へ戻る")
+    XCTAssertFalse(editor.holds(try XCTUnwrap(docA)), "開いている列に無い文書はセッションから外れる")
+    docA = nil
+    pumpMain(until: { weakDocA == nil }, "EditorSession.held にも残らず文書が実解放される")
 
     // 2. 共有文書を持つ区画を畳んだ同一ターンに同ファイルの個別 diff を開いても、遅延 detach によるコールバック破壊が起きない。
     list.setCollapsed(true, of: keyB)
@@ -93,5 +96,77 @@ extension EditorDiffTests {
     let listDoc = try XCTUnwrap(list.diff(of: keyA)?.document)
     XCTAssertFalse(listDoc === unsaved, "戻った一覧も破棄した未保存文書を持たない")
     XCTAssertEqual(bodyText(listDoc), "one\nTWO\nthree\nfour\n")
+  }
+
+  /// `editor.closeDiff(on: .changes)`（内部で `list.close()` を呼ぶ）で一覧を閉じると、
+  /// 開いている文書の列に無い区画の文書と一覧そのものが `EditorSession.held` に残らず実解放される。
+  func testClosingDiffListReleasesDocumentsHeldOnlyByTheList() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let editor = tab.group.editor
+    editor.selectScreen(.changes)
+    let keyA = id("a.txt", .workingTree)
+    weak var weakList: EditorDiffList?
+    weak var weakDocA: EditorDocument?
+    try autoreleasepool {
+      let list = try editor.showDiffList(.section(.changes), files: [keyA], lead: nil)
+      tab.group.view.editor.layoutSubtreeIfNeeded()
+      pumpMain(until: { list.diff(of: keyA)?.content == .ready }, "前提: 区画が用意される")
+      weakList = list
+      weakDocA = try XCTUnwrap(list.diff(of: keyA)?.document)
+      XCTAssertNotNil(weakDocA)
+      editor.closeDiff(on: .changes)
+    }
+    pumpMain(
+      until: { weakList == nil && weakDocA == nil },
+      "closeDiff / list.close() で一覧と列に無い文書が実解放される")
+  }
+
+  /// Files で一度表示してサイズが付いた文書を含む一覧で区画を畳む（`setCollapsed`）または列から外す（`setFiles`）と、
+  /// `SurfaceTransactions.settle()` より前に `detach` が完了し、返却済み `DocumentStack` 経由で手放し済み `EditorDiff` へ
+  /// `viewportDidChange()`（`revealRequested()`）が誤発火しない。
+  func testCollapsingOrRemovingSectionDetachesBeforeTransactionSettles() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    try repo.write("b.txt", "alpha\nBETA\ngamma\n")
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let editor = tab.group.editor
+    let pane = tab.group.view.editor
+
+    // Files で両文書を一度表示して各 DocumentStack にサイズを付ける（返却時の mount で settle→announce が走る条件）。
+    let docA = try editor.open(repo.url("a.txt"), as: .pinned)
+    editor.show(docA)
+    pane.layoutSubtreeIfNeeded()
+    let docB = try editor.open(repo.url("b.txt"), as: .pinned)
+    editor.show(docB)
+    pane.layoutSubtreeIfNeeded()
+
+    editor.selectScreen(.changes)
+    let keyA = id("a.txt", .workingTree)
+    let keyB = id("b.txt", .workingTree)
+    let list = try editor.showDiffList(.section(.changes), files: [keyA, keyB], lead: nil)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: {
+        list.diff(of: keyA)?.placement == .placed && list.diff(of: keyB)?.placement == .placed
+      }, "前提: 2 区画が既配置になる")
+
+    // 1. setCollapsed 経路（#24）: settle より前に detach されるため lineReveal が返却先面へ誤発火・消費されない。
+    let targetLine = DiffLine(version: .new, line: 2)
+    let diffA = try XCTUnwrap(list.diff(of: keyA))
+    diffA.lineReveal = targetLine
+    list.setCollapsed(true, of: keyA)
+    XCTAssertTrue(list.pendingDetach.isEmpty)
+    XCTAssertNil(docA.onViewportChange, "settle より前に doc の購読が解かれている")
+    XCTAssertEqual(diffA.lineReveal, targetLine, "手放した diff へ settle 経由の reveal が発火しない")
+
+    // 2. setFiles 経路（#27）: 列から外しても settle より前に detach され、同様に lineReveal が誤発火しない。
+    let diffB = try XCTUnwrap(list.diff(of: keyB))
+    diffB.lineReveal = targetLine
+    list.setFiles([keyA])
+    XCTAssertTrue(list.pendingDetach.isEmpty)
+    XCTAssertNil(docB.onViewportChange, "setFiles でも settle より前に doc の購読が解かれている")
+    XCTAssertEqual(diffB.lineReveal, targetLine, "setFiles で抜けた diff へ settle 経由の reveal が発火しない")
   }
 }
