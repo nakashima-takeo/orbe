@@ -22,11 +22,12 @@ protocol ControlTarget: ControlTaskTarget, ControlAutomationTarget, ControlBoard
   /// タブのエージェントへ text を送って Enter を押す（prompt_agent）。入力欄が空いている状態
   /// （idle / done / 報告なし）にだけ届く動詞で、working / waiting は -32000（何も送らない）、
   /// 未 mount も -32000。成功は nil。
-  func controlPromptAgent(tab: WorkspaceTab, text: String) -> ControlError?
+  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+    -> ControlError?
   /// 背景/休眠 workspace を前面化し全タブを mount する。戻り値は activeWorkspaceId とそのタブ ID 群。未知 id は nil。
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])?
   /// エージェント hook の状態報告を発信元タブへ適用する（report_agent）。
-  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport)
+  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport)
   /// 指定タブへフォーカスする（focus_tab）。別 WS なら activate＋タブ選択も行う。未解決は -32004。
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError>
   /// 指定タブ（WorkspaceTab.id）を閉じる（close_tab）。カスケードは GUI（Cmd+W）と一致。未解決は -32004。

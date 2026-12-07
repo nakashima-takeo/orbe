@@ -15,7 +15,8 @@ extension ControlServer {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    return .success(["text": tab.surface.controlReadText(scrollback: scrollback) ?? ""])
+    let terminal = try tab.requireTerminalBody()
+    return .success(["text": terminal.surface.controlReadText(scrollback: scrollback) ?? ""])
   }
 
   static func sendText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -25,7 +26,8 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    tab.surface.controlSendText(text)
+    let terminal = try tab.requireTerminalBody()
+    terminal.surface.controlSendText(text)
     return .success(["ok": true])
   }
 
@@ -36,7 +38,8 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    tab.surface.controlSendKey(key)
+    let terminal = try tab.requireTerminalBody()
+    terminal.surface.controlSendKey(key)
     return .success(["ok": true])
   }
 
@@ -108,8 +111,11 @@ extension ControlServer {
         guard var report else {
           return .failure(ControlError(code: -32602, message: "missing agent/state"))
         }
+        guard let terminal = tab.terminalBody else {
+          return .failure(Self.notATerminalTab)
+        }
         report.reporterGroup = reporterGroup
-        target.controlReportAgent(tab: tab, report: report)
+        target.controlReportAgent(tab: tab, terminal: terminal, report: report)
         return .success(["ok": true])
       }
       self.queue.async { conn.respond(id: id, result: result) }
@@ -232,5 +238,13 @@ extension ControlServer {
     -> Result<Any, ControlError>
   {
     target.controlRemoveWorkspace(workspaceId: try p.workspaceId())
+  }
+}
+
+extension WorkspaceTab {
+  /// 制御 API の端末専用動詞向けに端末本体を要求する。ハーネスタブは `-32000` で拒否する。
+  func requireTerminalBody() throws(ControlError) -> TerminalTabBody {
+    guard let body = terminalBody else { throw ControlServer.notATerminalTab }
+    return body
   }
 }

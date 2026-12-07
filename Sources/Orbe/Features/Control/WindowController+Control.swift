@@ -30,10 +30,12 @@ extension WindowController: ControlTarget {
         let tab = ref.tab
         return [
           "tabId": tab.id, "workspaceId": ws.id.uuidString, "workspaceName": ws.name,
-          "title": tab.surface.title,
+          "kind": tab.kind.rawValue,
+          "title": tab.reportedTitle,
           "cwd": tab.cwd,
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
-          "agentSessionId": tab.agentSlot.session?.sessionId.map { $0 as Any } ?? NSNull(),
+          "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }
+            ?? NSNull(),
           "active": ref.tab === ws.selectedTab,
         ]
       })
@@ -71,32 +73,28 @@ extension WindowController: ControlTarget {
   /// 遷移表と同一性の寿命の判断はタブ（`WorkspaceTab.applyReport`）が持ち、ここは waiting / done への実変化を 1 つの通知
   /// （`agentNotification`）として成立させ、メニューバーの一過性表示と通知音という 2 つの面へ流す
   /// （成立条件——見ているタブ・未activatedタブでは通知しない——は通知側が 1 回だけ解く）。
-  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport) {
-    let changed = tab.applyReport(report)
+  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
+    let changed = terminal.applyReport(report)
     guard changed, report.state == "waiting" || report.state == "done",
       let notification = agentNotification(for: tab)
     else { return }
     deliver(notification)
   }
 
-  /// タブのエージェントへ text を送って Enter を押す（制御 API の prompt_agent）。届くのは入力欄が
-  /// 空いている状態（idle / done / 報告なし）だけ。`waiting` は permission ダイアログ / 質問
-  /// （claude の AskUserQuestion・agy の ask_question）が開いている状態で、そこへ text＋Enter を
-  /// 打つと既定選択の確定＝ツール実行の承認が副作用として起きるので拒む（waiting への応答は `send_key`
-  /// の領分）。判定は hook 報告の派生値 `agentState` だけなので、拒めるのは報告される待ちに限る。
-  /// agy が報告する待ちは質問だけで、コマンド実行などの確認の待ちは報告されない。報告経路の無いタブ
-  /// （未導入・codex の初回報告前）では、承認ダイアログが開いていても素通りし、既定選択の確定を防げない。
-  func controlPromptAgent(tab: WorkspaceTab, text: String) -> ControlError? {
-    if let state = tab.agentState, state == "working" || state == "waiting" {
+  /// タブの端末エージェントへ text＋Enter を送る（`prompt_agent`）。working / waiting・未 mount は -32000。
+  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+    -> ControlError?
+  {
+    if let state = terminal.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard tab.surface.surfacePtr != nil else {
+    guard terminal.surface.surfacePtr != nil else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    tab.surface.controlSendText(text)
-    tab.surface.controlSendKey(ControlKey.enter)
+    terminal.surface.controlSendText(text)
+    terminal.surface.controlSendKey(ControlKey.enter)
     return nil
   }
 
@@ -140,11 +138,13 @@ extension WindowController: ControlTarget {
     return .success(["ok": true])
   }
 
-  /// 指定タブ（WorkspaceTab.id）を閉じる（close_tab）。id 解決の上で internal 化した closeTab へ
-  /// 素直に委譲し、カスケード（最後のタブを閉じればボードか空表示）を GUI（Cmd+W）と完全一致させる。
+  /// 指定タブを閉じる（`close_tab`）。未解決は -32004、終了確定後は -32000。
   func controlCloseTab(tabId: Int) -> Result<Any, ControlError> {
     guard let tab = controlResolveTab(tabId) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
     }
     closeTab(tab, origin: .controlAPI)
     return .success(["ok": true])
@@ -376,6 +376,9 @@ extension WindowController: ControlTarget {
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError> {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
     }
     // closeWorkspace は消せない workspace を no-op で握るため、CLI へ明示エラーを返すべく事前に理由を引く。
     switch store.removalBlocker(index) {

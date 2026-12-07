@@ -40,7 +40,8 @@ extension WindowController {
 
     let session = AgentSession(command: command, sessionId: sessionId)
     if let open = store.allTabs().first(where: {
-      !$0.tab.isDormant && $0.tab.agentSlot.session == session
+      guard let terminal = $0.tab.terminalBody else { return false }
+      return !terminal.isDormant && terminal.agentSlot.session == session
     }) {
       let openWorkspace = workspaces[open.workspaceIndex]
       let resolved = availableAgents(in: openWorkspace).first { $0.command == command }
