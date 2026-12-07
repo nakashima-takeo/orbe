@@ -180,4 +180,43 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.itemList.isOpen, "旧一覧の close による不整合再入で閉じない")
     XCTAssertTrue(hosted.pane.focusIsInItemList, "焦点も一覧に残る")
   }
+
+  /// 変更 0 件時に空の区分一覧や `open_diff` を開いて左の列を閉じても、上のバーの項目ボタンは無効になり、
+  /// 押下や ⌘P で 0 行の空ポップオーバーが開かない。変更が増えれば有効に戻って一覧が開く。
+  func testZeroChangesDisablesItemButtonAndBlocksEmptyPopover() throws {
+    let repo = try TempGitRepo()
+    try repo.write("clean.txt", "base\n")
+    XCTAssertTrue(repo.git(["add", "clean.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "base"]).isSuccess)
+    let hosted = host(repo)
+    pumpMain(until: { hosted.scm.rowsVersion > 0 && !hosted.scm.changesArePending }, "0 件が揃う")
+
+    // 1. 0 件の空区分一覧を表示して左の列を閉じる。
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "空区分一覧自体は開ける")
+    closeSidebar(hosted)
+    XCTAssertEqual(hosted.pane.shell.currentItem, .list(.section(.staged)))
+    XCTAssertFalse(hosted.pane.shell.canOpenItemList, "0 件ではボタン無効")
+    hosted.pane.shell.toggleItemList()
+    XCTAssertFalse(hosted.pane.itemList.isOpen, "ボタン押下で 0 行ポップオーバーが開かない")
+    hosted.window.makeFirstResponder(hosted.pane.focusTarget)
+    XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("p")))
+    XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P でも 0 行ポップオーバーが開かない")
+
+    // 2. 0 件のまま open_diff で行なし個別を開いても同じ。
+    let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
+    try hosted.tab.group.openDiff(clean)
+    XCTAssertEqual(hosted.pane.diff?.id, clean, "open_diff 自体の表示は維持する")
+    XCTAssertFalse(hosted.pane.shell.canOpenItemList)
+    hosted.pane.shell.toggleItemList()
+    XCTAssertFalse(hosted.pane.itemList.isOpen)
+
+    // 3. 変更が増えればボタンが有効になり一覧が開く。
+    try repo.write("new.txt", "hello\n")
+    pumpMain(until: { hosted.pane.shell.canOpenItemList }, "変更が増えると開けるようになる")
+    hosted.pane.shell.toggleItemList()
+    XCTAssertTrue(hosted.pane.itemList.isOpen)
+    XCTAssertGreaterThan(hosted.pane.itemList.rowCount, 0)
+  }
 }

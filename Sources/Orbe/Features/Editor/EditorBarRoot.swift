@@ -123,7 +123,7 @@ struct EditorBarRoot: View {
     HStack(spacing: Self.spacing) {
       EditorBarSeparator()
       EditorItemButton(
-        isOpen: itemList.isOpen, help: localization.string(help),
+        isOpen: itemList.isOpen, isEnabled: shell.canOpenItemList, help: localization.string(help),
         action: shell.toggleItemList, label: label
       )
       .onGeometryChange(for: CGRect.self) {

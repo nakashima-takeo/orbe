@@ -25,7 +25,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let editor = tab.group.editor
     let pane = tab.group.view.editor
-    let diff = try editor.openDiff(id("long.txt", .staged), keeping: nil)
+    let diff = try editor.openDiff(id("long.txt", .staged))
     editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")

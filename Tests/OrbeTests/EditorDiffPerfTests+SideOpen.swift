@@ -27,7 +27,7 @@ extension EditorDiffPerfTests {
       var first: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
         first.append(
-          try mainTime { settle(try tab.group.editor.openDiff(key, keeping: nil), name) })
+          try mainTime { settle(try tab.group.editor.openDiff(key), name) })
         if let document = tab.group.editor.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
@@ -40,7 +40,7 @@ extension EditorDiffPerfTests {
       }
       var restaged: [(cpu: Double, wall: Double)] = []
       for k in 0..<3 {
-        let diff = try tab.group.editor.openDiff(key, keeping: nil)
+        let diff = try tab.group.editor.openDiff(key)
         settle(diff, name)
         pumpMain(
           until: { diff.old?.text.utf8Length == committed.utf8.count && diff.isCaughtUp },
@@ -139,7 +139,7 @@ extension EditorDiffPerfTests {
       XCTAssertTrue(pumpUntilCaughtUp(document))
       times.append(
         try mainTime {
-          let diff = try session.openDiff(key, keeping: nil)
+          let diff = try session.openDiff(key)
           session.selectScreen(.changes)
           settle(diff, name)
         })

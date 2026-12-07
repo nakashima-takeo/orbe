@@ -9,12 +9,23 @@ extension EditorPaneView {
   /// 開閉が変わったとき・一覧の持ち主（ソース管理の 2 区分・PR ごとの状態）が変わったときに呼ぶ。
   func refreshCurrentItem() {
     let next = currentItemValue
+    let canOpen = next.map(canOpenList) ?? false
     if shell.currentItem != next { shell.currentItem = next }
+    if shell.canOpenItemList != canOpen { shell.canOpenItemList = canOpen }
     guard itemList.isOpen else { return }
-    guard let owner = next.map(listOwner), itemList.owner === owner else {
+    guard canOpen, let owner = next.map(listOwner), itemList.owner === owner else {
       return itemList.close(.itemGone)
     }
     itemList.contentDidChange()
+  }
+
+  /// 今の項目の一覧を開けるか（Changes で変更ファイルが 0 件の間は 0 行の空一覧を出さない）。
+  private func canOpenList(_ item: EditorShellModel.CurrentItem) -> Bool {
+    switch item {
+    case .file, .overview: true
+    case .diff(let subject): subject.key.kind.isPullRequest || !scm.changes.all.isEmpty
+    case .list: !scm.changes.all.isEmpty
+    }
   }
 
   /// 今の項目の種類の一覧を載せる側。
@@ -76,11 +87,11 @@ extension EditorPaneView {
     session.pin(url)
   }
 
-  /// 今の項目のボタンを押す（⌘P も同じ）。開いていれば閉じ、閉じていれば今の項目の種類の一覧で開く。今の項目が無ければ
-  /// 何もしない。
+  /// 今の項目のボタンを押す（⌘P も同じ）。開いていれば閉じ、閉じていれば今の項目の種類の一覧で開く。今の項目が無い・
+  /// 開ける一覧が 0 行なら何もしない。
   func toggleItemList() {
     if itemList.isOpen { return itemList.close(.toggle) }
-    guard let item = shell.currentItem else { return }
+    guard let item = shell.currentItem, shell.canOpenItemList else { return }
     itemList.open(listOwner(item))
   }
 

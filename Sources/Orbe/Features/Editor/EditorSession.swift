@@ -33,8 +33,10 @@ final class EditorSession {
   /// Files の仮の文書（列の中の 1 つか nil）。
   private(set) var previewURL: URL?
   /// Changes の保持している一覧（識別つき）と個別の差分の並び（作業ツリーかステージ済み）、PR の差分の並び（個別だけ）。
+  /// `changesPinnedReturnList` は一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別は nil）。
   var changesHeldList: (id: DiffListID, list: EditorDiffList)?
   var changesSingle: EditorDiffList?
+  var changesPinnedReturnList: DiffListID?
   var pullRequestDiffList: EditorDiffList?
   /// 文書ごとの持ち物。文書と同寿命（閉じれば捨てる）。
   private var held: [ObjectIdentifier: Held] = [:]

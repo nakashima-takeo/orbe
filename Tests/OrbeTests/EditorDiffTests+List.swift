@@ -280,16 +280,17 @@ extension EditorDiffTests {
     let keys = paths.map { id($0, .workingTree) }
     try XCTUnwrap(list.headers[keys[1]]).zone(.pressed(DiffHeaderControl.toggle))
 
-    try editor.openDiff(keys[0], keeping: .section(.changes))
+    try editor.openDiff(keys[0], returnTo: .dynamic(keeping: .section(.changes)))
     XCTAssertEqual(editor.diff(on: .changes)?.id, keys[0], "本体は個別")
     XCTAssertTrue(editor.heldDiffList(on: .changes)?.list === list, "一覧は保つ")
+    XCTAssertNil(editor.pinnedReturnList(on: .changes), "一覧以外からは戻り先を固定しない")
 
     let shown = try editor.showDiffList(.section(.changes), files: keys, lead: nil)
     XCTAssertTrue(shown === list, "同じ並びを出し直す")
     XCTAssertNil(editor.diff(on: .changes), "個別は手放す")
     XCTAssertTrue(list.isCollapsed(keys[1]), "区画ごとの状態が残る")
 
-    try editor.openDiff(keys[0], keeping: .section(.staged))
+    try editor.openDiff(keys[0], returnTo: .dynamic(keeping: .section(.staged)))
     XCTAssertNil(editor.heldDiffList(on: .changes), "識別が違えば手放す")
   }
 

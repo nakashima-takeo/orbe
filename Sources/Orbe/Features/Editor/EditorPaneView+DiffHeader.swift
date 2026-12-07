@@ -30,9 +30,10 @@ extension EditorPaneView {
       lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation)
   }
 
-  /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、保持している一覧があればそれを、無ければ押した時点の
-  /// 戻り先の一覧を出して、左の列でその見出しを選ぶ（戻り先も無ければ差分の表示を閉じる）。パスはそのファイルの個別を開く（出して
-  /// いた一覧は戻り先として保つ）。出せなければ beep する。
+  /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、一覧の見出しパスから入った個別ならその固定の戻り先を、
+  /// 一覧以外から開いた個別なら押した時点の戻り先の一覧を出して、左の列でその見出しを選ぶ（保持している一覧と一致すれば
+  /// 位置・状態を再利用し、戻り先が無ければ差分の表示を閉じる）。パスはそのファイルの個別を開く（出していた一覧を固定の戻り先と
+  /// して保つ）。出せなければ beep する。
   func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .check, .viewed: toggleViewed(key)
@@ -40,15 +41,17 @@ extension EditorPaneView {
     case .back: backToList(from: key)
     case .path:
       let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
-      let kept = shownScmList ?? returnList(of: single)
-      if (try? openDiff(single, keeping: kept)) == nil { NSSound.beep() }
+      let target: EditorSession.DiffReturn =
+        shownScmList.map(EditorSession.DiffReturn.fixed)
+        ?? .dynamic(keeping: returnList(of: single))
+      if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
     case .toggle: break
     }
   }
 
   private func backToList(from key: EditorDiff.Key) {
     guard let session = group?.editor else { return }
-    guard let id = session.heldDiffList(on: .changes)?.id ?? returnList(of: key) else {
+    guard let id = session.pinnedReturnList(on: .changes) ?? returnList(of: key) else {
       return session.closeDiff(on: .changes)
     }
     guard (try? showScmList(id)) != nil else { return NSSound.beep() }

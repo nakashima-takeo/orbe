@@ -53,7 +53,7 @@ extension EditorDiffPerfTests {
       window.contentView = nil
     }
     let diff = try tab.group.editor.openDiff(
-      EditorDiff.Key(root: repo.root, path: file, kind: .workingTree), keeping: nil)
+      EditorDiff.Key(root: repo.root, path: file, kind: .workingTree))
     settle(diff, name)
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(pumpUntilCaughtUp(document))

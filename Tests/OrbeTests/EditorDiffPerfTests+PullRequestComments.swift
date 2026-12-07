@@ -107,7 +107,7 @@ extension EditorDiffPerfTests {
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     let diff = try tab.group.editor.openDiff(
-      EditorDiff.Key(root: repo.root, path: "big.swift", kind: .pullRequest(state)), keeping: nil)
+      EditorDiff.Key(root: repo.root, path: "big.swift", kind: .pullRequest(state)))
     tab.group.editor.selectScreen(.pullRequest)
     pumpMain(
       until: {

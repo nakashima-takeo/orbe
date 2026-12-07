@@ -52,7 +52,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.focusDiff(try XCTUnwrap(diff.newSurface))

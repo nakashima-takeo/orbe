@@ -26,7 +26,7 @@ extension EditorDiffTests {
     for mode in [EditorDiff.Mode.inline, .side] {
       resize(window, width: mode == .side ? Self.sideWidth : 900)
       for (path, boundary) in [("middle.txt", 100), ("tail.txt", 190)] {
-        let diff = try tab.group.editor.openDiff(id(path, .workingTree), keeping: nil)
+        let diff = try tab.group.editor.openDiff(id(path, .workingTree))
         pumpMain(
           until: { diff.placement == .placed && diff.newSurface != nil },
           "\(mode) \(path): 最初の変更区間へ送る")
@@ -53,7 +53,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "tall"]).isSuccess)
     try repo.write("tall.txt", "\(tall)\nnew\nend\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("tall.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("tall.txt", .workingTree))
     pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
     let surface = try engine(diff.newSurface)
     surface.flush()
@@ -73,7 +73,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
     pumpMain(until: { diff.placement == .placed }, "位置を決める")
     let surface = try engine(diff.newSurface)
     surface.flush()
@@ -99,7 +99,7 @@ extension EditorDiffTests {
 
     lines[250] = "changed 250"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
-    let working = try tab.group.editor.openDiff(id("long.txt", .workingTree), keeping: nil)
+    let working = try tab.group.editor.openDiff(id("long.txt", .workingTree))
     pumpMain(until: { working.placement == .placed }, "作業ツリー: 位置を決める")
     let surface = try engine(working.newSurface)
     surface.flush()
@@ -108,7 +108,7 @@ extension EditorDiffTests {
     lines[260] = "staged 260"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "long.txt"]).isSuccess)
-    let staged = try tab.group.editor.openDiff(id("long.txt", .staged), keeping: nil)
+    let staged = try tab.group.editor.openDiff(id("long.txt", .staged))
     pumpMain(until: { staged.placement == .placed && staged.newSurface != nil }, "ステージ済み: 位置を決める")
     let stagedSurface = try engine(staged.newSurface)
     stagedSurface.flush()
@@ -143,7 +143,7 @@ extension EditorDiffTests {
     lines[250] = "changed 250"
     try repo.write("b.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
-    let diff = try tab.group.editor.openDiff(id("b.txt", .staged), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("b.txt", .staged))
     XCTAssertNil(files.status?.entries["b.txt"], "前提: status は rename をまだ知らない")
     pumpMain(
       until: {
@@ -174,7 +174,7 @@ extension EditorDiffTests {
     try repo.write("w.txt", lines.joined(separator: "\n") + "\n")
     pumpMain(until: { document.hunks.count == 1 && document.hunksAreCurrent }, "前提: ハンクが届く")
 
-    let diff = try tab.group.editor.openDiff(id("w.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("w.txt", .workingTree))
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(diff.content, .ready, "前提: 追いつく前から見せられる")
     XCTAssertNotEqual(diff.placement, .placed, "前提: まだ位置を決めていない")

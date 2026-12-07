@@ -329,7 +329,7 @@ extension EditorDiffPerfTests {
       for _ in 0..<3 {
         let key = EditorDiff.Key(root: repo.root, path: path, kind: .workingTree)
         let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-        let diff = try tab.group.editor.openDiff(key, keeping: nil)
+        let diff = try tab.group.editor.openDiff(key)
         pumpMain(
           until: { diff.content == .ready && diff.placement == .placed }, timeout: 60,
           "\(label): 並びが出る")

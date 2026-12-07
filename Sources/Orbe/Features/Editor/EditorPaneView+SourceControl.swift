@@ -52,9 +52,12 @@ extension EditorPaneView {
       }
       held.list.redrawLead()
     }
+    let target: EditorSession.DiffReturn =
+      session.pinnedReturnList(on: .changes).map(EditorSession.DiffReturn.fixed)
+      ?? .dynamic(keeping: session.heldDiffList(on: .changes)?.id)
     guard let key = session.diff(on: .changes)?.id,
       let next = ScmBodyRules.follow(key, from: previous, to: changes),
-      (try? session.openDiff(next, keeping: session.heldDiffList(on: .changes)?.id)) != nil
+      (try? session.openDiff(next, returnTo: target)) != nil
     else { return }
     if let row = ScmBodyRules.row(of: next, in: changes) { scm.select(row, reveals: false) }
   }
@@ -87,7 +90,7 @@ extension EditorPaneView {
         try showScmList(.section(section))
       case .file(let section, let path):
         let key = EditorDiff.Key(root: scm.root, path: path, kind: section.diffKind)
-        try group.editor.openDiff(key, keeping: returnList(of: key))
+        try group.editor.openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
       }
     } catch {
       NSSound.beep()

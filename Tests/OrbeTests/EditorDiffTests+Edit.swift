@@ -25,7 +25,7 @@ extension EditorDiffTests {
   func testTypingInAnInlineDiffEditsTheDocumentAndTheRowsFollow() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -48,7 +48,7 @@ extension EditorDiffTests {
   func testTheRightSideOfASideBySideDiffIsEditedAndStaysAligned() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -79,7 +79,7 @@ extension EditorDiffTests {
   func testAddingLinesToAnUntrackedFileKeepsTheSideBySideAligned() throws {
     try repo.write("new.txt", "x\ny\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("new.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("new.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let document = try XCTUnwrap(diff.document)
     let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
@@ -102,7 +102,7 @@ extension EditorDiffTests {
   func testTheCompositionContinuesWhileTheRowsChangeUnderIt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { self.removedLines($0) == [1] }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
@@ -132,7 +132,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("b.txt", "b\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(tab.group.editor.documents.isEmpty, "前提: 列は空")
@@ -145,7 +145,7 @@ extension EditorDiffTests {
     XCTAssertEqual(tab.group.editor.screen, .changes, "画面は変わらない")
     XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
 
-    try tab.group.editor.openDiff(id("b.txt", .workingTree), keeping: nil)
+    try tab.group.editor.openDiff(id("b.txt", .workingTree))
     XCTAssertEqual(tab.group.editor.documents.map(\.url), [document.url], "別の diff へ入れ替えても文書は残る")
     XCTAssertTrue(document.isDirty)
   }
@@ -159,7 +159,7 @@ extension EditorDiffTests {
     let (tab, window) = tab()
     let c = try tab.group.editor.open(repo.url("c.txt"), as: .pinned)
     let d = try tab.group.editor.open(repo.url("d.txt"), as: .pinned)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
@@ -177,7 +177,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
@@ -207,7 +207,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nneedle\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let search = pane.projectSearch
     pane.showProjectSearch(seed: nil)
@@ -232,7 +232,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nneedle\nthree\nfour\n")
     let (tab, window) = tab()
     let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let contents = try Data(contentsOf: repo.url("a.txt"))
     try FileManager.default.removeItem(at: repo.url("a.txt"))

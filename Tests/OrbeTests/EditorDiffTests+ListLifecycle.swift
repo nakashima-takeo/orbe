@@ -42,7 +42,7 @@ extension EditorDiffTests {
     // 2. 共有文書を持つ区画を畳んだ同一ターンに同ファイルの個別 diff を開いても、遅延 detach によるコールバック破壊が起きない。
     list.setCollapsed(true, of: keyB)
     XCTAssertEqual(sharedB.hunkLimit, LineDiff.gutter, "同期に一度ガター上限へ戻る")
-    let single = try editor.openDiff(keyB, keeping: .section(.changes))
+    let single = try editor.openDiff(keyB, returnTo: .dynamic(keeping: .section(.changes)))
     XCTAssertTrue(single.document === sharedB, "前提: 個別も同じ文書インスタンスを使う")
     XCTAssertEqual(sharedB.hunkLimit, EditorDiff.hunkLimit)
     nextTurn()

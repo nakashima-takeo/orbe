@@ -118,16 +118,16 @@ extension EditorPaneView {
   // MARK: - 本体の diff を整合させる
 
   /// diff `key` を、その種類の画面の個別として開き、左の列でその行を選んで見える所へ送る（行がまだ一覧に無ければ、行が
-  /// できたときに。Changes で行の無いファイルなら、選択を外す）。保持している一覧は、そのファイルの戻り先なら残す。画面は
-  /// 選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
+  /// できたときに。Changes で行の無いファイルなら、選択を外す）。保持している一覧は、そのファイルの戻り先ならキャッシュとして
+  /// 残す（戻り先は固定しない）。画面は選ばない。テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   func openDiff(_ key: EditorDiff.Key) throws {
-    try openDiff(key, keeping: returnList(of: key))
+    try openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
   }
 
-  /// diff `key` を個別として開き、保持している一覧は識別が `list` と同じなら残す。
-  func openDiff(_ key: EditorDiff.Key, keeping list: DiffListID?) throws {
+  /// diff `key` を個別として開き、戻り先の扱い（固定か動的キャッシュか）を `target` に合わせる。
+  func openDiff(_ key: EditorDiff.Key, returnTo target: EditorSession.DiffReturn) throws {
     guard let group else { return }
-    try group.editor.openDiff(key, keeping: list)
+    try group.editor.openDiff(key, returnTo: target)
     revealRow(of: key)
     if diffAwaitingRow != nil, !key.kind.isPullRequest {
       scm.select(nil)

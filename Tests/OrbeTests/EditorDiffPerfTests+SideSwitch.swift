@@ -25,7 +25,7 @@ extension EditorDiffPerfTests {
       let name = "switch side \(file.label)"
       let document = path == "gone.swift" ? nil : try session.open(repo.url(path), as: .pinned)
       let diff = try session.openDiff(
-        EditorDiff.Key(root: repo.root, path: path, kind: .workingTree), keeping: nil)
+        EditorDiff.Key(root: repo.root, path: path, kind: .workingTree))
       settle(diff, name)
       if let document { XCTAssertTrue(pumpUntilCaughtUp(document)) }
       var toInline: [(cpu: Double, wall: Double)] = []
@@ -74,10 +74,10 @@ extension EditorDiffPerfTests {
         let key = { (k: Int) in
           EditorDiff.Key(root: repo.root, path: paths[k % 2], kind: .workingTree)
         }
-        settle(try session.openDiff(key(0), keeping: nil), name)
+        settle(try session.openDiff(key(0)), name)
         var times: [(cpu: Double, wall: Double)] = []
         for k in 1...6 {
-          times.append(try mainTime { settle(try session.openDiff(key(k), keeping: nil), name) })
+          times.append(try mainTime { settle(try session.openDiff(key(k)), name) })
           XCTAssertEqual(session.diff(on: .changes)?.presented, mode, "\(name): 前提: 見せ方")
           if let document = session.diff(on: .changes)?.document {
             XCTAssertTrue(pumpUntilCaughtUp(document))

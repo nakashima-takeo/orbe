@@ -13,7 +13,7 @@ extension EditorDiffTests {
   func testAnUnwrappedDocumentComesBackFromItsDiffAtItsSidewaysPosition() throws {
     let scrolled = try scrolledSideways()
     let pane = scrolled.tab.group.view.editor
-    let diff = try scrolled.tab.group.editor.openDiff(id("a.txt", .workingTree), keeping: nil)
+    let diff = try scrolled.tab.group.editor.openDiff(id("a.txt", .workingTree))
     scrolled.tab.group.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "変更が出る") { !$0.isEmpty }

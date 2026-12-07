@@ -330,4 +330,45 @@ extension SourceControlPaneTests {
       "左から「すべて表示」「破棄」「ステージ」の順で並ぶ")
     XCTAssertEqual(both.alphas, ["Discard": discard, "Stage": stage])
   }
+
+  /// 一覧以外（左の列のファイル行）から開いた個別は、直前に開いていた保持一覧の有無に左右されず、
+  /// 「一覧」を押した時点の区分へ戻る（保持一覧が一致すれば同一インスタンスを再利用し、違えば手放して新しく開く）。
+  func testSidebarFileReturnsToCurrentSectionRegardlessOfPreviousHeldList() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "staged\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    try repo.write("b.txt", "unstaged\n")
+    let hosted = host(repo)
+    let editor = hosted.tab.group.editor
+    pumpMain(
+      until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 1 },
+      "前提: 2 区分に 1 件ずつ")
+
+    // 1. 直前に「ステージ済み」一覧を開き、キャッシュとして保持させる。
+    let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
+    hosted.scm.click(stagedHeader, in: hosted.scm.layout)
+    let stagedList = try XCTUnwrap(hosted.pane.diffList)
+    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged))
+
+    // 2. 一覧の見出しパスではなく、左の列のファイル行からステージ済みの a.txt を開く。
+    hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
+    XCTAssertTrue(editor.heldDiffList(on: .changes)?.list === stagedList, "一致する一覧はキャッシュとして残す")
+    XCTAssertNil(editor.pinnedReturnList(on: .changes), "左の列から開いた個別は戻り先を固定しない")
+
+    // 3. そのまま変更せず「一覧」を押せばキャッシュが再利用される。
+    let firstSingle = try XCTUnwrap(hosted.pane.diffList)
+    try XCTUnwrap(firstSingle.headers[firstSingle.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertTrue(hosted.pane.diffList === stagedList, "押した時点の区分と一致すればキャッシュを再利用する")
+
+    // 4. 再び左の列のファイル行から開き、ステージ解除して「変更」区分へ移してから「一覧」を押す。
+    hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
+    XCTAssertTrue(repo.git(["reset", "-q", "HEAD", "--", "a.txt"]).isSuccess)
+    pumpMain(until: { hosted.pane.diff?.id.kind == .workingTree }, "作業ツリー diff へ追従")
+    let followed = try XCTUnwrap(hosted.pane.diffList)
+    try XCTUnwrap(followed.headers[followed.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertEqual(
+      hosted.pane.shownScmList, .section(.changes),
+      "直前の保持一覧（ステージ済み）に引きずられず、押した時点の区分（変更）へ戻る")
+    XCTAssertEqual(hosted.scm.selection, .section(.changes))
+  }
 }

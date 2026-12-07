@@ -19,7 +19,7 @@ extension EditorDiffTests {
     responder.perform(#selector(NSResponder.insertText(_:)), with: "Z")
     XCTAssertTrue(document.isDirty, "前提: 未保存の編集がある")
 
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "3 層の並びが届く") { !$0.isEmpty }
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "ディスクから消えた")
@@ -60,13 +60,13 @@ extension EditorDiffTests {
     _ = repo.git(["merge", "side"])
 
     let (tab, _) = tab()
-    let conflict = try tab.group.editor.openDiff(id("a.txt", .allChanges), keeping: nil)
+    let conflict = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     pumpMain(until: { conflict.content == .unavailable(.conflicted) }, "競合中")
-    let binary = try tab.group.editor.openDiff(id("bin.dat", .allChanges), keeping: nil)
+    let binary = try tab.group.editor.openDiff(id("bin.dat", .allChanges))
     pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ")
-    let symlink = try tab.group.editor.openDiff(id("link.txt", .allChanges), keeping: nil)
+    let symlink = try tab.group.editor.openDiff(id("link.txt", .allChanges))
     pumpMain(until: { symlink.content == .unavailable(.symlink) }, "シンボリックリンク")
-    let dir = try tab.group.editor.openDiff(id("plaindir", .allChanges), keeping: nil)
+    let dir = try tab.group.editor.openDiff(id("plaindir", .allChanges))
     pumpMain(until: { dir.content == .unavailable(.directory) }, "非リポジトリディレクトリ")
   }
 
@@ -85,7 +85,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let md = try tab.group.editor.openDiff(id("a.txt", .allChanges), keeping: nil)
+    let md = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(md, "前提: MD の 2 ステップ") { $0.hasRowBands }
     XCTAssertNotNil(md.middle)
     XCTAssertTrue(repo.git(["restore", "--staged", "a.txt"]).isSuccess)
@@ -99,7 +99,7 @@ extension EditorDiffTests {
     // DU → git add で 3 層の .staged へ遷移
     XCTAssertTrue(repo.git(["rm", "-q", "du.txt"]).isSuccess)
     try repo.write("du.txt", "w0\nw1\nw2\n")
-    let du = try tab.group.editor.openDiff(id("du.txt", .allChanges), keeping: nil)
+    let du = try tab.group.editor.openDiff(id("du.txt", .allChanges))
     waitRows(du, "前提: DU の 2 ステップ") { $0.hasRowBands }
     XCTAssertTrue(repo.git(["add", "du.txt"]).isSuccess)
     pumpMain(
@@ -118,7 +118,7 @@ extension EditorDiffTests {
     var workLines = stagedLines
     workLines[2] = "WORK2"
     try repo.write("long.txt", workLines.joined(separator: "\n") + "\n")
-    let longDiff = try tab.group.editor.openDiff(id("long.txt", .allChanges), keeping: nil)
+    let longDiff = try tab.group.editor.openDiff(id("long.txt", .allChanges))
     waitRows(longDiff, "長い 3 層ファイルが開き畳みがある") { $0.hasRowBands && $0.hasFolds }
     openAllFolds(longDiff)
     waitRows(longDiff, "畳みをすべて開いた") { !$0.hasFolds }
@@ -143,7 +143,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nWORK1\nthree\nfour\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "初期の 3 層が揃う") { $0.hasRowBands }
     pumpMain(until: { diff.isCaughtUp }, "追いつく")
     let doc = try XCTUnwrap(diff.document)
@@ -179,7 +179,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("sub"))
 
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("sub", .allChanges), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
     pumpMain(until: { diff.content != .loading }, "解決が終わる")
     XCTAssertEqual(diff.content, .ready, "HEAD=.text, index=.submodule, worktree=.missing は表示可能")
     XCTAssertEqual(diff.oldSource, .some("x\ny\n"))
@@ -202,7 +202,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
 
     let (tab, _) = tab()
-    let intent = try tab.group.editor.openDiff(id("intent.txt", .allChanges), keeping: nil)
+    let intent = try tab.group.editor.openDiff(id("intent.txt", .allChanges))
     pumpMain(until: { intent.isCaughtUp }, "intent-to-add が追いつく")
     guard case .twoWay? = intent.appliedPlan else {
       return XCTFail("intent-to-add は 2 層: \(String(describing: intent.appliedPlan))")
@@ -211,7 +211,7 @@ extension EditorDiffTests {
     XCTAssertNil(intent.middle)
     XCTAssertFalse(try engine(intent.newSurface).rows.hasRowBands)
 
-    let ignored = try tab.group.editor.openDiff(id("ign.txt", .allChanges), keeping: nil)
+    let ignored = try tab.group.editor.openDiff(id("ign.txt", .allChanges))
     pumpMain(until: { ignored.isCaughtUp }, "ignored 削除が追いつく")
     guard case .twoWay? = ignored.appliedPlan else {
       return XCTFail(
@@ -253,7 +253,7 @@ extension EditorDiffTests {
 
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("sub", .allChanges), keeping: nil)
+    let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
     waitRows(diff, "A → B → A は 2 ステップ連結で表示される") { $0.hasRowBands }
     XCTAssertNil(diff.document)
     XCTAssertEqual(diff.oldSource, .some(EditorDiff.subproject(commitA)))
