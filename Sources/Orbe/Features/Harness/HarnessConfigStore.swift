@@ -126,13 +126,13 @@ final class HarnessConfigStore {
       if lhs.scope.kind.rawValue != rhs.scope.kind.rawValue {
         return lhs.scope.kind.rawValue < rhs.scope.kind.rawValue
       }
-      if lhs.scope.path != rhs.scope.path {
-        return lhs.scope.path < rhs.scope.path
+      if !lhs.scope.path.utf8.elementsEqual(rhs.scope.path.utf8) {
+        return lhs.scope.path.utf8.lexicographicallyPrecedes(rhs.scope.path.utf8)
       }
       if lhs.kind.rawValue != rhs.kind.rawValue {
         return lhs.kind.rawValue < rhs.kind.rawValue
       }
-      return lhs.name < rhs.name
+      return lhs.name.utf8.lexicographicallyPrecedes(rhs.name.utf8)
     }
   }
 

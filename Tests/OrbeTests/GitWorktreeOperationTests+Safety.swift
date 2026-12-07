@@ -115,14 +115,10 @@ extension GitWorktreeOperationTests {
     try Data("gitdir: \(targetDir.path)\r\nextra-line\r\n".utf8)
       .write(to: wt.appendingPathComponent(".git"))
 
-    XCTExpectFailure(
-      "Swift の Character 比較で \"\\r\\n\" が \"\\n\" に一致せず 2 行目以降がパスへ混入する（B3）"
-    ) {
-      XCTAssertEqual(
-        GitWorktreeOperationProbe.gitDir(worktreeAt: wt.path),
-        (targetDir.path as NSString).standardizingPath)
-      XCTAssertNil(GitWorktreeOperationProbe.trimmedFirstLine(of: "\r\n../..\n"))
-    }
+    XCTAssertEqual(
+      GitWorktreeOperationProbe.gitDir(worktreeAt: wt.path),
+      (targetDir.path as NSString).standardizingPath)
+    XCTAssertNil(GitWorktreeOperationProbe.trimmedFirstLine(of: "\r\n../..\n"))
   }
 
   /// 空文字および NUL を含む worktree パスに対して `gitDir` は `nil` を返す。
@@ -139,9 +135,7 @@ extension GitWorktreeOperationTests {
     defer { _ = FileManager.default.changeCurrentDirectoryPath(savedCwd) }
     try FileManager.default.createDirectory(
       at: existing.appendingPathComponent(".git"), withIntermediateDirectories: true)
-    XCTExpectFailure("gitDir(\"\") に空文字ガードがなくカレントディレクトリの .git を開く（B6）") {
-      XCTAssertNil(GitWorktreeOperationProbe.gitDir(worktreeAt: ""))
-    }
+    XCTAssertNil(GitWorktreeOperationProbe.gitDir(worktreeAt: ""))
   }
 
   private func makeEmptyDir(_ url: URL) throws -> URL {

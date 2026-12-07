@@ -168,7 +168,7 @@ enum HarnessInstructionText {
     let bytes = Array(text.utf8)
     guard bytes.contains(0x0D) else { return text }
     let normalized = normalizeLineEndings(bytes[...])
-    return String(bytes: normalized, encoding: .utf8) ?? text
+    return String(validating: normalized, as: UTF8.self) ?? text
   }
 
   static func normalizeForPrompt(_ text: String) -> String {

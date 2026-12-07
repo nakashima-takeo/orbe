@@ -64,6 +64,7 @@ enum GitWorktreeOperationProbe {
   /// 先頭行 `gitdir:` の指す先（リンク worktree）。相対パスは worktree 基準で解決する。
   /// symlink・特殊ファイル・上限超過・読込不能時は nil。
   static func gitDir(worktreeAt path: String) -> String? {
+    guard !path.isEmpty, !path.utf8.contains(0) else { return nil }
     let dotGit = (path as NSString).appendingPathComponent(".git")
     let fd = open(dotGit, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { return nil }
@@ -84,7 +85,7 @@ enum GitWorktreeOperationProbe {
   static func readSmallRegularFile(
     atPath path: String, maxBytes: Int = maxPointerFileBytes
   ) -> String? {
-    guard !path.isEmpty, !path.contains("\0") else { return nil }
+    guard !path.isEmpty, !path.utf8.contains(0) else { return nil }
     let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { return nil }
     defer { close(fd) }
@@ -94,7 +95,7 @@ enum GitWorktreeOperationProbe {
   static func readSmallRegularFile(
     dirFd: Int32, name: String, maxBytes: Int = maxPointerFileBytes
   ) -> String? {
-    guard !name.isEmpty, !name.contains("\0") else { return nil }
+    guard !name.isEmpty, !name.utf8.contains(0) else { return nil }
     let fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { return nil }
     defer { close(fd) }
@@ -124,27 +125,40 @@ enum GitWorktreeOperationProbe {
       }
     }
     guard !data.contains(0) else { return nil }
-    return String(data: data, encoding: .utf8)
+    return String(validating: data, as: UTF8.self)
   }
 
   static func trimmedFirstLine(of text: String) -> String? {
-    let rawLine = text.firstIndex(of: "\n").map { text[..<$0] } ?? text[...]
-    let withoutCR = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
-    guard !withoutCR.contains("\r"), !withoutCR.contains("\0") else { return nil }
-    let trimmed = withoutCR.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let line = extractFirstLine(text),
+      let decoded = String(validating: line, as: UTF8.self)
+    else { return nil }
+    let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? nil : trimmed
   }
 
   static func parseGitDirPointer(from text: String, worktreeAt path: String) -> String? {
-    let rawLine = text.firstIndex(of: "\n").map { text[..<$0] } ?? text[...]
-    let withoutCR = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
-    guard !withoutCR.contains("\r"), !withoutCR.contains("\0"), withoutCR.hasPrefix("gitdir:")
+    let prefix = "gitdir:".utf8
+    guard let line = extractFirstLine(text),
+      line.starts(with: prefix),
+      let rawTarget = String(validating: line.dropFirst(prefix.count), as: UTF8.self)
     else { return nil }
-    let target = withoutCR.dropFirst("gitdir:".count).trimmingCharacters(
-      in: .whitespacesAndNewlines)
+    let target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !target.isEmpty else { return nil }
-    guard !target.hasPrefix("/") else { return (target as NSString).standardizingPath }
+    guard target.utf8.first != 0x2F else { return (target as NSString).standardizingPath }
     return ((path as NSString).appendingPathComponent(target) as NSString).standardizingPath
+  }
+
+  private static func extractFirstLine(_ text: String) -> Substring.UTF8View? {
+    let utf8 = text[...].utf8
+    let line: Substring.UTF8View
+    if let lf = utf8.firstIndex(of: 0x0A) {
+      let raw = utf8[..<lf]
+      line = raw.last == 0x0D ? raw.dropLast() : raw
+    } else {
+      line = utf8
+    }
+    guard !line.contains(0x0D), !line.contains(0x00) else { return nil }
+    return line
   }
 }
 

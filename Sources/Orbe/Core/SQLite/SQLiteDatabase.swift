@@ -191,7 +191,7 @@ final class SQLiteStatement {
   func text(at column: Int) -> String? {
     guard let bytes = sqlite3_column_text(handle, Int32(column)) else { return nil }
     let count = Int(sqlite3_column_bytes(handle, Int32(column)))
-    return String(bytes: UnsafeBufferPointer(start: bytes, count: count), encoding: .utf8)
+    return String(validating: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
   }
 
   func isNull(at column: Int) -> Bool {

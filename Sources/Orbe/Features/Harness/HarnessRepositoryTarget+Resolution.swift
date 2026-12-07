@@ -46,10 +46,6 @@ extension HarnessRepositoryTarget {
     HarnessGitCommonDir(scope: scope)
   }
 
-  var isGitRepository: Bool {
-    scope.kind == .git
-  }
-
   var displayName: String {
     let sourcePath = scope.kind == .git ? scope.path : worktreeRoot
     let components = sourcePath.utf8.split(
@@ -61,8 +57,8 @@ extension HarnessRepositoryTarget {
       last.elementsEqual(Self.dotGitBytes),
       components.count >= 2
     {
-      return String(bytes: components[components.count - 2], encoding: .utf8) ?? "/"
+      return String(validating: components[components.count - 2], as: UTF8.self) ?? "/"
     }
-    return String(bytes: last, encoding: .utf8) ?? "/"
+    return String(validating: last, as: UTF8.self) ?? "/"
   }
 }

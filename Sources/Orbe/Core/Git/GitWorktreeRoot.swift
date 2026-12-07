@@ -80,14 +80,14 @@ enum GitWorktreeRoot {
     else {
       return gitDir
     }
-    guard !target.hasPrefix("/") else { return (target as NSString).standardizingPath }
+    guard target.utf8.first != 0x2F else { return (target as NSString).standardizingPath }
     return ((gitDir as NSString).appendingPathComponent(target) as NSString).standardizingPath
   }
 
   /// `ref: <prefix><name>` を書いたファイルの name。読めない・形が違う・ブランチ名として不正（`.` で始まる段
   /// を持つ。reftable の置き物の `.invalid` を含む）なら nil。
   private static func symbolicRef(atPath path: String, under prefix: String) -> String? {
-    guard let content = try? String(contentsOfFile: path, encoding: .utf8),
+    guard let content = GitWorktreeOperationProbe.readSmallRegularFile(atPath: path),
       let line = content.split(whereSeparator: \.isNewline).first,
       line.hasPrefix("ref: " + prefix)
     else { return nil }

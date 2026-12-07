@@ -37,16 +37,12 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
 
   /// 結合文字が `/` の直後に来ても非正準成分と `/private` 接頭辞を拒否し、正当な絶対パスを受理する。
   func testCanonicalScopePathHandlesCombiningMarksAfterSlash() {
-    XCTExpectFailure(
-      "String.hasPrefix / split が \"/\\u{0301}\" を 1 書記素に融合し検証をすり抜ける（B2）"
-    ) {
-      XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/../\u{0301}"))
-      XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a//\u{0301}"))
-      XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/./\u{0301}"))
-      XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/private/tmp/\u{0301}"))
-      XCTAssertTrue(HarnessRepositoryScope.isCanonicalScopePath("/\u{0301}"))
-      XCTAssertNotNil(HarnessRepositoryTarget.resolve(path: "/\u{0301}"))
-    }
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/../\u{0301}"))
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a//\u{0301}"))
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/./\u{0301}"))
+    XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/private/tmp/\u{0301}"))
+    XCTAssertTrue(HarnessRepositoryScope.isCanonicalScopePath("/\u{0301}"))
+    XCTAssertNotNil(HarnessRepositoryTarget.resolve(path: "/\u{0301}"))
   }
 
   /// 実リポジトリ本体と linked worktree（配下サブディレクトリ・不在子含む）は同一の `git` スコープを共有し、
