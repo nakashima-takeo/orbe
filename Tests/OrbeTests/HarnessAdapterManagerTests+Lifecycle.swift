@@ -19,7 +19,7 @@ extension HarnessAdapterManagerTests {
 
     let transport = StubHarnessAdapterHTTPTransport(
       fetch: { _, _ in
-        _ = await fetchGate.wait(resumeOnCancel: true)
+        _ = await fetchGate.wait(resumeOnCancel: false)
         throw CancellationError()
       },
       download: { url, dest, _, _ in
@@ -55,9 +55,12 @@ extension HarnessAdapterManagerTests {
     }
     XCTAssertEqual(codexManifest.kind, .codex)
 
-    // 呼び出し側 Task をキャンセルしても、内部後片付け（gate release）完了まで復帰しない
+    // 呼び出し側 Task をキャンセルしても、内部後片付け（gate release）完了まで復帰しない。
+    // 前提: `firstTask` は `@MainActor` で結果を書くため、同期 `onCancel` 到達後に `nextTurn()` で
+    // main キューを 1 周させてから `firstOutcome == nil` を確認する（待機経路変更時は再確認）。
     firstTask.cancel()
     pumpMain(until: { claudeGate.wasCancelled }, "内部 worker へキャンセルが伝播した")
+    nextTurn()
     XCTAssertNil(firstOutcome, "後片付け完了前に復帰してはならない")
     claudeGate.release()
     pumpMain(until: { firstOutcome != nil }, "後片付け後に復帰した")
@@ -87,13 +90,89 @@ extension HarnessAdapterManagerTests {
       }
     }
     pumpMain(until: { fetchGate.hasEntered }, "fetchRegistry が開始している")
-    HarnessEngineTestSupport.awaitMainVoid { await manager.cancelAllAndWait() }
-    pumpMain(until: { fetchOutcome != nil }, "cancelAllAndWait 後に fetchRegistry が終了する")
+    var cancelAllDone = false
+    let cancelTask = Task { @MainActor in
+      await manager.cancelAllAndWait()
+      cancelAllDone = true
+    }
+    pumpMain(until: { fetchGate.wasCancelled }, "cancelAllAndWait が fetchRegistry へキャンセル伝播")
+    // 前提: `fetchGate` は `resumeOnCancel: false` のため、`release()` 前は `await fetch.finished.value`
+    // で待機し続ける。`@MainActor` 復帰の否定条件を `nextTurn()` 越しに確認する。
+    nextTurn()
+    XCTAssertFalse(cancelAllDone, "fetchRegistry 後片付け完了前に cancelAllAndWait は戻らない")
+    XCTAssertNil(fetchOutcome, "fetchRegistry も未復帰")
+    fetchGate.release()
+    pumpMain(until: { cancelAllDone && fetchOutcome != nil }, "release 後に双方完了する")
+    cancelTask.cancel()
     if case .failure(let error) = fetchOutcome {
       XCTAssertEqual(error as? HarnessAdapterError, .cancelled)
     } else {
       XCTFail("expected cancelled for fetchRegistry")
     }
+  }
+
+  /// 境界通知（`uninstall` の `.removing`、`install` の `.downloading(0, nil)`）のコールバック内で
+  /// キャンセルすると、削除やダウンロード本体を実行せず `.cancelled` で終了する（`#4`）。
+  func testCancellationInsideBoundaryNotificationAbortsBeforeMutation() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
+
+    let downloadCalled = LockedBox(false)
+    let manager = HarnessAdapterManager(
+      transport: StubHarnessAdapterHTTPTransport(download: { _, _, _, _ in
+        downloadCalled.set(true)
+        return 0
+      }))
+
+    var uninstallOutcome: Result<Bool, Error>?
+    var uninstallTask: Task<Void, Never>?
+    uninstallTask = Task { @MainActor in
+      do {
+        let removed = try await manager.uninstall(.claude) { progress in
+          if progress.phase == .removing { uninstallTask?.cancel() }
+        }
+        uninstallOutcome = .success(removed)
+      } catch {
+        uninstallOutcome = .failure(error)
+      }
+    }
+    pumpMain(until: { uninstallOutcome != nil }, "uninstall 境界キャンセル後に完了")
+    if case .failure(let error) = uninstallOutcome {
+      XCTAssertEqual(error as? HarnessAdapterError, .cancelled)
+    } else {
+      XCTFail("expected cancelled, got \(String(describing: uninstallOutcome))")
+    }
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    guard case .installed = HarnessAdapterPersistence.loadManagedAdapter(for: .claude, in: root)
+    else {
+      return XCTFail(".removing 通知内キャンセルで既存導入物が削除されてはならない")
+    }
+
+    var installOutcome: Result<HarnessManagedAdapterManifest, Error>?
+    var installTask: Task<Void, Never>?
+    let entry = Support.makeBinaryEntry(
+      kind: .codex, sha256: String(repeating: "a", count: 64))
+    installTask = Task { @MainActor in
+      do {
+        let m = try await manager.install(entry) { progress in
+          if progress.phase == .downloading(bytesReceived: 0, totalBytes: nil) {
+            installTask?.cancel()
+          }
+        }
+        installOutcome = .success(m)
+      } catch {
+        installOutcome = .failure(error)
+      }
+    }
+    pumpMain(until: { installOutcome != nil }, "install 境界キャンセル後に完了")
+    if case .failure(let error) = installOutcome {
+      XCTAssertEqual(error as? HarnessAdapterError, .cancelled)
+    } else {
+      XCTFail("expected cancelled, got \(String(describing: installOutcome))")
+    }
+    XCTAssertFalse(downloadCalled.get(), "境界通知内キャンセル後は downloadFile を呼ばない")
+    XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
   /// 進捗通知は逆行チャンクを破棄して単調に進み、`onStateChange` を途中で差し替えても
@@ -103,6 +182,8 @@ extension HarnessAdapterManagerTests {
     let zipData = Zip.build([.file("bin/adapter", content: Data(body.utf8), mode: 0o755)])
     let midGate = AsyncGate()
     let transport = StubHarnessAdapterHTTPTransport(download: { _, dest, _, onProgress in
+      // 先頭 0/100 を送った直後でも進捗率 50/100 がスロットルで落ちないことを検証する（#6）。
+      onProgress(.init(bytesReceived: 0, totalBytes: 100))
       onProgress(.init(bytesReceived: 50, totalBytes: 100))
       _ = await midGate.wait(resumeOnCancel: true)
       // current == 0 は ProgressThrottle を通過するため @MainActor の単調性ガードへ直接到達する。
@@ -119,17 +200,20 @@ extension HarnessAdapterManagerTests {
     manager.onStateChange = { _ in firstSubscriberCalls += 1 }
 
     let entry = Support.makeBinaryEntry(kind: .claude, sha256: Support.sha256Hex(zipData))
-    var done = false
+    var installOutcome: Result<HarnessManagedAdapterManifest, Error>?
     Task { @MainActor in
-      _ = try? await manager.install(entry) { phases.append($0.phase) }
-      done = true
+      do {
+        installOutcome = .success(try await manager.install(entry) { phases.append($0.phase) })
+      } catch {
+        installOutcome = .failure(error)
+      }
     }
     pumpMain(
       until: {
         midGate.hasEntered
           && manager.latestProgress(for: .claude)?.phase
             == .downloading(bytesReceived: 50, totalBytes: 100)
-      }, "50/100 の進捗が latestProgress に反映された")
+      }, "先頭 0/100 直後の 50/100 進捗が latestProgress に反映された")
     XCTAssertGreaterThan(firstSubscriberCalls, 0)
 
     // 購読者差し替え（SettingsPaletteModel 再生成相当）
@@ -138,18 +222,33 @@ extension HarnessAdapterManagerTests {
       manager.latestProgress(for: .claude)?.phase,
       .downloading(bytesReceived: 50, totalBytes: 100))
     midGate.release()
-    pumpMain(until: { done }, "導入が完了した")
+    pumpMain(until: { installOutcome != nil }, "導入が完了した")
+    _ = try XCTUnwrap(installOutcome).get()
 
     XCTAssertGreaterThan(secondSubscriberCalls, 0, "差し替え後の購読者へ完了まで通知される")
     XCTAssertNil(manager.latestProgress(for: .claude), "完了後は latestProgress がクリアされる")
+    let fiftyIndex = try XCTUnwrap(
+      phases.firstIndex(of: .downloading(bytesReceived: 50, totalBytes: 100)))
     XCTAssertFalse(
-      phases.contains(.downloading(bytesReceived: 0, totalBytes: 100)),
+      phases[fiftyIndex...].contains(.downloading(bytesReceived: 0, totalBytes: 100)),
       "逆行進捗は破棄される")
     for pair in zip(phases, phases.dropFirst()) {
       XCTAssertTrue(pair.1.isMonotonicAfter(pair.0), "非単調遷移: \(pair.0) -> \(pair.1)")
     }
     XCTAssertTrue(phases.contains(.verifying))
     XCTAssertTrue(phases.contains(.activating))
+  }
+
+  /// `extracting` の同一件数では `totalEntries: nil → some` のみ単調増加とみなす。
+  func testExtractingPhaseMonotonicityForOptionalTotal() {
+    let indeterminate = HarnessAdapterProgress.Phase.extracting(
+      entriesProcessed: 3, totalEntries: nil)
+    let fixed3 = HarnessAdapterProgress.Phase.extracting(entriesProcessed: 3, totalEntries: 3)
+    let fixed5 = HarnessAdapterProgress.Phase.extracting(entriesProcessed: 3, totalEntries: 5)
+    XCTAssertTrue(fixed3.isMonotonicAfter(indeterminate))
+    XCTAssertFalse(indeterminate.isMonotonicAfter(fixed3))
+    XCTAssertFalse(fixed3.isMonotonicAfter(fixed3))
+    XCTAssertFalse(fixed3.isMonotonicAfter(fixed5))
   }
 
   /// 既定引数での `HarnessRegistryClient()` / `HarnessAdapterManager()` 生成は通信もディレクトリ作成も行わず、

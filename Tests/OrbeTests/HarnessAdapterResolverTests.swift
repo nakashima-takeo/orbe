@@ -124,7 +124,10 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       return false
     }
 
-    // manifest.json が symlink → 拒否
+    // manifest.json が symlink → 拒否（直前の 0o644 状態を持ち越さないよう 0o755 へ戻す）
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: claudeTarget.path)
+    _ = try resolver.resolveCommand(for: .claude, settings: empty)
     let realManifest = TestScratch.caseDir.appendingPathComponent("ext-manifest.json")
     let manifestURL = claudeGen.appendingPathComponent("manifest.json")
     try FileManager.default.moveItem(at: manifestURL, to: realManifest)

@@ -67,21 +67,8 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(m2.version, HarnessSemVer(major: 2, minor: 0, patch: 0))
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [], "0o555 旧版も FD 相対で回収される")
 
-    for entry in [
-      Support.makeBinaryEntry(
-        kind: .claude, version: "3.0.0", archiveURL: "https://example.com/v2.zip",
-        sha256: String(repeating: "0", count: 64)),
-      Support.makeBinaryEntry(
-        kind: .claude, version: "3.0.0", archiveURL: "https://example.com/bad.zip",
-        sha256: Support.sha256Hex(badZip)),
-      Support.makeBinaryEntry(
-        kind: .claude, version: "3.0.0", archiveURL: "https://example.com/nocmd.zip",
-        sha256: Support.sha256Hex(noCmdZip)),
-      e2, e1,
-    ] {
-      XCTAssertThrowsError(
-        try HarnessEngineTestSupport.awaitMain { try await manager.update(using: entry) })
-    }
+    assertBinaryUpdateFailures(
+      manager: manager, e1: e1, e2: e2, blobs: .init(v2: v2Zip, bad: badZip, noCmd: noCmdZip))
     let body = try String(
       contentsOf: currentPayloadURL(for: .claude, in: adaptersDir, relative: "bin/adapter"),
       encoding: .utf8)
@@ -128,14 +115,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(resolved.executable, toolDir.appendingPathComponent("node").path)
     XCTAssertEqual(resolved.arguments.last, "--stdio")
 
-    // スタブ経由でも共通検証（version 不一致）と runner 失敗で v1 が維持される
-    for failMode in ["wrong-version", "runner-error"] {
-      mode.set(failMode)
-      XCTAssertThrowsError(
-        try HarnessEngineTestSupport.awaitMain {
-          try await manager.update(using: Support.makeNPXEntry(version: "2.0.0"))
-        }, failMode)
-    }
+    assertNPXUpdateFailures(manager: manager, mode: mode)
     let adaptersDir = try harnessAdaptersFolder()
     let entryBody = try String(
       contentsOf: currentPayloadURL(
@@ -163,6 +143,7 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
     let roDir = try currentPayloadURL(for: .claude, in: adaptersDir, relative: "ro")
     try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
+    try Data("old".utf8).write(to: roDir.appendingPathComponent("locked"))
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex))
 
@@ -183,9 +164,108 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: adaptersDir.appendingPathComponent("codex").path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: orphanCodex.path))
+    XCTAssertEqual(try stagingEntries(in: adaptersDir), ["codex-keep"])
     XCTAssertEqual(try Data(contentsOf: convSentinel), Data("db".utf8))
 
-    // symlink は uninstall でも install でも拒否し、リンク先を破壊しない
+    try assertSymlinkRejectedForUninstallAndInstall(manager: manager, in: adaptersDir)
+  }
+
+  private struct UpdateFailureCase {
+    let label: String
+    let entry: HarnessRegistryEntry
+    let matches: (HarnessAdapterError) -> Bool
+  }
+
+  private struct BinaryUpdateBlobs {
+    let v2: Data
+    let bad: Data
+    let noCmd: Data
+  }
+
+  private func assertBinaryUpdateFailures(
+    manager: HarnessAdapterManager,
+    e1: HarnessRegistryEntry,
+    e2: HarnessRegistryEntry,
+    blobs: BinaryUpdateBlobs
+  ) {
+    let badSHA = String(repeating: "0", count: 64)
+    let actualV2SHA = Support.sha256Hex(blobs.v2)
+    let cases: [UpdateFailureCase] = [
+      .init(
+        label: "SHA-256 不一致",
+        entry: Support.makeBinaryEntry(
+          kind: .claude, version: "3.0.0", archiveURL: "https://example.com/v2.zip", sha256: badSHA),
+        matches: { $0 == .checksumMismatch(expected: badSHA, actual: actualV2SHA) }),
+      .init(
+        label: "zip-slip パス脱出",
+        entry: Support.makeBinaryEntry(
+          kind: .claude, version: "3.0.0", archiveURL: "https://example.com/bad.zip",
+          sha256: Support.sha256Hex(blobs.bad)),
+        matches: {
+          if case .invalidRelativePath = $0 { return true }; return false
+        }),
+      .init(
+        label: "cmd 不在",
+        entry: Support.makeBinaryEntry(
+          kind: .claude, version: "3.0.0", archiveURL: "https://example.com/nocmd.zip",
+          sha256: Support.sha256Hex(blobs.noCmd)),
+        matches: {
+          if case .invalidRelativePath(let d) = $0 { return !d.contains("シンボリックリンク") }
+          return false
+        }),
+      .init(
+        label: "同版更新", entry: e2,
+        matches: { $0 == .alreadyUpToDate(.claude, installed: e2.version, requested: e2.version) }),
+      .init(
+        label: "ダウングレード更新", entry: e1,
+        matches: {
+          $0 == .downgradeNotAllowed(.claude, installed: e2.version, requested: e1.version)
+        }),
+    ]
+    for item in cases {
+      XCTAssertThrowsError(
+        try HarnessEngineTestSupport.awaitMain { try await manager.update(using: item.entry) },
+        item.label
+      ) { error in
+        guard let adapter = error as? HarnessAdapterError, item.matches(adapter) else {
+          return XCTFail("\(item.label): 予期しないエラー \(error)")
+        }
+      }
+    }
+  }
+
+  private func assertNPXUpdateFailures(manager: HarnessAdapterManager, mode: LockedBox<String>) {
+    let cases: [(String, (HarnessAdapterError) -> Bool)] = [
+      (
+        "wrong-version",
+        {
+          if case .invalidInstalledPackage = $0 { return true }; return false
+        }
+      ),
+      (
+        "runner-error",
+        {
+          if case .packageInstallFailed = $0 { return true }; return false
+        }
+      ),
+    ]
+    for (failMode, matches) in cases {
+      mode.set(failMode)
+      XCTAssertThrowsError(
+        try HarnessEngineTestSupport.awaitMain {
+          try await manager.update(using: Support.makeNPXEntry(version: "2.0.0"))
+        }, failMode
+      ) { error in
+        guard let adapter = error as? HarnessAdapterError, matches(adapter) else {
+          return XCTFail("\(failMode): 予期しないエラー \(error)")
+        }
+      }
+    }
+  }
+
+  private func assertSymlinkRejectedForUninstallAndInstall(
+    manager: HarnessAdapterManager, in adaptersDir: URL
+  ) throws {
     let outsideDir = TestScratch.caseDir.appendingPathComponent("outside-agy", isDirectory: true)
     try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
     let outsideFile = outsideDir.appendingPathComponent("secret.txt")
@@ -199,6 +279,24 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
       if case .unsafeManagedPath = $0 as? HarnessAdapterError { return }
       XCTFail("expected unsafeManagedPath, got \($0)")
     }
+
+    let downloadCalled = LockedBox(false)
+    let installManager = HarnessAdapterManager(
+      transport: StubHarnessAdapterHTTPTransport(download: { _, _, _, _ in
+        downloadCalled.set(true)
+        return 0
+      }))
+    let agyEntry = Support.makeBinaryEntry(
+      kind: .agy, archiveURL: "https://example.com/agy.zip",
+      sha256: String(repeating: "a", count: 64))
+    XCTAssertThrowsError(
+      try HarnessEngineTestSupport.awaitMain { try await installManager.install(agyEntry) }
+    ) {
+      if case .unsafeManagedPath = $0 as? HarnessAdapterError { return }
+      XCTFail("install も unsafeManagedPath を期待, got \($0)")
+    }
+    XCTAssertFalse(downloadCalled.get(), "非ディレクトリ異常はダウンロード開始前に拒否される")
+    XCTAssertEqual(try stagingEntries(in: adaptersDir), ["codex-keep"])
     XCTAssertEqual(try Data(contentsOf: outsideFile), Data("safe".utf8))
     var st = stat()
     XCTAssertEqual(lstat(agyLink.path, &st), 0)
