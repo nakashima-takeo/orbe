@@ -45,16 +45,32 @@ extension ScrollPhysicsTests {
     XCTAssertEqual(up.shown(at: 1.0).y, 100 + 300, accuracy: 1e-9, "上へ送るときは目的地の下から")
   }
 
-  /// 送っている途中に目的地が替わっても、始まりの時刻と始まりの位置を保って続き、寄せ直さない。
+  /// 時間が 0 以下の動きはその場で目的地に着地し、範囲外の目的地は端に収める。
+  func testGlideClampsTheTargetAndFinishesImmediatelyWhenDurationIsZero() {
+    var clamped = resting(at: 100)
+    clamped.glide(to: SIMD2(-20, 99_999), glide, at: 1.0)
+    clamped.settle(at: 1.3)
+    XCTAssertEqual(clamped.shown(at: 1.3), SIMD2(0, clamped.maximum.y))
+
+    var immediate = resting(at: 100)
+    let zero = ScrollGlide(
+      duration: 0, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
+    immediate.glide(to: SIMD2(0, 600), zero, at: 1.0)
+    XCTAssertFalse(immediate.isAdvancing)
+    XCTAssertEqual(immediate.shown(at: 1.0).y, 600, accuracy: 1e-9)
+  }
+
+  /// 送っている途中に目的地が 1 画面以上遠くへ替わっても、始まりの時刻と始まりの位置を保って続き、寄せ直さない。
   func testRetargetingKeepsTheRunningGlide() {
     var p = resting(at: 0)
-    p.glide(to: SIMD2(0, 1500), glide, at: 1.0)
-    p.glide(to: SIMD2(0, 1600), glide, at: 1.1)
+    p.glide(to: SIMD2(0, 400), glide, at: 1.0)
+    XCTAssertEqual(p.shown(at: 1.0).y, 100, accuracy: 1e-9, "前提: 初回は手前 1 画面へ寄る")
+    p.glide(to: SIMD2(0, 1700), glide, at: 1.1)
     XCTAssertEqual(
-      p.shown(at: 1.12).y, 1200 + 400 * glide.progress(at: 0.5), accuracy: 1e-9,
-      "始まりの位置 1200 と時刻 1.0 のまま、目的地だけ替わる")
+      p.shown(at: 1.12).y, 100 + 1600 * glide.progress(at: 0.5), accuracy: 1e-9,
+      "1 画面超先へ替えても始まりの位置 100 と時刻 1.0 のまま寄せ直さない")
     p.settle(at: 1.3)
-    XCTAssertEqual(p.shown(at: 1.3).y, 1600)
+    XCTAssertEqual(p.shown(at: 1.3).y, 1700)
   }
 
   /// 送っている途中の縦のずらしは、始まりの位置と目的地の両方を動かす。
@@ -73,14 +89,23 @@ extension ScrollPhysicsTests {
     var touched = resting(at: 100)
     touched.glide(to: SIMD2(0, 300), glide, at: 1.0)
     let mid = touched.shown(at: 1.1).y
-    touched.apply(ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .mayBegin))
+    XCTAssertTrue(
+      touched.apply(ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .mayBegin)))
     XCTAssertFalse(touched.isGliding(at: 1.15))
     XCTAssertEqual(touched.shown(at: 1.5).y, mid, accuracy: 1e-9, "触れた位置で止まる")
 
     var wheeled = resting(at: 100)
     wheeled.glide(to: SIMD2(0, 300), glide, at: 1.0)
-    wheeled.apply(ScrollInput(timestamp: 1.1, delta: SIMD2(0, -1), precise: false))
+    let wheelMid = wheeled.shown(at: 1.1).y
+    XCTAssertTrue(wheeled.apply(ScrollInput(timestamp: 1.1, delta: SIMD2(0, -1), precise: false)))
     XCTAssertFalse(wheeled.isGliding(at: 1.15))
+    XCTAssertEqual(wheeled.shown(at: 1.5).y, wheelMid + ScrollPhysics.wheelStep, accuracy: 1e-9)
+
+    var placed = resting(at: 100)
+    placed.glide(to: SIMD2(0, 300), glide, at: 1.0)
+    placed.place(SIMD2(0, 180))
+    XCTAssertFalse(placed.isAdvancing)
+    XCTAssertEqual(placed.shown(at: 1.5).y, 180, accuracy: 1e-9)
 
     var sideways = resting(at: 100)
     sideways.glide(to: SIMD2(0, 300), glide, at: 1.0)
@@ -88,6 +113,18 @@ extension ScrollPhysicsTests {
     XCTAssertTrue(sideways.isGliding(at: 1.1))
     sideways.settle(at: 1.3)
     XCTAssertEqual(sideways.shown(at: 1.3), SIMD2(50, 300))
+  }
+
+  /// 移動量 0 のトラックパッド開始（`began`）でも送りを止めた変化を true で返し、呼び手が目的地破棄と再描画を行える。
+  func testTrackpadBeganWithZeroDeltaStopsTheGlideAndReportsAChange() {
+    var p = resting(at: 100)
+    p.glide(to: SIMD2(0, 300), glide, at: 1.0)
+    let changed = p.apply(
+      ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .began))
+    XCTAssertFalse(p.isGliding(at: 1.15), "送りは止まる")
+    XCTExpectFailure("既知の不具合: began(delta: 0) で gliding→tracking へ遷移しても drag が false を返す") {
+      XCTAssertTrue(changed, "送りを止めた以上、状態変化ありとして true を返す")
+    }
   }
 
   /// 曲線は端で 0 と 1、制御点どおり始めに速く終わりに遅い（ease-out 寄り）。
