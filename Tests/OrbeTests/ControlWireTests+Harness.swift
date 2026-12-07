@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -45,8 +47,8 @@ extension ControlWireTests {
     }
     XCTAssertTrue(fake.reportedAgents.isEmpty, "report_agent は target を呼ばない")
     XCTAssertTrue(fake.prompts.isEmpty, "prompt_agent は送信しない")
-    // prompt_agent が待機を arm していないことを、後続イベント送信＋barrier で確定させる。
-    ControlServer.shared.emit(.agentState(tabId: hid, state: "idle", message: nil, sessionId: nil))
+    // prompt_agent が待機を arm していないことを、.promptOutcome 一致イベント送信＋barrier で確定させる。
+    ControlServer.shared.emit(.agentState(tabId: hid, state: "done", message: nil, sessionId: nil))
     w.barrier()
   }
 
@@ -112,5 +114,57 @@ extension ControlWireTests {
       "params": ["tabId": hid],
     ])
     w.barrier()  // 無応答 2 件の後に barrier 応答がそのまま返る
+  }
+
+  /// `spawn` と制御キュー即応答の未知メソッドを 1 回の書込みで送り、main を回さずに後続応答を読んで
+  /// `spawn` の main hop が main キューへ積まれた状態を作る。
+  private func enqueueInflightSpawn(target: FakeControlTarget) -> Int32 {
+    ControlServer.shared.target = target
+    var fds: [Int32] = [-1, -1]
+    XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+    var on: Int32 = 1
+    for fd in fds {
+      setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+    _ = fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK)
+    ControlServer.shared.adopt(fd: fds[1])
+
+    let payload =
+      Data(
+        """
+        {"jsonrpc":"2.0","id":1,"method":"spawn","params":{}}
+        {"jsonrpc":"2.0","id":2,"method":"__probe_unknown__","params":{}}
+        """.utf8) + Data([0x0A])
+    payload.withUnsafeBytes { raw in
+      _ = Darwin.write(fds[0], raw.baseAddress!, raw.count)
+    }
+    var buf = [UInt8](repeating: 0, count: 512)
+    XCTAssertTrue(
+      sleepUntil(2) { Darwin.read(fds[0], &buf, buf.count) > 0 },
+      "未知メソッドの同期エラー応答が届き、直前の spawn が main キューに積まれる")
+    return fds[0]
+  }
+
+  /// `ControlServer.stop()` は `target` を同期解除し、main キュー滞留中のインフライト RPC を実行しない。
+  func testControlServerStopClearsTargetAndDropsInflightMainQueueRPC() {
+    defer { ControlServer.shared.target = nil }
+
+    let stoppedFake = FakeControlTarget()
+    let stoppedFD = enqueueInflightSpawn(target: stoppedFake)
+    defer { Darwin.close(stoppedFD) }
+    ControlServer.shared.stop()
+    XCTAssertNil(ControlServer.shared.target, "stop() が target を同期で nil 解除する")
+    nextTurn()
+    XCTAssertTrue(stoppedFake.spawns.isEmpty, "stop() 前に main へ積まれた RPC は実行されない")
+
+    // 対の確認: stop() を呼ばずに同じ手順で nextTurn() すれば spawn が実行される。
+    let runningFake = FakeControlTarget()
+    let runningFD = enqueueInflightSpawn(target: runningFake)
+    defer {
+      Darwin.close(runningFD)
+      ControlServer.shared.stop()
+    }
+    nextTurn()
+    XCTAssertEqual(runningFake.spawns.count, 1, "対: stop() なしでは同じ時点で spawn が実行される")
   }
 }

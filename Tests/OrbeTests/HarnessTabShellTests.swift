@@ -67,32 +67,18 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), cwd)
     XCTAssertEqual(body.closureTitle(explicitTitle: tab.explicitTitle), cwd)
 
+    // 空白・制御文字のみの explicitTitle は conversationTitle へフォールバックし、前後空白はトリムする。
+    XCTAssertEqual(body.closureTitle(explicitTitle: "  \t\u{0007}\n  "), cwd)
+    XCTAssertEqual(body.closureTitle(explicitTitle: "  整形名  "), "整形名")
+    body.syncConversationTitle("  \t\u{0007}  ")
+    XCTAssertNil(body.closureTitle(explicitTitle: "   "), "両方無効なら nil を返す")
+    body.syncConversationTitle(cwd)
+
     // 端末専用操作はハーネスで no-op。
     tab.consumeDoneState()
     tab.resetAgentState()
     tab.recordDetached(origin: .gesture)
     XCTAssertNil(tab.agentState)
-  }
-
-  private func makeCrashOnPromptScript() throws -> String {
-    try HarnessTestSupport.makePythonScript(
-      named: "crash_on_prompt.py",
-      body: """
-        import json, os, signal, sys
-        signal.alarm(30)
-        for line in sys.stdin:
-          msg = json.loads(line)
-          method, mid = msg.get("method"), msg.get("id")
-          if method == "initialize":
-            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{
-              "protocolVersion":1,"agentInfo":{"name":"py","version":"1"},
-              "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}
-            }}), flush=True)
-          elif method == "session/new":
-            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[]}}), flush=True)
-          elif method == "session/prompt":
-            os._exit(2)
-        """)
   }
 
   /// `HarnessTabBody` はタイトル実変化でのみ `title` イベントを流し、`deinit` で `tab_closed` を流す。
@@ -103,14 +89,8 @@ final class HarnessTabShellTests: OrbeTestCase {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }
 
-    let crashScript = try makeCrashOnPromptScript()
-    let launcher: HarnessAdapterLauncher = { _ in
-      HarnessAdapterCommand(
-        executable: crashScript, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
-    }
     let hub = try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(conversationId: convId.uuidString, launcher: launcher))
+      try await registry.openNew(Support.makeOptions(conversationId: convId.uuidString))
     }
     let otherHub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(conversationId: otherId.uuidString))
@@ -138,7 +118,7 @@ final class HarnessTabShellTests: OrbeTestCase {
     body.syncConversationTitle("設計会議")
     w.barrier()  // 同値再設定は発火しない
 
-    hub.submitHuman("trigger crash")
+    hub.submitHuman("!crash 2")
     pumpMain(
       until: {
         guard case .failed = body.binding else { return false }

@@ -86,7 +86,8 @@ extension HarnessTabShellTests {
   }
 
   /// 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
-  /// 単一降下ゲート・IME 変換中保護・`⌘E` / `.block` 裁定が機能する。
+  /// overlay ガード・単一降下ゲート（変換中抑止と非変換時肯定の対）・`⌘E` / `.block` 裁定、
+  /// および全面ブラウザ表示中の非奪取が機能する。
   func testWindowKeyRoutingSingleDescentIMEProtectionAndOverlayGuard() throws {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeHarnessWindow(
@@ -99,14 +100,35 @@ extension HarnessTabShellTests {
     host.setContent(editor)
     host.focusTarget = { editor }
     host.focus(in: window)
-
+    XCTAssertTrue(host.focusIsInside)
     XCTAssertTrue(host.ownsKeyRouting, "overlay なし＋焦点ありなら ownsKeyRouting == true")
+
+    // 実窓 overlay 表示中は背後ハーネスがキーを横取りしない（逆向き誤配線を防ぐ）。
+    wc.showHelp()
+    XCTAssertFalse(host.ownsKeyRouting, "overlay 表示中は ownsKeyRouting == false")
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "overlay 表示中は ⌘E を横取りしない")
+    XCTAssertFalse(tab.group.view.isEditorOpen)
+    wc.dismissHelp()
+    XCTAssertTrue(host.ownsKeyRouting, "overlay 閉鎖後に ownsKeyRouting が復帰する")
+
     editor.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertFalse(window.performKeyEquivalent(with: .key("b")), "変換中は ⌘B を横取りしない")
     XCTAssertEqual(wc.browserMode, .closed)
+
+    // 全面ブラウザ表示中は背後ハーネスに焦点・変換が残っていても ⌘B を奪わず閉じる。
+    wc.setBrowserMode(.full, animated: false, focusingBrowser: false)
+    XCTAssertTrue(host.focusIsInside, "前提: 焦点が背後ハーネスに残っている")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "全面ブラウザ時は window 経路で ⌘B を処理")
+    XCTAssertEqual(wc.browserMode, .closed, "全面ブラウザが閉じる")
     editor.unmarkText()
+
+    // 対の確認: 非変換時の availableWithoutTabs（⌘B）は単一降下で右シートを開く。
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "非変換時は ⌘B でブラウザが開く")
+    XCTAssertEqual(wc.browserMode, .sheet)
+    wc.setBrowserMode(.closed, animated: false)
+    host.focus(in: window)
 
     XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は block 消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
