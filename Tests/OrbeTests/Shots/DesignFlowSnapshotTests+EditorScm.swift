@@ -43,7 +43,7 @@ extension DesignFlowSnapshotTests {
         "filtered",
         {
           panel.setFilter("Hook")
-          pumpMain(until: { panel.layout.items.count == 5 }, "絞り込んだ行の組")
+          pumpMain(until: { panel.layout.items.count == 6 }, "絞り込んだ行の組")
         }
       ),
     ]
