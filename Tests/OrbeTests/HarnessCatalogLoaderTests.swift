@@ -194,6 +194,68 @@ final class HarnessCatalogLoaderTests: OrbeTestCase {
       "読込で旧信頼記録を自動削除しない")
   }
 
+  /// `userRoot` が非 `file://`・相対 `file:`・NUL 含有 URL のときユーザー層のみ不完全扱いとし、
+  /// リポジトリ層の有効スキルは隔離維持する（`/` 直後の結合文字を含む絶対 `file://` URL は受理）。
+  @MainActor
+  func testInvalidUserRootFailsClosedWithoutDisruptingRepositoryLayer() throws {
+    let base = TestScratch.caseDir.appendingPathComponent("bad-user-root", isDirectory: true)
+    let repoRoot = base.appendingPathComponent("repo", isDirectory: true)
+    try writeSkill(at: repoRoot.appendingPathComponent(".orbe/skills/keep"), name: "keep")
+
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let seed = HarnessCatalogLoader.load(
+      userRoot: base.appendingPathComponent("missing-home", isDirectory: true),
+      repositoryPath: repoRoot.path,
+      workspaceId: nil,
+      configStore: store)
+    let repoSkill = try XCTUnwrap(seed.full.skills.first)
+    let scope = try XCTUnwrap(seed.full.repositoryTarget?.scope)
+    try store.setTrust(
+      scope: scope, kind: .skill, name: "keep", digestSHA256: try XCTUnwrap(repoSkill.digestSHA256))
+
+    let invalidRoots: [(String, URL)] = [
+      ("https", try XCTUnwrap(URL(string: "https://example.com/home"))),
+      ("relative-file", try XCTUnwrap(URL(string: "file:relative/home"))),
+      ("empty-file", try XCTUnwrap(URL(string: "file:"))),
+    ]
+    for (label, badRoot) in invalidRoots {
+      let catalog = HarnessCatalogLoader.load(
+        userRoot: badRoot, repositoryPath: repoRoot.path, workspaceId: nil, configStore: store)
+      XCTAssertTrue(catalog.full.userSkillsIncomplete, "\(label): user skills incomplete")
+      XCTAssertTrue(catalog.full.userRolesIncomplete, "\(label): user roles incomplete")
+      XCTAssertTrue(
+        catalog.full.layerDiagnostics.contains {
+          $0.source == .user && $0.kind == .root && $0.diagnostic.code == .unreadable
+        },
+        "\(label): root diagnostic")
+      XCTAssertEqual(catalog.runtime.skills.map(\.name), ["keep"], "\(label): リポジトリ層は維持")
+      XCTAssertTrue(
+        catalog.runtime.skillsByName["keep"]?.definition.directory.hasPrefix("/") == true)
+    }
+
+    let combiningRoot = try XCTUnwrap(URL(string: "file:///%CC%81"))
+    XCTAssertTrue(
+      HarnessInstructionText.isValidUserRoot(combiningRoot),
+      "先頭 / 判定は UTF-8 バイト基準で結合文字融合の影響を受けない")
+  }
+
+  /// NUL バイトを含む `file://` URL を `userRoot` に渡したとき、ユーザー層を不完全扱いへ倒す。
+  func testUserRootWithNulByteFailsClosed() throws {
+    let fromPath = URL(fileURLWithPath: "/tmp/orbe-user\0root")
+    let fromString = try XCTUnwrap(URL(string: "file:///tmp/orbe-user%00root"))
+    XCTExpectFailure(
+      "URL.path が %00 を復号せずリテラル保持するため isValidUserRoot の NUL 検査をすり抜ける"
+    ) {
+      XCTAssertFalse(HarnessInstructionText.isValidUserRoot(fromPath))
+      XCTAssertFalse(HarnessInstructionText.isValidUserRoot(fromString))
+      let catalog = HarnessCatalogLoader.load(
+        userRoot: fromPath, repositoryPath: nil, workspaceId: nil, config: .emptyAvailable)
+      XCTAssertTrue(catalog.full.userSkillsIncomplete)
+      XCTAssertTrue(catalog.full.userRolesIncomplete)
+    }
+  }
+
   private func writeSkill(at dir: URL, name: String, body: String = "body") throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try Data("---\nname: \(name)\ndescription: desc\n---\n\(body)\n".utf8)
