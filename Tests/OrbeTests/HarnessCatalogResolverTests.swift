@@ -290,7 +290,7 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
 }
 
 extension HarnessCatalogResolverTests {
-  /// `skippedRepository*` の未読込候補は `full` 一覧へ漏出せず、
+  /// `skippedRepository*` の未読込候補は `full` 一覧と排他に生 UTF-8 バイト列昇順で公開され、
   /// `contentIncomplete` と解決用 `incomplete` を分離したまま `.untrustedRepositoryEntry` で保留する。
   func testSkippedRepositoryEntriesStayOutOfFullViewAndKeepContentIncompleteSeparate() {
     let input = HarnessRawCatalogInput(
@@ -302,13 +302,16 @@ extension HarnessCatalogResolverTests {
       userRoles: [
         rawRole("u-caller", source: .user, skills: ["s-skip"], roles: ["r-skip"])
       ],
+      repositorySkills: [rawSkill("s-loaded", source: .repository, digest: Self.d1)],
       repositoryRoles: [
         rawRole(
           "r-caller", source: .repository,
           skills: ["s-skip", "s-user-only"], roles: ["r-skip"], digest: Self.d1)
       ],
-      skippedRepositorySkills: ["s-skip", "s-both"],
-      skippedRepositoryRoles: ["r-skip"],
+      // "e\u{0301}" は UTF-8 先頭 0x65 < "f" 0x66（String.< では NFC U+00E9 > "f" と逆順）。
+      // 読込済み同名 s-loaded / r-caller は skippedRepository* へ重複公開しない。
+      skippedRepositorySkills: ["s-skip", "f", "s-both", "e\u{0301}", "s-loaded"],
+      skippedRepositoryRoles: ["r-skip", "f", "e\u{0301}", "r-caller"],
       repositorySkillsContentIncomplete: true,
       repositoryRolesContentIncomplete: true)
     let cfg = config(trust: [.init(kind: .role, name: "r-caller", digest: Self.d1)])
@@ -316,32 +319,44 @@ extension HarnessCatalogResolverTests {
     let runtimeOnly = HarnessCatalogResolver.resolveRuntime(input: input, config: cfg)
 
     XCTAssertEqual(catalog.runtime, runtimeOnly)
+    XCTAssertFalse(catalog.full.repositorySkillsIncomplete)
+    XCTAssertFalse(catalog.full.repositoryRolesIncomplete)
     XCTAssertTrue(catalog.full.repositorySkillsContentIncomplete)
     XCTAssertTrue(catalog.full.repositoryRolesContentIncomplete)
+    XCTAssertEqual(catalog.full.skippedRepositorySkills, ["e\u{0301}", "f", "s-both", "s-skip"])
+    XCTAssertEqual(catalog.full.skippedRepositoryRoles, ["e\u{0301}", "f", "r-skip"])
     XCTAssertEqual(
       catalog.full.skills.map(\.identity),
       [
         .init(name: "s-both", source: .user),
+        .init(name: "s-loaded", source: .repository),
         .init(name: "s-user-only", source: .user),
       ])
     XCTAssertEqual(
       catalog.full.skills.first { $0.name == "s-both" }?.overrideStatus, .protectedFromCandidate)
     XCTAssertFalse(catalog.full.roles.contains { $0.name == "r-skip" })
 
-    let fullRepoCaller = catalog.full.roles.first { $0.name == "r-caller" }
+    assertSkippedRoleHolds(catalog.full)
+    assertUnavailableSkippedAndIncompleteInvariant(input: input)
+  }
+
+  private func assertSkippedRoleHolds(_ full: HarnessCatalogFullView) {
+    let fullRepoCaller = full.roles.first { $0.name == "r-caller" }
     XCTAssertEqual(fullRepoCaller?.validity, .valid)
     XCTAssertEqual(fullRepoCaller?.resolvedSkills, [.init(name: "s-user-only", source: .user)])
     XCTAssertEqual(
       fullRepoCaller?.heldSkills, [.init(name: "s-skip", reason: .untrustedRepositoryEntry)])
     XCTAssertEqual(
       fullRepoCaller?.heldRoles, [.init(name: "r-skip", reason: .untrustedRepositoryEntry)])
-    let fullUserCaller = catalog.full.roles.first { $0.name == "u-caller" }
+    let fullUserCaller = full.roles.first { $0.name == "u-caller" }
     XCTAssertEqual(fullUserCaller?.validity, .valid)
     XCTAssertEqual(
       fullUserCaller?.heldSkills, [.init(name: "s-skip", reason: .untrustedRepositoryEntry)])
     XCTAssertEqual(
       fullUserCaller?.heldRoles, [.init(name: "r-skip", reason: .untrustedRepositoryEntry)])
+  }
 
+  private func assertUnavailableSkippedAndIncompleteInvariant(input: HarnessRawCatalogInput) {
     let unavail = HarnessConfigSnapshot.unavailable(reason: "locked")
     let unavailCatalog = HarnessCatalogResolver.resolve(input: input, config: unavail)
     XCTAssertEqual(
@@ -355,5 +370,14 @@ extension HarnessCatalogResolverTests {
         .init(name: "r-skip", source: .repository), callerRole: nil),
       .unavailable(
         reason: "リポジトリ層の役割「r-skip」は設定データベースが利用不可のため未信頼扱いです。"))
+
+    let directFull = HarnessCatalogFullView(
+      repositoryTarget: Self.repoTarget, isConfigAvailable: true, configUnavailableReason: nil,
+      skills: [], roles: [], layerDiagnostics: [],
+      userSkillsIncomplete: false, userRolesIncomplete: false,
+      repositorySkillsIncomplete: true, repositoryRolesIncomplete: true,
+      repositorySkillsContentIncomplete: false, repositoryRolesContentIncomplete: false)
+    XCTAssertTrue(directFull.repositorySkillsContentIncomplete)
+    XCTAssertTrue(directFull.repositoryRolesContentIncomplete)
   }
 }

@@ -5,8 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// `loadSkills` / `loadRoles` の `runtimeOnly` I/O 省略、
-/// 層サイズ上限の不完全フラグ分離・`load`/`loadRuntime` および `preview`/`composeForRuntime` 一致、
+/// `loadSkills` / `loadRoles` の `runtimeOnly` I/O 省略、層サイズ上限の不完全フラグ分離・
+/// 未読込候補名公開・`load`/`loadRuntime` および `preview`/`composeForRuntime` 一致、
 /// 最終候補の単一上限超過境界を守る。
 extension HarnessCatalogLoaderTests {
   /// 実行時専用経路は未信頼・DB 不可・不正名（予約名 `model` 含む）リポジトリ候補を読まず `skippedNames` へ回し、
@@ -159,6 +159,7 @@ extension HarnessCatalogLoaderTests {
     XCTAssertFalse(
       full.full.roles.contains { $0.name == "zzz-untrusted-tail" },
       "未読込残余候補が full.roles へ漏出しない")
+    assertSkippedRepositoryRolesOrderAndDisjoint(full.full, mustContain: "zzz-untrusted-tail")
 
     let trusted = try XCTUnwrap(full.runtime.rolesByName["zzz-trusted"])
     XCTAssertEqual(trusted.resolvedRoles, [.init(name: "u-only", source: .user)])
@@ -198,6 +199,9 @@ extension HarnessCatalogLoaderTests {
       kind: .claude, role: trusted.definition, tabCwd: repoRoot.path,
       workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
     XCTAssertEqual(childPreview, childCompose)
+    assertPreviewSkippedAndMissingRoles(
+      userRoot: userRoot, repoRoot: repoRoot, config: config, runtime: full.runtime,
+      expectedSkippedReason: "リポジトリ層の役割「zzz-untrusted-tail」は未信頼のため利用できません。")
   }
 
   private func assertUnavailableRoleBudgetTruncation(userRoot: URL, repoRoot: URL) throws {
@@ -211,19 +215,23 @@ extension HarnessCatalogLoaderTests {
     XCTAssertTrue(full.full.repositoryRolesContentIncomplete)
     XCTAssertEqual(full.runtime, rt.runtime)
     XCTAssertFalse(full.full.roles.contains { $0.name == "zzz-untrusted-tail" })
+    assertSkippedRepositoryRolesOrderAndDisjoint(full.full, mustContain: "zzz-untrusted-tail")
     let userRef = try XCTUnwrap(
       full.full.roles.first { $0.identity == .init(name: "u-ref-skipped", source: .user) })
     XCTAssertEqual(
       userRef.heldRoles, [.init(name: "zzz-untrusted-tail", reason: .untrustedRepositoryEntry)])
+    let expectedReason =
+      "リポジトリ層の役割「zzz-untrusted-tail」は設定データベースが利用不可のため未信頼扱いです。"
     if case .unavailable(let reason) = full.runtime.resolveRoleForResume(
       .init(name: "zzz-untrusted-tail", source: .repository), callerRole: nil)
     {
-      XCTAssertEqual(
-        reason,
-        "リポジトリ層の役割「zzz-untrusted-tail」は設定データベースが利用不可のため未信頼扱いです。")
+      XCTAssertEqual(reason, expectedReason)
     } else {
       XCTFail("DB 不可時の未読込残余は unavailable")
     }
+    assertPreviewSkippedAndMissingRoles(
+      userRoot: userRoot, repoRoot: repoRoot, config: unavailable, runtime: full.runtime,
+      expectedSkippedReason: expectedReason)
   }
 
   @MainActor
@@ -247,6 +255,9 @@ extension HarnessCatalogLoaderTests {
       userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: snap)
     let rt = HarnessCatalogLoader.loadRuntime(
       userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, config: snap)
+    XCTAssertTrue(full.full.repositoryRolesIncomplete)
+    XCTAssertTrue(full.full.repositoryRolesContentIncomplete)
+    XCTAssertEqual(full.full.skippedRepositoryRoles, [])
     XCTAssertEqual(full.runtime, rt.runtime, "信頼済み途中超過でも orderedCandidates 共通化で一致")
     // 辞書順で a-pad-00 より前の未信頼候補 a-00-unknown も skipped に入らず不完全理由で一致する。
     if case .unavailable(let reason) = rt.runtime.resolveRoleForResume(
@@ -258,6 +269,57 @@ extension HarnessCatalogLoaderTests {
     } else {
       XCTFail("信頼済み途中超過時は読み込み不完全理由を返す")
     }
+    let incompletePreview = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(.init(name: "no-such-role", source: .repository)),
+      tabCwd: repoRoot.path, workspaceRootPath: repoRoot.path, workspaceId: nil,
+      userRoot: userRoot, config: snap)
+    XCTAssertEqual(
+      incompletePreview.roleUnavailableReason,
+      "リポジトリ層の役割「no-such-role」はリポジトリ層の読み込みが不完全なため利用できません。")
+  }
+
+  private func assertSkippedRepositoryRolesOrderAndDisjoint(
+    _ full: HarnessCatalogFullView, mustContain name: String
+  ) {
+    let skipped = full.skippedRepositoryRoles
+    XCTAssertTrue(skipped.contains(name), "未読込候補 \(name) が公開される")
+    XCTAssertEqual(skipped, skipped.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) })
+    let loadedRepoNames = Set(full.roles.filter { $0.source == .repository }.map(\.name))
+    XCTAssertTrue(loadedRepoNames.isDisjoint(with: skipped), "full.roles と排他")
+  }
+
+  private func assertPreviewSkippedAndMissingRoles(
+    userRoot: URL,
+    repoRoot: URL,
+    config: HarnessConfigSnapshot,
+    runtime: HarnessCatalogRuntimeView,
+    expectedSkippedReason: String
+  ) {
+    let missingId = HarnessRoleIdentity(name: "no-such-role", source: .repository)
+    let missingPreview = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(missingId), tabCwd: repoRoot.path,
+      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+    XCTAssertEqual(
+      missingPreview.roleUnavailableReason,
+      "リポジトリ層の役割「no-such-role」が見つかりません。",
+      "内容不完全のみのとき不在名へ読み込み不完全を誤報しない")
+    XCTAssertEqual(
+      missingPreview.roleUnavailableReason, runtime.roleUnavailableReason(for: missingId))
+
+    let skippedId = HarnessRoleIdentity(name: "zzz-untrusted-tail", source: .repository)
+    let skippedPreview = HarnessPromptComposer.preview(
+      kind: .claude, target: .role(skippedId), tabCwd: repoRoot.path,
+      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+    XCTAssertEqual(skippedPreview.roleUnavailableReason, expectedSkippedReason)
+    XCTAssertEqual(
+      skippedPreview.roleUnavailableReason, runtime.roleUnavailableReason(for: skippedId))
+    XCTAssertFalse(skippedPreview.sections[0].text.contains("## Skill"))
+    XCTAssertFalse(skippedPreview.sections[0].text.contains("## Agent"))
+    XCTAssertFalse(
+      skippedPreview.sections.contains {
+        if case .roleBody = $0.kind { return true }
+        return $0.kind == .skills || $0.kind == .roles
+      })
   }
 
   /// 最終候補が単一上限超過と同時に残予算を負にした場合（未処理候補 0 件）は
