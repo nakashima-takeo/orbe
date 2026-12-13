@@ -126,7 +126,7 @@ final class MetalSurfaceStack: SurfaceStack {
     place.returnPrimaryToKeySurface()
     let focused = place.isFocused
     if place.isFirstResponder {
-      previous?.inputScope { previous?.primarySite?.editor.focusDidLeave() }
+      previous?.primarySite?.editor.focusDidLeave()
       previous?.focusDidChange(false)
       next?.focusDidChange(true)
     }

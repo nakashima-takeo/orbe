@@ -104,7 +104,7 @@ extension EditorDiffList {
   func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
     guard index[key] != nil else { return }
     endReveal()
-    stack.focusBody(of: nil)
+    stack.focusBody(of: stack.keySurface)
     let wasCollapsed = isCollapsed(key)
     perform {
       if wasCollapsed {

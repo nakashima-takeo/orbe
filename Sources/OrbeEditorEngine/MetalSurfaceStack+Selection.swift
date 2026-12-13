@@ -11,24 +11,17 @@ extension MetalSurfaceStack {
 
   func focusBody(of surface: (any TextSurface)?) {
     let previous = keySurfaceIfMounted
-    if let surface {
-      let target = (surface as? MetalTextSurface).flatMap {
-        indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil
-      }
-      if let previous, previous !== target, previous.primary != .body {
-        previous.setPrimary(.body)
-      }
-      if let target, target.primary != .body {
-        target.setPrimary(.body)
-      }
-      makeKey(target)
-      place.returnPrimaryToKeySurface()
-    } else {
-      place.returnPrimaryToKeySurface()
-      if let previous, previous.primary != .body {
-        previous.setPrimary(.body)
-      }
+    let target = (surface as? MetalTextSurface).flatMap {
+      indexBySurface[ObjectIdentifier($0)] != nil ? $0 : nil
     }
+    if let target, target.primary != .body {
+      target.setPrimary(.body)
+    }
+    makeKey(target)
+    if let previous, previous !== target, previous.primary != .body {
+      previous.setPrimary(.body)
+    }
+    place.returnPrimaryToKeySurface()
   }
 
   /// 絵 `zone` の今の写し（見出しは描いているときだけ）。
