@@ -9,13 +9,13 @@ import XCTest
 /// `HarnessSharedRuleDetailModel` の fail-closed 防御、単一スナップショット一貫性、
 /// `formatForUntrustedDisplay` の不可視・偽装文字エスケープと後半検知、単一行サニタイズを守る。
 extension HarnessSharedRulesSettingsTests {
-  private struct CorruptibleStoreFixture {
+  struct CorruptibleStoreFixture {
     let store: HarnessConfigStore
     let raw: SQLiteDatabase
     let dbFile: URL
   }
 
-  private func openCorruptibleStore(subdir: String) throws -> CorruptibleStoreFixture {
+  func openCorruptibleStore(subdir: String) throws -> CorruptibleStoreFixture {
     let folder = TestScratch.caseDir.appendingPathComponent(
       "\(subdir)/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
@@ -29,7 +29,7 @@ extension HarnessSharedRulesSettingsTests {
     return CorruptibleStoreFixture(store: store, raw: raw, dbFile: dbFile)
   }
 
-  private func corruptDatabase(at dbFile: URL, raw: SQLiteDatabase) throws {
+  func corruptDatabase(at dbFile: URL, raw: SQLiteDatabase) throws {
     let size =
       (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
     let handle = try FileHandle(forUpdating: dbFile)
@@ -116,6 +116,7 @@ extension HarnessSharedRulesSettingsTests {
     let closedModel = HarnessSharedRuleDetailModel(
       entry: loadedEntry, trustedDigest: digest, isConfigAvailable: false, errorMessage: nil)
     XCTAssertNil(closedModel.loadedDigest, "DB 利用不可時はダイジェストを露出しない")
+    XCTAssertNil(closedModel.trustedDigest, "DB 利用不可時は記録済み信頼ダイジェストも露出しない")
     XCTAssertNil(closedModel.contentPreview, "DB 利用不可時は本文プレビューを生成しない")
     XCTAssertFalse(closedModel.canTrust, "DB 利用不可時は信頼操作を抑止する")
     XCTAssertFalse(closedModel.canRevoke, "DB 利用不可時は取消操作を抑止する")
@@ -123,13 +124,14 @@ extension HarnessSharedRulesSettingsTests {
     let openModel = HarnessSharedRuleDetailModel(
       entry: loadedEntry, trustedDigest: digest, isConfigAvailable: true, errorMessage: nil)
     XCTAssertEqual(openModel.loadedDigest, digest)
+    XCTAssertEqual(openModel.trustedDigest, digest)
     XCTAssertNotNil(openModel.contentPreview)
     XCTAssertTrue(openModel.canTrust)
     XCTAssertTrue(openModel.canRevoke)
   }
 
   /// 一覧面を開いた後に外部経路で `configStore` の方針・信頼記録が変更されても、再読込前の
-  /// タブ切替・再描画では単一スナップショット基準が一貫し split-brain 表示にならない。
+  /// タブ切替・詳細表示・方針反転は単一スナップショット基準が一貫し split-brain 表示にならない。
   func testOverviewProjectionUsesSingleSnapshotConsistentlyWithoutSplitBrain() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -145,53 +147,84 @@ extension HarnessSharedRulesSettingsTests {
         .entries.first?.digestSHA256)
     try store.setTrust(
       scope: scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest)
+    try store.setTrust(
+      scope: scope, kind: .instructionFile, name: "AGENTS.md",
+      digestSHA256: String(repeating: "b", count: 64))
 
     let (palette, ctrl) = try openSharedRules(context: ctx)
     let claudeIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
+    let agentsStatusIdx = try rowIndex(of: .fileStatus(.agentsMd), in: ctrl)
     XCTAssertTrue(palette.render.rows[claudeIdx].label.contains("Orbe で補完"))
     XCTAssertEqual(palette.render.segments[0].indicator, .saved)
+    XCTAssertEqual(ctrl.snapshot.entries.first { $0.file == .agentsMd }?.status, .skippedCliNative)
+    XCTAssertTrue(palette.render.rows[agentsStatusIdx].enabled, "前提: 過去信頼あり不在 AGENTS.md は活性")
 
-    // 外部経路から live configStore を直接書き換えた直後にタブ往復（再描画のみ）を実行する。
+    // 外部経路から live configStore を書き換えた直後にタブ往復（再描画のみ）を実行する。
     try store.setSharedInstructionPolicy(
       .cliNative, file: .claudeMd, agent: .claude, scope: .global)
     try store.revokeTrust(scope: scope, kind: .instructionFile, name: "CLAUDE.md")
+    try store.revokeTrust(scope: scope, kind: .instructionFile, name: "AGENTS.md")
 
     XCTAssertTrue(palette.render.onTab())
     XCTAssertTrue(palette.render.onTab())
     let refreshedIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
+    let refreshedAgentsIdx = try rowIndex(of: .fileStatus(.agentsMd), in: ctrl)
     XCTAssertTrue(
       palette.render.rows[refreshedIdx].label.contains("Orbe で補完"),
       "再読込前の再描画では方針表示が単一スナップショットと一貫する")
+    XCTAssertEqual(palette.render.segments[0].indicator, .saved, "タブ印も同一スナップショットと一貫する")
+    XCTAssertTrue(
+      palette.render.rows[refreshedAgentsIdx].enabled,
+      "不在 AGENTS.md（.skippedCliNative）の過去信頼による活性状態も単一スナップショットを維持する")
+
+    // CLAUDE.md 詳細面でも単一スナップショットの信頼記録を参照し、取消可能ヒントを維持する。
+    palette.render.selected = try rowIndex(of: .fileStatus(.claudeMd), in: ctrl)
+    palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .fileDetail(.claudeMd))
     XCTAssertEqual(
-      palette.render.segments[0].indicator, .saved,
-      "タブ印も同一スナップショットと一貫する")
+      palette.render.hint,
+      LocalizationStore(language: .ja).string(.settingsHarnessSharedDetailHintRevoke),
+      "詳細面の信頼記録参照も単一スナップショットを使い取消可能ヒントを維持する")
+    palette.render.onLeft()
+
+    // 一覧グローバルタブの onActivate() はスナップショット基準の反転値（.cliNative）を保存する。
+    palette.render.selected = try rowIndex(
+      of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
+    palette.render.onActivate()
+    XCTAssertEqual(
+      store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global), .cliNative,
+      "スナップショット基準の .orbeAppend から反転した .cliNative を保存する")
+    let toggledIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
+    XCTAssertTrue(palette.render.rows[toggledIdx].label.contains("CLI 標準"))
   }
 
-  /// `formatForUntrustedDisplay` の不可視・偽装文字エスケープ（Bidi・Unicode Tag・制御文字・単独 `\r`・
-  /// 不可視書式文字）、正常文字（`\n`/`\t`/CRLF/ZWJ）の非誤検知、上限境界と 32,768 超後半検知、
-  /// および実ファイル SHA-256 の生原本一致を検証する。
+  /// `formatForUntrustedDisplay` の不可視・偽装文字エスケープ（`Default_Ignorable`・Bidi・
+  /// 注釈書式・制御文字・単独 `\r`・行/段落区切り）、正常文字（`\n`/`\t`/CRLF/ZWJ/VS15/VS16）の
+  /// 非誤検知、上限境界と 32,768 超後半検知、および実ファイル SHA-256 の生原本一致を検証する。
   func testUntrustedDisplayEscapesHiddenCharactersAndDetectsTrailingSpoofing() throws {
     let spoofingScalars: [(UnicodeScalar, String)] = [
       ("\u{202E}", "\\u{202E}"), ("\u{2066}", "\\u{2066}"), ("\u{061C}", "\\u{061C}"),
       ("\u{E0001}", "\\u{E0001}"), ("\u{E0041}", "\\u{E0041}"), ("\u{E007F}", "\\u{E007F}"),
-      ("\u{0008}", "\\u{0008}"), ("\u{001B}", "\\u{001B}"), ("\u{007F}", "\\u{007F}"),
-      ("\u{000D}", "\\u{000D}"), ("\u{200B}", "\\u{200B}"), ("\u{200C}", "\\u{200C}"),
-      ("\u{2028}", "\\u{2028}"), ("\u{2029}", "\\u{2029}"), ("\u{2060}", "\\u{2060}"),
-      ("\u{FEFF}", "\\u{FEFF}"), ("\u{00AD}", "\\u{00AD}"), ("\u{034F}", "\\u{034F}"),
-      ("\u{180E}", "\\u{180E}"),
+      ("\u{E0100}", "\\u{E0100}"), ("\u{E01EF}", "\\u{E01EF}"), ("\u{FE00}", "\\u{FE00}"),
+      ("\u{206A}", "\\u{206A}"), ("\u{FFF9}", "\\u{FFF9}"), ("\u{FFFB}", "\\u{FFFB}"),
+      ("\u{3164}", "\\u{3164}"), ("\u{0008}", "\\u{0008}"), ("\u{001B}", "\\u{001B}"),
+      ("\u{007F}", "\\u{007F}"), ("\u{000D}", "\\u{000D}"), ("\u{200B}", "\\u{200B}"),
+      ("\u{200C}", "\\u{200C}"), ("\u{2028}", "\\u{2028}"), ("\u{2029}", "\\u{2029}"),
+      ("\u{2060}", "\\u{2060}"), ("\u{FEFF}", "\\u{FEFF}"), ("\u{00AD}", "\\u{00AD}"),
+      ("\u{034F}", "\\u{034F}"), ("\u{180E}", "\\u{180E}"),
     ]
     for (scalar, expectedEscape) in spoofingScalars {
-      let preview = HarnessSettingsContext.formatForUntrustedDisplay("a\(Character(scalar))b")
+      let preview = HarnessSettingsContext.formatForUntrustedDisplay("a\(scalar)b")
       XCTAssertTrue(preview.containsHiddenCharacters, "U+\(String(scalar.value, radix: 16)) を検知する")
       XCTAssertEqual(preview.text, "a\(expectedEscape)b")
       XCTAssertFalse(preview.truncated)
     }
 
-    let benign = "line1\r\n\tline2\n👨‍👩‍👧‍👦日本語"
+    let benign = "line1\r\n\tline2\n👨‍👩‍👧‍👦\u{26A0}\u{FE0F}\u{26A0}\u{FE0E}日本語"
     let benignPreview = HarnessSettingsContext.formatForUntrustedDisplay(benign)
-    XCTAssertFalse(benignPreview.containsHiddenCharacters, "CRLF・タブ・ZWJ 絵文字を誤検知しない")
+    XCTAssertFalse(benignPreview.containsHiddenCharacters, "CRLF・タブ・ZWJ/VS15/VS16 絵文字を誤検知しない")
     XCTAssertFalse(benignPreview.truncated)
-    XCTAssertEqual(benignPreview.text, "line1\n\tline2\n👨‍👩‍👧‍👦日本語")
+    XCTAssertEqual(benignPreview.text, "line1\n\tline2\n👨‍👩‍👧‍👦\u{26A0}\u{FE0F}\u{26A0}\u{FE0E}日本語")
 
     let exact = String(repeating: "あ", count: HarnessSettingsContext.maxPreviewDisplayScalars)
     let exactRes = HarnessSettingsContext.formatForUntrustedDisplay(exact)

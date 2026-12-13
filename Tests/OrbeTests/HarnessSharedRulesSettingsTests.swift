@@ -29,8 +29,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
   func makeContext(
     store: HarnessConfigStore,
     dir: URL?,
-    workspaceName: String = "main",
-    copyToClipboard: @escaping (String) -> Void = { _ in }
+    workspaceName: String = "main"
   ) -> HarnessSettingsContext {
     let target = dir.flatMap { HarnessRepositoryTarget.resolve(path: $0.path) }
     return HarnessSettingsContext(
@@ -43,7 +42,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
       effectiveHarnessDefaultAgent: .claude,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
-      copyToClipboard: copyToClipboard
+      copyToClipboard: { _ in }
     )
   }
 
@@ -343,33 +342,18 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
   /// 運転中 DB 破損で方針変更が失敗し `configStore.isAvailable == false` になったとき、
   /// `snapshot.isConfigAvailable` も同期され DB 利用不可行・全行操作抑止へ切り替わる。
   func testRuntimeDbCorruptionUpdatesSnapshotAvailabilityOnOverview() throws {
-    let folder = TestScratch.caseDir.appendingPathComponent(
-      "shared-corrupt/config", isDirectory: true)
-    let seed = HarnessConfigStore.open(folder: folder)
-    seed.close()
-    let dbFile = folder.appendingPathComponent("db.sqlite")
-    let raw = try SQLiteDatabase(url: dbFile)
-    try raw.exec("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 0;")
-    let loaded = try HarnessConfigDatabase.verifyAndLoadInitial(raw)
-    let store = HarnessConfigStore(
-      opening: .opened(.init(database: HarnessConfigDatabase(raw), initialState: loaded)))
-    defer { store.close() }
+    let fx = try openCorruptibleStore(subdir: "shared-corrupt")
+    defer { fx.store.close() }
 
     let repoDir = try makeDir("shared-corrupt-repo", git: true)
-    let (palette, ctrl) = try openSharedRules(context: makeContext(store: store, dir: repoDir))
+    let (palette, ctrl) = try openSharedRules(context: makeContext(store: fx.store, dir: repoDir))
 
-    let size =
-      (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
-    let handle = try FileHandle(forUpdating: dbFile)
-    try handle.seek(toOffset: 0)
-    try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
-    try handle.close()
-    try raw.exec("PRAGMA shrink_memory;")
+    try corruptDatabase(at: fx.dbFile, raw: fx.raw)
 
     let policyIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
     palette.render.selected = policyIdx
     palette.render.onActivate()
-    XCTAssertFalse(store.isAvailable, "前提: 破損で DB が利用不可になった")
+    XCTAssertFalse(fx.store.isAvailable, "前提: 破損で DB が利用不可になった")
 
     XCTAssertFalse(ctrl.snapshot.isConfigAvailable, "DB 破損後は snapshot も利用不可へ同期される")
     XCTAssertFalse(ctrl.configSnapshot.isAvailable, "configSnapshot も同時に利用不可へ同期される")

@@ -20,6 +20,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
   private let kBackspace: UInt16 = 51
   private let kEsc: UInt16 = 53
   private let kLeft: UInt16 = 123
+  private let kRight: UInt16 = 124
 
   func makeDir(_ name: String, git: Bool) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(
@@ -225,6 +226,51 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertNil(
       store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
       "押し直した通常 Backspace で信頼取消される")
+  }
+
+  /// 設定 root からチーム共有ルール一覧への `→` 遷移直後に届くキーリピート（`.repeat`）で
+  /// グローバル既定方針が貫通反転せず、一覧 CLI ポリシー行での `→` リピートでも連続反転しないことを実 `NSEvent` で守る。
+  func testSharedRulesSuppressesRepeatedRightArrowAcrossRootTransitionAndPolicyToggle() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("card-right-repeat", git: true)
+    let fx = try makePalette(store: store, dir: repoDir)
+    let settings = fx.settings
+    let window = fx.window
+
+    let sharedRowIdx = try XCTUnwrap(
+      settings.rootRowIndex(for: .subpalette(.harnessSharedRules)))
+    settings.render.selected = sharedRowIdx
+    flush(window)
+    awaitFieldFocus(window)
+
+    // 設定 root で通常 →（一覧へ遷移）→ 直後のリピート → はグローバル既定方針を貫通反転しない。
+    send(kRight, "\u{F703}", to: window)
+    let sharedCtrl = try XCTUnwrap(
+      settings.activeSubpalette as? HarnessSharedRulesSubpaletteController)
+    XCTAssertEqual(
+      sharedCtrl.overviewRows[settings.render.selected],
+      .cliPolicy(file: .claudeMd, agent: .claude),
+      "前提: 遷移直後の初期選択は CLAUDE.md / claude ポリシー行")
+
+    send(kRight, "\u{F703}", repeating: true, to: window)
+    XCTAssertNil(
+      store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
+      "設定 root からの → リピート貫通でグローバル既定方針を誤反転しない")
+
+    // 押し直した通常 → では .orbeAppend へ反転し、直後のリピート → では連続反転しない。
+    send(kRight, "\u{F703}", to: window)
+    XCTAssertEqual(
+      store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
+      .orbeAppend, "押し直した通常 → で方針反転する")
+    send(kRight, "\u{F703}", repeating: true, to: window)
+    XCTAssertEqual(
+      store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
+      .orbeAppend, "CLI ポリシー行での → リピートでは連続反転しない")
+    send(kRight, "\u{F703}", to: window)
+    XCTAssertEqual(
+      store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
+      .cliNative, "再度押し直した通常 → で .cliNative へ戻る")
   }
 
   /// `InstructionTextEditor` の 6〜10 行（120〜200pt）レイアウト高さ境界を実ウィンドウ上で守る。
