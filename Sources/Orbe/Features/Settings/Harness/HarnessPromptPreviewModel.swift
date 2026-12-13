@@ -1,13 +1,15 @@
 import Foundation
 
 /// 「合成プレビュー」サブパレットの状態モデル。
-/// 入場時にスキル・役割の実行用カタログのみ 1 回読み込み、CLI・役割切替時は最新設定とチーム共有ファイルを再評価して合成する。
+/// 入場時に単一の設定スナップショットと実行用カタログを 1 回だけ取得して保持し、
+/// CLI・役割切替時はその入場スナップショット基準で再合成する（外部変更や DB 状態の再評価は再入場で反映）。
 @MainActor
 @Observable
 final class HarnessPromptPreviewModel {
   static let maxDisplayScalars = HarnessSettingsContext.maxPreviewDisplayScalars
 
   let context: HarnessSettingsContext
+  let configSnapshot: HarnessConfigSnapshot
   let catalog: HarnessCatalogLoader.RuntimeLoadResult
 
   private(set) var activeAgent: HarnessAgentKind
@@ -19,21 +21,22 @@ final class HarnessPromptPreviewModel {
 
   init(context: HarnessSettingsContext) {
     self.context = context
-    let initialConfig = context.configStore.snapshot()
+    let configSnapshot = context.configStore.snapshot()
     let effectivePath = HarnessRepositoryTarget.effectivePath(
       tabCwd: context.tabCwd, workspaceRootPath: context.workspaceRootPath)
     let loadedCatalog = HarnessCatalogLoader.loadRuntime(
       userRoot: context.userRoot,
       repositoryPath: effectivePath,
       workspaceId: context.workspaceId,
-      config: initialConfig)
+      config: configSnapshot)
     let initialAgent = context.effectiveHarnessDefaultAgent ?? .claude
     let initialPreview = HarnessPromptComposer.previewRuntime(
       kind: initialAgent,
       target: .root,
       workspaceId: context.workspaceId,
       catalog: loadedCatalog,
-      config: initialConfig)
+      config: configSnapshot)
+    self.configSnapshot = configSnapshot
     self.catalog = loadedCatalog
     self.activeAgent = initialAgent
     self.preview = initialPreview
@@ -41,6 +44,8 @@ final class HarnessPromptPreviewModel {
     self.displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
       initialPreview.text, maxScalars: Self.maxDisplayScalars)
   }
+
+  var isConfigAvailable: Bool { configSnapshot.isAvailable }
 
   var availableRoles: [HarnessRuntimeRole] { catalog.runtime.roles }
 
@@ -84,7 +89,7 @@ final class HarnessPromptPreviewModel {
     guard case .role(let identity) = selectedTarget,
       let section = preview.sections.first(where: { $0.kind == .roleBody(identity) })
     else { return false }
-    return !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return !section.body.isEmpty
   }
 
   private func recompose() {
@@ -93,7 +98,7 @@ final class HarnessPromptPreviewModel {
       target: selectedTarget,
       workspaceId: context.workspaceId,
       catalog: catalog,
-      config: context.configStore.snapshot())
+      config: configSnapshot)
     preview = updated
     totalCharacterCount = updated.text.count
     displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(

@@ -101,7 +101,7 @@ struct HarnessPromptPreviewView: View {
   }
 
   @ViewBuilder private var statusBanners: some View {
-    if !model.preview.sharedInstructions.isConfigAvailable {
+    if !model.isConfigAvailable {
       HarnessSettingsBanner(
         style: .warning, message: l10n.string(.settingsHarnessPreviewDbUnavailable))
     }

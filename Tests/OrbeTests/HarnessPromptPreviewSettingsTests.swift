@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// 「合成プレビュー」サブパレットと `HarnessPromptComposer.previewRuntime(..., catalog:config:)` の
-/// 純関数一致・スキル/役割件数正確性・入場時 1 回カタログ保持・指示/共有変更の即時反映・
+/// 純関数一致・スキル/役割件数正確性・入場時単一スナップショット保持と再入場での最新反映・
 /// 32,768 スカラー表示上限と完全原文コピーを守る。
 ///
 /// 壊れると何が起きるか: プレビュー結果が実行時・既存 `preview(tabCwd:)` と食い違う、
-/// CLI・役割切替のたびにディスク全走査が走る、ローカル指示やチーム共有の編集がプレビューへ反映されない、
+/// 切替時に入場カタログと最新 DB 状態が 2 時点混在する、再入場しても最新変更が反映されない、
 /// または 32,768 文字超のプロンプトでクリップボードコピーまで途中切断される。
 @MainActor
 final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
@@ -107,9 +107,9 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(workerPreview.roleCount, 1, "worker は allowed-roles 絞り込み後の 1 件")
   }
 
-  /// 入場後にディスク上のスキルを増やしても再走査せず初期カタログを保持する一方、
-  /// 指示 3 層・チーム共有方針/信頼の変更は切替再合成へ即反映され追記順を保つ。
-  func testPreviewKeepsPreloadedCatalogWhileReflectingInstructionAndSharedRuleUpdates() throws {
+  /// 入場後にディスク上のスキルや外部設定・信頼記録が変更されても、同一表示中の CLI 切替では
+  /// 入場時の単一スナップショットとカタログを一貫保持し、再入場で最新の変更を反映する。
+  func testPreviewKeepsSingleEntranceSnapshotAndReflectsUpdatesOnReentry() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
     let ctx = HarnessSettingsContext(
@@ -119,6 +119,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
     let model = HarnessPromptPreviewModel(context: ctx)
+    XCTAssertTrue(model.isConfigAvailable)
     XCTAssertEqual(model.preview.skillCount, 2)
     XCTAssertEqual(
       model.preview.sections.map(\.kind),
@@ -127,23 +128,37 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
         .repositoryInstruction, .workspaceInstruction, .skills, .roles,
       ], "追記順: グローバル → チーム共有補完 → リポジトリ共通 → workspace 固有")
 
-    // 入場後にディスクへ新規スキルを追加しても、切替時に再走査しない。
+    // 入場後にディスク上のスキル・ローカル指示・チーム共有方針・信頼記録を外部更新する。
     try writeSkill(at: fx.userRoot.appendingPathComponent("skills/gamma"), name: "gamma", desc: "g")
-    // ローカル指示と codex のチーム共有方針を更新して codex へ切り替えると即座に反映される。
     try fx.store.setInstruction("global-updated", scope: .global)
     try fx.store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global)
+    try fx.store.revokeTrust(scope: fx.target.scope, kind: .instructionFile, name: "CLAUDE.md")
 
+    // 同一入場中の切替は、入場時の単一スナップショットとカタログを一貫保持する。
     model.selectAgent(.codex)
     XCTAssertEqual(model.preview.skillCount, 2, "入場時 1 回読込のカタログを保持しディスク再走査しない")
-    XCTAssertTrue(model.preview.text.contains("global-updated"))
-    XCTAssertTrue(model.preview.text.contains("claude-shared-body"))
-    XCTAssertEqual(model.instructionCharCount(for: .globalInstruction), "global-updated".count)
+    XCTAssertTrue(model.preview.text.contains("global-inst"), "入場時スナップショットの指示を保持する")
+    XCTAssertFalse(model.preview.text.contains("global-updated"))
+    XCTAssertEqual(model.instructionCharCount(for: .globalInstruction), "global-inst".count)
+    XCTAssertFalse(model.preview.text.contains("claude-shared-body"), "入場時は codex 既定 cli-native")
 
-    // 信頼を取り消して再切替するとチーム共有補完が即座に外れる。
-    try fx.store.revokeTrust(scope: fx.target.scope, kind: .instructionFile, name: "CLAUDE.md")
     model.selectAgent(.claude)
-    XCTAssertFalse(model.preview.text.contains("claude-shared-body"), "信頼取消が即反映される")
+    XCTAssertTrue(
+      model.preview.text.contains("claude-shared-body"), "入場時スナップショットの信頼記録を維持する")
+
+    // 再入場すると、最新のカタログ・指示・チーム共有方針・信頼取消がすべて反映される。
+    let reentered = HarnessPromptPreviewModel(context: ctx)
+    XCTAssertEqual(reentered.preview.skillCount, 3, "再入場で新規スキルが反映される")
+    XCTAssertTrue(reentered.preview.text.contains("global-updated"))
+    XCTAssertEqual(reentered.instructionCharCount(for: .globalInstruction), "global-updated".count)
+    XCTAssertFalse(reentered.preview.text.contains("claude-shared-body"), "再入場で信頼取消が反映される")
+
+    reentered.selectAgent(.codex)
+    let codexEntry = try XCTUnwrap(
+      reentered.preview.sharedInstructions.entries.first { $0.file == .claudeMd })
+    XCTAssertEqual(codexEntry.policy.mode, .orbeAppend, "再入場で codex 方針変更が反映される")
+    XCTAssertNil(codexEntry.includedContent, "信頼取消済みのため補完されない")
   }
 
   /// 初期 CLI タブ・役割×CLI 切替・`customBodyFocusesCard`・32,768 スカラー表示上限と
