@@ -74,6 +74,11 @@ extension WindowController {
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
+  /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
+  func settleSettingsPaletteEditing() {
+    model.settingsPalette?.settleSubpalette()
+  }
+
   /// 単一代入を、スコープに応じ global（settings.json）か workspace 上書き層へ保存し、実効設定で生成 conf を
   /// 再生成してライブ反映する（reload は applyActiveWorkspaceConfig が畳み込む）。設定パレット（onApply）・
   /// control `config_set`・AgentLauncher の default 設定が共用する（全設定が同じ 1 経路）。

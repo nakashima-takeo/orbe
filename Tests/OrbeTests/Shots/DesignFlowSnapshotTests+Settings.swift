@@ -33,8 +33,8 @@ extension DesignFlowSnapshotTests {
         ("root", {}),
         (
           "theme",
-          {  // テーマ行（index 5）で潜る（breadcrumb「‹ テーマ」＋固定3択・● が実効値 Auto を指す）
-            settings.render.selected = 5
+          {  // テーマ行で潜る（breadcrumb「‹ テーマ」＋固定3択・● が実効値 Auto を指す）
+            settings.render.selected = settings.rootRowIndex(for: .theme) ?? 0
             settings.render.onActivate()
           }
         ),
@@ -53,9 +53,9 @@ extension DesignFlowSnapshotTests {
         ),
         (
           "agent",
-          {  // エージェント行（index 6）で潜る（● と選択色が解決済みデフォルトを指す）
+          {  // エージェント行で潜る（● と選択色が解決済みデフォルトを指す）
             settings.render.onEscape()  // theme → root（テーマ行に選択が復元される）
-            settings.render.selected = 6
+            settings.render.selected = settings.rootRowIndex(for: .defaultAgent) ?? 0
             settings.render.onActivate()  // root → agent
           }
         ),
@@ -233,8 +233,8 @@ extension DesignFlowSnapshotTests {
         ("root", {}),
         (
           "agent_empty",
-          {  // エージェント行（index 6）で潜る → 検出ゼロの情報行のみ
-            settings.render.selected = 6
+          {  // エージェント行で潜る → 検出ゼロの情報行のみ
+            settings.render.selected = settings.rootRowIndex(for: .defaultAgent) ?? 0
             settings.render.onActivate()
           }
         ),

@@ -53,8 +53,10 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     // ラベル絞り込みでヒットし、現在値文字列ではヒットしない。
     globalPalette.render.query = "起動コマンド"
     globalPalette.render.onQueryChange()
-    XCTAssertEqual(globalPalette.render.rows.count, 1)
-    XCTAssertTrue(globalPalette.render.rows[0].label.contains("エージェントの起動コマンド"))
+    XCTAssertEqual(globalPalette.render.rows.count, 2)
+    XCTAssertTrue(globalPalette.render.rows[0].sectionHeader)
+    XCTAssertEqual(globalPalette.render.selected, 1)
+    XCTAssertTrue(globalPalette.render.rows[1].label.contains("エージェントの起動コマンド"))
 
     for valueText in ["カスタム", "G=1"] {
       globalPalette.render.query = valueText
@@ -85,11 +87,11 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(p.render.segments.isEmpty, "root 復帰後はセグメントを消す")
     XCTAssertEqual(p.render.selected, cmdIdx, "元の起動コマンド行へ選択を復元する")
 
-    // 絞り込み中（selected = 0）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
+    // 絞り込み中（selected = 1・見出し直下）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
     p.render.query = "起動コマンド"
     p.render.onQueryChange()
-    XCTAssertEqual(p.render.rows.count, 1)
-    p.render.selected = 0
+    XCTAssertEqual(p.render.rows.count, 2)
+    XCTAssertEqual(p.render.selected, 1)
     p.render.onActivate()
     XCTAssertNotNil(p.agentLaunchCommandEditor)
     p.render.onEscape()

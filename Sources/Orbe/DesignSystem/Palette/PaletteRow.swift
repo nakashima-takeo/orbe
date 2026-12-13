@@ -9,7 +9,9 @@ import SwiftUI
 struct PaletteRow: View {
   /// 行の性質。`info` は選択不可の情報行（CLI 無し等）、`failure` はその中で失敗の理由を述べる行
   /// （中立な補足と色で分ける）。`createAction` は作成導線の行（表示専用装飾）。
-  enum Kind { case normal, dormant, info, failure, createAction }
+  enum Kind: Equatable {
+    case normal, dormant, info, failure, createAction, sectionHeader(isFirst: Bool)
+  }
 
   let title: String
   var selected: Bool = false
@@ -33,6 +35,19 @@ struct PaletteRow: View {
 
   var body: some View {
     switch kind {
+    case .sectionHeader(let isFirst):
+      HStack {
+        Text(title)
+          .textCase(.uppercase)
+          .font(Font.theme.sectionLabel)
+          .tracking(Theme.Typography.trackingLabel)
+          .foregroundStyle(Color.theme.textMuted)
+        Spacer(minLength: 0)
+      }
+      .padding(.top, isFirst ? Theme.Space.tick : Theme.Space.step + Theme.Space.hair)
+      .padding(.bottom, Theme.Space.hair)
+      .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
+
     case .info, .failure:
       HStack {
         Text(title)

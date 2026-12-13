@@ -672,6 +672,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsAgentCmdWarnSkipPerms
   case settingsAgentCmdWarnCompound
   case chromeSettingsTooltip
+  case settingsSectionAppearance
+  case settingsSectionAgents
+  case settingsSectionNotifications
+  case settingsSectionWorkflow
+  case settingsSectionHarness
+  case settingsSectionApp
 
   // MARK: - Search バー
   case searchPlaceholder
