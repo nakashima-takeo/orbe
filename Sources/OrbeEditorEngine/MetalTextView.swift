@@ -341,13 +341,9 @@ final class MetalTextView: TextSurfaceInputView {
     }
   }
 
-  /// 動きを減らす設定を置き場と俯瞰へ写す。
+  /// 動きを減らす設定を置き場へ写す。
   private func reduceMotionDidChange() {
-    let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    place?.inputScope {
-      place?.reduceMotion = reduce
-      overview.setReduceMotion(reduce)
-    }
+    place?.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
   }
 
   /// 打鍵を IME と macOS のキー割り当てに通す。1 打鍵を 1 つの取引にし、処理の終わりで出す——セレクタが 2 つ届く打鍵（⌥↓・⌃O・利用者の

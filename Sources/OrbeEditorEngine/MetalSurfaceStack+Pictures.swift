@@ -160,11 +160,12 @@ extension MetalSurfaceStack {
 
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
     guard let index = indexByID[id] else { return }
-    let p = SIMD2(shownPosition.x, geometry.top(index))
-    let target = place.resolveGlide(motion).map {
-      GlideTarget(id: id, offset: 0, glide: $0, committedY: p.y)
+    let x = shownPosition.x
+    if let glide = place.resolveGlide(motion) {
+      placeGlide(PendingGlide(x: x, id: id, offset: 0, glide: glide))
+    } else {
+      placePosition(SIMD2(x, geometry.top(index)))
     }
-    placePosition(p, toward: target)
   }
 }
 

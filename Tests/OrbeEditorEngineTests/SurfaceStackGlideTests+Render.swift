@@ -60,12 +60,12 @@ extension SurfaceStackGlideTests {
     // 初期描画を 1 コマ進めて静止させる。
     RenderThread.shared.performAndWait { $0.tick(id, target: CACurrentMediaTime()) }
     XCTAssertTrue(waitUntil(5) { target.acquired == target.settled })
-    let beforeChanges = delegate.sectionChanges
 
     // b へのなめらかな送りを開始する（開始直後の位置は手前 1 画面 y=1600 付近なので gap と mid が見えている）。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     XCTAssertTrue(stack.visibleSections.contains("gap"), "前提: 開始直後は手前の gap が見えている")
+    let beforeChanges = delegate.sectionChanges
 
     // 1 コマ目を終了時刻（start + 0.24s）以降で描き即 settle させる。
     RenderThread.shared.performAndWait { $0.tick(id, target: CACurrentMediaTime() + 1.0) }

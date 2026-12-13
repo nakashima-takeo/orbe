@@ -72,7 +72,7 @@ extension SurfaceStackGlideTests {
     right.surface.reveal(
       from: RowPosition(line: 30), to: RowPosition(line: 31), policy: .center,
       motion: .smooth(glide))
-    let beforeGrow = try XCTUnwrap(stack.pendingPosition?.y)
+    let beforeGrow = try XCTUnwrap(stack.resolvedPendingPosition?.y)
     zonePair.height = 140
     right.surface.redrawZone(zonePair)
     stack.flush()
@@ -158,8 +158,8 @@ extension SurfaceStackGlideTests {
       "目的地より下の伸びで上向き目的地が押し下げられない")
   }
 
-  /// キー移動・つまみ押下・通過点と一致する一瞬の `reveal` は進行中の送りを止め、なめらかな再 `reveal` は止めない。
-  func testKeyDownThumbPressAndInstantRevealStopGlideWithoutStoppingSmoothReReveal() throws {
+  /// `reveal` を起こさない打鍵（`keySurface == nil` と読むだけ面の文字キー）で `keyDown` の `stopGlide()` が途中位置に止める。
+  func testKeyDownWithoutRevealStopsGlideWithAndWithoutKeySurface() throws {
     let glided = try makeStack()
     let (stack, b) = (glided.stack, glided.b)
     let window = NSWindow(
@@ -169,24 +169,51 @@ extension SurfaceStackGlideTests {
     window.contentView = stack.view
     window.makeFirstResponder(stack.responder)
     stack.place.reduceMotion = false
-    stack.keySurface = b.surface
     addTeardownBlock { @MainActor in window.contentView = nil }
 
-    // 1. キー移動（↓）で止まる。
+    let sendKey = { (chars: String, keyCode: UInt16) throws in
+      let event = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: CACurrentMediaTime(),
+          windowNumber: window.windowNumber, context: nil, characters: chars,
+          charactersIgnoringModifiers: chars, isARepeat: false, keyCode: keyCode))
+      stack.place.view.keyDown(with: event)
+    }
+
+    stack.keySurface = nil
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     XCTAssertTrue(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
-    let downArrow = try XCTUnwrap(
-      NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: CACurrentMediaTime(),
-        windowNumber: window.windowNumber, context: nil, characters: "\u{F701}",
-        charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
-    stack.place.view.keyDown(with: downArrow)
-    XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "矢印キーで送りが止まる")
+    try sendKey("\u{F701}", 125)
+    XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "keySurface なしの打鍵で止まる")
+    XCTAssertLessThan(stack.position.y, 2200, "着地せず途中位置で止まる")
 
-    // 2. つまみ押下で止まる。
     stack.scroll(toSection: "lead")
     stack.flush()
+    b.surface.isEditable = false
+    stack.keySurface = b.surface
+    stack.scroll(toSection: "b", motion: .smooth(glide))
+    stack.flush()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
+    try sendKey("a", 0)
+    XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "読むだけ面の文字打鍵で止まる")
+    XCTAssertLessThan(stack.position.y, 2200, "着地せず途中位置で止まる")
+  }
+
+  /// つまみ押下・通過点と一致する一瞬の `reveal` は進行中の送りを止め、なめらかな再 `reveal` は止めない。
+  func testThumbPressAndInstantRevealStopGlideWithoutStoppingSmoothReReveal() throws {
+    let glided = try makeStack()
+    let stack = glided.stack
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = stack.view
+    window.makeFirstResponder(stack.responder)
+    stack.place.reduceMotion = false
+    addTeardownBlock { @MainActor in window.contentView = nil }
+
+    // 1. つまみ押下で止まる。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     let thumbRect = try XCTUnwrap(stack.thumb(.vertical)?.rect)
@@ -200,7 +227,7 @@ extension SurfaceStackGlideTests {
     XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "つまみ押下で送りが止まる")
     stack.cancelPress()
 
-    // 3. 通過中の画面内への一瞬の reveal は止まり、なめらかな再 reveal は止まらない。
+    // 2. 通過中の画面内への一瞬の reveal は止まり、なめらかな再 reveal は止まらない。
     let opened = try open(
       (0..<120).map { "let s\($0) = \($0)" }.joined(separator: "\n"),
       size: CGSize(width: 800, height: 400))
@@ -247,19 +274,19 @@ extension SurfaceStackGlideTests {
     XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
   }
 
-  /// `scroll(toX:)` は `placePosition` 経由で未 flush の `pendingGlide` を消す。
+  /// `scroll(toX:)` は `placePosition` 経由で未 flush のなめらかな送りを消す。
   func testScrollToXClearsPendingGlide() throws {
     let glided = try makeStack(longLine: true)
     let (stack, mid) = (glided.stack, glided.mid)
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.scroll(toX: 40)
-    XCTAssertNil(stack.pendingGlide, "placePosition 経由で pendingGlide が消える")
+    XCTAssertFalse(stack.hasPendingGlide, "placePosition 経由で未 flush の glide が消える")
     mid.height = 400
     stack.redrawZone(mid)
     stack.flush()
     XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "glide は発動しない")
     XCTAssertEqual(
-      stack.position.y, 2200, accuracy: 0.001, "未 flush の resolvePendingGlide で縦位置が上書きされない")
+      stack.position.y, 2200, accuracy: 0.001, "横スクロール時に確定した縦位置が保持される")
   }
 
   /// `MetalTextView` を窓から外すと `NSWorkspace.shared.notificationCenter` のオブザーバも解除される。
@@ -270,8 +297,16 @@ extension SurfaceStackGlideTests {
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = stack.view
+    let system = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let inverted = !system
+    stack.place.reduceMotion = inverted
+    NSWorkspace.shared.notificationCenter.post(
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    nextTurn()
+    XCTAssertEqual(
+      stack.place.reduceMotion, system, "前提: 窓に載っている間は NSWorkspace の通知が反映される")
+
     window.contentView = nil
-    let inverted = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     stack.place.reduceMotion = inverted
     NSWorkspace.shared.notificationCenter.post(
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)

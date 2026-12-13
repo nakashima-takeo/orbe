@@ -8,7 +8,9 @@ import OrbeEditorCore
 @MainActor
 final class OverviewPointer {
   /// 俯瞰を描く面が載っている置き場。
-  weak var place: SurfacePlace?
+  weak var place: SurfacePlace? {
+    didSet { syncReduceMotion() }
+  }
 
   /// 俯瞰を描く面（→ `SurfacePlace.overviewSurface`）。
   var surface: MetalTextSurface? { place?.overviewSurface }
@@ -116,10 +118,9 @@ final class OverviewPointer {
     update(point: nil)
   }
 
-  /// 動きを減らす設定。
-  func setReduceMotion(_ reduce: Bool) {
-    guard reduce != input.reduceMotion else { return }
-    input.reduceMotion = reduce
+  /// 置き場の動きを減らす設定を俯瞰の材料へ同期する。
+  func syncReduceMotion() {
+    input.reduceMotion = place?.reduceMotion ?? false
     write()
   }
 
@@ -137,9 +138,15 @@ final class OverviewPointer {
   }
 
   private var written = OverviewInput()
+  private weak var writtenSurface: MetalTextSurface?
 
   private func write() {
-    guard input != written, let surface else { return }
+    guard let surface else { return }
+    if writtenSurface !== surface {
+      written = OverviewInput()
+      writtenSurface = surface
+    }
+    guard input != written else { return }
     written = input
     let input = input
     surface.write { $0.overview = input }

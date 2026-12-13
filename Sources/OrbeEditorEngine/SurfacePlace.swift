@@ -27,10 +27,22 @@ final class SurfacePlace {
   /// 主を持つもの。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
   /// 面に焦点があるかの描き方は、これで決まる。
   private(set) var primary = Primary.keySurface
-  /// 動きを減らす設定（「視差効果を減らす」）。なめらかな送りを一瞬に落とすかと、つまみのフェードに使われる。
+  /// 動きを減らす設定（「視差効果を減らす」）。なめらかな送りを一瞬に落とすかと、帯とつまみのフェードに使われる。
   var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     didSet {
-      if reduceMotion != oldValue { stack.invalidate() }
+      guard reduceMotion != oldValue else { return }
+      stack.invalidate()
+      syncOverviewReduceMotion()
+    }
+  }
+
+  /// 置き場の動きを減らす設定を、文書の形の俯瞰の材料へ同期する。
+  func syncOverviewReduceMotion() {
+    if let overview = viewIfLoaded?.overview {
+      overview.syncReduceMotion()
+    } else if let surface = overviewSurface {
+      let reduce = reduceMotion
+      surface.write { $0.overview.reduceMotion = reduce }
     }
   }
   private var hasDisplayLink = false
@@ -187,11 +199,14 @@ final class SurfacePlace {
 
   // MARK: - スクロール
 
-  /// 面 `surface` から見た今の位置と範囲——まだ出していないずらし・範囲・位置（取引の中で置いた位置を含む）を当てた値。
-  func scrollState(of surface: MetalTextSurface, at t: Double) -> (
+  /// 面 `surface` から見た今の位置と範囲——まだ出していないずらし・範囲・位置（`applyingPendingPlace` が真のとき。取引の
+  /// 中で置いた位置を含む）を当てた値。
+  func scrollState(
+    of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool = true
+  ) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    stack.scrollState(of: surface, at: t)
+    stack.scrollState(of: surface, at: t, applyingPendingPlace: applyingPendingPlace)
   }
 
   /// 指のスクロールの始まりと終わりを IME にも知らせる（候補窓・音声入力の印をスクロールの間は隠し、終わりで置き直す）。

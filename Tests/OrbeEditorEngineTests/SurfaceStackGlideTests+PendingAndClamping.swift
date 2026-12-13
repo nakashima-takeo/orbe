@@ -1,0 +1,200 @@
+import AppKit
+import OrbeEditorCore
+import XCTest
+
+@testable import OrbeEditorEngine
+
+/// 未 `flush` なめらか送りの実効位置・`stopGlide` 後の `viewport` 復帰・クランプ後の再拡大回復・出発点保持・Reduce Motion 一本化。
+extension SurfaceStackGlideTests {
+  /// 未 `flush` のなめらかな送り中に上の区画や内部の高さが変わっても、`flush()` 前の `shownPosition` と `scroll(toX:)` が最新位置を読む。
+  func testPendingGlideShownPositionAndScrollToXReflectResizesBeforeFlush() throws {
+    let glided = try makeStack(longLine: true)
+    let (stack, mid, b) = (glided.stack, glided.mid, glided.b)
+    let zone = BoxZone(height: 40)
+    b.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows: SurfaceRows(insertions: [RowInsertion(line: 5, content: .zone(zone))]))
+    stack.flush()
+    XCTAssertTrue(stack.place.scroll.measured(longestLine: 2000, version: nil))
+
+    // 1. 区画の頭への未 flush glide 中に上の区画が伸びたら、flush 前の shownPosition と scroll(toX:) が新位置を見る。
+    stack.scroll(toSection: "b", motion: .smooth(glide))
+    mid.height = 400
+    stack.redrawZone(mid)
+    XCTAssertEqual(
+      stack.shownPosition.y, 2500, accuracy: 0.001, "flush 前でも shownPosition が最新の上端を返す")
+    stack.scroll(toX: 40)
+    stack.flush()
+    XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
+    XCTAssertEqual(stack.position.y, 2500, accuracy: 0.001, "scroll(toX:) が最新の上端で固定する")
+    XCTAssertEqual(stack.position.x, 40, accuracy: 0.001)
+
+    // 2. 区画内部への未 flush glide 中に区画内部の差し込みが伸びても、flush 前の shownPosition が最新位置を返す。
+    stack.scroll(toSection: "lead")
+    stack.flush()
+    b.surface.reveal(
+      from: RowPosition(line: 30), to: RowPosition(line: 31), policy: .center,
+      motion: .smooth(glide))
+    let beforeGrow = stack.shownPosition.y
+    zone.height = 140
+    b.surface.redrawZone(zone)
+    XCTAssertEqual(
+      stack.shownPosition.y, beforeGrow + 100, accuracy: 0.001,
+      "flush 前でも内部伸び +100 を反映した shownPosition を返す")
+  }
+
+  /// 静止状態から未 `flush` の glide だけを `stopGlide()` で破棄したとき、先行更新された面の `viewport` と見えている区画が現在位置へ戻る。
+  func testStopGlideOnPendingOnlyGlideRefreshesSurfaceViewportAndSections() throws {
+    let glided = try makeStack()
+    let (stack, b) = (glided.stack, glided.b)
+    XCTAssertEqual(b.surface.viewport, .empty, "前提: 初期位置 y=0 では b は画面外")
+
+    b.surface.reveal(
+      from: RowPosition(line: 10), to: RowPosition(line: 11), policy: .center,
+      motion: .smooth(glide))
+    XCTAssertNotEqual(
+      b.surface.viewport, .empty, "前提: 取引確定の announce で b.viewport が着地先へ先行更新される")
+    XCTAssertTrue(stack.hasPendingGlide)
+
+    stack.stopGlide()
+    XCTAssertFalse(stack.hasPendingGlide)
+    XCTAssertEqual(b.surface.viewport, .empty, "未 flush の glide 破棄で b.viewport が現在位置へ戻る")
+    XCTAssertFalse(stack.visibleSections.contains("b"))
+
+    stack.flush()
+    XCTAssertEqual(stack.position.y, 0, accuracy: 0.001)
+    XCTAssertEqual(b.surface.viewport, .empty)
+  }
+
+  /// なめらかな送り中に下方区画の一時縮小で目的地がクランプされた後、再拡大で元の目的地へ回復する。
+  func testRetargetGlideRecoversAfterLimitsShrinkAndExpand() throws {
+    let glided = try makeStack()
+    let (stack, lead, mid, b) = (glided.stack, glided.lead, glided.mid, glided.b)
+    let tail = BoxZone(height: 600)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(lead)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+        StackSection(id: "tail", body: .picture(tail)),
+      ], layout: StackLayout())
+    stack.flush()
+
+    // b の上端 2200 を目的地にする（末尾に 600pt の tail があり初期 lastTop >= 2200）。
+    stack.scroll(toSection: "b", motion: .smooth(glide))
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2200, accuracy: 0.001,
+      "前提: 初期はクランプされず 2200 が目的地")
+
+    // tail を縮めて lastTop を 2200 未満にする（ScrollPhysics の to.y がクランプされる）。
+    let shortTail = BoxZone(height: 0)
+    stack.updateSections(
+      [
+        StackSection(id: "b", body: .picture(BoxZone(height: 200))),
+        StackSection(id: "tail", body: .picture(shortTail)),
+      ], layout: StackLayout())
+    stack.flush()
+    let clamped = stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y
+    XCTAssertLessThan(clamped, 2200, "前提: 縮小中は目的地が上限へクランプされる")
+
+    // まだ送り中に tail が再拡大すれば、committedY のクランプ値との差分から 2200 へ回復する。
+    shortTail.height = 600
+    stack.redrawZone(shortTail)
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2200, accuracy: 0.001,
+      "再拡大で元の目的地 2200 へ回復する")
+  }
+
+  /// 末尾の未用意区画（`.space`）で初期クランプされた後に末尾が実体化して伸びると、本来の目的地へ回復する。
+  func testRetargetGlideRecoversWhenTrailingSpaceExpandsAfterInitialClamp() throws {
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    stack.place.reduceMotion = false
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(BoxZone(height: 100))),
+        StackSection(id: "gap", body: .space(estimatedHeight: 1000)),
+        StackSection(id: "target", body: .picture(BoxZone(height: 200))),
+        StackSection(id: "tail", body: .space(estimatedHeight: 100)),
+      ], layout: StackLayout())
+    stack.flush()
+
+    // target の上端は 1100 だが、全体 1400・見えている高さ 600 のため初期 lastTop = 800 でクランプされる。
+    stack.scroll(toSection: "target", motion: .smooth(glide))
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 800, accuracy: 0.001,
+      "前提: 末尾 .space が短いため初期目的地は 800 にクランプされる")
+
+    // 末尾区画が実体化して高さ 800 になれば lastTop = 1500 >= 1100 となり 1100 へ追従する。
+    stack.updateSections(
+      [StackSection(id: "tail", body: .picture(BoxZone(height: 800)))], layout: StackLayout())
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 1100, accuracy: 0.001,
+      "末尾拡大で本来の目的地 1100 へ回復する")
+  }
+
+  /// 未 `flush` のなめらかな送り中に現在表示中区画の先頭より上が伸びても、`pending.shift` が積まれて出発点がワープしない。
+  func testKeepFirstVisibleLineShiftsOriginDuringPendingGlide() throws {
+    let lines = (0..<80).map { "let r\($0) = \($0)" }.joined(separator: "\n")
+    let opened = try open(lines, size: CGSize(width: 800, height: 400))
+    let (surface, stack) = (opened.surface, opened.stack)
+    stack.place.reduceMotion = false
+    let topZone = BoxZone(height: 40)
+    surface.setPresentation(
+      SurfacePresentation(showsMinimap: false),
+      rows: SurfaceRows(insertions: [RowInsertion(line: 5, content: .zone(topZone))]))
+    surface.scroll(toFirstLine: 10)
+    stack.flush()
+    let startY = stack.position.y
+    XCTAssertGreaterThan(startY, 0, "前提: 先頭は 0 より下")
+
+    // 1 画面以内の行へなめらかに送る（未 flush）。
+    surface.reveal(
+      from: RowPosition(line: 25), to: RowPosition(line: 26), policy: .center,
+      motion: .smooth(glide))
+    let targetBefore = stack.shownPosition.y
+    XCTAssertLessThan(
+      abs(targetBefore - startY), 400, "前提: 1 画面以内なので現在位置そのものが出発点になる")
+
+    // flush 前に現在見えている先頭（行 10）より上の差し込みを +100 伸ばす。
+    topZone.height = 140
+    surface.redrawZone(topZone)
+    let beforeFlush = CACurrentMediaTime()
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: beforeFlush).position.y, startY + 100, accuracy: 0.001,
+      "出発点 from が +100 追従しワープしない")
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, targetBefore + 100,
+      accuracy: 0.001, "目的地も +100 追従する")
+  }
+
+  /// `SurfacePlace.reduceMotion` が文書の形の俯瞰の `OverviewInput.reduceMotion` へも単一の源として同期される。
+  func testPlaceReduceMotionIsSingleSourceForDocumentOverview() throws {
+    let opened = try open(rows(40), size: CGSize(width: 800, height: 400))
+    let (surface, stack) = (opened.surface, opened.stack)
+
+    stack.place.reduceMotion = true
+    XCTAssertTrue(surface.drawn.overview.reduceMotion, "place.reduceMotion = true が俯瞰へ同期される")
+    stack.place.reduceMotion = false
+    XCTAssertFalse(surface.drawn.overview.reduceMotion, "place.reduceMotion = false が俯瞰へ同期される")
+
+    // 面を載せる前に place.reduceMotion を設定した場合も、載せた時点で同期される。
+    let fresh = try open(rows(40), size: CGSize(width: 800, height: 400), placed: false)
+    let docStack = MetalSurfaceStack(style: Self.style(), overview: .document)
+    docStack.place.reduceMotion = true
+    _ = docStack.view
+    docStack.setSections(
+      [StackSection(id: 0, body: .surface(fresh.surface))], layout: StackLayout())
+    XCTAssertTrue(
+      fresh.surface.drawn.overview.reduceMotion, "面を載せる前に設定した reduceMotion も載せた時点で同期される")
+  }
+}

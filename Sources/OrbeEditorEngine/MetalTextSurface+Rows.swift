@@ -317,12 +317,13 @@ extension MetalTextSurface {
   /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
   /// 含む段を引く（引けなければ、同じ段の番号）。
   func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
-    let (position, limits) = scrollState()
+    let shiftsPending = stack?.hasPendingInstantPosition == true
+    let (position, limits) = scrollState(applyingPendingPlace: shiftsPending)
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
     let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
     guard dy != 0 else { return }
-    if let stack, stack.pendingPosition != nil {
+    if shiftsPending, let stack {
       stack.shiftPendingPosition(
         by: dy, from: self, beforeHeight: before.totalHeight(lineCount: lineCount))
     } else {

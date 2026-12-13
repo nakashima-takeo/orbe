@@ -59,9 +59,8 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
   private(set) var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
-  /// 出す前の、並びに置いた位置と、そこへなめらかに送るときの目的地（→ `placePosition`）。
-  var pendingPosition: SIMD2<Double>?
-  var pendingGlide: GlideTarget?
+  /// 出す前の、並びに置いた位置（→ `placePosition` / `placeGlide`）。
+  var pendingPosition: PendingPosition?
   /// なめらかに送っている目的地（→ `retargetGlide`）。
   var glideTarget: GlideTarget?
   /// キーと IME の行き先の面。
@@ -134,13 +133,6 @@ final class MetalSurfaceStack: SurfaceStack {
     next?.updateFocus(focused)
     place.syncInputContext()
     delegate?.stackDidChangeKeySurface(self)
-  }
-
-  /// 位置 `p` を置く（出す 1 か所が出す）。`target` があれば、そこへなめらかに送る。
-  func placePosition(_ p: SIMD2<Double>, toward target: GlideTarget? = nil) {
-    pendingPosition = p
-    pendingGlide = target
-    place.flushLater()
   }
 
   /// 利用者の操作を受けた（載せる側へ知らせる）。
@@ -291,13 +283,19 @@ final class MetalSurfaceStack: SurfaceStack {
         key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
     }
     committedLimits = limits
-    if pendingPosition != nil {
-      glideTarget = pendingGlide.flatMap { target in
-        indexByID[target.id].map { target.committed(at: geometry.top($0) + target.offset) }
+    switch pendingPosition {
+    case .instant:
+      glideTarget = nil
+    case .glide(let pending):
+      if let index = indexByID[pending.id] {
+        glideTarget = GlideTarget(
+          id: pending.id, offset: pending.offset,
+          committedY: limits.clampY(geometry.top(index) + pending.offset))
       }
+    case nil:
+      break
     }
     pendingPosition = nil
-    pendingGlide = nil
     guard isDirty else { return nil }
     isDirty = false
     let list = listDirty ? placeSections() : nil

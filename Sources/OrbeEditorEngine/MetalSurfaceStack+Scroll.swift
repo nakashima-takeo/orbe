@@ -12,45 +12,78 @@ struct CommittedSections {
   let geometry: StackGeometry
 }
 
-/// なめらかに送る目的地——区画 `id` の上端から `offset` 下の位置と、送る動き。`committedY` は、最後に目的地を渡した
-/// ときの並びの縦の位置。
-struct GlideTarget {
+/// 出す前の、並びに置いた位置——一瞬で置く位置か、区画の中の目的地へなめらかに送る頼み。
+enum PendingPosition {
+  case instant(SIMD2<Double>)
+  case glide(PendingGlide)
+}
+
+/// 出す前の、なめらかに送る目的地——横の位置と、区画 `id` の上端から `offset` 下の縦の位置と、送る動き。
+struct PendingGlide {
+  var x: Double
   let id: AnyHashable
   var offset: Double
   let glide: ScrollGlide
-  var committedY: Double
+}
 
-  /// 並びの縦の位置を `y` として覚えた目的地。
-  func committed(at y: Double) -> GlideTarget {
-    var target = self
-    target.committedY = y
-    return target
-  }
+/// なめらかに送っている目的地——区画 `id` の上端から `offset` 下の位置と、最後に物理へ渡した縦の位置（範囲に収めた値）。
+struct GlideTarget {
+  let id: AnyHashable
+  var offset: Double
+  var committedY: Double
 }
 
 /// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし、なめらかに送る
 /// 目的地。
 extension MetalSurfaceStack {
-  /// まだ出していないなめらかな送りの縦の目的地を、最新の区画の上端で出し直す（出す前に上の区画の高さが変わった分を
-  /// 反映する）。
-  func resolvePendingGlide() {
-    guard pendingPosition != nil, let target = pendingGlide, let index = indexByID[target.id] else {
-      return
-    }
-    pendingPosition?.y = geometry.top(index) + target.offset
+  /// 位置 `p` を一瞬で置く（出す 1 か所が出す）。
+  func placePosition(_ p: SIMD2<Double>) {
+    pendingPosition = .instant(p)
+    place.flushLater()
   }
 
-  /// なめらかに送っている間に、目的地の縦の位置か見えている先頭のずらし `shift` が変わっていれば、新しい縦の目的地を
-  /// 返す（動きの続きとして縦の目的地だけを替える）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
-  func retargetGlide(shift: Double, at t: Double) -> Double? {
-    guard pendingPosition == nil, let target = glideTarget else { return nil }
+  /// 目的地 `target` へなめらかに送る頼みを置く（出す 1 か所が出す）。
+  func placeGlide(_ target: PendingGlide) {
+    pendingPosition = .glide(target)
+    place.flushLater()
+  }
+
+  /// 出す前の、並びに置いた位置の実効値。なめらかな送りの目的地なら、最新の区画の上端と `offset` から常に計算する。
+  var resolvedPendingPosition: SIMD2<Double>? {
+    switch pendingPosition {
+    case nil:
+      return nil
+    case .instant(let p):
+      return p
+    case .glide(let pending):
+      guard let index = indexByID[pending.id] else { return nil }
+      return SIMD2(pending.x, geometry.top(index) + pending.offset)
+    }
+  }
+
+  /// 出す前の、なめらかな送りの頼みがあるか。
+  var hasPendingGlide: Bool {
+    if case .glide = pendingPosition { return true }
+    return false
+  }
+
+  /// 出す前の、一瞬の位置置きがあるか。
+  var hasPendingInstantPosition: Bool {
+    if case .instant = pendingPosition { return true }
+    return false
+  }
+
+  /// なめらかに送っている間に、範囲に収めた目的地の縦の位置か見えている先頭のずらし `shift` が変わっていれば、新しい縦の
+  /// 目的地を返す（動きの続きとして縦の目的地だけを替える）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
+  func retargetGlide(shift: Double, limits: LimitsUpdate, at t: Double) -> Double? {
+    guard resolvedPendingPosition == nil, let target = glideTarget else { return nil }
     guard place.scroll.isGliding(at: t), let index = indexByID[target.id] else {
       glideTarget = nil
       return nil
     }
-    let nextY = geometry.top(index) + target.offset
+    let nextY = limits.clampY(geometry.top(index) + target.offset)
     guard nextY != target.committedY || shift != 0 else { return nil }
-    glideTarget = target.committed(at: nextY)
+    glideTarget = GlideTarget(id: target.id, offset: target.offset, committedY: nextY)
     return nextY
   }
 
@@ -62,13 +95,12 @@ extension MetalSurfaceStack {
 
   /// 進行中および出す前のなめらかな送りを今の位置で止める。
   func stopGlide() {
-    if pendingGlide != nil {
-      pendingPosition = nil
-      pendingGlide = nil
-    }
+    let hadPending = hasPendingGlide
+    if hadPending { pendingPosition = nil }
     glideTarget = nil
-    guard place.scroll.stopGlide(at: CACurrentMediaTime()) else { return }
-    place.wake()
+    let stopped = place.scroll.stopGlide(at: CACurrentMediaTime())
+    guard stopped || hadPending else { return }
+    if stopped { place.wake() }
     for surface in mounted { surface.refreshViewport() }
     refreshSections()
   }
@@ -76,11 +108,13 @@ extension MetalSurfaceStack {
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
   /// 面の本文の幅と、並びの高さから帯の高さを引いた高さ）。俯瞰を描く面の範囲は、横の範囲の端が並びと同じになる最も長い
-  /// 行の幅も持つ。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（取引の中で面が置いた位置を含む）を当てた値。
-  func scrollState(of surface: MetalTextSurface, at t: Double) -> (
-    position: SIMD2<Double>, limits: ScrollPhysics.Limits
-  ) {
-    let (shown, top) = shownState(of: surface, at: t)
+  /// 行の幅も持つ。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（`applyingPendingPlace` が真のとき。取引の
+  /// 中で面が置いた位置を含む）を当てた値。
+  func scrollState(of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool = true)
+    -> (position: SIMD2<Double>, limits: ScrollPhysics.Limits)
+  {
+    let (shown, top) = shownState(
+      of: surface, at: t, applyingPendingPlace: applyingPendingPlace)
     var limits = ScrollPhysics.Limits()
     (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
     if surface.arrangement.placing.drawsOverview {
@@ -93,20 +127,21 @@ extension MetalSurfaceStack {
   /// 載っている面 `surface` の見えている範囲を出す縦の位置——並びの位置を並びの範囲に収めてから、区画の上端を引いたもの
   /// （端を越えて見せている間も、端への戻りの間も、端の位置で数える）。出す前の値を当てるのは `scrollState` と同じ。
   func viewportY(of surface: MetalTextSurface, at t: Double) -> Double {
-    let (shown, top) = shownState(of: surface, at: t)
+    let (shown, top) = shownState(of: surface, at: t, applyingPendingPlace: true)
     return shown.limits.clampedY(shown.position) - top
   }
 
   /// 今見せている並びの位置と並びの範囲（出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置——取引の中で面
   /// `surface` が置いた位置を含む——を当てた値）と、面の区画の上端。
-  private func shownState(of surface: MetalTextSurface, at t: Double) -> (
-    shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double
-  ) {
+  private func shownState(
+    of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool
+  ) -> (shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double) {
     let top = top(of: surface) ?? 0
-    var placed = pendingPosition
+    let pending = applyingPendingPlace ? resolvedPendingPosition : nil
+    var placed = pending
     if let request = surface.transaction?.scrollTo, !request.isEmpty {
       let now = place.scroll.peek(
-        at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
+        at: t, shift: anchorShift(at: t), limits: limits(), place: pending
       ).position
       let p = surface.position(
         request, over: SIMD2(now.x, now.y - top),
@@ -130,26 +165,28 @@ extension MetalSurfaceStack {
   func place(_ p: SIMD2<Double>, from surface: MetalTextSurface, glide: ScrollGlide? = nil) {
     let index = indexBySurface[ObjectIdentifier(surface)]
     let top = index.map { geometry.top($0) } ?? 0
-    var target: GlideTarget?
     if let glide, let index {
-      target = GlideTarget(id: sections[index].id, offset: p.y, glide: glide, committedY: top + p.y)
+      placeGlide(PendingGlide(x: p.x, id: sections[index].id, offset: p.y, glide: glide))
+    } else {
+      placePosition(SIMD2(p.x, p.y + top))
     }
-    placePosition(SIMD2(p.x, p.y + top), toward: target)
   }
 
-  /// 出す前の置いた位置を、縦に `dy` ずらす（置いた後に、宛先の区画の基準面の見えている先頭の所が縦の並びの変化で
-  /// 動いた）。なめらかな送りの未 flush 目的地は `shiftGlideOffset` と `resolvePendingGlide` が追従するため触らない。
+  /// 出す前の一瞬の置いた位置を、縦に `dy` ずらす（置いた後に、宛先の区画の基準面の見えている先頭の所が縦の並びの変化で
+  /// 動いた）。
   func shiftPendingPosition(
     by dy: Double, from surface: MetalTextSurface, beforeHeight: Double
   ) {
-    guard pendingGlide == nil, let y = pendingPosition?.y,
+    guard case .instant(var position) = pendingPosition,
       let index = indexBySurface[ObjectIdentifier(surface)],
       sections[index].anchorSurface === surface
     else { return }
     let top = geometry.top(index)
-    guard y >= top, index == sections.count - 1 || y < top + sections[index].band + beforeHeight
+    guard position.y >= top,
+      index == sections.count - 1 || position.y < top + sections[index].band + beforeHeight
     else { return }
-    pendingPosition?.y += dy
+    position.y += dy
+    pendingPosition = .instant(position)
   }
 
   /// 載っている面 `surface` の縦の並びが変わった——なめらかな送りの目的地がこの面の区画の内部（`offset > 0`）にあり、
@@ -159,9 +196,9 @@ extension MetalSurfaceStack {
       sections[index].anchorSurface === surface
     else { return }
     let id = sections[index].id
-    if var pending = pendingGlide, pending.id == id, pending.offset > 0 {
+    if case .glide(var pending) = pendingPosition, pending.id == id, pending.offset > 0 {
       pending.offset = max(0, pending.offset + shift(pending.offset))
-      pendingGlide = pending
+      pendingPosition = .glide(pending)
     }
     if var target = glideTarget, target.id == id, target.offset > 0 {
       target.offset = max(0, target.offset + shift(target.offset))
@@ -173,7 +210,7 @@ extension MetalSurfaceStack {
   var shownPosition: SIMD2<Double> {
     let t = CACurrentMediaTime()
     return place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: limits(), place: pendingPosition
+      at: t, shift: anchorShift(at: t), limits: limits(), place: resolvedPendingPosition
     ).position
   }
 

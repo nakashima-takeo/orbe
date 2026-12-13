@@ -152,6 +152,16 @@ extension ScrollPhysicsTests {
   func testStopGlideHaltsOnlyAGlidingMotion() {
     var p = resting(at: 100)
     XCTAssertFalse(p.stopGlide(at: 1.0), "待機中は false")
+
+    var returning = resting(at: 0)
+    _ = returning.apply(
+      ScrollInput(timestamp: 1.0, delta: SIMD2(0, 100), precise: true, phase: .began))
+    _ = returning.apply(
+      ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .ended))
+    XCTAssertTrue(returning.isReturning, "前提: 端への戻り中")
+    XCTAssertFalse(returning.stopGlide(at: 1.15), "端への戻り中は false")
+    XCTAssertTrue(returning.isReturning, "端への戻りは続く")
+
     p.glide(to: SIMD2(0, 300), glide, at: 1.0)
     let mid = p.shown(at: 1.1).y
     XCTAssertTrue(p.stopGlide(at: 1.1))
@@ -159,8 +169,8 @@ extension ScrollPhysicsTests {
     XCTAssertEqual(p.shown(at: 1.5).y, mid, accuracy: 1e-9, "止めた時刻の位置に留まる")
   }
 
-  /// `placeX(_:at:)` は送っている途中でも横の範囲に収め、仮想時刻 `at:` で非 gliding 中の縦位置を保つ。
-  func testPlaceXClampsDuringGlideAndUsesTheSuppliedTime() {
+  /// `placeX(_:at:)` は送っている途中でも横の範囲に収め、端への戻り中は戻りを打ち切って端へ収めつつ横を範囲内に置く。
+  func testPlaceXClampsDuringGlideAndCancelsReturning() {
     var p = resting(at: 100)
     p.glide(to: SIMD2(0, 300), glide, at: 1.0)
     p.placeX(99_999, at: 1.05)
@@ -174,8 +184,8 @@ extension ScrollPhysicsTests {
     _ = returning.apply(
       ScrollInput(timestamp: 1.1, delta: .zero, precise: true, phase: .ended))
     XCTAssertTrue(returning.isReturning)
-    let expectedY = max(0, returning.shown(at: 1.15).y)
     returning.placeX(40, at: 1.15)
-    XCTAssertEqual(returning.shown(at: 2.0), SIMD2(40, expectedY), "渡した仮想時刻の位置を使う")
+    XCTAssertFalse(returning.isReturning, "端への戻りを打ち切る")
+    XCTAssertEqual(returning.shown(at: 2.0), SIMD2(40, 0), "端へ収めつつ横を範囲内に置く")
   }
 }

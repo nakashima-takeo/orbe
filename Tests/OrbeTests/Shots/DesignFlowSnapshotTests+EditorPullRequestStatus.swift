@@ -108,7 +108,7 @@ extension DesignFlowSnapshotTests {
           let zone = comments.zone(thread: thread)
         else { return false }
         return zone.isHighlighted && comments.revealRequest == nil && !zone.isTypesetting
-          && stack.pendingGlide == nil && !stack.place.scroll.isGliding(at: CACurrentMediaTime())
+          && !stack.hasPendingGlide && !stack.place.scroll.isGliding(at: CACurrentMediaTime())
           && scene.isDiffReady
       }, "スレッドの組版となめらか送りが完了して強調される")
     (scene.pane.diffList?.stack as? MetalSurfaceStack)?.place.flush()

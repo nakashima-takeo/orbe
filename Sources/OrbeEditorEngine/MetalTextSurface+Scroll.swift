@@ -105,7 +105,8 @@ extension MetalTextSurface {
     var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
     let stopsGlide =
       transaction.glide == nil
-      && (place?.scroll.isGliding(at: CACurrentMediaTime()) == true || stack?.pendingGlide != nil)
+      && (place?.scroll.isGliding(at: CACurrentMediaTime()) == true
+        || stack?.hasPendingGlide == true)
     let lineHeight = Double(config.lineHeight)
     let policy: TextReveal
     switch transaction.reveal {

@@ -134,6 +134,7 @@ extension MetalSurfaceStack {
           PlacingArrangement(
             drawsOverview: overview == .document, inset: CGFloat(section.band), isPaired: paired))
         resize(surface, force: added)
+        if added, overview == .document { place.syncOverviewReduceMotion() }
       }
       guard case .pair(let left, let right) = section.body, let pair = section.pairKey,
         !before.pairs.contains(pair)

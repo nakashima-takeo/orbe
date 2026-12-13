@@ -39,6 +39,11 @@ struct LimitsUpdate: Equatable, Sendable {
     limits.cell = cell
     limits.wraps = wraps
   }
+
+  /// 縦の位置 `y` をこの範囲（`0...max(0, lastTop)`）へ収める。
+  func clampY(_ y: Double) -> Double {
+    min(max(0, y), max(0, lastTop))
+  }
 }
 
 /// 出す 1 か所と、出すきっかけ。置き場が描画スレッドへ出す道はここだけで（並びに載っていない面は、面の材料の箱へ直に
@@ -81,14 +86,18 @@ extension SurfacePlace {
       }
       return
     }
-    stack.resolvePendingGlide()
     stack.paintHeaders(at: stack.shownPosition.y)
-    let shift = stack.anchorShift(at: now)
-    let retargetY = stack.retargetGlide(shift: shift, at: now)
-    let placed = stack.pendingPosition
-    let glide = stack.pendingGlide?.glide
     // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
     let limits = stack.limits()
+    let shift = stack.anchorShift(at: now)
+    let retargetY = stack.retargetGlide(shift: shift, limits: limits, at: now)
+    let placed = stack.resolvedPendingPosition
+    let glide: ScrollGlide? =
+      if case .glide(let pending) = stack.pendingPosition, placed != nil {
+        pending.glide
+      } else {
+        nil
+      }
     let reshaped = limits != stack.committedLimits
     let write = stack.didFlush(limits: limits)
     // `paintHeaders` が近くから外れた見出しを破棄する際に選択解除で `keySurface` の出す前の状態と `flushLater()` を起こし
@@ -177,11 +186,12 @@ extension MetalTextSurface {
     return leadsPair ? [self, partner] : [partner, self]
   }
 
-  /// main から見た今の位置と範囲（→ `SurfacePlace.scrollState(of:at:)`。載っていなければ原点と空の範囲）。
-  func scrollState(at t: Double = CACurrentMediaTime()) -> (
+  /// main から見た今の位置と範囲（→ `SurfacePlace.scrollState(of:at:applyingPendingPlace:)`。載っていなければ原点と空の範囲）。
+  func scrollState(at t: Double = CACurrentMediaTime(), applyingPendingPlace: Bool = true) -> (
     position: SIMD2<Double>, limits: ScrollPhysics.Limits
   ) {
-    place?.scrollState(of: self, at: t) ?? (.zero, ScrollPhysics.Limits())
+    place?.scrollState(of: self, at: t, applyingPendingPlace: applyingPendingPlace)
+      ?? (.zero, ScrollPhysics.Limits())
   }
 }
 
