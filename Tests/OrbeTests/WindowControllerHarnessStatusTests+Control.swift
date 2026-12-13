@@ -95,7 +95,7 @@ extension WindowControllerHarnessStatusTests {
   }
 
   /// 複数問い合わせの `waiting → waiting` 繰り上がり時に、`requestFocusInquiry(preferredSessionId:)` の
-  /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否と `pendingFocusInquirySessionId` 掃除を検証する。
+  /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否を検証する。
   func testWaitingRolloverClearsResolvedPendingInquiryAndFocusFallsBackToHead() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -142,7 +142,6 @@ extension WindowControllerHarnessStatusTests {
           && body.projectedStatus?.inquirySessionId == nextInquiry.sessionId
       },
       "先頭解消で次問い合わせへ繰り上がり")
-    XCTAssertNil(body.pendingFocusInquirySessionId)
 
     // 解消済み行は最新先頭へフォールバックし、閉鎖済みタブでは保留もトークン発行も行わない。
     wc.focusAttentionRow(staleRow)

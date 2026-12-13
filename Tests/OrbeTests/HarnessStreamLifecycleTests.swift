@@ -23,7 +23,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
   }
 
   /// `WindowController.wireHarnessBody` で実ストリーム UI を結線したハーネスタブを閉じると、
-  /// 4 フックとスナップショットが解除され、所有チェーン全体が循環せず `deinit` 解放されて `tab_closed` が届く。
+  /// 4 フックが解除され、所有チェーン全体が循環せず `deinit` 解放されて `tab_closed` が届く。
   func testWiredHarnessTabCloseDeinitializesOwnershipChainAndEmitsTabClosed() throws {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
@@ -114,6 +114,10 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       "pendingFirstInput の自動送信に伴う .entriesAppended は .bodyChanged の後に届く")
 
     recorder.events.removeAll()
+    body.syncConversationTitle("タイトル更新")
+    XCTAssertTrue(recorder.events.isEmpty, "conversationTitle 変更だけでは .bodyChanged を発火しない")
+
+    recorder.events.removeAll()
     body.detachForClose()
     XCTAssertTrue(recorder.events.isEmpty, "detachForClose は先頭で onChange を解除するため通知しない")
     XCTAssertNil(body.onChange)
@@ -190,7 +194,6 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertNil(body.onFocusInquiry, "閉鎖時に onFocusInquiry が解除される")
     XCTAssertNil(host.onHarnessKeyEquivalent, "閉鎖時にキー等価フックが解除される")
     XCTAssertNil(host.onHarnessKeyDown, "閉鎖時に局所キーフックが解除される")
-    XCTAssertNil(body.lastFatalSnapshot, "閉鎖時に致命スナップショットが解放される")
   }
 
   func makeMinimalSavedConversation(id: UUID, cwd: String) -> HarnessSavedConversation {

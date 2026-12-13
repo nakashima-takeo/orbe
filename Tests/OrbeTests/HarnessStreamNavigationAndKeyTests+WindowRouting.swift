@@ -249,7 +249,7 @@ extension HarnessStreamNavigationAndKeyTests {
   }
 }
 
-private final class OffscreenOrbeWindowFake: OrbeWindowFake {
+final class OffscreenOrbeWindowFake: OrbeWindowFake {
   override var canBecomeKey: Bool { false }
 }
 

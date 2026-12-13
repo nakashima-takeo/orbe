@@ -163,9 +163,26 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, true])
     XCTAssertEqual(model.breadcrumbs.last?.isSuspended, true, "切断済みの孫は休止表示になる")
 
+    // 閲覧中セッション s6 が消滅した .sessionsChanged で親 s1 へ復帰し、進行中出力・カーソル・スクロール要求も更新する。
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe",
+      sessions: model.sessions.filter { $0.id != "s6" },
+      entriesBySession: model.previewSource?.entriesBySession ?? [:],
+      pendingBySession: ["s1": [.message(text: "親の進行中出力")]],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:]
+    )
+    model.scrollTracker(for: "s1").lastJumpedTurnIndex = 0
+    model.requestScroll(to: "stale-anchor", anchor: .top, animated: true, in: "s1")
     model.sessions = model.sessions.filter { $0.id != "s6" }
-    model.resetInspectedSessionIfMissing()
+    model.handleBodyChange(.hubEvent(.sessionsChanged))
     XCTAssertNil(model.inspectedSessionId, "閲覧中セッション消滅時は親 s1 へ戻る")
+    XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "親復帰時にターンカーソルをクリアする")
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "親復帰時に旧スクロール要求をクリアする")
+    if case .assistantMessage(let blocks)? = model.displayedPendingItems.first?.kind {
+      XCTAssertEqual(blocks.first?.text.string, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")
+    } else {
+      XCTFail("親復帰後に親 s1 の進行中出力が表示されるべき")
+    }
 
     try verifyPendingFocusInquiryConsumedOnModelInit()
   }

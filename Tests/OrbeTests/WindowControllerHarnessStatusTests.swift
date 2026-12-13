@@ -82,7 +82,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
   }
 
   /// 複数問い合わせ時も全表示面が「1 タブ = 1 件」で一致し、通知音・emit は初回エッジのみ、
-  /// `focusAttentionRow` で対象タブへ移動し `pendingFocusInquirySessionId` / `onFocusInquiry` へ届く。
+  /// `focusAttentionRow` で対象タブへ移動し `onFocusInquiry` 経由でストリームモデルへ即届く。
   func testMultipleInquiriesAggregateAsOneTabAcrossSurfacesAndFocusRoutesToInquiry() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(

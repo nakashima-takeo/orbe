@@ -40,9 +40,21 @@ extension HarnessStreamLifecycleTests {
 
     XCTAssertEqual(fatalBodyChangeCount, 1, ".fatal 遷移は .bodyChanged を 1 回に集約する")
     try assertFatalSnapshotAndStreamBanner(body: body, model: model, expectedCwd: cwd)
+    let capturedSnapshot = try XCTUnwrap(body.lastFatalSnapshot)
 
     body.applySavedConversation(makeMinimalSavedConversation(id: convId, cwd: cwd))
     XCTAssertNil(body.lastFatalSnapshot, "applySavedConversation でスナップショットが解放される")
+
+    // .failed → .fresh / .unavailable 遷移でもスナップショットが自動解放される。
+    body.binding = .failed("retry-fresh", snapshot: capturedSnapshot)
+    XCTAssertNotNil(body.lastFatalSnapshot)
+    body.binding = .fresh()
+    XCTAssertNil(body.lastFatalSnapshot, ".failed → .fresh 遷移でスナップショットが解放される")
+
+    body.binding = .failed("retry-unavail", snapshot: capturedSnapshot)
+    XCTAssertNotNil(body.lastFatalSnapshot)
+    body.binding = .unavailable(.corruptConversation)
+    XCTAssertNil(body.lastFatalSnapshot, ".failed → .unavailable 遷移でスナップショットが解放される")
 
     let hub2 = try Support.awaitMain {
       try await registry.waitForStoppingIfNeeded(conversationId: convId.uuidString)
@@ -61,6 +73,13 @@ extension HarnessStreamLifecycleTests {
     }
     body.attachHub(hub3)
     XCTAssertNil(body.lastFatalSnapshot, "attachHub による再接続成功でスナップショットが解放される")
+
+    // 非 nil の lastFatalSnapshot を持った状態で detachForClose() を呼ぶと確実に解放される。
+    body.binding = .failed("close-with-snap", snapshot: capturedSnapshot)
+    XCTAssertNotNil(body.lastFatalSnapshot, "前提: 閉鎖直前に非 nil のスナップショットを保持している")
+    body.detachForClose()
+    XCTAssertNil(body.lastFatalSnapshot, "detachForClose で非 nil スナップショットが解放される")
+    XCTAssertNil(model.liveHub, "閉鎖済みタブの liveHub は nil")
   }
 
   /// `HarnessBoundedCache` は上限で最古挿入キーを追い出し、`pendingChanged` の大量ストリーミングでも
@@ -69,6 +88,11 @@ extension HarnessStreamLifecycleTests {
     assertBoundedCacheFIFOEviction()
 
     let committedText = "確定済みの **Markdown** 本文です。"
+    let committedDiffKey = HarnessDiffCacheKey(oldText: "old-a\n", newText: "new-a\n")
+    let committedTool = HarnessEntry.tool(
+      HarnessToolEntry(
+        id: "t-c", title: "A.swift", kind: "edit", status: .completed,
+        content: [.diff(path: "A.swift", oldText: "old-a\n", newText: "new-a\n")], output: ""))
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -80,21 +104,37 @@ extension HarnessStreamLifecycleTests {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
       sessions: sessions,
-      entriesBySession: ["s1": [.message(text: committedText)]],
+      entriesBySession: ["s1": [.message(text: committedText), committedTool]],
       pendingBySession: ["s1": [.message(text: "streaming-0")]]
     )
     let committedBefore = model.displayedCommittedItems
 
     for step in 1...270 {
+      let pendingDiffTool = HarnessPendingEntry.tool(
+        HarnessToolEntry(
+          id: "t-p", title: "P.swift", kind: "edit", status: .inProgress,
+          content: [.diff(path: "P.swift", oldText: "p0\n", newText: "p\(step)\n")], output: ""))
       model.previewSource = HarnessStreamModel.PreviewSource(
         screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: sessions,
         entriesBySession: ["s1": [.message(text: "差し替え本文（pendingChanged では未参照）")]],
-        pendingBySession: ["s1": [.message(text: "streaming-\(step)")]],
+        pendingBySession: ["s1": [.message(text: "streaming-\(step)"), pendingDiffTool]],
         activeGroupsByParent: [:], inquiries: [], waitsBySession: [:]
       )
       model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
     }
 
+    assertPendingStreamingDidNotPolluteCommittedCaches(
+      model: model, sessions: sessions, committedBefore: committedBefore,
+      committedText: committedText, committedDiffKey: committedDiffKey)
+  }
+
+  private func assertPendingStreamingDidNotPolluteCommittedCaches(
+    model: HarnessStreamModel,
+    sessions: [HarnessStreamSessionSummary],
+    committedBefore: [HarnessStreamItem],
+    committedText: String,
+    committedDiffKey: HarnessDiffCacheKey
+  ) {
     XCTAssertEqual(model.displayedCommittedItems, committedBefore, "pendingChanged では確定列を再投影しない")
     guard case .assistantMessage(let pendingBlocks)? = model.displayedPendingItems.first?.kind
     else {
@@ -102,13 +142,21 @@ extension HarnessStreamLifecycleTests {
     }
     XCTAssertEqual(pendingBlocks.first?.text.string, "streaming-270")
 
-    var rebuiltCommitted = false
+    var rebuiltCommittedMd = false
     _ = model.committedMarkdownCache.value(for: committedText) {
-      rebuiltCommitted = true
+      rebuiltCommittedMd = true
       return []
     }
     XCTAssertFalse(
-      rebuiltCommitted, "上限 256 を超えるストリーミングチャンクでも確定 Markdown キャッシュが追い出されない")
+      rebuiltCommittedMd, "上限 256 を超えるストリーミングチャンクでも確定 Markdown キャッシュが追い出されない")
+
+    var rebuiltCommittedDiff = false
+    _ = model.committedDiffCache.value(for: committedDiffKey) {
+      rebuiltCommittedDiff = true
+      return .empty
+    }
+    XCTAssertFalse(
+      rebuiltCommittedDiff, "上限 128 を超える進行中 .tool(.diff) でも確定 diff キャッシュが汚染されない")
 
     let pendingSnapshot = model.displayedPendingItems
     model.previewSource = HarnessStreamModel.PreviewSource(
@@ -122,6 +170,58 @@ extension HarnessStreamLifecycleTests {
       .hubEvent(.entriesAppended(sessionId: "s2", entries: [.message(text: "child")])))
     XCTAssertEqual(model.displayedCommittedItems, committedBefore, "他セッションの追記で確定列を変えない")
     XCTAssertEqual(model.displayedPendingItems, pendingSnapshot, "他セッションの進行中更新で進行中列を変えない")
+  }
+
+  /// 表示中セッションの確定 diff が 128 件超、確定 Markdown が 256 件超に達しても
+  /// 現セッション再利用テーブルにより O(1) ヒットを維持し FIFO キャッシュのスラッシングを起こさない。
+  func testCurrentSessionReusePreventsCacheThrashingBeyondBoundedLimits() {
+    let sessions = [
+      HarnessStreamSessionSummary(
+        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        model: "claude-opus-4-6", state: .working, isConnected: true),
+      HarnessStreamSessionSummary(
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+        model: "gpt-5.4-codex", state: .idle, isConnected: true),
+    ]
+    let diffEntries: [HarnessEntry] = (0..<135).map { idx in
+      .tool(
+        HarnessToolEntry(
+          id: "d-\(idx)", title: "f\(idx).swift", kind: "edit", status: .completed,
+          content: [.diff(path: "f\(idx).swift", oldText: "o\(idx)\n", newText: "n\(idx)\n")],
+          output: ""))
+    }
+    let mdEntries: [HarnessEntry] = (0..<265).map { idx in .message(text: "msg-\(idx)") }
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: sessions,
+      entriesBySession: ["s1": diffEntries + mdEntries, "s2": []]
+    )
+    XCTAssertEqual(model.currentSessionDiffReuse.count, 135)
+    XCTAssertEqual(model.currentSessionMarkdownReuse.count, 265)
+
+    // 境界キャッシュへカナリアを挿入し、再投影で先頭要素が境界キャッシュを追い出さないことを検証する。
+    let diffCanary = HarnessDiffCacheKey(oldText: "canary-old", newText: "canary-new")
+    _ = model.committedDiffCache.value(for: diffCanary) { .empty }
+    _ = model.committedMarkdownCache.value(for: "canary-md") { [] }
+
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+
+    var diffCanaryEvicted = false
+    _ = model.committedDiffCache.value(for: diffCanary) {
+      diffCanaryEvicted = true
+      return .empty
+    }
+    var mdCanaryEvicted = false
+    _ = model.committedMarkdownCache.value(for: "canary-md") {
+      mdCanaryEvicted = true
+      return []
+    }
+    XCTAssertFalse(diffCanaryEvicted, "129 件超の diff 再投影でも現セッション再利用が効き FIFO スラッシングしない")
+    XCTAssertFalse(mdCanaryEvicted, "257 件超の Markdown 再投影でも現セッション再利用が効き FIFO スラッシングしない")
+
+    model.inspectSession("s2")
+    XCTAssertTrue(model.currentSessionDiffReuse.isEmpty, "セッション切替で再利用テーブルを解放する")
+    XCTAssertTrue(model.currentSessionMarkdownReuse.isEmpty)
   }
 
   // MARK: - Helpers

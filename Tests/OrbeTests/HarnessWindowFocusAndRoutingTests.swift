@@ -64,7 +64,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     try verifyTabAndBacktabSingleGateCycling(
       window: window, stream: stream, views: views)
     verifyIMECompositionProtectsAllSingleGateKeys(
-      window: window, stream: stream, composer: views.composer)
+      window: window, stream: stream, hub: hub, composer: views.composer)
   }
 
   /// 接続完了（`.fresh` → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
@@ -78,27 +78,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. オーバーレイ表示中の接続完了は焦点を奪わない。
-    let tab1 = try openUnconnectedHarnessTab(in: wc, dir: dir)
-    let body1 = try XCTUnwrap(tab1.harnessBody)
-    let stream1 = try XCTUnwrap(body1.hostView.streamModel)
-    flush(window)
-    wc.showHelp()
-    XCTAssertFalse(body1.hostView.ownsKeyRouting)
-    let hub1 = try Support.awaitMain {
-      try await wc.harnessHubRegistry.openNew(
-        Support.makeOptions(
-          conversationId: body1.conversationId.uuidString, cwd: dir,
-          workspaceId: wc.current.id, workspaceRootPath: dir,
-          store: wc.harnessConversationStore))
-    }
-    body1.attachHub(hub1)
-    flush(window)
-    XCTAssertFalse(
-      window.firstResponder === stream1.focusCoordinator.composerTextView,
-      "オーバーレイ表示中の接続完了では入力欄へ焦点を奪わない")
-    wc.dismissHelp()
-    flush(window)
+    try verifyLiveLandingBlockedDuringOverlayAndRightSheet(wc: wc, window: window, dir: dir)
 
     // 2. 前面＋hostView 焦点中の接続完了は入力欄へ自動着地する。
     let tab2 = try openUnconnectedHarnessTab(in: wc, dir: dir)
@@ -132,6 +112,69 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     body2.detachForClose()
     XCTAssertNil(body2.hostView.focusTarget, "閉鎖時に focusTarget を解放する")
     XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
+  }
+
+  private func verifyLiveLandingBlockedDuringOverlayAndRightSheet(
+    wc: WindowController,
+    window: OrbeWindowFake,
+    dir: String
+  ) throws {
+    // 1. オーバーレイ表示中の接続完了は遅延着地発火後も焦点を奪わない。
+    let tab1 = try openUnconnectedHarnessTab(in: wc, dir: dir)
+    let body1 = try XCTUnwrap(tab1.harnessBody)
+    let stream1 = try XCTUnwrap(body1.hostView.streamModel)
+    flush(window)
+    wc.showHelp()
+    XCTAssertFalse(body1.hostView.ownsKeyRouting)
+    let hub1 = try Support.awaitMain {
+      try await wc.harnessHubRegistry.openNew(
+        Support.makeOptions(
+          conversationId: body1.conversationId.uuidString, cwd: dir,
+          workspaceId: wc.current.id, workspaceRootPath: dir,
+          store: wc.harnessConversationStore))
+    }
+    body1.attachHub(hub1)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream1.focusCoordinator.composerTextView?.window != nil
+      },
+      timeout: Support.timeout, "オーバーレイ背後の composer がマウントされる")
+    nextTurn()
+    XCTAssertFalse(
+      window.firstResponder === stream1.focusCoordinator.composerTextView,
+      "オーバーレイ表示中の接続完了では遅延マウント着地後も入力欄へ焦点を奪わない")
+    wc.dismissHelp()
+    flush(window)
+
+    // 1b. 右シートブラウザ焦点中の接続完了も遅延マウント着地後に焦点を奪わない。
+    let tabSheet = try openUnconnectedHarnessTab(in: wc, dir: dir)
+    let bodySheet = try XCTUnwrap(tabSheet.harnessBody)
+    let streamSheet = try XCTUnwrap(bodySheet.hostView.streamModel)
+    flush(window)
+    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
+    XCTAssertFalse(bodySheet.hostView.focusIsInside, "前提: 右シートブラウザへ焦点がある")
+    let hubSheet = try Support.awaitMain {
+      try await wc.harnessHubRegistry.openNew(
+        Support.makeOptions(
+          conversationId: bodySheet.conversationId.uuidString, cwd: dir,
+          workspaceId: wc.current.id, workspaceRootPath: dir,
+          store: wc.harnessConversationStore))
+    }
+    bodySheet.attachHub(hubSheet)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return streamSheet.focusCoordinator.composerTextView?.window != nil
+      },
+      timeout: Support.timeout, "右シート焦点中の composer がマウントされる")
+    nextTurn()
+    XCTAssertFalse(
+      window.firstResponder === streamSheet.focusCoordinator.composerTextView,
+      "右シートブラウザ焦点中の接続完了では入力欄へ焦点を奪わない")
+    XCTAssertTrue(wc.browserWasFocused)
+    wc.setBrowserMode(.closed, animated: false)
+    flush(window)
   }
 
   // MARK: - Shared Helpers
@@ -288,17 +331,17 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.composer.draft, "/model ")
     XCTAssertTrue(window.firstResponder === views.composer)
     stream.composer.updateDraftFromUser("")
+    flush(window)
   }
 
   private func verifyIMECompositionProtectsAllSingleGateKeys(
     window: OrbeWindowFake,
     stream: HarnessStreamModel,
+    hub: HarnessHub,
     composer: MessageTextView
   ) {
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     window.makeFirstResponder(composer)
-    stream.composer.updateDraftFromUser("/")
-    XCTAssertTrue(stream.composer.isSlashPopupOpen)
 
     let mark = {
       composer.setMarkedText(
@@ -311,11 +354,9 @@ extension HarnessWindowFocusAndRoutingTests {
     let scrollBefore = stream.sessionStates["s1"]?.scrollRequest
 
     for event in [
-      NSEvent.key("\u{1b}", []),
       NSEvent.key("\t", []),
       NSEvent.key(down, .option),
       NSEvent.key("o", .control),
-      NSEvent.key("c", .control),
     ] {
       mark()
       deliverKeyDown(event, to: window)
@@ -325,7 +366,32 @@ extension HarnessWindowFocusAndRoutingTests {
       XCTAssertEqual(
         stream.sessionStates["s1"]?.scrollRequest, scrollBefore, "変換中は ⌥↓ を誤発火させない")
     }
+
+    // Esc・⌃C はドック非展開かつ稼働中ターン（非変換なら発火する条件）で IME 保護を検証する。
+    _ = hub.interrupt()
+    pumpMain(until: { !hub.hasRunningTurn && stream.inquiries.isEmpty }, timeout: Support.timeout)
+    hub.submitHuman("!hang")
+    pumpMain(until: { hub.hasRunningTurn && stream.hasRunningTurn }, timeout: Support.timeout)
+    composer.string = ""
+    composer.setSelectedRange(NSRange(location: 0, length: 0))
+
+    mark()
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertFalse(stream.composer.isInterruptArmed, "変換中の Esc は中断アームしない")
+    XCTAssertTrue(hub.hasRunningTurn)
+
+    mark()
+    deliverKeyDown(NSEvent.key("c", .control), to: window)
+    XCTAssertTrue(hub.hasRunningTurn, "変換中の ⌃C は会話を中断しない")
+
+    // 対照: 非変換に戻すと同条件で Esc アームと ⌃C 即中断が発火する。
     composer.unmarkText()
+    composer.string = ""
+    composer.setSelectedRange(NSRange(location: 0, length: 0))
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertTrue(stream.composer.isInterruptArmed, "対照: 非変換の Esc は中断アームする")
+    deliverKeyDown(NSEvent.key("c", .control), to: window)
+    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "対照: 非変換の ⌃C は中断する")
     stream.composer.updateDraftFromUser("")
   }
 }
