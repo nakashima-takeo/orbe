@@ -44,14 +44,14 @@ extension EditorDiffListPullRequestTests {
 
   static func makeHostContent(
     number: Int, paths: [String], base: String, head: String,
-    state: GitHubItemSummary.State
+    state: GitHubItemSummary.State, viewed: Set<String> = []
   ) -> GitHubPullRequestContent {
     GitHubPullRequestContent(
       nodeID: "PR_\(number)", number: number, title: "PR #\(number)",
       url: "https://github.com/o/r/pull/\(number)", isDraft: false, state: state, body: "",
       author: "mio", baseRefName: "main", headRefName: "feat", baseCommit: base, headCommit: head,
       commitCount: 1, commits: [],
-      files: paths.map { .init(path: $0, change: .modified, isViewed: false) })
+      files: paths.map { .init(path: $0, change: .modified, isViewed: viewed.contains($0)) })
   }
 
   private func makeSwitchableSource(
@@ -126,10 +126,11 @@ private final class ActiveNumberBox {
   }
 
   func makeContentAt(
-    _ number: Int, _ paths: [String], _ commit: String, _ state: GitHubItemSummary.State
+    _ number: Int, _ paths: [String], _ commit: String, _ state: GitHubItemSummary.State,
+    viewed: Set<String> = []
   ) -> GitHubPullRequestContent {
     EditorDiffListPullRequestTests.makeHostContent(
-      number: number, paths: paths, base: base, head: commit, state: state)
+      number: number, paths: paths, base: base, head: commit, state: state, viewed: viewed)
   }
 
   func makeContentWithState(

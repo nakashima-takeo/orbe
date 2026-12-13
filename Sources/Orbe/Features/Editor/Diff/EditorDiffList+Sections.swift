@@ -22,7 +22,6 @@ extension EditorDiffList {
     }
     if batching == 0 {
       onChange?()
-      resumePendingRevealIfPresent()
     }
   }
 

@@ -137,52 +137,37 @@ extension EditorDiffListPullRequestTests {
   func testPendingRevealIsPrunedWhenAlignmentStopsOrPathIsAbsentAtMatchedHead() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
-    let pane = env.pane
-    env.tab.group.editor.selectScreen(.pullRequest)
-    pane.layoutSubtreeIfNeeded()
+    let (held, state) = try openPullRequestOverview(in: env)
+
+    let absentReviewThread = makeSampleThread(
+      id: "T_absent", path: "never.swift", comment: "C_absent")
+    env.gitHub1.review = .success(
+      GitHubPullRequestReview(
+        viewerIsAuthor: false, headCommit: env.head, pendingReview: nil,
+        threads: [absentReviewThread]))
+    state.reload()
     pumpMain(
-      until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },
-      "前提: PR #1 の概要一覧が出る")
-    let held = try XCTUnwrap(pane.diffList)
-    let state = try XCTUnwrap(pane.pullRequest.state)
-    pumpMain(until: { state.diffEnds?.head == env.head }, "前提: 旧版 H1 の両端が揃う")
+      until: { state.review?.threads.first?.id == "T_absent" },
+      "前提: review.threads に変更ファイル外パス T_absent が存在する")
+    XCTAssertEqual(
+      state.currentPlacement(of: absentReviewThread), .unplaceable,
+      "前提: 変更ファイル外のスレッドは currentPlacement == .unplaceable と確定している")
 
     let absentThread = PullRequestState.UnresolvedThread(
       thread: "T_absent", comment: "C_absent", path: "never.swift", lines: .at(.new, 1),
       author: "sora", firstLine: "一覧に無いファイル", createdAt: Date(timeIntervalSince1970: 0),
       isPlaceable: true)
-    pane.pullRequest.showThread(absentThread)
-    XCTAssertNil(pane.diff, "個別 diff へフォールバックしない")
-    XCTAssertIdentical(pane.diffList, held, "概要の一覧に留まる")
-    XCTAssertNil(held.pendingReveal, "版一致で変更ファイル外と確定しているため保留は即破棄される")
+    env.pane.pullRequest.showThread(absentThread)
+    XCTAssertNil(env.pane.diff, "個別 diff へフォールバックしない")
+    XCTAssertIdentical(env.pane.diffList, held, "概要の一覧に留まる")
+    XCTAssertNil(held.pendingReveal, "currentPlacement == .unplaceable 確定済みのため保留は即破棄される")
 
     let head3 = String(repeating: "3", count: 40)
-    let ghostThread = GitHubPullRequestReview.Thread(
-      id: "T_ghost", path: "ghost.swift", lines: .at(.new, 1), isResolved: false, canReply: true,
-      canResolve: true, canUnresolve: false,
-      comments: [
-        .init(
-          id: "C_ghost", author: "sora", body: "到達しないスレッド",
-          createdAt: Date(timeIntervalSince1970: 0), isPending: false)
-      ])
-    env.gitHub1.answersAtOnce = false
-    env.gitHub1.answersReviewAtOnce = false
-    env.gitHub1.review = .success(
-      GitHubPullRequestReview(
-        viewerIsAuthor: false, headCommit: head3, pendingReview: nil, threads: [ghostThread]))
-    state.reload()
-    pumpMain(
-      until: { !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty },
-      "前提: 再読込が始まる")
-    env.gitHub1.answerReview()
-    env.gitHub1.answerContent()
-    pumpMain(
-      until: {
-        state.review?.headCommit == head3 && !state.stoppedAligning
-          && !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty
-      }, "前提: head1 vs head3 で alignHeads が走る")
+    try startMismatchedAlignment(
+      in: env, state: state, head2: head3,
+      threads: [makeSampleThread(id: "T_ghost", path: "ghost.swift", comment: "C_ghost")])
     let ghost = try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_ghost" })
-    pane.pullRequest.showThread(ghost)
+    env.pane.pullRequest.showThread(ghost)
     XCTAssertEqual(held.pendingReveal?.key.path, "ghost.swift", "前提: alignHeads 中は保留される")
 
     env.gitHub1.answerReview()

@@ -151,8 +151,8 @@ extension EditorPaneView {
     syncPullRequestOverviewList(held.list, of: state)
   }
 
-  /// 概要の一覧 `list` を PR `state` の変更ファイルの列・並び順・確認済みへ同期させ、保留中の見せる頼みが無効と
-  /// 確定していれば破棄する。ファイル列と確認済みの元が前回と同じなら再同期を O(1) で省く。
+  /// 概要の一覧 `list` を PR `state` の変更ファイルの列・並び順・確認済みへ同期させ、無効になった保留中の見せる頼みを
+  /// 破棄してから、列に入った保留を再開する。ファイル列と確認済みの元が前回と同じなら再同期を O(1) で省く。
   func syncPullRequestOverviewList(_ list: EditorDiffList, of state: PullRequestState) {
     let filesChanged =
       trackedPullRequestOverview?.matchesFiles(
@@ -176,13 +176,21 @@ extension EditorPaneView {
         list: list, state: state, filesVersion: state.filesVersion, asTree: pullRequest.asTree,
         root: pullRequest.root, viewedVersion: state.viewedVersion)
     }
+    if pullRequest.state !== state || !state.isOpenPullRequest {
+      list.endReveal()
+    }
     prunePendingReveal(on: list, of: state)
+    list.resumePendingRevealIfPresent()
   }
 
-  /// 概要の一覧 `list` に保留中の見せる頼みが残っているとき、対象スレッドが置けないと確定した・揃える読みをやめた・
-  /// 両端を求められなかった・版が揃っているのに変更ファイルに含まれないパスであれば破棄する。
+  /// 概要の一覧 `list` に保留中の見せる頼みが残っているとき、PR が今の open な PR でなくなった・対象スレッドが置けないと
+  /// 確定した・揃える読みをやめた・両端を求められなかった・版が揃っているのに変更ファイルに含まれないパスであれば破棄する。
   private func prunePendingReveal(on list: EditorDiffList, of state: PullRequestState) {
     guard let pending = list.pendingReveal else { return }
+    guard pullRequest.state === state, state.isOpenPullRequest else {
+      list.endReveal()
+      return
+    }
     if state.stoppedAligning || state.boundsFailedForCurrentContent {
       list.endReveal()
       return
@@ -190,21 +198,21 @@ extension EditorPaneView {
     let headsMatched =
       state.content != nil && state.review != nil
       && state.content?.headCommit == state.review?.headCommit
-    if case .thread(let threadID, _, _) = pending.target {
+    switch pending.target {
+    case .thread(let threadID, _, _):
       if let thread = state.review?.threads.first(where: { $0.id == threadID }) {
         if state.currentPlacement(of: thread) == .unplaceable {
           list.endReveal()
-          return
         }
       } else if headsMatched {
         list.endReveal()
-        return
       }
-    }
-    if headsMatched, !state.isReading, !state.isReadingReview,
-      !state.changedFiles.contains(pending.key.path)
-    {
-      list.endReveal()
+    case .line:
+      if headsMatched, !state.isReading, !state.isReadingReview,
+        !state.changedFiles.contains(pending.key.path)
+      {
+        list.endReveal()
+      }
     }
   }
 

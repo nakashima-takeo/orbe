@@ -150,7 +150,9 @@ extension PrCommentLayer {
     }
     guard let request = revealRequest else { return nil }
     guard let thread = state.review?.threads.first(where: { $0.id == request.thread }) else {
-      if state.review?.headCommit == ends.head { return failReveal(deferring: deferringFail) }
+      if state.review?.headCommit == ends.head || state.stoppedAligning {
+        return failReveal(deferring: deferringFail)
+      }
       return nil
     }
     if state.placement(of: thread, shown: ends) == .unplaceable {

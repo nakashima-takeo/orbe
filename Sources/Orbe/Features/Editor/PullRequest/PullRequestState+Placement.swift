@@ -265,9 +265,7 @@ extension PullRequestState {
     let ends: PlacementEnds
     if let diffEnds {
       ends = .ready(diffEnds, isCurrent: true)
-    } else if case .failed(let at, _) = bounds,
-      at == content.map({ Ends(base: $0.baseCommit, head: $0.headCommit) })
-    {
+    } else if boundsFailedForCurrentContent {
       ends = .failed
     } else {
       ends = .unknown

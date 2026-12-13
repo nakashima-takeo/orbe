@@ -72,7 +72,8 @@ extension PrOverviewZoneTests {
     _ = f.zone.picture(width: 900)
     redraws = 0
     f.panel.isChecksOpen.toggle()
-    pumpMain(until: { redraws > 0 }, "観測再開後は状態変化で再び再描画する")
+    nextTurn()
+    XCTAssertEqual(redraws, 1, "観測再開後は状態変化で再び再描画する")
   }
 
   /// PR 概要の題にはデザインシステムの負の字間（`editorPrOverviewTitleTracking`）が適用される。
