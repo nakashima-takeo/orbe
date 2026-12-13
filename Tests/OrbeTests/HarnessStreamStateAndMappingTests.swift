@@ -205,15 +205,16 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(fatalBanner.tone, .danger)
     XCTAssertEqual(fatalBanner.primaryAction, .reconnect)
 
-    body.binding = .failed("ACP プロセスが異常終了しました。")
+    let fatalSnapshot = try XCTUnwrap(body.lastFatalSnapshot)
+    body.binding = .failed("ACP プロセスが異常終了しました。", snapshot: fatalSnapshot)
     guard case .stream(let prefixedBanner?) = model.screenMode else {
-      return XCTFail("スナップショット維持中はストリームのまま")
+      return XCTFail("スナップショット付き .failed はストリームのまま")
     }
     XCTAssertEqual(prefixedBanner.message, .raw("ACP プロセスが異常終了しました。"))
 
-    body.binding = .failed("exit 9")
+    body.binding = .failed("exit 9", snapshot: fatalSnapshot)
     guard case .stream(let rawBanner?) = model.screenMode else {
-      return XCTFail("スナップショット維持中はストリームのまま")
+      return XCTFail("スナップショット付き .failed はストリームのまま")
     }
     XCTAssertEqual(rawBanner.message, .formatString(.harnessBannerFatal, "exit 9"))
 

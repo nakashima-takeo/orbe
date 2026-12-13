@@ -44,7 +44,7 @@ import SwiftUI
   var windowIsMain = false
 
   /// 前面 overlay の種別と、その描画状態（@Observable モデル）。提示元が立て下げる。
-  /// タブ追加メニューのモデルだけは種別に結び、種別が `.tabAddMenu` を離れた時点で解放する（モデルがある＝メニューが前面）。
+  /// タブ追加メニュー（モデルがある＝メニューが前面）とハーネス補助パレットのモデルは種別に結び、それぞれの種別を離れた時点で解放する。
   var overlay: Overlay = .none {
     didSet {
       if overlay != .tabAddMenu { tabAddMenu = nil }

@@ -158,7 +158,7 @@ extension HarnessStreamModel {
         targetSessionId: isRoot ? nil : node.id,
         label: label,
         meta: meta,
-        isSuspended: isCurrent && !node.isConnected,
+        isSuspended: isCurrent && node.isSuspended,
         isCurrent: isCurrent
       )
     }

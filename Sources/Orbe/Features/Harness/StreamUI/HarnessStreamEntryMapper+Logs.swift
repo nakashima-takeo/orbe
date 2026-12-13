@@ -25,7 +25,7 @@ extension HarnessStreamEntryMapper {
     case .childDone:
       let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
       let note: HarnessDisplayText? = childId.flatMap { cid in
-        context.sessionsById[cid].flatMap { $0.isConnected ? nil : .key(.harnessLogNoteSuspended) }
+        context.sessionsById[cid].flatMap { $0.isSuspended ? .key(.harnessLogNoteSuspended) : nil }
       }
       return makeDeliveredLogPiece(
         id: id, item: item,
@@ -342,12 +342,9 @@ extension HarnessStreamEntryMapper {
   private static func childSuspendedNote(
     _ summary: HarnessStreamSessionSummary?
   ) -> HarnessDisplayText? {
-    guard let summary, !summary.isConnected else { return nil }
+    guard let summary, summary.isSuspended else { return nil }
     if summary.state == .done { return .key(.harnessLogNoteDoneSuspended) }
-    if summary.state != .working && summary.state != .connecting {
-      return .key(.harnessLogNoteSuspended)
-    }
-    return nil
+    return .key(.harnessLogNoteSuspended)
   }
 
   private static func matchedSessionId(

@@ -117,8 +117,7 @@ extension WindowController {
   ) -> HarnessModelPaletteModel.Snapshot {
     let root = hub.sessionSnapshot(id: "s1")
     let kind = root?.kind ?? hub.rootSession.kind
-    let choice =
-      hub.modelChoice(forSession: "s1") ?? harnessHubRegistry.cachedModelChoice(for: kind)
+    let choice = hub.modelChoice(forSession: "s1")
     return HarnessModelPaletteModel.Snapshot(
       kind: kind,
       currentModel: root?.model ?? choice?.currentValue,

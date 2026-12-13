@@ -6,13 +6,13 @@ import XCTest
 @testable import Orbe
 
 /// 実 `WindowController` + `AppShellModel.Overlay` 上での `model` / `sessions` パレット統合——
-/// レジストリキャッシュフォールバック、`.saved` パレット可否、モーダル保護、
+/// 親ライブ候補のみの表示契約、`.saved` パレット可否、モーダル保護、
 /// タブ／workspace／エディター遷移時の `dismissHarnessPalettesIfDetached()` 自動閉鎖、
 /// 非ライブ化時のライブ同期閉鎖、および閉鎖後の次 tick フォーカス返却を守る。
 extension HarnessPalettesTests {
-  /// レジストリキャッシュフォールバック・タブ/workspace/エディター離脱時の自動閉鎖・
+  /// 親ライブ候補未取得時の候補なし表示・タブ/workspace/エディター離脱時の自動閉鎖・
   /// モーダル保護・非ライブ化自動閉鎖・閉鎖後次 tick フォーカス返却を実 `WindowController` で検証する。
-  func testWindowControllerPalettesCacheFallbackDetachedDismissLiveSyncAndNextTickFocus() throws {
+  func testWindowControllerPalettesLiveChoiceOnlyDetachedDismissLiveSyncAndNextTickFocus() throws {
     let dirA = TestScratch.caseDir.appendingPathComponent("ws-a", isDirectory: true)
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-b", isDirectory: true)
     try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
@@ -36,14 +36,12 @@ extension HarnessPalettesTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. configOptions 空のアダプタでも harnessHubRegistry のキャッシュ候補へフォールバックする。
-    let cachedChoice = HarnessModelChoice(
-      configId: "model", currentValue: "cached-opus",
-      options: [
-        HarnessACPSelectOption(value: "cached-opus", name: "Cached Opus"),
-        HarnessACPSelectOption(value: "cached-sonnet", name: "Cached Sonnet"),
-      ])
-    wc.harnessHubRegistry.updateModelCache(kind: .claude, choice: cachedChoice)
+    // 1. レジストリに別会話のキャッシュがあっても、親接続の候補が空なら候補なしとして表示する。
+    wc.harnessHubRegistry.updateModelCache(
+      kind: .claude,
+      choice: HarnessModelChoice(
+        configId: "model", currentValue: "cached-opus",
+        options: [HarnessACPSelectOption(value: "cached-opus", name: "Cached Opus")]))
 
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_empty_config_options.py", body: Self.emptyConfigOptionsPython)
@@ -72,9 +70,11 @@ extension HarnessPalettesTests {
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
     let modelPalette = try XCTUnwrap(wc.model.harnessModelPalette)
-    XCTAssertEqual(
-      modelPalette.filteredOptions.map(\.value), ["cached-opus", "cached-sonnet"],
-      "親未取得時はレジストリキャッシュへフォールバックする")
+    XCTAssertTrue(
+      modelPalette.filteredOptions.isEmpty,
+      "親ライブ候補が未取得なら別会話キャッシュを候補に流用しない")
+    XCTAssertEqual(modelPalette.render.rows.count, 1)
+    XCTAssertFalse(modelPalette.render.rows[0].enabled)
 
     verifyDetachedAutoDismissAndModalGuard(wc: wc, window: window, tab: tab, stream: stream)
     try verifySavedTabPalettesAndNonLiveAutoDismiss(

@@ -38,11 +38,11 @@ struct HarnessSessionPaletteRowView: View {
       }
       Text(
         localization.string(
-          row.summary.isConnected ? .harnessSessionRunning : .harnessSessionSuspended)
+          row.summary.isSuspended ? .harnessSessionSuspended : .harnessSessionRunning)
       )
       .font(Font.theme.harnessMeta)
       .foregroundStyle(
-        row.summary.isConnected ? Color.theme.textSecondary : Color.theme.harnessTextSubtle
+        row.summary.isSuspended ? Color.theme.harnessTextSubtle : Color.theme.textSecondary
       )
       .fixedSize()
       if row.isCurrent {
@@ -60,7 +60,7 @@ struct HarnessSessionPaletteRowView: View {
   }
 
   private var modelLabel: String {
-    if let model = row.summary.model, !model.isEmpty {
+    if let model = HarnessTextSanitizer.sanitizeOptionalTitle(row.summary.model) {
       return "\(row.summary.kind.rawValue) · \(model)"
     }
     return row.summary.kind.rawValue
@@ -77,7 +77,7 @@ struct HarnessSessionPaletteRowView: View {
     case .done:
       StatusGlyphView(kind: .done, size: size)
     case .failed:
-      MarkGlyph(kind: .failure, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.danger)
+      MarkGlyph(kind: .failure, width: size, color: Color.theme.danger)
     case .idle, .cancelled:
       StatusGlyphView(kind: .idle, size: size)
     }

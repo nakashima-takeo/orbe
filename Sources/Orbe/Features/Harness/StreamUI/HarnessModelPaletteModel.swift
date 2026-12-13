@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// ハーネス親セッションのモデル切替パレット（`PaletteOverlay` / `PaletteCard` 基盤）。
-/// 現行候補キャッシュの絞り込み選択に専念し、排他ブロック時は理由案内＋行無効化、実行時拒否時はエラー行を表示する。
+/// 親セッションのライブ候補の絞り込み選択に専念し、排他ブロック時は理由案内＋行無効化、実行時拒否時はエラー行を表示する。
 @MainActor
 @Observable
 final class HarnessModelPaletteModel {
@@ -11,6 +11,26 @@ final class HarnessModelPaletteModel {
     let choice: HarnessModelChoice?
     let blocker: HarnessModelSwitchBlocker?
   }
+
+  private enum RowEntry {
+    case failure
+    case empty
+    case noMatch
+    case option(HarnessACPSelectOption)
+
+    var option: HarnessACPSelectOption? {
+      if case .option(let option) = self { return option }
+      return nil
+    }
+  }
+
+  private enum RebuildMode {
+    case initial
+    case queryChange
+    case preserveAnchor
+  }
+
+  private static let errorFallback = "モデルの切り替えに失敗しました。"
 
   let workspaceId: UUID
   let tabId: Int
@@ -24,8 +44,7 @@ final class HarnessModelPaletteModel {
   private var isSubmitting = false
   private(set) var lastError: String?
   private(set) var filteredOptions: [HarnessACPSelectOption] = []
-  private var optionRowStartIndex = 0
-  private var hasPlacedInitialSelection = false
+  private var rowEntries: [RowEntry] = []
 
   init(
     workspaceId: UUID,
@@ -58,7 +77,7 @@ final class HarnessModelPaletteModel {
       self.render.selected = index
       self.activate()
     }
-    render.onQueryChange = { [weak self] in self?.rebuild(preserveAnchor: true) }
+    render.onQueryChange = { [weak self] in self?.rebuild(mode: .queryChange) }
     render.onUp = { [weak self] in self?.render.move(-1) }
     render.onDown = { [weak self] in self?.render.move(1) }
     render.onJumpTop = { [weak self] in self?.render.jump(-1) }
@@ -66,36 +85,40 @@ final class HarnessModelPaletteModel {
     render.onActivate = { [weak self] in self?.activate() }
     render.onEscape = { [weak self] in self?.onDismiss?() }
 
-    rebuild(preserveAnchor: false)
+    rebuild(mode: .initial)
   }
 
   func focus() { render.focus() }
 
   func update(snapshot next: Snapshot) {
+    guard snapshot != next else { return }
     snapshot = next
     render.breadcrumb = "model · \(next.kind.rawValue)"
-    rebuild(preserveAnchor: true)
+    rebuild(mode: .preserveAnchor)
   }
 
   func setError(_ message: String?) {
-    lastError = message
-    rebuild(preserveAnchor: true)
+    if let message, !message.isEmpty {
+      lastError = HarnessTextSanitizer.sanitizeErrorMessage(message, fallback: Self.errorFallback)
+    } else {
+      lastError = nil
+    }
+    rebuild(mode: .preserveAnchor)
   }
 
   func activate() {
     guard !isSubmitting, snapshot.blocker == nil else { return }
-    let optionIndex = render.selected - optionRowStartIndex
-    guard filteredOptions.indices.contains(optionIndex) else { return }
-    let target = filteredOptions[optionIndex]
-    let current = snapshot.currentModel ?? snapshot.choice?.currentValue
-    if target.value == current {
+    guard rowEntries.indices.contains(render.selected),
+      let target = rowEntries[render.selected].option
+    else { return }
+    if target.value == snapshot.currentModel {
       onDismiss?()
       return
     }
     guard let submit = onSubmitModel else { return }
     isSubmitting = true
     lastError = nil
-    rebuild(preserveAnchor: true)
+    rebuild(mode: .preserveAnchor)
     Task { @MainActor [weak self] in
       let result = await submit(target.value)
       guard let self else { return }
@@ -104,14 +127,15 @@ final class HarnessModelPaletteModel {
       case .switched:
         self.onDismiss?()
       case .rejected(let reason):
-        self.lastError = reason
-        self.rebuild(preserveAnchor: true)
+        self.lastError = HarnessTextSanitizer.sanitizeErrorMessage(
+          reason, fallback: Self.errorFallback)
+        self.rebuild(mode: .preserveAnchor)
       }
     }
   }
 
-  private func rebuild(preserveAnchor: Bool) {
-    let anchorValue = currentSelectedOptionValue(if: preserveAnchor)
+  private func rebuild(mode: RebuildMode) {
+    let anchorValue = mode == .preserveAnchor ? currentSelectedOptionValue : nil
     let effectiveBlocker: HarnessModelSwitchBlocker? = isSubmitting ? .switching : snapshot.blocker
     render.caption = effectiveBlocker.map(blockerCaption(for:)) ?? ""
 
@@ -120,78 +144,98 @@ final class HarnessModelPaletteModel {
     filteredOptions = Self.filterOptions(allOptions, query: query)
 
     var rows: [PaletteModel.RowItem] = []
+    var entries: [RowEntry] = []
     if let err = lastError, !err.isEmpty {
       rows.append(.init(label: err, chevron: false, enabled: false, failure: true))
+      entries.append(.failure)
     }
-    optionRowStartIndex = rows.count
 
-    let activeModel = snapshot.currentModel ?? snapshot.choice?.currentValue
+    let activeModel = snapshot.currentModel
     if allOptions.isEmpty {
       rows.append(
         .init(
           label: localization.string(.harnessModelPaletteEmpty), chevron: false, enabled: false))
+      entries.append(.empty)
     } else if filteredOptions.isEmpty {
       rows.append(
         .init(
           label: localization.string(.harnessModelPaletteNoMatch), chevron: false, enabled: false))
+      entries.append(.noMatch)
     } else {
       for option in filteredOptions {
-        let isCurrent = option.value == activeModel
-        let prefix = isCurrent ? "● " : "  "
-        let detail = option.name != option.value ? option.value : nil
         rows.append(
-          .init(
-            label: prefix + option.name,
-            chevron: false,
-            enabled: effectiveBlocker == nil,
-            detail: detail
-          )
-        )
+          makeOptionRow(option, activeModel: activeModel, enabled: effectiveBlocker == nil))
+        entries.append(.option(option))
       }
     }
 
+    rowEntries = entries
     render.rows = rows
-    placeSelection(rows: rows, activeModel: activeModel, anchorValue: anchorValue)
+    placeSelection(mode: mode, activeModel: activeModel, anchorValue: anchorValue)
+  }
+
+  private func makeOptionRow(
+    _ option: HarnessACPSelectOption,
+    activeModel: String?,
+    enabled: Bool
+  ) -> PaletteModel.RowItem {
+    let prefix = option.value == activeModel ? "● " : "  "
+    let safeName = HarnessTextSanitizer.sanitizeOptionalTitle(option.name) ?? ""
+    let safeValue = HarnessTextSanitizer.sanitizeOptionalTitle(option.value)
+    let displayName = safeName.isEmpty ? (safeValue ?? "") : safeName
+    let detail = (safeValue != nil && safeValue != displayName) ? safeValue : nil
+    return PaletteModel.RowItem(
+      label: prefix + displayName,
+      chevron: false,
+      enabled: enabled,
+      detail: detail
+    )
   }
 
   private func placeSelection(
-    rows: [PaletteModel.RowItem],
+    mode: RebuildMode,
     activeModel: String?,
     anchorValue: String?
   ) {
-    if !hasPlacedInitialSelection {
-      hasPlacedInitialSelection = true
+    switch mode {
+    case .initial:
       if let activeModel,
-        let idx = filteredOptions.firstIndex(where: { $0.value == activeModel }),
-        rows.indices.contains(optionRowStartIndex + idx),
-        rows[optionRowStartIndex + idx].enabled
+        let idx = rowEntries.firstIndex(where: { $0.option?.value == activeModel })
       {
-        render.place(optionRowStartIndex + idx)
+        render.place(idx)
         return
       }
-      render.place(rows.firstIndex(where: \.enabled) ?? 0)
-      return
-    }
-    if let anchorValue,
-      let idx = filteredOptions.firstIndex(where: { $0.value == anchorValue }),
-      rows.indices.contains(optionRowStartIndex + idx),
-      rows[optionRowStartIndex + idx].enabled
-    {
-      render.restoreSelection(optionRowStartIndex + idx)
-      return
-    }
-    if let firstEnabled = rows.firstIndex(where: \.enabled) {
-      render.place(firstEnabled)
-    } else {
-      render.clampSelection()
+      render.place(firstOptionRowIndex ?? 0)
+    case .queryChange:
+      if let firstEnabled = render.rows.firstIndex(where: \.enabled) {
+        render.place(firstEnabled)
+      } else {
+        render.place(firstOptionRowIndex ?? 0)
+      }
+    case .preserveAnchor:
+      if let anchorValue,
+        let idx = rowEntries.firstIndex(where: { $0.option?.value == anchorValue })
+      {
+        render.restoreSelection(idx)
+        return
+      }
+      if let firstEnabled = render.rows.firstIndex(where: \.enabled) {
+        render.place(firstEnabled)
+      } else if let firstOption = firstOptionRowIndex {
+        render.place(firstOption)
+      } else {
+        render.clampSelection()
+      }
     }
   }
 
-  private func currentSelectedOptionValue(if enabled: Bool) -> String? {
-    guard enabled else { return nil }
-    let idx = render.selected - optionRowStartIndex
-    guard filteredOptions.indices.contains(idx) else { return nil }
-    return filteredOptions[idx].value
+  private var firstOptionRowIndex: Int? {
+    rowEntries.firstIndex { $0.option != nil }
+  }
+
+  private var currentSelectedOptionValue: String? {
+    guard rowEntries.indices.contains(render.selected) else { return nil }
+    return rowEntries[render.selected].option?.value
   }
 
   private func blockerCaption(for blocker: HarnessModelSwitchBlocker) -> String {

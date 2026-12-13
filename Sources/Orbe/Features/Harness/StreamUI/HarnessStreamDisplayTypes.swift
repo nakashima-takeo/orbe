@@ -45,6 +45,11 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let state: HarnessSessionState
   let isConnected: Bool
 
+  /// 実行プロセスが未接続かつ接続中・作業中以外の休止状態か。
+  var isSuspended: Bool {
+    !isConnected && state != .connecting && state != .working
+  }
+
   init(
     id: String,
     seq: Int,

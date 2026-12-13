@@ -26,6 +26,7 @@ final class HarnessSessionsPaletteModel {
   var onDismiss: (() -> Void)?
 
   private let localization: LocalizationStore
+  private var lastSnapshot: Snapshot?
 
   init(
     workspaceId: UUID,
@@ -70,6 +71,7 @@ final class HarnessSessionsPaletteModel {
   func focus() { render.focus() }
 
   func update(snapshot: Snapshot) {
+    guard lastSnapshot != snapshot else { return }
     apply(snapshot: snapshot, isInitial: false)
   }
 
@@ -127,6 +129,7 @@ final class HarnessSessionsPaletteModel {
   }
 
   private func apply(snapshot: Snapshot, isInitial: Bool) {
+    lastSnapshot = snapshot
     let anchorId =
       !isInitial && rows.indices.contains(render.selected) ? rows[render.selected].summary.id : nil
     rows = Self.buildRows(
@@ -145,7 +148,7 @@ final class HarnessSessionsPaletteModel {
           label: row.summary.id,
           chevron: false,
           enabled: true,
-          dimmed: !row.summary.isConnected,
+          dimmed: row.summary.isSuspended,
           customContent: AnyView(HarnessSessionPaletteRowView(row: row))
         )
       }

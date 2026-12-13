@@ -186,8 +186,6 @@ extension WindowController {
     model.settingsPalette = nil
     model.attentionPalette = nil
     model.closedAgentsPalette = nil
-    model.harnessModelPalette = nil
-    model.harnessSessionsPalette = nil
     model.help = nil
     focusSelection()
     // teardown 後の次 tick で focus を再確定する。overlay==.none のままなら選んでいるものへ、直後に別 overlay へ
