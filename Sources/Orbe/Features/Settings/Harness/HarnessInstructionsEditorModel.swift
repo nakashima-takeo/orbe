@@ -38,15 +38,19 @@ final class HarnessInstructionsEditorModel {
     case containsNul
   }
 
+  private struct LayerState {
+    var draft: String = ""
+    var saved: String?
+    var validationError: ValidationError?
+    var saveError: String?
+  }
+
   let context: HarnessSettingsContext
   let localization: LocalizationStore
 
   private(set) var activeLayer: Layer
-  private var drafts: [Layer: String] = [:]
-  private var savedValues: [Layer: String] = [:]
-  private var flushedDrafts: [Layer: String] = [:]
-  private(set) var validationErrors: [Layer: ValidationError] = [:]
-  private(set) var saveError: String?
+  private(set) var isConfigAvailable: Bool
+  private var states: [Layer: LayerState] = [:]
   private(set) var feedback: Feedback?
   var isFieldFocused = false
   private(set) var syncRevision = 0
@@ -63,6 +67,7 @@ final class HarnessInstructionsEditorModel {
     self.context = context
     self.localization = localization
     self.activeLayer = context.repositoryTarget?.gitCommonDir != nil ? .repository : .workspace
+    self.isConfigAvailable = context.configStore.isAvailable
     loadInitialValues()
   }
 
@@ -70,16 +75,18 @@ final class HarnessInstructionsEditorModel {
     cancelDebounce?()
   }
 
-  var isConfigAvailable: Bool { context.configStore.isAvailable }
-
   var canEditActiveLayer: Bool { canEdit(activeLayer) }
 
   var currentDraft: String {
-    get { drafts[activeLayer] ?? "" }
+    get { state(for: activeLayer).draft }
     set { updateDraft(newValue) }
   }
 
-  var activeValidationError: ValidationError? { validationErrors[activeLayer] }
+  var activeValidationError: ValidationError? { state(for: activeLayer).validationError }
+
+  var saveError: String? { state(for: activeLayer).saveError }
+
+  func saveError(for layer: Layer) -> String? { state(for: layer).saveError }
 
   var activeByteCount: Int { currentDraft.utf8.count }
 
@@ -89,7 +96,8 @@ final class HarnessInstructionsEditorModel {
   }
 
   var canClear: Bool {
-    canEditActiveLayer && (savedValues[activeLayer] != nil || !currentDraft.isEmpty)
+    let layerState = state(for: activeLayer)
+    return canEditActiveLayer && (layerState.saved != nil || !layerState.draft.isEmpty)
   }
 
   func canEdit(_ layer: Layer) -> Bool {
@@ -102,22 +110,23 @@ final class HarnessInstructionsEditorModel {
 
   func isDirty(for layer: Layer) -> Bool {
     guard canEdit(layer) else { return false }
-    if validationErrors[layer] != nil { return true }
-    return (drafts[layer] ?? "") != (flushedDrafts[layer] ?? "")
+    let layerState = state(for: layer)
+    if layerState.validationError != nil { return true }
+    return hasUnsavedChange(in: layerState)
   }
 
   func indicator(for layer: Layer) -> PaletteModel.SegmentIndicator {
     guard canEdit(layer) else { return .none }
     if isDirty(for: layer) { return .dirty }
-    return savedValues[layer] != nil ? .saved : .none
+    return state(for: layer).saved != nil ? .saved : .none
   }
 
   func selectLayer(_ layer: Layer) {
     guard layer != activeLayer else { return }
-    flushLayer(activeLayer, notifyUI: false)
     cancelPendingDebounce()
+    flushLayer(activeLayer, notifyUI: false)
+    syncConfigAvailability(notifyIfDegraded: false)
     activeLayer = layer
-    saveError = nil
     feedback = nil
     onRebuildNeeded(true)
   }
@@ -130,29 +139,50 @@ final class HarnessInstructionsEditorModel {
   }
 
   func clearActiveLayer() {
+    syncConfigAvailability(notifyIfDegraded: true)
     guard canClear, let scope = instructionScope(for: activeLayer) else { return }
     cancelPendingDebounce()
+    let layer = activeLayer
+    guard state(for: layer).saved != nil else {
+      states[layer] = LayerState()
+      feedback = nil
+      syncRevision &+= 1
+      onChromeSync()
+      onFocusRequested()
+      return
+    }
     let wasAvailable = isConfigAvailable
     do {
       try context.configStore.setInstruction("", scope: scope)
-      drafts[activeLayer] = ""
-      savedValues[activeLayer] = nil
-      flushedDrafts[activeLayer] = ""
-      validationErrors[activeLayer] = nil
-      saveError = nil
+      states[layer] = LayerState()
       feedback = .deleted
       syncRevision &+= 1
       onChromeSync()
       onFocusRequested()
     } catch {
-      handleWriteFailure(error, wasAvailable: wasAvailable, notifyUI: true)
+      handleWriteFailure(error, for: layer, wasAvailable: wasAvailable, notifyUI: true)
     }
   }
 
-  /// 離脱・別オーバーレイ差し替え・アプリ終了時の同期フラッシュ（冪等）。
+  /// 離脱・別オーバーレイ差し替え・アプリ終了時の同期フラッシュ（全層対象・冪等）。
   func flushForLeave() {
     cancelPendingDebounce()
-    flushLayer(activeLayer, notifyUI: false)
+    syncConfigAvailability(notifyIfDegraded: false)
+    for layer in Layer.allCases {
+      flushLayer(layer, notifyUI: false)
+    }
+  }
+
+  private func state(for layer: Layer) -> LayerState {
+    states[layer] ?? LayerState()
+  }
+
+  private func normalizedForStorage(_ text: String) -> String? {
+    HarnessInstructionText.trimUnicodeWhitespace(text).isEmpty ? nil : text
+  }
+
+  private func hasUnsavedChange(in layerState: LayerState) -> Bool {
+    normalizedForStorage(layerState.draft) != layerState.saved
   }
 
   private func loadInitialValues() {
@@ -160,11 +190,7 @@ final class HarnessInstructionsEditorModel {
       let value = instructionScope(for: layer).flatMap {
         context.configStore.instruction(scope: $0)
       }
-      if let value {
-        savedValues[layer] = value
-      }
-      drafts[layer] = value ?? ""
-      flushedDrafts[layer] = value ?? ""
+      states[layer] = LayerState(draft: value ?? "", saved: value)
     }
   }
 
@@ -180,21 +206,25 @@ final class HarnessInstructionsEditorModel {
   }
 
   private func updateDraft(_ newValue: String) {
+    syncConfigAvailability(notifyIfDegraded: true)
     guard canEditActiveLayer else { return }
     let layer = activeLayer
-    drafts[layer] = newValue
-    saveError = nil
+    var layerState = state(for: layer)
+    layerState.draft = newValue
+    layerState.saveError = nil
     feedback = nil
 
     if let error = validate(newValue) {
       cancelPendingDebounce()
-      validationErrors[layer] = error
+      layerState.validationError = error
+      states[layer] = layerState
       onChromeSync()
       return
     }
-    validationErrors[layer] = nil
+    layerState.validationError = nil
+    states[layer] = layerState
 
-    guard newValue != (flushedDrafts[layer] ?? "") else {
+    guard hasUnsavedChange(in: layerState) else {
       cancelPendingDebounce()
       onChromeSync()
       return
@@ -227,40 +257,60 @@ final class HarnessInstructionsEditorModel {
   }
 
   private func flushLayer(_ layer: Layer, notifyUI: Bool) {
+    let layerState = state(for: layer)
     guard canEdit(layer),
-      validationErrors[layer] == nil,
+      layerState.validationError == nil,
+      hasUnsavedChange(in: layerState),
       let scope = instructionScope(for: layer)
     else { return }
-    let draft = drafts[layer] ?? ""
-    guard draft != (flushedDrafts[layer] ?? "") else { return }
 
+    let normalized = normalizedForStorage(layerState.draft)
     let wasAvailable = isConfigAvailable
     do {
-      try context.configStore.setInstruction(draft, scope: scope)
-      let deleted = HarnessInstructionText.trimUnicodeWhitespace(draft).isEmpty
-      savedValues[layer] = deleted ? nil : draft
-      flushedDrafts[layer] = draft
-      saveError = nil
+      try context.configStore.setInstruction(layerState.draft, scope: scope)
+      states[layer, default: LayerState()].saved = normalized
+      states[layer, default: LayerState()].saveError = nil
       if layer == activeLayer {
-        feedback = deleted ? .deleted : .saved
+        feedback = normalized == nil ? .deleted : .saved
       }
       if notifyUI {
         onChromeSync()
       }
     } catch {
-      handleWriteFailure(error, wasAvailable: wasAvailable, notifyUI: notifyUI)
+      handleWriteFailure(error, for: layer, wasAvailable: wasAvailable, notifyUI: notifyUI)
     }
   }
 
-  private func handleWriteFailure(_ error: Error, wasAvailable: Bool, notifyUI: Bool) {
-    saveError = HarnessSettingsContext.sanitizedStoreError(error, l10n: localization)
-    feedback = nil
+  private func handleWriteFailure(
+    _ error: Error, for layer: Layer, wasAvailable: Bool, notifyUI: Bool
+  ) {
+    states[layer, default: LayerState()].saveError =
+      HarnessSettingsContext.sanitizedStoreError(error, l10n: localization)
+    if layer == activeLayer {
+      feedback = nil
+    }
+    isConfigAvailable = context.configStore.isAvailable
     guard notifyUI else { return }
     if wasAvailable && !isConfigAvailable {
+      cancelPendingDebounce()
       onRebuildNeeded(true)
     } else {
       onChromeSync()
     }
+  }
+
+  @discardableResult
+  private func syncConfigAvailability(notifyIfDegraded: Bool) -> Bool {
+    let nowAvailable = context.configStore.isAvailable
+    let degraded = isConfigAvailable && !nowAvailable
+    if isConfigAvailable != nowAvailable {
+      isConfigAvailable = nowAvailable
+    }
+    if degraded && notifyIfDegraded {
+      cancelPendingDebounce()
+      onRebuildNeeded(true)
+    }
+    return nowAvailable
   }
 
   private func cancelPendingDebounce() {

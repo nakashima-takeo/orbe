@@ -172,6 +172,8 @@ struct InstructionTextEditor: NSViewRepresentable {
         let neededFocus = window.firstResponder !== textView
         focusTextView(moveCaretToEnd: moveCaretToEnd)
         if neededFocus {
+          // 直前に PaletteCard が @FocusState を nil へ落とした反映が同一フレーム末尾で走る場合に備え、
+          // 次 tick でも外れていれば first responder のみ取り戻す。
           DispatchQueue.main.async { [weak self] in
             self?.focusTextView(moveCaretToEnd: false)
           }

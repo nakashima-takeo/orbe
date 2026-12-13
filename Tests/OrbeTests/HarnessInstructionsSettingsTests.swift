@@ -330,7 +330,8 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
     XCTAssertEqual(rebuildCalls, [true], "DB 破損転落時は refocus 付きで再構築し編集不可面へ切り替える")
   }
 
-  /// 【バグ疑い】一時書込失敗後に別層へ切り替えてから離脱すると、失敗していた旧層がフラッシュ対象から漏れる。
+  /// 一時書込失敗後に別層へ切り替えても旧層のエラーと未保存下書きを保持し、
+  /// DB 回復後の離脱フラッシュで全未保存層が保存される。
   func testWriteFailureBeforeLayerSwitchStillFlushesDirtyLayerOnLeave() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("inst-bug/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
@@ -355,16 +356,17 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
       context: ctx, localization: LocalizationStore(language: .ja))
 
     model.currentDraft = "残るべきリポジトリ指示"
-    model.selectLayer(.workspace)  // 切替時の flushLayer(.repository) が一時失敗し、saveError が消される
+    model.selectLayer(.workspace)
     XCTAssertTrue(model.isDirty(for: .repository), "前提: リポジトリ層は未保存のまま残っている")
+    XCTAssertNotNil(model.saveError(for: .repository), "切替時に失敗した旧層のエラーは層別に保持する")
+    XCTAssertNil(model.saveError, "切替先の層にはエラーが漏れない")
 
     try raw.exec("DROP TRIGGER block_repo_once;")
     model.flushForLeave()
 
-    XCTExpectFailure("flushForLeave が activeLayer のみ対象とし、切替時に失敗した旧層の未保存下書きを取りこぼす") {
-      XCTAssertEqual(
-        store.instruction(scope: .repository(commonDir)), "残るべきリポジトリ指示",
-        "離脱フラッシュでは未保存の全層が保存されるべき")
-    }
+    XCTAssertEqual(
+      store.instruction(scope: .repository(commonDir)), "残るべきリポジトリ指示",
+      "離脱フラッシュでは未保存の全層が保存される")
+    XCTAssertNil(model.saveError(for: .repository), "保存成功後に層別エラーがクリアされる")
   }
 }

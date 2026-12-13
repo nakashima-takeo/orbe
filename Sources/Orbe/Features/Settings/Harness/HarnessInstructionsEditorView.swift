@@ -9,7 +9,8 @@ struct HarnessInstructionsEditorView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
       if !model.isConfigAvailable {
-        dangerBanner(l10n.string(.settingsHarnessDbUnavailable))
+        HarnessSettingsBanner(
+          style: .danger, message: l10n.string(.settingsHarnessDbUnavailable))
       } else if !model.canEditActiveLayer {
         nonGitCard
       } else {
@@ -131,7 +132,7 @@ struct HarnessInstructionsEditorView: View {
 
   @ViewBuilder private var errorBanner: some View {
     if let message = activeErrorMessage {
-      dangerBanner(message)
+      HarnessSettingsBanner(style: .danger, message: message)
     }
   }
 
@@ -174,24 +175,5 @@ struct HarnessInstructionsEditorView: View {
       .font(Font.theme.meta)
       .foregroundStyle(Color.theme.textMuted)
       .fixedSize(horizontal: false, vertical: true)
-  }
-
-  private func dangerBanner(_ message: String) -> some View {
-    HStack(alignment: .top, spacing: Theme.Space.step) {
-      MarkGlyph(kind: .errorCircle, width: 13, color: Color.theme.danger)
-        .padding(.top, 1)
-      Text(message)
-        .font(Font.theme.bodySmall)
-        .lineSpacing(3)
-        .foregroundStyle(Color.theme.danger)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, Theme.Space.step)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintRed))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.danger.opacity(0.28), lineWidth: Theme.Stroke.hairline))
   }
 }
