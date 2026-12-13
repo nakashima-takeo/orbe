@@ -110,8 +110,8 @@ struct Branches {
         [half, half]
       }
     return names.indices.map { index in
+      guard share[index] < need[index] else { return names[index] }
       let target = base[index] + share[index]
-      guard full[index] > target else { return names[index] }
       return ReadableName.middleTruncated(names[index], font: font, width: target, prefix: prefix)
     }
   }

@@ -43,7 +43,7 @@ final class PrOverviewZone: EditorDiffLead {
   /// 表示へ載っているか、空と分かって閉じている）。
   var isDescriptionSettled: Bool {
     guard let body = state.content?.body, panel.isDescriptionOpen else { return true }
-    guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+    guard !isDescriptionEmpty(body) else { return true }
     return lastDescription?.matches(body, nil) == true && !bodies.isTypesetting
   }
 
@@ -178,7 +178,7 @@ final class PrOverviewZone: EditorDiffLead {
   }
 
   private func isDescriptionEmpty(_ body: String) -> Bool {
-    body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || emptyDescriptionBody == body
+    body.allSatisfy(\.isWhitespace) || emptyDescriptionBody == body
   }
 
   /// 開いている説明の本文の区分（組み終えるまでは、ほかの幅で組んだ本文か、書き換える前の本文を残し、無ければ nil）。

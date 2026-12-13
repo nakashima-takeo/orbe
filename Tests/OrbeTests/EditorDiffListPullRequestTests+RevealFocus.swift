@@ -34,7 +34,9 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(stack.isBodyPrimary)
     XCTAssertTrue(stack.keySurface === readmeSurface)
 
-    let pb = NSPasteboard.general
+    let pb = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
+    addTeardownBlock { pb.releaseGlobally() }
+    view.pasteboard = pb
     pb.clearContents()
     pb.setString("sentinel", forType: .string)
     view.copy(nil)

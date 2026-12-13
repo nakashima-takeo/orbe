@@ -302,6 +302,7 @@ enum PrCommentPicture {
   /// 幅 `width` に収まらない `string` の、末尾を省いたもの（→ `truncated`）。`capped` のときは `string` の後ろに元の字が
   /// 残っていたため、`string` 全体＋「…」も候補に含める。
   private static func cut(_ string: String, font: NSFont, width: CGFloat, capped: Bool) -> String {
+    guard PrCommentStyle.width(ellipsis, font) <= width else { return "" }
     let fits = { (end: String.Index) in
       PrCommentStyle.width(String(string[..<end]) + ellipsis, font) <= width
     }
@@ -314,12 +315,11 @@ enum PrCommentPicture {
       let mid = (low + high + 1) / 2
       if fits(ends[mid]) { low = mid } else { high = mid - 1 }
     }
-    var best = low > 0 || fits(ends[0]) ? low : nil
+    var best = low
     // 合字やカーニングで 1〜数文字先の幅が局所的に狭くなる場合を吸収する。
     let slack = 4
-    let upper = min(ends.count, (best ?? 0) + 1 + slack)
+    let upper = min(ends.count, best + 1 + slack)
     for next in (low + 1)..<upper where fits(ends[next]) { best = next }
-    guard let best else { return "" }
     return String(string[..<ends[best]]) + ellipsis
   }
 

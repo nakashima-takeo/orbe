@@ -160,35 +160,90 @@ final class PrOverviewNarrowTests: OrbeTestCase {
   }
 
   /// 状態の表が狭いときは詳細が先に縮み、チェック行の「ログを表示」「折りたたむ」・チェック一覧の「ログを表示」が右端に残って重ならない。
+  /// 行とチェック一覧それぞれの右端ボタン境界幅でもボタンが欠けず重ならない。
   func testStatusTableShrinksDetailBeforeButtonsAtNarrowWidths() throws {
-    let narrowWidth = PrOverviewPicture.contentWidth(540)
-    let section = PrOverviewPicture.status(
-      value.status, hovered: nil, width: narrowWidth, language: .ja)
-    let buttons = section.layer.elements.compactMap { element -> (PrOverviewControl, CGRect)? in
+    let viewLog = L10n.string(.editorPrViewLog, .ja)
+    let collapseChecks = L10n.string(.editorPrCollapseChecks, .ja)
+    let valueLeft =
+      Theme.Layout.editorPrStatusPadLeading + Theme.Layout.editorPrStatusLabel
+      + Theme.Layout.editorPrStatusGap
+    let valueEnd = valueLeft + Theme.Layout.editorPrStatusValue
+    let rowGap = Theme.Layout.editorPrStatusGap
+    let rowButtonsWidth =
+      (rowGap + Strip.buttonWidth(viewLog, trailing: false))
+      + (rowGap + Strip.buttonWidth(collapseChecks, trailing: false))
+    let rowBoundaryWidth =
+      valueEnd + rowButtonsWidth + Theme.Layout.editorPrStatusPadTrailing + rowGap / 2
+
+    for contentWidth in [PrOverviewPicture.contentWidth(540), rowBoundaryWidth] {
+      let section = PrOverviewPicture.status(
+        value.status, hovered: nil, width: contentWidth, language: .ja)
+      let buttons = statusButtons(in: section)
+      let logButton = try XCTUnwrap(
+        buttons.first {
+          if case .log = $0.0 { true } else { false }
+        }?.1, "幅 \(contentWidth): 失敗チェックの「ログを表示」ボタンが残る")
+      let checksButton = try XCTUnwrap(
+        buttons.first { $0.0 == .checks }?.1, "幅 \(contentWidth): チェック一覧開閉ボタンは残る")
+      XCTAssertLessThan(
+        logButton.maxX, checksButton.minX, "幅 \(contentWidth): 「ログを表示」は「折りたたむ」の左に重ならず並ぶ")
+      let checkLogButtons = buttons.filter {
+        if case .checkLog = $0.0 { true } else { false }
+      }
+      XCTAssertFalse(checkLogButtons.isEmpty, "幅 \(contentWidth): 前提: チェック一覧の「ログを表示」ボタンがある")
+      assertStatusButtonsDoNotOverlapText(
+        section, buttons: buttons, width: contentWidth,
+        labels: (collapse: collapseChecks, viewLog: viewLog))
+    }
+
+    // チェック一覧の行の右端ボタン境界幅（valueLeft + buttonWidth 付近）でも「ログを表示」が残存し他テキストと重ならない。
+    let checkGap = Theme.Layout.editorPrStatusDetailGap
+    let viewLogWidth = Strip.buttonWidth(viewLog, trailing: false)
+    let checkListBoundaryWidth =
+      valueLeft + viewLogWidth + Theme.Layout.editorPrStatusPadTrailing + checkGap / 2
+    let checkBoundarySection = PrOverviewPicture.status(
+      value.status, hovered: nil, width: checkListBoundaryWidth, language: .ja)
+    let checkBoundaryButtons = statusButtons(in: checkBoundarySection)
+    let boundaryCheckLogs = checkBoundaryButtons.filter {
+      if case .checkLog = $0.0 { true } else { false }
+    }
+    let expectedCheckLogs =
+      value.status.results?.checks.filter {
+        $0.url.flatMap { UntrustedLink($0, localHosts: []).webURL } != nil
+      }.count ?? 0
+    XCTAssertEqual(
+      boundaryCheckLogs.count, expectedCheckLogs,
+      "チェック一覧の境界幅 \(checkListBoundaryWidth) でも全行の「ログを表示」ボタンが残る")
+    assertStatusButtonsDoNotOverlapText(
+      checkBoundarySection, buttons: checkBoundaryButtons, width: checkListBoundaryWidth,
+      labels: (collapse: collapseChecks, viewLog: viewLog))
+  }
+
+  private func statusButtons(in section: PrOverviewPicture.Section) -> [(PrOverviewControl, CGRect)]
+  {
+    section.layer.elements.compactMap { element -> (PrOverviewControl, CGRect)? in
       guard case .button(let button) = element,
         let control = button.id.base as? PrOverviewControl
       else { return nil }
       return (control, button.frame)
     }
-    let logButton = try XCTUnwrap(
-      buttons.first {
-        if case .log = $0.0 { true } else { false }
-      }?.1, "失敗チェックの「ログを表示」ボタンが残る")
-    let checksButton = try XCTUnwrap(buttons.first { $0.0 == .checks }?.1, "チェック一覧開閉ボタンは残る")
-    XCTAssertLessThan(logButton.maxX, checksButton.minX, "「ログを表示」は「折りたたむ」の左に重ならず並ぶ")
-    let checkLogButtons = buttons.filter {
-      if case .checkLog = $0.0 { true } else { false }
-    }
-    XCTAssertFalse(checkLogButtons.isEmpty, "前提: チェック一覧の「ログを表示」ボタンがある")
+  }
+
+  private func assertStatusButtonsDoNotOverlapText(
+    _ section: PrOverviewPicture.Section, buttons: [(PrOverviewControl, CGRect)], width: CGFloat,
+    labels: (collapse: String, viewLog: String)
+  ) {
     let buttonLabels: [PrOverviewControl: String] = Dictionary(
       uniqueKeysWithValues: buttons.map { control, _ in
         switch control {
-        case .checks: (control, L10n.string(.editorPrCollapseChecks, .ja))
-        case .log, .checkLog: (control, L10n.string(.editorPrViewLog, .ja))
+        case .checks: (control, labels.collapse)
+        case .log, .checkLog: (control, labels.viewLog)
         default: (control, "")
         }
       })
     for (control, frame) in buttons {
+      XCTAssertLessThanOrEqual(
+        frame.maxX, width + 0.5, "幅 \(width): ボタン \(control) が区分の右端を越える")
       let ownLabel = buttonLabels[control]
       for element in section.layer.elements {
         guard case .text(let line) = element else { continue }
@@ -197,7 +252,7 @@ final class PrOverviewNarrowTests: OrbeTestCase {
           x: line.origin.x, y: line.origin.y - 6, width: ZoneTextLayout.width(line.runs), height: 1)
         if string == ownLabel, frame.contains(CGPoint(x: line.origin.x, y: frame.midY)) { continue }
         XCTAssertFalse(
-          rect.intersects(frame), "狭幅の状態表で「\(string)」がボタン \(control) に重なる")
+          rect.intersects(frame), "幅 \(width): 狭幅の状態表で「\(string)」がボタン \(control) に重なる")
       }
     }
   }
