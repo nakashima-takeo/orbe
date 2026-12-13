@@ -32,6 +32,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
         HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6"),
         HarnessACPSelectOption(value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
         HarnessACPSelectOption(value: "mini-sonnet", name: "Mini Sonnet"),
+        HarnessACPSelectOption(value: "sonnet-fast", name: "Sonnet Fast"),
       ])
     let palette = HarnessModelPaletteModel(
       workspaceId: UUID(), tabId: 1,
@@ -45,10 +46,19 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertTrue(palette.render.rows[1].label.hasPrefix("● "), "現在モデルへ ● を付ける")
     XCTAssertTrue(palette.render.rows[0].label.hasPrefix("  "))
 
-    // 絞り込み: 先頭一致優先 → 部分一致（大小非区別）、一致 0 件案内。
-    palette.render.query = "mini"
+    // 絞り込み: 大文字混在クエリで先頭一致優先 → 部分一致（大小非区別）・index 0 リセット・一致 0 件案内。
+    palette.render.inputModality = .pointer
+    palette.render.hoverSelect(2)
+    XCTAssertEqual(palette.render.selected, 2)
+    XCTAssertEqual(palette.render.inputModality, .pointer)
+    palette.render.query = "SONNET"
     palette.render.onQueryChange()
-    XCTAssertEqual(palette.filteredOptions.map(\.value), ["mini-sonnet"])
+    XCTAssertEqual(
+      palette.filteredOptions.map(\.value),
+      ["sonnet-fast", "claude-sonnet-4-6", "mini-sonnet"],
+      "大文字混在クエリでも大小非区別で先頭一致→部分一致順に並ぶ")
+    XCTAssertEqual(palette.render.selected, 0, "クエリ変化時は先頭一致（index 0）へリセットする")
+    XCTAssertEqual(palette.render.inputModality, .keyboard)
     palette.render.query = "zzz-none"
     palette.render.onQueryChange()
     XCTAssertTrue(palette.filteredOptions.isEmpty)
@@ -131,22 +141,24 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
   }
 
   /// `sessions` パレットは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
-  /// 深さ上限 3 クランプ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨維持・閲覧切替を守る。
+  /// 深さ上限 3 クランプ）で並び、`dimmed: isSuspended`・待ち件数・初期選択・
+  /// ライブ更新時の ID 錨＆`.pointer` 維持・錨消失クランプ・閲覧切替を守る。
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
-      _ id: String, seq: Int, parent: String?, role: String? = nil, connected: Bool = true
+      _ id: String, seq: Int, parent: String?, role: String? = nil,
+      state: HarnessSessionState = .idle, connected: Bool = true
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
         id: id, seq: seq, kind: .claude, parentId: parent, role: role, roleSource: .user,
-        model: "m", state: .idle, isConnected: connected)
+        model: "m", state: state, isConnected: connected)
     }
     let sessions = [
       summary("s8", seq: 8, parent: "missing"),
-      summary("s3", seq: 3, parent: "s1", role: "review"),
+      summary("s3", seq: 3, parent: "s1", role: "review", state: .connecting, connected: false),
       summary("s6", seq: 6, parent: "s5", role: "leaf-3"),
       summary("s1", seq: 1, parent: nil),
       summary("s7", seq: 7, parent: "s6", role: "leaf-4"),
-      summary("s4", seq: 4, parent: "missing"),
+      summary("s4", seq: 4, parent: "missing", state: .done, connected: false),
       summary("s2", seq: 2, parent: "s1", role: "plan"),
       summary("s5", seq: 5, parent: "s2", role: "impl"),
     ]
@@ -174,24 +186,51 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(
       palette.rows.map(\.depth), [0, 1, 2, 3, 3, 1, 0, 0],
       "親子関係と一致する深さになり、深さ 4 以上は 3 へクランプする")
+    XCTAssertFalse(palette.render.rows[0].dimmed, "接続中 s1 は非休止（dimmed == false）")
+    XCTAssertFalse(
+      palette.render.rows[5].dimmed, "未接続 .connecting の s3 は非休止（dimmed == false）")
+    XCTAssertTrue(palette.render.rows[6].dimmed, "未接続 .done の s4 は休止（dimmed == true）")
     XCTAssertEqual(palette.rows[2].inquiryCount, 2)
     XCTAssertTrue(palette.rows[2].isCurrent)
     XCTAssertEqual(palette.render.selected, 2, "初期選択は現在閲覧中セッション s5")
 
-    // ライブ更新で s2 の子に新ノードが増えても、選択中の s3 の ID 錨を維持する。
-    palette.render.place(5)  // s3
-    let updated = sessions + [summary("s9", seq: 9, parent: "s2", role: "extra")]
+    verifySessionsPaletteLiveUpdateClampAndActivate(
+      palette: palette,
+      baseSessions: sessions,
+      extraSession: summary("s9", seq: 9, parent: "s2", role: "extra"),
+      inquiries: inquiries)
+  }
+
+  private func verifySessionsPaletteLiveUpdateClampAndActivate(
+    palette: HarnessSessionsPaletteModel,
+    baseSessions: [HarnessStreamSessionSummary],
+    extraSession: HarnessStreamSessionSummary,
+    inquiries: [HarnessInquiry]
+  ) {
+    // ライブ更新で上に行が増えても ID 錨と .pointer モダリティを維持し、錨消失時は末尾へクランプする。
+    palette.render.inputModality = .pointer
+    palette.render.hoverSelect(5)  // s3
+    let updated = baseSessions + [extraSession]
     palette.update(snapshot: .init(sessions: updated, inquiries: inquiries, activeSessionId: "s5"))
     XCTAssertEqual(
       palette.rows[palette.render.selected].summary.id, "s3",
       "ライブ更新で上に行が増えても ID 錨で選択セッションを維持する")
+    XCTAssertEqual(
+      palette.render.inputModality, .pointer, "ライブ更新の復元では .pointer モダリティを奪わない")
+
+    palette.render.place(palette.rows.count - 1)  // s8
+    palette.update(
+      snapshot: .init(
+        sessions: updated.filter { $0.id != "s8" }, inquiries: inquiries, activeSessionId: "s5"))
+    XCTAssertEqual(palette.render.selected, palette.rows.count - 1, "選択錨が消えたら末尾へクランプする")
 
     // activate: 子は sessionId、親 s1 は nil を渡し自動閉鎖する。
     var selectedTargets: [String?] = []
     var dismissed = 0
     palette.onSelectSession = { selectedTargets.append($0) }
     palette.onDismiss = { dismissed += 1 }
-
+    let s3Index = palette.rows.firstIndex { $0.summary.id == "s3" } ?? 0
+    palette.render.place(s3Index)
     palette.activate()
     XCTAssertEqual(selectedTargets, ["s3"])
     XCTAssertEqual(dismissed, 1)

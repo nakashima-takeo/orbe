@@ -76,7 +76,7 @@ extension HarnessPalettesTests {
     XCTAssertEqual(modelPalette.render.rows.count, 1)
     XCTAssertFalse(modelPalette.render.rows[0].enabled)
 
-    verifyDetachedAutoDismissAndModalGuard(wc: wc, window: window, tab: tab, stream: stream)
+    try verifyDetachedAutoDismissAndModalGuard(wc: wc, window: window, tab: tab, stream: stream)
     try verifySavedTabPalettesAndNonLiveAutoDismiss(
       wc: wc, window: window, tab: tab, body: body, dir: dirA.path)
   }
@@ -88,7 +88,7 @@ extension HarnessPalettesTests {
     window: OrbeWindowFake,
     tab: WorkspaceTab,
     stream: HarnessStreamModel
-  ) {
+  ) throws {
     // 1. タブ切替で自動閉鎖。
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none, "別タブ切替で model パレットが自動閉鎖される")
@@ -110,14 +110,27 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none, "別 workspace 切替で自動閉鎖される")
     wc.switchWorkspace(to: 0)
 
-    // 4. パレット閉鎖後の次 tick フォーカス返却。
+    // 4. パレット表示で入力欄からパレット検索欄へ焦点が移り、閉鎖後の次 tick で入力欄へ復帰する。
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    wc.focusSelection()
+    flush(window)
+    nextTurn()
+    XCTAssertTrue(window.firstResponder === composer, "前提: パレット表示前はハーネス入力欄に焦点がある")
     wc.showHarnessModelPalette(for: tab)
+    flush(window)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let field = window.firstResponder as? NSTextView else { return false }
+        return field !== composer
+      },
+      timeout: Support.timeout, "model パレット表示でパレット入力欄へ焦点が移る")
     wc.dismissPalette()
     flush(window)
     nextTurn()
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(
-      window.firstResponder === stream.focusCoordinator.composerTextView,
+      window.firstResponder === composer,
       "パレット閉鎖後の次 tick でハーネス入力欄へフォーカスが返る")
 
     // 5. 真のモーダル表示中は両パレットとも開けない。
