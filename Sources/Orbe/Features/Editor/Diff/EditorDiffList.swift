@@ -81,8 +81,10 @@ final class EditorDiffList {
   /// 値を導いた見出しの区画（近くの区画から外れたら忘れる）。
   var derivedHeaders: Set<EditorDiff.Key> = []
 
-  /// 載っている面を載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
-  weak var surfaceHost: (any TextSurfaceHost)?
+  /// 載っている面と面の並びを載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
+  weak var surfaceHost: (any TextSurfaceHost)? {
+    didSet { stack.host = surfaceHost }
+  }
   /// ファイルの見出しの値の元（ソース管理・PR のパネルの状態から導く事実と行数と、一覧と個別を行き来する部品。pane が置く）。
   /// 区画の差分 1 つを用意していなければ、差分は nil。
   var headerFacts: ((EditorDiff.Key, EditorDiff?, Shape) -> DiffHeaderFacts?)?

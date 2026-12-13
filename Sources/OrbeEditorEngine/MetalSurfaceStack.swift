@@ -36,6 +36,7 @@ final class MetalSurfaceStack: SurfaceStack {
   let style: TextSurfaceStyle
   let overview: StackOverview
   weak var delegate: SurfaceStackDelegate?
+  weak var host: (any TextSurfaceHost)?
   var sections: [Section] = []
   var layout = StackLayout()
   /// 区画の id と、載っている面と、並びが描く絵から、区画の番号を引く表。

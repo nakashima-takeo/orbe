@@ -15,6 +15,12 @@ struct ZoneTextSelection: Equatable {
 
   var range: NSRange { cursor.selection }
 
+  /// 絵 `zone` のまとまり `text` の位置 `offset` が選択の範囲内（両端を含む）にあるか。
+  func contains(zone: ObjectIdentifier, text: AnyHashable, offset: Int) -> Bool {
+    self.zone == zone && self.text == text
+      && (NSLocationInRange(offset, range) || offset == NSMaxRange(range))
+  }
+
   /// 絵を描き直した後の選択の扱い。
   enum Repaint {
     /// まとまりの層も原点も前と同じ（文も行も変わらない）。

@@ -144,12 +144,9 @@ extension MetalTextView {
         if let field = site.field { surface.setPrimary(.field(field.id)) }
         placeCaret(at: point, in: site)
       case .zoneText(let entry, let text, let offset):
-        let selection = surface.zoneSelection
-        let inside =
-          selection?.zone == ObjectIdentifier(entry.zone) && selection?.text == text
-          && selection.map { NSLocationInRange(offset, $0.range) || offset == NSMaxRange($0.range) }
-            == true
-        if !inside {
+        if surface.zoneSelection?.contains(
+          zone: ObjectIdentifier(entry.zone), text: text, offset: offset) != true
+        {
           surface.beginZoneSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
         }
         surface.setPrimary(.zoneText)
@@ -159,33 +156,22 @@ extension MetalTextView {
         break
       }
     }
-    let menu = host.contextMenu()
-    menu.automaticallyInsertsWritingToolsItems = false
-    if surface.primary == .zoneText {
-      for item in menu.items.reversed() where item.action != #selector(copy(_:)) {
-        menu.removeItem(item)
-      }
-    }
-    return menu
+    return Self.contextMenu(from: host, copyOnly: surface.primary == .zoneText)
   }
 
-  /// 並びが描く絵の選べる文の上での右クリック——変換を確定し、焦点を取り、選択の外なら押した点を選んで主を並びの絵の文にし、
-  /// コピー項目だけのメニューを返す（キーの行き先の面が無い並びでも最小のコピーメニューを返す）。
+  /// 並びが描く絵の選べる文の上での右クリック——並び（無ければキーの行き先の面）を載せる側が無ければ何も出さず、あれば
+  /// 変換を確定し、焦点を取り、選択の外なら押した点を選んで主を並びの絵の文にし、コピー項目だけのメニューを返す。
   private func stackTextMenu(
     for found: (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int)), in place: SurfacePlace
-  ) -> NSMenu {
+  ) -> NSMenu? {
+    guard let host = place.stack.host ?? place.keySurface?.host else { return nil }
     place.inputScope {
       self.surface?.primarySite?.editor.finishComposition(.commit)
       window?.makeFirstResponder(self)
-      let selection = place.stack.textSelection
-      let zone = ObjectIdentifier(found.entry.zone)
-      let inside =
-        selection?.zone == zone && selection?.text == found.spot.text
-        && selection.map {
-          NSLocationInRange(found.spot.offset, $0.range)
-            || found.spot.offset == NSMaxRange($0.range)
-        } == true
-      if !inside {
+      if place.stack.textSelection?.contains(
+        zone: ObjectIdentifier(found.entry.zone), text: found.spot.text, offset: found.spot.offset)
+        != true
+      {
         place.stack.beginTextSelection(
           found.entry, text: found.spot.text, offset: found.spot.offset, clicks: 1,
           extending: false)
@@ -193,29 +179,19 @@ extension MetalTextView {
         place.stackTextDidTakePrimary()
       }
     }
-    if let host = place.keySurface?.host ?? place.surfaces.compactMap(\.host).first {
-      let menu = host.contextMenu()
-      menu.automaticallyInsertsWritingToolsItems = false
+    return Self.contextMenu(from: host, copyOnly: true)
+  }
+
+  /// 載せる側 `host` の右クリックメニューを組み、Writing Tools を抑止する（`copyOnly` ならコピー項目だけに絞る）。
+  private static func contextMenu(from host: any TextSurfaceHost, copyOnly: Bool) -> NSMenu {
+    let menu = host.contextMenu()
+    menu.automaticallyInsertsWritingToolsItems = false
+    if copyOnly {
       for item in menu.items.reversed() where item.action != #selector(copy(_:)) {
         menu.removeItem(item)
       }
-      if !menu.items.isEmpty { return menu }
     }
-    let menu = NSMenu()
-    menu.automaticallyInsertsWritingToolsItems = false
-    menu.addItem(
-      withTitle: Self.copyMenuTitle(), action: #selector(copy(_:)), keyEquivalent: "")
     return menu
-  }
-
-  /// キーの行き先の面が無い並びで出す最小メニューのコピー項目名（アプリの Edit メニューにコピーがあればその文言）。
-  private static func copyMenuTitle() -> String {
-    for item in NSApp?.mainMenu?.items ?? [] {
-      if let found = item.submenu?.items.first(where: { $0.action == #selector(copy(_:)) }) {
-        return found.title
-      }
-    }
-    return "Copy"
   }
 
   /// 右クリックの点が場の選択の外なら、キャレットをそこへ動かす。

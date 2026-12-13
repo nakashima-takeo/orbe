@@ -244,23 +244,15 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(copyString(h)?.isEmpty ?? true, "ドラッグした範囲がコピーできる")
   }
 
-  /// 並びの絵の選べる文の上での右クリックは、変換確定・選択維持／点選択のうえでコピー項目だけのメニューを返す
-  /// （押せる場所・余白では nil、`keySurface == nil` でもコピーできる最小メニューを返す）。
-  func testRightClickOnPictureTextReturnsCopyOnlyMenuWithOrWithoutKeySurface() throws {
+  /// 並びの絵の選べる文の上での右クリックは、`stack.host` のメニューからコピー項目だけを返し（Writing Tools 抑止）、
+  /// 変換確定・焦点取得・選択内の維持・選択外や別まとまりでの選択解除を行う（押せる場所・余白では nil）。
+  func testRightClickOnPictureTextReturnsCopyOnlyMenuAndTakesFocus() throws {
     let h = try hosted()
     let host = CutCopyPasteHost()
-    h.a.surface.host = host
+    h.stack.host = host
     h.stack.keySurface = h.a.surface
     let view = h.stack.place.view
-    func rightClick(_ h: Hosted, at point: CGPoint) throws -> NSMenu? {
-      let view = h.stack.place.view
-      let event = try XCTUnwrap(
-        NSEvent.mouseEvent(
-          with: .rightMouseDown, location: view.convert(point, to: nil), modifierFlags: [],
-          timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-      return view.menu(for: event)
-    }
+    let window = try XCTUnwrap(view.window)
 
     // 変換中に題を右クリックすると確定し、コピーだけのメニューを返す（未選択のため無効）。
     view.setMarkedText(
@@ -269,27 +261,72 @@ extension SurfaceStackTextTests {
     let emptyMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 2)))
     XCTAssertFalse(h.a.surface.editor.isComposing, "右クリック前に変換が確定される")
     XCTAssertEqual(emptyMenu.items.map(\.action), [#selector(MetalTextView.copy(_:))])
+    XCTAssertEqual(emptyMenu.items.map(\.title), ["CopyFromHost"])
+    XCTAssertFalse(emptyMenu.automaticallyInsertsWritingToolsItems)
     XCTAssertFalse(view.validateMenuItem(emptyMenu.items[0]), "空選択ではコピーは無効")
     XCTAssertEqual(h.stack.place.primary, .stackText)
 
-    // 選択の中を右クリックすると選択を保ちコピーが有効になる。
+    // 焦点が外にある状態から右クリックすると並びの view に焦点を取る。
+    let other = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
+    window.contentView?.addSubview(other)
+    window.makeFirstResponder(other)
+    XCTAssertFalse(window.firstResponder === view, "前提: 焦点は別のコントロールにある")
+    let refocused = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 2)))
+    XCTAssertTrue(window.firstResponder === view, "右クリックで並びの view に焦点を取る")
+    XCTAssertFalse(refocused.automaticallyInsertsWritingToolsItems)
+
+    // 選択内を右クリックすると選択を保ちコピーが有効になる。
     try drag(h, TitleZone.title, from: 0, to: 5)
     let insideMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 2)))
     XCTAssertEqual(insideMenu.items.map(\.action), [#selector(MetalTextView.copy(_:))])
+    XCTAssertFalse(insideMenu.automaticallyInsertsWritingToolsItems)
     XCTAssertTrue(view.validateMenuItem(insideMenu.items[0]))
     XCTAssertEqual(copyString(h), "Spell", "選択内の右クリックは選択を保つ")
+
+    // 同じまとまりの選択外を右クリックすると既存選択が解けて空選択になる。
+    let outsideMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 10)))
+    XCTAssertFalse(outsideMenu.automaticallyInsertsWritingToolsItems)
+    XCTAssertFalse(view.validateMenuItem(outsideMenu.items[0]), "選択外の右クリックで空選択に戻る")
+    XCTAssertNil(copyString(h))
+
+    // 別まとまりを右クリックしても既存選択が解けて空選択になる。
+    try drag(h, TitleZone.title, from: 0, to: 5)
+    let otherTextMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.body, 2)))
+    XCTAssertFalse(otherTextMenu.automaticallyInsertsWritingToolsItems)
+    XCTAssertFalse(view.validateMenuItem(otherTextMenu.items[0]), "別まとまりの右クリックで空選択に戻る")
+    XCTAssertNil(copyString(h))
 
     // 押せる場所と余白ではメニューを出さない。
     XCTAssertNil(try rightClick(h, at: TitleZone.overlapPoint), "押せる場所の上はメニューを出さない")
     XCTAssertNil(try rightClick(h, at: CGPoint(x: 700, y: 90)), "余白の上はメニューを出さない")
+  }
 
-    // keySurface == nil（0 件 PR 等）でもコピー項目だけの最小メニューが返りコピーできる。
+  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` からコピー項目だけのメニューを返し、`host == nil` では `nil` を返す。
+  func testRightClickOnPictureTextUsesStackHostWithoutKeySurfaceAndReturnsNilWithoutHost() throws {
     let empty = try hosted(withSurface: false)
     try drag(empty, TitleZone.title, from: 0, to: 5)
-    let fallback = try XCTUnwrap(rightClick(empty, at: point(empty, TitleZone.title, 2)))
-    XCTAssertEqual(fallback.items.map(\.action), [#selector(MetalTextView.copy(_:))])
-    XCTAssertTrue(empty.stack.place.view.validateMenuItem(fallback.items[0]))
+    XCTAssertNil(
+      try rightClick(empty, at: point(empty, TitleZone.title, 2)), "host が未設定なら nil を返す")
+    XCTAssertEqual(copyString(empty), "Spell", "host 未設定の右クリックは既存選択を壊さない")
+
+    let host = CutCopyPasteHost()
+    empty.stack.host = host
+    let menu = try XCTUnwrap(rightClick(empty, at: point(empty, TitleZone.title, 2)))
+    XCTAssertEqual(menu.items.map(\.action), [#selector(MetalTextView.copy(_:))])
+    XCTAssertEqual(menu.items.map(\.title), ["CopyFromHost"])
+    XCTAssertFalse(menu.automaticallyInsertsWritingToolsItems)
+    XCTAssertTrue(empty.stack.place.view.validateMenuItem(menu.items[0]))
     XCTAssertEqual(copyString(empty), "Spell")
+  }
+
+  private func rightClick(_ h: Hosted, at point: CGPoint) throws -> NSMenu? {
+    let view = h.stack.place.view
+    let event = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .rightMouseDown, location: view.convert(point, to: nil), modifierFlags: [],
+        timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    return view.menu(for: event)
   }
 }
 
@@ -303,7 +340,7 @@ private final class CutCopyPasteHost: TextSurfaceHost {
   func contextMenu() -> NSMenu {
     let menu = NSMenu()
     menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "")
-    menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    menu.addItem(withTitle: "CopyFromHost", action: #selector(NSText.copy(_:)), keyEquivalent: "")
     menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
     return menu
   }

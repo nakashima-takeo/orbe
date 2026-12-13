@@ -105,6 +105,11 @@ private final class StackRecorder: SurfaceStack {
     set { inner.delegate = newValue }
   }
 
+  var host: (any TextSurfaceHost)? {
+    get { inner.host }
+    set { inner.host = newValue }
+  }
+
   func setSections(_ sections: [StackSection], layout: StackLayout) {
     wholeLists += 1
     inner.setSections(sections, layout: layout)
