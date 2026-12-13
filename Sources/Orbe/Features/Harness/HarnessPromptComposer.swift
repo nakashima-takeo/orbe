@@ -104,7 +104,7 @@ enum HarnessPromptComposer {
       kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
 
-  /// 読み込み済みの実行用カタログと最新設定・チーム共有ファイルからプレビューを合成する。
+  /// 読み込み済みの実行用カタログと設定スナップショット・チーム共有ファイルからプレビューを合成する。
   static func previewRuntime(
     kind: HarnessAgentKind,
     target: HarnessPromptPreviewTarget,
@@ -260,10 +260,10 @@ extension HarnessPromptComposer {
           validity: entry.validity, hasSavedTrust: entry.untrustedReason == .digestChanged)
         return HarnessCatalogResolver.formatSingleInactiveReason(summary, preferUntrusted: false)
       }
-      let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
       if entry.overrideStatus == .overriddenByRepository {
-        return "ユーザー層の役割「\(safeName)」は信頼済みリポジトリ定義で上書きされているため現在無効です。"
+        return runtime.roleUnavailableReason(for: identity)
       }
+      let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
       let layer = HarnessCatalogRuntimeView.RejectionIndex.layerName(identity.source)
       return "\(layer)の役割「\(safeName)」は利用できません。"
     }

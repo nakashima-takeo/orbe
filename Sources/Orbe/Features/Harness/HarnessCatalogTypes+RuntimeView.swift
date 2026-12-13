@@ -186,9 +186,16 @@ struct HarnessCatalogRuntimeView: Equatable, Sendable {
     return .available(target.definition)
   }
 
-  /// 指定された所属層・名前の役割が利用できない場合の単体理由（未読込・不完全・不在）を返す。
+  /// 指定された所属層・名前の役割が利用できない場合の単体理由（未読込・不完全・被上書き・不在）を返す。
   func roleUnavailableReason(for role: HarnessRoleIdentity) -> String {
-    rejectionIndex.roleResumeReason(for: role)
+    if let reason = rejectionIndex.inactiveRoleIdentityReasons[role] {
+      return reason
+    }
+    if role.source == .user, rolesByName[role.name]?.overridesUser == true {
+      let safeName = HarnessCatalogDiagnostic.safeLabel(role.name)
+      return "ユーザー層の役割「\(safeName)」は信頼済みリポジトリ定義で上書きされているため現在無効です。"
+    }
+    return rejectionIndex.roleResumeReason(for: role)
   }
 
   private func activeCaller(for callerRole: HarnessRoleIdentity) -> HarnessRuntimeRole? {
