@@ -177,24 +177,91 @@ extension SurfaceStackGlideTests {
       accuracy: 0.001, "目的地も +100 追従する")
   }
 
-  /// `SurfacePlace.reduceMotion` が文書の形の俯瞰の `OverviewInput.reduceMotion` へも単一の源として同期される。
+  /// `SurfacePlace.reduceMotion` が `PlaceMaterial` を通じて文書の形の俯瞰描画へ単一の源として届く——
+  /// `view` 未ロードの初期載置・`view` ロード後の別面差し替え・`true -> false` 載せ戻しの全経路で整合する。
   func testPlaceReduceMotionIsSingleSourceForDocumentOverview() throws {
-    let opened = try open(rows(40), size: CGSize(width: 800, height: 400))
-    let (surface, stack) = (opened.surface, opened.stack)
-
-    stack.place.reduceMotion = true
-    XCTAssertTrue(surface.drawn.overview.reduceMotion, "place.reduceMotion = true が俯瞰へ同期される")
-    stack.place.reduceMotion = false
-    XCTAssertFalse(surface.drawn.overview.reduceMotion, "place.reduceMotion = false が俯瞰へ同期される")
-
-    // 面を載せる前に place.reduceMotion を設定した場合も、載せた時点で同期される。
-    let fresh = try open(rows(40), size: CGSize(width: 800, height: 400), placed: false)
+    let size = CGSize(width: 800, height: 400)
+    let first = try open(rows(200), size: size, placed: false)
+    let second = try open(rows(200), size: size, placed: false)
     let docStack = MetalSurfaceStack(style: Self.style(), overview: .document)
+    docStack.viewStateDidChange(
+      size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
+
+    // (1) view 未ロードのまま reduceMotion = true → setSections で PlaceMaterial と描画結果へ反映される。
     docStack.place.reduceMotion = true
-    _ = docStack.view
     docStack.setSections(
-      [StackSection(id: 0, body: .surface(fresh.surface))], layout: StackLayout())
+      [StackSection(id: 0, body: .surface(first.surface))], layout: StackLayout())
+    docStack.place.flush()
+    XCTAssertNil(docStack.place.viewIfLoaded, "前提: view 未ロード経路")
+    XCTAssertTrue(docStack.place.box.read(\.reduceMotion), "PlaceMaterial.reduceMotion が true")
+    _ = try stackShot(docStack, at: 10)
+    first.surface.scroll(toFirstLine: 20)
+    XCTAssertNotEqual(
+      thumbColor(try stackShot(docStack, at: 11), of: first.surface), [0, 0, 0],
+      "view 未ロード経路でも reduceMotion == true で変化直後のコマにつまみが即描画される")
+
+    // (2) view ロード後に別面へ差し替えても reduceMotion == true が反映される。
+    let view = docStack.place.view
+    view.appearance = NSAppearance(named: .darkAqua)
+    docStack.setSections(
+      [StackSection(id: 0, body: .surface(second.surface))], layout: StackLayout())
+    docStack.place.flush()
     XCTAssertTrue(
-      fresh.surface.drawn.overview.reduceMotion, "面を載せる前に設定した reduceMotion も載せた時点で同期される")
+      docStack.place.box.read(\.reduceMotion), "別面差し替え後も PlaceMaterial.reduceMotion が true")
+    _ = try stackShot(docStack, at: 20)
+    second.surface.scroll(toFirstLine: 30)
+    XCTAssertNotEqual(
+      thumbColor(try stackShot(docStack, at: 21), of: second.surface), [0, 0, 0],
+      "別面差し替え後も reduceMotion == true で変化直後のコマにつまみが即描画される")
+
+    // (3) true -> false へ戻して最初の面を載せ戻すと false が反映され、fadeIn により変化直後のコマは濃さ 0 になる。
+    // また面切替初回で OverviewPointer.written が初期化され、既定値の OverviewInput でも古い hovering を上書きできる。
+    first.surface.write { $0.overview.hovering = true }
+    first.surface.flush()
+    docStack.place.reduceMotion = false
+    docStack.setSections(
+      [StackSection(id: 0, body: .surface(first.surface))], layout: StackLayout())
+    view.overview.pointerMoved(to: CGPoint(x: -10, y: -10), inside: false)
+    docStack.place.flush()
+    XCTAssertFalse(
+      docStack.place.box.read(\.reduceMotion), "true -> false が PlaceMaterial へ反映される")
+    XCTAssertFalse(
+      first.surface.drawn.overview.hovering,
+      "面切替初回の write が既定値でも抑止されず古い hovering を上書きする")
+    _ = try stackShot(docStack, at: 30)
+    // t=30 の載せ戻しで位置変化が記録され、hideDelay（0.5s）後の t=31 でフェードアウト開始、fadeOut（0.8s）後の t=32 で消える。
+    _ = try stackShot(docStack, at: 31)
+    XCTAssertEqual(
+      thumbColor(try stackShot(docStack, at: 32), of: first.surface), [0, 0, 0],
+      "前提: フェードアウト後につまみが消えている")
+    first.surface.scroll(toFirstLine: 40)
+    XCTAssertEqual(
+      thumbColor(try stackShot(docStack, at: 33), of: first.surface), [0, 0, 0],
+      "true -> false 載せ戻しでは fadeIn のため変化直後のコマはつまみ濃さ 0")
+    XCTAssertNotEqual(
+      thumbColor(try stackShot(docStack, at: 33.1), of: first.surface), [0, 0, 0],
+      "fadeIn 経過後にはつまみが描かれる")
+  }
+
+  private func stackShot(_ stack: MetalSurfaceStack, at time: Double) throws -> PixelShot {
+    let id = stack.place.id
+    stack.place.flush()
+    let image = try XCTUnwrap(
+      RenderThread.shared.performAndWait {
+        Transfer(
+          value: $0.snapshot(
+            id, at: time, background: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)))
+      }
+      .value)
+    return PixelShot(
+      bytes: GlyphPixelTests.pixels(image), width: image.width, height: image.height)
+  }
+
+  private func thumbColor(_ shot: PixelShot, of surface: MetalTextSurface) -> [Int] {
+    let bar = surface.surfaceLayout.verticalScrollbar
+    let geometry = ScrollbarGeometry(
+      contentLines: surface.contentLines, firstLine: surface.viewportLines.first,
+      visibleLines: surface.viewportLines.visible, height: bar.height)
+    return shot.rgb(bar.midX, bar.minY + geometry.sliderPosition + geometry.sliderLength / 2)
   }
 }

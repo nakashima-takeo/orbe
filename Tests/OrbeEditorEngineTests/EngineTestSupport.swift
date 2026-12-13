@@ -110,6 +110,7 @@ class EngineTestCase: XCTestCase {
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
     let stack = MetalSurfaceStack(style: style, overview: .document)
+    stack.place.reduceMotion = false
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)

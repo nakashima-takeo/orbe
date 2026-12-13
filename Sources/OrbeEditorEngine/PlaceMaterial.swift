@@ -23,8 +23,10 @@ struct PlaceMaterial: @unchecked Sendable {
   var headers: [Int: ZoneMaterial] = [:]
   var textSelection: StackTextSelection?
   var palette: StackPalette?
-  /// つまみの操作の状態（ポインタが並びの上か・つまみの上の点・つまみを引いているか・動きを減らす設定）。
+  /// つまみの操作の状態（ポインタが並びの上か・つまみの上の点・つまみを引いているか）。
   var thumb = OverviewInput()
+  /// 動きを減らす設定（帯とつまみのフェード時間を 0 にする）。
+  var reduceMotion = false
   /// 俯瞰の出し方。
   var overview = StackOverview.thumbs
 }

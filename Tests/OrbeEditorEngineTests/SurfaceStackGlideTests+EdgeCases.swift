@@ -27,7 +27,7 @@ extension SurfaceStackGlideTests {
     XCTAssertGreaterThan(stack.position.y, 2200)
   }
 
-  /// 未 flush のなめらかな送りの間に上の区画や並列区画の高さが変わっても、`pendingGlide.offset` が二重加算されない。
+  /// 未 flush のなめらかな送りの間に上の区画や並列区画の高さが変わっても、目的地の offset が二重加算されない。
   func testPendingGlideDoesNotDoubleCountResizeFromUpperOrPairedSections() throws {
     let text = (0..<40).map { "let line\($0) = \($0)" }.joined(separator: "\n")
     let upper = try openForStack(text)

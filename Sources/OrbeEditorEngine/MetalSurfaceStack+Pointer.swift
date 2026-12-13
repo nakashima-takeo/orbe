@@ -236,7 +236,6 @@ extension MetalSurfaceStack {
     input.hovering = pointer != nil
     input.pointer = pointer
     input.drag = press?.thumbAxis?.drag
-    input.reduceMotion = place.reduceMotion
     return input
   }
 

@@ -308,6 +308,7 @@ final class MetalSurfaceStack: SurfaceStack {
     let selection = textSelectionMaterial()
     let palette = StackPalette(style: style, divider: layout.divider, place.appearance, space)
     let thumb = thumbInput
+    let reduceMotion = place.reduceMotion
     let overview = overview
     let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
     let dragging = press?.isDivider == true
@@ -325,6 +326,7 @@ final class MetalSurfaceStack: SurfaceStack {
       material.textSelection = selection
       material.palette = palette
       material.thumb = thumb
+      material.reduceMotion = reduceMotion
       material.overview = overview
     }
   }

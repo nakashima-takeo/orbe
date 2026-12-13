@@ -44,8 +44,9 @@ final class SurfaceSlot {
     rulerRows.receive(material.rowEdits)
   }
 
-  /// 1 コマを組み、描いたミニマップの配置を覚えて main へ渡す。`scroll` はこのコマの位置とその範囲と、横の範囲の基準を
-  /// 取り直した回数、`moment` はこのコマでキャレットを描くかとコマの時刻、`target` は描く先の大きさ（px）とアトラス。
+  /// 1 コマを組み、描いたミニマップの配置を覚えて main へ渡す。`scroll` はこのコマの位置とその範囲・横の範囲の基準を
+  /// 取り直した回数・動きを減らす設定、`moment` はこのコマでキャレットを描くかとコマの時刻、`target` は描く先の大きさ
+  /// （px）とアトラス。
   func build(
     _ material: FrameMaterial,
     scroll: FrameScroll,
@@ -58,7 +59,8 @@ final class SurfaceSlot {
         caretVisible: moment.caretVisible, pixels: target.pixels, atlas: target.atlas,
         config: config,
         minimapCells: minimapCells, rulerRows: rulerRows, motion: motion, time: moment.time,
-        baselines: scroll.baselines, previousPlacement: minimapPlacement, zones: zones),
+        reduceMotion: scroll.reduceMotion, baselines: scroll.baselines,
+        previousPlacement: minimapPlacement, zones: zones),
       cache: lines, fonts: fonts)
     if let previous = minimapPlacement, let placement = builder.minimap.placement {
       minimapMotion = placement.startLine - previous.startLine
@@ -80,11 +82,12 @@ extension SurfaceSlot {
   }
 }
 
-/// コマに描く位置とその範囲と、横の範囲の基準を取り直した回数。
+/// コマに描く位置とその範囲・横の範囲の基準を取り直した回数・動きを減らす設定。
 struct FrameScroll {
   var position: SIMD2<Double>
   var limits: ScrollPhysics.Limits
   var baselines: Int
+  var reduceMotion: Bool
 }
 
 /// main と描画スレッドの間の、面ごとの箱——描く材料・最後に描いたミニマップの配置。

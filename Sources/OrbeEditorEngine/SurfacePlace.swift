@@ -32,17 +32,6 @@ final class SurfacePlace {
     didSet {
       guard reduceMotion != oldValue else { return }
       stack.invalidate()
-      syncOverviewReduceMotion()
-    }
-  }
-
-  /// 置き場の動きを減らす設定を、文書の形の俯瞰の材料へ同期する。
-  func syncOverviewReduceMotion() {
-    if let overview = viewIfLoaded?.overview {
-      overview.syncReduceMotion()
-    } else if let surface = overviewSurface {
-      let reduce = reduceMotion
-      surface.write { $0.overview.reduceMotion = reduce }
     }
   }
   private var hasDisplayLink = false

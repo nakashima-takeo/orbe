@@ -212,9 +212,10 @@ final class FrameBuilder {
     let config: SurfaceConfig
     let minimapCells: MinimapCells
     let rulerRows: RulerRows
-    /// 帯とつまみの濃さの時間の動きと、このコマの時刻。
+    /// 帯とつまみの濃さの時間の動きと、このコマの時刻、動きを減らす設定。
     let motion: OverviewMotion
     let time: Double
+    let reduceMotion: Bool
     /// 横の範囲の基準を取り直した測定の回数（`ScrollBox.baselines`）。
     let baselines: Int
     /// 前のコマのミニマップの配置（揺れ止め）。

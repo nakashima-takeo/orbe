@@ -223,8 +223,8 @@ final class SurfaceOverviewTests: EngineTestCase {
             pixels: Renderer.pixelSize(size: material.size, scale: material.scale),
             atlas: renderer.atlas(scale: material.scale, space: material.space),
             config: slot.config, minimapCells: slot.minimapCells, rulerRows: slot.rulerRows,
-            motion: OverviewMotion(), time: 0, baselines: 0, previousPlacement: nil,
-            zones: slot.zones),
+            motion: OverviewMotion(), time: 0, reduceMotion: place.box.read(\.reduceMotion),
+            baselines: 0, previousPlacement: nil, zones: slot.zones),
           cache: cache, fonts: renderer.fonts)
         let shapes = builder.overviewShapes + builder.shadowShapes
         return Built(

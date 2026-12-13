@@ -15,6 +15,7 @@ extension EngineTestCase {
       defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = opened.surface.placed.view
+    opened.surface.placed.reduceMotion = false
     window.makeFirstResponder(opened.surface.placed.view)
     opened.surface.placeStateDidChange(size: size, scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }

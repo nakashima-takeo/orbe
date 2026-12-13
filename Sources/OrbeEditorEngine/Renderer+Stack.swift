@@ -183,7 +183,7 @@ extension Renderer {
         material,
         scroll: FrameScroll(
           position: SIMD2(x, frame.scroll.position.y - surface.top), limits: limits,
-          baselines: place.scroll.baselines),
+          baselines: place.scroll.baselines, reduceMotion: frame.material.reduceMotion),
         moment: (caretVisible, moment.time),
         target: (Self.pixelSize(size: material.size, scale: material.scale), target.atlas),
         fonts: fonts)

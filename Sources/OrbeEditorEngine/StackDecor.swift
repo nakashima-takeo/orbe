@@ -118,7 +118,8 @@ final class StackDecor {
         first: CGFloat(scroll.position.y), visible: size.height,
         contentLines: CGFloat(scroll.limits.maximum.y) + size.height, x: scroll.position.x,
         width: Double(size.width), range: scroll.limits.maximum.x),
-      baselines: frame.baselines, input: input, motion: palette.motion)
+      baselines: frame.baselines, input: input, reduceMotion: frame.material.reduceMotion,
+      motion: palette.motion)
     guard opacity > 0 else { return }
     for thumb in frame.thumbs {
       let rect = thumb.rect
