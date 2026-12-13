@@ -68,9 +68,6 @@ extension HarnessWindowFocusAndRoutingTests {
 
   /// 確認ドックに焦点がある状態で最後の問い合わせが解消されたとき、優先焦点と実 `firstResponder` が
   /// 入力欄へ自動復帰する仕様を固定する。
-  /// 既知の本番不具合: `HarnessStreamModel+Interaction.swift` の `syncRuntimeSnapshot()` が
-  /// 既に更新済みの `self.inquiries` で `hadInquiries` を判定しているため `handleInquiriesEmptied` が
-  /// 常に到達不能となり復帰しない。
   func testInquiryEmptiedReturnsFocusToComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
@@ -96,9 +93,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
 
-    XCTExpectFailure(
-      "本番バグ: syncRuntimeSnapshot の hadInquiries が更新済み inquiries を参照し恒偽になる"
-    )
     try hub.answer(inquiryId: inq.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     flush(window)

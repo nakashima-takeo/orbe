@@ -31,11 +31,6 @@ struct HarnessBoundedCache<Key: Hashable, Value> {
     order.append(key)
     return created
   }
-
-  mutating func removeAll() {
-    storage.removeAll()
-    order.removeAll()
-  }
 }
 
 struct HarnessDiffCacheKey: Hashable {
@@ -97,14 +92,16 @@ final class HarnessStreamModel {
   @ObservationIgnored var committedDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 128)
+  @ObservationIgnored var currentSessionMarkdownReuse: [String: [PrCommentBlock]] = [:]
+  @ObservationIgnored var currentSessionDiffReuse: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
   @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [PrCommentBlock])?
   @ObservationIgnored var serialCounter: UInt64 = 0
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
-  /// `u9` 接続口: 稼働中ハブへの直接参照（非ライブ時は `nil`）。
+  /// 稼働中ハブへの直接参照（非ライブ・閉鎖済み時は `nil`）。
   var liveHub: HarnessHub? {
-    guard let body, case .live(let hub) = body.binding else { return nil }
+    guard let body, !body.isClosed, case .live(let hub) = body.binding else { return nil }
     return hub
   }
 
@@ -190,9 +187,14 @@ final class HarnessStreamModel {
     let normalized = sessionId == rootSessionId ? nil : sessionId
     if let normalized, !sessions.contains(where: { $0.id == normalized }) { return }
     guard inspectedSessionId != normalized else { return }
+    let previousId = activeDisplayedSessionId
+    sessionStates[previousId]?.scrollRequest = nil
     inspectedSessionId = normalized
+    let nextId = activeDisplayedSessionId
+    sessionStates[nextId]?.scrollRequest = nil
     pendingMarkdownSlot = nil
-    scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
+    clearCurrentSessionReuseTables()
+    scrollTracker(for: nextId).lastJumpedTurnIndex = nil
     rebuildDisplayedSession()
     actions.onStreamStateChanged()
   }
@@ -251,7 +253,7 @@ final class HarnessStreamModel {
 
     tracker.lastJumpedTurnIndex = target.index
     tracker.isPinnedToBottom = false
-    requestScroll(to: target.id, anchor: .top, in: sid)
+    requestScroll(to: target.id, anchor: .top, animated: true, in: sid)
   }
 
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
@@ -271,10 +273,17 @@ final class HarnessStreamModel {
 
   func markUserScrollStarted(in sessionId: String) {
     scrollTracker(for: sessionId).lastJumpedTurnIndex = nil
+    sessionStates[sessionId]?.scrollRequest = nil
   }
 
   func updateBottomPin(_ pinned: Bool, in sessionId: String) {
     scrollTracker(for: sessionId).isPinnedToBottom = pinned
+  }
+
+  func consumeScrollRequest(serial: UInt64, in sessionId: String) {
+    if sessionStates[sessionId]?.scrollRequest?.serial == serial {
+      sessionStates[sessionId]?.scrollRequest = nil
+    }
   }
 
   func scrollTracker(for sessionId: String) -> HarnessSessionScrollTracker {
@@ -284,11 +293,16 @@ final class HarnessStreamModel {
     return created
   }
 
-  func requestScroll(to targetId: String, anchor: UnitPoint, in sessionId: String) {
+  func requestScroll(
+    to targetId: String,
+    anchor: UnitPoint,
+    animated: Bool = false,
+    in sessionId: String
+  ) {
     serialCounter &+= 1
     var state = sessionStates[sessionId] ?? HarnessSessionViewState()
     state.scrollRequest = HarnessScrollRequest(
-      targetId: targetId, anchor: anchor, serial: serialCounter)
+      targetId: targetId, anchor: anchor, animated: animated, serial: serialCounter)
     sessionStates[sessionId] = state
   }
 
@@ -307,7 +321,10 @@ final class HarnessStreamModel {
         self?.updateItemVisibility(displayIndex: idx, isVisible: visible, in: sid)
       },
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
-      onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) }
+      onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
+      onConsumeScrollRequest: { [weak self] serial in
+        self?.consumeScrollRequest(serial: serial, in: sid)
+      }
     )
   }
 
@@ -321,9 +338,19 @@ final class HarnessStreamModel {
     }
   }
 
-  func resetInspectedSessionIfMissing() {
+  @discardableResult
+  func resetInspectedSessionIfMissing() -> Bool {
     if let sid = inspectedSessionId, !sessions.contains(where: { $0.id == sid }) {
+      sessionStates[sid]?.scrollRequest = nil
       inspectedSessionId = nil
+      sessionStates[rootSessionId]?.scrollRequest = nil
+      return true
     }
+    return false
+  }
+
+  func clearCurrentSessionReuseTables() {
+    currentSessionMarkdownReuse.removeAll()
+    currentSessionDiffReuse.removeAll()
   }
 }

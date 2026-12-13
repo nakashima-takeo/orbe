@@ -24,7 +24,9 @@ extension HarnessStreamModel {
 
   func syncRuntimeSnapshot() {
     let wasLive = isLive
-    let hadInquiries = !inquiries.isEmpty
+    let hadInquiries = !inquiryDock.inquiries.isEmpty
+    let previousActiveInquiryId = inquiryDock.activeInquiryId
+    let wasOtherAvailable = inquiryDock.isOtherInputAvailable
     if let preview = previewSource {
       let defaultLive: Bool
       if case .stream(let banner) = screenMode {
@@ -57,6 +59,21 @@ extension HarnessStreamModel {
       hasRunningTurn: hasRunningTurn,
       hasInquiries: !inquiries.isEmpty
     )
+    reconcileFocusAfterRuntimeSync(
+      wasLive: wasLive,
+      hadInquiries: hadInquiries,
+      previousActiveInquiryId: previousActiveInquiryId,
+      wasOtherAvailable: wasOtherAvailable
+    )
+    actions.onStreamStateChanged()
+  }
+
+  private func reconcileFocusAfterRuntimeSync(
+    wasLive: Bool,
+    hadInquiries: Bool,
+    previousActiveInquiryId: String?,
+    wasOtherAvailable: Bool
+  ) {
     if !wasLive, isLive {
       focusCoordinator.applyLiveLandingIfOwned(
         in: boundBody?.hostView,
@@ -65,10 +82,30 @@ extension HarnessStreamModel {
         isOtherInputAvailable: inquiryDock.isOtherInputAvailable
       )
     }
-    if hadInquiries, inquiries.isEmpty {
+    if hadInquiries, inquiryDock.inquiries.isEmpty {
       focusCoordinator.handleInquiriesEmptied(in: boundBody?.hostView, isLive: isLive)
+    } else if isLive, !inquiryDock.inquiries.isEmpty,
+      inquiryDock.activeInquiryId != previousActiveInquiryId
+        || (wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
+    {
+      let isInDockOther =
+        focusCoordinator.activeFocus == .dockOther
+        || (boundBody?.hostView.window?.firstResponder != nil
+          && boundBody?.hostView.window?.firstResponder === focusCoordinator.dockOtherTextView)
+      if isInDockOther {
+        focusInquiryDock()
+      } else {
+        focusCoordinator.clearOtherInputPreference()
+      }
     }
-    actions.onStreamStateChanged()
+    let isStreamMode: Bool
+    if case .stream = screenMode { isStreamMode = true } else { isStreamMode = false }
+    if !isLive || !isStreamMode {
+      focusCoordinator.evacuateToHostIfNeeded(
+        in: boundBody?.hostView,
+        regions: [.composer, .dock, .dockOther]
+      )
+    }
   }
 
   func syncFirstResponder(_ responder: NSResponder?) {
@@ -174,12 +211,6 @@ extension HarnessStreamModel {
       composer.disarmInterrupt()
     }
     return false
-  }
-
-  /// 単体テスト向けの統一ショートカット実行口。
-  func handleLocalKeyEvent(_ event: NSEvent) -> Bool {
-    if handleKeyEquivalent(event) { return true }
-    return handleLocalKeyDown(event)
   }
 
   func handleComposerMoveCommand(_ command: MessageTextView.KeyCommand) -> Bool {
@@ -345,8 +376,10 @@ extension HarnessStreamModel {
   private func scrollToBottom(in sessionId: String) {
     let tailId = displayedPendingItems.last?.id ?? displayedCommittedItems.last?.id
     if let tailId {
-      scrollTracker(for: sessionId).isPinnedToBottom = true
-      requestScroll(to: tailId, anchor: .bottom, in: sessionId)
+      let tracker = scrollTracker(for: sessionId)
+      tracker.isPinnedToBottom = true
+      tracker.lastJumpedTurnIndex = nil
+      requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
     }
   }
 }

@@ -185,8 +185,6 @@ extension ThemeFonts {
   var harnessUserBody: Font { Font(Theme.Typography.harnessUserBody as CTFont) }
   var harnessUserPrompt: Font { Font(Theme.Typography.harnessUserPrompt as CTFont) }
   var harnessUserSkill: Font { Font(Theme.Typography.harnessUserSkill as CTFont) }
-  var harnessAssistantBody: Font { Font(Theme.Typography.harnessAssistantBody as CTFont) }
-  var harnessAssistantCode: Font { Font(Theme.Typography.harnessAssistantCode as CTFont) }
   var harnessThought: Font { Font(Theme.Typography.harnessThought as CTFont) }
   var harnessLogRow: Font { Font(Theme.Typography.harnessLogRow as CTFont) }
   var harnessLogAction: Font { Font(Theme.Typography.harnessLogAction as CTFont) }
@@ -197,7 +195,6 @@ extension ThemeFonts {
   var harnessStateBody: Font { Font(Theme.Typography.harnessStateBody as CTFont) }
   var harnessButton: Font { Font(Theme.Typography.harnessButton as CTFont) }
   var harnessButtonPrimary: Font { Font(Theme.Typography.harnessButtonPrimary as CTFont) }
-  var harnessComposerInput: Font { Font(Theme.Typography.harnessComposerInput as CTFont) }
   var harnessInquiryHeader: Font { Font(Theme.Typography.harnessInquiryHeader as CTFont) }
   var harnessInquiryBody: Font { Font(Theme.Typography.harnessInquiryBody as CTFont) }
   var harnessInquiryDescription: Font {

@@ -242,7 +242,7 @@ private struct HarnessInquiryFocusHost: NSViewRepresentable {
 
   static func dismantleNSView(_ nsView: HarnessInquiryFocusView, coordinator: Coordinator) {
     nsView.onWindow = nil
-    coordinator.focusCoordinator?.registerDockFocus(nil)
+    coordinator.focusCoordinator?.unregisterDockFocus(nsView)
   }
 
   final class Coordinator {

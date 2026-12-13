@@ -84,7 +84,7 @@ final class HarnessTabHostView: NSView {
     }
   }
 
-  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス局所ショートカット入口（`⌥↑↓`・`⌃O`）。
+  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス単一関門キー裁定入口。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     guard ownsKeyRouting else { return false }
     if let composing = IMEComposition.composingTextView(in: window),

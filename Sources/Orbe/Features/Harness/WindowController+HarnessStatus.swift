@@ -66,6 +66,7 @@ extension WindowController {
     guard canAccept else { return false }
     yieldBrowserToUnderlay(animated: false)
     MainActor.assumeIsolated { streamModel.insertIntoComposer(text) }
+    if model.overlay == .none { focusSelection() }
     return true
   }
 

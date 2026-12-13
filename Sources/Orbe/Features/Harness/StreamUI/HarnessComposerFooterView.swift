@@ -108,6 +108,7 @@ struct HarnessComposerFooterView: View {
         maxLines: 6,
         metrics: Self.composerMetrics,
         onRegisterTextView: { stream.focusCoordinator.registerComposer($0) },
+        onUnregisterTextView: { stream.focusCoordinator.unregisterComposer($0) },
         onWindowAttached: { _ in stream.handleComposerTextViewAttached() },
         onUserTextChange: { model.updateDraftFromUser($0) },
         onCompositionChange: { model.setComposing($0) },

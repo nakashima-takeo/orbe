@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ハーネスタブのルート画面。6 状態切替・上部バナー・子セッションパンくず・1 セッションストリーム・`u9` スロットを束ねる。
+/// ハーネスタブのルート画面。6 状態切替・上部バナー・子セッションパンくず・1 セッションストリーム・確認ドックとフッターを束ねる。
 /// 透過背景（`translucency.baseFill`）はこのルート 1 箇所のみに敷き、二重 veil を避ける。
 struct HarnessTabScreenView<Dock: View, Footer: View>: View {
   let model: HarnessStreamModel

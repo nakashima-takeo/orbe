@@ -22,9 +22,7 @@ final class HarnessTabBody {
   var binding: HarnessTabBinding {
     didSet { markBodyChanged() }
   }
-  private(set) var conversationTitle: String? {
-    didSet { if conversationTitle != oldValue { markBodyChanged() } }
-  }
+  private(set) var conversationTitle: String?
   private(set) var isClosed = false {
     didSet { if isClosed != oldValue { markBodyChanged() } }
   }
@@ -33,7 +31,11 @@ final class HarnessTabBody {
   }
   private(set) var projectedStatus: TabAgentStatus?
   private(set) var pendingFocusInquirySessionId: String?
-  private(set) var lastFatalSnapshot: HarnessConversationSnapshot?
+
+  var lastFatalSnapshot: HarnessConversationSnapshot? {
+    if case .failed(_, let snapshot) = binding { return snapshot }
+    return nil
+  }
 
   private var rebind: Rebind?
   private weak var observedHub: HarnessHub?
@@ -150,7 +152,6 @@ final class HarnessTabBody {
     guard !isClosed else { return }
     batchBodyChange {
       rebind = nil
-      lastFatalSnapshot = nil
       binding = .saved(saved, failure: failure)
       syncConversationTitle(saved.title)
       if saved.cwd != cwd {
@@ -166,7 +167,6 @@ final class HarnessTabBody {
     var firstInput: String?
     batchBodyChange {
       rebind = nil
-      lastFatalSnapshot = nil
       removeCurrentObserver()
       binding = .live(hub)
       syncConversationTitle(hub.title)
@@ -238,17 +238,19 @@ final class HarnessTabBody {
 
   @MainActor
   func detachForClose() {
+    onChange = nil
+    onFocusInquiry = nil
     batchBodyChange {
       isClosed = true
       rebind = nil
-      lastFatalSnapshot = nil
+      if case .failed(let reason, let snapshot) = binding, snapshot != nil {
+        binding = .failed(reason, snapshot: nil)
+      }
       cancelResumeTask()
       removeCurrentObserver()
       pendingFocusInquirySessionId = nil
       projectedStatus = nil
     }
-    onChange = nil
-    onFocusInquiry = nil
     hostView.streamModel?.cancelBackgroundWork()
     hostView.focusTarget = nil
     hostView.onHarnessKeyEquivalent = nil
@@ -269,11 +271,11 @@ final class HarnessTabBody {
     case .fatal(let reason):
       let snapshot = observedHub.map(Self.makeFatalSnapshot(from:))
       batchBodyChange {
-        lastFatalSnapshot = snapshot
         removeCurrentObserver()
         binding = .failed(
           HarnessTextSanitizer.sanitizeErrorMessage(
-            reason, fallback: "ACP プロセスが終了しました。"))
+            reason, fallback: "ACP プロセスが終了しました。"),
+          snapshot: snapshot)
         clearProjection()
       }
     case .entriesAppended, .pendingChanged:
@@ -375,8 +377,6 @@ extension HarnessTabBody {
   fileprivate static func makeFatalSnapshot(from hub: HarnessHub) -> HarnessConversationSnapshot {
     HarnessConversationSnapshot(
       cwd: hub.cwd,
-      workspaceRootPath: hub.workspaceRootPath,
-      title: hub.title,
       sessions: hub.sessionList.map { session in
         HarnessFrozenSession(
           id: session.id,

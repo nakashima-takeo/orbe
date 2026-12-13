@@ -11,7 +11,8 @@ struct HarnessComposerTextField: NSViewRepresentable {
   let isEditable: Bool
   let maxLines: Int
   let metrics: MessageTextView.Metrics
-  let onRegisterTextView: (MessageTextView?) -> Void
+  let onRegisterTextView: (MessageTextView) -> Void
+  let onUnregisterTextView: (MessageTextView) -> Void
   let onWindowAttached: (MessageTextView) -> Void
   let onUserTextChange: (String) -> Void
   let onCompositionChange: (Bool) -> Void
@@ -65,7 +66,9 @@ struct HarnessComposerTextField: NSViewRepresentable {
 
   static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
     coordinator.field.onCompositionChange(false)
-    coordinator.field.onRegisterTextView(nil)
+    if let textView = scroll.documentView as? MessageTextView {
+      coordinator.field.onUnregisterTextView(textView)
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context)

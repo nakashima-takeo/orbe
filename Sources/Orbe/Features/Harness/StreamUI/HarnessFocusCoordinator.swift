@@ -30,7 +30,7 @@ final class HarnessFocusCoordinator {
     case inquiryDock
   }
 
-  enum ActiveFocus: Equatable {
+  enum ActiveFocus: Equatable, Hashable {
     case none
     case composer
     case dock
@@ -80,61 +80,28 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  func registerComposer(_ view: MessageTextView?) {
-    if let view {
-      guard composerTextView !== view else { return }
-      composerTextView = view
-      if view.window?.firstResponder === view {
-        DispatchQueue.main.async { [weak self, weak view] in
-          guard let self, let view, view.window?.firstResponder === view else { return }
-          self.sync(firstResponder: view)
-        }
-      }
-    } else {
-      let currentResponder = composerTextView?.window?.firstResponder
-      composerTextView = nil
-      if activeFocus == .composer {
-        sync(firstResponder: currentResponder)
-      }
-    }
+  func registerComposer(_ view: MessageTextView) {
+    registerView(view, keyPath: \.composerTextView)
   }
 
-  func registerDockFocus(_ view: HarnessInquiryFocusView?) {
-    if let view {
-      guard dockFocusView !== view else { return }
-      dockFocusView = view
-      if view.window?.firstResponder === view {
-        DispatchQueue.main.async { [weak self, weak view] in
-          guard let self, let view, view.window?.firstResponder === view else { return }
-          self.sync(firstResponder: view)
-        }
-      }
-    } else {
-      let currentResponder = dockFocusView?.window?.firstResponder
-      dockFocusView = nil
-      if activeFocus == .dock {
-        sync(firstResponder: currentResponder)
-      }
-    }
+  func unregisterComposer(_ view: MessageTextView) {
+    unregisterView(view, keyPath: \.composerTextView, focus: .composer)
   }
 
-  func registerDockOther(_ view: MessageTextView?) {
-    if let view {
-      guard dockOtherTextView !== view else { return }
-      dockOtherTextView = view
-      if view.window?.firstResponder === view {
-        DispatchQueue.main.async { [weak self, weak view] in
-          guard let self, let view, view.window?.firstResponder === view else { return }
-          self.sync(firstResponder: view)
-        }
-      }
-    } else {
-      let currentResponder = dockOtherTextView?.window?.firstResponder
-      dockOtherTextView = nil
-      if activeFocus == .dockOther {
-        sync(firstResponder: currentResponder)
-      }
-    }
+  func registerDockFocus(_ view: HarnessInquiryFocusView) {
+    registerView(view, keyPath: \.dockFocusView)
+  }
+
+  func unregisterDockFocus(_ view: HarnessInquiryFocusView) {
+    unregisterView(view, keyPath: \.dockFocusView, focus: .dock)
+  }
+
+  func registerDockOther(_ view: MessageTextView) {
+    registerView(view, keyPath: \.dockOtherTextView)
+  }
+
+  func unregisterDockOther(_ view: MessageTextView) {
+    unregisterView(view, keyPath: \.dockOtherTextView, focus: .dockOther)
   }
 
   func preferComposer() {
@@ -145,6 +112,10 @@ final class HarnessFocusCoordinator {
   func preferInquiryDock(otherInput: Bool = false) {
     preferredRegion = .inquiryDock
     prefersOtherInput = otherInput
+  }
+
+  func clearOtherInputPreference() {
+    prefersOtherInput = false
   }
 
   /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。
@@ -228,23 +199,45 @@ final class HarnessFocusCoordinator {
     applyFocusIfOwned(dock, in: hostView)
   }
 
-  /// 問い合わせがすべて解消されたとき、確認ドック側にあった焦点を入力欄へ戻す。
+  /// 問い合わせがすべて解消されたとき、確認ドック側にあった焦点を入力欄（非ライブ時はホスト）へ戻す。
   func handleInquiriesEmptied(in hostView: HarnessTabHostView?, isLive: Bool) {
     let wasInDock =
       preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
     guard wasInDock else { return }
     preferComposer()
-    guard isLive, let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
       return
     }
-    if window.firstResponder !== composerTextView {
-      applyFocusIfOwned(composerTextView, in: hostView)
+    if isLive {
+      if window.firstResponder !== composerTextView {
+        applyFocusIfOwned(composerTextView, in: hostView)
+      }
+    } else {
+      evacuateToHostIfNeeded(in: hostView, regions: [.dock, .dockOther])
     }
   }
 
-  /// キー裁定時の実 `firstResponder` 判定（`event.window == nil` の単体テスト時のみ `activeFocus` を参照）。
+  /// 除去予定の焦点域に現在フォーカスがあるとき、同期的に `hostView` へ退避する。
+  func evacuateToHostIfNeeded(
+    in hostView: HarnessTabHostView?,
+    regions: Set<ActiveFocus>
+  ) {
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    let responder = window.firstResponder
+    let matchesResponder =
+      (regions.contains(.composer) && responder != nil && responder === composerTextView)
+      || (regions.contains(.dock) && responder != nil && responder === dockFocusView)
+      || (regions.contains(.dockOther) && responder != nil && responder === dockOtherTextView)
+    guard matchesResponder || regions.contains(activeFocus) else { return }
+    if responder !== hostView {
+      window.makeFirstResponder(hostView)
+    }
+    sync(firstResponder: window.firstResponder)
+  }
+
+  /// キー裁定時の実 `firstResponder` 判定（ウィンドウ不在の単体テスト時のみ `activeFocus` を参照）。
   func responderKind(for event: NSEvent, in hostView: HarnessTabHostView?) -> ResponderKind {
-    guard let window = event.window else {
+    guard let window = event.window ?? hostView?.window else {
       switch activeFocus {
       case .composer: return .composer
       case .dock: return .dock
@@ -275,6 +268,33 @@ final class HarnessFocusCoordinator {
       prefersOtherInput = true
     case .none:
       break
+    }
+  }
+
+  private func registerView<V: NSView>(
+    _ view: V,
+    keyPath: ReferenceWritableKeyPath<HarnessFocusCoordinator, V?>
+  ) {
+    guard self[keyPath: keyPath] !== view else { return }
+    self[keyPath: keyPath] = view
+    if view.window?.firstResponder === view {
+      DispatchQueue.main.async { [weak self, weak view] in
+        guard let self, let view, view.window?.firstResponder === view else { return }
+        self.sync(firstResponder: view)
+      }
+    }
+  }
+
+  private func unregisterView<V: NSView>(
+    _ view: V,
+    keyPath: ReferenceWritableKeyPath<HarnessFocusCoordinator, V?>,
+    focus: ActiveFocus
+  ) {
+    guard self[keyPath: keyPath] === view else { return }
+    let currentResponder = view.window?.firstResponder
+    self[keyPath: keyPath] = nil
+    if activeFocus == focus {
+      sync(firstResponder: currentResponder)
     }
   }
 }

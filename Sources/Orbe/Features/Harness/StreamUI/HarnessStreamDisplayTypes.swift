@@ -217,6 +217,7 @@ struct HarnessStreamItem: Identifiable, Equatable {
 struct HarnessScrollRequest: Equatable {
   let targetId: String
   let anchor: UnitPoint
+  let animated: Bool
   let serial: UInt64
 }
 
@@ -243,4 +244,5 @@ struct HarnessSessionStreamData {
   let onItemVisibilityChange: (Int, Bool) -> Void
   let onUserScrollStart: () -> Void
   let onBottomPinChange: (Bool) -> Void
+  let onConsumeScrollRequest: (UInt64) -> Void
 }

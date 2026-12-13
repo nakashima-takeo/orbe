@@ -209,6 +209,7 @@ struct HarnessInquiryQuestionView: View {
       maxLines: 3,
       metrics: Self.otherFieldMetrics,
       onRegisterTextView: { stream.focusCoordinator.registerDockOther($0) },
+      onUnregisterTextView: { stream.focusCoordinator.unregisterDockOther($0) },
       onWindowAttached: { _ in },
       onUserTextChange: { model.updateOtherText($0) },
       onCompositionChange: { _ in },

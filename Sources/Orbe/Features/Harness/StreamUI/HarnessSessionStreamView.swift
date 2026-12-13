@@ -4,9 +4,19 @@ import SwiftUI
 struct HarnessSessionStreamView: View {
   let data: HarnessSessionStreamData
 
+  var body: some View {
+    HarnessSessionScrollContentView(data: data)
+      .id(data.sessionId)
+  }
+}
+
+private struct HarnessSessionScrollContentView: View {
+  let data: HarnessSessionStreamData
+
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isUserScrolling = false
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -47,27 +57,37 @@ struct HarnessSessionStreamView: View {
         .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
       }
-      .id(data.sessionId)
       .onScrollPhaseChange { _, newPhase in
-        if newPhase == .interacting {
+        switch newPhase {
+        case .interacting:
+          isUserScrolling = true
           data.onUserScrollStart()
+        case .decelerating:
+          isUserScrolling = true
+        case .idle, .animating, .tracking:
+          isUserScrolling = false
         }
       }
       .onScrollGeometryChange(for: Bool.self) { geometry in
         (geometry.contentSize.height - geometry.visibleRect.maxY)
           <= Theme.Layout.harnessScrollBottomPinThreshold
       } action: { _, pinned in
-        data.onBottomPinChange(pinned)
+        if pinned {
+          data.onBottomPinChange(true)
+        } else if isUserScrolling {
+          data.onBottomPinChange(false)
+        }
       }
-      .onChange(of: data.scrollRequest) { _, request in
+      .onChange(of: data.scrollRequest, initial: true) { _, request in
         guard let request else { return }
-        if reduceMotion {
+        if !request.animated || reduceMotion {
           proxy.scrollTo(request.targetId, anchor: request.anchor)
         } else {
           withAnimation(.easeOut(duration: Theme.Motion.base)) {
             proxy.scrollTo(request.targetId, anchor: request.anchor)
           }
         }
+        data.onConsumeScrollRequest(request.serial)
       }
     }
   }

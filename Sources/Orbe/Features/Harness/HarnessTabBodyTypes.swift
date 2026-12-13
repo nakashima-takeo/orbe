@@ -45,15 +45,13 @@ enum HarnessTabBinding {
   case saved(HarnessSavedConversation, failure: HarnessConnectFailure? = nil)
   case fresh(failure: HarnessConnectFailure? = nil)
   case live(HarnessHub)
-  case failed(String)
+  case failed(String, snapshot: HarnessConversationSnapshot? = nil)
   case unavailable(HarnessTabUnavailableReason)
 }
 
 /// 致命終了直前に切り離し対象ハブから採取する読み取り専用の確定履歴スナップショット。
 struct HarnessConversationSnapshot: Equatable, Sendable {
   let cwd: String
-  let workspaceRootPath: String
-  let title: String
   let sessions: [HarnessFrozenSession]
 }
 

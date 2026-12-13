@@ -7,13 +7,16 @@ extension HarnessStreamModel {
       screenMode = preview.screenMode
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       inquiries = preview.inquiries
-      resetInspectedSessionIfMissing()
+      if resetInspectedSessionIfMissing() {
+        clearCurrentSessionReuseTables()
+        scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
+      }
       pendingMarkdownSlot = nil
       rebuildDisplayedSession()
       syncRuntimeSnapshot()
       return
     }
-    guard let body = boundBody else {
+    guard let body = boundBody, !body.isClosed else {
       clearStreamContent()
       syncRuntimeSnapshot()
       return
@@ -21,7 +24,10 @@ extension HarnessStreamModel {
     screenMode = deriveScreenMode(from: body)
     sessions = deriveSessions(from: body)
     inquiries = liveHub?.inquiries ?? []
-    resetInspectedSessionIfMissing()
+    if resetInspectedSessionIfMissing() {
+      clearCurrentSessionReuseTables()
+      scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
+    }
     pendingMarkdownSlot = nil
     if case .stream = screenMode {
       rebuildDisplayedSession()
@@ -43,9 +49,17 @@ extension HarnessStreamModel {
       autoScrollToBottomIfPinned(in: sessionId)
     case .sessionsChanged:
       if let body = boundBody { sessions = deriveSessions(from: body) }
-      resetInspectedSessionIfMissing()
+      let switchedToRoot = resetInspectedSessionIfMissing()
+      if switchedToRoot {
+        pendingMarkdownSlot = nil
+        clearCurrentSessionReuseTables()
+        scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
+      }
       rebuildDisplayedMetaAndBreadcrumbs()
       rebuildCommittedForDisplayedSession()
+      if switchedToRoot {
+        rebuildPendingForDisplayedSession()
+      }
       syncRuntimeSnapshot()
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
@@ -65,8 +79,14 @@ extension HarnessStreamModel {
   func rebuildCommittedForDisplayedSession() {
     let sid = activeDisplayedSessionId
     let rawEntries = committedEntries(for: sid)
-    let context = makeMappingContext(for: sid, useCommittedCaches: true)
+    let collector = CommittedReuseCollector(
+      previousMarkdown: currentSessionMarkdownReuse,
+      previousDiff: currentSessionDiffReuse
+    )
+    let context = makeCommittedMappingContext(for: sid, collector: collector)
     let projection = HarnessStreamEntryMapper.mapCommitted(rawEntries, context: context)
+    currentSessionMarkdownReuse = collector.nextMarkdown
+    currentSessionDiffReuse = collector.nextDiff
     displayedCommittedItems = projection.items
     displayedTurnAnchorIDs = projection.turnAnchorIDs
   }
@@ -79,7 +99,7 @@ extension HarnessStreamModel {
       pendingMarkdownSlot = nil
       return
     }
-    let context = makeMappingContext(for: sid, useCommittedCaches: false)
+    let context = makePendingMappingContext(for: sid)
     displayedPendingItems = HarnessStreamEntryMapper.mapPending(pending, context: context)
   }
 
@@ -90,6 +110,7 @@ extension HarnessStreamModel {
     displayedTurnAnchorIDs = []
     breadcrumbs = []
     pendingMarkdownSlot = nil
+    clearCurrentSessionReuseTables()
   }
 
   private func rebuildDisplayedMetaAndBreadcrumbs() {
@@ -143,9 +164,24 @@ extension HarnessStreamModel {
     }
   }
 
-  private func makeMappingContext(
+  private final class CommittedReuseCollector {
+    let previousMarkdown: [String: [PrCommentBlock]]
+    let previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
+    var nextMarkdown: [String: [PrCommentBlock]] = [:]
+    var nextDiff: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
+
+    init(
+      previousMarkdown: [String: [PrCommentBlock]],
+      previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
+    ) {
+      self.previousMarkdown = previousMarkdown
+      self.previousDiff = previousDiff
+    }
+  }
+
+  private func makeCommittedMappingContext(
     for sessionId: String,
-    useCommittedCaches: Bool
+    collector: CommittedReuseCollector
   ) -> HarnessStreamEntryMapper.Context {
     let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
     let isRoot = sessionsById[sessionId]?.parentId == nil
@@ -157,23 +193,49 @@ extension HarnessStreamModel {
       sessionWaits: waits(for: sessionId),
       markdownBlocks: { [weak self] text in
         guard let self else { return [] }
-        return useCommittedCaches
-          ? self.committedMarkdownBlocks(for: text)
-          : self.pendingMarkdownBlocks(for: text)
+        if let reused = collector.nextMarkdown[text] ?? collector.previousMarkdown[text] {
+          collector.nextMarkdown[text] = reused
+          return reused
+        }
+        let blocks = self.committedMarkdownCache.value(for: text) {
+          PrCommentMarkdown.blocks(text, style: .harnessStream)
+        }
+        collector.nextMarkdown[text] = blocks
+        return blocks
       },
       diffResult: { [weak self] oldText, newText in
         guard let self else { return .empty }
-        return useCommittedCaches
-          ? self.committedDiff(oldText: oldText, newText: newText)
-          : HarnessDiffBuilder.build(oldText: oldText, newText: newText)
+        let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)
+        if let reused = collector.nextDiff[key] ?? collector.previousDiff[key] {
+          collector.nextDiff[key] = reused
+          return reused
+        }
+        let result = self.committedDiffCache.value(for: key) {
+          HarnessDiffBuilder.build(oldText: oldText, newText: newText)
+        }
+        collector.nextDiff[key] = result
+        return result
       }
     )
   }
 
-  private func committedMarkdownBlocks(for text: String) -> [PrCommentBlock] {
-    committedMarkdownCache.value(for: text) {
-      PrCommentMarkdown.blocks(text, style: .harnessStream)
-    }
+  private func makePendingMappingContext(for sessionId: String) -> HarnessStreamEntryMapper.Context
+  {
+    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+    let isRoot = sessionsById[sessionId]?.parentId == nil
+    return HarnessStreamEntryMapper.Context(
+      isRootSession: isRoot,
+      sessionsById: sessionsById,
+      activeGroups: activeGroups(forParent: sessionId),
+      activeInquiries: inquiries,
+      sessionWaits: waits(for: sessionId),
+      markdownBlocks: { [weak self] text in
+        self?.pendingMarkdownBlocks(for: text) ?? []
+      },
+      diffResult: { oldText, newText in
+        HarnessDiffBuilder.build(oldText: oldText, newText: newText)
+      }
+    )
   }
 
   private func pendingMarkdownBlocks(for text: String) -> [PrCommentBlock] {
@@ -185,18 +247,13 @@ extension HarnessStreamModel {
     return blocks
   }
 
-  private func committedDiff(oldText: String?, newText: String) -> HarnessDiffResult {
-    let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)
-    return committedDiffCache.value(for: key) {
-      HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-    }
-  }
-
   private func autoScrollToBottomIfPinned(in sessionId: String) {
-    guard scrollTracker(for: sessionId).isPinnedToBottom else { return }
+    let tracker = scrollTracker(for: sessionId)
+    guard tracker.isPinnedToBottom else { return }
     let tailId = displayedPendingItems.last?.id ?? displayedCommittedItems.last?.id
     if let tailId {
-      requestScroll(to: tailId, anchor: .bottom, in: sessionId)
+      tracker.lastJumpedTurnIndex = nil
+      requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
     }
   }
 
@@ -222,8 +279,8 @@ extension HarnessStreamModel {
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
     case .live:
       return .stream(banner: nil)
-    case .failed(let reason):
-      if body.lastFatalSnapshot != nil {
+    case .failed(let reason, let snapshot):
+      if snapshot != nil {
         let message: HarnessDisplayText =
           reason.hasPrefix("ACP プロセス")
           ? .raw(reason)

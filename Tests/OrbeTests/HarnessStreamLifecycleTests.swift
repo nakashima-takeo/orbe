@@ -115,7 +115,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
 
     recorder.events.removeAll()
     body.detachForClose()
-    XCTAssertEqual(recorder.events.count, 1, "detachForClose は最終 .bodyChanged を 1 回だけ通知する")
+    XCTAssertTrue(recorder.events.isEmpty, "detachForClose は先頭で onChange を解除するため通知しない")
     XCTAssertNil(body.onChange)
   }
 
