@@ -47,7 +47,7 @@ extension DesignFlowSnapshotTests {
 
     try flow(
       "settings_palette_harness_instructions", size: stage,
-      render: { paletteSnapshot(currentRender, canvas: stage) },
+      render: { jaPaletteSnapshot(currentRender, canvas: stage) },
       steps: [
         ("root", { settings.render.selected = entryIdx }),
         ("open_repo", { settings.render.onActivate() }),
@@ -100,7 +100,7 @@ extension DesignFlowSnapshotTests {
 
     try flow(
       "settings_palette_harness_shared_rules", size: stage,
-      render: { paletteSnapshot(settings.render, canvas: stage) },
+      render: { jaPaletteSnapshot(settings.render, canvas: stage) },
       steps: [
         ("root", { settings.render.selected = entryIdx }),
         ("overview_global", { settings.render.onActivate() }),
@@ -120,12 +120,12 @@ extension DesignFlowSnapshotTests {
           }
         ),
         (
-          "repo_override_and_reset",
+          "repo_override",
           {
             self.activateSharedRuleRow(.cliPolicy(file: .claudeMd, agent: .claude), in: settings)
-            settings.render.onDelete()
           }
         ),
+        ("repo_reset", { settings.render.onDelete() }),
       ])
   }
 
@@ -182,7 +182,7 @@ extension DesignFlowSnapshotTests {
 
     try flow(
       "settings_palette_harness_prompt_preview", size: stage,
-      render: { paletteSnapshot(settings.render, canvas: stage) },
+      render: { jaPaletteSnapshot(settings.render, canvas: stage) },
       steps: [
         ("root", { settings.render.selected = entryIdx }),
         ("claude_root", { settings.render.onActivate() }),
@@ -198,6 +198,11 @@ extension DesignFlowSnapshotTests {
           }
         ),
       ])
+  }
+
+  private func jaPaletteSnapshot(_ model: PaletteModel, canvas: NSSize) -> some View {
+    paletteSnapshot(model, canvas: canvas).environment(
+      \.localization, LocalizationStore(language: .ja))
   }
 
   private func makeHarnessFlowPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {

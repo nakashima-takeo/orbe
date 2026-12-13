@@ -137,6 +137,17 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     palette.render.query = ""
     palette.render.onQueryChange()
     XCTAssertEqual(palette.render.selected, 0, "クエリ消去後は index 0 スコープ行へ戻る")
+
+    // 英語 UI ではルートセクション見出しが大文字で生成される。
+    let enPalette = SettingsPaletteModel(
+      values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
+      fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: .en),
+      harnessContext: try makeContext(store: store))
+    let enHeaders = enPalette.render.rows.filter(\.sectionHeader).map(\.label)
+    XCTAssertEqual(
+      enHeaders, ["APPEARANCE", "AGENTS", "NOTIFICATIONS", "WORKFLOW", "HARNESS", "APP"],
+      "ルートセクション見出しは生成時に大文字化される")
   }
 
   /// `openSubpalette(_:)` で直接遷移でき、絞り込み経由の潜りでも復帰時に `RootRowIdentity` で

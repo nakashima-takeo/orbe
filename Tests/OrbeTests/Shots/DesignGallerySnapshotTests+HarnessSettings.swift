@@ -22,6 +22,7 @@ extension DesignGallerySnapshotTests {
     status.selection = .tab(0)
     status.rollup = [("working", 1), ("waiting", 1), ("done", 2)]
 
+    let l10n = LocalizationStore(language: .ja)
     func band(windowIsMain: Bool) -> some View {
       ZStack(alignment: .top) {
         BackgroundGlow()
@@ -29,6 +30,7 @@ extension DesignGallerySnapshotTests {
       }
       .frame(width: size.width, height: size.height, alignment: .top)
       .environment(\.windowIsMain, windowIsMain)
+      .environment(\.localization, l10n)
     }
 
     try writePNG(
@@ -64,12 +66,14 @@ extension DesignGallerySnapshotTests {
       workspaceRootPath: nonGitDir.path, tabCwd: nonGitDir.path, repositoryTarget: nonGitTarget,
       effectiveHarnessDefaultAgent: .claude, userRoot: userRoot)
 
+    let l10n = LocalizationStore(language: .ja)
     let rootStage = NSSize(width: 500, height: 520)
     let rootPalette = makeHarnessPalette(context: gitContext)
     rootPalette.render.selected =
       rootPalette.rootRowIndex(for: .subpalette(.harnessPromptPreview)) ?? 0
     try writePNG(
-      paletteSnapshot(rootPalette.render, canvas: rootStage), size: rootStage,
+      paletteSnapshot(rootPalette.render, canvas: rootStage).environment(\.localization, l10n),
+      size: rootStage,
       name: "palette_settings_root_harness.png", dir: dir)
 
     try renderHarnessInstructionsGallery(
@@ -83,19 +87,22 @@ extension DesignGallerySnapshotTests {
     nonGitContext: HarnessSettingsContext,
     dir: URL
   ) throws {
+    let l10n = LocalizationStore(language: .ja)
     let stage = NSSize(width: 520, height: 460)
 
     let editable = makeHarnessPalette(context: gitContext)
     editable.openSubpalette(.harnessInstructions)
     try writePNG(
-      paletteSnapshot(editable.render, canvas: stage), size: stage,
+      paletteSnapshot(editable.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_instructions_git.png", dir: dir)
 
     let nonGit = makeHarnessPalette(context: nonGitContext)
     nonGit.openSubpalette(.harnessInstructions)
     nonGit.render.onTapSegment(0)
     try writePNG(
-      paletteSnapshot(nonGit.render, canvas: stage), size: stage,
+      paletteSnapshot(nonGit.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_instructions_nongit.png", dir: dir)
 
     let oversized = makeHarnessPalette(context: gitContext)
@@ -104,7 +111,8 @@ extension DesignGallerySnapshotTests {
       ctrl.editor.currentDraft = String(repeating: "a", count: HarnessInstructionText.maxBytes + 64)
     }
     try writePNG(
-      paletteSnapshot(oversized.render, canvas: stage), size: stage,
+      paletteSnapshot(oversized.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_instructions_error.png", dir: dir)
 
     let unavailableStore = HarnessConfigStore(opening: .refused("locked by another process"))
@@ -116,19 +124,22 @@ extension DesignGallerySnapshotTests {
     let unavailable = makeHarnessPalette(context: unavailableContext)
     unavailable.openSubpalette(.harnessInstructions)
     try writePNG(
-      paletteSnapshot(unavailable.render, canvas: stage), size: stage,
+      paletteSnapshot(unavailable.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_instructions_db_unavailable.png", dir: dir)
   }
 
   private func renderHarnessSharedRulesGallery(
     context: HarnessSettingsContext, dir: URL
   ) throws {
+    let l10n = LocalizationStore(language: .ja)
     let stage = NSSize(width: 520, height: 500)
 
     let overview = makeHarnessPalette(context: context)
     overview.openSubpalette(.harnessSharedRules)
     try writePNG(
-      paletteSnapshot(overview.render, canvas: stage), size: stage,
+      paletteSnapshot(overview.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_shared_overview.png", dir: dir)
 
     let detail = makeHarnessPalette(context: context)
@@ -140,18 +151,21 @@ extension DesignGallerySnapshotTests {
       detail.render.onActivate()
     }
     try writePNG(
-      paletteSnapshot(detail.render, canvas: stage), size: stage,
+      paletteSnapshot(detail.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_shared_detail.png", dir: dir)
   }
 
   private func renderHarnessPromptPreviewGallery(
     context: HarnessSettingsContext, dir: URL
   ) throws {
+    let l10n = LocalizationStore(language: .ja)
     let stage = NSSize(width: 540, height: 540)
     let preview = makeHarnessPalette(context: context)
     preview.openSubpalette(.harnessPromptPreview)
     try writePNG(
-      paletteSnapshot(preview.render, canvas: stage), size: stage,
+      paletteSnapshot(preview.render, canvas: stage).environment(\.localization, l10n),
+      size: stage,
       name: "palette_settings_harness_prompt_preview.png", dir: dir)
   }
 

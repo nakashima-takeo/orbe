@@ -21,7 +21,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
   private let kEsc: UInt16 = 53
   private let kLeft: UInt16 = 123
 
-  private func makeDir(_ name: String, git: Bool) throws -> URL {
+  func makeDir(_ name: String, git: Bool) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)
     if git {
@@ -34,19 +34,24 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     return dir
   }
 
-  private struct PaletteFixture {
+  struct PaletteFixture {
     let settings: SettingsPaletteModel
     let window: NSWindow
     let context: HarnessSettingsContext
   }
 
-  private func makePalette(store: HarnessConfigStore, dir: URL) throws -> PaletteFixture {
+  func makePalette(
+    store: HarnessConfigStore,
+    dir: URL,
+    userRoot: URL = TestScratch.caseDir,
+    copyToClipboard: @escaping (String) -> Void = { _ in }
+  ) throws -> PaletteFixture {
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: dir.path))
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: dir.path, tabCwd: dir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: TestScratch.caseDir,
-      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: copyToClipboard)
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
@@ -133,12 +138,100 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertNil(settings.activeSubpalette)
   }
 
-  /// `InstructionTextEditor` の IME 変換中保護・`unmarkText()` 単独確定（`onComposition("")` 経路）・
-  /// 変換中タブ切替/クリア時の汚染防止・6〜10 行（120〜200pt）レイアウト高さを実ウィンドウ上で守る。
-  func testInstructionTextEditorImePathsAndSixToTenLineHeightBounds() throws {
+  /// 非 git 案内（`customBodyFocusesCard == true`）から `Tab` で編集可能層へ戻る復路で入力欄が焦点を
+  /// 取り戻し、編集可能 `InstructionTextEditor` からの通常 `Esc` 1 回で二重発火せず同期保存して root
+  /// 絞り込み欄へ焦点が戻ることを実ウィンドウ上で守る。
+  func testInstructionEditorRegainsFocusAfterReadOnlyTabAndEscapesCleanly() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    let gitDir = try makeDir("card-git", git: true)
+    let plainDir = try makeDir("card-roundtrip", git: false)
+    let fx = try makePalette(store: store, dir: plainDir)
+    let settings = fx.settings
+    let window = fx.window
+    var dismissed = false
+    settings.onDismiss = { dismissed = true }
+
+    settings.openSubpalette(.harnessInstructions)
+    flush(window)
+    pumpMain(until: { window.firstResponder is MessageTextView }, "初期 .workspace 層で入力欄が焦点を得る")
+
+    // .workspace → .global → .repository（非 git 案内: customBodyFocusesCard == true）→ .workspace（復路）。
+    send(kTab, "\t", to: window)
+    send(kTab, "\t", to: window)
+    XCTAssertTrue(settings.render.customBodyFocusesCard)
+    pumpMain(until: { !(window.firstResponder is MessageTextView) }, "非 git 案内で入力欄が降りる")
+
+    send(kTab, "\t", to: window)
+    XCTAssertFalse(settings.render.customBodyFocusesCard, "編集可能層への復路でカード器キー捕捉を解除")
+    pumpMain(
+      until: { window.firstResponder is MessageTextView }, "復路で InstructionTextEditor が焦点を回復")
+
+    send(0, "a", to: window)
+    send(11, "b", to: window)
+    XCTAssertNil(
+      store.instruction(scope: .workspace(fx.context.workspaceId)), "前提: Esc 前のデバウンス中は未保存")
+
+    // 通常 Esc 1 回で二重発火せず同期保存して root へ戻り、root 絞り込み欄へ打鍵が届く。
+    send(kEsc, "\u{1B}", to: window)
+    XCTAssertFalse(dismissed, "通常 Esc 1 回で二重発火してパレットごと閉じない")
+    XCTAssertNil(settings.activeSubpalette, "root へ戻る")
+    XCTAssertEqual(
+      store.instruction(scope: .workspace(fx.context.workspaceId)), "ab", "Esc 復帰前に同期保存される")
+    awaitFieldFocus(window)
+    send(0, "q", to: window)
+    XCTAssertEqual(settings.render.query, "q", "root 復帰後は絞り込み欄へ打鍵が届く")
+  }
+
+  /// 一覧から詳細確認面への `Enter` 遷移直後に届くキーリピート（`.repeat`）で未確認のまま誤信頼せず、
+  /// 詳細確認面での `⌫` キーリピートでも誤取消しないことを実 `NSEvent` で守る。
+  func testSharedDetailSuppressesRepeatedReturnAndBackspaceAcrossTransition() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("card-repeat", git: true)
+    try Data("untrusted-rule\n".utf8).write(to: repoDir.appendingPathComponent("CLAUDE.md"))
+    let fx = try makePalette(store: store, dir: repoDir)
+    let settings = fx.settings
+    let window = fx.window
+    let repoScope = try XCTUnwrap(fx.context.repositoryTarget?.scope)
+
+    try store.setSharedInstructionPolicy(
+      .orbeAppend, file: .claudeMd, agent: .claude, scope: .global)
+    settings.openSubpalette(.harnessSharedRules)
+    flush(window)
+    let sharedCtrl = try XCTUnwrap(
+      settings.activeSubpalette as? HarnessSharedRulesSubpaletteController)
+    let statusIdx = try XCTUnwrap(sharedCtrl.overviewRows.firstIndex(of: .fileStatus(.claudeMd)))
+    settings.render.selected = statusIdx
+    flush(window)
+
+    // 一覧の未信頼行で通常 Enter（詳細遷移）→ 直後のリピート Enter は信頼付与しない。
+    send(kReturn, "\r", to: window)
+    XCTAssertEqual(sharedCtrl.page, .fileDetail(.claudeMd), "前提: 詳細面へ遷移した")
+    send(kReturn, "\r", repeating: true, to: window)
+    XCTAssertNil(
+      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      "詳細遷移直後の Enter リピートで未確認誤信頼しない")
+
+    // 押し直した通常 Enter では信頼付与され、直後の Backspace リピートでは取り消されない。
+    send(kReturn, "\r", to: window)
+    XCTAssertNotNil(
+      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      "押し直した通常 Enter で信頼付与される")
+    send(kBackspace, "\u{7F}", repeating: true, to: window)
+    XCTAssertNotNil(
+      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      "Backspace リピートで信頼を誤取消しない")
+    send(kBackspace, "\u{7F}", to: window)
+    XCTAssertNil(
+      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      "押し直した通常 Backspace で信頼取消される")
+  }
+
+  /// `InstructionTextEditor` の 6〜10 行（120〜200pt）レイアウト高さ境界を実ウィンドウ上で守る。
+  func testInstructionTextEditorSixToTenLineHeightBounds() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let gitDir = try makeDir("card-height", git: true)
     let fx = try makePalette(store: store, dir: gitDir)
     let settings = fx.settings
     let window = fx.window
@@ -150,7 +243,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     let textView = try XCTUnwrap(window.firstResponder as? MessageTextView)
     let scroll = try XCTUnwrap(textView.enclosingScrollView)
 
-    // 1. 6〜10 行（120〜200pt）の高さ境界。
     XCTAssertEqual(scroll.frame.height, 120, accuracy: 1.0, "空でも最小 6 行（120pt）を保つ")
     ctrl.editor.currentDraft = Array(repeating: "line", count: 8).joined(separator: "\n")
     flush(window)
@@ -158,11 +250,29 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     ctrl.editor.currentDraft = Array(repeating: "line", count: 14).joined(separator: "\n")
     flush(window)
     XCTAssertEqual(scroll.frame.height, 200, accuracy: 1.0, "10 行超は 200pt で上限クランプ")
+  }
 
-    ctrl.editor.clearActiveLayer()
+  /// `InstructionTextEditor` の IME 変換中保護・変換中クリア時の汚染防止・
+  /// `unmarkText()` 単独確定（`onComposition("")` 経路）・変換中タブ切替時の汚染防止を実ウィンドウ上で守る。
+  func testInstructionTextEditorImePathsAndComposingClearGuard() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let gitDir = try makeDir("card-git", git: true)
+    let fx = try makePalette(store: store, dir: gitDir)
+    let settings = fx.settings
+    let window = fx.window
+    let commonDir = try XCTUnwrap(fx.context.repositoryTarget?.gitCommonDir)
+    try store.setInstruction("保存済み指示", scope: .repository(commonDir))
+
+    settings.openSubpalette(.harnessInstructions)
+    flush(window)
+    pumpMain(until: { window.firstResponder is MessageTextView }, "InstructionTextEditor が焦点を得る")
+    let ctrl = try XCTUnwrap(settings.activeSubpalette as? HarnessInstructionsSubpaletteController)
+    let textView = try XCTUnwrap(window.firstResponder as? MessageTextView)
+    ctrl.editor.currentDraft = ""
     flush(window)
 
-    // 2. IME 変換中は didChangeText が発火してもモデルへ取り込まず、変換中の Tab / Esc で誤遷移しない。
+    // 1. IME 変換中は didChangeText が発火してもモデルへ取り込まず、変換中の Tab / Esc で誤遷移しない。
     textView.setMarkedText(
       "かん", selectedRange: NSRange(location: 2, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -178,8 +288,19 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     send(kEsc, "\u{1B}", to: window)
     XCTAssertNotNil(settings.activeSubpalette, "変換中の Esc で root へ戻らない")
 
+    // 2. 保存済みあり・下書き空（text 不変・syncRevision のみ変化）で変換中クリアしても
+    //    未確定文字が破棄され onComposition("") 逆流でモデルが汚染されない。
+    XCTAssertTrue(ctrl.editor.canClear, "前提: 保存済み値があるため下書き空でも canClear == true")
+    textView.setMarkedText(
+      "変換中クリア", selectedRange: NSRange(location: 6, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertTrue(textView.hasMarkedText())
     ctrl.editor.clearActiveLayer()
     flush(window)
+    XCTAssertFalse(textView.hasMarkedText(), "syncRevision 変化で変換状態が破棄される")
+    XCTAssertEqual(ctrl.editor.currentDraft, "", "クリア時に未確定文字がモデルへ逆流汚染しない")
+    XCTAssertEqual(textView.string, "", "クリア後に入力欄も空へ揃う")
+    XCTAssertNil(store.instruction(scope: .repository(commonDir)))
 
     // 3. `textDidChange` が走らない `unmarkText()` 単独確定も `onComposition("")` 経路で同期する。
     textView.setMarkedText(

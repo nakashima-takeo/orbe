@@ -61,8 +61,8 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
         + "testRenameBlurAfterOpeningAPaletteLeavesFocusOnThePalette の確かめる時点も成り立たない")
   }
 
-  /// タブ名の変更中に連内「＋」・`worktree` ボタン・Attention ストリップでパレット類を開くと、改名欄の blur（改名の取消）が
-  /// パレットより後に届きうる。そのときも焦点は、改名していないときに開いたのと同じパレットの受け手に
+  /// タブ名の変更中に連内「＋」・`worktree` ボタン・Attention ストリップ・設定歯車ボタンでパレット類を開くと、改名欄の blur
+  /// （改名の取消）がパレットより後に届きうる。そのときも焦点は、改名していないときに開いたのと同じパレットの受け手に
   /// 残り、打鍵が端末へ流れない。
   ///
   /// 焦点は SwiftUI の描画を経て次の回以降に移るので、各段は経過時間ではなく焦点が移ったことを待つ。取消の後に焦点が
@@ -80,6 +80,9 @@ final class WindowControllerWindowCommandTests: OrbeTestCase {
       PaletteOpener(
         name: "Attention", overlay: .attentionPalette, receiver: { $0 is ChromeHostingView },
         open: { $0.statusModel.onAttentionTap() }),
+      PaletteOpener(
+        name: "設定", overlay: .settingsPalette, receiver: { $0 is NSTextView },
+        open: { $0.statusModel.onOpenSettings() }),
     ]
     for opener in openers {
       let name = opener.name

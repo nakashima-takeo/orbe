@@ -73,25 +73,45 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertNotNil(
       wc.model.settingsPalette?.rootRowIndex(for: .subpalette(.harnessInstructions)))
 
-    // モーダル 3 種表示中は歯車・showSettingsPalette() ともに上書きしない。
+    // モーダル 3 種表示中は歯車・showSettingsPalette()・showUpdateCheck() ともに上書きしない。
     wc.dismissPalette()
+    var updateChecks = 0
+    wc.updateState.onCheckNow = { updateChecks += 1 }
     let modals: [AppShellModel.Overlay] = [.languageSelect, .onboarding, .updateChanges]
     for modal in modals {
+      if modal == .updateChanges {
+        wc.model.overlay = .none
+        wc.showSettingsPalette()
+        wc.model.settingsPalette?.openSubpalette(.harnessInstructions)
+      }
       wc.model.overlay = modal
       wc.model.statusModel.onOpenSettings()
       XCTAssertEqual(wc.presentedOverlay, modal, "モーダル \(modal) は歯車で上書きしない")
       wc.showSettingsPalette()
       XCTAssertEqual(wc.presentedOverlay, modal, "モーダル \(modal) は showSettingsPalette で上書きしない")
+      wc.showUpdateCheck()
+      XCTAssertEqual(wc.presentedOverlay, modal, "モーダル \(modal) は showUpdateCheck で上書きしない")
+      XCTAssertEqual(updateChecks, 0, "モーダル \(modal) 表示中は更新確認を走らせない")
+      if modal == .updateChanges {
+        XCTAssertEqual(
+          wc.model.settingsPalette?.activeSubpalette?.id, .harnessInstructions,
+          ".updateChanges 表示中の showUpdateCheck で背面設定パレットを書き換えない")
+      }
     }
 
-    // 対: 非モーダルの Attention パレット表示中は歯車から設定パレットへ差し替えられる。
+    // 対: 非モーダルの Attention パレット表示中は歯車から設定パレットへ差し替えられ、通常時は showUpdateCheck も動く。
     wc.model.overlay = .none
+    wc.dismissPalette()
     wc.toggleAttentionPalette()
     XCTAssertEqual(wc.presentedOverlay, .attentionPalette)
     wc.model.statusModel.onOpenSettings()
     XCTAssertEqual(
       wc.presentedOverlay, .settingsPalette,
       "非モーダルオーバーレイからは歯車で設定パレットへ差し替えられる（モーダル保護の対）")
+    wc.showUpdateCheck()
+    XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
+    XCTAssertEqual(wc.model.settingsPalette?.render.breadcrumb, "‹ アップデート")
+    XCTAssertEqual(updateChecks, 1, "非モーダル時は showUpdateCheck がアップデート面を開き確認を走らせる")
   }
 
   private struct MultiRepoFixture {
